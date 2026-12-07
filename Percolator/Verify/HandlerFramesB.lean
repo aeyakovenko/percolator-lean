@@ -1954,14 +1954,26 @@ private theorem mkSummary_DMP4
     SECTION 2: OP 14 (`handleStartWindDown`)
     =========================================================================== -/
 
-theorem op14_startWindDown_summary
-    (df : DeploymentFacts) {vaultBump : UInt8}
-    (_tcb : PercolatorTCB df.percProgId df.dexKey df.vaultPdaKey vaultBump)
+/-- A successful stale-oracle wind-down commits the status of the addressed market.
+    Its four buckets and the live DEX account are preserved, so their pre-state
+    bounds also hold on entry to wind-down. -/
+theorem op14_startWindDown_summary_and_market
+    (df : DeploymentFacts)
     (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (sPost : SvmState)
-    (_hVaultNotSig : df.vaultPdaKey ∉ signers)
     (hB : AgaveTxBounds c metas signers ix)
     (hCall : Program.handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix df.percProgId) = .ok () sPost) :
-    StepSummaryPost df c (commitTx c metas signers sPost) signers := by
+    StepSummaryPost df c (commitTx c metas signers sPost) signers ∧
+      ∃ (h : 0 < metas.length) (m₀ m₁ : ChainAcct),
+        c.accts (metas[0]'h).key = some m₀ ∧
+        (commitTx c metas signers sPost).accts (metas[0]'h).key = some m₁ ∧
+        isLiveMktAcct df.percProgId m₁ ∧
+        acctMktStatus m₀ = STATUS_ACTIVE ∧ acctMktStatus m₁ = STATUS_WINDDOWN ∧
+        acctMktRealizedPool m₁ = acctMktRealizedPool m₀ ∧
+        acctMktInsurance m₁ = acctMktInsurance m₀ ∧
+        acctMktBuffer m₁ = acctMktBuffer m₀ ∧
+        acctMktRewardAccrued m₁ = acctMktRewardAccrued m₀ ∧
+        (∀ d, c.accts df.dexKey = some d → isLiveDexAcct df.percProgId d →
+          (commitTx c metas signers sPost).accts df.dexKey = some d) := by
   let sPre := serializeTx c metas signers ix df.percProgId
   let specs := txAccSpecs c metas signers
   have hv := hB.valid_input df.percProgId
@@ -2072,13 +2084,24 @@ theorem op14_startWindDown_summary
     have hSl : curSlot = c.slot := hCurSlot
     rw [hSl, hLastOracleRd, hMaxStaleRd] at hStaleReq
     exact UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hStaleReq)
+  have hDexFrame : ∀ d, c.accts df.dexKey = some d → isLiveDexAcct df.percProgId d →
+      (commitTx c metas signers (s1.writeU8 (mData + MktOff.status) STATUS_WINDDOWN)).accts df.dexKey = some d := by
+    intro d hd hLiveD
+    exact hExist _ d hd (fun hEq => by
+      rw [hEq, hM1] at hd
+      cases hd
+      exact isLiveDexAcct_not_mkt hLiveD hLiveM1)
+  refine ⟨?_, h0, mAcct1, mAcct2, hM1, hM2, hLiveM2, hMSt1, hMSt2,
+    hMFieldEq MktOff.realizedPool (by decide) (by decide) (by decide), hInsEq,
+    hMFieldEq MktOff.buffer (by decide) (by decide) (by decide),
+    hMFieldEq MktOff.rewardAccrued (by decide) (by decide) (by decide), hDexFrame⟩
   exact mkSummary_Generic (WKey := fun k => k = mKey)
     hM1 hM2 hLiveM2 hMFrozen hMktOracleEq hExist hNoNew hUnt
     (fun k a hk h1 => by subst hk; rw [hM1] at h1; cases h1; exact isLiveMktAcct_not_closed hLiveM1)
     (fun _ _ hk hne _ => absurd hk hne)
     (fun k _ hk hNone _ _ => by subst hk; rw [hM1] at hNone; cases hNone)
     (fun ⟨hVt, d, v, hd, hld, hm, hp, h5, hv, hinit, hvm, hvo, hdel, hle⟩ =>
-      ⟨hVt, d, v, hExist _ d hd (fun hEq => by rw [hEq, hM1] at hd; cases hd; exact isLiveDexAcct_not_mkt hld hLiveM1),
+      ⟨hVt, d, v, hDexFrame d hd hld,
        hld, hm, hp, h5, hExist _ v hv (fun hEq => by rw [hEq, hM1] at hv; cases hv; exact prog_ne_spl hMOwn1 hinit),
        hinit, hvm, hvo, hdel, hle⟩)
     (fun a1 a2 h1 h2 hld => by
@@ -2115,6 +2138,16 @@ theorem op14_startWindDown_summary
           hMFieldEq MktOff.adlShort (by decide) (by decide) (by decide)]
       exact ⟨fun h => False.elim (by cases h), Nat.le_refl _, by omega, fun _ _ => ⟨Nat.le_refl _, Nat.le_refl _⟩⟩⟩)
     (fun _ pk a1 hk h1 hlp _ _ => by subst hk; rw [hM1] at h1; cases h1; exact absurd hlp (isLiveMktAcct_not_pfl hLiveM1))
+
+theorem op14_startWindDown_summary
+    (df : DeploymentFacts) {vaultBump : UInt8}
+    (_tcb : PercolatorTCB df.percProgId df.dexKey df.vaultPdaKey vaultBump)
+    (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (sPost : SvmState)
+    (_hVaultNotSig : df.vaultPdaKey ∉ signers)
+    (hB : AgaveTxBounds c metas signers ix)
+    (hCall : Program.handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix df.percProgId) = .ok () sPost) :
+    StepSummaryPost df c (commitTx c metas signers sPost) signers :=
+  (op14_startWindDown_summary_and_market df c metas signers ix sPost hB hCall).1
 
 /-! ===========================================================================
     SECTION 3: OP 16 (`handleResolveMarket`)
