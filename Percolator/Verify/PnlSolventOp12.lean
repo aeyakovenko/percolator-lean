@@ -6,11 +6,12 @@ import Percolator.Verify.PnlSolventDispatchC
 import Percolator.Verify.SvmProofKit
 namespace Percolator.Verify.PnlSolventOp12
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
 open Percolator.Verify.ChainPnlSolvent Percolator.Verify.PnlSolventKernels
 open Percolator.Verify.PnlSolventDispatchC (OtherPubkeyCohPres)
-open Percolator.Verify.ProofC_WindDownLiveness hiding legSideRawBasis isLiveDexPflBool isLiveDexPflBool_eq_true_iff svmLegSideRaw
+open Percolator.Verify.ProofC_WindDownLiveness hiding legSideRawBasis isLiveDexPflBool isLiveDexPflBool_eq_true_iff svmLegSideRaw ite_sol_cases
 open Percolator.Verify.SvmProofKit hiding ite_sol_cases
 /-! ### Section 1: Compact Helpers, `cpiHandler` Preservation, & `liqFee` SPL CPI -/
 private abbrev opData (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (j : Nat) : Ptr := AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j)

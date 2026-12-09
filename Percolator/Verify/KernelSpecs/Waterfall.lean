@@ -1943,7 +1943,7 @@ theorem kernel_sweepResolvedDust_spec (dData mData : Ptr) (s s' : SvmState)
       have hB := bind_loadU64_ok hB
       by_cases hPos : sA.readU64 (mData + MktOff.buffer) > 0
       · simp only [hPos, ↓reduceIte] at hB
-        rcases ite_sol_cases hB with hToRew | hNotRew
+        rcases Internal.ite_sol_cases hB with hToRew | hNotRew
         · rw [bind_ok_iff] at hToRew; rcases hToRew with ⟨_, sa, hSt0, hB2⟩
           rw [storeU64_ok_iff] at hSt0; subst sa
           rw [bind_ok_iff] at hB2; rcases hB2 with ⟨_, sb, hSubB, hAddF⟩
@@ -2004,7 +2004,7 @@ theorem kernel_sweepResolvedDust_spec (dData mData : Ptr) (s s' : SvmState)
             by rw [hMUnch MktOff.insurance (by decide) (by decide) (by decide)]; exact Nat.le_refl _,
             hMUnch MktOff.insFronted (by decide) (by decide) (by decide),
             hMax', fun hNZ => absurd hBufZTrue hNZ, fun _ => hBufZTrue⟩
-        · rcases ite_sol_cases hNotRew with hToIns | hNoOp
+        · rcases Internal.ite_sol_cases hNotRew with hToIns | hNoOp
           · rw [bind_ok_iff] at hToIns; rcases hToIns with ⟨_, sa, hSt0, hB2⟩
             rw [storeU64_ok_iff] at hSt0; subst sa
             rw [bind_ok_iff] at hB2; rcases hB2 with ⟨_, sb, hSubB, hAddI⟩
@@ -2583,9 +2583,9 @@ theorem kernel_sweepResolvedDust_spec (dData mData : Ptr) (s s' : SvmState)
             (h1M MktOff.insFronted (by decide) (by decide)).trans (hSbM MktOff.insFronted (by decide) (by decide)),
             (h1M MktOff.buffer (by decide) (by decide)).trans (hSbM MktOff.buffer (by decide) (by decide)),
             h1BA, h1St, h1Max, hTail⟩
-        rcases ite_sol_cases hDest with hDestIns | hDestNoIns
+        rcases Internal.ite_sol_cases hDest with hDestIns | hDestNoIns
         · exact hRouteIns hDestIns
-        · rcases ite_sol_cases hDestNoIns with hDest | hDestElse
+        · rcases Internal.ite_sol_cases hDestNoIns with hDest | hDestElse
           · rw [bind_ok_iff] at hDest; rcases hDest with ⟨_, sc, h1, hDest2⟩
             rw [bind_ok_iff] at hDest2; rcases hDest2 with ⟨_, s1, h2, hTail⟩
             have ⟨hMA, hSpA, _, hDF⟩ := pair_add_step hm hd (by decide) (by decide) (spansDisjoint_symm hDM)

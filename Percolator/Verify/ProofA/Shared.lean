@@ -11,17 +11,14 @@ import Percolator.Verify.KernelSpecs
 namespace Percolator.Verify.ProofA.Shared
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.MathSpecs LeanSVM.Input
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.DoStep LeanSVM.Verify.MathSpecs LeanSVM.Input
 open Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
 
 /-! ## Section 0: Shared Helpers & Local Peel Tactics -/
 
-theorem ite_sol_cases {α : Type} {c : Prop} [Decidable c] {a b : SolanaM α}
-    {s s' : SvmState} {r : α} (h : (if c then a else b) s = .ok r s') :
-    a s = .ok r s' ∨ b s = .ok r s' := by
-  by_cases hc : c
-  · simp only [hc, ↓reduceIte] at h; exact Or.inl h
-  · simp only [hc, ↓reduceIte] at h; exact Or.inr h
+export LeanSVM.Verify (ite_sol_cases bind_storeU64_ok
+  readU64_eq_of_mem_agree readU32_eq_of_mem_agree readPubkey_eq_of_mem_agree)
 
 theorem ite_sol_cases_iff {α : Type} {c : Prop} [Decidable c] {a b : SolanaM α}
     {s s' : SvmState} {r : α} (h : (if c then a else b) s = .ok r s') :
@@ -30,25 +27,11 @@ theorem ite_sol_cases_iff {α : Type} {c : Prop} [Decidable c] {a b : SolanaM α
   · simp only [hc, ↓reduceIte] at h; exact Or.inl ⟨hc, h⟩
   · simp only [hc, ↓reduceIte] at h; exact Or.inr ⟨hc, h⟩
 
-theorem bind_storeU64_ok {α : Type} {p off v : UInt64} {k : Unit → SolanaM α} {r : α} {s s' : SvmState}
-    (h : (storeU64 p off v >>= k) s = .ok r s') : k () (s.writeU64 (p + off) v) = .ok r s' := by
-  rw [bind_ok_iff] at h; rcases h with ⟨_, s1, h1, h2⟩; rw [storeU64_ok_iff] at h1; subst s1; exact h2
-
 scoped macro "stepLoad64 " h:ident : tactic => `(tactic| have $h := bind_loadU64_ok $h)
 scoped macro "stepStore64 " h:ident : tactic => `(tactic| have $h := bind_storeU64_ok $h)
 
 theorem ptr_add_nat {b : UInt64} (c : UInt64) (n : Nat) (h : b.toNat + n < 2 ^ 64) (hc : c.toNat = n) :
     (b + c).toNat = b.toNat + n := by rw [u64_add_toNat_noWrap (by omega), hc]
-
-theorem readU64_eq_of_mem_agree {s1 s2 : SvmState} {p : UInt64}
-    (hNW : p.toNat + 8 ≤ 2 ^ 64) (hAg : ∀ x, inSpanNat p 8 x → s1.mem x = s2.mem x) : s1.readU64 p = s2.readU64 p :=
-  readU64_eq_of_memEqRange hNW fun x hx =>
-    hAg x (by unfold inSpan at hx; unfold inSpanNat; have : (8 : UInt64).toNat = 8 := rfl; omega)
-
-theorem readU32_eq_of_mem_agree {s1 s2 : SvmState} {p : UInt64}
-    (hNW : p.toNat + 4 ≤ 2 ^ 64) (hAg : ∀ x, inSpanNat p 4 x → s1.mem x = s2.mem x) : s1.readU32 p = s2.readU32 p :=
-  readU32_eq_of_memEqRange hNW fun x hx =>
-    hAg x (by unfold inSpan at hx; unfold inSpanNat; have : (4 : UInt64).toNat = 4 := rfl; omega)
 
 theorem nonDup_of_requireNonDup {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
     {ix : ByteArray} {progId : Pubkey} (hB : AgaveTxBounds c metas signers ix) {j : Nat} (hj : j < metas.length)
@@ -57,14 +40,6 @@ theorem nonDup_of_requireNonDup {c : Chain} {metas : List TxAccMeta} {signers : 
     ((txAccSpecs c metas signers)[j]'(by rw [txAccSpecs_length]; exact hj)).isDup = false :=
   nonDup_of_marker_on_validInput (hB.valid_input progId) (by rw [txAccSpecs_length]; exact hj)
     ((prog_requireNonDup_ok_iff _ _ _).mp hNd).1
-
-theorem readPubkey_eq_of_mem_agree {s1 s2 : SvmState} {p : UInt64}
-    (hNW : p.toNat + 32 ≤ 2 ^ 64) (hAg : ∀ x, inSpanNat p 32 x → s1.mem x = s2.mem x) : readPubkey s1 p = readPubkey s2 p := by
-  have h0 : s1.readU64 p = s2.readU64 p := readU64_eq_of_mem_agree (by omega) fun x hx => hAg x (by unfold inSpanNat at hx ⊢; omega)
-  have h8 : ∀ off : UInt64, off.toNat + 8 ≤ 32 → s1.readU64 (p + off) = s2.readU64 (p + off) := fun off ho =>
-    readU64_eq_of_mem_agree (by rw [u64_add_toNat_noWrap (by omega)]; omega) fun x hx =>
-      hAg x (by unfold inSpanNat at hx ⊢; rw [u64_add_toNat_noWrap (by omega)] at hx; omega)
-  unfold readPubkey; rw [h0, h8 8 (by decide), h8 16 (by decide), h8 24 (by decide)]
 
 theorem slot_rdU64 {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
     (hB : AgaveTxBounds c metas signers ix) {j : Nat} (hj : j < metas.length)

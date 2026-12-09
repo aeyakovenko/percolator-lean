@@ -13,9 +13,11 @@ import Percolator.Verify.CoreKernelClose
 namespace Percolator.Verify.ResolveToWithdrawBridge
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec
-open Percolator.Verify.Liveness Percolator.Verify.Promises Percolator.Verify.ProofC_WindDownLiveness Percolator.Verify.KernelSpecs
+open Percolator.Verify.Liveness Percolator.Verify.Promises Percolator.Verify.KernelSpecs
+open Percolator.Verify.ProofC_WindDownLiveness hiding ite_sol_cases
 
 /-! ### SECTION 1: PRO-RATA PAYOUT ARITHMETIC & SHARED KERNEL HELPERS -/
 

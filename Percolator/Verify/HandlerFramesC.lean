@@ -22,7 +22,7 @@ import Percolator.Verify.Op23SetupKit
 namespace Percolator.Verify.HandlerFramesC
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
 open LeanSVM.Input
 open Percolator
 open Percolator.Verify
@@ -4465,7 +4465,7 @@ private theorem op23_post_facts
   have hMcOwner4 : ∃ mc, c.accts k5 = some mc ∧ mc.owner = k4 := by
     have ⟨_, hNW5⟩ := hSlotBnd 5 (by omega) hEx.hNd5
     have hDL5 : (sPre.readU64 (accPtr ACC_MEM_LO specs 5 + ABI.accDataLenOffset)).toNat = (c.acctOrEmpty k5).data.size := by
-      have h := hI5.2.2.2.2.2.2.1; rw [← serializeTxWithCpi_readU64 (hCpi := hCpi)] at h
+      have h := hI5.2.2.2.2.2.2.1; rw [← serializeTxWithCpi_readU64 (h := hCpi)] at h
       dsimp only [sPre, specs]; rw [h, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl; omega)]
     have hPos5 : 0 < (c.acctOrEmpty k5).data.size := by rw [← hDL5]; exact hEx.hMcLen5
     cases hC5 : c.accts k5 with
@@ -4526,7 +4526,7 @@ private theorem op23_post_facts
     intro x hx
     have ⟨_, hNW5⟩ := hSlotBnd 5 (by omega) hEx.hNd5
     have hDL5 : (sPre.readU64 (accPtr ACC_MEM_LO specs 5 + ABI.accDataLenOffset)).toNat = (c.acctOrEmpty k5).data.size := by
-      have h := hI5.2.2.2.2.2.2.1; rw [← serializeTxWithCpi_readU64 (hCpi := hCpi)] at h
+      have h := hI5.2.2.2.2.2.2.1; rw [← serializeTxWithCpi_readU64 (h := hCpi)] at h
       dsimp only [sPre, specs]; rw [h, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
     have hMax : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
     unfold inSlotFull inSpanNat; rw [hDL5] at hx; omega

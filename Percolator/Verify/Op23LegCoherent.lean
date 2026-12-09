@@ -17,10 +17,11 @@ import Percolator.Verify.Op23SetupKit
 namespace Percolator.Verify.Op23LegCoherent
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
 open LeanSVM.Verify.SplTokenSpecs
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
-open Percolator.Verify.ProofC_WindDownLiveness
+open Percolator.Verify.ProofC_WindDownLiveness hiding ite_sol_cases
 open Percolator.Verify.PnlSolventDispatchC
 open Percolator.Verify.Promises
 open Percolator.Verify.SvmProofKit hiding ite_sol_cases
@@ -3156,7 +3157,7 @@ private theorem dirty_pfl_data_nonSum {df : DeploymentFacts} {c : Chain} {metas 
             have := hLp.2; rw [hStrP] at this; omega
           have h56n : (56 : UInt64).toNat = 56 := rfl
           rw [← ha1]; exact (readPubkey_eq_of_memEqRange (hLp.off_noWrap (off := LegOff.market) (w := 32) (by decide) (by decide)).2.1 fun x hx =>
-            hEq x ((SpanValid.inSpan_sub ⟨hLp.1, hLp56⟩ (by decide) hx))).trans (by rw [ha1]; exact hS)
+            hEq x ((KernelSpecs.SpanValid.inSpan_sub ⟨hLp.1, hLp56⟩ (by decide) hx))).trans (by rw [ha1]; exact hS)
         have hRb : acctLegRawBasis p' i = acctLegRawBasis pPre i := by
           unfold acctLegRawBasis; rw [show LegOff.rawBasis.toNat = 48 from rfl, hR64' (legOffNat i + 48) (by unfold legOffNat; rw [hHdrP, hStrP, hLP.2.1]; omega)]
           have ha1 := txSlot_legOff_eq hDPV (j := i) hi (o := LegOff.rawBasis) (by decide)
@@ -3168,7 +3169,7 @@ private theorem dirty_pfl_data_nonSum {df : DeploymentFacts} {c : Chain} {metas 
             have := hLp.2; rw [hStrP] at this; omega
           have h56n : (56 : UInt64).toNat = 56 := rfl
           rw [← ha1]; exact (readU64_eq_of_memEqRange (hLp.off_noWrap (off := LegOff.rawBasis) (w := 8) (by decide) (by decide)).2.1 fun x hx =>
-            hEq x ((SpanValid.inSpan_sub ⟨hLp.1, hLp56⟩ (by decide) hx))).trans (by rw [ha1]; exact hS)
+            hEq x ((KernelSpecs.SpanValid.inSpan_sub ⟨hLp.1, hLp56⟩ (by decide) hx))).trans (by rw [ha1]; exact hS)
         exact Or.inl ⟨hAct, hSd, hMkt, hRb⟩
       · have hStrP : PflOff.legStride.toNat = 104 := rfl; have hHdrP : PflOff.headerSize.toNat = 144 := rfl
         have ha1 := txSlot_legOff_eq hDPV (j := i) hi (o := LegOff.active) (by decide)
@@ -4071,7 +4072,7 @@ private theorem op_spl7_pfl_helper {df : DeploymentFacts} {c : Chain} {metas : L
       let hLx := (legPtrAt_spanValid hfV (ofNat_lt8 hi)).inSpan_sub (off := 0) (w := 56) (by decide) (by rwa [u64_add_0])
       hPflAgree x (legPtrAt_inSpan_pfl hfV (ofNat_lt8 hi) hLx) fun h =>
         spansDisjoint_elim (legPtrAt_disj_hdr hfV (ofNat_lt8 hi))
-          (SpanValid.inSpan_sub ⟨hfV.1, by have := hfV.2; have : PflOff.headerSize.toNat = 144 := rfl; have : PflOff.size.toNat = 976 := rfl; omega⟩ (by decide) h) hLx)
+          (KernelSpecs.SpanValid.inSpan_sub ⟨hfV.1, by have := hfV.2; have : PflOff.headerSize.toNat = 144 := rfl; have : PflOff.size.toNat = 976 := rfl; omega⟩ (by decide) h) hLx)
   have hPfl0NotM : ∀ a, c.accts (metas[1]'(by omega)).key = some a → ¬ isLiveMktAcct df.percProgId a := fun a hA hL => by
     rw [hpPre] at hA; cases hA; exact absurd (hL.2.1.symm.trans hpLive.2.1) (by decide)
   have hPflPostNotM : ∀ a', (commitTx c metas signers sPost).accts (metas[1]'(by omega)).key = some a' → ¬ isLiveMktAcct df.percProgId a' := fun a' hA' hL' => by
@@ -4638,7 +4639,7 @@ private theorem op22_setPortfolioMatcher_preserves {df : DeploymentFacts} {c : C
       let hLx := (legPtrAt_spanValid hfV (ofNat_lt8 hi)).inSpan_sub (off := 0) (w := 56) (by decide) (by rwa [u64_add_0])
       hOut x (by have := (legPtrAt_inSpan_pfl hfV (ofNat_lt8 hi) hLx).1; have := hI0.1; rw [hfDef, hDP0] at *; omega) fun hMC =>
         spansDisjoint_elim (legPtrAt_disj_hdr hfV (ofNat_lt8 hi))
-          (SpanValid.inSpan_sub ⟨hfV.1, by have := hfV.2; have : PflOff.headerSize.toNat = 144 := rfl; omega⟩ (by decide) hMC) hLx)
+          (KernelSpecs.SpanValid.inSpan_sub ⟨hfV.1, by have := hfV.2; have : PflOff.headerSize.toNat = 144 := rfl; omega⟩ (by decide) hMC) hLx)
   refine op_dirty_nonSum_preserves hB hSt (· = (metas[0]'h0).key)
     (fun j hj hne hnd x hx => hOut x (by have hI := serializeTx_slot_info c metas signers ix df.percProgId hB hj hnd; have h40 := u64_add_toNat_noWrap (a := accPtr ACC_MEM_LO (txAccSpecs c metas signers) j) (b := 40) (by have := hI.2.1; omega); unfold inSpanNat at hx; rw [h40] at hx; have := hI.1; omega)
       fun hMC => inSlotFull_disjoint_of_ne c metas signers ix df.percProgId hB hj h0 (fun e => hne (by subst e; rfl)) hnd hnd0 (x := x)
@@ -8533,10 +8534,7 @@ private theorem op12_liquidate_preserves {df : DeploymentFacts} {c : Chain} {met
     ((getClockSlot_step curSlot s0 sClk (hSpPre.mono (by decide)) hClk).2.1 x
       (by have hSep' : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := (by decide)
           intro hlt; change x.toNat < STACK_MEM_HI.toNat at hlt; omega)).trans (hS0Mem x)
-  have hClkCpi : sClk.cpiHandler = hCpi := by
-    unfold Program.getClockSlot at hClk; rcases (bind_ok_iff ..).mp hClk with ⟨_, _, hA, hC⟩; rw [stackAlloc_ok_iff] at hA; rcases hA with ⟨_, rfl⟩
-    rcases (bind_ok_iff ..).mp hC with ⟨_, _, hSys, hC⟩; rcases bind_require_ok hC with ⟨_, hLd⟩; rw [loadU64_ok_iff] at hLd; rcases hLd with ⟨_, rfl⟩
-    unfold sysGetClock at hSys; split at hSys <;> cases hSys <;> exact hS0Cpi
+  have hClkCpi : sClk.cpiHandler = hCpi := (SvmProofKit.getClockSlot_cpiHandler hClk).trans hS0Cpi
   have hOrckPure : PureM (Program.checkOracleFresh (AccountView.dataPtr (accPtr ACC_MEM_LO specs 1)) curSlot) := fun _ _ _ h => by
     unfold Program.checkOracleFresh at h
     have h1' := bind_loadU64_ok h; have h2' := bind_loadU64_ok h1'; exact ((require_ok_iff ..).mp h2').2

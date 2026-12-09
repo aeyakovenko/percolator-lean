@@ -28,9 +28,11 @@ import Percolator.Verify.CoreKernelClose
 namespace Percolator.Verify.CrossMarginWindDown
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
-open Percolator.Verify.Liveness Percolator.Verify.ProofC_WindDownLiveness
+open Percolator.Verify.Liveness
+open Percolator.Verify.ProofC_WindDownLiveness hiding ite_sol_cases
 
 /-! ### Section 1: Footprints, Step Helpers, & Wind-Down `syncLegMargins` / `settleAndRefreshLeg` -/
 
@@ -141,10 +143,12 @@ private theorem wr64_other {b1 l1 b2 l2 w r v : UInt64} {s : SvmState} (h1 : Spa
   readU64_eq_of_memEqRange (h2.off_noWrap hr (by decide)).2.1 fun x hx => mem_writeU64_outside_span _ _ x _ (h1.off_noWrap hw (by decide)).2.1 fun hi =>
     not_inSpan_of_spansDisjoint hd (h2.inSpan_sub hr hx) (h1.inSpan_sub hw hi)
 
-private theorem getClockSlot_succeeds_cm (s : SvmState) (hSpLo : 48 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) :
+private theorem getClockSlot_succeeds_cm (s : SvmState) (hSpLo : 48 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign : s.stackSp.toNat % 8 = 0) :
     ∃ s', Program.getClockSlot s = .ok s.slot s' ∧ s'.stackSp = s.stackSp - 40 ∧ (∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → s'.mem x = s.mem x) := by
   have : (40 : UInt64).toNat = 40 := rfl; have := u64_sub_toNat_noWrap (by change (40 : UInt64).toNat ≤ s.stackSp.toNat; omega)
-  obtain ⟨s', hL, hSp', _⟩ := LeanSVM.Verify.getClockSlot_succeeds s (by omega) fun hz => by have := congrArg UInt64.toNat hz; change (s.stackSp - 40).toNat = 0 at this; omega
+  have hAccHi : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+  obtain ⟨s', hL, hSp', _⟩ := LeanSVM.Verify.getClockSlot_succeeds s (by omega) (fun hz => by have := congrArg UInt64.toNat hz; change (s.stackSp - 40).toNat = 0 at this; omega) (by omega) hSpAlign
   exact ⟨s', (prog_getClockSlot_ok_iff_leanSVM s.slot s s').mpr hL, hSp', fun x hx => (do_getSlot_ok (by omega) hSpHi hL).2.2.2.1 x (by omega)⟩
 
 private theorem findLegLoop_eq_of_first_cm (fData mid slotIdx : UInt64) (s : SvmState) (hSlot : slotIdx.toNat < 8)
@@ -2215,6 +2219,7 @@ private theorem op13_cm_settle_fresh {input : Ptr} {s : SvmState}
     {trailAccs : List AccountView}
     (hParse    : parseStrict3 input PErr.aliasedAccounts s = .ok (dex, mkt, pfl, ix, progId) s)
     (hSpLo     : 400 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign  : s.stackSp.toNat % 8 = 0)
     (hDexHi    : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat)
     (hMktHi    : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat)
     (hPflHi    : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat)
@@ -2306,7 +2311,7 @@ private theorem op13_cm_settle_fresh {input : Ptr} {s : SvmState}
   have hd : DexPtrValid dData := ⟨hDexHi, hDNW⟩; have hm : MktPtrValid mData := ⟨hMktHi, hMNW⟩; have hf : PflPtrValid fData := ⟨hPflHi, hFNW⟩
   have hLpV := legPtrAt_spanValid hf hSlot
   have hHdrV : SpanValid fData PflOff.headerSize := ⟨hf.1, by have := hf.2; have : PflOff.headerSize.toNat = 144 := rfl; have : PflOff.size.toNat = 976 := rfl; omega⟩
-  obtain ⟨sClk, hClkOk, hClkSp, hClkHi⟩ := getClockSlot_succeeds_cm s (by omega) hSpHi
+  obtain ⟨sClk, hClkOk, hClkSp, hClkHi⟩ := getClockSlot_succeeds_cm s (by omega) hSpHi hSpAlign
   have hClkSpB : 360 ≤ sClk.stackSp.toNat ∧ sClk.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
     have : (40 : UInt64).toNat = 40 := rfl; rw [hClkSp, u64_sub_toNat_noWrap (by omega)]; omega
   have hClkD64 : ∀ o : UInt64, o.toNat + 8 ≤ 136 → sClk.readU64 (dData + o) = s.readU64 (dData + o) := fun o ho => eqHi_u64 hClkHi hd ho
@@ -2683,6 +2688,7 @@ theorem op13_clearDeadLeg_crossMargin_trailing_succeeds {input : Ptr} {s : SvmSt
     {trailAccs : List AccountView}
     (hParse    : parseStrict3 input PErr.aliasedAccounts s = .ok (dex, mkt, pfl, ix, progId) s)
     (hSpLo     : 400 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign  : s.stackSp.toNat % 8 = 0)
     (hDexHi    : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat)
     (hMktHi    : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat)
     (hPflHi    : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat)
@@ -2825,7 +2831,7 @@ theorem op13_clearDeadLeg_crossMargin_trailing_succeeds {input : Ptr} {s : SvmSt
   obtain ⟨sfSet, sClk, sSet, sFr, hClkOk, hClkHi, hClkFind, hClkSide, hClkRaw, hSetOk, hFrOk, hFrLo, hFrHi, hFrHiMem,
       hSetOutS, hSetMKeepS, hSetActS, hSetMktS, hSetRawS, hSet5Ov, hSetMR, hSetMI, hSetMB, hSetRew, hSetTP,
       hSetCapDeb, hSetDCLe, hSetFCapLe, hSetLkLe, hSetSB⟩ :=
-    op13_cm_settle_fresh hParse hSpLo hSpHi hDexHi hMktHi hPflHi hDNW hMNW hFNW hDisjDM hDisjDF hDisjMF
+    op13_cm_settle_fresh hParse hSpLo hSpHi hSpAlign hDexHi hMktHi hPflHi hDNW hMNW hFNW hDisjDM hDisjDF hDisjMF
       hMktOwn hMktLen hMktMag hWD hSlot hAct hMid hFirst hMktKeyHi hLegMkt hSideNe hRawPos hAdlLLe hAdlSLe
       hPnlLeT hBGe hIGe hRGe hRewGe h5Ov hFCapLeD hLockLe hSyncB hMetaDisj hLen hPidB hMktAccB hTrB hTrDisj hTrNeMkt hTrChain hOtherFresh
   have hClkM64 : ∀ o : UInt64, o.toNat + 8 ≤ 464 → sClk.readU64 (mData + o) = s.readU64 (mData + o) := fun o ho => eqHi_u64 hClkHi hm ho
@@ -2999,6 +3005,7 @@ theorem op10_probeBankrupt_succeeds {input : Ptr} {s : SvmState}
     (hParse : parseIxOnly input s = .ok (n, dex, ix, progId) s)
     (hGe3 : n ≥ 3) (hNDex : AccountView.nextCursor dex s = .ok mkt s) (hNMkt : AccountView.nextCursor mkt s = .ok pfl s)
     (hSpLo : 48 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign : s.stackSp.toNat % 8 = 0)
     (_hDexHi : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat) (hMktHi : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat) (hPflHi : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat)
     (_hDNW : (AccountView.dataPtr dex).toNat + DexOff.size.toNat < 2 ^ 64)
     (hMNW : (AccountView.dataPtr mkt).toNat + MktOff.size.toNat < 2 ^ 64)
@@ -3045,7 +3052,7 @@ theorem op10_probeBankrupt_succeeds {input : Ptr} {s : SvmState}
   have hLpV := legPtrAt_spanValid hf hSlot
   have hHdrV : SpanValid fData PflOff.headerSize :=
     ⟨hf.1, by have := hf.2; have : PflOff.headerSize.toNat = 144 := rfl; have : PflOff.size.toNat = 976 := rfl; omega⟩
-  obtain ⟨sClk, hClkOk, hClkSp, hClkHi⟩ := getClockSlot_succeeds_cm s (by omega) hSpHi
+  obtain ⟨sClk, hClkOk, hClkSp, hClkHi⟩ := getClockSlot_succeeds_cm s (by omega) hSpHi hSpAlign
   have hClkSpN : sClk.stackSp.toNat = s.stackSp.toNat - 40 := by
     have : (40 : UInt64).toNat = 40 := rfl; rw [hClkSp, u64_sub_toNat_noWrap (by omega), this]
   have hClkM64 : ∀ o : UInt64, o.toNat + 8 ≤ 464 → sClk.readU64 (mData + o) = s.readU64 (mData + o) := fun o ho => eqHi_u64 hClkHi hm ho
@@ -3614,7 +3621,7 @@ private theorem crossMargin_clearDeadLeg_chain_exec
           hPostAdlL, hPostAdlS, hPost5, hPostMR, hPostMI, hPostMB, hPostRew, hPostTP, hPostCapDeb, hPostDCLe, hPostFCapLe, hPostMkt, hPostM0⟩ :=
     op13_clearDeadLeg_crossMargin_trailing_succeeds (input := ACC_MEM_LO) (s := sPre) (dex := pDex) (mkt := pMkt) (pfl := pPfl)
       (ix := { ptr := ixPtr, len := UInt64.ofNat clearDeadLegIx.size }) (progId := pidPtr) (slotIdx := sIdxU) (trailAccs := trailAccs)
-      hParse3 (by change 400 ≤ STACK_MEM_HI.toNat; decide) (Nat.le_refl _) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hDisjDM hDisjDF hDisjMF
+      hParse3 (by change 400 ≤ STACK_MEM_HI.toNat; decide) (Nat.le_refl _) (by change STACK_MEM_HI.toNat % 8 = 0; decide) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega) hDisjDM hDisjDF hDisjMF
       ((serializeTx_slot_accIsWritable c metas [] clearDeadLegIx df.percProgId hB hLt0 (hAllND 0 hLt0)).mpr (metaIsWritable_of_getElem metas hLt0 rfl))
       ((serializeTx_slot_accIsWritable c metas [] clearDeadLegIx df.percProgId hB hLt1 (hAllND 1 hLt1)).mpr (metaIsWritable_of_getElem metas hLt1 rfl))
       ((serializeTx_slot_accIsWritable c metas [] clearDeadLegIx df.percProgId hB hLt2 (hAllND 2 hLt2)).mpr (metaIsWritable_of_getElem metas hLt2 rfl))

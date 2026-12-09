@@ -24,7 +24,7 @@ import Percolator.Verify.KernelSpecs
 namespace Percolator.Verify.HandlerFramesA
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
 open LeanSVM.Verify.DoStep
 open LeanSVM.Verify.MathSpecs
 open LeanSVM.Verify.SplTokenSpecs
@@ -2706,11 +2706,10 @@ private theorem getClockSlot_meta {v : UInt64} {s s' : SvmState} (h : Program.ge
     s'.cpiHandler = s.cpiHandler ∧ s'.callerProgramId = s.callerProgramId := by
   unfold Program.getClockSlot at h
   rcases (bind_ok_iff ..).mp h with ⟨_, _, h1, h⟩; rw [stackAlloc_ok_iff] at h1; rcases h1 with ⟨_, rfl⟩
-  rcases (bind_ok_iff ..).mp h with ⟨_, _, h2, h⟩; unfold sysGetClock at h2
-  split at h2
-  · cases h2; exact absurd (bind_require_ok h).1 (by decide)
-  · cases h2; rcases (bind_ok_iff ..).mp h with ⟨_, _, h3, h⟩; rw [require_ok_iff] at h3; rcases h3 with ⟨_, rfl⟩
-    rw [loadU64_ok_iff] at h; rcases h with ⟨_, rfl⟩; exact ⟨rfl, rfl⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, h2, h⟩; rcases bind_require_ok h with ⟨_, hLd⟩
+  rw [loadU64_ok_iff] at hLd; rcases hLd with ⟨_, rfl⟩
+  have hm := SvmMetaPres.sysGetClock _ _ _ _ h2
+  exact ⟨hm.2.2.2.2.2.2.2, hm.2.2.2.2.2.2.1⟩
 
 private theorem computeMarginWithFloor_meta {effQty markP bps fl r : UInt64} {s s' : SvmState}
     (h : Program.computeMarginWithFloor effQty markP bps fl s = .ok r s') :

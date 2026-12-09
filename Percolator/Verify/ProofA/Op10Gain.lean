@@ -10,7 +10,8 @@ import Percolator.Verify.ChainPnlSolvent
 namespace Percolator.Verify.ProofA_ExactRules
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.MathSpecs LeanSVM.Input
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.DoStep LeanSVM.Verify.MathSpecs LeanSVM.Input
 open Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
 
 open Percolator.Verify.ProofA.Shared

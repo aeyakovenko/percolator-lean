@@ -4009,7 +4009,7 @@ theorem change1_winddown_bounded_termination_promise :
       parseStrict3 input PErr.aliasedAccounts s = .ok (dex, mkt, pfl, ix, progId) s →
       parseIxOnly input s = .ok (n, acc0, ix, progId) s →
       ix.len ≥ 1 → s.readU8 ix.ptr = IxOp.clearDeadLeg →
-      144 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
+      144 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat → s.stackSp.toNat % 8 = 0 →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat →

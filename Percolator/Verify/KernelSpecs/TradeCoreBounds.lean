@@ -11,7 +11,7 @@ open LeanSVM.Verify
 open Percolator
 open Percolator.Verify
 open Percolator.Verify.Spec
-open Internal
+open Internal hiding ite_sol_cases
 
 /-! ===========================================================================
     SECTION 5: ITEM 2 — EXACT BOUNDED-TRADE CAPITAL, FEE, SPREAD, & LOSS SPECS

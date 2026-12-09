@@ -65,17 +65,21 @@ theorem coreLinkedCpiHandler_satisfies_cpiPolicyAgave
     callerProgId percProgId Percolator.Program.dispatch defaultCpiHandler
     hNeSpl hNeSys (defaultCpiHandler_satisfies_cpiPolicyAgave callerProgId)
 
-/-- Every successful `coreLinkedCpiHandler` call on `percProgId` enforces Agave
-    account-order, key, signer, and writable flag matching (`cpiMetasMatchInfos mem inv = true`
-    and `(cpiCalleeAccSpecs mem inv).map (·.key) = metas.map pubkey`). -/
-theorem coreLinkedCpiHandler_callee_ok_metasMatch
+/-- Every successful `coreLinkedCpiHandler` call on `percProgId` satisfies Agave CPI key
+    resolution & privilege checks (`cpiMetasResolveOk mem inv = true`) and yields a canonical
+    resolved `CpiAccountInfo` list whose keys match `decodeCpiMetas`. -/
+theorem coreLinkedCpiHandler_callee_ok_resolved
     {percProgId : Pubkey} {mem proposedMem : UInt64 → UInt8} {inv : CpiInvocation}
     (hProg : isProgInv percProgId mem inv)
     (hOk : coreLinkedCpiHandler percProgId mem inv = (0, proposedMem)) :
-    cpiMetasMatchInfos mem inv = true ∧
-    (cpiCalleeAccSpecs mem inv).map (·.key) =
-      (decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat).map (fun m => memReadPubkey mem m.pubkeyPtr) :=
-  calleeLinkedProgramCpiHandler_callee_ok_metasMatch
+    cpiMetasResolveOk mem inv = true ∧
+    ∃ resolved,
+      resolveCpiInfos mem inv = some resolved ∧
+      resolved.map (cpiInfoKey mem) =
+        (decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat).map (cpiMetaKey mem) ∧
+      (cpiCalleeAccSpecs mem inv).map (·.key) =
+        (decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat).map (cpiMetaKey mem) :=
+  calleeLinkedProgramCpiHandler_callee_ok_resolved
     percProgId Percolator.Program.dispatch defaultCpiHandler mem proposedMem inv hProg hOk
 
 /-- Exact `Nat`-coordinate interval disjointness `[p1, p1 + l1) ∩ [p2, p2 + l2) = ∅`. -/
@@ -447,28 +451,34 @@ private theorem accOffsetNat_add_stride_le_of_lt :
     simp only [accOffsetNat, List.getElem_cons_succ]; omega
 
 private theorem marshal_slot_geom {percProgId : Pubkey} {mem : UInt64 → UInt8}
-    {inv : CpiInvocation} {cs : SvmState}
-    (hM : marshalCpiCalleeState percProgId mem inv = some cs) {k : Nat} (hk : k < inv.infos.length) :
+    {inv : CpiInvocation} {cs : SvmState} {resolved : List CpiAccountInfo}
+    (hM : marshalCpiCalleeState percProgId mem inv = some cs)
+    (hRes : resolveCpiInfos mem inv = some resolved) {k : Nat} (hk : k < resolved.length)
+    (hNonDup : ((cpiCalleeAccSpecs mem inv)[k]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hk)).isDup = false) :
     let specs := cpiCalleeAccSpecs mem inv
-    let a := accPtr ACC_MEM_LO specs k; let dl := (inv.infos[k]'hk).dataLen
+    let a := accPtr ACC_MEM_LO specs k; let dl := (resolved[k]'hk).dataLen
     ACC_MEM_LO.toNat ≤ a.toNat ∧ cs.readU64 (a + ABI.accDataLenOffset) = dl ∧
-    a.toNat + 88 + dl.toNat + MAX_PERMITTED_DATA_INCREASE.toNat ≤ a.toNat + (specs[k]'(by rw [cpiCalleeAccSpecs_length]; exact hk)).stride.toNat ∧
-    a.toNat + (specs[k]'(by rw [cpiCalleeAccSpecs_length]; exact hk)).stride.toNat < 2 ^ 64 ∧
-    (∀ k' : Nat, k < k' → k' < inv.infos.length →
-      a.toNat + (specs[k]'(by rw [cpiCalleeAccSpecs_length]; exact hk)).stride.toNat ≤ (accPtr ACC_MEM_LO specs k').toNat) := by
+    a.toNat + 88 + dl.toNat + MAX_PERMITTED_DATA_INCREASE.toNat ≤ a.toNat + (specs[k]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hk)).stride.toNat ∧
+    a.toNat + (specs[k]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hk)).stride.toNat < 2 ^ 64 ∧
+    (∀ k' : Nat, k < k' → k' < resolved.length →
+      a.toNat + (specs[k]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hk)).stride.toNat ≤ (accPtr ACC_MEM_LO specs k').toNat) := by
   obtain ⟨hB, _, _, _, _, _⟩ := marshalCpiCalleeState_fields hM
+  simp only [CpiCalleeMarshalBounds, hRes] at hB
   have hv := marshalCpiCalleeState_valid_input hM
-  have hk' : k < (cpiCalleeAccSpecs mem inv).length := by rw [cpiCalleeAccSpecs_length]; exact hk
-  have hSpecEq := cpiCalleeAccSpecs_getElem mem inv hk; have hPk := hv.accPtr_toNat (Nat.le_of_lt hk')
-  have hStrBd := accStride_bounds (inv.infos[k]'hk).dataLen (hB.2.1 (inv.infos[k]'hk) (List.getElem_mem hk))
+  have hk' : k < (cpiCalleeAccSpecs mem inv).length := by rw [cpiCalleeAccSpecs_length hRes]; exact hk
+  have hSpecOf : cpiCalleeAccSpecs mem inv = cpiCalleeAccSpecsOf mem inv resolved := by simp [cpiCalleeAccSpecs, hRes]
+  have hSpecEq : (cpiCalleeAccSpecs mem inv)[k]'hk' = cpiCalleeAccSpec mem inv (resolved[k]'hk) := by
+    simp only [hSpecOf] at hNonDup ⊢; exact cpiCalleeAccSpecsOf_nonDup_eq mem inv resolved hk hNonDup
+  have hPk := hv.accPtr_toNat (Nat.le_of_lt hk')
+  have hStrBd := accStride_bounds (resolved[k]'hk).dataLen (hB.2.1 (resolved[k]'hk) (List.getElem_mem hk))
   have hTot := accOffsetNat_add_stride_le_total hk'; have hNoWrap := hB.2.2
   have hSlot := hv.slotsValid k hk'; rw [hSpecEq] at hSlot
-  have hDlEq : cs.readU64 (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) k + ABI.accDataLenOffset) = (inv.infos[k]'hk).dataLen := by
+  have hDlEq : cs.readU64 (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) k + ABI.accDataLenOffset) = (resolved[k]'hk).dataLen := by
     unfold ValidAccSlot at hSlot; simpa [cpiCalleeAccSpec] using hSlot.2.2.2.2.2.2.2.1
-  have hStrEq : ((cpiCalleeAccSpecs mem inv)[k]'hk').stride = ((inv.infos[k]'hk).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by rw [hSpecEq]; rfl
+  have hStrEq : ((cpiCalleeAccSpecs mem inv)[k]'hk').stride = ((resolved[k]'hk).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by rw [hSpecEq]; rfl
   have hMpi1 : MAX_PERMITTED_DATA_INCREASE.toNat = 10240 := rfl; have hMpi2 : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
   refine ⟨by omega, hDlEq, by rw [hStrEq]; omega, by omega, fun k' hlt hk'i => ?_⟩
-  have hPk' := hv.accPtr_toNat (Nat.le_of_lt (by rw [cpiCalleeAccSpecs_length]; exact hk'i))
+  have hPk' := hv.accPtr_toNat (Nat.le_of_lt (by rw [cpiCalleeAccSpecs_length hRes]; exact hk'i))
   have hMono := accOffsetNat_add_stride_le_of_lt (cpiCalleeAccSpecs mem inv) k k' hk' hlt; omega
 
 private theorem memReadU64_eq_of_8b {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
@@ -493,13 +503,16 @@ private theorem marshal_ix_u64_at1 {percProgId : Pubkey} {mem : UInt64 → UInt8
   exact marshalCpiCalleeState_ix_byte hM (off := 1 + i) (by rw [hLen]; change 1 + i < (9 : UInt64).toNat; have : (9 : UInt64).toNat = 9 := rfl; omega)
 
 private theorem marshal_data_u64_free {percProgId : Pubkey} {mem : UInt64 → UInt8} {inv : CpiInvocation} {cs : SvmState}
-    (hM : marshalCpiCalleeState percProgId mem inv = some cs) {k : Nat} (hk : k < inv.infos.length) {off : UInt64}
-    (hoff : off.toNat + 8 ≤ (inv.infos[k]'hk).dataLen.toNat) :
-    cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) k) + off) = memReadU64 mem ((inv.infos[k]'hk).dataPtr + off) := by
+    {resolved : List CpiAccountInfo}
+    (hM : marshalCpiCalleeState percProgId mem inv = some cs)
+    (hRes : resolveCpiInfos mem inv = some resolved) {k : Nat} (hk : k < resolved.length)
+    (hNonDup : ((cpiCalleeAccSpecs mem inv)[k]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hk)).isDup = false) {off : UInt64}
+    (hoff : off.toNat + 8 ≤ (resolved[k]'hk).dataLen.toNat) :
+    cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) k) + off) = memReadU64 mem ((resolved[k]'hk).dataPtr + off) := by
   rw [← memReadU64_eq_readU64]; apply memReadU64_eq_of_8b; intro i hi; rw [u64_add_assoc, u64_add_assoc]
   rw [show off + UInt64.ofNat i = UInt64.ofNat (off.toNat + i) from UInt64.toNat_inj.mp (by
-    have := (inv.infos[k]'hk).dataLen.toNat_lt; rw [u64_add_ofNat_toNat_noWrap (by omega), UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)])]
-  exact marshalCpiCalleeState_data_byte hM hk (by omega)
+    have := (resolved[k]'hk).dataLen.toNat_lt; rw [u64_add_ofNat_toNat_noWrap (by omega), UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)])]
+  exact marshalCpiCalleeState_data_byte hM hRes hk hNonDup (by omega)
 
 private theorem pureM_core_checks :
     (∀ a, PureM (Program.requireSigner a)) ∧ (∀ a, PureM (Program.requireWritable a)) ∧
@@ -582,6 +595,7 @@ private theorem dispatch_at_op {percProgId : Pubkey} {mem : UInt64 → UInt8} {i
 private theorem writeback_mkt1_fields
     {percProgId : Pubkey} {mem : UInt64 → UInt8} {inv : CpiInvocation} {cs cs' : SvmState} {mktInfo : CpiAccountInfo}
     (hM : marshalCpiCalleeState percProgId mem inv = some cs) (h1 : 1 < inv.infos.length) (hMkt : inv.infos[1]'h1 = mktInfo)
+    (hMatch : cpiMetasMatchInfos mem inv = true) (hNd : (inv.infos.map (cpiInfoKey mem)).Nodup)
     (hW : cpiMetaAllowsWrite mem inv mktInfo = true) (hOwn : memEq32 mem mktInfo.ownerPtr inv.progKeyPtr = true)
     (hDL : mktInfo.dataLen = MktOff.size) (hNonOv : cpiMkt1NonOverlapping mem inv) :
     let mData := AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1)
@@ -591,7 +605,12 @@ private theorem writeback_mkt1_fields
     pm (mktInfo.dataPtr + MktOff.status) = cs'.mem (mData + MktOff.status) := by
   have hAt1 : inv.infos[1]? = some mktInfo := by rw [List.getElem?_eq_getElem h1, hMkt]
   unfold cpiMkt1NonOverlapping at hNonOv; rw [hAt1] at hNonOv; rcases hNonOv with ⟨hNW, hSelfLamD, hLaterD⟩
-  have hG1 := marshal_slot_geom hM h1
+  have hRes := resolveCpiInfos_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hSpecs := cpiCalleeAccSpecs_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hNonDup : ∀ (j : Nat) (hj : j < inv.infos.length),
+      ((cpiCalleeAccSpecs mem inv)[j]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hj)).isDup = false :=
+    fun j hj => by simp [hSpecs, cpiCalleeAccSpec]
+  have hG1 := marshal_slot_geom hM hRes h1 (hNonDup 1 h1)
   have hMDataNW : (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1)).toNat + MktOff.size.toNat ≤ 2 ^ 64 := by
     have h88 : (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1)).toNat = (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 88 := by
       change (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1 + 88).toNat = _; rw [u64_add_toNat_noWrap (by have : (88 : UInt64).toNat = 88 := rfl; omega)]; rfl
@@ -610,21 +629,22 @@ private theorem writeback_mkt1_fields
   have hU64 : ∀ (off : UInt64), off.toNat + 8 ≤ MktOff.size.toNat →
       memReadU64 (commitCpiCalleeWritable mem inv cs') (mktInfo.dataPtr + off) = cs'.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + off) := fun off hoff => by
     have hOffEq : UInt64.ofNat off.toNat = off := UInt64.toNat_inj.mp (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt off.toNat_lt])
-    simpa [hMkt, hOffEq] using commitCpiCalleeWritable_data_u64 mem inv cs' h1 off.toNat
+    simpa [hMkt, hOffEq] using commitCpiCalleeWritable_data_u64 mem inv cs' hRes h1 off.toNat (hNonDup 1 h1)
       (by rw [hMkt]; exact hW) (by rw [hMkt]; exact hOwn) (by rw [hMkt]; exact hNW) (by omega) (by rw [hMkt, hDL]; exact hoff)
       (fun k hk => by rw [hMkt]; exact hSelfNotLam (off.toNat + k) (by rw [hDL]; omega))
-      (fun j hj hlt hWJ k hk => by rw [hMkt]; exact hLaterNot j hj hlt hWJ (off.toNat + k) (by rw [hDL]; omega))
+      (fun j hj hlt _ hWJ k hk => by rw [hMkt]; exact hLaterNot j hj hlt hWJ (off.toNat + k) (by rw [hDL]; omega))
   refine ⟨hU64 MktOff.insurance (by decide), hU64 MktOff.insFronted (by decide), ?_⟩
   simpa [hMkt, show UInt64.ofNat MktOff.status.toNat = MktOff.status from rfl] using
-    commitCpiCalleeWritable_data_byte mem inv cs' h1 MktOff.status.toNat
+    commitCpiCalleeWritable_data_byte mem inv cs' hRes h1 MktOff.status.toNat (hNonDup 1 h1)
       (by rw [hMkt]; exact hW) (by rw [hMkt]; exact hOwn) (by rw [hMkt]; exact hNW) (by rw [hMkt, hDL]; decide)
       (by rw [hMkt]; exact hSelfNotLam MktOff.status.toNat (by rw [hDL]; decide))
-      (fun j hj hlt hWJ => by rw [hMkt]; exact hLaterNot j hj hlt hWJ MktOff.status.toNat (by rw [hDL]; decide))
+      (fun j hj hlt _ hWJ => by rw [hMkt]; exact hLaterNot j hj hlt hWJ MktOff.status.toNat (by rw [hDL]; decide))
 
 private theorem mkt_meta_from_callee {percProgId : Pubkey} {mem : UInt64 → UInt8} {inv : CpiInvocation} {cs : SvmState} {mktInfo : CpiAccountInfo}
     (hProg : isProgInv percProgId mem inv) (hM : marshalCpiCalleeState percProgId mem inv = some cs)
     (hv : ValidSerializedInput cs ACC_MEM_LO (cpiCalleeAccSpecs mem inv) inv.dataLen)
     (h1 : 1 < inv.infos.length) (hMkt : inv.infos[1]'h1 = mktInfo)
+    (hMatch : cpiMetasMatchInfos mem inv = true) (hNd : (inv.infos.map (cpiInfoKey mem)).Nodup)
     (hW : Program.requireWritable (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) cs = .ok () cs)
     (hOwn : accOwner cs (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) = readPubkey cs (afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) + 8 + inv.dataLen))
     (hDL : cs.readU64 (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1 + ABI.accDataLenOffset) = MktOff.size) :
@@ -633,8 +653,11 @@ private theorem mkt_meta_from_callee {percProgId : Pubkey} {mem : UInt64 → UIn
     unfold Program.requireWritable AccountView.isWritable at hW
     simp only [bind_ok_iff, rawLoadU8_ok_iff, pure_ok_iff, require_ok_iff] at hW
     rcases hW with ⟨_, _, ⟨_, _, ⟨rfl, rfl⟩, rfl, rfl⟩, hne, _⟩; exact bne_iff_ne.mp hne
-  have hSlot := hv.slotsValid 1 (by rw [cpiCalleeAccSpecs_length]; exact h1)
-  rw [cpiCalleeAccSpecs_getElem mem inv h1, hMkt] at hSlot
+  have hRes := resolveCpiInfos_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hSpecs := cpiCalleeAccSpecs_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hSlot := hv.slotsValid 1 (by rw [cpiCalleeAccSpecs_length hRes]; exact h1)
+  have hSlot1 : (cpiCalleeAccSpecs mem inv)[1]'(by rw [cpiCalleeAccSpecs_length hRes]; exact h1) = cpiCalleeAccSpec mem inv mktInfo := by simp [hSpecs, hMkt]
+  rw [hSlot1] at hSlot
   unfold ValidAccSlot at hSlot; simp only [cpiCalleeAccSpec, Bool.false_eq_true, ↓reduceIte] at hSlot
   have hWTrue : cpiMetaAllowsWrite mem inv mktInfo = true := by
     rw [hSlot.2.2.1] at hMktW; cases hc : cpiMetaAllowsWrite mem inv mktInfo <;> simp [hc] at hMktW; rfl
@@ -672,13 +695,17 @@ private theorem mkt_ins_step_pres {sA sB : SvmState} {mData : UInt64}
 
 private theorem dex_two_ops_pres_ge1 {percProgId : Pubkey} {mem : UInt64 → UInt8} {inv : CpiInvocation}
     {cs sM sD1 sD2 : SvmState} (hM : marshalCpiCalleeState percProgId mem inv = some cs)
+    (hMatch : cpiMetasMatchInfos mem inv = true) (hNd : (inv.infos.map (cpiInfoKey mem)).Nodup)
     (h1 : 1 < inv.infos.length) (hDexDL : cs.readU64 (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0 + ABI.accDataLenOffset) = DexOff.size)
     (hD1Out : (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) + DexOff.totalInsurance).toNat + 8 ≤ 2 ^ 64 →
       ∀ x, ¬ inSpan (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) + DexOff.totalInsurance) 8 x → sD1.mem x = sM.mem x)
     (hD2Out : (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) + DexOff.vaultBalance).toNat + 8 ≤ 2 ^ 64 →
       ∀ x, ¬ inSpan (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 0) + DexOff.vaultBalance) 8 x → sD2.mem x = sD1.mem x) :
     ∀ x, (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat ≤ x.toNat → sD2.mem x = sM.mem x := fun x hx => by
-  have hG0 := marshal_slot_geom hM (k := 0) (by omega)
+  have hRes := resolveCpiInfos_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hSpecs := cpiCalleeAccSpecs_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hND0 : ((cpiCalleeAccSpecs mem inv)[0]'(by rw [cpiCalleeAccSpecs_length hRes]; omega)).isDup = false := by simp [hSpecs, cpiCalleeAccSpec]
+  have hG0 := marshal_slot_geom hM hRes (k := 0) (by omega) hND0
   have hSlot0Le1 := hG0.2.2.2.2 1 (by omega) h1
   have hDexDLN : (inv.infos[0]'(by omega)).dataLen = DexOff.size := hG0.2.1.symm.trans hDexDL
   rw [hDexDLN] at hG0
@@ -694,18 +721,25 @@ private theorem dex_two_ops_pres_ge1 {percProgId : Pubkey} {mem : UInt64 → UIn
 
 /-- **Proof D Theorem 1 (`coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract`)**:
     Eliminates the assumed `T11.CoreInsDepositCpiContract` directly from Core's compiled
-    `Percolator.Program.dispatch` (`Op 8 DepositInsurance`) via `calleeLinkedProgram_contract_from_spec`! -/
+    `Percolator.Program.dispatch` (`Op 8 DepositInsurance`) via `calleeLinkedProgram_contract_from_spec`
+    on any unique-key positional CPI invocation (`cpiMetasMatchInfos` + `Nodup`). -/
 theorem coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract
     {percProgId : Pubkey} {mem proposedMem : UInt64 → UInt8} {inv : CpiInvocation} {mktInfo : CpiAccountInfo}
     (hOk : coreLinkedCpiHandler percProgId mem inv = (0, proposedMem))
     (hProg : isProgInv percProgId mem inv) (hLen : inv.dataLen = 9) (hOp : mem inv.dataPtr = IxOp.depositInsurance)
-    (hMktAt1 : inv.infos[1]? = some mktInfo) (hNonOv : cpiMkt1NonOverlapping mem inv) :
+    (hMktAt1 : inv.infos[1]? = some mktInfo) (hNonOv : cpiMkt1NonOverlapping mem inv)
+    (hMatch : cpiMetasMatchInfos mem inv = true) (hNd : (inv.infos.map (cpiInfoKey mem)).Nodup) :
     let amt := memReadU64 mem (inv.dataPtr + 1)
     let ins := memReadU64 mem (mktInfo.dataPtr + MktOff.insurance)
     ins.toNat + amt.toNat < 2 ^ 64 ∧
     memReadU64 proposedMem (mktInfo.dataPtr + MktOff.insurance) = ins + amt ∧
     memReadU64 proposedMem (mktInfo.dataPtr + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) ∧
     proposedMem (mktInfo.dataPtr + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status) := by
+  have hRes := resolveCpiInfos_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hSpecs := cpiCalleeAccSpecs_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hNonDup : ∀ (j : Nat) (hj : j < inv.infos.length),
+      ((cpiCalleeAccSpecs mem inv)[j]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hj)).isDup = false :=
+    fun j hj => by simp [hSpecs, cpiCalleeAccSpec]
   let CalleePost : SvmState → SvmState → Prop := fun _ cs' =>
     ∃ (h1 : 1 < inv.infos.length), inv.infos[1]'h1 = mktInfo ∧
       cpiMetaAllowsWrite mem inv mktInfo = true ∧ memEq32 mem mktInfo.ownerPtr inv.progKeyPtr = true ∧ mktInfo.dataLen = MktOff.size ∧
@@ -722,7 +756,7 @@ theorem coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract
       pm (mktInfo.dataPtr + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status))
     (fun m i cs cs' hP ⟨hM0, hI0⟩ hM hv hRun => ?_)
     (fun m i cs cs' _ ⟨hM0, hI0⟩ hM _ ⟨h1, hMkt, hW, hOwn, hDL, hNW, hI, hF, hS⟩ => by
-      subst m; subst i; have ⟨hPI, hPF, hPS⟩ := writeback_mkt1_fields (cs' := cs') hM h1 hMkt hW hOwn hDL hNonOv
+      subst m; subst i; have ⟨hPI, hPF, hPS⟩ := writeback_mkt1_fields (cs' := cs') hM h1 hMkt hMatch hNd hW hOwn hDL hNonOv
       exact ⟨hNW, hPI.trans hI, hPF.trans hF, hPS.trans hS⟩)
     hProg ⟨rfl, rfl⟩ hOk
   subst m; subst i
@@ -730,7 +764,7 @@ theorem coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract
   rcases (bind_ok_iff ..).mp hH8 with ⟨⟨_, _, _, _, _, _, _, _, _⟩, sP7, hP7, hH8⟩
   obtain ⟨hsP7, h7s, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _⟩ := hv.parseStrict7_ok hP7
   rw [hsP7] at hH8
-  have h7 : 7 ≤ inv.infos.length := by simpa [cpiCalleeAccSpecs_length] using h7s
+  have h7 : 7 ≤ inv.infos.length := by simpa [cpiCalleeAccSpecs_length hRes] using h7s
   have h1 : 1 < inv.infos.length := by omega
   have hMkt : inv.infos[1]'h1 = mktInfo := by rw [List.getElem?_eq_getElem h1] at hMktAt1; cases hMktAt1; rfl
   obtain ⟨hPSig, hPWrt, hPKEq, hPKNe, _, hPDexV⟩ := pureM_core_checks
@@ -746,9 +780,9 @@ theorem coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract
   rcases (bind_ok_iff ..).mp hH8h with ⟨_, sT, hTok, hH8i⟩
   rcases (bind_ok_iff ..).mp hH8i with ⟨_, sM, hAddM, hH8j⟩
   rcases (bind_ok_iff ..).mp hH8j with ⟨_, sD1, hAddD1, hAddD2⟩
-  obtain ⟨hWTrue, hOwnTrue, hDLTrue⟩ := mkt_meta_from_callee hP hM hv h1 hMkt hMktWOk hMktOwn hMktDL
-  have hG1 := marshal_slot_geom hM h1; have hG2 := marshal_slot_geom hM (k := 2) (by omega)
-  have hG3 := marshal_slot_geom hM (k := 3) (by omega); have hG4 := marshal_slot_geom hM (k := 4) (by omega); have hG5 := marshal_slot_geom hM (k := 5) (by omega)
+  obtain ⟨hWTrue, hOwnTrue, hDLTrue⟩ := mkt_meta_from_callee hP hM hv h1 hMkt hMatch hNd hMktWOk hMktOwn hMktDL
+  have hG1 := marshal_slot_geom hM hRes h1 (hNonDup 1 h1); have hG2 := marshal_slot_geom hM hRes (k := 2) (by omega) (hNonDup 2 (by omega))
+  have hG3 := marshal_slot_geom hM hRes (k := 3) (by omega) (hNonDup 3 (by omega)); have hG4 := marshal_slot_geom hM hRes (k := 4) (by omega) (hNonDup 4 (by omega)); have hG5 := marshal_slot_geom hM hRes (k := 5) (by omega) (hNonDup 5 (by omega))
   have hSlot1Le2 := hG1.2.2.2.2 2 (by omega) (by omega); have hMktDLN : (inv.infos[1]'h1).dataLen = MktOff.size := by rw [hMkt]; exact hDLTrue
   have hSpCs : cs.stackSp = STACK_MEM_HI := (marshalCpiCalleeState_fields hM).2.2.1
   have hTokPres := tokenTransferChecked_preserves_below (hi := (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 2).toNat)
@@ -764,14 +798,14 @@ theorem coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract
   have ⟨hTI, hTF, hTS⟩ := mkt_fields_of_memEq (mData := AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1))
     (sA := cs) (sB := sT) (by rw [hMktDLN] at hG1; omega)
     fun x hLo hHi => hTokPres x (by omega) (by rw [hMktDLN] at hG1; omega)
-  have hCsI : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insurance) = memReadU64 mem (mktInfo.dataPtr + MktOff.insurance) := by rw [← hMkt]; exact marshal_data_u64_free hM h1 (by rw [hMktDLN]; decide)
-  have hCsF : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) := by rw [← hMkt]; exact marshal_data_u64_free hM h1 (by rw [hMktDLN]; decide)
+  have hCsI : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insurance) = memReadU64 mem (mktInfo.dataPtr + MktOff.insurance) := by rw [← hMkt]; exact marshal_data_u64_free hM hRes h1 (hNonDup 1 h1) (by rw [hMktDLN]; decide)
+  have hCsF : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) := by rw [← hMkt]; exact marshal_data_u64_free hM hRes h1 (hNonDup 1 h1) (by rw [hMktDLN]; decide)
   have hCsS : cs.mem (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status) := by
-    simpa [hMkt, show UInt64.ofNat MktOff.status.toNat = MktOff.status from rfl] using marshalCpiCalleeState_data_byte hM h1 (off := MktOff.status.toNat) (by rw [hMktDLN]; decide)
+    simpa [hMkt, show UInt64.ofNat MktOff.status.toNat = MktOff.status from rfl] using marshalCpiCalleeState_data_byte hM hRes h1 (hNonDup 1 h1) (off := MktOff.status.toNat) (by rw [hMktDLN]; decide)
   obtain ⟨hAddNW, _, hMI, hMOut⟩ := addU64At_op hAddM
   obtain ⟨_, _, _, hD1Out⟩ := addU64At_op hAddD1; obtain ⟨_, _, _, hD2Out⟩ := addU64At_op hAddD2
   have ⟨hMF, hMS⟩ := mkt_ins_step_pres (by rw [hMktDLN] at hG1; omega) hMOut
-  have hDOut := dex_two_ops_pres_ge1 hM h1 hDexDL hD1Out hD2Out
+  have hDOut := dex_two_ops_pres_ge1 hM hMatch hNd h1 hDexDL hD1Out hD2Out
   have ⟨hFI, hFF, hFS⟩ := mkt_fields_of_memEq (mData := AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1))
     (sA := sM) (sB := cs') (by rw [hMktDLN] at hG1; omega) fun x hLo _ => hDOut x (by omega)
   rw [marshal_ix_u64_at1 hM hLen, hTI, hCsI] at hAddNW hMI
@@ -789,7 +823,7 @@ private theorem handleWithdrawInsurance_peel
     let vault := accPtr ACC_MEM_LO specs 5; let tok := accPtr ACC_MEM_LO specs 6
     let amt := cs.readU64 (afterAccsPtr ACC_MEM_LO specs + 8 + 1)
     let pid := afterAccsPtr ACC_MEM_LO specs + 8 + inv.dataLen
-    7 ≤ inv.infos.length ∧
+    7 ≤ specs.length ∧
     Program.requireWritable mkt cs = .ok () cs ∧
     cs.readU64 (dex + ABI.accDataLenOffset) = DexOff.size ∧
     accOwner cs mkt = readPubkey cs pid ∧
@@ -805,7 +839,6 @@ private theorem handleWithdrawInsurance_peel
   rcases (bind_ok_iff ..).mp hH9 with ⟨⟨_, _, _, _, _, _, _, _, _⟩, sP7, hP7, hH9⟩
   obtain ⟨hsP7, h7s, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _⟩ := hv.parseStrict7_ok hP7
   rw [hsP7] at hH9
-  have h7 : 7 ≤ inv.infos.length := by simpa [cpiCalleeAccSpecs_length] using h7s
   obtain ⟨hPSig, hPWrt, hPKEq, hPKNe, hPZ, hPDexV⟩ := pureM_core_checks
   have ⟨_, hH9⟩ := peel_req hH9
   obtain ⟨_, _, hH9⟩ := peel_pure (hPSig _) hH9; obtain ⟨_, _, hH9⟩ := peel_pure (hPWrt _) hH9
@@ -821,12 +854,13 @@ private theorem handleWithdrawInsurance_peel
   rcases (bind_ok_iff ..).mp hH9k with ⟨_, sM, hSubM, hH9l⟩
   rcases (bind_ok_iff ..).mp hH9l with ⟨_, sD1, hSubD1, hH9m⟩
   rcases (bind_ok_iff ..).mp hH9m with ⟨_, sD2, hSubD2, hH9n⟩
-  exact ⟨h7, hMktWOk, hDexDL, hMktOwn, hMktDL, sM, sD1, sD2, hSubM, hSubD1, hSubD2, peel_loadU8 (peel_loadU8 hH9n)⟩
+  exact ⟨h7s, hMktWOk, hDexDL, hMktOwn, hMktDL, sM, sD1, sD2, hSubM, hSubD1, hSubD2, peel_loadU8 (peel_loadU8 hH9n)⟩
 
 private theorem handleWithdrawInsurance_callee_post
     {percProgId : Pubkey} {mem : UInt64 → UInt8} {inv : CpiInvocation} {mktInfo : CpiAccountInfo} {cs cs' : SvmState}
     (hProg : isProgInv percProgId mem inv) (hLen : inv.dataLen = 9) (hOp : mem inv.dataPtr = IxOp.withdrawInsurance)
     (hMktAt1 : inv.infos[1]? = some mktInfo)
+    (hMatch : cpiMetasMatchInfos mem inv = true) (hNd : (inv.infos.map (cpiInfoKey mem)).Nodup)
     (hM : marshalCpiCalleeState percProgId mem inv = some cs)
     (hv : ValidSerializedInput cs ACC_MEM_LO (cpiCalleeAccSpecs mem inv) inv.dataLen)
     (hRun : Percolator.Program.dispatch ACC_MEM_LO cs = .ok () cs') :
@@ -837,24 +871,30 @@ private theorem handleWithdrawInsurance_callee_post
       amt.toNat ≤ ins.toNat ∧ cs'.readU64 (mData + MktOff.insurance) = ins - amt ∧
       cs'.readU64 (mData + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) ∧
       cs'.mem (mData + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status) := by
-  obtain ⟨h7, hMktWOk, hDexDL, hMktOwn, hMktDL, sM, sD1, sD2, hSubM, hSubD1, hSubD2, hTok⟩ :=
+  have hRes := resolveCpiInfos_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hSpecs := cpiCalleeAccSpecs_of_cpiMetasMatchInfos_of_nodup mem inv hMatch hNd
+  have hNonDup : ∀ (j : Nat) (hj : j < inv.infos.length),
+      ((cpiCalleeAccSpecs mem inv)[j]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hj)).isDup = false :=
+    fun j hj => by simp [hSpecs, cpiCalleeAccSpec]
+  obtain ⟨h7s, hMktWOk, hDexDL, hMktOwn, hMktDL, sM, sD1, sD2, hSubM, hSubD1, hSubD2, hTok⟩ :=
     handleWithdrawInsurance_peel hLen hOp hM hv hRun
+  have h7 : 7 ≤ inv.infos.length := by simpa [cpiCalleeAccSpecs_length hRes] using h7s
   have h1 : 1 < inv.infos.length := by omega
   have hMkt : inv.infos[1]'h1 = mktInfo := by rw [List.getElem?_eq_getElem h1] at hMktAt1; cases hMktAt1; rfl
-  obtain ⟨hWTrue, hOwnTrue, hDLTrue⟩ := mkt_meta_from_callee hProg hM hv h1 hMkt hMktWOk hMktOwn hMktDL
-  have hG1 := marshal_slot_geom hM h1; have hG2 := marshal_slot_geom hM (k := 2) (by omega)
-  have hG3 := marshal_slot_geom hM (k := 3) (by omega); have hG4 := marshal_slot_geom hM (k := 4) (by omega); have hG5 := marshal_slot_geom hM (k := 5) (by omega)
+  obtain ⟨hWTrue, hOwnTrue, hDLTrue⟩ := mkt_meta_from_callee hProg hM hv h1 hMkt hMatch hNd hMktWOk hMktOwn hMktDL
+  have hG1 := marshal_slot_geom hM hRes h1 (hNonDup 1 h1); have hG2 := marshal_slot_geom hM hRes (k := 2) (by omega) (hNonDup 2 (by omega))
+  have hG3 := marshal_slot_geom hM hRes (k := 3) (by omega) (hNonDup 3 (by omega)); have hG4 := marshal_slot_geom hM hRes (k := 4) (by omega) (hNonDup 4 (by omega)); have hG5 := marshal_slot_geom hM hRes (k := 5) (by omega) (hNonDup 5 (by omega))
   have hSlot1Le2 := hG1.2.2.2.2 2 (by omega) (by omega); have hMktDLN : (inv.infos[1]'h1).dataLen = MktOff.size := by rw [hMkt]; exact hDLTrue
   have hMDataNat : (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1)).toNat = (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 88 := by
     change (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1 + 88).toNat = _; rw [u64_add_toNat_noWrap (by have : (88 : UInt64).toNat = 88 := rfl; omega)]; rfl
   obtain ⟨hSubLe, hSpM, hMI, hMOut⟩ := subU64At_op hSubM
   obtain ⟨_, hSpD1, _, hD1Out⟩ := subU64At_op hSubD1; obtain ⟨_, hSpD2, _, hD2Out⟩ := subU64At_op hSubD2
-  have hCsI : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insurance) = memReadU64 mem (mktInfo.dataPtr + MktOff.insurance) := by rw [← hMkt]; exact marshal_data_u64_free hM h1 (by rw [hMktDLN]; decide)
-  have hCsF : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) := by rw [← hMkt]; exact marshal_data_u64_free hM h1 (by rw [hMktDLN]; decide)
+  have hCsI : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insurance) = memReadU64 mem (mktInfo.dataPtr + MktOff.insurance) := by rw [← hMkt]; exact marshal_data_u64_free hM hRes h1 (hNonDup 1 h1) (by rw [hMktDLN]; decide)
+  have hCsF : cs.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) := by rw [← hMkt]; exact marshal_data_u64_free hM hRes h1 (hNonDup 1 h1) (by rw [hMktDLN]; decide)
   have hCsS : cs.mem (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status) := by
-    simpa [hMkt, show UInt64.ofNat MktOff.status.toNat = MktOff.status from rfl] using marshalCpiCalleeState_data_byte hM h1 (off := MktOff.status.toNat) (by rw [hMktDLN]; decide)
+    simpa [hMkt, show UInt64.ofNat MktOff.status.toNat = MktOff.status from rfl] using marshalCpiCalleeState_data_byte hM hRes h1 (hNonDup 1 h1) (off := MktOff.status.toNat) (by rw [hMktDLN]; decide)
   have ⟨hMF, hMS⟩ := mkt_ins_step_pres (by rw [hMktDLN] at hG1; omega) hMOut
-  have hD2EqGe1 := dex_two_ops_pres_ge1 hM h1 hDexDL hD1Out hD2Out
+  have hD2EqGe1 := dex_two_ops_pres_ge1 hM hMatch hNd h1 hDexDL hD1Out hD2Out
   have hD2EqGe2 : ∀ x, (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 2).toNat ≤ x.toNat → sD2.mem x = cs.mem x := fun x hx => by
     rw [hD2EqGe1 x (by omega)]
     have hInsP : (AccountView.dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1) + MktOff.insurance).toNat = (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 1).toNat + 88 + 184 := by
@@ -862,7 +902,7 @@ private theorem handleWithdrawInsurance_callee_post
     exact hMOut (by rw [hMktDLN] at hG1; have : MktOff.size.toNat = 464 := rfl; omega) x (fun hin => by unfold inSpan at hin; rw [hMktDLN] at hG1; have : (8 : UInt64).toNat = 8 := rfl; have : MktOff.size.toNat = 464 := rfl; omega)
   have hD2Dl : ∀ k : Nat, 2 ≤ k → (hk : k < inv.infos.length) →
       sD2.readU64 (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) k + ABI.accDataLenOffset) = (inv.infos[k]'hk).dataLen := fun k hk2 hk => by
-    have hGk := marshal_slot_geom hM hk
+    have hGk := marshal_slot_geom hM hRes hk (hNonDup k hk)
     have hGe2 : (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 2).toNat ≤ (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) k).toNat := by
       by_cases heq : k = 2; · subst heq; exact Nat.le_refl _
       · have := hG2.2.2.2.2 k (by omega) hk; omega
@@ -886,12 +926,14 @@ private theorem handleWithdrawInsurance_callee_post
 
 /-- **Proof D Theorem 2 (`coreLinkedCpiHandler_satisfies_CoreInsWithdrawCpiContract`)**:
     Eliminates the assumed `T11.CoreInsWithdrawCpiContract` directly from Core's compiled
-    `Percolator.Program.dispatch` (`Op 9 WithdrawInsurance`) via `calleeLinkedProgram_contract_from_spec`! -/
+    `Percolator.Program.dispatch` (`Op 9 WithdrawInsurance`) via `calleeLinkedProgram_contract_from_spec`
+    on any unique-key positional CPI invocation (`cpiMetasMatchInfos` + `Nodup`). -/
 theorem coreLinkedCpiHandler_satisfies_CoreInsWithdrawCpiContract
     {percProgId : Pubkey} {mem proposedMem : UInt64 → UInt8} {inv : CpiInvocation} {mktInfo : CpiAccountInfo}
     (hOk : coreLinkedCpiHandler percProgId mem inv = (0, proposedMem))
     (hProg : isProgInv percProgId mem inv) (hLen : inv.dataLen = 9) (hOp : mem inv.dataPtr = IxOp.withdrawInsurance)
-    (hMktAt1 : inv.infos[1]? = some mktInfo) (hNonOv : cpiMkt1NonOverlapping mem inv) :
+    (hMktAt1 : inv.infos[1]? = some mktInfo) (hNonOv : cpiMkt1NonOverlapping mem inv)
+    (hMatch : cpiMetasMatchInfos mem inv = true) (hNd : (inv.infos.map (cpiInfoKey mem)).Nodup) :
     let amt := memReadU64 mem (inv.dataPtr + 1)
     let ins := memReadU64 mem (mktInfo.dataPtr + MktOff.insurance)
     amt.toNat ≤ ins.toNat ∧
@@ -913,9 +955,9 @@ theorem coreLinkedCpiHandler_satisfies_CoreInsWithdrawCpiContract
       memReadU64 pm (mktInfo.dataPtr + MktOff.insFronted) = memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) ∧
       pm (mktInfo.dataPtr + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status))
     (fun m i cs cs' hP ⟨hM0, hI0⟩ hM hv hRun => by
-      subst m; subst i; exact handleWithdrawInsurance_callee_post hP hLen hOp hMktAt1 hM hv hRun)
+      subst m; subst i; exact handleWithdrawInsurance_callee_post hP hLen hOp hMktAt1 hMatch hNd hM hv hRun)
     (fun m i cs cs' _ ⟨hM0, hI0⟩ hM _ ⟨h1, hMkt, hW, hOwn, hDL, hLe, hI, hF, hS⟩ => by
-      subst m; subst i; have ⟨hPI, hPF, hPS⟩ := writeback_mkt1_fields (cs' := cs') hM h1 hMkt hW hOwn hDL hNonOv
+      subst m; subst i; have ⟨hPI, hPF, hPS⟩ := writeback_mkt1_fields (cs' := cs') hM h1 hMkt hMatch hNd hW hOwn hDL hNonOv
       exact ⟨hLe, hPI.trans hI, hPF.trans hF, hPS.trans hS⟩)
     hProg ⟨rfl, rfl⟩ hOk
 
@@ -941,21 +983,22 @@ def InsWithdrawCalleeLayoutOk (s : SvmState)
 
 private noncomputable def agaveGuardedCpiHandler (percProgId : Pubkey) : VerifyCpiHandler :=
   fun mem inv => open Classical in
-    if cpiMkt1NonOverlapping mem inv then coreLinkedCpiHandler percProgId mem inv else (1, mem)
+    if cpiMkt1NonOverlapping mem inv ∧ cpiMetasMatchInfos mem inv = true ∧ (inv.infos.map (cpiInfoKey mem)).Nodup
+    then coreLinkedCpiHandler percProgId mem inv else (1, mem)
 
 private theorem agaveGuardedCpiHandler_CoreInsDeposit (percProgId : Pubkey) :
     CoreInsDepositCpiContract percProgId (agaveGuardedCpiHandler percProgId) := by
   intro mem pm inv mktInfo hOk hProg hLen hOp hAt1 _; unfold agaveGuardedCpiHandler at hOk
-  by_cases hNO : cpiMkt1NonOverlapping mem inv
-  · simp only [hNO, ↓reduceIte] at hOk; exact coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract hOk hProg hLen hOp hAt1 hNO
-  · simp only [hNO, ↓reduceIte] at hOk; cases hOk
+  split at hOk
+  next hNO => exact coreLinkedCpiHandler_satisfies_CoreInsDepositCpiContract hOk hProg hLen hOp hAt1 hNO.1 hNO.2.1 hNO.2.2
+  next => cases hOk
 
 private theorem agaveGuardedCpiHandler_CoreInsWithdraw (percProgId : Pubkey) :
     CoreInsWithdrawCpiContract percProgId (agaveGuardedCpiHandler percProgId) := by
   intro mem pm inv mktInfo hOk hProg hLen hOp hAt1 _; unfold agaveGuardedCpiHandler at hOk
-  by_cases hNO : cpiMkt1NonOverlapping mem inv
-  · simp only [hNO, ↓reduceIte] at hOk; exact coreLinkedCpiHandler_satisfies_CoreInsWithdrawCpiContract hOk hProg hLen hOp hAt1 hNO
-  · simp only [hNO, ↓reduceIte] at hOk; cases hOk
+  split at hOk
+  next hNO => exact coreLinkedCpiHandler_satisfies_CoreInsWithdrawCpiContract hOk hProg hLen hOp hAt1 hNO.1 hNO.2.1 hNO.2.2
+  next => cases hOk
 
 private theorem safe_prims (W : UInt64 → Prop) :
     (∀ {α : Type} (a : α), SafeStep W 0 (pure a)) ∧ (∀ c e, SafeStep W 0 (SolanaM.require c e)) ∧
@@ -1033,26 +1076,30 @@ private theorem safe_getClockSlot {W : UInt64 → Prop} (hStk : ∀ x, x.toNat <
   have ⟨hRc0, hLd⟩ := peel_req hOk; rcases (loadU64_ok_iff ..).mp hLd with ⟨hr, hs'⟩; subst hr
   have hBNat : buf.toNat = s.stackSp.toNat - 40 := by rw [hBEq, u64_sub_toNat_noWrap (by have : (40 : UInt64).toNat = 40 := rfl; omega)]; rfl
   have hBNe0 : (buf == 0) = false := beq_false_of_ne (fun h0 => by have := congrArg UInt64.toNat h0; rw [hBNat] at this; simp at this; omega)
-  unfold sysGetClock at hClk; simp only [hBNe0, Bool.false_eq_true, ↓reduceIte, SvmStep.ok.injEq] at hClk
-  rcases hClk with ⟨rfl, hs1⟩
-  have hHiLt : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
-  have hO : ∀ (st : SvmState) (c v x : UInt64), c.toNat + 8 ≤ 40 → STACK_MEM_HI.toNat ≤ x.toNat → (st.writeU64 (buf + c) v).mem x = st.mem x :=
-    fun st c v x hc hx => mem_writeU64_outside_span st _ x v (by rw [u64_add_toNat_noWrap (by omega)]; omega)
-      (fun hin => by unfold inSpan at hin; rw [u64_add_toNat_noWrap (by omega)] at hin; have : (8 : UInt64).toNat = 8 := rfl; omega)
-  have hSp1 : s'.stackSp = buf := by rw [hs', ← hs1]; rfl
-  have hCp1 : s'.cpiHandler = s.cpiHandler := by rw [hs', ← hs1]; rfl
-  have hMem1 : ∀ x, ¬ W x → s'.mem x = s.mem x := fun x hW => by
-    have hx : STACK_MEM_HI.toNat ≤ x.toNat := Nat.le_of_not_lt (fun hlt => hW (hStk x hlt))
-    rw [hs', ← hs1]
-    rw [hO _ 32 _ x (by decide) hx, hO _ 24 _ x (by decide) hx, hO _ 16 _ x (by decide) hx, hO _ 8 _ x (by decide) hx]
-    exact mem_writeU64_outside_span _ _ x _ (by omega) (fun hin => by unfold inSpan at hin; have : (8 : UInt64).toNat = 8 := rfl; omega)
-  have hClk2 : sysGetClock buf { s with stackSp := buf, cpiHandler := h2 } = .ok 0 { s' with cpiHandler := h2 } := by
-    unfold sysGetClock; simp only [hBNe0, Bool.false_eq_true, ↓reduceIte, SvmStep.ok.injEq, true_and]
-    rw [hs', ← hs1, writeU64_withCpi, writeU64_withCpi, writeU64_withCpi, writeU64_withCpi, writeU64_withCpi]
-  refine ⟨(bind_ok_iff ..).mpr ⟨buf, _, (stackAlloc_ok_iff 40 buf { s with cpiHandler := h2 } { s with stackSp := buf, cpiHandler := h2 }).mpr ⟨by rw [h40]; exact hBEq, rfl⟩,
-    (bind_ok_iff ..).mpr ⟨0, _, hClk2, (bind_ok_iff ..).mpr ⟨(), _, (require_ok_iff ..).mpr ⟨hRc0, rfl⟩,
-      by rw [loadU64_ok_iff, hs']; exact ⟨rfl, rfl⟩⟩⟩⟩,
-    hCp1, by rw [hSp1, hBNat]; omega, by rw [hSp1, hBNat]; omega, hMem1⟩
+  unfold sysGetClock at hClk; simp only [hBNe0, Bool.false_eq_true, ↓reduceIte] at hClk
+  split at hClk
+  · cases hClk
+  · rename_i hBad
+    rw [SvmStep.ok.injEq] at hClk
+    rcases hClk with ⟨rfl, hs1⟩
+    have hHiLt : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
+    have hO : ∀ (st : SvmState) (c v x : UInt64), c.toNat + 8 ≤ 40 → STACK_MEM_HI.toNat ≤ x.toNat → (st.writeU64 (buf + c) v).mem x = st.mem x :=
+      fun st c v x hc hx => mem_writeU64_outside_span st _ x v (by rw [u64_add_toNat_noWrap (by omega)]; omega)
+        (fun hin => by unfold inSpan at hin; rw [u64_add_toNat_noWrap (by omega)] at hin; have : (8 : UInt64).toNat = 8 := rfl; omega)
+    have hSp1 : s'.stackSp = buf := by rw [hs', ← hs1]; rfl
+    have hCp1 : s'.cpiHandler = s.cpiHandler := by rw [hs', ← hs1]; rfl
+    have hMem1 : ∀ x, ¬ W x → s'.mem x = s.mem x := fun x hW => by
+      have hx : STACK_MEM_HI.toNat ≤ x.toNat := Nat.le_of_not_lt (fun hlt => hW (hStk x hlt))
+      rw [hs', ← hs1]
+      rw [hO _ 32 _ x (by decide) hx, hO _ 24 _ x (by decide) hx, hO _ 16 _ x (by decide) hx, hO _ 8 _ x (by decide) hx]
+      exact mem_writeU64_outside_span _ _ x _ (by omega) (fun hin => by unfold inSpan at hin; have : (8 : UInt64).toNat = 8 := rfl; omega)
+    have hClk2 : sysGetClock buf { s with stackSp := buf, cpiHandler := h2 } = .ok 0 { s' with cpiHandler := h2 } := by
+      unfold sysGetClock; simp only [hBNe0, hBad, Bool.false_eq_true, ↓reduceIte, SvmStep.ok.injEq, true_and]
+      rw [hs', ← hs1, writeU64_withCpi, writeU64_withCpi, writeU64_withCpi, writeU64_withCpi, writeU64_withCpi]
+    refine ⟨(bind_ok_iff ..).mpr ⟨buf, _, (stackAlloc_ok_iff 40 buf { s with cpiHandler := h2 } { s with stackSp := buf, cpiHandler := h2 }).mpr ⟨by rw [h40]; exact hBEq, rfl⟩,
+      (bind_ok_iff ..).mpr ⟨0, _, hClk2, (bind_ok_iff ..).mpr ⟨(), _, (require_ok_iff ..).mpr ⟨hRc0, rfl⟩,
+        by rw [loadU64_ok_iff, hs']; exact ⟨rfl, rfl⟩⟩⟩⟩,
+      hCp1, by rw [hSp1, hBNat]; omega, by rw [hSp1, hBNat]; omega, hMem1⟩
 
 private theorem safe_zeroWords_in {W : UInt64 → Prop} {base off nw : UInt64}
     (hNW : (base + off).toNat + nw.toNat * 8 ≤ 2 ^ 64) (hOff : off.toNat + nw.toNat * 8 < 2 ^ 64)
@@ -1241,7 +1288,12 @@ private theorem cpi7_setup_safe_and_infos {buf percProg a0 a1 a2 a3 a4 a5 a6 : A
     decodeCpiInfos s1.mem (buf + 152) 7 =
       [expectedCpiInfo s0 (buf + 152) a0, expectedCpiInfo s0 (buf + 208) a1, expectedCpiInfo s0 (buf + 264) a2,
        expectedCpiInfo s0 (buf + 320) a3, expectedCpiInfo s0 (buf + 376) a4, expectedCpiInfo s0 (buf + 432) a5,
-       expectedCpiInfo s0 (buf + 488) a6] := by
+       expectedCpiInfo s0 (buf + 488) a6] ∧
+    decodeCpiMetas s1.mem (buf + 40) 7 =
+      expectedCpiMetasList [(a0, 1, 0), (a1, 1, 0), (a2, 0, 1), (a3, 1, 0), (a4, 0, 0), (a5, 1, 0), (a6, 0, 0)] ∧
+    s1.readU64 buf = AccountView.keyPtr percProg ∧ s1.readU64 (buf + 8) = buf + 40 ∧
+    s1.readU64 (buf + 16) = 7 ∧ s1.readU64 (buf + 24) = buf + 544 ∧ s1.readU64 (buf + 32) = 9 ∧
+    s1.mem (buf + 544) = op ∧ (∀ x, STACK_MEM_HI.toNat ≤ x.toNat → s1.mem x = s0.mem x) := by
   have hStkLt : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   have hAccLt : ACC_MEM_LO.toNat < 2 ^ 64 := by decide
   have hAdd : ∀ c : UInt64, c.toNat ≤ 560 → (buf + c).toNat = buf.toNat + c.toNat := fun c hc => u64_add_toNat_noWrap (by omega)
@@ -1297,19 +1349,23 @@ private theorem cpi7_setup_safe_and_infos {buf percProg a0 a1 a2 a3 a4 a5 a6 : A
     (by rw [hA56]; exact hICons _ _ _ _ _ _ hi5 <|
     (by rw [hA56]; exact hICons _ _ _ _ _ _ hi6 <|
     (by rw [hA56]; exact hICons _ _ _ _ _ _ hi7 rfl)))))
-  have hSDOut : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → sD0.mem x = s0.mem x := fun x hx => by
+  have hSDOut : ∀ x, x.toNat < buf.toNat + 544 ∨ STACK_MEM_HI.toNat ≤ x.toNat → sD0.mem x = s0.mem x := fun x hx => by
     rw [storeU8_ok_iff] at hD1; rw [storeU64_ok_iff] at hD2
     have hP1 : (buf + 544 + 0).toNat = buf.toNat + 544 := by rw [u64_add_toNat_noWrap (by have : (0 : UInt64).toNat = 0 := rfl; omega), h544]; rfl
     have hP2 : (buf + 544 + 1).toNat = buf.toNat + 545 := by rw [u64_add_toNat_noWrap (by have : (1 : UInt64).toNat = 1 := rfl; omega), h544]; rfl
     rw [hD2, mem_writeU64_outside_span _ _ x _ (by omega) (fun hin => by unfold inSpan at hin; have : (8 : UInt64).toNat = 8 := rfl; omega),
         hD1, mem_writeU8_ne _ _ x _ (fun he => by have := congrArg UInt64.toNat he; omega)]
+  have hD0544 : sD0.mem (buf + 544) = op := by
+    rw [storeU8_ok_iff] at hD1; rw [storeU64_ok_iff] at hD2
+    have hP2 : (buf + 544 + 1).toNat = buf.toNat + 545 := by rw [u64_add_toNat_noWrap (by have : (1 : UInt64).toNat = 1 := rfl; omega), h544]; rfl
+    rw [hD2, mem_writeU64_outside_span _ _ (buf + 544) _ (by omega) (fun hin => by unfold inSpan at hin; omega), hD1, u64_add_0, mem_writeU8_same]
   have h40 : (buf + 40).toNat = buf.toNat + 40 := hAdd 40 (by decide)
   have h152 : (buf + 152).toNat = buf.toNat + 152 := hAdd 152 (by decide)
   have hmM := writeMetasList_ok_spec [(a0,1,0),(a1,1,0),(a2,0,1),(a3,1,0),(a4,0,0),(a5,1,0),(a6,0,0)] (buf + 40) sD0 sM (by simp; omega) hM7
   have hmI := writeInfosList_ok_spec [a0, a1, a2, a3, a4, a5, a6] (buf + 152) sM sI (by simp; omega) hAccs hI7
   have hmIx := writeInstruction_ok_spec buf (AccountView.keyPtr percProg) (buf + 40) 7 (buf + 544) 9 sI s1 (by omega) hIx
-  have hSMOut : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → sM.mem x = s0.mem x := fun x hx =>
-    (hmM.2.2.2.2.2.2 x (fun hin => by unfold inSpanNat at hin; simp at hin; omega)).trans (hSDOut x hx)
+  have hSMOut : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → sM.mem x = s0.mem x := fun x hx =>
+    (hmM.2.2.2.2.2.2 x (fun hin => by unfold inSpanNat at hin; simp at hin; omega)).trans (hSDOut x (Or.inr hx))
   have hExpEq : ∀ a : AccountView, ACC_MEM_LO.toNat ≤ a.toNat ∧ a.toNat + 88 ≤ 2 ^ 64 → ∀ p : Ptr, expectedCpiInfo sM p a = expectedCpiInfo s0 p a :=
     fun a ⟨hLo, hNW⟩ p => by
       have h80 : (a + ABI.accDataLenOffset).toNat = a.toNat + 80 := by rw [u64_add_toNat_noWrap (by have : ABI.accDataLenOffset.toNat = 80 := rfl; omega)]; rfl
@@ -1320,11 +1376,112 @@ private theorem cpi7_setup_safe_and_infos {buf percProg a0 a1 a2 a3 a4 a5 a6 : A
   have hDec : decodeCpiInfos s1.mem (buf + 152) 7 = decodeCpiInfos sI.mem (buf + 152) 7 :=
     decodeCpiInfos_congr (buf + 152) 7 (by omega) fun x hx =>
       hmIx.2.2.2.2.2.2.2.2.2 x (fun hin => by unfold inSpanNat at hx hin; omega)
+  have hLen7L : ([a0, a1, a2, a3, a4, a5, a6] : List AccountView).length = 7 := rfl
+  have hDecM : decodeCpiMetas s1.mem (buf + 40) 7 = decodeCpiMetas sM.mem (buf + 40) 7 :=
+    decodeCpiMetas_congr (buf + 40) 7 (by omega) fun x hx =>
+      (hmIx.2.2.2.2.2.2.2.2.2 x (fun hin => by unfold inSpanNat at hx hin; omega)).trans
+        (hmI.2.2.2.2.2.2 x (by rw [hLen7L]; unfold inSpanNat at hx ⊢; omega))
+  have hOp544 : s1.mem (buf + 544) = op :=
+    (hmIx.2.2.2.2.2.2.2.2.2 _ (fun hin => by unfold inSpanNat at hin; omega)).trans <|
+    (hmI.2.2.2.2.2.2 _ (by rw [hLen7L]; unfold inSpanNat; omega)).trans <|
+    (hmM.2.2.2.2.2.2 _ (by show ¬ inSpanNat (buf + 40) ([(a0, (1 : UInt8), (0 : UInt8)), (a1, 1, 0), (a2, 0, 1), (a3, 1, 0), (a4, 0, 0), (a5, 1, 0), (a6, 0, 0)].length * 16) (buf + 544); simp only [List.length_cons, List.length_nil]; unfold inSpanNat; omega)).trans hD0544
+  have hS1Stk : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → s1.mem x = s0.mem x := fun x hx =>
+    (hmIx.2.2.2.2.2.2.2.2.2 x (fun hin => by unfold inSpanNat at hin; omega)).trans <|
+    (hmI.2.2.2.2.2.2 x (by rw [hLen7L]; unfold inSpanNat; omega)).trans (hSMOut x hx)
+  refine ⟨?_, by rw [hDecM]; exact hmM.2.2.2.2.2.1, hmIx.2.2.2.2.1, hmIx.2.2.2.2.2.1, hmIx.2.2.2.2.2.2.1,
+    hmIx.2.2.2.2.2.2.2.1, hmIx.2.2.2.2.2.2.2.2.1, hOp544, hS1Stk⟩
   rw [hDec, show (7 : Nat) = [a0, a1, a2, a3, a4, a5, a6].length from rfl, hmI.2.2.2.2.2.1]
   simp only [expectedCpiInfosList, u64_add_assoc, show (152 : UInt64) + 56 = 208 from rfl, show (208 : UInt64) + 56 = 264 from rfl,
     show (264 : UInt64) + 56 = 320 from rfl, show (320 : UInt64) + 56 = 376 from rfl, show (376 : UInt64) + 56 = 432 from rfl,
     show (432 : UInt64) + 56 = 488 from rfl, hExpEq a0 (hAccs a0 (by simp)), hExpEq a1 (hAccs a1 (by simp)), hExpEq a2 (hAccs a2 (by simp)),
     hExpEq a3 (hAccs a3 (by simp)), hExpEq a4 (hAccs a4 (by simp)), hExpEq a5 (hAccs a5 (by simp)), hExpEq a6 (hAccs a6 (by simp))]
+
+private theorem findKeyIdx_eq_none_elim {k : Pubkey} :
+    ∀ (xs : List Pubkey), findKeyIdx k xs = none → ∀ x ∈ xs, x ≠ k := by
+  intro xs h x hx heq; induction xs with
+  | nil => cases hx
+  | cons y ys ih =>
+    unfold findKeyIdx at h
+    cases hyk : y == k with
+    | true => simp [hyk] at h
+    | false =>
+      simp only [hyk, Bool.false_eq_true, ↓reduceIte, Option.map_eq_none_iff] at h
+      rcases List.mem_cons.mp hx with rfl | hx'
+      · exact (beq_iff_eq.mpr heq ▸ hyk) |> Bool.noConfusion
+      · exact ih h hx'
+
+private theorem nodup_of_findKeyIdx_none (l : List Pubkey)
+    (hNone : ∀ (k : Nat) (hk : k < l.length), findKeyIdx (l[k]'hk) (List.take k l) = none) :
+    l.Nodup :=
+  List.pairwise_iff_getElem.mpr fun i j hi hj hlt heq =>
+    findKeyIdx_eq_none_elim (List.take j l) (hNone j hj) (l[i]'hi)
+      (List.mem_take_iff_getElem.mpr ⟨i, Nat.lt_min.mpr ⟨hlt, hi⟩, rfl⟩) heq
+
+private theorem cpi7_pos_nodup_of_coreLinked_ok {percProgId : Pubkey} {mem pm : UInt64 → UInt8}
+    {inv : CpiInvocation} {a0 a1 a2 a3 a4 a5 a6 : AccountView} {p0 p1 p2 p3 p4 p5 p6 : Ptr} {s0 : SvmState}
+    {w0 sg0 w1 sg1 w2 sg2 w3 sg3 w4 sg4 w5 sg5 w6 sg6 : UInt8}
+    (hOk : coreLinkedCpiHandler percProgId mem inv = (0, pm))
+    (hProg : isProgInv percProgId mem inv)
+    (hLen : inv.dataLen = 9)
+    (hOp : mem inv.dataPtr = IxOp.depositInsurance ∨ mem inv.dataPtr = IxOp.withdrawInsurance)
+    (hML : inv.metasLen = 7)
+    (hMetas : decodeCpiMetas mem inv.metasPtr 7 = expectedCpiMetasList
+      [(a0,w0,sg0),(a1,w1,sg1),(a2,w2,sg2),(a3,w3,sg3),(a4,w4,sg4),(a5,w5,sg5),(a6,w6,sg6)])
+    (hInfos : inv.infos = [expectedCpiInfo s0 p0 a0, expectedCpiInfo s0 p1 a1, expectedCpiInfo s0 p2 a2,
+      expectedCpiInfo s0 p3 a3, expectedCpiInfo s0 p4 a4, expectedCpiInfo s0 p5 a5, expectedCpiInfo s0 p6 a6]) :
+    cpiMetasMatchInfos mem inv = true ∧ (inv.infos.map (cpiInfoKey mem)).Nodup := by
+  obtain ⟨cs, cs', hM, hv, hRun, _, _⟩ := coreLinkedCpiHandler_eq_entrypoint_ok hProg hOk
+  obtain ⟨hResOk, resolved, hRes, hResKeys, _⟩ := coreLinkedCpiHandler_callee_ok_resolved hProg hOk
+  have hNonDup7 : ∀ k (hk : k < 7), ((cpiCalleeAccSpecs mem inv)[k]'(by
+      rw [cpiCalleeAccSpecs_length hRes, resolveCpiInfos_length hRes, hML]; exact hk)).isDup = false := by
+    have hD := dispatch_at_op hM hv hLen (rfl : mem inv.dataPtr = mem inv.dataPtr) hRun
+    rcases hOp with h8 | h9
+    · have hH8 := hD.1 h8; unfold Percolator.Program.handleDepositInsurance at hH8
+      rcases (bind_ok_iff ..).mp hH8 with ⟨_, _, hP7, _⟩
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, d0, d1, d2, d3, d4, d5, d6⟩ := hv.parseStrict7_ok hP7
+      intro k hk; rcases (show k=0∨k=1∨k=2∨k=3∨k=4∨k=5∨k=6 by omega) with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> assumption
+    · have hH9 := hD.2 h9; unfold Percolator.Program.handleWithdrawInsurance at hH9
+      rcases (bind_ok_iff ..).mp hH9 with ⟨_, _, hP7, _⟩
+      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, d0, d1, d2, d3, d4, d5, d6⟩ := hv.parseStrict7_ok hP7
+      intro k hk; rcases (show k=0∨k=1∨k=2∨k=3∨k=4∨k=5∨k=6 by omega) with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> assumption
+  have hResLen : resolved.length = 7 := by rw [resolveCpiInfos_length hRes, hML]; rfl
+  have hResNd : (resolved.map (cpiInfoKey mem)).Nodup := by
+    apply nodup_of_findKeyIdx_none; intro k hk
+    have hk' : k < resolved.length := by simpa [List.length_map] using hk
+    have hk7 : k < 7 := by omega
+    have hSpecK := cpiCalleeAccSpecsOf_getElem mem inv resolved hk'
+    have hF := hNonDup7 k hk7
+    have hOf : (cpiCalleeAccSpecs mem inv)[k]'(by rw [cpiCalleeAccSpecs_length hRes]; exact hk') =
+        (cpiCalleeAccSpecsOf mem inv resolved)[k]'(by rw [cpiCalleeAccSpecsOf_length]; exact hk') := by
+      simp [cpiCalleeAccSpecs, hRes]
+    rw [hOf, hSpecK] at hF
+    cases hf : findKeyIdx (cpiInfoKey mem (resolved[k]'hk')) (List.take k (resolved.map (cpiInfoKey mem))) with
+    | none => simpa [List.getElem_map] using hf
+    | some _ => rw [hf] at hF; cases hF
+  have h7Nat : inv.metasLen.toNat = 7 := by rw [hML]; rfl
+  have hKeysMI : (decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat).map (cpiMetaKey mem) =
+      inv.infos.map (cpiInfoKey mem) := by
+    rw [h7Nat, hMetas, hInfos]
+    rfl
+  have hInfosNd : (inv.infos.map (cpiInfoKey mem)).Nodup := by
+    rw [← hKeysMI, ← hResKeys]; exact hResNd
+  have hResEqInfos : resolved = inv.infos := by
+    have hPos : resolveCpiInfos mem inv = some inv.infos := by
+      unfold resolveCpiInfos; rw [hKeysMI]
+      exact cpi_resolveKeys_positional_of_nodup (cpiInfoKey mem) inv.infos hInfosNd
+    rw [hPos] at hRes; cases hRes; rfl
+  obtain ⟨hS1, hS2, hM1, hM2, resolved', hRes', hPriv⟩ := (cpiMetasResolveOk_eq_true_iff mem inv).mp hResOk
+  rw [hRes'] at hRes; cases hRes; subst hResEqInfos
+  refine ⟨(cpiMetasMatchInfos_eq_true_iff mem inv).mpr ⟨hS1, hS2, hM1, hM2, by rw [h7Nat, hInfos]; rfl, fun i hm hi => ?_⟩, hInfosNd⟩
+  have ⟨hW, hS⟩ := hPriv i hm hi
+  have hi7 : i < 7 := by simpa [hInfos] using hi
+  have hKeyEq : memEq32 mem (inv.infos[i]'hi).keyPtr ((decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat)[i]'hm).pubkeyPtr = true := by
+    have hSamePtr : (inv.infos[i]'hi).keyPtr = ((decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat)[i]'hm).pubkeyPtr := by
+      simp only [h7Nat, hMetas, hInfos]
+      rcases (show i=0∨i=1∨i=2∨i=3∨i=4∨i=5∨i=6 by omega) with rfl|rfl|rfl|rfl|rfl|rfl|rfl <;> rfl
+    rw [hSamePtr]
+    exact (memEq32_iff_memReadPubkey mem _ _).mpr rfl
+  unfold cpiMetaMatchesInfo; simp [hKeyEq, hW, hS]
 
 private theorem accs7_build_safe {W : UInt64 → Prop} (hStk : ∀ x, x.toNat < STACK_MEM_HI.toNat → W x)
     (a0 a1 a2 a3 a4 a5 a6 : AccountView) :
@@ -1380,6 +1537,8 @@ private theorem cpiDepositInsurance_transport {percProg : AccountView} {accs7 am
     {a0 a1 a2 a3 a4 a5 a6 : AccountView} {s0 s1 : SvmState} {percProgId : Pubkey}
     (hSpLo : 560 < s0.stackSp.toNat) (hSpHi : s0.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hCpi : s0.cpiHandler = coreLinkedCpiHandler percProgId)
+    (hPercK : accKey s0 percProg = percProgId)
+    (hPercB : STACK_MEM_HI.toNat ≤ percProg.toNat ∧ percProg.toNat + 88 ≤ 2 ^ 64)
     (hReads : s0.readU64 (accs7 + 0) = a0 ∧ s0.readU64 (accs7 + 8) = a1 ∧ s0.readU64 (accs7 + 16) = a2 ∧
       s0.readU64 (accs7 + 24) = a3 ∧ s0.readU64 (accs7 + 32) = a4 ∧ s0.readU64 (accs7 + 40) = a5 ∧ s0.readU64 (accs7 + 48) = a6)
     (hAccs : ∀ a ∈ [a0, a1, a2, a3, a4, a5, a6], ACC_MEM_LO.toNat ≤ a.toNat ∧ a.toNat + 88 ≤ 2 ^ 64)
@@ -1422,10 +1581,27 @@ private theorem cpiDepositInsurance_transport {percProg : AccountView} {accs7 am
       (bind_ok_iff ..).mpr ⟨(), q10, hq10, (bind_ok_iff ..).mpr ⟨(), q11, hq11, (bind_ok_iff ..).mpr ⟨(), q12, hq12,
       (bind_ok_iff ..).mpr ⟨(), q13, hq13, (bind_ok_iff ..).mpr ⟨(), q14, hq14, (bind_ok_iff ..).mpr ⟨(), q15, hq15,
       (bind_ok_iff ..).mpr ⟨(), q16, hq16, hq17⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-  have ⟨hSetup2, hCpPre, _, hInfos⟩ := cpi7_setup_safe_and_infos (h2 := agaveGuardedCpiHandler percProgId) (by omega) (by show buf.toNat ≤ STACK_MEM_HI.toNat; omega) (by show 0 < buf.toNat; omega) hAccs hSetup
-  have hNonOv : cpiMkt1NonOverlapping sPre.mem (decodeCpiInvocation sPre.mem buf (buf + 152) 7 0 0 sPre.callerProgramId sPre.txDataAllocated) :=
+  have ⟨hSetup2, hCpPre, _, hInfos, hMetas, hPkPtr, hMPtr, hMLen, hDPtr, hDLen, hOpB, hSPreStk⟩ :=
+    cpi7_setup_safe_and_infos (h2 := agaveGuardedCpiHandler percProgId) (by omega) (by show buf.toNat ≤ STACK_MEM_HI.toNat; omega) (by show 0 < buf.toNat; omega) hAccs hSetup
+  let inv := decodeCpiInvocation sPre.mem buf (buf + 152) 7 0 0 sPre.callerProgramId sPre.txDataAllocated
+  have hNonOv : cpiMkt1NonOverlapping sPre.mem inv :=
     cpiMkt1NonOverlapping_of_disj (s0 := s0) hInfos hMktNW hDisj
-  have hInv2 := sysInvokeSignedC_withCpi (h2 := agaveGuardedCpiHandler percProgId) hInv (by unfold agaveGuardedCpiHandler; simp only [hNonOv, ↓reduceIte, hCpPre, hCpi])
+  obtain ⟨_, _, _, pm, hHand, _, _, _, _, _⟩ := sysInvokeSignedC_ok0_elim buf (buf + 152) 7 0 0 sPre s1 hInv
+  rw [hCpPre, hCpi] at hHand
+  have hProg : isProgInv percProgId sPre.mem inv := by
+    have hKp : (AccountView.keyPtr percProg).toNat = percProg.toNat + 8 := by
+      change (percProg + 8).toNat = _; rw [u64_add_toNat_noWrap (by have : (8 : UInt64).toNat = 8 := rfl; omega)]; rfl
+    have hP : readPubkey sPre (AccountView.keyPtr percProg) = percProgId :=
+      (readPubkey_eq_of_memEqRange (by rw [hKp]; omega) fun x hx => hSPreStk x (by unfold inSpan at hx; omega)).trans hPercK
+    have hIP : inv.progKeyPtr = AccountView.keyPtr percProg := hPkPtr
+    unfold isProgInv; rw [hIP]; exact ⟨by rw [← hP]; rfl, by rw [← hP]; rfl, by rw [← hP]; rfl, by rw [← hP]; rfl⟩
+  have hPosNd := cpi7_pos_nodup_of_coreLinked_ok hHand hProg (by exact hDLen)
+    (Or.inl (by change sPre.mem (inv.dataPtr) = _; rw [show inv.dataPtr = buf + 544 from hDPtr]; exact hOpB))
+    hMLen (by change decodeCpiMetas sPre.mem inv.metasPtr 7 = _; rw [show inv.metasPtr = buf + 40 from hMPtr]; exact hMetas) hInfos
+  have hInv2 := sysInvokeSignedC_withCpi (h2 := agaveGuardedCpiHandler percProgId) hInv (by
+    unfold agaveGuardedCpiHandler; split
+    · rw [hCpPre, hCpi]
+    · next hN => exact False.elim (hN ⟨hNonOv, hPosNd⟩))
   have hCat : ∀ {m : SolanaM Unit} {f : Unit → SolanaM Unit} {st st1 st2 : SvmState},
       m st = .ok () st1 → f () st1 = .ok () st2 → (m >>= f) st = .ok () st2 := fun hm hf => (bind_ok_iff ..).mpr ⟨(), _, hm, hf⟩
   refine (bind_ok_iff ..).mpr ⟨a0, _, (loadU64_ok_iff ..).mpr ⟨hReads.1.symm, rfl⟩,
@@ -1452,6 +1628,8 @@ private theorem cpiWithdrawInsurance_transport {percProg : AccountView} {accs7 a
     {a0 a1 a2 a3 a4 a5 a6 : AccountView} {s0 s1 : SvmState} {percProgId : Pubkey}
     (hSpLo : 656 < s0.stackSp.toNat) (hSpHi : s0.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hCpi : s0.cpiHandler = coreLinkedCpiHandler percProgId)
+    (hPercK : accKey s0 percProg = percProgId)
+    (hPercB : STACK_MEM_HI.toNat ≤ percProg.toNat ∧ percProg.toNat + 88 ≤ 2 ^ 64)
     (hReads : s0.readU64 (accs7 + 0) = a0 ∧ s0.readU64 (accs7 + 8) = a1 ∧ s0.readU64 (accs7 + 16) = a2 ∧
       s0.readU64 (accs7 + 24) = a3 ∧ s0.readU64 (accs7 + 32) = a4 ∧ s0.readU64 (accs7 + 40) = a5 ∧ s0.readU64 (accs7 + 48) = a6)
     (hAccs : ∀ a ∈ [a0, a1, a2, a3, a4, a5, a6], ACC_MEM_LO.toNat ≤ a.toNat ∧ a.toNat + 88 ≤ 2 ^ 64)
@@ -1496,7 +1674,8 @@ private theorem cpiWithdrawInsurance_transport {percProg : AccountView} {accs7 a
       (bind_ok_iff ..).mpr ⟨(), q10, hq10, (bind_ok_iff ..).mpr ⟨(), q11, hq11, (bind_ok_iff ..).mpr ⟨(), q12, hq12,
       (bind_ok_iff ..).mpr ⟨(), q13, hq13, (bind_ok_iff ..).mpr ⟨(), q14, hq14, (bind_ok_iff ..).mpr ⟨(), q15, hq15,
       (bind_ok_iff ..).mpr ⟨(), q16, hq16, hq17⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-  have ⟨hSetup2, hCpPre, hSpPre, hInfos⟩ := cpi7_setup_safe_and_infos (h2 := agaveGuardedCpiHandler percProgId) (by omega) (by show buf.toNat ≤ STACK_MEM_HI.toNat; omega) (by show 0 < buf.toNat; omega) hAccs hSetup
+  have ⟨hSetup2, hCpPre, hSpPre, hInfos, hMetas, hPkPtr, hMPtr, hMLen, hDPtr, hDLen, hOpB, hSPreStk⟩ :=
+    cpi7_setup_safe_and_infos (h2 := agaveGuardedCpiHandler percProgId) (by omega) (by show buf.toNat ≤ STACK_MEM_HI.toNat; omega) (by show 0 < buf.toNat; omega) hAccs hSetup
   have hSeedSafe : SafeStep (inSpanNat (buf + 560) 96) 0 (writeInsPoolPdaSeeds (buf + 560) mktKeyPtr cooldownPtr bump) := by
     unfold writeInsPoolPdaSeeds
     have hA16 : (buf + 560 + 16).toNat = buf.toNat + 576 := by rw [u64_add_toNat_noWrap (by have : (16 : UInt64).toNat = 16 := rfl; omega), h560]; rfl
@@ -1518,11 +1697,42 @@ private theorem cpiWithdrawInsurance_transport {percProg : AccountView} {accs7 a
     exact (safe_prims _).1 _
   have ⟨hSeeds2, hCpSeed, _, _, hSeedMem⟩ := hSeedSafe sPre sArr sSeed (agaveGuardedCpiHandler percProgId) (by rw [hSpPre]; show 0 < buf.toNat; omega) (by rw [hSpPre]; show buf.toNat ≤ STACK_MEM_HI.toNat; omega) hSeeds
   have h152 : (buf + 152).toNat = buf.toNat + 152 := u64_add_toNat_noWrap (by have : (152 : UInt64).toNat = 152 := rfl; omega)
+  have h40 : (buf + 40).toNat = buf.toNat + 40 := u64_add_toNat_noWrap (by have : (40 : UInt64).toNat = 40 := rfl; omega)
+  have h544 : (buf + 544).toNat = buf.toNat + 544 := u64_add_toNat_noWrap (by have : (544 : UInt64).toNat = 544 := rfl; omega)
   have hInfosSeed : decodeCpiInfos sSeed.mem (buf + 152) 7 = decodeCpiInfos sPre.mem (buf + 152) 7 :=
     decodeCpiInfos_congr (buf + 152) 7 (by omega) fun x hx => hSeedMem x (fun hin => by unfold inSpanNat at hx hin; omega)
-  have hNonOv : cpiMkt1NonOverlapping sSeed.mem (decodeCpiInvocation sSeed.mem buf (buf + 152) 7 sArr 1 sSeed.callerProgramId sSeed.txDataAllocated) :=
+  have hMetasSeed : decodeCpiMetas sSeed.mem (buf + 40) 7 = decodeCpiMetas sPre.mem (buf + 40) 7 :=
+    decodeCpiMetas_congr (buf + 40) 7 (by omega) fun x hx => hSeedMem x (fun hin => by unfold inSpanNat at hx hin; omega)
+  have hIxEq : ∀ c : UInt64, c.toNat + 8 ≤ 40 → sSeed.readU64 (buf + c) = sPre.readU64 (buf + c) := fun c hc =>
+    readU64_eq_of_memEqRange (by rw [u64_add_toNat_noWrap (by omega)]; omega) fun x hx =>
+      hSeedMem x (fun hin => by unfold inSpan at hx; unfold inSpanNat at hin; rw [u64_add_toNat_noWrap (by omega)] at hx; have : (8 : UInt64).toNat = 8 := rfl; omega)
+  let inv := decodeCpiInvocation sSeed.mem buf (buf + 152) 7 sArr 1 sSeed.callerProgramId sSeed.txDataAllocated
+  have hNonOv : cpiMkt1NonOverlapping sSeed.mem inv :=
     cpiMkt1NonOverlapping_of_disj (s0 := s0) (hInfosSeed.trans hInfos) hMktNW hDisj
-  have hInv2 := sysInvokeSignedC_withCpi (h2 := agaveGuardedCpiHandler percProgId) hInv (by unfold agaveGuardedCpiHandler; simp only [hNonOv, ↓reduceIte, hCpSeed, hCpPre, hCpi])
+  obtain ⟨_, _, _, pm, hHand, _, _, _, _, _⟩ := sysInvokeSignedC_ok0_elim buf (buf + 152) 7 sArr 1 sSeed s1 hInv
+  rw [hCpSeed, hCpPre, hCpi] at hHand
+  have hProg : isProgInv percProgId sSeed.mem inv := by
+    have hKp : (AccountView.keyPtr percProg).toNat = percProg.toNat + 8 := by
+      change (percProg + 8).toNat = _; rw [u64_add_toNat_noWrap (by have : (8 : UInt64).toNat = 8 := rfl; omega)]; rfl
+    have hP : readPubkey sSeed (AccountView.keyPtr percProg) = percProgId :=
+      (readPubkey_eq_of_memEqRange (by rw [hKp]; omega) fun x hx =>
+        (hSeedMem x (fun hin => by unfold inSpan at hx; unfold inSpanNat at hin; omega)).trans
+          (hSPreStk x (by unfold inSpan at hx; omega))).trans hPercK
+    have hIP : inv.progKeyPtr = AccountView.keyPtr percProg := by
+      change sSeed.readU64 buf = _; rw [← u64_add_0 buf, hIxEq 0 (by decide), u64_add_0]; exact hPkPtr
+    unfold isProgInv; rw [hIP]; exact ⟨by rw [← hP]; rfl, by rw [← hP]; rfl, by rw [← hP]; rfl, by rw [← hP]; rfl⟩
+  have hPosNd := cpi7_pos_nodup_of_coreLinked_ok hHand hProg
+    (by change sSeed.readU64 (buf + 32) = 9; rw [hIxEq 32 (by decide)]; exact hDLen)
+    (Or.inr (by
+      have hDP : inv.dataPtr = buf + 544 := by change sSeed.readU64 (buf + 24) = _; rw [hIxEq 24 (by decide)]; exact hDPtr
+      rw [hDP, hSeedMem _ (fun hin => by unfold inSpanNat at hin; omega)]; exact hOpB))
+    (by change sSeed.readU64 (buf + 16) = 7; rw [hIxEq 16 (by decide)]; exact hMLen)
+    (by change decodeCpiMetas sSeed.mem (sSeed.readU64 (buf + 8)) 7 = _; rw [hIxEq 8 (by decide), hMPtr, hMetasSeed]; exact hMetas)
+    (hInfosSeed.trans hInfos)
+  have hInv2 := sysInvokeSignedC_withCpi (h2 := agaveGuardedCpiHandler percProgId) hInv (by
+    unfold agaveGuardedCpiHandler; split
+    · rw [hCpSeed, hCpPre, hCpi]
+    · next hN => exact False.elim (hN ⟨hNonOv, hPosNd⟩))
   have hCat : ∀ {m : SolanaM Unit} {f : Unit → SolanaM Unit} {st st1 st2 : SvmState},
       m st = .ok () st1 → f () st1 = .ok () st2 → (m >>= f) st = .ok () st2 := fun hm hf => (bind_ok_iff ..).mpr ⟨(), _, hm, hf⟩
   refine (bind_ok_iff ..).mpr ⟨a0, _, (loadU64_ok_iff ..).mpr ⟨hReads.1.symm, rfl⟩,
@@ -1793,8 +2003,27 @@ private theorem handleDeposit_transport {input : Ptr} {s s' : SvmState}
         · have := hP.1; omega
         · unfold inSpanNat at hPl; rcases hP.2.2.2 with h | h <;> omega
         · unfold inSpanNat at hRc; rcases hR.2.2.2 with h | h <;> omega
+    have hPercK : accKey st7 percProg = accKey s percProg := by
+      have hPm := hLay.1.percMem; have hPmP := hLay.1.poolMem; have hPmR := hLay.1.recMem
+      unfold inAccMem at hPm hPmP hPmR
+      have hPD := hLay.1.percPoolDisj; have hRD := hLay.1.percRecDisj; unfold spansDisjoint at hPD hRD
+      have hKp : (AccountView.keyPtr percProg).toNat = percProg.toNat + 8 := by
+        change (percProg + 8).toNat = _; rw [u64_add_toNat_noWrap (by have : (8 : UInt64).toNat = 8 := rfl; omega)]; rfl
+      have hPT : (AccountView.dataPtr pool + InsPoolOff.totalShares).toNat = pool.toNat + 88 + 16 := by
+        rw [u64_add_toNat_noWrap (by rw [hPData, hPTot]; omega), hPData, hPTot]
+      exact readPubkey_eq_of_memEqRange (by rw [hKp]; have : (32 : UInt64).toNat = 32 := rfl; omega) fun x hx => hMem7 x fun hw => by
+        unfold inSpan at hx
+        have h32 : (32 : UInt64).toNat = 32 := rfl; have h8 : (8 : UInt64).toNat = 8 := rfl
+        have h88 : (88 : UInt64).toNat = 88 := rfl
+        have hPSz : InsPoolOff.size.toNat = 152 := rfl; have hRSz : InsRecOff.size.toNat = 88 := rfl
+        have hxL : percProg.toNat + 8 ≤ x.toNat := hKp ▸ hx.1
+        have hxH : x.toNat < percProg.toNat + 40 := by have := hx.2; rw [hKp, h32] at this; omega
+        rcases hw with hStk | hPl | hRc
+        · omega
+        · unfold inSpanNat at hPl; rw [hPT] at hPl; rcases hPD with h | h <;> omega
+        · unfold inSpanNat at hRc; rcases hRD with h | h <;> omega
     have hCpi2 := cpiDepositInsurance_transport (percProgId := accKey s percProg) (a0 := dex) (a1 := mkt) (a2 := owner) (a3 := srcTok) (a4 := mint) (a5 := vaultPda) (a6 := tokProg)
-      hLo7 hHi7 (hCp7.trans hCpi) hReads
+      hLo7 hHi7 (hCp7.trans hCpi) hPercK ⟨hLay.1.percMem.1, by have hPm2 := hLay.1.percMem.2; omega⟩ hReads
       (fun a ha => ⟨hLay.2.1 a ha, by have := (hLay.1.cpiDisjPool a ha).2.2.1; omega⟩)
       (by rw [hAccDlEq mkt (by simp)]; have := (hLay.1.cpiDisjPool mkt (by simp)).2.2.1; omega)
       (fun a ha => by
@@ -2037,8 +2266,29 @@ private theorem handleWithdraw_transport {input : Ptr} {s s' : SvmState}
             · rw [h] at hx h80; rcases (hLay.1.cpiDisjPool vaultPda (by simp)).2.2.2 with h0 | h0 <;> omega
             · rw [h] at hx h80; rcases (hLay.1.cpiDisjPool tokProg (by simp)).2.2.2 with h0 | h0 <;> omega
           · unfold inSpanNat at hRc; rcases hR.2.2.2 with h0 | h0 <;> omega
+      have hPercK : accKey st7 percProg = accKey s percProg := by
+        have hPm := hLay.1.percMem; have hPmP := hLay.1.poolMem; have hPmR := hLay.1.recMem
+        unfold inAccMem at hPm hPmP hPmR
+        have hPD := hLay.1.percPoolDisj; have hRD := hLay.1.percRecDisj; unfold spansDisjoint at hPD hRD
+        have hKp : (AccountView.keyPtr percProg).toNat = percProg.toNat + 8 := by
+          change (percProg + 8).toNat = _; rw [u64_add_toNat_noWrap (by have : (8 : UInt64).toNat = 8 := rfl; omega)]; rfl
+        have hPT : (AccountView.dataPtr pool + InsPoolOff.totalShares).toNat = pool.toNat + 88 + 16 := by
+          rw [u64_add_toNat_noWrap (by rw [hPData, hPTot]; omega), hPData, hPTot]
+        have hRS : (AccountView.dataPtr receipt + InsRecOff.shares).toNat = receipt.toNat + 88 + 8 := by
+          rw [u64_add_toNat_noWrap (by rw [hRData, hRSh]; omega), hRData, hRSh]
+        exact readPubkey_eq_of_memEqRange (by rw [hKp]; have : (32 : UInt64).toNat = 32 := rfl; omega) fun x hx => hMem7 x fun hw => by
+          unfold inSpan at hx
+          have h32 : (32 : UInt64).toNat = 32 := rfl; have h8 : (8 : UInt64).toNat = 8 := rfl
+          have h88 : (88 : UInt64).toNat = 88 := rfl
+          have hPSz : InsPoolOff.size.toNat = 152 := rfl; have hRSz : InsRecOff.size.toNat = 88 := rfl
+          have hxL : percProg.toNat + 8 ≤ x.toNat := hKp ▸ hx.1
+          have hxH : x.toNat < percProg.toNat + 40 := by have := hx.2; rw [hKp, h32] at this; omega
+          rcases hw with hStk | hPl | hRc
+          · omega
+          · unfold inSpanNat at hPl; rw [hPT] at hPl; rcases hPD with h | h <;> omega
+          · unfold inSpanNat at hRc; rw [hRS] at hRc; rcases hRD with h | h <;> omega
       have hCpi2 := cpiWithdrawInsurance_transport (percProgId := accKey s percProg) (a0 := dex) (a1 := mkt) (a2 := pool) (a3 := destTok) (a4 := mint) (a5 := vaultPda) (a6 := tokProg)
-        hLo7 hHi7 (hCp7.trans hCpi) hReads
+        hLo7 hHi7 (hCp7.trans hCpi) hPercK ⟨hLay.1.percMem.1, by have hPm2 := hLay.1.percMem.2; omega⟩ hReads
         (fun a ha => ⟨hLay.2.1 a ha, by have := (hLay.1.cpiDisjRec a ha).2.2.1; omega⟩)
         (by rw [hAccDlEq mkt (by simp)]; have := (hLay.1.cpiDisjRec mkt (by simp)).2.2.1; omega)
         (fun a ha => by

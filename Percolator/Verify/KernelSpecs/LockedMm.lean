@@ -11,7 +11,7 @@ open LeanSVM.Verify
 open Percolator
 open Percolator.Verify
 open Percolator.Verify.Spec
-open Internal
+open Internal hiding ite_sol_cases
 
 /-! ===========================================================================
     SECTION 9: `SvmPflTotalLockedMmExact` PRESERVATION (ISSUE #41)

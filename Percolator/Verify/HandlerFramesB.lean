@@ -21,7 +21,7 @@ import Percolator.Verify.KernelSpecs
 namespace Percolator.Verify.HandlerFramesB
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
 open Percolator
 open Percolator.Verify
 open Percolator.Verify.Spec
@@ -8240,9 +8240,8 @@ private theorem getClockSlot_meta {curSlot : UInt64} {s s' : SvmState}
   rw [bind_ok_iff] at h; rcases h with ⟨rc, s2, hSys, h⟩
   rcases bind_require_ok h with ⟨_, hLd⟩
   rw [loadU64_ok_iff] at hLd; rcases hLd with ⟨_, rfl⟩
-  unfold sysGetClock at hSys; split at hSys
-  · cases hSys; exact ⟨rfl, rfl, rfl⟩
-  · cases hSys; exact ⟨rfl, rfl, rfl⟩
+  have hm := SvmMetaPres.sysGetClock _ _ _ _ hSys
+  exact ⟨hm.2.2.2.2.2.2.2, hm.2.2.2.2.2.2.1, hm.1⟩
 
 /-- Named sub-programs of `Program.handleLiquidate` (definitionally identical to its `do` tails)
     to eliminate repeated 70–130-line `do`-blocks across Op 12's modular specs. -/
@@ -8605,47 +8604,27 @@ private def SvmMetaEq (s s' : SvmState) : Prop :=
 private theorem SvmMetaEq.refl (s : SvmState) : SvmMetaEq s s := ⟨rfl, rfl, rfl⟩
 private theorem SvmMetaEq.trans {s1 s2 s3 : SvmState} (h1 : SvmMetaEq s1 s2) (h2 : SvmMetaEq s2 s3) :
     SvmMetaEq s1 s3 := ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩
+private theorem SvmMetaEq.of_pres {α : Type} {m : SolanaM α} (hp : SvmMetaPres m) {s s' : SvmState} {r : α}
+    (h : m s = .ok r s') : SvmMetaEq s s' :=
+  ⟨SvmMetaPres.cpiHandler hp h, SvmMetaPres.callerProgramId hp h, SvmMetaPres.slot hp h⟩
 
-private def SvmMetaPres {α : Type} (m : SolanaM α) : Prop := ∀ s r s', m s = .ok r s' → SvmMetaEq s s'
-private theorem SvmMetaPres.of_pm {α} {m : SolanaM α} (hp : PreservesMeta m) : SvmMetaPres m :=
-  fun s r s' h => let m := hp s r s' h; ⟨m.2.2.2.2.2.2.2, m.2.2.2.2.2.2.1, m.1⟩
-private theorem SvmMetaPres.pure {α} (a : α) : SvmMetaPres (Pure.pure a) := fun _ _ _ h => by cases h; exact ⟨rfl, rfl, rfl⟩
-private theorem SvmMetaPres.fail {α} (e : UInt64) : SvmMetaPres (SolanaM.fail (α := α) e) := fun _ _ _ h => by cases h
-private theorem SvmMetaPres.of_pureM {α} {m : SolanaM α} (hp : PureM m) : SvmMetaPres m :=
-  fun s r s' h => by rw [hp s r s' h]; exact ⟨rfl, rfl, rfl⟩
-private theorem SvmMetaPres.bind {α β} {m : SolanaM α} {f : α → SolanaM β}
-    (hm : SvmMetaPres m) (hf : ∀ a, SvmMetaPres (f a)) : SvmMetaPres (m >>= f) :=
-  fun s b s' h => by rcases (bind_ok_iff _ _ _ _ _).mp h with ⟨a, s1, h1, h2⟩; exact (hm _ _ _ h1).trans (hf a _ _ _ h2)
-private theorem SvmMetaPres.ite {α} (p : Prop) [Decidable p] {a b : SolanaM α}
-    (ha : SvmMetaPres a) (hb : SvmMetaPres b) : SvmMetaPres (if p then a else b) := by split <;> assumption
-private theorem SvmMetaPres.storeU64 (p o v : UInt64) : SvmMetaPres (storeU64 p o v) := fun _ _ _ h => by cases h; exact ⟨rfl, rfl, rfl⟩
-private theorem SvmMetaPres.storeU8 (p o : UInt64) (v : UInt8) : SvmMetaPres (storeU8 p o v) := fun _ _ _ h => by cases h; exact ⟨rfl, rfl, rfl⟩
-private theorem SvmMetaPres.loadU64 (p o : UInt64) : SvmMetaPres (loadU64 p o) := SvmMetaPres.of_pureM (PureM.loadU64 p o)
-private theorem SvmMetaPres.loadU32 (p o : UInt64) : SvmMetaPres (loadU32 p o) := SvmMetaPres.of_pureM (PureM.loadU32 p o)
-private theorem SvmMetaPres.loadU8 (p o : UInt64) : SvmMetaPres (loadU8 p o) := SvmMetaPres.of_pureM (PureM.loadU8 p o)
-private theorem SvmMetaPres.require (c : Bool) (e : UInt64) : SvmMetaPres (SolanaM.require c e) := SvmMetaPres.of_pureM (PureM.require c e)
+private theorem addU64At_pres (b o d : UInt64) : SvmMetaPres (Program.addU64At b o d) :=
+  SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.cadd _ _) fun _ => SvmMetaPres.storeU64 _ _ _
+private theorem subU64At_pres (b o d : UInt64) : SvmMetaPres (Program.subU64At b o d) :=
+  SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.csub _ _) fun _ => SvmMetaPres.storeU64 _ _ _
 
 private theorem mulDiv64_meta (a b denom q : UInt64) (s s' : SvmState)
     (h : Math.mulDiv64 a b denom s = .ok q s') : SvmMetaEq s s' :=
-  SvmMetaPres.of_pm (MathSpecs.mulDiv64_preservesMeta a b denom) s q s' h
-
+  SvmMetaEq.of_pres (SvmMetaPres.md a b denom) h
 private theorem mulDiv64Ceil_meta (a b denom q : UInt64) (s s' : SvmState)
     (h : Math.mulDiv64Ceil a b denom s = .ok q s') : SvmMetaEq s s' :=
-  SvmMetaPres.of_pm (MathSpecs.mulDiv64Ceil_preservesMeta a b denom) s q s' h
-
+  SvmMetaEq.of_pres (SvmMetaPres.mdc a b denom) h
 private theorem addU64At_meta {base off delta : UInt64} {s s' : SvmState}
     (h : Program.addU64At base off delta s = .ok () s') : SvmMetaEq s s' :=
-  (SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.of_pureM (PureM.checkedAdd64 _ _)) fun _ => SvmMetaPres.storeU64 _ _ _) s () s' h
-
+  SvmMetaEq.of_pres (addU64At_pres base off delta) h
 private theorem subU64At_meta {base off delta : UInt64} {s s' : SvmState}
     (h : Program.subU64At base off delta s = .ok () s') : SvmMetaEq s s' :=
-  (SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.of_pureM (PureM.checkedSub64 _ _)) fun _ => SvmMetaPres.storeU64 _ _ _) s () s' h
-
-private theorem SvmMetaPres.add64 (b o d : UInt64) : SvmMetaPres (Program.addU64At b o d) := fun _ _ _ => addU64At_meta
-private theorem SvmMetaPres.sub64 (b o d : UInt64) : SvmMetaPres (Program.subU64At b o d) := fun _ _ _ => subU64At_meta
-private theorem SvmMetaPres.cadd (a b : UInt64) : SvmMetaPres (checkedAdd64 a b) := SvmMetaPres.of_pureM (PureM.checkedAdd64 a b)
-private theorem SvmMetaPres.md (a b d : UInt64) : SvmMetaPres (Math.mulDiv64 a b d) := SvmMetaPres.of_pm (MathSpecs.mulDiv64_preservesMeta a b d)
-private theorem SvmMetaPres.mdc (a b d : UInt64) : SvmMetaPres (Math.mulDiv64Ceil a b d) := SvmMetaPres.of_pm (MathSpecs.mulDiv64Ceil_preservesMeta a b d)
+  SvmMetaEq.of_pres (subU64At_pres base off delta) h
 
 private theorem mulDiv64Sat_pres (a b denom : UInt64) : SvmMetaPres (Program.mulDiv64Sat a b denom) :=
   SvmMetaPres.ite _ (SvmMetaPres.pure _) (SvmMetaPres.md _ _ _)
@@ -8664,7 +8643,7 @@ private theorem computeMarginWithFloor_pres (effQty markPrice bps floor : UInt64
 
 private theorem computeMarginWithFloor_meta (effQty markPrice bps floor ret : UInt64) (s s' : SvmState)
     (h : Program.computeMarginWithFloor effQty markPrice bps floor s = .ok ret s') : SvmMetaEq s s' :=
-  computeMarginWithFloor_pres effQty markPrice bps floor s ret s' h
+  SvmMetaEq.of_pres (computeMarginWithFloor_pres effQty markPrice bps floor) h
 
 private theorem syncLegMargins_pres (mData fData slotIdx curSlot : UInt64) :
     SvmMetaPres (Program.syncLegMargins mData fData slotIdx curSlot) := by
@@ -8687,101 +8666,85 @@ private theorem syncLegMargins_pres (mData fData slotIdx curSlot : UInt64) :
     SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.storeU8 _ _ _) fun _ =>
     SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
     SvmMetaPres.ite _
-      (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.sub64 _ _ _) fun _ => SvmMetaPres.add64 _ _ _)
+      (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => addU64At_pres _ _ _)
       (SvmMetaPres.ite _
         (SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.ite _
-          (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.add64 _ _ _) fun _ => SvmMetaPres.storeU64 _ _ _)
+          (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => SvmMetaPres.bind (addU64At_pres _ _ _) fun _ => SvmMetaPres.storeU64 _ _ _)
           (SvmMetaPres.pure _))
         (SvmMetaPres.pure _))
 
 private theorem realizeFrontedPnl_pres (dData mData fData posPnl rPool totPnl availIns : UInt64) :
     SvmMetaPres (Program.realizeFrontedPnl dData mData fData posPnl rPool totPnl availIns) := by
-  intro s r s' h
-  unfold Program.realizeFrontedPnl at h
-  rcases bind_pureM_ok (PureM.checkedAdd64 _ _) h with ⟨_, _, h⟩
-  rcases ite_sol_cases h with hDo | hRet
-  · rcases if_unit2_jp_elim hDo with ⟨s1, h1, hDo⟩
-    have m1 : SvmMetaEq s s1 := by
-      rcases h1 with ⟨sa, ha, hb⟩ | rfl
-      · exact (subU64At_meta ha).trans (subU64At_meta hb)
-      · exact SvmMetaEq.refl _
-    have h2 : ∃ s2, SvmMetaEq s1 s2 ∧
-        (Program.addU64At fData PflOff.capital posPnl >>= fun _ =>
-          Program.addU64At dData DexOff.totalCapital posPnl >>= fun _ =>
-          Program.subU64At mData MktOff.totalPosPnl posPnl >>= fun _ => pure 0) s2 = .ok r s' := by
-      rcases ite_sol_cases hDo with hI | hN
-      · rw [bind_ok_iff] at hI; rcases hI with ⟨_, sa, ha, hI⟩
-        rw [bind_ok_iff] at hI; rcases hI with ⟨_, sb, hb, hI⟩
-        rw [bind_ok_iff] at hI; rcases hI with ⟨_, sc, hc, hI⟩
-        have hI := bind_loadU64_ok hI
-        rw [bind_ok_iff] at hI; rcases hI with ⟨_, sd, hd, ht⟩
-        exact ⟨sd, (((subU64At_meta ha).trans (subU64At_meta hb)).trans (addU64At_meta hc)).trans (SvmMetaPres.storeU64 _ _ _ _ _ _ hd), ht⟩
-      · exact ⟨s1, SvmMetaEq.refl _, hN⟩
-    rcases h2 with ⟨s2, m2, hDo⟩
-    rw [bind_ok_iff] at hDo; rcases hDo with ⟨_, sa, ha, hDo⟩
-    rw [bind_ok_iff] at hDo; rcases hDo with ⟨_, sb, hb, hDo⟩
-    rw [bind_ok_iff] at hDo; rcases hDo with ⟨_, sc, hc, hR⟩
-    rw [pure_ok_iff] at hR; rcases hR with ⟨_, rfl⟩
-    exact (m1.trans m2).trans (((addU64At_meta ha).trans (addU64At_meta hb)).trans (subU64At_meta hc))
-  · rw [pure_ok_iff] at hRet; rcases hRet with ⟨_, rfl⟩; exact SvmMetaEq.refl _
+  unfold Program.realizeFrontedPnl
+  refine SvmMetaPres.bind (SvmMetaPres.cadd _ _) fun _ => SvmMetaPres.ite _ ?_ (SvmMetaPres.pure _)
+  dsimp only
+  have hTail : SvmMetaPres (do
+      Program.addU64At fData PflOff.capital posPnl
+      Program.addU64At dData DexOff.totalCapital posPnl
+      Program.subU64At mData MktOff.totalPosPnl posPnl
+      pure (0 : UInt64)) :=
+    SvmMetaPres.bind (addU64At_pres _ _ _) fun _ =>
+    SvmMetaPres.bind (addU64At_pres _ _ _) fun _ =>
+    SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => SvmMetaPres.pure _
+  have hIns : ∀ (fr : UInt64), SvmMetaPres (if posPnl - fr > 0 then do
+      Program.subU64At mData MktOff.insurance (posPnl - fr)
+      Program.subU64At dData DexOff.totalInsurance (posPnl - fr)
+      Program.addU64At mData MktOff.insFronted (posPnl - fr)
+      let __do_lift ← loadU64 mData MktOff.cumFronted
+      storeU64 mData MktOff.cumFronted (__do_lift + (posPnl - fr))
+      Program.addU64At fData PflOff.capital posPnl
+      Program.addU64At dData DexOff.totalCapital posPnl
+      Program.subU64At mData MktOff.totalPosPnl posPnl
+      pure (0 : UInt64)
+    else do
+      Program.addU64At fData PflOff.capital posPnl
+      Program.addU64At dData DexOff.totalCapital posPnl
+      Program.subU64At mData MktOff.totalPosPnl posPnl
+      pure (0 : UInt64)) := fun fr =>
+    SvmMetaPres.ite _
+      (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
+       SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
+       SvmMetaPres.bind (addU64At_pres _ _ _) fun _ =>
+       SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
+       SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => hTail)
+      hTail
+  exact SvmMetaPres.ite _
+    (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
+     SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => hIns _)
+    (hIns _)
 
 private theorem realizeWinnerPnl_pres (dData mData fData posPnl : UInt64) :
     SvmMetaPres (Program.realizeWinnerPnl dData mData fData posPnl) := by
-  intro s r s' h
-  unfold Program.realizeWinnerPnl at h
-  rcases ite_sol_cases h with h0 | h1
-  · rw [pure_ok_iff] at h0; rcases h0 with ⟨_, rfl⟩; exact SvmMetaEq.refl _
-  · have h1 := bind_loadU64_ok h1; have h1 := bind_loadU64_ok h1; have h1 := bind_loadU8_ok h1
-    rcases ite_sol_cases h1 with hNotAct | hNorm
-    · rw [pure_ok_iff] at hNotAct; rcases hNotAct with ⟨_, rfl⟩; exact SvmMetaEq.refl _
-    · rcases ite_sol_cases hNorm with hFull | hFront
-      · rw [bind_ok_iff] at hFull; rcases hFull with ⟨_, a, ha, hFull⟩
-        rw [bind_ok_iff] at hFull; rcases hFull with ⟨_, b, hb, hFull⟩
-        rw [bind_ok_iff] at hFull; rcases hFull with ⟨_, c, hc, hFull⟩
-        rw [bind_ok_iff] at hFull; rcases hFull with ⟨_, d, hd, hFull⟩
-        rw [bind_ok_iff] at hFull; rcases hFull with ⟨_, e, he, hRet⟩
-        rw [pure_ok_iff] at hRet; rcases hRet with ⟨_, rfl⟩
-        exact (((((subU64At_meta ha).trans (subU64At_meta hb)).trans (addU64At_meta hc)).trans
-          (addU64At_meta hd)).trans (subU64At_meta he))
-      · have hFront := bind_loadU16_ok hFront
-        rcases ite_sol_cases hFront with hFr | hPend
-        · have hFr := bind_loadU64_ok hFr; have hFr := bind_loadU64_ok hFr
-          rcases bind_pureM_ok (PureM.checkedAdd64 _ _) hFr with ⟨nav, _, hFr⟩
-          rcases do_if_val_jp_ok hFr with ⟨capIns, s1, hCap, hRF⟩
-          have m1 : SvmMetaEq s s1 := by
-            rcases ite_sol_cases hCap with hP | hMd
-            · rw [pure_ok_iff] at hP; rcases hP with ⟨_, rfl⟩; exact SvmMetaEq.refl _
-            · exact mulDiv64_meta _ _ _ _ _ _ hMd
-          exact m1.trans (realizeFrontedPnl_pres _ _ _ _ _ _ _ _ _ _ hRF)
-        · rw [pure_ok_iff] at hPend; rcases hPend with ⟨_, rfl⟩; exact SvmMetaEq.refl _
+  unfold Program.realizeWinnerPnl
+  refine SvmMetaPres.ite _ (SvmMetaPres.pure _) <|
+    SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
+    SvmMetaPres.bind (SvmMetaPres.loadU8 _ _) fun _ => SvmMetaPres.ite _ (SvmMetaPres.pure _) <|
+    SvmMetaPres.ite _
+      (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
+       SvmMetaPres.bind (addU64At_pres _ _ _) fun _ => SvmMetaPres.bind (addU64At_pres _ _ _) fun _ =>
+       SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => SvmMetaPres.pure _)
+      (SvmMetaPres.bind (SvmMetaPres.loadU16 _ _) fun _ => SvmMetaPres.ite _ ?_ (SvmMetaPres.pure _))
+  refine SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
+    SvmMetaPres.bind (SvmMetaPres.cadd _ _) fun _ => ?_
+  dsimp only; split
+  · exact SvmMetaPres.bind (SvmMetaPres.pure _) fun _ => realizeFrontedPnl_pres _ _ _ _ _ _ _
+  · exact SvmMetaPres.bind (SvmMetaPres.md _ _ _) fun _ => realizeFrontedPnl_pres _ _ _ _ _ _ _
 
 private theorem settleAndRefreshLeg_meta (dData mData fData slotIdx curSlot sf : UInt64)
     (allowBankrupt : Bool) (s s' : SvmState)
     (h : Program.settleAndRefreshLeg dData mData fData slotIdx curSlot allowBankrupt s = .ok sf s') :
     SvmMetaEq s s' := by
-  have hCr : ∀ a, SvmMetaPres (Program.creditMarketFromLoser dData mData a) := fun a st r st' hc => by
-    unfold Program.creditMarketFromLoser at hc
-    have hc := bind_loadU64_ok hc
-    have h1 : ∃ s1, SvmMetaEq st s1 ∧
-        (if a - (if a < st.readU64 (mData + MktOff.insFronted) then a else st.readU64 (mData + MktOff.insFronted)) > 0 then
-          Program.addU64At mData MktOff.realizedPool (a - (if a < st.readU64 (mData + MktOff.insFronted) then a else st.readU64 (mData + MktOff.insFronted))) >>= fun _ =>
-          Program.addU64At dData DexOff.totalResidual (a - (if a < st.readU64 (mData + MktOff.insFronted) then a else st.readU64 (mData + MktOff.insFronted)))
-        else pure ()) s1 = .ok r st' := by
-      rcases ite_sol_cases hc with hR | hN
-      · rw [bind_ok_iff] at hR; rcases hR with ⟨_, sa, ha, hR⟩
-        rw [bind_ok_iff] at hR; rcases hR with ⟨_, sb, hb, hR⟩
-        rw [bind_ok_iff] at hR; rcases hR with ⟨_, sc, hc', hR⟩
-        have hR := bind_loadU64_ok hR
-        rw [bind_ok_iff] at hR; rcases hR with ⟨_, sd, hd, ht⟩
-        exact ⟨sd, (((subU64At_meta ha).trans (addU64At_meta hb)).trans (addU64At_meta hc')).trans (SvmMetaPres.storeU64 _ _ _ _ _ _ hd), ht⟩
-      · exact ⟨st, SvmMetaEq.refl _, hN⟩
-    rcases h1 with ⟨s1, m1, hc⟩
-    have m2 : SvmMetaEq s1 st' := by
-      rcases ite_sol_cases hc with hP | hZ
-      · rw [bind_ok_iff] at hP; rcases hP with ⟨_, sa, ha, hb⟩
-        exact (addU64At_meta ha).trans (addU64At_meta hb)
-      · rw [pure_ok_iff] at hZ; rcases hZ with ⟨_, rfl⟩; exact SvmMetaEq.refl _
-    exact m1.trans m2
+  have hCr : ∀ a, SvmMetaPres (Program.creditMarketFromLoser dData mData a) := fun a => by
+    unfold Program.creditMarketFromLoser
+    refine SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun fronted =>
+      let repay := if a < fronted then a else fronted
+      let hTail : Unit → SvmMetaPres _ := fun _ =>
+        SvmMetaPres.ite _ (SvmMetaPres.bind (addU64At_pres _ _ _) fun _ => addU64At_pres _ _ _) (SvmMetaPres.pure _)
+      SvmMetaPres.ite (repay > 0)
+        (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => SvmMetaPres.bind (addU64At_pres _ _ _) fun _ =>
+         SvmMetaPres.bind (addU64At_pres _ _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
+         SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) hTail)
+        (hTail ())
   have hWo : ∀ u, SvmMetaPres (Program.writeOffShortfall dData mData u allowBankrupt) := fun u => by
     unfold Program.writeOffShortfall
     have hAfter : SvmMetaPres (do
@@ -8795,8 +8758,8 @@ private theorem settleAndRefreshLeg_meta (dData mData fData slotIdx curSlot sf :
         return u) :=
       SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
       SvmMetaPres.ite _
-        (SvmMetaPres.bind (SvmMetaPres.sub64 _ _ _) fun _ =>
-         SvmMetaPres.bind (SvmMetaPres.sub64 _ _ _) fun _ =>
+        (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
+         SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
          SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
          SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ =>
          SvmMetaPres.bind (hCr _) fun _ => SvmMetaPres.pure _)
@@ -8811,7 +8774,7 @@ private theorem settleAndRefreshLeg_meta (dData mData fData slotIdx curSlot sf :
         Program.subU64At dData DexOff.totalCapital capDeb
         Program.creditMarketFromLoser dData mData capDeb
         pure (pp - if loss < pp then loss else pp, sf')) else pure (pp - if loss < pp then loss else pp, sf')) :=
-      fun _ _ => SvmMetaPres.ite _ (SvmMetaPres.bind (SvmMetaPres.sub64 _ _ _) fun _ =>
+      fun _ _ => SvmMetaPres.ite _ (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ =>
         SvmMetaPres.bind (hCr _) fun _ => SvmMetaPres.pure _) (SvmMetaPres.pure _)
     have hK2 : ∀ (freeCap legLock : UInt64), SvmMetaPres (
         let pnlB := if loss < pp then loss else pp
@@ -8827,7 +8790,7 @@ private theorem settleAndRefreshLeg_meta (dData mData fData slotIdx curSlot sf :
         if lockDeb > 0 then (do storeU64 lp LegOff.lockedMm (legLock - lockDeb); let r ← Program.subU64At fData PflOff.totalLockedMm lockDeb; jp r)
         else jp ()) := fun _ _ =>
       let hjp : ∀ _ : Unit, SvmMetaPres _ := fun _ => SvmMetaPres.bind (hWo _) fun sf' => hK3 _ sf'
-      SvmMetaPres.ite _ (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.sub64 _ _ _) hjp) (hjp ())
+      SvmMetaPres.ite _ (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) fun _ => SvmMetaPres.bind (subU64At_pres _ _ _) hjp) (hjp ())
     have hK1 : SvmMetaPres (
         let pnlB := if loss < pp then loss else pp
         let rem1 := loss - pnlB
@@ -8848,7 +8811,7 @@ private theorem settleAndRefreshLeg_meta (dData mData fData slotIdx curSlot sf :
       SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun freeCap =>
         let hjp : ∀ _ : Unit, SvmMetaPres _ := fun _ => SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun legLock => hK2 freeCap legLock
         SvmMetaPres.ite _ (SvmMetaPres.bind (SvmMetaPres.storeU64 _ _ _) hjp) (hjp ())
-    exact SvmMetaPres.ite _ (SvmMetaPres.bind (SvmMetaPres.sub64 _ _ _) fun _ => hK1) hK1
+    exact SvmMetaPres.ite _ (SvmMetaPres.bind (subU64At_pres _ _ _) fun _ => hK1) hK1
   have hTail : ∀ pp sh : UInt64, SvmMetaPres (do
       let pp' ← Program.realizeWinnerPnl dData mData fData pp
       storeU64 (Program.legPtrAt fData slotIdx) LegOff.posPnl pp'
@@ -8880,17 +8843,15 @@ private theorem settleAndRefreshLeg_meta (dData mData fData slotIdx curSlot sf :
                 (hJp2 () pp' sf'))
              (hJp2 () _ 0)))
         (hTail _ 0)
-  exact hMain s sf s' h
+  exact SvmMetaEq.of_pres hMain h
 
 private theorem checkAllLegsFreshLoop_meta (fData freshCtx curSlot idx : UInt64) (requireLocked : Bool)
     (s s' : SvmState)
     (h : Program.checkAllLegsFreshLoop fData freshCtx curSlot idx requireLocked s = .ok () s') :
     SvmMetaEq s s' := by
-  have hDL : ∀ a, SvmMetaPres (AccountView.dataLen a) := fun _ _ _ _ hdl => by
-    unfold AccountView.dataLen rawLoadU64 at hdl; cases hdl; exact ⟨rfl, rfl, rfl⟩
   have hVerMkt : ∀ lp mkt progId, SvmMetaPres (Program.verifyLegFreshAgainstMkt fData lp mkt progId curSlot requireLocked) := fun _ _ _ =>
     SvmMetaPres.bind (SvmMetaPres.of_pureM (pureM_prog_requireKeyEq _ _ _)) fun _ =>
-    SvmMetaPres.bind (hDL _) fun _ => SvmMetaPres.bind (SvmMetaPres.require _ _) fun _ =>
+    SvmMetaPres.bind (SvmMetaPres.dataLen _) fun _ => SvmMetaPres.bind (SvmMetaPres.require _ _) fun _ =>
     SvmMetaPres.bind (SvmMetaPres.loadU32 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.require _ _) fun _ =>
     SvmMetaPres.bind (SvmMetaPres.loadU8 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ =>
     SvmMetaPres.bind (SvmMetaPres.loadU64 _ _) fun _ => SvmMetaPres.bind (SvmMetaPres.loadU8 _ _) fun _ =>
@@ -8953,7 +8914,7 @@ private theorem checkAllLegsFreshLoop_meta (fData freshCtx curSlot idx : UInt64)
                  hFresh)
               hNext)
             hNext
-  exact hLoop _ idx rfl s () s' h
+  exact SvmMetaEq.of_pres (hLoop _ idx rfl) h
 
 /-- Op 12 Step 1 (lines 1735–1798): peels `settleAndRefreshLeg`, `checkAllLegsFreshLoop`,
     `availCap`/`eq`/trigger/S1(a) check, gradual deficit-scaled `liqFee` formula, and

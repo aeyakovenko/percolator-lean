@@ -2318,7 +2318,7 @@ theorem kernel_settleAndRefreshLeg_cap_and_entryK (dData mData fData slotIdx cur
           · simp only [hSfPos, ↓reduceIte] at hok
             have hok := bind_loadU8_ok hok
             have hok := bind_loadU64_ok hok
-            rcases ite_sol_cases hok with hWD | hNoWD
+            rcases Internal.ite_sol_cases hok with hWD | hNoWD
             · rw [bind_ok_iff] at hWD; rcases hWD with ⟨_, s3, hSt1, hTail⟩; rw [storeU8_ok_iff] at hSt1
               refine ⟨s3, fun x hx => ?_, by rw [hSt1]; rfl, hTail⟩
               rw [hSt1, mem_writeU8_outside s2 _ x STATUS_WINDDOWN hx]
@@ -2471,7 +2471,7 @@ theorem kernel_settleAndRefreshLeg_sf_le_freeCap
           dsimp only at hok
           by_cases hp : sf1 > 0
           · simp only [hp, ↓reduceIte] at hok; have hok := bind_loadU8_ok hok; have hok := bind_loadU64_ok hok
-            rcases ite_sol_cases hok with hWD | hNoWD
+            rcases Internal.ite_sol_cases hok with hWD | hNoWD
             · rw [bind_ok_iff] at hWD; rcases hWD with ⟨_, _, _, hT⟩; exact hTail0 _ _ _ _ hT
             · exact hTail0 _ _ _ _ hNoWD
           · simp only [hp, ↓reduceIte] at hok; exact hTail0 _ _ _ _ hok
@@ -2788,7 +2788,7 @@ theorem kernel_settleAndRefreshLeg_active_margin_spec (dData mData fData slotIdx
           · simp only [hSfPos, ↓reduceIte] at hok
             have hok := bind_loadU8_ok hok
             have hok := bind_loadU64_ok hok
-            rcases ite_sol_cases hok with hWD | hNoWD
+            rcases Internal.ite_sol_cases hok with hWD | hNoWD
             · rw [bind_ok_iff] at hWD; rcases hWD with ⟨_, s2b, hSt1, hTail⟩; rw [storeU8_ok_iff] at hSt1
               refine ⟨s2b, fun x hx => ?_, by rw [hSt1]; rfl, hTail⟩
               rw [hSt1, mem_writeU8_outside s2 _ x STATUS_WINDDOWN hx]
@@ -3251,7 +3251,7 @@ theorem kernel_settleAndRefreshLeg_liq_record_spec
         by_cases hSfPos : sf1 > 0
         · simp only [hSfPos, ↓reduceIte] at hok
           have hok := bind_loadU8_ok hok; have hok := bind_loadU64_ok hok
-          rcases ite_sol_cases hok with hWD | hNoWD
+          rcases Internal.ite_sol_cases hok with hWD | hNoWD
           · rw [bind_ok_iff] at hWD; rcases hWD with ⟨_, s3, hSt1, hTail⟩; rw [storeU8_ok_iff] at hSt1
             exact ⟨s3, fun x hx => by rw [hSt1, mem_writeU8_outside s2 _ x STATUS_WINDDOWN hx], by rw [hSt1]; rfl, hTail⟩
           · exact ⟨s2, memEqOutside_refl _ _, rfl, hNoWD⟩

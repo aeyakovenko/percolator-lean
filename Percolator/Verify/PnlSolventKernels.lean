@@ -16,7 +16,7 @@ open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritabl
 open LeanSVM.Verify LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
 open Percolator.Verify.ChainPnlSolvent
-open Percolator.Verify.ProofC_WindDownLiveness hiding legSideRawBasis isLiveDexPflBool isLiveDexPflBool_eq_true_iff
+open Percolator.Verify.ProofC_WindDownLiveness hiding legSideRawBasis isLiveDexPflBool isLiveDexPflBool_eq_true_iff ite_sol_cases
 open Percolator.Verify.SvmProofKit hiding ite_sol_cases
 
 /-! ===========================================================================
@@ -35,11 +35,8 @@ def SvmLegNoSatLoss (mktKey : Pubkey) (mData fData : Ptr) (s : SvmState) (j : Na
 def SvmMktNoSatLoss (mktKey : Pubkey) (mData fData : Ptr) (s : SvmState) : Prop := ∀ j : Nat, j < 8 → SvmLegNoSatLoss mktKey mData fData s j
 
 theorem mulDivCeilSatNat_exact_of_le (a b : Nat) (hLe : a * b ≤ (UInt64.size - 1) * D_PNL) : a * b ≤ mulDivCeilSatNat a b D_PNL * D_PNL := by
-  unfold mulDivCeilSatNat; have hU64 : UInt64.size = 2 ^ 64 := rfl
-  by_cases hSat : 2 ^ 64 - 1 ≤ mulDivCeilNat a b D_PNL
-  · rw [Nat.min_eq_left hSat, ← hU64]; exact hLe
-  · rw [Nat.min_eq_right (Nat.le_of_lt (Nat.lt_of_not_ge hSat))]; have hEq : a * b + (D_PNL - 1) = a * b + D_PNL - 1 := by have := D_PNL_pos; omega
-    unfold mulDivCeilNat; rw [hEq]; exact gap4_loss_ceil_mul_D_ge a b D_PNL D_PNL_pos
+  have hM := (MathSpecs.mulDivCeilSatNat_mul_ge_of_le D_PNL_pos hLe).2
+  rwa [MathSpecs.mulDivCeilSatNat_eq_min_mulDivCeilNat] at hM
 
 theorem noSatLoss_of_bounded_drift {rawB diff : Nat} (hRaw : rawB ≤ MAX_OI.toNat) (hDiff : diff ≤ MAX_PRICE.toNat * K_SCALE.toNat) : rawB * diff ≤ (UInt64.size - 1) * D_PNL := by
   have hO : MAX_OI.toNat = 10 ^ 13 := (by decide); have hP : MAX_PRICE.toNat = 10 ^ 12 := (by decide); have hK : K_SCALE.toNat = 10 ^ 4 := (by decide); have hD : D_PNL = 10 ^ 10 := (by decide)

@@ -8,84 +8,28 @@ import Percolator.Verify.KernelSpecs
 namespace Percolator.Verify.SvmProofKit
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify
+open LeanSVM.Verify hiding SpanValid
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
 
 /-! ### 1. Arithmetic, Spans, Memory Agreement, & Store/Bind Step Lemmas -/
 
-theorem ite_sol_cases {α : Type} {c : Prop} [Decidable c] {a b : SolanaM α} {s s' : SvmState} {r : α}
-    (h : (if c then a else b) s = .ok r s') : a s = .ok r s' ∨ b s = .ok r s' := by
-  by_cases hc : c <;> simp only [hc, ↓reduceIte] at h
-  · exact Or.inl h
-  · exact Or.inr h
-
-theorem ofNat_lt8 {j : Nat} (hj : j < 8) : (UInt64.ofNat j).toNat < 8 := by
-  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; exact hj
-
-theorem spansDisjoint_elim {a la b lb x : UInt64} (hd : spansDisjoint a la b lb) (ha : inSpan a la x) (hb : inSpan b lb x) : False := by
-  unfold spansDisjoint inSpan at *; omega
+export LeanSVM.Verify (
+  ite_sol_cases ofNat_lt8 spansDisjoint_elim
+  readU32_eq_of_mem_eq readU64_eq_of_mem_eq
+  bind_storeU64_ok bind_storeU8_ok bind_rawLoadU8_ok
+  storeU64_step storeU8_step storeU64_bind_step storeU8_bind_step
+)
 
 theorem pfl_hdrValid {fData : Ptr} (hf : PflPtrValid fData) : SpanValid fData PflOff.headerSize :=
   ⟨hf.1, by have := hf.2; have : PflOff.headerSize.toNat = 144 := rfl; have : PflOff.size.toNat = 976 := rfl; omega⟩
 
-theorem readU32_eq_of_mem_eq {s1 s2 : SvmState} {p : Ptr}
-    (h : ∀ k : Nat, k < 4 → s1.mem (p + UInt64.ofNat k) = s2.mem (p + UInt64.ofNat k)) : s1.readU32 p = s2.readU32 p := by
-  have h0 : s1.mem p = s2.mem p := (by simpa [u64_add_0] using h 0 (by decide)); have h1 : s1.mem (p + 1) = s2.mem (p + 1) := h 1 (by decide); have h2 : s1.mem (p + 2) = s2.mem (p + 2) := h 2 (by decide); have h3 : s1.mem (p + 3) = s2.mem (p + 3) := h 3 (by decide)
-  unfold SvmState.readU32; rw [h0, h1, h2, h3]
-
-theorem readU64_eq_of_mem_eq {s1 s2 : SvmState} {p : Ptr}
-    (h : ∀ k : Nat, k < 8 → s1.mem (p + UInt64.ofNat k) = s2.mem (p + UInt64.ofNat k)) : s1.readU64 p = s2.readU64 p := by
-  have hLo := readU32_eq_of_mem_eq fun k hk => h k (by omega)
-  have hHi := readU32_eq_of_mem_eq (s1 := s1) (s2 := s2) (p := p + 4) fun k hk => by
-    have he : p + 4 + UInt64.ofNat k = p + UInt64.ofNat (4 + k) := by rw [u64_add_assoc]; congr 1; rcases k with _ | _ | _ | _ | _ <;> first | rfl | omega
-    rw [he]; exact h (4 + k) (by omega)
-  unfold SvmState.readU64; rw [hLo, hHi]
-
-theorem bind_storeU64_ok {α : Type} {p off v : UInt64} {f : Unit → SolanaM α} {r : α} {s s' : SvmState}
-    (h : (storeU64 p off v >>= f) s = .ok r s') : f () (s.writeU64 (p + off) v) = .ok r s' := by
-  rw [bind_ok_iff] at h; rcases h with ⟨_, s1, hw, h⟩; rw [storeU64_ok_iff] at hw; subst s1; exact h
-
-theorem bind_storeU8_ok {α : Type} {p off : UInt64} {v : UInt8} {f : Unit → SolanaM α} {r : α} {s s' : SvmState}
-    (h : (storeU8 p off v >>= f) s = .ok r s') : f () (s.writeU8 (p + off) v) = .ok r s' := by
-  rw [bind_ok_iff] at h; rcases h with ⟨_, s1, hw, h⟩; rw [storeU8_ok_iff] at hw; subst s1; exact h
-
-theorem bind_rawLoadU8_ok {α : Type} {p : Ptr} {k : UInt8 → SolanaM α} {s s' : SvmState} {r : α}
-    (h : (rawLoadU8 p >>= k) s = .ok r s') : k (s.mem p) s = .ok r s' := h
-
-theorem storeU64_step {st st' : SvmState} {p o v : UInt64} (hNW : (p + o).toNat + 8 ≤ 2 ^ 64) (h : storeU64 p o v st = .ok () st') :
-    st'.stackSp = st.stackSp ∧ st'.cpiHandler = st.cpiHandler ∧ st'.callerProgramId = st.callerProgramId ∧
-    st'.readU64 (p + o) = v ∧ (∀ x : UInt64, x.toNat < (p + o).toNat ∨ (p + o).toNat + 8 ≤ x.toNat → st'.mem x = st.mem x) := by
-  rw [storeU64_ok_iff] at h; subst st'
-  exact ⟨rfl, rfl, rfl, SvmState.readU64_writeU64_same _ _ _, fun x hx => mem_writeU64_outside_span _ _ x _ hNW (by unfold inSpan; have : (8 : UInt64).toNat = 8 := rfl; omega)⟩
-
-theorem storeU8_step {st st' : SvmState} {p o : UInt64} {v : UInt8} (h : storeU8 p o v st = .ok () st') :
-    st'.stackSp = st.stackSp ∧ st'.cpiHandler = st.cpiHandler ∧ st'.callerProgramId = st.callerProgramId ∧
-    st'.mem (p + o) = v ∧ (∀ x : UInt64, x.toNat ≠ (p + o).toNat → st'.mem x = st.mem x) := by
-  rw [storeU8_ok_iff] at h; subst st'
-  exact ⟨rfl, rfl, rfl, mem_writeU8_same _ _ _, fun x hx => mem_writeU8_ne _ _ x _ (fun hEq => hx (congrArg UInt64.toNat hEq))⟩
-
-theorem storeU64_bind_step {st st' : SvmState} {p o v : UInt64} {α : Type} {k : Unit → SolanaM α} {r : α}
-    (hNW : (p + o).toNat + 8 ≤ 2 ^ 64) (h : (storeU64 p o v >>= k) st = .ok r st') :
-    ∃ s1, k () s1 = .ok r st' ∧ s1.stackSp = st.stackSp ∧ s1.cpiHandler = st.cpiHandler ∧
-      s1.callerProgramId = st.callerProgramId ∧ s1.readU64 (p + o) = v ∧ (∀ x : UInt64, ¬ inSpanNat (p + o) 8 x → s1.mem x = st.mem x) := by
-  rcases (bind_ok_iff ..).mp h with ⟨_, s1, hw, hk⟩; have ⟨sp, cp, id, rd, fr⟩ := storeU64_step hNW hw
-  exact ⟨s1, hk, sp, cp, id, rd, fun x hx => fr x (by unfold inSpanNat at hx; omega)⟩
-
-theorem storeU8_bind_step {st st' : SvmState} {p o : UInt64} {v : UInt8} {α : Type} {k : Unit → SolanaM α} {r : α}
-    (h : (storeU8 p o v >>= k) st = .ok r st') :
-    ∃ s1, k () s1 = .ok r st' ∧ s1.stackSp = st.stackSp ∧ s1.cpiHandler = st.cpiHandler ∧
-      s1.callerProgramId = st.callerProgramId ∧ s1.mem (p + o) = v ∧ (∀ x : UInt64, x ≠ p + o → s1.mem x = st.mem x) := by
-  rcases (bind_ok_iff ..).mp h with ⟨_, s1, hw, hk⟩; have ⟨sp, cp, id, rd, fr⟩ := storeU8_step hw
-  exact ⟨s1, hk, sp, cp, id, rd, fun x hx => fr x (fun hEq => hx (UInt64.toNat_inj.mp hEq))⟩
-
 /-! ### 2. `serializeTxWithCpi` & `AgaveTxBounds` Slot Geometry & `getClockSlot` -/
 
-theorem serializeTxWithCpi_readU8 (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (progId : Pubkey) (hCpi : VerifyCpiHandler) (p : Ptr) : (serializeTxWithCpi c metas signers ix progId hCpi).readU8 p = (serializeTx c metas signers ix progId).readU8 p := by simp [SvmState.readU8, serializeTxWithCpi_mem]
-theorem serializeTxWithCpi_readU16 (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (progId : Pubkey) (hCpi : VerifyCpiHandler) (p : Ptr) : (serializeTxWithCpi c metas signers ix progId hCpi).readU16 p = (serializeTx c metas signers ix progId).readU16 p := by simp [SvmState.readU16, serializeTxWithCpi_mem]
-theorem serializeTxWithCpi_readU32 (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (progId : Pubkey) (hCpi : VerifyCpiHandler) (p : Ptr) : (serializeTxWithCpi c metas signers ix progId hCpi).readU32 p = (serializeTx c metas signers ix progId).readU32 p := by simp [SvmState.readU32, serializeTxWithCpi_mem]
-theorem serializeTxWithCpi_readU64 (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (progId : Pubkey) (hCpi : VerifyCpiHandler) (p : Ptr) : (serializeTxWithCpi c metas signers ix progId hCpi).readU64 p = (serializeTx c metas signers ix progId).readU64 p := by simp [SvmState.readU64, SvmState.readU32, serializeTxWithCpi_mem]
-theorem serializeTxWithCpi_readPubkey (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (progId : Pubkey) (hCpi : VerifyCpiHandler) (p : Ptr) : readPubkey (serializeTxWithCpi c metas signers ix progId hCpi) p = readPubkey (serializeTx c metas signers ix progId) p := by simp [readPubkey, SvmState.readU64, SvmState.readU32, serializeTxWithCpi_mem]
-theorem serializeTxWithCpi_accOwner (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (progId : Pubkey) (hCpi : VerifyCpiHandler) (acc : AccountView) : accOwner (serializeTxWithCpi c metas signers ix progId hCpi) acc = accOwner (serializeTx c metas signers ix progId) acc := serializeTxWithCpi_readPubkey c metas signers ix progId hCpi (AccountView.ownerPtr acc)
+export LeanSVM.Verify (
+  serializeTxWithCpi_readU8 serializeTxWithCpi_readU16 serializeTxWithCpi_readU32
+  serializeTxWithCpi_readU64 serializeTxWithCpi_readPubkey serializeTxWithCpi_accOwner
+  validSlot_nonDup_bounds
+)
 
 theorem txSlot_legOff_eq {fData : Ptr} (hf : PflPtrValid fData) {j : Nat} (hj : j < 8) {o : UInt64} (ho : o.toNat < 104) :
     Program.legPtrAt fData (UInt64.ofNat j) + o = fData + UInt64.ofNat (legOffNat j + o.toNat) := by
@@ -96,18 +40,6 @@ theorem txSlot_legOff_eq {fData : Ptr} (hf : PflPtrValid fData) {j : Nat} (hj : 
   apply UInt64.toNat_inj.mp; rw [u64_add_toNat_noWrap (by omega), hLp, u64_add_ofNat_toNat_noWrap (by unfold legOffNat; rw [hHdr, hStr]; omega)]
   unfold legOffNat; rw [hHdr, hStr]; omega
 
-theorem validSlot_nonDup_bounds {s : SvmState} {specs : List SerializedAccSpec} {ixLen : UInt64}
-    (hv : ValidSerializedInput s ACC_MEM_LO specs ixLen) {idx : Nat} (hi : idx < specs.length) (hnd : (specs[idx]'hi).isDup = false) :
-    ACC_MEM_LO.toNat ≤ (accPtr ACC_MEM_LO specs idx).toNat ∧ s.readU64 (accPtr ACC_MEM_LO specs idx + ABI.accDataLenOffset) = (specs[idx]'hi).dataLen ∧
-    (accPtr ACC_MEM_LO specs idx).toNat + 88 + (specs[idx]'hi).dataLen.toNat + 10240 < 2 ^ 64 := by
-  have hV := hv.slotsValid idx hi; unfold ValidAccSlot at hV; simp only [hnd, Bool.false_eq_true, ↓reduceIte] at hV
-  have hpk := hv.accPtr_toNat (Nat.le_of_lt hi); have hNoW := hv.noWrap; unfold totalAccsBytes at hNoW
-  have hSucc : accOffsetNat specs (idx + 1) = accOffsetNat specs idx + (specs[idx]'hi).stride.toNat := accOffsetNat_succ hi
-  have hMono : accOffsetNat specs (idx + 1) ≤ accOffsetNat specs specs.length := accOffsetNat_mono (Nat.succ_le_of_lt hi) (Nat.le_refl specs.length)
-  have hBnd := accStride_bounds (specs[idx]'hi).dataLen hV.2.2.2.2.2.2.2.2
-  have hStr : (specs[idx]'hi).stride = ((specs[idx]'hi).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by unfold SerializedAccSpec.stride; simp [hnd]
-  rw [hStr] at hSucc; have : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl; exact ⟨by have := hv.aboveAccLo; omega, hV.2.2.2.2.2.2.2.1, by omega⟩
-
 theorem liveKind_of_slot_check {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey} {hCpi : VerifyCpiHandler}
     (hB : AgaveTxBounds c metas signers ix) {j : Nat} (hj : j < metas.length) (hnd : ((txAccSpecs c metas signers)[j]'(by rw [txAccSpecs_length]; exact hj)).isDup = false)
     {exactLen : UInt64} {magic : UInt32} (hLenGe4 : 4 ≤ exactLen.toNat)
@@ -115,32 +47,19 @@ theorem liveKind_of_slot_check {c : Chain} {metas : List TxAccMeta} {signers : L
     (hLen : (serializeTxWithCpi c metas signers ix progId hCpi).readU64 (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j + ABI.accDataLenOffset) = exactLen)
     (hMag : (serializeTxWithCpi c metas signers ix progId hCpi).readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j) + 0) = magic) :
     ∃ a, c.accts (metas[j]'hj).key = some a ∧ a.owner = progId ∧ a.data.size = exactLen.toNat ∧ acctMagic a = magic := by
-  have hI := serializeTx_slot_info c metas signers ix progId hB hj hnd
-  have hMod : (UInt64.ofNat (c.acctOrEmpty (metas[j]'hj).key).data.size).toNat = (c.acctOrEmpty (metas[j]'hj).key).data.size := by
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hB.2.1 (metas[j]'hj) (List.getElem_mem hj)))]
-  have hLen' := hLen; rw [serializeTxWithCpi_readU64, hI.2.2.2.2.2.2.1] at hLen'
-  have hSz : (c.acctOrEmpty (metas[j]'hj).key).data.size = exactLen.toNat := by rw [← hMod]; exact congrArg UInt64.toNat hLen'
-  cases hSome : c.accts (metas[j]'hj).key with
-  | none => exfalso; have : (c.acctOrEmpty (metas[j]'hj).key).data.size = 0 := (by unfold Chain.acctOrEmpty; rw [hSome]; rfl); omega
-  | some a =>
-    have hOr : c.acctOrEmpty (metas[j]'hj).key = a := by unfold Chain.acctOrEmpty; rw [hSome]
-    have hOwnEq : a.owner = progId := by rw [serializeTxWithCpi_accOwner] at hOwn; unfold accOwner at hOwn; rw [hI.2.2.2.2.1, hOr] at hOwn; exact hOwn
-    have hMagEq : acctMagic a = magic := by have hR := serializeTx_slot_readU32 c metas signers ix progId hB hj hnd (off := 0) (by rw [hSz]; omega); rw [hOr] at hR; rw [serializeTxWithCpi_readU32] at hMag; exact hR.symm.trans hMag
-    exact ⟨a, rfl, hOwnEq, by rw [← hOr, hSz], hMagEq⟩
+  obtain ⟨a, ha, hOwnEq, hSz⟩ := serializeTxWithCpi_acct_of_owner_dataLen hB hj hnd (by omega) hOwn hLen
+  have hR := serializeTx_slot_readU32 c metas signers ix progId hB hj hnd (off := 0) (by unfold Chain.acctOrEmpty; rw [ha, hSz]; omega)
+  unfold Chain.acctOrEmpty at hR; rw [ha] at hR; rw [serializeTxWithCpi_readU32] at hMag
+  exact ⟨a, ha, hOwnEq, hSz, hR.symm.trans hMag⟩
 
-theorem getClockSlot_min_spec {s sClk : SvmState} {curSlot : UInt64} (hSpLo : 41 ≤ s.stackSp.toNat) (_hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+theorem getClockSlot_min_spec {s sClk : SvmState} {curSlot : UInt64} (hSpLo : 41 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : Program.getClockSlot s = .ok curSlot sClk) :
     sClk.stackSp = s.stackSp - 40 ∧ sClk.cpiHandler = s.cpiHandler ∧ ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → sClk.mem x = s.mem x := by
-  have hL : LeanSVM.getClockSlot s = .ok curSlot sClk := by unfold Program.getClockSlot at h; unfold LeanSVM.getClockSlot LeanSVM.getClock; simp only [bind_ok_iff, stackAlloc_ok_iff, require_ok_iff, loadU64_ok_iff, rawLoadU64_ok_iff, u64_add_0] at h ⊢; exact h
-  have h40 : (40 : UInt64).toNat = 40 := rfl; have hSub : (s.stackSp - 40).toNat = s.stackSp.toNat - 40 := u64_sub_toNat_noWrap (by omega)
-  have hNZ : s.stackSp - 40 ≠ 0 := fun h0 => by have := congrArg UInt64.toNat h0; rw [hSub] at this; have : (0 : UInt64).toNat = 0 := rfl; omega
-  have ⟨_, hSp', hMem'⟩ := getClockSlot_ok_spec curSlot s sClk (by omega) hNZ hL
-  have hCpi : sClk.cpiHandler = s.cpiHandler := by
-    unfold LeanSVM.getClockSlot at hL; simp only [bind_ok_iff, stackAlloc_ok_iff, require_ok_iff, rawLoadU64_ok_iff] at hL
-    rcases hL with ⟨buf, s1, ⟨hbuf, rfl⟩, rc, s2, hclk, _, s3, ⟨_, rfl⟩, _, rfl⟩
-    rw [show ((40 : UInt64) + 7) &&& 0xFFFFFFFFFFFFFFF8 = 40 by decide] at hbuf; subst hbuf; unfold getClock sysGetClock at hclk; simp only [beq_iff_eq, hNZ, ↓reduceIte] at hclk; cases hclk; rfl
-  have hStackLt : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  exact ⟨hSp', hCpi, fun x hx => hMem' x fun hin => by unfold inSpan at hin; have h40 : (40 : UInt64).toNat = 40 := rfl; omega⟩
+  have hL : LeanSVM.getClockSlot s = .ok curSlot sClk := by
+    unfold Program.getClockSlot at h; unfold LeanSVM.getClockSlot LeanSVM.getClock
+    simp only [bind_ok_iff, stackAlloc_ok_iff, require_ok_iff, loadU64_ok_iff, rawLoadU64_ok_iff, u64_add_0] at h ⊢; exact h
+  have ⟨_, hSp', hCpi, _, hAcc⟩ := LeanSVM.Verify.getClockSlot_min_spec hSpLo hSpHi hL
+  exact ⟨hSp', hCpi, hAcc⟩
 
 theorem prog_getClockSlot_full {r : UInt64} {s s' : SvmState} (hSp : s.stackSp = STACK_MEM_HI) (h : Program.getClockSlot s = .ok r s') :
     s'.stackSp = STACK_MEM_HI - 40 ∧ s'.cpiHandler = s.cpiHandler ∧ ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → s'.mem x = s.mem x := by
@@ -148,36 +67,21 @@ theorem prog_getClockSlot_full {r : UInt64} {s s' : SvmState} (hSp : s.stackSp =
 
 /-! ### 3. `SvmCpiPres` (`cpiHandler` Preservation) & `settleAndRefreshLeg_cpiHandler` -/
 
-def SvmCpiPres {α : Type} (m : SolanaM α) : Prop := ∀ s r s', m s = .ok r s' → s'.cpiHandler = s.cpiHandler
-theorem SvmCpiPres.of_pm {α} {m : SolanaM α} (hp : PreservesMeta m) : SvmCpiPres m := fun s r s' h => (hp s r s' h).2.2.2.2.2.2.2
-theorem SvmCpiPres.pure {α} (a : α) : SvmCpiPres (Pure.pure a) := fun _ _ _ h => by cases h; rfl
-theorem SvmCpiPres.of_pureM {α} {m : SolanaM α} (hp : PureM m) : SvmCpiPres m := fun s r s' h => by rw [hp s r s' h]
-theorem SvmCpiPres.bind {α β} {m : SolanaM α} {f : α → SolanaM β} (hm : SvmCpiPres m) (hf : ∀ a, SvmCpiPres (f a)) : SvmCpiPres (m >>= f) :=
-  fun s b s' h => by rcases (bind_ok_iff ..).mp h with ⟨a, _, h1, h2⟩; exact (hf a _ _ _ h2).trans (hm _ _ _ h1)
-theorem SvmCpiPres.ite {α} (p : Prop) [Decidable p] {a b : SolanaM α} (ha : SvmCpiPres a) (hb : SvmCpiPres b) : SvmCpiPres (if p then a else b) := by split <;> assumption
-theorem SvmCpiPres.dite {α} (p : Prop) [Decidable p] {a : p → SolanaM α} {b : ¬p → SolanaM α} (ha : ∀ h, SvmCpiPres (a h)) (hb : ∀ h, SvmCpiPres (b h)) : SvmCpiPres (if h : p then a h else b h) := by split; exact ha ‹_›; exact hb ‹_›
-theorem SvmCpiPres.st64 (p o v : UInt64) : SvmCpiPres (storeU64 p o v) := fun _ _ _ h => by cases h; rfl
-theorem SvmCpiPres.st8 (p o : UInt64) (v : UInt8) : SvmCpiPres (storeU8 p o v) := fun _ _ _ h => by cases h; rfl
-theorem SvmCpiPres.dlen (a : AccountView) : SvmCpiPres (AccountView.dataLen a) := fun _ _ _ h => by unfold AccountView.dataLen rawLoadU64 at h; cases h; rfl
-theorem SvmCpiPres.ld64 (p o : UInt64) : SvmCpiPres (loadU64 p o) := SvmCpiPres.of_pureM (PureM.loadU64 p o)
-theorem SvmCpiPres.ld32 (p o : UInt64) : SvmCpiPres (loadU32 p o) := SvmCpiPres.of_pureM (PureM.loadU32 p o)
-theorem SvmCpiPres.ld16 (p o : UInt64) : SvmCpiPres (loadU16 p o) := SvmCpiPres.of_pureM (PureM.loadU16 p o)
-theorem SvmCpiPres.ld8 (p o : UInt64) : SvmCpiPres (loadU8 p o) := SvmCpiPres.of_pureM (PureM.loadU8 p o)
-theorem SvmCpiPres.req (c : Bool) (e : UInt64) : SvmCpiPres (SolanaM.require c e) := SvmCpiPres.of_pureM (PureM.require c e)
-theorem SvmCpiPres.ca (a b : UInt64) : SvmCpiPres (checkedAdd64 a b) := SvmCpiPres.of_pureM (PureM.checkedAdd64 a b)
-theorem SvmCpiPres.cs (a b : UInt64) : SvmCpiPres (checkedSub64 a b) := SvmCpiPres.of_pureM (PureM.checkedSub64 a b)
-theorem SvmCpiPres.md (a b d : UInt64) : SvmCpiPres (Math.mulDiv64 a b d) := SvmCpiPres.of_pm (MathSpecs.mulDiv64_preservesMeta a b d)
-theorem SvmCpiPres.mdc (a b d : UInt64) : SvmCpiPres (Math.mulDiv64Ceil a b d) := SvmCpiPres.of_pm (MathSpecs.mulDiv64Ceil_preservesMeta a b d)
-theorem SvmCpiPres.add64 (b o d : UInt64) : SvmCpiPres (Program.addU64At b o d) := SvmCpiPres.bind (SvmCpiPres.ld64 _ _) fun _ => SvmCpiPres.bind (SvmCpiPres.ca _ _) fun _ => SvmCpiPres.st64 _ _ _
-theorem SvmCpiPres.sub64 (b o d : UInt64) : SvmCpiPres (Program.subU64At b o d) := SvmCpiPres.bind (SvmCpiPres.ld64 _ _) fun _ => SvmCpiPres.bind (SvmCpiPres.cs _ _) fun _ => SvmCpiPres.st64 _ _ _
-theorem SvmCpiPres.cmf (e m b f : UInt64) : SvmCpiPres (Program.computeMarginWithFloor e m b f) := SvmCpiPres.ite _ (SvmCpiPres.pure _) <| SvmCpiPres.bind (SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.bind (SvmCpiPres.mdc _ _ _) fun _ => SvmCpiPres.mdc _ _ _)) fun _ => SvmCpiPres.pure _
-theorem SvmCpiPres.mulSat (a b d : UInt64) : SvmCpiPres (Program.mulDiv64Sat a b d) := SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.md _ _ _)
-theorem SvmCpiPres.mulCeilSat (a b d : UInt64) : SvmCpiPres (Program.mulDiv64CeilSat a b d) := SvmCpiPres.ite _ (SvmCpiPres.pure _) <| SvmCpiPres.bind (SvmCpiPres.md _ _ _) fun _ => SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.ite _ (SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.pure _)) (SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.pure _)))
+export LeanSVM.Verify (SvmCpiPres)
+namespace SvmCpiPres
+export LeanSVM.Verify.SvmCpiPres (of_pm pure of_pureM bind ite dite st64 st8 dlen ld64 ld32 ld16 ld8 req ca cs md mdc)
+theorem add64 (b o d : UInt64) : SvmCpiPres (Program.addU64At b o d) := SvmCpiPres.bind (SvmCpiPres.ld64 _ _) fun _ => SvmCpiPres.bind (SvmCpiPres.ca _ _) fun _ => SvmCpiPres.st64 _ _ _
+theorem sub64 (b o d : UInt64) : SvmCpiPres (Program.subU64At b o d) := SvmCpiPres.bind (SvmCpiPres.ld64 _ _) fun _ => SvmCpiPres.bind (SvmCpiPres.cs _ _) fun _ => SvmCpiPres.st64 _ _ _
+theorem cmf (e m b f : UInt64) : SvmCpiPres (Program.computeMarginWithFloor e m b f) := SvmCpiPres.ite _ (SvmCpiPres.pure _) <| SvmCpiPres.bind (SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.bind (SvmCpiPres.mdc _ _ _) fun _ => SvmCpiPres.mdc _ _ _)) fun _ => SvmCpiPres.pure _
+theorem mulSat (a b d : UInt64) : SvmCpiPres (Program.mulDiv64Sat a b d) := SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.md _ _ _)
+theorem mulCeilSat (a b d : UInt64) : SvmCpiPres (Program.mulDiv64CeilSat a b d) := SvmCpiPres.ite _ (SvmCpiPres.pure _) <| SvmCpiPres.bind (SvmCpiPres.md _ _ _) fun _ => SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.ite _ (SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.pure _)) (SvmCpiPres.ite _ (SvmCpiPres.pure _) (SvmCpiPres.pure _)))
+end SvmCpiPres
 
 theorem getClockSlot_cpiHandler {curSlot : UInt64} {s s' : SvmState} (h : Program.getClockSlot s = .ok curSlot s') : s'.cpiHandler = s.cpiHandler := by
-  unfold Program.getClockSlot at h; rcases (bind_ok_iff ..).mp h with ⟨_, _, hAl, h⟩; rw [stackAlloc_ok_iff] at hAl; rcases hAl with ⟨_, rfl⟩
-  rcases (bind_ok_iff ..).mp h with ⟨_, _, hSys, h⟩; rcases bind_require_ok h with ⟨_, hLd⟩; rw [loadU64_ok_iff] at hLd; rcases hLd with ⟨_, rfl⟩
-  unfold sysGetClock at hSys; split at hSys <;> cases hSys <;> rfl
+  have hL : LeanSVM.getClockSlot s = .ok curSlot s' := by
+    unfold Program.getClockSlot at h; unfold LeanSVM.getClockSlot LeanSVM.getClock
+    simp only [bind_ok_iff, stackAlloc_ok_iff, require_ok_iff, loadU64_ok_iff, rawLoadU64_ok_iff, u64_add_0] at h ⊢; exact h
+  exact SvmCpiPres.getClockSlot s curSlot s' hL
 
 theorem settleAndRefreshLeg_cpiHandler (dData mData fData slotIdx curSlot sf : UInt64) (allowBankrupt : Bool) (s s' : SvmState)
     (h : Program.settleAndRefreshLeg dData mData fData slotIdx curSlot allowBankrupt s = .ok sf s') : s'.cpiHandler = s.cpiHandler := by
@@ -498,21 +402,7 @@ theorem memReadBytes_eq_of_mem_eq_c (m1 m2 : UInt64 → UInt8) (p : Ptr) (n : Na
       rw [h0, ih (p + 1) (by omega) (fun x hx => h x (by unfold inSpanNat at hx ⊢; omega))]
 
 theorem memReadBytes_u32_c (s : SvmState) (p : Ptr) (v : UInt32) (h : s.readU32 p = v) :
-    memReadBytes s.mem p 4 = u32ToLeBytes v := by
-  subst h; simp only [memReadBytes, u32ToLeBytes, SvmState.readU32, u64_add_assoc]
-  have hb : ∀ (b0 b1 b2 b3 : UInt8),
-      let w : UInt32 := b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24)
-      w.toUInt8 = b0 ∧ (w >>> 8).toUInt8 = b1 ∧ (w >>> 16).toUInt8 = b2 ∧ (w >>> 24).toUInt8 = b3 := fun b0 b1 b2 b3 => by
-    dsimp only; refine ⟨u32_byte0 _ _ _ _, ?_, ?_, ?_⟩ <;> (
-      apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro k hk
-      simp [hk, show 8 + k < 16 by omega, show 8 + k < 24 by omega, show 8 + k < 32 by omega, show ¬ (8 + k < 8) by omega,
-        show ¬ (16 + k < 8) by omega, show ¬ (16 + k < 16) by omega, show 16 + k < 24 by omega, show 16 + k < 32 by omega,
-        show ¬ (24 + k < 8) by omega, show ¬ (24 + k < 16) by omega, show ¬ (24 + k < 24) by omega, show 24 + k < 32 by omega,
-        BitVec.getLsbD_of_ge b0.toBitVec (16 + k) (by omega), BitVec.getLsbD_of_ge b1.toBitVec (16 + k - 8) (by omega),
-        BitVec.getLsbD_of_ge b0.toBitVec (24 + k) (by omega), BitVec.getLsbD_of_ge b1.toBitVec (24 + k - 8) (by omega),
-        BitVec.getLsbD_of_ge b2.toBitVec (24 + k - 16) (by omega)])
-  have h4 := hb (s.mem p) (s.mem (p + 1)) (s.mem (p + 2)) (s.mem (p + 3))
-  rw [show (1 : UInt64) + 1 = 2 from rfl, show (1 : UInt64) + 2 = 3 from rfl, h4.1, h4.2.1, h4.2.2.1, h4.2.2.2]
+    memReadBytes s.mem p 4 = u32ToLeBytes v := by subst h; exact memReadBytes_4_eq_u32ToLeBytes s.mem p
 
 theorem memReadBytes_add_c (mem : UInt64 → UInt8) (p : Ptr) :
     ∀ n m : Nat, memReadBytes mem p (n + m) = memReadBytes mem p n ++ memReadBytes mem (p + UInt64.ofNat n) m
@@ -524,35 +414,8 @@ theorem memReadBytes_add_c (mem : UInt64 → UInt8) (p : Ptr) :
     apply UInt64.toNat_inj.mp; simp [UInt64.toNat_add, UInt64.toNat_ofNat']; omega
 
 theorem memReadBytes_pubkey_c (s : SvmState) (p : Ptr) :
-    memReadBytes s.mem p 32 = pubkeyToBytes (readPubkey s p) := by
-  have h8 : ∀ q : Ptr, memReadBytes s.mem q 8 = u64ToLeBytes (s.readU64 q) := fun q => by
-    have hsp := memReadBytes_add_c s.mem q 4 4
-    rw [show (4 : Nat) + 4 = 8 from rfl, show UInt64.ofNat 4 = 4 from rfl,
-        memReadBytes_u32_c s q _ rfl, memReadBytes_u32_c s (q + 4) _ rfl] at hsp
-    rw [hsp]; unfold u32ToLeBytes u64ToLeBytes SvmState.readU64; simp only [List.cons_append, List.nil_append]
-    have hLo : ∀ a b : UInt32, (a.toUInt64 ||| b.toUInt64 <<< 32).toUInt8 = a.toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 8).toUInt8 = (a >>> 8).toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 16).toUInt8 = (a >>> 16).toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 24).toUInt8 = (a >>> 24).toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 32).toUInt8 = b.toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 40).toUInt8 = (b >>> 8).toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 48).toUInt8 = (b >>> 16).toUInt8 ∧
-        ((a.toUInt64 ||| b.toUInt64 <<< 32) >>> 56).toUInt8 = (b >>> 24).toUInt8 := fun a b => by
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (
-        apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro k hk
-        simp [hk, show k < 32 by omega, show k < 64 by omega, show 8 + k < 32 by omega, show 16 + k < 32 by omega,
-          show 24 + k < 32 by omega, show 8 + k < 64 by omega, show 16 + k < 64 by omega, show 24 + k < 64 by omega,
-          show 32 + k < 64 by omega, show 40 + k < 64 by omega, show 48 + k < 64 by omega, show 56 + k < 64 by omega,
-          show ¬ (32 + k < 32) by omega, show ¬ (40 + k < 32) by omega, show ¬ (48 + k < 32) by omega, show ¬ (56 + k < 32) by omega,
-          show 32 ≤ 40 + k by omega, show 32 ≤ 48 + k by omega, show 32 ≤ 56 + k by omega,
-          show 40 + k - 32 = 8 + k by omega, show 48 + k - 32 = 16 + k by omega, show 56 + k - 32 = 24 + k by omega]; all_goals (try omega))
-    rcases hLo (s.readU32 q) (s.readU32 (q + 4)) with ⟨e0, e1, e2, e3, e4, e5, e6, e7⟩
-    rw [e0, e1, e2, e3, e4, e5, e6, e7]
-  have s1 := memReadBytes_add_c s.mem p 8 24; have s2 := memReadBytes_add_c s.mem (p + 8) 8 16
-  have s3 := memReadBytes_add_c s.mem (p + 16) 8 8
-  simp only [show (8 : Nat) + 24 = 32 from rfl, show (8 : Nat) + 16 = 24 from rfl, show (8 : Nat) + 8 = 16 from rfl,
-    show UInt64.ofNat 8 = 8 from rfl, u64_add_assoc, show (8 : UInt64) + 8 = 16 from rfl, show (16 : UInt64) + 8 = 24 from rfl] at s1 s2 s3
-  rw [s1, s2, s3, h8 p, h8 (p + 8), h8 (p + 16), h8 (p + 24)]; simp only [pubkeyToBytes, readPubkey, List.append_assoc]
+    memReadBytes s.mem p 32 = pubkeyToBytes (readPubkey s p) :=
+  memReadBytes_32_eq_pubkeyToBytes s p
 
 def pda3BufSpec (s : SvmState) (sbuf keySeedPtr : Ptr) (tagU32 : UInt32) (bump : UInt8) : Prop :=
   s.readU32 (sbuf + 32) = tagU32 ∧ s.mem (sbuf + 36) = bump ∧
@@ -1056,13 +919,10 @@ theorem tokenTransferCheckedSigned_perc_frame
     s.readU64 (src + ABI.accDataLenOffset) = 165 ∧ s.readU64 (dst + ABI.accDataLenOffset) = 165 ∧
     (∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat →
       ¬ inSpan (AccountView.dataPtr src + 64) 65 x → ¬ inSpan (AccountView.dataPtr dst + 64) 8 x →
-      ¬ inSpan (src + ABI.accLamportsOffset) 8 x → ¬ inSpan (dst + ABI.accLamportsOffset) 8 x → s'.mem x = s.mem x) := by
-  have h165 : (165 : UInt64).toNat = 165 := rfl
-  have hAccLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  exact splTransfer_signed_frame_lo hPol hCpiEq hSpLo hSpHi (by omega) (by omega)
-    hTokOk.1 hTokOk.2 hTok hSrcOk.1 (by omega) hDstOk.1 (by omega)
-    (fun h => by have := hSrcOk.2; rw [h, h165] at this; omega)
-    (fun h => by have := hDstOk.2; rw [h, h165] at this; omega) hOk
+      ¬ inSpan (src + ABI.accLamportsOffset) 8 x → ¬ inSpan (dst + ABI.accLamportsOffset) 8 x → s'.mem x = s.mem x) :=
+  have ⟨h1, h2, _, _, h5, h6, h7, h8, h9⟩ :=
+    SplTokenSpecs.tokenTransferCheckedSigned_general_frame hPol hCpiEq hSpLo hSpHi hTokOk.1 hTokOk.2 hTok hSrcOk hDstOk hOk
+  ⟨h1, h2, h5, h6, h7, h8, h9⟩
 
 end Percolator.Verify.SvmProofKit
 

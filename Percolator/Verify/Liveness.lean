@@ -967,7 +967,16 @@ theorem tokenTransferCheckedSigned_succeeds
         (hIL (infos + 112) (by omega)).trans (hILen2.trans (hDestAcc.1.trans hDestSz)),
         (hIL (infos + 168) (by omega)).trans (hILen3.trans (hVaultAcc.1.trans hVaultSz))]; simp
   let windows := inv.infos.filterMap (cpiWriteWindowOf sPre.mem proposedMem inv)
-  let sPost : SvmState := { sPre with mem := fun a => if windows.any (·.contains a) then proposedMem a else sPre.mem a, txDataAllocated := sPre.txDataAllocated + 0 }
+  let nextRet : List UInt8 × List UInt8 :=
+    match sPre.cpiReturnDataHandler sPre.mem inv with
+    | none => ([], [])
+    | some (pid, rdata) => if rdata.isEmpty then ([], []) else (rdata, pid)
+  let sPost : SvmState := { sPre with
+    mem := fun a => if windows.any (·.contains a) then proposedMem a else sPre.mem a,
+    txDataAllocated := sPre.txDataAllocated + 0,
+    returnData := nextRet.1,
+    returnDataProgramId := nextRet.2,
+    cpiTrace := sPre.cpiTrace ++ [inv] }
   have hSysOk : sysInvokeSignedC buf infos 4 signersArr 1 sPre = .ok 0 sPost := by
     unfold sysInvokeSignedC
     have hBad : (buf == 0 || ((4 : UInt64) != 0 && infos == 0) || (4 : UInt64) > 255) = false := by
@@ -980,14 +989,20 @@ theorem tokenTransferCheckedSigned_succeeds
       if (r.1 != 0) = true then SvmStep.ok r.1 sPre else
         let newAlloc := sPre.txDataAllocated + cpiTotalDataIncrease sPre.mem r.2 inv inv.infos
         if (decide (newAlloc < sPre.txDataAllocated) || decide (newAlloc > MAX_TX_DATA_ALLOC)) = true then SvmStep.ok 1 sPre
-        else SvmStep.ok 0 { sPre with mem := fun a => if ((List.filterMap (cpiWriteWindowOf sPre.mem r.2 inv) inv.infos).any fun x => x.contains a) = true then r.2 a else sPre.mem a, txDataAllocated := newAlloc }) = _
+        else
+          let (nextRetData, nextRetProgId) :=
+            match sPre.cpiReturnDataHandler sPre.mem inv with
+            | none => ([], [])
+            | some (pid, rdata) => if rdata.isEmpty then ([], []) else (rdata, pid)
+          SvmStep.ok 0 { sPre with mem := fun a => if ((List.filterMap (cpiWriteWindowOf sPre.mem r.2 inv) inv.infos).any fun x => x.contains a) = true then r.2 a else sPre.mem a, txDataAllocated := newAlloc, returnData := nextRetData, returnDataProgramId := nextRetProgId, cpiTrace := sPre.cpiTrace ++ [inv] }) = _
     rw [hCpiPre, hCpiOk.1]; simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
     change (let newAlloc := sPre.txDataAllocated + cpiTotalDataIncrease sPre.mem proposedMem inv inv.infos
       if (decide (newAlloc < sPre.txDataAllocated) || decide (newAlloc > MAX_TX_DATA_ALLOC)) = true then SvmStep.ok 1 sPre else _) = _
     rw [hGrowth0]
     have hAllocOk : (sPre.txDataAllocated + 0 < sPre.txDataAllocated || sPre.txDataAllocated + 0 > MAX_TX_DATA_ALLOC) = false := by
       rw [u64_add_0, hPreAl, hSbufAlloc]; simp [UInt64.lt_irrefl, UInt64.not_lt.mpr hTxAlloc]
-    simp only [hAllocOk, Bool.false_eq_true, ↓reduceIte]; dsimp only [sPost, windows, proposedMem]; rw [hCpiPre]
+    simp only [hAllocOk, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [sPost, windows, proposedMem, nextRet]; rw [hCpiPre]
   have hPostMemEq : ∀ a : UInt64, sPost.mem a = proposedMem a := fun a => by
     dsimp only [sPost, windows]; rw [filterMap_any_contains_eq_cpiAddrWritable]
     change (if cpiAddrWritable sPre.mem proposedMem inv a = true then proposedMem a else sPre.mem a) = proposedMem a
@@ -1504,7 +1519,8 @@ private theorem checkAllLegsFreshLoop_succeeds
 
 /-- Constructive liveness + metadata/stack frame for `Program.getClockSlot`. -/
 private theorem program_getClockSlot_succeeds (s : SvmState)
-    (hSpLo : 48 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) :
+    (hSpLo : 48 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign : s.stackSp.toNat % 8 = 0) :
     ∃ s', Program.getClockSlot s = .ok s.slot s' ∧
       s'.stackSp = s.stackSp - 40 ∧ s'.cpiHandler = s.cpiHandler ∧
       s'.callerProgramId = s.callerProgramId ∧ s'.txDataAllocated = s.txDataAllocated ∧
@@ -1512,7 +1528,8 @@ private theorem program_getClockSlot_succeeds (s : SvmState)
   have h40 : (40 : UInt64).toNat = 40 := rfl
   have hSub : (s.stackSp - 40).toNat = s.stackSp.toNat - 40 := u64_sub_toNat_noWrap (by omega)
   have hNe0 : s.stackSp - 40 ≠ 0 := fun hz => by have := congrArg UInt64.toNat hz; change (s.stackSp - 40).toNat = 0 at this; omega
-  obtain ⟨s', hLean, hSp', _⟩ := getClockSlot_succeeds s (by omega) hNe0
+  have hAccHi : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+  obtain ⟨s', hLean, hSp', _⟩ := getClockSlot_succeeds s (by omega) hNe0 (by omega) hSpAlign
   have hProg := (prog_getClockSlot_ok_iff_leanSVM s.slot s s').mpr hLean
   have hOut := (do_getSlot_ok (by omega) hSpHi hLean).2.2.2.1
   have hMeta : s'.cpiHandler = s.cpiHandler ∧ s'.callerProgramId = s.callerProgramId ∧ s'.txDataAllocated = s.txDataAllocated := by
@@ -1522,7 +1539,9 @@ private theorem program_getClockSlot_succeeds (s : SvmState)
     rcases do_rawReadU64_ok k3 with ⟨_, rfl⟩
     have hAl : ((40 : UInt64) + 7) &&& 0xFFFFFFFFFFFFFFF8 = 40 := by decide
     rw [hAl] at h2; unfold sysGetClock at h2; simp only [beq_false_of_ne hNe0, Bool.false_eq_true, ↓reduceIte] at h2
-    cases h2; exact ⟨rfl, rfl, rfl⟩
+    split at h2
+    · cases h2
+    · cases h2; exact ⟨rfl, rfl, rfl⟩
   exact ⟨s', hProg, hSp', hMeta.1, hMeta.2.1, hMeta.2.2, fun x hx => hOut x (by omega)⟩
 
 /-- **P7 Handler-Level Liveness for Active `0..8`-Leg Portfolios (`op7_withdraw_succeeds_active`)**. -/
@@ -1534,6 +1553,7 @@ theorem op7_withdraw_succeeds_active
                      .ok (dex, pfl, owner, destTok, mint, vaultPda, tokProg, ix, progId) s)
     (hCpi        : s.cpiHandler = defaultCpiHandler)
     (hSpLo       : 1024 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign    : s.stackSp.toNat % 8 = 0)
     (hTxAlloc    : s.txDataAllocated ≤ MAX_TX_DATA_ALLOC) (hCallerL : s.callerProgramId.length = 32)
     (hInputHi    : STACK_MEM_HI.toNat ≤ input.toNat) (hInputNW : input.toNat + 8 ≤ 2 ^ 64)
     (hPidHi      : STACK_MEM_HI.toNat ≤ progId.toNat) (hPidNW : progId.toNat + 32 ≤ 2 ^ 64)
@@ -1613,7 +1633,7 @@ theorem op7_withdraw_succeeds_active
   have hVDataN := dataPtr_toNat_of_lt (a := vaultPda) (by omega); have hMDataN := dataPtr_toNat_of_lt (a := mint) (by omega)
   have hTDataN := dataPtr_toNat_of_lt (a := destTok) (by omega)
   -- Step A: Clock slot + `freshCtx` + `checkAllLegsFreshLoop`:
-  obtain ⟨sClk, hClkOk, hClkSp, hClkCpi, hClkCid, hClkAl, hClkHi⟩ := program_getClockSlot_succeeds s (by omega) hSpHi
+  obtain ⟨sClk, hClkOk, hClkSp, hClkCpi, hClkCid, hClkAl, hClkHi⟩ := program_getClockSlot_succeeds s (by omega) hSpHi hSpAlign
   have hClkSpN : sClk.stackSp.toNat = s.stackSp.toNat - 40 := by rw [hClkSp, u64_sub_toNat_noWrap (by have : (40 : UInt64).toNat = 40 := rfl; omega)]; rfl
   have hNAccsClk : sClk.readU64 input = UInt64.ofNat (7 + trailAccs.length) := (readU64_of_eqHi hClkHi hInputHi hInputNW).trans hNAccs
   have hTrailCntEq : (if UInt64.ofNat (7 + trailAccs.length) > 7 then UInt64.ofNat (7 + trailAccs.length) - 7 else 0) = UInt64.ofNat trailAccs.length := by
@@ -1856,6 +1876,7 @@ theorem op7_withdraw_succeeds_on_flat
     (hParse      : parseStrict7 input PErr.aliasedAccounts s = .ok (dex, pfl, owner, destTok, mint, vaultPda, tokProg, ix, progId) s)
     (hCpi        : s.cpiHandler = defaultCpiHandler)
     (hSpLo       : 1024 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign    : s.stackSp.toNat % 8 = 0)
     (hTxAlloc    : s.txDataAllocated ≤ MAX_TX_DATA_ALLOC) (hCallerL : s.callerProgramId.length = 32)
     (hInputHi    : STACK_MEM_HI.toNat ≤ input.toNat) (hInputNW : input.toNat + 8 ≤ 2 ^ 64)
     (hPidHi      : STACK_MEM_HI.toNat ≤ progId.toNat) (hPidNW : progId.toNat + 32 ≤ 2 ^ 64)
@@ -1917,7 +1938,7 @@ theorem op7_withdraw_succeeds_on_flat
       splBalance s' vaultPda = splBalance s vaultPda - amount ∧
       splBalance s' destTok = splBalance s destTok + amount := by
   obtain ⟨s', hOk, hC, hTC, hVB, hSV, hSD, _⟩ := op7_withdraw_succeeds_active (trailAccs := []) (trailStart := 0)
-    hParse hCpi hSpLo hSpHi hTxAlloc hCallerL hInputHi hInputNW hPidHi hPidNW
+    hParse hCpi hSpLo hSpHi hSpAlign hTxAlloc hCallerL hInputHi hInputNW hPidHi hPidNW
     hDexHi hDexNW hPflHi hPflNW hTokHi hTokNW hVaultHi hVaultNW hMintHi hMintNW hDestHi hDestNW
     hDisjDP hDisjDV hDisjDM hDisjDD hDisjDT hDisjPV hDisjPM hDisjPD hDisjPT hDisjVD
     hIxLen hAmtLoad hAmtPos hOwnerSig hDexWr hPflWr hVaultWr hDestWr
@@ -2363,7 +2384,7 @@ theorem p7_chain_withdraw_tx_exists
       (mint := pMint) (vaultPda := pVault) (tokProg := pTok) (ix := { ptr := ixPtr, len := UInt64.ofNat ix.size }) (progId := pidPtr)
       (amount := amount) (trailAccs := trailAccs) (trailStart := accPtr ACC_MEM_LO specs 7) (s := sPre)
       (validSerializedInput_parseStrict7_ok hv (by rw [txAccSpecs_length]; omega) (fun j hj => hAllND j (by omega)))
-      rfl (by change 1024 ≤ STACK_MEM_HI.toNat; omega) (Nat.le_refl _) (Nat.zero_le _)
+      rfl (by change 1024 ≤ STACK_MEM_HI.toNat; omega) (Nat.le_refl _) (by change STACK_MEM_HI.toNat % 8 = 0; decide) (Nat.zero_le _)
       (by change (pubkeyToBytes progId).length = 32; unfold pubkeyToBytes; simp [u64ToLeBytes])
       (Nat.le_of_lt hSepStack) (by decide) (by omega) (by omega)
       (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
@@ -2567,6 +2588,7 @@ theorem op14_startWindDown_succeeds {input : Ptr} {s : SvmState}
     (hSpLo   : 40 ≤ s.stackSp.toNat)
     (hSpHi   : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hSpNe   : s.stackSp - 40 ≠ 0)
+    (hSpAlign : s.stackSp.toNat % 8 = 0)
     (hMktHi  : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat)
     (hMktNW  : (AccountView.dataPtr mkt).toNat + MktOff.size.toNat < 2 ^ 64)
     (hGeLast : s.slot ≥ s.readU64 (AccountView.dataPtr mkt + MktOff.lastOracleSlot))
@@ -2574,7 +2596,8 @@ theorem op14_startWindDown_succeeds {input : Ptr} {s : SvmState}
                s.readU64 (AccountView.dataPtr mkt + MktOff.maxStaleness)) :
     ∃ s', Program.handleStartWindDown input s = .ok () s' ∧
           s'.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_WINDDOWN := by
-  rcases getClockSlot_succeeds s hSpLo hSpNe with ⟨sClk, hClkLean, _, _⟩
+  have hAccHi : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+  rcases getClockSlot_succeeds s hSpLo hSpNe (by omega) hSpAlign with ⟨sClk, hClkLean, _, _⟩
   have hClk : Program.getClockSlot s = .ok s.slot sClk := (prog_getClockSlot_ok_iff_leanSVM s.slot s sClk).mpr hClkLean
   have hClkOut : ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → sClk.mem x = s.mem x :=
     prog_getClockSlot_stack_frame s.slot s sClk hSpLo hSpHi hSpNe hClk
@@ -5089,6 +5112,7 @@ theorem op13_clearDeadLeg_winddown_succeeds {input : Ptr} {s : SvmState}
     {dex mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr} {slotIdx : UInt64}
     (hParse   : parseStrict3 input PErr.aliasedAccounts s = .ok (dex, mkt, pfl, ix, progId) s)
     (hSpLo    : 144 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign : s.stackSp.toNat % 8 = 0)
     (hDexHi   : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat)
     (hMktHi   : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat)
     (hPflHi   : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat)
@@ -5192,7 +5216,7 @@ theorem op13_clearDeadLeg_winddown_succeeds {input : Ptr} {s : SvmState}
   have hFSz : PflOff.size.toNat = 976 := rfl; have h8 : (8 : UInt64).toNat = 8 := rfl
   have hLpN : lp.toNat = fData.toNat + 144 + slotIdx.toNat * 104 := legPtrAt_u64_eq fData slotIdx hFNW' hSlot
   -- Step 1: `getClockSlot` (cost 40):
-  obtain ⟨sClk, hClkOk, hClkSp, _, _, _, hClkHi⟩ := program_getClockSlot_succeeds s (by omega) hSpHi
+  obtain ⟨sClk, hClkOk, hClkSp, _, _, _, hClkHi⟩ := program_getClockSlot_succeeds s (by omega) hSpHi hSpAlign
   have hClkSpN : sClk.stackSp.toNat = s.stackSp.toNat - 40 := by
     rw [hClkSp]; have : (40 : UInt64).toNat = 40 := rfl; exact u64_sub_toNat_noWrap (by omega)
   have hClkRd64 : ∀ (b o : UInt64), STACK_MEM_HI.toNat ≤ b.toNat → b.toNat + o.toNat + 8 ≤ 2 ^ 64 →
@@ -5370,7 +5394,7 @@ theorem p8_all_outage_exit_ops_constructive :
       s.readU64 (mkt + ABI.accDataLenOffset) = MktOff.size →
       s.readU32 (AccountView.dataPtr mkt + 0) = MAGIC_MARKET →
       s.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_ACTIVE →
-      40 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat → s.stackSp - 40 ≠ 0 →
+      40 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat → s.stackSp - 40 ≠ 0 → s.stackSp.toNat % 8 = 0 →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat →
       (AccountView.dataPtr mkt).toNat + MktOff.size.toNat < 2 ^ 64 →
       s.slot ≥ s.readU64 (AccountView.dataPtr mkt + MktOff.lastOracleSlot) →
@@ -5384,7 +5408,7 @@ theorem p8_all_outage_exit_ops_constructive :
       parseStrict3 input PErr.aliasedAccounts s = .ok (dex, mkt, pfl, ix, progId) s →
       parseIxOnly input s = .ok (n, acc0, ix, progId) s →
       ix.len ≥ 1 → s.readU8 ix.ptr = IxOp.clearDeadLeg →
-      144 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
+      144 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat → s.stackSp.toNat % 8 = 0 →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat →
       STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat →
@@ -5614,14 +5638,14 @@ theorem p8_all_outage_exit_ops_constructive :
         s'.readU64 (lp + LegOff.posPnl) = 0 ∧
         (s'.readU64 (fData + PflOff.capital)).toNat = cap0.toNat + payoutNat) := by
   refine ⟨?_, ?_, ?_, ?_⟩
-  · intro _ _ _ _ _ _ _ hParse hIx hIxLen hOp h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
-    obtain ⟨s', hOk, hSt⟩ := op14_startWindDown_succeeds hParse h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
+  · intro _ _ _ _ _ _ _ hParse hIx hIxLen hOp h1 h2 h3 h4 h5 h6 h7 h8 h9 hAlign h10 h11 h12
+    obtain ⟨s', hOk, hSt⟩ := op14_startWindDown_succeeds hParse h1 h2 h3 h4 h5 h6 h7 h8 h9 hAlign h10 h11 h12
     exact ⟨s', by rw [(dispatch_eq_of_op hIx hIxLen).1 hOp]; exact hOk, hSt⟩
-  · intro _ _ _ _ _ _ _ _ _ _ hParse hIx hIxLen hOp h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
+  · intro _ _ _ _ _ _ _ _ _ _ hParse hIx hIxLen hOp h1 h2 hAlign h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
       h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32 h33 h34 h35 h36 h37 h38 h39 h40
       h41 h42 h43 h44 h45 h46
     obtain ⟨s', _, hDisp, hActEq, hActLt, hRSide, _, hRLt, hOiEq, hOiLe, hLastZ, hOtherOi, hOtherR⟩ :=
-      op13_clearDeadLeg_winddown_succeeds hParse h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
+      op13_clearDeadLeg_winddown_succeeds hParse h1 h2 hAlign h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
         h17 h18 h19 h20 h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32 h33 h34 h35 h36 h37 h38 h39 h40
         h41 h42 h43 h44 h45 h46
     exact ⟨s', hDisp _ _ hIx hIxLen hOp, hActEq, hActLt, hRSide, hRLt, hOiEq, hOiLe, hLastZ, hOtherOi, hOtherR⟩
@@ -5713,6 +5737,7 @@ theorem change1_winddown_step_progress {input : Ptr} {s : SvmState}
     (hIx      : parseIxOnly input s = .ok (n, acc0, ix, progId) s)
     (hIxLen   : ix.len ≥ 1) (hOp : s.readU8 ix.ptr = IxOp.clearDeadLeg)
     (hSpLo    : 144 ≤ s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hSpAlign : s.stackSp.toNat % 8 = 0)
     (hDexHi   : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr dex).toNat)
     (hMktHi   : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr mkt).toNat)
     (hPflHi   : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr pfl).toNat)
@@ -5797,7 +5822,7 @@ theorem change1_winddown_step_progress {input : Ptr} {s : SvmState}
     · exact hOiLLeR
     · exact hOiSLeR
   obtain ⟨s', _, hDisp, hActEq, hActLt, _, _, hRLt, _, hOiLe, hLastZ, hOtherOi, hOtherR⟩ :=
-    op13_clearDeadLeg_winddown_succeeds hParse hSpLo hSpHi hDexHi hMktHi hPflHi hDNW hMNW hFNW
+    op13_clearDeadLeg_winddown_succeeds hParse hSpLo hSpHi hSpAlign hDexHi hMktHi hPflHi hDNW hMNW hFNW
       hDisjDM hDisjDF hDisjMF hDexWr hMktWr hPflWr hDexOwn hDexLen hDexMag hMktOwn hMktLen hMktMag
       hPflOwn hPflLen hPflMag hMktDex hPflDex hWD hSlot hAct hMid hFirst hMktKeyHi hLegMkt
       hSideNe hRawPos hEntryK hAdlLLe hAdlSLe hActGe1 hPnlLeT hResGe hCapLkOv hTCapOv hLockLe hSyncB

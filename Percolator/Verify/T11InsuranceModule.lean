@@ -1563,7 +1563,11 @@ private theorem getClockSlot_meta {r : UInt64} {s s' : SvmState}
   rcases (do_bind_ok_iff ..).mp h with ⟨rc, s1, hClk, h⟩
   have hClkMeta : s1.cpiHandler = s.cpiHandler ∧ s1.callerProgramId = s.callerProgramId := by
     unfold sysGetClock at hClk
-    split at hClk <;> (cases hClk; exact ⟨rfl, rfl⟩)
+    split at hClk
+    · cases hClk; exact ⟨rfl, rfl⟩
+    · split at hClk
+      · cases hClk
+      · cases hClk; exact ⟨rfl, rfl⟩
   have ⟨_, h⟩ := peel_req h
   rcases do_readU64_ok h with ⟨_, rfl⟩
   exact hClkMeta

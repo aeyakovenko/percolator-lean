@@ -781,7 +781,9 @@ private theorem getClockSlotAndTs_spec {s s' : SvmState} {r : UInt64 × UInt64}
     rw [h40, u64_sub_toNat_noWrap (by change 40 ≤ s.stackSp.toNat; omega)]; rfl
   split at hC
   · cases hC; simp at hRc0
-  · cases hC
+  · split at hC
+    · cases hC
+    cases hC
     have hb8  : (b + 8).toNat  = b.toNat + 8  := u64_add_nw (by change b.toNat + 8  < 2 ^ 64; omega)
     have hb16 : (b + 16).toNat = b.toNat + 16 := u64_add_nw (by change b.toNat + 16 < 2 ^ 64; omega)
     have hb24 : (b + 24).toNat = b.toNat + 24 := u64_add_nw (by change b.toNat + 24 < 2 ^ 64; omega)

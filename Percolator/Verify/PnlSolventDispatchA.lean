@@ -17,7 +17,8 @@ import Percolator.Verify.ProofA_ExactRules
 namespace Percolator.Verify.PnlSolventDispatchA
 
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
-open LeanSVM.Verify LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
+open LeanSVM.Verify hiding SpanValid MemStackOr AccMemUnchanged
+open LeanSVM.Verify.ChainLegSum LeanSVM.Verify.DoStep LeanSVM.Verify.ChainLiveness
 open LeanSVM.Verify.SplTokenSpecs
 open LeanSVM.Input Percolator Percolator.Verify Percolator.Verify.Spec Percolator.Verify.KernelSpecs
 open Percolator.Verify.ChainPnlSolvent
@@ -734,11 +735,8 @@ private theorem addSubU64At_out {base off amt : UInt64} {isAdd : Bool} {s s' : S
     rcases (bind_ok_iff ..).mp hok with ⟨_, _, hL, k⟩; rw [loadU64_ok_iff] at hL; rcases hL with ⟨_, rfl⟩
     rcases bind_pureM_ok (PureM.checkedAdd64 _ _) k with ⟨_, _, k2⟩; rw [storeU64_ok_iff] at k2; exact ⟨by rw [k2]; rfl, by rw [k2]; rfl, fun x hx => hF x hx⟩
 
-private theorem getClockSlot_cpi {v : UInt64} {s s' : SvmState} (h : Program.getClockSlot s = .ok v s') : s'.cpiHandler = s.cpiHandler := by
-  unfold Program.getClockSlot at h; rcases (bind_ok_iff ..).mp h with ⟨_, _, h1, h⟩; rw [stackAlloc_ok_iff] at h1; rcases h1 with ⟨_, rfl⟩
-  rcases (bind_ok_iff ..).mp h with ⟨_, _, h2, h⟩; unfold sysGetClock at h2; split at h2
-  · cases h2; exact absurd (bind_require_ok h).1 (by decide)
-  · cases h2; rcases (bind_ok_iff ..).mp h with ⟨_, _, h3, h⟩; rw [require_ok_iff] at h3; rcases h3 with ⟨_, rfl⟩; rw [loadU64_ok_iff] at h; rcases h with ⟨_, rfl⟩; rfl
+private theorem getClockSlot_cpi {v : UInt64} {s s' : SvmState} (h : Program.getClockSlot s = .ok v s') : s'.cpiHandler = s.cpiHandler :=
+  SvmProofKit.getClockSlot_cpiHandler h
 
 private theorem acct_size_ne_mkt_pfl {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey} {sPost : SvmState}
     (hB : AgaveTxBounds c metas signers ix) {j : Nat} (hj : j < metas.length) (hnd : ((txAccSpecs c metas signers)[j]'(by rw [txAccSpecs_length]; exact hj)).isDup = false)
@@ -1951,7 +1949,7 @@ theorem op17_claimResolved_preserves_pnlSolvent {df : DeploymentFacts} {c : Chai
           have hxLo : STACK_MEM_HI.toNat ≤ (lp + UInt64.ofNat o).toNat := Nat.le_trans hfV.1 hxPfl.1
           have hND : ¬ inSpan dData DexOff.size (lp + UInt64.ofNat o) := fun h => not_inSpan_of_spansDisjoint hDisjDF.symm h hxPfl
           have hNM : ¬ inSpan mData MktOff.size (lp + UInt64.ofNat o) := fun h => not_inSpan_of_spansDisjoint hDisjMF.symm h hxPfl
-          have hNC : ¬ inSpan (fData + PflOff.capital) 8 (lp + UInt64.ofNat o) := fun h => not_inSpan_of_spansDisjoint (legPtrAt_disj_hdr hfV hSlotLt) hxLp (SpanValid.inSpan_sub ⟨hfV.1, by have := hfV.2; omega⟩ (by decide) h)
+          have hNC : ¬ inSpan (fData + PflOff.capital) 8 (lp + UInt64.ofNat o) := fun h => not_inSpan_of_spansDisjoint (legPtrAt_disj_hdr hfV hSlotLt) hxLp (KernelSpecs.SpanValid.inSpan_sub ⟨hfV.1, by have := hfV.2; omega⟩ (by decide) h)
           rw [hfPByte (legOffNat slotIdx.toNat + o) (by rw [hfSz, hLOff]; omega), hEqLP o ho, hSwMem _ (fun hs => (sweepDustFootprint_sub hdV hmV hs).elim hND hNM),
               hMemC _ hxLo hND hNM hNC (spanValid_off_not_inSpan hLpV (i := o) (by omega) (off := LegOff.posPnl) (w := 8) (by decide) (by have : LegOff.posPnl.toNat = 64 := rfl; omega)), ← hEqLP o ho]
           have hR := serializeTx_slot_readU8 c metas signers ix df.percProgId hB h2 hnd2 (off := legOffNat slotIdx.toNat + o) (by unfold Chain.acctOrEmpty; rw [hfPre, hfSz, hLOff]; omega)
