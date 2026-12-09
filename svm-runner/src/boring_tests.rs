@@ -11856,7 +11856,7 @@ pub fn test_64_companion_pdd_regressions(
 /// Test 66: Grok companion F3/F6/F7/F8 regressions (zero core ABI change).
 ///   F3: `OracleAdapter.InitAdapter` rejects `maxFeedAge > 9000` (`2^64-1`, `9001`) with `Custom(103)`; `9000` accepted.
 ///   F6: `LimitMatcher.CrankTrailing` rejects a non-`STATUS_ACTIVE` market (`Custom(101)`).
-///   F7: `RewardModule.StartEpoch` rejects `ceil(Q*r/1e6) > 2^62-1` (`Custom(103)`) instead of saturating.
+///   F7: `RewardModule.StartEpoch` caps an over-cap pot (`ceil(Q*r/1e6) > 2^62-1`) and rolls the excess over.
 ///   F8: `PercolatorVault.SetVaultMatcher` rejects an AMM slot with `maxFeedAge` outside `1..=300` (`Custom(507)`).
 pub fn test_66_companion_grok_f3_f6_f7_f8_regressions(
     elf: &[u8],
@@ -12025,15 +12025,137 @@ pub fn test_66_companion_grok_f3_f6_f7_f8_regressions(
         );
         let ep = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
         let start = ix_start_epoch(rew_prog, rew_cfg, ep, e.dex, m_rew, rew_pda, e.mint, e.dex_vault, rew_qv, TOKEN_PROGRAM_ID, e.prog_id);
-        // r = MAX_RATE_E6 (1e12), Q = 1e13  =>  ceil(Q*r/1e6) = 1e19 > 2^62-1: MUST reject (103), not saturate.
+        // r = MAX_RATE_E6 (1e12), Q = 1e13 (over-cap, 0 vault funding): the pot is now CAPPED (never rejected / never
+        // saturated); the epoch fits `virtBids <= 2^62-1` and the excess rolls over (see boring_70 for the full flow).
         patch(&mut e.svm, rew_cfg, 344, &1_000_000_000_000u64.to_le_bytes());
         patch(&mut e.svm, rew_cfg, 368, &10_000_000_000_000u64.to_le_bytes());
-        send_err_custom(&mut e.svm, start.clone(), &e.payer, &[&e.payer], 103, "F7: StartEpoch MUST reject over-cap virtBids (103)");
-        // Same rate, Q = 1e6  =>  ceil = 1e12 <= cap: accepted.
-        patch(&mut e.svm, rew_cfg, 368, &1_000_000u64.to_le_bytes());
         send_ok(&mut e.svm, start, &e.payer, &[&e.payer]);
+        assert!(read_u64(&e.svm, &ep, 56) <= 0x3FFF_FFFF_FFFF_FFFF, "F7: virtBids MUST stay <= MAX_VIRT_BIDS");
     }
-    println!("       [t66] Grok companion F3/F6/F7/F8 regressions PASSED: maxFeedAge cap (103), trailing non-ACTIVE (101), virtBids over-cap reject (103), vault AMM maxFeedAge 1..=300 (507)!");
+    println!("       [t66] Grok companion F3/F6/F7/F8 regressions PASSED: maxFeedAge cap (103), trailing non-ACTIVE (101), virtBids over-cap capped + rolled over, vault AMM maxFeedAge 1..=300 (507)!");
+}
+
+/// Test 70: Issue #50 #2 / Grok R18 M3 (`RewardModule.StartEpoch` over-cap pot rolls the excess over, never locks)
+/// and Grok R18 M2 (`EwmaOracle.InitEwma` rejects `maxFeedAge` / `settleMaxAge` > 9000).
+pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &[u8], ewma_elf: &[u8]) {
+    // ---------- RewardModule: over-cap pot => capped epoch + exact excess rollover ----------
+    {
+        let mut e = BoringEnv::new(elf);
+        let rew_prog = Address::new_unique();
+        e.svm.add_program(rew_prog, reward_elf).unwrap();
+        let rew_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let rew_cfg = rew_cfg_kp.pubkey();
+        let (rew_pda, rew_bump) = Address::find_program_address(&[b"rewm", rew_cfg.as_ref()], &rew_prog);
+        let m_rew = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_with_reward(e.prog_id, e.dex, m_rew, e.mint, e.oracle.pubkey(), e.payer.pubkey(),
+                100 * POS_SCALE, 10, 500, 0, 1000, 500, 50, 50, 75, 1_000_000 * POS_SCALE, POS_SCALE, rew_pda),
+            &e.payer, &[&e.payer],
+        );
+        e.markets.push(m_rew);
+        let t_mint = Address::new_unique();
+        {
+            let mut md = vec![0u8; 82];
+            md[36..44].copy_from_slice(&(1_000_000 * POS_SCALE).to_le_bytes());
+            md[44] = 6; md[45] = 1;
+            e.svm.set_account(t_mint, Account { lamports: 10_000_000, data: md, owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0 }).unwrap();
+        }
+        let total_pot: u64 = 5_000_000_000_000;
+        let max_pot: u64 = 4_611_686_018_427; // floor((2^62-1) * 1e6 / 1e12)
+        let rew_qv  = create_tok_acc(&mut e.svm, &e.mint, &rew_pda, 0); // InitReward requires an empty vault
+        let rew_esc = create_tok_acc(&mut e.svm, &t_mint, &rew_pda, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(rew_prog, rew_cfg, e.payer.pubkey(), e.prog_id, e.dex, m_rew, rew_pda,
+                e.mint, rew_qv, TOKEN_PROGRAM_ID, t_mint, rew_esc, TOKEN_PROGRAM_ID, None,
+                rew_bump, 0, 32, 100_000, 100_000),
+            &e.payer, &[&e.payer, &rew_cfg_kp],
+        );
+        let patch = |svm: &mut LiteSVM, a: Address, off: usize, v: &[u8]| {
+            let mut acc = svm.get_account(&a).unwrap();
+            acc.data[off..off + v.len()].copy_from_slice(v);
+            svm.set_account(a, acc).unwrap();
+        };
+        patch(&mut e.svm, rew_qv, 64, &total_pot.to_le_bytes());              // fund the quote vault
+        patch(&mut e.svm, rew_cfg, 344, &1_000_000_000_000u64.to_le_bytes()); // resRate = MAX_RATE_E6
+        patch(&mut e.svm, rew_cfg, 368, &total_pot.to_le_bytes());            // rolloverQuote = 5e12
+        let ep = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(&mut e.svm, ix_start_epoch(rew_prog, rew_cfg, ep, e.dex, m_rew, rew_pda, e.mint, e.dex_vault, rew_qv, TOKEN_PROGRAM_ID, e.prog_id), &e.payer, &[&e.payer]);
+        let active = read_u64(&e.svm, &rew_cfg, 360);
+        let roll = read_u64(&e.svm, &rew_cfg, 368);
+        assert_eq!(active, max_pot, "epochPot MUST be capped to floor(MAX_VIRT_BIDS*1e6/resRate)");
+        assert_eq!(roll, total_pot - max_pot, "excess MUST roll over exactly");
+        assert_eq!(active + roll, total_pot, "quote conservation: epochPot + excessRoll == totalPot");
+        assert_eq!(read_u64(&e.svm, &ep, 48), active, "EpochState.quotePot == epochPot");
+        let virt = read_u64(&e.svm, &ep, 56);
+        assert!(virt >= 1 && virt <= 0x3FFF_FFFF_FFFF_FFFF, "virtBids MUST be within [1, MAX_VIRT_BIDS]");
+
+        // Bid, settle, and pay the bidder cleanly.
+        let bidder = Keypair::new();
+        e.svm.airdrop(&bidder.pubkey(), 1_000_000_000).unwrap();
+        let bidder_t = create_tok_acc(&mut e.svm, &t_mint, &bidder.pubkey(), 100_000 * POS_SCALE);
+        let bidder_q = create_tok_acc(&mut e.svm, &e.mint, &bidder.pubkey(), 0);
+        let rec_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        send_ok(&mut e.svm, ix_submit_bid_fresh(rew_prog, rew_cfg, ep, rec_kp.pubkey(), bidder.pubkey(), bidder_t, rew_esc, t_mint, TOKEN_PROGRAM_ID, 50_000 * POS_SCALE), &e.payer, &[&e.payer, &bidder, &rec_kp]);
+        let end = read_u64(&e.svm, &ep, 88);
+        e.advance_slot(end - e.slot + 1);
+        send_ok(&mut e.svm, ix_settle_epoch(rew_prog, rew_cfg, ep, rew_pda, rew_esc, t_mint, TOKEN_PROGRAM_ID, None), &e.payer, &[&e.payer]);
+        send_ok(&mut e.svm, ix_claim_quote(rew_prog, rew_cfg, ep, rec_kp.pubkey(), bidder.pubkey(), rew_pda, rew_qv, bidder_q, e.mint, TOKEN_PROGRAM_ID), &e.payer, &[&e.payer, &bidder]);
+        let paid = read_u64(&e.svm, &bidder_q, 64);
+        assert!(paid > 0, "bidder MUST be paid quote from the capped epoch");
+        let vault = read_u64(&e.svm, &rew_qv, 64);
+        let (a, r, pc) = (read_u64(&e.svm, &rew_cfg, 360), read_u64(&e.svm, &rew_cfg, 368), read_u64(&e.svm, &rew_cfg, 376));
+        assert_eq!(vault + paid, total_pot, "vault + paid == original pot");
+        assert!(a + r + pc <= vault, "conservation: active + rollover + pending <= vault ({a}+{r}+{pc} vs {vault})");
+        assert!(r >= total_pot - max_pot, "excess rollover MUST be preserved after settle");
+    }
+
+    // ---------- EwmaOracle: maxFeedAge / settleMaxAge capped at 9000 ----------
+    {
+        let mut e = BoringEnv::new(elf);
+        let ewo_prog = Address::new_unique();
+        e.svm.add_program(ewo_prog, ewma_elf).unwrap();
+        const EWO_SIZE: usize = 368;
+        let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
+        let cfg = cfg_kp.pubkey();
+        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+        let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_with_reward(e.prog_id, e.dex, mkt, e.mint, pda, e.payer.pubkey(),
+                100 * POS_SCALE, 10, 100, pack_funding_cfg(100, 500, 50, 1800), 1000, 500, 50, 10, 80, 10_000 * POS_SCALE, 1, e.admin.pubkey()),
+            &e.payer, &[&e.payer],
+        );
+        e.markets.push(mkt);
+        let feed = create_prog_acc(&mut e.svm, &Address::new_unique(), 133);
+        let init = |max_age: u64, settle_age: u64| -> Instruction {
+            let mut data = vec![0u8; 104];
+            data[1] = bump; data[3] = 1; data[4] = 1;
+            data[8..16].copy_from_slice(&max_age.to_le_bytes());
+            data[16..24].copy_from_slice(&500u64.to_le_bytes());
+            data[24..32].copy_from_slice(&3_600u64.to_le_bytes()); // EV<=0 violation => 704 once ages pass
+            data[56..64].copy_from_slice(&settle_age.to_le_bytes());
+            Instruction { program_id: ewo_prog, accounts: vec![
+                AccountMeta::new(cfg, true), AccountMeta::new_readonly(pda, false),
+                AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(mkt, false),
+                AccountMeta::new_readonly(feed, false),
+            ], data }
+        };
+        for (a, sa) in [(u64::MAX, 0), (9_001, 0), (60, u64::MAX), (60, 9_001), (9_001, 9_001)] {
+            send_err_custom(&mut e.svm, init(a, sa), &e.payer, &[&e.payer, &cfg_kp], 103,
+                "InitEwma MUST reject maxFeedAge / settleMaxAge > 9000 (103)");
+        }
+        // Boundary 9000 passes the age cap (and is then rejected by a LATER check, never 103).
+        let ix = init(9_000, 9_000);
+        e.svm.expire_blockhash();
+        let bh = e.svm.latest_blockhash();
+        let tx = Transaction::new(&[&e.payer, &cfg_kp], Message::new(&[ix], Some(&e.payer.pubkey())), bh);
+        let res = e.svm.send_transaction(tx);
+        let is_704 = format!("{:?}", res).contains("Custom(704)");
+        assert!(is_704, "age == 9000 MUST pass the cap and hit the later EV<=0 check (704): {:?}", res);
+    }
+    println!("       [t70] RewardModule over-cap pot capped + excess rolled over + bidder paid; EwmaOracle age cap 9000 (103) PASSED!");
 }
 
 pub fn test_63_overnight_audit_pdd_regressions(
@@ -12734,6 +12856,7 @@ mod tests {
     #[test] fn boring_64_companion_pdd_regressions() { let (e, _, _, adp, pv, _, oamm, ewo, _) = load_elfs(); test_64_companion_pdd_regressions(&e, &adp, &pv, &oamm, &ewo); }
     #[test] fn boring_66_companion_grok_f3_f6_f7_f8_regressions() { let (e, _, lm, adp, pv, rew, oamm, _, _) = load_elfs(); test_66_companion_grok_f3_f6_f7_f8_regressions(&e, &lm, &adp, &pv, &rew, &oamm); }
     #[test] fn boring_67_grok_round6_ewma_token2022_regressions() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_67_grok_round6_ewma_token2022_regressions(&e, &rew, &ewo); }
+    #[test] fn boring_70_reward_excess_rollover_and_ewma_age_cap() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_70_reward_excess_rollover_and_ewma_age_cap(&e, &rew, &ewo); }
     #[test]
     fn boring_68_ins_min_shares_and_withdraw_timer() {
         let (e, _, _, _, _, _, _, _, ins) = load_elfs();

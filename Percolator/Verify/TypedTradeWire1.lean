@@ -4,7 +4,7 @@ import LeanSVM.Verify.SvmPeel
 import LeanSVM.Verify.FrameAuto
 import LeanSVM.Verify.MathAuto
 import LeanSVM.Verify.WireAuto
-import LeanSVM.Verify.SymExec
+import LeanSVM.Verify.AgaveAuto
 import Percolator.Verify.TypedKernelSpecs
 import Percolator.Verify.TypedKernelInvMkt
 import Percolator.Verify.TypedKernelInvPfl
@@ -15,6 +15,7 @@ import Percolator.Verify.TypedTradeWire3
 namespace Percolator.Verify.TypedTradeWire1
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.MathSpecs Percolator Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs
+open LeanSVM.Verify.AgaveAuto
 /-- `magic` / `dex`-key identity of the three typed records between two states. -/
 def DMId (s s' : SvmState) (d m p : Ptr) : Prop := (Dex.read s' d).magic = (Dex.read s d).magic ∧
   (Market.read s' m).magic = (Market.read s m).magic ∧ (Market.read s' m).dex = (Market.read s m).dex ∧
@@ -554,7 +555,7 @@ theorem dmp_hdr_mem {s s' : SvmState} (h : s.mem = s'.mem) (p : Ptr) : Portfolio
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
 theorem dmp_acct_eq (b : TxSlotBundle c metas signers ix progId 3) {i : Fin 3} {o : ChainAcct} (h : c.accts (b.key i)
     = some o) : b.acct i = o := by
-  rw [TxSlotBundle.acct, Chain.acctOrEmpty, h]
+  exact acctOrEmpty_eq_of_lookup h
 /-- One owned+magic slot of the prefix. -/
 theorem dmp_slot (hCpi : VerifyCpiHandler) (b : TxSlotBundle c metas signers ix progId 3) (i : Fin 3) (hnd : b.nonDup
     i = true) {sz : UInt64} {mg : UInt32} {err : UInt64} (hge : 4 ≤ sz.toNat) {s s' : SvmState} (hs : s =
@@ -591,7 +592,8 @@ theorem dmp_prefix (hCpi : VerifyCpiHandler) (hB : AgaveTxBounds c metas signers
     u.b.progIdPtr ∧ sP = serializeTxWithCpi c metas signers ix progId hCpi ∧ s1 = serializeTxWithCpi c metas signers
     ix progId hCpi ∧ s2 = serializeTxWithCpi c metas signers ix progId hCpi ∧ s3 = serializeTxWithCpi c metas signers
     ix progId hCpi := by
-  have hv := serializeTxWithCpi_valid_input_of_bounds c metas signers ix progId hCpi hB
+  have hv : ValidSerializedInput (serializeTxWithCpi c metas signers ix progId hCpi) ACC_MEM_LO
+      (txAccSpecs c metas signers) (UInt64.ofNat ix.size) := by svm_agave_close
   unfold Core.TradeAndLiqOps.DexMarketPortfolioAccs.unpack at hParse
   simp only [bind_ok_iff, pure_ok_iff, Prod.mk.injEq] at hParse
   obtain ⟨⟨a0, a1, a2, ixS, pid'⟩, sP', hp, ⟨rfl, rfl, rfl, -, rfl⟩, rfl⟩ := hParse
@@ -794,7 +796,7 @@ theorem frozen_out (hInv : w.Inv c) (hK : MktGlobalInv (Market.read s0 m) → De
     · exact ⟨a, E.untouched k a e0 e1 e2 hk, hR⟩
 end Conj
 theorem dmp_acctOrEmpty {c : Chain} {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) : c.acctOrEmpty k = a := by
-  rw [Chain.acctOrEmpty, h]
+  exact acctOrEmpty_eq_of_lookup h
 /-- `dmp_stepFacts` for the step certificate `TxCert`. -/
 theorem dmp_stepFacts (w : TypedWorld) {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
     (hCpi : VerifyCpiHandler) (hInv : w.Inv c) (u : DMPCtx c metas signers ix w.progId) {sPost : SvmState} (hCert :
@@ -1066,16 +1068,6 @@ theorem gs_core {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotI
     : StackRoom s (40 + 8 + 8)) (hI : MktGlobalInv M) (hC : DexBucketsConserved D) (h : settleAndRefreshLeg d m p
     slotIdx curSlot ab s = .ok rr s') : GOut d m p (legPtrAt p slotIdx) s s' D M H L (8 + (8 + 40)) :=
   (settleAndRefreshLeg_preserves pf hi curSlot ab s s' rr hD hM hH hL hSp h).gout hI hC
-/-- `settleAndRefreshLeg` with the `active`-preservation conjunct (used by `gsum_of_delta`). -/
-theorem settleAndRefreshLeg_wire_act (pf : PFrame d m p) {i : UInt64} (hi : i.toNat < 8) (curSlot : UInt64) (ab :
-    Bool) (s s' : SvmState) (rr : UInt64) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d =
-    D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H) (hL : Leg.read s (legPtrAt p i) = L) (hSp :
-    StackRoom s (40 + 8 + 8)) (hI : MktGlobalInv M) (hC : DexBucketsConserved D) (h : settleAndRefreshLeg d m p i
-    curSlot ab s = .ok rr s') : ∃ (D' : Dex) (M' : Market) (H' : PortfolioHeader) (L' : Leg), Ctx s s' d m p (legPtrAt
-    p i) D' M' H' L' ∧ KeepsInv D M D' M' ∧ L'.active = L.active ∧ (L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
-    H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat) ∧ StackStep s s' (40 + 8 +
-    8) :=
-  gs_core pf hi curSlot ab s s' rr hD hM hH hL hSp hI hC h
 /-! ### S3: Op 17 (`claimResolved`) -/
 section Claim
 /-- Identity facts + conditional market invariant of a record triple update. -/
@@ -1436,54 +1428,20 @@ theorem o13_rest_cert {d m p : Ptr} (pf :
   (hSp : StackRoom s 56) (hA : (Leg.read s (legPtrAt p i)).active ≠ 0) (h : o13Rest m p i curSlot rawB side wd s = .ok
   () post) : TxCert s post d m p := by
   unfold o13Rest at h
-  rcases dmp_ifRun h with ⟨-, h⟩ | ⟨-, h⟩ <;> obtain ⟨_, s4, hc, h4⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  · obtain ⟨cc, hcs, hlegs⟩ := o13_close_cert pf hi true rawB wd (hSp.mono (by omega)) hc
-    exact cc.trans (o13_tail_cert pf hi curSlot (o13_room hSp hcs (by omega)) (hlegs i hi ▸ hA) h4)
-  · obtain ⟨cc, hcs, hlegs⟩ := o13_close_cert pf hi false rawB wd (hSp.mono (by omega)) hc
-    exact cc.trans (o13_tail_cert pf hi curSlot (o13_room hSp hcs (by omega)) (hlegs i hi ▸ hA) h4)
-/-! #### Freshness block: only the stack changes -/
-theorem o13_vlmf_spec (pflData lp freshCtx curSlot : UInt64) (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom
-    s 24) (hok : verifyLegMktFresh pflData lp freshCtx curSlot requireLocked s = .ok () s') : AccMemUnchanged s s' ∧
-    StackStep s s' 24 := by
-  have hs := TypedTradeWire3.verifyLegMktFresh_stepB pflData lp freshCtx curSlot requireLocked hSp hok
-  exact ⟨accMem_of_below hSp hs.2.1, hs.1⟩
-theorem o13_loop_stack (pflData freshCtx curSlot idx : UInt64) (rl : Bool) {s s' : SvmState} (hSp : StackRoom s
-    ((MAX_LEGS - idx).toNat * 24)) (h : checkAllLegsFreshLoop pflData freshCtx curSlot idx rl s = .ok () s') :
-    MemStackOr s s' (fun _ => False) ∧ StackStep s s' ((MAX_LEGS - idx).toNat * 24) := by
-  rw [checkAllLegsFreshLoop] at h
-  split at h
-  · obtain ⟨-, rfl⟩ := (pure_ok_iff ..).mp h
-    exact ⟨MemStackOr.refl _ _, StackStep.refl _ _⟩
-  · rename_i hge
-    have hn : idx.toNat < 8 := by
-      simpa only [MathAuto.le_iff_toNat, c_max, Nat.not_le] using hge
-    have := And.intro c1 c_max
-    have inc := MathAuto.toNat_add_eq (a := idx) (b := 1) (by omega)
-    have budget : (MAX_LEGS - (idx + 1)).toNat + 1 = (MAX_LEGS - idx).toNat := by
-      rw [MathAuto.toNat_sub_eq (by omega), MathAuto.toNat_sub_eq (by omega)]
-      omega
-    have finish {mid : SvmState} (hm : MemStackOr s mid (fun _ => False)) (hs : StackStep s mid 24)
-        (run : checkAllLegsFreshLoop pflData freshCtx curSlot (idx + 1) rl mid = .ok () s') :
-        MemStackOr s s' (fun _ => False) ∧ StackStep s s' ((MAX_LEGS - idx).toNat * 24) := by
-      obtain ⟨mem, step⟩ := o13_loop_stack pflData freshCtx curSlot (idx + 1) rl
-        (StackStep.room_after (hSp.mono (by omega)) hs) run
-      exact ⟨by svm_frame, stackStep_mono (hs.trans step) (by omega)⟩
-    have verify {mid : SvmState}
-        (run : verifyLegMktFresh pflData (legPtrAt pflData idx) freshCtx curSlot rl s = .ok () mid) :=
-      o13_vlmf_spec _ _ _ _ _ s mid (hSp.mono (by omega)) run
-    simp only [Leg.get_active, Leg.get_side, Leg.get_lastRefreshSlot, Leg.get_bankruptMark,
-      Leg.get_lockedMm, Leg.get_cachedMm] at h
-    repeat first
-      | exact finish (MemStackOr.refl _ _) (StackStep.refl _ _) h
-      | (obtain ⟨_, _, hv, next⟩ := (bind_ok_iff ..).mp h
-         exact finish (memStackOr_false_of_stack (verify hv).1) (verify hv).2 next)
-      | svm_peel_step h
-      | obtain ⟨_, h⟩ | ⟨_, h⟩ := dmp_ifRun h
-termination_by (MAX_LEGS - idx).toNat
-decreasing_by omega
-set_option maxHeartbeats 800000 in
+  by_cases long : (side == SIDE_LONG) = true
+  all_goals
+    simp only [long, ↓reduceIte] at h
+    obtain ⟨⟨⟩, middle, close, tail⟩ := (bind_ok_iff ..).mp h
+    have close' : (if (side == SIDE_LONG) = true then
+        closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawB wd
+      else closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawB wd)
+        s = .ok () middle :=
+      by simpa only [long, Bool.false_eq_true, ↓reduceIte] using close
+    obtain ⟨cert, stack, legs⟩ := o13_close_cert pf hi (side == SIDE_LONG) rawB wd (hSp.mono (by omega)) close'
+    exact cert.trans (o13_tail_cert pf hi curSlot (o13_room hSp stack (by omega)) (legs i hi ▸ hA) tail)
 set_option maxRecDepth 2048 in
-theorem o13_fresh_branch {input mkt pfl progId fData curSlot : UInt64} {R : SolanaM Unit} {s post : SvmState} (hSp :
+private theorem o13_fresh_branch {d m fData input mkt pfl progId curSlot : UInt64}
+    (pf : PFrame d m fData) {R : SolanaM Unit} {s post : SvmState} (hSp :
     StackRoom s 248)
     (h : (do
       let n ← Input.numAccounts input
@@ -1504,9 +1462,11 @@ theorem o13_fresh_branch {input mkt pfl progId fData curSlot : UInt64} {R : Sola
   all_goals
     obtain ⟨_, mid, fresh, next⟩ := (bind_ok_iff ..).mp h
     have hRoom : StackRoom _ 192 := StackStep.room_after (hSp.mono (by decide)) hstack
-    obtain ⟨mem, stack⟩ := o13_loop_stack _ _ _ 0 false hRoom fresh
-    have frame : MemStackOr s s₈ (fun _ => False) := by svm_close_mem
-    exact ⟨mid, frame.trans_same mem, stackStep_mono (hstack.trans stack) (by decide), next⟩
+    have step := (TypedTradeWire3.checkAllLegsFreshLoop_stepB pf _ _ 0 false hRoom fresh).1
+    have frame : MemStackOr s s₈ (fun _ => False) := by svm_frame_close
+    exact ⟨mid, AgaveAuto.CpiFrame.append frame
+      (TypedTradeWire3.MemBelowBoundOr.to_memStackOr hRoom.2 step.2.1),
+      stackStep_mono (hstack.trans step.1) (by decide), next⟩
 theorem o13_clock {s s' : SvmState} {r : UInt64} (hSp : StackRoom s 41) (h : Percolator.Core.Kernels.getClockSlot s =
     .ok r s') : MemStackOr s s' (fun _ => False) ∧ StackStep s s' 40 :=
   ⟨(o10_clk hSp h).2.1, (o10_clk hSp h).1⟩
@@ -1537,7 +1497,7 @@ theorem handleClearDeadLeg_pres (w : TypedWorld) : HandlerPres w .clearDeadLeg :
       o13Rest (AccountView.dataPtr (u.b.slotPtr 1)) (AccountView.dataPtr (u.b.slotPtr 2)) slotIdx curSlot rawB
         side (st == STATUS_WINDDOWN) s3 = .ok () sPost := by
     rcases dmp_ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-    · exact o13_fresh_branch (input := ACC_MEM_LO) (mkt := u.b.slotPtr 1) (pfl := u.b.slotPtr 2)
+    · exact o13_fresh_branch pf (input := ACC_MEM_LO) (mkt := u.b.slotPtr 1) (pfl := u.b.slotPtr 2)
         (progId := u.b.progIdPtr) (fData := AccountView.dataPtr (u.b.slotPtr 2)) (curSlot := curSlot)
         (o13_room hSp0 (hClkS.trans hS2) (by omega)) h
     · exact ⟨_, MemStackOr.refl _ _, StackStep.refl _ _, h⟩

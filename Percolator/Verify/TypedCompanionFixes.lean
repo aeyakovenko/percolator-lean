@@ -455,6 +455,67 @@ theorem rewardModule_virtBids_rejects_overcap (p r v : UInt64) (s s' : SvmState)
     svm_peel_all h
     cases h; exact hg
 
+/-- **Issue #50 #2 / R18 M3:** `maxEpochPotU64 10^12 = ⌊MAX_VIRT_BIDS·10^6/10^12⌋ = 4_611_686_018_427`. -/
+theorem rewardModule_maxEpochPot_at_maxRate (s : SvmState) (hsp : 8 ≤ s.stackSp.toNat) :
+    ∃ s1, RewardModule.maxEpochPotU64 1_000_000_000_000 s = .ok 4_611_686_018_427 s1 ∧
+      (s1.stackSp = s.stackSp ∨ s1.stackSp = s.stackSp - 8) := by
+  obtain ⟨q, s1, hq, hqv, hsp1, -⟩ := LeanSVM.Math.mulDiv64_succeeds
+    (RewardModule.MAX_VIRT_BIDS % 1_000_000_000_000) POS_SCALE 1_000_000_000_000 s
+    (by decide) (by decide) hsp
+  have hq' : q = 18427 := by
+    apply UInt64.toNat_inj.mp
+    rw [hqv]; decide
+  subst hq'
+  refine ⟨s1, ?_, hsp1⟩
+  unfold RewardModule.maxEpochPotU64
+  have h1 : ((1_000_000_000_000 : UInt64) == 0) = false := by decide
+  simp only [h1, Bool.false_eq_true, ↓reduceIte]
+  have h2' : ¬ (RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 >
+      0xFFFFFFFFFFFFFFFF / POS_SCALE) := by decide
+  simp only [h2', ↓reduceIte]
+  rw [bind_ok_iff]
+  refine ⟨18427, s1, hq, ?_⟩
+  have h3 : (RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 * POS_SCALE ≤
+      RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 * POS_SCALE + 18427) := by decide
+  simp [checkedAdd64, SolanaM.require, bind, pure, h3]
+  rfl
+
+/-- **Issue #50 #2 / R18 M3 (`StartEpoch` excess rollover):** on `totalPot = 5·10^12`,
+    `resRate = 10^12` the pot is capped (`epochPot + excessRoll = totalPot`, excess `> 0`) and
+    `computeVirtBidsU64 epochPot resRate` SUCCEEDS with `virtBids ≤ MAX_VIRT_BIDS`. -/
+theorem rewardModule_startEpoch_excess_rollover_conserved (s : SvmState)
+    (hsp : 16 ≤ s.stackSp.toNat) :
+    let totalPot : UInt64 := 5_000_000_000_000
+    let maxPot : UInt64 := 4_611_686_018_427
+    let epochPot : UInt64 := if totalPot ≤ maxPot then totalPot else maxPot
+    let excessRoll : UInt64 := totalPot - epochPot
+    (∃ s1, RewardModule.maxEpochPotU64 1_000_000_000_000 s = .ok maxPot s1) ∧
+    epochPot.toNat + excessRoll.toNat = totalPot.toNat ∧ 0 < excessRoll.toNat ∧
+    (∃ s1, RewardModule.maxEpochPotU64 1_000_000_000_000 s = .ok maxPot s1 ∧
+      ∃ v s2, RewardModule.computeVirtBidsU64 epochPot 1_000_000_000_000 s1 = .ok v s2 ∧
+        1 ≤ v.toNat ∧ v ≤ RewardModule.MAX_VIRT_BIDS) := by
+  intro totalPot maxPot epochPot excessRoll
+  obtain ⟨s1, h1, hsp1⟩ := rewardModule_maxEpochPot_at_maxRate s (by omega)
+  have hc : epochPot = maxPot := by decide
+  refine ⟨⟨s1, h1⟩, by decide, by decide, s1, h1, ?_⟩
+  have hsp1' : 8 ≤ s1.stackSp.toNat := by
+    rcases hsp1 with h | h <;> rw [h]
+    · omega
+    · rw [UInt64.toNat_sub_of_le] <;> simp [UInt64.le_iff_toNat_le] <;> omega
+  obtain ⟨v0, s0, hv0, hv0v, hsp0, -⟩ := LeanSVM.Math.mulDiv64Ceil_succeeds epochPot
+    1_000_000_000_000 POS_SCALE s1 (by decide) (by rw [hc]; decide) hsp1'
+  rw [hc] at hv0 hv0v
+  have hok : RewardModule.computeVirtBidsU64 maxPot 1_000_000_000_000 s1 = .ok v0 s0 := by
+    unfold RewardModule.computeVirtBidsU64
+    have ha : (1_000_000_000_000 : UInt64) > POS_SCALE := by decide
+    have hb : maxPot / POS_SCALE ≤ RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 := by decide
+    have hcc : v0 ≤ RewardModule.MAX_VIRT_BIDS := by
+      rw [UInt64.le_iff_toNat_le, hv0v]; decide
+    simp [ha, SolanaM.require, bind, pure, hb, SolanaM.bind, SolanaM.pure, hv0, hcc]
+  have hvb : v0.toNat = 4_611_686_018_427_000_000 := by rw [hv0v]; decide
+  refine ⟨v0, s0, hok, by omega, ?_⟩
+  rw [UInt64.le_iff_toNat_le, hvb]; decide
+
 theorem oracleAdapter_maxOracleStaleness_rejects_extremes :
     OracleAdapter.MAX_ORACLE_STALENESS = MAX_STALENESS ∧
     ¬ (200_000 ≤ OracleAdapter.MAX_ORACLE_STALENESS) ∧
@@ -645,6 +706,8 @@ theorem rewardModule_token2022_rejects_unsafe_extensions (tm len : UInt64) (s s'
   rcases hty with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
 
 #print axioms rewardModule_virtBids_rejects_overcap
+#print axioms rewardModule_maxEpochPot_at_maxRate
+#print axioms rewardModule_startEpoch_excess_rollover_conserved
 #print axioms oracleAdapter_maxOracleStaleness_rejects_extremes
 #print axioms limitMatcher_crankTrailing_requires_active
 #print axioms percolatorVault_ammSlot_feedAge_bounded

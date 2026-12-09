@@ -1209,7 +1209,7 @@ theorem ewmaOracle_init_binds_evBudget_and_state
   all_goals
     obtain ⟨ks, ws, hk, hw, out⟩ := initTail h
     refine ⟨n, cfg, ix, progId, ewoPda, percProg, mkt, liveFeed, _, marketState, hp, hcursor, hcursor_1,
-      hcursor_2, hcursor_3, hVerified, ?_, hreq_20, hreq_14, ks, ws, now, hk, hw, out⟩
+      hcursor_2, hcursor_3, hVerified, ?_, hreq_22, hreq_16, ks, ws, now, hk, hw, out⟩
     split <;> first | exact hcursor_4 | exact absurd ‹n ≥ 6› ‹¬n ≥ 6› | rfl
 
 end EwmaInit

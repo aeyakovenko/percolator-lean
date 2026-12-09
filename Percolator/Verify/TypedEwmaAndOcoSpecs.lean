@@ -179,8 +179,8 @@ theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
   svm_symexec h
   obtain ⟨_, s1, hV, h⟩ := step_bind h
   svm_symexec h
-  exact ⟨_, _, _, _, _, _, _, s1, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_10,
-    hreq_11, hreq_12, hreq_13, hreq_14, by simpa using hreq_15⟩
+  exact ⟨_, _, _, _, _, _, _, s1, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_12,
+    hreq_13, hreq_14, hreq_15, hreq_16, by simpa using hreq_17⟩
 
 theorem ewmaOracle_terminal_monotonic (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :

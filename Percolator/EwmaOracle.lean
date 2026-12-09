@@ -257,6 +257,9 @@ def handleInitEwmaOracle (input : Ptr) : SolanaM Unit := do
   let maxSettlePrice   ← loadU64 ix.ptr 48
   let settleMaxAge     ← loadU64 ix.ptr 56
   let settleMaxConfBps ← loadU64 ix.ptr 64
+  -- Grok R18 M2: cap ages at `OracleAdapter`'s `MAX_ORACLE_STALENESS` (blocks `u64::MAX` forever-fresh).
+  SolanaM.require (maxFeedAge <= 9000) PErr.invalidParams
+  SolanaM.require (settleMaxAge <= 9000) PErr.invalidParams
 
   -- Verify `ewoPda` is non-signer SHA-256 PDA `["ewo", cfg.key, pdaBump]`!
   verifyEwoPda cfg ewoPda pdaBump progId

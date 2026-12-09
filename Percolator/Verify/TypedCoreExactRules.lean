@@ -16,53 +16,22 @@ import Percolator.Verify.TypedTradeWire1
 import Percolator.Verify.TypedTradeWire3
 /-!
 # Typed Core exact rules (F-08 / F-09 / F-11 / F-12)
-Direct specifications of the compiled `Percolator.Core` handlers. Every theorem is stated on the compiled
-`SolanaM` code (`... = .ok () s'`), with intermediate states named by their execution equations (the audit
-`Hygiene.auditNamespace` at the end of the file checks that no existential witness is unconstrained).
+Direct specifications of the compiled `Percolator.Core` handlers on `... = .ok () s'`, with intermediate
+states named by their execution equations (checked by `Hygiene.auditNamespace` below).
 * **F-11** `compiled_applySidePay_unreduced_roundtrip` (+ `_short`), `compiled_applySidePay_reduced_bound`
-  (+ `_short`), on the exact `applySidePay_long_exact` / `applySidePay_short_exact`.
+  (+ `_short`), on `applySidePay_long_exact` / `applySidePay_short_exact`.
 * **F-09** `handleCreateMarket_birth_rules` (`BirthRules`), `handleUpdateOracle_funding_and_snap`
   (`OracleRules`, `KUpdate`).
 * **F-08** `handleLiquidate_trigger_and_exact_fee` (`LiqHead`, `LiqExtras`, `liqFeeExact`),
   `handleLiquidate_rejects_healthy_victim`, `op12_anti_selective_sibling_fresh`,
-  `handleLiquidate_active_preserves_adl_min_or_winddown` (issue #46: mode-0 tail either winds down closing only the
-  liquidated leg, or keeps the `ADL_MIN` healthy-leg invariant; see its docstring for the exact scope).
+  `handleLiquidate_active_preserves_adl_min_or_winddown` (mode-0 tail: wind-down or `ADL_MIN` invariant).
 * **F-12** `handleTradeWithMatcher_binds_limit_and_buy` (`MatcherLoopStep`, `MatcherLegFacts`),
-  `handleTrade_arg_wiring` (argument wiring), `handleTrade_open_arm_spread_band`
-  (`Mode0Spread`, end-to-end for the open arm), `tradeCore_mode0_spread_band`, and the exact kernels
-  `applyExecSpread_clamp_band` and `computeMarginReq_exact`.
-## Added premises (validity of the environment, not of the handler)
-`StackRoom s 2048` / stack bounds on the entry state; `hPF` / `hQF` (`PFrame` / `QuadFrame`: the account data
-spans are valid and disjoint) quantified over the handler's own `unpack` result;
-`SpanValid mkt.data Market.size` (create-market / oracle) and `SpanValid ix.ptr ix.len` (oracle: the instruction
-data lies above the stack, needed because the instruction bytes are read after the clock call).
-## Deviations from the requested wording (the compiled code does not enforce the stronger claims)
-* Oracle (b): funding is forced to zero only when `fundingCfg = 0` or the market is *empty*
-  (`oiLong = oiShort = rawBasisLong = rawBasisShort = 0`). One-sided zero OI does **not** zero funding.
-  The combined cap `diff + fundE6 ≤ maxAllowed` holds on every non-empty market; `markPrice = newPrice`
-  holds on every success.
-* Op 12: health/fee inputs are read at the compiled post-settle state `sSettle`; the fee is charged only
-  when `liqFee > 0`. `handleLiquidate_rejects_healthy_victim` takes the deterministic prefix `LiqSettled`
-  (clock, market id, leg lookup, side, settle) as hypotheses and concludes `.err`. Sibling freshness proves
-  `lastRefreshSlot = curSlot` relative to the pre-execution state `s` (carried back through the stack-only
-  prefix, the settle `Wall` footprint and the stack-only setup); `entryK`, `cachedMm`, `postOracle` (and the
-  bankrupt branch) are **not** re-exported per leg: they are the compiled `checkAllLegsFreshLoop` run recorded
-  in `LiqHead` (equation at `sD4`).
-* Op 23: the traded quantity is the matcher's `fillQty` (`0 < fillQty ≤ maxQty`, `maxQty` an instruction
-  byte); the limit binds only if `limitPrice ≠ 0`; mode 1 with `limitPrice ≠ 0` sets `allowWideClose = 1`
-  (no spread clamp). Per-leg facts are stated at the loop's visit state (`MatcherLoopStep`, proved for every
-  visit state); leg 0 is shown to run (`settlePre.readU64 (ctxBuf+24) = k ≥ 1`). The state `afterCpi` is
-  pinned only through `validateMatcherHeader` (the matcher CPI is opaque). The spread *band* of Op 23 is not
-  exported (it is a property of `tradeCore`, see below).
-* Op 11: `allowWideClose = 1` always, so mode 1 is unclamped; `execPrice = 0` (short instruction) means no
-  spread. `handleTrade_arg_wiring` proves the argument wiring only (it states no band and no fee);
-  the band through `tradeCore` is proved for the open arm (`mode = 0`) only
-  (`handleTrade_open_arm_spread_band`, relative to the market at the `applyExecSpread` call state). The arms
-  `mode = 1/2/3/4` and the end-to-end trade fee are not exported: only the kernels
-  `applyExecSpread_clamp_band` / `computeMarginReq_exact` are.
-Notes: the file imports only `Percolator.Core.*`, `LeanSVM.*` and `Percolator.Verify.Typed*`; those `Typed*`
-modules themselves import legacy modules transitively. The `set_option hygiene false` blocks only declare
-local proof macros.
+  `handleTrade_arg_wiring`, `handleTrade_open_arm_spread_band` (`Mode0Spread`), `tradeCore_mode0_spread_band`,
+  `applyExecSpread_clamp_band`, `computeMarginReq_exact`.
+Premises are environment validity only: `StackRoom` bounds, `PFrame`/`QuadFrame` spans, `SpanValid` on market
+and instruction data. Oracle funding zeroes only when `fundingCfg = 0` or the market is empty; op 12 reads
+health/fee inputs at the post-settle state; op 23 binds the limit only when `limitPrice ≠ 0`; op 11 claims are
+for the open arm (`mode = 0`) and the exact kernels. See each theorem's docstring for its exact scope.
 -/
 open Lean Meta Elab Tactic
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.SymExec
@@ -2008,12 +1977,6 @@ end Siblings
 /-! ## Section F-12: Op 23 (`TradeWithMatcher`) and Op 11 (`Trade`) -/
 section TradeOps
 open Percolator.Core.TradeAndLiqOps Percolator.Core.Kernels
-private theorem reqOwner_pure (m k : Ptr) (e : UInt64) : PureM (PortfolioHeader.require_owner m k e) := by
-  unfold PortfolioHeader.require_owner
-  exact PureM.requireKeyEq _ _ _
-private theorem reqMatcherCtx_pure (m k : Ptr) (e : UInt64) : PureM (PortfolioHeader.require_matcherCtx m k e) := by
-  unfold PortfolioHeader.require_matcherCtx
-  exact PureM.requireKeyEq _ _ _
 set_option hygiene false in
 local macro "pskipE " h:ident " by " pu:term : tactic =>
   `(tactic| (obtain ⟨_, _, hk, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h

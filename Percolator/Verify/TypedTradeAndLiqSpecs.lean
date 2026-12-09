@@ -257,8 +257,7 @@ theorem tradeCore_openImChecks {dex market long short args : Ptr} {s post : SvmS
     requirePortfolioIm short context slot beforeShort = .ok () post := by
   unfold tradeCore at h
   readWord h
-  readByte h
-  readByte h
+  readBytes h 2
   readWords h 3
   passCheck h with hQuantity
   readByte h
@@ -267,22 +266,19 @@ theorem tradeCore_openImChecks {dex market long short args : Ptr} {s post : SvmS
   simp only [mode, beq_self_eq_true, ↓reduceIte] at h
   passCheck h with hActive
   skipSteps h 3 -- oracle freshness; long slot; short slot
-  readByte h
-  readByte h
+  readBytes h 2
   passCheck h with hLongSide
   passCheck h with hShortSide
   skipSteps h 3 -- long settlement; short settlement; execution spread
   readWords h 5 -- long OI; short OI; long raw basis; short raw basis; maximum OI
-  skipStep h -- new long OI
-  skipStep h -- new short OI
+  skipSteps h 2
   passCheck h with hOi
   readWord h -- mark price
   skipStep h -- opening notional
   passCheck h with hNotional
   skipSteps h 4 -- long raw addition … new short raw basis
   passCheck h with hRaw
-  skipStep h -- long ADL
-  skipStep h -- short ADL
+  skipSteps h 2
   readWord h
   skipStep h -- new long leg basis
   readWord h
@@ -293,8 +289,7 @@ theorem tradeCore_openImChecks {dex market long short args : Ptr} {s post : SvmS
   rcases ifRun h with ⟨hFee, h⟩ | ⟨_, h⟩ <;>
     (first
      | have hPositive := hFee
-       readWord h
-       readWord h
+       readWords h 2
        passCheck h with hFunds
        skipSteps h 4
      | skip)
@@ -392,8 +387,7 @@ private theorem feeTransfer_of_success {dex mkt victim liqTok mint vault tokProg
   rcases ifRun h with ⟨hPartial, h⟩ | ⟨_, h⟩ <;>
     (first
      | have hRem := hPartial
-       readWord h
-       readWord h
+       readWords h 2
        skipSteps h 6
        passCheck h with hPostFee
      | skip)
@@ -412,8 +406,7 @@ private theorem feeTransfer_of_success {dex mkt victim liqTok mint vault tokProg
              skipSteps h 2
            | skip)
       all_goals
-        skipStep h -- DEX total capital debit
-        skipStep h -- DEX vault balance debit
+        skipSteps h 2
         peel h with decimals dState hDec
         peel h with bump bState hBump
         peel h with transferred transferPost hTransfer
@@ -442,8 +435,7 @@ private theorem liquidation_after_fresh {dex mkt victim liqTok mint vault tokPro
   passCheck h with hUnhealthy
   passCheck h with hModeRule
   readWord h
-  skipStep h
-  skipStep h
+  skipSteps h 2
   readWord h
   peel h with maxFee beforePartial hMax
   exact ⟨maxFee, _, feeFromCheckedAdd hAvail, feeTransfer_of_success h⟩
@@ -467,8 +459,7 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
   peel h with accounts parsed hParse
   rcases accounts with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩
   dsimp only at h
-  skipStep h -- number of accounts
-  skipStep h -- mode
+  skipSteps h 2
   passCheck h with hMode
   skipSteps h 6 -- requested quantity … liquidator destination differs from vault
   readByte h
@@ -484,13 +475,11 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
   passCheck h with hOpen
   peel h with shortfall settled hSettle -- settle victim
   readWords h 4
-  skipStep h -- market pointer array allocation
-  skipStep h -- market pointer array initialization
+  skipSteps h 2
   rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩ <;>
     (first
      | passCheck h with hCount
-       skipStep h
-       skipStep h
+       skipSteps h 2
      | skip) <;>
     (rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩ <;> try skipStep h)
   all_goals
@@ -565,8 +554,7 @@ private theorem claimStores_of_success {dex mkt pfl i : Ptr} {pay posPnl : UInt6
   rcases ifRun h with ⟨hPay, h⟩ | ⟨hNoPay, h⟩
   · peel h with residual afterDebit hDebit
     have hLe := ((subU64At_ok_iff _ _ _ _ _ _ _).mp hDebit).1
-    skipStep h
-    skipStep h
+    skipSteps h 2
     peel h with capital mid hCredit
     exact ⟨hLe, recoverTail mid h⟩
   · have hZero : pay.toNat = 0 := Nat.eq_zero_of_not_pos fun hz => hNoPay (UInt64.lt_iff_toNat_lt.mpr hz)
@@ -867,10 +855,8 @@ theorem settleMatcherOffersLoop_spec {dex taker lp ctx : Ptr} {i : UInt64} {s po
     rcases ifRun h with ⟨hk, h⟩ | ⟨hk, h⟩
     · readWord h
       readWords h 4
-      readByte h
-      readByte h
-      readWord h
-      readWord h
+      readBytes h 2
+      readWords h 2
       peel h with quote quotePost hQuote
       rcases quote with ⟨price, qty⟩
       dsimp only at h
@@ -926,18 +912,15 @@ theorem handleTradeWithMatcher_spec {input : Ptr} {s post : SvmState}
   dsimp only at h
   skipSteps h 14 -- first market cursor … zero matcher context probe
   passCheck h with hBound
-  skipStep h -- LP context key
-  skipStep h -- executable flag
+  skipSteps h 2
   passCheck h with hExec
   skipSteps h 3 -- external program; context owner; context size
   passCheck h with hSize
   readWord h -- previous sequence
-  skipStep h -- clock
-  skipStep h -- market array
+  skipSteps h 2
   peel h with request reqState hReq
   peel h with context contextState hContext -- context buffer
-  skipStep h -- request tag
-  skipStep h -- request count
+  skipSteps h 2
   readWord h -- LP capital
   skipSteps h 10 -- request capital … context slot
   peel h with extra afterMarkets hOffers

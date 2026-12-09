@@ -5,6 +5,7 @@ import LeanSVM.Verify.FrameAuto
 import LeanSVM.Verify.PeelFrameAuto
 import LeanSVM.Verify.WireAuto
 import LeanSVM.Verify.MathAuto
+import LeanSVM.Verify.SymExec
 import Percolator.Core.SimpleOps
 import LeanSVM.Verify.TypedCpiExt
 /-!
@@ -14,7 +15,7 @@ Op 16 includes committed readback when positive PnL remains and the dust sweep i
 Conservation uses natural-number sums to exclude word overflow.
 -/
 namespace Percolator.Verify.TypedSimpleSpecs
-open LeanSVM LeanSVM.Verify LeanSVM.Math
+open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.SymExec
 open LeanSVM.Verify.MathAuto (mulDiv64_lift checkedAdd64_lift)
 open PeelFrameAuto WireAuto.CpiBufAuto
 open Percolator.TypedAccounts Percolator.Core.SimpleOps
@@ -107,26 +108,30 @@ theorem handleStartWindDown_spec {c metas signers ix p t} (bounds : AgaveTxBound
   obtain ⟨rfl, b, rfl, rfl, rfl⟩ := StartWindDownAccs.unpack_sound bounds unpack
   getField run via Market.get_status_ok_iff
   obtain ⟨active, run⟩ := bind_require_ok run
-  step run into _, _, getSlot
+  step run into _, w, getSlot
   obtain ⟨rfl, hClock, _⟩ := clock b.tx getSlot
-  getFields run via Market.get_lastOracleSlot_ok_iff, Market.get_maxStaleness_ok_iff
-  obtain ⟨stale, run⟩ := bind_require_ok run
+  svm_symexec run
+  have hset : Market.set_status (b.tx.dataPtr 0) STATUS_WINDDOWN w = .ok () t := by
+    rw [hw₁]
+    rfl
+  obtain ⟨after, writes⟩ := Market.read_after_set_status _ _ _ _ b.mkt_spanValid hset
+  have frame := hClock.stack_then (fieldFrame b.tx (b.allNonDup ⟨0, by decide⟩) b.mkt_some
+    b.mkt_size b.mkt_spanValid (dirty := [0]) (by decide) (by decide) writes)
   have readPre := Market.readBytes_eq_read_pre b.tx (b.allNonDup ⟨0, by decide⟩)
     (by simp only [size_of_some b.tx b.mkt_some, b.mkt_size, Nat.le_refl])
-  have readClock : Market.read _ _ = Market.read b.tx.sPre (b.tx.dataPtr 0) :=
+  have readClock : Market.read w (b.tx.dataPtr 0) = Market.read b.tx.sPre (b.tx.dataPtr 0) :=
     stackOnly_preserves_readStruct (svm_codec Market) hClock b.mkt_spanValid
-  obtain ⟨after, writes⟩ := Market.read_after_set_status _ _ _ _ b.mkt_spanValid run
-  have frame := hClock.stack_then
-    (fieldFrame b.tx (b.allNonDup ⟨0, by decide⟩) b.mkt_some b.mkt_size b.mkt_spanValid
-      (dirty := [0]) (by decide) (by decide) writes)
+  rw [accountEq b.tx b.mkt_some] at readPre
   obtain ⟨a, ha, hOwn, hSz, _, readPost⟩ := Market.readBytes_commitTx b.tx rfl frame
     (b.allNonDup ⟨0, by decide⟩) b.mkt_some (by simp only [b.mkt_size, Nat.le_refl]) b.mkt_writable
-  rw [accountEq b.tx b.mkt_some] at readPre
-  have clk := readClock
-  change Market.read _ (AccountView.dataPtr (b.tx.slotPtr 0)) = _ at clk
-  rw [clk, ← readPre] at stale
+  have hstale : (if b.tx.sPre.slot ≥ (Market.read b.tx.sPre (b.tx.dataPtr 0)).lastOracleSlot then
+      b.tx.sPre.slot - (Market.read b.tx.sPre (b.tx.dataPtr 0)).lastOracleSlot else 0) >
+      (Market.read b.tx.sPre (b.tx.dataPtr 0)).maxStaleness := by
+    rw [← readClock]
+    exact hreq
+  rw [← readPre] at hstale
   change ((Market.read b.tx.sPre (b.tx.dataPtr 0)).status == STATUS_ACTIVE) = true at active
-  exact ⟨b, by simpa only [← readPre, beq_iff_eq] using active, of_decide_eq_true stale,
+  exact ⟨b, by simpa only [← readPre, beq_iff_eq] using active, hstale,
     ⟨a, ha, hOwn.trans b.mkt_owner, hSz.trans (b.mkt_size.trans (congrArg UInt64.toNat market_offsets_rfl.1.symm)),
       readPost.trans (after.trans (by rw [readClock, ← readPre]))⟩, fun key hne hNew => b.commit_untouched rfl frame
       (fun i he hm => hne (he.symm.trans (congrArg b.tx.key (Fin.ext (List.mem_singleton.mp hm))))) hNew⟩
@@ -582,46 +587,6 @@ private theorem committedLamports {c metas sg ix p k} (b : TxSlotBundle c metas 
   have h := commitTx_writable_at_slot c metas sg t writable
     (Nat.lt_of_lt_of_le i.isLt b.hLen) rfl (b.hNonDup i nd)
   exact ⟨_, h, rfl⟩
-private theorem flatPres (base idx : UInt64) {s t : SvmState}
-    (h : Percolator.Core.Kernels.checkAllLegsFlatLoop base idx s = .ok () t) : t = s := by
-  suffices aux : ∀ n i, (MAX_LEGS - i).toNat = n →
-      Percolator.Core.Kernels.checkAllLegsFlatLoop base i s = .ok () t → t = s from
-    aux (MAX_LEGS - idx).toNat idx rfl h
-  intro n
-  induction n with
-  | zero =>
-    intro i hn h
-    unfold Percolator.Core.Kernels.checkAllLegsFlatLoop at h
-    split at h
-    · exact ((pure_ok_iff _ _ _ _).mp h).2
-    · rename_i hlt
-      have hltN : i.toNat < MAX_LEGS.toNat := Nat.lt_of_not_ge (fun hc => hlt (UInt64.le_iff_toNat_le.mpr hc))
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt hltN))] at hn
-      omega
-  | succ k ih =>
-    intro i hn h
-    unfold Percolator.Core.Kernels.checkAllLegsFlatLoop at h
-    split at h
-    · exact ((pure_ok_iff _ _ _ _).mp h).2
-    · rename_i hlt
-      dsimp only at h
-      getField h via Leg.get_active_ok_iff
-      getField h via Leg.get_side_ok_iff
-      obtain ⟨_, h⟩ := bind_require_ok h
-      refine ih (i + 1) ?_ h
-      have hltN : i.toNat < MAX_LEGS.toNat := Nat.lt_of_not_ge (fun hc => hlt (UInt64.le_iff_toNat_le.mpr hc))
-      have hmax : MAX_LEGS.toNat = 8 := rfl
-      have hadd : (i + 1).toNat = i.toNat + 1 := by
-        rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-      have hle : i + 1 ≤ MAX_LEGS := UInt64.le_iff_toNat_le.mpr (by
-        rw [hadd, hmax]
-        omega)
-      have hlei : i ≤ MAX_LEGS := UInt64.le_iff_toNat_le.mpr (by
-        rw [hmax]
-        omega)
-      rw [UInt64.toNat_sub_of_le MAX_LEGS i hlei] at hn
-      rw [UInt64.toNat_sub_of_le MAX_LEGS (i + 1) hle, hadd]
-      omega
 private theorem closeTail {c metas sg ix p k} (b : TxSlotBundle c metas sg ix p k)
     {i j : Fin k} (ni : b.nonDup i = true) (nj : b.nonDup j = true) (hne : i ≠ j)
     (wi : metaIsWritable metas (b.key i) = true) (wj : metaIsWritable metas (b.key j) = true)
@@ -636,44 +601,37 @@ private theorem closeTail {c metas sg ix p k} (b : TxSlotBundle c metas sg ix p 
     ∃ src dst, (commitTx c metas sg t).accts (b.key i) = some src ∧
       (commitTx c metas sg t).accts (b.key j) = some dst ∧ src.lamports = 0 ∧
       dst.lamports.toNat = (b.acct i).lamports.toNat + (b.acct j).lamports.toNat := by
-  step run into ⟨⟩, s0, zero
-  step run into ⟨⟩, s1, magic
-  have ⟨w0, _, _, _, _, _, _, _, _⟩ := zeroInit_all_zero_fields _ _ hv halign zero
-  obtain ⟨_, w1⟩ := storeU32_at_spec hv (by exact fit) magic
-  have frame : MemStackOr b.sPre s1 (b.inDirtyDataSlots [i.val]) := ((zeroWords_memStackOr_span hv (by
+  svm_symexec run
+  have hmagic : PortfolioHeader.set_magic (b.dataPtr i.val) MAGIC_CLOSED s₁ = .ok () s₂ := by
+    rw [hs₂]
+    rfl
+  obtain ⟨_, w1⟩ := storeU32_at_spec hv (by exact fit) hmagic
+  have frame : MemStackOr b.sPre s₂ (b.inDirtyDataSlots [i.val]) := ((zeroWords_memStackOr_span hv (by
       rw [show (0 : UInt64).toNat = 0 from rfl, UInt64.toNat_shiftRight]
       simp
-      omega) zero).trans_same (fieldWithin hv (by exact fit) w1)).weaken
+      omega) hzero).trans_same (fieldWithin hv (by exact fit) w1)).weaken
       (fun _ hx => slotDirty b ni (by simp) hsize hx)
   have readLam {n : Fin k} (nd : b.nonDup n = true) :
-      s1.readU64 (b.slotPtr n.val + ABI.accLamportsOffset) = (b.acct n).lamports :=
+      s₂.readU64 (b.slotPtr n.val + ABI.accLamportsOffset) = (b.acct n).lamports :=
     ((b.hdr_unchanged_of_inDirtyDataSlots frame nd).readU64 (headerSpan b nd) (by decide)).symm.trans
       (b.slot_info nd).2.2.2.2.2.1
-  step run into x, xNext, srcRead
-  change rawLoadU64 (b.slotPtr i.val + ABI.accLamportsOffset) s1 = .ok x _ at srcRead
-  obtain ⟨xEq, xState⟩ := (rawLoadU64_ok_iff _ _ _ _).mp srcRead
-  subst x
-  subst xNext
-  step run into y, yNext, dstRead
-  change rawLoadU64 (b.slotPtr j.val + ABI.accLamportsOffset) s1 = .ok y _ at dstRead
-  obtain ⟨yEq, yState⟩ := (rawLoadU64_ok_iff _ _ _ _).mp dstRead
-  subst y
-  subst yNext
-  step run into _, sAdd, addFunds
-  obtain ⟨sum, _, addState⟩ := checkedAdd64_lift addFunds
-  subst sAdd
-  step run into ⟨⟩, s2, destWrite
-  obtain ⟨srcZero, sourceFrame⟩ := lamportsSlot b ni run
-  obtain ⟨dstSum, _⟩ := lamportsSlot b nj destWrite
-  have disj : spansDisjoint (b.slotPtr i.val + ABI.accLamportsOffset) 8
+  have hdisj : spansDisjoint (b.slotPtr i.val + ABI.accLamportsOffset) 8
       (b.slotPtr j.val + ABI.accLamportsOffset) 8 := by svm_disj
-  have dstSame : t.readU64 (b.slotPtr j.val + ABI.accLamportsOffset) =
-      s2.readU64 (b.slotPtr j.val + ABI.accLamportsOffset) := by
+  have hsrcW : AccountView.setLamports (b.slotPtr i.val) 0 s₃ = .ok () t := by
+    rw [hs₄]
+    rfl
+  obtain ⟨_, sourceFrame⟩ := lamportsSlot b ni hsrcW
+  have hdst : t.readU64 (b.slotPtr j.val + ABI.accLamportsOffset) =
+      s₃.readU64 (b.slotPtr j.val + ABI.accLamportsOffset) := by
     svm_frame
   obtain ⟨src, hsrc, hsl⟩ := committedLamports b ni wi t
-  obtain ⟨dst, hdst, hdl⟩ := committedLamports b nj wj t
-  refine ⟨src, dst, hsrc, hdst, hsl.trans srcZero, ?_⟩
-  rw [hdl, dstSame, dstSum, sum, readLam ni, readLam nj, Nat.add_comm]
+  obtain ⟨dst, hdst2, hdl⟩ := committedLamports b nj wj t
+  refine ⟨src, dst, hsrc, hdst2, hsl.trans ?_, ?_⟩
+  · rw [hs₄]
+    simp
+  · rw [hdl, hdst, hs₃]
+    simp only [readU64_writeU64_same']
+    rw [MathAuto.toNat_add_eq hadd, readLam ni, readLam nj, Nat.add_comm]
 private theorem peelPflToTail {base : Ptr} {s t : SvmState} {tail : UInt64 → SolanaM Unit} (run : (do
       SolanaM.require ((← PortfolioHeader.get_capital base) == 0 && (← PortfolioHeader.get_totalLockedMm base) == 0 &&
         (← PortfolioHeader.get_totalMm base) == 0 && (← PortfolioHeader.get_totalIm base) == 0) PErr.nonzeroState
@@ -684,7 +642,7 @@ private theorem peelPflToTail {base : Ptr} {s t : SvmState} {tail : UInt64 → S
     PortfolioHeader.get_totalMm_ok_iff, PortfolioHeader.get_totalIm_ok_iff
   obtain ⟨_, run⟩ := bind_require_ok run
   step run into ⟨⟩, u, fl
-  have hu := flatPres base 0 fl
+  have hu := (Percolator.Core.Kernels.Specs.checkAllLegsFlatLoop_spec base 0 _ _ fl).1
   subst u
   exact bind_pure_ok run
 private theorem peelMktToTail {base : Ptr} {s t : SvmState} {tail : UInt64 → SolanaM Unit} (run : (do

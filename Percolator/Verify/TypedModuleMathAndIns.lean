@@ -835,21 +835,32 @@ theorem compiled_gain_rounding {a b d q : UInt64} {s s' : SvmState}
     (floorMulDiv_mul_le _ _ _ hd)
 
 /-- The actual resolved-claim handler computes a floor and checks that the
-    cash payout is covered by the realized pool immediately before payment. -/
+    cash payout is covered by the realized pool immediately before payment.
+    The slot index, the zero-basis check and the whole post-payment store chain
+    (`posPnl := 0`, slot free, dust sweep) are pinned to the same accounts and end
+    in the handler's own post-state `s'`, so the claim cannot be met by an
+    unrelated cursor or by a fabricated empty pool. -/
 theorem compiled_resolved_claim_le_realized_pool {input : Ptr} {s s' : SvmState}
     (h : Core.TradeAndLiqOps.handleClaimResolved input s = .ok () s') :
     ∃ (dex market portfolio : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
-      (parsed checked beforePay : SvmState) (i pay : UInt64),
+      (parsed checked beforePay beforeZero afterZero afterFree : SvmState) (i pay : UInt64),
       Core.TradeAndLiqOps.DexMarketPortfolioAccs.unpack input s = .ok (dex, market, portfolio, slice, pid) parsed ∧
+      i.toNat < 8 ∧
       (Market.read checked (AccountView.dataPtr market)).status = STATUS_RESOLVED ∧
       (TypedTradeAndLiqSpecs.legAt checked (AccountView.dataPtr portfolio) i).side = SIDE_FLAT ∧
+      (TypedTradeAndLiqSpecs.legAt checked (AccountView.dataPtr portfolio) i).rawBasis = 0 ∧
       (8 ≤ checked.stackSp.toNat → pay.toNat =
         TypedTradeAndLiqSpecs.resolvedPayout (Market.read checked (AccountView.dataPtr market))
           (TypedTradeAndLiqSpecs.legAt checked (AccountView.dataPtr portfolio) i)) ∧
-      pay.toNat ≤ (Market.read beforePay (AccountView.dataPtr market)).realizedPool.toNat := by
-  obtain ⟨dex, market, portfolio, slice, pid, parsed, checked, i, hUnpack, _, hRes, hSide, _,
-    pay, beforePay, _, _, _, hFloor, hBound, _⟩ := TypedTradeAndLiqSpecs.handleClaimResolved_spec h
-  exact ⟨dex, market, portfolio, slice, pid, parsed, checked, beforePay, i, pay, hUnpack, hRes, hSide, hFloor, hBound⟩
+      pay.toNat ≤ (Market.read beforePay (AccountView.dataPtr market)).realizedPool.toNat ∧
+      Leg.set_posPnl (Core.Kernels.legPtrAt (AccountView.dataPtr portfolio) i) 0 beforeZero = .ok () afterZero ∧
+      Core.Kernels.freeLegIfEmpty (AccountView.dataPtr portfolio) i afterZero = .ok () afterFree ∧
+      Core.Kernels.sweepResolvedDust (AccountView.dataPtr dex) (AccountView.dataPtr market) afterFree = .ok () s' := by
+  obtain ⟨dex, market, portfolio, slice, pid, parsed, checked, i, hUnpack, hI, hRes, hSide, hBasis,
+    pay, beforePay, beforeZero, afterZero, afterFree, hFloor, hBound, hSet, hFree, hDust⟩ :=
+    TypedTradeAndLiqSpecs.handleClaimResolved_spec h
+  exact ⟨dex, market, portfolio, slice, pid, parsed, checked, beforePay, beforeZero, afterZero, afterFree,
+    i, pay, hUnpack, hI, hRes, hSide, hBasis, hFloor, hBound, hSet, hFree, hDust⟩
 
 /-- Splitting losses and gains across legs preserves the zero-sum bound,
     including the dust created independently at each leg. -/

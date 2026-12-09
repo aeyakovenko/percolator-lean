@@ -349,6 +349,43 @@ theorem virtBidsCapped_in_bounds (Q r : Nat) (hQ : 1 ≤ Q) (hr : 1 ≤ r) :
   have hmax : 1 ≤ MAX_VIRT_BIDS.toNat := by decide
   exact ⟨Nat.le_min.mpr ⟨hmax, hceil⟩, Nat.min_le_left _ _⟩
 
+/-- Pure max pot keeping `ceil(pot * r / 10^6) ≤ MAX_VIRT_BIDS`: `floor(MAX_VIRT_BIDS * 10^6 / r)`. -/
+def epochPotCappedNat (totalPot r : Nat) : Nat :=
+  min totalPot ((MAX_VIRT_BIDS.toNat * 1_000_000) / r)
+
+/-- Excess of an over-cap pot, rolled into `rolloverQuote` instead of locking `StartEpoch`. -/
+def excessRolloverNat (totalPot r : Nat) : Nat := totalPot - epochPotCappedNat totalPot r
+
+/-- Quote conservation: `epochPot + excessRoll = totalPot` (nothing created or destroyed). -/
+theorem epochPot_plus_excess_eq_totalPot (Q r : Nat) :
+    epochPotCappedNat Q r + excessRolloverNat Q r = Q := by
+  unfold excessRolloverNat epochPotCappedNat
+  have := Nat.min_le_left Q ((MAX_VIRT_BIDS.toNat * 1_000_000) / r)
+  omega
+
+/-- **Zero permanent lock:** for `Q ≥ 1`, `1 ≤ r ≤ MAX_RATE_E6`, the capped epoch pot always yields
+    `1 ≤ ceil(epochPot * r / 10^6) ≤ MAX_VIRT_BIDS`, so `StartEpoch` can never reject on over-cap. -/
+theorem epochPot_virtBids_in_bounds (Q r : Nat) (hQ : 1 ≤ Q) (hr : 1 ≤ r)
+    (hrm : r ≤ MAX_RATE_E6.toNat) :
+    1 ≤ (epochPotCappedNat Q r * r + 1_000_000 - 1) / 1_000_000 ∧
+    (epochPotCappedNat Q r * r + 1_000_000 - 1) / 1_000_000 ≤ MAX_VIRT_BIDS.toNat := by
+  unfold epochPotCappedNat
+  have hM : MAX_VIRT_BIDS.toNat = 4611686018427387903 := by decide
+  have hR : MAX_RATE_E6.toNat = 1_000_000_000_000 := by decide
+  rw [hM] at *
+  rw [hR] at hrm
+  have hd : 1 ≤ (4611686018427387903 * 1_000_000) / r :=
+    (Nat.le_div_iff_mul_le (by omega)).mpr (by omega)
+  have hE1 : 1 ≤ min Q ((4611686018427387903 * 1_000_000) / r) := Nat.le_min.mpr ⟨hQ, hd⟩
+  have hE2 : min Q ((4611686018427387903 * 1_000_000) / r) * r ≤ 4611686018427387903 * 1_000_000 :=
+    Nat.le_trans (Nat.mul_le_mul_right r (Nat.min_le_right _ _)) (Nat.div_mul_le_self _ _)
+  have hE3 : 1 ≤ min Q ((4611686018427387903 * 1_000_000) / r) * r := Nat.mul_le_mul hE1 hr
+  generalize min Q ((4611686018427387903 * 1_000_000) / r) * r = x at hE2 hE3
+  refine ⟨(Nat.le_div_iff_mul_le (by decide)).mpr (by omega), ?_⟩
+  have : (x + 1_000_000 - 1) / 1_000_000 < 4611686018427387903 + 1 :=
+    (Nat.div_lt_iff_lt_mul (by decide)).mpr (by omega)
+  omega
+
 /-! ### Runtime Helpers & Outlined CPIs -/
 
 /-- Overflow-free `ceil(totalPot * resRate / POS_SCALE)`, REJECTED (`PErr.invalidParams`) if `> MAX_VIRT_BIDS`; never overflows `UInt64`
@@ -427,13 +464,30 @@ def NATIVE_MINT_W1 : UInt64 := 0x35C01846637F68FB
 def NATIVE_MINT_W2 : UInt64 := 0x553BEB1ADC39C4DA
 def NATIVE_MINT_W3 : UInt64 := 0x0100000000F0A098
 
+/-- Token-2022 native mint `9pan9bMn5HatX4EJdBwg9VgCa7Uz5HL8N1m5D3NdXejP` (LE u64 words). -/
+def NATIVE_MINT_2022_W0 : UInt64 := 0xB8E65FDE9FFC0D83
+def NATIVE_MINT_2022_W1 : UInt64 := 0x8A1EE976A4047CAA
+def NATIVE_MINT_2022_W2 : UInt64 := 0x19FA90AD4A26BBC6
+def NATIVE_MINT_2022_W3 : UInt64 := 0x5E5B3E5CD849DFC9
+
+/-- Max pot with `ceil(pot * resRate / POS_SCALE) ≤ MAX_VIRT_BIDS`, i.e. exact
+    `floor(MAX_VIRT_BIDS * POS_SCALE / resRate)` (saturating at `u64::MAX`); never fails/overflows. -/
+def maxEpochPotU64 (resRate : UInt64) : SolanaM UInt64 := do
+  if resRate == 0 then return 0xFFFFFFFFFFFFFFFF
+  let q := MAX_VIRT_BIDS / resRate
+  if q > 0xFFFFFFFFFFFFFFFF / POS_SCALE then return 0xFFFFFFFFFFFFFFFF
+  let frac ← mulDiv64 (MAX_VIRT_BIDS % resRate) POS_SCALE resRate
+  checkedAdd64 (q * POS_SCALE) frac
+
 def isNativeMint (mint : AccountView) : SolanaM Bool := do
   let kp := AccountView.keyPtr mint
   let w0 ← loadU64 kp 0
   let w1 ← loadU64 kp 8
   let w2 ← loadU64 kp 16
   let w3 ← loadU64 kp 24
-  return (w0 == NATIVE_MINT_W0 && w1 == NATIVE_MINT_W1 && w2 == NATIVE_MINT_W2 && w3 == NATIVE_MINT_W3)
+  return ((w0 == NATIVE_MINT_W0 && w1 == NATIVE_MINT_W1 && w2 == NATIVE_MINT_W2 && w3 == NATIVE_MINT_W3) ||
+    (w0 == NATIVE_MINT_2022_W0 && w1 == NATIVE_MINT_2022_W1 &&
+     w2 == NATIVE_MINT_2022_W2 && w3 == NATIVE_MINT_2022_W3))
 
 def checkInitializedTokAcc (tokAcc tokProg mint ownerKeyPtr : AccountView) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr tokAcc) (AccountView.keyPtr tokProg)) RErr.vaultMismatch
@@ -765,10 +819,14 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   let roll ← loadU64 cData RewOff.rolloverQuote
   let totalPot ← checkedAdd64 roll pulled
   let minBatch ← loadU64 cData RewOff.minBatchQuote
-  SolanaM.require (totalPot >= minBatch) RErr.belowMinBatch
-
   let resRate ← loadU64 cData RewOff.reserveRateE6
-  let virtBids ← computeVirtBidsU64 totalPot resRate
+  -- Over-cap pots NEVER lock: only the portion that keeps `virtBids <= MAX_VIRT_BIDS` goes into
+  -- this epoch; the excess rolls over (`epochPot + excessRoll = totalPot`, exact conservation).
+  let maxPot ← maxEpochPotU64 resRate
+  let epochPot : UInt64 := if totalPot <= maxPot then totalPot else maxPot
+  let excessRoll : UInt64 := totalPot - epochPot
+  SolanaM.require (epochPot >= minBatch) RErr.belowMinBatch
+  let virtBids ← computeVirtBidsU64 epochPot resRate
   let epSlots ← loadU64 cData RewOff.epochSlots
   let curSlot ← getSlot
   let endSlot ← checkedAdd64 curSlot epSlots
@@ -781,7 +839,7 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   storeU8  eData EpochOff.settled 0
   pubkeyCopy (eData + EpochOff.cfg) (AccountView.keyPtr cfg)
   storeU64 eData EpochOff.epochId newId
-  storeU64 eData EpochOff.quotePot totalPot
+  storeU64 eData EpochOff.quotePot epochPot
   storeU64 eData EpochOff.virtBids virtBids
   storeU64 eData EpochOff.startSlot curSlot
   storeU64 eData EpochOff.endSlot endSlot
@@ -789,9 +847,9 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   -- Update `RewardCfg` active epoch pointer & conservation buckets
   pubkeyCopy (cData + RewOff.activeEpochAcc) (AccountView.keyPtr epochAcc)
   storeU64 cData RewOff.activeEpochId newId
-  storeU64 cData RewOff.activeQuote totalPot
-  storeU64 cData RewOff.rolloverQuote 0
-  log64 EVT_EPOCH_START newId totalPot virtBids endSlot
+  storeU64 cData RewOff.activeQuote epochPot
+  storeU64 cData RewOff.rolloverQuote excessRoll
+  log64 EVT_EPOCH_START newId epochPot virtBids endSlot
 
 /-- Op 2 (`SubmitBid`): Permissionless, IRREVOCABLE, UNLIMITED AMM-style bid into the active epoch!
     O(1) per bid. Measures exact `targetEscrow` balance delta (immune to Token-2022 TransferFee!).
