@@ -28,6 +28,25 @@ local macro "passCheck " h:ident " with " hc:ident : tactic =>
 local macro "skipSteps " h:ident n:num : tactic => `(tactic| iterate $n skipStep $h)
 local macro "readWords " h:ident n:num : tactic => `(tactic| iterate $n readWord $h)
 local macro "readBytes " h:ident n:num : tactic => `(tactic| iterate $n readByte $h)
+set_option hygiene false in
+local macro "pureAuto" : tactic => `(tactic| repeat first
+      | (with_reducible refine PureM.bind ?_ (fun _ => ?_))
+      | (with_reducible apply PureM.ite <;> intro _)
+      | (with_reducible exact PureM.loadU8 _ _) | (with_reducible exact PureM.loadU16 _ _)
+      | (with_reducible exact PureM.loadU32 _ _) | (with_reducible exact PureM.loadU64 _ _)
+      | (with_reducible exact PureM.rawLoadU8 _) | (with_reducible exact PureM.rawLoadU32 _)
+      | (with_reducible exact PureM.rawLoadU64 _)
+      | (with_reducible exact PureM.require _ _) | (with_reducible exact PureM.requireKeyEq _ _ _)
+      | (with_reducible exact PureM.requireKeyNe _ _ _)
+      | (with_reducible exact PureM.requireNonDup _ _) | (with_reducible exact PureM.requireWritable _ _)
+      | (with_reducible exact PureM.requireSigner _ _)
+      | (with_reducible exact PureM.pubkeyEq _ _) | (with_reducible exact PureM.dataLen _)
+      | (with_reducible exact PureM.readDataU32 _ _)
+      | (with_reducible exact PureM.checkedAdd64 _ _) | (with_reducible exact PureM.checkTokenProg _)
+      | (with_reducible exact PureM.nextCursor _)
+      | (with_reducible exact PureM.fail _) | (with_reducible exact PureM.pure _)
+      | exact PureM.loadU8 _ _ | exact PureM.loadU16 _ _ | exact PureM.loadU32 _ _ | exact PureM.loadU64 _ _
+      | exact PureM.requireNonDup _ _ | exact PureM.requireSigner _ _ | exact PureM.requireWritable _ _)
 theorem ifRun {α : Type} {p : Prop} [Decidable p] {a b : SolanaM α}
     {s t : SvmState} {v : α} (h : (if p then a else b) s = .ok v t) : (p ∧ a s = .ok v t) ∨ (¬ p ∧ b s = .ok v t) := by
   by_cases hp : p
@@ -439,6 +458,33 @@ private theorem liquidation_after_fresh {dex mkt victim liqTok mint vault tokPro
   readWord h
   peel h with maxFee beforePartial hMax
   exact ⟨maxFee, _, feeFromCheckedAdd hAvail, feeTransfer_of_success h⟩
+private theorem pureTokenCheckHere (a : AccountView) :
+    PureM (Percolator.Core.Kernels.checkTokenProg a) := by
+  unfold Percolator.Core.Kernels.checkTokenProg
+  exact PureM.bind (PureM.loadU64 _ _) fun _ =>
+    PureM.bind (PureM.require _ _) fun _ => PureM.bind (PureM.loadU64 _ _) fun _ =>
+    PureM.bind (PureM.require _ _) fun _ => PureM.bind (PureM.loadU64 _ _) fun _ =>
+    PureM.bind (PureM.require _ _) fun _ => PureM.bind (PureM.loadU64 _ _) fun _ => PureM.require _ _
+private theorem findLeg_readOnly {f mid i found : UInt64} {s t : SvmState}
+    (h : findLegLoop f mid i s = .ok found t) : t = s := by
+  rw [findLegLoop] at h
+  by_cases hi : i ≥ MAX_LEGS
+  · rw [dite_eq_left hi] at h
+    exact ((pure_ok_iff _ _ _ _).mp h).2
+  · rw [dite_eq_right hi] at h
+    have hi8 : i.toNat < 8 := Nat.lt_of_not_ge fun hh => hi (UInt64.le_iff_toNat_le.mpr hh)
+    readByte h
+    rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+    · readWord h
+      rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+      · exact ((pure_ok_iff _ _ _ _).mp h).2
+      · exact findLeg_readOnly h
+    · exact findLeg_readOnly h
+termination_by 8 - i.toNat
+decreasing_by
+  all_goals
+    rw [nextIndex hi8]
+    omega
 /-- The liquidation reaches the unconditional freshness check in both modes.
 Each active non-flat leg is checked before either fee charging or position
 takeover. Flat claim slots are outside the loop's freshness requirement. -/
@@ -454,22 +500,94 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     ∃ (i : UInt64) (settled : SvmState) (maxFee fee : UInt64), fee.toNat = liquidationFee maxFee.toNat
     (PortfolioHeader.read settled (AccountView.dataPtr victim)).capital.toNat
     (legAt settled (AccountView.dataPtr victim) i).lockedMm.toNat ∧
-    LiquidationFeeTransfer dex liqTok mint vault tokProg fee := by
+    LiquidationFeeTransfer dex liqTok mint vault tokProg fee ∧
+    ∃ (mode : UInt8) (shortfall : UInt64) (clockPost : SvmState),
+      Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
+      settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt)
+        (AccountView.dataPtr victim) i slot (mode == 0) clockPost = .ok shortfall settled := by
   unfold handleLiquidate at h
   peel h with accounts parsed hParse
   rcases accounts with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩
   dsimp only at h
-  skipSteps h 2
+  peel h with n nSt hN
+  have hnEq : nSt = parsed := PureM.eq_state (PureM.numAccounts _) hN
+  subst nSt
+  peel h with mode mSt hModeLoad
+  have hmEq : mSt = parsed := by
+    refine PureM.eq_state ?_ hModeLoad
+    unfold Percolator.Core.Kernels.loadOptU8
+    pureAuto
+  subst mSt
   passCheck h with hMode
-  skipSteps h 6 -- requested quantity … liquidator destination differs from vault
-  readByte h
+  peel h with reqQty qSt hQ
+  have hqEq : qSt = parsed := by
+    refine PureM.eq_state ?_ hQ
+    unfold Percolator.Core.Kernels.loadOptU64
+    pureAuto
+  subst qSt
+  peel h with ⟨⟩ cSt hC
+  have hcEq : cSt = parsed := by
+    refine PureM.eq_state ?_ hC
+    show PureM (do
+      AccountView.requireWritable dex
+      AccountView.requireWritable mkt
+      AccountView.requireWritable victim
+      checkOwnedMagic dex pid Dex.size MAGIC_DEX PErr.invalidMagic
+      checkOwnedMagic mkt pid Market.size MAGIC_MARKET PErr.invalidMagic
+      checkOwnedMagic victim pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic)
+    exact PureM.bind (PureM.requireWritable _ _) fun _ =>
+      PureM.bind (PureM.requireWritable _ _) fun _ =>
+      PureM.bind (PureM.requireWritable _ _) fun _ =>
+      PureM.bind (PeelFrameAuto.pureM_checkOwnedMagic _ _ _ _ _) fun _ =>
+      PureM.bind (PeelFrameAuto.pureM_checkOwnedMagic _ _ _ _ _) fun _ =>
+        PeelFrameAuto.pureM_checkOwnedMagic _ _ _ _ _
+  subst cSt
+  peel h with ⟨⟩ rSt hR1
+  have hr1 := ((Market.require_dex_ok_iff _ _ _ _ _).mp hR1).2
+  subst rSt
+  peel h with ⟨⟩ rSt2 hR2
+  have hr2 := ((PortfolioHeader.require_dex_ok_iff _ _ _ _ _).mp hR2).2
+  subst rSt2
+  peel h with ⟨⟩ vSt hV
+  have hvEq : vSt = parsed := by
+    refine PureM.eq_state ?_ hV
+    show PureM (do
+      AccountView.requireNonDup tokProg PErr.aliasedAccounts
+      AccountView.requireNonDup mint PErr.aliasedAccounts
+      AccountView.requireNonDup vault PErr.aliasedAccounts
+      Percolator.Core.Kernels.checkTokenProg tokProg
+      requireKeyEq (AccountView.keyPtr mint) (Dex.ptr_quoteMint dex.dataPtr) PErr.mintMismatch
+      requireKeyEq (AccountView.keyPtr vault) (Dex.ptr_vaultPda dex.dataPtr) PErr.vaultMismatch)
+    exact PureM.bind (PureM.requireNonDup _ _) fun _ =>
+      PureM.bind (PureM.requireNonDup _ _) fun _ =>
+      PureM.bind (PureM.requireNonDup _ _) fun _ =>
+      PureM.bind (pureTokenCheckHere _) fun _ =>
+      PureM.bind (PureM.requireKeyEq _ _ _) fun _ =>
+        PureM.requireKeyEq _ _ _
+  subst vSt
+  peel h with ⟨⟩ knSt hKn
+  have hknEq : knSt = parsed := PureM.eq_state (PureM.requireKeyNe _ _ _) hKn
+  subst knSt
+  peel h with status sSt hStatus
+  obtain ⟨_, hstEq⟩ := (Market.get_status_ok_iff _ _ _ _).mp hStatus
+  subst sSt
   passCheck h with hActive
   peel h with slot afterClock hClock
-  skipStep h -- oracle freshness
+  peel h with ⟨⟩ orSt hOr
+  have hOrEq : orSt = afterClock := by
+    refine PureM.eq_state ?_ hOr
+    unfold checkOracleFresh
+    exact PureM.bind (PureM.loadU64 _ _) fun _ =>
+      PureM.bind (PureM.loadU64 _ _) fun _ => PureM.require _ _
+  subst orSt
   readWord h -- market id
   peel h with i located hLocate -- find victim's leg
+  have hLocEq : located = afterClock := findLeg_readOnly hLocate
+  subst located
   passCheck h with hIndex
-  skipStep h -- leg market key
+  peel h with ⟨⟩ mkSt hMk
+  have hm := ((Leg.require_market_ok_iff _ _ _ _ _).mp hMk).2
+  subst mkSt
   readByte h
   readWord h
   passCheck h with hOpen
@@ -494,29 +612,7 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     · intro layout room
       exact checkAllLegsFreshLoop_snapshot layout room hFresh
     · obtain ⟨maxFee, fee, hFee, hTransfer⟩ := liquidation_after_fresh h
-      exact ⟨i, settled, maxFee, fee, hFee, hTransfer⟩
-private theorem findLeg_readOnly {f mid i found : UInt64} {s t : SvmState}
-    (h : findLegLoop f mid i s = .ok found t) : t = s := by
-  rw [findLegLoop] at h
-  by_cases hi : i ≥ MAX_LEGS
-  · rw [dite_eq_left hi] at h
-    exact ((pure_ok_iff _ _ _ _).mp h).2
-  · rw [dite_eq_right hi] at h
-    have hi8 : i.toNat < 8 := Nat.lt_of_not_ge fun hh => hi (UInt64.le_iff_toNat_le.mpr hh)
-    readByte h
-    rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-    · readWord h
-      rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-      · exact ((pure_ok_iff _ _ _ _).mp h).2
-      · exact findLeg_readOnly h
-    · exact findLeg_readOnly h
-termination_by 8 - i.toNat
-decreasing_by
-  all_goals
-    rw [nextIndex hi8]
-    omega
-/-- The pro-rata formula used for a resolved market, including the zero
-denominator convention. -/
+      exact ⟨i, settled, maxFee, fee, hFee, hTransfer, mode, shortfall, afterClock, hClock, hSettle⟩
 def resolvedPayout (market : Market) (leg : Leg) : Nat :=
   leg.posPnl.toNat * market.resolvedNum.toNat / market.resolvedDen.toNat
 private theorem claimStores_of_success {dex mkt pfl i : Ptr} {pay posPnl : UInt64} {s post : SvmState} (h : (do
@@ -571,7 +667,12 @@ theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleCl
     pay.toNat ≤ (Market.read beforePay (AccountView.dataPtr mkt)).realizedPool.toNat ∧
     Leg.set_posPnl (legPtrAt (AccountView.dataPtr pfl) i) 0 beforeZero = .ok () afterZero ∧
     freeLegIfEmpty (AccountView.dataPtr pfl) i afterZero = .ok () afterFree ∧
-    sweepResolvedDust (AccountView.dataPtr dex) (AccountView.dataPtr mkt) afterFree = .ok () post := by
+    sweepResolvedDust (AccountView.dataPtr dex) (AccountView.dataPtr mkt) afterFree = .ok () post ∧
+    (if (Market.read checked (AccountView.dataPtr mkt)).resolvedDen == 0 ||
+        (legAt checked (AccountView.dataPtr pfl) i).posPnl == 0 then pure 0
+      else mulDiv64 (legAt checked (AccountView.dataPtr pfl) i).posPnl
+        (Market.read checked (AccountView.dataPtr mkt)).resolvedNum
+        (Market.read checked (AccountView.dataPtr mkt)).resolvedDen) checked = .ok pay beforePay := by
   unfold handleClaimResolved at h
   peel h with accounts parsed hParse
   rcases accounts with ⟨dex, mkt, pfl, slice, pid⟩
@@ -596,7 +697,7 @@ theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleCl
   readWords h 3
   obtain ⟨pay, beforePay, hPay, h⟩ := KernelSpecs.do_if_val_jp_ok h
   obtain ⟨hLe, beforeZero, afterZero, afterFree, hSet, hFree, hDust⟩ := claimStores_of_success h
-  refine ⟨pay, beforePay, beforeZero, afterZero, afterFree, ?_, hLe, hSet, hFree, hDust⟩
+  refine ⟨pay, beforePay, beforeZero, afterZero, afterFree, ?_, hLe, hSet, hFree, hDust, hPay⟩
   intro room
   split at hPay
   · rename_i hZero

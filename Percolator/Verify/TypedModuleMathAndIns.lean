@@ -860,7 +860,7 @@ theorem compiled_resolved_claim_le_realized_pool {input : Ptr} {s s' : SvmState}
     pay, beforePay, beforeZero, afterZero, afterFree, hFloor, hBound, hSet, hFree, hDust⟩ :=
     TypedTradeAndLiqSpecs.handleClaimResolved_spec h
   exact ⟨dex, market, portfolio, slice, pid, parsed, checked, beforePay, beforeZero, afterZero, afterFree,
-    i, pay, hUnpack, hI, hRes, hSide, hBasis, hFloor, hBound, hSet, hFree, hDust⟩
+    i, pay, hUnpack, hI, hRes, hSide, hBasis, hFloor, hBound, hSet, hFree, hDust.1⟩
 
 /-- Splitting losses and gains across legs preserves the zero-sum bound,
     including the dust created independently at each leg. -/

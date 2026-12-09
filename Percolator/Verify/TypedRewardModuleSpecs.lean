@@ -114,24 +114,6 @@ private theorem accMem_writeU8 (s : SvmState) (a : UInt64) (v : UInt8) (x : UInt
   apply mem_writeU8_outside
   exact stack_span_disjoint_account (by simpa [h1] using ha) hx
 
-private theorem stepU64 {origin : UInt64 → UInt8} {s0 t : SvmState} {a v : UInt64}
-    (hmem : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → s0.mem x = origin x)
-    (hst : t = s0.writeU64 a v) (ha : a.toNat + 8 ≤ STACK_MEM_HI.toNat) :
-    ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → t.mem x = origin x := by
-  intro x hx; rw [hst, accMem_writeU64 s0 a v x ha hx, hmem x hx]
-
-private theorem stepU32 {origin : UInt64 → UInt8} {s0 t : SvmState} {a : UInt64} {v : UInt32}
-    (hmem : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → s0.mem x = origin x)
-    (hst : t = s0.writeU32 a v) (ha : a.toNat + 4 ≤ STACK_MEM_HI.toNat) :
-    ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → t.mem x = origin x := by
-  intro x hx; rw [hst, accMem_writeU32 s0 a v x ha hx, hmem x hx]
-
-private theorem stepU8 {origin : UInt64 → UInt8} {s0 t : SvmState} {a : UInt64} {v : UInt8}
-    (hmem : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → s0.mem x = origin x)
-    (hst : t = s0.writeU8 a v) (ha : a.toNat + 1 ≤ STACK_MEM_HI.toNat) :
-    ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → t.mem x = origin x := by
-  intro x hx; rw [hst, accMem_writeU8 s0 a v x ha hx, hmem x hx]
-
 private theorem cOff (c o : UInt64) (h : c.toNat + 400 < 2 ^ 64) (ho : o.toNat ≤ 400) :
     (c + o).toNat = c.toNat + o.toNat :=
   u64_add_toNat_noWrap (by omega)
@@ -168,27 +150,6 @@ private theorem u8_keeps_u32 (s : SvmState) (b r : UInt64) (v : UInt8)
   apply readU32_eq_of_memEqRange hr
   intro x hx
   exact mem_writeU8_outside s b x v (not_inSpan_of_spansDisjoint hd hx)
-
-private theorem u8_keeps_pk (s : SvmState) (b r : UInt64) (v : UInt8)
-    (hr : r.toNat + 32 ≤ 2 ^ 64) (hd : spansDisjoint b 1 r 32) :
-    readPubkey (s.writeU8 b v) r = readPubkey s r := by
-  apply readPubkey_eq_of_memEqRange hr
-  intro x hx
-  exact mem_writeU8_outside s b x v (not_inSpan_of_spansDisjoint hd hx)
-
-private theorem u32_keeps_u8 (s : SvmState) (a r : UInt64) (v : UInt32)
-    (ha : a.toNat + 4 ≤ 2 ^ 64) (hd : spansDisjoint a 4 r 1) :
-    (s.writeU32 a v).readU8 r = s.readU8 r := by
-  apply readU8_eq_of_memEqRange
-  intro x hx
-  exact mem_writeU32_outside s a x v ha (not_inSpan_of_spansDisjoint hd hx)
-
-private theorem u32_keeps_pk (s : SvmState) (a r : UInt64) (v : UInt32)
-    (hr : r.toNat + 32 ≤ 2 ^ 64) (ha : a.toNat + 4 ≤ 2 ^ 64) (hd : spansDisjoint a 4 r 32) :
-    readPubkey (s.writeU32 a v) r = readPubkey s r := by
-  apply readPubkey_eq_of_memEqRange hr
-  intro x hx
-  exact mem_writeU32_outside s a x v ha (not_inSpan_of_spansDisjoint hd hx)
 
 private theorem pk_keeps_u32 (s : SvmState) (a r : UInt64) (v : Pubkey)
     (ha : a.toNat + 32 ≤ 2 ^ 64) (hr : r.toNat + 4 ≤ 2 ^ 64) (hd : spansDisjoint a 32 r 4) :
@@ -389,15 +350,6 @@ private theorem u8_keeps_u8 (s : SvmState) (a b : UInt64) (v : UInt8) (hne : a.t
     (s.writeU8 a v).readU8 b = s.readU8 b := by
   have hb : b ≠ a := by intro h; exact hne (by rw [h])
   exact readU8_writeU8_ne s a b v hb
-
-private theorem u64_hi (s : SvmState) (a v c : UInt64)
-    (ha : a.toNat + 8 ≤ c.toNat + 352) (hn : a.toNat + 8 ≤ 2 ^ 64)
-    (hz : ∀ x, c.toNat + 352 ≤ x.toNat → x.toNat < c.toNat + 400 → s.mem x = 0) :
-    ∀ x, c.toNat + 352 ≤ x.toNat → x.toNat < c.toNat + 400 → (s.writeU64 a v).mem x = 0 := by
-  intro x hx1 hx2
-  have h8 : (8 : UInt64).toNat = 8 := by decide
-  rw [mem_writeU64_outside_span s a x v hn (by intro hin; unfold inSpan at hin; rw [h8] at hin; omega)]
-  exact hz x hx1 hx2
 
 private theorem ext_u8 {origin : UInt64 → UInt8} (s : SvmState) (c a : UInt64) (v : UInt8)
     (ha1 : c.toNat ≤ a.toNat) (ha2 : a.toNat + 1 ≤ c.toNat + 400)
@@ -1141,7 +1093,8 @@ abbrev InitStamp (s s' : SvmState) (cfg dex mkt percProg rewAuthPda quoteMint : 
    s'.readU64 (AccountView.dataPtr cfg + RewOff.totalTargetBurned) = 0)
 
 private theorem from_mint
-    (cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow targetTokProg : AccountView)
+    (cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg
+    targetMint targetEscrow targetTokProg : AccountView)
     (n : UInt64) (progId : Ptr) (ix : LeanSVM.ByteSlice) (s s' : SvmState)
     (hSp : 144 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : (do
@@ -1158,10 +1111,12 @@ private theorem from_mint
         checkTokenProg quoteTokProg
         if tProgDup == ABI.nonDupMarker then
           checkTokenOr2022Prog effTargetTokProg
-        SolanaM.require (← pubkeyEq (AccountView.ownerPtr quoteMint) (AccountView.keyPtr quoteTokProg)) RErr.mintMismatch
+        SolanaM.require (← pubkeyEq (AccountView.ownerPtr quoteMint) (AccountView.keyPtr quoteTokProg))
+            RErr.mintMismatch
         SolanaM.require ((← AccountView.dataLen quoteMint) == 82) Err.invalidAccountData
         let quoteDec ← loadU8 (AccountView.dataPtr quoteMint) 44
-        SolanaM.require (← pubkeyEq (AccountView.ownerPtr effTargetMint) (AccountView.keyPtr effTargetTokProg)) RErr.mintMismatch
+        SolanaM.require (← pubkeyEq (AccountView.ownerPtr effTargetMint) (AccountView.keyPtr effTargetTokProg))
+            RErr.mintMismatch
         let targetMintLen ← AccountView.dataLen effTargetMint
         SolanaM.require (targetMintLen >= 82) Err.invalidAccountData
         if targetMintLen > 82 then
@@ -1185,7 +1140,8 @@ private theorem from_mint
         checkInitializedTokAcc targetEscrow effTargetTokProg effTargetMint rewAuthPda
         SolanaM.require ((← loadU64 (AccountView.dataPtr quoteVault) 64) == 0) RErr.vaultMismatch
         SolanaM.require ((← loadU64 (AccountView.dataPtr targetEscrow) 64) == 0) RErr.vaultMismatch
-        SolanaM.require (!(← pubkeyEq (AccountView.keyPtr quoteVault) (AccountView.keyPtr targetEscrow))) PErr.aliasedAccounts
+        SolanaM.require (!(← pubkeyEq (AccountView.keyPtr quoteVault) (AccountView.keyPtr targetEscrow)))
+            PErr.aliasedAccounts
         let bump              ← loadU8  ix.ptr 1
         let burnMode          ← loadU8  ix.ptr 2
         let epochSlots        ← loadU64 ix.ptr 4
@@ -1219,8 +1175,10 @@ private theorem from_mint
           let burnSinkTok ← AccountView.nextCursor targetTokProg
           RewardModule.requireNonDup burnSinkTok
           checkInitializedTokAcc burnSinkTok effTargetTokProg effTargetMint rewAuthPda
-          SolanaM.require (!(← pubkeyEq (AccountView.keyPtr burnSinkTok) (AccountView.keyPtr targetEscrow))) PErr.aliasedAccounts
-          SolanaM.require (!(← pubkeyEq (AccountView.keyPtr burnSinkTok) (AccountView.keyPtr quoteVault))) PErr.aliasedAccounts
+          SolanaM.require (!(← pubkeyEq (AccountView.keyPtr burnSinkTok) (AccountView.keyPtr targetEscrow)))
+              PErr.aliasedAccounts
+          SolanaM.require (!(← pubkeyEq (AccountView.keyPtr burnSinkTok) (AccountView.keyPtr quoteVault)))
+              PErr.aliasedAccounts
           pubkeyCopy (cData + RewOff.burnSinkTok) (AccountView.keyPtr burnSinkTok)
         storeU64 cData RewOff.epochSlots epochSlots
         storeU64 cData RewOff.minBatchQuote minBatchQuote

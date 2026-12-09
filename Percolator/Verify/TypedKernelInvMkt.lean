@@ -18,21 +18,20 @@ open Percolator Percolator.Core.Kernels Percolator.Core.Kernels.Specs
 open Percolator.Verify.TypedChainComposition (MktGlobalInv DexBucketsConserved mktFrozenFields)
 
 theorem u64_eq_zero_of_toNat {x : UInt64} (h : x.toNat = 0) : x = 0 := UInt64.toNat_inj.mp h
+
 private theorem u64_sub_add {a b x : UInt64} (hle : x.toNat ≤ a.toNat) (had : b.toNat + x.toNat < 2 ^ 64) :
     (a - x).toNat + (b + x).toNat = a.toNat + b.toNat := by
   rw [toNat_sub_eq hle, toNat_add_eq had]
   omega
 
-/-! ### 1. `deriveAdlU64` & `creditMarketFromLoser` -/
-theorem deriveAdlU64_le_one {oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
-    (h : deriveAdlU64 oi raw s = .ok r s') : r ≤ ADL_ONE :=
-  UInt64.le_iff_toNat_le.mpr (c_adl_one ▸ (deriveAdlU64_spec hSp h).2.1)
+/-! ### 1. `creditMarketFromLoser`, `realizeFrontedPnl`, `realizeWinnerPnl` -/
 theorem credit_mkt_inv {M : Market} {capDeb : UInt64} (hI : MktGlobalInv M) :
     MktGlobalInv { M with insFronted := M.insFronted - minU capDeb M.insFronted,
                           insurance := M.insurance + minU capDeb M.insFronted,
                           cumRepaid := M.cumRepaid + minU capDeb M.insFronted,
                           realizedPool := M.realizedPool + (capDeb - minU capDeb M.insFronted) } :=
   credit_mkt_inv_spec hI
+
 theorem creditMarketFromLoser_preserves_mktInv {d m p lp : Ptr} (f : Frame d m p lp) (capDeb : UInt64)
     (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
@@ -53,12 +52,13 @@ theorem creditMarketFromLoser_preserves_mktInv {d m p lp : Ptr} (f : Frame d m p
   dsimp only at hsum ⊢
   omega
 
-/-! ### 2. `realizeFrontedPnl` / `realizeWinnerPnl` -/
 def KeepsInv (D : Dex) (M : Market) (D' : Dex) (M' : Market) : Prop :=
   MktGlobalInv M' ∧ mktFrozenFields M' = mktFrozenFields M ∧ D'.quoteMint = D.quoteMint ∧
     D'.vaultPda = D.vaultPda ∧ D'.vaultBalance = D.vaultBalance ∧ DexBucketsConserved D'
+
 theorem KeepsInv.refl {D : Dex} {M : Market} (hI : MktGlobalInv M) (hC : DexBucketsConserved D) :
     KeepsInv D M D M := ⟨hI, rfl, rfl, rfl, rfl, hC⟩
+
 private theorem keeps_of_rel {D D' : Dex} {M M' : Market} (hI : MktGlobalInv M) (hC : DexBucketsConserved D)
     (hm : MktRel D D' M M') (hv : D'.vaultBalance = D.vaultBalance) (hb : bucketSum D' = bucketSum D) :
     KeepsInv D M D' M' := by
@@ -67,15 +67,7 @@ private theorem keeps_of_rel {D D' : Dex} {M M' : Market} (hI : MktGlobalInv M) 
   unfold bucketSum at hb
   rw [hv]
   omega
-theorem fronted_mkt_inv {M : Market} {pos rPool totPnl availIns : UInt64} (hI : MktGlobalInv M)
-    (hRP : rPool = M.realizedPool) (hAv : M.maxFrontBps = 0 → availIns = 0)
-    (hg : totPnl.toNat ≤ rPool.toNat + availIns.toNat ∧ pos.toNat ≤ totPnl.toNat) :
-    MktGlobalInv { M with realizedPool := M.realizedPool - minU pos rPool,
-                          insurance := M.insurance - (pos - minU pos rPool),
-                          insFronted := M.insFronted + (pos - minU pos rPool),
-                          cumFronted := M.cumFronted + (pos - minU pos rPool),
-                          totalPosPnl := M.totalPosPnl - pos } :=
-  fronted_mkt_inv_s hI hRP hAv hg
+
 theorem realizeFrontedPnl_preserves_mktInv {d m p lp : Ptr} (f : Frame d m p lp)
     (posPnl rPool totPnl availIns ret : UInt64) (s s' : SvmState)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
@@ -87,23 +79,8 @@ theorem realizeFrontedPnl_preserves_mktInv {d m p lp : Ptr} (f : Frame d m p lp)
   obtain ⟨_, ⟨_, rfl, _⟩ | ⟨_, hg1, hg2, D', M', H', c, rfl, rfl, _, _, _, hb, hv, _⟩⟩ :=
     realizeFrontedPnl_spec f posPnl rPool totPnl availIns ret s s' hD hM hH hL h
   · exact ⟨D, M, H, ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩, KeepsInv.refl hI hC⟩
-  · exact ⟨_, _, _, c, keeps_of_rel hI hC ⟨fun _ => fronted_mkt_inv hI hRP hAv ⟨hg1, hg2⟩, rfl, rfl, rfl⟩ hv hb⟩
-theorem winner_direct_mkt_inv {M : Market} {pos : UInt64} (hI : MktGlobalInv M)
-    (hpR : pos.toNat ≤ M.realizedPool.toNat) :
-    MktGlobalInv { M with realizedPool := M.realizedPool - pos, totalPosPnl := M.totalPosPnl - pos } :=
-  winner_direct_mkt_inv_s hI hpR
-theorem frontedFinish_inv {s s1 s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) (pos ret avail : UInt64)
-    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D M H L)
-    (hI : MktGlobalInv M) (hC : DexBucketsConserved D) (hAv : M.maxFrontBps = 0 → avail = 0)
-    (h : realizeFrontedPnl d m p pos M.realizedPool M.totalPosPnl avail s1 = .ok ret s') :
-    (ret = pos ∧ Ctx s s' d m p lp D M H L ∧ KeepsInv D M D M) ∨
-    (ret = 0 ∧ ∃ D' M' H', Ctx s s' d m p lp D' M' H' L ∧ KeepsInv D M D' M') := by
-  obtain ⟨_, ⟨hr0, rfl, _⟩ | ⟨hr0, _⟩⟩ :=
-    realizeFrontedPnl_spec f pos M.realizedPool M.totalPosPnl avail ret s1 s' c.rd c.rm c.rh c.rl h
-  · exact Or.inl ⟨hr0, c, KeepsInv.refl hI hC⟩
-  · obtain ⟨D', M', H', c', hk⟩ :=
-      realizeFrontedPnl_preserves_mktInv f pos _ _ avail ret s1 s' c.rd c.rm c.rh c.rl hI hC rfl hAv h
-    exact Or.inr ⟨hr0, D', M', H', c.trans c', hk⟩
+  · exact ⟨_, _, _, c, keeps_of_rel hI hC ⟨fun _ => fronted_mkt_inv_s hI hRP hAv ⟨hg1, hg2⟩, rfl, rfl, rfl⟩ hv hb⟩
+
 theorem realizeWinnerPnl_preserves_mktInv {d m p lp : Ptr} (f : Frame d m p lp) (posPnl ret : UInt64)
     (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
@@ -113,80 +90,38 @@ theorem realizeWinnerPnl_preserves_mktInv {d m p lp : Ptr} (f : Frame d m p lp) 
   have hwo := realizeWinnerPnl_spec f posPnl ret s s' hD hM hH hL hSp h
   obtain ⟨D', M', H', c, -, hb, hv, -, hmRel⟩ :=
     winner_norm_rel hwo fun hr hm0 => hM ▸ realizeWinnerPnl_mf0 h hr (hM ▸ hm0)
-  exact ⟨D', M', H', c, keeps_of_rel hI hC hmRel hv hb,
-    hwo.elim (fun h1 => Or.inl h1.1) (fun h2 => Or.inr h2.1)⟩
+  exact ⟨D', M', H', c, keeps_of_rel hI hC hmRel hv hb, hwo.elim (fun h1 => Or.inl h1.1) (fun h2 => Or.inr h2.1)⟩
+
 theorem sr_of_sp {s s' : SvmState} {n : Nat} (h : StackRoom s n) (e : s'.stackSp = s.stackSp) :
     StackRoom s' n := by
   unfold StackRoom at *
   rwa [e]
 
-/-! ### 3. `closeSingleLegSide` -/
-private def sOi (l : Bool) : UInt64 := if l then Market.oiLongOff else Market.oiShortOff
-private def sRaw (l : Bool) : UInt64 := if l then Market.rawBasisLongOff else Market.rawBasisShortOff
-private def sAdl (l : Bool) : UInt64 := if l then Market.adlLongOff else Market.adlShortOff
-private def sGetOi (l : Bool) (M : Market) : UInt64 := if l then M.oiLong else M.oiShort
-private def sGetRaw (l : Bool) (M : Market) : UInt64 := if l then M.rawBasisLong else M.rawBasisShort
-private def sUpdOi (l : Bool) (M : Market) (v : UInt64) : Market :=
-  if l then { M with oiLong := v } else { M with oiShort := v }
-private def sUpdRaw (l : Bool) (M : Market) (v : UInt64) : Market :=
-  if l then { M with rawBasisLong := v } else { M with rawBasisShort := v }
-private def sUpdAdl (l : Bool) (M : Market) (v : UInt64) : Market :=
-  if l then { M with adlLong := v } else { M with adlShort := v }
-private theorem sRdOi (l : Bool) (m : Ptr) (s : SvmState) :
-    s.readU64 (m + sOi l) = sGetOi l (Market.read s m) := by cases l <;> rfl
-private theorem sRdRaw (l : Bool) (m : Ptr) (s : SvmState) :
-    s.readU64 (m + sRaw l) = sGetRaw l (Market.read s m) := by cases l <;> rfl
-private theorem sSet_wM {s0 s s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) {D : Dex} {M M' : Market}
-    {H : PortfolioHeader} {L : Leg} {sp : FieldSpan} (c : Ctx s0 s d m p lp D M H L)
-    (hs : Market.read s' m = M' ∧ StructMemWrites m [sp] s s')
-    (h1 : sp.off.toNat + sp.size.toNat ≤ Market.size.toNat := by decide) (h2 : sp ∈ Market.fieldSpans := by decide) :
-    Ctx s0 s' d m p lp D M' H L := c.wM f h1 h2 hs.1 hs.2
-private theorem sSetOi {s0 s s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (l : Bool) (v : UInt64) (c : Ctx s0 s d m p lp D M H L)
-    (h : storeU64 m (sOi l) v s = .ok () s') : Ctx s0 s' d m p lp D (sUpdOi l M v) H L := by
-  cases l
-  · exact c.rm ▸ sSet_wM f c (Market.read_after_set_oiShort _ _ _ _ f.vm h)
-  · exact c.rm ▸ sSet_wM f c (Market.read_after_set_oiLong _ _ _ _ f.vm h)
-private theorem sSetRaw {s0 s s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (l : Bool) (v : UInt64) (c : Ctx s0 s d m p lp D M H L)
-    (h : storeU64 m (sRaw l) v s = .ok () s') : Ctx s0 s' d m p lp D (sUpdRaw l M v) H L := by
-  cases l
-  · exact c.rm ▸ sSet_wM f c (Market.read_after_set_rawBasisShort _ _ _ _ f.vm h)
-  · exact c.rm ▸ sSet_wM f c (Market.read_after_set_rawBasisLong _ _ _ _ f.vm h)
-private theorem sSetAdl {s0 s s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (l : Bool) (v : UInt64) (c : Ctx s0 s d m p lp D M H L)
-    (h : storeU64 m (sAdl l) v s = .ok () s') : Ctx s0 s' d m p lp D (sUpdAdl l M v) H L := by
-  cases l
-  · exact c.rm ▸ sSet_wM f c (Market.read_after_set_adlShort _ _ _ _ f.vm h)
-  · exact c.rm ▸ sSet_wM f c (Market.read_after_set_adlLong _ _ _ _ f.vm h)
-private theorem sAdlInv (l : Bool) {M : Market} (v : UInt64) (hv : v ≤ ADL_ONE) (h : MktGlobalInv M) :
-    MktGlobalInv (sUpdAdl l M v) ∧ mktFrozenFields (sUpdAdl l M v) = mktFrozenFields M := by
-  cases l
-  · exact ⟨⟨h.1, hv, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩, rfl⟩
-  · exact ⟨⟨hv, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩, rfl⟩
-private theorem sInv (l : Bool) {M : Market} (a b c : UInt64) (hc : c ≤ ADL_ONE) (h : MktGlobalInv M) :
-    MktGlobalInv (sUpdAdl l (sUpdRaw l (sUpdOi l M a) b) c) ∧
-    mktFrozenFields (sUpdAdl l (sUpdRaw l (sUpdOi l M a) b) c) = mktFrozenFields M := by
-  cases l
-  · exact ⟨⟨h.1, hc, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩, rfl⟩
-  · exact ⟨⟨hc, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2⟩, rfl⟩
-private theorem close_tail_gen (l : Bool) {d m p lp : Ptr} (f : Frame d m p lp) {s0 s1 s' : SvmState}
-    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s0 s1 d m p lp D M H L)
-    (hSp : StackRoom s1 8) (hI : MktGlobalInv M) (oiRed r' : UInt64)
-    (h : (do let oi' ← checkedSub64 (sGetOi l M) oiRed; storeU64 m (sOi l) oi'; storeU64 m (sRaw l) r'
-             let a ← deriveAdlU64 oi' r'; storeU64 m (sAdl l) a : SolanaM Unit) s1 = .ok () s') :
-    ∃ M', Ctx s0 s' d m p lp D M' H L ∧ MktGlobalInv M' ∧ mktFrozenFields M' = mktFrozenFields M := by
-  bdn oi' _ hks
-  obtain ⟨_, _, _, rfl⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hks
-  bdn _ s2 hk1
-  have c := sSetOi f l oi' c hk1
-  bdn _ s3 hk2
-  have c := sSetRaw f l r' c hk2
+/-! ### 2. `closeSingleLegSide` -/
+def sOi (l : Bool) : UInt64 := if l then Market.oiLongOff else Market.oiShortOff
+def sRaw (l : Bool) : UInt64 := if l then Market.rawBasisLongOff else Market.rawBasisShortOff
+def sAdl (l : Bool) : UInt64 := if l then Market.adlLongOff else Market.adlShortOff
+
+private theorem set_adl_inv (l : Bool) {s0 s s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp)
+    {D : Dex} {M M0 : Market} {H : PortfolioHeader} {L : Leg}
+    (c : Ctx s0 s d m p lp D M H L) (hSp : StackRoom s 8) (hI : MktGlobalInv M)
+    (hFr : mktFrozenFields M = mktFrozenFields M0) (oi' r' : UInt64)
+    (h : (do let a ← deriveAdlU64 oi' r'
+             storeU64 m (sAdl l) a : SolanaM Unit) s = .ok () s') :
+    ∃ M', Ctx s0 s' d m p lp D M' H L ∧ MktGlobalInv M' ∧ mktFrozenFields M' = mktFrozenFields M0 := by
   bdn a _ hkA
-  obtain ⟨_, hA, hst⟩ := deriveAdlU64_spec (sr_of_sp (sr_of_sp hSp (storeU64_sp hk1)) (storeU64_sp hk2)) hkA
-  obtain ⟨hi, hf⟩ := sInv l oi' r' a (UInt64.le_iff_toNat_le.mpr (c_adl_one ▸ hA)) hI
-  exact ⟨_, sSetAdl f l a (c.stackOnly f hst.2.1) h, hi, hf⟩
-private theorem closeSingleLegSide_gen (l : Bool) {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
+  obtain ⟨_, hA, hst⟩ := deriveAdlU64_spec hSp hkA
+  have hA' : a ≤ ADL_ONE := UInt64.le_iff_toNat_le.mpr (c_adl_one ▸ hA)
+  have c := c.stackOnly f hst.2.1
+  cases l <;> unfold sAdl at h
+  · obtain ⟨r, w⟩ := Market.read_after_set_adlShort _ _ _ _ f.vm h
+    rw [c.rm] at r
+    exact ⟨_, c.wM f (by decide) (by decide) r w, ⟨hI.1, hA', hI.2.2⟩, hFr⟩
+  · obtain ⟨r, w⟩ := Market.read_after_set_adlLong _ _ _ _ f.vm h
+    rw [c.rm] at r
+    exact ⟨_, c.wM f (by decide) (by decide) r w, ⟨hA', hI.2.1, hI.2.2⟩, hFr⟩
+
+private theorem close_side_gen (l : Bool) {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (hi : slotIdx.toNat < 8) (rawB : UInt64) (w : Bool) (s s' : SvmState)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
@@ -196,59 +131,91 @@ private theorem closeSingleLegSide_gen (l : Bool) {d m p : Ptr} (pf : PFrame d m
       (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
   have f := pf.leg hi
   have c : Ctx s s d m p (legPtrAt p slotIdx) D M H L := ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩
-  have fin' : (∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ MktGlobalInv M' ∧
-        mktFrozenFields M' = mktFrozenFields M) →
+  have fin {s1 : SvmState} {M1 : Market} (c1 : Ctx s s1 d m p (legPtrAt p slotIdx) D M1 H L)
+      (hSp1 : StackRoom s1 8) (hI1 : MktGlobalInv M1) (hFr : mktFrozenFields M1 = mktFrozenFields M)
+      (oi' r' : UInt64)
+      (h1 : (do let a ← deriveAdlU64 oi' r'
+                storeU64 m (sAdl l) a : SolanaM Unit) s1 = .ok () s') :
       ∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ KeepsInv D M D M' ∧
-        (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) :=
-    fun ⟨M', c2, hg, ha⟩ => ⟨M', c2, ⟨hg, ha, rfl, rfl, rfl, hC⟩, fun hT => by
-      have hs := legSum_upd Leg.lockedMm pf hi c2
-      rw [hL, c2.rl] at hs
-      omega⟩
+        (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
+    obtain ⟨M', c2, hg, ha⟩ := set_adl_inv l f c1 hSp1 hI1 hFr oi' r' h1
+    refine ⟨M', c2, ⟨hg, ha, rfl, rfl, rfl, hC⟩, fun hT => ?_⟩
+    have hs := legSum_upd Leg.lockedMm pf hi c2
+    rw [hL, c2.rl] at hs
+    omega
+  have setRaw {s1 : SvmState} {M1 : Market} (c1 : Ctx s s1 d m p (legPtrAt p slotIdx) D M1 H L) (v : UInt64)
+      {sn : SvmState} (hk : storeU64 m (sRaw l) v s1 = .ok () sn) :
+      ∃ M2, Ctx s sn d m p (legPtrAt p slotIdx) D M2 H L ∧
+        (MktGlobalInv M1 → MktGlobalInv M2) ∧ mktFrozenFields M2 = mktFrozenFields M1 := by
+    cases l <;> unfold sRaw at hk
+    · obtain ⟨r, wR⟩ := Market.read_after_set_rawBasisShort _ _ _ _ f.vm hk
+      rw [c1.rm] at r
+      exact ⟨_, c1.wM f (by decide) (by decide) r wR, id, rfl⟩
+    · obtain ⟨r, wR⟩ := Market.read_after_set_rawBasisLong _ _ _ _ f.vm hk
+      rw [c1.rm] at r
+      exact ⟨_, c1.wM f (by decide) (by decide) r wR, id, rfl⟩
+  have setOi {s1 : SvmState} {M1 : Market} (c1 : Ctx s s1 d m p (legPtrAt p slotIdx) D M1 H L) (v : UInt64)
+      {sn : SvmState} (hk : storeU64 m (sOi l) v s1 = .ok () sn) :
+      ∃ M2, Ctx s sn d m p (legPtrAt p slotIdx) D M2 H L ∧
+        (MktGlobalInv M1 → MktGlobalInv M2) ∧ mktFrozenFields M2 = mktFrozenFields M1 := by
+    cases l <;> unfold sOi at hk
+    · obtain ⟨r, wO⟩ := Market.read_after_set_oiShort _ _ _ _ f.vm hk
+      rw [c1.rm] at r
+      exact ⟨_, c1.wM f (by decide) (by decide) r wO, id, rfl⟩
+    · obtain ⟨r, wO⟩ := Market.read_after_set_oiLong _ _ _ _ f.vm hk
+      rw [c1.rm] at r
+      exact ⟨_, c1.wM f (by decide) (by decide) r wO, id, rfl⟩
   unfold closeSingleLegSide at h
-  bdn oi _ hk1
-  obtain ⟨hv1, rfl⟩ := (loadU64_ok_iff _ _ _ _ _).mp hk1
-  rw [sRdOi, hM] at hv1
-  subst hv1
-  bdn rw0 _ hk2
-  obtain ⟨hv2, rfl⟩ := (loadU64_ok_iff _ _ _ _ _).mp hk2
-  rw [sRdRaw, hM] at hv2
-  subst hv2
+  bdn oi s1 hk1
+  obtain ⟨_, hs1⟩ := (loadU64_ok_iff _ _ _ _ _).mp hk1
+  rw [hs1] at h
+  bdn rw0 s2 hk2
+  obtain ⟨_, hs2⟩ := (loadU64_ok_iff _ _ _ _ _).mp hk2
+  rw [hs2] at h
   cases w
   · simp only [Bool.not_false, ↓reduceIte] at h
-    bdn _ _ hkq
-    obtain ⟨_, rfl⟩ := (require_ok_iff _ _ _ _ _).mp hkq
-    bdn r' _ hks
-    obtain ⟨_, _, _, rfl⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hks
-    bdn _ _ hkst
-    have c := sSetRaw f l r' c hkst
-    bdn a _ hkA
-    obtain ⟨_, hA, hst⟩ := deriveAdlU64_spec (sr_of_sp (hSp.mono (by omega)) (storeU64_sp hkst)) hkA
-    obtain ⟨hi', hf'⟩ := sAdlInv l (M := sUpdRaw l M r') a (UInt64.le_iff_toNat_le.mpr (c_adl_one ▸ hA))
-      (by cases l <;> exact hI)
-    exact fin' ⟨_, sSetAdl f l a (c.stackOnly f hst.2.1) h, hi', hf'.trans (by cases l <;> rfl)⟩
+    pure_peel h
+    bdn r' sSr hks
+    obtain ⟨_, _, _, hsr⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hks
+    rw [hsr] at h
+    bdn _ s3 hkr
+    obtain ⟨M2, c2, hi2, hf2⟩ := setRaw c r' hkr
+    exact fin c2 (sr_of_sp (hSp.mono (by omega)) (storeU64_sp hkr)) (hi2 hI) hf2 oi r' h
   · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-    bdn r' _ hks
-    obtain ⟨_, _, _, rfl⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hks
-    by_cases c1 : (sGetOi l M == 0 || sGetRaw l M == 0) = true <;> simp only [c1, Bool.false_eq_true, ↓reduceIte] at h
-    · bdn _ _ hkp
-      obtain ⟨_, rfl⟩ := (pure_ok_iff _ _ _ _).mp hkp
-      exact fin' (close_tail_gen l f c (hSp.mono (by omega)) hI _ r' h)
-    · by_cases c2 : (rawB == sGetRaw l M) = true <;> simp only [c2, Bool.false_eq_true, ↓reduceIte] at h
-      · bdn _ _ hkp
-        obtain ⟨_, rfl⟩ := (pure_ok_iff _ _ _ _).mp hkp
-        exact fin' (close_tail_gen l f c (hSp.mono (by omega)) hI _ r' h)
-      · bdn oiRed _ hkR
-        obtain ⟨_, _, hst⟩ := mulDiv64_step (hSp.mono (by omega)) hkR
-        exact fin' (close_tail_gen l f (c.stackOnly f hst.2.1)
-          (MathSpecs.StackStep.room_after (need := 8) (k := 8) (hSp.mono (by omega)) hst.1) hI _ r' h)
-theorem close_tail_long {d m p lp : Ptr} (f : Frame d m p lp) {s0 s1 s' : SvmState} {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (c : Ctx s0 s1 d m p lp D M H L) (hSp : StackRoom s1 8) (hI : MktGlobalInv M)
-    (oiRed r' : UInt64)
-    (h : (do let oi' ← checkedSub64 M.oiLong oiRed; storeU64 m Market.oiLongOff oi'
-             storeU64 m Market.rawBasisLongOff r'; let a ← deriveAdlU64 oi' r'
-             storeU64 m Market.adlLongOff a : SolanaM Unit) s1 = .ok () s') :
-    ∃ M', Ctx s0 s' d m p lp D M' H L ∧ MktGlobalInv M' ∧ mktFrozenFields M' = mktFrozenFields M :=
-  close_tail_gen true f c hSp hI oiRed r' h
+    bdn r' sSr hks
+    obtain ⟨_, _, _, hsr⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hks
+    rw [hsr] at h
+    have finW {sO} (cO : Ctx s sO d m p (legPtrAt p slotIdx) D M H L) (hRO : StackRoom sO 8) (oiRed : UInt64)
+        (h : (do let oi' ← checkedSub64 oi oiRed
+                 storeU64 m (sOi l) oi'
+                 storeU64 m (sRaw l) r'
+                 let a ← deriveAdlU64 oi' r'
+                 storeU64 m (sAdl l) a : SolanaM Unit) sO = .ok () s') :
+        ∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ KeepsInv D M D M' ∧
+          (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
+      bdn oi' sSs hkS
+      obtain ⟨_, _, _, hsS⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hkS
+      rw [hsS] at h
+      bdn _ s3 hk3
+      obtain ⟨M1, c1, hi1, hf1⟩ := setOi cO oi' hk3
+      bdn _ s4 hkR
+      obtain ⟨M2, c2, hi2, hf2⟩ := setRaw c1 r' hkR
+      exact fin c2 (sr_of_sp (sr_of_sp hRO (storeU64_sp hk3)) (storeU64_sp hkR)) (hi2 (hi1 hI)) (hf2.trans hf1) oi' r' h
+    by_cases c1 : (oi == 0 || rw0 == 0) = true <;> simp only [c1, Bool.false_eq_true, ↓reduceIte] at h
+    · bdn v0 _ hkp
+      obtain ⟨hv, hsp⟩ := (pure_ok_iff _ _ _ _).mp hkp
+      rw [hv, hsp] at h
+      exact finW c (hSp.mono (by omega)) 0 h
+    · by_cases c2 : (rawB == rw0) = true <;> simp only [c2, Bool.false_eq_true, ↓reduceIte] at h
+      · bdn v0 _ hkp
+        obtain ⟨hv, hsp⟩ := (pure_ok_iff _ _ _ _).mp hkp
+        rw [hv, hsp] at h
+        exact finW c (hSp.mono (by omega)) oi h
+      · bdn oiRed sM hkM
+        obtain ⟨_, _, hst⟩ := mulDiv64_step (hSp.mono (by omega)) hkM
+        exact finW (c.stackOnly f hst.2.1)
+          (MathSpecs.StackStep.room_after (need := 8) (k := 8) (hSp.mono (by omega)) hst.1) oiRed h
+
 theorem closeSingleLegSide_long_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (hi : slotIdx.toNat < 8) (rawB : UInt64) (w : Bool) (s s' : SvmState)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M)
@@ -257,15 +224,8 @@ theorem closeSingleLegSide_long_preserves_inv {d m p : Ptr} (pf : PFrame d m p) 
     (h : closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawB w s = .ok () s') :
     ∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ KeepsInv D M D M' ∧
       (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) :=
-  closeSingleLegSide_gen true pf hi rawB w s s' hD hM hH hL hSp hI hC h
-theorem close_tail_short {d m p lp : Ptr} (f : Frame d m p lp) {s0 s1 s' : SvmState} {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (c : Ctx s0 s1 d m p lp D M H L) (hSp : StackRoom s1 8) (hI : MktGlobalInv M)
-    (oiRed r' : UInt64)
-    (h : (do let oi' ← checkedSub64 M.oiShort oiRed; storeU64 m Market.oiShortOff oi'
-             storeU64 m Market.rawBasisShortOff r'; let a ← deriveAdlU64 oi' r'
-             storeU64 m Market.adlShortOff a : SolanaM Unit) s1 = .ok () s') :
-    ∃ M', Ctx s0 s' d m p lp D M' H L ∧ MktGlobalInv M' ∧ mktFrozenFields M' = mktFrozenFields M :=
-  close_tail_gen false f c hSp hI oiRed r' h
+  close_side_gen true pf hi rawB w s s' hD hM hH hL hSp hI hC h
+
 theorem closeSingleLegSide_short_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (hi : slotIdx.toNat < 8) (rawB : UInt64) (w : Bool) (s s' : SvmState)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M)
@@ -274,112 +234,42 @@ theorem closeSingleLegSide_short_preserves_inv {d m p : Ptr} (pf : PFrame d m p)
     (h : closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawB w s = .ok () s') :
     ∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ KeepsInv D M D M' ∧
       (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) :=
-  closeSingleLegSide_gen false pf hi rawB w s s' hD hM hH hL hSp hI hC h
+  close_side_gen false pf hi rawB w s s' hD hM hH hL hSp hI hC h
 
-/-! ### 4. `sweepResolvedDust` -/
+theorem closeSingleLegSide_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
+    (hi : slotIdx.toNat < 8) (sideLong : Bool) (rawB : UInt64) (w : Bool) (s s' : SvmState)
+    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
+    (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
+    (hL : Leg.read s (legPtrAt p slotIdx) = L) (hSp : StackRoom s 16) (hI : MktGlobalInv M)
+    (hC : DexBucketsConserved D)
+    (h : (if sideLong then closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawB w
+          else closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawB w)
+        s = .ok () s') :
+    ∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ KeepsInv D M D M' ∧
+      (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
+  cases sideLong
+  · exact closeSingleLegSide_short_preserves_inv pf hi rawB w s s' hD hM hH hL hSp hI hC h
+  · exact closeSingleLegSide_long_preserves_inv pf hi rawB w s s' hD hM hH hL hSp hI hC h
+
+/-! ### 3. `sweepResolvedDust` -/
 theorem sw_pubkeyIsZero_state {p : Ptr} {r : Bool} {s s' : SvmState} (h : pubkeyIsZero p s = .ok r s') :
     s' = s := PeelFrameAuto.pureM_pubkeyIsZero p s r s' h
+
 theorem sw_KeepsInv_trans {D D1 D2 : Dex} {M M1 M2 : Market} (h1 : KeepsInv D M D1 M1)
     (h2 : KeepsInv D1 M1 D2 M2) : KeepsInv D M D2 M2 :=
   ⟨h2.1, h2.2.1.trans h1.2.1, h2.2.2.1.trans h1.2.2.1, h2.2.2.2.1.trans h1.2.2.2.1,
    h2.2.2.2.2.1.trans h1.2.2.2.2.1, h2.2.2.2.2.2⟩
-def sw_buf (d m : Ptr) (hasInsAuth hasRewRec : Bool) : SolanaM Unit := do
-  if !(!(← pubkeyIsZero (Market.ptr_bufferAuth m))) then
-    let orphanBuf ← Market.get_buffer m
-    if orphanBuf > 0 then
-      if hasRewRec then
-        Market.set_buffer m 0
-        let _ ← Dex.sub_totalBuffer d orphanBuf
-        let _ ← Market.add_rewardAccrued m orphanBuf
-        let _ ← Dex.add_totalRewards d orphanBuf
-      else if hasInsAuth then
-        Market.set_buffer m 0
-        let _ ← Dex.sub_totalBuffer d orphanBuf
-        let _ ← Market.add_insurance m orphanBuf
-        let _ ← Dex.add_totalInsurance d orphanBuf
-private theorem cons_sub_add {a b x : UInt64} (hle : x.toNat ≤ a.toNat) (had : b.toNat + x.toNat < 2 ^ 64) :
-    (a - x).toNat + (b + x).toNat = a.toNat + b.toNat := u64_sub_add hle had
-theorem sw_buf_inv {d m p lp : Ptr} (f : Frame d m p lp) (hi hr : Bool) {s s1 : SvmState}
-    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D M H L)
-    (hI : MktGlobalInv M) (hC : DexBucketsConserved D) {s' : SvmState}
-    (h : sw_buf d m hi hr s1 = .ok () s') : ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := by
-  unfold sw_buf at h
-  ctx_peel h
-  cases v_ <;> simp only [Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-  · fin
-    exact ⟨D, M, c, KeepsInv.refl hI hC⟩
-  · ctx_peel h
-    by_cases hp : M.buffer > 0 <;> simp only [hp, ↓reduceIte] at h
-    · by_cases hrr : hr = true <;> simp only [hrr, Bool.false_eq_true, ↓reduceIte] at h
-      · ctx_peel h
-        fin
-        have := u64_sub_add (by assumption) (by assumption)
-        exact ⟨_, _, c, hI, rfl, rfl, rfl, rfl, by unfold DexBucketsConserved at hC ⊢; dsimp only at *; omega⟩
-      · by_cases hii : hi = true <;> simp only [hii, Bool.false_eq_true, ↓reduceIte] at h
-        · ctx_peel h
-          fin
-          have := u64_sub_add (by assumption) (by assumption)
-          exact ⟨_, _, c, hI, rfl, rfl, rfl, rfl, by unfold DexBucketsConserved at hC ⊢; dsimp only at *; omega⟩
-        · fin
-          exact ⟨D, M, c, KeepsInv.refl hI hC⟩
-    · fin
-      exact ⟨D, M, c, KeepsInv.refl hI hC⟩
-theorem sw_then {d m p lp : Ptr} (f : Frame d m p lp) (hi hr : Bool) {s s1 s' : SvmState}
-    {D0 D1 : Dex} {M0 M1 : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D1 M1 H L)
-    (k : KeepsInv D0 M0 D1 M1) (h : sw_buf d m hi hr s1 = .ok () s') :
-    ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D0 M0 D' M' :=
-  let ⟨D2, M2, c2, k2⟩ := sw_buf_inv f hi hr c k.1 k.2.2.2.2.2 h
-  ⟨D2, M2, c2, sw_KeepsInv_trans k k2⟩
-def sw_tail2 (d m : Ptr) (hi hr : Bool) : SolanaM Unit :=
-  if (!hi && hr) = true then do
-    let orphanIns ← Market.get_insurance m
-    if orphanIns > 0 then do
-      Market.set_insurance m 0
-      let _ ← Dex.sub_totalInsurance d orphanIns
-      let _ ← Market.add_rewardAccrued m orphanIns
-      let _ ← Dex.add_totalRewards d orphanIns
-      sw_buf d m hi hr
-    else sw_buf d m hi hr
-  else sw_buf d m hi hr
-theorem sw_tail2_inv {d m p lp : Ptr} (f : Frame d m p lp) (hi hr : Bool) {s s1 : SvmState}
-    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D M H L)
-    (hI : MktGlobalInv M) (hC : DexBucketsConserved D) {s' : SvmState}
-    (h : sw_tail2 d m hi hr s1 = .ok () s') : ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := by
-  unfold sw_tail2 at h
-  by_cases hc : (!hi && hr) = true <;> simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
-  · ctx_peel h
-    by_cases hp : M.insurance > 0 <;> simp only [hp, ↓reduceIte] at h
-    · ctx_peel h
-      have := u64_sub_add (by assumption) (by assumption)
-      exact sw_then f hi hr c ⟨hI, rfl, rfl, rfl, rfl, by unfold DexBucketsConserved at hC ⊢; dsimp only at *; omega⟩ h
-    · exact sw_then f hi hr c (KeepsInv.refl hI hC) h
-  · exact sw_then f hi hr c (KeepsInv.refl hI hC) h
-theorem sw_front0_inv {M : Market} (hI : MktGlobalInv M) : MktGlobalInv { M with insFronted := 0 } :=
-  ⟨hI.1, hI.2.1, hI.2.2.1, Or.inr rfl, fun _ => rfl, hI.2.2.2.2.2⟩
-def sw_tail (d m : Ptr) (hi hr : Bool) : SolanaM Unit := do
-  if (← Market.get_status m) == STATUS_RESOLVED then
-    Market.set_insFronted m 0
-    sw_tail2 d m hi hr
-theorem sw_tail_inv {d m p lp : Ptr} (f : Frame d m p lp) (hi hr : Bool) {s s1 : SvmState}
-    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D M H L)
-    (hI : MktGlobalInv M) (hC : DexBucketsConserved D) {s' : SvmState}
-    (h : sw_tail d m hi hr s1 = .ok () s') : ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := by
-  unfold sw_tail at h
-  ctx_peel h
-  by_cases hs : (M.status == STATUS_RESOLVED) = true <;> simp only [hs, Bool.false_eq_true, ↓reduceIte] at h
-  · ctx_peel h
-    obtain ⟨D2, M2, c2, k2⟩ := sw_tail2_inv f hi hr c (sw_front0_inv hI) hC h
-    exact ⟨D2, M2, c2, sw_KeepsInv_trans ⟨sw_front0_inv hI, rfl, rfl, rfl, rfl, hC⟩ k2⟩
-  · fin
-    exact ⟨D, M, c, KeepsInv.refl hI hC⟩
-theorem sw_then_tail {d m p lp : Ptr} (f : Frame d m p lp) (hi hr : Bool) {s s1 s' : SvmState}
-    {D0 D1 : Dex} {M0 M1 : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D1 M1 H L)
-    (k : KeepsInv D0 M0 D1 M1) (h : sw_tail d m hi hr s1 = .ok () s') :
-    ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D0 M0 D' M' :=
-  let ⟨D2, M2, c2, k2⟩ := sw_tail_inv f hi hr c k.1 k.2.2.2.2.2 h
-  ⟨D2, M2, c2, sw_KeepsInv_trans k k2⟩
-theorem sw_R0_inv {M : Market} (hI : MktGlobalInv M) : MktGlobalInv { M with realizedPool := 0 } :=
-  ⟨hI.1, hI.2.1, hI.2.2.1, Or.inl rfl, hI.2.2.2.2.1, hI.2.2.2.2.2⟩
+
+private theorem dex_mv {D D' : Dex} {a b x : UInt64} (hC : DexBucketsConserved D)
+    (hVb : D'.vaultBalance = D.vaultBalance) (hle : x.toNat ≤ a.toNat) (had : b.toNat + x.toNat < 2 ^ 64)
+    (hSum : (a - x).toNat + (b + x).toNat = a.toNat + b.toNat → bucketSum D' = bucketSum D) :
+    DexBucketsConserved D' := by
+  have hb := hSum (u64_sub_add hle had)
+  unfold DexBucketsConserved at hC ⊢
+  unfold bucketSum at hb
+  rw [hVb]
+  omega
+
 theorem sweepResolvedDust_preserves_inv {d m p lp : Ptr} (f : Frame d m p lp) (s s' : SvmState)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
@@ -394,64 +284,167 @@ theorem sweepResolvedDust_preserves_inv {d m p lp : Ptr} (f : Frame d m p lp) (s
     bdn b2 _ hk2
     rw [sw_pubkeyIsZero_state hk2] at h
     ctx_peel h
+    have stepBuf (hi hr ba : Bool) {sY DY MY} (c : Ctx s sY d m p lp DY MY H L) (kY : KeepsInv D M DY MY)
+        (h : (if !(!ba) then do
+            let oB ← Market.get_buffer m
+            if oB > 0 then
+              if hr then do
+                Market.set_buffer m 0
+                let _ ← Dex.sub_totalBuffer d oB
+                let _ ← Market.add_rewardAccrued m oB
+                let _ ← Dex.add_totalRewards d oB
+                pure ()
+              else if hi then do
+                Market.set_buffer m 0
+                let _ ← Dex.sub_totalBuffer d oB
+                let _ ← Market.add_insurance m oB
+                let _ ← Dex.add_totalInsurance d oB
+                pure ()
+              else pure ()
+            else pure ()
+          else pure () : SolanaM Unit) sY = .ok () s') :
+        ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := by
+      split at h
+      · ctx_peel h
+        by_cases hp : MY.buffer > 0 <;> simp only [hp, ↓reduceIte] at h
+        · split at h
+          · ctx_peel h
+            fin
+            exact ⟨_, _, c, kY.1, kY.2.1, kY.2.2.1, kY.2.2.2.1, kY.2.2.2.2.1,
+              dex_mv kY.2.2.2.2.2 rfl (by assumption)
+                (by assumption : DY.totalRewards.toNat + MY.buffer.toNat < 2 ^ 64)
+                (fun hsu => by
+                  unfold bucketSum
+                  dsimp only
+                  omega)⟩
+          · split at h
+            · ctx_peel h
+              fin
+              exact ⟨_, _, c, kY.1, kY.2.1, kY.2.2.1, kY.2.2.2.1, kY.2.2.2.2.1,
+                dex_mv kY.2.2.2.2.2 rfl (by assumption)
+                  (by assumption : DY.totalInsurance.toNat + MY.buffer.toNat < 2 ^ 64)
+                  (fun hsu => by
+                    unfold bucketSum
+                    dsimp only
+                    omega)⟩
+            · fin
+              exact ⟨_, _, c, kY⟩
+        · fin
+          exact ⟨_, _, c, kY⟩
+      · fin
+        exact ⟨_, _, c, kY⟩
+    have tailK (hi hr : Bool) {sX DX MX} (c : Ctx s sX d m p lp DX MX H L) (kX : KeepsInv D M DX MX)
+        (h : (if MX.status == STATUS_RESOLVED then do
+            Market.set_insFronted m 0
+            if !hi && hr then do
+              let oI ← Market.get_insurance m
+              if oI > 0 then do
+                Market.set_insurance m 0
+                let _ ← Dex.sub_totalInsurance d oI
+                let _ ← Market.add_rewardAccrued m oI
+                let _ ← Dex.add_totalRewards d oI
+                pure ()
+              else pure ()
+            else pure ()
+            let hasBufAuth := !(← pubkeyIsZero (Market.ptr_bufferAuth m))
+            if !hasBufAuth then do
+              let oB ← Market.get_buffer m
+              if oB > 0 then
+                if hr then do
+                  Market.set_buffer m 0
+                  let _ ← Dex.sub_totalBuffer d oB
+                  let _ ← Market.add_rewardAccrued m oB
+                  let _ ← Dex.add_totalRewards d oB
+                  pure ()
+                else if hi then do
+                  Market.set_buffer m 0
+                  let _ ← Dex.sub_totalBuffer d oB
+                  let _ ← Market.add_insurance m oB
+                  let _ ← Dex.add_totalInsurance d oB
+                  pure ()
+                else pure ()
+              else pure ()
+            else pure ()
+          else pure () : SolanaM Unit) sX = .ok () s') :
+        ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := by
+      by_cases hs : MX.status == STATUS_RESOLVED <;> simp only [hs, ↓reduceIte] at h
+      · ctx_peel h
+        have k0 : KeepsInv D M DX { MX with insFronted := 0 } :=
+          ⟨⟨kX.1.1, kX.1.2.1, kX.1.2.2.1, Or.inr rfl, fun _ => rfl, kX.1.2.2.2.2.2⟩, kX.2⟩
+        by_cases hc : !hi && hr <;> simp only [hc, ↓reduceIte] at h
+        · ctx_peel h
+          by_cases hp : MX.insurance > 0 <;> simp only [hp, ↓reduceIte] at h
+          · ctx_peel h
+            exact stepBuf hi hr _ c ⟨k0.1, k0.2.1, k0.2.2.1, k0.2.2.2.1, k0.2.2.2.2.1,
+              dex_mv k0.2.2.2.2.2 rfl (by assumption)
+                (by assumption : DX.totalRewards.toNat + MX.insurance.toNat < 2 ^ 64)
+                (fun hsu => by
+                  dsimp [bucketSum] at *
+                  omega)⟩ h
+          · bdn ba _ hkA
+            rw [sw_pubkeyIsZero_state hkA] at h
+            exact stepBuf hi hr ba c k0 h
+        · bdn ba _ hkA
+          rw [sw_pubkeyIsZero_state hkA] at h
+          exact stepBuf hi hr ba c k0 h
+      · fin
+        exact ⟨_, _, c, kX⟩
     by_cases hd : M.realizedPool > 0 <;> simp only [hd, ↓reduceIte] at h
     · ctx_peel h
+      have hI1 : MktGlobalInv { M with realizedPool := 0 } :=
+        ⟨hI.1, hI.2.1, hI.2.2.1, Or.inl rfl, hI.2.2.2.2.1, hI.2.2.2.2.2⟩
       have hle : M.realizedPool.toNat ≤ D.totalResidual.toNat := by assumption
-      have hI1 := sw_R0_inv hI
-      have finIns : ∀ {sX : SvmState},
-          Ctx s sX d m p lp { D with totalResidual := D.totalResidual - M.realizedPool }
-            { M with realizedPool := 0 } H L →
-          (do let _ ← Market.add_insurance m M.realizedPool; let _ ← Dex.add_totalInsurance d M.realizedPool
-              sw_tail d m (!b1) (!b2)) sX = .ok () s' →
-          ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := fun cX h => by
-        have c := cX
-        adM Market.read_after_add_insurance
-        adD Dex.read_after_add_totalInsurance
-        have := u64_sub_add hle (by assumption)
-        exact sw_then_tail f (!b1) (!b2) c
-          ⟨hI1, rfl, rfl, rfl, rfl, by unfold DexBucketsConserved at hC ⊢; dsimp only at *; omega⟩ h
-      by_cases h1 : (!b1) = true
-      · rw [ite_eq_left h1] at h
-        exact finIns c h
-      · rw [ite_eq_right h1] at h
-        by_cases h2 : (!b2) = true
-        · rw [ite_eq_left h2] at h
-          adM Market.read_after_add_rewardAccrued
-          adD Dex.read_after_add_totalRewards
-          have := u64_sub_add hle (by assumption)
-          exact sw_then_tail f (!b1) (!b2) c
-            ⟨hI1, rfl, rfl, rfl, rfl, by unfold DexBucketsConserved at hC ⊢; dsimp only at *; omega⟩ h
-        · rw [ite_eq_right h2] at h
-          exact finIns c h
-    · exact sw_tail_inv f (!b1) (!b2) c hI hC h
+      by_cases h1 : (!b1) = true <;> simp only [h1, Bool.false_eq_true, ↓reduceIte] at h
+      · ctx_peel h
+        exact tailK true (!b2) c ⟨hI1, rfl, rfl, rfl, rfl,
+          dex_mv hC rfl hle (by assumption)
+            (fun hsu => by
+              simp only [bucketSum] at *
+              omega)⟩ (by simpa [h1] using h)
+      · by_cases h2 : (!b2) = true <;> simp only [h2, Bool.false_eq_true, ↓reduceIte] at h
+        · ctx_peel h
+          exact tailK false true c ⟨hI1, rfl, rfl, rfl, rfl,
+            dex_mv hC rfl hle (by assumption)
+              (fun hsu => by
+                simp only [bucketSum] at *
+                omega)⟩ (by simpa [h1, h2] using h)
+        · ctx_peel h
+          exact tailK false false c ⟨hI1, rfl, rfl, rfl, rfl,
+            dex_mv hC rfl hle (by assumption)
+              (fun hsu => by
+                simp only [bucketSum] at *
+                omega)⟩ (by simpa [h1, h2] using h)
+    · ctx_peel h
+      exact tailK (!b1) (!b2) c (KeepsInv.refl hI hC) h
   · fin
     exact ⟨D, M, c, KeepsInv.refl hI hC⟩
 
-/-! ### 5. `settleAndRefreshLeg` -/
+theorem sweepResolvedDust_preserves_inv_lock {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
+    (hi : slotIdx.toNat < 8) (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
+    (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
+    (hL : Leg.read s (legPtrAt p slotIdx) = L) (hI : MktGlobalInv M) (hC : DexBucketsConserved D)
+    (h : sweepResolvedDust d m s = .ok () s') :
+    ∃ D' M', Ctx s s' d m p (legPtrAt p slotIdx) D' M' H L ∧ KeepsInv D M D' M' ∧
+      (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
+  obtain ⟨D', M', c2, hk⟩ := sweepResolvedDust_preserves_inv (pf.leg hi) s s' hD hM hH hL hI hC h
+  refine ⟨D', M', c2, hk, fun hT => ?_⟩
+  have hs := legSum_upd Leg.lockedMm pf hi c2
+  rw [hL, c2.rl] at hs
+  omega
+
+/-! ### 4. `settleAndRefreshLeg` -/
 theorem st_keeps_trans {D D1 D2 : Dex} {M M1 M2 : Market} (h1 : KeepsInv D M D1 M1)
     (h2 : KeepsInv D1 M1 D2 M2) : KeepsInv D M D2 M2 := sw_KeepsInv_trans h1 h2
-theorem st_inv_totPnl {M : Market} {x : UInt64} (hI : MktGlobalInv M) :
-    MktGlobalInv { M with totalPosPnl := x } := ⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1, hI.2.2.2.2.2⟩
-theorem st_inv_wind {M : Market} (hI : MktGlobalInv M) : MktGlobalInv { M with status := STATUS_WINDDOWN } :=
-  ⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1,
-   fun h => absurd (show STATUS_WINDDOWN = STATUS_RESOLVED from h) (by decide)⟩
+
 theorem st_keeps_totPnl {D : Dex} {M : Market} (x : UInt64) (hI : MktGlobalInv M)
     (hC : DexBucketsConserved D) : KeepsInv D M D { M with totalPosPnl := x } :=
-  ⟨st_inv_totPnl hI, rfl, rfl, rfl, rfl, hC⟩
+  ⟨⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1, hI.2.2.2.2.2⟩, rfl, rfl, rfl, rfl, hC⟩
+
 theorem st_keeps_wind {D : Dex} {M : Market} (hI : MktGlobalInv M) (hC : DexBucketsConserved D) :
-    KeepsInv D M D { M with status := STATUS_WINDDOWN } := ⟨st_inv_wind hI, rfl, rfl, rfl, rfl, hC⟩
-theorem st_inv_bc {M : Market} {x y : UInt64} (hI : MktGlobalInv M) :
-    MktGlobalInv { M with buffer := x, cumBadDebtPaid := y } :=
-  ⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1, hI.2.2.2.2.2⟩
-theorem st_wo_inv {M : Market} {sf : UInt64} (hI : MktGlobalInv M) :
-    MktGlobalInv { M with buffer := M.buffer - minU sf M.buffer,
-                          cumBadDebtPaid := M.cumBadDebtPaid + minU sf M.buffer,
-                          insFronted := M.insFronted - minU (minU sf M.buffer) M.insFronted,
-                          insurance := M.insurance + minU (minU sf M.buffer) M.insFronted,
-                          cumRepaid := M.cumRepaid + minU (minU sf M.buffer) M.insFronted,
-                          realizedPool := M.realizedPool +
-                            (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } :=
-  credit_mkt_inv (capDeb := minU sf M.buffer) (st_inv_bc hI)
+    KeepsInv D M D { M with status := STATUS_WINDDOWN } :=
+  ⟨⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1,
+    fun h => absurd (show STATUS_WINDDOWN = STATUS_RESOLVED from h) (by decide)⟩, rfl, rfl, rfl, rfl, hC⟩
+
 theorem st_sfl_inv {d m p lp : Ptr} (f : Frame d m p lp) (posPnl loss : UInt64) (allowBankrupt : Bool)
     (s s' : SvmState) (ret : UInt64 × UInt64) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
@@ -460,43 +453,9 @@ theorem st_sfl_inv {d m p lp : Ptr} (f : Frame d m p lp) (posPnl loss : UInt64) 
     ∃ D' M' H' L', Ctx s s' d m p lp D' M' H' L' ∧ KeepsInv D M D' M' :=
   let ⟨_, _, _, _, D', M', H', L', c, _, _, _, hv, _, _, hb, _, _, _⟩ :=
     settleFirewallLoss_spec f posPnl loss allowBankrupt s s' ret hD hM hH hL h
-  let hm := settleFirewallLoss_mktRel f posPnl loss allowBankrupt s s' ret hD hM hH hL h
-  ⟨D', M', H', L', c, keeps_of_rel hI hC (c.rd ▸ c.rm ▸ hm) hv hb⟩
-theorem st_tailK_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (curSlot pp r0 r : UInt64) (s1 s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
-    (hD : Dex.read s1 d = D) (hM : Market.read s1 m = M) (hH : PortfolioHeader.read s1 p = H)
-    (hL : Leg.read s1 (legPtrAt p slotIdx) = L) (hSp : StackRoom s1 (40 + 8)) (hI : MktGlobalInv M)
-    (hC : DexBucketsConserved D)
-    (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
-    (h : tailK d m p slotIdx curSlot pp r0 s1 = .ok r s') :
-    ∃ D' M' H' L', Ctx s1 s' d m p (legPtrAt p slotIdx) D' M' H' L' ∧ KeepsInv D M D' M' :=
-  let ⟨_, D', M', H', L', c, hb, hv, _, _, hm⟩ :=
-    tailK_spec pf hi curSlot pp r0 r s1 s' hD hM hH hL hSp hRW h
-  ⟨D', M', H', L', c, keeps_of_rel hI hC hm hv hb⟩
-theorem st_finK_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (curSlot kSide pp r0 r : UInt64) (s1 s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
-    (hD : Dex.read s1 d = D) (hM : Market.read s1 m = M) (hH : PortfolioHeader.read s1 p = H)
-    (hL : Leg.read s1 (legPtrAt p slotIdx) = L) (hSp : StackRoom s1 (40 + 8)) (hI : MktGlobalInv M)
-    (hC : DexBucketsConserved D)
-    (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
-    (h : finK d m p slotIdx curSlot kSide pp r0 s1 = .ok r s') :
-    ∃ D' M' H' L', Ctx s1 s' d m p (legPtrAt p slotIdx) D' M' H' L' ∧ KeepsInv D M D' M' :=
-  let ⟨_, D', M', H', L', c, hb, hv, _, _, hm⟩ :=
-    finK_spec pf hi curSlot kSide pp r0 r s1 s' hD hM hH hL hSp hRW h
-  ⟨D', M', H', L', c, keeps_of_rel hI hC hm hv hb⟩
-theorem st_core_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (curSlot : UInt64) (ab : Bool) (s s' : SvmState) (rr : UInt64) {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M)
-    (hH : PortfolioHeader.read s p = H) (hL : Leg.read s (legPtrAt p slotIdx) = L)
-    (hSp : StackRoom s (40 + 8 + 8)) (hI : MktGlobalInv M) (hC : DexBucketsConserved D)
-    (hSF : ∀ pp ls sa sb x,
-      settleFirewallLoss d m p (legPtrAt p slotIdx) pp ls ab sa = .ok x sb → sb.stackSp = sa.stackSp)
-    (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
-    (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') :
-    ∃ D' M' H' L', Ctx s s' d m p (legPtrAt p slotIdx) D' M' H' L' ∧ KeepsInv D M D' M' :=
-  let ⟨⟨D', M', H', L', _, _, _, _, _, c, _, hb, hv, _, _, _, hm⟩, _⟩ :=
-    settleAndRefreshLeg_core pf hi curSlot ab s s' rr hD hM hH hL hSp hSF hRW h
-  ⟨D', M', H', L', c, keeps_of_rel hI hC hm hv hb⟩
+  ⟨D', M', H', L', c, keeps_of_rel hI hC
+    (c.rd ▸ c.rm ▸ settleFirewallLoss_mktRel f posPnl loss allowBankrupt s s' ret hD hM hH hL h) hv hb⟩
+
 theorem settleAndRefreshLeg_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (hi : slotIdx.toNat < 8) (curSlot : UInt64) (ab : Bool) (s s' : SvmState) (rr : UInt64)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M)
@@ -514,32 +473,18 @@ theorem settleAndRefreshLeg_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slo
     settleAndRefreshLeg_core pf hi curSlot ab s s' rr hD hM hH hL hSp hSF hRW h
   ⟨D', M', H', L', c, keeps_of_rel hI hC hm hv hb, hlk⟩
 
-/-! ### 6. Combined `closeSingleLegSide` / `sweepResolvedDust` -/
-theorem closeSingleLegSide_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
-    (hi : slotIdx.toNat < 8) (sideLong : Bool) (rawB : UInt64) (w : Bool) (s s' : SvmState)
-    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
-    (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
-    (hL : Leg.read s (legPtrAt p slotIdx) = L) (hSp : StackRoom s 16) (hI : MktGlobalInv M)
-    (hC : DexBucketsConserved D)
-    (h : (if sideLong then closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawB w
-          else closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawB w)
-        s = .ok () s') :
-    ∃ M', Ctx s s' d m p (legPtrAt p slotIdx) D M' H L ∧ KeepsInv D M D M' ∧
-      (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
-  cases sideLong
-  · exact closeSingleLegSide_short_preserves_inv pf hi rawB w s s' hD hM hH hL hSp hI hC h
-  · exact closeSingleLegSide_long_preserves_inv pf hi rawB w s s' hD hM hH hL hSp hI hC h
-theorem sweepResolvedDust_preserves_inv_lock {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
-    (hi : slotIdx.toNat < 8) (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
-    (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
-    (hL : Leg.read s (legPtrAt p slotIdx) = L) (hI : MktGlobalInv M) (hC : DexBucketsConserved D)
-    (h : sweepResolvedDust d m s = .ok () s') :
-    ∃ D' M', Ctx s s' d m p (legPtrAt p slotIdx) D' M' H L ∧ KeepsInv D M D' M' ∧
-      (H.totalLockedMm.toNat = legSum Leg.lockedMm s p → H.totalLockedMm.toNat = legSum Leg.lockedMm s' p) := by
-  obtain ⟨D', M', c2, hk⟩ := sweepResolvedDust_preserves_inv (pf.leg hi) s s' hD hM hH hL hI hC h
-  refine ⟨D', M', c2, hk, fun hT => ?_⟩
-  have hs := legSum_upd Leg.lockedMm pf hi c2
-  rw [hL, c2.rl] at hs
-  omega
+theorem st_core_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
+    (curSlot : UInt64) (ab : Bool) (s s' : SvmState) (rr : UInt64) {D : Dex} {M : Market}
+    {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M)
+    (hH : PortfolioHeader.read s p = H) (hL : Leg.read s (legPtrAt p slotIdx) = L)
+    (hSp : StackRoom s (40 + 8 + 8)) (hI : MktGlobalInv M) (hC : DexBucketsConserved D)
+    (hSF : ∀ pp ls sa sb x,
+      settleFirewallLoss d m p (legPtrAt p slotIdx) pp ls ab sa = .ok x sb → sb.stackSp = sa.stackSp)
+    (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
+    (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') :
+    ∃ D' M' H' L', Ctx s s' d m p (legPtrAt p slotIdx) D' M' H' L' ∧ KeepsInv D M D' M' :=
+  let ⟨D', M', H', L', c, hk, _⟩ :=
+    settleAndRefreshLeg_preserves_inv pf hi curSlot ab s s' rr hD hM hH hL hSp hSF hRW hI hC h
+  ⟨D', M', H', L', c, hk⟩
 
 end Percolator.Core.Kernels.Specs.InvMkt
