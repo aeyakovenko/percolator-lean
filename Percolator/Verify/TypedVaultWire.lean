@@ -1,11 +1,3 @@
-/-
-  Percolator.Verify.TypedVaultWire
-  Typed `AccountDb` / `ChainTrace` handler preservation proofs for the `Percolator.Core.VaultOps`
-  handlers over compiled `Percolator.Core.dispatch` (`CpiPolicyAgave` + `AgaveTxBounds`), using the
-  unconditional (native / delegated / any token state) SPL transfer layer of `TypedVaultSpecs`
-  (`PostGen` / `PreGen`) and `SplTransferSlotsGen` of lean-svm.
-  Pure Lean 4 kernel ONLY (`[propext, Classical.choice, Quot.sound]`), 0 `sorry`, 0 warnings.
--/
 import Percolator.Verify.TypedChainComposition
 import Percolator.Verify.TypedVaultSpecs
 import LeanSVM.Verify.CommitLift
@@ -16,13 +8,9 @@ open Percolator Percolator.TypedAccounts
 open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.TypedVaultSpecs
 open Percolator.Verify.TypedCommitAndSplBridge
-/-! ## 1. Account classification helpers -/
 private theorem acctOrEmpty_some_eq {c : AccountDb} {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) :
     c.acctOrEmpty k = a := by
   simp only [Chain.acctOrEmpty, h]
-private theorem isMktAcct_of_eq {progId : Pubkey} {a a' : ChainAcct} (hO : a'.owner = a.owner) (hD : a'.data = a.data)
-    (h : IsMktAcct progId a) : IsMktAcct progId a' := by
-  simpa only [IsMktAcct, mktOf, hO, hD] using h
 private theorem not_isMktAcct_of_size_ne {p : Pubkey} {a : ChainAcct} (h : a.data.size ≠ Market.size.toNat) : ¬
     IsMktAcct p a := fun hm => h hm.2.1
 private theorem not_isPflAcct_of_size_ne {p : Pubkey} {a : ChainAcct} (h : a.data.size ≠
@@ -75,66 +63,53 @@ theorem stepFacts_core {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas : Li
   obtain ⟨dA, vA, hD, hDl, hVk, hBk, hV, hVi, hMint, hOwn, hDel, hBack, hMk, hPf⟩ := id hInv
   obtain ⟨dA', vA', hD', hDxl, hVk', hBk', hQm', hV', hVi', hMint', hOwn', hDel', hBack', hLed, hMono⟩ :=
     hDV dA vA hD hV hDl hVk hBk hVi hMint hOwn hDel hBack
-  have hSb : w.splBal (commitTx c metas signers sPost) = vA'.splAmount.toNat := by
-    simp only [TypedWorld.splBal, acctOrEmpty_some_eq hV']
-  have hSb0 : w.splBal c = vA.splAmount.toNat := by simp only [TypedWorld.splBal, acctOrEmpty_some_eq hV]
-  have hVb : w.vaultBal (commitTx c metas signers sPost) = (dexOf dA').vaultBalance.toNat := by
-    simp only [TypedWorld.vaultBal, acctOrEmpty_some_eq hD']
-  have hVb0 : w.vaultBal c = (dexOf dA).vaultBalance.toNat := by
-    simp only [TypedWorld.vaultBal, acctOrEmpty_some_eq hD]
+  unfold StepFacts
+  simp only [TypedWorld.splBal, TypedWorld.vaultBal, acctOrEmpty_some_eq hV', acctOrEmpty_some_eq hV,
+    acctOrEmpty_some_eq hD', acctOrEmpty_some_eq hD] at ⊢
   refine ⟨⟨dA', vA', hD', hDxl, hVk', hBk', hV', hVi', hMint', hOwn', hDel', hBack', ?_, ?_⟩,
-    ⟨?_, ?_, ?_⟩, by omega, fun hOut => by simpa only [hSb, hSb0] using hMono hOut⟩
+    ⟨?_, ?_, ?_⟩, hLed, hMono⟩
   · intro k a' hk' hMl hMd
-    by_cases hDk : DirtyKeys k
-    · exact (hDirty k hDk).mkt a' hk' hMl hMd
+    by_cases hd : DirtyKeys k
+    · exact (hDirty k hd).mkt a' hk' hMl hMd
     cases hk : c.accts k with
-    | none => exact absurd hMl (not_isMktAcct_of_size_ne ((hOthN k hDk hk a' hk').2 ▸ by decide))
+    | none => exact absurd hMl (not_isMktAcct_of_size_ne ((hOthN k hd hk a' hk').2 ▸ by decide))
     | some a =>
-      obtain ⟨a1, hk1, hO1, hD1⟩ := hOth k a hDk hk
+      obtain ⟨_, hk1, hO, hD⟩ := hOth k a hd hk
       cases hk'.symm.trans hk1
-      have hmEq : mktOf a' = mktOf a := congrArg Market.readBytes hD1
-      rw [hmEq]
-      exact hMk k a hk (isMktAcct_of_eq hO1.symm hD1.symm hMl) (hmEq ▸ hMd)
+      simpa only [mktOf, hD] using
+        hMk k a hk (by simpa only [IsMktAcct, mktOf, hO, hD] using hMl) (by simpa only [mktOf, hD] using hMd)
   · intro k a' hk' hPl hPd
-    by_cases hDk : DirtyKeys k
-    · exact (hDirty k hDk).pfl a' hk' hPl hPd
+    by_cases hd : DirtyKeys k
+    · exact (hDirty k hd).pfl a' hk' hPl hPd
     cases hk : c.accts k with
-    | none => exact absurd hPl (not_isPflAcct_of_size_ne ((hOthN k hDk hk a' hk').2 ▸ by decide))
+    | none => exact absurd hPl (not_isPflAcct_of_size_ne ((hOthN k hd hk a' hk').2 ▸ by decide))
     | some a =>
-      obtain ⟨a1, hk1, hO1, hD1⟩ := hOth k a hDk hk
+      obtain ⟨_, hk1, hO, hD⟩ := hOth k a hd hk
       cases hk'.symm.trans hk1
-      have hPflEq : pflOf a' = pflOf a := congrArg PortfolioHeader.readBytes hD1
-      have hLegEq : ∀ j, legOf a' j = legOf a j := fun j => congrArg (portfolioLayout.readSlotBytes · j) hD1
-      have hpd : (pflOf a).dex = w.dexKey := hPflEq ▸ hPd
-      have h := hPf k a hk (by simpa only [IsPflAcct, pflOf, hO1.symm, hD1.symm] using hPl) hpd
-      unfold PflMmExact TypedChainComposition.legSum at h ⊢
-      rw [hPflEq]
-      simpa only [hLegEq] using h
+      have hp := hPf k a hk (by simpa only [IsPflAcct, pflOf, hO, hD] using hPl)
+        (by simpa only [pflOf, hD] using hPd)
+      have legs j : legOf a' j = legOf a j := congrArg (portfolioLayout.readSlotBytes · j) hD
+      simpa only [PflMmExact, TypedChainComposition.legSum, pflOf, hD, legs] using hp
   · intro dA0 h0 _
     cases hD.symm.trans h0
     exact ⟨dA', hD', hDxl, hQm', hVk'.trans hVk.symm⟩
   · intro k a hk hMl hMd
-    by_cases hDk : DirtyKeys k
-    · exact (hDirty k hDk).fmkt a hk hMl hMd
-    obtain ⟨a', hk', hO, hD0⟩ := hOth k a hDk hk
-    have hmEq : mktOf a' = mktOf a := congrArg Market.readBytes hD0
-    exact ⟨a', hk', Or.inl ⟨isMktAcct_of_eq hO hD0 hMl, hmEq ▸ hMd, by rw [hmEq]⟩⟩
+    by_cases hd : DirtyKeys k
+    · exact (hDirty k hd).fmkt a hk hMl hMd
+    obtain ⟨a', hk', hO, hD⟩ := hOth k a hd hk
+    exact ⟨a', hk', Or.inl ⟨by simpa only [IsMktAcct, mktOf, hO, hD] using hMl,
+      by simpa only [mktOf, hD] using hMd, by simp only [mktOf, hD]⟩⟩
   · intro k a hk hRl
-    by_cases hDk : DirtyKeys k
-    · exact (hDirty k hDk).fret a hk hRl
-    obtain ⟨a', hk', hO, hD0⟩ := hOth k a hDk hk
-    exact ⟨a', hk', (by simpa only [IsRetiredAcct, hO, hD0] using hRl)⟩
+    by_cases hd : DirtyKeys k
+    · exact (hDirty k hd).fret a hk hRl
+    obtain ⟨a', hk', hO, hD⟩ := hOth k a hd hk
+    exact ⟨a', hk', (by simpa only [IsRetiredAcct, hO, hD] using hRl)⟩
 /-! ## 4. Shared transfer facts (two record slots `0`, `1` and two token slots `src`, `dst`) -/
 private theorem tok_present {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {pid :
     Pubkey} (b : TxSlotBundle c metas signers ix pid 7) {i : Fin 7} (h : (b.acct i).data.size = 165) : c.accts (b.key
     i) = some (b.acct i) := by
-  cases he : c.accts (b.key i) with
-  | some a => simp only [TxSlotBundle.acct, Chain.acctOrEmpty, he]
-  | none =>
-    have ho : (b.acct i).data.size = 0 := by
-      simp only [TxSlotBundle.acct, Chain.acctOrEmpty, he]
-      rfl
-    omega
+  unfold TxSlotBundle.acct Chain.acctOrEmpty at *
+  split at h <;> simp_all
 private theorem same_acct {c : AccountDb} {k k' : Pubkey} {a a' : ChainAcct} (h : c.accts k = some a) (hk : k = k')
     (h' : c.accts k' = some a') : a = a' :=
   Option.some.inj ((hk ▸ h).symm.trans h')
@@ -283,7 +258,7 @@ theorem stepFacts_deposit {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas :
       by rwa [hdex, hM], hO.trans hOwn, hDg.trans hDel, by omega, by omega, fun _ => by omega⟩
 /-! ## 5. Withdraw wrappers (PDA-signed transfer out of the vault) -/
 /-- **Slot-generic withdraw**: the vault slot `sl.vault` is debited (PDA-signed by the DEX's vault seeds) into the
-    counterparty slot `sl.counterparty`; the DEX (slot 0) and one state account (slot 1) are rewritten. -/
+    counterparty slot `sl.counterparty`. The write updates the DEX (slot 0) and one state account (slot 1). -/
 private theorem stepFacts_withdrawGen {w : TypedWorld} {o : LiveOp} (hOut : o.isOutflow = true) {c : AccountDb} {metas
     : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {sPost : SvmState} (hInv : w.Inv c) (hSig :
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) {α : Type} {codec : TypedStructCodec
@@ -388,32 +363,32 @@ theorem handleDepositInsurance_pres (w : TypedWorld) : HandlerPres w .depositIns
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
   obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositInsurance_gen hB hPol hRun
   exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩)
-    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun m => ⟨rfl, rfl, rfl, id⟩)
+    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 /-- **Op 9** (`withdrawInsurance`): the unconditional wire. -/
 theorem handleWithdrawInsurance_pres (w : TypedWorld) : HandlerPres w .withdrawInsurance := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
   obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawInsurance_gen hB hPol hRun
   exact stepFacts_withdraw rfl hInv hSig b Auth hPda hLeV Pre Post (fun d _ => ⟨rfl, rfl, rfl, rfl⟩)
-    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun m => ⟨rfl, rfl, rfl, id⟩)
+    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 /-- **Op 24** (`depositBuffer`): the unconditional wire. -/
 theorem handleDepositBuffer_pres (w : TypedWorld) : HandlerPres w .depositBuffer := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
   obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositBuffer_gen hB hPol hRun
   exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩)
-    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun m => ⟨rfl, rfl, rfl, id⟩)
+    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 /-- **Op 25** (`withdrawBuffer`): the unconditional wire. -/
 theorem handleWithdrawBuffer_pres (w : TypedWorld) : HandlerPres w .withdrawBuffer := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
   obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol hRun
   exact stepFacts_withdraw rfl hInv hSig b Auth hPda hLeV Pre Post (fun d _ => ⟨rfl, rfl, rfl, rfl⟩)
-    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun m => ⟨rfl, rfl, rfl, id⟩)
+    ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 /-- **Op 21** (`claimReward`): the unconditional wire. -/
 theorem handleClaimReward_pres (w : TypedWorld) : HandlerPres w .claimReward := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
   obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleClaimReward_gen hB hPol hRun
   exact stepFacts_withdrawGen (o := .claimReward) rfl hInv hSig b rewardSlots Auth hPda hLeV Pre Post
     (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
-    (dirtyOK_mktSlot hInv Pre Post fun m => ⟨rfl, rfl, rfl, id⟩)
+    (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 /-! ## 7. Portfolio dirty-key certificates (shared by Op 6 / Op 7) -/
 /-- Portfolio state slot rewritten by a typed header update `au` that keeps the DEX link and `totalLockedMm`, with
     every leg slot byte-identical: the global portfolio invariant (`PflMmExact`) survives. -/

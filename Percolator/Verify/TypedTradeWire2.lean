@@ -1,24 +1,8 @@
-/-
-  Percolator.Verify.TypedTradeWire2
-  File 3 of the `handleLiquidate_pres` plan (Op 12): `handleLiquidate_pres (w : TypedWorld) : HandlerPres w .liquidate`,
-  unconditionally.  Assembles `TypedLiqPhases` / `TypedLiqMode1` / `TypedLiqId` / `TypedLiqEnv4` / `TypedLiqMeta`.
-  * A. `prefix_chain`: entry → fee block input as one `TxCert` (+ victim `active`, `vaultBalance`, `capital` /
-       `lockedMm`).
-  * B. fee SPL slots: `gen_pre_core`, `fee_spl_present` (the CPI success itself gives the presence, 165-byte size and
-       SPL ownership of slots 3 / 5, no `SplTransferSlotsGen` assumed), `fee_spl_out` (`FeeSplOut` via `VaultXferGen`).
-       `Dex.size = 136 ≠ 165` separates the dex from the SPL slots; `hProgNeSpl` is gone (`Env4.yRet`).
-  * C. `PostFee` / `postFee_zero` / `postFee_pos` / `FeeStage` (`fee_stage_zero/_pos`): the state after the fee block.
-       `hSPhdr` is `spl_hdr_pos` (the CPI footprint `src.data[64..129) ∪ dst.data[64..72) ∪ lamports` misses owner,
-       `dataLen` and data head of slots 3 / 5), `hdr_clear`, `dlen_fee`, `commit_transport_key`, `feeSplOut_c2`.
-  * D. `mode0_keeps_mkt`: mode 0 keeps `MktGlobalInv` / authority keys without `PflMmExactRead`.
-  * E. `handleLiquidate_pres`: mode 0 → `liq_stepFacts_of_cert`, mode 1 (taker slot 7) → `liq_stepFacts_of_cert_tk`.
-       The victim leg's `active ≠ 0` comes from `findLegLoop_active` (exported by `LiqPrefix`), the runtime fields
-       `cpiHandler` / `callerProgramId` at the fee CPI from `TypedLiqMeta` (`MPq`), everything goes through `GSum`
-       (no `InactiveLegsClean`, no `PflMmExactRead`).
--/
+/- Liquidation preservation across settlement, the optional SPL fee, and both liquidation modes. -/
 import Percolator.Verify.TypedVaultSpecs
 import LeanSVM
 import LeanSVM.Verify.WireAuto
+import LeanSVM.Verify.SymExec
 import Percolator.Verify.TypedChainComposition
 import Percolator.Verify.TypedTradeWire1
 import Percolator.Verify.TypedLiqPhases
@@ -110,94 +94,11 @@ private theorem off3 {k : Pubkey} {P : (j : Nat) → j < metas.length → Prop} 
     h, (metas[1]'h).key ≠ k) (h2 : ∀ h, (metas[2]'h).key ≠ k) : ∀ (j : Nat) (hj : j < metas.length), P j hj →
     (metas[j]'hj).key = k → j ∉ [0, 1, 2] :=
   off_cons h0 (off_cons h1 (off_cons h2 fun _ _ _ _ => List.not_mem_nil))
-theorem gen_pre_core (hB : AgaveTxBounds c metas signers ix) {sMid : SvmState}
-    {iTok iSrc iMint iDst iAuth : Nat} (hiTok : iTok < metas.length) (hiSrc : iSrc < metas.length)
-    (hiMint : iMint < metas.length) (hiDst : iDst < metas.length) (hiAuth : iAuth < metas.length)
-    (hNeSD : iSrc ≠ iDst)
-    (hNdTok : NdSlot c metas signers iTok hiTok)
-    (hNdSrc : NdSlot c metas signers iSrc hiSrc)
-    (hNdMint : NdSlot c metas signers iMint hiMint)
-    (hNdDst : NdSlot c metas signers iDst hiDst)
-    (hNdAuth : NdSlot c metas signers iAuth hiAuth)
-    (hTokKey : (metas[iTok]'hiTok).key = splTokenProgId)
-    (hAgreeTok : SlotAgrees sMid c metas signers ix progId iTok 88)
-    (hAgreeSrc : SlotAgrees sMid c metas signers ix progId iSrc 253)
-    (hAgreeDst : SlotAgrees sMid c metas signers ix progId iDst 253) :
-    let tokP :=
-    accPtr ACC_MEM_LO (txAccSpecs c metas signers) iTok
-    let srcP := accPtr ACC_MEM_LO (txAccSpecs c metas signers) iSrc
-    let mintP := accPtr ACC_MEM_LO (txAccSpecs c metas signers) iMint
-    let dstP := accPtr ACC_MEM_LO (txAccSpecs c metas signers) iDst
-    let authP := accPtr ACC_MEM_LO (txAccSpecs c metas signers) iAuth
-    ACC_MEM_LO.toNat ≤ tokP.toNat ∧ tokP.toNat + 88 < 2 ^ 64 ∧ accKey sMid tokP = splTokenProgId ∧
-    ACC_MEM_LO.toNat ≤ srcP.toNat ∧
-    srcP.toNat + 88 + (sMid.readU64 (srcP + ABI.accDataLenOffset)).toNat + 10240 < 2 ^ 64 ∧
-    ACC_MEM_LO.toNat ≤ dstP.toNat ∧
-    dstP.toNat + 88 + (sMid.readU64 (dstP + ABI.accDataLenOffset)).toNat + 10240 < 2 ^ 64 ∧
-    ACC_MEM_LO.toNat ≤ mintP.toNat ∧ mintP.toNat + 170 < 2 ^ 64 ∧
-    ACC_MEM_LO.toNat ≤ authP.toNat ∧ authP.toNat + 88 < 2 ^ 64 ∧
-    accKey sMid srcP ≠ accKey sMid dstP ∧ spansDisjoint srcP 253 dstP 253 ∧
-    (sMid.readU64 (srcP + ABI.accDataLenOffset)).toNat = (c.acctOrEmpty (metas[iSrc]'hiSrc).key).data.size ∧
-    (sMid.readU64 (dstP + ABI.accDataLenOffset)).toNat = (c.acctOrEmpty (metas[iDst]'hiDst).key).data.size := by
-  obtain ⟨hTLo, hTNW⟩ := slot_geo hB hiTok hNdTok
-  obtain ⟨hSLo, hSNW⟩ := slot_geo hB hiSrc hNdSrc
-  obtain ⟨hMLo, hMNW⟩ := slot_geo hB hiMint hNdMint
-  obtain ⟨hDLo, hDNW⟩ := slot_geo hB hiDst hNdDst
-  obtain ⟨hALo, hANW⟩ := slot_geo hB hiAuth hNdAuth
-  have hDS := serializeTx_nonDup_disj_slots c metas signers ix progId hB hiSrc hiDst hNeSD hNdSrc hNdDst
-  have hLen : ∀ (i : Nat) (hi : i < metas.length), NdSlot c metas signers i hi →
-      SlotAgrees sMid c metas signers ix progId i 253 →
-      (sMid.readU64 (accPtr ACC_MEM_LO (txAccSpecs c metas signers) i + ABI.accDataLenOffset)).toNat =
-        (c.acctOrEmpty (metas[i]'hi).key).data.size := fun i hi hnd hAg =>
-    (slot_hdr_intact hB (W := fun x => ¬ inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c metas signers) i) 88 x)
-      (fun x _ hn => hAg x ⟨(Classical.not_not.mp hn).1, Nat.lt_of_lt_of_le (Classical.not_not.mp hn).2 (by omega)⟩)
-      hi hnd fun _ hx h => h hx).2
-  have hLS := hLen iSrc hiSrc hNdSrc hAgreeSrc
-  have hLD := hLen iDst hiDst hNdDst hAgreeDst
-  refine ⟨hTLo, by omega, (slot_key_eq_agree hB hiTok hNdTok (by decide) hAgreeTok).trans hTokKey, hSLo, by omega,
-    hDLo, by omega, hMLo, by omega, hALo, by omega, ?_, by svm_wire_arith, hLS, hLD⟩
-  rw [slot_key_eq_agree hB hiSrc hNdSrc (by decide) hAgreeSrc, slot_key_eq_agree hB hiDst hNdDst (by decide) hAgreeDst]
-  exact txAccSpecs_nonDup_key_ne c metas signers hiSrc hiDst hNeSD hNdSrc hNdDst
 /-- Existence of a present account from a positive data size of `acctOrEmpty`. -/
 theorem acct_some_of_size {k : Pubkey} (h : (c.acctOrEmpty k).data.size ≠ 0) : ∃ a, c.accts k = some a :=
   Option.ne_none_iff_exists'.mp fun hc => h (by simp [Chain.acctOrEmpty, hc])
 theorem acctOrEmpty_of_some {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) : c.acctOrEmpty k = a := by
   rw [Chain.acctOrEmpty, h]
-/-- **The fee CPI's source / destination are present SPL-owned 165-byte accounts**, derived from the successful
-    vault-signed `TransferChecked` itself (no `SplTransferSlotsGen` is assumed). -/
-theorem fee_spl_present {w : TypedWorld} {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers ix) (hPol :
-    CpiPolicyAgave w.progId hCpi) {sMid sF : SvmState} {iTok iSrc iMint iDst iAuth : Nat} (hiTok : iTok <
-    metas.length) (hiSrc : iSrc < metas.length) (hiMint : iMint < metas.length) (hiDst : iDst < metas.length) (hiAuth
-    : iAuth < metas.length) (hNeSD : iSrc ≠ iDst) (hNdTok : NdSlot c metas signers iTok hiTok) (hNdSrc : NdSlot c
-    metas signers iSrc hiSrc) (hNdMint : NdSlot c metas signers iMint hiMint) (hNdDst : NdSlot c metas signers iDst
-    hiDst) (hNdAuth : NdSlot c metas signers iAuth hiAuth) (hTokKey : (metas[iTok]'hiTok).key = splTokenProgId)
-    (hAgreeTok : SlotAgrees sMid c metas signers ix w.progId iTok 88) (hAgreeSrc : SlotAgrees sMid c metas signers ix
-    w.progId iSrc 253) (hAgreeDst : SlotAgrees sMid c metas signers ix w.progId iDst 253) (hHand : sMid.cpiHandler =
-    hCpi) (hSpLo : 449 ≤ sMid.stackSp.toNat) (hSpHi : sMid.stackSp.toNat ≤ STACK_MEM_HI.toNat) {amount : UInt64} {dec
-    : UInt8} {keySeedPtr : Ptr} {bump : UInt8} (hSeedLo : ACC_MEM_LO.toNat ≤ keySeedPtr.toNat) (hSeedNW :
-    keySeedPtr.toNat + 32 < 2 ^ 64) (hOk : CPI.tokenTransferCheckedSigned (accPtr ACC_MEM_LO (txAccSpecs c metas
-    signers) iTok) (accPtr ACC_MEM_LO (txAccSpecs c metas signers) iSrc) (accPtr ACC_MEM_LO (txAccSpecs c metas
-    signers) iMint) (accPtr ACC_MEM_LO (txAccSpecs c metas signers) iDst) (accPtr ACC_MEM_LO (txAccSpecs c metas
-    signers) iAuth) amount dec TAG_DEX_VAULT keySeedPtr bump sMid = .ok () sF) : (∃ a, c.accts (metas[iSrc]'hiSrc).key
-    = some a ∧ a.data.size = 165 ∧ a.owner = splTokenProgId) ∧ (∃ a, c.accts (metas[iDst]'hiDst).key = some a ∧
-    a.data.size = 165 ∧ a.owner = splTokenProgId) ∧ sF.stackSp = sMid.stackSp - 448 ∧
-    Percolator.Verify.TypedLiqMeta.MPq sMid sF ∧ (∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat → ¬ SplTransferFootprintGen
-    (accPtr ACC_MEM_LO (txAccSpecs c metas signers) iSrc) (accPtr ACC_MEM_LO (txAccSpecs c metas signers) iDst) x →
-    sF.mem x = sMid.mem x) := by
-  obtain ⟨hTokLo, hTokNW, hTokId, hSrcLo, hSrcNW, hDstLo, hDstNW, hMintLo, hMintNW, hAuthLo, hAuthNW, hDist,
-    hDisj, hLS, hLD⟩ := gen_pre_core (progId := w.progId) hB hiTok hiSrc hiMint hiDst hiAuth hNeSD hNdTok hNdSrc
-      hNdMint hNdDst hNdAuth hTokKey hAgreeTok hAgreeSrc hAgreeDst
-  obtain ⟨hsp1, hch, hcp, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hFr, -, h30, h31, h32,
-    h33, -, -⟩ := tokenTransferCheckedSigned_general_ok_spec hPol hHand hSpLo hSpHi hTokLo hTokNW hTokId
-      hSrcLo hSrcNW hDstLo hDstNW hMintLo hMintNW hAuthLo hAuthNW hSeedLo hSeedNW hDist hDisj hOk
-  have z1 : (c.acctOrEmpty (metas[iSrc]'hiSrc).key).data.size = 165 := hLS.symm.trans (congrArg UInt64.toNat h32)
-  have z2 : (c.acctOrEmpty (metas[iDst]'hiDst).key).data.size = 165 := hLD.symm.trans (congrArg UInt64.toNat h33)
-  obtain ⟨a1, e1⟩ := acct_some_of_size (c := c) (k := (metas[iSrc]'hiSrc).key) (by omega)
-  obtain ⟨a2, e2⟩ := acct_some_of_size (c := c) (k := (metas[iDst]'hiDst).key) (by omega)
-  have o1 := slot_owner_eq_agree (progId := w.progId) hB hiSrc hNdSrc (by decide : 88 ≤ 253) hAgreeSrc
-  have o2 := slot_owner_eq_agree (progId := w.progId) hB hiDst hNdDst (by decide : 88 ≤ 253) hAgreeDst
-  exact ⟨⟨a1, e1, acctOrEmpty_of_some e1 ▸ z1, acctOrEmpty_of_some e1 ▸ o1.symm.trans h30⟩,
-    ⟨a2, e2, acctOrEmpty_of_some e2 ▸ z2, acctOrEmpty_of_some e2 ▸ o2.symm.trans h31⟩, hsp1, ⟨hch, hcp⟩, hFr⟩
 open Percolator.Verify.TypedCommitAndSplBridge (MidAgrees) in
 /-- `MidAgrees` for a key whose nondup slots all lie outside the dirty list `ds0`. -/
 theorem mid_agrees (hB : AgaveTxBounds c metas signers ix) {ds0 : List Nat} {W : Ptr → Prop} (hW : ∀ x, W x → DF c
@@ -259,12 +160,48 @@ theorem fee_spl_out (w : TypedWorld) {hCpi : VerifyCpiHandler} (hB : AgaveTxBoun
   obtain ⟨hLo0, hNW0⟩ := slot_geo hB (i := 0) (by omega) (nd 0 (by omega))
   have hK0 : (AccountView.keyPtr (b.slotPtr 0)).toNat = (accPtr ACC_MEM_LO (txAccSpecs c metas signers) 0).toNat + 8 :=
     keyPtr_toNat_of_lt (a := accPtr ACC_MEM_LO (txAccSpecs c metas signers) 0) (by omega)
-  obtain ⟨⟨a5, e5, z5, w5⟩, ⟨a3, e3, z3, w3⟩, hstk, hmeta, hfrm⟩ := fee_spl_present (w := w) hB hPol (iTok := 6)
-    (iSrc := 5) (iMint := 4) (iDst := 3) (iAuth := 5) (by omega) (by omega) (by omega) (by omega) (by omega)
-    (by omega) (nd 6 (by omega)) (nd 5 (by omega)) (nd 4 (by omega)) (nd 3 (by omega)) (nd 5 (by omega)) hTok
-    (ag 6 (by omega) 88 (by omega) (by omega)) (ag 5 (by omega) 253 (by omega) (by omega))
-    (ag 3 (by omega) 253 (by omega) (by omega)) hHand hSpLo hSpHi (by omega) (by omega) hOk
-  -- the bundle slots as an `SplTransferSlotsGen`
+  have geo (i : Nat) (hi : i < 7) := slot_geo hB (i := i) (Nat.lt_of_lt_of_le hi hL) (nd i hi)
+  obtain ⟨loTok, nwTok⟩ := geo 6 (by decide)
+  obtain ⟨loSrc, nwSrc⟩ := geo 5 (by decide)
+  obtain ⟨loMint, nwMint⟩ := geo 4 (by decide)
+  obtain ⟨loDst, nwDst⟩ := geo 3 (by decide)
+  have key (i : Nat) (hi : i < 7) (h3 : 3 ≤ i) :=
+    slot_key_eq_agree (progId := w.progId) hB (i := i) (Nat.lt_of_lt_of_le hi hL) (nd i hi)
+      (by decide : 88 ≤ 88) (ag i hi 88 h3 (by decide))
+  have dlen (i : Nat) (hi : i < 7) (h3 : 3 ≤ i) :=
+    (slot_hdr_intact (progId := w.progId) hB (j := i)
+      (W := fun x => ¬ inSpanNat (b.slotPtr i) 88 x)
+      (fun x _ hx => ag i hi 88 h3 (by decide) x (Classical.not_not.mp hx))
+      (Nat.lt_of_lt_of_le hi hL) (nd i hi) fun _ hx hn => hn hx).2
+  have hs := dlen 5 (by decide) (by decide)
+  have hd := dlen 3 (by decide) (by decide)
+  have hkeys : accKey sD (b.slotPtr 5) ≠ accKey sD (b.slotPtr 3) := fun he =>
+    txAccSpecs_nonDup_key_ne c metas signers _ _ (by decide) (nd 5 (by decide)) (nd 3 (by decide))
+      ((key 5 (by decide) (by decide)).symm.trans (he.trans (key 3 (by decide) (by decide))))
+  have hDisj : spansDisjoint (b.slotPtr 5) 253 (b.slotPtr 3) 253 := by
+    have := serializeTx_nonDup_disj_slots c metas signers ix w.progId hB
+      (i := 5) (j := 3) (by omega) (by omega) (by decide) (nd 5 (by decide)) (nd 3 (by decide))
+    unfold TxSlotBundle.slotPtr TxSlotBundle.specs
+    svm_wire_arith
+  obtain ⟨hstk, hch, hcp, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, hfrm, -,
+    ownsSrc, ownsDst, lenSrc, lenDst, -, -⟩ :=
+    tokenTransferCheckedSigned_general_ok_spec hPol hHand hSpLo hSpHi loTok (by omega)
+      ((key 6 (by decide) (by decide)).trans hTok) loSrc (by omega) loDst (by omega) loMint (by omega)
+      loSrc (by omega) (by omega) (by omega) hkeys hDisj hOk
+  have present (i : Nat) (hi : i < 7) (h3 : 3 ≤ i) (z : (sD.readU64 (b.slotPtr i + ABI.accDataLenOffset)) = 165)
+      (owner : accOwner sD (b.slotPtr i) = splTokenProgId) :
+      ∃ a, c.accts (metas[i]'(Nat.lt_of_lt_of_le hi hL)).key = some a ∧ a.data.size = 165 ∧
+        a.owner = splTokenProgId := by
+    have sz := (dlen i hi h3).symm.trans (congrArg UInt64.toNat z)
+    obtain ⟨a, ha⟩ := acct_some_of_size (c := c) (by
+      rw [sz]
+      decide)
+    have own := slot_owner_eq_agree (progId := w.progId) hB (Nat.lt_of_lt_of_le hi hL) (nd i hi)
+      (by decide : 88 ≤ 88) (ag i hi 88 h3 (by decide))
+    exact ⟨a, ha, acctOrEmpty_of_some ha ▸ sz, acctOrEmpty_of_some ha ▸ own.symm.trans owner⟩
+  obtain ⟨a5, e5, z5, w5⟩ := present 5 (by decide) (by decide) lenSrc ownsSrc
+  obtain ⟨a3, e3, z3, w3⟩ := present 3 (by decide) (by decide) lenDst ownsDst
+  have hmeta : MPq sD sF := ⟨hch, hcp⟩
   let S : SplTransferSlotsGen c metas signers ix w.progId sD :=
     { iTok := 6, iSrc := 5, iMint := 4, iDst := 3, iAuth := 5
       hiTok := by omega, hiSrc := by omega, hiMint := by omega, hiDst := by omega, hiAuth := by omega
@@ -348,13 +285,14 @@ theorem postFee_pos {d m p : Ptr} (pf : PFrame d m p) {s0 sFeeIn sD sFee : SvmSt
   have hdisj : ∀ (b : Ptr) (n : UInt64), (∀ x, SP x → ¬ inSpan b n x) → ACC_MEM_LO.toNat ≤ b.toNat →
       ∀ x, inSpan b n x → ¬ (SP x ∨ x.toNat < ACC_MEM_LO.toNat) := fun b n hQ hb x hQx hx' =>
     hx'.elim (hQ x · hQx) fun h => absurd hQx.1 (by omega)
-  obtain ⟨eD, eM, eH, eL, eG⟩ : Dex.read sFee d = Dex.read sD d ∧ Market.read sFee m = Market.read sD m ∧
-      PortfolioHeader.read sFee p = PortfolioHeader.read sD p ∧ (∀ j : UInt64, j.toNat < 8 →
-        Leg.read sFee (legPtrAt p j) = Leg.read sD (legPtrAt p j)) ∧ (GSum sD p → GSum sFee p) :=
-    ⟨Dex.read_eq_of_memStackOr pf.vd hW (hdisj d _ hSPd hDlo),
-    Market.read_eq_of_memStackOr pf.vm hW (hdisj m _ hSPm hMlo),
-    (pfl_read_frame pf hW (hdisj p _ hSPp hPlo)).1, (pfl_read_frame pf hW (hdisj p _ hSPp hPlo)).2,
-    gsum_frame pf hW (hdisj p _ hSPp hPlo)⟩
+  have avoidD : WireAuto.CpiBufAuto.Avoids d Dex.size SP := fun x hx hs => hSPd x hs hx
+  have avoidM : WireAuto.CpiBufAuto.Avoids m Market.size SP := fun x hx hs => hSPm x hs hx
+  have vd := pf.vd
+  have vm := pf.vm
+  have eD : Dex.read sFee d = Dex.read sD d := by svm_close_mem
+  have eM : Market.read sFee m = Market.read sD m := by svm_close_mem
+  obtain ⟨eH, eL⟩ := pfl_read_frame pf hW (hdisj p _ hSPp hPlo)
+  have eG := gsum_frame pf hW (hdisj p _ hSPp hPlo)
   have eMk : Market.read sFee m = Market.read sFeeIn m := eM.trans hMkt
   have eDf : Dex.read sFee d = feeDex (Dex.read sFeeIn d) liqFee := eD.trans hDex
   have hDB : DexBucketsConserved (Dex.read sFeeIn d) → DexBucketsConserved (Dex.read sFee d) := fun k6 => by
@@ -514,6 +452,13 @@ theorem foot_conv {w : TypedWorld} (b : TxSlotBundle c metas signers ix w.progId
     SP x) → s1.mem x = s0.mem x) : ∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat → ¬ (b.inDirtyDataSlots [0, 1, 2] x ∨ SP x) →
     s1.mem x = s0.mem x :=
   fun x hx hn => h x hx (fun h' => hn (h'.imp_left (pflFoot_inDirty b hnd pf ds ms fs)))
+@[local svm_symexec_rule]
+private theorem tokenProg_rule {tok : AccountView} {s t : SvmState}
+    (h : Percolator.Core.Kernels.checkTokenProg tok s = .ok () t) :
+    accKey s tok = splTokenProgId ∧ t = s :=
+  (TypedVaultSpecs.kernel_checkToken_iff tok s t).mp h
+
+set_option maxHeartbeats 600000 in
 open Percolator.Verify.TypedKernelInvPfl in
 /-- Fee stage for `liqFee = 0`: nothing happens, the SPL data is empty. -/
 theorem fee_stage_zero (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : AgaveTxBounds c metas signers ix) (hInv :
@@ -577,6 +522,7 @@ theorem sp_clear {w : TypedWorld} (hB : AgaveTxBounds c metas signers ix) (b : T
   have hndi := b.hNonDup ⟨i, by omega⟩ (hnd ⟨i, by omega⟩)
   exact fun x hS hx => not_DF hB (by omega) hndi (fun h => absurd (hdsS i h) (by omega))
     (dataspan_full (progId := w.progId) hB (by omega) hndi hn hx) (hSPsub x hS)
+set_option maxHeartbeats 600000 in
 open Percolator.Verify.TypedKernelInvPfl in
 /-- Fee stage for `liqFee > 0`: the vault-signed CPI with footprint `SplTransferFootprintGen slot5 slot3`. -/
 theorem fee_stage_pos (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : AgaveTxBounds c metas signers ix) (hPol :
@@ -629,17 +575,8 @@ theorem fee_stage_pos (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : AgaveTxBo
     exact (hMemFee x hnS).trans (hC.1 x hnS)
   have hTok : b.key 6 = splTokenProgId := (keyPtr_read_cpi b hCpi (i := 6) (hnd 6)).symm.trans (by
     unfold checkDexVaultAndMint AccountView.requireNonDup at hVM
-    obtain ⟨_, _, h0, h⟩ := (bind_ok_iff _ _ _ _ _).mp hVM
-    obtain ⟨_, _, hL, hR⟩ := (bind_ok_iff _ _ _ _ _).mp h0
-    obtain ⟨rfl, rfl⟩ := (rawLoadU8_ok_iff ..).mp hL
-    obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp hR
-    iterate 2
-      obtain ⟨_, _, h0, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-      obtain ⟨_, _, hL, hR⟩ := (bind_ok_iff _ _ _ _ _).mp h0
-      obtain ⟨rfl, rfl⟩ := (rawLoadU8_ok_iff ..).mp hL
-      obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp hR
-    obtain ⟨⟨⟩, _, hT, -⟩ := (bind_ok_iff _ _ _ _ _).mp h
-    exact ((Percolator.Verify.TypedVaultSpecs.kernel_checkToken_iff _ _ _).mp hT).1)
+    svm_symexec hVM
+    exact hcheckTokenProg_1)
   obtain ⟨hout, ⟨a5, e5, z5, w5⟩, ⟨a3, e3, z3, w3⟩, hstk, hmeta, hfrm⟩ :=
     fee_spl_out w hB hPol hSig hInv b hnd hAgr hHandD hCallerD hb.1 hb.2 hTok ⟨a0, e0, z0⟩ ⟨a1, e1, z1⟩ ⟨a2, e2, z2⟩
       hCPI (by
@@ -671,7 +608,6 @@ theorem fee_stage_pos (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : AgaveTxBo
   · exact Option.some.inj (ho.symm.trans e3) ▸ ⟨w3, z3⟩
   · exact Option.some.inj (ho.symm.trans e5) ▸ ⟨w5, z5⟩
 end FeeStage2
-/-! ## E1. Runtime-metadata preservation of the fee block -/
 /-! ## E. Main assembly -/
 theorem handleLiquidate_pres (w : TypedWorld) : HandlerPres w .liquidate := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
