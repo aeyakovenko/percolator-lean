@@ -10,7 +10,7 @@ open Percolator Percolator.TypedAccounts Percolator.Core.SimpleOps
 open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.TypedSimpleSpecs (zeroDex handleInitDex_spec)
 open LeanSVM.Verify.SplTokenSpecs
-open TxForward FrameAuto TxCommitFrame HandlerAuto WireAuto
+open TxForward FrameAuto TxCommitFrame HandlerAuto WireAuto SymExec
 
 -- Reuse the pinned proof modules' private implementation lemmas without changing their API.
 open Lean in
@@ -56,11 +56,9 @@ private theorem initialize_closeAuthority_zero
   step hOk into _, sI0, hI0
   step hOk into _, sI1, hI1
   step hOk into _, sPrep, hIx
-  step hOk into rc, s1', hSys
-  obtain ⟨hRc0, hEq1⟩ := (spl% require_ok_elim) hOk
-  subst s1'
-  have hRcEq : rc = 0 := beq_iff_eq.mp hRc0
-  subst rc
+  obtain ⟨rc, _, hSys, _, _, _, _, check⟩ := step_sysInvokeSignedC hOk
+  obtain ⟨hRc0, rfl⟩ := (spl% require_ok_elim) check
+  obtain rfl : rc = 0 := beq_iff_eq.mp hRc0
   have h224 : (224 : UInt64).toNat = 224 := rfl
   have h32 : (32 : UInt64).toNat = 32 := rfl
   have hStackLt : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
@@ -266,14 +264,14 @@ private theorem initDex_vault {c : Chain} {p : Pubkey} {metas : List TxAccMeta}
   have addr (off : UInt64) (hf : off.toNat ≤ 253) :
       (b.vaultPdaPtr + off).toNat = b.vaultPdaPtr.toNat + off.toNat :=
     u64_add_toNat_noWrap (by omega)
-  have off40 : (AccountView.ownerPtr b.vaultPdaPtr).toNat = b.vaultPdaPtr.toNat + 40 := by
-    exact addr 40 (by decide)
-  have off88 : (AccountView.dataPtr b.vaultPdaPtr).toNat = b.vaultPdaPtr.toNat + 88 := by
-    exact addr 88 (by decide)
-  have balance : (b.vaultPdaPtr + ABI.accLamportsOffset).toNat = b.vaultPdaPtr.toNat + 72 := by
-    exact addr ABI.accLamportsOffset (by decide)
-  have size : (b.vaultPdaPtr + ABI.accDataLenOffset).toNat = b.vaultPdaPtr.toNat + 80 := by
-    exact addr ABI.accDataLenOffset (by decide)
+  have off40 : (AccountView.ownerPtr b.vaultPdaPtr).toNat = b.vaultPdaPtr.toNat + 40 :=
+    addr 40 (by decide)
+  have off88 : (AccountView.dataPtr b.vaultPdaPtr).toNat = b.vaultPdaPtr.toNat + 88 :=
+    addr 88 (by decide)
+  have balance : (b.vaultPdaPtr + ABI.accLamportsOffset).toNat = b.vaultPdaPtr.toNat + 72 :=
+    addr ABI.accLamportsOffset (by decide)
+  have size : (b.vaultPdaPtr + ABI.accDataLenOffset).toNat = b.vaultPdaPtr.toNat + 80 :=
+    addr ABI.accDataLenOffset (by decide)
   have hPayer : WithinSlot b.tx (1 : Fin 6) (b.tx.slotPtr 1 + ABI.accLamportsOffset) 8 :=
     slot_subspan (nd 1) (by simp [slotSize, ABI.accLamportsOffset, ABI.maxPermittedDataIncrease])
   have hVault : WithinSlot b.tx (3 : Fin 6) (AccountView.ownerPtr b.vaultPdaPtr) 213 :=
@@ -362,8 +360,6 @@ private theorem initDex_vault {c : Chain} {p : Pubkey} {metas : List TxAccMeta}
     min.trans (headerKey assigned 2 (by decide)), auth.trans (vaultKey assigned), bal, state, del, close⟩
   exact fun x h => h.elim Or.inl (fun hx => Or.inr
     ⟨3, by decide, nd 3, (wire% withinSlot_full) hVault hx⟩)
-
-svm_layout_ctx InitDexLayout (dex : Dex) (vault : Ptr, size := 253)
 
 private theorem initDex_commit (w : TypedWorld) {c : Chain} {metas : List TxAccMeta}
     {signers : List Pubkey} {ix : ByteArray} {mintKey payer : Pubkey}
@@ -479,13 +475,12 @@ private theorem initDex_commit (w : TypedWorld) {c : Chain} {metas : List TxAccM
   have dexSlot : WithinSlot b.tx d b.dexData Dex.size :=
     slot_data_span (nd d) (Nat.le_trans fit (Nat.le_add_right ..))
   have vaultValid := FrameAuto.slot_spanValid vaultSlot (nd v)
-  have layout : InitDexLayout b.dexData (b.tx.slotPtr 3) :=
-    ⟨vd, vd.1, slots_disjoint dexSlot vaultSlot (by decide) (nd d) (nd v),
-      vaultValid, vaultValid.1⟩
+  have disjoint := slots_disjoint dexSlot vaultSlot (by decide) (nd d) (nd v)
   obtain ⟨record, tailFrame⟩ := (spec% genesisRecord) vd (b.tx.keyPtr_spanValid (nd m))
     (b.tx.keyPtr_spanValid (nd v)) ((spec% dataKeyDisj) b.tx (by decide : m ≠ d) (nd d) (nd m) fit)
     ((spec% dataKeyDisj) b.tx (by decide : v ≠ d) (nd d) (nd v) fit) hRun
-  have vaultSame := layout.preserves_vault_of_write_dex tailFrame
+  have vaultSame := tailFrame.accMemUnchanged vaultValid fun _ hv hw =>
+    not_inSpan_of_spansDisjoint disjoint hv hw
   have cpiSlots : MemStackOr b.tx.sPre s4 (b.tx.inDirtySlots [1, 3]) :=
     cpiFrame.weaken fun x hx => by
       rcases hx with h | ⟨j, hj, hnd, range⟩
@@ -557,12 +552,15 @@ private theorem initDex_commit (w : TypedWorld) {c : Chain} {metas : List TxAccM
   have vAmount : vPost.splAmount = 0 :=
     (readChainAcctFromSlot_readU64 _ _ _ _ 64 (by simp [vLen]) amountBound).trans
       ((sameData.readU64 (off := 64) dataValid (by decide)).symm.trans amount)
-  have vDelegate : vPost.splDelegateOpt = 0 :=
-    (readChainAcctFromSlot_readU32 _ _ _ _ 72 (by simp [vLen]) vBound).trans
-      ((sameData.readU32 (off := 72) dataValid (by decide)).symm.trans delegate)
-  have vClose : vPost.splCloseAuthOpt = 0 :=
-    (readChainAcctFromSlot_readU32 _ _ _ _ 129 (by simp [vLen]) vBound).trans
-      ((sameData.readU32 (off := 129) dataValid (by decide)).symm.trans close)
+  have vRead32 (off : UInt64) (fits : off.toNat + 4 ≤ 165) :
+      byteArrayReadU32 vPost.data off.toNat =
+        s4.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + off) := by
+    have read := readChainAcctFromSlot_readU32 sPost b.vaultPdaKey (b.tx.slotPtr 3)
+      (b.tx.acct v).executable off.toNat (by rwa [vLen]) vBound
+    rw [UInt64.ofNat_toNat] at read
+    exact read.trans (sameData.readU32 dataValid fits).symm
+  have vDelegate : vPost.splDelegateOpt = 0 := (vRead32 72 (by decide)).trans delegate
+  have vClose : vPost.splCloseAuthOpt = 0 := (vRead32 129 (by decide)).trans close
   let dirtyKeys : Pubkey → Prop := fun k => k = b.dexKey ∨ k = b.vaultPdaKey
   have frame := (wire% accountFrame_of_avoid) (p := w.progId) (D := dirtyKeys) hB
     (cpiFrame.trans tailFrame) (by

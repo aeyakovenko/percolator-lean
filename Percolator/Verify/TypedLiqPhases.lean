@@ -11,13 +11,14 @@ import Percolator.Verify.TypedKernelInvPfl
 import Percolator.Verify.TypedCommitAndSplBridge
 import Percolator.Verify.TypedChainComposition
 import Percolator.Verify.TypedLiqMeta
+import LeanSVM.Verify.SymExec
 
 namespace Percolator.Verify.TypedLiqPhases
 
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.MathSpecs Percolator Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs Percolator.Core.Kernels.Specs.InvMkt
 open Percolator.Verify.TypedKernelInvPfl
-open LeanSVM.Verify.MathAuto (toNat_sub_eq checkedAdd64_lift)
+open LeanSVM.Verify.MathAuto (toNat_sub_eq)
 open Percolator.Verify.TypedChainComposition (MktGlobalInv DexBucketsConserved mktFrozenFields)
 
 local macro "adlBody " m:term:max side:term:max rawClose:term:max k:(term:max)? : term => do
@@ -105,7 +106,7 @@ theorem adlTail_inv {d m p lp : Ptr} (f : Frame d m p lp) {s0 s1 s' : SvmState} 
     (hI : MktGlobalInv M) (oiL' oiS' rL' rS' : UInt64)
     (h : adlTail m oiL' oiS' rL' rS' s1 = .ok () s') :
     ∃ M', Ctx s0 s' d m p lp D M' H L ∧ MktGlobalInv M' ∧ mktFrozenFields M' = mktFrozenFields M := by
-  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := hI
+  obtain ⟨-, -, h3, h4, h5, h6⟩ := hI
   unfold adlTail at h
   bd
   obtain ⟨-, hs⟩ := (require_ok_iff _ _ _ _ _).mp hk
@@ -125,29 +126,25 @@ theorem adlTail_inv {d m p lp : Ptr} (f : Frame d m p lp) {s0 s1 s' : SvmState} 
   have c := c.stackOnly f hst2.2.1
   obtain ⟨r, w⟩ := Market.read_after_set_adlShort _ _ _ _ f.vm h
   rw [c.rm] at r
-  have c := c.wM f (by decide) (by decide) r w
-  exact ⟨_, c, ⟨UInt64.le_iff_toNat_le.mpr (by rwa [c_adl_one]),
+  exact ⟨_, c.wM f (by decide) (by decide) r w, ⟨UInt64.le_iff_toNat_le.mpr (by rwa [c_adl_one]),
     UInt64.le_iff_toNat_le.mpr (by rwa [c_adl_one]), h3, h4, h5, h6⟩, rfl⟩
+
+/-- `deriveAdlU64` as a `svm_symexec` stack rule. -/
+private theorem adl_rule {oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
+    (h : deriveAdlU64 oi raw s = .ok r s') : StackStep s s' 8 := (deriveAdlU64_spec hSp h).2.2.1
 
 /-- `deriveAdlU64` followed by the `adl` store lowers the stack by at most `8`. -/
 theorem adl_store_step (oi r : UInt64) (m adlOff : UInt64) {s s' : SvmState} (hSp : StackRoom s 8)
     (h : (do storeU64 m adlOff (← deriveAdlU64 oi r) : SolanaM Unit) s = .ok () s') : StackStep s s' 8 := by
-  obtain ⟨a, s1, hk, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨-, -, hst⟩ := deriveAdlU64_spec hSp hk
-  exact StackStep.of_sp hst.1 (storeU64_sp h2)
+  svm_symexec h using [adl_rule]
+  exact hstack
 
 /-- `adlTail` lowers the stack pointer by at most `16` bytes. -/
 theorem adlTail_stack (m : Ptr) (oiL' oiS' rL' rS' : UInt64) {s s' : SvmState} (hSp : StackRoom s 16)
     (h : adlTail m oiL' oiS' rL' rS' s = .ok () s') : StackStep s s' 16 := by
-  unfold adlTail Market.set_oiLong Market.set_oiShort Market.set_rawBasisLong Market.set_rawBasisShort at h
-  svm_peel_ext_all h
-  obtain ⟨a, mid, hAdl, h⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨-, -, hs⟩ := deriveAdlU64_spec (by exact hSp.mono (by omega)) hAdl
-  unfold Market.set_adlLong at h
-  svm_peel_ext_all h
-  have room : StackRoom (mid.writeU64 (m + Market.adlLongOff) a) 8 := hs.1.room_after hSp
-  have tail := adl_store_step oiS' rS' m Market.adlShortOff room h
-  exact hs.1.trans tail
+  unfold adlTail at h
+  svm_symexec h using [adl_rule]
+  exact hstack
 
 /-- Tail of the wind-down `closeSingleLegSide`: three stores and one `deriveAdlU64`. -/
 theorem cs_tail (m oiOff rawOff adlOff oiRed oi r' : UInt64) {s s' : SvmState} (hSp : StackRoom s 8)
@@ -155,39 +152,16 @@ theorem cs_tail (m oiOff rawOff adlOff oiRed oi r' : UInt64) {s s' : SvmState} (
              storeU64 m oiOff oi'
              storeU64 m rawOff r'
              storeU64 m adlOff (← deriveAdlU64 oi' r') : SolanaM Unit) s = .ok () s') : StackStep s s' 8 := by
-  svm_peel_ext_all h
-  have room : StackRoom ((s.writeU64 (m + oiOff) (oi - oiRed)).writeU64 (m + rawOff) r') 8 := hSp
-  have step := adl_store_step (oi - oiRed) r' m adlOff room h
-  exact step
+  svm_symexec h using [adl_rule]
+  exact hstack
 
 /-- `closeSingleLegSide` lowers the stack pointer by at most `16` bytes. -/
 theorem closeSingleLegSide_stack (m oiOff rawOff adlOff rawB : UInt64) (w : Bool) {s s' : SvmState}
     (hSp : StackRoom s 16) (h : closeSingleLegSide m oiOff rawOff adlOff rawB w s = .ok () s') :
     StackStep s s' 16 := by
-  let oi := s.readU64 (m + oiOff)
   unfold closeSingleLegSide at h
-  replace h := SvmPeel.bind_loadU64_ok (SvmPeel.bind_loadU64_ok h)
-  cases w
-  · simp only [Bool.not_false, ↓reduceIte] at h
-    obtain ⟨-, h⟩ := SvmPeel.bind_require_ok h
-    obtain ⟨-, h⟩ := SvmPeel.bind_checkedSub64_ok h
-    obtain ⟨_, _, hs, h⟩ := (bind_ok_iff ..).mp h
-    have hsp := storeU64_sp hs
-    exact (StackStep.of_eq hsp (adl_store_step oi _ m adlOff ((hSp.mono (by omega)).of_sp_eq hsp) h)).mono
-      (by decide)
-  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-    obtain ⟨-, h⟩ := SvmPeel.bind_checkedSub64_ok h
-    by_cases hz : (s.readU64 (m + oiOff) == 0 || s.readU64 (m + rawOff) == 0) = true
-    · simp only [hz, ↓reduceIte] at h
-      exact (cs_tail m oiOff rawOff adlOff 0 oi _ (hSp.mono (by omega)) h).mono (by decide)
-    · simp only [hz, Bool.false_eq_true, ↓reduceIte] at h
-      by_cases hr : (rawB == s.readU64 (m + rawOff)) = true
-      · simp only [hr, ↓reduceIte] at h
-        exact (cs_tail m oiOff rawOff adlOff oi oi _ (hSp.mono (by omega)) h).mono (by decide)
-      · simp only [hr, Bool.false_eq_true, ↓reduceIte] at h
-        obtain ⟨adj, _, hm, h⟩ := (bind_ok_iff ..).mp h
-        obtain ⟨-, -, step⟩ := mulDiv64_step (hSp.mono (by omega)) hm
-        exact step.1.trans (cs_tail m oiOff rawOff adlOff adj oi _ (step.1.room_after hSp) h)
+  svm_symexec +split h using [adl_rule]
+  all_goals exact hstack.mono (by omega)
 
 theorem stackLe {s1 s2 s3 s4 : SvmState} (h1 : StackStep s1 s2 8) (h2 : StackStep s2 s3 8)
     (h3 : StackStep s3 s4 8) : StackStep s1 s4 24 := (h1.trans h2).trans h3
@@ -211,12 +185,9 @@ theorem adlActive_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi :
   have c1 := c.stackOnly f hst.2.1
   have hSp1 : StackRoom sP 40 := hst.1.room_after hSp
   obtain ⟨rL', s3, hk3, h3⟩ := (bind_ok_iff _ _ _ _ _).mp h1
-  obtain ⟨hle1, hv1, hn1, hs3⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hk3
-  subst hs3
+  obtain ⟨-, -, -, rfl⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hk3
   obtain ⟨rS', s4, hk4, h4⟩ := (bind_ok_iff _ _ _ _ _).mp h3
-  obtain ⟨hle2, hv2, hn2, hs4⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hk4
-  subst hs4
-  clear h h1 h3 hP hk3 hk4
+  obtain ⟨-, -, -, rfl⟩ := (checkedSub64_ok_iff _ _ _ _ _ _).mp hk4
   obtain ⟨a1, s5, hk5, h5⟩ := (bind_ok_iff _ _ _ _ _).mp h4
   obtain ⟨-, -, hst5⟩ := deriveAdlU64_spec (hSp1.mono (by omega)) hk5
   have c5 := c1.stackOnly f hst5.2.1
@@ -239,23 +210,14 @@ theorem adlActive_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi :
     have c7 := c6.wM f (by decide) (by decide) r7 w7
     have hSp7 : StackRoom s7 16 := sr_of_sp hSp6 hsp7
     have hI7 : MktGlobalInv { M with status := STATUS_WINDDOWN } :=
-      ⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1,
-        fun hs => absurd hs (by decide : STATUS_WINDDOWN ≠ STATUS_RESOLVED)⟩
-    have hClose : (if (side == SIDE_LONG) = true
-        then closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
-        else closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true) s7 =
-        .ok () s' := h7
+      ⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1, fun hs => absurd hs (by decide : STATUS_WINDDOWN ≠ _)⟩
     obtain ⟨M', cClose, hK, -⟩ :=
       closeSingleLegSide_preserves_inv pf hi (side == SIDE_LONG) rawClose true s7 s' c7.rd c7.rm c7.rh c7.rl
-        hSp7 hI7 hC hClose
+        hSp7 hI7 hC h7
     have hStClose : StackStep s7 s' 16 := by
-      cases hSL : (side == SIDE_LONG)
-      · simp only [hSL, Bool.false_eq_true, ↓reduceIte] at hClose
-        exact closeSingleLegSide_stack _ _ _ _ _ _ hSp7 hClose
-      · simp only [hSL, ↓reduceIte] at hClose
-        exact closeSingleLegSide_stack _ _ _ _ _ _ hSp7 hClose
-    refine ⟨M', ⟨cClose.rd, cClose.rm, cClose.rh, cClose.rl, MemStackOr.trans_same c7.w cClose.w⟩,
-      hK.1, hK.2.1, (StackStep.of_sp hSt6 hsp7).trans hStClose⟩
+      by_cases hSL : (side == SIDE_LONG) = true <;> simp only [hSL, Bool.false_eq_true, ↓reduceIte] at h7 <;>
+        exact closeSingleLegSide_stack _ _ _ _ _ _ hSp7 h7
+    exact ⟨M', c7.trans cClose, hK.1, hK.2.1, (StackStep.of_sp hSt6 hsp7).trans hStClose⟩
   · simp only [hbf, Bool.false_eq_true, ↓reduceIte] at h6
     obtain ⟨M', c', hM', hA'⟩ := adlTail_inv f c6 hSp6 hI _ _ _ _ h6
     exact ⟨M', c', hM', hA', hSt6.trans (adlTail_stack _ _ _ _ _ hSp6 h6)⟩
@@ -284,13 +246,7 @@ theorem LiqKeeps.trans {d m p : Ptr} {s1 s2 s3 : SvmState} (h1 : LiqKeeps d m p 
 /-- A `PflKernelInv` step (credit/debit/…, writing only `activeLegs` in the market) is a `LiqKeeps` step. -/
 theorem LiqKeeps.of_pfl {d m p : Ptr} {s s' : SvmState} (h : PflKernelInv d m p s s') : LiqKeeps d m p s s' := by
   obtain ⟨hP, hD, ⟨a, hM⟩, hW⟩ := h
-  refine fun ⟨hI, hC, hPf⟩ => ⟨⟨?_, ?_, hP hPf⟩, ?_, hW⟩
-  · rw [hM]
-    exact hI
-  · rw [hD]
-    exact hC
-  · rw [hM]
-    rfl
+  exact fun ⟨hI, hC, hPf⟩ => ⟨⟨by rwa [hM], by rwa [hD], hP hPf⟩, (congrArg _ hM).trans rfl, hW⟩
 
 /-- A context step that only changes the market and leaves `Dex`/header/leg bit-for-bit unchanged is a
     `LiqKeeps` step as soon as the market record keeps its invariant and authority keys. -/
@@ -332,24 +288,14 @@ theorem debitFree_keeps {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi
              freeLegIfEmpty p slotIdx : SolanaM Unit) s = .ok () s') :
     LiqKeeps d m p s s' := by
   obtain ⟨u, s1, hk1, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  have k1 := LiqKeeps.of_pfl (debitLegRaw_preserves_inv pf hi s s1 hSp hk1)
-  have k2 : LiqKeeps d m p s1 s' := by
-    obtain ⟨hP, -, hD, hM, hH, -, hW⟩ := freeLegIfEmpty_preserves_lockedMm pf hi s1 s' h2
-    refine fun ⟨hI, hC, hPf⟩ => ⟨⟨?_, ?_, hP hPf⟩, ?_, ?_⟩
-    · rw [hM]
-      exact hI
-    · rw [hD]
-      exact hC
-    · rw [hM]
-    · refine MemStackOr.weaken (fun x hx => ?_) hW
-      have fi := pf.leg hi
-      have hL := legPtrAt_toNat pf hi
-      refine Or.inr (Or.inr ?_)
-      unfold inSpan at hx ⊢
-      have : Leg.size.toNat = 104 := rfl
-      have : PflOff.size.toNat = 976 := rfl
-      omega
-  exact k1.trans k2
+  obtain ⟨hP, -, hD, hM, -, -, hW⟩ := freeLegIfEmpty_preserves_lockedMm pf hi s1 s' h2
+  have hL := legPtrAt_toNat pf hi
+  have : Leg.size.toNat = 104 := rfl
+  have : PflOff.size.toNat = 976 := rfl
+  refine (LiqKeeps.of_pfl (debitLegRaw_preserves_inv pf hi s s1 hSp hk1)).trans fun ⟨hI, hC, hPf⟩ =>
+    ⟨⟨by rwa [hM], by rwa [hD], hP hPf⟩, by rw [hM], MemStackOr.weaken (fun x hx => Or.inr (Or.inr ?_)) hW⟩
+  unfold inSpan at hx ⊢
+  omega
 
 /-- **Phase 3 (`liq_mode0_phase_preserves`)**: the mode-0 ADL/OI branch (`WINDDOWN` single-leg close or the active
     proportional OI reduction with `deriveAdlU64`, `ADL_MIN` dust snap and the six market stores), followed by
@@ -360,12 +306,11 @@ theorem liq_mode0_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : U
     (hSp : StackRoom s 128)
     (h : mode0Phase m p slotIdx side rawClose curSlot s = .ok () s') :
     LiqKeeps d m p s s' := by
-  have f := pf.leg hi
   have c : Ctx s s d m p (legPtrAt p slotIdx) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
       (Leg.read s (legPtrAt p slotIdx)) := Ctx.init
   unfold mode0Phase at h
   obtain ⟨st, s1, hk1, h1⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨hv1, hs1⟩ := (Market.get_status_ok_iff _ _ _ _).mp hk1
+  obtain ⟨-, hs1⟩ := (Market.get_status_ok_iff _ _ _ _).mp hk1
   have hs1' := hs1.symm
   subst hs1'
   -- common wrapper for the three market-update arms
@@ -374,47 +319,19 @@ theorem liq_mode0_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : U
           freeLegIfEmpty p slotIdx : SolanaM Unit) sB = .ok () s' → LiqKeeps d m p s s' := fun {sB} kB stB hB =>
     kB.trans (debitFree_keeps pf hi rawClose curSlot (StackStep.room_after (need := 40) (k := 48)
       (hSp.mono (by omega)) stB) hB)
-  -- a `closeSingleLegSide` arm (either side, wind-down flag set)
-  have closeArm : ∀ (sideLong : Bool) {sB : SvmState},
-      (if sideLong then closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
-       else closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true) s
-        = .ok () sB → LiqKeeps d m p s sB ∧ StackStep s sB 48 := by
-    intro sideLong sB hc
-    refine ⟨?_, ?_⟩
-    · intro hInv
-      obtain ⟨hI, hC, -⟩ := id hInv
-      obtain ⟨M', c2, hK, -⟩ := closeSingleLegSide_preserves_inv pf hi sideLong rawClose true s sB rfl rfl rfl rfl
-        (hSp.mono (by omega)) hI hC hc
-      exact LiqKeeps.of_mktCtx pf hi c2 (fun _ => ⟨hK.1, hK.2.1⟩) hInv
-    · cases sideLong
-      · have := closeSingleLegSide_stack _ _ _ _ _ _ (hSp.mono (by omega)) hc
-        exact ⟨by
-          have := this.1
-          omega, this.2⟩
-      · have := closeSingleLegSide_stack _ _ _ _ _ _ (hSp.mono (by omega)) hc
-        exact ⟨by
-          have := this.1
-          omega, this.2⟩
-  by_cases hw : (st == STATUS_WINDDOWN) = true
-  · simp only [hw, ↓reduceIte] at h1
-    by_cases hl : (side == SIDE_LONG) = true
-    · simp only [hl, ↓reduceIte] at h1
-      obtain ⟨u, sB, hkc, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h1
-      obtain ⟨k, stp⟩ := closeArm true (sB := sB) hkc
-      exact wrap k stp h2
-    · simp only [hl, Bool.false_eq_true, ↓reduceIte] at h1
-      obtain ⟨u, sB, hkc, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h1
-      obtain ⟨k, stp⟩ := closeArm false (sB := sB) hkc
-      exact wrap k stp h2
-  · simp only [hw, Bool.false_eq_true, ↓reduceIte] at h1
+  split at h1 -- WINDDOWN: a `closeSingleLegSide` arm (either side, wind-down flag set), else active ADL
+  · rw [← ite_bind_solana] at h1
     obtain ⟨u, sB, hkc, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h1
+    refine wrap (fun hInv => ?_) ?_ h2
+    · obtain ⟨M', c2, hK, -⟩ := closeSingleLegSide_preserves_inv pf hi (side == SIDE_LONG) rawClose true s sB
+        rfl rfl rfl rfl (hSp.mono (by omega)) hInv.1 hInv.2.1 hkc
+      exact LiqKeeps.of_mktCtx pf hi c2 (fun _ => ⟨hK.1, hK.2.1⟩) hInv
+    · by_cases hl : (side == SIDE_LONG) = true <;> simp only [hl, ↓reduceIte, Bool.false_eq_true] at hkc <;>
+        exact (closeSingleLegSide_stack _ _ _ _ _ _ (hSp.mono (by omega)) hkc).mono (by omega)
+  · obtain ⟨u, sB, hkc, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h1
     intro hInv
-    obtain ⟨hI, hC, -⟩ := id hInv
-    obtain ⟨M', c2, hM', hA', stA⟩ := adlActive_inv pf hi c (hSp.mono (by omega)) hI hC side rawClose hkc
-    exact wrap (LiqKeeps.of_mktCtx pf hi c2 (fun _ => ⟨hM', hA'⟩))
-      ⟨by
-        have := stA.1
-        omega, stA.2⟩ h2 hInv
+    obtain ⟨M', c2, hM', hA', stA⟩ := adlActive_inv pf hi c (hSp.mono (by omega)) hInv.1 hInv.2.1 side rawClose hkc
+    exact wrap (LiqKeeps.of_mktCtx pf hi c2 (fun _ => ⟨hM', hA'⟩)) (stA.mono (by omega)) h2 hInv
 
 /-! ### Phase 2: fee / CPI block -/
 
@@ -504,15 +421,12 @@ theorem liqFeeBlock_readback {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64
     unfold ff feeFreeOf
     split <;> u64_arith
   have hfl : fl.toNat = liqFee.toNat - ff.toNat := toNat_sub_eq (by omega)
-  have sub_add {x y : UInt64} (hxy : y.toNat ≤ x.toNat) :
-      (x - y).toNat + y.toNat = x.toNat := by
-        rw [toNat_sub_eq hxy]
-        omega
+  have sub_add {x y : UInt64} (hxy : y.toNat ≤ x.toNat) : (x - y).toNat + y.toNat = x.toNat := by
+    rw [toNat_sub_eq hxy, Nat.sub_add_cancel hxy]
   let H := PortfolioHeader.read s p
   let L := Leg.read s (legPtrAt p slotIdx)
   let lp := legPtrAt p slotIdx
-  let T := fun dec bump =>
-    LeanSVM.CPI.tokenTransferCheckedSigned t1 t2 t3 t4 t2 liqFee dec TAG_DEX_VAULT t5 bump
+  let T := fun dec bump => LeanSVM.CPI.tokenTransferCheckedSigned t1 t2 t3 t4 t2 liqFee dec TAG_DEX_VAULT t5 bump
   let next := do
     let _ ← Dex.sub_totalCapital d liqFee
     let _ ← Dex.sub_vaultBalance d liqFee
@@ -520,12 +434,8 @@ theorem liqFeeBlock_readback {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64
     let bump ← Dex.get_vaultBump d
     T dec bump
   let f := pf.leg hi
-  have eq_zero {x : UInt64} (hx : ¬ 0 < x) : x = 0 := by
-    rw [UInt64.lt_iff_toNat_lt] at hx
-    apply UInt64.toNat_inj.mp
-    exact Nat.eq_zero_of_not_pos hx
-  change H.capital = freeCap at hH
-  change L.lockedMm = legLock at hL
+  have eq_zero {x : UInt64} (hx : ¬ 0 < x) : x = 0 :=
+    UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos fun h0 => hx (UInt64.lt_iff_toNat_lt.mpr h0))
   unfold liqFeeBlock at h
   by_cases hp : liqFee > 0
   · simp only [hp, ↓reduceIte] at h
@@ -549,12 +459,10 @@ theorem liqFeeBlock_readback {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64
         obtain ⟨hr, hw⟩ := PortfolioHeader.read_after_set_capital _ _ _ _ f.vp hs
         exact ⟨s1, Ctx.init.wH f (by decide) (by decide) hr hw, storeU64_sp hs, hn⟩
       · simp only [hf, ↓reduceIte] at h
-        have hz := eq_zero hf
-        have hh : { H with capital := freeCap - ff } = H := by
-          rw [hz, UInt64.sub_zero, ← hH]
-        exact ⟨s, by
-          rw [hh]
-          exact Ctx.init, rfl, h⟩
+        have hh : { H with capital := freeCap - ff } = H := by rw [eq_zero hf, UInt64.sub_zero, ← hH]
+        refine ⟨s, ?_, rfl, h⟩
+        rw [hh]
+        exact Ctx.init
     obtain ⟨s2, c2, sp2, hle, h⟩ :
         ∃ s2, Ctx s s2 d m p lp (Dex.read s d) (Market.read s m)
           { H with capital := freeCap - ff, totalLockedMm := H.totalLockedMm - fl }
@@ -574,8 +482,7 @@ theorem liqFeeBlock_readback {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64
         have hz := eq_zero hl
         have hh : { H with capital := freeCap - ff, totalLockedMm := H.totalLockedMm - fl } =
             { H with capital := freeCap - ff } := by simp [hz]
-        have hl : { L with lockedMm := legLock - fl } = L := by
-          rw [hz, UInt64.sub_zero, ← hL]
+        have hl : { L with lockedMm := legLock - fl } = L := by rw [hz, UInt64.sub_zero, ← hL]
         exact ⟨s1, by rwa [hh, hl], rfl, by simp [hz], h⟩
     obtain ⟨sD, cD, hc, hv, spD, ht⟩ := dexSubs_spec f c2 liqFee T h
     exact Or.inr ⟨UInt64.lt_iff_toNat_lt.mp hp, sD, _, _, cD, rfl, rfl, rfl,
@@ -636,41 +543,30 @@ theorem liq_fee_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UIn
     obtain ⟨hI, hD, hP⟩ := hInv
     have hs := legSum_upd Leg.lockedMm pf hi c
     rw [c.rl] at hs
-    have hVal : (feeDex (Dex.read s d) liqFee).totalCapital.toNat = (Dex.read s d).totalCapital.toNat - liqFee.toNat :=
-      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hC)
-    have hVal2 : (feeDex (Dex.read s d) liqFee).vaultBalance.toNat = (Dex.read s d).vaultBalance.toNat - liqFee.toNat :=
-      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hV)
-    refine ⟨hpos, sD, ⟨?_, ?_, ?_⟩, ?_, c.w.weaken (fun _ hx => wall_pflFoot pf hi hx), hsp, ?_, ?_, ?_, ?_, hT⟩
-    · rw [c.rm]
-      exact hI
-    · rw [c.rd]
-      unfold DexBucketsConserved at hD ⊢
-      unfold feeDex at hVal hVal2 ⊢
-      simp only at hVal hVal2 ⊢
+    have hTC := toNat_sub_eq hC
+    have hVB := toNat_sub_eq hV
+    have hF : Dex.read sD d = { Dex.read s d with
+      totalCapital := (Dex.read s d).totalCapital - liqFee, vaultBalance := (Dex.read s d).vaultBalance - liqFee } :=
+      c.rd
+    refine ⟨hpos, sD, ⟨c.rm ▸ hI, ?_, ?_⟩, by rw [c.rm], c.w.weaken (fun _ hx => wall_pflFoot pf hi hx), hsp, ?_, ?_,
+      c.rh ▸ htl, c.rl ▸ hlk, hT⟩
+    · unfold DexBucketsConserved at hD ⊢
+      simp only [hF]
       omega
     · unfold PflMmExactRead legSumRead sumLockedMm at hP ⊢
       rw [c.rh]
       have hLn := congrArg UInt64.toNat hL
       omega
-    · rw [c.rm]
-    · rw [c.rd]
-      unfold feeDex at hVal ⊢
-      simp only at hVal ⊢
+    all_goals
+      simp only [hF]
       omega
-    · rw [c.rd]
-      unfold feeDex at hVal2 ⊢
-      simp only at hVal2 ⊢
-      omega
-    · rw [c.rh]
-      exact htl
-    · rw [c.rl]
-      exact hlk
 
 /-! ### Phase 1: structural peel of `handleLiquidate` -/
 
 section Peel
 
 open Percolator.Core.TradeAndLiqOps Percolator.Core.Kernels
+open Percolator.Verify.TypedLiqMeta (MPq mp_sEff mp_eqc mp_lcc mp_cmaf)
 
 /-- Fee debit and signed transfer with the handler's mode dispatch as continuation. -/
 def liqFeeThen (dex victim liqTok mint vault tokProg : AccountView) (lp : Ptr)
@@ -702,6 +598,32 @@ theorem sideCloseCap_stepOK (mData : Ptr) (side : UInt8) (rawB r : UInt64) {s s'
   unfold sideCloseCap at h
   svm_peel_ext_all h
   exact (legCloseCap_spec hSp h).2
+
+/-- A metadata-preserving kernel run with a `StepOK` bound, as a `svm_symexec` rule conclusion. -/
+private theorem rk {α : Type} {m : SolanaM α} {k : Nat} (hp : SvmMetaPres m) {s s' : SvmState} {r : α}
+    (h : m s = .ok r s') (st : StepOK s s' k) : StackStep s s' k ∧ StepOK s s' k ∧ MPq s s' :=
+  ⟨st.1, st, MPq.of_pres hp h⟩
+
+private theorem sEff_r {mData : Ptr} {side : UInt8} {rawB r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
+    (h : sideEffQty mData side rawB s = .ok r s') : StackStep s s' 8 ∧ StepOK s s' 8 ∧ MPq s s' :=
+  rk (mp_sEff _ _ _) h (sideEffQty_stepOK _ _ _ _ hSp h)
+
+private theorem mdc_r {a b d q : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
+    (h : Math.mulDiv64Ceil a b d s = .ok q s') : StackStep s s' 8 ∧ StepOK s s' 8 ∧ MPq s s' :=
+  rk (SvmMetaPres.mdc _ _ _) h (mulDiv64Ceil_step hSp h).2.2
+
+private theorem eqc_r {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
+    (h : effQtyCeil rawB oi raw s = .ok r s') : StackStep s s' 8 ∧ StepOK s s' 8 ∧ MPq s s' :=
+  rk (mp_eqc _ _ _) h (effQtyCeil_spec hSp h).2
+
+private theorem lcc_r {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
+    (h : legCloseCap rawB oi raw s = .ok r s') : StackStep s s' 8 ∧ StepOK s s' 8 ∧ MPq s s' :=
+  rk (mp_lcc _ _ _) h (legCloseCap_spec hSp h).2
+
+private theorem cmaf_r {eff oi raw mark bps floor r : UInt64} {s s' : SvmState} (hSp : StackRoom s 16)
+    (h : computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r s') :
+    StackStep s s' 16 ∧ StepOK s s' 16 ∧ MPq s s' :=
+  rk (mp_cmaf _ _ _ _ _ _) h (computeMarginWithAdlFloor_spec hSp h).2
 
 /-- Everything after the freshness loop up to (and including) the mode dispatch `tail`. -/
 def liqPostFresh (dex mkt victim liqTok mint vault tokProg : AccountView) (lp : Ptr)
@@ -741,100 +663,26 @@ theorem liqPostFresh_split (dex mkt victim liqTok mint vault tokProg : AccountVi
         tokProg vault mint liqTok (AccountView.keyPtr dex) sFeeIn = .ok () sFee ∧
       tail sFee = .ok () sPost := by
   unfold liqPostFresh at h
-  obtain ⟨avail, s1, hAdd, h2⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨hAvN, -, e1⟩ := checkedAdd64_lift hAdd
-  subst s1
-  obtain ⟨-, h4⟩ := SvmPeel.bind_checkedAdd64_ok h2
-  obtain ⟨-, h6⟩ := SvmPeel.bind_require_ok h4
-  obtain ⟨hMode, h8⟩ := SvmPeel.bind_require_ok h6
-  have hModeP : mode = 1 ∨ 0 < shortfall.toNat := by
-    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hMode
-    rcases hMode with hm | hm
-    · exact Or.inl hm
-    · exact Or.inr (UInt64.lt_iff_toNat_lt.mp hm)
-  obtain ⟨mark, s5, h9, h10⟩ := (bind_ok_iff _ _ _ _ _).mp h8
-  obtain ⟨-, hs5⟩ := (Market.get_markPrice_ok_iff _ _ _ _).mp h9
-  have hs5' := hs5.symm
-  subst hs5'
-  obtain ⟨closeEff, s6, h11, h12⟩ := (bind_ok_iff _ _ _ _ _).mp h10
-  have st6 := sideEffQty_stepOK _ _ _ _ (hSp.mono (by omega)) h11
-  have m6 := Percolator.Verify.TypedLiqMeta.MPq.of_pres (Percolator.Verify.TypedLiqMeta.mp_sEff _ _ _) h11
-  obtain ⟨notional, s7, h13, h14⟩ := (bind_ok_iff _ _ _ _ _).mp h12
-  obtain ⟨-, -, st7⟩ := mulDiv64Ceil_step (StackStep.room_after (need := 8) (k := 8) (hSp.mono (by omega)) st6.1) h13
-  have m7 := Percolator.Verify.TypedLiqMeta.MPq.of_pres (SvmMetaPres.mdc _ _ _) h13
-  obtain ⟨bps, s8, h15, h16⟩ := (bind_ok_iff _ _ _ _ _).mp h14
-  obtain ⟨-, hs8⟩ := (Market.get_liqFeeBps_ok_iff _ _ _ _).mp h15
-  have hs8' := hs8.symm
-  subst hs8'
-  obtain ⟨maxFee, s9, h17, h18⟩ := (bind_ok_iff _ _ _ _ _).mp h16
-  have st67 := StepOK.trans st6 st7
-  have hR9 : StackRoom s7 8 := StackStep.room_after (need := 8) (k := 16) (hSp.mono (by omega)) st67.1
-  obtain ⟨-, -, st9⟩ := mulDiv64_step hR9 h17
-  have m9 := Percolator.Verify.TypedLiqMeta.MPq.of_pres (SvmMetaPres.md _ _ _) h17
-  have st24 := StepOK.trans st67 st9
-  have hR24 : StackRoom s9 40 := StackStep.room_after (need := 40) (k := 24) (hSp.mono (by omega)) st24.1
-  have hFeeLe : (if maxFee < avail then maxFee else avail).toNat ≤ freeCap.toNat + legLock.toNat := by
-    by_cases hl : maxFee < avail
-    · simp only [hl, ↓reduceIte]
-      have := UInt64.lt_iff_toNat_lt.mp hl
-      omega
-    · simp only [hl, ↓reduceIte]
-      omega
-  generalize (if maxFee < avail then maxFee else avail) = fee at h18 hFeeLe
-  have fin : ∀ {sB : SvmState}, StepOK s0 sB 56 → Percolator.Verify.TypedLiqMeta.MPq s0 sB →
-      liqFeeThen dex victim liqTok mint vault tokProg lp freeCap legLock fee tail sB = .ok () sPost →
-      ∃ (liqFee : UInt64) (sFeeIn sFee : SvmState), StepOK s0 sFeeIn 56 ∧
-        Percolator.Verify.TypedLiqMeta.MPq s0 sFeeIn ∧
-        liqFee.toNat ≤ freeCap.toNat + legLock.toNat ∧ (mode = 1 ∨ 0 < shortfall.toNat) ∧
-        liqFeeBlock (AccountView.dataPtr dex) (AccountView.dataPtr victim) lp freeCap legLock liqFee
-          tokProg vault mint liqTok (AccountView.keyPtr dex) sFeeIn = .ok () sFee ∧
-        tail sFee = .ok () sPost := by
-    intro sB hst hmp hx
-    rw [liqFeeThen_eq] at hx
-    obtain ⟨u, sFee, hblk, htail⟩ := (bind_ok_iff _ _ _ _ _).mp hx
-    exact ⟨fee, sB, sFee, hst, hmp, hFeeLe, hModeP, hblk, htail⟩
-  by_cases hr : remRaw > 0
-  · simp only [hr, ↓reduceIte] at h18
-    obtain ⟨minMm, s10, h19, h20⟩ := (bind_ok_iff _ _ _ _ _).mp h18
-    obtain ⟨-, hs10⟩ := (Market.get_minMm_ok_iff _ _ _ _).mp h19
-    have hs10' := hs10.symm
-    subst hs10'
-    obtain ⟨mmBps, s11, h21, h22⟩ := (bind_ok_iff _ _ _ _ _).mp h20
-    obtain ⟨-, hs11⟩ := (Market.get_mmBps_ok_iff _ _ _ _).mp h21
-    have hs11' := hs11.symm
-    subst hs11'
-    obtain ⟨oiSide, s11a, h22a, h22b⟩ := (bind_ok_iff _ _ _ _ _).mp h22
-    obtain ⟨-, hs11a⟩ := (loadU64_ok_iff _ _ _ _ _).mp h22a
-    have hs11a' := hs11a.symm
-    subst hs11a'
-    obtain ⟨rawSide, s11b, h22c, h22d⟩ := (bind_ok_iff _ _ _ _ _).mp h22b
-    obtain ⟨-, hs11b⟩ := (loadU64_ok_iff _ _ _ _ _).mp h22c
-    have hs11b' := hs11b.symm
-    subst hs11b'
-    obtain ⟨remEff, s12, h23, h24⟩ := (bind_ok_iff _ _ _ _ _).mp h22d
-    obtain ⟨-, st12⟩ := effQtyCeil_spec (hR24.mono (by omega)) h23
-    have m12 := Percolator.Verify.TypedLiqMeta.MPq.of_pres (Percolator.Verify.TypedLiqMeta.mp_eqc _ _ _) h23
-    obtain ⟨remCap, s13, h25, h26⟩ := (bind_ok_iff _ _ _ _ _).mp h24
-    have hR12 : StackRoom s12 32 := StackStep.room_after (need := 32) (k := 8) (hR24.mono (by omega)) st12.1
-    obtain ⟨-, st13⟩ := legCloseCap_spec (hR12.mono (by omega)) h25
-    have m13 := Percolator.Verify.TypedLiqMeta.MPq.of_pres (Percolator.Verify.TypedLiqMeta.mp_lcc _ _ _) h25
-    obtain ⟨remMm, s14, h27, h28⟩ := (bind_ok_iff _ _ _ _ _).mp h26
-    have hR13 : StackRoom s13 16 := StackStep.room_after (need := 16) (k := 8) (hR12.mono (by omega)) st13.1
-    obtain ⟨-, st14⟩ := computeMarginWithAdlFloor_spec hR13 h27
-    have m14 := Percolator.Verify.TypedLiqMeta.MPq.of_pres (Percolator.Verify.TypedLiqMeta.mp_cmaf _ _ _ _ _ _) h27
-    obtain ⟨postEq, s15, h29, h30⟩ := (bind_ok_iff _ _ _ _ _).mp h28
-    obtain ⟨-, -, -, hs15⟩ := (checkedAdd64_ok_iff _ _ _ _ _).mp h29
-    have hs15' := hs15.symm
-    subst hs15'
-    obtain ⟨_, s16, h31, h32⟩ := (bind_ok_iff _ _ _ _ _).mp h30
-    obtain ⟨-, hs16⟩ := (require_ok_iff _ _ _ _ _).mp h31
-    have hs16' := hs16.symm
-    subst hs16'
-    have stB := ((st24.trans st12).trans st13).trans st14
-    exact fin (stB.mono (by omega))
-      ((((m6.trans m7).trans m9).trans m12).trans m13 |>.trans m14) h32
-  · simp only [hr, ↓reduceIte] at h18
-    exact fin (st24.mono (by omega)) ((m6.trans m7).trans m9) h18
+  svm_symexec +split h using [sEff_r, mdc_r, eqc_r, lcc_r, cmaf_r]
+  all_goals
+    rw [liqFeeThen_eq] at h
+    obtain ⟨_, sFee, hblk, htail⟩ := (bind_ok_iff _ _ _ _ _).mp h
+    have hmd := mulDiv64_step (StackStep.room_after (need := 8) (k := 16) (hSp.mono (by omega))
+      (hsideEffQty_1.trans hmulDiv64Ceil_1).1) hmulDiv
+    have st3 := (hsideEffQty_1.trans hmulDiv64Ceil_1).trans hmd.2.2
+    have m3 := (hsideEffQty_2.trans hmulDiv64Ceil_2).trans (MPq.of_pres (SvmMetaPres.md _ _ _) hmulDiv)
+    have e := LeanSVM.Verify.MathAuto.toNat_add_eq hadd
+    refine ⟨_, _, sFee, ?_, ?_, ?_, hreq_1.imp_right UInt64.lt_iff_toNat_lt.mp, hblk, htail⟩
+    · first
+        | exact ((st3.trans heffQtyCeil_1).trans hlegCloseCap_1).trans hcomputeMarginWithAdlFloor_1
+        | exact st3.mono (by omega)
+    · first
+        | exact ((m3.trans heffQtyCeil_2).trans hlegCloseCap_2).trans hcomputeMarginWithAdlFloor_2
+        | exact m3
+    · split
+      · have := UInt64.lt_iff_toNat_lt.mp ‹_›
+        omega
+      · omega
 
 local macro "peel " h:ident " with " v:ident st:ident run:ident : tactic =>
   `(tactic| obtain ⟨$v, $st, $run, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
@@ -847,9 +695,6 @@ local macro "passCheck " h:ident " with " hc:ident : tactic =>
 
 local macro "readByte " h:ident : tactic =>
   `(tactic| have $h := LeanSVM.Verify.bind_loadU8_ok $h)
-
-local macro "readWord " h:ident : tactic =>
-  `(tactic| have $h := LeanSVM.Verify.bind_loadU64_ok $h)
 
 private theorem ifRun {α : Type} {p : Prop} [Decidable p] {a b : SolanaM α}
     {s t : SvmState} {v : α} (h : (if p then a else b) s = .ok v t) :
@@ -966,11 +811,8 @@ theorem liq_peel_phases {input : Ptr} {s sPost : SvmState}
   peel h with mode sm hmode
   passCheck h with hMode
   peel h with reqQty sq hq
-  skipStep h -- DEX, market and portfolio account checks
-  skipStep h -- market DEX association
-  skipStep h -- portfolio DEX association
-  skipStep h -- vault and mint
-  skipStep h -- liquidator destination differs from vault
+  -- account checks, market / portfolio DEX association, vault and mint, liquidator destination ≠ vault
+  iterate 5 skipStep h
   readByte h
   passCheck h with hActive
   peel h with curSlot afterClock hClock
@@ -985,8 +827,7 @@ theorem liq_peel_phases {input : Ptr} {s sPost : SvmState}
   peel h with shortfall settled hSettle -- settle victim
   unfold PortfolioHeader.get_capital Leg.get_lockedMm Leg.get_cachedMm Leg.get_posPnl at h
   svm_peel_ext_all h
-  skipStep h -- market pointer array allocation
-  skipStep h -- market pointer array initialization
+  iterate 2 skipStep h -- market pointer array allocation and initialization
   rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩ <;>
     (first
      | passCheck h with hCount
@@ -999,11 +840,7 @@ theorem liq_peel_phases {input : Ptr} {s sPost : SvmState}
     rcases trail with ⟨trailStart, trailCount⟩
     dsimp only at h
     peel h with context stContext hContext
-    skipStep h
-    skipStep h
-    skipStep h
-    skipStep h
-    skipStep h
+    iterate 5 skipStep h
     peel h with fresh beforeFee hFresh
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hOpen
     refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, mode, side, n, reqQty, rawB, i,
@@ -1067,15 +904,11 @@ theorem liq_fee_phase_spl (w : TypedWorld) {c : Chain} {metas : List TxAccMeta} 
   · obtain ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7, h8, h9, -, -⟩ := hDeb (hAuthA hEq)
     rw [hAmt] at h7 h8 h9
     exact ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7, by omega, h9, by omega⟩
-  · obtain ⟨hA, -, vA, vA', h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ :=
-      hCred (fun hEq => hNe (hSeedKey ▸ hEq))
-    refine ⟨hA, ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7⟩, h8, h9, ?_, ?_⟩
-    · unfold TypedWorld.vaultBal Chain.acctOrEmpty
+  · obtain ⟨hA, -, vA, vA', h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := hCred (fun hEq => hNe (hSeedKey ▸ hEq))
+    have hVe : w.vaultBal (commitTx c metas signers sF) = w.vaultBal c := by
+      unfold TypedWorld.vaultBal Chain.acctOrEmpty
       rw [h9]
-    · have hVe : w.vaultBal (commitTx c metas signers sF) = w.vaultBal c := by
-        unfold TypedWorld.vaultBal Chain.acctOrEmpty
-        rw [h9]
-      omega
+    exact ⟨hA, ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7⟩, h8, h9, hVe, by omega⟩
 
 end SplHalf
 

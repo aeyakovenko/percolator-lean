@@ -10,6 +10,7 @@
         `m1` leg is still open.
 -/
 import Percolator.Verify.TypedOutageExit
+import Percolator.Verify.TypedLiqMeta
 import LeanSVM.Verify.TxForward
 
 namespace Percolator.Verify.TypedMultiMarketOutageExit
@@ -202,7 +203,38 @@ def RefreshHyps (dexKey mktKey : Pubkey) (m f d : ChainAcct) (idx : UInt64) : Pr
 
 def refreshIx : ByteArray := ⟨#[IxOp.refreshLeg]⟩
 
-theorem op10_refreshLeg_constructive
+private abbrev RefreshPost (c post : Chain) (dexKey mktKey pflKey pid : Pubkey)
+    (d m f : ChainAcct) (idx : UInt64) : Prop :=
+    let l := portfolioLayout.readSlotBytes f.data idx.toNat
+    let h := PortfolioHeader.readBytes f.data
+    let M0 := Market.readBytes m.data
+    (∃ d' m' f', post.accts dexKey = some d' ∧ post.accts mktKey = some m' ∧
+      post.accts pflKey = some f' ∧
+      d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
+      d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
+      Dex.readBytes d'.data = Dex.readBytes d.data ∧
+      Market.readBytes m'.data = M0 ∧
+      PortfolioHeader.readBytes f'.data = refreshedH h l M0.minMm ∧
+      portfolioLayout.readSlotBytes f'.data idx.toNat = refreshedL l M0 h c.slot ∧
+      (∀ j, j < 8 → j ≠ idx.toNat →
+        portfolioLayout.readSlotBytes f'.data j = portfolioLayout.readSlotBytes f.data j) ∧
+      LockFacts l.lockedMm M0.minMm h.capital h.totalLockedMm) ∧
+    ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → post.accts key = c.accts key
+
+private theorem refreshAgaveStep {c : Chain} {metas : List TxAccMeta} {pid : Pubkey} {t : SvmState}
+    (b : TxSlotBundle c metas [] refreshIx pid 3)
+    (exec : TxExecState (dirtyData b [0, 1, 2]) (Core.dispatch ACC_MEM_LO) b.sPre () t)
+    (coverage : FrameAuto.CommitCoverage b [0, 1, 2])
+    (w0 : WritableSlot b 0) (w1 : WritableSlot b 1) (w2 : WritableSlot b 2)
+    (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop)
+    (matcherIxGuard : ByteArray → Prop) :
+    ProgramAgaveStep pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas
+      matcherIxGuard c (commitTx c metas [] t) [] := by
+  have signers : ∀ k ∈ ([] : List Pubkey), allowedSigners k ∧ ¬ isOffCurve k :=
+    fun _ h => (List.not_mem_nil h).elim
+  svm_tx_step b dirty [0, 1, 2] using [exec]
+
+private theorem op10_refreshLeg_commit
     (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct)
     (bounds : AgaveTxBounds c (op17Metas dexKey mktKey pflKey) [] refreshIx)
     (distinct : [dexKey, mktKey, pflKey].Nodup)
@@ -216,28 +248,11 @@ theorem op10_refreshLeg_constructive
       Core.dispatch ACC_MEM_LO (serializeTx c (op17Metas dexKey mktKey pflKey) [] refreshIx pid) =
         .ok () t ∧
       let post := commitTx c (op17Metas dexKey mktKey pflKey) [] t
-      let l := portfolioLayout.readSlotBytes f.data idx.toNat
-      let h := PortfolioHeader.readBytes f.data
-      let M0 := Market.readBytes m.data
-      (∃ d' m' f', post.accts dexKey = some d' ∧ post.accts mktKey = some m' ∧
-        post.accts pflKey = some f' ∧
-        d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
-        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
-        Dex.readBytes d'.data = Dex.readBytes d.data ∧
-        Market.readBytes m'.data = M0 ∧
-        PortfolioHeader.readBytes f'.data =
-          { h with totalMm := (if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0) + M0.minMm
-                   totalIm := (if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0) + M0.minMm
-                   capital := (lockRebal l.lockedMm M0.minMm h.capital h.totalLockedMm).2.1
-                   totalLockedMm := (lockRebal l.lockedMm M0.minMm h.capital h.totalLockedMm).2.2 } ∧
-        portfolioLayout.readSlotBytes f'.data idx.toNat =
-          { l with cachedMm := M0.minMm, cachedIm := M0.minMm, lastRefreshSlot := c.slot, bankruptMark := 0
-                   postOracle := (if (M0.lastOracleSlot == c.slot) = true then 1 else 0)
-                   lockedMm := (lockRebal l.lockedMm M0.minMm h.capital h.totalLockedMm).1 } ∧
-        (∀ j, j < 8 → j ≠ idx.toNat →
-          portfolioLayout.readSlotBytes f'.data j = portfolioLayout.readSlotBytes f.data j) ∧
-        LockFacts l.lockedMm M0.minMm h.capital h.totalLockedMm) ∧
-      ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → post.accts key = c.accts key := by
+      RefreshPost c post dexKey mktKey pflKey pid d m f idx ∧
+      ∀ (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop)
+        (matcherIxGuard : ByteArray → Prop),
+        ProgramAgaveStep pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas
+          matcherIxGuard c post [] := by
   obtain ⟨magic, linked, live, idxLt, first, target, settled, zeroOi, mmFits, imFits, lockFits, capFits⟩ := H
   let metas := op17Metas dexKey mktKey pflKey
   let b : TxSlotBundle c metas [] refreshIx pid 3 :=
@@ -281,7 +296,7 @@ theorem op10_refreshLeg_constructive
   obtain ⟨preF, preLeg, _⟩ := portfolioLayout.readBytes_pre b (i := fi) ndF fs
   rw [slot_acct b getF] at preF preLeg
   change PortfolioHeader.readBytes f.data = PortfolioHeader.read b.sPre (b.dataPtr fi.val) at preF
-  obtain ⟨clk, clock, clockFrame, sp⟩ := clock_sample b
+  obtain ⟨clk, clock, clockFrame, clockSp⟩ := clock_sample b
   have dex : Dex.read clk dp = Dex.readBytes d.data :=
     (Dex.read_eq_of_memStackOr dspan clockFrame (by simp)).trans preD.symm
   have market : Market.read clk mp = Market.readBytes m.data :=
@@ -328,8 +343,9 @@ theorem op10_refreshLeg_constructive
     ⟨dex, market, port, leg idx idxLt, MemStackOr.refl _ _⟩
   have room : MathSpecs.StackRoom clk 40 := by
     unfold MathSpecs.StackRoom
-    rw [sp]
+    rw [clockSp]
     decide
+  unfold RefreshPost
   generalize hL0 : portfolioLayout.readSlotBytes f.data idx.toNat = L0 at *
   generalize hM0 : Market.readBytes m.data = M0 at *
   generalize hH0 : PortfolioHeader.readBytes f.data = H0 at *
@@ -372,10 +388,8 @@ theorem op10_refreshLeg_constructive
     (by rw [size.2.1]; exact Nat.le_refl _) wM
   obtain ⟨f', hf', fOwn, fSz, _, fHdr, fSlots, _⟩ := portfolioLayout.readBytes_commitTx b rfl writes
     ndF getF (by rw [size.2.2]; exact Nat.le_refl _) wF
-  refine ⟨sa, dispatch, ?_⟩
-  intro post l h M0'
-  refine ⟨⟨d', m', f', hd', hm', hf', dOwn.trans owner.1, mOwn.trans owner.2.1,
-    fOwn.trans owner.2.2, dSz, mSz, fSz, ?_, ?_, ?_, ?_, ?_, hLF1⟩, ?_⟩
+  refine ⟨sa, dispatch, ⟨⟨d', m', f', hd', hm', hf', dOwn.trans owner.1, mOwn.trans owner.2.1,
+    fOwn.trans owner.2.2, dSz, mSz, fSz, ?_, ?_, ?_, ?_, ?_, hLF1⟩, ?_⟩, ?_⟩
   · rw [dRead, cs.rd]
   · rw [mRead, cs.rm]
   · have fHdr' : PortfolioHeader.readBytes f'.data = PortfolioHeader.read sa fp := fHdr
@@ -386,20 +400,73 @@ theorem op10_refreshLeg_constructive
   · intro j hj hne
     have hjn : (UInt64.ofNat j).toNat = j := by
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    have hjne : UInt64.ofNat j ≠ idx := fun h => hne (by
-      have := congrArg UInt64.toNat h
-      rw [hjn] at this
-      exact this)
+    have hjne : UInt64.ofNat j ≠ idx :=
+      fun e => hne (hjn.symm.trans (congrArg UInt64.toNat e))
     rw [fSlots j hj]
     change Leg.read sa (Core.Kernels.legPtrAt fp (UInt64.ofNat j)) = _
     rw [Ctx.other_leg pf idxLt (by omega : (UInt64.ofNat j).toNat < 8) (Ne.symm hjne) cs]
-    have := leg (UInt64.ofNat j) (by omega)
-    rw [hjn] at this
-    exact this
+    simpa only [hjn] using! leg (UInt64.ofNat j) (by omega)
   · intro key h1 h2 h3
     apply commitTx_not_writable_eq
     simp [op17Metas, metaIsWritable, beq_false_of_ne (Ne.symm h1), beq_false_of_ne (Ne.symm h2),
       beq_false_of_ne (Ne.symm h3)]
+
+  · intro isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard
+    have hc := TypedLiqMeta.mp_clock _ _ _ clock
+    have hs := TypedLiqMeta.mp_settle dp mp fp idx c.slot false _ _ _ hsettle
+    have shrinks : sa.stackSp.toNat ≤ b.sPre.stackSp.toNat := by
+      rw [spa, clockSp]
+      change (STACK_MEM_HI - 40).toNat ≤ STACK_MEM_HI.toNat
+      decide
+    have exec : TxExecState (dirtyData b [0, 1, 2]) (Core.dispatch ACC_MEM_LO) b.sPre () sa :=
+      ⟨dispatch, writes, shrinks, hs.1.trans hc.1, hs.2.2.2.2.1.trans hc.2.2.2.2.1, hs.2.2.1.trans hc.2.2.1⟩
+    have coverage : FrameAuto.CommitCoverage b [0, 1, 2] := by
+      apply commitCoverage_of_writable_present
+      intro key writableKey
+      simp [metas, op17Metas, metaIsWritable] at writableKey
+      rcases writableKey with rfl | rfl | rfl <;> simp [hd, hm, hf]
+    exact refreshAgaveStep b exec coverage ⟨ndD, wD⟩ ⟨ndM, wM⟩ ⟨ndF, wF⟩
+      isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard
+
+theorem op10_refreshLeg_constructive
+    (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct)
+    (bounds : AgaveTxBounds c (op17Metas dexKey mktKey pflKey) [] refreshIx)
+    (distinct : [dexKey, mktKey, pflKey].Nodup)
+    (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m)
+    (hf : c.accts pflKey = some f)
+    (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
+    (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
+      f.data.size = portfolioLayout.totalSize.toNat)
+    (idx : UInt64) (H : RefreshHyps dexKey mktKey m f d idx) :
+    ∃ t,
+      Core.dispatch ACC_MEM_LO (serializeTx c (op17Metas dexKey mktKey pflKey) [] refreshIx pid) =
+        .ok () t ∧
+      let post := commitTx c (op17Metas dexKey mktKey pflKey) [] t
+      let l := portfolioLayout.readSlotBytes f.data idx.toNat
+      let h := PortfolioHeader.readBytes f.data
+      let M0 := Market.readBytes m.data
+      (∃ d' m' f', post.accts dexKey = some d' ∧ post.accts mktKey = some m' ∧
+        post.accts pflKey = some f' ∧
+        d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
+        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
+        Dex.readBytes d'.data = Dex.readBytes d.data ∧
+        Market.readBytes m'.data = M0 ∧
+        PortfolioHeader.readBytes f'.data =
+          { h with totalMm := (if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0) + M0.minMm
+                   totalIm := (if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0) + M0.minMm
+                   capital := (lockRebal l.lockedMm M0.minMm h.capital h.totalLockedMm).2.1
+                   totalLockedMm := (lockRebal l.lockedMm M0.minMm h.capital h.totalLockedMm).2.2 } ∧
+        portfolioLayout.readSlotBytes f'.data idx.toNat =
+          { l with cachedMm := M0.minMm, cachedIm := M0.minMm, lastRefreshSlot := c.slot, bankruptMark := 0
+                   postOracle := (if (M0.lastOracleSlot == c.slot) = true then 1 else 0)
+                   lockedMm := (lockRebal l.lockedMm M0.minMm h.capital h.totalLockedMm).1 } ∧
+        (∀ j, j < 8 → j ≠ idx.toNat →
+          portfolioLayout.readSlotBytes f'.data j = portfolioLayout.readSlotBytes f.data j) ∧
+        LockFacts l.lockedMm M0.minMm h.capital h.totalLockedMm) ∧
+      ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → post.accts key = c.accts key := by
+  obtain ⟨t, run, post, _⟩ :=
+    op10_refreshLeg_commit c pid dexKey mktKey pflKey d m f bounds distinct hd hm hf owner size idx H
+  exact ⟨t, run, post⟩
 
 private theorem freshContext_writes (s : SvmState) (buf progId trail : Ptr)
     (bound : buf.toNat + 40 ≤ STACK_MEM_HI.toNat) :
@@ -1512,219 +1579,6 @@ theorem op7_withdraw_open_constructive
     · exact (commitSlot_readU64 (off := 64) tRead (by rw [a3, tsz]; decide)).trans (hSd'.trans
         (congrArg (· + amount) sB3))
 
-section Steps10
-variable {pid : Pubkey} {isOffCurve : IsOffCurvePda}
-  {isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop} {matcherIxGuard : ByteArray → Prop}
-
-theorem step10
-    (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct)
-    (hc : ChainDataBounded c)
-    (distinct : [dexKey, mktKey, pflKey].Nodup)
-    (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m)
-    (hf : c.accts pflKey = some f)
-    (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
-    (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
-      f.data.size = portfolioLayout.totalSize.toNat)
-    (idx : UInt64) (H : RefreshHyps dexKey mktKey m f d idx) :
-    ∃ c2, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c2 ∧
-      ChainDataBounded c2 ∧ c2.slot = c.slot ∧
-      (∃ d' m' f', c2.accts dexKey = some d' ∧ c2.accts mktKey = some m' ∧
-        c2.accts pflKey = some f' ∧
-        d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
-        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
-        Dex.readBytes d'.data = Dex.readBytes d.data ∧
-        Market.readBytes m'.data = Market.readBytes m.data ∧
-        PortfolioHeader.readBytes f'.data =
-          refreshedH (PortfolioHeader.readBytes f.data)
-            (portfolioLayout.readSlotBytes f.data idx.toNat) (Market.readBytes m.data).minMm ∧
-        portfolioLayout.readSlotBytes f'.data idx.toNat =
-          refreshedL (portfolioLayout.readSlotBytes f.data idx.toNat) (Market.readBytes m.data)
-            (PortfolioHeader.readBytes f.data) c.slot ∧
-        (∀ j, j < 8 → j ≠ idx.toNat →
-          portfolioLayout.readSlotBytes f'.data j = portfolioLayout.readSlotBytes f.data j)) ∧
-      ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → c2.accts key = c.accts key := by
-  have hB : AgaveTxBounds c (op17Metas dexKey mktKey pflKey) [] refreshIx :=
-    bounds_of_cdb c _ _ hc (by simp [op17Metas]) (by decide)
-  obtain ⟨t, hOk, hpost, hrest⟩ := op10_refreshLeg_constructive c pid dexKey mktKey pflKey d m f hB
-    distinct hd hm hf owner size idx H
-  obtain ⟨d', m', f', hd', hm', hf', od, om, of', sd, sm, sf, rd, rm, rh, rl, ro, -⟩ := hpost
-  exact ⟨commitTx c (op17Metas dexKey mktKey pflKey) [] t,
-    ProgramAgaveTrace.single (agaveStep_of_dispatch_ok hB hOk (fun _ h => by cases h)),
-    cdb_update3 hc hd hm hf hd' hm' hf' sd sm sf hrest, rfl,
-    ⟨d', m', f', hd', hm', hf', od, om, of', sd, sm, sf, rd, rm, rh, rl, ro⟩, hrest⟩
-
-end Steps10
-
-section Stage
-variable {isOffCurve : IsOffCurvePda}
-  {isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop} {matcherIxGuard : ByteArray → Prop}
-
-theorem multiMarket_refresh_stage
-    (c : Chain) (pid dexKey mktKey sibKey pflKey : Pubkey)
-    (d m sb f : ChainAcct)
-    (hc : ChainDataBounded c)
-    (distinct : [dexKey, mktKey, pflKey, sibKey].Nodup)
-    (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m) (hsb : c.accts sibKey = some sb)
-    (hf : c.accts pflKey = some f)
-    (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid) (sbown : sb.owner = pid)
-    (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
-      f.data.size = portfolioLayout.totalSize.toNat)
-    (sbsz : sb.data.size = Market.size.toNat)
-    (magic : (Dex.readBytes d.data).magic = MAGIC_DEX ∧
-      (Market.readBytes m.data).magic = MAGIC_MARKET ∧
-      (PortfolioHeader.readBytes f.data).magic = MAGIC_PORTFOLIO)
-    (sbmagic : (Market.readBytes sb.data).magic = MAGIC_MARKET)
-    (linked : (Market.readBytes m.data).dex = dexKey ∧ (PortfolioHeader.readBytes f.data).dex = dexKey)
-    (sblinked : (Market.readBytes sb.data).dex = dexKey)
-    -- the wound-down market `mktKey` and the user's leg in it (slot `idx0`)
-    (active : (Market.readBytes m.data).status = STATUS_ACTIVE)
-    (stale : (Market.readBytes m.data).lastOracleSlot.toNat +
-      (Market.readBytes m.data).maxStaleness.toNat < c.slot.toNat)
-    (idx0 : UInt64) (idx0Lt : idx0.toNat < 8)
-    (first0 : ∀ j < idx0.toNat, let l := portfolioLayout.readSlotBytes f.data j
-      l.active = 0 ∨ l.marketId ≠ (Market.readBytes m.data).marketId)
-    (target0 : let l := portfolioLayout.readSlotBytes f.data idx0.toNat
-      l.active ≠ 0 ∧ l.marketId = (Market.readBytes m.data).marketId ∧ l.market = mktKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
-    (settled0 : let l := portfolioLayout.readSlotBytes f.data idx0.toNat
-      l.entryK = (if l.side = SIDE_LONG then (Market.readBytes m.data).kLong
-        else (Market.readBytes m.data).kShort) ∧ l.posPnl = 0)
-    (ol : (Market.readBytes m.data).oiLong = 0) (os : (Market.readBytes m.data).oiShort = 0)
-    (rbEq : (portfolioLayout.readSlotBytes f.data idx0.toNat).rawBasis =
-      (if (portfolioLayout.readSlotBytes f.data idx0.toNat).side = SIDE_LONG
-        then (Market.readBytes m.data).rawBasisLong else (Market.readBytes m.data).rawBasisShort))
-    (rbOther : (if (portfolioLayout.readSlotBytes f.data idx0.toNat).side = SIDE_LONG
-        then (Market.readBytes m.data).rawBasisShort else (Market.readBytes m.data).rawBasisLong) = 0)
-    (legsOne : (Market.readBytes m.data).activeLegs = 1)
-    (pnl : (Market.readBytes m.data).totalPosPnl ≠ 0)
-    (mmFits0 : let l := portfolioLayout.readSlotBytes f.data idx0.toNat
-      let h := PortfolioHeader.readBytes f.data
-      (if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0).toNat +
-        (Market.readBytes m.data).minMm.toNat < 2 ^ 64)
-    (imFits0 : let l := portfolioLayout.readSlotBytes f.data idx0.toNat
-      let h := PortfolioHeader.readBytes f.data
-      (if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0).toNat +
-        (Market.readBytes m.data).minMm.toNat < 2 ^ 64)
-    (lockFits0 : (portfolioLayout.readSlotBytes f.data idx0.toNat).lockedMm.toNat ≤
-      (PortfolioHeader.readBytes f.data).totalLockedMm.toNat)
-    (capFits0 : (PortfolioHeader.readBytes f.data).capital.toNat +
-      (PortfolioHeader.readBytes f.data).totalLockedMm.toNat < 2 ^ 64)
-    -- the sibling market `sibKey` (different market, any oracle age) and the user's leg in it (slot `idx1`)
-    (sbLive : (Market.readBytes sb.data).status = STATUS_ACTIVE ∨
-      (Market.readBytes sb.data).status = STATUS_WINDDOWN)
-    (idx1 : UInt64) (idx1Lt : idx1.toNat < 8) (ne01 : idx1 ≠ idx0)
-    (first1 : ∀ j < idx1.toNat, j ≠ idx0.toNat → let l := portfolioLayout.readSlotBytes f.data j
-      l.active = 0 ∨ l.marketId ≠ (Market.readBytes sb.data).marketId)
-    (target1 : let l := portfolioLayout.readSlotBytes f.data idx1.toNat
-      l.active ≠ 0 ∧ l.marketId = (Market.readBytes sb.data).marketId ∧ l.market = sibKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
-    (settled1 : let l := portfolioLayout.readSlotBytes f.data idx1.toNat
-      l.entryK = (if l.side = SIDE_LONG then (Market.readBytes sb.data).kLong
-        else (Market.readBytes sb.data).kShort) ∧ l.posPnl = 0)
-    (zeroOi1 : let l := portfolioLayout.readSlotBytes f.data idx1.toNat
-      (if l.side = SIDE_LONG then (Market.readBytes sb.data).oiLong
-        else (Market.readBytes sb.data).oiShort) = 0)
-    (mmFits1 : let l := portfolioLayout.readSlotBytes f.data idx1.toNat
-      let h := clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat)
-      (if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0).toNat +
-        (Market.readBytes sb.data).minMm.toNat < 2 ^ 64)
-    (imFits1 : let l := portfolioLayout.readSlotBytes f.data idx1.toNat
-      let h := clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat)
-      (if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0).toNat +
-        (Market.readBytes sb.data).minMm.toNat < 2 ^ 64)
-    (lockFits1 : (portfolioLayout.readSlotBytes f.data idx1.toNat).lockedMm.toNat ≤
-      (clearedH (PortfolioHeader.readBytes f.data)
-        (portfolioLayout.readSlotBytes f.data idx0.toNat)).totalLockedMm.toNat)
-    (capFits1 : (clearedH (PortfolioHeader.readBytes f.data)
-        (portfolioLayout.readSlotBytes f.data idx0.toNat)).capital.toNat +
-      (clearedH (PortfolioHeader.readBytes f.data)
-        (portfolioLayout.readSlotBytes f.data idx0.toNat)).totalLockedMm.toNat < 2 ^ 64) :
-    ∃ c3 c4, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c3 ∧
-      AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c3 c4 ∧
-      ChainDataBounded c4 ∧ c4.slot = c.slot ∧
-      (∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ sibKey → key ≠ pflKey → c4.accts key = c.accts key) ∧
-      ∃ d4 m4 sb4 f4, c4.accts dexKey = some d4 ∧ c4.accts mktKey = some m4 ∧
-        c4.accts sibKey = some sb4 ∧ c4.accts pflKey = some f4 ∧
-        d4.owner = pid ∧ sb4.owner = pid ∧ f4.owner = pid ∧
-        d4.data.size = d.data.size ∧ sb4.data.size = sb.data.size ∧ f4.data.size = f.data.size ∧
-        Dex.readBytes d4.data = Dex.readBytes d.data ∧
-        Market.readBytes sb4.data = Market.readBytes sb.data ∧
-        Market.readBytes m4.data = resolvedM (clearedM (windM (Market.readBytes m.data))
-          (portfolioLayout.readSlotBytes f.data idx0.toNat)) ∧
-        PortfolioHeader.readBytes f4.data =
-          refreshedH (clearedH (PortfolioHeader.readBytes f.data)
-            (portfolioLayout.readSlotBytes f.data idx0.toNat)) (portfolioLayout.readSlotBytes f.data idx1.toNat)
-            (Market.readBytes sb.data).minMm ∧
-        portfolioLayout.readSlotBytes f4.data idx1.toNat =
-          refreshedL (portfolioLayout.readSlotBytes f.data idx1.toNat) (Market.readBytes sb.data)
-            (clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat))
-            c.slot ∧
-        portfolioLayout.readSlotBytes f4.data idx0.toNat = Core.Kernels.Specs.zeroLeg ∧
-        (∀ j, j < 8 → j ≠ idx0.toNat → j ≠ idx1.toNat →
-          portfolioLayout.readSlotBytes f4.data j = portfolioLayout.readSlotBytes f.data j) := by
-
-  have nd := distinct
-  simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, or_false,
-    List.nodup_nil, and_true] at nd
-  have dist3 : [dexKey, mktKey, pflKey].Nodup := by
-    simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, or_false,
-      List.nodup_nil, and_true]; grind
-  have dist3' : [dexKey, sibKey, pflKey].Nodup := by
-    simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, or_false,
-      List.nodup_nil, and_true]; grind
-  obtain ⟨hdm, hmf, hds, hms, hsf⟩ : dexKey ≠ mktKey ∧ mktKey ≠ pflKey ∧
-      dexKey ≠ sibKey ∧ mktKey ≠ sibKey ∧ sibKey ≠ pflKey := by grind
-  -- (b) Op 14 → Op 13 → Op 16 on the wound-down market `mktKey`
-  obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, f3, hd3, hm3, hf3, od3, om3, of3, sd3, sm3, sf3, rd3, rm3,
-      rf3, rz3, ro3⟩ :=
-    prefixClear (isOffCurve := isOffCurve) (isProgPda := isProgPda)
-      (allowedSigners := allowedSigners) (allowedInboundPdas := allowedInboundPdas)
-      (matcherIxGuard := matcherIxGuard) c pid dexKey mktKey pflKey d m f hc dist3 hd hm hf owner
-      size magic linked active stale idx0 idx0Lt first0 target0 settled0 ol os rbEq rbOther legsOne pnl
-      mmFits0 imFits0 lockFits0 capFits0
-  change PortfolioHeader.readBytes f3.data = _ at rf3
-  have hsb3 : c3.accts sibKey = some sb := by rw [fr3 sibKey (Ne.symm hds) (Ne.symm hms) hsf]; exact hsb
-  have ne10 : idx1.toNat ≠ idx0.toNat := fun e => ne01 (UInt64.toNat_inj.mp e)
-  have hL1 : portfolioLayout.readSlotBytes f3.data idx1.toNat =
-      portfolioLayout.readSlotBytes f.data idx1.toNat := ro3 _ idx1Lt ne10
-  -- (a) permissionless Op 10 refresh of the sibling leg
-  obtain ⟨c4, tr4, cdb4, sl4, ⟨d4, sb4, f4, hd4, hsb4, hf4, od4, osb4, of4, sd4, ssb4, sf4, rd4, rsb4,
-      rh4, rl4, ro4⟩, fr4⟩ :=
-    step10 (isOffCurve := isOffCurve) (isProgPda := isProgPda)
-      (allowedSigners := allowedSigners) (allowedInboundPdas := allowedInboundPdas)
-      (matcherIxGuard := matcherIxGuard) c3 pid dexKey sibKey pflKey d3 sb f3 cdb3 dist3' hd3 hsb3 hf3
-      ⟨od3, sbown, of3⟩ ⟨sd3.trans size.1, sbsz, sf3.trans size.2.2⟩
-      idx1 ⟨⟨by rw [rd3]; exact magic.1, sbmagic, by rw [rf3]; exact magic.2.2⟩,
-      ⟨sblinked, by rw [rf3]; exact linked.2⟩, sbLive, idx1Lt,
-      (fun j hj => by
-        by_cases hji : j = idx0.toNat
-        · subst hji; exact Or.inl (by rw [rz3]; rfl)
-        · rw [ro3 j (by omega) hji]; exact first1 j hj hji),
-      (by rw [hL1]; exact target1), (by rw [hL1]; exact settled1), (by rw [hL1]; exact zeroOi1),
-      (by rw [hL1, rf3]; exact mmFits1), (by rw [hL1, rf3]; exact imFits1),
-      (by rw [hL1, rf3]; exact lockFits1), (by rw [rf3]; exact capFits1)⟩
-  have rdd4 : Dex.readBytes d4.data = Dex.readBytes d.data := rd4.trans rd3
-  have rh4' : PortfolioHeader.readBytes f4.data =
-      refreshedH (clearedH (PortfolioHeader.readBytes f.data)
-        (portfolioLayout.readSlotBytes f.data idx0.toNat)) (portfolioLayout.readSlotBytes f.data idx1.toNat)
-        (Market.readBytes sb.data).minMm := by rw [rh4, rf3, hL1]
-  have rl4' : portfolioLayout.readSlotBytes f4.data idx1.toNat =
-      refreshedL (portfolioLayout.readSlotBytes f.data idx1.toNat) (Market.readBytes sb.data)
-        (clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat))
-        c.slot := by
-    rw [rl4, rf3, hL1, sl3]
-  have slc : c4.slot = c.slot := sl4.trans sl3
-  refine ⟨c3, c4, tr3, tr4, cdb4, slc, ?_, d4, m3, sb4, f4, hd4, ?_, hsb4, hf4, od4, osb4, of4,
-    sd4.trans sd3, ssb4, sf4.trans sf3, rdd4, rsb4, rm3, rh4', rl4', ?_, ?_⟩
-  · intro key h1 h2 h3 h4
-    rw [fr4 key h1 h3 h4, fr3 key h1 h2 h4]
-  · rw [fr4 mktKey hdm.symm hms hmf]; exact hm3
-  · rw [ro4 idx0.toNat idx0Lt (fun e => ne01 (UInt64.toNat_inj.mp e).symm)]; exact rz3
-  · intro j hj h0 h1
-    rw [ro4 j hj h1, ro3 j hj h0]
-
-end Stage
-
 /-- The refreshed sibling leg satisfies every Op 7 open-leg freshness precondition. -/
 theorem refreshedL_open (L : Leg) (M : Market) (H : PortfolioHeader) (slot slot4 : UInt64)
     (sibKey : Pubkey) (h4 : slot = slot4)
@@ -1936,14 +1790,90 @@ theorem multiMarket_withdraw_stale_sibling_ok
   obtain ⟨dist4, dist8, ⟨dne1, dne2, dne3, dne4⟩, ⟨mne1, mne2, mne3, mne4⟩, ⟨vne1, vne2, vne3, vne4⟩,
     ⟨kne1, kne2, kne3, kne4⟩⟩ :=
     distinct9 dexKey mktKey pflKey ownerKey destKey mintKey vaultKey tokKey sibKey distinct
-  obtain ⟨c3, c4, tr3, tr4, cdb4, slc, fr4, d4, m4, sb4, f4, hd4, hm4, hsb4, hf4, od4, osb4, of4, sd4,
-      ssb4, sf4, rdd4, rsb4, rm4, rh4', rl4', rz4, ro4⟩ :=
-    multiMarket_refresh_stage (isOffCurve := isOffCurve) (isProgPda := isProgPda)
+  have nd := dist4
+  simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, or_false,
+    List.nodup_nil, and_true] at nd
+  have dist3 : [dexKey, mktKey, pflKey].Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, or_false,
+      List.nodup_nil, and_true]
+    grind
+  have dist3' : [dexKey, sibKey, pflKey].Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, not_or, List.not_mem_nil, or_false,
+      List.nodup_nil, and_true]
+    grind
+  obtain ⟨hdm, hmf, hds, hms, hsf⟩ : dexKey ≠ mktKey ∧ mktKey ≠ pflKey ∧
+      dexKey ≠ sibKey ∧ mktKey ≠ sibKey ∧ sibKey ≠ pflKey := by grind
+  -- (b) Op 14 → Op 13 → Op 16 on the wound-down market `mktKey`
+  obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, f3, hd3, hm3, hf3, od3, om3, of3, sd3, sm3, sf3, rd3, rm3,
+      rf3, rz3, ro3⟩ :=
+    prefixClear (isOffCurve := isOffCurve) (isProgPda := isProgPda)
       (allowedSigners := allowedSigners) (allowedInboundPdas := allowedInboundPdas)
-      (matcherIxGuard := matcherIxGuard) c pid dexKey mktKey sibKey pflKey d m sb f hc dist4 hd hm hsb hf
-      owner sbown size sbsz magic sbmagic linked sblinked active stale idx0 idx0Lt first0 target0
-      settled0 ol os rbEq rbOther legsOne pnl mmFits0 imFits0 lockFits0 capFits0 sbLive idx1 idx1Lt ne01
-      first1 target1 settled1 zeroOi1 mmFits1 imFits1 lockFits1 capFits1
+      (matcherIxGuard := matcherIxGuard) c pid dexKey mktKey pflKey d m f hc dist3 hd hm hf owner
+      size magic linked active stale idx0 idx0Lt first0 target0 settled0 ol os rbEq rbOther legsOne pnl
+      mmFits0 imFits0 lockFits0 capFits0
+  change PortfolioHeader.readBytes f3.data = _ at rf3
+  have hsb3 : c3.accts sibKey = some sb := (fr3 sibKey hds.symm hms.symm hsf).trans hsb
+  have ne10 : idx1.toNat ≠ idx0.toNat := fun e => ne01 (UInt64.toNat_inj.mp e)
+  have hL1 : portfolioLayout.readSlotBytes f3.data idx1.toNat =
+      portfolioLayout.readSlotBytes f.data idx1.toNat := ro3 _ idx1Lt ne10
+  -- (a) permissionless Op 10 refresh of the sibling leg
+  have refresh : RefreshHyps dexKey sibKey sb f3 d3 idx1 := by
+    refine ⟨⟨by simpa only [rd3] using magic.1, sbmagic, ?_⟩, ⟨sblinked, ?_⟩, sbLive, idx1Lt,
+      ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [rf3]
+      exact magic.2.2
+    · rw [rf3]
+      exact linked.2
+    · intro j hj
+      by_cases hji : j = idx0.toNat
+      · subst hji
+        exact Or.inl (congrArg Leg.active rz3)
+      · rw [ro3 j (by omega) hji]
+        exact first1 j hj hji
+    · rw [hL1]
+      exact target1
+    · rw [hL1]
+      exact settled1
+    · rw [hL1]
+      exact zeroOi1
+    · rw [hL1, rf3]
+      exact mmFits1
+    · rw [hL1, rf3]
+      exact imFits1
+    · rw [hL1, rf3]
+      exact lockFits1
+    · rw [rf3]
+      exact capFits1
+  let refreshMetas := op17Metas dexKey sibKey pflKey
+  have bounds : AgaveTxBounds c3 refreshMetas [] refreshIx :=
+    bounds_of_cdb c3 refreshMetas refreshIx cdb3 (by simp [refreshMetas, op17Metas]) (by decide)
+  obtain ⟨refreshState, _, ⟨⟨d4, sb4, f4, hd4, hsb4, hf4, od4, osb4, of4, sd4, ssb4, sf4, rd4, rsb4,
+      rh4, rl4, ro4, _⟩, refreshFrame⟩, refreshStep⟩ :=
+    op10_refreshLeg_commit c3 pid dexKey sibKey pflKey d3 sb f3 bounds dist3' hd3 hsb3 hf3
+      ⟨od3, sbown, of3⟩ ⟨sd3.trans size.1, sbsz, sf3.trans size.2.2⟩ idx1 refresh
+  let c4 := commitTx c3 refreshMetas [] refreshState
+  have cdb4 := cdb_update3 cdb3 hd3 hsb3 hf3 hd4 hsb4 hf4 sd4 ssb4 sf4 refreshFrame
+  let keep := fun key => key ≠ dexKey ∧ key ≠ mktKey ∧ key ≠ sibKey ∧ key ≠ pflKey
+  let FT := FramedAgaveTrace pid Core.dispatch isOffCurve isProgPda allowedSigners
+    allowedInboundPdas matcherIxGuard keep
+  have prefixTrace : FT c c3 := ⟨tr3, fun key h => fr3 key h.1 h.2.1 h.2.2.2⟩
+  have refreshed : FT c3 c4 :=
+    ⟨.single (refreshStep isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard),
+      fun key h => refreshFrame key h.1 h.2.2.1 h.2.2.2⟩
+  have rdd4 : Dex.readBytes d4.data = Dex.readBytes d.data := rd4.trans rd3
+  have rh4' : PortfolioHeader.readBytes f4.data =
+      refreshedH (clearedH (PortfolioHeader.readBytes f.data)
+        (portfolioLayout.readSlotBytes f.data idx0.toNat)) (portfolioLayout.readSlotBytes f.data idx1.toNat)
+        (Market.readBytes sb.data).minMm := by rw [rh4, rf3, hL1]
+  have rl4' : portfolioLayout.readSlotBytes f4.data idx1.toNat =
+      refreshedL (portfolioLayout.readSlotBytes f.data idx1.toNat) (Market.readBytes sb.data)
+        (clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat))
+        c.slot := by
+    rw [rl4, rf3, hL1, sl3]
+  have hm4 : c4.accts mktKey = some m3 :=
+    (refreshFrame mktKey hdm.symm hms hmf).trans hm3
+  have rz4 := (ro4 idx0.toNat idx0Lt (fun e => ne01 (UInt64.toNat_inj.mp e).symm)).trans rz3
+  have unchanged := prefixTrace.trans refreshed
   obtain ⟨⟨ixOp, ixLen, ixSz, ixAmt, amtPos⟩, tokId, dexMint, dexVault, vaultBalGe, splOwn,
     splSz, mintInit, mintDec, vaultSt, destSt, vaultMint, destMint, vaultNN, destNN, vaultAuth,
     splBal, splNoOv, pda, offCurve⟩ := spl
@@ -1952,21 +1882,21 @@ theorem multiMarket_withdraw_stale_sibling_ok
     agaveTxBounds_of_chainDataBounded c4 _ [ownerKey] ix cdb4
       (by simp only [withdrawOpenMetas, withdrawMetas, List.length_append, List.length_cons,
         List.length_nil]; decide) ixSz
-  have hdst4 : c4.accts destKey = some dst := by
-    rw [fr4 destKey dne1 dne2 dne3 dne4]; exact hdst
-  have hmnt4 : c4.accts mintKey = some mnt := by
-    rw [fr4 mintKey mne1 mne2 mne3 mne4]; exact hmnt
-  have hvlt4 : c4.accts vaultKey = some vlt := by
-    rw [fr4 vaultKey vne1 vne2 vne3 vne4]; exact hvlt
+  have hdst4 : c4.accts destKey = some dst :=
+    (unchanged.lookup destKey ⟨dne1, dne2, dne3, dne4⟩).trans hdst
+  have hmnt4 : c4.accts mintKey = some mnt :=
+    (unchanged.lookup mintKey ⟨mne1, mne2, mne3, mne4⟩).trans hmnt
+  have hvlt4 : c4.accts vaultKey = some vlt :=
+    (unchanged.lookup vaultKey ⟨vne1, vne2, vne3, vne4⟩).trans hvlt
   have hop := refreshedL_open (portfolioLayout.readSlotBytes f.data idx1.toNat)
     (Market.readBytes sb.data)
     (clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat))
-    c.slot c4.slot sibKey slc.symm target1.1 target1.2.2.2.1 target1.2.2.1 settled1.1 target1.2.2.2.2
+    c.slot c4.slot sibKey sl3.symm target1.1 target1.2.2.2.1 target1.2.2.1 settled1.1 target1.2.2.2.2
     zeroOi1 lockOk
-  obtain ⟨t, hOk, -, fr7, post7⟩ := op7_withdraw_open_constructive c4 pid dexKey pflKey ownerKey destKey
+  obtain ⟨t, hOk, step7, fr7, post7⟩ := op7_withdraw_open_constructive c4 pid dexKey pflKey ownerKey destKey
     mintKey vaultKey tokKey sibKey d4 f4 dst mnt vlt sb4 ix amount hB dist8 hd4 hf4 hdst4 hmnt4 hvlt4 hsb4
     ixOp ixLen ixAmt amtPos ⟨od4, of4⟩ osb4 (ssb4.trans sbsz) (by rw [rsb4]; exact sbmagic)
-    ⟨sd4.trans size.1, sf4.trans size.2.2⟩
+    ⟨(sd4.trans sd3).trans size.1, (sf4.trans sf3).trans size.2.2⟩
     ⟨by rw [rdd4]; exact magic.1, by rw [rh4']; exact magic.2.2⟩
     ⟨by rw [rh4']; exact linked.2, by rw [rh4']; exact pflOwner⟩ tokId
     (by rw [rdd4]; exact dexMint) (by rw [rdd4]; exact dexVault)
@@ -1976,20 +1906,18 @@ theorem multiMarket_withdraw_stale_sibling_ok
       by_cases hj0 : j = idx0
       · subst hj0; exact Or.inl (by rw [rz4]; rfl)
       · have hne0 : j.toNat ≠ idx0.toNat := fun e => hj0 (UInt64.toNat_inj.mp e)
-        rw [ro4 j.toNat hj hne0 hne']; exact otherFlat j.toNat hj hne0 hne')
+        rw [ro4 j.toNat hj hne', ro3 j.toNat hj hne0]
+        exact otherFlat j.toNat hj hne0 hne')
     (by rw [rl4', rsb4]; exact hop)
     (by rw [rh4']; exact capGe) (by rw [rh4']; exact noOv) (by rw [rh4']; exact imOk)
     (by rw [rdd4]; exact totCapGe) (by rw [rdd4]; exact vaultBalGe) splOwn splSz mintInit
     (by rw [rdd4]; exact mintDec) vaultSt destSt vaultMint destMint vaultNN destNN vaultAuth splBal
     splNoOv (by rw [rdd4]; exact pda) offCurve
-  have step := agaveStep_of_dispatch_ok (isOffCurve := isOffCurve) (isProgPda := isProgPda)
-    (allowedSigners := allowedSigners) (allowedInboundPdas := allowedInboundPdas)
-    (matcherIxGuard := matcherIxGuard) hB hOk
-    (fun k hk => by rw [List.mem_singleton] at hk; subst hk; exact hSign)
+  have step := step7 isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard hSign
   obtain ⟨d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ := post7
-  refine ⟨c3, c4, t, tr3, tr4, slc, ⟨f4, hf4, rl4', ?_, ?_, ?_⟩, hOk,
-    ProgramAgaveTrace.trans tr3 (ProgramAgaveTrace.trans tr4 (ProgramAgaveTrace.single step)),
-    m4, d', f', vlt', dst', ?_, hd', hf', hv', hs', rm4, ?_, ?_, va, da⟩
+  refine ⟨c3, c4, t, prefixTrace.trace, refreshed.trace, sl3, ⟨f4, hf4, rl4', ?_, ?_, ?_⟩, hOk,
+    unchanged.trace.step step,
+    m3, d', f', vlt', dst', ?_, hd', hf', hv', hs', rm3, ?_, ?_, va, da⟩
   · rw [rl4']
   · rw [rl4']; exact hop.1
   · rw [rl4']; exact hop.2.1
