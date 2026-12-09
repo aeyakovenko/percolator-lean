@@ -164,10 +164,10 @@ theorem agaveStep_of_dispatch_ok {c : Chain} {pid : Pubkey} {metas : List TxAccM
     (mkStrictBundle (k := 0) bounds (Nat.zero_le _) (fun i => Fin.elim0 i)) hSign hOk
 
 theorem span_dirty {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
-    {«dirty» : List Nat} (hi : i.val ∈ «dirty») (nd : b.nonDup i = true) {off w x : UInt64}
+    {dirty : List Nat} (hi : i.val ∈ dirty) (nd : b.nonDup i = true) {off w x : UInt64}
     (hfit : off.toNat + w.toNat ≤ (b.acct i).data.size)
-    (hin : inSpan (b.dataPtr i.val + off) w x) : b.inDirtyDataSlots «dirty» x := by
-  have h := in_dirtyData_padded («dirty» := [i]) (by simp) nd
+    (hin : inSpan (b.dataPtr i.val + off) w x) : b.inDirtyDataSlots dirty x := by
+  have h := in_dirtyData_padded (dirty := [i]) (by simp) nd
     (Nat.le_trans hfit (Nat.le_add_right _ _)) hin
   obtain ⟨j, hj, rest⟩ := h
   simp only [List.map_singleton, List.mem_singleton] at hj
@@ -235,11 +235,12 @@ private theorem withdrawPost_of_run {c : Chain} {pid dexKey pflKey ownerKey dest
     simp only [written, List.mem_cons, List.not_mem_nil, or_false] at hi
     rcases hi with rfl | rfl | rfl | rfl <;> refine ⟨nd _, ?_⟩
     all_goals
+      change metaIsWritable _ (b.key _) = true
       first
-      | change metaIsWritable (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) dexKey = true
-      | change metaIsWritable (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) pflKey = true
-      | change metaIsWritable (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) destKey = true
-      | change metaIsWritable (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) vaultKey = true
+      | change metaIsWritable _ dexKey = true
+      | change metaIsWritable _ pflKey = true
+      | change metaIsWritable _ destKey = true
+      | change metaIsWritable _ vaultKey = true
       simp [withdrawMetas, metaIsWritable]
   have cover : CommitCoverage b written := by
     apply commitCoverage_of_writable_present
@@ -478,9 +479,6 @@ theorem chainDataBounded_of_sizes {c c' : Chain} (hc : ChainDataBounded c)
   obtain ⟨a, ha, hs⟩ := h k a' ha'
   rw [hs]
   exact hc k a ha
-
-theorem commitTx_slot' (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (t : SvmState) :
-    (commitTx c metas signers t).slot = c.slot := rfl
 
 theorem bounds_of_cdb (c : Chain) (metas : List TxAccMeta) (ix : ByteArray)
     (hc : ChainDataBounded c) (hl : metas.length ≤ 255) (hix : ix.size ≤ 1232) :
@@ -721,74 +719,13 @@ def clearedH (h : PortfolioHeader) (l : Leg) : PortfolioHeader :=
            capital := h.capital + l.lockedMm
            totalLockedMm := h.totalLockedMm - l.lockedMm }
 
-theorem closeM_status (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).status = M.status := by unfold closeM; split <;> rfl
-theorem closeM_oiLong (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).oiLong = M.oiLong := by unfold closeM; split <;> rfl
-theorem closeM_oiShort (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).oiShort = M.oiShort := by unfold closeM; split <;> rfl
-theorem closeM_dex (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).dex = M.dex := by unfold closeM; split <;> rfl
-theorem closeM_magic (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).magic = M.magic := by unfold closeM; split <;> rfl
-theorem closeM_marketId (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).marketId = M.marketId := by unfold closeM; split <;> rfl
-theorem closeM_realizedPool (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).realizedPool = M.realizedPool := by unfold closeM; split <;> rfl
-theorem closeM_totalPosPnl (M : Market) (side : UInt8) (r : UInt64) :
-    (closeM M side r).totalPosPnl = M.totalPosPnl := by unfold closeM; split <;> rfl
-
-theorem closeM_rawBasisLong_zero (M : Market) (side : UInt8) (r : UInt64)
-    (hEq : r = (if side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort))
-    (hOther : (if side = SIDE_LONG then M.rawBasisShort else M.rawBasisLong) = 0) :
-    (closeM M side r).rawBasisLong = 0 := by
-  unfold closeM
-  by_cases h : side = SIDE_LONG
-  · simp only [h, ↓reduceIte] at hEq ⊢
-    rw [hEq]; exact UInt64.sub_self _
-  · simp only [h, ↓reduceIte] at hOther ⊢
-    exact hOther
-
-theorem closeM_rawBasisShort_zero (M : Market) (side : UInt8) (r : UInt64)
-    (hEq : r = (if side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort))
-    (hOther : (if side = SIDE_LONG then M.rawBasisShort else M.rawBasisLong) = 0) :
-    (closeM M side r).rawBasisShort = 0 := by
-  unfold closeM
-  by_cases h : side = SIDE_LONG
-  · simp only [h, ↓reduceIte] at hOther ⊢
-    exact hOther
-  · simp only [h, ↓reduceIte] at hEq ⊢
-    rw [hEq]; exact UInt64.sub_self _
-
-theorem clearedM_magic (M1 : Market) (l : Leg) : (clearedM M1 l).magic = M1.magic :=
-  closeM_magic M1 l.side l.rawBasis
-theorem clearedM_marketId (M1 : Market) (l : Leg) : (clearedM M1 l).marketId = M1.marketId :=
-  closeM_marketId M1 l.side l.rawBasis
-theorem clearedM_realizedPool (M1 : Market) (l : Leg) :
-    (clearedM M1 l).realizedPool = M1.realizedPool := closeM_realizedPool M1 l.side l.rawBasis
-theorem clearedM_dex (M1 : Market) (l : Leg) : (clearedM M1 l).dex = M1.dex :=
-  closeM_dex M1 l.side l.rawBasis
-theorem clearedM_status (M1 : Market) (l : Leg) : (clearedM M1 l).status = M1.status :=
-  closeM_status M1 l.side l.rawBasis
-theorem clearedM_oiLong (M1 : Market) (l : Leg) : (clearedM M1 l).oiLong = M1.oiLong :=
-  closeM_oiLong M1 l.side l.rawBasis
-theorem clearedM_oiShort (M1 : Market) (l : Leg) : (clearedM M1 l).oiShort = M1.oiShort :=
-  closeM_oiShort M1 l.side l.rawBasis
-theorem clearedM_totalPosPnl (M1 : Market) (l : Leg) :
-    (clearedM M1 l).totalPosPnl = M1.totalPosPnl :=
-  closeM_totalPosPnl M1 l.side l.rawBasis
-theorem clearedM_activeLegs (M1 : Market) (l : Leg) :
-    (clearedM M1 l).activeLegs = M1.activeLegs - 1 := rfl
-theorem clearedM_rawBasisLong (M1 : Market) (l : Leg)
-    (hEq : l.rawBasis = (if l.side = SIDE_LONG then M1.rawBasisLong else M1.rawBasisShort))
-    (hOther : (if l.side = SIDE_LONG then M1.rawBasisShort else M1.rawBasisLong) = 0) :
-    (clearedM M1 l).rawBasisLong = 0 :=
-  closeM_rawBasisLong_zero M1 l.side l.rawBasis hEq hOther
-theorem clearedM_rawBasisShort (M1 : Market) (l : Leg)
-    (hEq : l.rawBasis = (if l.side = SIDE_LONG then M1.rawBasisLong else M1.rawBasisShort))
-    (hOther : (if l.side = SIDE_LONG then M1.rawBasisShort else M1.rawBasisLong) = 0) :
-    (clearedM M1 l).rawBasisShort = 0 :=
-  closeM_rawBasisShort_zero M1 l.side l.rawBasis hEq hOther
+private theorem clearedM_rawBasis (M : Market) (l : Leg)
+    (raw : l.rawBasis = (if l.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort))
+    (other : (if l.side = SIDE_LONG then M.rawBasisShort else M.rawBasisLong) = 0) :
+    (clearedM M l).rawBasisLong = 0 ∧ (clearedM M l).rawBasisShort = 0 := by
+  by_cases h : l.side = SIDE_LONG <;>
+    simp only [h, ite_true, ite_false] at raw other <;>
+    simp only [clearedM, closeM, h, ite_true, ite_false, UInt64.sub_self, ← raw, other, and_self]
 
 set_option hygiene false in
 local macro "withPolicy " step:ident : term =>
@@ -798,6 +735,10 @@ local macro "withPolicy " step:ident : term =>
 section Prefix
 variable {isOffCurve : IsOffCurvePda}
   {isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop} {matcherIxGuard : ByteArray → Prop}
+
+set_option hygiene false in
+local macro "ExitTrace" : term =>
+  `(FramedAgaveTrace pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard)
 
 /-- `StartWindDown → ClearDeadLeg → ResolveMarket` on one portfolio of an empty-OI market. -/
 theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct)
@@ -868,32 +809,31 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
       (by rw [e1]; exact mmFits) (by rw [e1]; exact imFits) lockFits capFits
   have e2 : marketOf m2 = clearedM (windM (marketOf m)) (legOf f idx.toNat) := by
     rw [rm2, e1]; rfl
-  -- Op 16
+  have cleared := clearedM_rawBasis (windM (marketOf m)) (legOf f idx.toNat) rbEq rbOther
+  have projections : (marketOf m2).magic = MAGIC_MARKET ∧ (marketOf m2).dex = dexKey ∧
+      (marketOf m2).status = STATUS_WINDDOWN ∧ (marketOf m2).oiLong = 0 ∧ (marketOf m2).oiShort = 0 ∧
+      (marketOf m2).activeLegs = 0 ∧ (marketOf m2).totalPosPnl ≠ 0 := by
+    rw [e2]
+    by_cases h : (legOf f idx.toNat).side = SIDE_LONG <;>
+      simp [clearedM, closeM, windM, h, magic.2.1, linked.1, ol, os, legsOne, pnl]
   obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, hd3, hm3, od3, om3, sd3, sm3, rd3, rm3⟩ :=
     (withPolicy step16) c2 pid dexKey mktKey d2 m2 hdm hd2 hm2 od2 om2
       (sd2.trans size.1) (sm2.trans s1)
       (by rw [rd2]; exact magic.1)
-      (by rw [e2, clearedM_magic]; exact magic.2.1)
-      (by rw [e2, clearedM_dex]; exact linked.1)
-      (by rw [e2, clearedM_status]; rfl)
-      (by rw [e2, clearedM_oiLong]; exact ol)
-      (by rw [e2, clearedM_oiShort]; exact os)
-      (by rw [e2]; exact clearedM_rawBasisLong _ _ rbEq rbOther)
-      (by rw [e2]; exact clearedM_rawBasisShort _ _ rbEq rbOther)
-      (by rw [e2, clearedM_activeLegs]; change (marketOf m).activeLegs - 1 = 0
-          rw [legsOne]; rfl)
-      (by rw [e2, clearedM_totalPosPnl]; exact pnl)
+      projections.1 projections.2.1 projections.2.2.1 projections.2.2.2.1 projections.2.2.2.2.1
+      (e2 ▸ cleared.1) (e2 ▸ cleared.2) projections.2.2.2.2.2.1 projections.2.2.2.2.2.2
       cdb2
-  refine ⟨c3, ProgramAgaveTrace.trans tr1 (ProgramAgaveTrace.trans tr2 tr3), cdb3,
-    sl3.trans (sl2.trans sl1), ?_, d3, m3, f2, hd3, hm3, ?_, od3, om3, of2, ?_, ?_, sf2, ?_, ?_,
-    rf2, rz2, ro2⟩
-  · intro key h1 h2 h3
-    rw [fr3 key h1 h2, fr2 key h1 h2 h3, fr1 key h2]
+  let keep (key : Pubkey) := key ≠ dexKey ∧ key ≠ mktKey ∧ key ≠ pflKey
+  let start : ExitTrace keep c c1 := ⟨tr1, fun k h => fr1 k h.2.1⟩
+  let clear : ExitTrace keep c1 c2 := ⟨tr2, fun k h => fr2 k h.1 h.2.1 h.2.2⟩
+  let resolve : ExitTrace keep c2 c3 := ⟨tr3, fun k h => fr3 k h.1 h.2.1⟩
+  let proof := start.trans (clear.trans resolve)
+  refine ⟨c3, proof.trace, cdb3, sl3.trans (sl2.trans sl1), fun k h1 h2 h3 => proof.lookup k ⟨h1, h2, h3⟩,
+    d3, m3, f2, hd3, hm3, ?_, od3, om3, of2, ?_, ?_, sf2, rd3.trans rd2, ?_, rf2, rz2, ro2⟩
   · rw [fr3 pflKey hdf.symm hmf.symm]
     exact hf2
   · rw [sd3, sd2]
   · rw [sm3, sm2, s1, size.2.1]
-  · exact rd3.trans rd2
   · rw [rm3, e2]; rfl
 
 /-- Claimable payout of leg `l` against resolved market record `M`. -/
@@ -975,11 +915,13 @@ theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
       (by rw [e2]; exact payFits) (by rw [e2]; exact payPool)
       (by rw [e2, rd2]; exact payResidual) (by rw [e2]; exact capFits)
       (by rw [e2, rd2]; exact totalCapFits) (by rw [e2]; exact pnlRemains)
-  refine ⟨c4, ProgramAgaveTrace.trans tr1 (ProgramAgaveTrace.trans tr2 tr4), cdb4,
-    sl4.trans (sl2.trans sl1), ?_, d4, m4, f4, hd4, hm4, hf4, od4, om4, of4, ?_, ?_, sf4, ?_, ?_,
-    ?_, rz4, ro4⟩
-  · intro key h1 h2 h3
-    rw [fr4 key h1 h2 h3, fr2 key h1 h2, fr1 key h2]
+  let keep (key : Pubkey) := key ≠ dexKey ∧ key ≠ mktKey ∧ key ≠ pflKey
+  let start : ExitTrace keep c c1 := ⟨tr1, fun k h => fr1 k h.2.1⟩
+  let resolve : ExitTrace keep c1 c2 := ⟨tr2, fun k h => fr2 k h.1 h.2.1⟩
+  let claim : ExitTrace keep c2 c4 := ⟨tr4, fun k h => fr4 k h.1 h.2.1 h.2.2⟩
+  let proof := start.trans (resolve.trans claim)
+  refine ⟨c4, proof.trace, cdb4, sl4.trans (sl2.trans sl1), fun k h1 h2 h3 => proof.lookup k ⟨h1, h2, h3⟩,
+    d4, m4, f4, hd4, hm4, hf4, od4, om4, of4, ?_, ?_, sf4, ?_, ?_, ?_, rz4, ro4⟩
   · rw [sd4, sd2]
   · rw [sm4, sm2, s1, size.2.1]
   · rw [rd4, rd2, e2]; rfl
@@ -989,18 +931,11 @@ theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
 /-- Market record after wind-down, clearing leg `l`, and resolution. -/
 def resolvedAfterClear (M : Market) (l : Leg) : Market := resolvedM (clearedM (windM M) l)
 
-theorem resolvedAfterClear_magic (M : Market) (l : Leg) :
-    (resolvedAfterClear M l).magic = M.magic := clearedM_magic _ _
-theorem resolvedAfterClear_dex (M : Market) (l : Leg) :
-    (resolvedAfterClear M l).dex = M.dex := clearedM_dex _ _
-theorem resolvedAfterClear_marketId (M : Market) (l : Leg) :
-    (resolvedAfterClear M l).marketId = M.marketId := clearedM_marketId _ _
-theorem resolvedAfterClear_realizedPool (M : Market) (l : Leg) :
-    (resolvedAfterClear M l).realizedPool = M.realizedPool := clearedM_realizedPool _ _
-theorem resolvedAfterClear_den (M : Market) (l : Leg) :
-    (resolvedAfterClear M l).resolvedDen = M.totalPosPnl := clearedM_totalPosPnl _ _
-theorem resolvedAfterClear_totalPosPnl (M : Market) (l : Leg) :
-    (resolvedAfterClear M l).totalPosPnl = M.totalPosPnl := clearedM_totalPosPnl _ _
+private theorem resolvedAfterClear_fields (M : Market) (l : Leg) :
+    let R := resolvedAfterClear M l
+    R.magic = M.magic ∧ R.dex = M.dex ∧ R.marketId = M.marketId ∧
+      R.realizedPool = M.realizedPool ∧ R.resolvedDen = M.totalPosPnl ∧ R.totalPosPnl = M.totalPosPnl := by
+  by_cases h : l.side = SIDE_LONG <;> simp [resolvedAfterClear, resolvedM, clearedM, closeM, windM, h]
 
 /-- `StartWindDown → ClearDeadLeg (A) → ResolveMarket → ClaimResolved (B)`. -/
 theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB : ChainAcct)
@@ -1085,25 +1020,30 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
   change dexOf d3 = dexOf d at rd3
   have e3 : marketOf m3 = resolvedAfterClear (marketOf m) (legOf fA idxA.toNat) :=
     rm3
+  obtain ⟨magic3, dex3, id3, pool3, den3, pnl3⟩ := resolvedAfterClear_fields (marketOf m) (legOf fA idxA.toNat)
   have hB3 : c3.accts pflB = some fB := (fr3 _ hdB.symm hmB.symm hAB.symm).trans hB
   -- Op 17 (B)
   obtain ⟨c4, tr4, cdb4, sl4, ⟨d4, m4, b4, hd4, hm4, hb4, od4, om4, ob4, sd4, sm4, sb4, rd4, rm4,
       rb4, rz4, ro4⟩, fr4⟩ :=
     (withPolicy step17) c3 pid dexKey mktKey pflB d3 m3 fB cdb3 distB hd3 hm3 hB3
       ⟨od3, om3, owner.2.2.2⟩ ⟨sd3.trans size.1, sm3.trans size.2.1, size.2.2.2⟩
-      ⟨by rw [rd3]; exact magic.1, by rw [e3, resolvedAfterClear_magic]; exact magic.2.1, magic.2.2.2⟩
-      ⟨by rw [e3, resolvedAfterClear_dex]; exact linked.1, linked.2.2⟩ (by rw [e3]; rfl) idxB idxBLt
-      (by rw [e3, resolvedAfterClear_marketId]; exact firstB)
-      (by rw [e3, resolvedAfterClear_marketId]; exact targetB)
-      (by rw [e3, resolvedAfterClear_den]; exact pnl)
-      (by rw [e3]; exact payFits) (by rw [e3, resolvedAfterClear_realizedPool]; exact payPool)
+      ⟨by simpa only [rd3] using magic.1, by simpa only [e3, magic3] using magic.2.1, magic.2.2.2⟩
+      ⟨by simpa only [e3, dex3] using linked.1, linked.2.2⟩
+      (by simp only [e3, resolvedAfterClear, resolvedM]) idxB idxBLt
+      (by simpa only [e3, id3] using firstB)
+      (by simpa only [e3, id3] using targetB)
+      (by simpa only [e3, den3] using pnl)
+      (by simpa only [e3, payOf] using payFits) (by simpa only [e3, pool3, payOf] using payPool)
       (by rw [e3, rd3]; exact payResidual) (by rw [e3]; exact capFitsB)
-      (by rw [e3, rd3]; exact totalCapFits) (by rw [e3, resolvedAfterClear_totalPosPnl]; exact pnlRemains)
+      (by simpa only [e3, rd3, payOf] using totalCapFits) (by simpa only [e3, pnl3] using pnlRemains)
   have ha4 : c4.accts pflA = some a3 := (fr4 _ hdA.symm hmA.symm hAB).trans ha3
-  refine ⟨c4, ProgramAgaveTrace.trans tr3 tr4, cdb4, sl4.trans sl3, ?_, d4, m4, a3, b4, hd4, hm4,
-    ha4, hb4, od4, om4, oa3, ob4, ?_, ?_, sa3, sb4, ?_, ?_, ra3, rz3, ro3, ?_, rz4, ro4⟩
-  · intro key h1 h2 h3 h4
-    rw [fr4 key h1 h2 h4, fr3 key h1 h2 h3]
+  let keep (key : Pubkey) := key ≠ dexKey ∧ key ≠ mktKey ∧ key ≠ pflA ∧ key ≠ pflB
+  let clear : ExitTrace keep c c3 := ⟨tr3, fun k h => fr3 k h.1 h.2.1 h.2.2.1⟩
+  let claim : ExitTrace keep c3 c4 := ⟨tr4, fun k h => fr4 k h.1 h.2.1 h.2.2.2⟩
+  let proof := clear.trans claim
+  refine ⟨c4, proof.trace, cdb4, sl4.trans sl3, fun k h1 h2 h3 h4 => proof.lookup k ⟨h1, h2, h3, h4⟩,
+    d4, m4, a3, b4, hd4, hm4, ha4, hb4, od4, om4, oa3, ob4, ?_, ?_, sa3, sb4,
+    ?_, ?_, ra3, rz3, ro3, ?_, rz4, ro4⟩
   · rw [sd4, sd3]
   · rw [sm4, sm3]
   · rw [rd4, rd3, e3]; rfl
@@ -1228,11 +1168,8 @@ theorem constructive_outage_exit_clear_to_withdraw
   have dist3 : [dexKey, mktKey, pflKey].Nodup := distinct.sublist (by simp)
   have dist7 : [dexKey, pflKey, ownerKey, destKey, mintKey, vaultKey, tokKey].Nodup :=
     distinct.sublist (by simp)
-  have ne (k : Pubkey) (hk : k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey]) :
-      k ≠ dexKey ∧ k ≠ mktKey ∧ k ≠ pflKey := by
-    have h := (List.nodup_append.mp (show ([dexKey, mktKey, pflKey] ++
-      [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
-    exact ⟨(h dexKey (by simp) k hk).symm, (h mktKey (by simp) k hk).symm, (h pflKey (by simp) k hk).symm⟩
+  have keys := (List.nodup_append.mp (show ([dexKey, mktKey, pflKey] ++
+    [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
   obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, f3, hd3, hm3, hf3, od3, om3, of3, sd3, sm3, sf3, rd3, rm3,
       rf3, rz3, ro3⟩ :=
     (withPolicy prefixClear) c pid dexKey mktKey pflKey d m f hc dist3 hd hm hf owner
@@ -1241,15 +1178,18 @@ theorem constructive_outage_exit_clear_to_withdraw
   change dexOf d3 = dexOf d at rd3
   change legOf f3 idx.toNat = Core.Kernels.Specs.zeroLeg at rz3
   change ∀ j, j < 8 → j ≠ idx.toNat → legOf f3 j = legOf f j at ro3
-  have keep {k : Pubkey} {a : ChainAcct} (hk : k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey])
-      (ha : c.accts k = some a) : c3.accts k = some a := by
-    obtain ⟨h1, h2, h3⟩ := ne k hk
-    exact (fr3 k h1 h2 h3).trans ha
+  let splKeys (k : Pubkey) := k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey]
+  let trace : ExitTrace splKeys c c3 := ⟨tr3, fun k hk =>
+    by
+      have ne (key : Pubkey) (h : key ∈ [dexKey, mktKey, pflKey]) := (keys key h k hk).symm
+      exact fr3 k (ne dexKey (by simp)) (ne mktKey (by simp)) (ne pflKey (by simp))⟩
   have spl' : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d3 dst mnt vlt ix amount := by
     simpa only [WithdrawSplFacts, rd3] using spl
   obtain ⟨t, hOk, step, fr7, post7⟩ := withdrawWithFacts
     (isProgPda := isProgPda) (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard)
-    cdb3 dist7 hd3 hf3 (keep (by simp) hdst) (keep (by simp) hmnt) (keep (by simp) hvlt)
+    cdb3 dist7 hd3 hf3 ((trace.lookup destKey (by simp [splKeys])).trans hdst)
+    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt)
+    ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
     ⟨od3, of3⟩ ⟨sd3.trans size.1, sf3.trans size.2.2⟩
     ⟨by rw [rd3]; exact magic.1, by rw [rf3]; exact magic.2.2⟩
     ⟨by rw [rf3]; exact linked.2, by rw [rf3]; exact pflOwner⟩
@@ -1261,11 +1201,12 @@ theorem constructive_outage_exit_clear_to_withdraw
         rw [ro3 j.toNat hj hne]; exact otherFlat j hj hji)
     (by rwa [rf3]) (by rwa [rf3]) (by rwa [rf3]) (by rwa [rd3]) spl' hSign
   obtain ⟨d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ := post7
-  have hdm : dexKey ≠ mktKey := fun h => by simp [h] at dist3
-  have hmf : mktKey ≠ pflKey := fun h => by simp [h] at dist3
+  have unchanged (key : Pubkey) (h : key ≠ dexKey) (hp : key ≠ pflKey)
+      (hm : key ∈ [dexKey, mktKey, pflKey]) : _ := fr7 key h hp
+    (keys key hm destKey (by simp)) (keys key hm vaultKey (by simp))
   refine ⟨c3, t, tr3, hOk, ProgramAgaveTrace.trans tr3 (ProgramAgaveTrace.single step), m3, d', f',
     vlt', dst', ?_, hd', hf', hv', hs', ?_, ?_, ?_, va, da⟩
-  · rw [fr7 mktKey hdm.symm hmf (ne destKey (by simp)).2.1.symm (ne vaultKey (by simp)).2.1.symm]; exact hm3
+  · exact (unchanged mktKey (by grind [List.nodup_cons]) (by grind [List.nodup_cons]) (by simp)).trans hm3
   · rw [rm3]
   · rw [tc, rd3]
   · rw [cap, rf3]
@@ -1356,37 +1297,37 @@ theorem constructive_outage_exit_claim_to_withdraw
   have dist3 : [dexKey, mktKey, pflKey].Nodup := distinct.sublist (by simp)
   have dist7 : [dexKey, pflKey, ownerKey, destKey, mintKey, vaultKey, tokKey].Nodup :=
     distinct.sublist (by simp)
-  have ne (k : Pubkey) (hk : k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey]) :
-      k ≠ dexKey ∧ k ≠ mktKey ∧ k ≠ pflKey := by
-    have h := (List.nodup_append.mp (show ([dexKey, mktKey, pflKey] ++
-      [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
-    exact ⟨(h dexKey (by simp) k hk).symm, (h mktKey (by simp) k hk).symm, (h pflKey (by simp) k hk).symm⟩
+  have keys := (List.nodup_append.mp (show ([dexKey, mktKey, pflKey] ++
+    [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
   obtain ⟨c3, tr3, cdb3, sl3, fr3, hc3⟩ :=
     (withPolicy prefixClaim) c pid dexKey mktKey pflKey d m f hc dist3 hd hm hf owner
       size magic linked active stale ol os rl rs flat pnl idx idxLt first target payFits payPool
       payResidual capFits totalCapFits pnlRemains
   obtain ⟨d3, m3, f3, hd3, hm3, hf3, od3, om3, of3, sd3, sm3, sf3, rd3, rm3, rf3, rz3, ro3⟩ := hc3
-  have keep {k : Pubkey} {a : ChainAcct} (hk : k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey])
-      (ha : c.accts k = some a) : c3.accts k = some a := by
-    obtain ⟨h1, h2, h3⟩ := ne k hk
-    exact (fr3 k h1 h2 h3).trans ha
+  let splKeys (k : Pubkey) := k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey]
+  let trace : ExitTrace splKeys c c3 := ⟨tr3, fun k hk =>
+    by
+      have ne (key : Pubkey) (h : key ∈ [dexKey, mktKey, pflKey]) := (keys key h k hk).symm
+      exact fr3 k (ne dexKey (by simp)) (ne mktKey (by simp)) (ne pflKey (by simp))⟩
   have spl' : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d3 dst mnt vlt ix amount := by
     simpa only [WithdrawSplFacts, rd3] using spl
   obtain ⟨t, hOk, step, fr7, post7⟩ := withdrawWithFacts
     (isProgPda := isProgPda) (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard)
-    cdb3 dist7 hd3 hf3 (keep (by simp) hdst) (keep (by simp) hmnt) (keep (by simp) hvlt)
+    cdb3 dist7 hd3 hf3 ((trace.lookup destKey (by simp [splKeys])).trans hdst)
+    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt)
+    ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
     ⟨od3, of3⟩ ⟨sd3.trans size.1, sf3.trans size.2.2⟩
     ⟨by rw [rd3]; exact magic.1, by rw [rf3]; exact magic.2.2⟩
     ⟨by rw [rf3]; exact linked.2, by rw [rf3]; exact pflOwner⟩
     (claimFlat target.2.2.2.1 rz3 ro3 otherFlat)
     (by rwa [rf3]) (by rwa [rf3]) (by rwa [rf3]) (by rwa [rd3]) spl' hSign
   obtain ⟨d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ := post7
-  have hdm : dexKey ≠ mktKey := fun h => by simp [h] at dist3
-  have hmf : mktKey ≠ pflKey := fun h => by simp [h] at dist3
+  have unchanged (key : Pubkey) (h : key ≠ dexKey) (hp : key ≠ pflKey)
+      (hm : key ∈ [dexKey, mktKey, pflKey]) : _ := fr7 key h hp
+    (keys key hm destKey (by simp)) (keys key hm vaultKey (by simp))
   refine ⟨c3, t, tr3, hOk, ProgramAgaveTrace.trans tr3 (ProgramAgaveTrace.single step), m3, d', f',
     vlt', dst', ?_, hd', hf', hv', hs', ?_, ?_, ?_, va, da⟩
-  · rw [fr7 mktKey hdm.symm hmf (ne destKey (by simp)).2.1.symm (ne vaultKey (by simp)).2.1.symm]
-    exact hm3
+  · exact (unchanged mktKey (by grind [List.nodup_cons]) (by grind [List.nodup_cons]) (by simp)).trans hm3
   · rw [rm3] <;> rfl
   · rw [tc, rd3] <;> rfl
   · rw [cap, rf3] <;> rfl
@@ -1478,12 +1419,8 @@ theorem constructive_outage_exit_two_portfolio_full
   have distF : [dexKey, mktKey, pflA, pflB].Nodup := distinct.sublist (by simp)
   have dist7 : [dexKey, pflB, ownerKey, destKey, mintKey, vaultKey, tokKey].Nodup :=
     distinct.sublist (by simp)
-  have ne (k : Pubkey) (hk : k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey]) :
-      k ≠ dexKey ∧ k ≠ mktKey ∧ k ≠ pflA ∧ k ≠ pflB := by
-    have h := (List.nodup_append.mp (show ([dexKey, mktKey, pflA, pflB] ++
-      [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
-    exact ⟨(h dexKey (by simp) k hk).symm, (h mktKey (by simp) k hk).symm, (h pflA (by simp) k hk).symm, (h pflB
-      (by simp) k hk).symm⟩
+  have keys := (List.nodup_append.mp (show ([dexKey, mktKey, pflA, pflB] ++
+    [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
   obtain ⟨c3, tr3, cdb3, sl3, fr3, hc3⟩ :=
     (withPolicy prefixFull) c pid dexKey mktKey pflA pflB d m fA fB hc distF hd hm hA hB
       owner size magic linked active stale idxA idxALt firstA targetA settledA ol os rbEq rbOther
@@ -1491,31 +1428,31 @@ theorem constructive_outage_exit_two_portfolio_full
       payResidual capFitsB totalCapFits pnlRemains
   obtain ⟨d3, m3, a3, b3, hd3, hm3, ha3, hb3, od3, om3, oa3, ob3, sd3, sm3, sa3, sb3, rd3, rm3, ra3,
     za3, oa3', rb3, zb3, ob3'⟩ := hc3
-  have keep {k : Pubkey} {a : ChainAcct} (hk : k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey])
-      (ha : c.accts k = some a) : c3.accts k = some a := by
-    obtain ⟨h1, h2, h3, h4⟩ := ne k hk
-    exact (fr3 k h1 h2 h3 h4).trans ha
+  let splKeys (k : Pubkey) := k ∈ [ownerKey, destKey, mintKey, vaultKey, tokKey]
+  let trace : ExitTrace splKeys c c3 := ⟨tr3, fun k hk =>
+    by
+      have ne (key : Pubkey) (h : key ∈ [dexKey, mktKey, pflA, pflB]) := (keys key h k hk).symm
+      exact fr3 k (ne dexKey (by simp)) (ne mktKey (by simp)) (ne pflA (by simp)) (ne pflB (by simp))⟩
   have spl' : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d3 dst mnt vlt ix amount := by
     simpa only [WithdrawSplFacts, rd3] using spl
   obtain ⟨t, hOk, step, fr7, post7⟩ := withdrawWithFacts
     (isProgPda := isProgPda) (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard)
-    cdb3 dist7 hd3 hb3 (keep (by simp) hdst) (keep (by simp) hmnt) (keep (by simp) hvlt)
+    cdb3 dist7 hd3 hb3 ((trace.lookup destKey (by simp [splKeys])).trans hdst)
+    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt)
+    ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
     ⟨od3, ob3⟩ ⟨sd3.trans size.1, sb3.trans size.2.2.2⟩
     ⟨by rw [rd3]; exact magic.1, by rw [rb3]; exact magic.2.2.2⟩
     ⟨by rw [rb3]; exact linked.2.2, by rw [rb3]; exact pflOwner⟩
     (claimFlat targetB.2.2.2.1 zb3 ob3' otherFlat)
     (by rwa [rb3]) (by rwa [rb3]) (by rwa [rb3]) (by rwa [rd3]) spl' hSign
   obtain ⟨d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ := post7
-  have hdm : dexKey ≠ mktKey := fun h => by simp [h] at distF
-  have hmB : mktKey ≠ pflB := fun h => by simp [h] at distF
-  have hdA : dexKey ≠ pflA := fun h => by simp [h] at distF
-  have hAB : pflA ≠ pflB := fun h => by simp [h] at distF
+  have unchanged (key : Pubkey) (h : key ≠ dexKey) (hp : key ≠ pflB)
+      (hm : key ∈ [dexKey, mktKey, pflA, pflB]) : _ := fr7 key h hp
+    (keys key hm destKey (by simp)) (keys key hm vaultKey (by simp))
   refine ⟨c3, t, tr3, hOk, ProgramAgaveTrace.trans tr3 (ProgramAgaveTrace.single step), m3, d', f',
     vlt', dst', a3, ?_, hd', hf', hv', hs', ?_, ?_, ?_, ?_, ?_, ?_, va, da⟩
-  · rw [fr7 mktKey hdm.symm hmB (ne destKey (by simp)).2.1.symm (ne vaultKey (by simp)).2.1.symm]
-    exact hm3
-  · rw [fr7 pflA hdA.symm hAB (ne destKey (by simp)).2.2.1.symm (ne vaultKey (by simp)).2.2.1.symm]
-    exact ha3
+  · exact (unchanged mktKey (by grind [List.nodup_cons]) (by grind [List.nodup_cons]) (by simp)).trans hm3
+  · exact (unchanged pflA (by grind [List.nodup_cons]) (by grind [List.nodup_cons]) (by simp)).trans ha3
   · exact ra3
   · exact za3
   · rw [rm3] <;> rfl
