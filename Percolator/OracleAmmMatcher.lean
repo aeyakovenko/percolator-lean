@@ -57,14 +57,21 @@ namespace AErr
   def oracleDiverged  : UInt64 := 604
   def badPortfolio    : UInt64 := 605
   def stalePortfolio  : UInt64 := 606
+  def exitAlreadyPending : UInt64 := 607
+  def exitNotPending     : UInt64 := 608
 end AErr
 
 def FLOW_ZERO : UInt64 := 1_000_000
 def FLOW_MAX  : UInt64 := 2_000_000
+def MAX_AMM_COOLDOWN : UInt64 := 1_512_000 -- ~7d at 400ms/slot (pre-set exit / pause cooldown cap)
 
-/-! Exact 1,712-byte zero-copy multi-market EV+ `OracleAmmCtx` layout (8-byte aligned, zero AMM owner!). -/
+/-- Saturating `UInt64` addition (monotonic reward counters never wrap). -/
+@[inline] def ammSatAdd64 (a b : UInt64) : UInt64 :=
+  if a <= 0xFFFFFFFFFFFFFFFF - b then a + b else 0xFFFFFFFFFFFFFFFF
+
+/-! Exact 1,792-byte zero-copy multi-market EV+ `OracleAmmCtx` layout (8-byte aligned, zero AMM owner!). -/
 namespace AmmOff
-  def size              : UInt64 := 1712 -- 304 + 8 * 176
+  def size              : UInt64 := 1792 -- 384 + 8 * 176
   def magic             : UInt64 := 0    -- u32 ("MRET")
   def status            : UInt64 := 4    -- u32 (0 = ok)
   def seq               : UInt64 := 8    -- u64
@@ -88,7 +95,17 @@ namespace AmmOff
   def ewmaDecaySlots    : UInt64 := 268  -- u16 (slot decay horizon for vol & toxic-flow EWMAs; 0 = off)
   -- bytes 270..271: pad
   def percolatorProg    : UInt64 := 272  -- Pubkey (32B IMMUTABLE pinned Percolator program ID for `lpPfl.owner`!)
-  def slotsBase         : UInt64 := 304  -- 8 × 176B per-market `AmmSlotOff` table
+  def cooldownSlots     : UInt64 := 304  -- u64 (IMMUTABLE pre-set exit/pause cooldown in slots; 0 = instant)
+  def startSlot         : UInt64 := 312  -- u64 (slot quoting started; set at Init, reset on `CancelAmmExit`)
+  def exitRequestSlot   : UInt64 := 320  -- u64 (slot `lpPfl.owner` requested exit; 0 = active; else counters frozen)
+  def exitUnlockSlot    : UInt64 := 328  -- u64 (`exitRequestSlot + cooldownSlots`; opens fail `paused` from then on)
+  def totalFillCount    : UInt64 := 336  -- u64 (saturating count of authenticated fills while active)
+  def totalVolumeQty    : UInt64 := 344  -- u64 (saturating cumulative authenticated fill qty while active)
+  def totalVolumeNotional : UInt64 := 352 -- u64 (saturating cumulative authenticated notional while active)
+  def cumActiveSlots    : UInt64 := 360  -- u64 (saturating active quoting slots accrued across authenticated fills)
+  def lastRewardSlot    : UInt64 := 368  -- u64 (slot of last reward counter update)
+  def minEquity         : UInt64 := 376  -- u64 (SMALLEST `lpPfl` equity observed; never grows)
+  def slotsBase         : UInt64 := 384  -- 8 × 176B per-market `AmmSlotOff` table
   def slotStride        : UInt64 := 176
 end AmmOff
 
@@ -122,7 +139,8 @@ theorem oracleAmm_layout_sizes_valid :
     AmmOff.crossBetaBps == 170 ∧
     AmmOff.allowedMarkets == 176 ∧
     AmmOff.allowedMarkets + MAX_LEGS * 8 ≤ AmmOff.impactBps ∧
-    AmmOff.percolatorProg + 32 == AmmOff.slotsBase ∧
+    AmmOff.percolatorProg + 32 == AmmOff.cooldownSlots ∧
+    AmmOff.minEquity + 8 == AmmOff.slotsBase ∧
     AmmOff.slotsBase + MAX_LEGS * AmmOff.slotStride == AmmOff.size ∧
     AmmSlotOff.lastAmmSide + 8 == AmmOff.slotStride ∧
     AmmOff.slotStride % 8 == 0 ∧
@@ -729,7 +747,20 @@ def ammPubkeyIsZero (p : Ptr) : SolanaM Bool := do
   let w3 ← loadU64 p 24
   return (w0 == 0 && w1 == 0 && w2 == 0 && w3 == 0)
 
-/-- Op 0 (`InitOracleAmm`): Initialize a 100% immutable, zero-owner `1,712`-byte
+/-- Optional trailing `u64` ix field: `ix[off..off+8)` when `ix.len >= minLen`, else `0` (backward-compatible). -/
+@[inline] def ammOptIxU64 (ix : LeanSVM.ByteSlice) (minLen off : UInt64) : SolanaM UInt64 :=
+  if ix.len >= minLen then loadU64 ix.ptr off else pure 0
+
+/-- Seed `minEquity := capital + totalLockedMm` when `lpPflAcc` is already an initialized Percolator `Portfolio`. -/
+@[noinline] def seedAmmMinEquity (d : Ptr) (lpPflAcc percProg : AccountView) : SolanaM Unit := do
+  if (← pubkeyEq (AccountView.ownerPtr lpPflAcc) (AccountView.keyPtr percProg)) &&
+     (← AccountView.dataLen lpPflAcc) == PflOff.size then
+    let fData := AccountView.dataPtr lpPflAcc
+    if (← loadU32 fData PflOff.magic) == MAGIC_PORTFOLIO then
+      let eq := ammSatAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
+      storeU64 d AmmOff.minEquity eq
+
+/-- Op 0 (`InitOracleAmm`): Initialize a 100% immutable, zero-owner `1,792`-byte
     multi-market (`1..8` markets) EV+ GLFT / Avellaneda-Stoikov Oracle AMM context.
     Requires `isSigner ctx` (closes 2-tx mempool front-run hijack) and cryptographically pins
     the LP Portfolio pubkey (`Account #1`), `percProg`, `dex`, and each market's feed against its live
@@ -788,10 +819,19 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
                    confMultBps >= 10_000 && confMultBps <= 50_000 &&
                    maxUtilBps >= 1 && maxUtilBps <= 20_000) PErr.invalidParams
 
+  -- Optional trailing `cooldownSlots:u64` after the market descriptors (absent = 0 = instant exit/pause).
+  let cooldownSlots ← ammOptIxU64 ix (64 + nMkts * 80 + 8) (64 + nMkts * 80)
+  SolanaM.require (cooldownSlots <= MAX_AMM_COOLDOWN) PErr.invalidParams
+  let curSlot ← getClockSlot
+
   let d := AccountView.dataPtr ctx
   zeroWords d 0 (AmmOff.size >>> 3)
   storeU32 d AmmOff.magic MAGIC_MRET
   storeU32 d AmmOff.status 0
+  storeU64 d AmmOff.cooldownSlots cooldownSlots
+  storeU64 d AmmOff.startSlot     curSlot
+  storeU64 d AmmOff.lastRewardSlot curSlot
+  seedAmmMinEquity d lpPflAcc percProg
   pubkeyCopy (d + AmmOff.lpPfl)          (AccountView.keyPtr lpPflAcc)
   pubkeyCopy (d + AmmOff.percolatorProg) (AccountView.keyPtr percProg)
   storeU64 d AmmOff.baseSpreadBps     baseSpreadBps
@@ -809,6 +849,46 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
   storeU16 d AmmOff.volMultBps        volMultBps
   storeU16 d AmmOff.ewmaDecaySlots    ewmaDecaySlots
   initAmmMarketsLoop d ix.ptr (AccountView.keyPtr percProg) feed0 0 nMkts
+
+/-- External-reward counters: tracks the SMALLEST `lpPfl` equity ever observed (`minEquity`, never grows), and
+    — strictly for authenticated real fills (`authMag > 0`) while no exit is pending — the fill count, volume
+    qty, notional and active slots. Writes ONLY offsets `336..384`, disjoint from `magic`/`status`/`seq`/
+    `quotesBase`/`slotsBase`. -/
+@[noinline] def updateAmmRewardCounters (d : Ptr) (authMag feedP lpEquity curSlot : UInt64) : SolanaM Unit := do
+  if lpEquity > 0 then
+    let oldMin ← loadU64 d AmmOff.minEquity
+    if oldMin == 0 || lpEquity < oldMin then storeU64 d AmmOff.minEquity lpEquity
+  if authMag > 0 then
+    if (← loadU64 d AmmOff.exitRequestSlot) == 0 then
+      let oldFills ← loadU64 d AmmOff.totalFillCount
+      let oldVol   ← loadU64 d AmmOff.totalVolumeQty
+      let oldNot   ← loadU64 d AmmOff.totalVolumeNotional
+      let oldSlots ← loadU64 d AmmOff.cumActiveSlots
+      let lastRew  ← loadU64 d AmmOff.lastRewardSlot
+      let notional ← mulDiv64 authMag feedP POS_SCALE
+      let dtRew := if curSlot > lastRew then curSlot - lastRew else 0
+      storeU64 d AmmOff.totalFillCount (ammSatAdd64 oldFills 1)
+      storeU64 d AmmOff.totalVolumeQty (ammSatAdd64 oldVol authMag)
+      storeU64 d AmmOff.totalVolumeNotional (ammSatAdd64 oldNot notional)
+      storeU64 d AmmOff.cumActiveSlots (ammSatAdd64 oldSlots dtRew)
+      storeU64 d AmmOff.lastRewardSlot curSlot
+
+/-- Pre-set exit cooldown gate: once an exit was requested, inventory-increasing quotes fail `paused`
+    from `exitUnlockSlot` on. -/
+@[noinline] def requireAmmExitOpen (d : Ptr) (curSlot : UInt64) : SolanaM Unit := do
+  let exitReq ← loadU64 d AmmOff.exitRequestSlot
+  if exitReq != 0 then
+    let exitUnl ← loadU64 d AmmOff.exitUnlockSlot
+    SolanaM.require (curSlot < exitUnl) AErr.paused
+
+/-- Legacy `ewmaDecaySlots == 0` AMMs: persist ONLY `lastAmmInv`/`lastAmmSide` on an authenticated fill
+    (`authMag > 0`), so reward counters accrue once per real inventory change (the `decay > 0` branch of the
+    quote body persists them together with the vol/flow state). -/
+@[noinline] def persistAmmInvLegacy (sPtr : Ptr) (decaySlots authMag ammInv : UInt64) (ammSide : UInt8) :
+    SolanaM Unit := do
+  if decaySlots == 0 && authMag > 0 then
+    storeU64 sPtr AmmSlotOff.lastAmmInv  ammInv
+    storeU8  sPtr AmmSlotOff.lastAmmSide ammSide
 
 /-- Inner EV+ GLFT / Avellaneda-Stoikov + Glosten-Milgrom quoting body invoked after
     `handleOracleAmmQuote` validates allowlist membership (`mSlot < nAllowed`) and `lpPfl.matcherCtx == ctx`. -/
@@ -966,6 +1046,9 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
     else do
       -- Inventory-increasing fill: strictly gated on !paused, per-market maxInvQty,
       -- AND portfolio-wide split utilization `postNot <= (lpEquity * maxUtilBps / 10_000) / nAllowed`!
+      -- Pre-set exit cooldown: once `curSlot >= exitUnlockSlot`, inventory-increasing quotes fail closed
+      -- (reducing quotes stay ALWAYS-ON).
+      requireAmmExitOpen d curSlot
       SolanaM.require ((← loadU8 d AmmOff.paused) == 0) AErr.paused
       let postInv ← checkedAdd64 ammInv fillQty
       SolanaM.require (postInv <= maxInv) AErr.invCapExceeded
@@ -1073,11 +1156,15 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
           SolanaM.require (bid >= markLo) AErr.oracleDiverged
         pure bid
 
+  -- `lastAmmInv`/`lastAmmSide` are persisted on EVERY authenticated fill (any `ewmaDecaySlots`), so
+  -- `authMag` fires once per real inventory change and can never be re-spoofed by repeated unchanged quotes.
+  updateAmmRewardCounters d authMag feedP lpEquity curSlot
   SolanaM.require (execPrice > 0 && execPrice <= MAX_PRICE) PErr.invalidParams
 
   -- Adaptive EV+ EWMA Update #2: Persist authenticated `lpPfl` inventory & Hawkes/VPIN state
   -- ONLY when a REAL Percolator fill changed `lpPfl` (`authMag > 0`)!
   -- Direct unauthenticated `Op 2` calls (`authMag == 0`) NEVER mutate persistent Hawkes vol / slot / VPIN state!
+  persistAmmInvLegacy sPtr decaySlots authMag ammInv ammSide
   if decaySlots > 0 && authMag > 0 then
     storeU64 sPtr AmmSlotOff.lastFeedPrice  feedP
     storeU64 sPtr AmmSlotOff.lastQuoteSlot  curSlot
@@ -1138,12 +1225,62 @@ def handleOracleAmmQuote (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.keyPtr lpPfl) (d + AmmOff.lpPfl)) AErr.badPortfolio
   oracleAmmQuoteBody d sPtr fData feedAcc reqSeq mid maxQty markP maxMove mSlot nAllowed mode takerIsLong isRamping
 
+/-- Shared auth for `RequestAmmExit` / `CancelAmmExit`: `ctx` is the AMM (W), `lpPfl` is the pinned LP Portfolio
+    and `lpOwner` signed as `lpPfl.owner`. Returns the `ctx` data pointer. -/
+@[noinline] def checkAmmExitAuth (ctx lpPfl lpOwner : AccountView) (progId : Ptr) : SolanaM Ptr := do
+  SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen ctx) == AmmOff.size) Err.invalidAccountData
+  let d := AccountView.dataPtr ctx
+  SolanaM.require ((← loadU32 d AmmOff.magic) == MAGIC_MRET) PErr.invalidMagic
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr lpPfl) (d + AmmOff.lpPfl)) AErr.badPortfolio
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr lpPfl) (d + AmmOff.percolatorProg)) AErr.badPortfolio
+  SolanaM.require ((← AccountView.dataLen lpPfl) == PflOff.size) AErr.badPortfolio
+  let fData := AccountView.dataPtr lpPfl
+  SolanaM.require ((← loadU32 fData PflOff.magic) == MAGIC_PORTFOLIO) AErr.badPortfolio
+  SolanaM.require (← AccountView.isSigner lpOwner) Err.missingRequiredSignature
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr lpOwner) (fData + PflOff.owner)) PErr.ownerMismatch
+  return d
+
+/-- Op 3 (`RequestAmmExit`): `lpPfl.owner` starts the pre-set exit cooldown. Reward counters freeze; quotes stay
+    live until `exitUnlockSlot = curSlot + cooldownSlots`, after which only inventory-reducing quotes remain.
+    Accounts (3): `0. ctx (W)`, `1. lpPfl (R)`, `2. lpOwner (S)`. Ix data (`>= 1` B): `[3]`. -/
+def handleRequestAmmExit (input : Ptr) : SolanaM Unit := do
+  let (ctx, lpPfl, lpOwner, _, progId) ← parseStrict3 input PErr.aliasedAccounts
+  let d ← checkAmmExitAuth ctx lpPfl lpOwner progId
+  SolanaM.require ((← loadU8 d AmmOff.paused) == 0) AErr.paused
+  SolanaM.require ((← loadU64 d AmmOff.exitRequestSlot) == 0) AErr.exitAlreadyPending
+  let curSlot ← getClockSlot
+  let cd ← loadU64 d AmmOff.cooldownSlots
+  let unl ← checkedAdd64 curSlot cd
+  let lastRew ← loadU64 d AmmOff.lastRewardSlot
+  let oldSlots ← loadU64 d AmmOff.cumActiveSlots
+  let dtRew := if curSlot > lastRew then curSlot - lastRew else 0
+  storeU64 d AmmOff.cumActiveSlots (ammSatAdd64 oldSlots dtRew)
+  storeU64 d AmmOff.exitRequestSlot curSlot
+  storeU64 d AmmOff.exitUnlockSlot unl
+  storeU64 d AmmOff.lastRewardSlot curSlot
+
+/-- Op 4 (`CancelAmmExit`): `lpPfl.owner` cancels a pending exit; the quoting period restarts (`startSlot := curSlot`).
+    Accounts (3): `0. ctx (W)`, `1. lpPfl (R)`, `2. lpOwner (S)`. Ix data (`>= 1` B): `[4]`. -/
+def handleCancelAmmExit (input : Ptr) : SolanaM Unit := do
+  let (ctx, lpPfl, lpOwner, _, progId) ← parseStrict3 input PErr.aliasedAccounts
+  let d ← checkAmmExitAuth ctx lpPfl lpOwner progId
+  SolanaM.require ((← loadU64 d AmmOff.exitRequestSlot) != 0) AErr.exitNotPending
+  let curSlot ← getClockSlot
+  storeU64 d AmmOff.exitRequestSlot 0
+  storeU64 d AmmOff.exitUnlockSlot 0
+  storeU64 d AmmOff.startSlot curSlot
+  storeU64 d AmmOff.lastRewardSlot curSlot
+
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
   let op ← loadU8 ix.ptr 0
   if op == 0 then handleInitOracleAmm input
   else if op == 2 then handleOracleAmmQuote input
+  else if op == 3 then handleRequestAmmExit input
+  else if op == 4 then handleCancelAmmExit input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

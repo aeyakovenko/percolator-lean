@@ -631,6 +631,11 @@ theorem quoteBody_header_and_fill
   iterate 4 peelBind h with _
   close_header
 
+theorem pure_ammOptIxU64 (ix : LeanSVM.ByteSlice) (minLen off : UInt64) :
+    PureM (ammOptIxU64 ix minLen off) := by
+  unfold ammOptIxU64
+  exact PureM.ite _ (fun _ => PureM.loadU64 _ _) (fun _ => PureM.pure _)
+
 theorem pure_ammPubkeyIsZero (p : Ptr) : PureM (ammPubkeyIsZero p) := by
   unfold ammPubkeyIsZero
   refine PureM.bind (PureM.loadU64 p 0) ?_
@@ -809,6 +814,10 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities
   peelPure h with vol _
   peelPure h with _ _
   peelGuard h with hRisk
+  rw [do_bind_pure_ok_iff (pure_ammOptIxU64 _ _ _)] at h
+  rcases h with ⟨_, _, h⟩
+  peelGuard h with _
+  peelBind h with _
   have hlt : (0 : UInt64) < nMkts8.toUInt64 := by
     have hparts := hCnt
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hparts
@@ -819,6 +828,7 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities
   peelBind h with _
   peelBind h with hMagicStore
   peelBind h with _
+  iterate 4 peelBind h with _
   peelBind h with hLpCopy
   peelBind h with hPercCopy
   iterate 14 peelBind h with _
@@ -859,11 +869,18 @@ theorem oracleAmm_match_bounds_and_return_header
         s'.readU32 (d + AmmOff.status) = 0 ∧
         s'.readU64 (d + AmmOff.seq) = reqSeq ∧
         s'.readU64 (d + AmmOff.quotesBase + 8) ≤ maxQty ∧
-        ∃ (s0 : SvmState) (slotPtr : Ptr),
+        ∃ (s0 s1 : SvmState) (mSlot nAllowed : UInt64) (ft : UInt8) (pin : Bool)
+          (maxAge curSlot curTs price conf : UInt64),
+          nAllowed = (s.readU8 (d + AmmOff.allowedCount)).toUInt64 ∧
+          1 ≤ nAllowed.toNat ∧ nAllowed ≤ MAX_LEGS ∧ mSlot < nAllowed ∧
+          parseOracleFeed feedAcc (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedAccount)
+            (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedOwner)
+            (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedId) ft pin false maxAge curSlot
+            curTs s0 = .ok (price, conf) s1 ∧
           readPubkey s0 (AccountView.keyPtr feedAcc) =
-            readPubkey s0 (slotPtr + AmmSlotOff.feedAccount) ∧
+            readPubkey s0 (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedAccount) ∧
           readPubkey s0 (AccountView.ownerPtr feedAcc) =
-            readPubkey s0 (slotPtr + AmmSlotOff.feedOwner)) := by
+            readPubkey s0 (d + AmmOff.slotsBase + mSlot * AmmOff.slotStride + AmmSlotOff.feedOwner)) := by
   unfold handleOracleAmmQuote at h
   peelPure h with parsed hParse
   rcases parsed with ⟨ctx, feedAcc, lpPfl, ix, progId⟩
@@ -886,12 +903,12 @@ theorem oracleAmm_match_bounds_and_return_header
   peelPure h with _ _
   peelPure h with _ _
   peelGuard h with _
-  peelPure h with nAl8 _
-  peelGuard h with _
+  peelPure h with nAl8 hNal8
+  peelGuard h with hNalG
   rw [do_bind_pure_ok_iff
     (pure_findAmmMarketSlotLoop (AccountView.dataPtr ctx) mid 0 nAl8.toUInt64)] at h
-  rcases h with ⟨_, _, h⟩
-  peelGuard h with _
+  rcases h with ⟨mSlot, _, h⟩
+  peelGuard h with hMSlotG
   peelPure h with _ _
   peelGuard h with _
   peelPure h with _ _
@@ -915,16 +932,21 @@ theorem oracleAmm_match_bounds_and_return_header
   refine ⟨ctx, feedAcc, lpPfl, ix, progId, AccountView.dataPtr ctx, reqSeq, maxQty,
     hParse, rfl, (do_loadU64_ok hSeq).1, (do_loadU64_ok hMaxQ).1, hPre, hPin, ?_⟩
   intro hv
-  closeQuote
+  rcases quoteBody_header_and_fill (h := h) (hv := hv) with
+    ⟨s0, s1, ft, pin, maxAge, curSlot, curTs, price, conf, hFeedParse, hKey, hOwn, hm, hst, hq, hf⟩
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hNalG hMSlotG
+  exact ⟨hm, hst, hq, hf, s0, s1, mSlot, nAl8.toUInt64, ft, pin, maxAge, curSlot, curTs, price, conf,
+    by rw [(do_loadU8_ok hNal8).1], UInt64.le_iff_toNat_le.mp hNalG.1, hNalG.2, hMSlotG, hFeedParse, hKey, hOwn⟩
 
-/-- `dispatch` succeeds only for init (`op = 0`) and quote (`op = 2`). There is no config
-    opcode. Init demands the context signer. Quote re-checks `MAGIC_MRET` and the pinned
+/-- `dispatch` succeeds only for init (`op = 0`), quote (`op = 2`), and the LP-owner exit ops
+    `RequestAmmExit` / `CancelAmmExit` (`op = 3 / 4`, authenticated in `TypedVaultAmmRewards`). There is no
+    config opcode. Init demands the context signer. Quote re-checks `MAGIC_MRET` and the pinned
     `lpPfl` key, then writes a header whose magic is `MAGIC_MRET` again. -/
 theorem oracleAmm_config_requires_authority
     {input : Ptr} {s s' : SvmState}
     (h : OracleAmmMatcher.dispatch input s = .ok () s') :
     ∃ (op : UInt8),
-      (op = 0 ∨ op = 2) ∧
+      (op = 0 ∨ op = 2 ∨ op = 3 ∨ op = 4) ∧
       (op = 0 →
         ∃ (ctx lpPflAcc : AccountView),
           AccountView.isSigner ctx s = .ok true s ∧
@@ -954,15 +976,35 @@ theorem oracleAmm_config_requires_authority
     | false =>
       rw [hop2] at h
       simp only [Bool.false_eq_true, ↓reduceIte] at h
-      rw [do_fail_ok_iff] at h
-      exact h.elim
+      have hExit : op = 3 ∨ op = 4 := by
+        cases hop3 : op == 3 with
+        | true => exact Or.inl ((beq_iff_eq).mp hop3)
+        | false =>
+          cases hop4 : op == 4 with
+          | true => exact Or.inr ((beq_iff_eq).mp hop4)
+          | false =>
+            rw [hop3] at h
+            simp only [Bool.false_eq_true, ↓reduceIte] at h
+            rw [hop4] at h
+            simp only [Bool.false_eq_true, ↓reduceIte] at h
+            rw [do_fail_ok_iff] at h
+            exact h.elim
+      refine ⟨op, Or.inr (Or.inr hExit), ?_, ?_⟩
+      · intro hz
+        rcases hExit with h3 | h4
+        · exact absurd (h3.symm.trans hz) (by decide : (3 : UInt8) ≠ 0)
+        · exact absurd (h4.symm.trans hz) (by decide : (4 : UInt8) ≠ 0)
+      · intro h2
+        rcases hExit with h3 | h4
+        · exact absurd (h3.symm.trans h2) (by decide : (3 : UInt8) ≠ 2)
+        · exact absurd (h4.symm.trans h2) (by decide : (4 : UInt8) ≠ 2)
     | true =>
       rw [hop2] at h
       simp only [↓reduceIte] at h
       have h2 : op = 2 := (beq_iff_eq).mp hop2
       rcases oracleAmm_match_bounds_and_return_header h with
         ⟨ctx, feedAcc, lpPfl, ix', progId', d, reqSeq, maxQty, hP', _, hS', hM', hPre, hPin, hPost⟩
-      refine ⟨op, Or.inr h2, ?_, ?_⟩
+      refine ⟨op, Or.inr (Or.inl h2), ?_, ?_⟩
       · intro hz
         exact absurd (h2.symm.trans hz) (by decide : (2 : UInt8) ≠ 0)
       · intro _

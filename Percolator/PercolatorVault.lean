@@ -7,7 +7,7 @@
   - Owns a cross-margin `percolator` `Portfolio` via cryptographically verified PDA
     `SHA-256("pvlt" || vault.key || [pdaBump] || progId || "ProgramDerivedAddress")`
     (`!(isSigner vaultAuthPda)` + `sysSha256` check in `InitVault` closes EOA signer spoofing!).
-  - **Zero Persistent Operator / Strategist Keys (Compact `264 B` Adminless Layout)**:
+  - **Zero Persistent Operator / Strategist Keys (Compact `296 B` Adminless Layout)**:
     * `SetVaultMatcher` is strictly ONE-SHOT (`vaultPfl.matcherCtx == 0`), authorized by `isSigner vault`,
       and pins `ammCtx.percolatorProg == percProg` + immutable `allowedMarkets` subset + safe AMM bounds.
       Deployers bundle `InitVault + SetVaultMatcher` atomically and discard the `vault` keypair; LPs
@@ -55,6 +55,7 @@ def TAG_PV_AUTH          : UInt32 := 0x746C7670 -- "pvlt"
 def MIN_FIRST_PV_DEPOSIT : UInt64 := 1_000_000  -- 1.0 quote unit (anti-inflation floor)
 def DEAD_PV_SHARES       : UInt64 := 1_000      -- 0.1% permanent Uniswap-V2 dead shares (Issue #13 fix!)
 def MAX_PV_LOCKUP        : UInt64 := 216_000    -- ~24h at 400ms/slot
+def MAX_PV_WITHDRAW_DELAY : UInt64 := 1_512_000 -- ~7d at 400ms/slot (queued-withdrawal cooldown cap)
 
 namespace VErr
   def lockupActive      : UInt64 := 501
@@ -67,12 +68,18 @@ namespace VErr
   def marketNotAllowed  : UInt64 := 508
   def spotDiverged      : UInt64 := 509
   def imCapExceeded     : UInt64 := 510
+  def minSharesNotMet        : UInt64 := 511
+  def withdrawNotRequested   : UInt64 := 512
+  def withdrawExceedsRequest : UInt64 := 513
+  def withdrawTimerActive    : UInt64 := 514
+  def withdrawAlreadyPending : UInt64 := 515
+  def takeoverFeeShort       : UInt64 := 516
 end VErr
 
-/-! ### Exact Byte Offsets: `PercolatorVault` (264B, zero strategist/pause fields!), `VaultReceipt` (88B) -/
+/-! ### Exact Byte Offsets: `PercolatorVault` (296B, zero strategist/pause fields!), `VaultReceipt` (152B) -/
 
 namespace PvOff
-  def size               : UInt64 := 264
+  def size               : UInt64 := 296
   def magic              : UInt64 := 0   -- u32 ("PVLT")
   def pdaBump            : UInt64 := 4   -- u8
   def allowedCount       : UInt64 := 5   -- u8 (1..8, IMMUTABLE pinned market allowlist count!)
@@ -87,19 +94,33 @@ namespace PvOff
   def minDeposit         : UInt64 := 160 -- u64
   def allowedMatcherProg : UInt64 := 168 -- Pubkey (32B IMMUTABLE verified matcher program; blocks evil_matcher rug!)
   def allowedMarkets     : UInt64 := 200 -- 8 × u64 (IMMUTABLE market allowlist for both matcher & takeover!)
+  def withdrawDelaySlots : UInt64 := 264 -- u64 (IMMUTABLE pre-set queued-withdrawal cooldown; 0 = instant withdraw)
+  def totalDeposited     : UInt64 := 272 -- u64 (monotonic saturating cumulative quote deposited via `DepositVault`)
+  def totalTakeoverFees  : UInt64 := 280 -- u64 (monotonic saturating cumulative keeper fees swept by takeovers)
+  def totalTakeoverCount : UInt64 := 288 -- u64 (monotonic saturating cumulative liquidation takeover count)
 end PvOff
 
 namespace PvRecOff
-  def size            : UInt64 := 88
+  def size            : UInt64 := 152
   def magic           : UInt64 := 0  -- u32 ("PVLR")
   def vault           : UInt64 := 8  -- Pubkey (32)
   def owner           : UInt64 := 40 -- Pubkey (32)
   def shares          : UInt64 := 72 -- u64
   def lastDepositSlot : UInt64 := 80 -- u64
+  def pendingWithdrawShares : UInt64 := 88  -- u64 (shares queued by `RequestWithdrawVault`; 0 = none)
+  def withdrawUnlockSlot    : UInt64 := 96  -- u64 (`curSlot + withdrawDelaySlots`)
+  def startSlot             : UInt64 := 104 -- u64 (LATEST start slot: every deposit & `CancelWithdrawVault`)
+  def withdrawRequestSlot   : UInt64 := 112 -- u64 (slot exit was requested; 0 = none; freezes reward window)
+  def exitCapPayout         : UInt64 := 120 -- u64 (realized equity snapshot `floor(req * totCap / totSh)`)
+  def minShares             : UInt64 := 128 -- u64 (SMALLEST size held on this receipt)
+  def cumShareSlots         : UInt64 := 136 -- u64 (saturating time-weighted ACTIVE share-slots counter)
+  def lastAccrualSlot       : UInt64 := 144 -- u64 (slot of last `cumShareSlots` accrual)
 end PvRecOff
 
 theorem pv_layout_sizes_valid :
     PvOff.allowedMarkets + MAX_LEGS * 8 ≤ PvOff.size ∧ PvOff.size % 8 == 0 ∧
+    PvOff.totalTakeoverCount + 8 ≤ PvOff.size ∧ PvRecOff.lastAccrualSlot + 8 ≤ PvRecOff.size ∧
+    PvRecOff.minShares + 8 ≤ PvRecOff.size ∧
     PvRecOff.lastDepositSlot + 8 ≤ PvRecOff.size ∧ PvRecOff.size % 8 == 0 := by
   decide
 
@@ -439,6 +460,69 @@ decreasing_by
     rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by have := mcCount.toNat_lt; omega)]
   omega
 
+/-- Raw basis of the active leg with `marketId == mid` in portfolio data `pData` (`0` when no such leg). -/
+def pvLegRawByMid (pData mid idx : UInt64) : SolanaM UInt64 := do
+  if h : idx < MAX_LEGS then
+    let lp := pData + PflOff.headerSize + idx * PflOff.legStride
+    if (← loadU8 lp LegOff.active) != 0 && (← loadU64 lp LegOff.marketId) == mid then
+      loadU64 lp LegOff.rawBasis
+    else pvLegRawByMid pData mid (idx + 1)
+  else
+    return 0
+termination_by (MAX_LEGS.toNat - idx.toNat)
+decreasing_by
+  have hlt : idx.toNat < MAX_LEGS.toNat := UInt64.lt_iff_toNat_lt.mp h
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
+    rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by have := MAX_LEGS.toNat_lt; omega)]
+  omega
+
+/-- Takeover live-spot guard: same-slot market mark, then the `ammCtx`-pinned oracle feed must be within
+    `markP * liqFeeBps / 2` of `markP`. Returns the absolute spot gap `|feedP - markP|`. -/
+@[noinline] def pvTakeoverSpotGap (ammData mData : Ptr) (feedAcc : AccountView) (mid : UInt64) :
+    SolanaM UInt64 := do
+  let (curSlot, curTs) ← OracleAdapter.getClockSlotAndTs
+  SolanaM.require ((← loadU64 mData MktOff.lastOracleSlot) == curSlot) PErr.oracleStale
+  let nAllowed := (← loadU8 ammData OracleAmmMatcher.AmmOff.allowedCount).toUInt64
+  SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS) VErr.marketNotAllowed
+  let mSlot ← OracleAmmMatcher.findAmmMarketSlotLoop ammData mid 0 nAllowed
+  SolanaM.require (mSlot < nAllowed) VErr.marketNotAllowed
+  let sPtr := ammData + OracleAmmMatcher.AmmOff.slotsBase + mSlot * OracleAmmMatcher.AmmOff.slotStride
+  let feedType   ← loadU8  sPtr OracleAmmMatcher.AmmSlotOff.feedType
+  let flags      ← loadU8  sPtr OracleAmmMatcher.AmmSlotOff.flags
+  let maxFeedAge ← loadU64 sPtr OracleAmmMatcher.AmmSlotOff.maxFeedAge
+  let maxConfBps ← loadU64 sPtr OracleAmmMatcher.AmmSlotOff.maxConfBps
+  SolanaM.require (feedType != OracleAdapter.FEED_CUSTOM) VErr.matcherNotAllowed
+  let (feedP, feedC) ← OracleAdapter.parseOracleFeed feedAcc
+    (sPtr + OracleAmmMatcher.AmmSlotOff.feedAccount)
+    (sPtr + OracleAmmMatcher.AmmSlotOff.feedOwner)
+    (sPtr + OracleAmmMatcher.AmmSlotOff.feedId)
+    feedType ((flags &&& 1) != 0) false maxFeedAge curSlot curTs
+  let maxC ← mulDiv64 feedP maxConfBps BPS_DEN
+  SolanaM.require (feedC <= maxC) OracleAdapter.OErr.feedWideConf
+  let markP     ← loadU64 mData MktOff.markPrice
+  let liqFeeBps ← loadU64 mData MktOff.liqFeeBps
+  let gap       := if feedP >= markP then feedP - markP else markP - feedP
+  let maxGap    ← mulDiv64 markP (liqFeeBps >>> 1) BPS_DEN
+  SolanaM.require (gap <= maxGap) VErr.spotDiverged
+  return gap
+
+/-- Takeover EV+ gate: the REALIZED fee must cover `ceil(takenQty * gap / POS_SCALE)`. -/
+def pvTakeoverFeeCovers (takenQty gap realized : UInt64) : SolanaM Unit := do
+  SolanaM.require (realized >= (← mulDiv64Ceil takenQty gap POS_SCALE)) VErr.takeoverFeeShort
+
+/-- Post-CPI takeover settlement check (Grok R22). Core Op 12 pays `min(maxFee, victim.availCap)` into
+    `feeTok`, so this reads the REALIZED fee balance delta (`postFee - preFee`, which must not shrink) and the
+    victim's raw close `takenQty = preRaw - postRaw`, then requires `realized >= ceil(takenQty * gap / POS_SCALE)`.
+    Returns `postFee`. -/
+@[noinline] def pvCheckTakeoverFee (feeTok : AccountView) (victimData : Ptr)
+    (mid gap preFee preRaw : UInt64) : SolanaM UInt64 := do
+  let postFee ← loadU64 (AccountView.dataPtr feeTok) 64
+  let postRaw ← pvLegRawByMid victimData mid 0
+  SolanaM.require (postFee >= preFee && preRaw >= postRaw) VErr.takeoverFeeShort
+  pvTakeoverFeeCovers (preRaw - postRaw) gap (postFee - preFee)
+  return postFee
+
 /-- Check that a 32-byte Pubkey at `p` is all zero bytes (e.g., burned `OracleAmmMatcher` owner). -/
 def pvPubkeyIsZero (p : Ptr) : SolanaM Bool := do
   let w0 ← loadU64 p 0
@@ -447,7 +531,7 @@ def pvPubkeyIsZero (p : Ptr) : SolanaM Bool := do
   let w3 ← loadU64 p 24
   return (w0 == 0 && w1 == 0 && w2 == 0 && w3 == 0)
 
-/-- Verify that NONE of the `mcCount` slots in a `1,712 B` `OracleAmmCtx` use `FEED_CUSTOM (0)`!
+/-- Verify that NONE of the `mcCount` slots in a `1,792 B` `OracleAmmCtx` use `FEED_CUSTOM (0)`!
     Blocks a compromised strategist from binding a fake strategist-controlled custom price feed
     to a whitelisted market (`AmmOff.slotsBase = 304`, `slotStride = 176`, `feedType @ +0`). -/
 def checkAmmNoCustomFeedLoop (mcData : Ptr) (i mcCount : UInt64) : SolanaM Unit := do
@@ -621,6 +705,96 @@ def loadFreshPvNav (vData : Ptr) (vaultPfl percProg : AccountView) (mCtx : Ptr) 
   let navDep    ← checkedAdd64 totCap posPnlSum
   return (totCap, navDep)
 
+/-- Saturating `UInt64` addition (monotonic counters never wrap). -/
+@[inline] def satAdd64 (a b : UInt64) : UInt64 :=
+  if a <= 0xFFFFFFFFFFFFFFFF - b then a + b else 0xFFFFFFFFFFFFFFFF
+
+/-- Saturating `UInt64` multiplication. -/
+@[inline] def satMul64 (a b : UInt64) : UInt64 :=
+  if a == 0 then 0 else if b <= 0xFFFFFFFFFFFFFFFF / a then a * b else 0xFFFFFFFFFFFFFFFF
+
+/-- Accrue the time-weighted ACTIVE share-slot counter of a receipt up to `curSlot`:
+    `cumShareSlots += (shares - pendingWithdrawShares) * (curSlot - lastAccrualSlot)` (saturating),
+    so queued shares earn ZERO reward slots once an exit was requested! -/
+@[noinline] def accruePvReceipt (rData : Ptr) (curSlot : UInt64) : SolanaM Unit := do
+  let shares   ← loadU64 rData PvRecOff.shares
+  let pending  ← loadU64 rData PvRecOff.pendingWithdrawShares
+  let lastSlot ← loadU64 rData PvRecOff.lastAccrualSlot
+  let cum      ← loadU64 rData PvRecOff.cumShareSlots
+  let active := if shares >= pending then shares - pending else 0
+  let dt     := if curSlot > lastSlot then curSlot - lastSlot else 0
+  storeU64 rData PvRecOff.cumShareSlots (satAdd64 cum (satMul64 active dt))
+  storeU64 rData PvRecOff.lastAccrualSlot curSlot
+
+/-- Queued-withdrawal gate: requires a pending request, `burnSh <= pending`, `curSlot >= unlock`, and
+    returns `min(livePayout, floor(burnSh * exitCapPayout / pending))` (upside capped at request time;
+    downside losses still flow through `livePayout`). -/
+@[noinline] def pvExitCapLimit (rData : Ptr) (burnSh livePayout curSlot : UInt64) : SolanaM UInt64 := do
+  let pendingSh ← loadU64 rData PvRecOff.pendingWithdrawShares
+  let unlockSlot ← loadU64 rData PvRecOff.withdrawUnlockSlot
+  SolanaM.require (pendingSh > 0) VErr.withdrawNotRequested
+  SolanaM.require (burnSh <= pendingSh) VErr.withdrawExceedsRequest
+  SolanaM.require (curSlot >= unlockSlot) VErr.withdrawTimerActive
+  let exitCap ← loadU64 rData PvRecOff.exitCapPayout
+  let capLimit ← mulDiv64 burnSh exitCap pendingSh
+  return (if livePayout <= capLimit then livePayout else capLimit)
+
+/-- Receipt/vault bookkeeping of a deposit: accrues existing receipts, keeps the SMALLEST size held
+    (`minShares` never grows on top-ups; a fresh/empty receipt starts at its minted size), stamps the
+    LATEST `startSlot` on EVERY deposit, and adds to the saturating `totalDeposited` counter. -/
+@[noinline] def pvApplyDepositReceipt (rData vData : Ptr) (existing : Bool)
+    (curSlot amount mintSh newTotSh : UInt64) : SolanaM Unit := do
+  if existing then accruePvReceipt rData curSlot
+  let oldRecSh ← loadU64 rData PvRecOff.shares
+  let oldMin   ← loadU64 rData PvRecOff.minShares
+  let newRecSh ← checkedAdd64 oldRecSh mintSh
+  let newMin := if oldRecSh == 0 then newRecSh else if oldMin <= newRecSh then oldMin else newRecSh
+  storeU64 vData PvOff.totalShares newTotSh
+  storeU64 rData PvRecOff.shares newRecSh
+  storeU64 rData PvRecOff.lastDepositSlot curSlot
+  storeU64 rData PvRecOff.startSlot curSlot
+  storeU64 rData PvRecOff.lastAccrualSlot curSlot
+  storeU64 rData PvRecOff.minShares newMin
+  let oldDep ← loadU64 vData PvOff.totalDeposited
+  storeU64 vData PvOff.totalDeposited (satAdd64 oldDep amount)
+
+/-- Withdrawal payout: `livePayout` when `delay == 0`, else the queued-withdrawal gate/cap of `pvExitCapLimit`. -/
+@[noinline] def pvQueuedPayout (rData : Ptr) (delay burnSh livePayout curSlot : UInt64) : SolanaM UInt64 :=
+  if delay > 0 then pvExitCapLimit rData burnSh livePayout curSlot else pure livePayout
+
+/-- Consume `burnSh` of the queued request after a partial withdrawal; clears the queue when drained. -/
+@[noinline] def pvCommitExitQueue (rData : Ptr) (burnSh : UInt64) : SolanaM Unit := do
+  let pendingSh ← loadU64 rData PvRecOff.pendingWithdrawShares
+  if pendingSh > 0 then
+    if burnSh >= pendingSh then
+      storeU64 rData PvRecOff.pendingWithdrawShares 0
+      storeU64 rData PvRecOff.withdrawRequestSlot 0
+      storeU64 rData PvRecOff.withdrawUnlockSlot 0
+      storeU64 rData PvRecOff.exitCapPayout 0
+    else
+      let exitCap ← loadU64 rData PvRecOff.exitCapPayout
+      let used ← mulDiv64 burnSh exitCap pendingSh
+      storeU64 rData PvRecOff.pendingWithdrawShares (pendingSh - burnSh)
+      storeU64 rData PvRecOff.exitCapPayout (exitCap - used)
+
+/-- Receipt bookkeeping of a withdrawal that leaves `remSh` shares: auto-closes an emptied receipt
+    (rent refund), otherwise stores `remSh`, shrinks `minShares` to the smallest size held, and consumes
+    the queued request. -/
+@[noinline] def pvApplyWithdrawReceipt (receipt owner : AccountView) (remSh burnSh : UInt64) : SolanaM Unit := do
+  let rData := AccountView.dataPtr receipt
+  if remSh == 0 then
+    zeroWords rData 0 (PvRecOff.size >>> 3)
+    storeU32 rData PvRecOff.magic MAGIC_CLOSED
+    let recLam ← AccountView.lamports receipt
+    let ownLam ← AccountView.lamports owner
+    AccountView.setLamports owner (← checkedAdd64 ownLam recLam)
+    AccountView.setLamports receipt 0
+  else
+    let oldMin ← loadU64 rData PvRecOff.minShares
+    storeU64 rData PvRecOff.shares remSh
+    storeU64 rData PvRecOff.minShares (if oldMin <= remSh then oldMin else remSh)
+    pvCommitExitQueue rData burnSh
+
 @[noinline] def cpiInitPvPortfolio (percProg dex vaultPfl vaultAuthPda : AccountView)
     (vaultKeyPtr : Ptr) (bump : UInt8) : SolanaM Unit := do
   let buf ← stackAlloc 336
@@ -753,7 +927,7 @@ decreasing_by
 
 /-! ### 5 Minimal Permissionless Percolator Liquidity Vault Instructions -/
 
-/-- Op 0 (`InitVault`): Initialize a 100% ownerless, strategist-free (`264 B`)
+/-- Op 0 (`InitVault`): Initialize a 100% ownerless, strategist-free (`296 B`)
     `PercolatorVault` with IMMUTABLE `(allowedMatcherProg, allowedMarkets)`
     and CPI `percolator::InitPortfolio` owned by off-curve `vaultAuthPda`.
     Requires `isSigner vault` (closes 2-tx mempool front-running hijack on `vault`!) AND
@@ -778,6 +952,9 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
   let minDeposit  ← loadU64 ix.ptr 20
   SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS && ix.len >= 28 + nAllowed * 8) PErr.invalidParams
   SolanaM.require (lockupSlots <= MAX_PV_LOCKUP && minDeposit >= MIN_FIRST_PV_DEPOSIT) PErr.invalidParams
+  -- Optional trailing `withdrawDelaySlots:u64` after the market allowlist (absent = 0 = instant withdraw).
+  let withdrawDelaySlots ← OracleAmmMatcher.ammOptIxU64 ix (28 + nAllowed * 8 + 8) (28 + nAllowed * 8)
+  SolanaM.require (withdrawDelaySlots <= MAX_PV_WITHDRAW_DELAY) PErr.invalidParams
 
   -- Issue #13 Bug 1 + S6: forbid top-level signer EOA spoofing; `cpiInitPvPortfolio` (`invoke_signed`
   -- with `["pvlt", vault, pdaBump]`) enforces exact off-curve PDA derivation via Agave runtime!
@@ -797,6 +974,8 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU8 ftData 108) == 1 && (← loadU64 ftData 64) == 0) VErr.feeTokBad
   SolanaM.require (← pubkeyEq ftData (dData + DexOff.quoteMint)) PErr.mintMismatch
   SolanaM.require (← pubkeyEq (ftData + 32) (AccountView.keyPtr vaultAuthPda)) VErr.feeTokBad
+  -- Issue #50 #3: no SPL `delegate` (COption @72) and no `close_authority` (COption @128) may exist on the fee token.
+  SolanaM.require ((← loadU32 ftData 72) == 0 && (← loadU32 ftData 128) == 0) VErr.feeTokBad
   SolanaM.require (!(← pubkeyEq (AccountView.keyPtr vaultFeeTok) (dData + DexOff.vaultPda))) PErr.aliasedAccounts
 
   let vData := AccountView.dataPtr vault
@@ -812,12 +991,13 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
   storeU64 vData PvOff.lockupSlots lockupSlots
   storeU64 vData PvOff.depositCap  depositCap
   storeU64 vData PvOff.minDeposit  minDeposit
+  storeU64 vData PvOff.withdrawDelaySlots withdrawDelaySlots
   copyPvMarketsLoop (vData + PvOff.allowedMarkets) (ix.ptr + 28) 0 nAllowed
 
   cpiInitPvPortfolio percProg dex vaultPfl vaultAuthPda (AccountView.keyPtr vault) pdaBump
 
 /-- Op 1 (`SetVaultMatcher`): Strictly ONE-SHOT immutable binding (`vaultPfl.matcherCtx == 0`)
-    of a verified `1,712 B` `OracleAmmMatcher` context onto `vaultPfl`, authorized by `isSigner vault`!
+    of a verified `1,792 B` `OracleAmmMatcher` context onto `vaultPfl`, authorized by `isSigner vault`!
     - NEVER allows swapping (`vaultPfl.matcherCtx != 0` unconditionally fails `PErr.unauthorized`!).
     - NEVER allows revoking (`n < 6` fails!).
     - NEVER pauses deposits or withdrawals.
@@ -849,7 +1029,7 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU32 fData PflOff.magic) == MAGIC_PORTFOLIO) PErr.invalidMagic
   SolanaM.require (← pvPubkeyIsZero (fData + PflOff.matcherCtx)) PErr.unauthorized
 
-  -- Require `1,712 B` immutable `OracleAmmCtx` ONLY (disallows `272 B` `PropAMM` on vaults!),
+  -- Require `1,792 B` immutable `OracleAmmCtx` ONLY (disallows `272 B` `PropAMM` on vaults!),
   -- owned by `allowedMatcherProg`, `MAGIC_MRET`, `mc.allowedMarkets ⊆ vault.allowedMarkets`,
   -- no `FEED_CUSTOM`, `maxConfBps <= 500`, and safe immutable quoting bounds!
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr mc) (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
@@ -861,6 +1041,9 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
   -- can NEVER bypass `allowedMarkets` or `OracleAdapter` PDA pinning!
   SolanaM.require (← pubkeyEq (mcData + OracleAmmMatcher.AmmOff.percolatorProg) (vData + PvOff.percProg)) VErr.progMismatch
   SolanaM.require (← pubkeyEq (mcData + OracleAmmMatcher.AmmOff.dex) (vData + PvOff.dex)) PErr.dexMismatch
+  -- PR #51: the AMM must quote for THIS vault's own portfolio, never a foreign LP portfolio.
+  SolanaM.require (← pubkeyEq (mcData + OracleAmmMatcher.AmmOff.lpPfl) (vData + PvOff.vaultPortfolio))
+    VErr.pflMismatch
   let mcCount := (← loadU8 mcData OracleAmmMatcher.AmmOff.allowedCount).toUInt64
   let vCount  := (← loadU8 vData PvOff.allowedCount).toUInt64
   SolanaM.require (mcCount >= 1 && mcCount <= MAX_LEGS && vCount >= 1 && vCount <= MAX_LEGS) VErr.marketNotAllowed
@@ -895,7 +1078,7 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
     Accounts (10+): `0. vault (W)`, `1. receipt (W, S on first deposit)`, `2. depositor (S)`, `3. depositorTok (W)`,
     `4. dex (W)`, `5. vaultPfl (W)`, `6. mint`, `7. dexVault (W)`, `8. tokProg`, `9. percProg`,
     followed by trailing readonly `Market` accounts for open legs.
-    Ix data (9B): `[2, amount:u64]`. -/
+    Ix data (9B or 17B): `[2, amount:u64]` or `[2, amount:u64, minSharesOut:u64]`. -/
 def handleDepositVault (input : Ptr) : SolanaM Unit := do
   let (n, vault, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10 && ix.len >= 9) Err.invalidInstructionData
@@ -939,6 +1122,7 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
     SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr depositor)) PErr.ownerMismatch
 
+  let minSharesOut ← OracleAmmMatcher.ammOptIxU64 ix 17 9
   let curSlot ← getClockSlot
   let nMkts := n - 10
   let mktStart ← if nMkts > 0 then AccountView.nextCursor percProg else pure 0
@@ -971,10 +1155,10 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
       let tot ← checkedAdd64 totSh m
       pure (m, tot)
 
-  let newRecSh ← checkedAdd64 (← loadU64 rData PvRecOff.shares) mintSh
-  storeU64 vData PvOff.totalShares newTotSh
-  storeU64 rData PvRecOff.shares newRecSh
-  storeU64 rData PvRecOff.lastDepositSlot curSlot
+  -- Optional slippage guard (BEFORE any further state writes or CPI): `mintSh >= minSharesOut`.
+  SolanaM.require (mintSh >= minSharesOut) VErr.minSharesNotMet
+
+  pvApplyDepositReceipt rData vData (rMagic != 0) curSlot amount mintSh newTotSh
 
   let accs7 ← stackAlloc 56
   storeU64 accs7 0  dex
@@ -1045,20 +1229,16 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
   SolanaM.require (burnSh > 0 && burnSh <= curSh && curSh <= totSh &&
                    totSh - burnSh >= DEAD_PV_SHARES) PErr.insufficientFunds
 
-  let payout ← if cap == 0 then pure 0 else mulDiv64 burnSh cap totSh
+  let livePayout ← if cap == 0 then pure 0 else mulDiv64 burnSh cap totSh
+  -- Pre-set queued-withdrawal cooldown (`withdrawDelaySlots > 0`): requires a matured `RequestWithdrawVault`,
+  -- and caps the payout at the realized equity snapshotted at request time (downside still flows through).
+  let delay ← loadU64 vData PvOff.withdrawDelaySlots
+  let payout ← pvQueuedPayout rData delay burnSh livePayout curSlot
+  accruePvReceipt rData curSlot
 
   -- Checks-Effects-Interactions: burn shares & auto-close empty receipt BEFORE CPI!
-  let remSh := curSh - burnSh
   storeU64 vData PvOff.totalShares (totSh - burnSh)
-  if remSh == 0 then
-    zeroWords rData 0 (PvRecOff.size >>> 3)
-    storeU32 rData PvRecOff.magic MAGIC_CLOSED
-    let recLam ← AccountView.lamports receipt
-    let ownLam ← AccountView.lamports owner
-    AccountView.setLamports owner (← checkedAdd64 ownLam recLam)
-    AccountView.setLamports receipt 0
-  else
-    storeU64 rData PvRecOff.shares remSh
+  pvApplyWithdrawReceipt receipt owner (curSh - burnSh) burnSh
 
   if payout > 0 then
     let accs7 ← stackAlloc 56
@@ -1136,36 +1316,17 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
   let vCount := (← loadU8 vData PvOff.allowedCount).toUInt64
   checkPvMarketAllowedLoop vData mid 0 vCount
 
-  let (curSlot, curTs) ← OracleAdapter.getClockSlotAndTs
-  SolanaM.require ((← loadU64 mData MktOff.lastOracleSlot) == curSlot) PErr.oracleStale
-
-  -- Live-spot EV+ guard via `ammCtx`'s cryptographically-pinned `OracleAdapter` feed slot:
-  let nAllowed := (← loadU8 ammData OracleAmmMatcher.AmmOff.allowedCount).toUInt64
-  SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS) VErr.marketNotAllowed
-  let mSlot ← OracleAmmMatcher.findAmmMarketSlotLoop ammData mid 0 nAllowed
-  SolanaM.require (mSlot < nAllowed) VErr.marketNotAllowed
-  let sPtr := ammData + OracleAmmMatcher.AmmOff.slotsBase + mSlot * OracleAmmMatcher.AmmOff.slotStride
-  let feedType   ← loadU8  sPtr OracleAmmMatcher.AmmSlotOff.feedType
-  let flags      ← loadU8  sPtr OracleAmmMatcher.AmmSlotOff.flags
-  let maxFeedAge ← loadU64 sPtr OracleAmmMatcher.AmmSlotOff.maxFeedAge
-  let maxConfBps ← loadU64 sPtr OracleAmmMatcher.AmmSlotOff.maxConfBps
-  SolanaM.require (feedType != OracleAdapter.FEED_CUSTOM) VErr.matcherNotAllowed
-  let (feedP, feedC) ← OracleAdapter.parseOracleFeed feedAcc
-    (sPtr + OracleAmmMatcher.AmmSlotOff.feedAccount)
-    (sPtr + OracleAmmMatcher.AmmSlotOff.feedOwner)
-    (sPtr + OracleAmmMatcher.AmmSlotOff.feedId)
-    feedType ((flags &&& 1) != 0) false maxFeedAge curSlot curTs
-  let maxC ← mulDiv64 feedP maxConfBps BPS_DEN
-  SolanaM.require (feedC <= maxC) OracleAdapter.OErr.feedWideConf
-  let markP     ← loadU64 mData MktOff.markPrice
-  let liqFeeBps ← loadU64 mData MktOff.liqFeeBps
-  let gap       := if feedP >= markP then feedP - markP else markP - feedP
-  let maxGap    ← mulDiv64 markP (liqFeeBps >>> 1) BPS_DEN
-  SolanaM.require (gap <= maxGap) VErr.spotDiverged
+  -- Live-spot EV+ guard via `ammCtx`'s pinned `OracleAdapter` feed slot (same-slot mark + `gap <= maxGap`):
+  let gap ← pvTakeoverSpotGap ammData mData feedAcc mid
 
   let reqQty ← loadU64 ix.ptr 1
   let bump   ← loadU8 vData PvOff.pdaBump
   let preFee ← loadU64 (AccountView.dataPtr vaultFeeTok) 64
+  -- Grok R22: Core Op 12 pays `min(maxFee, victim.availCap)`, so measure the REALIZED fee and victim raw delta.
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr victimPfl) (AccountView.keyPtr percProg)) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen victimPfl) == PflOff.size) Err.invalidAccountData
+  let victimData := AccountView.dataPtr victimPfl
+  let preRaw ← pvLegRawByMid victimData mid 0
 
   let accs9 ← stackAlloc 72
   storeU64 accs9 0  dex
@@ -1182,7 +1343,7 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
   cpiTakeoverLiquidateSigned percProg accs9 reqQty (AccountView.keyPtr vault) bump trailStart nTrail
 
   -- Immediately sweep 100% of keeper liquidation fee into `vaultPfl.capital` for vault depositors!
-  let postFee ← loadU64 (AccountView.dataPtr vaultFeeTok) 64
+  let postFee ← pvCheckTakeoverFee vaultFeeTok victimData mid gap preFee preRaw
   if postFee > preFee then
     let gained := postFee - preFee
     let accs7 ← stackAlloc 56
@@ -1195,12 +1356,89 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
     storeU64 accs7 48 tokProg
     cpiVaultTransfer7 percProg accs7 IxOp.depositCollateral gained (AccountView.keyPtr vault) bump 1
 
+  -- Takeover counters (only when the caller passed `vault` writable; read-only callers keep working unchanged).
+  if (← AccountView.isWritable vault) then
+    let gained := if postFee > preFee then postFee - preFee else 0
+    storeU64 vData PvOff.totalTakeoverCount (satAdd64 (← loadU64 vData PvOff.totalTakeoverCount) 1)
+    storeU64 vData PvOff.totalTakeoverFees (satAdd64 (← loadU64 vData PvOff.totalTakeoverFees) gained)
+
   -- Post-takeover `≤ 20%` IM cap (`totalIm * 5 <= capital + totalLockedMm` <-> `totalIm <= equity / 5`, overflow-free!):
   let postCap  ← loadU64 fData PflOff.capital
   let postLock ← loadU64 fData PflOff.totalLockedMm
   let postIm   ← loadU64 fData PflOff.totalIm
   let postEq   ← checkedAdd64 postCap postLock
   SolanaM.require (postIm <= postEq / 5) VErr.imCapExceeded
+
+/-- Op 5 (`RequestWithdrawVault`): queue `reqShares` for withdrawal after the vault's pre-set
+    `withdrawDelaySlots`. Shares are NOT burned (the LP stays at risk), but stop earning reward slots,
+    `withdrawRequestSlot` freezes the risk-reward window, and `exitCapPayout` snapshots realized equity.
+    Accounts (5+): `0. vault (R)`, `1. receipt (W)`, `2. owner (S)`, `3. vaultPfl (R)`, `4. percProg (R)`,
+    followed by trailing readonly `Market` accounts for open legs. Ix data (`>= 9` B): `[5, reqShares:u64]`. -/
+def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
+  let (n, vault, ix, progId) ← parseIxOnly input
+  SolanaM.require (n >= 5 && ix.len >= 9) Err.invalidInstructionData
+  let receipt  ← AccountView.nextCursor vault
+  let owner    ← AccountView.nextCursor receipt
+  let vaultPfl ← AccountView.nextCursor owner
+  let percProg ← AccountView.nextCursor vaultPfl
+  requireNonDup vault; requireNonDup receipt; requireNonDup owner
+  requireNonDup vaultPfl; requireNonDup percProg
+  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
+  checkPvVault vault progId
+  let vData := AccountView.dataPtr vault
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (vData + PvOff.percProg)) VErr.progMismatch
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen receipt) == PvRecOff.size) Err.invalidAccountData
+  let rData := AccountView.dataPtr receipt
+  SolanaM.require ((← loadU32 rData PvRecOff.magic) == MAGIC_PVREC) PErr.invalidMagic
+  SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
+  SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
+
+  let reqShares ← loadU64 ix.ptr 1
+  let curSh ← loadU64 rData PvRecOff.shares
+  let totSh ← loadU64 vData PvOff.totalShares
+  SolanaM.require (reqShares > 0 && reqShares <= curSh && curSh <= totSh &&
+                   totSh - reqShares >= DEAD_PV_SHARES) PErr.insufficientFunds
+  SolanaM.require ((← loadU64 rData PvRecOff.pendingWithdrawShares) == 0) VErr.withdrawAlreadyPending
+
+  let curSlot ← getClockSlot
+  let delay ← loadU64 vData PvOff.withdrawDelaySlots
+  let unlockSlot ← checkedAdd64 curSlot delay
+  let nMkts := n - 5
+  let mktStart ← if nMkts > 0 then AccountView.nextCursor percProg else pure 0
+  let mCtx ← stackAlloc 24
+  storeU64 mCtx 0  mktStart
+  storeU64 mCtx 8  (AccountView.keyPtr percProg)
+  storeU64 mCtx 16 nMkts
+  let (totCap, _) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot
+  let capPayout ← if totCap == 0 then pure 0 else mulDiv64 reqShares totCap totSh
+  accruePvReceipt rData curSlot
+  storeU64 rData PvRecOff.pendingWithdrawShares reqShares
+  storeU64 rData PvRecOff.withdrawRequestSlot curSlot
+  storeU64 rData PvRecOff.withdrawUnlockSlot unlockSlot
+  storeU64 rData PvRecOff.exitCapPayout capPayout
+
+/-- Op 6 (`CancelWithdrawVault`): clear a queued withdrawal and reset the receipt's LATEST `startSlot`.
+    Accounts (3): `0. vault (R)`, `1. receipt (W)`, `2. owner (S)`. Ix data (`>= 1` B): `[6]`. -/
+def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
+  let (vault, receipt, owner, _, progId) ← parseStrict3 input PErr.aliasedAccounts
+  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
+  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+  checkPvVault vault progId
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen receipt) == PvRecOff.size) Err.invalidAccountData
+  let rData := AccountView.dataPtr receipt
+  SolanaM.require ((← loadU32 rData PvRecOff.magic) == MAGIC_PVREC) PErr.invalidMagic
+  SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
+  SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
+  let curSlot ← getClockSlot
+  accruePvReceipt rData curSlot
+  storeU64 rData PvRecOff.pendingWithdrawShares 0
+  storeU64 rData PvRecOff.withdrawRequestSlot 0
+  storeU64 rData PvRecOff.withdrawUnlockSlot 0
+  storeU64 rData PvRecOff.exitCapPayout 0
+  storeU64 rData PvRecOff.startSlot curSlot
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
@@ -1211,6 +1449,8 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 2 then handleDepositVault input
   else if op == 3 then handleWithdrawVault input
   else if op == 4 then handleVaultTakeoverLiquidate input
+  else if op == 5 then handleRequestWithdrawVault input
+  else if op == 6 then handleCancelWithdrawVault input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

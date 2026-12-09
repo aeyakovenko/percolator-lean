@@ -386,17 +386,19 @@ private theorem amm_trailing_stores_readback (d execPrice fillQty reqSeq : UInt6
       SvmState.readU64_writeU64_same]
   · exact SvmState.readU64_writeU64_same ..
 
-private theorem amm_jp_readback {c c2 : Prop} [Decidable c] [Decidable c2] {A B C D E F G : SolanaM Unit}
+private theorem amm_jp_readback {c c2 : Prop} [Decidable c] [Decidable c2] {P A B C D E F G : SolanaM Unit}
     (d execPrice fillQty reqSeq : UInt64) (s0 s' : SvmState) (hdNW : d.toNat + 32 ≤ 2 ^ 64)
     (h : (let tail : SolanaM Unit := do
             storeU64 d AmmOff.quotesBase execPrice; storeU64 d (AmmOff.quotesBase + 8) fillQty
             storeU32 d AmmOff.magic MAGIC_MRET; storeU32 d AmmOff.status 0; storeU64 d AmmOff.seq reqSeq
           SolanaM.require (execPrice > 0 && execPrice <= MAX_PRICE) PErr.invalidParams >>= fun _ =>
+          P >>= fun _ =>
           if c then (A >>= fun _ => B >>= fun _ => C >>= fun _ => D >>= fun _ => E >>= fun _ => F >>= fun _ => tail)
           else if c2 then (G >>= fun _ => tail) else tail) s0 = .ok () s') :
     s'.readU64 (d + AmmOff.quotesBase) = execPrice ∧ s'.readU64 (d + (AmmOff.quotesBase + 8)) = fillQty ∧
     0 < execPrice.toNat ∧ execPrice.toNat ≤ MAX_PRICE.toNat := by
   obtain ⟨hPB, h⟩ := SvmPeel.bind_require_ok h; simp only [Bool.and_eq_true, decide_eq_true_eq] at hPB
+  skipStep h
   by_cases hc : c <;> simp only [hc, ↓reduceIte] at h
   · iterate 6 skipStep h
     have ⟨h1, h2⟩ := amm_trailing_stores_readback d execPrice fillQty reqSeq _ s' hdNW h; exact ⟨h1, h2, hPB.1, hPB.2⟩
@@ -553,6 +555,7 @@ private theorem ammQuoteFacts
     obtain ⟨price, _, h⟩ := rI (rB fun _ _ h => rT (rI (rB fun _ _ => rS) (rB fun _ _ => rS) h)
       fun _ _ => rI rS (rB fun _ _ => rS))
       (fun h => rT (rI (rB fun _ _ => rS) (rB fun _ _ => rS) h) fun _ _ => rI rS (rB fun _ _ => rS)) h
+    skipStep h
     have ⟨hp, hq, hpos, hmax⟩ := amm_jp_readback d price _ seq _ _ hSpan h
     refine ⟨hp ▸ hpos, hp ▸ hmax, hDeltaNat, fun _ => ?_, fun hF => by rw [hRed] at hF; cases hF⟩
     rw [hq, ← hRaw]; refine ⟨?_, by simpa [raw, inv, maxFill, leg] using lt_iff_toNat.mp hqPos⟩
@@ -564,6 +567,7 @@ private theorem ammQuoteFacts
     have hFalse : reducing = false := Bool.eq_false_iff.mpr hRed
     have hz := hFalse; simp only [reducing, side, inv, leg, buying] at hz
     simp only [hz, Bool.false_eq_true, ↓reduceIte, Bool.false_and] at h
+    skipStep h
     replace h := SvmPeel.bind_loadU8_ok h; obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
     skipStep h; obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h; replace h := SvmPeel.bind_loadU64_ok h
     obtain ⟨_, _, h⟩ := rI (rB fun _ _ => rB fun _ _ => rS) (rH (x := ())) h; (iterate 5 skipStep h)
@@ -578,7 +582,7 @@ private theorem ammQuoteFacts
       obtain ⟨hConfPad, h⟩ := SvmPeel.bind_require_ok h; svm_norm_guard hConfPad
       step h with edge _ _; obtain ⟨hPositive, h⟩ := SvmPeel.bind_require_ok h; svm_norm_guard hPositive
       obtain ⟨hFloor, h⟩ := peel_if_req_jp h; obtain ⟨price, _, hP, h'⟩ := (bind_ok_iff ..).mp h
-      obtain ⟨hPrice, rfl⟩ := (pure_ok_iff ..).mp hP
+      obtain ⟨hPrice, rfl⟩ := (pure_ok_iff ..).mp hP; skipStep h'
       have ⟨hp, hq, hpos, hmax⟩ := amm_jp_readback d price _ seq _ _ hSpan h'
       have hPN : price.toNat = (((if mark < feedPrice then mark else feedPrice) - confPad) - edge).toNat :=
         congrArg UInt64.toNat hPrice
@@ -595,7 +599,7 @@ private theorem ammQuoteFacts
     · as_aux_lemma =>
       simp only [hb', ↓reduceIte] at h
       step h with ref _ hRef; skipStep h; step h with ask _ hAsk; obtain ⟨hCeil, h⟩ := peel_if_req_jp h
-      obtain ⟨price, _, hP, h'⟩ := (bind_ok_iff ..).mp h; obtain ⟨hPrice, rfl⟩ := (pure_ok_iff ..).mp hP
+      obtain ⟨price, _, hP, h'⟩ := (bind_ok_iff ..).mp h; obtain ⟨hPrice, rfl⟩ := (pure_ok_iff ..).mp hP; skipStep h'
       have ⟨hp, hq, hpos, hmax⟩ := amm_jp_readback d price _ seq _ _ hSpan h'
       have hPN : price.toNat = ask.toNat := congrArg UInt64.toNat hPrice
       refine ⟨hp ▸ hpos, hp ▸ hmax, hDeltaNat, (fun hT => by rw [hFalse] at hT; cases hT), fun _ => ?_⟩
@@ -650,13 +654,19 @@ end Amm
 section Vault
 open PercolatorVault LeanSVM.CPI
 
+private theorem pvOptIxPure (ix : LeanSVM.ByteSlice) (minLen off : UInt64) :
+    PureM (OracleAmmMatcher.ammOptIxU64 ix minLen off) := by
+  unfold OracleAmmMatcher.ammOptIxU64
+  exact PureM.ite _ (fun _ => PureM.loadU64 _ _) (fun _ => PureM.pure _)
+
 theorem percolatorVault_init_pins_authorities {input : Ptr} {s t : SvmState}
     (h : handleInitVault input s = .ok () t) :
     ∃ (vault payer dex pfl auth fee perc matcher : AccountView) (ix : LeanSVM.ByteSlice)
-      (prog : Ptr) (zeroed written beforeCpi : SvmState),
+      (prog : Ptr) (delay : UInt64) (zeroed written beforeCpi : SvmState),
       parseStrict8 input PErr.aliasedAccounts s =
         .ok (vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog) s ∧
       let d := vault.dataPtr; let bump := s.readU8 (ix.ptr + 1); let count := s.readU8 (ix.ptr + 2)
+      OracleAmmMatcher.ammOptIxU64 ix (28 + count.toUInt64 * 8 + 8) (28 + count.toUInt64 * 8) s = .ok delay s ∧
       zeroWords d 0 (PvOff.size >>> 3) s = .ok () zeroed ∧
       (d.toNat + PvOff.size.toNat < 2 ^ 64 →
         ∀ x : UInt64, d.toNat + PvOff.totalShares.toNat ≤ x.toNat →
@@ -668,21 +678,26 @@ theorem percolatorVault_init_pins_authorities {input : Ptr} {s t : SvmState}
         pubkeyCopy (d + PvOff.allowedMatcherProg) matcher.keyPtr
         storeU64 d PvOff.lockupSlots (s.readU64 (ix.ptr + 4))
         storeU64 d PvOff.depositCap (s.readU64 (ix.ptr + 12))
-        storeU64 d PvOff.minDeposit (s.readU64 (ix.ptr + 20))) zeroed = .ok () written ∧
+        storeU64 d PvOff.minDeposit (s.readU64 (ix.ptr + 20))
+        storeU64 d PvOff.withdrawDelaySlots delay) zeroed = .ok () written ∧
       copyPvMarketsLoop (d + PvOff.allowedMarkets) (ix.ptr + 28) 0 count.toUInt64 written = .ok () beforeCpi ∧
       cpiInitPvPortfolio perc dex pfl auth vault.keyPtr bump beforeCpi = .ok () t := by
   unfold handleInitVault at h
   obtain ⟨⟨vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog⟩, hp, h⟩ := bind_pureM_ok h; pks h
+  obtain ⟨delay, hDelay, h⟩ := (do_bind_pure_ok_iff (pvOptIxPure _ _ _) ..).mp h; pks h
   step h with checked zeroed hZero; cases checked
   step h with a z₁ h₁; step h with b z₂ h₂; step h with c z₃ h₃; step h with e z₄ h₄
   step h with f z₅ h₅; step h with g z₆ h₆; step h with j z₇ h₇; step h with k z₈ h₈
-  step h with l z₉ h₉; step h with m z₁₀ h₁₀; step h with n written h₁₁; step h with u beforeCpi hMarkets
-  refine ⟨vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog, zeroed, written, beforeCpi, hp, hZero, ?_,
+  step h with l z₉ h₉; step h with m z₁₀ h₁₀; step h with m' z₁₁ h₁₁'
+  step h with n written h₁₁; step h with u beforeCpi hMarkets
+  refine ⟨vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog, delay, zeroed, written, beforeCpi,
+    hp, hDelay, hZero, ?_,
     by cases n; simp only [bind_ok_iff]; exact ⟨a, z₁, h₁, b, z₂, h₂, c, z₃, h₃, e, z₄, h₄, f, z₅, h₅,
-      g, z₆, h₆, j, z₇, h₇, k, z₈, h₈, l, z₉, h₉, m, z₁₀, h₁₀, h₁₁⟩, by cases u; exact hMarkets, h⟩
+      g, z₆, h₆, j, z₇, h₇, k, z₈, h₈, l, z₉, h₉, m, z₁₀, h₁₀, m', z₁₁, h₁₁', h₁₁⟩,
+    by cases u; exact hMarkets, h⟩
   intro span x hl hh
-  have hsize : PvOff.size.toNat = 264 := rfl; have hsh : PvOff.totalShares.toNat = 152 := rfl
-  have hn : (PvOff.size >>> 3).toNat = 33 := rfl; have hzero : (0 : UInt64).toNat = 0 := rfl
+  have hsize : PvOff.size.toNat = 296 := rfl; have hsh : PvOff.totalShares.toNat = 152 := rfl
+  have hn : (PvOff.size >>> 3).toNat = 37 := rfl; have hzero : (0 : UInt64).toNat = 0 := rfl
   exact (zeroWords_exact _ _ _ _ _ (by omega) hZero).2.1 x (by omega) (by omega)
 
 private theorem freshReceiptJoin {α : Type} {magic : UInt32} {receipt : AccountView}
@@ -720,6 +735,7 @@ private theorem depositChecks {input : Ptr} {s t : SvmState}
   obtain ⟨⟨n, vault, ix, prog⟩, hp, h⟩ := bind_pureM_ok h; pk h
   obtain ⟨receipt, hReceipt, h⟩ := bind_pureM_ok h; pks h
   obtain ⟨hSig, _, _, h⟩ := freshReceiptJoin h (fun h => by (iterate 5 pk h); exact ⟨(), _, h⟩)
+  obtain ⟨_, _, h⟩ := (do_bind_pure_ok_iff (pvOptIxPure _ _ _) ..).mp h
   step h with slot _ _; obtain ⟨_, _, h⟩ := rI rS rS h; step h with mCtx _ _; (iterate 3 skipStep h)
   obtain ⟨⟨cap, nav⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h; pk h
   have hCapEq : nav = cap := hg; rw [hCapEq] at hNav
@@ -738,12 +754,13 @@ def WithdrawChecks (input : Ptr) (s : SvmState) : Prop :=
     ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr),
       parseIxOnly input s = .ok (n, vault, ix, prog) s ∧
       ∃ (pfl percProg : AccountView) (mCtx : Ptr) (slot cap nav : UInt64)
-          (navIn navOut afterPayout afterBurn : SvmState) (payout : UInt64),
+          (navIn navOut afterBurn : SvmState) (payout : UInt64),
         loadFreshPvNav vault.dataPtr pfl percProg mCtx slot navIn = .ok (cap, nav) navOut ∧
         let burn := navOut.readU64 (ix.ptr + 1); let shares := navOut.readU64 (vault.dataPtr + PvOff.totalShares)
         0 < burn ∧ burn ≤ shares ∧ DEAD_PV_SHARES ≤ shares - burn ∧
-        ((cap = 0 ∧ payout = 0) ∨ (cap ≠ 0 ∧ mulDiv64 burn cap shares navOut = .ok payout afterPayout)) ∧
-        storeU64 vault.dataPtr PvOff.totalShares (shares - burn) afterPayout = .ok () afterBurn ∧
+        ((cap = 0 ∧ payout = 0) ∨
+          (cap ≠ 0 ∧ ∃ afterPayout, mulDiv64 burn cap shares navOut = .ok payout afterPayout)) ∧
+        (∃ afterPre, storeU64 vault.dataPtr PvOff.totalShares (shares - burn) afterPre = .ok () afterBurn) ∧
         (8 ≤ navOut.stackSp.toNat →
           payout.toNat = pvWithdrawPayoutNat burn.toNat shares.toNat cap.toNat ∧ payout.toNat ≤ cap.toNat)
 
@@ -755,12 +772,14 @@ private theorem withdrawChecks {input : Ptr} {s t : SvmState}
   (iterate 3 replace h := SvmPeel.bind_loadU64_ok h)
   obtain ⟨hb, h⟩ := SvmPeel.bind_require_ok h; svm_norm_guard hb
   obtain ⟨payout, afterPayout, hPayout, h⟩ := payoutJoin h
+  (iterate 3 skipStep h)
   obtain ⟨⟨⟩, afterBurn, hBurn, _⟩ := (bind_ok_iff ..).mp h
   have hBurnTotal :
       (navOut.readU64 (ix.ptr + 1)).toNat ≤ (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat :=
     Nat.le_trans (le_iff_toNat.mp hb.1.1.2) (le_iff_toNat.mp hb.1.2)
-  refine ⟨n, vault, ix, prog, hp, _, _, mCtx, slot, cap, nav, _, navOut, afterPayout, afterBurn, payout, hNav,
-    hb.1.1.1, le_iff_toNat.mpr hBurnTotal, hb.2, hPayout, hBurn, fun room => ?_⟩
+  refine ⟨n, vault, ix, prog, hp, _, _, mCtx, slot, cap, nav, _, navOut, afterBurn, payout, hNav,
+    hb.1.1.1, le_iff_toNat.mpr hBurnTotal, hb.2,
+    hPayout.imp id (fun ⟨hc, hd⟩ => ⟨hc, _, hd⟩), ⟨_, hBurn⟩, fun room => ?_⟩
   have he : payout.toNat = pvWithdrawPayoutNat (navOut.readU64 (ix.ptr + 1)).toNat
       (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat cap.toNat := by
     rcases hPayout with ⟨hc, hp0⟩ | ⟨_, hDiv⟩

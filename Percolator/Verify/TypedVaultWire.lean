@@ -9,6 +9,11 @@ open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.TypedVaultSpecs
 open Percolator.Verify.TypedCommitAndSplBridge
 open LeanSVM.Verify.AgaveAuto
+
+section Commit
+
+variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
+  {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {sPost : SvmState}
 private theorem not_isMktAcct_of_size_ne {p : Pubkey} {a : ChainAcct} (h : a.data.size ≠ Market.size.toNat) : ¬
     IsMktAcct p a := fun hm => h hm.2.1
 private theorem not_isPflAcct_of_size_ne {p : Pubkey} {a : ChainAcct} (h : a.data.size ≠
@@ -43,8 +48,7 @@ theorem DirtyOK.sized {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post
 /-! ## 3. The generic vault-handler `StepFacts` core -/
 /-- **Core**: a handler that rewrites only the keys in `DirtyKeys` (each with a `DirtyOK` certificate), leaves every
     other key's owner / data intact, and whose DEX + vault post-state is described by `hDV` satisfies `StepFacts`. -/
-theorem stepFacts_core {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey}
-    {sPost : SvmState} (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop) (hOth : ∀ k a, ¬ DirtyKeys k → c.accts k = some a
+theorem stepFacts_core (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop) (hOth : ∀ k a, ¬ DirtyKeys k → c.accts k = some a
     → ∃ a', (commitTx c metas signers sPost).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data) (hOthN : ∀ k,
     ¬ DirtyKeys k → c.accts k = none → ∀ a', (commitTx c metas signers sPost).accts k = some a' → a'.owner =
     Pubkey.zero ∧ a'.data.size = 0) (hDirty : ∀ k, DirtyKeys k → DirtyOK w c (commitTx c metas signers sPost) k) (hDV
@@ -131,19 +135,18 @@ private abbrev VaultLedger (w : TypedWorld) (o : LiveOp) (c post : AccountDb) :=
 
 /-- `StepFacts` of a vault transfer that rewrites the DEX (slot 0), one record (slot 1) and two token accounts,
     reduced to its DEX + vault post-state obligation. -/
-private theorem stepFacts_xfer {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas : List TxAccMeta} {signers : List
-    Pubkey} {ix : ByteArray} {sPost : SvmState} (hInv : w.Inv c) {α : Type} {codec : TypedStructCodec α} {stSz :
+private theorem stepFacts_xfer (hInv : w.Inv c) {α : Type} {codec : TypedStructCodec α} {stSz :
     UInt64} {stMagic : UInt32} {b : TxSlotBundle c metas signers ix w.progId 7} {src dst mint : Fin 7} {amount :
     UInt64} {du : Dex → Dex} {au : α → α} (Pre : PreGen codec b stSz stMagic) (P : PostGen codec b src dst mint amount
     du au sPost) (hSt : DirtyOK w c (commitTx c metas signers sPost) (b.key 1))
     (hDV : VaultLedger w o c (commitTx c metas signers sPost)) :
     StepFacts w (.live o) c (commitTx c metas signers sPost) := by
   refine stepFacts_core hInv (fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key src ∨ k = b.key dst)
-    (fun k a hk => P.others k a (fun h => hk (.inl h)) (fun h => hk (.inr (.inl h)))
-      (fun h => hk (.inr (.inr (.inl h)))) (fun h => hk (.inr (.inr (.inr h)))))
-    (fun k hk => P.othersNone k (fun h => hk (.inl h)) (fun h => hk (.inr (.inl h)))
-      (fun h => hk (.inr (.inr (.inl h)))) (fun h => hk (.inr (.inr (.inr h)))))
-    ?_ hDV
+    (fun k a clean => ?_) (fun k clean => ?_) ?_ hDV
+  · simp only [not_or] at clean
+    exact P.others k a clean.1 clean.2.1 clean.2.2.1 clean.2.2.2
+  · simp only [not_or] at clean
+    exact P.othersNone k clean.1 clean.2.1 clean.2.2.1 clean.2.2.2
   rintro k (rfl | rfl | rfl | rfl)
   · obtain ⟨_, hdc, -, hdsz, -⟩ := P.dexCommit
     have hdx : (b.acct 0).data.size ≠ Market.size.toNat := Pre.dexSize ▸ by decide
@@ -155,8 +158,7 @@ private theorem stepFacts_xfer {w : TypedWorld} {o : LiveOp} {c : AccountDb} {me
   · obtain ⟨_, hsc, hso, hssz, -, -, -, -, -, -, hsmg⟩ := P.dstCommit
     exact dirtyOK_token (tok_present b P.dstSize) hsc P.dstSize hssz hso hsmg
 /-- The record and token slots of a vault transfer are never the DEX or the vault (sizes differ). -/
-private theorem xfer_ne {w : TypedWorld} {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix :
-    ByteArray} {sPost : SvmState} {α : Type} {codec : TypedStructCodec α} {stSz : UInt64} {stMagic : UInt32} {b :
+private theorem xfer_ne {α : Type} {codec : TypedStructCodec α} {stSz : UInt64} {stMagic : UInt32} {b :
     TxSlotBundle c metas signers ix w.progId 7} {src dst mint : Fin 7} {amount : UInt64} {du : Dex → Dex} {au : α → α}
     (Pre : PreGen codec b stSz stMagic) (P : PostGen codec b src dst mint amount du au sPost) (hSz1 : stSz.toNat ≠
     Dex.size.toNat ∧ stSz.toNat ≠ 165) {dA vA : ChainAcct} (hD : c.accts w.dexKey = some dA) (hV : c.accts w.vaultKey
@@ -186,8 +188,7 @@ private theorem dex_updated {w : TypedWorld} {c : AccountDb} {metas : List TxAcc
     by simpa only [dexOf, readback] using magic.trans isDex.2.2⟩, readback, preserved⟩
 
 /-- A clean DEX slot: `w.dexKey` keeps its account, so every DEX field is unchanged. -/
-private theorem dex_kept {w : TypedWorld} {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix :
-    ByteArray} {sPost : SvmState} {α : Type} {codec : TypedStructCodec α} {b : TxSlotBundle c metas signers ix
+private theorem dex_kept {α : Type} {codec : TypedStructCodec α} {b : TxSlotBundle c metas signers ix
     w.progId 7} {src dst mint : Fin 7} {amount : UInt64} {du : Dex → Dex} {au : α → α} (P : PostGen codec b src dst
     mint amount du au sPost) {dA : ChainAcct} (hD : c.accts w.dexKey = some dA) (hDl : IsDexAcct w.progId dA) (h0 :
     b.key 0 ≠ w.dexKey) (h1 : b.key 1 ≠ w.dexKey) (hs : b.key src ≠ w.dexKey) (hd : b.key dst ≠ w.dexKey) : ∃ d',
@@ -216,10 +217,27 @@ theorem dirtyOK_market {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre pos
   fret _ h hr := by
     cases hPre.symm.trans h
     exact absurd hr (not_isRetiredAcct_of_magic hIs.2.2)
+private theorem vault_credit {α : Type} {codec : TypedStructCodec α}
+    {b : TxSlotBundle c metas signers ix w.progId 7} {src dst mint : Fin 7}
+    {amount : UInt64} {du : Dex → Dex} {au : α → α} (P : PostGen codec b src dst mint amount du au sPost)
+    {v : ChainAcct} (lookup : c.accts w.vaultKey = some v) (init : v.isInitSplTokenV1)
+    (cleanD : b.key 0 ≠ w.vaultKey) (cleanS : b.key 1 ≠ w.vaultKey) (cleanSrc : b.key src ≠ w.vaultKey) :
+    ∃ v', (commitTx c metas signers sPost).accts w.vaultKey = some v' ∧ v'.isInitSplTokenV1 ∧
+      v'.splMint = v.splMint ∧ v'.splOwner = v.splOwner ∧ v'.splDelegateOpt = v.splDelegateOpt ∧
+      v'.splAmount.toNat = v.splAmount.toNat + if b.key dst = w.vaultKey then amount.toNat else 0 := by
+  classical
+  by_cases dest : b.key dst = w.vaultKey
+  · obtain rfl : b.acct dst = v := same_acct (tok_present b P.dstSize) dest lookup
+    obtain ⟨v', hv', owner, size, mint, auth, state, delegate, bound, balance, -⟩ := P.dstCommit
+    exact ⟨v', dest ▸ hv', ⟨owner.trans P.dstOwner, size, state⟩, mint.trans P.dstMintPre.symm,
+      auth, delegate, by rw [balance, UInt64.toNat_add, Nat.mod_eq_of_lt bound, ite_eq_left dest]⟩
+  · obtain ⟨v', hv', owner, data⟩ := P.others _ _ cleanD.symm cleanS.symm cleanSrc.symm (Ne.symm dest) lookup
+    obtain ⟨token, mint, auth, delegate, balance⟩ := spl_eq_of_data_eq owner data
+    exact ⟨v', hv', token.mpr init, mint, auth, delegate, by rw [balance, ite_eq_right dest, Nat.add_zero]⟩
+
 /-- **Deposit wrapper**: a handler that moves tokens from a user account (slot 3, user-signed) into the vault (slot
     5) and rewrites the DEX account (slot 0) and one state account (slot 1). -/
-theorem stepFacts_deposit {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas : List TxAccMeta} {signers : List
-    Pubkey} {ix : ByteArray} {sPost : SvmState} (hInv : w.Inv c) (hSig : ExtendedSignerOk w.isOffCurve
+theorem stepFacts_deposit (hInv : w.Inv c) (hSig : ExtendedSignerOk w.isOffCurve
     w.allowedSigners w.allowedInboundPdas signers) {α : Type} {codec : TypedStructCodec α} {stSz : UInt64} {stMagic :
     UInt32} (b : TxSlotBundle c metas signers ix w.progId 7) {amount : UInt64} {du : Dex → Dex} {au : α → α} (Auth :
     Authorization b vaultSlots) (hAuthFact : (b.acct 3).splOwner = b.key 2 ∨ (b.acct 3).splDelegateOpt = 1) (Pre :
@@ -228,7 +246,6 @@ theorem stepFacts_deposit {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas :
     (hSz1 : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165) (hSt : DirtyOK w c (commitTx c metas signers sPost) (b.key
     1)) : StepFacts w (.live o) c (commitTx c metas signers sPost) := by
   have hP3 := tok_present b P.srcSize
-  have hP5 := tok_present b P.dstSize
   have hVa : b.key 5 = (dexOf (b.acct 0)).vaultPda := Auth.vault.trans (congrArg Dex.vaultPda Pre.dexRead.symm)
   refine stepFacts_xfer hInv Pre P hSt ?_
   intro dA vA hD hV hDl hVk hBk hVi hMint hOwn hDel hBack
@@ -239,35 +256,24 @@ theorem stepFacts_deposit {w : TypedWorld} {o : LiveOp} {c : AccountDb} {metas :
     rcases hAuthFact with ho | hd
     · exact w.vaultKey_not_mem_signers hSig (hOwn.symm.trans ho ▸ Auth.signer)
     · exact absurd (hDel.symm.trans hd) (by decide)
-  by_cases hk5 : b.key 5 = w.vaultKey
-  · obtain rfl : b.acct 5 = vA := same_acct hP5 hk5 hV
-    obtain ⟨v', hvc, hvo, hvsz, hvm, hvow, hvst, hvdel, hnov, hvamt, -⟩ := P.dstCommit
-    have hAmt : v'.splAmount.toNat = (b.acct 5).splAmount.toNat + amount.toNat := by
-      rw [hvamt, UInt64.toNat_add, Nat.mod_eq_of_lt hnov]
-    have vInit : v'.isInitSplTokenV1 := ⟨hvo.trans P.dstOwner, hvsz, hvst⟩
-    have vMint : v'.splMint = (dexOf dA).quoteMint := hvm.trans (P.dstMintPre.symm.trans hMint)
-    by_cases hk0 : b.key 0 = w.dexKey
-    · obtain rfl : b.acct 0 = dA := same_acct Pre.dexPresent hk0 hD
-      obtain ⟨hVb, hMg, hVp, hQm⟩ := hDu (dexOf (b.acct 0))
-      obtain ⟨d', hdc, hIs, hdex, hC⟩ := dex_updated P hDl hBk hMg
-      have hVn : (dexOf d').vaultBalance.toNat = (dexOf (b.acct 0)).vaultBalance.toNat + amount.toNat := by
-        rw [hdex, hVb, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-      exact ⟨d', v', hk0 ▸ hdc, hIs,
-        by rwa [hdex, hVp], hC, by rw [hdex, hQm], hk5 ▸ hvc, vInit, by rwa [hdex, hQm],
-        hvow.trans hOwn, hvdel.trans hDel, by omega, by omega, fun _ => by omega⟩
-    · obtain ⟨d', hdc, hIs, hdex⟩ := dex_kept P hD hDl hk0 ne1D ne3D ne5D
-      have hX : (dexOf d').vaultBalance.toNat = (dexOf dA).vaultBalance.toNat := by rw [hdex]
-      exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], by rw [hdex], hk5 ▸ hvc, vInit,
-        by rwa [hdex], hvow.trans hOwn, hvdel.trans hDel, by omega, by omega, fun _ => by omega⟩
-  · obtain ⟨v', hvc, hvo, hvd⟩ := P.others w.vaultKey vA ne0V.symm ne1V.symm hk3.symm (Ne.symm hk5) hV
-    have hk0 : b.key 0 ≠ w.dexKey := fun h => hk5 (hVa.trans
-      ((congrArg (fun a => (dexOf a).vaultPda) (same_acct Pre.dexPresent h hD)).trans hVk))
-    obtain ⟨d', hdc, hIs, hdex⟩ := dex_kept P hD hDl hk0 ne1D ne3D ne5D
-    obtain ⟨hI, hM, hO, hDg, hA⟩ := spl_eq_of_data_eq hvo hvd
-    have hX : (dexOf d').vaultBalance.toNat = (dexOf dA).vaultBalance.toNat := by rw [hdex]
-    have hY : v'.splAmount.toNat = vA.splAmount.toNat := by rw [hA]
-    exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], by rw [hdex], hvc, hI.mpr hVi,
-      by rwa [hdex, hM], hO.trans hOwn, hDg.trans hDel, by omega, by omega, fun _ => by omega⟩
+  obtain ⟨v', hv', vInit, vMint, vOwner, vDelegate, vBalance⟩ := vault_credit P hV hVi ne0V ne1V hk3
+  by_cases hk0 : b.key 0 = w.dexKey
+  · obtain rfl : b.acct 0 = dA := same_acct Pre.dexPresent hk0 hD
+    have hk5 := hVa.trans hVk
+    rw [ite_eq_left hk5] at vBalance
+    have bound := v'.splAmount.toNat_lt
+    rw [vBalance] at bound
+    obtain ⟨hVb, hMg, hVp, hQm⟩ := hDu (dexOf (b.acct 0))
+    obtain ⟨d', hdc, hIs, hdex, hC⟩ := dex_updated P hDl hBk hMg
+    have balance : (dexOf d').vaultBalance.toNat = (dexOf (b.acct 0)).vaultBalance.toNat + amount.toNat := by
+      rw [hdex, hVb, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    exact ⟨d', v', hk0 ▸ hdc, hIs, by rwa [hdex, hVp], hC, by rw [hdex, hQm], hv', vInit,
+      by rw [hdex, hQm, vMint, hMint], vOwner.trans hOwn, vDelegate.trans hDel, by omega, by omega,
+      fun _ => by omega⟩
+  · obtain ⟨d', hdc, hIs, hdex⟩ := dex_kept P hD hDl hk0 ne1D ne3D ne5D
+    have balance := congrArg (fun d : Dex => d.vaultBalance.toNat) hdex
+    exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], congrArg Dex.quoteMint hdex, hv', vInit,
+      by rw [hdex, vMint, hMint], vOwner.trans hOwn, vDelegate.trans hDel, by omega, by omega, fun _ => by omega⟩
 /-! ## 5. Withdraw wrappers (PDA-signed transfer out of the vault) -/
 /-- **Slot-generic withdraw**: the vault slot `sl.vault` is debited (PDA-signed by the DEX's vault seeds) into the
     counterparty slot `sl.counterparty`. The write updates the DEX (slot 0) and one state account (slot 1). -/
@@ -284,7 +290,6 @@ private theorem stepFacts_withdrawGen {w : TypedWorld} {o : LiveOp} (hOut : o.is
     DirtyOK w c (commitTx c metas signers sPost) (b.key 1)) : StepFacts w (.live o) c (commitTx c metas signers sPost)
     := by
   have hPS := tok_present b P.srcSize
-  have hPD := tok_present b P.dstSize
   have hVa : b.key sl.vault = (dexOf (b.acct 0)).vaultPda := Auth.vault.trans (congrArg Dex.vaultPda Pre.dexRead.symm)
   refine stepFacts_xfer hInv Pre P hSt ?_
   intro dA vA hD hV hDl hVk hBk hVi hMint hOwn hDel hBack
@@ -312,22 +317,10 @@ private theorem stepFacts_withdrawGen {w : TypedWorld} {o : LiveOp} (hOut : o.is
   have hk0 : b.key 0 ≠ w.dexKey := fun h => hkS (hVa.trans
     ((congrArg (fun a => (dexOf a).vaultPda) (same_acct Pre.dexPresent h hD)).trans hVk))
   obtain ⟨d', hdc, hIs, hdex⟩ := dex_kept P hD hDl hk0 ne1D neSD neDD
-  have hX : (dexOf d').vaultBalance.toNat = (dexOf dA).vaultBalance.toNat := by rw [hdex]
-  by_cases hkD : b.key sl.counterparty = w.vaultKey
-  · -- the vault is the destination of a foreign withdrawal
-    obtain rfl : b.acct sl.counterparty = vA := same_acct hPD hkD hV
-    obtain ⟨v', hvc, hvo, hvsz, hvm, hvow, hvst, hvdel, hnov, hvamt, -⟩ := P.dstCommit
-    have hAmt : v'.splAmount.toNat = (b.acct sl.counterparty).splAmount.toNat + amount.toNat := by
-      rw [hvamt, UInt64.toNat_add, Nat.mod_eq_of_lt hnov]
-    have vMint : v'.splMint = (dexOf dA).quoteMint := hvm.trans (P.dstMintPre.symm.trans hMint)
-    exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], by rw [hdex], hkD ▸ hvc,
-      ⟨hvo.trans P.dstOwner, hvsz, hvst⟩, by rwa [hdex], hvow.trans hOwn, hvdel.trans hDel,
-      by omega, by omega, fun _ => by omega⟩
-  obtain ⟨v', hvc, hvo, hvd⟩ := P.others w.vaultKey vA ne0V.symm ne1V.symm (Ne.symm hkS) (Ne.symm hkD) hV
-  obtain ⟨hI, hM, hO, hDg, hA⟩ := spl_eq_of_data_eq hvo hvd
-  have hY : v'.splAmount.toNat = vA.splAmount.toNat := by rw [hA]
-  exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], by rw [hdex], hvc, hI.mpr hVi,
-    by rwa [hdex, hM], hO.trans hOwn, hDg.trans hDel, by omega, by omega, fun _ => by omega⟩
+  obtain ⟨v', hv', vInit, vMint, vOwner, vDelegate, vBalance⟩ := vault_credit P hV hVi ne0V ne1V hkS
+  have balance := congrArg (fun d : Dex => d.vaultBalance.toNat) hdex
+  exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], congrArg Dex.quoteMint hdex, hv', vInit,
+    by rw [hdex, vMint, hMint], vOwner.trans hOwn, vDelegate.trans hDel, by omega, by omega, fun _ => by omega⟩
 /-! ## 6. Market-slot dirty certificate from a typed update, and the market-record handlers -/
 /-- Market state slot rewritten by a typed record update `au` that keeps DEX link, authority keys, magic and the
     global market invariant. -/
@@ -343,14 +336,15 @@ theorem dirtyOK_market_upd {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre
   exact dirtyOK_market hPre hPost hO hsz hIs (hm ▸ hAu (mktOf pre)) (hMk k pre hPre hIs)
 /-- The market state slot (slot 1) of a vault transfer whose typed update keeps the DEX link, authority keys, magic
     and the global market invariant is a `DirtyOK` key. -/
-private theorem dirtyOK_mktSlot {w : TypedWorld} {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix
-    : ByteArray} {sPost : SvmState} (hInv : w.Inv c) {b : TxSlotBundle c metas signers ix w.progId 7} {src dst mint :
+private theorem dirtyOK_mktSlot (hInv : w.Inv c) {b : TxSlotBundle c metas signers ix w.progId 7} {src dst mint :
     Fin 7} {amount : UInt64} {du : Dex → Dex} {au : Market → Market} (Pre : PreGen (svm_codec Market) b Market.size
     MAGIC_MARKET) (Post : PostGen (svm_codec Market) b src dst mint amount du au sPost) (hAu : ∀ m, (au m).dex = m.dex
     ∧ mktFrozenFields (au m) = mktFrozenFields m ∧ (au m).magic = m.magic ∧ (MktGlobalInv m → MktGlobalInv (au m))) :
     DirtyOK w c (commitTx c metas signers sPost) (b.key 1) := by
   obtain ⟨_, hac, hao, hasz, har⟩ := Post.stateCommit
   exact dirtyOK_market_upd hInv Pre.stPresent hac hao hasz Pre.stOwner Pre.stSize Pre.stMagic hAu har
+end Commit
+
 /-- **Op 8** (`depositInsurance`): the unconditional wire. -/
 theorem handleDepositInsurance_pres (w : TypedWorld) : HandlerPres w .depositInsurance := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun

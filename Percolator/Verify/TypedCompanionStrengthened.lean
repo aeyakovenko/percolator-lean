@@ -855,6 +855,7 @@ private theorem ammCapsBody
     have hr := red
     dsimp only [reducing, buying, side, inv, leg] at hr
     rw [ite_eq_right hr] at h
+    obtain ⟨_, _, _, h⟩ := step_bind h
     replace h := step_loadU8 h
     obtain ⟨paused, h⟩ := step_require h
     obtain ⟨post, capState, hPost, h⟩ := step_bind h

@@ -5,6 +5,7 @@ import LeanSVM.Verify.FrameAuto
 import LeanSVM.Verify.MathAuto
 import LeanSVM.Verify.WireAuto
 import LeanSVM.Verify.AgaveAuto
+import LeanSVM.Verify.StructUpdateAuto
 import Percolator.Verify.TypedKernelSpecs
 import Percolator.Verify.TypedKernelInvMkt
 import Percolator.Verify.TypedKernelInvPfl
@@ -933,40 +934,27 @@ theorem syncLegMargins_gsum {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi :
   obtain ⟨newMm, newIm, -, -, c, hLF, -, -, -⟩ := syncLegMargins_spec pf hi curSlot s s' rfl rfl rfl rfl hSp h
   refine ⟨by rw [c.rl], ?_, TypedKernelInvPfl.syncLegMargins_stack pf hi curSlot s s' hSp h⟩
   exact gsum_of_delta pf hi c rfl rfl hA (by rfl) (fun _ => hLF.2)
-/-! ### 4. Shared preservation proof for the tail, finish, and settlement kernels -/
-/-- Outcome shape: exact `Ctx`, market invariant bundle, `active` flag kept, lock-delta, bounded stack drop. -/
-def GOut (d m p lp : Ptr) (s s' : SvmState) (D : Dex) (M : Market) (H : PortfolioHeader) (L : Leg) (k : Nat) : Prop :=
-  ∃ (D' : Dex) (M' : Market) (H' : PortfolioHeader) (L' : Leg),
-    Ctx s s' d m p lp D' M' H' L' ∧ KeepsInv D M D' M' ∧ L'.active = L.active ∧
+/-! ### 4. Shared settlement preservation -/
+/-- Record readback, active flag, lock delta, and stack consumption of settlement. -/
+def OGO (d m p lp : Ptr) (s s' : SvmState) (H : PortfolioHeader) (L : Leg) (k : Nat) : Prop :=
+  ∃ (D' : Dex) (M' : Market) (H' : PortfolioHeader) (L' : Leg), Ctx s s' d m p lp D' M' H' L' ∧ L'.active = L.active ∧
     (L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
       H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat) ∧
     StackStep s s' k
-private def GuardedOut (d m p lp : Ptr) (s s' : SvmState) (D : Dex) (M : Market) (H : PortfolioHeader) (L : Leg) (k :
-    Nat) : Prop :=
-  ∃ (D' : Dex) (M' : Market) (H' : PortfolioHeader) (L' : Leg), Ctx s s' d m p lp D' M' H' L' ∧
-    (MktGlobalInv M → DexBucketsConserved D → KeepsInv D M D' M') ∧ L'.active = L.active ∧
-    (L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
-      H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat) ∧
-    StackStep s s' k
-private theorem GuardedOut.gout {d m p lp : Ptr} {s s' : SvmState} {D : Dex} {M : Market} {H : PortfolioHeader} {L :
-    Leg} {k : Nat} (h : GuardedOut d m p lp s s' D M H L k) (hI : MktGlobalInv M) (hC : DexBucketsConserved D) : GOut
-    d m p lp s s' D M H L k :=
-  let ⟨D', M', H', L', c, kp, a, dl, st⟩ := h
-  ⟨D', M', H', L', c, kp hI hC, a, dl, st⟩
-private theorem tailK_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) (curSlot
-    pp r0 r : UInt64) (s1 s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s1 d =
+section Settlement
+
+variable {d m p : Ptr} {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
+
+private theorem tailK_preserves (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) (curSlot
+    pp r0 r : UInt64) (s1 s' : SvmState) (hD : Dex.read s1 d =
     D) (hM : Market.read s1 m = M) (hH : PortfolioHeader.read s1 p = H) (hL : Leg.read s1 (legPtrAt p slotIdx) = L)
-    (hSp : StackRoom s1 (40 + 8)) (h : tailK d m p slotIdx curSlot pp r0 s1 = .ok r s') : GuardedOut d m p (legPtrAt p
-    slotIdx) s1 s' D M H L (8 + 40) := by
+    (hSp : StackRoom s1 (40 + 8)) (h : tailK d m p slotIdx curSlot pp r0 s1 = .ok r s') : OGO d m p (legPtrAt p
+    slotIdx) s1 s' H L (8 + 40) := by
   have f := pf.leg hi
   unfold tailK at h
   bd
   obtain ⟨D2, M2, H2, c, hlk, -, -, -⟩ := winner_norm
     (realizeWinnerPnl_spec f pp v s1 _ hD hM hH hL (hSp.mono (by omega)) hk)
-  have hk2 (hI : MktGlobalInv M) (hC : DexBucketsConserved D) : KeepsInv D M D2 M2 := by
-    obtain ⟨_, _, _, c2, keep, _⟩ :=
-      realizeWinnerPnl_preserves_mktInv f pp v s1 _ hD hM hH hL (hSp.mono (by omega)) hI hC hk
-    rwa [← c2.rd, ← c2.rm, c.rd, c.rm] at keep
   have hst := TypedCommitAndSplBridge.realizeWinnerPnl_stackStep d m p pp (hSp.mono (by omega)) hk
   setL Leg.read_after_set_posPnl
   have hst3 : StackStep s1 _ 8 := StackStep.of_sp hst (storeU64_sp hk)
@@ -974,41 +962,40 @@ private theorem tailK_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UIn
   bd
   obtain ⟨_, _, -, -, c', hLF, -, -, -⟩ := syncLegMargins_spec pf hi curSlot _ _ c.rd c.rm c.rh c.rl hroom hk
   fin
-  exact ⟨_, _, _, _, c.trans c', hk2, rfl, fun _ => hlk ▸ hLF.2,
+  exact ⟨_, _, _, _, c.trans c', rfl, fun _ => hlk ▸ hLF.2,
     hst3.trans (TypedKernelInvPfl.syncLegMargins_stack pf hi curSlot _ _ hroom hk)⟩
-private theorem finK_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) (curSlot
-    kSide pp r0 r : UInt64) (s1 s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read
+private theorem finK_preserves (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) (curSlot
+    kSide pp r0 r : UInt64) (s1 s' : SvmState) (hD : Dex.read
     s1 d = D) (hM : Market.read s1 m = M) (hH : PortfolioHeader.read s1 p = H) (hL : Leg.read s1 (legPtrAt p slotIdx)
-    = L) (hSp : StackRoom s1 (40 + 8)) (h : finK d m p slotIdx curSlot kSide pp r0 s1 = .ok r s') : GuardedOut d m p
-    (legPtrAt p slotIdx) s1 s' D M H L (8 + 40) := by
+    = L) (hSp : StackRoom s1 (40 + 8)) (h : finK d m p slotIdx curSlot kSide pp r0 s1 = .ok r s') : OGO d m p
+    (legPtrAt p slotIdx) s1 s' H L (8 + 40) := by
   have f := pf.leg hi
   have c : Ctx s1 s1 d m p (legPtrAt p slotIdx) D M H L := ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩
   unfold finK at h
   setL Leg.read_after_set_entryK
   have hsp := storeU64_sp hk
-  obtain ⟨D', M', H', L', c', hk', hact, hd, hst⟩ :=
+  obtain ⟨D', M', H', L', c', hact, hd, hst⟩ :=
     tailK_preserves pf hi curSlot pp r0 _ _ s' c.rd c.rm c.rh c.rl (by simpa only [StackRoom, hsp] using hSp) h
-  exact ⟨D', M', H', L', c.trans c', hk', hact, hd, TypedKernelInvPfl.StackStep.of_eq hsp hst⟩
-private theorem settleAndRefreshLeg_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat
-    < 8) (curSlot : UInt64) (ab : Bool) (s s' : SvmState) (rr : UInt64) {D : Dex} {M : Market} {H : PortfolioHeader}
-    {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H) (hL : Leg.read s
-    (legPtrAt p slotIdx) = L) (hSp : StackRoom s (40 + 8 + 8)) (h : settleAndRefreshLeg d m p slotIdx curSlot ab s =
-    .ok rr s') : GuardedOut d m p (legPtrAt p slotIdx) s s' D M H L (8 + (8 + 40)) := by
+  exact ⟨D', M', H', L', c.trans c', hact, hd, TypedKernelInvPfl.StackStep.of_eq hsp hst⟩
+private theorem settleAndRefreshLeg_preserves (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
+    (curSlot : UInt64) (ab : Bool) (s s' : SvmState) (rr : UInt64)
+    (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
+    (hL : Leg.read s (legPtrAt p slotIdx) = L) (hSp : StackRoom s (40 + 8 + 8))
+    (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') :
+    OGO d m p (legPtrAt p slotIdx) s s' H L (8 + (8 + 40)) := by
   have f := pf.leg hi
   have c : Ctx s s d m p (legPtrAt p slotIdx) D M H L := ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩
   have fn : ∀ {s1 : SvmState} {D1 : Dex} {M1 : Market} {H1 : PortfolioHeader} {L1 : Leg} {kS pp r0 : UInt64},
       Ctx s s1 d m p (legPtrAt p slotIdx) D1 M1 H1 L1 →
-      (MktGlobalInv M → DexBucketsConserved D → KeepsInv D M D1 M1) → L1.active = L.active →
+      L1.active = L.active →
       (L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
         H1.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L1.lockedMm.toNat) →
       StackStep s s1 8 → finK d m p slotIdx curSlot kS pp r0 s1 = .ok rr s' →
-      GuardedOut d m p (legPtrAt p slotIdx) s s' D M H L (8 + (8 + 40)) := by
-    intro s1 D1 M1 H1 L1 kS pp r0 c1 k1 a1 d1 hs1 hF
-    obtain ⟨D', M', H', L', c2, k2, a2, d2, hs2⟩ :=
+      OGO d m p (legPtrAt p slotIdx) s s' H L (8 + (8 + 40)) := by
+    intro s1 D1 M1 H1 L1 kS pp r0 c1 a1 d1 hs1 hF
+    obtain ⟨D', M', H', L', c2, a2, d2, hs2⟩ :=
       finK_preserves pf hi curSlot kS pp r0 rr _ s' c1.rd c1.rm c1.rh c1.rl (StackStep.room_after hSp hs1) hF
-    refine ⟨D', M', H', L', c1.trans c2, fun hI hC => ?_, a2.trans a1, fun hle => ?_, hs1.trans hs2⟩
-    · have hK := k1 hI hC
-      exact st_keeps_trans hK (k2 hK.1 hK.2.2.2.2.2)
+    refine ⟨D', M', H', L', c1.trans c2, a2.trans a1, fun hle => ?_, hs1.trans hs2⟩
     · have e1 := d1 hle
       have e2 := d2 (by omega)
       omega
@@ -1029,7 +1016,7 @@ private theorem settleAndRefreshLeg_preserves {d m p : Ptr} (pf : PFrame d m p) 
       have c := c.stackOnly f hstep.2.1
       obtain ⟨pn, sB, hk2, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
       obtain ⟨-, hspB, -, cB⟩ := creditSatGain_spec f _ _ _ _ _ c.rd c.rm c.rh c.rl hk2
-      exact fn (c.trans cB) (st_keeps_totPnl (D := D) (M := M) _) rfl (fun _ => rfl) (StackStep.of_sp hstep.1 hspB) h
+      exact fn (c.trans cB) rfl (fun _ => rfl) (StackStep.of_sp hstep.1 hspB) h
     split at h
     · obtain ⟨loss, sA, hk1, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
       obtain ⟨-, hstep⟩ := mulDiv64CeilSat_spec hdPos (hSp.mono (by omega)) hk1
@@ -1039,9 +1026,6 @@ private theorem settleAndRefreshLeg_preserves {d m p : Ptr} (pf : PFrame d m p) 
         StackStep.of_sp hstep.1 (TypedCommitAndSplBridge.settleFirewallLoss_sp _ _ _ _ _ _ _ hk2)
       obtain ⟨-, -, -, -, D1, M1, H1, L1, cB, hH1, hL1, -, -, -, -, -, -, -, -⟩ :=
         settleFirewallLoss_spec f L.posPnl loss ab _ sB x c.rd c.rm c.rh c.rl hk2
-      have k1 (hI : MktGlobalInv M) (hC : DexBucketsConserved D) : KeepsInv D M D1 M1 := by
-        obtain ⟨_, _, _, _, cB', keep⟩ := st_sfl_inv f L.posPnl loss ab _ sB x c.rd c.rm c.rh c.rl hI hC hk2
-        rwa [← cB'.rd, ← cB'.rm, cB.rd, cB.rm] at keep
       have c := c.trans cB
       have hact : L1.active = L.active := by rw [hL1]
       have hlock : L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
@@ -1054,20 +1038,25 @@ private theorem settleAndRefreshLeg_preserves {d m p : Ptr} (pf : PFrame d m p) 
         gtM Market.get_buffer_ok_iff
         split at h
         · setM Market.read_after_set_status
-          exact fn c (fun hI hC => st_keeps_trans (k1 hI hC) (st_keeps_wind (k1 hI hC).1 (k1 hI hC).2.2.2.2.2))
-            hact hlock (StackStep.of_sp hst (storeU8_sp hk)) h
-        · exact fn c k1 hact hlock hst h
-      · exact fn c k1 hact hlock hst h
-    · exact fn c KeepsInv.refl rfl (fun _ => rfl) (StackStep.refl s 8) h
-  · obtain ⟨D', M', H', L', c2, k2, a2, d2, hs2⟩ :=
+          exact fn c hact hlock (StackStep.of_sp hst (storeU8_sp hk)) h
+        · exact fn c hact hlock hst h
+      · exact fn c hact hlock hst h
+    · exact fn c rfl (fun _ => rfl) (StackStep.refl s 8) h
+  · obtain ⟨D', M', H', L', c2, a2, d2, hs2⟩ :=
       tailK_preserves pf hi curSlot _ _ _ s s' hD hM hH hL (hSp.mono (by omega)) h
-    exact ⟨D', M', H', L', c2, k2, a2, d2, stackStep_mono hs2 (by omega)⟩
-theorem gs_core {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) (curSlot : UInt64) (ab :
-    Bool) (s s' : SvmState) (rr : UInt64) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d =
-    D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H) (hL : Leg.read s (legPtrAt p slotIdx) = L) (hSp
-    : StackRoom s (40 + 8 + 8)) (hI : MktGlobalInv M) (hC : DexBucketsConserved D) (h : settleAndRefreshLeg d m p
-    slotIdx curSlot ab s = .ok rr s') : GOut d m p (legPtrAt p slotIdx) s s' D M H L (8 + (8 + 40)) :=
-  (settleAndRefreshLeg_preserves pf hi curSlot ab s s' rr hD hM hH hL hSp h).gout hI hC
+    exact ⟨D', M', H', L', c2, a2, d2, stackStep_mono hs2 (by omega)⟩
+end Settlement
+
+private theorem settle_keeps_inv {d m p : Ptr} (pf : PFrame d m p) {i : UInt64}
+    (hi : i.toNat < 8) {curSlot : UInt64} {ab : Bool} {s t : SvmState} {rr : UInt64}
+    (room : StackRoom s 56) (run : settleAndRefreshLeg d m p i curSlot ab s = .ok rr t)
+    (market : MktGlobalInv (Market.read s m)) (dex : DexBucketsConserved (Dex.read s d)) :
+    KeepsInv (Dex.read s d) (Market.read s m) (Dex.read t d) (Market.read t m) := by
+  obtain ⟨loss, winner⟩ := TypedCommitAndSplBridge.settleAndRefreshLeg_hSF_hRW_discharge d m p i ab
+  obtain ⟨_, _, _, _, readback, keep⟩ :=
+    st_core_inv pf hi curSlot ab s t rr rfl rfl rfl rfl room market dex loss winner run
+  simpa only [readback.rd, readback.rm] using keep
+
 /-! ### S3: Op 17 (`claimResolved`) -/
 section Claim
 /-- Identity facts + conditional market invariant of a record triple update. -/
@@ -1191,10 +1180,11 @@ theorem claim_tail_cert {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.t
 theorem txcert_stack {d m p : Ptr} (pf : PFrame d m p) {s1 s2 post : SvmState} (hS : MemStackOr s1 s2 (fun _ =>
     False)) (hT : TxCertS s2 post d m p) : TxCertS s1 post d m p := by
   obtain ⟨hF, hI, hK, hG⟩ := hT
-  have eD : Dex.read s2 d = Dex.read s1 d := Dex.read_eq_of_memStackOr pf.vd hS (fun _ _ h => h)
-  have eM : Market.read s2 m = Market.read s1 m := Market.read_eq_of_memStackOr pf.vm hS (fun _ _ h => h)
-  have eH : PortfolioHeader.read s2 p = PortfolioHeader.read s1 p :=
-    PortfolioHeader.read_eq_of_memStackOr (pf.vp.mono (by decide)) hS (fun _ _ h => h)
+  have vd := pf.vd
+  have vm := pf.vm
+  have vp := pf.vp.mono (sz1 := PortfolioHeader.size) (by decide)
+  have ⟨eD, eM, eH⟩ : Dex.read s2 d = Dex.read s1 d ∧ Market.read s2 m = Market.read s1 m ∧
+      PortfolioHeader.read s2 p = PortfolioHeader.read s1 p := by svm_pres_close
   have eS : TypedCommitAndSplBridge.svmActiveLegSum s2 p = TypedCommitAndSplBridge.svmActiveLegSum s1 p :=
     TypedTradeWire3.activeLockedSum_eq_of_unchanged fun j hj =>
       Leg.read_eq_of_memStackOr (pf.leg hj).vl hS (fun _ _ h => h)
@@ -1261,22 +1251,12 @@ theorem o10_clk {r : UInt64} {s s' : SvmState} (hSp : StackRoom s 41) (h : Perco
     .ok r s') : StepOK s s' 40 := by
   obtain ⟨-, hs⟩ := TypedTradeWire3.getClockSlot_stepB hSp h
   exact StepOK.ofStack hs.1 (accMem_of_below hSp hs.2.1) hs.2.2
-/-- Outcome shape without the market invariant: exact `Ctx`, `active` kept, lock-delta, bounded stack drop. -/
-def OGO (d m p lp : Ptr) (s s' : SvmState) (H : PortfolioHeader) (L : Leg) (k : Nat) : Prop :=
-  ∃ (D' : Dex) (M' : Market) (H' : PortfolioHeader) (L' : Leg), Ctx s s' d m p lp D' M' H' L' ∧ L'.active = L.active ∧
-    (L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
-      H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat) ∧
-    StackStep s s' k
-private theorem GuardedOut.ogo {d m p lp : Ptr} {s s' : SvmState} {D : Dex} {M : Market} {H : PortfolioHeader} {L :
-    Leg} {k : Nat} (h : GuardedOut d m p lp s s' D M H L k) : OGO d m p lp s s' H L k :=
-  let ⟨D', M', H', L', c, _, a, dl, st⟩ := h
-  ⟨D', M', H', L', c, a, dl, st⟩
 theorem o10_core {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) (curSlot : UInt64) (ab
     : Bool) (s s' : SvmState) (rr : UInt64) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d
     = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H) (hL : Leg.read s (legPtrAt p slotIdx) = L)
     (hSp : StackRoom s (40 + 8 + 8)) (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') : OGO d m p
     (legPtrAt p slotIdx) s s' H L (8 + (8 + 40)) :=
-  (settleAndRefreshLeg_preserves pf hi curSlot ab s s' rr hD hM hH hL hSp h).ogo
+  settleAndRefreshLeg_preserves pf hi curSlot ab s s' rr hD hM hH hL hSp h
 theorem o10_first {s : SvmState} {p mid r : UInt64} (hFR : FirstRes (LegMatch s p mid) 0 r) (hi : r.toNat < 8) :
     (Leg.read s (legPtrAt p r)).active ≠ 0 := by
   rcases hFR with ⟨-, -, hP, -⟩ | ⟨hM, -⟩
@@ -1300,13 +1280,13 @@ theorem o10_settle_cert {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.t
     {curSlot rr : UInt64} (hSp : StackRoom s (40 + 8 + 8)) (hA : (Leg.read s (legPtrAt p i)).active ≠ 0) (hSet :
     settleAndRefreshLeg d m p i curSlot false s = .ok rr s4) (hFree : freeLegIfEmpty p i s4 = .ok () post) : TxCertS s
     post d m p := by
-  obtain ⟨D', M', H', L', c, k, hact, hd, -⟩ :=
+  obtain ⟨D', M', H', L', c, hact, hd, -⟩ :=
     settleAndRefreshLeg_preserves pf hi curSlot false s s4 rr rfl rfl rfl rfl hSp hSet
   obtain ⟨-, -, hD4, hM4, -, -, hMS⟩ := TypedKernelInvPfl.freeLegIfEmpty_preserves_lockedMm pf hi s4 post hFree
   exact ⟨MemStackOr.trans_same (MemStackOr.weaken (fun x hx => TypedKernelInvPfl.wall_pflFoot pf hi hx) c.w)
       (MemStackOr.weaken (fun x hx => leg_foot pf hi hx) hMS),
     (settleAndRefreshLeg_id pf hi hSp hSet).1.trans (freeLegIfEmpty_id pf hi hFree),
-    fun hI hC => hD4 ▸ hM4 ▸ c.rd ▸ c.rm ▸ k hI hC,
+    fun hI hC => hD4 ▸ hM4 ▸ settle_keeps_inv pf hi hSp hSet hI hC,
     fun hg => freeLegIfEmpty_gsum pf hi hFree (gsum_of_delta pf hi c rfl rfl hA hact hd hg)⟩
 /-- **Op 10**: `refreshLeg` discharges `HandlerPres`. -/
 theorem handleRefreshLeg_pres (w : TypedWorld) : HandlerPres w .refreshLeg := by
@@ -1366,11 +1346,11 @@ theorem o13_settle_cert {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.t
     Bool} {s s' : SvmState} {rr : UInt64} (hSp : StackRoom s 56) (hA : (Leg.read s (legPtrAt p i)).active ≠ 0) (h :
     settleAndRefreshLeg d m p i curSlot ab s = .ok rr s') : TxCert s s' d m p ∧ StackStep s s' 56 ∧ (Leg.read s'
     (legPtrAt p i)).active = (Leg.read s (legPtrAt p i)).active := by
-  obtain ⟨D', M', H', L', c, k, hact, hd, hst⟩ :=
+  obtain ⟨D', M', H', L', c, hact, hd, hst⟩ :=
     settleAndRefreshLeg_preserves pf hi curSlot ab s s' rr rfl rfl rfl rfl hSp h
   exact ⟨⟨MemStackOr.weaken (fun x hx => TypedKernelInvPfl.wall_pflFoot pf hi hx) c.w,
     (settleAndRefreshLeg_id pf hi hSp h).1,
-    fun hI hC => ⟨c.rd ▸ c.rm ▸ k hI hC, gsum_of_delta pf hi c rfl rfl hA hact hd⟩⟩, hst, c.rl ▸ hact⟩
+    fun hI hC => ⟨settle_keeps_inv pf hi hSp h hI hC, gsum_of_delta pf hi c rfl rfl hA hact hd⟩⟩, hst, c.rl ▸ hact⟩
 /-- `closeSingleLegSide` step certificate. -/
 theorem o13_close_cert {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.toNat < 8) (sideLong : Bool) (rawB :
     UInt64) (w : Bool) {s s' : SvmState} (hSp : StackRoom s 16) (h : (if sideLong then closeSingleLegSide m
