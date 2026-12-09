@@ -5,9 +5,7 @@
 -/
 import Percolator.Verify.TypedWindDownTrace
 import LeanSVM.Verify.TxForward
-
 namespace Percolator.Verify.TypedOutageExit
-
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
 open LeanSVM.Verify
 open LeanSVM.Verify.DoStep
@@ -20,14 +18,11 @@ open LeanSVM.Verify.WireAuto LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.FrameAu
 open Percolator.Verify.TypedWindDownAndLiveness
 open Percolator.Verify.TypedWindDownTrace
 open Percolator.TypedAccounts
-
 private abbrev dexOf (a : ChainAcct) := Dex.readBytes a.data
 private abbrev marketOf (a : ChainAcct) := Market.readBytes a.data
 private abbrev headerOf (a : ChainAcct) := PortfolioHeader.readBytes a.data
 private abbrev legOf (a : ChainAcct) (index : Nat) := portfolioLayout.readSlotBytes a.data index
-
-theorem parse7_exists {c metas sg ix pid} (b : TxSlotBundle c metas sg ix pid 7)
-    (hnd : ∀ i, b.nonDup i = true) :
+theorem parse7_exists {c metas sg ix pid} (b : TxSlotBundle c metas sg ix pid 7) (hnd : ∀ i, b.nonDup i = true) :
     parseStrict7Trail ACC_MEM_LO PErr.aliasedAccounts b.sPre =
       .ok (b.slotPtr 0, b.slotPtr 1, b.slotPtr 2, b.slotPtr 3, b.slotPtr 4, b.slotPtr 5, b.slotPtr 6,
         b.slotPtr 7, UInt64.ofNat (metas.length - 7),
@@ -58,61 +53,49 @@ theorem parse7_exists {c metas sg ix pid} (b : TxSlotBundle c metas sg ix pid 7)
   rw [b.firstAcc_eq, ← hcnt]
   refine bind_step hnRun ?_
   svm_fwd using [hsk, marker 0, marker 1, marker 2, marker 3, marker 4, marker 5, marker 6]
-
 theorem slot_rd8 {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
     (nd : b.nonDup i = true) {a : ChainAcct} (ha : c.accts (b.key i) = some a)
     (off : UInt64) (hfit : off.toNat < a.data.size) :
     b.sPre.readU8 (b.dataPtr i.val + off) = byteArrayRead a.data off.toNat :=
   serializeTx_slot_readU8_at c metas sg ix pid b.hB (j := i.val)
     (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i nd) ha off hfit
-
 theorem slot_rd32 {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
     (nd : b.nonDup i = true) {a : ChainAcct} (ha : c.accts (b.key i) = some a)
     (off : UInt64) (hfit : off.toNat + 4 ≤ a.data.size) :
     b.sPre.readU32 (b.dataPtr i.val + off) = byteArrayReadU32 a.data off.toNat :=
   serializeTx_slot_readU32_at c metas sg ix pid b.hB (j := i.val)
     (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i nd) ha off hfit
-
 theorem slot_rdPk {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
     (nd : b.nonDup i = true) {a : ChainAcct} (ha : c.accts (b.key i) = some a)
     (off : UInt64) (hfit : off.toNat + 32 ≤ a.data.size) :
     readPubkey b.sPre (b.dataPtr i.val + off) = byteArrayReadPubkey a.data off.toNat :=
   serializeTx_slot_readPubkey_at c metas sg ix pid b.hB (j := i.val)
     (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i nd) ha off hfit
-
 theorem slot_splAmt {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
-    (nd : b.nonDup i = true) {a : ChainAcct} (ha : c.accts (b.key i) = some a)
-    (hSz : 72 ≤ a.data.size) :
+    (nd : b.nonDup i = true) {a : ChainAcct} (ha : c.accts (b.key i) = some a) (hSz : 72 ≤ a.data.size) :
     splBalance b.sPre (b.slotPtr i.val) = a.splAmount :=
   serializeTx_slot_splAmount c metas sg ix pid b.hB (j := i.val)
     (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i nd) ha hSz
-
 /-- Raw non-overlap of two non-dup slots (header + data + realloc buffer). -/
 theorem slot_disj_nat' {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i j : Fin n}
     (hne : i ≠ j) (ni : b.nonDup i = true) (nj : b.nonDup j = true) :
-    (b.slotPtr i.val).toNat + 88 + (b.acct i).data.size + ABI.maxPermittedDataIncrease.toNat ≤
-      (b.slotPtr j.val).toNat ∨
+    (b.slotPtr i.val).toNat + 88 + (b.acct i).data.size + ABI.maxPermittedDataIncrease.toNat ≤ (b.slotPtr j.val).toNat ∨
     (b.slotPtr j.val).toNat + 88 + (b.acct j).data.size + ABI.maxPermittedDataIncrease.toNat ≤
       (b.slotPtr i.val).toNat :=
   serializeTx_nonDup_disj_slots c metas sg ix pid b.hB
     (Nat.lt_of_lt_of_le i.isLt b.hLen) (Nat.lt_of_lt_of_le j.isLt b.hLen)
     (fun h => hne (Fin.ext h)) (b.hNonDup i ni) (b.hNonDup j nj)
-
-theorem slot_basic {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
-    (nd : b.nonDup i = true) :
+theorem slot_basic {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n} (nd : b.nonDup i = true) :
     STACK_MEM_HI.toNat ≤ (b.slotPtr i.val).toNat ∧
     (b.slotPtr i.val).toNat + 88 + (b.acct i).data.size + 10240 < 2 ^ 64 ∧
-    b.sPre.mem (b.slotPtr i.val) = ABI.nonDupMarker ∧
-    accKey b.sPre (b.slotPtr i.val) = b.key i ∧
+    b.sPre.mem (b.slotPtr i.val) = ABI.nonDupMarker ∧ accKey b.sPre (b.slotPtr i.val) = b.key i ∧
     accOwner b.sPre (b.slotPtr i.val) = (b.acct i).owner ∧
     b.sPre.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = UInt64.ofNat (b.acct i).data.size ∧
     (b.sPre.mem (b.slotPtr i.val + ABI.accIsSignerOffset) ≠ 0 ↔ b.key i ∈ sg) ∧
-    (b.sPre.mem (b.slotPtr i.val + ABI.accIsWritableOffset) ≠ 0 ↔
-      metaIsWritable metas (b.key i) = true) := by
+    (b.sPre.mem (b.slotPtr i.val + ABI.accIsWritableOffset) ≠ 0 ↔ metaIsWritable metas (b.key i) = true) := by
   obtain ⟨lo, hi, nd', key, own, _, len, sig, wr, _⟩ := b.slot_info nd
   have h : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
   exact ⟨by omega, hi, nd', key, own, by simpa using len, sig, wr⟩
-
 theorem slot_disj88 {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i j : Fin n}
     (hne : i ≠ j) (ni : b.nonDup i = true) (nj : b.nonDup j = true) {szi szj : UInt64}
     (hi : szi.toNat ≤ (b.acct i).data.size) (hj : szj.toNat ≤ (b.acct j).data.size) :
@@ -125,11 +108,9 @@ theorem slot_disj88 {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
   unfold spansDisjoint
   rw [u64_add_toNat_noWrap (by omega), u64_add_toNat_noWrap (by omega)]
   omega
-
 theorem data_field_disj {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i j : Fin n}
     (hne : i ≠ j) (ni : b.nonDup i = true) (nj : b.nonDup j = true) {oi oj wi wj : UInt64}
-    (hi : oi.toNat + wi.toNat ≤ (b.acct i).data.size)
-    (hj : oj.toNat + wj.toNat ≤ (b.acct j).data.size) :
+    (hi : oi.toNat + wi.toNat ≤ (b.acct i).data.size) (hj : oj.toNat + wj.toNat ≤ (b.acct j).data.size) :
     spansDisjoint (b.dataPtr i.val + oi) wi (b.dataPtr j.val + oj) wj := by
   have d := slot_disj_nat' b hne ni nj
   have bi := (slot_basic b ni).2.1
@@ -143,40 +124,29 @@ theorem data_field_disj {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pi
   unfold spansDisjoint
   rw [address i oi (by omega), address j oj (by omega)]
   omega
-
-theorem dex_decimals_eq (s : SvmState) (p : Ptr) :
-    (Dex.read s p).decimals = s.mem (p + DexOff.decimals) := rfl
-
-theorem dex_bump_eq (s : SvmState) (p : Ptr) :
-    (Dex.read s p).vaultBump = s.mem (p + DexOff.vaultBump) := rfl
-
+theorem dex_decimals_eq (s : SvmState) (p : Ptr) : (Dex.read s p).decimals = s.mem (p + DexOff.decimals) := rfl
+theorem dex_bump_eq (s : SvmState) (p : Ptr) : (Dex.read s p).vaultBump = s.mem (p + DexOff.vaultBump) := rfl
 /-- A successful `Core.dispatch` is a `ProgramAgaveStep.targetTx` landing on `commitTx`. -/
 theorem agaveStep_of_dispatch_ok {c : Chain} {pid : Pubkey} {metas : List TxAccMeta}
-    {signers : List Pubkey} {ix : ByteArray} {t : SvmState}
-    (bounds : AgaveTxBounds c metas signers ix)
+    {signers : List Pubkey} {ix : ByteArray} {t : SvmState} (bounds : AgaveTxBounds c metas signers ix)
     (hOk : Core.dispatch ACC_MEM_LO (serializeTx c metas signers ix pid) = .ok () t)
     {isOffCurve : IsOffCurvePda} {isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop}
-    {matcherIxGuard : ByteArray → Prop}
-    (hSign : ∀ k ∈ signers, allowedSigners k ∧ ¬ isOffCurve k) :
+    {matcherIxGuard : ByteArray → Prop} (hSign : ∀ k ∈ signers, allowedSigners k ∧ ¬ isOffCurve k) :
     ProgramAgaveStep pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas
       matcherIxGuard c (commitTx c metas signers t) signers := by
   exact AgaveConstructiveStep.target_of_ok
     (mkStrictBundle (k := 0) bounds (Nat.zero_le _) (fun i => Fin.elim0 i)) hSign hOk
-
 theorem span_dirty {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i : Fin n}
     {dirty : List Nat} (hi : i.val ∈ dirty) (nd : b.nonDup i = true) {off w x : UInt64}
     (hfit : off.toNat + w.toNat ≤ (b.acct i).data.size)
     (hin : inSpan (b.dataPtr i.val + off) w x) : b.inDirtyDataSlots dirty x := by
-  have h := in_dirtyData_padded (dirty := [i]) (by simp) nd
-    (Nat.le_trans hfit (Nat.le_add_right _ _)) hin
+  have h := in_dirtyData_padded (dirty := [i]) (by simp) nd (Nat.le_trans hfit (Nat.le_add_right _ _)) hin
   obtain ⟨j, hj, rest⟩ := h
   simp only [List.map_singleton, List.mem_singleton] at hj
   exact ⟨j, hj.symm ▸ hi, rest⟩
-
 def withdrawMetas (dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey) : List TxAccMeta :=
   [⟨dexKey, true⟩, ⟨pflKey, true⟩, ⟨ownerKey, false⟩, ⟨destKey, true⟩, ⟨mintKey, false⟩,
     ⟨vaultKey, true⟩, ⟨tokKey, false⟩]
-
 private abbrev WithdrawPost (c post : Chain) (pid dexKey pflKey destKey vaultKey : Pubkey)
     (d f dst vlt : ChainAcct) (amount : UInt64) : Prop :=
   (∀ key, key ≠ dexKey → key ≠ pflKey → key ≠ destKey → key ≠ vaultKey →
@@ -187,10 +157,8 @@ private abbrev WithdrawPost (c post : Chain) (pid dexKey pflKey destKey vaultKey
     d'.data.size = d.data.size ∧ f'.data.size = f.data.size ∧
     vlt'.data.size = vlt.data.size ∧ dst'.data.size = dst.data.size ∧
     (dexOf d').totalCapital = (dexOf d).totalCapital - amount ∧
-    (dexOf d').vaultBalance = (dexOf d).vaultBalance - amount ∧ (headerOf f').capital =
-      (headerOf f).capital - amount ∧
+    (dexOf d').vaultBalance = (dexOf d).vaultBalance - amount ∧ (headerOf f').capital = (headerOf f).capital - amount ∧
     vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount
-
 private theorem withdrawPost_of_run {c : Chain} {pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey}
     {ix : ByteArray} (b : TxSlotBundle c (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey)
       [ownerKey] ix pid 7) {t : SvmState} {d f dst vlt : ChainAcct} {amount : UInt64}
@@ -277,55 +245,39 @@ private theorem withdrawPost_of_run {c : Chain} {pid dexKey pflKey ownerKey dest
   · exact (commitSlot_readU64 (off := 64) r5 (by rw [sz5]; decide)).trans srcOut
   · exact (commitSlot_readU64 (off := 64) r3 (by rw [sz3]; decide)).trans dstOut
 
-theorem op7_withdraw_constructive
-    (c : Chain) (pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey)
-    (d f dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64)
-    (bounds : AgaveTxBounds c
+theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey)
+    (d f dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64) (bounds : AgaveTxBounds c
       (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] ix)
     (distinct : [dexKey, pflKey, ownerKey, destKey, mintKey, vaultKey, tokKey].Nodup)
     (hd : c.accts dexKey = some d) (hf : c.accts pflKey = some f)
-    (hdst : c.accts destKey = some dst) (hmnt : c.accts mintKey = some mnt)
-    (hvlt : c.accts vaultKey = some vlt)
+    (hdst : c.accts destKey = some dst) (hmnt : c.accts mintKey = some mnt) (hvlt : c.accts vaultKey = some vlt)
     (ixOp : byteArrayRead ix 0 = IxOp.withdrawCollateral) (ixLen : 9 ≤ ix.size)
-    (ixAmt : byteArrayReadU64 ix 1 = amount) (amtPos : 0 < amount.toNat)
-    (owner : d.owner = pid ∧ f.owner = pid)
+    (ixAmt : byteArrayReadU64 ix 1 = amount) (amtPos : 0 < amount.toNat) (owner : d.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ f.data.size = portfolioLayout.totalSize.toNat)
     (magic : (dexOf d).magic = MAGIC_DEX ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
-    (linked : (headerOf f).dex = dexKey ∧ (headerOf f).owner = ownerKey)
-    (tokId : tokKey = splTokenProgId)
-    (dexMint : (dexOf d).quoteMint = mintKey)
-    (dexVault : (dexOf d).vaultPda = vaultKey)
+    (linked : (headerOf f).dex = dexKey ∧ (headerOf f).owner = ownerKey) (tokId : tokKey = splTokenProgId)
+    (dexMint : (dexOf d).quoteMint = mintKey) (dexVault : (dexOf d).vaultPda = vaultKey)
     (flat : ∀ j : UInt64, j.toNat < 8 → (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT)
     (capGe : amount.toNat ≤ (headerOf f).capital.toNat)
     (noOv : ((headerOf f).capital.toNat - amount.toNat) + (headerOf f).totalLockedMm.toNat < 2 ^ 64)
-    (imOk : (headerOf f).totalIm.toNat ≤ ((headerOf f).capital.toNat - amount.toNat) +
-      (headerOf f).totalLockedMm.toNat)
-    (totCapGe : amount.toNat ≤ (dexOf d).totalCapital.toNat)
-    (vaultBalGe : amount.toNat ≤ (dexOf d).vaultBalance.toNat)
+    (imOk : (headerOf f).totalIm.toNat ≤ ((headerOf f).capital.toNat - amount.toNat) + (headerOf f).totalLockedMm.toNat)
+    (totCapGe : amount.toNat ≤ (dexOf d).totalCapital.toNat) (vaultBalGe : amount.toNat ≤ (dexOf d).vaultBalance.toNat)
     (splOwn : vlt.owner = splTokenProgId ∧ mnt.owner = splTokenProgId ∧ dst.owner = splTokenProgId)
-    (splSz : vlt.data.size = 165 ∧ mnt.data.size = 82 ∧ dst.data.size = 165)
-    (mintInit : byteArrayRead mnt.data 45 = 1)
+    (splSz : vlt.data.size = 165 ∧ mnt.data.size = 82 ∧ dst.data.size = 165) (mintInit : byteArrayRead mnt.data 45 = 1)
     (mintDec : byteArrayRead mnt.data 44 = (dexOf d).decimals)
     (vaultSt : byteArrayRead vlt.data 108 = 1) (destSt : byteArrayRead dst.data 108 = 1)
-    (vaultMint : byteArrayReadPubkey vlt.data 0 = mintKey)
-    (destMint : byteArrayReadPubkey dst.data 0 = mintKey)
+    (vaultMint : byteArrayReadPubkey vlt.data 0 = mintKey) (destMint : byteArrayReadPubkey dst.data 0 = mintKey)
     (vaultNN : byteArrayReadU32 vlt.data 109 = 0) (destNN : byteArrayReadU32 dst.data 109 = 0)
-    (vaultAuth : byteArrayReadPubkey vlt.data 32 = vaultKey)
-    (splBal : amount.toNat ≤ vlt.splAmount.toNat)
+    (vaultAuth : byteArrayReadPubkey vlt.data 32 = vaultKey) (splBal : amount.toNat ≤ vlt.splAmount.toNat)
     (splNoOv : dst.splAmount.toNat + amount.toNat < 2 ^ 64)
     (pda : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT dexKey (dexOf d).vaultBump)
-      (pubkeyToBytes pid) = pubkeyToBytes vaultKey)
-    (offCurve : ConcreteIsOffCurvePda vaultKey) :
-    ∃ t,
+      (pubkeyToBytes pid) = pubkeyToBytes vaultKey) (offCurve : ConcreteIsOffCurvePda vaultKey) : ∃ t,
       Core.dispatch ACC_MEM_LO (serializeTx c
         (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] ix pid) = .ok () t ∧
       (∀ (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop)
-        (matcherIxGuard : ByteArray → Prop),
-        allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey →
-        ProgramAgaveStep pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas
-          matcherIxGuard c
-          (commitTx c (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey)
-            [ownerKey] t) [ownerKey]) ∧
+        (matcherIxGuard : ByteArray → Prop), allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey →
+        ProgramAgaveStep pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c
+          (commitTx c (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] t) [ownerKey]) ∧
       WithdrawPost c (commitTx c (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey)
         [ownerKey] t) pid dexKey pflKey destKey vaultKey d f dst vlt amount := by
   let metas := withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey
@@ -358,11 +310,9 @@ theorem op7_withdraw_constructive
   have len (i : Fin 7) {n : Nat} (size : (b.acct i).data.size = n) :
       b.sPre.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = UInt64.ofNat n :=
     size ▸ (slot_basic b (nd i)).2.2.2.2.2.1
-  have wr (i : Fin 7) (h : metaIsWritable metas (b.key i) = true) :=
-    (slot_basic b (nd i)).2.2.2.2.2.2.2.mpr h
+  have wr (i : Fin 7) (h : metaIsWritable metas (b.key i) = true) := (slot_basic b (nd i)).2.2.2.2.2.2.2.mpr h
   have above (i : Fin 7) := (slot_basic b (nd i)).1
-  have fits (i : Fin 7) (w : Nat) (hw : w ≤ (b.acct i).data.size) :
-      (b.slotPtr i.val).toNat + 88 + w < 2 ^ 64 := by
+  have fits (i : Fin 7) (w : Nat) (hw : w ≤ (b.acct i).data.size) : (b.slotPtr i.val).toNat + 88 + w < 2 ^ 64 := by
     have := (slot_basic b (nd i)).2.1
     omega
   have dis {i j : Fin 7} {w v : UInt64} (h : i ≠ j)
@@ -392,8 +342,7 @@ theorem op7_withdraw_constructive
   obtain ⟨t, run, capOut, totalOut, vaultOut, srcOut, dstOut, frame⟩ :=
     op7_core_withdraw_flat (dex := b.slotPtr 0) (pfl := b.slotPtr 1) (owner := b.slotPtr 2)
       (destTok := b.slotPtr 3) (mint := b.slotPtr 4) (vaultPda := b.slotPtr 5) (tokProg := b.slotPtr 6)
-      (ix := ixSlice b) (progId := b.progIdPtr) (amount := amount)
-      (by simpa using! parse7_exists b nd) rfl
+      (ix := ixSlice b) (progId := b.progIdPtr) (amount := amount) (by simpa using! parse7_exists b nd) rfl
       (by change 1024 ≤ (serializeTx c metas [ownerKey] ix pid).stackSp.toNat; rw [sp.1]; decide)
       (by change (serializeTx c metas [ownerKey] ix pid).stackSp.toNat ≤ _; rw [sp.1]; decide)
       (by change (0 : UInt64) ≤ MAX_TX_DATA_ALLOC; decide)
@@ -407,8 +356,7 @@ theorem op7_withdraw_constructive
       (dis (i := 1) (j := 5) (by decide) fs vs) (dis (i := 1) (j := 4) (by decide) fs ms)
       (dis (i := 1) (j := 3) (by decide) fs ts) (dis (i := 1) (j := 6) (by decide) fs ks)
       (data_field_disj b (i := 5) (j := 3) (by decide) (nd _) (nd _)
-        (by rw [sz5]; decide) (by rw [sz3]; decide))
-      (UInt64.le_iff_toNat_le.mpr (hIx ▸ ixLen))
+        (by rw [sz5]; decide) (by rw [sz3]; decide)) (UInt64.le_iff_toNat_le.mpr (hIx ▸ ixLen))
       ((readIxWord b 1 ixLen).trans ixAmt) (UInt64.lt_iff_toNat_lt.mpr amtPos)
       ((slot_basic b (nd 2)).2.2.2.2.2.2.1.mpr (List.mem_singleton_self _))
       (wr 0 (by change metaIsWritable metas dexKey = true; simp [metas, withdrawMetas, metaIsWritable]))
@@ -418,39 +366,32 @@ theorem op7_withdraw_constructive
       ((own 0).trans ((congrArg ChainAcct.owner a0).trans (owner.1.trans b.lift_progId.symm)))
       (len 0 sz0) (by simpa only [preD] using! magic.1)
       ((own 1).trans ((congrArg ChainAcct.owner a1).trans (owner.2.trans b.lift_progId.symm)))
-      (len 1 sz1) (by simpa only [preH] using! magic.2)
-      (k0.trans (by simpa only [preH] using! linked.1.symm))
+      (len 1 sz1) (by simpa only [preH] using! magic.2) (k0.trans (by simpa only [preH] using! linked.1.symm))
       (k2.trans (by simpa only [preH] using! linked.2.symm))
       (slot_basic b (nd 6)).2.2.1 (slot_basic b (nd 4)).2.2.1 (slot_basic b (nd 5)).2.2.1
       ((key 6).trans tokId) (k4.trans (by simpa only [preD] using! dexMint.symm))
-      (k5.trans (by simpa only [preD] using! dexVault.symm))
-      (by
+      (k5.trans (by simpa only [preD] using! dexVault.symm)) (by
         change accKey b.sPre (b.slotPtr 3) ≠ accKey b.sPre (b.slotPtr 5)
         rw [k3, k5]
         intro e
-        simp [e] at distinct)
-      (by
+        simp [e] at distinct) (by
         change accKey b.sPre (b.slotPtr 4) ≠ accKey b.sPre (b.slotPtr 3)
         rw [k4, k3]
         intro e
         simp [e] at distinct) sp.2
       (fun j hj => by simpa only [legOf, preL j.toNat hj, UInt64.ofNat_toNat] using! flat j hj)
       (by simpa only [preH] using! capGe) (by simpa only [preH] using! noOv)
-      (by simpa only [preH] using! imOk) (by simpa only [preD] using! totCapGe)
-      (by simpa only [preD] using! vaultBalGe)
+      (by simpa only [preH] using! imOk) (by simpa only [preD] using! totCapGe) (by simpa only [preD] using! vaultBalGe)
       ((own 5).trans ((congrArg ChainAcct.owner a5).trans splOwn.1))
       ((own 4).trans ((congrArg ChainAcct.owner a4).trans splOwn.2.1))
-      ((own 3).trans ((congrArg ChainAcct.owner a3).trans splOwn.2.2))
-      (len 5 sz5) (len 4 sz4) (len 3 sz3)
+      ((own 3).trans ((congrArg ChainAcct.owner a3).trans splOwn.2.2)) (len 5 sz5) (len 4 sz4) (len 3 sz3)
       ((slot_rd8 b (nd 4) g4 45 (by rw [splSz.2.1]; decide)).trans mintInit)
       ((slot_rd8 b (nd 4) g4 44 (by rw [splSz.2.1]; decide)).trans mDec)
       ((slot_rd8 b (nd 5) g5 108 (by rw [splSz.1]; decide)).trans vaultSt)
-      ((slot_rd8 b (nd 3) g3 108 (by rw [splSz.2.2]; decide)).trans destSt)
-      (by
+      ((slot_rd8 b (nd 3) g3 108 (by rw [splSz.2.2]; decide)).trans destSt) (by
         change readPubkey b.sPre (b.dataPtr 5) = accKey b.sPre (b.slotPtr 4)
         rw [k4]
-        simpa only [u64_add_0] using! (slot_rdPk b (nd 5) g5 0 (by rw [splSz.1]; decide)).trans vaultMint)
-      (by
+        simpa only [u64_add_0] using! (slot_rdPk b (nd 5) g5 0 (by rw [splSz.1]; decide)).trans vaultMint) (by
         change readPubkey b.sPre (b.dataPtr 3) = accKey b.sPre (b.slotPtr 4)
         rw [k4]
         simpa only [u64_add_0] using! (slot_rdPk b (nd 3) g3 0 (by rw [splSz.2.2]; decide)).trans destMint)
@@ -471,7 +412,6 @@ theorem op7_withdraw_constructive
   · simpa only [sB5] using srcOut
   · simpa only [sB3] using dstOut
   · exact frame
-
 /-- Data bounds survive a step whenever every post account has the size of a pre account. -/
 theorem chainDataBounded_of_sizes {c c' : Chain} (hc : ChainDataBounded c)
     (h : ∀ k a', c'.accts k = some a' → ∃ a, c.accts k = some a ∧ a'.data.size = a.data.size) :
@@ -479,28 +419,20 @@ theorem chainDataBounded_of_sizes {c c' : Chain} (hc : ChainDataBounded c)
   obtain ⟨a, ha, hs⟩ := h k a' ha'
   rw [hs]
   exact hc k a ha
-
 theorem bounds_of_cdb (c : Chain) (metas : List TxAccMeta) (ix : ByteArray)
-    (hc : ChainDataBounded c) (hl : metas.length ≤ 255) (hix : ix.size ≤ 1232) :
-    AgaveTxBounds c metas [] ix :=
+    (hc : ChainDataBounded c) (hl : metas.length ≤ 255) (hix : ix.size ≤ 1232) : AgaveTxBounds c metas [] ix :=
   agaveTxBounds_of_chainDataBounded c metas [] ix hc hl hix
-
 /-- Single `ProgramAgaveStep` as a one-step trace over `Core.dispatch`. -/
-abbrev AT (pid : Pubkey) (isOffCurve : IsOffCurvePda)
-    (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop)
+abbrev AT (pid : Pubkey) (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop)
     (matcherIxGuard : ByteArray → Prop) : Chain → Chain → Prop :=
   ProgramAgaveTrace pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas
     matcherIxGuard
-
 section Steps
 variable {pid : Pubkey} {isOffCurve : IsOffCurvePda}
   {isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop} {matcherIxGuard : ByteArray → Prop}
-
 theorem step14 (c : Chain) (mktKey : Pubkey) (a : ChainAcct) (hc : ChainDataBounded c)
-    (ha : c.accts mktKey = some a) (ho : a.owner = pid)
-    (hs : a.data.size = Market.size.toNat)
-    (hm : (marketOf a).magic = MAGIC_MARKET)
-    (active : (marketOf a).status = STATUS_ACTIVE)
+    (ha : c.accts mktKey = some a) (ho : a.owner = pid) (hs : a.data.size = Market.size.toNat)
+    (hm : (marketOf a).magic = MAGIC_MARKET) (active : (marketOf a).status = STATUS_ACTIVE)
     (stale : (marketOf a).lastOracleSlot.toNat + (marketOf a).maxStaleness.toNat < c.slot.toNat) :
     ∃ c1, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c1 ∧
       ChainDataBounded c1 ∧ c1.slot = c.slot ∧
@@ -520,10 +452,8 @@ theorem step14 (c : Chain) (mktKey : Pubkey) (a : ChainAcct) (hc : ChainDataBoun
     cases found
     exact ⟨a, ha, size.trans hs.symm⟩
   · exact ⟨a', (frame k eq).symm.trans found, rfl⟩
-
 theorem cdb_update2 {c c' : Chain} (hc : ChainDataBounded c) {k1 k2 : Pubkey} {o1 o2 n1 n2 : ChainAcct}
-    (h1 : c.accts k1 = some o1) (h2 : c.accts k2 = some o2)
-    (g1 : c'.accts k1 = some n1) (g2 : c'.accts k2 = some n2)
+    (h1 : c.accts k1 = some o1) (h2 : c.accts k2 = some o2) (g1 : c'.accts k1 = some n1) (g2 : c'.accts k2 = some n2)
     (s1 : n1.data.size = o1.data.size) (s2 : n2.data.size = o2.data.size)
     (frame : ∀ key, key ≠ k1 → key ≠ k2 → c'.accts key = c.accts key) : ChainDataBounded c' :=
   chainDataBounded_of_sizes hc fun k a' hk => by
@@ -532,15 +462,11 @@ theorem cdb_update2 {c c' : Chain} (hc : ChainDataBounded c) {k1 k2 : Pubkey} {o
     · by_cases e2 : k = k2
       · subst e2; rw [g2] at hk; cases hk; exact ⟨o2, h2, s2⟩
       · rw [frame k e1 e2] at hk; exact ⟨a', hk, rfl⟩
-
-theorem cdb_update3 {c c' : Chain} (hc : ChainDataBounded c) {k1 k2 k3 : Pubkey}
-    {o1 o2 o3 n1 n2 n3 : ChainAcct}
+theorem cdb_update3 {c c' : Chain} (hc : ChainDataBounded c) {k1 k2 k3 : Pubkey} {o1 o2 o3 n1 n2 n3 : ChainAcct}
     (h1 : c.accts k1 = some o1) (h2 : c.accts k2 = some o2) (h3 : c.accts k3 = some o3)
     (g1 : c'.accts k1 = some n1) (g2 : c'.accts k2 = some n2) (g3 : c'.accts k3 = some n3)
-    (s1 : n1.data.size = o1.data.size) (s2 : n2.data.size = o2.data.size)
-    (s3 : n3.data.size = o3.data.size)
-    (frame : ∀ key, key ≠ k1 → key ≠ k2 → key ≠ k3 → c'.accts key = c.accts key) :
-    ChainDataBounded c' :=
+    (s1 : n1.data.size = o1.data.size) (s2 : n2.data.size = o2.data.size) (s3 : n3.data.size = o3.data.size)
+    (frame : ∀ key, key ≠ k1 → key ≠ k2 → key ≠ k3 → c'.accts key = c.accts key) : ChainDataBounded c' :=
   chainDataBounded_of_sizes hc fun k a' hk => by
     by_cases e1 : k = k1
     · subst e1; rw [g1] at hk; cases hk; exact ⟨o1, h1, s1⟩
@@ -549,38 +475,29 @@ theorem cdb_update3 {c c' : Chain} (hc : ChainDataBounded c) {k1 k2 k3 : Pubkey}
       · by_cases e3 : k = k3
         · subst e3; rw [g3] at hk; cases hk; exact ⟨o3, h3, s3⟩
         · rw [frame k e1 e2 e3] at hk; exact ⟨a', hk, rfl⟩
-
 private abbrev firstMatchingLeg (f : ChainAcct) (idx marketId : UInt64) : Prop :=
   ∀ j < idx.toNat, let leg := legOf f j
     leg.active = 0 ∨ leg.marketId ≠ marketId
-
 private abbrev settledLeg (leg : Leg) (m : Market) : Prop :=
   leg.entryK = (if leg.side = SIDE_LONG then m.kLong else m.kShort) ∧ leg.posPnl = 0
-
 private abbrev marginFits (total cached minimum : UInt64) : Prop :=
   (if total ≥ cached then total - cached else 0).toNat + minimum.toNat < 2 ^ 64
-
-theorem step13
-    (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct) (hc : ChainDataBounded c)
+theorem step13 (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct) (hc : ChainDataBounded c)
     (distinct : [dexKey, mktKey, pflKey].Nodup) (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m)
     (hf : c.accts pflKey = some f) (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
       f.data.size = portfolioLayout.totalSize.toNat)
-    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧
-      (headerOf f).magic = MAGIC_PORTFOLIO)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
     (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey)
     (live : (marketOf m).status = STATUS_ACTIVE ∨ (marketOf m).status = STATUS_WINDDOWN)
     (idx : UInt64) (idxLt : idx.toNat < 8) (first : firstMatchingLeg f idx (marketOf m).marketId)
     (target : let l := legOf f idx.toNat
-      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
     (settled : settledLeg (legOf f idx.toNat) (marketOf m)) (zeroOi : let l := legOf f idx.toNat
       (if l.side = SIDE_LONG then (marketOf m).oiLong
-        else (marketOf m).oiShort) = 0)
-    (rawFits : let l := legOf f idx.toNat
+        else (marketOf m).oiShort) = 0) (rawFits : let l := legOf f idx.toNat
       l.rawBasis.toNat ≤ (if l.side = SIDE_LONG then (marketOf m).rawBasisLong
-        else (marketOf m).rawBasisShort).toNat)
-    (legsLeft : 0 < (marketOf m).activeLegs.toNat)
+        else (marketOf m).rawBasisShort).toNat) (legsLeft : 0 < (marketOf m).activeLegs.toNat)
     (mmFits : marginFits (headerOf f).totalMm (legOf f idx.toNat).cachedMm (marketOf m).minMm)
     (imFits : marginFits (headerOf f).totalIm (legOf f idx.toNat).cachedIm (marketOf m).minMm)
     (lockFits : (legOf f idx.toNat).lockedMm.toNat ≤ (headerOf f).totalLockedMm.toNat)
@@ -591,8 +508,7 @@ theorem step13
       (∃ d' m' f', c2.accts dexKey = some d' ∧ c2.accts mktKey = some m' ∧ c2.accts pflKey = some f' ∧
         d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
         d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧ dexOf d' = dexOf
-          d ∧
-        marketOf m' = { closeM (marketOf m) l.side l.rawBasis with
+          d ∧ marketOf m' = { closeM (marketOf m) l.side l.rawBasis with
             activeLegs := (marketOf m).activeLegs - 1 } ∧ headerOf f' =
           { h with totalMm := if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0
                    totalIm := if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0
@@ -610,9 +526,7 @@ theorem step13
     ProgramAgaveTrace.single (agaveStep_of_dispatch_ok hB hOk (fun _ h => by cases h)), ?_, rfl, hpost, hrest⟩
   obtain ⟨d', m', f', hd', hm', hf', _, _, _, sd, sm, sf, _⟩ := hpost
   exact cdb_update3 hc hd hm hf hd' hm' hf' sd sm sf hrest
-
-theorem step16
-    (c : Chain) (pid dexKey mktKey : Pubkey) (d m : ChainAcct) (distinct : dexKey ≠ mktKey)
+theorem step16 (c : Chain) (pid dexKey mktKey : Pubkey) (d m : ChainAcct) (distinct : dexKey ≠ mktKey)
     (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m) (do' : d.owner = pid) (mo : m.owner = pid)
     (ds : d.data.size = Dex.size.toNat) (ms : m.data.size = Market.size.toNat) (dm : (dexOf d).magic = MAGIC_DEX)
     (mm : (marketOf m).magic = MAGIC_MARKET) (linked : (marketOf m).dex = dexKey)
@@ -620,11 +534,9 @@ theorem step16
     (rl : (marketOf m).rawBasisLong = 0) (rs : (marketOf m).rawBasisShort = 0) (flat : (marketOf m).activeLegs = 0)
     (pnl : (marketOf m).totalPosPnl ≠ 0) (hc : ChainDataBounded c) :
     ∃ c3, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c3 ∧
-      ChainDataBounded c3 ∧ c3.slot = c.slot ∧ (∀ key, key ≠ dexKey → key ≠ mktKey → c3.accts key =
-        c.accts key) ∧
+      ChainDataBounded c3 ∧ c3.slot = c.slot ∧ (∀ key, key ≠ dexKey → key ≠ mktKey → c3.accts key = c.accts key) ∧
       ∃ d' m', c3.accts dexKey = some d' ∧ c3.accts mktKey = some m' ∧ d'.owner = pid ∧ m'.owner = pid ∧
-        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ dexOf d' = dexOf d ∧
-        marketOf m' = { marketOf m with
+        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ dexOf d' = dexOf d ∧ marketOf m' = { marketOf m with
           status := STATUS_RESOLVED
           resolvedNum := min (marketOf m).realizedPool (marketOf m).totalPosPnl
           resolvedDen := (marketOf m).totalPosPnl
@@ -643,15 +555,12 @@ theorem step16
     ProgramAgaveTrace.single (agaveStep_of_dispatch_ok hB hOk (fun _ h => by cases h)), ?_, rfl, hfr, hpost⟩
   obtain ⟨d', m', hd', hm', _, _, sd, sm, _⟩ := hpost
   exact cdb_update2 hc hd hm hd' hm' sd sm hfr
-
-theorem step17
-    (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct) (hc : ChainDataBounded c)
+theorem step17 (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct) (hc : ChainDataBounded c)
     (distinct : [dexKey, mktKey, pflKey].Nodup) (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m)
     (hf : c.accts pflKey = some f) (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
       f.data.size = portfolioLayout.totalSize.toNat)
-    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧
-      (headerOf f).magic = MAGIC_PORTFOLIO)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
     (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey)
     (resolved : (marketOf m).status = STATUS_RESOLVED) (idx : UInt64) (idxLt : idx.toNat < 8)
     (first : firstMatchingLeg f idx (marketOf m).marketId) (target : let l := legOf f idx.toNat
@@ -667,25 +576,21 @@ theorem step17
         (marketOf m).resolvedNum.toNat / (marketOf m).resolvedDen.toNat < 2 ^ 64)
     (totalCapFits : (dexOf d).totalCapital.toNat + (legOf f idx.toNat).posPnl.toNat *
         (marketOf m).resolvedNum.toNat / (marketOf m).resolvedDen.toNat < 2 ^ 64)
-    (pnlRemains : (legOf f idx.toNat).posPnl.toNat <
-      (marketOf m).totalPosPnl.toNat) :
+    (pnlRemains : (legOf f idx.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat) :
     ∃ c4, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c4 ∧
       ChainDataBounded c4 ∧ c4.slot = c.slot ∧ let pay : UInt64 := UInt64.ofNat ((legOf f idx.toNat).posPnl.toNat *
         (marketOf m).resolvedNum.toNat / (marketOf m).resolvedDen.toNat)
       (∃ d' m' f', c4.accts dexKey = some d' ∧ c4.accts mktKey = some m' ∧ c4.accts pflKey = some f' ∧
         d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
-        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
-        dexOf d' = { dexOf d with
+        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧ dexOf d' = { dexOf d with
           totalResidual := (dexOf d).totalResidual - pay
           totalCapital := (dexOf d).totalCapital + pay } ∧ marketOf m' = { marketOf m with
           realizedPool := (marketOf m).realizedPool - pay
           totalPosPnl := (marketOf m).totalPosPnl - (legOf f idx.toNat).posPnl } ∧ headerOf f' = { headerOf f with
           capital := (headerOf f).capital + pay } ∧ legOf f' idx.toNat = (if (legOf f idx.toNat).lockedMm = 0
             then Core.Kernels.Specs.zeroLeg
-            else { legOf f idx.toNat with posPnl := 0 }) ∧ (∀ j, j < 8 → j ≠ idx.toNat → legOf f' j = legOf
-              f j)) ∧
-      ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → c4.accts key = c.accts key
- := by
+            else { legOf f idx.toNat with posPnl := 0 }) ∧ (∀ j, j < 8 → j ≠ idx.toNat → legOf f' j = legOf f j)) ∧
+      ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → c4.accts key = c.accts key := by
   have hB : AgaveTxBounds c (op17Metas dexKey mktKey pflKey) [] op17Ix :=
     bounds_of_cdb c _ _ hc (by simp [op17Metas]) (by decide)
   obtain ⟨t, hOk, hpost, hrest⟩ := op17_claimResolved_constructive c pid dexKey mktKey pflKey d m f hB distinct
@@ -695,30 +600,24 @@ theorem step17
     ProgramAgaveTrace.single (agaveStep_of_dispatch_ok hB hOk (fun _ h => by cases h)), ?_, rfl, hpost, hrest⟩
   obtain ⟨d', m', f', hd', hm', hf', _, _, _, sd, sm, sf, _⟩ := hpost
   exact cdb_update3 hc hd hm hf hd' hm' hf' sd sm sf hrest
-
 end Steps
-
 /-- Market record right after `StartWindDown`. -/
 def windM (M : Market) : Market := { M with status := STATUS_WINDDOWN }
-
 /-- Market record right after `ClearDeadLeg` of leg `l` from market record `M1`. -/
 def clearedM (M1 : Market) (l : Leg) : Market :=
   { closeM M1 l.side l.rawBasis with activeLegs := M1.activeLegs - 1 }
-
 /-- Market record right after `ResolveMarket`. -/
 def resolvedM (M : Market) : Market :=
   { M with status := STATUS_RESOLVED
            resolvedNum := min M.realizedPool M.totalPosPnl
            resolvedDen := M.totalPosPnl
            insFronted := 0 }
-
 /-- Portfolio header after `ClearDeadLeg` of leg `l`. -/
 def clearedH (h : PortfolioHeader) (l : Leg) : PortfolioHeader :=
   { h with totalMm := if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0
            totalIm := if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0
            capital := h.capital + l.lockedMm
            totalLockedMm := h.totalLockedMm - l.lockedMm }
-
 private theorem clearedM_rawBasis (M : Market) (l : Leg)
     (raw : l.rawBasis = (if l.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort))
     (other : (if l.side = SIDE_LONG then M.rawBasisShort else M.rawBasisLong) = 0) :
@@ -726,20 +625,16 @@ private theorem clearedM_rawBasis (M : Market) (l : Leg)
   by_cases h : l.side = SIDE_LONG <;>
     simp only [h, ite_true, ite_false] at raw other <;>
     simp only [clearedM, closeM, h, ite_true, ite_false, UInt64.sub_self, ← raw, other, and_self]
-
 set_option hygiene false in
 local macro "withPolicy " step:ident : term =>
   `($step (isOffCurve := isOffCurve) (isProgPda := isProgPda) (allowedSigners := allowedSigners)
     (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard))
-
 section Prefix
 variable {isOffCurve : IsOffCurvePda}
   {isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop} {matcherIxGuard : ByteArray → Prop}
-
 set_option hygiene false in
 local macro "ExitTrace" : term =>
   `(FramedAgaveTrace pid Core.dispatch isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard)
-
 /-- `StartWindDown → ClearDeadLeg → ResolveMarket` on one portfolio of an empty-OI market. -/
 theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct)
     (hc : ChainDataBounded c) (distinct : [dexKey, mktKey, pflKey].Nodup)
@@ -747,15 +642,12 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
     (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
       f.data.size = portfolioLayout.totalSize.toNat)
-    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧
-      (headerOf f).magic = MAGIC_PORTFOLIO)
-    (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey)
-    (active : (marketOf m).status = STATUS_ACTIVE)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
+    (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey) (active : (marketOf m).status = STATUS_ACTIVE)
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
     (idx : UInt64) (idxLt : idx.toNat < 8) (first : firstMatchingLeg f idx (marketOf m).marketId)
     (target : let l := legOf f idx.toNat
-      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
     (settled : settledLeg (legOf f idx.toNat) (marketOf m))
     (ol : (marketOf m).oiLong = 0) (os : (marketOf m).oiShort = 0)
     (rbEq : (legOf f idx.toNat).rawBasis = (if (legOf f idx.toNat).side = SIDE_LONG
@@ -773,11 +665,9 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
       ∃ d' m' f', c3.accts dexKey = some d' ∧ c3.accts mktKey = some m' ∧ c3.accts pflKey = some f' ∧
         d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
         d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
-        Dex.readBytes d'.data = Dex.readBytes d.data ∧
-        marketOf m' = resolvedM (clearedM (windM (marketOf m))
+        Dex.readBytes d'.data = Dex.readBytes d.data ∧ marketOf m' = resolvedM (clearedM (windM (marketOf m))
           (legOf f idx.toNat)) ∧ headerOf f' = clearedH (headerOf f) (legOf f idx.toNat) ∧
-        portfolioLayout.readSlotBytes f'.data idx.toNat = Core.Kernels.Specs.zeroLeg ∧
-        (∀ j, j < 8 → j ≠ idx.toNat →
+        portfolioLayout.readSlotBytes f'.data idx.toNat = Core.Kernels.Specs.zeroLeg ∧ (∀ j, j < 8 → j ≠ idx.toNat →
           portfolioLayout.readSlotBytes f'.data j = portfolioLayout.readSlotBytes f.data j) := by
   have hdm : dexKey ≠ mktKey := fun h => by simp [h] at distinct
   have hdf : dexKey ≠ pflKey := fun h => by simp [h] at distinct
@@ -790,18 +680,14 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
   have hf1 : c1.accts pflKey = some f := (fr1 _ hmf.symm).trans hf
   -- Op 13
   obtain ⟨c2, tr2, cdb2, sl2, ⟨d2, m2, f2, hd2, hm2, hf2, od2, om2, of2, sd2, sm2, sf2, rd2, rm2,
-      rf2, rz2, ro2⟩, fr2⟩ :=
-    (withPolicy step13) c1 pid dexKey mktKey pflKey d a1 f cdb1 distinct hd1 ha1 hf1
+      rf2, rz2, ro2⟩, fr2⟩ := (withPolicy step13) c1 pid dexKey mktKey pflKey d a1 f cdb1 distinct hd1 ha1 hf1
       ⟨owner.1, o1, owner.2.2⟩ ⟨size.1, s1, size.2.2⟩
       ⟨magic.1, by rw [e1]; exact magic.2.1, magic.2.2⟩
       ⟨by rw [e1]; exact linked.1, linked.2⟩
       (Or.inr (by rw [e1]; rfl)) idx idxLt (by rw [e1]; exact first) (by rw [e1]; exact target)
-      (by rw [e1]; exact settled)
-      (by simp only [e1, windM, ol, os, ite_self])
-      (by
+      (by rw [e1]; exact settled) (by simp only [e1, windM, ol, os, ite_self]) (by
         rw [e1]
-        exact Nat.le_of_eq (congrArg UInt64.toNat rbEq))
-      (by
+        exact Nat.le_of_eq (congrArg UInt64.toNat rbEq)) (by
         rw [e1]
         change 0 < (marketOf m).activeLegs.toNat
         rw [legsOne]
@@ -817,8 +703,7 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
     by_cases h : (legOf f idx.toNat).side = SIDE_LONG <;>
       simp [clearedM, closeM, windM, h, magic.2.1, linked.1, ol, os, legsOne, pnl]
   obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, hd3, hm3, od3, om3, sd3, sm3, rd3, rm3⟩ :=
-    (withPolicy step16) c2 pid dexKey mktKey d2 m2 hdm hd2 hm2 od2 om2
-      (sd2.trans size.1) (sm2.trans s1)
+    (withPolicy step16) c2 pid dexKey mktKey d2 m2 hdm hd2 hm2 od2 om2 (sd2.trans size.1) (sm2.trans s1)
       (by rw [rd2]; exact magic.1)
       projections.1 projections.2.1 projections.2.2.1 projections.2.2.2.1 projections.2.2.2.2.1
       (e2 ▸ cleared.1) (e2 ▸ cleared.2) projections.2.2.2.2.2.1 projections.2.2.2.2.2.2
@@ -835,11 +720,9 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
   · rw [sd3, sd2]
   · rw [sm3, sm2, s1, size.2.1]
   · rw [rm3, e2]; rfl
-
 /-- Claimable payout of leg `l` against resolved market record `M`. -/
 def payOf (l : Leg) (M : Market) : Nat :=
   l.posPnl.toNat * M.resolvedNum.toNat / M.resolvedDen.toNat
-
 /-- `StartWindDown → ResolveMarket → ClaimResolved` on an empty market with a flat claimant leg. -/
 theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : ChainAcct)
     (hc : ChainDataBounded c) (distinct : [dexKey, mktKey, pflKey].Nodup)
@@ -847,29 +730,21 @@ theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
     (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
       f.data.size = portfolioLayout.totalSize.toNat)
-    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧
-      (headerOf f).magic = MAGIC_PORTFOLIO)
-    (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey)
-    (active : (marketOf m).status = STATUS_ACTIVE)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
+    (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey) (active : (marketOf m).status = STATUS_ACTIVE)
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
     (ol : (marketOf m).oiLong = 0) (os : (marketOf m).oiShort = 0) (rl : (marketOf m).rawBasisLong = 0)
     (rs : (marketOf m).rawBasisShort = 0) (flat : (marketOf m).activeLegs = 0)
     (pnl : (marketOf m).totalPosPnl ≠ 0) (idx : UInt64) (idxLt : idx.toNat < 8)
     (first : firstMatchingLeg f idx (marketOf m).marketId) (target : let l := legOf f idx.toNat
       l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat)
-    (payFits : payOf (legOf f idx.toNat)
-      (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (payPool : payOf (legOf f idx.toNat)
-      (resolvedM (windM (marketOf m))) ≤ (marketOf m).realizedPool.toNat)
-    (payResidual : payOf (legOf f idx.toNat)
+        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat) (payFits : payOf (legOf f idx.toNat)
+      (resolvedM (windM (marketOf m))) < 2 ^ 64) (payPool : payOf (legOf f idx.toNat)
+      (resolvedM (windM (marketOf m))) ≤ (marketOf m).realizedPool.toNat) (payResidual : payOf (legOf f idx.toNat)
       (resolvedM (windM (marketOf m))) ≤ (dexOf d).totalResidual.toNat)
-    (capFits : (headerOf f).capital.toNat + payOf (legOf f idx.toNat)
-        (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf f idx.toNat)
-        (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (pnlRemains : (legOf f idx.toNat).posPnl.toNat <
-      (marketOf m).totalPosPnl.toNat) :
+    (capFits : (headerOf f).capital.toNat + payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
+    (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
+    (pnlRemains : (legOf f idx.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat) :
     ∃ c4, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c4 ∧
       ChainDataBounded c4 ∧ c4.slot = c.slot ∧
       (∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → c4.accts key = c.accts key) ∧
@@ -878,8 +753,7 @@ theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
       let pay : UInt64 := UInt64.ofNat (payOf l M3)
       ∃ d' m' f', c4.accts dexKey = some d' ∧ c4.accts mktKey = some m' ∧ c4.accts pflKey = some f' ∧
         d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
-        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
-        dexOf d' = { dexOf d with
+        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧ dexOf d' = { dexOf d with
           totalResidual := (dexOf d).totalResidual - pay
           totalCapital := (dexOf d).totalCapital + pay } ∧ marketOf m' = { M3 with
           realizedPool := M3.realizedPool - pay
@@ -905,8 +779,7 @@ theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
     rw [rm2, e1]; rfl
   have hf2 : c2.accts pflKey = some f := (fr2 _ hdf.symm hmf.symm).trans hf1
   obtain ⟨c4, tr4, cdb4, sl4, ⟨d4, m4, f4, hd4, hm4, hf4, od4, om4, of4, sd4, sm4, sf4, rd4, rm4,
-      rf4, rz4, ro4⟩, fr4⟩ :=
-    (withPolicy step17) c2 pid dexKey mktKey pflKey d2 m2 f cdb2 distinct hd2 hm2 hf2
+      rf4, rz4, ro4⟩, fr4⟩ := (withPolicy step17) c2 pid dexKey mktKey pflKey d2 m2 f cdb2 distinct hd2 hm2 hf2
       ⟨od2, om2, owner.2.2⟩ ⟨sd2.trans size.1, sm2.trans (s1.trans rfl), size.2.2⟩
       ⟨by rw [rd2]; exact magic.1, by rw [e2]; exact magic.2.1, magic.2.2⟩
       ⟨by rw [e2]; exact linked.1, linked.2⟩ (by rw [e2]; rfl) idx idxLt
@@ -927,16 +800,12 @@ theorem prefixClaim (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
   · rw [rd4, rd2, e2]; rfl
   · rw [rm4, e2]; rfl
   · rw [rf4, e2]; rfl
-
 /-- Market record after wind-down, clearing leg `l`, and resolution. -/
 def resolvedAfterClear (M : Market) (l : Leg) : Market := resolvedM (clearedM (windM M) l)
-
-private theorem resolvedAfterClear_fields (M : Market) (l : Leg) :
-    let R := resolvedAfterClear M l
+private theorem resolvedAfterClear_fields (M : Market) (l : Leg) : let R := resolvedAfterClear M l
     R.magic = M.magic ∧ R.dex = M.dex ∧ R.marketId = M.marketId ∧
       R.realizedPool = M.realizedPool ∧ R.resolvedDen = M.totalPosPnl ∧ R.totalPosPnl = M.totalPosPnl := by
   by_cases h : l.side = SIDE_LONG <;> simp [resolvedAfterClear, resolvedM, clearedM, closeM, windM, h]
-
 /-- `StartWindDown → ClearDeadLeg (A) → ResolveMarket → ClaimResolved (B)`. -/
 theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB : ChainAcct)
     (hc : ChainDataBounded c) (distinct : [dexKey, mktKey, pflA, pflB].Nodup)
@@ -952,8 +821,7 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
     (idxA : UInt64) (idxALt : idxA.toNat < 8) (firstA : firstMatchingLeg fA idxA (marketOf m).marketId)
     (targetA : let l := legOf fA idxA.toNat
-      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
     (settledA : settledLeg (legOf fA idxA.toNat) (marketOf m))
     (ol : (marketOf m).oiLong = 0) (os : (marketOf m).oiShort = 0)
     (rbEq : (legOf fA idxA.toNat).rawBasis = (if (legOf fA idxA.toNat).side = SIDE_LONG
@@ -968,10 +836,8 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
     (idxB : UInt64) (idxBLt : idxB.toNat < 8) (firstB : firstMatchingLeg fB idxB (marketOf m).marketId)
     (targetB : let l := legOf fB idxB.toNat
       l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat)
-    (payFits : payOf (legOf fB idxB.toNat)
-      (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
-    (payPool : payOf (legOf fB idxB.toNat)
+        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat) (payFits : payOf (legOf fB idxB.toNat)
+      (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64) (payPool : payOf (legOf fB idxB.toNat)
       (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) ≤ (marketOf m).realizedPool.toNat)
     (payResidual : payOf (legOf fB idxB.toNat)
       (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) ≤ (dexOf d).totalResidual.toNat)
@@ -979,8 +845,7 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
         (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
     (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf fB idxB.toNat)
         (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
-    (pnlRemains : (legOf fB idxB.toNat).posPnl.toNat <
-      (marketOf m).totalPosPnl.toNat) :
+    (pnlRemains : (legOf fB idxB.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat) :
     ∃ c4, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c c4 ∧
       ChainDataBounded c4 ∧ c4.slot = c.slot ∧
       (∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflA → key ≠ pflB → c4.accts key = c.accts key) ∧
@@ -1012,8 +877,7 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
   have distB : [dexKey, mktKey, pflB].Nodup := by simp [hdm, hdB, hmB]
   -- Op 14, Op 13 (A), Op 16 exactly as in `prefixClear`
   obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, a3, hd3, hm3, ha3, od3, om3, oa3, sd3, sm3, sa3, rd3, rm3,
-      ra3, rz3, ro3⟩ :=
-    (withPolicy prefixClear) c pid dexKey mktKey pflA d m fA hc distA hd hm hA
+      ra3, rz3, ro3⟩ := (withPolicy prefixClear) c pid dexKey mktKey pflA d m fA hc distA hd hm hA
       ⟨owner.1, owner.2.1, owner.2.2.1⟩ ⟨size.1, size.2.1, size.2.2.1⟩
       ⟨magic.1, magic.2.1, magic.2.2.1⟩ ⟨linked.1, linked.2.1⟩ active stale idxA idxALt firstA
       targetA settledA ol os rbEq rbOther legsOne pnl mmFits imFits lockFits capFitsA
@@ -1024,15 +888,12 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
   have hB3 : c3.accts pflB = some fB := (fr3 _ hdB.symm hmB.symm hAB.symm).trans hB
   -- Op 17 (B)
   obtain ⟨c4, tr4, cdb4, sl4, ⟨d4, m4, b4, hd4, hm4, hb4, od4, om4, ob4, sd4, sm4, sb4, rd4, rm4,
-      rb4, rz4, ro4⟩, fr4⟩ :=
-    (withPolicy step17) c3 pid dexKey mktKey pflB d3 m3 fB cdb3 distB hd3 hm3 hB3
+      rb4, rz4, ro4⟩, fr4⟩ := (withPolicy step17) c3 pid dexKey mktKey pflB d3 m3 fB cdb3 distB hd3 hm3 hB3
       ⟨od3, om3, owner.2.2.2⟩ ⟨sd3.trans size.1, sm3.trans size.2.1, size.2.2.2⟩
       ⟨by simpa only [rd3] using magic.1, by simpa only [e3, magic3] using magic.2.1, magic.2.2.2⟩
       ⟨by simpa only [e3, dex3] using linked.1, linked.2.2⟩
-      (by simp only [e3, resolvedAfterClear, resolvedM]) idxB idxBLt
-      (by simpa only [e3, id3] using firstB)
-      (by simpa only [e3, id3] using targetB)
-      (by simpa only [e3, den3] using pnl)
+      (by simp only [e3, resolvedAfterClear, resolvedM]) idxB idxBLt (by simpa only [e3, id3] using firstB)
+      (by simpa only [e3, id3] using targetB) (by simpa only [e3, den3] using pnl)
       (by simpa only [e3, payOf] using payFits) (by simpa only [e3, pool3, payOf] using payPool)
       (by rw [e3, rd3]; exact payResidual) (by rw [e3]; exact capFitsB)
       (by simpa only [e3, rd3, payOf] using totalCapFits) (by simpa only [e3, pnl3] using pnlRemains)
@@ -1042,22 +903,18 @@ theorem prefixFull (c : Chain) (pid dexKey mktKey pflA pflB : Pubkey) (d m fA fB
   let claim : ExitTrace keep c3 c4 := ⟨tr4, fun k h => fr4 k h.1 h.2.1 h.2.2.2⟩
   let proof := clear.trans claim
   refine ⟨c4, proof.trace, cdb4, sl4.trans sl3, fun k h1 h2 h3 h4 => proof.lookup k ⟨h1, h2, h3, h4⟩,
-    d4, m4, a3, b4, hd4, hm4, ha4, hb4, od4, om4, oa3, ob4, ?_, ?_, sa3, sb4,
-    ?_, ?_, ra3, rz3, ro3, ?_, rz4, ro4⟩
+    d4, m4, a3, b4, hd4, hm4, ha4, hb4, od4, om4, oa3, ob4, ?_, ?_, sa3, sb4, ?_, ?_, ra3, rz3, ro3, ?_, rz4, ro4⟩
   · rw [sd4, sd3]
   · rw [sm4, sm3]
   · rw [rd4, rd3, e3]; rfl
   · rw [rm4, e3]; rfl
   · rw [rb4, e3]; rfl
-
 /-- SPL-side and instruction facts for `Op 7` (withdraw), collected once. -/
 def WithdrawSplFacts (pid dexKey mintKey vaultKey tokKey : Pubkey)
     (d dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64) : Prop :=
   (byteArrayRead ix 0 = IxOp.withdrawCollateral ∧ 9 ≤ ix.size ∧ ix.size ≤ 1232 ∧
     byteArrayReadU64 ix 1 = amount ∧ 0 < amount.toNat) ∧
-  tokKey = splTokenProgId ∧
-  (dexOf d).quoteMint = mintKey ∧
-  (dexOf d).vaultPda = vaultKey ∧
+  tokKey = splTokenProgId ∧ (dexOf d).quoteMint = mintKey ∧ (dexOf d).vaultPda = vaultKey ∧
   amount.toNat ≤ (dexOf d).vaultBalance.toNat ∧
   (vlt.owner = splTokenProgId ∧ mnt.owner = splTokenProgId ∧ dst.owner = splTokenProgId) ∧
   (vlt.data.size = 165 ∧ mnt.data.size = 82 ∧ dst.data.size = 165) ∧
@@ -1069,12 +926,9 @@ def WithdrawSplFacts (pid dexKey mintKey vaultKey tokKey : Pubkey)
   byteArrayReadPubkey vlt.data 32 = vaultKey ∧
   amount.toNat ≤ vlt.splAmount.toNat ∧
   dst.splAmount.toNat + amount.toNat < 2 ^ 64 ∧
-  pdaDerive (pda3SeedsBytes TAG_DEX_VAULT dexKey (dexOf d).vaultBump)
-    (pubkeyToBytes pid) = pubkeyToBytes vaultKey ∧
+  pdaDerive (pda3SeedsBytes TAG_DEX_VAULT dexKey (dexOf d).vaultBump) (pubkeyToBytes pid) = pubkeyToBytes vaultKey ∧
   ConcreteIsOffCurvePda vaultKey
-
-private theorem withdrawWithFacts {c : Chain}
-    {pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey}
+private theorem withdrawWithFacts {c : Chain} {pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey}
     {d f dst mnt vlt : ChainAcct} {ix : ByteArray} {amount : UInt64}
     (hc : ChainDataBounded c) (distinct : [dexKey, pflKey, ownerKey, destKey, mintKey, vaultKey, tokKey].Nodup)
     (hd : c.accts dexKey = some d) (hf : c.accts pflKey = some f)
@@ -1086,8 +940,7 @@ private theorem withdrawWithFacts {c : Chain}
     (flat : ∀ j : UInt64, j.toNat < 8 → (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT)
     (capGe : amount.toNat ≤ (headerOf f).capital.toNat)
     (noOv : (headerOf f).capital.toNat - amount.toNat + (headerOf f).totalLockedMm.toNat < 2 ^ 64)
-    (imOk : (headerOf f).totalIm.toNat ≤
-      (headerOf f).capital.toNat - amount.toNat + (headerOf f).totalLockedMm.toNat)
+    (imOk : (headerOf f).totalIm.toNat ≤ (headerOf f).capital.toNat - amount.toNat + (headerOf f).totalLockedMm.toNat)
     (totCapGe : amount.toNat ≤ (dexOf d).totalCapital.toNat)
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
     (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey) :
@@ -1107,7 +960,6 @@ private theorem withdrawWithFacts {c : Chain}
     splOwn splSz mintInit mintDec vaultSt destSt vaultMint destMint vaultNN destNN vaultAuth
     splBal splNoOv pda offCurve
   exact ⟨t, run, step _ _ _ _ _ hSign, post⟩
-
 theorem constructive_outage_exit_clear_to_withdraw
     (c : Chain) (pid dexKey mktKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey)
     (d m f dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64) (hc : ChainDataBounded c)
@@ -1117,15 +969,13 @@ theorem constructive_outage_exit_clear_to_withdraw
     (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
       f.data.size = portfolioLayout.totalSize.toNat)
-    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧
-      (headerOf f).magic = MAGIC_PORTFOLIO)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
     (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey) (pflOwner : (headerOf f).owner = ownerKey)
     (active : (marketOf m).status = STATUS_ACTIVE)
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
     (idx : UInt64) (idxLt : idx.toNat < 8) (first : firstMatchingLeg f idx (marketOf m).marketId)
     (target : let l := legOf f idx.toNat
-      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
     (settled : settledLeg (legOf f idx.toNat) (marketOf m))
     (ol : (marketOf m).oiLong = 0) (os : (marketOf m).oiShort = 0)
     (rbEq : (legOf f idx.toNat).rawBasis = (if (legOf f idx.toNat).side = SIDE_LONG
@@ -1142,11 +992,9 @@ theorem constructive_outage_exit_clear_to_withdraw
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
     (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey)
     (totCapGe : amount.toNat ≤ (dexOf d).totalCapital.toNat) (capGe : amount.toNat ≤ (clearedH (headerOf f)
-      (legOf f idx.toNat)).capital.toNat)
-    (noOv : ((clearedH (headerOf f)
+      (legOf f idx.toNat)).capital.toNat) (noOv : ((clearedH (headerOf f)
         (legOf f idx.toNat)).capital.toNat - amount.toNat) + (clearedH (headerOf f)
-        (legOf f idx.toNat)).totalLockedMm.toNat < 2 ^ 64)
-    (imOk : (clearedH (headerOf f)
+        (legOf f idx.toNat)).totalLockedMm.toNat < 2 ^ 64) (imOk : (clearedH (headerOf f)
         (legOf f idx.toNat)).totalIm.toNat ≤ ((clearedH (headerOf f)
         (legOf f idx.toNat)).capital.toNat - amount.toNat) + (clearedH (headerOf f)
         (legOf f idx.toNat)).totalLockedMm.toNat) :
@@ -1162,8 +1010,7 @@ theorem constructive_outage_exit_clear_to_withdraw
         post.accts pflKey = some f' ∧ post.accts vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧
         marketOf m' = resolvedM (clearedM (windM (marketOf m))
           (legOf f idx.toNat)) ∧ (dexOf d').totalCapital = (dexOf d).totalCapital - amount ∧
-        (headerOf f').capital = (clearedH (headerOf f)
-            (legOf f idx.toNat)).capital - amount ∧
+        (headerOf f').capital = (clearedH (headerOf f) (legOf f idx.toNat)).capital - amount ∧
         vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
   have dist3 : [dexKey, mktKey, pflKey].Nodup := distinct.sublist (by simp)
   have dist7 : [dexKey, pflKey, ownerKey, destKey, mintKey, vaultKey, tokKey].Nodup :=
@@ -1171,8 +1018,7 @@ theorem constructive_outage_exit_clear_to_withdraw
   have keys := (List.nodup_append.mp (show ([dexKey, mktKey, pflKey] ++
     [ownerKey, destKey, mintKey, vaultKey, tokKey]).Nodup from distinct)).2.2
   obtain ⟨c3, tr3, cdb3, sl3, fr3, d3, m3, f3, hd3, hm3, hf3, od3, om3, of3, sd3, sm3, sf3, rd3, rm3,
-      rf3, rz3, ro3⟩ :=
-    (withPolicy prefixClear) c pid dexKey mktKey pflKey d m f hc dist3 hd hm hf owner
+      rf3, rz3, ro3⟩ := (withPolicy prefixClear) c pid dexKey mktKey pflKey d m f hc dist3 hd hm hf owner
       size magic linked active stale idx idxLt first target settled ol os rbEq rbOther legsOne pnl
       mmFits imFits lockFits capFits
   change dexOf d3 = dexOf d at rd3
@@ -1188,12 +1034,10 @@ theorem constructive_outage_exit_clear_to_withdraw
   obtain ⟨t, hOk, step, fr7, post7⟩ := withdrawWithFacts
     (isProgPda := isProgPda) (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard)
     cdb3 dist7 hd3 hf3 ((trace.lookup destKey (by simp [splKeys])).trans hdst)
-    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt)
-    ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
+    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt) ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
     ⟨od3, of3⟩ ⟨sd3.trans size.1, sf3.trans size.2.2⟩
     ⟨by rw [rd3]; exact magic.1, by rw [rf3]; exact magic.2.2⟩
-    ⟨by rw [rf3]; exact linked.2, by rw [rf3]; exact pflOwner⟩
-    (by
+    ⟨by rw [rf3]; exact linked.2, by rw [rf3]; exact pflOwner⟩ (by
       intro j hj
       by_cases hji : j = idx
       · subst hji; exact Or.inl (by rw [rz3]; rfl)
@@ -1210,12 +1054,8 @@ theorem constructive_outage_exit_clear_to_withdraw
   · rw [rm3]
   · rw [tc, rd3]
   · rw [cap, rf3]
-
-theorem leg_side_posPnl_zero (l : Leg) (h : l.side = SIDE_FLAT) :
-    ({ l with posPnl := 0 } : Leg).side = SIDE_FLAT := h
-
-private theorem claimFlat {old post : ChainAcct} {idx : UInt64}
-    (side : (legOf old idx.toNat).side = SIDE_FLAT)
+theorem leg_side_posPnl_zero (l : Leg) (h : l.side = SIDE_FLAT) : ({ l with posPnl := 0 } : Leg).side = SIDE_FLAT := h
+private theorem claimFlat {old post : ChainAcct} {idx : UInt64} (side : (legOf old idx.toNat).side = SIDE_FLAT)
     (cleared : legOf post idx.toNat = if (legOf old idx.toNat).lockedMm = 0 then Core.Kernels.Specs.zeroLeg
       else { legOf old idx.toNat with posPnl := 0 })
     (untouched : ∀ j, j < 8 → j ≠ idx.toNat → legOf post j = legOf old j)
@@ -1231,7 +1071,6 @@ private theorem claimFlat {old post : ChainAcct} {idx : UInt64}
     · exact Or.inr (leg_side_posPnl_zero _ side)
   · rw [untouched _ hj (fun h => eq (UInt64.toNat_inj.mp h))]
     exact flat j hj eq
-
 theorem constructive_outage_exit_claim_to_withdraw
     (c : Chain) (pid dexKey mktKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey)
     (d m f dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64) (hc : ChainDataBounded c)
@@ -1241,8 +1080,7 @@ theorem constructive_outage_exit_claim_to_withdraw
     (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
     (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
       f.data.size = portfolioLayout.totalSize.toNat)
-    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧
-      (headerOf f).magic = MAGIC_PORTFOLIO)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (marketOf m).magic = MAGIC_MARKET ∧ (headerOf f).magic = MAGIC_PORTFOLIO)
     (linked : (marketOf m).dex = dexKey ∧ (headerOf f).dex = dexKey) (pflOwner : (headerOf f).owner = ownerKey)
     (active : (marketOf m).status = STATUS_ACTIVE)
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
@@ -1251,19 +1089,13 @@ theorem constructive_outage_exit_claim_to_withdraw
     (pnl : (marketOf m).totalPosPnl ≠ 0) (idx : UInt64) (idxLt : idx.toNat < 8)
     (first : firstMatchingLeg f idx (marketOf m).marketId) (target : let l := legOf f idx.toNat
       l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat)
-    (payFits : payOf (legOf f idx.toNat)
-      (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (payPool : payOf (legOf f idx.toNat)
-      (resolvedM (windM (marketOf m))) ≤ (marketOf m).realizedPool.toNat)
-    (payResidual : payOf (legOf f idx.toNat)
+        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat) (payFits : payOf (legOf f idx.toNat)
+      (resolvedM (windM (marketOf m))) < 2 ^ 64) (payPool : payOf (legOf f idx.toNat)
+      (resolvedM (windM (marketOf m))) ≤ (marketOf m).realizedPool.toNat) (payResidual : payOf (legOf f idx.toNat)
       (resolvedM (windM (marketOf m))) ≤ (dexOf d).totalResidual.toNat)
-    (capFits : (headerOf f).capital.toNat + payOf (legOf f idx.toNat)
-        (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf f idx.toNat)
-        (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (pnlRemains : (legOf f idx.toNat).posPnl.toNat <
-      (marketOf m).totalPosPnl.toNat)
+    (capFits : (headerOf f).capital.toNat + payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
+    (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
+    (pnlRemains : (legOf f idx.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat)
     (otherFlat : ∀ j : UInt64, j.toNat < 8 → j ≠ idx → (legOf f j.toNat).active = 0 ∨
       (legOf f j.toNat).side = SIDE_FLAT)
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
@@ -1289,8 +1121,7 @@ theorem constructive_outage_exit_claim_to_withdraw
         [ownerKey] t
       ∃ m' d' f' vlt' dst', post.accts mktKey = some m' ∧ post.accts dexKey = some d' ∧
         post.accts pflKey = some f' ∧ post.accts vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧
-        marketOf m' = { M3 with realizedPool := (M3.realizedPool - pay), totalPosPnl := (M3.totalPosPnl - l.posPnl) }
-          ∧
+        marketOf m' = { M3 with realizedPool := (M3.realizedPool - pay), totalPosPnl := (M3.totalPosPnl - l.posPnl) } ∧
         (dexOf d').totalCapital = ((dexOf d).totalCapital + pay) - amount ∧ (headerOf f').capital =
           ((headerOf f).capital + pay) - amount ∧
         vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
@@ -1314,12 +1145,10 @@ theorem constructive_outage_exit_claim_to_withdraw
   obtain ⟨t, hOk, step, fr7, post7⟩ := withdrawWithFacts
     (isProgPda := isProgPda) (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard)
     cdb3 dist7 hd3 hf3 ((trace.lookup destKey (by simp [splKeys])).trans hdst)
-    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt)
-    ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
+    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt) ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
     ⟨od3, of3⟩ ⟨sd3.trans size.1, sf3.trans size.2.2⟩
     ⟨by rw [rd3]; exact magic.1, by rw [rf3]; exact magic.2.2⟩
-    ⟨by rw [rf3]; exact linked.2, by rw [rf3]; exact pflOwner⟩
-    (claimFlat target.2.2.2.1 rz3 ro3 otherFlat)
+    ⟨by rw [rf3]; exact linked.2, by rw [rf3]; exact pflOwner⟩ (claimFlat target.2.2.2.1 rz3 ro3 otherFlat)
     (by rwa [rf3]) (by rwa [rf3]) (by rwa [rf3]) (by rwa [rd3]) spl' hSign
   obtain ⟨d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ := post7
   have unchanged (key : Pubkey) (h : key ≠ dexKey) (hp : key ≠ pflKey)
@@ -1331,7 +1160,6 @@ theorem constructive_outage_exit_claim_to_withdraw
   · rw [rm3] <;> rfl
   · rw [tc, rd3] <;> rfl
   · rw [cap, rf3] <;> rfl
-
 theorem constructive_outage_exit_two_portfolio_full
     (c : Chain) (pid dexKey mktKey pflA pflB ownerKey destKey mintKey vaultKey tokKey : Pubkey)
     (d m fA fB dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64) (hc : ChainDataBounded c)
@@ -1349,8 +1177,7 @@ theorem constructive_outage_exit_two_portfolio_full
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
     (idxA : UInt64) (idxALt : idxA.toNat < 8) (firstA : firstMatchingLeg fA idxA (marketOf m).marketId)
     (targetA : let l := legOf fA idxA.toNat
-      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+      l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
     (settledA : settledLeg (legOf fA idxA.toNat) (marketOf m))
     (ol : (marketOf m).oiLong = 0) (os : (marketOf m).oiShort = 0)
     (rbEq : (legOf fA idxA.toNat).rawBasis = (if (legOf fA idxA.toNat).side = SIDE_LONG
@@ -1365,10 +1192,8 @@ theorem constructive_outage_exit_two_portfolio_full
     (idxB : UInt64) (idxBLt : idxB.toNat < 8) (firstB : firstMatchingLeg fB idxB (marketOf m).marketId)
     (targetB : let l := legOf fB idxB.toNat
       l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧
-        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat)
-    (payFits : payOf (legOf fB idxB.toNat)
-      (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
-    (payPool : payOf (legOf fB idxB.toNat)
+        l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 < l.posPnl.toNat) (payFits : payOf (legOf fB idxB.toNat)
+      (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64) (payPool : payOf (legOf fB idxB.toNat)
       (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) ≤ (marketOf m).realizedPool.toNat)
     (payResidual : payOf (legOf fB idxB.toNat)
       (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) ≤ (dexOf d).totalResidual.toNat)
@@ -1376,21 +1201,17 @@ theorem constructive_outage_exit_two_portfolio_full
         (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
     (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf fB idxB.toNat)
         (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
-    (pnlRemains : (legOf fB idxB.toNat).posPnl.toNat <
-      (marketOf m).totalPosPnl.toNat)
+    (pnlRemains : (legOf fB idxB.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat)
     (pflOwner : (headerOf fB).owner = ownerKey)
     (otherFlat : ∀ j : UInt64, j.toNat < 8 → j ≠ idxB → (legOf fB j.toNat).active = 0 ∨
       (legOf fB j.toNat).side = SIDE_FLAT)
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
     (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey)
     (totCapGe : amount.toNat ≤ ((dexOf d).totalCapital + UInt64.ofNat (payOf (legOf fB idxB.toNat)
-        (resolvedAfterClear (marketOf m)
-          (legOf fA idxA.toNat)))).toNat)
+        (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)))).toNat)
     (capGe : amount.toNat ≤ ((headerOf fB).capital + UInt64.ofNat (payOf (legOf fB idxB.toNat)
-        (resolvedAfterClear (marketOf m)
-          (legOf fA idxA.toNat)))).toNat)
-    (noOv : (((headerOf fB).capital + UInt64.ofNat (payOf (legOf fB idxB.toNat)
-          (resolvedAfterClear (marketOf m)
+        (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)))).toNat)
+    (noOv : (((headerOf fB).capital + UInt64.ofNat (payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m)
             (legOf fA idxA.toNat)))).toNat - amount.toNat) + (headerOf fB).totalLockedMm.toNat < 2 ^ 64)
     (imOk : (headerOf fB).totalIm.toNat ≤ (((headerOf fB).capital + UInt64.ofNat (payOf (legOf fB idxB.toNat)
           (resolvedAfterClear (marketOf m)
@@ -1412,8 +1233,7 @@ theorem constructive_outage_exit_two_portfolio_full
         post.accts pflA = some a' ∧ headerOf a' = clearedH (headerOf fA) lA ∧
         legOf a' idxA.toNat = Core.Kernels.Specs.zeroLeg ∧
         marketOf m' = { M3 with realizedPool := (M3.realizedPool - pay), totalPosPnl := (M3.totalPosPnl - lB.posPnl)
-          } ∧
-        (dexOf d').totalCapital = ((dexOf d).totalCapital + pay) - amount ∧ (headerOf f').capital =
+          } ∧ (dexOf d').totalCapital = ((dexOf d).totalCapital + pay) - amount ∧ (headerOf f').capital =
           ((headerOf fB).capital + pay) - amount ∧
         vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
   have distF : [dexKey, mktKey, pflA, pflB].Nodup := distinct.sublist (by simp)
@@ -1438,12 +1258,10 @@ theorem constructive_outage_exit_two_portfolio_full
   obtain ⟨t, hOk, step, fr7, post7⟩ := withdrawWithFacts
     (isProgPda := isProgPda) (allowedInboundPdas := allowedInboundPdas) (matcherIxGuard := matcherIxGuard)
     cdb3 dist7 hd3 hb3 ((trace.lookup destKey (by simp [splKeys])).trans hdst)
-    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt)
-    ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
+    ((trace.lookup mintKey (by simp [splKeys])).trans hmnt) ((trace.lookup vaultKey (by simp [splKeys])).trans hvlt)
     ⟨od3, ob3⟩ ⟨sd3.trans size.1, sb3.trans size.2.2.2⟩
     ⟨by rw [rd3]; exact magic.1, by rw [rb3]; exact magic.2.2.2⟩
-    ⟨by rw [rb3]; exact linked.2.2, by rw [rb3]; exact pflOwner⟩
-    (claimFlat targetB.2.2.2.1 zb3 ob3' otherFlat)
+    ⟨by rw [rb3]; exact linked.2.2, by rw [rb3]; exact pflOwner⟩ (claimFlat targetB.2.2.2.1 zb3 ob3' otherFlat)
     (by rwa [rb3]) (by rwa [rb3]) (by rwa [rb3]) (by rwa [rd3]) spl' hSign
   obtain ⟨d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ := post7
   have unchanged (key : Pubkey) (h : key ≠ dexKey) (hp : key ≠ pflB)
@@ -1458,7 +1276,5 @@ theorem constructive_outage_exit_two_portfolio_full
   · rw [rm3] <;> rfl
   · rw [tc, rd3] <;> rfl
   · rw [cap, rb3] <;> rfl
-
 end Prefix
-
 end Percolator.Verify.TypedOutageExit

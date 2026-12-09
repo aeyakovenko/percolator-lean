@@ -9,14 +9,9 @@ import Percolator.Verify.TypedModuleMathAndIns
 
 namespace Percolator.Verify.TypedFrozenAndGenesis
 
-open LeanSVM LeanSVM.Verify LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.Verify.DoStep Percolator.Core.Kernels.Specs
-open Percolator.Verify.TypedModuleMathAndIns
-open Percolator.TypedAccounts
-open Percolator
-open Percolator.Verify.TypedChainComposition
-open Percolator.Verify.TypedComposition (waveHandlers)
+open LeanSVM LeanSVM.Verify LeanSVM.Input LeanSVM.Math DoStep Percolator Percolator.TypedAccounts
+open Percolator.Core.Kernels.Specs TypedModuleMathAndIns TypedChainComposition
+open TypedComposition (waveHandlers)
 
 export TypedChainComposition (MarketRules marketRules)
 
@@ -37,15 +32,10 @@ theorem liveOps_complete (o : LiveOp) : o ∈ liveOps := by
   cases o <;> simp [liveOps]
 
 theorem live_code_iff_not_dead (b : UInt8) : (∃ o : LiveOp, o.code = b) ↔ ¬ isDeadOp b := by
-  constructor
-  · rintro ⟨o, rfl⟩
-    cases o <;> unfold isDeadOp LiveOp.code <;> decide
-  · intro h
-    have key : ∀ b : UInt8, ¬ isDeadOp b → ∃ o ∈ liveOps, o.code = b := by
-      unfold isDeadOp liveOps LiveOp.code
-      decide
-    obtain ⟨o, _, ho⟩ := key b h
-    exact ⟨o, ho⟩
+  have finite : ∀ b : UInt8, (∃ o ∈ liveOps, o.code = b) ↔ ¬ isDeadOp b := by
+    unfold isDeadOp liveOps LiveOp.code
+    decide
+  simpa only [liveOps_complete, true_and] using finite b
 
 theorem all_opcodes_dispatched_and_covered (w : TypedWorld) :
     (∀ b : UInt8, ¬ isDeadOp b → ∃ o : LiveOp, o.code = b ∧ HandlerPres w o) ∧
@@ -57,13 +47,13 @@ theorem all_opcodes_dispatched_and_covered (w : TypedWorld) :
     liveOps.length = 21 ∧ (liveOps.map LiveOp.code).Nodup ∧
     LiveOp.depositInsurance.code = 8 ∧ LiveOp.depositBuffer.code = 24 ∧
     LiveOp.withdrawBuffer.code = 25 ∧ isDeadOp 15 := by
-  refine ⟨fun b hb => ?_, fun input s s1 n acc0 ix progId hP hL hD =>
-    entrypoint_invalid_opcodes_err hP hL hD, liveOps_length, liveOps_codes_nodup,
+  exact ⟨fun b hb => by
+    obtain ⟨o, rfl⟩ := (live_code_iff_not_dead b).mpr hb
+    exact ⟨o, rfl, (waveHandlers w).get o⟩,
+    fun _ _ _ _ _ _ _ => entrypoint_invalid_opcodes_err, liveOps_length, liveOps_codes_nodup,
     rfl, rfl, rfl, by
       unfold isDeadOp
       decide⟩
-  obtain ⟨o, ho⟩ := (live_code_iff_not_dead b).mpr hb
-  exact ⟨o, ho, (waveHandlers w).get o⟩
 
 theorem dispatch_ok_is_live {input : Ptr} {s s' : SvmState}
     (hOk : Percolator.Core.dispatch input s = .ok () s') :
@@ -71,8 +61,7 @@ theorem dispatch_ok_is_live {input : Ptr} {s s' : SvmState}
       parseIxOnly input s = .ok (n, acc0, ix, progId) s ∧ 1 ≤ ix.len.toNat ∧
       s.readU8 ix.ptr = o.code ∧ ¬ isDeadOp (s.readU8 ix.ptr) ∧ o.handler input s = .ok () s' := by
   obtain ⟨o, n, acc0, ix, progId, s1, hP, hL, hC, hH⟩ := dispatch_ok_exists_op hOk
-  have hs1 : s1 = s := PureM.parseIxOnly input s _ s1 hP
-  subst s1
+  cases PureM.parseIxOnly input s _ s1 hP
   exact ⟨o, n, acc0, ix, progId, hP, hL, hC, (live_code_iff_not_dead _).mp ⟨o, hC.symm⟩, hH⟩
 
 def RulesFrozen (progId dexKey : Pubkey) (c c' : AccountDb) : Prop :=
@@ -84,31 +73,21 @@ def RulesFrozen (progId dexKey : Pubkey) (c c' : AccountDb) : Prop :=
   (∀ k a, c.accts k = some a → IsRetiredAcct progId a →
     ∃ a', c'.accts k = some a' ∧ IsRetiredAcct progId a')
 
-theorem RulesFrozen.refl (progId dexKey : Pubkey) (c : AccountDb) : RulesFrozen progId dexKey c c :=
-  ⟨fun _ a h hl hd => ⟨a, h, Or.inl ⟨hl, hd, rfl⟩⟩, fun _ a h hr => ⟨a, h, hr⟩⟩
-
-theorem RulesFrozen.trans {progId dexKey : Pubkey} {c1 c2 c3 : AccountDb}
-    (h12 : RulesFrozen progId dexKey c1 c2) (h23 : RulesFrozen progId dexKey c2 c3) :
-    RulesFrozen progId dexKey c1 c3 := by
-  unfold RulesFrozen at *
-  grind
+private abbrev AfterHandler (w : TypedWorld) (o : LiveOp) (post : AccountDb → AccountDb → Prop) : Prop :=
+  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
+    (hCpi : VerifyCpiHandler) (sPost : SvmState),
+    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
+    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
+    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
+    post c (commitTx c metas signers sPost)
 
 def RulesHandler (w : TypedWorld) (o : LiveOp) : Prop :=
-  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
-    (hCpi : VerifyCpiHandler) (sPost : SvmState),
-    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    RulesFrozen w.progId w.dexKey c (commitTx c metas signers sPost)
+  AfterHandler w o (RulesFrozen w.progId w.dexKey)
 
 def RulesResidual (w : TypedWorld) (o : LiveOp) : Prop :=
-  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
-    (hCpi : VerifyCpiHandler) (sPost : SvmState),
-    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
+  AfterHandler w o fun c c' =>
     ∀ (k : Pubkey) (a a' : ChainAcct), c.accts k = some a → IsMktAcct w.progId a →
-      (mktOf a).dex = w.dexKey → (commitTx c metas signers sPost).accts k = some a' →
+      (mktOf a).dex = w.dexKey → c'.accts k = some a' →
       IsMktAcct w.progId a' → marketRules (mktOf a') = marketRules (mktOf a)
 
 theorem rulesFrozen_of_authFrozen {progId dexKey : Pubkey} {c c' : AccountDb}
@@ -196,13 +175,11 @@ private theorem systemPrefix {s t : SvmState} {cond : Prop} [Decidable cond]
       else (b >>= fun _ => c >>= fun _ => d)) s = .ok () t) :
     ∃ u, (if cond then (a >>= fun _ => b >>= fun _ => c) else (b >>= fun _ => c)) s = .ok () u ∧
       d u = .ok () t := by
-  have extract (m : SolanaM Unit) (run : (m >>= fun _ => d) s = .ok () t) :
-      ∃ u, m s = .ok () u ∧ d u = .ok () t := by
-    obtain ⟨r, u, hu, hd⟩ := (do_bind_ok_iff ..).mp run
-    cases r
-    exact ⟨u, hu, hd⟩
-  apply extract
-  by_cases hc : cond <;> simpa only [hc, ↓reduceIte, sbind_assoc] using h
+  have run : (((if cond then (a >>= fun _ => b >>= fun _ => c)
+      else (b >>= fun _ => c)) >>= fun _ => d) s) = .ok () t := by
+    by_cases hc : cond <;> simpa only [hc, ↓reduceIte, sbind_assoc] using h
+  obtain ⟨⟨⟩, u, hu, hd⟩ := (do_bind_ok_iff ..).mp run
+  exact ⟨u, hu, hd⟩
 
 theorem compiled_initPool_binds_cooldown_seed
     {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
@@ -230,7 +207,7 @@ theorem compiled_initPool_binds_cooldown_seed
     (InsPoolHeader.read s' (AccountView.dataPtr pool)).bump = s.readU8 (ix.ptr + 1) := by
   have hdr := insModule_init_pins_authorities hParse hRun hPool hKeys hSystem
   unfold InsuranceModule.handleInitPool at hRun
-  obtain ⟨_, _, hp, h⟩ := (do_bind_ok_iff ..).mp hRun
+  obtain ⟨_, hp, h⟩ := SvmPeel.bind_pureM_ok hRun
   rw [hParse] at hp
   cases hp
   dsimp only at h

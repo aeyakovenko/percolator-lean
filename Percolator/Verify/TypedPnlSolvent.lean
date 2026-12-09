@@ -14,8 +14,6 @@ open TypedAdlSafety (winnerGainKNat loserLossKNat ceilDivN)
 
 abbrev D_PNL : Nat := POS_SCALE.toNat * K_SCALE.toNat
 
-private theorem denominator_pos : (0 : Int) < D_PNL := by decide
-
 noncomputable def marketLegs (prog dex key : Pubkey) (db : AccountDb) (keys : List Pubkey) :
     List Leg := by
   classical
@@ -59,11 +57,11 @@ def TypedMktPnlSolventInv (prog dex : Pubkey) (db : AccountDb) (key : Pubkey)
     (mktOf a).status = STATUS_ACTIVE →
     MarketPnlSolvent (mktOf a) (marketLegs prog dex key db keys)
 
-private theorem sum_legUnreal_shift (legs : List Leg) (k k' : Nat) :
-    (legs.map (legUnreal k')).sum =
-      (legs.map (legUnreal k)).sum +
-        (((legs.map (fun l => l.rawBasis.toNat)).sum : Nat) : Int) * ((k : Int) - k') := by
-  induction legs with
+private theorem sideUnreal_shift (side : UInt8) (legs : List Leg) (k k' : Nat) :
+    sideUnreal side k' legs = sideUnreal side k legs + (sideRaw side legs : Int) * ((k : Int) - k') := by
+  unfold sideUnreal sideRaw PureChainInvariants.sumBy
+  generalize legs.filter (·.side == side) = ls
+  induction ls with
   | nil => simp
   | cons l ls ih =>
     simp only [List.map_cons, List.sum_cons, Int.natCast_add, Int.add_mul, legUnreal] at *
@@ -71,47 +69,25 @@ private theorem sum_legUnreal_shift (legs : List Leg) (k k' : Nat) :
     simp only [Int.mul_sub]
     omega
 
-private theorem sideUnreal_shift (side : UInt8) (legs : List Leg) (k k' : Nat) :
-    sideUnreal side k' legs = sideUnreal side k legs + (sideRaw side legs : Int) * ((k : Int) - k') :=
-  sum_legUnreal_shift _ _ _
-
 private theorem sideUnreal_settled (side : UInt8) (legs : List Leg) (k : Nat)
     (h : ∀ l ∈ legs, l.side = side → l.entryK.toNat = k) :
     sideUnreal side k legs = 0 := by
   unfold sideUnreal
-  have zero : ∀ xs : List Leg, (∀ l ∈ xs, legUnreal k l = 0) →
-      (xs.map (legUnreal k)).sum = 0 := by
-    intro xs
-    induction xs with
-    | nil => simp
-    | cons l ls ih =>
-      intro hall
-      simp [hall l (by simp), ih (fun a ha => hall a (by simp [ha]))]
-  apply zero
-  intro l hl
-  obtain ⟨hm, hs⟩ := List.mem_filter.mp hl
-  simp [legUnreal, h l hm (beq_iff_eq.mp hs)]
-
-private theorem settledSides {m : Market} {ls : List Leg}
-    (hl : ∀ l ∈ ls, l.side = SIDE_LONG → l.entryK = m.kLong)
-    (hs : ∀ l ∈ ls, l.side = SIDE_SHORT → l.entryK = m.kShort) :
-    unrealLong m ls = 0 ∧ unrealShort m ls = 0 :=
-  ⟨sideUnreal_settled _ _ _ (fun l h e => congrArg UInt64.toNat (hl l h e)),
-   sideUnreal_settled _ _ _ (fun l h e => congrArg UInt64.toNat (hs l h e))⟩
+  rw [List.eq_replicate_of_mem (a := (0 : Int)) (l := (legs.filter (·.side == side)).map (legUnreal k)) (by
+    rintro _ hMem
+    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hMem
+    obtain ⟨hm, hs⟩ := List.mem_filter.mp hl
+    simp [legUnreal, h l hm (beq_iff_eq.mp hs)])]
+  simp [List.sum_replicate_int]
 
 private theorem settledDebt {m : Market} {ls : List Leg} (h : MarketPnlSolvent m ls)
     (hl : ∀ l ∈ ls, l.side = SIDE_LONG → l.entryK = m.kLong)
     (hs : ∀ l ∈ ls, l.side = SIDE_SHORT → l.entryK = m.kShort) :
     (m.totalPosPnl.toNat : Int) + m.insFronted.toNat ≤ m.realizedPool.toNat := by
-  obtain ⟨l, r⟩ := settledSides hl hs
-  apply Int.le_of_mul_le_mul_right _ denominator_pos
-  simpa only [l, r, Int.add_zero] using h.solvent
-
-private theorem fronted_le_insurance {insurance fronted bps : Nat} (hbps : bps ≤ 5000)
-    (hcap : fronted * 10000 ≤ (insurance + fronted) * bps) : fronted ≤ insurance := by
-  have h := Nat.le_trans hcap (Nat.mul_le_mul_left (insurance + fronted) hbps)
-  rw [Nat.add_mul] at h
-  omega
+  apply Int.le_of_mul_le_mul_right _ (show (0 : Int) < D_PNL by decide)
+  simpa only [unrealLong, unrealShort, Int.add_zero,
+    sideUnreal_settled _ _ _ (fun l h e => congrArg UInt64.toNat (hl l h e)),
+    sideUnreal_settled _ _ _ (fun l h e => congrArg UInt64.toNat (hs l h e))] using h.solvent
 
 theorem typed_bounty_not_claimable_maxFront5000 {m : Market} {legs : List Leg} {I0 SN S0 : Nat}
     (h : MarketPnlSolvent m legs) (hg : MktGlobalInv m)
@@ -127,7 +103,8 @@ theorem typed_bounty_not_claimable_maxFront5000 {m : Market} {legs : List Leg} {
      (∀ l ∈ legs, l.side = SIDE_SHORT → l.entryK = m.kShort) →
       m.insFronted = 0 ∧ m.totalPosPnl.toNat ≤ m.realizedPool.toNat) := by
   have hmutex := hg.2.2.2.1
-  have hfront := fronted_le_insurance hbps hcap
+  have cap := Nat.le_trans hcap (Nat.mul_le_mul_left (m.insurance.toNat + m.insFronted.toNat) hbps)
+  rw [Nat.add_mul] at cap
   refine ⟨Nat.le_trans hnav (Nat.mul_le_mul_right S0 (by omega)), ?_, ?_⟩
   · intro hf
     have hz : m.realizedPool = 0 := hmutex.resolve_right (by
@@ -156,9 +133,6 @@ theorem settled_zero_of_empty_pool {m : Market} {legs : List Leg}
   simp [hp] at hb
   constructor <;> apply UInt64.toNat_inj.mp <;> change _ = (0 : Nat) <;> omega
 
-private def emptyMarket : Market := Market.readBytes ByteArray.empty
-private def emptyLeg : Leg := Leg.readBytes ByteArray.empty
-
 theorem settled_positive_pnl_counterexample :
     ∃ m legs, MarketPnlSolvent m legs ∧ MktGlobalInv m ∧
       m.maxFrontBps.toNat ≤ 5000 ∧
@@ -166,15 +140,14 @@ theorem settled_positive_pnl_counterexample :
         (m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat ∧
       (∀ l ∈ legs, l.side = SIDE_LONG → l.entryK = m.kLong) ∧
       (∀ l ∈ legs, l.side = SIDE_SHORT → l.entryK = m.kShort) ∧ m.totalPosPnl ≠ 0 := by
-  let m := { emptyMarket with realizedPool := 1, totalPosPnl := 1 }
-  let l := { emptyLeg with active := 1, posPnl := 1 }
+  let m := { Market.readBytes ByteArray.empty with realizedPool := 1, totalPosPnl := 1 }
+  let l := { Leg.readBytes ByteArray.empty with active := 1, posPnl := 1 }
   refine ⟨m, [l], ⟨rfl, by decide, by decide, rfl, rfl, by decide, by decide, by decide⟩,
     ⟨by decide, by decide, by decide, Or.inr rfl, fun _ => rfl, fun _ => by decide⟩,
     by decide, by decide, ?_, ?_, by decide⟩
   all_goals
-    intro a ha _
-    have e := List.mem_singleton.mp ha
-    subst a
+    simp only [List.mem_singleton]
+    rintro _ rfl _
     rfl
 
 private theorem oracle_rounding (oi rawW rawL deltaK : Nat)
@@ -188,13 +161,11 @@ private theorem oracle_rounding (oi rawW rawL deltaK : Nat)
         rcases h with hz | he
         · simp [hz]
         · simp [Nat.le_antisymm hw he]
-      · rw [Nat.mul_comm rawW]
-        exact Nat.div_mul_le_self _ _
+      · exact Nat.mul_comm rawW _ ▸ Nat.div_mul_le_self _ _
     _ ≤ rawL * loserLossKNat oi rawL deltaK := by
       unfold loserLossKNat
       split
-      · rename_i hz
-        have : oi = 0 := by omega
+      · have : oi = 0 := by omega
         simp [this]
       · rw [Nat.mul_comm rawL]
         exact TypedAdlSafety.le_ceilDivN_mul (by omega)
@@ -224,17 +195,6 @@ private theorem moveK_preserves {m : Market} {legs : List Leg} (h : MarketPnlSol
     rw [u64_add_toNat hg, u64_sub_toNat hl, Int.natCast_add, Int.ofNat_sub hl] <;>
     simp only [Int.sub_eq_add_neg, Int.mul_add, Int.mul_neg] <;>
     omega
-
-private def sidePayName : Lean.Name :=
-  `Percolator.Core.SimpleOps.applySidePay
-
-open Lean in
-local elab "coreSidePay" : term => pure (mkConst sidePayName)
-
-open Lean Elab Tactic in
-local elab "unfoldSidePayAt " h:ident : tactic => withMainContext do
-  let g ← getMainGoal
-  replaceMainGoal [← Meta.unfoldLocalDecl g (← getFVarId h) sidePayName]
 
 private theorem read_after_math {s t : SvmState} {p : Ptr} (hp : SpanValid p Market.size)
     (hs : StepOK s t 8) : Market.read t p = Market.read s p := by
@@ -275,27 +235,21 @@ local macro "readMarket " spec:ident : tactic =>
     peel run into v, _, hv
     obtain ⟨rfl, rfl⟩ := ($spec _ _ _ _).mp hv))
 
-private theorem bindIte {α β : Type} (c : Prop) [Decidable c]
-    (a b : SolanaM α) (k : α → SolanaM β) :
-    ((if c then a else b) >>= k) = (if c then a >>= k else b >>= k) := by
-  by_cases h : c <;> simp [h]
-
 set_option hygiene false in
-local macro "finishSidePay " ih:ident rh:ident il:ident rl:ident add:ident sub:ident : tactic =>
+local macro "finishSidePay " side:term:arg ih:ident rh:ident il:ident rl:ident add:ident sub:ident : tactic =>
   `(tactic| (
       readMarket $ih
       readMarket $rh
       readMarket $il
       readMarket $rl
       peel run into dK, _, hMul
-      obtain ⟨_, _, hD, rfl⟩ := (checkedMul64_ok_iff _ _ _ _ _).mp hMul
+      obtain ⟨_, _, _, rfl⟩ := (checkedMul64_ok_iff _ _ _ _ _).mp hMul
       peel run into gain, _, hGain
       obtain ⟨hg, gs⟩ := winnerStep (sp.mono (by decide)) hGain
       peel run into _, _, hAdd
       obtain ⟨ha, _, _, hbound, _⟩ := $add _ _ _ _ _ hp hAdd
       have asp := ((addU64AtErr_ok_iff _ _ _ _ _ _ _).mp hAdd).2.2.2
-      rw [← bindIte] at run
-      peel run into loss, _, hLoss
+      obtain ⟨loss, _, hLoss, run⟩ := Percolator.Verify.KernelSpecs.do_if_val_jp_ok run
       obtain ⟨hl, ls⟩ := loserStep (by
         rw [asp]
         exact gs.1.room_after sp) hLoss
@@ -304,58 +258,41 @@ local macro "finishSidePay " ih:ident rh:ident il:ident rl:ident add:ident sub:i
       obtain ⟨hb, _, _, hle, _⟩ := $sub _ _ _ _ _ _ hp hSub
       rw [read_after_math hp ls, ha, read_after_math hp gs] at hb hle
       rw [read_after_math hp gs] at hbound
-      exact ⟨gain, loss, hb, hD ▸ hg, hD ▸ hl, hbound, hle⟩))
-
-private theorem sidePay_readback {p : Ptr} {s t : SvmState} {winLong : Bool} {delta : UInt64}
-    (hp : SpanValid p Market.size) (sp : StackRoom s 16)
-    (run : coreSidePay p winLong delta s = .ok () t) :
-    t = s ∨ ∃ gain loss : UInt64,
-      let m := Market.read s p
-      let oiW := if winLong then m.oiLong else m.oiShort
-      let rawW := if winLong then m.rawBasisLong else m.rawBasisShort
-      let oiL := if winLong then m.oiShort else m.oiLong
-      let rawL := if winLong then m.rawBasisShort else m.rawBasisLong
-      let dK := delta.toNat * K_SCALE.toNat
-      Market.read t p = moveK m winLong gain loss ∧
-      gain.toNat = winnerGainKNat oiW.toNat rawW.toNat dK ∧
-      loss.toNat = loserLossKNat oiL.toNat rawL.toNat dK ∧
-      (if winLong then m.kLong else m.kShort).toNat + gain.toNat < 2 ^ 64 ∧
-      loss.toNat ≤ (if winLong then m.kShort else m.kLong).toNat := by
-  unfoldSidePayAt run
-  by_cases hz : (delta == 0) = true
-  · simp only [hz, ↓reduceIte] at run
-    exact Or.inl ((pure_ok_iff _ _ _ _).mp run).2
-  · simp only [hz, Bool.false_eq_true, ↓reduceIte] at run
-    right
-    cases winLong <;> simp only [Bool.false_eq_true, ↓reduceIte] at run ⊢
-    · finishSidePay Market.get_oiShort_ok_iff Market.get_rawBasisShort_ok_iff
-        Market.get_oiLong_ok_iff Market.get_rawBasisLong_ok_iff
-        Market.read_after_add_kShort Market.read_after_sub_kLong
-    · finishSidePay Market.get_oiLong_ok_iff Market.get_rawBasisLong_ok_iff
-        Market.get_oiShort_ok_iff Market.get_rawBasisShort_ok_iff
-        Market.read_after_add_kLong Market.read_after_sub_kShort
+      rw [hb]
+      apply moveK_preserves (winLong := $side) h hbound hle
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [hg, hl]
+      first
+      | rw [← h.balanced]
+        exact oracle_rounding _ _ _ _ (h.balanced ▸ h.short_le_raw) h.long_le_raw
+      | rw [h.balanced]
+        exact oracle_rounding _ _ _ _ (h.balanced ▸ h.long_le_raw) h.short_le_raw))
 
 theorem op4_oracle_update_preserves_pnlSolvent {p : Ptr} {s t : SvmState}
     {winLong : Bool} {delta : UInt64} {legs : List Leg}
     (hp : SpanValid p Market.size) (sp : StackRoom s 16)
-    (run : coreSidePay p winLong delta s = .ok () t)
+    (run : Core.SimpleOps.applySidePay p winLong delta s = .ok () t)
     (h : MarketPnlSolvent (Market.read s p) legs) :
     MarketPnlSolvent (Market.read t p) legs := by
-  rcases sidePay_readback hp sp run with rfl | ⟨gain, loss, heq, hg, hl, hHi, hLo⟩
-  · exact h
-  rw [heq]
-  apply moveK_preserves h hHi hLo
-  cases winLong <;> simp only [Bool.false_eq_true, ↓reduceIte] at hg hl ⊢
-  · rw [hg, hl, ← h.balanced]
-    exact oracle_rounding _ _ _ _ (h.balanced ▸ h.short_le_raw) h.long_le_raw
-  · rw [hg, hl, h.balanced]
-    exact oracle_rounding _ _ _ _ (h.balanced ▸ h.long_le_raw) h.short_le_raw
+  unfold Core.SimpleOps.applySidePay at run
+  by_cases hz : (delta == 0) = true
+  · simp only [hz, ↓reduceIte] at run
+    cases (pure_ok_iff _ _ _ _).mp run |>.2
+    exact h
+  simp only [hz, Bool.false_eq_true, ↓reduceIte] at run
+  cases winLong
+  · simp only [Bool.false_eq_true, ↓reduceIte] at run
+    finishSidePay false Market.get_oiShort_ok_iff Market.get_rawBasisShort_ok_iff
+      Market.get_oiLong_ok_iff Market.get_rawBasisLong_ok_iff Market.read_after_add_kShort Market.read_after_sub_kLong
+  · simp only [↓reduceIte] at run
+    finishSidePay true Market.get_oiLong_ok_iff Market.get_rawBasisLong_ok_iff
+      Market.get_oiShort_ok_iff Market.get_rawBasisShort_ok_iff Market.read_after_add_kLong Market.read_after_sub_kShort
 
 theorem oracle_price_and_funding_preserve_pnlSolvent {p : Ptr} {s a b c t : SvmState}
     {priceLong fundingLong : Bool} {priceDelta fundingDelta price slot : UInt64} {legs : List Leg}
     (hp : SpanValid p Market.size) (sp : StackRoom s 16) (sa : StackRoom a 16)
-    (pricePay : coreSidePay p priceLong priceDelta s = .ok () a)
-    (fundingPay : coreSidePay p fundingLong fundingDelta a = .ok () b)
+    (pricePay : Core.SimpleOps.applySidePay p priceLong priceDelta s = .ok () a)
+    (fundingPay : Core.SimpleOps.applySidePay p fundingLong fundingDelta a = .ok () b)
     (setPrice : Market.set_markPrice p price b = .ok () c)
     (setSlot : Market.set_lastOracleSlot p slot c = .ok () t)
     (h : MarketPnlSolvent (Market.read s p) legs) : MarketPnlSolvent (Market.read t p) legs := by
@@ -377,11 +314,11 @@ private theorem solvent_iff (m : Market) (legs : List Leg) :
   simp only [Int.sub_mul, Int.add_mul]
   omega
 
-private theorem unreal_append (side : UInt8) (k : Nat) (xs ys : List Leg) :
+@[local simp] private theorem unreal_append (side : UInt8) (k : Nat) (xs ys : List Leg) :
     sideUnreal side k (xs ++ ys) = sideUnreal side k xs + sideUnreal side k ys := by
   simp [sideUnreal, List.sum_append]
 
-private theorem sideRaw_append (side : UInt8) (xs ys : List Leg) :
+@[local simp] private theorem sideRaw_append (side : UInt8) (xs ys : List Leg) :
     sideRaw side (xs ++ ys) = sideRaw side xs + sideRaw side ys := by
   simp [sideRaw, PureChainInvariants.sumBy, List.sum_append]
 
@@ -399,14 +336,10 @@ private theorem replace_solvent {m m' : Market} {xs ys old new : List Leg}
 private theorem settled_unreal {m : Market} {ls : List Leg}
     (hs : ∀ l ∈ ls, l.entryK.toNat = TypedChainComposition.kSideOf m l.side) :
     unrealLong m ls = 0 ∧ unrealShort m ls = 0 := by
-  constructor
-  · apply sideUnreal_settled
+  refine ⟨sideUnreal_settled _ _ _ ?_, sideUnreal_settled _ _ _ ?_⟩
+  all_goals
     intro l hm he
-    simpa [TypedChainComposition.kSideOf, he] using hs l hm
-  · apply sideUnreal_settled
-    intro l hm he
-    have hn : (SIDE_SHORT == SIDE_LONG) = false := rfl
-    simpa [TypedChainComposition.kSideOf, he, hn] using hs l hm
+    simpa [TypedChainComposition.kSideOf, he, show (SIDE_SHORT == SIDE_LONG) = false from rfl] using hs l hm
 
 theorem settle_noSatLoss {w : TypedWorld} {db : AccountDb} {mk pk : Pubkey}
     {m p : ChainAcct} {j : Nat}
@@ -558,12 +491,10 @@ private def witnessLong : Ptr := witnessShort + 1024
 
 private def witnessInit (status : UInt8) : SolanaM Unit := do
   Market.set_status witnessMarket status
-  Market.set_oiLong witnessMarket POS_SCALE
-  Market.set_oiShort witnessMarket POS_SCALE
-  Market.set_rawBasisLong witnessMarket POS_SCALE
-  Market.set_rawBasisShort witnessMarket POS_SCALE
-  Market.set_adlLong witnessMarket ADL_ONE
-  Market.set_adlShort witnessMarket ADL_ONE
+  for off in [Market.oiLongOff, Market.oiShortOff, Market.rawBasisLongOff, Market.rawBasisShortOff] do
+    storeU64 witnessMarket off POS_SCALE
+  for off in [Market.adlLongOff, Market.adlShortOff] do
+    storeU64 witnessMarket off ADL_ONE
   Market.set_totalPosPnl witnessMarket 1
   let short := legPtrAt witnessShort 0
   Leg.set_active short 1

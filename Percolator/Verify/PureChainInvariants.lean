@@ -1,31 +1,19 @@
 import Std
 
-/-!
-A pure accounting model of the 21 core instructions in Percolator.Layout. Account addresses are stable list
-indices. Creation appends a row and close leaves a tombstone. Token quantities are naturals
-in a single quote mint. Signers are the authenticated inputs to a successful instruction.
-
-The theorems apply to this transition relation. The compiled dispatch audit additionally
-counts unrealized loser debt as market backing. Here Op 9 reserves outstanding fronting
-in cash to preserve the requested pointwise bound. The bounty statement is aggregate. Prices and position
-sizes use integral units. Trade opens matched lots, refresh settles one price interval,
-and liquidation closes a whole leg. Resolution requires coverage in cash before cancelling
-fronted insurance. LP share calculations belong to the external insurance pool.
--/
+/-! Pure accounting for 21 core instructions. Creation appends a row and close leaves a tombstone.
+Op 9 reserves outstanding fronting in cash. Trades open matched lots, refresh settles one price
+interval, and liquidation closes a whole leg. Resolution requires cash coverage before cancelling
+fronted insurance. LP share accounting lives in the external insurance pool. -/
 namespace Percolator.Verify.PureChainInvariants
 
 abbrev Key := Nat
 
 structure DexKeys where
-  quoteMint : Key
-  vaultPda : Key
+  (quoteMint vaultPda : Key)
   deriving DecidableEq
 
 structure Authorities where
-  oracleAuth : Key
-  insuranceAuth : Key
-  bufferAuth : Key
-  rewardRecipient : Key
+  (oracleAuth insuranceAuth bufferAuth rewardRecipient : Key)
   deriving DecidableEq
 
 inductive Phase where
@@ -33,37 +21,23 @@ inductive Phase where
   deriving DecidableEq
 
 structure Market where
-  birth : Authorities
-  keys : Authorities
+  (birth keys : Authorities)
   phase : Phase := .active
-  markPrice : Nat
-  tradeFeeBps : Nat
-  liqFeeBps : Nat
-  mmBps : Nat
-  maxFrontBps : Nat
-  insurance : Nat := 0
-  realizedPool : Nat := 0
-  rewardAccrued : Nat := 0
-  buffer : Nat := 0
-  totalPosPnl : Nat := 0
-  insFronted : Nat := 0
-  resolvedNum : Nat := 0
-  resolvedDen : Nat := 0
+  (markPrice tradeFeeBps liqFeeBps mmBps maxFrontBps : Nat)
+  (insurance realizedPool rewardAccrued buffer : Nat := 0)
+  (totalPosPnl insFronted resolvedNum resolvedDen : Nat := 0)
 
 structure Leg where
   market : Nat
   long : Bool
-  qty : Nat
-  entry : Nat
-  lockedMm : Nat
+  (qty entry lockedMm : Nat)
   posPnl : Nat := 0
 
 structure Portfolio where
   owner : Key
   matcher : Option Key := none
   closed : Bool := false
-  capital : Nat := 0
-  totalLockedMm : Nat := 0
+  (capital totalLockedMm : Nat := 0)
   legs : List Leg := []
 
 def sumBy (f : α → Nat) (xs : List α) := (xs.map f).sum
@@ -74,11 +48,7 @@ def Market.Solvent (m : Market) :=
   m.totalPosPnl ≤ m.realizedPool + m.insFronted ∧ m.insFronted ≤ m.insurance
 
 structure Buckets where
-  totalCapital : Nat := 0
-  totalInsurance : Nat := 0
-  totalResidual : Nat := 0
-  totalRewards : Nat := 0
-  totalBuffer : Nat := 0
+  (totalCapital totalInsurance totalResidual totalRewards totalBuffer : Nat := 0)
   deriving DecidableEq
 
 def Buckets.value (b : Buckets) :=
@@ -102,8 +72,7 @@ structure PureChainState where
   dex : Dex
   markets : List Market
   portfolios : List Portfolio
-  vaultTokenBalance : Nat
-  vaultLamports : Nat
+  (vaultTokenBalance vaultLamports : Nat)
 
 structure PureChainGlobalInv (s : PureChainState) : Prop where
   initialized : s.initialized = true
@@ -146,8 +115,7 @@ def Op.code : Op → UInt8
 
 structure Event where
   op : Op
-  market : Nat := 0
-  portfolio : Nat := 0
+  (market portfolio : Nat := 0)
   signers : List Key := []
   amount : Nat := 0
 
@@ -167,8 +135,7 @@ def Signed (sig : List Key) (key : Key) : Prop := key ≠ 0 ∧ key ∈ sig
 
 structure Rows where
   ms : List Market
-  ps : List Portfolio
-  qs : List Portfolio
+  (ps qs : List Portfolio)
 
 def Rows.totals (r : Rows) := accountTotals r.ms (r.ps ++ r.qs)
 def Rows.Good (r : Rows) :=
@@ -179,8 +146,7 @@ def Portfolio.openLeg (p : Portfolio) (l : Leg) (fee : Nat) : Portfolio :=
            legs := l :: p.legs }
 
 structure Fill (mid : Nat) (m : Market) (p q : Portfolio) where
-  qty : Nat
-  margin : Nat
+  (qty margin : Nat)
   positive : 0 < qty
   marginFunded : max 1 (qty * m.markPrice * m.mmBps / 10000) ≤ margin
   active : m.phase = .active ∧ p.closed = false ∧ q.closed = false
@@ -230,10 +196,8 @@ def proRata (shares cash supply : Nat) := shares * cash / supply
 
 theorem proRata_withdrawal_safe {shares supply : Nat} (h : shares ≤ supply) (cash : Nat) :
     proRata shares cash supply ≤ cash := by
-  by_cases hz : supply = 0
-  · simp [proRata, hz]
-  · exact Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_right cash h))
-      (by simp [Nat.mul_comm supply cash, Nat.mul_div_cancel _ (Nat.pos_of_ne_zero hz)])
+  apply Nat.div_le_of_le_mul
+  simpa [Nat.mul_comm supply cash] using Nat.mul_le_mul_right cash h
 
 inductive Posting (i : Nat) (sig : List Key) : Op → Nat → Rows → Rows → Prop where
   | createMarket (k : Authorities) (price tradeBps liqBps mmBps maxFrontBps : Nat)
@@ -307,17 +271,11 @@ inductive Posting (i : Nat) (sig : List Key) : Op → Nat → Rows → Rows → 
       Posting i sig .setMatcher 0 ⟨[], [p], []⟩ ⟨[], [{ p with matcher := ctx }], []⟩
 
 structure Frame where
-  birth : DexKeys
-  keys : DexKeys
+  (birth keys : DexKeys)
   buckets : Buckets
-  vault : Nat
-  tokens : Nat
-  lamports : Nat
-  mb : List Market
-  ma : List Market
-  pb : List Portfolio
-  between : List Portfolio
-  pa : List Portfolio
+  (vault tokens lamports : Nat)
+  (mb ma : List Market)
+  (pb between pa : List Portfolio)
 
 def Frame.plug (f : Frame) (r : Rows) (cash : Nat) : PureChainState :=
   ⟨true, f.birth, ⟨f.buckets.plus r.totals, f.keys, f.vault + cash⟩,
@@ -355,28 +313,11 @@ private theorem posting_sound {i sig op n a b} (h : Posting i sig op n a b) (goo
   all_goals repeat' apply And.intro
   all_goals first | assumption | omega
 
-private def Frame.Good (f : Frame) :=
-  f.keys = f.birth ∧ (∀ m ∈ f.mb ++ f.ma, m.Solvent ∧ m.keys = m.birth) ∧
-  (∀ p ∈ f.pb ++ f.between ++ f.pa, p.Exact)
-
-private theorem frame_good {f : Frame} {r : Rows} {n} (h : PureChainGlobalInv (f.plug r n)) :
-    f.Good ∧ r.Good := by
-  have hm := h.all_markets_pnl_solvent
-  have hp := h.all_portfolios_mm_exact
-  have hk := h.immutable_authorities
-  simp only [Frame.Good, Rows.Good, Frame.plug, List.mem_append] at hm hp hk ⊢
-  grind
-
 private theorem frame_totals (f : Frame) (r : Rows) (n : Nat) :
     accountTotals (f.plug r n).markets (f.plug r n).portfolios =
     (accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa)).plus r.totals := by
   simp [Frame.plug, accountTotals, Buckets.plus, Rows.totals, sumBy, List.sum_append,
     Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
-
-private theorem plus_cancel {a b c : Buckets} (h : a.plus c = b.plus c) : a = b := by
-  cases a
-  cases b
-  simpa [Buckets.plus] using h
 
 private theorem plus_value (a b : Buckets) : (a.plus b).value = a.value + b.value := by
   simp [Buckets.plus, Buckets.value]
@@ -387,21 +328,27 @@ theorem pureStep_preserves_globalInv {e s t} (step : PureStep e s t) (h : PureCh
   cases step with
   | initDex g => exact genesis_establishes_globalInv g
   | apply f post _ _ _ =>
-    obtain ⟨⟨hk, hm, hp⟩, before⟩ := frame_good h
-    obtain ⟨⟨hm', hp'⟩, cash⟩ := posting_sound post before
-    have totals := h.totals_match_sum_of_accounts
+    have ⟨_, backing, balance, totals, markets, portfolios, hk, keys⟩ := h
+    simp only [Frame.plug, List.mem_append, or_imp, forall_and] at markets portfolios hk keys
+    obtain ⟨⟨hm, hp⟩, cash⟩ := posting_sound post (by
+      simp only [Rows.Good, List.mem_append, or_imp, forall_and]
+      grind)
     rw [frame_totals] at totals
-    have outside := plus_cancel totals
-    have balance := h.dex_buckets_conserved
-    have backing := h.vault_backs_dex
-    simp only [Frame.plug, plus_value] at balance backing
-    refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, hk, ?_⟩
-    · simpa only [Frame.plug, Nat.add_le_add_iff_right] using backing
-    · simp only [Frame.plug, plus_value]
-      omega
+    simp only [Frame.plug, plus_value] at backing balance
+    refine ⟨rfl, by simp only [Frame.plug] <;> omega,
+      by simp only [Frame.plug, plus_value] <;> omega, ?_, ?_, ?_, hk, ?_⟩
     · rw [frame_totals]
-      simp only [Frame.plug, outside]
-    all_goals simp only [Frame.plug, List.mem_append] at hm hm' hp hp' ⊢ <;> grind
+      have eq : f.buckets = accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) := by
+        simp only [Frame.plug] at totals
+        generalize f.buckets = a₀ at totals ⊢
+        generalize accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) = b₀ at totals ⊢
+        cases a₀
+        cases b₀
+        simpa [Buckets.plus] using totals
+      simp only [Frame.plug, eq]
+    all_goals
+      simp only [Frame.plug, List.mem_append, or_imp, forall_and] at hm hp ⊢
+      grind
 
 inductive PureChainTrace (g : Genesis) : List Event → PureChainState → Prop where
   | genesis : PureChainTrace g [{ op := .initDex }] g.state

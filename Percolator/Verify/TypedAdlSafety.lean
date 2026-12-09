@@ -9,14 +9,14 @@ open LeanSVM Percolator LeanSVM.Verify
 
 def ceilDivN (x d : Nat) : Nat := (x + d - 1) / d
 
-theorem le_ceilDivN_mul {x d : Nat} (hd : 0 < d) : x ≤ ceilDivN x d * d := by
-  exact MathAuto.le_ceilDiv_mul x d hd
+theorem le_ceilDivN_mul {x d : Nat} (hd : 0 < d) : x ≤ ceilDivN x d * d :=
+  MathAuto.le_ceilDiv_mul x d hd
 
-theorem ceilDivN_mul_lt {x d : Nat} (hd : 0 < d) : ceilDivN x d * d < x + d := by
-  exact MathAuto.ceilDiv_mul_lt x d hd
+theorem ceilDivN_mul_lt {x d : Nat} (hd : 0 < d) : ceilDivN x d * d < x + d :=
+  MathAuto.ceilDiv_mul_lt x d hd
 
-theorem ceilDivN_le_of_le_mul {x d M : Nat} (hd : 0 < d) (h : x ≤ M * d) : ceilDivN x d ≤ M := by
-  exact (MathAuto.ceilDiv_le_iff x d M hd).mpr h
+theorem ceilDivN_le_of_le_mul {x d M : Nat} (hd : 0 < d) (h : x ≤ M * d) : ceilDivN x d ≤ M :=
+  (MathAuto.ceilDiv_le_iff x d M hd).mpr h
 
 def effQtyCeilNat (rawB oi raw : Nat) : Nat :=
   if raw = 0 then 0 else if raw ≤ oi then rawB else ceilDivN (rawB * oi) raw
@@ -55,36 +55,33 @@ private theorem eff_as_ceil (rawB oi raw : Nat) (hr : 0 < raw) (ho : oi ≤ raw)
       ← MathAuto.ceilDiv_eq, MathAuto.ceilDiv_mul_self, hr]
   · simp [effQtyCeilNat, Nat.ne_of_gt hr, h]
 
-private theorem eff_refines_ceil (a b d : UInt64) (hd : 0 < d.toNat) (hb : b.toNat ≤ d.toNat) :
-    ∃ r, effQtyCeil a b d = some r ∧ r.toNat = ceilDivN (a.toNat * b.toNat) d.toNat := by
-  have hn : d ≠ 0 := by
-    rintro rfl
-    exact Nat.lt_irrefl _ hd
-  by_cases h : d ≤ b
-  · have he := Nat.le_antisymm hb (UInt64.le_iff_toNat_le.mp h)
-    exact ⟨a, by simp [effQtyCeil, hn, h], by
-      rw [he]
-      exact (MathAuto.ceilDiv_mul_self _ _ hd).symm⟩
-  let q := ceilDivN (a.toNat * b.toNat) d.toNat
-  have hq := ceilDivN_le_of_le_mul hd (Nat.mul_le_mul_left a.toNat hb)
-  have fit : q < 2 ^ 64 := Nat.lt_of_le_of_lt hq a.toNat_lt
-  refine ⟨UInt64.ofNat q, ?_, Nat.mod_eq_of_lt fit⟩
-  simpa [effQtyCeil, hn, h] using
-    (pure_mulDiv64Ceil_some_iff a b d (UInt64.ofNat q)).mpr ⟨hn, fit, Nat.mod_eq_of_lt fit⟩
-
-theorem effQtyCeil_covers_true_notional (rawB oi raw : UInt64)
-    (hraw : 0 < raw.toNat) (hoi : oi.toNat ≤ raw.toNat) :
-    ∃ eff : UInt64, effQtyCeil rawB oi raw = some eff ∧
-      rawB.toNat * oi.toNat ≤ eff.toNat * raw.toNat ∧
-      eff.toNat ≤ (rawB.toNat * oi.toNat + raw.toNat - 1) / raw.toNat := by
-  obtain ⟨r, run, hr⟩ := eff_refines_ceil rawB oi raw hraw hoi
-  exact ⟨r, run, hr ▸ le_ceilDivN_mul hraw, Nat.le_of_eq hr⟩
-
 theorem effQtyCeil_toNat (rawB oi raw : UInt64) (hraw : 0 < raw.toNat) (hoi : oi.toNat ≤ raw.toNat) :
     ∃ eff : UInt64, effQtyCeil rawB oi raw = some eff ∧
       eff.toNat = effQtyCeilNat rawB.toNat oi.toNat raw.toNat := by
+  have hn : raw ≠ 0 := by
+    intro h
+    simp [h] at hraw
   rw [eff_as_ceil _ _ _ hraw hoi]
-  exact eff_refines_ceil rawB oi raw hraw hoi
+  by_cases h : raw ≤ oi
+  · have he := Nat.le_antisymm hoi (UInt64.le_iff_toNat_le.mp h)
+    exact ⟨rawB, by simp [effQtyCeil, hn, h], by
+      rw [he]
+      exact (MathAuto.ceilDiv_mul_self _ _ hraw).symm⟩
+  let q := ceilDivN (rawB.toNat * oi.toNat) raw.toNat
+  have fit : q < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (ceilDivN_le_of_le_mul hraw (Nat.mul_le_mul_left rawB.toNat hoi)) rawB.toNat_lt
+  refine ⟨UInt64.ofNat q, ?_, Nat.mod_eq_of_lt fit⟩
+  simpa [effQtyCeil, hn, h] using
+    (pure_mulDiv64Ceil_some_iff rawB oi raw (UInt64.ofNat q)).mpr ⟨hn, fit, Nat.mod_eq_of_lt fit⟩
+
+theorem effQtyCeil_covers_true_notional (rawB oi raw : UInt64) (hraw : 0 < raw.toNat)
+    (hoi : oi.toNat ≤ raw.toNat) :
+    ∃ eff : UInt64, effQtyCeil rawB oi raw = some eff ∧
+      rawB.toNat * oi.toNat ≤ eff.toNat * raw.toNat ∧
+      eff.toNat ≤ (rawB.toNat * oi.toNat + raw.toNat - 1) / raw.toNat := by
+  obtain ⟨r, run, hr⟩ := effQtyCeil_toNat rawB oi raw hraw hoi
+  rw [eff_as_ceil _ _ _ hraw hoi] at hr
+  exact ⟨r, run, hr ▸ le_ceilDivN_mul hraw, Nat.le_of_eq hr⟩
 
 theorem raw_le_thousand_oi_of_adl_min (oi raw : Nat) (hraw : 0 < raw)
     (hadl : ADL_MIN.toNat ≤ ADL_ONE.toNat * oi / raw) : raw ≤ 1000 * oi := by
@@ -219,10 +216,9 @@ theorem five_step_cumulative_move_bound (P F : Nat → Nat) (m : Nat) (hm : m �
   simp only [Nat.mul_add, Nat.add_mul, Nat.pow_succ] at hT hp
   grind
 
-/-- Sum per-step drops after scaling away the raw denominator. -/
-private theorem scaled_drops (K d : Nat → Nat) (scale dust n : Nat)
-    (step : ∀ i < n, (K i - K (i + 1)) * scale ≤ d i + dust) :
-    (K 0 - K n) * scale ≤ sumTo d n + n * dust := by
+private theorem scaled_drops (K d : Nat → Nat) (scale rate dust n : Nat)
+    (step : ∀ i < n, (K i - K (i + 1)) * scale ≤ rate * d i + dust) :
+    (K 0 - K n) * scale ≤ rate * sumTo d n + n * dust := by
   induction n with
   | zero => simp [sumTo]
   | succ n ih =>
@@ -230,19 +226,14 @@ private theorem scaled_drops (K d : Nat → Nat) (scale dust n : Nat)
     have next := step n (by omega)
     have total := Nat.mul_le_mul_right scale
       (show K 0 - K (n + 1) ≤ (K 0 - K n) + (K n - K (n + 1)) by omega)
-    simp only [Nat.add_mul, sumTo] at total ⊢
+    simp only [sumTo, Nat.add_mul, Nat.mul_add] at total ⊢
     omega
-
-private theorem sumTo_scale (d : Nat → Nat) (c n : Nat) :
-    sumTo (fun i => c * d i) n = c * sumTo d n := by
-  induction n <;> simp_all [sumTo, Nat.mul_add]
 
 private theorem effective_drops (K d : Nat → Nat) (rawB oi raw dust : Nat) (hr : 0 < raw)
     (hoi : oi ≤ raw)
     (step : ∀ i < 5, (K i - K (i + 1)) * raw ≤ oi * K_SCALE.toNat * d i + dust * raw) :
     rawB * (K 0 - K 5) ≤ effQtyCeilNat rawB oi raw * K_SCALE.toNat * sumTo d 5 + 5 * dust * rawB := by
-  have hs := scaled_drops K (fun i => (oi * K_SCALE.toNat) * d i) raw (dust * raw) 5 step
-  rw [sumTo_scale] at hs
+  have hs := scaled_drops K d raw (oi * K_SCALE.toNat) (dust * raw) 5 step
   have he := le_ceilDivN_mul (x := rawB * oi) hr
   rw [← eff_as_ceil _ _ _ hr hoi] at he
   apply Nat.le_of_mul_le_mul_right _ hr
@@ -293,16 +284,11 @@ theorem reduced_adl_five_move_keeper_firewall_unconditional
     change (sumTo d 5 + 1) * 10000 ≤ _
     grind
   have hm := move_funded (eff := eff) hS
-  have he := le_ceilDivN_mul (x := rawB * oi) hr
-  rw [← eff_as_ceil _ _ _ hr hoi] at he
-  have hp := Nat.mul_pos hRawB hoi0
   have hz : eff ≠ 0 := by
-    change rawB * oi ≤ eff * raw at he
-    rintro h
-    simp [h] at he
+    change rawB ≤ 1000 * eff at ratio
     omega
   have hFloor : marginReqN eff p0 mmBps ≤ lockedMm := by
-    simpa only [lockedMm, marginWithFloorN, hz, ↓reduceIte] using Nat.le_max_left _ minMm
+    simpa [lockedMm, marginWithFloorN, hz] using Nat.le_max_left _ minMm
   apply ceilDivN_le_of_le_mul (by decide)
   apply Nat.le_trans _ (Nat.mul_le_mul_right _ hFloor)
   change rawB * (K 0 - K 5) ≤ marginReqN eff p0 mmBps * (1000000 * 10000)
@@ -347,17 +333,15 @@ theorem reduced_adl_five_move_keeper_firewall_zero_hHead
       rw [Nat.mul_comm raw, show ceilDivN (_ * raw) raw = _ from MathAuto.ceilDiv_mul_self _ _ hr] at hd
       simpa only [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using hd
   have ratio := rawB_le_thousand_eff rawB oi raw hr hratio
+  have hz : eff ≠ 0 := by
+    change rawB ≤ 1000 * eff at ratio
+    omega
   have hDust : 5 * dust * rawB ≤ adlDustN eff oi raw * (POS_SCALE.toNat * K_SCALE.toNat) := by
     by_cases ht : oi < raw
-    · by_cases hz : eff = 0
-      · have : rawB = 0 := by
-          change rawB ≤ 1000 * eff at ratio
-          omega
-        simp [this]
-      · have he : eff ≤ ((eff - 1) / 2_000_000 + 1) * 2_000_000 := by omega
-        simp [dust, ht, Nat.ne_of_gt hr, Nat.not_le.mpr ht, adlDustN, hz]
-        change 5 * rawB ≤ _ * (1000000 * 10000)
-        omega
+    · have he : eff ≤ ((eff - 1) / 2_000_000 + 1) * 2_000_000 := by omega
+      simp [dust, ht, Nat.ne_of_gt hr, Nat.not_le.mpr ht, adlDustN, hz]
+      change 5 * rawB ≤ _ * (1000000 * 10000)
+      omega
     · simp [dust, ht]
   have hs := five_step_cumulative_move_bound P F maxMoveBps hm hStep
   rw [hP0] at hs
@@ -365,9 +349,7 @@ theorem reduced_adl_five_move_keeper_firewall_zero_hHead
     Nat.le_trans hs (Nat.mul_le_mul_left p0 hRules)
   have hm := move_funded (eff := eff) hS
   have hFloor : marginReqN eff p0 mmBps + adlDustN eff oi raw ≤ lockedMm := by
-    by_cases hz : eff = 0
-    · simp [hz, adlDustN, marginReqN]
-    · exact by simpa only [lockedMm, marginWithAdlFloorN, hz, ↓reduceIte] using Nat.le_max_left _ minMm
+    simpa [lockedMm, marginWithAdlFloorN, hz] using Nat.le_max_left _ minMm
   apply ceilDivN_le_of_le_mul (by decide)
   exact Nat.le_trans drops (Nat.le_trans (Nat.add_le_add hm hDust) (by
     rw [← Nat.add_mul]
@@ -409,9 +391,11 @@ theorem effQtyCeil_core_covers_true_notional (rawB oi raw r : UInt64) (s s' : Sv
     (h : Core.Kernels.effQtyCeil rawB oi raw s = .ok r s') :
     r.toNat = effQtyCeilNat rawB.toNat oi.toNat raw.toNat ∧ rawB.toNat * oi.toNat ≤ r.toNat * raw.toNat := by
   have run := (effQtyCeil_core_refines rawB oi raw r s hsp).mp ⟨s', h⟩
-  obtain ⟨eff, he, hn⟩ := eff_refines_ceil rawB oi raw hraw hoi
-  rw [run] at he
-  cases he
-  exact ⟨hn.trans (eff_as_ceil _ _ _ hraw hoi).symm, hn ▸ le_ceilDivN_mul hraw⟩
+  obtain ⟨eff, he, hn⟩ := effQtyCeil_toNat rawB oi raw hraw hoi
+  have eq := Option.some.inj (run.symm.trans he)
+  subst eff
+  refine ⟨hn, ?_⟩
+  rw [hn, eff_as_ceil _ _ _ hraw hoi]
+  exact le_ceilDivN_mul hraw
 
 end Percolator.Verify.TypedAdlSafety
