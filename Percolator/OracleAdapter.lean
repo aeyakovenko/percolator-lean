@@ -324,6 +324,15 @@ def divU128By64 (hi lo denom : UInt64) : SolanaM UInt64 := do
     SolanaM.require (hi < denom) Err.arithmeticOverflow
     return div128StepLoop hi lo 0 denom 64
 
+/-- Ceiling variant of `divU128By64` (confidence values must never truncate to `0`).
+    The wrapped low word `q * denom` equals `lo` iff the remainder is zero (`rem < denom < 2^64`). -/
+def divU128By64Ceil (hi lo denom : UInt64) : SolanaM UInt64 := do
+  let q ← divU128By64 hi lo denom
+  if q * denom == lo then return q
+  else
+    SolanaM.require (q != 0xFFFFFFFFFFFFFFFF) Err.arithmeticOverflow
+    return q + 1
+
 /-- Exact `10^n` for `0 <= n <= 18`. -/
 def pow10Loop (acc n : UInt64) : UInt64 :=
   if h : n = 0 then acc
@@ -353,6 +362,14 @@ def scaleU64ToE6 (val negExp : UInt64) : SolanaM UInt64 := do
     SolanaM.require (res / mult == val) Err.arithmeticOverflow
     return res
 
+/-- Ceiling variant of `scaleU64ToE6`: a non-zero confidence never downscales to `0`. -/
+def scaleU64ToE6Ceil (val negExp : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (negExp <= 18) OErr.badFeedFormat
+  if negExp > 6 then
+    let div := pow10Loop 1 (negExp - 6)
+    return val / div + (if val % div != 0 then 1 else 0)
+  else scaleU64ToE6 val negExp
+
 /-- Scale a positive `u128` `(hi, lo)` value with `10^(-dec)` decimals to `E6` (`10^(-6)`). -/
 def scaleU128ToE6 (hi lo dec : UInt64) : SolanaM UInt64 := do
   SolanaM.require (dec <= 18) OErr.badFeedFormat
@@ -366,11 +383,20 @@ def scaleU128ToE6 (hi lo dec : UInt64) : SolanaM UInt64 := do
     SolanaM.require (hi == 0) Err.arithmeticOverflow
     scaleU64ToE6 lo dec
 
-/-- Exact 64-bit integer EWMA blend: `⌊(prev * (10_000 - α) + spot * α) / 10_000⌋`.
-    Safe in native `UInt64` for all `prev, spot ≤ MAX_PRICE (10^12)` and `α ≤ 10_000` (`≤ 10^16 ≪ 2^64`). -/
+/-- Symmetric ceiling-step integer EWMA blend: moves `prev` toward `spot` by
+    `min(|spot - prev|, ⌈|spot - prev| * α / 10_000⌉)`, so a non-zero gap always makes progress
+    (no upward freeze, no downward ratchet) and never overshoots `spot`.
+    Safe in native `UInt64` for `prev, spot ≤ MAX_PRICE (10^12)` and `α < 10_000` (`≤ 10^16`). -/
 def ewmaBlendU64 (prev spot alphaBps : UInt64) : UInt64 :=
   if prev == 0 || alphaBps == 0 || alphaBps >= BPS_DEN then spot
-  else (prev * (BPS_DEN - alphaBps) + spot * alphaBps) / BPS_DEN
+  else if spot > prev then
+    let d := spot - prev
+    let step := (d * alphaBps + (BPS_DEN - 1)) / BPS_DEN
+    prev + (if step < d then step else d)
+  else
+    let d := prev - spot
+    let step := (d * alphaBps + (BPS_DEN - 1)) / BPS_DEN
+    prev - (if step < d then step else d)
 
 /-! ### Unified On-Chain Oracle Feed Parser (Custom / Pyth V2 / Chainlink OCR2 / Switchboard) -/
 
@@ -424,7 +450,7 @@ def parseOracleFeed (feed : AccountView) (expectedKeyPtr expectedOwnerPtr expect
     if (rawExpo &&& 0x80000000) != 0 then
       let negExp := (0 - rawExpo).toUInt64
       let pE6 ← scaleU64ToE6 rawPrice negExp
-      let cE6 ← scaleU64ToE6 rawConf  negExp
+      let cE6 ← scaleU64ToE6Ceil rawConf negExp
       SolanaM.require (pE6 > 0 && pE6 <= MAX_PRICE) PErr.invalidParams
       return (pE6, cE6)
     else
@@ -481,7 +507,7 @@ def parseOracleFeed (feed : AccountView) (expectedKeyPtr expectedOwnerPtr expect
       if allowStale then return (0, 0)
       else SolanaM.fail OErr.feedStale
     let pE6 ← divU128By64 valHi valLo SwitchboardOff.scaleToE6
-    let cE6 ← divU128By64 stdHi stdLo SwitchboardOff.scaleToE6
+    let cE6 ← divU128By64Ceil stdHi stdLo SwitchboardOff.scaleToE6
     SolanaM.require (pE6 > 0 && pE6 <= MAX_PRICE) PErr.invalidParams
     return (pE6, cE6)
 
@@ -771,7 +797,7 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
         -- Actively enforce `ewmaMaxDevBps` outlier-spike clamp when configured (`> 0`):
         let maxDevBps ← loadU64 aData AdpOff.ewmaMaxDevBps
         let clampedBase ← if maxDevBps > 0 && prevEwma > 0 then do
-            let maxDev ← mulDiv64 prevEwma maxDevBps BPS_DEN
+            let maxDev ← mulDiv64Ceil prevEwma maxDevBps BPS_DEN
             if rawBaseP > prevEwma then
               let d := rawBaseP - prevEwma
               pure (if d > maxDev then prevEwma + maxDev else rawBaseP)

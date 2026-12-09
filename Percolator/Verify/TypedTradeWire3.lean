@@ -317,6 +317,24 @@ local macro "fs " h:ident v:rcasesPat s:rcasesPat hh:ident fn:ident ff:term:max 
 /-- Peel one bind step and obtain `pat := a hh` from it. -/
 local macro "os " h:ident s:rcasesPat hh:ident pat:rcasesPat a:term:max : tactic =>
   `(tactic| (pb $h _ $s $hh; obtain $pat := ($a) $hh))
+local macro "ov " h:ident v:rcasesPat s:rcasesPat hh:ident pat:rcasesPat a:term:max : tactic =>
+  `(tactic| (
+    pb $h $v $s $hh
+    obtain $pat := ($a) $hh))
+local macro "stv " h:ident v:rcasesPat s:ident hh:ident q:ident qp:ident hR:ident body:term:max : tactic =>
+  `(tactic| (
+    pbind' $h $v $s $hh
+    have $q := ($qp).step $hR (by omega) $body))
+open Lean Elab Tactic in
+/-- Peel a run of value-discarded binds from `h`, naming successive states and steps pairwise. -/
+local elab "pbs " h:ident ids:ident,+ : tactic => do
+  let arr := ids.getElems
+  let mut i := 0
+  while i + 1 < arr.size do
+    let s := arr[i]!
+    let hh := arr[i + 1]!
+    evalTactic (← `(tactic| (pbind' $h _ $s $hh)))
+    i := i + 2
 /-- `m` is a stack-only step spending at most `k` bytes from any entry state with room `k`. -/
 private abbrev StackOnlyB {α : Type} (k : Nat) (m : SolanaM α) : Prop :=
   ∀ (s : SvmState) (r : α) (s' : SvmState), StackRoom s k → m s = .ok r s' → StepOKB s s' k
@@ -1145,8 +1163,7 @@ theorem settleAndRefreshLeg_pres {d m p : Ptr} (pf : PFrame d m p)
           syncLegMargins m p slotIdx curSlot; pure (0 : UInt64)) s1 = .ok rr s' →
       LegStep d m p slotIdx (TriWall d m p) 48 s1 s' := by
     intro s1 pp hAct1 hSp1 ht
-    pbind' ht x s2 hRW
-    obtain ⟨mRW, stRW, slRW⟩ := realizeWinnerPnl_belowSp pf pp x (hSp1.mono (by omega)) hRW
+    ov ht x s2 hRW ⟨mRW, stRW, slRW⟩ (realizeWinnerPnl_belowSp pf pp x (hSp1.mono (by omega)))
     have h12 : LegStep d m p slotIdx (TriWall d m p) 8 s1 s2 := by
       rcases realizeWinnerPnl_spec f pp x s1 s2 rfl rfl rfl rfl (hSp1.mono (by omega)) hRW with
         ⟨_, c⟩ | ⟨_, _, D2, M2, H2, c, _, hSum, hV, _, hBr⟩
@@ -1255,8 +1272,7 @@ theorem creditLegRaw_pres {d m p : Ptr} (pf : PFrame d m p)
   have hPre : ∃ s2, LegStep d m p slotIdx (MktPflWall m p) 0 s s2 ∧
       (do let _ ← Leg.add_rawBasis (legPtrAt p slotIdx) rawAdd; syncLegMargins m p slotIdx curSlot) s2 = .ok () s' := by
     split at h
-    · pbind' h _ sA ha
-      obtain ⟨rA, wA⟩ := Leg.read_after_set_side _ _ _ _ f.vl ha
+    · ov h _ sA ha ⟨rA, wA⟩ (Leg.read_after_set_side _ _ _ _ f.vl)
       pgets h
       os h sB hb ⟨rB, wB⟩ (Leg.read_after_set_entryK _ _ _ _ f.vl)
       os h sC hc ⟨rC, _, _, _, wC⟩ (Market.read_after_add_activeLegs _ _ _ _ _ f.vm)
@@ -1299,8 +1315,7 @@ theorem debitLegRaw_pres {d m p : Ptr} (pf : PFrame d m p)
   have hFlat : ∃ s2, LegStep d m p slotIdx (MktPflWall m p) 0 s1 s2 ∧
       syncLegMargins m p slotIdx curSlot s2 = .ok () s' := by
     split at h
-    · pbind' h _ sA ha
-      obtain ⟨rA, wA⟩ := Leg.read_after_set_side _ _ _ _ f.vl ha
+    · ov h _ sA ha ⟨rA, wA⟩ (Leg.read_after_set_side _ _ _ _ f.vl)
       os h sB hb ⟨rB, _, _, _, wB⟩ (Market.read_after_sub_activeLegs _ _ _ _ _ _ f.vm)
       have cA := (Ctx.init (s := s1) (d := d) (m := m) (p := p) (lp := legPtrAt p slotIdx)).wL f
         (by decide) (by decide) rA wA
@@ -1592,8 +1607,7 @@ private theorem TQ.bilat (qf : QuadFrame d m pL pS)
     · exact ⟨s11, hSt11.mono (by omega), h⟩
   obtain ⟨s18, q18, h⟩ := mktWriteTradeStats_pres qf hAdlLB hAdlSB (hSt12.1.room_after hSp).2 h
   have q0 := (TQA.ofStepOKB qf hSp.2 hSt12).trans q18
-  pbind' h _ s19 hDebL
-  have q19 := q0.step hSp (by omega) (TQA.debit qf hiL (q0.actL _ hiL hActL) · hDebL)
+  stv h _ s19 hDebL q19 q0 hSp (TQA.debit qf hiL (q0.actL _ hiL hActL) · hDebL)
   exact (q19.step hSp (by omega) fun r => (TQA.debit qf.swap hiS (q19.actS _ hiS hActS) r h).swap).toTQ
 section CapitalUpdates
 variable {s s' : SvmState} {c : UInt64}
@@ -1655,8 +1669,7 @@ private theorem TQA.spread (qf : QuadFrame d m pL pS)
         let _ ← PortfolioHeader.add_capital b spread
         pure ()) after = .ok () s') : TQA d m a b after s' 0 := by
     pgets run
-    pbind' run _ debited debit
-    pbind' run _ credited credit
+    pbs run debited, debit, credited, credit
     obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp run
     have q := setCapital_pres frame (prep.hi room) debit
     exact q.trans (TQA.addCapital frame.swap (Nat.le_trans q.st.2 (prep.hi room)) credit).swap
@@ -1689,55 +1702,41 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
   rcases TypedTradeAndLiqSpecs.ifRun h with ⟨hm0, h⟩ | ⟨hm0, h⟩
   · pgets h
     obtain ⟨_, -, h⟩ := SvmPeel.bind_pureM_ok h
-    pbind' h slotL s12 hAllocL
-    obtain ⟨hiL, hAL, q12⟩ := TQA.alloc qf (q0.hi hSp) hAllocL
-    pbind' h slotS s13 hAllocS
-    obtain ⟨hiS, hAS, q13⟩ := TQA.alloc qf.swap ((q0.trans q12).hi hSp) hAllocS
+    ov h slotL s12 hAllocL ⟨hiL, hAL, q12⟩ (TQA.alloc qf (q0.hi hSp))
+    ov h slotS s13 hAllocS ⟨hiS, hAS, q13⟩ (TQA.alloc qf.swap ((q0.trans q12).hi hSp))
     have qa := (q0.trans q12).trans q13.swap
     have hR := qa.room (need := 760) hSp (by omega)
     have hAL13 := q13.swap.actL _ hiL hAL
     pgets h
     fs h _ s14 hSetL q14 (TQA.settle qf hiL hAL13 (hR.mono (by omega)))
-    pbind' h _ s15 hSetS
-    have q15 := q14.step hR (by omega) fun r => (TQA.settle qf.swap hiS (q14.actS _ hiS hAS) r hSetS).swap
-    pbind' h _ s16 hSpr
-    have q16 := q15.step hR (by omega) (TQA.spread qf · hSpr)
+    stv h _ s15 hSetS q15 q14 hR fun r => (TQA.settle qf.swap hiS (q14.actS _ hiS hAS) r hSetS).swap
+    stv h _ s16 hSpr q16 q15 hR (TQA.spread qf · hSpr)
     pgets h
     replace h := (SvmPeel.bind_checkedAdd64_ok h).2
     replace h := (SvmPeel.bind_checkedAdd64_ok h).2
     pgets h
-    pbind' h openNot s17 h_on
-    have q17 := q16.step hR (by omega) fun r => .ofStepOKB qf r.2 (mulDiv64Ceil_stepB r h_on).2.2
+    stv h openNot s17 h_on q17 q16 hR fun r => .ofStepOKB qf r.2 (mulDiv64Ceil_stepB r h_on).2.2
     pgets h
-    pbind' h rawAddL s18 h_raL
-    have q18 := q17.step hR (by omega) fun r => .ofStepOKB qf r.2 (postAdlRawAddU64_stepB r h_raL)
-    pbind' h rawAddS s19 h_raS
-    have q19 := q18.step hR (by omega) fun r => .ofStepOKB qf r.2 (postAdlRawAddU64_stepB r h_raS)
+    stv h rawAddL s18 h_raL q18 q17 hR fun r => .ofStepOKB qf r.2 (postAdlRawAddU64_stepB r h_raL)
+    stv h rawAddS s19 h_raS q19 q18 hR fun r => .ofStepOKB qf r.2 (postAdlRawAddU64_stepB r h_raS)
     replace h := (SvmPeel.bind_checkedAdd64_ok h).2
     replace h := (SvmPeel.bind_checkedAdd64_ok h).2
     pgets h
-    pbind' h adlL' s20 h_adlL
-    obtain ⟨hAdlLB, hS20⟩ := deriveAdlU64_stepB (q19.room hR (by omega)) h_adlL
+    ov h adlL' s20 h_adlL ⟨hAdlLB, hS20⟩ (deriveAdlU64_stepB (q19.room hR (by omega)))
     have q20 := q19.trans (.ofStepOKB qf (q19.hi hR) hS20)
-    pbind' h adlS' s21 h_adlS
-    obtain ⟨hAdlSB, hS21⟩ := deriveAdlU64_stepB (q20.room hR (by omega)) h_adlS
+    ov h adlS' s21 h_adlS ⟨hAdlSB, hS21⟩ (deriveAdlU64_stepB (q20.room hR (by omega)))
     have q21 := q20.trans (.ofStepOKB qf (q20.hi hR) hS21)
     replace h := (SvmPeel.bind_checkedAdd64_ok (SvmPeel.bind_loadU64_ok h)).2
     replace h := (SvmPeel.bind_checkedAdd64_ok (SvmPeel.bind_loadU64_ok h)).2
-    pbind' h _ s22 h_ccL
-    have q22 := q21.step hR (by omega) fun r => .ofStepOKB qf r.2 (legCloseCap_stepB r h_ccL)
-    pbind' h _ s23 h_ccS
-    have q23 := q22.step hR (by omega) fun r => .ofStepOKB qf r.2 (legCloseCap_stepB r h_ccS)
+    stv h _ s22 h_ccL q22 q21 hR fun r => .ofStepOKB qf r.2 (legCloseCap_stepB r h_ccL)
+    stv h _ s23 h_ccS q23 q22 hR fun r => .ofStepOKB qf r.2 (legCloseCap_stepB r h_ccS)
     pgets h
-    pbind' h fee s24 h_fee
-    have q24 := q23.step hR (by omega) fun r => .ofStepOKB qf r.2 (computeMarginReq_stepB r h_fee)
+    stv h fee s24 h_fee q24 q23 hR fun r => .ofStepOKB qf r.2 (computeMarginReq_stepB r h_fee)
     obtain ⟨s25, q25, h⟩ : ∃ s25, TQA d m pL pS s24 s25 0 ∧ (_ : SolanaM Unit) s25 = .ok () s' := by
       rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       · pgets h
-        pbind' h _ sa ha
-        pbind' h _ sb hb
-        pbind' h totFee sc hc
-        obtain ⟨_, _, hsc⟩ := checkedAdd64_lift hc
+        pbs h sa, ha, sb, hb
+        ov h totFee sc hc ⟨_, _, hsc⟩ (checkedAdd64_lift)
         subst sc
         pbind' h _ s25 hd
         have qb := setCapital_pres qf (q24.hi hR) ha
@@ -1746,10 +1745,8 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
       · exact ⟨s24, .refl _ _, h⟩
     obtain ⟨s26, q26, h⟩ := mktWriteTradeStats_pres qf hAdlLB hAdlSB ((q24.trans q25).hi hR) h
     have q26 := (q24.trans q25).trans q26
-    pbind' h _ s27 hCredL
-    have q27 := q26.step hR (by omega) (TQA.credit qf hiL (q26.actL _ hiL hAL13) · hCredL)
-    pbind' h _ s28 hCredS
-    have q28 := q27.step hR (by omega) fun r => (TQA.credit qf.swap hiS (q27.actS _ hiS hAS) r hCredS).swap
+    stv h _ s27 hCredL q27 q26 hR (TQA.credit qf hiL (q26.actL _ hiL hAL13) · hCredL)
+    stv h _ s28 hCredS q28 q27 hR fun r => (TQA.credit qf.swap hiS (q27.actS _ hiS hAS) r hCredS).swap
     os h s29 hImL ⟨hS29, hImL⟩ (requirePortfolioIm_stepB qf.pfL _ _ (q28.room hR (by omega)))
     have q29 := q28.trans (.ofStepOKB qf (q28.hi hR) hS29)
     obtain ⟨hS30, hImS⟩ := requirePortfolioIm_stepB qf.pfS _ _ (q29.room hR (by omega)) h
@@ -1759,11 +1756,9 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
       fun _ => ⟨hImL', hImS⟩, fun hm => hm.elim (mode_ne hm0 (by decide)) (mode_ne hm0 (by decide))⟩
   rcases TypedTradeAndLiqSpecs.ifRun h with ⟨hm1, h⟩ | ⟨-, h⟩
   · pgets h
-    pbind' h slotL s11 hFL
-    obtain ⟨hs11, hResL⟩ := findLegLoop_spec _ _ _ _ _ _ hFL
+    ov h slotL s11 hFL ⟨hs11, hResL⟩ (findLegLoop_spec _ _ _ _ _ _)
     subst s11
-    pbind' h slotS s12 hFS
-    obtain ⟨hs12, hResS⟩ := findLegLoop_spec _ _ _ _ _ _ hFS
+    ov h slotS s12 hFS ⟨hs12, hResS⟩ (findLegLoop_spec _ _ _ _ _ _)
     subst s12
     pgets h
     have hLt : slotL < MAX_LEGS ∧ slotS < MAX_LEGS := by
@@ -1773,19 +1768,15 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
     have hiS : slotS.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hLt.2
     have hR := q0.room (need := 760) hSp (by omega)
     fs h _ s13 hSetL q13 (TQA.settle qf hiL (findLeg_active hResL hLt.1) (hR.mono (by omega)))
-    pbind' h _ s14 hSetS
-    have q14 := q13.step hR (by omega) fun r =>
+    stv h _ s14 hSetS q14 q13 hR fun r =>
       (TQA.settle qf.swap hiS (q13.actS _ hiS (findLeg_active hResS hLt.2)) r hSetS).swap
     pgets h
-    pbind' h redL s15 h_redL
-    have q15 := q14.step hR (by omega) fun r => .ofStepOKB qf r.2 (sideCapAndRedU64_stepB r h_redL)
-    pbind' h redS s16 h_redS
-    have q16 := q15.step hR (by omega) fun r => .ofStepOKB qf r.2 (sideCapAndRedU64_stepB r h_redS)
+    stv h redL s15 h_redL q15 q14 hR fun r => .ofStepOKB qf r.2 (sideCapAndRedU64_stepB r h_redL)
+    stv h redS s16 h_redS q16 q15 hR fun r => .ofStepOKB qf r.2 (sideCapAndRedU64_stepB r h_redS)
     pbind' h _ s17 hRed
     have q17 := (q0.trans q16).toTQ.step hSp (by omega) (TQ.bilat qf hiL hiS _ _ _ _ _
       (q16.actL _ hiL (findLeg_active hResL hLt.1)) (q16.actS _ hiS (findLeg_active hResS hLt.2)) · hRed)
-    pbind' h _ s18 hSpr
-    have q18 := q17.step hSp (by omega) fun r => (TQA.spread qf.swap r hSpr).toTQ.swap
+    stv h _ s18 hSpr q18 q17 hSp fun r => (TQA.spread qf.swap r hSpr).toTQ.swap
     pgets h
     have hR18 := q18.room (need := 192) hSp (by omega)
     obtain ⟨s19, q19, h⟩ :
@@ -1806,32 +1797,27 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
   · pgets h
     replace h := (SvmPeel.ite_jp_pureM_ok h).2
     pgets h
-    pbind' h slotSell s12a hFL
-    obtain ⟨hs12a, hResSell⟩ := findLegLoop_spec _ _ _ _ _ _ hFL
+    ov h slotSell s12a hFL ⟨hs12a, hResSell⟩ (findLegLoop_spec _ _ _ _ _ _)
     subst s12a
     pgets h
     have hSLt : slotSell < MAX_LEGS := of_decide_eq_true ‹decide (slotSell < MAX_LEGS) = true›
     have hiSell : slotSell.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hSLt
-    pbind' h slotBuy s13 hAllocBuy
-    obtain ⟨hiBuy, hABuy, q13⟩ := TQA.alloc qf.swap (q0.hi hSp) hAllocBuy
+    ov h slotBuy s13 hAllocBuy ⟨hiBuy, hABuy, q13⟩ (TQA.alloc qf.swap (q0.hi hSp))
     have qa := q0.trans q13.swap
     have hR := qa.room (need := 760) hSp (by omega)
     have hASell := q13.swap.actL _ hiSell (findLeg_active hResSell hSLt)
     pgets h
     fs h _ s14 hSetL q14 (TQA.settle qf hiSell hASell (hR.mono (by omega)))
-    pbind' h _ s15 hSetS
-    have q15 := q14.step hR (by omega) fun r => (TQA.settle qf.swap hiBuy (q14.actS _ hiBuy hABuy) r hSetS).swap
+    stv h _ s15 hSetS q15 q14 hR fun r => (TQA.settle qf.swap hiBuy (q14.actS _ hiBuy hABuy) r hSetS).swap
     pgets h
-    pbind' h rawXfer s16 h_rawXfer
-    have q16 := q15.step hR (by omega) fun r => .ofStepOKB qf r.2 (sideCapAndRedU64_stepB r h_rawXfer)
+    stv h rawXfer s16 h_rawXfer q16 q15 hR fun r => .ofStepOKB qf r.2 (sideCapAndRedU64_stepB r h_rawXfer)
     obtain ⟨s17, q17, h⟩ : ∃ s17, TQA d m pL pS s13 s17 136 ∧ (_ : SolanaM Unit) s17 = .ok () s' := by
       rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       · pbind' h _ s17 hc
         pgets h
         exact ⟨s17, q16.step hR (by omega) fun r => .ofStepOKB qf r.2 (legCloseCap_stepB r hc), h⟩
       · exact ⟨s16, ⟨q16.toTQ.mono (Nat.le_refl _) (by omega), q16.actL, q16.actS⟩, h⟩
-    pbind' h _ s18 hDebL
-    have q18 := q17.step hR (by omega) (TQA.debit qf hiSell (q17.actL _ hiSell hASell) · hDebL)
+    stv h _ s18 hDebL q18 q17 hR (TQA.debit qf hiSell (q17.actL _ hiSell hASell) · hDebL)
     obtain ⟨s19, q19, h⟩ : ∃ s19, TQA d m pL pS s13 s19 192 ∧ (_ : SolanaM Unit) s19 = .ok () s' := by
       rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       · pbind' h _ s19 hSpr
@@ -1839,19 +1825,16 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
       · pbind' h _ s19 hSpr
         exact ⟨s19, q18.step hR (by omega) (TQA.spread qf · hSpr), h⟩
     pgets h
-    pbind' h fee s20 h_fee
-    have q20 := q19.step hR (by omega) fun r => .ofStepOKB qf r.2 (computeMarginReq_stepB r h_fee)
+    stv h fee s20 h_fee q20 q19 hR fun r => .ofStepOKB qf r.2 (computeMarginReq_stepB r h_fee)
     obtain ⟨s21, q21, h⟩ : ∃ s21, TQA d m pL pS s20 s21 0 ∧ (_ : SolanaM Unit) s21 = .ok () s' := by
       rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       · pgets h
-        pbind' h _ sa ha
-        pbind' h _ s21 hb
+        pbs h sa, ha, s21, hb
         have q := (setCapital_pres qf.swap (q20.hi hR) ha).swap
         exact ⟨s21, q.trans (.fee qf (Nat.le_trans q.st.2 (q20.hi hR)) hb), h⟩
       · exact ⟨s20, .refl _ _, h⟩
     have q21 := q20.trans q21
-    pbind' h _ s22 hCredS
-    have q22 := q21.step hR (by omega) fun r =>
+    stv h _ s22 hCredS q22 q21 hR fun r =>
       (TQA.credit qf.swap hiBuy (q21.actS _ hiBuy hABuy) r hCredS).swap
     os h s23 hImBuy ⟨hS23, hImS⟩ (requirePortfolioIm_stepB qf.pfS _ _ (q22.room hR (by omega)))
     have q23 := q22.trans (.ofStepOKB qf (q22.hi hR) hS23)
@@ -1906,6 +1889,9 @@ private theorem stackStoreU64_below {v : UInt64}
 
 end StackStores
 
+private theorem sub_pos_of_le_of_ne {a b : UInt64} (h : b ≤ a) (hne : b ≠ a) :
+    b < a ∧ a - b > 0 := by
+  constructor <;> u64_arith
 private theorem tradeArgs_readMode_after_setQty {args v : UInt64} {s s' : SvmState}
     (hHi : args.toNat + 40 ≤ STACK_MEM_HI.toNat)
     (h : TradeArgs.set_qty args v s = .ok () s') :
@@ -1921,9 +1907,6 @@ private theorem tradeArgs_readMode_after_setQty {args v : UInt64} {s s' : SvmSta
   rw [hEq]
   exact mem_writeU64_outside_span s (args + TradeArgs.qtyOff) (args + TradeArgs.modeOff) v
     (by rw [haQ]; omega) (fun hin => by unfold inSpan at hin; rw [haQ, haM, h8] at hin; omega)
-private theorem sub_pos_of_le_of_ne {a b : UInt64} (h : b ≤ a) (hne : b ≠ a) :
-    b < a ∧ a - b > 0 := by
-  constructor <;> u64_arith
 /-- One `tradeNettedCore` sub-trade on the stack-resident args `sub` (just below `s0.stackSp`):
 `set_mode md; set_qty q; tradeCore`, with `tradeCore`'s IM implications read back at mode `md`. -/
 private theorem netted_sub {d m pL pS : Ptr} (qf : QuadFrame d m pL pS) {sub : Ptr} {md : UInt8}
@@ -1976,9 +1959,7 @@ private theorem tradeNettedCore_spec {d m pBuyer pSeller args : Ptr} (qf : QuadF
     intro sa sb off v hf hs
     have ⟨hM, hE, hSl⟩ := stackStoreU64_below hSp0.2 (by omega) hs
     exact .ofStack qf hSp0.2 hM (PeelFrameAuto.StackStep.of_sp_eq _ hE) hSl
-  pbind' h _ s2a ha
-  pbind' h _ s2b hb
-  pbind' h _ s2 hc
+  pbs h s2a, ha, s2b, hb, s2, hc
   have q1 : TQ d m pBuyer pSeller sS.stackSp.toNat sS { sS with stackSp := sS.stackSp - 40 } 40 :=
     .ofStack qf hSp0.2 (fun _ _ => rfl) (by refine ⟨?_, ?_⟩ <;> dsimp only <;> omega) rfl
   have q2 := q1.trans ((hW64 (by decide) ha).trans ((hW64 (by decide) hb).trans (hW64 (by decide) hc)))
@@ -1987,9 +1968,7 @@ private theorem tradeNettedCore_spec {d m pBuyer pSeller args : Ptr} (qf : QuadF
       (_ : SolanaM Unit) s3 = .ok () s' := by
     rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
     · pbind' h _ s2d hd
-      pbind' h _ s2e he
-      pbind' h _ s2f hf
-      pbind' h _ s3 hPos
+      pbs h s2e, he, s2f, hf, s3, hPos
       have q2f := q2.trans ((hW8 (by decide) hd).trans ((hW8 (by decide) he).trans (hW64 (by decide) hf)))
       have q := (tradeCore_spec qf.swap (q2f.room hSp0 (by omega)) hPos).1
       exact ⟨s3, q2f.cat q.swap, h⟩
@@ -2201,6 +2180,11 @@ local macro "peel_guard " h:ident " with " guard:ident : tactic =>
   `(tactic| (have peeled := SvmPeel.bind_require_ok $h
              clear $h
              rcases peeled with ⟨$guard, $h⟩))
+open Lean Elab Tactic in
+/-- Peel a run of pure checks from `h`, naming successive check proofs in order. -/
+local elab "pcs " h:ident ids:ident,+ : tactic => do
+  for n in ids.getElems do
+    evalTactic (← `(tactic| (peel_check $h with $n)))
 private theorem pmo_tradePrefixUnpack (input : Ptr) :
     PureMemOnly (Percolator.Core.TradeAndLiqOps.TradePrefixAccs.unpack input) := by
   unfold Percolator.Core.TradeAndLiqOps.TradePrefixAccs.unpack
@@ -2580,18 +2564,8 @@ theorem handleTrade_pres (w : TypedWorld) : HandlerPres w .trade := by
   rcases accs with ⟨dex, mkt, pflL, ownerL, pflS, ownerS, ixS, pid⟩
   obtain ⟨_, b, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := TradePrefixAccs.unpack_sound (progId := w.progId) hB hUnpTx
   dsimp only at hRun
-  iterate 3 peel_check hRun with _h
-  peel_check hRun with hWD
-  peel_check hRun with hWM
-  peel_check hRun with hWPL
-  peel_check hRun with hWPS
-  peel_check hRun with _h
-  peel_check hRun with hOMD
-  peel_check hRun with hOMM
-  peel_check hRun with hOMPL
-  peel_check hRun with hOMPS
-  pbind' hRun _ _ hReqDM
-  obtain ⟨hMktDexRaw, rfl⟩ := (Market.require_dex_ok_iff _ _ _ _ _).mp hReqDM
+  pcs hRun _h, _h, _h, hWD, hWM, hWPL, hWPS, _h, hOMD, hOMM, hOMPL, hOMPS
+  ov hRun _ _ hReqDM ⟨hMktDexRaw, rfl⟩ ((Market.require_dex_ok_iff _ _ _ _ _).mp)
   pgets hRun
   obtain ⟨execPrice, hPrice⟩ :
       ∃ execPrice, tradeAfterPrice b _ _ execPrice (b.tx.sPreCpi hCpi) = .ok () sPost := by
@@ -3118,11 +3092,7 @@ private theorem cpiCallMatcher_frame {c : AccountDb} {metas : List TxAccMeta}
     pbind' hCall buf sA hAlloc
     have h256 : (256 : UInt64).toNat = 256 := rfl
     have ⟨_, hBufHi, hsA⟩ := stackAlloc_ok' (n := 256) (by decide) (by omega) hAlloc
-    pbind' hCall _ s0m hM0
-    pbind' hCall _ s0 hI0
-    pbind' hCall _ s1 hS1
-    pbind' hCall _ s2 hS2
-    pbind' hCall _ sPrep hIx
+    pbs hCall s0m, hM0, s0, hI0, s1, hS1, s2, hS2, sPrep, hIx
     pbind' hCall rc sPost' hSys
     obtain ⟨hRc0, hsPost'⟩ := (require_ok_iff _ _ _ _ _).mp hCall
     subst sPost'
@@ -3854,16 +3824,7 @@ private theorem handleTradeWithMatcher_core_spec
   peel_guard hRun with _hIxChk
   pbind' hRun ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, ixS2, pid2⟩ sUnp hUnp
   pbind' hRun mkt0 sNxt hNxt5
-  peel_check hRun with _hSg2
-  peel_check hRun with hW0
-  peel_check hRun with hW1
-  peel_check hRun with hW3
-  peel_check hRun with hW5
-  peel_check hRun with _hNe13
-  peel_check hRun with hOMD
-  peel_check hRun with hOM1
-  peel_check hRun with hOM3
-  iterate 3 peel_check hRun with _h
+  pcs hRun _hSg2, hW0, hW1, hW3, hW5, _hNe13, hOMD, hOM1, hOM3, _h, _h, _h
   pbind' hRun zMc s18 hZMc
   have hs18 := (pmo_pubkeyIsZero _ _ _ zMc s18 rfl hZMc).2
   subst s18
@@ -4013,8 +3974,7 @@ private theorem handleTradeWithMatcher_core_spec
     (fullBundle hB progId).sPreCpi_mem hCpi
   have hStackLt : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   have hHiVal : STACK_MEM_HI.toNat = 0x300000000 := by decide
-  pbind' hBody preSeq s27 hPreSeq
-  obtain ⟨_, rfl⟩ := (loadU64_ok_iff _ _ _ _ _).mp hPreSeq
+  ov hBody preSeq s27 hPreSeq ⟨_, rfl⟩ ((loadU64_ok_iff _ _ _ _ _).mp)
   have hCpiSp : ((fullBundle hB progId).sPreCpi hCpi).stackSp = STACK_MEM_HI := rfl
   have hRoom : StackRoom ((fullBundle hB progId).sPreCpi hCpi) 41 := by
     rw [StackRoom, hCpiSp, hHiVal]
@@ -4037,19 +3997,9 @@ private theorem handleTradeWithMatcher_core_spec
   have hCtxGe : STACK_MEM_HI.toNat - 576 ≤ ctxBuf.toNat ∧ ctxBuf.toNat + 56 ≤ reqBuf.toNat ∧
       reqBuf.toNat + 416 ≤ mktArr.toNat ∧ mktArr.toNat + 64 ≤ STACK_MEM_HI.toNat := by
     omega
-  pbind' hBody _ sR0 hR0
-  pbind' hBody _ sR1 hR1
+  pbs hBody sR0, hR0, sR1, hR1
   replace hBody := SvmPeel.bind_loadU64_ok hBody
-  pbind' hBody _ sR2 hR2
-  pbind' hBody _ sR3 hR3
-  pbind' hBody _ sR4 hR4
-  pbind' hBody _ sC0 hC0
-  pbind' hBody _ sC1 hC1
-  pbind' hBody _ sC2 hC2
-  pbind' hBody _ sC3 hC3
-  pbind' hBody _ sC4 hC4
-  pbind' hBody _ sC5 hC5
-  pbind' hBody _ sBefore hC6
+  pbs hBody sR2, hR2, sR3, hR3, sR4, hR4, sC0, hC0, sC1, hC1, sC2, hC2, sC3, hC3, sC4, hC4, sC5, hC5, sBefore, hC6
   stk_chain hW (STACK_MEM_HI.toNat) from hR0, hR1, hR2, hR3, hR4, hC0, hC1, hC2, hC3, hC4, hC5, hC6
   have hBefSp : sBefore.stackSp = ctxBuf := hW.sp
   have hBefMem : MemBelowBoundOr STACK_MEM_HI.toNat (fullBundle hB progId).sPre sBefore (fun _ => False) :=
@@ -4120,21 +4070,12 @@ private theorem handleTradeWithMatcher_core_spec
   pbind' hTail freshCtx sFC hAllocFC
   obtain ⟨rfl, hFC_hi, hsFC⟩ := stackAlloc_at hAllocFC (by decide) hAfterSp (by omega)
   have hCtx40Hi : ctxBuf.toNat + 40 ≤ STACK_MEM_HI.toNat := by omega
-  pbind' hTail _ sF0 hF0
-  pbind' hTail _ sF1 hF1
-  pbind' hTail _ sF2 hF2
-  pbind' hTail _ sF3 hF3
-  pbind' hTail _ sF4 hF4
+  pbs hTail sF0, hF0, sF1, hF1, sF2, hF2, sF3, hF3, sF4, hF4
   stk_chain hWF (ctxBuf.toNat + 40) from hF0, hF1, hF2, hF3, hF4
   pbind' hTail argsBuf sAB hAllocAB
   obtain ⟨rfl, hAB_hi, hsAB⟩ :=
     stackAlloc_at (sp := ctxBuf - 256 - 40) hAllocAB (by decide) (hWF.sp.trans (by rw [hsFC])) (by omega)
-  pbind' hTail _ sA0 hA0
-  pbind' hTail _ sT0 hT0
-  pbind' hTail _ sT1 hT1
-  pbind' hTail _ sT2 hT2
-  pbind' hTail _ sT3 hT3
-  pbind' hTail _ settlePre hT4
+  pbs hTail sA0, hA0, sT0, hT0, sT1, hT1, sT2, hT2, sT3, hT3, settlePre, hT4
   stk_chain hWT (ctxBuf.toNat + 40) from hA0, hT0, hT1, hT2, hT3, hT4
   have hSettleSp : settlePre.stackSp.toNat = (ctxBuf - 256 - 40 - 40).toNat := by rw [hWT.sp, hsAB]
   have hSettleStack : MemBelowBoundOr (ctxBuf.toNat + 40) afterCpi settlePre (fun _ => False) :=

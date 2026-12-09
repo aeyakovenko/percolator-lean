@@ -914,8 +914,12 @@ private theorem init_commit
         verifyRewAuthPda cfg rewAuthPda bump progId
         SolanaM.require (burnMode <= 1) RErr.badBurnMode
         SolanaM.require ((← loadU32 (AccountView.dataPtr effTargetMint) 46) == 0) RErr.mintMismatch
+        let tfOff ← LeanSVM.Token2022.findExtensionOffset (AccountView.dataPtr effTargetMint) targetMintLen
+          LeanSVM.Token2022.ExtensionType.TransferFeeConfig
+        SolanaM.require (burnMode == 0 || tfOff == 0) RErr.mintMismatch
         if burnMode == 0 then
           SolanaM.require (!(← isNativeMint effTargetMint)) RErr.badBurnMode
+          SolanaM.require ((← loadU32 (AccountView.dataPtr targetEscrow) 109) == 0) RErr.badBurnMode
         SolanaM.require (epochSlots >= MIN_EPOCH_SLOTS && epochSlots <= MAX_EPOCH_SLOTS) PErr.invalidParams
         SolanaM.require (minBatchQuote >= 1) PErr.invalidParams
         SolanaM.require (initReserveRateE6 >= MIN_RATE_E6 && initReserveRateE6 <= MAX_RATE_E6) PErr.invalidParams
@@ -1150,8 +1154,12 @@ private theorem from_mint
         verifyRewAuthPda cfg rewAuthPda bump progId
         SolanaM.require (burnMode <= 1) RErr.badBurnMode
         SolanaM.require ((← loadU32 (AccountView.dataPtr effTargetMint) 46) == 0) RErr.mintMismatch
+        let tfOff ← LeanSVM.Token2022.findExtensionOffset (AccountView.dataPtr effTargetMint) targetMintLen
+          LeanSVM.Token2022.ExtensionType.TransferFeeConfig
+        SolanaM.require (burnMode == 0 || tfOff == 0) RErr.mintMismatch
         if burnMode == 0 then
           SolanaM.require (!(← isNativeMint effTargetMint)) RErr.badBurnMode
+          SolanaM.require ((← loadU32 (AccountView.dataPtr targetEscrow) 109) == 0) RErr.badBurnMode
         SolanaM.require (epochSlots >= MIN_EPOCH_SLOTS && epochSlots <= MAX_EPOCH_SLOTS) PErr.invalidParams
         SolanaM.require (minBatchQuote >= 1) PErr.invalidParams
         SolanaM.require (initReserveRateE6 >= MIN_RATE_E6 && initReserveRateE6 <= MAX_RATE_E6) PErr.invalidParams

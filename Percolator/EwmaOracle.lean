@@ -417,6 +417,9 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
     let (rawP, rawC) ← parseOracleFeed liveFeed
       (d + EwoOff.liveFeed) (d + EwoOff.liveFeedOwner) (d + EwoOff.liveFeedId)
       feedKind ((flags &&& FLAG_PIN_LIVE_FID) != 0) true maxAge curSlot curTs
+    -- #53 #2: an EMPTY market with a dead feed (`rawP == 0`) must not refresh `lastOracleSlot`
+    -- at the stale price either, so every live-state crank needs a live quote.
+    SolanaM.require (rawP > 0 || !isEmpty) OErr.feedStale
     let liveConfOk : Bool ← if rawP > 0 then do
         let maxC ← mulDiv64 rawP maxConfBps BPS_DEN
         pure (rawC <= maxC)
@@ -450,7 +453,6 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
             pure (if curMark > nudge + BPS_DEN then curMark - nudge else BPS_DEN)
     -- C-1 fix: a dead / wide-conf feed with a zero-drift step must NOT CPI a no-op `UpdateOracle`
     -- (it would refresh `lastOracleSlot` forever and permanently block `Op 14 StartWindDown`).
-    -- Empty markets stay a pass-through (nothing to wind down / mark).
     if !(rawP > 0 && liveConfOk) && !isEmpty then
       SolanaM.require (nextMark != curMark) OErr.feedStale
     cpiUpdateOracle cfg mkt ewoPda percProg nextMark bump
@@ -500,9 +502,11 @@ def handleTriggerSettle (input : Ptr) : SolanaM Unit := do
   let flags      ← loadU8  d EwoOff.flags
   let sMaxAgeCfg ← loadU64 d EwoOff.settleMaxAge
   let maxFeedAge ← loadU64 d EwoOff.maxFeedAge
-  -- F1: `publishTime` freshness is bounded by BOTH `settleMaxAge` and the crank's `maxFeedAge`
-  -- (a bumped `postedSlot` cannot launder an old quote).
-  let sMaxAge    := if sMaxAgeCfg < maxFeedAge then sMaxAgeCfg else maxFeedAge
+  let liveKind   ← loadU8  d EwoOff.feedKind
+  -- F1: when both feeds share a kind (same age unit) freshness is bounded by BOTH `settleMaxAge`
+  -- and `maxFeedAge`; across kinds (Pyth seconds vs Chainlink/Switchboard slots) `min` would mix
+  -- units, so the settle feed uses its own `settleMaxAge` only (#56 #17).
+  let sMaxAge    := if sFeedKind != liveKind || sMaxAgeCfg < maxFeedAge then sMaxAgeCfg else maxFeedAge
   let sMaxConf   ← loadU64 d EwoOff.settleMaxConfBps
   let (sPrice, sConf) ← parseOracleFeed settleFeed
     (d + EwoOff.settleFeed) (d + EwoOff.settleFeedOwner) (d + EwoOff.settleFeedId)

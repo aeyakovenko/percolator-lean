@@ -459,6 +459,11 @@ def checkToken2022MintTlv (tmData mintLen : UInt64) : SolanaM Unit := do
   rejectMintExt tmData mintLen Pausable
   rejectMintExt tmData mintLen PermissionedBurn
 
+/-- Saturating `u64` add (analytics counters only). -/
+@[inline] def satAdd64 (a b : UInt64) : UInt64 :=
+  let r := a + b
+  if r < a then 0xFFFFFFFFFFFFFFFF else r
+
 def NATIVE_MINT_W0 : UInt64 := 0x8481ABFE57889B06
 def NATIVE_MINT_W1 : UInt64 := 0x35C01846637F68FB
 def NATIVE_MINT_W2 : UInt64 := 0x553BEB1ADC39C4DA
@@ -489,6 +494,7 @@ def isNativeMint (mint : AccountView) : SolanaM Bool := do
     (w0 == NATIVE_MINT_2022_W0 && w1 == NATIVE_MINT_2022_W1 &&
      w2 == NATIVE_MINT_2022_W2 && w3 == NATIVE_MINT_2022_W3))
 
+open LeanSVM.Token2022.ExtensionType in
 def checkInitializedTokAcc (tokAcc tokProg mint ownerKeyPtr : AccountView) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr tokAcc) (AccountView.keyPtr tokProg)) RErr.vaultMismatch
   SolanaM.require ((← AccountView.dataLen tokAcc) >= 165) RErr.vaultMismatch
@@ -498,6 +504,19 @@ def checkInitializedTokAcc (tokAcc tokProg mint ownerKeyPtr : AccountView) : Sol
   SolanaM.require ((← loadU32 tData 72) == 0) RErr.vaultMismatch   -- COption::None delegate
   SolanaM.require ((← loadU8 tData 108) == 1) RErr.vaultMismatch   -- AccountState::Initialized
   SolanaM.require ((← loadU32 tData 129) == 0) RErr.vaultMismatch  -- COption::None close_authority
+  -- Token-2022 extended account (`len > 165`): reject account-level extensions that brick custody.
+  -- Branch-free: `findExtensionOffset` returns `0` for the base 165-byte layout.
+  let len ← AccountView.dataLen tokAcc
+  SolanaM.require (len == 165 || (len >= 166 && len != 355)) RErr.vaultMismatch
+  let acctTy ← loadU8 tData (if len > 165 then 165 else 0)
+  SolanaM.require (len == 165 || acctTy == 2) RErr.vaultMismatch  -- AccountType::Account
+  rejectMintExt tData len ConfidentialTransferAccount
+  rejectMintExt tData len MemoTransfer
+  rejectMintExt tData len CpiGuard
+  rejectMintExt tData len NonTransferableAccount
+  rejectMintExt tData len TransferHookAccount
+  rejectMintExt tData len ConfidentialTransferFeeAmount
+  rejectMintExt tData len PausableAccount
 
 /-- Cryptographically verify that `rewAuthPda` is NOT a top-level signer AND matches the exact
     Solana PDA `SHA-256("rewm"(4B) || cfg.key(32B) || bump(1B) || progId(32B) || "ProgramDerivedAddress"(21B))`.
@@ -709,9 +728,16 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
   SolanaM.require (burnMode <= 1) RErr.badBurnMode
   -- A mint with active freeze_authority could permanently freeze targetEscrow in either burnMode!
   SolanaM.require ((← loadU32 (AccountView.dataPtr effTargetMint) 46) == 0) RErr.mintMismatch
+  -- `burnMode = 1` dead-sink transfers must not let `TransferFeeConfig` withhold fees (reclaimable);
+  -- `findExtensionOffset` is `0` for a base 82-byte mint, so this is branch-free.
+  let tfOff ← LeanSVM.Token2022.findExtensionOffset (AccountView.dataPtr effTargetMint) targetMintLen
+    LeanSVM.Token2022.ExtensionType.TransferFeeConfig
+  SolanaM.require (burnMode == 0 || tfOff == 0) RErr.mintMismatch
   if burnMode == 0 then
     -- SPL Token forbids Burn on wSOL NativeMint (must use burnMode = 1 dead-sink)
     SolanaM.require (!(← isNativeMint effTargetMint)) RErr.badBurnMode
+    -- `is_native == COption::None` on the escrow: a wrapped-SOL escrow can never be burned.
+    SolanaM.require ((← loadU32 (AccountView.dataPtr targetEscrow) 109) == 0) RErr.badBurnMode
   SolanaM.require (epochSlots >= MIN_EPOCH_SLOTS && epochSlots <= MAX_EPOCH_SLOTS) PErr.invalidParams
   SolanaM.require (minBatchQuote >= 1) PErr.invalidParams
   SolanaM.require (initReserveRateE6 >= MIN_RATE_E6 && initReserveRateE6 <= MAX_RATE_E6) PErr.invalidParams
@@ -1016,8 +1042,9 @@ def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
   storeU64 cData RewOff.activeQuote 0
   let newRoll ← checkedAdd64 (← loadU64 cData RewOff.rolloverQuote) rollover
   let newPend ← checkedAdd64 (← loadU64 cData RewOff.pendingClaims) quotePaid
-  let newTotQ ← checkedAdd64 (← loadU64 cData RewOff.totalQuoteSpent) quotePaid
-  let newTotB ← checkedAdd64 (← loadU64 cData RewOff.totalTargetBurned) totBids
+  -- Lifetime analytics counters saturate: they must never brick `SettleEpoch`.
+  let newTotQ := satAdd64 (← loadU64 cData RewOff.totalQuoteSpent) quotePaid
+  let newTotB := satAdd64 (← loadU64 cData RewOff.totalTargetBurned) totBids
   storeU64 cData RewOff.rolloverQuote newRoll
   storeU64 cData RewOff.pendingClaims newPend
   storeU64 cData RewOff.totalQuoteSpent newTotQ

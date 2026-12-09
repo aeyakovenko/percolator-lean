@@ -478,7 +478,7 @@ decreasing_by
   omega
 
 /-- Takeover live-spot guard: same-slot market mark, then the `ammCtx`-pinned oracle feed must be within
-    `markP * liqFeeBps / 2` of `markP`. Returns the absolute spot gap `|feedP - markP|`. -/
+    `markP * liqFeeBps / 2` of `markP`. Returns the worst-case gap `|feedP - markP| + confPad`. -/
 @[noinline] def pvTakeoverSpotGap (ammData mData : Ptr) (feedAcc : AccountView) (mid : UInt64) :
     SolanaM UInt64 := do
   let (curSlot, curTs) ← OracleAdapter.getClockSlotAndTs
@@ -504,8 +504,12 @@ decreasing_by
   let liqFeeBps ← loadU64 mData MktOff.liqFeeBps
   let gap       := if feedP >= markP then feedP - markP else markP - feedP
   let maxGap    ← mulDiv64 markP (liqFeeBps >>> 1) BPS_DEN
-  SolanaM.require (gap <= maxGap) VErr.spotDiverged
-  return gap
+  -- Issue #56 #3b: fold the feed confidence shield (`feedC * confMultBps / BPS_DEN`) into the worst-case gap.
+  let confMult  ← loadU64 ammData OracleAmmMatcher.AmmOff.confMultBps
+  let confPad   ← if feedC > 0 && confMult > 0 then mulDiv64Ceil feedC confMult BPS_DEN else pure 0
+  let worstGap  ← checkedAdd64 gap confPad
+  SolanaM.require (worstGap <= maxGap) VErr.spotDiverged
+  return worstGap
 
 /-- Takeover EV+ gate: the REALIZED fee must cover `ceil(takenQty * gap / POS_SCALE)`. -/
 def pvTakeoverFeeCovers (takenQty gap realized : UInt64) : SolanaM Unit := do
@@ -1215,6 +1219,9 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
   let curSlot ← getClockSlot
   let unlockSlot ← checkedAdd64 (← loadU64 rData PvRecOff.lastDepositSlot) (← loadU64 vData PvOff.lockupSlots)
   SolanaM.require (curSlot >= unlockSlot) VErr.lockupActive
+  -- Issue #52 #1 (F12a): with an open position (`totalIm > 0`), forbid same-slot deposit -> withdraw NAV arbitrage.
+  let preIm ← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm
+  SolanaM.require (preIm == 0 || curSlot > (← loadU64 rData PvRecOff.lastDepositSlot)) VErr.lockupActive
 
   let nMkts := n - 11
   let mktStart ← if nMkts > 0 then AccountView.nextCursor percProg else pure 0
@@ -1251,6 +1258,12 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
     storeU64 accs7 48 tokProg
     let bump ← loadU8 vData PvOff.pdaBump
     cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral payout (AccountView.keyPtr vault) bump 1 mktStart nMkts
+
+  -- Issue #52 #2 (F14a): post-withdraw `totalIm <= (capital + totalLockedMm) / 5` whenever a position is open.
+  let fData    := AccountView.dataPtr vaultPfl
+  let postIm   ← loadU64 fData PflOff.totalIm
+  let postEq   ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
+  SolanaM.require (postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded
 
 /-- Op 4 (`VaultTakeoverLiquidate`): 100% permissionless, live-spot EV+-gated, `≤ 20%` IM-capped
     zero-ADL liquidation takeover (`percolator::Liquidate(mode=1)`) exclusively for reduce-only

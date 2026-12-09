@@ -292,6 +292,7 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
             ((boundState.readU8 (d + EwoOff.flags) &&& FLAG_PIN_LIVE_FID) != 0)
             true (boundState.readU64 (d + EwoOff.maxFeedAge)) now ts boundState =
               .ok (rawP, rawC) feedState ∧
+          (rawP > 0 || !empty) = true ∧
           (if rawP > 0 then do
             let maxC ← mulDiv64 rawP (boundState.readU64 (d + EwoOff.maxConfBps)) BPS_DEN
             return decide (rawC ≤ maxC)
@@ -328,6 +329,7 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     svm_symexec h
     obtain ⟨⟨rawP, rawC⟩, feedState, hf, h⟩ := step_bind h
     dsimp only at h
+    obtain ⟨hDead, h⟩ := step_require h
     rw [← conditionalMapBind] at h
     obtain ⟨confOk, ready, hConf, h⟩ := step_bind h
     suffices ∃ next, CrankReturn cfg mkt ewoPda percProg next now
@@ -336,7 +338,7 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
       obtain ⟨next, ret, price⟩ := this
       exact ⟨next, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hc, hb, ret, by
         rw [ite_eq_right hs]
-        exact ⟨rawP, rawC, feedState, ready, confOk, hf, hConf, price⟩⟩
+        exact ⟨rawP, rawC, feedState, ready, confOk, hf, hDead, hConf, price⟩⟩
     unfold LiveCrankPrice
     split at h <;> rename_i live
     · simp only [live, ↓reduceIte, Bool.not_true, Bool.false_and, Bool.false_eq_true] at h ⊢
@@ -819,11 +821,13 @@ private theorem ammCapsBody
   obtain ⟨_, _, h⟩ := reachIf reachStep reachStep h
   iterate 4 (obtain ⟨_, _, _, h⟩ := step_bind h)
   obtain ⟨_, _, h⟩ := reachIf
-    (reachBind fun _ _ => reachBind fun _ _ => reachStep) (fun h => ⟨(), _, h⟩) h
+    (reachBind fun _ _ => reachBind fun _ _ => reachBind fun _ _ => reachBind fun _ _ => reachStep)
+    (fun h => ⟨(), _, h⟩) h
   iterate 5 (obtain ⟨_, _, _, h⟩ := step_bind h)
   obtain ⟨_, _, h⟩ := skipAmmVolume
-    (cap := fun x => if x < BPS_DEN then x else BPS_DEN)
-    (combine := fun dec inst => if dec + inst < BPS_DEN then dec + inst else BPS_DEN) h
+    (cap := fun x => if x < BPS_DEN * VOL_SUB_SCALE then x else BPS_DEN * VOL_SUB_SCALE)
+    (combine := fun dec inst => if dec + inst < BPS_DEN * VOL_SUB_SCALE then dec + inst
+      else BPS_DEN * VOL_SUB_SCALE) h
   obtain ⟨_, _, h⟩ := reachIf (fun h =>
     reachThen (reachIf reachStep
       (reachIf (reachBind fun _ _ => reachStep) (reachBind fun _ _ => reachStep)) h)

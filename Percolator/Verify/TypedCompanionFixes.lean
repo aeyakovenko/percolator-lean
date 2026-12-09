@@ -595,9 +595,10 @@ private theorem parseOracleFeed_pyth_fresh (feed : AccountView) (ek eo ef : Ptr)
       beq_iff_eq, decide_eq_true_eq, Bool.not_eq_false, and_assoc] using hFresh
 
 open EwmaOracle in
-/-- Successful settlement requires an active market (F2) and a strict parse at the smaller configured age
-    limit (F1). For Pyth V2, the published timestamp must be fresh against the clock's Unix timestamp,
-    including the parser's 30-second tolerance for future timestamps. -/
+/-- Successful settlement requires an active market (F2) and a strict parse at the configured age
+    limit (F1: `settleMaxAge` across feed kinds, the smaller of both for same-kind feeds). For Pyth V2,
+    the published timestamp must be fresh against the clock's Unix timestamp, including the parser's
+    30-second tolerance for future timestamps. -/
 theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleTriggerSettle input s = .ok () s') :
     ∃ (n : UInt64) (cfg mkt settleFeed : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
@@ -607,7 +608,8 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
       let flags := sClock.readU8 (d + EwoOff.flags)
       let settleMaxAge := sClock.readU64 (d + EwoOff.settleMaxAge)
       let maxFeedAge := sClock.readU64 (d + EwoOff.maxFeedAge)
-      let maxAge := min settleMaxAge maxFeedAge
+      let liveKind := sClock.readU8 (d + EwoOff.feedKind)
+      let maxAge := if feedKind != liveKind then settleMaxAge else min settleMaxAge maxFeedAge
       let pubTime := sClock.readU64 (AccountView.dataPtr settleFeed + PythOff.publishTime)
       parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
       AccountView.nextCursor cfg s = .ok mkt s ∧
@@ -646,11 +648,14 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
         simp [UInt64.min_def]
       · have hLe : ¬ a ≤ b := fun h => hLt (UInt64.lt_of_le_of_ne h hEq)
         simp only [hLt, hLe, ↓reduceIte, UInt64.min_def]
-  rw [minAge] at hOracle
+  have ageSel (c : Bool) (a b : UInt64) :
+      (if (c || a < b) = true then a else b) = if c = true then a else (if a < b then a else b) := by
+    cases c <;> simp
+  rw [ageSel, minAge] at hOracle
   refine ⟨n, cfg, mkt, settleFeed, ix, progId, sClock, sFeed, quote,
     hParse, hMkt, hFeed, hActive, hClock, hOracle, ?_⟩
   intro hPyth
-  rw [hPyth] at hOracle
+  rw [hPyth] at hOracle ⊢
   exact parseOracleFeed_pyth_fresh _ _ _ _ _ _ _ _ _ _ _ hOracle
 
 private theorem rejectMintExt_ok {tm len : UInt64} {ty : UInt16} {s s' : SvmState}

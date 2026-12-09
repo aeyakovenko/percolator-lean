@@ -61,6 +61,8 @@ namespace AErr
   def exitNotPending     : UInt64 := 608
 end AErr
 
+/-- `volEwmaBps` is stored at `x100_000` sub-bps scale in its `u32` (max `10_000 * 100_000 < 2^32`). -/
+def VOL_SUB_SCALE : UInt64 := 100_000
 def FLOW_ZERO : UInt64 := 1_000_000
 def FLOW_MAX  : UInt64 := 2_000_000
 def MAX_AMM_COOLDOWN : UInt64 := 1_512_000 -- ~7d at 400ms/slot (pre-set exit / pause cooldown cap)
@@ -126,7 +128,7 @@ namespace AmmSlotOff
   -- Adaptive EV+ state (40 B, updated strictly from pinned feeds & authenticated `lpPfl` inventory delta!)
   def lastFeedPrice  : UInt64 := 136 -- u64 (previous live oracle price for realized-vol EWMA)
   def lastQuoteSlot  : UInt64 := 144 -- u64 (slot of previous quote for linear slot decay)
-  def volEwmaBps     : UInt64 := 152 -- u32 (decayed realized volatility EWMA in bps, ≤ 10_000)
+  def volEwmaBps     : UInt64 := 152 -- u32 (decayed realized-vol EWMA in sub-bps, `bps * VOL_SUB_SCALE`, ≤ 10^9)
   def flowEwmaBiased : UInt64 := 156 -- u32 (signed Glosten-Milgrom flow EWMA biased by FLOW_ZERO = 1_000_000)
   def lastAmmInv     : UInt64 := 160 -- u64 (last observed real `lpPfl` rawBasis on this market — anti-spoof VPIN!)
   def lastAmmSide    : UInt64 := 168 -- u8  (last observed real `lpPfl` side on this market; bytes 169..175 pad)
@@ -940,13 +942,15 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
   let prevP      ← loadU64 sPtr AmmSlotOff.lastFeedPrice
   -- Active-leg freshness check: prevent pre-refresh stale `lpEquity`/`rawBasis`/`lockedMm` after an oracle move
   -- from bypassing `maxUtilBps` or distorting `corrGroup` cross-beta skew!
-  -- Calm same-price slots (`prevP > 0 && markP == prevP && feedP == prevP`) need 0 extra `RefreshLeg`;
-  -- ANY oracle/feed price move (or bankrupt mark) forces `lpPfl`'s active leg to be refreshed in `curSlot` first!
+  -- Issue #56 #2: the old calm same-price skip (`markP == prevP && feedP == prevP`) is REMOVED: a stale traded leg
+  -- can hide pre-refresh `lpEquity`/`lockedMm`, so the active leg must ALWAYS be refreshed in `curSlot`
+  -- (and, when Core flags a same-slot oracle (`isRamping` bit 2), refreshed AFTER that oracle: `postOracle == 1`).
   if ammSlot < MAX_LEGS && ammSide != SIDE_FLAT then
     let legPtr  := fData + PflOff.headerSize + ammSlot * PflOff.legStride
     let legSlot ← loadU64 legPtr LegOff.lastRefreshSlot
     let legBank ← loadU8  legPtr LegOff.bankruptMark
-    SolanaM.require (legBank == 0 && (legSlot == curSlot || (prevP > 0 && markP == prevP && feedP == prevP))) AErr.stalePortfolio
+    SolanaM.require (legBank == 0 && legSlot == curSlot) AErr.stalePortfolio
+    SolanaM.require ((isRamping &&& 4) == 0 || (← loadU8 legPtr LegOff.postOracle) == 1) AErr.stalePortfolio
   let prevSlot   ← loadU64 sPtr AmmSlotOff.lastQuoteSlot
   let prevVol    := (← loadU32 sPtr AmmSlotOff.volEwmaBps).toUInt64
   let prevFlow0  := (← loadU32 sPtr AmmSlotOff.flowEwmaBiased).toUInt64
@@ -964,15 +968,17 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
       let instVol ←
         -- F-05 / C-6: before the first real fill (`prevSlot == 0`) a direct/Trade-#1 quote (`authMag == 0`) has no
         -- jump reference (the Init seed may be arbitrarily old and would wedge opens); from Trade #2 on it does.
-        if prevP > 0 && (authMag > 0 || prevSlot != 0) then do
+        -- Issue #56 #1: after a full calm decay window with no authenticated fill (`authMag == 0`) the stale reference
+        -- drift is NOT a jump (live flash crashes stay shielded by worst-of-two + `basisPad` + `confPad`).
+        if prevP > 0 && (authMag > 0 || (prevSlot != 0 && dt < decaySlots)) then do
           let dP := if feedP > prevP then feedP - prevP else prevP - feedP
-          let rawV ← mulDiv64 dP BPS_DEN prevP
-          pure (if rawV < BPS_DEN then rawV else BPS_DEN)
+          let rawV ← mulDiv64 dP (BPS_DEN * VOL_SUB_SCALE) prevP
+          pure (if rawV < BPS_DEN * VOL_SUB_SCALE then rawV else BPS_DEN * VOL_SUB_SCALE)
         else pure 0
       -- Hawkes / Ornstein-Uhlenbeck pure ceiling time-decay jump accumulation (exact integer
       -- sampling-frequency super-additivity: `dt = 1` spam can NEVER strip `volEwmaBps` via rounding!):
       let v1 := decVol + instVol
-      pure (if v1 < BPS_DEN then v1 else BPS_DEN)
+      pure (if v1 < BPS_DEN * VOL_SUB_SCALE then v1 else BPS_DEN * VOL_SUB_SCALE)
     else pure 0
   let curFlow ←
     if decaySlots > 0 then do
@@ -988,7 +994,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
           let decMag ← mulDiv64Ceil mag (decaySlots - dt) decaySlots
           pure (FLOW_ZERO - decMag)
       if authMag > 0 then do
-        let flowStep ← mulDiv64 authMag FLOW_ZERO maxInv
+        let effAuth := if authMag < maxInv then authMag else maxInv
+        let flowStep ← mulDiv64 effAuth FLOW_ZERO maxInv
         if authIsBuy then
           pure (if flowStep <= FLOW_MAX && decFlow <= FLOW_MAX - flowStep then decFlow + flowStep else FLOW_MAX)
         else
@@ -1007,7 +1014,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
       SolanaM.require (fillQty > 0) PErr.invalidParams
       -- C-3: after ADL `rawBasis` overstates effective exposure (`rawSide > oiSide`); the matcher cannot see
       -- `oi*`, so neutralize the raw-inflated inventory rebate while ADL is active.
-      let rawSkew ← mulDiv64 ammInv maxSkew maxInv
+      let effInvR := if ammInv < maxInv then ammInv else maxInv
+      let rawSkew ← mulDiv64 effInvR maxSkew maxInv
       let skewBps := if (isRamping &&& 2) != 0 then 0 else if rawSkew < maxSkew then rawSkew else maxSkew
       let redSp   ← loadU64 d AmmOff.reduceSpreadBps
       if isBuying then do
@@ -1019,7 +1027,7 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
             pure (if refP > dlt then refP - dlt else 1)
           else do
             let net := redSp - skewBps
-            let dlt ← mulDiv64 refP net BPS_DEN
+            let dlt ← mulDiv64Ceil refP net BPS_DEN
             checkedAdd64 refP dlt
         if mode == 1 then
           pure rawExec
@@ -1036,7 +1044,7 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
             checkedAdd64 refP dlt
           else do
             let net := redSp - skewBps
-            let dlt ← mulDiv64 refP net BPS_DEN
+            let dlt ← mulDiv64Ceil refP net BPS_DEN
             pure (if refP > dlt then refP - dlt else 1)
         if mode == 1 then
           pure rawExec
@@ -1061,7 +1069,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
         SolanaM.require (postNot <= maxNotSlot) AErr.utilCapExceeded
 
       -- Base + linear Avellaneda-Stoikov skew + linear impact + quadratic GLFT tail impact!
-      let rawSkew ← mulDiv64 ammInv maxSkew maxInv
+      let effInvI := if ammInv < maxInv then ammInv else maxInv
+      let rawSkew ← mulDiv64 effInvI maxSkew maxInv
       let skewBps := if rawSkew < maxSkew then rawSkew else maxSkew
       let baseSp  ← loadU64 d AmmOff.baseSpreadBps
       let impBps  ← loadU64 d AmmOff.impactBps
@@ -1103,7 +1112,7 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
       let volMult := (← loadU16 d AmmOff.volMultBps).toUInt64
       let volPad ←
         if decaySlots > 0 && volMult > 0 && curVol > 0 then do
-          let vp ← mulDiv64 curVol volMult BPS_DEN
+          let vp ← mulDiv64 curVol volMult (BPS_DEN * VOL_SUB_SCALE)
           pure (if toxMax > 0 && vp > toxMax then toxMax else vp)
         else pure 0
       let toxicPad ←
@@ -1133,7 +1142,7 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
       let edgeBps ← checkedAdd64 edge0 edge1
       if isBuying then do
         let refP ← checkedAdd64 (if markP > feedP then markP else feedP) confPad
-        let dlt  ← mulDiv64 refP edgeBps BPS_DEN
+        let dlt  ← mulDiv64Ceil refP edgeBps BPS_DEN
         let ask  ← checkedAdd64 refP dlt
         -- Issue #14 Finding 1 fix: fail closed (`AErr.oracleDiverged`) if `ask > markHi` on
         -- non-reduce-only fills (`mode != 1`), instead of silently clamping `ask` down to `markHi`
@@ -1149,7 +1158,7 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
         -- or (`mode != 1` and `bid < markLo`) instead of silently clamping `bid` up to `markLo` / `1`!
         SolanaM.require (lo > confPad) AErr.oracleDiverged
         let refP := lo - confPad
-        let dlt  ← mulDiv64 refP edgeBps BPS_DEN
+        let dlt  ← mulDiv64Ceil refP edgeBps BPS_DEN
         SolanaM.require (refP > dlt) AErr.oracleDiverged
         let bid  := refP - dlt
         if mode != 1 then
@@ -1176,6 +1185,13 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
     -- Before the first real fill, ONLY re-sync the price reference (no vol/slot/flow writes): Trade #1 stores its
     -- feed price so Trade #2 sees the full Trade #1 -> Trade #2 jump as `instVol`.
     storeU64 sPtr AmmSlotOff.lastFeedPrice  feedP
+  else if decaySlots > 0 && dt >= decaySlots then
+    -- Issue #56 #1: after a full calm window `curVol == 0 && curFlow == FLOW_ZERO` (the exact fully-decayed state),
+    -- so an unauthenticated quote may safely re-sync the price/slot reference; a flat AMM never stays bricked.
+    storeU64 sPtr AmmSlotOff.lastFeedPrice  feedP
+    storeU64 sPtr AmmSlotOff.lastQuoteSlot  curSlot
+    storeU32 sPtr AmmSlotOff.volEwmaBps     0
+    storeU32 sPtr AmmSlotOff.flowEwmaBiased FLOW_ZERO.toUInt32
 
   storeU64 d AmmOff.quotesBase       execPrice
   storeU64 d (AmmOff.quotesBase + 8) fillQty

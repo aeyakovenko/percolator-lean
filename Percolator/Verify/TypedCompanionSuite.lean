@@ -386,7 +386,8 @@ private theorem amm_trailing_stores_readback (d execPrice fillQty reqSeq : UInt6
       SvmState.readU64_writeU64_same]
   · exact SvmState.readU64_writeU64_same ..
 
-private theorem amm_jp_readback {c c2 : Prop} [Decidable c] [Decidable c2] {P A B C D E F G : SolanaM Unit}
+private theorem amm_jp_readback {c c2 c3 : Prop} [Decidable c] [Decidable c2] [Decidable c3]
+    {P A B C D E F G H I2 J2 K2 : SolanaM Unit}
     (d execPrice fillQty reqSeq : UInt64) (s0 s' : SvmState) (hdNW : d.toNat + 32 ≤ 2 ^ 64)
     (h : (let tail : SolanaM Unit := do
             storeU64 d AmmOff.quotesBase execPrice; storeU64 d (AmmOff.quotesBase + 8) fillQty
@@ -394,7 +395,9 @@ private theorem amm_jp_readback {c c2 : Prop} [Decidable c] [Decidable c2] {P A 
           SolanaM.require (execPrice > 0 && execPrice <= MAX_PRICE) PErr.invalidParams >>= fun _ =>
           P >>= fun _ =>
           if c then (A >>= fun _ => B >>= fun _ => C >>= fun _ => D >>= fun _ => E >>= fun _ => F >>= fun _ => tail)
-          else if c2 then (G >>= fun _ => tail) else tail) s0 = .ok () s') :
+          else if c2 then (G >>= fun _ => tail)
+          else if c3 then (H >>= fun _ => I2 >>= fun _ => J2 >>= fun _ => K2 >>= fun _ => tail)
+          else tail) s0 = .ok () s') :
     s'.readU64 (d + AmmOff.quotesBase) = execPrice ∧ s'.readU64 (d + (AmmOff.quotesBase + 8)) = fillQty ∧
     0 < execPrice.toNat ∧ execPrice.toNat ≤ MAX_PRICE.toNat := by
   obtain ⟨hPB, h⟩ := SvmPeel.bind_require_ok h; simp only [Bool.and_eq_true, decide_eq_true_eq] at hPB
@@ -405,8 +408,12 @@ private theorem amm_jp_readback {c c2 : Prop} [Decidable c] [Decidable c2] {P A 
   · by_cases hc2 : c2 <;> simp only [hc2, ↓reduceIte] at h
     · skipStep h; have ⟨h1, h2⟩ := amm_trailing_stores_readback d execPrice fillQty reqSeq _ s' hdNW h
       exact ⟨h1, h2, hPB.1, hPB.2⟩
-    · have ⟨h1, h2⟩ := amm_trailing_stores_readback d execPrice fillQty reqSeq _ s' hdNW h
-      exact ⟨h1, h2, hPB.1, hPB.2⟩
+    · by_cases hc3 : c3 <;> simp only [hc3, ↓reduceIte] at h
+      · iterate 4 skipStep h
+        have ⟨h1, h2⟩ := amm_trailing_stores_readback d execPrice fillQty reqSeq _ s' hdNW h
+        exact ⟨h1, h2, hPB.1, hPB.2⟩
+      · have ⟨h1, h2⟩ := amm_trailing_stores_readback d execPrice fillQty reqSeq _ s' hdNW h
+        exact ⟨h1, h2, hPB.1, hPB.2⟩
 
 private theorem peel_if_req_jp {β : Type} {c p : Bool} {e : UInt64} {f : Unit → SolanaM β}
     {s s' : SvmState} {r : β} (h : (if c = true then SolanaM.require p e >>= f else f ()) s = .ok r s') :
@@ -523,11 +530,12 @@ private theorem ammQuoteFacts
   (iterate 2 pk h)
   as_aux_lemma =>
   obtain ⟨_, h⟩ := rCI (fun h => by obtain ⟨_, _, _, h⟩ := (bind_ok_iff (m := loadU64 _ _) ..).mp h
-                                    (iterate 2 skipStep h); exact ⟨_, h⟩) h
+                                    (iterate 4 skipStep h); exact ⟨_, h⟩) h
   (iterate 5 pk h)
   as_aux_lemma =>
-  obtain ⟨_, _, h⟩ := skipVolume (cap := fun x => if x < BPS_DEN then x else BPS_DEN)
-    (combine := fun dec inst => if dec + inst < BPS_DEN then dec + inst else BPS_DEN) h
+  obtain ⟨_, _, h⟩ := skipVolume (cap := fun x => if x < BPS_DEN * VOL_SUB_SCALE then x else BPS_DEN * VOL_SUB_SCALE)
+    (combine := fun dec inst => if dec + inst < BPS_DEN * VOL_SUB_SCALE then dec + inst
+      else BPS_DEN * VOL_SUB_SCALE) h
   as_aux_lemma =>
   obtain ⟨_, _, h⟩ := rI (fun h => rT (rI rS (rI (rB fun _ _ => rS) (rB fun _ _ => rS)) h)
     fun _ _ => rI (rB fun _ _ => rI rS rS) rS) rS h
@@ -767,7 +775,7 @@ def WithdrawChecks (input : Ptr) (s : SvmState) : Prop :=
 private theorem withdrawChecks {input : Ptr} {s t : SvmState}
     (h : handleWithdrawVault input s = .ok () t) : WithdrawChecks input s := by
   unfold handleWithdrawVault at h; obtain ⟨⟨n, vault, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
-  (iterate 48 skipStep h); step h with slot _ _; (iterate 4 skipStep h); obtain ⟨_, _, h⟩ := rI rS rS h
+  (iterate 48 skipStep h); step h with slot _ _; (iterate 7 skipStep h); obtain ⟨_, _, h⟩ := rI rS rS h
   step h with mCtx _ _; (iterate 3 skipStep h); obtain ⟨⟨cap, nav⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
   (iterate 3 replace h := SvmPeel.bind_loadU64_ok h)
   obtain ⟨hb, h⟩ := SvmPeel.bind_require_ok h; svm_norm_guard hb
