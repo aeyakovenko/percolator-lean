@@ -91,13 +91,18 @@ const INS_POOL_MAGIC: usize = 0;
 const INS_POOL_BUMP: usize = 4;
 const INS_POOL_COOLDOWN: usize = 8;
 const INS_POOL_TOTAL_SHARES: usize = 16;
+const INS_POOL_KIND: usize = 5;
 const INS_POOL_DELAY: usize = 152;
-const INS_REC_SIZE: usize = 104;
+const INS_REC_SIZE: usize = 136;
 const INS_REC_MAGIC: usize = 0;
 const INS_REC_BUCKET: usize = 4;
 const INS_REC_SHARES: usize = 8;
 const INS_REC_PENDING: usize = 88;
 const INS_REC_UNLOCK: usize = 96;
+const INS_REC_START_SLOT: usize = 104;
+const INS_REC_REQ_SLOT: usize = 112;
+const INS_REC_EXIT_CAP: usize = 120;
+const INS_REC_MIN_SHARES: usize = 128;
 const DEAD_INS_SHARES: u64 = 1_000;
 
 const ADP_SIZE: usize = 312;
@@ -604,6 +609,22 @@ fn derive_ins_pool_with_delay(
         &[b"ins_pool", mkt.as_ref(), &cooldown_slots.to_le_bytes(), &withdraw_delay_slots.to_le_bytes()],
         ins_prog,
     )
+}
+
+/// Pool PDA by kind: `pool_kind == 0` is the Insurance pool (`"ins_pool"` seeds, legacy-compatible);
+/// `pool_kind == 1` is the Buffer pool (`"buf_pool"` seeds). The delay is a 5th seed only when `> 0`.
+fn derive_pool_kind(
+    ins_prog: &Address, mkt: &Address, cooldown_slots: u64, withdraw_delay_slots: u64, pool_kind: u8,
+) -> (Address, u8) {
+    let tag: &[u8] = if pool_kind == 0 { b"ins_pool" } else { b"buf_pool" };
+    if withdraw_delay_slots == 0 {
+        Address::find_program_address(&[tag, mkt.as_ref(), &cooldown_slots.to_le_bytes()], ins_prog)
+    } else {
+        Address::find_program_address(
+            &[tag, mkt.as_ref(), &cooldown_slots.to_le_bytes(), &withdraw_delay_slots.to_le_bytes()],
+            ins_prog,
+        )
+    }
 }
 
 /// Pure PDA derivation ONLY — does NOT mock or create the account!
@@ -1637,6 +1658,21 @@ fn ix_ins_init_pool_with_delay(
     ix
 }
 
+/// 27-byte `InitPool` `[0, bump, cooldown, rent, withdrawDelay, poolKind]` (`poolKind`: 0 = Insurance, 1 = Buffer).
+#[allow(clippy::too_many_arguments)]
+fn ix_ins_init_pool_kind(
+    ins_prog: Address, pool: Address, payer: Address, mkt: Address, dex: Address, quote_mint: Address,
+    perc_prog: Address, bump: u8, cooldown_slots: u64, rent_lamports: u64, withdraw_delay_slots: u64,
+    pool_kind: u8,
+) -> Instruction {
+    let mut ix = ix_ins_init_pool_with_delay(
+        ins_prog, pool, payer, mkt, dex, quote_mint, perc_prog, bump, cooldown_slots, rent_lamports,
+        withdraw_delay_slots,
+    );
+    ix.data.push(pool_kind);
+    ix
+}
+
 /// 17-byte deposit `[1, amount, minShares]` with the optional slippage guard.
 #[allow(clippy::too_many_arguments)]
 fn ix_ins_deposit_min_shares(
@@ -1652,7 +1688,7 @@ fn ix_ins_deposit_min_shares(
 }
 
 fn ix_ins_request_withdraw(
-    ins_prog: Address, pool: Address, receipt: Address, owner: Address, req_shares: u64,
+    ins_prog: Address, pool: Address, receipt: Address, owner: Address, mkt: Address, req_shares: u64,
 ) -> Instruction {
     let mut data = vec![4u8];
     data.extend_from_slice(&req_shares.to_le_bytes());
@@ -1662,6 +1698,7 @@ fn ix_ins_request_withdraw(
             AccountMeta::new_readonly(pool, false),
             AccountMeta::new(receipt, false),
             AccountMeta::new_readonly(owner, true),
+            AccountMeta::new_readonly(mkt, false),
         ],
         data,
     }

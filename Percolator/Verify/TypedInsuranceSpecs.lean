@@ -20,6 +20,55 @@ open Percolator Percolator.InsuranceModule Percolator.Verify
 
 /-! ### Handler execution lemmas -/
 
+/-- When the peeked `poolKind` is `k` the dispatching wrapper behaves exactly like the `k`-specialised handler. -/
+theorem handleDeposit_of_kind {input : Ptr} {k : UInt8} {s s' : SvmState}
+    (hK : peekPoolKind input s = .ok k s) (h : handleDeposit input s = .ok () s') :
+    handleDepositK k input s = .ok () s' := by
+  unfold handleDeposit at h
+  rcases (do_bind_ok_iff (peekPoolKind input) (fun k' => handleDepositK k' input) () s s').mp h with
+    ⟨k', s1, hp, h''⟩
+  obtain ⟨h1, h2⟩ := SvmStep.ok.inj (hK.symm.trans hp)
+  subst h1; subst h2; exact h''
+
+theorem handleWithdraw_of_kind {input : Ptr} {k : UInt8} {s s' : SvmState}
+    (hK : peekPoolKind input s = .ok k s) (h : handleWithdraw input s = .ok () s') :
+    handleWithdrawK k input s = .ok () s' := by
+  unfold handleWithdraw at h
+  rcases (do_bind_ok_iff (peekPoolKind input) (fun k' => handleWithdrawK k' input) () s s').mp h with
+    ⟨k', s1, hp, h''⟩
+  obtain ⟨h1, h2⟩ := SvmStep.ok.inj (hK.symm.trans hp)
+  subst h1; subst h2; exact h''
+
+theorem handleRequestWithdraw_of_kind {input : Ptr} {k : UInt8} {s s' : SvmState}
+    (hK : peekPoolKind input s = .ok k s) (h : handleRequestWithdraw input s = .ok () s') :
+    handleRequestWithdrawK k input s = .ok () s' := by
+  unfold handleRequestWithdraw at h
+  rcases (do_bind_ok_iff (peekPoolKind input) (fun k' => handleRequestWithdrawK k' input) () s s').mp h with
+    ⟨k', s1, hp, h''⟩
+  obtain ⟨h1, h2⟩ := SvmStep.ok.inj (hK.symm.trans hp)
+  subst h1; subst h2; exact h''
+
+theorem poolCashOff_zero : poolCashOff 0 = MktOff.insurance := by simp [poolCashOff]
+theorem poolDepositOp_zero : poolDepositOp 0 = IxOp.depositInsurance := by simp [poolDepositOp]
+theorem poolWithdrawOp_zero : poolWithdrawOp 0 = IxOp.withdrawInsurance := by simp [poolWithdrawOp]
+theorem poolTag_zero : poolTag 0 = TAG_INS_POOL := by simp [poolTag]
+
+theorem requestNav_zero (mData : Ptr) : requestNav 0 mData = (do
+    checkedAdd64 (← loadU64 mData MktOff.insurance) (← loadU64 mData MktOff.insFronted)) := by
+  simp [requestNav]
+
+/-- For an insurance pool the outlined NAV helper is exactly the original inline `I + F` / `maxFrontBps` prefix. -/
+theorem depositNav_zero_bind {β : Type} (mData : Ptr) (f : UInt64 → SolanaM β) :
+    (depositNav 0 mData >>= f) = (do
+      let ins ← loadU64 mData MktOff.insurance
+      let fronted ← loadU64 mData MktOff.insFronted
+      let nav ← checkedAdd64 ins fronted
+      let maxFrontBps ← loadU16 mData MktOff.maxFrontBps
+      let maxF ← Math.mulDiv64 nav maxFrontBps.toUInt64 BPS_DEN
+      SolanaM.require (fronted <= maxF) PErr.invalidParams
+      f nav) := by
+  simp [depositNav, bind_assoc]
+
 /-- Pointer range `[p, p + len)` resides in Agave account/input memory (`≥ STACK_MEM_HI`) without 64-bit wrap. -/
 def inAccMem (p : Ptr) (len : Nat) : Prop :=
   STACK_MEM_HI.toNat ≤ p.toNat ∧ p.toNat + len < 2 ^ 64
@@ -93,11 +142,11 @@ private theorem pubkeyCopy_stackSp (dst src : Ptr) (s s' : SvmState) (h : pubkey
 
 private theorem pubkeyCopy_meta {dst src : Ptr} {s s' : SvmState}
     (h : pubkeyCopy dst src s = .ok () s') :
-    s'.cpiHandler = s.cpiHandler ∧ s'.callerProgramId = s.callerProgramId := by
+    s'.cpiHandler = s.cpiHandler ∧ s'.callerProgramId = s.callerProgramId ∧ s'.slot = s.slot := by
   unfold pubkeyCopy at h
   simp only [bind_ok_iff, rawLoadU64_ok_iff, rawStoreU64_ok_iff] at h
   rcases h with ⟨_, _, ⟨rfl, rfl⟩, _, _, rfl, _, _, ⟨rfl, rfl⟩, _, _, rfl, _, _, ⟨rfl, rfl⟩, _, _, rfl, _, _, ⟨rfl, rfl⟩, rfl⟩
-  exact ⟨rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl⟩
 
 private theorem zeroWords_stackSp (base off nWords : UInt64) (s s' : SvmState)
     (h : LeanSVM.CPI.zeroWords base off nWords s = .ok () s') : s'.stackSp = s.stackSp := by
@@ -169,16 +218,17 @@ private theorem peel_writeInst_s {β : Type} {ptr pk mp nm dp dl : UInt64}
   exact ⟨s1, hS.1, hS.2.1, hS.2.2.1, hS.2.2.2.1, hS.2.2.2.2.1, hS.2.2.2.2.2.1, hS.2.2.2.2.2.2.1,
     hS.2.2.2.2.2.2.2.1, hS.2.2.2.2.2.2.2.2.1, hS.2.2.2.2.2.2.2.2.2, k1⟩
 
-private theorem writeInsPoolPdaSeeds_ok {sbuf mktKeyPtr cooldownPtr : Ptr} {bump : UInt8} {ret : Ptr} {s s' : SvmState}
+private theorem writeInsPoolPdaSeeds_ok {sbuf mktKeyPtr cooldownPtr : Ptr} {bump : UInt8} {tag : UInt64}
+    {ret : Ptr} {s s' : SvmState}
     (hSbufNe : sbuf ≠ 0) (hB : sbuf.toNat + 96 ≤ STACK_MEM_HI.toNat)
     (hMktMem : inAccMem mktKeyPtr 32) (hCdMem : inAccMem cooldownPtr 8)
-    (h : writeInsPoolPdaSeeds sbuf mktKeyPtr cooldownPtr bump s = .ok ret s') :
+    (h : writeInsPoolPdaSeeds sbuf mktKeyPtr cooldownPtr bump tag s = .ok ret s') :
     ret = sbuf + 80 ∧ s'.stackSp = s.stackSp ∧ s'.cpiHandler = s.cpiHandler ∧
     s'.callerProgramId = s.callerProgramId ∧ s'.txDataAllocated = s.txDataAllocated ∧
     (∀ x : UInt64, ¬ inSpanNat sbuf 96 x → s'.mem x = s.mem x) ∧
     s'.readU64 (sbuf + 80) = sbuf + 16 ∧ s'.readU64 (sbuf + 88) = 4 ∧
     decodeSignerSeedGroup s'.mem (sbuf + 16) 4 =
-      some (u64ToLeBytes TAG_INS_POOL ++ pubkeyToBytes (readPubkey s mktKeyPtr) ++
+      some (u64ToLeBytes tag ++ pubkeyToBytes (readPubkey s mktKeyPtr) ++
         u64ToLeBytes (s.readU64 cooldownPtr) ++ [bump]) := by
   unfold writeInsPoolPdaSeeds at h
   have hHi : STACK_MEM_HI.toNat = 0x300000000 := by decide
@@ -192,7 +242,7 @@ private theorem writeInsPoolPdaSeeds_ok {sbuf mktKeyPtr cooldownPtr : Ptr} {bump
     show (16 : UInt64) + 56 = 72 from rfl, show (80 : UInt64) + 0 = 80 from rfl,
     show (80 : UInt64) + 8 = 88 from rfl] at h
   obtain ⟨rfl, rfl⟩ := (do_pure_ok_iff ..).mp h
-  let sF := s.writeU64 (sbuf + 0) TAG_INS_POOL |>.writeU8 (sbuf + 8) bump
+  let sF := s.writeU64 (sbuf + 0) tag |>.writeU8 (sbuf + 8) bump
     |>.writeU64 (sbuf + 16) sbuf |>.writeU64 (sbuf + 24) 8
     |>.writeU64 (sbuf + 32) mktKeyPtr |>.writeU64 (sbuf + 40) 32
     |>.writeU64 (sbuf + 48) cooldownPtr |>.writeU64 (sbuf + 56) 8
@@ -236,10 +286,10 @@ private theorem writeInsPoolPdaSeeds_ok {sbuf mktKeyPtr cooldownPtr : Ptr} {bump
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (
       dsimp only [sF]; repeat rw [hRd64 _ _ _ _ (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _)
-  have hTag : sF.readU64 sbuf = TAG_INS_POOL := by
-    have hZ : sF.readU64 (sbuf + 0) = TAG_INS_POOL := by
+  have hTag : sF.readU64 sbuf = tag := by
+    have hZ : sF.readU64 (sbuf + 0) = tag := by
       dsimp only [sF]; repeat rw [hRd64 _ _ _ _ (by decide) (by decide) (by decide)]
-      rw [readU64_eq_of_memEqRange (s2 := s.writeU64 (sbuf + 0) TAG_INS_POOL) (by rw [u64_add_0]; omega)
+      rw [readU64_eq_of_memEqRange (s2 := s.writeU64 (sbuf + 0) tag) (by rw [u64_add_0]; omega)
         (fun x hx => mem_writeU8_ne _ _ x _ (fun heq => by
           unfold inSpan at hx; rw [heq, u64_add_0, hAdd 8 (by decide)] at hx; have : (8 : UInt64).toNat = 8 := rfl; omega)),
         SvmState.readU64_writeU64_same]
@@ -257,7 +307,7 @@ private theorem writeInsPoolPdaSeeds_ok {sbuf mktKeyPtr cooldownPtr : Ptr} {bump
       readU64_eq_of_memEqRange (Nat.le_of_lt hCdMem.2)
         (fun x hx => hOut x (fun hin => by unfold inSpan at hx; have := hCdMem.1; have := hin.2; omega))
     rw [memReadBytes_8_eq_u64ToLeBytes, memReadU64_eq_readU64, hEq]
-  have hTagBytes : memReadBytes sF.mem sbuf 8 = u64ToLeBytes TAG_INS_POOL := by
+  have hTagBytes : memReadBytes sF.mem sbuf 8 = u64ToLeBytes tag := by
     rw [memReadBytes_8_eq_u64ToLeBytes, memReadU64_eq_readU64, hTag]
   have hBumpBytes : memReadBytes sF.mem (sbuf + 8) 1 = [bump] := by
     simp only [memReadBytes, hBump]
@@ -292,15 +342,16 @@ private theorem writeInsPoolPdaSeeds_ok {sbuf mktKeyPtr cooldownPtr : Ptr} {bump
     hTagBytes, hMktBytes, hCdBytes, hBumpBytes, List.append_nil, List.append_assoc]
 
 private theorem writeInsPoolPdaSeeds5_ok {sbuf mktKeyPtr cooldownPtr delayPtr : Ptr} {bump : UInt8}
+    {tag : UInt64}
     {s s' : SvmState} (hSbufNe : sbuf ≠ 0) (hB : sbuf.toNat + 176 ≤ STACK_MEM_HI.toNat)
     (hMktMem : inAccMem mktKeyPtr 32) (hCdMem : inAccMem cooldownPtr 8) (hDelMem : inAccMem delayPtr 8)
-    (h : writeInsPoolPdaSeeds5 sbuf mktKeyPtr cooldownPtr delayPtr bump s = .ok () s') :
+    (h : writeInsPoolPdaSeeds5 sbuf mktKeyPtr cooldownPtr delayPtr bump tag s = .ok () s') :
     s'.stackSp = s.stackSp ∧ s'.cpiHandler = s.cpiHandler ∧
     s'.callerProgramId = s.callerProgramId ∧ s'.txDataAllocated = s.txDataAllocated ∧
     (∀ x : UInt64, ¬ inSpanNat sbuf 176 x → s'.mem x = s.mem x) ∧
     s'.readU64 (sbuf + 80) = sbuf + 96 ∧ s'.readU64 (sbuf + 88) = 5 ∧
     decodeSignerSeedGroup s'.mem (sbuf + 96) 5 =
-      some (u64ToLeBytes TAG_INS_POOL ++ pubkeyToBytes (readPubkey s mktKeyPtr) ++
+      some (u64ToLeBytes tag ++ pubkeyToBytes (readPubkey s mktKeyPtr) ++
         u64ToLeBytes (s.readU64 cooldownPtr) ++ u64ToLeBytes (s.readU64 delayPtr) ++ [bump]) := by
   unfold writeInsPoolPdaSeeds5 at h
   have hHi : STACK_MEM_HI.toNat = 0x300000000 := by decide
@@ -315,7 +366,7 @@ private theorem writeInsPoolPdaSeeds5_ok {sbuf mktKeyPtr cooldownPtr delayPtr : 
     show (96 : UInt64) + 56 = 152 from rfl, show (96 : UInt64) + 64 = 160 from rfl,
     show (96 : UInt64) + 72 = 168 from rfl, show (80 : UInt64) + 0 = 80 from rfl,
     show (80 : UInt64) + 8 = 88 from rfl] at h'
-  let sF := s.writeU64 (sbuf + 0) TAG_INS_POOL |>.writeU8 (sbuf + 8) bump
+  let sF := s.writeU64 (sbuf + 0) tag |>.writeU8 (sbuf + 8) bump
     |>.writeU64 (sbuf + 96) sbuf |>.writeU64 (sbuf + 104) 8
     |>.writeU64 (sbuf + 112) mktKeyPtr |>.writeU64 (sbuf + 120) 32
     |>.writeU64 (sbuf + 128) cooldownPtr |>.writeU64 (sbuf + 136) 8
@@ -364,10 +415,10 @@ private theorem writeInsPoolPdaSeeds5_ok {sbuf mktKeyPtr cooldownPtr delayPtr : 
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (
       dsimp only [sF]; repeat rw [hRd64 _ _ _ _ (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _)
-  have hTag : sF.readU64 sbuf = TAG_INS_POOL := by
-    have hZ : sF.readU64 (sbuf + 0) = TAG_INS_POOL := by
+  have hTag : sF.readU64 sbuf = tag := by
+    have hZ : sF.readU64 (sbuf + 0) = tag := by
       dsimp only [sF]; repeat rw [hRd64 _ _ _ _ (by decide) (by decide) (by decide)]
-      rw [readU64_eq_of_memEqRange (s2 := s.writeU64 (sbuf + 0) TAG_INS_POOL) (by rw [u64_add_0]; omega)
+      rw [readU64_eq_of_memEqRange (s2 := s.writeU64 (sbuf + 0) tag) (by rw [u64_add_0]; omega)
         (fun x hx => mem_writeU8_ne _ _ x _ (fun heq => by
           unfold inSpan at hx; rw [heq, u64_add_0, hAdd 8 (by decide)] at hx
           have : (8 : UInt64).toNat = 8 := rfl; omega)),
@@ -387,7 +438,7 @@ private theorem writeInsPoolPdaSeeds5_ok {sbuf mktKeyPtr cooldownPtr delayPtr : 
       readU64_eq_of_memEqRange (Nat.le_of_lt hp.2)
         (fun x hx => hOut x (fun hin => by unfold inSpan at hx; have := hp.1; have := hin.2; omega))
     rw [memReadBytes_8_eq_u64ToLeBytes, memReadU64_eq_readU64, hEq]
-  have hTagBytes : memReadBytes sF.mem sbuf 8 = u64ToLeBytes TAG_INS_POOL := by
+  have hTagBytes : memReadBytes sF.mem sbuf 8 = u64ToLeBytes tag := by
     rw [memReadBytes_8_eq_u64ToLeBytes, memReadU64_eq_readU64, hTag]
   have hBumpBytes : memReadBytes sF.mem (sbuf + 8) 1 = [bump] := by
     simp only [memReadBytes, hBump]
@@ -426,14 +477,15 @@ private theorem writeInsPoolPdaSeeds5_ok {sbuf mktKeyPtr cooldownPtr delayPtr : 
     List.append_nil, List.append_assoc]
 
 private theorem writeInsPoolPdaSeedsD_ok {sbuf mktKeyPtr cooldownPtr delayPtr : Ptr} {bump : UInt8}
+    {tag : UInt64}
     {s s' : SvmState} (hSbufNe : sbuf ≠ 0) (hB : sbuf.toNat + 176 ≤ STACK_MEM_HI.toNat)
     (hMktMem : inAccMem mktKeyPtr 32) (hCdMem : inAccMem cooldownPtr 8) (hDelMem : inAccMem delayPtr 8)
-    (h : writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump s = .ok () s') :
+    (h : writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump tag s = .ok () s') :
     s'.stackSp = s.stackSp ∧ s'.cpiHandler = s.cpiHandler ∧
     s'.callerProgramId = s.callerProgramId ∧ s'.txDataAllocated = s.txDataAllocated ∧
     (∀ x : UInt64, ¬ inSpanNat sbuf 176 x → s'.mem x = s.mem x) ∧
     ∃ sp n : UInt64, s'.readU64 (sbuf + 80) = sp ∧ s'.readU64 (sbuf + 88) = n ∧
-      decodeSignerSeedGroup s'.mem sp n.toNat = some (u64ToLeBytes TAG_INS_POOL ++
+      decodeSignerSeedGroup s'.mem sp n.toNat = some (u64ToLeBytes tag ++
         pubkeyToBytes (readPubkey s mktKeyPtr) ++ u64ToLeBytes (s.readU64 cooldownPtr) ++
         (if s.readU64 delayPtr = 0 then [] else u64ToLeBytes (s.readU64 delayPtr)) ++ [bump]) := by
   unfold writeInsPoolPdaSeedsD at h
@@ -476,12 +528,14 @@ private theorem peel_receipt {s s' : SvmState} {pool receipt owner : AccountView
           (AccountView.keyPtr owner)) PErr.ownerMismatch
       f) s = .ok () s') :
     let r := AccountView.dataPtr receipt
-    ∃ sm, sm.stackSp = s.stackSp ∧ sm.cpiHandler = s.cpiHandler ∧
+    ∃ sm, sm.stackSp = s.stackSp ∧ sm.cpiHandler = s.cpiHandler ∧ sm.slot = s.slot ∧
       (s.readU32 (r + InsRecOff.magic) = 0 → s.readU8 (receipt + ABI.accIsSignerOffset) ≠ 0) ∧
       (inAccMem r InsRecOff.size.toNat →
         memEqOutside sm.mem s.mem (inSpan r InsRecOff.size) ∧
         sm.readU64 (r + InsRecOff.shares) =
-          if s.readU32 (r + InsRecOff.magic) = 0 then 0 else s.readU64 (r + InsRecOff.shares)) ∧
+          (if s.readU32 (r + InsRecOff.magic) = 0 then 0 else s.readU64 (r + InsRecOff.shares)) ∧
+        sm.readU64 (r + InsRecOff.minShares) =
+          (if s.readU32 (r + InsRecOff.magic) = 0 then 0 else s.readU64 (r + InsRecOff.minShares))) ∧
       f sm = .ok () s' := by
   let r := AccountView.dataPtr receipt
   dsimp only
@@ -501,9 +555,11 @@ private theorem peel_receipt {s s' : SvmState} {pool receipt owner : AccountView
     change sp.stackSp = sz.stackSp at hpStack
     have hpHandler := (pubkeyCopy_meta hp).1
     change sp.cpiHandler = sz.cpiHandler at hpHandler
+    have hzS : sz.slot = s.slot := (zeroWords_metaPres _ _ _).slot hz
     exact ⟨so,
       (pubkeyCopy_stackSp _ _ _ _ ho).trans (hpStack.trans (zeroWords_stackSp _ _ _ _ _ hz)),
       (pubkeyCopy_meta ho).1.trans (hpHandler.trans ((zeroWords_metaPres _ _ _).cpiHandler hz)),
+      (pubkeyCopy_meta ho).2.2.trans ((pubkeyCopy_meta hp).2.2.trans hzS),
       fun _ => hs, fun hv => by
       have v : SpanValid r InsRecOff.size := hv
       have hv : r.toNat + InsRecOff.size.toNat < 2 ^ 64 := v.2
@@ -527,28 +583,40 @@ private theorem peel_receipt {s s' : SvmState} {pool receipt owner : AccountView
       refine ⟨memEqOutside_trans (liftFrame (by decide) wOwner)
         (memEqOutside_trans (liftFrame (by decide) wPool)
           (memEqOutside_trans (liftFrame (by decide) wMagic) (fun x hx => wZero x (by
-            change x.toNat < r.toNat ∨ r.toNat + 104 ≤ x.toNat
-            change ¬ (r.toNat ≤ x.toNat ∧ x.toNat < r.toNat + 104) at hx
-            omega)))), ?_⟩
-      change so.readU64 (r + InsRecOff.shares) =
-        (if s.readU32 (r + InsRecOff.magic) = 0 then 0 else s.readU64 (r + InsRecOff.shares))
-      rw [ite_eq_left hf, readU64_after_write (StructMemWrites.pubkeyCopy (atField _ 32 (by decide)) ho) v
-        (by decide) (by decide) (by decide : FieldSpan.disjoint ⟨InsRecOff.shares, 8⟩ ⟨InsRecOff.owner, 32⟩ = true),
-        readU64_after_write (StructMemWrites.pubkeyCopy (atField _ 32 (by decide)) hp) v
-          (by decide) (by decide) (by decide : FieldSpan.disjoint ⟨InsRecOff.shares, 8⟩ ⟨InsRecOff.pool, 32⟩ = true),
-        readU64_after_write (StructMemWrites.storeU32 (atField _ 4 (by decide)) hm) v
-          (by decide) (by decide) (by decide : FieldSpan.disjoint ⟨InsRecOff.shares, 8⟩ ⟨InsRecOff.magic, 4⟩ = true)]
-      have hz' := (zeroWords_spec r (InsRecOff.size >>> 3) s sz
-        (show r.toNat + InsRecOff.size.toNat < 2 ^ 64 from hv) hz).2.2.2.2.2.2.2.2.1 InsRecOff.shares (by decide)
-      exact hz',
-      hTail⟩
+            change x.toNat < r.toNat ∨ r.toNat + 136 ≤ x.toNat
+            change ¬ (r.toNat ≤ x.toNat ∧ x.toNat < r.toNat + 136) at hx
+            omega)))), ?_, ?_⟩
+      · change so.readU64 (r + InsRecOff.shares) =
+          (if s.readU32 (r + InsRecOff.magic) = 0 then 0 else s.readU64 (r + InsRecOff.shares))
+        rw [ite_eq_left hf, readU64_after_write (StructMemWrites.pubkeyCopy (atField _ 32 (by decide)) ho) v
+          (by decide) (by decide) (by decide : FieldSpan.disjoint ⟨InsRecOff.shares, 8⟩ ⟨InsRecOff.owner, 32⟩ = true),
+          readU64_after_write (StructMemWrites.pubkeyCopy (atField _ 32 (by decide)) hp) v
+            (by decide) (by decide) (by decide : FieldSpan.disjoint ⟨InsRecOff.shares, 8⟩ ⟨InsRecOff.pool, 32⟩ = true),
+          readU64_after_write (StructMemWrites.storeU32 (atField _ 4 (by decide)) hm) v
+            (by decide) (by decide) (by decide : FieldSpan.disjoint ⟨InsRecOff.shares, 8⟩ ⟨InsRecOff.magic, 4⟩ = true)]
+        exact (zeroWords_spec r (InsRecOff.size >>> 3) s sz
+          (show r.toNat + InsRecOff.size.toNat < 2 ^ 64 from hv) hz).2.2.2.2.2.2.2.2.1 InsRecOff.shares (by decide)
+      · change so.readU64 (r + InsRecOff.minShares) =
+          (if s.readU32 (r + InsRecOff.magic) = 0 then 0 else s.readU64 (r + InsRecOff.minShares))
+        rw [ite_eq_left hf, readU64_after_write (StructMemWrites.pubkeyCopy (atField _ 32 (by decide)) ho) v
+          (by decide) (by decide)
+          (by decide : FieldSpan.disjoint ⟨InsRecOff.minShares, 8⟩ ⟨InsRecOff.owner, 32⟩ = true),
+          readU64_after_write (StructMemWrites.pubkeyCopy (atField _ 32 (by decide)) hp) v
+            (by decide) (by decide)
+            (by decide : FieldSpan.disjoint ⟨InsRecOff.minShares, 8⟩ ⟨InsRecOff.pool, 32⟩ = true),
+          readU64_after_write (StructMemWrites.storeU32 (atField _ 4 (by decide)) hm) v
+            (by decide) (by decide)
+            (by decide : FieldSpan.disjoint ⟨InsRecOff.minShares, 8⟩ ⟨InsRecOff.magic, 4⟩ = true)]
+        exact (zeroWords_spec r (InsRecOff.size >>> 3) s sz
+          (show r.toNat + InsRecOff.size.toNat < 2 ^ 64 from hv) hz).2.2.2.2.2.2.2.2.1 InsRecOff.minShares (by decide)
+      , hTail⟩
   · have hfalse : (s.readU32 (r + InsRecOff.magic) == 0) = false := beq_eq_false_iff_ne.mpr hf
     simp only [r, hfalse, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
     obtain ⟨_, h⟩ := peel_keyEq h
     obtain ⟨_, h⟩ := peel_keyEq h
-    exact ⟨s, rfl, rfl, fun hh => (hf hh).elim,
-      fun _ => ⟨memEqOutside_refl _ _, by rw [ite_eq_right hf]⟩, h⟩
+    exact ⟨s, rfl, rfl, rfl, fun hh => (hf hh).elim,
+      fun _ => ⟨memEqOutside_refl _ _, by rw [ite_eq_right hf], by rw [ite_eq_right hf]⟩, h⟩
 
 private def DepositPricing (amount total nav minted newTotal : Nat) : Prop :=
   (total = 0 ∧ DEAD_INS_SHARES.toNat < amount ∧ minted = amount - DEAD_INS_SHARES.toNat ∧
@@ -571,7 +639,7 @@ private theorem peel_mint {amount total nav : UInt64} {s s' : SvmState}
         pure (m, n)
       f mint) s = .ok () s') :
     ∃ minted newTotal sm,
-      StackStep s sm 8 ∧ sm.cpiHandler = s.cpiHandler ∧
+      StackStep s sm 8 ∧ sm.cpiHandler = s.cpiHandler ∧ sm.slot = s.slot ∧
       memEqOutside sm.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) ∧
       DepositPricing amount.toNat total.toNat nav.toNat minted.toNat newTotal.toNat ∧
       f (minted, newTotal) sm = .ok () s' := by
@@ -584,24 +652,24 @@ private theorem peel_mint {amount total nav : UInt64} {s s' : SvmState}
     change f (amount - DEAD_INS_SHARES, n) s = .ok () s' at hAddTail
     have ha := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true ha)
     have hm := u64_sub_toNat_noWrap (Nat.le_of_lt ha)
-    exact ⟨_, _, s, StackStep.refl _ _, rfl, memEqOutside_refl _ _,
+    exact ⟨_, _, s, StackStep.refl _ _, rfl, rfl, memEqOutside_refl _ _,
       Or.inl ⟨by rw [ht]; rfl, ha, hm, hnPrice, by omega⟩, hAddTail⟩
   · simp only [beq_eq_false_iff_ne.mpr ht, Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨hNav, h⟩ := SvmPeel.bind_require_ok h
     obtain ⟨m, sm, hm, h⟩ := (do_bind_ok_iff ..).mp h
-    obtain ⟨hn, hmPrice, _, _, hStep, hFrame, _, _⟩ := mulDiv64_full_spec _ _ _ _ _ _ hs hm
+    obtain ⟨hn, hmPrice, _, _, hStep, hFrame, _, hSlotM⟩ := mulDiv64_full_spec _ _ _ _ _ _ hs hm
     obtain ⟨hmPos, h⟩ := SvmPeel.bind_require_ok h
     obtain ⟨n, sn, hAdd, hAddTail⟩ := (do_bind_ok_iff (checkedAdd64 total m) _ () sm s').mp h
     obtain ⟨_, _, hnTotal, hsn⟩ := checkedAdd64_exact_spec _ _ _ _ _ hAdd
     subst sn
     change f (m, n) sm = .ok () s' at hAddTail
     have htPos : 0 < total.toNat := Nat.pos_of_ne_zero (fun hz => ht (UInt64.toNat_inj.mp hz))
-    exact ⟨m, n, sm, hStep, (mulDiv64_preservesMeta _ _ _ _ _ _ hm).2.2.2.2.2.2.2, hFrame,
+    exact ⟨m, n, sm, hStep, (mulDiv64_preservesMeta _ _ _ _ _ _ hm).2.2.2.2.2.2.2, hSlotM, hFrame,
       Or.inr ⟨htPos, hn, UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hmPos), hmPrice, hnTotal⟩, hAddTail⟩
 
 /-- The outlined deposit CPI invokes Core without a PDA signer group. -/
-private theorem deposit_cpi_trace {core : AccountView} {accs amount : UInt64} {s s' : SvmState}
-    (h : cpiDepositInsurance core accs amount s = .ok () s') :
+private theorem deposit_cpi_trace {core : AccountView} {accs amount : UInt64} {op : UInt8} {s s' : SvmState}
+    (h : cpiDepositInsurance core accs amount op s = .ok () s') :
     ∃ inv, s'.cpiTrace.getLast? = some inv ∧ inv.seedsLen = 0 ∧ inv.infos.length = 7 := by
   unfold cpiDepositInsurance at h
   iterate 7 replace h := SvmPeel.bind_loadU64_ok h
@@ -627,11 +695,24 @@ theorem peel_optLoad {β : Type} {len n : UInt64} {p off : Ptr} {f : UInt64 → 
   · simp only [hc, ↓reduceIte] at h ⊢
     exact h
 
+/-- An optional trailing `u8` instruction field (`len ≥ n`, else `0`) is only read; state unchanged. -/
+theorem peel_optLoadU8 {β : Type} {len n : UInt64} {p off : Ptr} {f : UInt8 → SolanaM β} {r : β}
+    {s s' : SvmState}
+    (h : (if len ≥ n then loadU8 p off >>= f else pure 0 >>= f) s = .ok r s') :
+    f (if len ≥ n then s.readU8 (p + off) else 0) s = .ok r s' := by
+  by_cases hc : len ≥ n
+  · simp only [hc, ↓reduceIte] at h ⊢
+    exact SvmPeel.bind_loadU8_ok h
+  · simp only [hc, ↓reduceIte] at h ⊢
+    exact h
+
 -- The pricing and refinement specs share the validated account and NAV prefix.
 set_option hygiene false in
 local macro "peel_deposit_checks" : tactic =>
   `(tactic| (
-    unfold InsuranceModule.handleDeposit at h
+    replace h := handleDeposit_of_kind hK h
+    unfold InsuranceModule.handleDepositK at h
+    rw [poolDepositOp_zero] at h
     obtain ⟨n, pool, ix, progId, h0, h⟩ := peel_parseIx h
     have ⟨hNIxB, h⟩ := SvmPeel.bind_require_ok h
     have ⟨hNB, hIxB⟩ := (Bool.and_eq_true _ _).mp hNIxB
@@ -664,15 +745,17 @@ local macro "peel_deposit_checks" : tactic =>
     have ⟨hMktLenB, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_rawLoadU64_ok h)
     have ⟨hMkMagB, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU32_ok h)
     have ⟨hMkActB, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU8_ok h)
+    rw [depositNav_zero_bind] at h
     iterate 2 replace h := SvmPeel.bind_loadU64_ok h
     obtain ⟨hNavNW, h⟩ := SvmPeel.bind_checkedAdd64_ok h
     have hNavNat := u64_add_toNat_noWrap hNavNW
     replace h := SvmPeel.bind_loadU16_ok h))
 
+set_option maxHeartbeats 800000 in
 /-- Successful deposit checks the live NAV and fronting cap, requires a fresh
 receipt's signature, and records a successful unsigned seven-account CPI. -/
 theorem compiled_deposit_pricing_and_cpi {input : Ptr} {s s' : SvmState} (hSp : MathSpecs.StackRoom s 16)
-    (h : InsuranceModule.handleDeposit input s = .ok () s') :
+    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleDeposit input s = .ok () s') :
     ∃ (n : UInt64) (pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg : AccountView)
       (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ 10 ≤ n.toNat ∧ 9 ≤ ix.len.toNat ∧
@@ -733,17 +816,20 @@ theorem compiled_deposit_pricing_and_cpi {input : Ptr} {s s' : SvmState} (hSp : 
   let fronted := s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)
   have hSpCap8 : MathSpecs.StackRoom sCap 8 := hStepCap.room_after (need := 8) hSp
   replace h := SvmPeel.bind_loadU64_ok h
-  obtain ⟨minted, newTotSh, s2, _, _, hS2Frame, hMRes, h⟩ := peel_mint hSpCap8 h
+  obtain ⟨minted, newTotSh, s2, _, _, _, hS2Frame, hMRes, h⟩ := peel_mint hSpCap8 h
   have ⟨hMinB, h⟩ := SvmPeel.bind_require_ok h
-  obtain ⟨s1, hStack, _, hRecSig, _, hTail⟩ :=
+  obtain ⟨s1, hStack, _, _, hRecSig, _, hTail⟩ :=
     peel_receipt (pool := pool) (receipt := receipt) (owner := owner) h
   have hCpiTrace : ∃ inv, s'.cpiTrace.getLast? = some inv ∧ inv.seedsLen = 0 ∧ inv.infos.length = 7 := by
+    replace hTail := SvmPeel.bind_loadU64_ok hTail
     replace hTail := SvmPeel.bind_loadU64_ok hTail
     obtain ⟨_, _, _, hTail⟩ := (do_bind_ok_iff ..).mp hTail
     obtain ⟨_, _, _, hTail⟩ := (do_bind_ok_iff ..).mp hTail
     replace hTail := SvmPeel.bind_storeU64_ok hTail
     replace hTail := SvmPeel.bind_storeU64_ok hTail
     replace hTail := SvmPeel.bind_storeU32_ok hTail
+    replace hTail := SvmPeel.bind_storeU64_ok hTail
+    replace hTail := SvmPeel.bind_storeU64_ok hTail
     replace hTail := SvmPeel.bind_storeU64_ok hTail
     obtain ⟨_, _, _, hTail⟩ := (do_bind_ok_iff ..).mp hTail
     iterate 7 replace hTail := SvmPeel.bind_storeU64_ok hTail
@@ -813,7 +899,7 @@ theorem compiled_closeReceipt_auth {input : Ptr} {s s' : SvmState}
   refine ⟨receipt, owner, ix, progId, hP2, hOwnSig, hRecOwn, beq_iff_eq.mp hRecMagB, hRecUser, beq_iff_eq.mp hSh0B,
     fun hRNW hONW hRLNW hDisjO hDisjR => ?_⟩
   have hMNW : (AccountView.dataPtr receipt + InsRecOff.magic).toNat + 4 ≤ 2 ^ 64 := by
-    rw [show InsRecOff.magic = 0 from rfl, u64_add_0]; have : InsRecOff.size.toNat = 104 := rfl; omega
+    rw [show InsRecOff.magic = 0 from rfl, u64_add_0]; have : InsRecOff.size.toNat = 136 := rfl; omega
   let s0 := sZ.writeU32 (AccountView.dataPtr receipt + InsRecOff.magic) MAGIC_CLOSED
   let s1 := s0.writeU64 (owner + ABI.accLamportsOffset) sumLam
   let s2 := s1.writeU64 (receipt + ABI.accLamportsOffset) 0
@@ -845,12 +931,21 @@ theorem withdraw_cash_only_preserves_both (I F S b : Nat) (hS : 0 < S) (hLe : b 
   refine ⟨hPayLe, hCash, by rw [Nat.add_mul, Nat.add_mul]; omega, fun hF hB => ?_⟩
   have hFLt : F * (S - b) < F * S := Nat.mul_lt_mul_of_pos_left (by omega) hF; rw [Nat.add_mul, Nat.add_mul]; omega
 
+/-- A capped (never larger than pro-rata) cash payout keeps both staying-LP backing invariants. -/
+theorem withdraw_capped_preserves_both (I F S b p : Nat) (hS : 0 < S) (hLe : b ≤ S)
+    (hp : p ≤ (b * I) / S) :
+    p ≤ I ∧ I * (S - b) ≤ (I - p) * S ∧ (I + F) * (S - b) ≤ (I - p + F) * S := by
+  have ⟨hPayLe, hCash, hComb, _⟩ := withdraw_cash_only_preserves_both I F S b hS hLe
+  have hM : I - (b * I) / S ≤ I - p := by omega
+  exact ⟨Nat.le_trans hp hPayLe, Nat.le_trans hCash (Nat.mul_le_mul_right _ hM),
+    Nat.le_trans hComb (Nat.mul_le_mul_right _ (by omega))⟩
+
 inductive InsPoolStep (maxFrontBps : Nat) : (Nat × Nat × Nat × Bool) → (Nat × Nat × Nat × Bool) → Prop
   | deposit (I F S amt : Nat) (res : Bool) (hNav : 0 < I + F) :
       InsPoolStep maxFrontBps (I, F, S, res) (I + amt, F, S + (amt * S) / (I + F), res)
   | donate (I F S amt : Nat) (res : Bool) : InsPoolStep maxFrontBps (I, F, S, res) (I + amt, F, S, res)
-  | withdraw (I F S b : Nat) (res : Bool) (hLt : b < S) :
-      InsPoolStep maxFrontBps (I, F, S, res) (I - (b * I) / S, F, S - b, res)
+  | withdraw (I F S b p : Nat) (res : Bool) (hLt : b < S) (hP : p ≤ (b * I) / S) :
+      InsPoolStep maxFrontBps (I, F, S, res) (I - p, F, S - b, res)
   | fronting (I F S fromIns : Nat) (hLe : fromIns ≤ I) (hCap : (F + fromIns) * 10_000 ≤ (I + F) * maxFrontBps) :
       InsPoolStep maxFrontBps (I, F, S, false) (I - fromIns, F + fromIns, S, false)
   | repay (I F S rep : Nat) (res : Bool) (hLe : rep ≤ F) : InsPoolStep maxFrontBps (I, F, S, res) (I + rep, F - rep, S, res)
@@ -898,21 +993,29 @@ def CoreInsDepositCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) : 
     whenever a CPI targets `percProgId` with 9-byte instruction `[IxOp.withdrawInsurance, amt]`
     and `mktInfo` at account index 1 (`dataLen ≥ MktOff.size`), Core `Op 9` requires `amt ≤ mkt.insurance`,
     decrements `mkt.insurance` by `amt`, and preserves `mkt.insFronted` and `mkt.status`. -/
-def CoreInsWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) : Prop :=
+def CoreWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) (op : UInt8) (off : UInt64) : Prop :=
   ∀ (mem proposedMem : UInt64 → UInt8) (inv : CpiInvocation) (mktInfo : CpiAccountInfo),
     hCpi mem inv = (0, proposedMem) →
     isProgInv percProgId mem inv →
     inv.dataLen = 9 →
-    mem inv.dataPtr = IxOp.withdrawInsurance →
+    mem inv.dataPtr = op →
     inv.infos[1]? = some mktInfo →
     MktOff.size.toNat ≤ mktInfo.dataLen.toNat →
     let amt := memReadU64 mem (inv.dataPtr + 1)
-    let ins := memReadU64 mem (mktInfo.dataPtr + MktOff.insurance)
-    amt.toNat ≤ ins.toNat ∧
-    memReadU64 proposedMem (mktInfo.dataPtr + MktOff.insurance) = ins - amt ∧
+    let cash := memReadU64 mem (mktInfo.dataPtr + off)
+    amt.toNat ≤ cash.toNat ∧
+    memReadU64 proposedMem (mktInfo.dataPtr + off) = cash - amt ∧
     memReadU64 proposedMem (mktInfo.dataPtr + MktOff.insFronted) =
       memReadU64 mem (mktInfo.dataPtr + MktOff.insFronted) ∧
     proposedMem (mktInfo.dataPtr + MktOff.status) = mem (mktInfo.dataPtr + MktOff.status)
+
+/-- Insurance (`Op 9`) instance of `CoreWithdrawCpiContract` (cash bucket `mkt.insurance`). -/
+abbrev CoreInsWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) : Prop :=
+  CoreWithdrawCpiContract percProgId hCpi IxOp.withdrawInsurance MktOff.insurance
+
+/-- Buffer (`Op 25`) instance of `CoreWithdrawCpiContract` (cash bucket `mkt.buffer`). -/
+abbrev CoreBufWithdrawCpiContract (percProgId : Pubkey) (hCpi : VerifyCpiHandler) : Prop :=
+  CoreWithdrawCpiContract percProgId hCpi IxOp.withdrawBuffer MktOff.buffer
 
 /-- Agave account slot `[acc, acc + 88 + dataLen + MAX_PERMITTED_DATA_INCREASE)` resides in
     account memory (`≥ STACK_MEM_HI`, no 64-bit wrap) and is disjoint from `[p, p + w)`. -/
@@ -1431,7 +1534,7 @@ private theorem cpiDepositInsurance_ok
     (hMktLen : MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat)
     (hLayout : InsDepositLayoutOk s pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg)
     (hCore : CoreInsDepositCpiContract (accKey s percProg) s.cpiHandler)
-    (h : cpiDepositInsurance percProg accs7 amount s = .ok () s') :
+    (h : cpiDepositInsurance percProg accs7 amount IxOp.depositInsurance s = .ok () s') :
     (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat + amount.toNat < 2 ^ 64 ∧
     s'.readU64 (AccountView.dataPtr mkt + MktOff.insurance) =
       s.readU64 (AccountView.dataPtr mkt + MktOff.insurance) + amount ∧
@@ -1442,7 +1545,9 @@ private theorem cpiDepositInsurance_ok
     s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) =
       s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) ∧
     s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
-      s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) := by
+      s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) ∧
+    (∀ off : UInt64, off.toNat + 8 ≤ InsRecOff.size.toNat →
+      s'.readU64 (AccountView.dataPtr receipt + off) = s.readU64 (AccountView.dataPtr receipt + off)) := by
   unfold cpiDepositInsurance at h
   iterate 7 replace h := SvmPeel.bind_loadU64_ok h
   rw [hA0, hA1, hA2, hA3, hA4, hA5, hA6] at h
@@ -1544,16 +1649,35 @@ private theorem cpiDepositInsurance_ok
       inAccMem_sub hLayout.recMem (off := 88) (w := InsRecOff.size.toNat) (by decide)
     have hShNat : (AccountView.dataPtr receipt + InsRecOff.shares).toNat = (AccountView.dataPtr receipt).toNat + 8 := by
       rw [u64_add_toNat_noWrap (by have := hRD.2; have : InsRecOff.shares.toNat = 8 := rfl;
-                                   have : InsRecOff.size.toNat = 104 := rfl; omega)]; rfl
-    exact ⟨h1, h2, h3, by have : InsRecOff.size.toNat = 104 := rfl; omega⟩
-  refine ⟨hNW, ?_, ?_, ?_, hPresSpan _ hPoolTotMem hLayout.cpiDisjPool, hPresSpan _ hRecShMem hRecDisjSh⟩
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega)]; rfl
+    exact ⟨h1, h2, h3, by have : InsRecOff.size.toNat = 136 := rfl; omega⟩
+  have hRecAny : ∀ off : UInt64, off.toNat + 8 ≤ InsRecOff.size.toNat →
+      s'.readU64 (AccountView.dataPtr receipt + off) = s.readU64 (AccountView.dataPtr receipt + off) := by
+    intro off hOff
+    have hRD : inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat :=
+      inAccMem_sub hLayout.recMem (off := 88) (w := InsRecOff.size.toNat) (by decide)
+    refine hPresSpan _ (inAccMem_sub hRD (off := off) (w := 8) hOff) (fun a ha => ?_)
+    have ⟨h1, h2, h3, h4⟩ := hLayout.cpiDisjRec a ha
+    have hOffNat : (AccountView.dataPtr receipt + off).toNat = (AccountView.dataPtr receipt).toNat + off.toNat :=
+      u64_add_toNat_noWrap (by have := hRD.2; omega)
+    exact ⟨h1, h2, h3, by have : InsRecOff.size.toNat = 136 := rfl; omega⟩
+  refine ⟨hNW, ?_, ?_, ?_, hPresSpan _ hPoolTotMem hLayout.cpiDisjPool, hPresSpan _ hRecShMem hRecDisjSh,
+    hRecAny⟩
   · change memReadU64 s'.mem _ = _; rw [hPostIns, hPropI]
   · change memReadU64 s'.mem _ = _; rw [hPostFr, hPropF]
   · change s'.mem _ = _; rw [hPostSt, hPropS]; exact hStEq1
 
+private theorem market_stack_read_off {s t : SvmState} {mkt : AccountView} {off : UInt64}
+    (hm : inAccMem mkt (88 + MktOff.size.toNat)) (hOff : off.toNat + 8 ≤ MktOff.size.toNat)
+    (h : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → t.mem x = s.mem x) :
+    t.readU64 (AccountView.dataPtr mkt + off) = s.readU64 (AccountView.dataPtr mkt + off) :=
+  stack_frame_readU64 (account_field_mem hm (off := off) (width := 8) hOff) (fun x hx => h x (Nat.le_of_not_gt hx))
+
 private theorem cpiWithdrawInsurance_ok
     {pool receipt owner dex mkt destTok mint vaultPda tokProg percProg : AccountView}
-    {accs7 : Ptr} {payout : UInt64} {cooldownPtr delayPtr : Ptr} {bump : UInt8} {s s' : SvmState}
+    {accs7 : Ptr} {payout : UInt64} {cooldownPtr delayPtr : Ptr} {bump : UInt8} {op : UInt8} {tag : UInt64}
+    {off : UInt64}
+    {s s' : SvmState} (hOff : off = MktOff.insurance ∨ off = MktOff.buffer)
     (hSpLo : 736 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hA0 : s.readU64 (accs7 + 0) = dex) (hA1 : s.readU64 (accs7 + 8) = mkt)
     (hA2 : s.readU64 (accs7 + 16) = pool) (hA3 : s.readU64 (accs7 + 24) = destTok)
@@ -1564,11 +1688,12 @@ private theorem cpiWithdrawInsurance_ok
     (hMktLen : MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat)
     (hCdMem : inAccMem cooldownPtr 8) (hDelMem : inAccMem delayPtr 8)
     (hLayout : InsWithdrawLayoutOk s pool receipt owner dex mkt destTok mint vaultPda tokProg percProg)
-    (hCore : CoreInsWithdrawCpiContract (accKey s percProg) s.cpiHandler)
-    (h : cpiWithdrawInsurance percProg accs7 payout (AccountView.keyPtr mkt) cooldownPtr delayPtr bump s = .ok () s') :
-    payout.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat ∧
-    s'.readU64 (AccountView.dataPtr mkt + MktOff.insurance) =
-      s.readU64 (AccountView.dataPtr mkt + MktOff.insurance) - payout ∧
+    (hCore : CoreWithdrawCpiContract (accKey s percProg) s.cpiHandler op off)
+    (h : cpiWithdrawInsurance percProg accs7 payout (AccountView.keyPtr mkt) cooldownPtr delayPtr bump op tag s =
+      .ok () s') :
+    payout.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + off)).toNat ∧
+    s'.readU64 (AccountView.dataPtr mkt + off) =
+      s.readU64 (AccountView.dataPtr mkt + off) - payout ∧
     s'.readU64 (AccountView.dataPtr mkt + MktOff.insFronted) =
       s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted) ∧
     s'.readU8 (AccountView.dataPtr mkt + MktOff.status) =
@@ -1579,14 +1704,15 @@ private theorem cpiWithdrawInsurance_ok
       s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) ∧
     (∃ (sCpi : SvmState) (inv : CpiInvocation),
       isProgInv (accKey s percProg) sCpi.mem inv ∧
-      inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = IxOp.withdrawInsurance ∧
+      inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = op ∧
       memReadU64 sCpi.mem (inv.dataPtr + 1) = payout ∧
       inv.seedsLen = 1 ∧
       decodeSignerSeedGroup sCpi.mem (memReadU64 sCpi.mem inv.seedsPtr)
         (memReadU64 sCpi.mem (inv.seedsPtr + 8)).toNat =
-        some (u64ToLeBytes TAG_INS_POOL ++ pubkeyToBytes (accKey s mkt) ++
+        some (u64ToLeBytes tag ++ pubkeyToBytes (accKey s mkt) ++
           u64ToLeBytes (s.readU64 cooldownPtr) ++
           (if s.readU64 delayPtr = 0 then [] else u64ToLeBytes (s.readU64 delayPtr)) ++ [bump])) := by
+  have hOffFit : off.toNat + 8 ≤ MktOff.size.toNat := by rcases hOff with rfl | rfl <;> decide
   unfold cpiWithdrawInsurance at h
   iterate 7 replace h := SvmPeel.bind_loadU64_ok h
   rw [hA0, hA1, hA2, hA3, hA4, hA5, hA6] at h
@@ -1609,10 +1735,10 @@ private theorem cpiWithdrawInsurance_ok
         (AccountView.dataPtr receipt).toNat + 8 := by
       rw [u64_add_toNat_noWrap (by
         have := hRD.2; have : InsRecOff.shares.toNat = 8 := rfl
-        have : InsRecOff.size.toNat = 104 := rfl; omega)]; rfl
-    exact ⟨h1, h2, h3, by have : InsRecOff.size.toNat = 104 := rfl; omega⟩
-  have hSetup : (cpi7CoreSetup buf percProg dex mkt pool destTok mint vaultPda tokProg IxOp.withdrawInsurance payout >>=
-      fun _ => writeInsPoolPdaSeedsD (buf + 560) (AccountView.keyPtr mkt) cooldownPtr delayPtr bump >>=
+        have : InsRecOff.size.toNat = 136 := rfl; omega)]; rfl
+    exact ⟨h1, h2, h3, by have : InsRecOff.size.toNat = 136 := rfl; omega⟩
+  have hSetup : (cpi7CoreSetup buf percProg dex mkt pool destTok mint vaultPda tokProg op payout >>=
+      fun _ => writeInsPoolPdaSeedsD (buf + 560) (AccountView.keyPtr mkt) cooldownPtr delayPtr bump tag >>=
       fun _ => sysInvokeSignedC buf (buf + 152) 7 (buf + 560 + 80) 1 >>= fun rc => SolanaM.require (rc == 0) rc)
       { s with stackSp := buf } = .ok () s' := by
     simpa only [cpi7CoreSetup_unfold, bind_assoc] using h
@@ -1689,12 +1815,13 @@ private theorem cpiWithdrawInsurance_ok
   have hProgInv : isProgInv (accKey s percProg) s2.mem inv :=
     (isProgInv_iff_readPubkey (accKey s percProg) s2 inv).mpr (by rw [hInvProg, hPercKeyPres])
   have hMktAt1 : inv.infos[1]? = some (mkAccInfo s (buf + 208) mkt) := by rw [hInvInfos]; rfl
-  have hOp2 : s2.mem inv.dataPtr = IxOp.withdrawInsurance := by rw [hInvDp, hLowMem 544 544 rfl (by decide)]; exact hOp1
+  have hOp2 : s2.mem inv.dataPtr = op := by rw [hInvDp, hLowMem 544 544 rfl (by decide)]; exact hOp1
   have hAmt2 : memReadU64 s2.mem (inv.dataPtr + 1) = payout := by
     rw [hInvDp, u64_add_assoc, show (544 : UInt64) + 1 = 545 from rfl, memReadU64_eq_readU64, hLowU64 545 545 rfl (by decide)]; exact hAmt1
   have hCoreRes := hCore s2.mem proposedMem inv (mkAccInfo s (buf + 208) mkt)
     (by rw [← hCp1, ← hCp2]; exact hCall) hProgInv hInvDl hOp2 hMktAt1 hMktLen
-  have ⟨hInsEq2, hFrEq2, hStEq2⟩ := market_stack_reads hLayout.mktMem hOutAcc
+  have hInsEq2 := market_stack_read_off (off := off) hLayout.mktMem hOffFit hOutAcc
+  have ⟨_, hFrEq2, hStEq2⟩ := market_stack_reads hLayout.mktMem hOutAcc
   have hBuf40Ne0 : buf + 40 ≠ 0 := fun h0 => by
     have h40 := cpiBuf_add hBufHi560 40 40 rfl (by decide)
     have := congrArg UInt64.toNat h0; rw [h40] at this; simp at this
@@ -1711,8 +1838,8 @@ private theorem cpiWithdrawInsurance_ok
       rw [hInvProg, hPercKeyPres] at hPk
       exact absurd (hPoolOwnPres.symm.trans hPk) hLayout.poolNotCoreOwned
   have hMktIn : mkAccInfo s (buf + 208) mkt ∈ inv.infos := by rw [hInvInfos]; simp
-  have hPostIns := cpi_mkt_readU64_eq_proposed (off := MktOff.insurance) hMktIn hMktMetaW hMktOwned rfl
-    hMktLen hLayout.mktDlNW hLayout.mktMem (by decide) hCommit
+  have hPostIns := cpi_mkt_readU64_eq_proposed (off := off) hMktIn hMktMetaW hMktOwned rfl
+    hMktLen hLayout.mktDlNW hLayout.mktMem hOffFit hCommit
   have hPostFr := cpi_mkt_readU64_eq_proposed (off := MktOff.insFronted) hMktIn hMktMetaW hMktOwned rfl
     hMktLen hLayout.mktDlNW hLayout.mktMem (by decide) hCommit
   have hPostSt := cpi_mkt_readU8_eq_proposed (off := MktOff.status) hMktIn hMktMetaW hMktOwned rfl
@@ -1778,10 +1905,37 @@ private theorem log64_mem_eq {a b c d e : UInt64} {s s' : SvmState}
     (h : log64 a b c d e s = .ok () s') : s'.mem = s.mem := by
   unfold log64 sysLog64 at h; injection h with _ hs; subst hs; rfl
 
+/-- Disjoint 8-byte receipt fields do not alias: writing one leaves another unchanged. -/
+private theorem rec_write_skip {r : Ptr} {a b : UInt64} (st : SvmState) (v : UInt64)
+    (hM : inAccMem r InsRecOff.size.toNat) (ha : a.toNat + 8 ≤ 136) (hb : b.toNat + 8 ≤ 136)
+    (hd : a.toNat + 8 ≤ b.toNat ∨ b.toNat + 8 ≤ a.toNat) :
+    (st.writeU64 (r + a) v).readU64 (r + b) = st.readU64 (r + b) := by
+  have hsz : InsRecOff.size.toNat = 136 := rfl
+  have hA : (r + a).toNat = r.toNat + a.toNat := u64_add_toNat_noWrap (by have := hM.2; omega)
+  have hB : (r + b).toNat = r.toNat + b.toNat := u64_add_toNat_noWrap (by have := hM.2; omega)
+  refine readU64_writeU64_disjoint_span st _ _ v (by have := hM.2; omega) (by have := hM.2; omega) ?_
+  unfold spansDisjoint
+  rw [hA, hB]; have : (8 : UInt64).toNat = 8 := rfl; omega
+
+/-- The `minShares` update on a deposit: the first size, else the smaller of the old minimum and the new size. -/
+private theorem minShares_deposit_nat (oRS oMin newRec : UInt64) (m : Nat) (hNew : newRec.toNat = oRS.toNat + m) :
+    (if oRS == 0 then newRec else if oMin <= newRec then oMin else newRec).toNat =
+      if oRS.toNat = 0 then newRec.toNat else min oMin.toNat newRec.toNat := by
+  by_cases h0 : oRS = 0
+  · subst h0; simp
+  · have hn : oRS.toNat ≠ 0 := fun h => h0 (UInt64.toNat_inj.mp (by simpa using h))
+    have hb : (oRS == 0) = false := by simpa using h0
+    by_cases hle : oMin ≤ newRec
+    · have := UInt64.le_iff_toNat_le.mp hle
+      simp [hb, hn, hle, Nat.min_eq_left this]
+    · have := Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (Std.not_le.mp hle))
+      simp [hb, hn, hle, Nat.min_eq_right this]
+
+set_option maxHeartbeats 800000 in
 /-- The deposit handler credits cash and writes the exact priced shares. An initialized pool takes a deposit step. -/
 theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
     (hSpLo : 672 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : InsuranceModule.handleDeposit input s = .ok () s') :
+    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleDeposit input s = .ok () s') :
     ∃ (n : UInt64) (pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg : AccountView)
       (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ 10 ≤ n.toNat ∧ 9 ≤ ix.len.toNat ∧
@@ -1813,6 +1967,15 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
        (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat =
          (if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
           else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) + minted.toNat ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = s.slot ∧
+       (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat =
+         (if (if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+              else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) = 0
+          then (if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+              else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) + minted.toNat
+          else min (s.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat
+            ((if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+              else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) + minted.toNat)) ∧
        ((S = 0 ∧ DEAD_INS_SHARES.toNat < amt ∧ minted.toNat = amt - DEAD_INS_SHARES.toNat ∧
           S' = I + F + amt ∧ DEAD_INS_SHARES.toNat + minted.toNat ≤ S' ∧ 0 < S') ∨
         (0 < S ∧ 0 < I + F ∧ 0 < minted.toNat ∧
@@ -1822,7 +1985,8 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   peel_deposit_checks
   rcases (do_bind_ok_iff ..).mp h with ⟨maxF, sCap, hMDCap, h⟩
   have hSpRoomCap : MathSpecs.StackRoom s 8 := ⟨by omega, hSpHi⟩
-  have ⟨_, _, _, _, hStepCap, hCapFrame, _, _⟩ := MathSpecs.mulDiv64_full_spec _ _ _ maxF s sCap hSpRoomCap hMDCap
+  have ⟨_, _, _, _, hStepCap, hCapFrame, _, hCapSlot⟩ :=
+    MathSpecs.mulDiv64_full_spec _ _ _ maxF s sCap hSpRoomCap hMDCap
   have hMetaCap := MathSpecs.mulDiv64_preservesMeta _ _ _ s maxF sCap hMDCap
   have ⟨_, h⟩ := SvmPeel.bind_require_ok h
   have ⟨_, h⟩ := peel_keyEq h; have ⟨_, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_rawLoadU64_ok h)
@@ -1831,25 +1995,28 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   -- Peel receipt init + share calculation + post-CPI tail together
   have hSpCapHi : sCap.stackSp.toNat ≤ STACK_MEM_HI.toNat := by have := hStepCap.2; omega
   replace h := SvmPeel.bind_loadU64_ok h
-  obtain ⟨minted, newTotSh, s2, hMintStack, hCp2, hS2Frame, hMintInfo, h⟩ :=
+  obtain ⟨minted, newTotSh, s2, hMintStack, hCp2, hSl2, hS2Frame, hMintInfo, h⟩ :=
     peel_mint ⟨by have := hStepCap.1; omega, hSpCapHi⟩ h
   rw [hNavNat] at hMintInfo
   have ⟨_, h⟩ := SvmPeel.bind_require_ok h
   have hSp2Lo : 656 < s2.stackSp.toNat := by have := hMintStack.1; have := hStepCap.1; omega
   have hSp2Hi : s2.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_trans hMintStack.2 hSpCapHi
   have hCp2 := hCp2.trans hMetaCap.2.2.2.2.2.2.2
-  obtain ⟨s1, hSp1, hCp1, _, hS1Mem, h⟩ := peel_receipt (pool := pool) (receipt := receipt) (owner := owner) h
+  obtain ⟨s1, hSp1, hCp1, hSl1, _, hS1Mem, h⟩ := peel_receipt (pool := pool) (receipt := receipt) (owner := owner) h
   have hCp1 := hCp1.trans hCp2
   have hSp1Lo : 656 < s1.stackSp.toNat := by rw [hSp1]; exact hSp2Lo
   have hSp1Hi : s1.stackSp.toNat ≤ STACK_MEM_HI.toNat := by rw [hSp1]; exact hSp2Hi
   replace h := SvmPeel.bind_loadU64_ok h
+  replace h := SvmPeel.bind_loadU64_ok h
   rcases (do_bind_ok_iff ..).mp h with ⟨newRecSh, sR, hAddRec, h⟩
   rcases MathSpecs.checkedAdd64_exact_spec _ _ _ _ _ hAddRec with ⟨_, _, hNewRecNat, hSR⟩; subst sR
   rcases (do_bind_ok_iff ..).mp h with ⟨curSlot, sClk, hClk, h⟩
-  have ⟨_, _, hSpClk, hClkFrame, _⟩ := do_getSlot_ok (by omega) hSp1Hi (ins_getClockSlot_eq curSlot s1 sClk hClk)
+  have ⟨hSlotEq, _, hSpClk, hClkFrame, _⟩ := do_getSlot_ok (by omega) hSp1Hi (ins_getClockSlot_eq curSlot s1 sClk hClk)
   have hClkMeta := getClockSlot_meta hClk
   iterate 2 replace h := SvmPeel.bind_storeU64_ok h
   replace h := SvmPeel.bind_storeU32_ok h
+  replace h := SvmPeel.bind_storeU64_ok h
+  replace h := SvmPeel.bind_storeU64_ok h
   replace h := SvmPeel.bind_storeU64_ok h
   have hSpClkNat : sClk.stackSp.toNat = s1.stackSp.toNat - 40 := by
     rw [hSpClk, u64_sub_toNat_noWrap (by have : (40 : UInt64).toNat = 40 := rfl; omega)]; rfl
@@ -1874,25 +2041,37 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
     inAccMem_sub hRecDatMem (off := InsRecOff.lastDepositBucket) (w := 4) (by decide)
   have hRecSlotMem : inAccMem (AccountView.dataPtr receipt + InsRecOff.lastDepositSlot) 8 :=
     inAccMem_sub hRecDatMem (off := InsRecOff.lastDepositSlot) (w := 8) (by decide)
+  have hRecStartMem : inAccMem (AccountView.dataPtr receipt + InsRecOff.startSlot) 8 :=
+    inAccMem_sub hRecDatMem (off := InsRecOff.startSlot) (w := 8) (by decide)
+  have hRecMinMem : inAccMem (AccountView.dataPtr receipt + InsRecOff.minShares) 8 :=
+    inAccMem_sub hRecDatMem (off := InsRecOff.minShares) (w := 8) (by decide)
+  have hInRecMin : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.minShares) 8 x →
+      inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
+    inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.minShares.toNat = 128 := rfl;
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
+  have hInRecStart : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.startSlot) 8 x →
+      inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
+    inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.startSlot.toNat = 104 := rfl;
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
   have hMktDatMem : inAccMem (AccountView.dataPtr mkt) MktOff.size.toNat :=
     inAccMem_sub hLayout.mktMem (off := 88) (w := MktOff.size.toNat) (by decide)
   have hInRecSlot : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.lastDepositSlot) 8 x →
       inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
     inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.lastDepositSlot.toNat = 80 := rfl;
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
   have hInRecBkt : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.lastDepositBucket) 4 x →
       inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
     inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.lastDepositBucket.toNat = 4 := rfl;
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
   have hInRecSh : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.shares) 8 x →
       inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
     inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
   have hInPoolTot : ∀ x, inSpan (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 x →
       inSpan (AccountView.dataPtr pool) InsPoolOff.size x := fun x hin =>
     inSpan_sub_offset (by have := hPoolDatMem.2; have : InsPoolOff.totalShares.toNat = 16 := rfl;
                           have : InsPoolOff.size.toNat = 160 := rfl; omega) (by decide) hin
-  have ⟨hS1OutCap, hS1RecShCap⟩ := hS1Mem hRecDatMem
+  have ⟨hS1OutCap, hS1RecShCap, hS1RecMinCap⟩ := hS1Mem hRecDatMem
   have hS1AccOut : ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat →
       ¬ inSpan (AccountView.dataPtr receipt) InsRecOff.size x → s1.mem x = s.mem x := fun x hx hNotR =>
     (hS1OutCap x hNotR).trans ((hS2Frame x (by omega)).trans (hCapFrame x (by omega)))
@@ -1903,6 +2082,8 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
       ¬ inSpan (AccountView.dataPtr receipt) InsRecOff.size x →
       ¬ inSpan (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 x → sAccs.mem x = s.mem x := fun x hx hNotR hNotP => by
     rw [hAccsOut x hx,
+        mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecMinMem.2) (fun hin => hNotR (hInRecMin x hin)),
+        mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecStartMem.2) (fun hin => hNotR (hInRecStart x hin)),
         mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecSlotMem.2) (fun hin => hNotR (hInRecSlot x hin)),
         mem_writeU32_outside _ _ x _ (Nat.le_of_lt hRecBktMem.2) (fun hin => hNotR (hInRecBkt x hin)),
         mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecShMem.2) (fun hin => hNotR (hInRecSh x hin)),
@@ -1915,7 +2096,9 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
       rw [hAccsOut x (by unfold inSpan at hx; have := hPoolTotMem.1; omega)]
       have hNotR : ¬ inSpan (AccountView.dataPtr receipt) InsRecOff.size x :=
         not_inSpan_of_spansDisjoint hLayout.poolRecDisj (hInPoolTot x hx)
-      rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecSlotMem.2) (fun hin => hNotR (hInRecSlot x hin)),
+      rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecMinMem.2) (fun hin => hNotR (hInRecMin x hin)),
+          mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecStartMem.2) (fun hin => hNotR (hInRecStart x hin)),
+          mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecSlotMem.2) (fun hin => hNotR (hInRecSlot x hin)),
           mem_writeU32_outside _ _ x _ (Nat.le_of_lt hRecBktMem.2) (fun hin => hNotR (hInRecBkt x hin)),
           mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecShMem.2) (fun hin => hNotR (hInRecSh x hin))]),
       SvmState.readU64_writeU64_same]
@@ -1923,20 +2106,40 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
     have hSlotDisjSh : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.lastDepositSlot) 8 (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
       unfold spansDisjoint
       rw [u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.lastDepositSlot.toNat = 80 := rfl;
-                                   have : InsRecOff.size.toNat = 104 := rfl; omega),
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega),
           u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
-                                   have : InsRecOff.size.toNat = 104 := rfl; omega)]
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega)]
       right; have : InsRecOff.lastDepositSlot.toNat = 80 := rfl; have : (8 : UInt64).toNat = 8 := rfl; have : InsRecOff.shares.toNat = 8 := rfl; omega
     have hBktDisjSh : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.lastDepositBucket) 4 (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
       unfold spansDisjoint
       rw [u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.lastDepositBucket.toNat = 4 := rfl;
-                                   have : InsRecOff.size.toNat = 104 := rfl; omega),
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega),
           u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
-                                   have : InsRecOff.size.toNat = 104 := rfl; omega)]
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega)]
       left; have : InsRecOff.lastDepositBucket.toNat = 4 := rfl; have : (4 : UInt64).toNat = 4 := rfl; have : InsRecOff.shares.toNat = 8 := rfl; omega
+    have hStartDisjSh : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.startSlot) 8
+        (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
+      unfold spansDisjoint
+      rw [u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.startSlot.toNat = 104 := rfl;
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega),
+          u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega)]
+      right; have : InsRecOff.startSlot.toNat = 104 := rfl; have : (8 : UInt64).toNat = 8 := rfl
+      have : InsRecOff.shares.toNat = 8 := rfl; omega
+    have hMinDisjSh : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.minShares) 8
+        (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
+      unfold spansDisjoint
+      rw [u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.minShares.toNat = 128 := rfl;
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega),
+          u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
+                                   have : InsRecOff.size.toNat = 136 := rfl; omega)]
+      right; have : InsRecOff.minShares.toNat = 128 := rfl; have : (8 : UInt64).toNat = 8 := rfl
+      have : InsRecOff.shares.toNat = 8 := rfl; omega
     rw [readU64_eq_of_memEqRange (s2 := (sClk.writeU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) newTotSh).writeU64 (AccountView.dataPtr receipt + InsRecOff.shares) newRecSh)
         (Nat.le_of_lt hRecShMem.2) (fun x hx => by
       rw [hAccsOut x (by unfold inSpan at hx; have := hRecShMem.1; omega),
+          mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecMinMem.2) (not_inSpan_of_spansDisjoint hMinDisjSh hx),
+          mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecStartMem.2) (not_inSpan_of_spansDisjoint hStartDisjSh hx),
           mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecSlotMem.2) (not_inSpan_of_spansDisjoint hSlotDisjSh hx),
           mem_writeU32_outside _ _ x _ (Nat.le_of_lt hRecBktMem.2) (not_inSpan_of_spansDisjoint hBktDisjSh hx)]),
       SvmState.readU64_writeU64_same]
@@ -2018,7 +2221,7 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   have hMktLenS : MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat :=
     UInt64.le_iff_toNat_le.mp (of_decide_eq_true hMktLenB)
   have hSpAccs' : sAccs.stackSp.toNat = sClk.stackSp.toNat - 56 := hSpAccsNat
-  have ⟨hInsNW, hPostIns, hPostFr, hPostSt, hPostPool, hPostRec⟩ :=
+  have ⟨hInsNW, hPostIns, hPostFr, hPostSt, hPostPool, hPostRec, hPostRecAny⟩ :=
     cpiDepositInsurance_ok (by omega) (by omega) hA0 hA1 hA2 hA3 hA4 hA5 hA6 hMktWrtAccs
       (by rw [hMktOwnAccs, hPercKeyAccs]; exact hMkOwn) (by rw [hDlPres mkt (by simp)]; exact hMktLenS)
       hLayoutAccs (by rw [hPercKeyAccs, hCpAccs]; exact (hClkMeta.1.trans hCp1) ▸ hCore) hCpi
@@ -2044,6 +2247,13 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
                                                                                       have := hRecShMem.1; omega)).trans
       (readU64_eq_of_mem_eq_outside (Nat.le_of_lt hRecShMem.2) hCapFrame (fun x hx => by unfold inSpan at hx;
                                                                                          have := hRecShMem.1; omega))
+  have hCapRecMin : s2.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) =
+      s.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) := by
+    have hLo := hRecMinMem.1
+    exact (readU64_eq_of_mem_eq_outside (Nat.le_of_lt hRecMinMem.2) hS2Frame
+        (fun x hx => by unfold inSpan at hx; omega)).trans
+      (readU64_eq_of_mem_eq_outside (Nat.le_of_lt hRecMinMem.2) hCapFrame
+        (fun x hx => by unfold inSpan at hx; omega))
   have hI'Eq : (s'.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat = ins.toNat + amount.toNat := by
     rw [hReadEqLog, hPostIns, u64_add_toNat_noWrap hInsNW]
   have hF'Eq : (s'.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat = fronted.toNat := by
@@ -2057,7 +2267,35 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
        else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) + minted.toNat := by
     rw [hReadEqLog, hPostRec, hNewRecNat, hS1RecShCap, hCapRecMag, hCapRecSh]
     split <;> rfl
-  refine ⟨minted, newTotSh, UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hAmtPosB), hI'Eq, hF'Eq, by rw [hSt'Eq], hS'Eq, hRec'Eq, ?_⟩
+  have hSAccsStart : sAccs.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = curSlot := by
+    rw [readU64_eq_of_memEqRange (s1 := sAccs) (Nat.le_of_lt hRecStartMem.2) (fun x hx => hAccsOut x
+      (by unfold inSpan at hx; have := hRecStartMem.1; omega)),
+      rec_write_skip _ _ hRecDatMem (by decide) (by decide) (by decide)]
+    exact SvmState.readU64_writeU64_same _ _ _
+  have hSAccsMin : sAccs.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) =
+      (if s1.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) == 0 then newRecSh
+       else if s1.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) <= newRecSh then
+         s1.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) else newRecSh) := by
+    rw [readU64_eq_of_memEqRange (s1 := sAccs) (Nat.le_of_lt hRecMinMem.2) (fun x hx => hAccsOut x
+      (by unfold inSpan at hx; have := hRecMinMem.1; omega))]
+    exact SvmState.readU64_writeU64_same _ _ _
+  have hSlotS : curSlot = s.slot := by rw [hSlotEq, hSl1, hSl2, hCapSlot]
+  have hStart' : s'.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = s.slot := by
+    rw [hReadEqLog, hPostRecAny _ (by decide), hSAccsStart, hSlotS]
+  have hMin' : (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat =
+      (if (if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+            else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) = 0
+       then (if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+            else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) + minted.toNat
+       else min (s.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat
+         ((if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+            else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) + minted.toNat)) := by
+    rw [hReadEqLog, hPostRecAny _ (by decide), hSAccsMin, minShares_deposit_nat _ _ _ _ hNewRecNat]
+    by_cases hM0 : s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0
+    · simp [hS1RecShCap, hCapRecMag, hM0, hNewRecNat]
+    · simp [hS1RecShCap, hS1RecMinCap, hCapRecMag, hCapRecSh, hCapRecMin, hM0, hNewRecNat]
+  refine ⟨minted, newTotSh, UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hAmtPosB), hI'Eq, hF'Eq, by rw [hSt'Eq], hS'Eq,
+    hRec'Eq, hStart', hMin', ?_⟩
   rw [hTotS1] at hMintInfo
   rcases hMintInfo with ⟨hS0, hGtD, hMEq, hNTEq, hDead⟩ | ⟨hSPos, hNavPos, hMPos, hMEq, hNTEq⟩
   · left
@@ -2111,99 +2349,128 @@ private theorem peel_cooldown {K : Nat} {s s' : SvmState} {receipt : AccountView
     exact ⟨s, by omega, hSpHi, rfl, memEqOutside_refl s.mem _, rfl,
       fun _ hGt => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr hGt) hCdPos, h⟩
 
-/-- The queued-withdrawal gate (only when `delay > 0`): pending shares cover the burn and the slot is unlocked. -/
-private theorem peel_timer {K : Nat} {s s' : SvmState} {receipt : AccountView} {delay burn : UInt64}
-    {f : SolanaM Unit} (hSpLo : K + 40 < s.stackSp.toNat)
-    (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : (do
-      if delay > 0 then
-        let pendingSh ← loadU64 (AccountView.dataPtr receipt) InsRecOff.pendingWithdrawShares
-        let unlockSlot ← loadU64 (AccountView.dataPtr receipt) InsRecOff.withdrawUnlockSlot
-        SolanaM.require (pendingSh > 0) IErr.withdrawNotRequested
-        SolanaM.require (burn <= pendingSh) IErr.withdrawExceedsRequest
-        let curSlot ← InsuranceModule.getClockSlot
-        SolanaM.require (curSlot >= unlockSlot) IErr.withdrawTimerActive
-      f) s = .ok () s') :
-    ∃ sm, K < sm.stackSp.toNat ∧ sm.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
-      sm.cpiHandler = s.cpiHandler ∧
-      memEqOutside sm.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) ∧
-      (inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat → 0 < delay.toNat →
-        0 < (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat ∧
-        burn.toNat ≤ (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat ∧
-        (s.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat) ∧
-      f sm = .ok () s' := by
+/-- The queued-withdrawal gate and reward cap (only when `delay > 0`): pending shares cover the burn, the
+slot is unlocked, and `capLimit = floor(burn * exitCapPayout / pending)`; with no delay there is no cap. -/
+private theorem exitCapLimit_spec {K : Nat} {s s1 : SvmState} {rData : Ptr} {delay burn c : UInt64}
+    (hSpLo : K + 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : InsuranceModule.exitCapLimit rData delay burn s = .ok c s1) :
+    K < s1.stackSp.toNat ∧ s1.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧ s1.cpiHandler = s.cpiHandler ∧
+      memEqOutside s1.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) ∧ s1.slot = s.slot ∧
+      (delay = 0 → c = 0xFFFFFFFFFFFFFFFF) ∧
+      (inAccMem rData InsRecOff.size.toNat → 0 < delay.toNat →
+        0 < (s.readU64 (rData + InsRecOff.pendingWithdrawShares)).toNat ∧
+        burn.toNat ≤ (s.readU64 (rData + InsRecOff.pendingWithdrawShares)).toNat ∧
+        (s.readU64 (rData + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat ∧
+        c.toNat = MathSpecs.floorMulDiv burn.toNat (s.readU64 (rData + InsRecOff.exitCapPayout)).toNat
+          (s.readU64 (rData + InsRecOff.pendingWithdrawShares)).toNat) := by
+  unfold InsuranceModule.exitCapLimit at h
   by_cases hD : delay > 0
   · simp only [hD, ↓reduceIte] at h
     replace h := SvmPeel.bind_loadU64_ok h
     replace h := SvmPeel.bind_loadU64_ok h
     have ⟨hPendB, h⟩ := SvmPeel.bind_require_ok h
     have ⟨hBurnB, h⟩ := SvmPeel.bind_require_ok h
-    rcases (do_bind_ok_iff InsuranceModule.getClockSlot _ () s s').mp h with ⟨curSlot, sC, hClk, h⟩
-    have ⟨hSlotEq, _, hSpC, hClkOut, _⟩ := do_getSlot_ok (by omega) hSpHi (ins_getClockSlot_eq curSlot s sC hClk)
+    rcases (do_bind_ok_iff InsuranceModule.getClockSlot _ c s s1).mp h with ⟨curSlot, sC, hClk, h⟩
+    have ⟨hSlotEq, hSlotPres, hSpC, hClkOut, _⟩ :=
+      do_getSlot_ok (by omega) hSpHi (ins_getClockSlot_eq curSlot s sC hClk)
     have hClkMeta := getClockSlot_meta hClk
     subst hSlotEq
     have ⟨hGeB, h⟩ := SvmPeel.bind_require_ok h
+    replace h := SvmPeel.bind_loadU64_ok h
     have hSpCNat : sC.stackSp.toNat = s.stackSp.toNat - 40 := by
       rw [hSpC, u64_sub_toNat_noWrap (by have : (40 : UInt64).toNat = 40 := rfl; omega)]; rfl
-    have hGe := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hGeB)
-    exact ⟨sC, by omega, by omega, hClkMeta.1, hClkOut,
-      fun _ _ => ⟨UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hPendB),
-        UInt64.le_iff_toNat_le.mp (of_decide_eq_true hBurnB), hGe⟩, h⟩
+    have hRoom : MathSpecs.StackRoom sC 8 := ⟨by omega, by omega⟩
+    have ⟨_, hQ, _, _, hStep, hMdOut, _, hMdSlot⟩ := MathSpecs.mulDiv64_full_spec _ _ _ c sC s1 hRoom h
+    have hMdMeta := MathSpecs.mulDiv64_preservesMeta _ _ _ sC c s1 h
+    refine ⟨by have := hStep.1; omega, by have := hStep.2; omega, hMdMeta.2.2.2.2.2.2.2.trans hClkMeta.1,
+      memEqOutside_trans hMdOut hClkOut, hMdSlot.trans hSlotPres, fun hz => absurd hz (by
+        intro h0; have := congrArg UInt64.toNat h0; have := UInt64.lt_iff_toNat_lt.mp hD
+        simp at *; omega), fun hRM _ => ?_⟩
+    have hExM : inAccMem (rData + InsRecOff.exitCapPayout) 8 :=
+      inAccMem_sub hRM (off := InsRecOff.exitCapPayout) (w := 8) (by decide)
+    have hExEq : sC.readU64 (rData + InsRecOff.exitCapPayout) = s.readU64 (rData + InsRecOff.exitCapPayout) :=
+      stack_frame_readU64 hExM hClkOut
+    rw [hExEq] at hQ
+    exact ⟨UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hPendB), UInt64.le_iff_toNat_le.mp (of_decide_eq_true hBurnB),
+      UInt64.le_iff_toNat_le.mp (of_decide_eq_true hGeB), hQ⟩
   · simp only [hD, ↓reduceIte] at h
-    exact ⟨s, by omega, hSpHi, rfl, memEqOutside_refl s.mem _,
-      fun _ hGt => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr hGt) hD, h⟩
+    obtain ⟨hc, hs⟩ := (do_pure_ok_iff ..).mp h
+    subst hs
+    exact ⟨by omega, hSpHi, rfl, memEqOutside_refl _ _, rfl, fun _ => hc,
+      fun _ hGt => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr hGt) hD⟩
 
-/-- Consuming the queued request: only the two timer slots of the receipt are written. -/
-private theorem peel_timer_commit {s s' : SvmState} {rData : Ptr} {delay burn : UInt64}
-    {f : SolanaM Unit}
-    (h : (do
-      if delay > 0 then
-        let newPending := (← loadU64 rData InsRecOff.pendingWithdrawShares) - burn
-        storeU64 rData InsRecOff.pendingWithdrawShares newPending
-        if newPending == 0 then storeU64 rData InsRecOff.withdrawUnlockSlot 0
-      f) s = .ok () s') :
-    ∃ sm, sm.stackSp = s.stackSp ∧ sm.cpiHandler = s.cpiHandler ∧
+/-- Consuming the queued request: only receipt bytes `[88, 128)` change, and the stack is untouched. -/
+private theorem commitExitQueue_spec {s s1 : SvmState} {rData : Ptr} {delay burn cap : UInt64}
+    (h : InsuranceModule.commitExitQueue rData delay burn cap s = .ok () s1) :
+    s1.stackSp = s.stackSp ∧ s1.cpiHandler = s.cpiHandler ∧
       (inAccMem rData InsRecOff.size.toNat →
-        ∀ x : UInt64, ¬ inSpan (rData + InsRecOff.pendingWithdrawShares) 8 x →
-          ¬ inSpan (rData + InsRecOff.withdrawUnlockSlot) 8 x → sm.mem x = s.mem x) ∧
-      f sm = .ok () s' := by
+        ∀ x : UInt64, ¬ inSpan (rData + InsRecOff.pendingWithdrawShares) 40 x → s1.mem x = s.mem x) := by
+  unfold InsuranceModule.commitExitQueue at h
   by_cases hD : delay > 0
   · simp only [hD, ↓reduceIte] at h
     replace h := SvmPeel.bind_loadU64_ok h
     replace h := SvmPeel.bind_storeU64_ok h
+    have hSpan : ∀ (k : UInt64), k.toNat + 8 ≤ 128 → 88 ≤ k.toNat →
+        inAccMem rData InsRecOff.size.toNat → ∀ x : UInt64,
+        ¬ inSpan (rData + InsRecOff.pendingWithdrawShares) 40 x → ¬ inSpan (rData + k) 8 x := by
+      intro k hk1 hk2 hM x hx hin
+      apply hx
+      have hOff : (rData + k).toNat = rData.toNat + k.toNat :=
+        u64_add_toNat_noWrap (by have := hM.2; have : InsRecOff.size.toNat = 136 := rfl; omega)
+      have hP88 : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl
+      have hOff2 : (rData + InsRecOff.pendingWithdrawShares).toNat = rData.toNat + 88 :=
+        u64_add_toNat_noWrap (by have := hM.2; have : InsRecOff.size.toNat = 136 := rfl; omega)
+      unfold inSpan at hin ⊢
+      rw [hOff] at hin; rw [hOff2]
+      have : (8 : UInt64).toNat = 8 := rfl; have : (40 : UInt64).toNat = 40 := rfl; omega
+    have hW : ∀ (k v : UInt64) (st : SvmState), 88 ≤ k.toNat → k.toNat + 8 ≤ 128 →
+        inAccMem rData InsRecOff.size.toNat → ∀ x : UInt64,
+        ¬ inSpan (rData + InsRecOff.pendingWithdrawShares) 40 x → (st.writeU64 (rData + k) v).mem x = st.mem x :=
+      fun k v st h1 h2 hM x hx => mem_writeU64_outside_span st _ x v (by
+        rw [u64_add_toNat_noWrap (by have := hM.2; have : InsRecOff.size.toNat = 136 := rfl; omega)]
+        have := hM.2; have : InsRecOff.size.toNat = 136 := rfl; omega) (hSpan k h2 h1 hM x hx)
     by_cases hZ : (s.readU64 (rData + InsRecOff.pendingWithdrawShares) - burn == 0) = true
     · simp only [hZ, ↓reduceIte] at h
       replace h := SvmPeel.bind_storeU64_ok h
-      refine ⟨((s.writeU64 (rData + InsRecOff.pendingWithdrawShares)
-        (s.readU64 (rData + InsRecOff.pendingWithdrawShares) - burn)).writeU64
-        (rData + InsRecOff.withdrawUnlockSlot) 0), rfl, rfl, fun hM x hx1 hx2 => ?_, h⟩
-      have hPM := inAccMem_sub hM (off := InsRecOff.pendingWithdrawShares) (w := 8) (by decide)
-      have hUM := inAccMem_sub hM (off := InsRecOff.withdrawUnlockSlot) (w := 8) (by decide)
-      rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hUM.2) hx2,
-        mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hPM.2) hx1]
+      replace h := SvmPeel.bind_storeU64_ok h
+      have h3 := (storeU64_ok_iff ..).mp h
+      subst h3
+      refine ⟨rfl, rfl, fun hM x hx => ?_⟩
+      rw [hW _ _ _ (by decide) (by decide) hM x hx, hW _ _ _ (by decide) (by decide) hM x hx,
+        hW _ _ _ (by decide) (by decide) hM x hx, hW _ _ _ (by decide) (by decide) hM x hx]
     · simp only [hZ, Bool.false_eq_true, ↓reduceIte] at h
-      refine ⟨s.writeU64 (rData + InsRecOff.pendingWithdrawShares)
-        (s.readU64 (rData + InsRecOff.pendingWithdrawShares) - burn), rfl, rfl, fun hM x hx1 _ => ?_, h⟩
-      have hPM := inAccMem_sub hM (off := InsRecOff.pendingWithdrawShares) (w := 8) (by decide)
-      rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hPM.2) hx1]
+      replace h := SvmPeel.bind_loadU64_ok h
+      have h3 := (storeU64_ok_iff ..).mp h
+      subst h3
+      refine ⟨rfl, rfl, fun hM x hx => ?_⟩
+      rw [hW _ _ _ (by decide) (by decide) hM x hx, hW _ _ _ (by decide) (by decide) hM x hx]
   · simp only [hD, ↓reduceIte] at h
-    exact ⟨s, rfl, rfl, fun _ _ _ _ => rfl, h⟩
+    obtain ⟨_, hs⟩ := (do_pure_ok_iff ..).mp h
+    subst hs
+    exact ⟨rfl, rfl, fun _ _ _ => rfl⟩
 
-private theorem peel_live_cash {s s1 s' : SvmState} {mkt percProg : AccountView}
-    {f : UInt64 → SolanaM Unit} (hS1Out : memEqOutside s1.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat))
+theorem poolCashOff_fit (k : UInt8) : (poolCashOff k).toNat + 8 ≤ MktOff.size.toNat := by
+  unfold poolCashOff; split <;> decide
+
+theorem poolCashOff_cases (k : UInt8) : poolCashOff k = MktOff.insurance ∨ poolCashOff k = MktOff.buffer := by
+  unfold poolCashOff; split <;> simp
+
+private theorem peel_live_cash {s s1 s' : SvmState} {mkt percProg : AccountView} {off : UInt64}
+    (hOff : off.toNat + 8 ≤ MktOff.size.toNat)
+        {f : UInt64 → SolanaM Unit} (hS1Out : memEqOutside s1.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat))
     (h : (do
       let ins ←
         if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
            (← AccountView.dataLen mkt) >= MktOff.size &&
            (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
-          loadU64 (AccountView.dataPtr mkt) MktOff.insurance
+          loadU64 (AccountView.dataPtr mkt) off
         else pure 0
       f ins) s1 = .ok () s') :
     ∃ ins, (inAccMem mkt (88 + MktOff.size.toNat) → inAccMem percProg 88 →
       accOwner s mkt = accKey s percProg →
       MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat →
       s.readU32 (AccountView.dataPtr mkt + MktOff.magic) = MAGIC_MARKET →
-      ins = s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)) ∧
+      ins = s.readU64 (AccountView.dataPtr mkt + off)) ∧
       f ins s1 = .ok () s' := by
   obtain ⟨_, sa, hk, h⟩ := (do_bind_ok_iff (pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) _ () s1 s').mp h
   obtain ⟨rfl, hsa⟩ := (pubkeyEq_ok_iff ..).mp hk
@@ -2215,9 +2482,9 @@ private theorem peel_live_cash {s s1 s' : SvmState} {mkt percProg : AccountView}
       decide (s1.readU64 (mkt + ABI.accDataLenOffset) ≥ MktOff.size) &&
       (s1.readU32 (AccountView.dataPtr mkt + MktOff.magic) == MAGIC_MARKET)) = true
   · simp only [hLive, ↓reduceIte] at h
-    refine ⟨s1.readU64 (AccountView.dataPtr mkt + MktOff.insurance), fun hMktM _ _ _ _ => ?_, SvmPeel.bind_loadU64_ok h⟩
-    have hIM : inAccMem (AccountView.dataPtr mkt + MktOff.insurance) 8 :=
-      inAccMem_sub (inAccMem_sub hMktM (off := 88) (w := MktOff.size.toNat) (by decide)) (off := MktOff.insurance) (w := 8) (by decide)
+    refine ⟨s1.readU64 (AccountView.dataPtr mkt + off), fun hMktM _ _ _ _ => ?_, SvmPeel.bind_loadU64_ok h⟩
+    have hIM : inAccMem (AccountView.dataPtr mkt + off) 8 :=
+      inAccMem_sub (inAccMem_sub hMktM (off := 88) (w := MktOff.size.toNat) (by decide)) (off := off) (w := 8) hOff
     exact stack_frame_readU64 hIM hS1Out
   · simp only [hLive, Bool.false_eq_true, ↓reduceIte] at h
     change f 0 s1 = .ok () s' at h
@@ -2241,10 +2508,12 @@ private theorem peel_live_cash {s s1 s' : SvmState} {mkt percProg : AccountView}
     rw [show MktOff.magic = 0 from rfl, u64_add_0] at h3'
     simp [h1', h2', h3']
 
-/-- The withdraw handler enforces the cooldown, burns exact shares, and pays cash only. A positive payout uses the pool PDA. -/
-theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
-    (hSpLo : 880 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : InsuranceModule.handleWithdraw input s = .ok () s') :
+set_option maxHeartbeats 800000 in
+/-- Kind-generic withdraw refinement: cash bucket `poolCashOff k`, Core opcode `poolWithdrawOp k`,
+PDA tag `poolTag k`. -/
+theorem compiled_insWithdraw_refines_gen {input : Ptr} {k : UInt8} {s s' : SvmState}
+    (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok k s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
     ∃ (n : UInt64) (pool receipt owner dex mkt destTok mint vaultPda tokProg percProg : AccountView)
       (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ 10 ≤ n.toNat ∧ 9 ≤ ix.len.toNat ∧
@@ -2266,33 +2535,37 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
        MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat →
        s.readU32 (AccountView.dataPtr mkt + MktOff.magic) = MAGIC_MARKET →
        InsWithdrawLayoutOk s pool receipt owner dex mkt destTok mint vaultPda tokProg percProg →
-       CoreInsWithdrawCpiContract (accKey s percProg) s.cpiHandler →
+       CoreWithdrawCpiContract (accKey s percProg) s.cpiHandler (poolWithdrawOp k) (poolCashOff k) →
        ∃ payout : UInt64,
        let burn := (s.readU64 (ix.ptr + 1)).toNat
        let rSh  := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat
        let cd   := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)).toNat
-       let I    := (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat
+       let dly  := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat
+       let xCap := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat
+       let pend := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat
+       let I    := (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat
        let F    := (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
        let S    := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
        let res  := decide (s.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_RESOLVED)
-       let I'   := (s'.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat
+       let I'   := (s'.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat
        let F'   := (s'.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
        let S'   := (s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
        let res' := decide (s'.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_RESOLVED)
        0 < burn ∧ burn ≤ rSh ∧ rSh ≤ S ∧ 0 < S ∧
        (0 < cd → (s.readU64 (AccountView.dataPtr receipt + InsRecOff.lastDepositSlot)).toNat + cd ≤ s.slot.toNat) ∧
-       payout.toNat = mulDivNat burn I S ∧ payout.toNat ≤ I ∧
+       (payout.toNat ≤ mulDivNat burn I S ∧ (dly = 0 → payout.toNat = mulDivNat burn I S) ∧
+        (0 < dly → payout.toNat ≤ mulDivNat burn xCap pend)) ∧ payout.toNat ≤ I ∧
        I' = I - payout.toNat ∧ F' = F ∧ S' = S - burn ∧ res' = res ∧
        (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat = rSh - burn ∧
        (0 < payout.toNat →
          ∃ (sCpi : SvmState) (inv : CpiInvocation),
            isProgInv (accKey s percProg) sCpi.mem inv ∧
-           inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = IxOp.withdrawInsurance ∧
+           inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = poolWithdrawOp k ∧
            memReadU64 sCpi.mem (inv.dataPtr + 1) = payout ∧
            inv.seedsLen = 1 ∧
            decodeSignerSeedGroup sCpi.mem (memReadU64 sCpi.mem inv.seedsPtr)
              (memReadU64 sCpi.mem (inv.seedsPtr + 8)).toNat =
-             some (u64ToLeBytes TAG_INS_POOL ++ pubkeyToBytes (accKey s mkt) ++
+             some (u64ToLeBytes (poolTag k) ++ pubkeyToBytes (accKey s mkt) ++
                u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)) ++
                (if s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) = 0 then []
                 else u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots))) ++
@@ -2300,7 +2573,9 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
        (burn < S →
          (∀ maxFrontBps : Nat, InsPoolStep maxFrontBps (I, F, S, res) (I', F', S', res')) ∧
          I * S' ≤ I' * S ∧ (I + F) * S' ≤ (I' + F') * S)) := by
-  unfold InsuranceModule.handleWithdraw at h
+  replace h := handleWithdraw_of_kind hK h
+  unfold InsuranceModule.handleWithdrawK at h
+  have hOffFit := poolCashOff_fit k
   obtain ⟨n, pool, ix, progId, h0, h⟩ := peel_parseIx h
   have ⟨hNIxB, h⟩ := SvmPeel.bind_require_ok h; have ⟨hNB, hIxB⟩ := (Bool.and_eq_true _ _).mp hNIxB
   obtain ⟨receipt, h1, h⟩ := SvmPeel.bind_pureM_ok h; obtain ⟨owner, h2, h⟩ := SvmPeel.bind_pureM_ok h; obtain ⟨dex, h3, h⟩ := SvmPeel.bind_pureM_ok h
@@ -2320,21 +2595,25 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   let totSh := s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)
   let cd := s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)
   obtain ⟨s1c, hSp1cLo, hSp1cHi, hCp1c, hS1cOut, hSl1c, hCdOk, h⟩ :=
-    peel_cooldown (K := 840) (receipt := receipt) (cd := cd) (by omega) hSpHi h
+    peel_cooldown (K := 848) (receipt := receipt) (cd := cd) (by omega) hSpHi h
   replace h := SvmPeel.bind_loadU64_ok h
-  obtain ⟨s1, hSp1Lo, hSp1Hi, hCp1t, hS1tOut, hTimerOk, h⟩ :=
-    peel_timer (K := 800) (receipt := receipt) (burn := burnShares) (by omega) hSp1cHi h
+  rcases (do_bind_ok_iff ..).mp h with ⟨capLimit, s1, hCapEx, h⟩
+  have ⟨hSp1Lo, hSp1Hi, hCp1t, hS1tOut, _, hCapNoDelay, hCapOk⟩ :=
+    exitCapLimit_spec (K := 800) (rData := AccountView.dataPtr receipt) (by omega) hSp1cHi hCapEx
   have hCp1 : s1.cpiHandler = s.cpiHandler := hCp1t.trans hCp1c
   have hS1Out : memEqOutside s1.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) :=
     memEqOutside_trans hS1tOut hS1cOut
-  obtain ⟨ins, hInsLive, h⟩ := peel_live_cash (mkt := mkt) (percProg := percProg) hS1Out h
-  rcases (do_bind_ok_iff ..).mp h with ⟨payout, s2, hMD, h⟩
+  obtain ⟨ins, hInsLive, h⟩ :=
+    peel_live_cash (mkt := mkt) (percProg := percProg) (off := poolCashOff k) hOffFit hS1Out h
+  rcases (do_bind_ok_iff ..).mp h with ⟨livePayout, s2, hMD, h⟩
   have hSpRoom1 : MathSpecs.StackRoom s1 8 := ⟨by omega, hSp1Hi⟩
-  have ⟨hTotPos, hPayEq, _, _, hStep2, hS2Out, _, _⟩ := MathSpecs.mulDiv64_full_spec _ _ _ payout s1 s2 hSpRoom1 hMD
-  have hMeta2 := MathSpecs.mulDiv64_preservesMeta burnShares ins totSh s1 payout s2 hMD
+  have ⟨hTotPos, hLiveEq, _, _, hStep2, hS2Out, _, _⟩ :=
+    MathSpecs.mulDiv64_full_spec _ _ _ livePayout s1 s2 hSpRoom1 hMD
+  have hMeta2 := MathSpecs.mulDiv64_preservesMeta burnShares ins totSh s1 livePayout s2 hMD
   svm_peel_all h
-  obtain ⟨sPre, hSpPreEq, hCpPreEq, hPreFrame, h⟩ :=
-    peel_timer_commit (rData := AccountView.dataPtr receipt) (burn := burnShares) h
+  rcases (do_bind_ok_iff ..).mp h with ⟨⟨⟩, sPre, hCommit, h⟩
+  obtain ⟨hSpPreEq, hCpPreEq, hPreFrame⟩ := commitExitQueue_spec hCommit
+  generalize hPayDef : (if livePayout ≤ capLimit then livePayout else capLimit) = payout at h
   have hBurnPos := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hBurnPosB)
   have hCurLeTot := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hCurLeTotB)
   have hBurnLeCur := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hBurnLeCurB)
@@ -2342,13 +2621,32 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
     UInt64.le_iff_toNat_le.mp (of_decide_eq_true hNB), UInt64.le_iff_toNat_le.mp (of_decide_eq_true hIxB),
     h1, h2, h3, h4, h5, h6, h7, h8, h9, hOwnSig, hPoolOwn, hPoolMag, hPP, hMk, hRecOwn, beq_iff_eq.mp hRecMagB,
     hRecPool, hRecUser, fun hMktOwn hMktLen hMktMag hLayout hCore => ?_⟩
-  have hInsEq : ins = s.readU64 (AccountView.dataPtr mkt + MktOff.insurance) :=
+  have hInsEq : ins = s.readU64 (AccountView.dataPtr mkt + poolCashOff k) :=
     hInsLive hLayout.mktMem hLayout.percMem hMktOwn hMktLen hMktMag
   subst hInsEq
-  have hPayNat : payout.toNat = mulDivNat burnShares.toNat (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat totSh.toNat := by
-    rw [hPayEq, MathSpecs.floorMulDiv]; rfl
-  have hPayLe : payout.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat := by
-    rw [hPayEq, MathSpecs.floorMulDiv]; exact SharePool.redemptionOf_le_nav _ _ _ hTotPos (Nat.le_trans hBurnLeCur hCurLeTot)
+  have hLiveNat : livePayout.toNat = mulDivNat burnShares.toNat
+      (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat totSh.toNat := by
+    rw [hLiveEq, MathSpecs.floorMulDiv]; rfl
+  have hLiveLe : livePayout.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat := by
+    rw [hLiveEq, MathSpecs.floorMulDiv]
+    exact SharePool.redemptionOf_le_nav _ _ _ hTotPos (Nat.le_trans hBurnLeCur hCurLeTot)
+  have hPayCases : (livePayout ≤ capLimit ∧ payout = livePayout) ∨ (¬ livePayout ≤ capLimit ∧ payout = capLimit) := by
+    by_cases hc : livePayout ≤ capLimit
+    · exact Or.inl ⟨hc, by rw [← hPayDef]; simp [hc]⟩
+    · exact Or.inr ⟨hc, by rw [← hPayDef]; simp [hc]⟩
+  have hPayLeLive : payout.toNat ≤ livePayout.toNat := by
+    rcases hPayCases with ⟨_, h⟩ | ⟨hc, h⟩
+    · rw [h]; exact Nat.le_refl _
+    · rw [h]; exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (Std.not_le.mp hc))
+  have hPayLeCap : payout.toNat ≤ capLimit.toNat := by
+    rcases hPayCases with ⟨hc, h⟩ | ⟨_, h⟩
+    · rw [h]; exact UInt64.le_iff_toNat_le.mp hc
+    · rw [h]; exact Nat.le_refl _
+  have hPayNat : payout.toNat ≤ mulDivNat burnShares.toNat
+      (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat totSh.toNat :=
+    hLiveNat ▸ hPayLeLive
+  have hPayLe : payout.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat :=
+    Nat.le_trans hPayLeLive hLiveLe
   have hRecDatMem : inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat :=
     inAccMem_sub hLayout.recMem (off := 88) (w := InsRecOff.size.toNat) (by decide)
   have hPoolDatMem : inAccMem (AccountView.dataPtr pool) InsPoolOff.size.toNat :=
@@ -2362,15 +2660,11 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   have hInRecShSub : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.shares) 8 x →
       inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
     inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
-  have hInRecPend : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) 8 x →
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
+  have hInRecWin : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) 40 x →
       inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
-    inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl;
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
-  have hInRecUnl : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) 8 x →
-      inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
-    inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.withdrawUnlockSlot.toNat = 96 := rfl;
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
+    inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
   -- Every receipt-side write lies in the receipt span, so frames are stated for the whole span.
   have hInRecSh : ∀ x, inSpan (AccountView.dataPtr receipt) InsRecOff.size x →
       inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun _ hin => hin
@@ -2378,11 +2672,21 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
       inSpan (AccountView.dataPtr pool) InsPoolOff.size x := fun x hin =>
     inSpan_sub_offset (by have := hPoolDatMem.2; have : InsPoolOff.totalShares.toNat = 16 := rfl;
                           have : InsPoolOff.size.toNat = 160 := rfl; omega) (by decide) hin
-  let sPre0 := (s2.writeU64 (AccountView.dataPtr receipt + InsRecOff.shares) (curSh - burnShares)).writeU64
+  have hRecMinMem : inAccMem (AccountView.dataPtr receipt + InsRecOff.minShares) 8 :=
+    inAccMem_sub hRecDatMem (off := InsRecOff.minShares) (w := 8) (by decide)
+  have hInRecMin : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.minShares) 8 x →
+      inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
+    inSpan_sub_offset (by have := hRecDatMem.2; have : InsRecOff.minShares.toNat = 128 := rfl;
+                          have : InsRecOff.size.toNat = 136 := rfl; omega) (by decide) hin
+  let sA := s2.writeU64 (AccountView.dataPtr receipt + InsRecOff.shares) (curSh - burnShares)
+  let sPre0 := (sA.writeU64 (AccountView.dataPtr receipt + InsRecOff.minShares)
+    (if curSh - burnShares == 0 then 0 else
+      if sA.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) ≤ curSh - burnShares then
+        sA.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares) else curSh - burnShares)).writeU64
     (AccountView.dataPtr pool + InsPoolOff.totalShares) (totSh - burnShares)
   have hPreFrame' : ∀ x : UInt64, ¬ inSpan (AccountView.dataPtr receipt) InsRecOff.size x →
       sPre.mem x = sPre0.mem x :=
-    fun x hx => hPreFrame hRecDatMem x (fun hin => hx (hInRecPend x hin)) (fun hin => hx (hInRecUnl x hin))
+    fun x hx => hPreFrame hRecDatMem x (fun hin => hx (hInRecWin x hin))
   have hSpPre : sPre.stackSp = s2.stackSp := hSpPreEq
   have hCpPre : sPre.cpiHandler = s2.cpiHandler := hCpPreEq
   have hSPreOut : ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat →
@@ -2392,11 +2696,12 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
     rw [hPreFrame' x hNotR]
     dsimp only [sPre0]
     rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hPoolTotMem.2) hNotP,
+        mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecMinMem.2) (fun hin => hNotR (hInRecMin x hin)),
         mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecShMem.2) (fun hin => hNotR (hInRecShSub x hin)),
         hS2Out x (by omega), hS1Out x (by omega)]
-  have hRecOff : ∀ k : UInt64, k.toNat + 8 ≤ 104 →
+  have hRecOff : ∀ k : UInt64, k.toNat + 8 ≤ 128 →
       (AccountView.dataPtr receipt + k).toNat = (AccountView.dataPtr receipt).toNat + k.toNat := fun k hk =>
-    u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.size.toNat = 104 := rfl; omega)
+    u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.size.toNat = 136 := rfl; omega)
   have hSPrePool : sPre.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) = totSh - burnShares := by
     rw [readU64_eq_of_memEqRange (s2 := sPre0) (Nat.le_of_lt hPoolTotMem.2)
       (fun x hx => hPreFrame' x
@@ -2405,26 +2710,31 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   have hSPreRec : sPre.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) = curSh - burnShares := by
     have hRec0 : sPre0.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) = curSh - burnShares := by
       dsimp only [sPre0]
-      rw [readU64_eq_of_memEqRange
-          (s2 := s2.writeU64 (AccountView.dataPtr receipt + InsRecOff.shares) (curSh - burnShares))
-          (Nat.le_of_lt hRecShMem.2) (fun x hx => mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hPoolTotMem.2)
-            (fun hin => not_inSpan_of_spansDisjoint hLayout.poolRecDisj (hInPoolTot x hin) (hInRecShSub x hx))),
+      have hMinDisjSh : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.minShares) 8
+          (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
+        unfold spansDisjoint
+        rw [u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.minShares.toNat = 128 := rfl;
+                                     have : InsRecOff.size.toNat = 136 := rfl; omega),
+            u64_add_toNat_noWrap (by have := hRecDatMem.2; have : InsRecOff.shares.toNat = 8 := rfl;
+                                     have : InsRecOff.size.toNat = 136 := rfl; omega)]
+        right; have : InsRecOff.minShares.toNat = 128 := rfl; have : (8 : UInt64).toNat = 8 := rfl
+        have : InsRecOff.shares.toNat = 8 := rfl; omega
+      rw [readU64_eq_of_memEqRange (s2 := sA) (Nat.le_of_lt hRecShMem.2) (fun x hx => by
+            rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hPoolTotMem.2)
+              (fun hin => not_inSpan_of_spansDisjoint hLayout.poolRecDisj (hInPoolTot x hin) (hInRecShSub x hx)),
+              mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hRecMinMem.2)
+                (not_inSpan_of_spansDisjoint hMinDisjSh hx)]),
           SvmState.readU64_writeU64_same]
     rw [readU64_eq_of_memEqRange (s2 := sPre0) (Nat.le_of_lt hRecShMem.2) (fun x hx => hPreFrame hRecDatMem x
       (fun hin => by
         unfold inSpan at hx hin
         rw [hRecOff _ (by decide)] at hx hin
         have : InsRecOff.shares.toNat = 8 := rfl; have : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl
-        have : (8 : UInt64).toNat = 8 := rfl; omega)
-      (fun hin => by
-        unfold inSpan at hx hin
-        rw [hRecOff _ (by decide)] at hx hin
-        have : InsRecOff.shares.toNat = 8 := rfl; have : InsRecOff.withdrawUnlockSlot.toNat = 96 := rfl
-        have : (8 : UInt64).toNat = 8 := rfl; omega))]
+        have : (8 : UInt64).toNat = 8 := rfl; have : (40 : UInt64).toNat = 40 := rfl; omega))]
     exact hRec0
   have hPostBranch :
-      (s'.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat =
-        (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat - payout.toNat ∧
+      (s'.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat =
+        (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat - payout.toNat ∧
       (s'.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat =
         (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat ∧
       (s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat = totSh.toNat - burnShares.toNat ∧
@@ -2433,12 +2743,12 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
       (0 < payout.toNat →
         ∃ (sCpi : SvmState) (inv : CpiInvocation),
           isProgInv (accKey s percProg) sCpi.mem inv ∧
-          inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = IxOp.withdrawInsurance ∧
+          inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = poolWithdrawOp k ∧
           memReadU64 sCpi.mem (inv.dataPtr + 1) = payout ∧
           inv.seedsLen = 1 ∧
           decodeSignerSeedGroup sCpi.mem (memReadU64 sCpi.mem inv.seedsPtr)
             (memReadU64 sCpi.mem (inv.seedsPtr + 8)).toNat =
-            some (u64ToLeBytes TAG_INS_POOL ++ pubkeyToBytes (accKey s mkt) ++
+            some (u64ToLeBytes (poolTag k) ++ pubkeyToBytes (accKey s mkt) ++
               u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)) ++
               (if s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) = 0 then []
                else u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots))) ++
@@ -2619,9 +2929,10 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
         exact hSAccsOut x (by unfold inSpan at hx; have := hM.1; omega)
           (fun hin => not_inSpan_of_spansDisjoint hLayout.recMktDisj hInMkt (hInRecSh x hin))
           (fun hin => not_inSpan_of_spansDisjoint hLayout.poolMktDisj hInMkt (hInPoolTot x hin))
-      have hInsAccs : sAccs.readU64 (AccountView.dataPtr mkt + MktOff.insurance) = s.readU64 (AccountView.dataPtr mkt + MktOff.insurance) :=
-        readU64_eq_of_memEqRange (Nat.le_of_lt (inAccMem_sub hMktDatMem (off := MktOff.insurance) (w := 8) (by decide)).2)
-          (hMktFieldAccs MktOff.insurance 8 (by decide))
+      have hInsAccs : sAccs.readU64 (AccountView.dataPtr mkt + poolCashOff k) =
+          s.readU64 (AccountView.dataPtr mkt + poolCashOff k) :=
+        readU64_eq_of_memEqRange (Nat.le_of_lt (inAccMem_sub hMktDatMem (off := poolCashOff k) (w := 8) hOffFit).2)
+          (hMktFieldAccs (poolCashOff k) 8 hOffFit)
       have hFrAccs : sAccs.readU64 (AccountView.dataPtr mkt + MktOff.insFronted) = s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted) :=
         readU64_eq_of_memEqRange (Nat.le_of_lt (inAccMem_sub hMktDatMem (off := MktOff.insFronted) (w := 8) (by decide)).2)
           (hMktFieldAccs MktOff.insFronted 8 (by decide))
@@ -2636,7 +2947,7 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
       have hCpAccs' : sAccs.cpiHandler = s.cpiHandler := by
         rw [hCpAccs, hCpPre]; exact hMeta2.2.2.2.2.2.2.2.trans hCp1
       have ⟨_, hPostIns, hPostFr, hPostSt, hPostPool, hPostRec, hCpiWit⟩ :=
-        cpiWithdrawInsurance_ok (by have := hStep2.1; omega) (by have := hStep2.2; omega)
+        cpiWithdrawInsurance_ok (poolCashOff_cases k) (by have := hStep2.1; omega) (by have := hStep2.2; omega)
           hA0 hA1 hA2 hA3 hA4 hA5 hA6 hMktWrtAccs (by rw [hMktOwnAccs, hPercKeyAccs]; exact hMktOwn)
           (by rw [hDlPres6 mkt (by simp)]; exact hMktLen) hCdMem hDelMem hLayoutAccs
           (by rw [hPercKeyAccs, hCpAccs']; exact hCore) hCpi
@@ -2670,9 +2981,10 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
         exact hSPreOut x (by unfold inSpan at hx; have := hM.1; omega)
           (fun hin => not_inSpan_of_spansDisjoint hLayout.recMktDisj hInMkt (hInRecSh x hin))
           (fun hin => not_inSpan_of_spansDisjoint hLayout.poolMktDisj hInMkt (hInPoolTot x hin))
-      have hInsPre : sPre.readU64 (AccountView.dataPtr mkt + MktOff.insurance) = s.readU64 (AccountView.dataPtr mkt + MktOff.insurance) :=
-        readU64_eq_of_memEqRange (Nat.le_of_lt (inAccMem_sub hMktDatMem (off := MktOff.insurance) (w := 8) (by decide)).2)
-          (hMktFieldPre MktOff.insurance 8 (by decide))
+      have hInsPre : sPre.readU64 (AccountView.dataPtr mkt + poolCashOff k) =
+          s.readU64 (AccountView.dataPtr mkt + poolCashOff k) :=
+        readU64_eq_of_memEqRange (Nat.le_of_lt (inAccMem_sub hMktDatMem (off := poolCashOff k) (w := 8) hOffFit).2)
+          (hMktFieldPre (poolCashOff k) 8 hOffFit)
       have hFrPre : sPre.readU64 (AccountView.dataPtr mkt + MktOff.insFronted) = s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted) :=
         readU64_eq_of_memEqRange (Nat.le_of_lt (inAccMem_sub hMktDatMem (off := MktOff.insFronted) (w := 8) (by decide)).2)
           (hMktFieldPre MktOff.insFronted 8 (by decide))
@@ -2686,23 +2998,122 @@ theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
         by rw [hReadEqLog, hSPreRec, u64_sub_toNat_noWrap hBurnLeCur],
         fun hPos => by omega⟩
   obtain ⟨hI'Eq, hF'Eq, hS'Eq, hSt'Eq, hRec'Eq, hCpiWit⟩ := hPostBranch
-  refine ⟨payout, hBurnPos, hBurnLeCur, hCurLeTot, hTotPos, hCdOk hLayout.recMem, hPayNat, hPayLe,
+  have hDelMem0 : inAccMem (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) 8 :=
+    inAccMem_sub hPoolDatMem (off := InsPoolOff.withdrawDelaySlots) (w := 8) (by decide)
+  have hDelS : s1c.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) =
+      s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) := stack_frame_readU64 hDelMem0 hS1cOut
+  have hPendEq : s1c.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) =
+      s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) :=
+    stack_frame_readU64 (inAccMem_sub hRecDatMem (off := InsRecOff.pendingWithdrawShares) (w := 8) (by decide)) hS1cOut
+  have hXEq : s1c.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) =
+      s.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) :=
+    stack_frame_readU64 (inAccMem_sub hRecDatMem (off := InsRecOff.exitCapPayout) (w := 8) (by decide)) hS1cOut
+  have hDelPos : 0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat →
+      payout.toNat ≤ mulDivNat burnShares.toNat
+        (s.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat
+        (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat := fun hPos => by
+    have ⟨_, _, _, hCapV⟩ := hCapOk hRecDatMem (by rw [hDelS]; exact hPos)
+    rw [hPendEq, hXEq] at hCapV
+    have := hPayLeCap; rw [hCapV] at this; exact this
+  have hDelZero : (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat = 0 →
+      payout.toNat = mulDivNat burnShares.toNat
+        (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat totSh.toNat := fun hZ => by
+    have hd0 : s1c.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) = 0 := by
+      rw [hDelS]; exact UInt64.toNat_inj.mp (by rw [hZ]; rfl)
+    have hCapMax := hCapNoDelay hd0
+    have hcl : livePayout ≤ capLimit := by
+      rw [hCapMax]; exact UInt64.le_iff_toNat_le.mpr (by
+        have := livePayout.toNat_lt; have : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl; omega)
+    have : payout = livePayout := by rw [← hPayDef]; simp [hcl]
+    rw [this]; exact hLiveNat
+  refine ⟨payout, hBurnPos, hBurnLeCur, hCurLeTot, hTotPos, hCdOk hLayout.recMem,
+    ⟨hPayNat, hDelZero, hDelPos⟩, hPayLe,
     hI'Eq, hF'Eq, hS'Eq, by rw [hSt'Eq], hRec'Eq, hCpiWit, fun hBurnLt => ?_⟩
-  have ⟨_, hCash, hComb, _⟩ := withdraw_cash_only_preserves_both
-    (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat
+  have hPayCapped : payout.toNat ≤ (burnShares.toNat * (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat) /
+      totSh.toNat := hPayNat
+  have ⟨_, hCash, hComb⟩ := withdraw_capped_preserves_both
+    (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat
     (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
-    totSh.toNat burnShares.toNat hTotPos (Nat.le_of_lt hBurnLt)
+    totSh.toNat burnShares.toNat payout.toNat hTotPos (Nat.le_of_lt hBurnLt) hPayCapped
   refine ⟨fun maxFrontBps => ?_, ?_, ?_⟩
-  · rw [hI'Eq, hF'Eq, hS'Eq, hSt'Eq, hPayNat]; unfold mulDivNat
-    exact InsPoolStep.withdraw _ _ _ _ _ hBurnLt
-  · rw [hI'Eq, hS'Eq, hPayNat]; unfold mulDivNat; exact hCash
-  · rw [hI'Eq, hF'Eq, hS'Eq, hPayNat]; unfold mulDivNat; exact hComb
+  · rw [hI'Eq, hF'Eq, hS'Eq, hSt'Eq]
+    exact InsPoolStep.withdraw _ _ _ _ _ _ hBurnLt hPayCapped
+  · rw [hI'Eq, hS'Eq]; exact hCash
+  · rw [hI'Eq, hF'Eq, hS'Eq]; exact hComb
+
+/-- The withdraw handler enforces the cooldown, burns exact shares, and pays cash only.
+A positive payout uses the pool PDA. -/
+theorem compiled_insWithdraw_refines_insPoolStep {input : Ptr} {s s' : SvmState}
+    (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
+    ∃ (n : UInt64) (pool receipt owner dex mkt destTok mint vaultPda tokProg percProg : AccountView)
+      (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ 10 ≤ n.toNat ∧ 9 ≤ ix.len.toNat ∧
+      AccountView.nextCursor pool s = .ok receipt s ∧ AccountView.nextCursor receipt s = .ok owner s ∧
+      AccountView.nextCursor owner s = .ok dex s ∧ AccountView.nextCursor dex s = .ok mkt s ∧
+      AccountView.nextCursor mkt s = .ok destTok s ∧ AccountView.nextCursor destTok s = .ok mint s ∧
+      AccountView.nextCursor mint s = .ok vaultPda s ∧ AccountView.nextCursor vaultPda s = .ok tokProg s ∧
+      AccountView.nextCursor tokProg s = .ok percProg s ∧
+      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      accOwner s pool = readPubkey s progId ∧
+      s.readU32 (AccountView.dataPtr pool + InsPoolOff.magic) = MAGIC_INS_POOL ∧
+      accKey s percProg = readPubkey s (AccountView.dataPtr pool + InsPoolOff.percolatorProg) ∧
+      accKey s mkt = readPubkey s (AccountView.dataPtr pool + InsPoolOff.market) ∧
+      accOwner s receipt = readPubkey s progId ∧
+      s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = MAGIC_INS_RECPT ∧
+      readPubkey s (AccountView.dataPtr receipt + InsRecOff.pool) = accKey s pool ∧
+      readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
+      (accOwner s mkt = accKey s percProg →
+       MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat →
+       s.readU32 (AccountView.dataPtr mkt + MktOff.magic) = MAGIC_MARKET →
+       InsWithdrawLayoutOk s pool receipt owner dex mkt destTok mint vaultPda tokProg percProg →
+       CoreInsWithdrawCpiContract (accKey s percProg) s.cpiHandler →
+       ∃ payout : UInt64,
+       let burn := (s.readU64 (ix.ptr + 1)).toNat
+       let rSh  := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat
+       let cd   := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)).toNat
+       let dly  := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat
+       let xCap := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat
+       let pend := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat
+       let I    := (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat
+       let F    := (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
+       let S    := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
+       let res  := decide (s.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_RESOLVED)
+       let I'   := (s'.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat
+       let F'   := (s'.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
+       let S'   := (s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
+       let res' := decide (s'.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_RESOLVED)
+       0 < burn ∧ burn ≤ rSh ∧ rSh ≤ S ∧ 0 < S ∧
+       (0 < cd → (s.readU64 (AccountView.dataPtr receipt + InsRecOff.lastDepositSlot)).toNat + cd ≤ s.slot.toNat) ∧
+       (payout.toNat ≤ mulDivNat burn I S ∧ (dly = 0 → payout.toNat = mulDivNat burn I S) ∧
+        (0 < dly → payout.toNat ≤ mulDivNat burn xCap pend)) ∧ payout.toNat ≤ I ∧
+       I' = I - payout.toNat ∧ F' = F ∧ S' = S - burn ∧ res' = res ∧
+       (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat = rSh - burn ∧
+       (0 < payout.toNat →
+         ∃ (sCpi : SvmState) (inv : CpiInvocation),
+           isProgInv (accKey s percProg) sCpi.mem inv ∧
+           inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = IxOp.withdrawInsurance ∧
+           memReadU64 sCpi.mem (inv.dataPtr + 1) = payout ∧
+           inv.seedsLen = 1 ∧
+           decodeSignerSeedGroup sCpi.mem (memReadU64 sCpi.mem inv.seedsPtr)
+             (memReadU64 sCpi.mem (inv.seedsPtr + 8)).toNat =
+             some (u64ToLeBytes TAG_INS_POOL ++ pubkeyToBytes (accKey s mkt) ++
+               u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)) ++
+               (if s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) = 0 then []
+                else u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots))) ++
+               [s.readU8 (AccountView.dataPtr pool + InsPoolOff.bump)])) ∧
+       (burn < S →
+         (∀ maxFrontBps : Nat, InsPoolStep maxFrontBps (I, F, S, res) (I', F', S', res')) ∧
+         I * S' ≤ I' * S ∧ (I + F) * S' ≤ (I' + F') * S)) := by
+  have hG := compiled_insWithdraw_refines_gen hSpLo hSpHi hK h
+  rw [poolCashOff_zero, poolWithdrawOp_zero, poolTag_zero] at hG
+  exact hG
 
 /-- With `withdrawDelaySlots > 0`, every successful compiled withdrawal burns at most a matured queued
 request: `0 < burn ≤ pendingWithdrawShares` and `withdrawUnlockSlot ≤ current slot`. -/
-theorem compiled_withdraw_timer_gate {input : Ptr} {s s' : SvmState}
-    (hSpLo : 880 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : InsuranceModule.handleWithdraw input s = .ok () s') :
+theorem compiled_withdraw_timer_gate {input : Ptr} {k : UInt8} {s s' : SvmState}
+    (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok k s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
     ∃ (n : UInt64) (pool receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, pool, ix, progId) s ∧
       AccountView.nextCursor pool s = .ok receipt s ∧ AccountView.nextCursor receipt s = .ok owner s ∧
@@ -2713,7 +3124,8 @@ theorem compiled_withdraw_timer_gate {input : Ptr} {s s' : SvmState}
         (s.readU64 (ix.ptr + 1)).toNat ≤
           (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat ∧
         (s.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat) := by
-  unfold InsuranceModule.handleWithdraw at h
+  replace h := handleWithdraw_of_kind hK h
+  unfold InsuranceModule.handleWithdrawK at h
   obtain ⟨n, pool, ix, progId, h0, h⟩ := peel_parseIx h
   have ⟨hNIxB, h⟩ := SvmPeel.bind_require_ok h
   obtain ⟨receipt, h1, h⟩ := SvmPeel.bind_pureM_ok h; obtain ⟨owner, h2, h⟩ := SvmPeel.bind_pureM_ok h
@@ -2736,10 +3148,11 @@ theorem compiled_withdraw_timer_gate {input : Ptr} {s s' : SvmState}
   have ⟨_, h⟩ := SvmPeel.bind_require_ok h; have ⟨_, h⟩ := SvmPeel.bind_require_ok h
   have ⟨_, h⟩ := SvmPeel.bind_require_ok h; replace h := SvmPeel.bind_loadU64_ok h
   obtain ⟨s1c, _, hSp1cHi, _, hS1cOut, hSl1c, _, h⟩ :=
-    peel_cooldown (K := 840) (receipt := receipt) (by omega) hSpHi h
+    peel_cooldown (K := 848) (receipt := receipt) (by omega) hSpHi h
   replace h := SvmPeel.bind_loadU64_ok h
-  obtain ⟨s1, _, _, _, hS1tOut, hTimerOk, _⟩ :=
-    peel_timer (K := 800) (receipt := receipt) (burn := s.readU64 (ix.ptr + 1)) (by omega) hSp1cHi h
+  rcases (do_bind_ok_iff ..).mp h with ⟨capLimit, s1, hCapEx, _⟩
+  have ⟨_, _, _, _, _, _, hTimerOk⟩ :=
+    exitCapLimit_spec (K := 800) (rData := AccountView.dataPtr receipt) (by omega) hSp1cHi hCapEx
   refine ⟨n, pool, receipt, owner, ix, progId, h0, h1, h2, hOwnSig, fun hPoolM hRecM hDelPos => ?_⟩
   have hRecD : inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat :=
     inAccMem_sub hRecM (off := 88) (w := InsRecOff.size.toNat) (by decide)
@@ -2756,37 +3169,168 @@ theorem compiled_withdraw_timer_gate {input : Ptr} {s s' : SvmState}
       s.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) :=
     stack_frame_readU64 (inAccMem_sub hRecD (off := InsRecOff.withdrawUnlockSlot) (w := 8) (by decide)) hS1cOut
   rw [← hDelEq] at hDelPos
-  have ⟨_, hLe, hSlot⟩ := hTimerOk hRecD hDelPos
+  have ⟨_, hLe, hSlot, _⟩ := hTimerOk hRecD hDelPos
   rw [hRecC, hUnlC, hSl1c] at *
   exact ⟨UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hBurnPosB), hLe, hSlot⟩
 
-/-- `RequestWithdraw` verifies the owner signature, takes `0 < req ≤ shares` with no request pending, records
-`unlock = slot + delay`, and leaves `pool.totalShares` and `receipt.shares` untouched (shares stay at risk). -/
+theorem poolCashOff_one : poolCashOff 1 = MktOff.buffer := by simp [poolCashOff]
+theorem poolWithdrawOp_one : poolWithdrawOp 1 = IxOp.withdrawBuffer := by simp [poolWithdrawOp]
+theorem poolTag_one : poolTag 1 = TAG_BUF_POOL := by simp [poolTag]
+
+/-- **Buffer pool withdraw** (`poolKind = 1`): the same compiled `handleWithdraw` runs the same queued-withdraw
+timer and `exitCapPayout` cap against `mkt.buffer`, pays `payout ≤ mkt.buffer` and, for `payout > 0`, PDA-signs
+Core `IxOp.withdrawBuffer` (Op 25) with seeds `["buf_pool", mkt, cooldown, (delay if ≠ 0), bump]`; the `"buf_pool"`
+tag is disjoint from `"ins_pool"`. -/
+theorem compiled_buffer_pool_withdraw_cpi_op25 {input : Ptr} {s s' : SvmState}
+    (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok 1 s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
+    (
+      ∃ (n : UInt64) (pool receipt owner dex mkt destTok mint vaultPda tokProg percProg : AccountView)
+        (ix : LeanSVM.ByteSlice) (progId : Ptr),
+        parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ 10 ≤ n.toNat ∧ 9 ≤ ix.len.toNat ∧
+        AccountView.nextCursor pool s = .ok receipt s ∧ AccountView.nextCursor receipt s = .ok owner s ∧
+        AccountView.nextCursor owner s = .ok dex s ∧ AccountView.nextCursor dex s = .ok mkt s ∧
+        AccountView.nextCursor mkt s = .ok destTok s ∧ AccountView.nextCursor destTok s = .ok mint s ∧
+        AccountView.nextCursor mint s = .ok vaultPda s ∧ AccountView.nextCursor vaultPda s = .ok tokProg s ∧
+        AccountView.nextCursor tokProg s = .ok percProg s ∧
+        s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+        accOwner s pool = readPubkey s progId ∧
+        s.readU32 (AccountView.dataPtr pool + InsPoolOff.magic) = MAGIC_INS_POOL ∧
+        accKey s percProg = readPubkey s (AccountView.dataPtr pool + InsPoolOff.percolatorProg) ∧
+        accKey s mkt = readPubkey s (AccountView.dataPtr pool + InsPoolOff.market) ∧
+        accOwner s receipt = readPubkey s progId ∧
+        s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = MAGIC_INS_RECPT ∧
+        readPubkey s (AccountView.dataPtr receipt + InsRecOff.pool) = accKey s pool ∧
+        readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
+        (accOwner s mkt = accKey s percProg →
+         MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat →
+         s.readU32 (AccountView.dataPtr mkt + MktOff.magic) = MAGIC_MARKET →
+         InsWithdrawLayoutOk s pool receipt owner dex mkt destTok mint vaultPda tokProg percProg →
+         CoreWithdrawCpiContract (accKey s percProg) s.cpiHandler (IxOp.withdrawBuffer) MktOff.buffer →
+         ∃ payout : UInt64,
+         let burn := (s.readU64 (ix.ptr + 1)).toNat
+         let rSh  := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat
+         let cd   := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)).toNat
+         let dly  := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat
+         let xCap := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat
+         let pend := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat
+         let I    := (s.readU64 (AccountView.dataPtr mkt + MktOff.buffer)).toNat
+         let F    := (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
+         let S    := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
+         let res  := decide (s.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_RESOLVED)
+         let I'   := (s'.readU64 (AccountView.dataPtr mkt + MktOff.buffer)).toNat
+         let F'   := (s'.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat
+         let S'   := (s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
+         let res' := decide (s'.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_RESOLVED)
+         0 < burn ∧ burn ≤ rSh ∧ rSh ≤ S ∧ 0 < S ∧
+         (0 < cd → (s.readU64 (AccountView.dataPtr receipt + InsRecOff.lastDepositSlot)).toNat + cd ≤ s.slot.toNat) ∧
+         (payout.toNat ≤ mulDivNat burn I S ∧ (dly = 0 → payout.toNat = mulDivNat burn I S) ∧
+          (0 < dly → payout.toNat ≤ mulDivNat burn xCap pend)) ∧ payout.toNat ≤ I ∧
+         I' = I - payout.toNat ∧ F' = F ∧ S' = S - burn ∧ res' = res ∧
+         (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat = rSh - burn ∧
+         (0 < payout.toNat →
+           ∃ (sCpi : SvmState) (inv : CpiInvocation),
+             isProgInv (accKey s percProg) sCpi.mem inv ∧
+             inv.dataLen = 9 ∧ sCpi.mem inv.dataPtr = IxOp.withdrawBuffer ∧
+             memReadU64 sCpi.mem (inv.dataPtr + 1) = payout ∧
+             inv.seedsLen = 1 ∧
+             decodeSignerSeedGroup sCpi.mem (memReadU64 sCpi.mem inv.seedsPtr)
+               (memReadU64 sCpi.mem (inv.seedsPtr + 8)).toNat =
+               some (u64ToLeBytes TAG_BUF_POOL ++ pubkeyToBytes (accKey s mkt) ++
+                 u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)) ++
+                 (if s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) = 0 then []
+                  else u64ToLeBytes (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots))) ++
+                 [s.readU8 (AccountView.dataPtr pool + InsPoolOff.bump)])) ∧
+         (burn < S →
+           (∀ maxFrontBps : Nat, InsPoolStep maxFrontBps (I, F, S, res) (I', F', S', res')) ∧
+           I * S' ≤ I' * S ∧ (I + F) * S' ≤ (I' + F') * S))) ∧
+    TAG_BUF_POOL ≠ TAG_INS_POOL ∧
+    (
+      ∃ (n : UInt64) (pool receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
+        parseIxOnly input s = .ok (n, pool, ix, progId) s ∧
+        AccountView.nextCursor pool s = .ok receipt s ∧ AccountView.nextCursor receipt s = .ok owner s ∧
+        s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+        (inAccMem pool (88 + InsPoolOff.size.toNat) → inAccMem receipt (88 + InsRecOff.size.toNat) →
+          0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat →
+          0 < (s.readU64 (ix.ptr + 1)).toNat ∧
+          (s.readU64 (ix.ptr + 1)).toNat ≤
+            (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat ∧
+          (s.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat)) := by
+  have hG := compiled_insWithdraw_refines_gen hSpLo hSpHi hK h
+  rw [poolCashOff_one, poolWithdrawOp_one, poolTag_one] at hG
+  exact ⟨hG, by decide, compiled_withdraw_timer_gate hSpLo hSpHi hK h⟩
+
+/-- Live combined NAV `I + F` of the market at request time (`0` if the market is closed or foreign). -/
+private theorem peel_live_nav {s s' : SvmState} {mkt : AccountView} {pp : Ptr}
+    {f : UInt64 → SolanaM Unit}
+    (h : (do
+      let nav ←
+        if (← pubkeyEq (AccountView.ownerPtr mkt) pp) &&
+           (← AccountView.dataLen mkt) >= MktOff.size &&
+           (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
+          requestNav 0 (AccountView.dataPtr mkt)
+        else pure 0
+      f nav) s = .ok () s') :
+    ∃ nav : UInt64, (nav.toNat = 0 ∨ nav.toNat =
+      (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat +
+        (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat) ∧ f nav s = .ok () s' := by
+  rw [requestNav_zero] at h
+  obtain ⟨_, sa, hk, h⟩ := (do_bind_ok_iff (pubkeyEq (AccountView.ownerPtr mkt) pp) _ () s s').mp h
+  obtain ⟨rfl, hsa⟩ := (pubkeyEq_ok_iff ..).mp hk
+  subst sa
+  unfold AccountView.dataLen at h
+  replace h := SvmPeel.bind_rawLoadU64_ok h
+  replace h := SvmPeel.bind_loadU32_ok h
+  by_cases hLive : (decide (readPubkey s (AccountView.ownerPtr mkt) = readPubkey s pp) &&
+      decide (s.readU64 (mkt + ABI.accDataLenOffset) ≥ MktOff.size) &&
+      (s.readU32 (AccountView.dataPtr mkt + MktOff.magic) == MAGIC_MARKET)) = true
+  · simp only [hLive, ↓reduceIte, bind_assoc] at h
+    replace h := SvmPeel.bind_loadU64_ok h
+    replace h := SvmPeel.bind_loadU64_ok h
+    obtain ⟨nav, sr, hAdd, h⟩ := (do_bind_ok_iff ..).mp h
+    rcases MathSpecs.checkedAdd64_exact_spec _ _ _ _ _ hAdd with ⟨_, _, hNat, hS⟩
+    exact ⟨nav, Or.inr hNat, hS ▸ h⟩
+  · simp only [hLive, Bool.false_eq_true, ↓reduceIte] at h
+    exact ⟨0, Or.inl rfl, h⟩
+
+/-- `RequestWithdraw` verifies the owner signature, takes `0 < req ≤ shares` with no request pending, binds
+`mkt` to the pool, records `pending = req`, `requestSlot = slot`, `unlock = slot + delay` and the exit cap
+`floor(req * nav / totalShares)` for some `nav ≤ I + F`; shares stay at risk (`totalShares`/`shares` untouched). -/
 theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
-    (hSpLo : 40 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
-    ∃ (pool receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict3 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, ix, progId) s ∧
+    (hSpLo : 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
+    ∃ (pool receipt owner mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseStrict4 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, mkt, ix, progId) s ∧
       9 ≤ ix.len.toNat ∧ s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
       readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
       readPubkey s (AccountView.dataPtr receipt + InsRecOff.pool) = accKey s pool ∧
+      accKey s mkt = readPubkey s (AccountView.dataPtr pool + InsPoolOff.market) ∧
       0 < (s.readU64 (ix.ptr + 1)).toNat ∧
       (s.readU64 (ix.ptr + 1)).toNat ≤ (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat ∧
       s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = 0 ∧
+      0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat ∧
       (inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat →
        inAccMem (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 →
+       inAccMem (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) 8 →
        spansDisjoint (AccountView.dataPtr receipt) InsRecOff.size
          (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 →
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = s.readU64 (ix.ptr + 1) ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawRequestSlot) = s.slot ∧
        (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat =
          s.slot.toNat + (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat ∧
+       (∃ nav : UInt64, nav.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat +
+          (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat ∧
+         (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat =
+           MathSpecs.floorMulDiv (s.readU64 (ix.ptr + 1)).toNat nav.toNat
+             (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat) ∧
        s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) =
          s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) ∧
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
          s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) := by
-  unfold InsuranceModule.handleRequestWithdraw at h
-  rcases (do_bind_pure_ok_iff (PureM.parseStrict3 input PErr.aliasedAccounts) _ _ s s').mp h with
-    ⟨⟨pool, receipt, owner, ix, progId⟩, hP3, h⟩
+  replace h := handleRequestWithdraw_of_kind hK h
+  unfold InsuranceModule.handleRequestWithdrawK at h
+  rcases (do_bind_pure_ok_iff (PureM.parseStrict4 input PErr.aliasedAccounts) _ _ s s').mp h with
+    ⟨⟨pool, receipt, owner, mkt, ix, progId⟩, hP4, h⟩
   have ⟨hLenB, h⟩ := SvmPeel.bind_require_ok h
   have ⟨_, h⟩ := peel_writable h; have ⟨hOwnSig, h⟩ := peel_signer h
   have ⟨_, _, _, h⟩ := peel_checkInsPool h
@@ -2796,66 +3340,195 @@ theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
   have ⟨hRecPool, h⟩ := peel_keyEq h; have ⟨hRecUser, h⟩ := peel_keyEq h
   have ⟨hReqPosB, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU64_ok h)
   replace h := SvmPeel.bind_loadU64_ok h
+  have ⟨hDelPosB, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU64_ok h)
+  have ⟨hMk, h⟩ := peel_keyEq h
+  have ⟨hTotPosB, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU64_ok h)
   have ⟨hReqLeB, h⟩ := SvmPeel.bind_require_ok h
   have ⟨hPend0B, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU64_ok h)
-  replace h := SvmPeel.bind_loadU64_ok h
-  rcases (do_bind_ok_iff InsuranceModule.getClockSlot _ () s s').mp h with ⟨curSlot, sC, hClk, h⟩
-  have ⟨hSlotEq, _, hSpC, hClkOut, _⟩ := do_getSlot_ok hSpLo hSpHi (ins_getClockSlot_eq curSlot s sC hClk)
+  obtain ⟨nav, hNav, h⟩ := peel_live_nav h
+  rcases (do_bind_ok_iff ..).mp h with ⟨capPayout, s2, hMD, h⟩
+  have hRoom : MathSpecs.StackRoom s 8 := ⟨by omega, hSpHi⟩
+  have ⟨_, hCapEq, _, _, hStep2, hS2Out, _, hS2Slot⟩ :=
+    MathSpecs.mulDiv64_full_spec _ _ _ capPayout s s2 hRoom hMD
+  rcases (do_bind_ok_iff InsuranceModule.getClockSlot _ () s2 s').mp h with ⟨curSlot, sC, hClk, h⟩
+  have ⟨hSlotEq, _, hSpC, hClkOut, _⟩ :=
+    do_getSlot_ok (by have := hStep2.1; omega) (Nat.le_trans hStep2.2 hSpHi) (ins_getClockSlot_eq curSlot s2 sC hClk)
   subst hSlotEq
   rcases (do_bind_ok_iff ..).mp h with ⟨unlockSlot, sU, hAdd, h⟩
   rcases MathSpecs.checkedAdd64_exact_spec _ _ _ _ _ hAdd with ⟨_, _, hUnlNat, hEqU⟩; subst sU
-  replace h := SvmPeel.bind_storeU64_ok h
-  replace h := SvmPeel.bind_storeU64_ok h
+  iterate 4 replace h := SvmPeel.bind_storeU64_ok h
   have hLogMem := log64_mem_eq h
-  refine ⟨pool, receipt, owner, ix, progId, hP3, UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLenB), hOwnSig,
-    hRecUser, hRecPool, UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hReqPosB),
+  refine ⟨pool, receipt, owner, mkt, ix, progId, hP4, UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLenB), hOwnSig,
+    hRecUser, hRecPool, hMk, UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hReqPosB),
     UInt64.le_iff_toNat_le.mp (of_decide_eq_true hReqLeB), beq_iff_eq.mp hPend0B,
-    fun hRecD hPoolT hDisj => ?_⟩
-  have hPM := inAccMem_sub hRecD (off := InsRecOff.pendingWithdrawShares) (w := 8) (by decide)
-  have hUM := inAccMem_sub hRecD (off := InsRecOff.withdrawUnlockSlot) (w := 8) (by decide)
-  have hSM := inAccMem_sub hRecD (off := InsRecOff.shares) (w := 8) (by decide)
-  have hOff : ∀ k : UInt64, k.toNat + 8 ≤ 104 →
-      (AccountView.dataPtr receipt + k).toNat = (AccountView.dataPtr receipt).toNat + k.toNat := fun k hk =>
-    u64_add_toNat_noWrap (by have := hRecD.2; have : InsRecOff.size.toNat = 104 := rfl; omega)
-  have hReadLog : ∀ p, s'.readU64 p = ((sC.writeU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)
-      (s.readU64 (ix.ptr + 1))).writeU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)
-      unlockSlot).readU64 p := fun p => by
+    UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hDelPosB), fun hRecD hPoolT _hDelM hDisj => ?_⟩
+  have hSz : InsRecOff.size.toNat = 136 := rfl
+  have hLog : ∀ p, s'.readU64 p = ((((sC.writeU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)
+      (s.readU64 (ix.ptr + 1))).writeU64 (AccountView.dataPtr receipt + InsRecOff.withdrawRequestSlot) s2.slot).writeU64
+      (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) unlockSlot).writeU64
+      (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) capPayout).readU64 p := fun p => by
     rw [← memReadU64_eq_readU64, ← memReadU64_eq_readU64, hLogMem]
-  have hDisjPU : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) 8
-      (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) 8 := by
-    unfold spansDisjoint; rw [hOff _ (by decide), hOff _ (by decide)]
-    have : InsRecOff.withdrawUnlockSlot.toNat = 96 := rfl; have : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl
-    have : (8 : UInt64).toNat = 8 := rfl; omega
-  have hDisjSU : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) 8
-      (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
-    unfold spansDisjoint; rw [hOff _ (by decide), hOff _ (by decide)]
-    have : InsRecOff.withdrawUnlockSlot.toNat = 96 := rfl; have : InsRecOff.shares.toNat = 8 := rfl
-    have : (8 : UInt64).toNat = 8 := rfl; omega
-  have hDisjSP : spansDisjoint (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) 8
-      (AccountView.dataPtr receipt + InsRecOff.shares) 8 := by
-    unfold spansDisjoint; rw [hOff _ (by decide), hOff _ (by decide)]
-    have : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl; have : InsRecOff.shares.toNat = 8 := rfl
-    have : (8 : UInt64).toNat = 8 := rfl; omega
-  have hInPend : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) 8 x →
-      inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
-    inSpan_sub_offset (by have := hRecD.2; have : InsRecOff.pendingWithdrawShares.toNat = 88 := rfl
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
-  have hInUnl : ∀ x, inSpan (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) 8 x →
-      inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hin =>
-    inSpan_sub_offset (by have := hRecD.2; have : InsRecOff.withdrawUnlockSlot.toNat = 96 := rfl
-                          have : InsRecOff.size.toNat = 104 := rfl; omega) (by decide) hin
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [hReadLog, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hUM.2) (Nat.le_of_lt hPM.2) hDisjPU]
+  have hM : ∀ k : UInt64, k.toNat + 8 ≤ 136 → inAccMem (AccountView.dataPtr receipt + k) 8 := fun k hk =>
+    inAccMem_sub hRecD (off := k) (w := 8) hk
+  have hIn : ∀ (k : UInt64) (w : UInt64), k.toNat + w.toNat ≤ 136 → ∀ x,
+      inSpan (AccountView.dataPtr receipt + k) w x → inSpan (AccountView.dataPtr receipt) InsRecOff.size x :=
+    fun k w hk x hin => inSpan_sub_offset (by have := hRecD.2; omega) hk hin
+  have hSlot2 : s2.slot = s.slot := hS2Slot
+  have sk : ∀ (a b : UInt64) (st : SvmState) (v : UInt64), a.toNat + 8 ≤ 136 → b.toNat + 8 ≤ 136 →
+      (a.toNat + 8 ≤ b.toNat ∨ b.toNat + 8 ≤ a.toNat) →
+      (st.writeU64 (AccountView.dataPtr receipt + a) v).readU64 (AccountView.dataPtr receipt + b) =
+        st.readU64 (AccountView.dataPtr receipt + b) := fun a b st v ha hb hd =>
+    rec_write_skip st v hRecD ha hb hd
+  have hNotR : ∀ x, inSpan (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 x →
+      ¬ inSpan (AccountView.dataPtr receipt) InsRecOff.size x := fun x hx =>
+    not_inSpan_of_spansDisjoint hDisj hx
+  have hWOut : ∀ (k : UInt64) (st : SvmState) (v : UInt64) (x : UInt64), k.toNat + 8 ≤ 136 →
+      ¬ inSpan (AccountView.dataPtr receipt) InsRecOff.size x →
+      (st.writeU64 (AccountView.dataPtr receipt + k) v).mem x = st.mem x := fun k st v x hk hx =>
+    mem_writeU64_outside_span st _ x v (Nat.le_of_lt (hM k hk).2) (fun hin => hx (hIn k 8 (by
+      have : (8 : UInt64).toNat = 8 := rfl; omega) x hin))
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hLog, sk InsRecOff.exitCapPayout InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawUnlockSlot InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawRequestSlot InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide)]
     exact SvmState.readU64_writeU64_same _ _ _
-  · rw [hReadLog, SvmState.readU64_writeU64_same, hUnlNat]
-  · rw [hReadLog, readU64_eq_of_memEqRange (s2 := sC) (Nat.le_of_lt hPoolT.2) (fun x hx => by
-      have hxR := not_inSpan_of_spansDisjoint hDisj hx
-      rw [mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hUM.2) (fun hin => hxR (hInUnl x hin)),
-        mem_writeU64_outside_span _ _ x _ (Nat.le_of_lt hPM.2) (fun hin => hxR (hInPend x hin))])]
-    exact stack_frame_readU64 hPoolT hClkOut
-  · rw [hReadLog, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hUM.2) (Nat.le_of_lt hSM.2) hDisjSU,
-      readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hPM.2) (Nat.le_of_lt hSM.2) hDisjSP]
-    exact stack_frame_readU64 hSM hClkOut
+  · rw [hLog, sk InsRecOff.exitCapPayout InsRecOff.withdrawRequestSlot _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawUnlockSlot InsRecOff.withdrawRequestSlot _ _ (by decide) (by decide) (by decide),
+      SvmState.readU64_writeU64_same, hSlot2]
+  · rw [hLog, sk InsRecOff.exitCapPayout InsRecOff.withdrawUnlockSlot _ _ (by decide) (by decide) (by decide),
+      SvmState.readU64_writeU64_same, hUnlNat, hSlot2]
+  · refine ⟨nav, by rcases hNav with h | h <;> omega, ?_⟩
+    rw [hLog, SvmState.readU64_writeU64_same, hCapEq]
+  · rw [hLog, readU64_eq_of_memEqRange (s2 := sC) (Nat.le_of_lt hPoolT.2) (fun x hx => by
+      have hxR := hNotR x hx
+      rw [hWOut _ _ _ x (by decide) hxR, hWOut _ _ _ x (by decide) hxR, hWOut _ _ _ x (by decide) hxR,
+        hWOut _ _ _ x (by decide) hxR])]
+    exact (stack_frame_readU64 hPoolT hClkOut).trans (stack_frame_readU64 hPoolT hS2Out)
+  · rw [hLog, sk InsRecOff.exitCapPayout InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawUnlockSlot InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawRequestSlot InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.pendingWithdrawShares InsRecOff.shares _ _ (by decide) (by decide) (by decide)]
+    exact (stack_frame_readU64 (hM InsRecOff.shares (by decide)) hClkOut).trans
+      (stack_frame_readU64 (hM InsRecOff.shares (by decide)) hS2Out)
+
+/-- Every successful deposit (fresh receipt or top-up) stamps `startSlot` with the LATEST clock slot and
+keeps `minShares` at the smallest size held: the first deposit sets it to the new balance, later ones keep
+`min oldMin newBalance` (so `minShares ≤ shares`). -/
+theorem compiled_deposit_minShares_and_latest_startSlot {input : Ptr} {s s' : SvmState}
+    (hSpLo : 672 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleDeposit input s = .ok () s') :
+    ∃ (n : UInt64) (pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg : AccountView)
+      (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseIxOnly input s = .ok (n, pool, ix, progId) s ∧
+      AccountView.nextCursor pool s = .ok receipt s ∧ AccountView.nextCursor receipt s = .ok owner s ∧
+      AccountView.nextCursor owner s = .ok dex s ∧ AccountView.nextCursor dex s = .ok mkt s ∧
+      AccountView.nextCursor mkt s = .ok srcTok s ∧ AccountView.nextCursor srcTok s = .ok mint s ∧
+      AccountView.nextCursor mint s = .ok vaultPda s ∧ AccountView.nextCursor vaultPda s = .ok tokProg s ∧
+      AccountView.nextCursor tokProg s = .ok percProg s ∧
+      (InsDepositLayoutOk s pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg →
+      CoreInsDepositCpiContract (accKey s percProg) s.cpiHandler →
+      ∃ minted : UInt64,
+        let prior := if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+          else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat
+        let oldMin := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat
+        let newBal := prior + minted.toNat
+        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = s.slot ∧
+        (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat = newBal ∧
+        (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat =
+          (if prior = 0 then newBal else min oldMin newBal) ∧
+        (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.minShares)).toNat ≤ newBal) := by
+  obtain ⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId,
+    hP, _, _, hC1, hC2, hC3, hC4, hC5, hC6, hC7, hC8, hC9, _, _, _, _, _, _, _, hRef⟩ :=
+    compiled_insDeposit_refines_insPoolStep hSpLo hSpHi hK h
+  refine ⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId, hP,
+    hC1, hC2, hC3, hC4, hC5, hC6, hC7, hC8, hC9, fun hLay hCore => ?_⟩
+  obtain ⟨minted, _, _, _, _, _, _, hRec, hStart, hMin, _⟩ := hRef hLay hCore
+  refine ⟨minted, hStart, hRec, hMin, ?_⟩
+  rw [hMin]
+  generalize (if s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0 then 0
+    else (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat) = p
+  by_cases hz : p = 0
+  · rw [ite_eq_left hz]; omega
+  · rw [ite_eq_right hz]; omega
+
+/-- `RequestWithdraw` is only available on pools with a withdraw timer: success implies `withdrawDelaySlots > 0`. -/
+theorem compiled_requestWithdraw_requires_delay {input : Ptr} {s s' : SvmState}
+    (hSpLo : 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
+    ∃ (pool receipt owner mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseStrict4 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, mkt, ix, progId) s ∧
+      0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat := by
+  obtain ⟨pool, receipt, owner, mkt, ix, progId, hP4, _, _, _, _, _, _, _, _, hDelay, _⟩ :=
+    compiled_requestWithdraw_locks_timer hSpLo hSpHi hK h
+  exact ⟨pool, receipt, owner, mkt, ix, progId, hP4, hDelay⟩
+
+/-- `CancelWithdraw` needs the receipt owner's signature, clears the queued request (pending shares, request
+slot, unlock slot, exit cap) and restarts the risk-reward clock: `startSlot := current slot`. Shares are untouched. -/
+theorem compiled_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState}
+    (hSpLo : 40 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : InsuranceModule.handleCancelWithdraw input s = .ok () s') :
+    ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseStrict2 input PErr.aliasedAccounts s = .ok (receipt, owner, ix, progId) s ∧
+      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
+      (inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat →
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = 0 ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawRequestSlot) = 0 ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) = 0 ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) = 0 ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = s.slot ∧
+       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
+         s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) := by
+  unfold InsuranceModule.handleCancelWithdraw at h
+  rcases (do_bind_pure_ok_iff (PureM.parseStrict2 input PErr.aliasedAccounts) _ _ s s').mp h with
+    ⟨⟨receipt, owner, ix, progId⟩, hP2, h⟩
+  have ⟨_, h⟩ := peel_writable h; have ⟨hOwnSig, h⟩ := peel_signer h
+  have ⟨_, h⟩ := peel_keyEq h; unfold AccountView.dataLen at h
+  have ⟨_, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_rawLoadU64_ok h)
+  have ⟨_, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_loadU32_ok h)
+  have ⟨hRecUser, h⟩ := peel_keyEq h
+  rcases (do_bind_ok_iff InsuranceModule.getClockSlot _ () s s').mp h with ⟨curSlot, sC, hClk, h⟩
+  have ⟨hSlotEq, _, _, hClkOut, _⟩ := do_getSlot_ok hSpLo hSpHi (ins_getClockSlot_eq curSlot s sC hClk)
+  subst hSlotEq
+  iterate 5 replace h := SvmPeel.bind_storeU64_ok h
+  have hLogMem := log64_mem_eq h
+  refine ⟨receipt, owner, ix, progId, hP2, hOwnSig, hRecUser, fun hRecD => ?_⟩
+  have hM : ∀ k : UInt64, k.toNat + 8 ≤ 136 → inAccMem (AccountView.dataPtr receipt + k) 8 := fun k hk =>
+    inAccMem_sub hRecD (off := k) (w := 8) hk
+  have hLog : ∀ q, s'.readU64 q = (((((sC.writeU64
+      (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) 0).writeU64
+      (AccountView.dataPtr receipt + InsRecOff.withdrawRequestSlot) 0).writeU64
+      (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) 0).writeU64
+      (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) 0).writeU64
+      (AccountView.dataPtr receipt + InsRecOff.startSlot) s.slot).readU64 q := fun q => by
+    rw [← memReadU64_eq_readU64, ← memReadU64_eq_readU64, hLogMem]
+  have sk : ∀ (a b : UInt64) (st : SvmState) (v : UInt64), a.toNat + 8 ≤ 136 → b.toNat + 8 ≤ 136 →
+      (a.toNat + 8 ≤ b.toNat ∨ b.toNat + 8 ≤ a.toNat) →
+      (st.writeU64 (AccountView.dataPtr receipt + a) v).readU64 (AccountView.dataPtr receipt + b) =
+        st.readU64 (AccountView.dataPtr receipt + b) := fun a b st v ha hb hd =>
+    rec_write_skip st v hRecD ha hb hd
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hLog, sk InsRecOff.startSlot InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.exitCapPayout InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawUnlockSlot InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawRequestSlot InsRecOff.pendingWithdrawShares _ _ (by decide) (by decide) (by decide)]
+    exact SvmState.readU64_writeU64_same _ _ _
+  · rw [hLog, sk InsRecOff.startSlot InsRecOff.withdrawRequestSlot _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.exitCapPayout InsRecOff.withdrawRequestSlot _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawUnlockSlot InsRecOff.withdrawRequestSlot _ _ (by decide) (by decide) (by decide)]
+    exact SvmState.readU64_writeU64_same _ _ _
+  · rw [hLog, sk InsRecOff.startSlot InsRecOff.withdrawUnlockSlot _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.exitCapPayout InsRecOff.withdrawUnlockSlot _ _ (by decide) (by decide) (by decide)]
+    exact SvmState.readU64_writeU64_same _ _ _
+  · rw [hLog, sk InsRecOff.startSlot InsRecOff.exitCapPayout _ _ (by decide) (by decide) (by decide)]
+    exact SvmState.readU64_writeU64_same _ _ _
+  · rw [hLog]; exact SvmState.readU64_writeU64_same _ _ _
+  · rw [hLog, sk InsRecOff.startSlot InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.exitCapPayout InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawUnlockSlot InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.withdrawRequestSlot InsRecOff.shares _ _ (by decide) (by decide) (by decide),
+      sk InsRecOff.pendingWithdrawShares InsRecOff.shares _ _ (by decide) (by decide) (by decide)]
+    exact stack_frame_readU64 (hM InsRecOff.shares (by decide)) hClkOut
 
 theorem insPoolTrace_res_implies_f_zero
     {maxFrontBps I0 F0 S0 IN FN SN : Nat} {r0 rN : Bool}
@@ -2873,7 +3546,7 @@ theorem insPoolTrace_res_implies_f_zero
       cases hStep with
       | deposit _ _ _ _ _ _ => exact ih hR
       | donate _ _ _ _ _ => exact ih hR
-      | withdraw _ _ _ _ _ _ => exact ih hR
+      | withdraw _ _ _ _ _ _ _ _ => exact ih hR
       | fronting _ _ _ _ _ _ => cases hR
       | repay _ F _ rep _ hLe =>
         have hF : F = 0 := ih hR
@@ -2997,6 +3670,7 @@ inductive CombinedInsStep (percProgId poolKey : Pubkey) (maxFrontBps : Nat) :
       {n : UInt64} {pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg : AccountView}
       {ix : LeanSVM.ByteSlice} {progId : Ptr}
       (hSpLo : 672 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+      (hK : peekPoolKind input s = .ok 0 s)
       (hExec : InsuranceModule.handleDeposit input s = .ok () s')
       (hP0 : parseIxOnly input s = .ok (n, pool, ix, progId) s)
       (hC1 : AccountView.nextCursor pool s = .ok receipt s)
@@ -3025,7 +3699,8 @@ inductive CombinedInsStep (percProgId poolKey : Pubkey) (maxFrontBps : Nat) :
   | modWithdraw {input : Ptr} {s s' : SvmState}
       {n : UInt64} {pool receipt owner dex mkt destTok mint vaultPda tokProg percProg : AccountView}
       {ix : LeanSVM.ByteSlice} {progId : Ptr}
-      (hSpLo : 880 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+      (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+      (hK : peekPoolKind input s = .ok 0 s)
       (hExec : InsuranceModule.handleWithdraw input s = .ok () s')
       (hP0 : parseIxOnly input s = .ok (n, pool, ix, progId) s)
       (hC1 : AccountView.nextCursor pool s = .ok receipt s)
@@ -3084,22 +3759,23 @@ theorem combinedInsStep_refines_insPoolTrace
     (hPreResF : st1.2.2.2 = true → st1.2.1 = 0) :
     InsPoolTrace maxFrontBps st1 st2 := by
   cases hStep with
-  | modDeposit hSpLo hSpHi hExec hP0 hC1 hC2 hC3 hC4 hC5 hC6 hC7 hC8 hC9 _ hPercKey hInit hLayout hCore =>
+  | modDeposit hSpLo hSpHi hK hExec hP0 hC1 hC2 hC3 hC4 hC5 hC6 hC7 hC8 hC9 _ hPercKey hInit hLayout hCore =>
     obtain ⟨n', pool', receipt', owner', dex', mkt', srcTok', mint', vaultPda', tokProg', percProg',
       ix', progId', hP0', _, _, hC1', hC2', hC3', hC4', hC5', hC6', hC7', hC8', hC9',
-      _, _, _, _, _, _, _, hRef⟩ := compiled_insDeposit_refines_insPoolStep hSpLo hSpHi hExec
+      _, _, _, _, _, _, _, hRef⟩ := compiled_insDeposit_refines_insPoolStep hSpLo hSpHi hK hExec
     rw [hP0] at hP0'; cases hP0'
     rw [hC1] at hC1'; cases hC1'; rw [hC2] at hC2'; cases hC2'; rw [hC3] at hC3'; cases hC3'
     rw [hC4] at hC4'; cases hC4'; rw [hC5] at hC5'; cases hC5'; rw [hC6] at hC6'; cases hC6'
     rw [hC7] at hC7'; cases hC7'; rw [hC8] at hC8'; cases hC8'; rw [hC9] at hC9'; cases hC9'
-    have ⟨_, _, _, _, _, _, _, _, hBr⟩ := hRef hLayout (by rw [hPercKey]; exact hCore)
+    have ⟨_, _, _, _, _, _, _, _, _, _, hBr⟩ := hRef hLayout (by rw [hPercKey]; exact hCore)
     rcases hBr with ⟨h0, _⟩ | ⟨_, _, _, _, _, hSt, _, _⟩
     · omega
     · exact InsPoolTrace.single (hSt maxFrontBps)
-  | modWithdraw hSpLo hSpHi hExec hP0 hC1 hC2 hC3 hC4 hC5 hC6 hC7 hC8 hC9 _ hPercKey hMktOwn hMktLen hMktMag hBurnLt hLayout hCore =>
+  | modWithdraw hSpLo hSpHi hK hExec hP0 hC1 hC2 hC3 hC4 hC5 hC6 hC7 hC8 hC9 _ hPercKey hMktOwn hMktLen hMktMag
+      hBurnLt hLayout hCore =>
     obtain ⟨n', pool', receipt', owner', dex', mkt', destTok', mint', vaultPda', tokProg', percProg',
       ix', progId', hP0', _, _, hC1', hC2', hC3', hC4', hC5', hC6', hC7', hC8', hC9',
-      _, _, _, _, _, _, _, _, _, hRef⟩ := compiled_insWithdraw_refines_insPoolStep hSpLo hSpHi hExec
+      _, _, _, _, _, _, _, _, _, hRef⟩ := compiled_insWithdraw_refines_insPoolStep hSpLo hSpHi hK hExec
     rw [hP0] at hP0'; cases hP0'
     rw [hC1] at hC1'; cases hC1'; rw [hC2] at hC2'; cases hC2'; rw [hC3] at hC3'; cases hC3'
     rw [hC4] at hC4'; cases hC4'; rw [hC5] at hC5'; cases hC5'; rw [hC6] at hC6'; cases hC6'

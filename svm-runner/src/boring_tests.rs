@@ -11071,6 +11071,14 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         );
         let exp2 = (3_000u128 * tot_sh2 as u128 / nav2 as u128) as u64;
         assert_eq!(read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_SHARES), expected + exp2);
+        // Bob's first deposit minted `expected` (smallest size); the top-up keeps `minShares` there.
+        assert_eq!(read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_MIN_SHARES), expected, "top-up keeps smallest size");
+        // `RequestWithdraw` on a `withdrawDelaySlots == 0` pool is rejected (invalidParams).
+        send_err_custom(
+            &mut e.svm,
+            ix_ins_request_withdraw(ins_prog, pool, bob_rec.pubkey(), bob.pubkey(), mkt, 1),
+            &e.payer, &[&e.payer, &bob], 103, "request on delay == 0 pool -> invalidParams",
+        );
     }
 
     // ---------------- (2a) front-run resistance: `withdrawDelaySlots` is bound into the PDA ----------------
@@ -11134,19 +11142,41 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     let b_tok = create_tok_acc(&mut e.svm, &e.mint, &bob_lp.pubkey(), 50 * POS_SCALE);
     let a_rec = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
     let b_rec = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    assert_eq!(INS_REC_SIZE % 8, 0);
+    let s_dep = e.slot;
     send_ok(
         &mut e.svm,
         ix_ins_deposit_signed(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), e.dex, mkt, a_tok, e.mint,
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
         &e.payer, &[&e.payer, &a_rec, &alice_lp],
     );
+    // startSlot is stamped on the fresh receipt; no request is recorded yet.
+    let a_first = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_MIN_SHARES), a_first, "fresh receipt minShares = first size");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_dep, "fresh receipt startSlot");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0);
     send_ok(
         &mut e.svm,
         ix_ins_deposit_signed(ins_prog, pool, b_rec.pubkey(), bob_lp.pubkey(), e.dex, mkt, b_tok, e.mint,
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
         &e.payer, &[&e.payer, &b_rec, &bob_lp],
     );
+    // A later top-up advances startSlot to the LATEST deposit slot and keeps the smallest size in `minShares`.
+    e.advance_slot(3);
+    let s_top = e.slot;
+    assert!(s_top > s_dep);
+    send_ok(
+        &mut e.svm,
+        ix_ins_deposit(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), e.dex, mkt, a_tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE),
+        &e.payer, &[&e.payer, &alice_lp],
+    );
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_top, "top-up advances startSlot to latest");
     let a_sh = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES);
+    assert!(a_sh > a_first);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_MIN_SHARES), a_first, "top-up keeps smallest size");
+    let min_after = |old_min: u64, new_sh: u64| if new_sh == 0 { 0 } else { old_min.min(new_sh) };
     let req = a_sh / 2;
     let (dex, mint, vault, pid) = (e.dex, e.mint, e.dex_vault, e.prog_id);
     let a_pk = alice_lp.pubkey();
@@ -11164,23 +11194,36 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         &e.payer, &[&e.payer, &bob_lp], 511, "Bob without request -> 511",
     );
     // Request validation: non-owner / zero / oversize rejected; shares NOT burned by a request.
-    send_err(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), bob_lp.pubkey(), req),
+    send_err(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), bob_lp.pubkey(), mkt, req),
         &e.payer, &[&e.payer, &bob_lp], "non-owner request must fail");
-    send_err_custom(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), 0),
+    send_err_custom(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, 0),
         &e.payer, &[&e.payer, &alice_lp], 103, "zero request -> invalidParams");
-    send_err(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), a_sh + 1),
+    send_err(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, a_sh + 1),
         &e.payer, &[&e.payer, &alice_lp], "request > shares must fail");
 
     let tot_sh_pre = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
     let t = e.slot;
-    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), req),
+    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, req),
         &e.payer, &[&e.payer, &alice_lp]);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), req);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), t + DELAY);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t, "request slot recorded");
+    {
+        let nav = read_u64(&e.svm, &mkt, MKT_INSURANCE) + read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
+        let cap = (req as u128 * nav as u128 / tot_sh_pre as u128) as u64;
+        assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), cap, "exitCapPayout = req * (I+F) / S");
+    }
+    // A request against a foreign market account is rejected (market must be the pool's market).
+    {
+        let other = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        let bad = ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), other, 1);
+        send_err_custom(&mut e.svm, bad, &e.payer, &[&e.payer, &alice_lp], 502,
+            "foreign mkt in request must fail mktMismatch");
+    }
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES), a_sh, "request must NOT burn shares");
     assert_eq!(read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES), tot_sh_pre);
     e.advance_slot(1);
-    send_err_custom(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), 1),
+    send_err_custom(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, 1),
         &e.payer, &[&e.payer, &alice_lp], 514, "second request while pending -> 514");
 
     // t + 49: still locked.
@@ -11190,19 +11233,33 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     // Cancel works (owner only) and re-request restarts the timer.
     send_err(&mut e.svm, ix_ins_cancel_withdraw(ins_prog, a_rec.pubkey(), bob_lp.pubkey()),
         &e.payer, &[&e.payer, &bob_lp], "non-owner cancel must fail");
+    let s_cancel = e.slot;
     send_ok(&mut e.svm, ix_ins_cancel_withdraw(ins_prog, a_rec.pubkey(), alice_lp.pubkey()),
         &e.payer, &[&e.payer, &alice_lp]);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0, "cancel clears request slot");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0, "cancel clears exit cap");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_cancel, "cancel resets startSlot");
+    assert!(s_cancel > s_dep);
     send_err_custom(&mut e.svm, wd(req), &e.payer, &[&e.payer, &alice_lp], 511, "after cancel -> 511");
     let t2 = e.slot;
-    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), req),
+    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, req),
         &e.payer, &[&e.payer, &alice_lp]);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), t2 + DELAY);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t2);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_cancel, "re-request keeps startSlot");
+    let cap_req = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP);
+    assert_eq!(cap_req, (req as u128 * (read_u64(&e.svm, &mkt, MKT_INSURANCE) as u128
+        + read_u64(&e.svm, &mkt, MKT_INS_FRONTED) as u128) / tot_sh_pre as u128) as u64);
 
     // Bankruptcy-style insurance hit inside the timer window: a realized winner is fronted $4 from I.
+    let i_before_loss = read_u64(&e.svm, &mkt, MKT_INSURANCE);
     let alice = e.create_trader(100 * POS_SCALE, 20 * POS_SCALE);
     let bob = e.create_trader(100 * POS_SCALE, 50 * POS_SCALE);
+    // The oracle went stale while the request timer ran: refresh it before trading.
+    send_ok(&mut e.svm, ix_update_oracle(e.prog_id, mkt, e.oracle.pubkey(), 100 * POS_SCALE, 0, 0),
+        &e.payer, &[&e.payer, &e.oracle]);
     e.trade(mkt, &alice, &bob, 0, 2 * POS_SCALE);
     let mut cur_p = 100 * POS_SCALE;
     for _ in 0..8 {
@@ -11212,9 +11269,9 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
             &e.payer, &[&e.payer, &e.oracle]);
     }
     e.refresh(mkt, &alice);
-    let i0 = 10 * POS_SCALE;
+    let i0 = i_before_loss;
     let i1 = read_u64(&e.svm, &mkt, MKT_INSURANCE);
-    assert_eq!(i1, 6 * POS_SCALE);
+    assert_eq!(i1, i0 - 4 * POS_SCALE);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INS_FRONTED), 4 * POS_SCALE);
     assert!(e.slot < t2 + DELAY, "bankruptcy must land inside the timer window");
 
@@ -11232,12 +11289,192 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     let would_have_paid = (req as u128 * i0 as u128 / tot_sh as u128) as u64;
     assert_eq!(paid, expected_post, "claim pays the post-bankruptcy pro-rata share");
     assert!(paid < would_have_paid, "Alice absorbs her pro-rata share of the loss");
+    assert!(paid < cap_req, "downside is 100% absorbed: payout is below the request-time cap");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0, "consumed request clears request slot");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0, "consumed request clears exit cap");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_cancel, "withdraw keeps startSlot");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES), a_sh - req);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_MIN_SHARES), min_after(a_first, a_sh - req),
+        "partial withdraw shrinks minShares to the smaller balance");
     // The timer is consumed: another burn needs a fresh request.
     send_err_custom(&mut e.svm, wd(1), &e.payer, &[&e.payer, &alice_lp], 511, "consumed request -> 511");
-    println!("       [t68] minShares guard + withdrawDelaySlots bank-run timer PASSED on real insurance_module.so!");
+
+    // ---------------- (2c) upside cap: fees/donations after the request never raise the payout ----------------
+    // Donations repay the fronted $4 first, then grow cash I above the request-time NAV.
+    let donor = Keypair::new();
+    e.svm.airdrop(&donor.pubkey(), 10_000_000_000).unwrap();
+    let donor_tok = create_tok_acc(&mut e.svm, &e.mint, &donor.pubkey(), 100 * POS_SCALE);
+    let rem = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES);
+    let tot_req = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
+    let nav_req = read_u64(&e.svm, &mkt, MKT_INSURANCE) + read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
+    let t3 = e.slot;
+    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, rem),
+        &e.payer, &[&e.payer, &alice_lp]);
+    let exit_cap = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP);
+    assert_eq!(exit_cap, (rem as u128 * nav_req as u128 / tot_req as u128) as u64);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t3);
+    send_ok(&mut e.svm, ix_update_oracle(e.prog_id, mkt, e.oracle.pubkey(), cur_p, 0, 0),
+        &e.payer, &[&e.payer, &e.oracle]);
+    send_ok(
+        &mut e.svm,
+        ix_deposit_insurance(e.prog_id, e.dex, mkt, donor.pubkey(), donor_tok, e.mint, e.dex_vault,
+            TOKEN_PROGRAM_ID, 30 * POS_SCALE),
+        &e.payer, &[&e.payer, &donor],
+    );
+    let i2 = read_u64(&e.svm, &mkt, MKT_INSURANCE);
+    assert!(i2 as u128 * tot_req as u128 > nav_req as u128 * tot_req as u128, "cash grew above request-time NAV");
+    e.advance_slot(t3 + DELAY - e.slot);
+    // Partial exit: half of the request, capped at its pro-rata share of `exitCapPayout`.
+    let b1 = rem / 2;
+    let live1 = (b1 as u128 * i2 as u128 / tot_req as u128) as u64;
+    let cap1 = (b1 as u128 * exit_cap as u128 / rem as u128) as u64;
+    assert!(live1 > cap1, "live payout exceeds the cap, so the cap must bind");
+    let tok_a = token_amount(&e.svm, &a_tok);
+    send_ok(&mut e.svm, wd(b1), &e.payer, &[&e.payer, &alice_lp]);
+    let paid1 = token_amount(&e.svm, &a_tok) - tok_a;
+    assert_eq!(paid1, cap1, "payout capped at the request-time snapshot (upside cap)");
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), i2 - cap1, "excess stays in the pool for staying LPs");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), rem - b1);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), exit_cap - cap1, "remaining cap shrinks");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t3, "partial exit keeps request slot");
+    // Final exit consumes the rest: total payout == exitCapPayout exactly, and the request is cleared.
+    let i3 = read_u64(&e.svm, &mkt, MKT_INSURANCE);
+    let tot3 = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
+    let b2 = rem - b1;
+    let live2 = (b2 as u128 * i3 as u128 / tot3 as u128) as u64;
+    assert!(live2 > exit_cap - cap1);
+    let tok_b = token_amount(&e.svm, &a_tok);
+    send_ok(&mut e.svm, wd(b2), &e.payer, &[&e.payer, &alice_lp]);
+    let paid2 = token_amount(&e.svm, &a_tok) - tok_b;
+    assert_eq!(paid1 + paid2, exit_cap, "total payout is capped at exitCapPayout");
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES), 0);
+    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_MIN_SHARES), 0, "full exit zeroes minShares");
+    // Staying LP (Bob): cash per share strictly rose through Alice's capped exit.
+    let i_end = read_u64(&e.svm, &mkt, MKT_INSURANCE);
+    let tot_end = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
+    assert!(i_end as u128 * tot_req as u128 > i2 as u128 * tot_end as u128,
+        "staying LPs keep the capped-away upside (cash/share strictly up)");
+
+    // ---------------- (3) dual-mode pool: Buffer pool (`poolKind = 1`) on the SAME module, SAME timer ----------------
+    {
+        const BDELAY: u64 = 40;
+        let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        let (ins_pool, ins_bump) = derive_pool_kind(&ins_prog, &mkt, 0, BDELAY, 0);
+        let (buf_pool, buf_bump) = derive_pool_kind(&ins_prog, &mkt, 0, BDELAY, 1);
+        assert_ne!(ins_pool, buf_pool, "\"ins_pool\" and \"buf_pool\" PDAs are disjoint");
+        let (legacy, _) = derive_pool_kind(&ins_prog, &mkt, 0, 0, 0);
+        assert_eq!(legacy, derive_ins_pool(&ins_prog, &mkt, 0).0, "kind 0 / delay 0 stays the legacy PDA");
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, mkt, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                100 * POS_SCALE, 1000, 500, 100, 0, 75, 1_000_000 * POS_SCALE, 10, 500, 1,
+                None, 0, None, Some(ins_pool), Some(buf_pool),
+            ),
+            &e.payer, &[&e.payer, &e.admin],
+        );
+        e.markets.push(mkt);
+        // `poolKind > 1` is rejected; kind 0 cannot claim the buffer PDA (wrong seeds / wrong authority).
+        send_err_custom(
+            &mut e.svm,
+            ix_ins_init_pool_kind(ins_prog, buf_pool, e.payer.pubkey(), mkt, e.dex, e.mint, e.prog_id, buf_bump,
+                0, 2_500_000, BDELAY, 2),
+            &e.payer, &[&e.payer], 103, "poolKind = 2 -> invalidParams",
+        );
+        send_err_custom(
+            &mut e.svm,
+            ix_ins_init_pool_kind(ins_prog, buf_pool, e.payer.pubkey(), mkt, e.dex, e.mint, e.prog_id, buf_bump,
+                0, 2_500_000, BDELAY, 0),
+            &e.payer, &[&e.payer], 506, "buffer PDA as an insurance pool -> authMismatch",
+        );
+        send_ok(
+            &mut e.svm,
+            ix_ins_init_pool_kind(ins_prog, buf_pool, e.payer.pubkey(), mkt, e.dex, e.mint, e.prog_id, buf_bump,
+                0, 2_500_000, BDELAY, 1),
+            &e.payer, &[&e.payer],
+        );
+        send_ok(
+            &mut e.svm,
+            ix_ins_init_pool_kind(ins_prog, ins_pool, e.payer.pubkey(), mkt, e.dex, e.mint, e.prog_id, ins_bump,
+                0, 2_500_000, BDELAY, 0),
+            &e.payer, &[&e.payer],
+        );
+        assert_eq!(e.svm.get_account(&buf_pool).unwrap().data.len(), INS_POOL_SIZE, "no extra bytes for poolKind");
+        assert_eq!(read_u8(&e.svm, &buf_pool, INS_POOL_KIND), 1);
+        assert_eq!(read_u8(&e.svm, &ins_pool, INS_POOL_KIND), 0);
+
+        let lp = Keypair::new();
+        e.svm.airdrop(&lp.pubkey(), 10_000_000_000).unwrap();
+        let lp_tok = create_tok_acc(&mut e.svm, &e.mint, &lp.pubkey(), 100 * POS_SCALE);
+        let buf_rec = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+        let ins_rec = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+        let amount = 20 * POS_SCALE;
+        let s_buf = e.slot;
+        // Buffer deposit CPIs Core Op 24: `mkt.buffer` grows, `mkt.insurance` is untouched.
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(ins_prog, buf_pool, buf_rec.pubkey(), lp.pubkey(), e.dex, mkt, lp_tok, e.mint,
+                e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, amount),
+            &e.payer, &[&e.payer, &buf_rec, &lp],
+        );
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), amount);
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 0);
+        let b_sh = read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_SHARES);
+        assert_eq!(b_sh, amount - DEAD_INS_SHARES);
+        assert_eq!(read_u64(&e.svm, &buf_pool, INS_POOL_TOTAL_SHARES), amount);
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_MIN_SHARES), b_sh);
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_START_SLOT), s_buf);
+        // The Insurance pool on the same market is independent.
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(ins_prog, ins_pool, ins_rec.pubkey(), lp.pubkey(), e.dex, mkt, lp_tok, e.mint,
+                e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 10 * POS_SCALE),
+            &e.payer, &[&e.payer, &ins_rec, &lp],
+        );
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 10 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), amount, "buffer unchanged by the insurance deposit");
+        // A buffer receipt cannot be replayed against the insurance pool.
+        send_err(
+            &mut e.svm,
+            ix_ins_withdraw(ins_prog, ins_pool, buf_rec.pubkey(), lp.pubkey(), e.dex, mkt, lp_tok, e.mint,
+                e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1),
+            &e.payer, &[&e.payer, &lp], "buffer receipt on the insurance pool must fail",
+        );
+
+        // Same timer: direct withdraw -> 511; request; early -> 513; after the delay the PDA signs Op 25.
+        let burn = b_sh / 2;
+        let (dex, mint, vault, pid) = (e.dex, e.mint, e.dex_vault, e.prog_id);
+        let wd = |burn: u64| ix_ins_withdraw(ins_prog, buf_pool, buf_rec.pubkey(), lp.pubkey(), dex, mkt, lp_tok,
+            mint, vault, TOKEN_PROGRAM_ID, pid, burn);
+        send_err_custom(&mut e.svm, wd(burn), &e.payer, &[&e.payer, &lp], 511, "buffer: no request -> 511");
+        let t = e.slot;
+        send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool, buf_rec.pubkey(), lp.pubkey(), mkt, burn),
+            &e.payer, &[&e.payer, &lp]);
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_UNLOCK), t + BDELAY);
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_EXIT_CAP),
+            (burn as u128 * amount as u128 / amount as u128) as u64, "exitCapPayout prices at mkt.buffer");
+        e.advance_slot(BDELAY - 1);
+        send_err_custom(&mut e.svm, wd(burn), &e.payer, &[&e.payer, &lp], 513, "buffer: early -> 513");
+        e.advance_slot(1);
+        let tok_pre = token_amount(&e.svm, &lp_tok);
+        send_ok(&mut e.svm, wd(burn), &e.payer, &[&e.payer, &lp]);
+        let paid = token_amount(&e.svm, &lp_tok) - tok_pre;
+        assert_eq!(paid, burn, "buffer pays burn * B / S (here B == S)");
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), amount - paid, "Op 25 debits mkt.buffer");
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 10 * POS_SCALE, "insurance untouched by buffer exit");
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_SHARES), b_sh - burn);
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_MIN_SHARES), b_sh - burn,
+            "minShares shrinks on a partial buffer exit");
+        assert_eq!(read_u64(&e.svm, &buf_rec.pubkey(), INS_REC_UNLOCK), 0, "consumed request is cleared");
+        send_err_custom(&mut e.svm, wd(1), &e.payer, &[&e.payer, &lp], 511, "buffer: consumed request -> 511");
+    }
+    println!("       [t68] minShares + withdraw timer + dual-mode Buffer pool PASSED on real insurance_module.so!");
 }
 
 /// Test 62: PDD post-ADL margin accuracy & round-trip bleed bound (D1 `effQtyCeil` + D2 exact winner credit + D3 `ADL_MIN` snap).
@@ -12014,6 +12251,7 @@ pub fn test_63_overnight_audit_pdd_regressions(
     }
     println!("       [t63] Overnight Audit PDD regressions PASSED (F-24 exact cooldown + F-16 zero feedId + F-21 PercolatorVault post-ADL live)!");
 }
+
 
 /// Grok Round 6 F1/F2 (`EwmaOracle.TriggerSettle` publishTime freshness + ACTIVE status) and
 /// F3 (`RewardModule` Token-2022 mint TLV policy via `LeanSVM.Token2022`).

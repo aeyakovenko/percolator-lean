@@ -1,4 +1,15 @@
-import LeanSVM.Verify.HandlerAuto
+/-
+  Percolator.Verify.TypedFrozenAndGenesis
+
+  Companion results over the compiled `Percolator.Core.dispatch` / `entrypoint`:
+
+  1. Opcode completeness: the dispatcher has exactly **21 live opcodes**
+     (`0,2,4..14,16,17,19,21..25`); `1,3,15,18,20` and `≥ 26` are dead and fail with
+     `PErr.invalidInstruction`.  (Op 15 is *retired*; `DepositInsurance` is Op 8.)
+  2. `RulesFrozen` preserves all 10 birth-frozen market rule fields across Agave traces
+     using the compiled entrypoint and all 21 live handlers.
+  3. `PercolatorVault` margin helpers agree bit-for-bit with `Core.Kernels`.
+-/
 import Percolator.Verify.TypedComposition
 import Percolator.PercolatorVault
 import Percolator.Core.Kernels
@@ -9,12 +20,20 @@ import Percolator.Verify.TypedModuleMathAndIns
 
 namespace Percolator.Verify.TypedFrozenAndGenesis
 
-open LeanSVM LeanSVM.Verify LeanSVM.Input LeanSVM.Math DoStep Percolator Percolator.TypedAccounts
-open Percolator.Core.Kernels.Specs TypedModuleMathAndIns TypedChainComposition
-open TypedComposition (waveHandlers)
+open LeanSVM LeanSVM.Verify LeanSVM.Input
+open LeanSVM.Math
+open LeanSVM.Verify.DoStep
+open Percolator.Verify.TypedModuleMathAndIns
+open Percolator.TypedAccounts
+open Percolator
+open Percolator.Verify.TypedChainComposition
+open Percolator.Verify.TypedComposition (waveHandlers)
 
 export TypedChainComposition (MarketRules marketRules)
 
+/-! ## 1. Opcode completeness -/
+
+/-- All 21 live opcodes. -/
 def liveOps : List LiveOp :=
   [.initDex, .createMarket, .updateOracle, .initPortfolio, .depositCollateral,
    .withdrawCollateral, .depositInsurance, .withdrawInsurance, .refreshLeg, .trade, .liquidate,
@@ -31,12 +50,25 @@ theorem liveOps_codes_nodup : (liveOps.map LiveOp.code).Nodup := by
 theorem liveOps_complete (o : LiveOp) : o ∈ liveOps := by
   cases o <;> simp [liveOps]
 
+/-- A byte is the code of a live opcode iff it is not dead. -/
 theorem live_code_iff_not_dead (b : UInt8) : (∃ o : LiveOp, o.code = b) ↔ ¬ isDeadOp b := by
-  have finite : ∀ b : UInt8, (∃ o ∈ liveOps, o.code = b) ↔ ¬ isDeadOp b := by
-    unfold isDeadOp liveOps LiveOp.code
-    decide
-  simpa only [liveOps_complete, true_and] using finite b
+  constructor
+  · rintro ⟨o, rfl⟩
+    cases o <;> (unfold isDeadOp LiveOp.code; decide)
+  · intro h
+    have key : ∀ b : UInt8, ¬ isDeadOp b → ∃ o ∈ liveOps, o.code = b := by
+      unfold isDeadOp liveOps LiveOp.code
+      decide
+    obtain ⟨o, _, ho⟩ := key b h
+    exact ⟨o, ho⟩
 
+/-- **All opcodes: dispatched and covered.**  For every instruction byte `b` and every world `w`:
+* a non-dead byte is the code of a live opcode `o`, and the chain preservation obligation
+  `HandlerPres w o` for it is discharged (unconditionally, via `waveHandlers`);
+* a dead byte (`1,3,15,18,20`, or `≥ 26`) makes `Core.entrypoint` exit with
+  `PErr.invalidInstruction` and leave the state untouched;
+* the live opcode set is exactly 21 distinct codes, and includes `8` (`DepositInsurance`), `24`, `25`
+  and excludes `15`. -/
 theorem all_opcodes_dispatched_and_covered (w : TypedWorld) :
     (∀ b : UInt8, ¬ isDeadOp b → ∃ o : LiveOp, o.code = b ∧ HandlerPres w o) ∧
     (∀ (input : Ptr) (s s1 : SvmState) (n : UInt64) (acc0 : AccountView)
@@ -47,23 +79,27 @@ theorem all_opcodes_dispatched_and_covered (w : TypedWorld) :
     liveOps.length = 21 ∧ (liveOps.map LiveOp.code).Nodup ∧
     LiveOp.depositInsurance.code = 8 ∧ LiveOp.depositBuffer.code = 24 ∧
     LiveOp.withdrawBuffer.code = 25 ∧ isDeadOp 15 := by
-  exact ⟨fun b hb => by
-    obtain ⟨o, rfl⟩ := (live_code_iff_not_dead b).mpr hb
-    exact ⟨o, rfl, (waveHandlers w).get o⟩,
-    fun _ _ _ _ _ _ _ => entrypoint_invalid_opcodes_err, liveOps_length, liveOps_codes_nodup,
-    rfl, rfl, rfl, by
-      unfold isDeadOp
-      decide⟩
+  refine ⟨fun b hb => ?_, fun input s s1 n acc0 ix progId hP hL hD =>
+    entrypoint_invalid_opcodes_err hP hL hD, liveOps_length, liveOps_codes_nodup,
+    rfl, rfl, rfl, by unfold isDeadOp; decide⟩
+  obtain ⟨o, ho⟩ := (live_code_iff_not_dead b).mpr hb
+  exact ⟨o, ho, (waveHandlers w).get o⟩
 
+/-- Every successful `Core.dispatch` runs exactly one live handler, selected by a non-dead byte. -/
 theorem dispatch_ok_is_live {input : Ptr} {s s' : SvmState}
     (hOk : Percolator.Core.dispatch input s = .ok () s') :
     ∃ (o : LiveOp) (n : UInt64) (acc0 : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, acc0, ix, progId) s ∧ 1 ≤ ix.len.toNat ∧
       s.readU8 ix.ptr = o.code ∧ ¬ isDeadOp (s.readU8 ix.ptr) ∧ o.handler input s = .ok () s' := by
   obtain ⟨o, n, acc0, ix, progId, s1, hP, hL, hC, hH⟩ := dispatch_ok_exists_op hOk
-  cases PureM.parseIxOnly input s _ s1 hP
+  have hs1 : s1 = s := PureM.parseIxOnly input s _ s1 hP
+  subst s1
   exact ⟨o, n, acc0, ix, progId, hP, hL, hC, (live_code_iff_not_dead _).mp ⟨o, hC.symm⟩, hH⟩
 
+/-! ## 2. `MarketRules` frozen across every step -/
+
+/-- Two-state rule immutability: an initialized market of the DEX stays an initialized market of the
+    DEX with identical `MarketRules`, or is retired (`closeAccount`); retired stays retired. -/
 def RulesFrozen (progId dexKey : Pubkey) (c c' : AccountDb) : Prop :=
   (∀ k a, c.accts k = some a → IsMktAcct progId a → (mktOf a).dex = dexKey →
     ∃ a', c'.accts k = some a' ∧
@@ -73,21 +109,44 @@ def RulesFrozen (progId dexKey : Pubkey) (c c' : AccountDb) : Prop :=
   (∀ k a, c.accts k = some a → IsRetiredAcct progId a →
     ∃ a', c'.accts k = some a' ∧ IsRetiredAcct progId a')
 
-private abbrev AfterHandler (w : TypedWorld) (o : LiveOp) (post : AccountDb → AccountDb → Prop) : Prop :=
+theorem RulesFrozen.refl (progId dexKey : Pubkey) (c : AccountDb) : RulesFrozen progId dexKey c c :=
+  ⟨fun _ a h hl hd => ⟨a, h, Or.inl ⟨hl, hd, rfl⟩⟩, fun _ a h hr => ⟨a, h, hr⟩⟩
+
+theorem RulesFrozen.trans {progId dexKey : Pubkey} {c1 c2 c3 : AccountDb}
+    (h12 : RulesFrozen progId dexKey c1 c2) (h23 : RulesFrozen progId dexKey c2 c3) :
+    RulesFrozen progId dexKey c1 c3 := by
+  obtain ⟨m12, r12⟩ := h12
+  obtain ⟨m23, r23⟩ := h23
+  refine ⟨fun k a h hl hd => ?_, fun k a h hr => ?_⟩
+  · obtain ⟨a2, h2, hc⟩ := m12 k a h hl hd
+    rcases hc with ⟨hl2, hd2, hk2⟩ | hr2
+    · obtain ⟨a3, h3, hc3⟩ := m23 k a2 h2 hl2 hd2
+      rcases hc3 with ⟨hl3, hd3, hk3⟩ | hr3
+      · exact ⟨a3, h3, Or.inl ⟨hl3, hd3, hk3.trans hk2⟩⟩
+      · exact ⟨a3, h3, Or.inr hr3⟩
+    · obtain ⟨a3, h3, hr3⟩ := r23 k a2 h2 hr2
+      exact ⟨a3, h3, Or.inr hr3⟩
+  · obtain ⟨a2, h2, hr2⟩ := r12 k a h hr
+    exact r23 k a2 h2 hr2
+
+/-- A successful run of the compiled handler from an invariant state freezes the market rules. -/
+def RulesHandler (w : TypedWorld) (o : LiveOp) : Prop :=
   ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
     (hCpi : VerifyCpiHandler) (sPost : SvmState),
     AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    post c (commitTx c metas signers sPost)
+    RulesFrozen w.progId w.dexKey c (commitTx c metas signers sPost)
 
-def RulesHandler (w : TypedWorld) (o : LiveOp) : Prop :=
-  AfterHandler w o (RulesFrozen w.progId w.dexKey)
-
+/-- A market that is live before and after a successful handler run keeps all 10 rule fields. -/
 def RulesResidual (w : TypedWorld) (o : LiveOp) : Prop :=
-  AfterHandler w o fun c c' =>
+  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
+    (hCpi : VerifyCpiHandler) (sPost : SvmState),
+    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
+    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
+    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
     ∀ (k : Pubkey) (a a' : ChainAcct), c.accts k = some a → IsMktAcct w.progId a →
-      (mktOf a).dex = w.dexKey → c'.accts k = some a' →
+      (mktOf a).dex = w.dexKey → (commitTx c metas signers sPost).accts k = some a' →
       IsMktAcct w.progId a' → marketRules (mktOf a') = marketRules (mktOf a)
 
 theorem rulesFrozen_of_authFrozen {progId dexKey : Pubkey} {c c' : AccountDb}
@@ -127,6 +186,9 @@ theorem market_rules_frozen_trace (w : TypedWorld) {c0 cN : AccountDb}
     RulesFrozen w.progId w.dexKey c0 cN :=
   rulesFrozen_of_authFrozen (TypedComposition.programAgaveTrace_preserves_globalInv w tr h0).2
 
+/-- Present the compiled ABI entrypoint as a LeanSVM `SvmProgram`. The trace model
+    retains the success/error tag that `runEntry` erases. The exit code and resulting
+    state come from `Core.entrypoint`. -/
 def coreEntrypointProgram (input : Ptr) (s : SvmState) : SvmStep Unit :=
   let result := Percolator.Core.entrypoint input s
   match Percolator.Core.dispatch input s with
@@ -136,15 +198,23 @@ def coreEntrypointProgram (input : Ptr) (s : SvmState) : SvmStep Unit :=
 theorem coreEntrypointProgram_eq_dispatch : coreEntrypointProgram = Percolator.Core.dispatch := by
   funext input s
   cases h : Percolator.Core.dispatch input s with
-  | ok u s' => cases u <;> simp [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
-  | err code s' => simp [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
+  | ok u s' =>
+    cases u
+    simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
+  | err code s' =>
+    simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
 
+/-- F-03 over the compiled `Percolator.Core.entrypoint`. Across every Agave trace from an
+    invariant state, all 21 live opcodes preserve all ten rules of an already-live market
+    or retire the account. Retired accounts stay retired. -/
 theorem market_rules_frozen_trace_unconditional (w : TypedWorld) {c0 cN : AccountDb}
     (tr : ProgramAgaveTrace w.progId coreEntrypointProgram w.isOffCurve (fun k => k = w.vaultKey)
       w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) (h0 : w.Inv c0) :
     RulesFrozen w.progId w.dexKey c0 cN := by
   rw [coreEntrypointProgram_eq_dispatch] at tr
   exact market_rules_frozen_trace w tr h0
+
+/-! ## 3. `PercolatorVault` margin helpers agree with `Core.Kernels` -/
 
 theorem pvAdlDustMargin_eq_core :
     PercolatorVault.pvAdlDustMargin = Percolator.Core.Kernels.adlDustMargin := rfl
@@ -156,6 +226,8 @@ theorem pvComputeMarginWithFloor_eq_core :
     Percolator.Core.Kernels.computeMarginReq
   by_cases h : (effQty == 0) = true <;> simp [h]
 
+/-- **F-21**: the vault's ADL-floor margin helper equals `Core.Kernels.computeMarginWithAdlFloor`
+    as a monadic function, for ALL inputs and ALL states. -/
 theorem pvComputeMarginWithAdlFloor_eq_core :
     PercolatorVault.pvComputeMarginWithAdlFloor = Percolator.Core.Kernels.computeMarginWithAdlFloor := by
   funext effQty oi raw markPrice bps floor
@@ -163,24 +235,44 @@ theorem pvComputeMarginWithAdlFloor_eq_core :
     Percolator.Core.Kernels.computeMarginReq
   by_cases h : (effQty == 0) = true <;> simp [h, pvAdlDustMargin_eq_core]
 
+/-- The inline `effRaw` computation in `verifyLegMarketEntryKLoop` equals `Kernels.effQtyCeil`. -/
 theorem pvInlineEffQty_eq_effQtyCeil (rawB oiSide rawSide : UInt64) :
     (if rawSide == 0 then pure 0
       else if oiSide >= rawSide then pure rawB
       else mulDiv64Ceil rawB oiSide rawSide : SolanaM UInt64) =
     Percolator.Core.Kernels.effQtyCeil rawB oiSide rawSide := rfl
 
-private theorem systemPrefix {s t : SvmState} {cond : Prop} [Decidable cond]
-    {a b c d : SolanaM Unit}
-    (h : (if cond then (a >>= fun _ => b >>= fun _ => c >>= fun _ => d)
-      else (b >>= fun _ => c >>= fun _ => d)) s = .ok () t) :
-    ∃ u, (if cond then (a >>= fun _ => b >>= fun _ => c) else (b >>= fun _ => c)) s = .ok () u ∧
-      d u = .ok () t := by
-  have run : (((if cond then (a >>= fun _ => b >>= fun _ => c)
-      else (b >>= fun _ => c)) >>= fun _ => d) s) = .ok () t := by
-    by_cases hc : cond <;> simpa only [hc, ↓reduceIte, sbind_assoc] using h
-  obtain ⟨⟨⟩, u, hu, hd⟩ := (do_bind_ok_iff ..).mp run
-  exact ⟨u, hu, hd⟩
+/-! ## 4. `InsuranceModule.handleInitPool`: cooldown guard, seed binding, stored value -/
 
+local macro "skip_pure " h:ident " using " proof:term : tactic =>
+  `(tactic| obtain ⟨_, _, $h⟩ := (do_bind_pure_ok_iff $proof _ _ _ _).mp $h)
+
+private theorem initSystemCalls_split' {s s' : SvmState} {cond : Prop} [Decidable cond]
+    {a b c d : SolanaM Unit}
+    (h : (if cond then (do a; b; c; d) else (do b; c; d)) s = .ok () s') :
+    ∃ sm, (if cond then (do a; b; c) else (do b; c)) s = .ok () sm ∧ d sm = .ok () s' := by
+  by_cases hc : cond
+  · simp only [ite_eq_left hc] at h ⊢
+    obtain ⟨_, s1, ha, h⟩ := (do_bind_ok_iff ..).mp h
+    obtain ⟨_, s2, hb, h⟩ := (do_bind_ok_iff ..).mp h
+    obtain ⟨_, s3, hc, hd⟩ := (do_bind_ok_iff ..).mp h
+    exact ⟨s3, (do_bind_ok_iff ..).mpr ⟨(), s1, ha, (do_bind_ok_iff ..).mpr ⟨(), s2, hb, hc⟩⟩, hd⟩
+  · simp only [ite_eq_right hc] at h ⊢
+    obtain ⟨_, s1, hb, h⟩ := (do_bind_ok_iff ..).mp h
+    obtain ⟨_, s2, hc, hd⟩ := (do_bind_ok_iff ..).mp h
+    exact ⟨s2, (do_bind_ok_iff ..).mpr ⟨(), s1, hb, hc⟩, hd⟩
+
+/-- **F-12b** on the compiled `InsuranceModule.handleInitPool` (success path).  With the parse
+    `hParse` (state-preserving) and the frame hypotheses of `insModule_init_pins_authorities`
+    (pool data span and the four source-key spans are valid/disjoint, and the System CPIs leave those
+    four keys unchanged):
+    * `ix.len ≥ 18` and the instruction's `cooldownSlots` (LE `u64` at `ix.ptr + 2`) is
+      `≤ MAX_COOLDOWN_SLOTS`;
+    * the signed System `Allocate`/`Assign` calls (`initSystemCalls`) ran successfully with the
+      4-seed PDA `["ins_pool", mkt.key, <the 8 bytes at ix.ptr + 2>, bump]` (both CPIs take the seed
+      pointer `ix.ptr + 2`; the seed layout itself is `writeInsPoolPdaSeeds`), with bump = byte `ix.ptr+1`;
+    * the stored `InsPoolHeader.cooldownSlots` equals that exact instruction value, and the stored
+      `bump` equals the instruction bump. -/
 theorem compiled_initPool_binds_cooldown_seed
     {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
     {ix : LeanSVM.ByteSlice} {progId : Ptr}
@@ -193,33 +285,233 @@ theorem compiled_initPool_binds_cooldown_seed
     (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId
       (s.readU8 (ix.ptr + 1)) (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
       (s.readU64 (ix.ptr + 10))
-      (s.readU64 (pool + ABI.accLamportsOffset)) s = .ok () sm →
+      (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
+        .ok () sm →
       ∀ a ∈ [perc, dex, mkt, mint],
         readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a)) :
     18 ≤ ix.len.toNat ∧
     s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
     (∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
         (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset)) s = .ok () sm) ∧
+        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset))
+        (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s = .ok () sm) ∧
     (InsPoolHeader.read s' (AccountView.dataPtr pool)).cooldownSlots = s.readU64 (ix.ptr + 2) ∧
     (InsPoolHeader.read s' (AccountView.dataPtr pool)).cooldownSlots ≤
       InsuranceModule.MAX_COOLDOWN_SLOTS ∧
     (InsPoolHeader.read s' (AccountView.dataPtr pool)).bump = s.readU8 (ix.ptr + 1) := by
-  have hdr := insModule_init_pins_authorities hParse hRun hPool hKeys hSystem
+  have hHdr := insModule_init_pins_authorities hParse hRun hPool hKeys hSystem
+  have hCd : (InsPoolHeader.read s' (AccountView.dataPtr pool)).cooldownSlots = s.readU64 (ix.ptr + 2) := by
+    rw [hHdr]
+  have hBump : (InsPoolHeader.read s' (AccountView.dataPtr pool)).bump = s.readU8 (ix.ptr + 1) := by
+    rw [hHdr]
   unfold InsuranceModule.handleInitPool at hRun
-  obtain ⟨_, hp, h⟩ := SvmPeel.bind_pureM_ok hRun
+  obtain ⟨_, _, hp, h⟩ := (do_bind_ok_iff ..).mp hRun
   rw [hParse] at hp
   cases hp
-  dsimp only at h
-  svm_peel_fast h
-  have len := UInt64.le_iff_toNat_le.mp (show (18 : UInt64) ≤ ix.len by assumption)
+  obtain ⟨hLen, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  skip_pure h using (PureM.isSigner _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.isWritable _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.isWritable _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.checkSystemProg _)
+  skip_pure h using (PureM.isSigner _)
+  skip_pure h using (PureM.require _ _)
+  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨hv1, hs1⟩ := (loadU8_ok_iff ..).mp hb
+  subst hv1
+  obtain rfl := hs1.symm
+  obtain ⟨_, _, hc, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨hv2, hs2⟩ := (loadU64_ok_iff ..).mp hc
+  subst hv2
+  obtain rfl := hs2.symm
+  obtain ⟨_, _, hr, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨hv3, hs3⟩ := (loadU64_ok_iff ..).mp hr
+  subst hv3
+  obtain rfl := hs3.symm
   replace h := TypedInsuranceSpecs.peel_optLoad h
-  svm_peel_fast h
-  have cooldown : s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS := by
-    first | assumption | exact of_decide_eq_true (by assumption)
-  obtain ⟨sm, sysRun, _⟩ := systemPrefix h
-  exact ⟨len, cooldown, ⟨sm, sysRun⟩, by rw [hdr], by simpa only [hdr] using cooldown, by rw [hdr]⟩
+  replace h := TypedInsuranceSpecs.peel_optLoadU8 h
+  obtain ⟨_, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  obtain ⟨hMax, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  have hMax' : s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS := of_decide_eq_true hMax
+  obtain ⟨_, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  refine ⟨?_, hMax', ?_, hCd, hCd ▸ hMax', hBump⟩
+  · exact UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLen)
+  · obtain ⟨_, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+    skip_pure h using (PureM.pubkeyEq _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.dataLen _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.pubkeyEq _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.dataLen _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.loadU32 _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.pubkeyEq _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.pubkeyEq _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.pubkeyEq _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.dataLen _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.loadU32 _ _)
+    skip_pure h using (PureM.require _ _)
+    skip_pure h using (PureM.pubkeyEq _ _)
+    skip_pure h using (PureM.require _ _)
+    obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
+    change rawLoadU64 (pool + ABI.accLamportsOffset) _ = .ok _ _ at hb
+    obtain ⟨hv4, hs4⟩ := (rawLoadU64_ok_iff ..).mp hb
+    subst hv4
+    obtain rfl := hs4.symm
+    obtain ⟨sm, hSys, _⟩ := initSystemCalls_split' h
+    exact ⟨sm, hSys⟩
 
+/-- **Pool kind & authority pin** on the compiled `InsuranceModule.handleInitPool` (success path, 27-byte
+    instruction `[0, bump, cooldown, rent, delay, poolKind]`): `poolKind ≤ 1`; the pool key equals the market
+    authority selected by the kind (`insuranceAuth` for `0`, `bufferAuth` for `1`); the signed System
+    `Allocate`/`Assign` calls ran with the kind's PDA tag (`poolTag kind`); and the stored header records the
+    kind. Same frame hypotheses as `compiled_initPool_binds_cooldown_seed`. -/
+theorem compiled_initPool_pins_kind_authority
+    {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
+    {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (hParse : parseStrict7 input PErr.aliasedAccounts s =
+      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
+    (hRun : InsuranceModule.handleInitPool input s = .ok () s')
+    (hPool : SpanValid (AccountView.dataPtr pool) InsPoolHeader.size)
+    (hKeys : ∀ a ∈ [perc, dex, mkt, mint],
+      InitKeySpan (AccountView.dataPtr pool) (AccountView.keyPtr a))
+    (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId
+      (s.readU8 (ix.ptr + 1)) (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
+      (s.readU64 (ix.ptr + 10))
+      (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
+        .ok () sm →
+      ∀ a ∈ [perc, dex, mkt, mint],
+        readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a))
+    (hLen27 : ix.len ≥ 27) :
+    s.readU8 (ix.ptr + 26) ≤ 1 ∧
+    readPubkey s (AccountView.dataPtr mkt + InsuranceModule.poolAuthOff (s.readU8 (ix.ptr + 26))) =
+      readPubkey s (AccountView.keyPtr pool) ∧
+    (∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
+        (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
+        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset))
+        (s.readU8 (ix.ptr + 26)) s = .ok () sm) ∧
+    (InsPoolHeader.read s' (AccountView.dataPtr pool)).poolKind = s.readU8 (ix.ptr + 26) := by
+  have hHdr := insModule_init_pins_authorities hParse hRun hPool hKeys hSystem
+  have hKindHdr : (InsPoolHeader.read s' (AccountView.dataPtr pool)).poolKind = s.readU8 (ix.ptr + 26) := by
+    rw [hHdr]; exact ite_eq_left hLen27
+  unfold InsuranceModule.handleInitPool at hRun
+  obtain ⟨_, _, hp, h⟩ := (do_bind_ok_iff ..).mp hRun
+  rw [hParse] at hp
+  cases hp
+  obtain ⟨hLen, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  skip_pure h using (PureM.isSigner _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.isWritable _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.isWritable _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.checkSystemProg _)
+  skip_pure h using (PureM.isSigner _)
+  skip_pure h using (PureM.require _ _)
+  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨hv1, hs1⟩ := (loadU8_ok_iff ..).mp hb
+  subst hv1
+  obtain rfl := hs1.symm
+  obtain ⟨_, _, hc, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨hv2, hs2⟩ := (loadU64_ok_iff ..).mp hc
+  subst hv2
+  obtain rfl := hs2.symm
+  obtain ⟨_, _, hr, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨hv3, hs3⟩ := (loadU64_ok_iff ..).mp hr
+  subst hv3
+  obtain rfl := hs3.symm
+  replace h := TypedInsuranceSpecs.peel_optLoad h
+  replace h := TypedInsuranceSpecs.peel_optLoadU8 h
+  obtain ⟨hKB, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  have hK1 : s.readU8 (ix.ptr + 26) ≤ 1 := by
+    have := of_decide_eq_true hKB
+    rwa [ite_eq_left hLen27] at this
+  obtain ⟨_, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  obtain ⟨_, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  obtain ⟨_, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  skip_pure h using (PureM.pubkeyEq _ _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.dataLen _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.pubkeyEq _ _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.dataLen _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.loadU32 _ _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.pubkeyEq _ _)
+  skip_pure h using (PureM.require _ _)
+  obtain ⟨bA, hbA, h⟩ := (do_bind_pure_ok_iff (PureM.pubkeyEq _ _) _ _ _ _).mp h
+  obtain ⟨hAuth, h⟩ := (do_require_bind_ok _ _ _ _ _ _).mp h
+  have hAuthEq := ((pubkeyEq_ok_iff ..).mp hbA).1
+  rw [hAuth] at hAuthEq
+  have hAuth' := of_decide_eq_true hAuthEq.symm
+  rw [ite_eq_left hLen27] at hAuth'
+  skip_pure h using (PureM.pubkeyEq _ _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.dataLen _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.loadU32 _ _)
+  skip_pure h using (PureM.require _ _)
+  skip_pure h using (PureM.pubkeyEq _ _)
+  skip_pure h using (PureM.require _ _)
+  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
+  change rawLoadU64 (pool + ABI.accLamportsOffset) _ = .ok _ _ at hb
+  obtain ⟨hv4, hs4⟩ := (rawLoadU64_ok_iff ..).mp hb
+  subst hv4
+  obtain rfl := hs4.symm
+  obtain ⟨sm, hSys, _⟩ := initSystemCalls_split' h
+  refine ⟨hK1, hAuth', ⟨sm, ?_⟩, hKindHdr⟩
+  rwa [ite_eq_left hLen27] at hSys
+
+/-- **Buffer pool init** (`poolKind = 1`): a successful 27-byte `InitPool` with kind byte `1` pins
+    `mkt.bufferAuth = pool.key`, creates the pool PDA via System `Allocate`/`Assign` signed with the
+    `"buf_pool"` tag (`TAG_BUF_POOL`, disjoint from `TAG_INS_POOL`), and stores `poolKind = 1`;
+    kind bytes `> 1` are rejected. -/
+theorem compiled_initPool_buffer_pins_bufferAuth
+    {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
+    {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (hParse : parseStrict7 input PErr.aliasedAccounts s =
+      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
+    (hRun : InsuranceModule.handleInitPool input s = .ok () s')
+    (hPool : SpanValid (AccountView.dataPtr pool) InsPoolHeader.size)
+    (hKeys : ∀ a ∈ [perc, dex, mkt, mint],
+      InitKeySpan (AccountView.dataPtr pool) (AccountView.keyPtr a))
+    (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId
+      (s.readU8 (ix.ptr + 1)) (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
+      (s.readU64 (ix.ptr + 10))
+      (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
+        .ok () sm →
+      ∀ a ∈ [perc, dex, mkt, mint],
+        readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a))
+    (hLen27 : ix.len ≥ 27) (hKind : s.readU8 (ix.ptr + 26) = 1) :
+    readPubkey s (AccountView.dataPtr mkt + MktOff.bufferAuth) = readPubkey s (AccountView.keyPtr pool) ∧
+    (∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
+        (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
+        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset)) 1 s = .ok () sm) ∧
+    InsuranceModule.poolTag 1 = InsuranceModule.TAG_BUF_POOL ∧
+    InsuranceModule.TAG_BUF_POOL ≠ InsuranceModule.TAG_INS_POOL ∧
+    (InsPoolHeader.read s' (AccountView.dataPtr pool)).poolKind = 1 := by
+  obtain ⟨_, hA, hSys, hHdr⟩ :=
+    compiled_initPool_pins_kind_authority hParse hRun hPool hKeys hSystem hLen27
+  rw [hKind] at hA hSys hHdr
+  exact ⟨hA, hSys, rfl, by decide, hHdr⟩
+
+/-! ## 5. Genesis `initDex` record and OCO sibling cancel -/
+
+/-- **Genesis (Dex-record level).**  Any successful compiled `Core.SimpleOps.handleInitDex` run
+    (Op 0, which requires a zero-magic preallocated account) writes a genesis `Dex` whose every
+    bucket is zero, `vaultBalance = 0`, `nextMarketId = 1`, `magic = MAGIC_DEX`, and therefore
+    satisfies `DexBucketsConserved`.  NOT proved here: the SPL-vault half of the chain invariant
+    (`TypedChainGlobalInvAt`), see the summary. -/
 theorem genesis_initDex_dex_record {c metas signers ix p t}
     (bounds : AgaveTxBounds c metas signers ix)
     (run : Percolator.Core.SimpleOps.handleInitDex ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
@@ -232,10 +524,26 @@ theorem genesis_initDex_dex_record {c metas signers ix p t}
     Percolator.Verify.TypedSimpleSpecs.handleInitDex_spec bounds run
   refine ⟨b, ?_⟩
   dsimp only
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hCons⟩ <;> rw [hRec] <;> rfl
+  refine ?_
+  have h := hRec
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hCons⟩ <;> rw [h] <;> rfl
 
+/-- **OCO fill cancels sibling** (pure `LimitMatcher` model): a fill of at least the sibling's
+    remaining quantity zeroes it; in general the decrement is `min fill rem ≤ rem`. -/
 theorem oco_fill_cancels_sibling_when_fill_covers (fillQty remOco : Nat) :
     min fillQty remOco ≤ remOco ∧ (fillQty ≥ remOco → remOco - min fillQty remOco = 0) :=
   LimitMatcher.oco_sync_cancels_partner fillQty remOco
+
+#print axioms genesis_initDex_dex_record
+#print axioms compiled_initPool_binds_cooldown_seed
+#print axioms compiled_initPool_pins_kind_authority
+#print axioms compiled_initPool_buffer_pins_bufferAuth
+#print axioms oco_fill_cancels_sibling_when_fill_covers
+#print axioms all_opcodes_dispatched_and_covered
+#print axioms dispatch_ok_is_live
+#print axioms rulesResidual
+#print axioms market_rules_frozen_trace_unconditional
+#print axioms pvComputeMarginWithAdlFloor_eq_core
+#print axioms pvInlineEffQty_eq_effQtyCeil
 
 end Percolator.Verify.TypedFrozenAndGenesis

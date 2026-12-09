@@ -329,9 +329,9 @@ theorem handleTrade_spec {c : Chain} {metas : List TxAccMeta} {signers : List Pu
   svm_symexec h
   refine ⟨b, ?_, ?_, b.ownerS_canon_cases, ?_⟩
   · exact (b.tx.lift_checkSigner (err := Err.missingRequiredSignature) b.ownerL_nonDup
-      ((requireSigner_ok_iff ..).mpr ⟨hsigner, rfl⟩)).1
+      ((requireSigner_ok_iff ..).mpr ⟨by assumption, rfl⟩)).1
   · have hS := (b.tx.lift_checkSigner (err := Err.missingRequiredSignature) b.ownerS_canon_nonDup
-      ((requireSigner_ok_iff ..).mpr ⟨hsigner_1, rfl⟩)).1
+      ((requireSigner_ok_iff ..).mpr ⟨by assumption, rfl⟩)).1
     simpa only [TradePrefixAccs.Bundle.ownerSKey, ← b.ownerS_canon_key] using hS
   · have hNe : readPubkey b.tx.sPre (AccountView.keyPtr (b.tx.slotPtr 2)) ≠
         readPubkey b.tx.sPre (AccountView.keyPtr (b.tx.slotPtr 4)) := hkeyNe

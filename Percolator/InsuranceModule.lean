@@ -51,6 +51,7 @@ def MAGIC_INS_POOL     : UInt32 := 0x50534E49         -- "INSP"
 def MAGIC_INS_RECPT    : UInt32 := 0x52534E49         -- "INSR"
 def DEAD_INS_SHARES    : UInt64 := 1_000              -- permanently locked dead shares (anti-ERC4626 inflation & permanent totalShares > 0!)
 def TAG_INS_POOL       : UInt64 := 0x6C6F6F705F736E69 -- "ins_pool" (8 bytes little-endian)
+def TAG_BUF_POOL       : UInt64 := 0x6C6F6F705F667562 -- "buf_pool" (8 bytes little-endian)
 def MAX_COOLDOWN_SLOTS : UInt64 := 1_512_000          -- ≈ 7 days at 400ms/slot
 def MAX_WITHDRAW_DELAY_SLOTS : UInt64 := MAX_COOLDOWN_SLOTS -- ≈ 7 days at 400ms/slot
 
@@ -85,6 +86,7 @@ namespace InsPoolOff
   def size           : UInt64 := 160
   def magic          : UInt64 := 0   -- u32 ("INSP")
   def bump           : UInt64 := 4   -- u8  (PDA bump for ["ins_pool", mkt.key, cooldownSlots_le])
+  def poolKind       : UInt64 := 5   -- u8  (0 = Insurance pool via Core Op 8/9; 1 = Buffer pool via Op 24/25)
   -- bytes 5..7: zero padding
   def cooldownSlots  : UInt64 := 8   -- u64 (anti-JIT withdraw cooldown in slots; 0 = disabled)
   def totalShares    : UInt64 := 16  -- u64 (includes DEAD_INS_SHARES once initialized!)
@@ -96,7 +98,7 @@ namespace InsPoolOff
 end InsPoolOff
 
 namespace InsRecOff
-  def size              : UInt64 := 104
+  def size              : UInt64 := 136
   def magic             : UInt64 := 0  -- u32 ("INSR"; permanently stamped "DEAD" on CloseReceipt)
   def lastDepositBucket : UInt64 := 4  -- u32 ((curSlot >>> 4) &&& 0xFFFFFFFF; legacy compatibility)
   def shares            : UInt64 := 8  -- u64
@@ -105,13 +107,17 @@ namespace InsRecOff
   def lastDepositSlot   : UInt64 := 80 -- u64 (exact full-precision deposit slot; zero truncation/wrap)
   def pendingWithdrawShares : UInt64 := 88 -- u64 (shares queued by RequestWithdraw; 0 = none)
   def withdrawUnlockSlot    : UInt64 := 96 -- u64 (slot at which the queued withdrawal unlocks)
+  def startSlot             : UInt64 := 104 -- u64 (slot at which the current risk period started)
+  def withdrawRequestSlot   : UInt64 := 112 -- u64 (slot of the queued RequestWithdraw; 0 = none)
+  def exitCapPayout         : UInt64 := 120 -- u64 (cash NAV value of the queued shares at request time)
+  def minShares             : UInt64 := 128 -- u64 (smallest share balance held during the current risk period)
 end InsRecOff
 
 theorem ins_layout_sizes_valid :
     InsPoolOff.quoteMint + 32 ≤ InsPoolOff.size ∧ InsPoolOff.size % 8 == 0 ∧
     InsRecOff.owner + 32 ≤ InsRecOff.size ∧ InsRecOff.size % 8 == 0 ∧
     InsPoolOff.withdrawDelaySlots + 8 ≤ InsPoolOff.size ∧
-    InsRecOff.withdrawUnlockSlot + 8 ≤ InsRecOff.size := by
+    InsRecOff.minShares + 8 ≤ InsRecOff.size := by
   decide
 
 /-! ### Pure Share-Pool & Cash-Only Exit Formal Proofs (0 `sorry`, 0 custom axioms) -/
@@ -211,11 +217,23 @@ def checkInsPool (pool : AccountView) (progId : Ptr) : SolanaM Unit := do
   SolanaM.require ((← AccountView.dataLen pool) >= InsPoolOff.size) Err.invalidAccountData
   SolanaM.require ((← loadU32 (AccountView.dataPtr pool) InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic
 
+/-- PDA seed tag by pool kind: `0` ⇒ `"ins_pool"`, otherwise `"buf_pool"`. -/
+def poolTag (kind : UInt8) : UInt64 := if kind == 0 then TAG_INS_POOL else TAG_BUF_POOL
+/-- Core opcode a pool kind deposits through (`0` ⇒ Op 8 `DepositInsurance`, else Op 24 `DepositBuffer`). -/
+def poolDepositOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.depositInsurance else IxOp.depositBuffer
+/-- Core opcode a pool kind withdraws through (`0` ⇒ Op 9, else Op 25 `WithdrawBuffer`). -/
+def poolWithdrawOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.withdrawInsurance else IxOp.withdrawBuffer
+/-- `Market` offset of the pool's cash bucket (`0` ⇒ `insurance`, else `buffer`). -/
+def poolCashOff (kind : UInt8) : UInt64 := if kind == 0 then MktOff.insurance else MktOff.buffer
+/-- `Market` offset of the pool's pinned authority (`0` ⇒ `insuranceAuth`, else `bufferAuth`). -/
+def poolAuthOff (kind : UInt8) : UInt64 := if kind == 0 then MktOff.insuranceAuth else MktOff.bufferAuth
+
 /-- Write PDA signer seeds `["ins_pool"(8B), mktKey(32B), cooldownSlots(8B), bump(1B)]` into `sbuf` (96B). -/
-def writeInsPoolPdaSeeds (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (bump : UInt8) : SolanaM Ptr := do
+def writeInsPoolPdaSeeds (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (bump : UInt8)
+    (tag : UInt64 := TAG_INS_POOL) : SolanaM Ptr := do
   let seedsArr   := sbuf + 16
   let signersArr := sbuf + 80
-  storeU64 sbuf 0 TAG_INS_POOL
+  storeU64 sbuf 0 tag
   storeU8  sbuf 8 bump
   storeU64 seedsArr 0  sbuf;        storeU64 seedsArr 8  8
   storeU64 seedsArr 16 mktKeyPtr;   storeU64 seedsArr 24 32
@@ -229,10 +247,10 @@ def writeInsPoolPdaSeeds (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (bum
     `withdrawDelaySlots > 0`; needs 176 B. The signer group sits at `sbuf + 80` exactly like the
     4-seed variant (tag/bump 16 | pad | signers 16 @ 80 | five seeds 80 @ 96). -/
 def writeInsPoolPdaSeeds5 (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delayPtr : Ptr)
-    (bump : UInt8) : SolanaM Unit := do
+    (bump : UInt8) (tag : UInt64 := TAG_INS_POOL) : SolanaM Unit := do
   let seedsArr   := sbuf + 96
   let signersArr := sbuf + 80
-  storeU64 sbuf 0 TAG_INS_POOL
+  storeU64 sbuf 0 tag
   storeU8  sbuf 8 bump
   storeU64 seedsArr 0  sbuf;        storeU64 seedsArr 8  8
   storeU64 seedsArr 16 mktKeyPtr;   storeU64 seedsArr 24 32
@@ -246,16 +264,17 @@ def writeInsPoolPdaSeeds5 (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
     keeps the legacy 4-seed PDA (backward-compatible addresses); `> 0` binds the delay into a
     5-seed PDA (anti-front-run). -/
 def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delayPtr : Ptr)
-    (bump : UInt8) : SolanaM Unit := do
+    (bump : UInt8) (tag : UInt64 := TAG_INS_POOL) : SolanaM Unit := do
   let delayVal ← loadU64 delayPtr 0
   if delayVal == 0 then
-    let _ ← writeInsPoolPdaSeeds sbuf mktKeyPtr cooldownPtr bump
-  else writeInsPoolPdaSeeds5 sbuf mktKeyPtr cooldownPtr delayPtr bump
+    let _ ← writeInsPoolPdaSeeds sbuf mktKeyPtr cooldownPtr bump tag
+  else writeInsPoolPdaSeeds5 sbuf mktKeyPtr cooldownPtr delayPtr bump tag
 
 /-- Invoke Solana `SystemProgram::Allocate` (opcode 8u32) with 4-seed PDA signer
     `["ins_pool"(8B), mktKey(32B), cooldownSlots(8B), bump(1B)]` to allocate `space` bytes for `pool`. -/
 @[noinline] def systemAllocateInsPoolSigned (sysProg pool : AccountView) (space : UInt64)
-    (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delay : UInt64) (bump : UInt8) : SolanaM Unit := do
+    (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delay : UInt64) (bump : UInt8)
+    (tag : UInt64 := TAG_INS_POOL) : SolanaM Unit := do
   let buf ← stackAlloc 312
   let metas := buf + 40
   let infos := buf + 56
@@ -268,7 +287,7 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
   writeMeta metas pool 1 1
   writeAccountInfo infos pool
   writeInstruction buf (AccountView.keyPtr sysProg) metas 1 data 12
-  writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump
+  writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump tag
   let signersArr := sbuf + 80
   let rc ← sysInvokeSignedC buf infos 1 signersArr 1
   SolanaM.require (rc == 0) rc
@@ -276,7 +295,8 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
 /-- Invoke Solana `SystemProgram::Assign` (opcode 1u32) with 4-seed PDA signer
     `["ins_pool"(8B), mktKey(32B), cooldownSlots(8B), bump(1B)]` to assign ownership of `pool` to `newOwnerKeyPtr`. -/
 @[noinline] def systemAssignInsPoolSigned (sysProg pool : AccountView) (newOwnerKeyPtr : Ptr)
-    (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delay : UInt64) (bump : UInt8) : SolanaM Unit := do
+    (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delay : UInt64) (bump : UInt8)
+    (tag : UInt64 := TAG_INS_POOL) : SolanaM Unit := do
   let buf ← stackAlloc 336
   let metas := buf + 40
   let infos := buf + 56
@@ -289,7 +309,7 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
   writeMeta metas pool 1 1
   writeAccountInfo infos pool
   writeInstruction buf (AccountView.keyPtr sysProg) metas 1 data 36
-  writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump
+  writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump tag
   let signersArr := sbuf + 80
   let rc ← sysInvokeSignedC buf infos 1 signersArr 1
   SolanaM.require (rc == 0) rc
@@ -297,7 +317,7 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
 /-- Outlined 7-account unsigned CPI into Core `Percolator::DepositInsurance` (Op 8),
     forwarding top-level `owner` signature: `[dex(w), mkt(w), owner(s), srcTok(w), mint, vaultPda(w), tokProg]`. -/
 @[noinline] def cpiDepositInsurance (percProg : AccountView) (accs7Ptr : Ptr)
-    (amount : UInt64) : SolanaM Unit := do
+    (amount : UInt64) (op : UInt8 := IxOp.depositInsurance) : SolanaM Unit := do
   let dex      ← loadU64 accs7Ptr 0
   let mkt      ← loadU64 accs7Ptr 8
   let owner    ← loadU64 accs7Ptr 16
@@ -309,7 +329,7 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
   let metas := buf + 40
   let infos := buf + 152
   let data  := buf + 544
-  storeU8  data 0 IxOp.depositInsurance
+  storeU8  data 0 op
   storeU64 data 1 amount
   writeMeta metas        dex      1 0
   writeMeta (metas + 16) mkt      1 0
@@ -333,8 +353,8 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
     signed by `pool` PDA `["ins_pool", mkt.key, cooldownSlots, bump]`:
     `[dex(w), mkt(w), pool(s), destTok(w), mint, vaultPda(w), tokProg]`. -/
 @[noinline] def cpiWithdrawInsurance (percProg : AccountView) (accs7Ptr : Ptr)
-    (amount : UInt64) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delayPtr : Ptr) (bump : UInt8) :
-    SolanaM Unit := do
+    (amount : UInt64) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (delayPtr : Ptr) (bump : UInt8)
+    (op : UInt8 := IxOp.withdrawInsurance) (tag : UInt64 := TAG_INS_POOL) : SolanaM Unit := do
   let dex      ← loadU64 accs7Ptr 0
   let mkt      ← loadU64 accs7Ptr 8
   let pool     ← loadU64 accs7Ptr 16
@@ -347,7 +367,7 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
   let infos := buf + 152
   let data  := buf + 544
   let sbuf  := buf + 560
-  storeU8  data 0 IxOp.withdrawInsurance
+  storeU8  data 0 op
   storeU64 data 1 amount
   writeMeta metas        dex      1 0
   writeMeta (metas + 16) mkt      1 0
@@ -364,7 +384,7 @@ def writeInsPoolPdaSeedsD (sbuf : Ptr) (mktKeyPtr : Ptr) (cooldownPtr : Ptr) (de
   writeAccountInfo (infos + 280) vaultPda
   writeAccountInfo (infos + 336) tokProg
   writeInstruction buf (AccountView.keyPtr percProg) metas 7 data 9
-  writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump
+  writeInsPoolPdaSeedsD sbuf mktKeyPtr cooldownPtr delayPtr bump tag
   let signersArr := sbuf + 80
   let rc ← sysInvokeSignedC buf infos 7 signersArr 1
   SolanaM.require (rc == 0) rc
@@ -390,6 +410,8 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   let cooldownSlots ← loadU64 ix.ptr 2
   let rentLamports  ← loadU64 ix.ptr 10
   let withdrawDelaySlots ← if ix.len >= 26 then loadU64 ix.ptr 18 else pure 0
+  let poolKind ← if ix.len >= 27 then loadU8 ix.ptr 26 else pure 0
+  SolanaM.require (poolKind <= 1) PErr.invalidParams
   SolanaM.require (cooldownSlots <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
   SolanaM.require (withdrawDelaySlots <= MAX_WITHDRAW_DELAY_SLOTS) PErr.invalidParams
   SolanaM.require (rentLamports >= 2_039_280) PErr.invalidParams
@@ -405,7 +427,8 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   let mData := AccountView.dataPtr mkt
   SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
   SolanaM.require (← pubkeyEq (mData + MktOff.dex) (AccountView.keyPtr dex)) IErr.dexMismatch
-  SolanaM.require (← pubkeyEq (mData + MktOff.insuranceAuth) (AccountView.keyPtr pool)) IErr.authMismatch
+  SolanaM.require (← pubkeyEq (mData + poolAuthOff poolKind)
+    (AccountView.keyPtr pool)) IErr.authMismatch
 
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr dex) (AccountView.keyPtr percProg)) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen dex) >= DexOff.size) Err.invalidAccountData
@@ -420,14 +443,15 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   if curLam < rentLamports then
     systemTransfer sysProg payer pool (rentLamports - curLam)
   systemAllocateInsPoolSigned sysProg pool InsPoolOff.size (AccountView.keyPtr mkt) (ix.ptr + 2)
-    withdrawDelaySlots bump
+    withdrawDelaySlots bump (poolTag poolKind)
   systemAssignInsPoolSigned   sysProg pool progId (AccountView.keyPtr mkt) (ix.ptr + 2)
-    withdrawDelaySlots bump
+    withdrawDelaySlots bump (poolTag poolKind)
 
   let pData := AccountView.dataPtr pool
   zeroWords pData 0 (InsPoolOff.size >>> 3)
   storeU32 pData InsPoolOff.magic MAGIC_INS_POOL
   storeU8  pData InsPoolOff.bump bump
+  storeU8  pData InsPoolOff.poolKind poolKind
   storeU64 pData InsPoolOff.cooldownSlots cooldownSlots
   storeU64 pData InsPoolOff.totalShares 0
   storeU64 pData InsPoolOff.withdrawDelaySlots withdrawDelaySlots
@@ -437,6 +461,25 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   pubkeyCopy (pData + InsPoolOff.quoteMint)      (AccountView.keyPtr quoteMint)
   log64 EVT_INS_INIT cooldownSlots bump.toUInt64 withdrawDelaySlots 0
 
+@[noinline] def depositNav (kind : UInt8) (mData : Ptr) : SolanaM UInt64 := do
+  if kind == 0 then
+    let ins     ← loadU64 mData MktOff.insurance
+    let fronted ← loadU64 mData MktOff.insFronted
+    let nav     ← checkedAdd64 ins fronted
+    let maxFrontBps ← loadU16 mData MktOff.maxFrontBps
+    let maxF ← mulDiv64 nav maxFrontBps.toUInt64 BPS_DEN
+    SolanaM.require (fronted <= maxF) PErr.invalidParams
+    pure nav
+  else loadU64 mData MktOff.buffer
+
+/-- Peek the `poolKind` byte of the first account (`0` if absent/short); every handler re-validates the
+    pool (`checkInsPool`) so a forged byte only selects a path that then fails the owner/magic checks. -/
+def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
+  let (n, pool, _, _) ← parseIxOnly input
+  if n >= 1 && (← AccountView.dataLen pool) > InsPoolOff.poolKind then
+    loadU8 (AccountView.dataPtr pool) InsPoolOff.poolKind
+  else pure 0
+
 /-- Op 1 (`Deposit`): Permissionless LP deposit at combined NAV `I + F`, working at ANY time
     (even when `mkt.insFronted > 0`!).
     Accounts (10):
@@ -444,7 +487,7 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
       `5. srcTok (W)`, `6. mint`, `7. vaultPda (W)`, `8. tokProg`, `9. percProg`.
     Ix data (9 bytes): `[1, amount:u64]`, optionally `[1, amount:u64, minShares:u64]` (≥ 17 bytes;
     the mint is checked against `minShares` BEFORE any state write or CPI). -/
-def handleDeposit (input : Ptr) : SolanaM Unit := do
+def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10 && ix.len >= 9) Err.invalidInstructionData
   let receipt  ← AccountView.nextCursor pool
@@ -487,12 +530,7 @@ def handleDeposit (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
 
   -- Read live combined NAV `I + F` BEFORE CPI and enforce Core `maxFrontBps` cash-floor invariant!
-  let ins     ← loadU64 mData MktOff.insurance
-  let fronted ← loadU64 mData MktOff.insFronted
-  let nav     ← checkedAdd64 ins fronted
-  let maxFrontBps ← loadU16 mData MktOff.maxFrontBps
-  let maxF ← mulDiv64 nav maxFrontBps.toUInt64 BPS_DEN
-  SolanaM.require (fronted <= maxF) PErr.invalidParams
+  let nav ← depositNav kind mData
 
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
@@ -528,13 +566,19 @@ def handleDeposit (input : Ptr) : SolanaM Unit := do
     SolanaM.require (← pubkeyEq (rData + InsRecOff.pool)  (AccountView.keyPtr pool))  IErr.poolMismatch
     SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
 
-  let newRecSh ← checkedAdd64 (← loadU64 rData InsRecOff.shares) minted
+  let oldRecSh ← loadU64 rData InsRecOff.shares
+  let oldMin ← loadU64 rData InsRecOff.minShares
+  let newRecSh ← checkedAdd64 oldRecSh minted
   let curSlot  ← getClockSlot
   let curBucket := (curSlot >>> 4) &&& 0xFFFFFFFF
   storeU64 pData InsPoolOff.totalShares newTotSh
   storeU64 rData InsRecOff.shares newRecSh
   storeU32 rData InsRecOff.lastDepositBucket curBucket.toUInt32
   storeU64 rData InsRecOff.lastDepositSlot curSlot
+  -- Latest start slot on EVERY deposit; `minShares` tracks the smallest size of the risk period.
+  storeU64 rData InsRecOff.startSlot curSlot
+  let newMin := if oldRecSh == 0 then newRecSh else if oldMin <= newRecSh then oldMin else newRecSh
+  storeU64 rData InsRecOff.minShares newMin
 
   -- CPI into Core `Op 8 DepositInsurance(amount)` (forwarding `owner` signature)
   let accs7 ← stackAlloc 56
@@ -546,7 +590,36 @@ def handleDeposit (input : Ptr) : SolanaM Unit := do
   storeU64 accs7 40 vaultPda
   storeU64 accs7 48 tokProg
   cpiDepositInsurance percProg accs7 amount
+    (poolDepositOp kind)
   log64 EVT_INS_DEPOSIT amount minted newTotSh nav
+
+/-- Queued-exit gate and reward cap for `Withdraw` (only when `delay > 0`): the burn must be covered by a
+    matured request (`0 < pending`, `burn ≤ pending`, `unlock ≤ curSlot`) and the result is
+    `capLimit = floor(burn * exitCapPayout / pending)`. With `delay = 0` there is no cap (`UInt64.max`). -/
+@[noinline] def exitCapLimit (rData : Ptr) (delay burn : UInt64) : SolanaM UInt64 := do
+  if delay > 0 then
+    let pendingSh ← loadU64 rData InsRecOff.pendingWithdrawShares
+    let unlockSlot ← loadU64 rData InsRecOff.withdrawUnlockSlot
+    SolanaM.require (pendingSh > 0) IErr.withdrawNotRequested
+    SolanaM.require (burn <= pendingSh) IErr.withdrawExceedsRequest
+    let curSlot ← getClockSlot
+    SolanaM.require (curSlot >= unlockSlot) IErr.withdrawTimerActive
+    let exitCap ← loadU64 rData InsRecOff.exitCapPayout
+    mulDiv64 burn exitCap pendingSh
+  else pure 0xFFFFFFFFFFFFFFFF
+
+/-- Consume `burn` of the queued request (only when `delay > 0`): the pending shares shrink, the remaining
+    exit cap shrinks by `capLimit`, and a fully consumed request clears its timer, request slot and cap. -/
+@[noinline] def commitExitQueue (rData : Ptr) (delay burn capLimit : UInt64) : SolanaM Unit := do
+  if delay > 0 then
+    let newPending := (← loadU64 rData InsRecOff.pendingWithdrawShares) - burn
+    storeU64 rData InsRecOff.pendingWithdrawShares newPending
+    if newPending == 0 then
+      storeU64 rData InsRecOff.withdrawRequestSlot 0
+      storeU64 rData InsRecOff.withdrawUnlockSlot 0
+      storeU64 rData InsRecOff.exitCapPayout 0
+    else
+      storeU64 rData InsRecOff.exitCapPayout ((← loadU64 rData InsRecOff.exitCapPayout) - capLimit)
 
 /-- Op 2 (`Withdraw`): Permissionless LP share burn for cash-only pro-rata payout against live
     unencumbered `mkt.insurance` (`I`), working at ANY time — EVEN when `mkt.insFronted > 0`!
@@ -555,7 +628,7 @@ def handleDeposit (input : Ptr) : SolanaM Unit := do
       `5. destTok (W)`, `6. mint`, `7. vaultPda (W)`, `8. tokProg`, `9. percProg`.
     Ix data (9 bytes): `[2, burnShares:u64]`.
     When `pool.withdrawDelaySlots > 0` the burn must be covered by a matured `RequestWithdraw`. -/
-def handleWithdraw (input : Ptr) : SolanaM Unit := do
+def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 10 && ix.len >= 9) Err.invalidInstructionData
   let receipt  ← AccountView.nextCursor pool
@@ -606,14 +679,10 @@ def handleWithdraw (input : Ptr) : SolanaM Unit := do
     SolanaM.require (curSlot >= unlockSlot) IErr.cooldownActive
 
   -- Enforce the queued-withdrawal timer (bank-run resistance): burn ≤ pending and `curSlot ≥ unlock`.
+  -- Also derives `capLimit = floor(burn * exitCapPayout / pending)`: rewards accrued after the request
+  -- are capped (`UInt64.max` = no cap when the timer is disabled); losses stay fully absorbed.
   let delay ← loadU64 pData InsPoolOff.withdrawDelaySlots
-  if delay > 0 then
-    let pendingSh ← loadU64 rData InsRecOff.pendingWithdrawShares
-    let unlockSlot ← loadU64 rData InsRecOff.withdrawUnlockSlot
-    SolanaM.require (pendingSh > 0) IErr.withdrawNotRequested
-    SolanaM.require (burnShares <= pendingSh) IErr.withdrawExceedsRequest
-    let curSlot ← getClockSlot
-    SolanaM.require (curSlot >= unlockSlot) IErr.withdrawTimerActive
+  let capLimit ← exitCapLimit rData delay burnShares
 
   -- Read live unencumbered `I = mkt.insurance` BEFORE CPI!
   -- If `mkt` was already tombstoned & closed (0-byte System account), treat `I = 0` so
@@ -622,21 +691,22 @@ def handleWithdraw (input : Ptr) : SolanaM Unit := do
     if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
        (← AccountView.dataLen mkt) >= MktOff.size &&
        (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
-      loadU64 (AccountView.dataPtr mkt) MktOff.insurance
+      loadU64 (AccountView.dataPtr mkt) (poolCashOff kind)
     else pure 0
 
   -- Cash-only pro-rata payout (`payout <= ins` ALWAYS!)
-  let payout ← mulDiv64 burnShares ins totSh
+  let livePayout ← mulDiv64 burnShares ins totSh
+  let payout := if livePayout <= capLimit then livePayout else capLimit
 
   -- Checks-Effects-Interactions: burn shares BEFORE PDA-signed CPI!
   let newRecSh := curSh - burnShares
   let newTotSh := totSh - burnShares
   storeU64 rData InsRecOff.shares newRecSh
+  let oldMin ← loadU64 rData InsRecOff.minShares
+  let newMin := if newRecSh == 0 then 0 else if oldMin <= newRecSh then oldMin else newRecSh
+  storeU64 rData InsRecOff.minShares newMin
   storeU64 pData InsPoolOff.totalShares newTotSh
-  if delay > 0 then
-    let newPending := (← loadU64 rData InsRecOff.pendingWithdrawShares) - burnShares
-    storeU64 rData InsRecOff.pendingWithdrawShares newPending
-    if newPending == 0 then storeU64 rData InsRecOff.withdrawUnlockSlot 0
+  commitExitQueue rData delay burnShares capLimit
 
   if payout > 0 then
     SolanaM.require (← AccountView.isWritable dex) Err.invalidAccountData
@@ -655,6 +725,7 @@ def handleWithdraw (input : Ptr) : SolanaM Unit := do
     let bump ← loadU8 pData InsPoolOff.bump
     cpiWithdrawInsurance percProg accs7 payout (AccountView.keyPtr mkt) (pData + InsPoolOff.cooldownSlots)
       (pData + InsPoolOff.withdrawDelaySlots) bump
+      (poolWithdrawOp kind) (poolTag kind)
   log64 EVT_INS_WITHDRAW burnShares payout newTotSh ins
 
 /-- Op 3 (`CloseReceipt`): Permanently close an empty (`shares == 0`) `InsReceipt`,
@@ -681,11 +752,18 @@ def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
   AccountView.setLamports receipt 0
   log64 EVT_INS_CLOSE recLam 0 0 0
 
+/-- Live cash NAV a queued exit is priced at: `I + F` for an insurance pool, `B` for a buffer pool. -/
+@[noinline] def requestNav (kind : UInt8) (mData : Ptr) : SolanaM UInt64 := do
+  if kind == 0 then checkedAdd64 (← loadU64 mData MktOff.insurance) (← loadU64 mData MktOff.insFronted)
+  else loadU64 mData MktOff.buffer
+
 /-- Op 4 (`RequestWithdraw`): queue `reqShares` for withdrawal after `pool.withdrawDelaySlots`.
     Shares are NOT burned: the LP stays fully exposed to losses during `[curSlot, unlockSlot)`.
-    Accounts (3): `0. pool`, `1. receipt (W)`, `2. owner (S)`. Ix data (`>= 9` bytes): `[4, reqShares:u64]`. -/
-def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
-  let (pool, receipt, owner, ix, progId) ← parseStrict3 input PErr.aliasedAccounts
+    Snapshots `exitCapPayout = floor(reqShares * (I + F) / totalShares)` so later fee yield is capped.
+    Accounts (4): `0. pool`, `1. receipt (W)`, `2. owner (S)`, `3. mkt`.
+    Ix data (`>= 9` bytes): `[4, reqShares:u64]`. -/
+def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
+  let (pool, receipt, owner, mkt, ix, progId) ← parseStrict4 input PErr.aliasedAccounts
   SolanaM.require (ix.len >= 9) Err.invalidInstructionData
   SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
@@ -700,17 +778,34 @@ def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
   let reqShares ← loadU64 ix.ptr 1
   SolanaM.require (reqShares > 0) PErr.invalidParams
   let curSh ← loadU64 rData InsRecOff.shares
+  let pData := AccountView.dataPtr pool
+  let delay ← loadU64 pData InsPoolOff.withdrawDelaySlots
+  SolanaM.require (delay > 0) PErr.invalidParams
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt) (pData + InsPoolOff.market)) IErr.mktMismatch
+  let totSh ← loadU64 pData InsPoolOff.totalShares
+  SolanaM.require (totSh > 0) PErr.nonzeroState
   SolanaM.require (reqShares <= curSh) PErr.insufficientFunds
   SolanaM.require ((← loadU64 rData InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
 
-  let delay ← loadU64 (AccountView.dataPtr pool) InsPoolOff.withdrawDelaySlots
+  -- Live combined NAV `I + F` at request time (0 if the market was tombstoned/closed).
+  let navAtReq ←
+    if (← pubkeyEq (AccountView.ownerPtr mkt) (pData + InsPoolOff.percolatorProg)) &&
+       (← AccountView.dataLen mkt) >= MktOff.size &&
+       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
+      requestNav kind (AccountView.dataPtr mkt)
+    else pure 0
+  let capPayout ← mulDiv64 reqShares navAtReq totSh
+
   let curSlot ← getClockSlot
   let unlockSlot ← checkedAdd64 curSlot delay
   storeU64 rData InsRecOff.pendingWithdrawShares reqShares
+  storeU64 rData InsRecOff.withdrawRequestSlot curSlot
   storeU64 rData InsRecOff.withdrawUnlockSlot unlockSlot
-  log64 EVT_INS_REQ_WITHDRAW reqShares unlockSlot delay 0
+  storeU64 rData InsRecOff.exitCapPayout capPayout
+  log64 EVT_INS_REQ_WITHDRAW reqShares unlockSlot capPayout curSlot
 
-/-- Op 5 (`CancelWithdraw`): clear a queued withdrawal. Accounts (2): `0. receipt (W)`, `1. owner (S)`.
+/-- Op 5 (`CancelWithdraw`): clear a queued withdrawal and restart the risk-reward clock
+    (`startSlot := curSlot`). Accounts (2): `0. receipt (W)`, `1. owner (S)`.
     Ix data (`>= 1` byte): `[5]`. -/
 def handleCancelWithdraw (input : Ptr) : SolanaM Unit := do
   let (receipt, owner, _, progId) ← parseStrict2 input PErr.aliasedAccounts
@@ -721,9 +816,18 @@ def handleCancelWithdraw (input : Ptr) : SolanaM Unit := do
   let rData := AccountView.dataPtr receipt
   SolanaM.require ((← loadU32 rData InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
   SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
+  let curSlot ← getClockSlot
   storeU64 rData InsRecOff.pendingWithdrawShares 0
+  storeU64 rData InsRecOff.withdrawRequestSlot 0
   storeU64 rData InsRecOff.withdrawUnlockSlot 0
-  log64 EVT_INS_CANCEL_WITHDRAW 0 0 0 0
+  storeU64 rData InsRecOff.exitCapPayout 0
+  storeU64 rData InsRecOff.startSlot curSlot
+  log64 EVT_INS_CANCEL_WITHDRAW curSlot 0 0 0
+
+def handleDeposit (input : Ptr) : SolanaM Unit := do handleDepositK (← peekPoolKind input) input
+def handleWithdraw (input : Ptr) : SolanaM Unit := do handleWithdrawK (← peekPoolKind input) input
+def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
+  handleRequestWithdrawK (← peekPoolKind input) input
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
