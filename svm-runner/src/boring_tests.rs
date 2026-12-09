@@ -1268,7 +1268,8 @@ pub fn test_boring_matcher_amm_single_signer_fills(elf: &[u8], matcher_elf: &[u8
     e.svm.airdrop(&lp_owner.pubkey(), 10_000_000_000).unwrap();
     let lp_tok = create_tok_acc(&mut e.svm, &e.mint, &lp_owner.pubkey(), 2_000 * POS_SCALE);
 
-    let prop_ctx = create_prog_acc(&mut e.svm, &matcher_prog, PROP_AMM_SIZE);
+    let prop_ctx_kp = create_prog_acc_kp(&mut e.svm, &matcher_prog, PROP_AMM_SIZE);
+    let prop_ctx = prop_ctx_kp.pubkey();
     let lp_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
     e.portfolios.push(lp_pfl);
 
@@ -1278,7 +1279,7 @@ pub fn test_boring_matcher_amm_single_signer_fills(elf: &[u8], matcher_elf: &[u8
         &mut e.svm,
         ix_init_prop_amm(matcher_prog, prop_ctx, lp_owner.pubkey(), 0, 50, 10, 10 * POS_SCALE, &[btc_mid]),
         &e.payer,
-        &[&e.payer, &lp_owner],
+        &[&e.payer, &lp_owner, &prop_ctx_kp],
     );
     // LP keeps 100% EOA custody over `lp_pfl` and binds `prop_ctx` via `SetPortfolioMatcher`
     send_ok(&mut e.svm, ix_init_portfolio(e.prog_id, e.dex, lp_pfl, lp_owner.pubkey()), &e.payer, &[&e.payer, &lp_owner]);
@@ -1936,11 +1937,12 @@ pub fn test_audited_security_regressions(elf: &[u8], matcher_elf: &[u8], ins_mod
     let lp_owner = Keypair::new();
     e.svm.airdrop(&lp_owner.pubkey(), 10_000_000_000).unwrap();
     let lp_tok = create_tok_acc(&mut e.svm, &e.mint, &lp_owner.pubkey(), 2_000 * POS_SCALE);
-    let prop_ctx = create_prog_acc(&mut e.svm, &matcher_prog, PROP_AMM_SIZE);
+    let prop_ctx_kp = create_prog_acc_kp(&mut e.svm, &matcher_prog, PROP_AMM_SIZE);
+    let prop_ctx = prop_ctx_kp.pubkey();
     let lp_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
     e.portfolios.push(lp_pfl);
     let btc_mid = read_u64(&e.svm, &btc, 8);
-    send_ok(&mut e.svm, ix_init_prop_amm(matcher_prog, prop_ctx, lp_owner.pubkey(), 0, 100, 0, 10 * POS_SCALE, &[btc_mid]), &e.payer, &[&e.payer, &lp_owner]);
+    send_ok(&mut e.svm, ix_init_prop_amm(matcher_prog, prop_ctx, lp_owner.pubkey(), 0, 100, 0, 10 * POS_SCALE, &[btc_mid]), &e.payer, &[&e.payer, &lp_owner, &prop_ctx_kp]);
     send_ok(&mut e.svm, ix_init_portfolio(e.prog_id, e.dex, lp_pfl, lp_owner.pubkey()), &e.payer, &[&e.payer, &lp_owner]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, lp_pfl, lp_owner.pubkey(), Some(prop_ctx)), &e.payer, &[&e.payer, &lp_owner]);
     send_ok(
@@ -2661,7 +2663,7 @@ pub fn test_19_flash_arb_crossing_limit_order_matchers(elf: &[u8], limit_matcher
         Instruction {
             program_id: lm_prog,
             accounts: vec![
-                AccountMeta::new(ctx, false),
+                AccountMeta::new(ctx, true),
                 AccountMeta::new_readonly(owner, true),
                 AccountMeta::new_readonly(perc_prog, false),
                 AccountMeta::new_readonly(dex, false),
@@ -2746,11 +2748,13 @@ pub fn test_19_flash_arb_crossing_limit_order_matchers(elf: &[u8], limit_matcher
     let searcher = e.create_trader(400 * POS_SCALE, 0);
 
     // Initialize 896B 8-slot personal orderbooks for Alice & Bob (pinning `dex`!) and bind via SetPortfolioMatcher
-    let alice_ctx = create_prog_acc(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
-    let bob_ctx   = create_prog_acc(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
-    send_ok(&mut e.svm, ix_init_book(lm_prog, alice_ctx, alice.kp.pubkey(), e.prog_id, e.dex), &e.payer, &[&e.payer, &alice.kp]);
+    let alice_ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+    let alice_ctx = alice_ctx_kp.pubkey();
+    let bob_ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+    let bob_ctx = bob_ctx_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_book(lm_prog, alice_ctx, alice.kp.pubkey(), e.prog_id, e.dex), &e.payer, &[&e.payer, &alice.kp, &alice_ctx_kp]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, alice.pfl, alice.kp.pubkey(), Some(alice_ctx)), &e.payer, &[&e.payer, &alice.kp]);
-    send_ok(&mut e.svm, ix_init_book(lm_prog, bob_ctx, bob.kp.pubkey(), e.prog_id, e.dex), &e.payer, &[&e.payer, &bob.kp]);
+    send_ok(&mut e.svm, ix_init_book(lm_prog, bob_ctx, bob.kp.pubkey(), e.prog_id, e.dex), &e.payer, &[&e.payer, &bob.kp, &bob_ctx_kp]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, bob.pfl, bob.kp.pubkey(), Some(bob_ctx)), &e.payer, &[&e.payer, &bob.kp]);
 
     // Alice places Slot 0: GTC Limit Buy 2 BTC @ $100.50; Bob places Slot 0: GTC Limit Sell 2 BTC @ $99.75
@@ -3232,8 +3236,9 @@ pub fn test_20_pr8_bankrupt_settlement_blocked_regression(elf: &[u8], matcher_el
     e.trade(mkt,       &alice,       &bob,       0, POS_SCALE);
 
     // Bind 0-spread AMM matcher to Bob so Alice can attempt PR #8's `TradeWithMatcher(mode=1, execPrice=markP)`
-    let m_ctx = create_prog_acc(&mut e.svm, &m_prog, PROP_AMM_SIZE);
-    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, m_ctx, bob.kp.pubkey(), 0, 0, 0, 10 * POS_SCALE, &[mid]), &e.payer, &[&e.payer, &bob.kp]);
+    let m_ctx_kp = create_prog_acc_kp(&mut e.svm, &m_prog, PROP_AMM_SIZE);
+    let m_ctx = m_ctx_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, m_ctx, bob.kp.pubkey(), 0, 0, 0, 10 * POS_SCALE, &[mid]), &e.payer, &[&e.payer, &bob.kp, &m_ctx_kp]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, bob.pfl, bob.kp.pubkey(), Some(m_ctx)), &e.payer, &[&e.payer, &bob.kp]);
 
     // Step 1: 1-slot +1% pump ($100 -> $101) on `mkt_early`:
@@ -3831,17 +3836,18 @@ pub fn test_25_network_outage_reprice_exit_snap_and_zero_ins_drain(
     //     Dave posts a Limit Buy @ $82 (closing his Short 1.0); Carol sells her Long 1.0 into it:
     //     - With `limitPrice = 0`: REJECTED `Custom(130)` (safety backstop when taker sets no limitPrice!)
     //     - With `limitPrice = $80`: SUCCEEDS at exact `$82.00`, taking market `OI -> 0`!
-    let dave_ctx = create_prog_acc(&mut e.svm, &lm_prog, 896);
+    let dave_ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, 896);
+    let dave_ctx = dave_ctx_kp.pubkey();
     send_ok(&mut e.svm, Instruction {
         program_id: lm_prog,
         accounts: vec![
-            AccountMeta::new(dave_ctx, false),
+            AccountMeta::new(dave_ctx, true),
             AccountMeta::new_readonly(dave.kp.pubkey(), true),
             AccountMeta::new_readonly(e.prog_id, false),
             AccountMeta::new_readonly(e.dex, false),
         ],
         data: vec![0u8],
-    }, &e.payer, &[&e.payer, &dave.kp]);
+    }, &e.payer, &[&e.payer, &dave.kp, &dave_ctx_kp]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, dave.pfl, dave.kp.pubkey(), Some(dave_ctx)), &e.payer, &[&e.payer, &dave.kp]);
     // Place Limit Buy order (slot 0, ORD_LIMIT=0, isBuy=1, flags=0, oco=0xFF, mid, limitPrice=$82, trig=0, qty=1.0, exp=0, paramA=0)
     let mut place_d = Vec::with_capacity(54);
@@ -4743,8 +4749,9 @@ pub fn test_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit(
 
     let m2_id = read_u64(&e.svm, &m2, 8);
     let lp_prop = e.create_trader(500 * POS_SCALE, 300 * POS_SCALE);
-    let pv_prop = create_prog_acc(&mut e.svm, &m_prog, PROP_AMM_SIZE);
-    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, pv_prop, lp_prop.kp.pubkey(), 0, 0, 0, 20 * POS_SCALE, &[m2_id]), &e.payer, &[&e.payer, &lp_prop.kp]);
+    let pv_prop_kp = create_prog_acc_kp(&mut e.svm, &m_prog, PROP_AMM_SIZE);
+    let pv_prop = pv_prop_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, pv_prop, lp_prop.kp.pubkey(), 0, 0, 0, 20 * POS_SCALE, &[m2_id]), &e.payer, &[&e.payer, &lp_prop.kp, &pv_prop_kp]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, lp_prop.pfl, lp_prop.kp.pubkey(), Some(pv_prop)), &e.payer, &[&e.payer, &lp_prop.kp]);
     send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m2, u2s.pfl, u2s.kp.pubkey(), lp_prop.pfl, m_prog, pv_prop, None, 0, false, 5 * POS_SCALE, 99_400_000), &e.payer, &[&e.payer, &u2s.kp]);
     e.advance_slot(2);
@@ -5484,7 +5491,7 @@ pub fn test_30_user_pov_adversarial_counterexamples(elf: &[u8], limit_matcher_el
         let ix_init_book = |lm: Address, ctx: Address, owner: Address, pp: Address, dex: Address| Instruction {
             program_id: lm,
             accounts: vec![
-                AccountMeta::new(ctx, false),
+                AccountMeta::new(ctx, true),
                 AccountMeta::new_readonly(owner, true),
                 AccountMeta::new_readonly(pp, false),
                 AccountMeta::new_readonly(dex, false),
@@ -5519,8 +5526,9 @@ pub fn test_30_user_pov_adversarial_counterexamples(elf: &[u8], limit_matcher_el
         let m_oco_id = read_u64(&e.svm, &m_oco, 8);
         let u_oco = e.create_trader(500 * POS_SCALE, 200 * POS_SCALE);
         let taker = e.create_trader(500 * POS_SCALE, 200 * POS_SCALE);
-        let ctx = create_prog_acc(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
-        send_ok(&mut e.svm, ix_init_book(lm_prog, ctx, u_oco.kp.pubkey(), e.prog_id, e.dex), &e.payer, &[&e.payer, &u_oco.kp]);
+        let ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+        let ctx = ctx_kp.pubkey();
+        send_ok(&mut e.svm, ix_init_book(lm_prog, ctx, u_oco.kp.pubkey(), e.prog_id, e.dex), &e.payer, &[&e.payer, &u_oco.kp, &ctx_kp]);
         send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, u_oco.pfl, u_oco.kp.pubkey(), Some(ctx)), &e.payer, &[&e.payer, &u_oco.kp]);
         e.trade(m_oco, &u_oco, &taker, 0, POS_SCALE);
 
@@ -6961,8 +6969,9 @@ pub fn test_39_bounty5_dumb_operator_isolation(
     send_ok(&mut e.svm, ix_init_pv_vault(pv_prog, ammv, e.payer.pubkey(), e.dex, ammv_pfl, ammv_pda, ammv_fee, e.prog_id, amm_prog, ammv_bump, 0, 0, POS_SCALE, &[btc_mid]), &e.payer, &[&e.payer, &ammv_kp]);
 
     // Reject 272B PropAMM ctx (`Custom(507)`) AND reject empty/revoke `None` (`Custom(102/103)`):
-    let prop_272 = create_prog_acc(&mut e.svm, &m_prog, PROP_AMM_SIZE);
-    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, prop_272, e.payer.pubkey(), 0, 20, 10, 10 * POS_SCALE, &[btc_mid]), &e.payer, &[&e.payer]);
+    let prop_272_kp = create_prog_acc_kp(&mut e.svm, &m_prog, PROP_AMM_SIZE);
+    let prop_272 = prop_272_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, prop_272, e.payer.pubkey(), 0, 20, 10, 10 * POS_SCALE, &[btc_mid]), &e.payer, &[&e.payer, &prop_272_kp]);
     send_err_custom(&mut e.svm, ix_set_pv_matcher(pv_prog, ammv, e.payer.pubkey(), ammv_pfl, ammv_pda, e.prog_id, Some(prop_272), None), &e.payer, &[&e.payer, &ammv_kp], 507, "Bounty 5 Atk 4a: PercolatorVault rejects 272B PropAMM ctx (507)");
     send_err(&mut e.svm, ix_set_pv_matcher(pv_prog, ammv, e.payer.pubkey(), ammv_pfl, ammv_pda, e.prog_id, None, None), &e.payer, &[&e.payer, &ammv_kp], "Bounty 5 Atk 4b: SetVaultMatcher rejects empty/revoke call");
     // One-shot bind succeeds ONCE, then swap/revoke permanently rejected (102)!
@@ -8602,17 +8611,18 @@ pub fn test_43_clean_room_defensive_audit_regressions(
         let mallory_lp  = e.create_trader(2_000 * POS_SCALE, 500 * POS_SCALE);
         let mallory_tk  = e.create_trader(2_000 * POS_SCALE, 500 * POS_SCALE);
 
-        let alice_ctx = create_prog_acc(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+        let alice_ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+        let alice_ctx = alice_ctx_kp.pubkey();
         send_ok(&mut e.svm, Instruction {
             program_id: lm_prog,
             accounts: vec![
-                AccountMeta::new(alice_ctx, false),
+                AccountMeta::new(alice_ctx, true),
                 AccountMeta::new_readonly(alice.kp.pubkey(), true),
                 AccountMeta::new_readonly(e.prog_id, false),
                 AccountMeta::new_readonly(e.dex, false),
             ],
             data: vec![0],
-        }, &e.payer, &[&e.payer, &alice.kp]);
+        }, &e.payer, &[&e.payer, &alice.kp, &alice_ctx_kp]);
         send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, alice.pfl, alice.kp.pubkey(), Some(alice_ctx)), &e.payer, &[&e.payer, &alice.kp]);
         let mut po = vec![0u8; 54];
         po[0] = 1; po[1] = 0; po[2] = 0; po[3] = 1; po[4] = 0; po[5] = 0xFF;
@@ -8926,17 +8936,18 @@ pub fn test_44_pdd_s4_s5_s6_s8_s9_issue16_regressions(
         let alice = e.create_trader(2_000 * POS_SCALE, 500 * POS_SCALE);
         let bob   = e.create_trader(2_000 * POS_SCALE, 500 * POS_SCALE);
 
-        let ctx = create_prog_acc(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+        let ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+        let ctx = ctx_kp.pubkey();
         send_ok(&mut e.svm, Instruction {
             program_id: lm_prog,
             accounts: vec![
-                AccountMeta::new(ctx, false),
+                AccountMeta::new(ctx, true),
                 AccountMeta::new_readonly(alice.kp.pubkey(), true),
                 AccountMeta::new_readonly(e.prog_id, false),
                 AccountMeta::new_readonly(e.dex, false),
             ],
             data: vec![0],
-        }, &e.payer, &[&e.payer, &alice.kp]);
+        }, &e.payer, &[&e.payer, &alice.kp, &ctx_kp]);
         send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, alice.pfl, alice.kp.pubkey(), Some(ctx)), &e.payer, &[&e.payer, &alice.kp]);
 
         let place = |slot: u8, maker_is_buy: bool, oco_link: u8, lim_p: u64, qty: u64| -> Instruction {
@@ -9407,8 +9418,9 @@ pub fn test_47_change2_buffer_absorbs_bad_debt_and_keeps_trading(
 
     // 3b. `Matcher` (`matcher.so`, Op 23 `TradeWithMatcher(mode = 0)`) open on haircut Short side SUCCEEDS (no pause)!
     let prop_lp = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
-    let prop_ctx = create_prog_acc(&mut e.svm, &m_prog, PROP_AMM_SIZE);
-    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, prop_ctx, prop_lp.kp.pubkey(), 0, 10, 5, 20 * POS_SCALE, &[mid]), &e.payer, &[&e.payer, &prop_lp.kp]);
+    let prop_ctx_kp = create_prog_acc_kp(&mut e.svm, &m_prog, PROP_AMM_SIZE);
+    let prop_ctx = prop_ctx_kp.pubkey();
+    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, prop_ctx, prop_lp.kp.pubkey(), 0, 10, 5, 20 * POS_SCALE, &[mid]), &e.payer, &[&e.payer, &prop_lp.kp, &prop_ctx_kp]);
     send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, prop_lp.pfl, prop_lp.kp.pubkey(), Some(prop_ctx)), &e.payer, &[&e.payer, &prop_lp.kp]);
     let m_taker = e.create_trader(500 * POS_SCALE, 200 * POS_SCALE);
     // m_taker goes Long 1 vs prop_lp going Short 1 (opening directly on the haircut Short side via Matcher!)
@@ -11889,11 +11901,12 @@ pub fn test_66_companion_grok_f3_f6_f7_f8_regressions(
         let btc = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 5, 75);
         let btc_mid = read_u64(&e.svm, &btc, 8);
         let alice = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
-        let ctx = create_prog_acc(&mut e.svm, &lm_prog, 896);
+        let ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, 896);
+        let ctx = ctx_kp.pubkey();
         send_ok(&mut e.svm, Instruction { program_id: lm_prog, accounts: vec![
-            AccountMeta::new(ctx, false), AccountMeta::new_readonly(alice.kp.pubkey(), true),
+            AccountMeta::new(ctx, true), AccountMeta::new_readonly(alice.kp.pubkey(), true),
             AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(e.dex, false),
-        ], data: vec![0u8] }, &e.payer, &[&e.payer, &alice.kp]);
+        ], data: vec![0u8] }, &e.payer, &[&e.payer, &alice.kp, &ctx_kp]);
         let mut d = vec![1u8, 4, 3, 0, 0, 0xFF];
         d.extend_from_slice(&btc_mid.to_le_bytes());
         d.extend_from_slice(&0u64.to_le_bytes());
@@ -12561,18 +12574,140 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
     println!("       [t67] Grok Round 6 F1/F2 (TriggerSettle) + F3 (Token-2022 TLV) regressions PASSED!");
 }
 
+/// Test 73: Issue #56 `Matcher` / `LimitMatcher` fixes
+///   (1) #14b `InitPropAmm` / `InitBook` reject an unsigned `ctx` (`MissingRequiredSignature`);
+///   (2) #8b `CrankTrailing` rejects a stale oracle (`curSlot - lastOracleSlot > maxStaleness`, `Custom(106)`)
+///       and `PropAmmQuote` rejects an offer whose request flag bit 0 (stale / wind-down) is set;
+///   (3) #18 trailing-stop `trailDelta` rounds UP (`trigP = 20`, `paramA = 400` => 1, not 0).
+pub fn test_73_matcher_limit_56_fixes(elf: &[u8], matcher_elf: &[u8], limit_matcher_elf: &[u8]) {
+    const SYSVAR_IX_ID: Address =
+        Address::from_str_const("Sysvar1nstructions1111111111111111111111111");
+    const ORACLE_STALE: u32 = 106;
+    let mut e = BoringEnv::new(elf);
+    let m_prog = Keypair::new().pubkey();
+    e.svm.add_program(m_prog, matcher_elf).unwrap();
+    let lm_prog = Keypair::new().pubkey();
+    e.svm.add_program(lm_prog, limit_matcher_elf).unwrap();
+    let (prog_id, dex) = (e.prog_id, e.dex);
+    let payer = e.payer.insecure_clone();
+    let assert_missing_sig = |svm: &mut LiteSVM, ix: Instruction, signers: &[&Keypair], label: &str| {
+        svm.expire_blockhash();
+        let bh = svm.latest_blockhash();
+        let tx = Transaction::new(signers, Message::new(&[ix], Some(&payer.pubkey())), bh);
+        let err = svm.send_transaction(tx).expect_err(label);
+        assert!(format!("{:?}", err.err).contains("MissingRequiredSignature"), "{}: got {:?}", label, err.err);
+    };
+
+    // (1a) `Matcher.InitPropAmm` with an UNSIGNED ctx (owner signs) is rejected; the signed form succeeds.
+    let owner = Keypair::new();
+    e.svm.airdrop(&owner.pubkey(), 1_000_000_000).unwrap();
+    let ctx_kp = create_prog_acc_kp(&mut e.svm, &m_prog, PROP_AMM_SIZE);
+    let ctx = ctx_kp.pubkey();
+    let mut ix = ix_init_prop_amm(m_prog, ctx, owner.pubkey(), 0, 50, 10, 10 * POS_SCALE, &[1]);
+    ix.accounts[0] = AccountMeta::new(ctx, false);
+    assert_missing_sig(&mut e.svm, ix, &[&payer, &owner], "InitPropAmm must reject unsigned ctx");
+    assert_eq!(read_u64(&e.svm, &ctx, 0) & 0xFFFF_FFFF, 0, "rejected init left ctx uninitialized");
+    send_ok(&mut e.svm, ix_init_prop_amm(m_prog, ctx, owner.pubkey(), 0, 50, 10, 10 * POS_SCALE, &[1]),
+        &e.payer, &[&e.payer, &owner, &ctx_kp]);
+
+    // (2b) `PropAmmQuote` rejects an offer carrying request flag bit 0 (stale / wind-down) and accepts bit 1 only (ADL).
+    let quote = |flag: u8| {
+        let mut data = vec![0u8; 32 + 48];
+        data[0] = 2;
+        data[1] = 1;
+        let offer = &mut data[32..];
+        offer[0] = 0;
+        offer[1] = 1;
+        offer[2] = flag;
+        for (off, value) in [(8, 1u64), (16, POS_SCALE), (32, 100 * POS_SCALE), (40, 1_000u64)] {
+            offer[off..off + 8].copy_from_slice(&value.to_le_bytes());
+        }
+        Instruction { program_id: m_prog, accounts: vec![AccountMeta::new(ctx, false)], data }
+    };
+    send_err_custom(&mut e.svm, quote(1), &e.payer, &[&e.payer], ORACLE_STALE, "PropAmmQuote rejects stale/wind-down flag");
+    send_err_custom(&mut e.svm, quote(3), &e.payer, &[&e.payer], ORACLE_STALE, "PropAmmQuote rejects stale+ADL flag");
+    send_ok(&mut e.svm, quote(2), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, quote(0), &e.payer, &[&e.payer]);
+
+    // Markets: BTC @ $100 and a low-price asset @ 20 raw units; two funded traders.
+    let btc = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 5, 75);
+    let low = e.create_market(20, 10, 1000, 500, 100, 5, 75);
+    let btc_mid = read_u64(&e.svm, &btc, 8);
+    let low_mid = read_u64(&e.svm, &low, 8);
+    let alice = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
+    let bob = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
+
+    // (1b) `LimitMatcher.InitBook` with an UNSIGNED ctx is rejected; the signed form succeeds.
+    let book_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, 896);
+    let book = book_kp.pubkey();
+    let init_book = |ctx_signer: bool| Instruction {
+        program_id: lm_prog,
+        accounts: vec![
+            AccountMeta::new(book, ctx_signer),
+            AccountMeta::new_readonly(alice.kp.pubkey(), true),
+            AccountMeta::new_readonly(prog_id, false),
+            AccountMeta::new_readonly(dex, false),
+        ],
+        data: vec![0u8],
+    };
+    let unsigned = init_book(false);
+    assert_missing_sig(&mut e.svm, unsigned, &[&payer, &alice.kp],
+        "InitBook must reject unsigned ctx");
+    send_ok(&mut e.svm, init_book(true), &e.payer, &[&e.payer, &alice.kp, &book_kp]);
+    send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, alice.pfl, alice.kp.pubkey(), Some(book)),
+        &e.payer, &[&e.payer, &alice.kp]);
+
+    let place = |slot: u8, mid: u64, trig: u64, param_a: u64| {
+        let mut d = vec![1u8, slot, 3 /* trailing stop */, 0 /* maker sells */, 0, 0xFF];
+        for v in [mid, 0, trig, POS_SCALE, 0, param_a] { d.extend_from_slice(&v.to_le_bytes()); }
+        Instruction {
+            program_id: lm_prog,
+            accounts: vec![AccountMeta::new(book, false), AccountMeta::new_readonly(alice.kp.pubkey(), true)],
+            data: d,
+        }
+    };
+    let crank = |mkt: Address, slot: u8| Instruction {
+        program_id: lm_prog,
+        accounts: vec![AccountMeta::new(book, false), AccountMeta::new_readonly(mkt, false)],
+        data: vec![5u8, slot],
+    };
+    let fill = |mkt: Address| ix_trade_with_matcher(
+        prog_id, dex, mkt, bob.pfl, bob.kp.pubkey(), alice.pfl, lm_prog, book, Some(SYSVAR_IX_ID),
+        4, true, POS_SCALE, 0);
+
+    // (3) Low-price trailing stop: floor(20 * 400 / 10_000) = 0 would fire at the watermark itself (0% move);
+    //     ceil = 1 requires `mark <= 19`, so a fill at mark 20 is rejected (`Custom(301)` = not triggered).
+    e.trade(low, &alice, &bob, 0, POS_SCALE);
+    send_ok(&mut e.svm, place(5, low_mid, 20, 400), &e.payer, &[&e.payer, &alice.kp]);
+    send_err_custom(&mut e.svm, fill(low), &e.payer, &[&e.payer, &bob.kp], 301,
+        "trailDelta = ceil(20*400/10000) = 1: trailing stop must NOT fire on a 0% move");
+
+    // (2a) `CrankTrailing` off a stale mark (`> maxStaleness = 50` slots) is rejected; fresh mark succeeds.
+    e.trade(btc, &alice, &bob, 0, POS_SCALE);
+    send_ok(&mut e.svm, place(4, btc_mid, 100 * POS_SCALE, 200), &e.payer, &[&e.payer, &alice.kp]);
+    send_ok(&mut e.svm, crank(btc, 4), &e.payer, &[&e.payer]);
+    e.advance_slot(60);
+    send_err_custom(&mut e.svm, crank(btc, 4), &e.payer, &[&e.payer], ORACLE_STALE,
+        "CrankTrailing must reject a stale oracle mark");
+    e.update_oracle(btc, 101 * POS_SCALE, 0, 0);
+    send_ok(&mut e.svm, crank(btc, 4), &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &book, 256 + 4 * 80 + 24), 101 * POS_SCALE, "fresh crank ratchets the watermark");
+    println!("       [t73] Issue #56 Matcher/LimitMatcher fixes (#14b ctx signer, #8b stale crank/quote, #18 ceil trail) PASSED!");
+}
+
 #[cfg(test)]
 fn test_matcher_notional_weighted_discount(elf: &[u8], matcher_elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
     let matcher = Keypair::new().pubkey();
     e.svm.add_program(matcher, matcher_elf).unwrap();
-    let ctx = create_prog_acc(&mut e.svm, &matcher, PROP_AMM_SIZE);
+    let ctx_kp = create_prog_acc_kp(&mut e.svm, &matcher, PROP_AMM_SIZE);
+    let ctx = ctx_kp.pubkey();
     let cap = 1_000 * POS_SCALE;
     let mark = 1_000_000 * POS_SCALE;
     send_ok(
         &mut e.svm,
         ix_init_prop_amm(matcher, ctx, e.payer.pubkey(), 0, 101, 0, cap, &[1, 2]),
-        &e.payer, &[&e.payer],
+        &e.payer, &[&e.payer, &ctx_kp],
     );
     let quote = |offers: &[(u8, u8, u64, u64, u64)]| {
         let mut data = vec![0; 32 + 48 * offers.len()];
@@ -13392,6 +13527,7 @@ mod tests {
     #[test] fn boring_64_companion_pdd_regressions() { let (e, _, _, adp, pv, _, oamm, ewo, _) = load_elfs(); test_64_companion_pdd_regressions(&e, &adp, &pv, &oamm, &ewo); }
     #[test] fn boring_66_companion_grok_f3_f6_f7_f8_regressions() { let (e, _, lm, adp, pv, rew, oamm, _, _) = load_elfs(); test_66_companion_grok_f3_f6_f7_f8_regressions(&e, &lm, &adp, &pv, &rew, &oamm); }
     #[test] fn boring_67_grok_round6_ewma_token2022_regressions() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_67_grok_round6_ewma_token2022_regressions(&e, &rew, &ewo); }
+    #[test] fn boring_73_matcher_limit_56_fixes() { let (e, m, lm, _, _, _, _, _, _) = load_elfs(); test_73_matcher_limit_56_fixes(&e, &m, &lm); }
     #[test] fn boring_70_reward_excess_rollover_and_ewma_age_cap() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_70_reward_excess_rollover_and_ewma_age_cap(&e, &rew, &ewo); }
     #[test]
     fn boring_68_ins_min_shares_and_withdraw_timer() {

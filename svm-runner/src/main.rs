@@ -1049,7 +1049,7 @@ fn ix_init_prop_amm(
     Instruction {
         program_id: matcher_prog,
         accounts: vec![
-            AccountMeta::new(ctx, false),
+            AccountMeta::new(ctx, true),
             AccountMeta::new_readonly(owner, true),
         ],
         data,
@@ -3291,12 +3291,13 @@ fn main() {
 
     // 9B: Pure 0-Signer CPI-Out PropAMM Composition (Single-Signer Taker Open & Close, 100% EOA LP Custody!)
     let comp_mkt2_mid = read_u64(&svm, &comp_mkt2, MKT_MARKET_ID);
-    let mtch_ctx = create_prog_acc(&mut svm, &matcher_prog, PROP_AMM_SIZE);
+    let mtch_ctx_kp = create_prog_acc_kp(&mut svm, &matcher_prog, PROP_AMM_SIZE);
+    let mtch_ctx = mtch_ctx_kp.pubkey();
     send_ok(
         &mut svm,
         ix_init_prop_amm(matcher_prog, mtch_ctx, lp.pubkey(), 0, 50, 20, 10 * POS_SCALE, &[comp_mkt2_mid]),
         &payer,
-        &[&payer, &lp],
+        &[&payer, &lp, &mtch_ctx_kp],
     );
     let lp_pfl = create_prog_acc(&mut svm, &prog_id, PFL_SIZE);
     send_ok(&mut svm, ix_init_portfolio(prog_id, dex, lp_pfl, lp.pubkey()), &payer, &[&payer, &lp]);
@@ -4633,8 +4634,9 @@ fn main() {
     // Initialize honest Multi-Market PropAMM context on `matcher_prog` (halfSpread=20bps, impact=10bps/unit, maxFill=5.0)
     // Pin immutable allowlist to ONLY the 5 whitelisted markets `r_mkts[0..5]`!
     let prop_mids: Vec<u64> = r_mkts[0..5].iter().map(|m| read_u64(&svm, m, 8)).collect();
-    let prop_ctx = create_prog_acc(&mut svm, &matcher_prog, PROP_AMM_SIZE);
-    send_ok(&mut svm, ix_init_prop_amm(matcher_prog, prop_ctx, prop_lp_kp.pubkey(), 0, 20, 10, 5 * POS_SCALE, &prop_mids), &payer, &[&payer, &prop_lp_kp]);
+    let prop_ctx_kp = create_prog_acc_kp(&mut svm, &matcher_prog, PROP_AMM_SIZE);
+    let prop_ctx = prop_ctx_kp.pubkey();
+    send_ok(&mut svm, ix_init_prop_amm(matcher_prog, prop_ctx, prop_lp_kp.pubkey(), 0, 20, 10, 5 * POS_SCALE, &prop_mids), &payer, &[&payer, &prop_lp_kp, &prop_ctx_kp]);
 
     // 14.1 Unbound LP MUST reject TradeWithMatcher (Custom(131))!
     send_err_custom(
@@ -5010,8 +5012,9 @@ fn main() {
 
     // 15B. Multi-Market (`k=3`) PropAMM Atomic Basket Flip (`mode=4`) on standalone EOA LP portfolio (`h_flat_pfl`)!
     let h_mids: Vec<u64> = h_mkts.iter().map(|m| read_u64(&svm, m, 8)).collect();
-    let pv_prop_ctx = create_prog_acc(&mut svm, &matcher_prog, PROP_AMM_SIZE);
-    send_ok(&mut svm, ix_init_prop_amm(matcher_prog, pv_prop_ctx, h_flat_lp.pubkey(), 0, 20, 10, 10 * POS_SCALE, &h_mids), &payer, &[&payer, &h_flat_lp]);
+    let pv_prop_ctx_kp = create_prog_acc_kp(&mut svm, &matcher_prog, PROP_AMM_SIZE);
+    let pv_prop_ctx = pv_prop_ctx_kp.pubkey();
+    send_ok(&mut svm, ix_init_prop_amm(matcher_prog, pv_prop_ctx, h_flat_lp.pubkey(), 0, 20, 10, 10 * POS_SCALE, &h_mids), &payer, &[&payer, &h_flat_lp, &pv_prop_ctx_kp]);
     send_ok(&mut svm, ix_set_portfolio_matcher(prog_id, h_flat_pfl, h_flat_lp.pubkey(), Some(pv_prop_ctx)), &payer, &[&payer, &h_flat_lp]);
     send_ok(&mut svm, ix_trade_with_matcher_batch(
         prog_id, h_dex, h_taker_pfl, h_taker.pubkey(), h_flat_pfl, matcher_prog, pv_prop_ctx,
@@ -5408,8 +5411,9 @@ fn main() {
         // 16C-1: Binding `evil_matcher.so` ctx OR `272 B` PropAMM ctx -> REJECTED Custom(507) (`VErr.matcherNotAllowed`)!
         let x_evil_ctx = create_prog_acc(&mut svm, &evil_prog, PROP_AMM_SIZE);
         send_err_custom(&mut svm, ix_set_pv_matcher(pv_prog, x_pv_vault, payer.pubkey(), x_pv_pfl, x_pv_pda, prog_id, Some(x_evil_ctx), None), &payer, &[&payer, &x_pv_vault_kp], 507, "16C-1: PercolatorVault rejects evil_matcher.so ctx");
-        let x_prop_272 = create_prog_acc(&mut svm, &matcher_prog, PROP_AMM_SIZE);
-        send_ok(&mut svm, ix_init_prop_amm(matcher_prog, x_prop_272, payer.pubkey(), 0, 20, 10, 10 * POS_SCALE, &[x_btc_adp_mid]), &payer, &[&payer]);
+        let x_prop_272_kp = create_prog_acc_kp(&mut svm, &matcher_prog, PROP_AMM_SIZE);
+        let x_prop_272 = x_prop_272_kp.pubkey();
+        send_ok(&mut svm, ix_init_prop_amm(matcher_prog, x_prop_272, payer.pubkey(), 0, 20, 10, 10 * POS_SCALE, &[x_btc_adp_mid]), &payer, &[&payer, &x_prop_272_kp]);
         send_err_custom(&mut svm, ix_set_pv_matcher(pv_prog, x_pv_vault, payer.pubkey(), x_pv_pfl, x_pv_pda, prog_id, Some(x_prop_272), None), &payer, &[&payer, &x_pv_vault_kp], 507, "16C-1b: PercolatorVault rejects 272B PropAMM ctx");
 
         // 16C-2: Binding `OracleAmmCtx` allowing `[x_btc_adp_mid, x_atk_adp_mid]` -> REJECTED Custom(508) (`VErr.marketNotAllowed`)!

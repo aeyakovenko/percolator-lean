@@ -8,6 +8,8 @@
 import Percolator.Core.Dispatch
 import Percolator.InsuranceModule
 import Percolator.Layout
+import Percolator.Verify.TypedSimpleSpecs
+import Percolator.Verify.TypedWindDownAndLiveness
 import LeanSVM.Verify.World
 import LeanSVM.Verify.CalleeLink
 namespace Percolator.Verify.TypedProofBAndD
@@ -192,6 +194,33 @@ theorem typed_proofB_cross_market_isolation
     fun _ _ _ h => by simp only [Percolator.Core.entrypoint, SolanaM.runEntry, h]⟩
   simp only [AccDb.solvent, MktBooks.isolated] at hSolN ⊢
   omega
+/-- Non-vacuous Core-dispatch isolation (#54 #3): `user`'s portfolio account may be **writable** and appear in
+    the transaction, yet a successful compiled `Percolator.Core.dispatch` of `SetPortfolioMatcher` either leaves
+    it byte-identical or the portfolio's recorded owner is a transaction signer. No account is assumed read-only
+    and no handler behaviour is assumed: the proof routes `Core.dispatch` to `handleSetPortfolioMatcher` and
+    uses its exact wire spec. (Permissionless ops that legitimately credit a portfolio, e.g. `DepositCollateral`
+    or `Liquidate` on a leg in the target market, are out of this theorem's opcode scope.) -/
+theorem typed_proofB_core_dispatch_rejects_unauthorized_user_mutation
+    {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {p : Pubkey}
+    {t : SvmState} {user : Pubkey} {aU : ChainAcct}
+    (bounds : AgaveTxBounds c metas signers ix) (hlen : 0 < ix.size)
+    (hOp : byteArrayRead ix 0 = IxOp.setPortfolioMatcher) (hU : c.accts user = some aU)
+    (run : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
+    (commitTx c metas signers t).accts user = c.accts user ∨
+      (PortfolioHeader.readBytes aU.data).owner ∈ signers := by
+  rw [Percolator.Verify.TypedWindDownAndLiveness.route_serialized bounds hlen, hOp] at run
+  have hH : Percolator.Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO (serializeTx c metas signers ix p) =
+      .ok () t := by
+    simpa (config := {decide := true}) [TypedChainComposition.route, IxOp.initDex, IxOp.createMarket,
+      IxOp.updateOracle, IxOp.initPortfolio, IxOp.depositCollateral, IxOp.withdrawCollateral,
+      IxOp.depositInsurance, IxOp.withdrawInsurance, IxOp.refreshLeg, IxOp.trade, IxOp.liquidate,
+      IxOp.clearDeadLeg, IxOp.startWindDown, IxOp.resolveMarket, IxOp.claimResolved, IxOp.closeAccount,
+      IxOp.claimReward, IxOp.setPortfolioMatcher] using run
+  obtain ⟨b, old, hold, hOwn, hSig, -, -, -, -, -, -, hFrame⟩ :=
+    Percolator.Verify.TypedSimpleSpecs.handleSetPortfolioMatcher_spec bounds hH
+  by_cases hk : user = b.pflKey
+  · subst hk; rw [hU] at hold; cases hold; exact Or.inr (hOwn ▸ hSig)
+  · exact Or.inl (hFrame user hk (fun h => absurd h (by simp [hU])))
 structure LpPool where (I F S : Nat) (res : Bool) (vault : Nat)
 structure LpInv (bps : Nat) (origin s : LpPool) : Prop where
   originS : 0 < origin.S

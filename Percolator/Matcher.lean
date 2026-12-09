@@ -173,12 +173,14 @@ decreasing_by
 
 /-- Op 0 (`InitPropAmm`): Initialize a 272-byte CPI-Out PropAMM context (`owner == progId`, `magic == 0`)
     with an IMMUTABLE market allowlist (`nAllowed ∈ [1..8]`).
-    Accounts: `0. ctx (W)`, `1. owner (S)`.
+    Accounts: `0. ctx (W, S)` (must co-sign: no 2-tx init front-run), `1. owner (S)`.
     Ix data (`28 + 8 * nAllowed` B):
       `[0, paused:u8, nAllowed:u8, pad:u8, halfSpreadBps:u64, impactBps:u64, maxFillQty:u64, mid_0..mid_{n-1}:u64]`. -/
 def handleInitPropAmm (input : Ptr) : SolanaM Unit := do
   let (ctx, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
   SolanaM.require (ix.len >= 36) Err.invalidInstructionData
+  -- #56 #14b: `ctx` must co-sign so a front-runner cannot hijack it between `CreateAccount` and `InitPropAmm`.
+  SolanaM.require (← AccountView.isSigner ctx) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
@@ -306,10 +308,13 @@ def quoteBatchOffersLoop (d ixPtr : Ptr) (buyHalfSp sellHalfSp maxFill nAllowed 
     let oPtr := ixPtr + 32 + i * 48
     let mode        ← loadU8  oPtr 0
     let takerIsLong ← loadU8  oPtr 1
+    let rFlags      ← loadU8  oPtr 2
     let mid         ← loadU64 oPtr 8
     let maxQty      ← loadU64 oPtr 16
     let markP       ← loadU64 oPtr 32
     let maxMove     ← loadU64 oPtr 40
+    -- #56 #8b: bit 0 of the request flags = stale / non-ACTIVE (wind-down) mark; never quote it blindly.
+    SolanaM.require ((rFlags &&& 1) == 0) PErr.oracleStale
     SolanaM.require ((mode == 0 || mode == 1 || mode == 4) && maxQty > 0 && markP > 0 && markP <= MAX_PRICE) PErr.invalidParams
     checkMarketAllowedLoop d mid 0 nAllowed
 

@@ -462,7 +462,7 @@ decreasing_by
   let isPriceImprove : Bool := (flags &&& OrdFlag.priceImprove) != 0
 
   if isReduceOnly && mode != 1 then return false
-  if (flags &&& OrdFlag.pauseOnRamp) != 0 && (← loadU8 oPtr 2) != 0 then return false
+  if (flags &&& OrdFlag.pauseOnRamp) != 0 && ((← loadU8 oPtr 2) &&& 3) != 0 then return false
 
   let otype   ← loadU8  op OrdOff.orderType
   let limitP  ← loadU64 op OrdOff.limitPrice
@@ -499,7 +499,7 @@ decreasing_by
   else if otype == OrdType.trailingStop then
     -- Trailing Stop: watermark = trigP, trailBps = paramA
     if trigP == 0 || paramA == 0 then return false
-    let trailDelta ← mulDiv64 trigP paramA BPS_DEN
+    let trailDelta ← mulDiv64Ceil trigP paramA BPS_DEN
     let fired :=
       if makerIsBuy then markP >= trigP + trailDelta
       else (trigP > trailDelta && markP <= trigP - trailDelta)
@@ -608,9 +608,12 @@ decreasing_by
 /-! ### 6 Minimal Instructions (`InitBook`, `PlaceOrder`, `FillOrders`, `CancelOrder`, `CancelAll`, `CrankTrailing`) -/
 
 /-- Op 0 (`InitBook`): Initialize an 896-byte 8-slot `LimitBookCtx` (`magic == 0`, pins `owner`, `percolatorProg`, and `dex`).
-    Accounts: `0. ctx (W)`, `1. owner (S)`, `2. percolatorProg`, `3. dex` (valid `Percolator` `Dex` account). Ix data (1B): `[0]`. -/
+    Accounts: `0. ctx (W, S)`, `1. owner (S)`, `2. percolatorProg`,
+    `3. dex` (valid `Percolator` `Dex` account). Ix data (1B): `[0]`. -/
 def handleInitBook (input : Ptr) : SolanaM Unit := do
   let (ctx, owner, percProg, dex, _, progId) ← parseStrict4 input PErr.aliasedAccounts
+  -- #56 #14b: `ctx` must co-sign so a front-runner cannot hijack it between `CreateAccount` and `InitBook`.
+  SolanaM.require (← AccountView.isSigner ctx) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
@@ -777,6 +780,11 @@ def handleCrankTrailing (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (mData + MktOff.dex) (d + BookOff.dex)) LErr.badMarket
   -- F6: never ratchet off a resolved / wind-down (stale) mark.
   SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
+  -- #56 #8b: never ratchet off a stale active mark either (`curSlot - lastOracleSlot <= maxStaleness`).
+  let lastOrac ← loadU64 mData MktOff.lastOracleSlot
+  let maxStale ← loadU64 mData MktOff.maxStaleness
+  let curSlot  ← getClockSlot
+  SolanaM.require (curSlot >= lastOrac && curSlot - lastOrac <= maxStale) PErr.oracleStale
 
   let slotIdx := (← loadU8 ix.ptr 1).toUInt64
   SolanaM.require (slotIdx < MAX_ORDERS) LErr.badSlot

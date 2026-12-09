@@ -512,6 +512,7 @@ theorem matcher_init_pins_authorities
     (hOk : handleInitPropAmm input s = .ok () s') (hCtx : ctx.toNat + 360 < 2 ^ 64)
     (hKeyDisj : spansDisjoint (AccountView.dataPtr ctx) PropOff.size (AccountView.keyPtr authority) 32)
     (hKeyFit : (AccountView.keyPtr authority).toNat + 32 ≤ 2 ^ 64) :
+    s.readU8 (ctx + ABI.accIsSignerOffset) ≠ 0 ∧
     s.readU8 (authority + ABI.accIsSignerOffset) ≠ 0 ∧ s.readU8 (ctx + ABI.accIsWritableOffset) ≠ 0 ∧
     readPubkey s (AccountView.ownerPtr ctx) = readPubkey s progId ∧
     s.readU64 (ctx + ABI.accDataLenOffset) = PropOff.size ∧
@@ -528,7 +529,7 @@ theorem matcher_init_pins_authorities
     memEqOutside s'.mem s.mem (inSpanNat (AccountView.dataPtr ctx) 272) := by
   unfold handleInitPropAmm at hOk; obtain ⟨_, hP, hOk⟩ := bind_pureM_ok hOk
   rw [hParse] at hP; rcases (SvmStep.ok.inj hP) with ⟨rfl, _⟩; dsimp only at hOk; pks hOk
-  rename_i h36B hSigner hWritable hProg hLenEq hM0B hAllow; have hParams := hg
+  rename_i h36B hCtxSigner hSigner hWritable hProg hLenEq hM0B hAllow; have hParams := hg
   let paused := s.readU8 (ix.ptr + 1); let n8 := s.readU8 (ix.ptr + 2); let half := s.readU64 (ix.ptr + 4)
   let impact := s.readU64 (ix.ptr + 12); let maxF := s.readU64 (ix.ptr + 20); let nAl := n8.toUInt64
   rcases hAllow with ⟨⟨hGe, hLe⟩, _⟩; rcases hParams with ⟨hHalfLe, hMaxPos⟩
@@ -569,7 +570,7 @@ theorem matcher_init_pins_authorities
   obtain ⟨hPaint, hMagP, hOwnP, hHP, hIP, hMP⟩ := painted_spec sZ d k half impact maxF paused n8 hD
   have hFinal : memEqOutside s'.mem s.mem (inSpanNat d 272) :=
     memEqOutside_trans (memEqOutside_trans (memEqOutside_weaken hFrC (by span_out)) hPaint) hFrZ
-  refine ⟨hSigner, hWritable, hProg, hLenEq, by simpa [PropOff.magic] using hM0B,
+  refine ⟨hCtxSigner, hSigner, hWritable, hProg, hLenEq, by simpa [PropOff.magic] using hM0B,
     le_iff_toNat.mp h36B, hgeN, hcnt, by simpa [natBps] using le_iff_toNat.mp hHalfLe, lt_iff_toNat.mp hMaxPos,
     by rw [readU32_eq_of_mem_eq_outside (p := d + PropOff.magic) (by omega) hFrC (by span_out), hMagP],
     by rw [readPubkey_eq_of_mem_eq_outside (p := d + PropOff.owner) (by omega) hFrC (by span_out), hOwnP],
