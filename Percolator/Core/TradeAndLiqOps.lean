@@ -212,6 +212,10 @@ def handleLiquidate (input : Ptr) : SolanaM Unit := do
   let side ← Leg.get_side lp
   let rawB ← Leg.get_rawBasis lp
   SolanaM.require (side != SIDE_FLAT && rawB > 0) PErr.invalidSide
+  -- #56 #10: dead legs (`oiSide == 0`, fully ADL-drained side) route exclusively to `Op 13 ClearDeadLeg`;
+  -- a `mode = 0` bankruptcy on one would hit `eff == minOi == 0` and kill an ACTIVE buffered market.
+  let oiSide0 ← loadU64 mData (if side == SIDE_LONG then Market.oiLongOff else Market.oiShortOff)
+  SolanaM.require (oiSide0 > 0) PErr.adlHaircutActive
 
   let shortfall ← settleAndRefreshLeg dData mData fData slotIdx curSlot (mode == 0)
   let freeCap ← PortfolioHeader.get_capital fData
@@ -529,7 +533,8 @@ decreasing_by
 
 /-- Validate `k` distinct market accounts & serialize all `k` offers into `reqBuf` in one pass
     so `matcherProg` sees ALL `k` offers simultaneously in ONE CPI (zero tx introspection!).
-    `ctxBuf` holds `[dexKeyPtr, progId, ixPtr, mktArr, reqBuf, k]`. Returns cursor after `mkt_{k-1}`. -/
+    `ctxBuf` holds `[dexKeyPtr, progId, ixPtr, mktArr, reqBuf, k, curSlot]`. Returns cursor after `mkt_{k-1}`.
+    Offer byte `2` carries the market flags (bit 0 stale/wind-down, bit 1 ADL active, bit 2 same-slot oracle). -/
 def prepMatcherOffersLoop (curMkt ctxBuf : Ptr) (i : UInt64) : SolanaM Ptr := do
   if h : i < MAX_LEGS then
     let k ← loadU64 ctxBuf 40
@@ -559,10 +564,20 @@ def prepMatcherOffersLoop (curMkt ctxBuf : Ptr) (i : UInt64) : SolanaM Ptr := do
       let adlL     ← Market.get_adlLong mData
       let adlS     ← Market.get_adlShort mData
       let adlActive : Bool := adlL < ADL_ONE || adlS < ADL_ONE
-      let isRamping : UInt8 := if adlActive then 2 else 0
+      -- #56 #8: `rOff[2]` market flags: bit 0 = stale oracle or not `STATUS_ACTIVE`, bit 1 = ADL active
+      -- (unchanged), bit 2 = oracle updated in `curSlot` (so matchers can see same-slot oracle moves).
+      let curSlot  ← loadU64 ctxBuf 48
+      let st       ← Market.get_status mData
+      let lastSlot ← Market.get_lastOracleSlot mData
+      let maxStale ← Market.get_maxStaleness mData
+      let staleOrWindDown : Bool :=
+        st != STATUS_ACTIVE || (curSlot >= lastSlot && curSlot - lastSlot > maxStale)
+      let sameSlotOracle : Bool := lastSlot == curSlot
+      let mktFlags : UInt8 := (if staleOrWindDown then 1 else 0) ||| (if adlActive then 2 else 0) |||
+        (if sameSlotOracle then 4 else 0)
       storeU8  rOff 0  mode
       storeU8  rOff 1  takerIsLong
-      storeU8  rOff 2  isRamping
+      storeU8  rOff 2  mktFlags
       storeU64 rOff 8  mid
       storeU64 rOff 16 maxQty
       storeU64 rOff 24 limitPrice

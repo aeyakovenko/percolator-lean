@@ -289,7 +289,8 @@ def computeMarginWithAdlFloor (effQty oi raw markPrice bps floor : UInt64) : Sol
     - Normal leg (`bankruptMark == 0` or `requireLocked == true`): enforces `bankruptMark == 0`,
       exact `leg.entryK == mkt.kSide` (price & funding), `(mkt.lastOracleSlot != curSlot || leg.postOracle == 1)`
       (same-slot pre-oracle staleness & zero-`dK` cancellation), AND live ADL/margin coherence
-      (`leg.cachedMm == computeMarginWithFloor(effQtyCeil rawB oiSide rawSide, markP, mmBps, minMm)`).
+      (`leg.cachedMm == computeMarginWithFloor(effQtyCeil rawB oiSide rawSide, markP, mmBps, minMm)`),
+      plus, when `requireLocked`, the same exact live coherence for `leg.cachedIm` at `imBps` (`#56 #9`).
     - Bankrupt-probed leg (`bankruptMark == 1`, allowed ONLY in `Liquidate` when `requireLocked == false`):
       re-verifies LIVE against `mkt` that `leg.entryK > mkt.kSide` and `loss > posPnl + freeCap + lockedMm`,
       defeating pre-oracle `probeBankrupt → positive UpdateOracle → Liquidate`! -/
@@ -314,10 +315,17 @@ def verifyLegFreshAgainstMkt (pflData lp mkt progId curSlot : UInt64) (requireLo
     let markP   ← Market.get_markPrice mData
     let mmBps   ← Market.get_mmBps mData
     let minMm   ← Market.get_minMm mData
+    let imBps   ← Market.get_imBps mData
     let effRaw  ← effQtyCeil rawB oiSide rawSide
     let expMm0  ← computeMarginWithAdlFloor effRaw oiSide rawSide markP mmBps minMm
     let expMm   := if rawB > 0 && expMm0 < minMm then minMm else expMm0
     SolanaM.require ((← Leg.get_cachedMm lp) == expMm) PErr.stalePortfolioLeg
+    -- #56 #9: IM paths (`requireLocked`) also pin `cachedIm` to the exact live `syncLegMargins` formula, so a
+    -- same-slot partial-ADL snap that raises `expIm` while `expMm` stays at `minMm` cannot pass with stale `totalIm`.
+    if requireLocked then
+      let expIm0 ← computeMarginWithAdlFloor effRaw oiSide rawSide markP imBps minMm
+      let expIm  := if rawB > 0 && expIm0 < minMm then minMm else expIm0
+      SolanaM.require ((← Leg.get_cachedIm lp) == expIm) PErr.stalePortfolioLeg
   else
     SolanaM.require (entryK > kSide) PErr.stalePortfolioLeg
     let rawB ← Leg.get_rawBasis lp
@@ -638,7 +646,8 @@ def realizeFrontedPnl (dData mData fData : Ptr) (posPnl rPool totPnl availIns : 
     1. If `status != STATUS_ACTIVE`: defer payout to `ResolveMarket` + `ClaimResolved` (single canonical wind-down path).
     2. Else if `R_m >= P^+_m && P^+_m > 0`: realize 1:1 from `R_m` into `pfl.capital` (`0` fronting).
     3. Else if `maxFrontBps > 0 && P^+_m > 0` (active market):
-       compute `availIns` bounded by cumulative `maxFrontBps` of `I_m + insFronted` and call `realizeFrontedPnl`.
+       compute `availIns` bounded by cumulative `maxFrontBps` of `I_m + insFronted` (saturating at `u64::MAX`)
+       and call `realizeFrontedPnl`.
     4. Otherwise leave `posPnl` pending until losers settle into `R_m`.
     Strictly contained to market `m`'s own `R_m + I_m` (zero cross-market contagion, exact
     `V == C + I + R + F + B`, and `Pfl.capital' >= Pfl.capital` unconditionally)! -/
@@ -662,7 +671,9 @@ def realizeWinnerPnl (dData mData fData : Ptr) (posPnl : UInt64) :
     if maxFrontBps > 0 && totPnl > 0 then
       let ins     ← Market.get_insurance mData
       let fronted ← Market.get_insFronted mData
-      let nav     ← checkedAdd64 ins fronted
+      -- #56 #15: saturate (`insFronted` lies outside the 5-bucket `vaultBalance` sum, so `ins + fronted` may
+      -- exceed `u64::MAX` on high-supply quote mints; a checked add would DoS every fronted realization).
+      let nav := if ins > 0xFFFFFFFFFFFFFFFF - fronted then 0xFFFFFFFFFFFFFFFF else ins + fronted
       let capIns  ←
         if maxFrontBps.toUInt64 == BPS_DEN then pure nav
         else mulDiv64 nav maxFrontBps.toUInt64 BPS_DEN

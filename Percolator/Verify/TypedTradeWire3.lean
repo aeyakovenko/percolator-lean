@@ -520,15 +520,21 @@ theorem findMktInTrailLoop_pure (cur lpKey rem : UInt64) :
     PureM (findMktInTrailLoop cur lpKey rem) :=
   fun _ _ _ h => (TypedTradeAndLiqSpecs.findMktInTrailLoop_readback h).1
 private theorem verifyLegFreshAgainstMkt_stepB (pflData lp mkt progId curSlot : UInt64)
-    (rl : Bool) {s s' : SvmState} (hSp : StackRoom s 24)
+    (rl : Bool) {s s' : SvmState} (hSp : StackRoom s (if rl then 40 else 24))
     (hok : verifyLegFreshAgainstMkt pflData lp mkt progId curSlot rl s = .ok () s') :
-    StepOKB s s' 24 := by
-  stepb hSp hok unfolding verifyLegFreshAgainstMkt
+    StepOKB s s' (if rl then 40 else 24) := by
+  cases rl
+  · apply StackOnlyB.run_le (hSp := hSp) (h := hok)
+    · unfold verifyLegFreshAgainstMkt
+      simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_false]
+      stack_only
+    · decide
+  · stepb hSp hok unfolding verifyLegFreshAgainstMkt
 theorem verifyLegMktFresh_stepB (pflData lp freshCtx curSlot : UInt64)
-    (rl : Bool) {s s' : SvmState} (hSp : StackRoom s 24)
+    (rl : Bool) {s s' : SvmState} (hSp : StackRoom s (if rl then 40 else 24))
     (hok : verifyLegMktFresh pflData lp freshCtx curSlot rl s = .ok () s') :
-    StepOKB s s' 24 := by
-  stepb hSp hok unfolding verifyLegMktFresh
+    StepOKB s s' (if rl then 40 else 24) := by
+  cases rl <;> stepb hSp hok unfolding verifyLegMktFresh
 /-- Freshness of leg `j` of `p` at `s`, as enforced by one `checkAllLegsFreshLoop` iteration. -/
 private def LegFreshAt (s : SvmState) (p cur j : UInt64) (rl : Bool) : Prop :=
   let L := Leg.read s (legPtrAt p j)
@@ -536,9 +542,9 @@ private def LegFreshAt (s : SvmState) (p cur j : UInt64) (rl : Bool) : Prop :=
     L.lastRefreshSlot = cur ∧ (rl = true → L.bankruptMark = 0 ∧ L.cachedMm ≤ L.lockedMm)
 theorem checkAllLegsFreshLoop_stepB {d m p : Ptr} (pf : PFrame d m p)
     (fc cur idx : UInt64) (rl : Bool) {s s' : SvmState}
-    (hSp : StackRoom s ((8 - idx.toNat) * 24))
+    (hSp : StackRoom s ((8 - idx.toNat) * if rl then 40 else 24))
     (h : checkAllLegsFreshLoop p fc cur idx rl s = .ok () s') :
-    StepOKB s s' ((8 - idx.toNat) * 24) ∧
+    StepOKB s s' ((8 - idx.toNat) * if rl then 40 else 24) ∧
     ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 →
       let L := Leg.read s' (legPtrAt p j)
       L.active ≠ 0 → L.side ≠ SIDE_FLAT →
@@ -551,8 +557,9 @@ theorem checkAllLegsFreshLoop_stepB {d m p : Ptr} (pf : PFrame d m p)
     exact Leg.read_eq_of_mem_agree (pf.leg hj).vl
       (hM.read_eq_of_disj (pf.leg hj).vl (by omega) hHi (fun _ _ hF => hF))
   have key : ∀ (n : Nat) (idx : UInt64) (s : SvmState), 8 - idx.toNat = n →
-      StackRoom s ((8 - idx.toNat) * 24) → checkAllLegsFreshLoop p fc cur idx rl s = .ok () s' →
-      StepOKB s s' ((8 - idx.toNat) * 24) ∧
+      StackRoom s ((8 - idx.toNat) * if rl then 40 else 24) →
+      checkAllLegsFreshLoop p fc cur idx rl s = .ok () s' →
+      StepOKB s s' ((8 - idx.toNat) * if rl then 40 else 24) ∧
       ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 → LegFreshAt s' p cur j rl := by
     intro n
     induction n using Nat.strongRecOn with
@@ -567,13 +574,15 @@ theorem checkAllLegsFreshLoop_stepB {d m p : Ptr} (pf : PFrame d m p)
     · rename_i hlt
       have h8 := lt8_of_not_ge hlt
       have hs := succ_toNat h8
-      have hfin : ∀ sMid, StepOKB s sMid 24 → checkAllLegsFreshLoop p fc cur (idx + 1) rl sMid = .ok () s' →
-          LegFreshAt s p cur idx rl → StepOKB s s' ((8 - idx.toNat) * 24) ∧
+      have hfin : ∀ sMid, StepOKB s sMid (if rl then 40 else 24) →
+          checkAllLegsFreshLoop p fc cur (idx + 1) rl sMid = .ok () s' →
+          LegFreshAt s p cur idx rl → StepOKB s s' ((8 - idx.toNat) * if rl then 40 else 24) ∧
           ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 → LegFreshAt s' p cur j rl := by
         intro sMid hStepMid hNext hIdx
         obtain ⟨hStepRest, hAllRest⟩ := ih _ (by omega) (idx + 1) sMid rfl
-          (hStepMid.1.room_after (hRoom.mono (by omega))) hNext
-        have hTot : StepOKB s s' ((8 - idx.toNat) * 24) := (hStepMid.trans hStepRest).mono (by omega)
+          (hStepMid.1.room_after (hRoom.mono (by split <;> omega))) hNext
+        have hTot : StepOKB s s' ((8 - idx.toNat) * if rl then 40 else 24) :=
+          (hStepMid.trans hStepRest).mono (by split <;> omega)
         refine ⟨hTot, fun j hj hj8 => ?_⟩
         by_cases hje : j.toNat = idx.toNat
         · obtain rfl : j = idx := UInt64.toNat_inj.mp hje
@@ -595,13 +604,13 @@ theorem checkAllLegsFreshLoop_stepB {d m p : Ptr} (pf : PFrame d m p)
             simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] at hreq
             split at h
             · pbind' h _ s6 h6
-              exact hfin s6 (verifyLegMktFresh_stepB p _ fc cur rl (hRoom.mono (by omega)) h6) h
+              exact hfin s6 (verifyLegMktFresh_stepB p _ fc cur rl (hRoom.mono (by split <;> omega)) h6) h
                 (fun _ _ => ⟨hlr, fun _ => hreq⟩)
             · exact hfin s (StepOKB.refl _ _) h (fun _ _ => ⟨hlr, fun _ => hreq⟩)
           · rename_i hrl
             split at h
             · pbind' h _ s6 h6
-              exact hfin s6 (verifyLegMktFresh_stepB p _ fc cur rl (hRoom.mono (by omega)) h6) h
+              exact hfin s6 (verifyLegMktFresh_stepB p _ fc cur rl (hRoom.mono (by split <;> omega)) h6) h
                 (fun _ _ => ⟨hlr, fun hh => absurd hh hrl⟩)
             · exact hfin s (StepOKB.refl _ _) h (fun _ _ => ⟨hlr, fun hh => absurd hh hrl⟩)
         · rename_i hside
@@ -610,9 +619,9 @@ theorem checkAllLegsFreshLoop_stepB {d m p : Ptr} (pf : PFrame d m p)
         exact hfin s (StepOKB.refl _ _) h (fun hh => absurd (by simpa using hact) hh)
   exact key _ idx s rfl hSp h
 private theorem requirePortfolioIm_stepB {d m p : Ptr} (pf : PFrame d m p)
-    (fc cur : UInt64) {s s' : SvmState} (hSp : StackRoom s 192)
+    (fc cur : UInt64) {s s' : SvmState} (hSp : StackRoom s 320)
     (h : requirePortfolioIm p fc cur s = .ok () s') :
-    StepOKB s s' 192 ∧ PortImOk s' p cur := by
+    StepOKB s s' 320 ∧ PortImOk s' p cur := by
   have ⟨hFresh, hTot⟩ := TypedTradeAndLiqSpecs.requirePortfolioIm_header h
   have ⟨hStep, hAll⟩ := checkAllLegsFreshLoop_stepB pf fc cur 0 true (by simpa using hSp) hFresh
   exact ⟨hStep, hTot, fun j hj hAct hSide =>
@@ -828,9 +837,6 @@ private theorem realizeWinnerPnl_belowSp {d m p : Ptr} (pf : PFrame d m p)
       · pgets h
         split at h
         · pgets h
-          pb h _ t hNav
-          have ht := (checkedAdd64_lift hNav).2.2
-          subst t
           split at h
           · pb h _ t hPure
             obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp hPure
@@ -1686,15 +1692,15 @@ private theorem mode_ne {args : Ptr} {s : SvmState} {a b : UInt8} {P : Prop}
     s.readU8 (args + TradeArgs.modeOff) = b → P :=
   fun hb => absurd ((beq_iff_eq.mp h).symm.trans hb) hab
 private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
-    {s s' : SvmState} (hSp : StackRoom s 800)
+    {s s' : SvmState} (hSp : StackRoom s 1056)
     (h : tradeCore d m pL pS args s = .ok () s') :
-    TQ d m pL pS s.stackSp.toNat s s' 800 ∧
+    TQ d m pL pS s.stackSp.toNat s s' 1056 ∧
     (s.readU8 (args + TradeArgs.modeOff) = 0 → PortImOk s' pL s.slot ∧ PortImOk s' pS s.slot) ∧
     ((s.readU8 (args + TradeArgs.modeOff) = 2 ∨ s.readU8 (args + TradeArgs.modeOff) = 3) →
       PortImOk s' pS s.slot) := by
   unfold tradeCore at h
   pgets h
-  have clockRoom := hSp.mono (show 41 ≤ 800 by decide)
+  have clockRoom := hSp.mono (show 41 ≤ 1056 by decide)
   svm_symexec h 1
   have q0 := TQA.ofStepOKB qf hSp.2 (k := 40) ⟨hstack, hframe.mem, hframe.slotEq⟩
   letI : SvmPeel.PureOp (checkOracleFresh m s.slot) := ⟨checkOracleFresh_pure _ _⟩
@@ -1705,7 +1711,7 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
     ov h slotL s12 hAllocL ⟨hiL, hAL, q12⟩ (TQA.alloc qf (q0.hi hSp))
     ov h slotS s13 hAllocS ⟨hiS, hAS, q13⟩ (TQA.alloc qf.swap ((q0.trans q12).hi hSp))
     have qa := (q0.trans q12).trans q13.swap
-    have hR := qa.room (need := 760) hSp (by omega)
+    have hR := qa.room (need := 1016) hSp (by omega)
     have hAL13 := q13.swap.actL _ hiL hAL
     pgets h
     fs h _ s14 hSetL q14 (TQA.settle qf hiL hAL13 (hR.mono (by omega)))
@@ -1766,7 +1772,7 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
         ‹(decide (slotL < MAX_LEGS) && decide (slotS < MAX_LEGS)) = true›
     have hiL : slotL.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hLt.1
     have hiS : slotS.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hLt.2
-    have hR := q0.room (need := 760) hSp (by omega)
+    have hR := q0.room (need := 1016) hSp (by omega)
     fs h _ s13 hSetL q13 (TQA.settle qf hiL (findLeg_active hResL hLt.1) (hR.mono (by omega)))
     stv h _ s14 hSetS q14 q13 hR fun r =>
       (TQA.settle qf.swap hiS (q13.actS _ hiS (findLeg_active hResS hLt.2)) r hSetS).swap
@@ -1778,9 +1784,9 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
       (q16.actL _ hiL (findLeg_active hResL hLt.1)) (q16.actS _ hiS (findLeg_active hResS hLt.2)) · hRed)
     stv h _ s18 hSpr q18 q17 hSp fun r => (TQA.spread qf.swap r hSpr).toTQ.swap
     pgets h
-    have hR18 := q18.room (need := 192) hSp (by omega)
+    have hR18 := q18.room (need := 320) hSp (by omega)
     obtain ⟨s19, q19, h⟩ :
-        ∃ s19, TQ d m pL pS s18.stackSp.toNat s18 s19 192 ∧ (_ : SolanaM Unit) s19 = .ok () s' := by
+        ∃ s19, TQ d m pL pS s18.stackSp.toNat s18 s19 320 ∧ (_ : SolanaM Unit) s19 = .ok () s' := by
       rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       · rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
         · pbind' h _ s19 hIm
@@ -1804,7 +1810,7 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
     have hiSell : slotSell.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hSLt
     ov h slotBuy s13 hAllocBuy ⟨hiBuy, hABuy, q13⟩ (TQA.alloc qf.swap (q0.hi hSp))
     have qa := q0.trans q13.swap
-    have hR := qa.room (need := 760) hSp (by omega)
+    have hR := qa.room (need := 1016) hSp (by omega)
     have hASell := q13.swap.actL _ hiSell (findLeg_active hResSell hSLt)
     pgets h
     fs h _ s14 hSetL q14 (TQA.settle qf hiSell hASell (hR.mono (by omega)))
@@ -1838,7 +1844,7 @@ private theorem tradeCore_spec {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS)
       (TQA.credit qf.swap hiBuy (q21.actS _ hiBuy hABuy) r hCredS).swap
     os h s23 hImBuy ⟨hS23, hImS⟩ (requirePortfolioIm_stepB qf.pfS _ _ (q22.room hR (by omega)))
     have q23 := q22.trans (.ofStepOKB qf (q22.hi hR) hS23)
-    obtain ⟨s24, hS24, h⟩ : ∃ s24, StepOKB s23 s24 192 ∧ (_ : SolanaM Unit) s24 = .ok () s' := by
+    obtain ⟨s24, hS24, h⟩ : ∃ s24, StepOKB s23 s24 320 ∧ (_ : SolanaM Unit) s24 = .ok () s' := by
       rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
       · rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
         · pbind' h _ s24 hImL
@@ -1911,10 +1917,10 @@ private theorem tradeArgs_readMode_after_setQty {args v : UInt64} {s s' : SvmSta
 `set_mode md; set_qty q; tradeCore`, with `tradeCore`'s IM implications read back at mode `md`. -/
 private theorem netted_sub {d m pL pS : Ptr} (qf : QuadFrame d m pL pS) {sub : Ptr} {md : UInt8}
     {q : UInt64} {s0 s sA sB s' : SvmState} {K : Nat} (q0 : TQ d m pL pS s0.stackSp.toNat s0 s K)
-    (hSub : sub.toNat + 40 = s0.stackSp.toNat) (hR : StackRoom s0 (800 + K))
+    (hSub : sub.toNat + 40 = s0.stackSp.toNat) (hR : StackRoom s0 (1056 + K))
     (ha : TradeArgs.set_mode sub md s = .ok () sA) (hb : TradeArgs.set_qty sub q sA = .ok () sB)
     (hc : tradeCore d m pL pS sub sB = .ok () s') :
-    TQ d m pL pS s0.stackSp.toNat s0 s' (K + 800) ∧
+    TQ d m pL pS s0.stackSp.toNat s0 s' (K + 1056) ∧
       (md = 0 → PortImOk s' pL s0.slot ∧ PortImOk s' pS s0.slot) ∧
       (md = 2 ∨ md = 3 → PortImOk s' pS s0.slot) := by
   have hHi := hR.2
@@ -1932,16 +1938,16 @@ private theorem netted_sub {d m pL pS : Ptr} (qf : QuadFrame d m pL pS) {sub : P
   exact ⟨(qB.cat qc).mono (Nat.le_refl _) (by omega), fun hm => hSl ▸ h0 (hMd.trans hm),
     fun hm => hSl ▸ h23 (hm.imp hMd.trans hMd.trans)⟩
 private theorem tradeNettedCore_spec {d m pBuyer pSeller args : Ptr} (qf : QuadFrame d m pBuyer pSeller)
-    {s s' : SvmState} (hSp : StackRoom s 2600)
+    {s s' : SvmState} (hSp : StackRoom s 3368)
     (h : tradeNettedCore d m pBuyer pSeller args s = .ok () s') :
-    TQ d m pBuyer pSeller s.stackSp.toNat s s' 2600 ∧
+    TQ d m pBuyer pSeller s.stackSp.toNat s s' 3368 ∧
     NettedOpenImEnforced m pBuyer pSeller args s s' := by
   unfold tradeNettedCore at h
   pgets h
   fs h closeB sB hCB hStB (legCloseCapU64_stepB (hSp.mono (by omega)))
   pbind' h closeS sS hCS
   have hSt0 := hStB.trans (legCloseCapU64_stepB (hStB.1.room_after (need := 8) (hSp.mono (by omega))) hCS)
-  have hSp0 : StackRoom sS 2584 := hSt0.1.room_after hSp
+  have hSp0 : StackRoom sS 3352 := hSt0.1.room_after hSp
   pbind' h subArgs s1 hAlloc
   have hAlign40 : (TradeArgs.size + 7) &&& 0xFFFFFFFFFFFFFFF8 = 40 := by decide
   obtain ⟨rfl, rfl⟩ := (stackAlloc_ok_iff _ _ _ _).mp hAlloc
@@ -1964,7 +1970,7 @@ private theorem tradeNettedCore_spec {d m pBuyer pSeller args : Ptr} (qf : QuadF
     .ofStack qf hSp0.2 (fun _ _ => rfl) (by refine ⟨?_, ?_⟩ <;> dsimp only <;> omega) rfl
   have q2 := q1.trans ((hW64 (by decide) ha).trans ((hW64 (by decide) hb).trans (hW64 (by decide) hc)))
   -- Step 1 (`cBoth > 0`): optional `mode = 1` bilateral close
-  obtain ⟨s3, q3, h⟩ : ∃ s3, TQ d m pBuyer pSeller sS.stackSp.toNat sS s3 840 ∧
+  obtain ⟨s3, q3, h⟩ : ∃ s3, TQ d m pBuyer pSeller sS.stackSp.toNat sS s3 1096 ∧
       (_ : SolanaM Unit) s3 = .ok () s' := by
     rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨_, h⟩
     · pbind' h _ s2d hd
@@ -1984,7 +1990,7 @@ private theorem tradeNettedCore_spec {d m pBuyer pSeller args : Ptr} (qf : QuadF
     else pure ()
   -- Step 2 (`rem1 > 0`): optional `mode = 2` / `mode = 3` handoff
   obtain ⟨s4, rem2, q4, hTailRun, hCase4⟩ : ∃ s4 rem2,
-      TQ d m pBuyer pSeller sS.stackSp.toNat sS s4 1656 ∧ tailProg rem2 s4 = .ok () s' ∧
+      TQ d m pBuyer pSeller sS.stackSp.toNat sS s4 2168 ∧ tailProg rem2 s4 = .ok () s' ∧
       (qty - cBoth > 0 → rem2 > 0 ∨ PortImOk s4 pBuyer s.slot ∨ PortImOk s4 pSeller s.slot) := by
     rcases TypedTradeAndLiqSpecs.ifRun h with ⟨_, h⟩ | ⟨hr1, h⟩
     · pbind' h remS s3a hRS
@@ -2005,7 +2011,7 @@ private theorem tradeNettedCore_spec {d m pBuyer pSeller args : Ptr} (qf : QuadF
       · exact ⟨s3b, _, q3b.mono (Nat.le_refl _) (by omega), h, Or.inl⟩
     · exact ⟨s3, _, q3.mono (Nat.le_refl _) (by omega), h, fun hpos => absurd hpos hr1⟩
   -- Step 3 (`rem2 > 0`): residual `mode = 0` opening
-  obtain ⟨qT, hTailIm, hNoTail⟩ : TQ d m pBuyer pSeller sS.stackSp.toNat sS s' 2456 ∧
+  obtain ⟨qT, hTailIm, hNoTail⟩ : TQ d m pBuyer pSeller sS.stackSp.toNat sS s' 3224 ∧
       (rem2 > 0 → PortImOk s' pBuyer s.slot ∧ PortImOk s' pSeller s.slot) ∧ (¬ rem2 > 0 → s' = s4) := by
     rcases TypedTradeAndLiqSpecs.ifRun hTailRun with ⟨hpos, hT⟩ | ⟨hZ, hT⟩
     · pbind' hT _ sA ha
@@ -2050,10 +2056,10 @@ variable {d m pL pS args : Ptr} {s s' : SvmState} {mode : UInt8}
 /-- Both handlers dispatch the same core. The frame is expressed in the caller's
 portfolio order, while the IM evidence records the actual core order. -/
 private theorem tradeDispatch_spec (side : Side) (qf : QuadFrame d m pL pS)
-    (room : StackRoom s 2600)
+    (room : StackRoom s 3368)
     (run : (if mode == 4 then tradeNettedCore d m (side.portfolio pL pS) (side.other pL pS) args
       else tradeCore d m (side.portfolio pL pS) (side.other pL pS) args) s = .ok () s') :
-    TQ d m pL pS s.stackSp.toNat s s' 2600 ∧
+    TQ d m pL pS s.stackSp.toNat s s' 3368 ∧
       let a := side.portfolio pL pS
       let b := side.other pL pS
       (mode = 4 ∧ tradeNettedCore d m a b args s = .ok () s' ∧ NettedOpenImEnforced m a b args s s') ∨
@@ -2063,8 +2069,8 @@ private theorem tradeDispatch_spec (side : Side) (qf : QuadFrame d m pL pS)
     cases side
     · exact qf
     · exact qf.swap
-  have orient : TQ d m (side.portfolio pL pS) (side.other pL pS) s.stackSp.toNat s s' 2600 →
-      TQ d m pL pS s.stackSp.toNat s s' 2600 := by
+  have orient : TQ d m (side.portfolio pL pS) (side.other pL pS) s.stackSp.toNat s s' 3368 →
+      TQ d m pL pS s.stackSp.toNat s s' 3368 := by
     intro q
     cases side
     · exact q
@@ -2497,7 +2503,7 @@ private theorem handleTrade_body_spec {c : AccountDb} {metas : List TxAccMeta}
     PflPres b.tx.sPre sPost (b.tx.dataPtr 4) ∧
     MemStackOr b.tx.sPre sPost (b.tx.inDirtyDataSlots [0, 1, 2, 4]) := by
   unfold tradeBody at hRun
-  have hR0 : StackRoom (b.tx.sPreCpi hCpi) 2688 := ⟨(by decide : 2688 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩
+  have hR0 : StackRoom (b.tx.sPreCpi hCpi) 3456 := ⟨(by decide : 3456 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩
   have hLo := hR0.1
   have hHi := hR0.2
   svm_symexec hRun 15
@@ -2506,7 +2512,7 @@ private theorem handleTrade_body_spec {c : AccountDb} {metas : List TxAccMeta}
     change SymExec.MemBelowSpOr _ _ _
     svm_frame_close
   have hUnPre := hStPreCore.quad_unchanged qf hR0.2
-  have hSpCore : StackRoom s₁₅ 2600 := hStPreCore.1.room_after (need := 2600) (k := 88) hR0
+  have hSpCore : StackRoom s₁₅ 3368 := hStPreCore.1.room_after (need := 3368) (k := 88) hR0
   have q := (tradeDispatch_spec .long qf hSpCore hRun).1
   have hMemCpi : MemBelowSpOr (b.tx.sPreCpi hCpi) sPost
       (QuadWall (b.tx.dataPtr 0) (b.tx.dataPtr 1) (b.tx.dataPtr 2) (b.tx.dataPtr 4)) :=
@@ -3512,7 +3518,7 @@ private theorem settleMatcherOffersLoop_spec_full
     (hArgsFit : argsBuf.toNat + 32 ≤ ctxBuf.toNat)
     (hCtxMkt : ctxBuf.toNat + 40 ≤ mktArr.toNat)
     (hMktHi : mktArr.toNat + 64 ≤ STACK_MEM_HI.toNat)
-    (hSpLo : (8 - i.toNat) * 2600 ≤ s.stackSp.toNat)
+    (hSpLo : (8 - i.toNat) * 3368 ≤ s.stackSp.toNat)
     (hSpHi : s.stackSp.toNat ≤ argsBuf.toNat)
     (hCtx1 : s.readU64 (ctxBuf + 8) = mktArr)
     (hCtx3 : s.readU64 (ctxBuf + 24) = k)
@@ -3595,10 +3601,10 @@ private theorem settleMatcherOffersLoop_spec_full
           b.lift_disj_data (Fin.ne_of_val_ne (by omega : 6 + i.toNat ≠ 3)) hNdM hNd3 hSzM hSz3⟩,
          b.lift_disj_data (Fin.ne_of_val_ne (by omega : 1 ≠ 3)) hNd1 hNd3 hSz1 hSz3⟩
       have hQuad16 := MemBelowBoundOr.quad_unchanged qfBase hArgs32Lt hPreMem16
-      have hRoom16 : StackRoom s₅ 2600 := ⟨by omega, by omega⟩
-      have hSpNext : (8 - (i + 1).toNat) * 2600 ≤ s₅.stackSp.toNat - 2600 := by
+      have hRoom16 : StackRoom s₅ 3368 := ⟨by omega, by omega⟩
+      have hSpNext : (8 - (i + 1).toNat) * 3368 ≤ s₅.stackSp.toNat - 3368 := by
         rw [hI1, Nat.sub_add_eq, Nat.sub_one_mul, hSp16]
-        exact Nat.sub_le_sub_right hSpLo 2600
+        exact Nat.sub_le_sub_right hSpLo 3368
       have hInDirty := quadWall_inDirtyDataSlots b (dirty := [0, 6 + i.toNat, 1, 3])
         hNd0 hNdM hNd1 hNd3 hSz0 hSzM hSz1 hSz3 (by simp) (by simp) (by simp) (by simp)
       let side : Side := if s.readU8 (s.readU64 (ctxBuf + 0) + (2 + i * 18 + 1)) != 0 then .long else .short

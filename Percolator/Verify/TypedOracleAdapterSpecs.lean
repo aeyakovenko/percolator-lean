@@ -409,13 +409,15 @@ private theorem pyth_pin_before_body
   svm_peel_ext_all h
   assumption
 theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState)
-    (h : handleCrank input s = .ok () s') : ∃ n adp ix progId mkt feed orac perc aData s1 feedType flags,
+    (h : handleCrank input s = .ok () s') :
+    ∃ n adp ix progId mkt feed orac perc aData curSlot curTs s1 feedType flags,
     Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧ AccountView.nextCursor adp s = .ok mkt s ∧
     AccountView.nextCursor mkt s = .ok feed s ∧ AccountView.nextCursor feed s = .ok orac s ∧
     AccountView.nextCursor orac s = .ok perc s ∧ aData = AccountView.dataPtr adp ∧
     readPubkey s (AccountView.keyPtr perc) = readPubkey s (aData + AdpOff.percProg) ∧
     readPubkey s (AccountView.keyPtr mkt) = readPubkey s (aData + AdpOff.market) ∧
-    feedType = s1.readU8 (aData + AdpOff.feedType) ∧ flags = s1.readU8 (aData + AdpOff.flags) ∧
+    getClockSlotAndTs s = .ok (curSlot, curTs) s1 ∧ feedType = s1.readU8 (aData + AdpOff.feedType) ∧
+    flags = s1.readU8 (aData + AdpOff.flags) ∧
     (feedType = FEED_PYTH_V2 → (flags &&& FLAG_PIN_FID) ≠ 0 →
     readPubkey s1 (AccountView.dataPtr feed + PythOff.feedId) = readPubkey s1 (aData + AdpOff.feedId)) := by
   unfold handleCrank at h
@@ -428,12 +430,12 @@ theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState
   obtain ⟨perc, hPerc, h⟩ := SvmPeel.bind_pureM_ok h
   svm_peel_ext_all h
   rw [bind_ok_iff] at h
-  obtain ⟨⟨curSlot, curTs⟩, s1, _, h⟩ := h
+  obtain ⟨⟨curSlot, curTs⟩, s1, hClk, h⟩ := h
   svm_peel_ext_all h
   rw [bind_ok_iff] at h
   obtain ⟨pr, _, hP, _⟩ := h
-  refine ⟨n, adp, ix, progId, mkt, feed, orac, perc, AccountView.dataPtr adp, s1, _, _, hParse, hMkt, hFeed,
-      hOrac, hPerc, rfl, by assumption, by assumption, rfl, rfl, fun hty hnz => ?_⟩
+  refine ⟨n, adp, ix, progId, mkt, feed, orac, perc, AccountView.dataPtr adp, curSlot, curTs, s1, _, _, hParse, hMkt,
+      hFeed, hOrac, hPerc, rfl, by assumption, by assumption, hClk, rfl, rfl, fun hty hnz => ?_⟩
   exact pyth_pin_before_body _ _ _ _ _ _ _ _ _ _ pr s1 _ hP hty ((bne_iff_ne).mpr hnz)
 private theorem u8_or_and (x y z : UInt8) : (x ||| y) &&& z = (x &&& z) ||| (y &&& z) := by
   apply UInt8.toBitVec_inj.mp

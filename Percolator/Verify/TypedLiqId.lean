@@ -170,7 +170,7 @@ def K2 (d m : Ptr) (s s' : SvmState) : Prop :=
 
 /-- Conclusion of the mode-1 arm (after the `oiSide` read), from the fee-state `sA` to `sPost`. -/
 def Mode1Out (d m p q : Ptr) (slotIdx : UInt64) (sA sPost : SvmState) : Prop :=
-  U2 d m p q sA sPost ∧ K2 d m sA sPost ∧ StackStep sA sPost (56 + 40 + 192 + 40) ∧
+  U2 d m p q sA sPost ∧ K2 d m sA sPost ∧ StackStep sA sPost (56 + 40 + 320 + 40) ∧
   ((Leg.read sA (legPtrAt p slotIdx)).active ≠ 0 → GSum sA p → GSum sPost p) ∧
   (MktGlobalInv (Market.read sA m) → DexBucketsConserved (Dex.read sA d) → GSum sA q → GSum sPost q)
 
@@ -181,7 +181,7 @@ theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
     (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
     (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 192 + 40))
+    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
     (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
       AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
       TakerFrameU d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt))
@@ -203,11 +203,11 @@ theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
   obtain ⟨hSF, hRW⟩ := TypedCommitAndSplBridge.settleAndRefreshLeg_hSF_hRW_discharge _ _ _ slot false
   obtain ⟨⟨_, _, _, _, _, _, _, _, _, c6, -⟩, -⟩ :=
     settleAndRefreshLeg_spec tf.pf hs8 curSlot false s4 s6 sh rfl rfl rfl rfl (hR4.mono (by omega)) hSF hRW hset
-  have hR6 : StackRoom s6 (40 + 192 + 40) := StackStep.room_after (need := 40 + 192 + 40) (k := 56) hR4 st6
+  have hR6 : StackRoom s6 (40 + 320 + 40) := StackStep.room_after (need := 40 + 320 + 40) (k := 56) hR4 st6
   obtain ⟨u7, s7, hcr, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨D7, M7, P7, -, -, -, st7, -⟩ :=
     TypedTradeWire3.creditLegRaw_pres tf.pf hs8 side rawClose curSlot (a6 ▸ hA4) (hR6.mono (by omega)) hcr
-  have hR7 : StackRoom s7 (192 + 40) := StackStep.room_after (need := 192 + 40) (k := 40) hR6 st7
+  have hR7 : StackRoom s7 (320 + 40) := StackStep.room_after (need := 320 + 40) (k := 40) hR6 st7
   obtain ⟨u8, s8, hIm, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hm8, st8⟩ := requirePortfolioIm_stack _ _ _ (hR7.mono (by omega)) hIm
   have hD8 : Dex.read s8 d = Dex.read s7 d := Dex.read_eq_of_memStackOr pf.vd hm8 (fun _ _ h => h)
@@ -223,7 +223,7 @@ theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     ⟨hDP.1, hMP.1, hMP.2.1, by rw [hH8, P7.1, P6.1, hHq], by rw [hH8, P7.2.1, P6.2.1, hHq]⟩
   have hpq := pflFoot_disj pf tf.disj
   obtain ⟨d9, hD9, hW9, st9, hI9, hK9, g9⟩ :=
-    debitFree_id_frame_gsum pf hi rawClose curSlot (StackStep.room_after (need := 40) (k := 192) hR7 st8) h
+    debitFree_id_frame_gsum pf hi rawClose curSlot (StackStep.room_after (need := 40) (k := 320) hR7 st8) h
   refine ⟨⟨(dmid_other pf tf.disj dq8 hq48).trans d9, dq8.trans (dmid_other tf.pf (spansDisjoint_symm tf.disj) d9
       hW9), (congrArg Dex.vaultBalance hD9).trans hDP.2.2.2.1,
       (hq48.weaken fun _ hx => .inr hx).trans_same (hW9.weaken fun _ => .inl)⟩,
@@ -237,12 +237,12 @@ theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
 /-- **Item 6.** The mode-1 phase of `handleLiquidate` without `InactiveLegsClean` (and without the
     `PflMmExactRead` payload): under the market/dex invariants at `sFee`, `MktGlobalInv`, `DexBucketsConserved`, the
     market authority keys and the *guarded* locked-MM sums of both the victim and the taker survive, writes stay in the
-    two portfolios' footprints and the stack drops by at most `56 + 40 + 192 + 40`. -/
+    two portfolios' footprints and the stack drops by at most `56 + 40 + 320 + 40`. -/
 theorem liqMode1_keeps_noClean {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
     (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
     (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 192 + 40))
+    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
     (hAv : (Leg.read sFee (legPtrAt p slotIdx)).active ≠ 0)
     (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
       AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
@@ -259,7 +259,7 @@ theorem liqMode1_keeps_noClean {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt
         (Dex.read sPost d).vaultBalance = (Dex.read sFee d).vaultBalance ∧
         GSum sPost p ∧ GSum sPost (AccountView.dataPtr lq)) ∧
       MemStackOr sFee sPost (fun x => PflFoot d m p x ∨ PflFoot d m (AccountView.dataPtr lq) x) ∧
-      StackStep sFee sPost (56 + 40 + 192 + 40) := by
+      StackStep sFee sPost (56 + 40 + 320 + 40) := by
   obtain ⟨lq, hlq, hu, hk, hst, hgp, hgq⟩ := mode1_id_frame_gsum pf hi _ _ _ _ _ _ _ _ _ _ _ _ hd hm hp hSp hTk h
   exact ⟨lq, hlq, fun hI hC gp gq => have k := hk hI hC
     ⟨k.1, k.2.1, k.2.2.1, k.2.2.2.1, k.2.2.2.2, hu.2.2.1, hgp hAv gp, hgq hI hC gq⟩, hu.2.2.2, hst⟩
@@ -271,7 +271,7 @@ theorem liqTail_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt6
     (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (mode side : UInt8)
     (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
     (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 192 + 40))
+    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
     (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
       AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
       TakerFrameU d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt))
@@ -279,7 +279,7 @@ theorem liqTail_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt6
       .ok () sPost) :
     DMId sFee sPost d m p ∧ (Dex.read sPost d).vaultBalance = (Dex.read sFee d).vaultBalance ∧
       ((Leg.read sFee (legPtrAt p slotIdx)).active ≠ 0 → GSum sFee p → GSum sPost p) ∧
-      StackStep sFee sPost (56 + 40 + 192 + 40) ∧
+      StackStep sFee sPost (56 + 40 + 320 + 40) ∧
       (mode = 1 → ∃ lq : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee ∧
         Mode1Out d m p (AccountView.dataPtr lq) slotIdx sFee sPost) ∧
       (mode ≠ 1 → Dex.read sPost d = Dex.read sFee d ∧ MemStackOr sFee sPost (PflFoot d m p)) := by

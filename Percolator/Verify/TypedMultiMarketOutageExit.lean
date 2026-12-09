@@ -984,7 +984,7 @@ theorem verifyLegFreshAgainstMkt_open (pfl lp mkt progId slot : UInt64) (s : Svm
     (horac : M.lastOracleSlot ≠ slot ∨ L.postOracle = 1)
     (hr : 0 < L.rawBasis.toNat)
     (hoi : (if L.side = SIDE_LONG then M.oiLong else M.oiShort) = 0)
-    (hcm : L.cachedMm = M.minMm) :
+    (hcm : L.cachedMm = M.minMm) (hci : L.cachedIm = M.minMm) :
     Core.Kernels.verifyLegFreshAgainstMkt pfl lp mkt progId slot true s = .ok () s := by
   unfold Core.Kernels.verifyLegFreshAgainstMkt
   refine bind_step ((requireKeyEq_ok_iff ..).mpr ⟨hOwn, rfl⟩) ?_
@@ -1016,22 +1016,29 @@ theorem verifyLegFreshAgainstMkt_open (pfl lp mkt progId slot : UInt64) (s : Svm
   refine bind_step ((Market.get_markPrice_ok_iff ..).mpr ⟨congrArg Market.markPrice hM.symm, rfl⟩) ?_
   refine bind_step ((Market.get_mmBps_ok_iff ..).mpr ⟨congrArg Market.mmBps hM.symm, rfl⟩) ?_
   refine bind_step ((Market.get_minMm_ok_iff ..).mpr ⟨congrArg Market.minMm hM.symm, rfl⟩) ?_
+  refine bind_step ((Market.get_imBps_ok_iff ..).mpr ⟨congrArg Market.imBps hM.symm, rfl⟩) ?_
   rw [hoi]
   refine bind_step (effQ_zero_oi _ _ _) ?_
   refine bind_step (cmaf_zero _ _ _ _ _ _) ?_
+  have hreq (v : UInt64) (hv : v = M.minMm) :
+      (v == if (decide (L.rawBasis > 0) && decide ((0 : UInt64) < M.minMm)) = true then M.minMm else 0) = true := by
+    rw [hv]
+    have hr' : decide (L.rawBasis > 0) = true := decide_eq_true (UInt64.lt_iff_toNat_lt.mpr hr)
+    by_cases hm0 : (0 : UInt64) < M.minMm
+    · have : (decide (L.rawBasis > 0) && decide ((0 : UInt64) < M.minMm)) = true := by simp [hr', hm0]
+      simp [this]
+    · have hz : M.minMm = 0 := by
+        apply UInt64.toNat_inj.mp
+        have := mt UInt64.lt_iff_toNat_lt.mpr hm0
+        have h0 : (0 : UInt64).toNat = 0 := rfl
+        omega
+      simp [hz]
   refine bind_step ((Leg.get_cachedMm_ok_iff ..).mpr ⟨congrArg Leg.cachedMm hL.symm, rfl⟩) ?_
-  refine guard ?_
-  rw [hcm]
-  have hr' : decide (L.rawBasis > 0) = true := decide_eq_true (UInt64.lt_iff_toNat_lt.mpr hr)
-  by_cases hm0 : (0 : UInt64) < M.minMm
-  · have : (decide (L.rawBasis > 0) && decide ((0 : UInt64) < M.minMm)) = true := by simp [hr', hm0]
-    simp [this]
-  · have hz : M.minMm = 0 := by
-      apply UInt64.toNat_inj.mp
-      have := mt UInt64.lt_iff_toNat_lt.mpr hm0
-      have h0 : (0 : UInt64).toNat = 0 := rfl
-      omega
-    simp [hz]
+  refine bind_step (guard (hreq _ hcm)) ?_
+  rw [ite_eq_left rfl]
+  refine bind_step (cmaf_zero _ _ _ _ _ _) ?_
+  refine bind_step ((Leg.get_cachedIm_ok_iff ..).mpr ⟨congrArg Leg.cachedIm hL.symm, rfl⟩) ?_
+  exact guard (hreq _ hci)
 
 theorem findMktInTrailLoop_first (mkt lpKey : UInt64) (s : SvmState)
     (hND : s.mem mkt = ABI.nonDupMarker)
@@ -1056,7 +1063,7 @@ theorem verifyLegMktFresh_open (pfl lp ctx slot progId mkt : UInt64) (s : SvmSta
     (horac : M.lastOracleSlot ≠ slot ∨ L.postOracle = 1)
     (hr : 0 < L.rawBasis.toNat)
     (hoi : (if L.side = SIDE_LONG then M.oiLong else M.oiShort) = 0)
-    (hcm : L.cachedMm = M.minMm) :
+    (hcm : L.cachedMm = M.minMm) (hci : L.cachedIm = M.minMm) :
     Core.Kernels.verifyLegMktFresh pfl lp ctx slot true s = .ok () s := by
   change s.readU64 (ctx + Core.Kernels.FreshCtx.progIdOff) = progId at c0
   change s.readU64 (ctx + Core.Kernels.FreshCtx.mktArrOff) = 0 at c8
@@ -1069,7 +1076,7 @@ theorem verifyLegMktFresh_open (pfl lp ctx slot progId mkt : UInt64) (s : SvmSta
   have market : Core.Kernels.verifyLegFreshAgainstMkt pfl lp mkt
       (s.readU64 (ctx + Core.Kernels.FreshCtx.progIdOff)) slot true s = .ok () s := by
     simpa only [c0] using verifyLegFreshAgainstMkt_open pfl lp mkt progId slot s L M
-      hL hM hOwn hLen hMagic hbk hk horac hr hoi hcm
+      hL hM hOwn hLen hMagic hbk hk horac hr hoi hcm hci
   have positive : s.readU64 (ctx + Core.Kernels.FreshCtx.trailCntOff) > 0 := by
     rw [c32]
     decide
@@ -1122,7 +1129,7 @@ theorem op7_hLoop (s : SvmState) (pflAcc mktAcc : AccountView) (progId : Ptr) (m
     (openLeg : let l := legs idx
       l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.market = mktKey ∧ l.lastRefreshSlot = s.slot ∧
         l.bankruptMark = 0 ∧ l.cachedMm.toNat ≤ l.lockedMm.toNat ∧ l.cachedMm = M.minMm ∧
-        l.entryK = (if l.side = SIDE_LONG then M.kLong else M.kShort) ∧
+        l.cachedIm = M.minMm ∧ l.entryK = (if l.side = SIDE_LONG then M.kLong else M.kShort) ∧
         (M.lastOracleSlot ≠ s.slot ∨ l.postOracle = 1) ∧ 0 < l.rawBasis.toNat ∧
         (if l.side = SIDE_LONG then M.oiLong else M.oiShort) = 0)
     (hSpLo : 1024 ≤ s.stackSp.toNat) :
@@ -1147,7 +1154,7 @@ theorem op7_hLoop (s : SvmState) (pflAcc mktAcc : AccountView) (progId : Ptr) (m
     (leg_read_of_frame fspan hj frame).trans (hLegS j hj)
   have hMarEq : Market.read sF0 (AccountView.dataPtr mktAcc) = M :=
     (Market.read_eq_of_memStackOr m1span frame (by simp)).trans hMs
-  obtain ⟨hOpAct, hOpSide, hOpMkt, hOpFresh, hOpBk, hOpLk, hOpCm, hOpK, hOpOrac, hOpR, hOpOi⟩ := openLeg
+  obtain ⟨hOpAct, hOpSide, hOpMkt, hOpFresh, hOpBk, hOpLk, hOpCm, hOpCi, hOpK, hOpOrac, hOpR, hOpOi⟩ := openLeg
   refine op7_openLoop (AccountView.dataPtr pflAcc) fc s.slot sF0 idx idxLt
     (fun j hj hne => by rw [hLegEq j hj]; exact flat8 j hj hne)
     (by rw [hLegEq idx idxLt]; exact hOpAct) (by rw [hLegEq idx idxLt]; exact hOpSide)
@@ -1156,7 +1163,7 @@ theorem op7_hLoop (s : SvmState) (pflAcc mktAcc : AccountView) (progId : Ptr) (m
     (fun h => by rw [h] at hfc; have : (0 : UInt64).toNat = 0 := rfl; omega) ?_ 8 0 rfl
   refine verifyLegMktFresh_open _ _ fc s.slot _ mktAcc sF0 _ _ r0 r8 r16 r24 r32
     ((hAg _ hHi).trans hND) ?_ ?_ (hLegEq idx idxLt) hMarEq ?_ ?_ hMagic
-    hOpBk hOpK hOpOrac hOpR hOpOi hOpCm
+    hOpBk hOpK hOpOrac hOpR hOpOi hOpCm hOpCi
   · intro h
     rw [h] at hHi
     exact (by decide : ¬ STACK_MEM_HI.toNat ≤ (0 : UInt64).toNat) hHi
@@ -1216,7 +1223,7 @@ theorem op7_withdraw_open_constructive
       let M := Market.readBytes m1.data
       l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.market = mktKey ∧ l.lastRefreshSlot = c.slot ∧
         l.bankruptMark = 0 ∧ l.cachedMm.toNat ≤ l.lockedMm.toNat ∧ l.cachedMm = M.minMm ∧
-        l.entryK = (if l.side = SIDE_LONG then M.kLong else M.kShort) ∧
+        l.cachedIm = M.minMm ∧ l.entryK = (if l.side = SIDE_LONG then M.kLong else M.kShort) ∧
         (M.lastOracleSlot ≠ c.slot ∨ l.postOracle = 1) ∧ 0 < l.rawBasis.toNat ∧
         (if l.side = SIDE_LONG then M.oiLong else M.oiShort) = 0)
     (capGe : amount.toNat ≤ (PortfolioHeader.readBytes f.data).capital.toNat)
@@ -1590,10 +1597,10 @@ theorem refreshedL_open (L : Leg) (M : Market) (H : PortfolioHeader) (slot slot4
     let l := refreshedL L M H slot
     l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.market = sibKey ∧ l.lastRefreshSlot = slot4 ∧
       l.bankruptMark = 0 ∧ l.cachedMm.toNat ≤ l.lockedMm.toNat ∧ l.cachedMm = M.minMm ∧
-      l.entryK = (if l.side = SIDE_LONG then M.kLong else M.kShort) ∧
+      l.cachedIm = M.minMm ∧ l.entryK = (if l.side = SIDE_LONG then M.kLong else M.kShort) ∧
       (M.lastOracleSlot ≠ slot4 ∨ l.postOracle = 1) ∧ 0 < l.rawBasis.toNat ∧
       (if l.side = SIDE_LONG then M.oiLong else M.oiShort) = 0 := by
-  refine ⟨hact, hside, hmk, h4, rfl, hlk, rfl, hk, ?_, hr, hoi⟩
+  refine ⟨hact, hside, hmk, h4, rfl, hlk, rfl, rfl, hk, ?_, hr, hoi⟩
   by_cases h : (M.lastOracleSlot == slot) = true
   · right
     show (if (M.lastOracleSlot == slot) = true then (1 : UInt8) else 0) = 1

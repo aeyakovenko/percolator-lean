@@ -525,6 +525,12 @@ def handleTriggerSettle (input : Ptr) : SolanaM Unit := do
       loadU64 sfData (entryOff + ChainlinkOff.entrySlot)
     else loadU64 sfData SwitchboardOff.resSlot
   SolanaM.require (pubSlot >= expirySlot) EErr.notExpired
+  -- #50 #1: `postedSlot` is keeper-chosen, so also bound the Pyth `publishTime` age by the slots
+  -- elapsed since expiry (<= 3 slots/s): the quote was published at/after `expirySlot`.
+  -- (A future-dated `publishTime` within the parser's 30s tolerance is age 0.)
+  if sFeedKind == FEED_PYTH_V2 then
+    let pubTime ← loadU64 sfData PythOff.publishTime
+    SolanaM.require (pubTime > curTs || curTs - pubTime <= (curSlot - expirySlot) / 3) EErr.notExpired
   let maxSC ← mulDiv64 sPrice sMaxConf BPS_DEN
   SolanaM.require (sConf <= maxSC) OErr.feedWideConf
 

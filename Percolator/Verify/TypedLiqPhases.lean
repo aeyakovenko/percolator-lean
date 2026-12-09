@@ -617,6 +617,8 @@ theorem liq_peel_phases {input : Ptr} {s sPost : SvmState}
   obtain ⟨side, sSide, hSide, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨rawB, sRaw, hRaw, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hOpen, h⟩ := bind_require_ok h
+  obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- victim side open interest
+  obtain ⟨_, h⟩ := bind_require_ok h
   obtain ⟨shortfall, settled, hSettle, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- settle victim
   unfold PortfolioHeader.get_capital Leg.get_lockedMm Leg.get_cachedMm Leg.get_posPnl at h
   svm_peel_ext_all h

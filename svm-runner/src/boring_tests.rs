@@ -12212,6 +12212,436 @@ pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &
     println!("       [t70] RewardModule over-cap pot capped + excess rolled over + bidder paid; EwmaOracle age cap 9000 (103) PASSED!");
 }
 
+/// Test 72: Lane A Core `#56` fixes (`#9` stale `cachedIm`, `#10` dead-leg `Liquidate`, `#8` matcher market flags).
+///   (A) `#56 #9`: on a partially-ADL'd short side (`oi/raw = 6/10`, `minMm = $1`), a same-slot `Trade(mode=1)`
+///       full-close "snap" of a big short (floor cap `3_000_001` is fractional, so `red := rLeg`) raises `oi/raw`
+///       WITHOUT touching `kShort` / `lastOracleSlot`: a small victim short's live IM rises `1_320_001 -> 1_320_010`
+///       while its MM stays pinned at `minMm` (so the old `cachedMm` coherence check still passes).
+///       `WithdrawCollateral` leaving exactly the stale `totalIm` MUST fail `stalePortfolioLeg` (122) (pre-fix it
+///       SUCCEEDED against the too-low `totalIm`); `RefreshLeg` keeps `cachedMm == minMm` but lifts `cachedIm` to the
+///       live value, after which the same withdraw fails `insufficientMargin` (107) and one leaving exactly the new IM
+///       succeeds.
+///   (B) `#56 #10`: a bankrupt Long that is the ONLY long (balanced OI) liquidated `mode=0` with `buffer > sf` gives
+///       `eff == minOi`, `sameSideRem == 0`: the market stays ACTIVE with `oiLong = oiShort = 0` and 3 dead shorts
+///       (2 of them bankrupt: entered at $100, mark $112). `Liquidate(mode=0)` on ANY dead leg MUST fail
+///       `adlHaircutActive` (115) with status/OI/raw/ADL/buffer untouched (pre-fix the bankrupt dead leg reached
+///       `eff == minOi == 0 && sameSideRem > 0` and flipped the healthy market to `STATUS_WINDDOWN`); `Op 13
+///       ClearDeadLeg` clears all 3 dead legs (buffer absorbs their bad debt) and the market keeps trading.
+///   (C) `#56 #8`: the `TradeWithMatcher -> matcher` CPI request byte `rOff[2]` (read directly from the recorded CPI
+///       ix data, byte `34`) is `4` in the oracle's own slot, `0` one slot later, `1` once the oracle is stale, and
+///       `1` on a `STATUS_WINDDOWN` market with a fresh oracle (ADL inactive throughout; pre-fix it was always `0`).
+///       A LimitMatcher `pauseOnRamp` order is skipped (`Custom(301)`) when the byte is `1` (stale / wind-down),
+///       while a plain order fills the very same `mode=1` close. The same-slot byte `4` is probed with a FLAT taker
+///       so the outcome does not pin how a matcher treats bit 2 (matcher policy, outside this Core lane).
+pub fn test_72_lane_a_core_56_fixes(elf: &[u8], limit_matcher_elf: &[u8]) {
+    let ceil_div = |a: u128, b: u128| (a + b - 1) / b;
+    // Live `syncLegMargins` requirement (`computeMarginWithAdlFloor` over `effQtyCeil` + `minMm` floor) of an open leg.
+    let live_margin = |raw_b: u64, oi: u64, raw: u64, px: u64, bps: u64, min_mm: u64| -> u64 {
+        let (rb, oi, raw) = (raw_b as u128, oi as u128, raw as u128);
+        let eff = if raw == 0 { 0 } else if oi >= raw { rb } else { ceil_div(rb * oi, raw) };
+        if eff == 0 { return min_mm; }
+        let dust = if oi >= raw { 0 } else { (eff - 1) / 2_000_000 + 1 };
+        let m = ceil_div(ceil_div(eff * px as u128, POS_SCALE as u128) * bps as u128, 10_000) + dust;
+        (m as u64).max(min_mm)
+    };
+    // Byte offset of `pfl`'s open leg on `mkt` (`+2 bankruptMark, +56 entryK, +72 cachedMm, +80 cachedIm,
+    // +88 lastRefreshSlot, +96 lockedMm`).
+    let leg_base = |e: &BoringEnv, pfl: &Address, mkt: &Address| -> usize {
+        let mid = read_u64(&e.svm, mkt, MKT_MARKET_ID);
+        (0..MAX_LEGS)
+            .map(|s| LEG_HEADER + s * LEG_STRIDE)
+            .find(|&b| read_u8(&e.svm, pfl, b) != 0 && read_u64(&e.svm, pfl, b + 8) == mid)
+            .expect("open leg missing")
+    };
+    let wd = |e: &BoringEnv, t: &Trader, amount: u64, mkt: Address| -> Instruction {
+        with_trailing_markets(
+            ix_withdraw_collateral(e.prog_id, e.dex, t.pfl, t.kp.pubkey(), t.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, amount),
+            &[mkt],
+        )
+    };
+
+    // ---------------- (A) #56 #9: stale `cachedIm` after a same-slot partial-ADL full-close snap ----------------
+    {
+        let mut e = BoringEnv::new(elf);
+        // $100, im=10%, mm=5%, liqFee=50bps, maxMove=80bps, maxStaleness=50, minMm=$1 (pins small legs' MM).
+        let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, m, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                100 * POS_SCALE, 1000, 500, 50, 0, 80, 1_000_000 * POS_SCALE, 10, 50, POS_SCALE,
+                None, 0, None, None, None,
+            ),
+            &e.payer, &[&e.payer, &e.admin],
+        );
+        e.markets.push(m);
+        let min_mm = read_u64(&e.svm, &m, MKT_MIN_MM);
+        assert_eq!(min_mm, POS_SCALE, "minMm == $1");
+        e.deposit_buffer(m, 50 * POS_SCALE);
+
+        let bk_l = e.create_trader(100 * POS_SCALE, 40 * POS_SCALE);    // Long 4 @ $100 ($40 == IM)
+        let ok_l = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE); // Long 6
+        let s1 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);   // Short 5.000003 (snapped later)
+        let vic = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);     // Short 0.25 (victim)
+        let s2 = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);   // Short 4.749997
+        let (r1, rv, r2) = (5_000_003u64, 250_000u64, 4_749_997u64);
+        e.trade(m, &bk_l, &s1, 0, 4 * POS_SCALE);
+        e.trade(m, &ok_l, &s1, 0, r1 - 4 * POS_SCALE);
+        e.trade(m, &ok_l, &vic, 0, rv);
+        e.trade(m, &ok_l, &s2, 0, r2);
+
+        // $100 -> $88: bk_l loses $48 vs $40 -> sf $8 paid by buffer ($50 -> $42), partial ADL: oiShort 10 -> 6.
+        e.update_oracle(m, 88 * POS_SCALE, 0, 0);
+        let keeper_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+        send_ok(
+            &mut e.svm,
+            ix_liquidate(e.prog_id, e.dex, m, bk_l.pfl, keeper_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+            &e.payer, &[&e.payer],
+        );
+        assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0, "buffer-covered bankruptcy keeps the market ACTIVE");
+        assert_eq!(read_u64(&e.svm, &m, MKT_BUFFER), 42 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_SHORT), 6 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT), 10 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_SHORT), 600_000_000, "partial ADL on the short side");
+
+        // Next slot (oracle fresh, NOT same-slot): refresh the loser first (R_m then covers every winner), then shorts.
+        e.advance_slot(1);
+        for t in [&ok_l, &s1, &s2, &vic] {
+            e.refresh(m, t);
+        }
+        let px = read_u64(&e.svm, &m, MKT_MARK_PRICE);
+        assert_eq!(px, 88 * POS_SCALE);
+        let vb = leg_base(&e, &vic.pfl, &m);
+        let im0 = read_u64(&e.svm, &vic.pfl, vb + 80);
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 72), min_mm, "victim MM pinned at minMm (eff 150_000 @ $88 -> $0.66 < $1)");
+        assert_eq!(im0, live_margin(rv, 6 * POS_SCALE, 10 * POS_SCALE, px, 1000, min_mm));
+        assert_eq!(im0, 1_320_001, "victim IM = ceil(8.8 * 150_000) + 1 dust");
+        let k_s0 = read_u64(&e.svm, &m, MKT_K_SHORT);
+        let k_l0 = read_u64(&e.svm, &m, MKT_K_LONG);
+        let orac0 = read_u64(&e.svm, &m, MKT_LAST_ORACLE_SLOT);
+        assert!(orac0 < e.slot, "oracle updated in an EARLIER slot");
+        let slot0 = e.slot;
+
+        // Same-slot snap: s1 closes in full at its floor cap (fractional => red := rLeg), raising oi/raw.
+        let (oi_s, raw_s) = (read_u64(&e.svm, &m, MKT_OI_SHORT), read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT));
+        let cap1 = ((r1 as u128 * oi_s as u128) / raw_s as u128) as u64;
+        assert_eq!(cap1, 3_000_001);
+        assert_ne!((r1 as u128 * oi_s as u128) % raw_s as u128, 0, "snap cap must be fractional");
+        e.trade(m, &ok_l, &s1, 1, cap1);
+        assert_eq!(find_leg(&e, s1.pfl, m), (0, 0), "s1 fully closed by the snap");
+        let (oi_s1, raw_s1) = (read_u64(&e.svm, &m, MKT_OI_SHORT), read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT));
+        assert_eq!((oi_s1, raw_s1), (2_999_999, 4_999_997), "oi/raw rose 0.6 -> 2_999_999/4_999_997");
+        assert_eq!(e.slot, slot0, "snap in the SAME slot");
+        assert_eq!(read_u64(&e.svm, &m, MKT_K_SHORT), k_s0, "snap leaves kShort unchanged");
+        assert_eq!(read_u64(&e.svm, &m, MKT_K_LONG), k_l0, "snap leaves kLong unchanged");
+        assert_eq!(read_u64(&e.svm, &m, MKT_LAST_ORACLE_SLOT), orac0, "snap leaves lastOracleSlot unchanged");
+
+        // Victim leg is untouched by the snap and passes every OTHER freshness check; ONLY `cachedIm` is stale.
+        let mm_live = live_margin(rv, oi_s1, raw_s1, px, 500, min_mm);
+        let im_live = live_margin(rv, oi_s1, raw_s1, px, 1000, min_mm);
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 88), e.slot, "victim lastRefreshSlot == curSlot");
+        assert_eq!(read_u8(&e.svm, &vic.pfl, vb + 2), 0, "victim bankruptMark == 0");
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 56), k_s0, "victim entryK == kShort");
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 96), min_mm, "victim lockedMm == cachedMm");
+        assert_eq!(mm_live, min_mm, "live MM still pinned at minMm (eff 150_001)");
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 72), mm_live, "cachedMm == live MM: the pre-fix MM check PASSES");
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 80), im0, "snap did not touch the victim's cachedIm");
+        assert_eq!(im_live, 1_320_010, "live IM rose by 9 atoms (eff 150_000 -> 150_001)");
+        let stale_im = read_u64(&e.svm, &vic.pfl, 104);
+        assert_eq!(stale_im, im0, "victim totalIm == stale cachedIm");
+
+        // Withdraw leaving EXACTLY the stale totalIm (< live IM): pre-fix this passed; now `stalePortfolioLeg` (122).
+        let w = e.capital(&vic) - stale_im;
+        assert!(w <= pfl_free_capital(&e.svm, &vic.pfl));
+        let ix = wd(&e, &vic, w, m);
+        send_err_custom(
+            &mut e.svm, ix, &e.payer, &[&e.payer, &vic.kp], 122,
+            "#56 #9: withdraw against a stale cachedIm (MM pinned at minMm) MUST fail stalePortfolioLeg (122)",
+        );
+
+        // RefreshLeg (same slot): cachedMm UNCHANGED at minMm, cachedIm rises to the live IM.
+        let cap_pre = e.capital(&vic);
+        e.refresh(m, &vic);
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 72), min_mm, "RefreshLeg leaves cachedMm == minMm unchanged");
+        assert_eq!(read_u64(&e.svm, &vic.pfl, vb + 80), im_live, "RefreshLeg lifts cachedIm to the live IM");
+        assert_eq!(read_u64(&e.svm, &vic.pfl, 104), im_live, "totalIm == live IM");
+        assert_eq!(e.capital(&vic), cap_pre, "same-slot refresh realizes nothing");
+
+        // Fresh now: the same amount breaches the true IM by 9 atoms -> `insufficientMargin` (107), as does 1 atom short.
+        let ix = wd(&e, &vic, w, m);
+        send_err_custom(
+            &mut e.svm, ix, &e.payer, &[&e.payer, &vic.kp], 107,
+            "#56 #9: post-refresh, leaving the old (stale) IM breaches the live IM -> 107",
+        );
+        let w_ok = e.capital(&vic) - im_live;
+        assert_eq!(w - w_ok, im_live - stale_im);
+        let ix = wd(&e, &vic, w_ok + 1, m);
+        send_err_custom(
+            &mut e.svm, ix, &e.payer, &[&e.payer, &vic.kp], 107,
+            "#56 #9: leaving live IM - 1 -> 107",
+        );
+        let spl0 = e.spl(&vic);
+        let ix = wd(&e, &vic, w_ok, m);
+        send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &vic.kp]);
+        assert_eq!(e.capital(&vic), im_live, "victim keeps exactly the live IM");
+        assert_eq!(e.spl(&vic), spl0 + w_ok);
+        e.check("t72-A-56-9-stale-cached-im");
+    }
+
+    // ---------------- (B) #56 #10: Liquidate(mode=0) on a dead leg of a healthy ACTIVE market ----------------
+    {
+        let mut e = BoringEnv::new(elf);
+        // $130, im=10%, mm=5%, liqFee=50bps, maxMove=80bps, maxStaleness=50, minMm=1.
+        let m = e.create_market(130 * POS_SCALE, 10, 1000, 500, 50, 0, 80);
+        e.deposit_buffer(m, 50 * POS_SCALE);
+        let bk_l = e.create_trader(100 * POS_SCALE, 52 * POS_SCALE);    // Long 4 @ $130 ($52 == IM), the ONLY long
+        let h = e.create_trader(2_000 * POS_SCALE, 1_000 * POS_SCALE);  // Short 4 @ $130
+        let s_a = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);     // Short 1 @ $100 ($10 == IM)
+        let s_b = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);     // Short 1 @ $100 ($10 == IM)
+        e.trade(m, &bk_l, &h, 0, 4 * POS_SCALE);
+        e.update_oracle(m, 100 * POS_SCALE, 0, 0);
+        // `h` hands off Short 1 each to thin `s_a` / `s_b` at $100 (mode 3, OI unchanged).
+        e.trade(m, &h, &s_a, 3, POS_SCALE);
+        e.trade(m, &h, &s_b, 3, POS_SCALE);
+        // $100 -> $112: bk_l -$72 vs $52 (sf $20), s_a / s_b -$12 vs $10 (sf $2 each); all unsettled.
+        e.update_oracle(m, 112 * POS_SCALE, 0, 0);
+        let keeper_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+        send_ok(
+            &mut e.svm,
+            ix_liquidate(e.prog_id, e.dex, m, bk_l.pfl, keeper_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+            &e.payer, &[&e.payer],
+        );
+        // eff == minOi (bk_l is the only long), sameSideRem == 0 -> ACTIVE with oi 0/0 and 3 dead shorts (raw 4).
+        assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0, "buffer ($50 -> $30) keeps the market ACTIVE");
+        assert_eq!(read_u64(&e.svm, &m, MKT_BUFFER), 30 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID), 20 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_LONG), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_SHORT), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_RAW_BASIS_LONG), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT), 4 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_LONG), ADL_ONE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_SHORT), 0);
+        assert_eq!(find_leg(&e, h.pfl, m), (2, 2 * POS_SCALE), "dead leg h");
+        assert_eq!(find_leg(&e, s_a.pfl, m), (2, POS_SCALE), "dead (bankrupt) leg s_a");
+        assert_eq!(find_leg(&e, s_b.pfl, m), (2, POS_SCALE), "dead (bankrupt) leg s_b");
+
+        let snap = |e: &BoringEnv| -> Vec<u64> {
+            let mut v = vec![read_u8(&e.svm, &m, MKT_STATUS) as u64];
+            for off in [MKT_OI_LONG, MKT_OI_SHORT, MKT_RAW_BASIS_LONG, MKT_RAW_BASIS_SHORT, MKT_ADL_LONG, MKT_ADL_SHORT,
+                        MKT_BUFFER, MKT_CUM_BAD_DEBT_PAID, MKT_REALIZED_POOL, MKT_ACTIVE_LEGS] {
+                v.push(read_u64(&e.svm, &m, off));
+            }
+            v
+        };
+        let before = snap(&e);
+        // Bankrupt dead legs first (pre-fix: s_a went through and flipped the market to STATUS_WINDDOWN), then the
+        // healthy dead leg `h`: ALL are routed to Op 13 with `adlHaircutActive` (115).
+        for (t, lbl) in [(&s_a, "bankrupt dead s_a"), (&s_b, "bankrupt dead s_b"), (&h, "healthy dead h")] {
+            send_err_custom(
+                &mut e.svm,
+                ix_liquidate(e.prog_id, e.dex, m, t.pfl, keeper_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+                &e.payer, &[&e.payer], 115,
+                &format!("#56 #10: Liquidate(mode=0) on {} (oiShort == 0) MUST fail adlHaircutActive (115)", lbl),
+            );
+            assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0, "#56 #10: market MUST stay STATUS_ACTIVE ({})", lbl);
+            assert_eq!(snap(&e), before, "#56 #10: status/OI/raw/ADL/buffer untouched ({})", lbl);
+        }
+
+        // Op 13 ClearDeadLeg still cleans up every dead leg on the ACTIVE market (buffer absorbs the $2 + $2 bad debt).
+        send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, m, s_a.pfl), &e.payer, &[&e.payer]);
+        assert_eq!(find_leg(&e, s_a.pfl, m), (0, 0), "s_a cleared");
+        assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT), 3 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_BUFFER), 28 * POS_SCALE);
+        send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, m, s_b.pfl), &e.payer, &[&e.payer]);
+        assert_eq!(read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT), 2 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_BUFFER), 26 * POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_CUM_BAD_DEBT_PAID), 24 * POS_SCALE);
+        send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, m, h.pfl), &e.payer, &[&e.payer]);
+        assert_eq!(read_u64(&e.svm, &m, MKT_RAW_BASIS_SHORT), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_ACTIVE_LEGS), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_TOTAL_POS_PNL), 0);
+        assert_eq!(read_u64(&e.svm, &m, MKT_REALIZED_POOL), 0);
+        assert_eq!(e.capital(&h), 1_096 * POS_SCALE, "h realized +$96 ($120 @ $100 - $24 @ $112) in full");
+        assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0, "market still STATUS_ACTIVE after the dead-leg sweep");
+
+        // The market keeps trading.
+        let fl = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
+        let fs = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
+        e.trade(m, &fl, &fs, 0, POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_LONG), POS_SCALE);
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_SHORT), POS_SCALE);
+        e.check("t72-B-56-10-dead-leg-liquidate");
+    }
+
+    // ---------------- (C) #56 #8: `rOff[2]` market flags in the TradeWithMatcher CPI request ----------------
+    {
+        const SYSVAR_IX_ID: Address = Address::from_str_const("Sysvar1nstructions1111111111111111111111111");
+        const LIMIT_BOOK_SIZE: usize = 896;
+        const ORD_LIMIT: u8 = 0;
+        const FLAG_PRICE_IMPROVE: u8 = 8;
+        const FLAG_PAUSE_ON_RAMP: u8 = 16;
+        const OCO_NONE: u8 = 0xFF;
+        let slot_off = |slot: usize| 256 + slot * 80;
+        /// Sends `ix`, returning `(result, rOff[2])` where `rOff[2]` is byte `34` of the recorded
+        /// `TradeWithMatcher -> matcher` CPI ix data (`reqBuf`: 32-byte header, offer 0 at `32..80`).
+        fn send_read_mkt_flags(
+            svm: &mut LiteSVM, ix: Instruction, matcher: &Address, payer: &Keypair, signers: &[&Keypair],
+        ) -> (Result<u64, String>, u8) {
+            svm.expire_blockhash();
+            let bh = svm.latest_blockhash();
+            let msg = Message::new(&[ix], Some(&payer.pubkey()));
+            let keys = msg.account_keys.clone();
+            let tx = Transaction::new(signers, msg, bh);
+            let (res, inner) = match svm.send_transaction(tx) {
+                Ok(meta) => (Ok(meta.compute_units_consumed), meta.inner_instructions),
+                Err(f) => (Err(format!("{:?}", f.err)), f.meta.inner_instructions),
+            };
+            let req = inner
+                .iter()
+                .flatten()
+                .map(|ii| &ii.instruction)
+                .find(|ci| keys[ci.program_id_index as usize] == *matcher)
+                .map(|ci| ci.data.clone())
+                .expect("TradeWithMatcher -> matcher CPI must be recorded");
+            assert_eq!((req.len(), req[0], req[1]), (80, 2, 1), "k = 1 FillOrders request");
+            (res, req[34])
+        }
+        let is_301 = |r: &Result<u64, String>| matches!(r, Err(s) if s.contains("Custom(301)"));
+
+        let mut e = BoringEnv::new(elf);
+        let lm_prog = Keypair::new().pubkey();
+        e.svm.add_program(lm_prog, limit_matcher_elf).expect("limit_matcher ELF load failed");
+        // $100, im=10%, mm=5%, liqFee=50bps, maxMove=80bps, maxStaleness=50, NO buffer.
+        let m = e.create_market(100 * POS_SCALE, 10, 1000, 500, 50, 0, 80);
+        let mid = read_u64(&e.svm, &m, MKT_MARKET_ID);
+        let max_stale = read_u64(&e.svm, &m, MKT_MAX_STALENESS);
+        let maker = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+        let taker = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+        let bk_l = e.create_trader(100 * POS_SCALE, 40 * POS_SCALE);
+        let cp_s = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+        e.trade(m, &taker, &maker, 0, 3 * POS_SCALE); // taker Long 3 / maker Short 3
+        e.trade(m, &bk_l, &cp_s, 0, 4 * POS_SCALE);   // bankrupted later with buffer == 0 -> STATUS_WINDDOWN
+
+        // Maker's LimitMatcher book: slot 0 = Limit Buy (closing its short) @ $100 with priceImprove (fills at mark)
+        // + pauseOnRamp (skip while the market flags byte is nonzero).
+        let ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+        let ctx = ctx_kp.pubkey();
+        send_ok(
+            &mut e.svm,
+            Instruction {
+                program_id: lm_prog,
+                accounts: vec![
+                    AccountMeta::new(ctx, true),
+                    AccountMeta::new_readonly(maker.kp.pubkey(), true),
+                    AccountMeta::new_readonly(e.prog_id, false),
+                    AccountMeta::new_readonly(e.dex, false),
+                ],
+                data: vec![0u8],
+            },
+            &e.payer, &[&e.payer, &ctx_kp, &maker.kp],
+        );
+        send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, maker.pfl, maker.kp.pubkey(), Some(ctx)), &e.payer, &[&e.payer, &maker.kp]);
+        let place = |slot: u8, flags: u8, qty: u64| -> Instruction {
+            let mut d = vec![1u8, slot, ORD_LIMIT, 1, flags, OCO_NONE];
+            d.extend_from_slice(&mid.to_le_bytes());
+            d.extend_from_slice(&(100 * POS_SCALE).to_le_bytes());
+            d.extend_from_slice(&0u64.to_le_bytes());
+            d.extend_from_slice(&qty.to_le_bytes());
+            d.extend_from_slice(&0u64.to_le_bytes());
+            d.extend_from_slice(&0u64.to_le_bytes());
+            Instruction {
+                program_id: lm_prog,
+                accounts: vec![AccountMeta::new(ctx, false), AccountMeta::new_readonly(maker.kp.pubkey(), true)],
+                data: d,
+            }
+        };
+        send_ok(&mut e.svm, place(0, FLAG_PAUSE_ON_RAMP | FLAG_PRICE_IMPROVE, 3 * POS_SCALE), &e.payer, &[&e.payer, &maker.kp]);
+        // Taker closes 1 of its Long (mode = 1) into the maker's book.
+        let close1 = |e: &BoringEnv| {
+            ix_trade_with_matcher(
+                e.prog_id, e.dex, m, taker.pfl, taker.kp.pubkey(), maker.pfl, lm_prog, ctx, Some(SYSVAR_IX_ID),
+                1, true, POS_SCALE, 0,
+            )
+        };
+        let rem = |e: &BoringEnv, slot: usize| read_u64(&e.svm, &ctx, slot_off(slot) + 32);
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_LONG), ADL_ONE, "ADL inactive (bit 1 clear)");
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_SHORT), ADL_ONE, "ADL inactive (bit 1 clear)");
+
+        // C1: oracle updated in THIS slot -> flags == 4 (bit 2 only). A FLAT probe's mode=1 close fails after the
+        //     CPI whether or not the matcher pauses on bit 2, so only the Core-written byte is pinned here.
+        let probe = e.create_trader(1_000 * POS_SCALE, 500 * POS_SCALE);
+        e.touch_oracle(m);
+        assert_eq!(read_u64(&e.svm, &m, MKT_LAST_ORACLE_SLOT), e.slot);
+        let ix = ix_trade_with_matcher(
+            e.prog_id, e.dex, m, probe.pfl, probe.kp.pubkey(), maker.pfl, lm_prog, ctx, Some(SYSVAR_IX_ID),
+            1, true, POS_SCALE, 0,
+        );
+        let (r, f) = send_read_mkt_flags(&mut e.svm, ix, &lm_prog, &e.payer, &[&e.payer, &probe.kp]);
+        assert_eq!(f, 4, "#56 #8: same-slot oracle -> rOff[2] == 4 exactly");
+        assert!(r.is_err(), "a flat probe has nothing to close: {:?}", r);
+        assert_eq!(rem(&e, 0), 3 * POS_SCALE, "book untouched");
+
+        // C2 (control): one slot later, fresh oracle, ACTIVE, ADL inactive -> flags == 0 -> the same close fills.
+        e.advance_slot(1);
+        let ix = close1(&e);
+        let (r, f) = send_read_mkt_flags(&mut e.svm, ix, &lm_prog, &e.payer, &[&e.payer, &taker.kp]);
+        assert_eq!(f, 0, "#56 #8: fresh ACTIVE market (oracle 1 slot old) -> rOff[2] == 0");
+        assert!(r.is_ok(), "control close MUST fill: {:?}", r);
+        assert_eq!(rem(&e, 0), 2 * POS_SCALE);
+        assert_eq!(find_leg(&e, taker.pfl, m), (1, 2 * POS_SCALE));
+
+        // C3: stale oracle (age > maxStaleness), still ACTIVE, ADL inactive -> flags == 1 exactly -> skip (301).
+        e.advance_slot(max_stale + 1);
+        assert!(e.slot - read_u64(&e.svm, &m, MKT_LAST_ORACLE_SLOT) > max_stale, "oracle stale");
+        assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 0);
+        let ix = close1(&e);
+        let (r, f) = send_read_mkt_flags(&mut e.svm, ix, &lm_prog, &e.payer, &[&e.payer, &taker.kp]);
+        assert_eq!(f, 1, "#56 #8: stale oracle -> rOff[2] == 1 exactly");
+        assert!(is_301(&r), "#56 #8: pauseOnRamp order MUST skip on a stale oracle (301): {:?}", r);
+        assert_eq!(rem(&e, 0), 2 * POS_SCALE);
+        //     A plain (no pauseOnRamp) order fills the SAME stale mode=1 close (CPI reached, byte still 1).
+        send_ok(&mut e.svm, place(1, FLAG_PRICE_IMPROVE, POS_SCALE), &e.payer, &[&e.payer, &maker.kp]);
+        let ix = close1(&e);
+        let (r, f) = send_read_mkt_flags(&mut e.svm, ix, &lm_prog, &e.payer, &[&e.payer, &taker.kp]);
+        assert_eq!(f, 1);
+        assert!(r.is_ok(), "plain order MUST fill the stale mode=1 close: {:?}", r);
+        assert_eq!((rem(&e, 0), rem(&e, 1)), (2 * POS_SCALE, 0), "only the plain order filled");
+        assert_eq!(find_leg(&e, taker.pfl, m), (1, POS_SCALE));
+
+        // C4: STATUS_WINDDOWN with a FRESH oracle: bk_l bankrupt at $88 with buffer == 0 flips WINDDOWN in the
+        //     liquidation tx (ADL skipped), then trade one slot later -> flags == 1 exactly -> skip (301).
+        e.update_oracle(m, 88 * POS_SCALE, 0, 0);
+        let keeper_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+        send_ok(
+            &mut e.svm,
+            ix_liquidate(e.prog_id, e.dex, m, bk_l.pfl, keeper_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+            &e.payer, &[&e.payer],
+        );
+        assert_eq!(read_u8(&e.svm, &m, MKT_STATUS), 1, "buffer == 0 bankruptcy -> STATUS_WINDDOWN");
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_LONG), ADL_ONE, "wind-down skipped ADL");
+        assert_eq!(read_u64(&e.svm, &m, MKT_ADL_SHORT), ADL_ONE, "wind-down skipped ADL");
+        e.advance_slot(1);
+        let age = e.slot - read_u64(&e.svm, &m, MKT_LAST_ORACLE_SLOT);
+        assert!(age >= 1 && age <= max_stale, "oracle fresh and not same-slot (age {})", age);
+        let ix = close1(&e);
+        let (r, f) = send_read_mkt_flags(&mut e.svm, ix, &lm_prog, &e.payer, &[&e.payer, &taker.kp]);
+        assert_eq!(f, 1, "#56 #8: STATUS_WINDDOWN (fresh oracle) -> rOff[2] == 1 exactly");
+        assert!(is_301(&r), "#56 #8: pauseOnRamp order MUST skip on a WINDDOWN market (301): {:?}", r);
+        assert_eq!(rem(&e, 0), 2 * POS_SCALE);
+        //     A plain order fills the same wind-down mode=1 close.
+        send_ok(&mut e.svm, place(1, FLAG_PRICE_IMPROVE, POS_SCALE), &e.payer, &[&e.payer, &maker.kp]);
+        let ix = close1(&e);
+        let (r, f) = send_read_mkt_flags(&mut e.svm, ix, &lm_prog, &e.payer, &[&e.payer, &taker.kp]);
+        assert_eq!(f, 1);
+        assert!(r.is_ok(), "plain order MUST fill the wind-down mode=1 close: {:?}", r);
+        assert_eq!((rem(&e, 0), rem(&e, 1)), (2 * POS_SCALE, 0));
+        assert_eq!(find_leg(&e, taker.pfl, m), (0, 0), "taker fully closed during wind-down");
+        e.check("t72-C-56-8-matcher-market-flags");
+    }
+    println!("       [t72] Lane A #56: #9 stale cachedIm withdraw (122 -> refresh -> exact live IM), #10 dead-leg Liquidate (115, ACTIVE kept, Op 13 sweep), #8 rOff[2] flags 4/0/1/1 + LimitMatcher pauseOnRamp (stale/wind-down) PASSED!");
+}
+
 pub fn test_63_overnight_audit_pdd_regressions(
     elf: &[u8],
     adp_elf: &[u8],
@@ -13039,6 +13469,96 @@ pub fn test_71_lane_b_pdd_53_56(
         send_ok(&mut e.svm, crank, &e.payer, &[&e.payer]);
         assert_eq!(read_u64(&e.svm, &adp, 296), 150_001,
             "#56 #7: ceil-step EWMA strictly rises (maxDev = ceil(750), step = ceil(750 * 10 / 10_000) = 1)");
+    }
+    // ---------- #50 #1: Pyth V2 TriggerSettle must not accept a pre-expiry publishTime ----------
+    {
+        const EWO_SIZE: usize = 368;
+        let mut e = BoringEnv::new(elf);
+        let ewo_prog = Address::new_unique();
+        e.svm.add_program(ewo_prog, ewma_elf).unwrap();
+        let pyth_prog_id = Address::from_str_const("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+        let make_pyth = |fid: [u8; 32], ts: i64, slot: u64| -> Account {
+            let mut d = vec![0u8; 133];
+            d[0..8].copy_from_slice(&[34, 241, 35, 99, 157, 126, 244, 205]);
+            d[40] = 1;
+            d[41..73].copy_from_slice(&fid);
+            d[73..81].copy_from_slice(&2_000_000i64.to_le_bytes());
+            d[81..89].copy_from_slice(&1_000u64.to_le_bytes());
+            d[89..93].copy_from_slice(&(-6i32).to_le_bytes());
+            d[93..101].copy_from_slice(&ts.to_le_bytes());
+            d[125..133].copy_from_slice(&slot.to_le_bytes());
+            Account { lamports: 10_000_000, data: d, owner: pyth_prog_id, executable: false, rent_epoch: 0 }
+        };
+        e.advance_slot(100);
+        let mut clk: Clock = e.svm.get_sysvar();
+        clk.unix_timestamp = 1_750_000_000;
+        e.svm.set_sysvar(&clk);
+        let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
+        let cfg = cfg_kp.pubkey();
+        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+        let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        let expiry = e.slot + 40;
+        send_ok(
+            &mut e.svm,
+            ix_create_market_with_reward(
+                e.prog_id, e.dex, m, e.mint, pda, e.payer.pubkey(),
+                1_500_000, 10, 50, pack_funding_cfg(0, 500, 50, 1000), 5000, 4500, 50, 25, 500,
+                10_000 * POS_SCALE, 1, e.admin.pubkey(),
+            ),
+            &e.payer, &[&e.payer],
+        );
+        e.markets.push(m);
+        let fid = [0xBBu8; 32];
+        let pyth = create_prog_acc(&mut e.svm, &pyth_prog_id, 133);
+        let live = create_prog_acc(&mut e.svm, &pyth_prog_id, 133);
+        for a in [pyth, live] {
+            e.svm.set_account(a, make_pyth(fid, clk.unix_timestamp, clk.slot)).unwrap();
+        }
+        let mut data = vec![0u8; 136];
+        data[1] = bump; data[2] = 1; data[3] = 1; data[4] = 1;
+        data[8..16].copy_from_slice(&60u64.to_le_bytes());
+        data[16..24].copy_from_slice(&500u64.to_le_bytes());
+        data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
+        data[32..40].copy_from_slice(&expiry.to_le_bytes());
+        data[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
+        data[48..56].copy_from_slice(&2_000_000u64.to_le_bytes());
+        data[56..64].copy_from_slice(&4000u64.to_le_bytes());
+        data[64..72].copy_from_slice(&500u64.to_le_bytes());
+        data[72..104].copy_from_slice(&fid);
+        data[104..136].copy_from_slice(&fid);
+        send_ok(
+            &mut e.svm,
+            Instruction { program_id: ewo_prog, accounts: vec![
+                AccountMeta::new(cfg, true),
+                AccountMeta::new_readonly(pda, false),
+                AccountMeta::new_readonly(e.prog_id, false),
+                AccountMeta::new_readonly(m, false),
+                AccountMeta::new_readonly(live, false),
+                AccountMeta::new_readonly(pyth, false),
+            ], data },
+            &e.payer, &[&e.payer, &cfg_kp],
+        );
+        let trig = Instruction { program_id: ewo_prog, accounts: vec![
+            AccountMeta::new(cfg, false),
+            AccountMeta::new_readonly(m, false),
+            AccountMeta::new_readonly(pyth, false),
+            AccountMeta::new_readonly(e.prog_id, false),
+        ], data: vec![2] };
+        // curSlot = expirySlot + 5.
+        e.advance_slot(45);
+        clk = e.svm.get_sysvar();
+        clk.unix_timestamp += 60;
+        e.svm.set_sysvar(&clk);
+        assert_eq!(clk.slot, expiry + 5);
+        // Stale pre-expiry VAA (55s old) re-posted at postedSlot = expirySlot + 5 -> notExpired (702).
+        e.svm.set_account(pyth, make_pyth(fid, clk.unix_timestamp - 55, clk.slot)).unwrap();
+        send_err_custom(&mut e.svm, trig.clone(), &e.payer, &[&e.payer], 702,
+            "#50 #1: Pyth V2 TriggerSettle MUST reject a pre-expiry publishTime (702)");
+        assert_eq!(read_u8(&e.svm, &cfg, 4), 0, "#50 #1: state stays LIVE");
+        // Fresh quote (curTs == pubTime) settles.
+        e.svm.set_account(pyth, make_pyth(fid, clk.unix_timestamp, clk.slot)).unwrap();
+        send_ok(&mut e.svm, trig, &e.payer, &[&e.payer]);
+        assert_eq!(read_u64(&e.svm, &cfg, 344), 2_000_000, "#50 #1: fresh quote latches settledPrice");
     }
     println!("       [t71] Lane-B PDD #53/#56 (empty-market dead feed, Token-2022 acct ext, saturating counters, \
 EWMA ceil-step, conf ceil) PASSED!");
@@ -14116,6 +14636,7 @@ mod tests {
     #[test] fn boring_73_matcher_limit_56_fixes() { let (e, m, lm, _, _, _, _, _, _) = load_elfs(); test_73_matcher_limit_56_fixes(&e, &m, &lm); }
     #[test] fn boring_71_lane_b_pdd_53_56() { let (e, _, _, adp, _, rew, _, ewo, _) = load_elfs(); test_71_lane_b_pdd_53_56(&e, &adp, &rew, &ewo); }
     #[test] fn boring_70_reward_excess_rollover_and_ewma_age_cap() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_70_reward_excess_rollover_and_ewma_age_cap(&e, &rew, &ewo); }
+    #[test] fn boring_72_lane_a_core_56_fixes() { let (e, _, lm, _, _, _, _, _, _) = load_elfs(); test_72_lane_a_core_56_fixes(&e, &lm); }
     #[test]
     fn boring_68_ins_min_shares_and_withdraw_timer() {
         let (e, _, _, _, _, _, _, _, ins) = load_elfs();

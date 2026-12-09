@@ -22,7 +22,7 @@ states named by their execution equations (checked by `Hygiene.auditNamespace` b
   (+ `_short`), on `applySidePay_long_exact` / `applySidePay_short_exact`.
 * **F-09** `handleCreateMarket_birth_rules` (`BirthRules`), `handleUpdateOracle_funding_and_snap`
   (`OracleRules`, `KUpdate`).
-* **F-08** `handleLiquidate_trigger_and_exact_fee` (`LiqHead`, `LiqExtras`, `liqFeeExact`),
+* **F-08** `handleLiquidate_trigger_and_exact_fee` (`LiqHead`, `LiqExtras`, `liqFeeExact`, live victim side),
   `handleLiquidate_rejects_healthy_victim`, `op12_anti_selective_sibling_fresh`,
   `handleLiquidate_active_preserves_adl_min_or_winddown` (mode-0 tail: wind-down or `ADL_MIN` invariant).
 * **F-12** `handleTradeWithMatcher_binds_limit_and_buy` (`MatcherLoopStep`, `MatcherLegFacts`),
@@ -1305,7 +1305,8 @@ local macro "ppeel " h:ident " with " v:ident hk:ident " by " pu:term : tactic =
              subst e))
 /-- **F-08 / Cx6 (trigger and exact fee).** A successful compiled `handleLiquidate` (on valid accounts,
 `hPF`) saw an unhealthy victim leg at the compiled settled state `sSettle` and charges exactly
-`liqFeeExact`; the fee is the amount of the vault-signed SPL transfer in `liqFeeBlock`. -/
+`liqFeeExact`; the fee is the amount of the vault-signed SPL transfer in `liqFeeBlock`. The victim's side
+also had strictly positive open interest in the entry market state (`#56 #10`: dead legs are rejected). -/
 theorem handleLiquidate_trigger_and_exact_fee {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2048)
     (hPF : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr),
       Percolator.Core.TradeAndLiqOps.LiquidateBaseAccs.unpack input s =
@@ -1318,7 +1319,9 @@ theorem handleLiquidate_trigger_and_exact_fee {input : Ptr} {s sPost : SvmState}
       LiqHead input s dex mkt victim liqTok mint vault tokProg slice pid mode side n rawB slotIdx
         curSlot mid shortfall freshCtx sIn sSettle sD4 sFresh ∧
       LiqExtras dex mkt victim liqTok mint vault tokProg pid mode side n reqQty rawB slotIdx curSlot mid
-        shortfall freshCtx sSettle sFresh sPost := by
+        shortfall freshCtx sSettle sFresh sPost ∧
+      0 < (if side = SIDE_LONG then (Market.read s (AccountView.dataPtr mkt)).oiLong
+        else (Market.read s (AccountView.dataPtr mkt)).oiShort).toNat := by
   unfold Percolator.Core.TradeAndLiqOps.handleLiquidate at h
   peel h with accounts parsed hParse
   rcases accounts with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩
@@ -1352,6 +1355,8 @@ theorem handleLiquidate_trigger_and_exact_fee {input : Ptr} {s sPost : SvmState}
   ppeel h with side hSide by (by pureAuto)
   ppeel h with rawB hRaw by (by pureAuto)
   passCheck h with hOpen
+  ppeel h with oiV hOiV by (by pureAuto)
+  passCheck h with hLive
   have hi : slotIdx.toNat < 8 := by
     have := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hIndex)
     have h8 : MAX_LEGS.toNat = 8 := rfl
@@ -1409,8 +1414,22 @@ theorem handleLiquidate_trigger_and_exact_fee {input : Ptr} {s sPost : SvmState}
     have hStAll : StackStep s sFresh 336 := StackStep.mono' (hIn.2.trans (hStS.trans hFr.2)) (by omega)
     have hSpF : StackRoom sFresh 64 := StackStep.room_after (need := 64) (k := 336) (hSp.mono (by omega)) hStAll
     simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hOpen
+    have hOiPos : 0 < (if side = SIDE_LONG then (Market.read s (AccountView.dataPtr mkt)).oiLong
+        else (Market.read s (AccountView.dataPtr mkt)).oiShort).toNat := by
+      have hMk : Market.read sIn (AccountView.dataPtr mkt) = Market.read s (AccountView.dataPtr mkt) :=
+        Market.read_eq_of_memStackOr pf.vm hIn.1 (fun _ _ h => h)
+      have hV := ((loadU64_ok_iff ..).mp hOiV).1
+      have hPos := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hLive)
+      rw [← hMk]
+      by_cases hl : side = SIDE_LONG
+      · simp only [hl, beq_self_eq_true, ↓reduceIte] at hV ⊢
+        rw [hV] at hPos
+        exact hPos
+      · simp only [beq_false_of_ne hl, Bool.false_eq_true, hl, ↓reduceIte] at hV ⊢
+        rw [hV] at hPos
+        exact hPos
     refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, mode, side, n, reqQty, rawB, slotIdx,
-      curSlot, mid, shortfall, context, sIn, sSettle, sD4, sFresh, ?_, ?_⟩
+      curSlot, mid, shortfall, context, sIn, sSettle, sD4, sFresh, ?_, ?_, hOiPos⟩
     · exact ⟨⟨hParse, hmode, hClock, hMid, hLoc, hSide, hSettle⟩, hn, hDMP', hMD, hPD, hVM, hKN,
         of_decide_eq_true hMode, hi, hOpen.1, UInt64.lt_iff_toNat_lt.mp hOpen.2, cr, hIn,
         hStArr.trans hSetup, hSpD.mono (by omega), hFresh, hFr, hStAll,
@@ -1443,7 +1462,7 @@ theorem handleLiquidate_rejects_healthy_victim {input : Ptr} {s : SvmState} (hSp
     | err c st => exact absurd ⟨c, st, hres⟩ hne
   obtain ⟨sPost, h⟩ := hok
   obtain ⟨dex', mkt', victim', liqTok', mint', vault', tokProg', slice', pid', mode', side', n', reqQty',
-    rawB', slotIdx', curSlot', mid', shortfall', freshCtx', sIn', sSettle', sD4', sFresh', hHead, hExt⟩ :=
+    rawB', slotIdx', curSlot', mid', shortfall', freshCtx', sIn', sSettle', sD4', sFresh', hHead, hExt, -⟩ :=
     handleLiquidate_trigger_and_exact_fee hSp hPF h
   obtain ⟨⟨hU', hMo', hCl', hMid', hFi', hSi', hSe'⟩, _⟩ := hHead
   obtain ⟨hU, hMo, hCl, hMid, hFi, hSi, hSe⟩ := hSet
@@ -1904,7 +1923,7 @@ theorem handleLiquidate_active_preserves_adl_min_or_winddown {input : Ptr} {s sP
           ((Market.read sPost (AccountView.dataPtr mkt)).status = STATUS_ACTIVE ∧
             ActArm side (Market.read sPost (AccountView.dataPtr mkt))))) := by
   obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, mode, side, n, reqQty, rawB, slotIdx,
-    curSlot, mid, shortfall, freshCtx, sIn, sSettle, sD4, sFresh, hHead, hExt⟩ :=
+    curSlot, mid, shortfall, freshCtx, sIn, sSettle, sD4, sFresh, hHead, hExt, -⟩ :=
     handleLiquidate_trigger_and_exact_fee hSp hPF h
   obtain ⟨-, -, liqFee, closeEff, sE, sFeeIn, sFee, -, -, -, -, hTail⟩ := hExt
   have hH := hHead
@@ -1943,7 +1962,7 @@ theorem op12_anti_selective_sibling_fresh {input : Ptr} {s sPost : SvmState} (hS
         (Leg.read s (legPtrAt (AccountView.dataPtr victim) j)).side ≠ SIDE_FLAT →
         (Leg.read s (legPtrAt (AccountView.dataPtr victim) j)).lastRefreshSlot = curSlot := by
   obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, mode, side, n, reqQty, rawB,
-    slotIdx, curSlot, mid, shortfall, freshCtx, sIn, sSettle, sD4, sFresh, hHead, -⟩ :=
+    slotIdx, curSlot, mid, shortfall, freshCtx, sIn, sSettle, sD4, sFresh, hHead, -, -⟩ :=
     handleLiquidate_trigger_and_exact_fee hSp hPF h
   refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, mode, side, n, rawB,
     slotIdx, curSlot, mid, shortfall, freshCtx, sIn, sSettle, sD4, sFresh, hHead, ?_⟩

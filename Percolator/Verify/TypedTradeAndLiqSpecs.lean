@@ -78,29 +78,43 @@ theorem matcherLeg_valid {p maxQty limitPrice : UInt64} {buy : UInt8} {price qty
       first | exact hreq_1 | exact absurd hl hc | exact absurd hb hc_1
 /-! These local frame proofs follow the checks in the typed freshness kernels. -/
 private theorem verifyLegFreshAgainstMkt_spec (pflData lp mkt progId curSlot : UInt64)
-    (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom s 24)
+    (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom s (if requireLocked then 40 else 24))
     (hok : verifyLegFreshAgainstMkt pflData lp mkt progId curSlot requireLocked s = .ok () s') :
-    KernelSpecs.AccMemUnchanged s s' ∧ StackStep s s' 24 := by
+    KernelSpecs.AccMemUnchanged s s' ∧ StackStep s s' (if requireLocked then 40 else 24) := by
+  have hSp24 : StackRoom s 24 := hSp.mono (by split <;> omega)
   unfold verifyLegFreshAgainstMkt at hok
   svm_peel_ext_all hok
   split at hok
   · svm_peel_ext_all hok
     peel hok with _ s1 hEff
-    obtain ⟨_, eff⟩ := Percolator.Core.Kernels.Specs.effQtyCeil_spec (hSp.mono (by omega)) hEff
+    obtain ⟨_, eff⟩ := Percolator.Core.Kernels.Specs.effQtyCeil_spec (hSp24.mono (by omega)) hEff
     peel hok with _ s2 hMm
     obtain ⟨_, margin⟩ := Percolator.Core.Kernels.Specs.computeMarginWithAdlFloor_spec
-      (eff.1.room_after (need := 16) hSp) hMm
+      (eff.1.room_after (need := 16) hSp24) hMm
     replace hok := bind_loadU64_ok hok
-    obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp hok
-    exact ⟨fun x hx => stackOnly_preserves_accMem (stackOnly_trans eff.2.1 margin.2.1) (x := x) (Nat.le_of_not_lt hx),
-      eff.1.trans margin.1⟩
+    replace hok := (bind_require_ok hok).2
+    split at hok
+    · rename_i hrl
+      peel hok with _ s3 hIm
+      obtain ⟨_, margin2⟩ := Percolator.Core.Kernels.Specs.computeMarginWithAdlFloor_spec
+        ((eff.1.trans margin.1).room_after (need := 16) (by simpa [hrl] using hSp)) hIm
+      replace hok := bind_loadU64_ok hok
+      obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp hok
+      simp only [hrl, ↓reduceIte]
+      exact ⟨fun x hx => stackOnly_preserves_accMem
+          (stackOnly_trans (stackOnly_trans eff.2.1 margin.2.1) margin2.2.1) (x := x) (Nat.le_of_not_lt hx),
+        (eff.1.trans margin.1).trans margin2.1⟩
+    · obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp hok
+      exact ⟨fun x hx => stackOnly_preserves_accMem (stackOnly_trans eff.2.1 margin.2.1) (x := x)
+          (Nat.le_of_not_lt hx), (eff.1.trans margin.1).mono (by split <;> omega)⟩
   · svm_peel_ext_all hok
     peel hok with _ s1 hCeil
     obtain ⟨_, loss⟩ := Percolator.Core.Kernels.Specs.mulDiv64CeilSat_spec
-      (d := POS_SCALE * K_SCALE) (by decide) (hSp.mono (by omega)) hCeil
+      (d := POS_SCALE * K_SCALE) (by decide) (hSp24.mono (by omega)) hCeil
     svm_peel_ext_all hok
     obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp hok
-    exact ⟨fun x hx => stackOnly_preserves_accMem loss.2.1 (x := x) (Nat.le_of_not_lt hx), loss.1.mono (by decide)⟩
+    exact ⟨fun x hx => stackOnly_preserves_accMem loss.2.1 (x := x) (Nat.le_of_not_lt hx),
+      loss.1.mono (by split <;> decide)⟩
 private theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
     PureM (findMktInArrLoop mktArr lpKey i count) := by
   intro s r t h
@@ -151,9 +165,9 @@ decreasing_by
 private theorem findMktInTrailLoop_pure (cur key count : Ptr) : PureM (findMktInTrailLoop cur key count) :=
   fun _ _ _ h => (findMktInTrailLoop_readback h).1
 theorem verifyLegMktFresh_spec (pflData lp freshCtx curSlot : UInt64)
-    (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom s 24)
+    (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom s (if requireLocked then 40 else 24))
     (hok : verifyLegMktFresh pflData lp freshCtx curSlot requireLocked s = .ok () s') :
-    KernelSpecs.AccMemUnchanged s s' ∧ StackStep s s' 24 := by
+    KernelSpecs.AccMemUnchanged s s' ∧ StackStep s s' (if requireLocked then 40 else 24) := by
   unfold verifyLegMktFresh at hok
   iterate 5 readWord hok
   obtain ⟨m1, s1, hM1, hok⟩ := KernelSpecs.do_if_val_jp_ok hok
@@ -176,13 +190,14 @@ theorem verifyLegMktFresh_spec (pflData lp freshCtx curSlot : UInt64)
 /-- A successful check certifies each open slot at its own visit. The callback
 for a live market is kept explicit so the statement also applies to arbitrary
 SVM states before deriving a common account-memory snapshot. -/
-private def FreshVisits (portfolio slot : Ptr) (first : Nat) (s : SvmState) : Prop :=
-  portfolioLayout.frame portfolio → StackRoom s ((8 - first) * 24) → ∀ j : UInt64, first ≤ j.toNat → j.toNat < 8 →
+private def FreshVisits (portfolio slot : Ptr) (locked : Bool) (first : Nat) (s : SvmState) : Prop :=
+  portfolioLayout.frame portfolio → StackRoom s ((8 - first) * if locked then 40 else 24) →
+    ∀ j : UInt64, first ≤ j.toNat → j.toNat < 8 →
       (legAt s portfolio j).active ≠ 0 → (legAt s portfolio j).side ≠ SIDE_FLAT →
       (legAt s portfolio j).lastRefreshSlot = slot
 private theorem freshVisits {portfolio context slot i : Ptr} {locked : Bool} {s t : SvmState}
     (h : checkAllLegsFreshLoop portfolio context slot i locked s = .ok () t) :
-    FreshVisits portfolio slot i.toNat s := by
+    FreshVisits portfolio slot locked i.toNat s := by
   intro hp hRoom j hij hj
   have hi : i.toNat < 8 := by omega
   have hin : ¬ i ≥ MAX_LEGS := fun hh => Nat.not_le_of_lt hi (UInt64.le_iff_toNat_le.mp hh)
@@ -192,8 +207,8 @@ private theorem freshVisits {portfolio context slot i : Ptr} {locked : Bool} {s 
   have visitRest (mid : SvmState)
       (hNext : checkAllLegsFreshLoop portfolio context slot (i + 1) locked mid = .ok () t)
       (hne : j ≠ i)
-      (hFrame : StackRoom s ((8 - i.toNat) * 24) →
-        KernelSpecs.AccMemUnchanged s mid ∧ StackRoom mid ((8 - (i + 1).toNat) * 24)) :
+      (hFrame : StackRoom s ((8 - i.toNat) * if locked then 40 else 24) →
+        KernelSpecs.AccMemUnchanged s mid ∧ StackRoom mid ((8 - (i + 1).toNat) * if locked then 40 else 24)) :
       (legAt s portfolio j).active ≠ 0 → (legAt s portfolio j).side ≠ SIDE_FLAT →
       (legAt s portfolio j).lastRefreshSlot = slot := by
     have hn : i.toNat ≠ j.toNat := fun hh => hne (UInt64.toNat_inj.mp hh.symm)
@@ -203,17 +218,17 @@ private theorem freshVisits {portfolio context slot i : Ptr} {locked : Bool} {s 
         (fun x hx => hMem x (Nat.not_lt_of_ge (Nat.le_trans hSpan.1 hx.1)))
     rw [hSame]
     exact freshVisits hNext hp hNextRoom j (by omega) hj
-  have hNoWrite : StackRoom s ((8 - i.toNat) * 24) →
-      KernelSpecs.AccMemUnchanged s s ∧ StackRoom s ((8 - (i + 1).toNat) * 24) := by
+  have hNoWrite : StackRoom s ((8 - i.toNat) * if locked then 40 else 24) →
+      KernelSpecs.AccMemUnchanged s s ∧ StackRoom s ((8 - (i + 1).toNat) * if locked then 40 else 24) := by
     intro hr
-    exact ⟨KernelSpecs.AccMemUnchanged.refl s, hr.mono (by omega)⟩
+    exact ⟨KernelSpecs.AccMemUnchanged.refl s, hr.mono (Nat.mul_le_mul_right _ (by omega))⟩
   have hLiveFrame {mid : SvmState}
       (hLive : verifyLegMktFresh portfolio (legPtrAt portfolio i) context slot locked s = .ok () mid)
-      (hr : StackRoom s ((8 - i.toNat) * 24)) :
-      KernelSpecs.AccMemUnchanged s mid ∧ StackRoom mid ((8 - (i + 1).toNat) * 24) := by
+      (hr : StackRoom s ((8 - i.toNat) * if locked then 40 else 24)) :
+      KernelSpecs.AccMemUnchanged s mid ∧ StackRoom mid ((8 - (i + 1).toNat) * if locked then 40 else 24) := by
     have ⟨hMem, hStack⟩ := verifyLegMktFresh_spec _ _ _ _ _ _ _
-      (hr.mono (by omega)) hLive
-    exact ⟨hMem, hStack.room_after (hr.mono (by omega))⟩
+      (hr.mono (by split <;> omega)) hLive
+    exact ⟨hMem, hStack.room_after (hr.mono (by split <;> omega))⟩
   rcases ifRun h with ⟨ha, h⟩ | ⟨ha, h⟩
   · readByte h
     rcases ifRun h with ⟨hs, h⟩ | ⟨hs, h⟩
@@ -245,11 +260,11 @@ decreasing_by omega
 /-- On a portfolio account, the per-index observations refer to a single
 snapshot whenever the freshness loop has its stack budget. -/
 theorem checkAllLegsFreshLoop_snapshot {portfolio context slot : Ptr} {locked : Bool}
-    {s post : SvmState} (hp : portfolioLayout.frame portfolio) (room : StackRoom s 192)
+    {s post : SvmState} (hp : portfolioLayout.frame portfolio) (room : StackRoom s (if locked then 320 else 192))
     (h : checkAllLegsFreshLoop portfolio context slot 0 locked s = .ok () post) :
     ∀ j : UInt64, j.toNat < 8 → (legAt s portfolio j).active ≠ 0 →
     (legAt s portfolio j).side ≠ SIDE_FLAT → (legAt s portfolio j).lastRefreshSlot = slot :=
-  fun j hj => freshVisits h hp room j (Nat.zero_le _) hj
+  fun j hj => freshVisits h hp (room.mono (by split <;> decide)) j (Nat.zero_le _) hj
 /-- Successful IM checking yields the exact capital inequality on the header
 read after the freshness walk. -/
 theorem requirePortfolioIm_header {portfolio context slot : Ptr} {s post : SvmState}
@@ -591,6 +606,8 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
   readByte h
   readWord h
   passCheck h with hOpen
+  readWord h -- victim side open interest
+  passCheck h with hLive
   peel h with shortfall settled hSettle -- settle victim
   readWords h 4
   skipSteps h 2
@@ -610,7 +627,7 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, slot, context,
       _, beforeFee, hParse, hFresh, ?_, ?_⟩
     · intro layout room
-      exact checkAllLegsFreshLoop_snapshot layout room hFresh
+      exact checkAllLegsFreshLoop_snapshot (locked := false) layout room hFresh
     · obtain ⟨maxFee, fee, hFee, hTransfer⟩ := liquidation_after_fresh h
       exact ⟨i, settled, maxFee, fee, hFee, hTransfer, mode, shortfall, afterClock, hClock, hSettle⟩
 def resolvedPayout (market : Market) (leg : Leg) : Nat :=

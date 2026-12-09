@@ -1890,6 +1890,20 @@ end TxAlloc
 section Op7Fresh
 
 open Core.Kernels.Specs in
+/-- The exact margin of an open leg dominates its rounded requirement plus ADL dust, so a `u64`-sized cached
+margin (`cachedIm`) bounds both intermediate sums of its `computeMarginWithAdlFloor` recomputation. -/
+theorem marginReq_dust_le_newMargin (L : Leg) (M : Market) (bps : UInt64) :
+    marginReqNat (effNat L M) M.markPrice.toNat bps.toNat +
+      adlDustNat (effNat L M) (if L.side = SIDE_LONG then M.oiLong else M.oiShort).toNat
+        (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort).toNat ≤ newMarginNat L M bps := by
+  by_cases he : effNat L M = 0
+  · simp [he, marginReqNat, adlDustNat]
+  · unfold newMarginNat marginAdlFloorNat
+    simp only [he, ↓reduceIte]
+    repeat' split
+    all_goals omega
+
+open Core.Kernels.Specs in
 theorem vlfam_total (pflData lp mkt progId curSlot : UInt64) {s : SvmState} {L : Leg} {M : Market}
     (hvL : SpanValid lp Leg.size)
     (hL : Leg.read s lp = L) (hM : Market.read s (AccountView.dataPtr mkt) = M)
@@ -1897,15 +1911,15 @@ theorem vlfam_total (pflData lp mkt progId curSlot : UInt64) {s : SvmState} {L :
     (hLen : s.readU64 (mkt + ABI.accDataLenOffset) = Market.size)
     (hMagic : M.magic = MAGIC_MARKET) (hs : L.side ≠ SIDE_FLAT) (hr : 0 < L.rawBasis.toNat)
     (hbk : L.bankruptMark = 0) (hK : L.entryK = kSideOf L M) (hStale : M.lastOracleSlot ≠ curSlot)
-    (hCm : L.cachedMm.toNat = newMarginNat L M M.mmBps)
-    (hSp : MathSpecs.StackRoom s 24)
+    (hCm : L.cachedMm.toNat = newMarginNat L M M.mmBps) (hCi : L.cachedIm.toNat = newMarginNat L M M.imBps)
+    (hSp : MathSpecs.StackRoom s 40)
     (hE1 : (effNat L M * M.markPrice.toNat + 1000000 - 1) / 1000000 < 2 ^ 64)
     (hQm : marginReqNat (effNat L M) M.markPrice.toNat M.mmBps.toNat < 2 ^ 64)
     (hDm : marginReqNat (effNat L M) M.markPrice.toNat M.mmBps.toNat +
       adlDustNat (effNat L M) (if L.side = SIDE_LONG then M.oiLong else M.oiShort).toNat
         (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort).toNat < 2 ^ 64) :
     ∃ s', Core.Kernels.verifyLegFreshAgainstMkt pflData lp mkt progId curSlot true s = .ok () s' ∧
-      StepOK s s' 24 ∧ s'.txDataAllocated = s.txDataAllocated := by
+      StepOK s s' 40 ∧ s'.txDataAllocated = s.txDataAllocated := by
   have hbne : (L.side != SIDE_FLAT) = true := bne_iff_ne.mpr hs
   have hPosB : decide (L.rawBasis > 0) = true := by
     simp only [decide_eq_true_eq, gt_iff_lt, UInt64.lt_iff_toNat_lt]; exact hr
@@ -1926,22 +1940,39 @@ theorem vlfam_total (pflData lp mkt progId curSlot : UInt64) {s : SvmState} {L :
       · exact hs h
       · rw [h] at hr; exact absurd hr (by decide)
     rw [ite_eq_right hn]
-  have hSpA : MathSpecs.StackRoom sA 16 := StackStep.room_after (need := 16) (k := 8) hSp hEffStep.1
+  have hSpA : MathSpecs.StackRoom sA 16 := StackStep.room_after (need := 16) (k := 8) (hSp.mono (by omega)) hEffStep.1
   obtain ⟨n0, sB, hCmRun, hCmStep⟩ := computeMarginWithAdlFloor_total eff
     (if L.side = SIDE_LONG then M.oiLong else M.oiShort)
     (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort) M.markPrice M.mmBps M.minMm sA hSpA
     (by rw [hEffN]; exact hE1) (by rw [hEffN]; exact hQm) (by rw [hEffN]; exact hDm)
-  refine ⟨sB, ?_, (Core.Kernels.Specs.StepOK.trans hEffStep hCmStep).mono (by omega),
-    (computeMarginWithAdlFloor_txAlloc _ _ _ _ _ _ _ _ _ hCmRun).trans
-      (effQtyCeil_txAlloc _ _ _ _ _ _ hEffRun)⟩
+  have hSpB : MathSpecs.StackRoom sB 16 :=
+    StackStep.room_after (need := 16) (k := 24) hSp (Core.Kernels.Specs.StepOK.trans hEffStep hCmStep).1
+  have hDi := marginReq_dust_le_newMargin L M M.imBps
+  have hCiLt := L.cachedIm.toNat_lt
+  obtain ⟨i0, sC, hCiRun, hCiStep⟩ := computeMarginWithAdlFloor_total eff
+    (if L.side = SIDE_LONG then M.oiLong else M.oiShort)
+    (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort) M.markPrice M.imBps M.minMm sB hSpB
+    (by rw [hEffN]; exact hE1) (by rw [hEffN]; omega) (by rw [hEffN]; omega)
+  refine ⟨sC, ?_, ((Core.Kernels.Specs.StepOK.trans hEffStep hCmStep).trans hCiStep).mono (by omega),
+    (computeMarginWithAdlFloor_txAlloc _ _ _ _ _ _ _ _ _ hCiRun).trans
+      ((computeMarginWithAdlFloor_txAlloc _ _ _ _ _ _ _ _ _ hCmRun).trans
+        (effQtyCeil_txAlloc _ _ _ _ _ _ hEffRun))⟩
   have hq0 := (computeMarginWithAdlFloor_spec hSpA hCmRun).1
+  have hq1 := (computeMarginWithAdlFloor_spec hSpB hCiRun).1
   have hNMeq : (if (L.rawBasis > 0 && n0 < M.minMm) = true then M.minMm else n0) =
       (if (L.side != SIDE_FLAT && decide (L.rawBasis > 0) && decide (n0 < M.minMm)) = true
         then M.minMm else n0) := by
     simp [hbne]
+  have hNIeq : (if (L.rawBasis > 0 && i0 < M.minMm) = true then M.minMm else i0) =
+      (if (L.side != SIDE_FLAT && decide (L.rawBasis > 0) && decide (i0 < M.minMm)) = true
+        then M.minMm else i0) := by
+    simp [hbne]
   have hnMv := newMargin_toNat (L := L) (M := M) (bps := M.mmBps) hEffN hq0 rfl
+  have hnIv := newMargin_toNat (L := L) (M := M) (bps := M.imBps) hEffN hq1 rfl
   have hLB : Leg.read sB lp = L := by
     rw [Leg.read_eq_of_memStackOr hvL (MemStackOr.trans_same hEffStep.2.1 hCmStep.2.1) (fun _ _ h => h), hL]
+  have hLC : Leg.read sC lp = L := by
+    rw [Leg.read_eq_of_memStackOr hvL hCiStep.2.1 (fun _ _ h => h), hLB]
   subst hL hM
   unfold Core.Kernels.verifyLegFreshAgainstMkt
   refine bind_step ((requireKeyEq_ok_iff ..).mpr ⟨hOwn, rfl⟩) ?_
@@ -1965,12 +1996,17 @@ theorem vlfam_total (pflData lp mkt progId curSlot : UInt64) {s : SvmState} {L :
   refine bind_step ((Market.get_markPrice_ok_iff ..).mpr ⟨rfl, rfl⟩) ?_
   refine bind_step ((Market.get_mmBps_ok_iff ..).mpr ⟨rfl, rfl⟩) ?_
   refine bind_step ((Market.get_minMm_ok_iff ..).mpr ⟨rfl, rfl⟩) ?_
+  refine bind_step ((Market.get_imBps_ok_iff ..).mpr ⟨rfl, rfl⟩) ?_
   refine bind_step hEffRun ?_
   refine bind_step hCmRun ?_
   refine bind_step ((Leg.get_cachedMm_ok_iff ..).mpr ⟨by rw [hLB], rfl⟩) ?_
-  refine guard (beq_iff_eq.mpr ?_)
-  apply UInt64.toNat_inj.mp
-  exact (hCm.trans hnMv.symm).trans (congrArg UInt64.toNat hNMeq).symm
+  refine bind_step (guard (beq_iff_eq.mpr (UInt64.toNat_inj.mp
+    ((hCm.trans hnMv.symm).trans (congrArg UInt64.toNat hNMeq).symm)))) ?_
+  rw [ite_eq_left rfl]
+  refine bind_step hCiRun ?_
+  refine bind_step ((Leg.get_cachedIm_ok_iff ..).mpr ⟨by rw [hLC], rfl⟩) ?_
+  exact guard (beq_iff_eq.mpr (UInt64.toNat_inj.mp
+    ((hCi.trans hnIv.symm).trans (congrArg UInt64.toNat hNIeq).symm)))
 
 open Core.Kernels.Specs in
 theorem vlmf_total (pflData lp fc curSlot T P : UInt64) {s : SvmState} {L : Leg} {M : Market}
@@ -1984,17 +2020,17 @@ theorem vlmf_total (pflData lp fc curSlot T P : UInt64) {s : SvmState} {L : Leg}
     (hLen : s.readU64 (T + ABI.accDataLenOffset) = Market.size)
     (hMagic : M.magic = MAGIC_MARKET) (hs : L.side ≠ SIDE_FLAT) (hr : 0 < L.rawBasis.toNat)
     (hbk : L.bankruptMark = 0) (hK : L.entryK = kSideOf L M) (hStale : M.lastOracleSlot ≠ curSlot)
-    (hCm : L.cachedMm.toNat = newMarginNat L M M.mmBps)
-    (hSp : MathSpecs.StackRoom s 24)
+    (hCm : L.cachedMm.toNat = newMarginNat L M M.mmBps) (hCi : L.cachedIm.toNat = newMarginNat L M M.imBps)
+    (hSp : MathSpecs.StackRoom s 40)
     (hE1 : (effNat L M * M.markPrice.toNat + 1000000 - 1) / 1000000 < 2 ^ 64)
     (hQm : marginReqNat (effNat L M) M.markPrice.toNat M.mmBps.toNat < 2 ^ 64)
     (hDm : marginReqNat (effNat L M) M.markPrice.toNat M.mmBps.toNat +
       adlDustNat (effNat L M) (if L.side = SIDE_LONG then M.oiLong else M.oiShort).toNat
         (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort).toNat < 2 ^ 64) :
-    ∃ s', Core.Kernels.verifyLegMktFresh pflData lp fc curSlot true s = .ok () s' ∧ StepOK s s' 24 ∧
+    ∃ s', Core.Kernels.verifyLegMktFresh pflData lp fc curSlot true s = .ok () s' ∧ StepOK s s' 40 ∧
       s'.txDataAllocated = s.txDataAllocated := by
   obtain ⟨s', hv, hstep, htx⟩ := vlfam_total pflData lp T P curSlot hvL hL hM hOwn hLen hMagic hs hr hbk hK hStale
-    hCm hSp hE1 hQm hDm
+    hCm hCi hSp hE1 hQm hDm
   refine ⟨s', ?_, hstep, htx⟩
   have hfind := findMktInTrailLoop_first T (lp + Leg.marketOff) s hTnd hTkey
   unfold Core.Kernels.verifyLegMktFresh Core.Kernels.FreshCtx.get_progId Core.Kernels.FreshCtx.get_mktArr
@@ -2033,7 +2069,7 @@ theorem freshLoop_open (p fc slot jA : UInt64) (hjA : jA.toNat < 8) (s0 : SvmSta
       (Leg.read s0 (Core.Kernels.legPtrAt p jA)).lockedMm)
     (hFc : fc ≠ 0)
     (hVer : ∃ sV, Core.Kernels.verifyLegMktFresh p (Core.Kernels.legPtrAt p jA) fc slot true s0 = .ok () sV ∧
-      StepOK s0 sV 24 ∧ sV.txDataAllocated = s0.txDataAllocated) :
+      StepOK s0 sV 40 ∧ sV.txDataAllocated = s0.txDataAllocated) :
     ∃ sF, Core.Kernels.checkAllLegsFreshLoop p fc slot 0 true s0 = .ok () sF ∧
       sF.txDataAllocated = s0.txDataAllocated := by
   have key : ∀ (k : Nat) (idx : UInt64) (s : SvmState), idx.toNat + k = 8 →
@@ -2195,6 +2231,10 @@ theorem op7_withdraw_open_leg_stale_oracle
                      newMarginNat (Leg.read s (Core.Kernels.legPtrAt (AccountView.dataPtr pfl) jA)) (Market.read s
                          (AccountView.dataPtr trailStart))
                        (Market.read s (AccountView.dataPtr trailStart)).mmBps)
+    (hCachedIm   : (Leg.read s (Core.Kernels.legPtrAt (AccountView.dataPtr pfl) jA)).cachedIm.toNat =
+                     newMarginNat (Leg.read s (Core.Kernels.legPtrAt (AccountView.dataPtr pfl) jA)) (Market.read s
+                         (AccountView.dataPtr trailStart))
+                       (Market.read s (AccountView.dataPtr trailStart)).imBps)
     (hE1         : (effNat (Leg.read s (Core.Kernels.legPtrAt (AccountView.dataPtr pfl) jA)) (Market.read s
         (AccountView.dataPtr trailStart)) *
                      (Market.read s (AccountView.dataPtr trailStart)).markPrice.toNat + 1000000 - 1) / 1000000 < 2 ^ 64)
@@ -2285,7 +2325,7 @@ theorem op7_withdraw_open_leg_stale_oracle
         Market.read s (AccountView.dataPtr trailStart) :=
       Market.read_eq_of_mem_agree hMktSpan
         (fun x hx => (hFcHiEq x (Nat.le_trans hMktSpan.1 hx.1)).symm)
-    have hSpFc5 : MathSpecs.StackRoom sFc5 192 := by
+    have hSpFc5 : MathSpecs.StackRoom sFc5 320 := by
       unfold MathSpecs.StackRoom; rw [hFc5Sp]; omega
     have hOwnPtr : (AccountView.ownerPtr trailStart).toNat = trailStart.toNat + 40 :=
       ownerPtr_toNat_of_lt (by omega)
@@ -2316,7 +2356,7 @@ theorem op7_withdraw_open_leg_stale_oracle
           exact hTrOwn)
       (by rw [op7_readU64_of_eqHi hFcHiEq (lo := STACK_MEM_HI) (by rw [hLenOff]; omega) (by rw [hLenOff]; omega)]
           exact hTrLen)
-      hTrMagic hOpen hRawPos hBkZero hEntryK hStaleNe hCachedMm (hSpFc5.mono (by omega)) hE1 hQm hDm
+      hTrMagic hOpen hRawPos hBkZero hEntryK hStaleNe hCachedMm hCachedIm (hSpFc5.mono (by omega)) hE1 hQm hDm
     have hFcNe : freshCtx ≠ 0 := fun h => by
       have h0 : freshCtx.toNat = 0 := by rw [h]; rfl
       omega
@@ -2326,7 +2366,8 @@ theorem op7_withdraw_open_leg_stale_oracle
       (by rw [hLegEq jA hjA]; exact hRefreshed) (by rw [hLegEq jA hjA]; exact hBkZero)
       (by rw [hLegEq jA hjA]; exact hLocked) hFcNe ⟨sV, hv, hstepV, htxV⟩
     obtain ⟨hMem, hStk⟩ := Percolator.Verify.TypedLiqMode1.checkAllLegsFreshLoop_stack
-      (AccountView.dataPtr pfl) freshCtx s.slot 0 true hSpFc5 hLoop
+      (AccountView.dataPtr pfl) freshCtx s.slot 0 true (by simpa using hSpFc5) hLoop
+    replace hStk : StackStep sFc5 sF 320 := by simpa using hStk
     have hMeta := Percolator.Verify.TypedLiqMeta.mp_cafl (AccountView.dataPtr pfl) freshCtx s.slot true 8 0
       (by decide) sFc5 () sF hLoop
     refine ⟨sF, hLoop, ?_, ?_, fun x hx => hMem x (fun hh => ?_), hMeta.2.2.2.2.2.2.2, hMeta.2.2.2.2.2.2.1, hLtx⟩

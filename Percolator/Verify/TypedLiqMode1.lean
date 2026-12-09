@@ -47,18 +47,19 @@ theorem settleAndRefreshLeg_stack {d m p : Ptr} (pf : PFrame d m p) {slotIdx : U
   svm_symexec +split h using [mds_r, mdcs_r, creditSatGain, sfl_r, rwp_r, syncLegMargins_stack]
   all_goals exact hstack.mono (by omega)
 
-/-- `verifyLegMktFresh` as a `svm_symexec` rule: a stack-only step of at most `24` bytes. -/
-private theorem vlmf_r {p lp fc cs : UInt64} {rl : Bool} {s s' : SvmState} (hSp : StackRoom s 24)
-    (h : verifyLegMktFresh p lp fc cs rl s = .ok () s') : StackStep s s' 24 ∧ MemStackOr s s' (fun _ => False) :=
+/-- `verifyLegMktFresh` as a `svm_symexec` rule: a stack-only step of at most `24` bytes (`40` when `rl`). -/
+private theorem vlmf_r {p lp fc cs : UInt64} {rl : Bool} {s s' : SvmState} (hSp : StackRoom s (if rl then 40 else 24))
+    (h : verifyLegMktFresh p lp fc cs rl s = .ok () s') :
+    StackStep s s' (if rl then 40 else 24) ∧ MemStackOr s s' (fun _ => False) :=
   have hv := verifyLegMktFresh_spec _ _ _ _ _ _ _ hSp h
   ⟨hv.2, MemStackOr.of_stack_writes _ hv.1⟩
 
 /-- **Freshness loop frame**: from `idx`, `checkAllLegsFreshLoop` writes only stack memory and lowers the stack
-    pointer by at most `(8 - idx) * 24` bytes (`24` per leg visit). -/
+    pointer by at most `(8 - idx) * 24` bytes (`24` per leg visit; `40` with the `rl` IM check). -/
 theorem checkAllLegsFreshLoop_stack (pflData freshCtx curSlot idx : UInt64) (rl : Bool) {s s' : SvmState}
-    (hSp : StackRoom s ((8 - idx.toNat) * 24))
+    (hSp : StackRoom s ((8 - idx.toNat) * if rl then 40 else 24))
     (h : checkAllLegsFreshLoop pflData freshCtx curSlot idx rl s = .ok () s') :
-    MemStackOr s s' (fun _ => False) ∧ StackStep s s' ((8 - idx.toNat) * 24) := by
+    MemStackOr s s' (fun _ => False) ∧ StackStep s s' ((8 - idx.toNat) * if rl then 40 else 24) := by
   induction idx using checkAllLegsFreshLoop.induct pflData generalizing s with
   | case1 idx hge =>
     rw [checkAllLegsFreshLoop, dite_eq_left hge] at h
@@ -66,21 +67,24 @@ theorem checkAllLegsFreshLoop_stack (pflData freshCtx curSlot idx : UInt64) (rl 
     exact ⟨MemStackOr.refl _ _, StackStep.refl _ _⟩
   | case2 idx hge ih =>
     have hi : idx.toNat < 8 := Nat.lt_of_not_ge fun hh => hge (UInt64.le_iff_toNat_le.mpr hh)
-    have hN : (8 - idx.toNat) * 24 = 24 + (8 - (idx + 1).toNat) * 24 := by
-      rw [nextIndex hi]
+    have hN : (8 - idx.toNat) * (if rl then 40 else 24) =
+        (if rl then 40 else 24) + (8 - (idx + 1).toNat) * (if rl then 40 else 24) := by
+      rw [nextIndex hi, show 8 - idx.toNat = (8 - (idx.toNat + 1)) + 1 by omega, Nat.add_mul, Nat.one_mul]
       omega
+    have hwle : (if rl then 40 else 24) ≤ (8 - idx.toNat) * (if rl then 40 else 24) :=
+      Nat.le_mul_of_pos_left _ (by omega)
     rw [checkAllLegsFreshLoop, dite_eq_right hge] at h
     svm_symexec +split h using [vlmf_r]
     all_goals first
-      | obtain ⟨hm2, hs2⟩ := ih (StackStep.room_after (k := 24) (hSp.mono (by omega)) hstack) h
+      | obtain ⟨hm2, hs2⟩ := ih (StackStep.room_after (k := if rl then 40 else 24) (hSp.mono (by omega)) hstack) h
         exact ⟨MemStackOr.trans_same hverifyLegMktFresh_1 hm2, hN ▸ hstack.trans hs2⟩
       | obtain ⟨hm2, hs2⟩ := ih (hSp.mono (by omega)) h
         exact ⟨hm2, hs2.mono (by omega)⟩
 
 /-- `requirePortfolioIm` = the freshness loop (`requireLocked = true`) plus three loads and a `require`. -/
-theorem requirePortfolioIm_stack (pfl fc cur : UInt64) {s s' : SvmState} (hSp : StackRoom s 192)
+theorem requirePortfolioIm_stack (pfl fc cur : UInt64) {s s' : SvmState} (hSp : StackRoom s 320)
     (h : requirePortfolioIm pfl fc cur s = .ok () s') :
-    MemStackOr s s' (fun _ => False) ∧ StackStep s s' 192 := by
+    MemStackOr s s' (fun _ => False) ∧ StackStep s s' 320 := by
   unfold requirePortfolioIm at h
   svm_symexec h using [checkAllLegsFreshLoop_stack]
   exact ⟨hcheckAllLegsFreshLoop_1, hstack⟩
@@ -255,7 +259,7 @@ def Mode1Concl (d m p : Ptr) (tokProg : AccountView) (sFee sPost : SvmState) : P
     (LiqInv d m p sFee → LiqInv d m p sPost ∧ PflMmExactRead sPost (AccountView.dataPtr lq) ∧
       mktFrozenFields (Market.read sPost m) = mktFrozenFields (Market.read sFee m) ∧
       MemStackOr sFee sPost (fun x => PflFoot d m p x ∨ PflFoot d m (AccountView.dataPtr lq) x)) ∧
-    StackStep sFee sPost (56 + 40 + 192 + 40)
+    StackStep sFee sPost (56 + 40 + 320 + 40)
 
 /-- The eight taker-side guards of the mode-1 arm of `liqTail` (each holds at `s` and leaves it unchanged):
     taker portfolio / owner are non-duplicate accounts, owner signs, portfolio is writable, differs from the victim
@@ -313,7 +317,7 @@ theorem liq_mode1_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : U
     (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
     (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
     (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 192 + 40))
+    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
     (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
       AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
       TakerFrame d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt) sFee)
@@ -328,19 +332,19 @@ theorem liq_mode1_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : U
   obtain ⟨liqSlot, s4, hfind, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hs8, hExact, hDx, hMk, hW4⟩ := findOrAllocLegSlot_preserves_lockedMm tf.pf tf.keyDisj tf.keyNW sFee s4 hfind
   have hsp4 : s4.stackSp = sFee.stackSp := findOrAllocLegSlot_sp _ _ _ _ _ _ hfind
-  have hR4 : StackRoom s4 (56 + 40 + 192 + 40) := hSp.of_sp_eq hsp4
+  have hR4 : StackRoom s4 (56 + 40 + 320 + 40) := hSp.of_sp_eq hsp4
   replace h := bind_loadU8_ok h
   obtain ⟨-, h⟩ := bind_require_ok h
   obtain ⟨sh, s6, hset, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨k6, st6⟩ := settle_keeps tf.pf hs8 curSlot false (hR4.mono (by omega)) hset
-  have hR6 : StackRoom s6 (40 + 192 + 40) := st6.room_after (hR4.mono (by omega))
+  have hR6 : StackRoom s6 (40 + 320 + 40) := st6.room_after (hR4.mono (by omega))
   obtain ⟨u7, s7, hcr, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   have hc7 := creditLegRaw_preserves_inv tf.pf hs8 s6 s7 (hR6.mono (by omega)) hcr
   have st7 : StackStep s6 s7 40 := creditLegRaw_stack tf.pf hs8 s6 s7 (hR6.mono (by omega)) hcr
-  have hR7 : StackRoom s7 (192 + 40) := StackStep.room_after (need := 192 + 40) (k := 40) hR6 st7
+  have hR7 : StackRoom s7 (320 + 40) := StackStep.room_after (need := 320 + 40) (k := 40) hR6 st7
   obtain ⟨u8, s8, hIm, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hm8, st8⟩ := requirePortfolioIm_stack _ _ _ (hR7.mono (by omega)) hIm
-  have hR8 : StackRoom s8 40 := StackStep.room_after (need := 40) (k := 192) hR7 st8
+  have hR8 : StackRoom s8 40 := StackStep.room_after (need := 40) (k := 320) hR7 st8
   -- the four taker steps, composed as one `LiqKeeps` step of the taker portfolio
   have k4 : LiqKeeps (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr lq) sFee s4 :=
     fun ⟨I, C, P⟩ => ⟨⟨by rwa [hMk], by rwa [hDx], (hExact P tf.clean).1⟩, by rw [hMk], hW4⟩
@@ -438,6 +442,8 @@ private theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : Stack
   obtain ⟨side, hSide, h⟩ := SvmPeel.bind_pureM_ok h
   obtain ⟨rawB, hRaw, h⟩ := SvmPeel.bind_pureM_ok h
   obtain ⟨hOpen, h⟩ := bind_require_ok h
+  obtain ⟨_, -, h⟩ := SvmPeel.bind_pureM_ok h -- victim side open interest
+  obtain ⟨-, h⟩ := bind_require_ok h
   have hi : slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hIndex)
   obtain ⟨shortfall, sSettle, hSettle, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hKS, hStS⟩ := settle_keeps pf hi curSlot (mode == 0) (hSpIn.mono (by omega)) hSettle
@@ -677,7 +683,7 @@ theorem liqTail_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (
     (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (mode side : UInt8)
     (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
     (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 192 + 40))
+    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
     (hTk : mode = 1 → ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
       AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
       TakerFrame d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt) sFee)

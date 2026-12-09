@@ -244,11 +244,11 @@ theorem liq_taker_cursor_slots (hB : AgaveTxBounds c metas signers ix) (hCpi : V
 /-! ### Piece 2: the unconditional (`SplTransferSlotsGen`) vault fee-CPI bridge -/
 
 /-- Entry-room form: `336 + 56` bytes of prefix/settle/freshness/pre-fee stack use, then `449` for the fee CPI and
-`328` for the tail: `StackRoom s (336 + 56 + 448 + 328)` suffices. -/
-theorem liq_fee_room {s sFresh sFeeIn sD sFee : SvmState} (hSp : StackRoom s (336 + 56 + 448 + 328))
+`456` for the tail: `StackRoom s (336 + 56 + 448 + 456)` suffices. -/
+theorem liq_fee_room {s sFresh sFeeIn sD sFee : SvmState} (hSp : StackRoom s (336 + 56 + 448 + 456))
     (h1 : StackStep s sFresh 336) (h2 : StepOK sFresh sFeeIn 56) (h3 : sD.stackSp = sFeeIn.stackSp)
     (h : sFee = sD ∨ sFee.stackSp = sD.stackSp - 448) :
-    449 ≤ sD.stackSp.toNat ∧ sD.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧ StackRoom sFee 328 := by
+    449 ≤ sD.stackSp.toNat ∧ sD.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧ StackRoom sFee 456 := by
   obtain ⟨⟨a, b⟩, ⟨c1, c2⟩, ⟨d1, d2⟩, -⟩ := And.intro hSp (And.intro h1 h2)
   have e := congrArg UInt64.toNat h3
   have hsub : (sD.stackSp - 448).toNat = sD.stackSp.toNat - 448 :=

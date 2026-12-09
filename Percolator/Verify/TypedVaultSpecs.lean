@@ -464,14 +464,14 @@ private theorem effQtyCeil_frame {rawB oi raw eff : UInt64} {s t : SvmState}
 /-- A checked open leg agrees with the live market's funding index and oracle slot. -/
 def LiveLeg (l : Leg) (m : Market) (slot : UInt64) : Prop := m.magic = MAGIC_MARKET ∧ l.bankruptMark = 0 ∧
   l.entryK = (if l.side == SIDE_LONG then m.kLong else m.kShort) ∧ (m.lastOracleSlot ≠ slot ∨ l.postOracle = 1)
-private theorem live_leg {f lp m pidPtr cur : Ptr} {s t : SvmState} (hlo : 24 ≤ s.stackSp.toNat)
+private theorem live_leg {f lp m pidPtr cur : Ptr} {s t : SvmState} (hlo : 40 ≤ s.stackSp.toNat)
     (h : verifyLegFreshAgainstMkt f lp m pidPtr cur true s = .ok () t) :
-    FreshFrame 24 s t ∧ accOwner s m = readPubkey s pidPtr ∧ s.readU64 (m + ABI.accDataLenOffset) = Market.size ∧
+    FreshFrame 40 s t ∧ accOwner s m = readPubkey s pidPtr ∧ s.readU64 (m + ABI.accDataLenOffset) = Market.size ∧
     LiveLeg (Leg.read s lp) (Market.read s (AccountView.dataPtr m)) cur := by
   unfold verifyLegFreshAgainstMkt at h
   unfold Market.get_magic Leg.get_side Leg.get_entryK Leg.get_bankruptMark
     Market.get_lastOracleSlot Leg.get_postOracle Leg.get_rawBasis Market.get_markPrice
-    Market.get_mmBps Market.get_minMm Leg.get_cachedMm at h
+    Market.get_mmBps Market.get_minMm Leg.get_cachedMm Market.get_imBps Leg.get_cachedIm at h
   pure_step h with requireKeyEq_ok_iff .. as howner
   unfold AccountView.dataLen at h
   read_step h with rawLoadU64_ok_iff ..
@@ -489,12 +489,18 @@ private theorem live_leg {f lp m pidPtr cur : Ptr} {s t : SvmState} (hlo : 24 �
   peel h as eff s1 hm
   peel h as margin s2 hmargin
   replace h := SvmPeel.bind_loadU64_ok h
+  guard h as hcm
+  peel h as marginIm s3 hmarginIm
+  replace h := SvmPeel.bind_loadU64_ok h
   obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp h
   have f1 := effQtyCeil_frame (by omega) hm
   have f2 := marginAdl_frame (by
     have := f1.stack.1
     omega) hmargin
-  refine ⟨f1.trans f2, howner, beq_iff_eq.mp hsize, ?_⟩
+  have f3 := marginAdl_frame (by
+    have := (f1.trans f2).stack.1
+    omega) hmarginIm
+  refine ⟨(f1.trans f2).trans f3, howner, beq_iff_eq.mp hsize, ?_⟩
   refine ⟨beq_iff_eq.mp hmagic, beq_iff_eq.mp hbank, ?_, ?_⟩
   · have hside : s.readU8 (lp + LegOff.side) = (Leg.read s lp).side := rfl
     rw [hside] at hk
@@ -527,9 +533,9 @@ def TrailLeg (s : SvmState) (lp pidPtr start count cur : Ptr) : Prop :=
     accOwner s m = readPubkey s pidPtr ∧ s.readU64 (m + ABI.accDataLenOffset) = Market.size ∧
     LiveLeg (Leg.read s lp) (Market.read s (AccountView.dataPtr m)) cur
 private theorem trail_leg {f lp ctx pidPtr start count cur : Ptr} {s t : SvmState}
-    (hc : TrailContext s ctx pidPtr start count) (lo : 24 ≤ s.stackSp.toNat)
+    (hc : TrailContext s ctx pidPtr start count) (lo : 40 ≤ s.stackSp.toNat)
     (h : verifyLegMktFresh f lp ctx cur true s = .ok () t) :
-    FreshFrame 24 s t ∧ TrailLeg s lp pidPtr start count cur := by
+    FreshFrame 40 s t ∧ TrailLeg s lp pidPtr start count cur := by
   unfold verifyLegMktFresh at h
   unfold FreshCtx.get_progId FreshCtx.get_mktArr FreshCtx.get_nArr
     FreshCtx.get_trailStart FreshCtx.get_trailCnt at h
@@ -570,10 +576,10 @@ def SiblingsFresh (s : SvmState) (f pidPtr start count cur first : Ptr) : Prop :
         TrailLeg checked lp pidPtr start count cur
 private theorem all_fresh {f ctx pidPtr start count cur i : Ptr} {s t : SvmState}
     (hf : SpanValid f portfolioLayout.totalSize) (hc : TrailContext s ctx pidPtr start count)
-    (hc0 : ctx ≠ 0) (hi : ctx.toNat + 40 < 2 ^ 64) (lo : (MAX_LEGS.toNat - i.toNat) * 24 ≤ s.stackSp.toNat)
+    (hc0 : ctx ≠ 0) (hi : ctx.toNat + 40 < 2 ^ 64) (lo : (MAX_LEGS.toNat - i.toNat) * 40 ≤ s.stackSp.toNat)
     (top : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (ctxTop : s.stackSp.toNat ≤ ctx.toNat)
     (h : checkAllLegsFreshLoop f ctx cur i true s = .ok () t) :
-    FreshFrame ((MAX_LEGS.toNat - i.toNat) * 24) s t ∧ SiblingsFresh s f pidPtr start count cur i := by
+    FreshFrame ((MAX_LEGS.toNat - i.toNat) * 40) s t ∧ SiblingsFresh s f pidPtr start count cur i := by
   unfold checkAllLegsFreshLoop at h
   unfold Leg.get_active Leg.get_side Leg.get_lastRefreshSlot Leg.get_bankruptMark
     Leg.get_lockedMm Leg.get_cachedMm at h
@@ -592,7 +598,7 @@ private theorem all_fresh {f ctx pidPtr start count cur i : Ptr} {s t : SvmState
     have hnext := u64_succ_toNat hil
     let l := Leg.read s (legPtrAt f i)
     let openLeg := l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT
-    have one : ∃ mid, FreshFrame 24 s mid ∧
+    have one : ∃ mid, FreshFrame 40 s mid ∧
         (openLeg → l.lastRefreshSlot = cur ∧ l.bankruptMark = 0 ∧ l.cachedMm ≤ l.lockedMm ∧
           TrailLeg s (legPtrAt f i) pidPtr start count cur) ∧
         checkAllLegsFreshLoop f ctx cur (i + 1) true mid = .ok () t := by
@@ -622,7 +628,7 @@ private theorem all_fresh {f ctx pidPtr start count cur i : Ptr} {s t : SvmState
           obtain ⟨hb, hl⟩ := Bool.and_eq_true_iff.mp hlock
           exact ⟨mid, f1, fun _ => ⟨beq_iff_eq.mp hslot, beq_iff_eq.mp hb, of_decide_eq_true hl, ht⟩, h⟩
     obtain ⟨mid, f1, here, hrec⟩ := one
-    have hmeasure : 24 + (MAX_LEGS.toNat - (i + 1).toNat) * 24 = (MAX_LEGS.toNat - i.toNat) * 24 := by omega
+    have hmeasure : 40 + (MAX_LEGS.toNat - (i + 1).toNat) * 40 = (MAX_LEGS.toNat - i.toNat) * 40 := by omega
     have ⟨f2, tail⟩ := all_fresh hf (hc.keep f1 ctxTop hi) hc0 hi
       (by
         have := f1.stack.1
@@ -2281,7 +2287,7 @@ private theorem handleWithdrawCollateral_complete (hB : AgaveTxBounds c metas si
     (show SpanValid (b.dataPtr 1) portfolioLayout.totalSize from aFull.span)
     (contextWords clk b.progIdPtr start count) (by decide) (by decide)
     (by
-      change 192 ≤ contextPtr.toNat
+      change 320 ≤ contextPtr.toNat
       decide)
     (by
       change contextPtr.toNat ≤ STACK_MEM_HI.toNat
@@ -2292,9 +2298,9 @@ private theorem handleWithdrawCollateral_complete (hB : AgaveTxBounds c metas si
       (congrFun (b.sPreCpi_mem _) x)
   have hLo := ff.stack.1
   have hHi := ff.stack.2
-  change contextPtr.toNat - 192 ≤ fresh.stackSp.toNat at hLo
+  change contextPtr.toNat - 320 ≤ fresh.stackSp.toNat at hLo
   change fresh.stackSp.toNat ≤ contextPtr.toNat at hHi
-  have hBound : 449 ≤ contextPtr.toNat - 192 := by decide
+  have hBound : 449 ≤ contextPtr.toNat - 320 := by decide
   have hTop : contextPtr.toNat ≤ STACK_MEM_HI.toNat := by decide
   have hCaller0 : (b.sPreCpi hCpi).callerProgramId = pubkeyToBytes pid :=
     (serializeTx_resets_runtime c metas signers ix pid).2.2.2.2

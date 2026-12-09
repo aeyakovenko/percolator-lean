@@ -1077,7 +1077,10 @@ theorem verifyLegFreshAgainstMkt_spec (pfl lp mkt progId cur : UInt64) (rl : Boo
       let rawSide := if L.side == SIDE_LONG then M.rawBasisLong else M.rawBasisShort
       ∃ s1 effRaw s2 expMm0, effQtyCeil L.rawBasis oiSide rawSide s = .ok effRaw s1 ∧
         computeMarginWithAdlFloor effRaw oiSide rawSide M.markPrice M.mmBps M.minMm s1 = .ok expMm0 s2 ∧
-        (Leg.read s2 lp).cachedMm = (if L.rawBasis > 0 && expMm0 < M.minMm then M.minMm else expMm0)) ∨
+        (Leg.read s2 lp).cachedMm = (if L.rawBasis > 0 && expMm0 < M.minMm then M.minMm else expMm0) ∧
+        (rl = true → ∃ s3 expIm0, computeMarginWithAdlFloor effRaw oiSide rawSide M.markPrice M.imBps M.minMm s2 =
+            .ok expIm0 s3 ∧
+          (Leg.read s3 lp).cachedIm = (if L.rawBasis > 0 && expIm0 < M.minMm then M.minMm else expIm0))) ∨
     (L.bankruptMark ≠ 0 ∧ rl = false ∧ kSideOf M L.side < L.entryK ∧ ∃ s1 loss,
       mulDiv64CeilSat L.rawBasis (L.entryK - kSideOf M L.side) (POS_SCALE * K_SCALE) s = .ok loss s1 ∧
       (Leg.read s1 lp).posPnl.toNat + (PortfolioHeader.read s1 pfl).capital.toNat +
@@ -1092,13 +1095,18 @@ theorem verifyLegFreshAgainstMkt_spec (pfl lp mkt progId cur : UInt64) (rl : Boo
     bdn eff sA hA
     bdn e0 sB hB
     pure_peel h
-    obtain ⟨hq, hs'⟩ := (require_ok_iff _ _ _ _ _).mp h
-    subst s'
+    have hq := hg
     rw [hoi, hrw] at hA hB
-    exact Or.inl ⟨by simpa using (by assumption : (L.bankruptMark == 0) = true),
+    refine Or.inl ⟨by simpa using (by assumption : (L.bankruptMark == 0) = true),
       by simpa using (by assumption : (L.entryK == kSideOf M L.side) = true),
       by simpa [bne_iff_ne] using (by assumption : (M.lastOracleSlot != cur || L.postOracle == 1) = true),
-      sA, eff, sB, e0, hA, hB, by simpa using hq⟩
+      sA, eff, sB, e0, hA, hB, by simpa using hq, fun hrl => ?_⟩
+    rw [ite_eq_left hrl] at h
+    bdn i0 sC hC
+    pure_peel h
+    obtain ⟨hqi, -⟩ := (require_ok_iff _ _ _ _ _).mp h
+    rw [hoi, hrw] at hC
+    exact ⟨sC, i0, hC, by simpa using hqi⟩
   · rename_i hcase
     pure_peel h
     bdn loss sL hL
