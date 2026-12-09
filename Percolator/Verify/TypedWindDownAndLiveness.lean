@@ -18,22 +18,22 @@ theorem serializeTx_stack_aligned (c : Chain) (metas : List TxAccMeta)
       (serializeTx c metas signers ix pid).stackSp.toNat % 8 = 0 :=
   ⟨rfl, by change (0x300000000 : UInt64).toNat % 8 = 0; decide⟩
 
-private theorem bind_step {α β : Type} {f : SolanaM α} {k : α → SolanaM β}
+theorem bind_step {α β : Type} {f : SolanaM α} {k : α → SolanaM β}
     {s t u : SvmState} {a : α} {b : β}
     (first : f s = .ok a t) (next : k a t = .ok b u) :
     (f >>= k) s = .ok b u :=
   (bind_ok_iff ..).mpr ⟨a, t, first, next⟩
 
-private theorem guard {p : Bool} {err : UInt64} {s : SvmState} (h : p = true) :
+theorem guard {p : Bool} {err : UInt64} {s : SvmState} (h : p = true) :
     SolanaM.require p err s = .ok () s :=
   (require_ok_iff ..).mpr ⟨h, rfl⟩
 
-private theorem slot_acct {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
+theorem slot_acct {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
     {i : Fin n} {a : ChainAcct} (h : c.accts (b.key i) = some a) : b.acct i = a := by
   change c.acctOrEmpty (b.key i) = a
   rw [Chain.acctOrEmpty, h]
 
-private theorem writable {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
+theorem writable {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
     {i : Fin n} (nd : b.nonDup i = true) (hw : metaIsWritable metas (b.key i) = true) :
     AccountView.requireWritable (b.slotPtr i.val) Err.invalidAccountData b.sPre = .ok () b.sPre := by
   have h := (serializeTx_slot_accIsWritable c metas sg ix pid b.hB
@@ -43,7 +43,7 @@ private theorem writable {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix p
   refine ⟨_, _, rfl, guard ?_⟩
   exact bne_iff_ne.mpr h
 
-private theorem owned_magic {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
+theorem owned_magic {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
     {i : Fin n} (nd : b.nonDup i = true) {a : ChainAcct} {size : UInt64} {magic : UInt32}
     (ha : c.accts (b.key i) = some a) (ho : a.owner = pid) (hs : a.data.size = size.toNat)
     (fit : 4 ≤ size.toNat) (hm : byteArrayReadU32 a.data 0 = magic) {err : UInt64} :
@@ -66,7 +66,7 @@ private theorem owned_magic {c metas sg ix pid n} (b : TxSlotBundle c metas sg i
     exact ⟨by simpa only [u64_add_0, TxSlotBundle.dataPtr, AccountView.dataPtr] using mag.symm, rfl⟩
   exact bind_step read (guard (beq_iff_eq.mpr rfl))
 
-private theorem clock_sample {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) :
+theorem clock_sample {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) :
     ∃ t, Core.Kernels.getClockSlot b.sPre = .ok c.slot t ∧
       MemStackOr b.sPre t (fun _ => False) ∧ t.stackSp = STACK_MEM_HI - 40 := by
   have hlo : 41 ≤ b.sPre.stackSp.toNat := by change 41 ≤ STACK_MEM_HI.toNat; decide
@@ -79,7 +79,7 @@ private theorem clock_sample {c metas sg ix pid n} (b : TxSlotBundle c metas sg 
   exact ⟨t, by simpa only [Core.Kernels.getClockSlot, getClockSlotWithErr, getClock, loadU64,
     u64_add_0] using hr, frame.2.2.2.2.2.1, frame.2.2.1⟩
 
-private theorem route_serialized {c metas sg ix pid}
+theorem route_serialized {c metas sg ix pid}
     (bounds : AgaveTxBounds c metas sg ix) (hlen : 0 < ix.size) :
     Core.dispatch ACC_MEM_LO (serializeTx c metas sg ix pid) =
       TypedChainComposition.route (byteArrayRead ix 0) ACC_MEM_LO
@@ -199,7 +199,7 @@ def resolveMetas (dexKey mktKey : Pubkey) : List TxAccMeta :=
 
 def resolveIx : ByteArray := ⟨#[IxOp.resolveMarket]⟩
 
-private theorem resolve_writes {d m : Ptr} {s : SvmState} (span : SpanValid m Market.size)
+theorem resolve_writes {d m : Ptr} {s : SvmState} (span : SpanValid m Market.size)
     (pnl : (Market.read s m).totalPosPnl ≠ 0) :
     ∃ t, (do
       let pool ← Market.get_realizedPool m
@@ -344,7 +344,7 @@ theorem op16_resolveMarket_constructive
   cases hmx
   exact ⟨t, TypedChainComposition.entrypoint_of_dispatch_ok dispatch, readback.2 pnl⟩
 
-private theorem ceil_sat_run {a b d : UInt64} {s : SvmState}
+theorem ceil_sat_run {a b d : UInt64} {s : SvmState}
     (den : d ≠ 0) (room : MathSpecs.StackRoom s 8) :
     ∃ q t, Core.Kernels.mulDiv64CeilSat a b d s = .ok q t ∧
       q.toNat = min (2 ^ 64 - 1) ((a.toNat * b.toNat + d.toNat - 1) / d.toNat) ∧
@@ -375,7 +375,7 @@ private theorem ceil_sat_run {a b d : UInt64} {s : SvmState}
   obtain ⟨value, step⟩ := Core.Kernels.Specs.mulDiv64CeilSat_spec dpos room run
   exact ⟨q, t, run, value, step.2.1⟩
 
-private theorem find_leg {s : SvmState} {base mid target start : UInt64}
+theorem find_leg {s : SvmState} {base mid target start : UInt64}
     (targetLt : target.toNat < 8) (startLe : start.toNat ≤ target.toNat)
     (matchTarget : Core.Kernels.Specs.LegMatch s base mid target)
     (skip : ∀ j : UInt64, start.toNat ≤ j.toNat → j.toNat < target.toNat →
@@ -420,14 +420,14 @@ private theorem find_leg {s : SvmState} {base mid target start : UInt64}
       exact next
     · exact next
 
-private theorem leg_read_of_frame {s t : SvmState} {f idx : Ptr}
+theorem leg_read_of_frame {s t : SvmState} {f idx : Ptr}
     (span : SpanValid f portfolioLayout.totalSize) (hi : idx.toNat < 8)
     (frame : MemStackOr s t (fun _ => False)) :
     portfolioLayout.readSlot t f idx = portfolioLayout.readSlot s f idx :=
   Leg.read_eq_of_memStackOr
     (portfolioLayout.slot_spanValid (portfolioLayout.frame_of_spanValid span) hi) frame (by simp)
 
-private theorem probe_tail {s : SvmState} {f m i slot : Ptr}
+theorem probe_tail {s : SvmState} {f m i slot : Ptr}
     (fspan : SpanValid f portfolioLayout.totalSize)
     (hi : i.toNat < 8) (room : MathSpecs.StackRoom s 8)
     (opened : (portfolioLayout.readSlot s f i).side ≠ SIDE_FLAT)
