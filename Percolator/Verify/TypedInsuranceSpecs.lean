@@ -82,7 +82,8 @@ private theorem poolSeedGroup {sbuf mk cd dl : Ptr} {bump : UInt8} {tag : UInt64
     (hB : sbuf.toNat + 176 ≤ STACK_MEM_HI.toNat) (hMk : inAccMem mk 32) (hCd : inAccMem cd 8)
     (hDl : sbuf.toNat + 176 ≤ dl.toNat ∧ dl.toNat + 8 < 2 ^ 64)
     (h : writeInsPoolPdaSeedsD sbuf mk cd dl bump tag s = .ok () s') :
-    s'.cpiHandler = s.cpiHandler ∧ s'.callerProgramId = s.callerProgramId ∧
+    (∀ {lo hi s₀}, lo.toNat ≤ sbuf.toNat → sbuf.toNat + 176 ≤ hi.toNat → CpiInvokeAuto.CpiScratchFrame lo hi s₀ s →
+      CpiInvokeAuto.CpiScratchFrame lo hi s₀ s') ∧ s'.callerProgramId = s.callerProgramId ∧
       memEqOutside s'.mem s.mem (inSpanNat sbuf 176) ∧ decodeSignerSeedGroup s'.mem (s'.readU64 (sbuf + 80))
       (s'.readU64 (sbuf + 88)).toNat = some (poolSignerBytes tag (readPubkey s mk) (s.readU64 cd) (s.readU64 dl)
       bump) := by
@@ -102,7 +103,9 @@ private theorem poolSeedGroup {sbuf mk cd dl : Ptr} {bump : UInt8} {tag : UInt64
     first
     | subst hs₁₄ hs₁₃ hs₁₂ hs₁₁ hs₁₀ hs₉ hs₈ hs₇ hs₆ hs₅ hs₄ hs₃ hs₂ hs₁
     | subst hs₁₂ hs₁₁ hs₁₀ hs₉ hs₈ hs₇ hs₆ hs₅ hs₄ hs₃ hs₂ hs₁
-    refine ⟨rfl, rfl, fr, ?_⟩
+    refine ⟨fun l h sc => sc.step rfl rfl rfl rfl rfl rfl fr fun x hx => by
+      unfold inSpanNat at hx
+      omega, rfl, fr, ?_⟩
     simp (disch := first | assumption | decide) only [readOtherSeedWord, SvmState.readU64_writeU64_same,
       decodeSignerSeedGroup, memReadU64_eq_readU64, u64_add_assoc, UInt64.reduceAdd, UInt64.reduceToNat,
       memReadBytes_8_eq_u64ToLeBytes, oneSeedByte, rb, memReadBytes_32_eq_pubkeyToBytes, r0, rk, rc, rd,
@@ -336,85 +339,6 @@ private def writeCoreCall (buf : Ptr) (pp a0 a1 a2 a3 a4 a5 a6 : AccountView) (o
   writeMetasList (buf + 40) (coreMetas a0 a1 a2 a3 a4 a5 a6) >>= fun _ =>
   writeInfosList (buf + 152) [a0, a1, a2, a3, a4, a5, a6] >>= fun _ =>
   CPI.writeInstruction buf pp.keyPtr (buf + 40) 7 (buf + 544) 9
-private theorem writeCoreInfos {s0 : SvmState} : ∀ (accs : List AccountView) (p : Ptr) (s t : SvmState),
-    p.toNat + 56 * accs.length ≤ STACK_MEM_HI.toNat → (∀ a ∈ accs, inAccMem a 88) →
-    MemStackOr s0 s (fun _ => False) → writeInfosList p accs s = .ok () t →
-    t.cpiHandler = s.cpiHandler ∧ t.callerProgramId = s.callerProgramId ∧
-      memEqOutside t.mem s.mem (inSpanNat p (56 * accs.length)) ∧
-      decodeCpiInfos t.mem p accs.length = expectedCpiInfosList s0 p accs
-  | [], _, _, _, _, _, _, h =>
-    let ⟨_, rfl⟩ := (pure_ok_iff ..).mp h
-    ⟨rfl, rfl, fun _ _ => rfl, rfl⟩
-  | a :: rest, p, s, t, hB, hA, hS, h => by
-    simp only [List.length_cons, Nat.mul_succ, List.mem_cons, forall_eq_or_imp] at hB hA ⊢
-    obtain ⟨⟨ha1, ha2⟩, hA⟩ := hA
-    obtain ⟨⟨⟩, m, h1, h2⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨-, cp1, cid1, -, -, -, -, -, -, -, -, fr1⟩ := writeAccountInfo_ok_spec p a s m (by omega) h1
-    have fr1' : memEqOutside m.mem s.mem (inSpanNat p 51) := fr1
-    have e56 : (p + 56).toNat = p.toNat + 56 := u64_add_toNat_noWrap (by simpa using (by omega : p.toNat + 56 < _))
-    obtain ⟨cp2, cid2, fr2, dec2⟩ := writeCoreInfos (s0 := s0) rest (p + 56) m t (by omega) hA (by svm_frame_close) h2
-    have hdr := stackOnly_preserves_hdr hS (a := a) ⟨ha1, ha2⟩
-    refine ⟨cp2.trans cp1, cid2.trans cid1, by svm_frame_close,
-      CpiInvokeAuto.infoCons h1 (by omega) (by svm_frame_close) ?_ dec2⟩
-    unfold expectedCpiInfo
-    rw [show s.readU64 (a + ABI.accDataLenOffset) = _ from hdr.dataLen, show s.mem _ = _ from hdr.isSigner,
-      show s.mem _ = _ from hdr.isWritable]
-    rfl
-private theorem outsideField {x base width : UInt64} (fit : base.toNat + width.toNat ≤ 2 ^ 64)
-    (sep : x.toNat < base.toNat ∨ base.toNat + width.toNat ≤ x.toNat) : ¬ x - base < width := by
-  have := x.toNat_lt
-  rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub]
-  omega
-private abbrev CoreCallPrepared (s t : SvmState) (buf : Ptr) (pp mkt : AccountView) (accs : List AccountView)
-    (op : UInt8) (amt : UInt64) : Prop :=
-  t.cpiHandler = s.cpiHandler ∧ MemStackOr s t (fun _ => False) ∧ t.readU64 buf = pp.keyPtr ∧
-    t.readU64 (buf + 8) = buf + 40 ∧ t.readU64 (buf + 16) = 7 ∧ t.readU64 (buf + 24) = buf + 544 ∧
-    t.readU64 (buf + 32) = 9 ∧ t.mem (buf + 544) = op ∧ t.readU64 (buf + 545) = amt ∧
-    (decodeCpiMetas t.mem (buf + 40) 7)[1]? = some (expectedCpiMeta mkt 1 0) ∧
-    decodeCpiInfos t.mem (buf + 152) 7 = expectedCpiInfosList s (buf + 152) accs
-private theorem prepareCoreCall {β : Type} {buf : Ptr} {pp a0 mkt a2 a3 a4 a5 a6 : AccountView} {op : UInt8}
-    {amt : UInt64} {f : Unit → SolanaM β} {r : β} {s s' : SvmState} (hB : buf.toNat + 560 ≤ STACK_MEM_HI.toNat)
-    (hS : s.stackSp.toNat ≤ buf.toNat) (hA : ∀ a ∈ [a0, mkt, a2, a3, a4, a5, a6], inAccMem a 88)
-    (h : (writeCoreCall buf pp a0 mkt a2 a3 a4 a5 a6 op amt >>= f) s = .ok r s') :
-    ∃ t, CoreCallPrepared s t buf pp mkt [a0, mkt, a2, a3, a4, a5, a6] op amt ∧ f () t = .ok r s' := by
-  unfold writeCoreCall at h
-  svm_symexec h
-  simp only [bind_assoc] at h
-  obtain ⟨⟨⟩, s5, h5, h⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨⟨⟩, s6, h6, h⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨⟨⟩, t, h7, h⟩ := (bind_ok_iff ..).mp h
-  have metaFit : (buf + 40).toNat + 112 < 2 ^ 64 := by svm_frame_arith
-  obtain ⟨-, c5, -, -, -, metas, f5⟩ := writeMetasList_ok_spec _ _ _ _ metaFit h5
-  have f5' : memEqOutside s5.mem s₂.mem (inSpanNat (buf + 40) 112) := f5
-  have infoFit : (buf + 152).toNat + 56 * 7 ≤ STACK_MEM_HI.toNat := by svm_frame_arith
-  obtain ⟨c6, _, f6, d6⟩ := writeCoreInfos (s0 := s) [a0, mkt, a2, a3, a4, a5, a6] (buf + 152) s5 s6 infoFit hA
-    (by svm_frame_close) h6
-  have f6' : memEqOutside s6.mem s5.mem (inSpanNat (buf + 152) 392) := f6
-  obtain ⟨-, c7, -, -, k0, k8, k16, k24, k32, f7⟩ := writeInstruction_ok_spec _ _ _ _ _ _ _ _ (by svm_frame_arith) h7
-  have f7' : memEqOutside t.mem s6.mem (inSpanNat buf 40) := f7
-  simp only [u64_add_0, u64_add_assoc, UInt64.reduceAdd] at hs₁ hs₂
-  have fD : memEqOutside t.mem s₂.mem (fun x => x.toNat < buf.toNat + 544) := by svm_frame_close
-  have decoded := (decodeCpiMetas_congr (buf + 40) 7 metaFit
-    (fun x hx => (f7' x (by svm_frame_arith)).trans (f6' x (by svm_frame_arith)))).trans metas
-  exact ⟨t, ⟨c7.trans (c6.trans (c5.trans (hs₂ ▸ hs₁ ▸ rfl))), by svm_frame_close, k0, k8, k16, k24, k32,
-    by rw [fD _ (by svm_frame_arith), hs₂, mem_writeU64_outside_span _ _ _ _ (by svm_frame_arith) (by svm_frame_arith),
-      hs₁, mem_writeU8_same],
-    by rw [readU64_eq_of_mem_eq_outside (by svm_frame_arith) fD fun x hx => by svm_frame_arith, hs₂,
-      SvmState.readU64_writeU64_same], decoded ▸ rfl,
-    (decodeCpiInfos_congr (buf + 152) 7 (by svm_frame_arith) fun x hx => f7' x (by svm_frame_arith)).trans d6⟩, h⟩
-private theorem infoView {s : SvmState} {info : CpiAccountInfo} (views : List AccountView) (p : Ptr)
-    (fit : p.toNat + 56 * views.length ≤ STACK_MEM_HI.toNat) (mem : info ∈ expectedCpiInfosList s p views) :
-    ∃ a ∈ views, info = expectedCpiInfo s info.infoPtr a ∧ info.infoPtr.toNat + 24 ≤ STACK_MEM_HI.toNat := by
-  induction views generalizing p with
-  | nil => contradiction
-  | cons a rest ih =>
-    simp only [List.length_cons, Nat.mul_succ] at fit
-    rcases List.mem_cons.mp mem with rfl | tail
-    · exact ⟨a, List.mem_cons_self, rfl, by
-        change p.toNat + 24 ≤ _
-        omega⟩
-    · obtain ⟨b, hb, fields⟩ := ih (p + 56) (by svm_frame_arith) tail
-      exact ⟨b, List.mem_cons_of_mem _ hb, fields⟩
 private def CashChange.effects (change : CashChange) (s pre post : SvmState)
     (pool receipt market : AccountView) (off amount : UInt64) : Prop :=
   let cash := s.readU64 (market.dataPtr + off)
@@ -424,110 +348,120 @@ private def CashChange.effects (change : CashChange) (s pre post : SvmState)
     post.readU64 (pool.dataPtr + InsPoolOff.totalShares) = pre.readU64 (pool.dataPtr + InsPoolOff.totalShares) ∧
     ∀ roff : UInt64, roff.toNat + 8 ≤ InsRecOff.size.toNat →
       post.readU64 (receipt.dataPtr + roff) = pre.readU64 (receipt.dataPtr + roff)
-private theorem marketCpiEffects {s u t s' : SvmState} {buf sp sl off amt : Ptr} {change : CashChange}
+private theorem marketCpiEffects {s sIn u t s' : SvmState} {buf sp sl off amt : Ptr} {change : CashChange}
     {pool receipt pp a0 mkt a2 a3 a4 a5 a6 : AccountView} {ps : List AccountView} {op : UInt8}
     (layout : LiquidityLayout s pool receipt a0 mkt pp ps [a0, mkt, a2, a3, a4, a5, a6])
     (cover : ∀ a ∈ [a0, mkt, a2, a3, a4, a5, a6], a ∈ ps ∨ a = pool ∧ accOwner s pool ≠ accKey s pp)
-    (fit : off.toNat + 8 ≤ MktOff.size.toNat) (hB : buf.toNat + 560 ≤ STACK_MEM_HI.toNat)
-    (hu : CoreCallPrepared s u buf pp mkt [a0, mkt, a2, a3, a4, a5, a6] op amt) (hcp : t.cpiHandler = u.cpiHandler)
+    (fit : off.toNat + 8 ≤ MktOff.size.toNat) (hB : buf.toNat + 560 ≤ s.stackSp.toNat)
+    (hi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hW : writeCoreCall buf pp a0 mkt a2 a3 a4 a5 a6 op amt sIn = .ok () u)
+    (scIn : CpiInvokeAuto.CpiScratchFrame buf s.stackSp s sIn)
+    (scT : CpiInvokeAuto.CpiScratchFrame buf s.stackSp s u → CpiInvokeAuto.CpiScratchFrame buf s.stackSp s t)
     (hfr : memEqOutside t.mem u.mem fun x => buf.toNat + 560 ≤ x.toNat ∧ x.toNat < STACK_MEM_HI.toNat)
     (hO : accOwner s mkt = accKey s pp) (hL : MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat)
     (hC : change.contract (accKey s pp) s.cpiHandler op off)
     (hI : sysInvokeSignedC buf (buf + 152) 7 sp sl t = .ok 0 s') :
     let inv := decodeCpiInvocation t.mem buf (buf + 152) 7 sp sl t.callerProgramId t.txDataAllocated
-    change.effects s s s' pool receipt mkt off amt ∧ isProgInv (accKey s pp) t.mem inv ∧
-      inv.dataLen = 9 ∧ t.mem inv.dataPtr = op ∧ memReadU64 t.mem (inv.dataPtr + 1) = amt := by
+    change.effects s s s' pool receipt mkt off amt ∧ isProgInv (accKey s pp) t.mem inv ∧ inv.dataLen = 9 ∧
+      t.mem inv.dataPtr = op ∧ memReadU64 t.mem (inv.dataPtr + 1) = amt ∧ MemStackOr s u (fun _ => False) := by
   intro inv
-  obtain ⟨c0, fr0, k0, k8, k16, k24, k32, kop, kamt, marketMeta, kinf⟩ := hu
   have ⟨vp, vr, marketSpan⟩ := layout.spans
-  have ⟨hM1, hM2⟩ := layout.mktMem
-  have ⟨hP1, hP2⟩ := layout.percMem
   have ⟨pL1, pL2⟩ := layout.poolMem
-  have ⟨hA01, hA02⟩ := inAccMem_of_slotDisj (layout.cpiDisjRec a0 (by simp))
-  have rd (p : UInt64) (h1 : buf.toNat ≤ p.toNat) (h2 : p.toNat + 8 ≤ buf.toNat + 560) :
-      t.readU64 p = u.readU64 p :=
-    readU64_eq_of_mem_eq_outside (by svm_frame_arith) hfr fun x hx => by svm_frame_arith
-  have hInf : inv.infos = expectedCpiInfosList s (buf + 152) [a0, mkt, a2, a3, a4, a5, a6] :=
-    (decodeCpiInfos_congr (buf + 152) 7 (by svm_frame_arith) fun x hx => hfr x (by svm_frame_arith)).trans kinf
-  have hk : accKey t pp = accKey s pp := by svm_frame_close
-  have ho : accOwner t mkt = accOwner s mkt := by svm_frame_close
+  have mems : ∀ a ∈ [a0, mkt, a2, a3, a4, a5, a6], inAccMem a 88 := fun a ha =>
+    inAccMem_of_slotDisj (layout.cpiDisjRec a ha)
+  have wins : ∀ a ∈ [a0, mkt, a2, a3, a4, a5, a6], CpiInvokeAuto.AccWindow a := fun a ha => .of_inAccMem (mems a ha)
+  unfold writeCoreCall at hW
+  obtain ⟨⟨⟩, s1, h1, hW⟩ := (bind_ok_iff ..).mp hW
+  obtain ⟨⟨⟩, s2, h2, hW⟩ := (bind_ok_iff ..).mp hW
+  obtain ⟨⟨⟩, s3, h3, hW⟩ := (bind_ok_iff ..).mp hW
+  obtain ⟨⟨⟩, s4, h4, h5⟩ := (bind_ok_iff ..).mp hW
+  have hB' : buf.toNat + 560 ≤ STACK_MEM_HI.toNat := Nat.le_trans hB hi
+  have sc2 := (scIn.step_storeU8 ⟨by svm_frame_arith, by svm_frame_arith⟩ h1).step_storeU64
+    ⟨by svm_frame_arith, by svm_frame_arith⟩ h2
+  have m3 := writeMetasList_ok_spec _ _ _ _ (by svm_frame_arith : (buf + 40).toNat + 16 * 7 < _) h3
+  have sc3 := sc2.step_writeMetasList ⟨by svm_frame_arith, (by svm_frame_arith : (buf + 40).toNat + 16 * 7 ≤ _)⟩ h3
+  have i4 := CpiInvokeAuto.writeInfosList_accMem_spec (by svm_frame_arith : (buf + 152).toNat + 56 * 7 ≤ _) wins
+    (sc3.agreeAccMem hi) h4
+  have sc4 := sc3.step_writeInfosList ⟨by svm_frame_arith, (by svm_frame_arith : (buf + 152).toNat + 56 * 7 ≤ _)⟩
+    hi wins h4
+  have x5 := writeInstruction_ok_spec _ _ _ _ _ _ _ _ (by svm_frame_arith) h5
+  have scU := sc4.step_writeInstruction ⟨Nat.le_refl _, by omega⟩ h5
+  have f3 : memEqOutside s3.mem s2.mem (inSpanNat (buf + 40) 112) := m3.2.2.2.2.2.2
+  have f4 : memEqOutside s4.mem s3.mem (inSpanNat (buf + 152) 392) := i4.2.2.2.2.2.2.2
+  have f5 : memEqOutside u.mem s4.mem (inSpanNat buf 40) := x5.2.2.2.2.2.2.2.2.2
+  have wire : CpiInvokeAuto.CpiInvokeSpec s t ⟨buf, buf + 152, 7, sp, sl⟩ pp ⟨buf + 544, 9⟩ _ _ :=
+    CpiInvokeAuto.CpiInvokeSpec.of_slices
+      (L := ⟨buf, buf + 40, buf + 152, coreMetas a0 mkt a2 a3 a4 a5 a6, [a0, mkt, a2, a3, a4, a5, a6], sp, sl⟩)
+      (scT scU) ⟨(by svm_frame_arith : (buf + 40).toNat + 16 * 7 ≤ _), (decodeCpiMetas_congr (buf + 40) 7
+        (by svm_frame_arith) fun x hx => (hfr x (by svm_frame_arith)).trans ((f5 x (by svm_frame_arith)).trans
+        (f4 x (by svm_frame_arith)))).trans m3.2.2.2.2.2.1⟩
+      ⟨(by svm_frame_arith : (buf + 152).toNat + 56 * 7 ≤ _), (decodeCpiInfos_congr (buf + 152) 7
+        (by svm_frame_arith) fun x hx => (hfr x (by svm_frame_arith)).trans (f5 x (by svm_frame_arith))).trans
+        i4.2.2.2.2.2.2.1⟩
+      ((CpiInvokeAuto.IxHdrReady.of_write (by svm_frame_arith) h5).preserve hfr fun x hx => by svm_frame_arith)
   let call : CpiCallArgs := ⟨buf, buf + 152, 7, sp, sl⟩
   have signed := CpiInvokeAuto.signedCall_of_run (call := call) hI
-  let prop := CpiInvokeAuto.proposal call t
-  have hPg : inv.progKeyPtr = pp.keyPtr := (rd buf (by omega) (by omega)).trans k0
-  have hPI : isProgInv (accKey s pp) t.mem inv := (isProgInv_iff_readPubkey _ t inv).mpr (hPg ▸ hk)
-  have hDl : inv.dataLen = 9 := (rd (buf + 32) (by svm_frame_arith) (by svm_frame_arith)).trans k32
-  have hDp : inv.dataPtr = buf + 544 := (rd (buf + 24) (by svm_frame_arith) (by svm_frame_arith)).trans k24
-  have hOp : t.mem inv.dataPtr = op := by rw [hDp, hfr _ (by svm_frame_arith), kop]
-  have entry : (decodeCpiMetas t.mem inv.metasPtr inv.metasLen.toNat)[1]? = some (expectedCpiMeta mkt 1 0) := by
-    change (decodeCpiMetas t.mem (t.readU64 (buf + 8)) (t.readU64 (buf + 16)).toNat)[1]? = _
-    rw [(rd (buf + 8) (by svm_frame_arith) (by svm_frame_arith)).trans k8, (rd (buf + 16) (by svm_frame_arith)
-      (by svm_frame_arith)).trans k16, show (7 : UInt64).toNat = 7 from rfl, decodeCpiMetas_congr (m2 := u.mem)
-      (buf + 40) 7 (by svm_frame_arith) (fun x hx => hfr x (by svm_frame_arith))]
-    exact marketMeta
-  have hMi : cpiMetaInfo t.mem inv 1 = some (expectedCpiInfo s (buf + 152 + 56) mkt) := by
-    have hk0 : accKey t a0 = accKey s a0 := by svm_frame_close
-    have hkm : accKey t mkt = accKey s mkt := by svm_frame_close
-    have hne : memEq32 t.mem a0.keyPtr mkt.keyPtr = false := Bool.eq_false_iff.mpr fun q =>
-      layout.dexMktKeyNe (hk0.symm.trans (((memEq32_iff_readPubkey t _ _).mp q).trans hkm))
-    simp [cpiMetaInfo, entry, resolveCpiInfo_eq_find?, hInf, expectedCpiInfosList, expectedCpiMeta, expectedCpiInfo,
-      memEq32_self, hne]
-  obtain ⟨_, resolved, rights⟩ := resolveMeta (inv := inv) signed.privileges entry
-  cases Option.some.inj (hMi.symm.trans resolved)
-  have hOwn : memEq32 t.mem (expectedCpiInfo s (buf + 152 + 56) mkt).ownerPtr inv.progKeyPtr = true :=
-    (memEq32_iff_readPubkey t _ _).mpr (hPg ▸ ho.trans (hO.trans hk.symm))
-  have ownedByte (x : Ptr) (hx : inSpan mkt.dataPtr MktOff.size x) : s'.mem x = prop x := by
-    have bound : x - mkt.dataPtr < s.readU64 (mkt + ABI.accDataLenOffset) := by
-      rw [UInt64.lt_iff_toNat_lt, u64_sub_toNat_noWrap hx.1]
-      obtain ⟨_, u⟩ := hx
-      omega
-    rw [signed.writeback x, show call.inv t = inv from rfl, cpiAddrWritable_of_owned_data _ _ _ _ x rights.member
-      (rights.writeAllowed rfl) hOwn layout.mktDlNW bound]
-    rfl
+  have above (p : Ptr) (hp : inAccMem p 8) : memReadU64 t.mem p = s.readU64 p :=
+    readU64_eq_of_memEqRange (s1 := { t with mem := t.mem }) (Nat.le_of_lt hp.2) fun x hx =>
+      wire.above x (Nat.le_trans hi (Nat.le_trans hp.1 hx.1))
+  have pay (x : Ptr) (lo : buf.toNat + 544 ≤ x.toNat) (up : x.toNat < buf.toNat + 553) : t.mem x = s2.mem x :=
+    (hfr x (by omega)).trans ((f5 x (by svm_frame_arith)).trans ((f4 x (by svm_frame_arith)).trans
+      (f3 x (by svm_frame_arith))))
+  have kop : t.mem (buf + 544) = op := by
+    rw [pay _ (by svm_frame_arith) (by svm_frame_arith)]
+    cases h2
+    cases h1
+    rw [u64_add_0, mem_writeU64_outside_span _ _ _ _ (by svm_frame_arith) (by svm_frame_arith), mem_writeU8_same]
+  have kamt : t.readU64 (buf + 545) = amt := by
+    rw [readU64_eq_of_memEqRange (by svm_frame_arith) fun x hx => pay x (by svm_frame_arith) (by svm_frame_arith)]
+    cases h2
+    simp only [u64_add_assoc, UInt64.reduceAdd, SvmState.readU64_writeU64_same]
+  have hPI : isProgInv (accKey s pp) t.mem inv :=
+    (isProgInv_iff_readPubkey _ t inv).mpr (wire.programKey_inAccMem layout.percMem hi)
+  have hOp : t.mem inv.dataPtr = op := wire.dataPtr ▸ kop
   have hAmt : memReadU64 t.mem (inv.dataPtr + 1) = amt := by
-    rw [hDp, memReadU64_eq_readU64, rd _ (by svm_frame_arith) (by svm_frame_arith)]
+    rw [show inv.dataPtr = _ from wire.dataPtr, memReadU64_eq_readU64]
     simpa only [u64_add_assoc, UInt64.reduceAdd] using kamt
-  have keep : ∀ p, inAccMem p 8 → (∀ a ∈ [a0, mkt, a2, a3, a4, a5, a6], accSlotDisjointFrom s a p 8 ∨
-      (accOwner s a ≠ accKey s pp ∧ inAccMem a 88 ∧ a.toNat + 80 ≤ p.toNat)) → s'.readU64 p = s.readU64 p := by
-    intro p ⟨hp1, hp2⟩ hall
-    refine readU64_eq_of_memEqRange (Nat.le_of_lt hp2) fun x hx => Eq.trans
-      (sysInvokeSignedC_preserves_foreign_account_data _ _ _ _ _ _ _ _ hI x ?_)
-      ((hfr x (by svm_frame_arith)).trans (fr0 x fun h => h.elim (by svm_frame_arith) id))
-    intro _ info member _
-    change info ∈ inv.infos at member
-    rw [hInf] at member
-    have bound : (buf + 152).toNat + 392 ≤ STACK_MEM_HI.toNat := by svm_frame_arith
-    obtain ⟨a, ha, fields, _⟩ := infoView (s := s) [a0, mkt, a2, a3, a4, a5, a6] _ bound member
-    rw [fields]
-    dsimp only [expectedCpiInfo]
-    rcases hall a ha with ⟨base, len, fit, sep⟩ | ⟨foreign, ⟨lo, _⟩, afterHeader⟩
-    · have noWrap := u64_add_toNat_noWrap len
-      refine ⟨outsideField (by svm_frame_arith) (by svm_frame_arith), Or.inr ⟨?_, ?_, ?_, ?_, ?_⟩⟩
-      all_goals
-        first
-        | exact outsideField (by svm_frame_arith) (by svm_frame_arith)
-        | exact UInt64.le_iff_toNat_le.mpr (by omega)
-    · have own : accOwner t a = accOwner s a := by svm_frame_close
-      refine ⟨outsideField (by svm_frame_arith) (by svm_frame_arith), Or.inl (Bool.eq_false_iff.mpr fun e =>
-        foreign (own.symm.trans (((memEq32_iff_readPubkey t _ _).mp e).trans (hPg ▸ hk))))⟩
-  have ⟨ok, cash, front, status⟩ := hC _ _ _ _ ((hcp.trans c0) ▸ signed.success) hPI hDl hOp hMi hL
+  have mM := mems mkt (by simp)
+  have dM := (CpiInvokeAuto.AccWindow.field_addrs mM).2.2.2
+  have found : resolveKey (cpiInfoKey s.mem) (expectedCpiInfosList s (buf + 152) [a0, mkt, a2, a3, a4, a5, a6])
+      (accKey s mkt) = some (expectedCpiInfo s (buf + 152 + 56) mkt) := by
+    rw [resolveKey, expectedCpiInfosList, expectedCpiInfosList, List.find?_cons_of_neg, List.find?_cons_of_pos]
+    · exact decide_eq_true rfl
+    · exact fun e => layout.dexMktKeyNe (of_decide_eq_true e)
+  have hMi : cpiMetaInfo t.mem inv 1 = some (expectedCpiInfo s (buf + 152 + 56) mkt) :=
+    (wire.lookup_inAccMem hi mM mems (i := 1) (w := 1) (sg := 0) rfl).trans found
+  have slot := (layout.cpiDisjRec mkt (by simp)).2.2.1
+  have wb (o : UInt64) (fit : o.toNat + 8 ≤ MktOff.size.toNat) := signed.writeback_view_owned_u64 wire hi
+    (wins mkt (by simp)) (.of_inAccMem layout.percMem) wins (i := 1) rfl found (by decide) hO (by omega) (off := o)
+    (Nat.le_trans fit hL)
+  have ⟨ok, cash, front, status⟩ := hC _ _ _ _ (wire.handler ▸ signed.success) hPI wire.dataLen hOp hMi hL
   dsimp only [expectedCpiInfo] at ok cash front status
-  have field (off : UInt64) (fit : off.toNat + 8 ≤ MktOff.size.toNat) :
-      s'.readU64 (mkt.dataPtr + off) = memReadU64 prop (mkt.dataPtr + off) ∧
-      memReadU64 t.mem (mkt.dataPtr + off) = s.readU64 (mkt.dataPtr + off) :=
-    ⟨readU64_eq_of_memEqRange (s2 := { s' with mem := prop }) (marketSpan.field_noWrap fit).2.1
-      (fun x hx => ownedByte x (marketSpan.inSpanNat_sub fit hx)),
-      (memReadU64_eq_readU64 t _).trans (by svm_frame_close)⟩
-  rw [hAmt, (field _ fit).2] at ok cash
-  rw [(field _ (by decide)).2] at front
-  refine ⟨⟨ok, (field _ fit).1.trans cash, (field _ (by decide)).1.trans front,
-    (ownedByte _ (marketSpan.inSpanNat_sub (off := MktOff.status) (w := 1) (by decide) ⟨Nat.le_refl _,
-      Nat.lt_succ_self _⟩)).trans (status.trans (by svm_frame_close : t.readU8 (mkt.dataPtr + MktOff.status) =
-      s.readU8 (mkt.dataPtr + MktOff.status))),
+  rw [hAmt, above _ (inAccMem_sub marketSpan fit)] at ok cash
+  rw [above _ (inAccMem_sub marketSpan (by decide))] at front
+  have sframe : AccountFrameAuto.StepFrame (CpiInvokeAuto.writableByte call t) s.stackSp.toNat s s' :=
+    ⟨fun x out => (signed.frame.mem x fun h => out (h.imp (fun h => Nat.lt_of_lt_of_le ((scT scU).sp ▸ h)
+      (Nat.le_trans (Nat.le_add_right _ _) hB)) id)).trans (wire.above x (Nat.le_of_not_gt fun h => out (.inl h))),
+      ⟨Nat.sub_self _ ▸ Nat.zero_le _, Nat.le_trans signed.frame.stack.2 ((scT scU).sp ▸
+        Nat.le_trans (Nat.le_add_right _ _) hB)⟩, signed.frame.slotEq.trans (scT scU).slot⟩
+  have keep (p : Ptr) (hp : inAccMem p 8) (hall : ∀ a ∈ [a0, mkt, a2, a3, a4, a5, a6], accSlotDisjointFrom s a p 8 ∨
+      (accOwner s a ≠ accKey s pp ∧ a.toNat + 80 ≤ p.toNat)) : s'.readU64 p = s.readU64 p :=
+    (readU64_eq_of_memEqRange (Nat.le_of_lt hp.2) (wire.preserve_window sframe (Nat.le_trans hi hp.1) hp.1 wins
+      fun a ha x hx => Or.inr <| by
+        have ⟨lam, _, _, dat⟩ := CpiInvokeAuto.AccWindow.field_addrs (mems a ha)
+        simp only [inSpan, UInt64.reduceToNat] at hx
+        rcases hall a ha with ⟨_, _, lim, sep⟩ | ⟨foreign, after⟩
+        · exact sep.elim (fun r => CpiInvokeAuto.AccWindow.disjoint_above (mems a ha) (by omega) (by omega))
+            fun l => CpiInvokeAuto.AccWindow.disjoint_below (mems a ha) (by omega) (by omega)
+        · exact ⟨Or.inr (by omega), Or.inl (wire.not_owned_of_accOwner hi (wins a ha)
+            (.of_inAccMem layout.percMem) foreign)⟩)).symm
+  refine ⟨⟨ok, (wb _ fit).trans cash, (wb _ (by decide)).trans front,
+    (signed.writeback_view_owned_u8 wire hi (wins mkt (by simp)) (.of_inAccMem layout.percMem) wins (i := 1) rfl found
+      (by decide) hO (by omega) (off := MktOff.status) (Nat.lt_of_lt_of_le (by decide) hL)).trans (status.trans
+      (wire.above _ (Nat.le_trans hi (inAccMem_sub marketSpan (off := MktOff.status) (w := 1) (by decide)).1))),
     keep _ (inAccMem_sub vp (by decide)) fun a ha => (cover a ha).elim (fun m => Or.inl (layout.cpiDisjPool a m))
-      fun ⟨rfl, f⟩ => Or.inr ⟨f, ⟨pL1, by svm_frame_arith⟩, by svm_frame_arith⟩,
+      fun ⟨rfl, f⟩ => Or.inr ⟨f, by svm_frame_arith⟩,
     fun roff ho => keep _ (inAccMem_sub vr ho) (fun a ha => Or.inl ((layout.cpiDisjRec a ha).field vr ho))⟩,
-    hPI, hDl, hOp, hAmt⟩
+    hPI, wire.dataLen, hOp, hAmt, stackOnly_of_memEqOutside fun x hx => scU.agreeAccMem hi x (Nat.le_of_not_lt hx)⟩
 private theorem cpiDepositInsurance_ok
     {pool receipt owner dex mkt srcTok mint vaultPda tokProg percProg : AccountView} {accs7 : Ptr} {amount : UInt64}
     {s s' : SvmState} (hSpLo : 560 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -547,10 +481,10 @@ private theorem cpiDepositInsurance_ok
       (SymExec.withStackSp s buf) = .ok () s' := by
     simpa only [writeCoreCall, coreMetas, writeMetasList, writeInfosList, bind_assoc, pure_bind, u64_add_assoc,
       UInt64.reduceAdd] using h
-  obtain ⟨u, hu, h⟩ := prepareCoreCall (by omega) (SymExec.withStackSp_stackSp s buf ▸ Nat.le_refl _)
-    (fun a ha => inAccMem_of_slotDisj (hLayout.cpiDisjPool a ha)) h
-  exact (marketCpiEffects hLayout (fun _ h => Or.inl h) (by decide) (by omega) hu rfl (fun _ _ => rfl)
-    hMktOwn hMktLen hCore (signedCall_of_checked h).run).1
+  obtain ⟨⟨⟩, u, hW, h⟩ := (bind_ok_iff ..).mp h
+  exact (marketCpiEffects hLayout (fun _ h => Or.inl h) (by decide) (by omega) hSpHi
+    hW ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩ id (fun _ _ => rfl) hMktOwn hMktLen hCore
+    (signedCall_of_checked h).run).1
 private theorem signedBySeeds_one_derive {mem : UInt64 → UInt8} {cp : List UInt8} {keyPtr sp : UInt64}
     {seeds : List UInt8} (hNz : sp ≠ 0)
     (hDec : decodeSignerSeedGroup mem (memReadU64 mem sp) (memReadU64 mem (sp + 8)).toNat = some seeds)
@@ -631,12 +565,7 @@ theorem systemAllocateInsPoolSigned_pda {sysProg pool : AccountView} {space : UI
 private theorem minShares_deposit_nat (oRS oMin newRec : UInt64) :
     (if oRS == 0 then newRec else if oMin <= newRec then oMin else newRec).toNat =
       if oRS.toNat = 0 then newRec.toNat else min oMin.toNat newRec.toNat := by
-  by_cases h0 : oRS = 0
-  · simp [h0]
-  · have hn : oRS.toNat ≠ 0 := fun h => h0 (UInt64.toNat_inj.mp h)
-    by_cases hle : oMin ≤ newRec
-    · simp [h0, hn, hle, Nat.min_eq_left (UInt64.le_iff_toNat_le.mp hle)]
-    · simp [h0, hn, hle, Nat.min_eq_right (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (Std.not_le.mp hle)))]
+  split <;> split <;> svm_u64_arith
 private theorem ins_clock {β : Type} {f : UInt64 → SolanaM β} {r : β} {s t : SvmState}
     (room : 41 ≤ s.stackSp.toNat) (run : (InsuranceModule.getClockSlot >>= f) s = .ok r t) :
     ∃ u, u.cpiHandler = s.cpiHandler ∧ SymExec.SymFrame (fun _ => False) s u ∧ StackStep s u 40 ∧
@@ -1025,25 +954,18 @@ private theorem commitExitFrame {β : Type} {rData : Ptr} {delay burn cap : UInt
       f () u = .ok r t := by
   obtain ⟨⟨⟩, u, hc, hn⟩ := (bind_ok_iff ..).mp run
   unfold commitExitQueue at hc
-  by_cases hD0 : delay > 0
-  · simp only [hD0, ↓reduceIte] at hc
-    svm_symexec +split hc
-    · refine ⟨u, by svm_frame_close, hstack, ?_, fun hv _ =>
-        ⟨by svm_frame_close, fun _ => ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close⟩,
-        fun h => absurd hc_1 h⟩, hn⟩
-      subst_vars
-      rfl
-    · refine ⟨u, by svm_frame_close, hstack, ?_, fun hv _ =>
-        ⟨by svm_frame_close, fun h => absurd h hc_1, fun _ => ⟨by svm_frame_close, by svm_frame_close, ?_⟩⟩, hn⟩
-      · subst_vars
-        rfl
-      · have e : s₁.readU64 (rData + InsRecOff.exitCapPayout) = s.readU64 (rData + InsRecOff.exitCapPayout) := by
-          svm_frame_close
-        rw [hs₂, SvmState.readU64_writeU64_same, e]
-  · simp only [hD0, ↓reduceIte] at hc
-    cases hc
-    exact ⟨s, SymExec.SymFrame.refl _ _, StackStep.refl _ _, rfl,
-      fun _ h => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr h) hD0, hn⟩
+  svm_peel_branches hc
+  · refine ⟨u, by svm_frame_close, hframe.stack, by simp only [hpost, hst_3, hst_2, hst_1, hst, writeU64_cpi],
+      fun hv _ => ⟨by svm_frame_close, fun _ => ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close⟩,
+      fun h => absurd (beq_iff_eq.mp hbranch_1) h⟩, hn⟩
+  · refine ⟨u, by svm_frame_close, hframe.stack, by simp only [hpost, hst_1, hst, writeU64_cpi], fun hv _ =>
+      ⟨by svm_frame_close, fun h => absurd (beq_iff_eq.mpr h) hbranch_1,
+      fun _ => ⟨by svm_frame_close, by svm_frame_close, ?_⟩⟩, hn⟩
+    have e : st.readU64 (rData + InsRecOff.exitCapPayout) = s.readU64 (rData + InsRecOff.exitCapPayout) := by
+      svm_frame_close
+    rw [hpost, hst_1, SvmState.readU64_writeU64_same, e]
+  · exact ⟨s, .refl _ _, .refl _ _, rfl, fun _ h => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr h) hbranch,
+      hpost ▸ hn⟩
 private theorem readLiveCash {β : Type} {c : Bool} {p m off : Ptr} {f : UInt64 → SolanaM β} {r : β} {s s' : SvmState}
     (h : (if c = true then requireMarketId p m >>= fun _ => loadU64 m off >>= f else pure 0 >>= f) s = .ok r s') :
     (c = true → s.readU64 (p + InsPoolOff.marketId) = s.readU64 (m + MktOff.marketId)) ∧
@@ -1082,10 +1004,7 @@ private theorem withdrawPost {I F S b p I' F' S' r r' : Nat} {res res' : Bool} {
 private theorem cappedPayout {a b c : UInt64} (h : (if a ≤ b then a else b) = c) :
     c.toNat ≤ a.toNat ∧ c.toNat ≤ b.toNat ∧ (b = 0xFFFFFFFFFFFFFFFF → c = a) := by
   subst c
-  split <;> rename_i bound
-  · exact ⟨Nat.le_refl _, UInt64.le_iff_toNat_le.mp bound, fun _ => rfl⟩
-  · rw [UInt64.le_iff_toNat_le] at bound
-    exact ⟨by omega, Nat.le_refl _, fun e => ((e ▸ bound) (Nat.le_of_lt_succ a.toNat_lt)).elim⟩
+  split <;> svm_u64_arith
 private theorem withdrawLayoutAfterWrites {s t : SvmState}
     {pool receipt owner dex mkt destTok mint vaultPda tokProg percProg : AccountView}
     (hL : InsWithdrawLayoutOk s pool receipt owner dex mkt destTok mint vaultPda tokProg percProg)
@@ -1144,36 +1063,25 @@ private theorem signedWithdrawal {s t u : SvmState} {k : UInt8}
       (SymExec.withStackSp t buf) = .ok () u := by
     simpa only [writeCoreCall, coreMetas, writeMetasList, writeInfosList, bind_assoc, pure_bind, u64_add_assoc,
       UInt64.reduceAdd] using h
-  obtain ⟨prepared, hu, h⟩ := prepareCoreCall (by omega) (SymExec.withStackSp_stackSp t buf ▸ Nat.le_refl _)
-    (fun a ha => inAccMem_of_slotDisj (hL'.cpiDisjRec a ha)) h
+  obtain ⟨⟨⟩, prepared, hW, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨⟨⟩, callState, hS, h⟩ := (bind_ok_iff ..).mp h
   have hMm : inAccMem mkt (88 + MktOff.size.toNat) := hL'.mktMem
-  have hDlFit : (buf + 560).toNat + 176 ≤ delayPtr.toNat ∧ delayPtr.toNat + 8 < 2 ^ 64 := by
-    have h560 : (560 : UInt64).toNat = 560 := rfl
-    have hNW := u64_add_toNat_noWrap (a := buf) (b := 560)
-      (by
-        have : STACK_MEM_HI.toNat < 2 ^ 64 := STACK_MEM_HI.toNat_lt
-        omega)
-    rw [h560] at hNW
-    have := hDelMem.1
-    exact ⟨by omega, hDelMem.2⟩
+  have hDlFit : (buf + 560).toNat + 176 ≤ delayPtr.toNat ∧ delayPtr.toNat + 8 < 2 ^ 64 :=
+    ⟨Nat.le_trans (by svm_frame_arith) hDelMem.1, hDelMem.2⟩
   obtain ⟨sc, -, sf, sd⟩ := poolSeedGroup (fun e => absurd (congrArg UInt64.toNat e) (by svm_frame_arith))
     (by svm_frame_arith) (inAccMem_sub (off := ABI.accKeyOffset) hMm (by decide)) hCdMem hDlFit hS
   have cover : ∀ a ∈ [dex, mkt, pool, destTok, mint, vaultPda, tokProg],
       a ∈ [dex, mkt, destTok, mint, vaultPda, tokProg] ∨ a = pool ∧ accOwner t pool ≠ accKey t percProg := by
-    intro a ha
-    by_cases e : a = pool
-    · exact Or.inr ⟨e, hL'.poolNotCoreOwned⟩
-    · refine Or.inl ?_
-      simp only [List.mem_cons, List.not_mem_nil, or_false, e] at ha ⊢
-      simpa only [false_or, or_false] using ha
-  obtain ⟨⟨hLe, hI, hFr, hSt, hPo, hRe⟩, prog, len, opEq, amount⟩ := marketCpiEffects hL'.toLiquidityLayout cover
-    (off := poolCashOff k) (poolCashOff_fit k) (by omega) hu sc (fun x hx => sf x (by svm_frame_arith))
+    simp only [List.mem_cons, List.not_mem_nil, or_false]
+    rintro a (h | h | h | h | h | h | h) <;> simp [h, hL'.poolNotCoreOwned]
+  obtain ⟨⟨hLe, hI, hFr, hSt, hPo, hRe⟩, prog, len, opEq, amount, pre⟩ := marketCpiEffects hL'.toLiquidityLayout cover
+    (off := poolCashOff k) (poolCashOff_fit k) (by omega) hSp' hW ⟨rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+    (sc (by svm_frame_arith) (by svm_frame_arith)) (fun x hx => sf x (by svm_frame_arith))
     (hHm.owner.trans (hMktOwn.trans hKc.symm)) (hHm.dataLen ▸ hMktLen) (hKc ▸ hCp ▸ hCore) (signedCall_of_checked h).run
   have hk1 : readPubkey prepared mkt.keyPtr = accKey t mkt :=
-    stackOnly_preserves_readPubkey hu.2.1 (WireAuto.CpiBufAuto.inAccMem_hdr_key hMm (by omega))
-  have hk2 : prepared.readU64 cooldownPtr = t.readU64 cooldownPtr := stackOnly_preserves_readU64 hu.2.1 hCdMem
-  have hk3 : prepared.readU64 delayPtr = t.readU64 delayPtr := stackOnly_preserves_readU64 hu.2.1 hDelMem
+    stackOnly_preserves_readPubkey pre (WireAuto.CpiBufAuto.inAccMem_hdr_key hMm (by omega))
+  have hk2 : prepared.readU64 cooldownPtr = t.readU64 cooldownPtr := stackOnly_preserves_readU64 pre hCdMem
+  have hk3 : prepared.readU64 delayPtr = t.readU64 delayPtr := stackOnly_preserves_readU64 pre hDelMem
   simp only [u64_add_assoc, UInt64.reduceAdd] at sd
   rw [← hU.readU64 hvM (poolCashOff_fit k)] at hLe hI
   rw [← hU.readU64 hvM (by decide)] at hFr
@@ -1221,8 +1129,7 @@ private theorem withdrawTail {s t s' : SvmState} {k : UInt8}
       fun _ => signed⟩
   · rw [ite_eq_right hpos] at h
     svm_symexec h
-    have zero : payout = 0 :=
-      UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos (mt (UInt64.lt_iff_toNat_lt (a := 0)).mpr hpos))
+    have zero : payout = 0 := by svm_u64_arith
     have market := (withdrawLayoutAfterWrites hL hF).2.2.2
     have logEq := readsOfMemEq hlog_1
     exact ⟨⟨zero ▸ Nat.zero_le _, by rw [zero, show debit.update _ 0 = _ from UInt64.sub_zero _, (logEq _).1,
