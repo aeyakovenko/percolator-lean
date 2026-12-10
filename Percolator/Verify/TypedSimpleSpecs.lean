@@ -738,9 +738,13 @@ theorem handleCreateMarket_spec {c metas signers ix p t} (bounds : AgaveTxBounds
   have p1 := mktOptCopy vm1 (by decide) (Or.inl rfl) ⟨fH, p13⟩ h1
   step run into ⟨⟩, u2, h2
   obtain ⟨rf, wf⟩ := Market.read_after_set_fundingCfg _ _ _ _ vm1 h2
+  step run into ⟨⟩, uPrem, hPrem
+  obtain ⟨rp, wp⟩ := Market.read_after_set_premiumEwma _ _ _ _ vm1 hPrem
+  have framed := (p1.1.trans_same (fieldWithin vm1 (by decide) wf)).trans_same (fieldWithin vm1 (by decide) wp)
+  have fields := (congrArg mktFields rp).trans ((congrArg mktFields rf).trans p1.2)
   obtain ⟨u3, h3, run⟩ := KernelSpecs.do_if_jp_ok run
   obtain ⟨fr, initOk⟩ := mktOptCopy vm1 (by decide) (Or.inr (Or.inr rfl)) (mktOptCopy vm1 (by decide) (Or.inr
-    (Or.inl rfl)) ⟨p1.1.trans_same (fieldWithin vm1 (by decide) wf), (congrArg mktFields rf).trans p1.2⟩ h3) run
+    (Or.inl rfl)) ⟨framed, fields⟩ h3) run
   simp only [mktFields, Prod.mk.injEq] at initOk
   have hDexT := (Dex.read_eq_of_memStackOr vd fr (fun _ hx hy => not_inSpan_of_spansDisjoint (b.tx.lift_disj_data
     (by decide : (0 : Fin 4) ≠ 1) (nd 0) (nd 1) dFit (acctFit b.tx hM szM)) hy hx)).trans updated

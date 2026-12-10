@@ -727,6 +727,31 @@ def creditSatGain (mktData : Ptr) (posPnl rawGain : UInt64) : SolanaM UInt64 := 
   Market.set_totalPosPnl mktData (curTotPnl + gain)
   return posPnl + gain
 
+/-- Move toward the biased sample by a fraction of the distance, rounded toward the prior premium. -/
+@[inline] def blendPremium (cur sample weight : UInt64) : UInt64 :=
+  if sample >= cur then cur + (sample - cur) * weight / POS_SCALE
+  else cur - (cur - sample) * weight / POS_SCALE
+
+/-- Clamp the sample and weight independently before blending. Legacy markets encode neutral as zero. -/
+@[inline] def fillPremium (above : Bool) (stored cap raw rawWeight : UInt64) : UInt64 :=
+  let cur := if stored == 0 then PREM_ZERO else stored
+  let mag := if raw < cap then raw else cap
+  let sample := if above then PREM_ZERO + mag else PREM_ZERO - mag
+  let weight := if rawWeight < MAX_PREM_WEIGHT_E6 then rawWeight else MAX_PREM_WEIGHT_E6
+  blendPremium cur sample weight
+
+/-- Called after charging a fill fee. MAX_PRICE and MAX_OI times POS_SCALE each fit in u64.
+    Both biased endpoints are within 150,000 of neutral, so the weighted distance fits too. -/
+@[noinline] def updatePremiumEwma (mData : Ptr) (qty execPrice markP oiRef : UInt64) : SolanaM Unit := do
+  if execPrice == 0 || markP == 0 || oiRef == 0 then return ()
+  let cfg ← Market.get_fundingCfg mData
+  if cfg == 0 then return ()
+  let diff := if execPrice >= markP then execPrice - markP else markP - execPrice
+  let raw := diff * POS_SCALE / markP
+  let cap := (← Market.get_maxMoveBps mData) * 100
+  let stored ← Market.get_premiumEwma mData
+  Market.set_premiumEwma mData (fillPremium (execPrice >= markP) stored cap raw (qty * POS_SCALE / oiRef))
+
 /-- Per-leg `lockedMm` firewall loss settlement + `writeOffShortfall`:
     1. Burns `lp.posPnl` first,
     2. Debits shared `freeCapital` (`PflOff.capital`) second,
@@ -975,6 +1000,7 @@ def bilateralReduceCore (mData fLData fSData : Ptr) (slotL slotS qty redL redS c
       PortfolioHeader.set_capital fLData (cL - fee)
       PortfolioHeader.set_capital fSData (cS - fee)
       creditTradeFee dData mData (← checkedAdd64 fee fee)
+      updatePremiumEwma mData qty execPrice markP maxOi'
 
     Market.set_oiLong mData oiL'
     Market.set_oiShort mData oiS'
@@ -1080,6 +1106,7 @@ def bilateralReduceCore (mData fLData fSData : Ptr) (slotL slotS qty redL redS c
       SolanaM.require (cBuy >= fee) PErr.insufficientFunds
       PortfolioHeader.set_capital fSData (cBuy - fee)
       creditTradeFee dData mData fee
+      updatePremiumEwma mData qty execPrice markP oiSide
 
     creditLegRaw mData fSData slotBuy targetSide rawXfer curSlot
 

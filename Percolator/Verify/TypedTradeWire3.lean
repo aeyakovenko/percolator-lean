@@ -710,6 +710,120 @@ private theorem addCap_qrule {r : UInt64} (qf : Q.QF) (hHi : s.stackSp.toNat ≤
   have hp := (qf.pfb b).vp.mono (show PortfolioHeader.size.toNat ≤ PflOff.size.toNat by decide)
   have ⟨read, _, _, _, writes⟩ := PortfolioHeader.read_after_add_capital _ _ _ _ _ hp h
   QR.capital qf read writes (.of_addU64AtErr h) hHi
+def InPremiumBand (cap p : UInt64) : Prop :=
+  PREM_ZERO.toNat - cap.toNat ≤ p.toNat ∧ p.toNat ≤ PREM_ZERO.toNat + cap.toNat
+
+private theorem blend_in_band {cap cur sample w : UInt64} (hc : InPremiumBand cap cur)
+    (hs : InPremiumBand cap sample) (hw : w.toNat ≤ POS_SCALE.toNat) :
+    InPremiumBand cap (blendPremium cur sample w) := by
+  have step (d : UInt64) : (d * w / POS_SCALE).toNat ≤ d.toNat := by
+    rw [UInt64.toNat_div, UInt64.toNat_mul]
+    apply Nat.div_le_of_le_mul
+    exact Nat.le_trans (Nat.mod_le ..) (by
+      simpa only [Nat.mul_comm POS_SCALE.toNat] using Nat.mul_le_mul_left d.toNat hw)
+  unfold InPremiumBand at *
+  unfold blendPremium
+  split
+  · have h := UInt64.le_iff_toNat_le.mp ‹cur ≤ sample›
+    have bound := step (sample - cur)
+    rw [toNat_sub_eq h] at bound
+    have := sample.toNat_lt
+    rw [toNat_add_eq (by omega)]
+    omega
+  · have h : sample.toNat ≤ cur.toNat := by
+      simp only [UInt64.le_iff_toNat_le] at *
+      omega
+    have bound := step (cur - sample)
+    rw [toNat_sub_eq h] at bound
+    rw [toNat_sub_eq (by omega)]
+    omega
+
+private theorem sample_in_band (up : Prop) [Decidable up] (raw cap : UInt64) (hc : cap.toNat ≤ 150000) :
+    let mag := if raw < cap then raw else cap
+    InPremiumBand cap (if up then PREM_ZERO + mag else PREM_ZERO - mag) := by
+  have hm : (if raw < cap then raw else cap).toNat ≤ cap.toNat := by
+    split
+    · exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp ‹_›)
+    · exact Nat.le_refl _
+  have hz : PREM_ZERO.toNat = 2 ^ 62 := rfl
+  unfold InPremiumBand
+  dsimp only
+  by_cases h : up
+  · rw [ite_eq_left h, toNat_add_eq (by omega)]
+    omega
+  · rw [ite_eq_right h, toNat_sub_eq (by omega)]
+    omega
+
+private theorem fill_in_band (up : Bool) (move raw stored w : UInt64)
+    (hm : move.toNat ≤ 1500) (hp : stored = 0 ∨ InPremiumBand (move * 100) stored) :
+    InPremiumBand (move * 100) (fillPremium up stored (move * 100) raw w) := by
+  unfold fillPremium
+  apply blend_in_band
+  · split
+    · unfold InPremiumBand
+      omega
+    · exact hp.resolve_left (by simpa only [beq_iff_eq] using ‹¬ (stored == 0) = true›)
+  · apply sample_in_band
+    simp only [UInt64.toNat_mul, UInt64.reduceToNat]
+    exact Nat.le_trans (Nat.mod_le ..) (by omega)
+  · split
+    · have h := UInt64.lt_iff_toNat_lt.mp ‹w < MAX_PREM_WEIGHT_E6›
+      change w.toNat < 250000 at h
+      change w.toNat ≤ 1000000
+      omega
+    · decide
+
+private theorem premium_write_cases {m qty px mark oi : UInt64} {s t : SvmState}
+    (run : updatePremiumEwma m qty px mark oi s = .ok () t) :
+    let pre := Market.read s m
+    let cap := pre.maxMoveBps * 100
+    t = s ∨ ∃ v, Market.set_premiumEwma m v s = .ok () t ∧ (pre.maxMoveBps.toNat ≤ 1500 →
+      (pre.premiumEwma = 0 ∨ InPremiumBand cap pre.premiumEwma) → InPremiumBand cap v) := by
+  unfold updatePremiumEwma at run
+  split at run
+  · exact Or.inl ((pure_ok_iff ..).mp run).2
+  replace run := SymExec.step_loadU64 (p := m) (o := Market.fundingCfgOff) run
+  split at run
+  · exact Or.inl ((pure_ok_iff ..).mp run).2
+  replace run := SymExec.step_loadU64 (p := m) (o := Market.maxMoveBpsOff) run
+  replace run := SymExec.step_loadU64 (p := m) (o := Market.premiumEwmaOff) run
+  let pre := Market.read s m
+  let diff := if px ≥ mark then px - mark else mark - px
+  let raw := diff * POS_SCALE / mark
+  let cap := pre.maxMoveBps * 100
+  let w := qty * POS_SCALE / oi
+  exact Or.inr ⟨fillPremium (px ≥ mark) pre.premiumEwma cap raw w, run,
+    fill_in_band (px ≥ mark) pre.maxMoveBps raw pre.premiumEwma w⟩
+
+/-- Every accounting field is framed. The only possible write preserves the market's birth band. -/
+theorem updatePremiumEwma_frame_and_bound {m qty px mark oi : UInt64} {s t : SvmState}
+    (hv : SpanValid m Market.size) (run : updatePremiumEwma m qty px mark oi s = .ok () t) :
+    let pre := Market.read s m
+    let post := Market.read t m
+    let cap := pre.maxMoveBps * 100
+    post = { pre with premiumEwma := post.premiumEwma } ∧
+      StructMemWrites m [⟨Market.premiumEwmaOff, 8⟩] s t ∧
+      (pre.maxMoveBps.toNat ≤ 1500 → InPremiumBand cap pre.premiumEwma → InPremiumBand cap post.premiumEwma) := by
+  rcases premium_write_cases run with rfl | ⟨v, store, bounds⟩
+  · exact ⟨rfl, StructMemWrites.refl _ _ _, fun _ => id⟩
+  obtain ⟨read, writes⟩ := Market.read_after_set_premiumEwma _ _ _ _ hv store
+  dsimp only
+  rw [read]
+  exact ⟨rfl, writes, fun hm hp => bounds hm (Or.inr hp)⟩
+
+private theorem premium_qrule {qty px mark oi : UInt64} (qf : Q.QF) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (run : updatePremiumEwma Q.m qty px mark oi s = .ok () s') :
+    SymExec.SymFrame Q.W s s' ∧ StackStep s s' 0 ∧ QR Q s s' ∧ AK Q s s' := by
+  rcases premium_write_cases run with rfl | ⟨v, store, _⟩
+  · exact QR.liftDM qf hHi (DexPres.refl _) (MktPres.refl _) (.of_eq rfl _ _)
+  have vm := qf.pfL.vm
+  obtain ⟨read, writes⟩ := Market.read_after_set_premiumEwma _ _ _ _ vm store
+  have dex := Dex.read_eq_of_structMemWrites qf.pfL.vd vm (fit1 (by decide)) qf.pfL.dm writes
+  have frame := (AccountFrameAuto.StepFrame.of_storeU64 store).to_region vm (by decide)
+  apply QR.liftDM qf hHi (dex ▸ DexPres.refl _)
+  · rw [read]
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, id⟩
+  · exact frame.weaken fun _ h => Or.inr (h.elim id False.elim)
 private theorem fee_qrule (qf : Q.QF) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : creditTradeFee Q.d Q.m c s = .ok () s') :
     SymExec.SymFrame Q.W s s' ∧ StackStep s s' 0 ∧ QR Q s s' ∧ AK Q s s' := by
@@ -831,8 +945,8 @@ private theorem tradeCore_m0 (qf : Q.QF) (hSp : StackRoom s 1056) (hm : s.readU8
   have hHi := hSp.2
   unfold tradeCore at h
   svm_symexec +split h using [step_kernelClock, oracle_qrule, alloc_qrule, settle_qrule, spread_qrule, postAdl_qrule,
-    deriveAdl_frame, closeCap_frame, marginReq_qrule, setCap_qrule, fee_qrule, mktWrite_qrule, credit_qrule,
-    requireIm_qrule]
+    deriveAdl_frame, closeCap_frame, marginReq_qrule, setCap_qrule, fee_qrule, premium_qrule, mktWrite_qrule,
+    credit_qrule, requireIm_qrule]
   all_goals
     try subst hpost
     first
@@ -867,7 +981,7 @@ private theorem tradeCore_m23 {c : UInt8} (qf : Q.QF) (hSp : StackRoom s 1056)
     svm_symexec h using [step_kernelClock]
     replace h := oracle_ite h
     svm_symexec +split h using [findLeg_qrule, alloc_qrule, settle_qrule, sideCap_qrule, closeCap_frame, debit_qrule,
-      spread_qrule, marginReq_qrule, setCap_qrule, fee_qrule, credit_qrule, requireIm_qrule, free_qrule]
+      spread_qrule, marginReq_qrule, setCap_qrule, fee_qrule, premium_qrule, credit_qrule, requireIm_qrule, free_qrule]
   all_goals
     try subst hpost
     first

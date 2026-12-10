@@ -180,6 +180,7 @@ theorem tradeCore_openImChecks {dex market long short args : Ptr} {s post : SvmS
     try
       have := hPos
       skipStep h
+      skipStep h
       svm_symexec h
     iterate 2 skipStep h
     peel h with ⟨⟩ beforeShort hLong

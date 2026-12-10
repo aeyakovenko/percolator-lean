@@ -1477,7 +1477,7 @@ theorem op2_initMarket_constructive
           lastOracleSlot := c.slot, maxStaleness := maxStaleness
           imBps := imBps, mmBps := mmBps, liqFeeBps := liqFeeBps, tradeFeeBps := 0
           maxMoveBps := maxMoveBps, maxOi := maxOi, adlLong := ADL_ONE, adlShort := ADL_ONE
-          kLong := K_ZERO, kShort := K_ZERO, minMm := minMm, fundingCfg := 0 }) ∧
+          kLong := K_ZERO, kShort := K_ZERO, minMm := minMm, fundingCfg := 0, premiumEwma := PREM_ZERO }) ∧
       ∀ key, key ≠ dexKey → key ≠ mktKey → post.accts key = c.accts key := by
   let metas := cmMetas dexKey mktKey mintKey oracleKey
   let b : TxSlotBundle c metas [] ix pid 4 :=
@@ -1566,6 +1566,7 @@ theorem op2_initMarket_constructive
   mset kShort K_ZERO
   mset minMm minMm
   mset fundingCfg 0
+  mset premiumEwma PREM_ZERO
   obtain ⟨d', hd', dOwn, dSz, _, dRead⟩ := Dex.readBytes_commitTx b rfl (toDirty I.2) (nd 0) getD
     (Nat.le_of_eq dsize.symm) wD
   obtain ⟨m', hm', mOwn, mSz, _, mRead⟩ := Market.readBytes_commitTx b rfl (toDirty I.2) (nd 1) getM

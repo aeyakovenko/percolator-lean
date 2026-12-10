@@ -4388,6 +4388,8 @@ pub fn test_26_percolator_product_ux_outage_matrix(
 // TEST 27: BUILT-IN PERCOLATOR FUNDING ENGINE + TAMPER-PROOF PYTH ADAPTER + WASH-ATTACK IMMUNITY
 // =========================================================================
 
+const PREM_ZERO: u64 = 1 << 62;
+
 fn pack_funding_cfg(base_int_e6: u16, deadband_e6: u16, max_fund_8h_bps: u16, decay_slots: u16) -> u64 {
     (base_int_e6 as u64)
         | ((deadband_e6 as u64) << 16)
@@ -4396,7 +4398,6 @@ fn pack_funding_cfg(base_int_e6: u16, deadband_e6: u16, max_fund_8h_bps: u16, de
 }
 
 pub fn test_27_builtin_percolator_funding_and_wash_attack_immunity(elf: &[u8], adapter_elf: &[u8]) {
-    const PREM_ZERO: u64 = 0x4000_0000_0000_0000;
     let mut e = BoringEnv::new(elf);
     let adp_prog = Address::new_unique();
     e.svm.add_program(adp_prog, adapter_elf).unwrap();
@@ -4509,7 +4510,6 @@ pub fn test_27_builtin_percolator_funding_and_wash_attack_immunity(elf: &[u8], a
     );
     e.markets.push(mkt);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_FUNDING_CFG), good_cfg);
-    let _ = PREM_ZERO;
 
     let alice = e.create_trader(200_000 * POS_SCALE, 200_000 * POS_SCALE);
     let bob   = e.create_trader(200_000 * POS_SCALE, 200_000 * POS_SCALE);
@@ -6708,8 +6708,8 @@ pub fn test_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev(elf: &[u8]) {
     let victim_long = e.create_trader(200_000 * POS_SCALE, 100_000 * POS_SCALE);
     let atk_short   = e.create_trader(200_000 * POS_SCALE, 100_000 * POS_SCALE);
     e.trade_ext(mkt, &victim_long, &atk_short, 0, POS_SCALE, 100_000 * POS_SCALE);
-    // Core no longer writes `premiumEwma` (funding formula moved out of Core).
-    assert_eq!(read_u64(&e.svm, &mkt, MKT_PREMIUM_EWMA), 0);
+    // Execution at the mark contributes a neutral sample.
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_PREMIUM_EWMA), PREM_ZERO);
 
     // 1. dt = 9,000 slots: maxFundDelta = floor(100_000e6 * 10_000 * 9000 / 72_000_000_000) = 125_000_000 ($125.00),
     //    and remBudget = maxAllowed = floor(100_000e6 * 100 / 10_000) = 1_000_000_000 ($1,000.00)!
@@ -7715,19 +7715,14 @@ pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_
         clk.unix_timestamp += 120; // Pyth strictly stale!
         e.svm.set_sysvar(&clk);
         let prev_m = read_u64(&e.svm, &m_ah, MKT_MARK_PRICE);
-        // C-1 PDD fix: dead feed + zero drift (`premiumEwma == 0`) MUST be rejected (OErr.feedStale 300)
-        // instead of CPI-ing a no-op `UpdateOracle` that refreshes `lastOracleSlot` forever!
-        let last_oracle_slot_before = read_u64(&e.svm, &m_ah, MKT_LAST_ORACLE_SLOT);
-        send_err_custom(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah), &e.payer, &[&e.payer], 300,
-            "Dead-feed zero-drift crank MUST reject feedStale (300)!");
-        assert_eq!(read_u64(&e.svm, &m_ah, MKT_LAST_ORACLE_SLOT), last_oracle_slot_before, "Rejected dead-feed crank MUST NOT refresh lastOracleSlot!");
+        send_ok(&mut e.svm, build_crank_ewo(cfg_ah, m_ah, pyth_ah, pda_ah), &e.payer, &[&e.payer]);
+        assert_eq!(read_u64(&e.svm, &m_ah, MKT_LAST_ORACLE_SLOT), clk.slot);
         let next_m = read_u64(&e.svm, &m_ah, MKT_MARK_PRICE);
-        assert!(next_m >= prev_m, "After-hours positive premiumEwma nudged mark upward monotonically");
+        assert!(next_m > prev_m && next_m - prev_m <= prev_m * 80 / 10_000);
         total_mark_drift += next_m - prev_m;
     }
     let mark_after_ah = read_u64(&e.svm, &m_ah, MKT_MARK_PRICE);
-    // Since Core moved premiumEwma out of Core, EwmaOracle holds mark flat while live feed is stale!
-    assert_eq!(mark_after_ah, mark_before_ah, "After-hours without premiumEwma holds mark steady ({} -> {})!", mark_before_ah, mark_after_ah);
+    assert!(mark_after_ah > mark_before_ah);
     // Verify EV<=0: irrecoverable fees burned > 2x mark+funding gain on 100-unit position!
     let max_mark_gain_100 = (total_mark_drift as u128 * 100u128) as u64;
     assert!(irrec_fees_burned > 2 * max_mark_gain_100,
@@ -13166,6 +13161,85 @@ pub fn test_73_matcher_limit_56_fixes(elf: &[u8], matcher_elf: &[u8], limit_matc
     println!("       [t73] Issue #56 Matcher/LimitMatcher fixes (#14b ctx signer, #8b stale crank/quote, #18 ceil trail) PASSED!");
 }
 
+fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Address, Instruction) {
+    const EWO_SIZE: usize = 368;
+    let mut e = BoringEnv::new(elf);
+    let ewo_prog = Address::new_unique();
+    e.svm.add_program(ewo_prog, ewma_elf).unwrap();
+    let pyth_prog_id = Address::from_str_const("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+    let make_pyth = |fid: [u8; 32], price_e6: u64, conf_e6: u64, ts: i64, slot: u64| -> Vec<u8> {
+        let mut d = vec![0u8; 133];
+        d[0..8].copy_from_slice(&[34, 241, 35, 99, 157, 126, 244, 205]);
+        d[40] = 1;
+        d[41..73].copy_from_slice(&fid);
+        d[73..81].copy_from_slice(&(price_e6 as i64).to_le_bytes());
+        d[81..89].copy_from_slice(&conf_e6.to_le_bytes());
+        d[89..93].copy_from_slice(&(-6i32).to_le_bytes());
+        d[93..101].copy_from_slice(&ts.to_le_bytes());
+        d[125..133].copy_from_slice(&slot.to_le_bytes());
+        d
+    };
+    e.advance_slot(100);
+    let mut clk: Clock = e.svm.get_sysvar();
+    clk.unix_timestamp = 1_750_000_000;
+    e.svm.set_sysvar(&clk);
+    let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
+    let cfg = cfg_kp.pubkey();
+    let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+    let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    send_ok(
+        &mut e.svm,
+        ix_create_market_with_reward(
+            e.prog_id, e.dex, m, e.mint, pda, e.payer.pubkey(),
+            1_500_000, 10, 50, pack_funding_cfg(0, 500, 50, 1000), 5000, 4500, 50, 25, 500,
+            10_000 * POS_SCALE, 1, e.admin.pubkey(),
+        ),
+        &e.payer, &[&e.payer],
+    );
+    e.markets.push(m);
+    let fid = [0xBBu8; 32];
+    let live = create_prog_acc(&mut e.svm, &pyth_prog_id, 133);
+    let put_feed = |svm: &mut LiteSVM, ts: i64, slot: u64| {
+        svm.set_account(live, Account {
+            lamports: 10_000_000, data: make_pyth(fid, 1_500_000, 1_000, ts, slot),
+            owner: pyth_prog_id, executable: false, rent_epoch: 0,
+        }).unwrap();
+    };
+    put_feed(&mut e.svm, clk.unix_timestamp, clk.slot);
+    // MODE_AFTER_HOURS, Pyth live feed, maxFeedAge = 60s.
+    let mut data = vec![0u8; 104];
+    data[1] = bump;
+    data[3] = 1;
+    data[4] = 1;
+    data[8..16].copy_from_slice(&60u64.to_le_bytes());
+    data[16..24].copy_from_slice(&500u64.to_le_bytes());
+    data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
+    data[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
+    data[48..56].copy_from_slice(&2_000_000u64.to_le_bytes());
+    data[56..64].copy_from_slice(&60u64.to_le_bytes());
+    data[64..72].copy_from_slice(&500u64.to_le_bytes());
+    data[72..104].copy_from_slice(&fid);
+    send_ok(
+        &mut e.svm,
+        Instruction { program_id: ewo_prog, accounts: vec![
+            AccountMeta::new(cfg, true),
+            AccountMeta::new_readonly(pda, false),
+            AccountMeta::new_readonly(e.prog_id, false),
+            AccountMeta::new_readonly(m, false),
+            AccountMeta::new_readonly(live, false),
+        ], data },
+        &e.payer, &[&e.payer, &cfg_kp],
+    );
+    let crank = Instruction { program_id: ewo_prog, accounts: vec![
+        AccountMeta::new(cfg, false),
+        AccountMeta::new(m, false),
+        AccountMeta::new_readonly(live, false),
+        AccountMeta::new_readonly(pda, false),
+        AccountMeta::new_readonly(e.prog_id, false),
+    ], data: vec![1] };
+    (e, m, live, crank)
+}
+
 pub fn test_71_lane_b_pdd_53_56(
     elf: &[u8], adapter_elf: &[u8], reward_elf: &[u8], ewma_elf: &[u8],
 ) {
@@ -13177,79 +13251,7 @@ pub fn test_71_lane_b_pdd_53_56(
 
     // ---------- #53 #2: empty-market dead-feed crank must NOT refresh lastOracleSlot ----------
     {
-        const EWO_SIZE: usize = 368;
-        let mut e = BoringEnv::new(elf);
-        let ewo_prog = Address::new_unique();
-        e.svm.add_program(ewo_prog, ewma_elf).unwrap();
-        let pyth_prog_id = Address::from_str_const("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
-        let make_pyth = |fid: [u8; 32], price_e6: u64, conf_e6: u64, ts: i64, slot: u64| -> Vec<u8> {
-            let mut d = vec![0u8; 133];
-            d[0..8].copy_from_slice(&[34, 241, 35, 99, 157, 126, 244, 205]);
-            d[40] = 1;
-            d[41..73].copy_from_slice(&fid);
-            d[73..81].copy_from_slice(&(price_e6 as i64).to_le_bytes());
-            d[81..89].copy_from_slice(&conf_e6.to_le_bytes());
-            d[89..93].copy_from_slice(&(-6i32).to_le_bytes());
-            d[93..101].copy_from_slice(&ts.to_le_bytes());
-            d[125..133].copy_from_slice(&slot.to_le_bytes());
-            d
-        };
-        e.advance_slot(100);
-        let mut clk: Clock = e.svm.get_sysvar();
-        clk.unix_timestamp = 1_750_000_000;
-        e.svm.set_sysvar(&clk);
-        let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
-        let cfg = cfg_kp.pubkey();
-        let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
-        let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
-        send_ok(
-            &mut e.svm,
-            ix_create_market_with_reward(
-                e.prog_id, e.dex, m, e.mint, pda, e.payer.pubkey(),
-                1_500_000, 10, 50, pack_funding_cfg(0, 500, 50, 1000), 5000, 4500, 50, 25, 500,
-                10_000 * POS_SCALE, 1, e.admin.pubkey(),
-            ),
-            &e.payer, &[&e.payer],
-        );
-        e.markets.push(m);
-        let fid = [0xBBu8; 32];
-        let live = create_prog_acc(&mut e.svm, &pyth_prog_id, 133);
-        let put_feed = |svm: &mut LiteSVM, ts: i64, slot: u64| {
-            svm.set_account(live, Account {
-                lamports: 10_000_000, data: make_pyth(fid, 1_500_000, 1_000, ts, slot),
-                owner: pyth_prog_id, executable: false, rent_epoch: 0,
-            }).unwrap();
-        };
-        put_feed(&mut e.svm, clk.unix_timestamp, clk.slot);
-        // MODE_AFTER_HOURS, Pyth live feed, maxFeedAge = 60s.
-        let mut data = vec![0u8; 104];
-        data[1] = bump; data[2] = 0; data[3] = 1; data[4] = 1;
-        data[8..16].copy_from_slice(&60u64.to_le_bytes());
-        data[16..24].copy_from_slice(&500u64.to_le_bytes());
-        data[24..32].copy_from_slice(&500_000u64.to_le_bytes());
-        data[40..48].copy_from_slice(&1_000_000u64.to_le_bytes());
-        data[48..56].copy_from_slice(&2_000_000u64.to_le_bytes());
-        data[56..64].copy_from_slice(&60u64.to_le_bytes());
-        data[64..72].copy_from_slice(&500u64.to_le_bytes());
-        data[72..104].copy_from_slice(&fid);
-        send_ok(
-            &mut e.svm,
-            Instruction { program_id: ewo_prog, accounts: vec![
-                AccountMeta::new(cfg, true),
-                AccountMeta::new_readonly(pda, false),
-                AccountMeta::new_readonly(e.prog_id, false),
-                AccountMeta::new_readonly(m, false),
-                AccountMeta::new_readonly(live, false),
-            ], data },
-            &e.payer, &[&e.payer, &cfg_kp],
-        );
-        let crank = Instruction { program_id: ewo_prog, accounts: vec![
-            AccountMeta::new(cfg, false),
-            AccountMeta::new(m, false),
-            AccountMeta::new_readonly(live, false),
-            AccountMeta::new_readonly(pda, false),
-            AccountMeta::new_readonly(e.prog_id, false),
-        ], data: vec![1] };
+        let (mut e, m, _, crank) = after_hours_market(elf, ewma_elf);
         // Fresh feed on the (still empty) market: crank succeeds (one slot after market creation).
         e.advance_slot(2);
         send_ok(&mut e.svm, crank.clone(), &e.payer, &[&e.payer]);
@@ -14766,6 +14768,81 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn boring_76_after_hours_premium_and_empty_quote_guard() {
+        let (core, _, _, _, _, _, _, ewma, _) = load_elfs();
+        let (mut e, market, feed, crank) = after_hours_market(&core, &ewma);
+        let premium = |svm: &LiteSVM| read_u64(svm, &market, MKT_PREMIUM_EWMA);
+        let last = |svm: &LiteSVM| read_u64(svm, &market, MKT_LAST_ORACLE_SLOT);
+        let mark = |svm: &LiteSVM| read_u64(svm, &market, MKT_MARK_PRICE);
+        let birth = last(&e.svm);
+        assert_eq!(premium(&e.svm), PREM_ZERO);
+        e.advance_slot(1);
+        let mut clock: Clock = e.svm.get_sysvar();
+        clock.unix_timestamp += 61;
+        e.svm.set_sysvar(&clock);
+        send_err_custom(&mut e.svm, crank.clone(), &e.payer, &[&e.payer], 300, "expired empty-market quote");
+        assert_eq!(last(&e.svm), birth);
+
+        let publish = |svm: &mut LiteSVM, conf: u64| {
+            let clock: Clock = svm.get_sysvar();
+            let mut quote = svm.get_account(&feed).unwrap();
+            quote.data[81..89].copy_from_slice(&conf.to_le_bytes());
+            quote.data[93..101].copy_from_slice(&clock.unix_timestamp.to_le_bytes());
+            quote.data[125..133].copy_from_slice(&clock.slot.to_le_bytes());
+            svm.set_account(feed, quote).unwrap();
+        };
+        // 500 bps of 1,500,000 is 75,000. Exercise both sides of the inclusive limit.
+        publish(&mut e.svm, 75_001);
+        send_err_custom(&mut e.svm, crank.clone(), &e.payer, &[&e.payer], 300, "wide empty-market quote");
+        assert_eq!(last(&e.svm), birth);
+        publish(&mut e.svm, 75_000);
+        send_ok(&mut e.svm, crank.clone(), &e.payer, &[&e.payer]);
+
+        let long = e.create_trader(10 * POS_SCALE, 10 * POS_SCALE);
+        let short = e.create_trader(10 * POS_SCALE, 10 * POS_SCALE);
+        let fees = read_u64(&e.svm, &market, MKT_REWARD_ACCRUED);
+        e.trade_ext(market, &long, &short, 0, POS_SCALE, 1_425_000);
+        assert!(read_u64(&e.svm, &market, MKT_REWARD_ACCRUED) > fees);
+        assert_eq!(premium(&e.svm), PREM_ZERO - 12_500); // -5% sample at the 25% weight cap
+        clock.unix_timestamp += 61;
+        e.svm.set_sysvar(&clock);
+        for dt in [40, 40, 1000] {
+            let mag = PREM_ZERO - premium(&e.svm);
+            let before = mark(&e.svm);
+            let nudge = before * mag / POS_SCALE * dt / 500_000;
+            assert!(nudge > 0 && nudge <= before * 500 / 10_000);
+            e.advance_slot(dt);
+            send_ok(&mut e.svm, crank.clone(), &e.payer, &[&e.payer]);
+            assert_eq!(mark(&e.svm), before - nudge);
+            assert_eq!(last(&e.svm), e.slot);
+            assert_eq!(premium(&e.svm), PREM_ZERO - mag * (1000 - dt) / 1000);
+            send_err_custom(&mut e.svm, ix_start_wind_down(e.prog_id, market, e.payer.pubkey()), &e.payer, &[&e.payer],
+                105, "fresh market rejects wind-down");
+        }
+        assert_eq!(premium(&e.svm), PREM_ZERO);
+        e.advance_slot(40);
+        let last_drift = last(&e.svm);
+        send_err_custom(&mut e.svm, crank.clone(), &e.payer, &[&e.payer], 300, "exhausted premium");
+        assert_eq!(last(&e.svm), last_drift);
+
+        publish(&mut e.svm, 1_000);
+        send_ok(&mut e.svm, crank.clone(), &e.payer, &[&e.payer]);
+        e.trade_ext(market, &long, &short, 0, POS_SCALE, 1_530_000);
+        let before_close = premium(&e.svm);
+        assert!(before_close > PREM_ZERO);
+        e.trade_ext(market, &long, &short, 1, 2 * POS_SCALE, 1_425_000);
+        assert_eq!(premium(&e.svm), before_close);
+        e.advance_slot(1);
+        publish(&mut e.svm, 75_001);
+        let before_reject = last(&e.svm);
+        send_err_custom(&mut e.svm, crank.clone(), &e.payer, &[&e.payer], 300, "empty market with residual premium");
+        assert_eq!(last(&e.svm), before_reject);
+        publish(&mut e.svm, 1_000);
+        send_ok(&mut e.svm, crank, &e.payer, &[&e.payer]);
+        assert_eq!(premium(&e.svm), PREM_ZERO);
+    }
 
     fn load_elfs() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();

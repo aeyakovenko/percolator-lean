@@ -137,6 +137,7 @@ def handleCreateMarket (input : Ptr) : SolanaM Unit := do
   if ix.len >= 113 then
     Market.copy_rewardRecipient mData (ix.ptr + 81)
   Market.set_fundingCfg mData fundingCfg
+  Market.set_premiumEwma mData PREM_ZERO
   if ix.len >= 155 then
     Market.copy_insuranceAuth mData (ix.ptr + 123)
   if ix.len >= 187 then
@@ -165,6 +166,15 @@ def applySidePay (mData : Ptr) (winLong : Bool) (delta : UInt64) : SolanaM Unit 
     let _ ← Market.sub_kShort mData loss
   else
     let _ ← Market.sub_kLong mData loss
+
+/-- Historical per-update linear decay. A legacy zero word denotes a neutral premium. -/
+@[inline] def oraclePremium (empty : Bool) (cfg dt stored : UInt64) : UInt64 :=
+  let slots := (cfg >>> 48) &&& 0xFFFF
+  if empty then PREM_ZERO
+  else if slots == 0 || dt == 0 then stored
+  else if dt >= slots || stored == 0 then PREM_ZERO
+  else if stored >= PREM_ZERO then PREM_ZERO + (stored - PREM_ZERO) * (slots - dt) / slots
+  else PREM_ZERO - (PREM_ZERO - stored) * (slots - dt) / slots
 
 /-- Apply a price and funding update from the market oracle (op 4). -/
 def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
@@ -242,6 +252,9 @@ def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
   if netDelta > 0 then
     applySidePay mData netLong netDelta
 
+  let cfg ← Market.get_fundingCfg mData
+  let premium ← Market.get_premiumEwma mData
+  Market.set_premiumEwma mData (oraclePremium isEmpty cfg (curSlot - lastSlot) premium)
   Market.set_markPrice mData newPrice
   Market.set_lastOracleSlot mData curSlot
 

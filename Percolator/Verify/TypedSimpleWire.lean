@@ -478,7 +478,8 @@ private theorem sidePay_writes {m delta : UInt64} {side : Bool} {s t : SvmState}
 private theorem keep_of_oracle_rules {pre post : Market} {s : SvmState} {ix : LeanSVM.ByteSlice}
     (rules : TypedCoreExactRules.OracleRules s ix pre post) : MktKeep post pre := by
   have eq := rules.2.2.2.2.2.2.2.2.2
-  exact (congrArg (MktKeep post) eq).mp ⟨rfl, rfl, rfl, id⟩
+  have framed := congrArg (fun m => { m with premiumEwma := pre.premiumEwma }) eq
+  exact (congrArg (MktKeep post) framed).mp ⟨rfl, rfl, rfl, id⟩
 
 private theorem oracleKeepsMarket (b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p)
     (hv : SpanValid b.mktData Market.size) (run : handleUpdateOracle ACC_MEM_LO b.tx.sPre = .ok () t) :
@@ -834,6 +835,7 @@ private theorem marketAuthorities {m p len cfg : UInt64} {s t : SvmState}
     (run : (do
       if len >= 113 then Market.copy_rewardRecipient m (p + 81)
       Market.set_fundingCfg m cfg
+      Market.set_premiumEwma m PREM_ZERO
       if len >= 155 then Market.copy_insuranceAuth m (p + 123)
       if len >= 187 then Market.copy_bufferAuth m (p + 155)) s = .ok () t) :
     MemStackOr s t (inSpan m Market.size) := by

@@ -292,6 +292,15 @@ def LiveCrankPrice (d m mark last now move maxStep rawP : UInt64)
     (ready.readU64 (d + EwoOff.decaySlots)) (ready.readU64 (d + EwoOff.markHorizonSlots))
     ready = .ok next after
 
+private theorem emptyQuote {d m mark last move now step raw next : UInt64} {empty conf : Bool} {s t : SvmState}
+    (h : crankCandidate d m mark last move now step raw empty conf s = .ok next t) :
+    empty = true → 0 < raw ∧ conf = true := by
+  rintro rfl
+  by_cases good : 0 < raw ∧ conf = true
+  · exact good
+  · rw [empty_crank_candidate_rejects good] at h
+    contradiction
+
 /-- The compiled crank passes the computed step to the Core CPI builder and persists that
     price. The fallback reads the two time parameters from the config at the fallback. -/
 theorem ewmaOracle_crank_binds_horizon_and_cpi_price
@@ -325,6 +334,7 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
             let maxC ← mulDiv64 rawP (boundState.readU64 (d + EwoOff.maxConfBps)) BPS_DEN
             return decide (rawC ≤ maxC)
           else pure false : SolanaM Bool) feedState = .ok confOk ready ∧
+          (empty = true → 0 < rawP ∧ confOk = true) ∧
           LiveCrankPrice d m mark last now move maxStep rawP empty confOk ready next) := by
   unfold EwmaOracle.handleCrank at h
   obtain ⟨⟨n, cfg, ix, progId⟩, hparse, h⟩ := step_parseIxOnly h
@@ -349,7 +359,6 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     svm_symexec h
     obtain ⟨⟨rawP, rawC⟩, feedState, hf, h⟩ := step_bind h
     dsimp only at h
-    obtain ⟨hDead, h⟩ := step_require h
     rw [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
     obtain ⟨confOk, ready, hConf, h⟩ := step_bind h
     obtain ⟨next, after, candidate, tail⟩ := step_bind (m := crankCandidate _ _ _ _ _ _ _ _ _ _)
@@ -365,7 +374,8 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
       obtain ⟨_, firstStore, invoke, _, lastStore, price, slot⟩ := run
       exact ⟨_, firstStore, lastStore, t, invoke, price, slot, Or.inl rfl⟩
     · rw [ite_eq_right hs]
-      refine ⟨rawP, rawC, feedState, ready, confOk, hf, hDead, hConf, ?_⟩
+      have guard := emptyQuote candidate
+      refine ⟨rawP, rawC, feedState, ready, confOk, hf, by grind, hConf, guard, ?_⟩
       unfold crankCandidate at candidate
       unfold LiveCrankPrice
       svm_peel_branches candidate

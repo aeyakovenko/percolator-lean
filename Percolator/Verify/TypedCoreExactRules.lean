@@ -224,10 +224,12 @@ private theorem createMarket_tail {mData ixPtr ixLen fundingCfg : UInt64} {sA s'
     (hv : SpanValid mData Market.size) (h : (do
       if ixLen >= 113 then Market.copy_rewardRecipient mData (ixPtr + 81)
       Market.set_fundingCfg mData fundingCfg
+      Market.set_premiumEwma mData PREM_ZERO
       if ixLen >= 155 then Market.copy_insuranceAuth mData (ixPtr + 123)
       if ixLen >= 187 then Market.copy_bufferAuth mData (ixPtr + 155)) sA = .ok () s') :
     ∃ v1 v3 v4, Market.read s' mData = { Market.read sA mData with
-          rewardRecipient := v1, fundingCfg := fundingCfg, insuranceAuth := v3, bufferAuth := v4 } := by
+          rewardRecipient := v1, fundingCfg := fundingCfg, premiumEwma := PREM_ZERO,
+          insuranceAuth := v3, bufferAuth := v4 } := by
   svm_symexec +split h
   all_goals exact ⟨readPubkey s' (mData + Market.rewardRecipientOff), readPubkey s' (mData + Market.insuranceAuthOff),
     readPubkey s' (mData + Market.bufferAuthOff), by svm_field_eq⟩
@@ -283,7 +285,7 @@ def BirthRules (s : SvmState) (ix : LeanSVM.ByteSlice) (m : Market) : Prop := m.
   0 < m.maxOi.toNat ∧ m.maxOi.toNat ≤ MAX_OI.toNat ∧ m.magic = MAGIC_MARKET ∧ m.status = STATUS_ACTIVE ∧
   m.adlLong = ADL_ONE ∧ m.adlShort = ADL_ONE ∧ m.kLong = K_ZERO ∧ m.kShort = K_ZERO ∧
   m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧
-  m.totalPosPnl = 0 ∧ m.insurance = 0 ∧ m.insFronted = 0 ∧ m.buffer = 0
+  m.totalPosPnl = 0 ∧ m.insurance = 0 ∧ m.insFronted = 0 ∧ m.buffer = 0 ∧ m.premiumEwma = PREM_ZERO
 /-- **F-09 (birth rules).** A successful compiled `handleCreateMarket` writes a market whose every
 risk parameter equals its instruction bytes and satisfies every birth check, starting at
 `ADL_ONE`/`STATUS_ACTIVE` with zero OI, raw basis, PnL, insurance, fronted and buffer. -/
@@ -352,28 +354,34 @@ private theorem orc_unpack_pure (input : Ptr) : PureM (Lifecycle.UpdateOracleAcc
   unfold Lifecycle.UpdateOracleAccs.unpack
   exact PureM.bind (PeelFrameAuto.instUnpack2 input _).pureM fun _ => PureM.pure _
 private def orcPrice (mData : Ptr) (newPrice oldPrice diff : UInt64) (fundSign : UInt8)
-    (fundE6 curSlot : UInt64) : SolanaM Unit := do
+    (fundE6 curSlot dt : UInt64) (empty : Bool) : SolanaM Unit := do
   let (netLong, netDelta) : Bool × UInt64 := oracleNet newPrice oldPrice diff fundSign fundE6
   if netDelta > 0 then
     applySidePay mData netLong netDelta
+  let cfg ← Market.get_fundingCfg mData
+  let prem ← Market.get_premiumEwma mData
+  Market.set_premiumEwma mData (oraclePremium empty cfg dt prem)
   Market.set_markPrice mData newPrice
   Market.set_lastOracleSlot mData curSlot
 private def orcJoin (mData : Ptr) (newPrice oldPrice diff : UInt64) (fundSign : UInt8)
-    (fundE6 oiL oiS curSlot : UInt64) : SolanaM Unit := do
+    (fundE6 oiL oiS curSlot dt : UInt64) (empty : Bool) : SolanaM Unit := do
   let maxOiCur := if oiL > oiS then oiL else oiS
   if maxOiCur > 0 then
     let curNot ← mulDiv64Ceil maxOiCur newPrice POS_SCALE
     SolanaM.require (decide (curNot ≤ MAX_MKT_NOTIONAL)) PErr.oiLimitExceeded
-  orcPrice mData newPrice oldPrice diff fundSign fundE6 curSlot
-private def OraclePriceUpdate (pre post : Market) (newPrice slot : UInt64) (net : Bool × UInt64) : Prop :=
-  ∃ kL kS, post = { pre with kLong := kL, kShort := kS, markPrice := newPrice, lastOracleSlot := slot } ∧
+  orcPrice mData newPrice oldPrice diff fundSign fundE6 curSlot dt empty
+private def OraclePriceUpdate (pre post : Market) (newPrice slot dt : UInt64)
+    (empty : Bool) (net : Bool × UInt64) : Prop :=
+  ∃ kL kS, post = { pre with
+      kLong := kL, kShort := kS, markPrice := newPrice, lastOracleSlot := slot
+      premiumEwma := oraclePremium empty pre.fundingCfg dt pre.premiumEwma } ∧
     KUpdate pre net.1 net.2 kL kS
 
-private theorem ca_price (mData newPrice oldPrice diff : UInt64) (fundSign : UInt8) (fundE6 curSlot : UInt64)
-    (s s' : SvmState) (hv : SpanValid mData Market.size) (hLo : 40 ≤ s.stackSp.toNat)
+private theorem ca_price (mData newPrice oldPrice diff : UInt64) (fundSign : UInt8) (fundE6 curSlot dt : UInt64)
+    (empty : Bool) (s s' : SvmState) (hv : SpanValid mData Market.size) (hLo : 40 ≤ s.stackSp.toNat)
     (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : orcPrice mData newPrice oldPrice diff fundSign fundE6 curSlot s = .ok () s') :
-    OraclePriceUpdate (Market.read s mData) (Market.read s' mData) newPrice curSlot
+    (h : orcPrice mData newPrice oldPrice diff fundSign fundE6 curSlot dt empty s = .ok () s') :
+    OraclePriceUpdate (Market.read s mData) (Market.read s' mData) newPrice curSlot dt empty
       (oracleNet newPrice oldPrice diff fundSign fundE6) := by
   unfold OraclePriceUpdate
   unfold orcPrice at h
@@ -381,7 +389,11 @@ private theorem ca_price (mData newPrice oldPrice diff : UInt64) (fundSign : UIn
   obtain ⟨netLong, netDelta⟩ := net
   obtain ⟨s1, hSide, h⟩ := KernelSpecs.do_if_jp_ok h
   svm_symexec h
-  have hS : Market.read s' mData = { Market.read s1 mData with markPrice := newPrice, lastOracleSlot := curSlot } := by
+  let mid := Market.read s1 mData
+  have hS : Market.read s' mData = { mid with
+      markPrice := newPrice, lastOracleSlot := curSlot
+      premiumEwma := oraclePremium empty mid.fundingCfg dt mid.premiumEwma } := by
+    dsimp only [mid]
     svm_struct_update
   split at hSide
   · rename_i hn
@@ -392,23 +404,27 @@ private theorem ca_price (mData newPrice oldPrice diff : UInt64) (fundSign : UIn
         first
         | exact applySidePay_short_exact mData netDelta s s1 hv (by omega) hHi hZ hSide
         | exact applySidePay_long_exact mData netDelta s s1 hv (by omega) hHi hZ hSide
-      refine ⟨_, _, by rw [hS, ← hFrame], fun hz => absurd hz hZ, by simp_all, by simp_all⟩
+      refine ⟨(Market.read s1 mData).kLong, (Market.read s1 mData).kShort, ?_,
+        fun hz => absurd hz hZ, by simp_all, by simp_all⟩
+      rw [hS]
+      dsimp only [mid]
+      rw [← hFrame]
   · obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp hSide
     have hz := Percolator.Core.Kernels.Specs.u64_eq_zero_of_not_pos ‹_›
     exact ⟨_, _, hS, fun _ => ⟨rfl, rfl⟩, fun h0 => absurd hz h0, fun h0 => absurd hz h0⟩
-private theorem ca_join (mData newPrice oldPrice diff : UInt64) (fundSign : UInt8) (fundE6 oiL oiS curSlot : UInt64)
-    (s s' : SvmState) (hv : SpanValid mData Market.size) (hLo : 48 ≤ s.stackSp.toNat)
+private theorem ca_join (mData newPrice oldPrice diff : UInt64) (fundSign : UInt8) (fundE6 oiL oiS curSlot dt : UInt64)
+    (empty : Bool) (s s' : SvmState) (hv : SpanValid mData Market.size) (hLo : 48 ≤ s.stackSp.toNat)
     (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : orcJoin mData newPrice oldPrice diff fundSign fundE6 oiL oiS curSlot s = .ok () s') :
-    OraclePriceUpdate (Market.read s mData) (Market.read s' mData) newPrice curSlot
+    (h : orcJoin mData newPrice oldPrice diff fundSign fundE6 oiL oiS curSlot dt empty s = .ok () s') :
+    OraclePriceUpdate (Market.read s mData) (Market.read s' mData) newPrice curSlot dt empty
       (oracleNet newPrice oldPrice diff fundSign fundE6) := by
   unfold orcJoin at h
   svm_symexec +split h
   · have hR : Market.read s₁ mData = Market.read s mData := by svm_frame_close
     unfold MathSpecs.StackStep at hstack
     rw [← hR]
-    exact ca_price _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
-  · exact ca_price _ _ _ _ _ _ _ _ _ hv (by omega) hHi h
+    exact ca_price _ _ _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
+  · exact ca_price _ _ _ _ _ _ _ _ _ _ _ hv (by omega) hHi h
 /-- Every funding / snap / `k`-direction fact of a successful oracle step (`Op 4`), in terms of the
 pre-state market `pre`, the post-state market `post` and the instruction bytes. -/
 def OracleRules (s : SvmState) (ix : LeanSVM.ByteSlice) (pre post : Market) : Prop :=
@@ -418,6 +434,9 @@ def OracleRules (s : SvmState) (ix : LeanSVM.ByteSlice) (pre post : Market) : Pr
   let diff := if price ≥ pre.markPrice then price - pre.markPrice else pre.markPrice - price
   let empty := pre.oiLong = 0 ∧ pre.oiShort = 0 ∧ pre.rawBasisLong = 0 ∧ pre.rawBasisShort = 0
   let net := oracleNet price pre.markPrice diff sign funding
+  let premium := oraclePremium
+    (pre.oiLong == 0 && pre.oiShort == 0 && pre.rawBasisLong == 0 && pre.rawBasisShort == 0)
+    pre.fundingCfg (s.slot - pre.lastOracleSlot) pre.premiumEwma
   pre.lastOracleSlot < s.slot ∧ 0 < price.toNat ∧ price ≤ MAX_PRICE ∧
     post.markPrice = price ∧ post.lastOracleSlot = s.slot ∧
     (empty → sign = 0 ∧ funding = 0) ∧ (pre.fundingCfg = 0 → sign = 0 ∧ funding = 0) ∧
@@ -426,7 +445,8 @@ def OracleRules (s : SvmState) (ix : LeanSVM.ByteSlice) (pre post : Market) : Pr
         else pre.maxMoveBps).toNat / BPS_DEN.toNat ∧ (pre.fundingCfg ≠ 0 → sign ≤ 1)) ∧
     KUpdate pre net.1 net.2 post.kLong post.kShort ∧
     { post with
-      kLong := pre.kLong, kShort := pre.kShort, markPrice := pre.markPrice, lastOracleSlot := pre.lastOracleSlot } = pre
+      kLong := pre.kLong, kShort := pre.kShort, markPrice := pre.markPrice, lastOracleSlot := pre.lastOracleSlot } =
+        { pre with premiumEwma := premium }
 /-- **F-09 (oracle funding & snap).** A successful compiled `handleUpdateOracle` caps price move plus
 funding by the clamp, forces zero funding when funding is disabled or the market is empty, snaps the
 mark to `newPrice`, and moves `kLong`/`kShort` exactly as the single combined `applySidePay` does. -/
@@ -449,16 +469,14 @@ theorem handleUpdateOracle_funding_and_snap (input : Ptr) (s s' : SvmState)
   have e10 : s₁.readU64 (ix.ptr + 10) = s.readU64 (ix.ptr + 10) := by svm_frame_close
   dsimp only [OracleRules]
   rw [← hR, ← e1, ← e9, ← e10]
-  split at h
-  · rename_i hE
-    obtain ⟨hz, h⟩ := bind_require_ok h
+  rcases (DoStep.do_ite_ok_iff ..).mp h with ⟨hE, h⟩ | ⟨hE, h⟩
+  · obtain ⟨hz, h⟩ := bind_require_ok h
     simp only [Bool.and_eq_true, beq_iff_eq] at hz hE
-    obtain ⟨kL, kS, hP, hK⟩ := ca_join _ _ _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
+    obtain ⟨kL, kS, hP, hK⟩ := ca_join _ _ _ _ _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
     rw [hP]
     exact ⟨hreq_2, UInt64.lt_iff_toNat_lt.mp hreq_3.1, hreq_3.2, rfl, rfl, fun _ => hz, fun _ => hz,
       fun hn => absurd ⟨hE.1.1.1, hE.1.1.2, hE.1.2, hE.2⟩ hn, hK, rfl⟩
-  · rename_i hE
-    -- Every funding branch resumes at the notional check on max(oiLong, oiShort).
+  · -- Every funding branch resumes at the notional check on max(oiLong, oiShort).
     generalize joinEq : (if (if (_ : UInt64) > _ then _ else _) > (0 : UInt64) then _ else _ : SolanaM Unit) = tail at h
     simp only [Bool.and_eq_true, beq_iff_eq, and_assoc] at hE
     have capBound (a b : UInt64) : (if a < b then a else b) ≤ b := by
@@ -474,7 +492,7 @@ theorem handleUpdateOracle_funding_and_snap (input : Ptr) (s s' : SvmState)
       unfold MathSpecs.StackStep at hstack
       have hF := congrArg Market.fundingCfg (ca_keep hv hHi1 hF₁)
       rw [← joinEq] at h
-      obtain ⟨kL, kS, hP, hK⟩ := ca_join _ _ _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
+      obtain ⟨kL, kS, hP, hK⟩ := ca_join _ _ _ _ _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
       rw [ca_keep hv hHi1 hframe] at hP hK
       rw [hP]
       have hd := UInt64.le_iff_toNat_le.mp hreq
@@ -487,7 +505,7 @@ theorem handleUpdateOracle_funding_and_snap (input : Ptr) (s s' : SvmState)
       rw [show s₁.readU64 (mkt.dataPtr + Market.maxMoveBpsOff) = pre.maxMoveBps from rfl] at hmulDiv_2
       simp only [beq_iff_eq] at hmulDiv_2 ⊢
       refine ⟨hreq_2, UInt64.lt_iff_toNat_lt.mp hreq_3.1, hreq_3.2, trivial, trivial, fun hz => (hE hz).elim,
-        ?_, fun _ => ⟨?_, ?_⟩, hK, trivial⟩
+        ?_, fun _ => ⟨?_, ?_⟩, hK, rfl⟩
       all_goals first
         | exact fun _ => hreq_1
         | exact fun h0 => absurd (hF.trans h0) hc

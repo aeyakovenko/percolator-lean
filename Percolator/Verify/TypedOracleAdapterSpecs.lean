@@ -27,7 +27,8 @@ private abbrev MktPost (pre post : Market) (np cs : UInt64) : Prop :=
     post.rewardRecipient = pre.rewardRecipient
 private theorem post_of_frame {m a np cs : UInt64} {s u t s' : SvmState}
     (h8 : s' = u.writeU64 (m + Market.lastOracleSlotOff) cs) (h7 : u = t.writeU64 (m + Market.markPriceOff) np)
-    (f : SymFrame (fun x => ((WSpan a 40 x ∨ WSpan (m + Market.kLongOff) 8 x ∨ WSpan (m + Market.kShortOff) 8 x) ∨
+    (f : SymFrame (fun x => (((WSpan a 40 x ∨ WSpan (m + Market.kLongOff) 8 x ∨ WSpan (m + Market.kShortOff) 8 x) ∨
+      WSpan (m + Market.premiumEwmaOff) 8 x) ∨
       WSpan (m + Market.markPriceOff) 8 x) ∨ WSpan (m + Market.lastOracleSlotOff) 8 x) s s')
     (hv : SpanValid m Market.size) (ha : a.toNat + 40 ≤ STACK_MEM_HI.toNat)
     (hs : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) : MktPost (Market.read s m) (Market.read s' m) np cs := by
@@ -79,7 +80,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     svm_symexec +split h' using [pay_rule]
     all_goals first
       | exact post_of_frame ‹_› ‹_› hframe hv ha hHi
-      | exact post_of_frame ‹_› ‹_› (hframe.weaken fun _ => Or.imp_left (Or.imp_left Or.inl)) hv ha hHi
+      | exact post_of_frame ‹_› ‹_› (hframe.weaken fun _ => Or.imp_left (Or.imp_left (Or.imp_left Or.inl))) hv ha hHi
   dsimp only
   refine ⟨s₂.readU64 (ix.ptr + 1), _, g.2.1.trans hsl, hgt, g.1, hreq_2.1, hreq_2.2, ?_, rfl, ?_, g.2.2⟩
   · split

@@ -71,7 +71,7 @@ def crankCandidate (d mData curMark lastSlot rawMaxMove curSlot maxAllowed rawP 
     (isEmpty liveConfOk : Bool) : SolanaM UInt64 :=
   if rawP > 0 && liveConfOk then
     pure (computeSettleStepU64 curMark (if rawP < BPS_DEN then BPS_DEN else rawP) maxAllowed isEmpty)
-  else if isEmpty then pure curMark
+  else if isEmpty then SolanaM.fail OErr.feedStale
   else do
     let prem ← loadU64 mData MktOff.premiumEwma
     if prem == 0 || prem == PREM_ZERO then pure curMark
@@ -79,6 +79,13 @@ def crankCandidate (d mData curMark lastSlot rawMaxMove curSlot maxAllowed rawP 
       let decay ← loadU64 d EwoOff.decaySlots
       let horizon ← loadU64 d EwoOff.markHorizonSlots
       ewmaAfterHoursPrice curMark lastSlot curSlot rawMaxMove maxAllowed prem decay horizon
+
+/-- An empty live market rejects a missing or wide quote before the Core CPI. -/
+theorem empty_crank_candidate_rejects {d m mark last move now step raw : UInt64} {conf : Bool}
+    (bad : ¬ (0 < raw ∧ conf = true)) (s : SvmState) :
+    crankCandidate d m mark last move now step raw true conf s = .err OErr.feedStale s := by
+  simp only [crankCandidate, Bool.and_eq_true, decide_eq_true_eq, bad, ↓reduceIte]
+  rfl
 
 /-- The live-feed arm of `handleCrank` up to the price passed to the CPI. -/
 private def livePrice (d mData curMark lastSlot rawMaxMove curSlot maxAllowed maxConfBps rawP rawC : UInt64)
@@ -177,7 +184,7 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     exact ⟨sC, _, _, _, _, sClk, sMd, sMd, hClk, hMd, quot, settleStep .., hC, storesT hD h,
       Or.inl ⟨by simpa using hc, rfl, rfl⟩⟩
   · obtain ⟨⟨rawP, rawC⟩, sF, hF, h⟩ := step_bind h
-    svm_symexec h 1
+    dsimp only at h
     obtain ⟨nm, sB, hL, h⟩ := step_bind
       (m := livePrice _ _ _ _ _ _ _ _ _ _ _) (f := fun nextMark => do
         cpiUpdateOracle _ _ _ _ nextMark _
@@ -194,6 +201,7 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     simp only [bind_assoc, ite_bind_solana, pure_bind] at hL
     simp only [← md.eq_1] at hL
     svm_symexec +split hL using [md_step]
+    all_goals try contradiction
     all_goals subst hret
     all_goals first
       | exact settleStep ..
