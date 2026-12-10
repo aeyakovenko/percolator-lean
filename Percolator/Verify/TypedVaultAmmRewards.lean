@@ -87,7 +87,6 @@ theorem compiled_pv_requestWithdraw_locks_timer_and_cap {input : Ptr} {s s' : Sv
   refine ⟨n, vault, ix, progId, receipt, owner, vaultPfl, percProg, mCtx, sC, pre, navOut, totCap, navDep, hparse,
     hcursor, hcursor_1, hcursor_2, hcursor_3, hreq_6, UInt64.lt_iff_toNat_lt.mp hreq_17.1.1.1,
     hreq_17.1.1.2, hreq_18, hClk, hCtx, hNav, fun hvR hvV => ?_⟩
-  have hMS : MemStackOr s sC (fun _ => False) := fun x hx => hFr x (fun hin => hx (Or.inl hin))
   rw [show sC.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) =
       s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) by svm_frame_close] at hadd h
   generalize dataPtr receipt = rData at *
@@ -133,7 +132,6 @@ theorem compiled_pv_applyDeposit_effects {rData vData : Ptr} {existing : Bool} {
     have eSh : s'.readU64 (rData + PvRecOff.shares) = shares := by svm_frame_close
     have eMin : s'.readU64 (rData + PvRecOff.minShares) =
         (if s.readU64 (rData + PvRecOff.shares) == 0 then shares else min floor shares) := by
-      dsimp only [shares, floor, UInt64.min_def]
       svm_frame_close
     refine ⟨eSh ▸ MathAuto.toNat_add_eq hadd, by svm_frame_close, by svm_frame_close,
       by svm_frame_close, eMin, ?_, by svm_frame_close⟩
@@ -169,15 +167,13 @@ theorem compiled_pv_deposit_updates_minShares_and_startSlot {input : Ptr} {s s' 
         simpa only [pvInitDepositReceipt, bind_assoc] using init
     | svm_symexec h
   all_goals
-    obtain ⟨minOut, hOpt, h⟩ := (do_bind_pure_ok_iff (m := OracleAmmMatcher.ammOptIxU64 _ _ _) (by
-      unfold OracleAmmMatcher.ammOptIxU64
-      exact SvmPeel.PureOp.pureM) ..).mp h
+    obtain ⟨minOut, hOpt, h⟩ := (do_bind_pure_ok_iff (by
+      simp only [OracleAmmMatcher.ammOptIxU64, SvmPeel.PureOp.pureM]) ..).mp h
     obtain ⟨curSlot, sC, hClk, h⟩ := step_bind h
     refine ⟨n, vault, ix, progId, receipt, depositor, minOut, curSlot, _, sC, hparse, hcursor, hcursor_1,
       ?_, ?_, hOpt, hClk, fun _ => ?_⟩
     · first | exact fun _ => rfl | exact fun hne => absurd fresh hne
     · first | exact fun _ => initialized | exact fun hz => absurd (beq_iff_eq.mpr hz) existing
-    svm_symexec h
     obtain ⟨mCtx, pre, hCtx, h⟩ := navCtx_bind (n := n - 10) (perc := percProg) h
     obtain ⟨⟨totCap, navDep⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
     svm_symexec h
@@ -198,10 +194,7 @@ theorem compiled_pv_exitCap_gate_and_cap {rData : Ptr} {burnSh livePayout curSlo
   PvRecOff.pendingWithdrawShares)).toNat := by
   unfold pvExitCapLimit at h
   svm_peel_branches h using hroom
-  refine ⟨hmulDiv_1, hreq_1, hreq_2, ?_⟩
-  rw [hret]
-  split
-  all_goals svm_u64_arith
+  svm_u64_arith
 theorem compiled_pv_applyWithdraw_shrinks_minShares {receipt owner : AccountView} {remSh burnSh : UInt64} {s s' :
   SvmState} (hr : SpanValid (dataPtr receipt) PvRecOff.size) (hroom : MathSpecs.StackRoom s 8) (hrem : remSh ≠ 0) (h :
   pvApplyWithdrawReceipt receipt owner remSh burnSh s = .ok () s') : s'.readU64 (dataPtr receipt + PvRecOff.shares) =
@@ -209,12 +202,10 @@ theorem compiled_pv_applyWithdraw_shrinks_minShares {receipt owner : AccountView
   remSh then s.readU64 (dataPtr receipt + PvRecOff.minShares) else remSh) ∧ s'.readU64 (dataPtr receipt +
   PvRecOff.minShares) ≤ remSh := by
   unfold pvApplyWithdrawReceipt at h
-  have hrb : (remSh == 0) = false := by simp [hrem]
   svm_symexec +split h using [pvCommitExitQueue]
   all_goals
     let floor := s.readU64 (dataPtr receipt + PvRecOff.minShares)
     have eq : s'.readU64 (dataPtr receipt + PvRecOff.minShares) = min floor remSh := by
-      dsimp only [floor, UInt64.min_def]
       svm_frame_close
     exact ⟨by svm_frame_close, eq, eq ▸ Std.min_le_right⟩
 /-- Effects of the queued-withdrawal payout gate (`delay = 0` pays live vs `delay > 0` cap). -/
@@ -293,7 +284,6 @@ theorem compiled_pvCheckTakeoverFee_spec {feeTok : AccountView} {victimData : Pt
   letI := legPure victimData mid 0
   svm_symexec h
   obtain ⟨_, _, covered, h⟩ := step_bind h
-  unfold pvTakeoverFeeCovers at covered
   obtain ⟨need, u, cost, guard⟩ := step_bind covered
   obtain ⟨rfl, _⟩ := (pure_ok_iff ..).mp h
   exact ⟨rfl, hreq.1, _, need, u, hpvLegRawByMid, hreq.2, cost, of_decide_eq_true ((require_ok_iff ..).mp guard).1⟩
@@ -362,7 +352,6 @@ theorem compiled_amm_reward_counters_spoof_proof_and_capped {d : Ptr} {authMag f
   unfold updateAmmRewardCounters at h
   svm_symexec +split h
   all_goals refine ⟨fun hcond => ?_, fun hold => ?_, fun hpos hlt => ?_, fun hpos hz => ?_⟩
-  all_goals (try subst hpost)
   all_goals first
     | exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
     | (exfalso
@@ -371,7 +360,6 @@ theorem compiled_amm_reward_counters_spoof_proof_and_capped {d : Ptr} {authMag f
        · apply h1
          first | assumption | exact Eq.symm (by svm_frame_close : s.readU64 (d + AmmOff.exitRequestSlot) =
              s₁.readU64 (d + AmmOff.exitRequestSlot)) ▸ ‹_›)
-    | exact ⟨hold, UInt64.le_refl _⟩
     | (have e : s'.readU64 (d + AmmOff.minEquity) = s.readU64 (d + AmmOff.minEquity) := by svm_frame_close
        rw [e]
        exact ⟨hold, UInt64.le_refl _⟩)

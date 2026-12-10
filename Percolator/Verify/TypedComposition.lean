@@ -98,11 +98,10 @@ theorem programAgaveTrace_vault_never_insolvent (w : TypedWorld) {c0 cN : Accoun
     {tr : w.AgaveTrace c0 cN} (scope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
     w.Inv cN ∧ w.Frozen c0 cN ∧
     w.liabilities cN = w.vaultBal cN ∧ w.vaultBal cN ≤ w.splBal cN ∧
-    w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 := by
-  obtain ⟨_, htr⟩ := TypedChainTrace.of_programAgaveTrace scope
-  have h1 := typedChainTrace_preserves_globalInv w htr h0
-  have h2 := vault_never_insolvent w htr h0
-  exact ⟨h1.1, h1.2.2, h2.1, h2.2.1, h2.2.2⟩
+    w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 :=
+  (TypedChainTrace.of_programAgaveTrace scope).elim fun _ htr =>
+    have h1 := typedChainTrace_preserves_globalInv w htr h0
+    ⟨h1.1, h1.2.2, vault_never_insolvent w htr h0⟩
 
 #print axioms waveHandlers
 #print axioms programAgaveTrace_preserves_globalInv

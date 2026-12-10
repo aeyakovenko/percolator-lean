@@ -87,7 +87,6 @@ theorem closeSide_effect (long : Bool) {m raw : Ptr} {w : Bool} {s t : SvmState}
     all_goals
       refine ⟨oiValue hderiveAdlU64, _, by assumption, ?_, ?_, hstack.mono (by omega)⟩
       · dsimp only [oiValue]
-        have adlRead := hderiveAdlU64_2 m vm
         try clear hreq
         try have mulRead := same (SymExec.SymFrame.of_mulDiv64 (by omega) hmulDiv) hi
         simp only [*, Market.set_adlShort_read m _ vm rfl, Market.set_rawBasisShort_read m _ vm rfl,

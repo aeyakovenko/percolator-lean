@@ -42,8 +42,6 @@ theorem TypedChainFullInvAt.portfolio_le_vault {p v d key : Pubkey} {db : Accoun
   have hB := h.2.portfolio_le_totalCapital live
   obtain ⟨dex, vault, hD, _, _, hBk, hV, _, _, _, _, hBacked, _, _⟩ := h.1
   simp only [DexBucketsConserved, Chain.acctOrEmpty, hD, hV] at hBk hB ⊢
-  change portfolioCredit a ≤ (dexOf dex).totalCapital.toNat at hB
-  change portfolioCredit a ≤ vault.splAmount.toNat
   omega
 theorem TypedChainBucketSumsConserved.of_empty {p d : Pubkey} {db : AccountDb}
     (hP : ∀ k a, ¬ PortfolioAt p d db k a) (hM : ∀ k a, ¬ MarketAt p d db k a)
@@ -54,7 +52,6 @@ theorem TypedChainBucketSumsConserved.of_empty {p d : Pubkey} {db : AccountDb}
 theorem TypedChainFullInvAt.of_accts_eq {p v d : Pubkey} {db post : AccountDb}
     (h : TypedChainFullInvAt p v db d) (hAccts : post.accts = db.accts) : TypedChainFullInvAt p v post d := by
   cases db
-  cases post
   cases hAccts
   exact h
 private theorem accountCreditAt_external {w : TypedWorld} {ext key : Pubkey} {db post : AccountDb}

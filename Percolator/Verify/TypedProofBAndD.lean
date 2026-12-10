@@ -84,10 +84,8 @@ private theorem foldApply_isolates {d e : AccDb} {ops : List M2Op} (h : foldAppl
   | nil => exact Option.some.inj h ▸ ⟨rfl, rfl, rfl, hS⟩
   | cons op _ ih =>
     unfold foldApply at h
-    split at h
-    · cases h
-    · cases op
-      all_goals grind [apply, touchM2, AccDb.solvent, MktBooks.isolated]
+    cases op
+    all_goals grind [apply, touchM2, AccDb.solvent, MktBooks.isolated]
 def wM1 : MktBooks :=
   { insurance := 5000, realizedPool := 100, buffer := 50, reward := 0, insFronted := 0, phase := .live }
 def wM2 : MktBooks :=

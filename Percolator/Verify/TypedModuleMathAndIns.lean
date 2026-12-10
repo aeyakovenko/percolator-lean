@@ -51,9 +51,8 @@ theorem first_ins_deposit_locks_donation (donation amount : Nat) (h : DEAD_INS_S
     let S := donation + amount
     let mint := insDepositMintNat 0 donation amount
     0 < mint ∧ DEAD_INS_SHARES.toNat ≤ S - mint ∧ redemptionOf mint S S = mint := by
-  have lock := first_deposit_dead_shares_lock donation amount DEAD_INS_SHARES.toNat h
   change 0 < amount - DEAD_INS_SHARES.toNat ∧ _ ≤ donation + amount - (amount - DEAD_INS_SHARES.toNat) ∧ _
-  exact ⟨Nat.sub_pos_of_lt h, by omega, lock.1⟩
+  exact ⟨Nat.sub_pos_of_lt h, by omega, (first_deposit_dead_shares_lock donation amount DEAD_INS_SHARES.toNat h).1⟩
 theorem insurance_burn_preserves_backing (cash fronted total burn : Nat) (ht : 0 < total) (hb : burn ≤ total) :
     let payout := redemptionOf burn total cash
     payout ≤ cash ∧ cash * (total - burn) ≤ (cash - payout) * total ∧ (cash + fronted) * (total - burn) ≤
@@ -377,7 +376,6 @@ theorem insModule_init_pins_authorities {input : Ptr} {s s' : SvmState} {pool pa
       poolKind := if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0, cooldownSlots := s.readU64 (ix.ptr + 2),
       withdrawDelaySlots := if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0,
       marketId := s.readU64 (mkt.dataPtr + MktOff.marketId) } := by svm_struct_update
-  unfold log64 sysLog64 at hl
   cases hl
   have cp {u v off} {a : AccountView} (ha : a ∈ [perc, dex, mkt, mint]) (run : pubkeyCopy (pool.dataPtr + off) a.keyPtr
       u = .ok () v) (fit : off.toNat + 32 ≤ InsPoolHeader.size.toNat) (ku : ∀ a ∈ [perc, dex, mkt, mint], readPubkey u

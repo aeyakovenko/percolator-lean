@@ -11,50 +11,31 @@ theorem serializeTxWithCpi_stackRoom (c : Chain) (metas : List TxAccMeta) (signe
     (ix : ByteArray) (pid : Pubkey) (hCpi : VerifyCpiHandler) {k : Nat} (hk : k ≤ 2048) :
     StackRoom (serializeTxWithCpi c metas signers ix pid hCpi) k :=
   ⟨Nat.le_trans hk (by decide : 2048 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩
-@[irreducible] private def Keeps {α : Type} (act : SolanaM α) : Prop :=
-  ∀ s a t, act s = .ok a t → t.stackSp = s.stackSp
-private theorem kSp {α : Type} {act : SolanaM α}
-    (p : ∀ s a t, act s = .ok a t → t.stackSp = s.stackSp) : Keeps act := by
-  unfold Keeps
-  exact p
+private structure Keeps {α : Type} (act : SolanaM α) : Prop where
+  sp : ∀ s a t, act s = .ok a t → t.stackSp = s.stackSp
 private theorem kPure {α : Type} {act : SolanaM α} (hp : PureM act) : Keeps act :=
-  kSp fun _ _ _ r => congrArg SvmState.stackSp (hp _ _ _ r)
-private theorem kAdd (b o d e : UInt64) : Keeps (addU64AtErr b o d e) := kSp fun _ _ _ r => Specs.kAddU64AtErr_sp r
-private theorem kSub (b o d e : UInt64) : Keeps (subU64At b o d e) := kSp fun _ _ _ r => Specs.kSubU64At_sp r
-private theorem kStore (b o v : UInt64) : Keeps (storeU64 b o v) := kSp fun _ _ _ r => Specs.storeU64_sp r
+  ⟨fun _ _ _ r => congrArg SvmState.stackSp (hp _ _ _ r)⟩
+private theorem kAdd (b o d e : UInt64) : Keeps (addU64AtErr b o d e) := ⟨fun _ _ _ r => Specs.kAddU64AtErr_sp r⟩
+private theorem kSub (b o d e : UInt64) : Keeps (subU64At b o d e) := ⟨fun _ _ _ r => Specs.kSubU64At_sp r⟩
+private theorem kStore (b o v : UInt64) : Keeps (storeU64 b o v) := ⟨fun _ _ _ r => Specs.storeU64_sp r⟩
 private theorem kBind {α β : Type} {act : SolanaM α} {f : α → SolanaM β} (ha : Keeps act)
-    (hf : ∀ a, Keeps (f a)) : Keeps (act >>= f) := by
-  unfold Keeps at ha hf ⊢
-  exact fun s _ t r =>
+    (hf : ∀ a, Keeps (f a)) : Keeps (act >>= f) :=
+  ⟨fun s _ t r =>
     let ⟨a, u, h₁, h₂⟩ := (bind_ok_iff ..).mp r
-    (hf a u _ t h₂).trans (ha s a u h₁)
+    ((hf a).sp u _ t h₂).trans (ha.sp s a u h₁)⟩
 private theorem kIte {α : Type} (c : Prop) [Decidable c] {a b : SolanaM α}
     (ha : Keeps a) (hb : Keeps b) : Keeps (if c then a else b) := by
-  split
-  · exact ha
-  · exact hb
+  split <;> assumption
 theorem settleFirewallLoss_sp (d m p lp : Ptr) (pp ls : UInt64) (ab : Bool) {sa sb : SvmState}
     {x : UInt64 × UInt64} (h : settleFirewallLoss d m p lp pp ls ab sa = .ok x sb) : sb.stackSp = sa.stackSp := by
-  have kept : Keeps (settleFirewallLoss d m p lp pp ls ab) := by
-    unfold settleFirewallLoss writeOffShortfall creditMarketFromLoser
-    simp only [Market.get_insFronted, Market.sub_insFronted, Market.add_insurance, Dex.add_totalInsurance,
-      Market.get_cumRepaid, Market.set_cumRepaid, Market.add_realizedPool, Dex.add_totalResidual,
-      Market.sub_totalPosPnl, PortfolioHeader.get_capital, PortfolioHeader.set_capital, Leg.get_lockedMm,
-      Leg.set_lockedMm, PortfolioHeader.sub_totalLockedMm, Market.get_buffer, Market.sub_buffer,
-      Dex.sub_totalBuffer, Market.get_cumBadDebtPaid, Market.set_cumBadDebtPaid, Dex.sub_totalCapital]
-    repeat' first
-      | intro _ | apply kBind | apply kIte | exact kAdd .. | exact kSub .. | exact kStore ..
-      | exact kPure (PureM.loadU64 _ _) | exact kPure (PureM.pure _) | exact kPure (PureM.fail _)
-  unfold Keeps at kept
-  exact kept sa x sb h
+  refine Keeps.sp ?_ sa x sb h
+  repeat' first
+    | intro _ | apply kBind | apply kIte | exact kAdd .. | exact kSub .. | exact kStore ..
+    | exact kPure (PureM.loadU64 _ _) | exact kPure (PureM.pure _) | exact kPure (PureM.fail _)
 open SymExec in
 theorem realizeWinnerPnl_stackStep (d m p : Ptr) (pp : UInt64) {sa sb : SvmState} {x : UInt64}
     (hr : StackRoom sa 8) (h : realizeWinnerPnl d m p pp sa = .ok x sb) : StackStep sa sb 8 := by
   unfold realizeWinnerPnl realizeFrontedPnl at h
-  simp only [Market.get_realizedPool, Market.get_totalPosPnl, Market.get_status, Market.sub_realizedPool,
-    Dex.sub_totalResidual, PortfolioHeader.add_capital, Dex.add_totalCapital, Market.sub_totalPosPnl,
-    Market.get_maxFrontBps, Market.get_insurance, Market.get_insFronted, Market.get_cumFronted,
-    Market.set_cumFronted, Market.sub_insurance, Dex.sub_totalInsurance, Market.add_insFronted] at h
   svm_symexec +split h
   all_goals simp_all only [stackSp_writeU64, StackStep, Nat.sub_le, Nat.le_refl, and_true]
 theorem settleAndRefreshLeg_hSF_hRW_discharge (d m p : Ptr) (slotIdx : UInt64) (ab : Bool) :

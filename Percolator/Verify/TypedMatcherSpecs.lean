@@ -54,7 +54,6 @@ private theorem copyAllowedFrame {dst src i count : UInt64} {s t : SvmState}
     memEqOutside t.mem s.mem (inSpanNat dst (count.toNat * 8)) := by
   induction i using copyAllowedMarketsLoop.induct count generalizing s <;> rw [copyAllowedMarketsLoop] at run
   case case1 i hi ih =>
-    rw [dite_eq_left hi] at run
     svm_peel_loop run
     have addr := LoopAuto.u64_stride_addr (stride := 8) fits hi
     exact fun x hx => (ih run x hx).trans (by svm_frame_close)
@@ -90,15 +89,11 @@ theorem matcher_init_pins_authorities
   have start : (ctx.dataPtr + PropOff.allowedMarkets).toNat = ctx.dataPtr.toNat + 208 :=
     u64_add_toNat_noWrap (show _ + 208 < _ by omega)
   have tail := copyAllowedFrame (by omega) hOk
-  have owner : ctx.ownerPtr.toNat = ctx.toNat + 40 := u64_add_toNat_noWrap (show ctx.toNat + 40 < _ by omega)
   refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq, hreq_7.1.1, count,
     hreq_8.1, hreq_8.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals first
     | svm_frame_close
     | exact (by svm_frame_close : _ = _).trans hreq_4
-    | exact (by svm_frame_close : readPubkey s' _ = readPubkey s₃ authority.keyPtr).trans (by svm_frame_close)
-    | intro x hx
-      svm_frame_close
 end Percolator.Verify.TypedMatcherSpecs
 namespace Percolator.Verify.TypedCompanionStrengthened
 open TypedMatcherSpecs
@@ -299,18 +294,11 @@ theorem matcher_match_return_header_and_bounds
   have hkn : k.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_6.1.2
   have hcn : (s.readU8 (d + PropOff.allowedCount)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_7.2
   have fits := UInt64.le_iff_toNat_le.mp hreq_6.2
-  change (32 + k * 48).toNat ≤ ix.len.toNat at fits
   simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat] at fits
   rw [Nat.mod_eq_of_lt (show k.toNat * 48 < 2^64 by omega), Nat.mod_eq_of_lt (by omega)] at fits
   have size : d.toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
   have stack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   have disj : d.toNat + 272 ≤ ix.ptr.toNat ∨ ix.ptr.toNat + ix.len.toNat ≤ d.toNat := hDisj
-  have sep (j : UInt64) (hj : j < k) :
-      STACK_MEM_HI.toNat ≤ (ix.ptr + 32 + j * 48).toNat ∧ (ix.ptr + 32 + j * 48).toNat + 48 ≤ 2^64 ∧
-      ((ix.ptr + 32 + j * 48).toNat + 48 ≤ d.toNat ∨ d.toNat + 272 ≤ (ix.ptr + 32 + j * 48).toNat) := by
-    have hjn := UInt64.lt_iff_toNat_lt.mp hj
-    simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat]
-    omega
   obtain ⟨buy, sell, q, run, tail⟩ : ∃ buy sell q,
       quoteBatchOffersLoop d ix.ptr buy sell _ _ 0 k s = .ok () q ∧ (_ : SolanaM Unit) q = .ok () s' := by
     svm_symexec +split hOk
@@ -318,7 +306,10 @@ theorem matcher_match_return_header_and_bounds
       obtain ⟨_, q, run, tail⟩ := step_bind hOk
       exact ⟨_, _, q, run, tail⟩
   have ⟨frame, legs⟩ := exactQuoteLoop (d := d) (by omega) (by omega) hkn hcn
-    (by simpa using (show 16 * k.toNat ≤ _ by omega)) hHi sep rfl (fun _ _ => rfl) run
+    (by simpa using (show 16 * k.toNat ≤ _ by omega)) hHi (fun j hj => by
+      have hjn := UInt64.lt_iff_toNat_lt.mp hj
+      simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat]
+      omega) rfl (fun _ _ => rfl) run
   svm_symexec tail
   refine ⟨((AccountView.requireNonDup_ok_iff ..).mp (by assumption)).1, hreq_1, hreq_2, hreq_3,
     hreq_4, hreq_5, hreq.1, hreq.2, hreq_6.1.1, hkn,

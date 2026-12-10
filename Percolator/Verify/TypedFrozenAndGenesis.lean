@@ -112,8 +112,7 @@ def coreEntrypointProgram (input : Ptr) (s : SvmState) : SvmStep Unit :=
 theorem coreEntrypointProgram_eq_dispatch : coreEntrypointProgram = Percolator.Core.dispatch := by
   funext input s
   rcases h : Percolator.Core.dispatch input s with ⟨⟨⟩, s'⟩ | ⟨code, s'⟩
-  · simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
-  · simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
+  all_goals simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
 theorem market_rules_frozen_trace_unconditional (w : TypedWorld) {c0 cN : AccountDb}
     (tr : ProgramAgaveTrace w.progId coreEntrypointProgram w.isOffCurve (fun k => k = w.vaultKey)
       w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN)
@@ -149,18 +148,34 @@ private theorem initPool_split {s s' : SvmState} {cond : Prop} [Decidable cond] 
     exact ⟨_, _, _, ha, _, _, hb, hc⟩
   · obtain ⟨_, _, hb, _, _, hc, -⟩ := h
     exact ⟨_, _, _, hb, hc⟩
-private theorem initPool_run {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
-    {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseStrict7 input PErr.aliasedAccounts s =
-      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
-    (hRun : InsuranceModule.handleInitPool input s = .ok () s') :
-    let kind := if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0
-    ix.len ≥ 18 ∧ kind ≤ 1 ∧ s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
-    readPubkey s (AccountView.dataPtr mkt + InsuranceModule.poolAuthOff kind) =
-      readPubkey s (AccountView.keyPtr pool) ∧
-    ∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
-      (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0) (s.readU64 (ix.ptr + 10))
-      (s.readU64 (pool + ABI.accLamportsOffset)) kind s = .ok () sm := by
+section InitPool
+variable {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
+  {ix : LeanSVM.ByteSlice} {progId : Ptr}
+variable (hParse : parseStrict7 input PErr.aliasedAccounts s =
+  .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
+variable (hRun : InsuranceModule.handleInitPool input s = .ok () s')
+local syntax "ixKind" : term
+local macro_rules | `(ixKind) => `(if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0)
+local syntax "poolInit" term:max term:max : term
+local macro_rules
+| `(poolInit $k $st) => `(initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
+    (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0) (s.readU64 (ix.ptr + 10))
+    (s.readU64 (pool + ABI.accLamportsOffset)) $k $st)
+local syntax "poolHdr" : term
+local macro_rules | `(poolHdr) => `(InsPoolHeader.read s' (AccountView.dataPtr pool))
+variable (hPool : SpanValid (AccountView.dataPtr pool) InsPoolHeader.size)
+variable (hKeys : ∀ a ∈ [perc, dex, mkt, mint],
+  InitKeySpan (AccountView.dataPtr pool) (AccountView.keyPtr a))
+variable (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
+    (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0) (s.readU64 (ix.ptr + 10))
+    (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
+      .ok () sm → ∀ a ∈ [perc, dex, mkt, mint],
+    readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a))
+include hParse hRun in
+private theorem initPool_run : ix.len ≥ 18 ∧ ixKind ≤ 1 ∧
+    s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
+    readPubkey s (AccountView.dataPtr mkt + InsuranceModule.poolAuthOff ixKind) =
+      readPubkey s (AccountView.keyPtr pool) ∧ ∃ sm, poolInit ixKind s = .ok () sm := by
   unfold InsuranceModule.handleInitPool at hRun
   svm_symexec hRun
   rw [hParse] at hparse
@@ -168,83 +183,37 @@ private theorem initPool_run {input : Ptr} {s s' : SvmState} {pool payer mkt dex
   replace hRun := TypedInsuranceSpecs.peel_optLoadU8 (TypedInsuranceSpecs.peel_optLoad hRun)
   svm_symexec hRun
   exact ⟨hreq, hreq_5, hreq_6, hreq_15, initPool_split hRun⟩
-theorem compiled_initPool_binds_cooldown_seed
-    {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
-    {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseStrict7 input PErr.aliasedAccounts s =
-      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
-    (hRun : InsuranceModule.handleInitPool input s = .ok () s')
-    (hPool : SpanValid (AccountView.dataPtr pool) InsPoolHeader.size)
-    (hKeys : ∀ a ∈ [perc, dex, mkt, mint], InitKeySpan (AccountView.dataPtr pool) (AccountView.keyPtr a))
-    (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId
-      (s.readU8 (ix.ptr + 1)) (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-      (s.readU64 (ix.ptr + 10))
-      (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
-        .ok () sm →
-      ∀ a ∈ [perc, dex, mkt, mint], readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a)) :
-    18 ≤ ix.len.toNat ∧ s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
-    (∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
-        (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset))
-        (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s = .ok () sm) ∧
-    (InsPoolHeader.read s' (AccountView.dataPtr pool)).cooldownSlots = s.readU64 (ix.ptr + 2) ∧
-    (InsPoolHeader.read s' (AccountView.dataPtr pool)).cooldownSlots ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
-    (InsPoolHeader.read s' (AccountView.dataPtr pool)).bump = s.readU8 (ix.ptr + 1) := by
+include hParse hRun hPool hKeys hSystem in
+theorem compiled_initPool_binds_cooldown_seed : 18 ≤ ix.len.toNat ∧
+    s.readU64 (ix.ptr + 2) ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
+    (∃ sm, poolInit ixKind s = .ok () sm) ∧ (poolHdr).cooldownSlots = s.readU64 (ix.ptr + 2) ∧
+    (poolHdr).cooldownSlots ≤ InsuranceModule.MAX_COOLDOWN_SLOTS ∧
+    (poolHdr).bump = s.readU8 (ix.ptr + 1) := by
   obtain ⟨hLen, -, hMax, -, hSys⟩ := initPool_run hParse hRun
   rw [insModule_init_pins_authorities hParse hRun hPool hKeys hSystem]
   exact ⟨UInt64.le_iff_toNat_le.mp hLen, hMax, hSys, rfl, hMax, rfl⟩
-theorem compiled_initPool_pins_kind_authority
-    {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
-    {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseStrict7 input PErr.aliasedAccounts s =
-      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
-    (hRun : InsuranceModule.handleInitPool input s = .ok () s')
-    (hPool : SpanValid (AccountView.dataPtr pool) InsPoolHeader.size)
-    (hKeys : ∀ a ∈ [perc, dex, mkt, mint], InitKeySpan (AccountView.dataPtr pool) (AccountView.keyPtr a))
-    (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId
-      (s.readU8 (ix.ptr + 1)) (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-      (s.readU64 (ix.ptr + 10))
-      (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
-        .ok () sm →
-      ∀ a ∈ [perc, dex, mkt, mint], readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a))
-    (hLen27 : ix.len ≥ 27) :
+include hParse hRun hPool hKeys hSystem in
+theorem compiled_initPool_pins_kind_authority (hLen27 : ix.len ≥ 27) :
     s.readU8 (ix.ptr + 26) ≤ 1 ∧
     readPubkey s (AccountView.dataPtr mkt + InsuranceModule.poolAuthOff (s.readU8 (ix.ptr + 26))) =
       readPubkey s (AccountView.keyPtr pool) ∧
-    (∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
-        (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset))
-        (s.readU8 (ix.ptr + 26)) s = .ok () sm) ∧
-    (InsPoolHeader.read s' (AccountView.dataPtr pool)).poolKind = s.readU8 (ix.ptr + 26) := by
+    (∃ sm, poolInit (s.readU8 (ix.ptr + 26)) s = .ok () sm) ∧
+    (poolHdr).poolKind = s.readU8 (ix.ptr + 26) := by
   obtain ⟨-, hK, -, hA, hSys⟩ := initPool_run hParse hRun
   rw [ite_eq_left hLen27] at hK hA hSys
   rw [insModule_init_pins_authorities hParse hRun hPool hKeys hSystem]
   exact ⟨hK, hA, hSys, ite_eq_left hLen27⟩
-theorem compiled_initPool_buffer_pins_bufferAuth
-    {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
-    {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseStrict7 input PErr.aliasedAccounts s =
-      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
-    (hRun : InsuranceModule.handleInitPool input s = .ok () s')
-    (hPool : SpanValid (AccountView.dataPtr pool) InsPoolHeader.size)
-    (hKeys : ∀ a ∈ [perc, dex, mkt, mint], InitKeySpan (AccountView.dataPtr pool) (AccountView.keyPtr a))
-    (hSystem : ∀ sm, initSystemCalls pool payer mkt sys ix progId
-      (s.readU8 (ix.ptr + 1)) (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-      (s.readU64 (ix.ptr + 10))
-      (s.readU64 (pool + ABI.accLamportsOffset)) (if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0) s =
-        .ok () sm →
-      ∀ a ∈ [perc, dex, mkt, mint], readPubkey sm (AccountView.keyPtr a) = readPubkey s (AccountView.keyPtr a))
-    (hLen27 : ix.len ≥ 27) (hKind : s.readU8 (ix.ptr + 26) = 1) :
+include hParse hRun hPool hKeys hSystem in
+theorem compiled_initPool_buffer_pins_bufferAuth (hLen27 : ix.len ≥ 27)
+    (hKind : s.readU8 (ix.ptr + 26) = 1) :
     readPubkey s (AccountView.dataPtr mkt + MktOff.bufferAuth) = readPubkey s (AccountView.keyPtr pool) ∧
-    (∃ sm, initSystemCalls pool payer mkt sys ix progId (s.readU8 (ix.ptr + 1))
-        (if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0)
-        (s.readU64 (ix.ptr + 10)) (s.readU64 (pool + ABI.accLamportsOffset)) 1 s = .ok () sm) ∧
-    InsuranceModule.poolTag 1 = InsuranceModule.TAG_BUF_POOL ∧
-    InsuranceModule.TAG_BUF_POOL ≠ InsuranceModule.TAG_INS_POOL ∧
-    (InsPoolHeader.read s' (AccountView.dataPtr pool)).poolKind = 1 := by
-  obtain ⟨_, hA, hSys, hHdr⟩ := compiled_initPool_pins_kind_authority hParse hRun hPool hKeys hSystem hLen27
+    (∃ sm, poolInit 1 s = .ok () sm) ∧ InsuranceModule.poolTag 1 = InsuranceModule.TAG_BUF_POOL ∧
+    InsuranceModule.TAG_BUF_POOL ≠ InsuranceModule.TAG_INS_POOL ∧ (poolHdr).poolKind = 1 := by
+  obtain ⟨_, hA, hSys, hHdr⟩ :=
+    compiled_initPool_pins_kind_authority hParse hRun hPool hKeys hSystem hLen27
   rw [hKind] at hA hSys hHdr
   exact ⟨hA, hSys, rfl, by decide, hHdr⟩
+end InitPool
 theorem genesis_initDex_dex_record {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : Percolator.Core.SimpleOps.handleInitDex ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     ∃ b : Lifecycle.InitDexAccs.Bundle c metas signers ix p,

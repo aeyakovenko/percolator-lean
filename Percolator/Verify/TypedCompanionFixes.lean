@@ -30,11 +30,7 @@ theorem matcher_one_atom_opposite (h : Nat) (hBps : h ≤ 10_000) : Matcher.noti
 private def notionalValue (n : Matcher.Notional) : Nat := n.hi.toNat * 2 ^ 64 + n.lo.toNat
 theorem notional_compare (a b : Matcher.Notional) : a.le b = true ↔ notionalValue a ≤ notionalValue b := by
   unfold Matcher.Notional.le notionalValue
-  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
-    UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj]
-  have := a.lo.toNat_lt
-  have := b.lo.toNat_lt
-  omega
+  svm_u64_arith
 private theorem notional_scale (a : Matcher.Notional) (factor : UInt64) (fits : notionalValue a * factor.toNat < 2 ^
     128) : notionalValue (a.scale factor) = notionalValue a * factor.toNat := by
   unfold Matcher.Notional.scale notionalValue at *
@@ -103,14 +99,10 @@ theorem prepareHybridBase_pure (adp mkt feed percProg : AccountView) (adpLen cur
   unfold prepareHybridBase requireHybridFallback
   intro state result tail execution
   split at execution
-  · svm_peel_all execution
-    split at execution
-    · svm_peel_all execution
-      simp_all
-    · svm_peel_all execution
-      simp_all
-  · svm_peel_all execution
-    simp_all
+  all_goals svm_peel_all execution
+  all_goals try split at execution
+  all_goals try svm_peel_all execution
+  all_goals simp_all
 theorem oracleAdapter_hybrid_ah_horizon_bounded {α : Type} (adp mkt feed percProg : AccountView) (curSlot : UInt64)
     (feedType : UInt8) (baseValid : Bool) (s : SvmState) (continueCrank : UInt64 → SolanaM α) (ownerOk : pubkeyEq
     (ownerPtr mkt) (keyPtr percProg) s = .ok true s) (sizeOk : AccountView.dataLen mkt s = .ok MktOff.size s)
@@ -119,10 +111,10 @@ theorem oracleAdapter_hybrid_ah_horizon_bounded {α : Type} (adp mkt feed percPr
     (dataPtr adp + AdpOff.lastValidBaseSlot)).toNat > (s.readU64 (dataPtr mkt + MktOff.maxStaleness)).toNat) :
     (prepareHybridBase adp mkt feed percProg AdpOff.hybridSize curSlot feedType baseValid >>= continueCrank) s = .err
     OErr.feedStale s := by
-  have age {l h : UInt64} (expired : h.toNat < curSlot.toNat - l.toNat) : ¬ curSlot - l ≤ h := by
+  have hAge : ¬ curSlot - s.readU64 (dataPtr adp + AdpOff.lastValidBaseSlot) ≤
+      s.readU64 (dataPtr mkt + MktOff.maxStaleness) := by
     rw [UInt64.le_iff_toNat_le, MathAuto.toNat_sub_eq (by omega)]
     omega
-  have hAge := age expired
   unfold prepareHybridBase
   rcases noNewBase with rfl | ⟨id, hRead, hId, hOld⟩
   all_goals
@@ -154,8 +146,8 @@ theorem percolatorVault_fresh_receipt_requires_signer {input : Ptr} {s s' : SvmS
   simp only [fresh, beq_self_eq_true, ↓reduceIte] at success
   obtain ⟨signed, hs, run⟩ := SvmPeel.bind_pureM_ok success
   simpa only [(SvmPeel.bind_require_ok run).1] using hs
-theorem rewardModule_virtBids_rejects_overcap (p r v : UInt64) (s s' : SvmState) (h : RewardModule.computeVirtBidsU64
-    p r s = .ok v s') : v ≤ RewardModule.MAX_VIRT_BIDS := by
+theorem rewardModule_virtBids_rejects_overcap (p r v : UInt64) (s s' : SvmState)
+    (h : RewardModule.computeVirtBidsU64 p r s = .ok v s') : v ≤ RewardModule.MAX_VIRT_BIDS := by
   unfold RewardModule.computeVirtBidsU64 at h
   split at h
   all_goals svm_peel_fast h
@@ -207,15 +199,12 @@ theorem rewardModule_startEpoch_never_belowMinBatch_at_maxRate
       epochPot = (if totalPot ≤ 4_611_686_018_427 then totalPot else 4_611_686_018_427) ∧
       0 < epochPot ∧ minBatch ≤ epochPot := by
   obtain ⟨s1, hMax, _⟩ := rewardModule_maxEpochPot_at_maxRate s hsp
-  refine ⟨s1, (if totalPot ≤ 4_611_686_018_427 then totalPot else 4_611_686_018_427),
-    hMax, rfl, ?_, ?_⟩
-  · split
-    · exact UInt64.lt_of_lt_of_le (by decide : (0 : UInt64) < 1)
-        (UInt64.le_trans hPos hTotal)
-    · decide
-  · split
-    · exact hTotal
-    · exact hInit
+  refine ⟨s1, if totalPot ≤ 4_611_686_018_427 then totalPot else 4_611_686_018_427, hMax, rfl, ?_, ?_⟩
+  all_goals split
+  · exact UInt64.lt_of_lt_of_le (by decide : (0 : UInt64) < 1) (UInt64.le_trans hPos hTotal)
+  · decide
+  · exact hTotal
+  · exact hInit
 theorem oracleAdapter_maxOracleStaleness_rejects_extremes : OracleAdapter.MAX_ORACLE_STALENESS = MAX_STALENESS ∧ ¬
     (200_000 ≤ OracleAdapter.MAX_ORACLE_STALENESS) ∧ ¬ (0xFFFFFFFFFFFFFFFF ≤ OracleAdapter.MAX_ORACLE_STALENESS)
     := by decide
@@ -235,8 +224,8 @@ theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt
   svm_peel_loop h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hreq
   exact ⟨hreq.1.2, hreq.2⟩
-private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState} (h : getClockSlotAndTs s = .ok (slot, ts)
-    s') : slot = s.slot ∧ ts = s.unixTimestamp := by
+private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
+    (h : getClockSlotAndTs s = .ok (slot, ts) s') : slot = s.slot ∧ ts = s.unixTimestamp := by
   unfold getClockSlotAndTs at h
   obtain ⟨buf, _, alloc, h⟩ := SymExec.step_bind h
   obtain ⟨_, rfl⟩ := (stackAlloc_ok_iff ..).mp alloc

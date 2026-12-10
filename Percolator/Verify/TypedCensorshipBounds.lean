@@ -278,12 +278,9 @@ theorem sideCapAndRedU64_spec {oi rMkt rLeg qty red : UInt64} {s s' : SvmState}
     refine ⟨le_iff_toNat.mp hreq.1.1, lt_iff_toNat.mp hreq.2, lt_iff_toNat.mp hreq_2.1.1,
       le_iff_toNat.mp hreq_2.1.2, le_iff_toNat.mp hreq_2.2, ?_⟩
   all_goals try
-    subst hc
-    apply Nat.mul_le_mul_right
     grind only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
   all_goals
     have bound : qty.toNat * rMkt.toNat ≤ rLeg.toNat * oi.toNat := (Nat.le_div_iff_mul_le hmulDiv_1).mp (by
-      rw [← hmulDiv_2]
       split at hreq_1 <;> simp_all [lt_iff_toNat, le_iff_toNat] <;> omega)
     first
       | simpa [hret] using bound

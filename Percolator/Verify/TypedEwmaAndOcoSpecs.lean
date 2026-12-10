@@ -26,7 +26,6 @@ private theorem zeroed {op : UInt64} {s s' : SvmState} (hNW : op.toNat + 80 < 2 
       s'.readU8 (op + OrdOff.active) = 0 ∧ s'.readU64 (op + OrdOff.remainingQty) = 0 := by
   have hz := (zeroWords_exact op 0 10 s s' (show op.toNat + 0 + 10 * 8 < 2 ^ 64 by omega) h).2.1
   change ∀ x : Ptr, op.toNat + 0 ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0 at hz
-  simp only [Nat.add_zero] at hz
   have a : (op + OrdOff.active).toNat = op.toNat + 0 := u64_add_toNat_noWrap (show op.toNat + 0 < _ by omega)
   have r : (op + OrdOff.remainingQty).toNat = op.toNat + 32 := u64_add_toNat_noWrap (show _ + 32 < _ by omega)
   exact ⟨hz, hz _ (by omega) (by omega), readU64_of_mem_zero s' _ (by omega) fun x _ _ => hz x (by omega) (by omega)⟩
@@ -162,7 +161,6 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     exact ⟨sC, _, _, _, _, sClk, sMd, sMd, hClk, hMd, quot, settleStep .., hC, storesT hD h,
       Or.inl ⟨by simpa using hc, rfl, rfl⟩⟩
   · obtain ⟨⟨rawP, rawC⟩, sF, hF, h⟩ := step_bind h
-    dsimp only at h
     obtain ⟨nm, sB, hL, h⟩ := step_bind (m := livePrice _ _ _ _ _ _ _ _ _ _ _) (f := fun nextMark => do
         cpiUpdateOracle _ _ _ _ nextMark _
         storeU64 _ EwoOff.ewmaPrice nextMark
@@ -174,7 +172,6 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
       (by simpa only [Bool.false_eq_true, ↓reduceIte, unitBind, bind_pure] using h)
     refine ⟨sC, _, _, _, _, sClk, sMd, sB, hClk, hMd, quot, ?_, hC, final, Or.inr ⟨by simpa using hc, _, _, _, hF, hL⟩⟩
     unfold livePrice crankCandidate ewmaAfterHoursPrice at hL
-    simp only [bind_assoc, ite_bind_solana, pure_bind] at hL
     simp only [← md.eq_1] at hL
     svm_symexec +split hL using [md_step]
     all_goals try contradiction

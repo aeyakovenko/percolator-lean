@@ -10,14 +10,10 @@ instance (m : AccountView) : PureOp (isNativeMint m) := by
   unfold isNativeMint
   infer_instance
 instance (a b c d : AccountView) : PureOp (checkInitializedTokAcc a b c d) := by
-  unfold checkInitializedTokAcc
-  dsimp only
   repeat' (first | intro _ | infer_instance | refine @PureOp.instBind _ _ _ _ ?_ ?_)
 instance (tm len : UInt64) (ty : UInt16) : PureOp (rejectMintExt tm len ty) := by
-  unfold rejectMintExt
   repeat' (first | intro _ | infer_instance | refine @PureOp.instBind _ _ _ _ ?_ ?_)
 instance (tm len : UInt64) : PureOp (checkToken2022MintTlv tm len) := by
-  unfold checkToken2022MintTlv
   repeat' (first | intro _ | infer_instance | refine @PureOp.instBind _ _ _ _ ?_ ?_)
 private theorem verify_acc_mem (cfg pda : AccountView) (bump : UInt8) (progId : Ptr) (s s' : SvmState) (hSp : 144 ≤
     s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : verifyRewAuthPda cfg pda bump progId s = .ok ()
@@ -25,7 +21,6 @@ private theorem verify_acc_mem (cfg pda : AccountView) (bump : UInt8) (progId : 
   unfold verifyRewAuthPda at h
   svm_symexec h
   have hmem : MemStackOr s s₁₇ (fun _ => False) := by svm_pres_close
-  have top : buf.toNat + 144 ≤ STACK_MEM_HI.toNat := by omega
   have ordered : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
   obtain ⟨_, _, call, h⟩ := SymExec.step_bind h
   unfold sysSha256 at call
@@ -140,7 +135,6 @@ theorem rewardModule_init_pins_authorities (input : Ptr) (s s' : SvmState) (hSp 
     readPubkey s progId ∧ s.readU64 (cfg + ABI.accDataLenOffset) = RewOff.size ∧ s.readU32 (dataPtr cfg + 0) = 0 ∧
     InitStamp s s' cfg dex mkt percProg rewAuthPda quoteMint ix := by
   unfold handleInitReward at h
-  obtain ⟨⟨n, cfg, ix, progId⟩, hparse, h⟩ := SymExec.step_parseIxOnly h
   svm_symexec h
   repeat first
     | svm_peel_fast_step h | obtain ⟨_, h⟩ := ite_jp_require_ok h
@@ -148,7 +142,6 @@ theorem rewardModule_init_pins_authorities (input : Ptr) (s s' : SvmState) (hSp 
   replace h := skipChecks h
   repeat first | svm_peel_fast_step h | obtain ⟨_, _, h⟩ := SvmPeel.bind_pureM_ok h
   obtain ⟨_, sV, verified, h⟩ := SymExec.step_bind h
-  have hmem := verify_acc_mem _ _ _ _ s sV hSp hHi verified
   repeat first | svm_peel_fast_step h | obtain ⟨_, _, h⟩ := SvmPeel.bind_pureM_ok h
   replace h := skipChecks h
   svm_peel_fast h
@@ -156,7 +149,7 @@ theorem rewardModule_init_pins_authorities (input : Ptr) (s s' : SvmState) (hSp 
     ?_, ?_, ?_, ?_, ?_, ?_⟩
   iterate 13 with_reducible assumption
   intro room dp dd dm ap ad am np nd nm
-  apply stamp_ok room dp dd dm ap ad am np nd nm hmem h
+  apply stamp_ok room dp dd dm ap ad am np nd nm (verify_acc_mem _ _ _ _ s sV hSp hHi verified) h
   intro u run
   svm_symexec +split run
   all_goals svm_frame_close

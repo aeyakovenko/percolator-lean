@@ -43,7 +43,6 @@ theorem mode0_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (h : mode0Phase m p slotIdx side rawClose curSlot s = .ok () sP) :
     DMId s sP d m p ∧ Dex.read sP d = Dex.read s d ∧ MemStackOr s sP (PflFoot d m p) ∧
       StackStep s sP (64 + 40) ∧ ((Leg.read s (legPtrAt p slotIdx)).active ≠ 0 → GSum s p → GSum sP p) := by
-  unfold mode0Phase at h
   replace h := bind_loadU8_ok h
   rw [← ite_bind_solana, ← ite_bind_solana] at h
   obtain ⟨_, s1, hk, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
@@ -95,7 +94,6 @@ theorem mode1_rest {dex mkt pfl lq : AccountView}
     {side : UInt8} {rawClose curSlot mid freshCtx oi : UInt64}
     (h : mode1Rest dex mkt pfl lq side rawClose curSlot mid freshCtx slotIdx oi sFee = .ok () sPost) :
     Mode1Out dex.dataPtr mkt.dataPtr pfl.dataPtr lq.dataPtr slotIdx sFee sPost := by
-  unfold mode1Rest at h
   obtain ⟨_, s4, hfind, h⟩ := (bind_ok_iff _ _ _ _ _).mp (bind_require_ok h).2
   obtain ⟨hs8, _, hDx, hMk, hW4⟩ := findOrAllocLegSlot_preserves_lockedMm tf.pf tf.keyDisj tf.keyNW sFee s4 hfind
   obtain ⟨_, hA4, hHq, _, ⟨_, _, hG4⟩, _, hsp4, _⟩ := TypedTradeWire3.findOrAllocLegSlot_pres tf.pf _ _ hfind
@@ -103,7 +101,6 @@ theorem mode1_rest {dex mkt pfl lq : AccountView}
   obtain ⟨_, s6, hset, h⟩ := (bind_ok_iff _ _ _ _ _).mp (bind_require_ok (bind_loadU8_ok h)).2
   obtain ⟨D6, M6, P6, a6, -, -, st6, -⟩ :=
     TypedTradeWire3.settleAndRefreshLeg_pres tf.pf hs8 curSlot hA4 (hR4.mono (by omega)) hset
-  have settle := (o13_settle_cert tf.pf hs8 (hR4.mono (by omega)) hA4 hset).1
   have hR6 := st6.room_after (need := 40 + 320 + 40) hR4
   obtain ⟨_, s7, hcr, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨D7, M7, P7, -, -, -, st7, -⟩ :=
@@ -113,7 +110,7 @@ theorem mode1_rest {dex mkt pfl lq : AccountView}
   obtain ⟨hm8, st8⟩ := requirePortfolioIm_stack _ _ _ (hR7.mono (by omega)) hIm
   have reads := Ctx.stackOnly Ctx.init (tf.pf.leg hs8) hm8
   have hq48 : MemStackOr sFee s8 (PflFoot dex.dataPtr mkt.dataPtr lq.dataPtr) :=
-    ((hW4.trans_same settle.1).trans_same
+    ((hW4.trans_same ((o13_settle_cert tf.pf hs8 (hR4.mono (by omega)) hA4 hset).1).1).trans_same
       (creditLegRaw_preserves_inv tf.pf hs8 s6 s7 (hR6.mono (by omega)) hcr).2.2.2).trans_same
       (hm8.weaken fun _ hx => hx.elim)
   have hDP : TypedTradeWire3.DexPres (Dex.read sFee dex.dataPtr) (Dex.read s8 dex.dataPtr) := reads.rd ▸ D7 ▸ hDx ▸ D6

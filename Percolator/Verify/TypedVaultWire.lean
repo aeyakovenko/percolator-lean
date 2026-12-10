@@ -1,6 +1,5 @@
 import Percolator.Verify.TypedChainComposition
 import Percolator.Verify.TypedVaultSpecs
-import LeanSVM.Verify.AccountFrameAuto
 namespace Percolator.Verify.TypedVaultWire
 open LeanSVM LeanSVM.Verify LeanSVM.Input LeanSVM.Math
 open Percolator Percolator.TypedAccounts Percolator.Verify.TypedChainComposition
@@ -149,12 +148,8 @@ private theorem transferStep (hInv : w.Inv c)
     (size : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165 := by decide) :
     StepFacts w (.live o) c (commitTx c metas signers sPost) := by
   refine stepFacts_core hInv (fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key src ∨ k = b.key dst)
-    (fun _ _ c => by
-      simp only [not_or] at c
-      exact post.others _ _ c.1 c.2.1 c.2.2.1 c.2.2.2)
-    (fun _ c => by
-      simp only [not_or] at c
-      exact post.othersNone _ c.1 c.2.1 c.2.2.1 c.2.2.2) ?_ ?_
+    (fun k a nk ha => post.others k a (by simp_all) (by simp_all) (by simp_all) (by simp_all) ha)
+    (fun k nk hn => post.othersNone k (by simp_all) (by simp_all) (by simp_all) (by simp_all) hn) ?_ ?_
   · rintro k (rfl | rfl | rfl | rfl)
     · obtain ⟨_, hdc, -, hdsz, -⟩ := post.dexCommit
       have hdx : (b.acct 0).data.size ≠ Market.size.toNat := pre.dexSize ▸ by decide

@@ -52,11 +52,7 @@ theorem pure_findPflLegSlotLoop (fData mid idx : UInt64) : PureM (findPflLegSlot
 theorem quotedFill_le_maxQty (maxQty maxFill ammInv : UInt64) (isReducing : Bool) :
     (let rawFill := if maxQty < maxFill then maxQty else maxFill
      if isReducing && rawFill > ammInv then ammInv else rawFill) ≤ maxQty := by
-  dsimp only
-  split
-  all_goals
-    split
-    all_goals svm_u64_arith
+  svm_u64_arith
 /-- The first two checks of `parseOracleFeed` pin the live feed key and owner. -/
 theorem parseOracleFeed_pins_feed (feed : AccountView) (kPtr oPtr fPtr : Ptr) (ft : UInt8) (pin stale : Bool) (maxAge
     curSlot curTs price conf : UInt64) {s s' : SvmState} (h : parseOracleFeed feed kPtr oPtr fPtr ft pin stale maxAge
@@ -68,19 +64,6 @@ theorem parseOracleFeed_pins_feed (feed : AccountView) (kPtr oPtr fPtr : Ptr) (f
 private abbrev AmmHeader (d req maxQty : UInt64) (s : SvmState) : Prop := s.readU32 (d + AmmOff.magic) = MAGIC_MRET ∧
     s.readU32 (d + AmmOff.status) = 0 ∧ s.readU64 (d + AmmOff.seq) = req ∧ s.readU64 (d + AmmOff.quotesBase + 8) ≤
     maxQty
-private theorem commit_header {d : Ptr} (hv : SpanValid d AmmOff.size) (execP fill req maxQty : UInt64)
-    (hf : fill ≤ maxQty) {s t : SvmState} (h : (do
-      storeU64 d AmmOff.quotesBase execP
-      storeU64 d (AmmOff.quotesBase + 8) fill
-      storeU32 d AmmOff.magic MAGIC_MRET
-      storeU32 d AmmOff.status 0
-      storeU64 d AmmOff.seq req) s = .ok () t) : AmmHeader d req maxQty t := by
-  svm_symexec h
-  refine ⟨by svm_frame_close, by svm_frame_close, hs₅ ▸ SvmState.readU64_writeU64_same .., ?_⟩
-  rw [show t.readU64 (d + AmmOff.quotesBase + 8) = fill by
-    rw [u64_add_assoc]
-    svm_frame_close]
-  exact hf
 private theorem joinUnit {α β : Type} (c : Prop) [Decidable c] (m : SolanaM α) (k : α → SolanaM β) (a : α) : (if
     c then m >>= k else k a) = (if c then m else pure a) >>= k := by
   split
@@ -97,7 +80,6 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
     feedAcc reqSeq mid maxQty markP maxMove mSlot nAllowed mode takerIsLong isRamping s = .ok () s') : AmmRiskCaps d
     sPtr fData feedAcc mid maxQty markP nAllowed mode takerIsLong isRamping s ∧ (SpanValid d AmmOff.size → AmmHeader
     d reqSeq maxQty s') := by
-  unfold oracleAmmQuoteBody at h
   obtain ⟨invSlot, hSlot, h⟩ := (do_bind_pure_ok_iff SvmPeel.PureOp.pureM ..).mp h
   have h := readIf (a := loadU8 _ _) rfl h
   have h := readIf (a := loadU64 _ _) rfl h
@@ -114,7 +96,6 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
   extract_lets -underBinder +onlyGivenNames next at h
   simp only [← bind_assoc, joinUnit] at h
   obtain ⟨_, _, _, tail⟩ := step_bind h
-  dsimp (config := { zeta := false }) only [next] at tail
   iterate 5 obtain ⟨_, _, _, tail⟩ := step_bind tail
   extract_lets -underBinder +onlyGivenNames mag buying dt flow at tail
   simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at tail
@@ -126,8 +107,6 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
   constructor
   · refine ⟨invSlot, equity, beforeClock, now, ts, beforeFeed, afterFeed, feedP, feedC, maxC, afterConf,
       hSlot, hEq, hClock, hFeed, hMax, of_decide_eq_true hConf, ?_⟩
-    dsimp only [price, mag, buying, dt] at h
-    dsimp only
     rcases (do_ite_ok_iff ..).mp h with ⟨red, h⟩ | ⟨red, h⟩
     · rw [ite_eq_left red]
       obtain ⟨hMode, h⟩ := step_require h
@@ -157,12 +136,17 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
     extract_lets -underBinder +onlyGivenNames rawFill fillQty commit at h
     simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
     obtain ⟨p, st, _, tail⟩ := step_bind h
-    dsimp (config := { zeta := false }) only [commit] at tail
     iterate 3 obtain ⟨_, _, _, tail⟩ := step_bind tail
     extract_lets -underBinder +onlyGivenNames writeHeader at tail
     simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana, joinUnit] at tail
-    obtain ⟨_, _, _, writes⟩ := step_bind tail
-    exact commit_header hv p fillQty reqSeq maxQty (quotedFill_le_maxQty ..) writes
+    obtain ⟨_, q, _, writes⟩ := step_bind tail
+    dsimp only [writeHeader] at writes
+    svm_symexec writes
+    refine ⟨by svm_frame_close, by svm_frame_close, hq₅ ▸ SvmState.readU64_writeU64_same .., ?_⟩
+    rw [show s'.readU64 (d + AmmOff.quotesBase + 8) = fillQty by
+      rw [u64_add_assoc]
+      svm_frame_close]
+    exact quotedFill_le_maxQty ..
 /-- Init checks the authority, LP key, risk parameters, external program and first market adapter. -/
 theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState} (h : handleInitOracleAmm input s =
     .ok () s') : ∃ (ctx lpPflAcc percProg : AccountView) (progId : Ptr) (paused nMkts8 : UInt8) (baseSpread
@@ -182,19 +166,14 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState
     MAGIC_ADAPTER := by
   unfold handleInitOracleAmm at h
   svm_symexec h
-  obtain ⟨nz, hNz, h⟩ := (do_bind_pure_ok_iff (m := ammPubkeyIsZero _) (by
-    unfold ammPubkeyIsZero
-    exact SvmPeel.PureOp.pureM) ..).mp h
+  obtain ⟨nz, hNz, h⟩ := (do_bind_pure_ok_iff (by simp only [ammPubkeyIsZero, SvmPeel.PureOp.pureM]) ..).mp h
   svm_symexec h
-  obtain ⟨_, _, h⟩ := (do_bind_pure_ok_iff (m := ammOptIxU64 _ _ _) (by
-    unfold ammOptIxU64
-    exact SvmPeel.PureOp.pureM) ..).mp h
+  obtain ⟨_, _, h⟩ := (do_bind_pure_ok_iff (by simp only [ammOptIxU64, SvmPeel.PureOp.pureM]) ..).mp h
   iterate 3 (obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h)
   obtain ⟨_, sMag, hMagic, h⟩ := (bind_ok_iff ..).mp h
   iterate 5 (obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h)
   obtain ⟨_, _, hCopyLp, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨_, _, hCopyPerc, h⟩ := (bind_ok_iff ..).mp h
-  iterate 14 (obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h)
   have hlt := UInt64.lt_of_lt_of_le (by decide : (0 : UInt64) < 1) hreq_10.1.2
   refine ⟨ctx, lpPflAcc, percProg, progId, _, _, _, _, _, _, _, _, _, _, _, _, _,
     by simp [AccountView.isSigner, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_2],
@@ -205,7 +184,6 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState
     dataPtr ctx, rfl, ⟨sMag, (storeU32_ok_iff ..).mp hMagic ▸ readU32_writeU32_same ..⟩,
     ⟨_, _, hCopyLp⟩, ⟨_, _, hCopyPerc⟩, ?_⟩
   unfold initAmmMarketsLoop at h
-  simp only [hlt, ↓reduceDIte, beq_self_eq_true, ↓reduceIte] at h
   svm_symexec h
   obtain ⟨_, _, hadp, _⟩ := (bind_ok_iff ..).mp h
   refine ⟨_, _, _, _, hadp, ?_⟩
@@ -237,9 +215,8 @@ theorem oracleAmm_match_bounds_and_return_header {input : Ptr} {s s' : SvmState}
   obtain ⟨risk, header⟩ := quoteBody_risk_and_header h
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hFP, _⟩ := risk
   obtain ⟨hm, hst, hq, hf⟩ := header hv
-  have pins := parseOracleFeed_pins_feed (h := hFP)
   exact ⟨hm, hst, hq, hf, _, _, mSlot, _, _, _, _, _, _, _, _, rfl, UInt64.le_iff_toNat_le.mp hreq_7.1,
-    hreq_7.2, hreq_8, hFP, pins⟩
+    hreq_7.2, hreq_8, hFP, parseOracleFeed_pins_feed (h := hFP)⟩
 theorem oracleAmm_config_requires_authority {input : Ptr} {s s' : SvmState} (h : OracleAmmMatcher.dispatch input s =
     .ok () s') : ∃ (op : UInt8), (op = 0 ∨ op = 2 ∨ op = 3 ∨ op = 4) ∧ (op = 0 → ∃ (ctx lpPflAcc :
     AccountView), AccountView.isSigner ctx s = .ok true s ∧ ∃ nz, ammPubkeyIsZero (keyPtr lpPflAcc) s = .ok nz s ∧

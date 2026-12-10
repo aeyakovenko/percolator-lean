@@ -86,8 +86,6 @@ theorem limitMatcher_place_and_cancel_require_owner_signer
     cases parsed.symm.trans hparse
     refine ⟨by assumption, by assumption, ?_⟩
   · refine (?_ : WritesWithin (OrderBytes ctx.dataPtr) _) s () t h
-    clear h
-    dsimp only
     repeat' first
       | with_reducible apply WritesWithin.seqRight (clearSlotFrame hd ?_)
       | with_reducible exact WritesWithin.pure _ _
@@ -98,7 +96,6 @@ theorem limitMatcher_place_and_cancel_require_owner_signer
       | with_reducible apply WritesWithin.seqRight (orderByte hd ?_ ?_ _)
       | with_reducible apply WritesWithin.seqRight (orderWord hd ?_ ?_ _)
       | with_reducible apply orderByte hd ?_ ?_ _
-      | with_reducible apply orderWord hd ?_ ?_ _
       | with_reducible apply WritesWithin.bind readFrame
         intro _
     all_goals first | decide | assumption | simp_all
@@ -144,11 +141,8 @@ private theorem fillCommit {d o q j now : UInt64} {s t : SvmState}
     (h : tryFillOrderSlot d o q j now s = .ok true t) : ∃ before rem fill price typ,
     s.readU8 (orderPtrAt d j + OrdOff.active) ≠ 0 ∧ fill ≠ 0 ∧
     ocoCommit d q j (s.readU64 (o + 8)) rem fill price now typ before = .ok true t := by
-  unfold tryFillOrderSlot at h
-  svm_peel_fast_step h
   obtain ⟨act, h⟩ := noEarlyFalse h
   replace act := fun e => act (beq_iff_eq.mpr e)
-  repeat first | svm_peel_fast_step h | replace h := (noEarlyFalse h).2
   repeat' first
     | exact fillDone act h
     | exact False.elim (Bool.noConfusion ((pure_ok_iff ..).mp h).1)
@@ -174,7 +168,6 @@ theorem limitMatcher_oco_sync_reduces_sibling {d o q j now : UInt64} {s t : SvmS
   refine ⟨u, rem, fill, price, typ, commit, hu, Nat.pos_of_ne_zero (fun hn => hf (UInt64.toNat_inj.mp hn)), ?_⟩
   dsimp only
   intro hs hn ha hm
-  clear h
   unfold ocoCommit at commit
   svm_symexec +split commit
   all_goals
@@ -184,10 +177,8 @@ theorem limitMatcher_oco_sync_reduces_sibling {d o q j now : UInt64} {s t : SvmS
     have hne : sib.toNat ≠ j.toNat := fun e => hn (UInt64.toNat_inj.mp e)
     have sep : (orderPtrAt d sib).toNat + 80 ≤ (orderPtrAt d j).toNat ∨
         (orderPtrAt d j).toNat + 80 ≤ (orderPtrAt d sib).toNat := by omega
-    have bJ : d.toNat + 256 ≤ (orderPtrAt d j).toNat ∧ (orderPtrAt d j).toNat + 80 ≤ d.toNat + 896 := by omega
     have bS : d.toNat + 256 ≤ (orderPtrAt d sib).toNat ∧ (orderPtrAt d sib).toNat + 80 ≤ d.toNat + 896 := by omega
     clear aJ aS nJ nS hne
-    generalize orderPtrAt d j = pj at *
     generalize orderPtrAt d sib = ps at *
     first
       | exact absurd ⟨fun e => ha ((Eq.symm (by svm_frame_close)).trans e), (by svm_frame_close : _ = _).trans hm⟩ hc_2
@@ -232,7 +223,6 @@ theorem ewmaOracle_updateOracle_cpi_builder
     writeEwoPdaSeeds (buf + 208) cfg.keyPtr bump afterInstruction = .ok signers ready ∧
     sysInvokeSignedC buf (buf + 72) 2 signers 1 ready = .ok 0 t ∧ t.cpiTrace = ready.cpiTrace ++
     [decodeCpiInvocation ready.mem buf (buf + 72) 2 signers 1 ready.callerProgramId ready.txDataAllocated] := by
-  unfold cpiUpdateOracle at h
   obtain ⟨buf, allocated, hAlloc, h⟩ := step_bind h
   obtain ⟨_, afterOpcode, hOp, h⟩ := step_bind h
   obtain ⟨_, afterPrice, hPrice, h⟩ := step_bind h
@@ -292,7 +282,6 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     return decide (rawC ≤ maxC) else pure false : SolanaM Bool) feedState = .ok confOk ready ∧
     (empty = true → 0 < rawP ∧ confOk = true) ∧
     LiveCrankPrice d m mark last now move maxStep rawP empty confOk ready next) := by
-  unfold EwmaOracle.handleCrank at h
   obtain ⟨⟨n, cfg, ix, progId⟩, hparse, h⟩ := step_parseIxOnly h
   svm_symexec h
   obtain ⟨⟨now, ts⟩, clockState, hc, h⟩ := step_bind h
@@ -361,7 +350,6 @@ theorem ewmaOracle_crank_readback {cfg mkt pda prog : AccountView}
   svm_symexec hw
   svm_symexec hc
   rcases he with rfl | he
-  all_goals try svm_symexec he
   all_goals exact ⟨by svm_frame_close, by svm_frame_close⟩
 private theorem copyInitWords_eq (d : Ptr) (perc mkt live settle : AccountView) (words : SolanaM Unit) :
     (copyKeys d (keySources perc mkt live settle) >>= fun _ => words) =
@@ -370,12 +358,6 @@ private theorem copyInitWords_eq (d : Ptr) (perc mkt live settle : AccountView) 
         pubkeyCopy (d + settleFeed) settle.keyPtr >>= fun _ =>
           pubkeyCopy (d + settleFeedOwner) settle.ownerPtr >>= fun _ => words := by
   simp only [keySources, copyKeys, bind_assoc, pure_bind]
-private theorem copyRead {d off src : Ptr} {a b : SvmState} (hd : d.toNat + 368 ≤ 2 ^ 64)
-    (ho : off.toNat + 32 ≤ 368) (fs : src.toNat + 32 ≤ 2 ^ 64 ∧ (src.toNat + 32 ≤ d.toNat ∨ d.toNat + 368 ≤ src.toNat))
-    (h : pubkeyCopy (d + off) src a = .ok () b) : b = writePubkey a (d + off) (readPubkey a src) := by
-  have e : (d + off).toNat = d.toNat + off.toNat := u64_add_toNat_noWrap (by omega)
-  have e32 : (32 : UInt64).toNat = 32 := rfl
-  exact (pubkeyCopy_ok_iff _ _ _ _ (show _ ∨ _ by omega) (by omega) fs.1).mp h
 private theorem initWordsOut {d age conf horizon expiry lo hi sa sc mark now decay : UInt64} {s t : SvmState}
     (hd : d.toNat + 368 ≤ 2 ^ 64)
     (h : initWords d age conf horizon expiry lo hi sa sc mark now decay s = .ok () t) :
@@ -392,14 +374,7 @@ private theorem copiedKeys {d : Ptr} {perc mkt live settle : AccountView} {s u :
     k.1.toNat + 32 ≤ 272 ∧ readPubkey u (d + k.1) = readPubkey s k.2 := by
   simp only [keySources, copyKeys] at copies
   svm_symexec copies
-  replace hcopy := copyRead hd (by decide) (safe percProg _ (by simp [keySources])) hcopy
-  replace hcopy_1 := copyRead hd (by decide) (safe market _ (by simp [keySources])) hcopy_1
-  replace hcopy_2 := copyRead hd (by decide) (safe liveFeed _ (by simp [keySources])) hcopy_2
-  replace hcopy_3 := copyRead hd (by decide) (safe liveFeedOwner _ (by simp [keySources])) hcopy_3
-  replace hcopy_4 := copyRead hd (by decide) (safe settleFeed _ (by simp [keySources])) hcopy_4
-  replace hcopy_5 := copyRead hd (by decide) (safe settleFeedOwner _ (by simp [keySources])) hcopy_5
   have := safe _ _ hk
-  clear safe hF₁ hF₂ hF₃ hF₄ hF₅ hF₆ hframe
   simp only [keySources, List.mem_cons, List.not_mem_nil, or_false] at hk
   rcases hk with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals dsimp only
@@ -485,9 +460,7 @@ private theorem batchSpreadExact (half : UInt64) (buy sell : Notional) (side : B
   · rw [ite_eq_left hzero]
     simp only [Bool.or_eq_true, notionalZero] at hzero
     rcases hzero with hz | hz
-    all_goals
-      cases side
-      all_goals simp [hz, notionalDiscountNat]
+    all_goals simp [hz, notionalDiscountNat]
   · rw [ite_eq_right hzero]
     simp only [Bool.or_eq_true, notionalZero, not_or] at hzero
     by_cases hc : buy.le sell = true
@@ -534,7 +507,6 @@ theorem matcher_match_binds_allowed_and_notional_spread
     have e := UInt64.toNat_ofNat_of_lt' (n := (ix.ptr + 32 + j * 48).toNat + 47) (show _ < 2 ^ 64 by omega)
     obtain ⟨lo, s1⟩ := ixSeparate j hj _ (Nat.le_refl _) (by omega)
     obtain ⟨_, s2⟩ := ixSeparate j hj (UInt64.ofNat ((ix.ptr + 32 + j * 48).toNat + 47)) (by omega) (by omega)
-    rw [e] at s2
     omega
   unfold handlePropAmmQuote at h
   svm_symexec +split h
@@ -542,11 +514,9 @@ theorem matcher_match_binds_allowed_and_notional_spread
     cases parsed.symm.trans hparse
     have hkn : (s.readU8 (ix.ptr + 1)).toUInt64.toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_6.1.2
     obtain ⟨_, q, hq, h⟩ := step_bind h
-    have h0 : (0 : UInt64).toNat = 0 := rfl
     svm_symexec h
     obtain ⟨-, legs⟩ := exactQuoteLoop hd ha hkn (UInt64.le_iff_toNat_le.mp hreq_7.2)
       (by omega) hhi sep rfl (fun _ _ => rfl) hq
-    dsimp only
     first
       | refine ⟨_, _, Or.inl ⟨hc, rfl⟩, fun j hj => ?_⟩
       | refine ⟨_, _, Or.inr ⟨hc, _, _, hscanBatchNotionals, Prod.eta _, fun side => batchSpreadExact _ _ _ side

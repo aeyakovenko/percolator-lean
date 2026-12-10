@@ -103,51 +103,14 @@ theorem compiled_deposit_min_shares_floor {input : Ptr} {s s' : SvmState}
     all_goals exact hK hLen
 theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
     (hSpLo : 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
-    ∃ (pool receipt owner mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict4 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, mkt, ix, progId) s ∧
-      9 ≤ ix.len.toNat ∧ s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
-      readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
-      readPubkey s (AccountView.dataPtr receipt + InsRecOff.pool) = accKey s pool ∧
-      accKey s mkt = readPubkey s (AccountView.dataPtr pool + InsPoolOff.market) ∧
-      0 < (s.readU64 (ix.ptr + 1)).toNat ∧
-      (s.readU64 (ix.ptr + 1)).toNat ≤ (s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)).toNat ∧
-      s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = 0 ∧
-      0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat ∧
-      (TypedInsuranceSpecs.inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat →
-       TypedInsuranceSpecs.inAccMem (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 →
-       TypedInsuranceSpecs.inAccMem (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots) 8 →
-       spansDisjoint (AccountView.dataPtr receipt) InsRecOff.size
-         (AccountView.dataPtr pool + InsPoolOff.totalShares) 8 →
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = s.readU64 (ix.ptr + 1) ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawRequestSlot) = s.slot ∧
-       (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat =
-         s.slot.toNat + (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat ∧
-       (∃ nav : UInt64, nav.toNat ≤ (s.readU64 (AccountView.dataPtr mkt + MktOff.insurance)).toNat +
-          (s.readU64 (AccountView.dataPtr mkt + MktOff.insFronted)).toNat ∧
-         (s'.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat =
-           floorMulDiv (s.readU64 (ix.ptr + 1)).toNat nav.toNat
-             (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat) ∧
-       s'.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) =
-         s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares) ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
-         s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) :=
+    (hK : peekPoolKind input s = .ok 0 s)
+    (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
+    type_of% (TypedInsuranceSpecs.compiled_requestWithdraw_locks_timer hSpLo hSpHi hK h) :=
   TypedInsuranceSpecs.compiled_requestWithdraw_locks_timer hSpLo hSpHi hK h
 theorem compiled_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState}
     (hSpLo : 40 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : InsuranceModule.handleCancelWithdraw input s = .ok () s') :
-    ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict2 input PErr.aliasedAccounts s = .ok (receipt, owner, ix, progId) s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
-      readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
-      (TypedInsuranceSpecs.inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat →
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = 0 ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawRequestSlot) = 0 ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot) = 0 ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) = 0 ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = s.slot ∧
-       s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
-         s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) :=
+    type_of% (TypedInsuranceSpecs.compiled_cancelWithdraw_resets_start_slot hSpLo hSpHi h) :=
   TypedInsuranceSpecs.compiled_cancelWithdraw_resets_start_slot hSpLo hSpHi h
 theorem compiled_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmState}
     (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -188,17 +151,7 @@ theorem compiled_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmState}
 theorem compiled_withdraw_enforces_timer {input : Ptr} {k : UInt8} {s s' : SvmState}
     (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hK : peekPoolKind input s = .ok k s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
-    ∃ (n : UInt64) (pool receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseIxOnly input s = .ok (n, pool, ix, progId) s ∧
-      AccountView.nextCursor pool s = .ok receipt s ∧ AccountView.nextCursor receipt s = .ok owner s ∧
-      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
-      (TypedInsuranceSpecs.inAccMem pool (88 + InsPoolOff.size.toNat) →
-        TypedInsuranceSpecs.inAccMem receipt (88 + InsRecOff.size.toNat) →
-        0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat →
-        0 < (s.readU64 (ix.ptr + 1)).toNat ∧
-        (s.readU64 (ix.ptr + 1)).toNat ≤
-          (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat ∧
-        (s.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat) :=
+    type_of% (TypedInsuranceSpecs.compiled_withdraw_timer_gate hSpLo hSpHi hK h) :=
   TypedInsuranceSpecs.compiled_withdraw_timer_gate hSpLo hSpHi hK h
 theorem bankruptcy_loss_absorbed_during_timer
     {t delay t' unlock pending burn totSh I₀ I₁ Ic : Nat}

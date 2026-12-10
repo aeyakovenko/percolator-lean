@@ -54,13 +54,10 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
           post.buffer = pre.buffer ∧ post.rewardAccrued = pre.rewardAccrued ∧ post.insFronted = pre.insFronted ∧
           post.oracleAuth = pre.oracleAuth ∧ post.dex = pre.dex ∧ post.insuranceAuth = pre.insuranceAuth ∧
           post.bufferAuth = pre.bufferAuth ∧ post.rewardRecipient = pre.rewardRecipient) := by
-  unfold handleUpdateOracle at h
   rcases bind_pureM_ok (unpack_pure input) h with ⟨⟨mkt, oracleAuth, ix, progId⟩, hUn, h⟩
-  obtain ⟨_, h⟩ := step_require h
   simp only [Market.get_status, Market.require_oracleAuth] at h
   svm_peel_ext_all h
   refine ⟨mkt, oracleAuth, ix, progId, hUn, by assumption, by simpa [Market.read] using hg, fun hv => ?_⟩
-  have hSp : MathSpecs.StackRoom s 400 := ⟨hLo, hHi⟩
   svm_symexec h using [Percolator.Core.Kernels.getClockSlot]
   have hsl : s₂.readU64 (a + 0) = s.slot := by
     rcases hclock_1 with ⟨ha0, -⟩ | ⟨-, -, -, -, h5, -⟩
@@ -73,12 +70,10 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     exact hreq_1
   have g : MktPost (Market.read s (dataPtr mkt)) (Market.read s' (dataPtr mkt))
       (s₂.readU64 (ix.ptr + 1)) (s₂.readU64 (a + 0)) := by
-    have h' := h
-    svm_symexec +split h' using [pay_rule]
+    svm_symexec +split h using [pay_rule]
     all_goals first
       | exact post_of_frame ‹_› ‹_› hframe hv ha hHi
       | exact post_of_frame ‹_› ‹_› (hframe.weaken fun _ => Or.imp_left (Or.imp_left (Or.imp_left Or.inl))) hv ha hHi
-  dsimp only
   refine ⟨s₂.readU64 (ix.ptr + 1), _, g.2.1.trans hsl, hgt, g.1, hreq_2.1, hreq_2.2, ?_, rfl, ?_, g.2.2⟩
   · split
     · exact UInt64.le_iff_toNat_le.mpr ((UInt64ArithAuto.toNat_shiftRight ..).symm ▸ Nat.div_le_self ..)
@@ -92,7 +87,6 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
   svm_symexec h
   rw [← hp, ← hsl]
   have hd := UInt64.le_iff_toNat_le.mp hreq_3
-  rw [hmulDiv_2] at hd
   simp only [Market.read, beq_iff_eq]
   exact Nat.le_trans hd (Nat.le_of_eq (by congr 1))
 theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState)
@@ -105,7 +99,6 @@ theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState
     s1.readU8 (aData + AdpOff.feedType) ∧ flags = s1.readU8 (aData + AdpOff.flags) ∧ (feedType = FEED_PYTH_V2 →
     (flags &&& FLAG_PIN_FID) ≠ 0 → readPubkey s1 (dataPtr feed + PythOff.feedId) =
     readPubkey s1 (aData + AdpOff.feedId)) := by
-  unfold handleCrank at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   svm_symexec h
   obtain ⟨⟨curSlot, curTs⟩, s1, hClk, h⟩ := step_bind h
@@ -189,24 +182,18 @@ theorem oracleAdapter_init_pins_feed_and_market (input : Ptr) (s s' : SvmState)
     readPubkey s' (aData + AdpOff.percProg) = readPubkey s (keyPtr perc) ∧ readPubkey s' (aData + AdpOff.market) =
     readPubkey s (keyPtr mkt) ∧ ((s'.readU8 (aData + AdpOff.flags) &&& FLAG_PIN_FID) ≠ 0 →
     readPubkey s' (aData + AdpOff.feedId) = readPubkey s (ix.ptr + 28))) := by
-  unfold handleInitAdapter at h
   obtain ⟨⟨n, adp, ix, progId⟩, hp, h⟩ := step_parseIxOnly h
   svm_symexec h
   refine ⟨n, adp, ix, progId, admin, percProg, mkt, _, _, hp, hcursor, hcursor_1, hcursor_2,
     rfl, rfl, fun hv dp dm df np nm nf => ?_⟩
-  have words := adapterWords_le _ ‹_›
   extract_lets data idle stamp ewma quote pinned at h
   let good (k : Unit → UInt8 → SolanaM Unit) := ∀ {fl u}, k () fl u = .ok () s' →
     Out adp.dataPtr (keyPtr percProg) (keyPtr mkt) (s.readU8 (ix.ptr + 2)) fl u s'
-  have stored : good stamp := fun {_ _} run => commit_ok hv dp dm np nm run
   have extend : (good stamp → good ewma) ∧ (good ewma → good quote) := by
-    clear h
     constructor <;> intro previous fl u run
     case' left =>
-      clear_value stamp
       dsimp only [ewma, data] at run
     case' right =>
-      clear_value ewma
       dsimp only [quote, data] at run
     all_goals
       svm_symexec +split run
@@ -214,18 +201,15 @@ theorem oracleAdapter_init_pins_feed_and_market (input : Ptr) (s s' : SvmState)
         apply (previous run).pre (s := u) (by svm_frame_close) (by svm_frame_close) (by svm_frame_close)
         first | rfl | exact or_pin_stable _ _ (by decide)
               | exact (or_pin_stable _ _ (by decide)).trans (or_pin_stable _ _ (by decide))
-  have quoted : good quote := extend.2 (extend.1 stored)
-  clear_value quote
-  dsimp only [data] at h
+  have quoted : good quote := extend.2 (extend.1 (fun {_ _} run => commit_ok hv dp dm np nm run))
   split at h
   all_goals try svm_peel_ext_all h
-  all_goals exact pin_after_zero (c := ix.len ≥ 60) hv dp dm df np nm nf words quoted h
+  all_goals exact pin_after_zero (c := ix.len ≥ 60) hv dp dm df np nm nf (adapterWords_le _ ‹_›) quoted h
 theorem oracleAdapter_init_pythV2_rejects_zero_feedId (input : Ptr) (s s' : SvmState)
     (h : handleInitAdapter input s = .ok () s') :
     ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr), Input.parseIxOnly input s =
     .ok (n, adp, ix, progId) s ∧ (ix.len ≥ 60 → s.readU8 (ix.ptr + 2) = FEED_PYTH_V2 → (s.readU64 (ix.ptr + 28) |||
     s.readU64 (ix.ptr + 36) ||| s.readU64 (ix.ptr + 44) ||| s.readU64 (ix.ptr + 52)) ≠ 0) := by
-  unfold handleInitAdapter at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   svm_symexec h
   refine ⟨n, adp, ix, progId, hParse, fun hLen hPyth => ?_⟩
@@ -236,7 +220,6 @@ theorem oracleAdapter_init_maxFeedAge_capped (input : Ptr) (s s' : SvmState)
     (h : handleInitAdapter input s =
     .ok () s') : ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr), Input.parseIxOnly input s =
     .ok (n, adp, ix, progId) s ∧ 1 ≤ s.readU64 (ix.ptr + 4) ∧ s.readU64 (ix.ptr + 4) ≤ MAX_ORACLE_STALENESS := by
-  unfold handleInitAdapter at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   svm_symexec h
   exact ⟨n, adp, ix, progId, hParse, (show (_ ∧ _) ∧ _ from ‹_›).1.1⟩

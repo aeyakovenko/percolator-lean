@@ -81,13 +81,12 @@ private theorem route_step {o : UInt8} (op : LiveOp) {input : Ptr} {rest : Solan
     (h : (if o == op.code then op.handler input else rest) s = .ok () s')
     (hk : rest s = .ok () s' → ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s') :
     ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s' := by
-  by_cases hc : (o == op.code) = true
-  · rw [ite_eq_left hc] at h; exact ⟨op, beq_iff_eq.mp hc, h⟩
-  · rw [ite_eq_right hc] at h; exact hk h
+  split at h
+  · exact ⟨op, beq_iff_eq.mp ‹_›, h⟩
+  · exact hk h
 
 theorem route_cases {o : UInt8} {input : Ptr} {s s' : SvmState}
     (h : route o input s = .ok () s') : ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s' := by
-  unfold route at h
   exact route_step .initDex h fun h => route_step .createMarket h fun h => route_step .updateOracle h fun h =>
     route_step .initPortfolio h fun h => route_step .depositCollateral h fun h =>
     route_step .withdrawCollateral h fun h => route_step .depositInsurance h fun h =>
@@ -100,7 +99,7 @@ theorem route_cases {o : UInt8} {input : Ptr} {s s' : SvmState}
 
 private theorem bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
     {a : α} {s s1 : SvmState} (hm : m s = .ok a s1) : (m >>= f) s = f a s1 := by
-  change SolanaM.bind m f s = f a s1; unfold SolanaM.bind; rw [hm]
+  simp only [Bind.bind, SolanaM.bind, hm]
 
 /-- Deleted / unassigned instruction opcodes: `1`, `3`, `15`, `18`, `20`, and `op ≥ 26`. -/
 def isDeadOp (op : UInt8) : Prop := op = 1 ∨ op = 3 ∨ op = 15 ∨ op = 18 ∨ op = 20 ∨ 26 ≤ op.toNat
@@ -110,71 +109,62 @@ def chainPnlDenom : Nat := POS_SCALE.toNat * K_SCALE.toNat
 
 private theorem dead_beq_false (op c : UInt8) (hDead : isDeadOp op)
     (hc : c ≠ 1 ∧ c ≠ 3 ∧ c ≠ 15 ∧ c ≠ 18 ∧ c ≠ 20 ∧ c.toNat < 26) : (op == c) = false := by
-  rw [beq_eq_false_iff_ne]; rintro rfl
-  rcases hDead with rfl | rfl | rfl | rfl | rfl | hge <;> first | exact Nat.not_lt.mpr hge hc.2.2.2.2.2 | simp_all
+  unfold isDeadOp at hDead
+  grind
+
+variable {input : Ptr} {s s1 : SvmState} {n : UInt64} {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
+  (hParse : parseIxOnly input s = .ok (n, acc0, ix, progId) s1)
+include hParse
 
 /-- `Core.dispatch` is `route` applied to the first instruction-data byte. -/
-theorem dispatch_eq_route {input : Ptr} {s s1 : SvmState} {n : UInt64} {acc0 : AccountView}
-    {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseIxOnly input s = .ok (n, acc0, ix, progId) s1) (hLen : 1 ≤ ix.len.toNat) :
+theorem dispatch_eq_route (hLen : 1 ≤ ix.len.toNat) :
     Percolator.Core.dispatch input s = route (s.readU8 ix.ptr) input s := by
-  have hs1 := PureM.parseIxOnly input s _ s1 hParse; subst s1
-  unfold Percolator.Core.dispatch; rw [bind_ok hParse]; dsimp only
-  have hGe : decide (ix.len ≥ 1) = true := decide_eq_true (le_iff_toNat.mpr hLen)
-  rw [bind_ok (require_succeeds _ _ s hGe)]
-  rw [bind_ok (by unfold loadU8; rw [u64_add_0]; rfl : loadU8 ix.ptr 0 s = .ok (s.readU8 ix.ptr) s)]; rfl
+  cases PureM.parseIxOnly input s _ s1 hParse
+  unfold Percolator.Core.dispatch
+  simp only [bind_ok hParse, bind_ok (require_succeeds _ _ s
+    (decide_eq_true (le_iff_toNat.mpr hLen) : decide (ix.len ≥ 1) = true))]
+  exact bind_ok (congrArg (SvmStep.ok · s) (congrArg s.readU8 (u64_add_0 _)))
 
-theorem dispatch_invalid_opcodes_err {input : Ptr} {s s1 : SvmState} {n : UInt64}
-    {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseIxOnly input s = .ok (n, acc0, ix, progId) s1)
-    (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
+theorem dispatch_invalid_opcodes_err (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
     Percolator.Core.dispatch input s = .err PErr.invalidInstruction s := by
   rw [dispatch_eq_route hParse hLen]; unfold route
-  repeat (rw [dead_beq_false _ _ hDead (by decide)]; simp only [Bool.false_eq_true, ↓reduceIte])
+  repeat rw [ite_eq_right (Bool.ne_true_of_eq_false (dead_beq_false _ _ hDead (by decide)))]
   rfl
 
-theorem entrypoint_invalid_opcodes_err {input : Ptr} {s s1 : SvmState} {n : UInt64}
-    {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseIxOnly input s = .ok (n, acc0, ix, progId) s1)
-    (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
+theorem entrypoint_invalid_opcodes_err (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
     Percolator.Core.entrypoint input s = (PErr.invalidInstruction, s) := by
   unfold Percolator.Core.entrypoint SolanaM.runEntry; rw [dispatch_invalid_opcodes_err hParse hLen hDead]
 
-theorem dispatch_empty_ix_err {input : Ptr} {s s1 : SvmState} {n : UInt64}
-    {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseIxOnly input s = .ok (n, acc0, ix, progId) s1)
-    (hEmpty : ¬ 1 ≤ ix.len.toNat) :
+theorem dispatch_empty_ix_err (hEmpty : ¬ 1 ≤ ix.len.toNat) :
     Percolator.Core.dispatch input s = .err Err.invalidInstructionData s := by
-  have hs1 := PureM.parseIxOnly input s _ s1 hParse; subst s1
-  unfold Percolator.Core.dispatch; rw [bind_ok hParse]; dsimp only
-  have hF : decide (ix.len ≥ 1) = false := decide_eq_false (fun h => hEmpty (le_iff_toNat.mp h))
-  unfold SolanaM.require; rw [hF]; rfl
+  cases PureM.parseIxOnly input s _ s1 hParse
+  unfold Percolator.Core.dispatch SolanaM.require
+  simp only [bind_ok hParse, (decide_eq_false fun h => hEmpty (le_iff_toNat.mp h) : decide (ix.len ≥ 1) = false)]
+  rfl
 
-theorem entrypoint_empty_ix_err {input : Ptr} {s s1 : SvmState} {n : UInt64}
-    {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (hParse : parseIxOnly input s = .ok (n, acc0, ix, progId) s1) (hEmpty : ¬ 1 ≤ ix.len.toNat) :
+theorem entrypoint_empty_ix_err (hEmpty : ¬ 1 ≤ ix.len.toNat) :
     Percolator.Core.entrypoint input s = (Err.invalidInstructionData, s) := by
   unfold Percolator.Core.entrypoint SolanaM.runEntry; rw [dispatch_empty_ix_err hParse hEmpty]
 
-theorem dispatch_ok_exists_op {input : Ptr} {s s' : SvmState}
-    (hOk : Percolator.Core.dispatch input s = .ok () s') :
+omit hParse
+variable {s' : SvmState} (hOk : Percolator.Core.dispatch input s = .ok () s')
+include hOk
+
+theorem dispatch_ok_exists_op :
     ∃ op : LiveOp, ∃ (n : UInt64) (acc0 : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (s1 : SvmState),
       parseIxOnly input s = .ok (n, acc0, ix, progId) s1 ∧ 1 ≤ ix.len.toNat ∧
       s.readU8 ix.ptr = op.code ∧ op.handler input s = .ok () s' := by
-  have hOk0 := hOk; unfold Percolator.Core.dispatch at hOk0
-  obtain ⟨⟨n, acc0, ix, progId⟩, s1, hP, hK⟩ := (bind_ok_iff ..).mp hOk0
-  have hs1 := PureM.parseIxOnly input s _ s1 hP; subst s1; dsimp only at hK
-  obtain ⟨u, s2, hReq, _⟩ := (bind_ok_iff ..).mp hK
+  obtain ⟨⟨n, acc0, ix, progId⟩, s1, hP, hK⟩ := (bind_ok_iff ..).mp hOk
+  cases PureM.parseIxOnly input s _ s1 hP
+  obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hK
   have hLen := le_iff_toNat.mp (of_decide_eq_true ((require_ok_iff ..).mp hReq).1)
-  rw [dispatch_eq_route hP hLen] at hOk
-  obtain ⟨op, hCode, hH⟩ := route_cases hOk; exact ⟨op, n, acc0, ix, progId, s, hP, hLen, hCode, hH⟩
+  obtain ⟨op, hH⟩ := route_cases (dispatch_eq_route hP hLen ▸ hOk)
+  exact ⟨op, n, acc0, ix, progId, s, hP, hLen, hH⟩
 
-theorem entrypoint_of_dispatch_ok {input : Ptr} {s s' : SvmState}
-    (hOk : Percolator.Core.dispatch input s = .ok () s') : Percolator.Core.entrypoint input s = (0, s') := by
+theorem entrypoint_of_dispatch_ok : Percolator.Core.entrypoint input s = (0, s') := by
   unfold Percolator.Core.entrypoint SolanaM.runEntry; rw [hOk]
 
-theorem dispatch_cases {input : Ptr} {s s' : SvmState}
-    (hOk : Percolator.Core.dispatch input s = .ok () s') :
+theorem dispatch_cases :
     ∃ (n : UInt64) (acc0 : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, acc0, ix, progId) s ∧ 1 ≤ ix.len.toNat ∧
       ((s.readU8 ix.ptr = IxOp.initDex ∧ SimpleOps.handleInitDex input s = .ok () s')
@@ -199,7 +189,7 @@ theorem dispatch_cases {input : Ptr} {s s' : SvmState}
       ∨ (s.readU8 ix.ptr = IxOp.depositBuffer ∧ VaultOps.handleDepositBuffer input s = .ok () s')
       ∨ (s.readU8 ix.ptr = IxOp.withdrawBuffer ∧ VaultOps.handleWithdrawBuffer input s = .ok () s')) := by
   obtain ⟨op, n, acc0, ix, progId, s1, hP, hLen, hCode, hH⟩ := dispatch_ok_exists_op hOk
-  have hs1 := PureM.parseIxOnly input s _ s1 hP; subst s1
+  cases PureM.parseIxOnly input s _ s1 hP
   refine ⟨n, acc0, ix, progId, hP, hLen, ?_⟩
   cases op <;> simp only [LiveOp.code, LiveOp.handler] at hCode hH <;>
     repeat (first | exact ⟨hCode, hH⟩ | exact Or.inl ⟨hCode, hH⟩ | right)
@@ -367,7 +357,6 @@ def concreteTypedWorld : TypedWorld where
   hVaultUnique := by
     rintro _ ⟨bump, rfl⟩ hDer
     have checked := List.all_eq_true.mp concreteBumps_checked bump.toNat (List.mem_range.mpr bump.toNat_lt)
-    rw [UInt8.ofNat_toNat] at checked
     have hKey : LeanSVM.Verify.createProgramAddress (concreteVaultSeeds bump) concreteProg = concreteVault := by
       unfold LeanSVM.Verify.createProgramAddress
       rw [← pdaDerive_eq_createProgramAddressBytes, hDer, bytesToPubkey_pubkeyToBytes]
@@ -423,7 +412,7 @@ end TypedWorld
 
 theorem concreteTypedWorld_vaultSeedScope {o : LiveOp} {first : TxAccMeta} {rest : List TxAccMeta}
     (hKey : first.key = concreteTypedWorld.dexKey) : concreteTypedWorld.VaultSeedScope o (first :: rest) :=
-  fun _ _ bump => ⟨bump, by change pda3SeedsBytes TAG_DEX_VAULT first.key bump = _; rw [hKey]; rfl⟩
+  fun _ _ bump => ⟨bump, congrArg (pda3SeedsBytes TAG_DEX_VAULT · bump) hKey⟩
 
 inductive StepKind where | idle | live (o : LiveOp)
 
@@ -506,7 +495,7 @@ theorem ext_backtrack {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb} (hNe : 
   | some a1 =>
     by_cases hOwn1 : a1.owner = w.progId
     · obtain ⟨lam', _, hPost⟩ := ProgramAgaveStep.externalTx_preserves_progOwned hNe hExt h1 hOwn1
-      rw [hPost] at h2; cases h2; exact ⟨a1, lam', rfl, hOwn1, rfl⟩
+      exact ⟨a1, lam', rfl, hOwn1, (Option.some.inj (hPost.symm.trans h2)).symm⟩
     · exact absurd (magic_zero_of_allZero (hExt.assignZeroInit w.progId k a2 hNe.symm
         (Or.inr ⟨a1, h1, hOwn1⟩) h2 hOwn2)) hMag
 
@@ -575,7 +564,6 @@ theorem typed_of_exec (w : TypedWorld) {c : AccountDb} {metas : List TxAccMeta}
   cases hR : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) with
   | err _ _ => exact ⟨.idle, .failed c⟩
   | ok u sPost =>
-    cases u
     obtain ⟨op, _, _, slice, _, _, hParse, hLen, hCode, hH⟩ := dispatch_ok_exists_op hR
     have valid := serializeTxWithCpi_valid_input_of_bounds c metas signers ix w.progId hCpi hB
     have hSlice : slice = ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8, UInt64.ofNat ix.size⟩ :=
@@ -642,7 +630,7 @@ theorem TypedChainTrace.of_programAgaveTrace {w : TypedWorld} {c0 cN : AccountDb
     ∃ log, TypedChainTrace w log c0 cN := by
   induction h with
   | refl => exact ⟨[], .refl _⟩
-  | step _ hs ih => obtain ⟨_, htr⟩ := ih; obtain ⟨_, hk⟩ := hs.typed; exact ⟨_, htr.step hk⟩
+  | step _ hs ih => exact ih.elim fun _ htr => hs.typed.elim fun _ hk => ⟨_, htr.step hk⟩
 
 theorem typedChainTrace_facts {w : TypedWorld} (H : WaveHandlers w) {log : List StepRec}
     {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
@@ -662,12 +650,12 @@ theorem TypedWorld.inv_ledger {w : TypedWorld} {c : AccountDb} (h : w.Inv c) :
     w.liabilities c = w.vaultBal c ∧ w.vaultBal c ≤ w.splBal c := by
   obtain ⟨dA, vA, hD, _, _, hBk, hV, _, _, _, _, hBack, _, _⟩ := h
   unfold TypedWorld.liabilities TypedWorld.vaultBal TypedWorld.splBal
-  rw [acctOrEmpty_of_some hD, acctOrEmpty_of_some hV]; exact ⟨hBk, hBack⟩
+  exact acctOrEmpty_of_some hD ▸ acctOrEmpty_of_some hV ▸ ⟨hBk, hBack⟩
 
 theorem typedChainTrace_preserves_globalInv {w : TypedWorld} (H : WaveHandlers w)
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
     w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.Frozen c0 cN :=
-  let h := typedChainTrace_facts H tr h0; ⟨h.1, h.1.toInv, h.2.1⟩
+  (typedChainTrace_facts H tr h0).elim fun hI h => ⟨hI, hI.toInv, h.1⟩
 
 theorem programAgaveTrace_preserves_globalInv {w : TypedWorld} (H : WaveHandlers w) {c0 cN : AccountDb}
     {tr : w.AgaveTrace c0 cN} (hScope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
@@ -679,7 +667,7 @@ theorem typedChainTrace_vault_never_insolvent {w : TypedWorld} (H : WaveHandlers
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
     w.liabilities cN = w.vaultBal cN ∧ w.vaultBal cN ≤ w.splBal cN ∧
     w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 :=
-  let h := typedChainTrace_facts H tr h0; ⟨(TypedWorld.inv_ledger h.1).1, (TypedWorld.inv_ledger h.1).2, h.2.2.2⟩
+  (typedChainTrace_facts H tr h0).elim fun hI h => ⟨(TypedWorld.inv_ledger hI).1, (TypedWorld.inv_ledger hI).2, h.2.2⟩
 
 theorem typedChainTrace_no_unauthorized_outflow {w : TypedWorld} (H : WaveHandlers w)
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
@@ -741,12 +729,11 @@ theorem late_floor_arith (I F S amt bps minted S' I' : Nat)
     (I + F) * S' ≤ (I' + F) * S ∧ I * S' ≤ I' * S ∧
     (minted * (I + F) * (10_000 - bps)) / (10_000 * S) ≤ (minted * I') / S' := by
   subst hI' hS'
-  have hMul : (I + F) * minted ≤ amt * S := by rw [hm, Nat.mul_comm]; exact mulDivNat_mul_le amt S (I + F)
+  have hMul : (I + F) * minted ≤ amt * S := by simpa only [hm, Nat.mul_comm] using mulDivNat_mul_le amt S (I + F)
   have hCap1 := Nat.le_trans hCap (Nat.mul_le_mul_right bps (by omega : I + F ≤ I + amt + F))
   have hFloor : (I + amt + F) * (10_000 - bps) ≤ (I + amt) * 10_000 := by rw [Nat.mul_sub]; omega
   have hComb : (I + F) * (S + minted) ≤ (I + amt + F) * S := by
-    have h := share_deposit_nav_monotone amt (I + F) S; dsimp only at h
-    rwa [← hm, show I + F + amt = I + amt + F by omega] at h
+    simpa only [← hm, show I + F + amt = I + amt + F by omega] using share_deposit_nav_monotone amt (I + F) S
   have hCash : I * (S + minted) ≤ (I + amt) * S := by
     have := Nat.mul_le_mul_right minted (by omega : I ≤ I + F); rw [Nat.mul_add, Nat.add_mul]; omega
   have h1 := Nat.mul_le_mul_left (minted * (10_000 - bps)) hComb
@@ -824,7 +811,6 @@ theorem kUpdate64_move_le (k : UInt64) (isPos : Bool) (delta : UInt64) (hk : k.t
     (kUpdate64 k isPos delta K_MAX).toNat ≤ K_MAX.toNat ∧
     k.toNat ≤ (kUpdate64 k isPos delta K_MAX).toNat + delta.toNat ∧
     (kUpdate64 k isPos delta K_MAX).toNat ≤ k.toNat + delta.toNat := by
-  refine ⟨kUpdate64_in_bounds k isPos delta K_MAX hk, ?_⟩
   unfold kUpdate64; cases isPos <;> simp [kSubClamped64_toNat, kAddClamped64_toNat] <;> omega
 
 def kSeq (k0 : UInt64) (steps : List (Bool × UInt64)) : UInt64 :=
@@ -883,8 +869,8 @@ def HandlerKRate (w : TypedWorld) (lag δ : Nat) (o : LiveOp) : Prop :=
     TypedKRate w lag δ (commitTx c metas signers sPost)
 
 theorem allLegs_of_accts_eq {w : TypedWorld} {Q : Market → Leg → Prop} {c c' : AccountDb}
-    (hAccts : c'.accts = c.accts) (h : AllLegs w Q c) : AllLegs w Q c' := by
-  unfold AllLegs at h ⊢; rw [hAccts]; exact h
+    (hAccts : c'.accts = c.accts) (h : AllLegs w Q c) : AllLegs w Q c' :=
+  fun k m hm hl hd hst pk p j hp => h k m (hAccts ▸ hm) hl hd hst pk p j (hAccts ▸ hp)
 
 theorem allLegs_of_external {w : TypedWorld} {Q : Market → Leg → Prop} {ext : Pubkey} {c c' : AccountDb}
     (hNe : ext ≠ w.progId)

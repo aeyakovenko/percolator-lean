@@ -11,8 +11,6 @@ open Percolator.Core.Kernels hiding getClockSlot
 local macro "peel " h:ident " with " v:rcasesPat st:ident run:ident : tactic =>
   `(tactic| obtain ⟨$v, $st, $run, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
 local macro "skipStep " h:ident : tactic => `(tactic| obtain ⟨_, _, _, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
-local macro "passCheck " h:ident " with " hc:ident : tactic =>
-  `(tactic| obtain ⟨$hc, $h⟩ := LeanSVM.Verify.bind_require_ok $h)
 theorem ifRun {α : Type} {p : Prop} [Decidable p] {a b : SolanaM α}
     {s t : SvmState} {v : α} (h : (if p then a else b) s = .ok v t) : (p ∧ a s = .ok v t) ∨ (¬ p ∧ b s = .ok v t) :=
   if hp : p then .inl ⟨hp, by simpa only [ite_eq_left hp] using h⟩
@@ -39,8 +37,6 @@ theorem matcherLeg_valid {p maxQty limitPrice : UInt64} {buy : UInt8} {price qty
     refine ⟨rfl, rfl, hreq.1.1.1, hreq.1.1.2, hreq.1.2, hreq.2, ?_, ?_, hpost⟩
     all_goals first | exact fun _ _ => hreq_1 | exact fun hl _ => absurd hl hc | exact fun _ hb => absurd hb hc_1
 open Percolator.Core.Kernels.Specs (succ_toNat lt8_of_not_ge ge8_of_ge)
-private theorem ta_inc {i c : UInt64} (h : i < c) : c.toNat - (i + 1).toNat < c.toNat - i.toNat := by u64_arith
-private theorem ta_dec {c : UInt64} (h : c > 0) : (c - 1).toNat < c.toNat := by u64_arith
 theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
     PureM (findMktInArrLoop mktArr lpKey i count) := by
   intro s r t h
@@ -48,7 +44,7 @@ theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
   svm_symexec +split h
   all_goals first | exact hpost | exact findMktInArrLoop_pure mktArr lpKey (i + 1) count s r t h
 termination_by count.toNat - i.toNat
-decreasing_by all_goals exact ta_inc hc
+decreasing_by all_goals svm_u64_arith
 /-- Trailing market lookup reads memory and identifies a matching canonical slot on a hit. -/
 theorem findMktInTrailLoop_readback {cur key count m : Ptr} {s t : SvmState}
     (h : findMktInTrailLoop cur key count s = .ok m t) :
@@ -60,7 +56,7 @@ theorem findMktInTrailLoop_readback {cur key count m : Ptr} {s t : SvmState}
     | exact ⟨hpost, fun hn => absurd hret hn⟩
     | exact ⟨hpost, fun _ => hret ▸ ⟨hc_2, hc_1⟩⟩
 termination_by count.toNat
-decreasing_by all_goals exact ta_dec hc
+decreasing_by all_goals svm_u64_arith
 private theorem verifyLegMktFresh_rule {pflData lp freshCtx curSlot : UInt64} {rl : Bool} {s s' : SvmState}
     (h : verifyLegMktFresh pflData lp freshCtx curSlot rl s = .ok () s')
     (hSp : StackRoom s (if rl then 40 else 24)) :
@@ -356,7 +352,7 @@ theorem handleRefreshLeg_spec {input : Ptr} {s post : SvmState} (h : handleRefre
       obtain ⟨_, _, _, h⟩ := KernelSpecs.do_if_val_jp_ok h
       iterate 9 skipStep h
       exact ((bind_ok_iff _ _ _ _ _).mp h).elim fun _ ⟨m, h1, h2⟩ => ⟨_, m, h1, h2⟩
-    · passCheck h with zero
+    · obtain ⟨zero, h⟩ := bind_require_ok h
       exact Or.inr ⟨beq_iff_eq.mp zero, (bind_ok_iff _ _ _ _ _).mp h⟩
 /-- Typed record readback and array frame for the two stores of a bankruptcy
 probe. The frame hypotheses describe the account layout, independently of the
@@ -524,7 +520,7 @@ theorem handleTradeWithMatcher_spec {input : Ptr} {s post : SvmState}
   unfold handleTradeWithMatcher at h
   peel h with ⟨n, first, slice, pid⟩ parsePre hParse
   iterate 2 skipStep h
-  passCheck h with hK
+  obtain ⟨hK, h⟩ := bind_require_ok h
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hK
   iterate 2 skipStep h
   peel h with ⟨dex, taker, owner, lp, prog, ctx, otherIx, otherProg⟩ parsed hAccounts
@@ -543,10 +539,10 @@ private theorem tradePkzRule {β : Type} {p : Ptr} {f : Bool → SolanaM β} {s 
     f (decide (readPubkey s p = Pubkey.zero)) s = .ok r s' :=
   PeelFrameAuto.bind_pubkeyIsZero_ok h
 private theorem tb_some {c : Chain} {key : Pubkey} {P : ChainAcct → Prop} (h : P (c.acctOrEmpty key))
-    (h0 : c.accts key = none → ¬ P (c.acctOrEmpty key)) : ∃ a, c.accts key = some a ∧ P a := by
-  cases hc : c.accts key with
-  | none => exact absurd h (h0 hc)
-  | some a => exact ⟨a, rfl, by rwa [Chain.acctOrEmpty, hc] at h⟩
+    (h0 : c.accts key = none → ¬ P (c.acctOrEmpty key)) : ∃ a, c.accts key = some a ∧ P a :=
+  match hc : c.accts key with
+  | none => absurd h (h0 hc)
+  | some a => ⟨a, rfl, by rwa [Chain.acctOrEmpty, hc] at h⟩
 /- The serialized signer, ownership and CPI-target facts shared by both entry points. -/
 set_option quotPrecheck false in
 set_option hygiene false in

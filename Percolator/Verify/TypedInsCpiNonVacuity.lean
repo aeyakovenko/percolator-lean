@@ -196,9 +196,7 @@ private theorem f13_av {p l : Ptr} (h : f13Off p l = true) (x : Ptr) : inSpan p 
 private def f13Cs : SvmState :=
   { mem := marshalCpiCalleeMem pkPerc depMem f13Inv, stackSp := STACK_MEM_HI, callerProgramId := pubkeyToBytes pkPerc,
     txDataAllocated := f13Inv.txDataAllocated, cpiHandler := defaultCpiHandler }
-private theorem f13_marshal : marshalCpiCalleeState pkPerc depMem f13Inv = some f13Cs := by
-  rw [marshalCpiCalleeState, marshalCpiCalleeStateWith, ite_eq_left (by decide)]
-  rfl
+private theorem f13_marshal : marshalCpiCalleeState pkPerc depMem f13Inv = some f13Cs := rfl
 private theorem f13_hv : ValidSerializedInput f13Cs ACC_MEM_LO f13Specs 9 := by
   simpa only [f13_specs_eq, show f13Inv.dataLen = 9 from rfl] using marshalCpiCalleeState_valid_input f13_marshal
 private abbrev f13Amt : UInt64 := f13Cs.readU64 (f13Ix + 1)

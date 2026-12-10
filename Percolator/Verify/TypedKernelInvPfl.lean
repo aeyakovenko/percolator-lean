@@ -95,7 +95,6 @@ structure AllocatedSlot (d m p i : Ptr) (s t : SvmState) : Prop where
 
 theorem allocation_effect {d m p key mid i : Ptr} {s t : SvmState} (pf : PFrame d m p)
     (run : findOrAllocLegSlot p key mid s = .ok i t) : AllocatedSlot d m p i s t := by
-  unfold findOrAllocLegSlot at run
   obtain ⟨found, scanned, scan, rest⟩ := (bind_ok_iff ..).mp run
   obtain ⟨hs, result⟩ := findLegLoop_spec _ _ _ _ _ _ scan
   subst scanned
@@ -112,7 +111,6 @@ theorem allocation_effect {d m p key mid i : Ptr} {s t : SvmState} (pf : PFrame 
     svm_step_one tail
     have hi : empty.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq
     have vl := (pf.leg hi).vl
-    have nw : (legPtrAt p empty + Leg.marketOff).toNat + 32 ≤ 2 ^ 64 := (vl.field_noWrap (by decide)).2.1
     svm_symexec tail
     subst i
     have mem : memEqOutside t.mem s.mem (inSpan (legPtrAt p empty) Leg.size) := by svm_frame_close
@@ -239,7 +237,6 @@ theorem rawLeg_frame (pf : PFrame d m p) (hi : i.toNat < 8) (room : StackRoom s 
     (run : rawLegOp m p i raw cur side s = .ok () t) :
     AccountFrameAuto.StepFrame (fun x => inSpan m Market.size x ∨ inSpan p PflOff.size x) 40 s t := by
   have vm := pf.vm
-  have vp := pf.vp
   have vl := (pf.leg hi).vl
   have := legPtrAt_toNat pf hi
   cases side <;> simp only [rawLegOp, creditLegRaw, debitLegRaw] at run
@@ -364,7 +361,6 @@ theorem reduction_prefix {m p q i j qty x y slot : UInt64} {req : Bool} {s t : S
     (run : bilateralReduceCore m p q i j qty x y slot req s = .ok () t) :
     ∃ u oiL oiS rL rS adlL adlS, AccountFrameAuto.StepFrame (fun _ => False) 32 s u ∧
       adlL ≤ ADL_ONE ∧ adlS ≤ ADL_ONE ∧ reductionTail m p q i j x y slot oiL oiS rL rS adlL adlS u = .ok () t := by
-  have hi := room.2
   unfold bilateralReduceCore at run
   simp only [← reductionTail.eq_def] at run
   svm_symexec +split run using [deriveAdl_frame, closeCap_frame]
