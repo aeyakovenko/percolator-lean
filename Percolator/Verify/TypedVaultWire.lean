@@ -103,9 +103,6 @@ theorem stepFacts_core (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop) (hOth : �
     ⟨fun _ h _ => Option.some.inj (hD.symm.trans h) ▸ ⟨dA', hD', hDxl, hQm', hVk'.trans hVk.symm⟩,
       fun k => (checked k).fmkt, fun k => (checked k).fret⟩, hLed, hMono⟩
 /-! The transfers rewrite the DEX, one record, and the two token accounts. -/
-private theorem same_acct {k k' : Pubkey} {a a' : ChainAcct} (h : c.accts k = some a) (hk : k = k')
-    (h' : c.accts k' = some a') : a = a' :=
-  Option.some.inj ((hk ▸ h).symm.trans h')
 /-- Dirty-key certificate for a token slot: size 165 before/after, same owner, same magic word. -/
 private theorem dirtyOK_token {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post : ChainAcct} (hPre : c.accts
     k = some pre) (hPost : c'.accts k = some post) (hsz : pre.data.size = 165) (hsz' : post.data.size = 165) (hO :
@@ -127,7 +124,7 @@ private theorem xferDirty (Pre : PreGen codec b stSz stMagic) (P : PostGen codec
   · obtain ⟨_, hdc, -, hdsz, -⟩ := P.dexCommit
     have hdx : (b.acct 0).data.size ≠ Market.size.toNat := Pre.dexSize ▸ by decide
     exact DirtyOK.sized Pre.dexPresent hdc hdx (hdsz ▸ hdx) (hdsz ▸ Pre.dexSize ▸ by decide)
-      (fun hr => absurd hr (not_isRetiredAcct_of_magic Pre.dexMagic))
+      (absurd · (not_isRetiredAcct_of_magic Pre.dexMagic))
   · exact hSt
   · obtain ⟨_, hsc, hso, hssz, -, -, -, -, -, -, hsmg⟩ := P.srcCommit
     exact dirtyOK_token (token_slot_present P.srcSize) hsc P.srcSize hssz hso hsmg
@@ -140,15 +137,14 @@ private theorem xfer_ne (Pre : PreGen codec b stSz stMagic) (P : PostGen codec b
     (hDsz : dA.data.size = Dex.size.toNat) (hVsz : vA.data.size = 165) :
     b.key 0 ≠ w.vaultKey ∧ b.key 1 ≠ w.vaultKey ∧ b.key 1 ≠ w.dexKey ∧
       b.key src ≠ w.dexKey ∧ b.key dst ≠ w.dexKey := by
-  have different {i : Fin 7} {k : Pubkey} {a : ChainAcct} {n m : Nat}
-      (hi : c.accts (b.key i) = some (b.acct i)) (hk : c.accts k = some a)
-      (iSize : (b.acct i).data.size = n) (kSize : a.data.size = m)
-      (ne : n ≠ m) : b.key i ≠ k :=
-    fun h => ne (iSize.symm.trans ((congrArg (·.data.size) (same_acct hi h hk)).trans kSize))
-  exact ⟨different Pre.dexPresent hV Pre.dexSize hVsz (by decide),
-    different Pre.stPresent hV Pre.stSize hVsz hSz1.2, different Pre.stPresent hD Pre.stSize hDsz hSz1.1,
-    different (token_slot_present P.srcSize) hD P.srcSize hDsz (by decide),
-    different (token_slot_present P.dstSize) hD P.dstSize hDsz (by decide)⟩
+  have different {i : Fin 7} {key : Pubkey} {a : ChainAcct} {n m : Nat}
+      (old : c.accts key = some a) (left : (b.acct i).data.size = n) (right : a.data.size = m)
+      (ne : n ≠ m) : b.key i ≠ key := fun hit =>
+    ne (left.symm.trans ((congrArg (fun k => (c.acctOrEmpty k).data.size) hit).trans
+      ((congrArg (·.data.size) (acctOrEmpty_eq_of_lookup old)).trans right)))
+  exact ⟨different hV Pre.dexSize hVsz (by decide), different hV Pre.stSize hVsz hSz1.2,
+    different hD Pre.stSize hDsz hSz1.1, different hD P.srcSize hDsz (by decide),
+    different hD P.dstSize hDsz (by decide)⟩
 private theorem dex_updated (P : PostGen codec b src dst mint amount du au sPost)
     (isDex : IsDexAcct w.progId (b.acct 0)) (conserved : DexBucketsConserved (dexOf (b.acct 0)))
     (magic : (du (dexOf (b.acct 0))).magic = (dexOf (b.acct 0)).magic) :
@@ -175,7 +171,7 @@ private theorem vault_credit (P : PostGen codec b src dst mint amount du au sPos
       v'.splAmount.toNat = v.splAmount.toNat + if b.key dst = w.vaultKey then amount.toNat else 0 := by
   classical
   by_cases dest : b.key dst = w.vaultKey
-  · obtain rfl : b.acct dst = v := same_acct (token_slot_present P.dstSize) dest lookup
+  · obtain rfl : b.acct dst = v := (congrArg c.acctOrEmpty dest).trans (acctOrEmpty_eq_of_lookup lookup)
     obtain ⟨v', hv', owner, size, mint, auth, state, delegate, bound, balance, -⟩ := P.dstCommit
     exact ⟨v', dest ▸ hv', ⟨owner.trans P.dstOwner, size, state⟩, mint.trans P.dstMintPre.symm,
       auth, delegate, by rw [balance, UInt64.toNat_add, Nat.mod_eq_of_lt bound, ite_eq_left dest]⟩
@@ -183,107 +179,84 @@ private theorem vault_credit (P : PostGen codec b src dst mint amount du au sPos
     obtain ⟨token, mint, auth, delegate, balance⟩ := spl_eq_of_data_eq owner data
     exact ⟨v', hv', token.mpr init, mint, auth, delegate, by rw [balance, ite_eq_right dest, Nat.add_zero]⟩
 
-private theorem outsideFour {A B C D R : Prop} (f : ¬ A → ¬ B → ¬ C → ¬ D → R)
-    (outside : ¬ (A ∨ B ∨ C ∨ D)) : R :=
-  f (outside ∘ Or.inl) (outside ∘ Or.inr ∘ Or.inl)
-    (outside ∘ Or.inr ∘ Or.inr ∘ Or.inl) (outside ∘ Or.inr ∘ Or.inr ∘ Or.inr)
+/-- The vault is credited by an authorized user or debited under the DEX PDA seeds. -/
+private inductive VaultMove {o : LiveOp} (b : TxSlotBundle c metas signers ix w.progId 7) (amount : UInt64)
+    (du : Dex → Dex) : Fin 7 → Fin 7 → Fin 7 → Prop where
+  | deposit (auth : Authorization b vaultSlots)
+      (authority : (b.acct 3).splOwner = b.key 2 ∨ (b.acct 3).splDelegateOpt = 1)
+      (credit : ∀ d, (du d).vaultBalance = d.vaultBalance + amount) : VaultMove b amount du 3 5 4
+  | withdraw {sl : TransferSlots} (auth : Authorization b sl) (outflow : o.isOutflow = true)
+      (scope : w.VaultSeedScope o metas) (seed : b.key sl.vault ∉ signers → ∃ bump : UInt8,
+        pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (b.key 0) bump) (pubkeyToBytes w.progId) =
+          pubkeyToBytes (b.key sl.vault))
+      (funded : amount.toNat ≤ (dexOf (b.acct 0)).vaultBalance.toNat)
+      (debit : ∀ d, (du d).vaultBalance = d.vaultBalance - amount) :
+      VaultMove b amount du sl.vault sl.counterparty sl.mint
 
-private abbrev transferStep (hInv : w.Inv c)
+private theorem transferStep (hInv : w.Inv c)
+    (sign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
     (pre : PreGen codec b stSz stMagic) (post : PostGen codec b src dst mint amount du au sPost)
-    (state : DirtyOK w c (commitTx c metas signers sPost) (b.key 1)) :=
-  stepFacts_core (o := o) hInv _ (fun k a => outsideFour (post.others k a))
-    (fun k => outsideFour (post.othersNone k)) (xferDirty pre post state)
-
+    (move : VaultMove (o := o) b amount du src dst mint)
+    (fields : ∀ d, (du d).magic = d.magic ∧ (du d).vaultPda = d.vaultPda ∧ (du d).quoteMint = d.quoteMint)
+    (state : DirtyOK w c (commitTx c metas signers sPost) (b.key 1))
+    (size : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165 := by decide) :
+    StepFacts w (.live o) c (commitTx c metas signers sPost) := by
+  refine stepFacts_core hInv _ ?_ ?_ (xferDirty pre post state) ?_
+  · intro k a clean
+    simp only [not_or] at clean
+    exact post.others k a clean.1 clean.2.1 clean.2.2.1 clean.2.2.2
+  · intro k clean
+    simp only [not_or] at clean
+    exact post.othersNone k clean.1 clean.2.1 clean.2.2.1 clean.2.2.2
+  intro d v hd hv isDex vault conserved token mintKey owner delegate backed
+  obtain ⟨d0, d1, m1, ms, md⟩ := xfer_ne pre post size hd hv isDex.2.1 token.2.1
+  have source (hit : b.key src = w.vaultKey) : b.key 0 = w.dexKey := by
+    cases move with
+    | deposit auth authority _ =>
+      obtain rfl : b.acct 3 = v := (congrArg c.acctOrEmpty hit).trans (acctOrEmpty_eq_of_lookup hv)
+      rcases authority with key | del
+      · exact (w.vaultKey_not_mem_signers sign (owner.symm.trans key ▸ auth.signer)).elim
+      · exact absurd (delegate.symm.trans del) (by decide)
+    | withdraw _ outflow scope seed _ _ =>
+      obtain ⟨bump, pda⟩ := seed (hit ▸ w.vaultKey_not_mem_signers sign)
+      exact (w.vaultPdaTargetSeedUnique _ bump (scope outflow (Nat.lt_of_lt_of_le (by decide) b.hLen) bump)
+        (hit ▸ pda)).1
+  by_cases tracked : b.key 0 = w.dexKey
+  · obtain rfl : b.acct 0 = d := (congrArg c.acctOrEmpty tracked).trans (acctOrEmpty_eq_of_lookup hd)
+    obtain ⟨magic, pda, quote⟩ := fields (dexOf (b.acct 0))
+    obtain ⟨d', lookup, good, read, buckets⟩ := dex_updated post isDex conserved magic
+    refine ⟨d', ?_⟩
+    have lookup' : (commitTx c metas signers sPost).accts w.dexKey = some d' := tracked ▸ lookup
+    rw [read] at buckets
+    simp only [lookup', good, buckets, read, pda, quote, vault, true_and]
+    cases move with
+    | deposit auth _ credit =>
+      have dstKey := auth.vault.trans ((congrArg Dex.vaultPda pre.dexRead.symm).trans vault)
+      obtain rfl : b.acct 5 = v := (congrArg c.acctOrEmpty dstKey).trans (acctOrEmpty_eq_of_lookup hv)
+      obtain ⟨v', hv', ho, sz, hm, hw, hs, del, bound, balance, -⟩ := post.dstCommit
+      refine ⟨v', dstKey ▸ hv', ⟨ho.trans post.dstOwner, sz, hs⟩, hm.trans (post.dstMintPre.symm.trans mintKey),
+        hw.trans owner, del.trans delegate, ?_⟩
+      rw [credit, balance, UInt64.toNat_add, UInt64.toNat_add]
+      simp only [Nat.mod_eq_of_lt (by omega : (dexOf (b.acct 0)).vaultBalance.toNat + amount.toNat < 2 ^ 64),
+        Nat.mod_eq_of_lt bound]
+      omega
+    | withdraw auth outflow _ _ funded debit =>
+      have srcKey := auth.vault.trans ((congrArg Dex.vaultPda pre.dexRead.symm).trans vault)
+      obtain rfl : b.acct _ = v := (congrArg c.acctOrEmpty srcKey).trans (acctOrEmpty_eq_of_lookup hv)
+      obtain ⟨v', hv', ho, sz, hm, hw, hs, del, bound, balance, -⟩ := post.srcCommit
+      refine ⟨v', srcKey ▸ hv', ⟨ho.trans post.srcOwner, sz, hs⟩, hm.trans (post.srcMintPre.symm.trans mintKey),
+        hw.trans owner, del delegate, ?_⟩
+      rw [debit, balance, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr funded),
+        UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr bound)]
+      simp only [outflow, Bool.true_eq_false, false_implies, and_true]
+      omega
+  · obtain ⟨d', hdc, good, read⟩ := dex_kept post hd isDex tracked m1 ms md
+    obtain ⟨v', hv', init, hm, hw, del, balance⟩ := vault_credit post hv token d0 d1 (tracked ∘ source)
+    refine ⟨d', v', hdc, good, read ▸ vault, read ▸ conserved, congrArg Dex.quoteMint read, hv', init,
+      read ▸ hm.trans mintKey, hw.trans owner, del.trans delegate, ?_⟩
+    rw [read]
+    omega
 end Transfer
-
-/-- **Deposit wrapper**: a handler that moves tokens from a user account (slot 3, user-signed) into the vault (slot
-    5) and rewrites the DEX account (slot 0) and one state account (slot 1). -/
-private theorem stepFacts_deposit (hInv : w.Inv c) (hSig : ExtendedSignerOk w.isOffCurve
-    w.allowedSigners w.allowedInboundPdas signers) {α : Type} {codec : TypedStructCodec α} {stSz : UInt64} {stMagic :
-    UInt32} (b : TxSlotBundle c metas signers ix w.progId 7) {amount : UInt64} {du : Dex → Dex} {au : α → α} (Auth :
-    Authorization b vaultSlots) (hAuthFact : (b.acct 3).splOwner = b.key 2 ∨ (b.acct 3).splDelegateOpt = 1) (Pre :
-    PreGen codec b stSz stMagic) (P : PostGen codec b 3 5 4 amount du au sPost) (hDu : ∀ d, (du d).vaultBalance =
-    d.vaultBalance + amount ∧ (du d).magic = d.magic ∧ (du d).vaultPda = d.vaultPda ∧ (du d).quoteMint = d.quoteMint)
-    (hSz1 : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165) (hSt : DirtyOK w c (commitTx c metas signers sPost) (b.key
-    1)) : StepFacts w (.live o) c (commitTx c metas signers sPost) := by
-  have hP3 := token_slot_present P.srcSize
-  have hVa : b.key 5 = (dexOf (b.acct 0)).vaultPda := Auth.vault.trans (congrArg Dex.vaultPda Pre.dexRead.symm)
-  apply transferStep hInv Pre P hSt
-  intro dA vA hD hV hDl hVk hBk hVi hMint hOwn hDel hBack
-  obtain ⟨ne0V, ne1V, ne1D, ne3D, ne5D⟩ := xfer_ne Pre P hSz1 hD hV hDl.2.1 hVi.2.1
-  have hk3 : b.key 3 ≠ w.vaultKey := by
-    intro h
-    obtain rfl : b.acct 3 = vA := same_acct hP3 h hV
-    rcases hAuthFact with ho | hd
-    · exact w.vaultKey_not_mem_signers hSig (hOwn.symm.trans ho ▸ Auth.signer)
-    · exact absurd (hDel.symm.trans hd) (by decide)
-  obtain ⟨v', hv', vInit, vMint, vOwner, vDelegate, vBalance⟩ := vault_credit P hV hVi ne0V ne1V hk3
-  by_cases hk0 : b.key 0 = w.dexKey
-  · obtain rfl : b.acct 0 = dA := same_acct Pre.dexPresent hk0 hD
-    have hk5 := hVa.trans hVk
-    rw [ite_eq_left hk5] at vBalance
-    have bound := v'.splAmount.toNat_lt
-    rw [vBalance] at bound
-    obtain ⟨hVb, hMg, hVp, hQm⟩ := hDu (dexOf (b.acct 0))
-    obtain ⟨d', hdc, hIs, hdex, hC⟩ := dex_updated P hDl hBk hMg
-    have balance : (dexOf d').vaultBalance.toNat = (dexOf (b.acct 0)).vaultBalance.toNat + amount.toNat := by
-      rw [hdex, hVb, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-    exact ⟨d', v', hk0 ▸ hdc, hIs, by rwa [hdex, hVp], hC, by rw [hdex, hQm], hv', vInit,
-      by rw [hdex, hQm, vMint, hMint], vOwner.trans hOwn, vDelegate.trans hDel, by omega, by omega,
-      fun _ => by omega⟩
-  · obtain ⟨d', hdc, hIs, hdex⟩ := dex_kept P hD hDl hk0 ne1D ne3D ne5D
-    have balance := congrArg (fun d : Dex => d.vaultBalance.toNat) hdex
-    exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], congrArg Dex.quoteMint hdex, hv', vInit,
-      by rw [hdex, vMint, hMint], vOwner.trans hOwn, vDelegate.trans hDel, by omega, by omega, fun _ => by omega⟩
-/-! ## 5. Withdraw wrappers (PDA-signed transfer out of the vault) -/
-/-- **Slot-generic withdraw**: the vault slot `sl.vault` is debited (PDA-signed by the DEX's vault seeds) into the
-    counterparty slot `sl.counterparty`. The write updates the DEX (slot 0) and one state account (slot 1). -/
-private theorem stepFacts_withdrawGen (hOut : o.isOutflow = true) (hInv : w.Inv c)
-    (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) {α : Type} {codec :
-      TypedStructCodec
-    α} {stSz : UInt64} {stMagic : UInt32} (b : TxSlotBundle c metas signers ix w.progId 7)
-    (hScope : w.VaultSeedScope o metas) (sl : TransferSlots)
-    {amount : UInt64} {du : Dex → Dex} {au : α → α} (Auth : Authorization b sl) (hPda : b.key sl.vault ∉ signers → ∃
-    bump : UInt8, pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (b.key 0) bump) (pubkeyToBytes w.progId) = pubkeyToBytes
-    (b.key sl.vault)) (hLeV : amount.toNat ≤ (Dex.readBytes (b.acct 0).data).vaultBalance.toNat) (Pre : PreGen codec b
-    stSz stMagic) (P : PostGen codec b sl.vault sl.counterparty sl.mint amount du au sPost) (hDu : ∀ d, amount.toNat ≤
-    d.vaultBalance.toNat → (du d).vaultBalance = d.vaultBalance - amount ∧ (du d).magic = d.magic ∧ (du d).vaultPda =
-    d.vaultPda ∧ (du d).quoteMint = d.quoteMint) (hSz1 : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165) (hSt :
-    DirtyOK w c (commitTx c metas signers sPost) (b.key 1)) : StepFacts w (.live o) c (commitTx c metas signers sPost)
-    := by
-  have hPS := token_slot_present P.srcSize
-  have hVa : b.key sl.vault = (dexOf (b.acct 0)).vaultPda := Auth.vault.trans (congrArg Dex.vaultPda Pre.dexRead.symm)
-  apply transferStep hInv Pre P hSt
-  intro dA vA hD hV hDl hVk hBk hVi hMint hOwn hDel hBack
-  obtain ⟨ne0V, ne1V, ne1D, neSD, neDD⟩ := xfer_ne Pre P hSz1 hD hV hDl.2.1 hVi.2.1
-  by_cases hkS : b.key sl.vault = w.vaultKey
-  · -- the vault is the source: the PDA seeds force the DEX slot to be our DEX
-    obtain ⟨bump, hpd⟩ := hPda (hkS ▸ w.vaultKey_not_mem_signers hSig)
-    have hDomain := hScope hOut (Nat.lt_of_lt_of_le (by decide : 0 < 7) b.hLen) bump
-    have hk0 : b.key 0 = w.dexKey := (w.vaultPdaTargetSeedUnique (b.key 0) bump hDomain (hkS ▸ hpd)).1
-    obtain rfl : b.acct sl.vault = vA := same_acct hPS hkS hV
-    obtain rfl : b.acct 0 = dA := same_acct Pre.dexPresent hk0 hD
-    obtain ⟨v', hvc, hvo, hvsz, hvm, hvow, hvst, hvdel, hfund, hvamt, -⟩ := P.srcCommit
-    have hLe : amount.toNat ≤ (dexOf (b.acct 0)).vaultBalance.toNat := hLeV
-    obtain ⟨hVb, hMg, hVp, hQm⟩ := hDu (dexOf (b.acct 0)) hLe
-    obtain ⟨d', hdc, hIs, hdex, hC⟩ := dex_updated P hDl hBk hMg
-    have hAmt : v'.splAmount.toNat = (b.acct sl.vault).splAmount.toNat - amount.toNat := by
-      rw [hvamt]
-      exact UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hfund)
-    have hVn : (dexOf d').vaultBalance.toNat = (dexOf (b.acct 0)).vaultBalance.toNat - amount.toNat := by
-      rw [hdex, hVb]
-      exact UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe)
-    have vMint : v'.splMint = (dexOf (b.acct 0)).quoteMint := hvm.trans (P.srcMintPre.symm.trans hMint)
-    exact ⟨d', v', hk0 ▸ hdc, hIs, by rwa [hdex, hVp],
-      hC, by rw [hdex, hQm], hkS ▸ hvc, ⟨hvo.trans P.srcOwner, hvsz, hvst⟩, by rwa [hdex, hQm],
-      hvow.trans hOwn, hvdel hDel, by omega, by omega, fun h => absurd (hOut.symm.trans h) (by decide)⟩
-  have hk0 : b.key 0 ≠ w.dexKey := fun h => hkS (hVa.trans
-    ((congrArg (fun a => (dexOf a).vaultPda) (same_acct Pre.dexPresent h hD)).trans hVk))
-  obtain ⟨d', hdc, hIs, hdex⟩ := dex_kept P hD hDl hk0 ne1D neSD neDD
-  obtain ⟨v', hv', vInit, vMint, vOwner, vDelegate, vBalance⟩ := vault_credit P hV hVi ne0V ne1V hkS
-  have balance := congrArg (fun d : Dex => d.vaultBalance.toNat) hdex
-  exact ⟨d', v', hdc, hIs, by rwa [hdex], by rwa [hdex], congrArg Dex.quoteMint hdex, hv', vInit,
-    by rw [hdex, vMint, hMint], vOwner.trans hOwn, vDelegate.trans hDel, by omega, by omega, fun _ => by omega⟩
 /-- Dirty-key certificate for a market state slot rewritten by a typed update that keeps the DEX link, authority
     keys, and magic, and preserves the global market invariant. -/
 theorem dirtyOK_market {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post : ChainAcct}
@@ -348,29 +321,30 @@ end Commit
 theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
   constructor
   all_goals intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun hScope
-  · obtain ⟨b, Auth, -, -, hAuthF, Pre, ⟨Post, _⟩, Legs⟩ := handleDepositCollateral_complete hB hPol hRun
-    obtain ⟨a1, hac, hao, hasz, har⟩ := Post.stateCommit
-    have hLeg j hj := portfolio_legs_of_bytes (Legs a1 hac) (j := j) hj
-    exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
-      (dirtyOK_portfolio_upd hInv Pre.stPresent hac hasz Pre.stOwner Pre.stSize Pre.stMagic
-        (au := fun p => {p with capital := p.capital + byteArrayReadU64 ix 1})
-        (fun p => ⟨rfl, rfl⟩) har hLeg)
-  · obtain ⟨b, Auth, -, -, hPda, hLeV, Pre, ⟨Post, _⟩, ⟨a1, hac1, hLegs⟩, _⟩ :=
+  case' depositCollateral =>
+    obtain ⟨b, Auth, -, -, source, Pre, ⟨Post, _⟩, bytes⟩ := handleDepositCollateral_complete hB hPol hRun
+    obtain ⟨a, lookup, _, size, read⟩ := Post.stateCommit
+    let update (p : PortfolioHeader) := {p with capital := p.capital + byteArrayReadU64 ix 1}
+    have legs j hj := portfolio_legs_of_bytes (bytes a lookup) (j := j) hj
+    apply transferStep hInv hSig Pre Post (.deposit Auth source fun _ => rfl) (fun _ => ⟨rfl, rfl, rfl⟩)
+  case' withdrawCollateral =>
+    obtain ⟨b, Auth, -, -, seed, funded, Pre, ⟨Post, _⟩, ⟨a, lookup, legs⟩, _⟩ :=
       handleWithdrawCollateral_complete hB hPol hRun
-    obtain ⟨a2, hac, -, hasz, har⟩ := Post.stateCommit
-    cases hac1.symm.trans hac
-    exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
-      (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
-      (dirtyOK_portfolio_upd hInv Pre.stPresent hac hasz Pre.stOwner Pre.stSize Pre.stMagic
-        (au := fun p => {p with capital := p.capital - byteArrayReadU64 ix 1})
-        (fun p => ⟨rfl, rfl⟩) har hLegs)
+    obtain ⟨_, lookup', _, size, read⟩ := Post.stateCommit
+    cases lookup.symm.trans lookup'
+    let update (p : PortfolioHeader) := {p with capital := p.capital - byteArrayReadU64 ix 1}
+    apply transferStep hInv hSig Pre Post (.withdraw Auth rfl hScope seed funded fun _ => rfl)
+      (fun _ => ⟨rfl, rfl, rfl⟩)
+  case depositCollateral | withdrawCollateral =>
+    exact dirtyOK_portfolio_upd hInv Pre.stPresent lookup size Pre.stOwner Pre.stSize Pre.stMagic
+      (au := update) (fun _ => ⟨rfl, rfl⟩) read legs
   case' depositInsurance =>
     obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post, _⟩ := handleDepositInsurance_gen_noWrap hB hPol hRun
   case' depositBuffer =>
     obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositBuffer_gen hB hPol hRun
   case depositInsurance | depositBuffer =>
-    exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun _ => ⟨rfl, rfl, rfl, rfl⟩)
-      ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
+    exact transferStep hInv hSig Pre Post (.deposit Auth hAuthF fun _ => rfl) (fun _ => ⟨rfl, rfl, rfl⟩)
+      (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
   case' claimReward =>
     obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, ⟨Post, _⟩⟩ := handleClaimReward_complete hB hPol hRun
   case' withdrawInsurance =>
@@ -378,8 +352,8 @@ theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
   case' withdrawBuffer =>
     obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol hRun
   all_goals
-    exact stepFacts_withdrawGen rfl hInv hSig b hScope _ Auth hPda hLeV Pre Post
-      (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
+    exact transferStep hInv hSig Pre Post (.withdraw Auth rfl hScope hPda hLeV fun _ => rfl)
+      (fun _ => ⟨rfl, rfl, rfl⟩)
       (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 #print axioms vaultOpsPres
 end Percolator.Verify.TypedVaultWire
