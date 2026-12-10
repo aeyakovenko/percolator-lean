@@ -29,6 +29,7 @@ import Percolator.Verify.TypedTradeWire2
 import Percolator.Verify.TypedTradeWire3
 import Percolator.Verify.TypedComposition
 import Percolator.Verify.TypedInsSlippageAndNoSat
+import Percolator.Verify.TypedInsCpiNonVacuity
 import Percolator.Verify.TypedCensorshipBounds
 import Percolator.Verify.TypedFrozenAndGenesis
 import Percolator.Verify.TypedGeneralLiveness
@@ -116,6 +117,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedTradeWire3.",
     "Percolator.Verify.TypedComposition.",
     "Percolator.Verify.TypedInsSlippageAndNoSat.",
+    "Percolator.Verify.TypedInsCpiNonVacuity.",
     "Percolator.Verify.TypedCensorshipBounds.",
     "Percolator.Verify.TypedFrozenAndGenesis.",
     "Percolator.Verify.TypedGeneralLiveness.",

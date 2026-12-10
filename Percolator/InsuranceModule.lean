@@ -33,6 +33,11 @@
      the legacy 4-seed address). `RequestWithdraw` (Op 4) queues shares without burning them (the LP
      stays exposed to losses), `CancelWithdraw` (Op 5) clears the queue, and `Withdraw` then needs
      `0 < burn <= pending` and `curSlot >= unlockSlot`.
+  8. Reincarnation guard (Issue #54 #5, `F3`): `InitPool` binds `pool.marketId := mkt.marketId`, and every
+     handler that reads `mkt` alongside `pool` (`Deposit`, `Withdraw`, `RequestWithdraw`) rejects a live Core
+     market whose `marketId` differs (`PErr.marketMismatch`). A resolved market closed via Core `Op 19` and
+     re-created at the SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit
+     an old pool PDA.
 -/
 import LeanSVM
 import Percolator.Layout
@@ -80,10 +85,10 @@ namespace IErr
   def withdrawAlreadyPending : UInt64 := 514
 end IErr
 
-/-! ### Exact Byte Offsets: `InsPool` (160 B) & `InsReceipt` (104 B) -/
+/-! ### Exact Byte Offsets: `InsPool` (168 B) & `InsReceipt` (136 B) -/
 
 namespace InsPoolOff
-  def size           : UInt64 := 160
+  def size           : UInt64 := 168
   def magic          : UInt64 := 0   -- u32 ("INSP")
   def bump           : UInt64 := 4   -- u8  (PDA bump for ["ins_pool", mkt.key, cooldownSlots_le])
   def poolKind       : UInt64 := 5   -- u8  (0 = Insurance pool via Core Op 8/9; 1 = Buffer pool via Op 24/25)
@@ -95,6 +100,7 @@ namespace InsPoolOff
   def market         : UInt64 := 88  -- Pubkey (32)
   def quoteMint      : UInt64 := 120 -- Pubkey (32)
   def withdrawDelaySlots : UInt64 := 152 -- u64 (queued-withdraw timer in slots; 0 = instant withdraw)
+  def marketId       : UInt64 := 160 -- u64 (Core `Market.marketId` bound at `InitPool`; reincarnation guard)
 end InsPoolOff
 
 namespace InsRecOff
@@ -116,7 +122,7 @@ end InsRecOff
 theorem ins_layout_sizes_valid :
     InsPoolOff.quoteMint + 32 ≤ InsPoolOff.size ∧ InsPoolOff.size % 8 == 0 ∧
     InsRecOff.owner + 32 ≤ InsRecOff.size ∧ InsRecOff.size % 8 == 0 ∧
-    InsPoolOff.withdrawDelaySlots + 8 ≤ InsPoolOff.size ∧
+    InsPoolOff.withdrawDelaySlots + 8 ≤ InsPoolOff.marketId ∧ InsPoolOff.marketId + 8 ≤ InsPoolOff.size ∧
     InsRecOff.minShares + 8 ≤ InsRecOff.size := by
   decide
 
@@ -211,6 +217,10 @@ def getClockSlot : SolanaM UInt64 := do
   let rc ← sysGetClock buf
   SolanaM.require (rc == 0) Err.invalidAccountData
   loadU64 buf 0
+
+/-- Reincarnation guard (Issue #54 #5): the pool's bound `marketId` must equal the live market's `marketId`. -/
+def requireMarketId (pData mData : Ptr) : SolanaM Unit := do
+  SolanaM.require ((← loadU64 pData InsPoolOff.marketId) == (← loadU64 mData MktOff.marketId)) PErr.marketMismatch
 
 def checkInsPool (pool : AccountView) (progId : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr pool) progId) Err.illegalOwner
@@ -426,6 +436,8 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← AccountView.dataLen mkt) >= MktOff.size) Err.invalidAccountData
   let mData := AccountView.dataPtr mkt
   SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  -- Bind the exact Core `Market` instance (Issue #54 #5): a re-created market at this pubkey differs.
+  let marketId ← loadU64 mData MktOff.marketId
   SolanaM.require (← pubkeyEq (mData + MktOff.dex) (AccountView.keyPtr dex)) IErr.dexMismatch
   SolanaM.require (← pubkeyEq (mData + poolAuthOff poolKind)
     (AccountView.keyPtr pool)) IErr.authMismatch
@@ -455,6 +467,7 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   storeU64 pData InsPoolOff.cooldownSlots cooldownSlots
   storeU64 pData InsPoolOff.totalShares 0
   storeU64 pData InsPoolOff.withdrawDelaySlots withdrawDelaySlots
+  storeU64 pData InsPoolOff.marketId marketId
   pubkeyCopy (pData + InsPoolOff.percolatorProg) (AccountView.keyPtr percProg)
   pubkeyCopy (pData + InsPoolOff.dex)            (AccountView.keyPtr dex)
   pubkeyCopy (pData + InsPoolOff.market)         (AccountView.keyPtr mkt)
@@ -527,6 +540,7 @@ def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← AccountView.dataLen mkt) >= MktOff.size) Err.invalidAccountData
   let mData := AccountView.dataPtr mkt
   SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  requireMarketId pData mData
   SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
 
   -- Read live combined NAV `I + F` BEFORE CPI and enforce Core `maxFrontBps` cash-floor invariant!
@@ -686,11 +700,13 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
 
   -- Read live unencumbered `I = mkt.insurance` BEFORE CPI!
   -- If `mkt` was already tombstoned & closed (0-byte System account), treat `I = 0` so
-  -- LPs can ALWAYS burn worthless shares and reclaim `InsReceipt` rent!
+  -- LPs can ALWAYS burn worthless shares and reclaim `InsReceipt` rent! A LIVE market must be the
+  -- exact instance the pool was bound to (`marketId`; Issue #54 #5).
   let ins ←
     if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
        (← AccountView.dataLen mkt) >= MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
+       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then do
+      requireMarketId pData (AccountView.dataPtr mkt)
       loadU64 (AccountView.dataPtr mkt) (poolCashOff kind)
     else pure 0
 
@@ -787,11 +803,13 @@ def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   SolanaM.require (reqShares <= curSh) PErr.insufficientFunds
   SolanaM.require ((← loadU64 rData InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
 
-  -- Live combined NAV `I + F` at request time (0 if the market was tombstoned/closed).
+  -- Live combined NAV `I + F` at request time (0 if the market was tombstoned/closed); a live market must be
+  -- the exact instance the pool was bound to (`marketId`; Issue #54 #5).
   let navAtReq ←
     if (← pubkeyEq (AccountView.ownerPtr mkt) (pData + InsPoolOff.percolatorProg)) &&
        (← AccountView.dataLen mkt) >= MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
+       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then do
+      requireMarketId pData (AccountView.dataPtr mkt)
       requestNav kind (AccountView.dataPtr mkt)
     else pure 0
   let capPayout ← mulDiv64 reqShares navAtReq totSh

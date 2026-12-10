@@ -86,13 +86,14 @@ const MKT_CUM_FRONTED: usize = 440;
 const MKT_CUM_REPAID: usize = 448;
 const MKT_CUM_BAD_DEBT_PAID: usize = 456;
 
-const INS_POOL_SIZE: usize = 160;
+const INS_POOL_SIZE: usize = 168;
 const INS_POOL_MAGIC: usize = 0;
 const INS_POOL_BUMP: usize = 4;
 const INS_POOL_COOLDOWN: usize = 8;
 const INS_POOL_TOTAL_SHARES: usize = 16;
 const INS_POOL_KIND: usize = 5;
 const INS_POOL_DELAY: usize = 152;
+const INS_POOL_MARKET_ID: usize = 160;
 const INS_REC_SIZE: usize = 136;
 const INS_REC_MAGIC: usize = 0;
 const INS_REC_BUCKET: usize = 4;

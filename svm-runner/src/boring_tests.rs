@@ -14522,6 +14522,247 @@ pub fn test_74_vault_amm_52_56_fixes(
     println!("       [t74] Issue #52 (F12a same-slot gate 501, F14a 20% IM cap 510) + #56 (#2 stale leg 606, #13a sub-bps, #1 calm-drift re-sync) PASSED");
 }
 
+/// 75. Issue #54 #5 (`F3`) reincarnation guard: a resolved, fully drained Market closed by Core Op 19 `CloseAccount`
+///     and re-created at the SAME pubkey (fresh `marketId` from `Dex.nextMarketId`, ALTERED rules, the OLD pool PDAs
+///     re-pinned as `insuranceAuth` / `bufferAuth`) can NOT inherit the old InsuranceModule pools. `InitPool` binds
+///     `pool.marketId := mkt.marketId`, so `Deposit`, `RequestWithdraw` and `Withdraw` against the reincarnated market
+///     fail `PErr.marketMismatch` (`Custom(110)`) with ZERO state change, while a closed (reaped) market still lets a
+///     matured request burn worthless shares (payout 0).
+///     Drain route (real on-chain flows only): Buffer-pool LPs fund `mkt.buffer = $10` (Op 24); a $40 long 4 vs short 4
+///     @ $100 is stepped to $86 (loss $56 > $40 capital, shortfall $16 > buffer); `Liquidate` mode 0 charges
+///     `buffer -> 0` into `realizedPool` and flips WINDDOWN; `ClearDeadLeg` (winner) -> `ResolveMarket` ->
+///     `ClaimResolved` pays the single winner exactly `realizedPool` ($50), leaving every bucket at 0 for Op 19.
+pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &[u8]) {
+    const DELAY: u64 = 20;
+    let mut e = BoringEnv::new(elf);
+    let ins_prog = Keypair::new().pubkey();
+    e.svm.add_program(ins_prog, ins_mod_elf).expect("load insurance_module.so");
+    let snap = |svm: &LiteSVM, accs: &[Address]| -> Vec<(u64, Vec<u8>)> {
+        accs.iter().map(|a| svm.get_account(a).map(|x| (x.lamports, x.data)).expect("acc")).collect()
+    };
+    let rec_u64 = |svm: &LiteSVM, rec: &Keypair, off: usize| read_u64(svm, &rec.pubkey(), off);
+
+    // ---------------- (1) Market #1: Buffer pool (LP shares) + empty Insurance pool, both bound to its id ----------
+    let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    let (ins_pool, ins_bump) = derive_pool_kind(&ins_prog, &mkt, 0, DELAY, 0);
+    let (buf_pool, buf_bump) = derive_pool_kind(&ins_prog, &mkt, 0, DELAY, 1);
+    // Trade fee 0, no reward recipient, `maxFrontBps = 0` (no fronting): only `buffer` / `realizedPool` ever move.
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, mkt, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 1000, 600, 50, 0, 100, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, Some(0), Some(ins_pool), Some(buf_pool),
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(mkt);
+    for (pool, bump, kind) in [(buf_pool, buf_bump, 1u8), (ins_pool, ins_bump, 0u8)] {
+        send_ok(
+            &mut e.svm,
+            ix_ins_init_pool_kind(ins_prog, pool, e.payer.pubkey(), mkt, e.dex, e.mint, e.prog_id, bump,
+                0, 2_500_000, DELAY, kind),
+            &e.payer, &[&e.payer],
+        );
+    }
+    let old_id = read_u64(&e.svm, &mkt, MKT_MARKET_ID);
+    assert!(old_id > 0);
+    for pool in [buf_pool, ins_pool] {
+        assert_eq!(e.svm.get_account(&pool).unwrap().data.len(), INS_POOL_SIZE);
+        assert_eq!(read_u64(&e.svm, &pool, INS_POOL_MARKET_ID), old_id, "InitPool binds pool.marketId := mkt.marketId");
+    }
+    let old_rules = (read_u64(&e.svm, &mkt, MKT_IM_BPS), read_u16(&e.svm, &mkt, MKT_MAX_FRONT_BPS));
+    assert_eq!(old_rules, (1000, 0));
+
+    // LP-W (queues an exit BEFORE the close) and LP-R (never requests) fund `mkt.buffer = $10` via Op 24.
+    let lp_w = Keypair::new();
+    let lp_r = Keypair::new();
+    let late = Keypair::new();
+    for kp in [&lp_w, &lp_r, &late] {
+        e.svm.airdrop(&kp.pubkey(), 10_000_000_000).unwrap();
+    }
+    let w_tok = create_tok_acc(&mut e.svm, &e.mint, &lp_w.pubkey(), 20 * POS_SCALE);
+    let r_tok = create_tok_acc(&mut e.svm, &e.mint, &lp_r.pubkey(), 20 * POS_SCALE);
+    let late_tok = create_tok_acc(&mut e.svm, &e.mint, &late.pubkey(), 20 * POS_SCALE);
+    let w_rec = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    let r_rec = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    for (rec, lp, tok) in [(&w_rec, &lp_w, w_tok), (&r_rec, &lp_r, r_tok)] {
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(ins_prog, buf_pool, rec.pubkey(), lp.pubkey(), e.dex, mkt, tok, e.mint,
+                e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
+            &e.payer, &[&e.payer, rec, lp],
+        );
+    }
+    let w_sh = rec_u64(&e.svm, &w_rec, INS_REC_SHARES);
+    let r_sh = rec_u64(&e.svm, &r_rec, INS_REC_SHARES);
+    assert_eq!((w_sh, r_sh), (5 * POS_SCALE - DEAD_INS_SHARES, 5 * POS_SCALE));
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 10 * POS_SCALE);
+    // LP-W queues its whole balance while market #1 is still live.
+    let t_req = e.slot;
+    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool, w_rec.pubkey(), lp_w.pubkey(), mkt, w_sh),
+        &e.payer, &[&e.payer, &lp_w]);
+    assert_eq!(rec_u64(&e.svm, &w_rec, INS_REC_PENDING), w_sh);
+    assert_eq!(rec_u64(&e.svm, &w_rec, INS_REC_UNLOCK), t_req + DELAY);
+    e.check("t75-market1-funded");
+
+    // ---------------- (2) Drain market #1 to an all-zero RESOLVED state, then Op 19 CloseAccount ----------------
+    let keep_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+    let loser = e.create_trader(200 * POS_SCALE, 40 * POS_SCALE); // Long 4 @ $100 ($40 capital)
+    let winner = e.create_trader(500 * POS_SCALE, 200 * POS_SCALE); // Short 4 @ $100
+    e.trade(mkt, &loser, &winner, 0, 4 * POS_SCALE);
+    // $100 -> $86 with no keeper refresh: loss $56 > $40 capital -> shortfall $16 > buffer $10.
+    e.update_oracle(mkt, 86 * POS_SCALE, 0, 0);
+    send_ok(
+        &mut e.svm,
+        ix_liquidate(e.prog_id, e.dex, mkt, loser.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+        &e.payer, &[&e.payer],
+    );
+    // The bankruptcy charged the WHOLE buffer into realizedPool (next to the loser's $40) and flipped WINDDOWN.
+    assert_eq!(read_u8(&e.svm, &mkt, MKT_STATUS), 1, "buffer emptied -> STATUS_WINDDOWN");
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 0, "bad debt drained the buffer");
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_CUM_BAD_DEBT_PAID), 10 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_REALIZED_POOL), 50 * POS_SCALE);
+    send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, mkt, winner.pfl), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, mkt), &e.payer, &[&e.payer]);
+    assert_eq!(read_u8(&e.svm, &mkt, MKT_STATUS), 2, "STATUS_RESOLVED");
+    let tot_pnl = read_u64(&e.svm, &mkt, MKT_TOTAL_POS_PNL);
+    assert_eq!(tot_pnl, 56 * POS_SCALE, "lone winner's gain = 4 * ($100 - $86) = $56 > realizedPool $50");
+    // Lone winner (`posPnl == totalPosPnl`): the claim pays exactly `realizedPool`, so no dust is swept back.
+    let cap_pre = e.capital(&winner);
+    send_ok(&mut e.svm, ix_claim_resolved(e.prog_id, e.dex, mkt, winner.pfl), &e.payer, &[&e.payer]);
+    assert_eq!(e.capital(&winner) - cap_pre, 50 * POS_SCALE, "claim == realizedPool");
+    let drained = [
+        MKT_OI_LONG, MKT_OI_SHORT, MKT_RAW_BASIS_LONG, MKT_RAW_BASIS_SHORT, MKT_INSURANCE, MKT_INS_FRONTED,
+        MKT_BUFFER, MKT_REALIZED_POOL, MKT_REWARD_ACCRUED, MKT_ACTIVE_LEGS, MKT_TOTAL_POS_PNL,
+    ];
+    for off in drained {
+        assert_eq!(read_u64(&e.svm, &mkt, off), 0, "market #1 field @{off} must be drained");
+    }
+    e.check("t75-market1-drained");
+    let mkt_lam = e.svm.get_account(&mkt).unwrap().lamports;
+    let admin_lam = e.svm.get_account(&e.admin.pubkey()).unwrap().lamports;
+    send_ok(&mut e.svm, ix_close_account(e.prog_id, mkt, e.payer.pubkey(), e.admin.pubkey()), &e.payer, &[&e.payer]);
+    assert_eq!(e.svm.get_account(&e.admin.pubkey()).unwrap().lamports, admin_lam + mkt_lam, "rent refunded");
+    assert!(
+        e.svm.get_account(&mkt).map_or(true, |a| a.lamports == 0 && a.data.is_empty()),
+        "closed market (0 lamports) is reaped",
+    );
+    e.markets.retain(|m| *m != mkt);
+    e.check("t75-market1-closed");
+
+    // ---------------- (3) Liveness: a matured request still burns worthless shares on the CLOSED market ----------
+    if e.slot < t_req + DELAY {
+        e.advance_slot(t_req + DELAY - e.slot);
+    }
+    let half = w_sh / 2;
+    let tot_sh = read_u64(&e.svm, &buf_pool, INS_POOL_TOTAL_SHARES);
+    let w_bal = token_amount(&e.svm, &w_tok);
+    send_ok(
+        &mut e.svm,
+        ix_ins_withdraw(ins_prog, buf_pool, w_rec.pubkey(), lp_w.pubkey(), e.dex, mkt, w_tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, half),
+        &e.payer, &[&e.payer, &lp_w],
+    );
+    assert_eq!(token_amount(&e.svm, &w_tok), w_bal, "closed market pays 0");
+    assert_eq!(rec_u64(&e.svm, &w_rec, INS_REC_SHARES), w_sh - half);
+    assert_eq!(rec_u64(&e.svm, &w_rec, INS_REC_PENDING), w_sh - half);
+    assert_eq!(read_u64(&e.svm, &buf_pool, INS_POOL_TOTAL_SHARES), tot_sh - half);
+
+    // ---------------- (4) Reincarnation: same pubkey, fresh id, ALTERED rules, OLD pool PDAs re-pinned ----------
+    // Models the market keypair owner re-allocating the reaped account; CreateMarket is the real Core op.
+    e.svm.set_account(
+        mkt,
+        Account {
+            lamports: 100_000_000, data: vec![0u8; MKT_SIZE], owner: e.prog_id, executable: false, rent_epoch: 0,
+        },
+    ).unwrap();
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, mkt, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 2000, 600, 50, 0, 100, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, Some(5_000), Some(ins_pool), Some(buf_pool),
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(mkt);
+    let new_id = read_u64(&e.svm, &mkt, MKT_MARKET_ID);
+    assert!(new_id > old_id, "Dex.nextMarketId hands the reincarnation a FRESH id ({new_id} vs {old_id})");
+    let new_rules = (read_u64(&e.svm, &mkt, MKT_IM_BPS), read_u16(&e.svm, &mkt, MKT_MAX_FRONT_BPS));
+    assert_eq!(new_rules, (2000, 5_000));
+    assert_ne!(new_rules, old_rules, "reincarnated market runs ALTERED rules");
+    let m_data = e.svm.get_account(&mkt).unwrap().data;
+    assert_eq!(&m_data[MKT_INSURANCE_AUTH..MKT_INSURANCE_AUTH + 32], ins_pool.as_ref(), "old ins pool re-pinned");
+    assert_eq!(&m_data[MKT_BUFFER_AUTH..MKT_BUFFER_AUTH + 32], buf_pool.as_ref(), "old buf pool re-pinned");
+    for pool in [buf_pool, ins_pool] {
+        assert_eq!(read_u64(&e.svm, &pool, INS_POOL_MARKET_ID), old_id, "pool stays bound to market #1");
+    }
+    // Fresh third-party cash lands in the new market through plain Core ops (Op 24 / Op 8): exactly what the old
+    // pools' LPs would siphon if the pools silently re-bound.
+    e.deposit_buffer(mkt, 7 * POS_SCALE);
+    send_ok(
+        &mut e.svm,
+        ix_deposit_insurance(e.prog_id, e.dex, mkt, late.pubkey(), late_tok, e.mint, e.dex_vault,
+            TOKEN_PROGRAM_ID, 3 * POS_SCALE),
+        &e.payer, &[&e.payer, &late],
+    );
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 7 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 3 * POS_SCALE);
+    e.check("t75-reincarnated");
+
+    // ---------------- (5) Every old-pool handler that reads `mkt` rejects the reincarnation: Custom(110) ----------
+    let f_buf = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    let f_ins = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    let watch = [
+        buf_pool, ins_pool, w_rec.pubkey(), r_rec.pubkey(), f_buf.pubkey(), f_ins.pubkey(),
+        mkt, e.dex, e.dex_vault, w_tok, r_tok, late_tok,
+    ];
+    let before = snap(&e.svm, &watch);
+    // (5a) Deposit with a fresh receipt into the old Buffer pool AND the old Insurance pool.
+    for (pool, rec) in [(buf_pool, &f_buf), (ins_pool, &f_ins)] {
+        send_err_custom(
+            &mut e.svm,
+            ix_ins_deposit_signed(ins_prog, pool, rec.pubkey(), late.pubkey(), e.dex, mkt, late_tok, e.mint,
+                e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 2 * POS_SCALE),
+            &e.payer, &[&e.payer, rec, &late], 110, "fresh Deposit into an old pool -> marketMismatch",
+        );
+    }
+    // (5b) Top-up Deposit on LP-R's existing receipt.
+    send_err_custom(
+        &mut e.svm,
+        ix_ins_deposit(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), e.dex, mkt, r_tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE),
+        &e.payer, &[&e.payer, &lp_r], 110, "top-up Deposit into an old pool -> marketMismatch",
+    );
+    // (5c) RequestWithdraw: LP-R holds shares with no pending request, so only the id guard can reject.
+    assert_eq!((rec_u64(&e.svm, &r_rec, INS_REC_SHARES), rec_u64(&e.svm, &r_rec, INS_REC_PENDING)), (r_sh, 0));
+    send_err_custom(
+        &mut e.svm,
+        ix_ins_request_withdraw(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), mkt, r_sh),
+        &e.payer, &[&e.payer, &lp_r], 110, "RequestWithdraw against the reincarnation -> marketMismatch",
+    );
+    // (5d) Withdraw: LP-W's request (made on market #1) is matured and covers the burn, so the live-market
+    //      branch is reached and the id guard rejects it (it would otherwise pay out of the new $7 buffer).
+    let pend = rec_u64(&e.svm, &w_rec, INS_REC_PENDING);
+    assert!(pend > 0 && pend == w_sh - half && pend <= rec_u64(&e.svm, &w_rec, INS_REC_SHARES));
+    assert!(e.slot >= rec_u64(&e.svm, &w_rec, INS_REC_UNLOCK), "request timer matured");
+    assert!(rec_u64(&e.svm, &w_rec, INS_REC_EXIT_CAP) > 0, "request-time cap would allow a payout");
+    send_err_custom(
+        &mut e.svm,
+        ix_ins_withdraw(ins_prog, buf_pool, w_rec.pubkey(), lp_w.pubkey(), e.dex, mkt, w_tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, pend),
+        &e.payer, &[&e.payer, &lp_w], 110, "matured Withdraw against the reincarnation -> marketMismatch",
+    );
+    assert_eq!(before, snap(&e.svm, &watch), "rejected ops must leave ZERO pool / receipt / market / token change");
+    assert_ne!(read_u64(&e.svm, &buf_pool, INS_POOL_MARKET_ID), read_u64(&e.svm, &mkt, MKT_MARKET_ID));
+    e.check("t75-reincarnated-market-blocked");
+    println!(
+        "       [t75] Issue #54 #5 (F3) PASSED: market #{old_id} drained + closed, re-created at the same pubkey as \
+         #{new_id}; old pools reject Deposit / RequestWithdraw / Withdraw with Custom(110)"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -14651,5 +14892,10 @@ mod tests {
     fn boring_74_vault_amm_52_56_fixes() {
         let (e, _, _, adp, pv, _, oamm, _, _) = load_elfs();
         test_74_vault_amm_52_56_fixes(&e, &adp, &pv, &oamm);
+    }
+    #[test]
+    fn boring_75_issue54_f3_reincarnated_market_blocked() {
+        let (e, _, _, _, _, _, _, _, ins) = load_elfs();
+        test_75_issue54_f3_reincarnated_market_blocked(&e, &ins);
     }
 }

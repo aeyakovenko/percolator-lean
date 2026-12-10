@@ -1066,5 +1066,223 @@ theorem handleTradeWithMatcher_spec {input : Ptr} {s post : SvmState}
 #print axioms handleLiquidate_spec
 #print axioms handleClearDeadLeg_spec
 #print axioms handleClaimResolved_spec
+private theorem tradePkzRule {β : Type} {p : Ptr} {f : Bool → SolanaM β} {s s' : SvmState} {r : β}
+    (h : (Percolator.Core.Kernels.pubkeyIsZero p >>= f) s = .ok r s') :
+    f (decide (readPubkey s p = Pubkey.zero)) s = .ok r s' :=
+  PeelFrameAuto.bind_pubkeyIsZero_ok h
+private theorem tradeExecFlag {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
+    {progId : Pubkey} {k : Nat} (b : TxSlotBundle c metas signers ix progId k) {i : Fin k}
+    (hnd : b.nonDup i = true) (h : b.sPre.readU8 (b.slotPtr i.val + ABI.accIsExecutableOffset) ≠ 0) :
+    (b.acct i).executable = true := by
+  have hBnd := b.validInput.slotsValid i.val
+    (by
+      rw [TxSlotBundle.specs, txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le i.isLt b.hLen)
+  unfold ValidAccSlot at hBnd
+  have hnd' := b.hNonDup i hnd
+  have hIsDup : (b.specs[i.val]'(by
+      rw [TxSlotBundle.specs, txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le i.isLt b.hLen)).isDup = false := hnd'
+  rw [hIsDup] at hBnd
+  simp only [Bool.false_eq_true, ↓reduceIte] at hBnd
+  have hFlds := txAccSpecs_nonDup_fields c metas signers (Nat.lt_of_lt_of_le i.isLt b.hLen) hnd'
+  have hEx : b.sPre.readU8 (b.slotPtr i.val + ABI.accIsExecutableOffset) =
+      if (b.acct i).executable then 1 else 0 := hBnd.2.2.2.1.trans hFlds.2.2.2.2.2.1
+  rw [hEx] at h
+  cases hex : (b.acct i).executable
+  · simp [hex] at h
+  · rfl
+
+private theorem pfl_key_field {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
+    {progId : Pubkey} {k : Nat} (b : TxSlotBundle c metas signers ix progId k) (hCpi : VerifyCpiHandler)
+    {iP iD : Fin k} (hndP : b.nonDup iP = true) (hndD : b.nonDup iD = true) {pA : ChainAcct}
+    (hpSome : c.accts (b.key iP) = some pA) (hpSz : PflOff.size.toNat ≤ pA.data.size)
+    {fld : PortfolioHeader → Pubkey} {off : UInt64}
+    (hfld : ∀ (s : SvmState) (p : Ptr), fld (PortfolioHeader.read s p) = readPubkey s (p + off))
+    (hReq : readPubkey (b.sPreCpi hCpi) (AccountView.dataPtr (b.slotPtr iP.val) + off) =
+      readPubkey (b.sPreCpi hCpi) (AccountView.keyPtr (b.slotPtr iD.val))) :
+    fld (PortfolioHeader.readBytes pA.data) = b.key iD := by
+  have hAc : b.acct iP = pA := by rw [TxSlotBundle.acct, Chain.acctOrEmpty, hpSome]
+  have hPre := PortfolioHeader.readBytes_eq_read_pre b hndP (hAc ▸ Nat.le_trans (by decide) hpSz)
+  rw [hAc] at hPre
+  rw [hPre, hfld]
+  exact (b.sPreCpi_readPubkey hCpi _).symm.trans (hReq.trans
+    ((b.sPreCpi_readPubkey hCpi _).trans (b.lift_read_keyPtr hndD)))
+private theorem pfl_ctx_ne_zero {a : ChainAcct} {s s' : SvmState} {p : Ptr}
+    (hR : PortfolioHeader.readBytes a.data = PortfolioHeader.read s p) (hs : ∀ q, readPubkey s' q = readPubkey s q)
+    (hne : ¬ readPubkey s' (PortfolioHeader.ptr_matcherCtx p) = Pubkey.zero) :
+    (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero := by
+  rw [hR]
+  exact fun hz => hne ((hs _).trans hz)
+private theorem acct_some_of_size {c : Chain} {key : Pubkey} (h : 0 < (c.acctOrEmpty key).data.size) :
+    ∃ a, c.accts key = some a ∧ c.acctOrEmpty key = a := by
+  unfold Chain.acctOrEmpty at *
+  cases hc : c.accts key with
+  | none => simp [hc] at h
+  | some a => exact ⟨a, rfl, by simp⟩
+private theorem acct_some_of_exec {c : Chain} {key : Pubkey} (h : (c.acctOrEmpty key).executable = true) :
+    ∃ a, c.accts key = some a ∧ a.executable = true := by
+  unfold Chain.acctOrEmpty at h
+  cases hc : c.accts key with
+  | none => simp [hc] at h
+  | some a => exact ⟨a, rfl, by simpa [hc] using h⟩
+private theorem ge16_pos {K v : UInt64} (hK : K ≤ MAX_LEGS) (h : v ≥ 16 + K * 16) : 0 < v.toNat := by
+  have h1 := UInt64.le_iff_toNat_le.mp h
+  have h2 := UInt64.le_iff_toNat_le.mp hK
+  have h8 : MAX_LEGS.toNat = 8 := by decide
+  rw [UInt64.toNat_add, UInt64.toNat_mul] at h1
+  simp only [h8] at h2
+  have h16 : (16 : UInt64).toNat = 16 := rfl
+  rw [h16] at h1
+  rw [Nat.mod_eq_of_lt (by omega : K.toNat * 16 < 2 ^ 64)] at h1
+  rw [Nat.mod_eq_of_lt (by omega : 16 + K.toNat * 16 < 2 ^ 64)] at h1
+  omega
+/-- **Op 23 (`TradeWithMatcher`) serialized-transaction authorization.** A successful compiled
+`handleTradeWithMatcher` on the serialized transaction (`ValidSerializedInput`) forces five facts.
+The taker authority slot is a transaction signer. The taker portfolio is program-owned with `owner` equal to
+that slot's key. The LP portfolio is program-owned with a non-zero `matcherCtx` equal to the context slot's key.
+The matcher program slot is an executable account distinct from this program, and the context account is owned
+by it. The CPI targets exactly those serialized slots. -/
+theorem handleTradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
+    {txIx : ByteArray} {txProg : Pubkey}
+    (hB : AgaveTxBounds c metas signers txIx) (hCpi : VerifyCpiHandler) {post : SvmState}
+    (h : handleTradeWithMatcher ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
+    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
+      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat txIx.size) ∧
+      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
+      (∃ a, c.accts (b.key 1) = some a ∧ a.owner = txProg ∧
+        (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
+      (∃ a, c.accts (b.key 3) = some a ∧ a.owner = txProg ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
+      (∃ a, c.accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
+      (∃ a, c.accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
+      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
+        ((∃ extra : AccountView, cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) extra (b.slotPtr 3) request
+          (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨
+        cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 request (((32 + k * 48) <<< 8) ||| 1) beforeCpi =
+          .ok () afterCpi) := by
+  unfold handleTradeWithMatcher at h
+  svm_symexec h
+  obtain ⟨⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, ixS, pidS⟩, s1, hUnp, h⟩ :=
+    (bind_ok_iff _ _ _ _ _).mp h
+  unfold TradeWithMatcherPrefixAccs.unpack LeanSVM.Verify.unpack6 at hUnp
+  obtain ⟨⟨a0, a1, a2, a3, a4, a5, ixP, pidP⟩, s2, hk, h2⟩ := (bind_ok_iff _ _ _ _ _).mp hUnp
+  obtain ⟨⟨⟩, rfl⟩ := (pure_ok_iff _ _ _ _).mp h2
+  have hv := serializeTxWithCpi_valid_input_of_bounds c metas signers txIx txProg hCpi hB
+  obtain ⟨rfl, hL, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, m0, m1, m2, m3, m4, m5⟩ := hv.parseStrict6_ok hk
+  dsimp only at h
+  svm_symexec h using [tradePkzRule]
+  have hLm : 6 ≤ metas.length := txAccSpecs_length .. ▸ hL
+  let b : TxSlotBundle c metas signers txIx txProg 6 := mkStrictBundle hB hLm fun i => by
+    rcases i with ⟨_ | _ | _ | _ | _ | _ | n, hn⟩ <;> first | assumption | omega
+  have nd : ∀ i, b.nonDup i = true := fun _ => rfl
+  peel h with curSlot sClk hClk
+  skipStep h
+  peel h with request reqState hReq
+  peel h with context contextState hContext
+  skipSteps h 2
+  readWord h
+  skipSteps h 10
+  peel h with extra afterMarkets hOffers
+  have hPI := hv.parseIxOnly_valid
+  rw [hPI] at hparse
+  cases hparse
+  have hSlot : ∀ i : Nat, b.slotPtr i = accPtr ACC_MEM_LO (txAccSpecs c metas signers) i := fun _ => rfl
+  have hOwnP : readPubkey (b.sPreCpi hCpi) b.progIdPtr = txProg :=
+    (b.sPreCpi_readPubkey hCpi _).trans b.lift_progId
+  have hAcctOf : ∀ (i : Fin 6) {a : ChainAcct}, c.accts (b.key i) = some a → b.acct i = a := fun i a ha => by
+    rw [TxSlotBundle.acct, Chain.acctOrEmpty, ha]
+  have hSg : b.sPre.readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 := hrequireSigner
+  have hPflOwned : ∀ i : Fin 6, accOwner (b.sPreCpi hCpi) (b.slotPtr i.val) =
+      readPubkey (b.sPreCpi hCpi) b.progIdPtr → (b.sPreCpi hCpi).readU64 (b.slotPtr i.val + ABI.accDataLenOffset) =
+      PflOff.size → (b.sPreCpi hCpi).readU32 (b.dataPtr i.val) = MAGIC_PORTFOLIO →
+      ∃ a, c.accts (b.key i) = some a ∧ a.owner = txProg ∧ a.data.size = PflOff.size.toNat ∧
+        PortfolioHeader.readBytes a.data = PortfolioHeader.read b.sPre (b.dataPtr i.val) := by
+    intro i hO hLn hMg
+    obtain ⟨a, ha, hao, has, -, -⟩ := b.unpack_owned_magic_slot_of_agree (s := b.sPreCpi hCpi) (nd i)
+      (by decide) (fun _ _ => rfl) (hO.trans hOwnP) hLn hMg
+    refine ⟨a, ha, hao, has, ?_⟩
+    have hPre := PortfolioHeader.readBytes_eq_read_pre b (nd i)
+      (hAcctOf i ha ▸ Nat.le_trans (by decide) (Nat.le_of_eq has.symm))
+    rwa [hAcctOf i ha] at hPre
+  obtain ⟨tA, htA, htO, htS, htR⟩ := hPflOwned 1 howned_3 howned_1_1 howned_2_1
+  obtain ⟨lA, hlA, hlO, hlS, hlR⟩ := hPflOwned 3 howned_4 howned_1_2 howned_2_2
+  have hOwnerF := pfl_key_field b hCpi (iP := 1) (iD := 2) (nd 1) (nd 2) htA (Nat.le_of_eq htS.symm)
+    (fld := PortfolioHeader.owner) (off := PortfolioHeader.ownerOff) (fun _ _ => rfl) hkey_2
+  have hCtxF := pfl_key_field b hCpi (iP := 3) (iD := 5) (nd 3) (nd 5) hlA (Nat.le_of_eq hlS.symm)
+    (fld := PortfolioHeader.matcherCtx) (off := PortfolioHeader.matcherCtxOff) (fun _ _ => rfl) hkey_3
+  have hCtxNz := pfl_ctx_ne_zero hlR (b.sPreCpi_readPubkey hCpi) hreq_4
+  have hExec := tradeExecFlag b (nd 4) hreq_5
+  have hk4 : readPubkey (b.sPreCpi hCpi) (AccountView.keyPtr (b.slotPtr (4 : Fin 6).val)) = b.key 4 :=
+    (b.sPreCpi_readPubkey hCpi _).trans (b.lift_read_keyPtr (nd 4))
+  have hProgNe : b.key 4 ≠ txProg := fun hEq => hkeyNe_1 (hk4.trans (hEq.trans hOwnP.symm))
+  have hI5 := b.slot_info (nd 5)
+  have hCtxOwn : (b.acct 5).owner = b.key 4 :=
+    hI5.2.2.2.2.1.symm.trans (((b.sPreCpi_readPubkey hCpi _).symm.trans hkey_4).trans hk4)
+  have hSz5 : 0 < (c.acctOrEmpty (b.key 5)).data.size := by
+    refine Nat.pos_of_ne_zero fun h0 => ?_
+    have hLn : (serializeTxWithCpi c metas signers txIx txProg hCpi).readU64
+        (accPtr ACC_MEM_LO (txAccSpecs c metas signers) 5 + ABI.accDataLenOffset) = 0 :=
+      (b.sPreCpi_readU64 hCpi _).trans (hI5.2.2.2.2.2.2.1.trans (by
+        change UInt64.ofNat (c.acctOrEmpty (b.key 5)).data.size = 0
+        rw [h0]
+        rfl))
+    have := ge16_pos hreq_1.2 hreq_6
+    rw [hLn] at this
+    exact absurd this (by decide)
+  obtain ⟨cA, hcA, hcAe⟩ := acct_some_of_size hSz5
+  obtain ⟨mA, hmA, hmAx⟩ := acct_some_of_exec hExec
+  have hK := hreq_1
+  rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+  · skipStep h
+    obtain ⟨_, h⟩ := LeanSVM.Verify.bind_require_ok h
+    peel h with called afterCpi hCall
+    exact ⟨b, nd, hv, hSg, (b.slot_info (nd 2)).2.2.2.2.2.2.2.1.mp hSg, ⟨tA, htA, htO, hOwnerF⟩,
+      ⟨lA, hlA, hlO, hCtxF, hCtxNz⟩, acct_some_of_exec hExec, hProgNe, ⟨cA, hcA, hcAe ▸ hCtxOwn⟩,
+      _, request, _, afterCpi, hK.1, hK.2, Or.inl ⟨extra, hCall⟩⟩
+  · peel h with called afterCpi hCall
+    exact ⟨b, nd, hv, hSg, (b.slot_info (nd 2)).2.2.2.2.2.2.2.1.mp hSg, ⟨tA, htA, htO, hOwnerF⟩,
+      ⟨lA, hlA, hlO, hCtxF, hCtxNz⟩, acct_some_of_exec hExec, hProgNe, ⟨cA, hcA, hcAe ▸ hCtxOwn⟩,
+      _, request, _, afterCpi, hK.1, hK.2, Or.inr hCall⟩
+/-- **`Core.dispatch` at `op = 23`.** The same authorization facts hold for the serialized-transaction run of
+`Core.dispatch` whose instruction-data opcode byte is `IxOp.tradeWithMatcher`. -/
+theorem dispatch_tradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
+    {txIx : ByteArray} {txProg : Pubkey} (hB : AgaveTxBounds c metas signers txIx) (hCpi : VerifyCpiHandler)
+    {post : SvmState} {n : UInt64} {first : AccountView} {ix : LeanSVM.ByteSlice} {pid : Ptr}
+    (hParse : parseIxOnly ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) =
+      .ok (n, first, ix, pid) (serializeTxWithCpi c metas signers txIx txProg hCpi))
+    (hOp : (serializeTxWithCpi c metas signers txIx txProg hCpi).readU8 ix.ptr = IxOp.tradeWithMatcher)
+    (h : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
+    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
+      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat txIx.size) ∧
+      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
+      (∃ a, c.accts (b.key 1) = some a ∧ a.owner = txProg ∧
+        (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
+      (∃ a, c.accts (b.key 3) = some a ∧ a.owner = txProg ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
+      (∃ a, c.accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
+      (∃ a, c.accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
+      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
+        ((∃ extra : AccountView, cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) extra (b.slotPtr 3) request
+          (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨
+        cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 request (((32 + k * 48) <<< 8) ||| 1) beforeCpi =
+          .ok () afterCpi) := by
+  apply handleTradeWithMatcher_auth_spec hB hCpi (post := post)
+  unfold Percolator.Core.dispatch at h
+  obtain ⟨⟨n', f', ix', p'⟩, s1, hP, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
+  rw [hParse] at hP
+  obtain ⟨⟨⟩, rfl⟩ := hP
+  dsimp only at h
+  obtain ⟨_, s2, hReq, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
+  obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp hReq
+  obtain ⟨op, s3, hLd, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
+  obtain ⟨rfl, rfl⟩ := (loadU8_ok_iff _ _ _ _ _).mp hLd
+  rw [u64_add_0, hOp] at h
+  simp (config := { decide := true }) only [↓reduceIte] at h
+  exact h
 #print axioms handleTradeWithMatcher_spec
+#print axioms handleTradeWithMatcher_auth_spec
+#print axioms dispatch_tradeWithMatcher_auth_spec
 end Percolator.Verify.TypedTradeAndLiqSpecs
