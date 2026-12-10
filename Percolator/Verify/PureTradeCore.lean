@@ -515,10 +515,6 @@ private theorem GenInv.toCore {full : Bool} {w : World} (hw : GenInv full w) : C
   ⟨hw.1, hw.2.1, hw.2.2.1, hw.2.2.2.1⟩
 private theorem gen_swap {full : Bool} {w : World} (hw : GenInv full w) : GenInv full (swapW w) :=
   ⟨hw.1, hw.2.1, hw.2.2.2.1, hw.2.2.1, fun h => let hx := hw.2.2.2.2 h; ⟨hx.1, hx.2.2, hx.2.1⟩⟩
-private theorem gen_mm_le {full : Bool} {w : World} {e : Env} (hj : e.j < 8) (hw : GenInv full w) : ∀ b,
-    (w.leg e b).lockedMm ≤ (w.pfl b).hdr.totalLockedMm ∧ (w.leg e b).cachedMm ≤ (w.pfl b).hdr.totalMm ∧
-    (w.leg e b).cachedIm ≤ (w.pfl b).hdr.totalIm
-  | false => pflMm_le hj hw.2.2.2.1 | true => pflMm_le hj hw.2.2.1
 
 private theorem upd_ok {α : Type} {f : Nat → α} {j : Nat} {x : α} {P : α → Prop}
     (h0 : ∀ i, i < 8 → P (f i)) (hx : P x) : ∀ i, i < 8 → P (upd f j x i) := fun i hi => by
@@ -545,27 +541,18 @@ private theorem gen_put {full : Bool} {w : World} {e : Env} (hj : e.j < 8) (hw :
     (e2 : h'.totalMm + (w.leg e b).cachedMm = (w.pfl b).hdr.totalMm + x.cachedMm)
     (e3 : h'.totalIm + (w.leg e b).cachedIm = (w.pfl b).hdr.totalIm + x.cachedIm) :
     GenInv full (((w.put e b h' x).setMkt e m').setDex d') := by
-  have hmkts := upd_ok (j := e.j) hw.2.1 hO
-  have hres (hf : full = true) :
-      (∀ i, i < 8 → (upd w.mkts e.j m' i).totalPosPnl ≤ (upd w.mkts e.j m' i).realizedPool +
-        (upd w.mkts e.j m' i).insFronted ∧ frontCap (upd w.mkts e.j m' i)) ∧
-      (∀ i, i < 8 → Settled (upd w.mkts e.j m' i) (upd (w.pfl b).legs e.j x i)) ∧
-      (∀ i, i < 8 → Settled (upd w.mkts e.j m' i) ((w.pfl (!b)).legs i)) := by
-    have hx := hw.2.2.2.2 hf; have hc := fun l => Settled.congr (l := l) (hk1 hf) (hk2 hf)
-    have hs1 : ∀ i, i < 8 → Settled (w.mkts i) ((w.pfl b).legs i) := by cases b; exact hx.2.2; exact hx.2.1
-    have hs2 : ∀ i, i < 8 → Settled (w.mkts i) ((w.pfl (!b)).legs i) := by cases b; exact hx.2.1; exact hx.2.2
-    exact ⟨upd_ok (j := e.j) (P := fun m => m.totalPosPnl ≤ m.realizedPool + m.insFronted ∧ frontCap m) hx.1 (hM hf),
-      fun i hi => by by_cases hij : i = e.j <;> simp [upd, hij, hS hf, hs1 i hi],
-      fun i hi => by by_cases hij : i = e.j <;> simp [upd, hij, hc, hs2 _ hj, hs2 i hi]⟩
+  have hx := hw.2.2.2.2
+  have hc := fun hf l => Settled.congr (l := l) (hk1 hf) (hk2 hf)
+  have hm := fun hf => upd_ok (j := e.j) (P := fun m => m.totalPosPnl ≤ m.realizedPool + m.insFronted ∧ frontCap m)
+    (hx hf).1 (hM hf)
   cases b
-  · refine ⟨hB, by simpa [World.put, World.setPfl, World.setMkt, World.setDex] using hmkts,
-      hw.2.2.1, pflMm_set hj hw.2.2.2.1 e1 e2 e3, fun hf => ?_⟩
-    have hr := hres hf
-    simpa [World.put, World.setPfl, World.setMkt, World.setDex, World.pfl] using ⟨hr.1, hr.2.2, hr.2.1⟩
-  · refine ⟨hB, by simpa [World.put, World.setPfl, World.setMkt, World.setDex] using hmkts,
-      pflMm_set hj hw.2.2.1 e1 e2 e3, hw.2.2.2.1, fun hf => ?_⟩
-    have hr := hres hf
-    simpa [World.put, World.setPfl, World.setMkt, World.setDex, World.pfl] using ⟨hr.1, hr.2.1, hr.2.2⟩
+  case' false => refine ⟨hB, upd_ok (j := e.j) hw.2.1 hO, hw.2.2.1, pflMm_set hj hw.2.2.2.1 e1 e2 e3,
+    fun hf => ⟨hm hf, fun i hi => ?_, fun i hi => ?_⟩⟩
+  case' true => refine ⟨hB, upd_ok (j := e.j) hw.2.1 hO, pflMm_set hj hw.2.2.1 e1 e2 e3, hw.2.2.2.1,
+    fun hf => ⟨hm hf, fun i hi => ?_, fun i hi => ?_⟩⟩
+  all_goals by_cases hij : i = e.j
+  all_goals simp [World.put, World.setPfl, World.setMkt, World.setDex, World.pfl, upd, hij, hc hf, (hc hf x).1 (hS hf),
+    (hx hf).2.1 i hi, (hx hf).2.2 i hi, (hx hf).2.1 _ hj, (hx hf).2.2 _ hj]
 
 private theorem gen_put0 {full : Bool} {w : World} {e : Env} (hj : e.j < 8) (hw : GenInv full w) (b : Bool)
     (h' : PurePflHdr) (x : PureLeg) (hS : full = true → Settled (w.mkts e.j) x)
@@ -623,7 +610,7 @@ theorem core_setMkt {w : World} {e : Env} (m' : PureMarket) (hO : oiBalanced m')
   ⟨hw.bucket, fun i hi => by by_cases hij : i = e.j <;> simp [World.setMkt, upd, hij, hO, hw.oi i hi], hw.mmA, hw.mmB⟩
 theorem Core.mm_le {w : World} {e : Env} (hj : e.j < 8) (hw : Core w) (b : Bool) :
     (w.leg e b).lockedMm ≤ (w.pfl b).hdr.totalLockedMm ∧ (w.leg e b).cachedMm ≤ (w.pfl b).hdr.totalMm ∧
-    (w.leg e b).cachedIm ≤ (w.pfl b).hdr.totalIm := gen_mm_le hj (GenInv.of_core hw) b
+    (w.leg e b).cachedIm ≤ (w.pfl b).hdr.totalIm := Bool.rec (pflMm_le hj hw.mmB) (pflMm_le hj hw.mmA) b
 
 /-! ### Stage combinators -/
 
@@ -678,9 +665,8 @@ private theorem pres_of_gen {e : Env} {f : St} (hg : ∀ full, PresP (GenInv ful
   fun hj _ _ hw h => (hg true hj _ _ (GenInv.of_inv hw) h).toInv
 private theorem presC_of_gen {e : Env} {f : St} (hg : ∀ full, PresP (GenInv full) e f) : PresC e f :=
   fun hj _ _ hw h => (hg false hj _ _ (GenInv.of_core hw) h).toCore
-private theorem gen_settled {w : World} {e : Env} (hj : e.j < 8) (hw : GenInv true w) :
-    ∀ b, Settled (w.mkts e.j) (w.leg e b)
-  | false => (hw.2.2.2.2 rfl).2.2 _ hj | true => (hw.2.2.2.2 rfl).2.1 _ hj
+private theorem gen_settled {w : World} {e : Env} (hj : e.j < 8) (hw : GenInv true w) (b : Bool) :
+    Settled (w.mkts e.j) (w.leg e b) := hw.toInv.leg_settled hj b
 
 /-! ### Stage preservation -/
 
@@ -713,19 +699,20 @@ theorem settleK_core (e : Env) (b : Bool) : PresC e (settleK e b) := by
     · cases h; exact core_put hj hw b _ _ _ _ hw.bucket (hw.oi _ hj) (by dsimp only) (by dsimp only) (by dsimp only)
     · split at h; exact settleLoss_core e b _ _ hj w w' hw h; cases h; exact hw
 
-private theorem settleK_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv full) e (settleK e b) := by
-  cases full
-  · exact fun hj w w' hw h => GenInv.of_core (settleK_core e b hj w w' hw.toCore h)
-  · exact fun hj w w' hw h => GenInv.of_inv (settleK_pres e b hj w w' hw.toInv h)
+private theorem settleK_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv full) e (settleK e b) :=
+  full.rec (fun hj w w' hw h => GenInv.of_core (settleK_core e b hj w w' hw.toCore h))
+    fun hj w w' hw h => GenInv.of_inv (settleK_pres e b hj w w' hw.toInv h)
 
 private theorem syncLeg_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv full) e (syncLeg e b) := by
-  intro hj w w' hw h; have hmm := gen_mm_le hj hw b; unfold syncLeg at h; dsimp only at h; split at h
-  · split at h
-    · cases h; exact gen_put0 hj hw b _ _ (fun hf => gen_settled hj (hf ▸ hw) b) (by dsimp only; omega)
-        (by dsimp only; simp only [hmm.2.1, ↓reduceIte]; omega) (by dsimp only; simp only [hmm.2.2, ↓reduceIte]; omega)
-    · cases h
-  · cases h; exact gen_put0 hj hw b _ _ (fun hf => gen_settled hj (hf ▸ hw) b) (by dsimp only; omega)
-      (by dsimp only; simp only [hmm.2.1, ↓reduceIte]; omega) (by dsimp only; simp only [hmm.2.2, ↓reduceIte]; omega)
+  intro hj w w' hw h
+  have hmm := hw.toCore.mm_le hj b
+  unfold syncLeg at h
+  simp only [hmm.2.1, hmm.2.2, ↓reduceIte] at h
+  repeat' split at h
+  all_goals cases h
+  all_goals refine gen_put0 hj hw b _ _ (fun hf => gen_settled hj (hf ▸ hw) b) ?_ ?_ ?_
+  all_goals dsimp only
+  all_goals omega
 
 theorem syncLeg_pres (e : Env) (b : Bool) : Pres e (syncLeg e b) := pres_of_gen (fun f => syncLeg_gen f e b)
 theorem syncLeg_core (e : Env) (b : Bool) : PresC e (syncLeg e b) := presC_of_gen (fun f => syncLeg_gen f e b)
@@ -748,8 +735,11 @@ private theorem gen_pay {full : Bool} {w : World} {e : Env} (hj : e.j < 8) (hw :
       ((w.mkts e.j).insurance + (w.mkts e.j).insFronted) * (w.mkts e.j).maxFrontBps) :
     GenInv full (payWinner e b pp fromR fromIns w) := by
   have hB := hw.1; unfold payWinner; dsimp only
-  refine gen_put hj hw b _ _ _ _ (by unfold bucketConserved at hB ⊢; dsimp only <;> omega) (hw.2.1 _ hj)
+  refine gen_put hj hw b _ _ _ _ ?_ (hw.2.1 _ hj)
     (fun hf => ?_) (fun _ => rfl) (fun _ => rfl) (fun hf => gen_settled hj (hf ▸ hw) b) rfl rfl rfl
+  · unfold bucketConserved at hB ⊢
+    dsimp only
+    omega
   have hm := (hw.2.2.2.2 hf).1 _ hj; have h1' := h1 hf; have h3' := h3 hf; have h5' := h5 hf
   have hS : (w.mkts e.j).insurance - fromIns + ((w.mkts e.j).insFronted + fromIns) =
       (w.mkts e.j).insurance + (w.mkts e.j).insFronted := by omega
@@ -771,39 +761,21 @@ theorem core_pay {w : World} {e : Env} (hj : e.j < 8) (hw : Core w) (b : Bool) (
     (fun h => by cases h) (fun h => by cases h)).toCore
 
 private theorem realizeLeg_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv full) e (realizeLeg e b) := by
-  intro hj w w' hw h; unfold realizeLeg at h; dsimp only at h
-  by_cases h0 : (w.leg e b).posPnl = 0 ∨ (w.mkts e.j).status ≠ 0
-  · rw [ifP h0] at h; cases h; exact hw
-  · rw [ifN h0] at h; by_cases h1 : (w.mkts e.j).totalPosPnl ≤ (w.mkts e.j).realizedPool ∧ 0 < (w.mkts e.j).totalPosPnl
-    · rw [ifP h1] at h
-      by_cases h2 : (w.leg e b).posPnl ≤ (w.mkts e.j).realizedPool ∧
-          (w.leg e b).posPnl ≤ (w.mkts e.j).totalPosPnl ∧ (w.leg e b).posPnl ≤ w.dex.totalResidual
-      · rw [ifP h2] at h; cases h; exact gen_pay hj hw b _ _ _ (by omega) (fun _ => h2.1) h2.2.2
-          (fun _ => by omega) (by omega) (fun _ => h2.2.1) (fun hf => by simpa using ((hw.2.2.2.2 hf).1 _ hj).2.1)
-      · rw [ifN h2] at h; cases h
-    · rw [ifN h1] at h; by_cases h3 : 0 < (w.mkts e.j).maxFrontBps ∧ 0 < (w.mkts e.j).totalPosPnl
-      · rw [ifP h3] at h
-        have hfb : full = true → (w.mkts e.j).maxFrontBps ≠ BPS := fun hf => by
-          have := ((hw.2.2.2.2 hf).1 _ hj).2.2; simp only [BPS]; omega
-        let capIns := if (w.mkts e.j).maxFrontBps = BPS then (w.mkts e.j).insurance + (w.mkts e.j).insFronted
-          else ((w.mkts e.j).insurance + (w.mkts e.j).insFronted) * (w.mkts e.j).maxFrontBps / BPS
-        let av := if (w.mkts e.j).insFronted < capIns
-          then min (capIns - (w.mkts e.j).insFronted) (w.mkts e.j).insurance else 0
-        change (if (w.mkts e.j).totalPosPnl ≤ (w.mkts e.j).realizedPool + av ∧
-              (w.leg e b).posPnl ≤ (w.mkts e.j).totalPosPnl then _ else some w) = some w' at h
-        by_cases h4 : (w.mkts e.j).totalPosPnl ≤ (w.mkts e.j).realizedPool + av ∧
-            (w.leg e b).posPnl ≤ (w.mkts e.j).totalPosPnl
-        · rw [ifP h4] at h
-          by_cases h5 : min (w.leg e b).posPnl (w.mkts e.j).realizedPool ≤ w.dex.totalResidual ∧
-              (w.leg e b).posPnl - min (w.leg e b).posPnl (w.mkts e.j).realizedPool ≤ (w.mkts e.j).insurance ∧
-              (w.leg e b).posPnl - min (w.leg e b).posPnl (w.mkts e.j).realizedPool ≤ w.dex.totalInsurance
-          · rw [ifP h5] at h; cases h
-            exact gen_pay hj hw b _ _ _ (by omega) (fun _ => by omega) h5.1 (fun _ => h5.2.1) h5.2.2
-              (fun _ => h4.2) (fun hf => front_arith _ _ _ _ _ _ ((hw.2.2.2.2 hf).1 _ hj).2.1
-                (by simpa [av, capIns, hfb hf] using h4.1) h4.2)
-          · rw [ifN h5] at h; cases h
-        · rw [ifN h4] at h; cases h; exact hw
-      · rw [ifN h3] at h; cases h; exact hw
+  intro hj w w' hw h
+  unfold realizeLeg at h
+  dsimp only at h
+  have hc := fun hf => ((hw.2.2.2.2 hf).1 _ hj).2
+  generalize hav : ite ((w.mkts e.j).insFronted < _) _ _ = av at h
+  repeat' split at h
+  all_goals cases h
+  all_goals try exact hw
+  · rename_i h2
+    exact gen_pay hj hw b _ _ _ (by omega) (fun _ => h2.1) h2.2.2
+      (fun _ => by omega) (by omega) (fun _ => h2.2.1) (fun hf => by simpa using (hc hf).1)
+  · rename_i h4 h5
+    exact gen_pay hj hw b _ _ _ (by omega) (fun _ => by omega) h5.1 (fun _ => h5.2.1) h5.2.2 (fun _ => h4.2)
+      (fun hf => front_arith _ _ _ _ _ _ (hc hf).1
+        (by simpa [← hav, Nat.ne_of_lt (Nat.lt_of_le_of_lt (hc hf).2 (by decide : 5000 < BPS))] using h4.1) h4.2)
 
 theorem realizeLeg_pres (e : Env) (b : Bool) : Pres e (realizeLeg e b) := pres_of_gen (fun f => realizeLeg_gen f e b)
 theorem realizeLeg_core (e : Env) (b : Bool) : PresC e (realizeLeg e b) := presC_of_gen (fun f => realizeLeg_gen f e b)
@@ -973,12 +945,11 @@ theorem tcHandBody_pres (e : Env) (mode qty px : Nat) : Pres e (tcHandBody e mod
 
 private theorem tradeCore_gen (full : Bool) (e : Env) (mode qty px : Nat) (aw : Bool) :
     PresP (GenInv full) e (pureTradeCore e mode qty px aw) := by
-  intro hj w w' hw h; unfold pureTradeCore at h; split at h; cases h; split at h
-  · exact PresP.guardW (tcOpenBody_gen full e qty px) hj w w' hw h
-  · split at h
-    · exact PresP.guardW (tcCloseBody_gen full e qty px aw) hj w w' hw h
-    · split at h; · exact PresP.guardW (tcHandBody_gen full e mode qty px) hj w w' hw h
-      · cases h
+  intro hj w w' hw h
+  unfold pureTradeCore at h
+  repeat' split at h
+  all_goals first | cases h | refine PresP.guardW ?_ hj w w' hw h
+  all_goals first | exact tcOpenBody_gen _ _ _ _ | exact tcCloseBody_gen _ _ _ _ _ | exact tcHandBody_gen _ _ _ _ _
 
 theorem pureTradeCore_core (e : Env) (mode qty px : Nat) (aw : Bool) : PresC e (pureTradeCore e mode qty px aw) :=
   presC_of_gen (fun f => tradeCore_gen f e mode qty px aw)
@@ -1020,11 +991,9 @@ theorem pureTradeCore_mode0_im {e : Env} {qty px : Nat} {aw : Bool} {w w' : Worl
 
 theorem pureTradeCore_hand_im {e : Env} {mode qty px : Nat} {aw : Bool} {w w' : World}
     (hm : mode = 2 ∨ mode = 3) (h : pureTradeCore e mode qty px aw w = some w') : imOk e.cur w'.pb = true := by
-  have hm0 : mode ≠ 0 := by omega
-  have hm1 : mode ≠ 1 := by omega
-  unfold pureTradeCore at h; by_cases h0 : qty = 0 ∨ ¬ e.j < 8
-  · simp only [h0, ↓reduceIte] at h; cases h
-  · simp only [h0, hm0, hm1, hm, ↓reduceIte] at h; exact Post.guardW (tcHandBody_im e mode qty px) w w' h
+  unfold pureTradeCore at h
+  repeat' split at h
+  all_goals first | omega | exact Post.guardW (tcHandBody_im e mode qty px) w w' h | cases h
 
 structure PGood (P : World → Prop) : Prop where
   swap : ∀ w, P w → P (swapW w)
@@ -1069,16 +1038,12 @@ theorem netted_gen {P : World → Prop} (G : PGood P) {e : Env} {qty px : Nat} {
     exact ⟨hI2, fun hc => hf2 (by rw [← hg] at hc; simpa using hc), fun hc => hf3 (by rw [← hg] at hc; simpa using hc)⟩
 
 theorem pureTradeCore_j {e : Env} {mode qty px : Nat} {aw : Bool} {w w' : World}
-    (h : pureTradeCore e mode qty px aw w = some w') : e.j < 8 := by
-  unfold pureTradeCore at h; by_cases h0 : qty = 0 ∨ ¬ e.j < 8
-  · rw [ifP h0] at h; cases h
-  · exact Classical.byContradiction fun hc => h0 (Or.inr hc)
+    (h : pureTradeCore e mode qty px aw w = some w') : e.j < 8 :=
+  Classical.byContradiction fun hc => Option.some_ne_none _ ((ifP (Or.inr hc)).symm.trans h).symm
 
 theorem pureTradeNettedCore_j {e : Env} {qty px : Nat} {aw : Bool} {w : World} {r : World × Bool × Bool}
-    (h : pureTradeNettedCore e qty px aw w = some r) : e.j < 8 := by
-  unfold pureTradeNettedCore at h; by_cases h0 : qty = 0 ∨ ¬ e.j < 8
-  · rw [ifP h0] at h; cases h
-  · exact Classical.byContradiction fun hc => h0 (Or.inr hc)
+    (h : pureTradeNettedCore e qty px aw w = some r) : e.j < 8 :=
+  Classical.byContradiction fun hc => Option.some_ne_none _ ((ifP (Or.inr hc)).symm.trans h).symm
 
 def AllInv (w : World) : Prop :=
   bucketConserved w.dex ∧ (∀ i, i < 8 → mktPnlSolvent (w.mkts i) ∧ oiBalanced (w.mkts i)) ∧
@@ -1138,16 +1103,14 @@ theorem step_gen {P : World → Prop} (G : PGood P) {cur : Nat} {w w' : World} {
           else (pureTradeCore ⟨o.j, cur⟩ o.mode o.fillQty o.execPrice (decide (o.limitPrice ≠ 0)) w0).map
             (fun w' => (w', decide (o.mode = 0), decide (o.mode = 0)))) = some t →
         P t.1 ∧ (t.2.1 = true → imOk cur t.1.pa = true) ∧ (t.2.2 = true → imOk cur t.1.pb = true) ∧
-          (o.mode = 0 → t.2.1 = true ∧ t.2.2 = true) := by
-      intro w0 hw0 t ht; split at ht
-      · obtain ⟨a, b, c⟩ := t
-        obtain ⟨hI, hl, hr⟩ := netted_gen G (pureTradeNettedCore_j ht) hw0 ht; exact ⟨hI, hl, hr, fun h0 => by omega⟩
-      · simp only [Option.map_eq_some_iff] at ht; obtain ⟨w1, h1, rfl⟩ := ht
+          (o.mode = 0 → t.2.1 = true ∧ t.2.2 = true) := fun w0 hw0 t ht => by
+      split at ht
+      · have N := netted_gen (w' := t.1) (cl := t.2.1) (cs := t.2.2) G (pureTradeNettedCore_j ht) hw0 ht
+        exact ⟨N.1, N.2.1, N.2.2, fun h0 => by omega⟩
+      · obtain ⟨w1, h1, rfl⟩ := Option.map_eq_some_iff.mp ht
         exact ⟨G.core _ _ _ _ _ (pureTradeCore_j h1) _ w1 hw0 h1,
-          fun hc => by have h0 : o.mode = 0 := decide_eq_true_eq.mp (by simpa using hc); rw [h0] at h1
-                       exact (pureTradeCore_mode0_im h1).1,
-          fun hc => by have h0 : o.mode = 0 := decide_eq_true_eq.mp (by simpa using hc); rw [h0] at h1
-                       exact (pureTradeCore_mode0_im h1).2, fun h0 => by simp [h0]⟩
+          fun hc => (pureTradeCore_mode0_im (of_decide_eq_true hc ▸ h1)).1,
+          fun hc => (pureTradeCore_mode0_im (of_decide_eq_true hc ▸ h1)).2, fun h0 => by simp [h0]⟩
     simp only [Option.map_eq_some_iff] at h; obtain ⟨t, ht, hr⟩ := h
     by_cases hl : o.takerIsLong = true
     · simp only [hl, ↓reduceIte] at ht hr; subst hr; exact key w hw _ ht

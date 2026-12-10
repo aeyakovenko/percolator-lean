@@ -402,10 +402,8 @@ def TxVaultScope (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey
 
 theorem vaultKey_not_mem_signers {signers : List Pubkey}
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) :
-    w.vaultKey ∉ signers := by
-  intro hMem; rcases hSig w.vaultKey hMem with ⟨_, hOn⟩ | ⟨hIn, _⟩
-  · exact hOn w.hVaultOff
-  · exact w.hVaultNotInbound hIn
+    w.vaultKey ∉ signers := fun hMem =>
+  (hSig w.vaultKey hMem).elim (fun h => h.2 w.hVaultOff) fun h => w.hVaultNotInbound h.1
 
 abbrev Step : AccountDb → AccountDb → List Pubkey → Prop :=
   ProgramAgaveStep w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
@@ -517,13 +515,10 @@ private theorem acctOrEmpty_of_some {c : AccountDb} {k : Pubkey} {a : ChainAcct}
 
 theorem stepFacts_of_accts_eq {w : TypedWorld} {c c' : AccountDb} (hAccts : c'.accts = c.accts)
     (hInv : w.Inv c) : StepFacts w .idle c c' := by
-  have hAO : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k := fun k => by unfold Chain.acctOrEmpty; rw [hAccts]
-  have hS : w.splBal c' = w.splBal c := by unfold TypedWorld.splBal; rw [hAO]
-  have hV : w.vaultBal c' = w.vaultBal c := by unfold TypedWorld.vaultBal; rw [hAO]
-  refine ⟨by unfold TypedWorld.Inv TypedChainGlobalInvAt at hInv ⊢; rw [hAccts]; exact hInv, ?_,
-    by omega, fun _ => by omega⟩
-  exact ⟨fun dA h hl => ⟨dA, hAccts ▸ h, hl, rfl, rfl⟩, fun _ a h hl hd => ⟨a, hAccts ▸ h, Or.inl ⟨hl, hd, rfl⟩⟩,
-    fun _ a h hr => ⟨a, hAccts ▸ h, hr⟩⟩
+  unfold StepFacts TypedWorld.Inv TypedChainGlobalInvAt TypedWorld.Frozen AuthFrozen TypedWorld.splBal
+    TypedWorld.vaultBal Chain.acctOrEmpty
+  rw [hAccts]
+  exact ⟨hInv, AuthFrozen.refl _ _ c, Nat.le_refl _, fun _ => Nat.le_refl _⟩
 
 theorem stepFacts_of_external {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb}
     (hNe : ext ≠ w.progId)
@@ -586,13 +581,10 @@ theorem typed_of_exec (w : TypedWorld) {c : AccountDb} {metas : List TxAccMeta}
     have hSlice : slice = ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8, UInt64.ofNat ix.size⟩ :=
       congrArg (fun t => t.2.2.1) (SvmStep.ok.inj (hParse.symm.trans valid.parseIxOnly_valid)).1
     subst slice
-    have hFit : 0 < ix.size := by
-      change 1 ≤ (UInt64.ofNat ix.size).toNat at hLen
-      exact Nat.lt_of_lt_of_le hLen (Nat.mod_le ..)
+    have hFit : 0 < ix.size := Nat.lt_of_lt_of_le hLen (Nat.mod_le ..)
     have hByte := ChainLiveness.serializeTx_ix_readU8 c metas signers ix w.progId hB 0 hFit
     rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0] at hByte
-    have hOp : byteArrayRead ix 0 = op.code := hByte.symm.trans hCode
-    exact ⟨.live op, .live op c metas signers ix hCpi sPost hB hPol hSign hH (hScope op sPost hOp hR)⟩
+    exact ⟨_, .live op c metas signers ix hCpi sPost hB hPol hSign hH (hScope op _ (hByte.symm.trans hCode) hR)⟩
 
 /-- Scope certificates for the individual steps of a raw Agave trace. -/
 inductive VaultScopedStep (w : TypedWorld) : {c c' : AccountDb} → {sg : List Pubkey} → w.Step c c' sg → Prop where
@@ -659,11 +651,10 @@ theorem typedChainTrace_facts {w : TypedWorld} (H : WaveHandlers w) {log : List 
   induction tr with
   | refl => exact ⟨h0, AuthFrozen.refl _ _ _, fun _ hr => absurd hr (List.not_mem_nil), Nat.le_refl _⟩
   | step _ h ih =>
-    obtain ⟨hI, hF, hL, hS⟩ := ih h0; obtain ⟨hI', hF', hS', hO'⟩ := h.facts H hI
-    refine ⟨hI', hF.trans hF', fun r hr => ?_, by omega⟩
-    rcases List.mem_append.mp hr with hr | hr
-    · exact hL r hr
-    · rw [List.mem_singleton] at hr; subst hr; exact ⟨hI, hI', hF', hS', hO'⟩
+    obtain ⟨hI, hF, hL, hS⟩ := ih h0
+    have hf := h.facts H hI
+    obtain ⟨hI', hF', hS', _⟩ := id hf
+    exact ⟨hI', hF.trans hF', by grind, by omega⟩
 
 /-! ## 6. Top-level protocol security theorems -/
 
@@ -694,21 +685,13 @@ theorem typedChainTrace_no_unauthorized_outflow {w : TypedWorld} (H : WaveHandle
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
     ∀ r ∈ log, w.splBal r.post < w.splBal r.pre →
       ∃ o : LiveOp, r.kind = .live o ∧ (o.code = 7 ∨ o.code = 9 ∨ o.code = 12 ∨ o.code = 21 ∨ o.code = 25) := by
-  intro r hr hlt; have hF := ((typedChainTrace_facts H tr h0).2.2.1 r hr).2
-  cases hk : r.kind with
-  | idle => rw [hk] at hF; exact absurd (hF.2.2.2 rfl) (Nat.not_le.mpr hlt)
-  | live o =>
-    refine ⟨o, rfl, (LiveOp.isOutflow_iff o).mp (Classical.byContradiction fun ho => ?_)⟩
-    rw [hk] at hF; exact absurd (hF.2.2.2 (by simpa [StepKind.isOutflow] using ho)) (Nat.not_le.mpr hlt)
+  intro r hr hlt
+  have hF := ((typedChainTrace_facts H tr h0).2.2.1 r hr).2.2.2.2
+  cases hk : r.kind <;> grind [StepKind.isOutflow, LiveOp.isOutflow_iff]
 
 theorem typedChainTrace_steps {w : TypedWorld} {log : List StepRec} {c0 cN : AccountDb}
     (tr : TypedChainTrace w log c0 cN) : ∀ r ∈ log, TypedChainStep w r.kind r.pre r.post := by
-  induction tr with
-  | refl => intro _ hr; exact absurd hr List.not_mem_nil
-  | step _ h ih =>
-    intro r hr; rcases List.mem_append.mp hr with hr | hr
-    · exact ih r hr
-    · rw [List.mem_singleton] at hr; subst hr; exact h
+  induction tr with grind
 
 theorem typedChainTrace_forall_steps {w : TypedWorld} (H : WaveHandlers w)
     {P : StepKind → AccountDb → AccountDb → Prop}
@@ -736,10 +719,6 @@ theorem typedChainTrace_ledger_telescopes {w : TypedWorld} {log : List StepRec}
       List.sum_nil, TypedWorld.recIn, TypedWorld.recAuth, TypedWorld.recUnauth] at ih ⊢
     split <;> omega
 
-private theorem sum_eq_zero_of_forall {l : List Nat} (h : ∀ x ∈ l, x = 0) : l.sum = 0 := by
-  induction l with | nil => rfl | cons a l ih =>
-    rw [List.sum_cons, h a (List.mem_cons_self ..), ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
-
 theorem typedChainTrace_bounty_not_claimable {w : TypedWorld} (H : WaveHandlers w)
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
     w.Inv cN ∧ w.liabilities cN = w.vaultBal cN ∧ w.vaultBal cN ≤ w.splBal cN ∧
@@ -748,11 +727,10 @@ theorem typedChainTrace_bounty_not_claimable {w : TypedWorld} (H : WaveHandlers 
     (w.vaultBal c0 = 0 → (log.map w.recAuth).sum + w.liabilities cN ≤ (log.map w.recIn).sum) := by
   obtain ⟨hI, _, hL, hS⟩ := typedChainTrace_facts H tr h0
   have hTel := typedChainTrace_ledger_telescopes tr
-  have hUn : (log.map w.recUnauth).sum = 0 := sum_eq_zero_of_forall fun x hx => by
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hx; have hf := (hL r hr).2.2.2.2
-    unfold TypedWorld.recUnauth; by_cases ho : r.kind.isOutflow = true
-    · simp [ho]
-    · have := hf (by simpa using ho); simp only [ho, Bool.false_eq_true, ↓reduceIte]; omega
+  have hO : ∀ r ∈ log, r.kind.isOutflow = false → w.splBal r.pre ≤ w.splBal r.post :=
+    fun r hr => (hL r hr).2.2.2.2
+  have hUn : (log.map w.recUnauth).sum = 0 :=
+    List.sum_eq_zero_iff_forall_eq_nat.mpr (by grind [TypedWorld.recUnauth])
   have hLed := TypedWorld.inv_ledger hI
   exact ⟨hI, hLed.1, hLed.2, hTel, hUn, by omega, fun hz => by omega⟩
 
@@ -771,20 +749,13 @@ theorem late_floor_arith (I F S amt bps minted S' I' : Nat)
     rwa [← hm, show I + F + amt = I + amt + F by omega] at h
   have hCash : I * (S + minted) ≤ (I + amt) * S := by
     have := Nat.mul_le_mul_right minted (by omega : I ≤ I + F); rw [Nat.mul_add, Nat.add_mul]; omega
-  have hMain : (10_000 - bps) * (minted * (I + F)) * (S + minted) ≤ 10_000 * (minted * (I + amt)) * S := calc
-    _ = minted * ((I + F) * (S + minted)) * (10_000 - bps) := by ac_rfl
-    _ ≤ minted * ((I + amt + F) * S) * (10_000 - bps) := Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ hComb)
-    _ = minted * S * ((I + amt + F) * (10_000 - bps)) := by ac_rfl
-    _ ≤ minted * S * ((I + amt) * 10_000) := Nat.mul_le_mul_left _ hFloor
-    _ = _ := by ac_rfl
-  refine ⟨hCap1, hFloor, hComb, hCash, ?_⟩
-  rw [← Nat.mul_div_mul_right _ _ (by omega : 0 < S + minted)]
-  calc (minted * (I + F) * (10_000 - bps) * (S + minted)) / (10_000 * S * (S + minted))
-      ≤ (10_000 * (minted * (I + amt)) * S) / (10_000 * S * (S + minted)) :=
-          Nat.div_le_div_right (by simpa [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc] using hMain)
-    _ = (minted * (I + amt)) / (S + minted) := by
-          rw [show 10_000 * (minted * (I + amt)) * S = 10_000 * S * (minted * (I + amt)) by ac_rfl]
-          exact Nat.mul_div_mul_left _ _ (by omega)
+  have h1 := Nat.mul_le_mul_left (minted * (10_000 - bps)) hComb
+  have h2 := Nat.mul_le_mul_left (minted * S) hFloor
+  have h3 := Nat.mul_le_mul_right (S + minted) (Nat.mul_div_le (minted * (I + F) * (10_000 - bps)) (10_000 * S))
+  refine ⟨hCap1, hFloor, hComb, hCash, (Nat.le_div_iff_mul_le (by omega)).mpr
+    (Nat.le_of_mul_le_mul_left ?_ (by omega : 0 < 10_000 * S))⟩
+  simp only [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc] at h1 h2 h3 ⊢
+  omega
 
 /-! ### Late-depositor insurance floor (`T11` / `ProRata`) wired into the trace -/
 
@@ -886,15 +857,8 @@ def TypedKRate (w : TypedWorld) (lag δ : Nat) : AccountDb → Prop :=
       kSideOf m l.side = (kSeq l.entryK steps).toNat
 
 theorem noSatLoss_arith {rawB diff : Nat} (hRaw : rawB ≤ MAX_OI.toNat)
-    (hDiff : diff ≤ MAX_PRICE.toNat * K_SCALE.toNat) : rawB * diff ≤ (UInt64.size - 1) * chainPnlDenom := by
-  have hO : MAX_OI.toNat = 10 ^ 13 := by decide
-  have hP : MAX_PRICE.toNat = 10 ^ 12 := by decide
-  have hK : K_SCALE.toNat = 10 ^ 4 := by decide
-  have hD : chainPnlDenom = 10 ^ 10 := by decide
-  have h19 : (10 ^ 19 : Nat) ≤ UInt64.size - 1 := by decide
-  calc rawB * diff ≤ MAX_OI.toNat * (MAX_PRICE.toNat * K_SCALE.toNat) := Nat.mul_le_mul hRaw hDiff
-    _ = 10 ^ 19 * chainPnlDenom := by rw [hO, hP, hK, hD]
-    _ ≤ (UInt64.size - 1) * chainPnlDenom := Nat.mul_le_mul_right chainPnlDenom h19
+    (hDiff : diff ≤ MAX_PRICE.toNat * K_SCALE.toNat) : rawB * diff ≤ (UInt64.size - 1) * chainPnlDenom :=
+  Nat.le_trans (Nat.mul_le_mul hRaw hDiff) (by decide)
 
 theorem typedKDrift_noSatLoss {w : TypedWorld} {B : Nat} {c : AccountDb}
     (hB : B ≤ MAX_PRICE.toNat * K_SCALE.toNat) (h : TypedKDrift w B c) : TypedNoSatLoss w c :=
@@ -931,11 +895,9 @@ theorem allLegs_of_external {w : TypedWorld} {Q : Market → Leg → Prop} {ext 
     (hNe : ext ≠ w.progId)
     (hExt : AgaveExternalIxStep ext w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c')
     (h : AllLegs w Q c) : AllLegs w Q c' := by
-  have hmk : MAGIC_MARKET ≠ 0 := by decide
-  have hpf : MAGIC_PORTFOLIO ≠ 0 := by decide
   intro k m hm hl hd hst pk p j hp hpl hpd hj hact hmk' hside hraw
-  obtain ⟨m1, _, h1m, _, rfl⟩ := ext_backtrack hNe hExt hm hl.1 (fun h' => hmk (hl.2.2.symm.trans h'))
-  obtain ⟨p1, _, h1p, _, rfl⟩ := ext_backtrack hNe hExt hp hpl.1 (fun h' => hpf (hpl.2.2.symm.trans h'))
+  obtain ⟨m1, _, h1m, _, rfl⟩ := ext_backtrack hNe hExt hm hl.1 fun h' => absurd (hl.2.2.symm.trans h') (by decide)
+  obtain ⟨p1, _, h1p, _, rfl⟩ := ext_backtrack hNe hExt hp hpl.1 fun h' => absurd (hpl.2.2.symm.trans h') (by decide)
   exact h k m1 h1m hl hd hst pk p1 j h1p hpl hpd hj hact hmk' hside hraw
 
 theorem typedChainTrace_noSatLoss_discharge {w : TypedWorld} (H : WaveHandlers w) {lag δ : Nat}
@@ -943,18 +905,16 @@ theorem typedChainTrace_noSatLoss_discharge {w : TypedWorld} (H : WaveHandlers w
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN)
     (h0 : w.Inv c0) (hK0 : TypedKRate w lag δ c0) :
     TypedKRate w lag δ cN ∧ TypedNoSatLoss w cN := by
-  suffices hS : ∀ {log : List StepRec} {c0 cN : AccountDb}, TypedChainTrace w log c0 cN →
-      w.Inv c0 → TypedKRate w lag δ c0 → TypedKRate w lag δ cN from
-    ⟨hS tr h0 hK0, typedKDrift_noSatLoss hRate (typedKRate_kDrift (hS tr h0 hK0))⟩
-  intro log c0 cN tr; induction tr with
-  | refl => intro _ hk; exact hk
+  suffices hS : TypedKRate w lag δ cN from ⟨hS, typedKDrift_noSatLoss hRate (typedKRate_kDrift hS)⟩
+  induction tr with
+  | refl => exact hK0
   | step tr' h ih =>
-    intro hI hk; have hK1 := ih hI hk; have hI1 := (typedChainTrace_facts H tr' hI).1
+    have hK1 := ih h0 hK0
     cases h with
     | tick hAccts => exact allLegs_of_accts_eq hAccts hK1
     | external ext hNe hExt => exact allLegs_of_external hNe hExt hK1
     | failed => exact hK1
     | live o c metas signers ix hCpi sPost hB' hPol hSign hRun _ =>
-      exact hKeep o _ metas signers ix hCpi sPost hB' hI1 hPol hSign hK1 hRun
+      exact hKeep o _ metas signers ix hCpi sPost hB' (typedChainTrace_facts H tr' h0).1 hPol hSign hK1 hRun
 
 end Percolator.Verify.TypedChainComposition

@@ -114,19 +114,14 @@ def mulDiv64CeilSat (a b denom : UInt64) : Option UInt64 :=
   if denom == 0 then none else if a == 0 || b == 0 then some 0
   else some (UInt64.ofNat (min (2 ^ 64 - 1) ((a.toNat * b.toNat + denom.toNat - 1) / denom.toNat)))
 
-private theorem checkedAdd64_some_lt {a b r : UInt64} (h : checkedAdd64 a b = some r) :
-    a.toNat + b.toNat < 2 ^ 64 ∧ r.toNat = a.toNat + b.toNat := by
-  unfold checkedAdd64 at h; dsimp only at h
-  split at h
-  · cases h
-    have hle := UInt64.le_iff_toNat_le.mp ‹_›; rw [UInt64.toNat_add] at hle ⊢
-    have := a.toNat_lt; have := b.toNat_lt
-    by_cases hov : a.toNat + b.toNat < 2 ^ 64
-    · exact ⟨hov, Nat.mod_eq_of_lt hov⟩
-    · rw [Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)] at hle; omega
-  · cases h
 theorem checkedAdd64_some {a b r : UInt64} (h : checkedAdd64 a b = some r) :
-    a.toNat + b.toNat < 2 ^ 64 ∧ r.toNat = a.toNat + b.toNat := checkedAdd64_some_lt h
+    a.toNat + b.toNat < 2 ^ 64 ∧ r.toNat = a.toNat + b.toNat := by
+  simp only [checkedAdd64, ge_iff_le, UInt64.le_iff_toNat_le, Option.ite_none_right_eq_some,
+    Option.some.injEq] at h
+  obtain ⟨hle, rfl⟩ := h
+  have := b.toNat_lt
+  rw [UInt64.toNat_add] at hle ⊢
+  omega
 theorem checkedAdd64_eq {a b r : UInt64} (h : checkedAdd64 a b = some r) : r = a + b := by
   unfold checkedAdd64 at h; dsimp only at h; split at h <;> simp_all
 private theorem checkedAdd64_iff {a b r : UInt64} :
@@ -147,15 +142,10 @@ private theorem checkedSub64_iff {a b r : UInt64} :
 theorem mulDiv64_some {a b d r : UInt64} (h : mulDiv64 a b d = some r) :
     0 < d.toNat ∧ r.toNat = (a.toNat * b.toNat) / d.toNat ∧ r.toNat * d.toNat ≤ a.toNat * b.toNat := by
   unfold mulDiv64 at h
-  by_cases hd : d == 0
-  · simp [hd] at h
-  · simp only [hd, Bool.false_eq_true, ↓reduceIte] at h
-    split at h
-    · cases h; have hN : (UInt64.ofNat ((a.toNat * b.toNat) / d.toNat)).toNat = (a.toNat * b.toNat) / d.toNat := by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt ‹_›]
-      exact ⟨Nat.pos_of_ne_zero fun h0 => hd (beq_iff_eq.mpr (UInt64.toNat_inj.mp h0)),
-        hN, by rw [hN]; exact Nat.div_mul_le_self _ _⟩
-    · cases h
+  simp only [beq_iff_eq, Option.ite_none_left_eq_some, Option.ite_none_right_eq_some, Option.some.injEq] at h
+  obtain ⟨hd, hq, rfl⟩ := h
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hq]
+  exact ⟨Nat.pos_of_ne_zero fun h0 => hd (UInt64.toNat_inj.mp h0), rfl, Nat.div_mul_le_self _ _⟩
 
 private theorem u64_lt_iff_nat {a b : UInt64} : a < b ↔ a.toNat < b.toNat := UInt64.lt_iff_toNat_lt
 private theorem u64_not_lt {a b : UInt64} (h : ¬ a < b) : b.toNat ≤ a.toNat :=
@@ -163,6 +153,8 @@ private theorem u64_not_lt {a b : UInt64} (h : ¬ a < b) : b.toNat ≤ a.toNat :
 private theorem u64_sub_toNat {a b : UInt64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat := UInt64.toNat_sub_of_le a b h
 private theorem u64_zero_toNat : (0 : UInt64).toNat = 0 := rfl
+private theorem u64_eq_zero {a : UInt64} : a = 0 ↔ a.toNat = 0 := ⟨fun h => h ▸ rfl, fun h => UInt64.toNat_inj.mp h⟩
+private theorem D_PNL_eq : D_PNL = 10000000000 := by decide
 private theorem u64_min_toNat (a b : UInt64) : (if a < b then a else b).toNat = min a.toNat b.toNat := by
   by_cases h : a < b
   · simp [h, Nat.le_of_lt (u64_lt_iff_nat.mp h)]
@@ -183,11 +175,10 @@ private theorem guard_opt {α : Type} {c : Bool} {k : Option α} {r : α}
 
 def sum8 (f : Fin 8 → Nat) : Nat := f 0 + f 1 + f 2 + f 3 + f 4 + f 5 + f 6 + f 7
 theorem sum8_ge_elem (f : Fin 8 → Nat) (k : Fin 8) : f k ≤ sum8 f := by
-  rcases k with ⟨_ | _ | _ | _ | _ | _ | _ | _ | v, hv⟩ <;> first | omega | (simp [sum8] <;> omega)
+  rcases k with ⟨_ | _ | _ | _ | _ | _ | _ | _ | v, hv⟩ <;> simp [sum8] <;> omega
 theorem sum8_update (f : Fin 8 → Nat) (k : Fin 8) (v : Nat) :
     sum8 (fun i => if i == k then v else f i) + f k = sum8 f + v := by
-  rcases k with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;>
-    first | omega | (simp (config := {decide := true}) [sum8] <;> omega)
+  rcases k with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;> simp (config := {decide := true}) [sum8] <;> omega
 private theorem sum8_update_leg (legs : Fin 8 → PureLeg) (slotIdx : Fin 8) (newLeg : PureLeg)
     (proj : PureLeg → Nat) (tot : Nat)
     (hTot : tot + proj (legs slotIdx) = sum8 (fun i => proj (legs i)) + proj newLeg) :
@@ -206,11 +197,9 @@ def PureMarket.pnlSolvent (m : PureMarket) (unrealNet : Int := 0) : Prop :=
   (m.realizedPool.toNat : Int) * D_PNL + unrealNet ≥ ((m.totalPosPnl.toNat : Int) + m.insFronted.toNat) * D_PNL
 theorem PureMarket.pnlSolvent_iff_settled {m : PureMarket} :
     m.pnlSolvent ↔ m.totalPosPnl.toNat + m.insFronted.toNat ≤ m.realizedPool.toNat := by
-  unfold PureMarket.pnlSolvent; have hD : (0 : Int) < D_PNL := by unfold D_PNL; decide
-  constructor <;> intro h
-  · exact_mod_cast Int.le_of_mul_le_mul_right (by rw [Int.natCast_add]; omega :
-      ((m.totalPosPnl.toNat + m.insFronted.toNat : Nat) : Int) * D_PNL ≤ (m.realizedPool.toNat : Int) * D_PNL) hD
-  · have := Int.mul_le_mul_of_nonneg_right (Int.ofNat_le.mpr h) (Int.le_of_lt hD); rw [Int.natCast_add] at this; omega
+  unfold PureMarket.pnlSolvent
+  rw [D_PNL_eq]
+  constructor <;> intro h <;> omega
 theorem PureMarket.pnlSolvent_implies_le_realized_plus_fronted {m : PureMarket}
     (h : m.pnlSolvent) : m.totalPosPnl.toNat ≤ m.realizedPool.toNat + m.insFronted.toNat := by
   have := PureMarket.pnlSolvent_iff_settled.mp h; omega
@@ -550,13 +539,6 @@ private abbrev MktInvT (d d' : PureDex) (m m' : PureMarket) : Prop :=
   (d.bucketConserved → d'.bucketConserved) ∧ (m.pnlSolvent → m'.pnlSolvent) ∧
   (m.potMutex → m'.potMutex) ∧ (m.maxFrontValid → m'.maxFrontValid) ∧ (m.frontCounterInv → m'.frontCounterInv)
 
-private theorem MktInvT.refl {d : PureDex} {m : PureMarket} : MktInvT d d m m := ⟨id, id, id, id, id⟩
-
-private theorem MktInvT.trans {d1 d2 d3 : PureDex} {m1 m2 m3 : PureMarket}
-    (h1 : MktInvT d1 d2 m1 m2) (h2 : MktInvT d2 d3 m2 m3) : MktInvT d1 d3 m1 m3 :=
-  ⟨fun h => h2.1 (h1.1 h), fun h => h2.2.1 (h1.2.1 h), fun h => h2.2.2.1 (h1.2.2.1 h),
-   fun h => h2.2.2.2.1 (h1.2.2.2.1 h), fun h => h2.2.2.2.2 (h1.2.2.2.2 h)⟩
-
 private theorem mkt_vault_inv {d d' : PureDex} {m m' : PureMarket}
     (hc : d.bucketConserved → d'.bucketConserved)
     (hp : m'.totalPosPnl = m.totalPosPnl := by rfl) (hf : m'.insFronted = m.insFronted := by rfl)
@@ -677,12 +659,9 @@ theorem pureCreditMarketFromLoser_preserves_pnlSolvent
     (hSolv : m.pnlSolvent unrealNet) (hOk : pureCreditMarketFromLoser d m capDeb = some (d', m')) :
     m'.pnlSolvent unrealNet := by
   rcases pureCreditMarketFromLoser_spec hOk with ⟨_, _, _, _, _, _, _, hMF, hMR, hMP, _⟩
-  unfold PureMarket.pnlSolvent at hSolv ⊢; rw [hMP]; have hD : (0 : Int) < D_PNL := by unfold D_PNL; decide
-  have := Int.mul_le_mul_of_nonneg_right (by omega : (m'.insFronted.toNat : Int) ≤ m.insFronted.toNat)
-    (Int.le_of_lt hD)
-  have := Int.mul_le_mul_of_nonneg_right (by omega : (m.realizedPool.toNat : Int) ≤ m'.realizedPool.toNat)
-    (Int.le_of_lt hD)
-  rw [Int.add_mul] at hSolv ⊢; omega
+  unfold PureMarket.pnlSolvent at hSolv ⊢
+  simp only [D_PNL_eq, hMP] at hSolv ⊢
+  omega
 
 private theorem creditLoser_mkt {d d1 d' : PureDex} {m m1 m' : PureMarket} {c : UInt64}
     (hCr : pureCreditMarketFromLoser d1 m1 c = some (d', m'))
@@ -747,11 +726,10 @@ theorem pureRealizeFrontedPnl_spec
     dsimp only at hdc hmp hDI2 hMI2 hMF2 ⊢
     refine ⟨Or.inl rfl, fun h => absurd rfl h, fun hC => by bucket_omega, id, rfl,
       by omega, by omega, by omega, by omega, ?_, hFC2⟩
-    intro hrEq hPM; subst hrEq; by_cases hIns : posPnl.toNat ≤ m.realizedPool.toNat
-    · rcases hPM with hR0 | hF0
-      · left; exact UInt64.toNat_inj.mp (by dsimp only; rw [hR0, u64_zero_toNat] at hMR1; rw [u64_zero_toNat]; omega)
-      · right; exact UInt64.toNat_inj.mp (by dsimp only; rw [hF0, u64_zero_toNat] at hMF2; rw [u64_zero_toNat]; omega)
-    · left; exact UInt64.toNat_inj.mp (by dsimp only; rw [u64_zero_toNat]; omega)
+    rintro rfl hPM
+    unfold PureMarket.potMutex at hPM ⊢
+    simp only [u64_eq_zero] at hPM ⊢
+    omega
   · peel_opt; rcases hOk with ⟨rfl, rfl, rfl, rfl⟩
     exact ⟨Or.inr rfl, fun _ => ⟨rfl, rfl, rfl⟩, id, id, rfl, rfl, Nat.le_refl _, by omega, rfl, fun _ => id, id⟩
 
@@ -762,10 +740,7 @@ theorem pureRealizeFrontedPnl_preserves_pnlSolvent
     m'.pnlSolvent unrealNet := by
   have ⟨_, _, _, _, _, _, _, _, hEq, _, _⟩ := pureRealizeFrontedPnl_spec hOk
   unfold PureMarket.pnlSolvent at hSolv ⊢
-  have : ((m'.totalPosPnl.toNat : Int) + m'.insFronted.toNat) * D_PNL - (m'.realizedPool.toNat : Int) * D_PNL =
-      ((m.totalPosPnl.toNat : Int) + m.insFronted.toNat) * D_PNL - (m.realizedPool.toNat : Int) * D_PNL := by
-    rw [← Int.sub_mul, ← Int.sub_mul, show (m'.totalPosPnl.toNat : Int) + m'.insFronted.toNat - m'.realizedPool.toNat =
-      (m.totalPosPnl.toNat : Int) + m.insFronted.toNat - m.realizedPool.toNat by omega]
+  simp only [D_PNL_eq] at hSolv ⊢
   omega
 
 private theorem pureRealizeWinnerPnl_legs
@@ -897,22 +872,18 @@ theorem pureSettleFirewallLoss_spec
     fun h => hS3 (hWOm.2.1 (by rw [PureMarket.pnlSolvent_iff_settled] at h ⊢; dsimp only; omega)),
     fun h => hp2_mm (hp1_mm h), fun j hj => by rw [hp2_other j hj, hp1_legs], ?_,
     fun hPM => hP3 (hWOm.2.2.1 hPM), fun hMax => hM3 (hWOm.2.2.2.1 hMax), fun hFC => hF3 (hWOm.2.2.2.2 hFC)⟩
-  intro hSfPos; have hSfNat : 0 < (rem2 - lockDeb).toNat := u64_lt_iff_nat.mp hSfPos
-  have hMinSelf (a b : UInt64) (hPos : 0 < (a - if a < b then a else b).toNat) :
-      (if a < b then a else b) = b := by
-    by_cases h : a < b; · simp only [h, ↓reduceIte, UInt64.sub_self, u64_zero_toNat] at hPos; omega
-    · simp [h]
-  have hLockEq : lockDeb = (p1.legs slotIdx).lockedMm := hMinSelf _ _ hSfNat
-  have hFreeEq : freeDeb = p.hdr.capital := by
-    by_cases h : rem1 < p.hdr.capital
-    · have hF : freeDeb = rem1 := by simp [freeDeb, h]
-      have hR0 : rem2 = 0 := UInt64.toNat_inj.mp
-        (by rw [u64_zero_toNat]; change (rem1 - freeDeb).toNat = 0; rw [hF]; simp)
-      have hSub0 : (rem2 - lockDeb).toNat = 0 := by
-        dsimp only [lockDeb]; rw [u64_sub_min_toNat, hR0, u64_zero_toNat]; simp
-      omega
-    · simp [freeDeb, h]
-  exact ⟨by rw [hp2_cap, hp1_cap, hFreeEq, UInt64.sub_self], by rw [hp2_lock, hLockEq, UInt64.sub_self]⟩
+  intro hSfPos
+  have hSf : 0 < (rem2 - lockDeb).toNat := u64_lt_iff_nat.mp hSfPos
+  have hL : (rem2 - lockDeb).toNat = rem2.toNat - min rem2.toNat (p1.legs slotIdx).lockedMm.toNat :=
+    u64_sub_min_toNat _ _
+  have hR : rem2.toNat = rem1.toNat - min rem1.toNat p.hdr.capital.toNat := u64_sub_min_toNat _ _
+  have hFd : freeDeb.toNat = min rem1.toNat p.hdr.capital.toNat := u64_min_toNat _ _
+  have hLd : lockDeb.toNat = min rem2.toNat (p1.legs slotIdx).lockedMm.toNat := u64_min_toNat _ _
+  refine ⟨u64_eq_zero.mpr ?_, u64_eq_zero.mpr ?_⟩
+  · rw [hp2_cap, hp1_cap, u64_sub_toNat (by omega)]
+    omega
+  · rw [hp2_lock, u64_sub_toNat hLockLe]
+    omega
 
 private theorem mmTotalsExact_upd_leg_same (p : PurePortfolio) (slotIdx : Fin 8) (newLeg : PureLeg)
     (hL : newLeg.lockedMm = (p.legs slotIdx).lockedMm) (hM : newLeg.cachedMm = (p.legs slotIdx).cachedMm)
@@ -1090,18 +1061,13 @@ theorem pureResolveMarket_spec {d d' : PureDex} {m m' : PureMarket}
     m'.resolvedFair ∧ m'.resolvedSolvent := by
   unfold pureResolveMarket at hOk
   have ⟨hCons, hSt, hP, hRN, hRD, hRP0, hRPne⟩ := pureSweepResolvedDust_spec (guard_opt (guard_opt hOk))
-  have hMin0 : (if m.realizedPool < (0 : UInt64) then m.realizedPool else 0) = 0 := by
-    split; exact absurd (u64_lt_iff_nat.mp ‹_›) (Nat.not_lt_zero _); rfl
-  refine ⟨hCons, hSt, fun _ => ?_, fun _ => ?_⟩
-  · rw [hRN, hRD, hP]; dsimp only; by_cases h0 : m.totalPosPnl = 0
-    · rw [hRP0 h0, h0, hMin0]; simp
-    · rw [hRPne h0]; exact ⟨u64_min_toNat _ _, rfl⟩
-  · rw [hRN, hRD, hP]; dsimp only; by_cases h0 : m.totalPosPnl = 0
-    · rw [hRP0 h0, h0, hMin0]; simp
-    · rw [hRPne h0]; by_cases hlt : m.realizedPool < m.totalPosPnl
-      · simp only [hlt, ↓reduceIte]
-        exact ⟨Nat.le_of_lt (u64_lt_iff_nat.mp hlt), Nat.le_refl _, Nat.le_of_eq (Nat.mul_comm _ _)⟩
-      · simp only [hlt, ↓reduceIte]; exact ⟨Nat.le_refl _, Nat.le_refl _, Nat.mul_le_mul_right _ (u64_not_lt hlt)⟩
+  have hR : m.totalPosPnl.toNat = 0 ∨ m'.realizedPool.toNat = m.realizedPool.toNat :=
+    (Decidable.em (m.totalPosPnl = 0)).imp u64_eq_zero.mp fun h => congrArg _ (hRPne h)
+  have hN := u64_min_toNat m.realizedPool m.totalPosPnl
+  refine ⟨hCons, hSt, fun _ => ?_, fun _ => ?_⟩ <;> rw [hRN, hRD, hP] <;> dsimp only <;> rw [hN]
+  · exact ⟨by omega, rfl⟩
+  · exact ⟨by omega, Nat.le_refl _,
+      Nat.le_trans (Nat.le_of_eq (Nat.mul_comm _ _)) (Nat.mul_le_mul_right _ (by omega))⟩
 
 private theorem claimResolvedPay_spec {d d1 : PureDex} {m m1 : PureMarket} {p p1 : PurePortfolio} {pay0 : UInt64}
     (hOk : claimResolvedPay d m p pay0 = some (d1, m1, p1)) :

@@ -21,11 +21,10 @@ def sum8 (f : Fin 8 → Nat) : Nat := f 0 + f 1 + f 2 + f 3 + f 4 + f 5 + f 6 + 
 def upd {α : Type} (f : Fin 8 → α) (i : Fin 8) (v : α) : Fin 8 → α := fun j => if j = i then v else f j
 
 theorem sum8_upd (g : Fin 8 → Nat) (i : Fin 8) (v : Nat) : sum8 (upd g i v) + g i = sum8 g + v := by
-  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;>
-    first | omega | (simp (config := {decide := true}) [sum8, upd] <;> omega)
+  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;> simp (config := {decide := true}) [sum8, upd] <;> omega
 
 theorem le_sum8 (g : Fin 8 → Nat) (i : Fin 8) : g i ≤ sum8 g := by
-  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;> first | omega | (simp [sum8] <;> omega)
+  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;> simp [sum8] <;> omega
 
 structure Leg where
   active : Bool
@@ -354,18 +353,15 @@ theorem freeIfEmpty_dex (s : St) (i : Fin 8) : (freeIfEmpty s i).dex = s.dex := 
   rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> simp [e]
 theorem freeIfEmpty_count (s : St) (i : Fin 8) (h : (s.pfl.legs i).isOpen = false) :
     countOpen (freeIfEmpty s i).pfl = countOpen s.pfl := by
-  rcases freeIfEmpty_elim (s := s) (i := i) with e | e
-  · rw [e]
-  · rw [e]; exact setLeg_count' _ _ _ (by rw [Leg.openInd, Leg.openInd, h, show Leg.empty.isOpen = false from rfl])
+  rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> rw [e]
+  exact setLeg_count' _ _ _ (by rw [Leg.openInd, Leg.openInd, h, show Leg.empty.isOpen = false from rfl])
 theorem freeIfEmpty_inv {s : St} (h : Inv s) (i : Fin 8) : Inv (freeIfEmpty s i) := by
   rcases freeIfEmpty_elim (s := s) (i := i) with e | e; · rw [e]; exact h
   · obtain ⟨hb, hcc, he⟩ := h
     exact e ▸ ⟨hb, by simp only [capCovered, setLeg, Leg.empty] at hcc ⊢; omega, setLeg_exact he i _⟩
 theorem freeIfEmpty_notOpen (s : St) (i : Fin 8) (h : (s.pfl.legs i).isOpen = false) :
     ((freeIfEmpty s i).pfl.legs i).isOpen = false := by
-  rcases freeIfEmpty_self s i with e | e
-  · rwa [e]
-  · simp [e, Leg.isOpen, Leg.empty]
+  rcases freeIfEmpty_self s i with e | e <;> first | rwa [e] | simp [e, Leg.isOpen, Leg.empty]
 theorem debitLeg_inv {s : St} (h : Inv s) (i : Fin 8) (r : Nat) : Inv (debitLeg s i r) := by
   apply syncLeg_inv; obtain ⟨hb, hc, he⟩ := h; have := leg_lock_le he i
   exact ⟨hb, by simp only [capCovered, setLeg] at hc ⊢; omega, setLeg_exact he i _⟩
@@ -576,6 +572,8 @@ def firstOpen (p : Pfl) : Option (Fin 8) :=
 
 theorem firstOpen_some {p : Pfl} {i : Fin 8} (h : firstOpen p = some i) : (p.legs i).isOpen = true := by
   simpa using List.find?_some h
+private theorem countOpen_pos_of_open {p : Pfl} {i : Fin 8} (h : (p.legs i).isOpen = true) : 0 < countOpen p :=
+  Nat.lt_of_lt_of_le (by simp [Leg.openInd, h]) (le_sum8 (fun j => (p.legs j).openInd) i)
 theorem firstOpen_none {p : Pfl} (h : firstOpen p = none) : countOpen p = 0 := by
   have hf := List.find?_eq_none.mp h; simp [countOpen, sum8, Leg.openInd]; simp_all
 theorem countOpen_pos {p : Pfl} {n : Nat} (h : countOpen p = n + 1) : ∃ i, firstOpen p = some i := by
@@ -589,10 +587,7 @@ theorem clear_step {s : St} {i : Fin 8} (hI : Inv s) (hW : windDownReadyInv s)
     (hst : s.mkt.status = STATUS_WINDDOWN) (hop : (s.pfl.legs i).isOpen = true) :
     ∃ s', pureOp13ClearDeadLeg s i = some s' ∧ Inv s' ∧ windDownReadyInv s' ∧
       s'.mkt.status = STATUS_WINDDOWN ∧ s'.mkt.activeLegs + 1 = s.mkt.activeLegs := by
-  have hcount : 0 < s.mkt.activeLegs := by
-    have := le_sum8 (fun j => (s.pfl.legs j).openInd) i
-    have h1 : (s.pfl.legs i).openInd = 1 := by simp [Leg.openInd, hop]
-    have h2 := hW.1; unfold activeLegsExact countOpen at h2; omega
+  have hcount : 0 < s.mkt.activeLegs := Nat.lt_of_lt_of_eq (countOpen_pos_of_open hop) hW.1.symm
   obtain ⟨⟨s1, sf⟩, hs⟩ := settleLeg_total (s := s) i; obtain ⟨x, y, z, w, rfl⟩ := settleLeg_form hs
   have hsl := settleLeg_slot hs
   have hfresh : allFresh (syncLeg (settleApply s i x y z w) i) := fun j hj => by
@@ -617,16 +612,10 @@ theorem pureWindDown_terminates_to_resolved :
       s.mkt.activeLegs = n →
       ∃ s', drainN (n + 1) s = some s' ∧ s'.mkt.status = STATUS_RESOLVED ∧ Inv s' ∧ resolvedInv s'
   | 0, s, hI, hW, hst, hn => by
-    have hc0 : countOpen s.pfl = 0 := by have := hW.1; unfold activeLegsExact at this; omega
     have hf : firstOpen s.pfl = none := by
       cases hf : firstOpen s.pfl with | none => rfl | some i =>
-        have := le_sum8 (fun j => (s.pfl.legs j).openInd) i
-        have : (s.pfl.legs i).openInd = 1 := by simp [Leg.openInd, firstOpen_some hf]
-        unfold countOpen at hc0; omega
-    have hr : pureOp16ResolveMarket s = some { s with mkt := { s.mkt with
-        resolvedNum := min s.mkt.realizedPool s.mkt.totalPosPnl,
-        resolvedDen := s.mkt.totalPosPnl, status := STATUS_RESOLVED, insFronted := 0 } } := by
-      simp [pureOp16ResolveMarket, hst, hn]
+        exact absurd (hW.1.symm.trans hn) (Nat.ne_of_gt (countOpen_pos_of_open (firstOpen_some hf)))
+    obtain ⟨_, hr⟩ : ∃ s', pureOp16ResolveMarket s = some s' := by simp [pureOp16ResolveMarket, hst, hn]
     obtain ⟨h1, h2, h3⟩ := pureOp16ResolveMarket_inv hI hr
     exact ⟨_, by simp only [drainN, drainStep, hf, hr, Option.bind], h2, h1, h3⟩
   | n + 1, s, hI, hW, hst, hn => by
@@ -649,9 +638,8 @@ theorem pureGenesis_reaches_windDownReady (slot lastOracle maxStale minMm : Nat)
   let s1 := { s0 with mkt := { s0.mkt with status := STATUS_WINDDOWN } }
   have hs : pureOp14StartWindDown s0 = some s1 := by
     simp [pureOp14StartWindDown, s0, s1, pureOp2CreateMarket, hstale.1, hstale.2, STATUS_ACTIVE]
-  have hI : Inv s1 := genesis_inv slot lastOracle maxStale minMm
   have hW : windDownReadyInv s1 :=
     ⟨by simp [activeLegsExact, countOpen, sum8, s1, s0, pureOp2CreateMarket, Leg.openInd, Leg.isOpen, Leg.empty],
      fun _ _ hj => by simp [s1, s0, pureOp2CreateMarket, Leg.isOpen, Leg.empty] at hj⟩
-  obtain ⟨r, hr, h1, h2, h3⟩ := pureWindDown_terminates_to_resolved 0 _ hI hW rfl rfl
-  exact ⟨s1, hs, rfl, hI, hW, rfl, r, hr, h1, h2, h3⟩
+  have hI : Inv s1 := genesis_inv slot lastOracle maxStale minMm
+  exact ⟨s1, hs, rfl, hI, hW, rfl, pureWindDown_terminates_to_resolved 0 _ hI hW rfl rfl⟩
