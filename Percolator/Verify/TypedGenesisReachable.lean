@@ -17,8 +17,6 @@ local elab "wire% " id:ident : term => pure (Lean.mkConst (Lean.mkPrivateNameCor
   `Percolator.Verify.TypedSimpleWire (`Percolator.Verify.TypedSimpleWire ++ id.getId)))
 local elab "spec% " id:ident : term => pure (Lean.mkConst (Lean.mkPrivateNameCore
   `Percolator.Verify.TypedSimpleSpecs (`Percolator.Verify.TypedSimpleSpecs ++ id.getId)))
-local elab "spl% " id:ident : term => pure (Lean.mkConst (Lean.mkPrivateNameCore
-  `LeanSVM.Verify.SplTokenSpecs (`LeanSVM.Verify.SplTokenSpecs ++ id.getId)))
 local elab "cpi% " id:ident : term => pure (Lean.mkConst (Lean.mkPrivateNameCore
   `LeanSVM.Verify.TypedCpiExt (`LeanSVM.Verify.TxSlotBundle ++ id.getId)))
 
@@ -40,19 +38,19 @@ private theorem closeAuth_zero {progId hCpi tokProg acc mint s0 s1} (hPol : CpiP
   simp only [bind_ok_iff] at hOk
   obtain ⟨b, sA, hAlloc, _, sD0, hD0, _, sD1, hD1, _, sM0, hM0, _, sM1, hM1, _, sI0, hI0, _, sI1, hI1, _, sPrep,
     hIx, rc, _, hSys, check⟩ := hOk
-  obtain ⟨hRc0, rfl⟩ := (spl% require_ok_elim) check
+  obtain ⟨hRc0, rfl⟩ := require_ok_elim check
   obtain rfl : rc = 0 := beq_iff_eq.mp hRc0
   have hStackLt : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   have h32 : (32 : UInt64).toNat = 32 := rfl
   have h224 : (224 : UInt64).toNat = 224 := rfl
-  obtain ⟨_, hb, hsA⟩ := (spl% stackAlloc_ok) (n := 224) (by decide) (by omega) hAlloc
-  have h40 := (spl% ptr_add) (b := b) 40 40 (by omega)
-  have h56 : (b + 40 + 16).toNat = b.toNat + 56 := by rw [(spl% ptr_add) 16 16 (by omega), h40]
-  have h72 := (spl% ptr_add) (b := b) 72 72 (by omega)
-  have h128 : (b + 72 + 56).toNat = b.toNat + 128 := by rw [(spl% ptr_add) 56 56 (by omega), h72]
-  have h184 := (spl% ptr_add) (b := b) 184 184 (by omega)
-  have h185 : (b + 184 + 1).toNat = b.toNat + 185 := by rw [(spl% ptr_add) 1 1 (by omega), h184]
-  have hsD0 := (spl% storeU8_ok_elim) hD0
+  obtain ⟨_, hb, hsA⟩ := stackAlloc_ok (n := 224) (by decide) (by omega) hAlloc
+  have h40 := ptr_add (b := b) 40 40 (by omega)
+  have h56 : (b + 40 + 16).toNat = b.toNat + 56 := by rw [ptr_add 16 16 (by omega), h40]
+  have h72 := ptr_add (b := b) 72 72 (by omega)
+  have h128 : (b + 72 + 56).toNat = b.toNat + 128 := by rw [ptr_add 56 56 (by omega), h72]
+  have h184 := ptr_add (b := b) 184 184 (by omega)
+  have h185 : (b + 184 + 1).toNat = b.toNat + 185 := by rw [ptr_add 1 1 (by omega), h184]
+  have hsD0 := (storeU8_ok_elim) hD0
   rw [u64_add_0] at hsD0
   have hsD1 := (pubkeyCopy_ok_iff (b + 184 + 1) _ sD0 sD1 (Or.inl (by omega)) (by omega) (by omega)).mp hD1
   obtain ⟨_, mHand0, _, _, _, _, _, meta0⟩ := writeMeta_ok_spec _ _ _ _ _ _ (by omega) hM0
@@ -85,9 +83,9 @@ private theorem closeAuth_zero {progId hCpi tokProg acc mint s0 s1} (hPol : CpiP
   have hData := dataPtr_toNat_of_lt (a := acc) (by omega)
   obtain ⟨_, _, _, zero, _, _, _⟩ := fields (accData ▸ show acc.dataPtr.toNat + 165 ≤ 2 ^ 64 by omega)
   simp only [accData] at zero
-  have h72 := (spl% ptr_add) (b := acc.dataPtr) 72 72 (by omega)
-  have h108 := (spl% ptr_add) (b := acc.dataPtr) 108 108 (by omega)
-  have h129 := (spl% ptr_add) (b := acc.dataPtr) 129 129 (by omega)
+  have h72 := ptr_add (b := acc.dataPtr) 72 72 (by omega)
+  have h108 := ptr_add (b := acc.dataPtr) 108 108 (by omega)
+  have h129 := ptr_add (b := acc.dataPtr) 129 129 (by omega)
   have h4 : (4 : UInt64).toNat = 4 := rfl
   have h165 : (165 : UInt64).toNat = 165 := rfl
   rw [readU32_eq_of_memEqRange (s2 := { SvmState.empty with mem := fun _ => 0 }) (by omega) fun x hx => by

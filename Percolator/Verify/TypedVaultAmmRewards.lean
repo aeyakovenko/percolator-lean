@@ -381,7 +381,9 @@ def PvWithdrawConcl (input : Ptr) (s : SvmState) : Prop :=
       ∃ (vaultPfl percProg : AccountView) (mCtx : Ptr) (pre navOut : SvmState) (cap nav : UInt64),
         loadFreshPvNav vault.dataPtr vaultPfl percProg mCtx curSlot pre = .ok (cap, nav) navOut ∧
         (8 ≤ navOut.stackSp.toNat → ∃ (burnSh curSh totSh livePayout delay payout : UInt64)
-          (sA sB sPre sPost : SvmState), 0 < burnSh.toNat ∧ burnSh ≤ curSh ∧ curSh ≤ totSh ∧
+          (sA sB sPre sPost : SvmState),
+            delay = sA.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) ∧ 0 < burnSh.toNat ∧
+            burnSh ≤ curSh ∧ curSh ≤ totSh ∧
             DEAD_PV_SHARES ≤ totSh - burnSh ∧ (cap = 0 → livePayout = 0) ∧
             (cap ≠ 0 → livePayout.toNat = burnSh.toNat * cap.toNat / totSh.toNat) ∧
             pvQueuedPayout (AccountView.dataPtr receipt) delay burnSh livePayout curSlot sA = .ok payout sB ∧
@@ -411,7 +413,7 @@ theorem compiled_pv_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmSta
     obtain ⟨payout, sB, hQ, h⟩ := (bind_ok_iff ..).mp h
     svm_symexec h using [accruePvReceipt]
     obtain ⟨_, sPost, hApp, _⟩ := (bind_ok_iff ..).mp h
-    refine ⟨_, _, _, _, _, payout, _, sB, _, sPost,
+    refine ⟨_, _, _, _, _, payout, _, sB, _, sPost, rfl,
       ‹((_ > 0 ∧ _ ≤ _) ∧ _ ≤ _) ∧ _ - _ ≥ DEAD_PV_SHARES›.1.1.1,
       ‹((_ > 0 ∧ _ ≤ _) ∧ _ ≤ _) ∧ _ - _ ≥ DEAD_PV_SHARES›.1.1.2,
       ‹((_ > 0 ∧ _ ≤ _) ∧ _ ≤ _) ∧ _ - _ ≥ DEAD_PV_SHARES›.1.2,
@@ -663,6 +665,7 @@ theorem vault_bounty_not_claimable :
       handleRequestWithdrawVault input s = .ok () s' → PvRequestConcl input s s') ∧
     (∀ (rData : Ptr) (burnSh livePayout curSlot payout : UInt64) (s s' : SvmState), MathSpecs.StackRoom s 8 →
       pvExitCapLimit rData burnSh livePayout curSlot s = .ok payout s' →
+      burnSh ≤ s.readU64 (rData + PvRecOff.pendingWithdrawShares) ∧
       s.readU64 (rData + PvRecOff.withdrawUnlockSlot) ≤ curSlot ∧ payout ≤ livePayout ∧
       payout.toNat ≤ burnSh.toNat * (s.readU64 (rData + PvRecOff.exitCapPayout)).toNat /
         (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat) ∧
@@ -691,8 +694,8 @@ theorem vault_bounty_not_claimable :
       s.readU64 (d + AmmOff.exitRequestSlot) ≠ 0 → curSlot < s.readU64 (d + AmmOff.exitUnlockSlot)) := by
   refine ⟨fun _ _ _ hLo hHi h => compiled_pv_requestWithdraw_locks_timer_and_cap hLo hHi h,
     fun _ _ _ _ _ _ _ hroom h => by
-      obtain ⟨_, _, h3, h4, h5⟩ := compiled_pv_exitCap_gate_and_cap hroom h
-      exact ⟨h3, h4, h5⟩,
+      obtain ⟨_, h2, h3, h4, h5⟩ := compiled_pv_exitCap_gate_and_cap hroom h
+      exact ⟨h2, h3, h4, h5⟩,
     fun _ _ _ h => compiled_pv_initVault_forbids_feeTok_delegate_and_close_auth h,
     fun _ _ _ h => compiled_pv_setVaultMatcher_pins_lpPfl h,
     fun _ _ _ h => compiled_pv_takeover_realized_fee_covers_spot_gap h,

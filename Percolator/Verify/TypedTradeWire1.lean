@@ -1,5 +1,5 @@
 import LeanSVM
-import LeanSVM.Verify.TxCommitFrame
+import LeanSVM.Verify.TxCommitAuto
 import LeanSVM.Verify.SvmPeel
 import LeanSVM.Verify.FrameAuto
 import LeanSVM.Verify.MathAuto
@@ -598,14 +598,16 @@ theorem dmp_prefix (hCpi : VerifyCpiHandler) (hB : AgaveTxBounds c metas signers
     ix progId hCpi := by
   have hv : ValidSerializedInput (serializeTxWithCpi c metas signers ix progId hCpi) ACC_MEM_LO
       (txAccSpecs c metas signers) (UInt64.ofNat ix.size) := by svm_agave_close
-  unfold Core.TradeAndLiqOps.DexMarketPortfolioAccs.unpack at hParse
-  simp only [bind_ok_iff, pure_ok_iff, Prod.mk.injEq] at hParse
-  obtain ⟨⟨a0, a1, a2, ixS, pid'⟩, sP', hp, ⟨rfl, rfl, rfl, -, rfl⟩, rfl⟩ := hParse
-  obtain ⟨rfl, hL, h0, h1, h2, -, hpid, m0, m1, m2⟩ := hv.parseStrict3_ok hp
-  let b : TxSlotBundle c metas signers ix progId 3 := mkStrictBundle hB (by rwa [txAccSpecs_length] at hL)
-    (fun i => match i with | ⟨0, _⟩ => m0 | ⟨1, _⟩ => m1 | ⟨2, _⟩ => m2)
+  unfold Core.TradeAndLiqOps.DexMarketPortfolioAccs.unpack unpack3 at hParse
+  svm_peel_prefix hParse with hv
+  simp only [pure_ok_iff, Prod.mk.injEq] at hParse
+  obtain ⟨⟨rfl, rfl, rfl, _, rfl⟩, rfl⟩ := hParse
+  let b : TxSlotBundle c metas signers ix progId 3 := mkStrictBundle hB (by rwa [txAccSpecs_length] at h_count)
+    (fun
+      | ⟨0, _⟩ => nonDup_of_marker_on_validInput hv (by omega) h_nd_0
+      | ⟨1, _⟩ => nonDup_of_marker_on_validInput hv (by omega) h_nd_1
+      | ⟨2, _⟩ => nonDup_of_marker_on_validInput hv (by omega) h_nd_2)
   have hnd : ∀ i : Fin 3, b.nonDup i = true := fun _ => rfl
-  subst h0 h1 h2 hpid
   simp only [DMPChecks, bind_ok_iff] at hChk
   obtain ⟨_, _, hA, _, _, hB', _, _, hC, _, _, hD, _, _, hE, hF⟩ := hChk
   obtain ⟨wD, rfl⟩ := dmp_wr hCpi b 0 (hnd 0) hA
@@ -801,6 +803,7 @@ theorem frozen_out (hInv : w.Inv c) (hK : MktGlobalInv (Market.read s0 m) → De
 end Conj
 theorem dmp_acctOrEmpty {c : Chain} {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) : c.acctOrEmpty k = a := by
   exact acctOrEmpty_eq_of_lookup h
+open TxCommitAuto in
 /-- `dmp_stepFacts` for the step certificate `TxCert`. -/
 theorem dmp_stepFacts (w : TypedWorld) {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
     (hCpi : VerifyCpiHandler) (hInv : w.Inv c) (u : DMPCtx c metas signers ix w.progId) {sPost : SvmState} (hCert :
@@ -810,26 +813,24 @@ theorem dmp_stepFacts (w : TypedWorld) {c : Chain} {metas : List TxAccMeta} {sig
   have hFrame : MemStackOr (serializeTxWithCpi c metas signers ix w.progId hCpi) sPost
       (u.b.inDirtyDataSlots [0, 1, 2]) := MemStackOr.weaken (fun _ h => dmp_foot_dirty u h) hFoot
   have hs0 := serializeTxWithCpi_mem c metas signers ix w.progId hCpi
-  have writable : ∀ i ∈ ([0, 1, 2] : List (Fin 3)), TxCommitFrame.WritableSlot u.b i := by
-    intro i hi
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
-    rcases hi with rfl | rfl | rfl
-    · exact ⟨u.hnd 0, u.wD⟩
-    · exact ⟨u.hnd 1, u.wM⟩
-    · exact ⟨u.hnd 2, u.wP⟩
-  obtain ⟨_, readback⟩ := WireAuto.lift_data_open hs0 hFrame writable
-  have hDx := readback 0 (by simp)
-  have hMx := readback 1 (by simp)
-  have hPx := readback 2 (by simp)
+  let post := commitTx c metas signers sPost
+  -- The certificate supplies post-state memory independently of a handler run.
+  let wire : ChainWireEnv c w.progId (fun _ _ => .ok () sPost) metas signers ix 3 post :=
+    ⟨u.b, sPost, rfl, rfl⟩
+  have effect : CommitEffect wire [0, 1, 2] :=
+    ⟨fun x clean => (hFrame x clean).trans (congrFun hs0 x)⟩
+  let aD := post.acctOrEmpty (u.b.key 0)
+  let aM := post.acctOrEmpty (u.b.key 1)
+  let aP := post.acctOrEmpty (u.b.key 2)
+  have hDx := commit_mem_to_acct wire effect (u.hnd 0) (Or.inl u.wD)
+  have hMx := commit_mem_to_acct wire effect (u.hnd 1) (Or.inl u.wM)
   have eD := dmp_acct_eq u.b u.hD
   have eM := dmp_acct_eq u.b u.hM
   have eP := dmp_acct_eq u.b u.hP
   obtain ⟨fD, fM, fP⟩ := u.fit
-  obtain ⟨rP, rL⟩ := hPx.readArray portfolioLayout (by rwa [portfolioLayout_totalSize])
-  let post := commitTx c metas signers sPost
-  let aD := post.acctOrEmpty (u.b.key 0)
-  let aM := post.acctOrEmpty (u.b.key 1)
-  let aP := post.acctOrEmpty (u.b.key 2)
+  have rP' := (TxCommitFrame.readback_of_header ⟨u.hnd 2, u.wP⟩
+    (u.b.hdr_unchanged_of_inDirtyDataSlots effect.frame (u.hnd 2))).1
+  obtain ⟨rP, rL⟩ := rP'.readArray portfolioLayout (by rwa [portfolioLayout_totalSize])
   have hag : DataAgrees (serializeTxWithCpi c metas signers ix w.progId hCpi) (u.b.dataPtr 2) u.oP :=
     fun off h => (u.agP off h).trans (congrFun hs0 _).symm
   have hd := u.rdD.trans (dmp_dex_mem hs0 _).symm
@@ -840,22 +841,22 @@ theorem dmp_stepFacts (w : TypedWorld) {c : Chain} {metas : List TxAccMeta} {sig
   have hUnt : ∀ k a, k ≠ u.b.key 0 → k ≠ u.b.key 1 → k ≠ u.b.key 2 → c.accts k = some a →
       (commitTx c metas signers sPost).accts k = some a := by
     intro k a h0 h1 h2 hk
-    rw [← hk]
-    apply u.b.commitTx_untouched_of_memStackOr hs0 (hFrame.weaken fun _ => u.b.inDirtyDataSlots_sub_inDirtySlots)
-    · intro i _ eq mem
+    have clean : CleanKey u.b [0, 1, 2] k := CleanKey.of_key_ne fun i mem eq => by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
       rcases mem with h | h | h
       · exact h0 (eq.symm.trans (congrArg u.b.key (Fin.ext h)))
       · exact h1 (eq.symm.trans (congrArg u.b.key (Fin.ext h)))
       · exact h2 (eq.symm.trans (congrArg u.b.key (Fin.ext h)))
-    · simp [hk]
+    have same : post.accts k = c.accts k := by svm_commit_wire with wire
+    exact same.trans hk
   have E : Env w.progId c post (u.b.key 0) (u.b.key 1) (u.b.key 2) u.oD u.oM u.oP aD aM aP
       (serializeTxWithCpi c metas signers ix w.progId hCpi) sPost (u.b.dataPtr 0) (u.b.dataPtr 1) (u.b.dataPtr 2) :=
     ⟨u.hD, u.hM, u.hP, ⟨u.ownD, u.szD, u.magD⟩, ⟨u.ownM, u.szM, u.magM⟩,
-      ⟨u.ownP, portfolioLayout_totalSize ▸ u.szP, u.magP⟩, hDx.lookup, hMx.lookup, hPx.lookup,
-      hDx.owner_eq.trans (eD ▸ u.ownD), hMx.owner_eq.trans (eM ▸ u.ownM), hPx.owner_eq.trans (eP ▸ u.ownP),
-      hDx.data_size_eq.trans (eD ▸ u.szD), hMx.data_size_eq.trans (eM ▸ u.szM), hPx.data_size_eq.trans (eP ▸ u.szP),
-      hDx.readStruct (svm_codec Dex) fD, hMx.readStruct (svm_codec Market) fM, rP, hd, hm, hp, hmd, hpd,
+      ⟨u.ownP, portfolioLayout_totalSize ▸ u.szP, u.magP⟩,
+      commit_lookup wire (u.hnd 0) u.wD, commit_lookup wire (u.hnd 1) u.wM, rP'.lookup,
+      hDx.owner_eq.trans (eD ▸ u.ownD), hMx.owner_eq.trans (eM ▸ u.ownM), rP'.owner_eq.trans (eP ▸ u.ownP),
+      hDx.data_size_eq.trans (eD ▸ u.szD), hMx.data_size_eq.trans (eM ▸ u.szM), rP'.data_size_eq.trans (eP ▸ u.szP),
+      hDx.struct (svm_codec Dex) fD, hMx.struct (svm_codec Market) fM, rP, hd, hm, hp, hmd, hpd,
       fun _ hj => TypedKernelInvPfl.chain_leg_eq_read u.pf.vp hag hj, rL, hId, u.kDM, u.kDP, u.kMP, hUnt⟩
   obtain ⟨pD, pM, pP⟩ := uPred_post w E fun hA =>
     let ⟨hM0, hC0, hG0⟩ := caseA_pre w E hInv hA
@@ -1398,7 +1399,6 @@ theorem o13_rest_cert {d m p : Ptr} (pf :
       by simpa only [long, Bool.false_eq_true, ↓reduceIte] using close
     obtain ⟨cert, stack, legs⟩ := o13_close_cert pf hi (side == SIDE_LONG) rawB wd (hSp.mono (by omega)) close'
     exact cert.trans (o13_tail_cert pf hi curSlot (o13_room hSp stack (by omega)) (legs i hi ▸ hA) tail)
-set_option maxRecDepth 2048 in
 private theorem o13_fresh_branch {d m fData input mkt pfl progId curSlot : UInt64}
     (pf : PFrame d m fData) {R : SolanaM Unit} {s post : SvmState} (hSp :
     StackRoom s 248)

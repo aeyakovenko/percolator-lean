@@ -24,28 +24,8 @@ private theorem mdcs_r {a b d q : UInt64} {s s' : SvmState} (hd : 0 < d.toNat) (
     (h : mulDiv64CeilSat a b d s = .ok q s') : StackStep s s' 8 := (mulDiv64CeilSat_spec hd hSp h).2.1
 
 private theorem sfl_r {d m p lp pp ls : UInt64} {ab : Bool} {s s' : SvmState} {x : UInt64 × UInt64}
-    (hSF : ∀ pp ls sa sb x, settleFirewallLoss d m p lp pp ls ab sa = .ok x sb → sb.stackSp = sa.stackSp)
     (h : settleFirewallLoss d m p lp pp ls ab s = .ok x s') : StackStep s s' 0 :=
-  StackStep.of_sp_eq 0 (hSF _ _ _ _ _ h)
-
-private theorem rwp_r {d m p pp x : UInt64} {s s' : SvmState}
-    (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
-    (hSp : StackRoom s 8) (h : realizeWinnerPnl d m p pp s = .ok x s') : StackStep s s' 8 := hRW _ _ _ _ hSp h
-
-/-- **`settleAndRefreshLeg` lowers the stack pointer by at most `56` bytes** (`8` for the `mulDiv64*`
-    callee, `8` for `realizeWinnerPnl`, `40` for `syncLegMargins`). -/
-theorem settleAndRefreshLeg_stack {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (curSlot : UInt64) (ab : Bool) {s s' : SvmState} {rr : UInt64} (hSp : StackRoom s (40 + 8 + 8))
-    (hSF : ∀ pp ls sa sb x, settleFirewallLoss d m p (legPtrAt p slotIdx) pp ls ab sa = .ok x sb →
-      sb.stackSp = sa.stackSp)
-    (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
-    (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') : StackStep s s' (8 + (8 + 40)) := by
-  have hdPos : 0 < (POS_SCALE * K_SCALE).toNat := by
-    unfold POS_SCALE K_SCALE
-    decide
-  unfold settleAndRefreshLeg at h
-  svm_symexec +split h using [mds_r, mdcs_r, creditSatGain, sfl_r, rwp_r, syncLegMargins_stack]
-  all_goals exact hstack.mono (by omega)
+  StackStep.of_sp_eq 0 (TypedCommitAndSplBridge.settleFirewallLoss_sp _ _ _ _ _ _ _ h)
 
 /-- `verifyLegMktFresh` as a `svm_symexec` rule: a stack-only step of at most `24` bytes (`40` when `rl`). -/
 private theorem vlmf_r {p lp fc cs : UInt64} {rl : Bool} {s s' : SvmState} (hSp : StackRoom s (if rl then 40 else 24))
@@ -89,20 +69,11 @@ theorem requirePortfolioIm_stack (pfl fc cur : UInt64) {s s' : SvmState} (hSp : 
   svm_symexec h using [checkAllLegsFreshLoop_stack]
   exact ⟨hcheckAllLegsFreshLoop_1, hstack⟩
 
-/-- The `Core` `getClockSlot` is the `LeanSVM` one. -/
-private theorem kernClock_iff (r : UInt64) (s s' : SvmState) :
-    Percolator.Core.Kernels.getClockSlot s = .ok r s' ↔ LeanSVM.getClockSlot s = .ok r s' := by
-  unfold Percolator.Core.Kernels.getClockSlot LeanSVM.getClockSlot getClock loadU64
-  simp only [bind_ok_iff, stackAlloc_ok_iff, require_ok_iff, rawLoadU64_ok_iff, UInt64.add_zero]
-
 theorem getClockSlot_stk {r : UInt64} {s s' : SvmState} (hSp : StackRoom s 41)
     (h : Percolator.Core.Kernels.getClockSlot s = .ok r s') :
-    MemStackOr s s' (fun _ => False) ∧ StackStep s s' 40 ∧ r = s.slot := by
-  obtain ⟨h1, h2⟩ := hSp
-  obtain ⟨hr, -, hsp, hm, -⟩ := DoStep.do_getSlot_ok (by omega) h2 ((kernClock_iff _ _ _).mp h)
-  have h40 : (40 : UInt64).toNat = 40 := rfl
-  have hSub : s'.stackSp.toNat = s.stackSp.toNat - 40 := by rw [hsp, u64_sub_toNat_noWrap (by omega), h40]
-  exact ⟨MemStackOr.of_stack_writes _ hm, ⟨by omega, by omega⟩, hr⟩
+    MemStackOr s s' (fun _ => False) ∧ StackStep s s' 40 ∧ r = s.slot :=
+  have ⟨hr, hs⟩ := TypedTradeWire3.getClockSlot_stepB hSp h
+  ⟨HandlerAuto.MemBelowSpOr.to_memStackOr hs.2.1 hSp.2, hs.1, hr⟩
 
 /-- Literal copy of the (private) `checkDexMarketPortfolio` of `Core.TradeAndLiqOps`. -/
 def checkDMP (dex mkt pfl : AccountView) (progId : Ptr) : SolanaM Unit := do
@@ -175,7 +146,14 @@ theorem settle_keeps {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : 
     (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') :
     LiqKeeps d m p s s' ∧ StackStep s s' (8 + (8 + 40)) := by
   obtain ⟨hSF, hRW⟩ := TypedCommitAndSplBridge.settleAndRefreshLeg_hSF_hRW_discharge d m p slotIdx ab
-  refine ⟨?_, settleAndRefreshLeg_stack pf hi curSlot ab hSp hSF hRW h⟩
+  have hdPos : 0 < (POS_SCALE * K_SCALE).toNat := by
+    unfold POS_SCALE K_SCALE
+    decide
+  refine ⟨?_, by
+    unfold settleAndRefreshLeg at h
+    svm_symexec +split h using [mds_r, mdcs_r, creditSatGain, sfl_r, TypedCommitAndSplBridge.realizeWinnerPnl_stackStep,
+      syncLegMargins_stack]
+    all_goals exact hstack.mono (by omega)⟩
   rintro ⟨hI, hC, hP⟩
   obtain ⟨D', M', H', L', c, hk, hlk⟩ := settleAndRefreshLeg_preserves_inv pf hi curSlot ab s s' rr rfl rfl rfl rfl
     hSp hSF hRW hI hC h
@@ -309,9 +287,7 @@ theorem liqTail_mode1_guards (dex mkt pfl tokProg : AccountView) (progId : Ptr) 
       .ok () sPost) :
     n ≥ 9 ∧ ∃ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee ∧
       AccountView.nextCursor lq sFee = .ok lo sFee ∧ TakerGuards dex pfl lq lo progId sFee := by
-  obtain ⟨hn, lq, lo, hlq, hlo, hg, -⟩ := liqTail_mode1_split dex mkt pfl tokProg progId n shortfall side
-    rawClose curSlot mid freshCtx slotIdx h
-  exact ⟨hn, lq, lo, hlq, hlo, hg⟩
+  exact (liqTail_mode1_split _ _ _ _ _ _ _ _ _ _ _ _ _ h).imp id fun ⟨lq, lo, a, b, c, _⟩ => ⟨lq, lo, a, b, c⟩
 
 theorem liq_mode1_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
@@ -516,12 +492,6 @@ private theorem ownedMagic_cpi {k : Nat} {b : TxSlotBundle c metas signers ix pr
     (b.sPreCpi_readPubkey hCpi _).trans b.lift_progId
   exact ⟨rfl, b.unpack_owned_magic_slot_of_agree (s := b.sPreCpi hCpi) nd hsz (fun _ _ => rfl) (ho.trans hp) hl hm⟩
 
-private theorem writable_cpi {k : Nat} {b : TxSlotBundle c metas signers ix progId k} {hCpi : VerifyCpiHandler}
-    {i : Fin k} {err : UInt64} {s : SvmState} (nd : b.nonDup i = true)
-    (h : requireWritable (b.slotPtr i.val) err (b.sPreCpi hCpi) = .ok () s) :
-    metaIsWritable metas (b.key i) = true ∧ s = b.sPreCpi hCpi :=
-  b.unpack_requireWritable_meta_of_eq nd rfl h
-
 /-- Bundle frames of `handleLiquidate`'s base accounts (`unpack` and the `checkDexMarketPortfolio` guard). -/
 private theorem liq_bundle_frames (hB : AgaveTxBounds c metas signers ix) (hCpi : VerifyCpiHandler)
     {dex mkt victim liqTok mint vault tokProg : AccountView} {slice : LeanSVM.ByteSlice} {pid : Ptr}
@@ -556,21 +526,20 @@ private theorem liq_bundle_frames (hB : AgaveTxBounds c metas signers ix) (hCpi 
   have hnd : ∀ i, b.nonDup i = true := fun _ => rfl
   unfold checkDMP at hDMP
   obtain ⟨_, sa, hw0, h⟩ := (bind_ok_iff _ _ _ _ _).mp hDMP
-  obtain ⟨W0, rfl⟩ := writable_cpi (hnd 0) hw0
+  obtain ⟨W0, rfl⟩ := b.unpack_requireWritable_meta_of_eq (s := b.sPreCpi hCpi) (hnd 0) rfl hw0
   obtain ⟨_, sb, hw1, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨W1, rfl⟩ := writable_cpi (hnd 1) hw1
+  obtain ⟨W1, rfl⟩ := b.unpack_requireWritable_meta_of_eq (s := b.sPreCpi hCpi) (hnd 1) rfl hw1
   obtain ⟨_, sc, hw2, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨W2, rfl⟩ := writable_cpi (hnd 2) hw2
+  obtain ⟨W2, rfl⟩ := b.unpack_requireWritable_meta_of_eq (s := b.sPreCpi hCpi) (hnd 2) rfl hw2
   obtain ⟨_, sd, ho0, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨rfl, aD, hGD, hOD, hSD, hMgD, dspan⟩ := ownedMagic_cpi (hnd 0) (by decide) ho0
   obtain ⟨_, se, ho1, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨rfl, aM, hGM, hOM, hSM, hMgM, mspan⟩ := ownedMagic_cpi (hnd 1) (by decide) ho1
   obtain ⟨-, aF, hGF, hOF, hSF, hMgF, fspan⟩ := ownedMagic_cpi (hnd 2) (by decide) h
-  have acct : ∀ (i : Fin 7) (a : ChainAcct), c.accts (b.key i) = some a → b.acct i = a := fun i a ha => by
-    rw [TxSlotBundle.acct, Chain.acctOrEmpty, ha]
-  have ds : Dex.size.toNat ≤ (b.acct 0).data.size := Nat.le_of_eq (by rw [acct 0 aD hGD, hSD])
-  have ms : Market.size.toNat ≤ (b.acct 1).data.size := Nat.le_of_eq (by rw [acct 1 aM hGM, hSM])
-  have fs : PflOff.size.toNat ≤ (b.acct 2).data.size := Nat.le_of_eq (by rw [acct 2 aF hGF, hSF])
+  have acct := @TypedTradeWire1.dmp_acctOrEmpty c
+  have ds : Dex.size.toNat ≤ (b.acct 0).data.size := Nat.le_of_eq (by rw [TxSlotBundle.acct, acct hGD, hSD])
+  have ms : Market.size.toNat ≤ (b.acct 1).data.size := Nat.le_of_eq (by rw [TxSlotBundle.acct, acct hGM, hSM])
+  have fs : PflOff.size.toNat ≤ (b.acct 2).data.size := Nat.le_of_eq (by rw [TxSlotBundle.acct, acct hGF, hSF])
   exact ⟨b, hnd, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     ⟨dspan, mspan, fspan,
       b.lift_disj_data (i := 0) (j := 1) (by decide) (hnd 0) (hnd 1) ds ms,
@@ -583,15 +552,6 @@ theorem keyPtr_read_cpi {k : Nat} (b : TxSlotBundle c metas signers ix progId k)
     readPubkey (serializeTxWithCpi c metas signers ix progId hCpi) (AccountView.keyPtr (b.slotPtr i.val)) =
       b.key i :=
   (b.sPreCpi_readPubkey hCpi _).trans (b.lift_read_keyPtr hnd)
-
-/-- The vault / mint guard decoded: the mint and vault keys are the `Dex`'s `quoteMint` / `vaultPda`. -/
-private theorem checkVault_keys {d : Ptr} {mint vault tok : AccountView} {s s' : SvmState}
-    (h : checkDexVaultAndMint d mint vault tok s = .ok () s') :
-    accKey s mint = (Dex.read s d).quoteMint ∧ accKey s vault = (Dex.read s d).vaultPda := by
-  unfold checkDexVaultAndMint at h
-  svm_symexec h using [@AccountView.requireNonDup, Percolator.Core.Kernels.checkTokenProg]
-  exact ⟨by simpa only [accKey, Dex.read, Dex.ptr_quoteMint] using hkey,
-    by simpa only [accKey, Dex.read, Dex.ptr_vaultPda] using hkey_1⟩
 
 /-- **`liq_prefix_settle_fresh_preserves`** (bundle level).  A successful `handleLiquidate` on
     `serializeTxWithCpi` decomposes through the prefix, victim settle and freshness loop with:
@@ -633,13 +593,15 @@ theorem liq_prefix_settle_fresh_preserves (hB : AgaveTxBounds c metas signers ix
       (fun _ _ _ _ _ _ _ _ _ hU hD => (liq_bundle_frames hB hCpi hU hD).choose_spec.2.2.2.2.2.2.2.2.2.1) h
   obtain ⟨hU, -, hD, hMD, hPD, hVM, hKN, -⟩ := id hPre
   obtain ⟨b, hnd, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, pf, W0, W1, W2, o0, o1, o2⟩ := liq_bundle_frames hB hCpi hU hD
-  obtain ⟨hm, hv⟩ := checkVault_keys hVM
+  unfold checkDexVaultAndMint at hVM
+  svm_symexec hVM using [@AccountView.requireNonDup, Percolator.Core.Kernels.checkTokenProg]
   have k (i : Fin 7) := keyPtr_read_cpi b hCpi (hnd i)
   have kN := ((requireKeyNe_ok_iff ..).mp hKN).1
   exact ⟨b, slice, mode, side, n, reqQty, rawB, slotIdx, curSlot, mid, shortfall, freshCtx, sIn, sSettle, sFresh,
     hnd, pf, W0, W1, W2, o0, o1, o2, ((Market.require_dex_ok_iff ..).mp hMD).1.trans (k 0),
     ((PortfolioHeader.require_dex_ok_iff ..).mp hPD).1.trans (k 0), fun e => kN ((k 3).trans (e.trans (k 5).symm)),
-    hm, hv, hPre⟩
+    by simpa only [accKey, Dex.read, Dex.ptr_quoteMint, TxSlotBundle.dataPtr] using hkey,
+    by simpa only [accKey, Dex.read, Dex.ptr_vaultPda, TxSlotBundle.dataPtr] using hkey_1, hPre⟩
 
 /-- **Footprint → dirty slots.**  Everything the liquidation phases may write in the victim-side accounts
     (`PflFoot` of `Dex`, `Market`, victim portfolio) lies in the data regions of bundle slots `0, 1, 2`; in
@@ -692,11 +654,8 @@ theorem liqTail_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (
     TailConcl d m p tokProg mode sFee sPost := by
   by_cases hmode : mode = 1
   · subst hmode
-    exact ⟨fun _ => liq_mode1_phase_preserves pf hi dex mkt pfl tokProg progId n shortfall side rawClose curSlot
-      mid freshCtx hd hm hp hSp (hTk rfl) h, fun hne => absurd rfl hne⟩
-  · refine ⟨fun he => absurd he hmode, fun _ => ?_⟩
-    rw [liqTail_mode0 dex mkt pfl tokProg progId n shortfall mode side rawClose curSlot mid freshCtx slotIdx hmode,
-      hm, hp] at h
-    exact liq_mode0_phase_preserves pf hi side rawClose curSlot (hSp.mono (by omega)) h
+    exact ⟨fun _ => liq_mode1_phase_preserves pf hi _ _ _ _ _ _ _ _ _ _ _ _ hd hm hp hSp (hTk rfl) h, (· rfl |>.elim)⟩
+  · rw [liqTail_mode0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hmode, hm, hp] at h
+    exact ⟨(hmode · |>.elim), fun _ => liq_mode0_phase_preserves pf hi side rawClose curSlot (hSp.mono (by omega)) h⟩
 
 end Percolator.Verify.TypedLiqMode1
