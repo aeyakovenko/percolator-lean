@@ -2,13 +2,10 @@ import Percolator.InsuranceModule
 import Percolator.Verify.TypedAdlSafety
 import Percolator.Verify.TypedKernelSpecs
 import Percolator.Verify.TypedInsuranceSpecs
-
 namespace Percolator.Verify.TypedInsSlippageAndNoSat
-
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Input
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Input LeanSVM.Verify.SharePoolMath
 open InsuranceModule Percolator.Core.Kernels Percolator.Core.Kernels.Specs
 open TypedAdlSafety (ceilDivN ceilDivN_le_of_le_mul le_ceilDivN_mul)
-
 private theorem deposit_cash_floor {cash fronted total amount k retained scale : Nat}
     (hTotal : 0 < total) (hNav : 0 < cash + fronted) (hScale : 0 < scale)
     (hRetained : retained ≤ scale) (hBacking : (cash + fronted) * retained ≤ cash * scale)
@@ -16,38 +13,30 @@ private theorem deposit_cash_floor {cash fronted total amount k retained scale :
     let mint := insDepositMintNat total (cash + fronted) amount
     let payout := insWithdrawPayoutNat mint (cash + amount) (total + mint)
     (k * amount * retained) / ((k + 1) * scale) ≤ payout := by
-  intro mint payout
-  have hShares : 0 < total + mint := by omega
-  have hMintRound : amount * total < (mint + 1) * (cash + fronted) := by
-    simp only [mint, insDepositMintNat, Nat.ne_of_gt hTotal, Nat.ne_of_gt hNav, ↓reduceIte]
-    exact (floorMulDiv_exact_sandwich _ _ _ hNav).2
-  have hPayoutRound : mint * (cash + amount) < (payout + 1) * (total + mint) := by
-    simp only [payout, insWithdrawPayoutNat, Nat.ne_of_gt hShares, ↓reduceIte]
-    exact (floorMulDiv_exact_sandwich _ _ _ hShares).2
-  have hPostMint : amount * (total + mint) ≤ (mint + 1) * (cash + fronted + amount) := by
-    rw [Nat.mul_add amount, Nat.mul_add (mint + 1), Nat.mul_comm amount mint]
-    exact Nat.add_le_add (Nat.le_of_lt hMintRound) (Nat.mul_le_mul_right amount (Nat.le_succ mint))
-  have hPostBacking : (cash + fronted + amount) * retained ≤ (cash + amount) * scale := by
-    rw [Nat.add_mul (cash + fronted) amount retained, Nat.add_mul cash amount scale]
-    exact Nat.add_le_add hBacking (Nat.mul_le_mul_left amount hRetained)
-  have hRatio : k * (mint + 1) ≤ mint * (k + 1) := by
-    rw [Nat.mul_succ, Nat.mul_succ, Nat.mul_comm k mint]
-    exact Nat.add_le_add_left hMint _
-  refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (Nat.mul_pos (Nat.succ_pos k) hScale)).mpr
-    (Nat.lt_of_mul_lt_mul_right (a := total + mint) ?_))
-  calc
-    k * amount * retained * (total + mint) = k * (amount * (total + mint)) * retained := by ac_rfl
-    _ ≤ k * ((mint + 1) * (cash + fronted + amount)) * retained :=
-      Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ hPostMint)
-    _ = (k * (mint + 1)) * ((cash + fronted + amount) * retained) := by ac_rfl
-    _ ≤ (mint * (k + 1)) * ((cash + amount) * scale) := Nat.mul_le_mul hRatio hPostBacking
-    _ = (mint * (cash + amount)) * ((k + 1) * scale) := by ac_rfl
-    _ < ((payout + 1) * (total + mint)) * ((k + 1) * scale) :=
-      Nat.mul_lt_mul_of_pos_right hPayoutRound (Nat.mul_pos (Nat.succ_pos k) hScale)
-    _ = (payout + 1) * ((k + 1) * scale) * (total + mint) := by ac_rfl
-
-/-- With at least `k` minted shares, the payout is at least `k / (k + 1)`
-    times the deposit's cash-backed amount, minus one cash atom. -/
+  let cfg := PoolConfig.unoffset
+  have hMintEq : insDepositMintNat total (cash + fronted) amount = mintShares cfg amount total (cash + fronted) := by
+    simp only [insDepositMintNat, cfg, mintShares, PoolConfig.unoffset, Nat.add_zero,
+      Nat.ne_of_gt hTotal, Nat.ne_of_gt hNav, ↓reduceIte]
+  let mint := mintShares cfg amount total (cash + fronted)
+  have hPayEq : insWithdrawPayoutNat mint (cash + amount) (total + mint) =
+      redeemAssets cfg mint (total + mint) (cash + amount) := by
+    simp only [insWithdrawPayoutNat, cfg, redeemAssets, PoolConfig.unoffset, Nat.add_zero,
+      Nat.pos_iff_ne_zero.mp (by omega : 0 < total + mint), ↓reduceIte]
+  let Ext : PoolState → Nat → Prop := fun st newA => (cash + fronted) * retained * st.totalShares ≤ scale * total * newA
+  have hExt : Ext ⟨total + mint, cash + fronted + amount⟩ (cash + amount) := by
+    have hRat : (cash + fronted) * (total + mint) ≤ (cash + fronted + amount) * total := by
+      simpa only [RatioLe, mint, cfg, PoolConfig.unoffset, Nat.add_zero] using
+        deposit_preserves_ratio_ge cfg amount total (cash + fronted)
+    have h2 := Nat.add_le_add hBacking (Nat.mul_le_mul_left amount hRetained)
+    rw [← Nat.add_mul, ← Nat.add_mul] at h2
+    have := Nat.mul_le_mul_right retained hRat
+    have := Nat.mul_le_mul_right total h2
+    grind
+  simpa only [hMintEq, mint, hPayEq] using (late_depositor_cash_floor_with_loss_bound cfg amount retained scale
+    (s0 := ⟨total, cash + fronted⟩) (by simpa [cfg, PoolConfig.unoffset] using hTotal)
+    (by simpa [cfg, PoolConfig.unoffset] using hNav) hScale
+    (fun _ _ _ h => by simpa [cfg, PoolConfig.unoffset, Ext] using h) hRetained
+    (SharePoolTrace.single (.externalCashDelta _ (cash + amount) hExt))).2.2.2 k (hMintEq ▸ hMint)
 theorem ins_deposit_exact_truncation_floor {cash fronted total amount maxFrontBps k : Nat}
     (hTotal : 0 < total) (hNav : 0 < cash + fronted)
     (hCap : fronted * 10_000 ≤ (cash + fronted) * maxFrontBps)
@@ -55,19 +44,14 @@ theorem ins_deposit_exact_truncation_floor {cash fronted total amount maxFrontBp
     let mint := insDepositMintNat total (cash + fronted) amount
     let payout := insWithdrawPayoutNat mint (cash + amount) (total + mint)
     k * (10_000 - maxFrontBps) * amount - (k + 1) * 10_000 ≤ payout * (k + 1) * 10_000 := by
-  intro mint payout
   have hBacking : (cash + fronted) * (10_000 - maxFrontBps) ≤ cash * 10_000 := by
     rw [Nat.mul_sub, Nat.add_mul]
     omega
-  have hFloor := deposit_cash_floor hTotal hNav (by decide) (Nat.sub_le 10_000 maxFrontBps) hBacking hMint
-  have hRound := (Nat.div_lt_iff_lt_mul (Nat.mul_pos (Nat.succ_pos k) (by decide))).mp (Nat.lt_succ_of_le hFloor)
-  change _ < (payout + 1) * ((k + 1) * 10_000) at hRound
-  rw [Nat.add_mul payout, Nat.one_mul, ← Nat.mul_assoc payout, Nat.mul_right_comm k amount] at hRound
+  have hRound := (Nat.div_lt_iff_lt_mul (Nat.mul_pos (Nat.succ_pos k) (by decide))).mp
+    (Nat.lt_succ_of_le (deposit_cash_floor hTotal hNav (by decide) (Nat.sub_le 10_000 maxFrontBps) hBacking hMint))
+  change _ < (_ + 1) * ((k + 1) * 10_000) at hRound
+  rw [Nat.add_mul, Nat.one_mul, ← Nat.mul_assoc, Nat.mul_right_comm k amount] at hRound
   omega
-
-/-- Cash payout floors at 1,000 and 10,000 minted shares, for fronting caps of
-    zero and 5,000 basis points. The mint factors are `1000 / 1001` and
-    `10000 / 10001` before the final cash-atom rounding. -/
 theorem ins_deposit_min_shares_bound {cash fronted total amount maxFrontBps : Nat}
     (hTotal : 0 < total) (hNav : 0 < cash + fronted)
     (hCap : fronted * 10_000 ≤ (cash + fronted) * maxFrontBps) :
@@ -79,17 +63,16 @@ theorem ins_deposit_min_shares_bound {cash fronted total amount maxFrontBps : Na
     (maxFrontBps = 5_000 →
       (1_000 ≤ mint → 1_000 * amount / 2_002 ≤ payout) ∧
       (10_000 ≤ mint → 10_000 * amount / 20_002 ≤ payout)) := by
-  intro mint payout
-  refine ⟨fun h => ?_, fun h => ?_⟩ <;> subst h <;> refine ⟨fun hMint => ?_, fun hMint => ?_⟩
-  all_goals first
-    | simpa only [Nat.mul_one] using deposit_cash_floor hTotal hNav (by decide) (Nat.le_refl 1) (by omega) hMint
-    | simpa only [Nat.mul_one] using deposit_cash_floor hTotal hNav (by decide) (by decide : 1 ≤ 2) (by omega) hMint
-
-
-/-! ### Compiled `minShares` guard and queued-withdrawal timer -/
-
-/-- The compiled deposit with `ix.len ≥ 17` only succeeds when `minShares = k ≤ minted`, so the
-exact-truncation floor of `ins_deposit_exact_truncation_floor` holds at that `k`. -/
+  have f (sc : Nat) (hs : 0 < sc) (h1 : 1 ≤ sc) (hb : cash + fronted ≤ cash * sc) {k : Nat}
+      (hm : k ≤ insDepositMintNat total (cash + fronted) amount) :
+      k * amount / ((k + 1) * sc) ≤ insWithdrawPayoutNat (insDepositMintNat total (cash + fronted) amount)
+        (cash + amount) (total + insDepositMintNat total (cash + fronted) amount) := by
+    simpa only [Nat.mul_one] using deposit_cash_floor hTotal hNav hs h1 (by simpa only [Nat.mul_one] using hb) hm
+  constructor
+  · rintro rfl
+    exact ⟨f 1 (by decide) (by omega) (by omega), f 1 (by decide) (by omega) (by omega)⟩
+  · rintro rfl
+    exact ⟨f 2 (by decide) (by omega) (by omega), f 2 (by decide) (by omega) (by omega)⟩
 theorem compiled_deposit_min_shares_floor {input : Ptr} {s s' : SvmState}
     (hSp : MathSpecs.StackRoom s 16) (hK : peekPoolKind input s = .ok 0 s)
     (h : InsuranceModule.handleDeposit input s = .ok () s') :
@@ -109,7 +92,7 @@ theorem compiled_deposit_min_shares_floor {input : Ptr} {s s' : SvmState}
        ∃ minted : Nat, minted = amount * S / (I + F) ∧ k ≤ minted ∧
          k * (10_000 - bps) * amount - (k + 1) * 10_000 ≤
            insWithdrawPayoutNat minted (I + amount) (S + minted) * (k + 1) * 10_000) := by
-  obtain ⟨n, pool, receipt, owner, dex, mkt, srcTok, mint, vaultPda, tokProg, percProg, ix, progId, hParse,
+  obtain ⟨n, pool, receipt, owner, dex, mkt, _, _, _, _, _, ix, progId, hParse,
     _, _, hC1, hC2, hC3, hC4, _, _, _, _, _, _, _, _, _, hMk, _, _, _, _, _, _, hCap, hPricing, _⟩ :=
     TypedInsuranceSpecs.compiled_deposit_pricing_and_cpi hSp hK h
   refine ⟨n, pool, receipt, owner, dex, mkt, ix, progId, hParse, hC1, hC2, hC3, hC4, hMk, fun hLen hTotM hS => ?_⟩
@@ -118,13 +101,6 @@ theorem compiled_deposit_min_shares_floor {input : Ptr} {s s' : SvmState}
   · refine ⟨_, ?_, ?_, ins_deposit_exact_truncation_floor hSPos hNavPos hCap ?_⟩
     all_goals simp only [insDepositMintNat, Nat.ne_of_gt hSPos, Nat.ne_of_gt hNavPos, ↓reduceIte, ← hMEq]
     all_goals exact hK hLen
-
-
-/-- `RequestWithdraw` verifies the owner signature, binds `mkt` to the pool, requires `delay > 0`, takes
-`0 < req ≤ shares` with no request pending, and records `pending`, `withdrawRequestSlot = slot`,
-`withdrawUnlockSlot = slot + delay` and
-`exitCapPayout = floor(req * nav / totalShares)` for a `nav ≤ I + F`; `totalShares`/`shares` stay untouched
-(the shares keep absorbing losses). -/
 theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
     (hSpLo : 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
@@ -157,9 +133,6 @@ theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
          s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) :=
   TypedInsuranceSpecs.compiled_requestWithdraw_locks_timer hSpLo hSpHi hK h
-
-/-- `CancelWithdraw` clears the queued request (pending shares, request slot, unlock slot, exit cap) and
-restarts the reward clock: `startSlot := current slot`; shares stay untouched. -/
 theorem compiled_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState}
     (hSpLo : 40 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : InsuranceModule.handleCancelWithdraw input s = .ok () s') :
@@ -176,11 +149,6 @@ theorem compiled_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
          s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) :=
   TypedInsuranceSpecs.compiled_cancelWithdraw_resets_start_slot hSpLo hSpHi h
-
-/-- With a withdraw timer the payout is capped at the request-time snapshot: the cash paid is at most the live
-pro-rata `floor(burn * I / S)` AND at most `floor(burn * exitCapPayout / pending)` (rewards accrued after the
-request stay with the staying LPs), the market cash drops by exactly the payout (losses are never capped), and the
-staying LPs' cash and combined backing per share never decrease. -/
 theorem compiled_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmState}
     (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
@@ -217,10 +185,6 @@ theorem compiled_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmState}
     h1, h2, h3, h4, h5, h6, h7, h8, h9, fun hO hL hM hY hC => ?_⟩
   obtain ⟨pw, _, _, _, _, _, ⟨hLive, hZero, hCap⟩, _, hI', _, _, _, _, _, hMono⟩ := hRef hO hL hM hY hC
   exact ⟨pw.toNat, hLive, hCap, hZero, hI', fun hLt => (hMono hLt).2⟩
-
-
-/-- With `withdrawDelaySlots > 0`, any successful compiled withdrawal burns `0 < burn ≤ pending` and runs at
-`curSlot ≥ withdrawUnlockSlot`: no same-slot or pre-timer exit exists. -/
 theorem compiled_withdraw_enforces_timer {input : Ptr} {k : UInt8} {s s' : SvmState}
     (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hK : peekPoolKind input s = .ok k s) (h : InsuranceModule.handleWithdraw input s = .ok () s') :
@@ -236,17 +200,11 @@ theorem compiled_withdraw_enforces_timer {input : Ptr} {k : UInt8} {s s' : SvmSt
           (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat ∧
         (s.readU64 (AccountView.dataPtr receipt + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat) :=
   TypedInsuranceSpecs.compiled_withdraw_timer_gate hSpLo hSpHi hK h
-
-/-- Queued claims absorb a bankruptcy: a request at slot `t` with cash `I₀` unlocks at `t + delay`.
-If the cash drops to `I₁ ≤ I₀` meanwhile, a claim at `t' ≥ t + delay` (the compiled withdrawal gate)
-pays at most `floor(burn * I₁ / S)`, loses its pro-rata share of `I₀ - I₁` (up to one atom of
-rounding), and staying LPs' cash-per-share does not drop. -/
 theorem bankruptcy_loss_absorbed_during_timer
     {t delay t' unlock pending burn totSh I₀ I₁ Ic : Nat}
     (hUnlock : unlock = t + delay) (hGate : 0 < burn ∧ burn ≤ pending ∧ unlock ≤ t')
     (hLive : pending + DEAD_INS_SHARES.toNat ≤ totSh) (hLoss : I₁ ≤ I₀) (hNow : Ic ≤ I₁) :
-    t + delay ≤ t' ∧
-    insWithdrawPayoutNat burn Ic totSh ≤ burn * I₁ / totSh ∧
+    t + delay ≤ t' ∧ insWithdrawPayoutNat burn Ic totSh ≤ burn * I₁ / totSh ∧
     insWithdrawPayoutNat burn I₁ totSh ≤ insWithdrawPayoutNat burn I₀ totSh ∧
     insWithdrawPayoutNat burn I₁ totSh * totSh + burn * (I₀ - I₁) <
       (insWithdrawPayoutNat burn I₀ totSh + 1) * totSh ∧
@@ -262,20 +220,11 @@ theorem bankruptcy_loss_absorbed_during_timer
     have h3 : burn * I₀ = burn * I₁ + burn * (I₀ - I₁) := by
       rw [← Nat.mul_add, Nat.add_sub_cancel' hLoss]
     omega
-
-/-! ### Exact loss arithmetic -/
-
--- This is the denominator in the Typed NoSatLoss product bound.
 local notation "D_PNL" => (POS_SCALE.toNat * K_SCALE.toNat)
-
-/-- The arithmetic obligation of Typed NoSatLoss at the full raw-basis cap.
-    The drift bound is in K units, scaled by `POS_SCALE * K_SCALE`. -/
 theorem noSatLoss_of_maxRaw_and_priceDrift {rawB dK : Nat}
     (hRaw : rawB ≤ MAX_RAW.toNat) (hDrift : dK ≤ 18_446_744_073_709) :
     rawB * dK ≤ (UInt64.size - 1) * D_PNL :=
   Nat.le_trans (Nat.mul_le_mul hRaw hDrift) (by decide)
-
-/-- The full-cap drift bound is sharp for the Typed NoSatLoss inequality. -/
 theorem noSatLoss_maxRaw_priceDrift_iff {dK : Nat} :
     (∀ rawB ≤ MAX_RAW.toNat, rawB * dK ≤ (UInt64.size - 1) * D_PNL) ↔
       dK ≤ 18_446_744_073_709 := by
@@ -283,25 +232,14 @@ theorem noSatLoss_maxRaw_priceDrift_iff {dK : Nat} :
   have hCap := h MAX_RAW.toNat (Nat.le_refl _)
   rw [Nat.mul_comm] at hCap
   exact (Nat.le_div_iff_mul_le (by decide : 0 < MAX_RAW.toNat)).mpr hCap
-
-
-/-- Under the `ADL_MIN` ratio bound `rawB ≤ 1000 * oi`, this is the exact
-    product threshold for a uniform loss bound. It also applies at `oi = 0`
-    and throughout `oi ≤ MAX_OI`. -/
 theorem noSatLoss_adl_oiDrift_iff {oi dK : Nat} :
     (∀ rawB ≤ 1_000 * oi, rawB * dK ≤ (UInt64.size - 1) * D_PNL) ↔
       oi * dK ≤ 184_467_440_737_095_516_150_000_000 := by
   change _ ↔ oi * dK ≤ ((UInt64.size - 1) * D_PNL) / 1_000
   rw [Nat.le_div_iff_mul_le (by decide : 0 < (1_000 : Nat))]
-  refine ⟨fun h => ?_, fun h rawB hRaw => Nat.le_trans (Nat.mul_le_mul_right _ hRaw) ?_⟩
-  · simpa only [Nat.mul_assoc, Nat.mul_comm _ 1_000] using h (1_000 * oi) (Nat.le_refl _)
-  · simpa only [Nat.mul_assoc, Nat.mul_comm _ 1_000] using h
-
-
-/-- The market notional is `ceil(oi * markPrice / POS_SCALE)`, as in the Core
-    cap. The absolute drift limit applies at `MAX_RAW`. Under the `ADL_MIN`
-    ratio bound, a drift of at most 18.44% of the mark price in K units also
-    guarantees exact ceiling division below `u64::MAX`. -/
+  exact ⟨fun h => by simpa only [Nat.mul_assoc, Nat.mul_comm _ 1_000] using h (1_000 * oi) (Nat.le_refl _),
+    fun h rawB hRaw => Nat.le_trans (Nat.mul_le_mul_right _ hRaw)
+      (by simpa only [Nat.mul_assoc, Nat.mul_comm _ 1_000] using h)⟩
 theorem noSatLoss_concrete_bounds {oi markPrice : Nat} {rawB dK loss : UInt64} {s t : SvmState}
     (hNotional : ceilDivN (oi * markPrice) POS_SCALE.toNat ≤ MAX_MKT_NOTIONAL.toNat)
     (hBounds : (rawB.toNat ≤ MAX_RAW.toNat ∧ dK.toNat ≤ 18_446_744_073_709) ∨
@@ -311,32 +249,17 @@ theorem noSatLoss_concrete_bounds {oi markPrice : Nat} {rawB dK loss : UInt64} {
   have hProduct : rawB.toNat * dK.toNat ≤ (UInt64.size - 2) * D_PNL := by
     rcases hBounds with ⟨hRaw, hAbs⟩ | ⟨hRaw, hRel⟩
     · exact Nat.le_trans (Nat.mul_le_mul hRaw hAbs) (by decide)
-    · apply Nat.le_of_mul_le_mul_right (c := 10_000) _ (by decide)
-      calc
-        rawB.toNat * dK.toNat * 10_000 ≤ (1_000 * oi) * (markPrice * K_SCALE.toNat * 1_844) :=
-          Nat.le_trans (Nat.le_of_eq (Nat.mul_assoc _ _ _)) (Nat.mul_le_mul hRaw hRel)
+    · apply Nat.le_of_mul_le_mul_right _ (by decide : 0 < 10_000)
+      calc rawB.toNat * dK.toNat * 10_000
+          ≤ (1_000 * oi) * (markPrice * K_SCALE.toNat * 1_844) :=
+            Nat.le_trans (Nat.le_of_eq (Nat.mul_assoc _ _ _)) (Nat.mul_le_mul hRaw hRel)
         _ = (oi * markPrice) * (1_000 * K_SCALE.toNat * 1_844) := by ac_rfl
         _ ≤ (MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat) * (1_000 * K_SCALE.toNat * 1_844) :=
-          Nat.mul_le_mul_right _ (Nat.le_trans (le_ceilDivN_mul (by decide : 0 < POS_SCALE.toNat))
-            (Nat.mul_le_mul_right _ hNotional))
+            Nat.mul_le_mul_right _ (Nat.le_trans (le_ceilDivN_mul (by decide : 0 < POS_SCALE.toNat))
+              (Nat.mul_le_mul_right _ hNotional))
         _ ≤ (UInt64.size - 2) * D_PNL * 10_000 := by decide
   have hBelow : ceilDivN (rawB.toNat * dK.toNat) D_PNL < UInt64.size - 1 :=
     Nat.lt_of_le_of_lt (ceilDivN_le_of_le_mul (by decide) hProduct) (by decide)
   have hL := (mulDiv64CeilSat_spec (by decide) sp run).1.trans (Nat.min_eq_right (Nat.le_of_lt hBelow))
   exact ⟨hL, UInt64.lt_iff_toNat_lt.mpr (hL.symm ▸ hBelow)⟩
-
-
-#print axioms ins_deposit_exact_truncation_floor
-#print axioms ins_deposit_min_shares_bound
-#print axioms noSatLoss_of_maxRaw_and_priceDrift
-#print axioms noSatLoss_maxRaw_priceDrift_iff
-#print axioms noSatLoss_adl_oiDrift_iff
-#print axioms noSatLoss_concrete_bounds
-#print axioms compiled_deposit_min_shares_floor
-#print axioms compiled_requestWithdraw_locks_timer
-#print axioms compiled_cancelWithdraw_resets_start_slot
-#print axioms compiled_withdraw_caps_reward_at_request
-#print axioms compiled_withdraw_enforces_timer
-#print axioms bankruptcy_loss_absorbed_during_timer
-
 end Percolator.Verify.TypedInsSlippageAndNoSat

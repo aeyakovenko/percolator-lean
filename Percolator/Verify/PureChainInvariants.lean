@@ -1,74 +1,37 @@
 import Std
-
-/-! Pure accounting for 21 core instructions. Creation appends a row and close leaves a tombstone.
-Op 9 reserves outstanding fronting in cash. Trades open matched lots, refresh settles one price
-interval, and liquidation closes a whole leg. Resolution requires cash coverage before cancelling
-fronted insurance. LP share accounting lives in the external insurance pool. -/
 namespace Percolator.Verify.PureChainInvariants
-
 abbrev Key := Nat
-
-structure DexKeys where
-  (quoteMint vaultPda : Key)
+structure DexKeys where (quoteMint vaultPda : Key)
   deriving DecidableEq
-
-structure Authorities where
-  (oracleAuth insuranceAuth bufferAuth rewardRecipient : Key)
+structure Authorities where (oracleAuth insuranceAuth bufferAuth rewardRecipient : Key)
   deriving DecidableEq
-
-inductive Phase where
-  | active | windDown | resolved | closed
+inductive Phase where | active | windDown | resolved | closed
   deriving DecidableEq
-
 structure Market where
-  (birth keys : Authorities)
-  phase : Phase := .active
-  (markPrice tradeFeeBps liqFeeBps mmBps maxFrontBps : Nat)
+  (birth keys : Authorities) (phase : Phase := .active) (markPrice tradeFeeBps liqFeeBps mmBps maxFrontBps : Nat)
   (insurance realizedPool rewardAccrued buffer totalPosPnl insFronted resolvedNum resolvedDen : Nat := 0)
-
-structure Leg where
-  (market : Nat) (long : Bool) (qty entry lockedMm : Nat) (posPnl : Nat := 0)
-
+structure Leg where (market : Nat) (long : Bool) (qty entry lockedMm : Nat) (posPnl : Nat := 0)
 structure Portfolio where
-  owner : Key
-  matcher : Option Key := none
-  closed : Bool := false
-  (capital totalLockedMm : Nat := 0)
-  legs : List Leg := []
-
+  (owner : Key) (matcher : Option Key := none) (closed : Bool := false)
+  (capital totalLockedMm : Nat := 0) (legs : List Leg := [])
 def sumBy (f : α → Nat) (xs : List α) := (xs.map f).sum
 def Portfolio.credit (p : Portfolio) := p.capital + p.totalLockedMm
 def Portfolio.Exact (p : Portfolio) := p.totalLockedMm = sumBy Leg.lockedMm p.legs
-def Market.Solvent (m : Market) :=
-  m.totalPosPnl ≤ m.realizedPool + m.insFronted ∧ m.insFronted ≤ m.insurance
-
-structure Buckets where
-  (totalCapital totalInsurance totalResidual totalRewards totalBuffer : Nat := 0)
+def Market.Solvent (m : Market) := m.totalPosPnl ≤ m.realizedPool + m.insFronted ∧ m.insFronted ≤ m.insurance
+structure Buckets where (totalCapital totalInsurance totalResidual totalRewards totalBuffer : Nat := 0)
   deriving DecidableEq
-
 def Buckets.value (b : Buckets) :=
   b.totalCapital + b.totalInsurance + b.totalResidual + b.totalRewards + b.totalBuffer
-
 def Buckets.plus (a b : Buckets) : Buckets :=
   ⟨a.totalCapital + b.totalCapital, a.totalInsurance + b.totalInsurance,
    a.totalResidual + b.totalResidual, a.totalRewards + b.totalRewards, a.totalBuffer + b.totalBuffer⟩
-
 def accountTotals (ms : List Market) (ps : List Portfolio) : Buckets :=
   ⟨sumBy Portfolio.credit ps, sumBy Market.insurance ms, sumBy Market.realizedPool ms,
    sumBy Market.rewardAccrued ms, sumBy Market.buffer ms⟩
-
-structure Dex extends Buckets where
-  keys : DexKeys
-  vaultBalance : Nat := 0
-
+structure Dex extends Buckets where (keys : DexKeys) (vaultBalance : Nat := 0)
 structure PureChainState where
-  initialized : Bool
-  dexBirth : DexKeys
-  dex : Dex
-  markets : List Market
-  portfolios : List Portfolio
-  (vaultTokenBalance vaultLamports : Nat)
-
+  (initialized : Bool) (dexBirth : DexKeys) (dex : Dex)
+  (markets : List Market) (portfolios : List Portfolio) (vaultTokenBalance vaultLamports : Nat)
 structure PureChainGlobalInv (s : PureChainState) : Prop where
   initialized : s.initialized = true
   vault_backs_dex : s.dex.vaultBalance ≤ s.vaultTokenBalance
@@ -77,93 +40,57 @@ structure PureChainGlobalInv (s : PureChainState) : Prop where
   all_markets_pnl_solvent : ∀ m ∈ s.markets, m.Solvent
   all_portfolios_mm_exact : ∀ p ∈ s.portfolios, p.Exact
   immutable_authorities : s.dex.keys = s.dexBirth ∧ ∀ m ∈ s.markets, m.keys = m.birth
-
-structure Genesis where
-  keys : DexKeys
-  vaultLamports : Nat
-  openingTokens : Nat := 0
-
+structure Genesis where (keys : DexKeys) (vaultLamports : Nat) (openingTokens : Nat := 0)
 def Genesis.fresh (g : Genesis) : PureChainState :=
   ⟨false, g.keys, { keys := g.keys }, [], [], g.openingTokens, g.vaultLamports⟩
-
 def Genesis.state (g : Genesis) : PureChainState :=
   { g.fresh with initialized := true, vaultLamports := max g.vaultLamports 2039280 }
-
-theorem genesis_establishes_globalInv (g : Genesis) : PureChainGlobalInv g.state := by
-  constructor <;> dsimp [Genesis.state, Genesis.fresh, accountTotals, Buckets.value, sumBy] <;> grind
-
+theorem genesis_establishes_globalInv (g : Genesis) : PureChainGlobalInv g.state :=
+  ⟨rfl, Nat.zero_le _, rfl, rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), ⟨rfl, fun _ h => nomatch h⟩⟩
 inductive Op where
   | initDex | createMarket | updateOracle | initPortfolio | depositCollateral | withdrawCollateral
   | depositInsurance | withdrawInsurance | refreshLeg | trade | liquidate | clearDeadLeg
   | startWindDown | resolveMarket | claimResolved | closeAccount | claimReward | setMatcher
   | tradeWithMatcher | depositBuffer | withdrawBuffer
   deriving DecidableEq
-
 def Op.code : Op → UInt8
   | .initDex => 0 | .createMarket => 2 | .updateOracle => 4 | .initPortfolio => 5
   | .depositCollateral => 6 | .withdrawCollateral => 7 | .depositInsurance => 8 | .withdrawInsurance => 9
   | .refreshLeg => 10 | .trade => 11 | .liquidate => 12 | .clearDeadLeg => 13 | .startWindDown => 14
   | .resolveMarket => 16 | .claimResolved => 17 | .closeAccount => 19 | .claimReward => 21
   | .setMatcher => 22 | .tradeWithMatcher => 23 | .depositBuffer => 24 | .withdrawBuffer => 25
-
-structure Event where
-  op : Op
-  (market portfolio : Nat := 0)
-  signers : List Key := []
-  amount : Nat := 0
-
+structure Event where (op : Op) (market portfolio : Nat := 0) (signers : List Key := []) (amount : Nat := 0)
 def Op.inflow (op : Op) (n : Nat) := match op with
-  | .depositCollateral | .depositInsurance | .depositBuffer => n
-  | _ => 0
-
+  | .depositCollateral | .depositInsurance | .depositBuffer => n | _ => 0
 def Op.withdrawal (op : Op) (n : Nat) := match op with
-  | .withdrawCollateral | .withdrawInsurance | .withdrawBuffer => n
-  | _ => 0
-
-def Op.fee (op : Op) (n : Nat) := match op with
-  | .liquidate | .claimReward => n
-  | _ => 0
-
+  | .withdrawCollateral | .withdrawInsurance | .withdrawBuffer => n | _ => 0
+def Op.fee (op : Op) (n : Nat) := match op with | .liquidate | .claimReward => n | _ => 0
 def Signed (sig : List Key) (key : Key) : Prop := key ≠ 0 ∧ key ∈ sig
-
-structure Rows where
-  (ms : List Market) (ps qs : List Portfolio)
-
+structure Rows where (ms : List Market) (ps qs : List Portfolio)
 def Rows.totals (r : Rows) := accountTotals r.ms (r.ps ++ r.qs)
 def Rows.Good (r : Rows) := (∀ m ∈ r.ms, m.Solvent ∧ m.keys = m.birth) ∧ ∀ p ∈ r.ps ++ r.qs, p.Exact
-
 def Portfolio.openLeg (p : Portfolio) (l : Leg) (fee : Nat) : Portfolio :=
   { p with capital := p.capital - (l.lockedMm + fee), totalLockedMm := p.totalLockedMm + l.lockedMm,
            legs := l :: p.legs }
-
 structure Fill (mid : Nat) (m : Market) (p q : Portfolio) where
-  (qty margin : Nat)
-  positive : 0 < qty
-  marginFunded : max 1 (qty * m.markPrice * m.mmBps / 10000) ≤ margin
-  active : m.phase = .active ∧ p.closed = false ∧ q.closed = false
-  room : p.legs.length < 8 ∧ q.legs.length < 8
-  fresh : (∀ l ∈ p.legs, l.market ≠ mid) ∧ (∀ l ∈ q.legs, l.market ≠ mid)
-  funded : let fee := qty * m.markPrice * m.tradeFeeBps / 10000
-           margin + fee ≤ p.capital ∧ margin + fee ≤ q.capital
-
+  (qty margin : Nat) (positive : 0 < qty) (marginFunded : max 1 (qty * m.markPrice * m.mmBps / 10000) ≤ margin)
+  (active : m.phase = .active ∧ p.closed = false ∧ q.closed = false) (room : p.legs.length < 8 ∧ q.legs.length < 8)
+  (fresh : (∀ l ∈ p.legs, l.market ≠ mid) ∧ (∀ l ∈ q.legs, l.market ≠ mid))
+  (funded : let fee := qty * m.markPrice * m.tradeFeeBps / 10000
+            margin + fee ≤ p.capital ∧ margin + fee ≤ q.capital)
 def Fill.post {i m p q} (f : Fill i m p q) : Rows :=
   let fee := f.qty * m.markPrice * m.tradeFeeBps / 10000
   let l : Leg := ⟨i, true, f.qty, m.markPrice, f.margin, 0⟩
   ⟨[{ m with rewardAccrued := m.rewardAccrued + fee + fee }],
    [p.openLeg l fee], [q.openLeg { l with long := false } fee]⟩
-
 def Leg.loss (l : Leg) (price : Nat) := l.qty * (if l.long then l.entry - price else price - l.entry)
 def Leg.gain (l : Leg) (price : Nat) := l.qty * (if l.long then price - l.entry else l.entry - price)
-
 structure Refresh (m : Market) (l : Leg) where
-  advance : Nat
-  fromGain : advance ≤ l.gain m.markPrice
-  coveredLoss : l.loss m.markPrice ≤ l.lockedMm
-  reserve : m.insFronted + 2 * advance ≤ m.insurance
-  cap : 0 < advance → (m.insFronted + advance) * 10000 ≤ (m.insurance + m.insFronted) * m.maxFrontBps
-  available : l.gain m.markPrice - advance + min m.insFronted (l.loss m.markPrice) ≤
-    m.realizedPool + m.insFronted - m.totalPosPnl
-
+  (advance : Nat) (fromGain : advance ≤ l.gain m.markPrice) (coveredLoss : l.loss m.markPrice ≤ l.lockedMm)
+  (reserve : m.insFronted + 2 * advance ≤ m.insurance)
+  (cap : 0 < advance → (m.insFronted + advance) * 10000 ≤ (m.insurance + m.insFronted) * m.maxFrontBps)
+  (available : l.gain m.markPrice - advance + min m.insFronted (l.loss m.markPrice) ≤
+    m.realizedPool + m.insFronted - m.totalPosPnl)
 def Refresh.post {m l} (r : Refresh m l) (p : Portfolio) (xs ys : List Leg) : Rows :=
   let loss := l.loss m.markPrice
   let repay := min m.insFronted loss
@@ -172,104 +99,85 @@ def Refresh.post {m l} (r : Refresh m l) (p : Portfolio) (xs ys : List Leg) : Ro
   ⟨[{ m with insurance := m.insurance + repay - r.advance, insFronted := m.insFronted - repay + r.advance,
              realizedPool := m.realizedPool + (loss - repay), totalPosPnl := m.totalPosPnl + claim }],
    [{ p with capital := p.capital + r.advance, totalLockedMm := p.totalLockedMm - loss, legs := xs ++ leg :: ys }], []⟩
-
 def Portfolio.release (p : Portfolio) (l : Leg) (xs ys : List Leg) (fee : Nat) : Portfolio :=
   { p with capital := p.capital + l.lockedMm - fee, totalLockedMm := p.totalLockedMm - l.lockedMm,
            legs := xs ++ { l with qty := 0, lockedMm := 0 } :: ys }
-
 def liqFee (m : Market) (p : Portfolio) (l : Leg) :=
   min (l.qty * m.markPrice * m.liqFeeBps / 10000) (p.capital + l.lockedMm)
-
 def proRata (shares cash supply : Nat) := shares * cash / supply
-
 theorem proRata_withdrawal_safe {shares supply : Nat} (h : shares ≤ supply) (cash : Nat) :
     proRata shares cash supply ≤ cash :=
   Nat.div_le_of_le_mul (Nat.mul_comm supply cash ▸ Nat.mul_le_mul_right cash h)
-
 inductive Posting (i : Nat) (sig : List Key) : Op → Nat → Rows → Rows → Prop where
   | createMarket (k : Authorities) (price tradeBps liqBps mmBps maxFrontBps : Nat)
-      (hp : 0 < price ∧ maxFrontBps ≤ 10000) :
-    Posting i sig .createMarket 0 ⟨[], [], []⟩
+      (hp : 0 < price ∧ maxFrontBps ≤ 10000) : Posting i sig .createMarket 0 ⟨[], [], []⟩
       ⟨[{ birth := k, keys := k, markPrice := price, tradeFeeBps := tradeBps,
           liqFeeBps := liqBps, mmBps, maxFrontBps }], [], []⟩
   | updateOracle (m : Market) (price : Nat) (auth : Signed sig m.keys.oracleAuth)
       (h : m.phase = .active ∧ 0 < price) :
-    Posting i sig .updateOracle 0 ⟨[m], [], []⟩ ⟨[{ m with markPrice := price }], [], []⟩
+      Posting i sig .updateOracle 0 ⟨[m], [], []⟩ ⟨[{ m with markPrice := price }], [], []⟩
   | initPortfolio (owner : Key) (auth : Signed sig owner) :
-    Posting i sig .initPortfolio 0 ⟨[], [], []⟩ ⟨[], [{ owner }], []⟩
-  | depositCollateral (p : Portfolio) (n payer : Nat) (auth : Signed sig payer)
-      (h : p.closed = false ∧ 0 < n) :
-    Posting i sig .depositCollateral n ⟨[], [p], []⟩ ⟨[], [{ p with capital := p.capital + n }], []⟩
+      Posting i sig .initPortfolio 0 ⟨[], [], []⟩ ⟨[], [{ owner }], []⟩
+  | depositCollateral (p : Portfolio) (n payer : Nat) (auth : Signed sig payer) (h : p.closed = false ∧ 0 < n) :
+      Posting i sig .depositCollateral n ⟨[], [p], []⟩ ⟨[], [{ p with capital := p.capital + n }], []⟩
   | withdrawCollateral (p : Portfolio) (n : Nat) (auth : Signed sig p.owner)
       (h : p.closed = false ∧ 0 < n ∧ n ≤ p.capital) :
-    Posting i sig .withdrawCollateral n ⟨[], [p], []⟩ ⟨[], [{ p with capital := p.capital - n }], []⟩
+      Posting i sig .withdrawCollateral n ⟨[], [p], []⟩ ⟨[], [{ p with capital := p.capital - n }], []⟩
   | depositInsurance (m : Market) (n payer : Nat) (auth : Signed sig payer)
       (h : (m.phase = .active ∨ m.phase = .windDown) ∧ 0 < n) :
-    Posting i sig .depositInsurance n ⟨[m], [], []⟩ ⟨[{ m with insurance := m.insurance + n }], [], []⟩
+      Posting i sig .depositInsurance n ⟨[m], [], []⟩ ⟨[{ m with insurance := m.insurance + n }], [], []⟩
   | withdrawInsurance (m : Market) (n : Nat) (auth : Signed sig m.keys.insuranceAuth)
       (h : 0 < n ∧ n + m.insFronted ≤ m.insurance) :
-    Posting i sig .withdrawInsurance n ⟨[m], [], []⟩ ⟨[{ m with insurance := m.insurance - n }], [], []⟩
+      Posting i sig .withdrawInsurance n ⟨[m], [], []⟩ ⟨[{ m with insurance := m.insurance - n }], [], []⟩
   | depositBuffer (m : Market) (n payer : Nat) (auth : Signed sig payer)
       (h : (m.phase = .active ∨ m.phase = .windDown) ∧ 0 < n) :
-    Posting i sig .depositBuffer n ⟨[m], [], []⟩ ⟨[{ m with buffer := m.buffer + n }], [], []⟩
-  | withdrawBuffer (m : Market) (n : Nat) (auth : Signed sig m.keys.bufferAuth)
-      (h : 0 < n ∧ n ≤ m.buffer) :
-    Posting i sig .withdrawBuffer n ⟨[m], [], []⟩ ⟨[{ m with buffer := m.buffer - n }], [], []⟩
-  | claimReward (m : Market) (n : Nat) (auth : Signed sig m.keys.rewardRecipient)
-      (h : 0 < n ∧ n ≤ m.rewardAccrued) :
-    Posting i sig .claimReward n ⟨[m], [], []⟩ ⟨[{ m with rewardAccrued := m.rewardAccrued - n }], [], []⟩
+      Posting i sig .depositBuffer n ⟨[m], [], []⟩ ⟨[{ m with buffer := m.buffer + n }], [], []⟩
+  | withdrawBuffer (m : Market) (n : Nat) (auth : Signed sig m.keys.bufferAuth) (h : 0 < n ∧ n ≤ m.buffer) :
+      Posting i sig .withdrawBuffer n ⟨[m], [], []⟩ ⟨[{ m with buffer := m.buffer - n }], [], []⟩
+  | claimReward (m : Market) (n : Nat) (auth : Signed sig m.keys.rewardRecipient) (h : 0 < n ∧ n ≤ m.rewardAccrued) :
+      Posting i sig .claimReward n ⟨[m], [], []⟩ ⟨[{ m with rewardAccrued := m.rewardAccrued - n }], [], []⟩
   | refreshLeg (m : Market) (p : Portfolio) (l : Leg) (xs ys : List Leg) (r : Refresh m l)
       (h : p.legs = xs ++ l :: ys ∧ l.market = i ∧ m.phase = .active) :
-    Posting i sig .refreshLeg 0 ⟨[m], [p], []⟩ (r.post p xs ys)
-  | trade (m : Market) (p q : Portfolio) (f : Fill i m p q)
-      (auth : Signed sig p.owner ∧ Signed sig q.owner) :
-    Posting i sig .trade 0 ⟨[m], [p], [q]⟩ f.post
+      Posting i sig .refreshLeg 0 ⟨[m], [p], []⟩ (r.post p xs ys)
+  | trade (m : Market) (p q : Portfolio) (f : Fill i m p q) (auth : Signed sig p.owner ∧ Signed sig q.owner) :
+      Posting i sig .trade 0 ⟨[m], [p], [q]⟩ f.post
   | tradeWithMatcher (m : Market) (p q : Portfolio) (f : Fill i m p q) (ctx : Key)
       (auth : Signed sig p.owner ∧ q.matcher = some ctx ∧ ctx ≠ 0) :
-    Posting i sig .tradeWithMatcher 0 ⟨[m], [p], [q]⟩ f.post
+      Posting i sig .tradeWithMatcher 0 ⟨[m], [p], [q]⟩ f.post
   | liquidate (m : Market) (p : Portfolio) (l : Leg) (xs ys : List Leg)
       (h : p.legs = xs ++ l :: ys ∧ l.market = i ∧ 0 < l.qty ∧ m.phase = .active)
       (unhealthy : p.capital + l.lockedMm + l.posPnl < l.qty * m.markPrice * m.mmBps / 10000) :
-    Posting i sig .liquidate (liqFee m p l) ⟨[m], [p], []⟩ ⟨[m], [p.release l xs ys (liqFee m p l)], []⟩
+      Posting i sig .liquidate (liqFee m p l) ⟨[m], [p], []⟩ ⟨[m], [p.release l xs ys (liqFee m p l)], []⟩
   | clearDeadLeg (m : Market) (p : Portfolio) (l : Leg) (xs ys : List Leg)
       (h : p.legs = xs ++ l :: ys ∧ l.market = i ∧ m.phase = .windDown) :
-    Posting i sig .clearDeadLeg 0 ⟨[m], [p], []⟩ ⟨[m], [p.release l xs ys 0], []⟩
+      Posting i sig .clearDeadLeg 0 ⟨[m], [p], []⟩ ⟨[m], [p.release l xs ys 0], []⟩
   | startWindDown (m : Market) (h : m.phase = .active) :
-    Posting i sig .startWindDown 0 ⟨[m], [], []⟩ ⟨[{ m with phase := .windDown }], [], []⟩
+      Posting i sig .startWindDown 0 ⟨[m], [], []⟩ ⟨[{ m with phase := .windDown }], [], []⟩
   | resolveMarket (m : Market) (h : m.phase = .windDown ∧ m.totalPosPnl ≤ m.realizedPool) :
-    Posting i sig .resolveMarket 0 ⟨[m], [], []⟩
-      ⟨[{ m with phase := .resolved, insFronted := 0, resolvedNum := min m.realizedPool m.totalPosPnl,
-                 resolvedDen := m.totalPosPnl }], [], []⟩
+      Posting i sig .resolveMarket 0 ⟨[m], [], []⟩
+        ⟨[{ m with phase := .resolved, insFronted := 0, resolvedNum := min m.realizedPool m.totalPosPnl,
+                   resolvedDen := m.totalPosPnl }], [], []⟩
   | claimResolved (m : Market) (p : Portfolio) (l : Leg) (xs ys : List Leg)
       (h : p.legs = xs ++ l :: ys ∧ l.market = i ∧ l.qty = 0 ∧ l.lockedMm = 0 ∧ m.phase = .resolved)
       (budget : l.posPnl ≤ m.totalPosPnl ∧ m.resolvedNum ≤ m.resolvedDen ∧ m.insFronted = 0) :
-    Posting i sig .claimResolved 0 ⟨[m], [p], []⟩
-      ⟨[{ m with realizedPool := m.realizedPool - proRata l.posPnl m.resolvedNum m.resolvedDen,
-                 totalPosPnl := m.totalPosPnl - l.posPnl }],
-       [{ p with capital := p.capital + proRata l.posPnl m.resolvedNum m.resolvedDen, legs := xs ++ ys }], []⟩
-  | closePortfolio (p : Portfolio) (auth : Signed sig p.owner)
-      (h : p.closed = false ∧ p.legs = [] ∧ p.capital = 0) :
-    Posting i sig .closeAccount 0 ⟨[], [p], []⟩ ⟨[], [{ p with closed := true }], []⟩
+      Posting i sig .claimResolved 0 ⟨[m], [p], []⟩
+        ⟨[{ m with realizedPool := m.realizedPool - proRata l.posPnl m.resolvedNum m.resolvedDen,
+                   totalPosPnl := m.totalPosPnl - l.posPnl }],
+         [{ p with capital := p.capital + proRata l.posPnl m.resolvedNum m.resolvedDen, legs := xs ++ ys }], []⟩
+  | closePortfolio (p : Portfolio) (auth : Signed sig p.owner) (h : p.closed = false ∧ p.legs = [] ∧ p.capital = 0) :
+      Posting i sig .closeAccount 0 ⟨[], [p], []⟩ ⟨[], [{ p with closed := true }], []⟩
   | closeMarket (m : Market) (h : m.phase = .resolved ∧ m.insurance + m.realizedPool +
       m.rewardAccrued + m.buffer + m.totalPosPnl + m.insFronted = 0) :
-    Posting i sig .closeAccount 0 ⟨[m], [], []⟩ ⟨[{ m with phase := .closed }], [], []⟩
+      Posting i sig .closeAccount 0 ⟨[m], [], []⟩ ⟨[{ m with phase := .closed }], [], []⟩
   | setMatcher (p : Portfolio) (ctx : Option Key) (auth : Signed sig p.owner) (h : p.closed = false) :
-    Posting i sig .setMatcher 0 ⟨[], [p], []⟩ ⟨[], [{ p with matcher := ctx }], []⟩
-
+      Posting i sig .setMatcher 0 ⟨[], [p], []⟩ ⟨[], [{ p with matcher := ctx }], []⟩
 structure Frame where
-  (birth keys : DexKeys)
-  buckets : Buckets
-  (vault tokens lamports : Nat)
-  (mb ma : List Market)
-  (pb between pa : List Portfolio)
-
+  (birth keys : DexKeys) (buckets : Buckets) (vault tokens lamports : Nat)
+  (mb ma : List Market) (pb between pa : List Portfolio)
 def Frame.plug (f : Frame) (r : Rows) (cash : Nat) : PureChainState :=
   ⟨true, f.birth, ⟨f.buckets.plus r.totals, f.keys, f.vault + cash⟩,
    f.mb ++ r.ms ++ f.ma, f.pb ++ r.ps ++ f.between ++ r.qs ++ f.pa, f.tokens + cash, f.lamports⟩
-
-def Frame.event (f : Frame) (op : Op) (n : Nat) (sig : List Key) : Event :=
-  ⟨op, f.mb.length, f.pb.length, sig, n⟩
-
+def Frame.event (f : Frame) (op : Op) (n : Nat) (sig : List Key) : Event := ⟨op, f.mb.length, f.pb.length, sig, n⟩
 inductive PureStep : Event → PureChainState → PureChainState → Prop where
   | initDex (g : Genesis) : PureStep { op := .initDex } g.fresh g.state
   | apply (f : Frame) {op n sig a b} (post : Posting f.mb.length sig op n a b)
@@ -278,7 +186,6 @@ inductive PureStep : Event → PureChainState → PureChainState → Prop where
       (flat : op = .resolveMarket → ∀ p ∈ f.pb ++ f.between ++ f.pa,
         ∀ l ∈ p.legs, l.market = f.mb.length → l.qty = 0) :
       PureStep (f.event op n sig) (f.plug a (op.withdrawal n + op.fee n)) (f.plug b (op.inflow n))
-
 private theorem posting_sound {i sig op n a b} (h : Posting i sig op n a b) (good : a.Good) :
     b.Good ∧ b.totals.value + op.withdrawal n + op.fee n = a.totals.value + op.inflow n := by
   cases h
@@ -297,12 +204,11 @@ private theorem posting_sound {i sig op n a b} (h : Posting i sig op n a b) (goo
       Buckets.value, Op.inflow, Op.withdrawal, Op.fee, liqFee, proRata, List.map_append, List.sum_append]
   all_goals repeat' apply And.intro
   all_goals first | assumption | omega
-
 theorem pureStep_preserves_globalInv {e s t} (step : PureStep e s t) (h : PureChainGlobalInv s) :
     PureChainGlobalInv t := by
   cases step with
   | initDex g => exact genesis_establishes_globalInv g
-  | apply f post _ _ _ =>
+  | @apply f op n _ _ b post _ _ _ =>
     have ⟨_, backing, balance, totals, markets, portfolios, hk, keys⟩ := h
     have ft (r : Rows) (n : Nat) : accountTotals (f.plug r n).markets (f.plug r n).portfolios =
         (accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa)).plus r.totals := by
@@ -312,73 +218,68 @@ theorem pureStep_preserves_globalInv {e s t} (step : PureStep e s t) (h : PureCh
       simp [Buckets.plus, Buckets.value]
       omega
     simp only [Frame.plug, List.mem_append, or_imp, forall_and] at markets portfolios hk keys
-    obtain ⟨⟨hm, hp⟩, cash⟩ := posting_sound post (by
+    obtain ⟨⟨hm, hp⟩, cash⟩ := posting_sound post <| by
       simp only [Rows.Good, List.mem_append, or_imp, forall_and]
-      grind)
+      grind
     rw [ft] at totals
     simp only [Frame.plug, pv] at backing balance
-    refine ⟨rfl, by simp only [Frame.plug] <;> omega, by simp only [Frame.plug, pv] <;> omega, ?_, ?_, ?_, hk, ?_⟩
+    have eq : f.buckets = accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) := by
+      simp only [Frame.plug] at totals
+      generalize f.buckets = a₀ at totals ⊢
+      generalize accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) = b₀ at totals ⊢
+      cases a₀
+      cases b₀
+      simpa [Buckets.plus] using totals
+    refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, hk, ?_⟩
+    · simp only [Frame.plug]
+      omega
+    · simp only [Frame.plug, pv]
+      omega
     · rw [ft]
-      have eq : f.buckets = accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) := by
-        simp only [Frame.plug] at totals
-        generalize f.buckets = a₀ at totals ⊢
-        generalize accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) = b₀ at totals ⊢
-        cases a₀
-        cases b₀
-        simpa [Buckets.plus] using totals
       simp only [Frame.plug, eq]
     all_goals
       simp only [Frame.plug, List.mem_append, or_imp, forall_and] at hm hp ⊢
       grind
-
 inductive PureChainTrace (g : Genesis) : List Event → PureChainState → Prop where
   | genesis : PureChainTrace g [{ op := .initDex }] g.state
   | next {es s e t} : PureChainTrace g es s → PureStep e s t → PureChainTrace g (e :: es) t
-
 theorem pureChainTrace_preserves_globalInv {g es s} (tr : PureChainTrace g es s) :
     PureChainGlobalInv s := by
   induction tr with
   | genesis => exact genesis_establishes_globalInv _
   | next _ step ih => exact pureStep_preserves_globalInv step ih
-
 theorem pureChainTrace_vault_never_insolvent {g es s} (tr : PureChainTrace g es s) :
     sumBy (fun p => p.capital + sumBy Leg.lockedMm p.legs) s.portfolios +
     sumBy Market.insurance s.markets + sumBy Market.realizedPool s.markets +
     sumBy Market.rewardAccrued s.markets + sumBy Market.buffer s.markets ≤ s.vaultTokenBalance := by
   have h := pureChainTrace_preserves_globalInv tr
   have cap : sumBy (fun p => p.capital + sumBy Leg.lockedMm p.legs) s.portfolios =
-      sumBy Portfolio.credit s.portfolios :=
-    congrArg List.sum (List.map_congr_left fun p hp =>
-      congrArg (p.capital + ·) (h.all_portfolios_mm_exact p hp).symm)
+      sumBy Portfolio.credit s.portfolios := congrArg List.sum (List.map_congr_left fun p hp =>
+    congrArg (p.capital + ·) (h.all_portfolios_mm_exact p hp).symm)
   rw [cap]
   change (accountTotals s.markets s.portfolios).value ≤ _
   rw [← h.totals_match_sum_of_accounts, h.dex_buckets_conserved]
   exact h.vault_backs_dex
-
 theorem pureStep_immutable_authorities {e s t} (step : PureStep e s t) :
     t.dex.keys = s.dex.keys ∧ (s.markets.map Market.keys).IsPrefix (t.markets.map Market.keys) := by
   cases step with
   | initDex => exact ⟨rfl, List.prefix_refl _⟩
-  | apply f post appendMarket _ _ =>
+  | apply _ post =>
     refine ⟨rfl, ?_⟩
-    cases post <;> simp_all [Frame.plug, Fill.post, Refresh.post]
-
+    cases post
+    all_goals simp_all [Frame.plug, Fill.post, Refresh.post]
 def AuthorizedOutflow (s : PureChainState) (e : Event) : Prop :=
   match e.op with
-  | .withdrawCollateral => ∃ p, s.portfolios[e.portfolio]? = some p ∧
-      Signed e.signers p.owner ∧ e.amount ≤ p.capital
+  | .withdrawCollateral => ∃ p, s.portfolios[e.portfolio]? = some p ∧ Signed e.signers p.owner ∧ e.amount ≤ p.capital
   | .withdrawInsurance => ∃ m, s.markets[e.market]? = some m ∧
       Signed e.signers m.birth.insuranceAuth ∧ e.amount + m.insFronted ≤ m.insurance
-  | .withdrawBuffer => ∃ m, s.markets[e.market]? = some m ∧
-      Signed e.signers m.birth.bufferAuth ∧ e.amount ≤ m.buffer
+  | .withdrawBuffer => ∃ m, s.markets[e.market]? = some m ∧ Signed e.signers m.birth.bufferAuth ∧ e.amount ≤ m.buffer
   | .claimReward => ∃ m, s.markets[e.market]? = some m ∧
       Signed e.signers m.birth.rewardRecipient ∧ e.amount ≤ m.rewardAccrued
   | .liquidate => ∃ m p l, s.markets[e.market]? = some m ∧ s.portfolios[e.portfolio]? = some p ∧
       l ∈ p.legs ∧ l.market = e.market ∧ 0 < l.qty ∧ m.phase = .active ∧
-      p.capital + l.lockedMm + l.posPnl < l.qty * m.markPrice * m.mmBps / 10000 ∧
-      e.amount = liqFee m p l
+      p.capital + l.lockedMm + l.posPnl < l.qty * m.markPrice * m.mmBps / 10000 ∧ e.amount = liqFee m p l
   | _ => False
-
 theorem pureChainTrace_no_unauthorized_outflow {g es s e t} (tr : PureChainTrace g es s)
     (step : PureStep e s t) (debit : t.vaultTokenBalance < s.vaultTokenBalance) :
     AuthorizedOutflow s e ∧ t.vaultTokenBalance + e.amount = s.vaultTokenBalance := by
@@ -388,36 +289,31 @@ theorem pureChainTrace_no_unauthorized_outflow {g es s e t} (tr : PureChainTrace
   | apply f post _ _ _ =>
     simp only [Frame.plug, List.mem_append, or_imp, forall_and] at keys
     have localKeys := keys.1.2
-    cases post <;>
-      simp [Frame.event, Frame.plug, AuthorizedOutflow, Op.inflow, Op.withdrawal, Op.fee,
-        List.append_assoc] at debit ⊢
-    all_goals simp_all [Signed] <;> try omega
+    cases post
+    all_goals simp [Frame.event, Frame.plug, AuthorizedOutflow, Op.inflow, Op.withdrawal, Op.fee,
+      List.append_assoc] at debit ⊢
+    all_goals simp_all [Signed]
+    all_goals try omega
     case liquidate m p l xs ys h unhealthy => exact ⟨l, by simp [h.2.1, h.2.2.1, unhealthy]⟩
-
 def totalInflows := sumBy (fun e : Event => e.op.inflow e.amount)
 def totalWithdrawals := sumBy (fun e : Event => e.op.withdrawal e.amount)
 def authorizedFees := sumBy (fun e : Event => e.op.fee e.amount)
-
 theorem pureChainTrace_exact_vault {g es s} (tr : PureChainTrace g es s) :
     s.vaultTokenBalance = g.openingTokens + s.dex.vaultBalance ∧
     s.dex.vaultBalance + totalWithdrawals es + authorizedFees es = totalInflows es := by
   induction tr with
   | genesis =>
-    simp [Genesis.state, Genesis.fresh, totalInflows, totalWithdrawals, authorizedFees,
-      sumBy, Op.inflow, Op.withdrawal, Op.fee]
+    simp [Genesis.state, Genesis.fresh, totalInflows, totalWithdrawals, authorizedFees, sumBy,
+      Op.inflow, Op.withdrawal, Op.fee]
   | next tr step ih =>
     cases step with
-    | initDex =>
-      have h := (pureChainTrace_preserves_globalInv tr).initialized
-      simp [Genesis.fresh] at h
-    | apply f post _ _ _ =>
+    | initDex => exact absurd (pureChainTrace_preserves_globalInv tr).initialized (by simp [Genesis.fresh])
+    | apply _ post =>
       simp only [Frame.event, Frame.plug, totalInflows, totalWithdrawals, authorizedFees,
         sumBy, List.map_cons, List.sum_cons] at ih ⊢
-      constructor <;> omega
-
+      exact ⟨by omega, by omega⟩
 theorem pureChainTrace_bounty_not_claimable {g es s} (tr : PureChainTrace g es s) :
-    PureChainGlobalInv s ∧
-    s.vaultTokenBalance = g.openingTokens + s.dex.vaultBalance ∧
+    PureChainGlobalInv s ∧ s.vaultTokenBalance = g.openingTokens + s.dex.vaultBalance ∧
     (accountTotals s.markets s.portfolios).value + totalWithdrawals es + authorizedFees es = totalInflows es ∧
     totalWithdrawals es + authorizedFees es ≤ totalInflows es ∧
     totalWithdrawals es ≤ totalInflows es + authorizedFees es := by
@@ -425,7 +321,6 @@ theorem pureChainTrace_bounty_not_claimable {g es s} (tr : PureChainTrace g es s
   obtain ⟨surplus, balance⟩ := pureChainTrace_exact_vault tr
   rw [← h.totals_match_sum_of_accounts, h.dex_buckets_conserved]
   exact ⟨h, surplus, balance, by omega, by omega⟩
-
 theorem late_depositor_insurance_floor (m : Market) (amount supply bps : Nat)
     (hS : 0 < supply) (hNav : 0 < m.insurance + m.insFronted)
     (hCap : m.insFronted * 10000 ≤ (m.insurance + m.insFronted) * bps) :
@@ -453,7 +348,6 @@ theorem late_depositor_insurance_floor (m : Market) (amount supply bps : Nat)
   simpa only [payout, proRata, Nat.mul_div_mul_right _ _ (Nat.lt_of_lt_of_le hS (Nat.le_add_right _ _) : 0 < supply'),
     Nat.mul_div_mul_left _ _ (by omega : 0 < 10000 * supply)]
     using Nat.div_le_div_right (c := (10000 * supply) * supply') scaled
-
 theorem pureStep_late_depositor_floor {s t e} (step : PureStep e s t) (deposit : e.op = .depositInsurance)
     {m : Market} (atSlot : s.markets[e.market]? = some m) (supply : Nat) (hS : 0 < supply)
     (active : m.phase = .active) (hNav : 0 < m.insurance + m.insFronted)
@@ -466,13 +360,13 @@ theorem pureStep_late_depositor_floor {s t e} (step : PureStep e s t) (deposit :
       e.amount * supply < (minted + 1) * nav := by
   cases step with
   | initDex => cases deposit
-  | apply f post _ _ _ =>
-    cases post <;> simp [Frame.event] at deposit
+  | apply _ post =>
+    cases post
     case depositInsurance =>
       simp [Frame.plug, Frame.event, List.append_assoc] at atSlot ⊢
       subst m
       exact ⟨active, rfl, late_depositor_insurance_floor _ _ supply _ hS hNav cap⟩
-
+    all_goals simp [Frame.event] at deposit
 theorem pureStep_proRata_insurance_withdrawal {s t e} (step : PureStep e s t)
     (withdraw : e.op = .withdrawInsurance) {m : Market} (atSlot : s.markets[e.market]? = some m)
     {burn supply : Nat} (shares : burn ≤ supply) (price : e.amount = proRata burn m.insurance supply) :
@@ -482,8 +376,8 @@ theorem pureStep_proRata_insurance_withdrawal {s t e} (step : PureStep e s t)
   have bounded := proRata_withdrawal_safe shares m.insurance
   cases step with
   | initDex => cases withdraw
-  | apply f post _ _ _ =>
-    cases post <;> simp [Frame.event] at withdraw
+  | apply _ post =>
+    cases post
     case withdrawInsurance =>
       simp [Frame.plug, Frame.event, List.append_assoc] at atSlot price ⊢
       subst m
@@ -491,7 +385,7 @@ theorem pureStep_proRata_insurance_withdrawal {s t e} (step : PureStep e s t)
       refine ⟨by omega, ?_⟩
       rw [Nat.mul_sub, Nat.sub_mul, Nat.mul_comm _ burn]
       exact Nat.sub_le_sub_left paid _
-
+    all_goals simp [Frame.event] at withdraw
 theorem pureChainTrace_collateral_roundtrip (g : Genesis) (owner amount : Nat)
     (key : owner ≠ 0) (positive : 0 < amount) :
     ∃ es s, PureChainTrace g es s ∧ es.map (fun e => e.op.code) = [7, 6, 5, 0] ∧
@@ -499,13 +393,12 @@ theorem pureChainTrace_collateral_roundtrip (g : Genesis) (owner amount : Nat)
   let f : Frame := ⟨g.keys, g.keys, {}, 0, g.openingTokens, max g.vaultLamports 2039280, [], [], [], [], []⟩
   let p : Portfolio := { owner }
   have signed : Signed [owner] owner := ⟨key, by simp⟩
-  have tr := (((PureChainTrace.genesis (g := g)).next
-    (PureStep.apply f (Posting.initPortfolio owner signed) (by simp [f]) (by simp [f]) (by simp [f]))).next
-    (PureStep.apply f (Posting.depositCollateral p amount owner signed ⟨rfl, positive⟩)
-      (by simp [f]) (by simp [f]) (by simp [f]))).next
-    (PureStep.apply f (Posting.withdrawCollateral { p with capital := p.capital + amount } amount signed
-      ⟨rfl, positive, by simp [p]⟩) (by simp [f]) (by simp [f]) (by simp [f]))
+  have ap {x y a b} (h : Posting 0 [owner] x y a b) :=
+    PureStep.apply f h (by simp [f]) (by simp [f]) (by simp [f])
+  have tr := (((PureChainTrace.genesis (g := g)).next (ap (Posting.initPortfolio owner signed))).next
+    (ap (Posting.depositCollateral p amount owner signed ⟨rfl, positive⟩))).next
+    (ap (Posting.withdrawCollateral { p with capital := p.capital + amount } amount signed
+      ⟨rfl, positive, by simp [p]⟩))
   exact ⟨_, _, tr, rfl, by simp [f, Frame.event, totalInflows, sumBy, Op.inflow],
     by simp [f, Frame.event, totalWithdrawals, sumBy, Op.withdrawal], rfl⟩
-
 end Percolator.Verify.PureChainInvariants
