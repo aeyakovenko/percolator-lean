@@ -1,8 +1,3 @@
-/-
-  Percolator.Verify.TypedVaultAmmRewards
-  Compiled-handler proofs (`svm_symexec` + `svm_frame_close`) for `PercolatorVault` and `OracleAmmMatcher`.
-  Pure Lean 4 kernel ONLY (`[propext, Classical.choice, Quot.sound]`), 0 `sorry`.
--/
 import Percolator.PercolatorVault
 import Percolator.OracleAmmMatcher
 import LeanSVM.Verify.SymExec
@@ -19,14 +14,16 @@ theorem pv_getClockSlot_eq (r : UInt64) (s s' : SvmState)
   simp only [bind_ok_iff, require_ok_iff, loadU64_ok_iff, rawLoadU64_ok_iff, u64_add_0] at h ⊢
   exact h
 
-/-- Build the 24-byte stack-allocated trailing-market context `[mktStart, percProgKey, nMkts]`. -/
-def pvNavCtx (nMkts : UInt64) (percProg : Ptr) : SolanaM Ptr := do
+private def withNavCtx (nMkts : UInt64) (percProg : Ptr) (k : Ptr → SolanaM α) : SolanaM α := do
   let mktStart ← if nMkts > 0 then AccountView.nextCursor percProg else pure 0
   let mCtx ← stackAlloc 24
   storeU64 mCtx 0 mktStart
   storeU64 mCtx 8 (AccountView.keyPtr percProg)
   storeU64 mCtx 16 nMkts
-  return mCtx
+  k mCtx
+
+/-- Build the 24-byte stack-allocated trailing-market context `[mktStart, percProgKey, nMkts]`. -/
+def pvNavCtx (nMkts : UInt64) (percProg : Ptr) : SolanaM Ptr := withNavCtx nMkts percProg pure
 
 /-- First-deposit receipt initialization arm of `handleDepositVault`. -/
 def pvInitDepositReceipt (vault receipt depositor : AccountView) : SolanaM Unit := do
@@ -37,28 +34,12 @@ def pvInitDepositReceipt (vault receipt depositor : AccountView) : SolanaM Unit 
   pubkeyCopy (rData + PercolatorVault.PvRecOff.vault) (AccountView.keyPtr vault)
   pubkeyCopy (rData + PercolatorVault.PvRecOff.owner) (AccountView.keyPtr depositor)
 
-private theorem pvNavCtx_of_steps {nMkts mktStart : UInt64} {percProg mCtx : Ptr} {s0 s1 s2 s3 s4 : SvmState}
-    (hm : (if nMkts > 0 then AccountView.nextCursor percProg else pure 0) s0 = .ok mktStart s0)
-    (hmCtx : mCtx = s0.stackSp - 24) (hs1 : s1 = withStackSp s0 mCtx)
-    (hw0 : s2 = s1.writeU64 (mCtx + 0) mktStart) (hw1 : s3 = s2.writeU64 (mCtx + 8) (AccountView.keyPtr percProg))
-    (hw2 : s4 = s3.writeU64 (mCtx + 16) nMkts) : pvNavCtx nMkts percProg s0 = .ok mCtx s4 := by
-  have ha : stackAlloc 24 s0 = .ok mCtx s1 := hs1 ▸ hmCtx ▸ rfl
-  unfold pvNavCtx
-  by_cases hn : nMkts > 0 <;> simp only [hn, ↓reduceIte, bind_ok_iff, storeU64_ok_iff] at hm ⊢
-  all_goals exact ⟨mktStart, s0, hm, mCtx, s1, ha, (), s2, hw0, (), s3, hw1, (), s4, hw2, rfl⟩
-
-private theorem pvInitDepositReceipt_of_steps {vault receipt depositor : AccountView} {s s1 s2 s3 s4 : SvmState}
-    (hsig : s.readU8 (receipt + ABI.accIsSignerOffset) ≠ 0)
-    (hz : CPI.zeroWords (AccountView.dataPtr receipt) 0 (PercolatorVault.PvRecOff.size >>> 3) s = .ok () s1)
-    (hm : s2 = s1.writeU32 (AccountView.dataPtr receipt + PercolatorVault.PvRecOff.magic) PercolatorVault.MAGIC_PVREC)
-    (hv : pubkeyCopy (AccountView.dataPtr receipt + PercolatorVault.PvRecOff.vault)
-      (AccountView.keyPtr vault) s2 = .ok () s3)
-    (ho : pubkeyCopy (AccountView.dataPtr receipt + PercolatorVault.PvRecOff.owner)
-      (AccountView.keyPtr depositor) s3 = .ok () s4) : pvInitDepositReceipt vault receipt depositor s = .ok () s4 := by
-  unfold pvInitDepositReceipt
-  simp only [AccountView.isSigner, bind_ok_iff, rawLoadU8_ok_iff, pure_ok_iff, require_ok_iff, storeU32_ok_iff]
-  exact ⟨true, s, ⟨_, s, ⟨rfl, rfl⟩, by simpa using hsig, rfl⟩, (), s, ⟨by decide, rfl⟩,
-    (), s1, hz, (), s2, hm, (), s3, hv, ho⟩
+private theorem navCtx_bind {n perc : Ptr} {k : Ptr → SolanaM Unit} {s t : SvmState}
+    (h : withNavCtx n perc k s = .ok () t) :
+    ∃ ctx pre, pvNavCtx n perc s = .ok ctx pre ∧ k ctx pre = .ok () t := by
+  apply step_bind (m := pvNavCtx n perc)
+  unfold pvNavCtx withNavCtx at *
+  split at h <;> simp_all only [↓reduceIte, bind_assoc, pure_bind]
 
 section Vault
 open Percolator.PercolatorVault
@@ -70,18 +51,14 @@ theorem compiled_pv_accrue_freezes_queued_shares {rData : Ptr} {curSlot : UInt64
     s'.readU64 (rData + PvRecOff.lastAccrualSlot) = curSlot := by
   unfold accruePvReceipt at h
   svm_symexec h
-  have hw : s'.readU64 (rData + PvRecOff.cumShareSlots) = PercolatorVault.satAdd64
-      (s.readU64 (rData + PvRecOff.cumShareSlots)) (satMul64 (if s.readU64 (rData + PvRecOff.shares) ≥
-        s.readU64 (rData + PvRecOff.pendingWithdrawShares) then s.readU64 (rData + PvRecOff.shares) -
-          s.readU64 (rData + PvRecOff.pendingWithdrawShares) else 0) (if curSlot > s.readU64
-        (rData + PvRecOff.lastAccrualSlot) then curSlot - s.readU64 (rData + PvRecOff.lastAccrualSlot) else 0)) := by
-    svm_frame_close
+  have bound (x : UInt64) : x ≤ 0xFFFFFFFFFFFFFFFF := UInt64.le_iff_toNat_le.mpr (by
+    change x.toNat ≤ 18446744073709551615
+    have := x.toNat_lt
+    omega)
+  simp [hq, satMul64, PercolatorVault.satAdd64, bound] at hs₁
   refine ⟨?_, by svm_frame_close⟩
-  rw [hw, hq]
-  simp [PercolatorVault.satAdd64, satMul64, UInt64.lt_iff_toNat_lt]
-  intro _
-  have := (s.readU64 (rData + PvRecOff.cumShareSlots)).toNat_lt
-  omega
+  exact (by svm_frame_close : s'.readU64 _ = s₁.readU64 (rData + PvRecOff.cumShareSlots)).trans
+    (hs₁ ▸ SvmState.readU64_writeU64_same ..)
 
 theorem compiled_pv_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState}
     (hSpLo : 40 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -126,24 +103,28 @@ def PvRequestConcl (input : Ptr) (s s' : SvmState) : Prop :=
           (s'.readU64 (AccountView.dataPtr receipt + PvRecOff.exitCapPayout)).toNat =
             (s.readU64 (ix.ptr + 1)).toNat * totCap.toNat / (s.readU64 (vault.dataPtr + PvOff.totalShares)).toNat))
 
-private theorem pv_request_body {rData reqShares delay unlockSlot totSh totCap : UInt64}
-    {s navOut s' : SvmState} (hvR : SpanValid rData PvRecOff.size)
-    (hadd : s.slot.toNat + delay.toNat < 2 ^ 64) (hUnl : unlockSlot = s.slot + delay)
-    (h : (let __do_jp : UInt64 → SolanaM Unit := fun capPayout => do
-          accruePvReceipt rData s.slot
-          storeU64 rData PvRecOff.pendingWithdrawShares reqShares
-          storeU64 rData PvRecOff.withdrawRequestSlot s.slot
-          storeU64 rData PvRecOff.withdrawUnlockSlot unlockSlot
-          storeU64 rData PvRecOff.exitCapPayout capPayout
-        if (totCap == 0) = true then pure 0 >>= __do_jp else Math.mulDiv64 reqShares totCap totSh >>= __do_jp)
-      navOut = .ok () s') :
-    s'.readU64 (rData + PvRecOff.pendingWithdrawShares) = reqShares ∧
-    s'.readU64 (rData + PvRecOff.withdrawRequestSlot) = s.slot ∧
-    (s'.readU64 (rData + PvRecOff.withdrawUnlockSlot)).toNat = s.slot.toNat + delay.toNat ∧
-    (totCap = 0 → (s'.readU64 (rData + PvRecOff.exitCapPayout)).toNat = 0) ∧ (totCap ≠ 0 → 8 ≤ navOut.stackSp.toNat →
-      (s'.readU64 (rData + PvRecOff.exitCapPayout)).toNat = reqShares.toNat * totCap.toNat / totSh.toNat) := by
-  subst hUnl
-  split at h
+theorem compiled_pv_requestWithdraw_locks_timer_and_cap {input : Ptr} {s s' : SvmState}
+    (hSpLo : 200 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleRequestWithdrawVault input s = .ok () s') : PvRequestConcl input s s' := by
+  unfold handleRequestWithdrawVault at h
+  svm_symexec h using [checkPvVault, PercolatorVault.requireNonDup]
+  obtain ⟨curSlot, sC, hClk, h⟩ := (bind_ok_iff ..).mp h
+  have ⟨hSlot, _, hSp, hFr, _⟩ := DoStep.do_getSlot_ok (by omega) hSpHi (pv_getClockSlot_eq _ _ _ hClk)
+  subst hSlot
+  svm_symexec h
+  obtain ⟨mCtx, pre, hCtx, h⟩ := navCtx_bind (n := n - 5) (perc := percProg) h
+  obtain ⟨⟨totCap, navDep⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
+  refine ⟨n, vault, ix, progId, receipt, owner, vaultPfl, percProg, mCtx, sC, pre, navOut, totCap, navDep, hparse,
+    hcursor, hcursor_1, hcursor_2, hcursor_3, hreq_6, UInt64.lt_iff_toNat_lt.mp hreq_17.1.1.1,
+    hreq_17.1.1.2, hreq_18, hClk, hCtx, hNav, fun hvR hvV => ?_⟩
+  have hMS : MemStackOr s sC (fun _ => False) := fun x hx => hFr x (fun hin => hx (Or.inl hin))
+  have hd : sC.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) =
+      s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) := by svm_frame_close
+  rw [hd] at hadd h
+  generalize AccountView.dataPtr receipt = rData at *
+  generalize s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) = delay at *
+  by_cases zero : (totCap == 0) = true
+  all_goals simp only [zero, Bool.false_eq_true, ↓reduceIte] at h
   all_goals
     obtain ⟨capPayout, sM, hCap, h⟩ := (bind_ok_iff ..).mp h
     svm_symexec h using [accruePvReceipt]
@@ -155,37 +136,6 @@ private theorem pv_request_body {rData reqShares delay unlockSlot totSh totCap :
   · exact absurd (beq_iff_eq.mp ‹(totCap == 0) = true›) hnz
   · exact absurd (beq_iff_eq.mpr hz) ‹¬ (totCap == 0) = true›
   · rw [eCap, (Math.mulDiv64_ok_spec _ _ _ _ _ _ hr hCap).2.1]
-
-theorem compiled_pv_requestWithdraw_locks_timer_and_cap {input : Ptr} {s s' : SvmState}
-    (hSpLo : 200 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (h : handleRequestWithdrawVault input s = .ok () s') : PvRequestConcl input s s' := by
-  unfold handleRequestWithdrawVault at h
-  svm_symexec h using [checkPvVault, PercolatorVault.requireNonDup]
-  obtain ⟨curSlot, sC, hClk, h⟩ := (bind_ok_iff ..).mp h
-  have ⟨hSlot, _, hSp, hFr, _⟩ := DoStep.do_getSlot_ok (by omega) hSpHi (pv_getClockSlot_eq _ _ _ hClk)
-  have hroom : MathSpecs.StackRoom sC 64 := by
-    unfold MathSpecs.StackRoom
-    have h40 : (40 : UInt64).toNat = 40 := rfl
-    rw [hSp, u64_sub_toNat_noWrap (Nat.le_of_lt (h40 ▸ by omega)), h40]
-    omega
-  subst hSlot
-  svm_symexec +split h
-  all_goals
-    have hCtx := pvNavCtx_of_steps (nMkts := n - 5) (by
-      first
-      | exact (by
-          simp only [hc, ↓reduceIte]
-          exact hcursor_4)
-      | simp [hc]) hmCtx hsC₁ hsC₂ hsC₃ hsC₄
-    obtain ⟨⟨totCap, navDep⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
-    refine ⟨n, vault, ix, progId, receipt, owner, vaultPfl, percProg, mCtx, sC, sC₄, navOut, totCap, navDep, hparse,
-      hcursor, hcursor_1, hcursor_2, hcursor_3, hreq_6, UInt64.lt_iff_toNat_lt.mp hreq_17.1.1.1,
-      hreq_17.1.1.2, hreq_18, hClk, hCtx, hNav, fun hvR hvV => ?_⟩
-    have hMS : MemStackOr s sC (fun _ => False) := fun x hx => hFr x (fun hin => hx (Or.inl hin))
-    have hd : sC.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) =
-        s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) := by svm_frame_close
-    rw [hd] at hadd
-    exact pv_request_body (s := s) hvR hadd (by rw [hd]) h
 
 /-- Effects of `pvApplyDepositReceipt`: latest `startSlot`, smallest `minShares`, exact share growth. -/
 def PvDepositEffects (rData vData : Ptr) (curSlot amount mintSh newTotSh : UInt64) (s s' : SvmState) : Prop :=
@@ -199,9 +149,25 @@ def PvDepositEffects (rData vData : Ptr) (curSlot amount mintSh newTotSh : UInt6
     s'.readU64 (vData + PvOff.totalDeposited) =
       PercolatorVault.satAdd64 (s.readU64 (vData + PvOff.totalDeposited)) amount
 
-set_option hygiene false in
-local macro "apply_dep_close" : tactic =>
-  `(tactic| (
+theorem compiled_pv_applyDeposit_effects {rData vData : Ptr} {existing : Bool}
+    {curSlot amount mintSh newTotSh : UInt64} {s s' : SvmState} (hr : SpanValid rData PvRecOff.size)
+    (hv : SpanValid vData PvOff.size) (hd : spansDisjoint rData PvRecOff.size vData PvOff.size)
+    (h : pvApplyDepositReceipt rData vData existing curSlot amount mintSh newTotSh s = .ok () s') :
+    PvDepositEffects rData vData curSlot amount mintSh newTotSh s s' := by
+  unfold pvApplyDepositReceipt at h
+  svm_symexec +split h using [accruePvReceipt]
+  all_goals first
+    | have a1 : s₂.readU64 (rData + PvRecOff.shares) = s.readU64 (rData + PvRecOff.shares) := by svm_frame_close
+      have a2 : s₂.readU64 (rData + PvRecOff.minShares) = s.readU64 (rData + PvRecOff.minShares) := by svm_frame_close
+      have a3 : s₈.readU64 (vData + PvOff.totalDeposited) = s.readU64 (vData + PvOff.totalDeposited) := by
+        svm_frame_close
+      rw [a1, a2] at hs₈
+      rw [a1] at hs₄ hadd
+      rw [a3] at hs₉
+    | have a3 : s₆.readU64 (vData + PvOff.totalDeposited) = s.readU64 (vData + PvOff.totalDeposited) := by
+        svm_frame_close
+      rw [a3] at hs₇
+  all_goals
     have eSh : s'.readU64 (rData + PvRecOff.shares) = s.readU64 (rData + PvRecOff.shares) + mintSh := by svm_frame_close
     have eMin : s'.readU64 (rData + PvRecOff.minShares) =
         (if s.readU64 (rData + PvRecOff.shares) == 0 then s.readU64 (rData + PvRecOff.shares) + mintSh
@@ -213,25 +179,7 @@ local macro "apply_dep_close" : tactic =>
     rw [eMin, eSh]
     split
     · exact UInt64.le_refl _
-    · split <;> first | assumption | exact UInt64.le_refl _))
-
-theorem compiled_pv_applyDeposit_effects {rData vData : Ptr} {existing : Bool}
-    {curSlot amount mintSh newTotSh : UInt64} {s s' : SvmState} (hr : SpanValid rData PvRecOff.size)
-    (hv : SpanValid vData PvOff.size) (hd : spansDisjoint rData PvRecOff.size vData PvOff.size)
-    (h : pvApplyDepositReceipt rData vData existing curSlot amount mintSh newTotSh s = .ok () s') :
-    PvDepositEffects rData vData curSlot amount mintSh newTotSh s s' := by
-  unfold pvApplyDepositReceipt at h
-  svm_symexec +split h using [accruePvReceipt]
-  · have a1 : s₂.readU64 (rData + PvRecOff.shares) = s.readU64 (rData + PvRecOff.shares) := by svm_frame_close
-    have a2 : s₂.readU64 (rData + PvRecOff.minShares) = s.readU64 (rData + PvRecOff.minShares) := by svm_frame_close
-    have a3 : s₈.readU64 (vData + PvOff.totalDeposited) = s.readU64 (vData + PvOff.totalDeposited) := by svm_frame_close
-    rw [a1, a2] at hs₈
-    rw [a1] at hs₄ hadd
-    rw [a3] at hs₉
-    apply_dep_close
-  · have a3 : s₆.readU64 (vData + PvOff.totalDeposited) = s.readU64 (vData + PvOff.totalDeposited) := by svm_frame_close
-    rw [a3] at hs₇
-    apply_dep_close
+    · split <;> first | assumption | exact UInt64.le_refl _
 
 def PvDepositConcl (input : Ptr) (s : SvmState) : Prop :=
   ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (progId receipt depositor : Ptr)
@@ -258,34 +206,18 @@ def PvDepositConcl (input : Ptr) (s : SvmState) : Prop :=
             PvDepositEffects (AccountView.dataPtr receipt) vault.dataPtr curSlot (s.readU64 (ix.ptr + 1))
               mintSh newTotSh sPre sPost)))
 
-set_option hygiene false in
-local macro "pv_deposit_tail" : tactic =>
-  `(tactic| (
-    svm_symexec +split h
-    all_goals
-      have hCtx := pvNavCtx_of_steps (nMkts := n - 10) (by
-        first
-        | exact (by
-            simp only [‹n - 10 > 0›, ↓reduceIte]
-            assumption)
-        | simp [‹¬ n - 10 > 0›]) hmCtx hsC₁ hsC₂ hsC₃ hsC₄
-      obtain ⟨⟨totCap, navDep⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
-      svm_symexec h
-      refine ⟨vaultPfl, percProg, mCtx, _, navOut, totCap, hCtx, ‹navDep = totCap› ▸ hNav, fun hroom2 => ?_⟩
-      subst ‹navDep = totCap›
-      svm_symexec +split h
-    all_goals
-      obtain ⟨_, sPost, hApp, _⟩ := (bind_ok_iff ..).mp h
-      refine ⟨_, _, _, sPost, ?_, ?_, by assumption, hApp,
-        fun hr hv hd => compiled_pv_applyDeposit_effects hr hv hd hApp⟩
-    all_goals first
-      | exact fun h0 => by first | rfl | exact absurd h0 (by assumption)
-      | exact fun hne => by first | assumption | exact absurd (by assumption) hne))
-
 theorem compiled_pv_deposit_updates_minShares_and_startSlot {input : Ptr} {s s' : SvmState}
     (h : handleDepositVault input s = .ok () s') : PvDepositConcl input s := by
   unfold handleDepositVault at h
-  svm_symexec +split h using [checkPvVault, PercolatorVault.requireNonDup, checkSplTokenProg]
+  svm_symexec h using [checkPvVault, PercolatorVault.requireNonDup, checkSplTokenProg]
+  split at h <;> rename_i existing
+  all_goals first
+    | have fresh := beq_iff_eq.mp existing
+      iterate 5 rw [← bind_assoc] at h
+      obtain ⟨_, sI, init, h⟩ := step_bind h
+      have initialized : pvInitDepositReceipt vault receipt depositor s = .ok () sI := by
+        simpa only [pvInitDepositReceipt, bind_assoc] using init
+    | svm_symexec h
   all_goals
     obtain ⟨minOut, sOpt2, hOpt, h⟩ := (bind_ok_iff ..).mp h
     have eOpt := (by
@@ -294,13 +226,27 @@ theorem compiled_pv_deposit_updates_minShares_and_startSlot {input : Ptr} {s s' 
       PureM (OracleAmmMatcher.ammOptIxU64 ix 17 9)) _ _ _ hOpt
     subst sOpt2
     obtain ⟨curSlot, sC, hClk, h⟩ := (bind_ok_iff ..).mp h
-  · refine ⟨n, vault, ix, progId, receipt, depositor, minOut, curSlot, _, sC, hparse, hcursor, hcursor_1,
-      fun hne => absurd hc hne, fun _ => pvInitDepositReceipt_of_steps hreq_23 hzero hs₂ hcopy hcopy_1,
+  all_goals first
+    | refine ⟨n, vault, ix, progId, receipt, depositor, minOut, curSlot, _, sC, hparse, hcursor, hcursor_1,
+      fun hne => absurd fresh hne, fun _ => initialized,
       hOpt, hClk, fun hroom1 => ?_⟩
-    pv_deposit_tail
-  · refine ⟨n, vault, ix, progId, receipt, depositor, minOut, curSlot, s, sC, hparse, hcursor, hcursor_1,
-      fun _ => rfl, fun hz => absurd hz hc, hOpt, hClk, fun hroom1 => ?_⟩
-    pv_deposit_tail
+    | refine ⟨n, vault, ix, progId, receipt, depositor, minOut, curSlot, s, sC, hparse, hcursor, hcursor_1,
+      fun _ => rfl, fun hz => absurd (beq_iff_eq.mpr hz) existing, hOpt, hClk, fun hroom1 => ?_⟩
+  all_goals
+    svm_symexec h
+    obtain ⟨mCtx, pre, hCtx, h⟩ := navCtx_bind (n := n - 10) (perc := percProg) h
+    obtain ⟨⟨totCap, navDep⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
+    svm_symexec h
+    refine ⟨vaultPfl, percProg, mCtx, _, navOut, totCap, hCtx, ‹navDep = totCap› ▸ hNav, fun hroom2 => ?_⟩
+    subst ‹navDep = totCap›
+    svm_symexec +split h
+  all_goals
+    obtain ⟨_, sPost, hApp, _⟩ := (bind_ok_iff ..).mp h
+    refine ⟨_, _, _, sPost, ?_, ?_, by assumption, hApp,
+      fun hr hv hd => compiled_pv_applyDeposit_effects hr hv hd hApp⟩
+  all_goals first
+    | exact fun h0 => by first | rfl | exact absurd h0 (by assumption)
+    | exact fun hne => by first | assumption | exact absurd (by assumption) hne
 
 theorem compiled_pv_exitCap_gate_and_cap {rData : Ptr} {burnSh livePayout curSlot payout : UInt64}
     {s s' : SvmState} (hroom : MathSpecs.StackRoom s 8)
@@ -312,7 +258,8 @@ theorem compiled_pv_exitCap_gate_and_cap {rData : Ptr} {burnSh livePayout curSlo
       (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat := by
   unfold pvExitCapLimit at h
   svm_symexec h
-  refine ⟨hmulDiv_1, hreq_1, hreq_2, ?_, ?_⟩ <;> rw [hret] <;> split
+  refine ⟨hmulDiv_1, hreq_1, hreq_2, ?_, ?_⟩ <;> rw [hret]
+  all_goals split
   · exact UInt64.le_refl _
   · exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_not_le fun hh => ‹¬ livePayout ≤ capLimit›
       (UInt64.le_iff_toNat_le.mpr hh))
@@ -356,11 +303,8 @@ theorem compiled_pv_queuedPayout_effects {rData : Ptr} {delay burnSh livePayout 
     have hg : delay > 0 := UInt64.lt_iff_toNat_lt.mpr hpos
     simp only [hg, ↓reduceIte] at h
     exact h)⟩
-  have : ¬ delay > 0 := fun hg => by
-    have := UInt64.lt_iff_toNat_lt.mp hg
-    simp [hz] at this
-  simp only [this, ↓reduceIte, pure_ok_iff] at h
-  exact h.1
+  subst delay
+  exact (pure_ok_iff ..).mp h |>.1
 
 /-- Effects of `pvApplyWithdrawReceipt` on a partial withdrawal. -/
 def PvWithdrawReceiptEffects (receipt : AccountView) (remSh : UInt64) (sPre sPost : SvmState) : Prop :=
@@ -424,40 +368,24 @@ theorem compiled_pv_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmSta
 
 theorem pure_checkPvMarketAllowedLoop (vData mid i count : UInt64) :
     PureM (checkPvMarketAllowedLoop vData mid i count) := by
-  induction hfuel : (count.toNat - i.toNat) generalizing i count with
-  | zero =>
-    unfold checkPvMarketAllowedLoop
-    split
-    · next hlt => exact absurd (UInt64.lt_iff_toNat_lt.mp hlt) (by omega)
-    · exact PureM.fail _
-  | succ _ ih =>
-    unfold checkPvMarketAllowedLoop
-    split
-    · next hlt =>
-      refine PureM.bind (PureM.loadU64 vData (PvOff.allowedMarkets + i * 8)) fun v =>
-        PureM.cond (v == mid) (fun _ => PureM.pure _) fun _ => ih (i + 1) count ?_
-      rw [LoopAuto.idx_succ_toNat hlt]
-      have := UInt64.lt_iff_toNat_lt.mp hlt
-      omega
-    · exact PureM.fail _
+  induction i using checkPvMarketAllowedLoop.induct count with
+  | case1 i hi ih =>
+    rw [checkPvMarketAllowedLoop, dite_eq_left hi]
+    letI : SvmPeel.PureOp (checkPvMarketAllowedLoop vData mid (i + 1) count) := ⟨ih⟩
+    exact SvmPeel.PureOp.pureM
+  | case2 i hi =>
+    rw [checkPvMarketAllowedLoop, dite_eq_right hi]
+    exact SvmPeel.PureOp.pureM
 
 theorem pure_pvLegRawByMid (pData mid idx : UInt64) : PureM (pvLegRawByMid pData mid idx) := by
-  induction hfuel : (MAX_LEGS.toNat - idx.toNat) generalizing idx with
-  | zero =>
-    unfold pvLegRawByMid
-    split
-    · next hlt => exact absurd (UInt64.lt_iff_toNat_lt.mp hlt) (by omega)
-    · exact PureM.pure _
-  | succ _ ih =>
-    unfold pvLegRawByMid
-    split
-    · next hlt =>
-      refine PureM.bind (PureM.loadU8 _ _) fun a => PureM.bind (PureM.loadU64 _ _) fun m =>
-        PureM.cond (a != 0 && m == mid) (fun _ => PureM.loadU64 _ _) fun _ => ih (idx + 1) ?_
-      rw [LoopAuto.idx_succ_toNat hlt]
-      have := UInt64.lt_iff_toNat_lt.mp hlt
-      omega
-    · exact PureM.pure _
+  induction idx using pvLegRawByMid.induct pData with
+  | case1 idx hi ih =>
+    rw [pvLegRawByMid, dite_eq_left hi]
+    letI : SvmPeel.PureOp (pvLegRawByMid pData mid (idx + 1)) := ⟨ih⟩
+    exact SvmPeel.PureOp.pureM
+  | case2 idx hi =>
+    rw [pvLegRawByMid, dite_eq_right hi]
+    exact SvmPeel.PureOp.pureM
 
 theorem compiled_pvCheckTakeoverFee_spec {feeTok : AccountView} {victimData : Ptr}
     {mid gap preFee preRaw postFee : UInt64} {sCpi sChk : SvmState}
@@ -609,13 +537,16 @@ theorem compiled_amm_requestExit_locks_cooldown {input : Ptr} {s s' : SvmState}
         (s'.readU64 (AccountView.dataPtr ctx + AmmOff.exitUnlockSlot)).toNat =
           s.slot.toNat + (s.readU64 (AccountView.dataPtr ctx + AmmOff.cooldownSlots)).toNat) := by
   unfold handleRequestAmmExit at h
+  rw [show LeanSVM.checkedAdd64 = (fun a b => SharePoolMath.cooldownUnlockSlot64 a b) from rfl] at h
   svm_symexec h using [checkAmmExitAuth]
-  refine ⟨ctx, lpPfl, lpOwner, _, progId, hparse, hreq_8, hreq_9, hreq_10, hreq_11, fun hv => ?_⟩
-  have h2 : s'.readU64 (AccountView.dataPtr ctx + AmmOff.exitUnlockSlot) =
-      s.slot + s₁.readU64 (AccountView.dataPtr ctx + AmmOff.cooldownSlots) := by svm_frame_close
-  have h3 : s₁.readU64 (AccountView.dataPtr ctx + AmmOff.cooldownSlots) =
-      s.readU64 (AccountView.dataPtr ctx + AmmOff.cooldownSlots) := by svm_frame_close
-  exact ⟨by svm_frame_close, by rw [h2, h3, UInt64.toNat_add, Nat.mod_eq_of_lt (by simpa [h3] using hadd)]⟩
+  obtain ⟨unlock, post, add, tail⟩ := step_bind h
+  obtain ⟨_, _, exactSlot, rfl⟩ := (SharePoolMath.cooldownUnlockSlot64_ok_iff ..).mp add
+  svm_symexec tail
+  refine ⟨ctx, lpPfl, lpOwner, _, progId, hparse, hreq_8, hreq_9, hreq_10, hreq_11,
+    fun hv => ⟨by svm_frame_close, ?_⟩⟩
+  rw [show s'.readU64 (AccountView.dataPtr ctx + AmmOff.exitUnlockSlot) = unlock by svm_frame_close, exactSlot]
+  congr 2
+  svm_frame_close
 
 theorem compiled_amm_cancelExit_resets_start_slot {input : Ptr} {s s' : SvmState}
     (hSpLo : 40 < s.stackSp.toNat) (_hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -642,7 +573,7 @@ theorem compiled_amm_exitGate_fails_closed_after_unlock {d : Ptr} {curSlot : UIn
     s.readU64 (d + AmmOff.exitRequestSlot) ≠ 0 → curSlot < s.readU64 (d + AmmOff.exitUnlockSlot) := by
   unfold requireAmmExitOpen at h
   svm_symexec +split h
-  · exact fun _ => UInt64.lt_iff_toNat_lt.mpr (UInt64.lt_iff_toNat_lt.mp hreq)
+  · exact fun _ => hreq
   · exact fun hne => absurd (by simpa using hc) hne
 
 theorem compiled_amm_persistInvLegacy_tracks_inventory_when_decay_zero {sPtr : Ptr}
@@ -669,25 +600,10 @@ theorem vault_bounty_not_claimable :
       s.readU64 (rData + PvRecOff.withdrawUnlockSlot) ≤ curSlot ∧ payout ≤ livePayout ∧
       payout.toNat ≤ burnSh.toNat * (s.readU64 (rData + PvRecOff.exitCapPayout)).toNat /
         (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat) ∧
-    (∀ (input : Ptr) (s s' : SvmState), handleInitVault input s = .ok () s' →
-      ∃ (vault payer dex vaultPfl vaultAuthPda vaultFeeTok percProg allowedMatcherProg : AccountView)
-        (ix : LeanSVM.ByteSlice) (progId : Ptr),
-        Input.parseStrict8 input PErr.aliasedAccounts s =
-          .ok (vault, payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId) s ∧
-        s.readU64 (vaultFeeTok + ABI.accDataLenOffset) = 165 ∧ s.readU64 (AccountView.dataPtr vaultFeeTok + 64) = 0 ∧
-        readPubkey s (AccountView.dataPtr vaultFeeTok + 32) = readPubkey s (AccountView.keyPtr vaultAuthPda) ∧
-        s.readU32 (AccountView.dataPtr vaultFeeTok + 72) = 0 ∧ s.readU32 (AccountView.dataPtr vaultFeeTok + 128) = 0) ∧
-    (∀ (input : Ptr) (s s' : SvmState), handleSetVaultMatcher input s = .ok () s' →
-      ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice)
-        (progId payer vaultPfl vaultAuthPda percProg mc : Ptr),
-        Input.parseIxOnly input s = .ok (n, vault, ix, progId) s ∧ vault.nextCursor s = .ok payer s ∧
-        AccountView.nextCursor payer s = .ok vaultPfl s ∧ AccountView.nextCursor vaultPfl s = .ok vaultAuthPda s ∧
-        AccountView.nextCursor vaultAuthPda s = .ok percProg s ∧ AccountView.nextCursor percProg s = .ok mc s ∧
-        s.readU8 (vault + ABI.accIsSignerOffset) ≠ 0 ∧
-        readPubkey s (AccountView.keyPtr vaultPfl) = readPubkey s (vault.dataPtr + PvOff.vaultPortfolio) ∧
-        readPubkey s (AccountView.ownerPtr mc) = readPubkey s (vault.dataPtr + PvOff.allowedMatcherProg) ∧
-        readPubkey s (AccountView.dataPtr mc + OracleAmmMatcher.AmmOff.lpPfl) =
-          readPubkey s (vault.dataPtr + PvOff.vaultPortfolio)) ∧
+    (type_of% (fun (input : Ptr) (s s' : SvmState) =>
+      show handleInitVault input s = .ok () s' → _ from compiled_pv_initVault_forbids_feeTok_delegate_and_close_auth)) ∧
+    (type_of% (fun (input : Ptr) (s s' : SvmState) =>
+      show handleSetVaultMatcher input s = .ok () s' → _ from compiled_pv_setVaultMatcher_pins_lpPfl)) ∧
     (∀ (input : Ptr) (s s' : SvmState), handleVaultTakeoverLiquidate input s = .ok () s' →
       PvTakeoverFeeConcl input s) ∧
     (∀ (d : Ptr) (curSlot : UInt64) (s s' : SvmState), requireAmmExitOpen d curSlot s = .ok () s' →
@@ -700,25 +616,5 @@ theorem vault_bounty_not_claimable :
     fun _ _ _ h => compiled_pv_setVaultMatcher_pins_lpPfl h,
     fun _ _ _ h => compiled_pv_takeover_realized_fee_covers_spot_gap h,
     fun _ _ _ _ h => compiled_amm_exitGate_fails_closed_after_unlock h⟩
-
-#print axioms compiled_pv_accrue_freezes_queued_shares
-#print axioms compiled_pv_cancelWithdraw_resets_start_slot
-#print axioms compiled_pv_requestWithdraw_locks_timer_and_cap
-#print axioms compiled_pv_applyDeposit_effects
-#print axioms compiled_pv_deposit_updates_minShares_and_startSlot
-#print axioms compiled_pv_exitCap_gate_and_cap
-#print axioms compiled_pv_applyWithdraw_shrinks_minShares
-#print axioms compiled_pv_queuedPayout_effects
-#print axioms compiled_pv_withdraw_caps_reward_at_request
-#print axioms compiled_amm_reward_counters_spoof_proof_and_capped
-#print axioms compiled_amm_requestExit_locks_cooldown
-#print axioms compiled_amm_cancelExit_resets_start_slot
-#print axioms compiled_pvCheckTakeoverFee_spec
-#print axioms compiled_pv_takeover_realized_fee_covers_spot_gap
-#print axioms compiled_pv_setVaultMatcher_pins_lpPfl
-#print axioms compiled_pv_initVault_forbids_feeTok_delegate_and_close_auth
-#print axioms compiled_amm_exitGate_fails_closed_after_unlock
-#print axioms compiled_amm_persistInvLegacy_tracks_inventory_when_decay_zero
-#print axioms vault_bounty_not_claimable
 
 end Percolator.Verify.TypedVaultAmmRewards

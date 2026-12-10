@@ -14,8 +14,7 @@ namespace Percolator.Verify.TypedCompanionStrengthened
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec
 open LeanSVM.CPI LeanSVM.Math Percolator
 
-private theorem minWord (a b : UInt64) : (if a < b then a else b).toNat = min a.toNat b.toNat := by
-  split <;> simp_all [UInt64.lt_iff_toNat_lt, Nat.min_def] <;> omega
+open TypedOracleAmmSpecs (minWord)
 
 section Limit
 open LimitMatcher
@@ -58,27 +57,19 @@ private theorem readFrame {α : Type} {R : UInt64 → Prop} {m : SolanaM α} [Sv
     WritesWithin R m :=
   WritesWithin.of_pureM_any _ (SvmPeel.PureOp.pureM (m := m))
 
-/-- Peel reads, guards and branches of an order-book write sequence into `OrderBytes` frames. -/
-local macro "orderFrame " hd:term:max ext:tactic : tactic => `(tactic| (
-  repeat' first
-    | ($ext:tactic)
-    | with_reducible exact WritesWithin.pure _ _
-    | (with_reducible apply WritesWithin.ite) <;> intro _
-    | (with_reducible apply guardFrame) <;> intro _
-    | with_reducible apply WritesWithin.seqRight (orderByte $hd ?_ ?_ _)
-    | with_reducible apply WritesWithin.seqRight (orderWord $hd ?_ ?_ _)
-    | with_reducible apply orderByte $hd ?_ ?_ _
-    | with_reducible apply orderWord $hd ?_ ?_ _
-    | (with_reducible apply WritesWithin.bind readFrame) <;> intro _
-  all_goals first | decide | assumption | simp_all))
-
 private theorem clearSlotFrame {d j : Ptr} (hd : d.toNat + 896 ≤ 2 ^ 64)
     (hj : j < MAX_ORDERS) : WritesWithin (OrderBytes d) (clearOrderSlot d j) := by
   have o := orderIn hd hj (off := 0) (w := 80) (by decide) (by decide)
   have zero : WritesWithin (OrderBytes d) (zeroWords (orderPtrAt d j) 0 10) :=
     (WritesWithin.zeroWords _ 0 10 o.1 (by decide)).weaken o.2
-  unfold clearOrderSlot
-  orderFrame hd (first | with_reducible exact zero | with_reducible apply WritesWithin.seqRight _ zero)
+  intro s _ t h
+  unfold clearOrderSlot at h
+  svm_symexec +split h
+  all_goals first
+    | exact zero _ () _ hzero
+    | apply memEqOutside_trans (zero _ () _ hzero)
+      apply orderByte (off := OrdOff.ocoLink) hd hc_1.1 (by decide) OCO_NONE s ()
+      exact (storeU8_ok_iff ..).mpr hs₁
 
 private theorem clearAllFrame {d : Ptr} (hd : d.toNat + 896 ≤ 2 ^ 64) (i : UInt64) :
     WritesWithin (OrderBytes d) (clearAllOrdersLoop d i) := by
@@ -124,7 +115,19 @@ theorem limitMatcher_place_and_cancel_require_owner_signer
   · refine (?_ : WritesWithin (OrderBytes ctx.dataPtr) _) s () t h
     clear h
     dsimp only
-    orderFrame hd (with_reducible apply WritesWithin.seqRight (clearSlotFrame hd ?_))
+    repeat' first
+      | with_reducible apply WritesWithin.seqRight (clearSlotFrame hd ?_)
+      | with_reducible exact WritesWithin.pure _ _
+      | (with_reducible apply WritesWithin.ite) <;> intro _
+      | with_reducible apply guardFrame
+        intro _
+      | with_reducible apply WritesWithin.seqRight (orderByte hd ?_ ?_ _)
+      | with_reducible apply WritesWithin.seqRight (orderWord hd ?_ ?_ _)
+      | with_reducible apply orderByte hd ?_ ?_ _
+      | with_reducible apply orderWord hd ?_ ?_ _
+      | with_reducible apply WritesWithin.bind readFrame
+        intro _
+    all_goals first | decide | assumption | simp_all
   · exact clearSlotFrame hd hreq_7 s () t h
   · exact clearAllFrame hd 0 s () t h
 
@@ -191,22 +194,8 @@ private theorem fillCommit {d o q j now : UInt64} {s t : SvmState}
 
 private theorem subMin (r f : UInt64) :
     (r - (if f < r then f else r)).toNat = r.toNat - min f.toNat r.toNat := by
-  split <;> simp_all [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le, UInt64.le_of_lt] <;> omega
-
-set_option hygiene false in
-/-- Close one `ocoCommit` branch whose sibling block starts at state `st` (initial state `u`). -/
-local macro "ocoAt " st:ident : tactic => `(tactic| first
-  | exact absurd ⟨fun e => ha ((Eq.symm (by svm_frame_close)).trans e), (by svm_frame_close : _ = _).trans hm⟩ hc_2
-  | have eR : ($st).readU64 (ps + OrdOff.remainingQty) = u.readU64 (ps + OrdOff.remainingQty) := by
-      svm_frame_close
-    simp only [eR] at *
-    generalize u.readU64 (ps + OrdOff.remainingQty) = r at *
-    refine ⟨by svm_frame_close, ?_, fun hr => ?_⟩
-    · rw [show t.readU64 (ps + OrdOff.remainingQty) = r - (if fill < r then fill else r) by svm_frame_close,
-        subMin]
-    · have z : r - (if fill < r then fill else r) = 0 := by
-        rw [ite_eq_right (UInt64.not_lt.mpr hr), UInt64.sub_self]
-      first | exact absurd z hc_3 | exact ⟨(by svm_frame_close : _ = _).trans z, by svm_frame_close⟩)
+  split <;> simp_all [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le, UInt64.le_of_lt]
+  all_goals omega
 
 /-- A successful fill reaches the actual OCO commit with a positive fill. An active,
     same-market sibling identified by the captured link loses the minimum of its
@@ -245,32 +234,26 @@ theorem limitMatcher_oco_sync_reduces_sibling {d o q j now : UInt64} {s t : SvmS
     clear aJ aS nJ nS hne
     generalize orderPtrAt d j = pj at *
     generalize orderPtrAt d sib = ps at *
-    first | ocoAt u₄ | ocoAt u₃ | ocoAt u₂ | ocoAt u₁
+    first
+      | exact absurd ⟨fun e => ha ((Eq.symm (by svm_frame_close)).trans e), (by svm_frame_close : _ = _).trans hm⟩ hc_2
+      | let witness {st : SvmState} (_ : st.readU8 (ps + OrdOff.active) ≠ 0) := st
+        have eR : (witness hc_2.1).readU64 (ps + OrdOff.remainingQty) = u.readU64 (ps + OrdOff.remainingQty) := by
+          dsimp only [witness]
+          svm_frame_close
+        dsimp only [witness] at eR
+        simp only [eR] at *
+        generalize u.readU64 (ps + OrdOff.remainingQty) = r at *
+        refine ⟨by svm_frame_close, ?_, fun hr => ?_⟩
+        · rw [show t.readU64 (ps + OrdOff.remainingQty) = r - (if fill < r then fill else r) by svm_frame_close,
+            subMin]
+        · have z : r - (if fill < r then fill else r) = 0 := by
+            rw [ite_eq_right (UInt64.not_lt.mpr hr), UInt64.sub_self]
+          first | exact absurd z hc_3 | exact ⟨(by svm_frame_close : _ = _).trans z, by svm_frame_close⟩
 
 end Limit
 
-private theorem iteBind {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
-    ((if c then a else b) >>= f) = (if c then a >>= f else b >>= f) := by
-  split <;> rfl
-
 section Ewma
 open EwmaOracle OracleAdapter
-
-/-- The two divisions and two clamps used in the after-hours crank. -/
-def ewmaAfterHoursPrice (mark last now move maxStep premium decay horizon : UInt64) :
-    SolanaM UInt64 := do
-  let up := premium > PREM_ZERO
-  let mag := if up then premium - PREM_ZERO else PREM_ZERO - premium
-  let capped := if mag < move * 100 then mag else move * 100
-  let elapsed := if now > last then now - last else 0
-  let dt := if elapsed < decay then elapsed else decay
-  let step ← mulDiv64 mark capped POS_SCALE
-  let raw ← mulDiv64 step dt horizon
-  let nudge := if raw < maxStep then raw else maxStep
-  if up then
-    return if mark + nudge ≤ MAX_PRICE then mark + nudge else MAX_PRICE
-  else
-    return if mark > nudge + BPS_DEN then mark - nudge else BPS_DEN
 
 theorem ewmaAfterHoursPrice_exact {mark last now move maxStep premium decay horizon price : UInt64}
     {s t : SvmState} (room : 16 ≤ s.stackSp.toNat)
@@ -315,11 +298,9 @@ theorem ewmaOracle_updateOracle_cpi_builder
   iterate 6 obtain ⟨_, _, _, h⟩ := step_bind h
   obtain ⟨_, afterInstruction, hIx, h⟩ := step_bind h
   obtain ⟨signers, ready, hSeeds, h⟩ := step_bind h
-  obtain ⟨rc, post, hInvoke, h⟩ := step_bind h
-  obtain ⟨hr, rfl⟩ := (require_ok_iff ..).mp h
-  obtain rfl := beq_iff_eq.mp hr
+  have call := CpiInvokeAuto.signedCall_of_checked h
   exact ⟨buf, allocated, afterOpcode, afterPrice, _, afterInstruction, signers, ready,
-    hAlloc, hOp, hPrice, hIx, hSeeds, hInvoke, (sysInvokeSignedC_cpiTrace_spec _ _ _ _ _ _ _ _ hInvoke).1 rfl⟩
+    hAlloc, hOp, hPrice, hIx, hSeeds, call.run, call.trace⟩
 
 def CrankReturn (cfg mkt pda prog : AccountView) (next curSlot : UInt64)
     (bump : UInt8) (t : SvmState) : Prop :=
@@ -412,7 +393,7 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     obtain ⟨⟨rawP, rawC⟩, feedState, hf, h⟩ := step_bind h
     dsimp only at h
     obtain ⟨hDead, h⟩ := step_require h
-    rw [← bind_assoc, ← iteBind] at h
+    rw [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
     obtain ⟨confOk, ready, hConf, h⟩ := step_bind h
     suffices ∃ next, CrankReturn cfg mkt ewoPda percProg next now
         (boundState.readU8 (cfg.dataPtr + EwoOff.pdaBump)) t ∧ LiveCrankPrice cfg.dataPtr (AccountView.dataPtr mkt)
@@ -438,7 +419,7 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     svm_symexec h 2
     obtain ⟨first, intermediate, hFirst, h⟩ := step_bind h
     obtain ⟨raw, after, hRaw, h⟩ := step_bind h
-    rw [← iteBind] at h
+    rw [← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
     obtain ⟨next, nextState, hNext, h⟩ := step_bind h
     refine ⟨next, finish (step_require h).2, nextState, ?_⟩
     unfold ewmaAfterHoursPrice
@@ -554,8 +535,8 @@ private theorem initTail {d age conf horizon expiry lo hi sa sc mark now decay :
   have := safe _ _ hk
   clear safe hF₈ hF₉ hF₁₀ hF₁₁ hF₁₂ hF₁₃ hframe h
   simp only [keySources, List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only <;>
-    exact (wk _ (by decide)).trans (Eq.trans (by svm_frame_close) (by svm_frame_close))
+  rcases hk with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only
+  all_goals exact (wk _ (by decide)).trans (Eq.trans (by svm_frame_close) (by svm_frame_close))
 
 /-- Initialization checks the exact EV budget against the Core market configuration,
     caches the decay from fundingCfg, and writes the instruction horizon and expiry.
@@ -615,7 +596,8 @@ private theorem minGt (a b : UInt64) : (if a > b then b else a).toNat = min a.to
   (minWord b a).trans (Nat.min_comm _ _)
 
 private theorem subOrOne (m d : UInt64) : (if m > d then m - d else 1).toNat = max 1 (m.toNat - d.toNat) := by
-  split <;> simp_all [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le, UInt64.le_of_lt] <;> omega
+  split <;> simp_all [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le, UInt64.le_of_lt]
+  all_goals omega
 
 section Matcher
 open Matcher
@@ -770,15 +752,6 @@ private theorem scanFits {ix k maxFill : UInt64} {outB outA : Notional} {s : Svm
   change _ ≤ 0 + (k.toNat - 0) * _ ∧ _ ≤ 0 + (k.toNat - 0) * _ at hs
   omega
 
-private theorem notionalLe (a b : Notional) :
-    a.le b = true ↔ matcherNotional a ≤ matcherNotional b := by
-  unfold Notional.le matcherNotional
-  simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
-    UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj]
-  have := a.lo.toNat_lt
-  have := b.lo.toNat_lt
-  omega
-
 private theorem notionalZero (a : Notional) :
     (a.hi ||| a.lo) == 0 ↔ matcherNotional a = 0 := by
   simp only [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_or, show (0 : UInt64).toNat = 0 from rfl,
@@ -821,11 +794,12 @@ private theorem batchSpreadExact (half : UInt64) (buy sell : Notional) (side : B
   · rw [ite_eq_right hzero]
     simp only [Bool.or_eq_true, notionalZero, not_or] at hzero
     by_cases hc : buy.le sell = true
-    · have hle := (notionalLe ..).mp hc
+    · have hle : matcherNotional buy ≤ matcherNotional sell := (TypedCompanionFixes.notional_compare ..).mp hc
       have P := spreadSides hh (Nat.pos_of_ne_zero hzero.1) hle hs
       rw [ite_eq_left hc, Nat.min_eq_left hle]
       cases side <;> first | exact P.1 | exact P.2
-    · have hle := Nat.le_of_lt (Nat.lt_of_not_ge (fun h => hc ((notionalLe ..).mpr h)))
+    · have hle : matcherNotional sell ≤ matcherNotional buy :=
+        Nat.le_of_lt (Nat.lt_of_not_ge (fun h => hc ((TypedCompanionFixes.notional_compare ..).mpr h)))
       have P := spreadSides hh (Nat.pos_of_ne_zero hzero.2) hle hb
       rw [ite_eq_right hc, Nat.min_eq_right hle]
       cases side <;> first | exact P.1 | exact P.2
@@ -899,45 +873,6 @@ theorem matcher_match_binds_allowed_and_notional_spread
 
 end Matcher
 
-private abbrev Reaches {α β : Type} (f : α → SolanaM β) (b : β) (t : SvmState) : Prop :=
-  ∃ a s, f a s = .ok b t
-
-private theorem reachBind {α β γ : Type} {m : SolanaM α} {f : α → SolanaM β} {g : γ → SolanaM β}
-    {b : β} {s t : SvmState} (next : ∀ a u, f a u = .ok b t → Reaches g b t)
-    (h : (m >>= f) s = .ok b t) : Reaches g b t :=
-  let ⟨a, u, _, h⟩ := step_bind h
-  next a u h
-
-private theorem reachStep {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {b : β} {s t : SvmState}
-    (h : (m >>= f) s = .ok b t) : Reaches f b t :=
-  reachBind (fun a u h => ⟨a, u, h⟩) h
-
-private theorem reachIf {α β : Type} {c : Prop} [Decidable c] {a b : SolanaM β} {f : α → SolanaM β}
-    {v : β} {s t : SvmState} (yes : a s = .ok v t → Reaches f v t) (no : b s = .ok v t → Reaches f v t)
-    (h : (if c then a else b) s = .ok v t) : Reaches f v t := by
-  split at h
-  · exact yes h
-  · exact no h
-
-private theorem reachThen {α β γ : Type} {f : α → SolanaM β} {g : γ → SolanaM β} {b : β} {t : SvmState}
-    (h : Reaches f b t) (next : ∀ a s, f a s = .ok b t → Reaches g b t) : Reaches g b t :=
-  let ⟨a, s, h⟩ := h
-  next a s h
-
-private theorem readIf {α β : Type} {c : Prop} [Decidable c] {a b : SolanaM α} {x y : α}
-    {f : α → SolanaM β} {s t : SvmState} {v : β} (ha : ∀ a' st, a s = .ok a' st → a' = x ∧ st = s)
-    (hb : ∀ b' st, b s = .ok b' st → b' = y ∧ st = s)
-    (h : (if c then a >>= f else b >>= f) s = .ok v t) : f (if c then x else y) s = .ok v t := by
-  by_cases hc : c
-  · rw [ite_eq_left hc] at h ⊢
-    obtain ⟨_, _, hr, ht⟩ := step_bind h
-    obtain ⟨rfl, rfl⟩ := ha _ _ hr
-    exact ht
-  · rw [ite_eq_right hc] at h ⊢
-    obtain ⟨_, _, hr, ht⟩ := step_bind h
-    obtain ⟨rfl, rfl⟩ := hb _ _ hr
-    exact ht
-
 section Amm
 open OracleAmmMatcher OracleAdapter TypedOracleAmmSpecs
 
@@ -955,60 +890,6 @@ private theorem ammAllow {d mid i count index : UInt64} {s : SvmState}
     rw [findAmmMarketSlotLoop, dite_eq_right hi] at h
     obtain ⟨rfl, -⟩ := (pure_ok_iff ..).mp h
     exact absurd (UInt64.lt_of_lt_of_le hbound countBound) (UInt64.lt_irrefl _)
-
-private theorem skipAmmVolume {c stale prior : Prop} [Decidable c] [Decidable stale] [Decidable prior]
-    {decay sample : SolanaM UInt64} {cap : UInt64 → UInt64} {combine : UInt64 → UInt64 → UInt64}
-    {f : UInt64 → SolanaM Unit} {s t : SvmState}
-    (h : (if c then
-      let next := fun dec =>
-        let finish := fun inst => pure (combine dec inst) >>= f
-        if prior then sample >>= (fun x => pure (cap x) >>= finish) else pure 0 >>= finish
-      if stale then pure 0 >>= next else decay >>= next
-      else pure 0 >>= f) s = .ok () t) : Reaches f () t :=
-  reachIf (fun h =>
-    reachThen (reachIf reachStep reachStep h) fun _ _ h =>
-      reachThen (reachIf (reachBind fun _ _ => reachStep) reachStep h) fun _ _ => reachStep)
-    reachStep h
-
-def AmmUtilization (post mark feed equity util count : UInt64) (capState : SvmState) : Prop :=
-  if util > 0 then
-    ∃ postNot maxNot midState endState,
-      mulDiv64Ceil post (if mark > feed then mark else feed) POS_SCALE capState = .ok postNot midState ∧
-      mulDiv64 equity util BPS_DEN midState = .ok maxNot endState ∧
-      postNot ≤ maxNot / count
-  else util = 0
-
-def AmmRiskCaps (d slot portfolio : Ptr) (feed : AccountView) (mid maxQty mark count : UInt64)
-    (mode takerLong ramp : UInt8) (s : SvmState) : Prop :=
-  ∃ invSlot equity beforeClock now ts beforeFeed afterFeed feedP feedC maxC afterConf,
-    findPflLegSlotLoop portfolio mid 0 s = .ok invSlot s ∧
-    checkedAdd64 (s.readU64 (portfolio + PflOff.capital))
-      (s.readU64 (portfolio + PflOff.totalLockedMm)) s = .ok equity beforeClock ∧
-    getClockSlotAndTs beforeClock = .ok (now, ts) beforeFeed ∧
-    parseOracleFeed feed (slot + AmmSlotOff.feedAccount) (slot + AmmSlotOff.feedOwner)
-      (slot + AmmSlotOff.feedId) (beforeFeed.readU8 (slot + AmmSlotOff.feedType))
-      ((beforeFeed.readU8 (slot + AmmSlotOff.flags) &&& 1) != 0) false
-      (beforeFeed.readU64 (slot + AmmSlotOff.maxFeedAge)) now ts beforeFeed =
-        .ok (feedP, feedC) afterFeed ∧
-    mulDiv64 feedP (beforeFeed.readU64 (slot + AmmSlotOff.maxConfBps)) BPS_DEN afterFeed =
-      .ok maxC afterConf ∧ feedC ≤ maxC ∧
-    let leg := portfolio + PflOff.headerSize + invSlot * PflOff.legStride
-    let side := if invSlot < MAX_LEGS then s.readU8 (leg + LegOff.side) else SIDE_FLAT
-    let inv := if invSlot < MAX_LEGS then s.readU64 (leg + LegOff.rawBasis) else 0
-    let buying := (mode != 1 && takerLong != 0) || (mode == 1 && takerLong == 0)
-    let reducing := (buying && side == SIDE_LONG && inv > 0) ||
-      (!buying && side == SIDE_SHORT && inv > 0)
-    let raw := if maxQty < afterConf.readU64 (slot + AmmSlotOff.maxFillQty) then maxQty
-      else afterConf.readU64 (slot + AmmSlotOff.maxFillQty)
-    if reducing then
-      (mode == 1 || (mode == 4 && (ramp &&& 2) == 0)) = true ∧
-      0 < min raw.toNat inv.toNat ∧
-      inv.toNat - min raw.toNat inv.toNat < inv.toNat
-    else
-      ∃ capState post,
-        capState.readU8 (d + AmmOff.paused) = 0 ∧
-        post.toNat = inv.toNat + raw.toNat ∧ post ≤ afterConf.readU64 (slot + AmmSlotOff.maxInvQty) ∧
-        AmmUtilization post mark feedP equity (capState.readU64 (d + AmmOff.maxUtilBps)) count capState
 
 /-- Oracle AMM admits one allowlisted market per quote. The increasing branch enforces
     pause, inventory and configured utilization limits. The reducing branch decreases
@@ -1040,64 +921,7 @@ theorem oracleAmm_match_enforces_paused_allowed_and_caps
   svm_symexec h
   refine ⟨ctx, feedAcc, lpPfl, ix, progId, index, hparse, hreq_5, hreq_8, ammAllow hreq_8 hi hreq_7.2,
     ?_, fun span => TypedCompanionSuite.oracleAmm_nonReducing_clamp_exact span hreq_6.2 h⟩
-  unfold oracleAmmQuoteBody at h
-  obtain ⟨invSlot, hSlot, h⟩ := (do_bind_pure_ok_iff (pure_findPflLegSlotLoop _ _ _) ..).mp h
-  have h := readIf (fun _ _ hr => do_readU8_ok hr) (fun _ _ hr => (pure_ok_iff ..).mp hr) h
-  have h := readIf (fun _ _ hr => do_readU64_ok hr) (fun _ _ hr => (pure_ok_iff ..).mp hr) h
-  svm_symexec h 2
-  obtain ⟨equity, beforeClock, hEq, h⟩ := step_bind h
-  obtain ⟨⟨now, ts⟩, beforeFeed, hClock, h⟩ := step_bind h
-  svm_symexec h 4
-  obtain ⟨⟨feedP, feedC⟩, afterFeed, hFeed, h⟩ := step_bind h
-  obtain ⟨maxC, afterConf, hMax, h⟩ := step_bind h
-  obtain ⟨hConf, h⟩ := step_require h
-  refine ⟨invSlot, equity, beforeClock, now, ts, beforeFeed, afterFeed, feedP, feedC, maxC, afterConf,
-    hSlot, hEq, hClock, hFeed, hMax, of_decide_eq_true hConf, ?_⟩
-  svm_symexec h 4
-  obtain ⟨_, _, h⟩ := reachIf reachStep reachStep h
-  iterate 4 (obtain ⟨_, _, _, h⟩ := step_bind h)
-  obtain ⟨_, _, h⟩ := reachIf
-    (reachBind fun _ _ => reachBind fun _ _ => reachBind fun _ _ => reachBind fun _ _ => reachStep)
-    (fun h => ⟨(), _, h⟩) h
-  iterate 5 (obtain ⟨_, _, _, h⟩ := step_bind h)
-  obtain ⟨_, _, h⟩ := skipAmmVolume
-    (cap := fun x => if x < BPS_DEN * VOL_SUB_SCALE then x else BPS_DEN * VOL_SUB_SCALE)
-    (combine := fun dec inst => if dec + inst < BPS_DEN * VOL_SUB_SCALE then dec + inst
-      else BPS_DEN * VOL_SUB_SCALE) h
-  obtain ⟨_, _, h⟩ := reachIf (fun h =>
-    reachThen (reachIf reachStep
-      (reachIf (reachBind fun _ _ => reachStep) (reachBind fun _ _ => reachStep)) h)
-      fun _ _ => reachIf (reachBind fun _ _ => reachIf reachStep reachStep) reachStep)
-    reachStep h
-  dsimp only at h ⊢
-  rcases (do_ite_ok_iff ..).mp h with ⟨red, h⟩ | ⟨red, h⟩
-  · rw [ite_eq_left red]
-    obtain ⟨hMode, h⟩ := step_require h
-    obtain ⟨hQty, h⟩ := step_require h
-    have hp := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hQty)
-    simp only [red, Bool.true_and, decide_eq_true_eq] at hp
-    rw [minWord, Nat.min_comm] at hp
-    exact ⟨hMode, hp, Nat.sub_lt (Nat.lt_of_lt_of_le hp (Nat.min_le_right ..)) hp⟩
-  · rw [ite_eq_right red]
-    obtain ⟨_, _, _, h⟩ := step_bind h
-    replace h := step_loadU8 h
-    obtain ⟨paused, h⟩ := step_require h
-    obtain ⟨post, capState, hPost, h⟩ := step_bind h
-    obtain ⟨hInv, h⟩ := step_require h
-    have he := (checkedAdd64_ok_iff ..).mp hPost
-    have hEq := he.2.2.1
-    simp only [Bool.eq_false_iff.mpr red, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hEq
-    refine ⟨_, post, beq_iff_eq.mp paused, hEq, of_decide_eq_true hInv, ?_⟩
-    unfold AmmUtilization
-    rw [he.2.2.2] at h
-    replace h := step_loadU64 h
-    split <;> rename_i on
-    · rw [ite_eq_left on] at h
-      obtain ⟨postNot, midState, hNot, h⟩ := step_bind h
-      obtain ⟨maxNot, endState, hTotal, h⟩ := step_bind h
-      obtain ⟨hUtil, h⟩ := step_require h
-      exact ⟨postNot, maxNot, midState, endState, hNot, hTotal, of_decide_eq_true hUtil⟩
-    · exact UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos (fun p => on (UInt64.lt_iff_toNat_lt.mpr p)))
+  exact (quoteBody_risk_and_header h).1
 
 end Amm
 

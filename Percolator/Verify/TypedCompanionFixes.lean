@@ -1,5 +1,5 @@
 import Percolator.Verify.TypedKernelSpecs
-import Percolator.Layout
+import Percolator.Verify.TypedVaultAmmRewards
 import LeanSVM.Verify
 import Percolator.Matcher
 import Percolator.OracleAdapter
@@ -54,7 +54,7 @@ private theorem mulHiNat (a b : UInt64) :
     (Core.Kernels.mulHi64 a b).toNat = a.toNat * b.toNat / 2 ^ 64 :=
   Core.Kernels.Specs.mulHi64_spec a b
 
-private theorem notional_compare (a b : Matcher.Notional) :
+theorem notional_compare (a b : Matcher.Notional) :
     a.le b = true ↔ notionalValue a ≤ notionalValue b := by
   unfold Matcher.Notional.le notionalValue
   simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq,
@@ -86,8 +86,10 @@ private theorem notional_add_product (a : Matcher.Notional) (qty mark : UInt64)
   have h2 := Nat.div_add_mod (qty.toNat * mark.toNat) (2 ^ 64)
   have hc : (if a.lo + qty * mark < a.lo then (1 : UInt64) else 0).toNat =
       (a.lo.toNat + qty.toNat * mark.toNat % 2 ^ 64) / 2 ^ 64 := by
-    split <;> rename_i h <;>
-      simp only [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_mul] at h ⊢ <;> simp <;> omega
+    split <;> rename_i h
+    all_goals simp only [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_mul] at h ⊢
+    all_goals simp
+    all_goals omega
   have hh : (a.hi + Core.Kernels.mulHi64 qty mark).toNat =
       a.hi.toNat + qty.toNat * mark.toNat / 2 ^ 64 := by
     rw [u64_add_toNat_noWrap, mulHiNat]
@@ -104,50 +106,34 @@ private theorem searchDiscount_correct
     (limitBound : limit.toNat ≤ 5000) (qBound : q ≤ limit.toNat)
     (accept : ∀ candidate : UInt64, candidate.toNat ≤ limit.toNat →
       ((side.scale candidate).le numerator = true ↔ candidate.toNat ≤ q)) :
-    ∀ (n : Nat) (discount bit : UInt64), bit.toNat = 2 ^ n → bit.toNat ≤ 4096 →
-      discount.toNat ≤ q → q < discount.toNat + 2 * bit.toNat →
-      (Matcher.searchDiscount side numerator limit discount bit).toNat = q := by
-  have step (discount bit : UInt64) (pos : 0 < bit.toNat) (bound : bit.toNat ≤ 4096)
-      (lower : discount.toNat ≤ q) (upper : q < discount.toNat + 2 * bit.toNat) :
-      ∃ next : UInt64, Matcher.searchDiscount side numerator limit discount bit =
-        Matcher.searchDiscount side numerator limit next (bit / 2) ∧
-        next.toNat ≤ q ∧ q < next.toNat + bit.toNat := by
-    have hBit : bit > 0 := UInt64.lt_iff_toNat_lt.mpr pos
-    have hNext : (discount + bit).toNat = discount.toNat + bit.toNat :=
-      u64_add_toNat_noWrap (by omega)
-    rw [Matcher.searchDiscount]
-    simp only [hBit, ↓reduceDIte]
-    by_cases fit : (discount + bit).toNat ≤ q
-    · have hLimit := Nat.le_trans fit qBound
-      refine ⟨_, ?_, by omega, by omega⟩
-      simp only [UInt64.le_iff_toNat_le, hLimit, decide_true, (accept _ hLimit).2 fit, Bool.true_and,
-        ↓reduceIte]
-    · refine ⟨discount, ?_, lower, by omega⟩
-      have reject : ¬ ((discount + bit) ≤ limit && (side.scale (discount + bit)).le numerator) = true := by
-        simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
-        exact fun ⟨hLimit, hAccept⟩ => fit ((accept _ hLimit).1 hAccept)
-      simp only [reject, Bool.false_eq_true, ↓reduceIte]
+    ∀ (n : Nat) (d bit : UInt64), bit.toNat = 2 ^ n / 2 → bit.toNat ≤ 4096 →
+      d.toNat ≤ q → q < d.toNat + 2 ^ n → (Matcher.searchDiscount side numerator limit d bit).toNat = q := by
   intro n
   induction n with
   | zero =>
-    intro discount bit bitValue bound lower upper
-    obtain ⟨next, hStep, hLower, hUpper⟩ := step discount bit (by omega) bound lower upper
-    have hHalf : ¬ bit / 2 > 0 := fun h => by
-      have := UInt64.lt_iff_toNat_lt.mp h
-      rw [UInt64.toNat_div] at this
-      change 0 < bit.toNat / 2 at this
-      omega
-    rw [hStep, Matcher.searchDiscount]
-    simp only [hHalf, ↓reduceDIte]
+    intro d bit hbit _ lo hi
+    have hz : bit = 0 := UInt64.toNat_inj.mp hbit
+    simp [hz, Matcher.searchDiscount, Nat.pow_zero] at hi ⊢
     omega
   | succ n ih =>
-    intro discount bit bitValue bound lower upper
-    obtain ⟨next, hStep, hLower, hUpper⟩ := step discount bit (by omega) bound lower upper
-    have halfValue : (bit / 2).toNat = 2 ^ n := by
-      rw [UInt64.toNat_div, bitValue, Nat.pow_succ, show (2 : UInt64).toNat = 2 by rfl,
-        Nat.mul_div_cancel _ (by decide)]
-    rw [hStep]
-    exact ih _ _ halfValue (by omega) hLower (by omega)
+    intro d bit hbit bound lo hi
+    rw [Nat.pow_succ, Nat.mul_div_cancel _ (by decide)] at hbit
+    have pos : bit > 0 := UInt64.lt_iff_toNat_lt.mpr (hbit ▸ Nat.two_pow_pos n)
+    have sum : (d + bit).toNat = d.toNat + bit.toNat := u64_add_toNat_noWrap (by omega)
+    have half : (bit / 2).toNat = 2 ^ n / 2 := by rw [UInt64.toNat_div, hbit, show (2 : UInt64).toNat = 2 by rfl]
+    have fits : (decide (d + bit ≤ limit) && (side.scale (d + bit)).le numerator) = true ↔ (d + bit).toNat ≤ q := by
+      simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
+      refine ⟨fun ⟨h, ok⟩ => (accept _ h).1 ok, fun ok => ?_⟩
+      have h := Nat.le_trans ok qBound
+      exact ⟨h, (accept _ h).2 ok⟩
+    rw [Nat.pow_succ] at hi
+    rw [Matcher.searchDiscount, dite_eq_left pos]
+    dsimp only
+    split <;> rename_i choice
+    · have accepted := fits.mp choice
+      exact ih _ _ half (by omega) accepted (by omega)
+    · have rejected : ¬ (d + bit).toNat ≤ q := fun ok => choice (fits.mpr ok)
+      exact ih _ _ half (by omega) lo (by omega)
 
 /-- The executable bps search computes the same floor as the natural-number
     specification. The operands here are the original two-word notionals. -/
@@ -178,31 +164,29 @@ theorem matcher_searchDiscount_exact (side matched : Matcher.Notional) (halfSp :
       rw [← hHalf, Nat.le_div_iff_mul_le sidePositive, Nat.mul_comm (notionalValue side)]
     · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.le_trans bounded hHalfBound)) wideBound
   exact searchDiscount_correct side (matched.scale half) half q hHalfBound hQ hAccept
-    12 0 4096 rfl (by decide) (Nat.zero_le q) (Nat.lt_of_le_of_lt (Nat.le_trans hQ hHalfBound) (by decide))
+    13 0 4096 rfl (by decide) (Nat.zero_le q) (Nat.lt_of_le_of_lt (Nat.le_trans hQ hHalfBound) (by decide))
 
 /-! ### Hybrid carry gate -/
 
 theorem basePublicationId_pure (feed : AccountView) (feedType : UInt8) :
     PureM (basePublicationId feed feedType) := by
   unfold basePublicationId
-  repeat first
-    | apply PureM.ite <;> intro _
-    | apply PureM.loadU64
-    | apply PureM.bind (PureM.loadU32 _ _) <;> intro _
-    | apply PureM.pure
+  exact SvmPeel.PureOp.pureM
 
 theorem prepareHybridBase_pure (adp mkt feed percProg : AccountView) (adpLen curSlot : UInt64)
     (feedType : UInt8) (baseValid : Bool) :
     PureM (prepareHybridBase adp mkt feed percProg adpLen curSlot feedType baseValid) := by
   unfold prepareHybridBase requireHybridFallback
-  repeat first
+  repeat' first
     | apply PureM.ite <;> intro _
-    | apply PureM.bind (PureM.require _ _) <;> intro _
-    | apply PureM.bind (PureM.loadU64 _ _) <;> intro _
-    | apply PureM.bind (PureM.pubkeyEq _ _) <;> intro _
-    | apply PureM.bind (PureM.dataLen _) <;> intro _
-    | apply PureM.bind (basePublicationId_pure _ _) <;> intro _
     | apply PureM.pure
+    | first
+        | apply PureM.bind (basePublicationId_pure _ _)
+        | apply PureM.bind (PureM.require _ _)
+        | apply PureM.bind (PureM.loadU64 _ _)
+        | apply PureM.bind (PureM.pubkeyEq _ _)
+        | apply PureM.bind (PureM.dataLen _)
+      intro _
 
 /-- The executed fallback guard rejects an expired carry before any continuation
     can run, regardless of the continuation's CPI handler or its writes. -/
@@ -243,8 +227,8 @@ theorem oracleAdapter_hybrid_ah_horizon_bounded {α : Type}
   unfold prepareHybridBase
   rcases noNewBase with rfl | ⟨id, hRead, hId, hOld⟩ <;>
     by_cases hZ : s.readU64 (AccountView.dataPtr adp + AdpOff.lastBaseId) = 0 <;>
-    (try cases baseValid) <;>
-    simp_all [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.fail, SolanaM.pure, loadU64, rawLoadU64,
+    (try cases baseValid)
+  all_goals simp_all [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.fail, SolanaM.pure, loadU64, rawLoadU64,
       gt_iff_lt, ← UInt64.not_le]
 
 /-- Carries and quote-only changes yield the zero sentinel. The post-CPI commit
@@ -260,50 +244,12 @@ theorem commitBasePublication_preserves_config
     (fits : aData.toNat + AdpOff.hybridSize.toNat < 2 ^ 64)
     (config : off.toNat < AdpOff.size.toNat) :
     s'.mem (aData + off) = s.mem (aData + off) := by
-  by_cases hId : newId = 0
-  · subst newId
-    rw [oracleAdapter_carry_preserves_base_clock] at committed
-    cases committed
-    rfl
-  · unfold commitBasePublication at committed
-    simp only [bne_iff_ne, ite_eq_left hId] at committed
-    obtain ⟨u, mid, hSlot, hIdWrite⟩ := (do_bind_ok_iff ..).mp committed
-    cases u
-    have hMid := (storeU64_ok_iff ..).mp hSlot
-    have hEnd := (storeU64_ok_iff ..).mp hIdWrite
-    obtain ⟨hLegacy, hHybrid, hSlotOff, hIdOff⟩ : AdpOff.size.toNat = 312 ∧
-        AdpOff.hybridSize.toNat = 328 ∧ AdpOff.lastValidBaseSlot.toNat = 312 ∧
-        AdpOff.lastBaseId.toNat = 320 := ⟨rfl, rfl, rfl, rfl⟩
-    have hOff := u64_add_toNat_noWrap (a := aData) (b := off) (by omega)
-    have hSlotAddr := u64_add_toNat_noWrap (a := aData) (b := AdpOff.lastValidBaseSlot) (by omega)
-    have hIdAddr := u64_add_toNat_noWrap (a := aData) (b := AdpOff.lastBaseId) (by omega)
-    rw [hEnd, hMid, mem_writeU64_outside_span _ _ _ _ (by omega),
-      mem_writeU64_outside_span _ _ _ _ (by omega)]
-    all_goals
-      unfold inSpan
-      omega
+  have _ := fits
+  unfold commitBasePublication at committed
+  svm_symexec +split committed
+  all_goals svm_frame_close
 
 /-! ### Fresh vault receipt authorization -/
-
-private theorem vaultNonDup_pure (acc : AccountView) :
-    PureM (PercolatorVault.requireNonDup acc) :=
-  PureM.bind (PureM.rawLoadU8 _) fun _ => PureM.require _ _
-
-private theorem vaultAccountCheck_pure (vault : AccountView) (progId : Ptr) :
-    PureM (PercolatorVault.checkPvVault vault progId) := by
-  unfold PercolatorVault.checkPvVault
-  repeat first
-    | refine PureM.bind (PureM.pubkeyEq _ _) fun _ => ?_
-    | refine PureM.seqRight (PureM.require _ _) ?_
-    | refine PureM.bind (PureM.dataLen _) fun _ => ?_
-    | refine PureM.bind (PureM.loadU32 _ _) fun _ => ?_
-  exact PureM.require _ _
-
-private theorem vaultTokenProgramCheck_pure (tokProg : AccountView) :
-    PureM (PercolatorVault.checkSplTokenProg tokProg) := by
-  unfold PercolatorVault.checkSplTokenProg
-  repeat refine PureM.bind (PureM.loadU64 _ _) fun _ => ?_
-  exact PureM.require _ _
 
 /-- Successful fresh initialization of the actual deposit handler implies that
     its second account signed in the incoming state. Both account identity and
@@ -316,33 +262,12 @@ theorem percolatorVault_fresh_receipt_requires_signer
     (fresh : s.readU32 (AccountView.dataPtr receipt + PercolatorVault.PvRecOff.magic) = 0)
     (success : PercolatorVault.handleDepositVault input s = .ok () s') :
     AccountView.isSigner receipt s = .ok true s := by
-  unfold PercolatorVault.handleDepositVault at success
-  obtain ⟨⟨n', vault', ix', progId'⟩, hParse, run⟩ :=
-    (do_bind_pure_ok_iff (PureM.parseIxOnly input) ..).mp success
-  rw [parsed] at hParse
-  cases hParse
-  obtain ⟨_, run⟩ := (do_require_bind_ok ..).mp run
-  obtain ⟨receipt', hCursor, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  rw [cursor] at hCursor
-  cases hCursor
-  obtain ⟨depositor, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  iterate 7 obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  repeat first
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (vaultNonDup_pure _) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.isSigner depositor) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.isWritable _) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (vaultAccountCheck_pure _ _) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.pubkeyEq _ _) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (vaultTokenProgramCheck_pure _) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.loadU64 _ _) ..).mp run
-    | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.dataLen _) ..).mp run
-    | obtain ⟨_, run⟩ := (do_require_bind_ok ..).mp run
-  obtain ⟨rMagic, hRead, run⟩ := (do_bind_pure_ok_iff (PureM.loadU32 _ _) ..).mp run
-  have hZero : rMagic = 0 := (do_readU32_ok hRead).1.trans fresh
-  simp only [hZero, beq_self_eq_true, ↓reduceIte] at run
-  obtain ⟨signer, hSigner, run⟩ := (do_bind_pure_ok_iff (PureM.isSigner _) ..).mp run
-  have hTrue := ((do_require_bind_ok ..).mp run).1
-  rwa [hTrue] at hSigner
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, hp, hr, _, _, init, _⟩ :=
+    TypedVaultAmmRewards.compiled_pv_deposit_updates_minShares_and_startSlot success
+  cases hp.symm.trans parsed
+  cases hr.symm.trans cursor
+  obtain ⟨signed, hs, run⟩ := SvmPeel.bind_pureM_ok (init fresh)
+  simpa only [(SvmPeel.bind_require_ok run).1] using hs
 
 /-! ### Grok F3/F6/F7/F8 companion guards -/
 
@@ -403,7 +328,9 @@ theorem rewardModule_startEpoch_excess_rollover_conserved (s : SvmState)
   have hsp1' : 8 ≤ s1.stackSp.toNat := by
     rcases hsp1 with h | h <;> rw [h]
     · omega
-    · rw [UInt64.toNat_sub_of_le] <;> simp [UInt64.le_iff_toNat_le] <;> omega
+    · rw [UInt64.toNat_sub_of_le]
+      all_goals simp [UInt64.le_iff_toNat_le]
+      all_goals omega
   rw [hc]
   obtain ⟨v0, s0, hv0, hv0v, hsp0, -⟩ := LeanSVM.Math.mulDiv64Ceil_succeeds maxPot
     1_000_000_000_000 POS_SCALE s1 (by decide) (by decide) hsp1'
@@ -451,27 +378,15 @@ private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
     (h : getClockSlotAndTs s = .ok (slot, ts) s') :
     slot = s.slot ∧ ts = s.unixTimestamp := by
   unfold getClockSlotAndTs at h
-  obtain ⟨buf, sAlloc, hAlloc, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨_, rfl⟩ := (stackAlloc_ok_iff _ _ _ _).mp hAlloc
-  obtain ⟨rc, sClock, hClock, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨hRc, h⟩ := bind_require_ok h
-  obtain rfl : rc = 0 := beq_iff_eq.mp hRc
-  have hBuf : buf ≠ 0 := fun hNull => by
-    rw [hNull, (sysGetClock_spec 0 _).1 rfl] at hClock
-    cases hClock
-  have hValid : buf.toNat < ACC_MEM_LO.toNat ∧ buf.toNat % 8 = 0 := by
-    refine Classical.byContradiction fun hBad => ?_
-    rw [sysGetClock_abort buf _ (by omega)] at hClock
-    cases hClock
-  obtain ⟨sWritten, hWritten, hSlot, _, _, _, hTs⟩ :=
-    (sysGetClock_spec buf { s with stackSp := buf }).2 hBuf hValid.1 hValid.2
-  rw [hWritten] at hClock
-  injection hClock with _ hState
-  rw [← hState] at h
+  obtain ⟨buf, _, alloc, h⟩ := SymExec.step_bind h
+  obtain ⟨_, rfl⟩ := (stackAlloc_ok_iff ..).mp alloc
+  obtain ⟨_, _, _, fields, _, _, h⟩ := SymExec.step_sysGetClock h
+  obtain ⟨ok, h⟩ := bind_require_ok h
+  rcases fields with ⟨_, rfl, _⟩ | ⟨_, _, _, _, sl, _, _, _, time⟩
+  · contradiction
   svm_peel_all h
-  rw [UInt64.add_zero, hSlot, hTs] at h
-  obtain ⟨hPair, -⟩ := (pure_ok_iff _ _ _ _).mp h
-  exact ⟨congrArg Prod.fst hPair, congrArg Prod.snd hPair⟩
+  simp only [UInt64.add_zero, sl, time, pure_ok_iff] at h
+  exact ⟨congrArg Prod.fst h.1, congrArg Prod.snd h.1⟩
 
 private theorem parseOracleFeed_pyth_fresh (feed : AccountView) (ek eo ef : Ptr) (pinFid : Bool)
     (maxAge curSlot curTs : UInt64) (quote : UInt64 × UInt64) (s s' : SvmState)
@@ -485,7 +400,8 @@ private theorem parseOracleFeed_pyth_fresh (feed : AccountView) (ek eo ef : Ptr)
   simp only [show (FEED_PYTH_V2 == FEED_CUSTOM) = false by decide, beq_self_eq_true,
     Bool.false_eq_true, ↓reduceIte] at h
   svm_peel_all h
-  cases pinFid <;> simp only [Bool.false_eq_true, ↓reduceIte] at h <;> svm_peel_all h
+  cases pinFid <;> simp only [Bool.false_eq_true, ↓reduceIte] at h
+  all_goals svm_peel_all h
   all_goals
     have hFresh : ¬ _ := fun hStale => do_fail_ne_ok _ _ _ _ (hg hStale)
     simpa only [Bool.not_eq_true', Bool.not_eq_false', Bool.and_eq_true, Bool.or_eq_true,
@@ -522,21 +438,11 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
           (s.unixTimestamp < pubTime ∧ pubTime - s.unixTimestamp ≤ 30)) ∧
         sClock.readU64 (AccountView.dataPtr settleFeed + PythOff.postedSlot) ≤ s.slot) := by
   unfold EwmaOracle.handleTriggerSettle at h
-  rw [do_bind_pure_ok_iff (PureM.parseIxOnly input)] at h
-  obtain ⟨⟨n, cfg, ix, progId⟩, hParse, h⟩ := h
-  dsimp only at h
-  obtain ⟨_, h⟩ := bind_require_ok h
-  rw [do_bind_pure_ok_iff (PureM.nextCursor cfg)] at h
-  obtain ⟨mkt, hMkt, h⟩ := h
-  rw [do_bind_pure_ok_iff (PureM.nextCursor mkt)] at h
-  obtain ⟨settleFeed, hFeed, h⟩ := h
-  svm_peel_all h
-  have hActive : s.readU8 (AccountView.dataPtr mkt + MktOff.status) = STATUS_ACTIVE := hg
-  obtain ⟨⟨curSlot, curTs⟩, sClock, hClock, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
+  svm_symexec h
+  obtain ⟨⟨curSlot, curTs⟩, sClock, hClock, h⟩ := SymExec.step_bind h
   obtain ⟨rfl, rfl⟩ := getClockSlotAndTs_ok hClock
-  dsimp only at h
-  svm_peel_all h
-  obtain ⟨quote, sFeed, hOracle, _⟩ := (bind_ok_iff _ _ _ _ _).mp h
+  svm_symexec h
+  obtain ⟨quote, sFeed, hOracle, _⟩ := SymExec.step_bind h
   have ageSel (c : Bool) (a b : UInt64) :
       (if (c || a < b) = true then a else b) = if c = true then a else min a b := by
     cases c
@@ -549,8 +455,8 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
         · simp [hLt, show ¬ a.toNat ≤ b.toNat by omega]
     · simp
   rw [ageSel] at hOracle
-  refine ⟨n, cfg, mkt, settleFeed, ix, progId, sClock, sFeed, quote,
-    hParse, hMkt, hFeed, hActive, hClock, hOracle, ?_⟩
+  refine ⟨_, _, _, _, _, _, sClock, sFeed, quote,
+    hparse, hcursor, hcursor_1, by assumption, hClock, hOracle, ?_⟩
   intro hPyth
   rw [hPyth] at hOracle ⊢
   exact parseOracleFeed_pyth_fresh _ _ _ _ _ _ _ _ _ _ _ hOracle
@@ -570,8 +476,7 @@ private theorem rejectMintExt_bind {tm len : UInt64} {ty : UInt16} {β : Type} {
     {r : β} {s s' : SvmState}
     (h : (RewardModule.rejectMintExt tm len ty >>= f) s = .ok r s') :
     LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s ∧ f () s = .ok r s' := by
-  obtain ⟨u, s1, h1, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  cases u
+  obtain ⟨⟨⟩, s1, h1, h2⟩ := SymExec.step_bind h
   obtain ⟨rfl, hf⟩ := rejectMintExt_ok h1
   exact ⟨hf, h2⟩
 

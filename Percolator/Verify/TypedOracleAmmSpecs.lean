@@ -1,64 +1,86 @@
-/-
-  Percolator.Verify.TypedOracleAmmSpecs
-  Handler specifications for the compiled `OracleAmmMatcher` entrypoints
-  (`handleInitOracleAmm`, `dispatch`, `handleOracleAmmQuote` / `oracleAmmQuoteBody`).
-  Pure Lean 4 kernel: `[propext, Classical.choice, Quot.sound]` only. Zero `sorry`, zero custom axioms.
--/
+import Percolator.Verify.TypedEwmaAndOcoSpecs
 import Percolator.OracleAmmMatcher
 import LeanSVM.Verify.SymExec
-import LeanSVM.Verify.LoopAuto
+import Percolator.Verify.TypedCompanionSuite
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.SymExec
 open Percolator Percolator.OracleAdapter Percolator.OracleAmmMatcher
 
+open LeanSVM.Math LeanSVM.Verify.DoStep
+namespace Percolator.Verify.TypedCompanionStrengthened
+
+def AmmUtilization (post mark feed equity util count : UInt64) (capState : SvmState) : Prop :=
+  if util > 0 then
+    ∃ postNot maxNot midState endState,
+      mulDiv64Ceil post (if mark > feed then mark else feed) POS_SCALE capState = .ok postNot midState ∧
+      mulDiv64 equity util BPS_DEN midState = .ok maxNot endState ∧
+      postNot ≤ maxNot / count
+  else util = 0
+
+def AmmRiskCaps (d slot portfolio : Ptr) (feed : AccountView) (mid maxQty mark count : UInt64)
+    (mode takerLong ramp : UInt8) (s : SvmState) : Prop :=
+  ∃ invSlot equity beforeClock now ts beforeFeed afterFeed feedP feedC maxC afterConf,
+    findPflLegSlotLoop portfolio mid 0 s = .ok invSlot s ∧
+    checkedAdd64 (s.readU64 (portfolio + PflOff.capital))
+      (s.readU64 (portfolio + PflOff.totalLockedMm)) s = .ok equity beforeClock ∧
+    getClockSlotAndTs beforeClock = .ok (now, ts) beforeFeed ∧
+    parseOracleFeed feed (slot + AmmSlotOff.feedAccount) (slot + AmmSlotOff.feedOwner)
+      (slot + AmmSlotOff.feedId) (beforeFeed.readU8 (slot + AmmSlotOff.feedType))
+      ((beforeFeed.readU8 (slot + AmmSlotOff.flags) &&& 1) != 0) false
+      (beforeFeed.readU64 (slot + AmmSlotOff.maxFeedAge)) now ts beforeFeed =
+        .ok (feedP, feedC) afterFeed ∧
+    mulDiv64 feedP (beforeFeed.readU64 (slot + AmmSlotOff.maxConfBps)) BPS_DEN afterFeed =
+      .ok maxC afterConf ∧ feedC ≤ maxC ∧
+    let leg := portfolio + PflOff.headerSize + invSlot * PflOff.legStride
+    let side := if invSlot < MAX_LEGS then s.readU8 (leg + LegOff.side) else SIDE_FLAT
+    let inv := if invSlot < MAX_LEGS then s.readU64 (leg + LegOff.rawBasis) else 0
+    let buying := (mode != 1 && takerLong != 0) || (mode == 1 && takerLong == 0)
+    let reducing := (buying && side == SIDE_LONG && inv > 0) ||
+      (!buying && side == SIDE_SHORT && inv > 0)
+    let raw := if maxQty < afterConf.readU64 (slot + AmmSlotOff.maxFillQty) then maxQty
+      else afterConf.readU64 (slot + AmmSlotOff.maxFillQty)
+    if reducing then
+      (mode == 1 || (mode == 4 && (ramp &&& 2) == 0)) = true ∧
+      0 < min raw.toNat inv.toNat ∧
+      inv.toNat - min raw.toNat inv.toNat < inv.toNat
+    else
+      ∃ capState post,
+        capState.readU8 (d + AmmOff.paused) = 0 ∧
+        post.toNat = inv.toNat + raw.toNat ∧ post ≤ afterConf.readU64 (slot + AmmSlotOff.maxInvQty) ∧
+        AmmUtilization post mark feedP equity (capState.readU64 (d + AmmOff.maxUtilBps)) count capState
+
+end Percolator.Verify.TypedCompanionStrengthened
+
 namespace Percolator.Verify.TypedOracleAmmSpecs
+open TypedCompanionStrengthened
+
+theorem minWord (a b : UInt64) : (if a < b then a else b).toNat = min a.toNat b.toNat := by
+  split <;> simp_all [UInt64.lt_iff_toNat_lt, Nat.min_def]
+  all_goals omega
 
 /-! ### Pure readers and the fill cap -/
 
 theorem pure_findAmmMarketSlotLoop (d mid idx count : UInt64) : PureM (findAmmMarketSlotLoop d mid idx count) := by
-  induction hfuel : (count.toNat - idx.toNat) generalizing idx count with
-  | zero =>
-    unfold findAmmMarketSlotLoop
-    split
-    · next hlt => exact absurd (UInt64.lt_iff_toNat_lt.mp hlt) (by omega)
-    · exact PureM.solanaPure MAX_LEGS
-  | succ _ ih =>
-    unfold findAmmMarketSlotLoop
-    split
-    · next hlt =>
-      refine PureM.bind (PureM.loadU64 d (AmmOff.allowedMarkets + idx * 8)) fun v =>
-        PureM.cond (v == mid) (fun _ => PureM.solanaPure idx) fun _ => ih (idx + 1) count ?_
-      rw [LoopAuto.idx_succ_toNat hlt]
-      have := UInt64.lt_iff_toNat_lt.mp hlt
-      omega
-    · exact PureM.solanaPure MAX_LEGS
+  induction idx using findAmmMarketSlotLoop.induct count with
+  | case1 idx hi ih =>
+    rw [findAmmMarketSlotLoop, dite_eq_left hi]
+    letI : SvmPeel.PureOp (findAmmMarketSlotLoop d mid (idx + 1) count) := ⟨ih⟩
+    exact SvmPeel.PureOp.pureM
+  | case2 idx hi =>
+    rw [findAmmMarketSlotLoop, dite_eq_right hi]
+    exact SvmPeel.PureOp.pureM
 
 theorem pure_findPflLegSlotLoop (fData mid idx : UInt64) : PureM (findPflLegSlotLoop fData mid idx) := by
-  induction hfuel : (MAX_LEGS.toNat - idx.toNat) generalizing idx with
-  | zero =>
-    unfold findPflLegSlotLoop
-    split
-    · next hlt => exact absurd (UInt64.lt_iff_toNat_lt.mp hlt) (by omega)
-    · exact PureM.solanaPure MAX_LEGS
-  | succ _ ih =>
-    unfold findPflLegSlotLoop
-    split
-    · next hlt =>
-      refine PureM.bind (PureM.loadU8 (fData + PflOff.headerSize + idx * PflOff.legStride) LegOff.active) fun act =>
-        PureM.bind (PureM.loadU64 (fData + PflOff.headerSize + idx * PflOff.legStride) LegOff.marketId) fun m =>
-          PureM.cond ((act != 0) && (m == mid)) (fun _ => PureM.solanaPure idx) fun _ => ih (idx + 1) ?_
-      rw [LoopAuto.idx_succ_toNat hlt]
-      have := UInt64.lt_iff_toNat_lt.mp hlt
-      omega
-    · exact PureM.solanaPure MAX_LEGS
+  exact SvmPeel.PureOp.pureM
 
 /-- `fillQty` is `min(maxQty, maxFill)` and, on a reducing clip, `min` with `ammInv`. -/
 theorem quotedFill_le_maxQty (maxQty maxFill ammInv : UInt64) (isReducing : Bool) :
     (let rawFill := if maxQty < maxFill then maxQty else maxFill
      if isReducing && rawFill > ammInv then ammInv else rawFill) ≤ maxQty := by
   dsimp only
-  split <;> split <;>
-    simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, Bool.and_eq_true, decide_eq_true_eq] at * <;> omega
+  split <;> split
+  all_goals simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, Bool.and_eq_true, decide_eq_true_eq] at *
+  all_goals omega
 
 /-- The first two checks of `parseOracleFeed` pin the live feed key and owner. -/
 theorem parseOracleFeed_pins_feed (feed : AccountView) (kPtr oPtr fPtr : Ptr) (ft : UInt8) (pin stale : Bool)
@@ -67,216 +89,127 @@ theorem parseOracleFeed_pins_feed (feed : AccountView) (kPtr oPtr fPtr : Ptr) (f
     readPubkey s (AccountView.keyPtr feed) = readPubkey s kPtr ∧
     readPubkey s (AccountView.ownerPtr feed) = readPubkey s oPtr := by
   unfold parseOracleFeed at h
-  obtain ⟨hk, h⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_pubkeyEq_ok h)
-  obtain ⟨ho, _⟩ := SvmPeel.bind_require_ok (SvmPeel.bind_pubkeyEq_ok h)
-  exact ⟨of_decide_eq_true hk, of_decide_eq_true ho⟩
+  svm_peel_body h
+  exact ⟨by assumption, by assumption⟩
 
 /-! ### Match: header writes and `fillQty ≤ maxQty` -/
 
-private theorem bind_ite_join {α β : Type} (c : Prop) [Decidable c] (t e : SolanaM α) (k : α → SolanaM β) :
-    (if c then t >>= k else e >>= k) = ((if c then t else e) >>= k) := by by_cases hc : c <;> simp [hc]
-
-private def EndsWithHeader (d req maxQty : UInt64) (m : SolanaM Unit) : Prop :=
-  ∀ s s', m s = .ok () s' → s'.readU32 (d + AmmOff.magic) = MAGIC_MRET ∧
-    s'.readU32 (d + AmmOff.status) = 0 ∧ s'.readU64 (d + AmmOff.seq) = req ∧
-    s'.readU64 (d + AmmOff.quotesBase + 8) ≤ maxQty
-
-private theorem header_bind {α : Type} {d req maxQty : UInt64} {m : SolanaM α} {f : α → SolanaM Unit}
-    (hf : ∀ a, EndsWithHeader d req maxQty (f a)) : EndsWithHeader d req maxQty (m >>= f) := fun _ _ h =>
-  let ⟨a, _, _, hf'⟩ := (bind_ok_iff ..).mp h
-  hf a _ _ hf'
-
-private theorem header_ite {d req maxQty : UInt64} {c : Prop} [Decidable c] {t e : SolanaM Unit}
-    (ht : EndsWithHeader d req maxQty t) (he : EndsWithHeader d req maxQty e) :
-    EndsWithHeader d req maxQty (if c then t else e) := fun s s' h =>
-  if hc : c then ht s s' (by simpa [hc] using h) else he s s' (by simpa [hc] using h)
-
-private theorem header_boolRec {c : Prop} [inst : Decidable c] {d req maxQty : UInt64}
-    {t : c → SolanaM Unit} {e : ¬ c → SolanaM Unit}
-    (ht : ∀ hc, EndsWithHeader d req maxQty (t hc)) (he : ∀ hnc, EndsWithHeader d req maxQty (e hnc)) :
-    EndsWithHeader d req maxQty
-      (Bool.rec (motive := fun b => b.Reflects c → SolanaM Unit) e t inst.decide inst.reflects_decide) :=
-  fun s s' hRun => match inst with | isFalse h => he h s s' hRun | isTrue h => ht h s s' hRun
-
-private theorem header_ite_join {α : Type} {d req maxQty : UInt64} {c : Prop} [Decidable c]
-    {t e : SolanaM α} {k : α → SolanaM Unit} (hk : ∀ a, EndsWithHeader d req maxQty (k a)) :
-    EndsWithHeader d req maxQty (if c then t >>= k else e >>= k) := header_ite (header_bind hk) (header_bind hk)
-
-private theorem header_boolRec_join {α : Type} {c : Prop} [inst : Decidable c] {d req maxQty : UInt64}
-    {t : c → SolanaM α} {e : ¬ c → SolanaM α} {k : α → SolanaM Unit}
-    (hk : ∀ a, EndsWithHeader d req maxQty (k a)) :
-    EndsWithHeader d req maxQty (Bool.rec (motive := fun b => b.Reflects c → SolanaM Unit)
-      (fun h => e h >>= k) (fun h => t h >>= k) inst.decide inst.reflects_decide) :=
-  header_boolRec (fun _ => header_bind hk) (fun _ => header_bind hk)
+private abbrev AmmHeader (d req maxQty : UInt64) (s : SvmState) : Prop :=
+  s.readU32 (d + AmmOff.magic) = MAGIC_MRET ∧ s.readU32 (d + AmmOff.status) = 0 ∧
+    s.readU64 (d + AmmOff.seq) = req ∧ s.readU64 (d + AmmOff.quotesBase + 8) ≤ maxQty
 
 private theorem commit_header {d : Ptr} (hv : SpanValid d AmmOff.size) (execP fill req maxQty : UInt64)
-    (hf : fill ≤ maxQty) :
-    EndsWithHeader d req maxQty
-      (storeU64 d AmmOff.quotesBase execP >>= fun _ => storeU64 d (AmmOff.quotesBase + 8) fill >>= fun _ =>
-       storeU32 d AmmOff.magic MAGIC_MRET >>= fun _ => storeU32 d AmmOff.status 0 >>= fun _ =>
-       storeU64 d AmmOff.seq req) := by
-  intro s s' h
+    (hf : fill ≤ maxQty) {s t : SvmState}
+    (h : (do
+      storeU64 d AmmOff.quotesBase execP
+      storeU64 d (AmmOff.quotesBase + 8) fill
+      storeU32 d AmmOff.magic MAGIC_MRET
+      storeU32 d AmmOff.status 0
+      storeU64 d AmmOff.seq req) s = .ok () t) : AmmHeader d req maxQty t := by
   svm_symexec h
   refine ⟨by svm_frame_close, by svm_frame_close, hs₅ ▸ SvmState.readU64_writeU64_same .., ?_⟩
-  rw [show s'.readU64 (d + AmmOff.quotesBase + 8) = fill by
+  rw [show t.readU64 (d + AmmOff.quotesBase + 8) = fill by
     rw [u64_add_assoc]
     svm_frame_close]
   exact hf
 
-section
-open Lean Meta Elab Tactic
+private theorem joinUnit {α β : Type} (c : Prop) [Decidable c] (m : SolanaM α) (k : α → SolanaM β) (a : α) :
+    (if c then m >>= k else k a) = (if c then m else pure a) >>= k := by
+  split <;> rfl
 
-private def joinId? (branch : Expr) : Option FVarId :=
-  let p := match branch.cleanupAnnotations with | .lam _ _ b _ => b.cleanupAnnotations | e => e
-  let fn := p.getAppFn
-  if (fn.isConstOf ``Bind.bind || fn.isConstOf ``SolanaM.bind) && p.getAppArgs.size ≥ 2 then
-    let k := p.getAppArgs.back!
-    if k.hasLooseBVars then none else match k.cleanupAnnotations with
-    | .fvar id => some id
-    | .lam _ _ (.app f a) _ =>
-      if a.cleanupAnnotations.isBVar && a.cleanupAnnotations.bvarIdx! == 0 && f.cleanupAnnotations.isFVar
-      then some f.cleanupAnnotations.fvarId! else none
-    | _ => none
-  else none
+private theorem readIf {α β : Type} {c : Prop} [Decidable c] {a b : SolanaM α} {x y : α}
+    {f : α → SolanaM β} {s t : SvmState} {v : β} (ha : ∀ a' st, a s = .ok a' st → a' = x ∧ st = s)
+    (hb : ∀ b' st, b s = .ok b' st → b' = y ∧ st = s)
+    (h : (if c then a >>= f else b >>= f) s = .ok v t) : f (if c then x else y) s = .ok v t := by
+  split at h <;> rename_i hc
+  all_goals
+    obtain ⟨_, _, hr, ht⟩ := step_bind h
+    first | obtain ⟨rfl, rfl⟩ := ha _ _ hr | obtain ⟨rfl, rfl⟩ := hb _ _ hr
+    simpa only [hc, ↓reduceIte] using ht
 
-private partial def proveHeader (fuel : Nat) (cache : IO.Ref (List (FVarId × Expr))) (g : MVarId) : MetaM Unit := do
-  if fuel = 0 then throwError "proveHeader fuel exhausted"
-  let go := proveHeader (fuel - 1) cache
-  g.withContext do
-    let ty ← instantiateMVars (← g.getType)
-    let (``EndsWithHeader, #[d, req, maxQty, raw]) := ty.getAppFnArgs | throwError "not EndsWithHeader"
-    let m := raw.cleanupAnnotations
-    let m ← if m.isHeadBetaTarget && !m.getAppFn.isFVar then whnf m else pure m
-    let rebuild prog := mkAppN (mkConst ``EndsWithHeader) #[d, req, maxQty, prog]
-    let passive (c : Meta.Config) := { c with beta := false, iota := false }
-    let sameJoin a b := match joinId? a, joinId? b with | some x, some y => x == y | _, _ => false
-    if m.getAppFn.isFVar && m.getAppNumArgs == 1 then
-      let id := m.getAppFn.fvarId!
-      if let some (.lam n ty body bi) := (← id.getDecl).value?.map Expr.cleanupAnnotations then
-        let proof ← match (← cache.get).find? (·.1 == id) with
-          | some (_, fp) => pure (mkApp fp m.appArg!)
-          | none =>
-            let fp ← withLocalDecl n bi ty fun x => do
-              let sub ← mkFreshExprSyntheticOpaqueMVar (rebuild (body.instantiate1 x))
-              go sub.mvarId!
-              mkLambdaFVars #[x] (← instantiateMVars sub)
-            cache.modify ((id, fp) :: ·)
-            pure (mkApp fp m.appArg!)
-        unless ← withConfig (fun c => { c with iota := false }) (isDefEq (← inferType proof) (← g.getType)) do
-          throwError "jp defeq failed"
-        g.assign proof
-        return
-    match m with
-    | .lam _ _ b0 _ =>
-      let b := b0.cleanupAnnotations
-      if b.getAppFn.isConstOf ``SolanaM.bind.match_1 && b.getAppArgs.size ≥ 5 then
-        let args := b.getAppArgs
-        let ms := args[2]!
-        let mExpr := (if ms.isApp && ms.appArg!.cleanupAnnotations.isBVar then ms.appFn! else ms).lowerLooseBVars 1 1
-        let .lam _ _ (.lam _ _ (.app (.app f (.bvar 1)) (.bvar 0)) _) _ :=
-          args[3]!.cleanupAnnotations | throwError "bind cont"
-        let joined ← mkAppM ``Bind.bind #[mExpr, f.lowerLooseBVars 3 3]
-        unless ← withConfig passive (isDefEq (Expr.lam `s (mkConst ``SvmState) b .default) joined) do
-          throwError "bind reassoc failed"
-        go (← withConfig passive (g.replaceTargetDefEq (rebuild joined)))
-      else
-        let .app f a := b | throwError "header lam body"
-        let a := a.cleanupAnnotations
-        unless a.isBVar && a.bvarIdx! == 0 && !f.hasLooseBVars do throwError "header lam app"
-        go (← g.replaceTargetDefEq (rebuild f))
-    | .letE n t v b _ =>
-      let proof ← withLetDecl n t v fun fvar => do
-        let sub ← mkFreshExprSyntheticOpaqueMVar (rebuild (b.instantiate1 fvar))
-        go sub.mvarId!
-        mkLetFVars #[fvar] (← instantiateMVars sub)
-      g.assign proof
-    | _ =>
-      let fn := m.getAppFn
-      let args := m.getAppArgs
-      let introAll (gs : List MVarId) := gs.forM fun sg => do
-        let (_, sg) ← sg.intro1
-        go sg
-      if fn.isConstOf ``ite && sameJoin (args[args.size - 2]!) (args[args.size - 1]!) then
-        introAll (← withConfig passive <| g.apply (mkConst ``header_ite_join))
-      else if fn.isConstOf ``ite then (← g.apply (mkConst ``header_ite)).forM go
-      else if fn.isConstOf ``Bind.bind || fn.isConstOf ``SolanaM.bind then
-        let mExpr := args[args.size - 2]!
-        let isCommit := mExpr.getAppFn.isConstOf ``storeU64 &&
-          match mExpr.getAppArgs with | #[] => false | mArgs => mArgs[mArgs.size - 2]!.getAppFn.isConstOf ``AmmOff.quotesBase
-        if isCommit then
-          for sg in (← withConfig passive <| g.apply (mkConst ``commit_header)) do
-            sg.withContext do
-              let sty ← instantiateMVars (← sg.getType)
-              if sty.getAppFn.isConstOf ``SpanValid then
-                let some hvDecl := (← getLCtx).findFromUserName? `hv | throwError "missing hv"
-                sg.assign (mkFVar hvDecl.fvarId)
-              else
-                let sg ← sg.replaceTargetDefEq (← zetaReduce sty)
-                unless (← withConfig passive <| sg.apply (mkConst ``quotedFill_le_maxQty)).isEmpty do
-                  throwError "fill cap mismatch"
-        else introAll (← g.apply (mkConst ``header_bind))
-      else if fn.isConstOf ``Bool.rec && args.size ≥ 5 && args[1]!.isLambda && args[2]!.isLambda then
-        introAll (← withConfig passive <| g.apply (mkConst
-          (if sameJoin args[1]! args[2]! then ``header_boolRec_join else ``header_boolRec)))
-      else if m.isHeadBetaTarget then go (← g.replaceTargetDefEq (rebuild m.headBeta))
-      else throwError s!"header stuck at {fn}"
-
-set_option hygiene false in
-local elab "close_header" : tactic => do
-  let g ← getMainGoal
-  let g ← g.withContext do
-    let some hd := (← getLCtx).findFromUserName? `h | throwError "no h"
-    let (``Eq, #[_, .app prog _, _]) := (← instantiateMVars hd.type).getAppFnArgs | throwError "not Eq"
-    let specTy := mkAppN (mkConst ``EndsWithHeader)
-      #[← Term.elabTerm (← `(d)) none, ← Term.elabTerm (← `(reqSeq)) none, ← Term.elabTerm (← `(maxQty)) none, prog]
-    let spec ← mkFreshExprSyntheticOpaqueMVar specTy
-    proveHeader 8000 (← IO.mkRef []) spec.mvarId!
-    pure (← (← g.assert `hEnd specTy spec).intro1P).2
-  replaceMainGoal [g]
-  evalTactic (← `(tactic| exact ⟨_, _, _, _, _, _, _, _, _, hFeed, (parseOracleFeed_pins_feed (h := hFeed)).1,
-    (parseOracleFeed_pins_feed (h := hFeed)).2, (hEnd _ _ h).1, (hEnd _ _ h).2.1, (hEnd _ _ h).2.2.1,
-    (hEnd _ _ h).2.2.2⟩))
-
-set_option hygiene false in
-local macro "peelBind " h:ident : tactic => `(tactic| obtain ⟨_, _, _, $h⟩ := (bind_ok_iff ..).mp $h)
-
-private theorem quoteBody_header_and_fill (d sPtr fData : Ptr) (feedAcc : AccountView)
-    (reqSeq mid maxQty markP maxMove mSlot nAllowed : UInt64) (mode takerIsLong isRamping : UInt8)
+theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView}
+    {reqSeq mid maxQty markP maxMove mSlot nAllowed : UInt64} {mode takerIsLong isRamping : UInt8}
     {s s' : SvmState} (h : oracleAmmQuoteBody d sPtr fData feedAcc reqSeq mid maxQty markP maxMove mSlot nAllowed
-      mode takerIsLong isRamping s = .ok () s') (hv : SpanValid d AmmOff.size) :
-    ∃ (s0 s1 : SvmState) (ft : UInt8) (pin : Bool) (maxAge curSlot curTs price conf : UInt64),
-      parseOracleFeed feedAcc (sPtr + AmmSlotOff.feedAccount) (sPtr + AmmSlotOff.feedOwner)
-        (sPtr + AmmSlotOff.feedId) ft pin false maxAge curSlot curTs s0 = .ok (price, conf) s1 ∧
-      readPubkey s0 (AccountView.keyPtr feedAcc) = readPubkey s0 (sPtr + AmmSlotOff.feedAccount) ∧
-      readPubkey s0 (AccountView.ownerPtr feedAcc) = readPubkey s0 (sPtr + AmmSlotOff.feedOwner) ∧
-      s'.readU32 (d + AmmOff.magic) = MAGIC_MRET ∧ s'.readU32 (d + AmmOff.status) = 0 ∧
-      s'.readU64 (d + AmmOff.seq) = reqSeq ∧ s'.readU64 (d + AmmOff.quotesBase + 8) ≤ maxQty := by
+      mode takerIsLong isRamping s = .ok () s') :
+    AmmRiskCaps d sPtr fData feedAcc mid maxQty markP nAllowed mode takerIsLong isRamping s ∧
+    (SpanValid d AmmOff.size → AmmHeader d reqSeq maxQty s') := by
   unfold oracleAmmQuoteBody at h
-  peelBind h
-  iterate 2
-    rw [bind_ite_join] at h
-    peelBind h
-    dsimp (config := { zeta := false }) only at h
-  iterate 8 peelBind h
-  obtain ⟨_, _, hFeed, h⟩ := (bind_ok_iff ..).mp h
-  peelBind h
-  obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
-  iterate 4 peelBind h
-  rw [bind_ite_join] at h
-  peelBind h
-  dsimp (config := { zeta := false }) only at h
-  iterate 4 peelBind h
-  close_header
-
-end
+  obtain ⟨invSlot, hSlot, h⟩ := (do_bind_pure_ok_iff (pure_findPflLegSlotLoop _ _ _) ..).mp h
+  have h := readIf (fun _ _ hr => do_readU8_ok hr) (fun _ _ hr => (pure_ok_iff ..).mp hr) h
+  have h := readIf (fun _ _ hr => do_readU64_ok hr) (fun _ _ hr => (pure_ok_iff ..).mp hr) h
+  svm_symexec h 2
+  obtain ⟨equity, beforeClock, hEq, h⟩ := step_bind h
+  obtain ⟨⟨now, ts⟩, beforeFeed, hClock, h⟩ := step_bind h
+  svm_symexec h 4
+  obtain ⟨⟨feedP, feedC⟩, afterFeed, hFeed, h⟩ := step_bind h
+  obtain ⟨maxC, afterConf, hMax, h⟩ := step_bind h
+  obtain ⟨hConf, h⟩ := step_require h
+  svm_symexec h 4
+  rw [← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
+  obtain ⟨_, _, _, h⟩ := step_bind h
+  iterate 4 obtain ⟨_, _, _, h⟩ := step_bind h
+  extract_lets -underBinder +onlyGivenNames next at h
+  simp only [← bind_assoc, joinUnit] at h
+  obtain ⟨_, _, _, tail⟩ := step_bind h
+  dsimp (config := { zeta := false }) only [next] at tail
+  iterate 5 obtain ⟨_, _, _, tail⟩ := step_bind tail
+  extract_lets -underBinder +onlyGivenNames mag buying dt flow at tail
+  simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at tail
+  obtain ⟨_, _, _, tail⟩ := step_bind tail
+  dsimp (config := { zeta := false }) only [flow] at tail
+  extract_lets -underBinder +onlyGivenNames price at tail
+  simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at tail
+  obtain ⟨_, _, _, h⟩ := step_bind tail
+  constructor
+  · refine ⟨invSlot, equity, beforeClock, now, ts, beforeFeed, afterFeed, feedP, feedC, maxC, afterConf,
+      hSlot, hEq, hClock, hFeed, hMax, of_decide_eq_true hConf, ?_⟩
+    dsimp only [price, mag, buying, dt] at h
+    dsimp only
+    rcases (do_ite_ok_iff ..).mp h with ⟨red, h⟩ | ⟨red, h⟩
+    · rw [ite_eq_left red]
+      obtain ⟨hMode, h⟩ := step_require h
+      obtain ⟨hQty, h⟩ := step_require h
+      have hp := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hQty)
+      simp only [red, Bool.true_and, decide_eq_true_eq] at hp
+      rw [minWord, Nat.min_comm] at hp
+      exact ⟨hMode, hp, Nat.sub_lt (Nat.lt_of_lt_of_le hp (Nat.min_le_right ..)) hp⟩
+    · rw [ite_eq_right red]
+      obtain ⟨_, _, _, h⟩ := step_bind h
+      replace h := step_loadU8 h
+      obtain ⟨paused, h⟩ := step_require h
+      obtain ⟨post, capState, hPost, h⟩ := step_bind h
+      obtain ⟨hInv, h⟩ := step_require h
+      have he := (checkedAdd64_ok_iff ..).mp hPost
+      have hEq := he.2.2.1
+      simp only [Bool.eq_false_iff.mpr red, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hEq
+      refine ⟨_, post, beq_iff_eq.mp paused, hEq, of_decide_eq_true hInv, ?_⟩
+      unfold AmmUtilization
+      rw [he.2.2.2] at h
+      replace h := step_loadU64 h
+      split <;> rename_i on
+      · rw [ite_eq_left on] at h
+        obtain ⟨postNot, midState, hNot, h⟩ := step_bind h
+        obtain ⟨maxNot, endState, hTotal, h⟩ := step_bind h
+        obtain ⟨hUtil, h⟩ := step_require h
+        exact ⟨postNot, maxNot, midState, endState, hNot, hTotal, of_decide_eq_true hUtil⟩
+      · exact UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos (fun p => on (UInt64.lt_iff_toNat_lt.mpr p)))
+  · intro hv
+    dsimp (config := { zeta := false }) only [price] at h
+    extract_lets -underBinder +onlyGivenNames rawFill fillQty commit at h
+    simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana] at h
+    obtain ⟨p, st, _, tail⟩ := step_bind h
+    dsimp (config := { zeta := false }) only [commit] at tail
+    iterate 3 obtain ⟨_, _, _, tail⟩ := step_bind tail
+    extract_lets -underBinder +onlyGivenNames writeHeader at tail
+    simp only [← bind_assoc, ← TypedEwmaAndOcoSpecs.ite_bind_solana, joinUnit] at tail
+    obtain ⟨_, _, _, writes⟩ := step_bind tail
+    exact commit_header hv p fillQty reqSeq maxQty (quotedFill_le_maxQty ..) writes
 
 /-! ### Init, Quote, and Dispatch Specs -/
 
 private theorem pure_ammPubkeyIsZero (p : Ptr) : PureM (ammPubkeyIsZero p) := by
   unfold ammPubkeyIsZero
-  exact PureM.bind (PureM.loadU64 p 0) fun w0 => PureM.bind (PureM.loadU64 p 8) fun w1 =>
-    PureM.bind (PureM.loadU64 p 16) fun w2 => PureM.bind (PureM.loadU64 p 24) fun w3 =>
-      PureM.pure (w0 == 0 && w1 == 0 && w2 == 0 && w3 == 0)
+  exact SvmPeel.PureOp.pureM
 
 private theorem pure_ammOptIxU64 (ix : LeanSVM.ByteSlice) (minLen off : UInt64) :
     PureM (ammOptIxU64 ix minLen off) := by
@@ -287,12 +220,8 @@ private theorem adapter_pda_pins_magic (adp : AccountView) (mData : Ptr) {s s' :
     (h : verifyOracleAdapterPda adp mData s = .ok () s') :
     s.readU32 (AccountView.dataPtr adp + AdpOff.magic) = MAGIC_ADAPTER := by
   unfold verifyOracleAdapterPda at h
-  obtain ⟨_, s0, hD, h⟩ := (bind_ok_iff ..).mp h
-  obtain rfl := ((rawLoadU64_ok_iff ..).mp hD).2.symm
-  obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
-  obtain ⟨mag, s1, hL, h⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨hm, _⟩ := SvmPeel.bind_require_ok h
-  exact (beq_iff_eq).mp hm ▸ (DoStep.do_loadU32_ok hL).1.symm
+  svm_peel_fast h
+  assumption
 
 private theorem first_market_adapter_magic (d ixPtr percKey : Ptr) (cur : AccountView) (nMkts : UInt64)
     {s s' : SvmState} (hlt : (0 : UInt64) < nMkts)
@@ -386,11 +315,12 @@ theorem oracleAmm_match_bounds_and_return_header {input : Ptr} {s s' : SvmState}
   svm_symexec h
   refine ⟨ctx, feedAcc, lpPfl, ix, progId, AccountView.dataPtr ctx,
     s.readU64 (ix.ptr + 24), s.readU64 (ix.ptr + 32 + 16), hparse, rfl, rfl, rfl, hreq_4, hreq_14, fun hv => ?_⟩
-  obtain ⟨s0, s1, ft, pin, maxAge, curSlot, curTs, price, conf, hFP, hKey, hOwn, hm, hst, hq, hf⟩ :=
-    quoteBody_header_and_fill _ _ _ _ _ _ _ _ _ _ _ _ _ _ h hv
-  exact ⟨hm, hst, hq, hf, s0, s1, mSlot, (s.readU8 (AccountView.dataPtr ctx + AmmOff.allowedCount)).toUInt64,
-    ft, pin, maxAge, curSlot, curTs, price, conf, rfl, UInt64.le_iff_toNat_le.mp hreq_7.1, hreq_7.2, hreq_8,
-    hFP, hKey, hOwn⟩
+  obtain ⟨risk, header⟩ := quoteBody_risk_and_header h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hFP, _⟩ := risk
+  obtain ⟨hm, hst, hq, hf⟩ := header hv
+  have pins := parseOracleFeed_pins_feed (h := hFP)
+  exact ⟨hm, hst, hq, hf, _, _, mSlot, _, _, _, _, _, _, _, _, rfl, UInt64.le_iff_toNat_le.mp hreq_7.1,
+    hreq_7.2, hreq_8, hFP, pins⟩
 
 /-- `dispatch` succeeds only for init (`op = 0`), quote (`op = 2`), and the LP-owner exit ops
     `RequestAmmExit` / `CancelAmmExit` (`op = 3 / 4`). -/

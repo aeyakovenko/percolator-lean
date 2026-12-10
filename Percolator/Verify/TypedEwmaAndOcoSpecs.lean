@@ -7,11 +7,33 @@ import LeanSVM.Verify
 import LeanSVM.Verify.SymExec
 import Percolator.EwmaOracle
 import Percolator.LimitMatcher
-namespace Percolator.Verify.TypedEwmaAndOcoSpecs
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable
   requireKeyEq requireKeyNe getClockSlot
 open LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec LeanSVM.Input LeanSVM.CPI LeanSVM.Math
-open Percolator Percolator.LimitMatcher Percolator.EwmaOracle Percolator.OracleAdapter Percolator.Verify
+open Percolator Percolator.LimitMatcher Percolator.EwmaOracle Percolator.OracleAdapter
+
+namespace Percolator.Verify.TypedCompanionStrengthened
+
+/-- The two divisions and two clamps used in the after-hours crank. -/
+def ewmaAfterHoursPrice (mark last now move maxStep premium decay horizon : UInt64) :
+    SolanaM UInt64 := do
+  let up := premium > PREM_ZERO
+  let mag := if up then premium - PREM_ZERO else PREM_ZERO - premium
+  let capped := if mag < move * 100 then mag else move * 100
+  let elapsed := if now > last then now - last else 0
+  let dt := if elapsed < decay then elapsed else decay
+  let step ← mulDiv64 mark capped POS_SCALE
+  let raw ← mulDiv64 step dt horizon
+  let nudge := if raw < maxStep then raw else maxStep
+  if up then
+    return if mark + nudge ≤ MAX_PRICE then mark + nudge else MAX_PRICE
+  else
+    return if mark > nudge + BPS_DEN then mark - nudge else BPS_DEN
+
+end Percolator.Verify.TypedCompanionStrengthened
+
+namespace Percolator.Verify.TypedEwmaAndOcoSpecs
+open TypedCompanionStrengthened
 
 private theorem zeroed {op : UInt64} {s s' : SvmState} (hNW : op.toNat + 80 < 2 ^ 64)
     (h : zeroWords op 0 (BookOff.orderStride >>> 3) s = .ok () s') :
@@ -51,12 +73,11 @@ private def PriceStep (cur next step : UInt64) (empty : Bool) : Prop :=
         next = (if cur > nudge + BPS_DEN then cur - nudge else BPS_DEN)))
 
 /-- `mulDiv64` under a local name (equal by `rfl`), so `svm_symexec` steps over the divisions without stack room. -/
-private def md (a b c : UInt64) : SolanaM UInt64 :=
-  mulDiv64 a b c
+private def md := mulDiv64
 
-/-- The live-feed arm of `handleCrank` after `parseOracleFeed`, with the CPI and stores abstracted as `k`. -/
-private def liveK {β : Type} (d mData curMark lastSlot rawMaxMove curSlot maxAllowed maxConfBps rawP rawC : UInt64)
-    (isEmpty : Bool) (k : UInt64 → SolanaM β) : SolanaM β := do
+/-- The live-feed arm of `handleCrank` up to the price passed to the CPI. -/
+private def livePrice (d mData curMark lastSlot rawMaxMove curSlot maxAllowed maxConfBps rawP rawC : UInt64)
+    (isEmpty : Bool) : SolanaM UInt64 := do
   let liveConfOk : Bool ← if rawP > 0 then do
       let maxC ← md rawP maxConfBps BPS_DEN
       pure (rawC <= maxC)
@@ -70,35 +91,16 @@ private def liveK {β : Type} (d mData curMark lastSlot rawMaxMove curSlot maxAl
       if premBiased == 0 || premBiased == PREM_ZERO then
         pure curMark
       else
-        let premUp := premBiased > PREM_ZERO
-        let premMag := if premUp then premBiased - PREM_ZERO else PREM_ZERO - premBiased
-        let premClamped := if premMag < rawMaxMove * 100 then premMag else rawMaxMove * 100
-        let decaySlots ← loadU64 d EwoOff.decaySlots
+        let decay ← loadU64 d EwoOff.decaySlots
         let horizon ← loadU64 d EwoOff.markHorizonSlots
-        let dtRaw := if curSlot > lastSlot then curSlot - lastSlot else 0
-        let step1 ← md curMark premClamped POS_SCALE
-        let rawNudge ← md step1 (if dtRaw < decaySlots then dtRaw else decaySlots) horizon
-        let nudge := if rawNudge < maxAllowed then rawNudge else maxAllowed
-        if premUp then
-          pure (if curMark + nudge <= MAX_PRICE then curMark + nudge else MAX_PRICE)
-        else
-          pure (if curMark > nudge + BPS_DEN then curMark - nudge else BPS_DEN)
+        ewmaAfterHoursPrice curMark lastSlot curSlot rawMaxMove maxAllowed premBiased decay horizon
   if !(rawP > 0 && liveConfOk) && !isEmpty then
     SolanaM.require (nextMark != curMark) OErr.feedStale
-  k nextMark
+  return nextMark
 
-private theorem ite_bind' {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
+theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
   split <;> rfl
-
-private theorem liveK_split {β : Type} {d m c l r sl mx cb rp rc : UInt64} {e : Bool} {k : UInt64 → SolanaM β}
-    {s s' : SvmState} {x : β} (h : liveK d m c l r sl mx cb rp rc e k s = .ok x s') :
-    ∃ nm sB, liveK d m c l r sl mx cb rp rc e pure s = .ok nm sB ∧ k nm sB = .ok x s' := by
-  have eq : liveK d m c l r sl mx cb rp rc e k = liveK d m c l r sl mx cb rp rc e pure >>= k := by
-    unfold liveK
-    simp only [bind_assoc, pure_bind, ite_bind']
-  rw [eq] at h
-  exact step_bind h
 
 private abbrev Readback (s' sC : SvmState) (d next slot : UInt64) : Prop :=
   s'.readU64 (d + EwoOff.ewmaPrice) = next ∧ s'.readU64 (d + EwoOff.lastCrankSlot) = slot ∧
@@ -131,8 +133,8 @@ private abbrev CrankOut (s s' : SvmState) (cfg mkt live ewo perc : AccountView) 
           parseOracleFeed live (d + EwoOff.liveFeed) (d + EwoOff.liveFeedOwner) (d + EwoOff.liveFeedId)
             (sMd.readU8 (d + EwoOff.feedKind)) (sMd.readU8 (d + EwoOff.flags) &&& FLAG_PIN_LIVE_FID != 0) true
             (sMd.readU64 (d + EwoOff.maxFeedAge)) curSlot curTs sMd = .ok (rawP, rawC) sF ∧
-          liveK d m curMark lastSlot rawMax curSlot maxAllowed (sMd.readU64 (d + EwoOff.maxConfBps)) rawP rawC
-            isEmpty pure sF = .ok nextMark sB)
+          livePrice d m curMark lastSlot rawMax curSlot maxAllowed (sMd.readU64 (d + EwoOff.maxConfBps)) rawP rawC
+            isEmpty sF = .ok nextMark sB)
 
 private theorem settleStep (cur target step : UInt64) (empty : Bool) :
     PriceStep cur (computeSettleStepU64 cur target step empty) step empty :=
@@ -145,12 +147,6 @@ private theorem minLe (a b : UInt64) : (if a < b then a else b).toNat ≤ b.toNa
 private theorem md_step {β : Type} {a b c : UInt64} {f : UInt64 → SolanaM β} {s s' : SvmState} {r : β}
     (h : (md a b c >>= f) s = .ok r s') : ∃ q s₁, md a b c s = .ok q s₁ ∧ f q s₁ = .ok r s' :=
   step_bind h
-
-private theorem stores {d next slot : UInt64} {sC s' : SvmState} (hD : d.toNat + 368 ≤ 2 ^ 64)
-    (h : (storeU64 d EwoOff.ewmaPrice next >>= fun _ => storeU64 d EwoOff.lastCrankSlot slot) sC = .ok () s') :
-    Readback s' sC d next slot := by
-  svm_symexec h
-  refine ⟨?_, ?_, ?_, ?_, ?_, Or.inl ?_⟩ <;> svm_frame_close
 
 private theorem storesT {d next slot : UInt64} {c : Bool} {sC s' : SvmState} (hD : d.toNat + 368 ≤ 2 ^ 64)
     (h : (storeU64 d EwoOff.ewmaPrice next >>= fun _ => storeU64 d EwoOff.lastCrankSlot slot >>= fun _ =>
@@ -191,14 +187,21 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
       Or.inl ⟨by simpa using hc, rfl, rfl⟩⟩
   · obtain ⟨⟨rawP, rawC⟩, sF, hF, h⟩ := step_bind h
     svm_symexec h 1
-    obtain ⟨nm, sB, hL, h⟩ := liveK_split (k := fun nextMark => do
+    obtain ⟨nm, sB, hL, h⟩ := step_bind
+      (m := livePrice _ _ _ _ _ _ _ _ _ _ _) (f := fun nextMark => do
         cpiUpdateOracle _ _ _ _ nextMark _
         storeU64 _ EwoOff.ewmaPrice nextMark
-        storeU64 _ EwoOff.lastCrankSlot curSlot) h
+        storeU64 _ EwoOff.lastCrankSlot curSlot) (by
+          simpa only [livePrice, ewmaAfterHoursPrice, md, bind_assoc, ite_bind_solana, pure_bind] using h)
     obtain ⟨_, sC, hC, h⟩ := step_bind h
-    refine ⟨sC, _, _, _, _, sClk, sMd, sB, hClk, hMd, quot, ?_, hC, stores hD h,
+    have unitBind : (fun _ : Unit => pure () : Unit → SolanaM Unit) = pure := funext fun ⟨⟩ => rfl
+    have final := storesT (d := cfg.dataPtr) (next := nm) (slot := curSlot) (c := false) hD
+      (by simpa only [Bool.false_eq_true, ↓reduceIte, unitBind, bind_pure] using h)
+    refine ⟨sC, _, _, _, _, sClk, sMd, sB, hClk, hMd, quot, ?_, hC, final,
       Or.inr ⟨by simpa using hc, _, _, _, hF, hL⟩⟩
-    unfold liveK at hL
+    unfold livePrice ewmaAfterHoursPrice at hL
+    simp only [bind_assoc, ite_bind_solana, pure_bind] at hL
+    simp only [← md.eq_1] at hL
     svm_symexec +split hL using [md_step]
     all_goals
       subst hret
