@@ -270,6 +270,12 @@ theorem Ctx.other_leg {s0 s : SvmState} {d m p : Ptr} {i j : UInt64} {D : Dex} {
   · exact not_inSpan_of_spansDisjoint (legs_disj pf hj hi hne.symm)
       (inFieldSpans_inSpan (pf.leg hi).vl (by decide) h) hx
 /-! ### 4. Waterfall accounting -/
+set_option hygiene false in
+local notation "creditedMkt% " M:max c:max =>
+    { M with insFronted := M.insFronted - minU c M.insFronted,
+             insurance := M.insurance + minU c M.insFronted,
+             cumRepaid := M.cumRepaid + minU c M.insFronted,
+             realizedPool := M.realizedPool + (c - minU c M.insFronted) }
 section Credit
 variable {d m p lp : Ptr} (f : Frame d m p lp) (capDeb : UInt64)
     (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
@@ -281,10 +287,7 @@ local notation "CreditAccounting" =>
     ∃ D' M', Ctx s s' d m p lp D' M' H L ∧
       D' = { D with totalInsurance := D.totalInsurance + minU capDeb M.insFronted,
                     totalResidual := D.totalResidual + (capDeb - minU capDeb M.insFronted) } ∧
-      M' = { M with insFronted := M.insFronted - minU capDeb M.insFronted,
-                    insurance := M.insurance + minU capDeb M.insFronted,
-                    cumRepaid := M.cumRepaid + minU capDeb M.insFronted,
-                    realizedPool := M.realizedPool + (capDeb - minU capDeb M.insFronted) } ∧
+      M' = creditedMkt% M capDeb ∧
       (minU capDeb M.insFronted).toNat = min capDeb.toNat M.insFronted.toNat ∧
       D'.totalInsurance.toNat + D'.totalResidual.toNat =
         D.totalInsurance.toNat + D.totalResidual.toNat + capDeb.toNat
@@ -339,10 +342,8 @@ theorem mulHi64_spec (a b : UInt64) : (mulHi64 a b).toNat = a.toNat * b.toNat / 
   generalize b.toNat / 2 ^ 32 = bh at *
   rw [Nat.mod_eq_of_lt hP0, Nat.mod_eq_of_lt hP1, Nat.mod_eq_of_lt hP2, Nat.mod_eq_of_lt hP3]
   have hprod : a.toNat * b.toNat = (ah * bh) * 2 ^ 64 + (ah * bl + al * bh) * 2 ^ 32 + al * bl := by
-    rw [ha0, hb0, show (2 : Nat) ^ 64 = 2 ^ 32 * 2 ^ 32 from by decide]
-    generalize (2 : Nat) ^ 32 = X
-    simp only [Nat.mul_add, Nat.mul_comm, Nat.mul_left_comm]
-    omega
+    rw [ha0, hb0]
+    grind
   have hlt := Nat.mul_lt_mul'' hA hB
   rw [hprod] at hlt ⊢
   repeat rw [Nat.mod_eq_of_lt (by omega : _ < 2 ^ 64)]
@@ -398,36 +399,20 @@ theorem mulDiv64CeilSat_spec {a b d q : UInt64} {s s' : SvmState} (hd : 0 < d.to
     (h : mulDiv64CeilSat a b d s = .ok q s') :
     q.toNat = min (2 ^ 64 - 1) ((a.toNat * b.toNat + d.toNat - 1) / d.toNat) ∧ StepOK s s' 8 := by
   have eM : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  have hdm := Nat.div_add_mod' (a.toNat * b.toNat) d.toNat
+  have := Nat.mod_lt (a.toNat * b.toNat) hd
+  have := d.toNat_lt
   rw [ceilNat_eq _ _ hd]
   unfold mulDiv64CeilSat at h
-  svm_symexec +split h
-  · subst hret hpost
-    have := mulHi_ge hd hc
-    exact ⟨by split <;> omega, StepOK.refl _ _⟩
+  svm_peel_branches h using hSp
   all_goals
-    rw [hret]
-    refine ⟨?_, hstack, hframe.to_memStackOr hSp.2, hframe.slotEq⟩
-  · subst hc_1
-    split <;> omega
-  all_goals
-    have hne : q_1.toNat ≠ 2 ^ 64 - 1 := fun e => hc_1 (UInt64.toNat_inj.mp (e.trans eM.symm))
-    have := q_1.toNat_lt
-    have hq1 : (q_1 + 1).toNat = q_1.toNat + 1 := toNat_add_eq (by simpa using (by omega : q_1.toNat + 1 < 2 ^ 64))
-    have := Nat.div_add_mod' (a.toNat * b.toNat) d.toNat
-    have := Nat.mod_lt (a.toNat * b.toNat) hd
-    have := d.toNat_lt
-  · have hz := congrArg UInt64.toNat hc_3
-    rw [UInt64.toNat_mod, ka_hab hc_2, UInt64.toNat_zero] at hz
-    split <;> omega
-  · have hz : ¬ a.toNat * b.toNat % d.toNat = 0 := fun hz =>
-      hc_3 (by rw [eq_iff_toNat, UInt64.toNat_mod, ka_hab hc_2, hz, UInt64.toNat_zero])
-    split <;> omega
-  · have hz := congrArg UInt64.toNat hc_3
-    rw [UInt64.toNat_mul, UInt64.toNat_mul, hmulDiv_2] at hz
-    split <;> omega
-  · have hz : ¬ a.toNat * b.toNat % d.toNat = 0 := fun hz => hc_3 (by
-      rw [eq_iff_toNat, UInt64.toNat_mul, UInt64.toNat_mul, hmulDiv_2]
-      exact congrArg (· % 2 ^ 64) (by omega))
+    subst hret
+    refine ⟨?_, hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
+    try have := mulHi_ge hd hbranch
+    try rw [← hmulDiv_2] at hdm ⊢
+    try simp only [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_mod, ka_hab hbranch_2] at hbranch_3
+    simp only [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_mul, UInt64.toNat_zero, UInt64.toNat_add,
+      UInt64.toNat_one, eM] at *
     split <;> omega
 /-! ### 6. Margin requirements & ADL helpers -/
 theorem c_pos_scale : POS_SCALE.toNat = 1000000 := rfl
@@ -465,11 +450,7 @@ theorem adlDustMargin_toNat (eff oi raw : UInt64) :
   unfold adlDustMargin adlDustNat
   simp only [Bool.or_eq_true, beq_iff_eq, ge_iff_le, UInt64.le_iff_toNat_le, eq_iff_toNat, decide_eq_true_eq,
     UInt64.toNat_zero, or_assoc]
-  split
-  · rfl
-  · have h2m : (2_000_000 : UInt64).toNat = 2_000_000 := rfl
-    have h1n : (1 : UInt64).toNat = 1 := rfl
-    u64_arith
+  split <;> first | rfl | u64_arith
 theorem computeMarginWithAdlFloor_spec {eff oi raw mark bps floor r : UInt64} {s s' : SvmState}
     (hSp : StackRoom s 16) (h : computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r s') :
     r.toNat = marginAdlFloorNat eff.toNat oi.toNat raw.toNat mark.toNat bps.toNat floor.toNat ∧ StepOK s s' 16 := by
@@ -828,18 +809,15 @@ theorem verifyLegFreshAgainstMkt_spec (pfl lp mkt progId cur : UInt64) (rl : Boo
       (Leg.read s1 lp).posPnl.toNat + (PortfolioHeader.read s1 pfl).capital.toNat +
         (Leg.read s1 lp).lockedMm.toNat < loss.toNat) := by
   intro M L
-  unfold verifyLegFreshAgainstMkt at h
-  svm_peel_body h
   obtain ⟨hkEq, hoi, hrw⟩ := mkt_side_eq (AccountView.dataPtr mkt) s L.side
-  rw [hkEq] at h
-  split at h
-  · svm_peel_body h
+  unfold verifyLegFreshAgainstMkt at h
+  svm_peel_branches h
+  · rw [hkEq] at hreq_3
     rw [hoi, hrw] at h
     bdn eff sA hA
     bdn e0 sB hB
-    try dsimp only at h
     svm_peel_body h
-    refine Or.inl ⟨by assumption, by assumption, by simpa [bne_iff_ne] using hreq_4,
+    refine Or.inl ⟨hreq_2, hreq_3, by simpa [bne_iff_ne] using hreq_4,
       sA, eff, sB, e0, hA, hB, by assumption, fun hrl => ?_⟩
     rw [ite_eq_left hrl] at h
     bdn i0 sC hC
@@ -847,13 +825,11 @@ theorem verifyLegFreshAgainstMkt_spec (pfl lp mkt progId cur : UInt64) (rl : Boo
     refine ⟨sC, i0, hC, ?_⟩
     simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact hreq_6
-  · rename_i hcase
-    try dsimp only at h
-    svm_peel_body h
+  · rw [hkEq] at h hreq_2
     bdn loss sL hL
     svm_symexec h
-    simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hcase
-    refine Or.inr ⟨hcase.1, by simpa using hcase.2, by assumption, _, loss, hL, ?_⟩
+    simp only [Bool.or_eq_true, beq_iff_eq, not_or] at hbranch
+    refine Or.inr ⟨hbranch.1, by simpa using hbranch.2, hreq_2, _, loss, hL, ?_⟩
     have hlt := UInt64.lt_iff_toNat_lt.mp hreq_3
     rwa [toNat_add_eq hadd_1, toNat_add_eq hadd] at hlt
 /-! ### 9. Winner realization, shortfall & `writeOffShortfall` -/
@@ -872,11 +848,27 @@ theorem MktRel.trans {D D1 D2 : Dex} {M M1 M2 : Market} {stable : Prop}
     (a : MktRel D D1 M M1 stable) (b : MktRel D1 D2 M1 M2) : MktRel D D2 M M2 stable :=
   ⟨b.inv ∘ a.inv, b.keys.trans a.keys, fun hs => (b.status trivial).trans (a.status hs)⟩
 
+set_option hygiene false in
+local notation "frontedMkt% " M:max pos:max rPool:max =>
+    { M with realizedPool := M.realizedPool - minU pos rPool,
+             insurance := M.insurance - (pos - minU pos rPool),
+             insFronted := M.insFronted + (pos - minU pos rPool),
+             cumFronted := M.cumFronted + (pos - minU pos rPool),
+             totalPosPnl := M.totalPosPnl - pos }
+set_option hygiene false in
+local notation "WriteOffOut% " a:max b:max =>
+    ∃ D' M', Ctx a b d m p lp D' M' H L ∧
+      D' = { D with totalBuffer := D.totalBuffer - minU sf M.buffer,
+                    totalInsurance := D.totalInsurance + minU (minU sf M.buffer) M.insFronted,
+                    totalResidual := D.totalResidual + (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } ∧
+      M' = { M with buffer := M.buffer - minU sf M.buffer, cumBadDebtPaid := M.cumBadDebtPaid + minU sf M.buffer,
+                    insFronted := M.insFronted - minU (minU sf M.buffer) M.insFronted,
+                    insurance := M.insurance + minU (minU sf M.buffer) M.insFronted,
+                    cumRepaid := M.cumRepaid + minU (minU sf M.buffer) M.insFronted,
+                    realizedPool := M.realizedPool + (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } ∧
+      bucketSum D' = bucketSum D ∧ D'.vaultBalance = D.vaultBalance ∧ (MktPnlSolvent M → MktPnlSolvent M')
 theorem credit_mkt_inv_spec {M : Market} {capDeb : UInt64} (hI : MktGlobalInv M) :
-    MktGlobalInv { M with insFronted := M.insFronted - minU capDeb M.insFronted,
-                          insurance := M.insurance + minU capDeb M.insFronted,
-                          cumRepaid := M.cumRepaid + minU capDeb M.insFronted,
-                          realizedPool := M.realizedPool + (capDeb - minU capDeb M.insFronted) } := by
+    MktGlobalInv (creditedMkt% M capDeb) := by
   obtain ⟨h1, h2, h3, hmx, hz, h6⟩ := hI
   refine ⟨h1, h2, h3, ?_, fun hb => by simp [hz hb, minU], h6⟩
   rcases hmx with pool | fronted
@@ -893,11 +885,7 @@ theorem realizeFrontedPnl_spec {d m p lp : Ptr} (f : Frame d m p lp) (posPnl rPo
         D' = { D with totalResidual := D.totalResidual - minU posPnl rPool,
                       totalInsurance := D.totalInsurance - (posPnl - minU posPnl rPool),
                       totalCapital := D.totalCapital + posPnl } ∧
-        M' = { M with realizedPool := M.realizedPool - minU posPnl rPool,
-                      insurance := M.insurance - (posPnl - minU posPnl rPool),
-                      insFronted := M.insFronted + (posPnl - minU posPnl rPool),
-                      cumFronted := M.cumFronted + (posPnl - minU posPnl rPool),
-                      totalPosPnl := M.totalPosPnl - posPnl } ∧
+        M' = frontedMkt% M posPnl rPool ∧
         H' = { H with capital := H.capital + posPnl } ∧ posPnl.toNat ≤ M.totalPosPnl.toNat ∧
         H'.capital.toNat = H.capital.toNat + posPnl.toNat ∧ bucketSum D' = bucketSum D ∧
         D'.vaultBalance = D.vaultBalance ∧ (MktPnlSolvent M → MktPnlSolvent M'))) := by
@@ -919,7 +907,6 @@ theorem realizeFrontedPnl_spec {d m p lp : Ptr} (f : Frame d m p lp) (posPnl rPo
     by_cases h1 : fromR > 0 <;> by_cases h2 : fromIns > 0 <;> simp only [h1, h2, ↓reduceIte] at h
     all_goals
       ctx_peel h
-    all_goals
       obtain ⟨hr0, rfl⟩ := (pure_ok_iff _ _ _ _).mp h
       try obtain rfl := u64_eq_zero_of_not_pos h1
       try obtain rfl := u64_eq_zero_of_not_pos h2
@@ -945,11 +932,7 @@ def WinnerOut (s s' : SvmState) (d m p lp : Ptr) (D : Dex) (M : Market) (H : Por
        (D' = { D with totalResidual := D.totalResidual - minU pos M.realizedPool,
                       totalInsurance := D.totalInsurance - (pos - minU pos M.realizedPool),
                       totalCapital := D.totalCapital + pos } ∧
-        M' = { M with realizedPool := M.realizedPool - minU pos M.realizedPool,
-                      insurance := M.insurance - (pos - minU pos M.realizedPool),
-                      insFronted := M.insFronted + (pos - minU pos M.realizedPool),
-                      cumFronted := M.cumFronted + (pos - minU pos M.realizedPool),
-                      totalPosPnl := M.totalPosPnl - pos } ∧ H' = { H with capital := H.capital + pos })))
+        M' = frontedMkt% M pos M.realizedPool ∧ H' = { H with capital := H.capital + pos })))
 theorem frontedFinish {s s1 s' : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) (pos ret avail : UInt64)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s s1 d m p lp D M H L)
     (h : realizeFrontedPnl d m p pos M.realizedPool M.totalPosPnl avail s1 = .ok ret s') :
@@ -1018,25 +1001,12 @@ private theorem creditLoss_solv (rPool insF totPnl cap : UInt64)
     (hs : totPnl.toNat + insF.toNat ≤ rPool.toNat) :
     totPnl.toNat + (insF - minU cap insF).toNat ≤ (rPool + (cap - minU cap insF)).toNat := by
   have hmr := minU_toNat cap insF
-  have hsub : (cap - minU cap insF).toNat = cap.toNat - (minU cap insF).toNat := toNat_sub_eq (by omega)
-  rw [← hsub] at hbR
-  rw [toNat_add_eq hbR, hsub, toNat_sub_eq (by omega)]
-  omega
+  u64_arith
 theorem writeOffShortfall_spec {d m p lp : Ptr} (f : Frame d m p lp) (sf ret : UInt64) (allowBankrupt : Bool)
     (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D)
     (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H) (hL : Leg.read s lp = L)
     (h : writeOffShortfall d m sf allowBankrupt s = .ok ret s') :
-    ret = sf ∧ ((sf = 0 ∧ Ctx s s' d m p lp D M H L) ∨ (sf ≠ 0 ∧ allowBankrupt = true ∧
-      ∃ D' M', Ctx s s' d m p lp D' M' H L ∧
-        D' = { D with totalBuffer := D.totalBuffer - minU sf M.buffer,
-                      totalInsurance := D.totalInsurance + minU (minU sf M.buffer) M.insFronted,
-                      totalResidual := D.totalResidual + (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } ∧
-        M' = { M with buffer := M.buffer - minU sf M.buffer, cumBadDebtPaid := M.cumBadDebtPaid + minU sf M.buffer,
-                      insFronted := M.insFronted - minU (minU sf M.buffer) M.insFronted,
-                      insurance := M.insurance + minU (minU sf M.buffer) M.insFronted,
-                      cumRepaid := M.cumRepaid + minU (minU sf M.buffer) M.insFronted,
-                      realizedPool := M.realizedPool + (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } ∧
-        bucketSum D' = bucketSum D ∧ D'.vaultBalance = D.vaultBalance ∧ (MktPnlSolvent M → MktPnlSolvent M'))) := by
+    ret = sf ∧ ((sf = 0 ∧ Ctx s s' d m p lp D M H L) ∨ (sf ≠ 0 ∧ allowBankrupt = true ∧ WriteOffOut% s s')) := by
   have c : Ctx s s d m p lp D M H L := ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩
   unfold writeOffShortfall at h
   by_cases hs0 : (sf == 0) = true <;> simp only [hs0, Bool.false_eq_true, ↓reduceIte] at h
@@ -1323,10 +1293,7 @@ theorem capStep_spec {s0 s s1 : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) 
       D' = { D with totalCapital := D.totalCapital - capDeb,
                     totalInsurance := D.totalInsurance + minU capDeb M.insFronted,
                     totalResidual := D.totalResidual + (capDeb - minU capDeb M.insFronted) } ∧
-      M' = { M with insFronted := M.insFronted - minU capDeb M.insFronted,
-                    insurance := M.insurance + minU capDeb M.insFronted,
-                    cumRepaid := M.cumRepaid + minU capDeb M.insFronted,
-                    realizedPool := M.realizedPool + (capDeb - minU capDeb M.insFronted) } ∧
+      M' = creditedMkt% M capDeb ∧
       bucketSum D' = bucketSum D ∧ D'.vaultBalance = D.vaultBalance ∧ (MktPnlSolvent M → MktPnlSolvent M') := by
   unfold capStep at h
   by_cases hq : capDeb > 0 <;> simp only [hq, ↓reduceIte] at h
@@ -1343,16 +1310,7 @@ theorem capStep_spec {s0 s s1 : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) 
 theorem writeOff_unified {s0 s s1 : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) (sf ret : UInt64)
     (allowBankrupt : Bool) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s0 s d m p lp D M H L)
     (h : writeOffShortfall d m sf allowBankrupt s = .ok ret s1) :
-    ret = sf ∧ (sf ≠ 0 → allowBankrupt = true) ∧ ∃ D' M', Ctx s0 s1 d m p lp D' M' H L ∧
-      D' = { D with totalBuffer := D.totalBuffer - minU sf M.buffer,
-                    totalInsurance := D.totalInsurance + minU (minU sf M.buffer) M.insFronted,
-                    totalResidual := D.totalResidual + (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } ∧
-      M' = { M with buffer := M.buffer - minU sf M.buffer, cumBadDebtPaid := M.cumBadDebtPaid + minU sf M.buffer,
-                    insFronted := M.insFronted - minU (minU sf M.buffer) M.insFronted,
-                    insurance := M.insurance + minU (minU sf M.buffer) M.insFronted,
-                    cumRepaid := M.cumRepaid + minU (minU sf M.buffer) M.insFronted,
-                    realizedPool := M.realizedPool + (minU sf M.buffer - minU (minU sf M.buffer) M.insFronted) } ∧
-      bucketSum D' = bucketSum D ∧ D'.vaultBalance = D.vaultBalance ∧ (MktPnlSolvent M → MktPnlSolvent M') := by
+    ret = sf ∧ (sf ≠ 0 → allowBankrupt = true) ∧ WriteOffOut% s0 s1 := by
   obtain ⟨hr, ⟨hz, c2⟩ | ⟨hne, hab, D', M', c2, hD, hM, hb, hv, hs⟩⟩ :=
     writeOffShortfall_spec f sf ret allowBankrupt s s1 c.rd c.rm c.rh c.rl h
   · subst hz
@@ -1444,11 +1402,7 @@ theorem creditSatGain_spec {d m p lp : Ptr} (f : Frame d m p lp) (posPnl rawGain
 theorem fronted_mkt_inv_s {M : Market} {pos rPool totPnl availIns : UInt64} (hI : MktGlobalInv M)
     (hRP : rPool = M.realizedPool) (hAv : M.maxFrontBps = 0 → availIns = 0)
     (hg : totPnl.toNat ≤ rPool.toNat + availIns.toNat ∧ pos.toNat ≤ totPnl.toNat) :
-    MktGlobalInv { M with realizedPool := M.realizedPool - minU pos rPool,
-                          insurance := M.insurance - (pos - minU pos rPool),
-                          insFronted := M.insFronted + (pos - minU pos rPool),
-                          cumFronted := M.cumFronted + (pos - minU pos rPool),
-                          totalPosPnl := M.totalPosPnl - pos } := by
+    MktGlobalInv (frontedMkt% M pos rPool) := by
   rw [hRP] at hg ⊢
   have := minU_toNat pos M.realizedPool
   have := hI.2.2.2.1

@@ -113,9 +113,7 @@ def resolvedInv (s : St) : Prop :=
 
 theorem sum8_upd_leg (legs : Fin 8 → Leg) (i : Fin 8) (l' : Leg) (g : Leg → Nat) :
     sum8 (fun j => g (upd legs i l' j)) + g (legs i) = sum8 (fun j => g (legs j)) + g l' := by
-  rw [show (fun j => g (upd legs i l' j)) = upd (fun j => g (legs j)) i (g l') from
-    funext fun j => by simp only [upd]; split <;> rfl]
-  exact sum8_upd (fun j => g (legs j)) i (g l')
+  rcases i with ⟨_ | _ | _ | _ | _ | _ | _ | _ | n, hn⟩ <;> simp (config := {decide := true}) [sum8, upd] <;> omega
 
 private theorem setLeg_sum_ok (f : Fin 8 → Leg) (i : Fin 8) (l' : Leg) (g : Leg → Nat) (tot : Nat)
     (ht : tot = sum8 (fun j => g (f j))) : tot - g (f i) + g l' = sum8 (fun j => g (upd f i l' j)) := by
@@ -345,20 +343,15 @@ theorem freeIfEmpty_other (s : St) (i j : Fin 8) (h : j ≠ i) : (freeIfEmpty s 
 theorem freeIfEmpty_self (s : St) (i : Fin 8) :
     (freeIfEmpty s i).pfl.legs i = s.pfl.legs i ∨ (freeIfEmpty s i).pfl.legs i = Leg.empty := by
   rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> simp [e, setLeg, upd]
-theorem freeIfEmpty_mkt (s : St) (i : Fin 8) : (freeIfEmpty s i).mkt = s.mkt := by
-  rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> simp [e]
-theorem freeIfEmpty_slot (s : St) (i : Fin 8) : (freeIfEmpty s i).slot = s.slot := by
-  rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> simp [e]
-theorem freeIfEmpty_dex (s : St) (i : Fin 8) : (freeIfEmpty s i).dex = s.dex := by
-  rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> simp [e]
+theorem freeIfEmpty_mkt (s : St) (i : Fin 8) : (freeIfEmpty s i).mkt = s.mkt := by grind [freeIfEmpty_elim]
+theorem freeIfEmpty_slot (s : St) (i : Fin 8) : (freeIfEmpty s i).slot = s.slot := by grind [freeIfEmpty_elim]
+theorem freeIfEmpty_dex (s : St) (i : Fin 8) : (freeIfEmpty s i).dex = s.dex := by grind [freeIfEmpty_elim]
 theorem freeIfEmpty_count (s : St) (i : Fin 8) (h : (s.pfl.legs i).isOpen = false) :
     countOpen (freeIfEmpty s i).pfl = countOpen s.pfl := by
-  rcases freeIfEmpty_elim (s := s) (i := i) with e | e <;> rw [e]
-  exact setLeg_count' _ _ _ (by rw [Leg.openInd, Leg.openInd, h, show Leg.empty.isOpen = false from rfl])
+  grind [freeIfEmpty_elim, setLeg_count', Leg.openInd, Leg.empty, Leg.isOpen]
 theorem freeIfEmpty_inv {s : St} (h : Inv s) (i : Fin 8) : Inv (freeIfEmpty s i) := by
-  rcases freeIfEmpty_elim (s := s) (i := i) with e | e; · rw [e]; exact h
-  · obtain ⟨hb, hcc, he⟩ := h
-    exact e ▸ ⟨hb, by simp only [capCovered, setLeg, Leg.empty] at hcc ⊢; omega, setLeg_exact he i _⟩
+  have := setLeg_exact h.2.2 i Leg.empty
+  grind [freeIfEmpty_elim, Inv, capCovered, bucketConserved, setLeg, Leg.empty]
 theorem freeIfEmpty_notOpen (s : St) (i : Fin 8) (h : (s.pfl.legs i).isOpen = false) :
     ((freeIfEmpty s i).pfl.legs i).isOpen = false := by
   rcases freeIfEmpty_self s i with e | e <;> first | rwa [e] | simp [e, Leg.isOpen, Leg.empty]
@@ -371,9 +364,8 @@ theorem applyFee_other (s : St) (i j : Fin 8) (f : Nat) (h : j ≠ i) :
     (applyFee s i f).pfl.legs j = s.pfl.legs j := by simp [applyFee, setLeg, upd, h]
 theorem applyFee_inv {s : St} (h : Inv s) (i : Fin 8) (fee : Nat)
     (hfee : fee ≤ s.pfl.capital + (s.pfl.legs i).lockedMm) : Inv (applyFee s i fee) := by
-  obtain ⟨hb, hc, he⟩ := h; have := leg_lock_le he i
-  exact ⟨by simp only [bucketConserved, capCovered, applyFee] at hb hc ⊢; omega,
-         by simp only [capCovered, applyFee, setLeg] at hc ⊢; omega, setLeg_exact he i _⟩
+  exact ⟨by grind [bucketConserved, capCovered, applyFee, Inv, leg_lock_le],
+    by grind [capCovered, applyFee, setLeg, Inv, leg_lock_le], setLeg_exact h.2.2 i _⟩
 
 def mktPnlBacked (s : St) : Prop :=
   s.mkt.totalPosPnl + s.mkt.insFronted ≤ s.mkt.realizedPool ∧ s.mkt.insFronted ≤ s.mkt.insurance
@@ -399,15 +391,13 @@ theorem settleApply_backed {s : St} (h : mktPnlBacked s) (i : Fin 8) (a b c d : 
 theorem settleApply_inv {s : St} (h : Inv s) (i : Fin 8) (burned freeDeb lockDeb sf : Nat)
     (h1 : freeDeb ≤ s.pfl.capital) (h2 : lockDeb ≤ (s.pfl.legs i).lockedMm) :
     Inv (settleApply s i burned freeDeb lockDeb sf) := by
-  obtain ⟨hb, hc, he⟩ := h; have := leg_lock_le he i
-  exact ⟨by simp only [bucketConserved, capCovered, settleApply, routeToMarket] at hb hc ⊢; omega,
-         by simp only [capCovered, settleApply, setLeg] at hc ⊢; omega, setLeg_exact he i _⟩
+  exact ⟨by grind [bucketConserved, capCovered, settleApply, routeToMarket, Inv, leg_lock_le],
+    by grind [capCovered, settleApply, setLeg, Inv, leg_lock_le], setLeg_exact h.2.2 i _⟩
 
 private theorem settleLeg_elim {s s1 : St} {i : Fin 8} {sf : Nat} {b : Bool} (hs : settleLeg s i b = some (s1, sf)) :
     ∃ x y z w, s1 = syncLeg (settleApply s i x y z w) i ∧ y ≤ s.pfl.capital ∧ z ≤ (s.pfl.legs i).lockedMm := by
-  unfold settleLeg at hs; dsimp only at hs; split at hs; · cases hs
-  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hs)
-  exact ⟨_, _, _, _, rfl, Nat.min_le_right .., Nat.min_le_right ..⟩
+  unfold settleLeg at hs
+  grind
 
 theorem settleLeg_form {s s1 : St} {sf : Nat} {b : Bool} (hs : settleLeg s i b = some (s1, sf)) :
     ∃ x y z w, s1 = syncLeg (settleApply s i x y z w) i :=
@@ -464,9 +454,8 @@ theorem liq_struct {s : St} {i : Fin 8} {mode q : Nat} {r : LiqResult}
       r.maxFee = mulDiv (mulDivCeil (mulDiv r.rawClose (sideAdl s1.mkt (s1.pfl.legs i)) ADL_ONE)
                   s1.mkt.markPrice POS_SCALE) s1.mkt.liqFeeBps BPS_DEN ∧
       r.liqFee = capFee r.maxFee (r.freeCap + r.legLock) ∧ (s.pfl.legs i).isOpen = true := by
-  unfold pureOp12Liquidate at h; obtain ⟨hc, h⟩ := ite_none_some h; dsimp only at h
-  split at h; · cases h
-  · obtain ⟨hc2, h⟩ := ite_none_some h; cases h; exact ⟨_, _, ‹_›, hc2.1, rfl, rfl, rfl, rfl, rfl, hc.2.2.2⟩
+  unfold pureOp12Liquidate at h
+  split at h <;> (try split at h) <;> grind
 
 theorem pureOp12Liquidate_anti_selective_all_active_legs_fresh {s : St} {i : Fin 8} {mode q : Nat}
     {r : LiqResult} (h : pureOp12Liquidate s i mode q = some r) :
@@ -482,19 +471,15 @@ theorem pureOp12Liquidate_fee_exact {s : St} {i : Fin 8} {mode q : Nat} {r : Liq
     r.liqFee = min r.maxFee (r.freeCap + r.legLock) ∧ r.liqFee ≤ r.freeCap + r.legLock ∧
     r.st.dex.vault + r.liqFee = s.dex.vault := by
   obtain ⟨s1, _, hs, _, hst, hfc, hll, _, hlf, -⟩ := liq_struct h
-  obtain ⟨hb, hc, he⟩ := settleLeg_inv hI i hs; have := settleLeg_vault hs; have := leg_lock_le he i
-  have hmin : r.liqFee = min r.maxFee (r.freeCap + r.legLock) := by rw [hlf, capFee_eq_min]
-  refine ⟨hmin, by omega, ?_⟩
-  rw [hst, liqTail_vault]; unfold bucketConserved at hb; unfold capCovered at hc; rw [hfc, hll] at *; omega
+  obtain ⟨hb, hc, he⟩ := settleLeg_inv hI i hs
+  grind [settleLeg_vault, leg_lock_le, capFee_eq_min, liqTail_vault, bucketConserved, capCovered]
 
 theorem pureOp12Liquidate_preserves_bucketConserved_and_mktPnlSolvent {s : St} {i : Fin 8} {mode q : Nat}
     {r : LiqResult} (hI : Inv s) (hB : mktPnlBacked s) (h : pureOp12Liquidate s i mode q = some r) :
     bucketConserved r.st ∧ mktPnlSolvent r.st ∧ mktPnlBacked r.st ∧ capCovered r.st ∧ pflMmExact r.st.pfl := by
   obtain ⟨s1, _, hs, _, hst, hfc, hll, _, hlf, -⟩ := liq_struct h
-  have hle : r.liqFee ≤ s1.pfl.capital + (s1.pfl.legs i).lockedMm := by rw [hlf, capFee_eq_min, hfc, hll]; omega
-  have hT := liqTail_inv (settleLeg_inv hI i hs) i mode r.liqFee r.rawClose hle
-  have hBk := liqTail_backed (settleLeg_backed hB hs) i mode r.liqFee r.rawClose
-  rw [← hst] at hT hBk; exact ⟨hT.1, mktPnlBacked_solvent hBk, hBk, hT.2.1, hT.2.2⟩
+  have hT := liqTail_inv (settleLeg_inv hI i hs) i mode r.liqFee r.rawClose (by grind [capFee_eq_min])
+  grind [liqTail_backed, settleLeg_backed, mktPnlBacked_solvent, Inv]
 
 theorem closeLeg_notOpen (l : Leg) : (closeLeg l).isOpen = false := by simp [closeLeg, Leg.isOpen]
 theorem clearTail_activeLegs (s1 : St) (i : Fin 8) : (clearTail s1 i).mkt.activeLegs = s1.mkt.activeLegs - 1 := by
@@ -512,20 +497,17 @@ theorem clearTail_inv {s1 : St} (h : Inv s1) (i : Fin 8) : Inv (clearTail s1 i) 
   exact ⟨hb, by simp only [capCovered, setLeg, closeLeg] at hc ⊢; omega, setLeg_exact he i _⟩
 theorem clearTail_count (s1 : St) (i : Fin 8) (hop : (s1.pfl.legs i).isOpen = true) :
     countOpen (clearTail s1 i).pfl + 1 = countOpen s1.pfl := by
-  unfold clearTail; dsimp only
-  rw [freeIfEmpty_count _ _ (by rw [syncLeg_isOpen]; simp [setLeg, upd, closeLeg_notOpen]), syncLeg_count]
-  have := setLeg_count s1.pfl i (closeLeg (s1.pfl.legs i)); simp_all [Leg.openInd, closeLeg_notOpen]
+  grind [clearTail, freeIfEmpty_count, syncLeg_isOpen, syncLeg_count, setLeg_count, setLeg_self, closeLeg_notOpen,
+    Leg.openInd]
 theorem clear_struct {s s' : St} {i : Fin 8} (h : pureOp13ClearDeadLeg s i = some s') :
     ∃ s1 sf, settleLeg s i true = some (s1, sf) ∧ (0 < sf → allFresh s1) ∧ s' = clearTail s1 i ∧
       (s.pfl.legs i).isOpen = true ∧ 0 < s.mkt.activeLegs := by
-  unfold pureOp13ClearDeadLeg at h; obtain ⟨hc, h⟩ := ite_none_some h
-  split at h; · cases h
-  · obtain ⟨hf, h⟩ := ite_none_some h; cases h; exact ⟨_, _, ‹_›, hf, rfl, hc.2.1, hc.2.2⟩
+  unfold pureOp13ClearDeadLeg at h
+  split at h <;> (try split at h) <;> grind
 theorem pureOp13ClearDeadLeg_strictly_decreases_activeLegs {s s' : St} {i : Fin 8}
     (h : pureOp13ClearDeadLeg s i = some s') :
     s'.mkt.activeLegs < s.mkt.activeLegs ∧ s'.mkt.activeLegs + 1 = s.mkt.activeLegs := by
-  obtain ⟨s1, _, hs, -, rfl, -, hpos⟩ := clear_struct h; obtain ⟨x, y, z, w, rfl⟩ := settleLeg_form hs
-  have := settleApply_activeLegs s i x y z w; rw [clearTail_activeLegs, syncLeg_mkt]; omega
+  grind [clear_struct, settleLeg_form, settleApply_activeLegs, clearTail_activeLegs, syncLeg_mkt]
 
 /-! ### Resolve / Claim / Refresh / Drain / Genesis -/
 theorem pureOp16ResolveMarket_inv {s s' : St} (hI : Inv s) (h : pureOp16ResolveMarket s = some s') :
@@ -546,9 +528,8 @@ theorem pureOp17ClaimResolved_solvent_and_conserved {s s' : St} {i : Fin 8} (hI 
     bucketConserved s' ∧ capCovered s' ∧ pflMmExact s'.pfl ∧ resolvedInv s' := by
   unfold pureOp17ClaimResolved at h; obtain ⟨hc, h⟩ := ite_none_some h; cases h
   have hpay := claimPay_le_realized i hc.1 hinv hc.2.2.2.2; obtain ⟨hb, hcc, he⟩ := hI; have := leg_lock_le he i
-  have hF := freeIfEmpty_inv (⟨by simp only [bucketConserved, claimApply] at hb ⊢; omega,
-    by simp only [capCovered, claimApply, setLeg] at hcc ⊢; omega, setLeg_exact he i _⟩ :
-    Inv (claimApply s i (claimPay s i))) i
+  have hF := freeIfEmpty_inv (show Inv (claimApply s i (claimPay s i)) from ⟨by grind [bucketConserved, claimApply],
+    by grind [capCovered, claimApply, setLeg], setLeg_exact he i _⟩) i
   refine ⟨hpay, by rw [freeIfEmpty_mkt]; simp only [claimApply]; omega, hF.1, hF.2.1, hF.2.2, fun _ => ?_⟩
   have hi := hinv hc.1
   have hmul : claimPay s i * s.mkt.resolvedDen ≤ (s.pfl.legs i).posPnl * s.mkt.resolvedNum := by
@@ -587,43 +568,35 @@ theorem clear_step {s : St} {i : Fin 8} (hI : Inv s) (hW : windDownReadyInv s)
     (hst : s.mkt.status = STATUS_WINDDOWN) (hop : (s.pfl.legs i).isOpen = true) :
     ∃ s', pureOp13ClearDeadLeg s i = some s' ∧ Inv s' ∧ windDownReadyInv s' ∧
       s'.mkt.status = STATUS_WINDDOWN ∧ s'.mkt.activeLegs + 1 = s.mkt.activeLegs := by
-  have hcount : 0 < s.mkt.activeLegs := Nat.lt_of_lt_of_eq (countOpen_pos_of_open hop) hW.1.symm
-  obtain ⟨⟨s1, sf⟩, hs⟩ := settleLeg_total (s := s) i; obtain ⟨x, y, z, w, rfl⟩ := settleLeg_form hs
-  have hsl := settleLeg_slot hs
+  obtain ⟨⟨s1, sf⟩, hs⟩ := settleLeg_total (s := s) i
+  obtain ⟨x, y, z, w, rfl⟩ := settleLeg_form hs
+  have hex : s.mkt.activeLegs = countOpen s.pfl := hW.1
+  have hcount := countOpen_pos_of_open hop
+  have hcl : ∀ j, (s.pfl.legs j).isOpen = true → (s.pfl.legs j).lastRefreshSlot = s.slot := hW.2 hst
   have hfresh : allFresh (syncLeg (settleApply s i x y z w) i) := fun j hj => by
-    by_cases hji : j = i; · subst hji; rw [syncLeg_fresh]; rfl
-    · rw [settleLeg_other hs hji] at hj ⊢; rw [hsl]; exact hW.2 hst j hj
-  have hcl : pureOp13ClearDeadLeg s i = some (clearTail (syncLeg (settleApply s i x y z w) i) i) := by
-    simp [pureOp13ClearDeadLeg, hst, hop, hcount, hs, hfresh]
-  have hact := settleApply_activeLegs s i x y z w; have hcnt := settleApply_count s i x y z w
-  have hct := clearTail_count (syncLeg (settleApply s i x y z w) i) i
-    (by rw [syncLeg_isOpen, settleApply_isOpen]; exact hop)
-  have hex := hW.1; unfold activeLegsExact at hex
-  refine ⟨_, hcl, clearTail_inv (settleLeg_inv hI i hs) i, ⟨?_, fun _ j hj => ?_⟩, ?_, ?_⟩
-  · unfold activeLegsExact; rw [clearTail_activeLegs, syncLeg_mkt, syncLeg_count] at *; omega
-  · have hji : j ≠ i := fun e => by subst e; rw [clearTail_not_open] at hj; cases hj
-    unfold clearableLeg; rw [clearTail_other _ _ _ hji, settleLeg_other hs hji] at hj ⊢
-    rw [clearTail_slot, hsl]; exact hW.2 hst j hj
-  · rw [clearTail_status, syncLeg_mkt]; exact settleApply_winddown s i x y z w hst
-  · rw [clearTail_activeLegs, syncLeg_mkt]; omega
+    grind [syncLeg_fresh, syncLeg_other, settleApply_other, syncLeg_slot, settleApply_slot]
+  have hct := clearTail_count (syncLeg (settleApply s i x y z w) i) i (by rwa [syncLeg_isOpen, settleApply_isOpen])
+  refine ⟨_, by simp [pureOp13ClearDeadLeg, hst, hop, hex ▸ hcount, hs, hfresh],
+    clearTail_inv (settleLeg_inv hI i hs) i, ⟨?_, fun _ j hj => show _ = _ from ?_⟩, ?_, ?_⟩
+  all_goals grind [clearTail_activeLegs, syncLeg_mkt, syncLeg_count, settleApply_activeLegs, settleApply_count,
+    clearTail_not_open, clearTail_other, clearTail_slot, syncLeg_other, settleApply_other, clearTail_status,
+    settleApply_winddown, syncLeg_slot, settleApply_slot, activeLegsExact]
 
 theorem pureWindDown_terminates_to_resolved :
     ∀ (n : Nat) (s : St), Inv s → windDownReadyInv s → s.mkt.status = STATUS_WINDDOWN →
       s.mkt.activeLegs = n →
       ∃ s', drainN (n + 1) s = some s' ∧ s'.mkt.status = STATUS_RESOLVED ∧ Inv s' ∧ resolvedInv s'
   | 0, s, hI, hW, hst, hn => by
-    have hf : firstOpen s.pfl = none := by
-      cases hf : firstOpen s.pfl with | none => rfl | some i =>
-        exact absurd (hW.1.symm.trans hn) (Nat.ne_of_gt (countOpen_pos_of_open (firstOpen_some hf)))
+    have hf : firstOpen s.pfl = none := Option.eq_none_iff_forall_ne_some.mpr fun i hi =>
+      absurd (hW.1.symm.trans hn) (Nat.ne_of_gt (countOpen_pos_of_open (firstOpen_some hi)))
     obtain ⟨_, hr⟩ : ∃ s', pureOp16ResolveMarket s = some s' := by simp [pureOp16ResolveMarket, hst, hn]
     obtain ⟨h1, h2, h3⟩ := pureOp16ResolveMarket_inv hI hr
     exact ⟨_, by simp only [drainN, drainStep, hf, hr, Option.bind], h2, h1, h3⟩
   | n + 1, s, hI, hW, hst, hn => by
-    have hc : countOpen s.pfl = n + 1 := by have := hW.1; unfold activeLegsExact at this; omega
-    obtain ⟨i, hi⟩ := countOpen_pos hc
+    obtain ⟨i, hi⟩ := countOpen_pos (hW.1.symm.trans hn)
     obtain ⟨s1, hcl, hI1, hW1, hst1, hact⟩ := clear_step hI hW hst (firstOpen_some hi)
     obtain ⟨s', hd, hr⟩ := pureWindDown_terminates_to_resolved n s1 hI1 hW1 hst1 (by omega)
-    exact ⟨s', by simp only [drainN, drainStep, hi, hcl, Option.bind]; exact hd, hr⟩
+    exact ⟨s', by simpa only [drainN, drainStep, hi, hcl, Option.bind] using hd, hr⟩
 
 theorem genesis_inv (slot lastOracle maxStale minMm : Nat) :
     Inv (pureOp2CreateMarket pureOp0InitDex slot lastOracle maxStale minMm) := by
@@ -634,12 +607,9 @@ theorem pureGenesis_reaches_windDownReady (slot lastOracle maxStale minMm : Nat)
     ∃ s, pureOp14StartWindDown (pureOp2CreateMarket pureOp0InitDex slot lastOracle maxStale minMm) = some s ∧
       s.mkt.status = STATUS_WINDDOWN ∧ Inv s ∧ windDownReadyInv s ∧ s.mkt.activeLegs = 0 ∧
       ∃ r, drainN 1 s = some r ∧ r.mkt.status = STATUS_RESOLVED ∧ Inv r ∧ resolvedInv r := by
-  let s0 := pureOp2CreateMarket pureOp0InitDex slot lastOracle maxStale minMm
-  let s1 := { s0 with mkt := { s0.mkt with status := STATUS_WINDDOWN } }
-  have hs : pureOp14StartWindDown s0 = some s1 := by
-    simp [pureOp14StartWindDown, s0, s1, pureOp2CreateMarket, hstale.1, hstale.2, STATUS_ACTIVE]
-  have hW : windDownReadyInv s1 :=
-    ⟨by simp [activeLegsExact, countOpen, sum8, s1, s0, pureOp2CreateMarket, Leg.openInd, Leg.isOpen, Leg.empty],
-     fun _ _ hj => by simp [s1, s0, pureOp2CreateMarket, Leg.isOpen, Leg.empty] at hj⟩
-  have hI : Inv s1 := genesis_inv slot lastOracle maxStale minMm
-  exact ⟨s1, hs, rfl, hI, hW, rfl, pureWindDown_terminates_to_resolved 0 _ hI hW rfl rfl⟩
+  have hI := genesis_inv slot lastOracle maxStale minMm
+  refine ⟨_, (pureOp14StartWindDown.eq_1 _).trans (ite_eq_left ⟨rfl, ?_⟩), rfl, hI, ?w, rfl,
+    pureWindDown_terminates_to_resolved 0 _ hI ?w rfl rfl⟩
+  · exact ⟨by simp [activeLegsExact, countOpen, sum8, pureOp2CreateMarket, Leg.openInd, Leg.isOpen, Leg.empty],
+      fun _ _ hj => by simp [pureOp2CreateMarket, Leg.isOpen, Leg.empty] at hj⟩
+  · simp [pureOp2CreateMarket, hstale]

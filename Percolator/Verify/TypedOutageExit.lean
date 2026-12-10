@@ -340,6 +340,8 @@ def payOf (l : Leg) (M : Market) : Nat :=
   l.posPnl.toNat * M.resolvedNum.toNat / M.resolvedDen.toNat
 /-- Market record after wind-down, clearing leg `l`, and resolution. -/
 def resolvedAfterClear (M : Market) (l : Leg) : Market := resolvedM (clearedM (windM M) l)
+local notation "bPay" m:arg a:arg ia:arg b:arg ib:arg =>
+  payOf (legOf b (UInt64.toNat ib)) (resolvedAfterClear (marketOf m) (legOf a (UInt64.toNat ia)))
 /-- SPL-side and instruction facts for `Op 7` (withdraw), collected once. -/
 def WithdrawSplFacts (pid dexKey mintKey vaultKey tokKey : Pubkey) (d dst mnt vlt : ChainAcct) (ix : ByteArray)
     (amount : UInt64) : Prop := (byteArrayRead ix 0 = IxOp.withdrawCollateral ∧ 9 ≤ ix.size ∧ ix.size ≤ 1232 ∧
@@ -419,6 +421,9 @@ variable (c : Chain) (pid dexKey mktKey pflKey ownerKey destKey mintKey vaultKey
     (active : (marketOf m).status = STATUS_ACTIVE)
     (stale : (marketOf m).lastOracleSlot.toNat + (marketOf m).maxStaleness.toNat < c.slot.toNat)
 include hc distinct hd hm hf hdst hmnt hvlt owner size magic linked pflOwner active stale
+local notation "wmetas" => withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey
+local notation "cPay" i:arg => payOf (legOf f (UInt64.toNat i)) (resolvedM (windM (marketOf m)))
+local notation "clrH" i:arg => clearedH (headerOf f) (legOf f (UInt64.toNat i))
 theorem constructive_outage_exit_clear_to_withdraw (idx : UInt64) (idxLt : idx.toNat < 8)
     (first : firstMatchingLeg f idx (marketOf m).marketId) (target : let l := legOf f idx.toNat
     l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
@@ -434,22 +439,18 @@ theorem constructive_outage_exit_clear_to_withdraw (idx : UInt64) (idxLt : idx.t
     j.toNat < 8 → j ≠ idx → (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT)
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
     (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey) (totCapGe : amount.toNat ≤ (dexOf d).totalCapital.toNat)
-    (capGe : amount.toNat ≤ (clearedH (headerOf f) (legOf f idx.toNat)).capital.toNat)
-    (noOv : ((clearedH (headerOf f) (legOf f idx.toNat)).capital.toNat - amount.toNat) +
-    (clearedH (headerOf f) (legOf f idx.toNat)).totalLockedMm.toNat < 2 ^ 64)
-    (imOk : (clearedH (headerOf f) (legOf f idx.toNat)).totalIm.toNat ≤
-    ((clearedH (headerOf f) (legOf f idx.toNat)).capital.toNat - amount.toNat) +
-    (clearedH (headerOf f) (legOf f idx.toNat)).totalLockedMm.toNat) : ∃ cPre t, AT pid isOffCurve isProgPda
-    allowedSigners allowedInboundPdas matcherIxGuard c cPre ∧ Core.dispatch ACC_MEM_LO
-    (serializeTx cPre (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] ix pid) = .ok ()
-    t ∧ AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c
-    (commitTx cPre (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] t) ∧
-    let post := commitTx cPre (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] t
+    (capGe : amount.toNat ≤ (clrH idx).capital.toNat)
+    (noOv : ((clrH idx).capital.toNat - amount.toNat) + (clrH idx).totalLockedMm.toNat < 2 ^ 64)
+    (imOk : (clrH idx).totalIm.toNat ≤ ((clrH idx).capital.toNat - amount.toNat) + (clrH idx).totalLockedMm.toNat) :
+    ∃ cPre t, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c cPre ∧
+    Core.dispatch ACC_MEM_LO (serializeTx cPre wmetas [ownerKey] ix pid) = .ok () t ∧ AT pid isOffCurve isProgPda
+    allowedSigners allowedInboundPdas matcherIxGuard c (commitTx cPre wmetas [ownerKey] t) ∧
+    let post := commitTx cPre wmetas [ownerKey] t
     ∃ m' d' f' vlt' dst', post.accts mktKey = some m' ∧ post.accts dexKey = some d' ∧ post.accts pflKey = some f' ∧
-    post.accts vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧ marketOf m' = resolvedM
-    (clearedM (windM (marketOf m)) (legOf f idx.toNat)) ∧ (dexOf d').totalCapital = (dexOf d).totalCapital - amount ∧
-    (headerOf f').capital = (clearedH (headerOf f) (legOf f idx.toNat)).capital - amount ∧ vlt'.splAmount =
-    vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
+    post.accts vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧ marketOf m' =
+    resolvedAfterClear (marketOf m) (legOf f idx.toNat) ∧ (dexOf d').totalCapital = (dexOf d).totalCapital - amount ∧
+    (headerOf f').capital = (clrH idx).capital - amount ∧ vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount =
+    dst.splAmount + amount := by
   obtain ⟨c3, tr3, cdb3, -, fr3, d3, m3, f3, hd3, hm3, hf3, od3, om3, of3, sd3, sm3, sf3, rd3, rm3, rf3, rz3, ro3⟩ :=
     prefixClear c pid dexKey mktKey pflKey d m f hc (distinct.sublist (by simp)) hd hm hf owner size magic linked active
       stale idx idxLt first target settled ol os rbEq rbOther legsOne pnl mmFits imFits lockFits capFits
@@ -462,29 +463,25 @@ theorem constructive_outage_exit_claim_to_withdraw (ol : (marketOf m).oiLong = 0
     (pnl : (marketOf m).totalPosPnl ≠ 0) (idx : UInt64) (idxLt : idx.toNat < 8)
     (first : firstMatchingLeg f idx (marketOf m).marketId) (target : let l := legOf f idx.toNat
     l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 <
-    l.posPnl.toNat) (payFits : payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (payPool : payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) ≤ (marketOf m).realizedPool.toNat)
-    (payResidual : payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) ≤ (dexOf d).totalResidual.toNat)
-    (capFits : (headerOf f).capital.toNat + payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
-    (totalCapFits : (dexOf d).totalCapital.toNat + payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))) < 2 ^ 64)
+    l.posPnl.toNat) (payFits : cPay idx < 2 ^ 64) (payPool : cPay idx ≤ (marketOf m).realizedPool.toNat)
+    (payResidual : cPay idx ≤ (dexOf d).totalResidual.toNat)
+    (capFits : (headerOf f).capital.toNat + cPay idx < 2 ^ 64)
+    (totalCapFits : (dexOf d).totalCapital.toNat + cPay idx < 2 ^ 64)
     (pnlRemains : (legOf f idx.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat) (otherFlat : ∀ j : UInt64, j.toNat
     < 8 → j ≠ idx → (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT)
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
-    (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey) (totCapGe : amount.toNat ≤
-    ((dexOf d).totalCapital + UInt64.ofNat (payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))))).toNat)
-    (capGe : amount.toNat ≤
-    ((headerOf f).capital + UInt64.ofNat (payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))))).toNat) (noOv :
-    (((headerOf f).capital + UInt64.ofNat (payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))))).toNat -
-    amount.toNat) + (headerOf f).totalLockedMm.toNat < 2 ^ 64) (imOk : (headerOf f).totalIm.toNat ≤
-    (((headerOf f).capital + UInt64.ofNat (payOf (legOf f idx.toNat) (resolvedM (windM (marketOf m))))).toNat -
+    (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey)
+    (totCapGe : amount.toNat ≤ ((dexOf d).totalCapital + UInt64.ofNat (cPay idx)).toNat)
+    (capGe : amount.toNat ≤ ((headerOf f).capital + UInt64.ofNat (cPay idx)).toNat)
+    (noOv : (((headerOf f).capital + UInt64.ofNat (cPay idx)).toNat - amount.toNat) + (headerOf f).totalLockedMm.toNat <
+    2 ^ 64) (imOk : (headerOf f).totalIm.toNat ≤ (((headerOf f).capital + UInt64.ofNat (cPay idx)).toNat -
     amount.toNat) + (headerOf f).totalLockedMm.toNat) : let l := legOf f idx.toNat
     let M3 := resolvedM (windM (marketOf m))
     let pay : UInt64 := UInt64.ofNat (payOf l M3)
     ∃ cPre t, AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c cPre ∧
-    Core.dispatch ACC_MEM_LO (serializeTx cPre (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey)
-    [ownerKey] ix pid) = .ok () t ∧ AT pid isOffCurve isProgPda allowedSigners allowedInboundPdas matcherIxGuard c
-    (commitTx cPre (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] t) ∧
-    let post := commitTx cPre (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] t
+    Core.dispatch ACC_MEM_LO (serializeTx cPre wmetas [ownerKey] ix pid) = .ok () t ∧ AT pid isOffCurve isProgPda
+    allowedSigners allowedInboundPdas matcherIxGuard c (commitTx cPre wmetas [ownerKey] t) ∧
+    let post := commitTx cPre wmetas [ownerKey] t
     ∃ m' d' f' vlt' dst', post.accts mktKey = some m' ∧ post.accts dexKey = some d' ∧ post.accts pflKey = some f' ∧
     post.accts vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧ marketOf m' =
     { M3 with realizedPool := (M3.realizedPool - pay), totalPosPnl := (M3.totalPosPnl - l.posPnl) } ∧
@@ -553,26 +550,21 @@ theorem constructive_outage_exit_two_portfolio_full (c : Chain)
     (targetB : let l := legOf fB idxB.toNat
     l.active ≠ 0 ∧ l.marketId = (marketOf m).marketId ∧ l.market = mktKey ∧ l.side = SIDE_FLAT ∧ l.rawBasis = 0 ∧ 0 <
     l.posPnl.toNat)
-    (payFits : payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
-    (payPool : payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) ≤
-    (marketOf m).realizedPool.toNat) (payResidual : payOf (legOf fB idxB.toNat)
-    (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) ≤ (dexOf d).totalResidual.toNat)
-    (capFitsB : (headerOf fB).capital.toNat + payOf (legOf fB idxB.toNat)
-    (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64) (totalCapFits : (dexOf d).totalCapital.toNat +
-    payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)) < 2 ^ 64)
+    (payFits : bPay m fA idxA fB idxB < 2 ^ 64) (payPool : bPay m fA idxA fB idxB ≤ (marketOf m).realizedPool.toNat)
+    (payResidual : bPay m fA idxA fB idxB ≤ (dexOf d).totalResidual.toNat)
+    (capFitsB : (headerOf fB).capital.toNat + bPay m fA idxA fB idxB < 2 ^ 64)
+    (totalCapFits : (dexOf d).totalCapital.toNat + bPay m fA idxA fB idxB < 2 ^ 64)
     (pnlRemains : (legOf fB idxB.toNat).posPnl.toNat < (marketOf m).totalPosPnl.toNat)
     (pflOwner : (headerOf fB).owner = ownerKey) (otherFlat : ∀ j : UInt64, j.toNat < 8 → j ≠ idxB →
     (legOf fB j.toNat).active = 0 ∨ (legOf fB j.toNat).side = SIDE_FLAT)
     (spl : WithdrawSplFacts pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount)
-    (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey) (totCapGe : amount.toNat ≤ ((dexOf d).totalCapital +
-    UInt64.ofNat (payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)))).toNat)
-    (capGe : amount.toNat ≤ ((headerOf fB).capital + UInt64.ofNat
-    (payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)))).toNat) (noOv :
-    (((headerOf fB).capital + UInt64.ofNat
-    (payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)))).toNat - amount.toNat) +
-    (headerOf fB).totalLockedMm.toNat < 2 ^ 64) (imOk : (headerOf fB).totalIm.toNat ≤ (((headerOf fB).capital +
-    UInt64.ofNat (payOf (legOf fB idxB.toNat) (resolvedAfterClear (marketOf m) (legOf fA idxA.toNat)))).toNat -
-    amount.toNat) + (headerOf fB).totalLockedMm.toNat) : let lA := legOf fA idxA.toNat
+    (hSign : allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey)
+    (totCapGe : amount.toNat ≤ ((dexOf d).totalCapital + UInt64.ofNat (bPay m fA idxA fB idxB)).toNat)
+    (capGe : amount.toNat ≤ ((headerOf fB).capital + UInt64.ofNat (bPay m fA idxA fB idxB)).toNat)
+    (noOv : (((headerOf fB).capital + UInt64.ofNat (bPay m fA idxA fB idxB)).toNat - amount.toNat) +
+      (headerOf fB).totalLockedMm.toNat < 2 ^ 64)
+    (imOk : (headerOf fB).totalIm.toNat ≤ (((headerOf fB).capital + UInt64.ofNat (bPay m fA idxA fB idxB)).toNat -
+      amount.toNat) + (headerOf fB).totalLockedMm.toNat) : let lA := legOf fA idxA.toNat
     let lB := legOf fB idxB.toNat
     let M3 := resolvedAfterClear (marketOf m) lA
     let pay : UInt64 := UInt64.ofNat (payOf lB M3)

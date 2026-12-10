@@ -29,7 +29,7 @@ theorem kernel_checkToken_iff (tok : AccountView) (s s' : SvmState) :
     require_ok_iff, SPL_TOK_W0, SPL_TOK_W1, SPL_TOK_W2, SPL_TOK_W3, and_assoc]
 /-- `Kernels.getClockSlot` and `LeanSVM.getClockSlot` agree on every successful read.
     The error code differs, and that code is irrelevant once `sysGetClock` returns 0. -/
-private theorem kernel_getClock_iff (slot : UInt64) (s s' : SvmState) :
+theorem kernel_getClock_iff (slot : UInt64) (s s' : SvmState) :
     Percolator.Core.Kernels.getClockSlot s = .ok slot s' ↔
       LeanSVM.getClockSlot s = .ok slot s' := by
   unfold Percolator.Core.Kernels.getClockSlot LeanSVM.getClockSlot LeanSVM.getClock loadU64
@@ -226,7 +226,6 @@ private theorem live_leg {f lp m pidPtr cur : Ptr} {s t : SvmState} (room : Stac
   have cpi := rt.cpiHandler h
   have caller := rt.callerProgramId h
   unfold verifyLegFreshAgainstMkt at h
-  simp only [Bool.or_true, ↓reduceIte] at h
   svm_symexec +split h using [effQtyCeil, Percolator.Core.Kernels.Specs.margin_frame]
   all_goals exact ⟨⟨hstack.mono (by decide), cpi, caller,
     fun x hx => hframe.mem x (not_or.mpr ⟨Nat.not_lt.mpr hx, id⟩)⟩, hkey, hreq, hreq_1, bank, funding, oracle⟩
@@ -241,11 +240,9 @@ private theorem TrailContext.keep {s t : SvmState} {ctx p start count : Ptr} {n 
   have rd (o : Ptr) (ho : o.toNat + 8 ≤ 40) : t.readU64 (ctx + o) = s.readU64 (ctx + o) := by
     have ha := u64_add_toNat_noWrap (a := ctx) (b := o) (by omega)
     refine readU64_eq_of_memEqRange (by
-      rw [ha]
       omega) fun x hx => ?_
     unfold inSpan at hx
     exact f.above x (by
-      rw [ha] at hx
       omega)
   exact ⟨(rd 0 (by decide)).trans h.owner, (rd 16 (by decide)).trans h.noArray,
     (rd 24 (by decide)).trans h.start, (rd 32 (by decide)).trans h.count⟩
@@ -263,9 +260,7 @@ private theorem trail_leg {f lp ctx pidPtr start count cur : Ptr} {s t : SvmStat
     FreshCtx.get_trailStart FreshCtx.get_trailCnt at h
   svm_peel_all h
   rw [hc.noArray, hc.start, hc.count, hc.owner] at h
-  simp only [show ¬ (0 : UInt64) > 0 by decide, ↓reduceIte] at h
   replace h := LeanSVM.Verify.bind_pure_ok h
-  simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte] at h
   by_cases hn : 0 < count
   · simp only [hn, ↓reduceIte] at h
     obtain ⟨m, _, hfind, h⟩ := (bind_ok_iff ..).mp h
@@ -403,20 +398,15 @@ private theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : Solana
       (ho : (contextPtr + o).toNat + 8 ≤ STACK_MEM_HI.toNat) :
       (st.writeU64 (contextPtr + o) v).mem x = st.mem x := stackOnly_preserves_accMem (stackOnly_writeU64 v ho) hx
   have sf : FreshFrame 80 (b.sPreCpi hCpi) (contextState clk b.progIdPtr start count) := by
-    have room : 40 ≤ (b.sPreCpi hCpi).stackSp.toNat ∧ (b.sPreCpi hCpi).stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
-        (b.sPreCpi hCpi).stackSp - 40 ≠ 0 := by
-      change 40 ≤ STACK_MEM_HI.toNat ∧ STACK_MEM_HI.toNat ≤ STACK_MEM_HI.toNat ∧ STACK_MEM_HI - 40 ≠ 0
-      decide
-    refine ⟨(by
-      change STACK_MEM_HI.toNat - 80 ≤ contextPtr.toNat ∧ contextPtr.toNat ≤ STACK_MEM_HI.toNat
-      decide), hClkCpi,
+    refine ⟨(by decide : STACK_MEM_HI.toNat - 80 ≤ contextPtr.toNat ∧ contextPtr.toNat ≤ STACK_MEM_HI.toNat), hClkCpi,
       (show (contextState clk b.progIdPtr start count).callerProgramId = clk.callerProgramId from rfl).trans
         (SvmMetaPres.getClockSlot.callerProgramId hKc), fun x hx => ?_⟩
     have ab : STACK_MEM_HI.toNat ≤ x.toNat := hx
     have kp (st : SvmState) (o v : Ptr) (ho : (contextPtr + o).toNat + 8 ≤ STACK_MEM_HI.toNat) :=
       keep (st := st) o v x ab ho
     refine Eq.trans ?_
-      (WritesWithin.getClockSlot_stack_frame _ _ _ room.1 room.2.1 room.2.2 hKc x (Nat.not_lt.mpr ab))
+      (WritesWithin.getClockSlot_stack_frame _ _ _ (show 40 ≤ STACK_MEM_HI.toNat by decide) (Nat.le_refl _)
+        (show STACK_MEM_HI - 40 ≠ 0 by decide) hKc x (Nat.not_lt.mpr ab))
     simp (disch := decide) only [contextState, kp]
   have legsCtx j hj := (leg_kept hf (UInt64.lt_iff_toNat_lt.mp hj) (Nat.le_refl _) sf).trans
     (readCpi Leg.read b (legPtrAt (b.dataPtr 1) j))
@@ -426,26 +416,11 @@ private theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : Solana
     ((sf.trans ff).above x (Nat.le_of_not_gt fun hs => hx (Or.inl hs))).trans (congrFun (b.sPreCpi_mem hCpi) x)
   have hCaller0 : (b.sPreCpi hCpi).callerProgramId = pubkeyToBytes pid :=
     (serializeTx_resets_runtime c metas signers ix pid).2.2.2.2
-  have hCtxSp : (contextState clk b.progIdPtr start count).stackSp.toNat = STACK_MEM_HI.toNat - 80 := by
-    change contextPtr.toNat = STACK_MEM_HI.toNat - 80
-    decide
-  have hRoom : contextPtr.toNat - 320 ≤ fresh.stackSp.toNat := by
-    have hr := ff.stack.1
-    rw [hCtxSp] at hr
-    have hc : contextPtr.toNat = STACK_MEM_HI.toNat - 80 := by decide
-    have hm : MAX_LEGS.toNat = 8 := rfl
-    have hz : (0 : UInt64).toNat = 0 := rfl
-    omega
-  have hHigh : fresh.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
-    have := ff.stack.2
-    rw [hCtxSp] at this
-    omega
-  have hSpLo : (b.sPreCpi hCpi).stackSp.toNat ≤ ACC_MEM_LO.toNat := by
-    change STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat
-    decide
-  refine ⟨fresh, prep, legs, Nat.le_trans (by decide) hRoom, hHigh, ff.cpi.trans sf.cpi,
+  refine ⟨fresh, prep, legs, Nat.le_trans (show 449 ≤ contextPtr.toNat - 320 by decide) ff.stack.1,
+    Nat.le_trans ff.stack.2 (show contextPtr.toNat ≤ STACK_MEM_HI.toNat by decide), ff.cpi.trans sf.cpi,
     ff.caller.trans (sf.caller.trans hCaller0), hfresh.of_agree legsCtx fun x hx =>
-      (sf.above x (Nat.le_trans hSpLo hx)).trans (congrFun (b.sPreCpi_mem hCpi) x), next⟩
+      (sf.above x (Nat.le_trans (show STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat by decide) hx)).trans
+        (congrFun (b.sPreCpi_mem hCpi) x), next⟩
 private theorem empty_frame_read {α : Type} (codec : TypedStructCodec α)
     {b : Slots c metas signers ix pid} {i : Fin 7} {s t : SvmState}
     (h : MemStackOr s t (TxCommitFrame.dirtyData b [])) (hv : SpanValid (b.dataPtr i.val) codec.size) :
@@ -458,15 +433,6 @@ svm_struct VaultTokenFields where
   | amount : u64 @ 64
   | delegateOpt : u32 @ 72
   | state : u8 @ 108
-private theorem token_byte_in_slot (b : Slots c metas signers ix pid) {i : Fin 7} (nd : b.nonDup i = true)
-    {off : Nat} (h : off < 165) : inSpanNat (b.slotPtr i.val) 253 (b.dataPtr i.val + UInt64.ofNat off) := by
-  have hBase : (b.dataPtr i.val).toNat = (b.slotPtr i.val).toNat + 88 :=
-    dataPtr_toNat_of_lt (FrameAuto.header_end_lt nd)
-  have hEnd := (b.slot_info nd).2.1
-  have hpad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
-  unfold inSpanNat
-  rw [u64_add_ofNat_toNat_noWrap (by omega), hBase]
-  omega
 /-- The SPL receipt together with its interpretation at the serialized account keys. -/
 private structure TokenEffectGen (b : Slots c metas signers ix pid)
     (src dst mint auth : Fin 7) (amount : UInt64) (s t : SvmState) : Prop where
@@ -516,7 +482,6 @@ private theorem xfer_core (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonD
   have sizeOf (i : Fin 7) (len : s.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = 165) :
       (b.acct i).data.size = 165 := by
     have size := AgaveAuto.readAccDataLen_of_dataFrame pre (nd i)
-    change (s.readU64 _).toNat = _ at size
     exact size.symm.trans (congrArg UInt64.toNat len)
   have szS := sizeOf src hSL
   have szD := sizeOf dst hDL
@@ -542,7 +507,6 @@ private theorem TokenEffectGen.of_mem {b : Slots c metas signers ix pid} {s u t 
     {src dst mint auth : Fin 7} {amt : UInt64} (receipt : TokenEffectGen b src dst mint auth amt s t)
     (same : s.mem = u.mem) : TokenEffectGen b src dst mint auth amt u t := by
   cases s
-  cases u
   cases same
   exact { receipt with spl := { receipt.spl with effect := receipt.spl.effect } }
 private theorem transfer_effect_user (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
@@ -580,11 +544,10 @@ private theorem transfer_effect_signed (b : Slots c metas signers ix pid)
   have ctx := xfer_pre b nd (mint := mint) (auth := auth) hne htok pre
   have pol : CpiPolicyAgave (bytesToPubkey s.callerProgramId) s.cpiHandler := by
     rwa [hCaller, bytesToPubkey_pubkeyToBytes]
-  have seed := b.keyPtr_spanValid (nd 0)
   have info := b.slot_info (nd 0)
   have key := keyPtr_toNat_of_lt (a := b.slotPtr (0 : Fin 7).val) (by omega)
   obtain ⟨post, _, priv, _⟩ := spl_transfer_checked_signed_postgen_spec pol room
-    (TransferGeometry.of_context ctx).1 (key ▸ Nat.le_trans info.1 (Nat.le_add_right _ 8)) seed.2
+    (TransferGeometry.of_context ctx).1 (key ▸ Nat.le_trans info.1 (Nat.le_add_right _ 8)) (b.keyPtr_spanValid (nd 0)).2
     (fun _ => ctx.disjoint) run
   refine ⟨xfer_core b nd pre hsrc hdst ctx.distinct post, fun hn => ?_⟩
   have pda := (priv.2.2 (Classical.not_not.mp (mt (slotFlags (nd auth) pre).1.mp hn))).1
@@ -615,9 +578,8 @@ private theorem core_readback (b : Slots c metas signers ix pid) (nd : ∀ i, b.
     TxCommitFrame.SlotReadback b post i := by
   refine (TxCommitFrame.readback_of_header ⟨nd i, hw⟩ ?_).1
   intro x hx
-  have header := slotPrefix (b := b) (i := i) (w := 88)
   apply (frame x (Nat.le_trans (b.slot_info (nd i)).1 hx.1) ?_).symm
-  refine not_or.mpr ⟨?_, avoids_transfer_slot b nd header hSrc hDst x hx⟩
+  refine not_or.mpr ⟨?_, avoids_transfer_slot b nd (slotPrefix (b := b) (i := i) (w := 88)) hSrc hDst x hx⟩
   rintro ⟨j, _, hj, inside⟩
   have base : (b.dataPtr j.val).toNat = (b.slotPtr j.val).toNat + 88 := dataPtr_toNat_of_lt (FrameAuto.header_end_lt hj)
   unfold inSpanNat at inside
@@ -625,16 +587,13 @@ private theorem core_readback (b : Slots c metas signers ix pid) (nd : ∀ i, b.
   by_cases eq : i = j
   · subst j
     omega
-  · rcases TxCommitFrame.slotDisjoint eq (nd i) hj with h | h
-    · omega
-    · omega
+  · rcases TxCommitFrame.slotDisjoint eq (nd i) hj with h | h <;> omega
 private theorem mintMagic (a : ChainAcct) : a.splMint.w0.toUInt32 = byteArrayReadU32 a.data 0 := by
   change ((byteArrayReadU32 a.data 0).toUInt64 ||| ((byteArrayReadU32 a.data 4).toUInt64 <<< 32)).toUInt32 = _
   rw [UInt64.toUInt32_or, UInt32.toUInt32_toUInt64]
   suffices ∀ (v : UInt64), (v <<< 32).toUInt32 = 0 by rw [this, UInt32.or_zero]
   intro v
   apply UInt32.toBitVec_inj.mp
-  ext i hi
   simp [UInt64.toBitVec_toUInt32]
 private theorem tok_commit (b : Slots c metas signers ix pid) {i : Fin 7} (nd : b.nonDup i = true)
     {post t : SvmState} (hz : (b.acct i).data.size = 165) (hw : metaIsWritable metas (b.key i) = true)
@@ -648,22 +607,17 @@ private theorem tok_commit (b : Slots c metas signers ix pid) {i : Fin 7} (nd : 
   have header : AccMemUnchanged post t (b.slotPtr i.val) 253 := hSame
   have valid := FrameAuto.slot_spanValid (slotPrefix (b := b) (i := i) (w := 253)) nd
   have len := (header.readU64 (off := ABI.accDataLenOffset) valid (by decide)).trans length
-  have own := (header.readPubkey (off := ABI.accOwnerOffset) valid (by decide)).trans owner
-  let a := readChainAcctFromSlot post (b.key i) (b.slotPtr i.val) (b.acct i).executable
-  have size : a.data.size = 165 := (readChainAcctFromSlot_size ..).trans (congrArg UInt64.toNat len)
-  have fields : VaultTokenFields.readBytes a.data = VaultTokenFields.read t (b.dataPtr i.val) := by
-    apply (svm_codec VaultTokenFields : TypedStructCodec VaultTokenFields).readBytes_eq
-      ((b.slot_spanValid nd).1.mono (by
-        rw [hz]
-        decide))
-    intro off small
-    have fit := Nat.lt_of_lt_of_le small (by decide : VaultTokenFields.size.toNat ≤ 165)
-    exact (readChainAcctFromSlot_byte post _ _ _ off (len ▸ fit)).trans (hSame _ (token_byte_in_slot b nd fit))
-  have postMint : a.splMint = splMint t (b.slotPtr i.val) := congrArg VaultTokenFields.mint fields
-  exact ⟨a, commitTx_writable_at_slot c metas signers post hw (Nat.lt_of_lt_of_le i.isLt b.hLen) rfl (b.hNonDup i nd),
-    own, size, postMint, congrArg VaultTokenFields.wallet fields, congrArg VaultTokenFields.amount fields,
-    congrArg VaultTokenFields.delegateOpt fields, congrArg VaultTokenFields.state fields,
-    (mintMagic a).symm.trans ((congrArg (fun k : Pubkey => k.w0.toUInt32) (postMint.trans mint)).trans (mintMagic _))⟩
+  have rd := TxCommitFrame.readback_of_fields ⟨nd, hw⟩ ((header.readPubkey (off := ABI.accOwnerOffset) valid
+    (by decide)).trans owner) ((congrArg UInt64.toNat len).trans hz.symm)
+  have fit : VaultTokenFields.size.toNat ≤ (b.acct i).data.size := hz ▸ by decide
+  have fields := (rd.readStruct (svm_codec VaultTokenFields) fit).trans (VaultTokenFields.read_eq_of_mem_agree
+    (FrameAuto.slot_spanValid (FrameAuto.slot_data_span nd (Nat.le_add_right_of_le fit)) nd)
+    (header.subspan (off := ABI.accDataOffset) valid (by decide)).symm)
+  have postMint : _ = splMint t (b.slotPtr i.val) := congrArg VaultTokenFields.mint fields
+  exact ⟨_, rd.lookup, rd.owner_eq, rd.data_size_eq.trans hz, postMint, congrArg VaultTokenFields.wallet fields,
+    congrArg VaultTokenFields.amount fields, congrArg VaultTokenFields.delegateOpt fields,
+    congrArg VaultTokenFields.state fields,
+    (mintMagic _).symm.trans ((congrArg (fun k : Pubkey => k.w0.toUInt32) (postMint.trans mint)).trans (mintMagic _))⟩
 /-- A positive data length rules out the empty-account fallback at this key. -/
 theorem present_of_data_size_pos {c : Chain} {k : Pubkey} (pos : 0 < (c.acctOrEmpty k).data.size) :
     c.accts k = some (c.acctOrEmpty k) := by
@@ -735,11 +689,8 @@ private theorem transfer_in_slots (b : Slots c metas signers ix pid) (nd : ∀ i
     ⟨i, hi, nd i, Nat.le_trans fit.1 atByte.1, Nat.lt_of_lt_of_le atByte.2 fit.2⟩
   obtain ⟨sd, sl⟩ := tokenWritesWithin b (nd src) 65 (by decide)
   obtain ⟨dd, dl⟩ := tokenWritesWithin b (nd dst) 8 (by decide)
-  rcases hx with hs | hd | hs | hd
-  · exact inside src (by simp) sd hs
-  · exact inside dst (by simp) dd hd
-  · exact inside src (by simp) sl hs
-  · exact inside dst (by simp) dl hd
+  exact hx.elim (inside src (by simp) sd) fun h => h.elim (inside dst (by simp) dd) fun h =>
+    h.elim (inside src (by simp) sl) (inside dst (by simp) dl)
 private theorem other_slots (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     {src dst : Fin 7} {post : SvmState} (frame : FrameGen b src dst b.sPre post)
     {k : Pubkey} (h0 : k ≠ b.key 0) (h1 : k ≠ b.key 1) (hs : k ≠ b.key src) (ht : k ≠ b.key dst) :
@@ -755,16 +706,11 @@ private theorem other_slots (b : Slots c metas signers ix pid) (nd : ∀ i, b.no
   let D : Pubkey → Prop := fun p => p = b.key 0 ∨ p = b.key 1 ∨ p = b.key src ∨ p = b.key dst
   have memDirty (j : Nat) (hj : j < metas.length) (hm : j ∈ [0, 1, src.val, dst.val]) :
       D (metas[j]'hj).key := by
-    have keyOf {i : Fin 7} (eq : i.val = j) : (metas[j]'hj).key = b.key i := by
+    have keyOf {i : Fin 7} (eq : j = i.val) : (metas[j]'hj).key = b.key i := by
       cases eq
       rfl
-    rcases List.mem_cons.mp hm with rfl | hm1
-    · exact Or.inl (keyOf rfl)
-    rcases List.mem_cons.mp hm1 with rfl | hm2
-    · exact Or.inr (Or.inl (keyOf rfl))
-    rcases List.mem_cons.mp hm2 with h | hm3
-    · exact Or.inr (Or.inr (Or.inl (keyOf h.symm)))
-    · exact Or.inr (Or.inr (Or.inr (keyOf (List.mem_singleton.mp hm3).symm)))
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    exact hm.imp keyOf (Or.imp keyOf (Or.imp keyOf keyOf))
   have notDirty : ¬ D k := by simp [D, h0, h1, hs, ht]
   have avoid := AgaveAuto.SlotsAvoid.of_dirtySlots (b := b) (dirty := D) (slots := [0, 1, src.val, dst.val])
     fun i hi => memDirty i.val (Nat.lt_of_lt_of_le i.isLt b.hLen) hi
@@ -794,7 +740,6 @@ private theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
     VaultResult codec b src dst mint amount du au post := by
   have hc : Conserves (Dex.read b.sPre (b.dataPtr 0)) → Conserves (Dex.read post (b.dataPtr 0)) := hd ▸ preserve
   have dp : Dex.readBytes (b.acct 0).data = Dex.read b.sPre (b.dataPtr 0) := Dex.readBytes_eq_read_pre b (nd 0) d.fits
-  have ap := a.readPre codec (nd 1)
   have different {i j : Fin 7} (hi : i.val ∈ [0, 1]) (hj : j.val ∉ [0, 1]) : i ≠ j := fun h => hj (h ▸ hi)
   have rbD := core_readback b nd frame (different (i := 0) (by decide) hsrcN) (different (i := 0) (by decide) hdstN)
     d.writable
@@ -803,7 +748,6 @@ private theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
   let d' := (commitTx c metas signers post).acctOrEmpty (b.key 0)
   let a' := (commitTx c metas signers post).acctOrEmpty (b.key 1)
   have hdr : Dex.readBytes d'.data = Dex.read post (b.dataPtr 0) := rbD.readStruct (svm_codec Dex) d.fits
-  have har : codec.readBytes a'.data = codec.read post (b.dataPtr 1) := rbA.readStruct codec a.fits
   have srcMint := eff.spl.srcMint.trans eff.mintKey
   have dstMint := eff.spl.dstMint.trans eff.mintKey
   obtain ⟨s', hsc, hso, hssz, hsm, hsw, hsa, hsd, hss, hsmg⟩ :=
@@ -820,7 +764,7 @@ private theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
   rw [srcBal] at funded debit
   rw [dstBal] at noOverflow credit
   have dexRead := hdr.trans (hd.trans (congrArg du dp.symm))
-  have stRead := har.trans (ha.trans (congrArg au ap.symm))
+  have stRead := (rbA.readStruct codec a.fits).trans (ha.trans (congrArg au (a.readPre codec (nd 1)).symm))
   have conRead (hOld : Conserves (Dex.readBytes (b.acct 0).data)) : Conserves (Dex.readBytes d'.data) :=
     hdr ▸ hc (dp ▸ hOld)
   have other k (h0 : k ≠ b.key 0) (h1 : k ≠ b.key 1) (hs : k ≠ b.key src) (ht : k ≠ b.key dst) :=
@@ -958,7 +902,6 @@ private theorem marketTransfers (hB : AgaveTxBounds c metas signers ix)
   all_goals
     simp only [VaultTransferAccs.unpack, RewardTransferAccs.unpack, unpack7, bind_assoc, pure_bind] at run
     obtain ⟨b, nd, run⟩ := peel_vault_prefix hB run
-    dsimp only at run
     obtain ⟨len, run⟩ := SvmPeel.bind_require_ok run
     obtain ⟨sig, wd, wa, run⟩ := vaultFlags b nd run
     obtain ⟨_, run⟩ := PeelFrameAuto.bind_checkWritable_ok run
@@ -1011,7 +954,6 @@ private theorem marketTransfers (hB : AgaveTxBounds c metas signers ix)
       rw [da, midD, preD] at ovV
       rw [midD, preD] at ovD
       unfold Conserves at hCon ⊢
-      dsimp only
       simp only [MathAuto.toNat_add_eq ovD, MathAuto.toNat_add_eq ovV]
       omega
   case' insurance | buffer =>
@@ -1151,8 +1093,7 @@ private theorem commit_legs {b : Slots c metas signers ix pid} {post : SvmState}
   refine ⟨_, rd.lookup, fun j hj => ?_⟩
   have pre := StructArrayLens.readElem_serializeTx_codec (L := legLayout) (svm_codec Leg) b
     rd.writable.1 fit (by decide) hj
-  have final := (rd.readArray portfolioLayout fit).2 j hj
-  exact final.trans ((same j hj).trans pre)
+  exact ((rd.readArray portfolioLayout fit).2 j hj).trans ((same j hj).trans pre)
 theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
     {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
     (h : handleDepositCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
@@ -1169,7 +1110,6 @@ theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
   unfold handleDepositCollateral at h
   simp only [VaultTransferAccs.unpack, unpack7, bind_assoc, pure_bind] at h
   obtain ⟨b, nd, h⟩ := peel_vault_prefix hB h
-  dsimp only at h
   obtain ⟨len, h⟩ := SvmPeel.bind_require_ok h
   obtain ⟨sig, wd, wa, h⟩ := vaultFlags b nd h
   obtain ⟨d, fd, h⟩ := checkedStateSlot (nd 0) wd (by decide) h
@@ -1206,7 +1146,6 @@ theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
       rw [vd, preD] at ovC
       rw [preD] at ovV
       unfold Conserves at hCon ⊢
-      dsimp only
       simp only [MathAuto.toNat_add_eq ovC, MathAuto.toNat_add_eq ovV]
       omega
   · refine commit_legs (core_readback b nd frameAll (by decide) (by decide) wa) (Nat.le_of_eq hsz1.symm) fun j hj => ?_
@@ -1245,12 +1184,10 @@ theorem handleWithdrawCollateral_complete (hB : AgaveTxBounds c metas signers ix
         ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes a'.data j = portfolioLayout.readSlotBytes (b.acct 1).data j) ∧
       p.dex = b.key 0 ∧ p.owner = b.key 2 ∧ p.totalIm.toNat ≤ p.capital.toNat - amount.toNat + p.totalLockedMm.toNat ∧
       SiblingsFresh b.sPre (b.dataPtr 1) b.progIdPtr start count c.slot 0 := by
-  unfold handleWithdrawCollateral at h
   replace h := (bind_ok_iff ..).mp h
   rcases h with ⟨⟨_, _, _, _, _, _, _, _, _, _, _⟩, _, hp, h⟩
   obtain ⟨rfl, b, nd, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, rfl⟩ :=
     parseStrict7Trail_bundle (s := serializeTxWithCpi c metas signers ix pid hCpi) (progId := pid) hB rfl hp
-  dsimp only at h
   obtain ⟨len, h⟩ := SvmPeel.bind_require_ok h
   obtain ⟨sig, wd, wa, h⟩ := vaultFlags b nd h
   obtain ⟨d, fd, h⟩ := checkedStateSlot (nd 0) wd (by decide) h
@@ -1264,7 +1201,6 @@ theorem handleWithdrawCollateral_complete (hB : AgaveTxBounds c metas signers ix
   have hPre := pre_gen (svm_codec PortfolioHeader) nd d a fd fa
   let amount := byteArrayReadU64 ix 1
   have signer : VaultSigner pid fresh := ⟨hCpiF ▸ hPol, hCalF, hSpLo, hSpHi⟩
-  have hsz := hPre.stSize
   have preP := empty_frame_read (svm_codec PortfolioHeader) prep a.span
   have preD := empty_frame_read (svm_codec Dex) prep d.span
   dsimp only [Fin.val_zero, Fin.val_one] at preP preD
@@ -1288,12 +1224,11 @@ theorem handleWithdrawCollateral_complete (hB : AgaveTxBounds c metas signers ix
   have signer := signer.sub write
   obtain ⟨_, _, va, leV, fv, _, write, h⟩ := fieldStep (nd 0) d h
     (fun v t => Dex.read_after_sub_vaultBalance (b.dataPtr 0) _ _ v _ t d.span)
-  have signer := signer.sub write
   svm_peel_body h
   have fdv := fd.trans_same fv
   have fw := writes_join prep (writes_join fp fdv)
   obtain ⟨eff, hpda⟩ := transfer_effect_signed b nd (src := 5) (dst := 3) (mint := 4) (auth := 5) (by decide)
-    auth.tokenProgram fw (by decide) (by decide) signer h
+    auth.tokenProgram fw (by decide) (by decide) (signer.sub write) h
   have postD := xfer_keeps_state (svm_codec Dex) nd eff d (by decide) (by decide)
   have postP := xfer_keeps_state (svm_codec PortfolioHeader) nd eff a (by decide) (by decide)
   have midD := d.keep (svm_codec Dex) (nd 0) fp
@@ -1316,11 +1251,10 @@ theorem handleWithdrawCollateral_complete (hB : AgaveTxBounds c metas signers ix
       rw [ca, midD, preD] at leV
       rw [midD, preD] at leD
       unfold Conserves at hCon ⊢
-      dsimp only
       rw [u64_sub_toNat_noWrap leD, u64_sub_toNat_noWrap leV]
       dsimp only
       omega
-  · have fit := Nat.le_of_eq hsz.symm
+  · have fit := Nat.le_of_eq hPre.stSize.symm
     refine commit_legs (core_readback b nd frameAll (by decide) (by decide) a.writable) fit fun j hj => ?_
     have head := legLens.readElem_eq_of_hdr_structWrites aFull.span hj (fun _ hg => (List.mem_singleton.mp hg) ▸
       Nat.le_of_lt (by decide)) hpRun.2

@@ -810,14 +810,15 @@ theorem typedChainTrace_late_depositor_ins_floor {w : TypedWorld} (H : WaveHandl
 
 def kSideOf (m : Market) (side : UInt8) : Nat := if side == SIDE_LONG then m.kLong.toNat else m.kShort.toNat
 
-def TypedNoSatLoss (w : TypedWorld) (c : AccountDb) : Prop :=
+def AllLegs (w : TypedWorld) (Q : Market → Leg → Prop) (c : AccountDb) : Prop :=
   ∀ k m, c.accts k = some m → IsMktAcct w.progId m → (mktOf m).dex = w.dexKey → (mktOf m).status = STATUS_ACTIVE →
     ∀ pk p j, c.accts pk = some p → IsPflAcct w.progId p → (pflOf p).dex = w.dexKey →
       j < MAX_LEGS.toNat → (legOf p j).active ≠ 0 → (legOf p j).market = k →
-      (legOf p j).side ≠ SIDE_FLAT → 0 < (legOf p j).rawBasis.toNat →
-      kSideOf (mktOf m) (legOf p j).side < (legOf p j).entryK.toNat →
-      (legOf p j).rawBasis.toNat * ((legOf p j).entryK.toNat - kSideOf (mktOf m) (legOf p j).side)
-        ≤ (UInt64.size - 1) * chainPnlDenom
+      (legOf p j).side ≠ SIDE_FLAT → 0 < (legOf p j).rawBasis.toNat → Q (mktOf m) (legOf p j)
+
+def TypedNoSatLoss (w : TypedWorld) (c : AccountDb) : Prop :=
+  AllLegs w (fun m l => kSideOf m l.side < l.entryK.toNat →
+    l.rawBasis.toNat * (l.entryK.toNat - kSideOf m l.side) ≤ (UInt64.size - 1) * chainPnlDenom) c
 
 theorem kUpdate64_move_le (k : UInt64) (isPos : Bool) (delta : UInt64) (hk : k.toNat ≤ K_MAX.toNat) :
     (kUpdate64 k isPos delta K_MAX).toNat ≤ K_MAX.toNat ∧
@@ -841,12 +842,6 @@ theorem kSeq_drift (δ : Nat) :
     have ⟨r1, r2, r3⟩ := kSeq_drift δ t _ hs.1 (fun x hx => hδ x (List.mem_cons_of_mem _ hx))
     have hEq : kSeq k0 (s :: t) = kSeq (kUpdate64 k0 s.1 s.2 K_MAX) t := rfl
     rw [hEq, List.length_cons, Nat.add_mul, Nat.one_mul]; exact ⟨r1, by omega, by omega⟩
-
-def AllLegs (w : TypedWorld) (Q : Market → Leg → Prop) (c : AccountDb) : Prop :=
-  ∀ k m, c.accts k = some m → IsMktAcct w.progId m → (mktOf m).dex = w.dexKey → (mktOf m).status = STATUS_ACTIVE →
-    ∀ pk p j, c.accts pk = some p → IsPflAcct w.progId p → (pflOf p).dex = w.dexKey →
-      j < MAX_LEGS.toNat → (legOf p j).active ≠ 0 → (legOf p j).market = k →
-      (legOf p j).side ≠ SIDE_FLAT → 0 < (legOf p j).rawBasis.toNat → Q (mktOf m) (legOf p j)
 
 def TypedKDrift (w : TypedWorld) (B : Nat) : AccountDb → Prop :=
   AllLegs w fun m l => l.rawBasis.toNat ≤ MAX_OI.toNat ∧ l.entryK.toNat - kSideOf m l.side ≤ B

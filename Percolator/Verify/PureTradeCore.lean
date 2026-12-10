@@ -431,34 +431,28 @@ def pureOp23MatcherBatch (cur : Nat) (w : World) (legs : List MatchLeg) : Option
 theorem sumR_upd_of_le (f : PureLeg → Nat) (l : Nat → PureLeg) (j : Nat) (x : PureLeg) :
     ∀ n, n ≤ j → sumR f (upd l j x) n = sumR f l n
   | 0, _ => rfl
-  | n + 1, h => by
-    have hn : n ≠ j := by omega
-    simp [sumR, upd, hn, sumR_upd_of_le f l j x n (by omega)]
+  | n + 1, h => by simp [sumR, upd, show n ≠ j by omega, sumR_upd_of_le f l j x n (by omega)]
 
 theorem sumR_upd (f : PureLeg → Nat) (l : Nat → PureLeg) (j : Nat) (x : PureLeg) :
     ∀ n, j < n → sumR f (upd l j x) n + f (l j) = sumR f l n + f x
   | 0, h => by omega
-  | n + 1, h => by
-    by_cases hj : j = n
-    · subst hj; simp [sumR, upd, sumR_upd_of_le f l j x j (Nat.le_refl j)]; omega
-    · have ih := sumR_upd f l j x n (by omega); simp [sumR, upd, Ne.symm hj]; omega
+  | n + 1, h => by grind [sumR, upd, sumR_upd f l j x n, sumR_upd_of_le f l j x n]
 
 theorem le_sumR (f : PureLeg → Nat) (l : Nat → PureLeg) (j : Nat) : ∀ n, j < n → f (l j) ≤ sumR f l n
   | 0, h => by omega
   | n + 1, h => by
-    by_cases hj : j = n
-    · subst hj; simp [sumR]
-    · have := le_sumR f l j n (by omega); simp [sumR]; omega
+    have := le_sumR f l j n
+    grind [sumR]
 
 theorem pflMm_set {p : PurePortfolio} {h' : PurePflHdr} {j : Nat} {x : PureLeg} (hj : j < 8) (hp : pflMmExact p)
     (e1 : h'.totalLockedMm + (p.legs j).lockedMm = p.hdr.totalLockedMm + x.lockedMm)
     (e2 : h'.totalMm + (p.legs j).cachedMm = p.hdr.totalMm + x.cachedMm)
     (e3 : h'.totalIm + (p.legs j).cachedIm = p.hdr.totalIm + x.cachedIm) :
     pflMmExact ⟨h', upd p.legs j x⟩ := by
-  have s1 := sumR_upd (fun l => l.lockedMm) p.legs j x 8 hj
-  have s2 := sumR_upd (fun l => l.cachedMm) p.legs j x 8 hj
-  have s3 := sumR_upd (fun l => l.cachedIm) p.legs j x 8 hj
-  obtain ⟨h1, h2, h3⟩ := hp; exact ⟨by dsimp only at *; omega, by dsimp only at *; omega, by dsimp only at *; omega⟩
+  have s := fun f => sumR_upd f p.legs j x 8 hj
+  have := And.intro (s (·.lockedMm)) (And.intro (s (·.cachedMm)) (s (·.cachedIm)))
+  simp only [pflMmExact] at *
+  omega
 
 theorem pflMm_le {p : PurePortfolio} {j : Nat} (hj : j < 8) (hp : pflMmExact p) :
     (p.legs j).lockedMm ≤ p.hdr.totalLockedMm ∧ (p.legs j).cachedMm ≤ p.hdr.totalMm ∧
@@ -485,9 +479,8 @@ theorem setMkt_eq (v : World) (e : Env) : v.setMkt e (v.mkts e.j) = v := by
 
 theorem put_setMkt_setDex_self (w : World) (e : Env) (b : Bool) (h' : PurePflHdr) (x : PureLeg) :
     ((w.put e b h' x).setMkt e (w.mkts e.j)).setDex w.dex = w.put e b h' x := by
-  have hm : (w.put e b h' x).setMkt e (w.mkts e.j) = w.put e b h' x := by
-    have := setMkt_eq (w.put e b h' x) e; cases b <;> simpa [World.put, World.setPfl, World.pfl] using this
-  rw [hm]; cases b <;> rfl
+  have := setMkt_eq (w.put e b h' x) e
+  cases b <;> simp_all [World.put, World.setPfl, World.pfl, World.setDex]
 
 structure Core (w : World) : Prop where
   bucket : bucketConserved w.dex
@@ -671,10 +664,8 @@ private theorem gen_settled {w : World} {e : Env} (hj : e.j < 8) (hw : GenInv tr
 /-! ### Stage preservation -/
 
 theorem settleK_id {e : Env} (b : Bool) {w : World} (hj : e.j < 8) (hw : Inv w) : settleK e b w = some w := by
-  have hs := hw.leg_settled hj b; unfold settleK; dsimp only
-  by_cases h0 : (w.leg e b).side = 0 ∨ (w.leg e b).rawBasis = 0
-  · simp [h0]
-  · simp [h0, hs.resolve_left (fun h => h0 (Or.inl h))]
+  unfold settleK
+  grind [Settled, hw.leg_settled hj b]
 
 theorem settleK_pres (e : Env) (b : Bool) : Pres e (settleK e b) := fun hj _ _ hw h => by
   rw [settleK_id b hj hw] at h; cases h; exact hw
@@ -685,12 +676,8 @@ theorem lossSplit_spec (loss pnl cap lock : Nat) :
 theorem settleLoss_core (e : Env) (b : Bool) (kS loss : Nat) : PresC e (settleLoss e b kS loss) := by
   intro hj w w' hw h; unfold settleLoss at h; dsimp only at h
   have hs := lossSplit_spec loss (w.leg e b).posPnl (w.pfl b).hdr.capital (w.leg e b).lockedMm
-  generalize lossSplit loss (w.leg e b).posPnl (w.pfl b).hdr.capital (w.leg e b).lockedMm = s at h hs
-  split at h; cases h; split at h
-  · cases h; have hB := hw.bucket
-    exact core_put hj hw b _ _ _ _ (by unfold bucketConserved at hB ⊢; dsimp only; omega)
-      (hw.oi _ hj) (by dsimp only; omega) (by dsimp only) (by dsimp only)
-  · cases h
+  obtain ⟨_, ⟨⟩⟩ := Option.ite_none_right_eq_some.mp (Option.ite_none_left_eq_some.mp h).2
+  exact core_put hj hw b _ _ _ _ (by grind [bucketConserved, hw.bucket]) (hw.oi _ hj) (by grind) rfl rfl
 
 theorem settleK_core (e : Env) (b : Bool) : PresC e (settleK e b) := by
   intro hj w w' hw h; unfold settleK at h; dsimp only at h; split at h
@@ -710,9 +697,7 @@ private theorem syncLeg_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv f
   simp only [hmm.2.1, hmm.2.2, ↓reduceIte] at h
   repeat' split at h
   all_goals cases h
-  all_goals refine gen_put0 hj hw b _ _ (fun hf => gen_settled hj (hf ▸ hw) b) ?_ ?_ ?_
-  all_goals dsimp only
-  all_goals omega
+  all_goals exact gen_put0 hj hw b _ _ (fun hf => gen_settled hj (hf ▸ hw) b) (by grind) (by grind) (by grind)
 
 theorem syncLeg_pres (e : Env) (b : Bool) : Pres e (syncLeg e b) := pres_of_gen (fun f => syncLeg_gen f e b)
 theorem syncLeg_core (e : Env) (b : Bool) : PresC e (syncLeg e b) := presC_of_gen (fun f => syncLeg_gen f e b)
@@ -720,11 +705,7 @@ theorem syncLeg_core (e : Env) (b : Bool) : PresC e (syncLeg e b) := presC_of_ge
 theorem front_arith (I F bps R T pp : Nat) (hfc : F * BPS ≤ (I + F) * bps)
     (hT : T ≤ R + (if F < (I + F) * bps / BPS then min ((I + F) * bps / BPS - F) I else 0)) (hpp : pp ≤ T) :
     (F + (pp - min pp R)) * BPS ≤ (I + F) * bps := by
-  have hF : F ≤ (I + F) * bps / BPS := (Nat.le_div_iff_mul_le (by decide)).2 hfc
-  have hd : (I + F) * bps / BPS * BPS ≤ (I + F) * bps := Nat.div_mul_le_self _ _
-  have key : F + (pp - min pp R) ≤ (I + F) * bps / BPS := by
-    generalize (I + F) * bps / BPS = c at hF hT ⊢; by_cases hc : F < c <;> simp only [hc, ↓reduceIte] at hT <;> omega
-  exact Nat.le_trans (Nat.mul_le_mul_right _ key) hd
+  grind
 
 private theorem gen_pay {full : Bool} {w : World} {e : Env} (hj : e.j < 8) (hw : GenInv full w) (b : Bool)
     (pp fromR fromIns : Nat) (hp : pp = fromR + fromIns)
@@ -737,13 +718,9 @@ private theorem gen_pay {full : Bool} {w : World} {e : Env} (hj : e.j < 8) (hw :
   have hB := hw.1; unfold payWinner; dsimp only
   refine gen_put hj hw b _ _ _ _ ?_ (hw.2.1 _ hj)
     (fun hf => ?_) (fun _ => rfl) (fun _ => rfl) (fun hf => gen_settled hj (hf ▸ hw) b) rfl rfl rfl
-  · unfold bucketConserved at hB ⊢
-    dsimp only
-    omega
-  have hm := (hw.2.2.2.2 hf).1 _ hj; have h1' := h1 hf; have h3' := h3 hf; have h5' := h5 hf
-  have hS : (w.mkts e.j).insurance - fromIns + ((w.mkts e.j).insFronted + fromIns) =
-      (w.mkts e.j).insurance + (w.mkts e.j).insFronted := by omega
-  exact ⟨by dsimp only; omega, ⟨by dsimp only; rw [hS]; exact hcap hf, hm.2.2⟩⟩
+  · grind [bucketConserved]
+  have hm := (hw.2.2.2.2 hf).1 _ hj
+  grind [frontCap]
 
 theorem inv_pay {w : World} {e : Env} (hj : e.j < 8) (hw : Inv w) (b : Bool) (pp fromR fromIns : Nat)
     (hp : pp = fromR + fromIns) (h1 : fromR ≤ (w.mkts e.j).realizedPool) (h2 : fromR ≤ w.dex.totalResidual)
@@ -768,14 +745,8 @@ private theorem realizeLeg_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenIn
   generalize hav : ite ((w.mkts e.j).insFronted < _) _ _ = av at h
   repeat' split at h
   all_goals cases h
-  all_goals try exact hw
-  · rename_i h2
-    exact gen_pay hj hw b _ _ _ (by omega) (fun _ => h2.1) h2.2.2
-      (fun _ => by omega) (by omega) (fun _ => h2.2.1) (fun hf => by simpa using (hc hf).1)
-  · rename_i h4 h5
-    exact gen_pay hj hw b _ _ _ (by omega) (fun _ => by omega) h5.1 (fun _ => h5.2.1) h5.2.2 (fun _ => h4.2)
-      (fun hf => front_arith _ _ _ _ _ _ (hc hf).1
-        (by simpa [← hav, Nat.ne_of_lt (Nat.lt_of_le_of_lt (hc hf).2 (by decide : 5000 < BPS))] using h4.1) h4.2)
+  all_goals first | exact hw | exact gen_pay hj hw b _ _ _ (by grind) (fun _ => by grind) (by grind) (fun _ => by grind)
+                                  (by grind) (fun _ => by grind) fun hf => by grind [frontCap]
 
 theorem realizeLeg_pres (e : Env) (b : Bool) : Pres e (realizeLeg e b) := pres_of_gen (fun f => realizeLeg_gen f e b)
 theorem realizeLeg_core (e : Env) (b : Bool) : PresC e (realizeLeg e b) := presC_of_gen (fun f => realizeLeg_gen f e b)
@@ -793,12 +764,9 @@ private theorem chargeFee_gen (full : Bool) (e : Env) (b : Bool) (qty : Nat) :
     PresP (GenInv full) e (chargeFee e b qty) := by
   intro hj w w' hw h; unfold chargeFee at h; dsimp only at h; split at h
   · cases h; exact hw
-  · split at h
-    · cases h; have hB := hw.1
-      exact gen_put hj hw b _ _ _ _ (by unfold bucketConserved at hB ⊢; dsimp only; omega) (hw.2.1 _ hj)
-        (fun hf => (hw.2.2.2.2 hf).1 _ hj) (fun _ => rfl) (fun _ => rfl) (fun hf => gen_settled hj (hf ▸ hw) b)
-        rfl rfl rfl
-    · cases h
+  · obtain ⟨_, ⟨⟩⟩ := Option.ite_none_right_eq_some.mp h
+    exact gen_put hj hw b _ _ _ _ (by grind [bucketConserved, hw.1]) (hw.2.1 _ hj) (fun hf => (hw.2.2.2.2 hf).1 _ hj)
+      (fun _ => rfl) (fun _ => rfl) (fun hf => gen_settled hj (hf ▸ hw) b) rfl rfl rfl
 
 theorem chargeFee_pres (e : Env) (b : Bool) (qty : Nat) : Pres e (chargeFee e b qty) :=
   pres_of_gen (fun f => chargeFee_gen f e b qty)
@@ -806,13 +774,9 @@ theorem chargeFee_core (e : Env) (b : Bool) (qty : Nat) : PresC e (chargeFee e b
   presC_of_gen (fun f => chargeFee_gen f e b qty)
 
 private theorem creditLeg_gen (full : Bool) (e : Env) (b : Bool) (side raw : Nat) :
-    PresP (GenInv full) e (creditLeg e b side raw) := by
-  intro hj w w' hw h; unfold creditLeg at h; dsimp only at h; split at h
-  · refine syncLeg_gen full e b hj _ w' ?_ h
-    by_cases hz : (w.leg e b).side = 0
-    · rw [ifP hz]; exact gen_put0 hj hw b _ _ (fun _ => by by_cases hs0 : side = 0 <;> simp [Settled, hs0]) rfl rfl rfl
-    · rw [ifN hz]; exact gen_put0 hj hw b _ _ (fun hf => gen_settled hj (hf ▸ hw) b) rfl rfl rfl
-  · cases h
+    PresP (GenInv full) e (creditLeg e b side raw) := fun hj w w' hw h => by
+  refine syncLeg_gen full e b hj _ w' ?_ (Option.ite_none_right_eq_some.mp h).2
+  split <;> exact gen_put0 hj hw b _ _ (fun hf => by grind [Settled, gen_settled hj (hf ▸ hw) b]) rfl rfl rfl
 
 theorem creditLeg_pres (e : Env) (b : Bool) (side raw : Nat) : Pres e (creditLeg e b side raw) :=
   pres_of_gen (fun f => creditLeg_gen f e b side raw)
@@ -820,11 +784,9 @@ theorem creditLeg_core (e : Env) (b : Bool) (side raw : Nat) : PresC e (creditLe
   presC_of_gen (fun f => creditLeg_gen f e b side raw)
 
 private theorem debitLeg_gen (full : Bool) (e : Env) (b : Bool) (raw : Nat) :
-    PresP (GenInv full) e (debitLeg e b raw) := by
-  intro hj w w' hw h; unfold debitLeg at h; dsimp only at h; split at h
-  · refine syncLeg_gen full e b hj _ w' ?_ h; refine gen_put0 hj hw b _ _ (fun hf => ?_) rfl rfl rfl
-    by_cases hz : (w.leg e b).rawBasis - raw = 0 <;> simp [Settled, hz]; exact gen_settled hj (hf ▸ hw) b
-  · cases h
+    PresP (GenInv full) e (debitLeg e b raw) := fun hj w w' hw h => by
+  refine syncLeg_gen full e b hj _ w' ?_ (Option.ite_none_right_eq_some.mp h).2
+  exact gen_put0 hj hw b _ _ (fun hf => by grind [Settled, gen_settled hj (hf ▸ hw) b]) rfl rfl rfl
 
 theorem debitLeg_pres (e : Env) (b : Bool) (raw : Nat) : Pres e (debitLeg e b raw) :=
   pres_of_gen (fun f => debitLeg_gen f e b raw)
@@ -833,8 +795,7 @@ theorem debitLeg_core (e : Env) (b : Bool) (raw : Nat) : PresC e (debitLeg e b r
 
 private theorem freeLeg_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv full) e (freeLeg e b) := by
   intro hj w w' hw h; unfold freeLeg at h; dsimp only at h; split at h
-  · cases h; exact gen_put0 hj hw b _ _ (fun _ => Or.inl rfl) (by dsimp only; omega) (by dsimp only; omega)
-      (by dsimp only; omega)
+  · exact Option.some.inj h ▸ gen_put0 hj hw b _ _ (fun _ => Or.inl rfl) (by grind) (by grind) (by grind)
   · cases h; exact hw
 
 theorem freeLeg_pres (e : Env) (b : Bool) : Pres e (freeLeg e b) := pres_of_gen (fun f => freeLeg_gen f e b)
@@ -842,10 +803,9 @@ theorem freeLeg_core (e : Env) (b : Bool) : PresC e (freeLeg e b) := presC_of_ge
 
 private theorem openMkt_gen (full : Bool) (e : Env) (qty aL aS : Nat) :
     PresP (GenInv full) e (openMkt e qty aL aS) := by
-  intro hj w w' hw h; have ho := hw.2.1 _ hj; unfold openMkt at h; dsimp only at h; split at h
-  · cases h; exact gen_setMkt hj hw _ (by unfold oiBalanced at ho ⊢; dsimp only; omega)
-      (fun hf => (hw.2.2.2.2 hf).1 _ hj) (fun _ => rfl) (fun _ => rfl)
-  · cases h
+  intro hj w w' hw h
+  obtain ⟨_, ⟨⟩⟩ := Option.ite_none_right_eq_some.mp h
+  exact gen_setMkt hj hw _ (by grind [oiBalanced, hw.2.1 _ hj]) (hw.2.2.2.2 · |>.1 _ hj) (fun _ => rfl) fun _ => rfl
 
 theorem openMkt_pres (e : Env) (qty aL aS : Nat) : Pres e (openMkt e qty aL aS) :=
   pres_of_gen (fun f => openMkt_gen f e qty aL aS)
@@ -854,10 +814,9 @@ theorem openMkt_core (e : Env) (qty aL aS : Nat) : PresC e (openMkt e qty aL aS)
 
 private theorem reduceMkt_gen (full : Bool) (e : Env) (qty rL rS : Nat) :
     PresP (GenInv full) e (reduceMkt e qty rL rS) := by
-  intro hj w w' hw h; have ho := hw.2.1 _ hj; unfold reduceMkt at h; dsimp only at h; split at h
-  · cases h; exact gen_setMkt hj hw _ (by unfold oiBalanced at ho ⊢; dsimp only; omega)
-      (fun hf => (hw.2.2.2.2 hf).1 _ hj) (fun _ => rfl) (fun _ => rfl)
-  · cases h
+  intro hj w w' hw h
+  obtain ⟨_, ⟨⟩⟩ := Option.ite_none_right_eq_some.mp h
+  exact gen_setMkt hj hw _ (by grind [oiBalanced, hw.2.1 _ hj]) (hw.2.2.2.2 · |>.1 _ hj) (fun _ => rfl) fun _ => rfl
 
 theorem reduceMkt_pres (e : Env) (qty rL rS : Nat) : Pres e (reduceMkt e qty rL rS) :=
   pres_of_gen (fun f => reduceMkt_gen f e qty rL rS)
@@ -868,8 +827,7 @@ private theorem xferCap_gen (full : Bool) (e : Env) (payer : Bool) (sp : Nat) :
     PresP (GenInv full) e (xferCap payer sp) := by
   intro _ w w' hw h; unfold xferCap at h; split at h
   · cases h; exact hw
-  · split at h; · cases h; cases payer <;> exact ⟨hw.1, hw.2.1, hw.2.2.1, hw.2.2.2.1, hw.2.2.2.2⟩
-    · cases h
+  · exact Option.some.inj (Option.ite_none_right_eq_some.mp h).2 ▸ by cases payer <;> exact hw
 
 theorem xferCap_pres (e : Env) (payer : Bool) (sp : Nat) : Pres e (xferCap payer sp) :=
   pres_of_gen (fun f => xferCap_gen f e payer sp)
@@ -880,21 +838,17 @@ private theorem applySpread_gen (full : Bool) (e : Env) (a clamp : Bool) (qty px
     PresP (GenInv full) e (applySpread e a clamp qty px) := by
   intro hj w w' hw h; unfold applySpread at h; dsimp only at h; split at h
   · cases h; exact hw
-  · by_cases h1 : clamp = true ∧ ¬ ((if (w.mkts e.j).markPrice < px then px - (w.mkts e.j).markPrice
-        else (w.mkts e.j).markPrice - px) ≤ (w.mkts e.j).markPrice * ((w.mkts e.j).imBps - (w.mkts e.j).mmBps) / BPS)
-    · rw [ifP h1] at h; cases h
-    · rw [ifN h1] at h; exact xferCap_gen full e _ _ hj w w' hw h
+  · exact xferCap_gen full e _ _ hj w w' hw (Option.ite_none_left_eq_some.mp h).2
 
 theorem applySpread_pres (e : Env) (a clamp : Bool) (qty px : Nat) : Pres e (applySpread e a clamp qty px) :=
   pres_of_gen (fun f => applySpread_gen f e a clamp qty px)
 theorem applySpread_core (e : Env) (a clamp : Bool) (qty px : Nat) : PresC e (applySpread e a clamp qty px) :=
   presC_of_gen (fun f => applySpread_gen f e a clamp qty px)
 
+theorem sellerCheck_eq {e : Env} {mode px : Nat} {w w' : World} (h : sellerCheck e mode px w = some w') : w' = w := by
+  unfold sellerCheck at h; dsimp only at h; split at h; exact (requireIm_some h).1; cases h; rfl
 private theorem sellerCheck_gen (full : Bool) (e : Env) (mode px : Nat) :
-    PresP (GenInv full) e (sellerCheck e mode px) := by
-  intro hj w w' hw h; unfold sellerCheck at h; dsimp only at h; split at h
-  · exact requireIm_gen full e true hj w w' hw h
-  · cases h; exact hw
+    PresP (GenInv full) e (sellerCheck e mode px) := fun _ _ _ hw h => sellerCheck_eq h ▸ hw
 
 theorem sellerCheck_pres (e : Env) (mode px : Nat) : Pres e (sellerCheck e mode px) :=
   pres_of_gen (fun f => sellerCheck_gen f e mode px)
@@ -910,46 +864,29 @@ theorem imAfterClose_pres (e : Env) (px : Nat) : Pres e (imAfterClose e px) :=
   pres_of_gen (fun f => imAfterClose_gen f e px)
 theorem imAfterClose_core (e : Env) (px : Nat) : PresC e (imAfterClose e px) :=
   presC_of_gen (fun f => imAfterClose_gen f e px)
-private theorem settleLeg_gen (full : Bool) (e : Env) (b : Bool) : PresP (GenInv full) e (settleLeg e b) :=
-  (settleK_gen full e b).kc ((realizeLeg_gen full e b).kc (syncLeg_gen full e b))
-theorem settleLeg_core (e : Env) (b : Bool) : PresC e (settleLeg e b) := presC_of_gen (fun f => settleLeg_gen f e b)
-theorem settleLeg_pres (e : Env) (b : Bool) : Pres e (settleLeg e b) := pres_of_gen (fun f => settleLeg_gen f e b)
 
-private theorem tcOpenBody_gen (full : Bool) (e : Env) (qty px : Nat) :
-    PresP (GenInv full) e (tcOpenBody e qty px) :=
-  (settleLeg_gen full e true).kc ((settleLeg_gen full e false).kc ((applySpread_gen full e true true qty px).kc
-    (PresP.withVal fun r => (openMkt_gen full e qty r.1 r.2).kc ((chargeFee_gen full e true qty).kc
-      ((chargeFee_gen full e false qty).kc ((creditLeg_gen full e true 1 r.1).kc
-        ((creditLeg_gen full e false 2 r.2).kc ((requireIm_gen full e true).kc (requireIm_gen full e false)))))))))
+local macro "pres_auto" : tactic => `(tactic| repeat' first
+  | apply settleK_gen | apply realizeLeg_gen | apply syncLeg_gen | apply applySpread_gen | apply openMkt_gen
+  | apply chargeFee_gen | apply creditLeg_gen | apply requireIm_gen | apply reduceMkt_gen | apply debitLeg_gen
+  | apply imAfterClose_gen | apply freeLeg_gen | apply sellerCheck_gen | apply PresP.kc | apply PresP.withVal
+  | apply PresP.guardW | intro _)
 
-private theorem tcCloseBody_gen (full : Bool) (e : Env) (qty px : Nat) (aw : Bool) :
-    PresP (GenInv full) e (tcCloseBody e qty px aw) :=
-  (settleLeg_gen full e true).kc ((settleLeg_gen full e false).kc (PresP.withVal fun r =>
-    (reduceMkt_gen full e qty r.1 r.2).kc ((debitLeg_gen full e true r.1).kc ((debitLeg_gen full e false r.2).kc
-      ((applySpread_gen full e false (!aw) qty px).kc ((imAfterClose_gen full e px).kc
-        ((freeLeg_gen full e true).kc (freeLeg_gen full e false))))))))
-
-private theorem tcHandBody_gen (full : Bool) (e : Env) (mode qty px : Nat) :
-    PresP (GenInv full) e (tcHandBody e mode qty px) :=
-  (settleLeg_gen full e true).kc ((settleLeg_gen full e false).kc (PresP.withVal fun x => PresP.guardW
-    ((debitLeg_gen full e true x).kc ((applySpread_gen full e (mode = 3) true qty px).kc
-      ((chargeFee_gen full e false qty).kc ((creditLeg_gen full e false (if mode = 2 then 1 else 2) x).kc
-        ((requireIm_gen full e false).kc ((sellerCheck_gen full e mode px).kc (freeLeg_gen full e true)))))))))
+theorem settleLeg_core (e : Env) (b : Bool) : PresC e (settleLeg e b) := presC_of_gen fun _ => by pres_auto
+theorem settleLeg_pres (e : Env) (b : Bool) : Pres e (settleLeg e b) := pres_of_gen fun _ => by pres_auto
 
 theorem tcOpenBody_pres (e : Env) (qty px : Nat) : Pres e (tcOpenBody e qty px) :=
-  pres_of_gen (fun f => tcOpenBody_gen f e qty px)
+  pres_of_gen fun _ => by pres_auto
 theorem tcCloseBody_pres (e : Env) (qty px : Nat) (aw : Bool) : Pres e (tcCloseBody e qty px aw) :=
-  pres_of_gen (fun f => tcCloseBody_gen f e qty px aw)
+  pres_of_gen fun _ => by pres_auto
 theorem tcHandBody_pres (e : Env) (mode qty px : Nat) : Pres e (tcHandBody e mode qty px) :=
-  pres_of_gen (fun f => tcHandBody_gen f e mode qty px)
+  pres_of_gen fun _ => by pres_auto
 
 private theorem tradeCore_gen (full : Bool) (e : Env) (mode qty px : Nat) (aw : Bool) :
     PresP (GenInv full) e (pureTradeCore e mode qty px aw) := by
   intro hj w w' hw h
   unfold pureTradeCore at h
   repeat' split at h
-  all_goals first | cases h | refine PresP.guardW ?_ hj w w' hw h
-  all_goals first | exact tcOpenBody_gen _ _ _ _ | exact tcCloseBody_gen _ _ _ _ _ | exact tcHandBody_gen _ _ _ _ _
+  all_goals first | cases h | exact PresP.guardW (by pres_auto) hj w w' hw h
 
 theorem pureTradeCore_core (e : Env) (mode qty px : Nat) (aw : Bool) : PresC e (pureTradeCore e mode qty px aw) :=
   presC_of_gen (fun f => tradeCore_gen f e mode qty px aw)
@@ -969,9 +906,6 @@ theorem tcOpenBody_im (e : Env) (qty px : Nat) :
         ⟨(requireIm_some h).1 ▸ by simpa [World.pfl] using hQ,
          (requireIm_some h).1 ▸ by simpa [World.pfl] using (requireIm_some h).2⟩))))))))
 
-theorem sellerCheck_eq {e : Env} {mode px : Nat} {w w' : World} (h : sellerCheck e mode px w = some w') : w' = w := by
-  unfold sellerCheck at h; dsimp only at h; split at h; exact (requireIm_some h).1; cases h; rfl
-
 theorem freeLeg_true_pb {e : Env} {w w' : World} (h : freeLeg e true w = some w') : w'.pb = w.pb := by
   unfold freeLeg at h; dsimp only at h; split at h <;> cases h <;> rfl
 
@@ -984,10 +918,8 @@ theorem tcHandBody_im (e : Env) (mode qty px : Nat) :
         simpa [World.pfl, freeLeg_true_pb h2] using hQ)))))))
 
 theorem pureTradeCore_mode0_im {e : Env} {qty px : Nat} {aw : Bool} {w w' : World}
-    (h : pureTradeCore e 0 qty px aw w = some w') : imOk e.cur w'.pa = true ∧ imOk e.cur w'.pb = true := by
-  unfold pureTradeCore at h; by_cases h0 : qty = 0 ∨ ¬ e.j < 8
-  · rw [ifP h0] at h; cases h
-  · simp only [h0, ↓reduceIte] at h; exact Post.guardW (tcOpenBody_im e qty px) w w' h
+    (h : pureTradeCore e 0 qty px aw w = some w') : imOk e.cur w'.pa = true ∧ imOk e.cur w'.pb = true :=
+  Post.guardW (tcOpenBody_im e qty px) w w' ((ifP rfl).symm.trans (Option.ite_none_left_eq_some.mp h).2)
 
 theorem pureTradeCore_hand_im {e : Env} {mode qty px : Nat} {aw : Bool} {w w' : World}
     (hm : mode = 2 ∨ mode = 3) (h : pureTradeCore e mode qty px aw w = some w') : imOk e.cur w'.pb = true := by
@@ -1028,14 +960,9 @@ theorem netted_gen {P : World → Prop} (G : PGood P) {e : Env} {qty px : Nat} {
   have hI1 : P w1 := ite_pres hw (fun w1 h1 => (PresP.viaSwap G.swap (G.core e 1 _ px aw)) hj w w1 hw h1) hw1
   split at h; cases h
   rename_i w2 hw2; obtain ⟨hI2, hf2, hf3⟩ := step2_gen G hj hI1 hw2
-  generalize hg : (qty - min qty (min (legCloseCap (w.mkts e.j) (w.leg e true) 2)
-    (legCloseCap (w.mkts e.j) (w.leg e false) 1))) = rem1 at h ⊢
-  by_cases hrem : 0 < rem1 - (if 0 < rem1 then hoPlan e rem1 w1 else (0, 0)).2
-  · rw [ifP hrem] at h; simp only [Option.map_eq_some_iff, Prod.mk.injEq] at h; obtain ⟨w3, h3, rfl, rfl, rfl⟩ := h
-    exact ⟨G.core e 0 _ px aw hj _ w3 hI2 h3,
-      fun _ => (pureTradeCore_mode0_im h3).1, fun _ => (pureTradeCore_mode0_im h3).2⟩
-  · rw [ifN hrem] at h; cases h
-    exact ⟨hI2, fun hc => hf2 (by rw [← hg] at hc; simpa using hc), fun hc => hf3 (by rw [← hg] at hc; simpa using hc)⟩
+  have key := fun q w3 (h3 : pureTradeCore e 0 q px aw w2 = some w3) =>
+    And.intro (G.core e 0 q px aw hj w2 w3 hI2 h3) (pureTradeCore_mode0_im h3)
+  grind [Option.map_eq_some_iff]
 
 theorem pureTradeCore_j {e : Env} {mode qty px : Nat} {aw : Bool} {w w' : World}
     (h : pureTradeCore e mode qty px aw w = some w') : e.j < 8 :=
@@ -1080,12 +1007,11 @@ theorem pureTradeNettedCore_preserves_all_invariants {e : Env} {qty px : Nat} {a
 
 private theorem pureOp11Trade_gen {P : World → Prop} (G : PGood P) {e : Env} {mode qty px : Nat} {w w' : World}
     (hw : P w) (h : pureOp11Trade e mode qty px w = some w') : P w' := by
-  unfold pureOp11Trade at h; split at h
-  · split at h
-    · simp only [Option.map_eq_some_iff] at h; obtain ⟨⟨w1, cl, cs⟩, h1, rfl⟩ := h
-      exact (netted_gen G (pureTradeNettedCore_j h1) hw h1).1
-    · exact G.core e mode qty px true (pureTradeCore_j h) w w' hw h
-  · cases h
+  have h := (Option.ite_none_right_eq_some.mp h).2
+  split at h
+  · obtain ⟨⟨w1, cl, cs⟩, h1, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact (netted_gen G (pureTradeNettedCore_j h1) hw h1).1
+  · exact G.core e mode qty px true (pureTradeCore_j h) w w' hw h
 
 theorem pureOp11Trade_preserves_Core {e : Env} {mode qty px : Nat} {w w' : World}
     (hw : Core w) (h : pureOp11Trade e mode qty px w = some w') : Core w' := pureOp11Trade_gen PGood.core' hw h
@@ -1098,25 +1024,20 @@ theorem step_gen {P : World → Prop} (G : PGood P) {cur : Nat} {w w' : World} {
     P w' ∧ (ft = true → imOk cur w'.pa = true) ∧ (fl = true → imOk cur w'.pb = true) ∧
     (o.mode = 0 → ft = true ∧ fl = true) := by
   unfold pureOp23MatcherStep at h; dsimp only at h; split at h
-  · have key : ∀ w0 : World, P w0 → ∀ t : World × Bool × Bool,
-        (if o.mode = 4 then pureTradeNettedCore ⟨o.j, cur⟩ o.fillQty o.execPrice (decide (o.limitPrice ≠ 0)) w0
-          else (pureTradeCore ⟨o.j, cur⟩ o.mode o.fillQty o.execPrice (decide (o.limitPrice ≠ 0)) w0).map
-            (fun w' => (w', decide (o.mode = 0), decide (o.mode = 0)))) = some t →
-        P t.1 ∧ (t.2.1 = true → imOk cur t.1.pa = true) ∧ (t.2.2 = true → imOk cur t.1.pb = true) ∧
-          (o.mode = 0 → t.2.1 = true ∧ t.2.2 = true) := fun w0 hw0 t ht => by
+  · obtain ⟨t, ht, hr⟩ := Option.map_eq_some_iff.mp h
+    have hP : P (if o.takerIsLong = true then w else swapW w) := by split <;> first | exact hw | exact G.swap _ hw
+    generalize (if o.takerIsLong = true then w else swapW w) = w0 at ht hP
+    have key : P t.1 ∧ (t.2.1 = true → imOk cur t.1.pa = true) ∧ (t.2.2 = true → imOk cur t.1.pb = true) ∧
+        (o.mode = 0 → t.2.1 = true ∧ t.2.2 = true) := by
       split at ht
-      · have N := netted_gen (w' := t.1) (cl := t.2.1) (cs := t.2.2) G (pureTradeNettedCore_j ht) hw0 ht
+      · have N := netted_gen (w' := t.1) (cl := t.2.1) (cs := t.2.2) G (pureTradeNettedCore_j ht) hP ht
         exact ⟨N.1, N.2.1, N.2.2, fun h0 => by omega⟩
       · obtain ⟨w1, h1, rfl⟩ := Option.map_eq_some_iff.mp ht
-        exact ⟨G.core _ _ _ _ _ (pureTradeCore_j h1) _ w1 hw0 h1,
+        exact ⟨G.core _ _ _ _ _ (pureTradeCore_j h1) _ w1 hP h1,
           fun hc => (pureTradeCore_mode0_im (of_decide_eq_true hc ▸ h1)).1,
           fun hc => (pureTradeCore_mode0_im (of_decide_eq_true hc ▸ h1)).2, fun h0 => by simp [h0]⟩
-    simp only [Option.map_eq_some_iff] at h; obtain ⟨t, ht, hr⟩ := h
-    by_cases hl : o.takerIsLong = true
-    · simp only [hl, ↓reduceIte] at ht hr; subst hr; exact key w hw _ ht
-    · have hl' : o.takerIsLong = false := by simpa using hl
-      simp only [hl', Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq] at ht hr; obtain ⟨rfl, rfl, rfl⟩ := hr
-      obtain ⟨a, b, c, d⟩ := key (swapW w) (G.swap _ hw) t ht; exact ⟨G.swap _ a, c, b, fun h0 => (d h0).symm⟩
+    split at hr <;> cases hr
+    all_goals first | exact key | exact ⟨G.swap _ key.1, key.2.2.1, key.2.1, fun h0 => (key.2.2.2 h0).symm⟩
   · cases h
 
 theorem runLegs_gen {P : World → Prop} (G : PGood P) (cur : Nat) :
