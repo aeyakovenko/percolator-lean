@@ -3,27 +3,23 @@ import Percolator.Verify.TypedVaultSpecs
 import LeanSVM.Verify.AccountFrameAuto
 namespace Percolator.Verify.TypedVaultWire
 open LeanSVM LeanSVM.Verify LeanSVM.Input LeanSVM.Math
-open Percolator Percolator.TypedAccounts
-open Percolator.Verify.TypedChainComposition
-open Percolator.Verify.TypedVaultSpecs
-open LeanSVM.Verify.AgaveAuto
-
+open Percolator Percolator.TypedAccounts Percolator.Verify.TypedChainComposition
+open Percolator.Verify.TypedVaultSpecs LeanSVM.Verify.AgaveAuto
 section Commit
-
 variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
   {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {sPost : SvmState}
-private theorem not_isMktAcct_of_size_ne {p : Pubkey} {a : ChainAcct} (h : a.data.size ≠ Market.size.toNat) : ¬
-    IsMktAcct p a := fun hm => h hm.2.1
-private theorem not_isPflAcct_of_size_ne {p : Pubkey} {a : ChainAcct} (h : a.data.size ≠
-    portfolioLayout.totalSize.toNat) : ¬ IsPflAcct p a := fun hp => h hp.2.1
-private theorem not_isRetiredAcct_of_magic {p : Pubkey} {a : ChainAcct} {m : UInt32} (h : byteArrayReadU32 a.data 0 =
-    m) (hm : m ≠ MAGIC_CLOSED := by decide) : ¬ IsRetiredAcct p a := fun hr => hm (h.symm.trans hr.2.2)
+theorem not_mkt {p : Pubkey} {a : ChainAcct} {sz : UInt64} (h : a.data.size = sz.toNat)
+    (hne : sz.toNat ≠ Market.size.toNat := by decide) : ¬ IsMktAcct p a := fun hm => hne (h ▸ hm.2.1)
+theorem not_pfl {p : Pubkey} {a : ChainAcct} {sz : UInt64} (h : a.data.size = sz.toNat)
+    (hne : sz.toNat ≠ portfolioLayout.totalSize.toNat := by decide) : ¬ IsPflAcct p a := fun hp => hne (h ▸ hp.2.1)
+theorem not_retired {p : Pubkey} {a : ChainAcct} {m : UInt32} (h : byteArrayReadU32 a.data 0 = m)
+    (hne : m ≠ MAGIC_CLOSED := by decide) : ¬ IsRetiredAcct p a := fun hr => hne (h ▸ hr.2.2)
+/-- One present data slot rewritten in place. -/
 theorem spl_eq_of_data_eq {a a' : ChainAcct} (hO : a'.owner = a.owner) (hD : a'.data = a.data) :
-    (a'.isInitSplTokenV1 ↔ a.isInitSplTokenV1) ∧ a'.splMint = a.splMint ∧ a'.splOwner = a.splOwner ∧ a'.splDelegateOpt
-    = a.splDelegateOpt ∧ a'.splAmount = a.splAmount := by
+    (a'.isInitSplTokenV1 ↔ a.isInitSplTokenV1) ∧ a'.splMint = a.splMint ∧ a'.splOwner = a.splOwner ∧
+      a'.splDelegateOpt = a.splDelegateOpt ∧ a'.splAmount = a.splAmount := by
   simp only [ChainAcct.isInitSplTokenV1, ChainAcct.splState, ChainAcct.splMint, ChainAcct.splOwner,
     ChainAcct.splDelegateOpt, ChainAcct.splAmount, hO, hD, and_self]
-/-! ## 2. Behaviour of a dirty key (the four accounts a vault handler may rewrite) -/
 /-- Everything `StepFacts` needs about one rewritten key (market / portfolio / frozen / retired clauses). -/
 structure DirtyOK (w : TypedWorld) (c c' : AccountDb) (k : Pubkey) : Prop where
   mkt : ∀ a', c'.accts k = some a' → IsMktAcct w.progId a' → (mktOf a').dex = w.dexKey → MktGlobalInv (mktOf a')
@@ -38,41 +34,42 @@ theorem DirtyOK.of_lookups {w : TypedWorld} {c postDb : AccountDb} {k : Pubkey} 
     (market : IsMktAcct w.progId post → (mktOf post).dex = w.dexKey → MktGlobalInv (mktOf post))
     (portfolio : IsPflAcct w.progId post → (pflOf post).dex = w.dexKey → PflMmExact post)
     (frozen : IsMktAcct w.progId pre → (mktOf pre).dex = w.dexKey →
-      (IsMktAcct w.progId post ∧ (mktOf post).dex = w.dexKey ∧ mktFrozenFields (mktOf post) = mktFrozenFields
-        (mktOf pre))
-      ∨ IsRetiredAcct w.progId post)
+      (IsMktAcct w.progId post ∧ (mktOf post).dex = w.dexKey ∧ mktFrozenFields (mktOf post) =
+        mktFrozenFields (mktOf pre)) ∨ IsRetiredAcct w.progId post)
     (retired : IsRetiredAcct w.progId pre → IsRetiredAcct w.progId post) : DirtyOK w c postDb k where
   mkt _ h := Option.some.inj (new.symm.trans h) ▸ market
   pfl _ h := Option.some.inj (new.symm.trans h) ▸ portfolio
   fmkt _ h hm key := ⟨post, new, (Option.some.inj (old.symm.trans h) ▸ frozen) hm key⟩
   fret _ h hr := ⟨post, new, retired (Option.some.inj (old.symm.trans h) ▸ hr)⟩
-
 /-- A dirty key whose pre/post accounts are neither market- nor portfolio-sized. -/
 theorem DirtyOK.sized {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post : ChainAcct}
     (hPre : c.accts k = some pre) (hPost : c'.accts k = some post)
-    (hMktPre : pre.data.size ≠ Market.size.toNat)
-    (hMktPost : post.data.size ≠ Market.size.toNat)
+    (hMktPre : pre.data.size ≠ Market.size.toNat) (hMktPost : post.data.size ≠ Market.size.toNat)
     (hPflPost : post.data.size ≠ portfolioLayout.totalSize.toNat)
     (hRet : IsRetiredAcct w.progId pre → IsRetiredAcct w.progId post) : DirtyOK w c c' k :=
-  .of_lookups hPre hPost (absurd · (not_isMktAcct_of_size_ne hMktPost))
-    (absurd · (not_isPflAcct_of_size_ne hPflPost)) (absurd · (not_isMktAcct_of_size_ne hMktPre)) hRet
-/-! ## 3. The generic vault-handler `StepFacts` core -/
-/-- **Core**: a handler that rewrites only the keys in `DirtyKeys` (each with a `DirtyOK` certificate), leaves every
-    other key's owner / data intact, and whose DEX + vault post-state is described by `hDV` satisfies `StepFacts`. -/
-theorem stepFacts_core (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop) (hOth : ∀ k a, ¬ DirtyKeys k → c.accts k = some a
-    → ∃ a', (commitTx c metas signers sPost).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data) (hOthN : ∀ k,
-    ¬ DirtyKeys k → c.accts k = none → ∀ a', (commitTx c metas signers sPost).accts k = some a' → a'.owner =
-    Pubkey.zero ∧ a'.data.size = 0) (hDirty : ∀ k, DirtyKeys k → DirtyOK w c (commitTx c metas signers sPost) k) (hDV
-    : ∀ dA vA, c.accts w.dexKey = some dA → c.accts w.vaultKey = some vA → IsDexAcct w.progId dA → (dexOf dA).vaultPda
-    = w.vaultKey → DexBucketsConserved (dexOf dA) → vA.isInitSplTokenV1 → vA.splMint = (dexOf dA).quoteMint →
-    vA.splOwner = w.vaultKey → vA.splDelegateOpt = 0 → (dexOf dA).vaultBalance.toNat ≤ vA.splAmount.toNat → ∃ dA' vA',
-    (commitTx c metas signers sPost).accts w.dexKey = some dA' ∧ IsDexAcct w.progId dA' ∧ (dexOf dA').vaultPda =
-    w.vaultKey ∧ DexBucketsConserved (dexOf dA') ∧ (dexOf dA').quoteMint = (dexOf dA).quoteMint ∧ (commitTx c metas
-    signers sPost).accts w.vaultKey = some vA' ∧ vA'.isInitSplTokenV1 ∧ vA'.splMint = (dexOf dA').quoteMint ∧
-    vA'.splOwner = w.vaultKey ∧ vA'.splDelegateOpt = 0 ∧ (dexOf dA').vaultBalance.toNat ≤ vA'.splAmount.toNat ∧
-    vA.splAmount.toNat + (dexOf dA').vaultBalance.toNat ≤ vA'.splAmount.toNat + (dexOf dA).vaultBalance.toNat ∧
-    (o.isOutflow = false → vA.splAmount.toNat ≤ vA'.splAmount.toNat)) : StepFacts w (.live o) c (commitTx c metas
-    signers sPost) := by
+  .of_lookups hPre hPost (fun hm => (hMktPost hm.2.1).elim) (fun hp => (hPflPost hp.2.1).elim)
+    (fun hm => (hMktPre hm.2.1).elim) hRet
+/-- **Core**: a handler rewriting only `DirtyKeys` (with `DirtyOK`) whose DEX + vault post-state matches `hDV`
+    satisfies `StepFacts`. -/
+theorem stepFacts_core (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop)
+    (hOth : ∀ k a, ¬ DirtyKeys k → c.accts k = some a →
+      ∃ a', (commitTx c metas signers sPost).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data)
+    (hOthN : ∀ k, ¬ DirtyKeys k → c.accts k = none →
+      ∀ a', (commitTx c metas signers sPost).accts k = some a' → a'.owner = Pubkey.zero ∧ a'.data.size = 0)
+    (hDirty : ∀ k, DirtyKeys k → DirtyOK w c (commitTx c metas signers sPost) k)
+    (hDV : ∀ dA vA, c.accts w.dexKey = some dA → c.accts w.vaultKey = some vA → IsDexAcct w.progId dA →
+      (dexOf dA).vaultPda = w.vaultKey → DexBucketsConserved (dexOf dA) → vA.isInitSplTokenV1 →
+      vA.splMint = (dexOf dA).quoteMint → vA.splOwner = w.vaultKey → vA.splDelegateOpt = 0 →
+      (dexOf dA).vaultBalance.toNat ≤ vA.splAmount.toNat → ∃ dA' vA',
+      (commitTx c metas signers sPost).accts w.dexKey = some dA' ∧ IsDexAcct w.progId dA' ∧
+      (dexOf dA').vaultPda = w.vaultKey ∧ DexBucketsConserved (dexOf dA') ∧
+      (dexOf dA').quoteMint = (dexOf dA).quoteMint ∧
+      (commitTx c metas signers sPost).accts w.vaultKey = some vA' ∧ vA'.isInitSplTokenV1 ∧
+      vA'.splMint = (dexOf dA').quoteMint ∧ vA'.splOwner = w.vaultKey ∧ vA'.splDelegateOpt = 0 ∧
+      (dexOf dA').vaultBalance.toNat ≤ vA'.splAmount.toNat ∧
+      vA.splAmount.toNat + (dexOf dA').vaultBalance.toNat ≤ vA'.splAmount.toNat + (dexOf dA).vaultBalance.toNat ∧
+      (o.isOutflow = false → vA.splAmount.toNat ≤ vA'.splAmount.toNat)) :
+    StepFacts w (.live o) c (commitTx c metas signers sPost) := by
   obtain ⟨dA, vA, hD, hDl, hVk, hBk, hV, hVi, hMint, hOwn, hDel, hBack, hMk, hPf⟩ := id hInv
   obtain ⟨dA', vA', hD', hDxl, hVk', hBk', hQm', hV', hVi', hMint', hOwn', hDel', hBack', hLed, hMono⟩ :=
     hDV dA vA hD hV hDl hVk hBk hVi hMint hOwn hDel hBack
@@ -81,20 +78,17 @@ theorem stepFacts_core (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop) (hOth : �
     · exact hDirty k hd
     cases hk : c.accts k with
     | none =>
-      refine ⟨?_, ?_, by simp [hk], by simp [hk]⟩
-      · exact fun a ha hm _ => (not_isMktAcct_of_size_ne ((hOthN k hd hk a ha).2 ▸ by decide) hm).elim
-      · exact fun a ha hp _ => (not_isPflAcct_of_size_ne ((hOthN k hd hk a ha).2 ▸ by decide) hp).elim
+      exact ⟨fun a ha hm _ => ((not_mkt (sz := 0) (hOthN k hd hk a ha).2) hm).elim,
+        fun a ha hp _ => ((not_pfl (sz := 0) (hOthN k hd hk a ha).2) hp).elim, by simp [hk], by simp [hk]⟩
     | some a =>
       obtain ⟨a', ha', owner, data⟩ := hOth k a hd hk
       have legs j : legOf a' j = legOf a j := congrArg (portfolioLayout.readSlotBytes · j) data
-      refine .of_lookups hk ha' ?_ ?_ ?_ ?_
-      · simpa only [IsMktAcct, mktOf, owner, data] using hMk k a hk
-      · simpa only [IsPflAcct, PflMmExact, TypedChainComposition.legSum, pflOf, owner, data, legs] using hPf k a hk
-      · intro hm hd
-        exact .inl ⟨by simpa only [IsMktAcct, mktOf, owner, data] using hm,
-          by simpa only [mktOf, data] using hd, by simp only [mktOf, data]⟩
-      · intro hr
-        simpa only [IsRetiredAcct, owner, data] using hr
+      refine .of_lookups hk ha' (by simpa only [IsMktAcct, mktOf, owner, data] using hMk k a hk)
+        (by simpa only [IsPflAcct, PflMmExact, TypedChainComposition.legSum, pflOf, owner, data, legs] using
+          hPf k a hk)
+        (fun hm hd => .inl ⟨by simpa only [IsMktAcct, mktOf, owner, data] using hm,
+          by simpa only [mktOf, data] using hd, by simp only [mktOf, data]⟩)
+        (fun hr => by simpa only [IsRetiredAcct, owner, data] using hr)
   unfold StepFacts
   simp only [TypedWorld.splBal, TypedWorld.vaultBal, acctOrEmpty_eq_of_lookup hV', acctOrEmpty_eq_of_lookup hV,
     acctOrEmpty_eq_of_lookup hD', acctOrEmpty_eq_of_lookup hD]
@@ -102,42 +96,21 @@ theorem stepFacts_core (hInv : w.Inv c) (DirtyKeys : Pubkey → Prop) (hOth : �
       fun k => (checked k).mkt, fun k => (checked k).pfl⟩,
     ⟨fun _ h _ => Option.some.inj (hD.symm.trans h) ▸ ⟨dA', hD', hDxl, hQm', hVk'.trans hVk.symm⟩,
       fun k => (checked k).fmkt, fun k => (checked k).fret⟩, hLed, hMono⟩
-/-! The transfers rewrite the DEX, one record, and the two token accounts. -/
-/-- Dirty-key certificate for a token slot: size 165 before/after, same owner, same magic word. -/
-private theorem dirtyOK_token {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post : ChainAcct} (hPre : c.accts
-    k = some pre) (hPost : c'.accts k = some post) (hsz : pre.data.size = 165) (hsz' : post.data.size = 165) (hO :
-    post.owner = pre.owner) (hM : byteArrayReadU32 post.data 0 = byteArrayReadU32 pre.data 0) : DirtyOK w c c' k :=
+private theorem dirtyOK_token {c' : AccountDb} {k : Pubkey} {pre post : ChainAcct}
+    (hPre : c.accts k = some pre) (hPost : c'.accts k = some post) (hsz : pre.data.size = 165)
+    (hsz' : post.data.size = 165) (hO : post.owner = pre.owner)
+    (hM : byteArrayReadU32 post.data 0 = byteArrayReadU32 pre.data 0) : DirtyOK w c c' k :=
   DirtyOK.sized hPre hPost (hsz ▸ by decide) (hsz' ▸ by decide) (hsz' ▸ by decide)
-    (fun hr => ⟨hO.trans hr.1, hsz' ▸ by decide, hM.trans hr.2.2⟩)
+    fun hr => ⟨hO.trans hr.1, hsz' ▸ by decide, hM.trans hr.2.2⟩
 section Transfer
-
 variable {α : Type} {codec : TypedStructCodec α} {b : TxSlotBundle c metas signers ix w.progId 7}
-  {stSz : UInt64} {stMagic : UInt32} {src dst mint : Fin 7} {amount : UInt64}
-  {du : Dex → Dex} {au : α → α}
-
-/-- The four rewritten slots supply the dirty-key clauses of `stepFacts_core`. -/
-private theorem xferDirty (Pre : PreGen codec b stSz stMagic) (P : PostGen codec b src dst mint amount du au sPost)
-    (hSt : DirtyOK w c (commitTx c metas signers sPost) (b.key 1)) :
-    ∀ k, k = b.key 0 ∨ k = b.key 1 ∨ k = b.key src ∨ k = b.key dst →
-      DirtyOK w c (commitTx c metas signers sPost) k := by
-  rintro k (rfl | rfl | rfl | rfl)
-  · obtain ⟨_, hdc, -, hdsz, -⟩ := P.dexCommit
-    have hdx : (b.acct 0).data.size ≠ Market.size.toNat := Pre.dexSize ▸ by decide
-    exact DirtyOK.sized Pre.dexPresent hdc hdx (hdsz ▸ hdx) (hdsz ▸ Pre.dexSize ▸ by decide)
-      (absurd · (not_isRetiredAcct_of_magic Pre.dexMagic))
-  · exact hSt
-  · obtain ⟨_, hsc, hso, hssz, -, -, -, -, -, -, hsmg⟩ := P.srcCommit
-    exact dirtyOK_token (token_slot_present P.srcSize) hsc P.srcSize hssz hso hsmg
-  · obtain ⟨_, hsc, hso, hssz, -, -, -, -, -, -, hsmg⟩ := P.dstCommit
-    exact dirtyOK_token (token_slot_present P.dstSize) hsc P.dstSize hssz hso hsmg
+  {stSz : UInt64} {stMagic : UInt32} {src dst mint : Fin 7} {amount : UInt64} {du : Dex → Dex} {au : α → α}
 private theorem slot_eq_of_key {i : Fin 7} {key : Pubkey} {a : ChainAcct}
     (hit : b.key i = key) (old : c.accts key = some a) : b.acct i = a :=
   (congrArg c.acctOrEmpty hit).trans (acctOrEmpty_eq_of_lookup old)
-
 private theorem different_sizes {i : Fin 7} {key : Pubkey} {a : ChainAcct}
     (old : c.accts key = some a) (left : (b.acct i).data.size = n) (right : a.data.size = m) (ne : n ≠ m) :
     b.key i ≠ key := fun hit => ne (left.symm.trans (slot_eq_of_key hit old ▸ right))
-
 private theorem vault_credit (P : PostGen codec b src dst mint amount du au sPost)
     {v : ChainAcct} (lookup : c.accts w.vaultKey = some v) (init : v.isInitSplTokenV1)
     (cleanD : b.key 0 ≠ w.vaultKey) (cleanS : b.key 1 ≠ w.vaultKey) (cleanSrc : b.key src ≠ w.vaultKey) :
@@ -153,14 +126,6 @@ private theorem vault_credit (P : PostGen codec b src dst mint amount du au sPos
   · obtain ⟨v', hv', owner, data⟩ := P.others _ _ cleanD.symm cleanS.symm cleanSrc.symm (Ne.symm dest) lookup
     obtain ⟨token, mint, auth, delegate, balance⟩ := spl_eq_of_data_eq owner data
     exact ⟨v', hv', token.mpr init, mint, auth, delegate, by rw [balance, ite_eq_right dest, Nat.add_zero]⟩
-
-private theorem deposit_backing {balance funds post amount : UInt64}
-    (backed : balance.toNat ≤ funds.toNat) (change : post.toNat = funds.toNat + amount.toNat) :
-    (balance + amount).toNat ≤ post.toNat ∧
-      funds.toNat + (balance + amount).toNat ≤ post.toNat + balance.toNat ∧ funds.toNat ≤ post.toNat := by
-  svm_u64_arith
-
-/-- The vault is credited by an authorized user or debited under the DEX PDA seeds. -/
 private inductive VaultMove {o : LiveOp} (b : TxSlotBundle c metas signers ix w.progId 7) (amount : UInt64)
     (du : Dex → Dex) : Fin 7 → Fin 7 → Fin 7 → Prop where
   | deposit (auth : Authorization b vaultSlots)
@@ -173,29 +138,39 @@ private inductive VaultMove {o : LiveOp} (b : TxSlotBundle c metas signers ix w.
       (funded : amount.toNat ≤ (dexOf (b.acct 0)).vaultBalance.toNat)
       (debit : ∀ d, (du d).vaultBalance = d.vaultBalance - amount) :
       VaultMove b amount du sl.vault sl.counterparty sl.mint
-
 private theorem transferStep (hInv : w.Inv c)
     (sign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
     (pre : PreGen codec b stSz stMagic) (post : PostGen codec b src dst mint amount du au sPost)
     (move : VaultMove (o := o) b amount du src dst mint)
     (state : DirtyOK w c (commitTx c metas signers sPost) (b.key 1))
     (fields : ∀ d, (du d).magic = d.magic ∧ (du d).vaultPda = d.vaultPda ∧ (du d).quoteMint = d.quoteMint := by
-      intro d
-      exact ⟨rfl, rfl, rfl⟩) (size : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165 := by decide) :
+      intro _
+      exact ⟨rfl, rfl, rfl⟩)
+    (size : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165 := by decide) :
     StepFacts w (.live o) c (commitTx c metas signers sPost) := by
-  refine stepFacts_core hInv _ ?_ ?_ (xferDirty pre post state) ?_
-  · intro k a clean
-    simp only [not_or] at clean
-    exact post.others k a clean.1 clean.2.1 clean.2.2.1 clean.2.2.2
-  · intro k clean
-    simp only [not_or] at clean
-    exact post.othersNone k clean.1 clean.2.1 clean.2.2.1 clean.2.2.2
+  refine stepFacts_core hInv (fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key src ∨ k = b.key dst)
+    (fun _ _ c => by
+      simp only [not_or] at c
+      exact post.others _ _ c.1 c.2.1 c.2.2.1 c.2.2.2)
+    (fun _ c => by
+      simp only [not_or] at c
+      exact post.othersNone _ c.1 c.2.1 c.2.2.1 c.2.2.2) ?_ ?_
+  · rintro k (rfl | rfl | rfl | rfl)
+    · obtain ⟨_, hdc, -, hdsz, -⟩ := post.dexCommit
+      have hdx : (b.acct 0).data.size ≠ Market.size.toNat := pre.dexSize ▸ by decide
+      exact DirtyOK.sized pre.dexPresent hdc hdx (hdsz ▸ hdx) (hdsz ▸ pre.dexSize ▸ by decide)
+        (absurd · (not_retired pre.dexMagic))
+    · exact state
+    · obtain ⟨_, hsc, hso, hssz, -, -, -, -, -, -, hsmg⟩ := post.srcCommit
+      exact dirtyOK_token (token_slot_present post.srcSize) hsc post.srcSize hssz hso hsmg
+    · obtain ⟨_, hsc, hso, hssz, -, -, -, -, -, -, hsmg⟩ := post.dstCommit
+      exact dirtyOK_token (token_slot_present post.dstSize) hsc post.dstSize hssz hso hsmg
   intro d v hd hv isDex vault conserved token mintKey owner delegate backed
   have d0 := different_sizes hv pre.dexSize token.2.1 (by decide)
   have d1 := different_sizes hv pre.stSize token.2.1 size.2
   have depositor (auth : Authorization b vaultSlots)
-      (authority : (b.acct 3).splOwner = b.key 2 ∨ (b.acct 3).splDelegateOpt = 1) : b.key 3 ≠ w.vaultKey := by
-    intro hit
+      (authority : (b.acct 3).splOwner = b.key 2 ∨ (b.acct 3).splDelegateOpt = 1) (hit : b.key 3 = w.vaultKey) :
+      False := by
     obtain rfl : b.acct 3 = v := slot_eq_of_key hit hv
     exact authority.elim (fun key => w.vaultKey_not_mem_signers sign (owner.symm.trans key ▸ auth.signer))
       (fun del => absurd (delegate.symm.trans del) (by decide))
@@ -214,11 +189,11 @@ private theorem transferStep (hInv : w.Inv c)
     cases lookup'.symm.trans lookup
     have good : IsDexAcct w.progId d' := ⟨owner'.trans isDex.1, size'.trans isDex.2.1,
       (congrArg Dex.magic read).trans (magic.trans isDex.2.2)⟩
-    refine ⟨d', ?_⟩
     have lookup' : (commitTx c metas signers sPost).accts w.dexKey = some d' := tracked ▸ lookup
     change DexBucketsConserved (dexOf d') at buckets
     change dexOf d' = du (dexOf (b.acct 0)) at read
     rw [read] at buckets
+    refine ⟨d', ?_⟩
     simp only [lookup', good, buckets, read, pda, quote, vault, true_and]
     cases move with
     | deposit auth authority credit =>
@@ -227,9 +202,8 @@ private theorem transferStep (hInv : w.Inv c)
         vault_credit post hv token d0 d1 (depositor auth authority)
       rw [ite_eq_left dstKey] at balance
       refine ⟨v', hv', init, mint'.trans mintKey, owner'.trans owner, del'.trans delegate, ?_⟩
-      obtain ⟨safe, ledger, grows⟩ := deposit_backing backed balance
       rw [credit]
-      exact ⟨safe, ledger, fun _ => grows⟩
+      svm_u64_arith
     | withdraw auth outflow _ _ funded debit =>
       have srcKey := auth.vault.trans ((congrArg Dex.vaultPda pre.dexRead.symm).trans vault)
       obtain rfl : b.acct _ = v := slot_eq_of_key srcKey hv
@@ -242,77 +216,58 @@ private theorem transferStep (hInv : w.Inv c)
   · obtain ⟨d', hdc, ho, bytes⟩ := post.others _ _ (Ne.symm tracked)
       (different_sizes hd pre.stSize isDex.2.1 size.1).symm (different_sizes hd post.srcSize isDex.2.1 (by decide)).symm
       (different_sizes hd post.dstSize isDex.2.1 (by decide)).symm hd
-    have good : IsDexAcct w.progId d' := by simpa only [IsDexAcct, dexOf, ho, bytes] using isDex
     have read : dexOf d' = dexOf d := congrArg Dex.readBytes bytes
     obtain ⟨v', hv', init, hm, hw, del, balance⟩ := vault_credit post hv token d0 d1 (tracked ∘ source)
-    refine ⟨d', v', hdc, good, read ▸ vault, read ▸ conserved, congrArg Dex.quoteMint read, hv', init,
-      read ▸ hm.trans mintKey, hw.trans owner, del.trans delegate, ?_⟩
-    rw [read]
-    omega
+    exact ⟨d', v', hdc, by simpa only [IsDexAcct, dexOf, ho, bytes] using isDex, read ▸ vault, read ▸ conserved,
+      congrArg Dex.quoteMint read, hv', init, read ▸ hm.trans mintKey, hw.trans owner, del.trans delegate, by
+        rw [read]
+        omega⟩
 end Transfer
-/-- Dirty-key certificate for a market state slot rewritten by a typed update that keeps the DEX link, authority
-    keys, and magic, and preserves the global market invariant. -/
+/-- Dirty-key certificate for a market state slot rewritten with preserved DEX link, frozen fields, and magic. -/
 theorem dirtyOK_market {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post : ChainAcct}
     (hPre : c.accts k = some pre) (hPost : c'.accts k = some post)
-    (hO : post.owner = pre.owner) (hsz : post.data.size = pre.data.size)
-    (hIs : IsMktAcct w.progId pre)
+    (hO : post.owner = pre.owner) (hsz : post.data.size = pre.data.size) (hIs : IsMktAcct w.progId pre)
     (hKeep : (mktOf post).dex = (mktOf pre).dex ∧ mktFrozenFields (mktOf post) = mktFrozenFields (mktOf pre) ∧
       (mktOf post).magic = (mktOf pre).magic ∧ (MktGlobalInv (mktOf pre) → MktGlobalInv (mktOf post)))
     (hGI : (mktOf pre).dex = w.dexKey → MktGlobalInv (mktOf pre)) : DirtyOK w c c' k :=
   .of_lookups hPre hPost (fun _ key => hKeep.2.2.2 (hGI (hKeep.1 ▸ key)))
-    (absurd · (not_isPflAcct_of_size_ne (hsz.trans hIs.2.1 ▸ by decide)))
-    (fun _ key => Or.inl ⟨⟨hO.trans hIs.1, hsz.trans hIs.2.1, hKeep.2.2.1.trans hIs.2.2⟩,
-      hKeep.1.trans key, hKeep.2.1⟩)
-    (absurd · (not_isRetiredAcct_of_magic hIs.2.2))
-/-! ## 6. Market-slot dirty certificate from a typed update, and the market-record handlers -/
-/-- Market state slot rewritten by a typed record update `au` that keeps DEX link, authority keys, magic and the
-    global market invariant. -/
+    (absurd · (not_pfl (hsz.trans hIs.2.1)))
+    (fun _ key => Or.inl ⟨⟨hO.trans hIs.1, hsz.trans hIs.2.1, hKeep.2.2.1.trans hIs.2.2⟩, hKeep.1.trans key,
+      hKeep.2.1⟩)
+    (absurd · (not_retired hIs.2.2))
+/-- Market state slot rewritten by a typed record update `au` that keeps DEX link, frozen fields, magic and inv. -/
 theorem dirtyOK_market_upd {w : TypedWorld} {c c' : AccountDb} {k : Pubkey} {pre post : ChainAcct} (hInv : w.Inv c)
-    (hPre : c.accts k = some pre) (hPost : c'.accts k = some post) (hO : post.owner = pre.owner) (hsz : post.data.size
-    = pre.data.size) (hOwn : pre.owner = w.progId) (hSize : pre.data.size = Market.size.toNat) (hMag :
-    byteArrayReadU32 pre.data 0 = MAGIC_MARKET) {au : Market → Market} (hAu : ∀ m, (au m).dex = m.dex ∧
-    mktFrozenFields (au m) = mktFrozenFields m ∧ (au m).magic = m.magic ∧ (MktGlobalInv m → MktGlobalInv (au m))) (har
-    : Market.readBytes post.data = au (Market.readBytes pre.data)) : DirtyOK w c c' k := by
+    (hPre : c.accts k = some pre) (hPost : c'.accts k = some post) (hO : post.owner = pre.owner)
+    (hsz : post.data.size = pre.data.size) (hOwn : pre.owner = w.progId) (hSize : pre.data.size = Market.size.toNat)
+    (hMag : byteArrayReadU32 pre.data 0 = MAGIC_MARKET) {au : Market → Market}
+    (hAu : ∀ m, (au m).dex = m.dex ∧ mktFrozenFields (au m) = mktFrozenFields m ∧ (au m).magic = m.magic ∧
+      (MktGlobalInv m → MktGlobalInv (au m)))
+    (har : Market.readBytes post.data = au (Market.readBytes pre.data)) : DirtyOK w c c' k := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hMk, _⟩ := id hInv
   have hIs : IsMktAcct w.progId pre := ⟨hOwn, hSize, hMag⟩
   have hm : mktOf post = au (mktOf pre) := har
   exact dirtyOK_market hPre hPost hO hsz hIs (hm ▸ hAu (mktOf pre)) (hMk k pre hPre hIs)
-/-- The market state slot (slot 1) of a vault transfer whose typed update keeps the DEX link, authority keys, magic
-    and the global market invariant is a `DirtyOK` key. -/
-private theorem dirtyOK_mktSlot (hInv : w.Inv c) {b : TxSlotBundle c metas signers ix w.progId 7} {src dst mint :
-    Fin 7} {amount : UInt64} {du : Dex → Dex} {au : Market → Market} (Pre : PreGen (svm_codec Market) b Market.size
-    MAGIC_MARKET) (Post : PostGen (svm_codec Market) b src dst mint amount du au sPost) (hAu : ∀ m, (au m).dex = m.dex
-    ∧ mktFrozenFields (au m) = mktFrozenFields m ∧ (au m).magic = m.magic ∧ (MktGlobalInv m → MktGlobalInv (au m)) := by
-      intro m
-      exact ⟨rfl, rfl, rfl, id⟩) :
-    DirtyOK w c (commitTx c metas signers sPost) (b.key 1) := by
-  obtain ⟨_, hac, hao, hasz, har⟩ := Post.stateCommit
-  exact dirtyOK_market_upd hInv Pre.stPresent hac hao hasz Pre.stOwner Pre.stSize Pre.stMagic hAu har
-/-! ## 7. Portfolio dirty-key certificates (shared by Op 6 / Op 7) -/
-/-- Portfolio state slot rewritten by a typed header update `au` that keeps the DEX link and `totalLockedMm`, with
-    every leg slot byte-identical: the global portfolio invariant (`PflMmExact`) survives. -/
+/-- Portfolio state slot rewritten by a typed header update `au` keeping DEX link, `totalLockedMm`, and all legs. -/
 theorem dirtyOK_portfolio_upd {c' : AccountDb} {k : Pubkey} {pre post : ChainAcct} (hInv : w.Inv c)
-    (hPre : c.accts k = some pre) (hPost : c'.accts k = some post) (hsz : post.data.size = pre.data.size) (hOwn :
-    pre.owner = w.progId) (hSize : pre.data.size = portfolioLayout.totalSize.toNat) (hMag : byteArrayReadU32 pre.data
-    0 = MAGIC_PORTFOLIO) {au : PortfolioHeader → PortfolioHeader} (hAu : ∀ p, (au p).dex = p.dex ∧ (au
-    p).totalLockedMm = p.totalLockedMm) (har : PortfolioHeader.readBytes post.data = au (PortfolioHeader.readBytes
-    pre.data)) (hLeg : ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes post.data j = portfolioLayout.readSlotBytes
-    pre.data j) : DirtyOK w c c' k := by
+    (hPre : c.accts k = some pre) (hPost : c'.accts k = some post) (hsz : post.data.size = pre.data.size)
+    (hOwn : pre.owner = w.progId) (hSize : pre.data.size = portfolioLayout.totalSize.toNat)
+    (hMag : byteArrayReadU32 pre.data 0 = MAGIC_PORTFOLIO) {au : PortfolioHeader → PortfolioHeader}
+    (hAu : ∀ p, (au p).dex = p.dex ∧ (au p).totalLockedMm = p.totalLockedMm)
+    (har : PortfolioHeader.readBytes post.data = au (PortfolioHeader.readBytes pre.data))
+    (hLeg : ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes post.data j = portfolioLayout.readSlotBytes pre.data j) :
+    DirtyOK w c c' k := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hPf⟩ := id hInv
-  have hSzM : pre.data.size ≠ Market.size.toNat := hSize ▸ by decide
   have hpf : pflOf post = au (pflOf pre) := har
   obtain ⟨hDx, hLk⟩ := hAu (pflOf pre)
-  refine .of_lookups hPre hPost (absurd · (not_isMktAcct_of_size_ne (hsz ▸ hSzM))) (fun _ hd => ?_)
-    (absurd · (not_isMktAcct_of_size_ne hSzM)) (absurd · (not_isRetiredAcct_of_magic hMag))
+  refine .of_lookups hPre hPost (absurd · (not_mkt (hsz.trans hSize))) (fun _ hd => ?_)
+    (absurd · (not_mkt hSize)) (absurd · (not_retired hMag))
   have hEx := hPf k pre hPre ⟨hOwn, hSize, hMag⟩ (hDx ▸ hpf ▸ hd)
   unfold PflMmExact TypedChainComposition.legSum at hEx ⊢
   rw [hpf, hLk, hEx]
   exact congrArg List.sum (List.map_congr_left fun j hj => by
     rw [show legOf post j = legOf pre j from hLeg j (List.mem_range.mp hj)])
 end Commit
-
-/-- All 7 compiled vault handlers preserve the invariant, frozen fields and ledger inequality
-    under the vault seed scope in `HandlerPres`. -/
+/-- All 7 compiled vault handlers preserve the invariant, frozen fields and ledger inequality. -/
 theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
   constructor
   all_goals intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun hScope
@@ -334,17 +289,22 @@ theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
     obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post, _⟩ := handleDepositInsurance_gen_noWrap hB hPol hRun
   case' depositBuffer =>
     obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositBuffer_gen hB hPol hRun
-  case depositInsurance | depositBuffer =>
-    exact transferStep hInv hSig Pre Post (.deposit Auth hAuthF fun _ => rfl)
-      (dirtyOK_mktSlot hInv Pre Post)
+  case' depositInsurance | depositBuffer =>
+    apply transferStep hInv hSig Pre Post (.deposit Auth hAuthF fun _ => rfl)
   case' claimReward =>
     obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, ⟨Post, _⟩⟩ := handleClaimReward_complete hB hPol hRun
   case' withdrawInsurance =>
     obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawInsurance_gen hB hPol hRun
   case' withdrawBuffer =>
     obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol hRun
+  case' claimReward | withdrawInsurance | withdrawBuffer =>
+    apply transferStep hInv hSig Pre Post (.withdraw Auth rfl hScope hPda hLeV fun _ => rfl)
   all_goals
-    exact transferStep hInv hSig Pre Post (.withdraw Auth rfl hScope hPda hLeV fun _ => rfl)
-      (dirtyOK_mktSlot hInv Pre Post)
+    obtain ⟨a, lookup, owner, size, read⟩ := Post.stateCommit
+    have old : IsMktAcct w.progId (b.acct 1) := ⟨Pre.stOwner, Pre.stSize, Pre.stMagic⟩
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, markets, _⟩ := id hInv
+    refine dirtyOK_market Pre.stPresent lookup owner size old ?_ (markets _ _ Pre.stPresent old)
+    rw [show mktOf a = _ from read]
+    exact ⟨rfl, rfl, rfl, id⟩
 #print axioms vaultOpsPres
 end Percolator.Verify.TypedVaultWire
