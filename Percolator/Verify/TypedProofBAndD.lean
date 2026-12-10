@@ -15,8 +15,7 @@ structure OwnedBody (a0 aN : ChainAcct) : Prop where
   (executable : aN.executable = a0.executable) (lamports : a0.lamports.toNat ≤ aN.lamports.toNat)
 theorem OwnedBody.refl (a : ChainAcct) : OwnedBody a a := ⟨rfl, rfl, rfl, rfl, Nat.le_refl _⟩
 theorem OwnedBody.trans {a b c : ChainAcct} (h1 : OwnedBody a b) (h2 : OwnedBody b c) : OwnedBody a c :=
-  ⟨h2.key.trans h1.key, h2.owner.trans h1.owner, h2.data.trans h1.data,
-    h2.executable.trans h1.executable, Nat.le_trans h1.lamports h2.lamports⟩
+  ⟨h2.1.trans h1.1, h2.2.trans h1.2, h2.3.trans h1.3, h2.4.trans h1.4, Nat.le_trans h1.5 h2.5⟩
 theorem OwnedBody.ofLamports {a : ChainAcct} {lam : UInt64}
     (h : a.lamports.toNat ≤ lam.toNat) : OwnedBody a { a with lamports := lam } := ⟨rfl, rfl, rfl, rfl, h⟩
 inductive TypedChainTrace (progId : Pubkey) (isOffCurve : IsOffCurvePda)
@@ -79,25 +78,17 @@ def apply (db : AccDb) : M2Op → Option AccDb
 def foldApply (db : AccDb) : List M2Op → Option AccDb
   | [] => some db
   | op :: rest => match apply db op with | none => none | some db' => foldApply db' rest
-private theorem foldApply_isolates {db dbN : AccDb} {ops : List M2Op} (h : foldApply db ops = some dbN)
-    (hSol : db.solvent) : dbN.m1 = db.m1 ∧ dbN.honestFree = db.honestFree ∧
-      dbN.honestLockedM1 = db.honestLockedM1 ∧ dbN.solvent := by
-  induction ops generalizing db with
-  | nil => exact Option.some.inj h ▸ ⟨rfl, rfl, rfl, hSol⟩
+private theorem foldApply_isolates {d e : AccDb} {ops : List M2Op} (h : foldApply d ops = some e)
+    (hS : d.solvent) : e.m1 = d.m1 ∧ e.honestFree = d.honestFree ∧ e.honestLockedM1 = d.honestLockedM1 ∧ e.solvent := by
+  induction ops generalizing d with
+  | nil => exact Option.some.inj h ▸ ⟨rfl, rfl, rfl, hS⟩
   | cons op _ ih =>
     unfold foldApply at h
     split at h
     · cases h
-    · rename_i hA
-      unfold AccDb.solvent MktBooks.isolated at hSol
-      cases op
-      all_goals simp only [apply] at hA
-      all_goals try split at hA
-      all_goals simp only [reduceCtorEq, Option.some.injEq] at hA
-      all_goals subst hA
-      all_goals apply ih h
-      all_goals dsimp only [AccDb.solvent, MktBooks.isolated, touchM2]
-      all_goals omega
+    · cases op
+      all_goals dsimp only [apply, touchM2] at *
+      all_goals grind [apply, AccDb.solvent, MktBooks.isolated]
 def wM1 : MktBooks :=
   { insurance := 5000, realizedPool := 100, buffer := 50, reward := 0, insFronted := 0, phase := .live }
 def wM2 : MktBooks :=
@@ -155,13 +146,11 @@ theorem typed_proofB_cross_market_isolation
        (readMagic aM = MAGIC_CLOSED ∧ dbN.m1.phase = .closed))) ∧
     (∀ input s s', Percolator.Core.dispatch input s = .ok () s' →
       Percolator.Core.entrypoint input s = (0, s')) := by
-  have bodies : (∃ aN, cN.accts m1 = some aN ∧ OwnedBody aM aN) ∧
-      (∃ bN, cN.accts user = some bN ∧ OwnedBody aU bN) := by
+  have bodies : (∃ a, cN.accts m1 = some a ∧ OwnedBody aM a) ∧ (∃ b, cN.accts user = some b ∧ OwnedBody aU b) := by
     induction hTr with
     | refl => exact ⟨⟨aM, hM, .refl aM⟩, ⟨aU, hU, .refl aU⟩⟩
     | coreHostile c1 _ metas signers ix _ hM1 hUser ih =>
-      unfold executeChainTxn
-      dsimp only
+      simp only [executeChainTxn]
       split
       · rwa [commitTx_readOnly_eq _ _ _ _ hM1, commitTx_readOnly_eq _ _ _ _ hUser]
       · exact ih
@@ -172,8 +161,7 @@ theorem typed_proofB_cross_market_isolation
       obtain ⟨lamB, hLeB, hEqB⟩ := hProgOwned user b hb (hBb.owner.trans hUOwn)
       exact ⟨⟨_, hEqA, hBa.trans (.ofLamports hLeA)⟩, ⟨_, hEqB, hBb.trans (.ofLamports hLeB)⟩⟩
   obtain ⟨⟨aN, hAN, hBN⟩, ⟨bN, hBU, hBB⟩⟩ := bodies
-  obtain ⟨hm1, hFree, hLock, hSolN⟩ := foldApply_isolates hFold hSol
-  obtain ⟨hI, hR, hB, hC, hL⟩ := hLink
+  obtain ⟨⟨hm1, hFree, hLock, hSolN⟩, hI, hR, hB, hC, hL⟩ := And.intro (foldApply_isolates hFold hSol) hLink
   have ne : MAGIC_MARKET ≠ MAGIC_CLOSED := by decide
   have rM (o : UInt64) : readU64 aN o = readU64 aM o := congrArg (byteArrayReadU64 · o.toNat) hBN.data
   have rU (o : UInt64) : readU64 bN o = readU64 aU o := congrArg (byteArrayReadU64 · o.toNat) hBB.data
@@ -182,10 +170,8 @@ theorem typed_proofB_cross_market_isolation
       hBN.executable, fun h => ⟨mag ▸ h, hm1 ▸ hPhase.elim (·.2) fun hP => absurd (h.symm.trans hP.1) ne⟩,
       fun h => ⟨mag ▸ h, hm1 ▸ hPhase.elim (fun hP => absurd (hP.1.symm.trans h) ne) (·.2)⟩⟩,
     ⟨bN, hBU, hBB, (rU _).trans (hFree ▸ hC), (rU _).trans (hLock ▸ hL), hBB.executable⟩,
-    ⟨hm1, hFree, hLock, hSolN, ?_, hm1 ▸ hPhase⟩,
+    ⟨hm1, hFree, hLock, hSolN, Nat.le_trans (by omega) (Nat.le_of_eq hSolN), hm1 ▸ hPhase⟩,
     fun _ _ _ h => by simp only [Percolator.Core.entrypoint, SolanaM.runEntry, h]⟩
-  simp only [AccDb.solvent, MktBooks.isolated] at hSolN ⊢
-  omega
 theorem typed_proofB_core_dispatch_rejects_unauthorized_user_mutation
     {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {p : Pubkey}
     {t : SvmState} {user : Pubkey} {aU : ChainAcct}
@@ -195,20 +181,8 @@ theorem typed_proofB_core_dispatch_rejects_unauthorized_user_mutation
     (commitTx c metas signers t).accts user = c.accts user ∨
       (PortfolioHeader.readBytes aU.data).owner ∈ signers := by
   rw [TypedWindDownAndLiveness.route_serialized bounds hlen, hOp] at run
-  unfold TypedChainComposition.route at run
-  rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
-    ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
-    ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
-    ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
-    ite_eq_right (by decide), ite_eq_left (beq_self_eq_true _)] at run
-  obtain ⟨b, old, hold, hOwn, hSig, -, -, -, -, -, -, hFrame⟩ :=
-    TypedSimpleSpecs.handleSetPortfolioMatcher_spec bounds run
-  by_cases hk : user = b.pflKey
-  · obtain rfl := hk
-    rw [hU] at hold
-    cases hold
-    exact Or.inr (hOwn ▸ hSig)
-  · exact Or.inl (hFrame user hk fun h => absurd h (by simp [hU]))
+  obtain ⟨b, o, ho, hO, hS, -, -, -, -, -, -, hF⟩ := TypedSimpleSpecs.handleSetPortfolioMatcher_spec bounds run
+  grind
 structure LpPool where (I F S : Nat) (res : Bool) (vault : Nat)
 structure LpInv (bps : Nat) (origin s : LpPool) : Prop where
   originS : 0 < origin.S
@@ -230,63 +204,35 @@ inductive LpStep (bps : Nat) : LpPool → LpPool → Prop where
 inductive LpTrace (bps : Nat) : LpPool → LpPool → Prop where
   | refl (s : LpPool) : LpTrace bps s s
   | step {s0 s1 s2 : LpPool} (hPrev : LpTrace bps s0 s1) (hStep : LpStep bps s1 s2) : LpTrace bps s0 s2
-private theorem cross {a b c k s0 s1 s2 : Nat} (h1 : a * s1 ≤ b * k * s0) (h2 : b * s2 ≤ c * s1)
-    (hs : 0 < s1) : a * s2 ≤ c * k * s0 := by
-  apply Nat.le_of_mul_le_mul_right _ hs
-  have := Nat.mul_le_mul_right s2 h1
-  have := Nat.mul_le_mul_right (k * s0) h2
-  grind
+private theorem cross {a b c k t u v : Nat} (h1 : a * u ≤ b * k * t) (h2 : b * v ≤ c * u)
+    (hu : 0 < u) : a * v ≤ c * k * t :=
+  Nat.le_of_mul_le_mul_right (by grind [Nat.mul_le_mul_right v h1, Nat.mul_le_mul_right (k * t) h2]) hu
 private theorem div_cross {x y z w : Nat} (hy : 0 < y) (hw : 0 < w) (h : x * w ≤ z * y) : x / y ≤ z / w :=
-  calc x / y = x * w / (y * w) := (Nat.mul_div_mul_right x y hw).symm
-    _ ≤ z * y / (y * w) := Nat.div_le_div_right h
-    _ = z / w := by rw [Nat.mul_comm z y, Nat.mul_div_mul_left z w hy]
+  (Nat.le_div_iff_mul_le hw).2 (Nat.le_of_mul_le_mul_right
+    (by grind [Nat.mul_le_mul_right w (Nat.div_mul_le_self x y)]) hy)
 private theorem payout_le {b I S : Nat} (hB : b ≤ S) (hS : 0 < S) : insWithdrawPayoutNat b I S ≤ I := by
-  simp only [insWithdrawPayoutNat, Nat.pos_iff_ne_zero.mp hS, ↓reduceIte]
-  exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right I hB)
-private theorem deposit_bounds {I F S amt : Nat} (hS : 0 < S) (hNav : 0 < I + F) :
-    I * (S + insDepositMintNat S (I + F) amt) ≤ (I + amt) * S ∧
-    (I + F) * (S + insDepositMintNat S (I + F) amt) ≤ (I + amt + F) * S := by
-  have hD := subsequent_deposit_zero_dilution S I F amt hS hNav
-  generalize insDepositMintNat S (I + F) amt = m at hD ⊢
-  simp only [Nat.mul_add, Nat.add_mul, Nat.mul_comm I m, Nat.mul_comm F m] at hD ⊢
-  omega
-private theorem step_preserves {bps : Nat} {origin s s' : LpPool}
-    (hBps : bps ≤ 10000) (hStep : LpStep bps s s') (hInv : LpInv bps origin s) : LpInv bps origin s' := by
-  have ⟨hO, hP, hV, hF, hN⟩ := hInv
-  cases hStep with
-  | deposit amt hS hNav =>
-    have ⟨hC, hD⟩ := deposit_bounds (amt := amt) hS hNav
-    exact ⟨hO, Nat.lt_of_lt_of_le hS (Nat.le_add_right _ _),
-      show s.I + amt + s.F ≤ s.vault + amt from by omega,
-      cross hF hC hS, fun h => by simpa using cross (k := 1) (by simpa using hN h) hD hS⟩
-  | donate | repay _ hR =>
-    refine ⟨hO, hP, ?_, Nat.le_trans hF (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.le_add_right _ _))),
-      fun h => Nat.le_trans (hN h) (Nat.mul_le_mul_right _ ?_)⟩
-    · dsimp only
-      omega
-    · dsimp only
-      omega
-  | withdraw b hB =>
-    have hPay := payout_le (I := s.I) (Nat.le_of_lt hB) hP
+  grind [insWithdrawPayoutNat, Nat.div_le_of_le_mul (Nat.mul_le_mul_right I hB)]
+private theorem deposit_bounds {I F S a m : Nat} (h : m * (I + F) ≤ a * S) :
+    I * (S + m) ≤ (I + a) * S ∧ (I + F) * (S + m) ≤ (I + a + F) * S := by grind
+private theorem step_preserves {bps : Nat} {origin s s' : LpPool} (hBps : bps ≤ 10000) :
+    LpStep bps s s' → LpInv bps origin s → LpInv bps origin s'
+  | .deposit amt hS hNav, ⟨hO, hP, hV, hF, hN⟩ =>
+    have hD := deposit_bounds (subsequent_deposit_zero_dilution s.S s.I s.F amt hS hNav)
+    ⟨hO, by grind, by grind, cross hF hD.1 hS, fun h => by simpa using cross (k := 1) (by simpa using hN h) hD.2 hS⟩
+  | .donate _, ⟨hO, hP, hV, hF, hN⟩ | .repay _ hR, ⟨hO, hP, hV, hF, hN⟩ =>
+    ⟨hO, hP, by grind, Nat.le_trans hF (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.le_add_right _ _))),
+      fun h => Nat.le_trans (hN h) (Nat.mul_le_mul_right _ (by grind))⟩
+  | .withdraw b hB, ⟨hO, hP, hV, hF, hN⟩ =>
     have hStay := staying_lp_cash_per_share_non_decreasing b s.I s.S (Nat.le_of_lt hB) hP
-    have hComb : (s.I + s.F) * (s.S - b) ≤ (s.I - insWithdrawPayoutNat b s.I s.S + s.F) * s.S := by
-      rw [Nat.add_mul, Nat.add_mul]
-      exact Nat.add_le_add hStay (Nat.mul_le_mul_left _ (Nat.sub_le _ _))
-    exact ⟨hO, Nat.sub_pos_of_lt hB,
-      show s.I - insWithdrawPayoutNat b s.I s.S + s.F ≤ s.vault - insWithdrawPayoutNat b s.I s.S from by omega,
-      cross hF hStay hP, fun h => by simpa using cross (k := 1) (by simpa using hN h) hComb hP⟩
-  | fronting d hRes hD hCap =>
-    have h1 : (s.I + s.F) * (10000 - bps) + (s.I + s.F) * bps = (s.I + s.F) * 10000 := by
-      rw [← Nat.mul_add, Nat.sub_add_cancel hBps]
-    have h3 := Nat.mul_le_mul_right (10000 - bps) (hN hRes)
-    rw [Nat.mul_right_comm (s.I + s.F)] at h3
+    have hComb := Nat.add_le_add hStay (Nat.mul_le_mul_left s.F (Nat.sub_le s.S b))
+    ⟨hO, by grind, by grind [payout_le (I := s.I) (Nat.le_of_lt hB) hP], cross hF hStay hP,
+      fun h => by simpa using cross (k := 1) (by simpa using hN h) (by simpa only [Nat.add_mul] using hComb) hP⟩
+  | .fronting d hRes hD hCap, ⟨hO, hP, hV, hF, hN⟩ =>
+    have h1 := Nat.sub_add_cancel hBps ▸ Nat.mul_add (s.I + s.F) (10000 - bps) bps
     have hK : (s.I + s.F) * (10000 - bps) ≤ (s.I - d) * 10000 := by omega
-    exact ⟨hO, hP, show (s.I - d) + (s.F + d) ≤ s.vault from by omega,
-      (by
-        rw [Nat.mul_right_comm (origin.I + origin.F)]
-        exact Nat.le_trans h3 (Nat.mul_le_mul_right _ hK)),
-      fun _ => Nat.le_trans (hN hRes) (Nat.mul_le_mul_right _ (show s.I + s.F ≤ s.I - d + (s.F + d) from by omega))⟩
-  | resolveSweep => exact ⟨hO, hP, show s.I + 0 ≤ s.vault from by omega, hF, fun h => Bool.noConfusion h⟩
+    ⟨hO, hP, by grind, by grind [Nat.mul_le_mul_right (10000 - bps) (hN hRes), Nat.mul_le_mul_right origin.S hK],
+      fun _ => Nat.le_trans (hN hRes) (Nat.mul_le_mul_right _ (by grind))⟩
+  | .resolveSweep, ⟨hO, hP, hV, hF, hN⟩ => ⟨hO, hP, by grind, hF, fun h => Bool.noConfusion h⟩
 def seedPool (I F vault amt : Nat) : LpPool :=
   { I := I + amt, F := F, S := I + F + amt, res := false, vault := vault + amt }
 structure CalleeHardening : Prop where
@@ -322,16 +268,6 @@ structure CalleeHardening : Prop where
     commitCpiCalleeWritable origMem inv cs' x = origMem x
   insEntry : ∀ (input : Ptr) (s s' : SvmState), Percolator.InsuranceModule.dispatch input s = .ok () s' →
     Percolator.InsuranceModule.entrypoint input s = (0, s')
-private theorem calleeLinkFacts : CalleeHardening where
-  clockRent _ _ := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-  install _ _ _ := ⟨rfl, rfl, rfl⟩
-  illegalDebit := calleeLinked_illegal_debit_reverts
-  execByte base _ h := by
-    simp only [inSpan, inSpanNat, ABI.accLamportsOffset, ABI.accIsExecutableOffset, ABI.accDataOffset,
-      UInt64.toNat_add, UInt64.reduceToNat]
-    omega
-  outsideBytes := commitCpiCalleeWritable_preserves_outside
-  insEntry _ _ _ h := by simp only [Percolator.InsuranceModule.entrypoint, SolanaM.runEntry, h]
 theorem typed_proofD_calleeLinked_cash_floor {bps : Nat} {origin s0 sN : LpPool}
     (hBps : bps ≤ 10000) (h0 : LpInv bps origin s0) (hTr : LpTrace bps s0 sN) :
     LpInv bps origin sN ∧
@@ -341,22 +277,20 @@ theorem typed_proofD_calleeLinked_cash_floor {bps : Nat} {origin s0 sN : LpPool}
       let post := seedPool I F vault amt
       LpInv bps post post ∧ insDepositMintNat 0 (I + F) amt + DEAD_INS_SHARES.toNat ≤ post.S) ∧
     CalleeHardening := by
-  have hN : LpInv bps origin sN := by
-    induction hTr with
-    | refl => exact h0
-    | step _ hStep ih => exact step_preserves hBps hStep ih
-  refine ⟨hN, fun sh => div_cross (Nat.mul_pos (by decide) hN.originS) hN.posS ?_, ?_, calleeLinkFacts⟩
-  · simpa only [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using Nat.mul_le_mul_left sh hN.floor
-  · intro I F vault amt hAmt hCap hVault
-    obtain ⟨_, hLock, _⟩ := firstDeposit_locks_dead_shares (I + F) amt hAmt
-    have hC := Nat.mul_le_mul_left amt (Nat.sub_le 10000 bps)
+  have hN := hTr.rec (motive := fun b _ => LpInv bps origin b) h0 fun _ hS ih => step_preserves hBps hS ih
+  refine ⟨hN, fun sh => div_cross (Nat.mul_pos (by decide) hN.originS) hN.posS
+    (by grind [Nat.mul_le_mul_left sh hN.floor]), fun I F vault amt hAmt hCap hVault => ?_,
+    fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ _ _ => ⟨rfl, rfl, rfl⟩, calleeLinked_illegal_debit_reverts,
+    fun base _ h => ?_, commitCpiCalleeWritable_preserves_outside,
+    fun _ _ _ h => by simp only [Percolator.InsuranceModule.entrypoint, SolanaM.runEntry, h]⟩
+  · have hp : 0 < I + F + amt := by omega
     have hK : (I + amt + F) * (10000 - bps) ≤ (I + amt) * 10000 := by
-      simp only [Nat.add_mul] at hCap ⊢
-      omega
-    exact ⟨⟨Nat.lt_of_lt_of_le (by decide : 0 < DEAD_INS_SHARES.toNat) (Nat.le_of_lt (Nat.lt_of_lt_of_le hAmt
-      (Nat.le_add_left _ _))), Nat.lt_of_lt_of_le (by decide : 0 < DEAD_INS_SHARES.toNat)
-      (Nat.le_of_lt (Nat.lt_of_lt_of_le hAmt (Nat.le_add_left _ _))),
-      show I + amt + F ≤ vault + amt from by omega, Nat.mul_le_mul_right _ hK, fun _ => Nat.le_refl _⟩, hLock⟩
+      grind [Nat.mul_le_mul_left amt (Nat.sub_le 10000 bps)]
+    exact ⟨⟨hp, hp, show I + amt + F ≤ vault + amt from by omega, Nat.mul_le_mul_right _ hK, fun _ => Nat.le_refl _⟩,
+      (firstDeposit_locks_dead_shares (I + F) amt hAmt).2.1⟩
+  · simp only [inSpan, inSpanNat, accLamportsOffset, accIsExecutableOffset, accDataOffset, UInt64.toNat_add,
+      UInt64.reduceToNat]
+    omega
 theorem typed_proofD_late_depositor_ins5000_floor (I F S amt vault : Nat) (hS : 0 < S) (hNav : 0 < I + F)
     (hCap : F * 10000 ≤ (I + F) * 5000) (hVault : I + F ≤ vault) :
     let minted := insDepositMintNat S (I + F) amt
@@ -366,20 +300,12 @@ theorem typed_proofD_late_depositor_ins5000_floor (I F S amt vault : Nat) (hS : 
     0 < S' ∧ (I' + F) * 5000 ≤ I' * 10000 ∧ I * S' ≤ I' * S ∧ (I + F) * S' ≤ (I' + F) * S ∧
     pay = (minted * I') / S' ∧ (minted * (I + F) * 5000) / (10000 * S) ≤ pay ∧
     pay ≤ I' ∧ I' + F ≤ vault + amt := by
-  have hFI : F ≤ I := by omega
-  have hR : (I + amt + F) * 5000 ≤ (I + amt) * 10000 := by
-    clear hCap
-    omega
-  have ⟨hC, hD⟩ := deposit_bounds (amt := amt) hS hNav
-  dsimp only
+  have hR : (I + amt + F) * 5000 ≤ (I + amt) * 10000 := by grind [show F ≤ I by omega]
+  have ⟨hC, hD⟩ := deposit_bounds (a := amt) (subsequent_deposit_zero_dilution S I F _ hS hNav)
   generalize insDepositMintNat S (I + F) amt = m at hC hD ⊢
-  have hS' : 0 < S + m := by omega
-  have hPay : insWithdrawPayoutNat m (I + amt) (S + m) = m * (I + amt) / (S + m) := by
-    simp only [insWithdrawPayoutNat, Nat.pos_iff_ne_zero.mp hS', ↓reduceIte]
-  have hScaled : m * (I + F) * 5000 * (S + m) ≤ m * (I + amt) * (10000 * S) := by
-    have := Nat.mul_le_mul_left (m * 5000) hD
-    have := Nat.mul_le_mul_left (m * S) hR
-    grind
-  exact ⟨hS', hR, hC, hD, hPay, Nat.le_trans (div_cross (Nat.mul_pos (by decide) hS) hS' hScaled)
-    (Nat.le_of_eq hPay.symm), payout_le (Nat.le_add_left _ _) hS', by omega⟩
+  have hS' := Nat.add_pos_left hS m
+  have hPay : insWithdrawPayoutNat m (I + amt) (S + m) = m * (I + amt) / (S + m) := ite_eq_right (Nat.ne_of_gt hS')
+  exact ⟨hS', hR, hC, hD, hPay, Nat.le_trans (div_cross (Nat.mul_pos (by decide) hS) hS'
+    (by grind [Nat.mul_le_mul_left (m * 5000) hD, Nat.mul_le_mul_left (m * S) hR])) (Nat.le_of_eq hPay.symm),
+    payout_le (Nat.le_add_left _ _) hS', by omega⟩
 end Percolator.Verify.TypedProofBAndD

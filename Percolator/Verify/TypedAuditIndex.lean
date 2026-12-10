@@ -193,11 +193,13 @@ audit_alias pure_matcher_batch_invariants := PureTradeCore.pureOp23MatcherBatch_
 /-- Pure Op 23 enforces initial margin at intermediate opening legs. -/
 audit_alias pure_matcher_batch_im := PureTradeCore.pureOp23MatcherBatch_intermediate_opening_leg_im_enforced
 /-- Pure liquidation requires fresh active sibling legs and keeps surviving open legs fresh. -/
-audit_alias pure_liquidation_freshness := PureLiquidateAndWindDown.pureOp12Liquidate_anti_selective_all_active_legs_fresh
+audit_alias pure_liquidation_freshness :=
+  PureLiquidateAndWindDown.pureOp12Liquidate_anti_selective_all_active_legs_fresh
 /-- Pure liquidation charges the exact capped fee and debits the vault by it. -/
 audit_alias pure_liquidation_fee := PureLiquidateAndWindDown.pureOp12Liquidate_fee_exact
 /-- Pure liquidation preserves bucket conservation, PnL backing and exact margins. -/
-audit_alias pure_liquidation_invariants := PureLiquidateAndWindDown.pureOp12Liquidate_preserves_bucketConserved_and_mktPnlSolvent
+audit_alias pure_liquidation_invariants :=
+  PureLiquidateAndWindDown.pureOp12Liquidate_preserves_bucketConserved_and_mktPnlSolvent
 /-- Pure refresh establishes the bankruptcy stamp postcondition. -/
 audit_alias pure_refresh_bankruptcy := PureLiquidateAndWindDown.pureOp10RefreshLeg_bankrupt_stamp
 /-- Pure dead-leg clearing strictly decreases the active-leg count. -/

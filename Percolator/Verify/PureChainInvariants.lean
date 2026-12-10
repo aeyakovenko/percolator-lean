@@ -189,85 +189,40 @@ inductive PureStep : Event → PureChainState → PureChainState → Prop where
 private theorem posting_sound {i sig op n a b} (h : Posting i sig op n a b) (good : a.Good) :
     b.Good ∧ b.totals.value + op.withdrawal n + op.fee n = a.totals.value + op.inflow n := by
   cases h
-  case' trade m p q f auth => have hf := f.funded
-  case' tradeWithMatcher m p q f ctx auth => have hf := f.funded
-  case' refreshLeg m p l xs ys r h =>
-    have ha := r.available
-    have hc := r.coveredLoss
-    have hb := r.reserve
-  case' claimResolved m p l xs ys h budget =>
-    have hp := proRata_withdrawal_safe budget.2.1 l.posPnl
-    rw [proRata, Nat.mul_comm] at hp
-  all_goals
-    simp_all [Rows.Good, Market.Solvent, Portfolio.Exact, Refresh.post, Fill.post,
-      Portfolio.openLeg, Portfolio.release, Rows.totals, accountTotals, sumBy, Portfolio.credit,
-      Buckets.value, Op.inflow, Op.withdrawal, Op.fee, liqFee, proRata, List.map_append, List.sum_append]
-  all_goals repeat' apply And.intro
-  all_goals first | assumption | omega
+  any_goals have hf := (‹Fill _ _ _ _›).funded
+  case' refreshLeg r _ => have ⟨ha, hc, hb⟩ := (⟨r.available, r.coveredLoss, r.reserve⟩ : _ ∧ _ ∧ _)
+  case' claimResolved m _ l _ _ _ budget =>
+    have hp := Nat.div_le_of_le_mul (Nat.mul_comm l.posPnl m.resolvedDen ▸ Nat.mul_le_mul_left _ budget.2.1)
+  all_goals simp_all [Rows.Good, Market.Solvent, Portfolio.Exact, Refresh.post, Fill.post, Portfolio.openLeg,
+    Portfolio.release, Rows.totals, accountTotals, sumBy, Portfolio.credit, Buckets.value, Op.inflow, Op.withdrawal,
+    Op.fee, liqFee, proRata, List.map_append, List.sum_append]
+  all_goals grind
 theorem pureStep_preserves_globalInv {e s t} (step : PureStep e s t) (h : PureChainGlobalInv s) :
     PureChainGlobalInv t := by
   cases step with
   | initDex g => exact genesis_establishes_globalInv g
   | @apply f op n _ _ b post _ _ _ =>
     have ⟨_, backing, balance, totals, markets, portfolios, hk, keys⟩ := h
-    have ft (r : Rows) (n : Nat) : accountTotals (f.plug r n).markets (f.plug r n).portfolios =
-        (accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa)).plus r.totals := by
-      simp [Frame.plug, accountTotals, Buckets.plus, Rows.totals, sumBy, List.sum_append,
-        Nat.add_assoc, Nat.add_comm, Nat.add_left_comm]
-    have pv (a b : Buckets) : (a.plus b).value = a.value + b.value := by
-      simp [Buckets.plus, Buckets.value]
-      omega
-    simp only [Frame.plug, List.mem_append, or_imp, forall_and] at markets portfolios hk keys
-    obtain ⟨⟨hm, hp⟩, cash⟩ := posting_sound post <| by
-      simp only [Rows.Good, List.mem_append, or_imp, forall_and]
-      grind
-    rw [ft] at totals
-    simp only [Frame.plug, pv] at backing balance
-    have eq : f.buckets = accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) := by
-      simp only [Frame.plug] at totals
-      generalize f.buckets = a₀ at totals ⊢
-      generalize accountTotals (f.mb ++ f.ma) (f.pb ++ f.between ++ f.pa) = b₀ at totals ⊢
-      cases a₀
-      cases b₀
-      simpa [Buckets.plus] using totals
-    refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, hk, ?_⟩
-    · simp only [Frame.plug]
-      omega
-    · simp only [Frame.plug, pv]
-      omega
-    · rw [ft]
-      simp only [Frame.plug, eq]
-    all_goals
-      simp only [Frame.plug, List.mem_append, or_imp, forall_and] at hm hp ⊢
-      grind
+    have := posting_sound post
+    constructor <;> simp only [Frame.plug, Buckets.value, accountTotals, Buckets.plus, Rows.totals, sumBy, Rows.Good,
+      List.sum_append, List.map_append, Buckets.mk.injEq, List.mem_append, or_imp, forall_and] at * <;> grind
 inductive PureChainTrace (g : Genesis) : List Event → PureChainState → Prop where
   | genesis : PureChainTrace g [{ op := .initDex }] g.state
   | next {es s e t} : PureChainTrace g es s → PureStep e s t → PureChainTrace g (e :: es) t
 theorem pureChainTrace_preserves_globalInv {g es s} (tr : PureChainTrace g es s) :
-    PureChainGlobalInv s := by
-  induction tr with
-  | genesis => exact genesis_establishes_globalInv _
-  | next _ step ih => exact pureStep_preserves_globalInv step ih
+    PureChainGlobalInv s :=
+  tr.rec (genesis_establishes_globalInv _) fun _ step ih => pureStep_preserves_globalInv step ih
 theorem pureChainTrace_vault_never_insolvent {g es s} (tr : PureChainTrace g es s) :
     sumBy (fun p => p.capital + sumBy Leg.lockedMm p.legs) s.portfolios +
     sumBy Market.insurance s.markets + sumBy Market.realizedPool s.markets +
     sumBy Market.rewardAccrued s.markets + sumBy Market.buffer s.markets ≤ s.vaultTokenBalance := by
-  have h := pureChainTrace_preserves_globalInv tr
-  have cap : sumBy (fun p => p.capital + sumBy Leg.lockedMm p.legs) s.portfolios =
-      sumBy Portfolio.credit s.portfolios := congrArg List.sum (List.map_congr_left fun p hp =>
-    congrArg (p.capital + ·) (h.all_portfolios_mm_exact p hp).symm)
-  rw [cap]
-  change (accountTotals s.markets s.portfolios).value ≤ _
-  rw [← h.totals_match_sum_of_accounts, h.dex_buckets_conserved]
-  exact h.vault_backs_dex
+  obtain ⟨_, hv, hb, ht, _, he, _⟩ := pureChainTrace_preserves_globalInv tr
+  rw [← hb, ht] at hv
+  rwa [show sumBy (fun p => p.capital + sumBy Leg.lockedMm p.legs) s.portfolios = _ from
+    congrArg List.sum (List.map_congr_left fun p hp => congrArg (p.capital + ·) (he p hp).symm)]
 theorem pureStep_immutable_authorities {e s t} (step : PureStep e s t) :
     t.dex.keys = s.dex.keys ∧ (s.markets.map Market.keys).IsPrefix (t.markets.map Market.keys) := by
-  cases step with
-  | initDex => exact ⟨rfl, List.prefix_refl _⟩
-  | apply _ post =>
-    refine ⟨rfl, ?_⟩
-    cases post
-    all_goals simp_all [Frame.plug, Fill.post, Refresh.post]
+  obtain _ | ⟨_, ⟨⟩⟩ := step <;> simp_all [Frame.plug, Fill.post, Refresh.post, Genesis.state, Genesis.fresh]
 def AuthorizedOutflow (s : PureChainState) (e : Event) : Prop :=
   match e.op with
   | .withdrawCollateral => ∃ p, s.portfolios[e.portfolio]? = some p ∧ Signed e.signers p.owner ∧ e.amount ≤ p.capital
@@ -284,17 +239,10 @@ theorem pureChainTrace_no_unauthorized_outflow {g es s e t} (tr : PureChainTrace
     (step : PureStep e s t) (debit : t.vaultTokenBalance < s.vaultTokenBalance) :
     AuthorizedOutflow s e ∧ t.vaultTokenBalance + e.amount = s.vaultTokenBalance := by
   have keys := (pureChainTrace_preserves_globalInv tr).immutable_authorities.2
-  cases step with
-  | initDex => exact False.elim (Nat.lt_irrefl _ debit)
-  | apply f post _ _ _ =>
-    simp only [Frame.plug, List.mem_append, or_imp, forall_and] at keys
-    have localKeys := keys.1.2
-    cases post
-    all_goals simp [Frame.event, Frame.plug, AuthorizedOutflow, Op.inflow, Op.withdrawal, Op.fee,
-      List.append_assoc] at debit ⊢
-    all_goals simp_all [Signed]
-    all_goals try omega
-    case liquidate m p l xs ys h unhealthy => exact ⟨l, by simp [h.2.1, h.2.2.1, unhealthy]⟩
+  obtain _ | ⟨f, ⟨⟩⟩ := step
+  all_goals simp [Frame.event, Frame.plug, AuthorizedOutflow, Op.inflow, Op.withdrawal, Op.fee, Genesis.state,
+    Genesis.fresh, List.append_assoc, or_imp, forall_and] at keys debit ⊢
+  all_goals grind [Signed]
 def totalInflows := sumBy (fun e : Event => e.op.inflow e.amount)
 def totalWithdrawals := sumBy (fun e : Event => e.op.withdrawal e.amount)
 def authorizedFees := sumBy (fun e : Event => e.op.fee e.amount)
@@ -302,25 +250,18 @@ theorem pureChainTrace_exact_vault {g es s} (tr : PureChainTrace g es s) :
     s.vaultTokenBalance = g.openingTokens + s.dex.vaultBalance ∧
     s.dex.vaultBalance + totalWithdrawals es + authorizedFees es = totalInflows es := by
   induction tr with
-  | genesis =>
-    simp [Genesis.state, Genesis.fresh, totalInflows, totalWithdrawals, authorizedFees, sumBy,
-      Op.inflow, Op.withdrawal, Op.fee]
+  | genesis => exact ⟨rfl, rfl⟩
   | next tr step ih =>
-    cases step with
-    | initDex => exact absurd (pureChainTrace_preserves_globalInv tr).initialized (by simp [Genesis.fresh])
-    | apply _ post =>
-      simp only [Frame.event, Frame.plug, totalInflows, totalWithdrawals, authorizedFees,
-        sumBy, List.map_cons, List.sum_cons] at ih ⊢
-      exact ⟨by omega, by omega⟩
+    have := (pureChainTrace_preserves_globalInv tr).initialized
+    cases step <;> simp [Frame.event, Frame.plug, totalInflows, totalWithdrawals, authorizedFees, sumBy,
+      Genesis.fresh] at this ih ⊢
+    omega
 theorem pureChainTrace_bounty_not_claimable {g es s} (tr : PureChainTrace g es s) :
     PureChainGlobalInv s ∧ s.vaultTokenBalance = g.openingTokens + s.dex.vaultBalance ∧
     (accountTotals s.markets s.portfolios).value + totalWithdrawals es + authorizedFees es = totalInflows es ∧
     totalWithdrawals es + authorizedFees es ≤ totalInflows es ∧
     totalWithdrawals es ≤ totalInflows es + authorizedFees es := by
-  have h := pureChainTrace_preserves_globalInv tr
-  obtain ⟨surplus, balance⟩ := pureChainTrace_exact_vault tr
-  rw [← h.totals_match_sum_of_accounts, h.dex_buckets_conserved]
-  exact ⟨h, surplus, balance, by omega, by omega⟩
+  grind [pureChainTrace_exact_vault tr, PureChainGlobalInv, pureChainTrace_preserves_globalInv tr]
 theorem late_depositor_insurance_floor (m : Market) (amount supply bps : Nat)
     (hS : 0 < supply) (hNav : 0 < m.insurance + m.insFronted)
     (hCap : m.insFronted * 10000 ≤ (m.insurance + m.insFronted) * bps) :
@@ -332,22 +273,13 @@ theorem late_depositor_insurance_floor (m : Market) (amount supply bps : Nat)
     (minted * nav * (10000 - bps)) / (10000 * supply) ≤ payout ∧
     payout ≤ cash ∧ amount * supply < (minted + 1) * nav := by
   intro nav minted cash supply' payout
-  have dilution : nav * supply' ≤ (cash + m.insFronted) * supply := by
-    have : minted * nav ≤ amount * supply := Nat.div_mul_le_self _ _
-    grind
-  have cap := Nat.le_trans hCap (Nat.mul_le_mul_right bps (show nav ≤ cash + m.insFronted by omega))
-  have backing : (cash + m.insFronted) * (10000 - bps) ≤ cash * 10000 := by
-    rw [Nat.mul_sub, Nat.add_mul]
-    omega
-  have scaled : (minted * nav * (10000 - bps)) * supply' ≤ (10000 * supply) * (minted * cash) := by
-    have := Nat.mul_le_mul_right (minted * (10000 - bps)) dilution
-    have := Nat.mul_le_mul_right (minted * supply) backing
-    grind
-  refine ⟨?_, proRata_withdrawal_safe (Nat.le_add_left _ _) cash,
-    by simpa only [Nat.add_mul, Nat.one_mul] using Nat.lt_div_mul_add (a := amount * supply) hNav⟩
-  simpa only [payout, proRata, Nat.mul_div_mul_right _ _ (Nat.lt_of_lt_of_le hS (Nat.le_add_right _ _) : 0 < supply'),
-    Nat.mul_div_mul_left _ _ (by omega : 0 < 10000 * supply)]
-    using Nat.div_le_div_right (c := (10000 * supply) * supply') scaled
+  have h1 : minted * nav ≤ amount * supply := Nat.div_mul_le_self _ _
+  have hb : (cash + m.insFronted) * (10000 - bps) ≤ cash * 10000 := Nat.mul_sub .. ▸ Nat.sub_le_of_le_add (by grind)
+  have := Nat.mul_le_mul_right (minted * (10000 - bps)) (show nav * supply' ≤ (cash + m.insFronted) * supply by grind)
+  have := Nat.mul_le_mul_right (minted * supply) hb
+  have := Nat.mul_le_mul_right supply' (Nat.div_mul_le_self (minted * nav * (10000 - bps)) (10000 * supply))
+  exact ⟨(Nat.le_div_iff_mul_le (Nat.lt_add_right _ hS)).2 (Nat.le_of_mul_le_mul_left (c := 10000 * supply) (by grind)
+    (by omega)), proRata_withdrawal_safe (Nat.le_add_left ..) _, (Nat.div_lt_iff_lt_mul hNav).1 (Nat.lt_succ_self _)⟩
 theorem pureStep_late_depositor_floor {s t e} (step : PureStep e s t) (deposit : e.op = .depositInsurance)
     {m : Market} (atSlot : s.markets[e.market]? = some m) (supply : Nat) (hS : 0 < supply)
     (active : m.phase = .active) (hNav : 0 < m.insurance + m.insFronted)
@@ -358,47 +290,28 @@ theorem pureStep_late_depositor_floor {s t e} (step : PureStep e s t) (deposit :
       let payout := proRata minted m'.insurance (supply + minted)
       minted * nav * (10000 - m.maxFrontBps) / (10000 * supply) ≤ payout ∧ payout ≤ m'.insurance ∧
       e.amount * supply < (minted + 1) * nav := by
-  cases step with
-  | initDex => cases deposit
-  | apply _ post =>
-    cases post
-    case depositInsurance =>
-      simp [Frame.plug, Frame.event, List.append_assoc] at atSlot ⊢
-      subst m
-      exact ⟨active, rfl, late_depositor_insurance_floor _ _ supply _ hS hNav cap⟩
-    all_goals simp [Frame.event] at deposit
+  obtain _ | ⟨_, ⟨⟩⟩ := step
+  all_goals simp [Frame.plug, Frame.event, List.append_assoc] at deposit atSlot ⊢
+  exact atSlot.symm ▸ ⟨active, rfl, late_depositor_insurance_floor _ _ supply _ hS hNav cap⟩
 theorem pureStep_proRata_insurance_withdrawal {s t e} (step : PureStep e s t)
     (withdraw : e.op = .withdrawInsurance) {m : Market} (atSlot : s.markets[e.market]? = some m)
     {burn supply : Nat} (shares : burn ≤ supply) (price : e.amount = proRata burn m.insurance supply) :
     ∃ m', t.markets[e.market]? = some m' ∧ m'.insurance + e.amount = m.insurance ∧
       m.insurance * (supply - burn) ≤ m'.insurance * supply := by
-  have paid := Nat.div_mul_le_self (burn * m.insurance) supply
-  have bounded := proRata_withdrawal_safe shares m.insurance
-  cases step with
-  | initDex => cases withdraw
-  | apply _ post =>
-    cases post
-    case withdrawInsurance =>
-      simp [Frame.plug, Frame.event, List.append_assoc] at atSlot price ⊢
-      subst m
-      rw [price]
-      refine ⟨by omega, ?_⟩
-      rw [Nat.mul_sub, Nat.sub_mul, Nat.mul_comm _ burn]
-      exact Nat.sub_le_sub_left paid _
-    all_goals simp [Frame.event] at withdraw
+  obtain _ | ⟨_, ⟨⟩⟩ := step
+  all_goals simp [Frame.plug, Frame.event, List.append_assoc] at withdraw atSlot price ⊢
+  subst m
+  rw [price, Nat.mul_sub, Nat.sub_mul, Nat.mul_comm _ burn]
+  exact ⟨Nat.sub_add_cancel (proRata_withdrawal_safe shares _), Nat.sub_le_sub_left (Nat.div_mul_le_self _ _) _⟩
 theorem pureChainTrace_collateral_roundtrip (g : Genesis) (owner amount : Nat)
     (key : owner ≠ 0) (positive : 0 < amount) :
     ∃ es s, PureChainTrace g es s ∧ es.map (fun e => e.op.code) = [7, 6, 5, 0] ∧
       totalInflows es = amount ∧ totalWithdrawals es = amount ∧ s.vaultTokenBalance = g.openingTokens := by
   let f : Frame := ⟨g.keys, g.keys, {}, 0, g.openingTokens, max g.vaultLamports 2039280, [], [], [], [], []⟩
-  let p : Portfolio := { owner }
   have signed : Signed [owner] owner := ⟨key, by simp⟩
-  have ap {x y a b} (h : Posting 0 [owner] x y a b) :=
-    PureStep.apply f h (by simp [f]) (by simp [f]) (by simp [f])
-  have tr := (((PureChainTrace.genesis (g := g)).next (ap (Posting.initPortfolio owner signed))).next
-    (ap (Posting.depositCollateral p amount owner signed ⟨rfl, positive⟩))).next
-    (ap (Posting.withdrawCollateral { p with capital := p.capital + amount } amount signed
-      ⟨rfl, positive, by simp [p]⟩))
-  exact ⟨_, _, tr, rfl, by simp [f, Frame.event, totalInflows, sumBy, Op.inflow],
-    by simp [f, Frame.event, totalWithdrawals, sumBy, Op.withdrawal], rfl⟩
+  have ap {x y a b} (h : Posting 0 [owner] x y a b) := PureStep.apply f h (by simp [f]) (by simp [f]) (by simp [f])
+  exact ⟨_, _, ((PureChainTrace.genesis.next (ap (.initPortfolio owner signed))).next
+    (ap (.depositCollateral { owner } amount owner signed ⟨rfl, positive⟩))).next
+    (ap (.withdrawCollateral { owner, capital := 0 + amount } amount signed ⟨rfl, positive, by simp⟩)),
+    rfl, by simp [f, Frame.event, Frame.plug, totalInflows, totalWithdrawals, sumBy, Op.inflow, Op.withdrawal]⟩
 end Percolator.Verify.PureChainInvariants

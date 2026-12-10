@@ -68,11 +68,9 @@ theorem faithful_padding_reflects {pk : Pubkey} {entry : SolanaM UInt64} {fb : V
   have hProg1 : isProgInv pk mem inv₁ := by
     unfold isProgInv at hProg ⊢
     rwa [← hPad.progKey]
-  refine ⟨hProg1, ?_, cpiMetaInfo_of_padding hPad hOk hMi⟩
-  rw [← calleeLinkedCpiHandler_eq_of_subset_unique pk entry fb mem inv₁ inv₂ hPad.progKey hPad.metasPtr
+  exact ⟨hProg1, (calleeLinkedCpiHandler_eq_of_subset_unique pk entry fb mem inv₁ inv₂ hPad.progKey hPad.metasPtr
     hPad.metasLen hPad.dataPtr hPad.dataLen hPad.seedsPtr hPad.seedsLen hPad.caller hPad.txAlloc hProg1
-    hPad.nodup₁ hPad.nodup₂ hPad.sub hOk]
-  exact hCall
+    hPad.nodup₁ hPad.nodup₂ hPad.sub hOk).symm.trans hCall, cpiMetaInfo_of_padding hPad hOk hMi⟩
 theorem coreInsDepositAt_of_padding {pk : Pubkey} {entry : SolanaM UInt64} {fb : VerifyCpiHandler}
     {mem : UInt64 → UInt8} {inv₁ inv₂ : CpiInvocation} (hPad : InfoPadding mem inv₁ inv₂)
     (hOk : cpiMetasResolveOk mem inv₁ = true)
@@ -183,492 +181,141 @@ private abbrev f13A (k : Nat) : AccountView := accPtr ACC_MEM_LO f13Specs k
 private abbrev f13Ix : Ptr := afterAccsPtr ACC_MEM_LO f13Specs + 8
 private theorem f13_res_ok : resolveCpiInfos depMem f13Inv = some f13Res := by decide
 private theorem f13_specs_eq : cpiCalleeAccSpecs depMem f13Inv = f13Specs := by decide
-private theorem f13_res_len : f13Res.length = 7 := rfl
-private theorem f13_specs_len : f13Specs.length = 7 := rfl
-private theorem f13_get (k : Nat) (hk : k < 7) :
-    (f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr.toNat < 2 ^ 42 ∧
-    (f13Res[k]'(f13_res_len.symm ▸ hk)).dataLen.toNat ≤ 512 ∧
-    (f13A k).toNat < 2 ^ 41 ∧
-    (f13Specs[k]'(f13_specs_len.symm ▸ hk)).isDup = false ∧
-    (f13Specs[k]'(f13_specs_len.symm ▸ hk)).lamports = 1_000_000 :=
-  (by decide : ∀ j : Fin 7,
-    (f13Res[j.1]'(f13_res_len.symm ▸ j.isLt)).dataPtr.toNat < 2 ^ 42 ∧
-    (f13Res[j.1]'(f13_res_len.symm ▸ j.isLt)).dataLen.toNat ≤ 512 ∧
-    (f13A j.1).toNat < 2 ^ 41 ∧
-    (f13Specs[j.1]'(f13_specs_len.symm ▸ j.isLt)).isDup = false ∧
-    (f13Specs[j.1]'(f13_specs_len.symm ▸ j.isLt)).lamports = 1_000_000) ⟨k, hk⟩
-private theorem di {p l q w x : Ptr} (h : p.toNat + l.toNat ≤ q.toNat ∨ q.toNat + w.toNat ≤ p.toNat)
-    (hx : inSpan q w x) : ¬ inSpan p l x := not_inSpan_of_spansDisjoint h hx
-private theorem bind_eq {α β : Type} {m : SolanaM α} {k : α → SolanaM β} {v : α} {s s1 : SvmState}
-    (hm : m s = .ok v s1) : (m >>= k) s = k v s1 := by
-  change SolanaM.bind m k s = k v s1
-  unfold SolanaM.bind
-  rw [hm]
-private theorem u64_add2 {p : Ptr} (hp : p.toNat < 2 ^ 42) {a b : Nat} (ha : a < 1024) (hb : b < 64) :
-    p + UInt64.ofNat a + UInt64.ofNat b = p + UInt64.ofNat (a + b) := by
-  apply UInt64.toNat_inj.mp
-  have h1 : (p + UInt64.ofNat a).toNat = p.toNat + a := u64_add_ofNat_toNat_noWrap (by omega)
-  rw [u64_add_ofNat_toNat_noWrap (by omega), h1, u64_add_ofNat_toNat_noWrap (by omega)]
-  omega
-private theorem rd32_eq {m1 m2 : UInt64 → UInt8} {p1 p2 : Ptr}
-    (h : ∀ i : Nat, i < 4 → m1 (p1 + UInt64.ofNat i) = m2 (p2 + UInt64.ofNat i)) :
-    memReadU32 m1 p1 = memReadU32 m2 p2 := by
-  have h0 := h 0 (by decide)
-  rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0, u64_add_0] at h0
-  unfold memReadU32
-  rw [h0, show (1 : UInt64) = UInt64.ofNat 1 from rfl, h 1 (by decide),
-    show (2 : UInt64) = UInt64.ofNat 2 from rfl, h 2 (by decide),
-    show (3 : UInt64) = UInt64.ofNat 3 from rfl, h 3 (by decide)]
-private def f13Write (x : Ptr) : Prop :=
-  transferBalanceWrites (f13A 3) (f13A 5) x ∨
-  (inSpan (dataPtr (f13A 1) + Market.insuranceOff) 8 x ∨
-   (inSpan (dataPtr (f13A 0) + Dex.totalInsuranceOff) 8 x ∨
-    inSpan (dataPtr (f13A 0) + Dex.vaultBalanceOff) 8 x))
-private theorem f13_av (p l : Ptr) (h :
-    (p.toNat + l.toNat ≤ (dataPtr (f13A 3) + 64).toNat ∨ (dataPtr (f13A 3) + 64).toNat + 8 ≤ p.toNat) ∧
-    (p.toNat + l.toNat ≤ (dataPtr (f13A 5) + 64).toNat ∨ (dataPtr (f13A 5) + 64).toNat + 8 ≤ p.toNat) ∧
-    (p.toNat + l.toNat ≤ (dataPtr (f13A 1) + Market.insuranceOff).toNat ∨
-      (dataPtr (f13A 1) + Market.insuranceOff).toNat + 8 ≤ p.toNat) ∧
-    (p.toNat + l.toNat ≤ (dataPtr (f13A 0) + Dex.totalInsuranceOff).toNat ∨
-      (dataPtr (f13A 0) + Dex.totalInsuranceOff).toNat + 8 ≤ p.toNat) ∧
-    (p.toNat + l.toNat ≤ (dataPtr (f13A 0) + Dex.vaultBalanceOff).toNat ∨
-      (dataPtr (f13A 0) + Dex.vaultBalanceOff).toNat + 8 ≤ p.toNat)) :
-    ∀ x, inSpan p l x → ¬ f13Write x := by
-  rintro x hx (ht | h1 | h2 | h3')
-  · exact ht.elim (di h.1.symm hx) (di h.2.1.symm hx)
-  · exact di h.2.2.1.symm hx h1
-  · exact di h.2.2.2.1.symm hx h2
-  · exact di h.2.2.2.2.symm hx h3'
-private theorem f13_tail_ok (s : SvmState)
-    (hXfer : TransferInputs s (f13A 6) (f13A 3) (f13A 4) (f13A 5) (f13A 2) 100 6)
-    (hRoom : StackRoom s 377) (hSig : s.mem (f13A 2 + ABI.accIsSignerOffset) ≠ 0)
-    (hMIns : s.readU64 (dataPtr (f13A 1) + Market.insuranceOff) = 500)
-    (hDTot : s.readU64 (dataPtr (f13A 0) + Dex.totalInsuranceOff) = 0)
-    (hDVlt : s.readU64 (dataPtr (f13A 0) + Dex.vaultBalanceOff) = 0) :
-    ∃ t, (do CPI.tokenTransferChecked (f13A 6) (f13A 3) (f13A 4) (f13A 5) (f13A 2) 100 6
-             let _ ← Market.add_insurance (dataPtr (f13A 1)) 100
-             let _ ← Dex.add_totalInsurance (dataPtr (f13A 0)) 100
-             let _ ← Dex.add_vaultBalance (dataPtr (f13A 0)) 100
-             pure ()) s = .ok () t ∧
-      MemStackOr s t f13Write ∧ t.readU64 (dataPtr (f13A 1) + Market.insuranceOff) = 600 := by
-  let dD := dataPtr (f13A 0)
-  let mD := dataPtr (f13A 1)
-  obtain ⟨t1, h1, hp1⟩ := tokenTransferChecked_exec_ok hXfer hRoom hSig
-  have hm : t1.readU64 (mD + Market.insuranceOff) = 500 := by
-    rw [hp1.memory.readU64_disjoint ⟨by decide, by decide⟩ fun _ hx h =>
-      h.elim (di (by decide) hx) (di (by decide) hx), hMIns]
-  have s2 := fwd_addU64AtErr mD Market.insuranceOff 100 Err.arithmeticOverflow t1
-    (hm.symm ▸ (by decide : UInt64.toNat 500 + UInt64.toNat 100 < 2 ^ 64)) (by decide)
-  let t2 := t1.writeU64 (mD + Market.insuranceOff) (t1.readU64 (mD + Market.insuranceOff) + 100)
-  have hd1 : t2.readU64 (dD + Dex.totalInsuranceOff) = 0 := by
-    rw [(hp1.memory.trans_union s2.mem).readU64_disjoint ⟨by decide, by decide⟩ fun _ hx h => by
-      rcases h with ht | hm'
-      · exact ht.elim (di (by decide) hx) (di (by decide) hx)
-      · exact di (by decide) hx hm', hDTot]
-  have s3 := fwd_addU64AtErr dD Dex.totalInsuranceOff 100 Err.arithmeticOverflow t2
-    (hd1.symm ▸ (by decide : UInt64.toNat 0 + UInt64.toNat 100 < 2 ^ 64)) (by decide)
-  let t3 := t2.writeU64 (dD + Dex.totalInsuranceOff) (t2.readU64 (dD + Dex.totalInsuranceOff) + 100)
-  have hd2 : t3.readU64 (dD + Dex.vaultBalanceOff) = 0 := by
-    rw [((hp1.memory.trans_union s2.mem).trans_union s3.mem).readU64_disjoint ⟨by decide, by decide⟩ fun _ hx h => by
-      rcases h with (ht | hm') | h3'
-      · exact ht.elim (di (by decide) hx) (di (by decide) hx)
-      · exact di (by decide) hx hm'
-      · exact di (by decide) hx h3', hDVlt]
-  have s4 := fwd_addU64AtErr dD Dex.vaultBalanceOff 100 Err.arithmeticOverflow t3
-    (hd2.symm ▸ (by decide : UInt64.toNat 0 + UInt64.toNat 100 < 2 ^ 64)) (by decide)
-  refine ⟨_, ?_, hp1.memory.trans_union (s2.mem.trans_union (s3.mem.trans_union s4.mem)), ?_⟩
-  · change (CPI.tokenTransferChecked (f13A 6) (f13A 3) (f13A 4) (f13A 5) (f13A 2) 100 6 >>= fun _ =>
-      Market.add_insurance mD 100 >>= fun _ => Dex.add_totalInsurance dD 100 >>= fun _ =>
-      Dex.add_vaultBalance dD 100 >>= fun _ => pure ()) s = .ok () _
-    unfold Market.add_insurance Dex.add_totalInsurance Dex.add_vaultBalance
-    rw [bind_eq h1, bind_eq s2.run, bind_eq s3.run, bind_eq s4.run]
-    rfl
-  · rw [(s3.mem.trans_union s4.mem).readU64_disjoint ⟨by decide, by decide⟩ fun _ hx h =>
-      h.elim (di (by decide) hx) (di (by decide) hx), SvmState.readU64_writeU64_same, hm]
-    rfl
-private def depPrefix (input : Ptr) :
-    SolanaM (AccountView × AccountView × AccountView × AccountView × AccountView × AccountView × AccountView ×
-      LeanSVM.ByteSlice × Ptr × UInt64 × UInt8) := do
-  let (dex, mkt, depositor, srcTok, mint, vaultPda, tokProg, ix, progId) ← VaultOps.VaultTransferAccs.unpack input
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  AccountView.requireSigner depositor
-  AccountView.requireWritable dex
-  AccountView.requireWritable mkt
-  AccountView.requireWritable srcTok
-  AccountView.requireWritable vaultPda
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic mkt progId Market.size MAGIC_MARKET PErr.invalidMagic
-  let dData := AccountView.dataPtr dex
-  let mData := AccountView.dataPtr mkt
-  requireKeyEq (AccountView.keyPtr dex) (Market.ptr_dex mData) PErr.dexMismatch
-  Kernels.checkDexVaultAndMint dData mint vaultPda tokProg
-  requireKeyNe (AccountView.keyPtr srcTok) (AccountView.keyPtr vaultPda) PErr.aliasedAccounts
-  let st ← Market.get_status mData
-  SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-  let dec ← Dex.get_decimals dData
-  pure (dex, mkt, depositor, srcTok, mint, vaultPda, tokProg, ix, progId, amount, dec)
-private theorem split_eq (input : Ptr) :
-    VaultOps.handleDepositInsurance input = (do
-      let (dex, mkt, dep, src, mint, vlt, tok, _, _, amt, dec) ← depPrefix input
-      CPI.tokenTransferChecked tok src mint vlt dep amt dec
-      let _ ← Market.add_insurance (AccountView.dataPtr mkt) amt
-      let _ ← Dex.add_totalInsurance (AccountView.dataPtr dex) amt
-      let _ ← Dex.add_vaultBalance (AccountView.dataPtr dex) amt
-      pure ()) := by
-  simp only [depPrefix, VaultOps.handleDepositInsurance, bind_assoc, pure_bind]
-section F13Marshal
-private theorem cs_dp (k : Nat) (hk : k < 7) : (AccountView.dataPtr (f13A k)).toNat < 2 ^ 42 := by
-  have hAcc : (f13A k).toNat < 2 ^ 41 := (f13_get k hk).2.2.1
-  have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  change (f13A k + ABI.accDataOffset).toNat < 2 ^ 42
-  rw [u64_add_toNat_noWrap (by omega), h88]
-  omega
-variable {cs : SvmState} (hM : marshalCpiCalleeState pkPerc depMem f13Inv = some cs)
-include hM
-private theorem cs_hv : ValidSerializedInput cs ACC_MEM_LO f13Specs 9 := by
-  simpa only [f13_specs_eq, show f13Inv.dataLen = 9 from rfl] using marshalCpiCalleeState_valid_input hM
-private theorem cs_slot (k : Nat) (hk : k < 7 := by decide) :
-    cs.readU8 (f13A k) = nonDupMarker ∧
-    cs.readU8 (f13A k + ABI.accIsSignerOffset) = (f13Specs[k]'(f13_specs_len.symm ▸ hk)).isSigner ∧
-    cs.readU8 (f13A k + ABI.accIsWritableOffset) = (f13Specs[k]'(f13_specs_len.symm ▸ hk)).isWritable ∧
-    readPubkey cs (AccountView.keyPtr (f13A k)) = (f13Specs[k]'(f13_specs_len.symm ▸ hk)).key ∧
-    readPubkey cs (AccountView.ownerPtr (f13A k)) = (f13Specs[k]'(f13_specs_len.symm ▸ hk)).owner ∧
-    cs.readU64 (f13A k + ABI.accLamportsOffset) = (f13Specs[k]'(f13_specs_len.symm ▸ hk)).lamports ∧
-    cs.readU64 (f13A k + ABI.accDataLenOffset) = (f13Specs[k]'(f13_specs_len.symm ▸ hk)).dataLen := by
-  have vs := (cs_hv hM).slotsValid k (f13_specs_len.symm ▸ hk)
-  unfold ValidAccSlot at vs
-  rw [ite_eq_right (Bool.eq_false_iff.mp (f13_get k hk).2.2.2.1)] at vs
-  exact ⟨vs.1, vs.2.1, vs.2.2.1, vs.2.2.2.2.1, vs.2.2.2.2.2.1, vs.2.2.2.2.2.2.1, vs.2.2.2.2.2.2.2.1⟩
-private theorem cs_byte (k off : Nat) (v : UInt8) (hk : k < 7 := by decide)
-    (hoff : off < (f13Res[k]'(f13_res_len.symm ▸ hk)).dataLen.toNat := by decide)
-    (hd : depMem ((f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr + UInt64.ofNat off) = v := by decide) :
-    cs.mem (AccountView.dataPtr (f13A k) + UInt64.ofNat off) = v := by
-  have hm := marshalCpiCalleeState_data_byte hM f13_res_ok (f13_res_len.symm ▸ hk)
-    (by simpa only [f13_specs_eq] using (f13_get k hk).2.2.2.1) hoff
-  rw [f13_specs_eq] at hm
-  exact hm.trans hd
-private theorem cs_u64 (k off : Nat) (v : UInt64) (hk : k < 7 := by decide)
-    (hoff : off + 8 ≤ (f13Res[k]'(f13_res_len.symm ▸ hk)).dataLen.toNat := by decide)
-    (hd : memReadU64 depMem ((f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr + UInt64.ofNat off) = v := by rfl) :
-    cs.readU64 (AccountView.dataPtr (f13A k) + UInt64.ofNat off) = v := by
-  obtain ⟨hRP, hRL, -⟩ := f13_get k hk
-  have hm := marshalCpiCalleeState_data_u64 hM f13_res_ok (f13_res_len.symm ▸ hk)
-    (by simpa only [f13_specs_eq] using (f13_get k hk).2.2.2.1) hoff (by omega)
-  rw [f13_specs_eq] at hm
-  exact hm.trans hd
-private theorem cs_pk (k off : Nat) (v : Pubkey) (hk : k < 7 := by decide)
-    (hoff : off + 32 ≤ (f13Res[k]'(f13_res_len.symm ▸ hk)).dataLen.toNat := by decide)
-    (hd : memReadPubkey depMem ((f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr + UInt64.ofNat off) = v := by decide) :
-    readPubkey cs (AccountView.dataPtr (f13A k) + UInt64.ofNat off) = v := by
-  obtain ⟨hRP, hRL, -⟩ := f13_get k hk
-  have hw (j : Nat) (hj : j < 4) : cs.readU64 (AccountView.dataPtr (f13A k) + UInt64.ofNat off +
-      UInt64.ofNat (8 * j)) =
-      memReadU64 depMem ((f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr + UInt64.ofNat off + UInt64.ofNat (8 * j)) := by
-    rw [u64_add2 (cs_dp k hk) (by omega) (by omega), u64_add2 hRP (by omega) (by omega)]
-    exact cs_u64 hM k (off + 8 * j) _ hk (by omega) rfl
-  have h0 := hw 0 (by decide)
-  simp only [Nat.mul_zero, show UInt64.ofNat 0 = 0 from rfl, u64_add_0] at h0
-  rw [← hd, readPubkey, memReadPubkey, h0, show (8 : UInt64) = UInt64.ofNat 8 from rfl, hw 1 (by decide),
-    show (16 : UInt64) = UInt64.ofNat 16 from rfl, hw 2 (by decide),
-    show (24 : UInt64) = UInt64.ofNat 24 from rfl, hw 3 (by decide)]
-private theorem cs_u32 (k off : Nat) (v : UInt32) (hk : k < 7 := by decide)
-    (hoff : off + 4 ≤ (f13Res[k]'(f13_res_len.symm ▸ hk)).dataLen.toNat := by decide)
-    (hd : memReadU32 depMem ((f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr + UInt64.ofNat off) = v := by decide) :
-    cs.readU32 (AccountView.dataPtr (f13A k) + UInt64.ofNat off) = v := by
-  obtain ⟨hRP, hRL, -⟩ := f13_get k hk
-  change memReadU32 cs.mem _ = v
-  rw [rd32_eq (p2 := (f13Res[k]'(f13_res_len.symm ▸ hk)).dataPtr + UInt64.ofNat off) fun i hi => by
-    rw [u64_add2 (cs_dp k hk) (by omega) (by omega), u64_add2 hRP (by omega) (by omega)]
-    exact cs_byte hM k (off + i) _ hk (by omega) rfl, hd]
-private theorem cs_ix (off : Nat) (hoff : off < 9) :
-    cs.mem (f13Ix + UInt64.ofNat off) = depMem (f13Inv.dataPtr + UInt64.ofNat off) := by
-  simpa only [f13_specs_eq] using marshalCpiCalleeState_ix_byte hM ((show f13Inv.dataLen.toNat = 9 from rfl) ▸ hoff)
-private theorem cs_amt : cs.readU64 (f13Ix + 1) = 100 := by
-  have b (o : Nat) (ho : o ≤ 5) (i : Nat) (hi : i < 4) :
-      cs.mem (f13Ix + UInt64.ofNat o + UInt64.ofNat i) = depMem (f13Inv.dataPtr + UInt64.ofNat o + UInt64.ofNat i) := by
-    rw [u64_add2 (by decide) (by omega) (by omega), u64_add2 (by decide) (by omega) (by omega)]
-    exact cs_ix hM (o + i) (by omega)
-  have h1 := rd32_eq (b 1 (by omega))
-  have h5 := rd32_eq (b 5 (by omega))
-  rw [show UInt64.ofNat 1 = 1 from rfl] at h1
-  have hc5 : f13Ix + 1 + 4 = f13Ix + UInt64.ofNat 5 := u64_add2 (by decide) (by decide) (by decide)
-  have hd5 : f13Inv.dataPtr + 1 + 4 = f13Inv.dataPtr + UInt64.ofNat 5 := u64_add2 (by decide) (by decide) (by decide)
-  change (memReadU32 cs.mem (f13Ix + 1)).toUInt64 ||| (memReadU32 cs.mem (f13Ix + 1 + 4)).toUInt64 <<< 32 = 100
-  rw [hc5, h1, h5, ← hd5]
-  decide
-private theorem cs_prog : readPubkey cs (f13Ix + 9) = pkPerc := by
-  rw [show f13Ix + 9 = afterAccsPtr ACC_MEM_LO (cpiCalleeAccSpecs depMem f13Inv) + 8 + f13Inv.dataLen by
-    rw [f13_specs_eq]
-    rfl]
-  exact marshalCpiCalleeState_progId hM
-private theorem depPrefix_f13 :
-    depPrefix ACC_MEM_LO cs = .ok (f13A 0, f13A 1, f13A 2, f13A 3, f13A 4, f13A 5, f13A 6,
-      { ptr := f13Ix, len := 9 }, f13Ix + 9, 100, 6) cs := by
-  have hAmt := cs_amt hM
-  have hP7 : TxExecState (fun _ => False) (VaultOps.VaultTransferAccs.unpack ACC_MEM_LO) cs
-      (f13A 0, f13A 1, f13A 2, f13A 3, f13A 4, f13A 5, f13A 6, { ptr := f13Ix, len := 9 }, f13Ix + 9) cs := by
+private instance (a l x : Ptr) : Decidable (inSpan a l x) := inferInstanceAs (Decidable (_ ∧ _))
+private instance (a : Ptr) (l : Nat) (x : Ptr) : Decidable (inSpanNat a l x) := inferInstanceAs (Decidable (_ ∧ _))
+private abbrev f13Ins : Ptr := dataPtr (f13A 1) + Market.insuranceOff
+private abbrev f13Tot : Ptr := dataPtr (f13A 0) + Dex.totalInsuranceOff
+private abbrev f13Vlt : Ptr := dataPtr (f13A 0) + Dex.vaultBalanceOff
+private abbrev f13Lam (k : Nat) : Ptr := f13A k + ABI.accLamportsOffset
+private def f13Wr : List Ptr := [dataPtr (f13A 3) + 64, dataPtr (f13A 5) + 64, f13Ins, f13Tot, f13Vlt]
+private def f13Write (x : Ptr) : Prop := ∃ q ∈ f13Wr, inSpan q 8 x
+private def f13Off (p l : Ptr) : Bool :=
+  f13Wr.all fun q => decide (q.toNat + (8 : Ptr).toNat ≤ p.toNat ∨ p.toNat + l.toNat ≤ q.toNat)
+private theorem f13_av {p l : Ptr} (h : f13Off p l = true) (x : Ptr) : inSpan p l x → ¬ f13Write x :=
+  fun hx ⟨q, hq, h'⟩ => not_inSpan_of_spansDisjoint (of_decide_eq_true (p := _ ∨ _) (List.all_eq_true.mp h q hq)) hx h'
+private def f13Cs : SvmState :=
+  { mem := marshalCpiCalleeMem pkPerc depMem f13Inv, stackSp := STACK_MEM_HI, callerProgramId := pubkeyToBytes pkPerc,
+    txDataAllocated := f13Inv.txDataAllocated, cpiHandler := defaultCpiHandler }
+private theorem f13_marshal : marshalCpiCalleeState pkPerc depMem f13Inv = some f13Cs := by
+  rw [marshalCpiCalleeState, marshalCpiCalleeStateWith, ite_eq_left (by decide)]
+  rfl
+private theorem f13_hv : ValidSerializedInput f13Cs ACC_MEM_LO f13Specs 9 := by
+  simpa only [f13_specs_eq, show f13Inv.dataLen = 9 from rfl] using marshalCpiCalleeState_valid_input f13_marshal
+private abbrev f13Amt : UInt64 := f13Cs.readU64 (f13Ix + 1)
+private theorem f13_keep {u : SvmState} (hK : MemStackOr f13Cs u f13Write) {p : Ptr} (sv : SpanValid p 8)
+    (h : f13Off p 8 = true) : u.readU64 p = f13Cs.readU64 p := hK.readU64_disjoint sv (f13_av h)
+private theorem f13_xfer : TransferInputs f13Cs (f13A 6) (f13A 3) (f13A 4) (f13A 5) (f13A 2) f13Amt
+    (f13Cs.readU8 (dataPtr (f13A 0) + Dex.decimalsOff)) := by
+  refine ⟨rfl, by decide, ⟨by decide, by decide⟩, ⟨by decide, by decide⟩, ⟨by decide, by decide⟩,
+    ⟨by decide, by decide⟩, ⟨by decide, by decide⟩, by decide, by decide, by decide, by decide, by decide,
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    (by decide : _ = pkMint).trans (by decide : _ = pkMint).symm,
+    (by decide : _ = pkMint).trans (by decide : _ = pkMint).symm, by decide, by decide,
+    (by decide : _ = pkOwner).trans (by decide : _ = pkOwner).symm, by decide, fun x hx y hy hxy => ?_,
+    Or.inl (by decide), by decide, by decide⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
+  rcases hx with rfl | rfl | rfl | rfl
+  all_goals rcases hy with rfl | rfl | rfl | rfl
+  all_goals first | rfl | exact absurd hxy (by decide)
+private theorem f13_run : ∃ u, VaultOps.handleDepositInsurance ACC_MEM_LO f13Cs = .ok () u ∧
+    u.readU64 f13Ins = 600 ∧ MemStackOr f13Cs u f13Write := by
+  have hP7 : TxExecState (fun _ => False) (VaultOps.VaultTransferAccs.unpack ACC_MEM_LO) f13Cs
+      (f13A 0, f13A 1, f13A 2, f13A 3, f13A 4, f13A 5, f13A 6, { ptr := f13Ix, len := 9 }, f13Ix + 9) f13Cs := by
     apply fwd_of_eq
     unfold VaultOps.VaultTransferAccs.unpack unpack7 Input.parseStrict7
-    have hnd (k : Nat) (hk : k < 7 := by decide) :=
-      (AccountView.requireNonDup_ok_iff (f13A k) PErr.aliasedAccounts cs cs).mpr ⟨(cs_slot hM k hk).1, rfl⟩
-    simp only [Bind.bind, SolanaM.bind, (cs_hv hM).parse7_valid (by decide),
-      hnd 0, hnd 1, hnd 2, hnd 3, hnd 4, hnd 5, hnd 6]
+    have hnd (k : Nat) (hk : k < 7 := by decide) := (AccountView.requireNonDup_ok_iff (f13A k) PErr.aliasedAccounts
+      f13Cs f13Cs).mpr ⟨(by decide : ∀ k < 7, f13Cs.readU8 (f13A k) = ABI.nonDupMarker) k hk, rfl⟩
+    simp only [Bind.bind, SolanaM.bind, f13_hv.parse7_valid (by decide), hnd 0, hnd 1, hnd 2, hnd 3, hnd 4, hnd 5,
+      hnd 6]
     rfl
-  have hNd (k : Nat) (hk : k < 7 := by decide) : (cs.readU8 (f13A k) == ABI.nonDupMarker) = true :=
-    beq_iff_eq.mpr (cs_slot hM k hk).1
-  have hSig : cs.readU8 (f13A 2 + ABI.accIsSignerOffset) ≠ 0 :=
-    (cs_slot hM 2).2.1.symm ▸ (by decide : (1 : UInt8) ≠ 0)
-  have hW (k : Nat) (hk : k < 7 := by decide)
-      (hw : (f13Specs[k]'(f13_specs_len.symm ▸ hk)).isWritable = 1) :
-      cs.readU8 (f13A k + ABI.accIsWritableOffset) ≠ 0 :=
-    ((cs_slot hM k hk).2.2.1.trans hw).symm ▸ (by decide : (1 : UInt8) ≠ 0)
-  have hW0 := hW 0 (hw := rfl)
-  have hW1 := hW 1 (hw := rfl)
-  have hW3 := hW 3 (hw := rfl)
-  have hW5 := hW 5 (hw := rfl)
-  have nd4 := hNd 4
-  have nd5 := hNd 5
-  have nd6 := hNd 6
-  have hO0 : readPubkey cs (ownerPtr (f13A 0)) = readPubkey cs (f13Ix + 9) :=
-    (cs_slot hM 0).2.2.2.2.1.trans (cs_prog hM).symm
-  have hL0 : cs.readU64 (f13A 0 + ABI.accDataLenOffset) = Dex.size := (cs_slot hM 0).2.2.2.2.2.2
-  have hM0 : cs.readU32 (dataPtr (f13A 0)) = MAGIC_DEX :=
-    by simpa [u64_add_0] using cs_u32 hM 0 0 MAGIC_DEX
-  have hO1 : readPubkey cs (ownerPtr (f13A 1)) = readPubkey cs (f13Ix + 9) :=
-    (cs_slot hM 1).2.2.2.2.1.trans (cs_prog hM).symm
-  have hL1 : cs.readU64 (f13A 1 + ABI.accDataLenOffset) = Market.size := (cs_slot hM 1).2.2.2.2.2.2
-  have hM1 : cs.readU32 (dataPtr (f13A 1)) = MAGIC_MARKET :=
-    by simpa [u64_add_0] using cs_u32 hM 1 0 MAGIC_MARKET
-  have hDex : readPubkey cs (keyPtr (f13A 0)) = readPubkey cs (Market.ptr_dex (dataPtr (f13A 1))) :=
-    (cs_slot hM 0).2.2.2.1.trans (cs_pk hM 1 16 pkDex).symm
-  have hK6 : readPubkey cs (keyPtr (f13A 6)) = ⟨SPL_TOK_W0, SPL_TOK_W1, SPL_TOK_W2, SPL_TOK_W3⟩ :=
-    (cs_slot hM 6).2.2.2.1.trans (by decide)
-  have tk0 : (cs.readU64 (keyPtr (f13A 6) + 0) == SPL_TOK_W0) = true :=
-    beq_iff_eq.mpr (by simpa [readPubkey, keyPtr, u64_add_0] using congrArg Pubkey.w0 hK6)
-  have tk1 : (cs.readU64 (keyPtr (f13A 6) + 8) == SPL_TOK_W1) = true := beq_iff_eq.mpr (congrArg Pubkey.w1 hK6)
-  have tk2 : (cs.readU64 (keyPtr (f13A 6) + 16) == SPL_TOK_W2) = true := beq_iff_eq.mpr (congrArg Pubkey.w2 hK6)
-  have tk3 : (cs.readU64 (keyPtr (f13A 6) + 24) == SPL_TOK_W3) = true := beq_iff_eq.mpr (congrArg Pubkey.w3 hK6)
-  have hQ : readPubkey cs (keyPtr (f13A 4)) = readPubkey cs (Dex.ptr_quoteMint (dataPtr (f13A 0))) :=
-    (cs_slot hM 4).2.2.2.1.trans (cs_pk hM 0 8 pkMint).symm
-  have hV : readPubkey cs (keyPtr (f13A 5)) = readPubkey cs (Dex.ptr_vaultPda (dataPtr (f13A 0))) :=
-    (cs_slot hM 5).2.2.2.1.trans (cs_pk hM 0 40 pkVaultReal).symm
-  have hNe : readPubkey cs (keyPtr (f13A 3)) ≠ readPubkey cs (keyPtr (f13A 5)) := by
-    rw [(cs_slot hM 3).2.2.2.1, (cs_slot hM 5).2.2.2.1]
+  have hDex : readPubkey f13Cs (keyPtr (f13A 0)) = readPubkey f13Cs (Market.ptr_dex (dataPtr (f13A 1))) :=
+    (by decide : _ = pkDex).trans (by decide : _ = pkDex).symm
+  have hQ : readPubkey f13Cs (keyPtr (f13A 4)) = readPubkey f13Cs (Dex.ptr_quoteMint (dataPtr (f13A 0))) :=
+    (by decide : _ = pkMint).trans (by decide : _ = pkMint).symm
+  have hV : readPubkey f13Cs (keyPtr (f13A 5)) = readPubkey f13Cs (Dex.ptr_vaultPda (dataPtr (f13A 0))) :=
+    (by decide : _ = pkVaultReal).trans (by decide : _ = pkVaultReal).symm
+  obtain ⟨⟨⟩, t1, exec, -⟩ := tokenTransferChecked_succeeds f13_xfer ⟨by decide, by decide⟩ (by decide)
+  have rd {p : Ptr} {v : UInt64} (hv : f13Cs.readU64 p = v) (sv : SpanValid p 8)
+      (d : ∀ k ∈ [3, 5], (dataPtr (f13A k) + 64).toNat + (8 : Ptr).toNat ≤ p.toNat ∨
+        p.toNat + (8 : Ptr).toNat ≤ (dataPtr (f13A k) + 64).toNat) : t1.readU64 p = v :=
+    (exec.mem.readU64_disjoint sv fun _ hx h => h.elim (not_inSpan_of_spansDisjoint (d 3 (by decide)) hx)
+      (not_inSpan_of_spansDisjoint (d 5 (by decide)) hx)).trans hv
+  have hm : t1.readU64 f13Ins = 500 := rd (by decide) ⟨by decide, by decide⟩ (by decide)
+  have hd1 : t1.readU64 f13Tot = 0 := rd (by decide) ⟨by decide, by decide⟩ (by decide)
+  have hd2 : t1.readU64 f13Vlt = 0 := rd (by decide) ⟨by decide, by decide⟩ (by decide)
+  have skip (a b : Ptr) (h : a + 8 ≤ b ∨ b + 8 ≤ a := by decide) (ha : a ≤ 0xFFFFFFFFFFFFFFF7 := by decide)
+      (hb : b ≤ 0xFFFFFFFFFFFFFFF7 := by decide) (s : SvmState) (v : UInt64) :
+      (s.writeU64 a v).readU64 b = s.readU64 b := SvmState.readU64_writeU64_disjoint s a b v h ha hb
+  have ok {s : SvmState} {a : Ptr} {v : UInt64} (h : s.readU64 a = v) (hb : v.toNat + f13Amt.toNat < 2 ^ 64) :
+      (s.readU64 a).toNat + f13Amt.toNat < 2 ^ 64 := h ▸ hb
+  have p1 := ok hm (by decide)
+  have p2 := ok (((skip f13Ins f13Tot) t1 (t1.readU64 f13Ins + f13Amt)).trans hd1) (by decide)
+  have p3 := ok (((skip f13Tot f13Vlt) _ ((t1.writeU64 f13Ins (t1.readU64 f13Ins + f13Amt)).readU64 f13Tot +
+    f13Amt)).trans (((skip f13Ins f13Vlt) t1 (t1.readU64 f13Ins + f13Amt)).trans hd2)) (by decide)
+  show ∃ u, _ ∧ _
+  svm_fwd_step using [hP7]
+  iterate 16 svm_fwd_step
+  svm_fwd_step using [exec]
+  iterate 3 svm_fwd_step
+  refine ⟨_, rfl, ?_, ?_⟩
+  · rw [skip f13Vlt f13Ins, skip f13Tot f13Ins, SvmState.readU64_writeU64_same, hm]
     decide
-  have hDec : cs.readU8 (dataPtr (f13A 0) + Dex.decimalsOff) = 6 := cs_byte hM 0 6 6
-  have stEq : (cs.readU8 (dataPtr (f13A 1) + Market.statusOff) == STATUS_ACTIVE ||
-      cs.readU8 (dataPtr (f13A 1) + Market.statusOff) == STATUS_WINDDOWN) = true := by
-    change (cs.mem ((f13A 1).dataPtr + UInt64.ofNat 4) == STATUS_ACTIVE ||
-      cs.mem ((f13A 1).dataPtr + UInt64.ofNat 4) == STATUS_WINDDOWN) = true
-    rw [cs_byte hM 1 4 STATUS_ACTIVE]
-    decide
-  have amtPos : decide (cs.readU64 ({ ptr := f13Ix, len := 9 : LeanSVM.ByteSlice }.ptr + 1) > 0) = true := by
-    rw [hAmt]
-    decide
-  suffices h : TxExecState (fun _ => False) (depPrefix ACC_MEM_LO) cs
-      (f13A 0, f13A 1, f13A 2, f13A 3, f13A 4, f13A 5, f13A 6, { ptr := f13Ix, len := 9 }, f13Ix + 9,
-       cs.readU64 ({ ptr := f13Ix, len := 9 : LeanSVM.ByteSlice }.ptr + 1),
-       cs.readU8 (dataPtr (f13A 0) + Dex.decimalsOff)) cs by
-    simpa only [hAmt, hDec] using h.run
-  unfold depPrefix Market.get_status Dex.get_decimals checkOwnedMagic
-  svm_fwd using [hP7]
-end F13Marshal
-private theorem f13_callee_run :
-    ∃ cs cs', marshalCpiCalleeState pkPerc depMem f13Inv = some cs ∧
-      Percolator.Core.dispatch ACC_MEM_LO cs = .ok () cs' ∧
-      cs'.readU64 (AccountView.dataPtr (f13A 1) + MktOff.insurance) = 600 ∧
-      cs'.readU64 (AccountView.dataPtr (f13A 1) + MktOff.insFronted) =
-        cs.readU64 (AccountView.dataPtr (f13A 1) + MktOff.insFronted) ∧
-      cs'.mem (AccountView.dataPtr (f13A 1) + MktOff.status) =
-        cs.mem (AccountView.dataPtr (f13A 1) + MktOff.status) ∧
-      cpiCalleeHasIllegalDebit depMem f13Inv cs' = false := by
-  have hB : cpiCalleeMarshalBoundsBool depMem f13Inv = true := by decide
-  obtain ⟨cs, hM⟩ : ∃ cs, marshalCpiCalleeState pkPerc depMem f13Inv = some cs := by
-    rw [marshalCpiCalleeState, marshalCpiCalleeStateWith, hB]
-    exact ⟨_, rfl⟩
-  obtain ⟨-, -, hSp, -, hAlloc, hCpi⟩ := marshalCpiCalleeState_fields hM
-  have hXfer : TransferInputs cs (f13A 6) (f13A 3) (f13A 4) (f13A 5) (f13A 2) 100 6 :=
-    { handler := hCpi
-      budget := by
-        rw [hAlloc]
-        decide
-      tokenSpan := ⟨by decide, by decide⟩, sourceSpan := ⟨by decide, by decide⟩
-      mintSpan := ⟨by decide, by decide⟩, destSpan := ⟨by decide, by decide⟩
-      authoritySpan := ⟨by decide, by decide⟩, tokenKey := (cs_slot hM 6).2.2.2.1
-      sourceOwner := (cs_slot hM 3).2.2.2.2.1, mintOwner := (cs_slot hM 4).2.2.2.2.1
-      destOwner := (cs_slot hM 5).2.2.2.2.1, sourceSize := (cs_slot hM 3).2.2.2.2.2.2
-      mintSize := (cs_slot hM 4).2.2.2.2.2.2, destSize := (cs_slot hM 5).2.2.2.2.2.2
-      sourceWritable := show cs.readU8 (f13A 3 + ABI.accIsWritableOffset) ≠ 0 from
-        ((cs_slot hM 3).2.2.1).symm ▸ (by decide : (1 : UInt8) ≠ 0)
-      destWritable := show cs.readU8 (f13A 5 + ABI.accIsWritableOffset) ≠ 0 from
-        ((cs_slot hM 5).2.2.1).symm ▸ (by decide : (1 : UInt8) ≠ 0)
-      mintInitialized := cs_byte hM 4 45 1, mintDecimals := cs_byte hM 4 44 6
-      sourceInitialized := cs_byte hM 3 108 1, destInitialized := cs_byte hM 5 108 1
-      sourceMint := (by simpa [accKey, show readPubkey cs (AccountView.keyPtr (f13A 4)) = pkMint from
-        (cs_slot hM 4).2.2.2.1, u64_add_0] using cs_pk hM 3 0 pkMint)
-      destMint := (by simpa [accKey, show readPubkey cs (AccountView.keyPtr (f13A 4)) = pkMint from
-        (cs_slot hM 4).2.2.2.1, u64_add_0] using cs_pk hM 5 0 pkMint)
-      sourceNonNative := cs_u32 hM 3 109 0, destNonNative := cs_u32 hM 5 109 0
-      sourceAuthority := (by simpa [accKey, show readPubkey cs (AccountView.keyPtr (f13A 2)) = pkOwner from
-        (cs_slot hM 2).2.2.2.1] using cs_pk hM 3 32 pkOwner)
-      distinct := by
-        unfold accKey
-        rw [(cs_slot hM 3).2.2.2.1, (cs_slot hM 5).2.2.2.1]
-        decide
-      canonical := by
-        have hK (k : Nat) (hk : k < 7 := by decide) := (cs_slot hM k hk).2.2.2.1
-        intro x hx y hy hxy
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at hx hy
-        rcases hx with rfl | rfl | rfl | rfl
-        all_goals rcases hy with rfl | rfl | rfl | rfl
-        all_goals first
-          | rfl
-          | exact absurd hxy (by
-              unfold accKey
-              simp only [hK 3, hK 4, hK 5, hK 2]
-              decide)
-      balanceDisjoint := Or.inl (by decide)
-      debit := by
-        rw [splBalance, show SPL_TOKEN_AMOUNT_OFF = UInt64.ofNat 64 from rfl, cs_u64 hM 3 64 1000]
-        decide
-      credit := by
-        rw [splBalance, show SPL_TOKEN_AMOUNT_OFF = UInt64.ofNat 64 from rfl, cs_u64 hM 5 64 1000]
-        decide }
-  have hRoom : StackRoom cs 377 := by
-    refine ⟨?_, ?_⟩
-    · rw [hSp]
-      decide
-    · rw [hSp]
-      exact Nat.le_refl _
-  have hSig : cs.mem (f13A 2 + ABI.accIsSignerOffset) ≠ 0 :=
-    show cs.readU8 (f13A 2 + ABI.accIsSignerOffset) ≠ 0 from (cs_slot hM 2).2.1.symm ▸ (by decide : (1 : UInt8) ≠ 0)
-  obtain ⟨cs', hTail, hKeep, hRes600⟩ := f13_tail_ok cs hXfer hRoom hSig
-    (cs_u64 hM 1 184 500) (cs_u64 hM 0 104 0) (cs_u64 hM 0 88 0)
-  have hOp : cs.readU8 f13Ix = IxOp.depositInsurance := by
-    change cs.mem f13Ix = _
-    rw [← u64_add_0 f13Ix]
-    exact (cs_ix hM 0 (by decide)).trans rfl
-  have hDisp : Percolator.Core.dispatch ACC_MEM_LO cs = .ok () cs' := by
-    rw [Percolator.Verify.TypedChainComposition.dispatch_eq_route (cs_hv hM).parseIxOnly_valid (by decide), hOp]
-    unfold Percolator.Verify.TypedChainComposition.route
-    rw [ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_right (by decide),
-      ite_eq_right (by decide), ite_eq_right (by decide), ite_eq_left (beq_self_eq_true _), split_eq,
-      bind_eq (depPrefix_f13 hM)]
-    exact hTail
-  have hFronted : cs'.readU64 (dataPtr (f13A 1) + MktOff.insFronted) =
-      cs.readU64 (dataPtr (f13A 1) + MktOff.insFronted) :=
-    hKeep.readU64_disjoint ⟨by decide, by decide⟩ (f13_av _ _ (by decide))
-  have hStatus : cs'.mem (dataPtr (f13A 1) + MktOff.status) = cs.mem (dataPtr (f13A 1) + MktOff.status) :=
-    hKeep.readU8_disjoint ⟨by decide, by decide⟩ (f13_av _ _ (by decide))
-  have hDeb : cpiCalleeHasIllegalDebit depMem f13Inv cs' = false := by
+  · refine (exec.mem.trans_union ((WireAuto.CpiBufAuto.memStackOr_writeU64 _ (by decide)).trans_union
+      ((WireAuto.CpiBufAuto.memStackOr_writeU64 _ (by decide)).trans_union
+      (WireAuto.CpiBufAuto.memStackOr_writeU64 _ (by decide))))).weaken fun x h => ?_
+    rcases h with (h | h) | h | h | h
+    all_goals exact ⟨_, by decide, h⟩
+theorem f13_meta1_resolves_market : cpiMetaInfo depMem f13Inv 1 = some f13MktInfo := by decide
+theorem f13_dummy_never_resolved : cpiMetaInfo depMem f13Inv 1 ≠ some dummyInfo :=
+  fun h => absurd (f13_meta1_resolves_market.symm.trans h) (by decide)
+private theorem f13_handler_eq :
+    ∃ u, faithfulCoreCpiHandler depMem f13Inv = (0, commitCpiCalleeWritable depMem f13Inv u) ∧
+    u.readU64 (dataPtr (f13A 1) + MktOff.insurance) = 600 ∧
+    u.readU64 (dataPtr (f13A 1) + MktOff.insFronted) = f13Cs.readU64 (dataPtr (f13A 1) + MktOff.insFronted) ∧
+    u.mem (dataPtr (f13A 1) + MktOff.status) = f13Cs.mem (dataPtr (f13A 1) + MktOff.status) := by
+  obtain ⟨u, hRun, h600, hKeep⟩ := f13_run
+  have hDisp : Percolator.Core.dispatch ACC_MEM_LO f13Cs = .ok () u := by
+    rw [Percolator.Verify.TypedChainComposition.dispatch_eq_route f13_hv.parseIxOnly_valid (by decide),
+      show f13Cs.readU8 f13Ix = IxOp.depositInsurance by decide]
+    exact hRun
+  have hL : ∀ k : Fin 7, (STACK_MEM_HI.toNat ≤ (f13Lam k.1).toNat ∧ (f13Lam k.1).toNat + (8 : Ptr).toNat < 2 ^ 64) ∧
+      f13Off (f13Lam k.1) 8 = true ∧ f13Cs.readU64 (f13Lam k.1) = 1_000_000 := by decide
+  have hLam (k : Fin 7) := (f13_keep hKeep (hL k).1 (hL k).2.1).trans (hL k).2.2
+  have hDeb : cpiCalleeHasIllegalDebit depMem f13Inv u = false := by
     unfold cpiCalleeHasIllegalDebit
     rw [f13_res_ok]
     dsimp only
-    rw [show cpiCalleeAccSpecsOf depMem f13Inv f13Res = f13Specs by
-      rw [← f13_specs_eq]
-      simp [cpiCalleeAccSpecs, f13_res_ok]]
-    have hV : ∀ k : Fin 7, SpanValid (f13A k.1 + ABI.accLamportsOffset) 8 := by
-      unfold SpanValid f13A
-      decide
-    have hLamEq (k : Fin 7) : cs'.readU64 (f13A k.1 + ABI.accLamportsOffset) = 1_000_000 :=
-      (hKeep.readU64_disjoint (hV k) (f13_av _ _ (by
-          revert k
-          unfold f13A
-          decide))).trans ((cs_slot hM k.1 k.isLt).2.2.2.2.2.1.trans (f13_get k.1 k.isLt).2.2.2.2)
-    rw [show (f13Res.zip f13Specs).zipIdx =
+    rw [show cpiCalleeAccSpecsOf depMem f13Inv f13Res = f13Specs by decide,
+      show (f13Res.zip f13Specs).zipIdx =
         (List.finRange 7).map fun k : Fin 7 => ((f13Res[k.1], f13Specs[k.1]), k.1) from rfl, List.any_eq_false]
     simp only [List.mem_map, List.mem_finRange, true_and, forall_exists_index]
     rintro _ k rfl
-    rw [hLamEq k]
+    rw [hLam k]
     revert k
     decide
-  exact ⟨cs, cs', hM, hDisp, hRes600, hFronted, hStatus, hDeb⟩
-theorem f13_meta1_resolves_market : cpiMetaInfo depMem f13Inv 1 = some f13MktInfo := by decide
-theorem f13_dummy_never_resolved : cpiMetaInfo depMem f13Inv 1 ≠ some dummyInfo := by
-  rw [f13_meta1_resolves_market]
-  decide
-private theorem f13_handler_eq :
-    ∃ cs cs', marshalCpiCalleeState pkPerc depMem f13Inv = some cs ∧
-      faithfulCoreCpiHandler depMem f13Inv = (0, commitCpiCalleeWritable depMem f13Inv cs') ∧
-      cs'.readU64 (dataPtr (f13A 1) + MktOff.insurance) = 600 ∧
-      cs'.readU64 (dataPtr (f13A 1) + MktOff.insFronted) = cs.readU64 (dataPtr (f13A 1) + MktOff.insFronted) ∧
-      cs'.mem (dataPtr (f13A 1) + MktOff.status) = cs.mem (dataPtr (f13A 1) + MktOff.status) := by
-  obtain ⟨cs, cs', hM, hD, h600, hF, hS, hDeb⟩ := f13_callee_run
-  have hProg := (isProgInvBool_eq_true_iff pkPerc depMem f13Inv).mp (by decide)
-  exact ⟨cs, cs', hM, calleeLinkedCpiHandler_callee_succeeds pkPerc _ defaultCpiHandler depMem f13Inv cs cs' hProg
-    (by decide) hM ((calleeEntryOfProgram_ok0_iff Percolator.Core.dispatch cs cs').mpr hD) hDeb, h600, hF, hS⟩
+  exact ⟨u, calleeLinkedCpiHandler_callee_succeeds pkPerc _ defaultCpiHandler depMem f13Inv f13Cs u
+    ((isProgInvBool_eq_true_iff pkPerc depMem f13Inv).mp (by decide)) (by decide) f13_marshal
+    ((calleeEntryOfProgram_ok0_iff Percolator.Core.dispatch f13Cs u).mpr hDisp) hDeb, h600,
+    f13_keep hKeep ⟨by decide, by decide⟩ (by decide),
+    hKeep.readU8_disjoint ⟨by decide, by decide⟩ (f13_av (by decide))⟩
 theorem f13_faithful_core_ok : (faithfulCoreCpiHandler depMem f13Inv).1 = 0 := by
-  obtain ⟨_, _, _, hOk, -⟩ := f13_handler_eq
+  obtain ⟨_, hOk, -⟩ := f13_handler_eq
   rw [hOk]
 theorem f13_faithful_core_deposit_post :
     DepositPost depMem (faithfulCoreCpiHandler depMem f13Inv).2 f13Inv f13MktInfo := by
-  obtain ⟨cs, cs', hM, hOk, h600, hF, hS⟩ := f13_handler_eq
+  obtain ⟨cs', hOk, h600, hF, hS⟩ := f13_handler_eq
   rw [hOk]
-  have hNd : ((cpiCalleeAccSpecs depMem f13Inv)[1]'(by decide)).isDup = false := by decide
-  have hMktOff (off k : Nat) (ho : off + 8 ≤ 512) (hk : k < 8) :
-      (f13MktInfo.dataPtr + UInt64.ofNat (off + k)).toNat = f13MktInfo.dataPtr.toNat + off + k := by
-    have hB : f13MktInfo.dataPtr.toNat < 2 ^ 40 := by decide
-    rw [u64_add_ofNat_toNat_noWrap (by omega)]
-    omega
-  have hSelf (off : Nat) (hoff : off + 8 ≤ 512) (k : Nat) (hk : k < 8) :
-      ¬ inSpan f13MktInfo.lamportsPtr 8 (f13MktInfo.dataPtr + UInt64.ofNat (off + k)) := by
-    unfold inSpan
-    rw [hMktOff off k hoff hk]
-    have hB : f13MktInfo.dataPtr.toNat = f13MktInfo.lamportsPtr.toNat + 0x40 := by decide
-    have h8 : (8 : UInt64).toNat = 8 := rfl
-    omega
-  have hLaterB (k : Fin 7) (hk : 1 < k.1) : f13MktInfo.dataPtr.toNat + 512 ≤ f13Res[k.1].lamportsPtr.toNat ∧
-      f13MktInfo.dataPtr.toNat + 512 ≤ f13Res[k.1].dataPtr.toNat := by
-    revert k hk
-    decide
-  have hLaterU (off : Nat) (hoff : off + 8 ≤ 512) (j : Nat) (hj : j < f13Res.length) (hgt : 1 < j)
-      (_ : ((cpiCalleeAccSpecs depMem f13Inv)[j]'(f13_specs_eq ▸ hj)).isDup = false)
-      (_ : cpiMetaAllowsWrite depMem f13Inv (f13Res[j]'hj) = true) (k : Nat) (hk : k < 8) :
-      ¬ inSpan (f13Res[j]'hj).lamportsPtr 8 (f13MktInfo.dataPtr + UInt64.ofNat (off + k)) ∧
-      (memEq32 depMem (f13Res[j]'hj).ownerPtr f13Inv.progKeyPtr = true →
-        ¬ inSpanNat (f13Res[j]'hj).dataPtr (f13Res[j]'hj).dataLen.toNat
-          (f13MktInfo.dataPtr + UInt64.ofNat (off + k))) := by
-    have hb := hLaterB ⟨j, hj⟩ hgt
-    have hm := hMktOff off k hoff hk
-    refine ⟨?_, fun _ => ?_⟩
-    · unfold inSpan
-      dsimp only at hb
-      omega
-    · unfold inSpanNat
-      dsimp only at hb
-      omega
-  have h184 : (dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs depMem f13Inv) 1)).toNat + 184 + 8 ≤ 2 ^ 64 :=
-    f13_specs_eq ▸ (by decide : (dataPtr (f13A 1)).toNat + 184 + 8 ≤ 2 ^ 64)
-  have h360 : (dataPtr (accPtr ACC_MEM_LO (cpiCalleeAccSpecs depMem f13Inv) 1)).toNat + 360 + 8 ≤ 2 ^ 64 :=
-    f13_specs_eq ▸ (by decide : (dataPtr (f13A 1)).toNat + 360 + 8 ≤ 2 ^ 64)
-  have cIns := commitCpiCalleeWritable_data_u64 depMem f13Inv cs' f13_res_ok (i := 1) (by decide) 184 hNd (by decide)
-    (by decide) (by decide) h184 (by decide) (hSelf 184 (by decide)) (hLaterU 184 (by decide))
-  have cFr := commitCpiCalleeWritable_data_u64 depMem f13Inv cs' f13_res_ok (i := 1) (by decide) 360 hNd (by decide)
-    (by decide) (by decide) h360 (by decide) (hSelf 360 (by decide)) (hLaterU 360 (by decide))
-  have mFr := marshalCpiCalleeState_data_u64 hM f13_res_ok (k := 1) (by decide) hNd (off := 360) (by decide) (by decide)
-  have cSt := commitCpiCalleeWritable_data_byte depMem f13Inv cs' f13_res_ok (i := 1) (by decide) 4 hNd
-    (by decide) (by decide) (by decide) (by decide) (hSelf 4 (by decide) 0 (by decide))
-    (fun j hj hgt hnd hw => hLaterU 4 (by decide) j hj hgt hnd hw 0 (by decide))
-  have mSt := marshalCpiCalleeState_data_byte hM f13_res_ok (k := 1) (by decide) hNd (off := 4) (by decide)
-  rw [show f13Res[1] = f13MktInfo from rfl] at cIns cFr mFr cSt mSt
-  dsimp only [DepositPost]
-  simp only [f13A, show MktOff.insurance = UInt64.ofNat 184 from rfl,
-    show MktOff.insFronted = UInt64.ofNat 360 from rfl, show MktOff.status = UInt64.ofNat 4 from rfl]
-    at h600 hF hS cIns cFr mFr cSt mSt ⊢
-  rw [f13_specs_eq] at cIns cFr mFr cSt mSt
-  have h600' : cs'.readU64 (dataPtr (accPtr ACC_MEM_LO f13Specs 1) + UInt64.ofNat 184) =
-      memReadU64 depMem (f13MktInfo.dataPtr + UInt64.ofNat 184) + memReadU64 depMem (f13Inv.dataPtr + 1) := by
-    rw [h600]
-    decide
-  exact ⟨by decide, cIns.trans h600', by rw [cFr, hF, mFr], by rw [cSt, hS, mSt]⟩
+  have cIns := commitCpiCalleeWritable_data_u64 depMem f13Inv cs' f13_res_ok (i := 1) (by decide) 184 (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  have cFr := commitCpiCalleeWritable_data_u64 depMem f13Inv cs' f13_res_ok (i := 1) (by decide) 360 (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  have cSt := commitCpiCalleeWritable_data_byte depMem f13Inv cs' f13_res_ok (i := 1) (by decide) 4 (by decide)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+  exact ⟨by decide, cIns.trans (h600.trans (by decide)), cFr.trans (hF.trans (by decide)),
+    cSt.trans (hS.trans (by decide))⟩
 theorem f13_faithful_core_satisfies_deposit_at :
     CoreInsDepositAt pkPerc faithfulCoreCpiHandler depMem f13Inv := by
   intro prop mi hCall _ _ _ hMi _
-  rw [f13_meta1_resolves_market, Option.some.injEq] at hMi
-  subst hMi
-  have hp : prop = (faithfulCoreCpiHandler depMem f13Inv).2 := by rw [hCall]
-  subst hp
-  exact f13_faithful_core_deposit_post
+  obtain rfl := Option.some.inj (f13_meta1_resolves_market.symm.trans hMi)
+  exact (show prop = (faithfulCoreCpiHandler depMem f13Inv).2 by rw [hCall]) ▸ f13_faithful_core_deposit_post
 end Percolator.Verify.TypedInsCpiNonVacuity

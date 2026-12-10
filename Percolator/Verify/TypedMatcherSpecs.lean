@@ -2,18 +2,13 @@ import Percolator.Verify.TypedKernelSpecs
 import Percolator.Matcher
 import LeanSVM.Verify.UInt64ArithAuto
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
-
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec
 open Percolator Percolator.Matcher LeanSVM.Math
-
 namespace Percolator.Verify.TypedMatcherSpecs
-
 def legBuying (mode side : UInt8) : Bool := (mode != 1 && side != 0) || (mode == 1 && side == 0)
-
 private theorem offerIsBuying_leg (mode side : UInt8) : offerIsBuying mode side = legBuying mode side := by
   unfold offerIsBuying legBuying
   cases h1 : (mode == 1) <;> cases h0 : (side == 0) <;> simp_all [bne]
-
 def QuoteLeg (s0 s' : SvmState) (d ix j : UInt64) : Prop :=
   let o := (ix + 32) + j * 48
   let mode := s0.readU8 o
@@ -30,7 +25,6 @@ def QuoteLeg (s0 s' : SvmState) (d ix j : UInt64) : Prop :=
       exec.toNat - mark.toNat ≤ mark.toNat * maxMove.toNat / 10000) ∨
    (legBuying mode side = false ∧ exec.toNat ≤ mark.toNat ∧
       mark.toNat - exec.toNat ≤ mark.toNat * maxMove.toNat / 10000))
-
 theorem matcher_config_requires_authority
     (input : Ptr) (s s' : SvmState) (ctx authority : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
     (hParse : Input.parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, authority, ix, progId) s)
@@ -55,7 +49,6 @@ theorem matcher_config_requires_authority
     (by svm_frame_close : _ = _).trans hreq_5, by svm_frame_close,
     (by svm_frame_close : _ = _).trans hreq_3, by svm_frame_close, by svm_frame_close, ?_, frame⟩
   exact hs₄ ▸ SvmState.readU64_writeU64_same ..
-
 private theorem copyAllowedFrame {dst src i count : UInt64} {s t : SvmState}
     (fits : dst.toNat + count.toNat * 8 ≤ 2^64) (run : copyAllowedMarketsLoop dst src i count s = .ok () t) :
     memEqOutside t.mem s.mem (inSpanNat dst (count.toNat * 8)) := by
@@ -68,7 +61,6 @@ private theorem copyAllowedFrame {dst src i count : UInt64} {s t : SvmState}
   case case2 i hi =>
     rw [dite_eq_right hi] at run
     exact ((pure_ok_iff ..).mp run).2 ▸ fun _ _ => rfl
-
 theorem matcher_init_pins_authorities
     (input : Ptr) (s s' : SvmState) (ctx authority : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
     (hParse : Input.parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, authority, ix, progId) s)
@@ -98,8 +90,6 @@ theorem matcher_init_pins_authorities
   have start : (ctx.dataPtr + PropOff.allowedMarkets).toNat = ctx.dataPtr.toNat + 208 :=
     u64_add_toNat_noWrap (show _ + 208 < _ by omega)
   have tail := copyAllowedFrame (by omega) hOk
-  have disj : ctx.dataPtr.toNat + 272 ≤ authority.keyPtr.toNat ∨
-      authority.keyPtr.toNat + 32 ≤ ctx.dataPtr.toNat := hKeyDisj
   have owner : ctx.ownerPtr.toNat = ctx.toNat + 40 := u64_add_toNat_noWrap (show ctx.toNat + 40 < _ by omega)
   refine ⟨hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq, hreq_7.1.1, count,
     hreq_8.1, hreq_8.2, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -109,27 +99,20 @@ theorem matcher_init_pins_authorities
     | exact (by svm_frame_close : readPubkey s' _ = readPubkey s₃ authority.keyPtr).trans (by svm_frame_close)
     | intro x hx
       svm_frame_close
-
 end Percolator.Verify.TypedMatcherSpecs
-
 namespace Percolator.Verify.TypedCompanionStrengthened
 open TypedMatcherSpecs
-
 def matcherNotional (n : Notional) : Nat := n.hi.toNat * 2 ^ 64 + n.lo.toNat
-
 private theorem notionalHighStep (n : Notional) (qty mark : UInt64) (hp : mark ≤ MAX_PRICE) :
     (n.addProduct qty mark).hi.toNat ≤ n.hi.toNat + 1_000_000_000_001 := by
   have hm : mark.toNat ≤ 1_000_000_000_000 := UInt64.le_iff_toNat_le.mp hp
   have prod := Nat.mul_le_mul (Nat.le_of_lt qty.toNat_lt) hm
   have wide : (Core.Kernels.mulHi64 qty mark).toNat ≤ 1_000_000_000_000 := by
-    rw [Core.Kernels.Specs.mulHi64_spec]
-    exact (Nat.div_le_iff_le_mul (by decide)).2 (by omega)
-  have carry : (if n.lo + qty * mark < n.lo then (1 : UInt64) else 0).toNat ≤ 1 := by
-    split <;> decide
+    simpa [Core.Kernels.Specs.mulHi64_spec] using (Nat.div_le_iff_le_mul (by decide)).2 (by omega)
+  have carry : (if n.lo + qty * mark < n.lo then (1 : UInt64) else 0).toNat ≤ 1 := by split <;> decide
   change (n.hi + Core.Kernels.mulHi64 qty mark + (if n.lo + qty * mark < n.lo then 1 else 0)).toNat ≤ _
   rw [UInt64.toNat_add, UInt64.toNat_add]
   omega
-
 private theorem scanHigh {ix i k maxFill : UInt64} {b a outB outA : Notional} {s t : SvmState}
     (h : scanBatchNotionals ix i k maxFill b a s = .ok (outB, outA) t) : t = s ∧
     outB.hi.toNat ≤ b.hi.toNat + (k.toNat - i.toNat) * 1_000_000_000_001 ∧
@@ -149,7 +132,6 @@ private theorem scanHigh {ix i k maxFill : UInt64} {b a outB outA : Notional} {s
     rw [scanBatchNotionals, dite_eq_right hi] at h
     obtain ⟨⟨⟩, rfl⟩ := (pure_ok_iff ..).mp h
     exact ⟨rfl, by omega⟩
-
 theorem scanFits {ix k maxFill : UInt64} {outB outA : Notional} {s : SvmState} (hk : k.toNat ≤ 8)
     (h : scanBatchNotionals ix 0 k maxFill ⟨0, 0⟩ ⟨0, 0⟩ s = .ok (outB, outA) s) :
     matcherNotional outB * 5000 < 2 ^ 128 ∧ matcherNotional outA * 5000 < 2 ^ 128 := by
@@ -159,25 +141,19 @@ theorem scanFits {ix k maxFill : UInt64} {outB outA : Notional} {s : SvmState} (
   unfold matcherNotional
   change _ ≤ 0 + (k.toNat - 0) * _ ∧ _ ≤ 0 + (k.toNat - 0) * _ at hs
   omega
-
 private instance (ix i k maxFill : UInt64) (a b : Notional) :
     SvmPeel.PureOp (scanBatchNotionals ix i k maxFill a b) := ⟨fun _ ⟨_, _⟩ _ run => (scanHigh run).1⟩
-
 private theorem minGt (a b : UInt64) : (if a > b then b else a).toNat = min a.toNat b.toNat := by
   split <;> svm_u64_arith
-
 private theorem subOrOne (m d : UInt64) : (if m > d then m - d else 1).toNat = max 1 (m.toNat - d.toNat) := by
   split <;> svm_u64_arith
-
 def matcherLegSpread (mode side : UInt8) (buy sell : UInt64) : UInt64 := if offerIsBuying mode side then buy else sell
-
 /-- The exact price written by an accepted leg, with unsigned flooring as in the program. -/
 def matcherLegPrice (mode side : UInt8) (requested mark maxMove maxFill impact buy sell : UInt64) : Nat :=
   let qty := (cappedFill requested maxFill).toNat
   let rawBps := (matcherLegSpread mode side buy sell).toNat + qty * impact.toNat / POS_SCALE.toNat
   let delta := mark.toNat * min rawBps maxMove.toNat / BPS_DEN.toNat
   if offerIsBuying mode side then mark.toNat + delta else max 1 (mark.toNat - delta)
-
 def ExactLeg (s t : SvmState) (d ix j nAllowed maxFill buy sell : UInt64) : Prop :=
   let o := ix + 32 + j * 48
   let mid := s.readU64 (o + 8)
@@ -189,7 +165,6 @@ def ExactLeg (s t : SvmState) (d ix j nAllowed maxFill buy sell : UInt64) : Prop
   (∃ a, a < nAllowed ∧ mid = s.readU64 (d + (PropOff.allowedMarkets + a * 8))) ∧
   (t.readU64 (d + (PropOff.quotesBase + j * 16))).toNat =
     matcherLegPrice (s.readU8 (o + 0)) (s.readU8 (o + 1)) qty mark move maxFill impact buy sell
-
 /-- The allowlist loop is read-only, and it succeeds on any state agreeing on the allowlist. -/
 private theorem allowedLoop {d mid i count : UInt64} {s t u : SvmState}
     (hw : ∀ j, j < count → s.readU64 (d + (PropOff.allowedMarkets + j * 8)) =
@@ -208,10 +183,8 @@ private theorem allowedLoop {d mid i count : UInt64} {s t u : SvmState}
   | case2 i hi =>
     rw [checkMarketAllowedLoop, dite_eq_right hi] at h
     svm_peel_loop h
-
 private instance (d mid i count : UInt64) : SvmPeel.PureOp (checkMarketAllowedLoop d mid i count) :=
   ⟨fun s ⟨⟩ _ h => (allowedLoop (u := s) (fun _ _ => rfl) h).1⟩
-
 theorem exactQuoteLoop {d ix buy sell maxFill count i k : UInt64} {origin s t : SvmState}
     (hd : d.toNat + 272 ≤ 2 ^ 64) (ha : STACK_MEM_HI.toNat ≤ d.toNat) (hk : k.toNat ≤ 8) (hc : count.toNat ≤ 8)
     (hl : 16 * (k.toNat - i.toNat) ≤ s.stackSp.toNat) (hh : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -288,12 +261,9 @@ theorem exactQuoteLoop {d ix buy sell maxFill count i k : UInt64} {origin s t : 
     rw [quoteBatchOffersLoop, dite_eq_right hi] at h
     obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp h
     refine ⟨fun _ _ => rfl, fun j hij hjk => absurd (UInt64.lt_of_le_of_lt hij hjk) hi⟩
-
 end Percolator.Verify.TypedCompanionStrengthened
-
 namespace Percolator.Verify.TypedMatcherSpecs
 open TypedCompanionStrengthened
-
 theorem matcher_match_return_header_and_bounds
     (input : Ptr) (s s' : SvmState) (n : UInt64) (ctx : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
     (hParse : Input.parseIxOnly input s = .ok (n, ctx, ix, progId) s)
@@ -371,5 +341,4 @@ theorem matcher_match_return_header_and_bounds
       svm_frame_close
     | intro x hx ho
       svm_frame_close
-
 end Percolator.Verify.TypedMatcherSpecs
