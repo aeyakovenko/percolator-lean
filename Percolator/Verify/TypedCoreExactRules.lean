@@ -826,22 +826,20 @@ private theorem cb_mode0 {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (h
     (h : mode0Phase m p slotIdx side rawClose curSlot s = .ok () s') :
     LiqTailPost side rawClose (Market.read s m) (Market.read s' m) := by
   unfold mode0Phase at h
-  peel h with status afterRead readStatus
-  obtain ⟨rfl, stateEq⟩ := (Market.get_status_ok_iff ..).mp readStatus
-  subst afterRead
-  by_cases hw : (Market.read s m).status = STATUS_WINDDOWN
-  · simp only [hw, beq_self_eq_true, ↓reduceIte] at h
-    obtain ⟨u, sB, hClose, h⟩ := KernelSpecs.do_if_val_jp_ok h
-    obtain ⟨hWd, hk⟩ := cb_close pf.vm (hSp.mono (by omega)) hw hClose
-    obtain ⟨a, hM⟩ := cb_dfTail pf hi (StackStep.room_after (need := 40) (hSp.mono (by omega)) hk) h
-    rw [hM]
-    exact Or.inl hWd
-  · simp only [beq_iff_eq, hw, ↓reduceIte] at h
-    peel h with _ sB hkc
-    obtain ⟨hA, stB⟩ := cb_act pf.vm side rawClose (hSp.mono (by omega)) hkc
-    obtain ⟨a, hM⟩ := cb_dfTail pf hi (StackStep.room_after (need := 40) (hSp.mono (by omega)) stB) h
-    rw [hM]
-    exact hA.imp id fun h => ⟨hw, h⟩
+  replace h := HandlerStepAuto.step_get (Market.get_status_ok_iff _) h
+  split at h
+  · rename_i winddown
+    obtain ⟨_, mid, close, tail⟩ := KernelSpecs.do_if_val_jp_ok h
+    have ⟨post, stack⟩ := cb_close pf.vm (hSp.mono (by decide)) (beq_iff_eq.mp winddown) close
+    obtain ⟨_, eq⟩ := cb_dfTail pf hi (stack.room_after (hSp.mono (by decide))) tail
+    rw [eq]
+    exact Or.inl post
+  · rename_i active
+    peel h with _ mid run
+    have ⟨post, stack⟩ := cb_act pf.vm side rawClose (hSp.mono (by decide)) run
+    obtain ⟨_, eq⟩ := cb_dfTail pf hi (stack.room_after (hSp.mono (by decide))) h
+    rw [eq]
+    exact post.imp id fun side => ⟨fun e => active (beq_iff_eq.mpr e), side⟩
 include hSp hPF
 /-- **Issue #46 (compiled `handleLiquidate`, mode 0): the ADL floor is never violated on a live market.**
 For a successful compiled `handleLiquidate` with `mode = 0`, let `M` be the market at the tail entry `sFee`
@@ -1072,9 +1070,8 @@ private theorem cc_tradeUnpack {input : Ptr} {β : Type} {f : _ → SolanaM β} 
   refine SvmPeel.bind_pureM_ok (hm := ⟨?_⟩) h
   unfold Percolator.Core.TradeAndLiqOps.TradePrefixAccs.unpack
   refine PureM.bind (PureM.parse6 input) fun ⟨_, _, _, _, _, _, _, _⟩ => ?_
-  exact PureM.bind (PureM.requireNonDup _ _) fun _ => PureM.bind (PureM.requireNonDup _ _) fun _ =>
-    PureM.bind (PureM.requireNonDup _ _) fun _ => PureM.bind (PureM.requireNonDup _ _) fun _ =>
-    PureM.bind (PureM.requireNonDup _ _) fun _ => PureM.bind (PureM.resolveDup _ _ _ _) fun _ => PureM.pure _
+  iterate 5 refine PureM.bind (PureM.requireNonDup _ _) fun _ => ?_
+  exact PureM.bind (PureM.resolveDup _ _ _ _) fun _ => PureM.pure _
 /-- **F-12 (Op 11, argument wiring only — no band, no fee bound).** A successful compiled `handleTrade` reads
 `mode`, `qty`
 and `execPrice` from the instruction bytes (`execPrice = 0` when the instruction is shorter than 18 bytes,

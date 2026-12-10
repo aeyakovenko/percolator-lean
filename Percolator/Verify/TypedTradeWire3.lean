@@ -1214,8 +1214,7 @@ private theorem tradePrefix_replay {c metas signers ix pid handler result post}
     TradePrefixAccs.unpack ACC_MEM_LO (serializeTx c metas signers ix pid) =
       .ok result (serializeTx c metas signers ix pid) ∧ post = serializeTxWithCpi c metas signers ix pid handler := by
   have valid := bounds.valid_input pid
-  have withHandler := validSerializedInput_of_mem_eq (s1 := serializeTx c metas signers ix pid)
-    (s2 := serializeTxWithCpi c metas signers ix pid handler) rfl valid
+  have withHandler := serializeTxWithCpi_valid_input_of_bounds c metas signers ix pid handler bounds
   unfold TradePrefixAccs.unpack at run ⊢
   obtain ⟨⟨a, b, c, d, e, f, sl, id⟩, _, parse, tail⟩ := (bind_ok_iff ..).mp run
   obtain ⟨rfl, len, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := withHandler.parse6_ok parse

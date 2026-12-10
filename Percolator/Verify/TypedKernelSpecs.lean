@@ -117,14 +117,12 @@ macro "adD " L:ident : tactic => `(tactic| adX $L vd wD rd)
 macro "sbD " L:ident : tactic => `(tactic| sbX $L vd wD rd)
 macro "getM " L:ident : tactic => `(tactic| getX $L rm)
 macro "setM " L:ident : tactic => `(tactic| setX $L vm wM rm)
-macro "adM " L:ident : tactic => `(tactic| adX $L vm wM rm)
 macro "sbM " L:ident : tactic => `(tactic| sbX $L vm wM rm)
 macro "setH " L:ident : tactic => `(tactic| setX $L vp wH rh)
 macro "adH " L:ident : tactic => `(tactic| adX $L vp wH rh)
 macro "sbH " L:ident : tactic => `(tactic| sbX $L vp wH rh)
 macro "getL " L:ident : tactic => `(tactic| getX $L rl)
 macro "setL " L:ident : tactic => `(tactic| setX $L vl wL rl)
-macro "adL " L:ident : tactic => `(tactic| adX $L vl wL rl)
 macro "gtL " L:ident : tactic => `(tactic| getL $L)
 macro "gtM " L:ident : tactic => `(tactic| getM $L)
 
@@ -228,13 +226,6 @@ theorem c_hdr : PortfolioHeader.size.toNat = 144 := rfl
 theorem c_dex : Dex.size.toNat = 136 := rfl
 theorem c_mkt : Market.size.toNat = 464 := rfl
 theorem c_pfl : PflOff.size.toNat = 976 := rfl
-macro "consts" : tactic => `(tactic| (
-  have := c_max
-  have := c_leg
-  have := c_hdr
-  have := c_dex
-  have := c_mkt
-  have := c_pfl))
 structure PFrame (d m p : Ptr) : Prop where
   vd : SpanValid d Dex.size
   vm : SpanValid m Market.size
@@ -387,14 +378,12 @@ theorem mulDiv64Sat_spec {a b d q : UInt64} {s s' : SvmState} (hd : 0 < d.toNat)
     (h : mulDiv64Sat a b d s = .ok q s') :
     q.toNat = min (2 ^ 64 - 1) (a.toNat * b.toNat / d.toNat) ∧ StepOK s s' 8 := by
   unfold mulDiv64Sat at h
-  svm_symexec +split h
-  · subst hret hpost
-    have := mulHi_ge hd hc
+  svm_peel_branches h using hSp
+  all_goals
     have : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
-    exact ⟨by omega, StepOK.refl _ _⟩
-  · have := mulHi_lt (Nat.lt_of_not_le fun x => hc (UInt64.le_iff_toNat_le.mpr x))
-    rw [hret]
-    exact ⟨by omega, hstack, hframe.to_memStackOr hSp.2, hframe.slotEq⟩
+    try have := mulHi_ge hd hbranch
+    try have := mulHi_lt (UInt64.not_le.mp hbranch)
+    exact ⟨by u64_arith, hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
 theorem ceilNat_eq (N d : Nat) (hd : 0 < d) : (N + d - 1) / d = if N % d = 0 then N / d else N / d + 1 :=
   if h : N % d = 0 then by simpa [MathSpecs.ceilDiv, h] using ceilDiv_eq_floor_of_dvd hd h
   else by simpa [MathSpecs.ceilDiv, h] using ceilDiv_eq_floor_add_one_of_mod_pos hd h
@@ -450,26 +439,23 @@ theorem computeMarginReq_spec {eff mark bps r : UInt64} {s s' : SvmState} (hSp :
     (h : computeMarginReq eff mark bps s = .ok r s') :
     r.toNat = marginReqNat eff.toNat mark.toNat bps.toNat ∧ StepOK s s' 16 := by
   unfold computeMarginReq at h
-  svm_symexec +split h
-  · subst hret hpost hc
-    exact ⟨by simp [marginReqNat], StepOK.refl _ _⟩
-  · subst hret
-    have : eff.toNat ≠ 0 := fun h0 => hc (UInt64.toNat_inj.mp h0)
-    exact ⟨by simp only [marginReqNat, this, ↓reduceIte, hmulDiv_2_1, hmulDiv_2, c_pos_scale, c_bps_den],
-      hstack, hframe.to_memStackOr hSp.2, hframe.slotEq⟩
+  svm_peel_branches h using hSp
+  all_goals
+    simp only [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_zero] at hbranch
+    exact ⟨by simpa only [marginReqNat, hbranch, ↓reduceIte, c_pos_scale, c_bps_den, UInt64.toNat_zero] using hretNat,
+      hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
 def marginFloorNat (eff mark bps floor : Nat) : Nat :=
   if eff = 0 then 0 else max floor (marginReqNat eff mark bps)
 theorem computeMarginWithFloor_spec {eff mark bps floor r : UInt64} {s s' : SvmState} (hSp : StackRoom s 16)
     (h : computeMarginWithFloor eff mark bps floor s = .ok r s') :
     r.toNat = marginFloorNat eff.toNat mark.toNat bps.toNat floor.toNat ∧ StepOK s s' 16 := by
-  unfold computeMarginWithFloor at h
-  svm_symexec +split h using [computeMarginReq_spec]
-  · subst hret hpost hc
-    exact ⟨by simp [marginFloorNat], StepOK.refl _ _⟩
-  · subst hret
-    have : eff.toNat ≠ 0 := fun h0 => hc (UInt64.toNat_inj.mp h0)
-    rw [ite_lt_max, hcomputeMarginReq_1, marginFloorNat, ite_eq_right this, Nat.max_comm]
-    exact ⟨rfl, hcomputeMarginReq_2⟩
+  unfold computeMarginWithFloor computeMarginReq at h
+  svm_peel_branches h using hSp
+  all_goals
+    simp only [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_zero] at hbranch
+    try rw [ite_lt_max, Nat.max_comm, hnat] at hretNat
+    exact ⟨by simpa only [marginFloorNat, marginReqNat, hbranch, ↓reduceIte, c_pos_scale, c_bps_den,
+      UInt64.toNat_zero] using hretNat, hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
 def adlDustNat (eff oi raw : Nat) : Nat :=
   if raw = 0 ∨ raw ≤ oi ∨ eff = 0 then 0 else (eff - 1) / 2_000_000 + 1
 def marginAdlFloorNat (eff oi raw mark bps floor : Nat) : Nat :=
@@ -487,40 +473,33 @@ theorem adlDustMargin_toNat (eff oi raw : UInt64) :
 theorem computeMarginWithAdlFloor_spec {eff oi raw mark bps floor r : UInt64} {s s' : SvmState}
     (hSp : StackRoom s 16) (h : computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r s') :
     r.toNat = marginAdlFloorNat eff.toNat oi.toNat raw.toNat mark.toNat bps.toNat floor.toNat ∧ StepOK s s' 16 := by
-  unfold computeMarginWithAdlFloor at h
-  svm_symexec +split h using [computeMarginReq_spec]
-  · subst hret hpost hc
-    exact ⟨by simp [marginAdlFloorNat], StepOK.refl _ _⟩
-  · subst hret
-    have : eff.toNat ≠ 0 := fun h0 => hc (UInt64.toNat_inj.mp h0)
-    rw [ite_lt_max, toNat_add_eq hadd, hcomputeMarginReq_1, adlDustMargin_toNat]
-    exact ⟨by rw [marginAdlFloorNat, ite_eq_right this, Nat.max_comm], hcomputeMarginReq_2⟩
+  unfold computeMarginWithAdlFloor computeMarginReq at h
+  svm_peel_branches h using hSp
+  all_goals
+    simp only [beq_iff_eq, ← UInt64.toNat_inj, UInt64.toNat_zero] at hbranch
+    try rw [ite_lt_max, Nat.max_comm, hnat_1, adlDustMargin_toNat] at hretNat
+    exact ⟨by simpa only [marginAdlFloorNat, marginReqNat, hbranch, ↓reduceIte, c_pos_scale, c_bps_den,
+      UInt64.toNat_zero] using hretNat, hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
 theorem deriveAdlU64_spec {oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
     (h : deriveAdlU64 oi raw s = .ok r s') :
     r.toNat = (if raw = 0 ∨ raw ≤ oi then 1000000000 else 1000000000 * oi.toNat / raw.toNat) ∧
     r.toNat ≤ 1000000000 ∧ StepOK s s' 8 := by
   unfold deriveAdlU64 at h
-  svm_symexec +split h
-  · subst hret hpost
-    exact ⟨by simp [show raw = 0 ∨ raw ≤ oi from hc, c_adl_one], c_adl_one ▸ Nat.le_refl _, StepOK.refl _ _⟩
-  · subst hret
-    have hlt : oi.toNat < raw.toNat := Nat.lt_of_not_le fun x => hc (Or.inr (UInt64.le_iff_toNat_le.mpr x))
-    have : 1000000000 * oi.toNat / raw.toNat ≤ 1000000000 := Nat.div_le_of_le_mul (by omega)
-    rw [c_adl_one] at hmulDiv_2
-    exact ⟨by simp only [show ¬ (raw = 0 ∨ raw ≤ oi) from hc, ↓reduceIte, hmulDiv_2], by omega,
-      (mulDiv64_step hSp hmulDiv).2.2⟩
+  svm_peel_branches h using hSp
+  all_goals
+    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] at hbranch
+    rw [c_adl_one] at hretNat
+    refine ⟨by simpa only [hbranch, ↓reduceIte] using hretNat, ?_, hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
+  · omega
+  · exact hretNat ▸ Nat.div_le_of_le_mul (by u64_arith)
 theorem deriveAdl_frame {oi raw r : UInt64} {s t : SvmState} (lo : 8 ≤ s.stackSp.toNat)
     (hi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (run : deriveAdlU64 oi raw s = .ok r t) :
     SymExec.SymFrame (fun _ => False) s t ∧ StackStep s t 8 ∧ r ≤ ADL_ONE := by
   have room : StackRoom s 8 := ⟨lo, hi⟩
-  have bound := UInt64.le_iff_toNat_le.mpr (c_adl_one ▸ (deriveAdlU64_spec room run).2.1)
+  refine and_assoc.mp ⟨?_, UInt64.le_iff_toNat_le.mpr (c_adl_one ▸ (deriveAdlU64_spec room run).2.1)⟩
   svm_symexec +split run using [deriveAdlU64]
-  all_goals
-    have fr : AccountFrameAuto.StepFrame (fun _ => False) 8 s t := by
-      first | exact .of_eq hpost _ _ | svm_step_compose
-    exact ⟨fr.toSymFrame, fr.stack, bound⟩
-
+  all_goals exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by first | exact .of_eq hpost _ _ | svm_step_compose)
 def propClampNat (q a b rLeg : Nat) : Nat := min (max 1 ((q * a + b - 1) / b)) rLeg
 private theorem prop_ratio_common {z v x k a b cap r : UInt64} {oi raw : UInt64} {s s' : SvmState}
     (hSp : StackRoom s 8) (hv : v.toNat = min x.toNat k.toNat)
@@ -560,14 +539,12 @@ theorem postAdlRawAddU64_spec {qty oiSide rawSide r : UInt64} {s s' : SvmState} 
       else max qty.toNat (qty.toNat * rawSide.toNat / oiSide.toNat)) ∧
     (rawSide ≠ 0 → 0 < oiSide.toNat ∧ oiSide.toNat ≤ rawSide.toNat) ∧ StepOK s s' 8 := by
   unfold postAdlRawAddU64 at h
-  svm_symexec +split h
-  · subst hret hpost
-    exact ⟨by simp [hc], fun hn => absurd hc hn, StepOK.refl _ _⟩
-  · subst hret hpost hc_1
-    exact ⟨by simp [hc], fun _ => ⟨u64_pos_iff.mp hreq, Nat.le_refl _⟩, StepOK.refl _ _⟩
-  · subst hret
-    exact ⟨by simp only [hc, hc_1, ↓reduceIte, ite_lt_max, hmulDiv_2, Nat.max_comm],
-      fun _ => ⟨hmulDiv_1, Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp hreq_1)⟩, (mulDiv64_step hSp hmulDiv).2.2⟩
+  svm_peel_branches h using hSp
+  all_goals
+    simp only [beq_iff_eq] at *
+    try rw [ite_lt_max, Nat.max_comm, hmulDiv_2] at hretNat
+    exact ⟨by simp_all, fun _ => by first | contradiction | exact ⟨by u64_arith, by u64_arith⟩,
+      hframe.stack.mono (by decide), hmem, hframe.slotEq⟩
 theorem postAdlRawAddU64_err_wipedOut {qty oiSide rawSide : UInt64} (s : SvmState)
     (hr : rawSide ≠ 0) (ho : oiSide = 0) : postAdlRawAddU64 qty oiSide rawSide s = .err PErr.adlHaircutActive s := by
   subst ho
@@ -641,8 +618,7 @@ theorem legEffectiveQty_spec {d m p lp : Ptr} (f : Frame d m p lp) {s0 s s' : Sv
 /-! ### 8. Leg-array loops, `freeLegIfEmpty`, `verifyLegFreshAgainstMkt` -/
 theorem lt8_of_not_ge {idx : UInt64} (h : ¬ idx ≥ MAX_LEGS) : idx.toNat < 8 := by
   exact UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)
-theorem ge8_of_ge {idx : UInt64} (h : idx ≥ MAX_LEGS) : 8 ≤ idx.toNat := by
-  exact UInt64.le_iff_toNat_le.mp h
+theorem ge8_of_ge {idx : UInt64} (h : idx ≥ MAX_LEGS) : 8 ≤ idx.toNat := UInt64.le_iff_toNat_le.mp h
 theorem succ_toNat {idx : UInt64} (h : idx.toNat < 8) : (idx + 1).toNat = idx.toNat + 1 := by u64_arith
 private theorem kb_dec {idx : UInt64} (h : ¬ idx ≥ MAX_LEGS) : 8 - (idx + 1).toNat < 8 - idx.toNat := by
   have h8 := lt8_of_not_ge h
@@ -1030,16 +1006,13 @@ theorem realizeWinnerPnl_mf0 {d m p posPnl ret : UInt64} {s s' : SvmState}
     | exact Or.inr (hret.symm.trans hr)
     | exact Or.inl (UInt64.le_iff_toNat_le.mp hc_2.1)
     | simp [hm'] at hc_3
-theorem minU_zero_left (x : UInt64) : minU 0 x = 0 := by
-  unfold minU
-  split <;> u64_arith
+theorem minU_zero_left (x : UInt64) : minU 0 x = 0 := by simp [minU]
 theorem creditMarketFromLoser_bounds {d m p lp : Ptr} (f : Frame d m p lp) (capDeb : UInt64) (s s' : SvmState)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D) (hM : Market.read s m = M)
     (hH : PortfolioHeader.read s p = H) (hL : Leg.read s lp = L) (h : creditMarketFromLoser d m capDeb s = .ok () s') :
     M.realizedPool.toNat + (capDeb.toNat - (minU capDeb M.insFronted).toNat) < 2 ^ 64 ∧
     M.insurance.toNat + (minU capDeb M.insFronted).toNat < 2 ^ 64 :=
-  let ⟨_, hb⟩ := creditMarketFromLoser_core f capDeb s s' hD hM hH hL h
-  hb
+  (creditMarketFromLoser_core f capDeb s s' hD hM hH hL h).2
 private theorem creditLoss_solv (rPool insF totPnl cap : UInt64)
     (hbR : rPool.toNat + (cap.toNat - (minU cap insF).toNat) < 2 ^ 64)
     (hs : totPnl.toNat + insF.toNat ≤ rPool.toNat) :
@@ -1201,23 +1174,17 @@ theorem ceilSat_frame {a b d q : UInt64} {s s' : SvmState}
     (h : mulDiv64CeilSat a b d s = .ok q s') (hSp : StackRoom s 8) :
     SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 8 := by
   svm_symexec +split h using [mulDiv64CeilSat]
-  all_goals first
-    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_eq hpost _ _)
-    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by svm_step_compose)
+  all_goals exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by first | exact .of_eq hpost _ _ | svm_step_compose)
 theorem margin_frame {eff oi raw mark bps floor r : UInt64} {s s' : SvmState}
     (h : computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r s') (hSp : StackRoom s 16) :
     SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 16 := by
   svm_symexec +split h using [computeMarginWithAdlFloor, computeMarginReq]
-  all_goals first
-    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_eq hpost _ _)
-    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by svm_step_compose)
+  all_goals exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by first | exact .of_eq hpost _ _ | svm_step_compose)
 private theorem activeEffQty_rule {isAct : Bool} {rawB oi raw r : UInt64} {s s' : SvmState}
     (h : activeEffQty isAct rawB oi raw s = .ok r s') (hSp : StackRoom s 8) :
     SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 8 := by
   svm_symexec +split h using [activeEffQty, effQtyCeil]
-  all_goals first
-    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_eq hpost _ _)
-    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by svm_step_compose)
+  all_goals exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by first | exact .of_eq hpost _ _ | svm_step_compose)
 theorem syncLegMargins_frame {d m p : Ptr} (pf : PFrame d m p) {slotIdx curSlot : UInt64} (hi : slotIdx.toNat < 8)
     {s s' : SvmState} (h : syncLegMargins m p slotIdx curSlot s = .ok () s') (hSp : StackRoom s 40) :
     SymExec.SymFrame (AccountFrameAuto.WallOf [(p, PflOff.size), (legPtrAt p slotIdx, Leg.size)]) s s' ∧
@@ -1364,8 +1331,7 @@ theorem capStep_spec {s0 s s1 : SvmState} {d m p lp : Ptr} (f : Frame d m p lp) 
   unfold capStep at h
   by_cases hq : capDeb > 0 <;> simp only [hq, ↓reduceIte] at h
   · ctx_peel h
-    obtain ⟨⟨D2, M2, c2, hD2, hM2, -, hsum⟩, hbR, -⟩ := creditMarketFromLoser_core f capDeb _ _ c.rd c.rm c.rh c.rl h
-    subst hD2 hM2
+    obtain ⟨⟨D2, M2, c2, rfl, rfl, -, hsum⟩, hbR, -⟩ := creditMarketFromLoser_core f capDeb _ _ c.rd c.rm c.rh c.rl h
     refine ⟨_, _, c.trans c2, by assumption, rfl, rfl, ?_, rfl,
       fun hs => creditLoss_solv M.realizedPool M.insFronted M.totalPosPnl _ hbR hs⟩
     unfold bucketSum
@@ -1436,10 +1402,7 @@ private theorem firewall_outcome : FirewallAccounting ∧ MktRel D (Dex.read s' 
   obtain ⟨D3, M3, c, _, hD3, hM3, hb3, hv3, hs3⟩ := capStep_spec f (fd + ld) c hk
   obtain ⟨hr0, rfl⟩ := (pure_ok_iff _ _ _ _).mp h
   subst hr0 hret hD2 hM2 hD3 hM3 hM1 hH2 hH3 hL3
-  constructor
-  rotate_left
-  · rw [c.rd, c.rm]
-    exact ⟨fun hI => credit_mkt_inv_spec (credit_mkt_inv_spec hI), rfl, fun _ => rfl⟩
+  refine ⟨?_, c.rd ▸ c.rm ▸ ⟨fun hI => credit_mkt_inv_spec (credit_mkt_inv_spec hI), rfl, fun _ => rfl⟩⟩
   refine ⟨rfl, rfl, hab, hpbLe, _, _, _, _, c, rfl, rfl, rfl, rfl, rfl, rfl, hb3.trans hb2,
     fun h5 => (hb3.trans hb2).trans (h5.trans (congrArg UInt64.toNat (hv3.trans hv2)).symm),
     fun hs => hs3 (hs2 ?_), fun hne => ?_⟩
@@ -1659,9 +1622,7 @@ theorem settleAndRefreshLeg_core :
   by_cases hc : (L.side != SIDE_FLAT && decide (L.rawBasis > 0)) = true <;>
     simp only [hc, Bool.false_eq_true, ↓reduceIte] at h
   · ctx_peel h
-    have hdPos : 0 < (POS_SCALE * K_SCALE).toNat := by
-      unfold POS_SCALE K_SCALE
-      decide
+    have hdPos : 0 < (POS_SCALE * K_SCALE).toNat := by decide
     generalize hks :
       s.readU64 (m + if (L.side == SIDE_LONG) = true then Market.kLongOff else Market.kShortOff) = kS at h
     by_cases hg : kS > L.entryK <;> simp only [hg, ↓reduceIte] at h
