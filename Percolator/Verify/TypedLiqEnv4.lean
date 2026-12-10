@@ -10,6 +10,14 @@ open LeanSVM.Verify.AgaveAuto (acctOrEmpty_eq_of_lookup)
 
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
 
+/-- The parser visits serialized account slots in address order. -/
+theorem slotPtr_mono (b : TxSlotBundle c metas signers ix progId n) {i j : Nat} (order : i ≤ j)
+    (bound : j ≤ metas.length) : (b.slotPtr i).toNat ≤ (b.slotPtr j).toNat := by
+  have hj : j ≤ (txAccSpecs c metas signers).length := txAccSpecs_length .. ▸ bound
+  unfold TxSlotBundle.slotPtr
+  rw [b.validInput.accPtr_toNat (Nat.le_trans order hj), b.validInput.accPtr_toNat hj]
+  exact Nat.add_le_add_left (accOffsetNat_mono order hj) _
+
 /-- Chain data and runtime frame for the takeover portfolio selected by the fee-state cursor. -/
 structure TakerSlots (b : TxSlotBundle c metas signers ix progId 8) (s : SvmState) : Prop where
   canonical : b.nonDup 7 = true
@@ -21,7 +29,7 @@ structure TakerSlots (b : TxSlotBundle c metas signers ix progId 8) (s : SvmStat
   frame : TypedLiqId.TakerFrameU (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.dataPtr 7)
     (AccountView.keyPtr (b.slotPtr 1))
 
-open TypedLiqMode1 (TakerGuards) in
+open TypedLiqMode1 (TakerGuards legLayout) in
 theorem takeover_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : VerifyCpiHandler)
     (b : TxSlotBundle c metas signers ix progId 7) (hnd : ∀ i, b.nonDup i = true)
     {sF : SvmState} (ag : ∀ x : Ptr, (b.slotPtr 6).toNat ≤ x.toNat → sF.mem x = (b.sPreCpi hCpi).mem x)
@@ -41,17 +49,9 @@ theorem takeover_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : Verify
   have h9 : 9 ≤ n.toNat := UInt64.le_iff_toNat_le.mp nine
   have parsed := ((rawLoadU64_ok_iff ..).mp num).1.trans hv.numAccsEq
   rw [parsed, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hv.lenLt64, txAccSpecs_length] at h9
-  have ge6 (i : Nat) (h6 : 6 ≤ i) (hi : i ≤ metas.length) :
-      (accPtr ACC_MEM_LO (txAccSpecs c metas signers) 6).toNat ≤
-        (accPtr ACC_MEM_LO (txAccSpecs c metas signers) i).toNat := by
-    have hi' : i ≤ (txAccSpecs c metas signers).length := txAccSpecs_length .. ▸ hi
-    have := accOffsetNat_mono (accs := txAccSpecs c metas signers) h6 hi'
-    have := hv.accPtr_toNat (k := 6) (by omega)
-    have := hv.accPtr_toNat hi'
-    omega
   have cursor (i : Nat) (hi : i < metas.length) (after : 6 ≤ i) :=
     MemStackOr.validInput_cursor_readback hv hMem (idx := i) (txAccSpecs_length .. ▸ hi)
-      fun x hx hw => absurd hw (Nat.not_lt.mpr (Nat.le_trans (ge6 i after (Nat.le_of_lt hi)) hx.1))
+      fun x hx hw => absurd hw (Nat.not_lt.mpr (Nat.le_trans (slotPtr_mono b after (Nat.le_of_lt hi)) hx.1))
   cases hc1.symm.trans (cursor 6 (by omega) (by decide)).1
   have c7 := cursor 7 (by omega) (by decide)
   obtain ⟨g1, _, _, g4, _, g6, g7, _⟩ := hg
@@ -60,7 +60,7 @@ theorem takeover_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : Verify
     fun i => Fin.lastCases nd7 (fun j => b.hNonDup j (hnd j)) i
   have hv7 := hv.header_spanValid (idx := 7) (txAccSpecs_length .. ▸ by omega)
   have hI7 := serializeTx_slot_info c metas signers ix progId hB (j := 7) (by omega) nd7
-  have hge7 := ge6 7 (by omega) (by omega)
+  have hge7 := slotPtr_mono b (by decide : 6 ≤ 7) (by omega)
   have hPid : readPubkey sF b.progIdPtr = progId := by
     have hp := b.disj_progId (hnd 6)
     have h6 : (b.slotPtr (6 : Fin 7).val).toNat ≤ b.progIdPtr.toNat := by svm_wire_arith
@@ -86,20 +86,15 @@ theorem takeover_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : Verify
   have tq : PFrame (b.dataPtr 0) (b.dataPtr 1) (b8.dataPtr 7) :=
     ⟨pf.vd, pf.vm, hSv7, pf.dm, b8.lift_disj_data (i := 0) (j := 7) (by decide) rfl rfl hS0 (Nat.le_of_eq sz7.symm),
       b8.lift_disj_data (i := 1) (j := 7) (by decide) rfl rfl hS1 (Nat.le_of_eq sz7.symm)⟩
-  have agree : DataAgrees sF (b8.dataPtr 7) a7c := by
-    intro j hj
-    have address := u64_add_ofNat_toNat_noWrap (a := b8.dataPtr 7) (k := j) (by
-      change (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c metas signers) 7)).toNat + j < 2 ^ 64
-      omega)
-    have after : (accPtr ACC_MEM_LO (txAccSpecs c metas signers) 6).toNat ≤
-        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c metas signers) 7)).toNat := by omega
-    rw [ag _ (address.symm ▸ Nat.le_trans after (Nat.le_add_right _ _))]
-    have old : b8.acct 7 = a7c := acctOrEmpty_eq_of_lookup hGet7
-    rw [← old]
-    exact ((b8.slot_info (i := 7) rfl).2.2.2.2.2.2.2.2.2 j (sz7.symm ▸ hj)).symm
+  have after : (b.slotPtr 6).toNat ≤ (b8.dataPtr 7).toNat := Nat.le_trans hge7 (hdp ▸ Nat.le_add_right _ _)
+  have mem : MemStackOr b8.sPre sF below := hMem
+  obtain ⟨hdr, legs⟩ := TypedLiqId.pfl_read_frame tq mem (fun _ hx => Nat.not_lt_of_ge (Nat.le_trans after hx.1))
+  obtain ⟨preHdr, preLeg, _⟩ := portfolioLayout.readBytes_pre b8 (i := 7) rfl (Nat.le_of_eq sz7.symm)
+  have old : b8.acct 7 = a7c := acctOrEmpty_eq_of_lookup hGet7
   exact ⟨b8, rfl, rfl, w7, ((PortfolioHeader.require_dex_ok_iff ..).mp g7).1.trans key0,
     ⟨a7c, hGet7, ⟨hOw7, portfolioLayout_totalSize ▸ hSz7, hMg7⟩,
-      chain_hdr_eq_read hSv7 agree, fun _ hj => chain_leg_eq_read hSv7 agree hj⟩,
+      old ▸ preHdr.trans hdr.symm, fun j hj => old ▸ (preLeg j hj).trans
+        (legs _ ((TypedLiqMode1.legLayout.ofNat_toNat_of_lt hj).symm ▸ hj)).symm⟩,
     ⟨tq, b8.lift_disj_data (i := 2) (j := 7) (by decide) rfl rfl hS2 (Nat.le_of_eq sz7.symm), keyDisj,
       Nat.le_of_lt (b.keyPtr_spanValid (hnd 1)).2⟩⟩
 

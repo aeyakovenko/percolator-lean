@@ -41,9 +41,8 @@ theorem mp_cmaf (a b c d e f : UInt64) : SvmMetaPres (computeMarginWithAdlFloor 
   repeat' meta_rule
 
 theorem mp_clock : SvmMetaPres Core.Kernels.getClockSlot := by
-  unfold Core.Kernels.getClockSlot
-  ikunf
-  repeat' meta_rule
+  simpa only [Core.Kernels.getClockSlot, getClockSlotWithErr, getClock, loadU64, UInt64.add_zero]
+    using SvmMetaPres.getClockSlotWithErr Err.invalidAccountData
 
 theorem mp_settle (d m p i c : UInt64) (ab : Bool) : SvmMetaPres (settleAndRefreshLeg d m p i c ab) := by
   unfold settleAndRefreshLeg mulDiv64Sat creditSatGain mulDiv64CeilSat settleFirewallLoss writeOffShortfall
@@ -78,6 +77,6 @@ theorem MPq.trans {s1 s2 s3 : SvmState} (h1 : MPq s1 s2) (h2 : MPq s2 s3) : MPq 
 
 theorem MPq.of_pres {α : Type} {m : SolanaM α} (hp : SvmMetaPres m) {s s' : SvmState} {a : α}
     (h : m s = .ok a s') : MPq s s' :=
-  ⟨(hp s a s' h).2.2.2.2.2.2.2, (hp s a s' h).2.2.2.2.2.2.1⟩
+  ⟨hp.cpiHandler h, hp.callerProgramId h⟩
 
 end Percolator.Verify.TypedLiqMeta

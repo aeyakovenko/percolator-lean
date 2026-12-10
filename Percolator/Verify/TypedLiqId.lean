@@ -21,7 +21,8 @@ theorem debitFree_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UIn
       ((Leg.read s (legPtrAt p slotIdx)).active ≠ 0 → GSum s p → GSum s' p) := by
   obtain ⟨u, s1, hk1, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
   have k1 := debitLegRaw_preserves_inv pf hi s s1 hSp hk1
-  obtain ⟨-, -, hD, hM, -, -, hW⟩ := freeLegIfEmpty_preserves_lockedMm pf hi s1 s' h2
+  obtain ⟨hD, hM, _, _, _, _, stackEq, _⟩ := TypedTradeWire3.freeLegIfEmpty_pres pf hi h2
+  have free := o13_free_cert pf hi h2
   have f := pf.leg hi
   have c := cl1 f
   have hid : IdK (Q1 d m p (legPtrAt p slotIdx)) 40 (debitLegRaw m p slotIdx rawClose curSlot) := by
@@ -29,11 +30,10 @@ theorem debitFree_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UIn
     unfold debitLegRaw
     ikunf
     repeat' first | ik1s | omega
-  exact ⟨(hid.run (fun _ => hSp) hk1).2.1.trans (freeLegIfEmpty_id pf hi h2),
-    hD.trans k1.2.1, k1.2.2.2.trans_same (hW.weaken fun _ hx => .inr (.inr
-      (TypedTradeWire3.legPtrAt_inSpan_pfl pf hi hx))), StackStep.of_sp (debitLegRaw_stack pf hi s s1 hSp hk1)
-      (TypedTradeWire3.freeLegIfEmpty_pres pf hi h2).2.2.2.2.2.2.1, hM ▸ k1.mkt.1, hM ▸ k1.mkt.2,
-    fun hA hg => freeLegIfEmpty_gsum pf hi h2 ((TypedTradeWire3.debitLegRaw_pres pf hi _ _ hA hSp hk1).2.2.1.2.2 hg)⟩
+  obtain ⟨step, id, _⟩ := hid.run (fun _ => hSp) hk1
+  exact ⟨id.trans free.2.1, hD.trans k1.2.1, k1.2.2.2.trans_same free.1, StackStep.of_sp step stackEq,
+    hM ▸ k1.mkt.1, hM ▸ k1.mkt.2, fun hA =>
+      free.2.2.2 ∘ (TypedTradeWire3.debitLegRaw_pres pf hi _ _ hA hSp hk1).2.2.1.2.2⟩
 
 /-- Writes outside the portfolio span leave the header record and every leg record untouched. -/
 theorem pfl_read_frame {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {W : Ptr → Prop}
@@ -144,19 +144,16 @@ theorem mode1_rest {dex mkt pfl lq : AccountView}
   have hR7 : StackRoom s7 (320 + 40) := StackStep.room_after (need := 320 + 40) (k := 40) hR6 st7
   obtain ⟨u8, s8, hIm, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hm8, st8⟩ := requirePortfolioIm_stack _ _ _ (hR7.mono (by omega)) hIm
-  have hD8 : Dex.read s8 dex.dataPtr = Dex.read s7 dex.dataPtr := Dex.read_eq_of_memStackOr pf.vd hm8 (fun _ _ h => h)
-  have hM8 : Market.read s8 mkt.dataPtr = Market.read s7 mkt.dataPtr :=
-    Market.read_eq_of_memStackOr pf.vm hm8 (fun _ _ h => h)
-  have hH8 := (pfl_read_frame tf.pf hm8 fun _ _ h => h).1
+  have reads := Ctx.stackOnly Ctx.init (tf.pf.leg hs8) hm8
   have hq48 : MemStackOr sFee s8 (PflFoot dex.dataPtr mkt.dataPtr (AccountView.dataPtr lq)) :=
     ((hW4.trans_same settle.1).trans_same
       (creditLegRaw_preserves_inv tf.pf hs8 s6 s7 (hR6.mono (by omega)) hcr).2.2.2).trans_same
       (hm8.weaken fun _ hx => hx.elim)
-  have hDP : TypedTradeWire3.DexPres (Dex.read sFee dex.dataPtr) (Dex.read s8 dex.dataPtr) := hD8 ▸ D7 ▸ hDx ▸ D6
+  have hDP : TypedTradeWire3.DexPres (Dex.read sFee dex.dataPtr) (Dex.read s8 dex.dataPtr) := reads.rd ▸ D7 ▸ hDx ▸ D6
   have hMP : TypedTradeWire3.MktPres (Market.read sFee mkt.dataPtr) (Market.read s8 mkt.dataPtr) :=
-    hM8 ▸ hMk ▸ M6.trans M7
+    reads.rm ▸ hMk ▸ M6.trans M7
   have dq8 : DMId sFee s8 dex.dataPtr mkt.dataPtr (AccountView.dataPtr lq) :=
-    ⟨hDP.1, hMP.1, hMP.2.1, by rw [hH8, P7.1, P6.1, hHq], by rw [hH8, P7.2.1, P6.2.1, hHq]⟩
+    ⟨hDP.1, hMP.1, hMP.2.1, by rw [reads.rh, P7.1, P6.1, hHq], by rw [reads.rh, P7.2.1, P6.2.1, hHq]⟩
   have hpq := pflFoot_disj pf tf.disj
   obtain ⟨d9, hD9, hW9, st9, hI9, hK9, g9⟩ :=
     debitFree_id_frame_gsum pf hi rawClose curSlot (StackStep.room_after (need := 40) (k := 320) hR7 st8) h
