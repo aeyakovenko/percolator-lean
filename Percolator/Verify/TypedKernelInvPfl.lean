@@ -19,15 +19,11 @@ def InactiveLegsClean (s : SvmState) (p : Ptr) : Prop :=
 def PflFoot (d m p : Ptr) (x : Ptr) : Prop :=
   inFieldSpans d Dex.fieldSpans x ∨ inFieldSpans m Market.fieldSpans x ∨ inSpan p PflOff.size x
 theorem wall_pflFoot {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.toNat < 8) {x : Ptr}
-    (h : Wall d m p (legPtrAt p i) x) : PflFoot d m p x := by
-  have fi := pf.leg hi
-  rcases h with hd | hm | hh | hl
-  · exact Or.inl hd
-  · exact Or.inr (Or.inl hm)
-  · exact Or.inr (Or.inr (legLayout.hdrSpan_sub_totalSpan (inFieldSpans_inSpan fi.vp (by decide) hh)))
-  · have inside := inFieldSpans_inSpan fi.vl (by decide) hl
-    rw [← legLayout_ptr] at inside
-    exact Or.inr (Or.inr (legLayout.elemSpan_sub_totalSpan pf.vp hi inside))
+    (h : Wall d m p (legPtrAt p i) x) : PflFoot d m p x :=
+  h.imp_right (Or.imp_right fun hp => hp.elim
+    (fun hh => legLayout.hdrSpan_sub_totalSpan (inFieldSpans_inSpan (pf.leg hi).vp (by decide) hh))
+    fun hl => legLayout.elemSpan_sub_totalSpan pf.vp hi
+      ((legLayout_ptr p i).symm ▸ inFieldSpans_inSpan (pf.leg hi).vl (by decide) hl))
 
 /-! ## 1. `syncLegMargins` -/
 theorem syncLegMargins_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
@@ -61,9 +57,7 @@ theorem freeLegIfEmpty_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) {i :
       simp only [PflMmExactRead, legSumRead, sumLockedMm, header, sum, imp_self]
     · intro clean j hj inactive
       by_cases eq : j = i
-      · subst j
-        rw [release.clear empty]
-        rfl
+      · exact eq ▸ congrArg Leg.lockedMm (release.clear empty)
       · simpa only [other j hj eq] using clean j hj (other j hj eq ▸ inactive)
   · rw [release.keep empty]
     exact ⟨id, id, rfl, rfl, rfl, fun _ _ _ => rfl, MemStackOr.refl _ _⟩
@@ -146,8 +140,8 @@ theorem findOrAllocLegSlot_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) 
   have locked (clean : InactiveLegsClean s p) := (ite_eq_right_iff.mpr fun ha => (clean slot alloc.bound ha).symm)
   refine ⟨alloc.bound, fun exactPre clean => ⟨?_, fun j hj ha => ?_⟩, alloc.dex, alloc.market,
     fun x hx => alloc.memory x fun hw => hx (.inr (.inr (.inr hw)))⟩
-  · have sum := legSum_congr (s := s) (s' := s') (p := p) Leg.lockedMm fun j hj => by
-      exact if e : j = slot then e ▸ alloc.locked.trans (locked clean) else congrArg Leg.lockedMm (alloc.others j hj e)
+  · have sum := legSum_congr (s := s) (s' := s') (p := p) Leg.lockedMm fun j hj =>
+      if e : j = slot then e ▸ alloc.locked.trans (locked clean) else congrArg Leg.lockedMm (alloc.others j hj e)
     simpa only [PflMmExactRead, legSumRead, sumLockedMm, alloc.header, sum] using exactPre
   · by_cases eq : j = slot
     · exact (alloc.active (eq ▸ ha)).elim
@@ -285,8 +279,7 @@ theorem creditLegRaw_stack {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi
   (rawLeg_frame (side := some targetSide) pf hi hSp h).stack
 /-! ## 6. `bilateralReduceCore` -/
 theorem legCloseCap_step {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
-    (h : legCloseCap rawB oi raw s = .ok r s') : StepOK s s' 8 := by
-  exact (legCloseCap_spec hSp h).2
+    (h : legCloseCap rawB oi raw s = .ok r s') : StepOK s s' 8 := (legCloseCap_spec hSp h).2
 theorem portfolioReads {p : Ptr} {s t : SvmState} (valid : SpanValid p PflOff.size)
     (agree : AccMemUnchanged s t p PflOff.size) : PortfolioHeader.read t p = PortfolioHeader.read s p ∧
     ∀ j : UInt64, j.toNat < 8 → Leg.read t (legPtrAt p j) = Leg.read s (legPtrAt p j) := by
@@ -412,8 +405,8 @@ theorem portfolio_frame {p : Ptr} (hv : SpanValid p PflOff.size) : portfolioLayo
   portfolioLayout.frame_of_spanValid ((portfolioLayout_totalSize).symm ▸ hv)
 theorem chain_leg_eq_read {s : SvmState} {p : Ptr} (hv : SpanValid p PflOff.size) {a : ChainAcct}
     (hMem : DataAgrees s p a) {j : Nat} (hj : j < 8) :
-    TypedChainComposition.legOf a j = Leg.read s (legPtrAt p (UInt64.ofNat j)) := by
-  exact (TypedArrayAuto.StructArrayLens.readElem_eq_readBytes_codec (L := legLayout)
+    TypedChainComposition.legOf a j = Leg.read s (legPtrAt p (UInt64.ofNat j)) :=
+  (TypedArrayAuto.StructArrayLens.readElem_eq_readBytes_codec (L := legLayout)
     portfolioLayout.elem hv hj (by decide) hMem).symm
 theorem chain_hdr_eq_read {s : SvmState} {p : Ptr} (hv : SpanValid p PflOff.size) {a : ChainAcct}
     (hMem : DataAgrees s p a) : TypedChainComposition.pflOf a = PortfolioHeader.read s p :=
