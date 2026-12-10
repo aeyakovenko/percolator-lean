@@ -66,8 +66,7 @@ private theorem frameCommit1 (b : TxSlotBundle c m sg ix p k) (i : Fin k) (nd : 
       hne (he.symm.trans (congrArg b.key (Fin.ext (List.mem_singleton.mp hm))))⟩
 theorem fieldWithin {s t : SvmState} {base size off width : UInt64} (hv : SpanValid base size)
     (fit : off.toNat + width.toNat ≤ size.toNat) (h : StructMemWrites base [⟨off, width⟩] s t) :
-    MemStackOr s t (inSpan base size) :=
-  MemStackOr.weaken (fun _ => Core.Kernels.Specs.inFieldSpans_inSpan hv
+    MemStackOr s t (inSpan base size) := MemStackOr.weaken (fun _ => Core.Kernels.Specs.inFieldSpans_inSpan hv
     (fun _ member => List.mem_singleton.mp member ▸ fit)) h
 private theorem keyAfter (b : TxSlotBundle c m sg ix p k) {i j : Fin k} (ni : b.nonDup i = true)
     (nj : b.nonDup j = true) {sz : UInt64} (hsz : sz.toNat ≤ (b.acct i).data.size) {t : SvmState}
@@ -521,8 +520,7 @@ theorem closeTail {c metas sg ix p k} (b : TxSlotBundle c metas sg ix p k) {i j 
 theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleCloseAccount ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     ∃ b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c metas signers ix p,
-      b.authorityKey ∈ signers ∧ b.accKey ≠ b.destKey ∧
-      (let old := c.acctOrEmpty b.accKey
+      b.authorityKey ∈ signers ∧ b.accKey ≠ b.destKey ∧ (let old := c.acctOrEmpty b.accKey
        ((PortfolioHeader.readBytes old.data).magic = MAGIC_PORTFOLIO ∧
         (PortfolioHeader.readBytes old.data).owner = b.authorityKey) ∨
        ((Market.readBytes old.data).magic = MAGIC_MARKET ∧ (Market.readBytes old.data).status = STATUS_RESOLVED)) ∧
@@ -600,8 +598,7 @@ private theorem genesisRecord {base mint vault : Ptr} {bump decimals freeze : UI
       Dex.set_allowFreeze base freeze
       Dex.copy_quoteMint base mint
       Dex.copy_vaultPda base vault
-      Dex.set_nextMarketId base 1) s = .ok () t) :
-    Dex.read t base = { zeroDex with
+      Dex.set_nextMarketId base 1) s = .ok () t) : Dex.read t base = { zeroDex with
       magic := MAGIC_DEX, vaultBump := bump, decimals := decimals, allowFreeze := freeze
       quoteMint := readPubkey s mint, vaultPda := readPubkey s vault, nextMarketId := 1 } ∧
       MemStackOr s t (inSpan base Dex.size) := by
@@ -638,8 +635,7 @@ private theorem initVaultCpis (b : Lifecycle.InitDexAccs.Bundle c metas signers 
       (AccountView.keyPtr (b.tx.slotPtr 3)) s3 = .ok () s4) :
     (b.tx.acct 3).data.size = 0 ∧ s4.readU64 (b.tx.slotPtr 3 + ABI.accDataLenOffset) = 165 ∧
       MemStackOr b.tx.sPre s4 (fun x => inSpan (b.tx.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
-        inSpan (AccountView.ownerPtr (b.tx.slotPtr 3)) 213 x) ∧
-      AccMemUnchanged b.tx.sPre s4 (b.tx.slotPtr 0) 88 ∧
+        inSpan (AccountView.ownerPtr (b.tx.slotPtr 3)) 213 x) ∧ AccMemUnchanged b.tx.sPre s4 (b.tx.slotPtr 0) 88 ∧
       readPubkey s4 (AccountView.keyPtr b.mintPtr) = b.tx.key 2 ∧
       readPubkey s4 (AccountView.keyPtr b.vaultPdaPtr) = b.tx.key 3 := by
   have nd := b.allNonDup
@@ -818,8 +814,7 @@ theorem handleInitDex_spec {c metas signers ix p t} (bounds : AgaveTxBounds c me
     ∃ b : Lifecycle.InitDexAccs.Bundle c metas signers ix p, b.adminKey ∈ signers ∧
       ((c.acctOrEmpty b.vaultPdaKey).lamports = 0 → ∃ rent sTop, (2_039_280 : UInt64) ≤ rent ∧
           CPI.systemTransfer b.sysProgPtr b.adminPtr b.vaultPdaPtr rent b.tx.sPre = .ok () sTop) ∧
-      ∃ (start : {s : SvmState // s = b.tx.sPre}) (bump decimals freeze : UInt8),
-        Dex.read t b.dexData = { zeroDex with
+      ∃ (start : {s : SvmState // s = b.tx.sPre}) (bump decimals freeze : UInt8), Dex.read t b.dexData = { zeroDex with
           magic := MAGIC_DEX, vaultBump := bump, decimals := decimals, allowFreeze := freeze, nextMarketId := 1
           quoteMint := readPubkey start.val (AccountView.keyPtr b.mintPtr)
           vaultPda := readPubkey start.val (AccountView.keyPtr b.vaultPdaPtr) } ∧ Conserved (Dex.read t b.dexData) := by
@@ -851,8 +846,7 @@ theorem createMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
       metaIsWritable metas b.dexKey = true ∧ metaIsWritable metas b.mktKey = true ∧
       MemStackOr b.tx.sPre t (fun x => inSpan b.dexData Dex.size x ∨ inSpan b.mktData Market.size x) ∧
       Dex.read t b.dexData = {dexOf d with nextMarketId := (dexOf d).nextMarketId + 1} ∧
-      (Dex.read t b.dexData).nextMarketId.toNat = (dexOf d).nextMarketId.toNat + 1 ∧
-      SpanValid b.mktData Market.size ∧
+      (Dex.read t b.dexData).nextMarketId.toNat = (dexOf d).nextMarketId.toNat + 1 ∧ SpanValid b.mktData Market.size ∧
       mktFields (Market.read t b.mktData) = (MAGIC_MARKET, STATUS_ACTIVE, ADL_ONE, K_ZERO) := by
   unfold handleCreateMarket at run
   obtain ⟨⟨_, _, _, _, _, _⟩, _, unpack, run⟩ := (bind_ok_iff ..).mp run

@@ -6,9 +6,8 @@ open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.SymExec
 open Percolator Percolator.Core.SimpleOps Percolator.TypedAccounts Percolator.OracleAdapter
 namespace Percolator.Verify.TypedOracleAdapterSpecs
-private theorem unpack_pure (input : Ptr) : PureM (Lifecycle.UpdateOracleAccs.unpack input) := by
-  unfold Lifecycle.UpdateOracleAccs.unpack
-  exact PureM.bind (PeelFrameAuto.instUnpack2 input _).pureM fun _ => PureM.pure _
+private theorem unpack_pure (input : Ptr) : PureM (Lifecycle.UpdateOracleAccs.unpack input) :=
+  PureM.bind (PeelFrameAuto.instUnpack2 input _).pureM fun _ => PureM.pure _
 private theorem pay_rule {m d : UInt64} {w : Bool} {s s' : SvmState} (hSp : MathSpecs.StackRoom s 24)
     (h : applySidePay m w d s = .ok () s') :
     SymFrame (fun x => WSpan (m + Market.kLongOff) 8 x ∨ WSpan (m + Market.kShortOff) 8 x) s s' := by
@@ -43,8 +42,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
         let mData := dataPtr mkt
         let pre := Market.read s mData
         let post := Market.read s' mData
-        ∃ newPrice eff,
-          post.lastOracleSlot = s.slot ∧ pre.lastOracleSlot < s.slot ∧ post.markPrice = newPrice ∧
+        ∃ newPrice eff, post.lastOracleSlot = s.slot ∧ pre.lastOracleSlot < s.slot ∧ post.markPrice = newPrice ∧
           0 < newPrice ∧ newPrice ≤ MAX_PRICE ∧ eff ≤ pre.maxMoveBps ∧
           eff = (if s.slot == pre.lastOracleSlot + 1 ∧ pre.maxMoveBps > 1
                  then pre.maxMoveBps >>> 1 else pre.maxMoveBps) ∧
@@ -67,8 +65,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
   have hsl : s₂.readU64 (a + 0) = s.slot := by
     rcases hclock_1 with ⟨ha0, -⟩ | ⟨-, -, -, -, h5, -⟩
     · exact absurd (ha.symm.trans ha0) hNe
-    · rw [UInt64.add_zero, h5, hs₁]
-      rfl
+    · rw [UInt64.add_zero, h5, hs₁, withStackSp_slot]
   have hp : Market.read s₂ (dataPtr mkt) = Market.read s (dataPtr mkt) := by svm_frame_close
   have ha : a.toNat + 40 ≤ STACK_MEM_HI.toNat := by omega
   have hgt : (Market.read s (dataPtr mkt)).lastOracleSlot < s.slot := by
@@ -96,21 +93,18 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
   rw [← hp, ← hsl]
   have hd := UInt64.le_iff_toNat_le.mp hreq_3
   rw [hmulDiv_2] at hd
-  dsimp only [Market.read]
-  simp only [beq_iff_eq]
+  simp only [Market.read, beq_iff_eq]
   exact Nat.le_trans hd (Nat.le_of_eq (by congr 1))
 theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState)
     (h : handleCrank input s = .ok () s') :
     ∃ n adp ix progId mkt feed orac perc aData curSlot curTs s1 feedType flags,
-    Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧ nextCursor adp s = .ok mkt s ∧
-    nextCursor mkt s = .ok feed s ∧ nextCursor feed s = .ok orac s ∧
-    nextCursor orac s = .ok perc s ∧ aData = dataPtr adp ∧
-    readPubkey s (keyPtr perc) = readPubkey s (aData + AdpOff.percProg) ∧
-    readPubkey s (keyPtr mkt) = readPubkey s (aData + AdpOff.market) ∧
-    getClockSlotAndTs s = .ok (curSlot, curTs) s1 ∧ feedType = s1.readU8 (aData + AdpOff.feedType) ∧
-    flags = s1.readU8 (aData + AdpOff.flags) ∧
-    (feedType = FEED_PYTH_V2 → (flags &&& FLAG_PIN_FID) ≠ 0 →
-    readPubkey s1 (dataPtr feed + PythOff.feedId) = readPubkey s1 (aData + AdpOff.feedId)) := by
+    Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧ nextCursor adp s = .ok mkt s ∧ nextCursor mkt s =
+    .ok feed s ∧ nextCursor feed s = .ok orac s ∧ nextCursor orac s = .ok perc s ∧ aData = dataPtr adp ∧
+    readPubkey s (keyPtr perc) = readPubkey s (aData + AdpOff.percProg) ∧ readPubkey s (keyPtr mkt) =
+    readPubkey s (aData + AdpOff.market) ∧ getClockSlotAndTs s = .ok (curSlot, curTs) s1 ∧ feedType =
+    s1.readU8 (aData + AdpOff.feedType) ∧ flags = s1.readU8 (aData + AdpOff.flags) ∧ (feedType = FEED_PYTH_V2 →
+    (flags &&& FLAG_PIN_FID) ≠ 0 → readPubkey s1 (dataPtr feed + PythOff.feedId) =
+    readPubkey s1 (aData + AdpOff.feedId)) := by
   unfold handleCrank at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   svm_symexec h
@@ -127,15 +121,12 @@ theorem oracleAdapter_crank_respects_pin_and_auth (input : Ptr) (s s' : SvmState
 private theorem or_pin_stable (f o : UInt8) (ho : (o &&& FLAG_PIN_FID) = 0) :
     ((f ||| o) &&& FLAG_PIN_FID) = (f &&& FLAG_PIN_FID) := by
   apply UInt8.toBitVec_inj.mp
-  have hb := congrArg UInt8.toBitVec ho
-  simp only [UInt8.toBitVec_and, UInt8.toBitVec_or] at hb ⊢
-  rw [BitVec.and_or_distrib_right, hb]
-  exact BitVec.or_zero
+  have hb := by simpa [UInt8.toBitVec_and] using congrArg UInt8.toBitVec ho
+  simp [UInt8.toBitVec_and, UInt8.toBitVec_or, BitVec.and_or_distrib_right, hb]
 private abbrev Out (aData pK mK : Ptr) (ft fl : UInt8) (s s' : SvmState) : Prop :=
   s'.readU32 (aData + AdpOff.magic) = MAGIC_ADAPTER ∧ s'.readU8 (aData + AdpOff.feedType) = ft ∧
-    readPubkey s' (aData + AdpOff.percProg) = readPubkey s pK ∧
-    readPubkey s' (aData + AdpOff.market) = readPubkey s mK ∧
-    (s'.readU8 (aData + AdpOff.flags) &&& FLAG_PIN_FID) = (fl &&& FLAG_PIN_FID) ∧
+    readPubkey s' (aData + AdpOff.percProg) = readPubkey s pK ∧ readPubkey s' (aData + AdpOff.market) =
+    readPubkey s mK ∧ (s'.readU8 (aData + AdpOff.flags) &&& FLAG_PIN_FID) = (fl &&& FLAG_PIN_FID) ∧
     readPubkey s' (aData + AdpOff.feedId) = readPubkey s (aData + AdpOff.feedId)
 private theorem Out.pre {aData pK mK : Ptr} {ft fl fl' : UInt8} {s s1 s' : SvmState} (o : Out aData pK mK ft fl' s1 s')
     (hp : readPubkey s1 pK = readPubkey s pK) (hm : readPubkey s1 mK = readPubkey s mK)
@@ -181,7 +172,6 @@ private theorem pin_after_zero {k : Unit → UInt8 → SolanaM Unit} {d prog mar
     obtain ⟨magic, kind, progKey, marketKey, flags, feedId⟩ := quoted h
     refine ⟨magic, kind, progKey.trans (by svm_frame_close), marketKey.trans (by svm_frame_close), fun pin => ?_⟩
     first | exact feedId.trans (by svm_frame_close) | exact absurd (flags ▸ pin) (by decide)
-
 private theorem adapterWords_le (len : UInt64) (h : validAdapterSize len = true) :
     (len >>> 3).toNat * 8 ≤ AdpOff.hybridSize.toNat := by
   simp only [validAdapterSize, Bool.or_eq_true, beq_iff_eq] at h
@@ -190,17 +180,14 @@ theorem oracleAdapter_init_pins_feed_and_market (input : Ptr) (s s' : SvmState)
     (h : handleInitAdapter input s = .ok () s') :
     ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
     (admin perc mkt : AccountView) (aData : Ptr) (feedType : UInt8),
-    Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧ nextCursor adp s = .ok admin s ∧
-    nextCursor admin s = .ok perc s ∧ nextCursor perc s = .ok mkt s ∧
-    aData = dataPtr adp ∧ feedType = s.readU8 (ix.ptr + 2) ∧ (SpanValid aData AdpOff.hybridSize →
-    spansDisjoint aData AdpOff.hybridSize (keyPtr perc) 32 →
-    spansDisjoint aData AdpOff.hybridSize (keyPtr mkt) 32 →
-    spansDisjoint aData AdpOff.hybridSize (ix.ptr + 28) 32 → (keyPtr perc).toNat + 32 ≤ 2 ^ 64 →
-    (keyPtr mkt).toNat + 32 ≤ 2 ^ 64 → (ix.ptr + 28).toNat + 32 ≤ 2 ^ 64 →
+    Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧ nextCursor adp s = .ok admin s ∧ nextCursor admin s =
+    .ok perc s ∧ nextCursor perc s = .ok mkt s ∧ aData = dataPtr adp ∧ feedType = s.readU8 (ix.ptr + 2) ∧
+    (SpanValid aData AdpOff.hybridSize → spansDisjoint aData AdpOff.hybridSize (keyPtr perc) 32 →
+    spansDisjoint aData AdpOff.hybridSize (keyPtr mkt) 32 → spansDisjoint aData AdpOff.hybridSize (ix.ptr + 28) 32 →
+    (keyPtr perc).toNat + 32 ≤ 2 ^ 64 → (keyPtr mkt).toNat + 32 ≤ 2 ^ 64 → (ix.ptr + 28).toNat + 32 ≤ 2 ^ 64 →
     s'.readU32 (aData + AdpOff.magic) = MAGIC_ADAPTER ∧ s'.readU8 (aData + AdpOff.feedType) = feedType ∧
-    readPubkey s' (aData + AdpOff.percProg) = readPubkey s (keyPtr perc) ∧
-    readPubkey s' (aData + AdpOff.market) = readPubkey s (keyPtr mkt) ∧
-    ((s'.readU8 (aData + AdpOff.flags) &&& FLAG_PIN_FID) ≠ 0 →
+    readPubkey s' (aData + AdpOff.percProg) = readPubkey s (keyPtr perc) ∧ readPubkey s' (aData + AdpOff.market) =
+    readPubkey s (keyPtr mkt) ∧ ((s'.readU8 (aData + AdpOff.flags) &&& FLAG_PIN_FID) ≠ 0 →
     readPubkey s' (aData + AdpOff.feedId) = readPubkey s (ix.ptr + 28))) := by
   unfold handleInitAdapter at h
   obtain ⟨⟨n, adp, ix, progId⟩, hp, h⟩ := step_parseIxOnly h
@@ -233,13 +220,11 @@ theorem oracleAdapter_init_pins_feed_and_market (input : Ptr) (s s' : SvmState)
   split at h
   all_goals try svm_peel_ext_all h
   all_goals exact pin_after_zero (c := ix.len ≥ 60) hv dp dm df np nm nf words quoted h
-
 theorem oracleAdapter_init_pythV2_rejects_zero_feedId (input : Ptr) (s s' : SvmState)
     (h : handleInitAdapter input s = .ok () s') :
-    ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-    Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧ (ix.len ≥ 60 → s.readU8 (ix.ptr + 2) = FEED_PYTH_V2 →
-    (s.readU64 (ix.ptr + 28) ||| s.readU64 (ix.ptr + 36) |||
-    s.readU64 (ix.ptr + 44) ||| s.readU64 (ix.ptr + 52)) ≠ 0) := by
+    ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr), Input.parseIxOnly input s =
+    .ok (n, adp, ix, progId) s ∧ (ix.len ≥ 60 → s.readU8 (ix.ptr + 2) = FEED_PYTH_V2 → (s.readU64 (ix.ptr + 28) |||
+    s.readU64 (ix.ptr + 36) ||| s.readU64 (ix.ptr + 44) ||| s.readU64 (ix.ptr + 52)) ≠ 0) := by
   unfold handleInitAdapter at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   svm_symexec h
@@ -248,10 +233,9 @@ theorem oracleAdapter_init_pythV2_rejects_zero_feedId (input : Ptr) (s s' : SvmS
   svm_peel_ext_all h
   assumption
 theorem oracleAdapter_init_maxFeedAge_capped (input : Ptr) (s s' : SvmState)
-    (h : handleInitAdapter input s = .ok () s') :
-    ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-    Input.parseIxOnly input s = .ok (n, adp, ix, progId) s ∧
-    1 ≤ s.readU64 (ix.ptr + 4) ∧ s.readU64 (ix.ptr + 4) ≤ MAX_ORACLE_STALENESS := by
+    (h : handleInitAdapter input s =
+    .ok () s') : ∃ (n : UInt64) (adp : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr), Input.parseIxOnly input s =
+    .ok (n, adp, ix, progId) s ∧ 1 ≤ s.readU64 (ix.ptr + 4) ∧ s.readU64 (ix.ptr + 4) ≤ MAX_ORACLE_STALENESS := by
   unfold handleInitAdapter at h
   obtain ⟨⟨n, adp, ix, progId⟩, hParse, h⟩ := step_parseIxOnly h
   svm_symexec h
