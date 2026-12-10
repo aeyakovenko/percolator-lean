@@ -1482,44 +1482,13 @@ private theorem packedLen_pos {k tag : UInt64} (hk : k.toNat ≤ 8) (hT : tag.to
   have hz : tag >>> 8 = 0 := UInt64.toNat_inj.mp (by svm_u64_arith)
   rw [UInt64.shiftRight_or, hz, UInt64.or_zero]
   svm_u64_arith
-/-- The runtime write windows of one CPI info avoid the stack byte `x`. -/
-private def InfoAvoids (P : Prop) (x : Ptr) (info : CpiAccountInfo) : Prop :=
-  ¬ (x - info.lamportsPtr < 8) ∧ (P ∨ (info.dataLen ≤ info.dataLen + MAX_PERMITTED_DATA_INCREASE ∧
-    ¬ (x - info.ownerPtr < 32) ∧ ¬ (x - (info.infoPtr + 16) < 8) ∧ ¬ (x - (info.lamportsPtr + 8) < 8) ∧
-    ¬ (x - info.dataPtr < info.dataLen + MAX_PERMITTED_DATA_INCREASE)))
 /-- An account above the stack with room for its data and the realloc margin. -/
 private def AccFits (s : SvmState) (a : AccountView) : Prop :=
   ACC_MEM_LO.toNat ≤ a.toNat ∧ a.toNat + 88 + (Harness.readAccDataLen s a).toNat + 10240 < 2 ^ 64
 open CpiInvokeAuto
 
-private theorem expectedInfo_avoids_byte {P : Prop} {s : SvmState} {a ip x : Ptr} (ha : AccFits s a)
-    (hip : ip.toNat + 24 ≤ x.toNat) (hx : x.toNat < ACC_MEM_LO.toNat) :
-    InfoAvoids P x (expectedCpiInfo s ip a) := by
-  obtain ⟨lo, fit⟩ := ha
-  unfold Harness.readAccDataLen at fit
-  change x.toNat < 17179869184 at hx
-  change 17179869184 ≤ a.toNat at lo
-  simp only [InfoAvoids, expectedCpiInfo, AccountView.dataPtr, AccountView.ownerPtr,
-    show ABI.accLamportsOffset = 72 from rfl]
-  have inc : MAX_PERMITTED_DATA_INCREASE.toNat = 10240 := rfl
-  refine ⟨?_, Or.inr ⟨?_, ?_, ?_, ?_, ?_⟩⟩ <;> u64_arith
-
-private theorem expectedInfo_avoids {P : Prop} {s : SvmState} {ip x : Ptr} {views : List AccountView}
-    (fits : ∀ a ∈ views, AccFits s a) (below : ip.toNat + 56 * views.length ≤ x.toNat)
-    (hx : x.toNat < ACC_MEM_LO.toNat) :
-    ∀ info ∈ expectedCpiInfosList s ip views, InfoAvoids P x info := by
-  induction views generalizing ip with
-  | nil => simp [expectedCpiInfosList]
-  | cons a rest ih =>
-    simp only [List.length_cons, Nat.mul_succ] at below
-    simp only [expectedCpiInfosList, List.forall_mem_cons]
-    have limit := x.toNat_lt
-    have addr : (ip + 56).toNat = ip.toNat + 56 := u64_add_ofNat_toNat_noWrap (k := 56) (by omega)
-    exact ⟨expectedInfo_avoids_byte (fits a List.mem_cons_self) (by omega) hx,
-      ih (fun a ha => fits a (.tail _ ha)) (by omega)⟩
-
 /-- The matcher `callExternalSigned` with the context slot writable and at most two read-only bundle slots:
-    stack pointer, context-dirty frame, stack preservation `[s.stackSp .. ACC_MEM_LO)` and SPL-freedom. -/
+    stack pointer, context-dirty frame, preservation of every live `CallerStackWindow` and SPL-freedom. -/
 private theorem matcherCall_spec {c metas signers ix progId k} {b : TxSlotBundle c metas signers ix progId k}
     {hCpi : VerifyCpiHandler} {req len n : UInt64} {a1 a2 : AccountView} {s s' : SvmState} (i4 i5 i1 i2 : Fin k)
     (hn : n = 1 ∨ n = 3 ∧ (b.nonDup i1 = true ∧ a1 = b.slotPtr i1.val) ∧ b.nonDup i2 = true ∧ a2 = b.slotPtr i2.val)
@@ -1530,7 +1499,7 @@ private theorem matcherCall_spec {c metas signers ix progId k} {b : TxSlotBundle
     (hPre : MemStackOr b.sPre s (b.inDirtySlots []))
     (h : callExternalSigned (b.slotPtr i4.val) ⟨req, len⟩ n (b.slotPtr i5.val) 1 a1 0 a2 0 s = .ok () s') :
     s'.stackSp = s.stackSp - 256 ∧ MemStackOr b.sPre s' (b.inDirtySlots [i5.val]) ∧
-      (∀ x : UInt64, s.stackSp.toNat ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → s'.mem x = s.mem x) ∧
+      (∀ p len, CallerStackWindow s p len → AccMemUnchanged s s' p len) ∧
       b.key i4 ≠ splTokenProgId := by
   have hData : MemStackOr b.sPre s (TxCommitFrame.dirtyData b []) := hPre.weaken fun _ ⟨_, hj, _⟩ => nomatch hj
   have hHdr {j : Fin k} (hnd : b.nonDup j = true) := b.hdr_unchanged_of_inDirtyDataSlots (dirty := []) hData hnd
@@ -1551,16 +1520,22 @@ private theorem matcherCall_spec {c metas signers ix progId k} {b : TxSlotBundle
     rcases hn with rfl | ⟨rfl, ⟨nd1, rfl⟩, nd2, rfl⟩
     all_goals simpa [entries, typedEntries] using
       (by first | exact hFits _ hNd5 | exact ⟨hFits _ hNd5, hFits _ nd1, hFits _ nd2⟩)
-  obtain ⟨u, success, ok, wire, _⟩ := typedExternal_spec ⟨by omega, hSpHi⟩ (fun e he =>
+  obtain ⟨u, success, ok, wire, step⟩ := typedExternal_spec ⟨by omega, hSpHi⟩ (fun e he =>
     have ⟨⟨lo, fit⟩, _⟩ := fits e.1 (List.mem_map_of_mem he)
     ⟨lo, by omega⟩) h
   let call : CpiCallArgs := ⟨s.stackSp - 256, s.stackSp - 256 + 88, n, 0, 0⟩
-  refine ⟨frame.1, dirty ▸ frame.2.2.2.2.2.2.1, fun x live hx => ?_, fun spl => ?_⟩
-  · have size := (fits (b.slotPtr i5.val) (by simp [entries, typedEntries])).2
-    have buf : (s.stackSp - 256 + 88).toNat = s.stackSp.toNat - 256 + 88 := by u64_arith
-    exact (sysInvokeSignedC_preserves_foreign_account_data _ _ _ _ _ _ _ _ ok.run x fun info member _ =>
-      expectedInfo_avoids (ip := s.stackSp - 256 + 88) (fun a ha => (fits a ha).1) (by omega) hx info
-        (wire.infos ▸ (member : info ∈ (call.inv u).infos))).trans (wire.above x live)
+  have size := (fits (b.slotPtr i5.val) (by simp [entries, typedEntries])).2
+  have buf : (s.stackSp - 256 + 88).toNat = s.stackSp.toNat - 256 + 88 := by u64_arith
+  refine ⟨frame.1, dirty ▸ frame.2.2.2.2.2.2.1, fun p len window => wire.preserve_caller_stack step window
+    (show (s.stackSp - 256 + 88).toNat + 56 * (entries.map Prod.fst).length ≤ _ by omega) (fun a ha => ?_)
+    fun a ha => .inr (.inr ?_), fun spl => ?_⟩
+  · have ⟨⟨lo, fit⟩, _⟩ := fits a ha
+    exact ⟨Nat.le_trans (by decide) lo, by omega⟩
+  · have ⟨⟨lo, fit⟩, _⟩ := fits a ha
+    have inc : MAX_PERMITTED_DATA_INCREASE.toNat = 10240 := rfl
+    unfold Harness.readAccDataLen at fit
+    rw [dataPtr_toNat_of_lt (by omega)]
+    omega
   · let inv := call.inv u
     have token := (isSplTokenV1Inv_iff_readPubkey u inv).mpr ((wire.programKey ⟨h4.1, by omega⟩ hSpHi).trans
       (((b.slot_hdr_info_of_unchanged hNd4 (hHdr hNd4)).1).trans spl))
@@ -1917,7 +1892,7 @@ private theorem handleTradeWithMatcher_core_spec
         cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 reqBuf (((32 + k8.toUInt64 * 48) <<< 8) ||| 1) sPrepCpi =
           .ok () sAfter) ∧
       sAfter.stackSp = sPrepCpi.stackSp - 256 ∧ MemStackOr b.sPre sAfter (b.inDirtySlots [5]) ∧
-      (∀ x : UInt64, sPrepCpi.stackSp.toNat ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → sAfter.mem x = sPrepCpi.mem x) ∧
+      (∀ p len, CallerStackWindow sPrepCpi p len → AccMemUnchanged sPrepCpi sAfter p len) ∧
       b.key programSlot ≠ splTokenProgId := by
     by_cases hExtra : UInt64.ofNat metas.length ≥ 7 + k8.toUInt64
     · simp only [hExtra, ↓reduceIte] at hBody
@@ -1954,7 +1929,8 @@ private theorem handleTradeWithMatcher_core_spec
     have hmb := u64_add_ofNat_toNat_noWrap (a := mktArr) (k := j * 8) (by omega)
     refine (readU64_eq_of_mem_agree (by omega) fun x hx => ?_).trans (hPrepMkts j (Nat.zero_le _) hj).2.1
     unfold inSpanNat at hx
-    exact (hSettleStack x (not_or_intro (by omega) id)).trans (hAfterStack x (by omega) (by omega))
+    exact (hSettleStack x (not_or_intro (by omega) id)).trans
+      (hAfterStack mktArr 64 ⟨by omega, hMktHi⟩ x (show inSpanNat mktArr 64 x from ⟨by omega, by omega⟩)).symm
   have hZeroToNat : (0 : UInt64).toNat = 0 := rfl
   have h5DP : (b.dataPtr 5).toNat = (b.slotPtr 5).toNat + 88 :=
     dataPtr_toNat_of_lt (by omega)

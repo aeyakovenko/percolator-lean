@@ -1,9 +1,6 @@
 import Percolator.Verify.TypedComposition
 import Percolator.Verify.TypedChainSums
-import LeanSVM.Verify.TxForward
-import LeanSVM.Verify.StructFrameAuto
-import LeanSVM.Verify.SymExec
-import LeanSVM.Verify.CalleeLink
+import LeanSVM.Verify.HandlerStepAuto
 namespace Percolator.Verify.TypedGenesisReachable
 open LeanSVM LeanSVM.Verify LeanSVM.Input LeanSVM.Math
 open Percolator Percolator.TypedAccounts Percolator.Core.SimpleOps
@@ -197,16 +194,9 @@ theorem genesis_initDex_establishes_globalInv (w : TypedWorld) {c0 c1 : Chain}
   obtain ⟨tokKey, sysKey⟩ : b.tx.key 4 = splTokenProgId ∧ b.tx.key 5 = systemProgId :=
     ⟨(b.tx.lift_read_keyPtr (nd 4)).symm.trans ((serializeTxWithCpi_accKey ..).symm.trans tokId),
       (b.tx.lift_read_keyPtr (nd 5)).symm.trans ((serializeTxWithCpi_accKey ..).symm.trans sysId)⟩
-  iterate 3 obtain ⟨_, _, hRun⟩ := bind_pureM_ok (PureM.loadU8 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := bind_pureM_ok (PureM.loadU64 _ _) hRun
-  replace hRun := (SvmPeel.bind_require_ok hRun).2
-  obtain ⟨_, _, hRun⟩ := bind_pureM_ok (PureM.requireKeyEq _ _ _) hRun
-  obtain ⟨_, _, hRun⟩ := bind_pureM_ok (PureM.dataLen _) hRun
-  replace hRun := (SvmPeel.bind_require_ok hRun).2
+  iterate 8 svm_step_one hRun
   simp only [SplMintHeader.get_isInitialized, SplMintHeader.get_decimals] at hRun
-  iterate 2
-    obtain ⟨_, _, hRun⟩ := bind_pureM_ok (PureM.loadU8 _ _) hRun
-    replace hRun := (SvmPeel.bind_require_ok hRun).2
+  iterate 4 svm_step_one hRun
   obtain ⟨sf, freeze, hRun⟩ := Percolator.Verify.KernelSpecs.do_if_jp_ok hRun
   obtain rfl : sf = serializeTxWithCpi c0 metas signers ix w.progId hCpi := by
     split at freeze
@@ -365,8 +355,7 @@ theorem genesis_initDex_establishes_globalInv (w : TypedWorld) {c0 c1 : Chain}
         ((same.readU32 (off := 72) dataValid (by decide)).symm.trans del),
       dRec ▸ Nat.zero_le _, fun k a h ha _ => (noMarket k a h ha).elim,
       fun k a h ha _ => (noPortfolio k a h ha).elim⟩
-  refine ⟨hInv, ?_⟩
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, noMarket, noPortfolio⟩
+  refine ⟨hInv, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, noMarket, noPortfolio⟩
   all_goals simp only [hd, hv, dRec, ChainAcct.splMint, ChainAcct.splAmount, ChainAcct.splCloseAuthOpt,
     vMint, mint3, mint4, vAmount, vClose]
   all_goals rfl
