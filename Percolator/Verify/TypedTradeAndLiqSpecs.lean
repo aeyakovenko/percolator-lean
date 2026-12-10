@@ -11,7 +11,6 @@ open Percolator.Core.Kernels hiding getClockSlot
 local macro "peel " h:ident " with " v:rcasesPat st:ident run:ident : tactic =>
   `(tactic| obtain ⟨$v, $st, $run, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
 local macro "skipStep " h:ident : tactic => `(tactic| obtain ⟨_, _, _, $h⟩ := (bind_ok_iff _ _ _ _ _).mp $h)
-local macro "readByte " h:ident : tactic => `(tactic| have $h := LeanSVM.Verify.bind_loadU8_ok $h)
 local macro "passCheck " h:ident " with " hc:ident : tactic =>
   `(tactic| obtain ⟨$hc, $h⟩ := LeanSVM.Verify.bind_require_ok $h)
 theorem ifRun {α : Type} {p : Prop} [Decidable p] {a b : SolanaM α}
@@ -45,6 +44,7 @@ theorem matcherLeg_valid {p maxQty limitPrice : UInt64} {buy : UInt8} {price qty
       first | exact hreq_1 | exact absurd hl hc | exact absurd hb hc_1
 open Percolator.Core.Kernels.Specs (succ_toNat lt8_of_not_ge ge8_of_ge)
 private theorem ta_inc {i c : UInt64} (h : i < c) : c.toNat - (i + 1).toNat < c.toNat - i.toNat := by u64_arith
+private theorem ta_dec {c : UInt64} (h : c > 0) : (c - 1).toNat < c.toNat := by u64_arith
 theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
     PureM (findMktInArrLoop mktArr lpKey i count) := by
   intro s r t h
@@ -53,30 +53,19 @@ theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
   all_goals first | exact hpost | exact findMktInArrLoop_pure mktArr lpKey (i + 1) count s r t h
 termination_by count.toNat - i.toNat
 decreasing_by all_goals exact ta_inc hc
-private theorem ta_dec {c : UInt64} (h : c > 0) : (c - 1).toNat < c.toNat := by u64_arith
 /-- Trailing market lookup reads memory and identifies a matching canonical slot on a hit. -/
 theorem findMktInTrailLoop_readback {cur key count m : Ptr} {s t : SvmState}
     (h : findMktInTrailLoop cur key count s = .ok m t) :
     t = s ∧ (m ≠ 0 → accKey s m = readPubkey s key ∧ s.mem m = ABI.nonDupMarker) := by
   unfold findMktInTrailLoop at h
   svm_symexec +split h
-  all_goals
-    first
+  all_goals first
     | exact findMktInTrailLoop_readback h
-    | subst hret hpost
-      first
-      | exact ⟨rfl, fun hn => (hn rfl).elim⟩
-      | exact ⟨rfl, fun _ => ⟨hc_2, hc_1⟩⟩
+    | exact ⟨hpost, fun hn => absurd hret hn⟩
+    | subst hret
+      exact ⟨hpost, fun _ => ⟨hc_2, hc_1⟩⟩
 termination_by count.toNat
 decreasing_by all_goals exact ta_dec hc
-private theorem findMktInArrLoop_rule {arr key i n r : UInt64} {s s' : SvmState}
-    (h : findMktInArrLoop arr key i n s = .ok r s') :
-    SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 0 :=
-  AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_pureM (findMktInArrLoop_pure _ _ _ _) h _ _)
-private theorem findMktInTrailLoop_rule {cur key rem r : UInt64} {s s' : SvmState}
-    (h : findMktInTrailLoop cur key rem s = .ok r s') :
-    SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 0 :=
-  AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_eq (findMktInTrailLoop_readback h).1 _ _)
 private theorem verifyLegFresh_rule {pflData lp mkt progId curSlot : UInt64} {rl : Bool} {s s' : SvmState}
     (h : verifyLegFreshAgainstMkt pflData lp mkt progId curSlot rl s = .ok () s')
     (hSp : StackRoom s (if rl then 40 else 24)) :
@@ -93,8 +82,11 @@ private theorem verifyLegMktFresh_rule {pflData lp freshCtx curSlot : UInt64} {r
     (h : verifyLegMktFresh pflData lp freshCtx curSlot rl s = .ok () s')
     (hSp : StackRoom s (if rl then 40 else 24)) :
     SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' (if rl then 40 else 24) := by
-  svm_symexec +split h using [verifyLegMktFresh, findMktInArrLoop_rule, findMktInTrailLoop_rule, verifyLegFresh_rule]
-  all_goals exact ⟨hframe, hstack⟩
+  svm_symexec +split h using [verifyLegMktFresh, findMktInArrLoop_pure, findMktInTrailLoop_readback,
+    verifyLegFresh_rule]
+  all_goals
+    subst_vars
+    exact ⟨hframe, hstack⟩
 theorem verifyLegMktFresh_spec (pflData lp freshCtx curSlot : UInt64)
     (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom s (if requireLocked then 40 else 24))
     (hok : verifyLegMktFresh pflData lp freshCtx curSlot requireLocked s = .ok () s') :
@@ -124,31 +116,24 @@ theorem freshLoop_frame {p : Ptr} (pf : portfolioLayout.frame p)
     have h8 := lt8_of_not_ge hlt
     have hs := succ_toNat h8
     have room : StackRoom s (if rl then 40 else 24) := hSp.mono (by split <;> omega)
-    have hfin : ∀ sMid, AccountFrameAuto.StepFrame (fun _ => False) (if rl then 40 else 24) s sMid →
-        checkAllLegsFreshLoop p fc cur (idx + 1) rl sMid = .ok () s' → LegFreshAt s p cur idx rl →
-        AccountFrameAuto.StepFrame (fun _ => False) ((8 - idx.toNat) * if rl then 40 else 24) s s' ∧
-        ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 → LegFreshAt s' p cur j rl := by
-      intro sMid hMid hNext hIdx
+    have hfin {sMid} (hMid : AccountFrameAuto.StepFrame (fun _ => False) (if rl then 40 else 24) s sMid)
+        (hNext : checkAllLegsFreshLoop p fc cur (idx + 1) rl sMid = .ok () s') (hIdx : LegFreshAt s p cur idx rl) := by
       obtain ⟨hRest, hAll⟩ := ih (hMid.stack.room_after (hSp.mono (by split <;> omega))) hNext
       have hTot := (hMid.trans_same hRest).relax (k₂ := (8 - idx.toNat) * if rl then 40 else 24) (by split <;> omega)
-      refine ⟨hTot, fun j hj hj8 => ?_⟩
-      by_cases hje : j.toNat = idx.toNat
-      · obtain rfl : j = idx := UInt64.toNat_inj.mp hje
-        have valid := portfolioLayout.slot_spanValid pf hj8
-        unfold LegFreshAt
-        change SpanValid (legPtrAt p j) Leg.size at valid
-        rw [Leg.read_eq_of_mem_agree valid (hTot.accMemUnchanged (Nat.le_trans hSp.2 valid.1) (fun _ _ => id))]
-        exact hIdx
-      · exact hAll j (by omega) hj8
+      have valid := portfolioLayout.slot_spanValid pf h8
+      change SpanValid (legPtrAt p idx) Leg.size at valid
+      have eq := Leg.read_eq_of_mem_agree valid (hTot.accMemUnchanged (Nat.le_trans hSp.2 valid.1) (fun _ _ => id))
+      have here : LegFreshAt s' p cur idx rl := by simpa only [LegFreshAt, ← eq] using hIdx
+      exact And.intro hTot (Specs.legRange_step (Q := fun j => LegFreshAt s' p cur j rl) h8 here hAll)
     rw [checkAllLegsFreshLoop, dite_eq_right hlt] at h
     svm_symexec +split h using [verifyLegMktFresh_rule]
     all_goals
-      refine hfin _ (by svm_step_compose) h ?_
+      apply hfin (by svm_step_compose) h
       first
-        | exact fun hA => absurd hA ‹_›
-        | exact fun _ hS => absurd hS ‹_›
-        | exact fun _ _ => ⟨‹_›, fun _ => ‹_›⟩
-        | exact fun _ _ => ⟨‹_›, fun hrl => absurd hrl ‹_›⟩
+      | exact fun hA => absurd hA ‹_›
+      | exact fun _ hS => absurd hS ‹_›
+      | exact fun _ _ => ⟨‹_›, fun _ => ‹_›⟩
+      | exact fun _ _ => ⟨‹_›, fun hr => absurd hr ‹_›⟩
 /-- On a portfolio account, the per-index observations refer to a single
 snapshot whenever the freshness loop has its stack budget. -/
 theorem checkAllLegsFreshLoop_snapshot {portfolio context slot : Ptr} {locked : Bool}
@@ -238,18 +223,10 @@ def LiquidationFeeTransfer (dex liqTok mint vault tokProg : AccountView)
 open Lean in
 local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
-private theorem ta_optU8 {β : Type} {p l o : UInt64} {f : UInt8 → SolanaM β} {r : β} {s s' : SvmState}
-    (h : (Percolator.Core.Kernels.loadOptU8 p l o >>= f) s = .ok r s') :
-    f (if l > o then s.readU8 (p + o) else 0) s = .ok r s' := by
-  unfold Percolator.Core.Kernels.loadOptU8 at h
-  by_cases hc : l > o <;> simp only [hc, ↓reduceIte, pure_bind] at h ⊢
-  all_goals first | exact h | exact bind_loadU8_ok h
-private theorem ta_optU64 {β : Type} {p l o : UInt64} {f : UInt64 → SolanaM β} {r : β} {s s' : SvmState}
-    (h : (Percolator.Core.Kernels.loadOptU64 p l o >>= f) s = .ok r s') :
-    f (if l ≥ o + 8 then s.readU64 (p + o) else 0) s = .ok r s' := by
-  unfold Percolator.Core.Kernels.loadOptU64 at h
-  by_cases hc : l ≥ o + 8 <;> simp only [hc, ↓reduceIte, pure_bind] at h ⊢
-  all_goals first | exact h | exact bind_loadU64_ok h
+theorem conditionalRead {α β : Type} {c : Prop} [Decidable c] {a b : SolanaM α} {f : α → SolanaM β}
+    {s t : SvmState} {x y : α} {r : β} (run : (if c then a >>= f else b >>= f) s = .ok r t)
+    (ha : a s = .ok x s) (hb : b s = .ok y s) : f (if c then x else y) s = .ok r t := by
+  by_cases hc : c <;> simpa only [hc, ↓reduceIte, Bind.bind, SolanaM.bind, ha, hb] using run
 private theorem ta_alloc {β : Type} {n : UInt64} {f : Ptr → SolanaM β} {r : β} {s s' : SvmState}
     (h : (stackAlloc n >>= f) s = .ok r s') : ∃ p s₁, s₁ = withStackSp s p ∧ f p s₁ = .ok r s' :=
   let ⟨p, s₁, h1, h2⟩ := (bind_ok_iff ..).mp h
@@ -289,7 +266,10 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
         (AccountView.dataPtr victim) i slot (mode == 0) clockPost = .ok shortfall settled := by
   unfold handleLiquidate at h
   peel h with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩ parsed hParse
-  svm_symexec h using [ta_optU8, ta_optU64, ta_priv% checkDexMarketPortfolio,
+  iterate 2
+    svm_symexec h
+    replace h := conditionalRead (HandlerStepAuto.step_if_bind h) rfl rfl
+  svm_symexec h using [ta_priv% checkDexMarketPortfolio,
     Percolator.Core.Kernels.checkDexVaultAndMint, Percolator.Core.Kernels.checkTokenProg]
   peel h with slot clockPost hClock
   svm_symexec h using [Percolator.Core.Kernels.checkOracleFresh]

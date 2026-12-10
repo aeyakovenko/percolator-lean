@@ -54,23 +54,19 @@ theorem freeLegIfEmpty_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) {i :
     MemStackOr s s' (inSpan (legPtrAt p i) Leg.size) := by
   have release := release_effect (pf.leg hi).vl h
   obtain ⟨other, header, dex, mkt⟩ := legSlotFrame pf hi (wholeLegWrites release.memory)
-  refine ⟨?_, ?_, dex, mkt, header, other, fun x hx => release.memory x fun hw => hx (.inr hw)⟩
-  · intro exactPre
-    by_cases empty : releasable (Leg.read s (legPtrAt p i))
+  by_cases empty : releasable (Leg.read s (legPtrAt p i))
+  · refine ⟨?_, ?_, dex, mkt, header, other, fun x hx => release.memory x fun hw => hx (.inr hw)⟩
     · have sum := legSum_congr (s := s) (s' := s') (p := p) Leg.lockedMm fun j hj =>
-        if eq : j = i then eq ▸ (release.clear empty ▸ empty.2.2.2.2.symm) else congrArg Leg.lockedMm (other j hj eq)
-      simpa only [PflMmExactRead, legSumRead, sumLockedMm, header, sum] using exactPre
-    · rwa [release.keep empty]
-  · intro clean j hj inactive
-    by_cases eq : j = i
-    · subst j
-      by_cases empty : releasable (Leg.read s (legPtrAt p i))
-      · rw [release.clear empty]
+        if e : j = i then e ▸ (release.clear empty ▸ empty.2.2.2.2.symm) else congrArg Leg.lockedMm (other j hj e)
+      simp only [PflMmExactRead, legSumRead, sumLockedMm, header, sum, imp_self]
+    · intro clean j hj inactive
+      by_cases eq : j = i
+      · subst j
+        rw [release.clear empty]
         rfl
-      · rw [release.keep empty] at inactive ⊢
-        exact clean i hj inactive
-    · rw [other j hj eq] at inactive ⊢
-      exact clean j hj inactive
+      · simpa only [other j hj eq] using clean j hj (other j hj eq ▸ inactive)
+  · rw [release.keep empty]
+    exact ⟨id, id, rfl, rfl, rfl, fun _ _ _ => rfl, MemStackOr.refl _ _⟩
 
 /-! ## 3. `findOrAllocLegSlot` -/
 theorem findLegLoop_pure (p mid : UInt64) : ∀ (n : Nat) (idx r : UInt64) (s s' : SvmState),
@@ -147,16 +143,11 @@ theorem findOrAllocLegSlot_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) 
     slot.toNat < 8 ∧ (PflMmExactRead s p → InactiveLegsClean s p → PflMmExactRead s' p ∧ InactiveLegsClean s' p) ∧
     Dex.read s' d = Dex.read s d ∧ Market.read s' m = Market.read s m ∧ MemStackOr s s' (PflFoot d m p) := by
   have ⟨alloc, _⟩ := allocation_key_effect pf hK hKnw h
+  have locked (clean : InactiveLegsClean s p) := (ite_eq_right_iff.mpr fun ha => (clean slot alloc.bound ha).symm)
   refine ⟨alloc.bound, fun exactPre clean => ⟨?_, fun j hj ha => ?_⟩, alloc.dex, alloc.market,
     fun x hx => alloc.memory x fun hw => hx (.inr (.inr (.inr hw)))⟩
   · have sum := legSum_congr (s := s) (s' := s') (p := p) Leg.lockedMm fun j hj => by
-      by_cases e : j = slot
-      · subst j
-        rw [alloc.locked]
-        split
-        · exact (clean slot alloc.bound (by assumption)).symm
-        · rfl
-      · rw [alloc.others j hj e]
+      exact if e : j = slot then e ▸ alloc.locked.trans (locked clean) else congrArg Leg.lockedMm (alloc.others j hj e)
     simpa only [PflMmExactRead, legSumRead, sumLockedMm, alloc.header, sum] using exactPre
   · by_cases eq : j = slot
     · exact (alloc.active (eq ▸ ha)).elim
@@ -296,16 +287,19 @@ theorem creditLegRaw_stack {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi
 theorem legCloseCap_step {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
     (h : legCloseCap rawB oi raw s = .ok r s') : StepOK s s' 8 := by
   exact (legCloseCap_spec hSp h).2
+theorem portfolioReads {p : Ptr} {s t : SvmState} (valid : SpanValid p PflOff.size)
+    (agree : AccMemUnchanged s t p PflOff.size) : PortfolioHeader.read t p = PortfolioHeader.read s p ∧
+    ∀ j : UInt64, j.toNat < 8 → Leg.read t (legPtrAt p j) = Leg.read s (legPtrAt p j) := by
+  refine ⟨PortfolioHeader.read_eq_of_mem_agree (legLayout.hdrSpan_valid valid)
+    (fun x hx => agree x (legLayout.hdrSpan_sub_totalSpan hx)), fun j hj => ?_⟩
+  rw [← legLayout_ptr]
+  exact Leg.read_eq_of_mem_agree (legLayout.elemSpan_valid valid hj)
+    (fun x hx => agree x (legLayout.elemSpan_sub_totalSpan valid hj hx))
+
 theorem pflMm_frame {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {W : Ptr → Prop}
     (hW : MemStackOr s s' W) (hD : ∀ x, inSpan p PflOff.size x → ¬ W x) :
     PflMmExactRead s p → PflMmExactRead s' p := fun hx => by
-  have hHdr : PortfolioHeader.read s' p = PortfolioHeader.read s p :=
-    PortfolioHeader.read_eq_of_memStackOr (legLayout.hdrSpan_valid pf.vp) hW
-    fun x hx => hD x (legLayout.hdrSpan_sub_totalSpan hx)
-  have hLeg (j : UInt64) (hj : j.toNat < 8) : Leg.read s' (legPtrAt p j) = Leg.read s (legPtrAt p j) := by
-    rw [← legLayout_ptr]
-    exact Leg.read_eq_of_memStackOr (legLayout.elemSpan_valid pf.vp hj) hW
-      fun _ hx => hD _ (legLayout.elemSpan_sub_totalSpan pf.vp hj hx)
+  obtain ⟨hHdr, hLeg⟩ := portfolioReads pf.vp (hW.accMemUnchanged pf.vp hD)
   unfold PflMmExactRead legSumRead sumLockedMm at hx ⊢
   rwa [hHdr, legSum_congr _ fun j hj => congrArg Leg.lockedMm (hLeg j hj)]
 theorem pflFoot_disj {d m p q : Ptr} (pfp : PFrame d m p) (hpq : spansDisjoint p PflOff.size q PflOff.size) :
@@ -405,13 +399,11 @@ theorem rawCreditPair_preserves_inv {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS
     (h : ((if debit then debitLegRaw m pL slotL aL cur else creditLegRaw m pL slotL tL aL cur) >>=
       fun _ => creditLegRaw m pS slotS tS aS cur) s = .ok () s') : BilatInv d m pL pS s s' := by
   obtain ⟨_, mid, leftRun, rightRun⟩ := (bind_ok_iff ..).mp h
+  let side := if debit then none else some tL
+  have left : rawLegOp m pL slotL aL cur side s = .ok () mid := by cases debit <;> exact leftRun
   have room := hSp.mono (show 40 ≤ 80 by decide)
-  have leftFacts : PflKernelInv d m pL s mid ∧ StackStep s mid 40 := by
-    cases debit
-    · exact ⟨creditLegRaw_preserves_inv pfL hiL s mid room leftRun, creditLegRaw_stack pfL hiL s mid room leftRun⟩
-    · exact ⟨debitLegRaw_preserves_inv pfL hiL s mid room leftRun, debitLegRaw_stack pfL hiL s mid room leftRun⟩
-  exact BilatInv.of_pair pfL pfS hLS leftFacts.1
-    (creditLegRaw_preserves_inv pfS hiS mid s' (leftFacts.2.room_after hSp) rightRun)
+  exact BilatInv.of_pair pfL pfS hLS (rawLeg_inv pfL hiL room left)
+    (creditLegRaw_preserves_inv pfS hiS mid s' ((rawLeg_frame pfL hiL room left).stack.room_after hSp) rightRun)
 
 /-! ## 8. Bridge to `TypedChainComposition.PflMmExact` -/
 def DataAgrees (s : SvmState) (p : Ptr) (a : ChainAcct) : Prop :=
@@ -433,10 +425,7 @@ theorem legSumRead_eq_chainLegSum {s : SvmState} {p : Ptr} (hv : SpanValid p Pfl
   congrArg List.sum (List.map_congr_left fun j hj => by
     have hjLt := List.mem_range.mp hj
     rw [chain_leg_eq_read hv hMem hjLt]
-    by_cases ha : (Leg.read s (legPtrAt p (UInt64.ofNat j))).active = 0
-    · rw [ite_eq_left ha, hClean (UInt64.ofNat j) (Specs.ofNat_lt8 hjLt) ha]
-      rfl
-    · rw [ite_eq_right ha])
+    exact ite_eq_right_iff.mpr fun ha => (congrArg UInt64.toNat (hClean _ (Specs.ofNat_lt8 hjLt) ha)).symm)
 theorem pflMmExact_iff_read {s : SvmState} {p : Ptr} (hv : SpanValid p PflOff.size) {a : ChainAcct}
     (hMem : DataAgrees s p a) (hClean : InactiveLegsClean s p) :
     TypedChainComposition.PflMmExact a ↔ PflMmExactRead s p := by

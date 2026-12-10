@@ -5,7 +5,7 @@
 -/
 import LeanSVM
 import LeanSVM.Verify.PeelFrameAuto
-import LeanSVM.Verify.MathAuto
+import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.TypedArrayAuto
 import LeanSVM.Verify.HandlerStepAuto
 import LeanSVM.Verify.StructUpdateAuto
@@ -95,12 +95,8 @@ macro "bdn " x:rcasesPat s:rcasesPat k:rcasesPat : tactic => `(tactic| (
 macro "bd" : tactic => `(tactic| bdn v _ hk)
 macro "fin" : tactic => `(tactic| obtain ⟨_, rfl⟩ := (pure_ok_iff _ _ _ _).mp h)
 macro "getX " L:ident r:ident : tactic => `(tactic| (
-  bdn v st_ hk
-  obtain ⟨hv, hst⟩ := ($L _ _ _ _).mp hk
-  clear hk
-  subst st_
-  rw [c.$r] at hv
-  subst hv))
+  replace h := HandlerStepAuto.step_get ($L _) h
+  rw [c.$r] at h))
 macro "setX " L:ident v:ident w:ident r:ident : tactic => `(tactic| (
   bd
   obtain ⟨r, w⟩ := $L _ _ _ _ f.$v hk
@@ -154,23 +150,17 @@ private def peelBindStep (h : Lean.Ident) : Lean.Elab.Tactic.TacticM Unit :=
       else if hd.isConstOf ``SolanaM.bind && args.size ≥ 3 then some args[2]! else none
     let some nm := (act?.bind (·.getAppFn.constName?)) | throwError "peel: not bind"
     let .str pre s := nm | throwError "peel: non-str"
-    let (hg, hn, cId) := (id `hg, id `hn, id `c)
-    let step (tail : Lean.Elab.Tactic.TacticM Unit) : Lean.Elab.Tactic.TacticM Unit := do
-      evs #[← `(tactic| obtain ⟨v_, st_, hk_, hb_⟩ := (bind_ok_iff _ _ _ _ _).mp $h:ident),
-            ← `(tactic| try clear $h:ident), ← `(tactic| have $h:ident := hb_), ← `(tactic| clear hb_)]
-      tail
-    let ob (pat : Lean.TSyntax `rcasesPat) (lem : Lean.TSyntax `term)
-        (after : Array (Lean.TSyntax `tactic) := #[]) := step do
-      evs (#[← `(tactic| obtain ⟨$pat, hst_⟩ := $lem), ← `(tactic| clear hk_), ← `(tactic| subst st_)] ++ after)
+    let (hg, hn) := (id `hg, id `hn)
     let st? := if pre == ``Dex then some (`vd, `wD, `rd) else if pre == ``Market then some (`vm, `wM, `rm)
       else if pre == ``PortfolioHeader then some (`vp, `wH, `rh) else if pre == ``Leg then some (`vl, `wL, `rl)
       else none
     if let some (v, w, r) := st? then
       if s.startsWith "get_" then
         let lem := id (Lean.Name.str pre (s ++ "_ok_iff"))
-        let ctxProj := id (Lean.Name.str ``Ctx r.toString)
-        ob (← `(rcasesPat| hv_)) (← `(term| ($lem _ _ _ _).mp hk_))
-          #[← `(tactic| rw [$ctxProj:ident $cId] at hv_), ← `(tactic| subst hv_)]
+        let proj := id (``Ctx ++ r)
+        let c := id `c
+        evs #[← `(tactic| replace $h := HandlerStepAuto.step_get ($lem _) $h),
+          ← `(tactic| rw [$proj $c] at $h:ident)]
       else
         let (vId, wId, rId) := (id v, id w, id r)
         let lem := id (Lean.Name.str pre ("read_after_" ++ s))
@@ -179,25 +169,21 @@ private def peelBindStep (h : Lean.Ident) : Lean.Elab.Tactic.TacticM Unit :=
         else if s.startsWith "sub_" then evs #[← `(tactic| sbX $lem $vId $wId $rId)]
         else if s.startsWith "require_" then
           let lem := id (Lean.Name.str pre (s ++ "_ok_iff"))
-          ob (← `(rcasesPat| $hg)) (← `(term| ($lem ..).mp hk_))
+          evs #[← `(tactic| obtain ⟨$hg, $h⟩ := HandlerStepAuto.step_guard ($lem _ _ _) $h)]
         else throwError "peel: op {nm}"
     else if nm == ``LeanSVM.checkedAdd64 || nm == ``LeanSVM.checkedSub64 then
-      let lem := id (if nm == ``LeanSVM.checkedAdd64 then ``checkedAdd64_ok_iff else ``checkedSub64_ok_iff)
-      step (evs #[← `(tactic| obtain ⟨$hn, hv_, _, hst_⟩ := ($lem _ _ _ _ _).mp hk_),
-        ← `(tactic| clear hk_), ← `(tactic| subst st_), ← `(tactic| subst hv_)])
-    else if nm == ``Percolator.Core.Kernels.pubkeyIsZero then
-      step (evs #[← `(tactic| have h_pz := PeelFrameAuto.pureM_pubkeyIsZero _ _ _ _ hk_),
-        ← `(tactic| clear hk_), ← `(tactic| subst st_)])
-    else if nm == ``LeanSVM.AccountView.dataLen then
-      step (evs #[← `(tactic| rw [AccountView.dataLen] at hk_),
-        ← `(tactic| obtain ⟨hv_, hst_⟩ := (rawLoadU64_ok_iff _ _ _ _).mp hk_),
-        ← `(tactic| clear hk_), ← `(tactic| subst st_)])
-    else if nm == ``LeanSVM.loadU64 || nm == ``LeanSVM.loadU8 || nm == ``LeanSVM.rawLoadU64 then
-      let lem := id (Lean.Name.mkStr3 "LeanSVM" "Verify" (s ++ "_ok_iff"))
-      ob (← `(rcasesPat| hv_)) (← `(term| ($lem ..).mp hk_)) #[← `(tactic| try subst hv_)]
+      let lem := id (if nm == ``LeanSVM.checkedAdd64 then ``SvmPeel.bind_checkedAdd64_ok
+        else ``SvmPeel.bind_checkedSub64_ok)
+      evs #[← `(tactic| obtain ⟨$hn, $h⟩ := $lem $h)]
     else if nm == ``LeanSVM.SolanaM.require || nm == ``LeanSVM.requireKeyEq then
-      let lem := id (if nm == ``LeanSVM.SolanaM.require then ``require_ok_iff else ``requireKeyEq_ok_iff)
-      ob (← `(rcasesPat| $hg)) (← `(term| ($lem ..).mp hk_))
+      let lem := id (if nm == ``LeanSVM.SolanaM.require then ``SvmPeel.bind_require_ok
+        else ``PeelFrameAuto.bind_requireKeyEq_ok)
+      evs #[← `(tactic| obtain ⟨$hg, $h⟩ := $lem $h)]
+    else if nm == ``Percolator.Core.Kernels.pubkeyIsZero then
+      evs #[← `(tactic| replace $h := PeelFrameAuto.bind_pubkeyIsZero_ok $h)]
+    else if [``LeanSVM.loadU8, ``LeanSVM.loadU64, ``LeanSVM.rawLoadU64, ``LeanSVM.AccountView.dataLen].contains nm then
+      let lem := id (`LeanSVM.Verify.SvmPeel ++ Lean.Name.mkSimple ("bind_" ++ s ++ "_ok"))
+      evs #[← `(tactic| replace $h := $lem $h)]
     else throwError "peel: unsupported op {nm}"
 
 elab "ctx_peel_step " h:ident : tactic => peelBindStep h
@@ -342,8 +328,7 @@ end Credit
 /-! ### 5. `mulHi64`, `StepOK`, saturating `mulDiv64*` -/
 private theorem u32_lo (x : UInt64) : (x &&& 0xFFFFFFFF).toNat = x.toNat % 2 ^ 32 := by
   rw [UInt64.toNat_and, show (0xFFFFFFFF : UInt64).toNat = 2 ^ 32 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
-private theorem u32_hi (x : UInt64) : (x >>> 32).toNat = x.toNat / 2 ^ 32 := by
-  simp [UInt64.toNat_shiftRight, Nat.shiftRight_eq_div_pow]
+private theorem u32_hi (x : UInt64) : (x >>> 32).toNat = x.toNat / 2 ^ 32 := UInt64ArithAuto.toNat_shiftRight x 32
 theorem mulHi64_spec (a b : UInt64) : (mulHi64 a b).toNat = a.toNat * b.toNat / 2 ^ 64 := by
   have hp {x y : Nat} (hx : x < 2 ^ 32) (hy : y < 2 ^ 32) : x * y < 2 ^ 64 :=
     Nat.lt_of_lt_of_eq (Nat.mul_lt_mul'' hx hy) (by decide)
@@ -609,15 +594,12 @@ private theorem qty_step {rawB oi raw r : UInt64} {s s' : SvmState} {f : Nat} {m
     (hm : m s = .ok r s' → r.toNat = f ∧ StepOK s s' 8)
     (h : (if (raw == 0) = true then pure 0 else if oi ≥ raw then pure rawB else m) s = .ok r s') :
     r.toNat = (if raw = 0 then 0 else if oi ≥ raw then rawB.toNat else f) ∧ StepOK s s' 8 := by
-  by_cases hr : raw = 0
-  · subst hr
-    obtain ⟨rfl, rfl⟩ := (pure_ok_iff _ _ _ _).mp (by simpa using h)
-    exact ⟨rfl, StepOK.refl _ _⟩
-  · simp only [beq_false_of_ne hr, Bool.false_eq_true, hr, ↓reduceIte] at h ⊢
-    by_cases hge : oi ≥ raw <;> simp only [hge, ↓reduceIte] at h ⊢
-    · obtain ⟨rfl, rfl⟩ := (pure_ok_iff _ _ _ _).mp h
+  by_cases hz : raw = 0 <;> by_cases ge : oi ≥ raw <;>
+    simp only [beq_iff_eq, hz, ge, ↓reduceIte] at h ⊢
+  all_goals first
+    | exact hm h
+    | obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp h
       exact ⟨rfl, StepOK.refl _ _⟩
-    · exact hm h
 theorem effQtyCeil_spec {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
     (h : effQtyCeil rawB oi raw s = .ok r s') :
     r.toNat = (if raw = 0 then 0 else if oi ≥ raw then rawB.toNat
@@ -658,11 +640,9 @@ theorem legEffectiveQty_spec {d m p lp : Ptr} (f : Frame d m p lp) {s0 s s' : Sv
     exact ⟨hq, hs, c.stackOnly f hs.2.1⟩
 /-! ### 8. Leg-array loops, `freeLegIfEmpty`, `verifyLegFreshAgainstMkt` -/
 theorem lt8_of_not_ge {idx : UInt64} (h : ¬ idx ≥ MAX_LEGS) : idx.toNat < 8 := by
-  have := c_max
-  u64_arith
+  exact UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h)
 theorem ge8_of_ge {idx : UInt64} (h : idx ≥ MAX_LEGS) : 8 ≤ idx.toNat := by
-  have := c_max
-  u64_arith
+  exact UInt64.le_iff_toNat_le.mp h
 theorem succ_toNat {idx : UInt64} (h : idx.toNat < 8) : (idx + 1).toNat = idx.toNat + 1 := by u64_arith
 private theorem kb_dec {idx : UInt64} (h : ¬ idx ≥ MAX_LEGS) : 8 - (idx + 1).toNat < 8 - idx.toNat := by
   have h8 := lt8_of_not_ge h
@@ -675,7 +655,7 @@ theorem FirstRes.stop {P : UInt64 → Prop} {idx : UInt64} (h : 8 ≤ idx.toNat)
   Or.inr ⟨rfl, fun _ hj hj8 => by omega⟩
 theorem FirstRes.here {P : UInt64 → Prop} {idx : UInt64} (h8 : idx.toNat < 8) (hp : P idx) : FirstRes P idx idx :=
   Or.inl ⟨h8, Nat.le_refl _, hp, fun _ hj hjr => by omega⟩
-private theorem kb_step {Q : UInt64 → Prop} {idx : UInt64} {b : Nat} (h8 : idx.toNat < 8) (hq : Q idx)
+theorem legRange_step {Q : UInt64 → Prop} {idx : UInt64} {b : Nat} (h8 : idx.toNat < 8) (hq : Q idx)
     (hall : ∀ j : UInt64, (idx + 1).toNat ≤ j.toNat → j.toNat < b → Q j) (j : UInt64) (hj : idx.toNat ≤ j.toNat)
     (hjb : j.toNat < b) : Q j := by
   have := succ_toNat h8
@@ -683,7 +663,8 @@ private theorem kb_step {Q : UInt64 → Prop} {idx : UInt64} {b : Nat} (h8 : idx
 theorem FirstRes.skip {P : UInt64 → Prop} {idx r : UInt64} (h8 : idx.toNat < 8) (hn : ¬ P idx)
     (hr : FirstRes P (idx + 1) r) : FirstRes P idx r := by
   have hs := succ_toNat h8
-  exact hr.imp (fun ⟨h1, h2, h3, h4⟩ => ⟨h1, by omega, h3, kb_step h8 hn h4⟩) fun ⟨h1, h2⟩ => ⟨h1, kb_step h8 hn h2⟩
+  exact hr.imp (fun ⟨h1, h2, h3, h4⟩ => ⟨h1, by omega, h3, legRange_step h8 hn h4⟩)
+    fun ⟨h1, h2⟩ => ⟨h1, legRange_step h8 hn h2⟩
 def LegMatch (s : SvmState) (p mid j : UInt64) : Prop :=
   (Leg.read s (legPtrAt p j)).active ≠ 0 ∧ (Leg.read s (legPtrAt p j)).marketId = mid
 theorem FirstRes.active {p mid r : UInt64} {s : SvmState} (hRes : FirstRes (LegMatch s p mid) 0 r)
@@ -720,7 +701,7 @@ theorem checkAllLegsFlatLoop_spec (p idx : UInt64) (s s' : SvmState) (h : checkA
   svm_symexec +split h
   · exact ⟨hpost, fun _ hj hj8 => absurd (ge8_of_ge hc) (by omega)⟩
   · obtain ⟨rfl, hall⟩ := checkAllLegsFlatLoop_spec p (idx + 1) s s' h
-    exact ⟨rfl, kb_step (lt8_of_not_ge hc) hreq hall⟩
+    exact ⟨rfl, legRange_step (lt8_of_not_ge hc) hreq hall⟩
 termination_by 8 - idx.toNat
 decreasing_by all_goals exact kb_dec hc
 theorem checkAllLegsFlatLoop_succeeds (p idx : UInt64) (s : SvmState)
@@ -817,7 +798,7 @@ private theorem fresh_step_fin {d m p : Ptr} (pf : PFrame d m p) {fc cur idx : U
     (h8 : idx.toNat < 8) (hm : MemStackOr s s2 (fun _ => False)) (ih : kb_All p fc cur rl (idx + 1) s2 s')
     (hidx : (Leg.read s (legPtrAt p idx)).active ≠ 0 → (Leg.read s (legPtrAt p idx)).side ≠ SIDE_FLAT →
       FreshFact s p fc cur rl idx) : kb_All p fc cur rl idx s s' := by
-  refine ⟨MemStackOr.trans_same hm ih.1, kb_step h8 hidx fun j hj hj8 => ?_⟩
+  refine ⟨MemStackOr.trans_same hm ih.1, legRange_step h8 hidx fun j hj hj8 => ?_⟩
   have e := Leg.read_eq_of_memStackOr (pf.leg hj8).vl hm (fun _ _ h => h)
   simpa only [FreshFact, e] using ih.2 j hj hj8
 private theorem verifyFresh_frame {p lp fc cur : UInt64} {rl : Bool} {s t : SvmState} {f : Unit → SolanaM Unit}
@@ -915,24 +896,17 @@ theorem MktRel.trans {D D1 D2 : Dex} {M M1 M2 : Market} {stable : Prop}
     (a : MktRel D D1 M M1 stable) (b : MktRel D1 D2 M1 M2) : MktRel D D2 M M2 stable :=
   ⟨b.inv ∘ a.inv, b.keys.trans a.keys, fun hs => (b.status trivial).trans (a.status hs)⟩
 
-private theorem sub_minU0_s {x a b : UInt64} (h1 : x.toNat ≤ a.toNat) (h2 : x.toNat ≤ b.toNat)
-    (hx : x = a ∨ x = b) : x - minU a b = 0 := by
-  have hm := minU_toNat a b
-  have he : x.toNat = (minU a b).toNat := by rcases hx with rfl | rfl <;> omega
-  rw [UInt64.toNat_inj.mp he, UInt64.sub_self]
 theorem credit_mkt_inv_spec {M : Market} {capDeb : UInt64} (hI : MktGlobalInv M) :
     MktGlobalInv { M with insFronted := M.insFronted - minU capDeb M.insFronted,
                           insurance := M.insurance + minU capDeb M.insFronted,
                           cumRepaid := M.cumRepaid + minU capDeb M.insFronted,
                           realizedPool := M.realizedPool + (capDeb - minU capDeb M.insFronted) } := by
   obtain ⟨h1, h2, h3, hmx, hz, h6⟩ := hI
-  have hF0 (hF : M.insFronted = 0) : M.insFronted - minU capDeb M.insFronted = 0 := by simp [hF, minU]
-  refine ⟨h1, h2, h3, ?_, fun hb => hF0 (hz hb), h6⟩
-  by_cases hF : M.insFronted = 0
-  · exact Or.inr (hF0 hF)
-  by_cases hc : capDeb.toNat ≤ M.insFronted.toNat
-  · exact Or.inl (by simp [sub_minU0_s (Nat.le_refl _) hc (Or.inl rfl), hmx.resolve_right hF])
-  · exact Or.inr (sub_minU0_s (by omega) (Nat.le_refl _) (Or.inr rfl))
+  refine ⟨h1, h2, h3, ?_, fun hb => by simp [hz hb, minU], h6⟩
+  rcases hmx with pool | fronted
+  · unfold minU
+    split <;> simp [pool]
+  · simp [fronted, minU]
 theorem realizeFrontedPnl_spec {d m p lp : Ptr} (f : Frame d m p lp) (posPnl rPool totPnl availIns ret : UInt64)
     (s s' : SvmState) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg} (hD : Dex.read s d = D)
     (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H) (hL : Leg.read s lp = L)
@@ -1147,9 +1121,8 @@ theorem newMargin_toNat {L : Leg} {M : Market} {bps eff n0 newMm : UInt64} (heff
   subst hNM
   unfold newMarginNat
   dsimp only
-  rw [← heff, ← hq]
-  by_cases hf : L.side = SIDE_FLAT <;> by_cases hr : 0 < L.rawBasis.toNat <;>
-    by_cases hn : n0.toNat < M.minMm.toNat <;> simp [hf, hr, hn, UInt64.lt_iff_toNat_lt]
+  rw [← heff, ← hq, UInt64ArithAuto.toNat_ite]
+  simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, UInt64.lt_iff_toNat_lt, UInt64.toNat_zero]
 theorem tot_nat {tot old new : UInt64} (hn : (if tot ≥ old then tot - old else 0).toNat + new.toNat < 2 ^ 64)
     (hle : old.toNat ≤ tot.toNat) :
     ((if tot ≥ old then tot - old else 0) + new).toNat + old.toNat = tot.toNat + new.toNat := by
@@ -1208,9 +1181,12 @@ theorem syncLegMargins_spec {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
   have hm := minU_toNat (newMm - L.lockedMm) H.capital
   unfold minU at hm
   unfold LockFacts lockRebal minU
-  by_cases hA : L.lockedMm > newMm <;> by_cases hB : newMm > L.lockedMm <;>
-    by_cases hT : (if newMm - L.lockedMm < H.capital then newMm - L.lockedMm else H.capital) > 0 <;>
-    simp only [hA, hB, hT, ↓reduceIte] at h ⊢
+  by_cases hA : L.lockedMm > newMm <;> simp only [hA, ↓reduceIte] at h ⊢
+  case' neg =>
+    by_cases hB : newMm > L.lockedMm <;> simp only [hB, ↓reduceIte] at h ⊢
+    case' pos =>
+      by_cases hT : (if newMm - L.lockedMm < H.capital then newMm - L.lockedMm else H.capital) > 0 <;>
+        simp only [hT, ↓reduceIte] at ⊢
   all_goals
     ctx_peel h
     try simp only [hT, ↓reduceIte] at h

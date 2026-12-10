@@ -81,18 +81,6 @@ theorem closeSide_effect (long : Bool) {m raw : Ptr} {w : Bool} {s t : SvmState}
   have same {u v : SvmState} (fr : SymExec.SymFrame (fun _ => False) u v) (hi : u.stackSp.toNat ≤ STACK_MEM_HI.toNat) :
       Market.read v m = Market.read u m := Market.read_eq_of_memStackOr vm (fr.to_memStackOr hi) fun _ _ => id
   let oiValue {oi raw a : UInt64} {s t : SvmState} (_ : deriveAdlU64 oi raw s = .ok a t) := oi
-  have w_adlShort (u : SvmState) (v : UInt64) := Market.set_adlShort_read m v (s := u)
-    (s' := u.writeU64 (m + Market.adlShortOff) v) vm rfl
-  have w_adlLong (u : SvmState) (v : UInt64) := Market.set_adlLong_read m v (s := u)
-    (s' := u.writeU64 (m + Market.adlLongOff) v) vm rfl
-  have w_rawBasisShort (u : SvmState) (v : UInt64) := Market.set_rawBasisShort_read m v (s := u)
-    (s' := u.writeU64 (m + Market.rawBasisShortOff) v) vm rfl
-  have w_rawBasisLong (u : SvmState) (v : UInt64) := Market.set_rawBasisLong_read m v (s := u)
-    (s' := u.writeU64 (m + Market.rawBasisLongOff) v) vm rfl
-  have w_oiShort (u : SvmState) (v : UInt64) := Market.set_oiShort_read m v (s := u)
-    (s' := u.writeU64 (m + Market.oiShortOff) v) vm rfl
-  have w_oiLong (u : SvmState) (v : UInt64) := Market.set_oiLong_read m v (s := u)
-    (s' := u.writeU64 (m + Market.oiLongOff) v) vm rfl
   cases long <;> simp only [sOi, sRaw, sAdl, closedSide, Bool.false_eq_true, ↓reduceIte] at run ⊢
   all_goals
     svm_symexec +split run using [closeSingleLegSide, adl_read]
@@ -102,7 +90,9 @@ theorem closeSide_effect (long : Bool) {m raw : Ptr} {w : Bool} {s t : SvmState}
         have adlRead := hderiveAdlU64_2 m vm
         try clear hreq
         try have mulRead := same (SymExec.SymFrame.of_mulDiv64 (by omega) hmulDiv) hi
-        simp only [*]
+        simp only [*, Market.set_adlShort_read m _ vm rfl, Market.set_rawBasisShort_read m _ vm rfl,
+          Market.set_oiShort_read m _ vm rfl, Market.set_adlLong_read m _ vm rfl,
+          Market.set_rawBasisLong_read m _ vm rfl, Market.set_oiLong_read m _ vm rfl]
         try rfl
       · apply (hframe.to_memStackOr hi).weaken
         intro x hx
@@ -162,15 +152,11 @@ theorem sweepResolvedDust_preserves_inv {d m p lp : Ptr} (f : Frame d m p lp) (s
         ∃ D' M', Ctx s s' d m p lp D' M' H L ∧ KeepsInv D M D' M' := by
       rw [← tailEq] at h
       repeat' (first | ctx_peel_step h | split at h)
-      all_goals fin
-      all_goals obtain ⟨k1, k2, k3, k4, k5, k6⟩ := kX
-      all_goals refine ⟨_, _, c, ?_, k2, k3, k4, k5, ?_⟩
       all_goals
-        first
-        | exact k1
-        | exact k6
-        | (unfold MktGlobalInv DexBucketsConserved at *
-           grind)
+        fin
+        obtain ⟨inv, frozen, mint, vault, balance, buckets⟩ := kX
+        refine ⟨_, _, c, ?_, frozen, mint, vault, balance, ?_⟩
+        all_goals first | assumption | grind [MktGlobalInv, DexBucketsConserved]
     repeat' (first | ctx_peel_step h | split at h)
     all_goals
       refine finish c ?_ h
