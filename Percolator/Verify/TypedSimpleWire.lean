@@ -356,7 +356,7 @@ private def MktKeep (m' m : Market) : Prop :=
   m'.dex = m.dex ∧ mktFrozenFields m' = mktFrozenFields m ∧ m'.magic = m.magic ∧ (MktGlobalInv m → MktGlobalInv m')
 private theorem keep_of_oracle_rules {pre post : Market} {s : SvmState} {ix : LeanSVM.ByteSlice}
     (rules : TypedCoreExactRules.OracleRules s ix pre post) : MktKeep post pre := by
-  have framed := congrArg (fun m => { m with premiumEwma := pre.premiumEwma }) rules.2.2.2.2.2.2.2.2.2
+  have framed := congrArg (fun m => { m with premiumEwma := pre.premiumEwma }) rules.2.2.2.2.2.2.2.2.2.2
   exact (congrArg (MktKeep post) framed).mp ⟨rfl, rfl, rfl, id⟩
 private theorem oracleRules (b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p)
     (hv : SpanValid b.mktData Market.size) (run : handleUpdateOracle ACC_MEM_LO b.tx.sPre = .ok () t) :

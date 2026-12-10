@@ -415,16 +415,74 @@ def OracleRules (s : SvmState) (ix : LeanSVM.ByteSlice) (pre post : Market) : Pr
   let premium := oraclePremium
     (pre.oiLong == 0 && pre.oiShort == 0 && pre.rawBasisLong == 0 && pre.rawBasisShort == 0)
     pre.fundingCfg (s.slot - pre.lastOracleSlot) pre.premiumEwma
+  let fundingRateCap := pre.markPrice.toNat *
+      (((pre.fundingCfg >>> 32) &&& 0xFFFF).toNat * 100 *
+        min (s.slot - pre.lastOracleSlot).toNat 720000) /
+      (POS_SCALE.toNat * SLOTS_PER_8H.toNat)
   pre.lastOracleSlot < s.slot ∧ 0 < price.toNat ∧ price ≤ MAX_PRICE ∧
     post.markPrice = price ∧ post.lastOracleSlot = s.slot ∧
     (empty → sign = 0 ∧ funding = 0) ∧ (pre.fundingCfg = 0 → sign = 0 ∧ funding = 0) ∧
     (¬ empty → diff.toNat + funding.toNat ≤ pre.markPrice.toNat *
       (if s.slot == pre.lastOracleSlot + 1 ∧ pre.maxMoveBps > 1 then pre.maxMoveBps >>> 1
         else pre.maxMoveBps).toNat / BPS_DEN.toNat ∧ (pre.fundingCfg ≠ 0 → sign ≤ 1)) ∧
+    (¬ empty ∧ pre.fundingCfg ≠ 0 → funding.toNat ≤ fundingRateCap) ∧
     KUpdate pre net.1 net.2 post.kLong post.kShort ∧
     { post with
       kLong := pre.kLong, kShort := pre.kShort, markPrice := pre.markPrice, lastOracleSlot := pre.lastOracleSlot } =
         { pre with premiumEwma := premium }
+
+private theorem fundingNumerator_toNat (cfg dt : UInt64) (hdt : dt.toNat <= 720000) :
+    ((((cfg >>> 32) &&& 0xFFFF) * 100 * dt).toNat) =
+      ((cfg >>> 32) &&& 0xFFFF).toNat * 100 * dt.toNat := by
+  have hmask : ((cfg >>> 32) &&& 0xFFFF).toNat <= 65535 := by
+    rw [UInt64.toNat_and]
+    exact Nat.and_le_right
+  have h100 : (100 : UInt64).toNat = 100 := rfl
+  have hmul100 : ((((cfg >>> 32) &&& 0xFFFF) * 100).toNat) =
+      ((cfg >>> 32) &&& 0xFFFF).toNat * 100 := by
+    refine MathAuto.toNat_mul_eq ?_
+    rw [h100]
+    exact Nat.lt_of_le_of_lt (Nat.mul_le_mul hmask (Nat.le_refl 100)) (by decide)
+  have hmulDt : ((((cfg >>> 32) &&& 0xFFFF) * 100 * dt).toNat) =
+      ((((cfg >>> 32) &&& 0xFFFF) * 100).toNat * dt.toNat) := by
+    refine MathAuto.toNat_mul_eq ?_
+    rw [hmul100]
+    exact Nat.lt_of_le_of_lt
+      (Nat.mul_le_mul (Nat.mul_le_mul hmask (Nat.le_refl 100)) hdt) (by decide)
+  rw [hmul100] at hmulDt
+  exact hmulDt
+
+private theorem fundingDtCap_toNat (dt : UInt64) :
+    (if dt < SLOTS_PER_8H * 10 then dt else SLOTS_PER_8H * 10).toNat =
+      min dt.toNat 720000 := by
+  have hconst : (SLOTS_PER_8H * 10 : UInt64).toNat = 720000 := rfl
+  split
+  next h =>
+    have hlt : dt.toNat < 720000 := by
+      rw [← hconst]
+      exact UInt64.lt_iff_toNat_lt.mp h
+    exact (Nat.min_eq_left (Nat.le_of_lt hlt)).symm
+  next h =>
+    have hge : 720000 <= dt.toNat := by
+      rw [← hconst]
+      exact Nat.le_of_not_lt fun hlt => h (UInt64.lt_iff_toNat_lt.mpr hlt)
+    rw [hconst]
+    exact (Nat.min_eq_right hge).symm
+
+private theorem fundingZero_of_le_if_zero {fund cap : UInt64}
+    (h : fund ≤ if 0 < cap then 0 else cap) : fund.toNat = 0 := by
+  have hcap : (if 0 < cap then (0 : UInt64) else cap).toNat = 0 := by
+    split
+    · simp
+    · next hnot =>
+        have hnotNat : ¬0 < cap.toNat := by
+          intro hlt
+          exact hnot (UInt64.lt_iff_toNat_lt.mpr hlt)
+        omega
+  rw [UInt64.le_iff_toNat_le] at h
+  rw [hcap] at h
+  omega
+
 /-- **F-09 (oracle funding & snap).** A successful compiled `handleUpdateOracle` caps price move plus
 funding by the clamp, forces zero funding when funding is disabled or the market is empty, snaps the
 mark to `newPrice`, and moves `kLong`/`kShort` exactly as the single combined `applySidePay` does. -/
@@ -454,7 +512,8 @@ theorem handleUpdateOracle_funding_and_snap (input : Ptr) (s s' : SvmState)
     obtain ⟨kL, kS, hP, hK⟩ := ca_join _ _ _ _ _ _ _ _ _ _ _ _ _ hv (by omega) (by omega) h
     rw [hP]
     exact ⟨hreq_2, UInt64.lt_iff_toNat_lt.mp hreq_3.1, hreq_3.2, rfl, rfl, fun _ => hz, fun _ => hz,
-      fun hn => absurd ⟨hE.1.1.1, hE.1.1.2, hE.1.2, hE.2⟩ hn, hK, rfl⟩
+      fun hn => absurd ⟨hE.1.1.1, hE.1.1.2, hE.1.2, hE.2⟩ hn,
+      fun hr => absurd ⟨hE.1.1.1, hE.1.1.2, hE.1.2, hE.2⟩ hr.1, hK, rfl⟩
   · -- Every funding branch resumes at the notional check on max(oiLong, oiShort).
     generalize joinEq : (if (if (_ : UInt64) > _ then _ else _) > (0 : UInt64) then _ else _ : SolanaM Unit) = tail at h
     simp only [Bool.and_eq_true, beq_iff_eq, and_assoc] at hE
@@ -465,6 +524,12 @@ theorem handleUpdateOracle_funding_and_snap (input : Ptr) (s s' : SvmState)
     let pre := Market.read s₁ mkt.dataPtr
     let price := s₁.readU64 (ix.ptr + 1)
     let diff := if price ≥ pre.markPrice then price - pre.markPrice else pre.markPrice - price
+    have rateBound (a b : UInt64) : (if a < b then a else b) ≤ a := by
+      split
+      next _ => exact UInt64.le_refl _
+      next h =>
+        exact UInt64.le_iff_toNat_le.mpr
+          (Nat.le_of_not_lt fun hnat => h (UInt64.lt_iff_toNat_lt.mpr hnat))
     have hHi1 : s₁.stackSp.toNat ≤ STACK_MEM_HI.toNat := by omega
     svm_symexec +split h
     all_goals
@@ -484,14 +549,53 @@ theorem handleUpdateOracle_funding_and_snap (input : Ptr) (s s' : SvmState)
       rw [show s₁.readU64 (mkt.dataPtr + Market.maxMoveBpsOff) = pre.maxMoveBps from rfl] at hmulDiv_2
       simp only [beq_iff_eq] at hmulDiv_2 ⊢
       refine ⟨hreq_2, UInt64.lt_iff_toNat_lt.mp hreq_3.1, hreq_3.2, trivial, trivial, fun hz => (hE hz).elim,
-        ?_, fun _ => ⟨?_, ?_⟩, hK, rfl⟩
+        ?_, fun _ => ⟨?_, ?_⟩, ?_, hK, rfl⟩
       all_goals first
         | exact fun _ => hreq_1
         | exact fun h0 => absurd (hF.trans h0) hc
         | exact fun h0 => absurd (hF.symm.trans hc) h0
         | exact fun _ => hreq_1.1
+        | have hcfg : s₁₁.readU64 (mkt.dataPtr + Market.fundingCfgOff) =
+              s₁.readU64 (mkt.dataPtr + Market.fundingCfgOff) := by
+            simpa [Market.read] using hF
+          rw [hcfg] at hmulDiv_2_1
+          have hrate : maxFundDelta.toNat =
+              pre.markPrice.toNat *
+                (((pre.fundingCfg >>> 32) &&& 0xFFFF) * 100 *
+                    if s.slot - pre.lastOracleSlot < SLOTS_PER_8H * 10 then
+                      s.slot - pre.lastOracleSlot
+                    else SLOTS_PER_8H * 10).toNat /
+                  (POS_SCALE * SLOTS_PER_8H).toNat := by
+            simpa [pre, Market.read] using hmulDiv_2_1
+          have hdtCap : (if s.slot - pre.lastOracleSlot < SLOTS_PER_8H * 10 then
+              s.slot - pre.lastOracleSlot
+            else SLOTS_PER_8H * 10).toNat <= 720000 := by
+            rw [fundingDtCap_toNat]
+            exact Nat.min_le_right _ _
+          have hnum : ((((pre.fundingCfg >>> 32) &&& 0xFFFF) * 100 *
+              (if s.slot - pre.lastOracleSlot < SLOTS_PER_8H * 10 then
+                s.slot - pre.lastOracleSlot
+              else SLOTS_PER_8H * 10)).toNat) =
+              ((pre.fundingCfg >>> 32) &&& 0xFFFF).toNat * 100 *
+                min (s.slot - pre.lastOracleSlot).toNat 720000 := by
+            rw [fundingNumerator_toNat _ _ hdtCap, fundingDtCap_toNat]
+          rw [hnum] at hrate
+          have hden : (POS_SCALE * SLOTS_PER_8H : UInt64).toNat =
+              POS_SCALE.toNat * SLOTS_PER_8H.toNat := rfl
+          rw [hden] at hrate
+          have hfund := UInt64.le_trans hreq_1.2 (rateBound ..)
+          rw [UInt64.le_iff_toNat_le] at hfund
+          exact fun _ => Nat.le_trans hfund (Nat.le_of_eq hrate)
         | change diff.toNat + _ ≤ _
           exact Nat.le_trans (by omega : diff.toNat + _ ≤ maxAllowed.toNat) (Nat.le_of_eq hmulDiv_2)
+        | exact fun _ => by
+            have hfund : (s₁.readU64 (ix.ptr + 10)).toNat = 0 := by
+              first
+              | have hle := hreq_1.2
+                rw [hle]
+                simp
+              | exact fundingZero_of_le_if_zero hreq_1.2
+            exact Nat.le_trans (by omega) (Nat.zero_le _)
 /-! ## Section F-08: compiled `handleLiquidate` -/
 section Liquidation
 open Percolator.Core.Kernels Percolator.Core.Kernels.Specs Percolator.Verify.TypedLiqPhases
