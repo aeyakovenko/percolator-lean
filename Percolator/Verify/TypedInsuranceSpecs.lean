@@ -1092,7 +1092,8 @@ private theorem minShares_deposit_nat (oRS oMin newRec : UInt64) :
     · simp [h0, hn, hle, Nat.min_eq_left (UInt64.le_iff_toNat_le.mp hle)]
     · simp [h0, hn, hle, Nat.min_eq_right (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (Std.not_le.mp hle)))]
 
-private theorem depB_clock {β : Type} {f : UInt64 → SolanaM β} {r : β} {s t : SvmState}
+/-- The module's clock read is `LeanSVM.getClockSlot`: it returns `s.slot` and only uses 40 stack bytes. -/
+private theorem ins_clock {β : Type} {f : UInt64 → SolanaM β} {r : β} {s t : SvmState}
     (room : 41 ≤ s.stackSp.toNat) (run : (InsuranceModule.getClockSlot >>= f) s = .ok r t) :
     ∃ u, u.cpiHandler = s.cpiHandler ∧ SymExec.SymFrame (fun _ => False) s u ∧ StackStep s u 40 ∧
       f s.slot u = .ok r t := by
@@ -1215,7 +1216,7 @@ theorem compiled_insDeposit_refines_insPoolStep {input : Ptr} {s s' : SvmState}
   have hMS : MemStackOr s sm (fun x => inSpan (AccountView.dataPtr receipt) InsRecOff.size x ∨
       inSpan (pool.dataPtr + InsPoolOff.totalShares) 8 x) := by
     svm_frame_close
-  svm_symexec h using [depB_clock, peel_accs7_alloc]
+  svm_symexec h using [ins_clock, peel_accs7_alloc]
   obtain ⟨⟨⟩, sCpi, hCpi, hLog⟩ := (bind_ok_iff ..).mp h
   obtain ⟨-, hs'⟩ := SvmStep.ok.inj hLog
   have r64 (p : Ptr) : s'.readU64 p = sCpi.readU64 p := by
@@ -1334,16 +1335,6 @@ theorem poolCashOff_cases (k : UInt8) : poolCashOff k = MktOff.insurance ∨ poo
 theorem poolCashOff_fit (k : UInt8) : (poolCashOff k).toNat + 8 ≤ MktOff.size.toNat := by
   rcases poolCashOff_cases k with h | h <;> rw [h] <;> decide
 
-private theorem wdC_clock {β : Type} {f : UInt64 → SolanaM β} {r : β} {s t : SvmState}
-    (room : 41 ≤ s.stackSp.toNat) (run : (InsuranceModule.getClockSlot >>= f) s = .ok r t) :
-    ∃ u, SymExec.SymFrame (fun _ => False) s u ∧ StackStep s u 40 ∧ u.cpiHandler = s.cpiHandler ∧
-      f s.slot u = .ok r t := by
-  obtain ⟨v, u, hc, hn⟩ := (bind_ok_iff ..).mp run
-  have hc' := ins_getClockSlot_eq v s u hc
-  obtain ⟨w, hw, hF, hS, -⟩ := AgaveAuto.step_getClockSlot (f := pure) room (by rwa [bind_pure])
-  obtain ⟨rfl, rfl⟩ := SvmStep.ok.inj (hc'.symm.trans hw)
-  exact ⟨_, hF, hS, SvmMetaPres.getClockSlot.cpiHandler hc', hn⟩
-
 private theorem wdC_exitCap {β : Type} {rData : Ptr} {delay burn : UInt64} {f : UInt64 → SolanaM β} {r : β}
     {s t : SvmState} (room : StackRoom s 49) (run : (exitCapLimit rData delay burn >>= f) s = .ok r t) :
     ∃ c u, SymExec.SymFrame (fun _ => False) s u ∧ StackStep s u 48 ∧ u.cpiHandler = s.cpiHandler ∧
@@ -1358,7 +1349,7 @@ private theorem wdC_exitCap {β : Type} {rData : Ptr} {delay burn : UInt64} {f :
   unfold exitCapLimit at hc
   by_cases hD : delay > 0
   · simp only [hD, ↓reduceIte] at hc
-    svm_symexec hc using [wdC_clock]
+    svm_symexec hc using [ins_clock]
     subst hret
     refine ⟨hframe, hstack, (mulDiv64_preservesMeta _ _ _ _ _ _ hmulDiv).2.2.2.2.2.2.2.trans hgetClockSlot,
       fun h0 => absurd (h0 ▸ hD) (by decide), fun hM _ => ?_, hn⟩
@@ -1436,7 +1427,7 @@ private theorem wdC_cd {s s' : SvmState} {rData : Ptr} {cd : UInt64} {f : Solana
       f u = .ok () s' := by
   by_cases hc : cd > 0
   · simp only [hc, ↓reduceIte] at h
-    svm_symexec h using [wdC_clock]
+    svm_symexec h using [ins_clock]
     refine ⟨s₁, hframe, hstack, hgetClockSlot, fun _ => ?_, h⟩
     have := UInt64.le_iff_toNat_le.mp hreq
     rwa [u64_add_toNat_noWrap hadd] at this
@@ -2087,14 +2078,6 @@ private theorem rqD_live_nav {c : Bool} {pData mData : Ptr} {f : UInt64 → Sola
     svm_symexec h2
     exact ⟨_, fun _ => hId, Or.inr (u64_add_toNat_noWrap hadd), h2⟩
 
-/-- The module's clock read is `LeanSVM.getClockSlot`: it returns `s.slot` and only uses 40 stack bytes. -/
-private theorem rqD_clock {β : Type} {f : UInt64 → SolanaM β} {r : β} {s t : SvmState}
-    (room : 41 ≤ s.stackSp.toNat) (run : (InsuranceModule.getClockSlot >>= f) s = .ok r t) :
-    ∃ u, LeanSVM.getClockSlot s = .ok s.slot u ∧ SymExec.SymFrame (fun _ => False) s u ∧
-      MathSpecs.StackStep s u 40 ∧ f s.slot u = .ok r t := by
-  obtain ⟨v, u, hc, hf⟩ := (bind_ok_iff ..).mp run
-  exact AgaveAuto.step_getClockSlot room ((bind_ok_iff ..).mpr ⟨v, u, ins_getClockSlot_eq _ _ _ hc, hf⟩)
-
 /-- `RequestWithdraw` verifies the owner signature, takes `0 < req ≤ shares` with no request pending, binds
 `mkt` to the pool, records `pending = req`, `requestSlot = slot`, `unlock = slot + delay` and the exit cap
 `floor(req * nav / totalShares)` for some `nav ≤ I + F`; shares stay at risk (`totalShares`/`shares` untouched). -/
@@ -2134,7 +2117,7 @@ theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
   svm_symexec h using [checkInsPool]
   obtain ⟨nav, -, hNav, h⟩ := rqD_live_nav h
   have hRoom : MathSpecs.StackRoom s 8 := ⟨by omega, hSpHi⟩
-  svm_symexec h using [rqD_clock]
+  svm_symexec h using [ins_clock]
   refine ⟨pool, receipt, owner, mkt, ix, progId, hparse, UInt64.le_iff_toNat_le.mp hreq, hreq_2, hreq_10,
     hreq_9, hreq_13, UInt64.lt_iff_toNat_lt.mp hreq_11, UInt64.le_iff_toNat_le.mp hreq_15, hreq_16,
     UInt64.lt_iff_toNat_lt.mp hreq_12, fun (_ : SpanValid _ InsRecOff.size) (_ : SpanValid _ 8) _ _ => ?_⟩
@@ -2172,7 +2155,7 @@ theorem compiled_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
          s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) := by
   unfold InsuranceModule.handleCancelWithdraw at h
-  svm_symexec h using [rqD_clock]
+  svm_symexec h using [ins_clock]
   exact ⟨receipt, owner, _, progId, hparse, hreq_1, hreq_5, fun (_ : SpanValid _ InsRecOff.size) => by
     svm_pres_close⟩
 
@@ -2299,8 +2282,8 @@ def acctMktInsurance (a : ChainAcct) : UInt64 := byteArrayReadU64 a.data MktOff.
 def acctMktInsFronted (a : ChainAcct) : UInt64 := byteArrayReadU64 a.data MktOff.insFronted.toNat
 def acctMktInsuranceAuth (a : ChainAcct) : Pubkey := byteArrayReadPubkey a.data MktOff.insuranceAuth.toNat
 
-/-- **Core Insurance Custody & Origination-Cap Step Law (`MktInsStepLaw`)**:
-    Captures EVERY possible Core transition `(I₁, F₁) → (I₂, F₂)` on a live market `a1 → a2`:
+/-- **Core insurance custody and origination-cap step law (`MktInsStepLaw`)**: the law a Core transition
+    `(I₁, F₁) → (I₂, F₂)` of a live market `a1 → a2` must obey for `CombinedInsStep.coreMktStep`:
     - Status monotonicity on resolved: `acctMktStatus a1 = STATUS_RESOLVED → acctMktStatus a2 = STATUS_RESOLVED`.
     - Zero fronted on resolved: once resolved from non-resolved (or already `F₁ = 0`), `F₂ = 0`.
     - **Case 1 (No `Op 9` withdrawal)**:
@@ -2313,7 +2296,13 @@ def acctMktInsuranceAuth (a : ChainAcct) : Pubkey := byteArrayReadPubkey a.data 
         resolution/dust-sweep NEVER reduces liquid cash `I` (`I₁ ≤ I₂`; only `F` may be swept to `0`).
     - **Case 2 (`Op 9` withdrawal by `insuranceAuth`)**:
       `acctMktInsuranceAuth a1 ≠ Pubkey.zero ∧ acctMktInsuranceAuth a1 ∈ signers ∧ F₂ = F₁ ∧ I₂ ≤ I₁`
-      (withdraws ONLY up to unencumbered cash `I₁`, leaving `F` untouched!). -/
+      (withdraws ONLY up to unencumbered cash `I₁`, leaving `F` untouched!).
+    **Proved** for Core `Op 8`/`9`/`24`/`25` at every account key of the committed transaction
+    (`TypedModuleMathAndIns.core_depositInsurance_mktInsStepLaw` and its three siblings) and for `ResolveMarket`
+    with open PnL at the resolved market. The repayment and fronting kernel records satisfy it under their exact
+    side conditions (`mktInsStepLaw_of_repayRecord`, `mktInsStepLaw_of_frontRecord`). **Assumed** at the
+    transaction level for Ops 2, 10-14, 16 (zero PnL), 17 and 23, which have no committed-account spec of the
+    market `(I, F, status)` transition yet (exact list in `TypedModuleMathAndIns`). -/
 def MktInsStepLaw (progId : Pubkey) (signers : List Pubkey) (a1 a2 : ChainAcct) : Prop :=
   isLiveMktAcct progId a1 → isLiveMktAcct progId a2 →
     let I1 := (acctMktInsurance a1).toNat

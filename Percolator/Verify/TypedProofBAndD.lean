@@ -276,8 +276,8 @@ private theorem step_preserves {bps : Nat} {origin s s' : LpPool}
     exact ⟨hO, Nat.lt_of_lt_of_le hS (Nat.le_add_right _ _), by lin, cross hF hC hS,
       fun h => by simpa using cross (k := 1) (by simpa using hN h) hD hS⟩
   | donate | repay _ hR =>
-    exact ⟨hO, hP, by lin, Nat.le_trans hF (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _
-      (Nat.le_add_right _ _))), fun h => Nat.le_trans (hN h) (Nat.mul_le_mul_right _ (by lin))⟩
+    exact ⟨hO, hP, by lin, Nat.le_trans hF (Nat.mul_le_mul_right _ (Nat.mul_le_mul_right _ (Nat.le_add_right _ _))),
+      fun h => Nat.le_trans (hN h) (Nat.mul_le_mul_right _ (by lin))⟩
   | withdraw b hB =>
     have hPay := payout_le (I := s.I) (Nat.le_of_lt hB) hP
     have hStay := staying_lp_cash_per_share_non_decreasing b s.I s.S (Nat.le_of_lt hB) hP
@@ -291,8 +291,7 @@ private theorem step_preserves {bps : Nat} {origin s s' : LpPool}
       rw [← Nat.mul_add, Nat.sub_add_cancel hBps]
     have h3 := Nat.mul_le_mul_right (10000 - bps) (hN hRes)
     rw [Nat.mul_right_comm (s.I + s.F)] at h3
-    refine ⟨hO, hP, by lin, ?_, fun _ => Nat.le_trans (hN hRes) (Nat.mul_le_mul_right _
-      (by lin))⟩
+    refine ⟨hO, hP, by lin, ?_, fun _ => Nat.le_trans (hN hRes) (Nat.mul_le_mul_right _ (by lin))⟩
     have hK : (s.I + s.F) * (10000 - bps) ≤ (s.I - d) * 10000 := by omega
     rw [Nat.mul_right_comm (origin.I + origin.F)]
     exact Nat.le_trans h3 (Nat.mul_le_mul_right _ hK)

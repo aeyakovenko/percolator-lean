@@ -124,8 +124,10 @@ theorem settled_positive_pnl_counterexample :
      rintro _ rfl _
      rfl)
 
-private theorem oracle_rounding (oi rawW rawL deltaK : Nat) (hw : oi ≤ rawW) (hl : oi ≤ rawL) :
-    rawW * winnerGainKNat oi rawW deltaK ≤ rawL * loserLossKNat oi rawL deltaK := by
+private theorem oracle_rounding (oiW oi rawW rawL deltaK : Nat) (e : oi = oiW) (hw : oiW ≤ rawW)
+    (hl : oi ≤ rawL) :
+    rawW * winnerGainKNat oiW rawW deltaK ≤ rawL * loserLossKNat oi rawL deltaK := by
+  subst e
   have h1 : rawW * winnerGainKNat oi rawW deltaK ≤ oi * deltaK := by
     unfold winnerGainKNat
     split
@@ -186,51 +188,6 @@ private theorem sidePay_preserves {m : Market} {legs : List Leg} (h : MarketPnlS
     simp only [Int.sub_eq_add_neg, Int.mul_add, Int.mul_neg] <;>
     omega
 
-set_option hygiene false in
-local macro "finishSidePay " side:term:arg add:ident sub:ident : tactic =>
-  `(tactic| (
-    obtain ⟨gain, sG, hGain, run⟩ := (bind_ok_iff _ _ _ _ _).mp run
-    obtain ⟨hg, gs⟩ := winnerStep (sp.mono (by decide)) hGain
-    obtain ⟨_, sA, hAdd, run⟩ := (bind_ok_iff _ _ _ _ _).mp run
-    obtain ⟨ha, _, _, hbound, _⟩ := $add _ _ _ _ _ hp hAdd
-    have asp := ((addU64AtErr_ok_iff _ _ _ _ _ _ _).mp hAdd).2.2.2
-    obtain ⟨loss, sL, hLoss, run⟩ := Percolator.Verify.KernelSpecs.do_if_val_jp_ok run
-    obtain ⟨hl, ls⟩ := loserStep (by
-      rw [asp]
-      exact gs.1.room_after sp) hLoss
-    obtain ⟨_, _, hSub, run⟩ := (bind_ok_iff _ _ _ _ _).mp run
-    obtain ⟨_, rfl⟩ := (pure_ok_iff _ _ _ _).mp run
-    obtain ⟨hb, _, _, hle, _⟩ := $sub _ _ _ _ _ _ hp hSub
-    have rG : Market.read sG p = Market.read s p := by
-      have frame := gs.2.1
-      svm_frame_close
-    have rL : Market.read sL p = Market.read sA p := by
-      have frame := ls.2.1
-      svm_frame_close
-    rw [rL, ha, rG] at hb hle
-    rw [rG] at hbound
-    rw [hb]
-    apply sidePay_preserves h $side hbound hle
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [hg, hl]
-    first
-    | change (Market.read s p).rawBasisShort.toNat *
-          winnerGainKNat (Market.read s p).oiShort.toNat (Market.read s p).rawBasisShort.toNat
-            (delta * K_SCALE).toNat ≤
-        (Market.read s p).rawBasisLong.toNat *
-          loserLossKNat (Market.read s p).oiLong.toNat (Market.read s p).rawBasisLong.toNat
-            (delta * K_SCALE).toNat
-      rw [← h.balanced]
-      exact oracle_rounding _ _ _ _ (h.balanced ▸ h.short_le_raw) h.long_le_raw
-    | change (Market.read s p).rawBasisLong.toNat *
-          winnerGainKNat (Market.read s p).oiLong.toNat (Market.read s p).rawBasisLong.toNat
-            (delta * K_SCALE).toNat ≤
-        (Market.read s p).rawBasisShort.toNat *
-          loserLossKNat (Market.read s p).oiShort.toNat (Market.read s p).rawBasisShort.toNat
-            (delta * K_SCALE).toNat
-      rw [h.balanced]
-      exact oracle_rounding _ _ _ _ (h.balanced ▸ h.long_le_raw) h.short_le_raw))
-
 theorem op4_oracle_update_preserves_pnlSolvent {p : Ptr} {s t : SvmState}
     {winLong : Bool} {delta : UInt64} {legs : List Leg}
     (hp : SpanValid p Market.size) (sp : StackRoom s 16)
@@ -245,12 +202,43 @@ theorem op4_oracle_update_preserves_pnlSolvent {p : Ptr} {s t : SvmState}
     exact h
   simp only [hz, Bool.false_eq_true, ↓reduceIte] at run
   cases winLong
-  · simp only [Bool.false_eq_true, ↓reduceIte] at run
+  all_goals
+    simp only [Bool.false_eq_true, ↓reduceIte] at run
     svm_peel_fast run
-    finishSidePay false Market.read_after_add_kShort Market.read_after_sub_kLong
-  · simp only [↓reduceIte] at run
-    svm_peel_fast run
-    finishSidePay true Market.read_after_add_kLong Market.read_after_sub_kShort
+    obtain ⟨gain, sG, hGain, run⟩ := (bind_ok_iff _ _ _ _ _).mp run
+    obtain ⟨hg, gs⟩ := winnerStep (sp.mono (by decide)) hGain
+    obtain ⟨_, sA, hAdd, run⟩ := (bind_ok_iff _ _ _ _ _).mp run
+    have asp := ((addU64AtErr_ok_iff _ _ _ _ _ _ _).mp hAdd).2.2.2
+    obtain ⟨loss, sL, hLoss, run⟩ := Percolator.Verify.KernelSpecs.do_if_val_jp_ok run
+    obtain ⟨hl, ls⟩ := loserStep (by
+      rw [asp]
+      exact gs.1.room_after sp) hLoss
+    obtain ⟨_, _, hSub, run⟩ := (bind_ok_iff _ _ _ _ _).mp run
+    obtain ⟨_, rfl⟩ := (pure_ok_iff _ _ _ _).mp run
+    have rG : Market.read sG p = Market.read s p := by
+      have frame := gs.2.1
+      svm_frame_close
+    have rL : Market.read sL p = Market.read sA p := by
+      have frame := ls.2.1
+      svm_frame_close
+  · obtain ⟨ha, _, _, hbound, _⟩ := Market.read_after_add_kShort _ _ _ _ _ hp hAdd
+    obtain ⟨hb, _, _, hle, _⟩ := Market.read_after_sub_kLong _ _ _ _ _ _ hp hSub
+    rw [rL, ha, rG] at hb hle
+    rw [rG] at hbound
+    rw [hb]
+    apply sidePay_preserves h false hbound hle
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hg, hl]
+    exact oracle_rounding _ _ _ _ _ (congrArg UInt64.toNat h.balanced) h.short_le_raw h.long_le_raw
+  · obtain ⟨ha, _, _, hbound, _⟩ := Market.read_after_add_kLong _ _ _ _ _ hp hAdd
+    obtain ⟨hb, _, _, hle, _⟩ := Market.read_after_sub_kShort _ _ _ _ _ _ hp hSub
+    rw [rL, ha, rG] at hb hle
+    rw [rG] at hbound
+    rw [hb]
+    apply sidePay_preserves h true hbound hle
+    simp only [↓reduceIte]
+    rw [hg, hl]
+    exact oracle_rounding _ _ _ _ _ (congrArg UInt64.toNat h.balanced.symm) h.long_le_raw h.short_le_raw
 
 theorem oracle_price_and_funding_preserve_pnlSolvent {p : Ptr} {s a b c t : SvmState}
     {priceLong fundingLong : Bool} {priceDelta fundingDelta price slot : UInt64} {legs : List Leg}
@@ -470,9 +458,7 @@ theorem uncovered_settlement_counterexample :
       ¬ ((0 : Int) * D_PNL + 0 + 0 ≥ (1 + 0) * D_PNL)
     decide
   cases hrun : witnessSettle with
-  | err _ _ =>
-    rw [hrun] at obs
-    exact obs.elim
+  | err _ _ => simp only [hrun] at obs
   | ok sf t =>
     rw [hrun] at obs
     obtain ⟨rfl, st, viol⟩ := obs
@@ -491,9 +477,7 @@ theorem winddown_close_counterexample :
     change (0 : UInt64) ≠ POS_SCALE
     decide
   cases hrun : witnessClose with
-  | err _ _ =>
-    rw [hrun] at obs
-    exact obs.elim
+  | err _ _ => simp only [hrun] at obs
   | ok u t =>
     cases u
     rw [hrun] at obs
@@ -583,15 +567,13 @@ theorem active_closeLong_readback {p rawClose : UInt64} {s t : SvmState} (hp : S
   obtain ⟨hraw, _⟩ := Market.read_after_set_rawBasisLong _ _ _ _ hp setRaw
   have hsp : StackRoom middle 8 := by
     unfold StackRoom at sp ⊢
-    rw [storeU64_sp setRaw]
-    exact sp
+    rwa [storeU64_sp setRaw]
   have step := (deriveAdlU64_spec hsp derive).2.2
   obtain ⟨hAdl', _⟩ := Market.read_after_set_adlLong _ _ _ _ hp hAdl
   have hoi' : (s.readU64 (p + Market.oiLongOff)).toNat ≤
       (s.readU64 (p + Market.rawBasisLongOff) - rawClose).toNat := by
     change (Market.read s p).oiLong.toNat ≤ _
-    rw [hoi]
-    exact Nat.zero_le _
+    simp [hoi]
   have hbound := deriveAdl_respects_raw hsp hoi' derive
   refine ⟨hoi, hle, adl, ?_, ?_⟩
   · rw [hAdl']
@@ -601,8 +583,7 @@ theorem active_closeLong_readback {p rawClose : UInt64} {s t : SvmState} (hp : S
     rfl
   · change ((Market.read s p).rawBasisLong - rawClose).toNat * adl.toNat ≤
         (Market.read s p).oiLong.toNat * ADL_ONE.toNat at hbound
-    rw [hoi] at hbound
-    exact Nat.eq_zero_of_le_zero hbound
+    simpa [hoi] using hbound
 
 theorem bilateralReduceCore_checked_sides {m p q : Ptr} {i j qty redL redS slot : UInt64}
     {s t : SvmState} {requirePosRemEff : Bool} (sp : StackRoom s 16)

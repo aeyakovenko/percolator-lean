@@ -26,24 +26,18 @@ theorem matcher_notional_weighted_discount_bound (B S h : Nat) (isBuy : Bool) :
     (B = S → 0 < B → discount = h / 2) ∧
     discount * sideTotal ≤ (h / 2) * min B S := by
   dsimp only [Matcher.notionalDiscountNat]
-  let total := if isBuy then B else S
-  change ((h / 2) * min B S) / total ≤ h / 2 ∧
-    (B = S → 0 < B → ((h / 2) * min B S) / total = h / 2) ∧
-    ((h / 2) * min B S) / total * total ≤ (h / 2) * min B S
-  have hMatched : min B S ≤ total := by
-    cases isBuy
-    · exact Nat.min_le_right _ _
-    · exact Nat.min_le_left _ _
-  refine ⟨?_, ?_, Nat.div_mul_le_self _ _⟩
-  · by_cases hZero : total = 0
-    · simp [hZero]
-    · exact (Nat.div_le_iff_le_mul (Nat.pos_of_ne_zero hZero)).2 (by
-        have hMul := Nat.mul_le_mul_left (h / 2) hMatched
+  have hT : B = S → (if isBuy then B else S) = B := fun h => by cases isBuy <;> simp [h]
+  have hM : min B S ≤ if isBuy then B else S := by
+    cases isBuy <;> simp [Nat.min_le_left, Nat.min_le_right]
+  generalize (if isBuy then B else S) = total at hT hM ⊢
+  refine ⟨?_, fun hEq hPos => ?_, Nat.div_mul_le_self _ _⟩
+  · rcases Nat.eq_zero_or_pos total with rfl | hp
+    · simp
+    · exact (Nat.div_le_iff_le_mul hp).2 (by
+        have := Nat.mul_le_mul_left (h / 2) hM
         omega)
-  · intro hEq hPos
-    subst S
-    have hTotal : total = B := by cases isBuy <;> rfl
-    rw [hTotal, Nat.min_self, Nat.mul_div_cancel _ hPos]
+  · subst hEq
+    rw [hT rfl, Nat.min_self, Nat.mul_div_cancel _ hPos]
 
 theorem matcher_one_atom_opposite (h : Nat) (hBps : h ≤ 10_000) :
     Matcher.notionalDiscountNat h (min 1_000_000 1) 1_000_000 = 0 := by
@@ -72,63 +66,38 @@ private theorem notional_compare (a b : Matcher.Notional) :
 private theorem notional_scale (a : Matcher.Notional) (factor : UInt64)
     (fits : notionalValue a * factor.toNat < 2 ^ 128) :
     notionalValue (a.scale factor) = notionalValue a * factor.toNat := by
-  let loProduct := a.lo.toNat * factor.toNat
-  let hiProduct := a.hi.toNat * factor.toNat
-  have heq : notionalValue a * factor.toNat = hiProduct * 2 ^ 64 + loProduct := by
-    simp only [notionalValue, Nat.add_mul, hiProduct, loProduct]
-    rw [Nat.mul_right_comm a.hi.toNat]
-  rw [heq] at fits
-  have hHi : hiProduct < 2 ^ 64 := by omega
-  have hAdd : hiProduct + loProduct / 2 ^ 64 < 2 ^ 64 := by omega
-  have hHiWord : (a.hi * factor).toNat = hiProduct := by
-    rw [UInt64.toNat_mul, Nat.mod_eq_of_lt hHi]
-  unfold Matcher.Notional.scale notionalValue
-  rw [u64_add_toNat_noWrap (by rw [hHiWord, mulHiNat]; exact hAdd), hHiWord, mulHiNat,
-    UInt64.toNat_mul]
-  change (hiProduct + loProduct / 2 ^ 64) * 2 ^ 64 + loProduct % 2 ^ 64 = notionalValue a * factor.toNat
-  rw [heq]
-  have hSplit := Nat.div_add_mod loProduct (2 ^ 64)
-  omega
+  unfold Matcher.Notional.scale notionalValue at *
+  have h1 := a.hi.toNat_lt
+  have h2 := Nat.div_add_mod (a.lo.toNat * factor.toNat) (2 ^ 64)
+  rw [Nat.add_mul, Nat.mul_right_comm] at fits ⊢
+  have h3 : a.hi.toNat * factor.toNat < 2 ^ 64 := by omega
+  have hh : (a.hi * factor).toNat = a.hi.toNat * factor.toNat := by
+    rw [UInt64.toNat_mul, Nat.mod_eq_of_lt h3]
+  rw [u64_add_toNat_noWrap, hh, mulHiNat, UInt64.toNat_mul]
+  · omega
+  · rw [hh, mulHiNat]
+    omega
 
 private theorem notional_add_product (a : Matcher.Notional) (qty mark : UInt64)
     (fits : notionalValue a + qty.toNat * mark.toNat < 2 ^ 128) :
     notionalValue (a.addProduct qty mark) = notionalValue a + qty.toNat * mark.toNat := by
-  let product := qty.toNat * mark.toNat
-  let low := product % 2 ^ 64
-  let high := product / 2 ^ 64
-  have splitProduct : 2 ^ 64 * high + low = product := Nat.div_add_mod _ _
-  have hLow : (qty * mark).toNat = low := UInt64.toNat_mul _ _
-  let lo := (a.lo + qty * mark).toNat
-  have hLo : lo = (a.lo.toNat + low) % 2 ^ 64 := by
-    dsimp only [lo]
-    rw [UInt64.toNat_add, hLow]
-  have hCarry : (if a.lo + qty * mark < a.lo then (1 : UInt64) else 0).toNat =
-      (a.lo.toNat + low) / 2 ^ 64 := by
-    have hLowLt : low < 2 ^ 64 := Nat.mod_lt _ (by decide)
-    have hWord := a.lo.toNat_lt
-    by_cases h : a.lo + qty * mark < a.lo
-    · rw [ite_eq_left h]
-      have hc : lo < a.lo.toNat := UInt64.lt_iff_toNat_lt.mp h
-      change 1 = _
-      omega
-    · rw [ite_eq_right h]
-      have hc : a.lo.toNat ≤ lo := Nat.le_of_not_gt (fun ht => h (UInt64.lt_iff_toNat_lt.mpr ht))
-      change 0 = _
-      omega
-  have highWord : (Core.Kernels.mulHi64 qty mark).toNat = high := mulHiNat qty mark
-  have hWide : a.hi.toNat + high + (a.lo.toNat + low) / 2 ^ 64 < 2 ^ 64 := by
-    change a.hi.toNat * 2 ^ 64 + a.lo.toNat + product < 2 ^ 128 at fits
+  unfold Matcher.Notional.addProduct notionalValue at *
+  have h1 := a.lo.toNat_lt
+  have h2 := Nat.div_add_mod (qty.toNat * mark.toNat) (2 ^ 64)
+  have hc : (if a.lo + qty * mark < a.lo then (1 : UInt64) else 0).toNat =
+      (a.lo.toNat + qty.toNat * mark.toNat % 2 ^ 64) / 2 ^ 64 := by
+    split <;> rename_i h <;>
+      simp only [UInt64.lt_iff_toNat_lt, UInt64.toNat_add, UInt64.toNat_mul] at h ⊢ <;> simp <;> omega
+  have hh : (a.hi + Core.Kernels.mulHi64 qty mark).toNat =
+      a.hi.toNat + qty.toNat * mark.toNat / 2 ^ 64 := by
+    rw [u64_add_toNat_noWrap, mulHiNat]
+    rw [mulHiNat]
     omega
-  have hUpper : (a.hi + Core.Kernels.mulHi64 qty mark).toNat = a.hi.toNat + high := by
-    rw [u64_add_toNat_noWrap (by rw [highWord]; omega), highWord]
-  unfold Matcher.Notional.addProduct notionalValue
-  simp only [UInt64.lt_iff_toNat_lt] at hCarry ⊢
-  rw [u64_add_toNat_noWrap (by rw [hUpper, hCarry]; exact hWide), hUpper, hCarry]
-  change (a.hi.toNat + high + (a.lo.toNat + low) / 2 ^ 64) * 2 ^ 64 + lo =
-    a.hi.toNat * 2 ^ 64 + a.lo.toNat + product
-  rw [hLo]
-  have hSplit := Nat.div_add_mod (a.lo.toNat + low) (2 ^ 64)
-  omega
+  rw [u64_add_toNat_noWrap, hh, hc]
+  · simp only [UInt64.toNat_add, UInt64.toNat_mul]
+    omega
+  · rw [hh, hc]
+    omega
 
 private theorem searchDiscount_correct
     (side numerator : Matcher.Notional) (limit : UInt64) (q : Nat)
@@ -138,63 +107,47 @@ private theorem searchDiscount_correct
     ∀ (n : Nat) (discount bit : UInt64), bit.toNat = 2 ^ n → bit.toNat ≤ 4096 →
       discount.toNat ≤ q → q < discount.toNat + 2 * bit.toNat →
       (Matcher.searchDiscount side numerator limit discount bit).toNat = q := by
-  intro n
-  induction n with
-  | zero =>
-    intro discount bit bitValue _ lower upper
-    have hb : bit = 1 := UInt64.toNat_inj.mp bitValue
-    subst bit
-    rw [Matcher.searchDiscount]
-    have hNext : (discount + 1).toNat = discount.toNat + 1 := u64_add_toNat_noWrap (by
-      change discount.toNat + 1 < 2 ^ 64
-      omega)
-    by_cases fit : (discount + 1).toNat ≤ q
-    · have hLimit := Nat.le_trans fit qBound
-      have hAccept := (accept _ hLimit).2 fit
-      simp only [show (1 : UInt64) > 0 by decide, ↓reduceDIte, UInt64.le_iff_toNat_le,
-        hLimit, decide_true, hAccept, Bool.true_and, ↓reduceIte]
-      change (Matcher.searchDiscount side numerator limit (discount + 1) 0).toNat = q
-      rw [Matcher.searchDiscount]
-      simp only [show ¬ (0 : UInt64) > 0 by decide, ↓reduceDIte]
-      rw [hNext]
-      change q < discount.toNat + 2 at upper
-      omega
-    · have reject : ¬ ((discount + 1) ≤ limit && (side.scale (discount + 1)).le numerator) = true := by
-        simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
-        exact fun ⟨hLimit, hAccept⟩ => fit ((accept _ hLimit).1 hAccept)
-      simp only [show (1 : UInt64) > 0 by decide, ↓reduceDIte, reject, Bool.false_eq_true, ↓reduceIte]
-      change (Matcher.searchDiscount side numerator limit discount 0).toNat = q
-      rw [Matcher.searchDiscount]
-      simp only [show ¬ (0 : UInt64) > 0 by decide, ↓reduceDIte]
-      omega
-  | succ n ih =>
-    intro discount bit bitValue bitBound lower upper
-    have hBit : bit > 0 := UInt64.lt_iff_toNat_lt.mpr (by
-      change 0 < bit.toNat
-      rw [bitValue]
-      exact Nat.pow_pos (by decide))
-    have halfValue : (bit / 2).toNat = 2 ^ n := by
-      rw [UInt64.toNat_div, bitValue, Nat.pow_succ, show (2 : UInt64).toNat = 2 by rfl,
-        Nat.mul_div_cancel _ (by decide)]
-    have halfBound : (bit / 2).toNat ≤ 4096 := by
-      rw [UInt64.toNat_div]
-      exact Nat.le_trans (Nat.div_le_self _ _) bitBound
+  have step (discount bit : UInt64) (pos : 0 < bit.toNat) (bound : bit.toNat ≤ 4096)
+      (lower : discount.toNat ≤ q) (upper : q < discount.toNat + 2 * bit.toNat) :
+      ∃ next : UInt64, Matcher.searchDiscount side numerator limit discount bit =
+        Matcher.searchDiscount side numerator limit next (bit / 2) ∧
+        next.toNat ≤ q ∧ q < next.toNat + bit.toNat := by
+    have hBit : bit > 0 := UInt64.lt_iff_toNat_lt.mpr pos
     have hNext : (discount + bit).toNat = discount.toNat + bit.toNat :=
       u64_add_toNat_noWrap (by omega)
-    have hTwice : bit.toNat = 2 * (bit / 2).toNat := by
-      rw [halfValue, bitValue, Nat.pow_succ, Nat.mul_comm]
     rw [Matcher.searchDiscount]
     simp only [hBit, ↓reduceDIte]
     by_cases fit : (discount + bit).toNat ≤ q
     · have hLimit := Nat.le_trans fit qBound
-      have hAccept := (accept _ hLimit).2 fit
-      simp only [UInt64.le_iff_toNat_le, hLimit, decide_true, hAccept, Bool.true_and, ↓reduceIte]
-      exact ih _ _ halfValue halfBound fit (by omega)
-    · have reject : ¬ ((discount + bit) ≤ limit && (side.scale (discount + bit)).le numerator) = true := by
+      refine ⟨_, ?_, by omega, by omega⟩
+      simp only [UInt64.le_iff_toNat_le, hLimit, decide_true, (accept _ hLimit).2 fit, Bool.true_and,
+        ↓reduceIte]
+    · refine ⟨discount, ?_, lower, by omega⟩
+      have reject : ¬ ((discount + bit) ≤ limit && (side.scale (discount + bit)).le numerator) = true := by
         simp only [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
         exact fun ⟨hLimit, hAccept⟩ => fit ((accept _ hLimit).1 hAccept)
       simp only [reject, Bool.false_eq_true, ↓reduceIte]
-      exact ih _ _ halfValue halfBound lower (by omega)
+  intro n
+  induction n with
+  | zero =>
+    intro discount bit bitValue bound lower upper
+    obtain ⟨next, hStep, hLower, hUpper⟩ := step discount bit (by omega) bound lower upper
+    have hHalf : ¬ bit / 2 > 0 := fun h => by
+      have := UInt64.lt_iff_toNat_lt.mp h
+      rw [UInt64.toNat_div] at this
+      change 0 < bit.toNat / 2 at this
+      omega
+    rw [hStep, Matcher.searchDiscount]
+    simp only [hHalf, ↓reduceDIte]
+    omega
+  | succ n ih =>
+    intro discount bit bitValue bound lower upper
+    obtain ⟨next, hStep, hLower, hUpper⟩ := step discount bit (by omega) bound lower upper
+    have halfValue : (bit / 2).toNat = 2 ^ n := by
+      rw [UInt64.toNat_div, bitValue, Nat.pow_succ, show (2 : UInt64).toNat = 2 by rfl,
+        Nat.mul_div_cancel _ (by decide)]
+    rw [hStep]
+    exact ih _ _ halfValue (by omega) hLower (by omega)
 
 /-- The executable bps search computes the same floor as the natural-number
     specification. The operands here are the original two-word notionals. -/
@@ -225,7 +178,7 @@ theorem matcher_searchDiscount_exact (side matched : Matcher.Notional) (halfSp :
       rw [← hHalf, Nat.le_div_iff_mul_le sidePositive, Nat.mul_comm (notionalValue side)]
     · exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.le_trans bounded hHalfBound)) wideBound
   exact searchDiscount_correct side (matched.scale half) half q hHalfBound hQ hAccept
-    12 0 4096 rfl (by decide) (Nat.zero_le q) (by change q < 8192; omega)
+    12 0 4096 rfl (by decide) (Nat.zero_le q) (Nat.lt_of_le_of_lt (Nat.le_trans hQ hHalfBound) (by decide))
 
 /-! ### Hybrid carry gate -/
 
@@ -261,8 +214,7 @@ private theorem hybrid_fallback_guard_expired {α : Type}
       .err OErr.feedStale s := by
   have hOrder : lastValidBaseSlot ≤ curSlot :=
     UInt64.le_iff_toNat_le.mpr (by omega)
-  have hAge : ¬ curSlot - lastValidBaseSlot ≤ horizon := by
-    intro hLe
+  have hAge : ¬ curSlot - lastValidBaseSlot ≤ horizon := fun hLe => by
     have hNat := UInt64.le_iff_toNat_le.mp hLe
     rw [UInt64.toNat_sub_of_le _ _ hOrder] at hNat
     omega
@@ -285,35 +237,15 @@ theorem oracleAdapter_hybrid_ah_horizon_bounded {α : Type}
         (s.readU64 (AccountView.dataPtr mkt + MktOff.maxStaleness)).toNat) :
     (prepareHybridBase adp mkt feed percProg AdpOff.hybridSize curSlot feedType baseValid >>=
         continueCrank) s = .err OErr.feedStale s := by
-  have hReject : prepareHybridBase adp mkt feed percProg AdpOff.hybridSize curSlot feedType
-      false s = .err OErr.feedStale s := by
-    unfold prepareHybridBase
-    by_cases hId : s.readU64 (AccountView.dataPtr adp + AdpOff.lastBaseId) = 0
-    · simp [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.fail, SolanaM.pure,
-        loadU64, rawLoadU64, hId]
-    · have hAge := hybrid_fallback_guard_expired curSlot
-        (s.readU64 (AccountView.dataPtr adp + AdpOff.lastValidBaseSlot))
-        (s.readU64 (AccountView.dataPtr mkt + MktOff.maxStaleness)) s
-        (fun _ => pure (0 : UInt64)) expired
-      simp [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure,
-        loadU64, rawLoadU64, hId, ownerOk, sizeOk]
-      exact hAge
-  have hPrepare : prepareHybridBase adp mkt feed percProg AdpOff.hybridSize curSlot
-      feedType baseValid s = .err OErr.feedStale s := by
-    rcases noNewBase with hInvalid | ⟨id, hRead, hId, hOld⟩
-    · rwa [hInvalid]
-    · cases baseValid
-      · exact hReject
-      · have hNotNew : ¬ id + 1 > s.readU64 (AccountView.dataPtr adp + AdpOff.lastBaseId) := by
-          intro hNew
-          have hLt := UInt64.lt_iff_toNat_lt.mp hNew
-          have hLe := UInt64.le_iff_toNat_le.mp hOld
-          omega
-        unfold prepareHybridBase at hReject ⊢
-        simp [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, loadU64, rawLoadU64] at hReject
-        simpa [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, loadU64, rawLoadU64,
-          hRead, hId, hNotNew] using hReject
-  simp only [Bind.bind, SolanaM.bind, hPrepare]
+  have hAge := hybrid_fallback_guard_expired curSlot
+    (s.readU64 (AccountView.dataPtr adp + AdpOff.lastValidBaseSlot))
+    (s.readU64 (AccountView.dataPtr mkt + MktOff.maxStaleness)) s (fun _ => pure (0 : UInt64)) expired
+  unfold prepareHybridBase
+  rcases noNewBase with rfl | ⟨id, hRead, hId, hOld⟩ <;>
+    by_cases hZ : s.readU64 (AccountView.dataPtr adp + AdpOff.lastBaseId) = 0 <;>
+    (try cases baseValid) <;>
+    simp_all [Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.fail, SolanaM.pure, loadU64, rawLoadU64,
+      gt_iff_lt, ← UInt64.not_le]
 
 /-- Carries and quote-only changes yield the zero sentinel. The post-CPI commit
     leaves all adapter state unchanged for that sentinel. -/
@@ -339,16 +271,17 @@ theorem commitBasePublication_preserves_config
     cases u
     have hMid := (storeU64_ok_iff ..).mp hSlot
     have hEnd := (storeU64_ok_iff ..).mp hIdWrite
-    have hLegacy : AdpOff.size.toNat = 312 := rfl
-    have hHybrid : AdpOff.hybridSize.toNat = 328 := rfl
-    have hSlotOff : AdpOff.lastValidBaseSlot.toNat = 312 := rfl
-    have hIdOff : AdpOff.lastBaseId.toNat = 320 := rfl
+    obtain ⟨hLegacy, hHybrid, hSlotOff, hIdOff⟩ : AdpOff.size.toNat = 312 ∧
+        AdpOff.hybridSize.toNat = 328 ∧ AdpOff.lastValidBaseSlot.toNat = 312 ∧
+        AdpOff.lastBaseId.toNat = 320 := ⟨rfl, rfl, rfl, rfl⟩
     have hOff := u64_add_toNat_noWrap (a := aData) (b := off) (by omega)
     have hSlotAddr := u64_add_toNat_noWrap (a := aData) (b := AdpOff.lastValidBaseSlot) (by omega)
     have hIdAddr := u64_add_toNat_noWrap (a := aData) (b := AdpOff.lastBaseId) (by omega)
     rw [hEnd, hMid, mem_writeU64_outside_span _ _ _ _ (by omega),
       mem_writeU64_outside_span _ _ _ _ (by omega)]
-    all_goals unfold inSpan; omega
+    all_goals
+      unfold inSpan
+      omega
 
 /-! ### Fresh vault receipt authorization -/
 
@@ -359,27 +292,17 @@ private theorem vaultNonDup_pure (acc : AccountView) :
 private theorem vaultAccountCheck_pure (vault : AccountView) (progId : Ptr) :
     PureM (PercolatorVault.checkPvVault vault progId) := by
   unfold PercolatorVault.checkPvVault
-  apply PureM.bind (PureM.pubkeyEq _ _)
-  intro
-  apply PureM.seqRight (PureM.require _ _)
-  apply PureM.bind (PureM.dataLen _)
-  intro
-  apply PureM.seqRight (PureM.require _ _)
-  apply PureM.bind (PureM.loadU32 _ _)
-  intro
+  repeat first
+    | refine PureM.bind (PureM.pubkeyEq _ _) fun _ => ?_
+    | refine PureM.seqRight (PureM.require _ _) ?_
+    | refine PureM.bind (PureM.dataLen _) fun _ => ?_
+    | refine PureM.bind (PureM.loadU32 _ _) fun _ => ?_
   exact PureM.require _ _
 
 private theorem vaultTokenProgramCheck_pure (tokProg : AccountView) :
     PureM (PercolatorVault.checkSplTokenProg tokProg) := by
   unfold PercolatorVault.checkSplTokenProg
-  apply PureM.bind (PureM.loadU64 _ _)
-  intro
-  apply PureM.bind (PureM.loadU64 _ _)
-  intro
-  apply PureM.bind (PureM.loadU64 _ _)
-  intro
-  apply PureM.bind (PureM.loadU64 _ _)
-  intro
+  repeat refine PureM.bind (PureM.loadU64 _ _) fun _ => ?_
   exact PureM.require _ _
 
 /-- Successful fresh initialization of the actual deposit handler implies that
@@ -403,13 +326,7 @@ theorem percolatorVault_fresh_receipt_requires_signer
   rw [cursor] at hCursor
   cases hCursor
   obtain ⟨depositor, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨depositorTok, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨dex, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨vaultPfl, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨mint, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨dexVault, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨tokProg, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
-  obtain ⟨percProg, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
+  iterate 7 obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.nextCursor _) ..).mp run
   repeat first
     | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (vaultNonDup_pure _) ..).mp run
     | obtain ⟨_, _, run⟩ := (do_bind_pure_ok_iff (PureM.isSigner depositor) ..).mp run
@@ -427,15 +344,6 @@ theorem percolatorVault_fresh_receipt_requires_signer
   have hTrue := ((do_require_bind_ok ..).mp run).1
   rwa [hTrue] at hSigner
 
-#print axioms matcher_notional_weighted_discount_bound
-#print axioms matcher_one_atom_opposite
-#print axioms notional_add_product
-#print axioms matcher_searchDiscount_exact
-#print axioms oracleAdapter_hybrid_ah_horizon_bounded
-#print axioms oracleAdapter_carry_preserves_base_clock
-#print axioms commitBasePublication_preserves_config
-#print axioms percolatorVault_fresh_receipt_requires_signer
-
 /-! ### Grok F3/F6/F7/F8 companion guards -/
 
 /-- **F7:** `computeVirtBidsU64` never saturates: success ⇒ the exact `ceil(Q·r/10^6)` is `≤ MAX_VIRT_BIDS`
@@ -444,16 +352,14 @@ theorem rewardModule_virtBids_rejects_overcap (p r v : UInt64) (s s' : SvmState)
     (h : RewardModule.computeVirtBidsU64 p r s = .ok v s') : v ≤ RewardModule.MAX_VIRT_BIDS := by
   unfold RewardModule.computeVirtBidsU64 at h
   split at h
-  · svm_peel_all h
+  all_goals
+    try dsimp only at h
+    try svm_peel_all h
     rw [bind_ok_iff] at h
     obtain ⟨w, s1, _, h⟩ := h
     svm_peel_all h
-    cases h; exact hg
-  · dsimp only at h
-    rw [bind_ok_iff] at h
-    obtain ⟨w, s1, _, h⟩ := h
-    svm_peel_all h
-    cases h; exact hg
+    cases h
+    exact hg
 
 /-- **Issue #50 #2 / R18 M3:** `maxEpochPotU64 10^12 = ⌊MAX_VIRT_BIDS·10^6/10^12⌋ = 4_611_686_018_427`. -/
 theorem rewardModule_maxEpochPot_at_maxRate (s : SvmState) (hsp : 8 ≤ s.stackSp.toNat) :
@@ -462,17 +368,13 @@ theorem rewardModule_maxEpochPot_at_maxRate (s : SvmState) (hsp : 8 ≤ s.stackS
   obtain ⟨q, s1, hq, hqv, hsp1, -⟩ := LeanSVM.Math.mulDiv64_succeeds
     (RewardModule.MAX_VIRT_BIDS % 1_000_000_000_000) POS_SCALE 1_000_000_000_000 s
     (by decide) (by decide) hsp
-  have hq' : q = 18427 := by
-    apply UInt64.toNat_inj.mp
-    rw [hqv]; decide
-  subst hq'
+  obtain rfl : q = 18427 := UInt64.toNat_inj.mp (hqv.trans (by decide))
   refine ⟨s1, ?_, hsp1⟩
   unfold RewardModule.maxEpochPotU64
   have h1 : ((1_000_000_000_000 : UInt64) == 0) = false := by decide
-  simp only [h1, Bool.false_eq_true, ↓reduceIte]
   have h2' : ¬ (RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 >
       0xFFFFFFFFFFFFFFFF / POS_SCALE) := by decide
-  simp only [h2', ↓reduceIte]
+  simp only [h1, h2', Bool.false_eq_true, ↓reduceIte]
   rw [bind_ok_iff]
   refine ⟨18427, s1, hq, ?_⟩
   have h3 : (RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 * POS_SCALE ≤
@@ -502,19 +404,17 @@ theorem rewardModule_startEpoch_excess_rollover_conserved (s : SvmState)
     rcases hsp1 with h | h <;> rw [h]
     · omega
     · rw [UInt64.toNat_sub_of_le] <;> simp [UInt64.le_iff_toNat_le] <;> omega
-  obtain ⟨v0, s0, hv0, hv0v, hsp0, -⟩ := LeanSVM.Math.mulDiv64Ceil_succeeds epochPot
-    1_000_000_000_000 POS_SCALE s1 (by decide) (by rw [hc]; decide) hsp1'
-  rw [hc] at hv0 hv0v
-  have hok : RewardModule.computeVirtBidsU64 maxPot 1_000_000_000_000 s1 = .ok v0 s0 := by
-    unfold RewardModule.computeVirtBidsU64
-    have ha : (1_000_000_000_000 : UInt64) > POS_SCALE := by decide
-    have hb : maxPot / POS_SCALE ≤ RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 := by decide
-    have hcc : v0 ≤ RewardModule.MAX_VIRT_BIDS := by
-      rw [UInt64.le_iff_toNat_le, hv0v]; decide
-    simp [ha, SolanaM.require, bind, pure, hb, SolanaM.bind, SolanaM.pure, hv0, hcc]
-  have hvb : v0.toNat = 4_611_686_018_427_000_000 := by rw [hv0v]; decide
-  refine ⟨v0, s0, hok, by omega, ?_⟩
-  rw [UInt64.le_iff_toNat_le, hvb]; decide
+  rw [hc]
+  obtain ⟨v0, s0, hv0, hv0v, hsp0, -⟩ := LeanSVM.Math.mulDiv64Ceil_succeeds maxPot
+    1_000_000_000_000 POS_SCALE s1 (by decide) (by decide) hsp1'
+  have hcc : v0 ≤ RewardModule.MAX_VIRT_BIDS :=
+    UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_of_eq hv0v) (by decide))
+  have hvb : v0.toNat = 4_611_686_018_427_000_000 := hv0v.trans (by decide)
+  refine ⟨v0, s0, ?_, by omega, hcc⟩
+  unfold RewardModule.computeVirtBidsU64
+  have ha : (1_000_000_000_000 : UInt64) > POS_SCALE := by decide
+  have hb : maxPot / POS_SCALE ≤ RewardModule.MAX_VIRT_BIDS / 1_000_000_000_000 := by decide
+  simp [ha, SolanaM.require, bind, pure, hb, SolanaM.bind, SolanaM.pure, hv0, hcc]
 
 theorem oracleAdapter_maxOracleStaleness_rejects_extremes :
     OracleAdapter.MAX_ORACLE_STALENESS = MAX_STALENESS ∧
@@ -555,17 +455,14 @@ private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
   obtain ⟨_, rfl⟩ := (stackAlloc_ok_iff _ _ _ _).mp hAlloc
   obtain ⟨rc, sClock, hClock, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hRc, h⟩ := bind_require_ok h
-  have hZero : rc = 0 := beq_iff_eq.mp hRc
-  subst rc
-  have hBuf : buf ≠ 0 := by
-    intro hNull
+  obtain rfl : rc = 0 := beq_iff_eq.mp hRc
+  have hBuf : buf ≠ 0 := fun hNull => by
     rw [hNull, (sysGetClock_spec 0 _).1 rfl] at hClock
     cases hClock
   have hValid : buf.toNat < ACC_MEM_LO.toNat ∧ buf.toNat % 8 = 0 := by
-    by_cases hBad : buf.toNat ≥ ACC_MEM_LO.toNat ∨ buf.toNat % 8 ≠ 0
-    · rw [sysGetClock_abort buf _ hBad] at hClock
-      cases hClock
-    · omega
+    refine Classical.byContradiction fun hBad => ?_
+    rw [sysGetClock_abort buf _ (by omega)] at hClock
+    cases hClock
   obtain ⟨sWritten, hWritten, hSlot, _, _, _, hTs⟩ :=
     (sysGetClock_spec buf { s with stackSp := buf }).2 hBuf hValid.1 hValid.2
   rw [hWritten] at hClock
@@ -573,7 +470,7 @@ private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
   rw [← hState] at h
   svm_peel_all h
   rw [UInt64.add_zero, hSlot, hTs] at h
-  have ⟨hPair, _⟩ := (pure_ok_iff _ _ _ _).mp h
+  obtain ⟨hPair, -⟩ := (pure_ok_iff _ _ _ _).mp h
   exact ⟨congrArg Prod.fst hPair, congrArg Prod.snd hPair⟩
 
 private theorem parseOracleFeed_pyth_fresh (feed : AccountView) (ek eo ef : Ptr) (pinFid : Bool)
@@ -640,18 +537,18 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
   dsimp only at h
   svm_peel_all h
   obtain ⟨quote, sFeed, hOracle, _⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  have minAge (a b : UInt64) : (if a < b then a else b) = min a b := by
-    by_cases hLt : a < b
-    · simp only [hLt, ↓reduceIte, UInt64.min_def, UInt64.le_of_lt hLt]
-    · by_cases hEq : a = b
-      · subst b
-        simp [UInt64.min_def]
-      · have hLe : ¬ a ≤ b := fun h => hLt (UInt64.lt_of_le_of_ne h hEq)
-        simp only [hLt, hLe, ↓reduceIte, UInt64.min_def]
   have ageSel (c : Bool) (a b : UInt64) :
-      (if (c || a < b) = true then a else b) = if c = true then a else (if a < b then a else b) := by
-    cases c <;> simp
-  rw [ageSel, minAge] at hOracle
+      (if (c || a < b) = true then a else b) = if c = true then a else min a b := by
+    cases c
+    · simp only [Bool.false_or, UInt64.min_def, UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
+      by_cases hLt : a.toNat < b.toNat
+      · simp [hLt, Nat.le_of_lt hLt]
+      · by_cases hEq : a.toNat = b.toNat
+        · obtain rfl := UInt64.toNat_inj.mp hEq
+          simp
+        · simp [hLt, show ¬ a.toNat ≤ b.toNat by omega]
+    · simp
+  rw [ageSel] at hOracle
   refine ⟨n, cfg, mkt, settleFeed, ix, progId, sClock, sFeed, quote,
     hParse, hMkt, hFeed, hActive, hClock, hOracle, ?_⟩
   intro hPyth
@@ -663,15 +560,11 @@ private theorem rejectMintExt_ok {tm len : UInt64} {ty : UInt16} {s s' : SvmStat
     s' = s ∧ LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s := by
   unfold RewardModule.rejectMintExt at h
   obtain ⟨off, s1, hf, hr⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  have hs1 : s1 = s := (LeanSVM.Verify.Token2022Specs.findExtensionOffset_ok_iff.mp hf).1
-  rw [hs1] at hf hr
+  obtain rfl := (LeanSVM.Verify.Token2022Specs.findExtensionOffset_ok_iff.mp hf).1
   obtain ⟨hc, hs⟩ := bind_require_ok (f := fun _ => (pure () : SolanaM Unit)) (by simpa using hr)
-  have : off = 0 := by simpa using hc
-  subst this
-  have e : s' = s := by
-    simp [pure, SolanaM.pure] at hs
-    first | exact hs | exact hs.symm
-  exact ⟨e, hs1 ▸ hf⟩
+  obtain rfl : off = 0 := by simpa using hc
+  simp [pure, SolanaM.pure] at hs
+  exact ⟨by simp [hs], hf⟩
 
 private theorem rejectMintExt_bind {tm len : UInt64} {ty : UInt16} {β : Type} {f : Unit → SolanaM β}
     {r : β} {s s' : SvmState}
@@ -693,30 +586,11 @@ theorem rewardModule_token2022_rejects_unsafe_extensions (tm len : UInt64) (s s'
       LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s := by
   unfold RewardModule.checkToken2022MintTlv at h
   obtain ⟨hc, h⟩ := bind_require_ok h
-  obtain ⟨h3, h⟩ := rejectMintExt_bind h
-  obtain ⟨h4, h⟩ := rejectMintExt_bind h
-  obtain ⟨h6, h⟩ := rejectMintExt_bind h
-  obtain ⟨h9, h⟩ := rejectMintExt_bind h
-  obtain ⟨h10, h⟩ := rejectMintExt_bind h
-  obtain ⟨h12, h⟩ := rejectMintExt_bind h
-  obtain ⟨h14, h⟩ := rejectMintExt_bind h
-  obtain ⟨h16, h⟩ := rejectMintExt_bind h
-  obtain ⟨h24, h⟩ := rejectMintExt_bind h
-  obtain ⟨h25, h⟩ := rejectMintExt_bind h
-  obtain ⟨h26, h⟩ := rejectMintExt_bind h
-  obtain ⟨rfl, h28⟩ := rejectMintExt_ok h
+  repeat obtain ⟨_, h⟩ := rejectMintExt_bind h
+  obtain ⟨rfl, _⟩ := rejectMintExt_ok h
   refine ⟨rfl, by simpa using hc, ?_⟩
   intro ty hty
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hty
   rcases hty with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
-
-#print axioms rewardModule_virtBids_rejects_overcap
-#print axioms rewardModule_maxEpochPot_at_maxRate
-#print axioms rewardModule_startEpoch_excess_rollover_conserved
-#print axioms oracleAdapter_maxOracleStaleness_rejects_extremes
-#print axioms limitMatcher_crankTrailing_requires_active
-#print axioms percolatorVault_ammSlot_feedAge_bounded
-#print axioms ewmaOracle_triggerSettle_requires_active_and_fresh_pyth
-#print axioms rewardModule_token2022_rejects_unsafe_extensions
 
 end Percolator.Verify.TypedCompanionFixes

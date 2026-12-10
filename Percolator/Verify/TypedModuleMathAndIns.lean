@@ -4,6 +4,8 @@ Insurance share pricing, compiled insurance-handler contracts, and directed roun
 import Percolator.Verify.TypedInsuranceSpecs
 import Percolator.Verify.TypedKernelSpecs
 import Percolator.Verify.TypedTradeAndLiqSpecs
+import Percolator.Verify.TypedVaultSpecs
+import Percolator.Verify.TypedSimpleSpecs
 import LeanSVM.Verify.ProRata
 import LeanSVM.Verify.SharePool
 import LeanSVM.Verify.MathSpecs
@@ -44,7 +46,8 @@ theorem virtual_offset_share_bounds (amount shares assets assetOffset shareOffse
   apply mulDivNat_le_of_mul_le hS
   calc
     burn * A ≤ shares * A := Nat.mul_le_mul_right _ hb
-    _ = assets * shares + shares * assetOffset := by rw [show A = assets + assetOffset from rfl, Nat.mul_add, Nat.mul_comm shares assets]
+    _ = assets * shares + shares * assetOffset := by
+      rw [show A = assets + assetOffset from rfl, Nat.mul_add, Nat.mul_comm shares assets]
     _ ≤ assets * S := by
       rw [show S = shares + shareOffset from rfl, Nat.mul_add]
       exact Nat.add_le_add_left hBacking _
@@ -285,6 +288,323 @@ theorem insModule_late_depositor_ins5000_floor
   obtain ⟨hPayout, _, hTrunc⟩ := lateFloor amount 2 1 hTotal hp hNav
     (by simpa only [Nat.mul_one] using hhalf) (by decide)
   exact ⟨hp, by simpa only [Nat.mul_one] using hPayout, by simpa only [Nat.one_mul] using hTrunc⟩
+
+/-! ### Core `Op 8/9/24/25` discharge `MktInsStepLaw` (Issue #55 #2)
+
+`CombinedInsStep.coreMktStep` takes the per-account law `MktInsStepLaw` as a hypothesis for a Core
+transition of the pool's market. For the four Core vault handlers that move a market bucket the law is a theorem
+about the committed account database of the Agave transaction. The `handle*_gen` specs of `TypedVaultSpecs` give
+the exact committed `Market` record of the rewritten market (`b.key 1`), the committed DEX and SPL token
+accounts, and owner/data preservation of every other key:
+
+* `Op 8 DepositInsurance`: `I' = I + amount` in `Nat` (Core's checked add), `F' = F`, status unchanged and
+  active or winding down. This is the law's no-withdrawal arm (`I ≤ I'`, `F' ≤ F`).
+* `Op 9 WithdrawInsurance`: `I' + amount = I`, `F' = F`, status unchanged, signed by the nonzero
+  `insuranceAuth`. This is the law's withdrawal arm.
+* `Op 24 DepositBuffer` / `Op 25 WithdrawBuffer`: only `buffer` moves, so `I`, `F` and status are unchanged.
+
+Every other key satisfies the law too: the DEX and the token accounts are not market-sized, and untouched keys keep
+owner and data.
+
+`ResolveMarket` with open PnL (`handleResolveMarket_spec`) also satisfies the law at the resolved market: status
+`WINDDOWN → RESOLVED`, `F' = 0`, `I` unchanged. The repayment and fronting kernels satisfy it at record level under
+their exact side conditions: `creditMarketFromLoser` (`F' = F - r`, `I' = I + r`) needs `I + r` not to wrap, and
+`realizeFrontedPnl` (`I' = I - x`, `F' = F + x`) needs an unresolved market, `x ≤ I`, no wrap of `F + x` and the
+post-fronting cap `F' * BPS_DEN ≤ (I' + F') * maxFrontBps`.
+
+These record lemmas take no handler run: they state the side conditions, not a discharge.
+
+**Still external.** These writers have no committed-database spec of the market `(I, F, status)` transition yet,
+so for them `MktInsStepLaw` stays a hypothesis of `CombinedInsStep.coreMktStep`:
+
+* `settleAndRefreshLeg` (fronting via `realizeWinnerPnl`, repayment and write-off via `settleFirewallLoss` /
+  `writeOffShortfall`, wind-down `set_status`) in Op 10 `RefreshLeg`, Op 11 `Trade` (`tradeCore`),
+  Op 12 `Liquidate`, Op 13 `ClearDeadLeg` and Op 23 `TradeWithMatcher`.
+* The wind-down `set_status` of Op 12 and Op 14 `StartWindDown`.
+* `sweepResolvedDust` (zeroes `I` only when `insuranceAuth = 0`) in the zero-PnL branch of Op 16 `ResolveMarket`
+  and in Op 17 `ClaimResolved`.
+* Op 2 `CreateMarket`. -/
+
+section CoreMktInsLaw
+
+open Percolator.Verify.TypedVaultSpecs Percolator.Core.VaultOps
+open Percolator.Verify.TypedSimpleSpecs (handleResolveMarket_spec)
+open Percolator.Core.SimpleOps (handleResolveMarket)
+open Percolator.Core.Kernels.Specs (minU minU_toNat)
+
+/-- Every account key present before and after a transition satisfies `MktInsStepLaw`. -/
+def CoreMktInsStep (progId : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop :=
+  ∀ k m1 m2, c.accts k = some m1 → c'.accts k = some m2 → MktInsStepLaw progId signers m1 m2
+
+/-- The market a Core vault handler rewrote is live before and after, and moves by `P`. -/
+def CoreMktTouched (progId : Pubkey) (c c' : Chain) (P : ChainAcct → ChainAcct → Prop) : Prop :=
+  ∃ k m1 m2, c.accts k = some m1 ∧ c'.accts k = some m2 ∧ isLiveMktAcct progId m1 ∧
+    isLiveMktAcct progId m2 ∧ P m1 m2
+
+private theorem law_mono {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1)
+    (hF : (acctMktInsFronted m2).toNat ≤ (acctMktInsFronted m1).toNat)
+    (hI : (acctMktInsurance m1).toNat ≤ (acctMktInsurance m2).toNat)
+    (hSum : (acctMktInsurance m1).toNat + (acctMktInsFronted m1).toNat ≤
+      (acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat) : MktInsStepLaw pid sg m1 m2 := by
+  intro _ _
+  dsimp only
+  rw [hS]
+  refine ⟨id, fun h1 h2 => ?_, Or.inr ⟨fun _ => ⟨hSum, Or.inl ⟨hI, hF⟩⟩, fun _ _ => hI⟩⟩
+  have := h2.resolve_left (not_not_intro h1)
+  omega
+
+private theorem law_keep {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1) (hF : acctMktInsFronted m2 = acctMktInsFronted m1)
+    (hI : (acctMktInsurance m1).toNat ≤ (acctMktInsurance m2).toNat) : MktInsStepLaw pid sg m1 m2 :=
+  law_mono hS (Nat.le_of_eq (congrArg _ hF)) hI (by
+    rw [hF]
+    omega)
+
+private theorem law_front {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1) (hNR : acctMktStatus m1 ≠ STATUS_RESOLVED)
+    (hSum : (acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat =
+      (acctMktInsurance m1).toNat + (acctMktInsFronted m1).toNat)
+    (hCap : (acctMktInsFronted m2).toNat * BPS_DEN.toNat ≤
+      ((acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat) * (acctMktMaxFrontBps m1).toNat) :
+    MktInsStepLaw pid sg m1 m2 := by
+  intro _ _
+  dsimp only
+  rw [hS]
+  exact ⟨fun h => absurd h hNR, fun h => absurd h hNR,
+    Or.inr ⟨fun _ => ⟨Nat.le_of_eq hSum.symm, Or.inr ⟨hSum, hCap⟩⟩, fun h => absurd h hNR⟩⟩
+
+private theorem law_auth {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1) (hF : acctMktInsFronted m2 = acctMktInsFronted m1)
+    (hI : (acctMktInsurance m2).toNat ≤ (acctMktInsurance m1).toNat)
+    (hA : acctMktInsuranceAuth m1 ≠ Pubkey.zero) (hSg : acctMktInsuranceAuth m1 ∈ sg) :
+    MktInsStepLaw pid sg m1 m2 := by
+  intro _ _
+  dsimp only
+  rw [hS, hF]
+  exact ⟨id, fun h1 h2 => h2.resolve_left (not_not_intro h1), Or.inl ⟨hA, hSg, rfl, hI⟩⟩
+
+variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+
+/-- The law at every key, given it at the rewritten market (`b.key 1`): the DEX (`b.key 0`) and the token
+accounts are not market-sized, and every other key keeps owner and data. -/
+private theorem law_all {b : TxSlotBundle c metas signers ix pid 7} {src dst mint : Fin 7} {amount : UInt64}
+    {du : Dex → Dex} {au : Market → Market} {post : SvmState}
+    (Pre : PreGen (svm_codec Market) b Market.size MAGIC_MARKET)
+    (P : PostGen (svm_codec Market) b src dst mint amount du au post)
+    (hMkt : ∀ m2, (commitTx c metas signers post).accts (b.key 1) = some m2 →
+      MktInsStepLaw pid signers (b.acct 1) m2) :
+    CoreMktInsStep pid signers c (commitTx c metas signers post) := by
+  intro k m1 m2 h1 h2
+  by_cases k1 : k = b.key 1
+  · subst k1
+    obtain rfl := Option.some.inj (Pre.stPresent.symm.trans h1)
+    exact hMkt m2 h2
+  by_cases k0 : k = b.key 0
+  · subst k0
+    obtain rfl := Option.some.inj (Pre.dexPresent.symm.trans h1)
+    exact fun hL _ => absurd (hL.2.1.symm.trans Pre.dexSize) (by decide)
+  by_cases ks : k = b.key src
+  · subst ks
+    obtain ⟨a, ha, -, hsz, -⟩ := P.srcCommit
+    obtain rfl := Option.some.inj (ha.symm.trans h2)
+    exact fun _ hL => absurd (hL.2.1.symm.trans hsz) (by decide)
+  by_cases kd : k = b.key dst
+  · subst kd
+    obtain ⟨a, ha, -, hsz, -⟩ := P.dstCommit
+    obtain rfl := Option.some.inj (ha.symm.trans h2)
+    exact fun _ hL => absurd (hL.2.1.symm.trans hsz) (by decide)
+  obtain ⟨a, ha, -, hD⟩ := P.others k m1 k0 k1 ks kd h1
+  obtain rfl := Option.some.inj (ha.symm.trans h2)
+  exact law_keep (by simp only [acctMktStatus, hD]) (by simp only [acctMktInsFronted, hD])
+    (by simp only [acctMktInsurance, hD, Nat.le_refl])
+
+/-- A Core vault handler whose market update `au` keeps the magic and satisfies `Q` on the committed record,
+where `Q` implies the law, discharges `MktInsStepLaw` at every key and exhibits the live touched market. -/
+private theorem law_inst {b : TxSlotBundle c metas signers ix pid 7} {src dst mint : Fin 7} {amount : UInt64}
+    {du : Dex → Dex} {au : Market → Market} {post : SvmState} {Q : ChainAcct → ChainAcct → Prop}
+    (Pre : PreGen (svm_codec Market) b Market.size MAGIC_MARKET)
+    (P : PostGen (svm_codec Market) b src dst mint amount du au post) (hMag : ∀ m, (au m).magic = m.magic)
+    (hQ : ∀ a, Market.readBytes a.data = au (Market.readBytes (b.acct 1).data) → Q (b.acct 1) a)
+    (hLaw : ∀ m1 m2, Q m1 m2 → MktInsStepLaw pid signers m1 m2) :
+    CoreMktInsStep pid signers c (commitTx c metas signers post) ∧
+      CoreMktTouched pid c (commitTx c metas signers post) Q := by
+  obtain ⟨a, ha, hO, hS, hR⟩ := P.stateCommit
+  have hQa := hQ a hR
+  refine ⟨law_all Pre P fun m2 h2 => ?_, b.key 1, b.acct 1, a, Pre.stPresent, ha,
+    ⟨Pre.stOwner, Pre.stSize, Pre.stMagic⟩, ⟨hO.trans Pre.stOwner, hS.trans Pre.stSize, ?_⟩, hQa⟩
+  · obtain rfl := Option.some.inj (ha.symm.trans h2)
+    exact hLaw _ _ hQa
+  · exact ((congrArg Market.magic hR).trans (hMag _)).trans Pre.stMagic
+
+/-- **Core `Op 8 DepositInsurance` satisfies `MktInsStepLaw` at every key.** The deposited market is live
+before and after, not resolved, and moves by `I' = I + amount` (no wrap), `F' = F`, same status. -/
+theorem core_depositInsurance_mktInsStepLaw (hB : AgaveTxBounds c metas signers ix)
+    {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
+    (h : handleDepositInsurance ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
+    CoreMktInsStep pid signers c (commitTx c metas signers post) ∧
+      CoreMktTouched pid c (commitTx c metas signers post) fun m1 m2 =>
+        0 < (byteArrayReadU64 ix 1).toNat ∧ acctMktStatus m1 ≠ STATUS_RESOLVED ∧
+        (acctMktInsurance m2).toNat = (acctMktInsurance m1).toNat + (byteArrayReadU64 ix 1).toNat ∧
+        acctMktInsFronted m2 = acctMktInsFronted m1 ∧ acctMktStatus m2 = acctMktStatus m1 := by
+  obtain ⟨b, -, hPos, -, hSt, -, Pre, P, hNW⟩ := handleDepositInsurance_gen_noWrap hB hPol h
+  have hRd : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := Pre.stRead
+  rw [← hRd] at hSt
+  refine law_inst Pre P (fun _ => rfl) (fun a hR => ?_) fun _ _ q =>
+    law_keep q.2.2.2.2 q.2.2.2.1 (by omega)
+  have hR : Market.readBytes a.data = _ := hR
+  refine ⟨UInt64.lt_iff_toNat_lt.mp hPos, fun e => ?_, ?_, congrArg Market.insFronted hR,
+    congrArg Market.status hR⟩
+  · rcases hSt with h' | h'
+    · exact absurd (h'.symm.trans e) (by decide)
+    · exact absurd (h'.symm.trans e) (by decide)
+  · rw [show acctMktInsurance a = _ from congrArg Market.insurance hR]
+    exact u64_add_toNat_noWrap hNW
+
+/-- **Core `Op 9 WithdrawInsurance` satisfies `MktInsStepLaw` at every key, through the law's withdrawal arm.**
+The market's nonzero `insuranceAuth` signed, and the market moves by `I' + amount = I`, `F' = F`, same status. -/
+theorem core_withdrawInsurance_mktInsStepLaw (hB : AgaveTxBounds c metas signers ix)
+    {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
+    (h : handleWithdrawInsurance ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
+    CoreMktInsStep pid signers c (commitTx c metas signers post) ∧
+      CoreMktTouched pid c (commitTx c metas signers post) fun m1 m2 =>
+        acctMktInsuranceAuth m1 ≠ Pubkey.zero ∧ acctMktInsuranceAuth m1 ∈ signers ∧
+        0 < (byteArrayReadU64 ix 1).toNat ∧
+        (acctMktInsurance m2).toNat + (byteArrayReadU64 ix 1).toNat = (acctMktInsurance m1).toNat ∧
+        acctMktInsFronted m2 = acctMktInsFronted m1 ∧ acctMktStatus m2 = acctMktStatus m1 := by
+  obtain ⟨b, auth, -, hNz, hAu, hPos, hLe, -, -, Pre, P⟩ := handleWithdrawInsurance_gen hB hPol h
+  have hRd : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := Pre.stRead
+  refine law_inst Pre P (fun _ => rfl) (fun a hR => ?_) fun _ _ q =>
+    law_auth q.2.2.2.2.2 q.2.2.2.2.1 (by omega) q.1 q.2.1
+  have hR : Market.readBytes a.data = _ := hR
+  have hLe' := UInt64.le_iff_toNat_le.mp hLe
+  rw [← hRd] at hNz hAu hLe'
+  refine ⟨hNz, (show acctMktInsuranceAuth (b.acct 1) = b.key 2 from hAu) ▸ auth.signer,
+    UInt64.lt_iff_toNat_lt.mp hPos, ?_, congrArg Market.insFronted hR, congrArg Market.status hR⟩
+  rw [show acctMktInsurance a = _ from congrArg Market.insurance hR,
+    UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe')]
+  exact Nat.sub_add_cancel hLe'
+
+/-- **Core `Op 24 DepositBuffer` satisfies `MktInsStepLaw` at every key:** only `buffer` moves (by the positive
+deposit), so the touched market keeps `I`, `F` and status. -/
+theorem core_depositBuffer_mktInsStepLaw (hB : AgaveTxBounds c metas signers ix)
+    {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
+    (h : handleDepositBuffer ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
+    CoreMktInsStep pid signers c (commitTx c metas signers post) ∧
+      CoreMktTouched pid c (commitTx c metas signers post) fun m1 m2 =>
+        acctMktInsurance m2 = acctMktInsurance m1 ∧ acctMktInsFronted m2 = acctMktInsFronted m1 ∧
+        acctMktStatus m2 = acctMktStatus m1 ∧ 0 < (byteArrayReadU64 ix 1).toNat ∧
+        (Market.readBytes m2.data).buffer = (Market.readBytes m1.data).buffer + byteArrayReadU64 ix 1 := by
+  obtain ⟨b, -, hPos, -, -, -, Pre, P⟩ := handleDepositBuffer_gen hB hPol h
+  refine law_inst Pre P (fun _ => rfl) (fun a hR => ?_) fun _ _ q =>
+    law_keep q.2.2.1 q.2.1 (Nat.le_of_eq (congrArg _ q.1.symm))
+  have hR : Market.readBytes a.data = _ := hR
+  exact ⟨congrArg Market.insurance hR, congrArg Market.insFronted hR, congrArg Market.status hR,
+    UInt64.lt_iff_toNat_lt.mp hPos, congrArg Market.buffer hR⟩
+
+/-- **Core `Op 25 WithdrawBuffer` satisfies `MktInsStepLaw` at every key:** only `buffer` moves (down by the
+positive, funded amount), so the touched market keeps `I`, `F` and status. -/
+theorem core_withdrawBuffer_mktInsStepLaw (hB : AgaveTxBounds c metas signers ix)
+    {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
+    (h : handleWithdrawBuffer ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
+    CoreMktInsStep pid signers c (commitTx c metas signers post) ∧
+      CoreMktTouched pid c (commitTx c metas signers post) fun m1 m2 =>
+        acctMktInsurance m2 = acctMktInsurance m1 ∧ acctMktInsFronted m2 = acctMktInsFronted m1 ∧
+        acctMktStatus m2 = acctMktStatus m1 ∧ 0 < (byteArrayReadU64 ix 1).toNat ∧
+        (Market.readBytes m2.data).buffer.toNat + (byteArrayReadU64 ix 1).toNat =
+          (Market.readBytes m1.data).buffer.toNat := by
+  obtain ⟨b, -, -, -, -, hPos, hLe, -, -, Pre, P⟩ := handleWithdrawBuffer_gen hB hPol h
+  have hRd : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := Pre.stRead
+  refine law_inst Pre P (fun _ => rfl) (fun a hR => ?_) fun _ _ q =>
+    law_keep q.2.2.1 q.2.1 (Nat.le_of_eq (congrArg _ q.1.symm))
+  have hR : Market.readBytes a.data = _ := hR
+  have hLe' := UInt64.le_iff_toNat_le.mp hLe
+  rw [← hRd] at hLe'
+  refine ⟨congrArg Market.insurance hR, congrArg Market.insFronted hR, congrArg Market.status hR,
+    UInt64.lt_iff_toNat_lt.mp hPos, ?_⟩
+  rw [congrArg Market.buffer hR, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe')]
+  exact Nat.sub_add_cancel hLe'
+
+/-- **Repayment (`creditMarketFromLoser`), record level.** A committed market whose record is the kernel's exact
+update (`creditMarketFromLoser_spec`: `F' = F - r`, `I' = I + r`, `r = min capDeb F`) satisfies `MktInsStepLaw`
+whenever `I + r` does not wrap (Core's checked `Market.add_insurance`). -/
+theorem mktInsStepLaw_of_repayRecord {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    {capDeb : UInt64}
+    (hR : Market.readBytes m2.data = { Market.readBytes m1.data with
+      insFronted := (Market.readBytes m1.data).insFronted - minU capDeb (Market.readBytes m1.data).insFronted,
+      insurance := (Market.readBytes m1.data).insurance + minU capDeb (Market.readBytes m1.data).insFronted,
+      cumRepaid := (Market.readBytes m1.data).cumRepaid + minU capDeb (Market.readBytes m1.data).insFronted,
+      realizedPool := (Market.readBytes m1.data).realizedPool +
+        (capDeb - minU capDeb (Market.readBytes m1.data).insFronted) })
+    (hNW : (acctMktInsurance m1).toNat + (minU capDeb (acctMktInsFronted m1)).toNat < 2 ^ 64) :
+    MktInsStepLaw pid sg m1 m2 := by
+  have hr := minU_toNat capDeb (acctMktInsFronted m1)
+  have hLe : minU capDeb (acctMktInsFronted m1) ≤ acctMktInsFronted m1 :=
+    UInt64.le_iff_toNat_le.mpr (by omega)
+  have hI : (acctMktInsurance m2).toNat = (acctMktInsurance m1).toNat + (minU capDeb (acctMktInsFronted m1)).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insurance hR)).trans (u64_add_toNat_noWrap hNW)
+  have hF : (acctMktInsFronted m2).toNat = (acctMktInsFronted m1).toNat - (minU capDeb (acctMktInsFronted m1)).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insFronted hR)).trans (UInt64.toNat_sub_of_le _ _ hLe)
+  exact law_mono (congrArg Market.status hR) (by omega) (by omega) (by omega)
+
+/-- **Fronting (`realizeFrontedPnl`), record level.** A committed market whose record is the kernel's exact
+update (`realizeFrontedPnl_spec`: `I' = I - x`, `F' = F + x`) satisfies `MktInsStepLaw` when the market is not
+resolved, `x ≤ I`, `F + x` does not wrap, and the post-fronting cap `F' * BPS_DEN ≤ (I' + F') * maxFrontBps`
+holds: these are exactly the obligations the callers' `availIns` computation must discharge. -/
+theorem mktInsStepLaw_of_frontRecord {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    {posPnl rPool : UInt64}
+    (hR : Market.readBytes m2.data = { Market.readBytes m1.data with
+      realizedPool := (Market.readBytes m1.data).realizedPool - minU posPnl rPool,
+      insurance := (Market.readBytes m1.data).insurance - (posPnl - minU posPnl rPool),
+      insFronted := (Market.readBytes m1.data).insFronted + (posPnl - minU posPnl rPool),
+      cumFronted := (Market.readBytes m1.data).cumFronted + (posPnl - minU posPnl rPool),
+      totalPosPnl := (Market.readBytes m1.data).totalPosPnl - posPnl })
+    (hNR : acctMktStatus m1 ≠ STATUS_RESOLVED)
+    (hLe : (posPnl - minU posPnl rPool).toNat ≤ (acctMktInsurance m1).toNat)
+    (hNW : (acctMktInsFronted m1).toNat + (posPnl - minU posPnl rPool).toNat < 2 ^ 64)
+    (hCap : (acctMktInsFronted m2).toNat * BPS_DEN.toNat ≤
+      ((acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat) * (acctMktMaxFrontBps m1).toNat) :
+    MktInsStepLaw pid sg m1 m2 := by
+  have hI : (acctMktInsurance m2).toNat = (acctMktInsurance m1).toNat - (posPnl - minU posPnl rPool).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insurance hR)).trans
+      (UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe))
+  have hF : (acctMktInsFronted m2).toNat = (acctMktInsFronted m1).toNat + (posPnl - minU posPnl rPool).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insFronted hR)).trans (u64_add_toNat_noWrap hNW)
+  exact law_front (congrArg Market.status hR) hNR (by omega) hCap
+
+/-- **Core `ResolveMarket` with open PnL satisfies `MktInsStepLaw` at the resolved market.** The market was
+winding down. With `totalPosPnl ≠ 0` the committed market is resolved with `insFronted = 0` and unchanged
+`insurance` (the zero-PnL branch runs `sweepResolvedDust` and is not covered here). -/
+theorem core_resolveMarket_mktInsStepLaw {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
+    {ix : ByteArray} {p : Pubkey} {t : SvmState} (bounds : AgaveTxBounds c metas signers ix)
+    (run : handleResolveMarket ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
+    ∃ k m1, c.accts k = some m1 ∧ acctMktStatus m1 = STATUS_WINDDOWN ∧
+      ((Market.readBytes m1.data).totalPosPnl ≠ 0 → ∃ m2, (commitTx c metas signers t).accts k = some m2 ∧
+        acctMktStatus m2 = STATUS_RESOLVED ∧ acctMktInsFronted m2 = 0 ∧
+        acctMktInsurance m2 = acctMktInsurance m1 ∧ MktInsStepLaw p signers m1 m2) := by
+  obtain ⟨b, _, m, _, hm, _, hSt, _, _, _, _, _, hRes⟩ := handleResolveMarket_spec bounds run
+  refine ⟨b.mktKey, m, hm, hSt, fun hP => ?_⟩
+  obtain ⟨-, m', -, hm', -, hR⟩ := hRes hP
+  have hS2 : acctMktStatus m' = STATUS_RESOLVED := congrArg Market.status hR
+  have hF2 : acctMktInsFronted m' = 0 := congrArg Market.insFronted hR
+  have hI2 : acctMktInsurance m' = acctMktInsurance m := congrArg Market.insurance hR
+  refine ⟨m', hm', hS2, hF2, hI2, fun _ _ => ?_⟩
+  dsimp only
+  rw [hS2, hF2, hI2]
+  exact ⟨fun _ => rfl, fun _ _ => rfl, Or.inr ⟨fun h => absurd rfl h, fun _ _ => Nat.le_refl _⟩⟩
+
+/-- A discharged Core transition is a `CombinedInsStep.coreMktStep` of every live market the pool guards
+(`insuranceAuth = poolKey`, pool key not a transaction signer), so it refines to a pool trace. -/
+theorem coreMktInsStep_combinedInsStep {poolKey : Pubkey} {c' : Chain} {k : Pubkey} {m1 m2 : ChainAcct}
+    {S : Nat} (hStep : CoreMktInsStep pid signers c c') (h1 : c.accts k = some m1) (h2 : c'.accts k = some m2)
+    (hL1 : isLiveMktAcct pid m1) (hL2 : isLiveMktAcct pid m2) (hAuth : acctMktInsuranceAuth m1 = poolKey)
+    (hPoolNZ : poolKey ≠ Pubkey.zero) (hNoSig : poolKey ∉ signers) :
+    CombinedInsStep pid poolKey (acctMktMaxFrontBps m1).toNat
+      ((acctMktInsurance m1).toNat, (acctMktInsFronted m1).toNat, S, decide (acctMktStatus m1 = STATUS_RESOLVED))
+      ((acctMktInsurance m2).toNat, (acctMktInsFronted m2).toNat, S, decide (acctMktStatus m2 = STATUS_RESOLVED)) :=
+  .coreMktStep (hStep k m1 m2 h1 h2) hL1 hL2 hAuth hPoolNZ hNoSig rfl
+
+end CoreMktInsLaw
 
 /-! ### Compiled initialization -/
 

@@ -137,21 +137,24 @@ def absDiff (a b : Nat) : Nat := if a ≥ b then a - b else b - a
 def k5MoveBpsNat (maxMoveBps : Nat) : Nat := 5 * maxMoveBps + (maxMoveBps * maxMoveBps * 12 + 9999) / 10000
 def liqAtP5Nat (liqFeeBps maxMoveBps : Nat) : Nat := liqFeeBps + (liqFeeBps * k5MoveBpsNat maxMoveBps + 9999) / 10000
 
+private abbrev stepSum (P F : Nat → Nat) (n : Nat) : Nat :=
+  sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) n
+
 theorem five_step_cumulative_move_bound (P F : Nat → Nat) (m : Nat) (hm : m ≤ 1500)
     (hStep : ∀ i < 5, (absDiff (P (i + 1)) (P i) + F i) * 10000 ≤ P i * m) :
     sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 * 10000 ≤ P 0 * k5MoveBpsNat m := by
-  have path : ∀ n ≤ 5, let S := sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) n
+  have path : ∀ n ≤ 5, let S := stepSum P F n
       P n ≤ P 0 + S ∧ (P 0 + S) * 10000 ^ n ≤ P 0 * (10000 + m) ^ n := by
     intro n hn
     induction n with
-    | zero => simp [sumTo]
+    | zero => simp [stepSum, sumTo]
     | succ n ih =>
       obtain ⟨hp, hs⟩ := ih (by omega)
       have hd := Nat.le_trans (hStep n (by omega)) (Nat.mul_le_mul_right m hp)
       have ha : P (n + 1) ≤ P n + absDiff (P (n + 1)) (P n) := by
         unfold absDiff
         split <;> omega
-      simp only [sumTo, Nat.pow_succ]
+      simp only [stepSum, sumTo, Nat.pow_succ] at hp hs ⊢
       refine ⟨by omega, ?_⟩
       have := Nat.mul_le_mul_right (10000 ^ n) hd
       have := Nat.mul_le_mul_right (10000 + m) hs
@@ -161,7 +164,7 @@ theorem five_step_cumulative_move_bound (P F : Nat → Nat) (m : Nat) (hm : m �
   have hT := (path 5 (Nat.le_refl _)).2
   have hp := Nat.mul_le_mul_left (P 0) (poly m (by omega))
   unfold k5MoveBpsNat
-  generalize sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 = S at hT ⊢
+  generalize stepSum P F 5 = S at hT ⊢
   simp only [Nat.mul_add, Nat.add_mul, Nat.pow_succ] at hT hp
   grind
 
@@ -174,44 +177,52 @@ private theorem move_funded {eff p bps S : Nat} (h : S * BPS_DEN.toNat ≤ p * b
       have h₁ := Nat.mul_le_mul_right bps (le_ceilDivN_mul (x := eff * p) (d := POS_SCALE.toNat) (by decide))
       have h₂ := Nat.mul_le_mul_left POS_SCALE.toNat
         (le_ceilDivN_mul (x := ceilDivN (eff * p) POS_SCALE.toNat * bps) (d := BPS_DEN.toNat) (by decide))
-      simp only [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] at h₁ h₂ ⊢
-      exact Nat.le_trans h₁ h₂
-  change S * 10000 ≤ p * bps at h
-  change eff * p * bps ≤ marginReqN eff p bps * (1000000 * 10000) at hm
-  change eff * 10000 * S ≤ marginReqN eff p bps * (1000000 * 10000)
+      grind
   have := Nat.mul_le_mul_left eff h
-  grind
+  grind [show BPS_DEN.toNat = 10000 from rfl, show K_SCALE.toNat = 10000 from rfl,
+    show POS_SCALE.toNat = 1000000 from rfl]
 
 private theorem firewall_core {rawB oi raw dust lockedMm : Nat} (P F K : Nat → Nat)
     (hr : 0 < raw) (hoi : oi ≤ raw)
     (hDrop : ∀ i < 5, (K i - K (i + 1)) * raw ≤ oi * K_SCALE.toNat * (absDiff (P (i + 1)) (P i) + F i) + dust * raw)
-    (hFund : effQtyCeilNat rawB oi raw * K_SCALE.toNat *
-        sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 + 5 * dust * rawB ≤
+    (hFund : effQtyCeilNat rawB oi raw * K_SCALE.toNat * stepSum P F 5 + 5 * dust * rawB ≤
       lockedMm * (POS_SCALE.toNat * K_SCALE.toNat)) :
     ceilDivN (rawB * (K 0 - K 5)) (POS_SCALE.toNat * K_SCALE.toNat) ≤ lockedMm := by
   have scaled : ∀ n ≤ 5,
-      (K 0 - K n) * raw ≤ oi * K_SCALE.toNat * sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) n +
-        n * (dust * raw) := by
+      (K 0 - K n) * raw ≤ oi * K_SCALE.toNat * stepSum P F n + n * (dust * raw) := by
     intro n hn
     induction n with
-    | zero => simp [sumTo]
+    | zero => simp [stepSum, sumTo]
     | succ n ih =>
       have prev := ih (by omega)
       have next := hDrop n (by omega)
       have tot := Nat.mul_le_mul_right raw (show K 0 - K (n + 1) ≤ (K 0 - K n) + (K n - K (n + 1)) by omega)
-      simp only [sumTo, Nat.add_mul, Nat.mul_add] at tot next ⊢
+      simp only [stepSum, sumTo, Nat.add_mul, Nat.mul_add] at prev tot next ⊢
       omega
   have hs := scaled 5 (Nat.le_refl _)
   have he := le_ceilDivN_mul (x := rawB * oi) hr
   rw [← eff_as_ceil hr hoi] at he
   have hDropTot : rawB * (K 0 - K 5) ≤
-      effQtyCeilNat rawB oi raw * K_SCALE.toNat * sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 +
+      effQtyCeilNat rawB oi raw * K_SCALE.toNat * stepSum P F 5 +
         5 * dust * rawB := by
     apply Nat.le_of_mul_le_mul_right _ hr
     have := Nat.mul_le_mul_left rawB hs
-    have := Nat.mul_le_mul_right (K_SCALE.toNat * sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5) he
+    have := Nat.mul_le_mul_right (K_SCALE.toNat * stepSum P F 5) he
     grind
   exact ceilDivN_le_of_le_mul (by decide) (Nat.le_trans hDropTot hFund)
+
+private theorem loss_mul_le {oi raw Y : Nat} (dust : Nat) (hr : 0 < raw) (hoi : oi ≤ raw)
+    (hd : oi < raw → 1 ≤ dust) : loserLossKNat oi raw Y * raw ≤ oi * Y + dust * raw := by
+  simp only [loserLossKNat, Nat.ne_of_gt hr, ↓reduceIte, ceilDivN]
+  by_cases ht : oi < raw
+  · have := MathAuto.ceilDiv_mul_lt (oi * Y) raw hr
+    have := Nat.mul_le_mul_right raw (hd ht)
+    unfold MathSpecs.ceilDiv at *
+    grind
+  · obtain rfl := Nat.le_antisymm hoi (Nat.not_lt.mp ht)
+    have := Nat.mul_le_mul_right oi (ceilDivN_le_of_le_mul (x := oi * Y) (M := Y) hr (Nat.le_of_eq (Nat.mul_comm oi Y)))
+    unfold ceilDivN at this
+    grind
 
 theorem reduced_adl_five_move_keeper_firewall_unconditional
     (rawB oi raw p0 mmBps liqFeeBps maxMoveBps minMm : Nat) (P F K : Nat → Nat)
@@ -228,34 +239,21 @@ theorem reduced_adl_five_move_keeper_firewall_unconditional
   intro eff lockedMm _
   have hr : 0 < raw := Nat.lt_of_lt_of_le hoi0 hoi
   have hs := hP0 ▸ five_step_cumulative_move_bound P F maxMoveBps hm hStep
-  have ratio := rawB_le_thousand_eff rawB oi raw hr hratio
+  have ratio : rawB ≤ 1000 * eff := rawB_le_thousand_eff rawB oi raw hr hratio
   have budget := Nat.mul_le_mul_left p0 hRules
-  have hS : (sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 + 1) * BPS_DEN.toNat ≤ p0 * mmBps := by
-    change sumTo _ 5 * 10000 ≤ _ at hs
-    change (sumTo _ 5 + 1) * 10000 ≤ _
-    grind
-  have hz : eff ≠ 0 := by
-    change rawB ≤ 1000 * eff at ratio
-    omega
+  have hS : (stepSum P F 5 + 1) * BPS_DEN.toNat ≤ p0 * mmBps := by
+    grind [show BPS_DEN.toNat = 10000 from rfl]
+  have hz : eff ≠ 0 := by omega
   have hFloor : marginReqN eff p0 mmBps ≤ lockedMm := by
     simpa [lockedMm, marginWithFloorN, hz] using Nat.le_max_left _ minMm
   refine firewall_core (dust := 2) P F K hr hoi (fun i hi => ?_) ?_
   · have hd := Nat.mul_le_mul_right raw (hDrop i hi)
-    have ha := MathAuto.ceilDiv_mul_lt (oi * (absDiff (P (i + 1)) (P i) * K_SCALE.toNat)) raw hr
-    have hf := MathAuto.ceilDiv_mul_lt (oi * (F i * K_SCALE.toNat)) raw hr
-    simp only [loserLossKNat, Nat.ne_of_gt hr, ↓reduceIte, Nat.add_mul, ceilDivN] at hd
-    unfold MathSpecs.ceilDiv at ha hf
-    rw [Nat.mul_add]
-    simp only [Nat.mul_assoc] at hd ha hf ⊢
-    rw [Nat.mul_comm (absDiff (P (i + 1)) (P i)) K_SCALE.toNat] at hd ha
-    rw [Nat.mul_comm (F i) K_SCALE.toNat] at hd hf
-    omega
-  · have hD : eff * K_SCALE.toNat * sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 + 5 * 2 * rawB ≤
-        eff * K_SCALE.toNat * (sumTo (fun i => absDiff (P (i + 1)) (P i) + F i) 5 + 1) := by
-      rw [Nat.mul_add, Nat.mul_one]
-      change _ + 5 * 2 * rawB ≤ _ + eff * 10000
-      change rawB ≤ 1000 * eff at ratio
-      omega
+    have ha := loss_mul_le (Y := absDiff (P (i + 1)) (P i) * K_SCALE.toNat) 1 hr hoi fun _ => Nat.le_refl 1
+    have hf := loss_mul_le (Y := F i * K_SCALE.toNat) 1 hr hoi fun _ => Nat.le_refl 1
+    grind
+  · have hD : eff * K_SCALE.toNat * stepSum P F 5 + 5 * 2 * rawB ≤
+        eff * K_SCALE.toNat * (stepSum P F 5 + 1) := by
+      grind [show K_SCALE.toNat = 10000 from rfl]
     exact Nat.le_trans hD (Nat.le_trans (move_funded (eff := eff) hS)
       (Nat.mul_le_mul_right (POS_SCALE.toNat * K_SCALE.toNat) hFloor))
 
@@ -278,10 +276,8 @@ theorem reduced_adl_five_move_keeper_firewall_zero_hHead
   intro eff lockedMm _
   have hr : 0 < raw := Nat.lt_of_lt_of_le hoi0 hoi
   let dust : Nat := if oi < raw then 1 else 0
-  have ratio := rawB_le_thousand_eff rawB oi raw hr hratio
-  have hz : eff ≠ 0 := by
-    change rawB ≤ 1000 * eff at ratio
-    omega
+  have ratio : rawB ≤ 1000 * eff := rawB_le_thousand_eff rawB oi raw hr hratio
+  have hz : eff ≠ 0 := by omega
   have hDust : 5 * dust * rawB ≤ adlDustN eff oi raw * (POS_SCALE.toNat * K_SCALE.toNat) := by
     by_cases ht : oi < raw
     · simp [dust, ht, Nat.ne_of_gt hr, Nat.not_le.mpr ht, adlDustN, hz]
@@ -294,19 +290,9 @@ theorem reduced_adl_five_move_keeper_firewall_zero_hHead
     simpa [lockedMm, marginWithAdlFloorN, hz] using Nat.le_max_left _ minMm
   refine firewall_core (dust := dust) P F K hr hoi (fun i hi => ?_) ?_
   · have hd := Nat.mul_le_mul_right raw (hDrop i hi)
-    simp only [loserLossKNat, Nat.ne_of_gt hr, ↓reduceIte, ceilDivN] at hd
-    by_cases ht : oi < raw
-    · have hLt := MathAuto.ceilDiv_mul_lt (oi * ((absDiff (P (i + 1)) (P i) + F i) * K_SCALE.toNat)) raw hr
-      unfold MathSpecs.ceilDiv at hLt
-      simp only [dust, ht, ↓reduceIte, Nat.one_mul]
-      rw [Nat.mul_comm _ K_SCALE.toNat, ← Nat.mul_assoc] at hLt hd
-      omega
-    · have eq : oi = raw := by omega
-      simp only [dust, ht, ↓reduceIte, Nat.zero_mul, Nat.add_zero]
-      rw [eq] at hd ⊢
-      rw [Nat.mul_comm raw, show ((absDiff (P (i + 1)) (P i) + F i) * K_SCALE.toNat * raw + raw - 1) / raw =
-          (absDiff (P (i + 1)) (P i) + F i) * K_SCALE.toNat from MathAuto.ceilDiv_mul_self _ _ hr] at hd
-      simpa only [Nat.mul_assoc, Nat.mul_left_comm, Nat.mul_comm] using hd
+    have hl := loss_mul_le (Y := (absDiff (P (i + 1)) (P i) + F i) * K_SCALE.toNat) dust hr hoi
+      fun ht => by simp [dust, ht]
+    grind
   · exact Nat.le_trans (Nat.add_le_add hm hDust) (by
       rw [← Nat.add_mul]
       exact Nat.mul_le_mul_right _ hFloor)

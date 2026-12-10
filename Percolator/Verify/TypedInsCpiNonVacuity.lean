@@ -320,15 +320,7 @@ def f13Inv : CpiInvocation where
 def faithfulCoreCpiHandler : VerifyCpiHandler :=
   calleeLinkedCpiHandler pkPerc (calleeEntryOfProgram Percolator.Core.dispatch) defaultCpiHandler
 
-private instance : DecidableEq CpiAccountInfo
-  | ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩, ⟨b1, b2, b3, b4, b5, b6, b7, b8⟩ =>
-    if h : a1 = b1 ∧ a2 = b2 ∧ a3 = b3 ∧ a4 = b4 ∧ a5 = b5 ∧ a6 = b6 ∧ a7 = b7 ∧ a8 = b8 then
-      isTrue (by
-        obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := h
-        rfl)
-    else isFalse fun e => by
-      cases e
-      exact h ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+deriving instance DecidableEq for CpiAccountInfo
 
 /-- Agave key resolution maps account meta 1 (the market key) to the REAL market info `infos[2]`. -/
 theorem f13_meta1_resolves_market : cpiMetaInfo depMem f13Inv 1 = some f13MktInfo := by
