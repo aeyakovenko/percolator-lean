@@ -1,5 +1,7 @@
-/- Insurance share pricing, Core market transitions and compiled handler contracts. -/
+/- Insurance share pricing, Core market transitions, compiled handler contracts, and directed rounding. -/
 import Percolator.Verify.TypedInsuranceSpecs
+import Percolator.Verify.TypedKernelSpecs
+import Percolator.Verify.TypedTradeAndLiqSpecs
 import Percolator.Verify.TypedVaultSpecs
 import Percolator.Verify.TypedSimpleSpecs
 
@@ -9,7 +11,68 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
 open LeanSVM.Verify.MathSpecs
 open InsuranceModule TypedInsuranceSpecs
 open SharePool
-open SharePoolMath (first_deposit_dead_shares_lock)
+open SharePoolMath (redeemAssets_le_assets first_deposit_dead_shares_lock safeOffset_inflation_no_profit)
+
+/-! ### Share pricing -/
+
+/-- Virtual assets and shares stay in the pricing denominator after an LP exits. -/
+theorem virtual_offset_share_bounds (amount shares assets assetOffset shareOffset burn : Nat)
+    (ha : 0 < assetOffset) (hs : 0 < shareOffset) (hb : burn ≤ shares)
+    (hBacking : shares * assetOffset ≤ assets * shareOffset) :
+    let A := assets + assetOffset
+    let S := shares + shareOffset
+    let mint := sharesOf amount S A
+    let payout := redemptionOf burn S A
+    mint * A ≤ amount * S ∧
+    A * (S + mint) ≤ (A + amount) * S ∧
+    payout ≤ assets ∧ payout * S ≤ burn * A ∧
+    A * (S - burn) ≤ (A - payout) * S ∧
+    redemptionOf mint (S + mint) (A + amount) ≤ amount := by
+  intro A S mint payout
+  exact ⟨sharesOf_mul_le _ _ _, mint_nav_monotone _ _ _ (by omega) (by omega),
+    redeemAssets_le_assets ⟨shareOffset, assetOffset⟩ burn shares assets hb hBacking,
+    redemptionOf_mul_le _ _ _, burn_nav_monotone _ _ _ (by omega) (by omega),
+    lp_roundtrip_no_profit _ _ _ (by omega) (by omega)⟩
+
+/-- A donation of any size, including one atom, cannot make an attacker's
+    deposit affordable to redeem for more than the deposit and donation combined. -/
+theorem virtual_offset_donation_no_profit (amount assets shares assetOffset shareOffset donation : Nat)
+    (ha : 0 < assetOffset) (hs : 0 < shareOffset) :
+    let A := assets + assetOffset
+    let S := shares + shareOffset
+    let mint := sharesOf amount S A
+    redemptionOf mint (S + mint) (A + amount + donation) ≤ amount + donation := by
+  intro A S mint
+  apply mulDivNat_le_of_mul_le (d := S + mint) (by omega)
+  change mint * (A + amount + donation) ≤ (amount + donation) * (S + mint)
+  have hm := floorMulDiv_mul_le amount S A (Nat.add_pos_right _ ha)
+  change mint * A ≤ amount * S at hm
+  simp only [Nat.mul_add, Nat.add_mul] at ⊢ hm
+  rw [Nat.mul_comm amount mint, Nat.mul_comm donation mint]
+  omega
+
+/-- After a one-atom donation to an initially balanced pool, every deposit
+    of at least two atoms still mints shares. A zero mint is rejected by deposit. -/
+theorem one_atom_donation_preserves_positive_mint (amount effectiveShares : Nat)
+    (hAmount : 2 ≤ amount) (hShares : 0 < effectiveShares) :
+    1 ≤ sharesOf amount effectiveShares (effectiveShares + 1) := by
+  apply (Nat.le_div_iff_mul_le (by omega : 0 < effectiveShares + 1)).mpr
+  have h := Nat.mul_le_mul_right effectiveShares hAmount
+  omega
+
+/-- An attacker who seeds an empty virtual-offset pool, donates, and redeems
+    after a victim deposit cannot recover more than the attacker's own spend. -/
+theorem virtual_offset_seed_donate_victim_no_profit (seed donation victim virtualShares : Nat)
+    (hVirtual : 0 < virtualShares) :
+    let attacker := seed * virtualShares
+    let assets := seed + donation + 1
+    let total := attacker + virtualShares
+    let mint := sharesOf victim total assets
+    redemptionOf attacker (total + mint) (assets + victim) ≤ seed + donation := by
+  have safe : (SharePoolMath.PoolConfig.mk virtualShares 1).SafeOffset := ⟨hVirtual, Nat.zero_lt_one, hVirtual⟩
+  simpa only [SharePoolMath.mintShares, SharePoolMath.redeemAssets, Nat.zero_add, Nat.div_one,
+    sharesOf, redemptionOf, mulDivNat, Nat.add_right_comm _ virtualShares, Nat.add_right_comm _ 1] using
+    (safeOffset_inflation_no_profit _ seed donation victim safe).1
 
 theorem first_ins_deposit_locks_donation (donation amount : Nat)
     (h : DEAD_INS_SHARES.toNat < amount) :
@@ -19,6 +82,23 @@ theorem first_ins_deposit_locks_donation (donation amount : Nat)
   have lock := first_deposit_dead_shares_lock donation amount _ h
   change 0 < amount - DEAD_INS_SHARES.toNat ∧ _ ≤ donation + amount - (amount - DEAD_INS_SHARES.toNat) ∧ _
   exact ⟨Nat.sub_pos_of_lt h, by omega, lock.1⟩
+
+theorem insurance_burn_preserves_backing (cash fronted total burn : Nat)
+    (ht : 0 < total) (hb : burn ≤ total) :
+    let payout := redemptionOf burn total cash
+    payout ≤ cash ∧ cash * (total - burn) ≤ (cash - payout) * total ∧
+    (cash + fronted) * (total - burn) ≤ (cash - payout + fronted) * total ∧
+    (0 < fronted → 0 < burn →
+      (cash + fronted) * (total - burn) < (cash - payout + fronted) * total) := by
+  exact withdraw_cash_only_preserves_both cash fronted total burn ht hb
+
+theorem insurance_mint_preserves_backing (cash fronted total amount : Nat)
+    (ht : 0 < total) (hn : 0 < cash + fronted) :
+    let mint := sharesOf amount total (cash + fronted)
+    (cash + fronted) * (total + mint) ≤ (cash + amount + fronted) * total ∧
+    cash * (total + mint) ≤ (cash + amount) * total := by
+  simpa only [sharesOf, Nat.add_right_comm cash amount fronted] using
+    deposit_at_combined_nav_preserves_both cash fronted total amount hn ht
 
 /-! ### Late-depositor floor across interleaved pool and Core transitions -/
 
@@ -77,6 +157,27 @@ private theorem traceBacking {cash fronted total cap : Nat}
         cashStep hS hCash (Nat.mul_le_mul_right _ (Nat.le_add_right _ rep))⟩
     | resolveSweep => exact ⟨hS, fun hR => Bool.noConfusion hR, hCash⟩
 
+private theorem lateFloor {cash fronted total finalCash finalTotal : Nat}
+    (amount scale retained : Nat) (ht : 0 < total) (hFinal : 0 < finalTotal)
+    (hNav : 0 < cash + fronted)
+    (h : ((cash + fronted) * retained) * finalTotal ≤ finalCash * (scale * total))
+    (hScale : 0 < scale) :
+    let mint := sharesOf amount total (cash + fronted)
+    (mint * (cash + fronted) * retained) / (scale * total) ≤
+      redemptionOf mint finalTotal finalCash ∧
+    amount * total < (mint + 1) * (cash + fronted) ∧
+    retained * (amount * total) * finalTotal ≤
+      scale * (mint * finalCash) * total + retained * (cash + fronted) * finalTotal := by
+  intro mint
+  have hd := (floorMulDiv_exact_sandwich amount total (cash + fronted) hNav).2
+  change amount * total < (mint + 1) * (cash + fronted) at hd
+  refine ⟨?_, hd, ?_⟩
+  · simpa [redemptionOf, Nat.mul_assoc] using
+      SharePool.nav_monotone_implies_redemption_monotone mint (Nat.mul_pos hScale ht) hFinal h
+  · have rounded := Nat.mul_le_mul_right finalTotal (Nat.mul_le_mul_left retained (Nat.le_of_lt hd))
+    have backed := Nat.mul_le_mul_left mint h
+    grind only
+
 /-- The floor prices minted shares at the pre-deposit combined NAV, even after
     subsequent fronting, repayments, cash exits, deposits, and resolution. -/
 theorem insModule_late_depositor_unconditional_cash_floor
@@ -94,17 +195,27 @@ theorem insModule_late_depositor_unconditional_cash_floor
     (10_000 - cap) * (amount * total) * finalTotal ≤
       10_000 * (minted * finalCash) * total + (10_000 - cap) * (cash + fronted) * finalTotal := by
   obtain ⟨hp, hn, hf⟩ := traceBacking hCapBps hTotal hCap hTrace
-  intro minted
-  have rounded := (floorMulDiv_exact_sandwich amount total (cash + fronted) hNav).2
-  change amount * total < (minted + 1) * (cash + fronted) at rounded
-  have backed : ((cash + fronted) * (10_000 - cap)) * finalTotal ≤ finalCash * (10_000 * total) := by
-    simpa only [Nat.mul_assoc] using hf
-  refine ⟨hp, hn, ?_, rounded, ?_⟩
-  · simpa [redemptionOf, Nat.mul_assoc] using
-      nav_monotone_implies_redemption_monotone minted (Nat.mul_pos (by decide) hTotal) hp backed
-  · have := Nat.mul_le_mul_right finalTotal (Nat.mul_le_mul_left (10_000 - cap) (Nat.le_of_lt rounded))
-    have := Nat.mul_le_mul_left minted backed
+  exact ⟨hp, hn, lateFloor amount _ _ hTotal hp hNav (by simpa [Nat.mul_assoc] using hf) (by decide)⟩
+
+theorem insModule_late_depositor_ins5000_floor
+    {cash fronted total finalCash finalFronted finalTotal cap amount : Nat} {resolved : Bool}
+    (hCapBps : cap ≤ 5000) (hCap : fronted * 10_000 ≤ (cash + fronted) * cap)
+    (hTotal : 0 < total) (hNav : 0 < cash + fronted)
+    (hTrace : InsPoolTrace cap (cash, fronted, total, false)
+      (finalCash, finalFronted, finalTotal, resolved)) :
+    let minted := sharesOf amount total (cash + fronted)
+    0 < finalTotal ∧
+    (minted * (cash + fronted)) / (2 * total) ≤ redemptionOf minted finalTotal finalCash ∧
+    (amount * total) * finalTotal ≤ 2 * (minted * finalCash) * total + (cash + fronted) * finalTotal := by
+  have hb : cap ≤ 10_000 := by omega
+  obtain ⟨hp, _, hf⟩ := traceBacking hb hTotal hCap hTrace
+  have hmul := Nat.mul_le_mul_right finalTotal
+    (Nat.mul_le_mul_left (cash + fronted) (show 5000 ≤ 10_000 - cap by omega))
+  have hhalf : (cash + fronted) * finalTotal ≤ finalCash * (2 * total) := by
     grind only
+  obtain ⟨hPayout, _, hTrunc⟩ := lateFloor amount 2 1 hTotal hp hNav
+    (by simpa only [Nat.mul_one] using hhalf) (by decide)
+  exact ⟨hp, by simpa only [Nat.mul_one] using hPayout, by simpa only [Nat.one_mul] using hTrunc⟩
 
 /-! ### Committed market transitions for vault operations and open-PnL resolution -/
 
@@ -113,6 +224,7 @@ section CoreMktInsLaw
 open Percolator.Verify.TypedVaultSpecs Percolator.Core.VaultOps
 open Percolator.Verify.TypedSimpleSpecs (handleResolveMarket_spec)
 open Percolator.Core.SimpleOps (handleResolveMarket)
+open Percolator.Core.Kernels.Specs (minU minU_toNat)
 
 /-- Every account key present before and after a transition satisfies `MktInsStepLaw`. -/
 def CoreMktInsStep (progId : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop :=
@@ -123,14 +235,38 @@ def CoreMktTouched (progId : Pubkey) (c c' : Chain) (P : ChainAcct → ChainAcct
   ∃ k m1 m2, c.accts k = some m1 ∧ c'.accts k = some m2 ∧ isLiveMktAcct progId m1 ∧
     isLiveMktAcct progId m2 ∧ P m1 m2
 
-private theorem law_keep {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
-    (hS : acctMktStatus m2 = acctMktStatus m1) (hF : acctMktInsFronted m2 = acctMktInsFronted m1)
-    (hI : (acctMktInsurance m1).toNat ≤ (acctMktInsurance m2).toNat) : MktInsStepLaw pid sg m1 m2 := by
+private theorem law_mono {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1)
+    (hF : (acctMktInsFronted m2).toNat ≤ (acctMktInsFronted m1).toNat)
+    (hI : (acctMktInsurance m1).toNat ≤ (acctMktInsurance m2).toNat)
+    (hSum : (acctMktInsurance m1).toNat + (acctMktInsFronted m1).toNat ≤
+      (acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat) : MktInsStepLaw pid sg m1 m2 := by
   intro _ _
   dsimp only
-  rw [hS, hF]
-  exact ⟨id, fun h1 h2 => h2.resolve_left (not_not_intro h1),
-    Or.inr ⟨fun _ => ⟨Nat.add_le_add_right hI _, Or.inl ⟨hI, Nat.le_refl _⟩⟩, fun _ _ => hI⟩⟩
+  rw [hS]
+  refine ⟨id, fun h1 h2 => ?_, Or.inr ⟨fun _ => ⟨hSum, Or.inl ⟨hI, hF⟩⟩, fun _ _ => hI⟩⟩
+  have := h2.resolve_left (not_not_intro h1)
+  omega
+
+private theorem law_keep {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1) (hF : acctMktInsFronted m2 = acctMktInsFronted m1)
+    (hI : (acctMktInsurance m1).toNat ≤ (acctMktInsurance m2).toNat) : MktInsStepLaw pid sg m1 m2 :=
+  law_mono hS (Nat.le_of_eq (congrArg _ hF)) hI (by
+    rw [hF]
+    omega)
+
+private theorem law_front {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    (hS : acctMktStatus m2 = acctMktStatus m1) (hNR : acctMktStatus m1 ≠ STATUS_RESOLVED)
+    (hSum : (acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat =
+      (acctMktInsurance m1).toNat + (acctMktInsFronted m1).toNat)
+    (hCap : (acctMktInsFronted m2).toNat * BPS_DEN.toNat ≤
+      ((acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat) * (acctMktMaxFrontBps m1).toNat) :
+    MktInsStepLaw pid sg m1 m2 := by
+  intro _ _
+  dsimp only
+  rw [hS]
+  exact ⟨fun h => absurd h hNR, fun h => absurd h hNR,
+    Or.inr ⟨fun _ => ⟨Nat.le_of_eq hSum.symm, Or.inr ⟨hSum, hCap⟩⟩, fun h => absurd h hNR⟩⟩
 
 private theorem law_auth {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
     (hS : acctMktStatus m2 = acctMktStatus m1) (hF : acctMktInsFronted m2 = acctMktInsFronted m1)
@@ -279,6 +415,53 @@ theorem core_withdrawBuffer_mktInsStepLaw (hB : AgaveTxBounds c metas signers ix
   rw [congrArg Market.buffer hR, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe')]
   exact Nat.sub_add_cancel hLe'
 
+/-- **Repayment (`creditMarketFromLoser`), record level.** A committed market whose record is the kernel's exact
+update (`creditMarketFromLoser_spec`: `F' = F - r`, `I' = I + r`, `r = min capDeb F`) satisfies `MktInsStepLaw`
+whenever `I + r` does not wrap (Core's checked `Market.add_insurance`). -/
+theorem mktInsStepLaw_of_repayRecord {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    {capDeb : UInt64}
+    (hR : Market.readBytes m2.data = { Market.readBytes m1.data with
+      insFronted := (Market.readBytes m1.data).insFronted - minU capDeb (Market.readBytes m1.data).insFronted,
+      insurance := (Market.readBytes m1.data).insurance + minU capDeb (Market.readBytes m1.data).insFronted,
+      cumRepaid := (Market.readBytes m1.data).cumRepaid + minU capDeb (Market.readBytes m1.data).insFronted,
+      realizedPool := (Market.readBytes m1.data).realizedPool +
+        (capDeb - minU capDeb (Market.readBytes m1.data).insFronted) })
+    (hNW : (acctMktInsurance m1).toNat + (minU capDeb (acctMktInsFronted m1)).toNat < 2 ^ 64) :
+    MktInsStepLaw pid sg m1 m2 := by
+  have hr := minU_toNat capDeb (acctMktInsFronted m1)
+  have hLe : minU capDeb (acctMktInsFronted m1) ≤ acctMktInsFronted m1 :=
+    UInt64.le_iff_toNat_le.mpr (by omega)
+  have hI : (acctMktInsurance m2).toNat = (acctMktInsurance m1).toNat + (minU capDeb (acctMktInsFronted m1)).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insurance hR)).trans (u64_add_toNat_noWrap hNW)
+  have hF : (acctMktInsFronted m2).toNat = (acctMktInsFronted m1).toNat - (minU capDeb (acctMktInsFronted m1)).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insFronted hR)).trans (UInt64.toNat_sub_of_le _ _ hLe)
+  exact law_mono (congrArg Market.status hR) (by omega) (by omega) (by omega)
+
+/-- **Fronting (`realizeFrontedPnl`), record level.** A committed market whose record is the kernel's exact
+update (`realizeFrontedPnl_spec`: `I' = I - x`, `F' = F + x`) satisfies `MktInsStepLaw` when the market is not
+resolved, `x ≤ I`, `F + x` does not wrap, and the post-fronting cap `F' * BPS_DEN ≤ (I' + F') * maxFrontBps`
+holds: these are exactly the obligations the callers' `availIns` computation must discharge. -/
+theorem mktInsStepLaw_of_frontRecord {pid : Pubkey} {sg : List Pubkey} {m1 m2 : ChainAcct}
+    {posPnl rPool : UInt64}
+    (hR : Market.readBytes m2.data = { Market.readBytes m1.data with
+      realizedPool := (Market.readBytes m1.data).realizedPool - minU posPnl rPool,
+      insurance := (Market.readBytes m1.data).insurance - (posPnl - minU posPnl rPool),
+      insFronted := (Market.readBytes m1.data).insFronted + (posPnl - minU posPnl rPool),
+      cumFronted := (Market.readBytes m1.data).cumFronted + (posPnl - minU posPnl rPool),
+      totalPosPnl := (Market.readBytes m1.data).totalPosPnl - posPnl })
+    (hNR : acctMktStatus m1 ≠ STATUS_RESOLVED)
+    (hLe : (posPnl - minU posPnl rPool).toNat ≤ (acctMktInsurance m1).toNat)
+    (hNW : (acctMktInsFronted m1).toNat + (posPnl - minU posPnl rPool).toNat < 2 ^ 64)
+    (hCap : (acctMktInsFronted m2).toNat * BPS_DEN.toNat ≤
+      ((acctMktInsurance m2).toNat + (acctMktInsFronted m2).toNat) * (acctMktMaxFrontBps m1).toNat) :
+    MktInsStepLaw pid sg m1 m2 := by
+  have hI : (acctMktInsurance m2).toNat = (acctMktInsurance m1).toNat - (posPnl - minU posPnl rPool).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insurance hR)).trans
+      (UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe))
+  have hF : (acctMktInsFronted m2).toNat = (acctMktInsFronted m1).toNat + (posPnl - minU posPnl rPool).toNat :=
+    (congrArg UInt64.toNat (congrArg Market.insFronted hR)).trans (u64_add_toNat_noWrap hNW)
+  exact law_front (congrArg Market.status hR) hNR (by omega) hCap
+
 /-- **Core `ResolveMarket` with open PnL satisfies `MktInsStepLaw` at the resolved market.** The market was
 winding down. With `totalPosPnl ≠ 0` the committed market is resolved with `insFronted = 0` and unchanged
 `insurance` (the zero-PnL branch runs `sweepResolvedDust` and is not covered here). -/
@@ -358,6 +541,40 @@ private theorem splitSystemCalls {rent : Prop} [Decidable rent] {pay alloc assig
   obtain ⟨⟨⟩, u, calls, next⟩ := (bind_ok_iff ..).mp grouped
   exact ⟨u, calls, next⟩
 
+private theorem initPool_parts {input : Ptr} {s post : SvmState} {pool payer mkt dex mint perc sys : AccountView}
+    {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (hParse : parseStrict7 input PErr.aliasedAccounts s =
+      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
+    (hRun : handleInitPool input s = .ok () post) :
+    let bump := s.readU8 (ix.ptr + 1)
+    let delay := if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0
+    let kind := if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0
+    let rent := s.readU64 (ix.ptr + 10)
+    let balance := s.readU64 (pool + ABI.accLamportsOffset)
+    s.readU8 (pool + ABI.accIsSignerOffset) = 0 ∧
+    ∃ sm, initSystemCalls pool payer mkt sys ix progId bump delay rent balance kind s = .ok () sm ∧
+      (do
+        CPI.zeroWords pool.dataPtr 0 (InsPoolOff.size >>> 3)
+        storeU32 pool.dataPtr InsPoolOff.magic MAGIC_INS_POOL
+        storeU8 pool.dataPtr InsPoolOff.bump bump
+        storeU8 pool.dataPtr InsPoolOff.poolKind kind
+        storeU64 pool.dataPtr InsPoolOff.cooldownSlots (s.readU64 (ix.ptr + 2))
+        storeU64 pool.dataPtr InsPoolOff.totalShares 0
+        storeU64 pool.dataPtr InsPoolOff.withdrawDelaySlots delay
+        storeU64 pool.dataPtr InsPoolOff.marketId (s.readU64 (mkt.dataPtr + MktOff.marketId))
+        pubkeyCopy (pool.dataPtr + InsPoolOff.percolatorProg) perc.keyPtr
+        pubkeyCopy (pool.dataPtr + InsPoolOff.dex) dex.keyPtr
+        pubkeyCopy (pool.dataPtr + InsPoolOff.market) mkt.keyPtr
+        pubkeyCopy (pool.dataPtr + InsPoolOff.quoteMint) mint.keyPtr
+        log64 EVT_INS_INIT (s.readU64 (ix.ptr + 2)) bump.toUInt64 delay 0) sm = .ok () post := by
+  unfold handleInitPool at hRun
+  svm_symexec hRun
+  rw [hParse] at hparse
+  cases hparse
+  replace hRun := peel_optLoadU8 (peel_optLoad hRun)
+  svm_symexec hRun
+  exact ⟨by simpa using hreq_4, splitSystemCalls hRun⟩
+
 /-- Initialization binds the four authority keys and the pre-state market ID. -/
 theorem insModule_init_pins_authorities
     {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
@@ -381,13 +598,7 @@ theorem insModule_init_pins_authorities
         readPubkey s (AccountView.keyPtr mkt), readPubkey s (AccountView.keyPtr mint),
         if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0,
         s.readU64 (AccountView.dataPtr mkt + MktOff.marketId)⟩ := by
-  unfold handleInitPool at hRun
-  svm_symexec hRun
-  rw [hParse] at hparse
-  cases hparse
-  replace hRun := peel_optLoadU8 (peel_optLoad hRun)
-  svm_symexec hRun
-  obtain ⟨sm, hSys, h⟩ := splitSystemCalls hRun
+  obtain ⟨_, sm, hSys, h⟩ := initPool_parts hParse hRun
   have keys := hSystem sm hSys
   simp only [bind_ok_iff] at h
   obtain ⟨⟨⟩, _, hz, ⟨⟩, _, w1, ⟨⟩, _, w2, ⟨⟩, _, w3, ⟨⟩, _, w4, ⟨⟩, _, w5, ⟨⟩, _, w6, ⟨⟩, filled, w7,
@@ -430,6 +641,49 @@ theorem insModule_init_pins_authorities
     (InsPoolHeader.read_after_set_dex _ _ _ _ hPool ((storePubkeyAt_ok_iff ..).mpr wd)).1,
     (InsPoolHeader.read_after_set_percProg _ _ _ _ hPool ((storePubkeyAt_ok_iff ..).mpr wp)).1]
   rw [record]
+
+/-- **`InitPool` creates the pool at its exact seed PDA (Issue #55 #2).** A successful compiled `InitPool` (pool not a
+transaction signer, as the handler requires) proves the pool key IS the PDA of the calling program with seeds
+`[tag, mkt, cooldownSlots, (withdrawDelaySlots if ≠ 0), bump]`, where `tag` is `"ins_pool"` for `poolKind = 0` and
+`"buf_pool"` otherwise: the legacy 4-seed form for a zero delay and the 5-seed form exactly when the queued-withdraw
+delay is nonzero. Agave's CPI privilege check on the PDA-signed System `Allocate` forces this. `hTopUp` is the frame
+of the optional System `Transfer` rent top-up (it moves lamports only). -/
+theorem compiled_initPool_pool_is_seed_pda
+    {input : Ptr} {s s' : SvmState} {pool payer mkt dex mint perc sys : AccountView}
+    {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (hParse : parseStrict7 input PErr.aliasedAccounts s =
+      .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
+    (hRun : handleInitPool input s = .ok () s')
+    (hSpLo : 512 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hPool : inAccMem pool 88) (hMkt : inAccMem mkt 88) (hCd : inAccMem (ix.ptr + 2) 8)
+    (hTopUp : ∀ amt sm, CPI.systemTransfer sys payer pool amt s = .ok () sm →
+      sm.callerProgramId = s.callerProgramId ∧ s.stackSp.toNat ≤ sm.stackSp.toNat + 200 ∧
+      sm.stackSp.toNat ≤ s.stackSp.toNat ∧
+      readPubkey sm (AccountView.keyPtr pool) = readPubkey s (AccountView.keyPtr pool) ∧
+      readPubkey sm (AccountView.keyPtr mkt) = readPubkey s (AccountView.keyPtr mkt) ∧
+      sm.readU64 (ix.ptr + 2) = s.readU64 (ix.ptr + 2) ∧
+      sm.readU8 (pool + ABI.accIsSignerOffset) = s.readU8 (pool + ABI.accIsSignerOffset)) :
+    let kind : UInt8 := if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0
+    let delay : UInt64 := if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0
+    pdaDerive (u64ToLeBytes (poolTag kind) ++ pubkeyToBytes (accKey s mkt) ++
+      u64ToLeBytes (s.readU64 (ix.ptr + 2)) ++ (if delay = 0 then [] else u64ToLeBytes delay) ++
+      [s.readU8 (ix.ptr + 1)]) s.callerProgramId = pubkeyToBytes (accKey s pool) := by
+  intro kind delay
+  obtain ⟨hNS', _, hSys, _⟩ := initPool_parts hParse hRun
+  unfold initSystemCalls at hSys
+  have hMk : inAccMem (AccountView.keyPtr mkt) 32 :=
+    WireAuto.CpiBufAuto.inAccMem_sub (off := ABI.accKeyOffset) hMkt (by decide)
+  by_cases hc : s.readU64 (pool + ABI.accLamportsOffset) < s.readU64 (ix.ptr + 10)
+  · rw [ite_eq_left hc] at hSys
+    obtain ⟨_, s1, hT, hSys⟩ := (do_bind_ok_iff ..).mp hSys
+    obtain ⟨_, s2, hA, -⟩ := (do_bind_ok_iff ..).mp hSys
+    obtain ⟨ecp, eLo, eHi, ePool, eMkt, eCd, eNS⟩ := hTopUp _ _ hT
+    have hD := systemAllocateInsPoolSigned_pda (by omega) (by omega) hPool hMk hCd (eNS.trans hNS') hA
+    rw [ecp, eMkt, eCd] at hD
+    exact hD.trans (congrArg pubkeyToBytes ePool)
+  · rw [ite_eq_right hc] at hSys
+    obtain ⟨_, s2, hA, -⟩ := (do_bind_ok_iff ..).mp hSys
+    exact systemAllocateInsPoolSigned_pda (by omega) hSpHi hPool hMk hCd hNS' hA
 
 /-! ### Compiled deposits and withdrawals -/
 
@@ -511,6 +765,53 @@ theorem insModule_withdraw_share_burn {input : Ptr} {s s' : SvmState}
     SharePool.redemptionOf_le_nav _ _ _ (by omega) (Nat.le_trans hShares hLe), hRec, hTotal, pw.toNat,
     hPriceLe, hPriceEq, hCash⟩
 
+/-- Only a signed owner can close a live receipt with an empty share balance. -/
+theorem insModule_close_requires_empty_receipt {input : Ptr} {s s' : SvmState}
+    (h : handleCloseReceipt input s = .ok () s') :
+    ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr),
+      parseStrict2 input PErr.aliasedAccounts s = .ok (receipt, owner, ix, prog) s ∧
+      AccountView.isSigner owner s = .ok true s ∧
+      readPubkey s (AccountView.dataPtr receipt + InsRecOff.owner) = accKey s owner ∧
+      s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) = 0 := by
+  obtain ⟨receipt, owner, ix, prog, hp, hs, _, _, hOwner, hEmpty, _⟩ :=
+    compiled_closeReceipt_auth h
+  refine ⟨receipt, owner, ix, prog, hp, ?_, hOwner, hEmpty⟩
+  change SvmStep.ok (s.readU8 (owner + ABI.accIsSignerOffset) != 0) s = .ok true s
+  rw [bne_iff_ne.mpr hs]
+
+/-- The handler supplies the share and cooldown equations. On commit, every
+    read-only key is preserved. Writable accounts whose entire committed
+    region is framed also retain the original account, including lamports. -/
+theorem insModule_deposit_withdraw_share_conserved
+    {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
+    {progId : Pubkey} {cpi : VerifyCpiHandler} {sPost : SvmState}
+    (hb : AgaveTxBounds c metas signers ix)
+    (hRun :
+      let s := serializeTxWithCpi c metas signers ix progId cpi
+      (672 < s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+        peekPoolKind ACC_MEM_LO s = .ok 0 s ∧ handleDeposit ACC_MEM_LO s = .ok () sPost) ∨
+      (888 < s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+        peekPoolKind ACC_MEM_LO s = .ok 0 s ∧ handleWithdraw ACC_MEM_LO s = .ok () sPost)) :
+    (
+      let s := serializeTxWithCpi c metas signers ix progId cpi
+      InsDepositSpec ACC_MEM_LO s sPost ∨ InsWithdrawSpec ACC_MEM_LO s sPost) ∧
+    (∀ k, metaIsWritable metas k = false → (commitTx c metas signers sPost).accts k = c.accts k) ∧
+    (∀ k old, c.accts k = some old →
+      (∀ j (hj : j < metas.length), (metas[j]'hj).key = k →
+        ((txAccSpecs c metas signers)[j]'(by
+          rw [txAccSpecs_length]
+          exact hj)).isDup = false →
+        ∀ x, inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j + 40)
+          (48 + old.data.size) x →
+          sPost.mem x = (serializeTxWithCpi c metas signers ix progId cpi).mem x) →
+      (commitTx c metas signers sPost).accts k = some old) := by
+  refine ⟨?_, fun k h => commitTx_readOnly_eq c metas signers sPost h, ?_⟩
+  · rcases hRun with ⟨hLo, hHi, hK, h⟩ | ⟨hLo, hHi, hK, h⟩
+    · exact Or.inl (insModule_deposit_share_mint hLo hHi hK h)
+    · exact Or.inr (insModule_withdraw_share_burn hLo hHi hK h)
+  · intro k old hOld hFrame
+    exact commitTx_acct_unchanged_of_mem_agree c metas signers ix progId sPost k old hb hOld hFrame
+
 /-- Start the trace with a real late deposit. Positivity and pricing come from
     the compiled deposit, and the rest of the trace may include resolution. -/
 theorem insModule_compiled_late_deposit_cash_floor {input : Ptr} {s s' : SvmState}
@@ -560,5 +861,152 @@ theorem insModule_compiled_late_deposit_cash_floor {input : Ptr} {s s' : SvmStat
     insModule_late_depositor_unconditional_cash_floor (amount := amount) hBps hCap hTotal
       (Nat.pos_of_ne_zero hNav) hTrace
   exact ⟨hMint, hFinal, hPay⟩
+
+/-! ### Directed rounding and solvency -/
+
+theorem compiled_floor_rounding {a b d q : UInt64} {s s' : SvmState}
+    (hStack : 8 ≤ s.stackSp.toNat) (h : Math.mulDiv64 a b d s = .ok q s') :
+    q.toNat * d.toNat ≤ a.toNat * b.toNat ∧
+    a.toNat * b.toNat < (q.toNat + 1) * d.toNat ∧
+    (a.toNat * b.toNat % d.toNat ≠ 0 → q.toNat * d.toNat < a.toNat * b.toNat) := by
+  obtain ⟨hd, hq, _, _⟩ := Math.mulDiv64_ok_spec _ _ _ _ _ _ hStack h
+  rw [hq]
+  have ⟨hLower, hUpper⟩ := floorMulDiv_exact_sandwich a.toNat b.toNat d.toNat hd
+  refine ⟨hLower, hUpper, fun hRem => ?_⟩
+  have hSplit := Nat.mod_add_div (a.toNat * b.toNat) d.toNat
+  change (a.toNat * b.toNat / d.toNat) * d.toNat < _
+  rw [Nat.mul_comm]
+  omega
+
+theorem compiled_ceil_rounding {a b d q : UInt64} {s s' : SvmState}
+    (hStack : 8 ≤ s.stackSp.toNat) (h : Math.mulDiv64Ceil a b d s = .ok q s') :
+    a.toNat * b.toNat ≤ q.toNat * d.toNat ∧
+    q.toNat * d.toNat < a.toNat * b.toNat + d.toNat ∧
+    (a.toNat * b.toNat % d.toNat ≠ 0 → a.toNat * b.toNat < q.toNat * d.toNat) := by
+  obtain ⟨hd, hq, _, _⟩ := Math.mulDiv64Ceil_ok_spec _ _ _ _ _ _ hStack h
+  rw [hq]
+  have ⟨hLower, hUpper⟩ := ceilMulDiv_exact_sandwich a.toNat b.toNat d.toNat hd
+  refine ⟨hLower, hUpper, fun hRem => ?_⟩
+  apply Nat.lt_of_le_of_ne hLower
+  intro he
+  apply hRem
+  rw [he, Nat.mul_mod_left]
+
+/-- Both divisions in the compiled margin requirement round up. -/
+theorem compiled_margin_rounds_up {eff mark bps q : UInt64} {s s' : SvmState}
+    (hStack : StackRoom s 16)
+    (h : Core.Kernels.computeMarginReq eff mark bps s = .ok q s') :
+    eff.toNat * mark.toNat * bps.toNat ≤ q.toNat * (POS_SCALE.toNat * BPS_DEN.toNat) := by
+  rw [(Core.Kernels.Specs.computeMarginReq_spec hStack h).1]
+  unfold Core.Kernels.Specs.marginReqNat
+  split
+  · rename_i hz
+    simp [hz]
+  · exact ceilMulDiv_chained_ge _ _ _ _ _ (by decide) (by decide)
+
+/-- Compiled losses use a ceiling when representable and the maximal
+    UInt64 charge when the ceiling would overflow. -/
+theorem compiled_loss_rounding {a b d q : UInt64} {s s' : SvmState}
+    (hd : 0 < d.toNat) (hStack : StackRoom s 8)
+    (h : Core.Kernels.mulDiv64CeilSat a b d s = .ok q s') :
+    q.toNat = min (2 ^ 64 - 1) (ceilMulDiv a.toNat b.toNat d.toNat) ∧
+    (ceilMulDiv a.toNat b.toNat d.toNat ≤ 2 ^ 64 - 1 →
+      a.toNat * b.toNat ≤ q.toNat * d.toNat) := by
+  have hq := (Core.Kernels.Specs.mulDiv64CeilSat_spec hd hStack h).1
+  refine ⟨hq, fun hFit => ?_⟩
+  rw [show q.toNat = min (2 ^ 64 - 1) (ceilMulDiv a.toNat b.toNat d.toNat) from hq,
+    Nat.min_eq_right hFit]
+  exact ceilMulDiv_mul_ge _ _ _ hd
+
+/-- The gain path floors the quotient and caps it at the representable maximum. -/
+theorem compiled_gain_rounding {a b d q : UInt64} {s s' : SvmState}
+    (hd : 0 < d.toNat) (hStack : StackRoom s 8)
+    (h : Core.Kernels.mulDiv64Sat a b d s = .ok q s') :
+    q.toNat = min (2 ^ 64 - 1) (floorMulDiv a.toNat b.toNat d.toNat) ∧
+    q.toNat * d.toNat ≤ a.toNat * b.toNat := by
+  have hq : q.toNat = min (2 ^ 64 - 1) (floorMulDiv a.toNat b.toNat d.toNat) :=
+    (Core.Kernels.Specs.mulDiv64Sat_spec hd hStack h).1
+  refine ⟨hq, ?_⟩
+  rw [hq]
+  exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.min_le_right _ _))
+    (floorMulDiv_mul_le _ _ _ hd)
+
+/-- The actual resolved-claim handler computes a floor and checks that the
+    cash payout is covered by the realized pool immediately before payment.
+    The slot index, the zero-basis check and the whole post-payment store chain
+    (`posPnl := 0`, slot free, dust sweep) are pinned to the same accounts and end
+    in the handler's own post-state `s'`, so the claim cannot be met by an
+    unrelated cursor or by a fabricated empty pool. -/
+theorem compiled_resolved_claim_le_realized_pool {input : Ptr} {s s' : SvmState}
+    (h : Core.TradeAndLiqOps.handleClaimResolved input s = .ok () s') :
+    ∃ (dex market portfolio : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
+      (parsed checked beforePay beforeZero afterZero afterFree : SvmState) (i pay : UInt64),
+      Core.TradeAndLiqOps.DexMarketPortfolioAccs.unpack input s = .ok (dex, market, portfolio, slice, pid) parsed ∧
+      i.toNat < 8 ∧
+      (Market.read checked (AccountView.dataPtr market)).status = STATUS_RESOLVED ∧
+      (TypedTradeAndLiqSpecs.legAt checked (AccountView.dataPtr portfolio) i).side = SIDE_FLAT ∧
+      (TypedTradeAndLiqSpecs.legAt checked (AccountView.dataPtr portfolio) i).rawBasis = 0 ∧
+      (8 ≤ checked.stackSp.toNat → pay.toNat =
+        TypedTradeAndLiqSpecs.resolvedPayout (Market.read checked (AccountView.dataPtr market))
+          (TypedTradeAndLiqSpecs.legAt checked (AccountView.dataPtr portfolio) i)) ∧
+      pay.toNat ≤ (Market.read beforePay (AccountView.dataPtr market)).realizedPool.toNat ∧
+      Leg.set_posPnl (Core.Kernels.legPtrAt (AccountView.dataPtr portfolio) i) 0 beforeZero = .ok () afterZero ∧
+      Core.Kernels.freeLegIfEmpty (AccountView.dataPtr portfolio) i afterZero = .ok () afterFree ∧
+      Core.Kernels.sweepResolvedDust (AccountView.dataPtr dex) (AccountView.dataPtr market) afterFree = .ok () s' := by
+  obtain ⟨dex, market, portfolio, slice, pid, parsed, checked, i, hUnpack, hI, hRes, hSide, hBasis,
+    pay, beforePay, beforeZero, afterZero, afterFree, hFloor, hBound, hSet, hFree, hDust⟩ :=
+    TypedTradeAndLiqSpecs.handleClaimResolved_spec h
+  exact ⟨dex, market, portfolio, slice, pid, parsed, checked, beforePay, beforeZero, afterZero, afterFree,
+    i, pay, hUnpack, hI, hRes, hSide, hBasis, hFloor, hBound, hSet, hFree, hDust.1⟩
+
+/-- Splitting losses and gains across legs preserves the zero-sum bound,
+    including the dust created independently at each leg. -/
+theorem rounded_losses_cover_gains (winners losers : List Nat) (winRate lossRate scale : Nat)
+    (hScale : 0 < scale) (hCover : winners.sum * winRate ≤ losers.sum * lossRate) :
+    (winners.map (fun shares => mulDivNat shares winRate scale)).sum ≤
+      (losers.map (fun shares => mulDivCeilNat shares lossRate scale)).sum := by
+  apply Nat.le_of_mul_le_mul_right _ hScale
+  exact Nat.le_trans (sum_mulDivNat_le winners winRate scale)
+    (Nat.le_trans hCover (sum_le_mulDivCeilNat losers lossRate scale hScale))
+
+/-- The oracle's asymmetric funding step bounds total gains by total
+    losses even when every leg rounds independently. -/
+theorem rounded_oracle_payments_zero_sum (scale oiWin oiLose rawWin rawLose delta : Nat)
+    (hScale : 0 < scale) (hOi : oiWin ≤ oiLose) (hLose : 0 < rawLose) :
+    let winRate := payStepWinDelta scale ADL_ONE.toNat oiWin rawWin delta
+    let lossRate := payStepLoseDelta scale oiLose rawLose delta
+    ∀ winners losers : List Nat, winners.sum ≤ rawWin → rawLose ≤ losers.sum →
+      (winners.map (fun b => mulDivNat b winRate (POS_SCALE.toNat * scale))).sum ≤
+      (losers.map (fun b => mulDivCeilNat b lossRate (POS_SCALE.toNat * scale))).sum :=
+  (payStep_asymmetric_zero_sum scale ADL_ONE.toNat POS_SCALE.toNat oiWin oiLose rawWin rawLose
+    delta hScale (by decide) (by decide) hOi hLose).2.2
+
+/-- Pro-rata claims can share the realized pot without overdrawing it. -/
+theorem rounded_payouts_le_realized_pool (claims : List Nat) (realizedPool total : Nat)
+    (ht : 0 < total) (hClaims : claims.sum ≤ total) :
+    (claims.map (fun claim => mulDivNat claim realizedPool total)).sum ≤ realizedPool :=
+  SharePool.redemptionOf_sum_le_nav claims total realizedPool ht hClaims
+
+/-- A funded debit and a matching or smaller rounded credit preserve the
+    five-bucket bound. The credit can be any collection of rounded gains. -/
+theorem rounded_transfer_preserves_vault_bound (C I R F B V debit credit : Nat)
+    (hSolvent : C + I + R + F + B ≤ V) (hDebit : debit ≤ C) (hCredit : credit ≤ debit) :
+    (C - debit) + I + (R + credit) + F + B ≤ V := by
+  have hMove := two_bucket_transfer C R debit hDebit
+  omega
+
+/-- The compiled firewall loss path preserves the sum of the five DEX buckets
+    and the vault balance, so it preserves any pre-existing solvency bound. -/
+theorem compiled_loss_preserves_vault_bound {d m p lp : Ptr} {s s' : SvmState}
+    {pnl loss : UInt64} {allowBankrupt : Bool} {ret : UInt64 × UInt64}
+    (hFrame : Core.Kernels.Specs.Frame d m p lp)
+    (hRun : Core.Kernels.settleFirewallLoss d m p lp pnl loss allowBankrupt s = .ok ret s')
+    (hSolvent : Core.Kernels.Specs.bucketSum (Dex.read s d) ≤ (Dex.read s d).vaultBalance.toNat) :
+    Core.Kernels.Specs.bucketSum (Dex.read s' d) ≤ (Dex.read s' d).vaultBalance.toNat := by
+  obtain ⟨_, _, _, _, _, _, _, _, ctx, _, _, _, hV, _, _, hBuckets, _⟩ :=
+    Core.Kernels.Specs.settleFirewallLoss_spec hFrame pnl loss allowBankrupt s s' ret
+      rfl rfl rfl rfl hRun
+  rw [ctx.rd, hBuckets, hV]
+  exact hSolvent
 
 end Percolator.Verify.TypedModuleMathAndIns
