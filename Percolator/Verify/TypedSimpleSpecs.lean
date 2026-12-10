@@ -896,39 +896,16 @@ theorem createMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
   obtain ⟨clk, sC, hClk, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨_, fClk, hSpClk⟩ := clock (hSp7.symm ▸ hSpLo) (hSp7.symm ▸ (hSp ▸ hMul.2.2.1.2)) hClk
   svm_symexec run 13
-  have eqC := Market.read_eq_of_memStackOr vm1 fClk (fun _ _ h => h.elim)
   have fCHi : MemStackOr sC sC₁₃ (inSpan (AccountView.dataPtr (b.tx.slotPtr 1) + 88) 216) := by svm_frame_close
   have p13 : mktFields (Market.read sC₁₃ (AccountView.dataPtr (b.tx.slotPtr 1))) =
       (MAGIC_MARKET, STATUS_ACTIVE, ADL_ONE, K_ZERO) := by
-    have nw (off : UInt64) (sz : Nat) (h : off.toNat + sz ≤ Market.size.toNat := by decide) :=
-      (vm1.field_noWrap (off := off) (w := sz) h).2.1
-    have disj (o1 w1 o2 w2 : UInt64)
-        (h1 : o1.toNat + w1.toNat ≤ Market.size.toNat := by decide)
-        (h2 : o2.toNat + w2.toNat ≤ Market.size.toNat := by decide)
-        (sep : o1.toNat + w1.toNat ≤ o2.toNat ∨ o2.toNat + w2.toNat ≤ o1.toNat := by decide) :=
-      FrameAuto.fields_disjoint vm1 h1 h2 sep
-    have adlL : sC₁₃.readU64 (AccountView.dataPtr (b.tx.slotPtr 1) + Market.adlLongOff) = ADL_ONE := by
-      rw [hsC₁₃, readU64_writeU64_disjoint_span _ _ _ _ (nw _ 8) (nw _ 8)
-        (disj Market.minMmOff 8 Market.adlLongOff 8), hsC₁₂, readU64_writeU64_disjoint_span _ _ _ _
-        (nw _ 8) (nw _ 8) (disj Market.kShortOff 8 Market.adlLongOff 8), hsC₁₁,
-        readU64_writeU64_disjoint_span _ _ _ _ (nw _ 8) (nw _ 8) (disj Market.kLongOff 8 Market.adlLongOff 8),
-        hsC₁₀, readU64_writeU64_disjoint_span _ _ _ _ (nw _ 8) (nw _ 8)
-        (disj Market.adlShortOff 8 Market.adlLongOff 8), hsC₉, SvmState.readU64_writeU64_same]
-    have kL : sC₁₃.readU64 (AccountView.dataPtr (b.tx.slotPtr 1) + Market.kLongOff) = K_ZERO := by
-      rw [hsC₁₃, readU64_writeU64_disjoint_span _ _ _ _ (nw _ 8) (nw _ 8)
-        (disj Market.minMmOff 8 Market.kLongOff 8), hsC₁₂, readU64_writeU64_disjoint_span _ _ _ _
-        (nw _ 8) (nw _ 8) (disj Market.kShortOff 8 Market.kLongOff 8), hsC₁₁, SvmState.readU64_writeU64_same]
-    have hMag : s0₇.readU32 (AccountView.dataPtr (b.tx.slotPtr 1) + Market.magicOff) = MAGIC_MARKET :=
-      readU32_of_written hs0₁ (nw _ 4) (by svm_frame_close)
-    have hSt : s0₇.readU8 (AccountView.dataPtr (b.tx.slotPtr 1) + Market.statusOff) = STATUS_ACTIVE :=
-      readU8_of_written hs0₂ (by svm_frame_close)
-    simp only [mktFields, Market.read, Prod.mk.injEq]
-    refine ⟨(readU32_of_unch (nw _ 4) (fCHi.accMemUnchanged (vm1.subspan (off := Market.magicOff) (subSz := 4)
-      (by decide)) fun _ hx hy => not_inSpan_of_spansDisjoint (FrameAuto.fields_disjoint vm1 (by decide) (by decide)
-      (Or.inl (by decide))) hy hx)).trans ((congrArg Market.magic eqC).trans hMag), (fCHi.readU8_disjoint
-      (vm1.subspan (off := Market.statusOff) (subSz := 1) (by decide)) fun _ hx hy => not_inSpan_of_spansDisjoint
-      (FrameAuto.fields_disjoint vm1 (by decide) (by decide) (Or.inl (by decide))) hy hx).trans
-      ((congrArg Market.status eqC).trans hSt), adlL, kL⟩
+    have hMag : (Market.read s0₆ (AccountView.dataPtr (b.tx.slotPtr 1))).magic = MAGIC_MARKET := by
+      svm_struct_update
+    have hSt : (Market.read s0₆ (AccountView.dataPtr (b.tx.slotPtr 1))).status = STATUS_ACTIVE := by
+      svm_struct_update
+    have read13 :=
+      (show Market.read sC₁₃ (AccountView.dataPtr (b.tx.slotPtr 1)) = _ from by svm_struct_update)
+    simpa [mktFields, hMag, hSt] using congrArg mktFields read13
   have early : MemStackOr s0 s0₇ (inSpan (AccountView.dataPtr (b.tx.slotPtr 1)) Market.size) := by
     apply (‹SymFrame _ s0 s0₇›.to_memStackOr (hSp0 ▸ hSp ▸ hMul.2.2.1.2)).weaken
     repeat' apply AccountFrameAuto.WallOf.sub_or

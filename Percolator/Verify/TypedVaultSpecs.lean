@@ -115,9 +115,7 @@ private theorem vaultFlags (b : Slots c metas signers ix pid) (nd : ∀ i, b.non
       AccountView.requireWritable (b.slotPtr 1)
       rest) (b.sPreCpi hCpi) = .ok r s) : b.key 2 ∈ signers ∧ metaIsWritable metas (b.key 0) = true ∧
       metaIsWritable metas (b.key 1) = true ∧ rest (b.sPreCpi hCpi) = .ok r s := by
-  obtain ⟨sig, run⟩ := PeelFrameAuto.bind_checkSigner_ok run
-  obtain ⟨dex, run⟩ := PeelFrameAuto.bind_checkWritable_ok run
-  obtain ⟨state, run⟩ := PeelFrameAuto.bind_checkWritable_ok run
+  svm_peel_named run as [sig, dex, state]
   have facts (i : Fin 7) := ConstructiveChainAuto.slotFacts b i.isLt (nd i)
   exact ⟨(facts 2).signer.mp sig, (facts 0).writable.mp dex, (facts 1).writable.mp state, run⟩
 private theorem amount_read (b : Slots c metas signers ix pid) (h : 9 ≤ UInt64.ofNat ix.size) :

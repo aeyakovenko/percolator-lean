@@ -37,24 +37,17 @@ private theorem cpiFree_bind {α β : Type} {m : SolanaM α} {f : α → SolanaM
   exact (bind_ok_iff m f b _ _).mpr ⟨a, { s1 with cpiHandler := h2 }, hm h2 s s1 a h1, hf a h2 s1 s' b h2'⟩
 private theorem cpiFree_ite {α : Type} (p : Prop) [Decidable p] {a b : SolanaM α} (ha : CpiHandlerFree a)
     (hb : CpiHandlerFree b) : CpiHandlerFree (if p then a else b) := by
-  split
-  · exact ha
-  · exact hb
+  split <;> assumption
 private theorem cpiFree_dite {α : Type} (p : Prop) [Decidable p] {a : p → SolanaM α} {b : ¬ p → SolanaM α}
     (ha : ∀ h, CpiHandlerFree (a h)) (hb : ∀ h, CpiHandlerFree (b h)) :
     CpiHandlerFree (if h : p then a h else b h) := by
-  split
-  · exact ha _
-  · exact hb _
+  split <;> first | exact ha _ | exact hb _
 private theorem cpiFree_cond {α : Type} (c : Bool) {t e : SolanaM α} (ht : CpiHandlerFree t)
     (he : CpiHandlerFree e) : CpiHandlerFree (if c then t else e) := by
-  cases c
-  · exact he
-  · exact ht
+  cases c <;> assumption
 private theorem writeU64_with_cpi (s : SvmState) (p v : UInt64) (h2 : VerifyCpiHandler) :
     ({ s with cpiHandler := h2 }).writeU64 p v = { s.writeU64 p v with cpiHandler := h2 } := by
-  cases s
-  rfl
+  cases s <;> rfl
 private theorem cpiFree_sysGetClock (outPtr : UInt64) : CpiHandlerFree (sysGetClock outPtr) := by
   apply cpiFree_step
   intro s handler
@@ -67,9 +60,7 @@ private theorem cpiFree_sysGetClock (outPtr : UInt64) : CpiHandlerFree (sysGetCl
 private theorem bool_rec_split {P : Prop} {α : Type} (f : Bool.Reflects false P → α) (t : Bool.Reflects true P → α) (b
     : Bool) (hb : b.Reflects P) (Q : α → Prop) (hf : ∀ h, Q (f h)) (ht : ∀ h, Q (t h)) : Q (Bool.rec (motive := fun x
     => x.Reflects P → α) f t b hb) := by
-  cases b
-  · exact hf hb
-  · exact ht hb
+  cases b <;> first | exact hf hb | exact ht hb
 private theorem cpiFree_mulDiv64 (a b denom : UInt64) : CpiHandlerFree (Math.mulDiv64 a b denom) := by
   unfold Math.mulDiv64
   refine cpiFree_bind (CpiHandlerFreeSpec.require (R := fun _ => False) ..).1 fun _ => ?_
