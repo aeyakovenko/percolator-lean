@@ -10,61 +10,6 @@ open Percolator.Core.Kernels.Specs Percolator.Verify.TypedLiqMode1
 open Percolator.Verify.TypedTradeWire1 Percolator.Verify.TypedKernelInvPfl Percolator.Verify.TypedLiqPhases
 open Percolator.Verify.TypedChainComposition (MktGlobalInv mktFrozenFields DexBucketsConserved)
 
-/-- A slot returned by `findLegLoop` (below `MAX_LEGS`) is active. -/
-theorem findLegLoop_active (p mid : UInt64) : ∀ (n : Nat) (idx r : UInt64) (s s' : SvmState),
-    (MAX_LEGS - idx).toNat = n → findLegLoop p mid idx s = .ok r s' →
-    r.toNat < 8 → (Leg.read s (legPtrAt p r)).active ≠ 0 := by
-  intro _ idx r s s' _ h hi
-  exact (findLegLoop_spec p mid idx r s s' h).2.elim (·.2.2.1.1) fun h => absurd (h.1 ▸ hi) (by decide)
-
-/-- Combined spec of `findOrAllocLegSlot`, with no `InactiveLegsClean`: the slot is `< 8` and active, the three
-    typed records are *unchanged* (`Dex`, `Market`, portfolio header), writes stay in the portfolio footprint, and the
-    guarded locked-MM sum is preserved. -/
-theorem findOrAllocLegSlot_spec' {d m p : Ptr} (pf : PFrame d m p) {mktKey : Ptr}
-    (hK : spansDisjoint mktKey 32 p PflOff.size) (hKnw : mktKey.toNat + 32 ≤ 2 ^ 64)
-    {mid slot : UInt64} (s s' : SvmState) (h : findOrAllocLegSlot p mktKey mid s = .ok slot s') :
-    slot.toNat < 8 ∧ (Leg.read s' (legPtrAt p slot)).active ≠ 0 ∧
-    Dex.read s' d = Dex.read s d ∧ Market.read s' m = Market.read s m ∧
-    PortfolioHeader.read s' p = PortfolioHeader.read s p ∧
-    MemStackOr s s' (PflFoot d m p) ∧ (GSum s p → GSum s' p) := by
-  obtain ⟨h8, -, hD, hM, hW⟩ := findOrAllocLegSlot_preserves_lockedMm pf hK hKnw s s' h
-  obtain ⟨-, hA, hH, -, ⟨-, -, hP⟩, -⟩ := TypedTradeWire3.findOrAllocLegSlot_pres pf mktKey mid h
-  exact ⟨h8, hA, hD, hM, hH, hW, hP⟩
-
-/-- **Fee block (pre-CPI stores), unconditional.** Either `liqFee = 0` (state unchanged) or the stores move `s` to `sD`
-    such that the `Dex` record is exactly `feeDex` (`quoteMint`, `vaultPda`, `magic`, … untouched; `totalCapital` and
-    `vaultBalance` both drop by `liqFee`), the `Market` record is untouched, `DMId` holds (market / victim `magic` and
-    `dex`), the victim leg's `active` flag is kept, the guarded locked-MM sum is kept (`totalLockedMm` and the leg's
-    `lockedMm` both drop by `feeLock`), all writes stay in the `{dex, mkt, victim}` footprint, and the remaining action
-    is the vault-signed SPL transfer. No `LiqInv`, no `InactiveLegsClean`. -/
-theorem liqFeeBlock_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (freeCap legLock liqFee : UInt64) (t1 t2 t3 t4 t5 : Ptr) {s sF : SvmState}
-    (hH : (PortfolioHeader.read s p).capital = freeCap) (hL : (Leg.read s (legPtrAt p slotIdx)).lockedMm = legLock)
-    (hLe : liqFee.toNat ≤ freeCap.toNat + legLock.toNat)
-    (h : liqFeeBlock d p (legPtrAt p slotIdx) freeCap legLock liqFee t1 t2 t3 t4 t5 s = .ok () sF) :
-    (liqFee = 0 ∧ sF = s) ∨
-    (0 < liqFee.toNat ∧ ∃ sD : SvmState,
-      DMId s sD d m p ∧ Dex.read sD d = feeDex (Dex.read s d) liqFee ∧ Market.read sD m = Market.read s m ∧
-      (Leg.read sD (legPtrAt p slotIdx)).active = (Leg.read s (legPtrAt p slotIdx)).active ∧
-      MemStackOr s sD (PflFoot d m p) ∧ sD.stackSp = s.stackSp ∧
-      (Dex.read sD d).totalCapital.toNat + liqFee.toNat = (Dex.read s d).totalCapital.toNat ∧
-      (Dex.read sD d).vaultBalance.toNat + liqFee.toNat = (Dex.read s d).vaultBalance.toNat ∧
-      ((Leg.read s (legPtrAt p slotIdx)).active ≠ 0 → GSum s p → GSum sD p) ∧
-      (PortfolioHeader.read sD p).totalLockedMm.toNat + (liqFee - feeFreeOf liqFee freeCap).toNat =
-        (PortfolioHeader.read s p).totalLockedMm.toNat ∧
-      (Leg.read sD (legPtrAt p slotIdx)).lockedMm.toNat + (liqFee - feeFreeOf liqFee freeCap).toNat =
-        legLock.toNat ∧
-      LeanSVM.CPI.tokenTransferCheckedSigned t1 t2 t3 t4 t2 liqFee (Dex.read s d).decimals TAG_DEX_VAULT t5
-        (Dex.read s d).vaultBump sD = .ok () sF) := by
-  refine (liqFeeBlock_readback pf hi freeCap legLock liqFee t1 t2 t3 t4 t5 hH hL hLe h).imp_right fun
-    ⟨hpos, sD, H', L', c, hmg, hdx, hact, hcap, htl, hlk, hC, hV, hsp, hT⟩ => ?_
-  have := congrArg UInt64.toNat hL
-  exact ⟨hpos, sD, ⟨c.rd ▸ rfl, c.rm ▸ rfl, c.rm ▸ rfl, c.rh ▸ hmg, c.rh ▸ hdx⟩, c.rd, c.rm, c.rl ▸ hact,
-    MemStackOr.weaken (fun x hx => wall_pflFoot pf hi hx) c.w, hsp,
-    c.rd ▸ UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 hC) ▸ Nat.sub_add_cancel hC,
-    c.rd ▸ UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.2 hV) ▸ Nat.sub_add_cancel hV,
-    fun hA => gsum_of_delta pf hi c rfl rfl hA hact fun _ => by omega, c.rh ▸ htl, c.rl ▸ hlk, hT⟩
-
 /-- The victim `debitLegRaw` + `freeLegIfEmpty` join point: identity, `Dex` untouched, portfolio footprint,
     bounded stack, guarded-sum transport. -/
 theorem debitFree_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
@@ -87,7 +32,7 @@ theorem debitFree_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UIn
   exact ⟨(hid.run (fun _ => hSp) hk1).2.1.trans (freeLegIfEmpty_id pf hi h2),
     hD.trans k1.2.1, k1.2.2.2.trans_same (hW.weaken fun _ hx => .inr (.inr
       (TypedTradeWire3.legPtrAt_inSpan_pfl pf hi hx))), StackStep.of_sp (debitLegRaw_stack pf hi s s1 hSp hk1)
-      (freeLegIfEmpty_sp _ _ _ _ _ h2), hM ▸ k1.mkt.1, hM ▸ k1.mkt.2,
+      (TypedTradeWire3.freeLegIfEmpty_pres pf hi h2).2.2.2.2.2.2.1, hM ▸ k1.mkt.1, hM ▸ k1.mkt.2,
     fun hA hg => freeLegIfEmpty_gsum pf hi h2 ((TypedTradeWire3.debitLegRaw_pres pf hi _ _ hA hSp hk1).2.2.1.2.2 hg)⟩
 
 /-- Writes outside the portfolio span leave the header record and every leg record untouched. -/
@@ -139,8 +84,7 @@ theorem mode0_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
       g2 (by rwa [legs_eq_of_pflBytes pf (fun x hx => q2 x (Or.inl hx)) slotIdx hi]) (gsum_frame pf hW1 ?_ hg)⟩
   exact fun x hx hF => not_inSpan_of_spansDisjoint pf.mp hx (inFieldSpans_inSpan pf.vm (by decide) hF)
 
-/-- Frame facts about the takeover portfolio `q` (data pointer of the cursor-derived `liqPfl`), *without* the
-    `PflMmExactRead` / `InactiveLegsClean` payload of `TypedLiqMode1.TakerFrame`. -/
+/-- Data and key spans required by the takeover kernels. -/
 structure TakerFrameU (d m p q mktKeyPtr : Ptr) : Prop where
   pf : PFrame d m q
   disj : spansDisjoint p PflOff.size q PflOff.size
@@ -174,35 +118,25 @@ def Mode1Out (d m p q : Ptr) (slotIdx : UInt64) (sA sPost : SvmState) : Prop :=
   ((Leg.read sA (legPtrAt p slotIdx)).active ≠ 0 → GSum sA p → GSum sPost p) ∧
   (MktGlobalInv (Market.read sA m) → DexBucketsConserved (Dex.read sA d) → GSum sA q → GSum sPost q)
 
-/-- **Mode-1 taker tail of `liqTail`, unconditional on `LiqInv` / `InactiveLegsClean`.** The cursor-derived taker
-    portfolio `lq` is framed by `TakerFrameU` (the caller derives it from `TakerGuards`, exactly as for
-    `liq_mode1_phase_preserves`); the victim leg slot is active at entry. -/
-theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
-    (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
-    (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
-    (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
-      AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
-      TakerFrameU d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt))
-    (h : liqTail dex mkt pfl tokProg progId n shortfall 1 side rawClose curSlot mid freshCtx slotIdx sFee =
-      .ok () sPost) :
-    ∃ lq : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee ∧
-      Mode1Out d m p (AccountView.dataPtr lq) slotIdx sFee sPost := by
-  obtain ⟨-, lq, lo, hlq, hlo, hg, oi, h⟩ := liqTail_mode1_split _ _ _ _ _ _ _ _ _ _ _ _ _ h
-  have tf := hTk lq lo hlq hlo hg
-  refine ⟨lq, hlq, ?_⟩
-  simp only [mode1Rest, hd, hm, hp] at h
+/-- State effects after the takeover cursor and portfolio guards have succeeded. -/
+theorem mode1_rest {dex mkt pfl lq : AccountView}
+    (pf : PFrame dex.dataPtr mkt.dataPtr pfl.dataPtr) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
+    (tf : TakerFrameU dex.dataPtr mkt.dataPtr pfl.dataPtr lq.dataPtr mkt.keyPtr)
+    {sFee sPost : SvmState} (hSp : StackRoom sFee (56 + 40 + 320 + 40))
+    {side : UInt8} {rawClose curSlot mid freshCtx oi : UInt64}
+    (h : mode1Rest dex mkt pfl lq side rawClose curSlot mid freshCtx slotIdx oi sFee = .ok () sPost) :
+    Mode1Out dex.dataPtr mkt.dataPtr pfl.dataPtr lq.dataPtr slotIdx sFee sPost := by
+  unfold mode1Rest at h
   obtain ⟨slot, s4, hfind, h⟩ := (bind_ok_iff _ _ _ _ _).mp (bind_require_ok h).2
-  obtain ⟨hs8, hA4, hDx, hMk, hHq, hW4, hG4⟩ := findOrAllocLegSlot_spec' tf.pf tf.keyDisj tf.keyNW sFee s4 hfind
-  have hsp4 := findOrAllocLegSlot_sp _ _ _ _ _ _ hfind
+  obtain ⟨hs8, _, hDx, hMk, hW4⟩ :=
+    findOrAllocLegSlot_preserves_lockedMm tf.pf tf.keyDisj tf.keyNW sFee s4 hfind
+  obtain ⟨_, hA4, hHq, _, ⟨_, _, hG4⟩, _, hsp4, _⟩ :=
+    TypedTradeWire3.findOrAllocLegSlot_pres tf.pf _ _ hfind
   have hR4 := hSp.of_sp_eq hsp4
   obtain ⟨sh, s6, hset, h⟩ := (bind_ok_iff _ _ _ _ _).mp (bind_require_ok (bind_loadU8_ok h)).2
   obtain ⟨D6, M6, P6, a6, -, -, st6, -⟩ :=
     TypedTradeWire3.settleAndRefreshLeg_pres tf.pf hs8 curSlot hA4 (hR4.mono (by omega)) hset
-  obtain ⟨hSF, hRW⟩ := TypedCommitAndSplBridge.settleAndRefreshLeg_hSF_hRW_discharge _ _ _ slot false
-  obtain ⟨⟨_, _, _, _, _, _, _, _, _, c6, -⟩, -⟩ :=
-    settleAndRefreshLeg_spec tf.pf hs8 curSlot false s4 s6 sh rfl rfl rfl rfl (hR4.mono (by omega)) hSF hRW hset
+  have settle := (o13_settle_cert tf.pf hs8 (hR4.mono (by omega)) hA4 hset).1
   have hR6 : StackRoom s6 (40 + 320 + 40) := StackStep.room_after (need := 40 + 320 + 40) (k := 56) hR4 st6
   obtain ⟨u7, s7, hcr, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨D7, M7, P7, -, -, -, st7, -⟩ :=
@@ -210,16 +144,18 @@ theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
   have hR7 : StackRoom s7 (320 + 40) := StackStep.room_after (need := 320 + 40) (k := 40) hR6 st7
   obtain ⟨u8, s8, hIm, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hm8, st8⟩ := requirePortfolioIm_stack _ _ _ (hR7.mono (by omega)) hIm
-  have hD8 : Dex.read s8 d = Dex.read s7 d := Dex.read_eq_of_memStackOr pf.vd hm8 (fun _ _ h => h)
-  have hM8 : Market.read s8 m = Market.read s7 m := Market.read_eq_of_memStackOr pf.vm hm8 (fun _ _ h => h)
+  have hD8 : Dex.read s8 dex.dataPtr = Dex.read s7 dex.dataPtr := Dex.read_eq_of_memStackOr pf.vd hm8 (fun _ _ h => h)
+  have hM8 : Market.read s8 mkt.dataPtr = Market.read s7 mkt.dataPtr :=
+    Market.read_eq_of_memStackOr pf.vm hm8 (fun _ _ h => h)
   have hH8 := (pfl_read_frame tf.pf hm8 fun _ _ h => h).1
-  have hq48 : MemStackOr sFee s8 (PflFoot d m (AccountView.dataPtr lq)) :=
-    ((hW4.trans_same (c6.w.weaken fun x hx => wall_pflFoot tf.pf hs8 hx)).trans_same
+  have hq48 : MemStackOr sFee s8 (PflFoot dex.dataPtr mkt.dataPtr (AccountView.dataPtr lq)) :=
+    ((hW4.trans_same settle.1).trans_same
       (creditLegRaw_preserves_inv tf.pf hs8 s6 s7 (hR6.mono (by omega)) hcr).2.2.2).trans_same
       (hm8.weaken fun _ hx => hx.elim)
-  have hDP : TypedTradeWire3.DexPres (Dex.read sFee d) (Dex.read s8 d) := hD8 ▸ D7 ▸ hDx ▸ D6
-  have hMP : TypedTradeWire3.MktPres (Market.read sFee m) (Market.read s8 m) := hM8 ▸ hMk ▸ M6.trans M7
-  have dq8 : DMId sFee s8 d m (AccountView.dataPtr lq) :=
+  have hDP : TypedTradeWire3.DexPres (Dex.read sFee dex.dataPtr) (Dex.read s8 dex.dataPtr) := hD8 ▸ D7 ▸ hDx ▸ D6
+  have hMP : TypedTradeWire3.MktPres (Market.read sFee mkt.dataPtr) (Market.read s8 mkt.dataPtr) :=
+    hM8 ▸ hMk ▸ M6.trans M7
+  have dq8 : DMId sFee s8 dex.dataPtr mkt.dataPtr (AccountView.dataPtr lq) :=
     ⟨hDP.1, hMP.1, hMP.2.1, by rw [hH8, P7.1, P6.1, hHq], by rw [hH8, P7.2.1, P6.2.1, hHq]⟩
   have hpq := pflFoot_disj pf tf.disj
   obtain ⟨d9, hD9, hW9, st9, hI9, hK9, g9⟩ :=
@@ -233,61 +169,5 @@ theorem mode1_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     fun hAv hg => g9 (by rwa [(pfl_read_frame pf hq48 hpq).2 slotIdx hi]) (gsum_frame pf hq48 hpq hg),
     fun _ _ hg => gsum_frame tf.pf hW9 (pflFoot_disj tf.pf (spansDisjoint_symm tf.disj))
       (gsum_frame tf.pf hm8 (fun _ _ h => h) (P7.2.2 (P6.2.2 (hG4 hg))))⟩
-
-/-- **Item 6.** The mode-1 phase of `handleLiquidate` without `InactiveLegsClean` (and without the
-    `PflMmExactRead` payload): under the market/dex invariants at `sFee`, `MktGlobalInv`, `DexBucketsConserved`, the
-    market authority keys and the *guarded* locked-MM sums of both the victim and the taker survive, writes stay in the
-    two portfolios' footprints and the stack drops by at most `56 + 40 + 320 + 40`. -/
-theorem liqMode1_keeps_noClean {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
-    (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
-    (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
-    (hAv : (Leg.read sFee (legPtrAt p slotIdx)).active ≠ 0)
-    (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
-      AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
-      TakerFrameU d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt))
-    (h : liqTail dex mkt pfl tokProg progId n shortfall 1 side rawClose curSlot mid freshCtx slotIdx sFee =
-      .ok () sPost) :
-    ∃ lq : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee ∧
-      (MktGlobalInv (Market.read sFee m) → DexBucketsConserved (Dex.read sFee d) →
-        GSum sFee p → GSum sFee (AccountView.dataPtr lq) →
-        MktGlobalInv (Market.read sPost m) ∧ DexBucketsConserved (Dex.read sPost d) ∧
-        mktFrozenFields (Market.read sPost m) = mktFrozenFields (Market.read sFee m) ∧
-        (Dex.read sPost d).quoteMint = (Dex.read sFee d).quoteMint ∧
-        (Dex.read sPost d).vaultPda = (Dex.read sFee d).vaultPda ∧
-        (Dex.read sPost d).vaultBalance = (Dex.read sFee d).vaultBalance ∧
-        GSum sPost p ∧ GSum sPost (AccountView.dataPtr lq)) ∧
-      MemStackOr sFee sPost (fun x => PflFoot d m p x ∨ PflFoot d m (AccountView.dataPtr lq) x) ∧
-      StackStep sFee sPost (56 + 40 + 320 + 40) := by
-  obtain ⟨lq, hlq, hu, hk, hst, hgp, hgq⟩ := mode1_id_frame_gsum pf hi _ _ _ _ _ _ _ _ _ _ _ _ hd hm hp hSp hTk h
-  exact ⟨lq, hlq, fun hI hC gp gq => have k := hk hI hC
-    ⟨k.1, k.2.1, k.2.2.1, k.2.2.2.1, k.2.2.2.2, hu.2.2.1, hgp hAv gp, hgq hI hC gq⟩, hu.2.2.2, hst⟩
-
-/-- **`liqTail` (either mode), unconditional.** `DMId` and `vaultBalance` of the victim triple are kept, the victim's
-    guarded sum is transported, and: for `mode = 1` the full two-portfolio `Mode1Out` (taker `DMId`, footprint in the
-    victim ∪ taker data), for `mode ≠ 1` the `Dex` record is untouched and writes stay in `{dex, mkt, victim}`. -/
-theorem liqTail_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (mode side : UInt8)
-    (rawClose curSlot mid freshCtx : UInt64) {sFee sPost : SvmState}
-    (hd : AccountView.dataPtr dex = d) (hm : AccountView.dataPtr mkt = m) (hp : AccountView.dataPtr pfl = p)
-    (hSp : StackRoom sFee (56 + 40 + 320 + 40))
-    (hTk : ∀ lq lo : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee →
-      AccountView.nextCursor lq sFee = .ok lo sFee → TakerGuards dex pfl lq lo progId sFee →
-      TakerFrameU d m p (AccountView.dataPtr lq) (AccountView.keyPtr mkt))
-    (h : liqTail dex mkt pfl tokProg progId n shortfall mode side rawClose curSlot mid freshCtx slotIdx sFee =
-      .ok () sPost) :
-    DMId sFee sPost d m p ∧ (Dex.read sPost d).vaultBalance = (Dex.read sFee d).vaultBalance ∧
-      ((Leg.read sFee (legPtrAt p slotIdx)).active ≠ 0 → GSum sFee p → GSum sPost p) ∧
-      StackStep sFee sPost (56 + 40 + 320 + 40) ∧
-      (mode = 1 → ∃ lq : AccountView, AccountView.nextCursor tokProg sFee = .ok lq sFee ∧
-        Mode1Out d m p (AccountView.dataPtr lq) slotIdx sFee sPost) ∧
-      (mode ≠ 1 → Dex.read sPost d = Dex.read sFee d ∧ MemStackOr sFee sPost (PflFoot d m p)) := by
-  rcases Decidable.em (mode = 1) with rfl | hmode
-  · obtain ⟨lq, hlq, hO⟩ := mode1_id_frame_gsum pf hi _ _ _ _ _ _ _ _ _ _ _ _ hd hm hp hSp hTk h
-    exact ⟨hO.1.1, hO.1.2.2.1, hO.2.2.2.1, hO.2.2.1, fun _ => ⟨lq, hlq, hO⟩, fun hne => absurd rfl hne⟩
-  rw [liqTail_mode0 _ _ _ _ _ _ _ _ _ _ _ _ _ _ hmode, hm, hp] at h
-  obtain ⟨d0, hD0, hW0, st0, g0⟩ := mode0_id_frame_gsum pf hi side rawClose curSlot (hSp.mono (by omega)) h
-  exact ⟨d0, by rw [hD0], g0, StackStep.mono' st0 (by omega), fun h1 => absurd h1 hmode, fun _ => ⟨hD0, hW0⟩⟩
 
 end Percolator.Verify.TypedLiqId

@@ -6,13 +6,6 @@ import Percolator.Verify.TypedKernelSpecs
 import Percolator.Verify.TypedTradeAndLiqSpecs
 import Percolator.Verify.TypedVaultSpecs
 import Percolator.Verify.TypedSimpleSpecs
-import LeanSVM.Verify.ProRata
-import LeanSVM.Verify.SharePool
-import LeanSVM.Verify.MathSpecs
-import LeanSVM.Verify.TypedMath
-import LeanSVM.Verify.TypedStruct
-import LeanSVM.Verify.TypedAccounts
-import LeanSVM.Verify.TypedCpi
 
 namespace Percolator.Verify.TypedModuleMathAndIns
 
@@ -20,6 +13,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
 open LeanSVM.Verify.MathSpecs
 open InsuranceModule TypedInsuranceSpecs
 open SharePool
+open SharePoolMath (redeemAssets_le_assets first_deposit_dead_shares_lock safeOffset_inflation_no_profit)
 
 /-! ### Share pricing -/
 
@@ -37,20 +31,10 @@ theorem virtual_offset_share_bounds (amount shares assets assetOffset shareOffse
     A * (S - burn) ≤ (A - payout) * S ∧
     redemptionOf mint (S + mint) (A + amount) ≤ amount := by
   intro A S mint payout
-  have hA : 0 < A := by dsimp [A]; omega
-  have hS : 0 < S := by dsimp [S]; omega
-  have hBurn : burn ≤ S := by dsimp [S]; omega
-  refine ⟨sharesOf_mul_le _ _ _, mint_nav_monotone _ _ _ hS hA, ?_,
-    redemptionOf_mul_le _ _ _, burn_nav_monotone _ _ _ hBurn hS,
-    SharePool.lp_roundtrip_no_profit _ _ _ hS hA⟩
-  apply mulDivNat_le_of_mul_le hS
-  calc
-    burn * A ≤ shares * A := Nat.mul_le_mul_right _ hb
-    _ = assets * shares + shares * assetOffset := by
-      rw [show A = assets + assetOffset from rfl, Nat.mul_add, Nat.mul_comm shares assets]
-    _ ≤ assets * S := by
-      rw [show S = shares + shareOffset from rfl, Nat.mul_add]
-      exact Nat.add_le_add_left hBacking _
+  exact ⟨sharesOf_mul_le _ _ _, mint_nav_monotone _ _ _ (by omega) (by omega),
+    redeemAssets_le_assets ⟨shareOffset, assetOffset⟩ burn shares assets hb hBacking,
+    redemptionOf_mul_le _ _ _, burn_nav_monotone _ _ _ (by omega) (by omega),
+    lp_roundtrip_no_profit _ _ _ (by omega) (by omega)⟩
 
 /-- A donation of any size, including one atom, cannot make an attacker's
     deposit affordable to redeem for more than the deposit and donation combined. -/
@@ -61,11 +45,9 @@ theorem virtual_offset_donation_no_profit (amount assets shares assetOffset shar
     let mint := sharesOf amount S A
     redemptionOf mint (S + mint) (A + amount + donation) ≤ amount + donation := by
   intro A S mint
-  have hA : 0 < A := by dsimp [A]; omega
-  have hS : 0 < S := by dsimp [S]; omega
   apply mulDivNat_le_of_mul_le (d := S + mint) (by omega)
   change mint * (A + amount + donation) ≤ (amount + donation) * (S + mint)
-  have hm := sharesOf_mul_le amount S A
+  have hm := floorMulDiv_mul_le amount S A (Nat.add_pos_right _ ha)
   change mint * A ≤ amount * S at hm
   simp only [Nat.mul_add, Nat.add_mul] at ⊢ hm
   rw [Nat.mul_comm amount mint, Nat.mul_comm donation mint]
@@ -89,41 +71,19 @@ theorem virtual_offset_seed_donate_victim_no_profit (seed donation victim virtua
     let total := attacker + virtualShares
     let mint := sharesOf victim total assets
     redemptionOf attacker (total + mint) (assets + victim) ≤ seed + donation := by
-  intro attacker assets total mint
-  have ht : 0 < total + mint :=
-    Nat.lt_of_lt_of_le hVirtual (Nat.le_trans (Nat.le_add_left _ _) (Nat.le_add_right _ _))
-  apply Nat.le_of_lt_succ
-  apply (Nat.div_lt_iff_lt_mul ht).mpr
-  change attacker * (assets + victim) < (seed + donation + 1) * (total + mint)
-  change attacker * (assets + victim) < assets * (total + mint)
-  have hFloor := (floorMulDiv_exact_sandwich victim total assets (by dsimp [assets]; omega)).2
-  change victim * total < (mint + 1) * assets at hFloor
-  have hVictim : attacker * victim ≤ victim * total := by
-    rw [Nat.mul_comm attacker victim]
-    exact Nat.mul_le_mul_left _ (Nat.le_add_right _ _)
-  have hOffset : assets ≤ assets * virtualShares := by
-    simpa only [Nat.mul_one] using Nat.mul_le_mul_left assets hVirtual
-  calc
-    attacker * (assets + victim) = assets * attacker + attacker * victim := by
-      rw [Nat.mul_add, Nat.mul_comm attacker assets]
-    _ < assets * attacker + (mint + 1) * assets := Nat.add_lt_add_left (Nat.lt_of_le_of_lt hVictim hFloor) _
-    _ ≤ assets * (total + mint) := by
-      change assets * attacker + (mint + 1) * assets ≤ assets * (attacker + virtualShares + mint)
-      rw [Nat.add_mul mint 1 assets, Nat.one_mul, Nat.mul_add assets (attacker + virtualShares) mint,
-        Nat.mul_add assets attacker virtualShares, Nat.mul_comm mint assets]
-      omega
+  have safe : (SharePoolMath.PoolConfig.mk virtualShares 1).SafeOffset := ⟨hVirtual, Nat.zero_lt_one, hVirtual⟩
+  simpa only [SharePoolMath.mintShares, SharePoolMath.redeemAssets, Nat.zero_add, Nat.div_one,
+    sharesOf, redemptionOf, mulDivNat, Nat.add_right_comm _ virtualShares, Nat.add_right_comm _ 1] using
+    (safeOffset_inflation_no_profit _ seed donation victim safe).1
 
 theorem first_ins_deposit_locks_donation (donation amount : Nat)
     (h : DEAD_INS_SHARES.toNat < amount) :
     let S := donation + amount
     let mint := insDepositMintNat 0 donation amount
     0 < mint ∧ DEAD_INS_SHARES.toNat ≤ S - mint ∧ redemptionOf mint S S = mint := by
-  intro S mint
-  change 0 < amount - DEAD_INS_SHARES.toNat ∧
-    DEAD_INS_SHARES.toNat ≤ S - (amount - DEAD_INS_SHARES.toNat) ∧
-    redemptionOf (amount - DEAD_INS_SHARES.toNat) S S = amount - DEAD_INS_SHARES.toNat
-  exact ⟨by omega, by dsimp [S]; omega,
-    (SharePool.first_deposit_locks_donation_redemption donation amount _ h).2.1⟩
+  have lock := first_deposit_dead_shares_lock donation amount _ h
+  change 0 < amount - DEAD_INS_SHARES.toNat ∧ _ ≤ donation + amount - (amount - DEAD_INS_SHARES.toNat) ∧ _
+  exact ⟨Nat.sub_pos_of_lt h, by omega, lock.1⟩
 
 theorem insurance_burn_preserves_backing (cash fronted total burn : Nat)
     (ht : 0 < total) (hb : burn ≤ total) :
@@ -132,29 +92,15 @@ theorem insurance_burn_preserves_backing (cash fronted total burn : Nat)
     (cash + fronted) * (total - burn) ≤ (cash - payout + fronted) * total ∧
     (0 < fronted → 0 < burn →
       (cash + fronted) * (total - burn) < (cash - payout + fronted) * total) := by
-  intro payout
-  have hCash : cash * (total - burn) ≤ (cash - payout) * total :=
-    burn_nav_monotone burn total cash hb ht
-  refine ⟨redemptionOf_le_nav _ _ _ ht hb, hCash, ?_, ?_⟩
-  · simp only [Nat.add_mul]
-    exact Nat.add_le_add hCash (Nat.mul_le_mul_left _ (Nat.sub_le _ _))
-  · intro hf hburn
-    simp only [Nat.add_mul]
-    exact Nat.add_lt_add_of_le_of_lt hCash (Nat.mul_lt_mul_of_pos_left (by omega) hf)
+  exact withdraw_cash_only_preserves_both cash fronted total burn ht hb
 
 theorem insurance_mint_preserves_backing (cash fronted total amount : Nat)
     (ht : 0 < total) (hn : 0 < cash + fronted) :
     let mint := sharesOf amount total (cash + fronted)
     (cash + fronted) * (total + mint) ≤ (cash + amount + fronted) * total ∧
     cash * (total + mint) ≤ (cash + amount) * total := by
-  intro mint
-  refine ⟨by simpa [Nat.add_right_comm] using mint_nav_monotone amount total (cash + fronted) ht hn, ?_⟩
-  have hm : cash * mint ≤ amount * total := calc
-    cash * mint ≤ (cash + fronted) * mint := Nat.mul_le_mul_right _ (Nat.le_add_right _ _)
-    _ = mint * (cash + fronted) := Nat.mul_comm _ _
-    _ ≤ amount * total := sharesOf_mul_le _ _ _
-  rw [Nat.mul_add, Nat.add_mul]
-  exact Nat.add_le_add_left hm _
+  simpa only [sharesOf, Nat.add_right_comm cash amount fronted] using
+    deposit_at_combined_nav_preserves_both cash fronted total amount hn ht
 
 /-! ### Late-depositor floor across interleaved pool and Core transitions -/
 
@@ -201,15 +147,14 @@ private theorem traceBacking {cash fronted total cap : Nat}
     | fronting _ _ _ moved hLe hCap =>
       have hEq : I - moved + (F + moved) = I + F := by omega
       have hFloor := backing_of_cap (I - moved) (F + moved) cap hb (by rwa [hEq])
-      refine ⟨hS, fun _ => by rw [hEq]; exact hNav rfl, ?_⟩
-      calc
-        (cash + fronted) * (10_000 - cap) * S = ((cash + fronted) * S) * (10_000 - cap) := by ac_rfl
-        _ ≤ ((I + F) * total) * (10_000 - cap) := Nat.mul_le_mul_right _ (hNav rfl)
-        _ = ((I - moved + (F + moved)) * (10_000 - cap)) * total := by rw [hEq]; ac_rfl
-        _ ≤ _ := Nat.mul_le_mul_right _ hFloor
+      rw [hEq] at hFloor ⊢
+      refine ⟨hS, fun _ => hNav rfl, ?_⟩
+      have hBase := Nat.mul_le_mul_right (10_000 - cap) (hNav rfl)
+      exact Nat.le_trans (by simpa only [Nat.mul_right_comm _ _ (10_000 - cap)] using hBase)
+        (Nat.mul_le_mul_right total hFloor)
     | repay _ _ _ rep _ hLe =>
       have hEq : I + rep + (F - rep) = I + F := by omega
-      exact ⟨hS, fun hR => by rw [hEq]; exact hNav hR,
+      exact ⟨hS, fun hR => hEq ▸ hNav hR,
         cashStep hS hCash (Nat.mul_le_mul_right _ (Nat.le_add_right _ rep))⟩
     | resolveSweep => exact ⟨hS, fun hR => Bool.noConfusion hR, hCash⟩
 
@@ -230,17 +175,9 @@ private theorem lateFloor {cash fronted total finalCash finalTotal : Nat}
   refine ⟨?_, hd, ?_⟩
   · simpa [redemptionOf, Nat.mul_assoc] using
       SharePool.nav_monotone_implies_redemption_monotone mint (Nat.mul_pos hScale ht) hFinal h
-  · calc
-      retained * (amount * total) * finalTotal
-        ≤ retained * ((mint + 1) * (cash + fronted)) * finalTotal :=
-          Nat.mul_le_mul_right _ (Nat.mul_le_mul_left _ (Nat.le_of_lt hd))
-      _ = mint * (((cash + fronted) * retained) * finalTotal) +
-          retained * (cash + fronted) * finalTotal := by
-          rw [Nat.add_mul, Nat.one_mul, Nat.mul_add, Nat.add_mul]
-          congr 1 <;> ac_rfl
-      _ ≤ mint * (finalCash * (scale * total)) + retained * (cash + fronted) * finalTotal :=
-          Nat.add_le_add_right (Nat.mul_le_mul_left _ h) _
-      _ = _ := by ac_rfl
+  · have rounded := Nat.mul_le_mul_right finalTotal (Nat.mul_le_mul_left retained (Nat.le_of_lt hd))
+    have backed := Nat.mul_le_mul_left mint h
+    grind only
 
 /-- The floor prices minted shares at the pre-deposit combined NAV, even after
     subsequent fronting, repayments, cash exits, deposits, and resolution. -/
@@ -276,54 +213,17 @@ theorem insModule_late_depositor_ins5000_floor
   have hmul := Nat.mul_le_mul_right finalTotal
     (Nat.mul_le_mul_left (cash + fronted) (show 5000 ≤ 10_000 - cap by omega))
   have hhalf : (cash + fronted) * finalTotal ≤ finalCash * (2 * total) := by
-    apply Nat.le_of_mul_le_mul_right (c := 5000)
-    · calc
-        (cash + fronted) * finalTotal * 5000 = (cash + fronted) * 5000 * finalTotal := by ac_rfl
-        _ ≤ (cash + fronted) * (10_000 - cap) * finalTotal := hmul
-        _ ≤ finalCash * 10_000 * total := hf
-        _ = finalCash * (2 * total) * 5000 := by
-          rw [show (10_000 : Nat) = 2 * 5000 by decide]
-          ac_rfl
-    · decide
+    grind only
   obtain ⟨hPayout, _, hTrunc⟩ := lateFloor amount 2 1 hTotal hp hNav
     (by simpa only [Nat.mul_one] using hhalf) (by decide)
   exact ⟨hp, by simpa only [Nat.mul_one] using hPayout, by simpa only [Nat.one_mul] using hTrunc⟩
 
-/-! ### Core `Op 8/9/24/25` discharge `MktInsStepLaw` (Issue #55 #2)
+/-! ### Committed market transitions for Core vault operations and resolution
 
-`CombinedInsStep.coreMktStep` takes the per-account law `MktInsStepLaw` as a hypothesis for a Core
-transition of the pool's market. For the four Core vault handlers that move a market bucket the law is a theorem
-about the committed account database of the Agave transaction. The `handle*_gen` specs of `TypedVaultSpecs` give
-the exact committed `Market` record of the rewritten market (`b.key 1`), the committed DEX and SPL token
-accounts, and owner/data preservation of every other key:
-
-* `Op 8 DepositInsurance`: `I' = I + amount` in `Nat` (Core's checked add), `F' = F`, status unchanged and
-  active or winding down. This is the law's no-withdrawal arm (`I ≤ I'`, `F' ≤ F`).
-* `Op 9 WithdrawInsurance`: `I' + amount = I`, `F' = F`, status unchanged, signed by the nonzero
-  `insuranceAuth`. This is the law's withdrawal arm.
-* `Op 24 DepositBuffer` / `Op 25 WithdrawBuffer`: only `buffer` moves, so `I`, `F` and status are unchanged.
-
-Every other key satisfies the law too: the DEX and the token accounts are not market-sized, and untouched keys keep
-owner and data.
-
-`ResolveMarket` with open PnL (`handleResolveMarket_spec`) also satisfies the law at the resolved market: status
-`WINDDOWN → RESOLVED`, `F' = 0`, `I` unchanged. The repayment and fronting kernels satisfy it at record level under
-their exact side conditions: `creditMarketFromLoser` (`F' = F - r`, `I' = I + r`) needs `I + r` not to wrap, and
-`realizeFrontedPnl` (`I' = I - x`, `F' = F + x`) needs an unresolved market, `x ≤ I`, no wrap of `F + x` and the
-post-fronting cap `F' * BPS_DEN ≤ (I' + F') * maxFrontBps`.
-
-These record lemmas take no handler run: they state the side conditions, not a discharge.
-
-**Still external.** These writers have no committed-database spec of the market `(I, F, status)` transition yet,
-so for them `MktInsStepLaw` stays a hypothesis of `CombinedInsStep.coreMktStep`:
-
-* `settleAndRefreshLeg` (fronting via `realizeWinnerPnl`, repayment and write-off via `settleFirewallLoss` /
-  `writeOffShortfall`, wind-down `set_status`) in Op 10 `RefreshLeg`, Op 11 `Trade` (`tradeCore`),
-  Op 12 `Liquidate`, Op 13 `ClearDeadLeg` and Op 23 `TradeWithMatcher`.
-* The wind-down `set_status` of Op 12 and Op 14 `StartWindDown`.
-* `sweepResolvedDust` (zeroes `I` only when `insuranceAuth = 0`) in the zero-PnL branch of Op 16 `ResolveMarket`
-  and in Op 17 `ClaimResolved`.
-* Op 2 `CreateMarket`. -/
+Ops 8, 9, 24 and 25 establish the law at every committed account key. Op 16 establishes it at the
+resolved market when PnL is open. Fronting and repayment give record-level laws under their stated bounds.
+For market creation, trading, liquidation, wind-down and dust sweeps, the combined trace still takes the
+committed market law as a hypothesis. -/
 
 section CoreMktInsLaw
 
@@ -636,25 +536,8 @@ private theorem initKey_after_write {base src off width : Ptr} {s s' : SvmState}
     (hw : StructMemWrites base [⟨off, width⟩] s s') :
     readPubkey s' src = readPubkey s src :=
   readPubkey_eq_of_structWrites_disj hs.1 hv
-    (by intro f hfMem; simp only [List.mem_singleton] at hfMem; subst f; exact hf)
+    (by simpa only [List.mem_singleton, forall_eq] using hf)
     (spansDisjoint_symm hs.2) hw
-
-private theorem initKey_after_zero {base src : Ptr} {s s' : SvmState}
-    (hs : InitKeySpan base src) (hv : SpanValid base InsPoolHeader.size)
-    (h : CPI.zeroWords base 0 (InsPoolOff.size >>> 3) s = .ok () s') :
-    readPubkey s' src = readPubkey s src := by
-  have hUnch : AccMemUnchanged s s' src 32 := by
-    intro x hx
-    have hw := WritesWithin.zeroWords base 0 (InsPoolOff.size >>> 3)
-      (by rw [u64_add_0]; exact Nat.le_of_lt hv.2) (by decide) s () s' h
-    symm
-    apply hw
-    rw [u64_add_0]
-    intro hIn
-    change inSpan base InsPoolHeader.size x at hIn
-    rcases hs.2 with hLeft | hRight <;>
-      unfold inSpan inSpanNat at * <;> omega
-  simpa only [u64_add_0] using readPubkey_eq_of_accUnch hUnch hs.1 (off := 0) (by decide)
 
 /-- The only external effects before initialization are the three System
     Program calls. The caller supplies the frame for their source keys. -/
@@ -667,23 +550,76 @@ def initSystemCalls (pool payer mkt sysProg : AccountView) (ix : LeanSVM.ByteSli
   systemAssignInsPoolSigned sysProg pool progId (AccountView.keyPtr mkt) (ix.ptr + 2) delay bump
     (poolTag kind)
 
-private theorem initSystemCalls_split {s s' : SvmState} {cond : Prop} [Decidable cond]
-    {a b c d : SolanaM Unit}
-    (h : (if cond then (do a; b; c; d) else (do b; c; d)) s = .ok () s') :
-    ∃ sm, (if cond then (do a; b; c) else (do b; c)) s = .ok () sm ∧ d sm = .ok () s' := by
-  by_cases hc : cond
-  · simp only [ite_eq_left hc] at h ⊢
-    obtain ⟨_, s1, ha, h⟩ := (do_bind_ok_iff ..).mp h
-    obtain ⟨_, s2, hb, h⟩ := (do_bind_ok_iff ..).mp h
-    obtain ⟨_, s3, hc, hd⟩ := (do_bind_ok_iff ..).mp h
-    exact ⟨s3, (do_bind_ok_iff ..).mpr ⟨(), s1, ha, (do_bind_ok_iff ..).mpr ⟨(), s2, hb, hc⟩⟩, hd⟩
-  · simp only [ite_eq_right hc] at h ⊢
-    obtain ⟨_, s1, hb, h⟩ := (do_bind_ok_iff ..).mp h
-    obtain ⟨_, s2, hc, hd⟩ := (do_bind_ok_iff ..).mp h
-    exact ⟨s2, (do_bind_ok_iff ..).mpr ⟨(), s1, hb, hc⟩, hd⟩
+private def writeInitScalars (base : Ptr) (bump kind : UInt8)
+    (cooldown delay marketId : UInt64) : SolanaM Unit := do
+  CPI.zeroWords base 0 (InsPoolOff.size >>> 3)
+  InsPoolHeader.set_magic base MAGIC_INS_POOL
+  InsPoolHeader.set_bump base bump
+  InsPoolHeader.set_poolKind base kind
+  InsPoolHeader.set_cooldownSlots base cooldown
+  InsPoolHeader.set_totalShares base 0
+  InsPoolHeader.set_withdrawDelaySlots base delay
+  InsPoolHeader.set_marketId base marketId
 
-local macro "skip_pure " h:ident " using " proof:term : tactic =>
-  `(tactic| obtain ⟨_, _, $h⟩ := (do_bind_pure_ok_iff $proof _ _ _ _).mp $h)
+private theorem initScalars_spec (base : Ptr) (bump kind : UInt8) (cd delay mid : UInt64)
+    (s t : SvmState) (hv : SpanValid base InsPoolHeader.size)
+    (run : writeInitScalars base bump kind cd delay mid s = .ok () t) :
+    InsPoolHeader.read t base = { InsPoolHeader.zero with
+      magic := MAGIC_INS_POOL, bump := bump, poolKind := kind, cooldownSlots := cd,
+      totalShares := 0, withdrawDelaySlots := delay, marketId := mid } ∧
+    memEqOutside t.mem s.mem (inSpan base InsPoolHeader.size) := by
+  constructor
+  · simp only [writeInitScalars, bind_ok_iff] at run
+    obtain ⟨_, _, hz, _, _, h1, _, _, h2, _, _, h3, _, _, h4, _, _, h5, _, _, h6, h7⟩ := run
+    svm_struct_update
+  · unfold writeInitScalars at run
+    svm_symexec run
+    have zero := (InsPoolHeader.zeroInit base hv hzero).2.1
+    svm_frame_close
+
+private def writeInitHeader (base : Ptr) (perc dex mkt mint : AccountView) (bump kind : UInt8)
+    (cooldown delay marketId : UInt64) : SolanaM Unit := do
+  writeInitScalars base bump kind cooldown delay marketId
+  pubkeyCopy (base + InsPoolOff.percolatorProg) perc.keyPtr
+  pubkeyCopy (base + InsPoolOff.dex) dex.keyPtr
+  pubkeyCopy (base + InsPoolOff.market) mkt.keyPtr
+  pubkeyCopy (base + InsPoolOff.quoteMint) mint.keyPtr
+  log64 EVT_INS_INIT cooldown bump.toUInt64 delay 0
+
+private theorem splitUnitRun {a b : SolanaM Unit} {s t : SvmState}
+    (run : (a >>= fun _ => b) s = .ok () t) : ∃ u, a s = .ok () u ∧ b u = .ok () t := by
+  obtain ⟨⟨⟩, u, h, tail⟩ := (bind_ok_iff ..).mp run
+  exact ⟨u, h, tail⟩
+
+private theorem initPool_parts {input : Ptr} {s post : SvmState} {pool payer mkt dex mint perc sys : AccountView}
+    {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (parse : parseStrict7 input PErr.aliasedAccounts s = .ok (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s)
+    (run : handleInitPool input s = .ok () post) :
+    let bump := s.readU8 (ix.ptr + 1)
+    let delay := if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0
+    let kind := if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0
+    let rent := s.readU64 (ix.ptr + 10)
+    let balance := s.readU64 (pool + ABI.accLamportsOffset)
+    s.readU8 (pool + ABI.accIsSignerOffset) = 0 ∧
+    ∃ sm, initSystemCalls pool payer mkt sys ix progId bump delay rent balance kind s = .ok () sm ∧
+      writeInitHeader pool.dataPtr perc dex mkt mint bump kind (s.readU64 (ix.ptr + 2)) delay
+        (s.readU64 (mkt.dataPtr + MktOff.marketId)) sm = .ok () post := by
+  dsimp only
+  unfold handleInitPool at run
+  obtain ⟨_, _, hp, run⟩ := (bind_ok_iff ..).mp run
+  rw [parse] at hp
+  cases hp
+  svm_symexec run
+  replace run := peel_optLoad run
+  replace run := peel_optLoadU8 run
+  svm_symexec run
+  refine ⟨by simpa using hreq_4, ?_⟩
+  apply splitUnitRun
+  unfold initSystemCalls writeInitHeader writeInitScalars
+  split at run <;> rename_i rentCase
+  all_goals
+    simp only [rentCase, ↓reduceIte, bind_assoc]
+    exact run
 
 /-- Successful initialization pins all four keys, records the instruction's
     bump and cooldown with zero outstanding shares, and binds the market's
@@ -711,85 +647,16 @@ theorem insModule_init_pins_authorities
         readPubkey s (AccountView.keyPtr mkt), readPubkey s (AccountView.keyPtr mint),
         if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0,
         s.readU64 (AccountView.dataPtr mkt + MktOff.marketId)⟩ := by
-  unfold handleInitPool at hRun
-  obtain ⟨_, _, hp, h⟩ := (do_bind_ok_iff ..).mp hRun
-  rw [hParse] at hp
-  cases hp
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.isSigner _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.isWritable _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.isWritable _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.checkSystemProg _)
-  skip_pure h using (PureM.isSigner _)
-  skip_pure h using (PureM.require _ _)
-  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, rfl⟩ := (loadU8_ok_iff ..).mp hb
-  obtain ⟨_, _, hc, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, rfl⟩ := (loadU64_ok_iff ..).mp hc
-  obtain ⟨_, _, hr, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, rfl⟩ := (loadU64_ok_iff ..).mp hr
-  replace h := peel_optLoad h
-  replace h := peel_optLoadU8 h
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.dataLen _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.dataLen _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.loadU32 _ _)
-  skip_pure h using (PureM.require _ _)
-  obtain ⟨_, _, hId, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, rfl⟩ := (loadU64_ok_iff ..).mp hId
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.dataLen _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.loadU32 _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
-  change rawLoadU64 (pool + ABI.accLamportsOffset) _ = .ok _ _ at hb
-  obtain ⟨rfl, rfl⟩ := (rawLoadU64_ok_iff ..).mp hb
-  obtain ⟨sm, hSys, h⟩ := initSystemCalls_split h
-  obtain ⟨_, _, hZero, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hMagic, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hBump, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hKind, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hCd, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hTotal, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hDelay, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hMid, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hPerc, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hDex, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, _, hMarket, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨_, sWritten, hMint, h⟩ := (do_bind_ok_iff ..).mp h
+  obtain ⟨_, sm, hSys, h⟩ := initPool_parts hParse hRun
+  simp only [writeInitHeader, bind_ok_iff] at h
+  obtain ⟨_, filled, hFill, _, _, hPerc, _, _, hDex, _, _, hMarket, _, sWritten, hMint, h⟩ := h
+  obtain ⟨record, fillFrame⟩ := initScalars_spec _ _ _ _ _ _ _ _ hPool hFill
   unfold log64 sysLog64 at h
   cases h
   have hp := hKeys perc (by simp)
   have hd := hKeys dex (by simp)
   have hm := hKeys mkt (by simp)
   have hq := hKeys mint (by simp)
-  obtain ⟨rMagic, wMagic⟩ := InsPoolHeader.read_after_set_magic _ _ _ _ hPool hMagic
-  obtain ⟨rBump, wBump⟩ := InsPoolHeader.read_after_set_bump _ _ _ _ hPool hBump
-  obtain ⟨rKind, wKind⟩ := InsPoolHeader.read_after_set_poolKind _ _ _ _ hPool hKind
-  obtain ⟨rCd, wCd⟩ := InsPoolHeader.read_after_set_cooldownSlots _ _ _ _ hPool hCd
-  obtain ⟨rTotal, wTotal⟩ := InsPoolHeader.read_after_set_totalShares _ _ _ _ hPool hTotal
-  obtain ⟨rDelay, wDelay⟩ := InsPoolHeader.read_after_set_withdrawDelaySlots _ _ _ _ hPool hDelay
-  obtain ⟨rMid, wMid⟩ := InsPoolHeader.read_after_set_marketId _ _ _ _ hPool hMid
   obtain ⟨rPerc, wPerc⟩ := InsPoolHeader.read_after_copy_percProg _ _ _ _ hPool
     (hp.field hPool (by decide)) (Nat.le_of_lt hp.1.2) hPerc
   obtain ⟨rDex, wDex⟩ := InsPoolHeader.read_after_copy_dex _ _ _ _ hPool
@@ -800,45 +667,14 @@ theorem insModule_init_pins_authorities
     (hq.field hPool (by decide)) (Nat.le_of_lt hq.1.2) hMint
   have keyBefore := hSystem sm hSys
   change InsPoolHeader.read sWritten _ = _
-  rw [rMint, rMarket, rDex, rPerc, rMid, rDelay, rTotal, rCd, rKind, rBump, rMagic]
-  simp only [initKey_after_write hp hPool (by decide) wMagic,
-    initKey_after_write hp hPool (by decide) wBump,
-    initKey_after_write hp hPool (by decide) wCd,
-    initKey_after_write hp hPool (by decide) wKind,
-    initKey_after_write hp hPool (by decide) wDelay,
-    initKey_after_write hp hPool (by decide) wMid,
-    initKey_after_write hp hPool (by decide) wTotal,
-    initKey_after_write hd hPool (by decide) wPerc,
-    initKey_after_write hd hPool (by decide) wMid,
-    initKey_after_write hd hPool (by decide) wDelay,
-    initKey_after_write hd hPool (by decide) wTotal,
-    initKey_after_write hd hPool (by decide) wCd,
-    initKey_after_write hd hPool (by decide) wKind,
-    initKey_after_write hd hPool (by decide) wBump,
-    initKey_after_write hd hPool (by decide) wMagic,
-    initKey_after_write hm hPool (by decide) wDex,
-    initKey_after_write hm hPool (by decide) wPerc,
-    initKey_after_write hm hPool (by decide) wMid,
-    initKey_after_write hm hPool (by decide) wDelay,
-    initKey_after_write hm hPool (by decide) wTotal,
-    initKey_after_write hm hPool (by decide) wCd,
-    initKey_after_write hm hPool (by decide) wKind,
-    initKey_after_write hm hPool (by decide) wBump,
-    initKey_after_write hm hPool (by decide) wMagic,
-    initKey_after_write hq hPool (by decide) wMarket,
-    initKey_after_write hq hPool (by decide) wDex,
-    initKey_after_write hq hPool (by decide) wPerc,
-    initKey_after_write hq hPool (by decide) wMid,
-    initKey_after_write hq hPool (by decide) wDelay,
-    initKey_after_write hq hPool (by decide) wTotal,
-    initKey_after_write hq hPool (by decide) wCd,
-    initKey_after_write hq hPool (by decide) wKind,
-    initKey_after_write hq hPool (by decide) wBump,
-    initKey_after_write hq hPool (by decide) wMagic,
-    initKey_after_zero hp hPool hZero, initKey_after_zero hd hPool hZero,
-    initKey_after_zero hm hPool hZero, initKey_after_zero hq hPool hZero,
-    keyBefore perc (by simp), keyBefore dex (by simp), keyBefore mkt (by simp),
-    keyBefore mint (by simp)]
+  rw [rMint, rMarket, rDex, rPerc, record]
+  have keep {u v off width} (w : StructMemWrites pool.dataPtr [⟨off, width⟩] u v)
+      (fit : off.toNat + width.toNat ≤ InsPoolHeader.size.toNat) (a) (ha : a ∈ [perc, dex, mkt, mint]) :=
+    initKey_after_write (hKeys a ha) hPool fit w
+  have original (a) (ha : a ∈ [perc, dex, mkt, mint]) : readPubkey filled a.keyPtr = readPubkey s a.keyPtr :=
+    (readPubkey_eq_of_mem_eq_outside (Nat.le_of_lt (hKeys a ha).1.2) fillFrame
+      (WireAuto.CpiBufAuto.Avoids.span (spansDisjoint_symm (hKeys a ha).2))).trans (keyBefore a ha)
+  simp (disch := simp) only [keep wPerc (by decide), keep wDex (by decide), keep wMarket (by decide), original]
 
 /-- **`InitPool` creates the pool at its exact seed PDA (Issue #55 #2).** A successful compiled `InitPool` (pool not a
 transaction signer, as the handler requires) proves the pool key IS the PDA of the calling program with seeds
@@ -867,68 +703,8 @@ theorem compiled_initPool_pool_is_seed_pda
       u64ToLeBytes (s.readU64 (ix.ptr + 2)) ++ (if delay = 0 then [] else u64ToLeBytes delay) ++
       [s.readU8 (ix.ptr + 1)]) s.callerProgramId = pubkeyToBytes (accKey s pool) := by
   intro kind delay
-  unfold handleInitPool at hRun
-  obtain ⟨_, _, hp, h⟩ := (do_bind_ok_iff ..).mp hRun
-  rw [hParse] at hp
-  cases hp
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.isSigner _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.isWritable _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.isWritable _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.checkSystemProg _)
-  obtain ⟨b, hPs, h⟩ := (do_bind_pure_ok_iff (PureM.isSigner _) _ _ _ _).mp h
-  have hbv : b = (s.mem (pool + ABI.accIsSignerOffset) != 0) :=
-    (SvmStep.ok.inj (hPs.symm.trans (rfl : AccountView.isSigner pool s = .ok _ s))).1
-  obtain ⟨_, hRq, h⟩ := (do_bind_pure_ok_iff (PureM.require _ _) _ _ _ _).mp h
-  have hNS := ((do_require_ok_iff ..).mp hRq).1
-  rw [hbv] at hNS
-  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, e1⟩ := (loadU8_ok_iff ..).mp hb
-  rw [e1] at h
-  obtain ⟨_, _, hc, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, e2⟩ := (loadU64_ok_iff ..).mp hc
-  rw [e2] at h
-  obtain ⟨_, _, hr, h⟩ := (do_bind_ok_iff ..).mp h
-  obtain ⟨rfl, e3⟩ := (loadU64_ok_iff ..).mp hr
-  rw [e3] at h
-  replace h := peel_optLoad h
-  replace h := peel_optLoadU8 h
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.dataLen _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.dataLen _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.loadU32 _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.loadU64 _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.dataLen _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.loadU32 _ _)
-  skip_pure h using (PureM.require _ _)
-  skip_pure h using (PureM.pubkeyEq _ _)
-  skip_pure h using (PureM.require _ _)
-  obtain ⟨_, _, hb, h⟩ := (do_bind_ok_iff ..).mp h
-  change rawLoadU64 (pool + ABI.accLamportsOffset) _ = .ok _ _ at hb
-  obtain ⟨rfl, e4⟩ := (rawLoadU64_ok_iff ..).mp hb
-  rw [e4] at h
-  obtain ⟨sm, hSys, -⟩ := initSystemCalls_split h
-  have hNS' : s.readU8 (pool + ABI.accIsSignerOffset) = 0 := by simpa [SvmState.readU8] using hNS
+  obtain ⟨hNS', _, hSys, _⟩ := initPool_parts hParse hRun
+  unfold initSystemCalls at hSys
   have hMk : inAccMem (AccountView.keyPtr mkt) 32 := inAccMem_sub (off := ABI.accKeyOffset) hMkt (by decide)
   by_cases hc : s.readU64 (pool + ABI.accLamportsOffset) < s.readU64 (ix.ptr + 10)
   · rw [ite_eq_left hc] at hSys
@@ -979,17 +755,9 @@ private theorem InsLiquidityAccounts.Parsed.unique {a b : InsLiquidityAccounts} 
   cases b
   obtain ⟨hp, _, _, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := ha
   obtain ⟨hp', _, _, h1', h2', h3', h4', h5', h6', h7', h8', h9'⟩ := hb
-  rw [hp] at hp'; cases hp'
-  rw [h1] at h1'; cases h1'
-  rw [h2] at h2'; cases h2'
-  rw [h3] at h3'; cases h3'
-  rw [h4] at h4'; cases h4'
-  rw [h5] at h5'; cases h5'
-  rw [h6] at h6'; cases h6'
-  rw [h7] at h7'; cases h7'
-  rw [h8] at h8'; cases h8'
-  rw [h9] at h9'; cases h9'
-  rfl
+  rw [hp] at hp'
+  cases hp'
+  grind only [SvmStep.ok.injEq]
 
 /-- Issue #35/#36 guards on the actual deposit handler, including the receipt's
     own signature when its initial discriminator is zero. -/
@@ -1132,7 +900,9 @@ theorem insModule_deposit_withdraw_share_conserved
     (∀ k, metaIsWritable metas k = false → (commitTx c metas signers sPost).accts k = c.accts k) ∧
     (∀ k old, c.accts k = some old →
       (∀ j (hj : j < metas.length), (metas[j]'hj).key = k →
-        ((txAccSpecs c metas signers)[j]'(by rw [txAccSpecs_length]; exact hj)).isDup = false →
+        ((txAccSpecs c metas signers)[j]'(by
+          rw [txAccSpecs_length]
+          exact hj)).isDup = false →
         ∀ x, inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j + 40)
           (48 + old.data.size) x →
           sPost.mem x = (serializeTxWithCpi c metas signers ix progId cpi).mem x) →

@@ -61,15 +61,6 @@ theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM �
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
   by_cases hc : c <;> simp only [hc, ↓reduceIte]
 
-set_option hygiene false in
-local macro "setMs " readback:ident stackSp:ident : tactic =>
-  `(tactic| (bd
-             have hsp := $stackSp _ _ _ _ hk
-             obtain ⟨r, w⟩ := $readback _ _ _ _ f.vm hk
-             rw [c.rm] at r
-             have c := c.wM f (by decide) (by decide) r w
-             have hSp := hSp.of_sp_eq hsp))
-
 /-- Tail of `adlActive`: guard + six stores (parameterised by the joined values). -/
 def adlTail (mData : Ptr) (oiL' oiS' rL' rS' : UInt64) : SolanaM Unit := do
   SolanaM.require (decide (oiL' ≤ rL') && decide (oiS' ≤ rS')) PErr.invalidParams
@@ -119,30 +110,35 @@ theorem adlActive_inv {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi :
   have c := ((c.stackOnly f hproportionalOiForRawU64_1).stackOnly f hderiveAdlU64_1).stackOnly f hderiveAdlU64_1_1
   have hSp : StackRoom _ 16 := hstack.room_after (hSp.mono (by omega))
   rcases TypedTradeAndLiqSpecs.ifRun h with ⟨-, h⟩ | ⟨-, h⟩
-  · setMs Market.read_after_set_status Market.set_status_stackSp
+  · setM Market.read_after_set_status
+    have hsp := storeU8_sp hk
+    have hSp := hSp.of_sp_eq hsp
     obtain ⟨M', cClose, hK, -⟩ := closeSingleLegSide_preserves_inv pf hi (side == SIDE_LONG) rawClose true _ s'
       c.rd c.rm c.rh c.rl hSp ⟨hI.1, hI.2.1, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1, nofun⟩ hC h
     exact ⟨M', c.trans cClose, hK.1, hK.2.1, (StackStep.of_sp hstack hsp).trans (k2 := 16)
       (by split at h <;> exact closeSingleLegSide_stack _ _ _ _ _ _ hSp h)⟩
   have hst := hstack.trans (adlTail_stack _ _ _ _ _ hSp h)
   obtain ⟨-, h⟩ := LeanSVM.Verify.bind_require_ok h
-  setMs Market.read_after_set_oiLong Market.set_oiLong_stackSp
-  setMs Market.read_after_set_oiShort Market.set_oiShort_stackSp
-  setMs Market.read_after_set_rawBasisLong Market.set_rawBasisLong_stackSp
-  setMs Market.read_after_set_rawBasisShort Market.set_rawBasisShort_stackSp
+  setM Market.read_after_set_oiLong
+  have hSp := hSp.of_sp_eq (storeU64_sp hk)
+  setM Market.read_after_set_oiShort
+  have hSp := hSp.of_sp_eq (storeU64_sp hk)
+  setM Market.read_after_set_rawBasisLong
+  have hSp := hSp.of_sp_eq (storeU64_sp hk)
+  setM Market.read_after_set_rawBasisShort
+  have hSp := hSp.of_sp_eq (storeU64_sp hk)
   bd
   obtain ⟨-, hA, hst1⟩ := deriveAdlU64_spec (hSp.mono (by omega)) hk
   have c := c.stackOnly f hst1.2.1
   have hSp := StackStep.room_after (need := 8) (k := 8) (hSp.mono (by omega)) hst1.1
-  setMs Market.read_after_set_adlLong Market.set_adlLong_stackSp
+  setM Market.read_after_set_adlLong
+  have hSp := hSp.of_sp_eq (storeU64_sp hk)
   bd
   obtain ⟨-, hB, hst2⟩ := deriveAdlU64_spec hSp hk
   obtain ⟨r, w⟩ := Market.read_after_set_adlShort _ _ _ _ f.vm h
   rw [(c.stackOnly f hst2.2.1).rm] at r
   exact ⟨_, (c.stackOnly f hst2.2.1).wM f (by decide) (by decide) r w, ⟨UInt64.le_iff_toNat_le.mpr
     (by rwa [c_adl_one]), UInt64.le_iff_toNat_le.mpr (by rwa [c_adl_one]), hI.2.2⟩, rfl, hst⟩
-
-/-! ### Shared phase-conclusion shape -/
 
 /-- The three state predicates carried by every liquidation phase. -/
 def LiqInv (d m p : Ptr) (s : SvmState) : Prop :=
@@ -173,45 +169,44 @@ def mode0Phase (mData fData : Ptr) (slotIdx : UInt64) (side : UInt8) (rawClose c
   debitLegRaw mData fData slotIdx rawClose curSlot
   freeLegIfEmpty fData slotIdx
 
-/-- The `debitLegRaw` + `freeLegIfEmpty` tail. -/
-theorem debitFree_keeps {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (rawClose curSlot : UInt64) {s s' : SvmState} (hSp : StackRoom s 40)
-    (h : (do debitLegRaw m p slotIdx rawClose curSlot
-             freeLegIfEmpty p slotIdx : SolanaM Unit) s = .ok () s') :
-    LiqKeeps d m p s s' := by
-  obtain ⟨u, s1, hk1, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨hP, -, hD, hM, -, -, hW⟩ := freeLegIfEmpty_preserves_lockedMm pf hi s1 s' h2
-  obtain ⟨hP1, hD1, ⟨a, hM1⟩, hW1⟩ := debitLegRaw_preserves_inv pf hi s s1 hSp hk1
-  refine fun ⟨hI, hC, hPf⟩ => ⟨⟨by rwa [hM, hM1], by rwa [hD, hD1], hP (hP1 hPf)⟩,
-    (congrArg mktFrozenFields (hM.trans hM1)).trans rfl,
-    hW1.trans_same (hW.weaken fun _ hx => .inr (.inr (TypedTradeWire3.legPtrAt_inSpan_pfl pf hi hx)))⟩
+/-- Portfolio exactness is needed only to establish portfolio exactness in the post-state. -/
+theorem mode0_conditional {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
+    (side : UInt8) (rawClose curSlot : UInt64) {s t : SvmState} (room : StackRoom s 128)
+    (run : mode0Phase m p slotIdx side rawClose curSlot s = .ok () t)
+    (market : MktGlobalInv (Market.read s m)) (dex : DexBucketsConserved (Dex.read s d)) :
+    MktGlobalInv (Market.read t m) ∧ mktFrozenFields (Market.read t m) = mktFrozenFields (Market.read s m) ∧
+    DexBucketsConserved (Dex.read t d) ∧ (PflMmExactRead s p → PflMmExactRead t p) ∧
+    MemStackOr s t (PflFoot d m p) := by
+  unfold mode0Phase at run
+  replace run := bind_loadU8_ok run
+  rw [← ite_bind_solana, ← ite_bind_solana] at run
+  obtain ⟨_, mid, close, tail⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨_, stop, debit, free⟩ := (bind_ok_iff ..).mp tail
+  split at close
+  all_goals first
+    | obtain ⟨_, ctx, ⟨mkt, frozen, -⟩, -⟩ := closeSingleLegSide_preserves_inv pf hi (side == SIDE_LONG)
+        rawClose true s mid rfl rfl rfl rfl (room.mono (by omega)) market dex close
+      have step := (TypedTradeWire1.closeSingleLegSide_frame pf (side == SIDE_LONG) rawClose true
+        (room.mono (by omega)) close).2
+    | obtain ⟨_, ctx, mkt, frozen, step⟩ :=
+        adlActive_inv pf hi Ctx.init (room.mono (by omega)) market dex side rawClose close
+  all_goals
+    obtain ⟨fp, -, fd, fm, -, -, fw⟩ := freeLegIfEmpty_preserves_lockedMm pf hi stop t free
+    have db := debitLegRaw_preserves_inv pf hi mid stop
+      (step.room_after (need := 40) (room.mono (by omega))) debit
+    exact ⟨fm ▸ db.mkt.1 (ctx.rm ▸ mkt), (congrArg mktFrozenFields fm).trans (db.mkt.2.trans (ctx.rm ▸ frozen)),
+      fd ▸ db.dex (ctx.rd ▸ dex), fp ∘ db.1 ∘ pflMm_of_ctx pf hi ctx rfl rfl,
+      ((ctx.w.weaken fun _ hx => wall_pflFoot pf hi hx).trans_same db.2.2.2).trans_same
+        (fw.weaken fun _ h => .inr (.inr (TypedTradeWire3.legPtrAt_inSpan_pfl pf hi h)))⟩
 
-/-- **Phase 3 (`liq_mode0_phase_preserves`)**: the mode-0 ADL/OI branch (`WINDDOWN` single-leg close or the active
-    proportional OI reduction with `deriveAdlU64`, `ADL_MIN` dust snap and the six market stores), followed by
-    `debitLegRaw` and `freeLegIfEmpty`, preserves `MktGlobalInv`, the market authority keys,
-    `DexBucketsConserved` and the victim's `PflMmExact`, writing only inside the `Dex`/`Market`/portfolio footprint. -/
 theorem liq_mode0_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
     (hi : slotIdx.toNat < 8) (side : UInt8) (rawClose curSlot : UInt64) {s s' : SvmState}
     (hSp : StackRoom s 128)
     (h : mode0Phase m p slotIdx side rawClose curSlot s = .ok () s') :
     LiqKeeps d m p s s' := by
-  intro hInv
-  have c := @Ctx.init s d m p (legPtrAt p slotIdx)
-  unfold mode0Phase at h
-  replace h := bind_loadU8_ok h
-  rw [← ite_bind_solana, ← ite_bind_solana] at h
-  obtain ⟨_, sB, hk, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  split at hk
-  all_goals first
-    | obtain ⟨M', cB, ⟨hM', hK, -⟩, -⟩ := closeSingleLegSide_preserves_inv pf hi (side == SIDE_LONG) rawClose
-        true s sB rfl rfl rfl rfl (hSp.mono (by omega)) hInv.1 hInv.2.1 hk
-      have st : StackStep s sB 16 := by
-        split at hk <;> exact closeSingleLegSide_stack _ _ _ _ _ _ (hSp.mono (by omega)) hk
-    | obtain ⟨M', cB, hM', hK, st⟩ := adlActive_inv pf hi c (hSp.mono (by omega)) hInv.1 hInv.2.1 side rawClose hk
-  all_goals
-    have hInvB : LiqInv d m p sB := ⟨cB.rm ▸ hM', cB.rd ▸ hInv.2.1, pflMm_of_ctx pf hi cB rfl rfl hInv.2.2⟩
-    have k := debitFree_keeps pf hi rawClose curSlot (st.room_after (need := 40) (hSp.mono (by omega))) h hInvB
-    exact ⟨k.1, k.2.1.trans (cB.rm ▸ hK), (cB.w.weaken fun _ hx => wall_pflFoot pf hi hx).trans_same k.2.2⟩
+  rintro ⟨market, dex, sum⟩
+  obtain ⟨m, frozen, d, post, frame⟩ := mode0_conditional pf hi side rawClose curSlot hSp h market dex
+  exact ⟨⟨m, d, post sum⟩, frozen, frame⟩
 
 /-! ### Phase 2: fee / CPI block -/
 
@@ -263,7 +258,7 @@ theorem liqFeeBlock_readback {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64
         (PortfolioHeader.read s p).totalLockedMm.toNat ∧
       L'.lockedMm.toNat + (liqFee - feeFreeOf liqFee freeCap).toNat = legLock.toNat ∧
       liqFee.toNat ≤ (Dex.read s d).totalCapital.toNat ∧ liqFee.toNat ≤ (Dex.read s d).vaultBalance.toNat ∧
-      sD.stackSp = s.stackSp ∧
+      TypedLiqMeta.MPq s sD ∧ sD.stackSp = s.stackSp ∧
       LeanSVM.CPI.tokenTransferCheckedSigned t1 t2 t3 t4 t2 liqFee (Dex.read s d).decimals TAG_DEX_VAULT t5
         (Dex.read s d).vaultBump sD = .ok () sF) := by
   have f := pf.leg hi
@@ -274,27 +269,33 @@ theorem liqFeeBlock_readback {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64
   unfold feeFreeOf
   have hff : (if liqFee < freeCap then liqFee else freeCap).toNat = min liqFee.toNat freeCap.toNat := by
     split <;> u64_arith
+  have md : TypedLiqMeta.MPq s s := ⟨rfl, rfl⟩
   by_cases hf : (if liqFee < freeCap then liqFee else freeCap) > 0 <;>
     by_cases hl : liqFee - (if liqFee < freeCap then liqFee else freeCap) > 0 <;>
     simp only [hp, hf, hl, ↓reduceIte] at h
   iterate 2
     setH PortfolioHeader.read_after_set_capital
+    have md := md.trans (TypedLiqMeta.MPq.of_pres (SvmMetaPres.st64 _ _ _) hk)
     have := storeU64_sp hk
     rotate_left
   iterate 2
     setL Leg.read_after_set_lockedMm
+    have md := md.trans (TypedLiqMeta.MPq.of_pres (SvmMetaPres.st64 _ _ _) hk)
     have := storeU64_sp hk
     sbH PortfolioHeader.read_after_sub_totalLockedMm
+    have md := md.trans (TypedLiqMeta.MPq.of_pres (SvmMetaPres.sub64 _ _ _ _) hk)
     have := subU64At_sp hk
     rotate_left 2
   all_goals
     sbD Dex.read_after_sub_totalCapital
+    have md := md.trans (TypedLiqMeta.MPq.of_pres (SvmMetaPres.sub64 _ _ _ _) hk)
     have := subU64At_sp hk
     sbD Dex.read_after_sub_vaultBalance
+    have md := md.trans (TypedLiqMeta.MPq.of_pres (SvmMetaPres.sub64 _ _ _ _) hk)
     have := subU64At_sp hk
     getD Dex.get_decimals_ok_iff
     getD Dex.get_vaultBump_ok_iff
-    refine ⟨_, _, _, c, rfl, rfl, rfl, ?_, ?_, ?_, ‹_›, ‹_›, ?_, h⟩
+    refine ⟨_, _, _, c, rfl, rfl, rfl, ?_, ?_, ?_, ‹_›, ‹_›, md, ?_, h⟩
     all_goals
       try dsimp only
       u64_arith
@@ -316,47 +317,8 @@ theorem liqFeeBlock_spec {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (h
       LeanSVM.CPI.tokenTransferCheckedSigned t1 t2 t3 t4 t2 liqFee (Dex.read s d).decimals TAG_DEX_VAULT t5
         (Dex.read s d).vaultBump sD = .ok () sF) := by
   exact (liqFeeBlock_readback pf hi freeCap legLock liqFee t1 t2 t3 t4 t5 hH hL hLe h).imp_right
-    fun ⟨hpos, sD, H', L', c, _, _, _, r⟩ => ⟨hpos, sD, H', L', c, r⟩
-
-/-- **Phase 2 (`liq_fee_phase_preserves`), state level.**  Either the fee is `0` and nothing happens, or the
-    debit half of the fee block moves the state to `sD` such that
-    * `DexBucketsConserved` holds again (`C` and `V` both drop by exactly `liqFee`),
-    * `PflMmExactRead` holds again (`totalLockedMm` and the victim leg's `lockedMm` both drop by `feeLock`),
-    * `MktGlobalInv` and the market authority keys are untouched,
-    * only the `Dex`/`Market`/portfolio footprint (plus stack) changed and the stack pointer is unchanged,
-    and the remaining action is exactly the vault-PDA-signed `tokenTransferCheckedSigned` of `liqFee` from `sD`. -/
-theorem liq_fee_phase_preserves {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
-    (freeCap legLock liqFee : UInt64) (t1 t2 t3 t4 t5 : Ptr) {s sF : SvmState}
-    (hInv : LiqInv d m p s)
-    (hH : (PortfolioHeader.read s p).capital = freeCap) (hL : (Leg.read s (legPtrAt p slotIdx)).lockedMm = legLock)
-    (hLe : liqFee.toNat ≤ freeCap.toNat + legLock.toNat)
-    (h : liqFeeBlock d p (legPtrAt p slotIdx) freeCap legLock liqFee t1 t2 t3 t4 t5 s = .ok () sF) :
-    (liqFee = 0 ∧ sF = s) ∨
-    (0 < liqFee.toNat ∧ ∃ sD : SvmState,
-      LiqInv d m p sD ∧ mktFrozenFields (Market.read sD m) = mktFrozenFields (Market.read s m) ∧
-      MemStackOr s sD (PflFoot d m p) ∧ sD.stackSp = s.stackSp ∧
-      (Dex.read sD d).totalCapital.toNat + liqFee.toNat = (Dex.read s d).totalCapital.toNat ∧
-      (Dex.read sD d).vaultBalance.toNat + liqFee.toNat = (Dex.read s d).vaultBalance.toNat ∧
-      (PortfolioHeader.read sD p).totalLockedMm.toNat + (liqFee - feeFreeOf liqFee freeCap).toNat =
-        (PortfolioHeader.read s p).totalLockedMm.toNat ∧
-      (Leg.read sD (legPtrAt p slotIdx)).lockedMm.toNat + (liqFee - feeFreeOf liqFee freeCap).toNat =
-        legLock.toNat ∧
-      LeanSVM.CPI.tokenTransferCheckedSigned t1 t2 t3 t4 t2 liqFee (Dex.read s d).decimals TAG_DEX_VAULT t5
-        (Dex.read s d).vaultBump sD = .ok () sF) := by
-  refine (liqFeeBlock_spec pf hi freeCap legLock liqFee t1 t2 t3 t4 t5 hH hL hLe h).imp_right
-    fun ⟨hpos, sD, H', L', c, hcap, htl, hlk, hC, hV, hsp, hT⟩ => ?_
-  obtain ⟨hI, hD, hP⟩ := hInv
-  have hs := legSum_upd Leg.lockedMm pf hi c
-  have := congrArg UInt64.toNat hL
-  rw [c.rl] at hs
-  refine ⟨hpos, sD, ⟨c.rm ▸ hI, ?_, ?_⟩, by rw [c.rm], c.w.weaken (fun _ hx => wall_pflFoot pf hi hx), hsp, ?_, ?_,
-    c.rh ▸ htl, c.rl ▸ hlk, hT⟩
-  all_goals
-    unfold DexBucketsConserved PflMmExactRead legSumRead sumLockedMm at *
-    simp only [c.rd, c.rh, feeDex]
-    u64_arith
-
-/-! ### Phase 1: structural peel of `handleLiquidate` -/
+    fun ⟨positive, state, header, leg, ctx, _, _, _, cap, total, lock, C, V, _, stack, run⟩ =>
+      ⟨positive, state, header, leg, ctx, cap, total, lock, C, V, stack, run⟩
 
 open Percolator.Core.TradeAndLiqOps Percolator.Core.Kernels
 open Percolator.Verify.TypedLiqMeta (MPq mp_sEff mp_eqc mp_lcc mp_cmaf)
@@ -468,11 +430,23 @@ def debitFreeK (mData fData : Ptr) (slotIdx rawClose curSlot : UInt64) : SolanaM
   debitLegRaw mData fData slotIdx rawClose curSlot
   freeLegIfEmpty fData slotIdx
 
-/-- The mode dispatch of `handleLiquidate` (mode 1 takeover inline; mode 0 = status dispatch / ADL), each arm
-    followed by the debit/free join point (literal structure of the compiled handler). -/
+/-- Takeover operations after reading open interest on the victim side. -/
+def mode1Rest (dex mkt pfl lq : AccountView) (side : UInt8) (rawClose curSlot mid freshCtx slotIdx : UInt64)
+    (oiSide : UInt64) : SolanaM Unit := do
+  SolanaM.require (oiSide > 0) PErr.adlHaircutActive
+  let liqSlot ← findOrAllocLegSlot (AccountView.dataPtr lq) (AccountView.keyPtr mkt) mid
+  let liqLp := legPtrAt (AccountView.dataPtr lq) liqSlot
+  let liqSide ← Leg.get_side liqLp
+  SolanaM.require (liqSide == SIDE_FLAT || liqSide == side) PErr.invalidSide
+  let _ ← settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr lq)
+    liqSlot curSlot false
+  creditLegRaw (AccountView.dataPtr mkt) (AccountView.dataPtr lq) liqSlot side rawClose curSlot
+  requirePortfolioIm (AccountView.dataPtr lq) freshCtx curSlot
+  debitFreeK (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) slotIdx rawClose curSlot
+
+/-- Dispatch to takeover or ADL and finish the victim-leg debit. -/
 def liqTail (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (mode side : UInt8)
     (rawClose curSlot mid freshCtx slotIdx : UInt64) : SolanaM Unit := do
-  let dData := AccountView.dataPtr dex
   let mData := AccountView.dataPtr mkt
   let fData := AccountView.dataPtr pfl
   if mode == 1 then
@@ -490,15 +464,7 @@ def liqTail (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UI
     PortfolioHeader.require_dex lData (AccountView.keyPtr dex) PErr.dexMismatch
     PortfolioHeader.require_owner lData (AccountView.keyPtr liqOwner) PErr.ownerMismatch
     let oiSide ← if side == SIDE_LONG then Market.get_oiLong mData else Market.get_oiShort mData
-    SolanaM.require (oiSide > 0) PErr.adlHaircutActive
-    let liqSlot ← findOrAllocLegSlot lData (AccountView.keyPtr mkt) mid
-    let liqLp := legPtrAt lData liqSlot
-    let liqSide ← Leg.get_side liqLp
-    SolanaM.require (liqSide == SIDE_FLAT || liqSide == side) PErr.invalidSide
-    let _ ← settleAndRefreshLeg dData mData lData liqSlot curSlot false
-    creditLegRaw mData lData liqSlot side rawClose curSlot
-    requirePortfolioIm lData freshCtx curSlot
-    debitFreeK mData fData slotIdx rawClose curSlot
+    mode1Rest dex mkt pfl liqPfl side rawClose curSlot mid freshCtx slotIdx oiSide
   else
     if (← Market.get_status mData) == STATUS_WINDDOWN then
       if side == SIDE_LONG then
@@ -524,135 +490,5 @@ def Run {α : Type} (m : SolanaM α) (v : α) : Prop := ∃ s s' : SvmState, m s
 def liqRawClose (shortfall freeCap legLock reqQty rawB : UInt64) : UInt64 :=
   if (decide (shortfall > 0) || freeCap == 0 && legLock == 0 || reqQty == 0 || decide (reqQty ≥ rawB)) = true
   then rawB else reqQty
-
-/-- **Phase 1 (`liq_peel_phases`)**: structural peel of `handleLiquidate` into
-    unpack → settle (`sIn ⟶ sSettle`) → freshness loop (`sFresh0 ⟶ sFresh`) → pre-fee reads (`sFresh ⟶ sFeeIn`)
-    → fee block (`sFeeIn ⟶ sFee`) → mode dispatch `liqTail` (`sFee ⟶ sPost`).  The post-fresh half is stated
-    under the premise `StackRoom sFresh 64` (nothing yet bounds the stack drop of settle / the freshness loop). -/
-theorem liq_peel_phases {input : Ptr} {s sPost : SvmState}
-    (h : handleLiquidate input s = .ok () sPost) :
-    ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice)
-      (pid : Ptr) (parsed : SvmState) (mode side : UInt8)
-      (n reqQty rawB slotIdx curSlot mid shortfall freshCtx : UInt64)
-      (sIn sSettle sFresh0 sFresh : SvmState),
-      LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed ∧
-      mode ≤ 1 ∧ Run (Input.numAccounts input) n ∧ Run (loadOptU8 slice.ptr slice.len 1) mode ∧
-      Run (loadOptU64 slice.ptr slice.len 2) reqQty ∧ Run Percolator.Core.Kernels.getClockSlot curSlot ∧
-      Run (Market.get_marketId (AccountView.dataPtr mkt)) mid ∧
-      Run (findLegLoop (AccountView.dataPtr victim) mid 0) slotIdx ∧ slotIdx < MAX_LEGS ∧
-      Run (Leg.get_side (legPtrAt (AccountView.dataPtr victim) slotIdx)) side ∧ side ≠ SIDE_FLAT ∧
-      Run (Leg.get_rawBasis (legPtrAt (AccountView.dataPtr victim) slotIdx)) rawB ∧ 0 < rawB.toNat ∧
-      settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
-        slotIdx curSlot (mode == 0) sIn = .ok shortfall sSettle ∧
-      Run (stackAlloc 40) freshCtx ∧
-      checkAllLegsFreshLoop (AccountView.dataPtr victim) freshCtx curSlot 0 false sFresh0 = .ok () sFresh ∧
-      (StackRoom sFresh 64 →
-        ∃ (liqFee : UInt64) (sFeeIn sFee : SvmState), StepOK sFresh sFeeIn 56 ∧
-          liqFee.toNat ≤ (PortfolioHeader.read sSettle (AccountView.dataPtr victim)).capital.toNat +
-            (Leg.read sSettle (legPtrAt (AccountView.dataPtr victim) slotIdx)).lockedMm.toNat ∧
-          (mode = 1 ∨ 0 < shortfall.toNat) ∧
-          liqFeeBlock (AccountView.dataPtr dex) (AccountView.dataPtr victim)
-            (legPtrAt (AccountView.dataPtr victim) slotIdx)
-            (PortfolioHeader.read sSettle (AccountView.dataPtr victim)).capital
-            (Leg.read sSettle (legPtrAt (AccountView.dataPtr victim) slotIdx)).lockedMm liqFee
-            tokProg vault mint liqTok (AccountView.keyPtr dex) sFeeIn = .ok () sFee ∧
-          liqTail dex mkt victim tokProg pid n shortfall mode side
-            (liqRawClose shortfall (PortfolioHeader.read sSettle (AccountView.dataPtr victim)).capital
-              (Leg.read sSettle (legPtrAt (AccountView.dataPtr victim) slotIdx)).lockedMm reqQty rawB)
-            curSlot mid freshCtx slotIdx sFee = .ok () sPost) := by
-  unfold handleLiquidate at h
-  obtain ⟨⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩, parsed, hParse, h⟩ := (bind_ok_iff ..).mp h
-  dsimp only at h
-  obtain ⟨n, sn, hn, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨mode, sm, hmode, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨hMode, h⟩ := bind_require_ok h
-  obtain ⟨reqQty, sq, hq, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  iterate 7 obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨curSlot, afterClock, hClock, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- oracle freshness
-  obtain ⟨mid, sMid, hMid, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨i, located, hLocate, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- find victim's leg
-  obtain ⟨hIndex, h⟩ := bind_require_ok h
-  obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- leg market key
-  obtain ⟨side, sSide, hSide, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨rawB, sRaw, hRaw, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  obtain ⟨hOpen, h⟩ := bind_require_ok h
-  iterate 2 obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- victim side open interest
-  obtain ⟨shortfall, settled, hSettle, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- settle victim
-  unfold PortfolioHeader.get_capital Leg.get_lockedMm Leg.get_cachedMm Leg.get_posPnl at h
-  svm_peel_ext_all h
-  iterate 2 obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h -- market pointer array allocation and initialization
-  rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩ <;>
-    (first
-     | obtain ⟨hCount, h⟩ := bind_require_ok h
-       obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-       obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-     | skip) <;>
-    (rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩ <;> try obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h)
-  all_goals
-    obtain ⟨⟨trailStart, trailCount⟩, trailState, hTrail, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-    dsimp only at h
-    obtain ⟨context, stContext, hContext, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-    iterate 5 obtain ⟨_, _, _, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-    obtain ⟨fresh, beforeFee, hFresh, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
-    simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, decide_eq_true_eq] at hOpen
-    refine ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, of_decide_eq_true hMode,
-      ⟨_, _, hn⟩, ⟨_, _, hmode⟩, ⟨_, _, hq⟩, ⟨_, _, hClock⟩, ⟨_, _, hMid⟩, ⟨_, _, hLocate⟩,
-      of_decide_eq_true hIndex, ⟨_, _, hSide⟩, hOpen.1, ⟨_, _, hRaw⟩,
-      UInt64.lt_iff_toNat_lt.mp hOpen.2, hSettle, ⟨_, _, hContext⟩, hFresh, fun hRoom => ?_⟩
-    exact (liqPostFresh_split _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hRoom h).imp
-      fun _ ⟨sFeeIn, sFee, hst, _, hrest⟩ => ⟨sFeeIn, sFee, hst, hrest⟩
-
-/-! ### Phase 2, chain level: the vault-PDA-signed SPL fee transfer -/
-
-open Percolator.Verify.TypedChainComposition (TypedWorld)
-open Percolator.Verify.TypedCommitAndSplBridge
-
-/-- **Phase 2 (`liq_fee_phase_spl`)**: composition of the state-level fee debit (`V' + liqFee = V`) with
-    `VaultXfer.spl_signed_transfer_debit_or_credit`.  `X` is the bundled SPL transfer of the fee call
-    (`sD ⟶ sF`); it is tied to the peeled call by `X.amount = liqFee` and `X.keySeedPtr = dex key pointer`
-    (the call equation itself is the field `X.hOk`).  The result speaks about `commitTx … sF`, the state right
-    after the fee block (lifting past the mode tail is the follow-up pass).
-    * `txDexKey = w.dexKey`: the vault is debited by exactly `liqFee` (mint/owner/delegate preserved, initialised),
-      `S' = S - liqFee`, `V' = V - liqFee`, hence `S + V' ≤ S' + V`;
-    * `txDexKey ≠ w.dexKey`: `w.vaultKey` is never debited (credited or untouched), `w.dexKey` is untouched
-      (`V' = V`), hence `S ≤ S'` and `S + V' ≤ S' + V`. -/
-theorem liq_fee_phase_spl (w : TypedWorld) {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
-    {ix : ByteArray} {hCpi : VerifyCpiHandler} {sD sF : SvmState}
-    (X : VaultXfer w c metas signers ix hCpi sD sF) (hInv : w.Inv c)
-    (hMid : ∀ (k : Pubkey) (a : ChainAcct), (k = w.vaultKey ∨ k = w.dexKey) → c.accts k = some a →
-      MidAgrees c metas signers ix w.progId sD k a)
-    (liqFee : UInt64) (hAmt : X.amount = liqFee) (txDexKey : Pubkey)
-    (hSeedKey : readPubkey sD X.keySeedPtr = txDexKey) (Vpre Vpost : Nat)
-    (hV : Vpost + liqFee.toNat = Vpre)
-    (hAuthA : txDexKey = w.dexKey → (metas[X.S.iAuth]'X.S.hiAuth).key = w.vaultKey) :
-    (txDexKey = w.dexKey →
-      ∃ vA vA' : ChainAcct, c.accts w.vaultKey = some vA ∧
-        (commitTx c metas signers sF).accts w.vaultKey = some vA' ∧
-        vA'.isInitSplTokenV1 ∧ vA'.splMint = vA.splMint ∧ vA'.splOwner = vA.splOwner ∧
-        vA'.splDelegateOpt = 0 ∧ liqFee.toNat ≤ vA.splAmount.toNat ∧
-        vA'.splAmount.toNat + liqFee.toNat = vA.splAmount.toNat ∧
-        w.splBal (commitTx c metas signers sF) + liqFee.toNat = w.splBal c ∧
-        w.splBal c + Vpost ≤ w.splBal (commitTx c metas signers sF) + Vpre) ∧
-    (txDexKey ≠ w.dexKey →
-      (metas[X.S.iAuth]'X.S.hiAuth).key ≠ w.vaultKey ∧
-      (∃ vA vA' : ChainAcct, c.accts w.vaultKey = some vA ∧
-        (commitTx c metas signers sF).accts w.vaultKey = some vA' ∧
-        vA'.isInitSplTokenV1 ∧ vA'.splMint = vA.splMint ∧ vA'.splOwner = vA.splOwner ∧
-        vA'.splDelegateOpt = 0 ∧ vA.splAmount.toNat ≤ vA'.splAmount.toNat) ∧
-      w.splBal c ≤ w.splBal (commitTx c metas signers sF) ∧
-      (commitTx c metas signers sF).accts w.dexKey = c.accts w.dexKey ∧
-      w.vaultBal (commitTx c metas signers sF) = w.vaultBal c ∧
-      w.splBal c + w.vaultBal (commitTx c metas signers sF) ≤
-        w.splBal (commitTx c metas signers sF) + w.vaultBal c) := by
-  obtain ⟨hDeb, hCred⟩ := X.spl_signed_transfer_debit_or_credit hInv hMid
-  refine ⟨fun hEq => ?_, fun hNe => ?_⟩
-  · obtain ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7, h8, h9, -, -⟩ := hDeb (hAuthA hEq)
-    rw [hAmt] at h7 h8 h9
-    exact ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7, by omega, h9, by omega⟩
-  · obtain ⟨hA, -, vA, vA', h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := hCred (fun hEq => hNe (hSeedKey ▸ hEq))
-    have hVe : w.vaultBal (commitTx c metas signers sF) = w.vaultBal c := by
-      simp only [TypedWorld.vaultBal, Chain.acctOrEmpty, h9]
-    exact ⟨hA, ⟨vA, vA', h1, h2, h3, h4, h5, h6, h7⟩, h8, h9, hVe, by omega⟩
 
 end Percolator.Verify.TypedLiqPhases

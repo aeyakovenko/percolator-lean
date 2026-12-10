@@ -1,11 +1,4 @@
-/-
-  Percolator.Verify.TypedLiqMeta
-
-  Runtime-metadata preservation (`cpiHandler`, `callerProgramId`, clock, rent: lean-svm's `SvmMetaPres`) of the
-  compiled kernels that run in `handleLiquidate` *before* the vault-signed fee CPI, and of the fee CPI itself
-  (`CPI.tokenTransferCheckedSigned`, delta-expanding its private outlined executor).  This is what discharges the
-  `hHand : sD.cpiHandler = hCpi` / `hCaller` premises of the fee-transfer bridge.
--/
+/- Runtime metadata preserved before the liquidation fee CPI. -/
 import Percolator.Verify.TypedTradeWire1
 import LeanSVM.Verify.MonadPres
 
@@ -19,62 +12,49 @@ theorem mp_addErr (b o d e : UInt64) : SvmMetaPres (addU64AtErr b o d e) := by
   obtain ⟨-, -, -, rfl⟩ := (addU64AtErr_ok_iff _ _ _ _ _ _ _).mp h
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+private theorem mp_trail (cur key count : Ptr) : SvmMetaPres (findMktInTrailLoop cur key count) :=
+  SvmMetaPres.of_pureM (fun _ _ _ h => (TypedTradeAndLiqSpecs.findMktInTrailLoop_readback h).1)
+
 set_option hygiene false in
-macro "mps" : tactic => `(tactic| with_reducible first
+local macro "meta_rule" : tactic => `(tactic| with_reducible first
+  | exact SvmMetaPres.of_pureM SvmPeel.PureOp.pureM
   | apply SvmMetaPres.bind | apply SvmMetaPres.ite | apply SvmMetaPres.cond | apply SvmMetaPres.dite
-  | exact SvmMetaPres.pure _ | exact SvmMetaPres.ld64 _ _ | exact SvmMetaPres.ld8 _ _
-  | exact SvmMetaPres.ld32 _ _ | exact SvmMetaPres.ld16 _ _ | exact SvmMetaPres.st64 _ _ _
-  | exact SvmMetaPres.st8 _ _ _ | exact SvmMetaPres.st32 _ _ _ | exact SvmMetaPres.rawLoadU64 _
-  | exact SvmMetaPres.rawLoadU8 _ | exact SvmMetaPres.dlen _ | exact SvmMetaPres.req _ _ | exact SvmMetaPres.ca _ _
-  | exact SvmMetaPres.cs _ _ _ | exact SvmMetaPres.add64 _ _ _ | exact SvmMetaPres.sub64 _ _ _ _
-  | exact mp_addErr _ _ _ _ | exact SvmMetaPres.md _ _ _ | exact SvmMetaPres.mdc _ _ _ | exact SvmMetaPres.fail _
-  | exact SvmMetaPres.stackAlloc _ | exact mp_eqc _ _ _ | exact mp_cmaf _ _ _ _ _ _ | exact mp_sEff _ _ _
-  | exact SvmMetaPres.of_pureM (PureM.nextCursor _) | exact mp_clock | exact sysInvokeSignedC_preservesMeta _ _ _ _ _
-  | exact hrec | exact mp_lcc _ _ _ | exact mp_findArr _ _ _ _ | exact mp_findTrail _ _ _
-  | exact SvmMetaPres.sysGetClock _ | intro _)
+  | exact SvmMetaPres.st64 _ _ _ | exact SvmMetaPres.st8 _ _ _ | exact SvmMetaPres.st32 _ _ _
+  | exact mp_addErr _ _ _ _ | exact SvmMetaPres.add64 _ _ _ | exact SvmMetaPres.sub64 _ _ _ _
+  | exact SvmMetaPres.md _ _ _ | exact SvmMetaPres.mdc _ _ _ | exact SvmMetaPres.stackAlloc _
+  | exact mp_eqc _ _ _ | exact mp_cmaf _ _ _ _ _ _ | exact mp_sEff _ _ _ | exact mp_lcc _ _ _
+  | exact SvmMetaPres.of_pureM (TypedTradeWire3.findMktInArrLoop_pure ..)
+  | exact mp_trail _ _ _
+  | exact SvmMetaPres.sysGetClock _ | exact hrec | intro _)
 
-macro "mpk" : tactic => `(tactic| (
+theorem mp_eqc (a b c : UInt64) : SvmMetaPres (effQtyCeil a b c) := by
+  unfold effQtyCeil
   ikunf
-  repeat' mps))
-
-/-- `unfold` the given kernels, then close the `SvmMetaPres` goal with `mpk`. -/
-local macro "mpu " xs:ident+ : tactic => `(tactic| (
-  unfold $xs*
-  mpk))
-
-theorem mp_eqc (a b c : UInt64) : SvmMetaPres (effQtyCeil a b c) := by mpu effQtyCeil
-theorem mp_sEff (m : UInt64) (s : UInt8) (r : UInt64) : SvmMetaPres (sideEffQty m s r) := by mpu sideEffQty
+  repeat' meta_rule
+theorem mp_sEff (m : UInt64) (s : UInt8) (r : UInt64) : SvmMetaPres (sideEffQty m s r) := by
+  unfold sideEffQty
+  ikunf
+  repeat' meta_rule
 theorem mp_cmaf (a b c d e f : UInt64) : SvmMetaPres (computeMarginWithAdlFloor a b c d e f) := by
-  mpu computeMarginWithAdlFloor computeMarginReq
+  unfold computeMarginWithAdlFloor computeMarginReq
+  ikunf
+  repeat' meta_rule
 
-theorem mp_clock : SvmMetaPres Core.Kernels.getClockSlot := by mpu Core.Kernels.getClockSlot
+theorem mp_clock : SvmMetaPres Core.Kernels.getClockSlot := by
+  unfold Core.Kernels.getClockSlot
+  ikunf
+  repeat' meta_rule
 
 theorem mp_settle (d m p i c : UInt64) (ab : Bool) : SvmMetaPres (settleAndRefreshLeg d m p i c ab) := by
-  mpu settleAndRefreshLeg mulDiv64Sat creditSatGain mulDiv64CeilSat settleFirewallLoss writeOffShortfall
+  unfold settleAndRefreshLeg mulDiv64Sat creditSatGain mulDiv64CeilSat settleFirewallLoss writeOffShortfall
     creditMarketFromLoser realizeWinnerPnl realizeFrontedPnl syncLegMargins activeEffQty
+  ikunf
+  repeat' meta_rule
 
-theorem mp_lcc (a b c : UInt64) : SvmMetaPres (legCloseCap a b c) := by mpu legCloseCap
-
-private theorem mp_findArr (mktArr lpKey count i : UInt64) :
-    SvmMetaPres (findMktInArrLoop mktArr lpKey i count) := by
-  induction i using findMktInArrLoop.induct count with
-  | case1 i _ hrec =>
-    rw [findMktInArrLoop]
-    unfold pubkeyEq
-    repeat' mps
-  | case2 i h =>
-    rw [findMktInArrLoop, dite_eq_right h]
-    mps
-
-private theorem mp_findTrail (lpKey cur rem : UInt64) : SvmMetaPres (findMktInTrailLoop cur lpKey rem) := by
-  induction cur, rem using findMktInTrailLoop.induct with
-  | case1 cur rem _ hrec =>
-    rw [findMktInTrailLoop]
-    unfold pubkeyEq
-    repeat' mps
-  | case2 cur rem h =>
-    rw [findMktInTrailLoop, dite_eq_right h]
-    mps
+theorem mp_lcc (a b c : UInt64) : SvmMetaPres (legCloseCap a b c) := by
+  unfold legCloseCap
+  ikunf
+  repeat' meta_rule
 
 theorem mp_cafl (p c cs : UInt64) (rl : Bool) :
     ∀ (n : Nat) (idx : UInt64), (MAX_LEGS - idx).toNat = n → SvmMetaPres (checkAllLegsFreshLoop p c cs idx rl) := by
@@ -82,24 +62,13 @@ theorem mp_cafl (p c cs : UInt64) (rl : Bool) :
   induction idx using checkAllLegsFreshLoop.induct p with
   | case1 idx h =>
     rw [checkAllLegsFreshLoop, dite_eq_left h]
-    mps
+    exact SvmMetaPres.pure _
   | case2 idx _ hrec =>
     rw [checkAllLegsFreshLoop]
     unfold verifyLegMktFresh FreshCtx.get_progId FreshCtx.get_mktArr FreshCtx.get_nArr FreshCtx.get_trailStart
       FreshCtx.get_trailCnt verifyLegFreshAgainstMkt requireKeyEq pubkeyEq mulDiv64CeilSat
-    mpk
-
-open Lean Meta Elab Tactic in
-/-- Delta-expand the private constants of the goal (lean-svm's outlined CPI executor). -/
-local elab "unfold_private" : tactic => liftMetaTactic1 fun g => do
-  return some (← g.replaceTargetDefEq (← deltaExpand (← g.getType) isPrivateName))
-
-theorem mp_cpi (tokProg source mint dest auth : AccountView) (amount : UInt64) (dec : UInt8)
-    (tag : UInt32) (seed : Ptr) (bump : UInt8) :
-    SvmMetaPres (CPI.tokenTransferCheckedSigned tokProg source mint dest auth amount dec tag seed bump) := by
-  unfold CPI.tokenTransferCheckedSigned
-  unfold_private
-  mpu CPI.writeMeta CPI.writeAccountInfo CPI.writeInstruction
+    ikunf
+    repeat' meta_rule
 
 /-- Preservation of the runtime fields that matter for CPIs (`cpiHandler`, `callerProgramId`) between two states. -/
 def MPq (s s' : SvmState) : Prop := s'.cpiHandler = s.cpiHandler ∧ s'.callerProgramId = s.callerProgramId
