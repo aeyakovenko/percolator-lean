@@ -13,19 +13,18 @@ namespace Percolator.Verify.TypedCompanionFixes
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep
 open Percolator.OracleAdapter
-
+private theorem boundedDiscount (half matched side : Nat) (le : matched ≤ side) : half * matched / side ≤ half := by
+  rw [Nat.mul_comm half matched]
+  apply SharePoolMath.redeemAssets_le_assets .unoffset matched side half le
+  simp [SharePoolMath.PoolConfig.unoffset]
 theorem matcher_notional_weighted_discount_bound (B S h : Nat) (isBuy : Bool) :
     let sideTotal := if isBuy then B else S
     let discount := Matcher.notionalDiscountNat h (min B S) sideTotal
     discount ≤ h / 2 ∧ (B = S → 0 < B → discount = h / 2) ∧ discount * sideTotal ≤ (h / 2) * min B S := by
   dsimp only [Matcher.notionalDiscountNat]
   cases isBuy <;> simp only [Bool.false_eq_true, ↓reduceIte]
-  all_goals refine ⟨Nat.div_le_of_le_mul ?_, fun e hp => ?_, Nat.div_mul_le_self ..⟩
-  all_goals first
-    | subst e
-      rw [Nat.min_self, Nat.mul_div_cancel _ hp]
-    | rw [Nat.mul_comm _ (h / 2)]
-      exact Nat.mul_le_mul_left _ (by first | exact Nat.min_le_left .. | exact Nat.min_le_right ..)
+  all_goals refine ⟨boundedDiscount _ _ _ (by omega), fun eq pos => ?_, Nat.div_mul_le_self ..⟩
+  all_goals simp only [← eq, Nat.min_self, Nat.mul_div_cancel _ pos]
 
 theorem matcher_one_atom_opposite (h : Nat) (hBps : h ≤ 10_000) :
     Matcher.notionalDiscountNat h (min 1_000_000 1) 1_000_000 = 0 := by
@@ -94,9 +93,7 @@ theorem matcher_searchDiscount_exact (side matched : Matcher.Notional) (halfSp :
   have hNumerator : notionalValue (matched.scale half) = half.toNat * notionalValue matched := by
     rw [notional_scale, Nat.mul_comm]
     exact Nat.lt_of_le_of_lt (Nat.mul_le_mul matchedBound hHalfBound) wideBound
-  have hQ : q ≤ half.toNat := by
-    exact Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul_left half.toNat matchedBound)
-      (Nat.le_of_eq (Nat.mul_comm ..)))
+  have hQ : q ≤ half.toNat := boundedDiscount _ _ _ matchedBound
   have hAccept (candidate : UInt64) (bounded : candidate.toNat ≤ half.toNat) :
       (side.scale candidate).le (matched.scale half) = true ↔ candidate.toNat ≤ q := by
     rw [notional_compare, notional_scale side candidate, hNumerator]
@@ -176,13 +173,11 @@ theorem percolatorVault_fresh_receipt_requires_signer
 theorem rewardModule_virtBids_rejects_overcap (p r v : UInt64) (s s' : SvmState)
     (h : RewardModule.computeVirtBidsU64 p r s = .ok v s') : v ≤ RewardModule.MAX_VIRT_BIDS := by
   unfold RewardModule.computeVirtBidsU64 at h
-  split at h <;> dsimp only at h
+  split at h <;> svm_peel_fast h
   all_goals
-    svm_peel_all h
     obtain ⟨_, _, _, h⟩ := SymExec.step_bind h
-    svm_peel_all h
-    cases h
-    assumption
+    svm_peel_branches h
+    exact hret ▸ hreq
 
 theorem rewardModule_maxEpochPot_at_maxRate (s : SvmState) (hsp : 8 ≤ s.stackSp.toNat) :
     ∃ s1, RewardModule.maxEpochPotU64 1_000_000_000_000 s = .ok 4_611_686_018_427 s1 ∧
@@ -208,11 +203,7 @@ theorem rewardModule_startEpoch_excess_rollover_conserved (s : SvmState)
   obtain ⟨s1, h1, hsp1⟩ := rewardModule_maxEpochPot_at_maxRate s (by omega)
   refine ⟨⟨s1, h1⟩, by decide, by decide, s1, h1, ?_⟩
   have room : 8 ≤ s1.stackSp.toNat := by
-    rcases hsp1 with eq | eq <;> rw [eq]
-    · omega
-    · rw [UInt64.toNat_sub_of_le _ _ (show 8 ≤ s.stackSp from (show 8 ≤ s.stackSp.toNat by omega))]
-      change 8 ≤ s.stackSp.toNat - 8
-      omega
+    rcases hsp1 with eq | eq <;> rw [eq] <;> svm_u64_arith
   obtain ⟨v, t, run, value, _, _⟩ := LeanSVM.Math.mulDiv64Ceil_succeeds epochPot
     1_000_000_000_000 POS_SCALE s1 (by decide) (by decide) room
   obtain rfl : v = 4_611_686_018_427_000_000 := UInt64.toNat_inj.mp (value.trans (by decide))
@@ -232,10 +223,8 @@ theorem limitMatcher_crankTrailing_requires_active (input : Ptr) (s s' : SvmStat
       parseStrict2 input PErr.aliasedAccounts s = .ok (ctx, mkt, ix, progId) s1 ∧
       s1.readU8 (dataPtr mkt + MktOff.status) = STATUS_ACTIVE := by
   unfold LimitMatcher.handleCrankTrailing at h
-  obtain ⟨⟨ctx, mkt, ix, progId⟩, hparse, h⟩ := SvmPeel.bind_pureM_ok h
-  dsimp only at h
-  svm_peel_all h
-  exact ⟨ctx, mkt, ix, progId, s, hparse, by assumption⟩
+  svm_symexec h 20
+  exact ⟨_, _, _, _, _, hparse, by assumption⟩
 
 theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt64) (s s' : SvmState)
     (h : PercolatorVault.checkAmmNoCustomFeedLoop mcData i mcCount s = .ok () s') (hi : i < mcCount) :
@@ -243,8 +232,9 @@ theorem percolatorVault_ammSlot_feedAge_bounded (mcData : Ptr) (i mcCount : UInt
     1 ≤ s.readU64 (sPtr + OracleAmmMatcher.AmmSlotOff.maxFeedAge) ∧
     s.readU64 (sPtr + OracleAmmMatcher.AmmSlotOff.maxFeedAge) ≤ 300 := by
   rw [PercolatorVault.checkAmmNoCustomFeedLoop, dite_eq_left hi] at h
-  svm_peel_all h
-  exact ⟨hg.1.2, hg.2⟩
+  svm_peel_loop h
+  simp only [Bool.and_eq_true, decide_eq_true_eq] at hreq
+  exact ⟨hreq.1.2, hreq.2⟩
 
 private theorem getClockSlotAndTs_ok {slot ts : UInt64} {s s' : SvmState}
     (h : getClockSlotAndTs s = .ok (slot, ts) s') : slot = s.slot ∧ ts = s.unixTimestamp := by
@@ -291,9 +281,7 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
   have ageSel (c : Bool) (a b : UInt64) :
       (if (c || a < b) = true then a else b) = if c = true then a else min a b := by
     cases c <;> simp [UInt64.min_def]
-    split <;> split <;> first | rfl | apply UInt64.toNat_inj.mp
-    all_goals simp only [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt] at *
-    all_goals omega
+    grind only [UInt64.le_iff_toNat_le, UInt64.lt_iff_toNat_lt, UInt64.toNat_inj]
   rw [ageSel] at hOracle
   refine ⟨_, _, _, _, _, _, sClock, sFeed, quote,
     hparse, hcursor, hcursor_1, by assumption, hClock, hOracle, ?_⟩
@@ -302,36 +290,28 @@ theorem ewmaOracle_triggerSettle_requires_active_and_fresh_pyth (input : Ptr) (s
   unfold parseOracleFeed at hOracle
   simp only [show (FEED_PYTH_V2 == FEED_CUSTOM) = false by decide, beq_self_eq_true,
     Bool.false_eq_true, ↓reduceIte] at hOracle
-  svm_peel_all hOracle
-  split at hOracle <;> svm_peel_all hOracle
-  all_goals
-    have hFresh : ¬ _ := fun hStale => do_fail_ne_ok _ _ _ _ (hg hStale)
-    simpa only [Bool.not_eq_true', Bool.not_eq_false', Bool.and_eq_true, Bool.or_eq_true,
-      beq_iff_eq, decide_eq_true_eq, Bool.not_eq_false, and_assoc] using hFresh
+  svm_peel_branches hOracle
+  all_goals simpa only [Bool.not_eq_true', Bool.not_eq_false', Bool.and_eq_true, Bool.or_eq_true,
+    beq_iff_eq, decide_eq_true_eq, Bool.not_eq_false, and_assoc] using hguard
 
-private theorem rejectMintExt_ok {tm len : UInt64} {ty : UInt16} {s s' : SvmState}
-    (h : RewardModule.rejectMintExt tm len ty s = .ok () s') :
-    s' = s ∧ LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s := by
-  unfold RewardModule.rejectMintExt at h
-  obtain ⟨off, hf, hr⟩ := SvmPeel.bind_pureM_ok h
-  obtain ⟨zero, rfl⟩ := (require_ok_iff ..).mp hr
-  exact ⟨rfl, beq_iff_eq.mp zero ▸ hf⟩
+@[local svm_step_spec] private theorem stepRejectMint {tm len : UInt64} {ty : UInt16}
+    {α : Type} {f : Unit → SolanaM α} {s t : SvmState} {v : α}
+    (run : (RewardModule.rejectMintExt tm len ty >>= f) s = .ok v t) :
+    LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s ∧ f () s = .ok v t := by
+  obtain ⟨⟨⟩, _, check, tail⟩ := SymExec.step_bind run
+  unfold RewardModule.rejectMintExt at check
+  obtain ⟨off, found, guard⟩ := SvmPeel.bind_pureM_ok check
+  obtain ⟨eq, rfl⟩ := (require_ok_iff ..).mp guard
+  exact ⟨beq_iff_eq.mp eq ▸ found, tail⟩
 
 theorem rewardModule_token2022_rejects_unsafe_extensions (tm len : UInt64) (s s' : SvmState)
     (h : RewardModule.checkToken2022MintTlv tm len s = .ok () s') : s' = s ∧ len ≠ 355 ∧
     ∀ ty ∈ [3, 4, 6, 9, 10, 12, 14, 16, 24, 25, 26, 28],
       LeanSVM.Token2022.findExtensionOffset tm len ty s = .ok 0 s := by
   unfold RewardModule.checkToken2022MintTlv at h
-  obtain ⟨hc, h⟩ := bind_require_ok h
-  iterate 11
-    obtain ⟨⟨⟩, _, check, tail⟩ := SymExec.step_bind h
-    obtain ⟨state, found⟩ := rejectMintExt_ok check
-    rw [state] at tail
-    replace h := tail
-  obtain ⟨rfl, _⟩ := rejectMintExt_ok h
-  refine ⟨rfl, by simpa using hc, ?_⟩
-  intro ty hty
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hty
-  rcases hty with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
+  svm_peel_loop h
+  refine ⟨hpost, hreq, fun ty mem => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> assumption
 
 end Percolator.Verify.TypedCompanionFixes

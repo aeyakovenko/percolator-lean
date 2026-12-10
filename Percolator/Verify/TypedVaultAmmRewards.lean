@@ -1,6 +1,6 @@
 import Percolator.PercolatorVault
 import Percolator.OracleAmmMatcher
-import LeanSVM.Verify.SymExec
+import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.LoopAuto
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 
@@ -151,29 +151,24 @@ theorem compiled_pv_applyDeposit_effects {rData vData : Ptr} {existing : Bool}
   all_goals first
     | have a1 : s₂.readU64 (rData + PvRecOff.shares) = s.readU64 (rData + PvRecOff.shares) := by svm_frame_close
       have a2 : s₂.readU64 (rData + PvRecOff.minShares) = s.readU64 (rData + PvRecOff.minShares) := by svm_frame_close
-      have a3 : s₈.readU64 (vData + PvOff.totalDeposited) = s.readU64 (vData + PvOff.totalDeposited) := by
-        svm_frame_close
       rw [a1, a2] at hs₈
       rw [a1] at hs₄ hadd
-      rw [a3] at hs₉
-    | have a3 : s₆.readU64 (vData + PvOff.totalDeposited) = s.readU64 (vData + PvOff.totalDeposited) := by
-        svm_frame_close
-      rw [a3] at hs₇
+      rw [show s₈.readU64 (vData + PvOff.totalDeposited) = s.readU64 _ by svm_frame_close] at hs₉
+    | rw [show s₆.readU64 (vData + PvOff.totalDeposited) = s.readU64 _ by svm_frame_close] at hs₇
   all_goals
-    have eSh : s'.readU64 (rData + PvRecOff.shares) = s.readU64 (rData + PvRecOff.shares) + mintSh := by
-      svm_frame_close
-    let shares := s.readU64 (rData + PvRecOff.shares)
+    let shares := s.readU64 (rData + PvRecOff.shares) + mintSh
     let floor := s.readU64 (rData + PvRecOff.minShares)
+    have eSh : s'.readU64 (rData + PvRecOff.shares) = shares := by
+      dsimp only [shares]
+      svm_frame_close
     have eMin : s'.readU64 (rData + PvRecOff.minShares) =
-        (if shares == 0 then shares + mintSh else min floor (shares + mintSh)) := by
+        (if s.readU64 (rData + PvRecOff.shares) == 0 then shares else min floor shares) := by
       dsimp only [shares, floor, UInt64.min_def]
       svm_frame_close
-    refine ⟨by rw [eSh, UInt64.toNat_add, Nat.mod_eq_of_lt hadd], by svm_frame_close, by svm_frame_close,
+    refine ⟨eSh ▸ MathAuto.toNat_add_eq hadd, by svm_frame_close, by svm_frame_close,
       by svm_frame_close, eMin, ?_, by svm_frame_close⟩
     rw [eMin, eSh]
-    split
-    · exact UInt64.le_refl _
-    · exact Std.min_le_right
+    split <;> first | exact UInt64.le_refl _ | exact Std.min_le_right
 
 def PvDepositConcl (input : Ptr) (s : SvmState) : Prop :=
   ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (progId receipt depositor : Ptr)
@@ -245,10 +240,10 @@ theorem compiled_pv_exitCap_gate_and_cap {rData : Ptr} {burnSh livePayout curSlo
     payout.toNat ≤ burnSh.toNat * (s.readU64 (rData + PvRecOff.exitCapPayout)).toNat /
       (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat := by
   unfold pvExitCapLimit at h
-  svm_symexec h
-  refine ⟨hmulDiv_1, hreq_1, hreq_2, ?_, ?_⟩ <;> rw [hret]
-  all_goals split <;> simp_all only [UInt64.le_iff_toNat_le]
-  all_goals omega
+  svm_peel_branches h using hroom
+  refine ⟨hmulDiv_1, hreq_1, hreq_2, ?_⟩
+  rw [hret]
+  split <;> svm_u64_arith
 
 theorem compiled_pv_applyWithdraw_shrinks_minShares {receipt owner : AccountView} {remSh burnSh : UInt64}
     {s s' : SvmState} (hr : SpanValid (dataPtr receipt) PvRecOff.size)
@@ -330,10 +325,7 @@ theorem compiled_pv_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmSta
   all_goals
     obtain ⟨⟨cap, nav⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
     have hlock : (sC.readU64 (dataPtr receipt + PvRecOff.lastDepositSlot)).toNat +
-        (sC.readU64 (vault.dataPtr + PvOff.lockupSlots)).toNat ≤ curSlot.toNat := by
-      have h1 := UInt64.le_iff_toNat_le.mp ‹curSlot ≥ _›
-      rw [UInt64.toNat_add] at h1
-      omega
+        (sC.readU64 (vault.dataPtr + PvOff.lockupSlots)).toNat ≤ curSlot.toNat := by svm_u64_arith
     refine ⟨hlock, vaultPfl, percProg, mCtx, _, navOut, cap, nav, hNav, fun hroom2 => ?_⟩
     svm_symexec +split h
   all_goals
@@ -369,15 +361,14 @@ theorem compiled_pvCheckTakeoverFee_spec {feeTok : AccountView} {victimData : Pt
       pvLegRawByMid victimData mid 0 sCpi = .ok postRaw sCpi ∧ postRaw ≤ preRaw ∧
       Math.mulDiv64Ceil (preRaw - postRaw) gap POS_SCALE sCpi = .ok need sM ∧ need ≤ postFee - preFee := by
   unfold pvCheckTakeoverFee at h
-  replace h := step_loadU64 h
-  obtain ⟨postRaw, hRaw, h⟩ := (do_bind_pure_ok_iff (legPure _ _ _).pureM ..).mp h
-  obtain ⟨hReq, h⟩ := SvmPeel.bind_require_ok h
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hReq
-  obtain ⟨_, _, hCov, h⟩ := (bind_ok_iff ..).mp h
-  unfold pvTakeoverFeeCovers at hCov
-  obtain ⟨need, sM, hMul, hCov⟩ := (bind_ok_iff ..).mp hCov
+  letI := legPure victimData mid 0
+  svm_symexec h
+  obtain ⟨_, _, covered, h⟩ := step_bind h
+  unfold pvTakeoverFeeCovers at covered
+  obtain ⟨need, u, cost, guard⟩ := step_bind covered
   obtain ⟨rfl, _⟩ := (pure_ok_iff ..).mp h
-  exact ⟨rfl, hReq.1, postRaw, need, sM, hRaw, hReq.2, hMul, of_decide_eq_true (require_ok_iff .. |>.mp hCov).1⟩
+  exact ⟨rfl, hreq.1, _, need, u, hpvLegRawByMid, hreq.2, cost,
+    of_decide_eq_true ((require_ok_iff ..).mp guard).1⟩
 
 def PvTakeoverFeeConcl (input : Ptr) (s : SvmState) : Prop :=
     ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice)
@@ -500,14 +491,12 @@ theorem compiled_amm_requestExit_locks_cooldown {input : Ptr} {s s' : SvmState}
         (s'.readU64 (dataPtr ctx + AmmOff.exitUnlockSlot)).toNat =
           s.slot.toNat + (s.readU64 (dataPtr ctx + AmmOff.cooldownSlots)).toNat) := by
   unfold handleRequestAmmExit at h
-  rw [show LeanSVM.checkedAdd64 = (fun a b => SharePoolMath.cooldownUnlockSlot64 a b) from rfl] at h
   svm_symexec h using [checkAmmExitAuth]
-  obtain ⟨unlock, post, add, tail⟩ := step_bind h
-  obtain ⟨_, _, exactSlot, rfl⟩ := (SharePoolMath.cooldownUnlockSlot64_ok_iff ..).mp add
-  svm_symexec tail
   refine ⟨ctx, lpPfl, lpOwner, _, progId, hparse, hreq_8, hreq_9, hreq_10, hreq_11,
     fun hv => ⟨by svm_frame_close, ?_⟩⟩
-  rw [show s'.readU64 (dataPtr ctx + AmmOff.exitUnlockSlot) = unlock by svm_frame_close, exactSlot]
+  rw [show s'.readU64 (dataPtr ctx + AmmOff.exitUnlockSlot) = s.slot +
+      s₁.readU64 (dataPtr ctx + AmmOff.cooldownSlots) by svm_frame_close,
+    MathAuto.toNat_add_eq hadd]
   congr 2
   svm_frame_close
 
@@ -546,9 +535,8 @@ theorem compiled_amm_exitGate_fails_closed_after_unlock {d : Ptr} {curSlot : UIn
     (h : requireAmmExitOpen d curSlot s = .ok () s') :
     s.readU64 (d + AmmOff.exitRequestSlot) ≠ 0 → curSlot < s.readU64 (d + AmmOff.exitUnlockSlot) := by
   unfold requireAmmExitOpen at h
-  svm_symexec +split h
-  · exact fun _ => hreq
-  · exact fun hne => absurd (by simpa using hc) hne
+  svm_peel_branches h
+  all_goals simp_all
 
 /-- Compiled summary for the vault bounty. -/
 theorem vault_bounty_not_claimable :

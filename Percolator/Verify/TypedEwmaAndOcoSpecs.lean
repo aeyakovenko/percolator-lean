@@ -32,9 +32,9 @@ private theorem zeroed {op : UInt64} {s s' : SvmState} (hNW : op.toNat + 80 < 2 
     (h : zeroWords op 0 (BookOff.orderStride >>> 3) s = .ok () s') :
     (∀ x : UInt64, op.toNat ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0) ∧
       s'.readU8 (op + OrdOff.active) = 0 ∧ s'.readU64 (op + OrdOff.remainingQty) = 0 := by
-  have hz (x : UInt64) (h1 : op.toNat ≤ x.toNat) (h2 : x.toNat < op.toNat + 80) : s'.mem x = 0 :=
-    (zeroWords_exact op 0 (BookOff.orderStride >>> 3) s s' (show op.toNat + 0 + 10 * 8 < 2 ^ 64 by omega) h).2.1 x
-      (show op.toNat + 0 ≤ x.toNat by omega) (show x.toNat < op.toNat + 0 + 10 * 8 by omega)
+  have hz := (zeroWords_exact op 0 10 s s' (show op.toNat + 0 + 10 * 8 < 2 ^ 64 by omega) h).2.1
+  change ∀ x : Ptr, op.toNat + 0 ≤ x.toNat → x.toNat < op.toNat + 80 → s'.mem x = 0 at hz
+  simp only [Nat.add_zero] at hz
   have a : (op + OrdOff.active).toNat = op.toNat + 0 := u64_add_toNat_noWrap (show op.toNat + 0 < _ by omega)
   have r : (op + OrdOff.remainingQty).toNat = op.toNat + 32 := u64_add_toNat_noWrap (show _ + 32 < _ by omega)
   exact ⟨hz, hz _ (by omega) (by omega), readU64_of_mem_zero s' _ (by omega) fun x _ _ => hz x (by omega) (by omega)⟩
@@ -194,13 +194,11 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     simp only [bind_assoc, ite_bind_solana, pure_bind] at hL
     simp only [← md.eq_1] at hL
     svm_symexec +split hL using [md_step]
-    all_goals
-      subst hret
-      first
-        | exact settleStep ..
-        | exact Or.inr (Or.inl rfl)
-        | exact Or.inr (Or.inr ⟨_, minLe _ _, Or.inl rfl⟩)
-        | exact Or.inr (Or.inr ⟨_, minLe _ _, Or.inr rfl⟩)
+    all_goals subst hret
+    all_goals first
+      | exact settleStep ..
+      | exact Or.inr (Or.inl rfl)
+      | exact Or.inr (Or.inr ⟨_, minLe _ _, by first | exact Or.inl rfl | exact Or.inr rfl⟩)
 
 theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
     (h : handleInitEwmaOracle input s = .ok () s') :

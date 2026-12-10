@@ -17,11 +17,8 @@ private theorem pay_rule {m d : UInt64} {w : Bool} {s s' : SvmState} (hSp : Math
     cases h
     exact SymFrame.refl _ _
   unfold applySidePay at h
-  cases w
-  · svm_symexec +split h using [winnerGainK]
-    all_goals exact hframe.weaken fun _ => Or.symm
-  · svm_symexec +split h using [winnerGainK]
-    all_goals exact hframe
+  cases w <;> svm_symexec +split h using [winnerGainK]
+  all_goals first | with_reducible exact hframe | exact hframe.weaken fun _ => Or.symm
 private abbrev MktPost (pre post : Market) (np cs : UInt64) : Prop :=
   post.markPrice = np ∧ post.lastOracleSlot = cs ∧ post.realizedPool = pre.realizedPool ∧
     post.insurance = pre.insurance ∧ post.totalPosPnl = pre.totalPosPnl ∧ post.buffer = pre.buffer ∧
@@ -86,9 +83,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
   dsimp only
   refine ⟨s₂.readU64 (ix.ptr + 1), _, g.2.1.trans hsl, hgt, g.1, hreq_2.1, hreq_2.2, ?_, rfl, ?_, g.2.2⟩
   · split
-    · apply UInt64.le_iff_toNat_le.mpr
-      rw [UInt64ArithAuto.toNat_shiftRight]
-      exact Nat.div_le_self ..
+    · exact UInt64.le_iff_toNat_le.mpr ((UInt64ArithAuto.toNat_shiftRight ..).symm ▸ Nat.div_le_self ..)
     · exact UInt64.le_refl _
   rcases (DoStep.do_ite_ok_iff ..).mp h with ⟨hE, -⟩ | ⟨-, h⟩
   · left

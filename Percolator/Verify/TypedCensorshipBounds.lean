@@ -56,33 +56,25 @@ private theorem Lo_step1 (m : Nat) : ∀ r, Lo m (r + 1) ≤ Lo m r * (D - hMove
   | 0 => Nat.le_of_eq (Nat.one_mul _).symm
   | _+1 => Nat.min_le_left ..
 
-private theorem padding (m a : Nat) : ∀ k,
-    Lo m (a+k) ≤ Lo m a * D^k ∧ Nb m a * D^k ≤ Nb m (a+k)
-  | 0 => by simp
-  | k+1 => by
-    obtain ⟨lo, hi⟩ := padding m a k
-    rw [Nat.pow_succ, ← Nat.mul_assoc, ← Nat.mul_assoc]
-    exact ⟨Nat.le_trans (Lo_step1 m _) (Nat.mul_le_mul lo (Nat.sub_le ..)),
-      Nat.le_trans (Nat.mul_le_mul hi (Nat.le_add_right ..)) (Nb_step1 m _)⟩
-
 /-- Compose price-ratio inequalities without dividing by a price. -/
 private theorem composeRatio {a b c x y z w : Nat} (ab : a * x ≤ b * y) (bc : b * z ≤ c * w) :
     a * (x * z) ≤ c * (y * w) := by
-  have h := Nat.mul_le_mul_right z ab
-  have k := Nat.mul_le_mul_right y bc
-  simp only [Nat.mul_comm, Nat.mul_left_comm] at *
-  omega
+  simpa [Nat.mul_comm, Nat.mul_assoc, Nat.mul_left_comm] using
+    Nat.le_trans (Nat.mul_le_mul_right z ab) (show b * y * z ≤ c * w * y by
+      simpa [Nat.mul_comm, Nat.mul_left_comm, Nat.mul_assoc] using Nat.mul_le_mul_right y bc)
 
 private def Band (m r p q : Nat) := p * Lo m r ≤ q * D^r ∧ q * D^r ≤ p * Nb m r
 
 private theorem padBand {m r p q : Nat} (b : Band m r p q) (k : Nat) : Band m (r+k) p q := by
-  unfold Band
-  rw [Nat.pow_add, ← Nat.mul_assoc]
-  constructor
-  · exact Nat.le_trans (Nat.mul_le_mul_left _ (padding m r k).1) (by
-      simpa [Nat.mul_assoc] using Nat.mul_le_mul_right (D^k) b.1)
-  · exact Nat.le_trans (Nat.mul_le_mul_right _ b.2) (by
-      simpa [Nat.mul_assoc] using Nat.mul_le_mul_left p (padding m r k).2)
+  induction k with
+  | zero => exact b
+  | succ k ih =>
+    unfold Band at ih ⊢
+    rw [Nat.add_succ, Nat.pow_succ, ← Nat.mul_assoc]
+    exact ⟨Nat.le_trans (Nat.mul_le_mul_left p (Lo_step1 m _)) (by
+      simpa only [← Nat.mul_assoc] using Nat.mul_le_mul ih.1 (Nat.sub_le D (hMove m))),
+      Nat.le_trans (Nat.mul_le_mul ih.2 (Nat.le_add_right D (hMove m))) (by
+        simpa only [Nat.mul_assoc] using Nat.mul_le_mul_left p (Nb_step1 m _))⟩
 
 private theorem reachBand {m E s p q : Nat} (run : Reach m E s p q) {r : Nat} (hr : E = s+r) : Band m r p q := by
   induction run generalizing r with
@@ -129,11 +121,9 @@ open Percolator.Verify.TypedAdlSafety (ceilDivN le_ceilDivN_mul)
 
 theorem ratio_preserved_close (a b oi rm qq rr : Nat) (hoi : 0 < oi)
     (h0 : a * rm ≤ b * oi) (hc : oi * rr ≤ qq * rm) : a * rr ≤ b * qq := by
-  refine Nat.le_of_mul_le_mul_right (c := oi) ?_ hoi
-  have left := Nat.mul_le_mul_left a hc
-  have right := Nat.mul_le_mul_left qq h0
-  simp only [Nat.mul_comm, Nat.mul_left_comm] at *
-  omega
+  simpa only [Nat.mul_comm rr a] using SharePool.nav_monotone_trans
+    (show rr * oi ≤ rm * qq by simpa only [Nat.mul_comm] using hc)
+    (show rm * a ≤ b * oi by simpa only [Nat.mul_comm rm a] using h0) hoi
 
 theorem surv_arith {PS qty p q eq₀ liqFee mm liq X R Lw : Nat}
     (hPS : 0 < PS) (hX : 0 < X) (hmm : mm ≤ D) (hliq : liq ≤ D) (hUpW : q * X ≤ p * R) (hDnW : p * Lw ≤ q * X)
@@ -319,14 +309,11 @@ theorem postAdl_open_preserves_adl_min {qty oi raw add : UInt64} {s s' : SvmStat
   rw [ite_eq_right hne] at hv
   have ⟨larger, prod⟩ : qty.toNat ≤ add.toNat ∧ add.toNat * oi.toNat ≤ qty.toNat * raw.toNat := by
     rw [hv]
-    split
-    · exact ⟨Nat.le_refl _, aux⟩
-    · refine ⟨Nat.le_max_left .., ?_⟩
-      rw [Nat.max_def]
-      split <;> assumption
-  have ratio : oi.toNat * (raw.toNat + add.toNat) ≤ (oi.toNat + qty.toNat) * raw.toNat := by
-    simpa [Nat.mul_add, Nat.add_mul, Nat.mul_comm oi.toNat add.toNat] using
-      Nat.add_le_add_left prod (oi.toNat * raw.toNat)
+    simp only [Nat.max_def]
+    split <;> first | exact ⟨Nat.le_refl _, aux⟩ | split <;> omega
+  have ratio := ratio_preserved_open oi.toNat raw.toNat oi.toNat raw.toNat qty.toNat add.toNat hoi
+    (Nat.le_of_eq (Nat.mul_comm ..)) prod
+  rw [Nat.mul_comm raw.toNat] at ratio
   exact ⟨hoi, hle, larger, ratio, fun hadl => (Nat.le_div_iff_mul_le (by omega)).mpr
     (ratio_preserved_close _ _ _ _ _ _ hoi ((Nat.le_div_iff_mul_le (by omega)).mp hadl) ratio)⟩
 

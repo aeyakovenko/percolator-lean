@@ -333,14 +333,6 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
   svm_symexec h 7
   obtain ⟨maxStep, boundState, hb, h⟩ := step_bind h
   svm_symexec h
-  have finish {st : SvmState} {next : UInt64} (h : (cpiUpdateOracle cfg mkt ewoPda percProg next
-      (boundState.readU8 (cfg.dataPtr + EwoOff.pdaBump)) >>= fun _ =>
-      storeU64 cfg.dataPtr EwoOff.ewmaPrice next >>= fun _ =>
-      storeU64 cfg.dataPtr EwoOff.lastCrankSlot now) st = .ok () t) :
-      CrankReturn cfg mkt ewoPda percProg next now (boundState.readU8 (cfg.dataPtr + EwoOff.pdaBump)) t := by
-    obtain ⟨_, s1, h1, h⟩ := step_bind h
-    obtain ⟨_, s2, h2, h⟩ := step_bind h
-    exact ⟨st, s1, s2, t, h1, h2, h, Or.inl rfl⟩
   refine ⟨n, cfg, ix, progId, mkt, liveFeed, ewoPda, percProg, now, ts, clockState, boundState, maxStep, ?_⟩
   by_cases hs : (s.readU8 (cfg.dataPtr + EwoOff.state) == STATE_SETTLING) = true
   · rw [ite_eq_left hs] at h
@@ -368,19 +360,17 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
         storeU64 cfg.dataPtr EwoOff.lastCrankSlot now) (by
           simpa only [crankCandidate, ewmaAfterHoursPrice, bind_assoc, ite_bind_solana, pure_bind] using h)
     refine ⟨next, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hc, hb, ?_, ?_⟩
-    · split at tail
-      · exact finish (step_require tail).2
-      · exact finish tail
+    · have run := (SvmPeel.ite_jp_require_ok tail).2
+      simp only [bind_ok_iff] at run
+      obtain ⟨_, firstStore, invoke, _, lastStore, price, slot⟩ := run
+      exact ⟨_, firstStore, lastStore, t, invoke, price, slot, Or.inl rfl⟩
     · rw [ite_eq_right hs]
       refine ⟨rawP, rawC, feedState, ready, confOk, hf, hDead, hConf, ?_⟩
       unfold crankCandidate at candidate
       unfold LiveCrankPrice
-      repeat' first
-        | exact ((pure_ok_iff ..).mp candidate).1
-        | exact ⟨after, candidate⟩
-        | replace candidate := step_loadU64 candidate
-        | split at candidate <;> (rename_i branch
-                                  first | rw [ite_eq_left branch] | rw [ite_eq_right branch])
+      svm_peel_branches candidate
+      all_goals simp only [*, ↓reduceIte]
+      all_goals first | trivial | exact ⟨after, rfl⟩
 
 def copyKeys (d : Ptr) : List (UInt64 × Ptr) → SolanaM Unit
   | [] => pure ()
@@ -426,23 +416,15 @@ theorem ewmaOracle_crank_readback {cfg mkt pda prog : AccountView}
   all_goals try svm_symexec he
   all_goals exact ⟨by svm_frame_close, by svm_frame_close⟩
 
-private def writeEwmaConfig (d age conf horizon expiry lo hi sa sc mark now decay : UInt64)
-    (flags bump mode kind settleKind : UInt8) (perc mkt live settle : AccountView) : SolanaM Unit := do
-  storeU32 d EwoOff.magic MAGIC_EWMA_ORACLE
-  storeU8 d EwoOff.state STATE_LIVE
-  storeU8 d EwoOff.pdaBump bump
-  storeU8 d EwoOff.feedKind kind
-  storeU8 d EwoOff.settleFeedKind settleKind
-  storeU8 d EwoOff.flags flags
-  storeU8 d EwoOff.mode mode
-  pubkeyCopy (d + EwoOff.percProg) perc.keyPtr
-  pubkeyCopy (d + EwoOff.market) mkt.keyPtr
-  pubkeyCopy (d + EwoOff.liveFeed) live.keyPtr
-  pubkeyCopy (d + EwoOff.liveFeedOwner) live.ownerPtr
-  pubkeyCopy (d + EwoOff.settleFeed) settle.keyPtr
-  pubkeyCopy (d + EwoOff.settleFeedOwner) settle.ownerPtr
-  initWords d age conf horizon expiry lo hi sa sc mark now decay
-
+private theorem copyInitWords_eq (d : Ptr) (perc mkt live settle : AccountView) (words : SolanaM Unit) :
+    (copyKeys d (keySources perc mkt live settle) >>= fun _ => words) = (do
+      pubkeyCopy (d + EwoOff.percProg) perc.keyPtr
+      pubkeyCopy (d + EwoOff.market) mkt.keyPtr
+      pubkeyCopy (d + EwoOff.liveFeed) live.keyPtr
+      pubkeyCopy (d + EwoOff.liveFeedOwner) live.ownerPtr
+      pubkeyCopy (d + EwoOff.settleFeed) settle.keyPtr
+      pubkeyCopy (d + EwoOff.settleFeedOwner) settle.ownerPtr
+      words) := by simp only [keySources, copyKeys, bind_assoc, pure_bind]
 private theorem copyRead {d off src : Ptr} {a b : SvmState} (hd : d.toNat + 368 ≤ 2 ^ 64)
     (ho : off.toNat + 32 ≤ 368)
     (fs : src.toNat + 32 ≤ 2 ^ 64 ∧ (src.toNat + 32 ≤ d.toNat ∨ d.toNat + 368 ≤ src.toNat))
@@ -450,13 +432,6 @@ private theorem copyRead {d off src : Ptr} {a b : SvmState} (hd : d.toNat + 368 
   have e : (d + off).toNat = d.toNat + off.toNat := u64_add_toNat_noWrap (by omega)
   have e32 : (32 : UInt64).toNat = 32 := rfl
   exact (pubkeyCopy_ok_iff _ _ _ _ (show _ ∨ _ by omega) (by omega) fs.1).mp h
-
-private theorem skipIf {c : Prop} [Decidable c] {g1 g2 : Bool} {e1 e2 : UInt64} {f : SolanaM Unit}
-    {s t : SvmState} (h : (if c then SolanaM.require g1 e1 >>= fun _ => SolanaM.require g2 e2 >>= fun _ => f
-      else f) s = .ok () t) : f s = .ok () t := by
-  split at h
-  · exact (step_require (step_require h).2).2
-  · exact h
 
 private theorem initWordsOut {d age conf horizon expiry lo hi sa sc mark now decay : UInt64} {s t : SvmState}
     (hd : d.toNat + 368 ≤ 2 ^ 64) (h : initWords d age conf horizon expiry lo hi sa sc mark now decay s = .ok () t) :
@@ -467,23 +442,13 @@ private theorem initWordsOut {d age conf horizon expiry lo hi sa sc mark now dec
   svm_symexec h
   exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, fun off ho => by svm_frame_close⟩
 
-private theorem initTail {d age conf horizon expiry lo hi sa sc mark now decay : UInt64}
-    {flags bump mode kind settleKind : UInt8} {perc mkt live settle : AccountView} {s t : SvmState}
-    (h : writeEwmaConfig d age conf horizon expiry lo hi sa sc mark now decay flags bump mode kind settleKind
-      perc mkt live settle s = .ok () t) :
-    ∃ keyState wordState, copyKeys d (keySources perc mkt live settle) keyState = .ok () wordState ∧
-      initWords d age conf horizon expiry lo hi sa sc mark now decay wordState = .ok () t ∧
-      (d.toNat + 368 ≤ 2 ^ 64 → t.readU64 (d + EwoOff.markHorizonSlots) = horizon ∧
-        t.readU64 (d + EwoOff.expirySlot) = expiry ∧ t.readU64 (d + EwoOff.decaySlots) = decay ∧
-        (SafeKeys d (keySources perc mkt live settle) →
-          ∀ k ∈ keySources perc mkt live settle, readPubkey t (d + k.1) = readPubkey keyState k.2)) := by
-  unfold writeEwmaConfig at h
-  svm_symexec h
-  refine ⟨s₇, s₁₃, ?_, h, fun hd => ?_⟩
-  · simp only [keySources, copyKeys, bind_ok_iff]
-    exact ⟨_, _, hcopy, _, _, hcopy_1, _, _, hcopy_2, _, _, hcopy_3, _, _, hcopy_4, _, _, hcopy_5, rfl⟩
-  obtain ⟨w1, w2, w3, wk⟩ := initWordsOut hd h
-  refine ⟨w1, w2, w3, fun safe k hk => ?_⟩
+private theorem copiedKeys {d : Ptr} {perc mkt live settle : AccountView} {s u : SvmState}
+    (copies : copyKeys d (keySources perc mkt live settle) s = .ok () u)
+    (hd : d.toNat + 368 ≤ 2 ^ 64) (safe : SafeKeys d (keySources perc mkt live settle))
+    {k : UInt64 × Ptr} (hk : k ∈ keySources perc mkt live settle) :
+    k.1.toNat + 32 ≤ 272 ∧ readPubkey u (d + k.1) = readPubkey s k.2 := by
+  simp only [keySources, copyKeys] at copies
+  svm_symexec copies
   replace hcopy := copyRead hd (by decide) (safe EwoOff.percProg _ (by simp [keySources])) hcopy
   replace hcopy_1 := copyRead hd (by decide) (safe EwoOff.market _ (by simp [keySources])) hcopy_1
   replace hcopy_2 := copyRead hd (by decide) (safe EwoOff.liveFeed _ (by simp [keySources])) hcopy_2
@@ -491,10 +456,10 @@ private theorem initTail {d age conf horizon expiry lo hi sa sc mark now decay :
   replace hcopy_4 := copyRead hd (by decide) (safe EwoOff.settleFeed _ (by simp [keySources])) hcopy_4
   replace hcopy_5 := copyRead hd (by decide) (safe EwoOff.settleFeedOwner _ (by simp [keySources])) hcopy_5
   have := safe _ _ hk
-  clear safe hF₈ hF₉ hF₁₀ hF₁₁ hF₁₂ hF₁₃ hframe h
+  clear safe hF₁ hF₂ hF₃ hF₄ hF₅ hF₆ hframe
   simp only [keySources, List.mem_cons, List.not_mem_nil, or_false] at hk
   rcases hk with rfl | rfl | rfl | rfl | rfl | rfl <;> dsimp only
-  all_goals exact (wk _ (by decide)).trans (Eq.trans (by svm_frame_close) (by svm_frame_close))
+  all_goals exact ⟨by decide, Eq.trans (by svm_frame_close) (by svm_frame_close)⟩
 
 /-- Initialization checks the exact EV budget against the Core market configuration,
     caches the decay from fundingCfg, and writes the instruction horizon and expiry.
@@ -532,21 +497,25 @@ theorem ewmaOracle_init_binds_evBudget_and_state
           (SafeKeys d (keySources perc mkt live settle) →
             ∀ k ∈ keySources perc mkt live settle, readPubkey t (d + k.1) = readPubkey keyState k.2)) := by
   unfold handleInitEwmaOracle at h
-  simp (config := { zeta := false }) only [← initWords.eq_1, ← writeEwmaConfig.eq_1] at h
+  simp (config := { zeta := false }) only [← initWords.eq_1, ← copyInitWords_eq] at h
   obtain ⟨⟨n, cfg, ix, progId⟩, hp, h⟩ := step_parseIxOnly h
   svm_symexec h
   obtain ⟨_, marketState, hVerified, h⟩ := step_bind h
   svm_symexec h
-  replace h := skipIf h
+  replace h := (do_ite_ok_iff ..).mp h |>.elim (fun arm => (step_require (step_require arm.2).2).2) And.right
   svm_symexec +split h
   all_goals
     obtain ⟨⟨now, _⟩, _, -, h⟩ := step_bind h
     svm_symexec +split h
   all_goals
-    obtain ⟨ks, ws, hk, hw, out⟩ := initTail h
+    obtain ⟨_, _, keys, words⟩ := step_bind h
     refine ⟨n, cfg, ix, progId, ewoPda, percProg, mkt, liveFeed, _, marketState, hp, hcursor, hcursor_1,
-      hcursor_2, hcursor_3, hVerified, ?_, hreq_22, hreq_16, ks, ws, now, hk, hw, out⟩
-    split <;> first | exact hcursor_4 | exact absurd ‹n ≥ 6› ‹¬n ≥ 6› | rfl
+      hcursor_2, hcursor_3, hVerified, ?_, hreq_22, hreq_16, _, _, now, keys, words, fun hd => ?_⟩
+    · split <;> first | exact hcursor_4 | exact absurd ‹n ≥ 6› ‹¬n ≥ 6› | rfl
+    obtain ⟨hor, exp, decay, keep⟩ := initWordsOut hd words
+    refine ⟨hor, exp, decay, fun safe k hk => ?_⟩
+    obtain ⟨bound, key⟩ := copiedKeys keys hd safe hk
+    exact (keep _ bound).trans key
 
 open Matcher
 

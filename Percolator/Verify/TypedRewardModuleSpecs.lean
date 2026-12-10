@@ -78,24 +78,20 @@ theorem rewardModule_deposit_claim_conserved
   refine ⟨?_, ?_, ?_, epochQuotePaid_le_pot, batch_solvency_all_bidders_claimable, by
     unfold spansDisjoint
     decide⟩
-  · intro h
-    unfold handleSubmitBid checkRewardCfg checkEpochAcc at h
-    simp only [bind_assoc] at h
-    svm_symexec h
-    exact ⟨bidder, v.2.1, epochAcc, bidReceipt, hcursor, hcursor_1, hcursor_2,
-      by assumption, by assumption, by assumption, by assumption, by assumption⟩
-  · intro h
-    unfold handleClaimQuote checkRewardCfg checkEpochAcc at h
-    simp only [bind_assoc] at h
-    svm_symexec h
-    exact ⟨bidder, v.2.1, epochAcc, bidReceipt, quoteVault, by assumption, by assumption,
-      by assumption, by assumption, by assumption, by assumption⟩
-  · intro h
+  all_goals intro h
+  case refine_3 =>
     unfold dispatch at h
-    svm_symexec +split h
-    all_goals first
-      | exact (do_fail_ne_ok _ _ _ _ h).elim
-      | exact ⟨ix, by simp_all only [UInt64.add_zero, true_or, or_true]⟩
+    svm_symexec h
+    svm_peel_branches h
+    all_goals exact ⟨ix, by simp_all only [beq_iff_eq, UInt64.add_zero, true_or, or_true]⟩
+  all_goals
+    first | unfold handleSubmitBid at h | unfold handleClaimQuote at h
+    unfold checkRewardCfg checkEpochAcc at h
+    simp only [bind_assoc] at h
+    svm_symexec h
+    first | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, hcursor, hcursor_1, hcursor_2, ?_⟩
+          | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, quoteVault, ?_⟩
+    repeat' first | assumption | apply And.intro
 
 private abbrev Stamp (c progKey dexKey marketKey : Ptr) (bump : UInt8) (s s' : SvmState) : Prop :=
    s'.readU32 (c + RewOff.magic) = MAGIC_REWARD ∧ s'.readU8 (c + RewOff.pdaBump) = bump ∧
@@ -123,30 +119,6 @@ abbrev InitStamp (s s' : SvmState) (cfg dex mkt percProg rewAuthPda quoteMint : 
    (keyPtr percProg).toNat + 32 ≤ 2 ^ 64 → (keyPtr dex).toNat + 32 ≤ 2 ^ 64 →
    (keyPtr mkt).toNat + 32 ≤ 2 ^ 64 →
    Stamp cfg.dataPtr percProg.keyPtr dex.keyPtr mkt.keyPtr (s.readU8 (ix.ptr + 1)) s s')
-
-private theorem keeps {c : Ptr} {q v tm esc tp rawTp pda : AccountView} {mode : UInt8} {n slots batch rate : UInt64}
-    {u t : SvmState} (room : c.toNat + 400 < 2^64)
-    (h : (do
-      pubkeyCopy (c + RewOff.quoteMint)     (keyPtr q)
-      pubkeyCopy (c + RewOff.quoteVault)    (keyPtr v)
-      pubkeyCopy (c + RewOff.targetMint)    (keyPtr tm)
-      pubkeyCopy (c + RewOff.targetEscrow)  (keyPtr esc)
-      pubkeyCopy (c + RewOff.targetTokProg) (keyPtr tp)
-      if mode == 1 then
-        SolanaM.require (n >= 13) Err.notEnoughAccountKeys
-        let burnSinkTok ← nextCursor rawTp
-        RewardModule.requireNonDup burnSinkTok
-        checkInitializedTokAcc burnSinkTok tp tm pda
-        SolanaM.require (!(← pubkeyEq (keyPtr burnSinkTok) esc.keyPtr)) PErr.aliasedAccounts
-        SolanaM.require (!(← pubkeyEq (keyPtr burnSinkTok) v.keyPtr)) PErr.aliasedAccounts
-        pubkeyCopy (c + RewOff.burnSinkTok) (keyPtr burnSinkTok)
-      storeU64 c RewOff.epochSlots slots
-      storeU64 c RewOff.minBatchQuote batch
-      storeU64 c RewOff.reserveRateE6 rate) u = .ok () t) :
-    memEqOutside t.mem u.mem (fun x => c.toNat + 104 ≤ x.toNat ∧ x.toNat < c.toNat + 352) := by
-  svm_symexec +split h
-  all_goals intro x hx
-  all_goals svm_frame_close
 
 private theorem stamp_ok {c progKey dexKey marketKey : Ptr} {bump mode qDec tDec : UInt8}
     {tail : SolanaM Unit} {pre s t : SvmState} (room : c.toNat + 400 < 2 ^ 64) (dp : spansDisjoint c 400 progKey 32)
@@ -185,7 +157,10 @@ private theorem stamp_ok {c progKey dexKey marketKey : Ptr} {bump mode qDec tDec
 
 /-- A guarded read-only prefix can be discarded when both arms reach the same continuation. -/
 private theorem skipChecks {a b : SolanaM Unit} {c : Prop} [Decidable c] {s t : SvmState}
-    (h : (if c then a else b) s = .ok () t) (resume : a s = .ok () t → b s = .ok () t) : b s = .ok () t :=
+    (h : (if c then a else b) s = .ok () t) (resume : a s = .ok () t → b s = .ok () t := by
+      intro run
+      repeat' first | exact run | svm_peel_fast_step run | obtain ⟨_, _, run⟩ := SvmPeel.bind_pureM_ok run) :
+    b s = .ok () t :=
   (do_ite_ok_iff ..).mp h |>.elim (fun arm => resume arm.2) And.right
 
 theorem rewardModule_init_pins_authorities
@@ -203,20 +178,20 @@ theorem rewardModule_init_pins_authorities
     | obtain ⟨_, h⟩ := ite_jp_require_ok h
     | obtain ⟨_, h⟩ := ite_jp_pureM_ok h
     | obtain ⟨_, _, h⟩ := SvmPeel.bind_pureM_ok h
-  replace h := skipChecks h (by
-    intro run
-    repeat' first | exact run | svm_peel_fast_step run | obtain ⟨_, _, run⟩ := SvmPeel.bind_pureM_ok run)
+  replace h := skipChecks h
   repeat first | svm_peel_fast_step h | obtain ⟨_, _, h⟩ := SvmPeel.bind_pureM_ok h
   obtain ⟨_, sV, verified, h⟩ := SymExec.step_bind h
   have hmem := verify_acc_mem _ _ _ _ s sV hSp hHi verified
   repeat first | svm_peel_fast_step h | obtain ⟨_, _, h⟩ := SvmPeel.bind_pureM_ok h
-  replace h := skipChecks h (by
-    intro run
-    repeat' first | exact run | svm_peel_fast_step run | obtain ⟨_, _, run⟩ := SvmPeel.bind_pureM_ok run)
+  replace h := skipChecks h
   svm_peel_fast h
   refine ⟨n, cfg, dex, mkt, percProg, rewAuthPda, quoteMint, progId, ix, hparse, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_, ?_, ?_⟩
   iterate 13 with_reducible assumption
-  exact fun room dp dd dm ap ad am np nd nm => stamp_ok room dp dd dm ap ad am np nd nm hmem h (fun _ => keeps room)
+  intro room dp dd dm ap ad am np nd nm
+  apply stamp_ok room dp dd dm ap ad am np nd nm hmem h
+  intro u run
+  svm_symexec +split run
+  all_goals svm_frame_close
 
 end Percolator.Verify.TypedRewardModuleSpecs

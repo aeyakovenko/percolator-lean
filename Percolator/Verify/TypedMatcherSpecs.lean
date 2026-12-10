@@ -59,18 +59,15 @@ theorem matcher_config_requires_authority
 private theorem copyAllowedFrame {dst src i count : UInt64} {s t : SvmState}
     (fits : dst.toNat + count.toNat * 8 ≤ 2^64) (run : copyAllowedMarketsLoop dst src i count s = .ok () t) :
     memEqOutside t.mem s.mem (inSpanNat dst (count.toNat * 8)) := by
-  induction i using copyAllowedMarketsLoop.induct count generalizing s with
-  | case1 i hi ih =>
-    rw [copyAllowedMarketsLoop, dite_eq_left hi] at run
-    svm_symexec run
-    have frame := ih run
+  induction i using copyAllowedMarketsLoop.induct count generalizing s <;> rw [copyAllowedMarketsLoop] at run
+  case case1 i hi ih =>
+    rw [dite_eq_left hi] at run
+    svm_peel_loop run
     have addr := LoopAuto.u64_stride_addr (stride := 8) fits hi
-    intro x hx
-    rw [frame x hx]
-    svm_frame_close
-  | case2 i hi =>
-    rw [copyAllowedMarketsLoop, dite_eq_right hi] at run
-    exact (pure_ok_iff ..).mp run |>.2 ▸ fun _ _ => rfl
+    exact fun x hx => (ih run x hx).trans (by svm_frame_close)
+  case case2 i hi =>
+    rw [dite_eq_right hi] at run
+    exact ((pure_ok_iff ..).mp run).2 ▸ fun _ _ => rfl
 
 theorem matcher_init_pins_authorities
     (input : Ptr) (s s' : SvmState) (ctx authority : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
@@ -146,9 +143,7 @@ private theorem scanHigh {ix i k maxFill : UInt64} {b a outB outA : Notional} {s
     all_goals
       have nb := notionalHighStep b (cappedFill (s.readU64 (ix + 32 + i * 48 + 16)) maxFill) _ hreq
       have na := notionalHighStep a (cappedFill (s.readU64 (ix + 32 + i * 48 + 16)) maxFill) _ hreq
-    · obtain ⟨state, hb, ha⟩ := ih1 _ _ h
-      exact ⟨state, by omega⟩
-    · obtain ⟨state, hb, ha⟩ := ih2 _ _ h
+      obtain ⟨state, hb, ha⟩ := (by first | exact ih1 _ _ h | exact ih2 _ _ h : t = s ∧ _ ∧ _)
       exact ⟨state, by omega⟩
   | case2 i b a hi =>
     rw [scanBatchNotionals, dite_eq_right hi] at h
@@ -204,17 +199,15 @@ private theorem allowedLoop {d mid i count : UInt64} {s t u : SvmState}
   induction i using checkMarketAllowedLoop.induct count with
   | case1 i hi ih =>
     rw [checkMarketAllowedLoop, dite_eq_left hi] at h ⊢
-    replace h := step_loadU64 h
-    simp only [loadU64, rawLoadU64, Bind.bind, SolanaM.bind]
-    rw [hw i hi] at h
-    by_cases he : (u.readU64 (d + (PropOff.allowedMarkets + i * 8)) == mid) = true
-    · rw [ite_eq_left he] at h ⊢
-      exact ⟨((pure_ok_iff ..).mp h).2, rfl, i, hi, (beq_iff_eq.mp he).symm⟩
-    · rw [ite_eq_right he] at h ⊢
+    simp only [loadU64, rawLoadU64, Bind.bind, SolanaM.bind, ← hw i hi]
+    svm_peel_loop h
+    · rw [ite_eq_left hbranch]
+      exact ⟨hpost, rfl, i, hi, (beq_iff_eq.mp hbranch).symm.trans (hw i hi)⟩
+    · rw [ite_eq_right hbranch]
       exact ih h
   | case2 i hi =>
     rw [checkMarketAllowedLoop, dite_eq_right hi] at h
-    exact False.elim (do_fail_ne_ok _ _ _ _ h)
+    svm_peel_loop h
 
 private instance (d mid i count : UInt64) : SvmPeel.PureOp (checkMarketAllowedLoop d mid i count) :=
   ⟨fun s ⟨⟩ _ h => (allowedLoop (u := s) (fun _ _ => rfl) h).1⟩
@@ -345,10 +338,8 @@ theorem matcher_match_return_header_and_bounds
   have sep (j : UInt64) (hj : j < k) :
       STACK_MEM_HI.toNat ≤ (ix.ptr + 32 + j * 48).toNat ∧ (ix.ptr + 32 + j * 48).toNat + 48 ≤ 2^64 ∧
       ((ix.ptr + 32 + j * 48).toNat + 48 ≤ d.toNat ∨ d.toNat + 272 ≤ (ix.ptr + 32 + j * 48).toNat) := by
-    have hjn : j.toNat < k.toNat := UInt64.lt_iff_toNat_lt.mp hj
+    have hjn := UInt64.lt_iff_toNat_lt.mp hj
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat]
-    rw [Nat.mod_eq_of_lt (show ix.ptr.toNat + 32 < 2^64 by omega),
-      Nat.mod_eq_of_lt (show j.toNat * 48 < 2^64 by omega), Nat.mod_eq_of_lt (by omega)]
     omega
   obtain ⟨buy, sell, q, run, tail⟩ : ∃ buy sell q,
       quoteBatchOffersLoop d ix.ptr buy sell _ _ 0 k s = .ok () q ∧ (_ : SolanaM Unit) q = .ok () s' := by

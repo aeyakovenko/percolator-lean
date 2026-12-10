@@ -54,16 +54,12 @@ theorem minWord (a b : UInt64) : (if a < b then a else b).toNat = min a.toNat b.
 theorem ammMarketSlot {d mid i count index : UInt64} {s t : SvmState}
     (h : findAmmMarketSlotLoop d mid i count s = .ok index t) :
     t = s ∧ (index < count → count ≤ MAX_LEGS → s.readU64 (d + (AmmOff.allowedMarkets + index * 8)) = mid) := by
-  induction i using findAmmMarketSlotLoop.induct count with
-  | case1 i hi ih =>
-    rw [findAmmMarketSlotLoop, dite_eq_left hi] at h
-    svm_symexec +split h
-    · exact ⟨hpost, fun _ _ => hret ▸ hc⟩
-    · exact ih h
-  | case2 i hi =>
-    rw [findAmmMarketSlotLoop, dite_eq_right hi] at h
-    obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp h
-    exact ⟨rfl, fun lt le => absurd (UInt64.lt_of_lt_of_le lt le) (UInt64.lt_irrefl _)⟩
+  induction i using findAmmMarketSlotLoop.induct count <;> rw [findAmmMarketSlotLoop] at h
+  all_goals svm_peel_loop h
+  all_goals first
+    | solve_by_elim
+    | exact ⟨hpost, fun _ _ => hret ▸ beq_iff_eq.mp hbranch_1⟩
+    | exact ⟨hpost, fun lt le => absurd (hret ▸ UInt64.lt_of_lt_of_le lt le) (UInt64.lt_irrefl _)⟩
 
 theorem pure_findAmmMarketSlotLoop (d mid idx count : UInt64) : PureM (findAmmMarketSlotLoop d mid idx count) :=
   fun _ _ _ h => (ammMarketSlot h).1
@@ -161,18 +157,11 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView}
       rw [minWord, Nat.min_comm] at hp
       exact ⟨hMode, hp, Nat.sub_lt (Nat.lt_of_lt_of_le hp (Nat.min_le_right ..)) hp⟩
     · rw [ite_eq_right red]
+      simp only [Bool.eq_false_iff.mpr red, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h
       obtain ⟨_, _, _, h⟩ := step_bind h
-      replace h := step_loadU8 h
-      obtain ⟨paused, h⟩ := step_require h
-      obtain ⟨post, capState, hPost, h⟩ := step_bind h
-      obtain ⟨hInv, h⟩ := step_require h
-      have he := (checkedAdd64_ok_iff ..).mp hPost
-      have hEq := he.2.2.1
-      simp only [Bool.eq_false_iff.mpr red, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hEq
-      refine ⟨_, post, beq_iff_eq.mp paused, hEq, of_decide_eq_true hInv, ?_⟩
+      svm_symexec h
+      refine ⟨_, _, hreq, MathAuto.toNat_add_eq hadd, hreq_1, ?_⟩
       unfold AmmUtilization
-      rw [he.2.2.2] at h
-      replace h := step_loadU64 h
       split <;> rename_i on
       · rw [ite_eq_left on] at h
         obtain ⟨postNot, midState, hNot, h⟩ := step_bind h
@@ -221,7 +210,7 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState
   svm_symexec h
   obtain ⟨_, _, h⟩ := (do_bind_pure_ok_iff (m := ammOptIxU64 _ _ _) (by
     unfold ammOptIxU64
-    exact PureM.ite _ (fun _ => PureM.loadU64 _ _) (fun _ => PureM.pure _)) ..).mp h
+    exact SvmPeel.PureOp.pureM) ..).mp h
   iterate 3 (obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h)
   obtain ⟨_, sMag, hMagic, h⟩ := (bind_ok_iff ..).mp h
   iterate 5 (obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h)
