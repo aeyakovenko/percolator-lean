@@ -1,15 +1,10 @@
 import Percolator.Verify.TypedLiqId
-
 /-! Read the takeover portfolio and its kernel frame from the successful mode-1 cursor checks. -/
-
 namespace Percolator.Verify.TypedLiqEnv4
-
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core.Kernels Percolator.Core.Kernels.Specs
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedKernelInvPfl
 open LeanSVM.Verify.AgaveAuto (acctOrEmpty_eq_of_lookup)
-
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
-
 /-- The parser visits serialized account slots in address order. -/
 theorem slotPtr_mono (b : TxSlotBundle c metas signers ix progId n) {i j : Nat} (order : i ≤ j)
     (bound : j ≤ metas.length) : (b.slotPtr i).toNat ≤ (b.slotPtr j).toNat := by
@@ -17,7 +12,6 @@ theorem slotPtr_mono (b : TxSlotBundle c metas signers ix progId n) {i j : Nat} 
   unfold TxSlotBundle.slotPtr
   rw [b.validInput.accPtr_toNat (Nat.le_trans order hj), b.validInput.accPtr_toNat hj]
   exact Nat.add_le_add_left (accOffsetNat_mono order hj) _
-
 /-- Chain data and runtime frame for the takeover portfolio selected by the fee-state cursor. -/
 structure TakerSlots (b : TxSlotBundle c metas signers ix progId 8) (s : SvmState) : Prop where
   canonical : b.nonDup 7 = true
@@ -28,7 +22,6 @@ structure TakerSlots (b : TxSlotBundle c metas signers ix progId 8) (s : SvmStat
     ∀ j : Nat, j < 8 → legOf a j = Leg.read s (legPtrAt (b.dataPtr 7) (UInt64.ofNat j))
   frame : TypedLiqId.TakerFrameU (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.dataPtr 7)
     (AccountView.keyPtr (b.slotPtr 1))
-
 open TypedLiqMode1 (TakerGuards legLayout) in
 theorem takeover_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : VerifyCpiHandler)
     (b : TxSlotBundle c metas signers ix progId 7) (hnd : ∀ i, b.nonDup i = true)
@@ -97,5 +90,4 @@ theorem takeover_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : Verify
         (legs _ ((TypedLiqMode1.legLayout.ofNat_toNat_of_lt hj).symm ▸ hj)).symm⟩,
     ⟨tq, b8.lift_disj_data (i := 2) (j := 7) (by decide) rfl rfl hS2 (Nat.le_of_eq sz7.symm), keyDisj,
       Nat.le_of_lt (b.keyPtr_spanValid (hnd 1)).2⟩⟩
-
 end Percolator.Verify.TypedLiqEnv4

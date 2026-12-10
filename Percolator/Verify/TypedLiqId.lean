@@ -2,14 +2,11 @@
 import Percolator.Verify.TypedTradeWire1
 import Percolator.Verify.TypedLiqPhases
 import Percolator.Verify.TypedLiqMode1
-
 namespace Percolator.Verify.TypedLiqId
-
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.MathSpecs Percolator Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs Percolator.Verify.TypedLiqMode1 Percolator.Verify.TypedTradeWire1
 open Percolator.Verify.TypedKernelInvPfl Percolator.Verify.TypedLiqPhases
 open Percolator.Verify.TypedChainComposition (MktGlobalInv mktFrozenFields DexBucketsConserved)
-
 theorem debitFree_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (rawClose curSlot : UInt64) {s s' : SvmState} (hSp : StackRoom s 40)
     (h : debitFreeK m p slotIdx rawClose curSlot s = .ok () s') :
@@ -31,7 +28,6 @@ theorem debitFree_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UIn
   exact ⟨id.trans free.2.1, hD.trans k1.2.1, k1.2.2.2.trans_same free.1, StackStep.of_sp step stackEq,
     hM ▸ k1.mkt.1, hM ▸ k1.mkt.2, fun hA =>
       free.2.2.2 ∘ (TypedTradeWire3.debitLegRaw_pres pf hi _ _ hA hSp hk1).2.2.1.2.2⟩
-
 theorem pfl_read_frame {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {W : Ptr → Prop}
     (hW : MemStackOr s s' W) (hD : ∀ x, inSpan p PflOff.size x → ¬ W x) :
     PortfolioHeader.read s' p = PortfolioHeader.read s p ∧
@@ -39,11 +35,9 @@ theorem pfl_read_frame {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {W : 
   ⟨PortfolioHeader.read_eq_of_memStackOr (pf.vp.mono (by decide)) hW fun x hx =>
     hD x ⟨hx.1, Nat.lt_of_lt_of_le hx.2 (Nat.add_le_add_left (by decide) _)⟩, fun j hj => Leg.read_eq_of_memStackOr
     (pf.leg hj).vl hW fun _ hx => hD _ (TypedTradeWire3.legPtrAt_inSpan_pfl pf hj hx)⟩
-
 theorem gsum_frame {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {W : Ptr → Prop}
     (hW : MemStackOr s s' W) (hD : ∀ x, inSpan p PflOff.size x → ¬ W x) : GSum s p → GSum s' p :=
   gsum_congr ((pfl_read_frame pf hW hD).1 ▸ rfl) fun j hj => (pfl_read_frame pf hW hD).2 j hj ▸ ⟨rfl, rfl⟩
-
 theorem mode0_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (side : UInt8) (rawClose curSlot : UInt64) {s sP : SvmState} (hSp : StackRoom s (64 + 40))
     (h : mode0Phase m p slotIdx side rawClose curSlot s = .ok () sP) :
@@ -74,32 +68,26 @@ theorem mode0_id_frame_gsum {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
       g2 (by rwa [legs_eq_of_pflBytes pf (fun x hx => q2 x (Or.inl hx)) slotIdx hi])
         (gsum_frame pf hW1 (fun x hx hF =>
           not_inSpan_of_spansDisjoint pf.mp hx (inFieldSpans_inSpan pf.vm (by decide) hF)) hg)⟩
-
 structure TakerFrameU (d m p q mktKeyPtr : Ptr) : Prop where
   pf : PFrame d m q
   disj : spansDisjoint p PflOff.size q PflOff.size
   keyDisj : spansDisjoint mktKeyPtr 32 q PflOff.size
   keyNW : mktKeyPtr.toNat + 32 ≤ 2 ^ 64
-
 theorem dmid_of_reads {d m p : Ptr} {s s' : SvmState} (hD : Dex.read s' d = Dex.read s d)
     (hM : Market.read s' m = Market.read s m) (hH : PortfolioHeader.read s' p = PortfolioHeader.read s p) :
     DMId s s' d m p := ⟨by rw [hD], by rw [hM], by rw [hM], by rw [hH], by rw [hH]⟩
-
 def U2 (d m p q : Ptr) (s s' : SvmState) : Prop :=
   DMId s s' d m p ∧ DMId s s' d m q ∧ (Dex.read s' d).vaultBalance = (Dex.read s d).vaultBalance ∧
   MemStackOr s s' (fun x => PflFoot d m p x ∨ PflFoot d m q x)
-
 def K2 (d m : Ptr) (s s' : SvmState) : Prop :=
   MktGlobalInv (Market.read s m) → DexBucketsConserved (Dex.read s d) →
     MktGlobalInv (Market.read s' m) ∧ DexBucketsConserved (Dex.read s' d) ∧
     mktFrozenFields (Market.read s' m) = mktFrozenFields (Market.read s m) ∧
     (Dex.read s' d).quoteMint = (Dex.read s d).quoteMint ∧ (Dex.read s' d).vaultPda = (Dex.read s d).vaultPda
-
 def Mode1Out (d m p q : Ptr) (slotIdx : UInt64) (sA sPost : SvmState) : Prop :=
   U2 d m p q sA sPost ∧ K2 d m sA sPost ∧ StackStep sA sPost (56 + 40 + 320 + 40) ∧
   ((Leg.read sA (legPtrAt p slotIdx)).active ≠ 0 → GSum sA p → GSum sPost p) ∧
   (MktGlobalInv (Market.read sA m) → DexBucketsConserved (Dex.read sA d) → GSum sA q → GSum sPost q)
-
 theorem mode1_rest {dex mkt pfl lq : AccountView}
     (pf : PFrame dex.dataPtr mkt.dataPtr pfl.dataPtr) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (tf : TakerFrameU dex.dataPtr mkt.dataPtr pfl.dataPtr lq.dataPtr mkt.keyPtr)
@@ -150,5 +138,4 @@ theorem mode1_rest {dex mkt pfl lq : AccountView}
     fun hAv hg => g9 (by rwa [(pfl_read_frame pf hq48 hpq).2 slotIdx hi]) (gsum_frame pf hq48 hpq hg),
     fun _ _ hg => gsum_frame tf.pf hW9 (pflFoot_disj tf.pf (spansDisjoint_symm tf.disj))
       (gsum_frame tf.pf hm8 (fun _ _ h => h) (P7.2.2 (P6.2.2 (hG4 hg))))⟩
-
 end Percolator.Verify.TypedLiqId

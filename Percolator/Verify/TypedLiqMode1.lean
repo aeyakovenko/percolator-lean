@@ -3,7 +3,6 @@ import LeanSVM.Verify.HandlerStepAuto
 import LeanSVM.Verify.TypedArrayAuto
 import LeanSVM.Verify.SymExec
 import Percolator.Verify.TypedLiqPhases
-
 namespace Percolator.Verify.TypedLiqMode1
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.MathSpecs Percolator Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs Percolator.Core.Kernels.Specs.InvMkt Percolator.Core.TradeAndLiqOps
@@ -11,16 +10,13 @@ open Percolator.Verify.TypedKernelInvPfl Percolator.Verify.TypedLiqPhases
 open Percolator.Verify.TypedTradeAndLiqSpecs (ifRun nextIndex verifyLegMktFresh_spec)
 open Percolator.Verify.TypedChainComposition (MktGlobalInv DexBucketsConserved mktFrozenFields)
 open Percolator.Verify.TypedLiqMeta (MPq mp_clock mp_settle mp_cafl)
-
 theorem StackStep.mono' {s s' : SvmState} {k1 k2 : Nat} (h : StackStep s s' k1) (hle : k1 ≤ k2) :
     StackStep s s' k2 := h.mono hle
-
 private theorem vlmf_r {p lp fc cs : UInt64} {rl : Bool} {s s' : SvmState} (hSp : StackRoom s (if rl then 40 else 24))
     (h : verifyLegMktFresh p lp fc cs rl s = .ok () s') :
     StackStep s s' (if rl then 40 else 24) ∧ MemStackOr s s' (fun _ => False) :=
   ⟨(verifyLegMktFresh_spec _ _ _ _ _ _ _ hSp h).2,
     MemStackOr.of_stack_writes _ (verifyLegMktFresh_spec _ _ _ _ _ _ _ hSp h).1⟩
-
 theorem checkAllLegsFreshLoop_stack (pflData freshCtx curSlot idx : UInt64) (rl : Bool) {s s' : SvmState}
     (hSp : StackRoom s ((8 - idx.toNat) * if rl then 40 else 24))
     (h : checkAllLegsFreshLoop pflData freshCtx curSlot idx rl s = .ok () s') :
@@ -42,21 +38,17 @@ theorem checkAllLegsFreshLoop_stack (pflData freshCtx curSlot idx : UInt64) (rl 
         exact ⟨MemStackOr.trans_same hverifyLegMktFresh_1 hm2, (hstack.trans hs2).mono (by omega)⟩
       | obtain ⟨hm2, hs2⟩ := ih (hSp.mono (by omega)) h
         exact ⟨hm2, hs2.mono (by omega)⟩
-
 theorem requirePortfolioIm_stack (pfl fc cur : UInt64) {s s' : SvmState} (hSp : StackRoom s 320)
     (h : requirePortfolioIm pfl fc cur s = .ok () s') :
     MemStackOr s s' (fun _ => False) ∧ StackStep s s' 320 :=
   checkAllLegsFreshLoop_stack _ _ _ 0 true hSp (TypedTradeAndLiqSpecs.requirePortfolioIm_header h).1
-
 theorem getClockSlot_stk {r : UInt64} {s s' : SvmState} (hSp : StackRoom s 41)
     (h : Percolator.Core.Kernels.getClockSlot s = .ok r s') :
     MemStackOr s s' (fun _ => False) ∧ StackStep s s' 40 ∧ r = s.slot :=
   have ⟨hr, hs⟩ := TypedTradeWire3.getClockSlot_stepB hSp h
   ⟨HandlerAuto.MemBelowSpOr.to_memStackOr hs.2.1 hSp.2, hs.1, hr⟩
-
 def checkDMP (dex mkt pfl : AccountView) (progId : Ptr) : SolanaM Unit :=
   TypedTradeWire1.DMPChecks dex mkt pfl progId
-
 theorem checkDMP_pure (dex mkt pfl : AccountView) (progId : Ptr) : PureM (checkDMP dex mkt pfl progId) := by
   unfold checkDMP TypedTradeWire1.DMPChecks
   exact SvmPeel.PureOp.pureM
@@ -82,12 +74,9 @@ theorem liqUnpack_pure (input : Ptr) : PureM (LiquidateBaseAccs.unpack input) :=
   exact SvmPeel.PureOp.pureM
 theorem findLegLoop_pureM (p mid idx : UInt64) : PureM (findLegLoop p mid idx) :=
   fun s r s' h => (findLegLoop_pure p mid _ idx r s s' rfl h).1
-
 def Stk (s s' : SvmState) (k : Nat) : Prop := MemStackOr s s' (fun _ => False) ∧ StackStep s s' k
-
 theorem Stk.trans {s1 s2 s3 : SvmState} {k1 k2 : Nat} (h1 : Stk s1 s2 k1) (h2 : Stk s2 s3 k2) :
     Stk s1 s3 (k1 + k2) := ⟨MemStackOr.trans_same h1.1 h2.1, h1.2.trans h2.2⟩
-
 theorem LiqKeeps.of_stk {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {k : Nat} (h : Stk s s' k) :
     LiqKeeps d m p s s' := by
   rintro ⟨hI, hC, hP⟩
@@ -95,7 +84,6 @@ theorem LiqKeeps.of_stk {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {k :
   have hM := Market.read_eq_of_memStackOr pf.vm h.1 (fun _ _ h => h)
   exact ⟨⟨by rwa [hM], by rwa [hD], pflMm_frame pf h.1 (fun _ _ hh => hh) hP⟩,
     by rw [hM], MemStackOr.weaken (fun _ hh => hh.elim) h.1⟩
-
 theorem settle_keeps {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (curSlot : UInt64) (ab : Bool) {s s' : SvmState} {rr : UInt64} (hSp : StackRoom s (40 + 8 + 8))
     (h : settleAndRefreshLeg d m p slotIdx curSlot ab s = .ok rr s') :
@@ -109,7 +97,6 @@ theorem settle_keeps {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : 
     rw [c.rh]
     exact hlk hP
   exact ⟨⟨c.rm ▸ hk.1, c.rd ▸ hk.2.2.2.2.2, hP'⟩, c.rm ▸ hk.2.1, MemStackOr.weaken (fun _ => wall_pflFoot pf hi) c.w⟩
-
 def TakerGuards (dex pfl lq lo : AccountView) (progId : Ptr) (s : SvmState) : Prop :=
   requireNonDup lq PErr.aliasedAccounts s = .ok () s ∧ requireNonDup lo PErr.aliasedAccounts s = .ok () s ∧
   requireSigner lo Err.missingRequiredSignature s = .ok () s ∧ requireWritable lq Err.invalidAccountData s = .ok () s ∧
@@ -117,7 +104,6 @@ def TakerGuards (dex pfl lq lo : AccountView) (progId : Ptr) (s : SvmState) : Pr
   checkOwnedMagic lq progId PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic s = .ok () s ∧
   PortfolioHeader.require_dex (AccountView.dataPtr lq) (AccountView.keyPtr dex) PErr.dexMismatch s = .ok () s ∧
   PortfolioHeader.require_owner (AccountView.dataPtr lq) (AccountView.keyPtr lo) PErr.ownerMismatch s = .ok () s
-
 theorem liqTail_mode1_split (dex mkt pfl tokProg : AccountView) (progId : Ptr) (n shortfall : UInt64) (side : UInt8)
     (rawClose curSlot mid freshCtx slotIdx : UInt64) {sFee sPost : SvmState}
     (h : liqTail dex mkt pfl tokProg progId n shortfall 1 side rawClose curSlot mid freshCtx slotIdx sFee =
@@ -134,7 +120,6 @@ theorem liqTail_mode1_split (dex mkt pfl tokProg : AccountView) (progId : Ptr) (
   refine ⟨hreq_1, _, _, hcursor, hcursor_1, ⟨by assumption, by assumption, by assumption, by assumption,
     by assumption, by assumption, dexGuard, owner⟩, ?_⟩
   split at h <;> exact ⟨_, SvmPeel.bind_loadU64_ok h⟩
-
 def LiqPrefix (input : Ptr) (s sPost : SvmState) (dex mkt victim liqTok mint vault tokProg : AccountView)
     (slice : LeanSVM.ByteSlice) (pid : Ptr) (mode side : UInt8)
     (n reqQty rawB slotIdx curSlot mid shortfall freshCtx : UInt64) (sIn sSettle sFresh : SvmState) : Prop :=
@@ -162,13 +147,11 @@ def LiqPrefix (input : Ptr) (s sPost : SvmState) (dex mkt victim liqTok mint vau
       (liqRawClose shortfall (PortfolioHeader.read sSettle (AccountView.dataPtr victim)).capital
         (Leg.read sSettle (legPtrAt (AccountView.dataPtr victim) slotIdx)).lockedMm reqQty rawB)
       curSlot mid freshCtx slotIdx sFee = .ok () sPost
-
 private theorem fresh_frame {s t : SvmState} {arr ctx : Ptr} (room : StackRoom s 240)
     (arrayEnd : arr.toNat + 8 = s.stackSp.toNat) (ctxEnd : ctx.toNat + 40 = arr.toNat)
     (frame : SymExec.SymFrame (fun x => ((((SymExec.WSpan (arr + 0) 8 x ∨ SymExec.WSpan (ctx + 0) 8 x) ∨
       SymExec.WSpan (ctx + 8) 8 x) ∨ SymExec.WSpan (ctx + 16) 8 x) ∨ SymExec.WSpan (ctx + 24) 8 x) ∨
       SymExec.WSpan (ctx + 32) 8 x) s t) : MemStackOr s t (fun _ => False) := by svm_frame_close
-
 theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2048)
     (hPF : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) s →
@@ -251,14 +234,10 @@ theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2
       exact ⟨rfl, rfl⟩
     exact ⟨_, u, Stk.trans (k1 := 48) (k2 := 192) setup ⟨fresh.1, fresh.2⟩,
       before.trans (MPq.of_pres (mp_cafl _ _ _ _ _ 0 rfl) loop), rest⟩
-
 section Bundle
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
-
 abbrev legLayout := TypedArrayAuto.ArrayLayout.ofTypedStructArray portfolioLayout (by decide)
-
 local notation "preCpi" => serializeTxWithCpi c metas signers ix progId
-
 theorem liquidation_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : VerifyCpiHandler)
     {dex mkt pfl token mint vault spl : AccountView} {slice : LeanSVM.ByteSlice} {pid : Ptr}
     (unpack : LiquidateBaseAccs.unpack ACC_MEM_LO (preCpi hCpi) =
@@ -295,17 +274,14 @@ theorem liquidation_accounts (hB : AgaveTxBounds c metas signers ix) (hCpi : Ver
     rfl
   obtain ⟨u, _, _, _, _, _, _, _, _⟩ := TypedTradeWire1.dmp_prefix hCpi hB parse checks md pd
   exact ⟨b, u, u.pf, fun _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, u.hD⟩
-
 theorem keyPtr_read_cpi {k : Nat} (b : TxSlotBundle c metas signers ix progId k) (hCpi : VerifyCpiHandler)
     {i : Fin k} (hnd : b.nonDup i = true) :
     readPubkey (serializeTxWithCpi c metas signers ix progId hCpi) (AccountView.keyPtr (b.slotPtr i.val)) =
       b.key i := (b.sPreCpi_readPubkey hCpi _).trans (b.lift_read_keyPtr hnd)
-
 theorem pflFoot_inDirty (b : TxSlotBundle c metas signers ix progId 7) (nd : ∀ i, b.nonDup i = true)
     (accounts : TypedTradeWire1.DMPCtx c metas signers ix progId) {x : Ptr}
     (written : PflFoot (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) x) : b.inDirtyDataSlots [0, 1, 2] x :=
   let ⟨i, mem, _, span⟩ := TypedTradeWire1.dmp_foot_dirty accounts written
   ⟨⟨i.val, Nat.lt_trans i.isLt (by decide)⟩, mem, nd _, span⟩
-
 end Bundle
 end Percolator.Verify.TypedLiqMode1

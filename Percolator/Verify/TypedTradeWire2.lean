@@ -10,7 +10,6 @@ import Percolator.Verify.TypedLiqMode1
 import Percolator.Verify.TypedLiqId
 import Percolator.Verify.TypedLiqMeta
 import Percolator.Verify.TypedLiqEnv4
-
 namespace Percolator.Verify.TypedTradeWire2
 open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.MathSpecs Percolator Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs Percolator.Core.Kernels.Specs.InvMkt
@@ -21,23 +20,18 @@ open Percolator.Verify.TypedLiqEnv4
 open Percolator.Verify.TypedVaultSpecs (VaultTokenFields token_slot_present kernel_checkToken_iff)
 open LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.AgaveAuto
 open TypedVaultWire (DirtyOK)
-
 /-- The canonical slot `i` of the transaction is not a duplicate. -/
 abbrev NdSlot (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey) (i : Nat) (hi : i < metas.length) : Prop :=
   ((txAccSpecs c metas signers)[i]'(by rwa [txAccSpecs_length])).isDup = false
-
 section Liquidation
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
-
 private abbrev DirtyData (b : TxSlotBundle c metas signers ix progId 7) (ds : List Nat) (x : Ptr) : Prop :=
   ∃ (j : Nat) (hj : j < metas.length), j ∈ ds ∧ NdSlot c metas signers j hj ∧
     inSpanNat (b.dataPtr j) ((c.acctOrEmpty (metas[j]'hj).key).data.size + ABI.maxPermittedDataIncrease.toNat) x
-
 private theorem dirty_lift {b : TxSlotBundle c metas signers ix progId 7} {ds : List Nat} {x : Ptr}
     (h : b.inDirtyDataSlots ds x) : DirtyData b ds x := by
   obtain ⟨i, mem, nd, lo, hi⟩ := h
   exact ⟨i.val, Nat.lt_of_lt_of_le i.isLt b.hLen, mem, b.hNonDup i nd, lo, hi⟩
-
 private theorem span7_dirty {b : TxSlotBundle c metas signers ix progId 7}
     (b8 : TxSlotBundle c metas signers ix progId 8) (canon : b8.nonDup 7 = true)
     (hz7 : (c.acctOrEmpty (metas[7]'(Nat.lt_of_lt_of_le (by decide) b8.hLen)).key).data.size = PflOff.size.toNat)
@@ -47,7 +41,6 @@ private theorem span7_dirty {b : TxSlotBundle c metas signers ix progId 7}
   rw [eqD] at hx
   exact ⟨7, by omega, List.Mem.head _, b8.hNonDup 7 canon, hx.1,
     Nat.lt_of_lt_of_le hx.2 (Nat.add_le_add_left (Nat.le_trans (Nat.le_of_eq hz7.symm) (Nat.le_add_right _ _)) _)⟩
-
 private theorem slot_avoid (b : TxSlotBundle c metas signers ix progId 7) {ds0 ds1 : List Nat} {j : Nat}
     (hj : j < metas.length) (ndj : NdSlot c metas signers j hj) (c1 : j ∉ ds1)
     {x : Ptr} (hxF : inSlotFull (b.slotPtr j) (c.acctOrEmpty (metas[j]'hj).key).data.size x)
@@ -78,7 +71,6 @@ private theorem slot_avoid (b : TxSlotBundle c metas signers ix progId 7) {ds0 d
   · exact inSlotFull_disjoint_of_ne c metas signers ix progId b.hB (Nat.lt_of_lt_of_le i.isLt b.hLen) hj
       (fun eq => c1 (eq ▸ mi)) (b.hNonDup i ndi) ndj (hsj ▸ hxF) hit
   · exact Nat.not_lt_of_ge (Nat.le_trans info.1 (hsj ▸ hxF).1) low
-
 private theorem mem_clean {b : TxSlotBundle c metas signers ix progId 7} {ds0 ds1 : List Nat} {s0 s1 : SvmState}
     (fr : MemStackOr s0 s1 (fun x => (DirtyData b ds0 x ∨ b.inDirtySlots ds1 x) ∨ x.toNat < ACC_MEM_LO.toNat))
     {j : Nat} (hj : j < metas.length) (ndj : NdSlot c metas signers j hj) (c1 : j ∉ ds1)
@@ -89,22 +81,18 @@ private theorem mem_clean {b : TxSlotBundle c metas signers ix progId 7} {ds0 ds
     (slot_avoid b hj ndj c1 ⟨hx.1, Nat.lt_of_lt_of_le hx.2
       (Nat.add_le_add_left (Nat.le_trans fit (Nat.le_add_right _ _)) _)⟩
       (nw.elim Or.inl fun hw => Or.inr (hw ▸ hx.2)))
-
 private theorem data_clear {b : TxSlotBundle c metas signers ix progId 7} {i : Fin 7} {ds : List Nat}
     (nd : b.nonDup i = true) (clean : i.val ∉ ds) {sz : UInt64} (fit : sz.toNat ≤ (b.acct i).data.size)
     (x : Ptr) (hx : inSpan (b.dataPtr i.val) sz x) : ¬ (b.inDirtySlots ds x ∨ x.toNat < ACC_MEM_LO.toNat) :=
   have r := FrameAuto.slot_data_span nd (Nat.le_add_right_of_le fit)
   fun h => slot_avoid b (ds0 := []) (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i nd) clean
     ⟨Nat.le_trans r.1 hx.1, Nat.lt_of_lt_of_le hx.2 r.2⟩ (Or.inl nofun) (Or.imp_left Or.inr h)
-
 private theorem lt3 {j : Nat} (h : j ∈ [0, 1, 2]) : j < 3 := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at h
   omega
-
 private theorem size_le {n : Nat} {b : TxSlotBundle c metas signers ix progId n} {i : Fin n} {a : ChainAcct} {N : Nat}
     (e : c.accts (b.key i) = some a) (z : a.data.size = N) : N ≤ (b.acct i).data.size :=
   Nat.le_of_eq (by rw [← z, show b.acct i = a from acctOrEmpty_eq_of_lookup e])
-
 private theorem transfer_slots {b : TxSlotBundle c metas signers ix progId 7} {i j : Fin 7}
     (ndi : b.nonDup i = true) (ndj : b.nonDup j = true) {x : Ptr}
     (written : SplTransferFootprintGen (b.slotPtr i.val) (b.slotPtr j.val) x) : b.inDirtySlots [j.val, i.val] x := by
@@ -120,14 +108,12 @@ private theorem transfer_slots {b : TxSlotBundle c metas signers ix progId 7} {i
   · exact inside (by simp) ndj
       (FrameAuto.slot_subspan (off := ABI.accLamportsOffset) ndj (Nat.le_trans (by decide) (Nat.le_add_left 10240 _)))
       dst
-
 private theorem key_ne {w : TypedWorld} (hInv : w.Inv c) {k : Pubkey} {a : ChainAcct} (e : c.accts k = some a)
     {N : Nat} (z : a.data.size = N) : (N ≠ 165 → k ≠ w.vaultKey) ∧ (N ≠ 136 → k ≠ w.dexKey) := by
   obtain ⟨dA, vA, hdA, hDexA, -, -, hvA, hvI, -⟩ := id hInv
   refine ⟨fun hv => ?_, fun hd => ?_⟩ <;> rintro rfl
   · exact hv (z ▸ Option.some.inj (hvA.symm.trans e) ▸ hvI.2.1)
   · exact hd (z ▸ Option.some.inj (hdA.symm.trans e) ▸ hDexA.2.1)
-
 private theorem tok_commit {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId 7}
     {i : Fin 7} (nd : b.nonDup i = true) {post t : SvmState} (hz : (b.acct i).data.size = 165)
     (hw : metaIsWritable metas (b.key i) = true) (length : t.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = 165)
@@ -174,7 +160,6 @@ private theorem tok_commit {w : TypedWorld} {b : TxSlotBundle c metas signers ix
     congrArg VaultTokenFields.delegateOpt fields, congrArg VaultTokenFields.state fields,
     .sized (token_slot_present hz) lk (hz ▸ by decide) (bsz ▸ by decide) (bsz ▸ by decide)
       fun hr => ⟨own.trans hr.1, bsz ▸ by decide, magic.trans hr.2.2⟩⟩
-
 private theorem portfolio_dirty {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId n} {i : Fin n}
     {t : SvmState} {a : ChainAcct} (old : c.accts (b.key i) = some a) (typed : IsPflAcct w.progId a)
     (rd : TxCommitFrame.SlotReadback b t i) (link : (PortfolioHeader.read t (b.dataPtr i.val)).dex = (pflOf a).dex)
@@ -189,7 +174,6 @@ private theorem portfolio_dirty {w : TypedWorld} {b : TxSlotBundle c metas signe
       (sum ((congrArg PortfolioHeader.dex hdr).trans link ▸ key)))
     (fun hm => absurd (hm.2.1.symm.trans typed.2.1) (by decide))
     (fun hr => absurd (typed.2.2.symm.trans hr.2.2) (by decide))
-
 private theorem market_dirty {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId n} {i : Fin n}
     {t : SvmState} {a : ChainAcct} (old : c.accts (b.key i) = some a) (typed : IsMktAcct w.progId a)
     (rd : TxCommitFrame.SlotReadback b t i) (link : (Market.read t (b.dataPtr i.val)).dex = (mktOf a).dex)
@@ -207,13 +191,11 @@ private theorem market_dirty {w : TypedWorld} {b : TxSlotBundle c metas signers 
     (fun _ key => .inl ⟨⟨rd.owner_eq.trans ((congrArg ChainAcct.owner eq).trans typed.1), size,
       (congrArg Market.magic read).trans (magic.trans typed.2.2)⟩, sameDex.trans key, read ▸ (keep key).2⟩)
     (fun hr => absurd (typed.2.2.symm.trans hr.2.2) (by decide))
-
 private def TrackedPost (d m p : Ptr) (s t : SvmState) (fee : Nat) : Prop :=
   MktGlobalInv (Market.read t m) ∧ DexBucketsConserved (Dex.read t d) ∧ GSum t p ∧
     mktFrozenFields (Market.read t m) = mktFrozenFields (Market.read s m) ∧
     (Dex.read t d).quoteMint = (Dex.read s d).quoteMint ∧ (Dex.read t d).vaultPda = (Dex.read s d).vaultPda ∧
     (Dex.read t d).vaultBalance.toNat + fee = (Dex.read s d).vaultBalance.toNat
-
 private structure FeeStage (w : TypedWorld) (b : TxSlotBundle c metas signers ix w.progId 7)
     (hCpi : VerifyCpiHandler) (sFee : SvmState) (slotIdx : UInt64) (dsS : List Nat) (fee : Nat) : Prop where
   hdsS : ∀ j, j ∈ dsS → j = 3 ∨ j = 5
@@ -239,7 +221,6 @@ private structure FeeStage (w : TypedWorld) (b : TxSlotBundle c metas signers ix
     TrackedPost (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.sPreCpi hCpi) sFee fee
   act : (Leg.read sFee (legPtrAt (b.dataPtr 2) slotIdx)).active ≠ 0
   room : StackRoom sFee 456
-
 private theorem fee_stage {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId 7}
     {hCpi : VerifyCpiHandler} {sFeeIn sFee : SvmState} {cap lock liqFee slotIdx : UInt64}
     (accounts : DMPCtx c metas signers ix w.progId) (pf : PFrame (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2))
@@ -437,7 +418,6 @@ private theorem fee_stage {w : TypedWorld} {b : TxSlotBundle c metas signers ix 
         (eM.trans hMkt) ▸ keep.2.1, eDf ▸ keep.2.2.1, eDf ▸ keep.2.2.2.1,
         (congrArg (·.vaultBalance.toNat + liqFee.toNat) eDf).trans
           (bck.1.trans (congrArg UInt64.toNat keep.2.2.2.2.1))⟩
-
 private theorem finish_tail {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId 7}
     {hCpi : VerifyCpiHandler} {sFee sPost : SvmState} {dsS : List Nat} {fee : Nat}
     {slotIdx n shortfall rawClose curSlot mid freshCtx : UInt64} {mode side : UInt8}
@@ -652,9 +632,7 @@ private theorem finish_tail {w : TypedWorld} {b : TxSlotBundle c metas signers i
     obtain ⟨m2, k2, _⟩ := mode0_conditional pf hi side _ curSlot (FS.room.mono (by omega)) hTail m1 c1
     exact ⟨m2, tDex ▸ c1, tG FS.act g1, k2.trans k1, tDex ▸ mint, tDex ▸ pda,
       (congrArg (·.vaultBalance.toNat + fee) tDex).trans balance⟩
-
 end Liquidation
-
 theorem handleLiquidate_pres (w : TypedWorld) : HandlerPres w .liquidate := by
   intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun hScope
   have hSp0 := TypedCommitAndSplBridge.serializeTxWithCpi_stackRoom c metas signers ix w.progId hCpi
@@ -680,6 +658,5 @@ theorem handleLiquidate_pres (w : TypedWorld) : HandlerPres w .liquidate := by
     (congrArg PortfolioHeader.capital hHdr) (congrArg Leg.lockedMm (hLeg slotIdx hi)) hMP hLe hVM hFeeBlk
   exact finish_tail (b := b) (hCpi := hCpi) (sFee := sFee) (mode := mode) (side := side)
     hnd hInv accounts pf hi hN FS hTail
-
 #print axioms handleLiquidate_pres
 end Percolator.Verify.TypedTradeWire2
