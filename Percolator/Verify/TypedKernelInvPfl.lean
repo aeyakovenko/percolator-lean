@@ -4,10 +4,7 @@
   `PflMmExactRead`, `InactiveLegsClean`, `MktGlobalInv`, `mktFrozenFields`, `DexBucketsConserved`,
   and `legSumRead_eq_chainLegSum` bridging `SvmState` leg sums to `TypedChainComposition.PflMmExact`.
 -/
-import LeanSVM.Verify.PeelFrameAuto
-import LeanSVM.Verify.MathAuto
 import Percolator.Verify.TypedKernelSpecs
-import Percolator.Verify.TypedChainComposition
 
 namespace Percolator.Verify.TypedKernelInvPfl
 
@@ -24,13 +21,13 @@ def PflFoot (d m p : Ptr) (x : Ptr) : Prop :=
 theorem wall_pflFoot {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.toNat < 8) {x : Ptr}
     (h : Wall d m p (legPtrAt p i) x) : PflFoot d m p x := by
   have fi := pf.leg hi
-  have hL := legPtrAt_toNat pf hi
-  consts
-  rcases h with h | h | h | h
-  · exact Or.inl h
-  · exact Or.inr (Or.inl h)
-  · exact Or.inr (Or.inr (by have := inFieldSpans_inSpan fi.vp (by decide) h; unfold inSpan at *; omega))
-  · exact Or.inr (Or.inr (by have := inFieldSpans_inSpan fi.vl (by decide) h; unfold inSpan at *; omega))
+  rcases h with hd | hm | hh | hl
+  · exact Or.inl hd
+  · exact Or.inr (Or.inl hm)
+  · exact Or.inr (Or.inr (legLayout.hdrSpan_sub_totalSpan (inFieldSpans_inSpan fi.vp (by decide) hh)))
+  · have inside := inFieldSpans_inSpan fi.vl (by decide) hl
+    rw [← legLayout_ptr] at inside
+    exact Or.inr (Or.inr (legLayout.elemSpan_sub_totalSpan pf.vp hi inside))
 
 /-! ## 1. `syncLegMargins` -/
 theorem syncLegMargins_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
@@ -58,7 +55,7 @@ theorem freeLegIfEmpty_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) {i :
   obtain ⟨hw, hz, hn, hoth, hH, hD, hM⟩ := freeLegIfEmpty_spec pf i hi s s' h
   let P (L : Leg) := L.active ≠ 0 ∧ L.side = SIDE_FLAT ∧ L.rawBasis = 0 ∧ L.posPnl = 0 ∧ L.lockedMm = 0
   have hLk : (Leg.read s' (legPtrAt p i)).lockedMm = (Leg.read s (legPtrAt p i)).lockedMm :=
-    if hc : P (Leg.read s (legPtrAt p i)) then by rw [hz hc, hc.2.2.2.2]; rfl else by rw [hn hc]
+    if hc : P (Leg.read s (legPtrAt p i)) then hc.2.2.2.2.symm ▸ congrArg Leg.lockedMm (hz hc) else by rw [hn hc]
   have hsum := legSum_congr Leg.lockedMm fun j hj =>
     if hji : j = i then hji ▸ hLk else congrArg Leg.lockedMm (hoth j hj hji)
   refine ⟨fun hx => ?_,
@@ -92,13 +89,10 @@ theorem findEmptySlotLoop_pure (p : UInt64) : ∀ (n : Nat) (idx r : UInt64) (s 
   | ⟨hs, .inr ⟨hr, _⟩⟩ => ⟨hs, hr ▸ (by decide), fun hh => absurd hh (hr ▸ (by decide))⟩
 theorem legMarket_disj {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.toNat < 8) {k : Ptr}
     (hK : spansDisjoint k 32 p PflOff.size) : spansDisjoint (legPtrAt p i + Leg.marketOff) 32 k 32 := by
-  have hL := legPtrAt_toNat pf hi
-  consts
-  have hM : Leg.marketOff.toNat + 32 ≤ Leg.size.toNat := by decide
-  have hn := u64_add_toNat_noWrap (a := legPtrAt p i) (b := Leg.marketOff) (by have := (pf.leg hi).vl.2; omega)
-  have h32 : UInt64.toNat 32 = 32 := rfl
-  unfold spansDisjoint at hK ⊢
-  omega
+  apply spansDisjoint_sub_left (pf.leg hi).vl (by decide)
+  rw [← legLayout_ptr]
+  have external : (legLayout.totalSpan p).Disjoint (k, 32) := spansDisjoint_symm hK
+  exact (legLayout.elemSpan_within_totalSpan pf.vp hi).disjoint external
 theorem findOrAllocLegSlot_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) {mktKey : Ptr}
     (hK : spansDisjoint mktKey 32 p PflOff.size) (hKnw : mktKey.toNat + 32 ≤ 2 ^ 64) {mid slot : UInt64}
     (s s' : SvmState) (h : findOrAllocLegSlot p mktKey mid s = .ok slot s') :
@@ -113,17 +107,14 @@ theorem findOrAllocLegSlot_preserves_lockedMm {d m p : Ptr} (pf : PFrame d m p) 
     obtain ⟨_, hs2⟩ := (Leg.require_market_ok_iff _ _ _ _ _).mp hk2
     subst s2
     obtain ⟨rfl, rfl⟩ := (pure_ok_iff _ _ _ _).mp h
-    exact ⟨by have := c_max; u64_arith, fun a b => ⟨a, b⟩, rfl, rfl, MemStackOr.refl _ _⟩
+    exact ⟨UInt64.lt_iff_toNat_lt.mp (by assumption : slot < MAX_LEGS), And.intro, rfl, rfl, MemStackOr.refl _ _⟩
   · bdn emp s2 hk2
     obtain ⟨hs2, -, hact⟩ := findEmptySlotLoop_pure p _ 0 emp s s2 rfl hk2
     subst s2
     bdn _ s3 hk3
     obtain ⟨hreq, hs3⟩ := (require_ok_iff _ _ _ _ _).mp hk3
     subst s3
-    have hempLt : emp.toNat < 8 :=
-      have := c_max
-      have := UInt64.lt_iff_toNat_lt.mp (by simpa using hreq)
-      by omega
+    have hempLt : emp.toNat < 8 := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hreq)
     have f := pf.leg hempLt
     have c : Ctx s s d m p (legPtrAt p emp) _ _ _ _ := Ctx.init
     ctx_peel h
@@ -192,7 +183,9 @@ theorem pflMm_of_ctx {d m p : Ptr} (pf : PFrame d m p) {i : UInt64} (hi : i.toNa
   omega
 theorem addRawSync_inv {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi : slot.toNat < 8) (rawAdd cur : UInt64)
     (s s' : SvmState) (hSp : StackRoom s 40)
-    (h : (do let _ ← Leg.add_rawBasis (legPtrAt p slot) rawAdd; syncLegMargins m p slot cur) s = .ok () s') :
+    (h : (do
+      let _ ← Leg.add_rawBasis (legPtrAt p slot) rawAdd
+      syncLegMargins m p slot cur) s = .ok () s') :
     (PflMmExactRead s p → PflMmExactRead s' p) ∧ Dex.read s' d = Dex.read s d ∧
     Market.read s' m = Market.read s m ∧ MemStackOr s s' (PflFoot d m p) := by
   have f := pf.leg hi
@@ -236,129 +229,82 @@ theorem creditLegRaw_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slot : UIn
     {targetSide : UInt8} {rawAdd cur : UInt64} (s s' : SvmState) (hSp : StackRoom s 40)
     (h : creditLegRaw m p slot targetSide rawAdd cur s = .ok () s') : PflKernelInv d m p s s' := by
   have f := pf.leg hi
+  have c : Ctx s s d m p (legPtrAt p slot) _ _ _ _ := Ctx.init
   unfold creditLegRaw at h
-  bdn cs s1 hk
-  obtain ⟨_, hs1⟩ := (Leg.get_side_ok_iff _ _ _ _).mp hk
-  subst s1
+  ctx_peel h
   split at h
-  · have c : Ctx s s d m p (legPtrAt p slot) _ _ _ _ := Ctx.init
-    setL Leg.read_after_set_side
-    have sp2 := storeU8_sp hk
-    bdn kv s3 hk3
-    obtain ⟨_, hs3⟩ := (loadU64_ok_iff _ _ _ _ _).mp hk3
-    subst s3
-    setL Leg.read_after_set_entryK
-    have sp4 := storeU64_sp hk
-    adM Market.read_after_add_activeLegs
-    have sp5 := addU64AtErr_sp hk
-    obtain ⟨hMm, hD, hM, hW⟩ := addRawSync_inv pf hi rawAdd cur _ s' (StackRoom.of_sp_eq hSp (by rw [sp5, sp4, sp2])) h
-    exact pfl_ctx_finish pf hi c rfl rfl hMm hD _ (by rw [hM, c.rm]) hW
-  · obtain ⟨hMm, hD, hM, hW⟩ := addRawSync_inv pf hi rawAdd cur s s' hSp h
-    exact ⟨hMm, hD, ⟨_, hM⟩, hW⟩
+  all_goals
+    ctx_peel h
+    have facts := syncLegMargins_preserves_lockedMm pf hi cur _ s' (StackRoom.of_sp_eq hSp ?_) h
+    · obtain ⟨mm, dex, market, _, writes⟩ := facts
+      exact pfl_ctx_finish pf hi c rfl rfl mm dex _ (by rw [market, c.rm]) writes
+    · simp only [Leg.add_rawBasis, Market.add_activeLegs, Leg.set_side, Leg.set_entryK] at *
+      grind only [→ storeU8_sp, → storeU64_sp, → addU64AtErr_sp]
 theorem debitLegRaw_preserves_inv {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi : slot.toNat < 8)
     {rawSub cur : UInt64} (s s' : SvmState) (hSp : StackRoom s 40)
     (h : debitLegRaw m p slot rawSub cur s = .ok () s') : PflKernelInv d m p s s' := by
   have f := pf.leg hi
   have c : Ctx s s d m p (legPtrAt p slot) _ _ _ _ := Ctx.init
   unfold debitLegRaw at h
-  getL Leg.get_rawBasis_ok_iff
-  setL Leg.read_after_set_rawBasis
-  have hR2 := StackRoom.of_sp_eq hSp (storeU64_sp hk)
+  ctx_peel h
   split at h
-  · setL Leg.read_after_set_side
-    have sp3 := storeU8_sp hk
-    sbM Market.read_after_sub_activeLegs
-    have sp4 := subU64At_sp hk
-    obtain ⟨hMm, hD, hM, _, hW⟩ :=
-      syncLegMargins_preserves_lockedMm pf hi cur _ s' (StackRoom.of_sp_eq hR2 (sp4.trans sp3)) h
-    exact pfl_ctx_finish pf hi c rfl rfl hMm hD _ (by rw [hM, c.rm]) hW
-  · obtain ⟨hMm, hD, hM, _, hW⟩ := syncLegMargins_preserves_lockedMm pf hi cur _ s' hR2 h
-    exact pfl_ctx_finish pf hi c rfl rfl hMm hD _ (by rw [hM, c.rm]) hW
-
+  all_goals
+    ctx_peel h
+    have facts := syncLegMargins_preserves_lockedMm pf hi cur _ s' (StackRoom.of_sp_eq hSp ?_) h
+    · obtain ⟨mm, dex, market, _, writes⟩ := facts
+      exact pfl_ctx_finish pf hi c rfl rfl mm dex _ (by rw [market, c.rm]) writes
+    · simp only [Leg.set_rawBasis, Leg.set_side, Market.sub_activeLegs] at *
+      grind only [→ storeU8_sp, → storeU64_sp, → subU64At_sp]
 /-! ## 5. Stack budget of `syncLegMargins` -/
+private theorem active_stack {active : Bool} {rawB oi raw v : UInt64} {s t : SvmState} (room : StackRoom s 8)
+    (h : activeEffQty active rawB oi raw s = .ok v t) : StackStep s t 8 := (activeEffQty_spec room h).2.1
+private theorem margin_stack {eff oi raw mark bps floor v : UInt64} {s t : SvmState} (room : StackRoom s 16)
+    (h : computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok v t) : StackStep s t 16 :=
+  (computeMarginWithAdlFloor_spec room h).2.1
+private theorem syncStack {m p slot cur : Ptr} {s t : SvmState} (room : StackRoom s 40)
+    (h : syncLegMargins m p slot cur s = .ok () t) : StackStep s t 40 := by
+  unfold syncLegMargins at h
+  svm_symexec +split h using [active_stack, margin_stack]
+  all_goals exact hstack
 theorem syncLegMargins_stack {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (curSlot : UInt64) (s s' : SvmState) (hSp : StackRoom s 40)
     (h : syncLegMargins m p slotIdx curSlot s = .ok () s') : StackStep s s' 40 := by
   have _ := pf.leg hi
-  have hsp : s.stackSp = s.stackSp := rfl
-  unfold syncLegMargins at h
-  sp_peel h hsp
-  bdn eff s5 hk5
-  have hs := (activeEffQty_spec (hSp.mono (by omega)) hk5).2
-  sp_peel h hsp
-  bdn _ _ hk6
-  have hR := MathSpecs.StackStep.room_after (need := 32) (k := 8) (hSp.mono (by omega)) hs.1
-  obtain ⟨_, hs1⟩ := computeMarginWithAdlFloor_spec (hR.mono (by omega)) hk6
-  sp_peel h hsp
-  bdn _ s7 hk7
-  have hR2 := MathSpecs.StackStep.room_after (need := 16) (k := 16) hR hs1.1
-  obtain ⟨_, hs2⟩ := computeMarginWithAdlFloor_spec hR2 hk7
-  have hst := (hs.1.trans hs1.1).trans hs2.1
-  have hsp : s7.stackSp = s7.stackSp := rfl
-  sp_peel h hsp
-  generalize (if (_ != SIDE_FLAT && decide ((_ : UInt64) > 0) && decide ((_ : UInt64) < _)) = true
-    then (_ : UInt64) else _) = newMm at h
-  split at h
-  · sp_peel h hsp
-    exact StackStep.of_sp hst ((((pure_ok_iff _ _ _ _).mp h).2).symm ▸ hsp)
-  · split at h
-    · sp_peel h hsp
-      generalize (if newMm - (_ : UInt64) < (_ : UInt64) then newMm - _ else _) = topUp at h
-      split at h
-      · sp_peel h hsp
-        exact StackStep.of_sp hst ((Leg.set_lockedMm_stackSp _ _ _ _ h).trans hsp)
-      · exact StackStep.of_sp hst ((((pure_ok_iff _ _ _ _).mp h).2).symm ▸ hsp)
-    · exact StackStep.of_sp hst ((((pure_ok_iff _ _ _ _).mp h).2).symm ▸ hsp)
+  exact syncStack hSp h
 theorem StackStep.of_eq {a s b : SvmState} {k : Nat} (e : a.stackSp = s.stackSp) (h : StackStep a b k) :
     StackStep s b k := by
   unfold StackStep at *
   rwa [← e]
-private theorem sync_sp_tail {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi : slot.toNat < 8)
-    {cur : UInt64} {s sa s' : SvmState} (hSp : StackRoom s 40) (hsa : sa.stackSp = s.stackSp)
-    (ht : syncLegMargins m p slot cur sa = .ok () s') : StackStep s s' 40 :=
-  StackStep.of_eq hsa (syncLegMargins_stack pf hi cur sa s' (StackRoom.of_sp_eq hSp hsa) ht)
 theorem debitLegRaw_stack {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi : slot.toNat < 8)
     {rawSub cur : UInt64} (s s' : SvmState) (hSp : StackRoom s 40)
     (h : debitLegRaw m p slot rawSub cur s = .ok () s') : StackStep s s' 40 := by
+  have _ := pf.leg hi
   unfold debitLegRaw at h
-  have hsp : s.stackSp = s.stackSp := rfl
-  sp_peel h hsp
-  split at h
-  · sp_peel h hsp
-    exact sync_sp_tail pf hi hSp hsp h
-  · exact sync_sp_tail pf hi hSp hsp h
+  svm_symexec +split h using [syncStack]
+  all_goals exact hstack
 theorem creditLegRaw_stack {d m p : Ptr} (pf : PFrame d m p) {slot : UInt64} (hi : slot.toNat < 8)
     {targetSide : UInt8} {rawAdd cur : UInt64} (s s' : SvmState) (hSp : StackRoom s 40)
     (h : creditLegRaw m p slot targetSide rawAdd cur s = .ok () s') : StackStep s s' 40 := by
+  have _ := pf.leg hi
   unfold creditLegRaw at h
-  have hsp : s.stackSp = s.stackSp := rfl
-  sp_peel h hsp
-  split at h
-  · sp_peel h hsp
-    exact sync_sp_tail pf hi hSp hsp h
-  · sp_peel h hsp
-    exact sync_sp_tail pf hi hSp hsp h
-
+  svm_symexec +split h using [syncStack]
+  all_goals exact hstack
 /-! ## 6. `bilateralReduceCore` -/
 theorem legCloseCap_step {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
     (h : legCloseCap rawB oi raw s = .ok r s') : StepOK s s' 8 := by
-  unfold legCloseCap at h
-  split at h
-  · exact ((pure_ok_iff _ _ _ _).mp h).2 ▸ StepOK.refl _ _
-  · split at h
-    · exact ((pure_ok_iff _ _ _ _).mp h).2 ▸ StepOK.refl _ _
-    · exact (mulDiv64_step hSp h).2.2
+  exact (legCloseCap_spec hSp h).2
 theorem pflMm_frame {d m p : Ptr} (pf : PFrame d m p) {s s' : SvmState} {W : Ptr → Prop}
     (hW : MemStackOr s s' W) (hD : ∀ x, inSpan p PflOff.size x → ¬ W x) :
     PflMmExactRead s p → PflMmExactRead s' p := fun hx => by
-  consts
-  have hHdr := PortfolioHeader.read_eq_of_memStackOr ⟨pf.vp.1, by have := pf.vp.2; omega⟩ hW
-    fun x hx' => hD x (by have := pf.vp.2; unfold inSpan at hx' ⊢; omega)
-  have hSum : legSum Leg.lockedMm s' p = legSum Leg.lockedMm s p := legSum_congr _ fun j hj => by
-    have hL := legPtrAt_toNat pf hj
-    rw [Leg.read_eq_of_memStackOr (pf.leg hj).vl hW fun x hx' => hD x (by unfold inSpan at hx' ⊢; omega)]
+  have hHdr : PortfolioHeader.read s' p = PortfolioHeader.read s p :=
+    PortfolioHeader.read_eq_of_memStackOr (legLayout.hdrSpan_valid pf.vp) hW
+    fun x hx => hD x (legLayout.hdrSpan_sub_totalSpan hx)
+  have hLeg (j : UInt64) (hj : j.toNat < 8) : Leg.read s' (legPtrAt p j) = Leg.read s (legPtrAt p j) := by
+    rw [← legLayout_ptr]
+    exact Leg.read_eq_of_memStackOr (legLayout.elemSpan_valid pf.vp hj) hW
+      fun _ hx => hD _ (legLayout.elemSpan_sub_totalSpan pf.vp hj hx)
   unfold PflMmExactRead legSumRead sumLockedMm at hx ⊢
-  rwa [hHdr, hSum]
+  rwa [hHdr, legSum_congr _ fun j hj => congrArg Leg.lockedMm (hLeg j hj)]
 theorem pflFoot_disj {d m p q : Ptr} (pfp : PFrame d m p) (hpq : spansDisjoint p PflOff.size q PflOff.size) :
     ∀ x, inSpan p PflOff.size x → ¬ PflFoot d m q x := fun x hx hF => by
   rcases hF with h | h | h
@@ -369,10 +315,10 @@ def BilatInv (d m pL pS : Ptr) (s s' : SvmState) : Prop :=
   (PflMmExactRead s pL → PflMmExactRead s' pL) ∧ (PflMmExactRead s pS → PflMmExactRead s' pS) ∧
   Dex.read s' d = Dex.read s d ∧ (MktGlobalInv (Market.read s m) → MktGlobalInv (Market.read s' m)) ∧
   mktFrozenFields (Market.read s' m) = mktFrozenFields (Market.read s m)
-set_option hygiene false in
-local macro "setMsp " L:ident " into " spv:ident : tactic => `(tactic| (
-  setM $L
-  have $spv := storeU64_sp hk))
+private theorem store_stack_eq {s t : SvmState} {p o v initialSp : UInt64}
+    (run : storeU64 p o v s = .ok () t) (prev : s.stackSp = initialSp) : t.stackSp = initialSp :=
+  (storeU64_sp run).trans prev
+
 theorem reduceTail_of_ctx {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d m pS)
     (hLS : spansDisjoint pL PflOff.size pS PflOff.size) {slotL slotS : UInt64} (hiL : slotL.toNat < 8)
     (hiS : slotS.toNat < 8) {oiL' oiS' rL' rS' adlL' adlS' redL redS cur : UInt64} (s sT s' : SvmState)
@@ -389,13 +335,9 @@ theorem reduceTail_of_ctx {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame 
              debitLegRaw m pS slotS redS cur) sT = .ok () s') :
     BilatInv d m pL pS s s' := by
   have f := pfL.leg hiL
-  setMsp Market.read_after_set_oiLong into sp1
-  setMsp Market.read_after_set_oiShort into sp2
-  setMsp Market.read_after_set_rawBasisLong into sp3
-  setMsp Market.read_after_set_rawBasisShort into sp4
-  setMsp Market.read_after_set_adlLong into sp5
-  setM Market.read_after_set_adlShort
-  have hR6 := StackRoom.of_sp_eq hSp (by rw [storeU64_sp hk, sp5, sp4, sp3, sp2, sp1])
+  ctx_peel h
+  have hR6 := StackRoom.of_sp_eq hSp ((storeU64_sp hk).trans (by
+    solve_by_elim (maxDepth := 12) only [store_stack_eq, *, rfl]))
   bdn _ s7 hk7
   have d1 := debitLegRaw_preserves_inv pfL hiL _ s7 (hR6.mono (by omega)) hk7
   have d2 := debitLegRaw_preserves_inv pfS hiS s7 s'
@@ -410,22 +352,6 @@ theorem reduceTail_of_ctx {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame 
     exact ⟨hA.1, hA.2, hI.2.2.1, hI.2.2.2.1, hI.2.2.2.2.1, hI.2.2.2.2.2⟩
   · rw [d2.mkt.2, d1.mkt.2, c.rm]
     rfl
-theorem reduceTail_inv {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d m pS)
-    (hLS : spansDisjoint pL PflOff.size pS PflOff.size) {slotL slotS : UInt64} (hiL : slotL.toNat < 8)
-    (hiS : slotS.toNat < 8) {oiL' oiS' rL' rS' adlL' adlS' redL redS cur : UInt64} (sT s' : SvmState)
-    (hSp : StackRoom sT 80) (hA : adlL' ≤ ADL_ONE ∧ adlS' ≤ ADL_ONE)
-    (h : (do Market.set_oiLong m oiL'
-             Market.set_oiShort m oiS'
-             Market.set_rawBasisLong m rL'
-             Market.set_rawBasisShort m rS'
-             Market.set_adlLong m adlL'
-             Market.set_adlShort m adlS'
-             debitLegRaw m pL slotL redL cur
-             debitLegRaw m pS slotS redS cur) sT = .ok () s') :
-    (PflMmExactRead sT pL → PflMmExactRead s' pL) ∧ (PflMmExactRead sT pS → PflMmExactRead s' pS) ∧
-    Dex.read s' d = Dex.read sT d ∧ (MktGlobalInv (Market.read sT m) → MktGlobalInv (Market.read s' m)) ∧
-    mktFrozenFields (Market.read s' m) = mktFrozenFields (Market.read sT m) :=
-  reduceTail_of_ctx pfL pfS hLS hiL hiS sT sT s' Ctx.init hSp hA h
 theorem lcc_guard {d m p lp : Ptr} (f : Frame d m p lp) {s0 sa s' : SvmState} {D : Dex} {M : Market}
     {H : PortfolioHeader} {L : Leg} (c : Ctx s0 sa d m p lp D M H L) {n : Nat} (hR : StackRoom sa (n + 8))
     {a b e err : UInt64} {rest : SolanaM Unit}
@@ -433,9 +359,7 @@ theorem lcc_guard {d m p lp : Ptr} (f : Frame d m p lp) {s0 sa s' : SvmState} {D
     ∃ sb, Ctx s0 sb d m p lp D M H L ∧ StackRoom sb n ∧ rest sb = .ok () s' := by
   obtain ⟨x, s1, hk, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
   have hso := legCloseCap_step (hR.mono (by omega)) hk
-  obtain ⟨_, s2, hk2, h3⟩ := (bind_ok_iff _ _ _ _ _).mp h2
-  obtain ⟨_, hs2⟩ := (require_ok_iff _ _ _ _ _).mp hk2
-  subst s2
+  obtain ⟨_, h3⟩ := bind_require_ok h2
   exact ⟨s1, c.stackOnly f hso.2.1, MathSpecs.StackStep.room_after hR hso.1, h3⟩
 private theorem lcc_opt {d m p lp : Ptr} (f : Frame d m p lp) {s0 sa s' : SvmState} {D : Dex} {M : Market}
     {H : PortfolioHeader} {L : Leg} (c : Ctx s0 sa d m p lp D M H L) {n : Nat} (hR : StackRoom sa (n + 8))
@@ -479,31 +403,21 @@ theorem BilatInv.of_pair {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d
   ⟨fun hx => pflMm_frame pfL h2.2.2.2 (pflFoot_disj pfL hLS) (h1.1 hx),
    fun hx => h2.1 (pflMm_frame pfS h1.2.2.2 (pflFoot_disj pfS (spansDisjoint_symm hLS)) hx),
    h2.2.1.trans h1.2.1, fun hx => h2.mkt.1 (h1.mkt.1 hx), h2.mkt.2.trans h1.mkt.2⟩
-private theorem pair_inv {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d m pS)
-    (hLS : spansDisjoint pL PflOff.size pS PflOff.size) {slotS : UInt64} (hiS : slotS.toNat < 8)
-    {tS : UInt8} {aS cur : UInt64} {opL : SolanaM Unit} {s s' : SvmState} (hSp : StackRoom s 80)
-    (h1 : ∀ s1, opL s = .ok () s1 → PflKernelInv d m pL s s1 ∧ StackStep s s1 40)
-    (h : (do opL; creditLegRaw m pS slotS tS aS cur) s = .ok () s') : BilatInv d m pL pS s s' :=
-  let ⟨_, s1, hk1, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  let ⟨hp, hs⟩ := h1 s1 hk1
-  BilatInv.of_pair pfL pfS hLS hp
-    (creditLegRaw_preserves_inv pfS hiS s1 s' (MathSpecs.StackStep.room_after (need := 40) (k := 40) hSp hs) h2)
-theorem creditCreditPair_preserves_inv {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d m pS)
+/-- Either a debit or a credit on the left, followed by a credit on the right, preserves both portfolios. -/
+theorem rawCreditPair_preserves_inv {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d m pS)
     (hLS : spansDisjoint pL PflOff.size pS PflOff.size) {slotL slotS : UInt64} (hiL : slotL.toNat < 8)
-    (hiS : slotS.toNat < 8) {tL tS : UInt8} {aL aS cur : UInt64} (s s' : SvmState) (hSp : StackRoom s 80)
-    (h : (do creditLegRaw m pL slotL tL aL cur; creditLegRaw m pS slotS tS aS cur) s = .ok () s') :
-    BilatInv d m pL pS s s' :=
-  pair_inv pfL pfS hLS hiS hSp (fun s1 hk =>
-    ⟨creditLegRaw_preserves_inv pfL hiL s s1 (hSp.mono (by omega)) hk,
-     creditLegRaw_stack pfL hiL s s1 (hSp.mono (by omega)) hk⟩) h
-theorem debitCreditPair_preserves_inv {d m pL pS : Ptr} (pfL : PFrame d m pL) (pfS : PFrame d m pS)
-    (hLS : spansDisjoint pL PflOff.size pS PflOff.size) {slotL slotS : UInt64} (hiL : slotL.toNat < 8)
-    (hiS : slotS.toNat < 8) {tS : UInt8} {aL aS cur : UInt64} (s s' : SvmState) (hSp : StackRoom s 80)
-    (h : (do debitLegRaw m pL slotL aL cur; creditLegRaw m pS slotS tS aS cur) s = .ok () s') :
-    BilatInv d m pL pS s s' :=
-  pair_inv pfL pfS hLS hiS hSp (fun s1 hk =>
-    ⟨debitLegRaw_preserves_inv pfL hiL s s1 (hSp.mono (by omega)) hk,
-     debitLegRaw_stack pfL hiL s s1 (hSp.mono (by omega)) hk⟩) h
+    (hiS : slotS.toNat < 8) (debit : Bool) {tL tS : UInt8} {aL aS cur : UInt64} (s s' : SvmState)
+    (hSp : StackRoom s 80)
+    (h : ((if debit then debitLegRaw m pL slotL aL cur else creditLegRaw m pL slotL tL aL cur) >>=
+      fun _ => creditLegRaw m pS slotS tS aS cur) s = .ok () s') : BilatInv d m pL pS s s' := by
+  obtain ⟨_, mid, leftRun, rightRun⟩ := (bind_ok_iff ..).mp h
+  have room := hSp.mono (show 40 ≤ 80 by decide)
+  have leftFacts : PflKernelInv d m pL s mid ∧ StackStep s mid 40 := by
+    cases debit
+    · exact ⟨creditLegRaw_preserves_inv pfL hiL s mid room leftRun, creditLegRaw_stack pfL hiL s mid room leftRun⟩
+    · exact ⟨debitLegRaw_preserves_inv pfL hiL s mid room leftRun, debitLegRaw_stack pfL hiL s mid room leftRun⟩
+  exact BilatInv.of_pair pfL pfS hLS leftFacts.1
+    (creditLegRaw_preserves_inv pfS hiS mid s' (leftFacts.2.room_after hSp) rightRun)
 
 /-! ## 8. Bridge to `TypedChainComposition.PflMmExact` -/
 def DataAgrees (s : SvmState) (p : Ptr) (a : ChainAcct) : Prop :=
@@ -513,36 +427,12 @@ theorem portfolio_frame {p : Ptr} (hv : SpanValid p PflOff.size) : portfolioLayo
 theorem chain_leg_eq_read {s : SvmState} {p : Ptr} (hv : SpanValid p PflOff.size) {a : ChainAcct}
     (hMem : DataAgrees s p a) {j : Nat} (hj : j < 8) :
     TypedChainComposition.legOf a j = Leg.read s (legPtrAt p (UInt64.ofNat j)) := by
-  have hf := portfolio_frame hv
-  have hjU := ofNat_toNat' hj
-  have hSt : portfolioLayout.stride.toNat = 104 := rfl
-  have hHd : portfolioLayout.hdr.size.toNat = 144 := rfl
-  have hvJ := portfolioLayout.slot_spanValid hf (idx := UInt64.ofNat j) (by rw [hjU]; exact hj)
-  have hOff : portfolioLayout.slotOffNat j = 144 + j * 104 := by unfold TypedStructArray.slotOffNat; rw [hHd, hSt]
-  have hSlotNat : (portfolioLayout.slotPtr p (UInt64.ofNat j)).toNat = p.toNat + (144 + j * 104) := by
-    have := hf.slotPtr_toNat (idx := UInt64.ofNat j) (by rw [hjU]; exact hj)
-    unfold TypedStructArray.slotPtr
-    rw [this, hjU, hHd, hSt]
-    omega
-  change TypedChainComposition.legOf a j = Leg.read s (portfolioLayout.slotPtr p (UInt64.ofNat j))
-  unfold TypedChainComposition.legOf TypedStructArray.readSlotBytes
-  refine portfolioLayout.elem.readBytes_eq hvJ fun k hk => ?_
-  have hEs : portfolioLayout.elem.size.toNat = 104 := rfl
-  have hTot : PflOff.size.toNat = 976 := rfl
-  rw [byteArrayRead_sliceBytes a.data _ _ k hk, hMem _ (by rw [hTot, hOff]; omega)]
-  congr 1
-  apply UInt64.toNat_inj.mp
-  have h1 := u64_add_ofNat_toNat_noWrap (a := p) (k := portfolioLayout.slotOffNat j + k)
-    (by have := hv.2; rw [hOff]; omega)
-  have h2 := u64_add_ofNat_toNat_noWrap (a := portfolioLayout.slotPtr p (UInt64.ofNat j)) (k := k)
-    (by have := hvJ.2; omega)
-  rw [h1, h2, hSlotNat, hOff]
-  omega
+  exact (TypedArrayAuto.StructArrayLens.readElem_eq_readBytes_codec (L := legLayout)
+    portfolioLayout.elem hv hj (by decide) hMem).symm
 theorem chain_hdr_eq_read {s : SvmState} {p : Ptr} (hv : SpanValid p PflOff.size) {a : ChainAcct}
     (hMem : DataAgrees s p a) : TypedChainComposition.pflOf a = PortfolioHeader.read s p :=
-  have hHd : portfolioLayout.hdr.size.toNat = 144 := rfl
-  have hTot : PflOff.size.toNat = 976 := rfl
-  portfolioLayout.hdr.readBytes_eq (portfolio_frame hv).hdr_spanValid fun k hk => hMem k (by rw [hTot]; omega)
+  portfolioLayout.hdr.readBytes_eq (portfolio_frame hv).hdr_spanValid fun k hk =>
+    hMem k (Nat.lt_of_lt_of_le hk (by decide))
 theorem legSumRead_eq_chainLegSum {s : SvmState} {p : Ptr} (hv : SpanValid p PflOff.size) {a : ChainAcct}
     (hMem : DataAgrees s p a) (hClean : InactiveLegsClean s p) :
     TypedChainComposition.legSum Leg.lockedMm a = legSumRead s p :=
@@ -572,9 +462,4 @@ theorem legSumRead_eq_chainLegSum_slot (sPost : SvmState) (key : Pubkey) (q : Pt
       PflMmExactRead sPost (AccountView.dataPtr q)) :=
   ⟨legSumRead_eq_chainLegSum hv (dataAgrees_readChainAcctFromSlot sPost key q exec hlen) hClean,
    pflMmExact_iff_read hv (dataAgrees_readChainAcctFromSlot sPost key q exec hlen) hClean⟩
-theorem noCpi_serializeTxWithCpi_eq_serializeTx (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey)
-    (ix : ByteArray) (progId : Pubkey) :
-    serializeTxWithCpi c metas signers ix progId defaultCpiHandler = serializeTx c metas signers ix progId :=
-  serializeTxWithCpi_default c metas signers ix progId
-
 end Percolator.Verify.TypedKernelInvPfl

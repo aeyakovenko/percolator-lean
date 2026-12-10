@@ -1,17 +1,7 @@
-import Percolator.Layout
 import LeanSVM.Verify
+import LeanSVM.Verify.StructFrameAuto
 import Percolator.Core.TradeAndLiqOps
 import Percolator.Verify.TypedKernelSpecs
-import LeanSVM.Verify.TypedArrayExt
-import LeanSVM.Verify.TypedCpiExt
-import LeanSVM.Verify.TypedProgram
-import LeanSVM.Verify.PeelFrameAuto
-import LeanSVM.Verify.WireAuto
-import LeanSVM.Verify.FrameAuto
-import LeanSVM.Verify.MathAuto
-import LeanSVM.Verify.SymExec
-import LeanSVM.Verify.StructFrameAuto
-import LeanSVM.Verify.HandlerAuto
 /-! Successful executions of the typed trading handlers, at the states where handlers read/write. -/
 namespace Percolator.Verify.TypedTradeAndLiqSpecs
 open LeanSVM LeanSVM.Input LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SymExec
@@ -24,8 +14,6 @@ local macro "skipStep " h:ident : tactic => `(tactic| obtain ⟨_, _, _, $h⟩ :
 local macro "readByte " h:ident : tactic => `(tactic| have $h := LeanSVM.Verify.bind_loadU8_ok $h)
 local macro "passCheck " h:ident " with " hc:ident : tactic =>
   `(tactic| obtain ⟨$hc, $h⟩ := LeanSVM.Verify.bind_require_ok $h)
-local macro "skipSteps " h:ident n:num : tactic => `(tactic| iterate $n skipStep $h)
-local macro "readBytes " h:ident n:num : tactic => `(tactic| iterate $n readByte $h)
 theorem ifRun {α : Type} {p : Prop} [Decidable p] {a b : SolanaM α}
     {s t : SvmState} {v : α} (h : (if p then a else b) s = .ok v t) : (p ∧ a s = .ok v t) ∨ (¬ p ∧ b s = .ok v t) :=
   if hp : p then .inl ⟨hp, by simpa only [ite_eq_left hp] using h⟩
@@ -51,7 +39,9 @@ theorem matcherLeg_valid {p maxQty limitPrice : UInt64} {buy : UInt8} {price qty
   svm_symexec +split h
   all_goals
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj hret
-    refine ⟨rfl, rfl, hreq.1.1.1, hreq.1.1.2, hreq.1.2, hreq.2, ?_, ?_, hpost⟩ <;> intro hl hb <;>
+    refine ⟨rfl, rfl, hreq.1.1.1, hreq.1.1.2, hreq.1.2, hreq.2, ?_, ?_, hpost⟩
+    all_goals
+      intro hl hb
       first | exact hreq_1 | exact absurd hl hc | exact absurd hb hc_1
 /-! These local frame proofs follow the checks in the typed freshness kernels. -/
 private theorem ta_eq {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
@@ -102,8 +92,8 @@ theorem verifyLegMktFresh_spec (pflData lp freshCtx curSlot : UInt64)
     (hok : verifyLegMktFresh pflData lp freshCtx curSlot requireLocked s = .ok () s') :
     KernelSpecs.AccMemUnchanged s s' ∧ StackStep s s' (if requireLocked then 40 else 24) := by
   unfold verifyLegMktFresh at hok
-  cases requireLocked <;> simp only [Bool.false_eq_true, ↓reduceIte] at hSp hok ⊢ <;>
-    svm_symexec +split hok using [ta_arr, ta_trail, verifyLegFreshAgainstMkt, ta_eq, ta_mg, ta_cs]
+  cases requireLocked <;> simp only [Bool.false_eq_true, ↓reduceIte] at hSp hok ⊢
+  all_goals svm_symexec +split hok using [ta_arr, ta_trail, verifyLegFreshAgainstMkt, ta_eq, ta_mg, ta_cs]
   all_goals unfold KernelSpecs.AccMemUnchanged
   all_goals exact ⟨by svm_frame_close, KernelSpecs.stackStep_mono hstack (by omega)⟩
 private theorem ta_visit {portfolio context slot i : Ptr} {locked : Bool} {s t : SvmState}
@@ -174,7 +164,7 @@ theorem tradeCore_openImChecks {dex market long short args : Ptr} {s post : SvmS
       have := hPos
       skipStep h
       svm_symexec h
-    skipSteps h 2
+    iterate 2 skipStep h
     peel h with ⟨⟩ beforeShort hLong
     exact ⟨_, _, _, beforeShort, hLong, h⟩
 /-- The bilateral trail starts after the raw slot 5 cursor. Advancing from
@@ -220,12 +210,14 @@ private theorem ta_optU8 {β : Type} {p l o : UInt64} {f : UInt8 → SolanaM β}
     (h : (Percolator.Core.Kernels.loadOptU8 p l o >>= f) s = .ok r s') :
     f (if l > o then s.readU8 (p + o) else 0) s = .ok r s' := by
   unfold Percolator.Core.Kernels.loadOptU8 at h
-  by_cases hc : l > o <;> simp only [hc, ↓reduceIte, pure_bind] at h ⊢ <;> first | exact h | exact bind_loadU8_ok h
+  by_cases hc : l > o <;> simp only [hc, ↓reduceIte, pure_bind] at h ⊢
+  all_goals first | exact h | exact bind_loadU8_ok h
 private theorem ta_optU64 {β : Type} {p l o : UInt64} {f : UInt64 → SolanaM β} {r : β} {s s' : SvmState}
     (h : (Percolator.Core.Kernels.loadOptU64 p l o >>= f) s = .ok r s') :
     f (if l ≥ o + 8 then s.readU64 (p + o) else 0) s = .ok r s' := by
   unfold Percolator.Core.Kernels.loadOptU64 at h
-  by_cases hc : l ≥ o + 8 <;> simp only [hc, ↓reduceIte, pure_bind] at h ⊢ <;> first | exact h | exact bind_loadU64_ok h
+  by_cases hc : l ≥ o + 8 <;> simp only [hc, ↓reduceIte, pure_bind] at h ⊢
+  all_goals first | exact h | exact bind_loadU64_ok h
 private theorem ta_alloc {β : Type} {n : UInt64} {f : Ptr → SolanaM β} {r : β} {s s' : SvmState}
     (h : (stackAlloc n >>= f) s = .ok r s') : ∃ p s₁, s₁ = withStackSp s p ∧ f p s₁ = .ok r s' :=
   let ⟨p, s₁, h1, h2⟩ := (bind_ok_iff ..).mp h
@@ -277,7 +269,7 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
   all_goals
     peel h with _ beforeFee hFresh
     svm_symexec h using [Percolator.Core.Kernels.sideEffQty]
-    skipSteps h 3
+    iterate 3 skipStep h
     peel h with maxFee s3 hM
     refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, slot, _, _, beforeFee, hParse, hFresh,
       fun hl hr => checkAllLegsFreshLoop_snapshot (locked := false) hl hr hFresh, i, settled, maxFee, _,
@@ -285,7 +277,7 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩ <;>
       first
       | svm_symexec h
-        skipSteps h 3
+        iterate 3 skipStep h
         svm_symexec h
       | skip
     all_goals
@@ -297,8 +289,6 @@ def resolvedPayout (market : Market) (leg : Leg) : Nat :=
   leg.posPnl.toNat * market.resolvedNum.toNat / market.resolvedDen.toNat
 private theorem tb_setPnl {p v : Ptr} {s s' : SvmState} (h : Leg.set_posPnl p v s = .ok () s') :
     Leg.set_posPnl p v s = .ok () s' ∧ s'.stackSp = s.stackSp := ⟨h, Leg.set_posPnl_stackSp _ _ _ _ h⟩
-private theorem tb_find {f mid i r : UInt64} {s s' : SvmState} (h : findLegLoop f mid i s = .ok r s') : s' = s :=
-  (Percolator.Core.Kernels.Specs.findLegLoop_spec _ _ _ _ _ _ h).1
 /-- A successful claim observes a resolved market and a flat target leg. -/
 theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleClaimResolved input s = .ok () post) :
     ∃ (dex mkt pfl : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr) (parsed checked : SvmState) (i : UInt64),
@@ -319,8 +309,8 @@ theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleCl
         (Market.read checked (AccountView.dataPtr mkt)).resolvedDen) checked = .ok pay beforePay := by
   unfold handleClaimResolved at h
   peel h with ⟨dex, mkt, pfl, slice, pid⟩ parsed hParse
-  skipSteps h 3
-  svm_symexec h using [tb_find]
+  iterate 3 skipStep h
+  svm_symexec h using [findLeg_readOnly]
   subst_vars
   obtain ⟨pay, beforePay, hPay, h⟩ := KernelSpecs.do_if_val_jp_ok h
   refine ⟨dex, mkt, pfl, slice, pid, parsed, _, _, hParse, UInt64.lt_iff_toNat_lt.mp hreq_1, hreq, hreq_2.1,
@@ -358,19 +348,19 @@ theorem handleRefreshLeg_spec {input : Ptr} {s post : SvmState} (h : handleRefre
     freeLegIfEmpty (AccountView.dataPtr pfl) i settled = .ok () post)) := by
   unfold handleRefreshLeg at h
   peel h with ⟨dex, mkt, pfl, slice, pid⟩ parsed hParse
-  skipSteps h 3
+  iterate 3 skipStep h
   svm_symexec h
   peel h with slot clockPost hClock
-  svm_symexec h using [tb_find]
+  svm_symexec h using [findLeg_readOnly]
   svm_symexec +split h 2
   all_goals
     refine ⟨dex, mkt, pfl, slice, pid, parsed, _, clockPost, clockPost₁, slot, _, _, hParse, hClock,
       UInt64.lt_iff_toNat_lt.mp hreq_1, by first | exact (ite_eq_left hc).symm | exact (ite_eq_right hc).symm, ?_⟩
     rcases ifRun h with ⟨probe, h⟩ | ⟨_, h⟩
     · refine Or.inl ⟨beq_iff_eq.mp probe, ?_⟩
-      skipSteps h 3
+      iterate 3 skipStep h
       obtain ⟨_, _, _, h⟩ := KernelSpecs.do_if_val_jp_ok h
-      skipSteps h 9
+      iterate 9 skipStep h
       exact ((bind_ok_iff _ _ _ _ _).mp h).elim fun _ ⟨m, h1, h2⟩ => ⟨_, m, h1, h2⟩
     · passCheck h with zero
       exact Or.inr ⟨beq_iff_eq.mp zero, (bind_ok_iff _ _ _ _ _).mp h⟩
@@ -389,20 +379,18 @@ theorem bankruptProbe_readback {d f i slot : Ptr} {pre marked post : SvmState}
   have hv : SpanValid (legPtrAt f i) Leg.size := portfolioLayout.slot_spanValid hArray hi
   have mark := Leg.set_bankruptMark_memStackOr_struct _ _ _ _ hv hMark
   have stamp := Leg.set_lastRefreshSlot_memStackOr_struct _ _ _ _ hv hStamp
-  have within : (legPtrAt f i).toNat = f.toNat + 144 + i.toNat * 104 := hArray.slotPtr_toNat hi
-  have hd2 : spansDisjoint d Dex.size (portfolioLayout.slotPtr f i) Leg.size := by
-    change d.toNat + 136 ≤ (legPtrAt f i).toNat ∨ (legPtrAt f i).toNat + 104 ≤ d.toNat
-    change d.toNat + 136 ≤ f.toNat ∨ f.toNat + 976 ≤ d.toNat at hdf
-    omega
-  refine ⟨?_, ?_, ?_, fun j hj hne => ?_⟩
-  all_goals try svm_frame_close
-  · show Leg.read post (legPtrAt f i) = { Leg.read pre (legPtrAt f i) with bankruptMark := 1, lastRefreshSlot := slot }
+  have external : (Specs.legLayout.totalSpan f).Disjoint (d, Dex.size) := spansDisjoint_symm hdf
+  have hd2 : spansDisjoint (legPtrAt f i) Leg.size d Dex.size := by
+    rw [← Specs.legLayout_ptr]
+    exact (Specs.legLayout.elemSpan_within_totalSpan hf hi).disjoint external
+  have writes := mark.trans_same stamp
+  refine ⟨?_, portfolioLayout.header_read_after_slot_memStackOr hArray hi writes,
+    Dex.read_eq_of_memStackOr hd writes (fun _ => not_inSpan_of_spansDisjoint hd2), fun j hj hne => ?_⟩
+  · change Leg.read post (legPtrAt f i) =
+      { Leg.read pre (legPtrAt f i) with bankruptMark := 1, lastRefreshSlot := slot }
     svm_field_eq
-  · have hjv := portfolioLayout.slot_spanValid hArray hj
-    have hdisj : spansDisjoint (legPtrAt f i) Leg.size (portfolioLayout.slotPtr f j) Leg.size :=
-      portfolioLayout.slot_disj_other hArray hi hj (Ne.symm hne)
-    show Leg.read post (portfolioLayout.slotPtr f j) = Leg.read pre (portfolioLayout.slotPtr f j)
-    svm_frame_close
+  · exact Leg.read_eq_of_memStackOr (portfolioLayout.slot_spanValid hArray hj) writes
+      (fun _ => not_inSpan_of_spansDisjoint (portfolioLayout.slot_disj_other hArray hi hj hne.symm))
 private theorem packedMask (size tag : UInt64) (ht : tag &&& 3 = tag) : (((size <<< 8) ||| tag) &&& 3) = tag := by
   have h3 (x : UInt64) : (x &&& 3).toNat = x.toNat % 2 ^ 2 := by
     rw [UInt64.toNat_and, show (3 : UInt64).toNat = 2 ^ 2 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
@@ -477,16 +465,16 @@ theorem handleClearDeadLeg_spec {input : Ptr} {s post : SvmState} (h : handleCle
     freeLegIfEmpty (AccountView.dataPtr pfl) i synced = .ok () post := by
   unfold handleClearDeadLeg at h
   peel h with ⟨dex, mkt, pfl, slice, pid⟩ parsed hParse
-  skipSteps h 3
+  iterate 3 skipStep h
   svm_symexec h
   peel h with slot clockPost hClock
-  svm_symexec h using [tb_find]
+  svm_symexec h using [findLeg_readOnly]
   peel h with sf settled hSettle
   rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
   case' inl =>
-    skipSteps h 3
+    iterate 3 skipStep h
     rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-    all_goals skipSteps h 8
+    all_goals iterate 8 skipStep h
   all_goals svm_symexec +split h
   all_goals
     peel h with _ beforeFlat hClose
@@ -551,26 +539,21 @@ theorem handleTradeWithMatcher_spec {input : Ptr} {s post : SvmState}
     (AccountView.dataPtr lp) args 0 settlePre post := by
   unfold handleTradeWithMatcher at h
   peel h with ⟨n, first, slice, pid⟩ parsePre hParse
-  skipSteps h 2
+  iterate 2 skipStep h
   passCheck h with hK
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hK
-  skipSteps h 2
+  iterate 2 skipStep h
   peel h with ⟨dex, taker, owner, lp, prog, ctx, otherIx, otherProg⟩ parsed hAccounts
-  skipSteps h 41
+  repeat skipStep h
   rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-  case' inl => skipSteps h 2
+  case' inl => iterate 2 skipStep h
   all_goals
     peel h with called afterCpi hCpi
     peel h with validated headerState hHeader
     have hHeaderFields := matcherHeader_valid hHeader
-    skipSteps h 13
+    iterate 13 skipStep h
     exact ⟨_, _, _, _, _, _, _, _, _, _, afterCpi, _, hK.1, hK.2, by first | exact Or.inl ⟨_, hCpi⟩ | exact Or.inr hCpi,
       hHeaderFields.1, hHeaderFields.2.1, hHeaderFields.2.2.1, settleMatcherOffersLoop_spec h⟩
-#print axioms handleRefreshLeg_spec
-#print axioms handleTrade_spec
-#print axioms handleLiquidate_spec
-#print axioms handleClearDeadLeg_spec
-#print axioms handleClaimResolved_spec
 private theorem tradePkzRule {β : Type} {p : Ptr} {f : Bool → SolanaM β} {s s' : SvmState} {r : β}
     (h : (Percolator.Core.Kernels.pubkeyIsZero p >>= f) s = .ok r s') :
     f (decide (readPubkey s p = Pubkey.zero)) s = .ok r s' :=
@@ -585,6 +568,25 @@ private theorem tb_some {c : Chain} {key : Pubkey} {P : ChainAcct → Prop} (h :
   cases hc : c.accts key with
   | none => exact absurd h (h0 hc)
   | some a => exact ⟨a, rfl, by rwa [Chain.acctOrEmpty, hc] at h⟩
+/- The serialized signer, ownership and CPI-target facts shared by both entry points. -/
+set_option quotPrecheck false in
+set_option hygiene false in
+local notation "MatcherAuthorization(" c "," metas "," signers "," txIx "," txProg "," hCpi ")" =>
+    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
+      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat (txIx).size) ∧
+      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
+      (∃ a, (c).accts (b.key 1) = some a ∧ a.owner = txProg ∧
+        (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
+      (∃ a, (c).accts (b.key 3) = some a ∧ a.owner = txProg ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
+      (∃ a, (c).accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
+      (∃ a, (c).accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
+      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
+        ((∃ extra : AccountView, cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) extra (b.slotPtr 3) request
+          (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨
+        cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 request (((32 + k * 48) <<< 8) ||| 1) beforeCpi =
+          .ok () afterCpi)
 /-- **Op 23 (`TradeWithMatcher`) serialized-transaction authorization.** A successful compiled
 `handleTradeWithMatcher` on the serialized transaction (`ValidSerializedInput`) forces five facts.
 The taker authority slot is a transaction signer. The taker portfolio is program-owned with `owner` equal to
@@ -595,21 +597,7 @@ theorem handleTradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {s
     {txIx : ByteArray} {txProg : Pubkey}
     (hB : AgaveTxBounds c metas signers txIx) (hCpi : VerifyCpiHandler) {post : SvmState}
     (h : handleTradeWithMatcher ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
-    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
-      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat txIx.size) ∧
-      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
-      (∃ a, c.accts (b.key 1) = some a ∧ a.owner = txProg ∧
-        (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
-      (∃ a, c.accts (b.key 3) = some a ∧ a.owner = txProg ∧
-        (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
-        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
-      (∃ a, c.accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
-      (∃ a, c.accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
-      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
-        ((∃ extra : AccountView, cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) extra (b.slotPtr 3) request
-          (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨
-        cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 request (((32 + k * 48) <<< 8) ||| 1) beforeCpi =
-          .ok () afterCpi) := by
+    MatcherAuthorization(c, metas, signers, txIx, txProg, hCpi) := by
   have hv := serializeTxWithCpi_valid_input_of_bounds c metas signers txIx txProg hCpi hB
   unfold handleTradeWithMatcher at h
   svm_symexec h using [TradeWithMatcherPrefixAccs.unpack, @LeanSVM.Verify.unpack6, tradePkzRule]
@@ -643,9 +631,9 @@ theorem handleTradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {s
     rw [h0] at h6
     have : _ ≤ (8 : UInt64) := hreq_1.2
     u64_arith
-  skipSteps h 18
+  iterate 18 skipStep h
   rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-  case' inl => skipSteps h 2
+  case' inl => iterate 2 skipStep h
   all_goals
     peel h with called afterCpi hCall
     exact ⟨b, nd, hv, hrequireSigner, (b.slot_info (nd 2)).2.2.2.2.2.2.2.1.mp hrequireSigner,
@@ -667,21 +655,7 @@ theorem dispatch_tradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta}
       .ok (n, first, ix, pid) (serializeTxWithCpi c metas signers txIx txProg hCpi))
     (hOp : (serializeTxWithCpi c metas signers txIx txProg hCpi).readU8 ix.ptr = IxOp.tradeWithMatcher)
     (h : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
-    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
-      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat txIx.size) ∧
-      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
-      (∃ a, c.accts (b.key 1) = some a ∧ a.owner = txProg ∧
-        (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
-      (∃ a, c.accts (b.key 3) = some a ∧ a.owner = txProg ∧
-        (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
-        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
-      (∃ a, c.accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
-      (∃ a, c.accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
-      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
-        ((∃ extra : AccountView, cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) extra (b.slotPtr 3) request
-          (((32 + k * 48) <<< 8) ||| 3) beforeCpi = .ok () afterCpi) ∨
-        cpiCallMatcher (b.slotPtr 4) (b.slotPtr 5) 0 0 request (((32 + k * 48) <<< 8) ||| 1) beforeCpi =
-          .ok () afterCpi) := by
+    MatcherAuthorization(c, metas, signers, txIx, txProg, hCpi) := by
   apply handleTradeWithMatcher_auth_spec hB hCpi (post := post)
   unfold Percolator.Core.dispatch at h
   svm_symexec h
@@ -690,7 +664,8 @@ theorem dispatch_tradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta}
   rw [u64_add_0, hOp] at h
   simp (config := { decide := true }) only [↓reduceIte] at h
   exact h
-#print axioms handleTradeWithMatcher_spec
-#print axioms handleTradeWithMatcher_auth_spec
-#print axioms dispatch_tradeWithMatcher_auth_spec
 end Percolator.Verify.TypedTradeAndLiqSpecs
+
+open Lean Elab Command in
+#eval show CommandElabM Unit from liftTermElabM do
+  LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedTradeAndLiqSpecs."
