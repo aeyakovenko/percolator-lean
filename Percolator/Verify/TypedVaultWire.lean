@@ -183,19 +183,16 @@ private theorem vault_credit (P : PostGen codec b src dst mint amount du au sPos
     obtain ⟨token, mint, auth, delegate, balance⟩ := spl_eq_of_data_eq owner data
     exact ⟨v', hv', token.mpr init, mint, auth, delegate, by rw [balance, ite_eq_right dest, Nat.add_zero]⟩
 
+private theorem outsideFour {A B C D R : Prop} (f : ¬ A → ¬ B → ¬ C → ¬ D → R)
+    (outside : ¬ (A ∨ B ∨ C ∨ D)) : R :=
+  f (outside ∘ Or.inl) (outside ∘ Or.inr ∘ Or.inl)
+    (outside ∘ Or.inr ∘ Or.inr ∘ Or.inl) (outside ∘ Or.inr ∘ Or.inr ∘ Or.inr)
+
 private abbrev transferStep (hInv : w.Inv c)
     (pre : PreGen codec b stSz stMagic) (post : PostGen codec b src dst mint amount du au sPost)
     (state : DirtyOK w c (commitTx c metas signers sPost) (b.key 1)) :=
-  stepFacts_core (o := o) hInv _ (fun k a clean =>
-    let h := not_or.mp clean
-    let j := not_or.mp h.2
-    let t := not_or.mp j.2
-    post.others k a h.1 j.1 t.1 t.2)
-    (fun k clean =>
-      let h := not_or.mp clean
-      let j := not_or.mp h.2
-      let t := not_or.mp j.2
-      post.othersNone k h.1 j.1 t.1 t.2) (xferDirty pre post state)
+  stepFacts_core (o := o) hInv _ (fun k a => outsideFour (post.others k a))
+    (fun k => outsideFour (post.othersNone k)) (xferDirty pre post state)
 
 end Transfer
 
@@ -326,7 +323,7 @@ private theorem dirtyOK_mktSlot (hInv : w.Inv c) {b : TxSlotBundle c metas signe
 /-! ## 7. Portfolio dirty-key certificates (shared by Op 6 / Op 7) -/
 /-- Portfolio state slot rewritten by a typed header update `au` that keeps the DEX link and `totalLockedMm`, with
     every leg slot byte-identical: the global portfolio invariant (`PflMmExact`) survives. -/
-private theorem dirtyOK_portfolio_upd {c' : AccountDb} {k : Pubkey} {pre post : ChainAcct} (hInv : w.Inv c)
+theorem dirtyOK_portfolio_upd {c' : AccountDb} {k : Pubkey} {pre post : ChainAcct} (hInv : w.Inv c)
     (hPre : c.accts k = some pre) (hPost : c'.accts k = some post) (hsz : post.data.size = pre.data.size) (hOwn :
     pre.owner = w.progId) (hSize : pre.data.size = portfolioLayout.totalSize.toNat) (hMag : byteArrayReadU32 pre.data
     0 = MAGIC_PORTFOLIO) {au : PortfolioHeader → PortfolioHeader} (hAu : ∀ p, (au p).dex = p.dex ∧ (au
@@ -351,14 +348,15 @@ end Commit
 theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
   constructor
   all_goals intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun hScope
-  · obtain ⟨b, Auth, -, -, hAuthF, Pre, Post, Legs⟩ := handleDepositCollateral_gen hB hPol hRun
+  · obtain ⟨b, Auth, -, -, hAuthF, Pre, ⟨Post, _⟩, Legs⟩ := handleDepositCollateral_complete hB hPol hRun
     obtain ⟨a1, hac, hao, hasz, har⟩ := Post.stateCommit
     have hLeg j hj := portfolio_legs_of_bytes (Legs a1 hac) (j := j) hj
     exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
       (dirtyOK_portfolio_upd hInv Pre.stPresent hac hasz Pre.stOwner Pre.stSize Pre.stMagic
         (au := fun p => {p with capital := p.capital + byteArrayReadU64 ix 1})
         (fun p => ⟨rfl, rfl⟩) har hLeg)
-  · obtain ⟨b, Auth, -, -, hPda, hLeV, Pre, Post, a1, hac1, hLegs⟩ := handleWithdrawCollateral_gen hB hPol hRun
+  · obtain ⟨b, Auth, -, -, hPda, hLeV, Pre, ⟨Post, _⟩, ⟨a1, hac1, hLegs⟩, _⟩ :=
+      handleWithdrawCollateral_complete hB hPol hRun
     obtain ⟨a2, hac, -, hasz, har⟩ := Post.stateCommit
     cases hac1.symm.trans hac
     exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
@@ -366,23 +364,22 @@ theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
       (dirtyOK_portfolio_upd hInv Pre.stPresent hac hasz Pre.stOwner Pre.stSize Pre.stMagic
         (au := fun p => {p with capital := p.capital - byteArrayReadU64 ix 1})
         (fun p => ⟨rfl, rfl⟩) har hLegs)
-  · obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositInsurance_gen hB hPol hRun
-    exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩)
+  case' depositInsurance =>
+    obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post, _⟩ := handleDepositInsurance_gen_noWrap hB hPol hRun
+  case' depositBuffer =>
+    obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositBuffer_gen hB hPol hRun
+  case depositInsurance | depositBuffer =>
+    exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun _ => ⟨rfl, rfl, rfl, rfl⟩)
       ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
-  · obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawInsurance_gen hB hPol hRun
-    exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
-      (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
-      (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
-  · obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleClaimReward_gen hB hPol hRun
-    exact stepFacts_withdrawGen (o := .claimReward) rfl hInv hSig b hScope rewardSlots Auth hPda hLeV Pre Post
-      (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
-      (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
-  · obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositBuffer_gen hB hPol hRun
-    exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩)
-      ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
-  · obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol hRun
-    exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
-      (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
+  case' claimReward =>
+    obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, ⟨Post, _⟩⟩ := handleClaimReward_complete hB hPol hRun
+  case' withdrawInsurance =>
+    obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawInsurance_gen hB hPol hRun
+  case' withdrawBuffer =>
+    obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol hRun
+  all_goals
+    exact stepFacts_withdrawGen rfl hInv hSig b hScope _ Auth hPda hLeV Pre Post
+      (fun _ _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
       (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 #print axioms vaultOpsPres
 end Percolator.Verify.TypedVaultWire
