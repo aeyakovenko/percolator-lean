@@ -212,6 +212,28 @@ theorem rewardModule_startEpoch_excess_rollover_conserved (s : SvmState)
   refine ⟨(), s1, (require_ok_iff ..).mpr ⟨by decide, rfl⟩, (bind_ok_iff ..).mpr ⟨_, t, run, ?_⟩⟩
   exact (bind_ok_iff ..).mpr ⟨(), t, (require_ok_iff ..).mpr ⟨by decide, rfl⟩, rfl⟩
 
+/-- At `MAX_RATE_E6`, the init-time bound makes the full-pot `minBatch` check decisive:
+    the capped pot remains positive and never falls below the configured batch. -/
+theorem rewardModule_startEpoch_never_belowMinBatch_at_maxRate
+    (s : SvmState) (hsp : 8 ≤ s.stackSp.toNat)
+    (totalPot minBatch : UInt64) (hPos : 1 ≤ minBatch)
+    (hInit : minBatch ≤ 4_611_686_018_427) (hTotal : minBatch ≤ totalPot) :
+    ∃ s1 epochPot,
+      RewardModule.maxEpochPotU64 RewardModule.MAX_RATE_E6 s =
+        .ok 4_611_686_018_427 s1 ∧
+      epochPot = (if totalPot ≤ 4_611_686_018_427 then totalPot else 4_611_686_018_427) ∧
+      0 < epochPot ∧ minBatch ≤ epochPot := by
+  obtain ⟨s1, hMax, _⟩ := rewardModule_maxEpochPot_at_maxRate s hsp
+  refine ⟨s1, (if totalPot ≤ 4_611_686_018_427 then totalPot else 4_611_686_018_427),
+    hMax, rfl, ?_, ?_⟩
+  · split
+    · exact UInt64.lt_of_lt_of_le (by decide : (0 : UInt64) < 1)
+        (UInt64.le_trans hPos hTotal)
+    · decide
+  · split
+    · exact hTotal
+    · exact hInit
+
 theorem oracleAdapter_maxOracleStaleness_rejects_extremes :
     OracleAdapter.MAX_ORACLE_STALENESS = MAX_STALENESS ∧
     ¬ (200_000 ≤ OracleAdapter.MAX_ORACLE_STALENESS) ∧

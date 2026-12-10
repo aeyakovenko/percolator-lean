@@ -740,6 +740,9 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
     SolanaM.require ((← loadU32 (AccountView.dataPtr targetEscrow) 109) == 0) RErr.badBurnMode
   SolanaM.require (epochSlots >= MIN_EPOCH_SLOTS && epochSlots <= MAX_EPOCH_SLOTS) PErr.invalidParams
   SolanaM.require (minBatchQuote >= 1) PErr.invalidParams
+  -- At `MAX_RATE_E6`, one epoch retains at most `floor((2^62-1) * 10^6 / 10^12)`.
+  -- Capping `minBatchQuote` here keeps every valid rate able to fund a configured batch.
+  SolanaM.require (minBatchQuote <= 4_611_686_018_427) PErr.invalidParams
   SolanaM.require (initReserveRateE6 >= MIN_RATE_E6 && initReserveRateE6 <= MAX_RATE_E6) PErr.invalidParams
 
   let cData := AccountView.dataPtr cfg
@@ -846,12 +849,14 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   let totalPot ← checkedAdd64 roll pulled
   let minBatch ← loadU64 cData RewOff.minBatchQuote
   let resRate ← loadU64 cData RewOff.reserveRateE6
+  -- Decide funding from the full pot before rate-based truncation. This makes `belowMinBatch`
+  -- exactly the intended `totalPot < minBatch` condition, never a permanent cap-induced lock.
+  SolanaM.require (totalPot >= minBatch) RErr.belowMinBatch
   -- Over-cap pots NEVER lock: only the portion that keeps `virtBids <= MAX_VIRT_BIDS` goes into
   -- this epoch; the excess rolls over (`epochPot + excessRoll = totalPot`, exact conservation).
   let maxPot ← maxEpochPotU64 resRate
   let epochPot : UInt64 := if totalPot <= maxPot then totalPot else maxPot
   let excessRoll : UInt64 := totalPot - epochPot
-  SolanaM.require (epochPot >= minBatch) RErr.belowMinBatch
   let virtBids ← computeVirtBidsU64 epochPot resRate
   let epSlots ← loadU64 cData RewOff.epochSlots
   let curSlot ← getSlot

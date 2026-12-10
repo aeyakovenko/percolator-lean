@@ -14765,6 +14765,184 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     );
 }
 
+/// Test 77: Issue #58 (`RewardModule` permanent `StartEpoch` lock).
+///
+/// A legacy config may carry `minBatchQuote > maxEpochPotU64 MAX_RATE_E6`. `StartEpoch`
+/// must decide funding from the full pot before rate-based capping, then retain the
+/// bounded epoch pot and roll the one-atom excess over without a `belowMinBatch` lock.
+pub fn test_77_issue58_start_epoch_min_batch_above_max_pot(elf: &[u8], reward_elf: &[u8]) {
+    let mut e = BoringEnv::new(elf);
+    let rew_prog = Address::new_unique();
+    e.svm.add_program(rew_prog, reward_elf).unwrap();
+    let rew_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+    let rew_cfg = rew_cfg_kp.pubkey();
+    let (rew_pda, rew_bump) =
+        Address::find_program_address(&[b"rewm", rew_cfg.as_ref()], &rew_prog);
+    let m_rew = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    send_ok(
+        &mut e.svm,
+        ix_create_market_with_reward(
+            e.prog_id,
+            e.dex,
+            m_rew,
+            e.mint,
+            e.oracle.pubkey(),
+            e.payer.pubkey(),
+            100 * POS_SCALE,
+            10,
+            500,
+            0,
+            1000,
+            500,
+            50,
+            50,
+            75,
+            1_000_000 * POS_SCALE,
+            POS_SCALE,
+            rew_pda,
+        ),
+        &e.payer,
+        &[&e.payer],
+    );
+    e.markets.push(m_rew);
+
+    let t_mint = Address::new_unique();
+    {
+        let mut md = vec![0u8; 82];
+        md[36..44].copy_from_slice(&(1_000_000 * POS_SCALE).to_le_bytes());
+        md[44] = 6;
+        md[45] = 1;
+        e.svm.set_account(
+            t_mint,
+            Account {
+                lamports: 10_000_000,
+                data: md,
+                owner: TOKEN_PROGRAM_ID,
+                executable: false,
+                rent_epoch: 0,
+            },
+        ).unwrap();
+    }
+    let rew_qv = create_tok_acc(&mut e.svm, &e.mint, &rew_pda, 0);
+    let rew_esc = create_tok_acc(&mut e.svm, &t_mint, &rew_pda, 0);
+    let max_pot: u64 = 4_611_686_018_427;
+    let oversized_min_batch = max_pot + 1;
+
+    send_err_custom(
+        &mut e.svm,
+        ix_init_reward(
+            rew_prog,
+            rew_cfg,
+            e.payer.pubkey(),
+            e.prog_id,
+            e.dex,
+            m_rew,
+            rew_pda,
+            e.mint,
+            rew_qv,
+            TOKEN_PROGRAM_ID,
+            t_mint,
+            rew_esc,
+            TOKEN_PROGRAM_ID,
+            None,
+            rew_bump,
+            0,
+            32,
+            oversized_min_batch,
+            100_000,
+        ),
+        &e.payer,
+        &[&e.payer, &rew_cfg_kp],
+        103,
+        "Issue #58: InitReward rejects minBatch above the max-rate epoch cap",
+    );
+    send_ok(
+        &mut e.svm,
+        ix_init_reward(
+            rew_prog,
+            rew_cfg,
+            e.payer.pubkey(),
+            e.prog_id,
+            e.dex,
+            m_rew,
+            rew_pda,
+            e.mint,
+            rew_qv,
+            TOKEN_PROGRAM_ID,
+            t_mint,
+            rew_esc,
+            TOKEN_PROGRAM_ID,
+            None,
+            rew_bump,
+            0,
+            32,
+            100_000,
+            100_000,
+        ),
+        &e.payer,
+        &[&e.payer, &rew_cfg_kp],
+    );
+
+    let patch = |svm: &mut LiteSVM, acc: Address, off: usize, value: &[u8]| {
+        let mut account = svm.get_account(&acc).unwrap();
+        account.data[off..off + value.len()].copy_from_slice(value);
+        svm.set_account(acc, account).unwrap();
+    };
+    patch(&mut e.svm, rew_qv, 64, &oversized_min_batch.to_le_bytes());
+    patch(&mut e.svm, rew_cfg, 336, &oversized_min_batch.to_le_bytes());
+    patch(&mut e.svm, rew_cfg, 344, &1_000_000_000_000u64.to_le_bytes());
+    patch(&mut e.svm, rew_cfg, 368, &oversized_min_batch.to_le_bytes());
+
+    let ep = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+    send_ok(
+        &mut e.svm,
+        ix_start_epoch(
+            rew_prog,
+            rew_cfg,
+            ep,
+            e.dex,
+            m_rew,
+            rew_pda,
+            e.mint,
+            e.dex_vault,
+            rew_qv,
+            TOKEN_PROGRAM_ID,
+            e.prog_id,
+        ),
+        &e.payer,
+        &[&e.payer],
+    );
+
+    let active = read_u64(&e.svm, &rew_cfg, 360);
+    let roll = read_u64(&e.svm, &rew_cfg, 368);
+    let epoch_pot = read_u64(&e.svm, &ep, 48);
+    let virt = read_u64(&e.svm, &ep, 56);
+    assert_eq!(
+        active,
+        max_pot,
+        "Issue #58: epoch pot MUST cap at the max-rate bound"
+    );
+    assert_eq!(roll, 1, "Issue #58: the one-atom excess MUST roll over exactly");
+    assert_eq!(
+        epoch_pot,
+        max_pot,
+        "Issue #58: EpochState.quotePot MUST match activeQuote"
+    );
+    assert_eq!(
+        active + roll,
+        oversized_min_batch,
+        "Issue #58: quote conservation MUST hold"
+    );
+    assert!(
+        virt >= 1 && virt <= 0x3FFF_FFFF_FFFF_FFFF,
+        "Issue #58: virtBids MUST remain in [1, MAX_VIRT_BIDS]"
+    );
+    println!(
+        "       [t77] Issue #58 PASSED: max-rate cap starts with minBatch={oversized_min_batch}, \
+         active={active}, rollover={roll}, virtBids={virt}"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -14842,6 +15020,12 @@ mod tests {
         publish(&mut e.svm, 1_000);
         send_ok(&mut e.svm, crank, &e.payer, &[&e.payer]);
         assert_eq!(premium(&e.svm), PREM_ZERO);
+    }
+
+    #[test]
+    fn boring_77_issue58_start_epoch_min_batch_above_max_pot() {
+        let (e, _, _, _, _, rew, _, _, _) = load_elfs();
+        test_77_issue58_start_epoch_min_batch_above_max_pot(&e, &rew);
     }
 
     fn load_elfs() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
