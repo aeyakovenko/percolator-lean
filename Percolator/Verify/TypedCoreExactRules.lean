@@ -14,6 +14,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Math LeanSVM.Verify.SymExec
 open Percolator Percolator.Core.SimpleOps Percolator.TypedAccounts
 namespace Percolator.Verify.TypedCoreExactRules
 open SvmPeel (PureOp)
+open TypedTradeWire3 (kernelClock_iff)
 open MathAuto (checkedMul64_lift mulDiv64_lift)
 open WireAuto.CpiBufAuto
 set_option hygiene false in
@@ -227,10 +228,6 @@ local elab "simplePrivate% " id:ident : term => pure (mkConst (mkPrivateNameCore
 private theorem createUnpack_pure (input : Ptr) : PureM (Lifecycle.CreateMarketAccs.unpack input) := by
   unfold Lifecycle.CreateMarketAccs.unpack
   exact PureM.bind (PeelFrameAuto.instUnpack4 input _).pureM fun _ => PureM.pure _
-private theorem kernClock_iff (r : UInt64) (s s' : SvmState) :
-    Percolator.Core.Kernels.getClockSlot s = .ok r s' ↔ getClockSlot s = .ok r s' := by
-  unfold Percolator.Core.Kernels.getClockSlot getClockSlot getClock loadU64
-  simp only [bind_ok_iff, stackAlloc_ok_iff, require_ok_iff, rawLoadU64_ok_iff, UInt64.add_zero]
 private theorem pubkeyCopy_written {dst src : Ptr} {s t : SvmState}
     (h : pubkeyCopy dst src s = .ok () t) : ∃ k, t = writePubkey s dst k := by
   unfold pubkeyCopy rawLoadU64 rawStoreU64 at h
@@ -243,7 +240,7 @@ private theorem birthClock {β : Type} {f : UInt64 → SolanaM β} {r : β} {s t
     ∃ u, MemStackOr s u (fun _ => False) ∧ MathSpecs.StackStep s u 40 ∧ f s.slot u = .ok r t := by
   obtain ⟨value, u, clock, next⟩ := (bind_ok_iff ..).mp h
   obtain ⟨v, _, frame, stack, cont⟩ := AgaveAuto.step_getClockSlot hLo
-    ((bind_ok_iff ..).mpr ⟨value, u, (kernClock_iff value s u).mp clock, next⟩)
+    ((bind_ok_iff ..).mpr ⟨value, u, (kernelClock_iff value s u).mp clock, next⟩)
   exact ⟨v, frame.to_memStackOr hHi, stack, cont⟩
 private theorem createMarket_tail {mData ixPtr ixLen fundingCfg : UInt64} {sA s' : SvmState}
     (hv : SpanValid mData Market.size) (h : (do
@@ -798,16 +795,14 @@ private theorem cb_close {m : Ptr} {raw : UInt64} {side : UInt8} {s t : SvmState
       closeSingleLegSide m Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff raw true
     else closeSingleLegSide m Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff raw true) s = .ok () t) :
     WdArm side raw (Market.read s m) (Market.read t m) ∧ StackStep s t 16 := by
-  unfold WdArm closeSingleLegSide at *
-  rw [← status]
-  split at h
-  all_goals
-    rename_i hl
-    simp only [hl, Bool.false_eq_true, ↓reduceIte]
-    svm_symexec +split h using [cb_adl]
-    all_goals
-      refine ⟨?_, hstack.mono (by omega)⟩
-      svm_pres_close
+  have run : closeSingleLegSide m (InvMkt.sOi (side == SIDE_LONG)) (InvMkt.sRaw (side == SIDE_LONG))
+      (InvMkt.sAdl (side == SIDE_LONG)) raw true s = .ok () t := by
+    split at h <;> simp only [InvMkt.sOi, InvMkt.sRaw, InvMkt.sAdl, *, Bool.false_eq_true, ↓reduceIte]
+  obtain ⟨oi, adl, _, read, _, stack⟩ := InvMkt.closeSide_effect _ hv room run
+  refine ⟨?_, stack⟩
+  rw [read]
+  unfold WdArm InvMkt.closedSide
+  split <;> exact ⟨status, rfl, rfl, rfl, rfl⟩
 private theorem cb_healthy {oi mn eff raw a : UInt64} (hmn : mn.toNat ≤ oi.toNat) (hEff : eff.toNat ≤ mn.toNat)
     (hle : oi - eff ≤ raw)
     (ha : a.toNat = if raw = 0 ∨ raw ≤ mn - eff then 1000000000 else 1000000000 * (mn - eff).toNat / raw.toNat)
@@ -1043,7 +1038,7 @@ private theorem cc_twmUnpack {input : Ptr} {β : Type} {f : _ → SolanaM β} {s
 private theorem cc_clock {β : Type} {f : UInt64 → SolanaM β} {s s' : SvmState} {r : β}
     (h : (Percolator.Core.Kernels.getClockSlot >>= f) s = .ok r s') : (LeanSVM.getClockSlot >>= f) s = .ok r s' := by
   obtain ⟨v, t, h1, h2⟩ := (bind_ok_iff ..).mp h
-  exact (bind_ok_iff ..).mpr ⟨v, t, (kernClock_iff v s t).mp h1, h2⟩
+  exact (bind_ok_iff ..).mpr ⟨v, t, (kernelClock_iff v s t).mp h1, h2⟩
 private theorem cc_prep {β : Type} {a b i : Ptr} {f : Ptr → SolanaM β} {s s' : SvmState} {r : β}
     (h : (prepMatcherOffersLoop a b i >>= f) s = .ok r s') :
     ∃ x t, prepMatcherOffersLoop a b i s = .ok x t ∧ f x t = .ok r s' := (bind_ok_iff ..).mp h
@@ -1196,23 +1191,19 @@ theorem tradeCore_mode0_spread_band {d m pL pS args : Ptr} (qf : QuadFrame d m p
   svm_symexec h using [cc_clock, checkOracleFresh]
   have hSpClk : StackRoom s₁ 760 := hstack.room_after (need := 760) hSp
   peel h with slotL s12 hAllocL
-  obtain ⟨hiL, hActL, -, -, -, -, sp12, -⟩ := findOrAllocLegSlot_pres qf.pfL _ _ hAllocL
+  obtain ⟨hiL, -, -, -, -, -, sp12, -⟩ := findOrAllocLegSlot_pres qf.pfL _ _ hAllocL
   peel h with slotS s13 hAllocS
-  obtain ⟨hiS, hActS, -, -, -, hMS, sp13, -⟩ := findOrAllocLegSlot_pres qf.pfS _ _ hAllocS
+  obtain ⟨hiS, -, -, -, -, -, sp13, -⟩ := findOrAllocLegSlot_pres qf.pfS _ _ hAllocS
   have hSp13 : StackRoom s13 760 := InvMkt.sr_of_sp (InvMkt.sr_of_sp hSpClk sp12) sp13
-  have hL13 := pfl_unchanged_of_memBelowSpOr qf.swap (InvMkt.sr_of_sp hSpClk sp12).2
-    (hMS.weaken (Nat.le_refl _) fun _ hm => Or.inr (Or.inr hm))
   svm_symexec h
   peel h with r1 s14 hSetL
-  obtain ⟨-, -, -, -, -, hM14, hSt14, -⟩ :=
-    settleAndRefreshLeg_pres qf.pfL hiL _ (by rwa [hL13.2.1 _ hiL]) (hSp13.mono (by omega)) hSetL
-  have hSp14 : StackRoom s14 704 := hSt14.room_after (need := 704) (k := 56) (hSp13.mono (by omega))
+  have frL := settleAndRefreshLeg_frame qf.pfL hiL (hSp13.mono (by omega)) hSetL
+  have hSp14 := frL.stack.room_after (need := 704) hSp13
   peel h with r2 s15 hSetS
-  obtain ⟨-, -, -, -, -, -, hSt15, -⟩ := settleAndRefreshLeg_pres qf.pfS hiS _
-    (by rwa [(pfl_unchanged_of_memBelowSpOr qf hSp13.2 hM14).2.1 _ hiS]) (hSp14.mono (by omega)) hSetS
-  have hRoom : StackRoom s15 16 := (hSt15.room_after (need := 648) (k := 56) (hSp14.mono (by omega))).mono (by omega)
+  have frS := settleAndRefreshLeg_frame qf.pfS hiS (hSp14.mono (by omega)) hSetS
+  have hRoom : StackRoom s15 16 := frS.stack.room_after (hSp14.mono (by decide))
   peel h with ⟨⟩ s16 hSpr
-  exact ⟨_, _, s12, s13, s14, s15, s16, slotL, slotS, r1, r2, (kernClock_iff _ _ _).mpr hgetClockSlot, hAllocL,
+  exact ⟨_, _, s12, s13, s14, s15, s16, slotL, slotS, r1, r2, (kernelClock_iff _ _ _).mpr hgetClockSlot, hAllocL,
     hAllocS, hSetL, hSetS, hRoom, hSpr,
     applyExecSpread_clamp_band _ _ _ _ _ _ _ (Nat.le_trans (by decide) hRoom.1) hSpr⟩
 /-- **F-12 (Op 11, open arm end-to-end).** The arguments used by the selected Core call to produce

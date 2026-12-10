@@ -43,19 +43,9 @@ theorem matcherLeg_valid {p maxQty limitPrice : UInt64} {buy : UInt8} {price qty
     all_goals
       intro hl hb
       first | exact hreq_1 | exact absurd hl hc | exact absurd hb hc_1
-/-! These local frame proofs follow the checks in the typed freshness kernels. -/
-private theorem ta_eq {rawB oi raw r : UInt64} {s s' : SvmState} (hSp : StackRoom s 8)
-    (h : effQtyCeil rawB oi raw s = .ok r s') :
-    StackStep s s' 8 ∧ MemStackOr s s' (fun _ => False) ∧ s'.slot = s.slot := (Specs.effQtyCeil_spec hSp h).2
-private theorem ta_mg {eff oi raw mark bps floor r : UInt64} {s s' : SvmState} (hSp : StackRoom s 16)
-    (h : computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r s') :
-    StackStep s s' 16 ∧ MemStackOr s s' (fun _ => False) ∧ s'.slot = s.slot :=
-  (Specs.computeMarginWithAdlFloor_spec hSp h).2
-private theorem ta_cs {a b d q : UInt64} {s s' : SvmState} (hd : 0 < d.toNat) (hSp : StackRoom s 8)
-    (h : mulDiv64CeilSat a b d s = .ok q s') :
-    StackStep s s' 8 ∧ MemStackOr s s' (fun _ => False) ∧ s'.slot = s.slot := (Specs.mulDiv64CeilSat_spec hd hSp h).2
+open Percolator.Core.Kernels.Specs (succ_toNat lt8_of_not_ge ge8_of_ge)
 private theorem ta_inc {i c : UInt64} (h : i < c) : c.toNat - (i + 1).toNat < c.toNat - i.toNat := by u64_arith
-private theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
+theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
     PureM (findMktInArrLoop mktArr lpKey i count) := by
   intro s r t h
   unfold findMktInArrLoop at h
@@ -63,10 +53,6 @@ private theorem findMktInArrLoop_pure (mktArr lpKey i count : UInt64) :
   all_goals first | exact hpost | exact findMktInArrLoop_pure mktArr lpKey (i + 1) count s r t h
 termination_by count.toNat - i.toNat
 decreasing_by all_goals exact ta_inc hc
-private theorem ta_arr {β : Type} {a k i c : UInt64} {f : UInt64 → SolanaM β} {r : β} {s s' : SvmState}
-    (h : (findMktInArrLoop a k i c >>= f) s = .ok r s') : ∃ m, f m s = .ok r s' :=
-  let ⟨m, _, h2⟩ := bind_pureM_ok (findMktInArrLoop_pure _ _ _ _) h
-  ⟨m, h2⟩
 private theorem ta_dec {c : UInt64} (h : c > 0) : (c - 1).toNat < c.toNat := by u64_arith
 /-- Trailing market lookup reads memory and identifies a matching canonical slot on a hit. -/
 theorem findMktInTrailLoop_readback {cur key count m : Ptr} {s t : SvmState}
@@ -83,46 +69,86 @@ theorem findMktInTrailLoop_readback {cur key count m : Ptr} {s t : SvmState}
       | exact ⟨rfl, fun _ => ⟨hc_2, hc_1⟩⟩
 termination_by count.toNat
 decreasing_by all_goals exact ta_dec hc
-private theorem ta_trail {β : Type} {a k c : UInt64} {f : UInt64 → SolanaM β} {r : β} {s s' : SvmState}
-    (h : (findMktInTrailLoop a k c >>= f) s = .ok r s') : ∃ m, f m s = .ok r s' :=
-  let ⟨m, _, h1, h2⟩ := (bind_ok_iff ..).mp h
-  ⟨m, (findMktInTrailLoop_readback h1).1 ▸ h2⟩
+private theorem findMktInArrLoop_rule {arr key i n r : UInt64} {s s' : SvmState}
+    (h : findMktInArrLoop arr key i n s = .ok r s') :
+    SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 0 :=
+  AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_pureM (findMktInArrLoop_pure _ _ _ _) h _ _)
+private theorem findMktInTrailLoop_rule {cur key rem r : UInt64} {s s' : SvmState}
+    (h : findMktInTrailLoop cur key rem s = .ok r s') :
+    SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' 0 :=
+  AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_eq (findMktInTrailLoop_readback h).1 _ _)
+private theorem verifyLegFresh_rule {pflData lp mkt progId curSlot : UInt64} {rl : Bool} {s s' : SvmState}
+    (h : verifyLegFreshAgainstMkt pflData lp mkt progId curSlot rl s = .ok () s')
+    (hSp : StackRoom s (if rl then 40 else 24)) :
+    SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' (if rl then 40 else 24) := by
+  unfold verifyLegFreshAgainstMkt at h
+  cases rl
+  all_goals
+    simp only [Bool.false_eq_true, ↓reduceIte, Bool.or_false, Bool.or_true] at hSp h ⊢
+    svm_symexec +split h using [effQtyCeil, Specs.margin_frame, Specs.ceilSat_frame]
+    all_goals first
+    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (.of_eq hpost _ _)
+    | exact AccountFrameAuto.StepFrame.iff_symFrame.mp (by svm_step_compose)
+private theorem verifyLegMktFresh_rule {pflData lp freshCtx curSlot : UInt64} {rl : Bool} {s s' : SvmState}
+    (h : verifyLegMktFresh pflData lp freshCtx curSlot rl s = .ok () s')
+    (hSp : StackRoom s (if rl then 40 else 24)) :
+    SymExec.SymFrame (fun _ => False) s s' ∧ StackStep s s' (if rl then 40 else 24) := by
+  svm_symexec +split h using [verifyLegMktFresh, findMktInArrLoop_rule, findMktInTrailLoop_rule, verifyLegFresh_rule]
+  all_goals exact ⟨hframe, hstack⟩
 theorem verifyLegMktFresh_spec (pflData lp freshCtx curSlot : UInt64)
     (requireLocked : Bool) (s s' : SvmState) (hSp : StackRoom s (if requireLocked then 40 else 24))
     (hok : verifyLegMktFresh pflData lp freshCtx curSlot requireLocked s = .ok () s') :
     KernelSpecs.AccMemUnchanged s s' ∧ StackStep s s' (if requireLocked then 40 else 24) := by
-  unfold verifyLegMktFresh at hok
-  cases requireLocked <;> simp only [Bool.false_eq_true, ↓reduceIte] at hSp hok ⊢
-  all_goals svm_symexec +split hok using [ta_arr, ta_trail, verifyLegFreshAgainstMkt, ta_eq, ta_mg, ta_cs]
-  all_goals unfold KernelSpecs.AccMemUnchanged
-  all_goals exact ⟨by svm_frame_close, KernelSpecs.stackStep_mono hstack (by omega)⟩
-private theorem ta_visit {portfolio context slot i : Ptr} {locked : Bool} {s t : SvmState}
-    (h : checkAllLegsFreshLoop portfolio context slot i locked s = .ok () t) (hp : portfolioLayout.frame portfolio)
-    (hRoom : StackRoom s ((8 - i.toNat) * if locked then 40 else 24)) (j : UInt64) (hij : i.toNat ≤ j.toNat)
-    (hj : j.toNat < 8) (ha : (legAt s portfolio j).active ≠ 0) (hs : (legAt s portfolio j).side ≠ SIDE_FLAT) :
-    (legAt s portfolio j).lastRefreshSlot = slot := by
-  have hi : i.toNat < 8 := by omega
-  have next := nextIndex hi
-  have hk : StackRoom s (if locked then 40 else 24) := hRoom.mono (Nat.le_mul_of_pos_left _ (by omega))
-  have hin : ¬ i ≥ MAX_LEGS := fun hh => Nat.not_le_of_lt hi (UInt64.le_iff_toNat_le.mp hh)
-  rw [checkAllLegsFreshLoop, dite_eq_right hin] at h
-  svm_symexec +split h using [verifyLegMktFresh_spec]
-  all_goals
-    obtain ⟨mid, hMem, hSt, h⟩ : ∃ mid, KernelSpecs.AccMemUnchanged s mid ∧
-        StackStep s mid (if locked then 40 else 24) ∧
-        checkAllLegsFreshLoop portfolio context slot (i + 1) locked mid = .ok () t :=
-      ⟨_, by first | assumption | exact KernelSpecs.AccMemUnchanged.refl s, by first | assumption | exact .refl s _, h⟩
-    by_cases he : j = i
-    · subst he
-      first | exact hreq | exact absurd ha hc | exact absurd hs hc_1
-    · have hSpan := portfolioLayout.slot_spanValid hp hj
-      have hSame : legAt s portfolio j = legAt mid portfolio j := Leg.read_eq_of_mem_agree hSpan
-        (fun x hx => hMem x (Nat.not_lt_of_ge (Nat.le_trans hSpan.1 hx.1)))
-      rw [hSame] at ha hs ⊢
-      have hne : i.toNat ≠ j.toNat := fun hh => he (UInt64.toNat_inj.mp hh.symm)
-      exact ta_visit h hp (hSt.room_after (hRoom.mono (by split <;> omega))) j (by omega) hj ha hs
-termination_by 8 - i.toNat
-decreasing_by all_goals omega
+  have ⟨frame, stack⟩ := verifyLegMktFresh_rule hok hSp
+  exact ⟨fun x hx => frame.mem x (not_or_intro (fun lt => hx (Nat.lt_of_lt_of_le lt hSp.2)) id), stack⟩
+/-- Freshness of leg `j` of `p` at `s`, as enforced by one `checkAllLegsFreshLoop` iteration. -/
+private def LegFreshAt (s : SvmState) (p cur j : UInt64) (rl : Bool) : Prop :=
+  let L := Leg.read s (legPtrAt p j)
+  L.active ≠ 0 → L.side ≠ SIDE_FLAT →
+    L.lastRefreshSlot = cur ∧ (rl = true → L.bankruptMark = 0 ∧ L.cachedMm ≤ L.lockedMm)
+theorem freshLoop_frame {p : Ptr} (pf : portfolioLayout.frame p)
+    (fc cur idx : UInt64) (rl : Bool) {s s' : SvmState}
+    (hSp : StackRoom s ((8 - idx.toNat) * if rl then 40 else 24))
+    (h : checkAllLegsFreshLoop p fc cur idx rl s = .ok () s') :
+    AccountFrameAuto.StepFrame (fun _ => False) ((8 - idx.toNat) * if rl then 40 else 24) s s' ∧
+    ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 →
+      let L := Leg.read s' (legPtrAt p j)
+      L.active ≠ 0 → L.side ≠ SIDE_FLAT →
+        L.lastRefreshSlot = cur ∧ (rl = true → L.bankruptMark = 0 ∧ L.cachedMm ≤ L.lockedMm) := by
+  induction idx using checkAllLegsFreshLoop.induct p generalizing s with
+  | case1 idx hge =>
+    rw [checkAllLegsFreshLoop, dite_eq_left hge] at h
+    obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp h
+    exact ⟨AccountFrameAuto.StepFrame.refl _ _ _, fun j hj hj8 => absurd (ge8_of_ge hge) (by omega)⟩
+  | case2 idx hlt ih =>
+    have h8 := lt8_of_not_ge hlt
+    have hs := succ_toNat h8
+    have room : StackRoom s (if rl then 40 else 24) := hSp.mono (by split <;> omega)
+    have hfin : ∀ sMid, AccountFrameAuto.StepFrame (fun _ => False) (if rl then 40 else 24) s sMid →
+        checkAllLegsFreshLoop p fc cur (idx + 1) rl sMid = .ok () s' → LegFreshAt s p cur idx rl →
+        AccountFrameAuto.StepFrame (fun _ => False) ((8 - idx.toNat) * if rl then 40 else 24) s s' ∧
+        ∀ j : UInt64, idx.toNat ≤ j.toNat → j.toNat < 8 → LegFreshAt s' p cur j rl := by
+      intro sMid hMid hNext hIdx
+      obtain ⟨hRest, hAll⟩ := ih (hMid.stack.room_after (hSp.mono (by split <;> omega))) hNext
+      have hTot := (hMid.trans_same hRest).relax (k₂ := (8 - idx.toNat) * if rl then 40 else 24) (by split <;> omega)
+      refine ⟨hTot, fun j hj hj8 => ?_⟩
+      by_cases hje : j.toNat = idx.toNat
+      · obtain rfl : j = idx := UInt64.toNat_inj.mp hje
+        have valid := portfolioLayout.slot_spanValid pf hj8
+        unfold LegFreshAt
+        change SpanValid (legPtrAt p j) Leg.size at valid
+        rw [Leg.read_eq_of_mem_agree valid (hTot.accMemUnchanged (Nat.le_trans hSp.2 valid.1) (fun _ _ => id))]
+        exact hIdx
+      · exact hAll j (by omega) hj8
+    rw [checkAllLegsFreshLoop, dite_eq_right hlt] at h
+    svm_symexec +split h using [verifyLegMktFresh_rule]
+    all_goals
+      refine hfin _ (by svm_step_compose) h ?_
+      first
+        | exact fun hA => absurd hA ‹_›
+        | exact fun _ hS => absurd hS ‹_›
+        | exact fun _ _ => ⟨‹_›, fun _ => ‹_›⟩
+        | exact fun _ _ => ⟨‹_›, fun hrl => absurd hrl ‹_›⟩
 /-- On a portfolio account, the per-index observations refer to a single
 snapshot whenever the freshness loop has its stack budget. -/
 theorem checkAllLegsFreshLoop_snapshot {portfolio context slot : Ptr} {locked : Bool}
@@ -130,7 +156,13 @@ theorem checkAllLegsFreshLoop_snapshot {portfolio context slot : Ptr} {locked : 
     (h : checkAllLegsFreshLoop portfolio context slot 0 locked s = .ok () post) :
     ∀ j : UInt64, j.toNat < 8 → (legAt s portfolio j).active ≠ 0 →
     (legAt s portfolio j).side ≠ SIDE_FLAT → (legAt s portfolio j).lastRefreshSlot = slot :=
-  fun j hj => ta_visit h hp (room.mono (by split <;> decide)) j (Nat.zero_le _) hj
+  fun j hj ha hs => by
+    have ⟨frame, visited⟩ := freshLoop_frame hp context slot 0 locked (room.mono (by split <;> decide)) h
+    have valid := portfolioLayout.slot_spanValid hp hj
+    have eq := Leg.read_eq_of_mem_agree valid (frame.accMemUnchanged (Nat.le_trans room.2 valid.1) (fun _ _ => id))
+    change legAt post portfolio j = legAt s portfolio j at eq
+    rw [← eq] at ha hs ⊢
+    exact (visited j (Nat.zero_le _) hj ha hs).1
 /-- Successful IM checking yields the exact capital inequality on the header
 read after the freshness walk. -/
 theorem requirePortfolioIm_header {portfolio context slot : Ptr} {s post : SvmState}
