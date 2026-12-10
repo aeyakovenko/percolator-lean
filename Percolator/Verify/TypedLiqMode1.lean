@@ -27,10 +27,8 @@ theorem checkAllLegsFreshLoop_stack (pflData freshCtx curSlot idx : UInt64) (rl 
     exact ⟨(pure_ok_iff ..).mp h |>.2 ▸ MemStackOr.refl _ _, (pure_ok_iff ..).mp h |>.2 ▸ StackStep.refl _ _⟩
   | case2 idx hge ih =>
     have hi : idx.toNat < 8 := Nat.lt_of_not_ge fun hh => hge (UInt64.le_iff_toNat_le.mpr hh)
-    have rem : 8 - idx.toNat = (8 - (idx + 1).toNat) + 1 := by
-      rw [nextIndex hi]
-      omega
-    rw [rem, Nat.add_one_mul] at hSp ⊢
+    have next := nextIndex hi
+    rw [show 8 - idx.toNat = (8 - (idx + 1).toNat) + 1 by omega, Nat.add_one_mul] at hSp ⊢
     rw [checkAllLegsFreshLoop, dite_eq_right hge] at h
     svm_symexec +split h using [vlmf_r]
     all_goals first
@@ -92,11 +90,8 @@ theorem settle_keeps {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : 
   refine ⟨fun ⟨hI, hC, hP⟩ => ?_, ((TypedTradeWire1.settle_idk pf hi curSlot ab).run (fun _ => hSp) h).1⟩
   obtain ⟨_, _, _, _, c, hk, hlk⟩ :=
     settleAndRefreshLeg_preserves_inv pf hi curSlot ab s s' rr rfl rfl rfl rfl hSp hSF hRW hI hC h
-  have hP' : PflMmExactRead s' p := by
-    unfold PflMmExactRead legSumRead
-    rw [c.rh]
-    exact hlk hP
-  exact ⟨⟨c.rm ▸ hk.1, c.rd ▸ hk.2.2.2.2.2, hP'⟩, c.rm ▸ hk.2.1, MemStackOr.weaken (fun _ => wall_pflFoot pf hi) c.w⟩
+  exact ⟨⟨c.rm ▸ hk.1, c.rd ▸ hk.2.2.2.2.2, show _ = _ from c.rh ▸ hlk hP⟩, c.rm ▸ hk.2.1,
+    MemStackOr.weaken (fun _ => wall_pflFoot pf hi) c.w⟩
 def TakerGuards (dex pfl lq lo : AccountView) (progId : Ptr) (s : SvmState) : Prop :=
   requireNonDup lq PErr.aliasedAccounts s = .ok () s ∧ requireNonDup lo PErr.aliasedAccounts s = .ok () s ∧
   requireSigner lo Err.missingRequiredSignature s = .ok () s ∧ requireWritable lq Err.invalidAccountData s = .ok () s ∧
@@ -147,11 +142,6 @@ def LiqPrefix (input : Ptr) (s sPost : SvmState) (dex mkt victim liqTok mint vau
       (liqRawClose shortfall (PortfolioHeader.read sSettle (AccountView.dataPtr victim)).capital
         (Leg.read sSettle (legPtrAt (AccountView.dataPtr victim) slotIdx)).lockedMm reqQty rawB)
       curSlot mid freshCtx slotIdx sFee = .ok () sPost
-private theorem fresh_frame {s t : SvmState} {arr ctx : Ptr} (room : StackRoom s 240)
-    (arrayEnd : arr.toNat + 8 = s.stackSp.toNat) (ctxEnd : ctx.toNat + 40 = arr.toNat)
-    (frame : SymExec.SymFrame (fun x => ((((SymExec.WSpan (arr + 0) 8 x ∨ SymExec.WSpan (ctx + 0) 8 x) ∨
-      SymExec.WSpan (ctx + 8) 8 x) ∨ SymExec.WSpan (ctx + 16) 8 x) ∨ SymExec.WSpan (ctx + 24) 8 x) ∨
-      SymExec.WSpan (ctx + 32) 8 x) s t) : MemStackOr s t (fun _ => False) := by svm_frame_close
 theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2048)
     (hPF : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) s →
@@ -168,21 +158,18 @@ theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2
   unfold handleLiquidate at h
   obtain ⟨⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩, hParse, h⟩ :=
     bind_pureM_ok (liqUnpack_pure _) h
-  dsimp only at h
   obtain ⟨n, hn, h⟩ := bind_pureM_ok (PureM.numAccounts _) h
   obtain ⟨mode, _, h⟩ := bind_pureM_ok (loadOptU8_pure _ _ _) h
   obtain ⟨hMode, h⟩ := bind_require_ok h
   obtain ⟨reqQty, _, h⟩ := bind_pureM_ok (loadOptU64_pure _ _ _) h
   obtain ⟨⟨⟩, hDMP, h⟩ := bind_pureM_ok (checkDMP_pure dex mkt victim pid) h
-  obtain ⟨⟨⟩, hMD, h⟩ := bind_pureM_ok (requireDexM_pure _ _ _) h
-  obtain ⟨⟨⟩, hPD, h⟩ := bind_pureM_ok (requireDexP_pure _ _ _) h
-  have pf := hPF dex mkt victim liqTok mint vault tokProg slice pid hParse hDMP hMD hPD
+  iterate 2 obtain ⟨⟨⟩, linked, h⟩ := bind_pureM_ok (PureM.requireKeyEq _ _ _) h
+  have pf := hPF dex mkt victim liqTok mint vault tokProg slice pid hParse hDMP ‹_› ‹_›
   obtain ⟨⟨⟩, hVM, h⟩ := bind_pureM_ok (vaultMint_pure _ _ _ _) h
   obtain ⟨⟨⟩, hKN, h⟩ := bind_pureM_ok (PureM.requireKeyNe _ _ _) h
   obtain ⟨_, h⟩ := bind_require_ok (bind_loadU8_ok h)
   obtain ⟨curSlot, sIn, hClock, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨cm, cs, cr⟩ := getClockSlot_stk (hSp.mono (by omega)) hClock
-  have hIn : Stk s sIn 40 := ⟨cm, cs⟩
   have hSpIn := cs.room_after (need := 2008) hSp
   obtain ⟨⟨⟩, _, h⟩ := bind_pureM_ok (oracleFresh_pure _ _) h
   obtain ⟨mid, _, h⟩ := SvmPeel.bind_pureM_ok h
@@ -192,8 +179,7 @@ theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2
   obtain ⟨side, _, h⟩ := SvmPeel.bind_pureM_ok h
   obtain ⟨rawB, _, h⟩ := SvmPeel.bind_pureM_ok h
   obtain ⟨hOpen, h⟩ := bind_require_ok h
-  obtain ⟨_, -, h⟩ := SvmPeel.bind_pureM_ok h
-  obtain ⟨-, h⟩ := bind_require_ok h
+  obtain ⟨-, h⟩ := bind_require_ok (bind_loadU64_ok h)
   have hi : slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hIndex)
   obtain ⟨shortfall, sSettle, hSettle, h⟩ := (bind_ok_iff _ _ _ _ _).mp h
   obtain ⟨hKS, hStS⟩ := settle_keeps pf hi curSlot (mode == 0) (hSpIn.mono (by omega)) hSettle
@@ -213,26 +199,22 @@ theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2
     obtain ⟨fee, feeIn, feeOut, mathStep, meta', out⟩ :=
       liqPostFresh_split _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ (steps.room_after (hSp.mono (by decide))) rest
     exact ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, mode, side, n, reqQty, rawB, slotIdx,
-      curSlot, mid, shortfall, ctx, sIn, sSettle, u, hParse, hn, hDMP, hMD, hPD, hVM, hKN, of_decide_eq_true hMode,
-      hi, hOpen.1, UInt64.lt_iff_toNat_lt.mp hOpen.2, cr, hIn, hLoc, hSettle, total, steps,
-      (LiqKeeps.of_stk pf hIn).trans (hKS.trans (LiqKeeps.of_stk pf total)), fee, feeIn, feeOut, mathStep,
+      curSlot, mid, shortfall, ctx, sIn, sSettle, u, hParse, hn, hDMP, ‹_›, ‹_›, hVM, hKN, of_decide_eq_true hMode,
+      hi, hOpen.1, UInt64.lt_iff_toNat_lt.mp hOpen.2, cr, ⟨cm, cs⟩, hLoc, hSettle, total, steps,
+      (LiqKeeps.of_stk pf ⟨cm, cs⟩).trans (hKS.trans (LiqKeeps.of_stk pf total)), fee, feeIn, feeOut, mathStep,
       (((MPq.of_pres mp_clock hClock).trans (MPq.of_pres (mp_settle _ _ _ _ _ _) hSettle)).trans metadata).trans
         meta', out⟩
-  clear hKS hPF hSp hSettle hLoc hLM hDMP hMD hPD hParse hIn
   svm_symexec +split h
   all_goals
     change (checkAllLegsFreshLoop victim.dataPtr freshCtx curSlot 0 false >>= fun _ => tail freshCtx) sSettle₈ =
       .ok () sPost at h
     clear_value tail
     obtain ⟨⟨⟩, u, loop, rest⟩ := (bind_ok_iff ..).mp h
-    have setup : Stk sSettle sSettle₈ 48 := ⟨fresh_frame (hSpS.mono (by decide)) halloc (by
-      rw [hsSettle₂, hsSettle₁] at halloc_1
-      exact halloc_1) hframe, hstack⟩
-    have fresh := checkAllLegsFreshLoop_stack _ _ _ 0 false (hstack.room_after (hSpS.mono (by decide))) loop
     have before : MPq sSettle sSettle₈ := by
       rw [hsSettle₈, hsSettle₇, hsSettle₆, hsSettle₅, hsSettle₄, hsSettle₃, hsSettle₂, hsSettle₁]
       exact ⟨rfl, rfl⟩
-    exact ⟨_, u, Stk.trans (k1 := 48) (k2 := 192) setup ⟨fresh.1, fresh.2⟩,
+    exact ⟨_, u, Stk.trans (k1 := 48) (k2 := 192) ⟨by svm_frame_close, hstack⟩
+        (checkAllLegsFreshLoop_stack _ _ _ 0 false (hstack.room_after (hSpS.mono (by decide))) loop),
       before.trans (MPq.of_pres (mp_cafl _ _ _ _ _ 0 rfl) loop), rest⟩
 section Bundle
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
