@@ -268,7 +268,8 @@ private theorem stepFacts_deposit (hInv : w.Inv c) (hSig : ExtendedSignerOk w.is
 private theorem stepFacts_withdrawGen (hOut : o.isOutflow = true) (hInv : w.Inv c)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) {α : Type} {codec :
       TypedStructCodec
-    α} {stSz : UInt64} {stMagic : UInt32} (b : TxSlotBundle c metas signers ix w.progId 7) (sl : TransferSlots)
+    α} {stSz : UInt64} {stMagic : UInt32} (b : TxSlotBundle c metas signers ix w.progId 7)
+    (hScope : w.VaultSeedScope o metas) (sl : TransferSlots)
     {amount : UInt64} {du : Dex → Dex} {au : α → α} (Auth : Authorization b sl) (hPda : b.key sl.vault ∉ signers → ∃
     bump : UInt8, pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (b.key 0) bump) (pubkeyToBytes w.progId) = pubkeyToBytes
     (b.key sl.vault)) (hLeV : amount.toNat ≤ (Dex.readBytes (b.acct 0).data).vaultBalance.toNat) (Pre : PreGen codec b
@@ -285,7 +286,8 @@ private theorem stepFacts_withdrawGen (hOut : o.isOutflow = true) (hInv : w.Inv 
   by_cases hkS : b.key sl.vault = w.vaultKey
   · -- the vault is the source: the PDA seeds force the DEX slot to be our DEX
     obtain ⟨bump, hpd⟩ := hPda (hkS ▸ w.vaultKey_not_mem_signers hSig)
-    have hk0 : b.key 0 = w.dexKey := (w.vaultPdaTargetSeedUnique (b.key 0) bump (hkS ▸ hpd)).1
+    have hDomain := hScope hOut (Nat.lt_of_lt_of_le (by decide : 0 < 7) b.hLen) bump
+    have hk0 : b.key 0 = w.dexKey := (w.vaultPdaTargetSeedUnique (b.key 0) bump hDomain (hkS ▸ hpd)).1
     obtain rfl : b.acct sl.vault = vA := same_acct hPS hkS hV
     obtain rfl : b.acct 0 = dA := same_acct Pre.dexPresent hk0 hD
     obtain ⟨v', hvc, hvo, hvsz, hvm, hvow, hvst, hvdel, hfund, hvamt, -⟩ := P.srcCommit
@@ -374,11 +376,11 @@ private theorem sliceBytes_congrB {a b : ByteArray} (off len : Nat) (h : ∀ k, 
   exact h i.val i.isLt
 end Commit
 
-/-- All 7 `Percolator.Core.VaultOps` handlers preserve `TypedWorld.Inv`, `TypedWorld.Frozen` and the ledger
-    inequality, unconditionally over compiled `Percolator.Core.dispatch`. -/
+/-- All 7 compiled vault handlers preserve the invariant, frozen fields and ledger inequality
+    under the vault seed scope in `HandlerPres`. -/
 theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
   constructor
-  all_goals intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
+  all_goals intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun hScope
   · obtain ⟨b, Auth, -, -, hAuthF, Pre, Post, Legs⟩ := handleDepositCollateral_gen hB hPol hRun
     obtain ⟨a1, hac, hao, hasz, har⟩ := Post.stateCommit
     have hLeg : ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes a1.data j =
@@ -401,7 +403,7 @@ theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
   · obtain ⟨b, Auth, -, -, hPda, hLeV, Pre, Post, a1, hac1, hLegs⟩ := handleWithdrawCollateral_gen hB hPol hRun
     obtain ⟨a2, hac, -, hasz, har⟩ := Post.stateCommit
     cases hac1.symm.trans hac
-    exact stepFacts_withdrawGen rfl hInv hSig b vaultSlots Auth hPda hLeV Pre Post
+    exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
       (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
       (dirtyOK_portfolio_upd hInv Pre.stPresent hac hasz Pre.stOwner Pre.stSize Pre.stMagic
         (au := fun p => {p with capital := p.capital - byteArrayReadU64 ix 1})
@@ -410,17 +412,19 @@ theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w := by
     exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩)
       ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
   · obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawInsurance_gen hB hPol hRun
-    exact stepFacts_withdrawGen rfl hInv hSig b vaultSlots Auth hPda hLeV Pre Post (fun d _ => ⟨rfl, rfl, rfl, rfl⟩)
-      ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
+    exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
+      (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
+      (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
   · obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleClaimReward_gen hB hPol hRun
-    exact stepFacts_withdrawGen (o := .claimReward) rfl hInv hSig b rewardSlots Auth hPda hLeV Pre Post
+    exact stepFacts_withdrawGen (o := .claimReward) rfl hInv hSig b hScope rewardSlots Auth hPda hLeV Pre Post
       (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
       (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
   · obtain ⟨b, Auth, -, -, -, hAuthF, Pre, Post⟩ := handleDepositBuffer_gen hB hPol hRun
     exact stepFacts_deposit hInv hSig b Auth hAuthF Pre Post (fun d => ⟨rfl, rfl, rfl, rfl⟩)
       ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
   · obtain ⟨b, Auth, -, -, -, -, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol hRun
-    exact stepFacts_withdrawGen rfl hInv hSig b vaultSlots Auth hPda hLeV Pre Post (fun d _ => ⟨rfl, rfl, rfl, rfl⟩)
-      ⟨by decide, by decide⟩ (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
+    exact stepFacts_withdrawGen rfl hInv hSig b hScope vaultSlots Auth hPda hLeV Pre Post
+      (fun d _ => ⟨rfl, rfl, rfl, rfl⟩) ⟨by decide, by decide⟩
+      (dirtyOK_mktSlot hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id⟩)
 #print axioms vaultOpsPres
 end Percolator.Verify.TypedVaultWire

@@ -2,7 +2,9 @@
 
 This file lists what the exchange is supposed to guarantee, who can attack it, and — for each invariant — **which theorem backs it, at which proof tier, and what is not covered**. It describes the current `main`. Metrics, tier definitions, the module map and the full list of known gaps are in [`PROOFS.md`](PROOFS.md); the product-facing summary is [`README.md`](README.md).
 
-**Tiers** (from [`PROOFS.md` §1](PROOFS.md)): **A** unconditional over every `ProgramAgaveTrace` of the compiled `Percolator.Core.dispatch`; **B** constructive witness on the compiled dispatch; **C** conditional theorem or explicit arithmetic bound; **D** compiled single-handler / companion spec; **E** pure model.
+**Tiers** **A** chain invariant over compiled `Core.dispatch` with vault seed coverage, **B** constructive witness
+on compiled dispatch, **C** conditional theorem or arithmetic bound, **D** compiled handler or companion spec,
+and **E** pure model. [Tier definitions](PROOFS.md)
 
 The typed Core spans 2,578 lines, with another 464 in `Layout.lean`. The eight companions span 6,635 lines.
 The proof stack has 44 `Typed*` files (43 audited plus `TypedHygieneCheck`) and four `Pure*` files.
@@ -36,7 +38,7 @@ Vault debits occur only on opcodes `7, 9, 12, 21, 25`. [Tier A theorems][custody
 | Lean 4 kernel, build hygiene | `[propext, Classical.choice, Quot.sound]` only | `TypedHygieneCheck` over 47 non-empty prefixes (41 `Typed*`, 4 `Pure*`, `Percolator.Core.Kernels.Specs.`, `Percolator.Verify.KernelSpecs.`; syntactic heuristic with known false negatives); no `sorry`, `native_decide` or `bv_decide` tactic in `Percolator/`. `decide +kernel` is used in 4 files (see `PROOFS.md` §3). |
 | `lean-svm` pin | `9d624a28b0ecfdf946711013b942723acfaaee23` | Agave, SPL Token v1, PDA derivation. |
 | `--certify` | 11 targets (9 production + 2 fixtures) in `scripts/build-and-test.sh` | Lowering, optimization and refinement checks, plus a check of the emitted ELF layout/bytes against the assembler's own output. `Lower`, the assembler and `emitElf` remain in the TCB; no `CertifiedElfBinding` / `StaticProgramEquiv` theorem instantiates the production `.so` files yet. |
-| `TypedWorld` assumptions | Structure fields | Vault is an off-curve PDA derived from `[TAG_DEX_VAULT, dex, bump]`, seed-unique, never an allowed inbound-CPI signer; signer authenticity via `allowedSigners`. |
+| `TypedWorld` assumptions | Structure fields | Concrete off-curve PDA, scoped seed uniqueness, signer policy. |
 | Companion CPI contracts | Hypotheses of Tier-C/D theorems | `CoreInsDepositCpiContract`, `LpTrace` (hypotheses). `CalleeHardening` is a proven conclusion (`calleeLinkFacts`); `typed_proofD_calleeLinked_cash_floor` is a pure `LpPool`/`LpTrace` model result conjoined with it. `CalleeLink` gaps: **b1–b3** — legacy `calleeLinkedCpiHandler` passes `id` for clock/rent/`isExecutable` sysvars, only the `Full` handler copies them; **b5** — `commitOneCpiAccount` patches only the original `dataLen` plus lamports, not realloc/owner changes. |
 | SPL quote mint | Deployment fact | Classic SPL Token v1. See the freeze-authority boundary below. |
 | Upgrade authority | **Outside every theorem** | No loader or upgrade-authority statement appears in `Typed*`/`Pure*`. |
@@ -48,7 +50,15 @@ The default `handleInitDex` policy (`allowFreeze = 0`) rejects any quote mint wi
 
 ### 1.3 Global assumptions every Tier-A statement carries
 
-A `TypedWorld w` (above) and a start state with `w.Inv c0` — or a `CleanGenesis` followed by one successful `Op 0 InitDex` ([`TypedGenesisReachable.from_genesis_initDex_agaveTrace_preserves_globalInv`](Percolator/Verify/TypedGenesisReachable.lean#L1051); `CleanGenesis` requires a preallocated zeroed Dex account owned by the program, a system-owned empty vault address, a valid mint, a funded payer and no markets). `w.Inv` bundles 5-bucket conservation, SPL vault backing, `MktGlobalInv`, `PflMmExact` and (via `w.Frozen`) the frozen authorities and the 10 market rules.
+The initial state satisfies `w.Inv`, which covers the five DEX counters, SPL vault backing, `MktGlobalInv`,
+and `PflMmExact`. A clean, successful `InitDex` establishes it. The Agave trace supplies `VaultScopedTrace`,
+which covers the slot-zero DEX seeds for successful outflow opcodes. `TypedWorld` certifies uniqueness in
+that domain and uses the concrete Ed25519 off-curve predicate. The concrete world checks all 256 bumps
+for its DEX against SHA-256. [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean)
+
+`TypedChainFullInvAt` adds finite portfolio and market sums to `w.Inv`. It excludes unfunded live portfolios
+in a state satisfying it. Matched deltas across all successful Core opcodes remain an open proof obligation.
+[`TypedChainSums`](Percolator/Verify/TypedChainSums.lean)
 
 ---
 
@@ -178,6 +188,6 @@ Each companion is a standalone zero-key sBPF program; the specs are compiled-han
   The other gates are `lake build --wfail`, `TypedHygieneCheck` (47/47 namespaces,
   0 unconstrained existentials), certification of 11/11 sBPF v3 ELFs, and 17/17 LiteSVM suites.
 
-[custody]: PROOFS.md#51-tier-a--unconditional-over-every-programagavetrace
+[custody]: PROOFS.md#51-tier-a--agave-traces-with-vault-seed-coverage
 [exits]: #wind-down-exit-witnesses
 [bo]: svm-runner/src/boring_tests.rs

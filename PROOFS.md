@@ -14,7 +14,7 @@ Every claim in this repository belongs to exactly one tier. A theorem is never d
 
 | Tier | Meaning | Modules | Hypotheses you must accept |
 |---|---|---|---|
-| **A. Unconditional chain invariant** | Holds for **every** `ProgramAgaveTrace` of the compiled `Percolator.Core.dispatch` / `entrypoint` (all 21 live opcodes, every signer set, every sequence, external transactions interleaved). `waveHandlers` discharges the 21 handler obligations with zero extra hypotheses. | [`TypedComposition`](Percolator/Verify/TypedComposition.lean), [`TypedFrozenAndGenesis`](Percolator/Verify/TypedFrozenAndGenesis.lean), [`TypedGenesisReachable`](Percolator/Verify/TypedGenesisReachable.lean) | A `TypedWorld` (off-curve vault PDA, PDA seed uniqueness, no inbound-CPI signature for the vault) and a starting state satisfying `w.Inv` (or a `CleanGenesis` + one `InitDexStep`). |
+| **A. Chain invariant** | Compiled Core traces with vault seed coverage. | See §5.1. | `w.Inv`, `VaultScopedTrace`. |
 | **B. Constructive liveness witness** | An explicit transaction sequence is built on the compiled `Core.dispatch` and shown to succeed, from stated preconditions. These prove an exit **exists**, not that every state admits one. | [`TypedWindDownAndLiveness`](Percolator/Verify/TypedWindDownAndLiveness.lean), [`TypedWindDownTrace`](Percolator/Verify/TypedWindDownTrace.lean), [`TypedOutageExit`](Percolator/Verify/TypedOutageExit.lean), [`TypedGeneralLiveness`](Percolator/Verify/TypedGeneralLiveness.lean), [`TypedMultiMarketOutageExit`](Percolator/Verify/TypedMultiMarketOutageExit.lean) | Per-theorem account/leg preconditions (listed in §6.4). |
 | **C. Conditional chain theorems and explicit bounds** | Either a chain theorem that still takes a named hypothesis, or an arithmetic/pure-`Nat` bound whose link to the chain is only by hypothesis. | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean) (`HandlerInsDeposit`, `HandlerKRate`), [`TypedInsSlippageAndNoSat`](Percolator/Verify/TypedInsSlippageAndNoSat.lean), [`TypedCensorshipBounds`](Percolator/Verify/TypedCensorshipBounds.lean), [`TypedAdlSafety`](Percolator/Verify/TypedAdlSafety.lean), [`TypedPnlSolvent`](Percolator/Verify/TypedPnlSolvent.lean), [`TypedProofBAndD`](Percolator/Verify/TypedProofBAndD.lean) | See §6; `HandlerKRate` and `HandlerInsDeposit` are **not discharged anywhere** in the tree. |
 | **D. Compiled single-handler / companion specs** | Exact input→output specs of one compiled handler (`SolanaM` / `SvmState`), or one compiled companion program. No claim about sequences. | `Typed*Specs`, `TypedTradeAndLiqSpecs`, `TypedKernelSpecs`, `TypedKernelInv*`, `TypedLiq*`, `Typed*Wire*`, [`TypedCompanionSuite`](Percolator/Verify/TypedCompanionSuite.lean), [`TypedCompanionFixes`](Percolator/Verify/TypedCompanionFixes.lean), [`TypedCompanionStrengthened`](Percolator/Verify/TypedCompanionStrengthened.lean) | The handler's own parse/alias/stack-room premises. |
@@ -60,7 +60,7 @@ The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `Lea
 
 | Group | Modules | Tier | Role |
 |---|---|---|---|
-| **Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean) → [`TypedComposition`](Percolator/Verify/TypedComposition.lean) | C → A | `TypedWorld`, `TypedChainTrace`, per-opcode `HandlerPres`; `TypedComposition.waveHandlers` discharges all 21, making the trace theorems unconditional. |
+| **Chain composition** | [`TypedComposition`](Percolator/Verify/TypedComposition.lean) | C → A | `VaultScopedTrace`. |
 | **Frozen rules & genesis** | [`TypedFrozenAndGenesis`](Percolator/Verify/TypedFrozenAndGenesis.lean), [`TypedGenesisReachable`](Percolator/Verify/TypedGenesisReachable.lean) | A | F-03: 21-opcode completeness, 10-field `RulesFrozen`; F-02: symbolic genesis → trace. |
 | **Kernel specs** | [`TypedKernelSpecs`](Percolator/Verify/TypedKernelSpecs.lean), [`TypedKernelInvMkt`](Percolator/Verify/TypedKernelInvMkt.lean), [`TypedKernelInvPfl`](Percolator/Verify/TypedKernelInvPfl.lean) | D | Compiled kernels (`mulDiv*`, margin, ADL derive/reduce, `creditMarketFromLoser`, `realize*Pnl`, `writeOffShortfall`, `settleFirewallLoss`, `syncLegMargins`, `settleAndRefreshLeg`, leg loops) and their market/portfolio invariant frames. |
 | **Handler specs** | [`TypedSimpleSpecs`](Percolator/Verify/TypedSimpleSpecs.lean), [`TypedVaultSpecs`](Percolator/Verify/TypedVaultSpecs.lean), [`TypedTradeAndLiqSpecs`](Percolator/Verify/TypedTradeAndLiqSpecs.lean), [`TypedLiqPhases`](Percolator/Verify/TypedLiqPhases.lean), [`TypedLiqMode1`](Percolator/Verify/TypedLiqMode1.lean), [`TypedLiqId`](Percolator/Verify/TypedLiqId.lean), [`TypedLiqEnv4`](Percolator/Verify/TypedLiqEnv4.lean), [`TypedLiqMeta`](Percolator/Verify/TypedLiqMeta.lean) | D | Per-opcode specs for the 21 handlers; liquidation split into phases (mode 0 ADL / `STATUS_WINDDOWN` branch, fee, mode 1 takeover). |
@@ -78,15 +78,25 @@ The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `Lea
 
 ## 5. Headline theorems by tier
 
-### 5.1 Tier A — unconditional over every `ProgramAgaveTrace`
+### 5.1 Tier A — Agave traces with vault seed coverage
+
+`VaultScopedTrace` covers the slot-zero DEX seeds for successful outflow opcodes.
+`TypedWorld` uses the concrete Ed25519 predicate and `DomainScopedPdaUnique` for those seeds.
+`concreteTypedWorld` checks the hash of every bump for its DEX in the Lean kernel.
+[`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean)
 
 - [`TypedComposition.programAgaveTrace_preserves_globalInv`](Percolator/Verify/TypedComposition.lean#L54) — `w.Inv` is preserved and `w.Frozen c0 cN` holds: `Dex.quoteMint`/`vaultPda` and each market's `oracleAuth`/`insuranceAuth`/`bufferAuth`/`rewardRecipient` never change, and `w.Inv` includes 5-bucket conservation, SPL vault backing, `MktGlobalInv` (ADL indices ≤ `ADL_ONE`, `maxFrontBps ≤ 10_000`, **`realizedPool = 0 ∨ insFronted = 0`**, resolved ratio ≤ 1) and `PflMmExact`.
 - [`TypedComposition.vault_never_insolvent`](Percolator/Verify/TypedComposition.lean#L68) / [`TypedComposition.programAgaveTrace_vault_never_insolvent`](Percolator/Verify/TypedComposition.lean#L102) — `C + I + R + F + B = V ≤ SPL vault balance`, and surplus (`SPL − V`) never decreases.
 - [`TypedComposition.no_unauthorized_outflow`](Percolator/Verify/TypedComposition.lean#L76) — the SPL vault balance drops only on opcodes `7, 9, 12, 21, 25`.
 - [`TypedComposition.bounty_not_claimable`](Percolator/Verify/TypedComposition.lean#L90) — exact SPL telescoping, `unauthorisedOut = 0`, `authorisedOut + V_N ≤ inflow + V_0`.
-- [`TypedComposition.waveHandlers`](Percolator/Verify/TypedComposition.lean#L46) — all 21 handler preservation obligations, zero hypotheses.
-- **F-03** — [`TypedFrozenAndGenesis.market_rules_frozen_trace_unconditional`](Percolator/Verify/TypedFrozenAndGenesis.lean#L210) — across every `ProgramAgaveTrace` of the compiled `entrypoint`, each live market keeps all **10** birth-frozen rule fields (`imBps, mmBps, liqFeeBps, tradeFeeBps, maxMoveBps, maxOi, minMm, fundingCfg, maxStaleness, maxFrontBps`) identical, **or is retired** by `Op 19 CloseAccount`; a retired account stays retired. (`RulesFrozen` is stated with that disjunction.) [`TypedFrozenAndGenesis.liveOps_length`](Percolator/Verify/TypedFrozenAndGenesis.lean#L43), [`TypedFrozenAndGenesis.live_code_iff_not_dead`](Percolator/Verify/TypedFrozenAndGenesis.lean#L54) and [`TypedFrozenAndGenesis.all_opcodes_dispatched_and_covered`](Percolator/Verify/TypedFrozenAndGenesis.lean#L72) give the exact 21 live opcodes `0,2,4–14,16,17,19,21–25`; `1,3,15,18,20,≥26` fail with `invalidInstruction`.
-- **F-02** — [`TypedGenesisReachable.from_genesis_initDex_agaveTrace_preserves_globalInv`](Percolator/Verify/TypedGenesisReachable.lean#L1051) — from a `CleanGenesis` (preallocated zeroed Dex account owned by the program, system-owned empty vault address, valid mint, funded payer, no markets) and one successful `Op 0 InitDex` step ([`TypedGenesisReachable.genesis_initDex_establishes_globalInv`](Percolator/Verify/TypedGenesisReachable.lean#L1040)), **every** subsequent `ProgramAgaveTrace` keeps `w.Inv` and `w.Frozen`. Symbolic over all initial databases; no `decide +kernel`. Companion: [`TypedWindDownAndLiveness.initDex_requires_preallocated_account`](Percolator/Verify/TypedWindDownAndLiveness.lean#L780) (a successful `Op 0` needs a program-owned, correctly-sized Dex account to exist; an all-absent database cannot take the first step).
+- `TypedComposition.waveHandlers` supplies all 21 handler preservation proofs under `VaultSeedScope`.
+  [`TypedComposition`](Percolator/Verify/TypedComposition.lean)
+- **F-03** Each live market keeps its ten birth-frozen rules or is retired by `Op 19 CloseAccount`.
+  Retired accounts stay retired. The 21 live opcodes are `0,2,4–14,16,17,19,21–25`.
+  [`TypedFrozenAndGenesis`](Percolator/Verify/TypedFrozenAndGenesis.lean)
+- **F-02** One successful `InitDex` from `CleanGenesis` establishes `w.Inv` and the empty portfolio and market
+  sums. Subsequent scoped Agave traces preserve `w.Inv` and `w.Frozen`.
+  [`TypedGenesisReachable`](Percolator/Verify/TypedGenesisReachable.lean)
 
 ### 5.2 Tier B — constructive `ProgramAgaveTrace` liveness witnesses
 
@@ -214,7 +224,9 @@ The generic statement is [`TypedCensorshipBounds.window_survival`](Percolator/Ve
 
 ### 6.5 Genesis and frozen rules
 
-[`TypedGenesisReachable.from_genesis_initDex_agaveTrace_preserves_globalInv`](Percolator/Verify/TypedGenesisReachable.lean#L1051) makes the invariant non-vacuous and reachable: a `CleanGenesis` plus one `Op 0` step yields `w.Inv`, after which every Agave trace preserves it and `w.Frozen`. [`TypedFrozenAndGenesis.market_rules_frozen_trace_unconditional`](Percolator/Verify/TypedFrozenAndGenesis.lean#L210) freezes the 10 rule fields for all 21 live opcodes (§5.1). The hypotheses are the `TypedWorld` PDA facts; the vault-PDA derivation, seed uniqueness, off-curve and no-inbound-CPI facts are *fields of `TypedWorld`* — i.e. explicit assumptions, not derived here.
+The clean `InitDex` theorem starts from a successful compiled step. The concrete `TypedWorld` certifies the PDA
+fields for its DEX. The trace preservation theorem also requires coverage of the outflow seeds used along the trace.
+[`TypedGenesisReachable`](Percolator/Verify/TypedGenesisReachable.lean)
 
 ### 6.6 `NoSatLoss`, `MAX_RAW`, and what is wired to the chain
 

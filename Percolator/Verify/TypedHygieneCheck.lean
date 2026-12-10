@@ -86,6 +86,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.KernelSpecs.",
     "Percolator.Verify.TypedTradeAndLiqSpecs.",
     "Percolator.Verify.TypedChainComposition.",
+    "Percolator.Verify.TypedChainSums.",
     "Percolator.Verify.TypedCompanionFixes.",
     "Percolator.Verify.TypedAdlSafety.",
     "Percolator.Verify.TypedProofBAndD.",

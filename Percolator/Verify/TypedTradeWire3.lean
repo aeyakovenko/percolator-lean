@@ -2561,7 +2561,7 @@ private theorem tradeAfterPrice_body {c : AccountDb} {metas : List TxAccMeta}
     exact ⟨nAccs, trailStart, hRun⟩
 /-- **Op 11 (`handleTrade`) obligation of `TradeOpsPres`.** -/
 theorem handleTrade_pres (w : TypedWorld) : HandlerPres w .trade := by
-  intro c metas signers ix hCpi sPost hB hInv _ _ hRun
+  intro c metas signers ix hCpi sPost hB hInv _ _ hRun _
   change handleTrade ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost at hRun
   unfold handleTrade at hRun
   pbind' hRun accs sUnp hUnp
@@ -4268,7 +4268,7 @@ private theorem handleTradeWithMatcher_core_spec
 
 /-- Op 23 chain-step preservation. -/
 theorem handleTradeWithMatcher_pres (w : TypedWorld) : HandlerPres w .tradeWithMatcher := by
-  intro c metas signers ix hCpi sPost hB hInv hPol _hSig hRun
+  intro c metas signers ix hCpi sPost hB hInv hPol _hSig hRun _
   obtain ⟨_, _, _, _, _, _, _, _, _, _, facts, _⟩ := handleTradeWithMatcher_core_spec hB hPol hRun
   obtain ⟨hd, hm, hp, auth⟩ := facts w rfl hInv
   exact ⟨hd, hm, hp, fun _ => auth rfl⟩

@@ -176,7 +176,7 @@ private theorem commitAcctsGo_with_cpi (allMetas : List TxAccMeta) (allSpecs : L
 private theorem pres_of_cpiFree {w : TypedWorld} {o : LiveOp} (hm : ∀ i, CpiHandlerFree (o.handler i)) (h : ∀ c metas
     signers ix t, AgaveTxBounds c metas signers ix → w.Inv c → o.handler ACC_MEM_LO (serializeTx c metas signers ix
     w.progId) = .ok () t → StepFacts w (.live o) c (commitTx c metas signers t)) : HandlerPres w o := by
-  intro c metas signers ix hCpi sPost hB hInv _ _ hRun
+  intro c metas signers ix hCpi sPost hB hInv _ _ hRun _
   have hRun0 := hm ACC_MEM_LO defaultCpiHandler _ sPost () hRun
   have hs : { serializeTxWithCpi c metas signers ix w.progId hCpi with cpiHandler := defaultCpiHandler } =
       serializeTx c metas signers ix w.progId := serializeTxWithCpi_default c metas signers ix w.progId
@@ -1435,7 +1435,7 @@ private theorem initDex_commit
   · exact vault
 
 theorem initDex_pres (w : TypedWorld) : HandlerPres w .initDex := by
-  intro c metas signers ix hCpi sPost hB hInv hPol _ hRun
+  intro c metas signers ix hCpi sPost hB hInv hPol _ hRun _
   let s0 := serializeTxWithCpi c metas signers ix w.progId hCpi
   change handleInitDex ACC_MEM_LO s0 = .ok () sPost at hRun
   have hs0Def : { s0 with cpiHandler := defaultCpiHandler } = serializeTx c metas signers ix w.progId :=

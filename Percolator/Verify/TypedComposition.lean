@@ -1,22 +1,21 @@
 /-
   Percolator.Verify.TypedComposition
 
-  Top-level UNCONDITIONAL composition over the compiled Typed-DSL Solana program
+  Top-level composition over the compiled Typed-DSL Solana program
   `Percolator.Core.dispatch` (`Percolator.Core.entrypoint`):
 
-    - `tradeOpsPres (w : TypedWorld) : TradeOpsPres w` (all 6/6 TradeAndLiqOps handlers)
-    - `waveHandlers (w : TypedWorld) : WaveHandlers w` (all 21/21 live handlers — ZERO hypotheses!)
-    - `programAgaveTrace_preserves_globalInv` (unconditional `ProgramAgaveTrace` invariant + frozen authorities and market rules)
-    - `typedChainTrace_preserves_globalInv` (unconditional `TypedChainTrace` invariant + frozen authorities and market rules)
-    - `vault_never_insolvent` (unconditional 5-bucket conservation `C + I + R + F + B = V ≤ S` & monotone surplus)
-    - `no_unauthorized_outflow` (unconditional: SPL vault drops only on Ops 7, 9, 12, 21, 25)
-    - `bounty_not_claimable` (unconditional closed telescoping ledger: `unauthorisedOut = 0` and
-        `authorisedOut + V_N ≤ inflow + V_0`, zero undischarged handler premises!)
+    - `tradeOpsPres` and `waveHandlers` discharge the compiled handler obligations for the vault seed domain.
+    - `programAgaveTrace_preserves_globalInv` and `typedChainTrace_preserves_globalInv` preserve the invariant,
+      authorities, and market rules along scoped traces.
+    - `vault_never_insolvent` gives DEX counter conservation `C + I + R + F + B = V ≤ S` and monotone surplus.
+    - `no_unauthorized_outflow` restricts SPL vault debits to Ops 7, 9, 12, 21, 25.
+    - `bounty_not_claimable` gives `unauthorisedOut = 0` and `authorisedOut + V_N ≤ inflow + V_0`.
     - `op23_h2b_im_enforced` (compiled `Op 23` per-opening-leg intermediate IM across mode 0 & mode 4)
 
   Pure Lean 4 kernel ONLY (`[propext, Classical.choice, Quot.sound]`), 0 `sorry`, 0 warnings.
 -/
 import Percolator.Verify.TypedChainComposition
+import Percolator.Verify.TypedChainSums
 import Percolator.Verify.TypedSimpleWire
 import Percolator.Verify.TypedVaultWire
 import Percolator.Verify.TypedTradeWire1
@@ -32,7 +31,7 @@ namespace Percolator.Verify.TypedComposition
 open LeanSVM LeanSVM.Verify
 open Percolator.Verify.TypedChainComposition
 
-/-- All 6/6 `Percolator.Core.TradeAndLiqOps` handler obligations, discharged unconditionally. -/
+/-- All six `Percolator.Core.TradeAndLiqOps` handler obligations. -/
 theorem tradeOpsPres (w : TypedWorld) : TradeOpsPres w :=
   { refreshLeg := TypedTradeWire1.handleRefreshLeg_pres w
     trade := TypedTradeWire3.handleTrade_pres w
@@ -41,21 +40,18 @@ theorem tradeOpsPres (w : TypedWorld) : TradeOpsPres w :=
     claimResolved := TypedTradeWire1.handleClaimResolved_pres w
     tradeWithMatcher := TypedTradeWire3.handleTradeWithMatcher_pres w }
 
-/-- **All 21/21 compiled `Percolator.Core` handler obligations**, discharged unconditionally
-    for every `TypedWorld w` (zero extra hypotheses, native/non-native & delegated/non-delegated SPL). -/
+/-- All 21 compiled `Percolator.Core` handler obligations, with the scope carried by `HandlerPres`. -/
 theorem waveHandlers (w : TypedWorld) : WaveHandlers w :=
   { simple := TypedSimpleWire.simpleOpsPres w
     vault := TypedVaultWire.vaultOpsPres w
     trade := tradeOpsPres w }
 
-/-- **Unconditional master `ProgramAgaveTrace` preservation** directly over the compiled
-    `Percolator.Core.dispatch`: global 5-bucket conservation, SPL vault backing, market/portfolio
-    invariants (`MktGlobalInv`, `PflMmExact`), and immutability of the authority keys and market rules hold across every trace. -/
+/-- Preservation over a `ProgramAgaveTrace` of compiled `Core.dispatch` with vault seed coverage.
+    The invariant covers the five DEX counters, vault backing, `MktGlobalInv`, and `PflMmExact`. -/
 theorem programAgaveTrace_preserves_globalInv (w : TypedWorld) {c0 cN : AccountDb}
-    (tr : ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
-      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) (h0 : w.Inv c0) :
+    {tr : w.AgaveTrace c0 cN} (scope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
     w.Inv cN ∧ w.Frozen c0 cN :=
-  TypedChainComposition.programAgaveTrace_preserves_globalInv (waveHandlers w) tr h0
+  TypedChainComposition.programAgaveTrace_preserves_globalInv (waveHandlers w) scope h0
 
 /-- **Unconditional `TypedChainTrace` preservation** with full per-step log facts. -/
 theorem typedChainTrace_preserves_globalInv (w : TypedWorld) {log : List StepRec}
@@ -97,15 +93,13 @@ theorem bounty_not_claimable (w : TypedWorld) {log : List StepRec}
     (w.vaultBal c0 = 0 → (log.map w.recAuth).sum + w.liabilities cN ≤ (log.map w.recIn).sum) :=
   TypedChainComposition.typedChainTrace_bounty_not_claimable (waveHandlers w) tr h0
 
-/-- **Unconditional `ProgramAgaveTrace` vault solvency & frozen authorities and market rules** directly from a raw
-    Agave execution trace (converting via `TypedChainTrace.of_programAgaveTrace`). -/
+/-- Vault solvency, frozen authorities, and frozen rules for an Agave trace with vault seed coverage. -/
 theorem programAgaveTrace_vault_never_insolvent (w : TypedWorld) {c0 cN : AccountDb}
-    (tr : ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
-      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) (h0 : w.Inv c0) :
+    {tr : w.AgaveTrace c0 cN} (scope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
     w.Inv cN ∧ w.Frozen c0 cN ∧
     w.liabilities cN = w.vaultBal cN ∧ w.vaultBal cN ≤ w.splBal cN ∧
     w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 := by
-  obtain ⟨_, htr⟩ := TypedChainTrace.of_programAgaveTrace tr
+  obtain ⟨_, htr⟩ := TypedChainTrace.of_programAgaveTrace scope
   have h1 := typedChainTrace_preserves_globalInv w htr h0
   have h2 := vault_never_insolvent w htr h0
   exact ⟨h1.1, h1.2.2, h2.1, h2.2.1, h2.2.2⟩

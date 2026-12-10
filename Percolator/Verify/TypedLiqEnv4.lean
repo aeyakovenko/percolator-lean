@@ -349,6 +349,7 @@ structure VaultXferGen (w : TypedWorld) (c : Chain) (metas : List TxAccMeta) (si
   dec : UInt8
   keySeedPtr : Ptr
   bump : UInt8
+  hSeedDomain : w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT (readPubkey sMid keySeedPtr) bump)
   hSeedLo : ACC_MEM_LO.toNat ≤ keySeedPtr.toNat
   hSeedNW : keySeedPtr.toNat + 32 < 2 ^ 64
   hOk : CPI.tokenTransferCheckedSigned (accPtr ACC_MEM_LO (txAccSpecs c metas signers) S.iTok)
@@ -443,9 +444,8 @@ theorem liq_fee_spl_gen_bridge_pos {w : TypedWorld} {c : Chain} {metas : List Tx
     omega
   · -- foreign seed: the signer is never `w.vaultKey`, so the vault is credited or untouched
     have hAuthNe : (metas[X.S.iAuth]'X.S.hiAuth).key ≠ w.vaultKey := fun hAuth =>
-      have hUniq : PdaTargetSeedUnique (metas[X.S.iAuth]'X.S.hiAuth).key
-          (pda3SeedsBytes TAG_DEX_VAULT w.dexKey w.vaultBump) (pubkeyToBytes w.progId) := hAuth ▸ w.hVaultUnique
-      hNe (pda3_target_seed_unique hUniq (hPda fun hIn => w.vaultKey_not_mem_signers X.hSig (hAuth ▸ hIn))).2.1
+      have hDer := hPda (fun hIn => w.vaultKey_not_mem_signers X.hSig (hAuth ▸ hIn))
+      hNe (w.vaultPdaTargetSeedUnique _ _ X.hSeedDomain (hAuth ▸ hDer)).1
     have hSrcNe : (metas[X.S.iSrc]'X.S.hiSrc).key ≠ w.vaultKey := X.hSrcAuth ▸ hAuthNe
     have hSz := X.sizes
     have hDexKept : (commitTx c metas signers sFee).accts w.dexKey = some dA := hOther w.dexKey dA

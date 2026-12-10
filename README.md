@@ -62,9 +62,12 @@ When a losing position settles a loss on a market, cash is taken strictly in thi
 - **Freeze authority.** By default, `handleInitDex` with `allowFreeze = 0` rejects a mint with a freeze authority.
   Opting in with `allowFreeze = 1` permits a USDC-style mint whose freeze authority can freeze the vault and
   block transfers. The trace model excludes that freeze because it falls outside `SplTokenV1AcctRule`.
-- **Proof (Tier A).** Every `ProgramAgaveTrace` from `w.Inv` preserves `C + I + R + F + B = V ≤ SPL vault` and
-  nondecreasing surplus. `TypedWorld` assumes an off-curve vault PDA that nobody can sign for.
-  [`programAgaveTrace_vault_never_insolvent`](Percolator/Verify/TypedComposition.lean#L102)
+- **Proof (Tier A).** A `ProgramAgaveTrace` with vault seed coverage preserves the DEX counter equation
+  `C + I + R + F + B = V ≤ SPL vault` and nondecreasing surplus from `w.Inv`.
+  [`programAgaveTrace_vault_never_insolvent`](Percolator/Verify/TypedComposition.lean)
+- The stronger `TypedChainFullInvAt` adds finite portfolio and market sums. It bounds each live portfolio by
+  the SPL vault and holds after a clean `InitDex`. Preservation of these sums across all Core opcodes is open.
+  [`TypedChainSums`](Percolator/Verify/TypedChainSums.lean)
 - The associated `TypedChainTrace` theorems give exact inflow/outflow telescoping and `unauthorisedOut = 0`.
   The per-account balance claim uses per-handler specs together with these trace results.
   [`bounty_not_claimable`](Percolator/Verify/TypedComposition.lean#L90),
@@ -174,7 +177,9 @@ When a losing position settles a loss on a market, cash is taken strictly in thi
 
 ## What each sentence rests on
 
-Tiers: **A** unconditional chain invariant over every `ProgramAgaveTrace`; **B** constructive witness on the compiled dispatch; **C** conditional theorem / explicit bound; **D** compiled single-handler or companion spec; **E** pure model. See [`PROOFS.md` §1](PROOFS.md) for definitions and [§8](PROOFS.md) for gaps.
+Tiers: **A** chain invariant over `ProgramAgaveTrace` with vault seed coverage, **B** constructive witness on the
+compiled dispatch, **C** conditional theorem or explicit bound, **D** compiled handler or companion spec,
+and **E** pure model. [Definitions and gaps](PROOFS.md)
 
 | # | Sentence | Theorems | Tier |
 |---|---|---|---|

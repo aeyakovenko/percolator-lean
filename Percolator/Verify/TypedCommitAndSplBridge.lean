@@ -119,6 +119,7 @@ structure VaultXfer (w : TypedWorld) (c : Chain) (metas : List TxAccMeta) (signe
   dec : UInt8
   keySeedPtr : Ptr
   bump : UInt8
+  hSeedDomain : w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT (readPubkey sMid keySeedPtr) bump)
   hSeedLo : ACC_MEM_LO.toNat ≤ keySeedPtr.toNat
   hSeedNW : keySeedPtr.toNat + 32 < 2 ^ 64
   hOk : CPI.tokenTransferCheckedSigned (accPtr ACC_MEM_LO (txAccSpecs c metas signers) S.iTok)
@@ -152,14 +153,12 @@ theorem spl_signed_transfer_debit_or_credit (hInv : w.Inv c)
         w.splBal c ≤ w.splBal (commitTx c metas signers sPost) ∧
         (commitTx c metas signers sPost).accts w.dexKey = c.accts w.dexKey) := by
   obtain ⟨dA, vA, hdA, hDexA, -, -, hvA, hvInit, -, -, hvDel, -, -, -⟩ := hInv
-  obtain ⟨-, src, dst, other⟩ := commitTx_tokenTransferCheckedSigned_ok X.hB X.hPol X.S X.hHand
+  obtain ⟨hPda, src, dst, other⟩ := commitTx_tokenTransferCheckedSigned_ok X.hB X.hPol X.S X.hHand
     X.hCaller X.hSpLo X.hSpHi X.hSeedLo X.hSeedNW X.hOk
   have seedEq (hAuth : (metas[X.S.iAuth]'X.S.hiAuth).key = w.vaultKey) :
       readPubkey sMid X.keySeedPtr = w.dexKey ∧ X.bump = w.vaultBump := by
-    obtain ⟨-, h2, h3⟩ := commitTx_tokenTransferCheckedSigned_pda_unique X.hB X.hPol w.isOffCurve
-      X.hOnCurve X.S X.hHand X.hCaller X.hSpLo X.hSpHi X.hSeedLo X.hSeedNW
-      (hAuth ▸ w.hVaultOff) (hAuth ▸ w.hVaultUnique) X.hOk
-    exact ⟨h2, h3⟩
+    have hDer := hPda (fun hIn => X.hOnCurve w.vaultKey (hAuth ▸ hIn) w.hVaultOff)
+    exact w.vaultPdaTargetSeedUnique _ _ X.hSeedDomain (hAuth ▸ hDer)
   constructor
   · intro hAuth
     obtain ⟨src', hSrcC, hI, -, -, hM, hO, -, hD, -, hLe, hAmt⟩ := src

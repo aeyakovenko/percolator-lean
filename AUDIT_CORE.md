@@ -179,7 +179,12 @@ Every internal helper of the typed core maps to compiled-execution specification
 
 - **Dispatcher structure**: [`dispatch_cases`](Percolator/Verify/TypedChainComposition.lean#L333) splits a successful run into the 21 opcode/handler pairs; [`dispatch_eq_route`](Percolator/Verify/TypedChainComposition.lean#L241), [`dispatch_invalid_opcodes_err`](Percolator/Verify/TypedChainComposition.lean#L259), [`dispatch_empty_ix_err`](Percolator/Verify/TypedChainComposition.lean#L279).
 - **Per-handler preservation** (`handle*_pres`, `HandlerPres w op`): discharged unconditionally for all 21 ops and assembled by [`TypedComposition.waveHandlers`](Percolator/Verify/TypedComposition.lean#L46) (zero extra hypotheses).
-- **Whole-dispatch invariants** over every `ProgramAgaveTrace`: [`TypedComposition.programAgaveTrace_preserves_globalInv`](Percolator/Verify/TypedComposition.lean#L54), [`vault_never_insolvent`](Percolator/Verify/TypedComposition.lean#L68), [`no_unauthorized_outflow`](Percolator/Verify/TypedComposition.lean#L76), [`bounty_not_claimable`](Percolator/Verify/TypedComposition.lean#L90).
+- **Whole-dispatch invariants** for Agave traces with vault seed coverage include DEX counter conservation,
+  vault backing, outflow opcode membership, and the telescoping ledger.
+  [`TypedComposition`](Percolator/Verify/TypedComposition.lean)
+- **Finite account sums** additionally tie live portfolio and market credits to the DEX counters.
+  Preservation of these sums across all successful Core opcodes is open.
+  [`TypedChainSums`](Percolator/Verify/TypedChainSums.lean)
 - **Not proven** (see [`PROOFS.md`](PROOFS.md)): `MarketPnlSolvent` after every opcode (counterexamples in [`TypedPnlSolvent`](Percolator/Verify/TypedPnlSolvent.lean)).
 
 | Op | Handler | Core handler | Preservation (`handle*_pres`) | Compiled handler spec |

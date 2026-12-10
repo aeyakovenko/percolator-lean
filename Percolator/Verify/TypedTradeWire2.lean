@@ -418,7 +418,8 @@ open Percolator.Verify.TypedKernelInvPfl in
 /-- Fee stage for `liqFee > 0`: the vault-signed CPI with footprint `SplTransferFootprintGen slot5 slot3`. -/
 private theorem fee_stage_pos (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : AgaveTxBounds c metas signers ix) (hPol :
     CpiPolicyAgave w.progId hCpi) (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hInv : w.Inv c) (b : TxSlotBundle c metas signers ix w.progId 7) (hnd : ∀ i, b.nonDup i = true) (pf : PFrame
+    (hInv : w.Inv c) (hScope : w.VaultSeedScope .liquidate metas)
+    (b : TxSlotBundle c metas signers ix w.progId 7) (hnd : ∀ i, b.nonDup i = true) (pf : PFrame
     (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2)) (o0 : ∃ a, c.accts (b.key 0) = some a ∧ a.data.size = Dex.size.toNat)
     (o1 : ∃ a, c.accts (b.key 1) = some a ∧ a.data.size = Market.size.toNat) (o2 : ∃ a, c.accts (b.key 2) = some a ∧
     a.data.size = PflOff.size.toNat) {slotIdx : UInt64} (hi : slotIdx.toNat < 8) {sFresh sFeeIn sD sFee : SvmState}
@@ -505,10 +506,14 @@ private theorem fee_stage_pos (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : A
     hAgr x (Nat.le_trans (slot_geo hB (by omega) (nd i i.isLt)).1 hx.1) fun hw =>
       not_DF hB (j := i) (by omega) (nd i i.isLt) (nmem012 clean)
         ⟨hx.1, Nat.lt_of_lt_of_le hx.2 (by omega)⟩ (hW x hw)
+  have seedKey : readPubkey sD (AccountView.keyPtr (b.slotPtr 0)) = b.key 0 := (header 0).1
   let X : VaultXferGen w c metas signers ix hCpi sD sFee :=
     { hB := hB, hPol := hPol, hSig := hSig, hHand := hHandD, hCaller := hCallerD
       hSpLo := hb.1, hSpHi := hb.2, amount := liqFee, hOk := hCPI, hSrcAuth := rfl
       dec := _, bump := _, keySeedPtr := AccountView.keyPtr (b.slotPtr 0)
+      hSeedDomain := by
+        rw [seedKey]
+        exact hScope rfl (by omega) _
       hSeedLo := seedLo, hSeedNW := seedEnd
       S := { iTok := 6, iSrc := 5, iMint := 4, iDst := 3, iAuth := 5, hNeSD := by omega
              hiTok := by omega, hiSrc := by omega, hiMint := by omega, hiDst := by omega, hiAuth := by omega
@@ -518,7 +523,6 @@ private theorem fee_stage_pos (w : TypedWorld) (hCpi : VerifyCpiHandler) (hB : A
              hAgreeTok := agree 6 88 (by decide) (by decide), hAgreeSrc := agree 5 253 (by decide) (by decide)
              hAgreeMint := agree 4 170 (by decide) (by decide), hAgreeDst := agree 3 253 (by decide) (by decide)
              hAgreeAuth := agree 5 88 (by decide) (by decide) } }
-  have seedKey : readPubkey sD X.keySeedPtr = b.key 0 := (header 0).1
   obtain ⟨n0, n1, n2, n1d, n2d⟩ := prog_keys_ne w hInv e0 z0 e1 z1 e2 z2
   have agrees : readPubkey sD X.keySeedPtr ≠ w.dexKey → ∀ k a,
       (k = w.vaultKey ∨ k = w.dexKey) → c.accts k = some a →
@@ -563,7 +567,7 @@ end FeeStage2
 end Liquidation
 /-! ## E. Main assembly -/
 theorem handleLiquidate_pres (w : TypedWorld) : HandlerPres w .liquidate := by
-  intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
+  intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun hScope
   obtain ⟨b, slice, mode, side, n, reqQty, rawB, slotIdx, curSlot, mid, shortfall, freshCtx, sIn, sSettle, sFresh,
     hnd, pf, W0, W1, W2, o0, o1, o2, mdex, pdex, k35, hm, hv, hP⟩ :=
     liq_prefix_settle_fresh_preserves hB hCpi hRun
@@ -582,7 +586,7 @@ theorem handleLiquidate_pres (w : TypedWorld) : HandlerPres w .liquidate := by
       ⟨hz, rfl⟩ | ⟨hpos, sD, hDM, hDex, hMkt, hActD, hMemFee, hspD, hCapD, hVD, hGD, -, -, hCPI⟩
     · exact ⟨[], fun _ => False, 0, fee_stage_zero w hCpi hB hInv b hnd pf ⟨_, e0, z0⟩ ⟨_, e1, z1⟩ ⟨_, e2, z2⟩ hC
         hAct hVb (hSp0.mono (by omega)) hStAll hSt⟩
-    · exact ⟨[3, 5], _, liqFee.toNat, fee_stage_pos w hCpi hB hPol hSig hInv b hnd pf ⟨_, e0, z0⟩ ⟨_, e1, z1⟩
+    · exact ⟨[3, 5], _, liqFee.toNat, fee_stage_pos w hCpi hB hPol hSig hInv hScope b hnd pf ⟨_, e0, z0⟩ ⟨_, e1, z1⟩
         ⟨_, e2, z2⟩ hi hC hAct hVb hMP (MPq.of_pres (by
           unfold liqFeeBlock
           ikunf

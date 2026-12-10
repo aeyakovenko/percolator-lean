@@ -1202,7 +1202,7 @@ set_option hygiene false in
 /-- Enter the three-slot handler `H`: introduce the `HandlerPres` binders and run the shared prefix. -/
 local macro "dmp_prefix_run " H:ident : tactic =>
   `(tactic|
-    (intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun
+    (intro c metas signers ix hCpi sPost hB hInv hPol hSig hRun _
      change $H ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost at hRun
      unfold $H at hRun
      obtain ⟨⟨dex, mkt, pfl, slice, pid⟩, sP, hParse, h⟩ := (bind_ok_iff ..).mp hRun

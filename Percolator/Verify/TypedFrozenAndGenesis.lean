@@ -56,7 +56,7 @@ theorem live_code_iff_not_dead (b : UInt8) : (∃ o : LiveOp, o.code = b) ↔ ¬
 
 /-- **All opcodes: dispatched and covered.**  For every instruction byte `b` and every world `w`:
 * a non-dead byte is the code of a live opcode `o`, and the chain preservation obligation
-  `HandlerPres w o` for it is discharged (unconditionally, via `waveHandlers`);
+  `HandlerPres w o` for it is discharged by `waveHandlers`;
 * a dead byte (`1,3,15,18,20`, or `≥ 26`) makes `Core.entrypoint` exit with
   `PErr.invalidInstruction` and leave the state untouched;
 * the live opcode set is exactly 21 distinct codes, and includes `8` (`DepositInsurance`), `24`, `25`
@@ -116,6 +116,7 @@ def RulesHandler (w : TypedWorld) (o : LiveOp) : Prop :=
     AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
+    w.VaultSeedScope o metas →
     RulesFrozen w.progId w.dexKey c (commitTx c metas signers sPost)
 
 /-- A market that is live before and after a successful handler run keeps all 10 rule fields. -/
@@ -125,6 +126,7 @@ def RulesResidual (w : TypedWorld) (o : LiveOp) : Prop :=
     AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
+    w.VaultSeedScope o metas →
     ∀ (k : Pubkey) (a a' : ChainAcct), c.accts k = some a → IsMktAcct w.progId a →
       (mktOf a).dex = w.dexKey → (commitTx c metas signers sPost).accts k = some a' →
       IsMktAcct w.progId a' → marketRules (mktOf a') = marketRules (mktOf a)
@@ -136,11 +138,12 @@ theorem rulesFrozen_of_authFrozen {progId dexKey : Pubkey} {c c' : AccountDb}
   exact ⟨a', hk', hc.imp_left fun hL => ⟨hL.1, hL.2.1, congrArg Prod.snd hL.2.2⟩⟩
 
 theorem rulesHandler (w : TypedWorld) (o : LiveOp) : RulesHandler w o :=
-  fun c m g i h p hB hI hP hS hR => rulesFrozen_of_authFrozen ((waveHandlers w).get o c m g i h p hB hI hP hS hR).2.1
+  fun c m g i h p hB hI hP hS hR scope =>
+    rulesFrozen_of_authFrozen ((waveHandlers w).get o c m g i h p hB hI hP hS hR scope).2.1
 
 theorem rulesResidual (w : TypedWorld) (o : LiveOp) : RulesResidual w o := by
-  intro c m g i h p hB hI hP hS hR k a a' hk hl hd hk' hl'
-  obtain ⟨post, hPost, hCases⟩ := (rulesHandler w o c m g i h p hB hI hP hS hR).1 k a hk hl hd
+  intro c m g i h p hB hI hP hS hR scope k a a' hk hl hd hk' hl'
+  obtain ⟨post, hPost, hCases⟩ := (rulesHandler w o c m g i h p hB hI hP hS hR scope).1 k a hk hl hd
   cases hk'.symm.trans hPost
   exact hCases.elim (fun hLive => hLive.2.2) fun hRet => absurd (hRet.2.2.symm.trans hl'.2.2) (by decide)
 
@@ -153,10 +156,9 @@ theorem market_rules_frozen_typedTrace {w : TypedWorld} {log : List StepRec} {c0
   rulesFrozen_of_authFrozen (typedChainTrace_facts (waveHandlers w) tr h0).2.1
 
 theorem market_rules_frozen_trace (w : TypedWorld) {c0 cN : AccountDb}
-    (tr : ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
-      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) (h0 : w.Inv c0) :
+    {tr : w.AgaveTrace c0 cN} (scope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
     RulesFrozen w.progId w.dexKey c0 cN :=
-  rulesFrozen_of_authFrozen (TypedComposition.programAgaveTrace_preserves_globalInv w tr h0).2
+  rulesFrozen_of_authFrozen (TypedComposition.programAgaveTrace_preserves_globalInv w scope h0).2
 
 /-- Present the compiled ABI entrypoint as a LeanSVM `SvmProgram`. The trace model
     retains the success/error tag that `runEntry` erases. The exit code and resulting
@@ -172,14 +174,14 @@ theorem coreEntrypointProgram_eq_dispatch : coreEntrypointProgram = Percolator.C
   rcases h : Percolator.Core.dispatch input s with ⟨⟨⟩, s'⟩ | ⟨code, s'⟩ <;>
     simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
 
-/-- F-03 over the compiled `Percolator.Core.entrypoint`. Across every Agave trace from an
-    invariant state, all 21 live opcodes preserve all ten rules of an already-live market
-    or retire the account. Retired accounts stay retired. -/
+/-- F-03 over the compiled `Percolator.Core.entrypoint` with vault seed coverage.
+    All 21 live opcodes preserve the ten rules of live markets or retire the account. -/
 theorem market_rules_frozen_trace_unconditional (w : TypedWorld) {c0 cN : AccountDb}
     (tr : ProgramAgaveTrace w.progId coreEntrypointProgram w.isOffCurve (fun k => k = w.vaultKey)
-      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) (h0 : w.Inv c0) :
+      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN)
+    (scope : VaultScopedTrace w (coreEntrypointProgram_eq_dispatch ▸ tr)) (h0 : w.Inv c0) :
     RulesFrozen w.progId w.dexKey c0 cN :=
-  market_rules_frozen_trace w (coreEntrypointProgram_eq_dispatch ▸ tr) h0
+  market_rules_frozen_trace w scope h0
 
 /-! ## 3. `PercolatorVault` margin helpers agree with `Core.Kernels` -/
 

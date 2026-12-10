@@ -1,6 +1,7 @@
 import Percolator.Verify.TypedKernelSpecs
 import Percolator.Verify.TypedTradeAndLiqSpecs
 import Percolator.Verify.TypedChainComposition
+import Percolator.Verify.TypedChainSums
 import Percolator.Verify.TypedCompanionFixes
 import Percolator.Verify.PureKernels
 import Percolator.Verify.PureTradeCore
@@ -225,8 +226,12 @@ audit_alias pure_claim_accounting := PureKernels.pureClaimResolved_spec
 
 /-- Typed trace induction preserves the global invariant and freezes birth authorities. -/
 audit_alias typed_chain_facts := TypedChainComposition.typedChainTrace_facts
-/-- Agave traces using the compiled entrypoint inherit the typed global invariant. -/
+/-- Agave traces of the compiled dispatch with vault seed coverage inherit the global invariant. -/
 audit_alias agave_global_invariant := TypedChainComposition.programAgaveTrace_preserves_globalInv
+/-- The concrete vault is distinct from its DEX. -/
+audit_alias concrete_vault_ne_dex := TypedChainComposition.concreteTypedWorld_vault_ne_dex
+/-- The finite account sums and DEX counter invariant bound each live portfolio by the SPL vault. -/
+audit_alias full_inv_portfolio_backed := TypedChainSums.TypedChainFullInvAt.portfolio_le_vault
 /-- Each typed chain step carries the accounting and authorization facts for its kind. -/
 audit_alias typed_chain_step_facts := TypedChainComposition.TypedChainStep.facts
 /-- A typed trace preserves the global invariant from an invariant initial state. -/

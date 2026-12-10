@@ -2153,11 +2153,9 @@ theorem tradeCore_mode0_spread_band {d m pL pS args : Ptr} (qf : QuadFrame d m p
   have hlo16 := hRoom16.1
   exact ⟨curSlot, sClk, s12, s13, s14, s15, s16, slotL, slotS, r1, r2, hClk, hAllocL, hAllocS,
     hSetL, hSetS, hRoom16, hSpr', applyExecSpread_clamp_band m pL pS _ _ s15 s16 (by omega) hSpr'⟩
-/-- **F-12 (Op 11, open arm end-to-end).** A successful compiled `handleTrade` with instruction mode `0`
-on valid accounts (`hQF`) runs the open arm of `tradeCore` on the argument buffer it built (the `mode`
-byte read back from the buffer is the instruction byte), so the exec-price spread band of
-`Mode0Spread` holds: `execPrice = 0`, `execPrice = markP`, or the clamp
-`|execPrice − markP| ≤ ⌊markP · (imBps − mmBps) / BPS_DEN⌋` at the `applyExecSpread` call state. -/
+/-- **F-12 (Op 11, open arm end-to-end).** The arguments used by the selected Core call to produce
+`post` carry the instruction mode, quantity, and execution price. In mode `0`, `Mode0Spread` identifies
+the successful `applyExecSpread` call on that execution prefix and gives the price band at its call state. -/
 theorem handleTrade_open_arm_spread_band {input : Ptr} {s post : SvmState}
     (hLo : 1000 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hQF : ∀ (dex mkt pflL ownerL pflS ownerS : AccountView) (ix : LeanSVM.ByteSlice) (pid : Ptr),
@@ -2168,12 +2166,23 @@ theorem handleTrade_open_arm_spread_band {input : Ptr} {s post : SvmState}
     ∃ (dex mkt pflL ownerL pflS ownerS : AccountView) (ix : LeanSVM.ByteSlice) (pid args : Ptr) (sA : SvmState),
       Percolator.Core.TradeAndLiqOps.TradePrefixAccs.unpack input s =
         .ok (dex, mkt, pflL, ownerL, pflS, ownerS, ix, pid) s ∧
-      args = s.stackSp - 8 - 40 - 40 ∧ sA.readU8 (args + 8) = s.readU8 (ix.ptr + 1) ∧ (s.readU8 (ix.ptr + 1) = 0 →
+      args = s.stackSp - 8 - 40 - 40 ∧
+      sA.readU8 (args + TradeArgs.modeOff) = s.readU8 (ix.ptr + 1) ∧
+      sA.readU64 (args + TradeArgs.qtyOff) = s.readU64 (ix.ptr + 2) ∧
+      sA.readU64 (args + TradeArgs.execPriceOff) = (if ix.len ≥ 18 then s.readU64 (ix.ptr + 10) else 0) ∧
+      ((s.readU8 (ix.ptr + 1) = 4 ∧
+          tradeNettedCore (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr pflL)
+            (AccountView.dataPtr pflS) args sA = .ok () post) ∨
+        (s.readU8 (ix.ptr + 1) ≠ 4 ∧
+          tradeCore (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr pflL)
+            (AccountView.dataPtr pflS) args sA = .ok () post)) ∧
+      (s.readU8 (ix.ptr + 1) = 0 →
         Mode0Spread (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr pflL)
           (AccountView.dataPtr pflS) args sA) := by
-  obtain ⟨dex, mkt, pflL, ownerL, pflS, ownerS, ix, pid, args, sA, hU, -, hargs, -, hSpA, hM8, -, -, -,
+  obtain ⟨dex, mkt, pflL, ownerL, pflS, ownerS, ix, pid, args, sA, hU, -, hargs, -, hSpA, hM8, -, hQty, hPrice,
     hCore⟩ := handleTrade_arg_wiring (by omega) hHi h
-  refine ⟨dex, mkt, pflL, ownerL, pflS, ownerS, ix, pid, args, sA, hU, hargs, hM8, fun hmode => ?_⟩
+  refine ⟨dex, mkt, pflL, ownerL, pflS, ownerS, ix, pid, args, sA, hU, hargs, hM8, hQty, hPrice, hCore,
+    fun hmode => ?_⟩
   have hSp800 : StackRoom sA 800 := by
     unfold StackRoom
     rw [hSpA, hargs]

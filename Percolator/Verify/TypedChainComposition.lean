@@ -5,11 +5,13 @@
 import Percolator.Layout
 import LeanSVM.Verify
 import LeanSVM.Verify.MathAuto
+import LeanSVM.Verify.ScopedPda
 import Percolator.Core.Dispatch
 
 namespace Percolator.Verify.TypedChainComposition
 
 open LeanSVM LeanSVM.Verify LeanSVM.Input LeanSVM.Verify.MathAuto Percolator
+open LeanSVM.Verify.ScopedPda
 
 /-! ## 1. Dispatch-level structure of `Percolator.Core.dispatch` -/
 
@@ -204,6 +206,14 @@ theorem dispatch_cases {input : Ptr} {s s' : SvmState}
 
 end Handlers
 
+def LiveOp.isOutflow : LiveOp → Bool
+  | .withdrawCollateral | .withdrawInsurance | .liquidate | .claimReward | .withdrawBuffer => true
+  | _ => false
+
+theorem LiveOp.isOutflow_iff (o : LiveOp) :
+    o.isOutflow = true ↔ (o.code = 7 ∨ o.code = 9 ∨ o.code = 12 ∨ o.code = 21 ∨ o.code = 25) := by
+  cases o <;> simp only [LiveOp.isOutflow, LiveOp.code] <;> decide
+
 /-! ## 2. Account database, typed readers, canonical global invariant -/
 
 abbrev AccountDb := Chain
@@ -310,23 +320,85 @@ structure TypedWorld where
   dexKey : Pubkey
   vaultKey : Pubkey
   vaultBump : UInt8
-  isOffCurve : IsOffCurvePda
   allowedSigners : Pubkey → Prop
   allowedInboundPdas : Pubkey → Prop
-  hVaultOff : isOffCurve vaultKey
+  hVaultOff : ConcreteIsOffCurvePda vaultKey
   hVaultNotInbound : ¬ allowedInboundPdas vaultKey
   hVaultDerived :
     pdaDerive (pda3SeedsBytes TAG_DEX_VAULT dexKey vaultBump) (pubkeyToBytes progId) = pubkeyToBytes vaultKey
-  hVaultUnique : PdaTargetSeedUnique vaultKey (pda3SeedsBytes TAG_DEX_VAULT dexKey vaultBump) (pubkeyToBytes progId)
+  vaultSeedDomain : List UInt8 → Prop
+  hVaultInDomain : vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT dexKey vaultBump)
+  hVaultUnique : DomainScopedPdaUnique vaultSeedDomain progId (pda3SeedsBytes TAG_DEX_VAULT dexKey vaultBump) vaultKey
+
+private def concreteProg : Pubkey :=
+  ⟨0xb55f5e3b772a42c8, 0x5d82d5f182e146ac, 0x25340da87efba508, 0x8841710d49c28c81⟩
+private def concreteDex : Pubkey :=
+  ⟨0x0823a4f28e304056, 0x1bf61654845aaecf, 0x429f5d344de7e108, 0xc1cccc89e4875975⟩
+private def concreteVault : Pubkey :=
+  ⟨0x183fed3ae2bf6450, 0x641fb5f7dbfe1023, 0x09593df0d4f04807, 0x5b4ab1d17608477e⟩
+
+private def concreteVaultSeeds (bump : UInt8) : List UInt8 := pda3SeedsBytes TAG_DEX_VAULT concreteDex bump
+
+private theorem concreteVault_valid :
+    pdaDerive (concreteVaultSeeds 255) (pubkeyToBytes concreteProg) = pubkeyToBytes concreteVault ∧
+    ConcreteIsOffCurvePda concreteVault :=
+  createProgramAddress_isValidPda _ _ _ (by decide) (by decide)
+
+private def concreteBumpCheck (bump : UInt8) : Bool :=
+  bump == 255 || LeanSVM.Verify.createProgramAddress (concreteVaultSeeds bump) concreteProg != concreteVault
+
+private theorem concreteBumps_checked : (List.range 256).all (fun n => concreteBumpCheck (UInt8.ofNat n)) = true :=
+  by decide +kernel
+
+/-- The `ScopedPda` fixture's keys, with the domain extended to all 256 bumps of its DEX.
+    The kernel checks the SHA-256 result for every bump in the domain. -/
+def concreteTypedWorld : TypedWorld where
+  progId := concreteProg
+  dexKey := concreteDex
+  vaultKey := concreteVault
+  vaultBump := 255
+  allowedSigners := fun k => k ≠ concreteVault
+  allowedInboundPdas := fun k => k ≠ concreteVault
+  hVaultOff := concreteVault_valid.2
+  hVaultNotInbound := fun h => h rfl
+  hVaultDerived := concreteVault_valid.1
+  vaultSeedDomain := fun seeds => ∃ bump, seeds = concreteVaultSeeds bump
+  hVaultInDomain := ⟨255, rfl⟩
+  hVaultUnique := by
+    rintro _ ⟨bump, rfl⟩ hDer
+    have checked := List.all_eq_true.mp concreteBumps_checked bump.toNat (List.mem_range.mpr bump.toNat_lt)
+    rw [UInt8.ofNat_toNat] at checked
+    have hKey : LeanSVM.Verify.createProgramAddress (concreteVaultSeeds bump) concreteProg = concreteVault := by
+      unfold LeanSVM.Verify.createProgramAddress
+      rw [← pdaDerive_eq_createProgramAddressBytes, hDer, bytesToPubkey_pubkeyToBytes]
+    exact congrArg concreteVaultSeeds (by simpa [concreteBumpCheck, hKey] using checked)
+
+theorem concreteTypedWorld_vault_ne_dex : concreteTypedWorld.vaultKey ≠ concreteTypedWorld.dexKey := by decide
 
 namespace TypedWorld
 variable (w : TypedWorld)
 
+abbrev isOffCurve (_w : TypedWorld) : IsOffCurvePda := ConcreteIsOffCurvePda
+
 theorem vaultPdaTargetSeedUnique (otherKey : Pubkey) (otherBump : UInt8)
+    (hDomain : w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT otherKey otherBump))
     (hEq : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT otherKey otherBump) (pubkeyToBytes w.progId) =
            pubkeyToBytes w.vaultKey) :
     otherKey = w.dexKey ∧ otherBump = w.vaultBump :=
-  have ⟨_, hKey, hBump⟩ := pda3_target_seed_unique w.hVaultUnique hEq; ⟨hKey, hBump⟩
+  (pda3_domain_scoped_unique w.hVaultUnique hDomain hEq).2
+
+/-- The DEX in slot zero supplies the seed key in each compiled vault outflow.
+    Covering its bumps lets the wire proofs use the seed recovered from the signed CPI. -/
+def VaultSeedScope (o : LiveOp) (metas : List TxAccMeta) : Prop :=
+  o.isOutflow = true → ∀ (hi : 0 < metas.length) (bump : UInt8),
+    w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT (metas[0]'hi).key bump)
+
+/-- Scope for the successful dispatch of the serialized instruction. -/
+def TxVaultScope (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey)
+    (ix : ByteArray) (hCpi : VerifyCpiHandler) : Prop :=
+  ∀ (o : LiveOp) (post : SvmState), byteArrayRead ix 0 = o.code →
+    Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () post →
+    w.VaultSeedScope o metas
 
 theorem vaultKey_not_mem_signers {signers : List Pubkey}
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) :
@@ -338,6 +410,9 @@ theorem vaultKey_not_mem_signers {signers : List Pubkey}
 abbrev Step : AccountDb → AccountDb → List Pubkey → Prop :=
   ProgramAgaveStep w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
     w.allowedSigners w.allowedInboundPdas (fun _ => True)
+abbrev AgaveTrace : AccountDb → AccountDb → Prop :=
+  ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
+    w.allowedSigners w.allowedInboundPdas (fun _ => True)
 abbrev Inv (c : AccountDb) : Prop := TypedChainGlobalInvAt w.progId w.vaultKey c w.dexKey
 abbrev Frozen (c c' : AccountDb) : Prop := AuthFrozen w.progId w.dexKey c c'
 
@@ -348,13 +423,9 @@ def liabilities (c : AccountDb) : Nat :=
   d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat + d.totalRewards.toNat + d.totalBuffer.toNat
 end TypedWorld
 
-def LiveOp.isOutflow : LiveOp → Bool
-  | .withdrawCollateral | .withdrawInsurance | .liquidate | .claimReward | .withdrawBuffer => true
-  | _ => false
-
-theorem LiveOp.isOutflow_iff (o : LiveOp) :
-    o.isOutflow = true ↔ (o.code = 7 ∨ o.code = 9 ∨ o.code = 12 ∨ o.code = 21 ∨ o.code = 25) := by
-  cases o <;> simp only [LiveOp.isOutflow, LiveOp.code] <;> decide
+theorem concreteTypedWorld_vaultSeedScope {o : LiveOp} {first : TxAccMeta} {rest : List TxAccMeta}
+    (hKey : first.key = concreteTypedWorld.dexKey) : concreteTypedWorld.VaultSeedScope o (first :: rest) :=
+  fun _ _ bump => ⟨bump, by change pda3SeedsBytes TAG_DEX_VAULT first.key bump = _; rw [hKey]; rfl⟩
 
 inductive StepKind where | idle | live (o : LiveOp)
 
@@ -370,6 +441,7 @@ def HandlerPres (w : TypedWorld) (o : LiveOp) : Prop :=
     AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
+    w.VaultSeedScope o metas →
     StepFacts w (.live o) c (commitTx c metas signers sPost)
 
 structure SimpleOpsPres (w : TypedWorld) : Prop where
@@ -494,31 +566,64 @@ inductive TypedChainStep (w : TypedWorld) : StepKind → AccountDb → AccountDb
       (ix : ByteArray) (hCpi : VerifyCpiHandler) (sPost : SvmState)
       (hB : AgaveTxBounds c metas signers ix) (hPol : CpiPolicyAgave w.progId hCpi)
       (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-      (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
+      (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
+      (hScope : w.VaultSeedScope o metas) :
       TypedChainStep w (.live o) c (commitTx c metas signers sPost)
 
 theorem typed_of_exec (w : TypedWorld) {c : AccountDb} {metas : List TxAccMeta}
     {signers : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     (hB : AgaveTxBounds c metas signers ix) (hPol : CpiPolicyAgave w.progId hCpi)
-    (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) :
+    (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
+    (hScope : w.TxVaultScope c metas signers ix hCpi) :
     ∃ k, TypedChainStep w k c (executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi) := by
   unfold executeChainTxnWithCpi; dsimp only
   cases hR : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) with
   | err _ _ => exact ⟨.idle, .failed c⟩
   | ok u sPost =>
-    cases u; obtain ⟨op, _, _, _, _, _, _, _, _, hH⟩ := dispatch_ok_exists_op hR
-    exact ⟨.live op, .live op c metas signers ix hCpi sPost hB hPol hSign hH⟩
+    cases u
+    obtain ⟨op, _, _, slice, _, _, hParse, hLen, hCode, hH⟩ := dispatch_ok_exists_op hR
+    have valid := serializeTxWithCpi_valid_input_of_bounds c metas signers ix w.progId hCpi hB
+    have hSlice : slice = ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8, UInt64.ofNat ix.size⟩ :=
+      congrArg (fun t => t.2.2.1) (SvmStep.ok.inj (hParse.symm.trans valid.parseIxOnly_valid)).1
+    subst slice
+    have hFit : 0 < ix.size := by
+      change 1 ≤ (UInt64.ofNat ix.size).toNat at hLen
+      exact Nat.lt_of_lt_of_le hLen (Nat.mod_le ..)
+    have hByte := ChainLiveness.serializeTx_ix_readU8 c metas signers ix w.progId hB 0 hFit
+    rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0] at hByte
+    have hOp : byteArrayRead ix 0 = op.code := hByte.symm.trans hCode
+    exact ⟨.live op, .live op c metas signers ix hCpi sPost hB hPol hSign hH (hScope op sPost hOp hR)⟩
 
-theorem ProgramAgaveStep.typed {w : TypedWorld} {c c' : AccountDb} {signers : List Pubkey}
-    (h : w.Step c c' signers) : ∃ k, TypedChainStep w k c c' := by
-  cases h with
+/-- Scope certificates for the individual steps of a raw Agave trace. -/
+inductive VaultScopedStep (w : TypedWorld) : {c c' : AccountDb} → {sg : List Pubkey} → w.Step c c' sg → Prop where
+  | tick {c c' : AccountDb} (hSlot) (hAccts) :
+      VaultScopedStep w (ProgramAgaveStep.tick (c := c) (c' := c') hSlot hAccts)
+  | external {c c' : AccountDb} (ext hNe) (hExt) :
+      VaultScopedStep w (ProgramAgaveStep.externalTx (c := c) (c' := c') ext hNe hExt)
+  | targetTx {c metas sg ix} (hB) (hSign) (scope : w.TxVaultScope c metas sg ix defaultCpiHandler) :
+      VaultScopedStep w (ProgramAgaveStep.targetTx c metas sg ix hB hSign)
+  | inboundCpi {c metas sg ix} (hB) (hSign) (scope : w.TxVaultScope c metas sg ix defaultCpiHandler) :
+      VaultScopedStep w (ProgramAgaveStep.inboundCpi c metas sg ix hB hSign)
+  | matcherTx {c metas sg ix hCpi} (hPol hGuard hB hSign) (scope : w.TxVaultScope c metas sg ix hCpi) :
+      VaultScopedStep w (ProgramAgaveStep.matcherTx c metas sg ix hCpi hPol hGuard hB hSign)
+
+theorem VaultScopedStep.typed {w : TypedWorld} {c c' : AccountDb} {sg : List Pubkey}
+    {h : w.Step c c' sg} (scope : VaultScopedStep w h) : ∃ k, TypedChainStep w k c c' := by
+  cases scope with
   | tick _ hAccts => exact ⟨.idle, .tick hAccts⟩
-  | externalTx ext hNe hExt => exact ⟨.idle, .external ext hNe hExt⟩
-  | targetTx metas signers ix hB hSign =>
-    exact typed_of_exec w hB (defaultCpiHandler_satisfies_cpiPolicyAgave _) (fun k hk => Or.inl (hSign k hk))
-  | inboundCpi metas signers ix hB hSign =>
-    exact typed_of_exec w hB (defaultCpiHandler_satisfies_cpiPolicyAgave _) hSign
-  | matcherTx metas signers ix hCpi hPol _ hB hSign => exact typed_of_exec w hB hPol hSign
+  | external ext hNe hExt => exact ⟨.idle, .external ext hNe hExt⟩
+  | targetTx hB hSign hScope =>
+    exact typed_of_exec w hB (defaultCpiHandler_satisfies_cpiPolicyAgave _) (fun k hk => Or.inl (hSign k hk)) hScope
+  | inboundCpi hB hSign hScope =>
+    exact typed_of_exec w hB (defaultCpiHandler_satisfies_cpiPolicyAgave _) hSign hScope
+  | matcherTx hPol _ hB hSign hScope => exact typed_of_exec w hB hPol hSign hScope
+
+/-- The outflow seed domain covers the transaction slots along this Agave execution. -/
+inductive VaultScopedTrace (w : TypedWorld) : {c c' : AccountDb} → w.AgaveTrace c c' → Prop where
+  | refl (c : AccountDb) : VaultScopedTrace w (ProgramAgaveTrace.refl c)
+  | step {c0 c1 c2 : AccountDb} {sg : List Pubkey} {tr : w.AgaveTrace c0 c1} {h : w.Step c1 c2 sg}
+      (pre : VaultScopedTrace w tr) (scope : VaultScopedStep w h) :
+      VaultScopedTrace w (ProgramAgaveTrace.step tr h)
 
 theorem TypedChainStep.facts {w : TypedWorld} (H : WaveHandlers w) {k : StepKind}
     {c c' : AccountDb} (h : TypedChainStep w k c c') (hInv : w.Inv c) : StepFacts w k c c' := by
@@ -526,8 +631,8 @@ theorem TypedChainStep.facts {w : TypedWorld} (H : WaveHandlers w) {k : StepKind
   | tick hAccts => exact stepFacts_of_accts_eq hAccts hInv
   | external ext hNe hExt => exact stepFacts_of_external hNe hExt hInv
   | failed => exact stepFacts_of_accts_eq rfl hInv
-  | live o c metas signers ix hCpi sPost hB hPol hSign hRun =>
-    exact H.get o c metas signers ix hCpi sPost hB hInv hPol hSign hRun
+  | live o c metas signers ix hCpi sPost hB hPol hSign hRun hScope =>
+    exact H.get o c metas signers ix hCpi sPost hB hInv hPol hSign hRun hScope
 
 structure StepRec where
   kind : StepKind
@@ -541,12 +646,11 @@ inductive TypedChainTrace (w : TypedWorld) : List StepRec → AccountDb → Acco
       TypedChainTrace w (log ++ [⟨k, c1, c2⟩]) c0 c2
 
 theorem TypedChainTrace.of_programAgaveTrace {w : TypedWorld} {c0 cN : AccountDb}
-    (h : ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
-      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) :
+    {tr : w.AgaveTrace c0 cN} (h : VaultScopedTrace w tr) :
     ∃ log, TypedChainTrace w log c0 cN := by
   induction h with
   | refl => exact ⟨[], .refl _⟩
-  | step _ hs ih => obtain ⟨_, htr⟩ := ih; obtain ⟨_, hk⟩ := ProgramAgaveStep.typed hs; exact ⟨_, htr.step hk⟩
+  | step _ hs ih => obtain ⟨_, htr⟩ := ih; obtain ⟨_, hk⟩ := hs.typed; exact ⟨_, htr.step hk⟩
 
 theorem typedChainTrace_facts {w : TypedWorld} (H : WaveHandlers w) {log : List StepRec}
     {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
@@ -575,10 +679,9 @@ theorem typedChainTrace_preserves_globalInv {w : TypedWorld} (H : WaveHandlers w
   let h := typedChainTrace_facts H tr h0; ⟨h.1, h.1.toInv, h.2.1⟩
 
 theorem programAgaveTrace_preserves_globalInv {w : TypedWorld} (H : WaveHandlers w) {c0 cN : AccountDb}
-    (tr : ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
-      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) (h0 : w.Inv c0) :
+    {tr : w.AgaveTrace c0 cN} (hScope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
     w.Inv cN ∧ w.Frozen c0 cN :=
-  let ⟨_, htr⟩ := TypedChainTrace.of_programAgaveTrace tr
+  let ⟨_, htr⟩ := TypedChainTrace.of_programAgaveTrace hScope
   let h := typedChainTrace_preserves_globalInv H htr h0; ⟨h.1, h.2.2⟩
 
 theorem typedChainTrace_vault_never_insolvent {w : TypedWorld} (H : WaveHandlers w)
@@ -728,7 +831,7 @@ theorem typedChainTrace_late_depositor_ins_floor {w : TypedWorld} (H : WaveHandl
   fun r hr hk => typedChainTrace_forall_steps H (P := fun k c c' => k = .live .depositInsurance →
     LateDepositorFloor w c c') (fun k c c' hInv hStep hk => by
       cases hStep with
-      | live o c metas signers ix hCpi sPost hB hPol hSign hRun =>
+      | live o c metas signers ix hCpi sPost hB hPol hSign hRun _ =>
         cases hk; exact lateDepositorFloor_of_shape (hIns c metas signers ix hCpi sPost hB hInv hPol hSign hRun)
       | _ => cases hk) tr h0 r hr hk
 
@@ -851,7 +954,7 @@ theorem typedChainTrace_noSatLoss_discharge {w : TypedWorld} (H : WaveHandlers w
     | tick hAccts => exact allLegs_of_accts_eq hAccts hK1
     | external ext hNe hExt => exact allLegs_of_external hNe hExt hK1
     | failed => exact hK1
-    | live o c metas signers ix hCpi sPost hB' hPol hSign hRun =>
+    | live o c metas signers ix hCpi sPost hB' hPol hSign hRun _ =>
       exact hKeep o _ metas signers ix hCpi sPost hB' hI1 hPol hSign hK1 hRun
 
 end Percolator.Verify.TypedChainComposition
