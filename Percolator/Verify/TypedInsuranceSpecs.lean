@@ -1060,8 +1060,11 @@ private theorem withdrawalRun {input : Ptr} {k : UInt8} {s s' : SvmState}
        let pend := (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat
        let I := (s.readU64 (AccountView.dataPtr mkt + cashOff)).toNat
        let S := (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat
-       payout.toNat = if dly = 0 then mulDivNat burn I S
-         else min (mulDivNat burn I S) (mulDivNat burn xCap pend))) := by
+       let I' := (s'.readU64 (AccountView.dataPtr mkt + cashOff)).toNat
+       (payout.toNat = if dly = 0 then mulDivNat burn I S
+          else min (mulDivNat burn I S) (mulDivNat burn xCap pend)) ∧
+       payout.toNat ≤ I ∧ I' = I - payout.toNat ∧
+       (0 < payout.toNat → PoolWithdrawalInvocation s percProg mkt pool op tag payout))) := by
   subst cashOff op tag contract
   replace h := runOfPoolKind (g := handleWithdrawK) hK h
   unfold InsuranceModule.handleWithdrawK at h
@@ -1173,6 +1176,12 @@ private theorem withdrawalRun {input : Ptr} {k : UInt8} {s s' : SvmState}
       (stack_frame_readU32 (inAccMem_sub hvM (by decide)) hM1).trans hMktMag⟩,
       stackWord hvM hM1 (poolCashOff_fit k)] at hmulDiv_2
     simp (disch := decide) only [stackWord hvP hM, stackWord hvR hM] at hexitCapLimit_1 hexitCapLimit_2
+    obtain ⟨⟨hPayLe, hCash, _, _, _, _⟩, hInv⟩ := tailAll hMktOwn hMktLen hL hCore
+    have hCashNat :
+        (s'.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat =
+          (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat - payout.toNat := by
+      rw [hCash]
+      simpa [debit] using (u64_sub_toNat_noWrap hPayLe)
     refine ⟨payout, ?_⟩
     dsimp
     by_cases hd : (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat = 0
@@ -1180,7 +1189,7 @@ private theorem withdrawalRun {input : Ptr} {k : UInt8} {s s' : SvmState}
           (s.readU64 (AccountView.dataPtr mkt + poolCashOff k)).toNat
           (s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)).toNat := by
         exact (congrArg UInt64.toNat (hPM (hexitCapLimit_1 (UInt64.toNat_inj.mp hd)))).trans hmulDiv_2
-      simp [hd, hpz]
+      refine ⟨by simp [hd, hpz], hPayLe, hCashNat, hInv⟩
     · have hPos : 0 < (s.readU64 (AccountView.dataPtr pool + InsPoolOff.withdrawDelaySlots)).toNat :=
         Nat.pos_of_ne_zero hd
       have hCapEq : capLimit.toNat = mulDivNat (s.readU64 (ix.ptr + 1)).toNat
@@ -1210,6 +1219,7 @@ private theorem withdrawalRun {input : Ptr} {k : UInt8} {s s' : SvmState}
           (s.readU64 (ix.ptr + 1)).toNat *
             (s.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout)).toNat /
             (s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares)).toNat := rfl
+      refine ⟨?_, hPayLe, hCashNat, hInv⟩
       rw [hMin, hmulDiv_2, hCapEq, hLiveDiv, hCapDiv]
       simp [hd]
 section
