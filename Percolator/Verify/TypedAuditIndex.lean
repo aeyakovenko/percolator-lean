@@ -10,6 +10,7 @@ import Percolator.Verify.PureLiquidateAndWindDown
 import Percolator.Verify.PureChainInvariants
 import Percolator.Verify.TypedGovernanceSpecs
 import Percolator.Verify.TypedIncentivesSpecs
+import Percolator.Verify.TypedMigrationBounty
 
 /-!
 # Typed Core audit index
@@ -477,5 +478,17 @@ audit_alias incentives_add_target_migration :=
     and instant `50% + 1 + ε` veto before activation. -/
 audit_alias gov_51pct_bounded :=
   TypedIncentivesSpecs.gov_51pct_bounded_to_future_emissions_and_locked_stake
+/-- Core frozen upgrade/market authorities + constructive `Op 7` withdrawal-to-migrate over arbitrary traces. -/
+audit_alias bounty_core_migration :=
+  TypedMigrationBounty.bounty_core_frozen_and_withdraw_to_migrate
+/-- Isolated `PercolatorVault` & `InsuranceModule` (`F = 0`) LP withdrawal-to-migrate composition. -/
+audit_alias bounty_lp_insurance_migration :=
+  TypedMigrationBounty.bounty_lp_and_insurance_withdraw_to_migrate
+/-- Governance non-custodial escrow solvency, `AddTarget` non-destructive migration, timelock, and veto. -/
+audit_alias bounty_gov_migration :=
+  TypedMigrationBounty.bounty_gov_frozen_and_non_destructive_migration
+/-- Headline composition: frozen keys + unconditional withdrawal-to-migrate across Core, LP/Insurance, and Gov. -/
+audit_alias bounty_freeze_keys_and_withdraw_to_migrate :=
+  TypedMigrationBounty.bounty_freeze_keys_and_withdraw_to_migrate
 
 end Percolator.Verify.TypedAuditIndex

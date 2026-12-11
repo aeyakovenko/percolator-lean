@@ -42,6 +42,7 @@ import Percolator.Verify.TypedVaultAuditSpecs
 import Percolator.Verify.TypedGovernanceSpecs
 import Percolator.Verify.TypedIncentivesSpecs
 import Percolator.Verify.TypedIncentivesGenesisSpecs
+import Percolator.Verify.TypedMigrationBounty
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -135,6 +136,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedGovernanceSpecs.",
     "Percolator.Verify.TypedIncentivesSpecs.",
     "Percolator.Verify.TypedIncentivesGenesisSpecs.",
+    "Percolator.Verify.TypedMigrationBounty.",
     "Percolator.Verify.PureKernels.",
     "Percolator.Verify.PureTradeCore.",
     "Percolator.Verify.PureLiquidateAndWindDown.",
