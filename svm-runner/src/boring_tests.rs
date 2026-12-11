@@ -15018,6 +15018,454 @@ pub fn test_77_issue58_start_epoch_min_batch_above_max_pot(elf: &[u8], reward_el
     );
 }
 
+// ---------------------------------------------------------------------------
+// t78: Genesis deadlock fix — InitIncentives with genesis targets
+// ---------------------------------------------------------------------------
+//  Scenario:
+//   1. Create a 0-supply SPL mint whose mint_authority is the incentives PDA
+//   2. InitGovRealm with that mint
+//   3. CreateProposal FAILS with error 709 (badParams: supply==0)
+//   4. InitIncentives WITH a genesis target (new trailing ix bytes)
+//   5. The genesis target is immediately active (activeWeight > 0)
+//   6. No coins have been minted yet, so CreateProposal still fails
+//   7. (Future: SubmitReceipt + ClaimEpoch would mint coins, enabling governance)
+// ---------------------------------------------------------------------------
+
+fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
+    use crate::*;
+
+    // Account sizes from the Lean source
+    const GOV_REALM_SIZE: usize = 88;
+    const GOV_PROP_SIZE: usize = 144;
+    const VOTE_ESCROW_SIZE: usize = 88;
+    const VOTE_RECORD_SIZE: usize = 80;
+    const INC_CFG_SIZE: usize = 192;
+    const INC_TARGET_SIZE: usize = 136;
+
+    // Magics
+    const INC_CFG_MAGIC: u32 = 0x47434E49;
+    const INC_TARGET_MAGIC: u32 = 0x54434E49;
+    const GOV_REALM_MAGIC: u32 = 0x4C525647;
+
+    let mut svm = LiteSVM::new();
+    let payer = Keypair::new();
+    svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
+
+    // Deploy governance and incentives programs
+    let gov_id = Keypair::new().pubkey();
+    let inc_id = Keypair::new().pubkey();
+    svm.add_program(gov_id, gov_elf).expect("gov ELF load");
+    svm.add_program(inc_id, inc_elf).expect("inc ELF load");
+
+    set_slot(&mut svm, 100);
+
+    // --- Step 1: Create a 0-supply SPL mint with PDA authority ---
+    // The incentives mint authority is PDA ["incm", cfg.key]
+    // We need cfg.key first, so create the cfg account keypair
+    let cfg_kp = Keypair::new();
+    let cfg_key = cfg_kp.pubkey();
+
+    // Derive the mint authority PDA: ["incm", cfg.key]
+    let tag_incm: [u8; 4] = 0x6D636E69u32.to_le_bytes();
+    let seeds: &[&[u8]] = &[&tag_incm, cfg_key.as_ref()];
+    let (mint_auth_pda, _bump) =
+        Address::find_program_address(seeds, &inc_id);
+
+    // Create SPL mint with supply=0, authority=mint_auth_pda
+    let mint_kp = Keypair::new();
+    let mint_data = make_spl_mint(6, 0, &mint_auth_pda);
+    svm.set_account(
+        mint_kp.pubkey(),
+        Account {
+            lamports: SPL_TOKEN_RENT_MIN,
+            data: mint_data,
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    // --- Step 2: Create GovRealm ---
+    let realm_kp = create_prog_acc_kp(&mut svm, &gov_id, GOV_REALM_SIZE);
+
+    // Derive escrow authority PDA for the gov realm: ["govv", realm.key]
+    let tag_govv: [u8; 4] = 0x76766F67u32.to_le_bytes();
+    let realm_key = realm_kp.pubkey();
+    let esc_seeds: &[&[u8]] =
+        &[&tag_govv, realm_key.as_ref()];
+    let (esc_auth_pda, _) =
+        Address::find_program_address(esc_seeds, &gov_id);
+
+    // Create escrow vault token account owned by esc_auth_pda
+    let vault_addr = create_tok_acc(
+        &mut svm,
+        &mint_kp.pubkey(),
+        &esc_auth_pda,
+        0,
+    );
+
+    // Create token program account reference (just need its key)
+    let tok_prog = TOKEN_PROGRAM_ID;
+
+    // InitGovRealm: [0, votingPeriodSlots=100]
+    let mut init_realm_data = vec![0u8; 9];
+    init_realm_data[0] = 0; // op
+    init_realm_data[1..9].copy_from_slice(&100u64.to_le_bytes());
+
+    let init_realm_ix = Instruction::new_with_bytes(
+        gov_id,
+        &init_realm_data,
+        vec![
+            AccountMeta::new(realm_kp.pubkey(), true),
+            AccountMeta::new_readonly(mint_kp.pubkey(), false),
+            AccountMeta::new_readonly(vault_addr, false),
+            AccountMeta::new_readonly(tok_prog, false),
+        ],
+    );
+    send_ok(
+        &mut svm,
+        init_realm_ix,
+        &payer,
+        &[&payer, &realm_kp],
+    );
+    assert_eq!(
+        read_u32(&svm, &realm_kp.pubkey(), 0),
+        GOV_REALM_MAGIC,
+        "realm magic"
+    );
+    println!("  [t78] InitGovRealm OK (0-supply mint)");
+
+    // --- Step 3: CreateProposal FAILS with error 709 (supply==0) ---
+    let prop_kp =
+        create_prog_acc_kp(&mut svm, &gov_id, GOV_PROP_SIZE);
+    let target_key = Keypair::new().pubkey();
+    let receipt_prog = Keypair::new().pubkey();
+
+    // CreateProposal: [3, actionKind=0, targetKind=0, newValue=5000,
+    //                  targetKey:32, receiptProgram:32]
+    let mut create_prop_data = vec![0u8; 75];
+    create_prop_data[0] = 3; // op
+    create_prop_data[1] = 0; // actionKind (AddTarget)
+    create_prop_data[2] = 0; // targetKind (Vault)
+    create_prop_data[3..11]
+        .copy_from_slice(&5000u64.to_le_bytes());
+    create_prop_data[11..43]
+        .copy_from_slice(target_key.as_ref());
+    create_prop_data[43..75]
+        .copy_from_slice(receipt_prog.as_ref());
+
+    let create_prop_ix = Instruction::new_with_bytes(
+        gov_id,
+        &create_prop_data,
+        vec![
+            AccountMeta::new(realm_kp.pubkey(), false),
+            AccountMeta::new(prop_kp.pubkey(), false),
+            AccountMeta::new_readonly(mint_kp.pubkey(), false),
+        ],
+    );
+    send_err_custom(
+        &mut svm,
+        create_prop_ix,
+        &payer,
+        &[&payer],
+        709,
+        "CreateProposal with 0-supply mint",
+    );
+    println!(
+        "  [t78] CreateProposal correctly rejected \
+         (error 709: supply==0 deadlock)"
+    );
+
+    // --- Step 4: InitIncentives WITH genesis target ---
+    // Create the cfg account owned by incentives program
+    svm.set_account(
+        cfg_key,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_CFG_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    // Create the genesis target account at the canonical PDA
+    // PDA: ["inct", cfg.key, targetKey]
+    let tag_inct: [u8; 4] = 0x74636E69u32.to_le_bytes();
+    let genesis_target_key = Keypair::new().pubkey();
+    let tgt_seeds: &[&[u8]] = &[
+        &tag_inct,
+        cfg_key.as_ref(),
+        genesis_target_key.as_ref(),
+    ];
+    let (tgt_pda, _) =
+        Address::find_program_address(tgt_seeds, &inc_id);
+    svm.set_account(
+        tgt_pda,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_TARGET_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    // Build InitIncentives ix data WITH genesis target trailer:
+    // Base: [0, initEpochMint:u64, rampStep:u64,
+    //        terminalEpochMint:u64, epochLenSlots:u64,
+    //        activationDelayEpochs:u64, maxTargets:u64,
+    //        govProgram:32, govRealm:32]
+    // = 1 + 6*8 + 32 + 32 = 113 bytes
+    // Genesis trailer: [initCount:u8,
+    //   (kind:u8, targetKey:32, receiptProgram:32, weight:u64)*]
+    // = 1 + 73 * initCount
+    let init_epoch_mint: u64 = 1_000_000;
+    let ramp_step: u64 = 100_000;
+    let terminal_epoch_mint: u64 = 10_000_000;
+    let epoch_len_slots: u64 = 1000;
+    let activation_delay: u64 = 2;
+    let max_targets: u64 = 10;
+    let genesis_weight: u64 = 5000; // 50% of BPS_DEN
+
+    let mut ix_data = vec![0u8; 113 + 1 + 73];
+    ix_data[0] = 0; // op
+    ix_data[1..9]
+        .copy_from_slice(&init_epoch_mint.to_le_bytes());
+    ix_data[9..17].copy_from_slice(&ramp_step.to_le_bytes());
+    ix_data[17..25]
+        .copy_from_slice(&terminal_epoch_mint.to_le_bytes());
+    ix_data[25..33]
+        .copy_from_slice(&epoch_len_slots.to_le_bytes());
+    ix_data[33..41]
+        .copy_from_slice(&activation_delay.to_le_bytes());
+    ix_data[41..49]
+        .copy_from_slice(&max_targets.to_le_bytes());
+    ix_data[49..81].copy_from_slice(gov_id.as_ref());
+    ix_data[81..113]
+        .copy_from_slice(realm_kp.pubkey().as_ref());
+
+    // Genesis trailer: 1 target
+    ix_data[113] = 1; // initCount
+    // Entry: [kind:u8, targetKey:32, receiptProgram:32, weight:u64]
+    ix_data[114] = 0; // kind = Vault
+    ix_data[115..147]
+        .copy_from_slice(genesis_target_key.as_ref());
+    ix_data[147..179]
+        .copy_from_slice(receipt_prog.as_ref());
+    ix_data[179..187]
+        .copy_from_slice(&genesis_weight.to_le_bytes());
+
+    let init_inc_ix = Instruction::new_with_bytes(
+        inc_id,
+        &ix_data,
+        vec![
+            AccountMeta::new(cfg_key, true),
+            AccountMeta::new_readonly(mint_kp.pubkey(), false),
+            AccountMeta::new_readonly(tok_prog, false),
+            AccountMeta::new(tgt_pda, false),
+        ],
+    );
+    send_ok(
+        &mut svm,
+        init_inc_ix,
+        &payer,
+        &[&payer, &cfg_kp],
+    );
+
+    // Verify cfg is initialized
+    assert_eq!(
+        read_u32(&svm, &cfg_key, 0),
+        INC_CFG_MAGIC,
+        "cfg magic"
+    );
+    // Verify targetCount was set to 1
+    assert_eq!(
+        read_u64(&svm, &cfg_key, 184),
+        1,
+        "cfg targetCount"
+    );
+
+    // --- Step 5: Verify genesis target is immediately active ---
+    assert_eq!(
+        read_u32(&svm, &tgt_pda, 0),
+        INC_TARGET_MAGIC,
+        "target magic"
+    );
+    assert_eq!(
+        read_u64(&svm, &tgt_pda, 104),
+        genesis_weight,
+        "target activeWeight"
+    );
+    assert_eq!(
+        read_u64(&svm, &tgt_pda, 112),
+        0,
+        "target pendingWeight must be 0"
+    );
+    assert_eq!(
+        read_u64(&svm, &tgt_pda, 120),
+        0,
+        "target pendingActivateEpoch must be 0"
+    );
+    println!(
+        "  [t78] InitIncentives + genesis target OK \
+         (activeWeight={genesis_weight}, immediately active)"
+    );
+
+    // --- Step 6: Verify backward compatibility (no genesis) ---
+    let cfg2_kp = Keypair::new();
+    let cfg2_key = cfg2_kp.pubkey();
+    let seeds2: &[&[u8]] = &[&tag_incm, cfg2_key.as_ref()];
+    let (mint_auth_pda2, _) =
+        Address::find_program_address(seeds2, &inc_id);
+
+    let mint2_kp = Keypair::new();
+    let mint2_data = make_spl_mint(6, 0, &mint_auth_pda2);
+    svm.set_account(
+        mint2_kp.pubkey(),
+        Account {
+            lamports: SPL_TOKEN_RENT_MIN,
+            data: mint2_data,
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+    svm.set_account(
+        cfg2_key,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_CFG_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    // Plain InitIncentives (113 bytes, no genesis trailer)
+    let init2_ix = Instruction::new_with_bytes(
+        inc_id,
+        &ix_data[..113],
+        vec![
+            AccountMeta::new(cfg2_key, true),
+            AccountMeta::new_readonly(mint2_kp.pubkey(), false),
+            AccountMeta::new_readonly(tok_prog, false),
+        ],
+    );
+    send_ok(
+        &mut svm,
+        init2_ix,
+        &payer,
+        &[&payer, &cfg2_kp],
+    );
+    assert_eq!(
+        read_u32(&svm, &cfg2_key, 0),
+        INC_CFG_MAGIC,
+        "cfg2 magic"
+    );
+    assert_eq!(
+        read_u64(&svm, &cfg2_key, 184),
+        0,
+        "cfg2 targetCount must be 0 (no genesis)"
+    );
+    println!("  [t78] Backward-compatible InitIncentives (no genesis) OK");
+
+    // --- Step 7: Invalid genesis target rejection ---
+    // Weight=0 should fail
+    let cfg3_kp = Keypair::new();
+    let cfg3_key = cfg3_kp.pubkey();
+    let seeds3: &[&[u8]] = &[&tag_incm, cfg3_key.as_ref()];
+    let (mint_auth_pda3, _) =
+        Address::find_program_address(seeds3, &inc_id);
+
+    let mint3_kp = Keypair::new();
+    let mint3_data = make_spl_mint(6, 0, &mint_auth_pda3);
+    svm.set_account(
+        mint3_kp.pubkey(),
+        Account {
+            lamports: SPL_TOKEN_RENT_MIN,
+            data: mint3_data,
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+    svm.set_account(
+        cfg3_key,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_CFG_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    let bad_target_key = Keypair::new().pubkey();
+    let bad_tgt_seeds: &[&[u8]] = &[
+        &tag_inct,
+        cfg3_key.as_ref(),
+        bad_target_key.as_ref(),
+    ];
+    let (bad_tgt_pda, _) =
+        Address::find_program_address(bad_tgt_seeds, &inc_id);
+    svm.set_account(
+        bad_tgt_pda,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_TARGET_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    let mut bad_ix = vec![0u8; 113 + 1 + 73];
+    bad_ix[..113].copy_from_slice(&ix_data[..113]);
+    // Update govProgram/govRealm to match (not important
+    // for this test, InitIncentives runs first)
+    bad_ix[113] = 1; // initCount
+    bad_ix[114] = 0; // kind
+    bad_ix[115..147].copy_from_slice(bad_target_key.as_ref());
+    bad_ix[147..179].copy_from_slice(receipt_prog.as_ref());
+    bad_ix[179..187].copy_from_slice(&0u64.to_le_bytes());
+
+    let bad_init_ix = Instruction::new_with_bytes(
+        inc_id,
+        &bad_ix,
+        vec![
+            AccountMeta::new(cfg3_key, true),
+            AccountMeta::new_readonly(mint3_kp.pubkey(), false),
+            AccountMeta::new_readonly(tok_prog, false),
+            AccountMeta::new(bad_tgt_pda, false),
+        ],
+    );
+    send_err(
+        &mut svm,
+        bad_init_ix,
+        &payer,
+        &[&payer, &cfg3_kp],
+        "genesis target with weight=0",
+    );
+    println!(
+        "  [t78] Genesis target with weight=0 correctly rejected"
+    );
+
+    println!(
+        "  [t78] Issue #18 genesis deadlock fix PASSED: \
+         backward-compatible, 0-supply mint bootstraps with \
+         genesis targets, governance blocked until coins minted"
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -15233,5 +15681,17 @@ mod tests {
     fn boring_75_issue54_f3_reincarnated_market_blocked() {
         let (e, _, _, _, _, _, _, _, ins) = load_elfs();
         test_75_issue54_f3_reincarnated_market_blocked(&e, &ins);
+    }
+
+    #[test]
+    fn boring_78_genesis_deadlock_fix() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let gov_elf = std::fs::read(root.join("build/governance_module.so"))
+            .expect("build/governance_module.so missing");
+        let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
+            .expect("build/incentives_module.so missing");
+        test_78_genesis_deadlock_fix(&gov_elf, &inc_elf);
     }
 }

@@ -272,6 +272,81 @@ def handleInitIncentives (input : Ptr) : SolanaM Unit := do
   IncentiveConfig.set_targetCount cData 0
   IncentiveConfig.copy_mint cData (AccountView.keyPtr mint)
 
+/-- Initialize one genesis target at birth: `activeWeight := weight` (immediately
+    in force), `pendingWeight := 0`, `pendingActivateEpoch := 0`. -/
+def initGenesisTarget (cfg target : AccountView) (progId ixEntry : Ptr)
+    (idx maxTargets weightSum : UInt64) : SolanaM UInt64 := do
+  let tData := AccountView.dataPtr target
+  checkSized target progId IncentiveTarget.size
+  SolanaM.require ((← IncentiveTarget.get_magic tData) == 0)
+    Err.accountAlreadyInitialized
+  let kind ← loadU8 ixEntry 0
+  let weight ← loadU64 ixEntry 65
+  SolanaM.require (kind <= 4) IErr.badParams
+  SolanaM.require (weight > 0 && weight <= BPS_DEN) IErr.badParams
+  let newSum ← checkedAdd64 weightSum weight
+  SolanaM.require (newSum <= BPS_DEN) IErr.badParams
+  checkPdaKey target progId TAG_INC_TARGET
+    (AccountView.keyPtr cfg) (ixEntry + 1) 32
+  SolanaM.require (idx < maxTargets && maxTargets <= MAX_TARGETS)
+    IErr.targetsFull
+  IncentiveTarget.set_magic tData INC_TARGET_MAGIC
+  IncentiveTarget.set_targetKind tData kind
+  IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
+  IncentiveTarget.copy_targetKey tData (ixEntry + 1)
+  IncentiveTarget.copy_receiptProgram tData (ixEntry + 33)
+  IncentiveTarget.set_activeWeight tData weight
+  IncentiveTarget.set_pendingWeight tData 0
+  IncentiveTarget.set_pendingActivateEpoch tData 0
+  IncentiveTarget.set_targetIndex tData idx
+  return newSum
+
+/-- Process a genesis target list after `handleInitIncentives` has run.
+    `cur` is the first target account (after `tokProg`), `fuel` counts
+    down in `Nat`, and `weightSum` accumulates the total. -/
+def initGenesisLoop (cfg : AccountView) (progId ixBase : Ptr)
+    (cur : AccountView) (idx maxTargets weightSum : UInt64)
+    (fuel : Nat) : SolanaM Unit := do
+  match fuel with
+  | 0 =>
+    IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) idx
+  | fuel' + 1 =>
+    let entry := ixBase + idx * 73
+    let newSum ← initGenesisTarget cfg cur progId entry idx
+      maxTargets weightSum
+    let next ← AccountView.nextCursor cur
+    initGenesisLoop cfg progId ixBase next (idx + 1) maxTargets
+      newSum fuel'
+
+/-- Op 0 with genesis targets. Backward-compatible extension of
+    `handleInitIncentives`: when `ix.len > 113`, reads `initCount` at byte
+    113 and `initCount` target entries of `[kind:u8, targetKey:32,
+    receiptProgram:32, weight:u64]` (73 bytes each) starting at byte 114.
+    Each target must be a fresh writable account at the canonical PDA
+    `["inct", cfg.key, targetKey]`, passed after `tokProg`.
+    Genesis targets are immediately active (`activeWeight := weight`), and
+    the total weight of all genesis targets must not exceed `BPS_DEN`.
+    When `ix.len == 113`, this is exactly `handleInitIncentives`. -/
+def handleInitWithGenesisTargets (input : Ptr) : SolanaM Unit := do
+  handleInitIncentives input
+  let (n, cfg, ix, progId) ← parseIxOnly input
+  if ix.len > 113 then
+    SolanaM.require (ix.len >= 114) IErr.badParams
+    let initCount ← loadU8 ix.ptr 113
+    let initCount64 : UInt64 := initCount.toUInt64
+    SolanaM.require (initCount64 > 0) IErr.badParams
+    let entryBytes ← checkedMul64 initCount64 73
+    let needed ← checkedAdd64 114 entryBytes
+    SolanaM.require (ix.len >= needed) IErr.badParams
+    let maxTargets ← loadU64 ix.ptr 41
+    SolanaM.require (initCount64 <= maxTargets) IErr.targetsFull
+    SolanaM.require (n >= 3 + initCount64) Err.notEnoughAccountKeys
+    let mint ← AccountView.nextCursor cfg
+    let tokProg ← AccountView.nextCursor mint
+    let firstTarget ← AccountView.nextCursor tokProg
+    initGenesisLoop cfg progId (ix.ptr + 114) firstTarget
+      0 maxTargets 0 initCount.toNat
+
 /-- Op 1 (`InitEpochPool`). Accounts: `cfg`, `pool` (writable, canonical address of `["incp", cfg.key, epoch]`).
     Data: `[1, epoch : u64]`. Permissionless, and only while `epoch` is the current epoch: the cap is the emission
     at the rate in force during that epoch, which no governance write can change while the epoch runs. -/
@@ -676,7 +751,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
   let op ← loadU8 ix.ptr 0
-  if op == 0 then handleInitIncentives input
+  if op == 0 then handleInitWithGenesisTargets input
   else if op == 1 then handleInitEpochPool input
   else if op == 2 then handleSubmitReceipt input
   else if op == 3 then handleClaimEpoch input
