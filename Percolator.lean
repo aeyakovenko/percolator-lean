@@ -8,5 +8,9 @@ import Percolator.RewardModule
 import Percolator.InsuranceModule
 import Percolator.PercolatorVault
 import Percolator.EwmaOracle
+import Percolator.GovernanceModule
+import Percolator.IncentivesModule
+import Percolator.Verify.TypedGovernanceSpecs
+import Percolator.Verify.TypedIncentivesSpecs
 import Percolator.Verify.TypedCompanionFixes
 import Percolator.Verify.TypedHygieneCheck

@@ -7,6 +7,8 @@ import Percolator.Verify.PureKernels
 import Percolator.Verify.PureTradeCore
 import Percolator.Verify.PureLiquidateAndWindDown
 import Percolator.Verify.PureChainInvariants
+import Percolator.Verify.TypedGovernanceSpecs
+import Percolator.Verify.TypedIncentivesSpecs
 
 /-!
 # Typed Core audit index
@@ -293,5 +295,120 @@ audit_alias oracle_carry_clock := TypedCompanionFixes.oracleAdapter_carry_preser
 audit_alias oracle_base_commit_config := TypedCompanionFixes.commitBasePublication_preserves_config
 /-- The companion vault requires a signer to create a fresh receipt. -/
 audit_alias fresh_receipt_signer := TypedCompanionFixes.percolatorVault_fresh_receipt_requires_signer
+
+/-! ## 6. Governance and incentives companion modules -/
+
+/-- Finalization is CPI-free, inside the voting window, and needs a strict coin majority of the larger supply. -/
+audit_alias governance_finalize := TypedGovernanceSpecs.gov_finalize_requires_strict_majority_and_window
+/-- A vote is CPI-free, cast once per canonical record inside the window, and locks the escrow past the window
+    end. -/
+audit_alias governance_cast_vote := TypedGovernanceSpecs.gov_castVote_no_double_vote_and_locks_past_end
+/-- Only the escrow owner exits, and only once every proposal the escrow voted on is closed. The exit pays out of
+    the pinned vault into a different initialized token account of the realm mint that the owner names, and
+    debits the escrow by the exact amount. -/
+audit_alias governance_unlock := TypedGovernanceSpecs.gov_unlock_owner_only_and_disjoint_from_voting
+/-- Realm setup needs a mint without freeze authority and pins a single vault without delegate or close
+    authority. -/
+audit_alias governance_init_pins_vault := TypedGovernanceSpecs.gov_init_pins_unfreezable_single_vault
+/-- Proposal creation is CPI-free and writes only the realm and the new proposal. -/
+audit_alias governance_create_proposal := TypedGovernanceSpecs.gov_createProposal_writes_only_realm_and_proposal
+/-- A lock is voter-signed, pays into the pinned vault and credits the escrow by the exact amount. On a fresh and
+    on an existing escrow the recorded owner is the signing voter. -/
+audit_alias governance_lock := TypedGovernanceSpecs.gov_lock_credits_exact_amount
+/-- Flagship: none of `InitGovRealm`, `CreateProposal`, `CastVote`, `FinalizeProposal`, `LockVoteCoins` and
+    `UnlockVoteCoins` can reduce or redirect a voter's escrowed coins, and only the owner's own vote extends
+    their lock. SPL transfer semantics are assumed. -/
+audit_alias governance_participation_risk_free := TypedGovernanceSpecs.gov_participation_risk_free
+/-- Flagship: after any sequence of locks and unlocks the vault covers the sum of all escrow balances. -/
+audit_alias governance_escrow_solvency := TypedGovernanceSpecs.gov_escrow_solvency_trace
+/-- Every escrow record outside the written spans of a step keeps all its fields. -/
+audit_alias governance_escrow_frame := TypedGovernanceSpecs.WritesOnly.escrow_kept
+/-- One key tuple has one canonical record address. -/
+audit_alias governance_record_unique := TypedGovernanceSpecs.canonicalPda_unique
+/-- Realm setup, proposals, votes and finalization are CPI-free. Lock and unlock end in one SPL transfer. -/
+audit_alias governance_no_mint := TypedGovernanceSpecs.gov_no_mint_authority_or_treasury
+/-- The base emission schedule is monotone, capped by the terminal value, and matches the compiled code. -/
+audit_alias incentives_schedule := TypedIncentivesSpecs.incentives_baseEpochMint_monotone_and_capped
+/-- The effective emission never exceeds the base schedule and is zero at a zero rate. -/
+audit_alias incentives_effective_rate := TypedIncentivesSpecs.incentives_effectiveEpochMint_bounded_and_zero_capable
+/-- The canonical pool of an epoch opens only during that epoch and is capped by its effective emission. -/
+audit_alias incentives_pool_cap := TypedIncentivesSpecs.incentives_initEpochPool_cap_within_schedule
+/-- A claim is owner-signed, single-use, at or after the claim-open slot, and keeps the pool within its cap and
+    the terminal emission. -/
+audit_alias incentives_claim := TypedIncentivesSpecs.incentives_claimEpoch_strictly_bounded
+/-- Any sequence of guarded claims mints at most the summed base schedule. -/
+audit_alias incentives_cumulative := TypedIncentivesSpecs.incentives_cumulative_issuance_bounded
+/-- Applying a proposal is CPI-free, single-use per canonical marker, timelocked, writes only the config, the
+    marker and the target, and preserves the frozen schedule. -/
+audit_alias incentives_apply_governance :=
+  TypedIncentivesSpecs.incentives_applyGov_cpi_free_timelocked_and_schedule_immutable
+/-- Submitting a receipt needs a genuine live receipt of a canonical target, writes only the canonical checkpoint
+    and the pool before the claim-open slot, scores only shares not queued for withdrawal, and a same-slot
+    resubmission scores zero. -/
+audit_alias incentives_submit_receipt := TypedIncentivesSpecs.incentives_submitReceipt_readonly_and_anti_double_count
+/-- Every accepted submission of an epoch precedes every claim of it, so claimants share one frozen total score. -/
+audit_alias incentives_freeze_before_claim := TypedIncentivesSpecs.incentives_submit_claim_disjoint_windows
+/-- Initialization starts with no targets, bounded target and delay parameters, and the full emission rate. -/
+audit_alias incentives_birth_bounds := TypedIncentivesSpecs.incentives_init_birth_bounds
+/-- The only token-program CPI of the incentives program is the capped mint of a claim. -/
+audit_alias incentives_single_cpi := TypedIncentivesSpecs.incentives_only_cpi_is_capped_mint
+/-- The receipt offsets read by the incentives program are the live vault and insurance layouts. -/
+audit_alias incentives_receipt_layouts := TypedIncentivesSpecs.incentives_receipt_layout_parity
+/-- Flagship: governance cannot mint, move funds, change the frozen curve or lift any epoch above it. A new value
+    is not in force before `currentEpoch + delay`, the current epoch is unchanged, and settled past epochs are
+    unchanged. -/
+audit_alias incentives_gov_future_tail_only := TypedIncentivesSpecs.gov_at_best_future_tail_emissions_only
+/-- Flagship: receipts cannot be faked or counted twice, queued shares do not score, and forfeiting needs the
+    receipt owner. -/
+audit_alias incentives_receipt_integrity := TypedIncentivesSpecs.incentives_receipt_no_fake_and_no_double_spend
+/-- A past epoch whose pending value was not settled can read a different rate after a later governance write.
+    The handlers never read such an epoch (`incentives_no_open_epoch_rewrite`, `incentives_pool_cap`). -/
+audit_alias incentives_unsettled_past_epoch := TypedIncentivesSpecs.effValue_unsettled_past_epoch_can_change
+/-- No sequence of timelocked writes lifts a rate or weight above `10_000`. -/
+audit_alias incentives_schedule_trace_bounded := TypedIncentivesSpecs.schedTrace_bounded
+/-- While all writes land within one delay window, every epoch before its end keeps its value. -/
+audit_alias incentives_schedule_trace_timelocked := TypedIncentivesSpecs.schedTrace_timelocked
+
+/-- The vault check is the destination check plus token owner, no delegate and no close authority. -/
+audit_alias governance_unlock_destination := TypedGovernanceSpecs.gov_unlock_destination_only_adds_vault_checks
+/-- `AllocVoteRecord` checks the canonical vote record address and invokes only the System program. -/
+audit_alias governance_alloc_vote_record :=
+  TypedGovernanceSpecs.gov_allocVoteRecord_system_only_and_canonical_pda
+/-- Every invocation of a record allocation tail names the System program account. -/
+audit_alias governance_alloc_tail_system_only := TypedGovernanceSpecs.allocTail_system_only
+/-- No epoch that still accepts receipts has its weight or mint rate rewritten by `ApplyGovProposal`. -/
+audit_alias incentives_no_open_epoch_rewrite := TypedIncentivesSpecs.incentives_no_open_epoch_rewrite
+/-- At any slot the only epochs open for submission are the current one and, inside its grace window, the
+    previous one. -/
+audit_alias incentives_open_submission_epochs := TypedIncentivesSpecs.open_submission_epochs
+/-- `AllocRecord` checks the canonical address of each of the four record kinds and invokes only the System
+    program. -/
+audit_alias incentives_alloc_record :=
+  TypedIncentivesSpecs.incentives_allocRecord_system_only_and_canonical_pda
+/-- `InitIncentives` needs `mint_authority = Some(["incm", cfg])` and `freeze_authority = None`, and stores that
+    mint. -/
+audit_alias incentives_init_mint_authority := TypedIncentivesSpecs.incentives_init_checks_mint_and_freeze_auth
+
+/-! ## 7. User stories of the governance and incentives modules -/
+
+/-- A voter cannot lose tokens: no confiscation, a full-reserve unfreezable vault, an exit to any initialized
+    token account of the mint, no mint authority or treasury, and System-only record allocation. -/
+audit_alias story_gov_voter_cannot_lose_tokens := TypedGovernanceSpecs.story_gov_voter_cannot_lose_tokens
+/-- No vote counts twice: one canonical vote record per `(proposal, voter)`, used once. -/
+audit_alias story_gov_no_vote_counts_twice := TypedGovernanceSpecs.story_gov_no_vote_counts_twice
+/-- A proposal passes only with a strict coin majority inside the window, and voted coins stay locked until
+    voting on it is closed. -/
+audit_alias story_gov_majority_and_no_time_attack := TypedGovernanceSpecs.story_gov_majority_and_no_time_attack
+/-- Governance reaches future emissions only, and never rewrites an epoch that still accepts receipts. -/
+audit_alias story_gov_future_emissions_only := TypedIncentivesSpecs.story_gov_future_emissions_only
+/-- Issuance never exceeds the birth-frozen schedule, per epoch and in total. -/
+audit_alias story_incentives_issuance_strictly_capped :=
+  TypedIncentivesSpecs.story_incentives_issuance_strictly_capped
+/-- Earning needs no close or move of a position, and every claimant of an epoch shares one frozen split. -/
+audit_alias story_incentives_no_close_and_fair_split :=
+  TypedIncentivesSpecs.story_incentives_no_close_and_fair_split
+/-- No fake receipt and no receipt spent twice. -/
+audit_alias story_incentives_no_fake_or_double_spend_receipt :=
+  TypedIncentivesSpecs.story_incentives_no_fake_or_double_spend_receipt
 
 end Percolator.Verify.TypedAuditIndex
