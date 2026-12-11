@@ -24,6 +24,8 @@
                           owner-signed rent reclaim after claims open, once nothing remains to claim
     7 `CloseAppliedProposal`
                           permissionless rent reclaim after the bounded governance-apply deadline
+    8 `VetoPendingActivation`
+                          permissionless instant cancellation of a vetoed pending rate or target change
 
   Record uniqueness: `EpochPool` lives at the canonical address of `["incp", cfg.key, epoch]`,
   `IncentiveTarget` at `["inct", cfg.key, targetKey]`, `ReceiptCheckpoint` at `["incc", cfg.key, receipt.key]`
@@ -100,8 +102,8 @@ namespace IErr
   def proposalExpired : UInt64 := 820
 end IErr
 
-/-- Distributor root (`192` bytes). Fields up to `maxTargets` are frozen at `InitIncentives`. The last four
-    change only through a passed, timelocked `GovProposal`. -/
+/-- Distributor root (`200` bytes). Fields up to `maxTargets` are frozen at `InitIncentives`. The last five
+    change only through a passed, timelocked `GovProposal` (or `VetoPendingActivation`). -/
 svm_struct IncentiveConfig where
   magic                    : u32    @ 0
   version                  : u8     @ 4
@@ -120,8 +122,9 @@ svm_struct IncentiveConfig where
   pendingMintBps           : u64    @ 168
   pendingMintActivateEpoch : u64    @ 176
   targetCount              : u64    @ 184
+  pendingMintPropId        : u64    @ 192
 
-/-- Reward target (`136` bytes). `targetKind`: `0 = Vault, 1 = Insurance, 2 = Buffer, 3 = Amm, 4 = Market`. -/
+/-- Reward target (`144` bytes). `targetKind`: `0 = Vault, 1 = Insurance, 2 = Buffer, 3 = Amm, 4 = Market`. -/
 svm_struct IncentiveTarget where
   magic                : u32    @ 0
   targetKind           : u8     @ 4
@@ -132,6 +135,7 @@ svm_struct IncentiveTarget where
   pendingWeight        : u64    @ 112
   pendingActivateEpoch : u64    @ 120
   targetIndex          : u64    @ 128
+  pendingPropId        : u64    @ 136
 
 /-- Per-epoch emission pool (`72` bytes). -/
 svm_struct EpochPool where
@@ -270,6 +274,7 @@ def handleInitIncentives (input : Ptr) : SolanaM Unit := do
   IncentiveConfig.set_pendingMintBps cData 0
   IncentiveConfig.set_pendingMintActivateEpoch cData 0
   IncentiveConfig.set_targetCount cData 0
+  IncentiveConfig.set_pendingMintPropId cData 0
   IncentiveConfig.copy_mint cData (AccountView.keyPtr mint)
 
 /-- Initialize one genesis target at birth: `activeWeight := weight` (immediately
@@ -299,6 +304,7 @@ def initGenesisTarget (cfg target : AccountView) (progId ixEntry : Ptr)
   IncentiveTarget.set_pendingWeight tData 0
   IncentiveTarget.set_pendingActivateEpoch tData 0
   IncentiveTarget.set_targetIndex tData idx
+  IncentiveTarget.set_pendingPropId tData 0
   return newSum
 
 /-- Process a genesis target list after `handleInitIncentives` has run.
@@ -542,8 +548,8 @@ def handleClaimEpoch (input : Ptr) : SolanaM Unit := do
 
 /-- `AddTarget`: initialize a fresh target whose weight activates at `activateEpoch`. `ApplyGovProposal` has
     already checked that `target` sits at the canonical address of `["inct", cfg.key, targetKey]`. -/
-def applyAddTarget (cfg target : AccountView) (progId pData : Ptr) (count maxTargets newValue activateEpoch : UInt64)
-    (targetKind : UInt8) : SolanaM Unit := do
+def applyAddTarget (cfg target : AccountView) (progId pData : Ptr)
+    (count maxTargets newValue activateEpoch proposalId : UInt64) (targetKind : UInt8) : SolanaM Unit := do
   let tData := AccountView.dataPtr target
   checkSized target progId IncentiveTarget.size
   SolanaM.require ((← IncentiveTarget.get_magic tData) == 0) Err.accountAlreadyInitialized
@@ -558,6 +564,7 @@ def applyAddTarget (cfg target : AccountView) (progId pData : Ptr) (count maxTar
   IncentiveTarget.set_pendingWeight tData newValue
   IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
   IncentiveTarget.set_targetIndex tData count
+  IncentiveTarget.set_pendingPropId tData proposalId
   IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) (count + 1)
 
 /-- A pending value may be promoted into `active` at `currentEpoch` unless it activated exactly at
@@ -567,8 +574,8 @@ def applyAddTarget (cfg target : AccountView) (progId pData : Ptr) (count maxTar
   activate == 0 || activate != currentEpoch || graceOver
 
 /-- `SetTargetWeight`: promote an activated pending weight, then schedule `newValue` at `activateEpoch`. -/
-def applySetWeight (cfg target : AccountView) (progId pData : Ptr) (newValue currentEpoch activateEpoch : UInt64)
-    (graceOver : Bool) : SolanaM Unit := do
+def applySetWeight (cfg target : AccountView) (progId pData : Ptr)
+    (newValue currentEpoch activateEpoch proposalId : UInt64) (graceOver : Bool) : SolanaM Unit := do
   let tData := AccountView.dataPtr target
   checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
   SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
@@ -581,6 +588,7 @@ def applySetWeight (cfg target : AccountView) (progId pData : Ptr) (newValue cur
   IncentiveTarget.set_activeWeight tData (effValue active pending activate currentEpoch)
   IncentiveTarget.set_pendingWeight tData newValue
   IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
+  IncentiveTarget.set_pendingPropId tData proposalId
 
 /-- Op 4 (`ApplyGovProposal`). Accounts: `cfg` (writable), `prop` (read-only, owned by `cfg.govProgram`),
     `applied` (writable, canonical address of `["inca", cfg.key, prop.key]`), `target` (writable for target
@@ -641,14 +649,15 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   AppliedProposal.copy_proposalKey aData (AccountView.keyPtr prop)
   AppliedProposal.set_proposalId aData proposalId
   if actionKind == 0 then
-    applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch targetKind
+    applyAddTarget cfg target progId pData count maxTargets newValue activateEpoch proposalId targetKind
   else if actionKind == 1 then
-    applySetWeight cfg target progId pData newValue currentEpoch activateEpoch graceOver
+    applySetWeight cfg target progId pData newValue currentEpoch activateEpoch proposalId graceOver
   else if actionKind == 2 then
     SolanaM.require (promotable activate currentEpoch graceOver) IErr.graceOpen
     IncentiveConfig.set_activeMintBps cData (effValue active pending activate currentEpoch)
     IncentiveConfig.set_pendingMintBps cData newValue
     IncentiveConfig.set_pendingMintActivateEpoch cData activateEpoch
+    IncentiveConfig.set_pendingMintPropId cData proposalId
   else
     SolanaM.fail IErr.badParams
 
@@ -747,6 +756,77 @@ def handleCloseAppliedProposal (input : Ptr) : SolanaM Unit := do
   AppliedProposal.set_applied aData 0
   drainClosedAccount applied dest
 
+/-- Op 8 (`VetoPendingActivation`). Accounts: `cfg` (writable), `origProp` (read-only, owned by
+    `cfg.govProgram`), `target` (writable for `actionKind ∈ {0, 1}`, read-only/ignored for
+    `actionKind == 2`). Data: `[8]`. Permissionless, CPI-free, instant (zero activation delay).
+    Only cancels the exact pending proposal (`pendingPropId == origProp.proposalId`) while it is
+    still strictly pending activation (`pendingActivateEpoch > currentEpoch`). For `AddTarget`
+    (`actionKind == 0`), also requires `activeWeight == 0` and resets `target.magic := 0` and
+    decrements `cfg.targetCount` so the target slot can be cleanly re-proposed. -/
+def handleVetoPendingActivation (input : Ptr) : SolanaM Unit := do
+  let (n, cfg, _, progId) ← parseIxOnly input
+  SolanaM.require (n >= 3) Err.notEnoughAccountKeys
+  let origProp ← AccountView.nextCursor cfg
+  let target ← AccountView.nextCursor origProp
+  checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+  SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
+  AccountView.requireNonDup origProp IErr.notGovernance
+  let cData := AccountView.dataPtr cfg
+  let pData := AccountView.dataPtr origProp
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr origProp)
+    (cData + IncentiveConfig.govProgramOff)) IErr.notGovernance
+  SolanaM.require ((← AccountView.dataLen origProp) == GovProposal.size) IErr.notGovernance
+  SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
+  SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff)
+    (cData + IncentiveConfig.govRealmOff)) IErr.notGovernance
+  SolanaM.require ((← GovProposal.get_passed pData) == 2) IErr.notPassed
+  let actionKind ← GovProposal.get_actionKind pData
+  let proposalId ← GovProposal.get_proposalId pData
+  let epochLen ← IncentiveConfig.get_epochLenSlots cData
+  let genesis ← IncentiveConfig.get_genesisSlot cData
+  let nowSlot ← getClockSlot
+  SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
+  let currentEpoch := (nowSlot - genesis) / epochLen
+  if actionKind == 2 then
+    let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
+    let propId ← IncentiveConfig.get_pendingMintPropId cData
+    SolanaM.require (activate > currentEpoch) IErr.badParams
+    SolanaM.require (propId == proposalId) IErr.badParams
+    IncentiveConfig.set_pendingMintBps cData 0
+    IncentiveConfig.set_pendingMintActivateEpoch cData 0
+    IncentiveConfig.set_pendingMintPropId cData 0
+  else if actionKind == 0 || actionKind == 1 then
+    let tData := AccountView.dataPtr target
+    checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
+    SolanaM.require (← AccountView.isWritable target) Err.invalidAccountData
+    IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
+    if actionKind == 0 then
+      checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg)
+        (pData + GovProposal.targetKeyOff) 32
+    else
+      SolanaM.require (← pubkeyEq (AccountView.keyPtr target)
+        (pData + GovProposal.targetKeyOff)) IErr.cfgMismatch
+    let activate ← IncentiveTarget.get_pendingActivateEpoch tData
+    let propId ← IncentiveTarget.get_pendingPropId tData
+    SolanaM.require (activate > currentEpoch) IErr.badParams
+    SolanaM.require (propId == proposalId) IErr.badParams
+    if actionKind == 0 then
+      let activeW ← IncentiveTarget.get_activeWeight tData
+      let count ← IncentiveConfig.get_targetCount cData
+      SolanaM.require (activeW == 0) IErr.badParams
+      let newCount ← checkedSub64 count 1 IErr.badParams
+      IncentiveTarget.set_magic tData 0
+      IncentiveTarget.set_pendingWeight tData 0
+      IncentiveTarget.set_pendingActivateEpoch tData 0
+      IncentiveTarget.set_pendingPropId tData 0
+      IncentiveConfig.set_targetCount cData newCount
+    else
+      IncentiveTarget.set_pendingWeight tData 0
+      IncentiveTarget.set_pendingActivateEpoch tData 0
+      IncentiveTarget.set_pendingPropId tData 0
+  else
+    SolanaM.fail IErr.badParams
+
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
@@ -759,6 +839,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 5 then handleAllocRecord input
   else if op == 6 then handleCloseReceiptCheckpoint input
   else if op == 7 then handleCloseAppliedProposal input
+  else if op == 8 then handleVetoPendingActivation input
   else SolanaM.fail IErr.badOp
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

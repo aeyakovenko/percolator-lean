@@ -22,6 +22,7 @@
     7 `CloseVoteEscrow`   owner-signed rent reclaim of an empty and unlocked escrow
     8 `CloseVoteRecord`   voter-signed rent reclaim after the proposal voting window closes
     9 `CloseProposal`     permissionless rent reclaim of a non-passing proposal after finalization closes
+    10 `VetoProposal`     permissionless instant veto with `50%+1` and `+ ε` over the original proposal
 
   Record uniqueness: a `VoteRecord` lives at the canonical program address derived from
   `["govr", proposal.key, voter.key]`, so a voter cannot present a second fresh record for the same proposal.
@@ -91,7 +92,8 @@ svm_struct VoteEscrow where
   unlockSlot : u64    @ 80
 
 /-- Proposal (`144` bytes). This is the canonical layout that `IncentivesModule` reads directly.
-    `actionKind`: `0 = AddTarget`, `1 = SetTargetWeight`, `2 = SetMintRateBps`. -/
+    `actionKind`: `0 = AddTarget`, `1 = SetTargetWeight`, `2 = SetMintRateBps`, `3 = VetoProposal`.
+    `passed`: `0 = open`, `1 = passed`, `2 = vetoed`. -/
 svm_struct GovProposal where
   magic          : u32    @ 0
   passed         : u8     @ 4
@@ -225,6 +227,15 @@ def checkSplAccount (tok tokProg : AccountView) (mintKey ownerKey : Ptr) : Solan
     so that no `u64` product can overflow. -/
 @[inline] def strictMajority (yes snapshot live : UInt64) : Bool :=
   yes > maxU64 snapshot live / 2
+
+/-- Strict coin-weighted veto majority: strictly `> 50%` of `max(snapshot, live)` AND strictly
+    more votes than the original proposal (`origYes`), capped at `sup - 1` so even a 100%
+    unanimous proposal can still be vetoed by a 100% unanimous veto if a bug is discovered. -/
+@[inline] def strictVetoMajority (vetoYes snapshot live origYes : UInt64) : Bool :=
+  let sup := maxU64 snapshot live
+  let cap := if sup > 0 then sup - 1 else 0
+  let floor := maxU64 (sup / 2) (minU64 origYes cap)
+  sup > 0 && vetoYes > floor
 
 /-- Finalization stays open until the end of the bounded post-vote window. -/
 @[inline] def finalizeEndSlot (endSlot period : UInt64) : SolanaM UInt64 :=
@@ -467,12 +478,14 @@ def handleFinalizeProposal (input : Ptr) : SolanaM Unit := do
   let liveSupply ← loadU64 (AccountView.dataPtr mint) 36
   let endSlot ← GovProposal.get_votingEndSlot pData
   let period ← GovRealm.get_votingPeriodSlots rData
+  let actionKind ← GovProposal.get_actionKind pData
   let passed ← GovProposal.get_passed pData
   let yes ← GovProposal.get_yesVotes pData
   let snapshot ← GovProposal.get_snapshotSupply pData
   let nowSlot ← getClockSlot
   let finalSlot ← finalizeEndSlot endSlot period
   SolanaM.require (nowSlot < finalSlot) GErr.votingClosed
+  SolanaM.require (actionKind != 3) GErr.badParams
   SolanaM.require (passed == 0) GErr.alreadyPassed
   SolanaM.require (strictMajority yes snapshot liveSupply) GErr.noMajority
   GovProposal.set_passed pData 1
@@ -552,11 +565,12 @@ def handleCloseProposal (input : Ptr) : SolanaM Unit := do
   let rData := AccountView.dataPtr realm
   GovProposal.require_realm pData (AccountView.keyPtr realm) GErr.realmMismatch
   let passed ← GovProposal.get_passed pData
+  let actionKind ← GovProposal.get_actionKind pData
   let endSlot ← GovProposal.get_votingEndSlot pData
   let period ← GovRealm.get_votingPeriodSlots rData
   let nowSlot ← getClockSlot
   let finalSlot ← finalizeEndSlot endSlot period
-  SolanaM.require (passed == 0) GErr.alreadyPassed
+  SolanaM.require (passed == 0 || actionKind == 3) GErr.alreadyPassed
   SolanaM.require (nowSlot >= finalSlot) GErr.badParams
   drainClosedAccount prop dest
 
@@ -580,6 +594,52 @@ def handleAllocVoteRecord (input : Ptr) : SolanaM Unit := do
   let (payer, voteRec, sysProg, progId, lamports, buf) ← allocVotePrefix input
   allocTail payer voteRec sysProg progId VoteRecord.size lamports buf
 
+/-- Op 10 (`VetoProposal`). Accounts: `vetoProp` (writable), `origProp` (writable), `realm`, `mint`.
+    Data: `[10]`. Permissionless, CPI-free, instant once `strictVetoMajority` holds within
+    the finalization window. Marks `vetoProp.passed := 1` and `origProp.passed := 2`. -/
+def handleVetoProposal (input : Ptr) : SolanaM Unit := do
+  let (n, vetoProp, _, progId) ← parseIxOnly input
+  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
+  let origProp ← AccountView.nextCursor vetoProp
+  let realm ← AccountView.nextCursor origProp
+  let mint ← AccountView.nextCursor realm
+  checkRec vetoProp progId GovProposal.size GOV_PROP_MAGIC
+  checkRec origProp progId GovProposal.size GOV_PROP_MAGIC
+  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
+  AccountView.requireNonDup mint GErr.aliased
+  SolanaM.require (← AccountView.isWritable vetoProp) Err.invalidAccountData
+  SolanaM.require (← AccountView.isWritable origProp) Err.invalidAccountData
+  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr vetoProp) (AccountView.keyPtr origProp)))
+    GErr.aliased
+  let vpData := AccountView.dataPtr vetoProp
+  let opData := AccountView.dataPtr origProp
+  let rData := AccountView.dataPtr realm
+  GovProposal.require_realm vpData (AccountView.keyPtr realm) GErr.realmMismatch
+  GovProposal.require_realm opData (AccountView.keyPtr realm) GErr.realmMismatch
+  GovRealm.require_mint rData (AccountView.keyPtr mint) GErr.mintMismatch
+  SolanaM.require ((← AccountView.dataLen mint) >= 82) GErr.mintMismatch
+  let liveSupply ← loadU64 (AccountView.dataPtr mint) 36
+  let vpKind ← GovProposal.get_actionKind vpData
+  let opKind ← GovProposal.get_actionKind opData
+  let vpPassed ← GovProposal.get_passed vpData
+  let opPassed ← GovProposal.get_passed opData
+  let vetoEndSlot ← GovProposal.get_votingEndSlot vpData
+  let period ← GovRealm.get_votingPeriodSlots rData
+  let vetoSnapshot ← GovProposal.get_snapshotSupply vpData
+  let vetoYes ← GovProposal.get_yesVotes vpData
+  let origYes ← GovProposal.get_yesVotes opData
+  SolanaM.require (vpKind == 3) GErr.badParams
+  SolanaM.require (opKind != 3) GErr.badParams
+  GovProposal.require_targetKey vpData (AccountView.keyPtr origProp) GErr.badParams
+  SolanaM.require (vpPassed == 0) GErr.alreadyPassed
+  SolanaM.require (opPassed == 1) GErr.badParams
+  let nowSlot ← getClockSlot
+  let finalSlot ← finalizeEndSlot vetoEndSlot period
+  SolanaM.require (nowSlot < finalSlot) GErr.votingClosed
+  SolanaM.require (strictVetoMajority vetoYes vetoSnapshot liveSupply origYes) GErr.noMajority
+  GovProposal.set_passed vpData 1
+  GovProposal.set_passed opData 2
+
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
@@ -594,6 +654,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 7 then handleCloseVoteEscrow input
   else if op == 8 then handleCloseVoteRecord input
   else if op == 9 then handleCloseProposal input
+  else if op == 10 then handleVetoProposal input
   else SolanaM.fail GErr.badOp
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

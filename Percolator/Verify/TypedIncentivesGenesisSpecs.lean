@@ -250,7 +250,7 @@ private theorem initGenesisTarget_step_bound
   have hle : sum ≤ BPS_DEN :=
     of_decide_eq_true
       ((require_ok_iff ..).mp hreq |>.1)
-  iterate 11 (obtain ⟨_, _, _, h⟩ :=
+  iterate 12 (obtain ⟨_, _, _, h⟩ :=
     (bind_ok_iff ..).mp h)
   rw [(pure_ok_iff ..).mp h |>.1]
   exact hle

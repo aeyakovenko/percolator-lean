@@ -15194,8 +15194,8 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     const GOV_PROP_SIZE: usize = 144;
     const VOTE_ESCROW_SIZE: usize = 88;
     const VOTE_RECORD_SIZE: usize = 80;
-    const INC_CFG_SIZE: usize = 192;
-    const INC_TARGET_SIZE: usize = 136;
+    const INC_CFG_SIZE: usize = 200;
+    const INC_TARGET_SIZE: usize = 144;
 
     // Magics
     const INC_CFG_MAGIC: u32 = 0x47434E49;
@@ -15621,6 +15621,589 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     );
 }
 
+// ---------------------------------------------------------------------------
+// Test 79: Instant 50%+1 + epsilon governance veto for pending activations
+// ---------------------------------------------------------------------------
+fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
+    use crate::*;
+
+    const GOV_REALM_SIZE: usize = 88;
+    const GOV_PROP_SIZE: usize = 144;
+    const VOTE_ESCROW_SIZE: usize = 88;
+    const VOTE_RECORD_SIZE: usize = 80;
+    const INC_CFG_SIZE: usize = 200;
+    const INC_TARGET_SIZE: usize = 144;
+    const INC_POOL_SIZE: usize = 72;
+    const INC_APPLIED_SIZE: usize = 80;
+
+    const TAG_GOVV: [u8; 4] = 0x76766F67u32.to_le_bytes();
+    const TAG_GOVR: [u8; 4] = 0x72766F67u32.to_le_bytes();
+    const TAG_INCM: [u8; 4] = 0x6D636E69u32.to_le_bytes();
+    const TAG_INCP: [u8; 4] = 0x70636E69u32.to_le_bytes();
+    const TAG_INCA: [u8; 4] = 0x61636E69u32.to_le_bytes();
+    const TAG_INCT: [u8; 4] = 0x74636E69u32.to_le_bytes();
+    const INC_TARGET_MAGIC: u32 = 0x54434E49;
+    const SYSTEM_PROGRAM_ID: Address = Address::new_from_array([0u8; 32]);
+
+    let mut svm = LiteSVM::new();
+    let payer = Keypair::new();
+    svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
+
+    let gov_id = Keypair::new().pubkey();
+    let inc_id = Keypair::new().pubkey();
+    svm.add_program(gov_id, gov_elf).expect("gov ELF load");
+    svm.add_program(inc_id, inc_elf).expect("inc ELF load");
+
+    let mut slot: u64 = 1000;
+    set_slot(&mut svm, slot);
+
+    // Incentives cfg + mint (total supply = 100)
+    let cfg_kp = Keypair::new();
+    let cfg_key = cfg_kp.pubkey();
+    let (mint_auth_pda, _) =
+        Address::find_program_address(&[&TAG_INCM, cfg_key.as_ref()], &inc_id);
+    let mint_kp = Keypair::new();
+    let mint_key = mint_kp.pubkey();
+    svm.set_account(
+        mint_key,
+        Account {
+            lamports: SPL_TOKEN_RENT_MIN,
+            data: make_spl_mint(0, 100, &mint_auth_pda),
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    // Realm + escrow vault
+    let realm_kp = create_prog_acc_kp(&mut svm, &gov_id, GOV_REALM_SIZE);
+    let realm_key = realm_kp.pubkey();
+    let (esc_auth_pda, _) =
+        Address::find_program_address(&[&TAG_GOVV, realm_key.as_ref()], &gov_id);
+    let vault_addr = create_tok_acc(&mut svm, &mint_key, &esc_auth_pda, 0);
+
+    let voting_period: u64 = 100;
+    let mut init_realm_data = vec![0u8; 9];
+    init_realm_data[0] = 0;
+    init_realm_data[1..9].copy_from_slice(&voting_period.to_le_bytes());
+    send_ok(
+        &mut svm,
+        Instruction::new_with_bytes(
+            gov_id,
+            &init_realm_data,
+            vec![
+                AccountMeta::new(realm_key, true),
+                AccountMeta::new_readonly(mint_key, false),
+                AccountMeta::new_readonly(vault_addr, false),
+                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            ],
+        ),
+        &payer,
+        &[&payer, &realm_kp],
+    );
+
+    // InitIncentives with 1 genesis target (weight = 5000)
+    let epoch_len: u64 = 1000;
+    let delay: u64 = 2;
+    let init_mint: u64 = 1_000_000;
+    let ramp: u64 = 0;
+    let terminal: u64 = 1_000_000;
+    let max_targets: u64 = 4;
+    let receipt_prog = Keypair::new().pubkey();
+    let gen_target_key = Keypair::new().pubkey();
+    let (gen_tgt_pda, _) = Address::find_program_address(
+        &[&TAG_INCT, cfg_key.as_ref(), gen_target_key.as_ref()],
+        &inc_id,
+    );
+    svm.set_account(
+        cfg_key,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_CFG_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+    svm.set_account(
+        gen_tgt_pda,
+        Account {
+            lamports: 100_000_000,
+            data: vec![0u8; INC_TARGET_SIZE],
+            owner: inc_id,
+            executable: false,
+            rent_epoch: 0,
+        },
+    )
+    .unwrap();
+
+    let mut init_inc_data = vec![0u8; 113 + 1 + 73];
+    init_inc_data[0] = 0;
+    init_inc_data[1..9].copy_from_slice(&init_mint.to_le_bytes());
+    init_inc_data[9..17].copy_from_slice(&ramp.to_le_bytes());
+    init_inc_data[17..25].copy_from_slice(&terminal.to_le_bytes());
+    init_inc_data[25..33].copy_from_slice(&epoch_len.to_le_bytes());
+    init_inc_data[33..41].copy_from_slice(&delay.to_le_bytes());
+    init_inc_data[41..49].copy_from_slice(&max_targets.to_le_bytes());
+    init_inc_data[49..81].copy_from_slice(gov_id.as_ref());
+    init_inc_data[81..113].copy_from_slice(realm_key.as_ref());
+    init_inc_data[113] = 1;
+    init_inc_data[114] = 0;
+    init_inc_data[115..147].copy_from_slice(gen_target_key.as_ref());
+    init_inc_data[147..179].copy_from_slice(receipt_prog.as_ref());
+    init_inc_data[179..187].copy_from_slice(&5000u64.to_le_bytes());
+    send_ok(
+        &mut svm,
+        Instruction::new_with_bytes(
+            inc_id,
+            &init_inc_data,
+            vec![
+                AccountMeta::new(cfg_key, true),
+                AccountMeta::new_readonly(mint_key, false),
+                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                AccountMeta::new(gen_tgt_pda, false),
+            ],
+        ),
+        &payer,
+        &[&payer, &cfg_kp],
+    );
+
+    // 7 voters with weights [53, 2, 1, 4, 1, 38, 1] summing to 100
+    let weights: [u64; 7] = [53, 2, 1, 4, 1, 38, 1];
+    let mut voters: Vec<(Keypair, Address, Address)> = Vec::new();
+    for &w in &weights {
+        let vkp = Keypair::new();
+        let vtok = create_tok_acc(&mut svm, &mint_key, &vkp.pubkey(), w);
+        let ekp = create_prog_acc_kp(&mut svm, &gov_id, VOTE_ESCROW_SIZE);
+        let mut lock_data = vec![0u8; 9];
+        lock_data[0] = 1;
+        lock_data[1..9].copy_from_slice(&w.to_le_bytes());
+        send_ok(
+            &mut svm,
+            Instruction::new_with_bytes(
+                gov_id,
+                &lock_data,
+                vec![
+                    AccountMeta::new_readonly(realm_key, false),
+                    AccountMeta::new(ekp.pubkey(), true),
+                    AccountMeta::new_readonly(vkp.pubkey(), true),
+                    AccountMeta::new(vtok, false),
+                    AccountMeta::new_readonly(mint_key, false),
+                    AccountMeta::new(vault_addr, false),
+                    AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                ],
+            ),
+            &payer,
+            &[&payer, &vkp, &ekp],
+        );
+        voters.push((vkp, vtok, ekp.pubkey()));
+    }
+
+    let create_prop = |svm: &mut LiteSVM,
+                       action_kind: u8,
+                       target_kind: u8,
+                       new_val: u64,
+                       target_key: &Address|
+     -> Address {
+        let pkp = create_prog_acc_kp(svm, &gov_id, GOV_PROP_SIZE);
+        let mut data = vec![0u8; 75];
+        data[0] = 3;
+        data[1] = action_kind;
+        data[2] = target_kind;
+        data[3..11].copy_from_slice(&new_val.to_le_bytes());
+        data[11..43].copy_from_slice(target_key.as_ref());
+        data[43..75].copy_from_slice(receipt_prog.as_ref());
+        send_ok(
+            svm,
+            Instruction::new_with_bytes(
+                gov_id,
+                &data,
+                vec![
+                    AccountMeta::new(realm_key, false),
+                    AccountMeta::new(pkp.pubkey(), false),
+                    AccountMeta::new_readonly(mint_key, false),
+                ],
+            ),
+            &payer,
+            &[&payer],
+        );
+        pkp.pubkey()
+    };
+
+    let cast_votes = |svm: &mut LiteSVM, prop: &Address, indices: &[usize]| {
+        for &idx in indices {
+            let (ref vkp, _, escrow) = voters[idx];
+            let (rec_pda, _) = Address::find_program_address(
+                &[&TAG_GOVR, prop.as_ref(), vkp.pubkey().as_ref()],
+                &gov_id,
+            );
+            create_prog_acc_at(svm, rec_pda, &gov_id, VOTE_RECORD_SIZE);
+            send_ok(
+                svm,
+                Instruction::new_with_bytes(
+                    gov_id,
+                    &[4],
+                    vec![
+                        AccountMeta::new(*prop, false),
+                        AccountMeta::new(escrow, false),
+                        AccountMeta::new(rec_pda, false),
+                        AccountMeta::new_readonly(vkp.pubkey(), true),
+                    ],
+                ),
+                &payer,
+                &[&payer, vkp],
+            );
+        }
+    };
+
+    let finalize_prop = |svm: &mut LiteSVM, prop: &Address| {
+        send_ok(
+            svm,
+            Instruction::new_with_bytes(
+                gov_id,
+                &[5],
+                vec![
+                    AccountMeta::new(*prop, false),
+                    AccountMeta::new_readonly(realm_key, false),
+                    AccountMeta::new_readonly(mint_key, false),
+                ],
+            ),
+            &payer,
+            &[&payer],
+        );
+    };
+
+    let veto_ix = |veto_prop: &Address, orig_prop: &Address| -> Instruction {
+        Instruction::new_with_bytes(
+            gov_id,
+            &[10],
+            vec![
+                AccountMeta::new(*veto_prop, false),
+                AccountMeta::new(*orig_prop, false),
+                AccountMeta::new_readonly(realm_key, false),
+                AccountMeta::new_readonly(mint_key, false),
+            ],
+        )
+    };
+
+    let apply_ix = |prop: &Address, applied: &Address, target: &Address| -> Instruction {
+        Instruction::new_with_bytes(
+            inc_id,
+            &[4],
+            vec![
+                AccountMeta::new(cfg_key, false),
+                AccountMeta::new_readonly(*prop, false),
+                AccountMeta::new(*applied, false),
+                AccountMeta::new(*target, false),
+            ],
+        )
+    };
+
+    let veto_pending_ix = |orig_prop: &Address, target: &Address| -> Instruction {
+        Instruction::new_with_bytes(
+            inc_id,
+            &[8],
+            vec![
+                AccountMeta::new(cfg_key, false),
+                AccountMeta::new_readonly(*orig_prop, false),
+                AccountMeta::new(*target, false),
+            ],
+        )
+    };
+
+    // -----------------------------------------------------------------------
+    // Case 1: Veto BEFORE ApplyGovProposal (60% passed -> 60% veto fails -> 61% instant veto)
+    // -----------------------------------------------------------------------
+    let p_pre = create_prop(&mut svm, 2, 0, 100, &cfg_key);
+    cast_votes(&mut svm, &p_pre, &[0, 1, 2, 3]); // 53+2+1+4 = 60
+    finalize_prop(&mut svm, &p_pre);
+    assert_eq!(read_u8(&svm, &p_pre, 4), 1, "p_pre passed");
+
+    let v_pre = create_prop(&mut svm, 3, 0, 0, &p_pre);
+    cast_votes(&mut svm, &v_pre, &[0, 1, 2, 3]); // 60 == origYes
+    // Equal votes to origYes must fail noMajority (706)
+    send_err_custom(&mut svm, veto_ix(&v_pre, &p_pre), &payer, &[&payer], 706, "veto == origYes");
+    // FinalizeProposal on actionKind == 3 must fail badParams (709)
+    let fin_veto_ix = Instruction::new_with_bytes(
+        gov_id,
+        &[5],
+        vec![
+            AccountMeta::new(v_pre, false),
+            AccountMeta::new_readonly(realm_key, false),
+            AccountMeta::new_readonly(mint_key, false),
+        ],
+    );
+    send_err_custom(&mut svm, fin_veto_ix, &payer, &[&payer], 709, "finalize on VetoProposal");
+
+    // Cast +1 vote (total 61 > 60) -> VetoProposal succeeds INSTANTLY before votingEndSlot
+    cast_votes(&mut svm, &v_pre, &[4]);
+    send_ok(&mut svm, veto_ix(&v_pre, &p_pre), &payer, &[&payer]);
+    assert_eq!(read_u8(&svm, &v_pre, 4), 1, "v_pre marked passed=1");
+    assert_eq!(read_u8(&svm, &p_pre, 4), 2, "p_pre marked passed=2 (vetoed)");
+
+    // ApplyGovProposal(p_pre) must fail notPassed (813)
+    let (app_pre, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), p_pre.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app_pre, &inc_id, INC_APPLIED_SIZE);
+    send_err_custom(
+        &mut svm,
+        apply_ix(&p_pre, &app_pre, &gen_tgt_pda),
+        &payer,
+        &[&payer],
+        813,
+        "apply vetoed proposal",
+    );
+
+    // Double veto or vetoing a VetoProposal fails
+    let v_dup = create_prop(&mut svm, 3, 0, 0, &p_pre);
+    cast_votes(&mut svm, &v_dup, &[0, 1, 2, 3, 4, 5]);
+    send_err_custom(&mut svm, veto_ix(&v_dup, &p_pre), &payer, &[&payer], 709, "double veto");
+    let v_meta = create_prop(&mut svm, 3, 0, 0, &v_pre);
+    cast_votes(&mut svm, &v_meta, &[0, 1, 2, 3, 4, 5]);
+    send_err_custom(&mut svm, veto_ix(&v_meta, &v_pre), &payer, &[&payer], 709, "veto a veto");
+
+    // CloseProposal(v_pre) before finalSlot fails badParams (709); after finalSlot succeeds!
+    // CloseProposal(p_pre) after finalSlot fails alreadyPassed (705) since passed==2 & actionKind!=3.
+    let close_ix = |prop: &Address| -> Instruction {
+        Instruction::new_with_bytes(
+            gov_id,
+            &[9],
+            vec![
+                AccountMeta::new(*prop, false),
+                AccountMeta::new_readonly(realm_key, false),
+                AccountMeta::new(payer.pubkey(), false),
+            ],
+        )
+    };
+    send_err_custom(&mut svm, close_ix(&v_pre), &payer, &[&payer], 709, "close v_pre early");
+    slot += 2 * voting_period;
+    set_slot(&mut svm, slot);
+    send_ok(&mut svm, close_ix(&v_pre), &payer, &[&payer]);
+    send_err_custom(
+        &mut svm,
+        close_ix(&p_pre),
+        &payer,
+        &[&payer],
+        705,
+        "cannot close vetoed origProp",
+    );
+    println!("  [t79] Case 1 (veto before ApplyGovProposal + CloseProposal) OK");
+
+    // -----------------------------------------------------------------------
+    // Case 2: Exact 55 -> 56 -> 53 sequence on SetMintRateBps (supply = 100)
+    // -----------------------------------------------------------------------
+    // Current epoch = (slot - 1000) / 1000 = 0
+    let p1 = create_prop(&mut svm, 2, 0, 200, &cfg_key);
+    cast_votes(&mut svm, &p1, &[0, 1]); // 53 + 2 = 55
+    finalize_prop(&mut svm, &p1);
+    let (app1, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), p1.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app1, &inc_id, INC_APPLIED_SIZE);
+    send_ok(&mut svm, apply_ix(&p1, &app1, &gen_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 168), 200, "pendingMintBps = 200");
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 2, "pendingMintActivateEpoch = 2");
+
+    // VetoPendingActivation with non-vetoed P1 (passed==1) fails notPassed (813)
+    send_err_custom(
+        &mut svm,
+        veto_pending_ix(&p1, &gen_tgt_pda),
+        &payer,
+        &[&payer],
+        813,
+        "VetoPendingActivation on non-vetoed prop",
+    );
+
+    // 55-vote veto V1 fails (706), 56-vote V1 succeeds!
+    let v1 = create_prop(&mut svm, 3, 0, 0, &p1);
+    cast_votes(&mut svm, &v1, &[0, 1]); // 55
+    send_err_custom(&mut svm, veto_ix(&v1, &p1), &payer, &[&payer], 706, "55-vote veto on 55");
+    cast_votes(&mut svm, &v1, &[2]); // +1 = 56
+    send_ok(&mut svm, veto_ix(&v1, &p1), &payer, &[&payer]);
+    assert_eq!(read_u8(&svm, &p1, 4), 2, "p1 vetoed");
+
+    // VetoPendingActivation clears P1 from pending instantly
+    send_ok(&mut svm, veto_pending_ix(&p1, &gen_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 160), 10_000, "activeMintBps unchanged");
+    assert_eq!(read_u64(&svm, &cfg_key, 168), 0, "pendingMintBps cleared");
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 0, "pendingMintActivateEpoch cleared");
+    assert_eq!(read_u64(&svm, &cfg_key, 192), 0, "pendingMintPropId cleared");
+
+    // Fresh 53-vote proposal P2 reintroduces change into pending activation
+    let p2 = create_prop(&mut svm, 2, 0, 300, &cfg_key);
+    cast_votes(&mut svm, &p2, &[0]); // 53 > 50
+    finalize_prop(&mut svm, &p2);
+    let (app2, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), p2.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app2, &inc_id, INC_APPLIED_SIZE);
+    send_ok(&mut svm, apply_ix(&p2, &app2, &gen_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 168), 300, "P2 pendingMintBps = 300");
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 2, "P2 pendingMintActivateEpoch = 2");
+
+    // Old vetoed P1 CANNOT cancel P2 (pendingMintPropId mismatch -> 800)
+    send_err_custom(
+        &mut svm,
+        veto_pending_ix(&p1, &gen_tgt_pda),
+        &payer,
+        &[&payer],
+        800,
+        "stale P1 cannot veto P2",
+    );
+
+    // 54-vote V2 can veto P2 (no high-water mark memory of cleared P1)
+    let v2 = create_prop(&mut svm, 3, 0, 0, &p2);
+    cast_votes(&mut svm, &v2, &[0, 2]); // 53 + 1 = 54
+    send_ok(&mut svm, veto_ix(&v2, &p2), &payer, &[&payer]);
+    send_ok(&mut svm, veto_pending_ix(&p2, &gen_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 0, "P2 cleared");
+
+    // Advance to epoch 2 (oldActivateEpoch): InitEpochPool uses activeMintBps (10_000)
+    slot = 3000;
+    set_slot(&mut svm, slot);
+    let epoch2: u64 = 2;
+    let (pool2, _) = Address::find_program_address(
+        &[&TAG_INCP, cfg_key.as_ref(), &epoch2.to_le_bytes()],
+        &inc_id,
+    );
+    create_prog_acc_at(&mut svm, pool2, &inc_id, INC_POOL_SIZE);
+    let mut init_pool_data = vec![0u8; 9];
+    init_pool_data[0] = 1;
+    init_pool_data[1..9].copy_from_slice(&epoch2.to_le_bytes());
+    send_ok(
+        &mut svm,
+        Instruction::new_with_bytes(
+            inc_id,
+            &init_pool_data,
+            vec![
+                AccountMeta::new_readonly(cfg_key, false),
+                AccountMeta::new(pool2, false),
+            ],
+        ),
+        &payer,
+        &[&payer],
+    );
+    assert_eq!(
+        read_u64(&svm, &pool2, 48),
+        init_mint,
+        "epoch 2 pool cap stays at full 10_000 bps (vetoed rates never activated)"
+    );
+    println!("  [t79] Case 2 (55 -> 56 -> 53 lifecycle + epoch 2 cap check) OK");
+
+    // -----------------------------------------------------------------------
+    // Case 3: SetTargetWeight & AddTarget veto while pending + AllocRecord + re-add
+    // -----------------------------------------------------------------------
+    // 3a: SetTargetWeight pending at epoch 2 + delay = 4, vetoed at epoch 2
+    let pw = create_prop(&mut svm, 1, 0, 9000, &gen_tgt_pda);
+    cast_votes(&mut svm, &pw, &[0, 1]); // 55
+    finalize_prop(&mut svm, &pw);
+    let (app_w, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), pw.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app_w, &inc_id, INC_APPLIED_SIZE);
+    send_ok(&mut svm, apply_ix(&pw, &app_w, &gen_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 112), 9000, "pendingWeight = 9000");
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 120), 4, "pendingActivateEpoch = 4");
+
+    let vw = create_prop(&mut svm, 3, 0, 0, &pw);
+    cast_votes(&mut svm, &vw, &[0, 1, 2]); // 56
+    send_ok(&mut svm, veto_ix(&vw, &pw), &payer, &[&payer]);
+    send_ok(&mut svm, veto_pending_ix(&pw, &gen_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 104), 5000, "activeWeight preserved");
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 112), 0, "pendingWeight cleared");
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 120), 0, "pendingActivateEpoch cleared");
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 136), 0, "pendingPropId cleared");
+
+    // 3b: AddTarget allocated via AllocRecord(kind=3, 144B), applied, vetoed, re-added
+    let new_vault = Keypair::new().pubkey();
+    let (new_tgt_pda, _) = Address::find_program_address(
+        &[&TAG_INCT, cfg_key.as_ref(), new_vault.as_ref()],
+        &inc_id,
+    );
+    let mut alloc_tgt_data = vec![0u8; 74];
+    alloc_tgt_data[0] = 5;
+    alloc_tgt_data[1] = 3; // kind = IncentiveTarget
+    alloc_tgt_data[2..10].copy_from_slice(&10_000_000u64.to_le_bytes());
+    alloc_tgt_data[10..42].copy_from_slice(cfg_key.as_ref());
+    alloc_tgt_data[42..74].copy_from_slice(new_vault.as_ref());
+    send_ok(
+        &mut svm,
+        Instruction::new_with_bytes(
+            inc_id,
+            &alloc_tgt_data,
+            vec![
+                AccountMeta::new(payer.pubkey(), true),
+                AccountMeta::new(new_tgt_pda, false),
+                AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+            ],
+        ),
+        &payer,
+        &[&payer],
+    );
+    assert_eq!(svm.get_account(&new_tgt_pda).unwrap().data.len(), INC_TARGET_SIZE);
+
+    let pa1 = create_prop(&mut svm, 0, 0, 2500, &new_vault);
+    cast_votes(&mut svm, &pa1, &[0, 1]);
+    finalize_prop(&mut svm, &pa1);
+    let (app_a1, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), pa1.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app_a1, &inc_id, INC_APPLIED_SIZE);
+    send_ok(&mut svm, apply_ix(&pa1, &app_a1, &new_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u32(&svm, &new_tgt_pda, 0), INC_TARGET_MAGIC);
+    assert_eq!(read_u64(&svm, &cfg_key, 184), 2, "targetCount incremented to 2");
+
+    let va1 = create_prop(&mut svm, 3, 0, 0, &pa1);
+    cast_votes(&mut svm, &va1, &[0, 1, 2]);
+    send_ok(&mut svm, veto_ix(&va1, &pa1), &payer, &[&payer]);
+    send_ok(&mut svm, veto_pending_ix(&pa1, &new_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u32(&svm, &new_tgt_pda, 0), 0, "target magic reset to 0");
+    assert_eq!(read_u64(&svm, &cfg_key, 184), 1, "targetCount decremented back to 1");
+
+    // Re-add same targetKey cleanly with AddTarget
+    let pa2 = create_prop(&mut svm, 0, 0, 2000, &new_vault);
+    cast_votes(&mut svm, &pa2, &[0]); // 53
+    finalize_prop(&mut svm, &pa2);
+    let (app_a2, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), pa2.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app_a2, &inc_id, INC_APPLIED_SIZE);
+    send_ok(&mut svm, apply_ix(&pa2, &app_a2, &new_tgt_pda), &payer, &[&payer]);
+    assert_eq!(read_u32(&svm, &new_tgt_pda, 0), INC_TARGET_MAGIC);
+    assert_eq!(read_u64(&svm, &cfg_key, 184), 2, "targetCount = 2 after clean re-add");
+    println!("  [t79] Case 3 (SetTargetWeight + AddTarget veto & re-add) OK");
+
+    // -----------------------------------------------------------------------
+    // Case 4: Unanimous 100% proposal vetoed by unanimous 100% veto + post-activation rejection
+    // -----------------------------------------------------------------------
+    let pu = create_prop(&mut svm, 2, 0, 500, &cfg_key);
+    cast_votes(&mut svm, &pu, &[0, 1, 2, 3, 4, 5, 6]); // 100 / 100
+    finalize_prop(&mut svm, &pu);
+    let (app_u, _) =
+        Address::find_program_address(&[&TAG_INCA, cfg_key.as_ref(), pu.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, app_u, &inc_id, INC_APPLIED_SIZE);
+    send_ok(&mut svm, apply_ix(&pu, &app_u, &gen_tgt_pda), &payer, &[&payer]);
+    let act_epoch_u = read_u64(&svm, &cfg_key, 176); // epoch 2 + 2 = 4
+
+    // 99/100 veto fails (706); 100/100 veto succeeds!
+    let vu = create_prop(&mut svm, 3, 0, 0, &pu);
+    cast_votes(&mut svm, &vu, &[0, 1, 2, 3, 4, 5]); // 99
+    send_err_custom(&mut svm, veto_ix(&vu, &pu), &payer, &[&payer], 706, "99 vs 100 fails");
+    cast_votes(&mut svm, &vu, &[6]); // +1 = 100
+    send_ok(&mut svm, veto_ix(&vu, &pu), &payer, &[&payer]);
+    assert_eq!(read_u8(&svm, &pu, 4), 2, "100% proposal vetoed by 100% veto");
+
+    // Advance to act_epoch_u (epoch 4 -> slot 5000): VetoPendingActivation MUST fail (800)!
+    slot = 1000 + act_epoch_u * epoch_len;
+    set_slot(&mut svm, slot);
+    send_err_custom(
+        &mut svm,
+        veto_pending_ix(&pu, &gen_tgt_pda),
+        &payer,
+        &[&payer],
+        800,
+        "VetoPendingActivation rejected after activation epoch",
+    );
+    println!("  [t79] Case 4 (100% unanimous veto + post-activation rejection) OK");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -15848,5 +16431,17 @@ mod tests {
         let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
             .expect("build/incentives_module.so missing");
         test_78_genesis_deadlock_fix(&gov_elf, &inc_elf);
+    }
+
+    #[test]
+    fn boring_79_governance_veto_pending_activation() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap();
+        let gov_elf = std::fs::read(root.join("build/governance_module.so"))
+            .expect("build/governance_module.so missing");
+        let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
+            .expect("build/incentives_module.so missing");
+        test_79_governance_veto_pending_activation(&gov_elf, &inc_elf);
     }
 }

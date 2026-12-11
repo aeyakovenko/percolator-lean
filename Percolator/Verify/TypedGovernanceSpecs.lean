@@ -663,6 +663,52 @@ theorem strictMajority_iff (yes snapshot live : UInt64) :
   rw [maxU64_toNat]
   omega
 
+/-- `strictVetoMajority` requires positive supply, strict `> 50%` of `max(snapshot, live)`,
+    and strictly more votes than `min(origYes, max(snapshot, live) - 1)`. -/
+theorem strictVetoMajority_iff (vetoYes snapshot live origYes : UInt64) :
+    strictVetoMajority vetoYes snapshot live origYes = true ↔
+    0 < max snapshot.toNat live.toNat ∧
+    max snapshot.toNat live.toNat / 2 < vetoYes.toNat ∧
+    min origYes.toNat (max snapshot.toNat live.toNat - 1) < vetoYes.toNat := by
+  unfold strictVetoMajority
+  dsimp only
+  simp only [Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt, UInt64.lt_iff_toNat_lt]
+  have hzero : (0 : UInt64).toNat = 0 := rfl
+  have htwo : (2 : UInt64).toNat = 2 := rfl
+  split
+  · rename_i hpos
+    rw [maxU64_toNat, hzero] at hpos
+    have hsub : (maxU64 snapshot live - 1).toNat = max snapshot.toNat live.toNat - 1 := by
+      rw [MathAuto.toNat_sub_eq, maxU64_toNat]
+      · rfl
+      · rw [maxU64_toNat]
+        exact hpos
+    simp only [maxU64_toNat, minU64_toNat, UInt64.toNat_div, hsub, htwo, hzero]
+    omega
+  · rename_i hneg
+    rw [maxU64_toNat, hzero] at hneg
+    simp only [maxU64_toNat, hzero]
+    omega
+
+/-- Unanimous proposals (`origYes ≥ supply`) can still be vetoed by a unanimous veto (`vetoYes ≥ supply`),
+    and zero supply always rejects. -/
+theorem strictVetoMajority_edge_cases (vetoYes snapshot live origYes : UInt64) :
+    (max snapshot.toNat live.toNat = 0 → strictVetoMajority vetoYes snapshot live origYes = false) ∧
+    (0 < max snapshot.toNat live.toNat → origYes.toNat < max snapshot.toNat live.toNat →
+      strictVetoMajority vetoYes snapshot live origYes = true → origYes.toNat < vetoYes.toNat) ∧
+    (0 < max snapshot.toNat live.toNat → max snapshot.toNat live.toNat ≤ origYes.toNat →
+      (strictVetoMajority vetoYes snapshot live origYes = true ↔
+        max snapshot.toNat live.toNat ≤ vetoYes.toNat)) := by
+  refine ⟨fun hz => ?_, fun _ hlt hm => ?_, fun hpos hunan => ?_⟩
+  · cases h : strictVetoMajority vetoYes snapshot live origYes
+    · rfl
+    · have ht := (strictVetoMajority_iff ..).mp h
+      omega
+  · have h := (strictVetoMajority_iff ..).mp hm
+    omega
+  · rw [strictVetoMajority_iff]
+    omega
+
 theorem drainClosedAccount_effect {acc dest : AccountView} {s s' : SvmState}
     (h : drainClosedAccount acc dest s = .ok () s')
     (hAccLam : (acc + ABI.accLamportsOffset).toNat + 8 ≤ 2 ^ 64)
@@ -715,8 +761,8 @@ abbrev Finalized (s s' : SvmState) (prop realm mint : AccountView) : Prop :=
   let supply := max p.snapshotSupply.toNat (s.readU64 (dataPtr mint + 36)).toNat
   p.realm = readPubkey s (keyPtr realm) ∧ r.mint = readPubkey s (keyPtr mint) ∧
   p.votingEndSlot.toNat + r.votingPeriodSlots.toNat < 2 ^ 64 ∧
-  s.slot.toNat < p.votingEndSlot.toNat + r.votingPeriodSlots.toNat ∧ p.passed = 0 ∧ supply < 2 * p.yesVotes.toNat ∧
-  supply / 2 < p.yesVotes.toNat ∧
+  s.slot.toNat < p.votingEndSlot.toNat + r.votingPeriodSlots.toNat ∧ p.actionKind ≠ 3 ∧ p.passed = 0 ∧
+  supply < 2 * p.yesVotes.toNat ∧ supply / 2 < p.yesVotes.toNat ∧
   (SpanValid (dataPtr prop) GovProposal.size → GovProposal.read s' (dataPtr prop) = { p with passed := 1 } ∧
     WritesOnly s s' [(dataPtr prop, GovProposal.size)])
 theorem gov_finalize_requires_strict_majority_and_window (input : Ptr) (s s' : SvmState)
@@ -730,18 +776,65 @@ theorem gov_finalize_requires_strict_majority_and_window (input : Ptr) (s s' : S
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, realm, mint, hparse, hcursor, hcursor_1, hkey, hkey_1,
-    hadd, ?_, ?_, ?_, ?_, ?_⟩
+    hadd, ?_, hreq_10, hreq_11, ?_, ?_, ?_⟩
   · have window := UInt64.lt_iff_toNat_lt.mp hreq_9
     rw [MathAuto.toNat_add_eq hadd] at window
     exact window
-  · exact hreq_10
-  · exact (strictMajority_iff ..).mp hreq_11
-  · exact Nat.div_lt_of_lt_mul ((strictMajority_iff ..).mp hreq_11)
+  · exact (strictMajority_iff ..).mp hreq_12
+  · exact Nat.div_lt_of_lt_mul ((strictMajority_iff ..).mp hreq_12)
   · intro valid
     refine ⟨by svm_struct_update, fun x high outside => hframe.mem x fun bad => ?_⟩
     rcases bad with low | w
     · omega
     · exact outside_field outside (.head _) valid (by decide) w
+
+/-- What a successful `VetoProposal` checked in `s` and wrote in `s'`. -/
+abbrev Vetoed (s s' : SvmState) (vetoProp origProp realm mint : AccountView) : Prop :=
+  let vp := GovProposal.read s (dataPtr vetoProp)
+  let op := GovProposal.read s (dataPtr origProp)
+  let r := GovRealm.read s (dataPtr realm)
+  let supply := max vp.snapshotSupply.toNat (s.readU64 (dataPtr mint + 36)).toNat
+  readPubkey s (keyPtr vetoProp) ≠ readPubkey s (keyPtr origProp) ∧
+  vp.realm = readPubkey s (keyPtr realm) ∧ op.realm = readPubkey s (keyPtr realm) ∧
+  r.mint = readPubkey s (keyPtr mint) ∧ vp.actionKind = 3 ∧ op.actionKind ≠ 3 ∧
+  vp.targetKey = readPubkey s (keyPtr origProp) ∧ vp.passed = 0 ∧ op.passed = 1 ∧
+  vp.votingEndSlot.toNat + r.votingPeriodSlots.toNat < 2 ^ 64 ∧
+  s.slot.toNat < vp.votingEndSlot.toNat + r.votingPeriodSlots.toNat ∧
+  0 < supply ∧ supply / 2 < vp.yesVotes.toNat ∧
+  min op.yesVotes.toNat (supply - 1) < vp.yesVotes.toNat ∧
+  (SpanValid (dataPtr vetoProp) GovProposal.size →
+    SpanValid (dataPtr origProp) GovProposal.size →
+    spansDisjoint (dataPtr vetoProp) GovProposal.size (dataPtr origProp) GovProposal.size →
+    GovProposal.read s' (dataPtr vetoProp) = { vp with passed := 1 } ∧
+    GovProposal.read s' (dataPtr origProp) = { op with passed := 2 } ∧
+    WritesOnly s s' [(dataPtr vetoProp, GovProposal.size), (dataPtr origProp, GovProposal.size)])
+
+theorem gov_veto_requires_strict_veto_majority_and_window (input : Ptr) (s s' : SvmState)
+    (hLo : 41 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleVetoProposal input s = .ok () s') :
+    CpiHandlerFree (handleVetoProposal input) ∧ ∃ n vetoProp ix progId origProp realm mint,
+      parseIxOnly input s = .ok (n, vetoProp, ix, progId) s ∧
+      nextCursor vetoProp s = .ok origProp s ∧ nextCursor origProp s = .ok realm s ∧
+      nextCursor realm s = .ok mint s ∧ Vetoed s s' vetoProp origProp realm mint := by
+  refine ⟨by cpi_free, ?_⟩
+  unfold handleVetoProposal finalizeEndSlot checkRec at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  have hmaj := (strictVetoMajority_iff ..).mp hreq_19
+  have hwin := UInt64.lt_iff_toNat_lt.mp hreq_18
+  rw [MathAuto.toNat_add_eq hadd] at hwin
+  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, realm, mint, hparse, hcursor, hcursor_1, hcursor_2,
+    hreq_12, hkey, hkey_1, hkey_2, hreq_14, hreq_15, hkey_3, hreq_16, hreq_17, hadd, hwin,
+    hmaj.1, hmaj.2.1, hmaj.2.2, fun validVp validOp apart => ?_⟩
+  have hvp : GovProposal.read s' (dataPtr v.2.1) =
+      { GovProposal.read s (dataPtr v.2.1) with passed := 1 } := by svm_struct_update
+  have hop : GovProposal.read s' (dataPtr origProp) =
+      { GovProposal.read s (dataPtr origProp) with passed := 2 } := by svm_struct_update
+  refine ⟨hvp, hop, fun x high outside => hframe.mem x fun bad => ?_⟩
+  rcases bad with low | (w | w)
+  · omega
+  · exact outside_field outside (.head _) validVp (by decide) w
+  · exact outside_field outside (.tail _ (.head _)) validOp (by decide) w
 /-- What a successful `CastVote` checked in `s` and wrote in `s'`. The vote record sits at the canonical address
     of `[TAG_GOV_VOTE, prop.key, voter.key]`, so a voter has exactly one record per proposal. The signer is the
     escrow owner, the escrow keeps its `amount` and `owner`, and its lock moves to exactly
@@ -1217,7 +1310,8 @@ theorem gov_closeProposal_drains_after_finalize_window (input : Ptr) (s s' : Svm
       nextCursor prop s = .ok realm s ∧
       nextCursor realm s = .ok dest s ∧
       (GovProposal.read s (dataPtr prop)).realm = readPubkey s (keyPtr realm) ∧
-      (GovProposal.read s (dataPtr prop)).passed = 0 ∧
+      ((GovProposal.read s (dataPtr prop)).passed = 0 ∨
+        (GovProposal.read s (dataPtr prop)).actionKind = 3) ∧
       (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
           (GovRealm.read s (dataPtr realm)).votingPeriodSlots.toNat < 2 ^ 64 ∧
       (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
@@ -1316,7 +1410,7 @@ theorem gov_closeProposal_later_slots_cannot_finalize
     gov_closeProposal_drains_after_finalize_window inputClose sClose sClose' hLoClose hHiClose close
   obtain ⟨-, nFin, propFin, ixFin, progIdFin, realmFin, mintFin, hpFin, hf1, hf2, hFinInfo⟩ :=
     gov_finalize_requires_strict_majority_and_window inputFin sFin sFin' hLoFin hHiFin fin
-  rcases hFinInfo with ⟨_, _, _, hFinEarly, _, _, _, _⟩
+  rcases hFinInfo with ⟨_, _, _, hFinEarly, _, _, _, _, _⟩
   refine ⟨nClose, propClose, ixClose, progIdClose, realmClose, destClose,
     nFin, propFin, ixFin, progIdFin, realmFin, mintFin, hpClose, hc1, hc2, hpFin, hf1, hf2, ?_⟩
   intro hLater sameEnd samePeriod

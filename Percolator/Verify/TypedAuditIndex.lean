@@ -449,5 +449,23 @@ audit_alias incentives_close_applied_proposal :=
 /-- After `CloseAppliedProposal`, every later slot still lies outside the apply window. -/
 audit_alias incentives_close_applied_proposal_no_replay :=
   TypedIncentivesSpecs.incentives_closeAppliedProposal_later_slots_cannot_reapply
+/-- `strictVetoMajority` requires positive supply, strict `> 50%` of `max(snapshot, live)`, and strictly
+    more votes than `min(origYes, supply - 1)`. -/
+audit_alias governance_strict_veto_majority := TypedGovernanceSpecs.strictVetoMajority_iff
+/-- Unanimous proposals can still be vetoed unanimously, and zero supply always rejects. -/
+audit_alias governance_strict_veto_edge_cases := TypedGovernanceSpecs.strictVetoMajority_edge_cases
+/-- `VetoProposal` is CPI-free, requires `strictVetoMajority` inside the finalization window, and
+    atomically marks `vetoProp.passed := 1` and `origProp.passed := 2`. -/
+audit_alias governance_veto_proposal :=
+  TypedGovernanceSpecs.gov_veto_requires_strict_veto_majority_and_window
+/-- Clearing pending values before activation preserves current/past epochs and eliminates the pending change
+    for all future epochs. -/
+audit_alias incentives_eff_veto_pending := TypedIncentivesSpecs.effValue_veto_pending
+/-- A vetoed proposal (`passed = 2`) can never pass `ApplyGovProposal`. -/
+audit_alias incentives_apply_rejects_vetoed := TypedIncentivesSpecs.incentives_applyGov_rejects_vetoed
+/-- `VetoPendingActivation` is CPI-free, verifies `origProp.passed = 2`, exact `pendingPropId`, and
+    `pendingActivateEpoch > currentEpoch`, and clears the pending change instantly. -/
+audit_alias incentives_veto_pending_activation :=
+  TypedIncentivesSpecs.incentives_vetoPendingActivation_spec
 
 end Percolator.Verify.TypedAuditIndex
