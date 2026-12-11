@@ -467,5 +467,15 @@ audit_alias incentives_apply_rejects_vetoed := TypedIncentivesSpecs.incentives_a
     `pendingActivateEpoch > currentEpoch`, and clears the pending change instantly. -/
 audit_alias incentives_veto_pending_activation :=
   TypedIncentivesSpecs.incentives_vetoPendingActivation_spec
+/-- Smooth warm-up: epoch 0 starts at `init` (when `init ≤ terminal`) and each epoch rises by at most `ramp`. -/
+audit_alias incentives_warmup_ramp := TypedIncentivesSpecs.incentives_warmup_epoch0_and_step_bound
+/-- `AddTarget` (`actionKind = 0`) accepts any new `receiptProgram` pubkey, starts at active weight `0`, and
+    writes only `(cfg, applied, target)`, leaving all disjoint existing targets and protocol accounts untouched. -/
+audit_alias incentives_add_target_migration :=
+  TypedIncentivesSpecs.incentives_addTarget_migrates_without_mutating_existing
+/-- Governance 51% bound: zero custody or mint authority, future tail emissions only, full-reserve voter lock,
+    and instant `50% + 1 + ε` veto before activation. -/
+audit_alias gov_51pct_bounded :=
+  TypedIncentivesSpecs.gov_51pct_bounded_to_future_emissions_and_locked_stake
 
 end Percolator.Verify.TypedAuditIndex

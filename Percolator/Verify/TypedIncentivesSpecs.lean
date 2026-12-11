@@ -474,6 +474,111 @@ private theorem apply_added (kind : (GovProposal.read s (dataPtr prop)).actionKi
         s.readU64 (dataPtr prop + GovProposal.newValueOff) := by svm_struct_update
     exact ⟨zero, next⟩
   all_goals exact absurd kind hc
+private theorem apply_added_receiptProgram (kind : (GovProposal.read s (dataPtr prop)).actionKind = 0)
+    (validProp : SpanValid (dataPtr prop) GovProposal.size)
+    (djCfg : spansDisjoint (dataPtr cfg) IncentiveConfig.size (dataPtr prop) GovProposal.size)
+    (djApplied : spansDisjoint (dataPtr applied) AppliedProposal.size (dataPtr prop) GovProposal.size)
+    (djTarget : spansDisjoint (dataPtr target) IncentiveTarget.size (dataPtr prop) GovProposal.size) :
+    (IncentiveTarget.read s' (dataPtr target)).receiptProgram =
+      (GovProposal.read s (dataPtr prop)).receiptProgram := by
+  have djTC := geo.2.2.2.2.2
+  apply_exec
+  · clear hreq_17 hreq_18 hreq_19 hreq_20 hreq_21 hreq_22 hreq_23
+    have srcFits : (dataPtr prop + GovProposal.receiptProgramOff).toNat + 32 ≤ 2 ^ 64 :=
+      (validProp.field_noWrap (off := GovProposal.receiptProgramOff) (w := 32) (by decide)).2.1
+    have dstFits : (dataPtr target + IncentiveTarget.receiptProgramOff).toNat + 32 ≤ 2 ^ 64 :=
+      (validTarget.field_noWrap (off := IncentiveTarget.receiptProgramOff) (w := 32) (by decide)).2.1
+    have tailMem : ∀ y, ¬ (SymExec.WSpan (dataPtr cfg + IncentiveConfig.targetCountOff) 8 y ∨
+        SymExec.WSpan (dataPtr target + IncentiveTarget.pendingPropIdOff) 8 y ∨
+        SymExec.WSpan (dataPtr target + IncentiveTarget.targetIndexOff) 8 y ∨
+        SymExec.WSpan (dataPtr target + IncentiveTarget.pendingActivateEpochOff) 8 y ∨
+        SymExec.WSpan (dataPtr target + IncentiveTarget.pendingWeightOff) 8 y ∨
+        SymExec.WSpan (dataPtr target + IncentiveTarget.activeWeightOff) 8 y) →
+        s'.mem y = s₁₃.mem y := fun y out => by
+      rw [hs₁₉, mem_writeU64_outside_span _ _ y _ (field_fits validCfg (by decide)) fun w =>
+          out (.inl (wspan_of_inSpan w)),
+        hs₁₈, mem_writeU64_outside_span _ _ y _ (field_fits validTarget (by decide)) fun w =>
+          out (.inr (.inl (wspan_of_inSpan w))),
+        hs₁₇, mem_writeU64_outside_span _ _ y _ (field_fits validTarget (by decide)) fun w =>
+          out (.inr (.inr (.inl (wspan_of_inSpan w)))),
+        hs₁₆, mem_writeU64_outside_span _ _ y _ (field_fits validTarget (by decide)) fun w =>
+          out (.inr (.inr (.inr (.inl (wspan_of_inSpan w))))),
+        hs₁₅, mem_writeU64_outside_span _ _ y _ (field_fits validTarget (by decide)) fun w =>
+          out (.inr (.inr (.inr (.inr (.inl (wspan_of_inSpan w)))))),
+        hs₁₄, mem_writeU64_outside_span _ _ y _ (field_fits validTarget (by decide)) fun w =>
+          out (.inr (.inr (.inr (.inr (.inr (wspan_of_inSpan w))))))]
+    have dstAfter : readPubkey s' (dataPtr target + IncentiveTarget.receiptProgramOff) =
+        readPubkey s₁₃ (dataPtr target + IncentiveTarget.receiptProgramOff) := by
+      refine readPubkey_eq_of_mem_eq_outside dstFits tailMem fun y inDst bad => ?_
+      rcases bad with w | w | w | w | w | w
+      · have h1 := inSpan_of_field validTarget (by decide) (wspan_of_inSpan inDst)
+        have h2 := inSpan_of_field validCfg (by decide) w
+        unfold spansDisjoint at djTC
+        unfold inSpan at h1 h2
+        omega
+      all_goals exact (field_misses_key validTarget (by decide) (by decide) (by decide) w).2 inDst
+    have srcAfter : readPubkey s' (dataPtr prop + GovProposal.receiptProgramOff) =
+        readPubkey s₁₃ (dataPtr prop + GovProposal.receiptProgramOff) := by
+      refine readPubkey_eq_of_mem_eq_outside srcFits tailMem fun y inSrc bad => ?_
+      have inProp : inSpan (dataPtr prop) GovProposal.size y :=
+        inSpan_of_field validProp (by decide) (wspan_of_inSpan inSrc)
+      rcases bad with w | w | w | w | w | w
+      · have hw := inSpan_of_field validCfg (by decide) w
+        unfold spansDisjoint at djCfg
+        unfold inSpan at inProp hw
+        omega
+      all_goals
+        have hw := inSpan_of_field validTarget (by decide) w
+        unfold spansDisjoint at djTarget
+        unfold inSpan at inProp hw
+        omega
+    have srcCopy : readPubkey s₁₃ (dataPtr prop + GovProposal.receiptProgramOff) =
+        readPubkey s₁₂ (dataPtr prop + GovProposal.receiptProgramOff) := by
+      refine readPubkey_eq_of_mem_eq_outside srcFits
+        (WritesWithin.pubkeyCopy _ _ dstFits s₁₂ () s₁₃ hcopy_4) fun y inSrc inDst => ?_
+      have h1 := inSpan_of_field validProp (by decide) (wspan_of_inSpan inSrc)
+      have h2 := inSpan_of_field validTarget (by decide) (wspan_of_inSpan inDst)
+      unfold spansDisjoint at djTarget
+      unfold inSpan at h1 h2
+      omega
+    have srcEntry : readPubkey s' (dataPtr prop + GovProposal.receiptProgramOff) =
+        readPubkey s (dataPtr prop + GovProposal.receiptProgramOff) := by
+      refine readPubkey_eq_of_mem_eq_outside srcFits hframe.mem fun y inSrc bad => ?_
+      have inProp : inSpan (dataPtr prop) GovProposal.size y :=
+        inSpan_of_field validProp (by decide) (wspan_of_inSpan inSrc)
+      rcases bad with low | (((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w)
+      · exact absurd (Nat.le_trans validProp.1 inProp.1) (by omega)
+      iterate 5
+        have hw := inSpan_of_field validApplied (by decide) w
+        unfold spansDisjoint at djApplied
+        unfold inSpan at inProp hw
+        omega
+      iterate 10
+        have hw := inSpan_of_field validTarget (by decide) w
+        unfold spansDisjoint at djTarget
+        unfold inSpan at inProp hw
+        omega
+      have hw := inSpan_of_field validCfg (by decide) w
+      unfold spansDisjoint at djCfg
+      unfold inSpan at inProp hw
+      omega
+    have djFields : spansDisjoint (dataPtr target + IncentiveTarget.receiptProgramOff) 32
+        (dataPtr prop + GovProposal.receiptProgramOff) 32 := by
+      have hT := (validTarget.field_noWrap (off := IncentiveTarget.receiptProgramOff)
+        (w := 32) (by decide)).1
+      have hP := (validProp.field_noWrap (off := GovProposal.receiptProgramOff)
+        (w := 32) (by decide)).1
+      have hTi : IncentiveTarget.receiptProgramOff.toNat + 32 ≤ IncentiveTarget.size.toNat := by decide
+      have hPi : GovProposal.receiptProgramOff.toNat + 32 ≤ GovProposal.size.toNat := by decide
+      have h32 : (32 : UInt64).toNat = 32 := rfl
+      unfold spansDisjoint at djTarget ⊢
+      rw [hT, hP, h32]
+      omega
+    have copied : readPubkey s₁₃ (dataPtr target + IncentiveTarget.receiptProgramOff) =
+        readPubkey s₁₂ (dataPtr prop + GovProposal.receiptProgramOff) :=
+      (copyPubkeyAt_spec validTarget (by decide) djFields srcFits hcopy_4).1
+    exact dstAfter.trans (copied.trans (srcCopy.symm.trans (srcAfter.symm.trans srcEntry)))
+  all_goals exact absurd kind hc
 private theorem apply_kind :
     ((GovProposal.read s (dataPtr prop)).actionKind = 0 ∧
       (IncentiveConfig.read s (dataPtr cfg)).targetCount.toNat <
@@ -1933,4 +2038,93 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
         simp⟩⟩
     rw [hc']
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- Smooth warm-up: epoch 0 starts at `init` (when `init ≤ terminal`) and each epoch rises by at most `ramp`,
+    both in `Nat` and in the compiled `baseEpochMint`. -/
+theorem incentives_warmup_epoch0_and_step_bound (init ramp terminal : Nat) (hInit : init ≤ terminal) :
+    baseEpochMintNat init ramp terminal 0 = init ∧
+    (∀ e, baseEpochMintNat init ramp terminal (e + 1) ≤ baseEpochMintNat init ramp terminal e + ramp) ∧
+    ∀ i r t e : UInt64, i.toNat ≤ t.toNat →
+      (baseEpochMint i r t 0).toNat = i.toNat ∧
+      (baseEpochMint i r t (e + 1)).toNat ≤ (baseEpochMint i r t e).toNat + r.toNat := by
+  refine ⟨?_, fun e => ?_, fun i r t e hLe => ?_⟩
+  · unfold baseEpochMintNat
+    omega
+  · unfold baseEpochMintNat
+    have hMul : (e + 1) * ramp = e * ramp + ramp := Nat.succ_mul e ramp
+    omega
+  · rw [baseEpochMint_toNat i r t 0 hLe, baseEpochMint_toNat i r t (e + 1) hLe,
+      baseEpochMint_toNat i r t e hLe]
+    unfold baseEpochMintNat
+    have hZero : (0 : UInt64).toNat = 0 := rfl
+    have hStep : (e + 1).toNat ≤ e.toNat + 1 := by
+      rw [UInt64.toNat_add]
+      exact Nat.mod_le _ _
+    have hMul : (e + 1).toNat * r.toNat ≤ e.toNat * r.toNat + r.toNat := by
+      have := Nat.mul_le_mul_right r.toNat hStep
+      rwa [Nat.succ_mul] at this
+    rw [hZero]
+    omega
+
+/-- `ApplyGovProposal` for `AddTarget` (`actionKind = 0`) accepts any new `receiptProgram` pubkey from the
+    finalized proposal, installs it on the fresh canonical target with `activeWeight = 0` and timelocked
+    `pendingWeight` (`1 ≤ delay`), and writes ONLY `(cfg, applied, target)` — leaving every disjoint account
+    (existing targets, pools, checkpoints, Core markets, vaults, insurance pools, or buffers) untouched. -/
+theorem incentives_addTarget_migrates_without_mutating_existing (input : Ptr) (s s' : SvmState)
+    (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleApplyGovProposal input s = .ok () s') :
+    CpiHandlerFree (handleApplyGovProposal input) ∧ ∃ n cfg ix progId prop applied target,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok prop s ∧
+      nextCursor prop s = .ok applied s ∧ nextCursor applied s = .ok target s ∧
+      ((GovProposal.read s (dataPtr prop)).actionKind = 0 →
+        AtCanonicalPda s target progId TAG_INC_TARGET (keyPtr cfg)
+          (dataPtr prop + GovProposal.targetKeyOff) 32 ∧
+        (ApplyGeometry cfg applied target →
+          SpanValid (dataPtr prop) GovProposal.size →
+          spansDisjoint (dataPtr cfg) IncentiveConfig.size (dataPtr prop) GovProposal.size →
+          spansDisjoint (dataPtr applied) AppliedProposal.size (dataPtr prop) GovProposal.size →
+          spansDisjoint (dataPtr target) IncentiveTarget.size (dataPtr prop) GovProposal.size →
+          (IncentiveTarget.read s' (dataPtr target)).receiptProgram =
+            (GovProposal.read s (dataPtr prop)).receiptProgram ∧
+          weightOf (IncentiveTarget.read s' (dataPtr target)) =
+            ⟨0, (GovProposal.read s (dataPtr prop)).newValue,
+              currentEpoch s cfg + (IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs⟩ ∧
+          1 ≤ (IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs.toNat ∧
+          WritesOnly s s' [(dataPtr cfg, IncentiveConfig.size),
+            (dataPtr applied, AppliedProposal.size), (dataPtr target, IncentiveTarget.size)] ∧
+          ∀ (other : Ptr) (sz : UInt64), SpanValid other sz →
+            spansDisjoint other sz (dataPtr cfg) IncentiveConfig.size →
+            spansDisjoint other sz (dataPtr applied) AppliedProposal.size →
+            spansDisjoint other sz (dataPtr target) IncentiveTarget.size →
+            ∀ a, inSpan other sz a → s'.mem a = s.mem a)) := by
+  obtain ⟨hCpi, n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3, hApp⟩ :=
+    incentives_applyGov_cpi_free_timelocked_and_schedule_immutable input s s' hLo hHi h
+  rcases hApp with ⟨-, -, -, -, -, hDelay, -, -, -, -, -, hTargetPda, hGeo⟩
+  refine ⟨hCpi, n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3, fun hKind => ?_⟩
+  refine ⟨hTargetPda hKind, fun geo validProp djCfg djApplied djTarget => ?_⟩
+  obtain ⟨-, -, -, hWeight, -, hWrites⟩ := hGeo geo
+  refine ⟨apply_added_receiptProgram hLo hHi h hp h1 h2 h3 geo hKind validProp djCfg djApplied djTarget,
+    hWeight hKind, hDelay, hWrites, fun other sz validOther djC djA djT a ha => ?_⟩
+  apply hWrites.kept validOther
+  · intro w hw
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl | rfl
+    · exact djC
+    · exact djA
+    · exact djT
+  · exact ha
+
+/-- User story: why a 51% governance attack only hurts itself. Governance holds no custody, mint, or freeze
+    authority and is strictly limited to future tail emissions (`gov_at_best_future_tail_emissions_only`,
+    `gov_no_mint_authority_or_treasury`, `incentives_only_cpi_is_capped_mint`), every voter's stake stays
+    locked in full-reserve non-custodial escrow until `votingEndSlot` (`gov_participation_risk_free`,
+    `gov_escrow_solvency_trace`), and any pending proposal can be vetoed before activation by a strict
+    `50% + 1 + ε` counter-vote (`gov_veto_requires_strict_veto_majority_and_window`,
+    `incentives_vetoPendingActivation_spec`, `effValue_veto_pending`). -/
+story_theorem gov_51pct_bounded_to_future_emissions_and_locked_stake :=
+  gov_at_best_future_tail_emissions_only ∧ gov_no_mint_authority_or_treasury ∧
+  incentives_only_cpi_is_capped_mint ∧ gov_participation_risk_free ∧ gov_escrow_solvency_trace ∧
+  gov_veto_requires_strict_veto_majority_and_window ∧ incentives_vetoPendingActivation_spec ∧
+  effValue_veto_pending
+
 end Percolator.Verify.TypedIncentivesSpecs
