@@ -705,6 +705,9 @@ theorem drainClosedAccount_effect {acc dest : AccountView} {s s' : SvmState}
   · rw [keepAcc, SvmState.readU64_writeU64_same]
   · rw [keepDest, readU64_writeU64_disjoint_span _ _ _ _ hAccLam hDestLam hLamDisj,
       SvmState.readU64_writeU64_same]
+
+abbrev DrainTargetChoice (_s : SvmState) (owner dest target : AccountView) (_ownerIdx : UInt8) : Prop :=
+  target = dest ∨ target = owner
 /-- What a successful `FinalizeProposal` checked in `s` and wrote in `s'`. -/
 abbrev Finalized (s s' : SvmState) (prop realm mint : AccountView) : Prop :=
   let p := GovProposal.read s (dataPtr prop)
@@ -746,8 +749,12 @@ theorem gov_finalize_requires_strict_majority_and_window (input : Ptr) (s s' : S
 abbrev VoteCast (s s' : SvmState) (prop escrow voteRec voter : AccountView) (progId : Ptr) : Prop :=
   let p := GovProposal.read s (dataPtr prop)
   let e := VoteEscrow.read s (dataPtr escrow)
+  let v := VoteRecord.read s (dataPtr voteRec)
+  let vMagic := s.readU32 (dataPtr voteRec + VoteRecord.magicOff)
+  let sameProp := vMagic == GOV_VOTE_MAGIC && decide (v.realm = p.realm) && v.proposalId == p.proposalId
   s.readU8 (voter + ABI.accIsSignerOffset) ≠ 0 ∧ e.owner = readPubkey s (keyPtr voter) ∧ e.realm = p.realm ∧
-  s.slot.toNat < p.votingEndSlot.toNat ∧ 0 < e.amount.toNat ∧ (VoteRecord.read s (dataPtr voteRec)).voted = 0 ∧
+  s.slot.toNat < p.votingEndSlot.toNat ∧ 0 < e.amount.toNat ∧
+  (vMagic = 0 ∨ vMagic = GOV_VOTE_MAGIC) ∧ (sameProp = false ∨ v.voted = 0) ∧
   AtCanonicalPda s voteRec progId TAG_GOV_VOTE (keyPtr prop) (keyPtr voter) 32 ∧
   (SpanValid (dataPtr prop) GovProposal.size → SpanValid (dataPtr escrow) VoteEscrow.size →
     SpanValid (dataPtr voteRec) VoteRecord.size →
@@ -773,7 +780,8 @@ theorem gov_castVote_no_double_vote_and_locks_past_end (input : Ptr) (s s' : Svm
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, escrow, voteRec, voter, hparse, hcursor, hcursor_1, hcursor_2, hreq_7, hkey,
-    hreq_13, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_16, UInt64.lt_iff_toNat_lt.mp hreq_17, hreq_15,
+    hreq_13, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_17, UInt64.lt_iff_toNat_lt.mp hreq_18, hreq_15,
+    by simpa [VoteRecord.read, GovProposal.read] using hreq_16,
     atCanonicalPda hF₁ hHi hderivePda hreq_14, fun validProp validEscrow validRec _ _ _ => ?_⟩
   have only : WritesOnly s s' [(dataPtr voteRec, VoteRecord.size), (dataPtr escrow, VoteEscrow.size),
       (v.2.1.dataPtr, GovProposal.size)] := fun x high outside => hframe.mem x fun bad => by
@@ -1029,7 +1037,7 @@ theorem gov_lock_fresh_escrow_requires_escrow_signer (input : Ptr) (s s' : SvmSt
 theorem gov_closeVoteEscrow_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleCloseVoteEscrow input s = .ok () s') :
-    ∃ n escrow ix progId owner dest pre,
+    ∃ n escrow ix progId owner dest target pre,
       parseIxOnly input s = .ok (n, escrow, ix, progId) s ∧
       nextCursor escrow s = .ok owner s ∧
       nextCursor owner s = .ok dest s ∧
@@ -1037,35 +1045,57 @@ theorem gov_closeVoteEscrow_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
       (VoteEscrow.read s (dataPtr escrow)).owner = readPubkey s (keyPtr owner) ∧
       (VoteEscrow.read s (dataPtr escrow)).amount = 0 ∧
       (VoteEscrow.read s (dataPtr escrow)).unlockSlot.toNat ≤ s.slot.toNat ∧
+      DrainTargetChoice pre owner dest target 1 ∧
       (SpanValid (dataPtr escrow) VoteEscrow.size →
         (VoteEscrow.read pre (dataPtr escrow)).amount = 0 ∧
         (VoteEscrow.read pre (dataPtr escrow)).unlockSlot = 0) ∧
-      drainClosedAccount escrow dest pre = .ok () s' := by
+      drainClosedAccount escrow target pre = .ok () s' := by
   unfold handleCloseVoteEscrow checkRec at h
   svm_symexec h
-  exact ⟨n, escrow, _, progId, owner, dest, s₃, hparse, hcursor, hcursor_1, hreq_5, hkey, hreq_6,
-    UInt64.le_iff_toNat_le.mp hreq_7, fun valid => by
-      have hs₂' : VoteEscrow.set_amount (dataPtr escrow) 0 s₁ = .ok () s₂ := by
-        simpa [VoteEscrow.set_amount] using hs₂
-      have hs₃' : VoteEscrow.set_unlockSlot (dataPtr escrow) 0 s₂ = .ok () s₃ := by
-        simpa [VoteEscrow.set_unlockSlot] using hs₃
-      have amtStep := VoteEscrow.set_amount_read (dataPtr escrow) 0 valid hs₂'
-      have unlockStep := VoteEscrow.set_unlockSlot_read (dataPtr escrow) 0 valid hs₃'
-      have zeroAmt : (VoteEscrow.read s₃ (dataPtr escrow)).amount = 0 := by
-        have keepAmt : (VoteEscrow.read s₃ (dataPtr escrow)).amount =
-            (VoteEscrow.read s₂ (dataPtr escrow)).amount := by
-          simpa using congrArg VoteEscrow.amount unlockStep
-        have setAmt : (VoteEscrow.read s₂ (dataPtr escrow)).amount = 0 := by
-          simpa using congrArg VoteEscrow.amount amtStep
-        exact keepAmt.trans setAmt
-      have zeroUnlock : (VoteEscrow.read s₃ (dataPtr escrow)).unlockSlot = 0 := by
-        simpa using congrArg VoteEscrow.unlockSlot unlockStep
-      exact ⟨zeroAmt, zeroUnlock⟩, h⟩
+  unfold resolveDrainDest at h
+  simp only [bind_assoc] at h
+  svm_symexec +split h
+  · exact ⟨n, escrow, _, progId, owner, dest, dest, s₃, hparse, hcursor, hcursor_1, hreq_5, hkey,
+      hreq_6, UInt64.le_iff_toNat_le.mp hreq_7, Or.inl rfl, fun valid => by
+        have hs₂' : VoteEscrow.set_amount (dataPtr escrow) 0 s₁ = .ok () s₂ := by
+          simpa [VoteEscrow.set_amount] using hs₂
+        have hs₃' : VoteEscrow.set_unlockSlot (dataPtr escrow) 0 s₂ = .ok () s₃ := by
+          simpa [VoteEscrow.set_unlockSlot] using hs₃
+        have amtStep := VoteEscrow.set_amount_read (dataPtr escrow) 0 valid hs₂'
+        have unlockStep := VoteEscrow.set_unlockSlot_read (dataPtr escrow) 0 valid hs₃'
+        have zeroAmt : (VoteEscrow.read s₃ (dataPtr escrow)).amount = 0 := by
+          have keepAmt : (VoteEscrow.read s₃ (dataPtr escrow)).amount =
+              (VoteEscrow.read s₂ (dataPtr escrow)).amount := by
+            simpa using congrArg VoteEscrow.amount unlockStep
+          have setAmt : (VoteEscrow.read s₂ (dataPtr escrow)).amount = 0 := by
+            simpa using congrArg VoteEscrow.amount amtStep
+          exact keepAmt.trans setAmt
+        have zeroUnlock : (VoteEscrow.read s₃ (dataPtr escrow)).unlockSlot = 0 := by
+          simpa using congrArg VoteEscrow.unlockSlot unlockStep
+        exact ⟨zeroAmt, zeroUnlock⟩, h⟩
+  · exact ⟨n, escrow, _, progId, owner, dest, owner, s₃, hparse, hcursor, hcursor_1, hreq_5, hkey,
+      hreq_6, UInt64.le_iff_toNat_le.mp hreq_7, Or.inr rfl, fun valid => by
+        have hs₂' : VoteEscrow.set_amount (dataPtr escrow) 0 s₁ = .ok () s₂ := by
+          simpa [VoteEscrow.set_amount] using hs₂
+        have hs₃' : VoteEscrow.set_unlockSlot (dataPtr escrow) 0 s₂ = .ok () s₃ := by
+          simpa [VoteEscrow.set_unlockSlot] using hs₃
+        have amtStep := VoteEscrow.set_amount_read (dataPtr escrow) 0 valid hs₂'
+        have unlockStep := VoteEscrow.set_unlockSlot_read (dataPtr escrow) 0 valid hs₃'
+        have zeroAmt : (VoteEscrow.read s₃ (dataPtr escrow)).amount = 0 := by
+          have keepAmt : (VoteEscrow.read s₃ (dataPtr escrow)).amount =
+              (VoteEscrow.read s₂ (dataPtr escrow)).amount := by
+            simpa using congrArg VoteEscrow.amount unlockStep
+          have setAmt : (VoteEscrow.read s₂ (dataPtr escrow)).amount = 0 := by
+            simpa using congrArg VoteEscrow.amount amtStep
+          exact keepAmt.trans setAmt
+        have zeroUnlock : (VoteEscrow.read s₃ (dataPtr escrow)).unlockSlot = 0 := by
+          simpa using congrArg VoteEscrow.unlockSlot unlockStep
+        exact ⟨zeroAmt, zeroUnlock⟩, h⟩
 
 theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
     (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleCloseVoteRecord input s = .ok () s') :
-    ∃ n voteRec ix progId prop voter dest entry pre,
+    ∃ n voteRec ix progId prop voter dest target entry pre,
       parseIxOnly input s = .ok (n, voteRec, ix, progId) s ∧
       nextCursor voteRec s = .ok prop s ∧
       nextCursor prop s = .ok voter s ∧
@@ -1074,20 +1104,21 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
       entry.readU8 (voter + ABI.accIsSignerOffset) ≠ 0 ∧
       (VoteRecord.read entry (dataPtr voteRec)).voter = readPubkey entry (keyPtr voter) ∧
       AtCanonicalPda s voteRec progId TAG_GOV_VOTE (keyPtr prop) (keyPtr voter) 32 ∧
-      ((readPubkey entry (ownerPtr prop) = readPubkey entry progId ∧
+      DrainTargetChoice pre voter dest target 2 ∧
+      (((readPubkey entry (ownerPtr prop) = readPubkey entry progId ∧
           entry.readU64 (prop + ABI.accDataLenOffset) = GovProposal.size ∧
-          entry.readU32 (dataPtr prop + GovProposal.magicOff) = GOV_PROP_MAGIC ∧
-          (VoteRecord.read entry (dataPtr voteRec)).realm = (GovProposal.read entry (dataPtr prop)).realm ∧
-          (VoteRecord.read entry (dataPtr voteRec)).proposalId =
-            (GovProposal.read entry (dataPtr prop)).proposalId ∧
-          (GovProposal.read entry (dataPtr prop)).votingEndSlot.toNat ≤ entry.slot.toNat) ∨
+          entry.readU32 (dataPtr prop + GovProposal.magicOff) = GOV_PROP_MAGIC) ∧
+        (((VoteRecord.read entry (dataPtr voteRec)).realm = (GovProposal.read entry (dataPtr prop)).realm ∧
+            (VoteRecord.read entry (dataPtr voteRec)).proposalId =
+              (GovProposal.read entry (dataPtr prop)).proposalId) →
+          (GovProposal.read entry (dataPtr prop)).votingEndSlot.toNat ≤ entry.slot.toNat)) ∨
         (readPubkey entry (ownerPtr prop) = readPubkey entry progId ∧
           entry.readU64 (prop + ABI.accDataLenOffset) = GovProposal.size ∧
           entry.readU32 (dataPtr prop + GovProposal.magicOff) = DEAD_MAGIC) ∨
         (entry.readU64 (prop + ABI.accDataLenOffset) = 0 ∧
           entry.readU64 (prop + ABI.accLamportsOffset) = 0)) ∧
       (VoteRecord.read pre (dataPtr voteRec)).voted = 0 ∧
-      drainClosedAccount voteRec dest pre = .ok () s' := by
+      drainClosedAccount voteRec target pre = .ok () s' := by
   unfold handleCloseVoteRecord checkRec checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec +split h
@@ -1095,13 +1126,44 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
   all_goals try exact hLo
   · have cleared : (VoteRecord.read s₃ (dataPtr v.2.fst)).voted = 0 := by
       svm_struct_update
-    refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, s₁, s₃,
-      hparse, hcursor, hcursor_1,
-      hcursor_2, hF₁, hreq_6, ?_, atCanonicalPda hF₁ hHi hderivePda hreq_4, ?_, cleared, h⟩
-    · simpa [VoteRecord.read] using hreq_7
-    · left
-      exact ⟨hc_1.1.1, hc, hc_1.2, by simpa [VoteRecord.read, GovProposal.read] using hreq_8,
-        by simpa [VoteRecord.read, GovProposal.read] using hreq_9, UInt64.le_iff_toNat_le.mp hreq_10⟩
+    have liveInfo :
+        (readPubkey s₁ (ownerPtr prop) = readPubkey s₁ v.2.2.snd ∧
+            s₁.readU64 (prop + ABI.accDataLenOffset) = GovProposal.size ∧
+            s₁.readU32 (dataPtr prop + GovProposal.magicOff) = GOV_PROP_MAGIC) ∧
+          (((VoteRecord.read s₁ (dataPtr v.2.fst)).realm = (GovProposal.read s₁ (dataPtr prop)).realm ∧
+              (VoteRecord.read s₁ (dataPtr v.2.fst)).proposalId =
+                (GovProposal.read s₁ (dataPtr prop)).proposalId) →
+            (GovProposal.read s₁ (dataPtr prop)).votingEndSlot.toNat ≤ s₁.slot.toNat) := by
+      refine ⟨⟨hc_1.1.1, hc, hc_1.2⟩, ?_⟩
+      intro sameProp
+      rcases hreq_8 with mismatch | late
+      · have hRealm : readPubkey s₁ (v.2.fst.dataPtr + VoteRecord.realmOff) =
+            readPubkey s₁ (dataPtr prop + GovProposal.realmOff) := by
+          simpa [VoteRecord.read, GovProposal.read] using sameProp.1
+        have hProposal : s₁.readU64 (v.2.fst.dataPtr + VoteRecord.proposalIdOff) =
+            s₁.readU64 (dataPtr prop + GovProposal.proposalIdOff) := by
+          simpa [VoteRecord.read, GovProposal.read] using sameProp.2
+        have sameBool :
+            (decide
+                  (readPubkey s₁ (v.2.fst.dataPtr + VoteRecord.realmOff) =
+                    readPubkey s₁ (dataPtr prop + GovProposal.realmOff)) &&
+                s₁.readU64 (v.2.fst.dataPtr + VoteRecord.proposalIdOff) ==
+                  s₁.readU64 (dataPtr prop + GovProposal.proposalIdOff)) = true := by
+          simp [hRealm, hProposal]
+        have impossible : (true : Bool) = false := sameBool.symm.trans mismatch
+        cases impossible
+      · simpa [GovProposal.read] using UInt64.le_iff_toNat_le.mp late
+    unfold resolveDrainDest at h
+    simp only [bind_assoc] at h
+    svm_symexec +split h
+    · refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, dest, s₁, s₃,
+        hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_,
+        atCanonicalPda hF₁ hHi hderivePda hreq_4, Or.inl rfl, Or.inl liveInfo, cleared, h⟩
+      simpa [VoteRecord.read] using hreq_7
+    · refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, voter, s₁, s₃,
+        hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_,
+        atCanonicalPda hF₁ hHi hderivePda hreq_4, Or.inr rfl, Or.inl liveInfo, cleared, h⟩
+      simpa [VoteRecord.read] using hreq_7
   · have cleared : (VoteRecord.read s₂ (dataPtr v.2.fst)).voted = 0 := by
       svm_struct_update
     have closedOrGc :
@@ -1113,10 +1175,17 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
       rcases hreq_8 with dead | gc
       · exact Or.inl ⟨dead.1.1, dead.1.2, dead.2⟩
       · exact Or.inr gc
-    refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, s₁, s₂,
-      hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_,
-      atCanonicalPda hF₁ hHi hderivePda hreq_4, Or.inr closedOrGc, cleared, h⟩
-    simpa [VoteRecord.read] using hreq_7
+    unfold resolveDrainDest at h
+    simp only [bind_assoc] at h
+    svm_symexec +split h
+    · refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, dest, s₁, s₂,
+        hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_, atCanonicalPda hF₁ hHi hderivePda hreq_4,
+        Or.inl rfl, Or.inr closedOrGc, cleared, h⟩
+      simpa [VoteRecord.read] using hreq_7
+    · refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, voter, s₁, s₂,
+        hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_, atCanonicalPda hF₁ hHi hderivePda hreq_4,
+        Or.inr rfl, Or.inr closedOrGc, cleared, h⟩
+      simpa [VoteRecord.read] using hreq_7
   · have cleared : (VoteRecord.read s₂ (dataPtr v.2.fst)).voted = 0 := by
       svm_struct_update
     have closedOrGc :
@@ -1128,10 +1197,17 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
       rcases hreq_8 with bad | good
       · exact (hc bad.1.2).elim
       · exact Or.inr good
-    refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, s₁, s₂,
-      hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_,
-      atCanonicalPda hF₁ hHi hderivePda hreq_4, Or.inr closedOrGc, cleared, h⟩
-    simpa [VoteRecord.read] using hreq_7
+    unfold resolveDrainDest at h
+    simp only [bind_assoc] at h
+    svm_symexec +split h
+    · refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, dest, s₁, s₂,
+        hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_, atCanonicalPda hF₁ hHi hderivePda hreq_4,
+        Or.inl rfl, Or.inr closedOrGc, cleared, h⟩
+      simpa [VoteRecord.read] using hreq_7
+    · refine ⟨v.1, v.2.fst, v.2.snd.fst, v.2.snd.snd, prop, voter, dest, voter, s₁, s₂,
+        hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6, ?_, atCanonicalPda hF₁ hHi hderivePda hreq_4,
+        Or.inr rfl, Or.inr closedOrGc, cleared, h⟩
+      simpa [VoteRecord.read] using hreq_7
 
 theorem gov_closeProposal_drains_after_finalize_window (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -1177,34 +1253,37 @@ theorem gov_closeVoteRecord_later_slots_cannot_cast
       nextCursor propCast sCast = .ok escrowCast sCast ∧
       nextCursor escrowCast sCast = .ok voteRecCast sCast ∧
       nextCursor voteRecCast sCast = .ok voterCast sCast ∧
-      ((readPubkey entryClose (ownerPtr propClose) = readPubkey entryClose progIdClose ∧
+      (((readPubkey entryClose (ownerPtr propClose) = readPubkey entryClose progIdClose ∧
           entryClose.readU64 (propClose + ABI.accDataLenOffset) = GovProposal.size ∧
-          entryClose.readU32 (dataPtr propClose + GovProposal.magicOff) = GOV_PROP_MAGIC) →
+          entryClose.readU32 (dataPtr propClose + GovProposal.magicOff) = GOV_PROP_MAGIC) ∧
+        (VoteRecord.read entryClose (dataPtr voteRecClose)).realm =
+          (GovProposal.read entryClose (dataPtr propClose)).realm ∧
+        (VoteRecord.read entryClose (dataPtr voteRecClose)).proposalId =
+          (GovProposal.read entryClose (dataPtr propClose)).proposalId) →
         sClose.slot.toNat ≤ sCast.slot.toNat →
         (GovProposal.read entryClose (dataPtr propClose)).votingEndSlot =
           (GovProposal.read sCast (dataPtr propCast)).votingEndSlot →
         False) := by
-  obtain ⟨nClose, voteRecClose, ixClose, progIdClose, propClose, voterClose, destClose, entryClose,
-    preClose, hpClose, hc1, hc2, hc3, hEntryClose, -, -, -, hCloseInfo, -, -⟩ :=
+  obtain ⟨nClose, voteRecClose, ixClose, progIdClose, propClose, voterClose, destClose, _, entryClose,
+    preClose, hpClose, hc1, hc2, hc3, hEntryClose, -, -, -, -, hCloseInfo, -, -⟩ :=
     gov_closeVoteRecord_owner_signed_and_drains inputClose sClose sClose' hLoClose hHiClose close
   obtain ⟨-, nCast, propCast, ixCast, progIdCast, escrowCast, voteRecCast, voterCast,
     hpCast, hh1, hh2, hh3, hCastInfo⟩ :=
     gov_castVote_no_double_vote_and_locks_past_end inputCast sCast sCast' hLoCast hHiCast cast
-  rcases hCastInfo with ⟨-, -, -, hCastEarly, _, _, _, _⟩
+  rcases hCastInfo with ⟨-, -, -, hCastEarly, _, _, _, _, _⟩
   refine ⟨nClose, voteRecClose, ixClose, progIdClose, propClose, voterClose, destClose, entryClose,
     nCast, propCast, ixCast, progIdCast, escrowCast, voteRecCast, voterCast,
     hpClose, hc1, hc2, hc3, hEntryClose, hpCast, hh1, hh2, hh3, ?_⟩
   intro hLive hLater sameEnd
   have hCloseLate : (GovProposal.read entryClose (dataPtr propClose)).votingEndSlot.toNat ≤ entryClose.slot.toNat := by
     rcases hCloseInfo with hLiveInfo | hClosedOrGc
-    · rcases hLiveInfo with ⟨_, _, _, _, _, hLate⟩
-      exact hLate
+    · exact hLiveInfo.2 ⟨hLive.2.1, hLive.2.2⟩
     · rcases hClosedOrGc with hClosed | hGc
       · have impossible : GOV_PROP_MAGIC = DEAD_MAGIC := by
-          exact hLive.2.2.symm.trans hClosed.2.2
+          exact hLive.1.2.2.symm.trans hClosed.2.2
         cases impossible
       · have impossible : GovProposal.size = 0 := by
-          exact hLive.2.1.symm.trans hGc.1
+          exact hLive.1.2.1.symm.trans hGc.1
         simp [GovProposal.size] at impossible
   have hCloseLate' : (GovProposal.read entryClose (dataPtr propClose)).votingEndSlot.toNat ≤ sCast.slot.toNat := by
     exact Nat.le_trans (by simpa [hEntryClose.slotEq] using hCloseLate) hLater

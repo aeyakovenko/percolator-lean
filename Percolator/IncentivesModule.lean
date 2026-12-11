@@ -201,6 +201,15 @@ svm_struct AppliedProposal where
   let horizon ← checkedMul64 (← checkedAdd64 delay 2) epochLen
   checkedAdd64 votingEndSlot horizon
 
+@[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :
+    SolanaM AccountView := do
+  let tag ← loadU8 dest 0
+  if tag == 0xFF then
+    pure dest
+  else do
+    SolanaM.require (tag == ownerIdx) err
+    pure owner
+
 /-- Drain all rent from a closed record into `dest`, then stamp the closed magic. -/
 def drainClosedAccount (acc dest : AccountView) : SolanaM Unit := do
   AccountView.requireNonDup dest IErr.badParams
@@ -625,7 +634,8 @@ def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit := do
   SolanaM.require (claimed == 1 || score == 0 || forfeit == 1) IErr.nothingToClaim
   ReceiptCheckpoint.set_epochScore kData 0
   ReceiptCheckpoint.set_hasClaimed kData 0
-  drainClosedAccount chk dest
+  let target ← resolveDrainDest owner dest 2 IErr.badParams
+  drainClosedAccount chk target
 
 /-- Op 7 (`CloseAppliedProposal`). Accounts: `cfg`, `prop`, `applied` (writable), `dest` (writable).
     Data: `[7]`. -/

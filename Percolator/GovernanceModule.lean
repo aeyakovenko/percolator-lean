@@ -130,6 +130,15 @@ def checkSized (acc : AccountView) (progId : Ptr) (size : UInt64) : SolanaM Unit
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr acc) progId) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen acc) == size) Err.invalidAccountData
 
+@[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :
+    SolanaM AccountView := do
+  let tag ← loadU8 dest 0
+  if tag == 0xFF then
+    pure dest
+  else do
+    SolanaM.require (tag == ownerIdx) err
+    pure owner
+
 /-- Drain all rent from a closed record into `dest`, then stamp the closed magic. -/
 def drainClosedAccount (acc dest : AccountView) : SolanaM Unit := do
   AccountView.requireNonDup dest GErr.aliased
@@ -420,10 +429,15 @@ def handleCastVote (input : Ptr) : SolanaM Unit := do
   let yes ← GovProposal.get_yesVotes pData
   let amount ← VoteEscrow.get_amount eData
   let unlockSlot ← VoteEscrow.get_unlockSlot eData
+  let vMagic ← VoteRecord.get_magic vData
+  let vId ← VoteRecord.get_proposalId vData
   let voted ← VoteRecord.get_voted vData
+  let sameRealm ← pubkeyEq (vData + VoteRecord.realmOff) (pData + GovProposal.realmOff)
   checkPdaKey voteRec progId TAG_GOV_VOTE (AccountView.keyPtr prop) (AccountView.keyPtr voter) 32
   let nowSlot ← getClockSlot
-  SolanaM.require (voted == 0) GErr.alreadyVoted
+  SolanaM.require (vMagic == 0 || vMagic == GOV_VOTE_MAGIC) GErr.badMagic
+  let sameProp := vMagic == GOV_VOTE_MAGIC && sameRealm && vId == proposalId
+  SolanaM.require (!sameProp || voted == 0) GErr.alreadyVoted
   SolanaM.require (nowSlot < endSlot) GErr.votingClosed
   SolanaM.require (amount > 0) GErr.insufficient
   let newYes ← checkedAdd64 yes amount
@@ -483,7 +497,8 @@ def handleCloseVoteEscrow (input : Ptr) : SolanaM Unit := do
   SolanaM.require (nowSlot >= unlockSlot) GErr.stillLocked
   VoteEscrow.set_amount eData 0
   VoteEscrow.set_unlockSlot eData 0
-  drainClosedAccount escrow dest
+  let target ← resolveDrainDest owner dest 1 GErr.aliased
+  drainClosedAccount escrow target
 
 /-- Op 8 (`CloseVoteRecord`). Accounts: `voteRec` (writable), `prop`, `voter` (signer), `dest` (writable).
     Data: `[8]`. -/
@@ -516,13 +531,13 @@ def handleCloseVoteRecord (input : Ptr) : SolanaM Unit := do
     let voteProposalId ← VoteRecord.get_proposalId vData
     let endSlot ← GovProposal.get_votingEndSlot pData
     let nowSlot ← getClockSlot
-    SolanaM.require voteRealmMatches GErr.realmMismatch
-    SolanaM.require (voteProposalId == proposalId) GErr.badParams
-    SolanaM.require (nowSlot >= endSlot) GErr.badParams
+    let sameProp := voteRealmMatches && voteProposalId == proposalId
+    SolanaM.require (!sameProp || nowSlot >= endSlot) GErr.badParams
   else
     SolanaM.require propClosed GErr.badParams
   VoteRecord.set_voted vData 0
-  drainClosedAccount voteRec dest
+  let target ← resolveDrainDest voter dest 2 GErr.aliased
+  drainClosedAccount voteRec target
 
 /-- Op 9 (`CloseProposal`). Accounts: `prop` (writable), `realm`, `dest` (writable). Data: `[9]`. -/
 def handleCloseProposal (input : Ptr) : SolanaM Unit := do

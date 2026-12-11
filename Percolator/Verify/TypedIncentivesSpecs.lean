@@ -1253,10 +1253,13 @@ theorem incentives_drainClosedAccount_effect {acc dest : AccountView} {s s' : Sv
   · rw [keepDest, readU64_writeU64_disjoint_span _ _ _ _ hAccLam hDestLam hLamDisj,
       SvmState.readU64_writeU64_same]
 
+abbrev IncentivesDrainTargetChoice (_s : SvmState) (owner dest target : AccountView) (_ownerIdx : UInt8) : Prop :=
+  target = dest ∨ target = owner
+
 theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleCloseReceiptCheckpoint input s = .ok () s') :
-    ∃ n cfg ix progId chk owner dest pre,
+    ∃ n cfg ix progId chk owner dest target pre,
       parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
       nextCursor cfg s = .ok chk s ∧
       nextCursor chk s = .ok owner s ∧
@@ -1270,10 +1273,11 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) 
       ((ReceiptCheckpoint.read s (dataPtr chk)).hasClaimed = 1 ∨
         (ReceiptCheckpoint.read s (dataPtr chk)).epochScore = 0 ∨
         (if 2 ≤ ix.len.toNat then s.readU8 (ix.ptr + 1) else 0) = 1) ∧
+      IncentivesDrainTargetChoice pre owner dest target 2 ∧
       (SpanValid (dataPtr chk) ReceiptCheckpoint.size →
         (ReceiptCheckpoint.read pre (dataPtr chk)).epochScore = 0 ∧
         (ReceiptCheckpoint.read pre (dataPtr chk)).hasClaimed = 0) ∧
-      IncentivesModule.drainClosedAccount chk dest pre = .ok () s' := by
+      IncentivesModule.drainClosedAccount chk target pre = .ok () s' := by
   unfold handleCloseReceiptCheckpoint claimOpenSlot checkRec at h
   simp only [bind_assoc] at h
   svm_symexec +split h
@@ -1300,26 +1304,49 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) 
       · exact Or.inl claimed
       · exact Or.inr <| Or.inl empty
       · exact Or.inr <| Or.inr (by simpa [hcNat] using forfeit)
-    refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, s₃, hparse, hcursor, hcursor_1,
-      hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
-      (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, ?_, h⟩
-    intro valid
-    have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
-      simpa [ReceiptCheckpoint.set_epochScore] using hs₂
-    have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
-      simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
-    have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
-    have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
-    have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
-      have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
-          (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
-        simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
-      have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
-        simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
-      exact keepScore.trans setScore
-    have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
-      simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
-    exact ⟨zeroScore, zeroClaimed⟩
+    unfold IncentivesModule.resolveDrainDest at h
+    simp only [bind_assoc] at h
+    svm_symexec +split h
+    · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, dest, s₃, hparse, hcursor,
+        hcursor_1, hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
+        (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, Or.inl rfl, ?_, h⟩
+      intro valid
+      have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
+        simpa [ReceiptCheckpoint.set_epochScore] using hs₂
+      have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
+        simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
+      have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
+      have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
+      have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
+        have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
+            (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
+          simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
+        have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
+          simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
+        exact keepScore.trans setScore
+      have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
+        simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
+      exact ⟨zeroScore, zeroClaimed⟩
+    · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, owner, s₃, hparse, hcursor,
+        hcursor_1, hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
+        (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, Or.inr rfl, ?_, h⟩
+      intro valid
+      have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
+        simpa [ReceiptCheckpoint.set_epochScore] using hs₂
+      have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
+        simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
+      have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
+      have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
+      have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
+        have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
+            (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
+          simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
+        have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
+          simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
+        exact keepScore.trans setScore
+      have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
+        simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
+      exact ⟨zeroScore, zeroClaimed⟩
   · have endedRaw : claimOpenSlotNat
         (s.readU64 (dataPtr v.2.fst + IncentiveConfig.genesisSlotOff)).toNat
         (s.readU64 (dataPtr v.2.fst + IncentiveConfig.epochLenSlotsOff)).toNat
@@ -1343,26 +1370,49 @@ theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) 
       · exact Or.inl claimed
       · exact Or.inr <| Or.inl empty
       · exact False.elim impossible
-    refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, s₃, hparse, hcursor, hcursor_1,
-      hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
-      (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, ?_, h⟩
-    intro valid
-    have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
-      simpa [ReceiptCheckpoint.set_epochScore] using hs₂
-    have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
-      simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
-    have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
-    have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
-    have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
-      have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
-          (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
-        simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
-      have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
-        simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
-      exact keepScore.trans setScore
-    have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
-      simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
-    exact ⟨zeroScore, zeroClaimed⟩
+    unfold IncentivesModule.resolveDrainDest at h
+    simp only [bind_assoc] at h
+    svm_symexec +split h
+    · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, dest, s₃, hparse, hcursor,
+        hcursor_1, hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
+        (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, Or.inl rfl, ?_, h⟩
+      intro valid
+      have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
+        simpa [ReceiptCheckpoint.set_epochScore] using hs₂
+      have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
+        simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
+      have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
+      have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
+      have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
+        have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
+            (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
+          simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
+        have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
+          simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
+        exact keepScore.trans setScore
+      have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
+        simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
+      exact ⟨zeroScore, zeroClaimed⟩
+    · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, owner, s₃, hparse, hcursor,
+        hcursor_1, hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
+        (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, Or.inr rfl, ?_, h⟩
+      intro valid
+      have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
+        simpa [ReceiptCheckpoint.set_epochScore] using hs₂
+      have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
+        simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
+      have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
+      have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
+      have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
+        have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
+            (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
+          simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
+        have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
+          simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
+        exact keepScore.trans setScore
+      have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
+        simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
+      exact ⟨zeroScore, zeroClaimed⟩
 
 theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
     (inputClose inputSub : Ptr) (sClose sClose' sSub sSub' : SvmState)
@@ -1389,7 +1439,7 @@ theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
         (ReceiptCheckpoint.read sClose (dataPtr chkClose)).lastEpoch =
           (EpochPool.read sSub (dataPtr poolSub)).epoch →
         False) := by
-  obtain ⟨nClose, cfgClose, ixClose, progIdClose, chkClose, ownerClose, destClose, preClose,
+  obtain ⟨nClose, cfgClose, ixClose, progIdClose, chkClose, ownerClose, destClose, _, preClose,
     hpClose, hc1, hc2, hc3, -, -, -, hCloseLate, -, -⟩ :=
     incentives_closeReceiptCheckpoint_owner_signed_and_drains
       inputClose sClose sClose' hLoClose hHiClose close
