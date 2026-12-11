@@ -17,8 +17,13 @@
     2 `SubmitReceipt`     permissionless time-weighted score accrual, open until `claimOpenSlot` of the epoch
     3 `ClaimEpoch`        owner-signed pro-rata mint from `claimOpenSlot` of the epoch onwards
     4 `ApplyGovProposal`  permissionless, CPI-free application of a passed proposal after the delay, never
-                          promoting a value into the previous epoch while its submission window is open
+                          promoting a value into the previous epoch while its submission window is open, and only
+                          before the bounded apply deadline
     5 `AllocRecord`       permissionless System-program allocation of a canonical record address
+    6 `CloseReceiptCheckpoint`
+                          owner-signed rent reclaim after claims open, once nothing remains to claim
+    7 `CloseAppliedProposal`
+                          permissionless rent reclaim after the bounded governance-apply deadline
 
   Record uniqueness: `EpochPool` lives at the canonical address of `["incp", cfg.key, epoch]`,
   `IncentiveTarget` at `["inct", cfg.key, targetKey]`, `ReceiptCheckpoint` at `["incc", cfg.key, receipt.key]`
@@ -60,6 +65,7 @@ abbrev INC_TARGET_MAGIC  : UInt32 := 0x54434E49 -- "INCT"
 abbrev INC_POOL_MAGIC    : UInt32 := 0x50434E49 -- "INCP"
 abbrev INC_CHK_MAGIC     : UInt32 := 0x4B434E49 -- "INCK"
 abbrev INC_APPLIED_MAGIC : UInt32 := 0x41434E49 -- "INCA"
+abbrev DEAD_MAGIC        : UInt32 := 0x44414544 -- "DEAD"
 abbrev TAG_INC_MINT      : UInt32 := 0x6D636E69 -- "incm" (mint authority seed)
 abbrev TAG_INC_POOL      : UInt32 := 0x70636E69 -- "incp"
 abbrev TAG_INC_CHK       : UInt32 := 0x63636E69 -- "incc"
@@ -91,6 +97,7 @@ namespace IErr
   def badOp          : UInt64 := 817
   def submitClosed   : UInt64 := 818
   def graceOpen      : UInt64 := 819
+  def proposalExpired : UInt64 := 820
 end IErr
 
 /-- Distributor root (`192` bytes). Fields up to `maxTargets` are frozen at `InitIncentives`. The last four
@@ -188,6 +195,22 @@ svm_struct AppliedProposal where
   let epochStart ← checkedAdd64 genesis (← checkedMul64 epoch epochLen)
   let epochEnd ← checkedAdd64 epochStart epochLen
   return (epochStart, epochEnd, ← checkedAdd64 epochEnd (submitGraceSlots epochLen))
+
+/-- Apply deadline of a passed governance proposal. -/
+@[inline] def applyDeadlineSlot (votingEndSlot delay epochLen : UInt64) : SolanaM UInt64 := do
+  let horizon ← checkedMul64 (← checkedAdd64 delay 2) epochLen
+  checkedAdd64 votingEndSlot horizon
+
+/-- Drain all rent from a closed record into `dest`, then stamp the closed magic. -/
+def drainClosedAccount (acc dest : AccountView) : SolanaM Unit := do
+  AccountView.requireNonDup dest IErr.badParams
+  SolanaM.require (← AccountView.isWritable dest) Err.invalidAccountData
+  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr acc) (AccountView.keyPtr dest))) IErr.badParams
+  let accLamports ← AccountView.lamports acc
+  let destLamports ← AccountView.lamports dest
+  AccountView.setLamports dest (← checkedAdd64 destLamports accLamports)
+  AccountView.setLamports acc 0
+  storeU32 (AccountView.dataPtr acc) 0 DEAD_MAGIC
 
 /-! ### Handlers -/
 
@@ -506,6 +529,7 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   let targetKind ← GovProposal.get_targetKind pData
   let newValue ← GovProposal.get_newValue pData
   let proposalId ← GovProposal.get_proposalId pData
+  let votingEndSlot ← GovProposal.get_votingEndSlot pData
   let epochLen ← IncentiveConfig.get_epochLenSlots cData
   let genesis ← IncentiveConfig.get_genesisSlot cData
   let delay ← IncentiveConfig.get_activationDelayEpochs cData
@@ -519,9 +543,11 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   if actionKind == 0 then
     checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (pData + GovProposal.targetKeyOff) 32
   let nowSlot ← getClockSlot
+  let deadline ← applyDeadlineSlot votingEndSlot delay epochLen
   SolanaM.require (appliedFlag == 0) IErr.alreadyApplied
   SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
   SolanaM.require (delay >= 1 && newValue <= BPS_DEN) IErr.badParams
+  SolanaM.require (nowSlot < deadline) IErr.proposalExpired
   let currentEpoch := (nowSlot - genesis) / epochLen
   let graceOver := (nowSlot - genesis) % epochLen >= submitGraceSlots epochLen
   let activateEpoch ← checkedAdd64 currentEpoch delay
@@ -570,6 +596,72 @@ def handleAllocRecord (input : Ptr) : SolanaM Unit := do
   let (payer, record, sysProg, progId, size, lamports, buf) ← allocRecPrefix input
   allocTail payer record sysProg progId size lamports buf
 
+/-- Op 6 (`CloseReceiptCheckpoint`). Accounts: `cfg`, `chk` (writable), `owner` (signer), `dest` (writable).
+    Data: `[6]` or `[6, forfeitPrev]`. -/
+def handleCloseReceiptCheckpoint (input : Ptr) : SolanaM Unit := do
+  let (n, cfg, ix, progId) ← parseIxOnly input
+  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
+  let chk ← AccountView.nextCursor cfg
+  let owner ← AccountView.nextCursor chk
+  let dest ← AccountView.nextCursor owner
+  checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+  checkRec chk progId ReceiptCheckpoint.size INC_CHK_MAGIC
+  AccountView.requireNonDup owner IErr.badParams
+  SolanaM.require (← AccountView.isWritable chk) Err.invalidAccountData
+  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+  let cData := AccountView.dataPtr cfg
+  let kData := AccountView.dataPtr chk
+  ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
+  ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
+  let genesis ← IncentiveConfig.get_genesisSlot cData
+  let epochLen ← IncentiveConfig.get_epochLenSlots cData
+  let lastEpoch ← ReceiptCheckpoint.get_lastEpoch kData
+  let claimed ← ReceiptCheckpoint.get_hasClaimed kData
+  let score ← ReceiptCheckpoint.get_epochScore kData
+  let forfeit ← if ix.len >= 2 then loadU8 ix.ptr 1 else pure 0
+  let nowSlot ← getClockSlot
+  let (_, _, claimOpen) ← claimOpenSlot genesis epochLen lastEpoch
+  SolanaM.require (nowSlot >= claimOpen) IErr.claimNotOpen
+  SolanaM.require (claimed == 1 || score == 0 || forfeit == 1) IErr.nothingToClaim
+  ReceiptCheckpoint.set_epochScore kData 0
+  ReceiptCheckpoint.set_hasClaimed kData 0
+  drainClosedAccount chk dest
+
+/-- Op 7 (`CloseAppliedProposal`). Accounts: `cfg`, `prop`, `applied` (writable), `dest` (writable).
+    Data: `[7]`. -/
+def handleCloseAppliedProposal (input : Ptr) : SolanaM Unit := do
+  let (n, cfg, _, progId) ← parseIxOnly input
+  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
+  let prop ← AccountView.nextCursor cfg
+  let applied ← AccountView.nextCursor prop
+  let dest ← AccountView.nextCursor applied
+  checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+  AccountView.requireNonDup prop IErr.notGovernance
+  checkRec applied progId AppliedProposal.size INC_APPLIED_MAGIC
+  SolanaM.require (← AccountView.isWritable applied) Err.invalidAccountData
+  let cData := AccountView.dataPtr cfg
+  let pData := AccountView.dataPtr prop
+  let aData := AccountView.dataPtr applied
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr prop) (cData + IncentiveConfig.govProgramOff))
+    IErr.notGovernance
+  SolanaM.require ((← AccountView.dataLen prop) == GovProposal.size) IErr.notGovernance
+  SolanaM.require ((← GovProposal.get_magic pData) == GOV_PROP_MAGIC) IErr.notGovernance
+  SolanaM.require (← pubkeyEq (pData + GovProposal.realmOff) (cData + IncentiveConfig.govRealmOff))
+    IErr.notGovernance
+  SolanaM.require (← pubkeyEq (aData + AppliedProposal.cfgOff) (AccountView.keyPtr cfg)) IErr.cfgMismatch
+  checkPdaKey applied progId TAG_INC_APPLIED (AccountView.keyPtr cfg) (AccountView.keyPtr prop) 32
+  let proposalId ← GovProposal.get_proposalId pData
+  let appliedId ← AppliedProposal.get_proposalId aData
+  let votingEndSlot ← GovProposal.get_votingEndSlot pData
+  let epochLen ← IncentiveConfig.get_epochLenSlots cData
+  let delay ← IncentiveConfig.get_activationDelayEpochs cData
+  let nowSlot ← getClockSlot
+  let deadline ← applyDeadlineSlot votingEndSlot delay epochLen
+  SolanaM.require (appliedId == proposalId) IErr.badParams
+  SolanaM.require (nowSlot >= deadline) IErr.badParams
+  AppliedProposal.set_applied aData 0
+  drainClosedAccount applied dest
+
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
   SolanaM.require (ix.len >= 1) Err.invalidInstructionData
@@ -580,6 +672,8 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 3 then handleClaimEpoch input
   else if op == 4 then handleApplyGovProposal input
   else if op == 5 then handleAllocRecord input
+  else if op == 6 then handleCloseReceiptCheckpoint input
+  else if op == 7 then handleCloseAppliedProposal input
   else SolanaM.fail IErr.badOp
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

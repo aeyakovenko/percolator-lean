@@ -364,6 +364,25 @@ abbrev ApplyGeometry (cfg applied target : AccountView) : Prop :=
 /-- The current epoch read by `ApplyGovProposal`. -/
 abbrev currentEpoch (s : SvmState) (cfg : AccountView) : UInt64 :=
   (s.slot - (IncentiveConfig.read s (dataPtr cfg)).genesisSlot) / (IncentiveConfig.read s (dataPtr cfg)).epochLenSlots
+
+private theorem applyDeadlineFitNat {endSlot delay epochLen : UInt64}
+    (hadd : delay.toNat + 2 < 2 ^ 64)
+    (hmul : (delay + 2).toNat * epochLen.toNat < 2 ^ 64)
+    (hadd_1 : endSlot.toNat + ((delay + 2) * epochLen).toNat < 2 ^ 64) :
+    endSlot.toNat + (delay.toNat + 2) * epochLen.toNat < 2 ^ 64 := by
+  rw [MathAuto.toNat_mul_eq hmul, MathAuto.toNat_add_eq hadd] at hadd_1
+  exact hadd_1
+
+private theorem applyDeadlineLtNat {now endSlot delay epochLen : UInt64}
+    (hadd : delay.toNat + 2 < 2 ^ 64)
+    (hmul : (delay + 2).toNat * epochLen.toNat < 2 ^ 64)
+    (hadd_1 : endSlot.toNat + ((delay + 2) * epochLen).toNat < 2 ^ 64)
+    (hlt : now < endSlot + (delay + 2) * epochLen) :
+    now.toNat < endSlot.toNat + (delay.toNat + 2) * epochLen.toNat := by
+  have hltNat := UInt64.lt_iff_toNat_lt.mp hlt
+  rw [MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_mul_eq hmul, MathAuto.toNat_add_eq hadd] at hltNat
+  exact hltNat
+
 section Apply
 variable {input : Ptr} {s s' : SvmState} {n : UInt64} {cfg prop applied target : AccountView}
   {ix : LeanSVM.ByteSlice} {progId : Ptr} (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -374,7 +393,8 @@ include hLo hHi h hp h1 h2 h3 geo
 set_option hygiene false in
 /-- Run every branch of `ApplyGovProposal` on the named accounts, with slots read at entry. -/
 local macro "apply_run" : tactic => `(tactic| (
-  unfold handleApplyGovProposal applyAddTarget applySetWeight promotable checkRec checkSized checkPdaKey at h
+  unfold handleApplyGovProposal applyAddTarget applySetWeight applyDeadlineSlot promotable checkRec checkSized
+    checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec +split h
   rotate_left 3
@@ -394,12 +414,20 @@ private theorem apply_checks :
     1 ≤ (IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs.toNat ∧
     (GovProposal.read s (dataPtr prop)).newValue.toNat ≤ 10_000 ∧
     (currentEpoch s cfg).toNat + (IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs.toNat < 2 ^ 64 ∧
+    (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
+      ((IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs.toNat + 2) *
+        (IncentiveConfig.read s (dataPtr cfg)).epochLenSlots.toNat < 2 ^ 64 ∧
+    s.slot.toNat < (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
+      ((IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs.toNat + 2) *
+        (IncentiveConfig.read s (dataPtr cfg)).epochLenSlots.toNat ∧
     ((GovProposal.read s (dataPtr prop)).actionKind = 0 → AtCanonicalPda s target progId TAG_INC_TARGET (keyPtr cfg)
       (dataPtr prop + GovProposal.targetKeyOff) 32) := by
   apply_run
-  · exact ⟨hreq_15, UInt64.le_iff_toNat_le.mp hreq_17.1, UInt64.le_iff_toNat_le.mp hreq_17.2, hadd, fun _ =>
-      atCanonicalPda_after (len := 32) hF₁ hF₂ hHi hderivePda_1 hreq_14⟩
-  all_goals exact ⟨hreq_14, UInt64.le_iff_toNat_le.mp hreq_16.1, UInt64.le_iff_toNat_le.mp hreq_16.2, hadd,
+  · exact ⟨hreq_15, UInt64.le_iff_toNat_le.mp hreq_17.1, UInt64.le_iff_toNat_le.mp hreq_17.2, hadd_2,
+      applyDeadlineFitNat hadd hmul hadd_1, applyDeadlineLtNat hadd hmul hadd_1 hreq_18,
+      fun _ => atCanonicalPda_after (len := 32) hF₁ hF₂ hHi hderivePda_1 hreq_14⟩
+  all_goals exact ⟨hreq_14, UInt64.le_iff_toNat_le.mp hreq_16.1, UInt64.le_iff_toNat_le.mp hreq_16.2, hadd_2,
+    applyDeadlineFitNat hadd hmul hadd_1, applyDeadlineLtNat hadd hmul hadd_1 hreq_17,
     fun kind => absurd kind hc⟩
 set_option hygiene false in
 /-- `apply_run`, then name the record spans and drop the facts the readbacks do not use. -/
@@ -452,7 +480,7 @@ private theorem apply_kind :
       (IncentiveConfig.read s (dataPtr cfg)).maxTargets.toNat ≤ 1024) ∨
     (GovProposal.read s (dataPtr prop)).actionKind = 1 ∨ (GovProposal.read s (dataPtr prop)).actionKind = 2 := by
   apply_exec
-  · exact .inl ⟨hc, UInt64.lt_iff_toNat_lt.mp hreq_23.1, UInt64.le_iff_toNat_le.mp hreq_23.2⟩
+  · exact .inl ⟨hc, UInt64.lt_iff_toNat_lt.mp hreq_24.1, UInt64.le_iff_toNat_le.mp hreq_24.2⟩
   · exact .inr (.inl hc_1)
   · exact .inr (.inr hc_2)
 private theorem apply_add (kind : (GovProposal.read s (dataPtr prop)).actionKind = 0) :
@@ -550,17 +578,17 @@ private theorem apply_guard :
   · have kept : IncentiveTarget.read s₈ (dataPtr target) = IncentiveTarget.read s (dataPtr target) := by
       svm_struct_update
     exact ⟨UInt64.lt_iff_toNat_lt.mp hreq_16.1, UInt64.le_iff_toNat_le.mp hreq_16.2,
-      fun _ => (congrArg IncentiveTarget.magic kept).symm.trans hreq_21,
+      fun _ => (congrArg IncentiveTarget.magic kept).symm.trans hreq_22,
       fun kind => absurd (hc.symm.trans kind) (by decide),
       fun kind => absurd (hc.symm.trans kind) (by decide)⟩
   · have kept : IncentiveTarget.read s₇ (dataPtr target) = IncentiveTarget.read s (dataPtr target) := by
       svm_struct_update
     rw [show s₇.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff) = _ from
-      congrArg IncentiveTarget.pendingActivateEpoch kept] at hreq_22
+      congrArg IncentiveTarget.pendingActivateEpoch kept] at hreq_23
     exact ⟨UInt64.lt_iff_toNat_lt.mp hreq_15.1, UInt64.le_iff_toNat_le.mp hreq_15.2, fun kind => absurd kind hc,
-      fun _ => hreq_22, fun kind => absurd (hc_1.symm.trans kind) (by decide)⟩
+      fun _ => hreq_23, fun kind => absurd (hc_1.symm.trans kind) (by decide)⟩
   · exact ⟨UInt64.lt_iff_toNat_lt.mp hreq_15.1, UInt64.le_iff_toNat_le.mp hreq_15.2, fun kind => absurd kind hc,
-      fun kind => absurd kind hc_1, fun _ => hreq_17⟩
+      fun kind => absurd kind hc_1, fun _ => hreq_18⟩
 /-- A rate action leaves the target record it was handed untouched. -/
 private theorem apply_rate_keeps_target (kind : (GovProposal.read s (dataPtr prop)).actionKind = 2) :
     IncentiveTarget.read s' (dataPtr target) = IncentiveTarget.read s (dataPtr target) := by
@@ -582,6 +610,8 @@ abbrev Applied (s s' : SvmState) (cfg prop applied target : AccountView) (progId
   readPubkey s (ownerPtr prop) = c.govProgram ∧ p.magic = GOV_PROP_MAGIC ∧ p.realm = c.govRealm ∧ p.passed = 1 ∧
   (AppliedProposal.read s (dataPtr applied)).applied = 0 ∧ 1 ≤ c.activationDelayEpochs.toNat ∧
   p.newValue.toNat ≤ 10_000 ∧ cur.toNat + c.activationDelayEpochs.toNat < 2 ^ 64 ∧
+  p.votingEndSlot.toNat + (c.activationDelayEpochs.toNat + 2) * c.epochLenSlots.toNat < 2 ^ 64 ∧
+  s.slot.toNat < p.votingEndSlot.toNat + (c.activationDelayEpochs.toNat + 2) * c.epochLenSlots.toNat ∧
   AtCanonicalPda s applied progId TAG_INC_APPLIED (keyPtr cfg) (keyPtr prop) 32 ∧
   (p.actionKind = 0 → AtCanonicalPda s target progId TAG_INC_TARGET (keyPtr cfg)
     (dataPtr prop + GovProposal.targetKeyOff) 32) ∧
@@ -604,13 +634,14 @@ theorem incentives_applyGov_cpi_free_timelocked_and_schedule_immutable (input : 
       Applied s s' cfg prop applied target progId := by
   refine ⟨by cpi_free, ?_⟩
   have run := h
-  unfold handleApplyGovProposal checkRec checkSized checkPdaKey at h
+  unfold handleApplyGovProposal applyDeadlineSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
-  obtain ⟨fresh, one, rate, fits, placed⟩ := apply_checks hLo hHi run hparse hcursor hcursor_1 hcursor_2
+  obtain ⟨fresh, one, rate, fits, deadlineFit, deadlineLt, placed⟩ :=
+    apply_checks hLo hHi run hparse hcursor hcursor_1 hcursor_2
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2, hreq_8,
-    hreq_10, hreq_11, hreq_12, fresh, one, rate, fits, atCanonicalPda (len := 32) hF₁ hHi hderivePda hreq_13, placed,
-    fun geo => ?_⟩
+    hreq_10, hreq_11, hreq_12, fresh, one, rate, fits, deadlineFit, deadlineLt,
+    atCanonicalPda (len := 32) hF₁ hHi hderivePda hreq_13, placed, fun geo => ?_⟩
   have step := apply_cfg hLo hHi run hparse hcursor hcursor_1 hcursor_2 geo
   refine ⟨apply_marks hLo hHi run hparse hcursor hcursor_1 hcursor_2 geo, step, govStep_safe step one fits rate,
     fun kind => ?_, fun kind => ?_, apply_frame hLo hHi run hparse hcursor hcursor_1 hcursor_2 geo⟩
@@ -622,6 +653,23 @@ theorem incentives_applyGov_cpi_free_timelocked_and_schedule_immutable (input : 
     rw [active, pending, apply_target hLo hHi run hparse hcursor hcursor_1 hcursor_2 geo (kind ▸ by decide)]
     rfl
 end Apply
+
+theorem incentives_applyGov_before_deadline (input : Ptr) (s s' : SvmState)
+    (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleApplyGovProposal input s = .ok () s') :
+    ∃ n cfg ix progId prop applied target,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      nextCursor cfg s = .ok prop s ∧
+      nextCursor prop s = .ok applied s ∧
+      nextCursor applied s = .ok target s ∧
+      s.slot.toNat < (GovProposal.read s (dataPtr prop)).votingEndSlot.toNat +
+        ((IncentiveConfig.read s (dataPtr cfg)).activationDelayEpochs.toNat + 2) *
+          (IncentiveConfig.read s (dataPtr cfg)).epochLenSlots.toNat := by
+  obtain ⟨-, n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3,
+    hApplied⟩ :=
+    incentives_applyGov_cpi_free_timelocked_and_schedule_immutable input s s' hLo hHi h
+  rcases hApplied with ⟨-, -, -, -, -, -, -, -, deadlineFit, deadlineLt, -, -, -⟩
+  exact ⟨n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3, deadlineLt⟩
 /-- The machine-word grace rule is the natural-number `GraceRule` at the handler's current epoch. -/
 theorem graceWord_rule {s : SvmState} {cfg : AccountView} {x : Sched}
     (started : (IncentiveConfig.read s (dataPtr cfg)).genesisSlot.toNat ≤ s.slot.toNat)
@@ -667,7 +715,8 @@ theorem incentives_no_open_epoch_rewrite (input : Ptr) (s s' : SvmState) (hLo : 
             effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
               (IncentiveTarget.read s (dataPtr target)).pendingWeight
               (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch e)) := by
-  obtain ⟨-, n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3, -, -, -, -, -, one, -, fits, -, -, post⟩ :=
+  obtain ⟨-, n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3, -, -, -, -, -, one, -, fits,
+    -, -, -, -, post⟩ :=
     incentives_applyGov_cpi_free_timelocked_and_schedule_immutable input s s' hLo hHi h
   refine ⟨n, cfg, ix, progId, prop, applied, target, hp, h1, h2, h3, fun geo => ?_⟩
   obtain ⟨-, step, -, -, reweigh, -⟩ := post geo
@@ -1160,6 +1209,325 @@ theorem incentives_allocRecord_system_only_and_canonical_pda (input : Ptr) (s s'
     intro kind
     rw [kind] at all
     exact all
+
+theorem incentives_drainClosedAccount_effect {acc dest : AccountView} {s s' : SvmState}
+    (h : IncentivesModule.drainClosedAccount acc dest s = .ok () s')
+    (hAccLam : (acc + ABI.accLamportsOffset).toNat + 8 ≤ 2 ^ 64)
+    (hDestLam : (dest + ABI.accLamportsOffset).toNat + 8 ≤ 2 ^ 64)
+    (hMagic : (dataPtr acc).toNat + 4 ≤ 2 ^ 64)
+    (hAccMagicDisj : spansDisjoint (acc + ABI.accLamportsOffset) 8 (dataPtr acc) 4)
+    (hLamDisj : spansDisjoint (acc + ABI.accLamportsOffset) 8 (dest + ABI.accLamportsOffset) 8)
+    (hDestMagicDisj : spansDisjoint (dest + ABI.accLamportsOffset) 8 (dataPtr acc) 4) :
+    s'.readU32 (dataPtr acc) = IncentivesModule.DEAD_MAGIC ∧
+    s'.readU64 (acc + ABI.accLamportsOffset) = 0 ∧
+    s'.readU64 (dest + ABI.accLamportsOffset) =
+      s.readU64 (dest + ABI.accLamportsOffset) + s.readU64 (acc + ABI.accLamportsOffset) := by
+  unfold IncentivesModule.drainClosedAccount at h
+  svm_symexec h
+  have hAccMagicDisj' : spansDisjoint (acc + ABI.accLamportsOffset) 8 (acc.dataPtr + 0) 4 := by
+    simpa [AccountView.dataPtr] using hAccMagicDisj
+  have hDestMagicDisj' : spansDisjoint (dest + ABI.accLamportsOffset) 8 (acc.dataPtr + 0) 4 := by
+    simpa [AccountView.dataPtr] using hDestMagicDisj
+  have hMagic' : (acc.dataPtr + 0).toNat + 4 ≤ 2 ^ 64 := by
+    simpa using hMagic
+  let fin := s₂.writeU32 (acc.dataPtr + 0) IncentivesModule.DEAD_MAGIC
+  have keepAcc : fin.readU64 (acc + ABI.accLamportsOffset) = s₂.readU64 (acc + ABI.accLamportsOffset) := by
+    unfold fin
+    exact readU64_eq_of_memEqRange hAccLam fun x hx => by
+      exact mem_writeU32_outside s₂ (acc.dataPtr + 0) x IncentivesModule.DEAD_MAGIC hMagic' (by
+        intro hin
+        unfold spansDisjoint at hAccMagicDisj'
+        unfold inSpan at hx hin
+        omega)
+  have keepDest : fin.readU64 (dest + ABI.accLamportsOffset) = s₂.readU64 (dest + ABI.accLamportsOffset) := by
+    unfold fin
+    exact readU64_eq_of_memEqRange hDestLam fun x hx => by
+      exact mem_writeU32_outside s₂ (acc.dataPtr + 0) x IncentivesModule.DEAD_MAGIC hMagic' (by
+        intro hin
+        unfold spansDisjoint at hDestMagicDisj'
+        unfold inSpan at hx hin
+        omega)
+  subst hs₃ hs₂ hs₁
+  refine ⟨by simp, ?_, ?_⟩
+  · rw [keepAcc, SvmState.readU64_writeU64_same]
+  · rw [keepDest, readU64_writeU64_disjoint_span _ _ _ _ hAccLam hDestLam hLamDisj,
+      SvmState.readU64_writeU64_same]
+
+theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
+    (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleCloseReceiptCheckpoint input s = .ok () s') :
+    ∃ n cfg ix progId chk owner dest pre,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      nextCursor cfg s = .ok chk s ∧
+      nextCursor chk s = .ok owner s ∧
+      nextCursor owner s = .ok dest s ∧
+      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      (ReceiptCheckpoint.read s (dataPtr chk)).cfg = readPubkey s (keyPtr cfg) ∧
+      (ReceiptCheckpoint.read s (dataPtr chk)).owner = readPubkey s (keyPtr owner) ∧
+      claimOpenSlotNat (IncentiveConfig.read s (dataPtr cfg)).genesisSlot.toNat
+        (IncentiveConfig.read s (dataPtr cfg)).epochLenSlots.toNat
+        (ReceiptCheckpoint.read s (dataPtr chk)).lastEpoch.toNat ≤ s.slot.toNat ∧
+      ((ReceiptCheckpoint.read s (dataPtr chk)).hasClaimed = 1 ∨
+        (ReceiptCheckpoint.read s (dataPtr chk)).epochScore = 0 ∨
+        (if 2 ≤ ix.len.toNat then s.readU8 (ix.ptr + 1) else 0) = 1) ∧
+      (SpanValid (dataPtr chk) ReceiptCheckpoint.size →
+        (ReceiptCheckpoint.read pre (dataPtr chk)).epochScore = 0 ∧
+        (ReceiptCheckpoint.read pre (dataPtr chk)).hasClaimed = 0) ∧
+      IncentivesModule.drainClosedAccount chk dest pre = .ok () s' := by
+  unfold handleCloseReceiptCheckpoint claimOpenSlot checkRec at h
+  simp only [bind_assoc] at h
+  svm_symexec +split h
+  · have endedRaw : claimOpenSlotNat
+        (s.readU64 (dataPtr v.2.fst + IncentiveConfig.genesisSlotOff)).toNat
+        (s.readU64 (dataPtr v.2.fst + IncentiveConfig.epochLenSlotsOff)).toNat
+        (s.readU64 (dataPtr chk + ReceiptCheckpoint.lastEpochOff)).toNat ≤ s.slot.toNat := by
+      have ended := UInt64.le_iff_toNat_le.mp hreq_9
+      unfold claimOpenSlotNat at ended
+      rw [MathAuto.toNat_add_eq hadd_2, MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_add_eq hadd,
+        MathAuto.toNat_mul_eq hmul, submitGraceSlots_toNat] at ended
+      exact ended
+    have ended : claimOpenSlotNat (IncentiveConfig.read s (dataPtr v.2.fst)).genesisSlot.toNat
+        (IncentiveConfig.read s (dataPtr v.2.fst)).epochLenSlots.toNat
+        (ReceiptCheckpoint.read s (dataPtr chk)).lastEpoch.toNat ≤ s.slot.toNat := by
+      simpa [IncentiveConfig.read, ReceiptCheckpoint.read] using endedRaw
+    have settled : (ReceiptCheckpoint.read s (dataPtr chk)).hasClaimed = 1 ∨
+        (ReceiptCheckpoint.read s (dataPtr chk)).epochScore = 0 ∨
+        (if 2 ≤ v.2.2.fst.len.toNat then s.readU8 (v.2.2.fst.ptr + 1) else 0) = 1 := by
+      have hcNat : 2 ≤ v.2.2.fst.len.toNat := by
+        rw [ge_iff_le, UInt64.le_iff_toNat_le] at hc
+        exact hc
+      rcases hreq_10 with (claimed | empty) | forfeit
+      · exact Or.inl claimed
+      · exact Or.inr <| Or.inl empty
+      · exact Or.inr <| Or.inr (by simpa [hcNat] using forfeit)
+    refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, s₃, hparse, hcursor, hcursor_1,
+      hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
+      (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, ?_, h⟩
+    intro valid
+    have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
+      simpa [ReceiptCheckpoint.set_epochScore] using hs₂
+    have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
+      simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
+    have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
+    have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
+    have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
+      have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
+          (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
+        simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
+      have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
+        simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
+      exact keepScore.trans setScore
+    have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
+      simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
+    exact ⟨zeroScore, zeroClaimed⟩
+  · have endedRaw : claimOpenSlotNat
+        (s.readU64 (dataPtr v.2.fst + IncentiveConfig.genesisSlotOff)).toNat
+        (s.readU64 (dataPtr v.2.fst + IncentiveConfig.epochLenSlotsOff)).toNat
+        (s.readU64 (dataPtr chk + ReceiptCheckpoint.lastEpochOff)).toNat ≤ s.slot.toNat := by
+      have ended := UInt64.le_iff_toNat_le.mp hreq_9
+      unfold claimOpenSlotNat at ended
+      rw [MathAuto.toNat_add_eq hadd_2, MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_add_eq hadd,
+        MathAuto.toNat_mul_eq hmul, submitGraceSlots_toNat] at ended
+      exact ended
+    have ended : claimOpenSlotNat (IncentiveConfig.read s (dataPtr v.2.fst)).genesisSlot.toNat
+        (IncentiveConfig.read s (dataPtr v.2.fst)).epochLenSlots.toNat
+        (ReceiptCheckpoint.read s (dataPtr chk)).lastEpoch.toNat ≤ s.slot.toNat := by
+      simpa [IncentiveConfig.read, ReceiptCheckpoint.read] using endedRaw
+    have settled : (ReceiptCheckpoint.read s (dataPtr chk)).hasClaimed = 1 ∨
+        (ReceiptCheckpoint.read s (dataPtr chk)).epochScore = 0 ∨
+        (if 2 ≤ v.2.2.fst.len.toNat then s.readU8 (v.2.2.fst.ptr + 1) else 0) = 1 := by
+      have hcNat : ¬2 ≤ v.2.2.fst.len.toNat := by
+        rw [ge_iff_le, UInt64.le_iff_toNat_le] at hc
+        exact hc
+      rcases hreq_10 with (claimed | empty) | impossible
+      · exact Or.inl claimed
+      · exact Or.inr <| Or.inl empty
+      · exact False.elim impossible
+    refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, chk, owner, dest, s₃, hparse, hcursor, hcursor_1,
+      hcursor_2, hreq_8, (by simpa [ReceiptCheckpoint.read] using hkey),
+      (by simpa [ReceiptCheckpoint.read] using hkey_1), ended, settled, ?_, h⟩
+    intro valid
+    have hs₂' : ReceiptCheckpoint.set_epochScore (dataPtr chk) 0 s₁ = .ok () s₂ := by
+      simpa [ReceiptCheckpoint.set_epochScore] using hs₂
+    have hs₃' : ReceiptCheckpoint.set_hasClaimed (dataPtr chk) 0 s₂ = .ok () s₃ := by
+      simpa [ReceiptCheckpoint.set_hasClaimed] using hs₃
+    have scoreStep := ReceiptCheckpoint.set_epochScore_read (dataPtr chk) 0 valid hs₂'
+    have claimedStep := ReceiptCheckpoint.set_hasClaimed_read (dataPtr chk) 0 valid hs₃'
+    have zeroScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore = 0 := by
+      have keepScore : (ReceiptCheckpoint.read s₃ (dataPtr chk)).epochScore =
+          (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore := by
+        simpa using congrArg ReceiptCheckpoint.epochScore claimedStep
+      have setScore : (ReceiptCheckpoint.read s₂ (dataPtr chk)).epochScore = 0 := by
+        simpa using congrArg ReceiptCheckpoint.epochScore scoreStep
+      exact keepScore.trans setScore
+    have zeroClaimed : (ReceiptCheckpoint.read s₃ (dataPtr chk)).hasClaimed = 0 := by
+      simpa using congrArg ReceiptCheckpoint.hasClaimed claimedStep
+    exact ⟨zeroScore, zeroClaimed⟩
+
+theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
+    (inputClose inputSub : Ptr) (sClose sClose' sSub sSub' : SvmState)
+    (hLoClose : 41 ≤ sClose.stackSp.toNat) (hHiClose : sClose.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hLoSub : 265 ≤ sSub.stackSp.toNat) (hHiSub : sSub.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (close : handleCloseReceiptCheckpoint inputClose sClose = .ok () sClose')
+    (sub : handleSubmitReceipt inputSub sSub = .ok () sSub') :
+    ∃ nClose cfgClose ixClose progIdClose chkClose ownerClose destClose
+      nSub cfgSub ixSub progIdSub targetSub poolSub chkSub receiptSub,
+      parseIxOnly inputClose sClose = .ok (nClose, cfgClose, ixClose, progIdClose) sClose ∧
+      nextCursor cfgClose sClose = .ok chkClose sClose ∧
+      nextCursor chkClose sClose = .ok ownerClose sClose ∧
+      nextCursor ownerClose sClose = .ok destClose sClose ∧
+      parseIxOnly inputSub sSub = .ok (nSub, cfgSub, ixSub, progIdSub) sSub ∧
+      nextCursor cfgSub sSub = .ok targetSub sSub ∧
+      nextCursor targetSub sSub = .ok poolSub sSub ∧
+      nextCursor poolSub sSub = .ok chkSub sSub ∧
+      nextCursor chkSub sSub = .ok receiptSub sSub ∧
+      (sClose.slot.toNat ≤ sSub.slot.toNat →
+        (IncentiveConfig.read sClose (dataPtr cfgClose)).genesisSlot =
+          (IncentiveConfig.read sSub (dataPtr cfgSub)).genesisSlot →
+        (IncentiveConfig.read sClose (dataPtr cfgClose)).epochLenSlots =
+          (IncentiveConfig.read sSub (dataPtr cfgSub)).epochLenSlots →
+        (ReceiptCheckpoint.read sClose (dataPtr chkClose)).lastEpoch =
+          (EpochPool.read sSub (dataPtr poolSub)).epoch →
+        False) := by
+  obtain ⟨nClose, cfgClose, ixClose, progIdClose, chkClose, ownerClose, destClose, preClose,
+    hpClose, hc1, hc2, hc3, -, -, -, hCloseLate, -, -⟩ :=
+    incentives_closeReceiptCheckpoint_owner_signed_and_drains
+      inputClose sClose sClose' hLoClose hHiClose close
+  obtain ⟨nSub, cfgSub, ixSub, progIdSub, targetSub, poolSub, chkSub, receiptSub, hpSub,
+    hs1, hs2, hs3, hs4, hSubInfo⟩ :=
+    incentives_submitReceipt_readonly_and_anti_double_count inputSub sSub sSub' hLoSub hHiSub sub
+  rcases hSubInfo with ⟨_, _, hSubEarly, _, _, _, _⟩
+  refine ⟨nClose, cfgClose, ixClose, progIdClose, chkClose, ownerClose, destClose,
+    nSub, cfgSub, ixSub, progIdSub, targetSub, poolSub, chkSub, receiptSub,
+    hpClose, hc1, hc2, hc3, hpSub, hs1, hs2, hs3, hs4, ?_⟩
+  intro hLater sameGenesis sameLen sameEpoch
+  have hCloseLate' : claimOpenSlotNat
+      (IncentiveConfig.read sClose (dataPtr cfgClose)).genesisSlot.toNat
+      (IncentiveConfig.read sClose (dataPtr cfgClose)).epochLenSlots.toNat
+      (ReceiptCheckpoint.read sClose (dataPtr chkClose)).lastEpoch.toNat ≤ sSub.slot.toNat :=
+    Nat.le_trans hCloseLate hLater
+  have hSubLate : claimOpenSlotNat
+      (IncentiveConfig.read sSub (dataPtr cfgSub)).genesisSlot.toNat
+      (IncentiveConfig.read sSub (dataPtr cfgSub)).epochLenSlots.toNat
+      (EpochPool.read sSub (dataPtr poolSub)).epoch.toNat ≤ sSub.slot.toNat := by
+    simpa [sameGenesis, sameLen, sameEpoch] using hCloseLate'
+  exact Nat.not_lt_of_ge hSubLate hSubEarly
+
+theorem incentives_future_epoch_starts_after_last_counted {genesis epochLen lastEpoch epoch lastCounted : Nat}
+    (hEpoch : lastEpoch < epoch)
+    (hCounted : lastCounted ≤ genesis + lastEpoch * epochLen + epochLen) :
+    genesis + lastEpoch * epochLen + epochLen ≤ genesis + epoch * epochLen ∧
+    lastCounted ≤ genesis + epoch * epochLen := by
+  have hStart : genesis + lastEpoch * epochLen + epochLen ≤ genesis + epoch * epochLen := by
+    have step : lastEpoch + 1 ≤ epoch := Nat.succ_le_of_lt hEpoch
+    have mulStep : (lastEpoch + 1) * epochLen ≤ epoch * epochLen := Nat.mul_le_mul_right epochLen step
+    have addStep : genesis + (lastEpoch + 1) * epochLen ≤ genesis + epoch * epochLen :=
+      Nat.add_le_add_left mulStep genesis
+    simpa [Nat.add_assoc, Nat.add_left_comm, Nat.add_comm, Nat.succ_mul] using addStep
+  exact ⟨hStart, Nat.le_trans hCounted hStart⟩
+
+theorem incentives_closeAppliedProposal_drains_after_deadline (input : Ptr) (s s' : SvmState)
+    (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleCloseAppliedProposal input s = .ok () s') :
+    ∃ n cfg ix progId prop applied dest entry pre,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      nextCursor cfg s = .ok prop s ∧
+      nextCursor prop s = .ok applied s ∧
+      nextCursor applied s = .ok dest s ∧
+      SymExec.SymFrame (fun _ => False) s entry ∧
+      readPubkey s (ownerPtr prop) =
+        readPubkey s (dataPtr cfg + IncentiveConfig.govProgramOff) ∧
+      s.readU64 (prop + ABI.accDataLenOffset) = GovProposal.size ∧
+      s.readU32 (dataPtr prop + GovProposal.magicOff) = GOV_PROP_MAGIC ∧
+      readPubkey s (dataPtr prop + GovProposal.realmOff) =
+        readPubkey s (dataPtr cfg + IncentiveConfig.govRealmOff) ∧
+      readPubkey s (dataPtr applied + AppliedProposal.cfgOff) = readPubkey s (keyPtr cfg) ∧
+      AtCanonicalPda s applied progId TAG_INC_APPLIED (keyPtr cfg) (keyPtr prop) 32 ∧
+      (AppliedProposal.read entry (dataPtr applied)).proposalId =
+        (GovProposal.read entry (dataPtr prop)).proposalId ∧
+      (GovProposal.read entry (dataPtr prop)).votingEndSlot.toNat +
+          ((IncentiveConfig.read entry (dataPtr cfg)).activationDelayEpochs.toNat + 2) *
+            (IncentiveConfig.read entry (dataPtr cfg)).epochLenSlots.toNat < 2 ^ 64 ∧
+      (GovProposal.read entry (dataPtr prop)).votingEndSlot.toNat +
+          ((IncentiveConfig.read entry (dataPtr cfg)).activationDelayEpochs.toNat + 2) *
+            (IncentiveConfig.read entry (dataPtr cfg)).epochLenSlots.toNat ≤ entry.slot.toNat ∧
+      (SpanValid (dataPtr applied) AppliedProposal.size →
+        (AppliedProposal.read pre (dataPtr applied)).applied = 0) ∧
+      IncentivesModule.drainClosedAccount applied dest pre = .ok () s' := by
+  unfold handleCloseAppliedProposal applyDeadlineSlot checkRec checkPdaKey at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  all_goals try omega
+  have fitDeadline : (GovProposal.read s₁ (dataPtr prop)).votingEndSlot.toNat +
+      ((IncentiveConfig.read s₁ (dataPtr v.2.fst)).activationDelayEpochs.toNat + 2) *
+        (IncentiveConfig.read s₁ (dataPtr v.2.fst)).epochLenSlots.toNat < 2 ^ 64 := by
+    simpa [GovProposal.read, IncentiveConfig.read] using applyDeadlineFitNat hadd hmul hadd_1
+  have closed : (GovProposal.read s₁ (dataPtr prop)).votingEndSlot.toNat +
+      ((IncentiveConfig.read s₁ (dataPtr v.2.fst)).activationDelayEpochs.toNat + 2) *
+        (IncentiveConfig.read s₁ (dataPtr v.2.fst)).epochLenSlots.toNat ≤ s₁.slot.toNat := by
+    have closed := UInt64.le_iff_toNat_le.mp hreq_15
+    have addEq :
+        (s₁.readU64 (v.2.fst.dataPtr + IncentiveConfig.activationDelayEpochsOff) + 2).toNat =
+          (s₁.readU64 (v.2.fst.dataPtr + IncentiveConfig.activationDelayEpochsOff)).toNat + 2 :=
+      MathAuto.toNat_add_eq hadd
+    rw [MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_mul_eq hmul, addEq] at closed
+    simpa [GovProposal.read, IncentiveConfig.read] using closed
+  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, dest, s₁, s₃, hparse, hcursor,
+    hcursor_1, hcursor_2, hF₁, hreq_8, hreq_9, hreq_10, hreq_11, hreq_12,
+    atCanonicalPda (len := 32) hF₁ hHi hderivePda hreq_13,
+    by simpa [AppliedProposal.read, GovProposal.read] using hreq_14,
+    fitDeadline, closed, fun valid => by
+      have hs₃' : AppliedProposal.set_applied (dataPtr applied) 0 s₂ = .ok () s₃ := by
+        simpa [AppliedProposal.set_applied] using hs₃
+      have step := AppliedProposal.set_applied_read (dataPtr applied) 0 valid hs₃'
+      simpa using congrArg AppliedProposal.applied step, h⟩
+
+theorem incentives_closeAppliedProposal_later_slots_cannot_reapply
+    (inputClose inputApp : Ptr) (sClose sClose' sApp sApp' : SvmState)
+    (hLoClose : 145 ≤ sClose.stackSp.toNat) (hHiClose : sClose.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hLoApp : 249 ≤ sApp.stackSp.toNat) (hHiApp : sApp.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (close : handleCloseAppliedProposal inputClose sClose = .ok () sClose')
+    (app : handleApplyGovProposal inputApp sApp = .ok () sApp') :
+    ∃ nClose cfgClose ixClose progIdClose propClose appliedClose destClose entryClose
+      nApp cfgApp ixApp progIdApp propApp appliedApp targetApp,
+      parseIxOnly inputClose sClose = .ok (nClose, cfgClose, ixClose, progIdClose) sClose ∧
+      nextCursor cfgClose sClose = .ok propClose sClose ∧
+      nextCursor propClose sClose = .ok appliedClose sClose ∧
+      nextCursor appliedClose sClose = .ok destClose sClose ∧
+      SymExec.SymFrame (fun _ => False) sClose entryClose ∧
+      parseIxOnly inputApp sApp = .ok (nApp, cfgApp, ixApp, progIdApp) sApp ∧
+      nextCursor cfgApp sApp = .ok propApp sApp ∧
+      nextCursor propApp sApp = .ok appliedApp sApp ∧
+      nextCursor appliedApp sApp = .ok targetApp sApp ∧
+      (sClose.slot.toNat ≤ sApp.slot.toNat →
+        (GovProposal.read entryClose (dataPtr propClose)).votingEndSlot =
+          (GovProposal.read sApp (dataPtr propApp)).votingEndSlot →
+        (IncentiveConfig.read entryClose (dataPtr cfgClose)).activationDelayEpochs =
+          (IncentiveConfig.read sApp (dataPtr cfgApp)).activationDelayEpochs →
+        (IncentiveConfig.read entryClose (dataPtr cfgClose)).epochLenSlots =
+          (IncentiveConfig.read sApp (dataPtr cfgApp)).epochLenSlots →
+        False) := by
+  obtain ⟨nClose, cfgClose, ixClose, progIdClose, propClose, appliedClose, destClose, entryClose,
+    preClose, hpClose, hc1, hc2, hc3, hEntryClose, -, -, -, -, -, -, -, -, hCloseLate, -, -⟩ :=
+    incentives_closeAppliedProposal_drains_after_deadline
+      inputClose sClose sClose' hLoClose hHiClose close
+  obtain ⟨nApp, cfgApp, ixApp, progIdApp, propApp, appliedApp, targetApp, hpApp, ha1, ha2,
+    ha3, hAppEarly⟩ :=
+    incentives_applyGov_before_deadline inputApp sApp sApp' hLoApp hHiApp app
+  refine ⟨nClose, cfgClose, ixClose, progIdClose, propClose, appliedClose, destClose, entryClose,
+    nApp, cfgApp, ixApp, progIdApp, propApp, appliedApp, targetApp,
+    hpClose, hc1, hc2, hc3, hEntryClose, hpApp, ha1, ha2, ha3, ?_⟩
+  intro hLater sameEnd sameDelay sameLen
+  have hCloseLate' : (GovProposal.read entryClose (dataPtr propClose)).votingEndSlot.toNat +
+      ((IncentiveConfig.read entryClose (dataPtr cfgClose)).activationDelayEpochs.toNat + 2) *
+        (IncentiveConfig.read entryClose (dataPtr cfgClose)).epochLenSlots.toNat ≤
+      sApp.slot.toNat := by
+    exact Nat.le_trans (by simpa [hEntryClose.slotEq] using hCloseLate) hLater
+  have hAppLate : (GovProposal.read sApp (dataPtr propApp)).votingEndSlot.toNat +
+      ((IncentiveConfig.read sApp (dataPtr cfgApp)).activationDelayEpochs.toNat + 2) *
+        (IncentiveConfig.read sApp (dataPtr cfgApp)).epochLenSlots.toNat ≤ sApp.slot.toNat := by
+    simpa [sameEnd, sameDelay, sameLen] using hCloseLate'
+  exact Nat.not_lt_of_ge hAppLate hAppEarly
 /-- User story: governance reaches future emissions only. It cannot mint, move funds, change the frozen curve or
     lift any epoch above it, a new value is not in force before `currentEpoch + delay`
     (`gov_at_best_future_tail_emissions_only`), and no epoch that still accepts receipts has its weight or rate

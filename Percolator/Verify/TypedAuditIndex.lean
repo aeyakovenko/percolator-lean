@@ -3,6 +3,7 @@ import Percolator.Verify.TypedTradeAndLiqSpecs
 import Percolator.Verify.TypedChainComposition
 import Percolator.Verify.TypedChainSums
 import Percolator.Verify.TypedCompanionFixes
+import Percolator.Verify.TypedOracleAmmSpecs
 import Percolator.Verify.PureKernels
 import Percolator.Verify.PureTradeCore
 import Percolator.Verify.PureLiquidateAndWindDown
@@ -289,6 +290,8 @@ audit_alias oracle_base_read_pure := TypedCompanionFixes.basePublicationId_pure
 audit_alias oracle_hybrid_base_pure := TypedCompanionFixes.prepareHybridBase_pure
 /-- Hybrid AH fallback respects the base publication horizon. -/
 audit_alias oracle_hybrid_horizon := TypedCompanionFixes.oracleAdapter_hybrid_ah_horizon_bounded
+/-- A reducing oracle-AMM quote accepts only live or ADL-reduce mode, and ADL reduce stays closed while ramping. -/
+audit_alias oracle_amm_reducing_mode_split := TypedOracleAmmSpecs.quoteBody_risk_and_header
 /-- Carrying an oracle value preserves the base publication clock. -/
 audit_alias oracle_carry_clock := TypedCompanionFixes.oracleAdapter_carry_preserves_base_clock
 /-- Committing a base publication preserves adapter configuration. -/
@@ -315,6 +318,23 @@ audit_alias governance_create_proposal := TypedGovernanceSpecs.gov_createProposa
 /-- A lock is voter-signed, pays into the pinned vault and credits the escrow by the exact amount. On a fresh and
     on an existing escrow the recorded owner is the signing voter. -/
 audit_alias governance_lock := TypedGovernanceSpecs.gov_lock_credits_exact_amount
+/-- A fresh uninitialized vote escrow cannot be hijacked: the escrow itself must sign before its first lock. -/
+audit_alias governance_fresh_escrow_signer :=
+  TypedGovernanceSpecs.gov_lock_fresh_escrow_requires_escrow_signer
+/-- Closing a governance record zeroes its lamports, credits the destination and stamps `DEAD_MAGIC`. -/
+audit_alias governance_close_drain := TypedGovernanceSpecs.drainClosedAccount_effect
+/-- `CloseVoteEscrow` needs the owner signature, zero balance and an expired unlock slot before draining. -/
+audit_alias governance_close_vote_escrow := TypedGovernanceSpecs.gov_closeVoteEscrow_owner_signed_and_drains
+/-- `CloseVoteRecord` needs the voter signature and a closed voting window before draining. -/
+audit_alias governance_close_vote_record := TypedGovernanceSpecs.gov_closeVoteRecord_owner_signed_and_drains
+/-- `CloseProposal` drains only an unpassed proposal after its finalize window has ended. -/
+audit_alias governance_close_proposal := TypedGovernanceSpecs.gov_closeProposal_drains_after_finalize_window
+/-- Closing a vote record can never reopen voting because every later slot still lies outside the voting window. -/
+audit_alias governance_close_vote_record_no_revote :=
+  TypedGovernanceSpecs.gov_closeVoteRecord_later_slots_cannot_cast
+/-- Closing an unpassed proposal can never block finalization because every later slot stays outside the window. -/
+audit_alias governance_close_proposal_no_block_finalize :=
+  TypedGovernanceSpecs.gov_closeProposal_later_slots_cannot_finalize
 /-- Flagship: none of `InitGovRealm`, `CreateProposal`, `CastVote`, `FinalizeProposal`, `LockVoteCoins` and
     `UnlockVoteCoins` can reduce or redirect a voter's escrowed coins, and only the owner's own vote extends
     their lock. SPL transfer semantics are assumed. -/
@@ -342,6 +362,8 @@ audit_alias incentives_cumulative := TypedIncentivesSpecs.incentives_cumulative_
     marker and the target, and preserves the frozen schedule. -/
 audit_alias incentives_apply_governance :=
   TypedIncentivesSpecs.incentives_applyGov_cpi_free_timelocked_and_schedule_immutable
+/-- Applying a passed proposal is strictly bounded by `votingEndSlot + (delay + 2) * epochLen`. -/
+audit_alias incentives_apply_deadline := TypedIncentivesSpecs.incentives_applyGov_before_deadline
 /-- Submitting a receipt needs a genuine live receipt of a canonical target, writes only the canonical checkpoint
     and the pool before the claim-open slot, scores only shares not queued for withdrawal, and a same-slot
     resubmission scores zero. -/
@@ -410,5 +432,22 @@ audit_alias story_incentives_no_close_and_fair_split :=
 /-- No fake receipt and no receipt spent twice. -/
 audit_alias story_incentives_no_fake_or_double_spend_receipt :=
   TypedIncentivesSpecs.story_incentives_no_fake_or_double_spend_receipt
+/-- Closing an incentives record zeroes its lamports, credits the destination and stamps `DEAD_MAGIC`. -/
+audit_alias incentives_close_drain := TypedIncentivesSpecs.incentives_drainClosedAccount_effect
+/-- `CloseReceiptCheckpoint` needs the owner signature, a closed claim window and nothing left to score or claim. -/
+audit_alias incentives_close_receipt_checkpoint :=
+  TypedIncentivesSpecs.incentives_closeReceiptCheckpoint_owner_signed_and_drains
+/-- After `CloseReceiptCheckpoint`, the just-closed epoch can never accept another receipt submission. -/
+audit_alias incentives_close_receipt_checkpoint_no_resubmit :=
+  TypedIncentivesSpecs.incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
+/-- Any recreated future checkpoint starts no earlier than the old epoch end and therefore past its watermark. -/
+audit_alias incentives_future_epoch_after_last_counted :=
+  TypedIncentivesSpecs.incentives_future_epoch_starts_after_last_counted
+/-- `CloseAppliedProposal` drains only the canonical applied marker, after the apply deadline. -/
+audit_alias incentives_close_applied_proposal :=
+  TypedIncentivesSpecs.incentives_closeAppliedProposal_drains_after_deadline
+/-- After `CloseAppliedProposal`, every later slot still lies outside the apply window. -/
+audit_alias incentives_close_applied_proposal_no_replay :=
+  TypedIncentivesSpecs.incentives_closeAppliedProposal_later_slots_cannot_reapply
 
 end Percolator.Verify.TypedAuditIndex

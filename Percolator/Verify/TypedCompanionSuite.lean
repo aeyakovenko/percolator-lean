@@ -458,6 +458,7 @@ theorem oracleAmm_nonReducing_clamp_exact : ∃ afterConfidence, AmmFeedAccepted
     simp only [reducing, side, inv, leg, buying] at ht
     simp only [ht, ↓reduceIte, Bool.true_and] at h
     obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
+    obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
     obtain ⟨hqPos, h⟩ := SvmPeel.bind_require_ok h
     svm_norm_guard hqPos
     (iterate 2 skipStep h)

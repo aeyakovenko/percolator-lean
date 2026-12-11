@@ -1043,7 +1043,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
       -- Always-on inventory reduction (even during ramps or pause!): capped at `ammInv` so it never flips!
       -- Reject `mode == 4` (netted flip) while ADL is active (`(isRamping &&& 2) != 0`, where
       -- `rawBasis > effectiveQty` could flip a paused Liquidation Vault or ramping AMM into `mode = 0`!).
-      SolanaM.require (mode == 1 || (mode == 4 && (isRamping &&& 2) == 0)) AErr.paused
+      SolanaM.require (mode == 1 || mode == 4) PErr.invalidParams
+      SolanaM.require (mode == 1 || (isRamping &&& 2) == 0) AErr.paused
       SolanaM.require (fillQty > 0) PErr.invalidParams
       -- C-3: after ADL `rawBasis` overstates effective exposure (`rawSide > oiSide`); the matcher cannot see
       -- `oi*`, so neutralize the raw-inflated inventory rebate while ADL is active.

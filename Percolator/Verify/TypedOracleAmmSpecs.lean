@@ -31,7 +31,8 @@ def AmmRiskCaps (d slot portfolio : Ptr) (feed : AccountView) (mid maxQty mark c
       (!buying && side == SIDE_SHORT && inv > 0)
     let raw := if maxQty < afterConf.readU64 (slot + AmmSlotOff.maxFillQty) then maxQty
       else afterConf.readU64 (slot + AmmSlotOff.maxFillQty)
-    if reducing then (mode == 1 || (mode == 4 && (ramp &&& 2) == 0)) = true ∧ 0 < min raw.toNat inv.toNat ∧
+    if reducing then (mode == 1 || mode == 4) = true ∧
+        (mode == 1 || (ramp &&& 2) == 0) = true ∧ 0 < min raw.toNat inv.toNat ∧
         inv.toNat - min raw.toNat inv.toNat < inv.toNat else ∃ capState post, capState.readU8 (d + AmmOff.paused) = 0
         ∧ post.toNat = inv.toNat + raw.toNat ∧ post ≤ afterConf.readU64 (slot + AmmSlotOff.maxInvQty) ∧
         AmmUtilization post mark feedP equity (capState.readU64 (d + AmmOff.maxUtilBps)) count capState ∧
@@ -128,11 +129,12 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
     rcases (do_ite_ok_iff ..).mp h with ⟨red, h⟩ | ⟨red, h⟩
     · rw [ite_eq_left red]
       obtain ⟨hMode, h⟩ := step_require h
+      obtain ⟨hPaused, h⟩ := step_require h
       obtain ⟨hQty, h⟩ := step_require h
       have hp := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hQty)
       simp only [red, Bool.true_and, decide_eq_true_eq] at hp
       rw [minWord, Nat.min_comm] at hp
-      exact ⟨hMode, hp, Nat.sub_lt (Nat.lt_of_lt_of_le hp (Nat.min_le_right ..)) hp⟩
+      exact ⟨hMode, hPaused, hp, Nat.sub_lt (Nat.lt_of_lt_of_le hp (Nat.min_le_right ..)) hp⟩
     · rw [ite_eq_right red]
       simp only [Bool.eq_false_iff.mpr red, Bool.false_and, Bool.false_eq_true, ↓reduceIte] at h
       obtain ⟨_, _, _, h⟩ := step_bind h
