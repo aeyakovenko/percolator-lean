@@ -7,7 +7,7 @@
   - Owns a cross-margin `percolator` `Portfolio` via cryptographically verified PDA
     `SHA-256("pvlt" || vault.key || [pdaBump] || progId || "ProgramDerivedAddress")`
     (`!(isSigner vaultAuthPda)` + `sysSha256` check in `InitVault` closes EOA signer spoofing!).
-  - **Zero Persistent Operator / Strategist Keys (Compact `296 B` Adminless Layout)**:
+  - **Zero Persistent Operator / Strategist Keys (Compact `304 B` Adminless Layout)**:
     * `SetVaultMatcher` is strictly ONE-SHOT (`vaultPfl.matcherCtx == 0`), authorized by `isSigner vault`,
       and pins `ammCtx.percolatorProg == percProg` + immutable `allowedMarkets` subset + safe AMM bounds.
       Deployers bundle `InitVault + SetVaultMatcher` atomically and discard the `vault` keypair; LPs
@@ -79,12 +79,13 @@ namespace VErr
   def withdrawTimerActive    : UInt64 := 514
   def withdrawAlreadyPending : UInt64 := 515
   def takeoverFeeShort       : UInt64 := 516
+  def insufficientLiquidity  : UInt64 := 517
 end VErr
 
-/-! ### Exact Byte Offsets: `PercolatorVault` (296B, zero strategist/pause fields!), `VaultReceipt` (152B) -/
+/-! ### Exact Byte Offsets: `PercolatorVault` (304B, zero strategist/pause fields!), `VaultReceipt` (152B) -/
 
 namespace PvOff
-  def size               : UInt64 := 296
+  def size               : UInt64 := 304
   def magic              : UInt64 := 0   -- u32 ("PVLT")
   def pdaBump            : UInt64 := 4   -- u8
   def allowedCount       : UInt64 := 5   -- u8 (1..8, IMMUTABLE pinned market allowlist count!)
@@ -103,6 +104,7 @@ namespace PvOff
   def totalDeposited     : UInt64 := 272 -- u64 (monotonic saturating cumulative quote deposited via `DepositVault`)
   def totalTakeoverFees  : UInt64 := 280 -- u64 (monotonic saturating cumulative keeper fees swept by takeovers)
   def totalTakeoverCount : UInt64 := 288 -- u64 (monotonic saturating cumulative liquidation takeover count)
+  def totalPendingShares : UInt64 := 296 -- u64 (exact sum of all receipts' pendingWithdrawShares; Bug #5)
 end PvOff
 
 namespace PvRecOff
@@ -126,7 +128,8 @@ theorem pv_layout_sizes_valid :
     PvOff.allowedMarkets + MAX_LEGS * 8 ≤ PvOff.size ∧ PvOff.size % 8 == 0 ∧
     PvOff.totalTakeoverCount + 8 ≤ PvOff.size ∧ PvRecOff.lastAccrualSlot + 8 ≤ PvRecOff.size ∧
     PvRecOff.minShares + 8 ≤ PvRecOff.size ∧
-    PvRecOff.lastDepositSlot + 8 ≤ PvRecOff.size ∧ PvRecOff.size % 8 == 0 := by
+    PvRecOff.lastDepositSlot + 8 ≤ PvRecOff.size ∧ PvRecOff.size % 8 == 0 ∧
+    PvOff.totalPendingShares + 8 ≤ PvOff.size := by
   decide
 
 /-! ### Pure PercolatorVault Share-Pool Specification & Formal Proofs (0 `sorry`, 0 custom axioms) -/
@@ -647,11 +650,14 @@ def pvComputeMarginWithFloor (effQty markPrice bps floor : UInt64) : SolanaM UIn
   let r ← mulDiv64Ceil (← mulDiv64Ceil effQty markPrice POS_SCALE) bps BPS_DEN
   return if r < floor then floor else r
 
-/-- Verify an active open leg's `entryK == mkt.kSide`, post-oracle freshness, AND live ADL/margin
-    coherence (`cachedMm == expectedMm`) against the trailing readonly `Market` accounts —
-    making same-slot `RefreshLeg → UpdateOracle/ADL → DepositVault / WithdrawVault` NAV sandwiches
-    (even under exact `diff == fundE6` cancellation or same-slot ADL!) impossible! -/
-def verifyLegMarketEntryKLoop (mktCur lp percProgKeyPtr curSlot rem : UInt64) : SolanaM Unit := do
+/-- Live-mark freshness mode for `verifyLegMarketEntryKLoop`:
+    - `0` = lax (`WithdrawVault`): `lastOrac != curSlot || postOracle == 1`
+    - `1` = strict (`DepositVault`): `lastOrac == curSlot` AND `postOracle == 1`
+    - `2` = active-only strict (`RequestWithdrawVault`):
+      strict when `mkt.status == STATUS_ACTIVE`, lax otherwise -/
+def verifyLegMarketEntryKLoop
+    (mktCur lp percProgKeyPtr curSlot rem : UInt64)
+    (liveMarkMode : UInt8 := 0) : SolanaM Unit := do
   if h : rem > 0 then
     requireNonDup mktCur
     if (← pubkeyEq (AccountView.keyPtr mktCur) (lp + LegOff.market)) then
@@ -663,7 +669,18 @@ def verifyLegMarketEntryKLoop (mktCur lp percProgKeyPtr curSlot rem : UInt64) : 
       let kSide ← loadU64 mData (if side == SIDE_LONG then MktOff.kLong else MktOff.kShort)
       SolanaM.require ((← loadU64 lp LegOff.entryK) == kSide) PErr.stalePortfolioLeg
       let lastOrac ← loadU64 mData MktOff.lastOracleSlot
-      SolanaM.require (lastOrac != curSlot || (← loadU8 lp LegOff.postOracle) == 1) PErr.stalePortfolioLeg
+      let mktStatus ← loadU8 mData MktOff.status
+      let needStrict :=
+        liveMarkMode == 1 ||
+        (liveMarkMode == 2 && mktStatus == STATUS_ACTIVE)
+      if needStrict then do
+        SolanaM.require (lastOrac == curSlot) PErr.oracleStale
+        SolanaM.require ((← loadU8 lp LegOff.postOracle) == 1)
+          PErr.stalePortfolioLeg
+      else
+        SolanaM.require
+          (lastOrac != curSlot || (← loadU8 lp LegOff.postOracle) == 1)
+          PErr.stalePortfolioLeg
       let rawB    ← loadU64 lp LegOff.rawBasis
       let oiSide  ← loadU64 mData (if side == SIDE_LONG then MktOff.oiLong else MktOff.oiShort)
       let rawSide ← loadU64 mData (if side == SIDE_LONG then MktOff.rawBasisLong else MktOff.rawBasisShort)
@@ -680,7 +697,7 @@ def verifyLegMarketEntryKLoop (mktCur lp percProgKeyPtr curSlot rem : UInt64) : 
       return ()
     else
       let nxt ← AccountView.nextCursor mktCur
-      verifyLegMarketEntryKLoop nxt lp percProgKeyPtr curSlot (rem - 1)
+      verifyLegMarketEntryKLoop nxt lp percProgKeyPtr curSlot (rem - 1) liveMarkMode
   else
     SolanaM.fail PErr.stalePortfolioLeg
 termination_by rem.toNat
@@ -694,8 +711,11 @@ decreasing_by
 /-- Scan all `MAX_LEGS = 8` slots of `vaultPfl`: require every active open leg to be refreshed
     in `curSlot`, non-bankrupt, exact `entryK == mkt.kSide`, post-oracle, AND live ADL/margin
     coherent (zero stale-NAV / same-slot sandwich!), and sum unclaimed `posPnl`.
-    `mCtx` holds `[mktStart, percProgKeyPtr, nMkts]`. -/
-def scanPvPflPosPnlLoop (fData mCtx : Ptr) (curSlot idx acc : UInt64) : SolanaM UInt64 := do
+    `mCtx` holds `[mktStart, percProgKeyPtr, nMkts]`.
+    `liveMarkMode`: 0 = lax, 1 = strict, 2 = active-market-only strict. -/
+def scanPvPflPosPnlLoop
+    (fData mCtx : Ptr) (curSlot idx acc : UInt64)
+    (liveMarkMode : UInt8 := 0) : SolanaM UInt64 := do
   if h : idx < MAX_LEGS then
     let lp := fData + PflOff.headerSize + idx * PflOff.legStride
     let act ← loadU8 lp LegOff.active
@@ -707,12 +727,12 @@ def scanPvPflPosPnlLoop (fData mCtx : Ptr) (curSlot idx acc : UInt64) : SolanaM 
         let mktStart ← loadU64 mCtx 0
         let percKey  ← loadU64 mCtx 8
         let nMkts    ← loadU64 mCtx 16
-        verifyLegMarketEntryKLoop mktStart lp percKey curSlot nMkts
+        verifyLegMarketEntryKLoop mktStart lp percKey curSlot nMkts liveMarkMode
       let p ← loadU64 lp LegOff.posPnl
       let acc' ← checkedAdd64 acc p
-      scanPvPflPosPnlLoop fData mCtx curSlot (idx + 1) acc'
+      scanPvPflPosPnlLoop fData mCtx curSlot (idx + 1) acc' liveMarkMode
     else
-      scanPvPflPosPnlLoop fData mCtx curSlot (idx + 1) acc
+      scanPvPflPosPnlLoop fData mCtx curSlot (idx + 1) acc liveMarkMode
   else
     return acc
 termination_by (MAX_LEGS.toNat - idx.toNat)
@@ -725,15 +745,19 @@ decreasing_by
       rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
     omega
 
-/-- Validate `vaultPfl` matches `vault` and return `(totalCap = freeCap + totalLockedMm, navDeposit = totalCap + Σ posPnl)`. -/
-def loadFreshPvNav (vData : Ptr) (vaultPfl percProg : AccountView) (mCtx : Ptr) (curSlot : UInt64) :
+/-- Validate `vaultPfl` matches `vault` and return
+    `(totalCap = freeCap + totalLockedMm, navDep = totalCap + Σ posPnl)`.
+    `liveMarkMode`: 0 = lax, 1 = strict, 2 = active-market-only strict. -/
+def loadFreshPvNav
+    (vData : Ptr) (vaultPfl percProg : AccountView) (mCtx : Ptr)
+    (curSlot : UInt64) (liveMarkMode : UInt8 := 0) :
     SolanaM (UInt64 × UInt64) := do
   SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl) (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr vaultPfl) (AccountView.keyPtr percProg)) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size) Err.invalidAccountData
   let fData := AccountView.dataPtr vaultPfl
   SolanaM.require ((← loadU32 fData PflOff.magic) == MAGIC_PORTFOLIO) PErr.invalidMagic
-  let posPnlSum ← scanPvPflPosPnlLoop fData mCtx curSlot 0 0
+  let posPnlSum ← scanPvPflPosPnlLoop fData mCtx curSlot 0 0 liveMarkMode
   let freeCap   ← loadU64 fData PflOff.capital
   let lockedMm  ← loadU64 fData PflOff.totalLockedMm
   let totCap    ← checkedAdd64 freeCap lockedMm
@@ -962,7 +986,7 @@ decreasing_by
 
 /-! ### 5 Minimal Permissionless Percolator Liquidity Vault Instructions -/
 
-/-- Op 0 (`InitVault`): Initialize a 100% ownerless, strategist-free (`296 B`)
+/-- Op 0 (`InitVault`): Initialize a 100% ownerless, strategist-free (`304 B`)
     `PercolatorVault` with IMMUTABLE `(allowedMatcherProg, allowedMarkets)`
     and CPI `percolator::InitPortfolio` owned by off-curve `vaultAuthPda`.
     Requires `isSigner vault` (closes 2-tx mempool front-running hijack on `vault`!) AND
@@ -1165,7 +1189,7 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
   storeU64 mCtx 0  mktStart
   storeU64 mCtx 8  (AccountView.keyPtr percProg)
   storeU64 mCtx 16 nMkts
-  let (totCap, navDep) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot
+  let (totCap, navDep) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot 1
   -- Issue #121 fix (0 ABI change): require symmetric realized NAV (`navDep == totCap`, i.e.,
   -- `Σ posPnl == 0`) on deposits! Prevents newcomers from paying face value for unsettled or
   -- ADL-haircutted `posPnl` that is excluded from withdrawal NAV (`totCap`), while preserving
@@ -1264,6 +1288,13 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
   let preIm ← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm
   SolanaM.require (preIm == 0 || curSlot > (← loadU64 rData PvRecOff.lastDepositSlot)) VErr.lockupActive
 
+  let earlyBurn ← loadU64 ix.ptr 1
+  let earlyPend ← loadU64 rData PvRecOff.pendingWithdrawShares
+  let pendDec := if earlyBurn >= earlyPend then earlyPend else earlyBurn
+  let curPend ← loadU64 vData PvOff.totalPendingShares
+  let newPend ← checkedSub64 curPend pendDec
+  storeU64 vData PvOff.totalPendingShares newPend
+
   let nMkts := n - 11
   let mktStart ← if nMkts > 0 then AccountView.nextCursor percProg else pure 0
   let mCtx ← stackAlloc 24
@@ -1278,8 +1309,8 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
                    totSh - burnSh >= DEAD_PV_SHARES) PErr.insufficientFunds
 
   let livePayout ← if cap == 0 then pure 0 else mulDiv64 burnSh cap totSh
-  -- Pre-set queued-withdrawal cooldown (`withdrawDelaySlots > 0`): requires a matured `RequestWithdrawVault`,
-  -- and caps the payout at the realized equity snapshotted at request time (downside still flows through).
+  -- Pre-set queued-withdrawal cooldown (`withdrawDelaySlots > 0`):
+  -- requires a matured `RequestWithdrawVault`, caps payout at snapshot.
   let delay ← loadU64 vData PvOff.withdrawDelaySlots
   let payout ← pvQueuedPayout rData delay burnSh livePayout curSlot
   accruePvReceipt rData curSlot
@@ -1423,7 +1454,9 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
 /-- Op 5 (`RequestWithdrawVault`): queue `reqShares` for withdrawal after the vault's pre-set
     `withdrawDelaySlots`. Shares are NOT burned (the LP stays at risk), but stop earning reward slots,
     `withdrawRequestSlot` freezes the risk-reward window, and `exitCapPayout` snapshots realized equity.
-    Accounts (5+): `0. vault (R)`, `1. receipt (W)`, `2. owner (S)`, `3. vaultPfl (R)`, `4. percProg (R)`,
+    Bug #3: active-market legs require same-slot oracle (`liveMarkMode = 2`).
+    Bug #5: adds `reqShares` to `vault.totalPendingShares`.
+    Accounts (5+): `0. vault (W)`, `1. receipt (W)`, `2. owner (S)`, `3. vaultPfl (R)`, `4. percProg (R)`,
     followed by trailing readonly `Market` accounts for open legs. Ix data (`>= 9` B): `[5, reqShares:u64]`. -/
 def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
   let (n, vault, ix, progId) ← parseIxOnly input
@@ -1462,8 +1495,11 @@ def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
   storeU64 mCtx 0  mktStart
   storeU64 mCtx 8  (AccountView.keyPtr percProg)
   storeU64 mCtx 16 nMkts
-  let (totCap, _) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot
+  let (totCap, _) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot 2
   let capPayout ← if totCap == 0 then pure 0 else mulDiv64 reqShares totCap totSh
+  SolanaM.require (← AccountView.isWritable vault) Err.invalidAccountData
+  let oldPend ← loadU64 vData PvOff.totalPendingShares
+  storeU64 vData PvOff.totalPendingShares (← checkedAdd64 oldPend reqShares)
   accruePvReceipt rData curSlot
   storeU64 rData PvRecOff.pendingWithdrawShares reqShares
   storeU64 rData PvRecOff.withdrawRequestSlot curSlot
@@ -1471,7 +1507,8 @@ def handleRequestWithdrawVault (input : Ptr) : SolanaM Unit := do
   storeU64 rData PvRecOff.exitCapPayout capPayout
 
 /-- Op 6 (`CancelWithdrawVault`): clear a queued withdrawal and reset the receipt's LATEST `startSlot`.
-    Accounts (3): `0. vault (R)`, `1. receipt (W)`, `2. owner (S)`. Ix data (`>= 1` B): `[6]`. -/
+    Bug #5: subtracts receipt's `pendingWithdrawShares` from `vault.totalPendingShares`.
+    Accounts (3): `0. vault (W)`, `1. receipt (W)`, `2. owner (S)`. Ix data (`>= 1` B): `[6]`. -/
 def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
   let (vault, receipt, owner, _, progId) ← parseStrict3 input PErr.aliasedAccounts
   SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
@@ -1484,12 +1521,147 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
   SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
   let curSlot ← getClockSlot
+  SolanaM.require (← AccountView.isWritable vault) Err.invalidAccountData
+  let vData := AccountView.dataPtr vault
+  let oldPend ← loadU64 rData PvRecOff.pendingWithdrawShares
+  let curPend ← loadU64 vData PvOff.totalPendingShares
+  let newPend ← checkedSub64 curPend oldPend
+  storeU64 vData PvOff.totalPendingShares newPend
   accruePvReceipt rData curSlot
   storeU64 rData PvRecOff.pendingWithdrawShares 0
   storeU64 rData PvRecOff.withdrawRequestSlot 0
   storeU64 rData PvRecOff.withdrawUnlockSlot 0
   storeU64 rData PvRecOff.exitCapPayout 0
   storeU64 rData PvRecOff.startSlot curSlot
+
+@[noinline] def cpiVaultAmmExit (matcherProg ammCtx vaultPfl vaultAuthPda : AccountView)
+    (vaultKeyPtr : Ptr) (bump : UInt8) (op : UInt8) : SolanaM Unit := do
+  let buf ← stackAlloc 336
+  let metas := buf + 40
+  let infos := buf + 88
+  let data  := buf + 256
+  let sbuf  := buf + 264
+  storeU8 data 0 op
+  writeMeta metas        ammCtx       1 0
+  writeMeta (metas + 16) vaultPfl     0 0
+  writeMeta (metas + 32) vaultAuthPda 0 1
+  writeAccountInfo infos         ammCtx
+  writeAccountInfo (infos + 56)  vaultPfl
+  writeAccountInfo (infos + 112) vaultAuthPda
+  writeInstruction buf (AccountView.keyPtr matcherProg) metas 3 data 1
+  let signersArr ← writePvPdaSeeds sbuf vaultKeyPtr bump
+  let rc ← sysInvokeSignedC buf infos 3 signersArr 1
+  SolanaM.require (rc == 0) rc
+
+/-- Op 7 (`RequestVaultAmmExit`): permissionless trigger for the vault-owned LP AMM exit
+    cooldown, gated on a genuine liquidity shortfall (pending withdrawal value exceeds free
+    cash, or post-exit IM exceeds 20% of remaining equity). Validates all five accounts and
+    requires `matcherProg == vault.allowedMatcherProg`, `ammCtx.owner == matcherProg`,
+    `ammCtx` writable, and `vaultPfl` owned by `percProg` with correct magic.
+    Vault PDA signed CPI to `matcherProg` Op 3 (`RequestAmmExit`).
+    Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
+    `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[7]`. -/
+def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit := do
+  let (n, vault, _, progId) ← parseIxOnly input
+  SolanaM.require (n >= 5) Err.invalidInstructionData
+  let vaultPfl     ← AccountView.nextCursor vault
+  let vaultAuthPda ← AccountView.nextCursor vaultPfl
+  let matcherProg  ← AccountView.nextCursor vaultAuthPda
+  let ammCtx       ← AccountView.nextCursor matcherProg
+  requireNonDup vault
+  requireNonDup vaultPfl
+  requireNonDup vaultAuthPda
+  requireNonDup matcherProg
+  requireNonDup ammCtx
+  checkPvVault vault progId
+  let vData := AccountView.dataPtr vault
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr matcherProg)
+    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl)
+    (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr vaultPfl)
+    (vData + PvOff.percProg)) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size)
+    Err.invalidAccountData
+  let pflData := AccountView.dataPtr vaultPfl
+  SolanaM.require ((← loadU32 pflData PflOff.magic) == MAGIC_PORTFOLIO)
+    PErr.invalidMagic
+  SolanaM.require (← pubkeyEq (pflData + PflOff.owner)
+    (AccountView.keyPtr vaultAuthPda)) VErr.pflMismatch
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ammCtx)
+    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
+  SolanaM.require (← AccountView.isWritable ammCtx) Err.invalidAccountData
+  let totSh  ← loadU64 vData PvOff.totalShares
+  let pendSh ← loadU64 vData PvOff.totalPendingShares
+  SolanaM.require (totSh > 0 && pendSh > 0 && pendSh <= totSh)
+    VErr.withdrawNotRequested
+  let freeCap  ← loadU64 pflData PflOff.capital
+  let lockedMm ← loadU64 pflData PflOff.totalLockedMm
+  let totIm    ← loadU64 pflData PflOff.totalIm
+  let totCap   ← checkedAdd64 freeCap lockedMm
+  let pendVal  ← mulDiv64 pendSh totCap totSh
+  let remEq    := if totCap >= pendVal then totCap - pendVal else 0
+  SolanaM.require (pendVal > freeCap ||
+    (totIm > 0 && totIm > remEq / 5)) VErr.insufficientLiquidity
+  let bump ← loadU8 vData PvOff.pdaBump
+  cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
+    (AccountView.keyPtr vault) bump 3
+
+/-- Op 8 (`CancelVaultAmmExit`): permissionless cancel of vault-owned LP AMM exit,
+    symmetric to Op 7: allowed when `totalPendingShares == 0`, or when the pending
+    withdrawal value is covered by free cash with no IM shortfall (exact complement
+    of Op 7's shortfall gate), so 1 dust pending share cannot grief the cancel.
+    Validates accounts identically to Op 7 (matcher isolation, `vaultPfl` ownership).
+    Vault PDA signed CPI to `matcherProg` Op 4 (`CancelAmmExit`).
+    Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
+    `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[8]`. -/
+def handleCancelVaultAmmExit (input : Ptr) : SolanaM Unit := do
+  let (n, vault, _, progId) ← parseIxOnly input
+  SolanaM.require (n >= 5) Err.invalidInstructionData
+  let vaultPfl     ← AccountView.nextCursor vault
+  let vaultAuthPda ← AccountView.nextCursor vaultPfl
+  let matcherProg  ← AccountView.nextCursor vaultAuthPda
+  let ammCtx       ← AccountView.nextCursor matcherProg
+  requireNonDup vault
+  requireNonDup vaultPfl
+  requireNonDup vaultAuthPda
+  requireNonDup matcherProg
+  requireNonDup ammCtx
+  checkPvVault vault progId
+  let vData := AccountView.dataPtr vault
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr matcherProg)
+    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl)
+    (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr vaultPfl)
+    (vData + PvOff.percProg)) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size)
+    Err.invalidAccountData
+  let pflData := AccountView.dataPtr vaultPfl
+  SolanaM.require ((← loadU32 pflData PflOff.magic) == MAGIC_PORTFOLIO)
+    PErr.invalidMagic
+  SolanaM.require (← pubkeyEq (pflData + PflOff.owner)
+    (AccountView.keyPtr vaultAuthPda)) VErr.pflMismatch
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ammCtx)
+    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
+  SolanaM.require (← AccountView.isWritable ammCtx) Err.invalidAccountData
+  let pendSh ← loadU64 vData PvOff.totalPendingShares
+  if pendSh == 0 then
+    pure ()
+  else do
+    let totSh ← loadU64 vData PvOff.totalShares
+    SolanaM.require (totSh > 0 && pendSh <= totSh) VErr.withdrawAlreadyPending
+    let freeCap  ← loadU64 pflData PflOff.capital
+    let lockedMm ← loadU64 pflData PflOff.totalLockedMm
+    let totIm    ← loadU64 pflData PflOff.totalIm
+    let totCap   ← checkedAdd64 freeCap lockedMm
+    let pendVal  ← mulDiv64 pendSh totCap totSh
+    let remEq    := if totCap >= pendVal then totCap - pendVal else 0
+    SolanaM.require (!(pendVal > freeCap || (totIm > 0 && totIm > remEq / 5)))
+      VErr.withdrawAlreadyPending
+  let bump ← loadU8 vData PvOff.pdaBump
+  cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
+    (AccountView.keyPtr vault) bump 4
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
@@ -1502,6 +1674,8 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 4 then handleVaultTakeoverLiquidate input
   else if op == 5 then handleRequestWithdrawVault input
   else if op == 6 then handleCancelWithdrawVault input
+  else if op == 7 then handleRequestVaultAmmExit input
+  else if op == 8 then handleCancelVaultAmmExit input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

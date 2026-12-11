@@ -293,7 +293,7 @@ const REW_SIZE: usize = 400;
 const EPOCH_SIZE: usize = 104;
 const BID_SIZE: usize = 120;
 const PROP_AMM_SIZE: usize = 272;
-const PV_SIZE: usize = 296;
+const PV_SIZE: usize = 304;
 const PV_MAGIC: usize = 0;
 const PV_PDA_BUMP: usize = 4;
 const PV_ALLOWED_COUNT: usize = 5;
@@ -311,6 +311,7 @@ const PV_WITHDRAW_DELAY_SLOTS: usize = 264;
 const PV_TOTAL_DEPOSITED: usize = 272;
 const PV_TOTAL_TAKEOVER_FEES: usize = 280;
 const PV_TOTAL_TAKEOVER_COUNT: usize = 288;
+const PV_TOTAL_PENDING_SHARES: usize = 296;
 const PV_REC_SIZE: usize = 152;
 const PVR_SHARES: usize = 72;
 const PVR_LAST_DEPOSIT_SLOT: usize = 80;
@@ -1242,6 +1243,76 @@ fn ix_pv_takeover_liquidate(
             AccountMeta::new_readonly(feed_acc, false),
         ],
         data,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn ix_request_withdraw_pv(
+    pv_prog: Address, vault: Address, receipt: Address, owner: Address,
+    pv_pfl: Address, perc_prog: Address, req_shares: u64,
+    mkts: &[Address],
+) -> Instruction {
+    let mut data = vec![0u8; 9];
+    data[0] = 5;
+    data[1..9].copy_from_slice(&req_shares.to_le_bytes());
+    let mut accounts = vec![
+        AccountMeta::new(vault, false),
+        AccountMeta::new(receipt, false),
+        AccountMeta::new_readonly(owner, true),
+        AccountMeta::new_readonly(pv_pfl, false),
+        AccountMeta::new_readonly(perc_prog, false),
+    ];
+    for &m in mkts {
+        accounts.push(AccountMeta::new_readonly(m, false));
+    }
+    Instruction { program_id: pv_prog, accounts, data }
+}
+
+fn ix_cancel_withdraw_pv(
+    pv_prog: Address, vault: Address, receipt: Address, owner: Address,
+) -> Instruction {
+    Instruction {
+        program_id: pv_prog,
+        accounts: vec![
+            AccountMeta::new(vault, false),
+            AccountMeta::new(receipt, false),
+            AccountMeta::new_readonly(owner, true),
+        ],
+        data: vec![6],
+    }
+}
+
+fn ix_request_vault_amm_exit(
+    pv_prog: Address, vault: Address, pv_pfl: Address,
+    pv_auth_pda: Address, matcher_prog: Address, amm_ctx: Address,
+) -> Instruction {
+    Instruction {
+        program_id: pv_prog,
+        accounts: vec![
+            AccountMeta::new_readonly(vault, false),
+            AccountMeta::new_readonly(pv_pfl, false),
+            AccountMeta::new_readonly(pv_auth_pda, false),
+            AccountMeta::new_readonly(matcher_prog, false),
+            AccountMeta::new(amm_ctx, false),
+        ],
+        data: vec![7],
+    }
+}
+
+fn ix_cancel_vault_amm_exit(
+    pv_prog: Address, vault: Address, pv_pfl: Address,
+    pv_auth_pda: Address, matcher_prog: Address, amm_ctx: Address,
+) -> Instruction {
+    Instruction {
+        program_id: pv_prog,
+        accounts: vec![
+            AccountMeta::new_readonly(vault, false),
+            AccountMeta::new_readonly(pv_pfl, false),
+            AccountMeta::new_readonly(pv_auth_pda, false),
+            AccountMeta::new_readonly(matcher_prog, false),
+            AccountMeta::new(amm_ctx, false),
+        ],
+        data: vec![8],
     }
 }
 

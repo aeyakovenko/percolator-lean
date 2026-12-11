@@ -9,7 +9,7 @@ theorem pv_getClockSlot_eq (r : UInt64) (s s' : SvmState) (h : PercolatorVault.g
   LeanSVM.getClockSlot s = .ok r s' := by
   simpa only [PercolatorVault.getClockSlot, LeanSVM.getClockSlot, LeanSVM.getClock, bind_ok_iff, require_ok_iff,
     loadU64_ok_iff, rawLoadU64_ok_iff, u64_add_0] using h
-private def withNavCtx (nMkts percProg : Ptr) (k : Ptr → SolanaM α) : SolanaM α := do
+def withNavCtx (nMkts percProg : Ptr) (k : Ptr → SolanaM α) : SolanaM α := do
   let mktStart ← if nMkts > 0 then nextCursor percProg else pure 0
   let ctx ← stackAlloc 24
   storeU64 ctx 0 mktStart
@@ -25,7 +25,7 @@ def pvInitDepositReceipt (vault receipt depositor : AccountView) : SolanaM Unit 
   storeU32 rData PercolatorVault.PvRecOff.magic PercolatorVault.MAGIC_PVREC
   pubkeyCopy (rData + PercolatorVault.PvRecOff.vault) (keyPtr vault)
   pubkeyCopy (rData + PercolatorVault.PvRecOff.owner) (keyPtr depositor)
-private theorem navCtx_bind {n perc : Ptr} {k : Ptr → SolanaM Unit} {s t : SvmState} (h : withNavCtx n perc k s = .ok ()
+theorem navCtx_bind {n perc : Ptr} {k : Ptr → SolanaM Unit} {s t : SvmState} (h : withNavCtx n perc k s = .ok ()
   t) : ∃ ctx u, pvNavCtx n perc s = .ok ctx u ∧ k ctx u = .ok () t := by
   apply step_bind (m := pvNavCtx n perc)
   unfold pvNavCtx withNavCtx at *
@@ -58,7 +58,8 @@ theorem compiled_pv_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmSt
   have ⟨hSlot, _, _, _, _⟩ := DoStep.do_getSlot_ok hSpLo hSpHi (pv_getClockSlot_eq _ _ _ hClk)
   svm_symexec h using [accruePvReceipt]
   exact ⟨vault, receipt, owner, _, progId, hparse, hreq_1, hreq_9, hreq_8, fun hv => ⟨by svm_frame_close,
-    by svm_frame_close, by svm_frame_close, by svm_frame_close, (hsC₇ ▸ SvmState.readU64_writeU64_same ..).trans hSlot⟩⟩
+    by svm_frame_close, by svm_frame_close, by svm_frame_close,
+    (by svm_frame_close : s'.readU64 _ = curSlot).trans hSlot⟩⟩
 def PvRequestConcl (input : Ptr) (s s' : SvmState) : Prop := ∃ (n : UInt64) (vault : AccountView) (ix :
   LeanSVM.ByteSlice) (progId receipt owner vaultPfl percProg mCtx : Ptr) (sC pre navOut : SvmState) (totCap nav :
   UInt64), Input.parseIxOnly input s = .ok (n, vault, ix, progId) s ∧ vault.nextCursor s = .ok receipt s ∧ nextCursor
@@ -66,7 +67,7 @@ def PvRequestConcl (input : Ptr) (s s' : SvmState) : Prop := ∃ (n : UInt64) (v
   (owner + ABI.accIsSignerOffset) ≠ 0 ∧ 0 < (s.readU64 (ix.ptr + 1)).toNat ∧ s.readU64 (ix.ptr + 1) ≤ s.readU64 (dataPtr
   receipt + PvRecOff.shares) ∧ s.readU64 (dataPtr receipt + PvRecOff.pendingWithdrawShares) = 0 ∧
   PercolatorVault.getClockSlot s = .ok s.slot sC ∧ pvNavCtx (n - 5) percProg sC = .ok mCtx pre ∧ loadFreshPvNav
-  vault.dataPtr vaultPfl percProg mCtx s.slot pre = .ok (totCap, nav) navOut ∧ (SpanValid (dataPtr receipt)
+  vault.dataPtr vaultPfl percProg mCtx s.slot 2 pre = .ok (totCap, nav) navOut ∧ (SpanValid (dataPtr receipt)
   PvRecOff.size → SpanValid vault.dataPtr PvOff.size → s'.readU64 (dataPtr receipt + PvRecOff.pendingWithdrawShares) =
   s.readU64 (ix.ptr + 1) ∧ s'.readU64 (dataPtr receipt + PvRecOff.withdrawRequestSlot) = s.slot ∧ (s'.readU64 (dataPtr
   receipt + PvRecOff.withdrawUnlockSlot)).toNat = s.slot.toNat + (s.readU64 (vault.dataPtr +
@@ -95,9 +96,10 @@ theorem compiled_pv_requestWithdraw_locks_timer_and_cap {input : Ptr} {s s' : Sv
   all_goals simp only [zero, Bool.false_eq_true, ↓reduceIte] at h
   all_goals
     obtain ⟨capPayout, sM, hCap, h⟩ := (bind_ok_iff ..).mp h
-    svm_symexec h using [accruePvReceipt]
+    svm_symexec h using [accruePvReceipt, checkedAdd64]
     have eUnl : s'.readU64 (rData + PvRecOff.withdrawUnlockSlot) = s.slot + delay := by svm_frame_close
-    have eCap : s'.readU64 (rData + PvRecOff.exitCapPayout) = capPayout := hsM₆ ▸ SvmState.readU64_writeU64_same ..
+    have eCap : s'.readU64 (rData + PvRecOff.exitCapPayout) = capPayout := by
+      svm_frame_close
     refine ⟨by svm_frame_close, by svm_frame_close, by rw [eUnl, UInt64.toNat_add, Nat.mod_eq_of_lt hadd],
       fun hz => ?_, fun hnz hr => ?_⟩
   · exact eCap ▸ (pure_ok_iff ..).mp hCap |>.1 ▸ rfl
@@ -144,8 +146,10 @@ def PvDepositConcl (input : Ptr) (s : SvmState) : Prop := ∃ (n : UInt64) (vaul
   (dataPtr receipt + PvRecOff.magic) ≠ 0 → sI = s) ∧ (s.readU32 (dataPtr receipt + PvRecOff.magic) = 0 →
   pvInitDepositReceipt vault receipt depositor s = .ok () sI) ∧ OracleAmmMatcher.ammOptIxU64 ix 17 9 sI = .ok minOut sI
   ∧ PercolatorVault.getClockSlot sI = .ok curSlot sC ∧ (24 ≤ sC.stackSp.toNat → ∃ (vaultPfl percProg : AccountView)
-  (mCtx : Ptr) (pre navOut : SvmState) (totCap : UInt64), pvNavCtx (n - 10) percProg sC = .ok mCtx pre ∧ loadFreshPvNav
-  vault.dataPtr vaultPfl percProg mCtx curSlot pre = .ok (totCap, totCap) navOut ∧ (8 ≤ navOut.stackSp.toNat → ∃ (mintSh
+  (mCtx : Ptr) (pre navOut : SvmState) (totCap : UInt64),
+  pvNavCtx (n - 10) percProg sC = .ok mCtx pre ∧
+  loadFreshPvNav vault.dataPtr vaultPfl percProg mCtx curSlot 1 pre =
+  .ok (totCap, totCap) navOut ∧ (8 ≤ navOut.stackSp.toNat → ∃ (mintSh
   newTotSh : UInt64) (sPre sPost : SvmState), (navOut.readU64 (vault.dataPtr + PvOff.totalShares) = 0 → sPre = navOut) ∧
   (navOut.readU64 (vault.dataPtr + PvOff.totalShares) ≠ 0 → Math.mulDiv64 (s.readU64 (ix.ptr + 1)) (navOut.readU64
   (vault.dataPtr + PvOff.totalShares)) totCap navOut = .ok mintSh sPre) ∧ minOut ≤ mintSh ∧ pvApplyDepositReceipt
@@ -233,7 +237,8 @@ def PvWithdrawConcl (input : Ptr) (s : SvmState) : Prop := ∃ (n : UInt64) (vau
   progId) s ∧ vault.nextCursor s = .ok receipt s ∧ nextCursor receipt s = .ok owner s ∧ PercolatorVault.getClockSlot s =
   .ok curSlot sC ∧ (24 ≤ sC.stackSp.toNat → (sC.readU64 (dataPtr receipt + PvRecOff.lastDepositSlot)).toNat +
   (sC.readU64 (vault.dataPtr + PvOff.lockupSlots)).toNat ≤ curSlot.toNat ∧ ∃ (vaultPfl percProg : AccountView) (mCtx :
-  Ptr) (pre navOut : SvmState) (cap nav : UInt64), loadFreshPvNav vault.dataPtr vaultPfl percProg mCtx curSlot pre = .ok
+  Ptr) (pre navOut : SvmState) (cap nav : UInt64),
+  loadFreshPvNav vault.dataPtr vaultPfl percProg mCtx curSlot 0 pre = .ok
   (cap, nav) navOut ∧ (8 ≤ navOut.stackSp.toNat → ∃ (burnSh curSh totSh livePayout delay payout : UInt64) (sA sB sPre
   sPost : SvmState), delay = sA.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) ∧ 0 < burnSh.toNat ∧ burnSh ≤ curSh ∧
   curSh ≤ totSh ∧ DEAD_PV_SHARES ≤ totSh - burnSh ∧ (cap = 0 → livePayout = 0) ∧ (cap ≠ 0 → livePayout.toNat =

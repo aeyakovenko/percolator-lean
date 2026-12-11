@@ -13852,7 +13852,7 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     for kp in [&lp1, &donor] { e.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap(); }
     let pv_vault_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_SIZE);
     let pv_vault = pv_vault_kp.pubkey();
-    assert_eq!(e.svm.get_account(&pv_vault).unwrap().data.len(), 296, "PercolatorVault is 296 B");
+    assert_eq!(e.svm.get_account(&pv_vault).unwrap().data.len(), 304, "PercolatorVault is 304 B");
     let (pv_pda, pv_bump) = Address::find_program_address(&[b"pvlt", pv_vault.as_ref()], &pv_prog);
     let pv_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
     e.portfolios.push(pv_pfl);
@@ -13901,7 +13901,7 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
         let mut data = vec![5u8];
         data.extend_from_slice(&shares.to_le_bytes());
         let mut accounts = vec![
-            AccountMeta::new_readonly(pv_vault, false), AccountMeta::new(rec, false),
+            AccountMeta::new(pv_vault, false), AccountMeta::new(rec, false),
             AccountMeta::new_readonly(lp1.pubkey(), true), AccountMeta::new_readonly(pv_pfl, false),
             AccountMeta::new_readonly(e.prog_id, false),
         ];
@@ -13910,7 +13910,7 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     };
     let cancel_ix = || -> Instruction {
         Instruction { program_id: pv_prog, data: vec![6], accounts: vec![
-            AccountMeta::new_readonly(pv_vault, false), AccountMeta::new(rec, false),
+            AccountMeta::new(pv_vault, false), AccountMeta::new(rec, false),
             AccountMeta::new_readonly(lp1.pubkey(), true),
         ] }
     };
@@ -13975,6 +13975,8 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     assert_eq!(r(&e, PVR_PENDING_WITHDRAW_SHARES), req1);
     assert_eq!(r(&e, PVR_WITHDRAW_REQUEST_SLOT), s3);
     assert_eq!(r(&e, PVR_WITHDRAW_UNLOCK_SLOT), s3 + DELAY);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), req1,
+        "Bug #5: request adds reqShares to totalPendingShares");
     let tot_sh = read_u64(&e.svm, &pv_vault, PV_TOTAL_SHARES);
     let tot_cap = 900 * POS_SCALE; // realized equity == deposits (no positions yet)
     assert_eq!(r(&e, PVR_EXIT_CAP_PAYOUT), (req1 as u128 * tot_cap as u128 / tot_sh as u128) as u64);
@@ -13998,6 +14000,8 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     for off in [PVR_PENDING_WITHDRAW_SHARES, PVR_WITHDRAW_REQUEST_SLOT, PVR_WITHDRAW_UNLOCK_SLOT, PVR_EXIT_CAP_PAYOUT] {
         assert_eq!(r(&e, off), 0);
     }
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0,
+        "Bug #5: cancel subtracts from totalPendingShares");
     assert_eq!(r(&e, PVR_SHARES), sh3);
     assert_eq!(r(&e, PVR_MIN_SHARES), sh1);
 
@@ -14082,6 +14086,157 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     assert!(got2 > 0 && got2 < cap2, "downside loss flows through: payout {} < snapshot {}", got2, cap2);
     assert_eq!(r(&e, PVR_PENDING_WITHDRAW_SHARES), 0);
     println!("       [t69] Vault: minShares/startSlot/cumShareSlots/queue OK; upside capped at {}, downside paid {} < {}", burn1, got2, cap2);
+
+    // (8) Bug #5: totalPendingShares tracks request, partial withdraw, and cancel.
+    let rem_sh = r(&e, PVR_SHARES);
+    assert!(rem_sh > 0 && rem_sh > 1_001);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
+    let req3 = rem_sh / 2;
+    let ix3 = req_ix(&e, req3, &[m]);
+    send_ok(&mut e.svm, ix3, &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), req3,
+        "Bug #5: request adds req3 to totalPendingShares");
+    e.advance_slot(DELAY + 1);
+    crank!(&mut e, 2, 100 * POS_SCALE);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pv_pfl, false),
+        &e.payer, &[&e.payer]);
+    let partial = req3 / 3;
+    let ix_wd = wd(&e, partial, &[m]);
+    send_ok(&mut e.svm, ix_wd, &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), req3 - partial,
+        "Bug #5: partial withdraw subtracts min(burn, pending) from totalPendingShares");
+    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0,
+        "Bug #5: cancel drains remaining totalPendingShares to 0");
+
+    // (9) Bug #3: stale oracle blocks deposit (mode 1) and request (mode 2).
+    // Advance 1 slot then refresh leg WITHOUT cranking oracle first. This sets
+    // lastRefreshSlot = curSlot (passing the leg-stale gate) but postOracle = 0
+    // and mkt.lastOracleSlot != curSlot, so the oracle-stale guard fires.
+    e.advance_slot(1);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pv_pfl, false),
+        &e.payer, &[&e.payer]);
+    let dep_stale = ix_deposit_pv_mkts(
+        pv_prog, pv_vault, rec, lp1.pubkey(), lp1_tok, e.dex,
+        pv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id,
+        POS_SCALE, &[m]);
+    send_err_custom(&mut e.svm, dep_stale, &e.payer, &[&e.payer, &lp1], 106,
+        "Bug #3: deposit with stale oracle on active leg -> PErr.oracleStale");
+    let req_stale = req_ix(&e, POS_SCALE, &[m]);
+    send_err_custom(&mut e.svm, req_stale, &e.payer, &[&e.payer, &lp1], 106,
+        "Bug #3: request with stale oracle on active leg -> PErr.oracleStale");
+    crank!(&mut e, 2, 100 * POS_SCALE);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, taker.pfl, false),
+        &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pv_pfl, false),
+        &e.payer, &[&e.payer]);
+    let ix_dep = ix_deposit_pv_mkts(
+        pv_prog, pv_vault, rec, lp1.pubkey(), lp1_tok, e.dex,
+        pv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id,
+        POS_SCALE, &[m]);
+    send_ok(&mut e.svm, ix_dep, &e.payer, &[&e.payer, &lp1]);
+
+    // (10) Bug #3: lax mode on withdraw (mode 0): stale oracle does NOT block.
+    // First request a withdrawal (mode 2) while oracle is fresh, then advance
+    // slot to make oracle stale and confirm withdraw (mode 0) still succeeds.
+    let wd_sh = r(&e, PVR_SHARES);
+    assert!(wd_sh > 1_001);
+    let ix_req10 = req_ix(&e, 1, &[m]);
+    send_ok(&mut e.svm, ix_req10, &e.payer, &[&e.payer, &lp1]);
+    e.advance_slot(DELAY + 1);
+    crank!(&mut e, 2, 100 * POS_SCALE);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, taker.pfl, false),
+        &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pv_pfl, false),
+        &e.payer, &[&e.payer]);
+    e.advance_slot(1);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pv_pfl, false),
+        &e.payer, &[&e.payer]);
+    let ix_wd2 = wd(&e, 1, &[m]);
+    send_ok(&mut e.svm, ix_wd2, &e.payer, &[&e.payer, &lp1]);
+
+    // (11) Op 7/8: vault AMM exit CPI with liquidity shortfall gate.
+    crank!(&mut e, 2, 100 * POS_SCALE);
+    send_ok(&mut e.svm, ix_refresh_leg(e.prog_id, e.dex, m, pv_pfl, false),
+        &e.payer, &[&e.payer]);
+    send_err_custom(&mut e.svm,
+        ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer], 512,
+        "Op 7 rejected when totalPendingShares == 0");
+    // Bug #5 un-griefability: 1 dust pending share with sufficient free cash -> 517.
+    let dust_req = 1u64;
+    let ix_dust = req_ix(&e, dust_req, &[m]);
+    send_ok(&mut e.svm, ix_dust, &e.payer, &[&e.payer, &lp1]);
+    assert!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES) > 0);
+    send_err_custom(&mut e.svm,
+        ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer], 517,
+        "Bug #5: 1 dust pending share with sufficient free cash -> Op 7 FAILS 517");
+    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
+    // Large pending exceeding free cash -> Op 7 SUCCEEDS.
+    let rem_sh4 = r(&e, PVR_SHARES);
+    let big_req = rem_sh4 - 1_001;
+    let ix4 = req_ix(&e, big_req, &[m]);
+    send_ok(&mut e.svm, ix4, &e.payer, &[&e.payer, &lp1]);
+    assert!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES) > 0);
+    send_ok(&mut e.svm,
+        ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer]);
+    let exit_req_slot = read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT);
+    assert!(exit_req_slot > 0, "Op 7: exitRequestSlot set on the AMM ctx");
+    // Op 8 symmetric gate (exact complement of Op 7): FAILS while the real
+    // liquidity shortfall persists (pending value > free cash / IM shortfall).
+    send_err_custom(&mut e.svm,
+        ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer], 515,
+        "Op 8 FAILS while real liquidity shortfall persists -> 515");
+    // Shrink pending to 1 dust share while the exit is still pending: free cash
+    // comfortably covers it and there is no IM shortfall, so Op 8 SUCCEEDS
+    // (symmetric un-griefability — dust cannot block the cancel).
+    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
+    assert!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT) > 0,
+        "Op 8 dust setup: AMM exit still pending after vault cancel");
+    let ix_dust8 = req_ix(&e, 1, &[m]);
+    send_ok(&mut e.svm, ix_dust8, &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 1);
+    send_ok(&mut e.svm,
+        ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT), 0,
+        "Op 8 SUCCEEDS with 1 dust pending share covered by free cash");
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 1,
+        "Op 8 does not touch totalPendingShares");
+    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
+    // Re-arm a pending exit, drain pending to 0, then Op 8 SUCCEEDS via the
+    // totalPendingShares == 0 fast path.
+    let big_req2 = r(&e, PVR_SHARES) - 1_001;
+    let ix_big8 = req_ix(&e, big_req2, &[m]);
+    send_ok(&mut e.svm, ix_big8, &e.payer, &[&e.payer, &lp1]);
+    send_ok(&mut e.svm,
+        ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer]);
+    assert!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT) > 0);
+    send_ok(&mut e.svm, cancel_ix(), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(read_u64(&e.svm, &pv_vault, PV_TOTAL_PENDING_SHARES), 0);
+    send_ok(&mut e.svm,
+        ix_cancel_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &pv_amm, AMM_EXIT_REQUEST_SLOT), 0,
+        "Op 8 SUCCEEDS when totalPendingShares == 0: exitRequestSlot cleared");
+    send_err_custom(&mut e.svm,
+        ix_request_vault_amm_exit(pv_prog, pv_vault, pv_pfl, pv_pda,
+            Keypair::new().pubkey(), pv_amm),
+        &e.payer, &[&e.payer], 507,
+        "Op 7 rejects wrong matcherProg");
+    send_err_custom(&mut e.svm,
+        ix_request_vault_amm_exit(pv_prog, pv_vault, Keypair::new().pubkey(),
+            pv_pda, amm_prog, pv_amm),
+        &e.payer, &[&e.payer], 504,
+        "Op 7 rejects wrong vaultPfl");
+    println!("       [t69] Bug #3/#5 and Op 7/8 OK");
 
     // =====================================================================
     // PART B: OracleAmmMatcher (stand-alone LP portfolio owned by `lp`)

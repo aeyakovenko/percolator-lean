@@ -611,9 +611,9 @@ theorem percolatorVault_init_pins_authorities {input : Ptr} {s t : SvmState}
     m, z₁₀, h₁₀, m', z₁₁, h₁₁', ⟨⟩, written, h₁₁, ⟨⟩, beforeCpi, hMarkets, h⟩ := h
   refine ⟨vault, payer, dex, pfl, auth, fee, perc, matcher, ix, prog, delay, zeroed, written, beforeCpi,
     hp, hDelay, hZero, fun span x hl hh => ?_, ?_, hMarkets, h⟩
-  · have hsize : PvOff.size.toNat = 296 := rfl
+  · have hsize : PvOff.size.toNat = 304 := rfl
     have hsh : PvOff.totalShares.toNat = 152 := rfl
-    have hn : (PvOff.size >>> 3).toNat = 37 := rfl
+    have hn : (PvOff.size >>> 3).toNat = 38 := rfl
     have hzero : (0 : UInt64).toNat = 0 := rfl
     exact (zeroWords_exact _ _ _ _ _ (by omega) hZero).2.1 x (by omega) (by omega)
   · simp only [bind_ok_iff]
@@ -636,9 +636,10 @@ private theorem freshReceiptJoin {α : Type} {magic : UInt32} {receipt : Account
     exact ⟨fun _ => bne_iff_ne.mp hSig, x, st, hNext⟩
   · exact ⟨fun hz => (hn (beq_iff_eq.mpr hz)).elim, other h⟩
 
-private theorem symmetricNav {d mCtx : Ptr} {pfl perc : AccountView} {slot cap : UInt64} {s t : SvmState}
-    (h : loadFreshPvNav d pfl perc mCtx slot s = .ok (cap, cap) t) :
-    ∃ st, scanPvPflPosPnlLoop pfl.dataPtr mCtx slot 0 0 s = .ok 0 st := by
+private theorem symmetricNav {d mCtx : Ptr} {pfl perc : AccountView} {slot cap : UInt64}
+    {mode : UInt8} {s t : SvmState}
+    (h : loadFreshPvNav d pfl perc mCtx slot mode s = .ok (cap, cap) t) :
+    ∃ st, scanPvPflPosPnlLoop pfl.dataPtr mCtx slot 0 0 mode s = .ok 0 st := by
   unfold loadFreshPvNav at h
   svm_peel_ext_all h
   step h with pnl st hPnl
@@ -653,8 +654,8 @@ def DepositChecks (input : Ptr) (s : SvmState) : Prop :=
       parseIxOnly input s = .ok (n, vault, ix, prog) s ∧ AccountView.nextCursor vault s = .ok receipt s ∧
       (s.readU32 (receipt.dataPtr + PvRecOff.magic) = 0 → s.readU8 (receipt + ABI.accIsSignerOffset) ≠ 0) ∧
       ∃ (pfl percProg : AccountView) (mCtx : Ptr) (slot cap : UInt64) (navIn navOut : SvmState),
-        loadFreshPvNav vault.dataPtr pfl percProg mCtx slot navIn = .ok (cap, cap) navOut ∧
-        ∃ scanOut, scanPvPflPosPnlLoop pfl.dataPtr mCtx slot 0 0 navIn = .ok 0 scanOut
+        loadFreshPvNav vault.dataPtr pfl percProg mCtx slot 1 navIn = .ok (cap, cap) navOut ∧
+        ∃ scanOut, scanPvPflPosPnlLoop pfl.dataPtr mCtx slot 0 0 1 navIn = .ok 0 scanOut
 
 private theorem depositChecks {input : Ptr} {s t : SvmState}
     (h : handleDepositVault input s = .ok () t) : DepositChecks input s := by
@@ -724,7 +725,7 @@ def WithdrawChecks (input : Ptr) (s t : SvmState) : Prop :=
           (navIn navOut queueIn queueOut afterPre afterBurn mid : SvmState),
         vault.nextCursor s = .ok receipt s ∧ receipt.nextCursor s = .ok owner s ∧ owner.nextCursor s = .ok destTok s ∧
         destTok.nextCursor s = .ok dex s ∧ dex.nextCursor s = .ok pfl s ∧
-        loadFreshPvNav vault.dataPtr pfl percProg mCtx slot navIn = .ok (cap, nav) navOut ∧
+        loadFreshPvNav vault.dataPtr pfl percProg mCtx slot 0 navIn = .ok (cap, nav) navOut ∧
         let burn := navOut.readU64 (ix.ptr + 1)
         let shares := navOut.readU64 (vault.dataPtr + PvOff.totalShares)
         0 < burn ∧ burn ≤ shares ∧ DEAD_PV_SHARES ≤ shares - burn ∧
@@ -753,7 +754,7 @@ private theorem withdrawChecks {input : Ptr} {s t : SvmState}
   obtain ⟨pfl, hPfl, h⟩ := bind_pureM_ok h
   (iterate 42 skipStep h)
   step h with slot _ _
-  (iterate 7 skipStep h)
+  (iterate 12 skipStep h)
   obtain ⟨_, _, h⟩ := rI rS rS h
   step h with mCtx _ _
   (iterate 3 skipStep h)

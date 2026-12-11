@@ -38,6 +38,7 @@ import Percolator.Verify.TypedCompanionStrengthened
 import Percolator.Verify.TypedMultiMarketOutageExit
 import Percolator.Verify.TypedCoreExactRules
 import Percolator.Verify.TypedVaultAmmRewards
+import Percolator.Verify.TypedVaultAuditSpecs
 import Percolator.Verify.TypedGovernanceSpecs
 import Percolator.Verify.TypedIncentivesSpecs
 import Percolator.Verify.TypedIncentivesGenesisSpecs
@@ -130,6 +131,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedMultiMarketOutageExit.",
     "Percolator.Verify.TypedCoreExactRules.",
     "Percolator.Verify.TypedVaultAmmRewards.",
+    "Percolator.Verify.TypedVaultAuditSpecs.",
     "Percolator.Verify.TypedGovernanceSpecs.",
     "Percolator.Verify.TypedIncentivesSpecs.",
     "Percolator.Verify.TypedIncentivesGenesisSpecs.",
