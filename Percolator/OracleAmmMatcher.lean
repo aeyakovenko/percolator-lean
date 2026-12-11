@@ -29,7 +29,11 @@
   5. **Quadratic GLFT Inventory Tail Curve (`(postInv / maxInv)^2`) + Portfolio-Wide Leverage Cap**:
      Stays razor-tight near flat (`inv = 0`) and curves quadratically upward near `maxInv`, while
      enforcing `postNot <= (lpEquity * maxUtilBps / 10_000) / nAllowed` (`≤ 2×` total combined
-     leverage across BTC + ETH, `5×` combined MM buffer, `≥ 80%` free withdrawable equity!).
+     leverage across BTC + ETH) AND, on every risk-increasing fill, the Issue #59 ENTRY cap
+     `lpPfl.totalIm + max(ceil(fillNotional * mkt.imBps / 10_000), mkt.minMm) <= lpEquity / 10` (`imBps` and
+     the `minMm` floor pinned from the market at Init, matching Core's per-leg `max(linearIm, minMm)`).
+     `PercolatorVault.WithdrawVault` exits at `totalIm <= equity / 5`, so a vault filled to the entry cap still
+     passes a withdrawal of up to 50% of equity. Reducing fills are never capped.
   6. **Always-On Inventory Reduction & Optional Autonomous Owner Burn (`Op 3`)**:
      Reducing fills stay 100% ALWAYS-ON (even during ramps/pause, unaffected by toxic-flow/vol
      surcharges) with rebalancing skew and stale-mark divergence guard (`AErr.oracleDiverged = 604`).
@@ -59,6 +63,7 @@ namespace AErr
   def stalePortfolio  : UInt64 := 606
   def exitAlreadyPending : UInt64 := 607
   def exitNotPending     : UInt64 := 608
+  def imCapExceeded      : UInt64 := 609
 end AErr
 
 /-- `volEwmaBps` is stored at `x100_000` sub-bps scale in its `u32` (max `10_000 * 100_000 < 2^32`). -/
@@ -73,7 +78,7 @@ def MAX_AMM_COOLDOWN : UInt64 := 1_512_000 -- ~7d at 400ms/slot (pre-set exit / 
 
 /-! Exact 1,792-byte zero-copy multi-market EV+ `OracleAmmCtx` layout (8-byte aligned, zero AMM owner!). -/
 namespace AmmOff
-  def size              : UInt64 := 1792 -- 384 + 8 * 176
+  def size              : UInt64 := 1856 -- 384 + 8 * 184
   def magic             : UInt64 := 0    -- u32 ("MRET")
   def status            : UInt64 := 4    -- u32 (0 = ok)
   def seq               : UInt64 := 8    -- u64
@@ -107,8 +112,8 @@ namespace AmmOff
   def cumActiveSlots    : UInt64 := 360  -- u64 (saturating active quoting slots accrued across authenticated fills)
   def lastRewardSlot    : UInt64 := 368  -- u64 (slot of last reward counter update)
   def minEquity         : UInt64 := 376  -- u64 (SMALLEST `lpPfl` equity observed; never grows)
-  def slotsBase         : UInt64 := 384  -- 8 × 176B per-market `AmmSlotOff` table
-  def slotStride        : UInt64 := 176
+  def slotsBase         : UInt64 := 384  -- 8 × 184B per-market `AmmSlotOff` table
+  def slotStride        : UInt64 := 184
 end AmmOff
 
 namespace AmmSlotOff
@@ -117,7 +122,7 @@ namespace AmmSlotOff
   def corrGroup      : UInt64 := 2   -- u8  (0 = independent; 1..255 = correlated beta group; IMMUTABLE)
   -- byte 3: pad
   def tradeFeeBps    : UInt64 := 4   -- u16 (IMMUTABLE, read automatically from on-chain `Market.tradeFeeBps` at Init!)
-  -- bytes 6..7: pad
+  def imBps          : UInt64 := 6   -- u16 (IMMUTABLE, read from birth-frozen on-chain `Market.imBps` at Init, #59)
   def maxInvQty      : UInt64 := 8   -- u64 (per-market hard cap on |netInv|)
   def maxFillQty     : UInt64 := 16  -- u64 (per-market max fill per tx)
   def maxFeedAge     : UInt64 := 24  -- u64 (slots for Custom/CL/SB; seconds for PythV2; IMMUTABLE)
@@ -132,6 +137,7 @@ namespace AmmSlotOff
   def flowEwmaBiased : UInt64 := 156 -- u32 (signed Glosten-Milgrom flow EWMA biased by FLOW_ZERO = 1_000_000)
   def lastAmmInv     : UInt64 := 160 -- u64 (last observed real `lpPfl` rawBasis on this market — anti-spoof VPIN!)
   def lastAmmSide    : UInt64 := 168 -- u8  (last observed real `lpPfl` side on this market; bytes 169..175 pad)
+  def minMm          : UInt64 := 176 -- u64 (IMMUTABLE, read from birth-frozen on-chain `Market.minMm` at Init, #59)
 end AmmSlotOff
 
 theorem oracleAmm_layout_sizes_valid :
@@ -144,7 +150,8 @@ theorem oracleAmm_layout_sizes_valid :
     AmmOff.percolatorProg + 32 == AmmOff.cooldownSlots ∧
     AmmOff.minEquity + 8 == AmmOff.slotsBase ∧
     AmmOff.slotsBase + MAX_LEGS * AmmOff.slotStride == AmmOff.size ∧
-    AmmSlotOff.lastAmmSide + 8 == AmmOff.slotStride ∧
+    AmmSlotOff.lastAmmSide + 8 == AmmSlotOff.minMm ∧
+    AmmSlotOff.minMm + 8 == AmmOff.slotStride ∧
     AmmOff.slotStride % 8 == 0 ∧
     AmmOff.size % 8 == 0 := by
   decide
@@ -258,8 +265,9 @@ theorem ammSkew_incentivizes_rebalancing
 /-- **THEOREM 5 (`ammInvAndUtilCap_prevents_overleverage`)**:
     If `postInv ≤ maxInvQty` and `postNotional ≤ equity * maxUtilBps / 10_000` with
     `maxUtilBps ≤ 20_000` (`≤ 2×` leverage) and `mmBps ≤ 1_000` (`≤ 10%` MM), then
-    the AMM vault's equity covers at least `5×` its maintenance margin (`equity ≥ 5 * mmReq`),
-    making routine flash-crash liquidations mathematically impossible! -/
+    the AMM vault's equity covers at least `5×` its maintenance margin (`equity ≥ 5 * mmReq`) at the
+    moment of the fill. This is a notional bound only. Withdrawal headroom comes from the on-chain
+    `10%` IM entry cap (`requireAmmImEntryCap`, Issue #59), not from this theorem. -/
 theorem ammInvAndUtilCap_prevents_overleverage
     (postNotional equity maxUtilBps mmBps : Nat)
     (hUtil : postNotional ≤ (equity * maxUtilBps) / 10_000)
@@ -283,13 +291,17 @@ theorem ammInvAndUtilCap_prevents_overleverage
     exact Nat.div_mul_le_self equity 5
   omega
 
-/-- **THEOREM 5B (`amm_multi_market_total_util_bounded` — Multi-Market BTC + ETH Portfolio Leverage & Liquidity Guarantee)**:
+/-- **THEOREM 5B (`amm_multi_market_total_util_bounded` — Multi-Market Portfolio Leverage Bound)**:
     When a shared cross-margin `PercolatorVault` quotes across `k ≥ 1` markets (e.g. BTC + ETH, `k = 2`)
     and each market enforces `notional_i ≤ ((equity * maxUtilBps) / 10_000) / k`:
     1. The **SUM of all `k` markets' notionals** NEVER exceeds `(equity * maxUtilBps) / 10_000`,
     2. At `mmBps ≤ 1_000` (`≤ 10%` MM), vault equity covers at least **`5×` combined MM across ALL `k` markets**, AND
-    3. At `imBps ≤ 1_000` (`≤ 10%` IM), combined IM across ALL `k` markets is **`≤ 20%` of equity**, leaving
-       at least **`80%` of vault equity free and immediately withdrawable** even at MAX BTC + ETH utilization! -/
+    3. IF `imBps ≤ 1_000` (`≤ 10%` IM, a hypothesis that Core does NOT enforce), combined IM across ALL `k`
+       markets is **`≤ 20%` of equity**. That is exactly `WithdrawVault`'s exit gate, so this bound alone
+       leaves NO withdrawal headroom (Issue #59). Headroom comes from the on-chain entry cap
+       `totalIm + max(linearIm, minMm) ≤ equity / 10` (`requireAmmImEntryCap`, on the market's pinned `imBps` and
+       `minMm`) together with
+       `PercolatorVault.pv_hysteresis_half_equity_withdrawal_headroom`. -/
 theorem amm_multi_market_total_util_bounded
     (notionals : List Nat) (equity maxUtilBps mmBps imBps : Nat)
     (_hLenPos : 0 < notionals.length)
@@ -698,7 +710,11 @@ def initAmmMarketsLoop (d ixPtr percProgKey : Ptr) (curAcc : AccountView) (idx n
     else
       SolanaM.require (← pubkeyEq (mData + MktOff.dex) (d + AmmOff.dex)) PErr.dexMismatch
     let mktTradeFee ← loadU64 mData MktOff.tradeFeeBps
-    SolanaM.require (mktTradeFee <= 1_000) PErr.invalidParams
+    -- Issue #59: pin the market's birth-frozen `imBps` and `minMm` floor so risk-increasing fills are capped
+    -- in the IM terms Core settles (`syncLegMargins`: `max(linearIm, minMm)` per active leg).
+    let mktImBps ← loadU64 mData MktOff.imBps
+    let mktMinMm ← loadU64 mData MktOff.minMm
+    SolanaM.require (mktTradeFee <= 1_000 && mktImBps <= BPS_DEN) PErr.invalidParams
 
     -- Cryptographically pin `(feed_i, feedType, feedOwner, feedId)` to `mkt_i.oracleAuth` via `adp_i` PDA!
     verifyOracleAdapterPda adpAcc mData
@@ -720,6 +736,8 @@ def initAmmMarketsLoop (d ixPtr percProgKey : Ptr) (curAcc : AccountView) (idx n
     storeU8  sPtr AmmSlotOff.flags       (flags &&& 1)
     storeU8  sPtr AmmSlotOff.corrGroup   corrGroup
     storeU16 sPtr AmmSlotOff.tradeFeeBps mktTradeFee.toUInt16
+    storeU16 sPtr AmmSlotOff.imBps       mktImBps.toUInt16
+    storeU64 sPtr AmmSlotOff.minMm       mktMinMm
     storeU64 sPtr AmmSlotOff.maxInvQty   maxInvQty
     storeU64 sPtr AmmSlotOff.maxFillQty  maxFillQty
     storeU64 sPtr AmmSlotOff.maxFeedAge  maxFeedAge
@@ -883,6 +901,17 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
     let exitUnl ← loadU64 d AmmOff.exitUnlockSlot
     SolanaM.require (curSlot < exitUnl) AErr.paused
 
+/-- Issue #59 ENTRY cap for risk-increasing fills. `lpIm`, `imBps` and `minMm` are the LP Portfolio's `totalIm`
+    and the slot's pinned `Market.imBps` / `Market.minMm`, all read at quote entry. The IM this fill adds is
+    charged as Core settles it (`syncLegMargins`): `max(linearIm, minMm)`, where `linearIm` is the fill notional at
+    `refNotP = max(markP, feedP)` times `imBps`, both rounded up. `lpIm + addIm` must stay `<= lpEquity / 10`.
+    `PercolatorVault.WithdrawVault` exits at `totalIm <= equity / 5`. Never called for inventory-reducing fills. -/
+@[noinline] def requireAmmImEntryCap (lpIm imBps minMm fillQty refNotP lpEquity : UInt64) : SolanaM Unit := do
+  let fillNot ← mulDiv64Ceil fillQty refNotP POS_SCALE
+  let linIm ← mulDiv64Ceil fillNot imBps BPS_DEN
+  let postIm ← checkedAdd64 lpIm (if linIm < minMm then minMm else linIm)
+  SolanaM.require (postIm <= lpEquity / 10) AErr.imCapExceeded
+
 /-- Legacy `ewmaDecaySlots == 0` AMMs: persist ONLY `lastAmmInv`/`lastAmmSide` on an authenticated fill
     (`authMag > 0`), so reward counters accrue once per real inventory change (the `decay > 0` branch of the
     quote body persists them together with the vol/flow state). -/
@@ -907,6 +936,10 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
     if ammSlot < MAX_LEGS then
       loadU64 (fData + PflOff.headerSize + ammSlot * PflOff.legStride) LegOff.rawBasis
     else pure 0
+  -- Issue #59: the entry-cap inputs are read here, at quote entry, before any other step.
+  let lpIm ← loadU64 fData PflOff.totalIm
+  let slotImBps := (← loadU16 sPtr AmmSlotOff.imBps).toUInt64
+  let slotMinMm ← loadU64 sPtr AmmSlotOff.minMm
   let lpEquity ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
 
   -- Parse & validate the EXACT pinned live Pyth V2 / Chainlink / Switchboard / Custom oracle feed for `mSlot`!
@@ -1053,7 +1086,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
           pure (if rawExec > markHi then markHi else rawExec)
     else do
       -- Inventory-increasing fill: strictly gated on !paused, per-market maxInvQty,
-      -- AND portfolio-wide split utilization `postNot <= (lpEquity * maxUtilBps / 10_000) / nAllowed`!
+      -- portfolio-wide split utilization `postNot <= (lpEquity * maxUtilBps / 10_000) / nAllowed`,
+      -- AND the Issue #59 portfolio-wide IM entry cap `totalIm + max(linearIm, minMm) <= lpEquity / 10`!
       -- Pre-set exit cooldown: once `curSlot >= exitUnlockSlot`, inventory-increasing quotes fail closed
       -- (reducing quotes stay ALWAYS-ON).
       requireAmmExitOpen d curSlot
@@ -1067,6 +1101,8 @@ def handleInitOracleAmm (input : Ptr) : SolanaM Unit := do
         let maxNotTotal ← mulDiv64 lpEquity maxUtil BPS_DEN
         let maxNotSlot  := maxNotTotal / nAllowed
         SolanaM.require (postNot <= maxNotSlot) AErr.utilCapExceeded
+      -- Issue #59: `10%` IM entry cap (strictly inside `WithdrawVault`'s `20%` exit gate).
+      requireAmmImEntryCap lpIm slotImBps slotMinMm fillQty (if markP > feedP then markP else feedP) lpEquity
 
       -- Base + linear Avellaneda-Stoikov skew + linear impact + quadratic GLFT tail impact!
       let effInvI := if ammInv < maxInv then ammInv else maxInv

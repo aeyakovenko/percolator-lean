@@ -9,6 +9,11 @@ def AmmUtilization (post mark feed equity util count : UInt64) (capState : SvmSt
     postNot maxNot midState endState, mulDiv64Ceil post (if mark > feed then mark else feed) POS_SCALE capState = .ok
     postNot midState ∧ mulDiv64 equity util BPS_DEN midState = .ok maxNot endState ∧ postNot ≤ maxNot / count else
     util = 0
+/-- Issue #59 entry cap over VALUES: `totalIm` plus the fill's settled IM `max(linearIm, minMm)` (linear part at
+    `imBps`, rounded up twice) is `≤ equity / 10`. `AmmRiskCaps` instantiates the values at the entry state. -/
+def AmmImEntryCap (totalIm imBps minMm fill ref equity : UInt64) : Prop := ∃ fillNot linIm capState midState endState,
+    mulDiv64Ceil fill ref POS_SCALE capState = .ok fillNot midState ∧ mulDiv64Ceil fillNot imBps BPS_DEN midState =
+    .ok linIm endState ∧ totalIm.toNat + max linIm.toNat minMm.toNat ≤ (equity / 10).toNat
 def AmmRiskCaps (d slot portfolio : Ptr) (feed : AccountView) (mid maxQty mark count : UInt64) (mode takerLong ramp :
     UInt8) (s : SvmState) : Prop := ∃ invSlot equity beforeClock now ts beforeFeed afterFeed feedP feedC maxC
     afterConf, findPflLegSlotLoop portfolio mid 0 s = .ok invSlot s ∧ checkedAdd64 (s.readU64 (portfolio +
@@ -29,7 +34,9 @@ def AmmRiskCaps (d slot portfolio : Ptr) (feed : AccountView) (mid maxQty mark c
     if reducing then (mode == 1 || (mode == 4 && (ramp &&& 2) == 0)) = true ∧ 0 < min raw.toNat inv.toNat ∧
         inv.toNat - min raw.toNat inv.toNat < inv.toNat else ∃ capState post, capState.readU8 (d + AmmOff.paused) = 0
         ∧ post.toNat = inv.toNat + raw.toNat ∧ post ≤ afterConf.readU64 (slot + AmmSlotOff.maxInvQty) ∧
-        AmmUtilization post mark feedP equity (capState.readU64 (d + AmmOff.maxUtilBps)) count capState
+        AmmUtilization post mark feedP equity (capState.readU64 (d + AmmOff.maxUtilBps)) count capState ∧
+        AmmImEntryCap (s.readU64 (portfolio + PflOff.totalIm)) (s.readU16 (slot + AmmSlotOff.imBps)).toUInt64
+          (s.readU64 (slot + AmmSlotOff.minMm)) raw (if mark > feedP then mark else feedP) equity
 end Percolator.Verify.TypedCompanionStrengthened
 namespace Percolator.Verify.TypedOracleAmmSpecs
 open TypedCompanionStrengthened
@@ -75,6 +82,17 @@ private theorem readIf {α β : Type} {c : Prop} [Decidable c] {a : SolanaM α} 
   all_goals
     rename_i hc
     simpa [hc, Bind.bind, SolanaM.bind, read, pure, SolanaM.pure] using h
+theorem ammImEntryCap {im bps floor fill ref equity : UInt64} {s t : SvmState} (h : requireAmmImEntryCap im bps floor
+    fill ref equity s = .ok () t) : AmmImEntryCap im bps floor fill ref equity := by
+  unfold requireAmmImEntryCap at h
+  obtain ⟨fillNot, midState, hNot, h⟩ := step_bind h
+  obtain ⟨linIm, endState, hLin, h⟩ := step_bind h
+  svm_symexec h
+  have hMax : (if linIm < floor then floor else linIm).toNat = max linIm.toNat floor.toNat := by
+    split
+    all_goals svm_u64_arith
+  exact ⟨fillNot, linIm, s, midState, endState, hNot, hLin, hMax ▸ MathAuto.toNat_add_eq hadd ▸
+    UInt64.le_iff_toNat_le.mp hreq⟩
 theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {reqSeq mid maxQty markP maxMove mSlot
     nAllowed : UInt64} {mode takerIsLong isRamping : UInt8} {s s' : SvmState} (h : oracleAmmQuoteBody d sPtr fData
     feedAcc reqSeq mid maxQty markP maxMove mSlot nAllowed mode takerIsLong isRamping s = .ok () s') : AmmRiskCaps d
@@ -83,7 +101,7 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
   obtain ⟨invSlot, hSlot, h⟩ := (do_bind_pure_ok_iff SvmPeel.PureOp.pureM ..).mp h
   have h := readIf (a := loadU8 _ _) rfl h
   have h := readIf (a := loadU64 _ _) rfl h
-  svm_symexec h 2
+  svm_symexec h 5
   obtain ⟨equity, beforeClock, hEq, h⟩ := step_bind h
   obtain ⟨⟨now, ts⟩, beforeFeed, hClock, h⟩ := step_bind h
   svm_symexec h 4
@@ -127,10 +145,13 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView} {
         obtain ⟨postNot, midState, hNot, h⟩ := step_bind h
         obtain ⟨maxNot, endState, hTotal, h⟩ := step_bind h
         obtain ⟨hUtil, h⟩ := step_require h
-        exact ⟨postNot, maxNot, midState, endState, hNot, hTotal, of_decide_eq_true hUtil⟩
+        obtain ⟨_, _, hIm, _⟩ := step_bind h
+        exact ⟨⟨postNot, maxNot, midState, endState, hNot, hTotal, of_decide_eq_true hUtil⟩, ammImEntryCap hIm⟩
       · rename_i on
-        exact UInt64.toNat_inj.mp
-          (Nat.eq_zero_of_not_pos (fun p => on (UInt64.lt_iff_toNat_lt.mpr p)))
+        rw [ite_eq_right on] at h
+        obtain ⟨_, _, hIm, _⟩ := step_bind h
+        exact ⟨UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos (fun p => on (UInt64.lt_iff_toNat_lt.mpr p))),
+          ammImEntryCap hIm⟩
   · intro hv
     dsimp (config := { zeta := false }) only [price] at h
     extract_lets -underBinder +onlyGivenNames rawFill fillQty commit at h

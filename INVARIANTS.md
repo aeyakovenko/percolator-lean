@@ -130,7 +130,7 @@ Each companion is a standalone zero-key sBPF program; the specs are compiled-han
 | `EwmaOracle` | Init authority pins, crank price/horizon checks, and settle guards. | [Specs](#ewmaoracle) |
 | `Matcher` | Config needs authority; caller checks, return header and per-leg fill/spread bounds (it does not read `limitPrice`). There is **no caller check** in `Matcher`, and the notional-weighted discount theorem is a pure arithmetic mirror (the scan's sum-of-`cappedFill·mark` meaning is unproved) | [`TypedMatcherSpecs.matcher_config_requires_authority`](Percolator/Verify/TypedMatcherSpecs.lean#L992), [`TypedMatcherSpecs.matcher_match_return_header_and_bounds`](Percolator/Verify/TypedMatcherSpecs.lean#L1324), [`TypedCompanionFixes.matcher_notional_weighted_discount_bound`](Percolator/Verify/TypedCompanionFixes.lean#L18), [`TypedCompanionStrengthened.matcher_match_binds_allowed_and_notional_spread`](Percolator/Verify/TypedCompanionStrengthened.lean#L1189) |
 | `LimitMatcher` | Place needs owner signer; fill checks `lpPfl` and caller; trigger price sound; `CrankTrailing` requires `STATUS_ACTIVE` (`boring_66`). OCO sibling clearing is **helper-level only** (`limitMatcher_oco_sync_reduces_sibling`); `limitMatcher_oco_fill_cancels_sibling` only shows an inactive slot makes `tryFillOrderSlot` a no-op and is **not** evidence of sibling clearing; `InitBook` has no theorem | [`TypedCompanionSuite.limitMatcher_place_requires_owner_signer`](Percolator/Verify/TypedCompanionSuite.lean#L104), [`TypedCompanionSuite.limitMatcher_match_checks_lpPfl_and_caller`](Percolator/Verify/TypedCompanionSuite.lean#L222), [`TypedCompanionSuite.limitMatcher_trigger_price_sound`](Percolator/Verify/TypedCompanionSuite.lean#L310), [`TypedCompanionFixes.limitMatcher_crankTrailing_requires_active`](Percolator/Verify/TypedCompanionFixes.lean#L463), [`TypedCompanionStrengthened.limitMatcher_oco_sync_reduces_sibling`](Percolator/Verify/TypedCompanionStrengthened.lean#L1901) |
-| `OracleAmmMatcher` | Init pins `lpPfl` and authorities; config-needs-authority theorem has untied witnesses (the program has no config opcode); fills bounded; stale/invalid/over-wide feeds cannot reach the quote stores (blackout fails closed); increasing fills use the exact quantity cap and price band | [`TypedOracleAmmSpecs.oracleAmm_init_pins_lpPfl_and_authorities`](Percolator/Verify/TypedOracleAmmSpecs.lean#L779), [`TypedOracleAmmSpecs.oracleAmm_config_requires_authority`](Percolator/Verify/TypedOracleAmmSpecs.lean#L1004), [`TypedCompanionSuite.oracleAmm_blackout_fail_closed`](Percolator/Verify/TypedCompanionSuite.lean#L819), [`TypedCompanionSuite.oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/TypedCompanionSuite.lean#L831), [`TypedCompanionStrengthened.oracleAmm_match_enforces_paused_allowed_and_caps`](Percolator/Verify/TypedCompanionStrengthened.lean#L1525) |
+| `OracleAmmMatcher` | Init pins `lpPfl` and authorities; config-needs-authority theorem has untied witnesses (the program has no config opcode); fills bounded; stale/invalid/over-wide feeds cannot reach the quote stores (blackout fails closed); increasing fills use the exact quantity cap and price band, and (#59) every risk-increasing fill must keep `lpPfl.totalIm + max(ceil(fillNotional·imBps/10⁴), minMm) ≤ equity/10`, with `imBps` and `minMm` pinned from the market at Init and `totalIm`/`imBps`/`minMm`/equity all read at the quote's entry state (reducing fills are never capped) | [`TypedOracleAmmSpecs.oracleAmm_init_pins_lpPfl_and_authorities`](Percolator/Verify/TypedOracleAmmSpecs.lean#L172), [`TypedOracleAmmSpecs.oracleAmm_config_requires_authority`](Percolator/Verify/TypedOracleAmmSpecs.lean#L241), [`TypedCompanionSuite.oracleAmm_blackout_fail_closed`](Percolator/Verify/TypedCompanionSuite.lean#L545), [`TypedCompanionSuite.oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/TypedCompanionSuite.lean#L410), [`TypedCompanionStrengthened.oracleAmm_match_enforces_paused_allowed_and_caps`](Percolator/Verify/TypedCompanionStrengthened.lean#L534), [`TypedOracleAmmSpecs.ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L85) |
 | `PercolatorVault` | Authority pins, receipt signer, feed age, and margin. | [Specs](#percolatorvault) |
 | `RewardModule` | Authority pins, virtual bid cap, and mint extension policy. | [Specs](#rewardmodule) |
 | `InsuranceModule` | See rows 18–20 | `TypedModuleMathAndIns`, `TypedInsuranceSpecs` |
@@ -158,8 +158,32 @@ Each companion is a standalone zero-key sBPF program; the specs are compiled-han
 - The compiled withdrawal pays `floor(burn × (capital + lockedMm) / totalShares)`, where `lockedMm`
   is the portfolio's total locked maintenance margin. Core requires enough free `capital` for the payout
   and enough total capital after the payout to cover `totalIm`. The NAV theorem has untied witnesses.
-  [Withdrawal handler](Percolator/PercolatorVault.lean#L1041),
-  [NAV bounds](Percolator/Verify/TypedCompanionSuite.lean#L1147)
+  [Withdrawal handler](Percolator/PercolatorVault.lean#L1225),
+  [NAV bounds](Percolator/Verify/TypedCompanionSuite.lean#L791)
+- **10% entry / 20% exit hysteresis band (#59).** New risk enters only at `totalIm ≤ equity/10`
+  (post-takeover check in `VaultTakeoverLiquidate`, and `requireAmmImEntryCap` on risk-increasing AMM fills).
+  A paying `WithdrawVault` must leave `totalIm ≤ equity/5` (#52 F14a, unchanged), and a zero-payout dust burn
+  skips that gate. Pure theorem: from `totalIm ≤ equity/10`, any `payout ≤ equity/2` passes the exit gate
+  (tight at equality). Limits: the takeover check is on the post-state, but the AMM cap is a pre-fill
+  estimate at `max(mark, feed)`. It charges the IM Core settles per leg, `max(linearIm, minMm)`, with the
+  market's `minMm` pinned in the slot at Init (charged on every increasing fill, so it over-counts on a leg
+  already above the floor). Core's trade fee and ADL dust are not charged and can land a fill marginally
+  above 10%.
+  The headroom is aggregate and first-come: once withdrawals reach the 20% gate, later LPs wait for risk to
+  come off. Core's `WithdrawCollateral` gate still applies, and adverse price moves after entry can erode the
+  band. The compiled AMM conjunct (`AmmImEntryCap` inside `AmmRiskCaps`) is stated over the entry state's
+  own `lpPfl.totalIm`, slot `imBps`, slot `minMm` and equity. The dust path is proved on the handler:
+  `pv_dust_burn_exit_gate_passes` shows the gate (`pvRequireExitGate`) with a zero payout succeeds and changes
+  nothing for every `totalIm`, and `WithdrawChecks` shows a zero queued payout ends in the state right after
+  the receipt bookkeeping (no Core CPI ran), while a positive payout must pass the gate on the final state for
+  the handler's own `vaultPfl` account. Not mechanized: that the handler's earlier writes (vault, receipt,
+  owner lamports) leave `vaultPfl` untouched, and the NAV-load input state is an untied witness (as before).
+  No LiteSVM test reaches the zero-payout dust path.
+  [dust-burn gate lemma](Percolator/Verify/TypedCompanionSuite.lean#L696),
+  [Withdraw exit-gate theorem](Percolator/Verify/TypedCompanionSuite.lean#L791),
+  [Headroom theorem](Percolator/PercolatorVault.lean#L376),
+  [on-chain guard form](Percolator/PercolatorVault.lean#L386),
+  [AMM entry cap](Percolator/OracleAmmMatcher.lean#L909)
 
 ### RewardModule
 

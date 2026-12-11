@@ -12,9 +12,11 @@
       and pins `ammCtx.percolatorProg == percProg` + immutable `allowedMarkets` subset + safe AMM bounds.
       Deployers bundle `InitVault + SetVaultMatcher` atomically and discard the `vault` keypair; LPs
       verify `vaultPfl.matcherCtx != 0` on-chain before depositing.
-    * `VaultTakeoverLiquidate` is 100% permissionless, EV+-gated against live spot, `≤ 20%` IM-capped,
+    * `VaultTakeoverLiquidate` is 100% permissionless, EV+-gated against live spot, `≤ 10%` IM-capped
+      (entry cap, while `WithdrawVault` exits at `≤ 20%`: Issue #59 hysteresis band),
       exclusively for reduce-only Liquidation Vaults (`ammCtx.paused == 1`), and pins `ammCtx.percolatorProg == percProg`.
-    * Deposits and withdrawals can NEVER be paused (no pause field exists).
+    * Deposits and withdrawals have no pause field. `WithdrawVault` still needs core `WithdrawCollateral`
+      AND the vault's own `20%` exit gate (`VErr.imCapExceeded`). Zero-payout dust burns skip that gate.
   - **100% Auto-Compounding Yield**: Matcher spread profits accrue directly to `vaultPfl.capital`,
     AND `VaultTakeoverLiquidate` routes keeper liquidation fees into `vaultFeeTok` and immediately
     CPIs `percolator::DepositCollateral` back into `vaultPfl` for vault depositors!
@@ -25,9 +27,12 @@
     * Deposits require symmetric realized equity (`navDep == totCap`, i.e., `Σ posPnl == 0`),
       pricing shares against `totCap = freeCap + totalLockedMm` (zero incumbent dilution & zero newcomer skim).
     * Withdrawals price redemptions pro-rata against realized `totCap = freeCap + totalLockedMm`
-      (`payout = floor(burnSh * totCap / totSh)`), succeeding whenever remaining equity satisfies
-      core `WithdrawCollateral` (`freeCap >= payout ∧ totCap - payout >= totalIm`) — i.e., up to
-      free excess equity while positions are open (`≥ 80%` on Liq Vaults) and 100% once positions unwind.
+      (`payout = floor(burnSh * totCap / totSh)`), succeeding when remaining equity satisfies core
+      `WithdrawCollateral` (`freeCap >= payout ∧ totCap - payout >= totalIm`) AND the exit gate
+      `postIm == 0 ∨ postIm <= postEq / 5` (Issue #52 F14a). New risk enters only at `totalIm <= equity / 10`
+      (takeovers here, risk-increasing `OracleAmmMatcher` fills there), so at the entry cap a withdrawal
+      of up to 50% of equity passes the exit gate (`pv_hysteresis_half_equity_withdrawal_headroom`).
+      Adverse price moves after entry can erode that headroom. 100% is withdrawable once positions unwind.
   - **Uniswap-V2 Permanent Dead Shares (`DEAD_PV_SHARES = 1_000`) & Anti-Donation-Capture**:
     * First deposit requires `amount ≥ minDeposit ≥ 1_000_000`, mints `amount - 1_000` user shares,
       and sets `totalShares := navDep + amount` — permanently locking `navDep + 1_000` dead shares!
@@ -362,6 +367,32 @@ theorem pv_withdraw_le_capital (burnShares totalShares capital : Nat) (hle : bur
     have hd := Nat.div_le_div_right (c := totalShares) hm
     rwa [Nat.mul_div_cancel_left _ hpos] at hd
 
+/-- **THEOREM 3B (`pv_hysteresis_half_equity_withdrawal_headroom`, Issue #59 hysteresis band)**:
+    New risk enters a vault only at or below the `10%` ENTRY cap (`totalIm ≤ equity / 10`: enforced after
+    `VaultTakeoverLiquidate`, and on risk-increasing `OracleAmmMatcher` fills). From any such state, ANY
+    withdrawal of up to 50% of equity (`payout ≤ equity / 2`) satisfies `WithdrawVault`'s `20%` EXIT gate
+    `totalIm ≤ (equity - payout) / 5`. So no taker or keeper can use an admitted fill or takeover to leave a
+    vault at its withdrawal gate. (Tight: `totalIm = 1`, `equity = 10`, `payout = 5` meets the gate with equality.) -/
+theorem pv_hysteresis_half_equity_withdrawal_headroom (totalIm equity payout : Nat)
+    (hEntry : totalIm ≤ equity / 10) (hPay : payout ≤ equity / 2) :
+    totalIm ≤ (equity - payout) / 5 := by
+  omega
+
+/-- **THEOREM 3C (`pv_hysteresis_exit_gate_passes`)**: the same headroom for the `UInt64` boolean that
+    `handleWithdrawVault` requires (`payout == 0 || postIm == 0 || postIm <= postEq / 5`), ASSUMING a withdrawal
+    leaves `totalIm` unchanged and `postEq = preEq - payout`. Pure arithmetic, not a handler simulation: the handler
+    facts (dust burns skip the Core CPI and this gate, paying withdrawals must pass it) are
+    `Verify.TypedCompanionSuite.percolatorVault_deposit_withdraw_nav_bounds` (`WithdrawChecks`). -/
+theorem pv_hysteresis_exit_gate_passes (payout totalIm preEq postEq : UInt64)
+    (hPost : postEq.toNat = preEq.toNat - payout.toNat)
+    (hEntry : totalIm ≤ preEq / 10) (hPay : payout ≤ preEq / 2) :
+    (payout == 0 || totalIm == 0 || totalIm <= postEq / 5) = true := by
+  have hIm : totalIm.toNat ≤ preEq.toNat / 10 := by simpa using UInt64.le_iff_toNat_le.mp hEntry
+  have hOut : payout.toNat ≤ preEq.toNat / 2 := by simpa using UInt64.le_iff_toNat_le.mp hPay
+  have hGate : totalIm ≤ postEq / 5 := UInt64.le_iff_toNat_le.mpr (by
+    simpa [hPost] using pv_hysteresis_half_equity_withdrawal_headroom _ _ _ hIm hOut)
+  simp [hGate]
+
 private theorem sum_floor_pv_le (C T : Nat) (xs : List Nat) :
     (xs.map (fun b => (b * C) / T)).sum ≤ (xs.sum * C) / T := by
   induction xs with
@@ -537,7 +568,7 @@ def pvPubkeyIsZero (p : Ptr) : SolanaM Bool := do
 
 /-- Verify that NONE of the `mcCount` slots in a `1,792 B` `OracleAmmCtx` use `FEED_CUSTOM (0)`!
     Blocks a compromised strategist from binding a fake strategist-controlled custom price feed
-    to a whitelisted market (`AmmOff.slotsBase = 304`, `slotStride = 176`, `feedType @ +0`). -/
+    to a whitelisted market (`AmmOff.slotsBase = 384`, `slotStride = 184`, `feedType @ +0`). -/
 def checkAmmNoCustomFeedLoop (mcData : Ptr) (i mcCount : UInt64) : SolanaM Unit := do
   if h : i < mcCount then
     let sPtr := mcData + OracleAmmMatcher.AmmOff.slotsBase + i * OracleAmmMatcher.AmmOff.slotStride
@@ -1174,9 +1205,19 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
   storeU64 accs7 48 tokProg
   cpiVaultTransfer7 percProg accs7 IxOp.depositCollateral amount 0 0 0
 
-/-- Op 3 (`WithdrawVault`): 100% permissionless (NEVER pausable!) pro-rata withdrawal against
+/-- `WithdrawVault` exit gate on the vault Portfolio `fData`, run after the optional Core withdrawal.
+    Issue #52 #2 (F14a): post-withdraw `totalIm <= (capital + totalLockedMm) / 5` whenever a position is open.
+    Issue #59: a zero-payout dust burn does not lower equity, so it is exempt (`20%` exit vs `10%` entry band). -/
+@[inline] def pvRequireExitGate (fData : Ptr) (payout : UInt64) : SolanaM Unit := do
+  let postIm   ← loadU64 fData PflOff.totalIm
+  let postEq   ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
+  SolanaM.require (payout == 0 || postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded
+
+/-- Op 3 (`WithdrawVault`): permissionless (no pause field) pro-rata withdrawal against
     conservative realized `vaultPfl.capital`. Auto-closes `VaultReceipt` (`MAGIC_CLOSED` + rent
     refund to `owner`) when `receipt.shares` reaches 0!
+    Exit gate (Issue #52 F14a / #59): a paying withdrawal must leave `postIm == 0 ∨ postIm <= postEq / 5`,
+    while a zero-payout dust burn leaves equity unchanged and skips the gate.
     Accounts (11+): `0. vault (W)`, `1. receipt (W)`, `2. owner (W, S)`, `3. destTok (W)`,
     `4. dex (W)`, `5. vaultPfl (W)`, `6. vaultAuthPda`, `7. mint`, `8. dexVault (W)`,
     `9. tokProg`, `10. percProg`, followed by trailing readonly `Market` accounts for open legs.
@@ -1259,20 +1300,17 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
     let bump ← loadU8 vData PvOff.pdaBump
     cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral payout (AccountView.keyPtr vault) bump 1 mktStart nMkts
 
-  -- Issue #52 #2 (F14a): post-withdraw `totalIm <= (capital + totalLockedMm) / 5` whenever a position is open.
-  let fData    := AccountView.dataPtr vaultPfl
-  let postIm   ← loadU64 fData PflOff.totalIm
-  let postEq   ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
-  SolanaM.require (postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded
+  pvRequireExitGate (AccountView.dataPtr vaultPfl) payout
 
-/-- Op 4 (`VaultTakeoverLiquidate`): 100% permissionless, live-spot EV+-gated, `≤ 20%` IM-capped
+/-- Op 4 (`VaultTakeoverLiquidate`): 100% permissionless, live-spot EV+-gated, `≤ 10%` IM-capped
     zero-ADL liquidation takeover (`percolator::Liquidate(mode=1)`) exclusively for reduce-only
     Liquidation Vaults (`ammCtx.paused == 1`)!
     - On AMM vaults (`ammCtx.paused == 0`), unconditionally FAILS (`amm_and_liq_vault_disjoint_risk` ON-CHAIN!).
     - Requires `mkt.lastOracleSlot == curSlot` AND `|feedP - markP| <= markP * (liqFeeBps / 2) / 10_000`
       using `ammCtx`'s cryptographically-pinned `OracleAdapter` feed metadata (zero lagging-mark dump!).
     - Routes 100% of keeper liquidation fees to `vaultFeeTok` and immediately auto-deposits them into `vaultPfl.capital`.
-    - Enforces post-takeover `totalIm * 5 <= capital + totalLockedMm` (`≤ 2×` leverage, `≥ 80%` always-free equity!).
+    - Enforces the post-takeover ENTRY cap `totalIm <= (capital + totalLockedMm) / 10`, strictly inside
+      `WithdrawVault`'s `/ 5` exit gate (Issue #59: no takeover can leave the vault at the withdrawal gate).
     Accounts (13+): `0. vault`, `1. ammCtx (R)`, `2. dex (W)`, `3. mkt (W)`, `4. victimPfl (W)`,
     `5. vaultFeeTok (W)`, `6. mint`, `7. dexVault (W)`, `8. tokProg`, `9. vaultPfl (W)`,
     `10. vaultAuthPda`, `11. percProg`, `12. feedAcc (R)`, plus optional trailing readonly `Market` accounts.
@@ -1375,12 +1413,12 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
     storeU64 vData PvOff.totalTakeoverCount (satAdd64 (← loadU64 vData PvOff.totalTakeoverCount) 1)
     storeU64 vData PvOff.totalTakeoverFees (satAdd64 (← loadU64 vData PvOff.totalTakeoverFees) gained)
 
-  -- Post-takeover `≤ 20%` IM cap (`totalIm * 5 <= capital + totalLockedMm` <-> `totalIm <= equity / 5`, overflow-free!):
+  -- Post-takeover `≤ 10%` IM ENTRY cap (`totalIm <= equity / 10`, overflow-free, Issue #59 hysteresis band):
   let postCap  ← loadU64 fData PflOff.capital
   let postLock ← loadU64 fData PflOff.totalLockedMm
   let postIm   ← loadU64 fData PflOff.totalIm
   let postEq   ← checkedAdd64 postCap postLock
-  SolanaM.require (postIm <= postEq / 5) VErr.imCapExceeded
+  SolanaM.require (postIm <= postEq / 10) VErr.imCapExceeded
 
 /-- Op 5 (`RequestWithdrawVault`): queue `reqShares` for withdrawal after the vault's pre-set
     `withdrawDelaySlots`. Shares are NOT burned (the LP stays at risk), but stop earning reward slots,

@@ -21,6 +21,12 @@
 - **That someone will take the other side** when you want to close on a live market.
 - **Transaction ordering.** A block producer can put another transaction ahead of yours.
 - **A good price from a market maker you opted into as a liquidity provider.**
+- **That a `PercolatorVault` LP can always withdraw everything while the vault holds positions.** A paying
+  withdrawal must leave vault initial margin at or below 20% of equity. New risk is admitted only up to 10%
+  (takeovers checked on the post-state, AMM fills on a pre-fill estimate that includes the market's `minMm`
+  floor), and from 10% a withdrawal of up to half of equity still passes
+  ([`pv_hysteresis_half_equity_withdrawal_headroom`](Percolator/PercolatorVault.lean#L376)). The headroom is
+  shared first-come by all LPs, and fees or losses after entry can shrink it.
 - **That a market's fee recipient is fair.** Check it before trading.
 - **That the on-chain bytecode is immutable.** No theorem covers the program upgrade authority; burn it and verify the deployed ELF yourself.
 

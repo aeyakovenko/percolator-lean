@@ -144,10 +144,13 @@ The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `Lea
 - `InsuranceModule`: [`TypedModuleMathAndIns.insModule_init_pins_authorities`](Percolator/Verify/TypedModuleMathAndIns.lean#L352), [`TypedModuleMathAndIns.insModule_deposit_fresh_receipt_requires_signer`](Percolator/Verify/TypedModuleMathAndIns.lean#L429), [`TypedModuleMathAndIns.insModule_deposit_share_mint`](Percolator/Verify/TypedModuleMathAndIns.lean#L442), [`TypedModuleMathAndIns.insModule_withdraw_share_burn`](Percolator/Verify/TypedModuleMathAndIns.lean#L464), [`TypedModuleMathAndIns.first_ins_deposit_locks_donation`](Percolator/Verify/TypedModuleMathAndIns.lean#L50), [`TypedModuleMathAndIns.insModule_compiled_late_deposit_cash_floor`](Percolator/Verify/TypedModuleMathAndIns.lean#L497) (compiled `handleDeposit` → `InsPoolTrace`, assuming `CoreInsDepositCpiContract`), [`TypedModuleMathAndIns.insModule_late_depositor_unconditional_cash_floor`](Percolator/Verify/TypedModuleMathAndIns.lean#L128), [`TypedInsuranceSpecs.withdraw_cash_only_preserves_both`](Percolator/Verify/TypedInsuranceSpecs.lean#L153), [`TypedInsuranceSpecs.compiled_requestWithdraw_locks_timer`](Percolator/Verify/TypedInsuranceSpecs.lean#L1289), [`TypedInsuranceSpecs.compiled_cancelWithdraw_resets_start_slot`](Percolator/Verify/TypedInsuranceSpecs.lean#L1341), [`TypedInsuranceSpecs.compiled_withdraw_timer_gate`](Percolator/Verify/TypedInsuranceSpecs.lean#L1232), [`TypedInsuranceSpecs.compiled_withdraw_exact_payout`](Percolator/Verify/TypedInsuranceSpecs.lean#L1237), [`TypedInsuranceSpecs.withdraw_exact_payout_nonzero`](Percolator/Verify/TypedInsuranceSpecs.lean#L1251), [`TypedInsuranceSpecs.combinedInsTrace_refines_insPoolTrace`](Percolator/Verify/TypedInsuranceSpecs.lean#L1524).
 - Other companion specs cover matcher blackout and quote checks, LimitMatcher ownership, trigger price
   and OCO sync, and vault NAV bounds.
-  [AMM blackout](Percolator/Verify/TypedCompanionSuite.lean#L819),
+  [AMM blackout](Percolator/Verify/TypedCompanionSuite.lean#L545),
   [LimitMatcher owner signer](Percolator/Verify/TypedCompanionSuite.lean#L104),
   [trigger price](Percolator/Verify/TypedCompanionSuite.lean#L310),
-  [vault NAV](Percolator/Verify/TypedCompanionSuite.lean#L1147),
+  [vault NAV](Percolator/Verify/TypedCompanionSuite.lean#L791),
+  [vault 10% entry / 20% exit headroom (#59, pure)](Percolator/PercolatorVault.lean#L376),
+  [AMM IM entry cap incl. `minMm` floor (#59, compiled, entry-state values)](Percolator/Verify/TypedOracleAmmSpecs.lean#L85),
+  [vault withdraw exit gate + dust-burn skip (#59, compiled)](Percolator/Verify/TypedCompanionSuite.lean#L791),
   [matcher spread](Percolator/Verify/TypedCompanionStrengthened.lean#L1145),
   [AMM quote checks](Percolator/Verify/TypedCompanionStrengthened.lean#L1469),
   [EWMA crank horizon and CPI price](Percolator/Verify/TypedCompanionStrengthened.lean#L497),

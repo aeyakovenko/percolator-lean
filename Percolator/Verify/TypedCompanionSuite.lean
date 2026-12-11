@@ -476,7 +476,7 @@ theorem oracleAmm_nonReducing_clamp_exact : ∃ afterConfidence, AmmFeedAccepted
     simp only [hz, Bool.false_eq_true, ↓reduceIte, Bool.false_and] at h
     (iterate 6 skipStep h)
     obtain ⟨_, _, h⟩ := rI (rB fun _ _ => rB fun _ _ => rS) (rH (x := ())) h
-    (iterate 5 skipStep h)
+    (iterate 6 skipStep h)
     obtain ⟨_, _, h⟩ := rI (rB fun _ _ => rB fun _ _ => rS) rS h
     (iterate 2 skipStep h)
     obtain ⟨_, _, h⟩ := rI (rB fun _ _ => rB fun _ _ => rI (rB fun _ _ => rI rS rS) rS) rS h
@@ -679,35 +679,78 @@ private theorem depositChecks {input : Ptr} {s t : SvmState}
 
 private theorem payoutJoin {α : Type} {cap burn shares : UInt64} {next : UInt64 → SolanaM α} {s t : SvmState} {v : α}
     (h : (if (cap == 0) = true then pure 0 >>= next else mulDiv64 burn cap shares >>= next) s = .ok v t) :
-    ∃ payout st, ((cap = 0 ∧ payout = 0) ∨ (cap ≠ 0 ∧ mulDiv64 burn cap shares s = .ok payout st)) ∧
+    ∃ payout st, ((cap = 0 ∧ payout = 0 ∧ st = s) ∨ (cap ≠ 0 ∧ mulDiv64 burn cap shares s = .ok payout st)) ∧
       next payout st = .ok v t := by
   rcases (do_ite_ok_iff ..).mp h with ⟨hc, h⟩ | ⟨hc, h⟩
   · step h with _ _ hZero
     obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hZero
-    exact ⟨0, _, Or.inl ⟨beq_iff_eq.mp hc, rfl⟩, h⟩
+    exact ⟨0, _, Or.inl ⟨beq_iff_eq.mp hc, rfl, rfl⟩, h⟩
   · step h with payout st hPay
     exact ⟨payout, st, Or.inr ⟨fun hz => hc (beq_iff_eq.mpr hz), hPay⟩, h⟩
 
-def WithdrawChecks (input : Ptr) (s : SvmState) : Prop :=
+/-- `WithdrawVault`'s `20%` exit gate on a state: no open IM, or `totalIm ≤ (capital + totalLockedMm) / 5`. -/
+def PvExitGate (f : Ptr) (t : SvmState) : Prop := t.readU64 (f + PflOff.totalIm) = 0 ∨ (t.readU64 (f +
+    PflOff.totalIm)).toNat ≤ ((t.readU64 (f + PflOff.capital)).toNat + (t.readU64 (f + PflOff.totalLockedMm)).toNat) / 5
+/-- **`pv_dust_burn_exit_gate_passes`** (Issue #59): with a zero payout the exit gate succeeds and leaves the state
+    unchanged for EVERY `totalIm`. Only the `capital + totalLockedMm` sum must fit in a `u64`. -/
+theorem pv_dust_burn_exit_gate_passes (f : Ptr) (s : SvmState) (hFit : (s.readU64 (f + PflOff.capital)).toNat +
+    (s.readU64 (f + PflOff.totalLockedMm)).toNat < 2 ^ 64) : pvRequireExitGate f 0 s = .ok () s := by
+  unfold pvRequireExitGate
+  (iterate 3 refine (bind_ok_iff ..).mpr ⟨_, s, rfl, ?_⟩)
+  exact (bind_ok_iff ..).mpr ⟨_, s, (checkedAdd64_ok_iff ..).mpr ⟨hFit, rfl, MathAuto.toNat_add_eq hFit, rfl⟩, rfl⟩
+
+private theorem exitGate {f : Ptr} {out : UInt64} {s t : SvmState} (h : pvRequireExitGate f out s = .ok () t) :
+    t = s ∧ (out ≠ 0 → PvExitGate f t) := by
+  unfold pvRequireExitGate at h
+  svm_symexec h
+  subst hpost
+  refine ⟨rfl, fun hn => ?_⟩
+  rcases hreq with (hz | hz) | hle
+  · exact absurd hz hn
+  · exact .inl hz
+  · exact .inr (by simpa [MathAuto.toNat_add_eq hadd] using UInt64.le_iff_toNat_le.mp hle)
+
+/-- `handleWithdrawVault` share/NAV bounds plus the Issue #59 exit gate, as one chain of the handler's own steps.
+    `receipt`, `owner` and `pfl` are the handler's accounts (cursor chain from `vault` at entry state `s`). `out` is
+    the queue-capped payout computed from the live `payout`, and `mid` is the state right after the receipt
+    bookkeeping. A zero `out` (dust burn) ends in `mid` itself: no Core CPI ran and the gate changed nothing
+    (`pv_dust_burn_exit_gate_passes`: it passes for every `totalIm`), so `vaultPfl` equity and `totalIm` are those of
+    `mid`. A positive `out` must leave the final state inside `PvExitGate`. -/
+def WithdrawChecks (input : Ptr) (s t : SvmState) : Prop :=
     ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr),
       parseIxOnly input s = .ok (n, vault, ix, prog) s ∧
-      ∃ (pfl percProg : AccountView) (mCtx : Ptr) (slot cap nav : UInt64)
-          (navIn navOut afterBurn : SvmState) (payout : UInt64),
+      ∃ (receipt owner destTok dex pfl percProg : AccountView) (mCtx : Ptr) (slot cap nav out payout : UInt64)
+          (navIn navOut queueIn queueOut afterPre afterBurn mid : SvmState),
+        vault.nextCursor s = .ok receipt s ∧ receipt.nextCursor s = .ok owner s ∧ owner.nextCursor s = .ok destTok s ∧
+        destTok.nextCursor s = .ok dex s ∧ dex.nextCursor s = .ok pfl s ∧
         loadFreshPvNav vault.dataPtr pfl percProg mCtx slot navIn = .ok (cap, nav) navOut ∧
         let burn := navOut.readU64 (ix.ptr + 1)
         let shares := navOut.readU64 (vault.dataPtr + PvOff.totalShares)
         0 < burn ∧ burn ≤ shares ∧ DEAD_PV_SHARES ≤ shares - burn ∧
-        ((cap = 0 ∧ payout = 0) ∨
-          (cap ≠ 0 ∧ ∃ afterPayout, mulDiv64 burn cap shares navOut = .ok payout afterPayout)) ∧
-        (∃ afterPre, storeU64 vault.dataPtr PvOff.totalShares (shares - burn) afterPre = .ok () afterBurn) ∧
+        ((cap = 0 ∧ payout = 0 ∧ queueIn = navOut) ∨
+          (cap ≠ 0 ∧ mulDiv64 burn cap shares navOut = .ok payout queueIn)) ∧
         (8 ≤ navOut.stackSp.toNat →
-          payout.toNat = pvWithdrawPayoutNat burn.toNat shares.toNat cap.toNat ∧ payout.toNat ≤ cap.toNat)
+          payout.toNat = pvWithdrawPayoutNat burn.toNat shares.toNat cap.toNat ∧ payout.toNat ≤ cap.toNat) ∧
+        pvQueuedPayout receipt.dataPtr (queueIn.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots)) burn payout slot
+          queueIn = .ok out queueOut ∧
+        accruePvReceipt receipt.dataPtr slot queueOut = .ok () afterPre ∧
+        storeU64 vault.dataPtr PvOff.totalShares (shares - burn) afterPre = .ok () afterBurn ∧
+        pvApplyWithdrawReceipt receipt owner (navOut.readU64 (receipt.dataPtr + PvRecOff.shares) - burn) burn
+          afterBurn = .ok () mid ∧
+        (out = 0 → t = mid) ∧ (out ≠ 0 → PvExitGate pfl.dataPtr t)
 
 private theorem withdrawChecks {input : Ptr} {s t : SvmState}
-    (h : handleWithdrawVault input s = .ok () t) : WithdrawChecks input s := by
+    (h : handleWithdrawVault input s = .ok () t) : WithdrawChecks input s t := by
   unfold handleWithdrawVault at h
   obtain ⟨⟨n, vault, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
-  (iterate 48 skipStep h)
+  dsimp only at h
+  obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
+  obtain ⟨receipt, hReceipt, h⟩ := bind_pureM_ok h
+  obtain ⟨owner, hOwner, h⟩ := bind_pureM_ok h
+  obtain ⟨destTok, hDest, h⟩ := bind_pureM_ok h
+  obtain ⟨dex, hDex, h⟩ := bind_pureM_ok h
+  obtain ⟨pfl, hPfl, h⟩ := bind_pureM_ok h
+  (iterate 42 skipStep h)
   step h with slot _ _
   (iterate 7 skipStep h)
   obtain ⟨_, _, h⟩ := rI rS rS h
@@ -717,28 +760,37 @@ private theorem withdrawChecks {input : Ptr} {s t : SvmState}
   (iterate 3 replace h := SvmPeel.bind_loadU64_ok h)
   obtain ⟨hb, h⟩ := SvmPeel.bind_require_ok h
   svm_norm_guard hb
-  obtain ⟨payout, afterPayout, hPayout, h⟩ := payoutJoin h
-  (iterate 3 skipStep h)
-  obtain ⟨⟨⟩, afterBurn, hBurn, _⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨payout, queueIn, hPayout, h⟩ := payoutJoin h
+  replace hPayout : (cap = 0 ∧ payout = 0 ∧ queueIn = navOut) ∨
+      (cap ≠ 0 ∧ mulDiv64 _ cap _ navOut = .ok payout queueIn) := hPayout
+  replace h := SvmPeel.bind_loadU64_ok h
+  step h with out queueOut hQueue
+  obtain ⟨⟨⟩, afterPre, hAccrue, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨⟨⟩, afterBurn, hBurn, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨⟨⟩, mid, hApply, h⟩ := (bind_ok_iff ..).mp h
   have hBurnTotal :
       (navOut.readU64 (ix.ptr + 1)).toNat ≤ (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat :=
     Nat.le_trans (le_iff_toNat.mp hb.1.1.2) (le_iff_toNat.mp hb.1.2)
-  refine ⟨n, vault, ix, prog, hp, _, _, mCtx, slot, cap, nav, _, navOut, afterBurn, payout, hNav,
-    hb.1.1.1, le_iff_toNat.mpr hBurnTotal, hb.2,
-    hPayout.imp id (fun ⟨hc, hd⟩ => ⟨hc, _, hd⟩), ⟨_, hBurn⟩, fun room => ?_⟩
-  have he : payout.toNat = pvWithdrawPayoutNat (navOut.readU64 (ix.ptr + 1)).toNat
-      (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat cap.toNat := by
-    rcases hPayout with ⟨hc, hp0⟩ | ⟨_, hDiv⟩
-    · simp [hc, hp0, pvWithdrawPayoutNat]
-    · have htPos : (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat ≠ 0 := by
-        have := lt_iff_toNat.mp hb.1.1.1
-        omega
-      simpa [pvWithdrawPayoutNat, htPos] using (Math.mulDiv64_ok_spec _ _ _ _ _ _ room hDiv).2.1
-  exact ⟨he, he ▸ pv_withdraw_le_capital _ _ _ hBurnTotal⟩
+  refine ⟨n, vault, ix, prog, hp, receipt, owner, destTok, dex, pfl, _, mCtx, slot, cap, nav, out, payout, _, navOut,
+    queueIn, queueOut, afterPre, afterBurn, mid, hReceipt, hOwner, hDest, hDex, hPfl, hNav, hb.1.1.1,
+    le_iff_toNat.mpr hBurnTotal, hb.2, hPayout, fun room => ?_, hQueue, hAccrue, hBurn, hApply, ?_⟩
+  · have he : payout.toNat = pvWithdrawPayoutNat (navOut.readU64 (ix.ptr + 1)).toNat
+        (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat cap.toNat := by
+      rcases hPayout with ⟨hc, hp0, _⟩ | ⟨_, hDiv⟩
+      · simp [hc, hp0, pvWithdrawPayoutNat]
+      · have htPos : (navOut.readU64 (vault.dataPtr + PvOff.totalShares)).toNat ≠ 0 := by
+          have := lt_iff_toNat.mp hb.1.1.1
+          omega
+        simpa [pvWithdrawPayoutNat, htPos] using (Math.mulDiv64_ok_spec _ _ _ _ _ _ room hDiv).2.1
+    exact ⟨he, he ▸ pv_withdraw_le_capital _ _ _ hBurnTotal⟩
+  · rcases (do_ite_ok_iff ..).mp h with ⟨hc, h⟩ | ⟨hc, h⟩
+    · (iterate 10 skipStep h)
+      exact ⟨fun hz => absurd (hz ▸ hc) (by decide), fun hn => (exitGate h).2 hn⟩
+    · exact ⟨fun _ => (exitGate h).1, fun hn => absurd (UInt64.pos_iff_ne_zero.mpr hn) hc⟩
 
 theorem percolatorVault_deposit_withdraw_nav_bounds {input : Ptr} {s t : SvmState} :
     (handleDepositVault input s = .ok () t → DepositChecks input s) ∧
-    (handleWithdrawVault input s = .ok () t → WithdrawChecks input s) :=
+    (handleWithdrawVault input s = .ok () t → WithdrawChecks input s t) :=
   ⟨depositChecks, withdrawChecks⟩
 
 end Vault

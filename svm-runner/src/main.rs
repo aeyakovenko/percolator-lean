@@ -132,7 +132,7 @@ const ADP_EWMA_MAX_DEV_BPS: usize = 304;
 const PFL_SIZE: usize = 976;
 const INS_SIZE: usize = 88;
 
-const ORACLE_AMM_SIZE: usize = 1792;
+const ORACLE_AMM_SIZE: usize = 1856;
 const AMM_BASE_SPREAD_BPS: usize = 144;
 const AMM_REDUCE_SPREAD_BPS: usize = 152;
 const AMM_MAX_SKEW_BPS: usize = 160;
@@ -5188,7 +5188,7 @@ fn main() {
     ), &payer, &[&payer], 507, "AMM Vault (paused=0) rejects VaultTakeoverLiquidate");
 
     //   4) 100% PERMISSIONLESS `VaultTakeoverLiquidate` on Liquidation Vault (`liq_amm_ctx.paused == 1`)!
-    //      Zero strategist key! Live Pyth spot == mark ($94) passes EV+ guard, IM = $94 <= $200 (20% of $1,000)!
+    //      Zero strategist key! Live Pyth spot == mark ($94) passes EV+ guard, IM = $94 <= $100 (10% entry cap on $1,000, Issue #59)!
     let liq_cap_pre = pfl_total_capital(&svm, &liq_pfl);
     let cu_pv_liq = send_ok(&mut svm, ix_pv_takeover_liquidate(
         pv_prog, liq_vault, liq_amm_ctx, h_dex, h_mkts[0], h_vic_pfl, liq_fee_tok,

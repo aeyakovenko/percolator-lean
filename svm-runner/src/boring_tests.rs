@@ -4818,13 +4818,14 @@ pub fn test_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit(
     send_err_custom(&mut e.svm, ix_set_pv_matcher(pv_prog, pv_vault, e.payer.pubkey(), pv_pfl, pv_pda, e.prog_id, Some(fake_large), None), &e.payer, &[&e.payer, &pv_vault_kp], 507, "Landmine #5c: SetVaultMatcher rejects non-1744B matcher ctx");
     send_err_custom(&mut e.svm, ix_set_pv_matcher(pv_prog, pv_vault, e.payer.pubkey(), pv_pfl, pv_pda, e.prog_id, Some(pv_prop), None), &e.payer, &[&e.payer, &pv_vault_kp], 507, "Bounty 5: SetVaultMatcher rejects 272B PropAMM ctx");
 
-    // Bind genuine 1744B OracleAmmCtx & open Long 5 units on PercolatorVault vs u2s_pv!
+    // Bind genuine 1744B OracleAmmCtx & open Long 3 units on PercolatorVault vs u2s_pv!
+    // Issue #59: 5 units (IM $50 on $400 = 12.5%) now exceeds the 10% IM entry cap (609), 3 units (7.5%) fits.
     let pv_amm_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
     let pv_amm = pv_amm_kp.pubkey();
     send_ok(&mut e.svm, ix_init_oracle_amm(amm_prog, pv_amm, pv_pfl, e.prog_id, feed28, m2_pv, adp28, 0, 1, m2_pv_id, 10, 5, 15, 5, 10_000, 20 * POS_SCALE, 20 * POS_SCALE, 20_000, 60, 100, Some(fid28)), &e.payer, &[&e.payer, &pv_amm_kp]);
     send_ok(&mut e.svm, ix_set_pv_matcher(pv_prog, pv_vault, e.payer.pubkey(), pv_pfl, pv_pda, e.prog_id, Some(pv_amm), None), &e.payer, &[&e.payer, &pv_vault_kp]);
     let u2s_pv = e.create_trader(500 * POS_SCALE, 300 * POS_SCALE);
-    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m2_pv, u2s_pv.pfl, u2s_pv.kp.pubkey(), pv_pfl, amm_prog, pv_amm, Some(feed28), 0, false, 5 * POS_SCALE, 99 * POS_SCALE), &e.payer, &[&e.payer, &u2s_pv.kp]);
+    send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m2_pv, u2s_pv.pfl, u2s_pv.kp.pubkey(), pv_pfl, amm_prog, pv_amm, Some(feed28), 0, false, 3 * POS_SCALE, 99 * POS_SCALE), &e.payer, &[&e.payer, &u2s_pv.kp]);
     // Same-slot sandwich attack (Exploit #3b):
     //   Advance 2 slots, refresh `pv_pfl` (`lastRefreshSlot == curSlot`), then in the EXACT SAME SLOT
     //   drop oracle -1% via OracleAdapter (`kLong` drops, `entryK != kLong`!) and attempt `WithdrawVault` / `DepositVault`!
@@ -5864,15 +5865,16 @@ pub fn test_33_issue121_pv_symmetric_nav_no_newcomer_loss(
     send_ok(&mut e.svm, ix_init_oracle_amm(amm_prog, pv_amm, pv_pfl, e.prog_id, feed, m, adp, 0, 1, m_id, 5, 2, 7, 5, 10_000, 20 * POS_SCALE, 20 * POS_SCALE, 20_000, 60, 100, Some(fid)), &e.payer, &[&e.payer, &pv_amm_kp]);
     send_ok(&mut e.svm, ix_set_pv_matcher(pv_prog, pv_vault, e.payer.pubkey(), pv_pfl, pv_pda, e.prog_id, Some(pv_amm), None), &e.payer, &[&e.payer, &pv_vault_kp]);
 
-    // 3. Taker goes Short 10 units against Vault (Vault is Long 10 units @ ~$100)
+    // 3. Taker goes Short 8 units against Vault (Vault is Long 8 units @ ~$100).
+    //    Issue #59: 10 units (IM $100 on $900 = 11.1%) now exceeds the 10% IM entry cap (609), 8 units (8.9%) fits.
     let taker = e.create_trader(2_000 * POS_SCALE, 500 * POS_SCALE);
     send_ok(
         &mut e.svm,
-        ix_trade_with_matcher(e.prog_id, e.dex, m, taker.pfl, taker.kp.pubkey(), pv_pfl, amm_prog, pv_amm, Some(feed), 0, false, 10 * POS_SCALE, 99 * POS_SCALE),
+        ix_trade_with_matcher(e.prog_id, e.dex, m, taker.pfl, taker.kp.pubkey(), pv_pfl, amm_prog, pv_amm, Some(feed), 0, false, 8 * POS_SCALE, 99 * POS_SCALE),
         &e.payer, &[&e.payer, &taker.kp],
     );
 
-    // 4. Crank oracle up to $105 via OracleAdapter (so Vault wins +$50 into pending LegOff.posPnl while taker is unrefreshed!)
+    // 4. Crank oracle up to $105 via OracleAdapter (so Vault wins +$40 into pending LegOff.posPnl while taker is unrefreshed!)
     while read_u64(&e.svm, &m, MKT_MARK_PRICE) < 105 * POS_SCALE {
         e.advance_slot(2);
         clk33 = e.svm.get_sysvar();
@@ -7005,7 +7007,7 @@ pub fn test_39_bounty5_dumb_operator_isolation(
     send_ok(&mut e.svm, ix_set_pv_matcher(pv_prog, ammv, e.payer.pubkey(), ammv_pfl, ammv_pda, e.prog_id, Some(amm_ctx), None), &e.payer, &[&e.payer, &ammv_kp]);
     send_err_custom(&mut e.svm, ix_set_pv_matcher(pv_prog, ammv, e.payer.pubkey(), ammv_pfl, ammv_pda, e.prog_id, Some(liq_ctx), None), &e.payer, &[&e.payer, &ammv_kp], 102, "Bounty 5 Atk 4c: One-shot SetVaultMatcher blocks swap (102)");
 
-    // Create dedicated Liquidation Vault (`liq_ctx.paused == 1`) with $500 equity (20% IM cap = $100!)
+    // Create dedicated Liquidation Vault (`liq_ctx.paused == 1`) with $500 equity (10% IM entry cap = $50, Issue #59!)
     send_ok(&mut e.svm, ix_init_pv_vault(pv_prog, liqv, e.payer.pubkey(), e.dex, liqv_pfl, liqv_pda, liqv_fee, e.prog_id, amm_prog, liqv_bump, 0, 0, POS_SCALE, &[btc_mid]), &e.payer, &[&e.payer, &liqv_kp]);
     send_ok(&mut e.svm, ix_set_pv_matcher(pv_prog, liqv, e.payer.pubkey(), liqv_pfl, liqv_pda, e.prog_id, Some(liq_ctx), None), &e.payer, &[&e.payer, &liqv_kp]);
     let lp_v = Keypair::new();
@@ -7018,7 +7020,7 @@ pub fn test_39_bounty5_dumb_operator_isolation(
     send_ok(&mut e.svm, with_fresh_pv_receipt(ix_deposit_pv(pv_prog, ammv, ammv_rec, lp_v.pubkey(), lp_v_tok, e.dex, ammv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1_000 * POS_SCALE)), &e.payer, &[&e.payer, &lp_v, &ammv_rec_kp]);
     send_ok(&mut e.svm, with_fresh_pv_receipt(ix_deposit_pv(pv_prog, liqv, liqv_rec, lp_v.pubkey(), lp_v_tok, e.dex, liqv_pfl, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 500 * POS_SCALE)), &e.payer, &[&e.payer, &lp_v, &liqv_rec_kp]);
 
-    // ATTACK 5, 6, 7 (AMM vault takeover separation `507`, lagging-mark crash dump `509`, >20% IM cap `510`!):
+    // ATTACK 5, 6, 7 (AMM vault takeover separation `507`, lagging-mark crash dump `509`, >10% IM entry cap `510`!):
     //   Victim opens Long 15 BTC ($1,500 notional, IM=$150 > 20% of $500 = $100!) on $160 capital vs `mm`!
     let vic = e.create_trader(500 * POS_SCALE, 160 * POS_SCALE);
     let mm  = e.create_trader(5_000 * POS_SCALE, 3_000 * POS_SCALE);
@@ -7043,15 +7045,17 @@ pub fn test_39_bounty5_dumb_operator_isolation(
     //   (before the fix this fell through to the 20% IM cap and failed 510 instead).
     e.svm.set_account(btc_feed, Account { lamports: 10_000_000, data: make_pyth(btc_fid, 93_550_000, 50_000, clk.unix_timestamp, clk.slot), owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
     send_err_custom(&mut e.svm, ix_pv_takeover_liquidate(pv_prog, liqv, liq_ctx, e.dex, m_btc, vic.pfl, liqv_fee, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, liqv_pfl, liqv_pda, e.prog_id, btc_feed, 0), &e.payer, &[&e.payer], 509, "Issue #56 #3b: gap + confPad > maxGap rejected spotDiverged (509)");
-    //   Atk 7: Live Pyth spot aligns at $94.00, full takeover of 15 BTC has postIm = $141 > 20% of $500 ($100) -> REJECTED `Custom(510)` (`VErr.imCapExceeded`)!
+    //   Atk 7: Live Pyth spot aligns at $94.00, full takeover of 15 BTC has postIm = $141 > 10% of $500 ($50) -> REJECTED `Custom(510)` (`VErr.imCapExceeded`)!
     e.svm.set_account(btc_feed, Account { lamports: 10_000_000, data: make_pyth(btc_fid, 94 * POS_SCALE, 50_000, clk.unix_timestamp, clk.slot), owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
-    send_err_custom(&mut e.svm, ix_pv_takeover_liquidate(pv_prog, liqv, liq_ctx, e.dex, m_btc, vic.pfl, liqv_fee, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, liqv_pfl, liqv_pda, e.prog_id, btc_feed, 0), &e.payer, &[&e.payer], 510, "Bounty 5 Atk 7: Full takeover exceeding 20% IM cap rejected VErr.imCapExceeded (510)");
-    //   Positive E2E: Partial permissionless takeover (`req_qty = 8 BTC`, postIm = $75.20 <= 20% of $500 = $100!) SUCCEEDS & earns keeper fee!
+    send_err_custom(&mut e.svm, ix_pv_takeover_liquidate(pv_prog, liqv, liq_ctx, e.dex, m_btc, vic.pfl, liqv_fee, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, liqv_pfl, liqv_pda, e.prog_id, btc_feed, 0), &e.payer, &[&e.payer], 510, "Bounty 5 Atk 7: Full takeover exceeding the 10% IM entry cap rejected VErr.imCapExceeded (510)");
+    //   Issue #59: the old 8 BTC takeover (postIm = $75.20 = 15% of $500) now exceeds the 10% entry cap -> 510.
+    send_err_custom(&mut e.svm, ix_pv_takeover_liquidate(pv_prog, liqv, liq_ctx, e.dex, m_btc, vic.pfl, liqv_fee, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, liqv_pfl, liqv_pda, e.prog_id, btc_feed, 8 * POS_SCALE), &e.payer, &[&e.payer], 510, "Issue #59: 8 BTC takeover (15% IM) exceeds the 10% entry cap (510)");
+    //   Positive E2E: Partial permissionless takeover (`req_qty = 5 BTC`, postIm = $47 <= 10% of $500 = $50!) SUCCEEDS & earns keeper fee!
     let liqv_cap_pre = pfl_total_capital(&e.svm, &liqv_pfl);
     assert_eq!((read_u64(&e.svm, &liqv, PV_TOTAL_TAKEOVER_COUNT), read_u64(&e.svm, &liqv, PV_TOTAL_TAKEOVER_FEES)), (0, 0));
     // Grok R22 + takeover counters: pass `vault` WRITABLE; the realized core fee (min(maxFee, victim.availCap)) must
     // cover ceil(takenQty * gap / POS_SCALE) (gap == 0 here) and the counters advance by exactly one takeover.
-    let mut takeover_w = ix_pv_takeover_liquidate(pv_prog, liqv, liq_ctx, e.dex, m_btc, vic.pfl, liqv_fee, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, liqv_pfl, liqv_pda, e.prog_id, btc_feed, 8 * POS_SCALE);
+    let mut takeover_w = ix_pv_takeover_liquidate(pv_prog, liqv, liq_ctx, e.dex, m_btc, vic.pfl, liqv_fee, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, liqv_pfl, liqv_pda, e.prog_id, btc_feed, 5 * POS_SCALE);
     takeover_w.accounts[0].is_writable = true;
     send_ok(&mut e.svm, takeover_w, &e.payer, &[&e.payer]);
     assert!(pfl_total_capital(&e.svm, &liqv_pfl) > liqv_cap_pre, "Bounty 5: Permissionless partial Liq Vault takeover earned auto-compounded keeper fee!");
@@ -7063,7 +7067,7 @@ pub fn test_39_bounty5_dumb_operator_isolation(
     send_err_custom(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_btc, mm.pfl, mm.kp.pubkey(), liqv_pfl, amm_prog, liq_ctx, Some(btc_feed), 0, false, POS_SCALE, 90 * POS_SCALE), &e.payer, &[&e.payer, &mm.kp], 600, "Bounty 5: Liq Vault (paused=1) rejects inventory-increasing trade (600)");
     e.refresh(m_btc, &mm);
     send_ok(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m_btc, mm.pfl, mm.kp.pubkey(), liqv_pfl, amm_prog, liq_ctx, Some(btc_feed), 4, true, 8 * POS_SCALE, 96 * POS_SCALE), &e.payer, &[&e.payer, &mm.kp]);
-    assert_eq!(count_active_legs(&e.svm, &liqv_pfl), 0, "Bounty 5: Liq Vault cleanly unwound taken-over 8 BTC via reduce-only OracleAmmMatcher!");
+    assert_eq!(count_active_legs(&e.svm, &liqv_pfl), 0, "Bounty 5: Liq Vault cleanly unwound taken-over 5 BTC via reduce-only OracleAmmMatcher!");
 
     // ATTACK 8 & 9 (Hostile Token-2022 Extensions `DefaultAccountState (6)`, `PermanentDelegate (12)`, `TransferHook (14)` + Unsigned `InitReward` on `RewardModule`):
     let rew_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
@@ -14036,7 +14040,7 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
     assert_eq!(r(&e, PVR_START_SLOT), e.slot);
     let pv_amm_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
     let pv_amm = pv_amm_kp.pubkey();
-    assert_eq!(e.svm.get_account(&pv_amm).unwrap().data.len(), 1792, "OracleAmmCtx is 1,792 B");
+    assert_eq!(e.svm.get_account(&pv_amm).unwrap().data.len(), 1856, "OracleAmmCtx is 1,856 B");
     send_ok(&mut e.svm, ix_init_oracle_amm(amm_prog, pv_amm, pv_pfl, e.prog_id, feed, m, adp, 0, 1, m_id, 5, 2, 7, 5,
         10_000, 20 * POS_SCALE, 20 * POS_SCALE, 20_000, 60, 100, Some(fid)), &e.payer, &[&e.payer, &pv_amm_kp]);
     assert_eq!(read_u64(&e.svm, &pv_amm, AMM_COOLDOWN_SLOTS), 0, "legacy init payload -> cooldown 0");
@@ -14089,7 +14093,9 @@ pub fn test_69_vault_amm_cooldown_and_reward_counters(
         crank!(&mut e, 2, 100 * POS_SCALE);
     }
     assert_eq!(read_u64(&e.svm, &m, MKT_MARK_PRICE), 100 * POS_SCALE);
-    let lp = e.create_trader(2_000 * POS_SCALE, 1_000 * POS_SCALE);
+    // Issue #59: the LP ends this test Long 16 units (IM $160), so it needs $2,000 equity for the AMM's 10% IM entry
+    // cap (was $1,000, where the 7th unit-increasing quote now fails 609).
+    let lp = e.create_trader(3_000 * POS_SCALE, 2_000 * POS_SCALE);
     let amm_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
     let amm = amm_kp.pubkey();
     let init_amm = |cooldown: u64| -> Instruction {
@@ -14446,6 +14452,22 @@ pub fn test_74_vault_amm_52_56_fixes(
     // A withdrawal that keeps totalIm <= 20% of equity (burn 50%: ~$100 left, IM ~$10) stays live.
     send_ok(&mut e.svm, ix_withdraw_pv_mkts(pv_prog, pv_vault, lp1_rec, lp1.pubkey(), lp1_tok, e.dex, pv_pfl, pv_pda,
         e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp1_sh / 2, &[m]), &e.payer, &[&e.payer, &lp1]);
+    // Issue #59 (10% entry / 20% exit hysteresis band): the vault now holds 1 unit (IM ~$10) on ~$100 equity.
+    // (a) Entry: one more unit would put totalIm at ~20% of equity, so the AMM rejects it (AErr.imCapExceeded = 609).
+    //     A taker can no longer fill the vault up to its 20% withdrawal gate.
+    send_err_custom(&mut e.svm, ix_trade_with_matcher(e.prog_id, e.dex, m, taker.pfl, taker.kp.pubkey(), pv_pfl, amm_prog,
+        pv_amm, Some(feed), 0, false, POS_SCALE, 99 * POS_SCALE), &e.payer, &[&e.payer, &taker.kp], 609,
+        "#59: risk-increasing AMM fill past the 10% IM entry cap MUST fail imCapExceeded (609)");
+    // (b) Exit headroom (`pv_hysteresis_half_equity_withdrawal_headroom`): at or below the entry cap, a withdrawal of
+    //     up to half of equity still passes the 20% exit gate.
+    let (im59, eq59) = (read_u64(&e.svm, &pv_pfl, 104), read_u64(&e.svm, &pv_pfl, 88) + read_u64(&e.svm, &pv_pfl, 16));
+    assert!(im59 > 0 && im59 <= eq59 / 10, "#59: vault sits at or below the 10% entry cap (IM {im59}, equity {eq59})");
+    let lp1_rem = read_u64(&e.svm, &lp1_rec, 72);
+    let lp1_pre59 = token_amount(&e.svm, &lp1_tok);
+    send_ok(&mut e.svm, ix_withdraw_pv_mkts(pv_prog, pv_vault, lp1_rec, lp1.pubkey(), lp1_tok, e.dex, pv_pfl, pv_pda,
+        e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp1_rem / 2, &[m]), &e.payer, &[&e.payer, &lp1]);
+    let paid59 = token_amount(&e.svm, &lp1_tok) - lp1_pre59;
+    assert!(paid59 > eq59 * 4 / 10 && paid59 <= eq59 / 2, "#59: ~half of equity withdrawn at the entry cap ({paid59})");
 
     // =====================================================================
     // PART B: OracleAmmMatcher (stand-alone LP portfolio, ewmaDecaySlots = 60)
@@ -14520,8 +14542,61 @@ pub fn test_74_vault_amm_52_56_fixes(
     let q3 = quote(&e, 3);
     send_ok(&mut e.svm, q3, &e.payer, &[&e.payer]);
     assert_eq!(a_vol(&e), 0, "no phantom calm-drift vol after the re-sync");
+
+    // =====================================================================
+    // PART C: Issue #59 H1 (Grok R117): the AMM entry cap charges Core's per-leg `minMm` floor
+    // =====================================================================
+    // Init pins `Market.minMm` into the slot (`AmmSlotOff.minMm` @ +176, slot stride 184, ctx 1,856 B).
+    assert_eq!(read_u64(&e.svm, &amm, AMM_SLOTS_BASE + 176), read_u64(&e.svm, &m, MKT_MIN_MM), "#59: slot pins Market.minMm");
+    // Second market on the same feed with `minMm = $250`: a 1-unit fill has linear IM $10, but Core settles
+    // `cachedIm = max($10, $250) = $250`.
+    let adp2_kp = create_prog_acc_kp(&mut e.svm, &adp_prog, ADP_SIZE);
+    let adp2 = adp2_kp.pubkey();
+    let (orac2, orac2_bump) = Address::find_program_address(&[b"orac", adp2.as_ref()], &adp_prog);
+    let m2 = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    send_ok(&mut e.svm, ix_create_market_ext(e.prog_id, e.dex, m2, e.mint, orac2, e.admin.pubkey(), 100 * POS_SCALE, 10, 500,
+        1000, 500, 50, 0, 75, 1_000_000 * POS_SCALE, 250 * POS_SCALE), &e.payer, &[&e.payer, &e.admin]);
+    e.markets.push(m2);
+    let m2_id = read_u64(&e.svm, &m2, 8);
+    let mut ia2 = vec![0u8; 60];
+    ia2[0] = 0; ia2[1] = orac2_bump; ia2[2] = 1;
+    ia2[4..12].copy_from_slice(&60u64.to_le_bytes());
+    ia2[12..20].copy_from_slice(&100u64.to_le_bytes());
+    ia2[28..60].copy_from_slice(&fid);
+    send_ok(&mut e.svm, Instruction { program_id: adp_prog, accounts: vec![
+        AccountMeta::new(adp2, true), AccountMeta::new_readonly(e.admin.pubkey(), false),
+        AccountMeta::new_readonly(e.prog_id, false), AccountMeta::new_readonly(m2, false),
+        AccountMeta::new_readonly(feed, false),
+    ], data: ia2 }, &e.payer, &[&e.payer, &adp2_kp]);
+    crank_step(&mut e, 1, 100 * POS_SCALE, feed, pyth_prog_id, fid, adp2, adp_prog, orac2, m2);
+    let taker3 = e.create_trader(2_000 * POS_SCALE, 1_000 * POS_SCALE);
+    // $1,000 LP: the old linear check passed ($10 <= $100) and the fill settled IM $250 = 25% of equity, past both the
+    // 10% entry cap and the 20% exit gate. Now `max($10, $250) > $100` fails 609. A $2,600 LP ($250 <= $260) fills.
+    for (cap, fits) in [(1_000 * POS_SCALE, false), (2_600 * POS_SCALE, true)] {
+        let lp_f = e.create_trader(cap + 100 * POS_SCALE, cap);
+        let amm_f_kp = create_prog_acc_kp(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
+        let amm_f = amm_f_kp.pubkey();
+        send_ok(&mut e.svm, ix_init_oracle_amm_ev(amm_prog, amm_f, lp_f.pfl, e.prog_id, 0, 5, 2, 7, 5, 10_000, 20_000,
+            OracleAmmEvCfg { ewma_decay_slots: 60, vol_mult_bps: 5_000, ..Default::default() },
+            &[OracleAmmMarketSpec { feed, mkt: m2, adp: adp2, feed_type: 1, corr_group: 0, market_id: m2_id,
+                max_inv_qty: 20 * POS_SCALE, max_fill_qty: 20 * POS_SCALE, max_feed_age: 60, max_conf_bps: 100,
+                feed_id: Some(fid) }]), &e.payer, &[&e.payer, &amm_f_kp]);
+        assert_eq!(read_u64(&e.svm, &amm_f, AMM_SLOTS_BASE + 176), 250 * POS_SCALE, "#59: slot pins minMm = $250");
+        send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, lp_f.pfl, lp_f.kp.pubkey(), Some(amm_f)), &e.payer, &[&e.payer, &lp_f.kp]);
+        let fill = ix_trade_with_matcher(e.prog_id, e.dex, m2, taker3.pfl, taker3.kp.pubkey(), lp_f.pfl, amm_prog, amm_f,
+            Some(feed), 0, false, POS_SCALE, 99 * POS_SCALE);
+        if fits {
+            send_ok(&mut e.svm, fill, &e.payer, &[&e.payer, &taker3.kp]);
+            let (im, eq) = (read_u64(&e.svm, &lp_f.pfl, 104), read_u64(&e.svm, &lp_f.pfl, 88) + read_u64(&e.svm, &lp_f.pfl, 16));
+            assert_eq!(im, 250 * POS_SCALE, "#59: Core settles the minMm floor as the leg's IM");
+            assert!(im <= eq / 10, "#59: an admitted floor-sized fill stays inside the 10% entry cap (IM {im}, equity {eq})");
+        } else {
+            send_err_custom(&mut e.svm, fill, &e.payer, &[&e.payer, &taker3.kp], 609,
+                "#59 H1: fill whose minMm floor exceeds equity/10 MUST fail imCapExceeded (609)");
+        }
+    }
     e.check("t74-vault-amm-52-56-fixes");
-    println!("       [t74] Issue #52 (F12a same-slot gate 501, F14a 20% IM cap 510) + #56 (#2 stale leg 606, #13a sub-bps, #1 calm-drift re-sync) PASSED");
+    println!("       [t74] Issue #52 (F12a same-slot gate 501, F14a 20% IM cap 510) + #56 (#2 stale leg 606, #13a sub-bps, #1 calm-drift re-sync) + #59 (10% entry cap 609 incl. minMm floor) PASSED");
 }
 
 /// 75. Issue #54 #5 (`F3`) reincarnation guard: a resolved, fully drained Market closed by Core Op 19 `CloseAccount`
