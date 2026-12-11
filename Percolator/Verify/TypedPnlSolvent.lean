@@ -561,4 +561,184 @@ theorem oracle_rounding_gap (oi raw deltaK : Nat) (hraw : 0 < raw) (hoi : oi ≤
       loserLossKNat oi raw deltaK ≤ winnerGainKNat oi raw deltaK + 1 :=
   TypedAdlSafety.gain_le_loss_le_gain_add_one oi raw deltaK hraw hoi
 
+/-- Record-level effect of `ResolveMarket` on a cleared wind-down market: the exact
+    update proved by `TypedSimpleSpecs.resolveMarket_effect` and modelled by
+    `PureLiquidateAndWindDown.pureOp16ResolveMarket`. -/
+def resolvedMarketOf (m : Market) : Market :=
+  { m with status := STATUS_RESOLVED, resolvedNum := min m.realizedPool m.totalPosPnl,
+           resolvedDen := m.totalPosPnl, insFronted := 0 }
+
+/-- Pro-rata payout of a resolved claim of `c` units: `⌊c * resolvedNum / resolvedDen⌋`,
+    matching `TypedTradeAndLiqSpecs.resolvedPayout` and the pure `claimPay`. -/
+def resolvedPayoutOf (m : Market) (c : Nat) : Nat :=
+  c * m.resolvedNum.toNat / m.resolvedDen.toNat
+
+/-- General wind-down to resolved pro-rata exit: even when the settle-to-winddown
+    transition left an uncovered shortfall (`realizedPool * D_PNL < totalPosPnl`), once
+    OI is cleared and `ResolveMarket` locks `(resolvedNum, resolvedDen)` as above, every
+    `ClaimResolved` payout is the floored pro-rata share and the total of all payouts is
+    at most `realizedPool` (the pro-rata sum bound): zero further shortfall. -/
+theorem winddown_shortfall_proRata_exit_solvent {m : Market} {claims : List Nat}
+    (hstatus : m.status = STATUS_WINDDOWN) (hoiL : m.oiLong = 0) (hoiS : m.oiShort = 0)
+    (hshort : m.realizedPool.toNat * D_PNL < m.totalPosPnl.toNat)
+    (hpos : 0 < m.totalPosPnl.toNat) (hsum : claims.sum ≤ m.totalPosPnl.toNat) :
+    m.status = STATUS_WINDDOWN ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
+    (resolvedMarketOf m).status = STATUS_RESOLVED ∧
+    (resolvedMarketOf m).resolvedNum.toNat = m.realizedPool.toNat ∧
+    (resolvedMarketOf m).resolvedDen.toNat = m.totalPosPnl.toNat ∧
+    (resolvedMarketOf m).realizedPool.toNat = m.realizedPool.toNat ∧
+    (resolvedMarketOf m).insFronted = 0 ∧
+    (∀ c ∈ claims, resolvedPayoutOf (resolvedMarketOf m) c ≤ m.realizedPool.toNat) ∧
+    (claims.map (resolvedPayoutOf (resolvedMarketOf m))).sum ≤ m.realizedPool.toNat ∧
+    (∀ c ∈ claims, c ≤ m.totalPosPnl.toNat) := by
+  have hlt : m.realizedPool.toNat < m.totalPosPnl.toNat := by
+    rcases Nat.lt_or_ge m.realizedPool.toNat m.totalPosPnl.toNat with h | h
+    · exact h
+    · have h1 : m.totalPosPnl.toNat * D_PNL ≤ m.realizedPool.toNat * D_PNL :=
+        Nat.mul_le_mul_right _ h
+      have h2 : m.totalPosPnl.toNat ≤ m.totalPosPnl.toNat * D_PNL := by
+        calc m.totalPosPnl.toNat = m.totalPosPnl.toNat * 1 := (Nat.mul_one _).symm
+          _ ≤ m.totalPosPnl.toNat * D_PNL := Nat.mul_le_mul_left _ (by decide)
+      omega
+  have hmin : (min m.realizedPool m.totalPosPnl).toNat = m.realizedPool.toNat := by
+    have hle : m.realizedPool ≤ m.totalPosPnl := UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt hlt)
+    rw [Std.LawfulOrderLeftLeaningMin.min_eq_left _ _ hle]
+  have hstep : ∀ c : Nat, resolvedPayoutOf (resolvedMarketOf m) c * m.totalPosPnl.toNat ≤
+      c * m.realizedPool.toNat := by
+    intro c
+    show c * (min m.realizedPool m.totalPosPnl).toNat / m.totalPosPnl.toNat *
+        m.totalPosPnl.toNat ≤ c * m.realizedPool.toNat
+    rw [hmin]
+    exact Nat.div_mul_le_self _ _
+  have hmem : ∀ (cs : List Nat) (c : Nat), c ∈ cs → c ≤ cs.sum := by
+    intro cs
+    induction cs with
+    | nil =>
+      intro c hc
+      simp at hc
+    | cons x xs ih =>
+      intro c hc
+      simp only [List.sum_cons]
+      rcases List.mem_cons.mp hc with rfl | hm
+      · omega
+      · have h2 := ih c hm
+        omega
+  have hsingle : ∀ c ∈ claims, c ≤ m.totalPosPnl.toNat := fun c hc =>
+    Nat.le_trans (hmem claims c hc) hsum
+  have hsumT : ∀ cs : List Nat, cs.sum ≤ m.totalPosPnl.toNat →
+      (cs.map (resolvedPayoutOf (resolvedMarketOf m))).sum * m.totalPosPnl.toNat ≤
+        cs.sum * m.realizedPool.toNat := by
+    intro cs
+    induction cs with
+    | nil =>
+      intro _
+      simp
+    | cons c cs ih =>
+      intro hcs
+      have hcs' : c + cs.sum ≤ m.totalPosPnl.toNat := by simpa using hcs
+      have ih' := ih (by omega)
+      simp only [List.map_cons, List.sum_cons, Nat.add_mul]
+      exact Nat.add_le_add (hstep c) ih'
+  have hbound : (claims.map (resolvedPayoutOf (resolvedMarketOf m))).sum ≤
+      m.realizedPool.toNat := by
+    apply Nat.le_of_mul_le_mul_right _ hpos
+    calc (claims.map (resolvedPayoutOf (resolvedMarketOf m))).sum * m.totalPosPnl.toNat
+        ≤ claims.sum * m.realizedPool.toNat := hsumT claims hsum
+      _ ≤ m.totalPosPnl.toNat * m.realizedPool.toNat := Nat.mul_le_mul_right _ hsum
+      _ = m.realizedPool.toNat * m.totalPosPnl.toNat := Nat.mul_comm _ _
+  have hper : ∀ c ∈ claims, resolvedPayoutOf (resolvedMarketOf m) c ≤
+      m.realizedPool.toNat := by
+    intro c hc
+    apply Nat.le_of_mul_le_mul_right _ hpos
+    calc resolvedPayoutOf (resolvedMarketOf m) c * m.totalPosPnl.toNat
+        ≤ c * m.realizedPool.toNat := hstep c
+      _ ≤ m.totalPosPnl.toNat * m.realizedPool.toNat :=
+          Nat.mul_le_mul_right _ (hsingle c hc)
+      _ = m.realizedPool.toNat * m.totalPosPnl.toNat := Nat.mul_comm _ _
+  exact ⟨hstatus, hoiL, hoiS, rfl, hmin, rfl, rfl, rfl, hper, hbound, hsingle⟩
+
+/-- Concrete bridge: the exact post-state of `uncovered_settlement_counterexample`
+    (status `STATUS_WINDDOWN`, `realizedPool = 0`, `totalPosPnl = 1`) reaches, after
+    clearing OI and `ResolveMarket`, a resolved market with `resolvedNum = 0`, so every
+    pro-rata `ClaimResolved` payout is `0 ≤ realizedPool = 0`: zero further shortfall. -/
+theorem uncovered_settlement_counterexample_proRata_bridge :
+    ∃ post : SvmState, ∃ _ : witnessSettle = .ok 1 post,
+      (Market.read post witnessMarket).status = STATUS_WINDDOWN ∧
+      (Market.read post witnessMarket).realizedPool = 0 ∧
+      (Market.read post witnessMarket).totalPosPnl.toNat = 1 ∧
+      (Market.read post witnessMarket).realizedPool.toNat * D_PNL <
+        (Market.read post witnessMarket).totalPosPnl.toNat ∧
+      ∀ claims : List Nat, claims.sum ≤ 1 →
+        (claims.map (resolvedPayoutOf (resolvedMarketOf
+          { Market.read post witnessMarket with oiLong := 0, oiShort := 0 }))).sum ≤ 0 ∧
+        ∀ c ∈ claims, resolvedPayoutOf (resolvedMarketOf
+          { Market.read post witnessMarket with oiLong := 0, oiShort := 0 }) c = 0 := by
+  have obs : match witnessSettle with
+      | .ok sf t => sf = 1 ∧ (Market.read t witnessMarket).status = STATUS_WINDDOWN ∧
+          (Market.read t witnessMarket).realizedPool = 0 ∧
+          (Market.read t witnessMarket).totalPosPnl.toNat = 1
+      | .err _ _ => False := by
+    change (1 : UInt64) = 1 ∧ STATUS_WINDDOWN = STATUS_WINDDOWN ∧ (0 : UInt64) = 0 ∧
+      (1 : Nat) = 1
+    decide
+  cases hrun : witnessSettle with
+  | err _ _ => simp only [hrun] at obs
+  | ok sf t =>
+    rw [hrun] at obs
+    obtain ⟨rfl, hst, hpool, hpnl⟩ := obs
+    have hshort : (Market.read t witnessMarket).realizedPool.toNat * D_PNL <
+        (Market.read t witnessMarket).totalPosPnl.toNat := by
+      rw [hpool, hpnl]
+      decide
+    refine ⟨t, rfl, hst, hpool, hpnl, hshort, fun claims hclaims => ?_⟩
+    have hgen := winddown_shortfall_proRata_exit_solvent
+      (m := { Market.read t witnessMarket with oiLong := 0, oiShort := 0 }) (claims := claims)
+      hst rfl rfl (by
+        show (Market.read t witnessMarket).realizedPool.toNat * D_PNL <
+          (Market.read t witnessMarket).totalPosPnl.toNat
+        exact hshort)
+      (by
+        show 0 < (Market.read t witnessMarket).totalPosPnl.toNat
+        rw [hpnl]
+        decide)
+      (by
+        show claims.sum ≤ (Market.read t witnessMarket).totalPosPnl.toNat
+        rw [hpnl]
+        exact hclaims)
+    obtain ⟨_, _, _, _, hnum, _, _, _, _, hbound, _⟩ := hgen
+    have hpool0 : ({ Market.read t witnessMarket with oiLong := 0, oiShort := 0 } : Market).realizedPool.toNat =
+        0 := by
+      have h0 : (Market.read t witnessMarket).realizedPool.toNat = 0 := by
+        rw [hpool]
+        rfl
+      exact h0
+    rw [hpool0] at hbound
+    refine ⟨hbound, fun c _ => ?_⟩
+    unfold resolvedPayoutOf
+    rw [hnum, hpool0]
+    simp
+
+/-- Positive-pool partial-shortfall split: with `0 < realizedPool` and
+    `realizedPool * D_PNL < totalPosPnl`, two claimants `a, b` with `a + b ≤ totalPosPnl`
+    split the pool pro-rata (`payout_a + payout_b ≤ realizedPool`), and claimant `a`
+    receives a positive payout whenever `totalPosPnl ≤ a * realizedPool`. -/
+theorem winddown_shortfall_positive_pool_proRata_split {m : Market} {a b : Nat}
+    (hstatus : m.status = STATUS_WINDDOWN) (hoiL : m.oiLong = 0) (hoiS : m.oiShort = 0)
+    (hpool : 0 < m.realizedPool.toNat)
+    (hshort : m.realizedPool.toNat * D_PNL < m.totalPosPnl.toNat)
+    (hpos : 0 < m.totalPosPnl.toNat) (hsum : a + b ≤ m.totalPosPnl.toNat)
+    (hposA : m.totalPosPnl.toNat ≤ a * m.realizedPool.toNat) :
+    0 < (resolvedMarketOf m).realizedPool.toNat ∧
+    resolvedPayoutOf (resolvedMarketOf m) a + resolvedPayoutOf (resolvedMarketOf m) b ≤
+      m.realizedPool.toNat ∧
+    0 < resolvedPayoutOf (resolvedMarketOf m) a := by
+  have hgen := winddown_shortfall_proRata_exit_solvent hstatus hoiL hoiS hshort hpos
+    (claims := [a, b]) (by simpa using hsum)
+  obtain ⟨_, _, _, _, hnum, hden, _, _, _, hbound, _⟩ := hgen
+  refine ⟨hpool, by simpa using hbound, ?_⟩
+  show 1 ≤ resolvedPayoutOf (resolvedMarketOf m) a
+  unfold resolvedPayoutOf
+  rw [hnum, hden, Nat.le_div_iff_mul_le hpos]
+  simpa using hposA
+
 end Percolator.Verify.TypedPnlSolvent
