@@ -16204,6 +16204,181 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     println!("  [t79] Case 4 (100% unanimous veto + post-activation rejection) OK");
 }
 
+fn read_leg_bankrupt_and_slot(svm: &LiteSVM, pfl: &Address, mkt: &Address) -> (u8, u64) {
+    let mid = read_u64(svm, mkt, MKT_MARKET_ID);
+    for slot in 0..8usize {
+        let base = LEG_HEADER + slot * LEG_STRIDE;
+        if read_u8(svm, pfl, base) != 0 && read_u64(svm, pfl, base + 8) == mid {
+            return (read_u8(svm, pfl, base + 2), read_u64(svm, pfl, base + 88));
+        }
+    }
+    panic!("leg not found for market");
+}
+
+fn run_two_bankrupt_legs_winddown_case(elf: &[u8], probe_both: bool) {
+    let mut e = BoringEnv::new(elf);
+    // im = 2000 bps (20%), mm = 1000 bps (10%), liqFee = 50 bps, tradeFee = 0, maxMove = 160 bps
+    let mkt_btc = e.create_market(100 * POS_SCALE, 10, 2000, 1000, 50, 0, 160);
+    let mkt_eth = e.create_market(100 * POS_SCALE, 10, 2000, 1000, 50, 0, 160);
+
+    // Fund insurance + buffer in both BTC and ETH markets
+    let ins_donor = Keypair::new();
+    e.svm.airdrop(&ins_donor.pubkey(), 1_000_000_000).unwrap();
+    let ins_tok = create_tok_acc(&mut e.svm, &e.mint, &ins_donor.pubkey(), 2_000 * POS_SCALE);
+    send_ok(
+        &mut e.svm,
+        ix_deposit_insurance(
+            e.prog_id, e.dex, mkt_btc, ins_donor.pubkey(), ins_tok, e.mint, e.dex_vault,
+            TOKEN_PROGRAM_ID, 500 * POS_SCALE,
+        ),
+        &e.payer, &[&e.payer, &ins_donor],
+    );
+    send_ok(
+        &mut e.svm,
+        ix_deposit_insurance(
+            e.prog_id, e.dex, mkt_eth, ins_donor.pubkey(), ins_tok, e.mint, e.dex_vault,
+            TOKEN_PROGRAM_ID, 500 * POS_SCALE,
+        ),
+        &e.payer, &[&e.payer, &ins_donor],
+    );
+    e.deposit_buffer(mkt_btc, 100 * POS_SCALE);
+    e.deposit_buffer(mkt_eth, 100 * POS_SCALE);
+
+    // Alice deposits $450 (IM = $200 BTC + $200 ETH = $400; lockedMm = $100 + $100, freeCap = $250).
+    // Bob deposits $5,000 as counterparty for both legs.
+    let alice = e.create_trader(1_000 * POS_SCALE, 450 * POS_SCALE);
+    let bob   = e.create_trader(10_000 * POS_SCALE, 5_000 * POS_SCALE);
+
+    // Alice is LONG 10 BTC @ $100 and SHORT 10 ETH @ $100 against Bob.
+    e.trade(mkt_btc, &alice, &bob, 0, 10 * POS_SCALE);
+    e.trade(mkt_eth, &bob, &alice, 0, 10 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt_btc, MKT_OI_LONG), 10 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt_eth, MKT_OI_SHORT), 10 * POS_SCALE);
+    e.check("t80-opened");
+
+    // 2. Divergent +-40% price moves (clamped across slots via UpdateOracle):
+    //    BTC drops -40% ($100 -> $60): Alice BTC long loss = $400 > posPnl(0) + freeCap($250) + lockedMm($100) = $350
+    //    ETH rises +40% ($100 -> $140): Alice ETH short loss = $400 > posPnl(0) + freeCap($250) + lockedMm($100) = $350
+    e.update_oracle(mkt_btc, 60 * POS_SCALE, 0, 0);
+    e.update_oracle(mkt_eth, 140 * POS_SCALE, 0, 0);
+
+    // 3. Advance past max_staleness (50 slots) so both markets enter STATUS_WINDDOWN via Op 14 StartWindDown
+    e.advance_slot(55);
+    send_ok(&mut e.svm, ix_start_wind_down(e.prog_id, mkt_btc, e.payer.pubkey()), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_start_wind_down(e.prog_id, mkt_eth, e.payer.pubkey()), &e.payer, &[&e.payer]);
+    assert_eq!(read_u8(&e.svm, &mkt_btc, MKT_STATUS), 1, "BTC in STATUS_WINDDOWN");
+    assert_eq!(read_u8(&e.svm, &mkt_eth, MKT_STATUS), 1, "ETH in STATUS_WINDDOWN");
+
+    // 4a. Op 13 ClearDeadLeg WITHOUT probing sibling / passing trailing sibling fails with 122 (PErr.stalePortfolioLeg)
+    send_err_custom(
+        &mut e.svm,
+        ix_clear_dead_leg(e.prog_id, e.dex, mkt_btc, alice.pfl),
+        &e.payer, &[&e.payer], 122,
+        "ClearDeadLeg without trailing sibling market fails 122 (stalePortfolioLeg)",
+    );
+    send_err_custom(
+        &mut e.svm,
+        with_trailing_markets(ix_clear_dead_leg(e.prog_id, e.dex, mkt_btc, alice.pfl), &[mkt_eth]),
+        &e.payer, &[&e.payer], 122,
+        "ClearDeadLeg with unprobed trailing sibling market fails 122 (stalePortfolioLeg)",
+    );
+
+    // 4b. Op 10 RefreshLeg with optFlag = 0 on either bankrupt leg fails with 107 (PErr.insufficientMargin)
+    send_err_custom(
+        &mut e.svm,
+        ix_refresh_leg_flag(e.prog_id, e.dex, mkt_btc, alice.pfl, 0),
+        &e.payer, &[&e.payer], 107,
+        "RefreshLeg(optFlag=0) on bankrupt BTC leg fails 107 (insufficientMargin)",
+    );
+    send_err_custom(
+        &mut e.svm,
+        ix_refresh_leg_flag(e.prog_id, e.dex, mkt_eth, alice.pfl, 0),
+        &e.payer, &[&e.payer], 107,
+        "RefreshLeg(optFlag=0) on bankrupt ETH leg fails 107 (insufficientMargin)",
+    );
+
+    // 4c. Real permissionless exit sequence on live compiled percolator.so:
+    // Step 1: Op 10 RefreshLeg with optFlag = 2 (probeBankrupt) on Alice's ETH leg (and optionally BTC leg too)
+    if probe_both {
+        send_ok(
+            &mut e.svm,
+            ix_refresh_leg_flag(e.prog_id, e.dex, mkt_btc, alice.pfl, 2),
+            &e.payer, &[&e.payer],
+        );
+        let (bm_btc, sl_btc) = read_leg_bankrupt_and_slot(&e.svm, &alice.pfl, &mkt_btc);
+        assert_eq!(bm_btc, 1, "BTC bankruptMark stamped = 1");
+        assert_eq!(sl_btc, e.slot, "BTC lastRefreshSlot stamped = curSlot");
+    }
+    send_ok(
+        &mut e.svm,
+        ix_refresh_leg_flag(e.prog_id, e.dex, mkt_eth, alice.pfl, 2),
+        &e.payer, &[&e.payer],
+    );
+    let (bm_eth, sl_eth) = read_leg_bankrupt_and_slot(&e.svm, &alice.pfl, &mkt_eth);
+    assert_eq!(bm_eth, 1, "ETH bankruptMark stamped = 1");
+    assert_eq!(sl_eth, e.slot, "ETH lastRefreshSlot stamped = curSlot");
+
+    // Step 2: In the SAME slot, Op 13 ClearDeadLeg on Alice's BTC leg WITH trailing sibling market mkt_eth
+    send_ok(
+        &mut e.svm,
+        with_trailing_markets(ix_clear_dead_leg(e.prog_id, e.dex, mkt_btc, alice.pfl), &[mkt_eth]),
+        &e.payer, &[&e.payer],
+    );
+    assert_eq!(find_leg(&e, alice.pfl, mkt_btc), (0, 0), "Alice BTC leg flattened");
+    assert_eq!(read_u64(&e.svm, &mkt_btc, MKT_OI_LONG), 0, "BTC oiLong dropped to 0");
+    // In probe_both mode, syncLegMargins on BTC cleared bankruptMark = 0 during ClearDeadLeg(BTC); ETH remains stamped = 1.
+    let (bm_eth_mid, _) = read_leg_bankrupt_and_slot(&e.svm, &alice.pfl, &mkt_eth);
+    assert_eq!(bm_eth_mid, 1, "ETH leg still bankrupt-marked before its own ClearDeadLeg");
+
+    // Step 3: Op 13 ClearDeadLeg on Alice's ETH leg: accounts = (dex, mkt_eth, alice.pfl)
+    send_ok(
+        &mut e.svm,
+        ix_clear_dead_leg(e.prog_id, e.dex, mkt_eth, alice.pfl),
+        &e.payer, &[&e.payer],
+    );
+    assert_eq!(find_leg(&e, alice.pfl, mkt_eth), (0, 0), "Alice ETH leg flattened");
+    assert_eq!(read_u64(&e.svm, &mkt_eth, MKT_OI_SHORT), 0, "ETH oiShort dropped to 0");
+    assert_eq!(e.capital(&alice), 0, "Alice bankrupt capital exhausted");
+
+    // Step 4: Clear Bob's winning/solvent legs via Op 13 ClearDeadLeg on both markets
+    send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, mkt_btc, bob.pfl), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, mkt_eth, bob.pfl), &e.payer, &[&e.payer]);
+    for m in [mkt_btc, mkt_eth] {
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_LONG), 0, "oiLong = 0");
+        assert_eq!(read_u64(&e.svm, &m, MKT_OI_SHORT), 0, "oiShort = 0");
+        assert_eq!(read_u64(&e.svm, &m, MKT_ACTIVE_LEGS), 0, "activeLegs = 0");
+    }
+
+    // Step 5: Op 16 ResolveMarket on BOTH markets
+    send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, mkt_btc), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, mkt_eth), &e.payer, &[&e.payer]);
+    assert_eq!(read_u8(&e.svm, &mkt_btc, MKT_STATUS), 2, "BTC STATUS_RESOLVED");
+    assert_eq!(read_u8(&e.svm, &mkt_eth, MKT_STATUS), 2, "ETH STATUS_RESOLVED");
+
+    // Step 6: Op 17 ClaimResolved + Op 7 WithdrawCollateral for Bob
+    // BTC: Alice had $350 cap/locked + $50 buffer = $400 realizedPool (100% payout of Bob's $400 win).
+    // ETH: Alice had $100 locked + $100 buffer = $200 realizedPool (50% pro-rata payout of Bob's $400 win).
+    send_ok(&mut e.svm, ix_claim_resolved(e.prog_id, e.dex, mkt_btc, bob.pfl), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_claim_resolved(e.prog_id, e.dex, mkt_eth, bob.pfl), &e.payer, &[&e.payer]);
+    let bob_expected = 5_000 * POS_SCALE + 400 * POS_SCALE + 200 * POS_SCALE;
+    assert_eq!(e.capital(&bob), bob_expected, "Bob claimed pro-rata payouts ($400 BTC + $200 ETH)");
+    let bob_withdrawn = e.withdraw_all(&bob);
+    assert_eq!(bob_withdrawn, bob_expected, "Bob withdrew full pro-rata payout");
+    assert_eq!(e.spl(&bob), bob.init_spl + 600 * POS_SCALE, "Bob SPL balance reflects exact net payout");
+    assert_eq!(e.capital(&bob), 0, "Bob portfolio empty after WithdrawCollateral");
+
+    e.check(if probe_both { "t80-probe-both-exit" } else { "t80-probe-sibling-exit" });
+}
+
+/// Issue #66 investigation: Two simultaneously bankrupt cross-margin legs in wound-down markets
+/// exit permissionlessly via `Op 10 RefreshLeg(optFlag=2)` (`probeBankrupt`) + `Op 13 ClearDeadLeg`
+/// with trailing sibling market accounts in the same slot.
+pub fn test_80_two_bankrupt_legs_winddown_exit(elf: &[u8]) {
+    run_two_bankrupt_legs_winddown_case(elf, false);
+    run_two_bankrupt_legs_winddown_case(elf, true);
+    println!("  [t80] Two-bankrupt-legs winddown exit (single-probe & both-probe) PASSED!");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -16443,5 +16618,11 @@ mod tests {
         let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
             .expect("build/incentives_module.so missing");
         test_79_governance_veto_pending_activation(&gov_elf, &inc_elf);
+    }
+
+    #[test]
+    fn boring_80_two_bankrupt_legs_winddown_exit() {
+        let (e, _, _, _, _, _, _, _, _) = load_elfs();
+        test_80_two_bankrupt_legs_winddown_exit(&e);
     }
 }

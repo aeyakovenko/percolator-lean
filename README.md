@@ -136,8 +136,11 @@ When a losing position settles a loss on a market, cash is taken strictly in thi
 
 ### 10. If the oracle dies (or the market winds down).
 - **Promise:** Anyone can start a wind-down once the oracle passes its staleness limit, and a buffer-emptying or >1000:1 bankruptcy enters wind-down automatically. Once in wind-down, anyone can close open positions one leg at a time at the last mark, resolve the market and let you claim. A dead market never blocks your other markets.
-- **Who signs what:** `Op 14` (start wind-down), `Op 10` (refresh leg), `Op 13` (clear dead leg), `Op 16` (resolve) and `Op 17` (claim) are **permissionless**. **`Op 7` (withdraw) always needs the portfolio owner's signature** — a third party can clear and resolve for you, but only you can move the money out.
-- **Cross-margin catch:** if a cleared leg has a shortfall, every other open leg must already be refreshed in the current slot and its market passed as a trailing account; a stale sibling blocks `Op 13` until a permissionless `Op 10` refreshes it.
+- **Who signs what:** `Op 14` (start wind-down), `Op 10` (refresh leg, `optFlag = 0` settle or `optFlag = 2` `probeBankrupt`), `Op 13` (clear dead leg — which replaced removed `Op 15 ForceClosePair` with permissionless per-leg clearing), `Op 16` (resolve) and `Op 17` (claim) are **permissionless**. **`Op 7` (withdraw) always needs the portfolio owner's signature** — a third party can clear and resolve for you, but only you can move the money out.
+- **Cross-margin catch (including multiple bankrupt legs):** if a cleared leg has a shortfall (`sf > 0`), `Op 13 ClearDeadLeg` enforces `checkAllLegsFreshLoop` (`requireLocked = false`): every other open leg must have `lastRefreshSlot == curSlot` and its `Market` account passed as a trailing account `(dex, mkt, pfl, siblingMkts...)`, otherwise `Op 13` fails with `PErr.stalePortfolioLeg (122)`. A solvent sibling refreshes with `Op 10 RefreshLeg(optFlag = 0)`, whereas a **bankrupt** sibling rejects `Op 10(optFlag = 0)` with `PErr.insufficientMargin (107)`. To exit a portfolio with multiple simultaneously bankrupt legs in wind-down:
+  1. Stamp each bankrupt sibling leg in the current slot with `Op 10 RefreshLeg(optFlag = 2)` (`probeBankrupt`, `[10, 2]`), which verifies `loss > posPnl + freeCap + lockedMm` and sets `bankruptMark = 1, lastRefreshSlot = curSlot`.
+  2. In the **same slot**, call `Op 13 ClearDeadLeg` on one leg passing all trailing sibling market accounts `(dex, mkt, pfl, siblingMkts...)` — `ClearDeadLeg` re-verifies live bankruptcy for each `bankruptMark == 1` sibling and flattens `mkt`'s leg.
+  3. Call `Op 13 ClearDeadLeg` on each remaining leg one by one, then `Op 16 ResolveMarket` and `Op 17 ClaimResolved` (+ `Op 7 WithdrawCollateral` for counterparties/winners).
 - **Example:** Your market's oracle stops past its staleness limit while you hold $10,000 of collateral. Anyone starts wind-down and closes every open leg without a counterparty or your signature, resolves the market, and you withdraw with your own signature while your other markets keep operating.
 - **Catch:** On a live market with a fresh oracle and non-empty buffer, closing still needs a counterparty; exit assumes your transactions get included in blocks.
 - **Proof (Tier B).** The compiled `Core.dispatch` exit witnesses cover single-market or flat-sibling portfolios.
@@ -164,7 +167,8 @@ When a losing position settles a loss on a market, cash is taken strictly in thi
   reaches `Op 14` on an empty market. The exit witnesses start from their own preconditions.
   [Genesis reachability](Percolator/Verify/TypedGenesisReachable.lean#L1051),
   [wind-down reachability](Percolator/Verify/TypedWindDownTrace.lean#L3550).
-  LiteSVM exercises exit paths in `boring_45`–`boring_49`, `boring_55`, and `boring_57`.
+- Constructive bankrupt-probe witness (stamping `bankruptMark = 1` and `lastRefreshSlot = curSlot` via `Op 10 RefreshLeg(optFlag = 2)`): [`op10_probeBankrupt_constructive`](Percolator/Verify/TypedWindDownAndLiveness.lean#L474).
+  LiteSVM exercises exit paths in `boring_45`–`boring_49`, `boring_55`, `boring_57`, and `boring_80` (two simultaneously bankrupt cross-margin legs in wound-down markets).
 
 ### 11. Withdrawing.
 - **Promise:** If you are above initial margin after the withdrawal, one transaction signed by you gets the money out. A stalled oracle does not block it when your other legs are flat or already refreshed.

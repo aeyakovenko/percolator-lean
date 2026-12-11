@@ -65,8 +65,8 @@ All four on-chain account structures are zero-copy fixed-size byte buffers decla
 | `48` | `32` | `oracleAuth` | Authorized oracle signer/program |
 | `80` | `8` | `markPrice` | Latest mark price (`E6`) |
 | `88` | `8` | `lastOracleSlot` | Last oracle update slot |
-| `96` | `8` | `windDownSlot` | Slot wind-down started |
-| `104` | `8` | `exitWindow` | Exit window duration in slots (`[10, 216_000]`) |
+| `96` | `8` | `windDownSlot` | Legacy reserved zero (`Layout.lean` field retained in ABI; unused by `Core`) |
+| `104` | `8` | `exitWindow` | Legacy reserved zero (`Layout.lean` field retained in ABI; unused by `Core`, wind-down `ClearDeadLeg` has no wait) |
 | `112` | `8` | `maxStaleness` | Max oracle age (`≤ 9_000` slots) *(bytes 120..127 reserved 0)* |
 | `128` | `8` | `imBps` | Initial margin (bps) |
 | `136` | `8` | `mmBps` | Maintenance margin (bps) |
