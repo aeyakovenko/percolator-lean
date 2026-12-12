@@ -1,15 +1,17 @@
 /-
   Percolator.Verify.TypedMigrationBounty
 
-  Compositional formal proof of:
-    "Frozen upgrade keys + unconditional withdrawal-to-migrate regardless of arbitrary user
-     transaction sequences (assuming no LVR, oracle, or keeper attacks)"
+  Scoped Core histories, loader-linked immutability, constructive migration exits,
+  sequential LP redemption arithmetic, insurance NAV, and governance escrow/schedule compositions.
 -/
 import Percolator.Verify.TypedComposition
 import Percolator.Verify.TypedFrozenAndGenesis
 import Percolator.Verify.TypedOutageExit
 import Percolator.Verify.TypedGeneralLiveness
 import Percolator.Verify.TypedVaultAuditSpecs
+import Percolator.Verify.TypedChainSums
+import Percolator.Verify.TypedPnlSolvent
+import Percolator.Verify.TypedMultiMarketOutageExit
 import Percolator.Verify.TypedIncentivesSpecs
 
 namespace Percolator.Verify.TypedMigrationBounty
@@ -19,6 +21,7 @@ open Percolator
 open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.TypedComposition
 open Percolator.Verify.TypedFrozenAndGenesis
+open Percolator.Verify.TypedMultiMarketOutageExit
 open Percolator.Verify.TypedOutageExit
 open Percolator.Verify.TypedGeneralLiveness
 open Percolator.Verify.TypedVaultAmmRewards
@@ -37,6 +40,17 @@ private theorem vaultScopedTrace_cast {w : TypedWorld} {c0 c1 c2 : AccountDb}
     VaultScopedTrace w (h ▸ tr) := by
   subst h
   exact sc
+
+def CoreWithdrawPost (c post : Chain) (pid dexKey pflKey destKey vaultKey : Pubkey) (d f dst vlt : ChainAcct)
+    (amount : UInt64) : Prop :=
+  (∀ key, key ≠ dexKey → key ≠ pflKey → key ≠ destKey → key ≠ vaultKey → post.accts key = c.accts key) ∧
+  ∃ d' f' vlt' dst', post.accts dexKey = some d' ∧ post.accts pflKey = some f' ∧ post.accts vaultKey = some vlt' ∧
+    post.accts destKey = some dst' ∧ d'.owner = pid ∧ f'.owner = pid ∧ vlt'.owner = vlt.owner ∧ dst'.owner = dst.owner ∧
+    d'.data.size = d.data.size ∧ f'.data.size = f.data.size ∧ vlt'.data.size = vlt.data.size ∧ dst'.data.size =
+    dst.data.size ∧ (dexOf d').totalCapital = (dexOf d).totalCapital - amount ∧ (dexOf d').vaultBalance =
+    (dexOf d).vaultBalance - amount ∧ (PortfolioHeader.readBytes f'.data).capital = (PortfolioHeader.readBytes
+      f.data).capital - amount ∧ vlt'.splAmount =
+    vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount
 
 /-- **Theorem 1 (`bounty_core_frozen_and_withdraw_to_migrate`)**:
     Over ANY arbitrary `w.AgaveTrace c0 cN` with `VaultScopedTrace w tr` and `h0 : w.Inv c0`,
@@ -100,7 +114,9 @@ theorem bounty_core_frozen_and_withdraw_to_migrate
           [ownerKey] ix w.progId) = .ok () t ∧
       cOut = commitTx cN (withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey)
         [ownerKey] t ∧
-      w.AgaveTrace c0 cOut ∧ w.Inv cOut ∧ w.Frozen c0 cOut ∧
+       (∃ trOut : w.AgaveTrace c0 cOut, VaultScopedTrace w trOut) ∧
+      CoreWithdrawPost cN cOut w.progId w.dexKey pflKey destKey w.vaultKey d f dst vlt amount ∧
+      w.Inv cOut ∧ w.Frozen c0 cOut ∧
       RulesFrozen w.progId w.dexKey c0 cOut ∧
       w.liabilities cOut = w.vaultBal cOut ∧ w.vaultBal cOut ≤ w.splBal cOut ∧
       ∃ d' f' vlt' dst',
@@ -120,14 +136,16 @@ theorem bounty_core_frozen_and_withdraw_to_migrate
     unfold DexBucketsConserved dexOf at hdCons
     omega
   have hSplBal : amount.toNat ≤ vlt.splAmount.toNat := Nat.le_trans hVaultBalGe hvBal
-  obtain ⟨t, disp, _, _, d', f', vlt', dst', hd', hf', hv', hdst', _, _, _, _, _, _, _, _,
-      tc, vb, cap, va, da⟩ :=
+  obtain ⟨t, disp, _, post⟩ :=
     op7_withdraw_constructive cN w.progId w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
       d f dst mnt vlt ix amount bounds distinct hd hf hdst hmnt hvlt ixOp ixLen ixAmt amtPos
       ⟨hdIs.1, pflOwn⟩ ⟨hdIs.2.1, pflSz⟩ ⟨hdIs.2.2, pflMagic⟩ linked tokId dexMint hdVlt
       flat capGe noOv imOk totCapGe hVaultBalGe ⟨hvIs.1, splOwn.1, splOwn.2⟩
       ⟨hvIs.2.1, splSz.1, splSz.2⟩ mintInit mintDec hvIs.2.2 destSt
       (hvMint.trans dexMint) destMint vaultNN destNN hvAuth hSplBal splNoOv pda w.hVaultOff
+  have fullPost : CoreWithdrawPost cN _ w.progId w.dexKey pflKey destKey w.vaultKey d f dst vlt amount := post
+  obtain ⟨_, d', f', vlt', dst', hd', hf', hv', hdst', _, _, _, _, _, _, _, _,
+      tc, vb, cap, va, da⟩ := post
   let metas := withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
   let hSignList : ∀ k ∈ ([ownerKey] : List Pubkey), w.allowedSigners k ∧ ¬ w.isOffCurve k :=
     fun k hk => (List.mem_singleton.mp hk) ▸ hOwnerSign
@@ -149,119 +167,389 @@ theorem bounty_core_frozen_and_withdraw_to_migrate
   obtain ⟨hInvOut, hFrzOut, hLiabOut, hBalOut, _⟩ :=
     programAgaveTrace_vault_never_insolvent w scopeOut h0
   refine ⟨hInvN, hFrzN, rulesFrozen_of_authFrozen hFrzN, hLiabN, hBalN, ?_,
-    t, commitTx cN metas [ownerKey] t, disp, rfl, hExec ▸ trOut0, hInvOut, hFrzOut,
+    t, commitTx cN metas [ownerKey] t, disp, rfl, ⟨hExec ▸ trOut0, scopeOut⟩, fullPost, hInvOut, hFrzOut,
     rulesFrozen_of_authFrozen hFrzOut, hLiabOut, hBalOut, d', f', vlt', dst',
     hd', hf', hv', hdst', tc, vb, cap, va, da⟩
   intro log ctr
   have hb := bounty_not_claimable w ctr h0
   exact ⟨hb.2.2.2.2.1, hb.2.2.2.2.2.1, no_unauthorized_outflow w ctr h0⟩
 
-/-- **Theorem 2 (`bounty_lp_and_insurance_withdraw_to_migrate`)**:
-    Assuming no LVR, oracle, or keeper attacks, both isolated LP modules support unconditional
-    withdrawal-to-migrate:
-    - `PercolatorVault`: 50% equity immediate withdrawal headroom from any 10%-IM-admitted state,
-      100% sum-of-withdrawals solvency once unwound, un-griefable AMM exit vs cancel, and
-      `vault_bounty_not_claimable`.
-    - `InsuranceModule`: when no fronting deficit (`F = 0`), pro-rata cash withdrawals preserve
-      share-price NAV, positive payouts when `S ≤ burn * I`, exact compiled payout arithmetic,
-      and share-burn accounting. -/
-theorem bounty_lp_and_insurance_withdraw_to_migrate :
-    (type_of% @PercolatorVault.pv_hysteresis_half_equity_withdrawal_headroom) ∧
-    (type_of% @PercolatorVault.pv_hysteresis_exit_gate_passes) ∧
-    (type_of% @PercolatorVault.pv_sum_withdrawals_solvent) ∧
-    (type_of% @op7_full_preconditions_and_ungriefability) ∧
-    (type_of% @op8_full_preconditions_and_symmetric_ungriefability) ∧
-    (type_of% @op7_op8_handlers_mutually_exclusive) ∧
-    (type_of% @vault_bounty_not_claimable) ∧
-    (∀ I S b : Nat, 0 < S → b ≤ S →
-      let payout := (b * I) / S
-      payout ≤ I ∧ I * (S - b) ≤ (I - payout) * S) ∧
-    (type_of% @withdraw_exact_payout_nonzero) ∧
-    (type_of% @compiled_withdraw_exact_payout) ∧
-    (type_of% @insModule_withdraw_share_burn) :=
-  ⟨@PercolatorVault.pv_hysteresis_half_equity_withdrawal_headroom,
-   @PercolatorVault.pv_hysteresis_exit_gate_passes,
-   @PercolatorVault.pv_sum_withdrawals_solvent,
-   @op7_full_preconditions_and_ungriefability,
-   @op8_full_preconditions_and_symmetric_ungriefability,
-   @op7_op8_handlers_mutually_exclusive,
-   @vault_bounty_not_claimable,
-   fun I S b hS hLe =>
-     let h := withdraw_cash_only_preserves_both I 0 S b hS hLe
-     ⟨h.1, h.2.1⟩,
-   @withdraw_exact_payout_nonzero,
-   @compiled_withdraw_exact_payout,
-   @insModule_withdraw_share_burn⟩
+/-- Core invocations keep this key read-only. External steps use the runtime ownership rule. -/
+inductive CoreReadOnly (w : TypedWorld) (key : Pubkey) :
+    {c c' : AccountDb} → {sg : List Pubkey} → w.Step c c' sg → Prop
+  | tick {c c'} (slot accts) : CoreReadOnly w key (.tick (c := c) (c' := c') slot accts)
+  | external {c c'} (ext ne law) : CoreReadOnly w key (.externalTx (c := c) (c' := c') ext ne law)
+  | target {c metas sg ix} (bounds sign) (ro : metaIsWritable metas key = false) :
+      CoreReadOnly w key (.targetTx c metas sg ix bounds sign)
+  | inbound {c metas sg ix} (bounds sign) (ro : metaIsWritable metas key = false) :
+      CoreReadOnly w key (.inboundCpi c metas sg ix bounds sign)
+  | matcher {c metas sg ix handler} (policy guard bounds sign) (ro : metaIsWritable metas key = false) :
+      CoreReadOnly w key (.matcherTx c metas sg ix handler policy guard bounds sign)
 
-/-- **Theorem 3 (`bounty_gov_frozen_and_non_destructive_migration`)**:
-    Over ANY `EscrowTrace` and ANY `SchedTrace`, governance escrow stays full-reserve so voters
-    can unlock and migrate after `votingEndSlot`; governance holds zero mint authority, treasury,
-    or Core/Vault custody; `AddTarget` migrates future incentives to a new frozen program without
-    mutating any existing account; schedule writes obey `activationDelayEpochs ≥ 1` timelock;
-    and a strict `50%+1+ε` counter-vote can veto any pending change instantly. -/
-theorem bounty_gov_frozen_and_non_destructive_migration :
-    (type_of% @gov_51pct_bounded_to_future_emissions_and_locked_stake) ∧
-    (type_of% @incentives_addTarget_migrates_without_mutating_existing) ∧
-    (type_of% @schedTrace_timelocked) :=
-  ⟨@gov_51pct_bounded_to_future_emissions_and_locked_stake,
-   @incentives_addTarget_migrates_without_mutating_existing,
-   @schedTrace_timelocked⟩
+inductive ReadOnlyHistory (w : TypedWorld) (key : Pubkey) :
+    {c c' : AccountDb} → w.AgaveTrace c c' → Prop
+  | refl (c) : ReadOnlyHistory w key (.refl c)
+  | step {c0 c1 c2 sg} {tr : w.AgaveTrace c0 c1} {st : w.Step c1 c2 sg}
+      (pre : ReadOnlyHistory w key tr) (ro : CoreReadOnly w key st) : ReadOnlyHistory w key (.step tr st)
 
-/-- **Theorem 4 (`bounty_freeze_keys_and_withdraw_to_migrate`)**:
-    Master compositional headline combining Core frozen authorities/rules + constructive `Op 7`
-    withdrawal-to-migrate over arbitrary traces (plus stale-oracle open-leg withdrawal and live
-    opcode exhaustion), LP & insurance vault withdrawal-to-migrate (`PercolatorVault` 50% headroom
-    + unwound 100% solvency + un-griefable exit; `InsuranceModule` `F = 0` NAV-preserving
-    withdrawal + share burn), and governance non-custodial escrow + non-destructive incentive
-    migration + timelock/veto guarantees. -/
-theorem bounty_freeze_keys_and_withdraw_to_migrate
-    (totalIm equity payoutLp totalShares capital : Nat) (sharesList : List Nat)
-    (hIm : totalIm ≤ equity / 10) (hPay : payoutLp ≤ equity / 2)
-    (hShares : sharesList.sum ≤ totalShares)
-    (I S b burn dly xCap pend payoutIns : Nat) (hS : 0 < S) (hb : b ≤ S)
-    (hEq : payoutIns = if dly = 0 then mulDivNat burn I S
+/-- Lamports may grow, but the funded portfolio's owner and data survive the whole history. -/
+theorem readOnly_history_portfolio {w : TypedWorld} {key : Pubkey} {c0 cN : AccountDb}
+    {tr : w.AgaveTrace c0 cN} (history : ReadOnlyHistory w key tr) {f0 : ChainAcct}
+    (get : c0.accts key = some f0) (own : f0.owner = w.progId) :
+    ∃ fN, cN.accts key = some fN ∧ fN.owner = w.progId ∧ fN.data = f0.data := by
+  induction history with
+  | refl => exact ⟨f0, get, own, rfl⟩
+  | @step c1 c2 sg tr st pre ro ih =>
+    obtain ⟨f, hf, ho, data⟩ := ih
+    cases ro with
+    | tick _ accts => exact ⟨f, by rw [accts, hf], ho, data⟩
+    | external _ ne ext =>
+      obtain ⟨lam, _, post⟩ := ProgramAgaveStep.externalTx_preserves_progOwned ne ext hf ho
+      exact ⟨{ f with lamports := lam }, post, ho, data⟩
+    | target _ _ ro =>
+      exact ⟨f, (executeChainTxnWithCpi_readOnly_eq _ _ _ _ _ _ _ ro).trans hf, ho, data⟩
+    | inbound _ _ ro =>
+      exact ⟨f, (executeChainTxnWithCpi_readOnly_eq _ _ _ _ _ _ _ ro).trans hf, ho, data⟩
+    | matcher _ _ _ _ ro =>
+      exact ⟨f, (executeChainTxnWithCpi_readOnly_eq _ _ _ _ _ _ _ ro).trans hf, ho, data⟩
+
+/-- A portfolio funded and flat at the start survives read-only Core history and exits in full. -/
+theorem bounty_core_readOnly_history_full_capital
+    (w : TypedWorld) {c0 cN : AccountDb} {tr : w.AgaveTrace c0 cN}
+    (scope : VaultScopedTrace w tr) (h0 : w.Inv c0)
+    (pflKey ownerKey destKey mintKey tokKey : Pubkey)
+    (history : ReadOnlyHistory w pflKey tr)
+    (sums : TypedChainSums.TypedChainBucketSumsConserved w.progId cN w.dexKey)
+    (d f0 dst mnt vlt : ChainAcct) (ix : ByteArray)
+    (hOwnerSign : w.allowedSigners ownerKey ∧ ¬ w.isOffCurve ownerKey)
+    (hSeedDom : ∀ bump : UInt8, w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT w.dexKey bump))
+    (bounds : AgaveTxBounds cN (withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey)
+      [ownerKey] ix)
+    (distinct : [w.dexKey, pflKey, ownerKey, destKey, mintKey, w.vaultKey, tokKey].Nodup)
+    (hd : cN.accts w.dexKey = some d) (hf0 : c0.accts pflKey = some f0)
+    (hdst : cN.accts destKey = some dst) (hmnt : cN.accts mintKey = some mnt)
+    (hvlt : cN.accts w.vaultKey = some vlt)
+    (ixOp : byteArrayRead ix 0 = IxOp.withdrawCollateral) (ixLen : 9 ≤ ix.size)
+    (ixAmt : byteArrayReadU64 ix 1 = (PortfolioHeader.readBytes f0.data).capital) (amtPos : 0 <
+      (PortfolioHeader.readBytes f0.data).capital.toNat)
+    (pflOwn : f0.owner = w.progId) (pflSz : f0.data.size = portfolioLayout.totalSize.toNat)
+    (pflMagic : (PortfolioHeader.readBytes f0.data).magic = MAGIC_PORTFOLIO)
+    (linked : (PortfolioHeader.readBytes f0.data).dex = w.dexKey ∧
+      (PortfolioHeader.readBytes f0.data).owner = ownerKey)
+    (tokId : tokKey = splTokenProgId) (dexMint : (Dex.readBytes d.data).quoteMint = mintKey)
+    (flat : ∀ j : UInt64, j.toNat < 8 →
+      (portfolioLayout.readSlotBytes f0.data j.toNat).active = 0 ∨
+      (portfolioLayout.readSlotBytes f0.data j.toNat).side = SIDE_FLAT)
+    (imZero : (PortfolioHeader.readBytes f0.data).totalIm = 0)
+    (splOwn : mnt.owner = splTokenProgId ∧ dst.owner = splTokenProgId)
+    (splSz : mnt.data.size = 82 ∧ dst.data.size = 165)
+    (mintInit : byteArrayRead mnt.data 45 = 1)
+    (mintDec : byteArrayRead mnt.data 44 = (Dex.readBytes d.data).decimals)
+    (destSt : byteArrayRead dst.data 108 = 1)
+    (destMint : byteArrayReadPubkey dst.data 0 = mintKey)
+    (vaultNN : byteArrayReadU32 vlt.data 109 = 0) (destNN : byteArrayReadU32 dst.data 109 = 0)
+    (splNoOv : dst.splAmount.toNat + (PortfolioHeader.readBytes f0.data).capital.toNat < 2 ^ 64)
+    (pda : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT w.dexKey (Dex.readBytes d.data).vaultBump)
+      (pubkeyToBytes w.progId) = pubkeyToBytes w.vaultKey) :
+    ∃ t cOut, Core.dispatch ACC_MEM_LO
+      (serializeTx cN (withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey)
+        [ownerKey] ix w.progId) = .ok () t ∧
+      cOut = commitTx cN (withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey)
+        [ownerKey] t ∧
+      (∃ trOut : w.AgaveTrace c0 cOut, VaultScopedTrace w trOut) ∧
+      w.Inv cOut ∧ w.Frozen c0 cOut ∧
+      ∃ f' dst', cOut.accts pflKey = some f' ∧ cOut.accts destKey = some dst' ∧
+        (PortfolioHeader.readBytes f'.data).capital = 0 ∧
+        dst'.splAmount = dst.splAmount + (PortfolioHeader.readBytes f0.data).capital := by
+  obtain ⟨f, hf, own, data⟩ := readOnly_history_portfolio history hf0 pflOwn
+  have sumsBound := sums.portfolio_le_totalCapital
+    (key := pflKey) ⟨hf, ⟨own, by simpa [data] using pflSz,
+      by simpa [pflOf, data] using pflMagic⟩, by simpa [pflOf, data] using linked.1⟩
+  have total : (PortfolioHeader.readBytes f0.data).capital.toNat ≤
+      (Dex.readBytes d.data).totalCapital.toNat := by
+    simp only [TypedChainSums.portfolioCredit, pflOf, dexOf, Chain.acctOrEmpty, hd, data] at sumsBound
+    omega
+  have noOv : ((PortfolioHeader.readBytes f.data).capital.toNat -
+      (PortfolioHeader.readBytes f0.data).capital.toNat) +
+      (PortfolioHeader.readBytes f.data).totalLockedMm.toNat < 2 ^ 64 := by
+    simp only [data, Nat.sub_self, Nat.zero_add]
+    exact UInt64.toNat_lt _
+  have imOk : (PortfolioHeader.readBytes f.data).totalIm.toNat ≤
+      ((PortfolioHeader.readBytes f.data).capital.toNat -
+        (PortfolioHeader.readBytes f0.data).capital.toNat) +
+        (PortfolioHeader.readBytes f.data).totalLockedMm.toNat := by
+    simp [data, imZero]
+  obtain ⟨_, _, _, _, _, _, t, cOut, run, commit, scopeOut, _, inv, frozen,
+    _, _, _, d', f', v', dst', hd', hf', hv', hdst', _, _, capital, _, credit⟩ :=
+    bounty_core_frozen_and_withdraw_to_migrate w scope h0 pflKey ownerKey destKey mintKey tokKey
+      d f dst mnt vlt ix (PortfolioHeader.readBytes f0.data).capital hOwnerSign hSeedDom bounds
+      distinct hd hf hdst hmnt hvlt ixOp ixLen ixAmt amtPos own (data ▸ pflSz) (data ▸ pflMagic)
+      (data ▸ linked) tokId dexMint (data ▸ flat) (by simp [data]) noOv imOk total
+      splOwn splSz mintInit mintDec destSt destMint vaultNN destNN splNoOv pda
+  exact ⟨t, cOut, run, commit, scopeOut, inv, frozen, f', dst', hf', hdst',
+    by simpa [data] using capital, credit⟩
+
+private theorem vaultScopedTrace_trans {w : TypedWorld} {c0 c1 c2 : AccountDb}
+    {t1 : w.AgaveTrace c0 c1} {t2 : w.AgaveTrace c1 c2}
+    (s1 : VaultScopedTrace w t1) (s2 : VaultScopedTrace w t2) :
+    VaultScopedTrace w (t1.trans t2) := by
+  induction s2 with
+  | refl => exact s1
+  | step _ sc ih => exact .step ih sc
+
+private abbrev firstMatchingLeg (f : ChainAcct) (idx marketId : UInt64) : Prop :=
+  ∀ j < idx.toNat, let leg := legOf f j
+    leg.active = 0 ∨ leg.marketId ≠ marketId
+private abbrev settledLeg (leg : Leg) (m : Market) : Prop :=
+  leg.entryK = (if leg.side = SIDE_LONG then m.kLong else m.kShort) ∧ leg.posPnl = 0
+private abbrev marginFits (total cached minimum : UInt64) : Prop :=
+  (if total ≥ cached then total - cached else 0).toNat + minimum.toNat < 2 ^ 64
+/-- Append the constructive stale open-leg exit to a scoped history. The exit's vault seed
+    coverage is explicit, and all compiled exit preconditions and exact payouts are retained. -/
+theorem bounty_core_outage_exit_scoped
+    (w : TypedWorld) {c0 cN : AccountDb} {tr : w.AgaveTrace c0 cN}
+    (scope : VaultScopedTrace w tr) (h0 : w.Inv c0)
+    (exitScope : ∀ {cOut} (t : w.AgaveTrace cN cOut), VaultScopedTrace w t)
+    (mktKey pflKey ownerKey destKey mintKey tokKey : Pubkey)
+    (d m f dst mnt vlt : ChainAcct) (ix : ByteArray) (amount : UInt64) (hc : ChainDataBounded cN)
+    (distinct : [w.dexKey, mktKey, pflKey, ownerKey, destKey, mintKey, w.vaultKey, tokKey].Nodup)
+    (hd : cN.accts w.dexKey = some d) (hm : cN.accts mktKey = some m) (hf : cN.accts pflKey = some f)
+    (hdst : cN.accts destKey = some dst) (hmnt : cN.accts mintKey = some mnt) (hvlt : cN.accts w.vaultKey = some vlt)
+    (owner : d.owner = w.progId ∧ m.owner = w.progId ∧ f.owner = w.progId) (size : d.data.size = Dex.size.toNat ∧
+      m.data.size =
+    Market.size.toNat ∧ f.data.size = portfolioLayout.totalSize.toNat)
+    (magic : (dexOf d).magic = MAGIC_DEX ∧ (mktOf m).magic = MAGIC_MARKET ∧ (pflOf f).magic = MAGIC_PORTFOLIO)
+    (linked : (mktOf m).dex = w.dexKey ∧ (pflOf f).dex = w.dexKey) (pflOwner : (pflOf f).owner = ownerKey)
+    (active : (mktOf m).status = STATUS_ACTIVE)
+    (stale : (mktOf m).lastOracleSlot.toNat + (mktOf m).maxStaleness.toNat < cN.slot.toNat) (idx : UInt64) (idxLt :
+      idx.toNat < 8)
+    (first : firstMatchingLeg f idx (mktOf m).marketId) (target : let l := legOf f idx.toNat
+    l.active ≠ 0 ∧ l.marketId = (mktOf m).marketId ∧ l.market = mktKey ∧ l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+    (settled : settledLeg (legOf f idx.toNat) (mktOf m)) (ol : (mktOf m).oiLong = 0)
+    (os : (mktOf m).oiShort = 0) (rbEq : (legOf f idx.toNat).rawBasis =
+    (if (legOf f idx.toNat).side = SIDE_LONG then (mktOf m).rawBasisLong else (mktOf m).rawBasisShort)) (rbOther :
+    (if (legOf f idx.toNat).side = SIDE_LONG then (mktOf m).rawBasisShort else (mktOf m).rawBasisLong) = 0)
+    (legsOne : (mktOf m).activeLegs = 1) (pnl : (mktOf m).totalPosPnl ≠ 0)
+    (mmFits : marginFits (pflOf f).totalMm (legOf f idx.toNat).cachedMm (mktOf m).minMm)
+    (imFits : marginFits (pflOf f).totalIm (legOf f idx.toNat).cachedIm (mktOf m).minMm)
+    (lockFits : (legOf f idx.toNat).lockedMm.toNat ≤ (pflOf f).totalLockedMm.toNat)
+    (capFits : (pflOf f).capital.toNat + (pflOf f).totalLockedMm.toNat < 2 ^ 64) (otherFlat : ∀ j : UInt64,
+    j.toNat < 8 → j ≠ idx → (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT)
+    (spl : WithdrawSplFacts w.progId w.dexKey mintKey w.vaultKey tokKey d dst mnt vlt ix amount)
+    (hSign : w.allowedSigners ownerKey ∧ ¬ w.isOffCurve ownerKey) (totCapGe : amount.toNat ≤ (dexOf
+      d).totalCapital.toNat)
+    (capGe : amount.toNat ≤ (clearedH (pflOf f) (legOf f idx.toNat)).capital.toNat)
+    (noOv : ((clearedH (pflOf f) (legOf f idx.toNat)).capital.toNat - amount.toNat) + (clearedH (pflOf f) (legOf f
+      idx.toNat)).totalLockedMm.toNat < 2 ^ 64)
+    (imOk : (clearedH (pflOf f) (legOf f idx.toNat)).totalIm.toNat ≤ ((clearedH (pflOf f) (legOf f
+      idx.toNat)).capital.toNat - amount.toNat) + (clearedH (pflOf f) (legOf f idx.toNat)).totalLockedMm.toNat) :
+    ∃ cPre t, w.AgaveTrace cN cPre ∧
+    Core.dispatch ACC_MEM_LO (serializeTx cPre (withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey
+      tokKey) [ownerKey] ix w.progId) = .ok () t ∧ w.AgaveTrace cN (commitTx cPre (withdrawMetas w.dexKey pflKey
+      ownerKey destKey mintKey w.vaultKey tokKey) [ownerKey] t) ∧
+    let post := commitTx cPre (withdrawMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey) [ownerKey] t
+    (∃ out : w.AgaveTrace c0 post, VaultScopedTrace w out) ∧ w.Inv post ∧ w.Frozen c0 post ∧
+    ∃ m' d' f' vlt' dst', post.accts mktKey = some m' ∧ post.accts w.dexKey = some d' ∧ post.accts pflKey = some f' ∧
+    post.accts w.vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧ mktOf m' =
+    resolvedAfterClear (mktOf m) (legOf f idx.toNat) ∧ (dexOf d').totalCapital = (dexOf d).totalCapital - amount ∧
+    (pflOf f').capital = (clearedH (pflOf f) (legOf f idx.toNat)).capital - amount ∧ vlt'.splAmount = vlt.splAmount
+      - amount ∧ dst'.splAmount =
+    dst.splAmount + amount := by
+  obtain ⟨cPre, t, preTrace, run, tail, facts⟩ := constructive_outage_exit_clear_to_withdraw
+    (isOffCurve := w.isOffCurve) (isProgPda := fun k => k = w.vaultKey)
+    (allowedSigners := w.allowedSigners) (allowedInboundPdas := w.allowedInboundPdas)
+    (matcherIxGuard := fun _ => True)
+    cN w.progId w.dexKey mktKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
+    d m f dst mnt vlt ix amount hc distinct hd hm hf hdst hmnt hvlt owner size magic linked
+    pflOwner active stale idx idxLt first target settled ol os rbEq rbOther legsOne pnl mmFits
+    imFits lockFits capFits otherFlat spl hSign totCapGe capGe noOv imOk
+  have joined := vaultScopedTrace_trans scope (exitScope tail)
+  obtain ⟨inv, frozen⟩ := TypedComposition.programAgaveTrace_preserves_globalInv w joined h0
+  exact ⟨cPre, t, preTrace, run, tail, ⟨tr.trans tail, joined⟩, inv, frozen, facts⟩
+
+/-- The sibling-refresh outage exit also extends scoped history with exact SPL payouts. -/
+theorem bounty_core_multiMarket_outage_exit_scoped
+    (w : TypedWorld) {c0 cN : AccountDb} {tr : w.AgaveTrace c0 cN}
+    (scope : VaultScopedTrace w tr) (h0 : w.Inv c0)
+    (exitScope : ∀ {cOut} (t : w.AgaveTrace cN cOut), VaultScopedTrace w t)
+    (mktKey sibKey pflKey ownerKey destKey mintKey tokKey : Pubkey) (d m sb f dst mnt vlt : ChainAcct) (ix :
+      ByteArray) (amount : UInt64)
+    (hc : ChainDataBounded cN) (distinct : [w.dexKey, mktKey, pflKey, ownerKey, destKey, mintKey, w.vaultKey, tokKey,
+    sibKey].Nodup) (hd : cN.accts w.dexKey = some d) (hm : cN.accts mktKey = some m) (hsb : cN.accts sibKey = some sb)
+    (hf : cN.accts pflKey = some f) (hdst : cN.accts destKey = some dst) (hmnt : cN.accts mintKey = some mnt)
+    (hvlt : cN.accts w.vaultKey = some vlt) (owner : d.owner = w.progId ∧ m.owner = w.progId ∧ f.owner = w.progId)
+      (sbown : sb.owner =
+    w.progId) (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧ f.data.size =
+    portfolioLayout.totalSize.toNat) (sbsz : sb.data.size = Market.size.toNat) (magic : (Dex.readBytes d.data).magic =
+    MAGIC_DEX ∧ (Market.readBytes m.data).magic = MAGIC_MARKET ∧ (PortfolioHeader.readBytes f.data).magic =
+    MAGIC_PORTFOLIO) (sbmagic : (Market.readBytes sb.data).magic = MAGIC_MARKET) (linked : (Market.readBytes
+    m.data).dex = w.dexKey ∧ (PortfolioHeader.readBytes f.data).dex = w.dexKey) (sblinked : (Market.readBytes
+      sb.data).dex =
+    w.dexKey) (pflOwner : (PortfolioHeader.readBytes f.data).owner = ownerKey) (idx0 idx1 : UInt64) (hyp : TwoMktHyps
+    cN.slot mktKey sibKey m.data sb.data f.data idx0 idx1 amount) (spl : WithdrawSplFacts w.progId w.dexKey mintKey
+      w.vaultKey
+    tokKey d dst mnt vlt ix amount) (hSign : w.allowedSigners ownerKey ∧ ¬ w.isOffCurve ownerKey) (totCapGe :
+    amount.toNat ≤ (Dex.readBytes d.data).totalCapital.toNat) : ∃ c3 c4 t, w.AgaveTrace cN c3 ∧ w.AgaveTrace c3 c4
+      ∧ c4.slot = cN.slot ∧ (∃ f4, c4.accts pflKey = some f4 ∧ portfolioLayout.readSlotBytes f4.data
+    idx1.toNat = refreshedL (portfolioLayout.readSlotBytes f.data idx1.toNat) (Market.readBytes sb.data) (clearedH
+    (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat)) cN.slot ∧
+    (portfolioLayout.readSlotBytes f4.data idx1.toNat).lastRefreshSlot = cN.slot ∧ (portfolioLayout.readSlotBytes
+    f4.data idx1.toNat).active ≠ 0 ∧ (portfolioLayout.readSlotBytes f4.data idx1.toNat).side ≠ SIDE_FLAT) ∧
+    Core.dispatch ACC_MEM_LO (serializeTx c4 (withdrawOpenMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey
+      tokKey
+    sibKey) [ownerKey] ix w.progId) = .ok () t ∧ w.AgaveTrace cN (commitTx c4 (withdrawOpenMetas w.dexKey pflKey
+      ownerKey destKey mintKey w.vaultKey tokKey sibKey)
+    [ownerKey] t) ∧
+    let post := commitTx c4 (withdrawOpenMetas w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey sibKey)
+      [ownerKey] t
+    (∃ out : w.AgaveTrace c0 post, VaultScopedTrace w out) ∧ w.Inv post ∧ w.Frozen c0 post ∧
+    ∃ m' d' f' vlt' dst', post.accts mktKey = some m' ∧ post.accts w.dexKey = some d' ∧ post.accts pflKey = some f' ∧
+    post.accts w.vaultKey = some vlt' ∧ post.accts destKey = some dst' ∧ Market.readBytes m'.data = resolvedM (clearedM
+    (windM (Market.readBytes m.data)) (portfolioLayout.readSlotBytes f.data idx0.toNat)) ∧ (Dex.readBytes
+    d'.data).totalCapital = (Dex.readBytes d.data).totalCapital - amount ∧ (PortfolioHeader.readBytes f'.data).capital =
+    (refreshedH (clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat))
+    (portfolioLayout.readSlotBytes f.data idx1.toNat) (Market.readBytes sb.data).minMm).capital - amount ∧
+    vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
+  obtain ⟨c3, c4, t, preTrace, refresh, slot, sibling, run, tail, facts⟩ :=
+    TypedMultiMarketOutageExit.multiMarket_withdraw_stale_sibling_ok
+      (isOffCurve := w.isOffCurve) (isProgPda := fun k => k = w.vaultKey)
+      (allowedSigners := w.allowedSigners) (allowedInboundPdas := w.allowedInboundPdas)
+      (matcherIxGuard := fun _ => True)
+      cN w.progId w.dexKey mktKey sibKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
+      d m sb f dst mnt vlt ix amount hc distinct hd hm hsb hf hdst hmnt hvlt owner sbown size
+      sbsz magic sbmagic linked sblinked pflOwner idx0 idx1 hyp spl hSign totCapGe
+  have joined := vaultScopedTrace_trans scope (exitScope tail)
+  obtain ⟨inv, frozen⟩ := TypedComposition.programAgaveTrace_preserves_globalInv w joined h0
+  exact ⟨c3, c4, t, preTrace, refresh, slot, sibling, run, tail,
+    ⟨tr.trans tail, joined⟩, inv, frozen, facts⟩
+
+/-- Loader-linked execution preserves the on-chain authority and certified ELF bytes together with
+    Core invariants. Initial authority state, program-data identity, and ELF-to-Lean correspondence
+    remain off-chain premises. Vault seed coverage is required for the lifted Core trace. -/
+theorem bounty_loader_linked_frozen_upgrade_auth
+    (w : TypedWorld) (pd : Pubkey) (exec : ByteArray → SvmProgram)
+    (binding : CertifiedElfBinding w.progId) {c0 cN : AccountDb} {a0 : ChainAcct}
+    (tr : ProgramLoaderLinkedTrace w.progId pd exec w.isOffCurve (fun k => k = w.vaultKey)
+      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN)
+    (get : c0.accts pd = some a0) (frozen : a0.isFrozenProgramData)
+    (holds : programDataHoldsElf binding.elfBytes a0)
+    (size : a0.data.size = PROGRAM_DATA_HEADER_SIZE + binding.elfBytes.size)
+    (entry : binding.entrypoint = Core.dispatch) (execElf : exec binding.elfBytes = Core.dispatch)
+    (scope : ∀ t : w.AgaveTrace c0 cN, VaultScopedTrace w t) (h0 : w.Inv c0) :
+    ∃ aN, cN.accts pd = some aN ∧ aN.upgradeAuthority = none ∧
+      liveElfBytes cN pd = binding.elfBytes ∧ w.Inv cN ∧ w.Frozen c0 cN := by
+  obtain ⟨⟨aN, getN, frozenN, _, elf⟩, _, trace⟩ :=
+    loaderLinkedTrace_to_programTrace tr get frozen holds size entry execElf
+  exact ⟨aN, getN, ChainAcct.isFrozenProgramData_auth_none frozenN, elf,
+    TypedComposition.programAgaveTrace_preserves_globalInv w (scope trace) h0⟩
+
+/-- Sequential payouts recompute supply and capital after every burn, retaining 1,000 dead shares. -/
+def pvSequential (s c : Nat) : List Nat → Nat × Nat × Nat
+  | [] => (0, s, c)
+  | b :: bs =>
+    let p := PercolatorVault.pvWithdrawPayoutNat b s c
+    let r := pvSequential (s - b) (c - p) bs
+    (p + r.1, r.2.1, r.2.2)
+
+theorem bounty_pv_sequential_redemptions (s c : Nat) (burns : List Nat)
+    (reserve : burns.sum + PercolatorVault.DEAD_PV_SHARES.toNat ≤ s) :
+    (pvSequential s c burns).1 ≤ c ∧
+    (pvSequential s c burns).2.1 = s - burns.sum ∧
+    PercolatorVault.DEAD_PV_SHARES.toNat = 1000 ∧
+    1000 ≤ (pvSequential s c burns).2.1 ∧
+    (pvSequential s c burns).1 + (pvSequential s c burns).2.2 = c := by
+  induction burns generalizing s c with
+  | nil =>
+    simpa [pvSequential, PercolatorVault.DEAD_PV_SHARES] using reserve
+  | cons b bs ih =>
+    have hb : b ≤ s := by
+      simp only [List.sum_cons] at reserve
+      omega
+    have hp := PercolatorVault.pv_withdraw_le_capital b s c hb
+    have hr : bs.sum + PercolatorVault.DEAD_PV_SHARES.toNat ≤ s - b := by
+      simp only [List.sum_cons] at reserve
+      omega
+    obtain ⟨bound, supply, dead, floor, exactCap⟩ := ih (s - b) _ hr
+    dsimp only [pvSequential]
+    simp only [List.sum_cons]
+    refine ⟨by omega, by omega, dead, floor, by omega⟩
+
+/-- Resolution of the compiled module/Core trace discharges the fronted-balance premise. -/
+theorem bounty_ins_resolved_front_zero {pid pool : Pubkey} {bps I0 F0 S0 I F S : Nat}
+    {r0 : Bool} (tr : CombinedInsTrace pid pool bps (I0, F0, S0, r0) (I, F, S, true))
+    (initial : r0 = true → F0 = 0) (burn : Nat) (positive : 0 < S) (le : burn ≤ S) :
+    F = 0 ∧ (burn * I) / S ≤ I ∧ (I + F) * (S - burn) ≤ (I - (burn * I) / S) * S := by
+  have zero := insPoolTrace_res_implies_f_zero (combinedInsTrace_refines_insPoolTrace tr initial) initial rfl
+  subst F
+  have h := withdraw_cash_only_preserves_both I 0 S burn positive le
+  exact ⟨rfl, h.1, by simpa using h.2.1⟩
+
+/-- Settled solvent markets discharge the same premise using the market invariant. -/
+theorem bounty_ins_settled_front_zero {m : Market} {legs : List Leg}
+    (solvent : TypedPnlSolvent.MarketPnlSolvent m legs) (global : MktGlobalInv m)
+    (bps : m.maxFrontBps.toNat ≤ 5000)
+    (cap : m.insFronted.toNat * 10000 ≤
+      (m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat)
+    (long : ∀ l ∈ legs, l.side = SIDE_LONG → l.entryK = m.kLong)
+    (short : ∀ l ∈ legs, l.side = SIDE_SHORT → l.entryK = m.kShort) : m.insFronted = 0 :=
+  (TypedPnlSolvent.typed_bounty_not_claimable_maxFront5000 (I0 := 0) (SN := 0) (S0 := 0)
+    solvent global bps (by simp) cap).2.2 long short |>.1
+
+/-- The same burn gives a positive exact capped payout and preserves remaining cash and combined NAV. -/
+theorem bounty_ins_one_burn (I F S burn dly xCap pend payout : Nat)
+    (positive : 0 < S) (le : burn ≤ S)
+    (eq : payout = if dly = 0 then mulDivNat burn I S
       else min (mulDivNat burn I S) (mulDivNat burn xCap pend))
-    (hLive : S ≤ burn * I) (hPend : 0 < dly → 0 < pend) (hCap : 0 < dly → pend ≤ burn * xCap)
-    {vault : Nat} {ledger : Nat → Nat} (escTr : EscrowTrace vault ledger)
-    {delay : UInt64} {lo hi : Nat} {x y : Sched} {v : UInt64}
-    (schTr : SchedTrace delay lo hi x y) (hShort : hi ≤ lo + delay.toNat)
-    (hHeld : ∀ e : UInt64, e.toNat < lo + delay.toNat → x.inForce e = v) :
-    (type_of% @bounty_core_frozen_and_withdraw_to_migrate) ∧
-    (type_of% @market_rules_frozen_trace_unconditional) ∧
-    (type_of% @live_code_iff_not_dead) ∧
-    (type_of% @op7_withdraw_open_leg_stale_oracle) ∧
-    (totalIm ≤ (equity - payoutLp) / 5 ∧
-      (sharesList.map (fun sh => PercolatorVault.pvWithdrawPayoutNat sh totalShares capital)).sum ≤
-        capital ∧
-      (type_of% @op7_full_preconditions_and_ungriefability) ∧
-      (type_of% @op8_full_preconditions_and_symmetric_ungriefability) ∧
-      (type_of% @op7_op8_handlers_mutually_exclusive)) ∧
-    ((b * I) / S ≤ I ∧ I * (S - b) ≤ (I - (b * I) / S) * S ∧ 0 < payoutIns ∧
-      (type_of% @insModule_withdraw_share_burn)) ∧
-    (((∀ n, sumTo ledger n ≤ vault) ∧ ∀ i, ledger i ≤ vault) ∧
-      (∀ e : UInt64, e.toNat < lo + delay.toNat → y.inForce e = v) ∧
-      (type_of% @gov_no_mint_authority_or_treasury) ∧
-      (type_of% @gov_at_best_future_tail_emissions_only) ∧
-      (type_of% @incentives_addTarget_migrates_without_mutating_existing) ∧
-      (type_of% @incentives_vetoPendingActivation_spec)) :=
-  let ⟨hPvIm, _, hPvSum, hOp7, hOp8, hMut, _, hInsCash, hInsPos, _, hInsBurn⟩ :=
-    bounty_lp_and_insurance_withdraw_to_migrate
-  let ⟨⟨hGovTail, hGovNoMint, _, _, hEscrow, _, hVeto, _⟩, hAdd, hSch⟩ :=
-    bounty_gov_frozen_and_non_destructive_migration
-  ⟨@bounty_core_frozen_and_withdraw_to_migrate,
-   @market_rules_frozen_trace_unconditional,
-   @live_code_iff_not_dead,
-   @op7_withdraw_open_leg_stale_oracle,
-   ⟨hPvIm totalIm equity payoutLp hIm hPay, hPvSum totalShares capital sharesList hShares,
-    hOp7, hOp8, hMut⟩,
-   ⟨(hInsCash I S b hS hb).1, (hInsCash I S b hS hb).2,
-    hInsPos hEq hS hLive hPend hCap, hInsBurn⟩,
-   ⟨hEscrow escTr, hSch schTr hShort hHeld, hGovNoMint, hGovTail, hAdd, hVeto⟩⟩
+    (live : S ≤ burn * I) (pending : 0 < dly → 0 < pend)
+    (cap : 0 < dly → pend ≤ burn * xCap) :
+    0 < payout ∧ payout ≤ I ∧ I * (S - burn) ≤ (I - payout) * S ∧
+      (I + F) * (S - burn) ≤ (I - payout + F) * S := by
+  have bound : payout ≤ (burn * I) / S := by
+    rw [eq]
+    split
+    · exact Nat.le_refl _
+    · exact Nat.min_le_left _ _
+  exact ⟨withdraw_exact_payout_nonzero eq positive live pending cap,
+    withdraw_capped_preserves_both I F S burn payout positive le bound⟩
 
-#print axioms bounty_core_frozen_and_withdraw_to_migrate
-#print axioms bounty_lp_and_insurance_withdraw_to_migrate
-#print axioms bounty_gov_frozen_and_non_destructive_migration
-#print axioms bounty_freeze_keys_and_withdraw_to_migrate
+/-- Full abstract escrow redemption extends the trace and preserves every other voter's balance. -/
+theorem bounty_escrow_redeem_all {vault : Nat} {ledger : Nat → Nat}
+    (tr : EscrowTrace vault ledger) (i : Nat) :
+    let after := fun j => if j = i then 0 else ledger j
+    EscrowTrace (vault - ledger i) after ∧ after i = 0 ∧
+    (∀ j, j ≠ i → after j = ledger j) ∧
+    (∀ n, sumTo after n ≤ vault - ledger i) ∧ ledger i ≤ vault := by
+  have out := EscrowTrace.unlock i (ledger i) tr (Nat.le_refl _)
+  simp only [Nat.sub_self] at out
+  exact ⟨out, by simp, fun j h => by simp [h], (gov_escrow_solvency_trace out).1,
+    (gov_escrow_solvency_trace tr).2 i⟩
+
+/-- Applied governance traces induce a schedule trace whose whole delay window retains its values. -/
+theorem bounty_gov_sched_timelocked {lo hi : Nat} {c c' : IncentivesModule.IncentiveConfig} {v : UInt64}
+    (tr : GovTrace lo hi c c') (short : hi ≤ lo + c.activationDelayEpochs.toNat)
+    (held : ∀ e : UInt64, e.toNat < lo + c.activationDelayEpochs.toNat → (rateOf c).inForce e = v) :
+    TypedIncentivesSpecs.Frozen c c' ∧
+    (c.targetCount.toNat ≤ c.maxTargets.toNat → c'.targetCount.toNat ≤ c'.maxTargets.toNat) ∧
+    SchedTrace c.activationDelayEpochs lo hi (rateOf c) (rateOf c') ∧
+    (∀ e : UInt64, e.toNat < lo + c.activationDelayEpochs.toNat → (rateOf c').inForce e = v) := by
+  obtain ⟨frozen, count, sched⟩ := govTrace_safe tr
+  exact ⟨frozen, count, sched, schedTrace_timelocked sched short held⟩
+
+export _root_.Percolator.PercolatorVault (pv_hysteresis_half_equity_withdrawal_headroom pv_hysteresis_exit_gate_passes
+  pv_sum_withdrawals_solvent)
+export TypedVaultAuditSpecs (op7_full_preconditions_and_ungriefability
+  op8_full_preconditions_and_symmetric_ungriefability op7_op8_handlers_mutually_exclusive)
+export TypedVaultAmmRewards (vault_bounty_not_claimable)
+export TypedInsuranceSpecs (compiled_withdraw_exact_payout withdraw_exact_payout_nonzero)
+export TypedModuleMathAndIns (insModule_withdraw_share_burn)
+export TypedFrozenAndGenesis (market_rules_frozen_trace_unconditional)
+export TypedGeneralLiveness (op7_withdraw_open_leg_stale_oracle)
+
+export TypedGovernanceSpecs (strictVetoMajority_iff strictVetoMajority_edge_cases
+  gov_veto_requires_strict_veto_majority_and_window gov_no_mint_authority_or_treasury)
+export TypedIncentivesSpecs (incentives_no_open_epoch_rewrite effValue_veto_pending
+  incentives_applyGov_rejects_vetoed incentives_vetoPendingActivation_spec
+  incentives_addTarget_migrates_without_mutating_existing gov_51pct_bounded_to_future_emissions_and_locked_stake)
 
 end Percolator.Verify.TypedMigrationBounty
 

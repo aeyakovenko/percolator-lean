@@ -481,14 +481,25 @@ audit_alias gov_51pct_bounded :=
 /-- Core frozen upgrade/market authorities + constructive `Op 7` withdrawal-to-migrate over arbitrary traces. -/
 audit_alias bounty_core_migration :=
   TypedMigrationBounty.bounty_core_frozen_and_withdraw_to_migrate
-/-- Isolated `PercolatorVault` & `InsuranceModule` (`F = 0`) LP withdrawal-to-migrate composition. -/
-audit_alias bounty_lp_insurance_migration :=
-  TypedMigrationBounty.bounty_lp_and_insurance_withdraw_to_migrate
-/-- Governance non-custodial escrow solvency, `AddTarget` non-destructive migration, timelock, and veto. -/
-audit_alias bounty_gov_migration :=
-  TypedMigrationBounty.bounty_gov_frozen_and_non_destructive_migration
-/-- Headline composition: frozen keys + unconditional withdrawal-to-migrate across Core, LP/Insurance, and Gov. -/
-audit_alias bounty_freeze_keys_and_withdraw_to_migrate :=
-  TypedMigrationBounty.bounty_freeze_keys_and_withdraw_to_migrate
+/-- Loader-linked execution preserves the absent upgrade authority, certified ELF bytes and Core invariants. -/
+audit_alias bounty_loader_immutability := TypedMigrationBounty.bounty_loader_linked_frozen_upgrade_auth
+/-- A portfolio funded at the start of read-only Core history withdraws its entire original free capital. -/
+audit_alias bounty_full_capital_migration := TypedMigrationBounty.bounty_core_readOnly_history_full_capital
+/-- The constructive stale open-leg exit extends scoped history and preserves Core invariants. -/
+audit_alias bounty_outage_migration := TypedMigrationBounty.bounty_core_outage_exit_scoped
+/-- A sibling refresh and withdrawal extend scoped history with exact payouts. -/
+audit_alias bounty_multiMarket_outage_migration := TypedMigrationBounty.bounty_core_multiMarket_outage_exit_scoped
+/-- Sequential LP payouts recompute supply and capital and preserve 1,000 dead shares. -/
+audit_alias bounty_pv_redemptions := TypedMigrationBounty.bounty_pv_sequential_redemptions
+/-- Resolution of the combined module/Core trace discharges the zero-fronting premise for cash NAV. -/
+audit_alias bounty_ins_resolution := TypedMigrationBounty.bounty_ins_resolved_front_zero
+/-- A settled solvent market has zero fronted insurance. -/
+audit_alias bounty_ins_settlement := TypedMigrationBounty.bounty_ins_settled_front_zero
+/-- One burn gives positive exact payout and preserves both cash and combined NAV. -/
+audit_alias bounty_ins_burn := TypedMigrationBounty.bounty_ins_one_burn
+/-- Redeeming a full escrow extends its abstract trace and preserves all other balances. -/
+audit_alias bounty_escrow_migration := TypedMigrationBounty.bounty_escrow_redeem_all
+/-- Governance traces induce schedule traces preserving values throughout the delay window. -/
+audit_alias bounty_gov_timelock := TypedMigrationBounty.bounty_gov_sched_timelocked
 
 end Percolator.Verify.TypedAuditIndex
