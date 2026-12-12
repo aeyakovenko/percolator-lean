@@ -60,6 +60,7 @@ import Percolator.Verify.TypedGovCpiDisjoint
 import Percolator.Verify.TypedGenesisFlatExit
 import Percolator.Verify.TypedVaultAmmExit
 import Percolator.Verify.TypedWindDownComplete
+import Percolator.Verify.TypedWindDownMulti
 import Percolator.Verify.TypedCoreOwnerScopedNi
 import Percolator.Verify.TypedPortfolioSumsT3
 import Percolator.Verify.TypedMultiDexIsolation
