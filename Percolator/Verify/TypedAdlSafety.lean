@@ -105,9 +105,24 @@ theorem five_step_cumulative_move_bound (P F : Nat → Nat) (m : Nat) (hm : m �
 private theorem scales : BPS_DEN.toNat = 10000 ∧ K_SCALE.toNat = 10000 ∧ POS_SCALE.toNat = 1000000 := ⟨rfl, rfl, rfl⟩
 private theorem move_funded {eff p bps S : Nat} (h : S * BPS_DEN.toNat ≤ p * bps) :
     eff * K_SCALE.toNat * S ≤ marginReqN eff p bps * (POS_SCALE.toNat * K_SCALE.toNat) := by
-  grind [marginReqN, scales, Nat.mul_le_mul_left eff h,
-    Nat.mul_le_mul_right bps (le_ceilDivN_mul (x := eff * p) (d := 1000000) (by decide)),
-    Nat.mul_le_mul_right 1000000 (le_ceilDivN_mul (x := ceilDivN (eff * p) 1000000 * bps) (d := 10000) (by decide))]
+  by_cases h0 : eff = 0
+  · subst h0
+    simp
+  · unfold marginReqN
+    rw [ite_eq_right h0, scales.2.1, scales.2.2]
+    rw [scales.1] at h
+    calc eff * 10000 * S
+        = eff * (S * 10000) := by rw [Nat.mul_assoc, Nat.mul_comm 10000 S]
+      _ ≤ eff * (p * bps) := Nat.mul_le_mul_left eff h
+      _ = eff * p * bps := (Nat.mul_assoc eff p bps).symm
+      _ ≤ ceilDivN (eff * p) 1000000 * 1000000 * bps :=
+          Nat.mul_le_mul_right bps (le_ceilDivN_mul (x := eff * p) (d := 1000000) (by decide))
+      _ = ceilDivN (eff * p) 1000000 * bps * 1000000 := Nat.mul_right_comm ..
+      _ ≤ ceilDivN (ceilDivN (eff * p) 1000000 * bps) 10000 * 10000 * 1000000 :=
+          Nat.mul_le_mul_right 1000000
+            (le_ceilDivN_mul (x := ceilDivN (eff * p) 1000000 * bps) (d := 10000) (by decide))
+      _ = ceilDivN (ceilDivN (eff * p) 1000000 * bps) 10000 * (1000000 * 10000) := by
+          rw [Nat.mul_assoc, Nat.mul_comm 10000 1000000]
 private theorem loss_mul_le {oi raw : Nat} (Y : Nat) (hr : 0 < raw) (hoi : oi ≤ raw) :
     loserLossKNat oi raw Y * raw ≤ oi * Y + (if oi < raw then 1 else 0) * raw := by
   grind [loserLossKNat, ceilDivN, MathSpecs.ceilDiv, MathAuto.ceilDiv_mul_lt (oi * Y) raw hr,
