@@ -54,6 +54,8 @@ import Percolator.Verify.TypedUnwindStutter
 import Percolator.Verify.TypedRewardExitLiveness
 import Percolator.Verify.TypedWithdrawQueueNi
 import Percolator.Verify.TypedReduceOnlyAdmission
+import Percolator.Verify.TypedWithdrawQueueNiAgave
+import Percolator.Verify.TypedVaultAmmExit
 import Percolator.Verify.TypedWindDownComplete
 import Percolator.Verify.TypedCoreOwnerScopedNi
 import Percolator.Verify.TypedPortfolioSumsT3
