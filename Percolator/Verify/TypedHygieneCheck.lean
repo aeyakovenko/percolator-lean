@@ -88,6 +88,9 @@ import Percolator.Verify.TypedLiqAdlExports
 import Percolator.Verify.TypedSequentialShortfall
 import Percolator.Verify.TypedRewardClaimExists
 import Percolator.Verify.TypedRewardClaimTail
+import Percolator.Verify.TypedInsCpiForward
+import Percolator.Verify.TypedInsWithdrawExists
+import Percolator.Verify.TypedInsWithdrawPayment
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -208,6 +211,9 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedLiqMode1Chain.",
     "Percolator.Verify.TypedRewardClaimExists.",
     "Percolator.Verify.TypedRewardClaimTail.",
+    "Percolator.Verify.TypedInsCpiForward.",
+    "Percolator.Verify.TypedInsWithdrawExists.",
+    "Percolator.Verify.TypedInsWithdrawPayment.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try

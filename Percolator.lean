@@ -44,6 +44,9 @@ import Percolator.Verify.TypedCoreOwnerScopedNi
 import Percolator.Verify.TypedPortfolioSumsT3
 import Percolator.Verify.TypedMultiDexIsolation
 import Percolator.Verify.TypedBufferExitLiveness
+import Percolator.Verify.TypedInsCpiForward
+import Percolator.Verify.TypedInsWithdrawExists
+import Percolator.Verify.TypedInsWithdrawPayment
 import Percolator.Verify.TypedVetoComposition
 import Percolator.Verify.TypedLiqAdlExports
 import Percolator.Verify.TypedSequentialShortfall
