@@ -35,27 +35,40 @@ private theorem cpiFree_initGenesisTarget
   unfold initGenesisTarget
   cpi_free
 
-private theorem cpiFree_initGenesisLoop
-    (cfg : AccountView) (progId ixBase : Ptr)
-    (cur : AccountView)
-    (idx maxTargets weightSum : UInt64)
-    (fuel : Nat) :
-    CpiHandlerFree (initGenesisLoop cfg progId ixBase
-      cur idx maxTargets weightSum fuel) := by
-  induction fuel generalizing cur idx weightSum with
-  | zero =>
-    unfold initGenesisLoop
-    cpi_free
-  | succ n ih =>
-    unfold initGenesisLoop
+private theorem cpiFree_initGenesisDone (cfg : AccountView) (idx weightSum : UInt64) :
+    CpiHandlerFree (initGenesisDone cfg idx weightSum) := by
+  unfold initGenesisDone
+  cpi_free
+
+private theorem cpiFree_initGenesisStep (n : UInt64) (cfg : AccountView) (progId ixBase : Ptr)
+    (cur : AccountView) (idx count maxTargets weightSum : UInt64)
+    {k : AccountView → UInt64 → UInt64 → SolanaM Unit}
+    (hk : ∀ c i w, CpiHandlerFree (k c i w)) :
+    CpiHandlerFree (initGenesisStep n cfg progId ixBase cur idx count maxTargets weightSum k) := by
+  unfold initGenesisStep
+  apply my_cpiFree_ite
+  · apply my_cpiFree_bind
+    · cpi_free
+    intro _
     apply my_cpiFree_bind
-    · exact cpiFree_initGenesisTarget cfg cur progId
-        (ixBase + idx * 73) idx maxTargets weightSum
-    · intro newSum
-      apply my_cpiFree_bind
+    · exact cpiFree_initGenesisTarget cfg cur progId (ixBase + idx * 73) idx maxTargets weightSum
+    intro newSum
+    apply my_cpiFree_ite
+    · apply my_cpiFree_bind
       · cpi_free
-      · intro next
-        exact ih next (idx + 1) newSum
+      intro next
+      exact hk next (idx + 1) newSum
+    · exact cpiFree_initGenesisDone cfg (idx + 1) newSum
+  · exact cpiFree_initGenesisDone cfg idx weightSum
+
+private theorem cpiFree_initGenesisBound15 (n : UInt64) (cfg : AccountView) (progId ixBase : Ptr)
+    (cur : AccountView) (count maxTargets : UInt64) :
+    CpiHandlerFree (initGenesisBound15 n cfg progId ixBase cur count maxTargets) := by
+  unfold initGenesisBound15
+  iterate 15
+    apply cpiFree_initGenesisStep
+    intro _ _ _
+  exact cpiFree_initGenesisDone cfg _ _
 
 theorem incentives_initWithGenesis_cpi_free
     (input : Ptr) :
@@ -105,9 +118,8 @@ theorem incentives_initWithGenesis_cpi_free
         apply my_cpiFree_bind
         · cpi_free
         intro firstTarget
-        exact cpiFree_initGenesisLoop cfg progId
-          (ix.ptr + 114) firstTarget
-          0 maxTargets 0 initCount.toNat
+        exact cpiFree_initGenesisBound15 n cfg progId (ix.ptr + 114) firstTarget
+          initCount.toUInt64 maxTargets
       · cpi_free
 
 private theorem effValue_zero_activate
@@ -263,15 +275,20 @@ theorem incentives_initGenesis_reserve_added
   · rw [hret, MathAuto.toNat_add_eq hadd]
   · exact hret ▸ UInt64.le_iff_toNat_le.mp hreq_6
 
-/-- The loop's terminal writes publish exactly its accumulated reservation in the config. -/
-theorem incentives_initGenesisLoop_publishes_reserve
-    (cfg cur : AccountView) (progId ixBase : Ptr) (idx maxTargets weightSum : UInt64)
+/-- The terminal genesis step publishes exactly its accumulated reservation and target count. -/
+theorem incentives_initGenesisDone_publishes_reserve
+    (cfg : AccountView) (idx weightSum : UInt64)
     (s s' : SvmState) (valid : SpanValid (dataPtr cfg) IncentiveConfig.size)
-    (h : initGenesisLoop cfg progId ixBase cur idx maxTargets weightSum 0 s = .ok () s') :
-    (IncentiveConfig.read s' (dataPtr cfg)).weightReserve = weightSum := by
-  unfold initGenesisLoop at h
-  svm_symexec h
-  svm_struct_update
+    (h : initGenesisDone cfg idx weightSum s = .ok () s') :
+    (IncentiveConfig.read s' (dataPtr cfg)).weightReserve = weightSum ∧
+    (IncentiveConfig.read s' (dataPtr cfg)).targetCount = idx := by
+  have hEq : IncentiveConfig.read s' (dataPtr cfg) =
+      { IncentiveConfig.read s (dataPtr cfg) with targetCount := idx, weightReserve := weightSum } := by
+    unfold initGenesisDone at h
+    svm_symexec h
+    svm_struct_update
+  rw [hEq]
+  exact ⟨rfl, rfl⟩
 
 private theorem initGenesisTarget_step_bound
     (cfg target : AccountView) (progId ixEntry : Ptr)
@@ -293,33 +310,40 @@ private theorem initGenesisTarget_step_bound
   rw [(pure_ok_iff ..).mp h |>.1]
   exact hle
 
-theorem initGenesisLoop_bounded_decomposition
-    (cfg : AccountView) (progId ixBase : Ptr)
-    (cur : AccountView)
-    (idx maxTargets weightSum : UInt64)
-    (n : Nat) (s s' : SvmState)
-    (h : initGenesisLoop cfg progId ixBase cur idx
-      maxTargets weightSum (n + 1) s =
-      .ok () s') :
-    ∃ (newSum : UInt64) (s₁ : SvmState)
-      (next : AccountView) (s₂ : SvmState),
+theorem initGenesisStep_bounded_decomposition
+    (n : UInt64) (cfg : AccountView) (progId ixBase : Ptr)
+    (cur : AccountView) (idx count maxTargets weightSum : UInt64)
+    (k : AccountView → UInt64 → UInt64 → SolanaM Unit)
+    (s s' : SvmState) (hlt : idx < count)
+    (h : initGenesisStep n cfg progId ixBase cur idx count
+      maxTargets weightSum k s = .ok () s') :
+    n ≥ idx + 4 ∧
+    ∃ (newSum : UInt64) (s₁ : SvmState),
     initGenesisTarget cfg cur progId
       (ixBase + idx * 73) idx maxTargets
       weightSum s = .ok newSum s₁ ∧
     newSum.toNat ≤ 10_000 ∧
-    nextCursor cur s₁ = .ok next s₂ ∧
-    initGenesisLoop cfg progId ixBase next
-      (idx + 1) maxTargets newSum n
-      s₂ = .ok () s' := by
-  unfold initGenesisLoop at h
-  obtain ⟨newSum, s₁, hStep, h⟩ :=
-    (bind_ok_iff ..).mp h
-  obtain ⟨next, s₂, hCur, hLoop⟩ :=
-    (bind_ok_iff ..).mp h
-  exact ⟨newSum, s₁, next, s₂, hStep,
+    (if idx + 1 < count then
+      ∃ (next : AccountView) (s₂ : SvmState),
+        nextCursor cur s₁ = .ok next s₂ ∧
+        k next (idx + 1) newSum s₂ = .ok () s'
+    else
+      initGenesisDone cfg (idx + 1) newSum s₁ = .ok () s') := by
+  unfold initGenesisStep at h
+  simp only [hlt, ↓reduceIte] at h
+  obtain ⟨_, s₀, hReq, h1⟩ := (bind_ok_iff ..).mp h
+  have ⟨hN, hEq0⟩ := (require_ok_iff ..).mp hReq
+  rw [hEq0] at h1
+  obtain ⟨newSum, s₁, hStep, h2⟩ := (bind_ok_iff ..).mp h1
+  refine ⟨of_decide_eq_true hN, newSum, s₁, hStep,
     initGenesisTarget_step_bound cfg cur progId
-      _ idx maxTargets weightSum newSum s s₁ hStep,
-    hCur, hLoop⟩
+      _ idx maxTargets weightSum newSum s s₁ hStep, ?_⟩
+  by_cases hMore : idx + 1 < count
+  · simp only [hMore, ↓reduceIte] at h2 ⊢
+    obtain ⟨next, s₂, hCur, hK⟩ := (bind_ok_iff ..).mp h2
+    exact ⟨next, s₂, hCur, hK⟩
+  · simp only [hMore, ↓reduceIte] at h2 ⊢
+    exact h2
 
 theorem handleInitWithGenesisTargets_init_first
     (input : Ptr) (s s' : SvmState)
@@ -355,10 +379,10 @@ story_theorem story_incentives_genesis_bootstrap :=
   incentives_initGenesis_weight_bounded ∧
   incentives_initGenesis_positive_slice ∧
   incentives_initGenesis_reserve_added ∧
-  incentives_initGenesisLoop_publishes_reserve ∧
+  incentives_initGenesisDone_publishes_reserve ∧
   incentives_genesis_registry ∧
   incentives_registry_trace_global_cap ∧
-  initGenesisLoop_bounded_decomposition ∧
+  initGenesisStep_bounded_decomposition ∧
   handleInitWithGenesisTargets_init_first ∧
   incentives_genesis_to_governance_supply
 

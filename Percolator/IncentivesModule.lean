@@ -320,29 +320,59 @@ def initGenesisTarget (cfg target : AccountView) (progId ixEntry : Ptr)
   IncentiveTarget.set_pendingPropId tData 0
   return newSum
 
-/-- Process a genesis target list after `handleInitIncentives` has run.
-    `cur` is the first target account (after `tokProg`), `fuel` counts
-    down in `Nat`, and `weightSum` accumulates the total. -/
-def initGenesisLoop (cfg : AccountView) (progId ixBase : Ptr)
-    (cur : AccountView) (idx maxTargets weightSum : UInt64)
-    (fuel : Nat) : SolanaM Unit := do
-  match fuel with
-  | 0 =>
-    IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) idx
-    IncentiveConfig.set_weightReserve (AccountView.dataPtr cfg) weightSum
-  | fuel' + 1 =>
+/-- Protocol-level cap on genesis targets initialized in a single `InitIncentives` instruction
+    (conservative upper bound for top-level Solana transactions: `114 + 15 * 73 = 1209` raw
+    instruction bytes before tx headers/keys/signatures, applying to both top-level and CPI calls). -/
+abbrev MAX_GENESIS_TARGETS : UInt64 := 15
+
+/-- Publish genesis target count and total reserved weight once all genesis targets are initialized. -/
+@[inline] def initGenesisDone (cfg : AccountView) (idx weightSum : UInt64) : SolanaM Unit := do
+  IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) idx
+  IncentiveConfig.set_weightReserve (AccountView.dataPtr cfg) weightSum
+
+/-- One statically-unrolled genesis target step. Keeps every account cursor at a static account index
+    (`accCursor 3 .. accCursor 17`) so `lean-svm`'s `TraceSpillSafe` verifies stack/account disjointness
+    without widening across a dynamic cursor loop. -/
+@[inline] def initGenesisStep (n : UInt64) (cfg : AccountView) (progId ixBase : Ptr)
+    (cur : AccountView) (idx count maxTargets weightSum : UInt64)
+    (nextStep : AccountView → UInt64 → UInt64 → SolanaM Unit) : SolanaM Unit := do
+  if idx < count then
+    SolanaM.require (n >= idx + 4) Err.notEnoughAccountKeys
     let entry := ixBase + idx * 73
-    let newSum ← initGenesisTarget cfg cur progId entry idx
-      maxTargets weightSum
-    let next ← AccountView.nextCursor cur
-    initGenesisLoop cfg progId ixBase next (idx + 1) maxTargets
-      newSum fuel'
+    let newSum ← initGenesisTarget cfg cur progId entry idx maxTargets weightSum
+    if idx + 1 < count then
+      let next ← AccountView.nextCursor cur
+      nextStep next (idx + 1) newSum
+    else
+      initGenesisDone cfg (idx + 1) newSum
+  else
+    initGenesisDone cfg idx weightSum
+
+/-- Bounded straight-line unrolling of up to `MAX_GENESIS_TARGETS` (15) genesis targets. -/
+@[inline] def initGenesisBound15 (n : UInt64) (cfg : AccountView) (progId ixBase : Ptr)
+    (cur : AccountView) (count maxTargets : UInt64) : SolanaM Unit :=
+  initGenesisStep n cfg progId ixBase cur 0 count maxTargets 0 fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun cur idx sum =>
+  initGenesisStep n cfg progId ixBase cur idx count maxTargets sum fun _ idx sum =>
+  initGenesisDone cfg idx sum
 
 /-- Op 0 with genesis targets. Backward-compatible extension of
     `handleInitIncentives`: when `ix.len > 113`, reads `initCount` at byte
-    113 and `initCount` target entries of `[kind:u8, targetKey:32,
-    receiptProgram:32, weight:u64]` (73 bytes each) starting at byte 114.
-    Each target must be a fresh writable account at the canonical PDA
+    113 (`1 ≤ initCount ≤ 15`) and `initCount` target entries of `[kind:u8,
+    targetKey:32, receiptProgram:32, weight:u64]` (73 bytes each) starting at
+    byte 114. Each target must be a fresh writable account at the canonical PDA
     `["inct", cfg.key, targetKey]`, passed after `tokProg`.
     Genesis targets are immediately active (`activeWeight := weight`), and
     the total weight of all genesis targets must not exceed `BPS_DEN`.
@@ -354,7 +384,7 @@ def handleInitWithGenesisTargets (input : Ptr) : SolanaM Unit := do
     SolanaM.require (ix.len >= 114) IErr.badParams
     let initCount ← loadU8 ix.ptr 113
     let initCount64 : UInt64 := initCount.toUInt64
-    SolanaM.require (initCount64 > 0) IErr.badParams
+    SolanaM.require (initCount64 > 0 && initCount64 <= MAX_GENESIS_TARGETS) IErr.badParams
     let entryBytes ← checkedMul64 initCount64 73
     let needed ← checkedAdd64 114 entryBytes
     SolanaM.require (ix.len >= needed) IErr.badParams
@@ -364,8 +394,7 @@ def handleInitWithGenesisTargets (input : Ptr) : SolanaM Unit := do
     let mint ← AccountView.nextCursor cfg
     let tokProg ← AccountView.nextCursor mint
     let firstTarget ← AccountView.nextCursor tokProg
-    initGenesisLoop cfg progId (ix.ptr + 114) firstTarget
-      0 maxTargets 0 initCount.toNat
+    initGenesisBound15 n cfg progId (ix.ptr + 114) firstTarget initCount64 maxTargets
 
 /-- Op 1 (`InitEpochPool`). Accounts: `cfg`, `target`, `pool`
     (writable, canonical address of `["incp", target.key, epoch]`).
