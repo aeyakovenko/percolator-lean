@@ -47,6 +47,9 @@ import Percolator.Verify.TypedBufferExitLiveness
 import Percolator.Verify.TypedInsCpiForward
 import Percolator.Verify.TypedInsWithdrawExists
 import Percolator.Verify.TypedInsWithdrawPayment
+import Percolator.Verify.TypedVaultWithdrawExists
+import Percolator.Verify.TypedVaultWithdrawCpi
+import Percolator.Verify.TypedVaultWithdrawFinal
 import Percolator.Verify.TypedVetoComposition
 import Percolator.Verify.TypedLiqAdlExports
 import Percolator.Verify.TypedSequentialShortfall
