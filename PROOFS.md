@@ -47,7 +47,7 @@ whole-trace `MarketPnlSolvent` preservation for all 21 opcodes; "full payout at 
 ## 3. Build-time hygiene
 
 The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `LeanSVM.Verify` from the pinned
-`lean-svm` revision `413d10e21f5f51e69af0d360a0425afae9ceafae`.
+`lean-svm` revision `b8f100f8ae480a52987f51c9cdc3a2f1125e2276`.
 [Lake configuration](lakefile.toml), [resolved manifest](lake-manifest.json)
 
 - `auditNamespace` over the 47 non-empty namespaces fails `lake build` on any transitive axiom outside `[propext, Classical.choice, Quot.sound]` (private theorems included) and runs a syntactic unused-existential check. That check is a **heuristic, not a semantic proof of non-vacuity**: it has demonstrated false negatives (e.g. `∃ x : Nat, x != 0`).
@@ -244,7 +244,7 @@ fields for its DEX. The trace preservation theorem also requires coverage of the
 | Component | Status | Boundary |
 |---|---|---|
 | Lean 4 kernel + build hygiene | `[propext, Classical.choice, Quot.sound]` | Enforced by `TypedHygieneCheck` over 47 non-empty namespaces (§2–3); the unused-existential check is a syntactic heuristic. |
-| `lean-svm` `413d10e` | Pinned in Lake | Agave runtime/syscalls, SPL Token v1, and PDA derivation. |
+| `lean-svm` `b8f100f` | Pinned in Lake | Agave runtime/syscalls, SPL Token v1, and PDA derivation. |
 | `lean-svm build … --certify` | Run for all **11** targets in [`scripts/build-and-test.sh`](scripts/build-and-test.sh) (9 production programs + `evil_matcher` + `noop` fixtures) | As implemented by the pinned `lean-svm`, checks lowering, optimization and refinement of each compiled program, and verifies the emitted ELF layout/bytes against the assembler's own output. `Lower`, the assembler and `emitElf` remain in the TCB, and no `CertifiedElfBinding` / `StaticProgramEquiv` theorem instantiates the production `.so` files yet (the only instance is a sample). The validators themselves are in the TCB. |
 | `TypedWorld` assumptions | Fields of the structure | Vault PDA is off-curve, derived from `[TAG_DEX_VAULT, dex, bump]`, seed-unique, and not an allowed inbound-CPI signer. Signature authenticity is modeled by the `allowedSigners` predicate (a field of `TypedWorld`), not derived. |
 | Companion CPI contracts | Hypotheses of Tier-C/D theorems | e.g. `CoreInsDepositCpiContract`, `LpTrace` are hypotheses. `CalleeHardening` is a **proven conclusion** (`calleeLinkFacts`), not a hypothesis. [`TypedProofBAndD.typed_proofD_calleeLinked_cash_floor`](Percolator/Verify/TypedProofBAndD.lean#L274) is a pure `LpPool`/`LpTrace` model result conjoined with `CalleeHardening`. `CalleeLink` notes: **b1–b3** — the legacy `calleeLinkedCpiHandler` passes `id` for the clock/rent/`isExecutable` sysvars; only the `Full` handler (`mkCalleeState`) copies them, and the policy/contract theorems are stated for the legacy handler; **b5** — `commitOneCpiAccount` copies owner, lamports, both length fields, and `info.dataLen.toNat` data bytes, not newly grown realloc bytes beyond the original `dataLen`. |

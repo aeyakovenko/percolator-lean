@@ -300,7 +300,7 @@ that every LP/governance exit completes within the activation notice window.
 
 ## Trust boundary and tests
 
-- The TCB includes the Lean kernel, the pinned `lean-svm` `413d10e` runtime model (Agave, SPL Token v1, and
+- The TCB includes the Lean kernel, the pinned `lean-svm` `b8f100f` runtime model (Agave, SPL Token v1, and
   PDA derivation), and the `TypedWorld` assumptions (off-curve vault PDA, unique seeds, and signer authenticity).
   `lean-svm build --certify` checks lowering, optimization, refinement, and the emitted ELF layout and bytes
   against the assembler's output for all 11 targets. `Lower`, the assembler, and `emitElf` remain in the TCB.

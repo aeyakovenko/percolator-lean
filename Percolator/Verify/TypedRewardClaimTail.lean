@@ -1421,19 +1421,6 @@ theorem handleClaimQuote_exists {s : SvmState} {accs : List SerializedAccSpec} {
       subst e
       exact hS
 
-/-- Only `debit` and `credit` mention the transfer amount. -/
-theorem _root_.LeanSVM.Verify.ConstructiveAuto.TransferInputsGeneral.reamount {s : SvmState}
-    {tp qv qm dt au : AccountView} {a0 a1 : UInt64}
-    {dec : UInt8} (I : TransferInputsGeneral s tp qv qm dt au a0 dec)
-    (debit : a1.toNat ≤ (splBalance s qv).toNat) (credit : (splBalance s dt).toNat + a1.toNat < 2 ^ 64) :
-    TransferInputsGeneral s tp qv qm dt au a1 dec :=
-  ⟨I.handler, I.budget, I.tokenSpan, I.sourceSpan, I.mintSpan, I.destSpan, I.authoritySpan, I.tokenKey,
-    I.sourceOwner, I.mintOwner, I.destOwner, I.sourceSize, I.mintSize, I.destSize, I.sourceWritable,
-    I.destWritable, I.mintInitialized, I.mintDecimals, I.sourceInitialized, I.destInitialized, I.sourceMint,
-    I.destMint, I.sourceNonNative, I.destNonNative, I.sourceAuthority, I.noMatchingDelegate, I.distinct,
-    I.mintDistinct, I.srcMintDistinct, I.authCanonical, I.balanceDisjoint, I.srcDstDisjoint,
-    I.srcMintDisjoint, I.dstMintDisjoint, debit, credit, I.baseline, I.directMode, I.callerSlots⟩
-
 /-- **Compiled claim liveness, solvency, and 3-bucket dust sweep.** For a reachable settled model epoch
 whose unclaimed bidder receipt is mirrored in the serialized entry state, `handleClaimQuote` succeeds,
 closes the receipt, refunds its rent to `bidderKey owner`, pays the exact floor payout from `quoteVault`,
