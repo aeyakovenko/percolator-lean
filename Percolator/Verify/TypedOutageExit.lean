@@ -67,8 +67,10 @@ theorem slot_disj88 {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n)
     (ni : b.nonDup i = true) (nj : b.nonDup j = true) {szi szj : UInt64} (hi : szi.toNat ≤ (b.acct i).data.size)
     (hj : szj.toNat ≤ (b.acct j).data.size) :
     spansDisjoint (b.slotPtr i.val) (88 + szi) (b.slotPtr j.val) (88 + szj) := by
-  apply slots_disjoint _ _ hne ni nj <;> apply slot_base_span <;>
-    simp only [slotSize, UInt64.toNat_add, UInt64.reduceToNat] <;> omega
+  apply slots_disjoint _ _ hne ni nj
+  all_goals apply slot_base_span
+  all_goals simp only [slotSize, UInt64.toNat_add, UInt64.reduceToNat]
+  all_goals omega
 theorem data_field_disj {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) {i j : Fin n}
     (hne : i ≠ j) (ni : b.nonDup i = true) (nj : b.nonDup j = true) {oi oj wi wj : UInt64}
     (hi : oi.toNat + wi.toNat ≤ (b.acct i).data.size) (hj : oj.toNat + wj.toNat ≤ (b.acct j).data.size) :
@@ -175,7 +177,9 @@ theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKe
     (destNN : byteArrayReadU32 dst.data 109 = 0) (vaultAuth : byteArrayReadPubkey vlt.data 32 = vaultKey)
     (splBal : amount.toNat ≤ vlt.splAmount.toNat) (splNoOv : dst.splAmount.toNat + amount.toNat < 2 ^ 64)
     (pda : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT dexKey (dexOf d).vaultBump) (pubkeyToBytes pid) = pubkeyToBytes
-    vaultKey) (offCurve : ConcreteIsOffCurvePda vaultKey) : ∃ t, Core.dispatch ACC_MEM_LO
+    vaultKey) (offCurve : ConcreteIsOffCurvePda vaultKey)
+    (vaultDelegate : byteArrayReadU32 vlt.data 72 = 1 → byteArrayReadPubkey vlt.data 76 ≠ vaultKey) : ∃ t,
+      Core.dispatch ACC_MEM_LO
     (serializeTx c (withdrawMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey) [ownerKey] ix pid) = .ok () t
     ∧ (∀ (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop)
     (matcherIxGuard : ByteArray → Prop), allowedSigners ownerKey ∧ ¬ isOffCurve ownerKey → ProgramAgaveStep pid
@@ -198,7 +202,8 @@ theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKe
       (hv : v.toNat ≤ (b.acct j).data.size) := slot_disj88 b h (nd i) (nd j) hu hv
   have hw : ∀ i ∈ ([0, 1, 3, 5] : List (Fin 7)), WritableSlot b i := fun i hi => ⟨rfl, metaIsWritable_of_getElem _ _ (by
     simp at hi
-    rcases hi with rfl | rfl | rfl | rfl <;> rfl)⟩
+    rcases hi with rfl | rfl | rfl | rfl
+    all_goals rfl)⟩
   have preD : dexOf (b.acct 0) = Dex.read b.sPre (b.dataPtr 0) := (readStruct b (nd 0) (svm_codec Dex) g0).symm
   obtain ⟨preH, preL, -⟩ := portfolioLayout.readBytes_pre b (nd 1) (Nat.le_of_eq size.2.symm)
   change headerOf (b.acct 1) = PortfolioHeader.read b.sPre (b.dataPtr 1) at preH
@@ -215,7 +220,13 @@ theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKe
   have keys : destKey ≠ vaultKey ∧ mintKey ≠ destKey := by grind [List.nodup_cons]
   obtain ⟨t, run, capOut, totalOut, vaultOut, srcOut, dstOut, frame⟩ :=
     op7_core_withdraw_flat
-      (by simpa using! parse7_exists b nd) rfl (sp ▸ by decide) (sp ▸ by decide)
+      (by simpa using! parse7_exists b nd) rfl rfl (by
+        intro a ha
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+        rcases ha with rfl | rfl | rfl
+        all_goals exact op7_callerAccount b (nd _))
+      (dis 5 3 (u := 165) (v := 165) (by decide) g5 g3) (dis 5 4 (u := 165) (v := 82) (by decide) g5 g4) (dis 3 4 (u
+        := 165) (v := 82) (by decide) g3 g4) rfl (sp ▸ by decide) (sp ▸ by decide)
       (show (0 : UInt64) ≤ MAX_TX_DATA_ALLOC by decide)
       (show (pubkeyToBytes pid).length = 32 by simp [pubkeyToBytes, u64ToLeBytes]) (sb 0).1 (Nat.le_of_lt (fits 0 g0))
       (sb 1).1 (Nat.le_of_lt (fits 1 g1)) (sb 6).1 (fits 6 (Nat.zero_le _)) (sb 5).1 (fits 5 g5) (sb 4).1 (fits 4 g4)
@@ -227,6 +238,8 @@ theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKe
       (UInt64.lt_iff_toNat_lt.mpr amtPos) ((sb 2).2.2.2.2.2.2.1.mpr (List.mem_singleton_self _))
       ((sb 0).2.2.2.2.2.2.2.mpr (hw 0 (by decide)).2) ((sb 1).2.2.2.2.2.2.2.mpr (hw 1 (by decide)).2)
       ((sb 5).2.2.2.2.2.2.2.mpr (hw 5 (by decide)).2) ((sb 3).2.2.2.2.2.2.2.mpr (hw 3 (by decide)).2)
+      (op7_callerWritable b (nd 5) (hw 5 (by decide)).2)
+      (op7_callerWritable b (nd 3) (hw 3 (by decide)).2)
       ((sb 0).2.2.2.2.1.trans (owner.1.trans b.lift_progId.symm)) ((sb 0).2.2.2.2.2.1.trans (congrArg _ size.1)) magic.1
       ((sb 1).2.2.2.2.1.trans (owner.2.trans b.lift_progId.symm)) ((sb 1).2.2.2.2.2.1.trans (congrArg _ size.2)) magic.2
       (k0.trans linked.1.symm) ((sb 2).2.2.2.1.trans linked.2.symm) (sb 6).2.2.1 (sb 4).2.2.1 (sb 5).2.2.1
@@ -245,6 +258,10 @@ theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKe
       ((u64_add_0 _ ▸ slot_rdPk b (nd 3) hdst 0 (splSz.2.2 ▸ by decide)).trans (destMint.trans (sb 4).2.2.2.1.symm))
       ((slot_rd32 b (nd 5) hvlt 109 (splSz.1 ▸ by decide)).trans vaultNN)
       ((slot_rd32 b (nd 3) hdst 109 (splSz.2.2 ▸ by decide)).trans destNN)
+      (by
+        intro tag eq
+        exact vaultDelegate (((slot_rd32 b (nd 5) hvlt 72 (splSz.1 ▸ by decide)).symm.trans tag))
+          ((slot_rdPk b (nd 5) hvlt 76 (splSz.1 ▸ by decide)).symm.trans (eq.trans k5)))
       ((slot_rdPk b (nd 5) hvlt 32 (splSz.1 ▸ by decide)).trans (vaultAuth.trans k5.symm))
       (a5 ▸ splBal) (a3 ▸ splNoOv) pda (k5 ▸ offCurve)
   have disp : Core.dispatch ACC_MEM_LO b.sPre = .ok () t := by
@@ -252,11 +269,12 @@ theorem op7_withdraw_constructive (c : Chain) (pid dexKey pflKey ownerKey destKe
     simpa +decide [TypedChainComposition.route, TxSlotBundle.sPre] using run
   refine ⟨t, disp, fun _ _ _ _ _ h => agaveStep_of_dispatch_ok bounds disp (by simpa using h), ?_⟩
   have mem : MemStackOr b.sPre t (dirtyData b [0, 1, 3, 5]) := fun x h => by
-    refine frame x (Nat.le_of_not_gt (not_or.mp h).1) ?_ ?_ ?_ ?_ ?_ <;>
-      exact fun hx => (not_or.mp h).2 (in_dirtyData_small (by decide) (nd _) (by decide) hx)
+    refine frame x (Nat.le_of_not_gt (not_or.mp h).1) ?_ ?_ ?_ ?_ ?_
+    all_goals exact fun hx => (not_or.mp h).2 (in_dirtyData_small (by decide) (nd _) (by decide) hx)
   have cover : CommitCoverage b [0, 1, 3, 5] := commitCoverage_of_writable_present fun k hk => by
     simp [metas, withdrawMetas, metaIsWritable, beq_iff_eq] at hk
-    rcases hk with rfl | rfl | rfl | rfl <;> simp [hd, hf, hdst, hvlt]
+    rcases hk with rfl | rfl | rfl | rfl
+    all_goals simp [hd, hf, hdst, hvlt]
   have post := commit_dirty_and_clean rfl mem hw cover [] (by simp)
   have rD := post.readStruct 0 (by decide) (svm_codec Dex) g0
   have rH := post.readStruct 1 (by decide) (svm_codec PortfolioHeader) (Nat.le_trans (by decide) g1)
@@ -283,7 +301,10 @@ theorem cdb_update3 {c c' : Chain} (hc : ChainDataBounded c) {k1 k2 k3 : Pubkey}
     (frame : ∀ key, key ≠ k1 → key ≠ k2 → key ≠ k3 → c'.accts key = c.accts key) : ChainDataBounded c' := by
   intro k a hk
   obtain ⟨o, ho, hs⟩ : ∃ o, c.accts k = some o ∧ a.data.size = o.data.size := by
-    by_cases e1 : k = k1 <;> by_cases e2 : k = k2 <;> by_cases e3 : k = k3 <;> simp_all
+    by_cases e1 : k = k1
+    all_goals by_cases e2 : k = k2
+    all_goals by_cases e3 : k = k3
+    all_goals simp_all
   exact hs ▸ hc k o ho
 private abbrev firstMatchingLeg (f : ChainAcct) (idx marketId : UInt64) : Prop :=
   ∀ j < idx.toNat, let leg := legOf f j
@@ -362,7 +383,8 @@ theorem prefixClear (c : Chain) (pid dexKey mktKey pflKey : Pubkey) (d m f : Cha
       (marketOf m2).status = STATUS_WINDDOWN ∧ (marketOf m2).oiLong = 0 ∧ (marketOf m2).oiShort = 0 ∧
       (marketOf m2).rawBasisLong = 0 ∧ (marketOf m2).rawBasisShort = 0 ∧ (marketOf m2).activeLegs = 0 ∧
       (marketOf m2).totalPosPnl ≠ 0 := by
-    by_cases h : (legOf f idx.toNat).side = SIDE_LONG <;> simp_all [clearedM, closeM, windM]
+    by_cases h : (legOf f idx.toNat).side = SIDE_LONG
+    all_goals simp_all [clearedM, closeM, windM]
   obtain ⟨t3, ok3, d3, m3, hd3, hm3, od3, om3, sd3, sm3, rd3, rm3⟩ := op16_resolveMarket_constructive _ pid dexKey
     mktKey d2 m2 hdm hd2 hm2 od2 om2 (sd2.trans size.1) (sm2.trans s1) (rd2 ▸ magic.1) q1 q2 q3 q4 q5 q6 q7 q8 q9
     (bcdb cdb2)
@@ -379,8 +401,10 @@ def payOf (l : Leg) (M : Market) : Nat :=
 def resolvedAfterClear (M : Market) (l : Leg) : Market := resolvedM (clearedM (windM M) l)
 local notation "bPay" m:arg a:arg ia:arg b:arg ib:arg =>
   payOf (legOf b (UInt64.toNat ib)) (resolvedAfterClear (marketOf m) (legOf a (UInt64.toNat ia)))
-/-- SPL-side and instruction facts for `Op 7` (withdraw), collected once. -/
-def WithdrawSplFacts (pid dexKey mintKey vaultKey tokKey : Pubkey) (d dst mnt vlt : ChainAcct) (ix : ByteArray)
+/-- SPL-side and instruction facts for `Op 7` (withdraw) prior to the SPL delegate-first guard.
+    Chain theorems with `w.Inv` in scope derive the absent-delegate condition automatically;
+    standalone non-invariant witnesses supply it through `WithdrawSplFacts`. -/
+def WithdrawSplFactsCore (pid dexKey mintKey vaultKey tokKey : Pubkey) (d dst mnt vlt : ChainAcct) (ix : ByteArray)
     (amount : UInt64) : Prop := (byteArrayRead ix 0 = IxOp.withdrawCollateral ∧ 9 ≤ ix.size ∧ ix.size ≤ 1232 ∧
     byteArrayReadU64 ix 1 = amount ∧ 0 < amount.toNat) ∧ tokKey = splTokenProgId ∧ (dexOf d).quoteMint = mintKey ∧
     (dexOf d).vaultPda = vaultKey ∧ amount.toNat ≤ (dexOf d).vaultBalance.toNat ∧
@@ -392,6 +416,12 @@ def WithdrawSplFacts (pid dexKey mintKey vaultKey tokKey : Pubkey) (d dst mnt vl
     vlt.splAmount.toNat ∧ dst.splAmount.toNat + amount.toNat < 2 ^ 64 ∧ pdaDerive
     (pda3SeedsBytes TAG_DEX_VAULT dexKey (dexOf d).vaultBump) (pubkeyToBytes pid) = pubkeyToBytes vaultKey ∧
     ConcreteIsOffCurvePda vaultKey
+/-- SPL-side and instruction facts for `Op 7` (withdraw), including the SPL Token delegate-first
+    condition (`delegate = Some(vaultKey)` would authorize as delegate rather than owner). -/
+def WithdrawSplFacts (pid dexKey mintKey vaultKey tokKey : Pubkey) (d dst mnt vlt : ChainAcct) (ix : ByteArray)
+    (amount : UInt64) : Prop :=
+  WithdrawSplFactsCore pid dexKey mintKey vaultKey tokKey d dst mnt vlt ix amount ∧
+    (byteArrayReadU32 vlt.data 72 = 1 → byteArrayReadPubkey vlt.data 76 ≠ vaultKey)
 private theorem wdTail {c c3 : Chain} {pid dexKey mktKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey}
     {extra : List Pubkey} {d d0 f f0 m3 dst mnt vlt : ChainAcct} {ix : ByteArray} {amount r tcap idx : UInt64}
     {H : PortfolioHeader} {P : ChainAcct → Prop}
@@ -422,15 +452,17 @@ private theorem wdTail {c c3 : Chain} {pid dexKey mktKey pflKey ownerKey destKey
         vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
   obtain ⟨pre, -, keys⟩ := List.nodup_append.mp distinct
   obtain ⟨pre, -, pk⟩ := List.nodup_append.mp pre
-  obtain ⟨⟨ixOp, ixLen, ixSz, ixAmt, amtPos⟩, tokId, dexMint, dexVault, vaultBalGe, splOwn, splSz, mintInit, mintDec,
-    vaultSt, destSt, vaultMint, destMint, vaultNN, destNN, vaultAuth, splBal, splNoOv, pda, offCurve⟩ := spl
+  obtain ⟨⟨⟨ixOp, ixLen, ixSz, ixAmt, amtPos⟩, tokId, dexMint, dexVault, vaultBalGe, splOwn, splSz, mintInit, mintDec,
+    vaultSt, destSt, vaultMint, destMint, vaultNN, destNN, vaultAuth, splBal, splNoOv, pda, offCurve⟩, vaultDelegate⟩
+      := spl
   have flat (j : UInt64) (hj : j.toNat < 8) : (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT := by
     by_cases e : j = idx
     · exact e ▸ cleared.elim (fun h => Or.inl ((congrArg Leg.active h).trans rfl)) Or.inr
     · rw [untouched _ hj (fun h => e (UInt64.toNat_inj.mp h))]
       exact otherFlat j hj e
   obtain ⟨t, ok, step, fr7, d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ :=
-    op7_withdraw_constructive c3 pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey d f dst mnt vlt ix amount
+    op7_withdraw_constructive (vaultDelegate := vaultDelegate) c3 pid dexKey pflKey ownerKey destKey mintKey vaultKey
+      tokKey d f dst mnt vlt ix amount
       (agaveTxBounds_of_chainDataBounded c3 _ [ownerKey] ix hc (Nat.le_of_ble_eq_true rfl) ixSz)
       (distinct.sublist (by simp)) hd hf ((fr _ fun h => keys _ h destKey (by simp) rfl).trans hdst)
       ((fr _ fun h => keys _ h mintKey (by simp) rfl).trans hmnt)
@@ -550,12 +582,15 @@ theorem constructive_outage_exit_claim_to_withdraw (ol : (marketOf m).oiLong = 0
       (fr3 k h.1 h.2.1 h.2.2).trans ((rframe h.1 h.2.1).trans (fr1 k h.2.1)))
     hd3 hf3 hm3 (e2 ▸ rm3 :) hdst hmnt hvlt ⟨od3, of3⟩ ⟨sd3.trans (sd2.trans size.1), sf3.trans size.2.2⟩
     (e2 ▸ rd2 ▸ rd3 :) (e2 ▸ rf3 :) ⟨magic.1, magic.2.2⟩ ⟨linked.2, pflOwner⟩
-    (rz3 ▸ by split <;> simp [target.2.2.2.1]) ro3 otherFlat spl hSign totCapGe capGe noOv imOk).imp fun _ h => h.2⟩
+    (rz3 ▸ by
+        split
+        all_goals simp [target.2.2.2.1]) ro3 otherFlat spl hSign totCapGe capGe noOv imOk).imp fun _ h => h.2⟩
 end Exit
 private theorem racF (M : Market) (l : Leg) : let R := resolvedAfterClear M l
     R.magic = M.magic ∧ R.dex = M.dex ∧ R.marketId = M.marketId ∧
       R.realizedPool = M.realizedPool ∧ R.resolvedDen = M.totalPosPnl ∧ R.totalPosPnl = M.totalPosPnl := by
-  by_cases h : l.side = SIDE_LONG <;> simp [resolvedAfterClear, resolvedM, clearedM, closeM, windM, h]
+  by_cases h : l.side = SIDE_LONG
+  all_goals simp [resolvedAfterClear, resolvedM, clearedM, closeM, windM, h]
 theorem constructive_outage_exit_two_portfolio_full (c : Chain)
     (pid dexKey mktKey pflA pflB ownerKey destKey mintKey vaultKey tokKey : Pubkey) (d m fA fB dst mnt vlt : ChainAcct)
     (ix : ByteArray) (amount : UInt64) (hc : ChainDataBounded c)
@@ -642,7 +677,9 @@ theorem constructive_outage_exit_two_portfolio_full (c : Chain)
         (fr4 k h.1 h.2.1 h.2.2.2).trans (fr3 k h.1 h.2.1 h.2.2.1))
       hd4 hb4 hm4 (e3 ▸ rm4 :) hdst hmnt hvlt ⟨od4, ob4⟩ ⟨sd4.trans (sd3.trans size.1), sb4.trans size.2.2.2⟩
       (e3 ▸ rd3 ▸ rd4 :) (e3 ▸ rb4 :) ⟨magic.1, magic.2.2.2⟩ ⟨linked.2.2, pflOwner⟩
-      (rz4 ▸ by split <;> simp [targetB.2.2.2.1]) ro4 otherFlat spl hSign totCapGe capGe noOv imOk
+      (rz4 ▸ by
+        split
+        all_goals simp [targetB.2.2.2.1]) ro4 otherFlat spl hSign totCapGe capGe noOv imOk
   exact ⟨_, t, tr, ok, tr', m', d', f', vlt', dst', a3, hm', hd', hf', hv', hs',
     (fx pflA (by simp)).trans ((fr4 _ (Ne.symm hdA) (Ne.symm hmA) hAB).trans ha3), ra3, rz3, hP, tc, cap, va, da⟩
 end Prefix

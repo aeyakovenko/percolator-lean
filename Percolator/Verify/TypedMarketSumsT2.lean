@@ -111,10 +111,11 @@ theorem fee_credit {w : TypedWorld} {c : Chain} {metas : List TxAccMeta}
       ((WireAuto.CpiBufAuto.inAccMem_slot (b := b) (hnd i)).spanValid (sz := 88)
         (Nat.le_trans (Nat.le_add_right 88 _) (Nat.le_add_right _ _)))
       (b.hdr_unchanged_of_inDirtyDataSlots frame (hnd i))
-    have wr {i : Fin 7} (writable : sD.mem (b.slotPtr i.val + ABI.accIsWritableOffset) ≠ 0) :
+    have hPrivD : sD.callerSlotPrivileges = b.sPre.callerSlotPrivileges := runtime.3.trans hMP.3
+    have wr {i : Fin 7} (writable : SplTokenSpecs.accCallerWritable sD (b.slotPtr i.val) = true) :
         metaIsWritable metas (b.key i) = true :=
-      ((b.slot_info (hnd i)).2.2.2.2.2.2.2.2.1).mp fun hz =>
-        writable ((hdrEq i).isWritable.trans hz)
+      (SplTokenSpecs.accCallerWritable_iff_metaIsWritable c metas signers ix w.progId b.hB hPrivD
+        (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i (hnd i))).mp writable
     constructor
     · simp only [MktDelta, eD, eM, ctxD.rd, ctxD.rm, feeDex, dexMarketCredit]
     · refine ⟨[5, 3], fun j hj => (by simpa using hj : j = 5 ∨ j = 3).symm, ?_,

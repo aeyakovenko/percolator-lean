@@ -106,17 +106,52 @@ theorem market_rules_frozen_trace (w : TypedWorld) {c0 cN : AccountDb}
   rulesFrozen_of_authFrozen (TypedComposition.programAgaveTrace_preserves_globalInv w scope h0).2
 def coreEntrypointProgram (input : Ptr) (s : SvmState) : SvmStep Unit :=
   let result := Percolator.Core.entrypoint input s
-  match Percolator.Core.dispatch input s with
-  | .ok () _ => .ok () result.2
-  | .err _ _ => .err result.1 result.2
-theorem coreEntrypointProgram_eq_dispatch : coreEntrypointProgram = Percolator.Core.dispatch := by
-  funext input s
-  rcases h : Percolator.Core.dispatch input s with ⟨⟨⟩, s'⟩ | ⟨code, s'⟩
-  all_goals simp only [coreEntrypointProgram, Percolator.Core.entrypoint, SolanaM.runEntry, h]
+  if result.1 == 0 then .ok () result.2 else .err result.1 result.2
+theorem executeChainTxnWithCpi_coreEntrypoint_eq (c : Chain) (progId : Pubkey)
+    (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (hCpi : VerifyCpiHandler) :
+    executeChainTxnWithCpi c progId coreEntrypointProgram metas signers ix hCpi =
+      executeChainTxnWithCpi c progId Percolator.Core.dispatch metas signers ix hCpi := by
+  unfold executeChainTxnWithCpi coreEntrypointProgram Percolator.Core.entrypoint SolanaM.runEntry
+  rcases h : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId hCpi) with
+    ⟨⟨⟩, s'⟩ | ⟨code, s'⟩
+  · simp [h]
+  · by_cases hc : code = 0
+    · simp [h, hc, Err.customBase]
+    · simp [h, hc]
+private theorem coreEntrypointStep_to_dispatch (w : TypedWorld) {c1 c2 : AccountDb} {signers : List Pubkey}
+    (hS : ProgramAgaveStep w.progId coreEntrypointProgram w.isOffCurve (fun k => k = w.vaultKey)
+      w.allowedSigners w.allowedInboundPdas (fun _ => True) c1 c2 signers) :
+    ProgramAgaveStep w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
+      w.allowedSigners w.allowedInboundPdas (fun _ => True) c1 c2 signers :=
+  match c1, c2, signers, hS with
+  | _, _, _, .tick hSlot hAccts => .tick hSlot hAccts
+  | _, _, _, .externalTx ext hNe hExt => .externalTx ext hNe hExt
+  | _, _, _, .targetTx c metas signers ix hB hSign =>
+    Eq.mpr (congrArg (fun dst => ProgramAgaveStep w.progId Percolator.Core.dispatch w.isOffCurve
+      (fun k => k = w.vaultKey) w.allowedSigners w.allowedInboundPdas (fun _ => True) c dst signers)
+      (executeChainTxnWithCpi_coreEntrypoint_eq c w.progId metas signers ix defaultCpiHandler))
+      (.targetTx c metas signers ix hB hSign)
+  | _, _, _, .inboundCpi c metas signers ix hB hSign =>
+    Eq.mpr (congrArg (fun dst => ProgramAgaveStep w.progId Percolator.Core.dispatch w.isOffCurve
+      (fun k => k = w.vaultKey) w.allowedSigners w.allowedInboundPdas (fun _ => True) c dst signers)
+      (executeChainTxnWithCpi_coreEntrypoint_eq c w.progId metas signers ix defaultCpiHandler))
+      (.inboundCpi c metas signers ix hB hSign)
+  | _, _, _, .matcherTx c metas signers ix hCpi hPol hGuard hB hSign =>
+    Eq.mpr (congrArg (fun dst => ProgramAgaveStep w.progId Percolator.Core.dispatch w.isOffCurve
+      (fun k => k = w.vaultKey) w.allowedSigners w.allowedInboundPdas (fun _ => True) c dst signers)
+      (executeChainTxnWithCpi_coreEntrypoint_eq c w.progId metas signers ix hCpi))
+      (.matcherTx c metas signers ix hCpi hPol hGuard hB hSign)
+theorem coreEntrypointTrace_to_dispatch (w : TypedWorld) {c0 cN : AccountDb}
+    (tr : ProgramAgaveTrace w.progId coreEntrypointProgram w.isOffCurve (fun k => k = w.vaultKey)
+      w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN) :
+    w.AgaveTrace c0 cN := by
+  induction tr with
+  | refl => exact .refl _
+  | step _ hS ih => exact .step ih (coreEntrypointStep_to_dispatch w hS)
 theorem market_rules_frozen_trace_unconditional (w : TypedWorld) {c0 cN : AccountDb}
     (tr : ProgramAgaveTrace w.progId coreEntrypointProgram w.isOffCurve (fun k => k = w.vaultKey)
       w.allowedSigners w.allowedInboundPdas (fun _ => True) c0 cN)
-    (scope : VaultScopedTrace w (coreEntrypointProgram_eq_dispatch ▸ tr)) (h0 : w.Inv c0) :
+    (scope : VaultScopedTrace w (coreEntrypointTrace_to_dispatch w tr)) (h0 : w.Inv c0) :
     RulesFrozen w.progId w.dexKey c0 cN :=
   market_rules_frozen_trace w scope h0
 theorem pvAdlDustMargin_eq_core :

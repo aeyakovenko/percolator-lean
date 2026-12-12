@@ -174,9 +174,10 @@ def feeFreeOf (liqFee freeCap : UInt64) : UInt64 := if liqFee < freeCap then liq
 def feeDex (D : Dex) (fee : UInt64) : Dex :=
   { D with totalCapital := D.totalCapital - fee, vaultBalance := D.vaultBalance - fee }
 private theorem quiet {α : Type} {op : SolanaM α} {s t u : SvmState} {a : α}
-    (md : TypedLiqMeta.MPq s t ∧ t.stackSp = s.stackSp) (pres : SvmMetaPres op) (run : op t = .ok a u)
+    (md : TypedLiqMeta.MPq s t ∧ t.stackSp = s.stackSp) (pres : SvmMetaPres op) (priv : TypedLiqMeta.PrivPres op)
+    (run : op t = .ok a u)
     (same : u.stackSp = t.stackSp) : TypedLiqMeta.MPq s u ∧ u.stackSp = s.stackSp :=
-  ⟨md.1.trans (.of_pres pres run), same.trans md.2⟩
+  ⟨md.1.trans (.of_pres pres priv run), same.trans md.2⟩
 section FeeReadback
 variable {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     (freeCap legLock liqFee : UInt64) (t1 t2 t3 t4 t5 : Ptr) {s sF : SvmState}
@@ -206,25 +207,25 @@ theorem liqFeeBlock_readback :
   unfold feeFreeOf
   have hff := minU_toNat liqFee freeCap
   unfold minU at hff
-  have md : TypedLiqMeta.MPq s s ∧ s.stackSp = s.stackSp := ⟨⟨rfl, rfl⟩, rfl⟩
+  have md : TypedLiqMeta.MPq s s ∧ s.stackSp = s.stackSp := ⟨⟨rfl, rfl, rfl⟩, rfl⟩
   by_cases hf : (if liqFee < freeCap then liqFee else freeCap) > 0 <;>
     by_cases hl : liqFee - (if liqFee < freeCap then liqFee else freeCap) > 0 <;>
     simp only [hp, hf, hl, ↓reduceIte] at h
   iterate 2
     setH PortfolioHeader.read_after_set_capital
-    have md := quiet md (SvmMetaPres.st64 _ _ _) hk (storeU64_sp hk)
+    have md := quiet md (SvmMetaPres.st64 _ _ _) (TypedLiqMeta.PrivPres.st64 _ _ _) hk (storeU64_sp hk)
     rotate_left
   iterate 2
     setL Leg.read_after_set_lockedMm
-    have md := quiet md (SvmMetaPres.st64 _ _ _) hk (storeU64_sp hk)
+    have md := quiet md (SvmMetaPres.st64 _ _ _) (TypedLiqMeta.PrivPres.st64 _ _ _) hk (storeU64_sp hk)
     sbH PortfolioHeader.read_after_sub_totalLockedMm
-    have md := quiet md (SvmMetaPres.sub64 _ _ _ _) hk (subU64At_sp hk)
+    have md := quiet md (SvmMetaPres.sub64 _ _ _ _) (TypedLiqMeta.PrivPres.sub64 _ _ _ _) hk (subU64At_sp hk)
     rotate_left 2
   all_goals
     sbD Dex.read_after_sub_totalCapital
-    have md := quiet md (SvmMetaPres.sub64 _ _ _ _) hk (subU64At_sp hk)
+    have md := quiet md (SvmMetaPres.sub64 _ _ _ _) (TypedLiqMeta.PrivPres.sub64 _ _ _ _) hk (subU64At_sp hk)
     sbD Dex.read_after_sub_vaultBalance
-    have md := quiet md (SvmMetaPres.sub64 _ _ _ _) hk (subU64At_sp hk)
+    have md := quiet md (SvmMetaPres.sub64 _ _ _ _) (TypedLiqMeta.PrivPres.sub64 _ _ _ _) hk (subU64At_sp hk)
     getD Dex.get_decimals_ok_iff
     getD Dex.get_vaultBump_ok_iff
     refine ⟨_, _, _, c, rfl, rfl, rfl, ?_, ?_, ?_, ‹_›, ‹_›, md.1, md.2, h⟩
@@ -247,7 +248,7 @@ theorem liqFeeBlock_spec :
 end FeeReadback
 open Percolator.Core.TradeAndLiqOps Percolator.Core.Kernels
 open Percolator.Verify.TypedTradeAndLiqSpecs (ifRun)
-open Percolator.Verify.TypedLiqMeta (MPq mp_sEff mp_eqc mp_lcc mp_cmaf)
+open Percolator.Verify.TypedLiqMeta (MPq PrivPres mp_sEff mp_eqc mp_lcc mp_cmaf pp_sEff pp_eqc pp_lcc pp_cmaf)
 def liqFeeThen (dex victim liqTok mint vault tokProg : AccountView) (lp : Ptr)
     (freeCap legLock liqFee : UInt64) (tail : SolanaM Unit) : SolanaM Unit :=
   feeBody (AccountView.dataPtr dex) (AccountView.dataPtr victim) lp freeCap legLock liqFee
@@ -264,12 +265,13 @@ theorem sideEffQty_stepOK (mData : Ptr) (side : UInt8) (rawB r : UInt64) {s s' :
   svm_symexec h using [sideEffQty]
   exact (effQtyCeil_spec hSp (by simpa only [bind_pure] using h)).2
 private theorem math_bind {op : SolanaM UInt64} {next : UInt64 → SolanaM Unit} {s t post : SvmState} {k cost : Nat}
-    (run : (op >>= next) t = .ok () post) (pres : SvmMetaPres op)
+    (run : (op >>= next) t = .ok () post) (pres : SvmMetaPres op) (priv : TypedLiqMeta.PrivPres op)
     (effect : ∀ {u r}, StackRoom t cost → op t = .ok r u → StepOK t u cost)
     (steps : StepOK s t k ∧ MPq s t) (room : StackRoom s 64) (fits : cost + k ≤ 64 := by decide) :
     ∃ r u, (StepOK s u (k + cost) ∧ MPq s u) ∧ next r u = .ok () post :=
   let ⟨r, u, ok, rest⟩ := (bind_ok_iff ..).mp run
-  ⟨r, u, ⟨steps.1.trans (effect (steps.1.1.room_after (room.mono fits)) ok), steps.2.trans (.of_pres pres ok)⟩, rest⟩
+  ⟨r, u, ⟨steps.1.trans (effect (steps.1.1.room_after (room.mono fits)) ok),
+    steps.2.trans (.of_pres pres priv ok)⟩, rest⟩
 def liqPostFresh (dex mkt victim liqTok mint vault tokProg : AccountView) (lp : Ptr)
     (posPnl rawClose remRaw freeCap legLock legMm shortfall : UInt64) (mode side : UInt8)
     (tail : SolanaM Unit) : SolanaM Unit := do
@@ -309,17 +311,22 @@ theorem liqPostFresh_split (dex mkt victim liqTok mint vault tokProg : AccountVi
   svm_peel_body h
   intro hSp
   simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hreq_1
-  obtain ⟨_, _, steps, h⟩ := math_bind h (mp_sEff _ _ _) (sideEffQty_stepOK _ _ _ _) ⟨.refl _ 0, rfl, rfl⟩ hSp
-  obtain ⟨_, _, steps, h⟩ := math_bind h (SvmMetaPres.mdc _ _ _) (fun r o => (mulDiv64Ceil_step r o).2.2) steps hSp
+  obtain ⟨_, _, steps, h⟩ := math_bind h (mp_sEff _ _ _) (pp_sEff _ _ _) (sideEffQty_stepOK _ _ _ _)
+    ⟨.refl _ 0, rfl, rfl, rfl⟩ hSp
+  obtain ⟨_, _, steps, h⟩ := math_bind h (SvmMetaPres.mdc _ _ _) (PrivPres.mdc _ _ _)
+    (fun r o => (mulDiv64Ceil_step r o).2.2) steps hSp
   replace h := bind_loadU64_ok h
-  obtain ⟨_, _, steps, h⟩ := math_bind h (SvmMetaPres.md _ _ _) (fun r o => (mulDiv64_step r o).2.2) steps hSp
+  obtain ⟨_, _, steps, h⟩ := math_bind h (SvmMetaPres.md _ _ _) (PrivPres.md _ _ _)
+    (fun r o => (mulDiv64_step r o).2.2) steps hSp
   by_cases more : remRaw > 0 <;> simp only [more, ↓reduceIte] at h
   case' pos =>
     svm_peel_body h
-    obtain ⟨_, _, steps, h⟩ := math_bind h (mp_eqc _ _ _) (fun r o => (effQtyCeil_spec r o).2) steps hSp
-    obtain ⟨_, _, steps, h⟩ := math_bind h (mp_lcc _ _ _) (fun r o => (legCloseCap_spec r o).2) steps hSp
-    obtain ⟨_, _, steps, h⟩ := math_bind h (mp_cmaf _ _ _ _ _ _) (fun r o => (computeMarginWithAdlFloor_spec r o).2)
-      steps hSp
+    obtain ⟨_, _, steps, h⟩ := math_bind h (mp_eqc _ _ _) (pp_eqc _ _ _)
+      (fun r o => (effQtyCeil_spec r o).2) steps hSp
+    obtain ⟨_, _, steps, h⟩ := math_bind h (mp_lcc _ _ _) (pp_lcc _ _ _)
+      (fun r o => (legCloseCap_spec r o).2) steps hSp
+    obtain ⟨_, _, steps, h⟩ := math_bind h (mp_cmaf _ _ _ _ _ _) (pp_cmaf _ _ _ _ _ _)
+      (fun r o => (computeMarginWithAdlFloor_spec r o).2) steps hSp
     svm_peel_body h
   all_goals
     rw [liqFeeThen_eq] at h

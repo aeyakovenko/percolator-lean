@@ -167,7 +167,13 @@ theorem op10_refreshLeg_constructive (c : Chain) (pid dexKey mktKey pflKey : Pub
 theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPda tokProg : AccountView}
     {ix : LeanSVM.ByteSlice} {progId : Ptr} {amount : UInt64} {trailStart : Ptr} {s : SvmState}
     (hParse : parseStrict7Trail input PErr.aliasedAccounts s = .ok (dex, pfl, owner, destTok, mint, vaultPda, tokProg,
-      trailStart, 1, ix, progId) s) (hCpi : s.cpiHandler = defaultCpiHandler) (hSpLo : 1024 ≤ s.stackSp.toNat)
+      trailStart, 1, ix, progId) s)
+    (hBase : s.cpiBaselineMem = none) (hLinked : s.linkedCalleeProgs = [])
+    (hSlots : ∀ a ∈ [vaultPda, mint, destTok], CallerAccount s a)
+    (hVD : spansDisjoint vaultPda 253 destTok 253)
+    (hVM : spansDisjoint vaultPda 253 mint 170) (hDM : spansDisjoint destTok 253 mint 170)
+    (hVaultCallerW : accCallerWritable s vaultPda = true) (hDestCallerW : accCallerWritable s destTok = true)
+    (hCpi : s.cpiHandler = defaultCpiHandler) (hSpLo : 1024 ≤ s.stackSp.toNat)
     (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hTxAlloc : s.txDataAllocated ≤ MAX_TX_DATA_ALLOC) (hCallerL :
     s.callerProgramId.length = 32) (hDexHi : STACK_MEM_HI.toNat ≤ dex.toNat) (hDexNW : dex.toNat + 88 +
     DexOff.size.toNat ≤ 2 ^ 64) (hPflHi : STACK_MEM_HI.toNat ≤ pfl.toNat) (hPflNW : pfl.toNat + 88 + PflOff.size.toNat
@@ -182,8 +188,8 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
     165)) (hDisjPT : spansDisjoint pfl (88 + PflOff.size) tokProg 88) (hDisjVD : spansDisjoint (AccountView.dataPtr
     vaultPda + 64) 8 (AccountView.dataPtr destTok + 64) 8) (hIxLen : ix.len ≥ 9) (hAmtLoad : s.readU64 (ix.ptr + 1) =
     amount) (hAmtPos : amount > 0) (hOwnerSig : s.mem (owner + ABI.accIsSignerOffset) ≠ 0) (hDexWr : s.mem (dex +
-    ABI.accIsWritableOffset) ≠ 0) (hPflWr : s.mem (pfl + ABI.accIsWritableOffset) ≠ 0) (hVaultWr : s.mem (vaultPda +
-    ABI.accIsWritableOffset) ≠ 0) (hDestWr : s.mem (destTok + ABI.accIsWritableOffset) ≠ 0) (hDexOwn : accOwner s dex =
+    ABI.accIsWritableOffset) ≠ 0) (hPflWr : s.mem (pfl + ABI.accIsWritableOffset) ≠ 0) (_hVaultWr : s.mem (vaultPda +
+    ABI.accIsWritableOffset) ≠ 0) (_hDestWr : s.mem (destTok + ABI.accIsWritableOffset) ≠ 0) (hDexOwn : accOwner s dex =
     readPubkey s progId) (hDexLen : s.readU64 (dex + ABI.accDataLenOffset) = DexOff.size) (hDexMagic : s.readU32
     (AccountView.dataPtr dex + DexOff.magic) = MAGIC_DEX) (hPflOwn : accOwner s pfl = readPubkey s progId) (hPflLen :
     s.readU64 (pfl + ABI.accDataLenOffset) = PflOff.size) (hPflMagic : s.readU32 (AccountView.dataPtr pfl +
@@ -197,10 +203,14 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
     STACK_MEM_HI.toNat ≤ x.toNat → sF0.mem x = s.mem x) → sF0.readU64 (fc + 0) = progId → sF0.readU64 (fc + 8) = 0 →
     sF0.readU64 (fc + 16) = 0 → sF0.readU64 (fc + 24) = trailStart → sF0.readU64 (fc + 32) = 1 → sF0.stackSp = fc →
     sF0.cpiHandler = s.cpiHandler → sF0.callerProgramId = s.callerProgramId → sF0.txDataAllocated = s.txDataAllocated →
+    sF0.callerSlotPrivileges = s.callerSlotPrivileges → sF0.cpiBaselineMem = s.cpiBaselineMem →
+    sF0.linkedCalleeProgs = s.linkedCalleeProgs →
     ∃ sF : SvmState, Core.Kernels.checkAllLegsFreshLoop (AccountView.dataPtr pfl) fc s.slot 0 true sF0 = .ok () sF ∧ 512
     ≤ sF.stackSp.toNat ∧ sF.stackSp.toNat ≤ fc.toNat ∧ (∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → sF.mem x = sF0.mem
     x) ∧ sF.cpiHandler = sF0.cpiHandler ∧ sF.callerProgramId = sF0.callerProgramId ∧ sF.txDataAllocated =
-    sF0.txDataAllocated) (hCapGe : amount.toNat ≤ (s.readU64 (AccountView.dataPtr pfl + PflOff.capital)).toNat)
+    sF0.txDataAllocated ∧ sF.callerSlotPrivileges = sF0.callerSlotPrivileges ∧
+    sF.cpiBaselineMem = sF0.cpiBaselineMem ∧ sF.linkedCalleeProgs = sF0.linkedCalleeProgs) (hCapGe : amount.toNat ≤
+      (s.readU64 (AccountView.dataPtr pfl + PflOff.capital)).toNat)
     (hNoOvTot : ((s.readU64 (AccountView.dataPtr pfl + PflOff.capital)).toNat - amount.toNat) + (s.readU64
     (AccountView.dataPtr pfl + PflOff.totalLockedMm)).toNat < 2 ^ 64) (hImOk : (s.readU64 (AccountView.dataPtr pfl +
     PflOff.totalIm)).toNat ≤ ((s.readU64 (AccountView.dataPtr pfl + PflOff.capital)).toNat - amount.toNat) + (s.readU64
@@ -214,7 +224,9 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
     (AccountView.dataPtr vaultPda + 108) = 1) (hDestSt : s.mem (AccountView.dataPtr destTok + 108) = 1) (hVaultMint :
     readPubkey s (AccountView.dataPtr vaultPda) = accKey s mint) (hDestMint : readPubkey s
     (AccountView.dataPtr destTok) = accKey s mint) (hVaultNN : s.readU32 (AccountView.dataPtr vaultPda + 109) = 0)
-    (hDestNN : s.readU32 (AccountView.dataPtr destTok + 109) = 0) (hVaultAuth : readPubkey s (AccountView.dataPtr
+    (hDestNN : s.readU32 (AccountView.dataPtr destTok + 109) = 0) (hVaultDelegate : s.readU32 (vaultPda.dataPtr + 72)
+      = 1 →
+      readPubkey s (vaultPda.dataPtr + 76) ≠ accKey s vaultPda) (hVaultAuth : readPubkey s (AccountView.dataPtr
     vaultPda + 32) = accKey s vaultPda) (hSplBal : amount.toNat ≤ (splBalance s vaultPda).toNat) (hSplNoOv : (splBalance
     s destTok).toNat + amount.toNat < 2 ^ 64) (hPda : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (accKey s dex) (s.mem
     (AccountView.dataPtr dex + DexOff.vaultBump))) s.callerProgramId = pubkeyToBytes (accKey s vaultPda))
@@ -241,7 +253,8 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
   have uDj {t : SvmState} {a p v : UInt64} (h : a.toNat + 8 ≤ 2 ^ 64 ∧ p.toNat + 8 ≤ 2 ^ 64 ∧
       (a.toNat + 8 ≤ p.toNat ∨ p.toNat + 8 ≤ a.toNat)) : (t.writeU64 a v).readU64 p = t.readU64 p :=
     readU64_writeU64_disjoint_span t a p v h.1 h.2.1 h.2.2
-  obtain ⟨sClk, hClkOk, hClkSp, hClkCpi, hClkCid, hClkAl, hClkHi⟩ := op7_clock s (by omega) hSpHi hSpAlign
+  obtain ⟨sClk, hClkOk, hClkSp, hClkCpi, hClkCid, hClkAl, hClkPriv, hClkBase, hClkLinked, hClkHi⟩ := op7_clock s (by
+    omega) hSpHi hSpAlign
   have hClkN : sClk.stackSp.toNat = s.stackSp.toNat - 40 :=
     (congrArg UInt64.toNat hClkSp).trans ((u64_sub_toNat_noWrap (by omega)).trans (by omega))
   obtain ⟨fc, hfc⟩ : ∃ p, p = sClk.stackSp - 40 := ⟨_, rfl⟩
@@ -278,8 +291,17 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
     exact ⟨rfl, hClkCpi, hClkCid, hClkAl⟩
   have hFc (x : Ptr) (hx : STACK_MEM_HI.toNat ≤ x.toNat) :=
     ((CpiBufAuto.stackOnly_iff.mp freshFr x hx).trans (by rw [hsFc0])).trans (hClkHi x hx)
-  obtain ⟨sF, hFreshOk, hFSpLo, hFSpHi, hFHi, hFCpi, hFCid, hFAl⟩ :=
-    hLoop fc sFc5 hFcNat hFc r0 r8 r16 r24 r32 hF0Sp hF0Cpi hF0Cid hF0Al
+  have hF0Priv : sFc5.callerSlotPrivileges = s.callerSlotPrivileges := by
+    rw [hsFc5, hsFc0]
+    exact hClkPriv
+  have hF0Base : sFc5.cpiBaselineMem = s.cpiBaselineMem := by
+    rw [hsFc5, hsFc0]
+    exact hClkBase
+  have hF0Linked : sFc5.linkedCalleeProgs = s.linkedCalleeProgs := by
+    rw [hsFc5, hsFc0]
+    exact hClkLinked
+  obtain ⟨sF, hFreshOk, hFSpLo, hFSpHi, hFHi, hFCpi, hFCid, hFAl, hFPriv, hFBase, hFLinked⟩ :=
+    hLoop fc sFc5 hFcNat hFc r0 r8 r16 r24 r32 hF0Sp hF0Cpi hF0Cid hF0Al hF0Priv hF0Base hF0Linked
   have hF (x : Ptr) (hx : STACK_MEM_HI.toNat ≤ x.toNat) : sF.mem x = s.mem x := (hFHi x hx).trans (hFc x hx)
   let cap := AccountView.dataPtr pfl + PflOff.capital
   let tc := AccountView.dataPtr dex + DexOff.totalCapital
@@ -346,14 +368,28 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
     have := (dT.readPubkey vT (off := 0) (by decide)).symm
     simp only [u64_add_0] at this
     exact this.trans hDestMint
+  have privW : sW3.callerSlotPrivileges = s.callerSlotPrivileges := by
+    rw [hsW3, hsW2, hsW1]
+    exact hFPriv.trans hF0Priv
+  have baseW : sW3.cpiBaselineMem = none := by
+    rw [hsW3, hsW2, hsW1]
+    exact hFBase.trans (hF0Base.trans hBase)
+  have linkedW : sW3.linkedCalleeProgs = [] := by
+    rw [hsW3, hsW2, hsW1]
+    exact hFLinked.trans (hF0Linked.trans hLinked)
   obtain ⟨sCpi, hCpiRun, hCpiVBal, hCpiDBal, hCpiFrame⟩ :=
     tokenTransferCheckedSigned_succeeds_agave (tokProg := tokProg) (vaultPda := vaultPda) (mint := mint) (destTok :=
     destTok) (dex := dex) (amount := amount) (dec := s.mem (AccountView.dataPtr dex + DexOff.decimals)) (bump := s.mem
     (AccountView.dataPtr dex + DexOff.vaultBump)) (tagU32 := TAG_DEX_VAULT) (s := sW3)
-    (hW3Cpi.trans (hFCpi.trans (hF0Cpi.trans hCpi))) (hW3Sp ▸ hFSpLo) (hW3Sp ▸ Nat.le_trans hFSpHi (by omega))
+    (hW3Cpi.trans (hFCpi.trans (hF0Cpi.trans hCpi))) baseW linkedW
+    (by
+      intro a ha
+      obtain ⟨lo, nw, slot⟩ := hSlots a ha
+      exact ⟨lo, nw, by simpa only [privW] using slot⟩) (hW3Sp ▸ hFSpLo) (hW3Sp ▸ Nat.le_trans hFSpHi (by omega))
     ((hW3Al.trans (hFAl.trans hF0Al)) ▸ hTxAlloc) ((hW3Cid.trans (hFCid.trans hF0Cid)) ▸ hCallerL) hDexHi (by omega)
-    hTokHi hTokNW hVaultHi hVaultNW hMintHi hMintNW hDestHi hDestNW (fun h => hVaultWr (hV.isWritable.symm.trans h))
-    (fun h => hDestWr (hT.isWritable.symm.trans h)) (hK.key.trans hTokId) (hV.owner.trans hVaultOwn)
+    hTokHi hTokNW hVaultHi hVaultNW hMintHi hMintNW hDestHi hDestNW ((op7_callerWritable_eq privW
+      hV.isWritable).trans hVaultCallerW)
+    ((op7_callerWritable_eq privW hT.isWritable).trans hDestCallerW) (hK.key.trans hTokId) (hV.owner.trans hVaultOwn)
     (hM.owner.trans hMintOwn) (hT.owner.trans hDestOwn) (hV.dataLen.trans hVaultSz) (hM.dataLen.trans hMintSz)
     (hT.dataLen.trans hDestSz) ((dM.readU8 vM (off := 45) (by decide)).symm.trans hMintInit)
     ((dM.readU8 vM (off := 44) (by decide)).symm.trans hMintDec)
@@ -361,9 +397,14 @@ theorem op7_core_withdraw_open {input : Ptr} {dex pfl owner destTok mint vaultPd
     ((dT.readU8 vT (off := 108) (by decide)).symm.trans hDestSt) (vmV.trans hM.key.symm) (dmT.trans hM.key.symm)
     ((dV.readU32 vV (off := 109) (by decide)).symm.trans hVaultNN)
     ((dT.readU32 vT (off := 109) (by decide)).symm.trans hDestNN)
+    (by
+      intro tag eq
+      exact hVaultDelegate (((dV.readU32 vV (off := 72) (by decide)).trans tag))
+        ((dV.readPubkey vV (off := 76) (by decide)).trans (eq.trans hV.key)))
     ((dV.readPubkey vV (off := 32) (by decide)).symm.trans (hVaultAuth.trans hV.key.symm))
     (fun e => hDestNeV (hT.key.symm.trans (e.symm.trans hV.key)))
-    (fun e => hMintNeD (hM.key.symm.trans (e.trans hT.key))) hDisjVD (balV.symm ▸ hSplBal) (balT.symm ▸ hSplNoOv)
+    (fun e => hMintNeD (hM.key.symm.trans (e.trans hT.key))) hDisjVD hVD hVM hDM (balV.symm ▸ hSplBal) (balT.symm ▸
+      hSplNoOv)
     (by
       rw [dexKey, hV.key, hW3Cid, hFCid, hF0Cid]
       exact hPda)
@@ -572,7 +613,9 @@ theorem op7_withdraw_open_constructive (c : Chain) (pid dexKey pflKey ownerKey d
     dst.data 109 = 0) (vaultAuth : byteArrayReadPubkey vlt.data 32 = vaultKey) (splBal : amount.toNat ≤
     vlt.splAmount.toNat) (splNoOv : dst.splAmount.toNat + amount.toNat < 2 ^ 64) (pda : pdaDerive (pda3SeedsBytes
     TAG_DEX_VAULT dexKey (Dex.readBytes d.data).vaultBump) (pubkeyToBytes pid) = pubkeyToBytes vaultKey) (offCurve :
-    ConcreteIsOffCurvePda vaultKey) : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx c (withdrawOpenMetas dexKey pflKey
+    ConcreteIsOffCurvePda vaultKey)
+    (vaultDelegate : byteArrayReadU32 vlt.data 72 = 1 → byteArrayReadPubkey vlt.data 76 ≠ vaultKey) :
+    ∃ t, Core.dispatch ACC_MEM_LO (serializeTx c (withdrawOpenMetas dexKey pflKey
     ownerKey destKey mintKey vaultKey tokKey mktKey) [ownerKey] ix pid) = .ok () t ∧ (∀ (isOffCurve : IsOffCurvePda)
     (isProgPda allowedSigners allowedInboundPdas : Pubkey → Prop) (matcherIxGuard : ByteArray → Prop), allowedSigners
     ownerKey ∧ ¬ isOffCurve ownerKey → ProgramAgaveStep pid Core.dispatch isOffCurve isProgPda allowedSigners
@@ -629,7 +672,15 @@ theorem op7_withdraw_open_constructive (c : Chain) (pid dexKey pflKey ownerKey d
     (owner := b.slotPtr (2 : Fin 8).val) (destTok := b.slotPtr (3 : Fin 8).val) (mint := b.slotPtr (4 : Fin 8).val)
     (vaultPda := b.slotPtr (5 : Fin 8).val) (tokProg := b.slotPtr (6 : Fin 8).val) (ix := ixSlice b)
     (progId := b.progIdPtr) (amount := amount) (trailStart := b.slotPtr (7 : Fin 8).val) (s := b.sPre)
-    (parse7_exists b7 (fun _ => rfl)) rfl (hSp ▸ by decide) (hSp ▸ by decide)
+    (parse7_exists b7 (fun _ => rfl)) rfl rfl (by
+      intro a ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      rcases ha with rfl | rfl | rfl
+      all_goals exact op7_callerAccount b (nd _))
+    (dis 5 3 (u := 165) (v := 165) (by decide) g5 g3) (dis 5 4 (u := 165) (v := 82) (by decide) g5 g4) (dis 3 4 (u :=
+      165) (v := 82) (by decide) g3 g4)
+    (op7_callerWritable b (nd 5) (wr 5 rfl)) (op7_callerWritable b (nd 3) (wr 3 rfl)) rfl (hSp ▸ by decide) (hSp ▸ by
+      decide)
     (show (0 : UInt64) ≤ MAX_TX_DATA_ALLOC by decide)
     (show (pubkeyToBytes pid).length = 32 by simp [pubkeyToBytes, u64ToLeBytes]) (fF 0).above (Nat.le_of_lt (fitS 0 g0))
     (fF 1).above (Nat.le_of_lt (fitS 1 g1)) (fF 6).above (fitS 6 (Nat.zero_le _)) (fF 5).above (fitS 5 g5)
@@ -656,11 +707,15 @@ theorem op7_withdraw_open_constructive (c : Chain) (pid dexKey pflKey ownerKey d
       have h := ((fF 3).readPubkey 0 (splSz.2.2 ▸ by decide)).trans (destMint.trans (fF 4).key.symm)
       simpa only [u64_add_0] using h) (((fF 5).readU32 109 (splSz.1 ▸ by decide)).trans vaultNN)
     (((fF 3).readU32 109 (splSz.2.2 ▸ by decide)).trans destNN)
+    (by
+      intro tag eq
+      exact vaultDelegate ((((fF 5).readU32 72 (splSz.1 ▸ by decide)).symm.trans tag))
+        (((fF 5).readPubkey 76 (splSz.1 ▸ by decide)).symm.trans (eq.trans k5)))
     (((fF 5).readPubkey 32 (splSz.1 ▸ by decide)).trans (vaultAuth.trans k5.symm))
     ((fF 5).splAmount (splSz.1 ▸ by decide) ▸ splBal) ((fF 3).splAmount (splSz.2.2 ▸ by decide) ▸ splNoOv) pda
     (k5 ▸ offCurve)
   case hLoop =>
-    intro fc sF0 hfc hAg r0 _ r16 r24 r32 hsp _ _ _
+    intro fc sF0 hfc hAg r0 _ r16 r24 r32 hsp _ _ _ _ _ _
     have hfcNe : fc ≠ 0 := by
       intro e
       rw [e, hSp] at hfc
@@ -668,7 +723,7 @@ theorem op7_withdraw_open_constructive (c : Chain) (pid dexKey pflKey ownerKey d
     subst hsp
     refine ⟨sF0, ?_, by
         rw [hfc, hSp]
-        decide, Nat.le_refl _, fun _ _ => rfl, rfl, rfl, rfl⟩
+        decide, Nat.le_refl _, fun _ _ => rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     have frame : MemStackOr b.sPre sF0 (fun _ => False) := fun x h => hAg x (Nat.le_of_not_gt (h ∘ Or.inl))
     have disP := b.disj_progId (nd 7)
     have hiP : STACK_MEM_HI.toNat ≤ b.progIdPtr.toNat ∧ b.progIdPtr.toNat + 32 ≤ 2 ^ 64 :=
@@ -869,8 +924,9 @@ theorem multiMarket_withdraw_stale_sibling_ok (c : Chain) (pid dexKey mktKey sib
       idx1.toNat) (Market.readBytes sb.data) (clearedH (PortfolioHeader.readBytes f.data)
       (portfolioLayout.readSlotBytes f.data idx0.toNat)) c.slot := by rw [rl4, rf3, hL1, sl3]
   have rz4 := (ro4 idx0.toNat idx0Lt (fun e => ne01 (UInt64.toNat_inj.mp e).symm)).trans rz3
-  obtain ⟨⟨ixOp, ixLen, ixSz, ixAmt, amtPos⟩, tokId, dexMint, dexVault, vaultBalGe, splOwn, splSz, mintInit, mintDec,
-    vaultSt, destSt, vaultMint, destMint, vaultNN, destNN, vaultAuth, splBal, splNoOv, pda, offCurve⟩ := spl
+  obtain ⟨⟨⟨ixOp, ixLen, ixSz, ixAmt, amtPos⟩, tokId, dexMint, dexVault, vaultBalGe, splOwn, splSz, mintInit, mintDec,
+    vaultSt, destSt, vaultMint, destMint, vaultNN, destNN, vaultAuth, splBal, splNoOv, pda, offCurve⟩, vaultDelegate⟩
+      := spl
   have hB := agaveTxBounds_of_chainDataBounded c4
     (withdrawOpenMetas dexKey pflKey ownerKey destKey mintKey vaultKey tokKey sibKey) [ownerKey] ix
     (cdb_update3 cdb3 hd3 ((fr3 sibKey hds.symm hms.symm hsf).trans hsb) hf3 hd4 hsb4 hf4 sd4 ssb4 sf4 refreshFrame)
@@ -880,7 +936,8 @@ theorem multiMarket_withdraw_stale_sibling_ok (c : Chain) (pid dexKey mktKey sib
   rw [← rdd4] at magic totCapGe
   simp only [← rdd4] at dexMint dexVault vaultBalGe mintDec pda
   obtain ⟨t, hOk, step7, fr7, d', f', vlt', dst', hd', hf', hv', hs', -, -, -, -, -, -, -, -, tc, -, cap, va, da⟩ :=
-    op7_withdraw_open_constructive c4 pid dexKey pflKey ownerKey destKey mintKey vaultKey tokKey sibKey d4 f4 dst mnt
+    op7_withdraw_open_constructive (vaultDelegate := vaultDelegate) c4 pid dexKey pflKey ownerKey destKey mintKey
+      vaultKey tokKey sibKey d4 f4 dst mnt
       vlt sb4 ix amount hB (distinct.sublist (.cons_cons _ (.cons _ (List.Sublist.refl _)))) hd4 hf4
       ((fr4 destKey dne.1 dne.2.1 dne.2.2.1 dne.2.2.2).trans hdst)
       ((fr4 mintKey mne.1 mne.2.1 mne.2.2.1 mne.2.2.2).trans hmnt)

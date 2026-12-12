@@ -130,7 +130,7 @@ theorem bounty_core_frozen_and_withdraw_to_migrate
         vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
   obtain ⟨hInvN, hFrzN, hLiabN, hBalN, _⟩ := programAgaveTrace_vault_never_insolvent w scope h0
   have hInvN' := hInvN
-  obtain ⟨dA, vA, hdA, hdIs, hdVlt, hdCons, hvA, hvIs, hvMint, hvAuth, _, hvBal, _, _⟩ := hInvN'
+  obtain ⟨dA, vA, hdA, hdIs, hdVlt, hdCons, hvA, hvIs, hvMint, hvAuth, hvDelegate, hvBal, _, _⟩ := hInvN'
   cases hd.symm.trans hdA
   cases hvlt.symm.trans hvA
   have hVaultBalGe : amount.toNat ≤ (Dex.readBytes d.data).vaultBalance.toNat := by
@@ -138,7 +138,11 @@ theorem bounty_core_frozen_and_withdraw_to_migrate
     omega
   have hSplBal : amount.toNat ≤ vlt.splAmount.toNat := Nat.le_trans hVaultBalGe hvBal
   obtain ⟨t, disp, _, post⟩ :=
-    op7_withdraw_constructive cN w.progId w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
+    op7_withdraw_constructive (vaultDelegate := by
+      intro tag
+      have noDelegate : byteArrayReadU32 vlt.data 72 = 0 := hvDelegate
+      rw [noDelegate] at tag
+      contradiction) cN w.progId w.dexKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
       d f dst mnt vlt ix amount bounds distinct hd hf hdst hmnt hvlt ixOp ixLen ixAmt amtPos
       ⟨hdIs.1, pflOwn⟩ ⟨hdIs.2.1, pflSz⟩ ⟨hdIs.2.2, pflMagic⟩ linked tokId dexMint hdVlt
       flat capGe noOv imOk totCapGe hVaultBalGe ⟨hvIs.1, splOwn.1, splOwn.2⟩
@@ -305,6 +309,15 @@ private abbrev settledLeg (leg : Leg) (m : Market) : Prop :=
   leg.entryK = (if leg.side = SIDE_LONG then m.kLong else m.kShort) ∧ leg.posPnl = 0
 private abbrev marginFits (total cached minimum : UInt64) : Prop :=
   (if total ≥ cached then total - cached else 0).toNat + minimum.toNat < 2 ^ 64
+private theorem vaultNoDelegate_of_inv {w : TypedWorld} {c : AccountDb} {vlt : ChainAcct}
+    (inv : w.Inv c) (hvlt : c.accts w.vaultKey = some vlt) :
+    byteArrayReadU32 vlt.data 72 = 1 → byteArrayReadPubkey vlt.data 76 ≠ w.vaultKey := by
+  obtain ⟨_, vA, _, _, _, _, hvA, _, _, _, hvDelegate, _, _, _⟩ := inv
+  cases hvlt.symm.trans hvA
+  intro tag
+  have noDelegate : byteArrayReadU32 vlt.data 72 = 0 := hvDelegate
+  rw [noDelegate] at tag
+  exact False.elim ((by decide : (0 : UInt32) ≠ 1) tag)
 /-- Append the constructive stale open-leg exit to a scoped history. The exit's vault seed
     coverage is explicit, and all compiled exit preconditions and exact payouts are retained. -/
 theorem bounty_core_outage_exit_scoped
@@ -336,7 +349,7 @@ theorem bounty_core_outage_exit_scoped
     (lockFits : (legOf f idx.toNat).lockedMm.toNat ≤ (pflOf f).totalLockedMm.toNat)
     (capFits : (pflOf f).capital.toNat + (pflOf f).totalLockedMm.toNat < 2 ^ 64) (otherFlat : ∀ j : UInt64,
     j.toNat < 8 → j ≠ idx → (legOf f j.toNat).active = 0 ∨ (legOf f j.toNat).side = SIDE_FLAT)
-    (spl : WithdrawSplFacts w.progId w.dexKey mintKey w.vaultKey tokKey d dst mnt vlt ix amount)
+    (spl : WithdrawSplFactsCore w.progId w.dexKey mintKey w.vaultKey tokKey d dst mnt vlt ix amount)
     (hSign : w.allowedSigners ownerKey ∧ ¬ w.isOffCurve ownerKey) (totCapGe : amount.toNat ≤ (dexOf
       d).totalCapital.toNat)
     (capGe : amount.toNat ≤ (clearedH (pflOf f) (legOf f idx.toNat)).capital.toNat)
@@ -356,6 +369,8 @@ theorem bounty_core_outage_exit_scoped
     (pflOf f').capital = (clearedH (pflOf f) (legOf f idx.toNat)).capital - amount ∧ vlt'.splAmount = vlt.splAmount
       - amount ∧ dst'.splAmount =
     dst.splAmount + amount := by
+  have splFull : WithdrawSplFacts w.progId w.dexKey mintKey w.vaultKey tokKey d dst mnt vlt ix amount :=
+    ⟨spl, vaultNoDelegate_of_inv (TypedComposition.programAgaveTrace_preserves_globalInv w scope h0).1 hvlt⟩
   obtain ⟨cPre, t, preTrace, run, tail, facts⟩ := constructive_outage_exit_clear_to_withdraw
     (isOffCurve := w.isOffCurve) (isProgPda := fun k => k = w.vaultKey)
     (allowedSigners := w.allowedSigners) (allowedInboundPdas := w.allowedInboundPdas)
@@ -363,7 +378,7 @@ theorem bounty_core_outage_exit_scoped
     cN w.progId w.dexKey mktKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
     d m f dst mnt vlt ix amount hc distinct hd hm hf hdst hmnt hvlt owner size magic linked
     pflOwner active stale idx idxLt first target settled ol os rbEq rbOther legsOne pnl mmFits
-    imFits lockFits capFits otherFlat spl hSign totCapGe capGe noOv imOk
+    imFits lockFits capFits otherFlat splFull hSign totCapGe capGe noOv imOk
   have joined := vaultScopedTrace_trans scope (exitScope tail)
   obtain ⟨inv, frozen⟩ := TypedComposition.programAgaveTrace_preserves_globalInv w joined h0
   exact ⟨cPre, t, preTrace, run, tail, ⟨tr.trans tail, joined⟩, inv, frozen, facts⟩
@@ -387,7 +402,7 @@ theorem bounty_core_multiMarket_outage_exit_scoped
     m.data).dex = w.dexKey ∧ (PortfolioHeader.readBytes f.data).dex = w.dexKey) (sblinked : (Market.readBytes
       sb.data).dex =
     w.dexKey) (pflOwner : (PortfolioHeader.readBytes f.data).owner = ownerKey) (idx0 idx1 : UInt64) (hyp : TwoMktHyps
-    cN.slot mktKey sibKey m.data sb.data f.data idx0 idx1 amount) (spl : WithdrawSplFacts w.progId w.dexKey mintKey
+    cN.slot mktKey sibKey m.data sb.data f.data idx0 idx1 amount) (spl : WithdrawSplFactsCore w.progId w.dexKey mintKey
       w.vaultKey
     tokKey d dst mnt vlt ix amount) (hSign : w.allowedSigners ownerKey ∧ ¬ w.isOffCurve ownerKey) (totCapGe :
     amount.toNat ≤ (Dex.readBytes d.data).totalCapital.toNat) : ∃ c3 c4 t, w.AgaveTrace cN c3 ∧ w.AgaveTrace c3 c4
@@ -411,6 +426,8 @@ theorem bounty_core_multiMarket_outage_exit_scoped
     (refreshedH (clearedH (PortfolioHeader.readBytes f.data) (portfolioLayout.readSlotBytes f.data idx0.toNat))
     (portfolioLayout.readSlotBytes f.data idx1.toNat) (Market.readBytes sb.data).minMm).capital - amount ∧
     vlt'.splAmount = vlt.splAmount - amount ∧ dst'.splAmount = dst.splAmount + amount := by
+  have splFull : WithdrawSplFacts w.progId w.dexKey mintKey w.vaultKey tokKey d dst mnt vlt ix amount :=
+    ⟨spl, vaultNoDelegate_of_inv (TypedComposition.programAgaveTrace_preserves_globalInv w scope h0).1 hvlt⟩
   obtain ⟨c3, c4, t, preTrace, refresh, slot, sibling, run, tail, facts⟩ :=
     TypedMultiMarketOutageExit.multiMarket_withdraw_stale_sibling_ok
       (isOffCurve := w.isOffCurve) (isProgPda := fun k => k = w.vaultKey)
@@ -418,7 +435,7 @@ theorem bounty_core_multiMarket_outage_exit_scoped
       (matcherIxGuard := fun _ => True)
       cN w.progId w.dexKey mktKey sibKey pflKey ownerKey destKey mintKey w.vaultKey tokKey
       d m sb f dst mnt vlt ix amount hc distinct hd hm hsb hf hdst hmnt hvlt owner sbown size
-      sbsz magic sbmagic linked sblinked pflOwner idx0 idx1 hyp spl hSign totCapGe
+      sbsz magic sbmagic linked sblinked pflOwner idx0 idx1 hyp splFull hSign totCapGe
   have joined := vaultScopedTrace_trans scope (exitScope tail)
   obtain ⟨inv, frozen⟩ := TypedComposition.programAgaveTrace_preserves_globalInv w joined h0
   exact ⟨c3, c4, t, preTrace, refresh, slot, sibling, run, tail,

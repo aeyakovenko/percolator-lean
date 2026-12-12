@@ -248,6 +248,8 @@ structure CalleeHardening : Prop where
     (cs cs' : SvmState) (_hProg : isProgInv calleeProgId mem inv)
     (_hMarshal : marshalCpiCalleeState calleeProgId mem inv = some cs)
     (_hRun : calleeEntry (mkCalleeState caller cs) = .ok 0 cs')
+    -- Direct-baseline hypothesis: the callee did not refresh `cpiBaselineMem` via a nested CPI.
+    (_hDirect : cs'.cpiBaselineMem.getD cs.mem = cs.mem)
     {_infos : List CpiAccountInfo} {_info : CpiAccountInfo} {_spec : SerializedAccSpec} {_idx : Nat}
     (_hResolved : resolveCpiInfos mem inv = some _infos)
     (_hSlot : ((_info, _spec), _idx) ∈ (_infos.zip (cpiCalleeAccSpecsOf mem inv _infos)).zipIdx)
@@ -259,8 +261,13 @@ structure CalleeHardening : Prop where
     ¬ inSpan (base + ABI.accLamportsOffset) 8 (base + ABI.accIsExecutableOffset) ∧
     ¬ inSpanNat (base + ABI.accDataOffset) dataLen (base + ABI.accIsExecutableOffset)
   outsideBytes : ∀ (origMem : UInt64 → UInt8) (inv : CpiInvocation) (cs' : SvmState) (x : UInt64)
+    (_hOwner : ∀ info ∈ inv.infos, cpiMetaAllowsWrite origMem inv info = true → ¬ inSpanNat info.ownerPtr 32 x)
+    (_hInfoLen : ∀ info ∈ inv.infos, cpiMetaAllowsWrite origMem inv info = true →
+      ¬ inSpanNat (info.infoPtr + 16) 8 x)
+    (_hLamNext : ∀ info ∈ inv.infos, cpiMetaAllowsWrite origMem inv info = true →
+      ¬ inSpanNat (info.lamportsPtr + 8) 8 x)
     (_hData : ∀ info ∈ inv.infos, cpiMetaAllowsWrite origMem inv info = true →
-      memEq32 origMem info.ownerPtr inv.progKeyPtr = true → ¬ inSpanNat info.dataPtr info.dataLen.toNat x)
+      ¬ inSpanNat info.dataPtr info.dataLen.toNat x)
     (_hLam : ∀ info ∈ inv.infos, cpiMetaAllowsWrite origMem inv info = true → ¬ inSpan info.lamportsPtr 8 x),
     commitCpiCalleeWritable origMem inv cs' x = origMem x
   insEntry : ∀ (input : Ptr) (s s' : SvmState), Percolator.InsuranceModule.dispatch input s = .ok () s' →

@@ -127,6 +127,7 @@ theorem compiled_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmState}
        MktOff.size.toNat ≤ (s.readU64 (mkt + ABI.accDataLenOffset)).toNat →
        s.readU32 (AccountView.dataPtr mkt + MktOff.magic) = MAGIC_MARKET →
        TypedInsuranceSpecs.InsWithdrawLayoutOk s pool receipt owner dex mkt destTok mint vaultPda tokProg percProg →
+       s.linkedCalleeProgs = [] →
        TypedInsuranceSpecs.CoreInsWithdrawCpiContract (accKey s percProg) s.cpiHandler →
        ∃ payout : Nat,
        let burn := (s.readU64 (ix.ptr + 1)).toNat
@@ -145,8 +146,8 @@ theorem compiled_withdraw_caps_reward_at_request {input : Ptr} {s s' : SvmState}
     h1, h2, h3, h4, h5, h6, h7, h8, h9, _, _, _, _, _, _, _, _, _, hRef⟩ :=
     TypedInsuranceSpecs.compiled_insWithdraw_refines_insPoolStep hSpLo hSpHi hK h
   refine ⟨n, pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg, ix, progId, hP,
-    h1, h2, h3, h4, h5, h6, h7, h8, h9, fun hO hL hM hY hC => ?_⟩
-  obtain ⟨pw, _, _, _, _, _, ⟨hLive, hZero, hCap⟩, _, hI', _, _, _, _, _, hMono⟩ := hRef hO hL hM hY hC
+    h1, h2, h3, h4, h5, h6, h7, h8, h9, fun hO hL hM hY hLk hC => ?_⟩
+  obtain ⟨pw, _, _, _, _, _, ⟨hLive, hZero, hCap⟩, _, hI', _, _, _, _, _, hMono⟩ := hRef hO hL hM hY hLk hC
   exact ⟨pw.toNat, hLive, hCap, hZero, hI', fun hLt => (hMono hLt).2⟩
 theorem compiled_withdraw_enforces_timer {input : Ptr} {k : UInt8} {s s' : SvmState}
     (hSpLo : 888 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

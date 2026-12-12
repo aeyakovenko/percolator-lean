@@ -133,7 +133,9 @@ theorem dispatch_invalid_opcodes_err (hLen : 1 ≤ ix.len.toNat) (hDead : isDead
 
 theorem entrypoint_invalid_opcodes_err (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
     Percolator.Core.entrypoint input s = (PErr.invalidInstruction, s) := by
-  unfold Percolator.Core.entrypoint SolanaM.runEntry; rw [dispatch_invalid_opcodes_err hParse hLen hDead]
+  unfold Percolator.Core.entrypoint SolanaM.runEntry
+  rw [dispatch_invalid_opcodes_err hParse hLen hDead]
+  rfl
 
 theorem dispatch_empty_ix_err (hEmpty : ¬ 1 ≤ ix.len.toNat) :
     Percolator.Core.dispatch input s = .err Err.invalidInstructionData s := by
@@ -144,7 +146,9 @@ theorem dispatch_empty_ix_err (hEmpty : ¬ 1 ≤ ix.len.toNat) :
 
 theorem entrypoint_empty_ix_err (hEmpty : ¬ 1 ≤ ix.len.toNat) :
     Percolator.Core.entrypoint input s = (Err.invalidInstructionData, s) := by
-  unfold Percolator.Core.entrypoint SolanaM.runEntry; rw [dispatch_empty_ix_err hParse hEmpty]
+  unfold Percolator.Core.entrypoint SolanaM.runEntry
+  rw [dispatch_empty_ix_err hParse hEmpty]
+  rfl
 
 omit hParse
 variable {s' : SvmState} (hOk : Percolator.Core.dispatch input s = .ok () s')

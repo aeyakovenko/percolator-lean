@@ -38,11 +38,12 @@ private theorem closeAuth_zero {progId hCpi tokProg acc mint s0 s1} (hPol : CpiP
   have hsD0 := storeU8_ok_elim hD0
   rw [u64_add_0] at hsD0
   have hsD1 := (pubkeyCopy_ok_iff (b + 184 + 1) _ sD0 sD1 (Or.inl (by omega)) (by omega) (by omega)).mp hD1
-  obtain ⟨sPre, pm, -, -, -, -, -, preOut, hProg, -, -, hDataP, hDataL, -, -, -, hInfos, -, hCall, -, -, -, -,
+  obtain ⟨sPre, pm, -, -, -, -, -, -, preOut, hProg, -, -, hDataP, hDataL, -, -, -, hInfos, -, hCall, -, -, -, -,
     postMem⟩ := cpi_setup_and_invoke2_require_spec b (b + 40) (b + 72) tokProg.keyPtr (b + 184) 33 0 0 acc mint 1
     0 0 0 (fun r => r) sD1 s1 (by omega) (by omega) (by omega) (Or.inl (by omega)) (Or.inl (by omega))
     (Or.inl (by omega)) ⟨hAccLo, by omega⟩ ⟨hMintLo, hMintNW⟩ (by simpa only [bind_assoc] using rest)
   let inv := decodeCpiInvocation sPre.mem b (b + 72) 2 0 0 sD1.callerProgramId sD1.txDataAllocated
+    sD1.callerSlotPrivileges
   have outD0 {x} (hx : ACC_MEM_LO.toNat ≤ x.toNat ∨ x = b + 184) : sPre.mem x = sD0.mem x := by
     have out (p : UInt64) (n : Nat) (hp : b.toNat ≤ p.toNat ∧ p.toNat + n ≤ b.toNat + 184)
         (h : inSpanNat p n x) : False := by
@@ -75,9 +76,11 @@ private theorem closeAuth_zero {progId hCpi tokProg acc mint s0 s1} (hPol : CpiP
     have off : x - acc.dataPtr < 165 := by
       rw [UInt64.lt_iff_toNat_lt, u64_sub_toNat_noWrap (by omega)]
       omega
-    rw [postMem x, cpiAddrWritable_of_owned_data sPre.mem pm inv _ x (hInfos ▸ List.mem_cons_self ..)
-      (cpiMetaAllowsWrite_of_calleeWritable sPre.mem inv 0 _ wr) own
-      (sz ▸ (by decide : (165 : UInt64).toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64)) (sz ▸ off)]
+    rw [postMem x, cpiAddrWritable_mono_mode _ _ _ _ _ (cpiAddrWritable_of_owned_data sPre.mem pm inv _ x
+      (hInfos ▸ List.mem_cons_self ..) (cpiMetaAllowsWrite_of_calleeWritable sPre.mem inv 0 _ wr) own
+      (sz ▸ (by decide : (165 : UInt64).toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64))
+      (sz ▸ (by decide : (165 : UInt64) ≤ MAX_ACCOUNT_DATA_LEN)) (sz ▸ off))]
+    simp only [↓reduceIte]
     exact zero x ⟨by omega, by omega⟩ fun he => absurd (congrArg UInt64.toNat he) (by omega)]
   simp [SvmState.readU32]
 /-- The account state before InitDex. `tryFindPda` models the canonical vault address and bump. -/

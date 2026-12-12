@@ -202,7 +202,8 @@ theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2
       curSlot, mid, shortfall, ctx, sIn, sSettle, u, hParse, hn, hDMP, ‹_›, ‹_›, hVM, hKN, of_decide_eq_true hMode,
       hi, hOpen.1, UInt64.lt_iff_toNat_lt.mp hOpen.2, cr, ⟨cm, cs⟩, hLoc, hSettle, total, steps,
       (LiqKeeps.of_stk pf ⟨cm, cs⟩).trans (hKS.trans (LiqKeeps.of_stk pf total)), fee, feeIn, feeOut, mathStep,
-      (((MPq.of_pres mp_clock hClock).trans (MPq.of_pres (mp_settle _ _ _ _ _ _) hSettle)).trans metadata).trans
+      (((MPq.of_pres mp_clock TypedLiqMeta.pp_clock hClock).trans
+        (MPq.of_pres (mp_settle _ _ _ _ _ _) (TypedLiqMeta.pp_settle _ _ _ _ _ _) hSettle)).trans metadata).trans
         meta', out⟩
   svm_symexec +split h
   all_goals
@@ -212,10 +213,10 @@ theorem liq_prefix_state {input : Ptr} {s sPost : SvmState} (hSp : StackRoom s 2
     obtain ⟨⟨⟩, u, loop, rest⟩ := (bind_ok_iff ..).mp h
     have before : MPq sSettle sSettle₈ := by
       rw [hsSettle₈, hsSettle₇, hsSettle₆, hsSettle₅, hsSettle₄, hsSettle₃, hsSettle₂, hsSettle₁]
-      exact ⟨rfl, rfl⟩
+      exact ⟨rfl, rfl, rfl⟩
     exact ⟨_, u, Stk.trans (k1 := 48) (k2 := 192) ⟨by svm_frame_close, hstack⟩
         (checkAllLegsFreshLoop_stack _ _ _ 0 false (hstack.room_after (hSpS.mono (by decide))) loop),
-      before.trans (MPq.of_pres (mp_cafl _ _ _ _ _ 0 rfl) loop), rest⟩
+      before.trans (MPq.of_pres (mp_cafl _ _ _ _ _ 0 rfl) (TypedLiqMeta.pp_cafl _ _ _ _ _ 0 rfl) loop), rest⟩
 section Bundle
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
 abbrev legLayout := TypedArrayAuto.ArrayLayout.ofTypedStructArray portfolioLayout (by decide)

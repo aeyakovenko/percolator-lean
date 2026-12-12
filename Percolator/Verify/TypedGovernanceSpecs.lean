@@ -48,9 +48,14 @@ private theorem readBytes_swap (s : SvmState) (h : VerifyCpiHandler) (p : UInt64
 private theorem apply_swap (d e : UInt64) (s : SvmState) (h : VerifyCpiHandler)
     (found : Option (List UInt8 × UInt8)) :
     applyPdaResult d e {s with cpiHandler := h} found = swapStep h (applyPdaResult d e s found) := by
-  cases found
-  · rfl
-  · exact congrArg (SvmStep.ok 0) (writeBytes_swap (s.writeU8 e _) h d _)
+  cases found with
+  | none => rfl
+  | some pair =>
+    obtain ⟨digest, bump⟩ := pair
+    simp only [applyPdaResult]
+    split
+    · rfl
+    · exact congrArg (SvmStep.ok 0) (writeBytes_swap (s.writeU8 e bump) h d digest)
 private theorem decoded_swap (c d e : UInt64) (s : SvmState) (h : VerifyCpiHandler) (seeds : Option (List UInt8)) :
     tryFindPdaDecoded c d e {s with cpiHandler := h} seeds = swapStep h (tryFindPdaDecoded c d e s seeds) := by
   cases seeds
@@ -62,7 +67,13 @@ theorem cpiFree_tryFind (a b c d e : UInt64) : CpiHandlerFree (sysTryFindProgram
   unfold sysTryFindProgramAddress
   split
   · rfl
-  · exact decoded_swap c d e s h _
+  · cases seeds : decodeSignerSeedGroup s.mem a b.toNat with
+    | none => rfl
+    | some seedBytes =>
+      dsimp only
+      split
+      · rfl
+      · exact decoded_swap c d e s h (some seedBytes)
 private theorem writeU64_swap (s : SvmState) (p v : UInt64) (h : VerifyCpiHandler) :
     ({ s with cpiHandler := h }).writeU64 p v = { s.writeU64 p v with cpiHandler := h } := by
   unfold SvmState.writeU64 SvmState.writeU32
@@ -162,17 +173,25 @@ private theorem tryFind_meta {a b c d e rc : UInt64} {s t : SvmState}
   unfold tryFindProgramAddress sysTryFindProgramAddress at h
   split at h
   · cases h
-    exact ⟨rfl, rfl, rfl⟩
-  generalize decodeSignerSeedGroup s.mem a b.toNat = seeds at h
-  cases seeds
+  split at h
   · cases h
-    exact ⟨rfl, rfl, rfl⟩
-  rw [tryFindPdaDecoded] at h
-  generalize tryFindPda _ _ = found at h
-  cases found
-  all_goals cases h
-  · exact ⟨rfl, rfl, rfl⟩
-  · exact writeBytes_meta _ _ _
+  · split at h
+    · cases h
+      exact ⟨rfl, rfl, rfl⟩
+    · unfold tryFindPdaDecoded at h
+      dsimp only at h
+      generalize tryFindPda _ _ = found at h
+      cases found with
+      | none =>
+        cases h
+        exact ⟨rfl, rfl, rfl⟩
+      | some pair =>
+        obtain ⟨digest, bump⟩ := pair
+        simp only [applyPdaResult] at h
+        split at h
+        · cases h
+        · cases h
+          exact writeBytes_meta _ _ _
 /-- `[p, p + n)` lies in the account input region: at or above the stack top and without wrap. -/
 abbrev AboveStack (p : Ptr) (n : Nat) : Prop := STACK_MEM_HI.toNat ≤ p.toNat ∧ p.toNat + n < 2 ^ 64
 /-- `addr` is the canonical program address of the seeds `[tag, k1 : 32 bytes, k2 : len bytes]` under the program
@@ -222,17 +241,21 @@ private theorem tryFind_ok {a pid d e : UInt64} {s t : SvmState} (fits : d.toNat
       tryFindPda seeds (memReadBytes s.mem pid 32) = some (memReadBytes t.mem d 32, bump) := by
   unfold tryFindProgramAddress sysTryFindProgramAddress at h
   split at h
-  · exact absurd (SvmStep.ok.inj h).1 (by decide)
+  · cases h
   generalize found : decodeSignerSeedGroup s.mem a (3 : UInt64).toNat = seeds at h
   cases seeds with
-  | none => exact absurd (SvmStep.ok.inj h).1 (by decide)
+  | none => cases h
   | some seeds =>
+    simp only [show ((3 : UInt64) == MAX_PDA_SEEDS) = false from rfl, Bool.false_eq_true, ↓reduceIte] at h
     rw [tryFindPdaDecoded] at h
     generalize pda : tryFindPda seeds (s.readBytes pid 32) = out at h
     cases out with
     | none => exact absurd (SvmStep.ok.inj h).1 (by decide)
     | some pair =>
       obtain ⟨digest, bump⟩ := pair
+      simp only [applyPdaResult] at h
+      split at h
+      · cases h
       obtain ⟨-, -, -, len, -⟩ := tryFindPda_some_spec _ _ pda
       have back := SvmState.readBytes_writeBytes_same (s.writeU8 e bump) d digest (len ▸ fits)
       rw [len, (SvmStep.ok.inj h).2, readBytes_eq] at back

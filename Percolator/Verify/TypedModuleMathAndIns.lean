@@ -398,30 +398,38 @@ theorem compiled_initPool_pool_is_seed_pda {input : Ptr} {s s' : SvmState} {pool
     AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr} (hParse : parseStrict7 input PErr.aliasedAccounts s = .ok
     (pool, payer, mkt, dex, mint, perc, sys, ix, progId) s) (hRun : handleInitPool input s = .ok () s') (hSpLo : 512 <
     s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hPool : inAccMem pool 88) (hMkt : inAccMem mkt 88)
-    (hCd : inAccMem (ix.ptr + 2) 8) (hTopUp : ∀ amt sm, CPI.systemTransfer sys payer pool amt s = .ok () sm →
+    (hCd : inAccMem (ix.ptr + 2) 8)
+    (hSigC : SplTokenSpecs.accCallerSigner s pool = false)
+    (hTopUp : ∀ amt sm, CPI.systemTransfer sys payer pool amt s = .ok () sm →
     sm.callerProgramId = s.callerProgramId ∧ s.stackSp.toNat ≤ sm.stackSp.toNat + 200 ∧ sm.stackSp.toNat ≤
     s.stackSp.toNat ∧ readPubkey sm (AccountView.keyPtr pool) = readPubkey s (AccountView.keyPtr pool) ∧ readPubkey sm
     (AccountView.keyPtr mkt) = readPubkey s (AccountView.keyPtr mkt) ∧ sm.readU64 (ix.ptr + 2) = s.readU64 (ix.ptr + 2)
-    ∧ sm.readU8 (pool + ABI.accIsSignerOffset) = s.readU8 (pool + ABI.accIsSignerOffset)) :
+    ∧ sm.readU8 (pool + ABI.accIsSignerOffset) = s.readU8 (pool + ABI.accIsSignerOffset) ∧
+    sm.callerSlotPrivileges = s.callerSlotPrivileges) :
     let kind : UInt8 := if ix.len ≥ 27 then s.readU8 (ix.ptr + 26) else 0
     let delay : UInt64 := if ix.len ≥ 26 then s.readU64 (ix.ptr + 18) else 0
     pdaDerive (u64ToLeBytes (poolTag kind) ++ pubkeyToBytes (accKey s mkt) ++ u64ToLeBytes (s.readU64 (ix.ptr + 2)) ++
       (if delay = 0 then [] else u64ToLeBytes delay) ++ [s.readU8 (ix.ptr + 1)]) s.callerProgramId =
       pubkeyToBytes (accKey s pool) := by
-  obtain ⟨hNS', _, hSys, _⟩ := initPool_sys hParse hRun
+  obtain ⟨-, _, hSys, _⟩ := initPool_sys hParse hRun
   unfold initSystemCalls at hSys
   have hMk : inAccMem mkt.keyPtr 32 := WireAuto.CpiBufAuto.inAccMem_sub (off := ABI.accKeyOffset) hMkt (by decide)
   by_cases hc : s.readU64 (pool + ABI.accLamportsOffset) < s.readU64 (ix.ptr + 10)
   · rw [ite_eq_left hc] at hSys
     obtain ⟨_, _, hT, b⟩ := (do_bind_ok_iff ..).mp hSys
     obtain ⟨_, _, hA, _⟩ := (do_bind_ok_iff ..).mp b
-    obtain ⟨ecp, _, _, ePool, eMkt, eCd, eNS⟩ := hTopUp _ _ hT
+    obtain ⟨ecp, _, _, ePool, eMkt, eCd, eNS, ePriv⟩ := hTopUp _ _ hT
     rw [accKey, accKey, ← ecp, ← eMkt, ← eCd]
-    exact (systemAllocateInsPoolSigned_pda (by omega) (by omega) hPool hMk hCd (eNS.trans hNS') hA).trans (congrArg
+    exact (systemAllocateInsPoolSigned_pda (by omega) (by omega) hPool hMk hCd (by
+      unfold SplTokenSpecs.accCallerSigner at hSigC ⊢
+      rw [ePriv]
+      simp only [SvmState.readU8] at eNS
+      rw [eNS]
+      exact hSigC) hA).trans (congrArg
       pubkeyToBytes ePool)
   · rw [ite_eq_right hc] at hSys
     obtain ⟨_, _, hA, _⟩ := (do_bind_ok_iff ..).mp hSys
-    exact systemAllocateInsPoolSigned_pda (by omega) hSpHi hPool hMk hCd hNS' hA
+    exact systemAllocateInsPoolSigned_pda (by omega) hSpHi hPool hMk hCd hSigC hA
 
 /-! ### Compiled deposits and withdrawals -/
 theorem insModule_deposit_fresh_receipt_requires_signer {input : Ptr} {s s' : SvmState} (hStack : StackRoom s 16)
@@ -440,12 +448,12 @@ theorem insModule_deposit_fresh_receipt_requires_signer {input : Ptr} {s s' : Sv
 theorem insModule_deposit_share_mint {input : Ptr} {s s' : SvmState} (hStack : 672 < s.stackSp.toNat) (hStackHi :
     s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hK : peekPoolKind input s = .ok 0 s) (hRun : handleDeposit input s = .ok ()
     s') : InsDepositSpec input s s' := let ⟨a, p, f⟩ := depositSpec_of_run hStack hStackHi hK hRun
-  ⟨a, p, fun l c => (f l c).1⟩
+  ⟨a, p, fun l k c => (f l k c).1⟩
 def InsWithdrawSpec (input : Ptr) (s s' : SvmState) : Prop := ∃ a : InsLiquidityAccounts, a.Parsed input s ∧
   (accOwner s a.market = accKey s a.core → MktOff.size.toNat ≤ (s.readU64 (a.market + ABI.accDataLenOffset)).toNat →
     s.readU32 (AccountView.dataPtr a.market + MktOff.magic) = MAGIC_MARKET →
     InsWithdrawLayoutOk s a.pool a.receipt a.owner a.dex a.market a.token a.mint a.vault a.tokenProgram a.core →
-    CoreInsWithdrawCpiContract (accKey s a.core) s.cpiHandler →
+    s.linkedCalleeProgs = [] → CoreInsWithdrawCpiContract (accKey s a.core) s.cpiHandler →
     let p := AccountView.dataPtr a.pool
     let r := AccountView.dataPtr a.receipt
     let m := AccountView.dataPtr a.market
@@ -467,8 +475,8 @@ theorem insModule_withdraw_share_burn {input : Ptr} {s s' : SvmState} (hStack : 
   let ⟨n, p, r, o, d, m, t, mi, v, tp, c, ix, pr, hp, hc, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9, _, _, _, _, _, _, _,
     _, _, hRef⟩ := compiled_insWithdraw_refines_insPoolStep hStack hStackHi hK hRun
   ⟨⟨n, p, r, o, d, m, t, mi, v, tp, c, ix, pr⟩, ⟨hp, hc, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩,
-    fun hO hL hM hLa hCo =>
-      let ⟨pw, hB, hS, hLe, _, hCd, ⟨hPL, hPE, _⟩, _, hCa, _, hTo, _, hRe, _⟩ := hRef hO hL hM hLa hCo
+    fun hO hL hM hLa hLk hCo =>
+      let ⟨pw, hB, hS, hLe, _, hCd, ⟨hPL, hPE, _⟩, _, hCa, _, hTo, _, hRe, _⟩ := hRef hO hL hM hLa hLk hCo
       ⟨hB, hS, hLe, hCd, redemptionOf_le_nav _ _ _ (by omega) (Nat.le_trans hS hLe), hRe, hTo, pw.toNat, hPL, hPE, hCa⟩⟩
 theorem insModule_close_requires_empty_receipt {input : Ptr} {s s' : SvmState} (h : handleCloseReceipt input s = .ok ()
     s') : ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr), parseStrict2 input PErr.aliasedAccounts
@@ -494,11 +502,14 @@ theorem insModule_deposit_withdraw_share_conserved {c : Chain} {metas : List TxA
   ⟨hRun.elim (fun ⟨l, hi, k, r⟩ => Or.inl (insModule_deposit_share_mint l hi k r)) (fun ⟨l, hi, k, r⟩ => Or.inr
     (insModule_withdraw_share_burn l hi k r)), fun _ h => commitTx_readOnly_eq c metas signers sPost h,
     fun k old hO hF => commitTx_acct_unchanged_of_mem_agree c metas signers ix progId sPost k old hb hO hF⟩
+/-- Direct-mode compiled late-deposit cash floor (`s.linkedCalleeProgs = []` matches every top-level
+    `serializeTxWithCpi` state; callee-linked hardening is covered separately in `TypedProofBAndD`). -/
 theorem insModule_compiled_late_deposit_cash_floor {input : Ptr} {s s' : SvmState} {a : InsLiquidityAccounts}
     {finalCash finalFronted finalTotal : Nat} {resolved : Bool} (hp : a.Parsed input s) (hStack : 672 < s.stackSp.toNat)
     (hStackHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hK : peekPoolKind input s = .ok 0 s) (hRun : handleDeposit input
     s = .ok () s') (hLayout : InsDepositLayoutOk s a.pool a.receipt a.owner a.dex a.market a.token a.mint a.vault
-    a.tokenProgram a.core) (hCore : CoreInsDepositCpiContract (accKey s a.core) s.cpiHandler) :
+    a.tokenProgram a.core) (hLink : s.linkedCalleeProgs = [])
+    (hCore : CoreInsDepositCpiContract (accKey s a.core) s.cpiHandler) :
     let p := AccountView.dataPtr a.pool
     let m := AccountView.dataPtr a.market
     let amount := (s.readU64 (a.ix.ptr + 1)).toNat
@@ -515,7 +526,7 @@ theorem insModule_compiled_late_deposit_cash_floor {input : Ptr} {s s' : SvmStat
   intro p m amount cash fronted total cap mint hTotal hBps hTail
   obtain ⟨_, hb, facts⟩ := insModule_deposit_share_mint hStack hStackHi hK hRun
   cases hp.unique hb
-  obtain ⟨hMint, _, hPT, hPC, hPF⟩ := facts hLayout hCore
+  obtain ⟨hMint, _, hPT, hPC, hPF⟩ := facts hLayout hLink hCore
   change 0 < insDepositMintNat total (cash + fronted) amount at hMint
   change (s'.readU64 (p + InsPoolOff.totalShares)).toNat = (if total = 0 then cash + fronted + amount else total +
     insDepositMintNat total (cash + fronted) amount) at hPT
@@ -529,6 +540,36 @@ theorem insModule_compiled_late_deposit_cash_floor {input : Ptr} {s s' : SvmStat
     (Nat.pos_of_ne_zero hNav) ((InsPoolTrace.single (.deposit cash fronted total amount false
     (Nat.pos_of_ne_zero hNav))).trans (combinedInsTrace_refines_insPoolTrace hTail nofun))
   exact ⟨hMint, res.1, res.2.2.1⟩
+
+/-- Serialized top-level corollary: `serializeTxWithCpi` discharges `linkedCalleeProgs = []` and stack
+    bounds automatically, leaving no direct-mode premise on the caller. -/
+theorem insModule_compiled_late_deposit_cash_floor_serialized
+    {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
+    {cpi : VerifyCpiHandler} {s' : SvmState} {a : InsLiquidityAccounts}
+    {finalCash finalFronted finalTotal : Nat} {resolved : Bool}
+    (hp : a.Parsed ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId cpi))
+    (hK : peekPoolKind ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId cpi) =
+      .ok 0 (serializeTxWithCpi c metas signers ix progId cpi))
+    (hRun : handleDeposit ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId cpi) = .ok () s')
+    (hLayout : InsDepositLayoutOk (serializeTxWithCpi c metas signers ix progId cpi) a.pool a.receipt a.owner
+      a.dex a.market a.token a.mint a.vault a.tokenProgram a.core)
+    (hCore : CoreInsDepositCpiContract (accKey (serializeTxWithCpi c metas signers ix progId cpi) a.core) cpi) :
+    let s := serializeTxWithCpi c metas signers ix progId cpi
+    let p := AccountView.dataPtr a.pool
+    let m := AccountView.dataPtr a.market
+    let amount := (s.readU64 (a.ix.ptr + 1)).toNat
+    let cash := (s.readU64 (m + MktOff.insurance)).toNat
+    let fronted := (s.readU64 (m + MktOff.insFronted)).toNat
+    let total := (s.readU64 (p + InsPoolOff.totalShares)).toNat
+    let cap := (s.readU16 (m + MktOff.maxFrontBps)).toNat
+    let mint := sharesOf amount total (cash + fronted)
+    0 < total → cap ≤ 10_000 → CombinedInsTrace (accKey s a.core) (accKey s a.pool) cap ((s'.readU64 (m +
+      MktOff.insurance)).toNat, (s'.readU64 (m + MktOff.insFronted)).toNat, (s'.readU64 (p +
+      InsPoolOff.totalShares)).toNat, false) (finalCash, finalFronted, finalTotal, resolved) → 0 < mint ∧ 0 <
+      finalTotal ∧ (mint * (cash + fronted) * (10_000 - cap)) / (10_000 * total) ≤
+      redemptionOf mint finalTotal finalCash :=
+  insModule_compiled_late_deposit_cash_floor hp (show 672 < STACK_MEM_HI.toNat by decide)
+    (Nat.le_refl _) hK hRun hLayout rfl hCore
 
 /-! ### Directed rounding and solvency -/
 theorem compiled_floor_rounding {a b d q : UInt64} {s s' : SvmState} (hStack : 8 ≤ s.stackSp.toNat)

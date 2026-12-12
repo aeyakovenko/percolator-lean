@@ -265,9 +265,11 @@ theorem fee_stage {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId
     have hdrEq (i : Fin 7) := WireAuto.CpiBufAuto.HdrEq.of_unchanged
       ((WireAuto.CpiBufAuto.inAccMem_slot (b := b) (hnd i)).spanValid (sz := 88)
         (Nat.le_trans (Nat.le_add_right 88 _) (Nat.le_add_right _ _))) (hdrU i)
-    have wr {i : Fin 7} (hiw : sD.mem (b.slotPtr i.val + ABI.accIsWritableOffset) ≠ 0) :
+    have hPrivD : sD.callerSlotPrivileges = b.sPre.callerSlotPrivileges := runtime.3.trans hMP.3
+    have wr {i : Fin 7} (hiw : accCallerWritable sD (b.slotPtr i.val) = true) :
         metaIsWritable metas (b.key i) = true :=
-      ((b.slot_info (hnd i)).2.2.2.2.2.2.2.2.1).mp fun hz => hiw ((hdrEq i).isWritable.trans hz)
+      (SplTokenSpecs.accCallerWritable_iff_metaIsWritable c metas signers ix w.progId b.hB hPrivD
+        (Nat.lt_of_lt_of_le i.isLt b.hLen) (b.hNonDup i (hnd i))).mp hiw
     have cpiMem : MemStackOr sD sFee (fun x => b.inDirtySlots [5, 3] x ∨ x.toNat < ACC_MEM_LO.toNat) := fun x hx =>
       TxCommitFrame.transfer_slotFrame (hnd 5) (hnd 3) post.frame x (Nat.le_of_not_lt fun h => hx (.inr (.inr h)))
         fun h => hx (.inr (.inl h))
@@ -311,9 +313,10 @@ theorem fee_stage {w : TypedWorld} {b : TxSlotBundle c metas signers ix w.progId
         rw [hsAm.trans debit, MathAuto.toNat_sub_eq funded]
         exact Nat.sub_add_cancel funded
       have srcNe : b.key 5 ≠ w.vaultKey := fun k5 => by
-        have nsig : sD.mem (b.slotPtr slots.authority.val + ABI.accIsSignerOffset) = 0 :=
-          Classical.byContradiction fun h => (k5 ▸ w.vaultKey_not_mem_signers hSig)
-            ((b.slot_info (hnd 5)).2.2.2.2.2.2.2.1.mp fun hz => h ((hdrEq 5).isSigner.trans hz))
+        have nsig : accCallerSigner sD (b.slotPtr slots.authority.val) = false :=
+          Bool.eq_false_iff.mpr fun h => (k5 ▸ w.vaultKey_not_mem_signers hSig)
+            ((SplTokenSpecs.accCallerSigner_iff_mem_signers c metas signers ix w.progId b.hB hPrivD
+              (Nat.lt_of_lt_of_le slots.authority.isLt b.hLen) (b.hNonDup slots.authority (hnd slots.authority))).mp h)
         obtain ⟨der, -⟩ := priv.2.2 nsig
         have dom := hScope rfl (Nat.lt_of_lt_of_le (by decide) b.hLen) (Dex.read sFeeIn (b.dataPtr 0)).vaultBump
         change w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT (b.key 0)

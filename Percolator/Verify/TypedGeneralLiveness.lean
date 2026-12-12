@@ -90,25 +90,34 @@ def SyncFits (L : Leg) (M : Market) (H : PortfolioHeader) : Prop :=
     L.lockedMm.toNat ≤ H.totalLockedMm.toNat ∧ H.capital.toNat + H.totalLockedMm.toNat < 2 ^ 64
 local notation "adjusted" l:arg m:arg n:arg =>
   ite (Leg.side l != SIDE_FLAT && decide (Leg.rawBasis l > 0) && decide (n < Market.minMm m)) (Market.minMm m) n
+private abbrev CeilMeta (s t : SvmState) : Prop :=
+  t.txDataAllocated = s.txDataAllocated ∧ t.cpiBaselineMem = s.cpiBaselineMem ∧
+    t.linkedCalleeProgs = s.linkedCalleeProgs
+private theorem CeilMeta.refl (s : SvmState) : CeilMeta s s := ⟨rfl, rfl, rfl⟩
+private theorem CeilMeta.trans {a b c : SvmState} (h2 : CeilMeta b c) (h1 : CeilMeta a b) : CeilMeta a c :=
+  ⟨h2.1.trans h1.1, h2.2.1.trans h1.2.1, h2.2.2.trans h1.2.2⟩
 private theorem ceilAlloc {a b d r : UInt64}
-    (run : LeanSVM.Math.mulDiv64Ceil a b d s = .ok r t) : t.txDataAllocated = s.txDataAllocated := by
+    (run : LeanSVM.Math.mulDiv64Ceil a b d s = .ok r t) : CeilMeta s t := by
   unfold LeanSVM.Math.mulDiv64Ceil at run
   obtain ⟨_, _, guard, afterGuard⟩ := (bind_ok_iff ..).mp run
   obtain rfl := ((require_ok_iff ..).mp guard).2
   split at afterGuard
-  · exact congrArg SvmState.txDataAllocated ((pure_ok_iff ..).mp afterGuard).2
+  · obtain ⟨-, rfl⟩ := (pure_ok_iff ..).mp afterGuard
+    exact CeilMeta.refl _
   obtain ⟨q, u, floor, tail⟩ := (bind_ok_iff ..).mp afterGuard
   obtain rfl := SvmPeel.PureOp.pureM _ _ _ tail
-  rcases mulDiv64_state_eq _ _ _ _ _ _ floor with rfl | rfl <;> rfl
+  rcases mulDiv64_state_eq _ _ _ _ _ _ floor with rfl | rfl
+  · exact CeilMeta.refl _
+  · exact CeilMeta.refl _
 open Core.Kernels in
 /-- `computeMarginWithAdlFloor` succeeds when its rounded requirement and ADL dust fit in `u64`. -/
 private theorem cmaf_ok (eff oi raw mark bps floor : UInt64) {s : SvmState} (hSp : MathSpecs.StackRoom s 16)
     (h1 : (eff.toNat * mark.toNat + 1000000 - 1) / 1000000 < 2 ^ 64)
     (h3 : marginReqNat eff.toNat mark.toNat bps.toNat + adlDustNat eff.toNat oi.toNat raw.toNat < 2 ^ 64) :
-    ∃ r t, computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r t ∧ t.txDataAllocated = s.txDataAllocated := by
+    ∃ r t, computeMarginWithAdlFloor eff oi raw mark bps floor s = .ok r t ∧ CeilMeta s t := by
   unfold computeMarginWithAdlFloor
   by_cases he : (eff == 0) = true
-  · exact ⟨0, s, by simp [he], rfl⟩
+  · exact ⟨0, s, by simp [he], CeilMeta.refl _⟩
   rw [ite_eq_right he]
   obtain ⟨q1, s1, r1, hq1, -, hs1, -⟩ := mulDiv64Ceil_succeeds_full eff mark POS_SCALE s (by decide) h1
     (hSp.mono (by omega))
@@ -127,12 +136,12 @@ private theorem cmaf_ok (eff oi raw mark bps floor : UInt64) {s : SvmState} (hSp
     rwa [adlDustMargin_toNat, hq2])) rfl), (ceilAlloc r2).trans (ceilAlloc r1)⟩
 /-- `effQtyCeil` always succeeds (its ceiling quotient is at most `rawB`). -/
 private theorem effQtyCeil_ok (rawB oi raw : UInt64) {s : SvmState} (hSp : MathSpecs.StackRoom s 8) :
-    ∃ r s', Core.Kernels.effQtyCeil rawB oi raw s = .ok r s' ∧ s'.txDataAllocated = s.txDataAllocated := by
+    ∃ r s', Core.Kernels.effQtyCeil rawB oi raw s = .ok r s' ∧ CeilMeta s s' := by
   unfold Core.Kernels.effQtyCeil
   split
-  · exact ⟨_, _, rfl, rfl⟩
+  · exact ⟨_, _, rfl, CeilMeta.refl _⟩
   split
-  · exact ⟨_, _, rfl, rfl⟩
+  · exact ⟨_, _, rfl, CeilMeta.refl _⟩
   rename_i hge
   have le := UInt64ArithAuto.mulDivCeil_le_left (a := rawB.toNat)
     (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp hge)))
@@ -147,7 +156,7 @@ private theorem openMargins (hs : L.side ≠ SIDE_FLAT)
     ∃ eff a nM b nI t, effQtyCeil L.rawBasis (oiOf L M) (basisOf L M) s = .ok eff a ∧
       computeMarginWithAdlFloor eff (oiOf L M) (basisOf L M) M.markPrice M.mmBps M.minMm a = .ok nM b ∧
       computeMarginWithAdlFloor eff (oiOf L M) (basisOf L M) M.markPrice M.imBps M.minMm b = .ok nI t ∧
-      StepOK s a 8 ∧ StepOK a b 16 ∧ StepOK b t 16 ∧ t.txDataAllocated = s.txDataAllocated ∧
+      StepOK s a 8 ∧ StepOK a b 16 ∧ StepOK b t 16 ∧ CeilMeta s t ∧
       (adjusted L M nM).toNat = newMarginNat L M M.mmBps ∧ (adjusted L M nI).toNat = newMarginNat L M M.imBps := by
   obtain ⟨eff, a, run, alloc⟩ := effQtyCeil_ok L.rawBasis (oiOf L M) (basisOf L M) (room.mono (by omega))
   obtain ⟨eq, step⟩ := effQtyCeil_spec (room.mono (by omega)) run
@@ -701,7 +710,7 @@ theorem vlfam_total (pflData lp mkt progId curSlot : UInt64) {s : SvmState} {L :
     (hCi : L.cachedIm.toNat = newMarginNat L M M.imBps) (hSp : MathSpecs.StackRoom s 40) (hE1 : notionalOf L M < 2 ^ 64)
     (hQm : reqOf L M M.mmBps < 2 ^ 64) (hDm : reqOf L M M.mmBps + dustOf L M < 2 ^ 64) :
     ∃ s', Core.Kernels.verifyLegFreshAgainstMkt pflData lp mkt progId curSlot true s = .ok () s' ∧
-      StepOK s s' 40 ∧ s'.txDataAllocated = s.txDataAllocated := by
+      StepOK s s' 40 ∧ CeilMeta s s' := by
   have di := marginReq_dust_le_newMargin L M M.imBps
   have fit : reqOf L M M.imBps + dustOf L M < 2 ^ 64 := Nat.lt_of_le_of_lt di (hCi ▸ L.cachedIm.toNat_lt)
   obtain ⟨eff, sA, n0, sB, i0, sC, hEffRun, hCmRun, hCiRun, hEffStep, hCmStep, hCiStep, alloc, mm, im⟩ :=
@@ -744,6 +753,12 @@ local notation "accountLen" a:arg => SvmState.readU64 s (a + ABI.accDataLenOffse
 theorem op7_withdraw_open_leg_stale_oracle
     (hParse : parseStrict7Trail input PErr.aliasedAccounts s =
       .ok (dex, pfl, owner, destTok, mint, vaultPda, tokProg, trailStart, 1, ix, progId) s)
+    (hBase : s.cpiBaselineMem = none) (hLinked : s.linkedCalleeProgs = [])
+    (hSlots : ∀ a ∈ [vaultPda, mint, destTok], CallerAccount s a)
+    (hVD : spansDisjoint vaultPda 253 destTok 253)
+    (hVM : spansDisjoint vaultPda 253 mint 170) (hDM : spansDisjoint destTok 253 mint 170)
+    (hVaultCallerW : SplTokenSpecs.accCallerWritable s vaultPda = true)
+    (hDestCallerW : SplTokenSpecs.accCallerWritable s destTok = true)
     (hCpi : s.cpiHandler = defaultCpiHandler) (hSpLo : 1024 ≤ s.stackSp.toNat)
     (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hTxAlloc : s.txDataAllocated ≤ MAX_TX_DATA_ALLOC)
     (hCallerL : s.callerProgramId.length = 32) (hDexHi : STACK_MEM_HI.toNat ≤ dex.toNat)
@@ -807,6 +822,8 @@ theorem op7_withdraw_open_leg_stale_oracle
     (hVaultMint : readPubkey s (dataPtr vaultPda) = accKey s mint)
     (hDestMint : readPubkey s (dataPtr destTok) = accKey s mint) (hVaultNN : s.readU32 (dataPtr vaultPda + 109) = 0)
     (hDestNN : s.readU32 (dataPtr destTok + 109) = 0)
+    (hVaultDelegate : s.readU32 (vaultPda.dataPtr + 72) = 1 →
+      readPubkey s (vaultPda.dataPtr + 76) ≠ accKey s vaultPda)
     (hVaultAuth : readPubkey s (dataPtr vaultPda + 32) = accKey s vaultPda)
     (hSplBal : amount.toNat ≤ (splBalance s vaultPda).toNat)
     (hSplNoOv : (splBalance s destTok).toNat + amount.toNat < 2 ^ 64)
@@ -822,7 +839,7 @@ theorem op7_withdraw_open_leg_stale_oracle
         ¬ inSpan (dataPtr vaultPda + 64) 8 x → ¬ inSpan (dataPtr destTok + 64) 8 x → s'.mem x = s.mem x) := by
   apply TypedMultiMarketOutageExit.op7_core_withdraw_open hParse
   all_goals try with_reducible assumption
-  intro freshCtx sFc5 hFcNat hFcHiEq hR0 hR8 hR16 hR24 hR32 hFc5Sp _ _ _
+  intro freshCtx sFc5 hFcNat hFcHiEq hR0 hR8 hR16 hR24 hR32 hFc5Sp _ _ _ _ _ _
   have frame := memStackOr_false_of_stack fun x hx => hFcHiEq x (Nat.le_of_not_lt hx)
   have trail : SpanValid trailStart (88 + Market.size) :=
     ⟨hTrHi, (Nat.add_assoc .. ▸ hTrNW : trailStart.toNat + (88 + Market.size.toNat) < _)⟩
@@ -895,10 +912,11 @@ theorem op7_withdraw_open_leg_stale_oracle
       exact next
   have hLoop := run 0
   have kept := TypedLiqMeta.mp_cafl (dataPtr pfl) freshCtx s.slot true 8 0 (by decide)
+  have priv := TypedLiqMeta.pp_cafl (dataPtr pfl) freshCtx s.slot true 8 0 (by decide) _ _ _ hLoop
   obtain ⟨lo, hi⟩ := hstepV.1
   rw [hFc5Sp] at lo hi
   exact ⟨sV, hLoop, by omega, hi, fun x hx => hstepV.2.1 x (not_or.mpr ⟨Nat.not_lt_of_ge hx, id⟩),
-    kept.cpiHandler hLoop, kept.callerProgramId hLoop, htxV⟩
+    kept.cpiHandler hLoop, kept.callerProgramId hLoop, htxV.1, priv, htxV.2.1, htxV.2.2⟩
 end Op7Open
 end Percolator.Verify.TypedGeneralLiveness
 
