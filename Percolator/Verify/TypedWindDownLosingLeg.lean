@@ -2003,7 +2003,9 @@ theorem op10_probeBankrupt_winddown_constructive (E : Pr) {dexKey mktKey pflKey 
       (∀ j, j < 8 → j ≠ idx.toNat →
         portfolioLayout.readSlotBytes f'.data j = portfolioLayout.readSlotBytes f.data j) ∧
       c'.slot = c.slot ∧ ∀ k, k ≠ dexKey → k ≠ mktKey → k ≠ pflKey → c'.accts k = c.accts k :=
-  op10_probeBankrupt_marks_leg E cdb nd hd hm hf da ma po
+by
+  obtain ⟨c', d', m', f', st, rest⟩ := op10_probeBankrupt_marks_leg E cdb nd hd hm hf da ma po
+  exact ⟨c', d', m', f', st.1, rest⟩
 
 /-- One solvent sibling leg refresh target for `RefreshLeg(optFlag = 0)`. -/
 structure RefreshSol where
@@ -2070,7 +2072,8 @@ theorem refresh_sol_step (E : Pr) {dexKey pflKey : Pubkey} {c : Chain} {d f : Ch
     let M0 := Market.readBytes sol.macct.data
     let H0 := PortfolioHeader.readBytes f.data
     let L0 := portfolioLayout.readSlotBytes f.data sol.idx.toNat
-    ∃ c' d' m' f', StpOp E IxOp.refreshLeg c c' ∧ ChainDataBounded c' ∧
+    ∃ c' d' m' f', (StpOp E IxOp.refreshLeg c c' ∧
+      ExactTx E (op17Metas dexKey sol.mkt pflKey) refreshSolIx c c') ∧ ChainDataBounded c' ∧
       c'.accts dexKey = some d' ∧ c'.accts sol.mkt = some m' ∧ c'.accts pflKey = some f' ∧
       Acc E.pid dexKey d' f' ∧ MAcc E.pid dexKey m' ∧
       Dex.readBytes d'.data = Dex.readBytes d.data ∧
@@ -2098,8 +2101,8 @@ theorem refresh_sol_step (E : Pr) {dexKey pflKey : Pubkey} {c : Chain} {d f : Ch
   have eNi : UInt64.ofNat (newMarginNat (portfolioLayout.readSlotBytes f.data sol.idx.toNat)
       (Market.readBytes sol.macct.data) (Market.readBytes sol.macct.data).imBps) = nI :=
     UInt64.toNat_inj.mp (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (hnI ▸ nI.toNat_lt), hnI])
-  refine ⟨_, d', m', f', ⟨agaveStep_of_dispatch_ok bd disp (by simp), _, _, t, bd, by decide, by decide,
-      disp, rfl⟩, cdb_update3 cdb hd hs.hm hf hd' hm' hf' sd sm sf fr, hd', hm', hf',
+  refine ⟨_, d', m', f', ⟨⟨agaveStep_of_dispatch_ok bd disp (by simp), _, _, t, bd, by decide, by decide,
+      disp, rfl⟩, ⟨t, bd, disp, rfl⟩⟩, cdb_update3 cdb hd hs.hm hf hd' hm' hf' sd sm sf fr, hd', hm', hf',
     ⟨od, ofp, sd.trans da.dSize, sf.trans da.fSize, rd ▸ da.dMagic, rh ▸ da.fMagic, rh ▸ da.fDex⟩,
     ⟨om, sm.trans hs.ma.size, rm ▸ hs.ma.magic, rm ▸ hs.ma.dex, rm ▸ hs.wind ▸ Or.inr rfl⟩,
     rd, rm, ?_, ⟨nM, nI, hnM, hnI, rs⟩, sib, rfl, fr⟩
@@ -2182,7 +2185,8 @@ theorem refresh_solvent_sequence (E : Pr) {dexKey pflKey : Pubkey} :
       c.accts dexKey = some d → c.accts pflKey = some f → Acc E.pid dexKey d f →
       (sols.map (·.idx.toNat)).Nodup →
       SolAllFit E.pid dexKey c f sols (PortfolioHeader.readBytes f.data) →
-      ∃ c' d' f', StepsNOp E IxOp.refreshLeg sols.length c c' ∧ ChainDataBounded c' ∧
+      ∃ c' d' f', (StepsNOp E IxOp.refreshLeg sols.length c c' ∧
+        ExactTxs E (sols.map fun s => (op17Metas dexKey s.mkt pflKey, refreshSolIx)) c c') ∧ ChainDataBounded c' ∧
         c'.accts dexKey = some d' ∧ c'.accts pflKey = some f' ∧ Acc E.pid dexKey d' f' ∧
         Dex.readBytes d'.data = Dex.readBytes d.data ∧
         PortfolioHeader.readBytes f'.data = foldSolH f (PortfolioHeader.readBytes f.data) sols ∧
@@ -2203,7 +2207,7 @@ theorem refresh_solvent_sequence (E : Pr) {dexKey pflKey : Pubkey} :
   intro sols
   induction sols with
   | nil =>
-    exact fun {c d f} cdb _ hd hf da _ _ => ⟨c, d, f, rfl, cdb, hd, hf, da, rfl, rfl,
+    exact fun {c d f} cdb _ hd hf da _ _ => ⟨c, d, f, ⟨rfl, rfl⟩, cdb, hd, hf, da, rfl, rfl,
       fun _ h => absurd h List.not_mem_nil, fun _ _ _ => rfl, rfl, fun _ _ _ _ => rfl⟩
   | cons sol ss ih =>
     intro c d f cdb nd hf0 hf1 da hidx ⟨h0, hRest⟩
@@ -2246,7 +2250,8 @@ theorem refresh_solvent_sequence (E : Pr) {dexKey pflKey : Pubkey} :
          sib1 s'.idx.toNat hlt (neIdx s' hs')⟩) hActNat
     obtain ⟨c2, d2, f2, st2, cdb2, hd2, hf2, da2, rdx2, rhd2, hSols2, sib2, rslot2, fr2⟩ :=
       ih cdb1 nd2 hd1 hf1' da1 hIdx1.2 hFit1
-    refine ⟨c2, d2, f2, ⟨c1, st1, st2⟩, cdb2, hd2, hf2, da2, rdx2.trans rdx1, ?_, fun s' hs' => ?_,
+    refine ⟨c2, d2, f2, ⟨⟨c1, st1.1, st2.1⟩, ⟨c1, st1.2, st2.2⟩⟩, cdb2, hd2, hf2, da2,
+      rdx2.trans rdx1, ?_, fun s' hs' => ?_,
       fun j hj hne => ?_, rslot2.trans rslot1, fun k h1 h2 h3 => ?_⟩
     · rw [rhd2, rh1]
       exact foldSolH_congr ss _ (fun s' hs' => sib1 s'.idx.toNat (SolAllFit.lt_of_mem hRest s' hs') (neIdx s' hs'))
@@ -2349,7 +2354,7 @@ theorem refresh_and_probe_siblings_sequence (E : Pr) {dexKey pflKey : Pubkey}
     exact foldSolH_congr sols _ fun s hs =>
       sib1 s.idx.toNat (SolAllFit.lt_of_mem hsol s hs) fun b hbMem e =>
         hSolsDisj s hs (List.mem_map.mpr ⟨b, hbMem, e⟩)
-  refine ⟨c2, d2, f2, stepsN_append E IxOp.refreshLeg bs.length sols.length c c1 c2 st1 st2,
+  refine ⟨c2, d2, f2, stepsN_append E IxOp.refreshLeg bs.length sols.length c c1 c2 st1 st2.1,
     cdb2, hd2, hf2, da2, rdx2.trans rdx1, rh2.trans hFoldEq, fun b hbMem => ?_, fun s hs => ?_,
     fun j hj hnb hns => ?_, rslot2.trans hSlot1, fun k h1 h2 h3 h4 => ?_⟩
   · have hbNotSols : ∀ s ∈ sols, s.idx.toNat ≠ b.idx.toNat := fun s hs e =>
@@ -4176,7 +4181,8 @@ theorem clear_losing_step (E : Pr) {dexKey mktKey : Pubkey} {c : Chain} {d m : C
     (nd : (dexKey :: mktKey :: j.key :: trailing).Nodup)
     (hj : c.accts j.key = some j.acct)
     (lo : LosingOk E.pid dexKey mktKey c (Dex.readBytes d.data) (Market.readBytes m.data) j trailing) :
-    ∃ c' d' m', StpOp E IxOp.clearDeadLeg c c' ∧ WdEnv E.pid dexKey mktKey c' d' m' ∧
+    ∃ c' d' m', (StpOp E IxOp.clearDeadLeg c c' ∧
+      ExactTx E (trailMetas dexKey mktKey j.key trailing) clearDeadIx c c') ∧ WdEnv E.pid dexKey mktKey c' d' m' ∧
       Dex.readBytes d'.data = losingClearedD (Dex.readBytes d.data) (Market.readBytes m.data) j.leg j.hdr ∧
       Market.readBytes m'.data = losingClearedM (Market.readBytes m.data) j.leg j.hdr ∧
       (∃ f', c'.accts j.key = some f' ∧ f'.owner = E.pid ∧ f'.data.size = j.acct.data.size ∧
@@ -4241,7 +4247,8 @@ theorem clear_losing_step (E : Pr) {dexKey mktKey : Pubkey} {c : Chain} {d m : C
     rw [cw.2.1, wf.2.1]
     exact en.winddown
   refine ⟨commitTx c metas [] t, d', m',
-    ⟨agaveStep_of_dispatch_ok bd ok (by simp), metas, clearDeadIx, t, bd, by decide, by decide, ok, rfl⟩,
+    ⟨⟨agaveStep_of_dispatch_ok bd ok (by simp), metas, clearDeadIx, t, bd, by decide, by decide, ok, rfl⟩,
+      ⟨t, bd, ok, rfl⟩⟩,
     ⟨hcdb', hd', hm', od', om', sd'.trans en.sd, sm'.trans en.sm, rd' ▸ en.dmagic, hMm', hDex', hWd'⟩,
     rd', rm', ⟨f', hf', of', sf', rh', rl', rsib⟩, rfl, fr⟩
 
@@ -4250,7 +4257,9 @@ private theorem probeBankrupt_seq_with_mkts (E : Pr) {dexKey pflKey : Pubkey} :
     c.accts dexKey = some d → c.accts pflKey = some f → Acc E.pid dexKey d f → (bs.map (·.idx.toNat)).Nodup →
     (∀ b ∈ bs, c.accts b.mkt = some b.macct ∧ MAcc E.pid dexKey b.macct ∧
       Pk b.mkt (Market.readBytes b.macct.data) (PortfolioHeader.readBytes f.data) (VW f) b.idx) →
-    ∃ c' d' f', StepsNOp E IxOp.refreshLeg bs.length c c' ∧ ChainDataBounded c' ∧ c'.accts dexKey = some d' ∧
+    ∃ c' d' f', (StepsNOp E IxOp.refreshLeg bs.length c c' ∧
+      ExactTxs E (bs.map fun b => (probeMetas dexKey b.mkt pflKey, probeIx)) c c') ∧
+      ChainDataBounded c' ∧ c'.accts dexKey = some d' ∧
       c'.accts pflKey = some f' ∧ Acc E.pid dexKey d' f' ∧ Dex.readBytes d'.data = Dex.readBytes d.data ∧
       PortfolioHeader.readBytes f'.data = PortfolioHeader.readBytes f.data ∧
       (∀ b ∈ bs, portfolioLayout.readSlotBytes f'.data b.idx.toNat = { portfolioLayout.readSlotBytes f.data b.idx.toNat
@@ -4264,7 +4273,7 @@ private theorem probeBankrupt_seq_with_mkts (E : Pr) {dexKey pflKey : Pubkey} :
   intro bs
   induction bs with
   | nil =>
-    exact fun {c d f} cdb _ hd hf da _ _ => ⟨c, d, f, rfl, cdb, hd, hf, da, rfl, rfl,
+    exact fun {c d f} cdb _ hd hf da _ _ => ⟨c, d, f, ⟨rfl, rfl⟩, cdb, hd, hf, da, rfl, rfl,
       fun _ h => absurd h List.not_mem_nil, fun _ _ _ => rfl, fun _ h => absurd h List.not_mem_nil,
       rfl, fun _ _ _ _ => rfl⟩
   | cons b bs ih =>
@@ -4297,7 +4306,8 @@ private theorem probeBankrupt_seq_with_mkts (E : Pr) {dexKey pflKey : Pubkey} :
       · simp [VW, rsib k hk ek]
     obtain ⟨c2, d2, f2, st2, cdb2, hd2, hf2, da2, rdx2, rhd2, hbs2, rsib2, rmk2, rcs2, rfr2⟩ :=
       ih cdb1 ndTail hd1 hf1 da1 hidxS.2 hbTail
-    refine ⟨c2, d2, f2, ⟨c1, st, st2⟩, cdb2, hd2, hf2, da2, rdx2.trans rdx, rhd2.trans rhd, ?_, ?_, ?_,
+    refine ⟨c2, d2, f2, ⟨⟨c1, st.1, st2.1⟩, ⟨c1, st.2, st2.2⟩⟩, cdb2, hd2, hf2, da2,
+      rdx2.trans rdx, rhd2.trans rhd, ?_, ?_, ?_,
       rcs2.trans rcs, ?_⟩
     · intro b' hb'
       rcases List.mem_cons.mp hb' with rfl | hb''
@@ -4412,8 +4422,11 @@ theorem probe_and_clear_losing_step (E : Pr) {dexKey mktKey : Pubkey} {c : Chain
     let M0 := Market.readBytes m.data
     let H1 := foldSolH j.acct j.hdr sols
     ∃ c₁ c₂ d₂ m₂,
-      StepsNOp E IxOp.refreshLeg (bs.length + sols.length) c c₁ ∧
-      StpOp E IxOp.clearDeadLeg c₁ c₂ ∧
+      (StepsNOp E IxOp.refreshLeg (bs.length + sols.length) c c₁ ∧
+        ExactTxs E ((bs.map fun b => (probeMetas dexKey b.mkt j.key, probeIx)) ++
+          (sols.map fun s => (op17Metas dexKey s.mkt j.key, refreshSolIx))) c c₁) ∧
+      (StpOp E IxOp.clearDeadLeg c₁ c₂ ∧
+        ExactTx E (trailMetas dexKey mktKey j.key trailing) clearDeadIx c₁ c₂) ∧
       WdEnv E.pid dexKey mktKey c₂ d₂ m₂ ∧
       Dex.readBytes d₂.data = losingClearedD D0 M0 j.leg H1 ∧
       Market.readBytes m₂.data = losingClearedM M0 j.leg H1 ∧
@@ -4839,7 +4852,8 @@ theorem probe_and_clear_losing_step (E : Pr) {dexKey mktKey : Pubkey} {c : Chain
       exact target
   obtain ⟨c2, d2, m2, st2, en2, rd2, rm2, ⟨f2, hf2, of2, sf2, rh2, rl2, _⟩, rslot2, fr2⟩ :=
     clear_losing_step E ⟨j.key, f1, j.idx⟩ trailing en1 ndTrail hf1 hj1
-  refine ⟨c1, c2, d2, m2, stepsN_append E IxOp.refreshLeg bs.length sols.length c cA c1 stA st1, st2, en2,
+  refine ⟨c1, c2, d2, m2, ⟨stepsN_append E IxOp.refreshLeg bs.length sols.length c cA c1 stA.1 st1.1,
+    exactTxs_append E _ _ c cA c1 stA.2 st1.2⟩, st2, en2,
     ?_, ?_, ⟨f2, hf2, of2, sf2.trans (da1.fSize.trans size.symm), ?_, ?_⟩,
     rslot2.trans hSlot1, fun k h1 h2 h3 h4 h5 => ?_⟩
   · rw [rd2, hSameD1, ← hj1Leg, ← hj1Hdr]

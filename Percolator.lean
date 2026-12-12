@@ -60,3 +60,4 @@ import Percolator.Verify.TypedEntrypointDispatch
 import Percolator.Verify.TypedReduceOnlyOffMark
 import Percolator.Verify.TypedWindDownLosingLeg
 import Percolator.Verify.TypedLiqMultiLegMode1
+import Percolator.Verify.TypedWindDownLosingComplete

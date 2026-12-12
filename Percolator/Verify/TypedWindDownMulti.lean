@@ -154,6 +154,21 @@ structure MAcc (pid dexKey : Pubkey) (m : ChainAcct) : Prop where
   live : (Market.readBytes m.data).status = STATUS_ACTIVE ∨ (Market.readBytes m.data).status = STATUS_WINDDOWN
 /-- Stamp-invariant view of a portfolio's slots. -/
 abbrev VW (f : ChainAcct) (j : Nat) : Leg := LegV (portfolioLayout.readSlotBytes f.data j)
+/-- Successful permissionless dispatch with the exact account metas and instruction bytes. -/
+def ExactTx (E : Pr) (metas : List TxAccMeta) (ix : ByteArray) (a b : Chain) : Prop :=
+  ∃ t, AgaveTxBounds a metas [] ix ∧
+    Core.dispatch ACC_MEM_LO (serializeTx a metas [] ix E.pid) = .ok () t ∧ b = commitTx a metas [] t
+
+/-- Ordered transactions, retaining the exact metas and bytes of every dispatch. -/
+def ExactTxs (E : Pr) : List (List TxAccMeta × ByteArray) → Chain → Chain → Prop
+  | [], a, b => a = b
+  | (metas, ix) :: xs, a, b => ∃ c, ExactTx E metas ix a c ∧ ExactTxs E xs c b
+
+theorem exactTxs_append (E : Pr) : ∀ xs ys a b c,
+    ExactTxs E xs a b → ExactTxs E ys b c → ExactTxs E (xs ++ ys) a c
+  | [], _, _, _, _, rfl, h => h
+  | _ :: _, _, _, _, _, ⟨x, hx, ht⟩, h => ⟨x, hx, exactTxs_append E _ _ _ _ _ ht h⟩
+
 /-- **Op 10 `probeBankrupt` (`optFlag = 2`)**: one compiled permissionless `Core.dispatch` marks the bankrupt leg
 `bankruptMark = 1` (stamping `lastRefreshSlot`), leaving the dex, market, header and all sibling slots untouched. -/
 theorem op10_probeBankrupt_marks_leg (E : Pr) {dexKey mktKey pflKey : Pubkey} {c : Chain} {d m f : ChainAcct}
@@ -161,7 +176,9 @@ theorem op10_probeBankrupt_marks_leg (E : Pr) {dexKey mktKey pflKey : Pubkey} {c
     (hm : c.accts mktKey = some m) (hf : c.accts pflKey = some f) (da : Acc E.pid dexKey d f)
     (ma : MAcc E.pid dexKey m) (po : Pk mktKey (Market.readBytes m.data) (PortfolioHeader.readBytes f.data)
       (VW f) idx) :
-    ∃ c' d' m' f', StpOp E IxOp.refreshLeg c c' ∧ ChainDataBounded c' ∧ c'.accts dexKey = some d' ∧
+    ∃ c' d' m' f', (StpOp E IxOp.refreshLeg c c' ∧
+      ExactTx E (probeMetas dexKey mktKey pflKey) probeIx c c') ∧
+      ChainDataBounded c' ∧ c'.accts dexKey = some d' ∧
       c'.accts mktKey = some m' ∧ c'.accts pflKey = some f' ∧ Acc E.pid dexKey d' f' ∧ MAcc E.pid dexKey m' ∧
       Dex.readBytes d'.data = Dex.readBytes d.data ∧ Market.readBytes m'.data = Market.readBytes m.data ∧
       PortfolioHeader.readBytes f'.data = PortfolioHeader.readBytes f.data ∧
@@ -175,7 +192,8 @@ theorem op10_probeBankrupt_marks_leg (E : Pr) {dexKey mktKey pflKey : Pubkey} {c
     probe_strong c E.pid dexKey mktKey pflKey d m f bd nd hd hm hf ⟨da.dOwn, ma.own, da.fOwn⟩
       ⟨da.dSize, ma.size, da.fSize⟩ ⟨da.dMagic, ma.magic, da.fMagic⟩ ⟨ma.dex, da.fDex⟩ ma.live idx
       (Pk.raw _ po)
-  exact ⟨_, d', m', f', ⟨agaveStep_of_dispatch_ok bd ok (by simp), _, _, t, bd, by decide, by decide, ok, rfl⟩,
+  exact ⟨_, d', m', f', ⟨⟨agaveStep_of_dispatch_ok bd ok (by simp), _, _, t, bd, by decide, by decide, ok, rfl⟩,
+      ⟨t, bd, ok, rfl⟩⟩,
     cdb_update3 cdb hd hm hf hd' hm' hf' sd sm sf fr, hd', hm', hf',
     ⟨od, ofp, sd.trans da.dSize, sf.trans da.fSize, rd ▸ da.dMagic, rh ▸ da.fMagic, rh ▸ da.fDex⟩,
     ⟨om, sm.trans ma.size, rm ▸ ma.magic, rm ▸ ma.dex, rm ▸ ma.live⟩, rd, rm, rh, rs, sib, rfl, fr⟩
@@ -230,7 +248,7 @@ theorem probeBankrupt_sequence_marks_all_bankrupt_legs (E : Pr) {dexKey pflKey :
       hidx.2 fun b' h => ⟨(rfr _ (ne b' h).1 (ne b' h).2.2 (ne b' h).2.1).trans (hb b' (List.mem_cons_of_mem _ h)).1,
         (hb b' (List.mem_cons_of_mem _ h)).2.1,
         ((hb b' (List.mem_cons_of_mem _ h)).2.2.congr (hv b' h) rhd)⟩
-    refine ⟨c2, d2, f2, ⟨c1, st, st2⟩, cdb2, hd2, hf2, da2, rdx2.trans rdx, rhd2.trans rhd, fun b' h => ?_,
+    refine ⟨c2, d2, f2, ⟨c1, st.1, st2⟩, cdb2, hd2, hf2, da2, rdx2.trans rdx, rhd2.trans rhd, fun b' h => ?_,
       fun j hj hne => ?_, fun k h1 h2 h3 => ?_⟩
     · rcases List.mem_cons.mp h with rfl | h'
       · rw [rsib2 _ hb0.2.2.lt (fun b'' hb'' e => hidx.1 ⟨b'', hb'', e⟩)]
