@@ -50,10 +50,32 @@ private def PriceStep (cur next step : UInt64) (empty : Bool) : Prop :=
       (empty = false → target ≥ cur →
         next = cur + (if target - cur < step then target - cur else step)) ∧ (empty = false → ¬ target ≥ cur →
         next = cur - (if cur - target < step then cur - target else step))) ∨ next = cur ∨
-    (∃ nudge, nudge.toNat ≤ step.toNat ∧ (next = (if cur + nudge ≤ MAX_PRICE then cur + nudge else MAX_PRICE) ∨
-        next = (if cur > nudge + BPS_DEN then cur - nudge else BPS_DEN)))
+    (∃ nudge, nudge.toNat ≤ step.toNat ∧
+      ((next = (if cur + nudge ≤ MAX_PRICE then cur + nudge else MAX_PRICE) ∨
+        next = (if cur > nudge + BPS_DEN then cur - nudge else BPS_DEN)) ∨
+       (∃ (lastLive bandDelta : UInt64) (ahBandBps : UInt16) (premUp : Bool),
+        let cand := if premUp then (if cur + nudge ≤ MAX_PRICE then cur + nudge else MAX_PRICE)
+          else (if cur > nudge + BPS_DEN then cur - nudge else BPS_DEN)
+        next = clampAfterHoursBandU64 cur cand lastLive bandDelta ahBandBps premUp)))
 /-- `mulDiv64` under a local name (equal by `rfl`), so `svm_symexec` steps over the divisions without stack room. -/
-private def md := mulDiv64
+def md := mulDiv64
+def ewmaAfterHoursBanded (d mark last now move maxStep premium decay horizon : UInt64) : SolanaM UInt64 := do
+  let up := premium > PREM_ZERO
+  let mag := if up then premium - PREM_ZERO else PREM_ZERO - premium
+  let capped := if mag < move * 100 then mag else move * 100
+  let elapsed := if now > last then now - last else 0
+  let dt := if elapsed < decay then elapsed else decay
+  let step ← md mark capped POS_SCALE
+  let raw ← md step dt horizon
+  let nudge := if raw < maxStep then raw else maxStep
+  let cand := if up then if mark + nudge ≤ MAX_PRICE then mark + nudge else MAX_PRICE
+    else if mark > nudge + BPS_DEN then mark - nudge else BPS_DEN
+  let ahBandBps ← loadU16 d EwoOff.ahBandBps
+  if ahBandBps == 0 then pure cand
+  else
+    let lastLive ← loadU64 d EwoOff.lastLivePrice
+    let bandDelta ← md lastLive ahBandBps.toUInt64 BPS_DEN
+    pure (clampAfterHoursBandU64 mark cand lastLive bandDelta ahBandBps up)
 def crankCandidate (d mData curMark lastSlot rawMaxMove curSlot maxAllowed rawP : UInt64)
     (isEmpty liveConfOk : Bool) : SolanaM UInt64 :=
   if rawP > 0 && liveConfOk then
@@ -65,7 +87,7 @@ def crankCandidate (d mData curMark lastSlot rawMaxMove curSlot maxAllowed rawP 
     else
       let decay ← loadU64 d EwoOff.decaySlots
       let horizon ← loadU64 d EwoOff.markHorizonSlots
-      ewmaAfterHoursPrice curMark lastSlot curSlot rawMaxMove maxAllowed prem decay horizon
+      ewmaAfterHoursBanded d curMark lastSlot curSlot rawMaxMove maxAllowed prem decay horizon
 /-- An empty live market rejects a missing or wide quote before the Core CPI. -/
 theorem empty_crank_candidate_rejects {d m mark last move now step raw : UInt64} {conf : Bool}
     (bad : ¬ (0 < raw ∧ conf = true)) (s : SvmState) :
@@ -74,14 +96,14 @@ theorem empty_crank_candidate_rejects {d m mark last move now step raw : UInt64}
   rfl
 /-- The live-feed arm of `handleCrank` up to the price passed to the CPI. -/
 private def livePrice (d mData curMark lastSlot rawMaxMove curSlot maxAllowed maxConfBps rawP rawC : UInt64)
-    (isEmpty : Bool) : SolanaM UInt64 := do
+    (isEmpty : Bool) : SolanaM (UInt64 × Bool) := do
   let liveConfOk : Bool ← if rawP > 0 then do
       let maxC ← md rawP maxConfBps BPS_DEN
       pure (rawC <= maxC)
     else pure false
   let nextMark ← crankCandidate d mData curMark lastSlot rawMaxMove curSlot maxAllowed rawP isEmpty liveConfOk
   if !(rawP > 0 && liveConfOk) && !isEmpty then SolanaM.require (nextMark != curMark) OErr.feedStale
-  return nextMark
+  return (nextMark, liveConfOk)
 theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
   split <;> rfl
@@ -110,27 +132,58 @@ private abbrev CrankOut (s s' : SvmState) (cfg mkt live ewo perc : AccountView) 
     cpiUpdateOracle cfg mkt ewo perc nextMark (sMd.readU8 (d + EwoOff.pdaBump)) sB = .ok () sC ∧
     Readback s' sC d nextMark curSlot ∧ ((st == STATE_SETTLING) = true ∧ sB = sMd ∧
       nextMark = computeSettleStepU64 curMark (sMd.readU64 (d + EwoOff.settledPrice)) maxAllowed isEmpty ∨
-        (st == STATE_SETTLING) = false ∧ ∃ (rawP rawC : UInt64) (sF : SvmState),
+        (st == STATE_SETTLING) = false ∧ ∃ (rawP rawC : UInt64) (wasLive : Bool) (sF : SvmState),
           parseOracleFeed live (d + EwoOff.liveFeed) (d + EwoOff.liveFeedOwner) (d + EwoOff.liveFeedId)
             (sMd.readU8 (d + EwoOff.feedKind)) (sMd.readU8 (d + EwoOff.flags) &&& FLAG_PIN_LIVE_FID != 0) true
             (sMd.readU64 (d + EwoOff.maxFeedAge)) curSlot curTs sMd = .ok (rawP, rawC) sF ∧
           livePrice d m curMark lastSlot rawMax curSlot maxAllowed (sMd.readU64 (d + EwoOff.maxConfBps)) rawP rawC
-            isEmpty sF = .ok nextMark sB)
+            isEmpty sF = .ok (nextMark, wasLive) sB)
 private theorem settleStep (cur target step : UInt64) (empty : Bool) :
     PriceStep cur (computeSettleStepU64 cur target step empty) step empty :=
   Or.inl ⟨target, rfl, fun h => by simp [computeSettleStepU64, h], fun h hg => by
     simp [computeSettleStepU64, h, hg], fun h hg => by simp [computeSettleStepU64, h, hg]⟩
 private theorem minLe (a b : UInt64) : (if a < b then a else b).toNat ≤ b.toNat := by
   split <;> svm_u64_arith
+private theorem rawCandStep (cur step raw : UInt64) (p : Prop) [Decidable p] (empty : Bool) :
+    let nudge := if raw < step then raw else step
+    let cand := if p then (if cur + nudge ≤ MAX_PRICE then cur + nudge else MAX_PRICE)
+      else (if cur > nudge + BPS_DEN then cur - nudge else BPS_DEN)
+    PriceStep cur cand step empty := by
+  by_cases hp : p
+  · simp only [hp, ↓reduceIte]
+    exact Or.inr (Or.inr ⟨_, minLe _ _, Or.inl (Or.inl rfl)⟩)
+  · simp only [hp, ↓reduceIte]
+    exact Or.inr (Or.inr ⟨_, minLe _ _, Or.inl (Or.inr rfl)⟩)
+private theorem bandStep (cur step raw lastLive bandDelta : UInt64) (ahBandBps : UInt16)
+    (p : Prop) [Decidable p] (empty : Bool) :
+    let nudge := if raw < step then raw else step
+    let cand := if p then (if cur + nudge ≤ MAX_PRICE then cur + nudge else MAX_PRICE)
+      else (if cur > nudge + BPS_DEN then cur - nudge else BPS_DEN)
+    PriceStep cur (clampAfterHoursBandU64 cur cand lastLive bandDelta ahBandBps (decide p)) step empty := by
+  by_cases hp : p
+  · simp only [hp, decide_true, ↓reduceIte]
+    exact Or.inr (Or.inr ⟨if raw < step then raw else step, minLe _ _,
+      Or.inr ⟨lastLive, bandDelta, ahBandBps, true, rfl⟩⟩)
+  · simp only [hp, decide_false, ↓reduceIte]
+    exact Or.inr (Or.inr ⟨if raw < step then raw else step, minLe _ _,
+      Or.inr ⟨lastLive, bandDelta, ahBandBps, false, rfl⟩⟩)
 private theorem md_step {β : Type} {a b c : UInt64} {f : UInt64 → SolanaM β} {s s' : SvmState} {r : β}
     (h : (md a b c >>= f) s = .ok r s') : ∃ q s₁, md a b c s = .ok q s₁ ∧ f q s₁ = .ok r s' := step_bind h
-private theorem storesT {d next slot : UInt64} {c : Bool} {sC s' : SvmState} (hD : d.toNat + 368 ≤ 2 ^ 64)
+private theorem storesT {d next slot : UInt64} {c : Bool} {sC s' : SvmState} (hD : d.toNat + 376 ≤ 2 ^ 64)
     (h : (storeU64 d EwoOff.ewmaPrice next >>= fun _ => storeU64 d EwoOff.lastCrankSlot slot >>= fun _ =>
       if c = true then storeU8 d EwoOff.state STATE_TERMINATED else pure ()) sC = .ok () s') :
     Readback s' sC d next slot := by
   svm_symexec +split h
   all_goals refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals first | svm_frame_close | exact Or.inl (by svm_frame_close) | exact Or.inr (by svm_frame_close)
+private theorem storesLive {d next slot floored : UInt64} {wasLive : Bool} {sC s' : SvmState}
+    (hD : d.toNat + 376 ≤ 2 ^ 64)
+    (h : (storeU64 d EwoOff.ewmaPrice next >>= fun _ => storeU64 d EwoOff.lastCrankSlot slot >>= fun _ =>
+      if wasLive = true then storeU64 d EwoOff.lastLivePrice floored else pure ()) sC = .ok () s') :
+    Readback s' sC d next slot := by
+  svm_symexec +split h
+  all_goals refine ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close,
+    by svm_frame_close, Or.inl (by svm_frame_close)⟩
 theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :
     ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (mkt live ewo perc : AccountView)
@@ -147,7 +200,7 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
       readPubkey s (ownerPtr mkt) = readPubkey s (keyPtr perc) ∧
       s.readU64 (mkt + ABI.accDataLenOffset) = MktOff.size ∧
         s.readU32 (dataPtr mkt + MktOff.magic) = MAGIC_MARKET ∧
-      (d.toNat + 368 ≤ 2 ^ 64 → ∃ sC, CrankOut s s' cfg mkt live ewo perc st sC) := by
+      (d.toNat + 376 ≤ 2 ^ 64 → ∃ sC, CrankOut s s' cfg mkt live ewo perc st sC) := by
   unfold EwmaOracle.handleCrank at h
   svm_symexec h
   refine ⟨_, _, _, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hreq_2, hreq_3, hreq_4,
@@ -161,24 +214,49 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     exact ⟨sC, _, _, _, _, sClk, sMd, sMd, hClk, hMd, quot, settleStep .., hC, storesT hD h,
       Or.inl ⟨by simpa using hc, rfl, rfl⟩⟩
   · obtain ⟨⟨rawP, rawC⟩, sF, hF, h⟩ := step_bind h
-    obtain ⟨nm, sB, hL, h⟩ := step_bind (m := livePrice _ _ _ _ _ _ _ _ _ _ _) (f := fun nextMark => do
+    dsimp only at h
+    rw [← bind_assoc, ← ite_bind_solana] at h
+    obtain ⟨confOk, sConf, hConf, h⟩ := step_bind h
+    obtain ⟨nm, sCand, hCand, h⟩ := step_bind (m := crankCandidate _ _ _ _ _ _ _ _ _ _)
+      (f := fun nextMark => do
+        if !(rawP > 0 && confOk) && !_ then SolanaM.require (nextMark != _) OErr.feedStale
         cpiUpdateOracle _ _ _ _ nextMark _
         storeU64 _ EwoOff.ewmaPrice nextMark
-        storeU64 _ EwoOff.lastCrankSlot curSlot) (by
-        simpa only [livePrice, crankCandidate, ewmaAfterHoursPrice, md, bind_assoc, ite_bind_solana, pure_bind] using h)
-    obtain ⟨_, sC, hC, h⟩ := step_bind h
-    have unitBind : (fun _ : Unit => pure () : Unit → SolanaM Unit) = pure := funext fun ⟨⟩ => rfl
-    have final := storesT (d := cfg.dataPtr) (next := nm) (slot := curSlot) (c := false) hD
-      (by simpa only [Bool.false_eq_true, ↓reduceIte, unitBind, bind_pure] using h)
-    refine ⟨sC, _, _, _, _, sClk, sMd, sB, hClk, hMd, quot, ?_, hC, final, Or.inr ⟨by simpa using hc, _, _, _, hF, hL⟩⟩
-    unfold livePrice crankCandidate ewmaAfterHoursPrice at hL
-    simp only [← md.eq_1] at hL
-    svm_symexec +split hL using [md_step]
+        storeU64 _ EwoOff.lastCrankSlot curSlot
+        if rawP > 0 && confOk then storeU64 _ EwoOff.lastLivePrice (if rawP < BPS_DEN then BPS_DEN else rawP)) (by
+        simpa only [crankCandidate, ewmaAfterHoursBanded, md, bind_assoc, ite_bind_solana, pure_bind] using h)
+    have hReqOk := SvmPeel.ite_jp_require_ok h
+    obtain ⟨_, sC, hC, hTail⟩ := step_bind hReqOk.2
+    have hL : livePrice (dataPtr cfg) (dataPtr mkt) (sClk.readU64 (dataPtr mkt + MktOff.markPrice))
+        (sClk.readU64 (dataPtr mkt + MktOff.lastOracleSlot))
+        (sClk.readU64 (dataPtr mkt + MktOff.maxMoveBps)) curSlot maxAllowed
+        (sMd.readU64 (dataPtr cfg + EwoOff.maxConfBps)) rawP rawC
+        (sClk.readU64 (dataPtr mkt + MktOff.oiLong) == 0 && sClk.readU64 (dataPtr mkt + MktOff.oiShort) == 0 &&
+          sClk.readU64 (dataPtr mkt + MktOff.rawBasisLong) == 0 &&
+          sClk.readU64 (dataPtr mkt + MktOff.rawBasisShort) == 0) sF = .ok (nm, confOk) sCand := by
+      unfold livePrice
+      rw [← bind_assoc, ← ite_bind_solana, bind_ok_iff]
+      refine ⟨confOk, sConf, by simpa only [md] using hConf, ?_⟩
+      rw [bind_ok_iff]
+      refine ⟨nm, sCand, hCand, ?_⟩
+      dsimp only
+      split
+      · rename_i hG
+        have hne := hReqOk.1 hG
+        simp only [SolanaM.require, hne, ↓reduceIte]
+        rfl
+      · rfl
+    have final := storesLive (d := dataPtr cfg) (next := nm) (slot := curSlot)
+      (floored := if rawP < BPS_DEN then BPS_DEN else rawP) (wasLive := rawP > 0 && confOk) hD hTail
+    refine ⟨sC, _, _, _, _, sClk, sMd, sCand, hClk, hMd, quot, ?_, hC, final,
+      Or.inr ⟨by simpa using hc, _, _, _, _, hF, hL⟩⟩
+    unfold crankCandidate ewmaAfterHoursBanded at hCand
+    svm_symexec +split hCand using [md_step]
     all_goals try contradiction
     all_goals subst hret
     all_goals first
       | exact settleStep .. | exact Or.inr (Or.inl rfl)
-      | exact Or.inr (Or.inr ⟨_, minLe _ _, by first | exact Or.inl rfl | exact Or.inr rfl⟩)
+      | exact rawCandStep .. | exact bandStep ..
 theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
     (h : handleInitEwmaOracle input s = .ok () s') :
     ∃ (cfg ewo perc mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : UInt64) (mode : UInt8) (s1 : SvmState),
@@ -197,8 +275,8 @@ theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
   svm_symexec h
   obtain ⟨_, s1, hV, h⟩ := step_bind h
   svm_symexec h
-  exact ⟨_, _, _, _, _, _, _, s1, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_12,
-    hreq_13, hreq_14, hreq_15, hreq_16, by simpa using hreq_17⟩
+  exact ⟨_, _, _, _, _, _, _, s1, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_13,
+    hreq_14, hreq_15, hreq_16, hreq_17, by simpa using hreq_18⟩
 theorem ewmaOracle_terminal_monotonic (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :
     ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (mkt live ewo perc : AccountView)
@@ -208,7 +286,7 @@ theorem ewmaOracle_terminal_monotonic (input : Ptr) (s s' : SvmState)
       nextCursor live s = .ok ewo s ∧ nextCursor ewo s = .ok perc s ∧
       let d := dataPtr cfg
       (st == STATE_LIVE || st == STATE_SETTLING) = true ∧ st = s.readU8 (d + EwoOff.state) ∧
-      (d.toNat + 368 ≤ 2 ^ 64 → ∃ (sC : SvmState), CrankOut s s' cfg mkt live ewo perc st sC ∧
+      (d.toNat + 376 ≤ 2 ^ 64 → ∃ (sC : SvmState), CrankOut s s' cfg mkt live ewo perc st sC ∧
         s'.readU64 (d + EwoOff.settledPrice) = sC.readU64 (d + EwoOff.settledPrice) ∧
         (s'.readU8 (d + EwoOff.state) = sC.readU8 (d + EwoOff.state) ∨
           s'.readU8 (d + EwoOff.state) = STATE_TERMINATED)) := by
@@ -224,4 +302,113 @@ theorem limitMatcher_oco_fill_cancels_sibling (d oPtr : UInt64) (qOff slot cur :
   unfold tryFillOrderSlot at h
   svm_symexec h
   exact ⟨hret, hpost⟩
+
+/-- Optional after-hours band disabled (`ahBandBps = 0`): returns candidate mark unchanged. -/
+theorem clampAfterHoursBandU64_zero (curMark cand lastLive bandDelta : UInt64) (premUp : Bool) :
+    clampAfterHoursBandU64 curMark cand lastLive bandDelta 0 premUp = cand := by
+  simp [clampAfterHoursBandU64]
+
+/-- Optional after-hours band containment: whenever `curMark` starts inside `[bandLo, bandHi]`,
+    `clampAfterHoursBandU64` keeps the next mark inclusively inside `[bandLo, bandHi]`. -/
+theorem clampAfterHoursBandU64_within_band
+    {curMark cand lastLive bandDelta : UInt64} {ahBandBps : UInt16} {premUp : Bool}
+    (hOn : ahBandBps ≠ 0) (hLive : lastLive ≠ 0)
+    (hLo : (if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN) ≤ curMark)
+    (hHi : curMark ≤ (if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE))
+    (hDir : premUp = true → curMark ≤ cand) (hDirDn : premUp = false → cand ≤ curMark) :
+    let bandLo := if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN
+    let bandHi := if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE
+    let out := clampAfterHoursBandU64 curMark cand lastLive bandDelta ahBandBps premUp
+    bandLo ≤ out ∧ out ≤ bandHi := by
+  have hB : (ahBandBps == 0 || lastLive == 0) = false := by
+    simp [beq_false_of_ne hOn, beq_false_of_ne hLive]
+  dsimp only [clampAfterHoursBandU64]
+  simp only [hB, Bool.false_eq_true, ↓reduceIte]
+  generalize (if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN) = bandLo at hLo ⊢
+  generalize (if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE) = bandHi at hHi ⊢
+  rw [UInt64.le_iff_toNat_le] at hLo hHi
+  cases premUp
+  · have hdn := UInt64.le_iff_toNat_le.mp (hDirDn rfl)
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    split
+    · exact ⟨UInt64.le_iff_toNat_le.mpr hLo, UInt64.le_iff_toNat_le.mpr hHi⟩
+    · split
+      · have h2' := UInt64.le_iff_toNat_le.mp (by assumption)
+        exact ⟨UInt64.le_iff_toNat_le.mpr h2', UInt64.le_iff_toNat_le.mpr (by omega)⟩
+      · exact ⟨UInt64.le_refl _, UInt64.le_iff_toNat_le.mpr (by omega)⟩
+  · have hup := UInt64.le_iff_toNat_le.mp (hDir rfl)
+    simp only [↓reduceIte]
+    split
+    · exact ⟨UInt64.le_iff_toNat_le.mpr hLo, UInt64.le_iff_toNat_le.mpr hHi⟩
+    · split
+      · have h2' := UInt64.le_iff_toNat_le.mp (by assumption)
+        exact ⟨UInt64.le_iff_toNat_le.mpr (by omega), UInt64.le_iff_toNat_le.mpr h2'⟩
+      · exact ⟨UInt64.le_iff_toNat_le.mpr (by omega), UInt64.le_refl _⟩
+
+/-- Reaching the band edge in the push direction stalls at `curMark` (`out = curMark`),
+    which `handleCrank` rejects with `OErr.feedStale` so `lastOracleSlot` is not refreshed. -/
+theorem clampAfterHoursBandU64_edge_stalls
+    {curMark cand lastLive bandDelta : UInt64} {ahBandBps : UInt16} {premUp : Bool}
+    (hOn : ahBandBps ≠ 0) (hLive : lastLive ≠ 0)
+    (hEdge : (premUp = true ∧
+        (if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE) ≤ curMark) ∨
+      (premUp = false ∧
+        curMark ≤ (if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN))) :
+    clampAfterHoursBandU64 curMark cand lastLive bandDelta ahBandBps premUp = curMark := by
+  have hB : (ahBandBps == 0 || lastLive == 0) = false := by
+    simp [beq_false_of_ne hOn, beq_false_of_ne hLive]
+  dsimp only [clampAfterHoursBandU64]
+  simp only [hB, Bool.false_eq_true, ↓reduceIte]
+  rcases hEdge with ⟨rfl, hge⟩ | ⟨rfl, hle⟩
+  · simp [hge]
+  · simp [hle]
+
+/-- Band clamping never amplifies the step size beyond `|cand - curMark|` (preserving the core
+    per-slot `maxMoveBps` clamp on every crank). -/
+theorem clampAfterHoursBandU64_step_le
+    (curMark cand lastLive bandDelta : UInt64) (ahBandBps : UInt16) (premUp : Bool)
+    (hDir : premUp = true → curMark ≤ cand) (hDirDn : premUp = false → cand ≤ curMark) :
+    let out := clampAfterHoursBandU64 curMark cand lastLive bandDelta ahBandBps premUp
+    (premUp = true → curMark ≤ out ∧ out ≤ cand) ∧
+    (premUp = false → cand ≤ out ∧ out ≤ curMark) := by
+  dsimp only [clampAfterHoursBandU64]
+  cases hOff : (ahBandBps == 0 || lastLive == 0)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    generalize (if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN) = bandLo
+    generalize (if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE) = bandHi
+    cases premUp
+    · refine ⟨(fun h => by cases h), fun _ => ?_⟩
+      have hdn := UInt64.le_iff_toNat_le.mp (hDirDn rfl)
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      split
+      · exact ⟨UInt64.le_iff_toNat_le.mpr hdn, UInt64.le_refl _⟩
+      · rename_i h1
+        have h1' : bandLo.toNat < curMark.toNat := by
+          rw [UInt64.le_iff_toNat_le] at h1
+          omega
+        split
+        · exact ⟨UInt64.le_refl _, UInt64.le_iff_toNat_le.mpr hdn⟩
+        · rename_i h2
+          have h2' : cand.toNat < bandLo.toNat := by
+            rw [ge_iff_le, UInt64.le_iff_toNat_le] at h2
+            omega
+          exact ⟨UInt64.le_iff_toNat_le.mpr (by omega), UInt64.le_iff_toNat_le.mpr (by omega)⟩
+    · refine ⟨fun _ => ?_, fun h => by cases h⟩
+      have hup := UInt64.le_iff_toNat_le.mp (hDir rfl)
+      simp only [↓reduceIte]
+      split
+      · exact ⟨UInt64.le_refl _, UInt64.le_iff_toNat_le.mpr hup⟩
+      · rename_i h1
+        have h1' : curMark.toNat < bandHi.toNat := by
+          rw [ge_iff_le, UInt64.le_iff_toNat_le] at h1
+          omega
+        split
+        · exact ⟨UInt64.le_iff_toNat_le.mpr hup, UInt64.le_refl _⟩
+        · rename_i h2
+          have h2' : bandHi.toNat < cand.toNat := by
+            rw [UInt64.le_iff_toNat_le] at h2
+            omega
+          exact ⟨UInt64.le_iff_toNat_le.mpr (by omega), UInt64.le_iff_toNat_le.mpr (by omega)⟩
+  · simp only [↓reduceIte]
+    exact ⟨fun h => ⟨hDir h, UInt64.le_refl _⟩, fun h => ⟨UInt64.le_refl _, hDirDn h⟩⟩
 end Percolator.Verify.TypedEwmaAndOcoSpecs

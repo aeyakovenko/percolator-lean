@@ -151,9 +151,9 @@ The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `Lea
   [vault 10% entry / 20% exit headroom (#59, pure) (`pv_hysteresis_half_equity_withdrawal_headroom`)](Percolator/PercolatorVault.lean#L379),
   [AMM IM entry cap incl. minMm floor (#59, compiled, entry-state values) (`ammImEntryCap`)](Percolator/Verify/TypedOracleAmmSpecs.lean#L86),
   [vault withdraw exit gate + dust-burn skip (#59, compiled) (`percolatorVault_deposit_withdraw_nav_bounds`)](Percolator/Verify/TypedCompanionSuite.lean#L946),
-  [matcher spread (`matcher_match_binds_allowed_and_notional_spread`)](Percolator/Verify/TypedCompanionStrengthened.lean#L659),
-  [AMM quote checks (`oracleAmm_match_enforces_paused_allowed_and_caps`)](Percolator/Verify/TypedCompanionStrengthened.lean#L714),
-  [EWMA crank horizon and CPI price (`ewmaOracle_crank_binds_horizon_and_cpi_price`)](Percolator/Verify/TypedCompanionStrengthened.lean#L438),
+  [matcher spread (`matcher_match_binds_allowed_and_notional_spread`)](Percolator/Verify/TypedCompanionStrengthened.lean#L1023),
+  [AMM quote checks (`oracleAmm_match_enforces_paused_allowed_and_caps`)](Percolator/Verify/TypedCompanionStrengthened.lean#L1078),
+  [EWMA crank horizon and CPI price (`ewmaOracle_crank_binds_horizon_and_cpi_price`)](Percolator/Verify/TypedCompanionStrengthened.lean#L442),
   [OCO sibling sync (`limitMatcher_oco_sync_reduces_sibling`)](Percolator/Verify/TypedCompanionStrengthened.lean#L174)
 
 ### 5.5 Tier E — pure models

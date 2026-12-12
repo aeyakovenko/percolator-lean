@@ -7494,7 +7494,7 @@ pub fn test_40_issue13_and_full_audit_regressions(
 //        convergence & permissionless wind-down proving feed-agnosticism!
 // =========================================================================
 pub fn test_41_ewma_oracle_after_hours_and_terminal_resolution(elf: &[u8], ewma_oracle_elf: &[u8]) {
-    const EWO_SIZE: usize = 368;
+    const EWO_SIZE: usize = 376;
     const MODE_AFTER_HOURS: u8 = 0;
     const MODE_TERMINAL: u8 = 1;
     const STATE_LIVE: u8 = 0;
@@ -11722,7 +11722,7 @@ pub fn test_64_companion_pdd_regressions(
         let mut clk: Clock = e.svm.get_sysvar();
         clk.unix_timestamp = 1_750_000_000;
         e.svm.set_sysvar(&clk);
-        let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, 368);
+        let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, 376);
         let cfg = cfg_kp.pubkey();
         let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
         let m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
@@ -12169,7 +12169,7 @@ pub fn test_70_reward_excess_rollover_and_ewma_age_cap(elf: &[u8], reward_elf: &
         let mut e = BoringEnv::new(elf);
         let ewo_prog = Address::new_unique();
         e.svm.add_program(ewo_prog, ewma_elf).unwrap();
-        const EWO_SIZE: usize = 368;
+        const EWO_SIZE: usize = 376;
         let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
         let cfg = cfg_kp.pubkey();
         let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
@@ -12893,7 +12893,7 @@ pub fn test_67_grok_round6_ewma_token2022_regressions(
 
     // ---------- F1 + F2: TriggerSettle ----------
     {
-        const EWO_SIZE: usize = 368;
+        const EWO_SIZE: usize = 376;
         let mut e = BoringEnv::new(elf);
         let ewo_prog = Address::new_unique();
         e.svm.add_program(ewo_prog, ewma_oracle_elf).unwrap();
@@ -13177,7 +13177,7 @@ pub fn test_73_matcher_limit_56_fixes(elf: &[u8], matcher_elf: &[u8], limit_matc
 }
 
 fn after_hours_market(elf: &[u8], ewma_elf: &[u8]) -> (BoringEnv, Address, Address, Instruction) {
-    const EWO_SIZE: usize = 368;
+    const EWO_SIZE: usize = 376;
     let mut e = BoringEnv::new(elf);
     let ewo_prog = Address::new_unique();
     e.svm.add_program(ewo_prog, ewma_elf).unwrap();
@@ -13489,7 +13489,7 @@ pub fn test_71_lane_b_pdd_53_56(
     }
     // ---------- #50 #1: Pyth V2 TriggerSettle must not accept a pre-expiry publishTime ----------
     {
-        const EWO_SIZE: usize = 368;
+        const EWO_SIZE: usize = 376;
         let mut e = BoringEnv::new(elf);
         let ewo_prog = Address::new_unique();
         e.svm.add_program(ewo_prog, ewma_elf).unwrap();
@@ -17481,6 +17481,211 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
     println!("  [t90] Issue #98 Items 3/4/5/6 Vault & Insurance regressions PASSED!");
 }
 
+/// Optional birth-only after-hours band (`ahBandBps`) around `lastLivePrice` in `EwmaOracle`:
+/// 1. Rejects `ahBandBps > 10_000` at birth (`PErr.invalidParams = 103`).
+/// 2. With `ahBandBps = 20` (±0.20% around `$100.00` -> `[$99.80, $100.20]`):
+///    - Upward after-hours `premiumEwma` drift clamps at `$100.20`, and further upward cranks fail
+///      `OErr.feedStale (300)` without refreshing `lastOracleSlot` (preserving `StartWindDown`).
+///    - Downward after-hours `premiumEwma` drift clamps at `$99.80`, and further downward cranks fail
+///      `OErr.feedStale (300)` without refreshing `lastOracleSlot`.
+///    - When live Pyth resumes at `$101.00`, `lastLivePrice` re-anchors to `$101.00` and mark steps cleanly.
+pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) {
+    const EWO_SIZE: usize = 376;
+    const MODE_AFTER_HOURS: u8 = 0;
+
+    let mut e = BoringEnv::new(elf);
+    let perc_prog = e.prog_id;
+    let ewo_prog = Address::new_unique();
+    e.svm.add_program(ewo_prog, ewma_oracle_elf).unwrap();
+
+    let pyth_prog_id = Address::from_str_const("rec5EKMGg6MxZYaMdyBfgwp4d5rB9T1VQH5pJv5LtFJ");
+    let make_pyth = |fid: [u8; 32], price_e6: u64, conf_e6: u64, ts: i64, slot: u64| -> Vec<u8> {
+        let mut d = vec![0u8; 133];
+        d[0..8].copy_from_slice(&[34, 241, 35, 99, 157, 126, 244, 205]);
+        d[40] = 1;
+        d[41..73].copy_from_slice(&fid);
+        d[73..81].copy_from_slice(&(price_e6 as i64).to_le_bytes());
+        d[81..89].copy_from_slice(&conf_e6.to_le_bytes());
+        d[89..93].copy_from_slice(&(-6i32).to_le_bytes());
+        d[93..101].copy_from_slice(&ts.to_le_bytes());
+        d[125..133].copy_from_slice(&slot.to_le_bytes());
+        d
+    };
+    let build_init = |cfg: Address, pda: Address, mkt: Address, live: Address, bump: u8,
+                      ah_band_bps: u16, horizon: u64, fid: [u8; 32]| -> Instruction {
+        let mut d = Vec::with_capacity(104);
+        d.push(0u8);
+        d.push(bump);
+        d.push(MODE_AFTER_HOURS);
+        d.push(1u8); // FEED_PYTH_V2
+        d.push(1u8);
+        d.extend_from_slice(&ah_band_bps.to_le_bytes()); // bytes 5..7
+        d.push(0u8);
+        d.extend_from_slice(&60u64.to_le_bytes()); // maxFeedAge
+        d.extend_from_slice(&500u64.to_le_bytes()); // maxConfBps
+        d.extend_from_slice(&horizon.to_le_bytes()); // markHorizonSlots
+        d.extend_from_slice(&0u64.to_le_bytes()); // expirySlot
+        d.extend_from_slice(&0u64.to_le_bytes()); // minSettlePrice
+        d.extend_from_slice(&0u64.to_le_bytes()); // maxSettlePrice
+        d.extend_from_slice(&0u64.to_le_bytes()); // settleMaxAge
+        d.extend_from_slice(&0u64.to_le_bytes()); // settleMaxConfBps
+        d.extend_from_slice(&fid);
+        Instruction {
+            program_id: ewo_prog,
+            accounts: vec![
+                AccountMeta::new(cfg, true),
+                AccountMeta::new_readonly(pda, false),
+                AccountMeta::new_readonly(perc_prog, false),
+                AccountMeta::new_readonly(mkt, false),
+                AccountMeta::new_readonly(live, false),
+            ],
+            data: d,
+        }
+    };
+    let build_crank = |cfg: Address, mkt: Address, live: Address, pda: Address| -> Instruction {
+        Instruction {
+            program_id: ewo_prog,
+            accounts: vec![
+                AccountMeta::new(cfg, false),
+                AccountMeta::new(mkt, false),
+                AccountMeta::new_readonly(live, false),
+                AccountMeta::new_readonly(pda, false),
+                AccountMeta::new_readonly(perc_prog, false),
+            ],
+            data: vec![1u8],
+        }
+    };
+
+    let cfg_kp = create_prog_acc_kp(&mut e.svm, &ewo_prog, EWO_SIZE);
+    let cfg = cfg_kp.pubkey();
+    let (pda, bump) = Address::find_program_address(&[b"ewo", cfg.as_ref()], &ewo_prog);
+    let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    let fund_cfg = pack_funding_cfg(0, 80, 50, 50);
+    // EV<=0 check with rawMaxMove=80, maxFundBps=50, decay=50, tradeFee=15, horizon=600:
+    // 2 * 80 * 50 * (600 + 72000) = 580_800_000 <= 15 * 72000 * 600 = 648_000_000.
+    send_ok(
+        &mut e.svm,
+        ix_create_market_with_reward(
+            e.prog_id, e.dex, mkt, e.mint, pda, e.payer.pubkey(),
+            100 * POS_SCALE, 10, 500, fund_cfg, 1000, 500, 50, 15, 80, 10_000 * POS_SCALE,
+            1, e.admin.pubkey(),
+        ),
+        &e.payer, &[&e.payer],
+    );
+    e.markets.push(mkt);
+
+    let fid = [0x89u8; 32];
+    let pyth = create_prog_acc(&mut e.svm, &pyth_prog_id, 133);
+    let mut clk: solana_clock::Clock = e.svm.get_sysvar();
+    clk.unix_timestamp = 1_750_000_000;
+    e.svm.set_sysvar(&clk);
+    e.svm.set_account(pyth, Account {
+        lamports: 10_000_000,
+        data: make_pyth(fid, 100 * POS_SCALE, 50_000, clk.unix_timestamp, clk.slot),
+        owner: pyth_prog_id, executable: false, rent_epoch: 0,
+    }).unwrap();
+
+    // (1) ahBandBps > 10_000 rejected at birth (PErr.invalidParams = 103).
+    send_err_custom(
+        &mut e.svm,
+        build_init(cfg, pda, mkt, pyth, bump, 10_001, 600, fid),
+        &e.payer, &[&e.payer, &cfg_kp], 103,
+        "InitEwmaOracle must reject ahBandBps > 10_000 (103)",
+    );
+
+    // (2) Valid init with ahBandBps = 20 (±0.20% around $100.00 => [$99.80, $100.20]).
+    send_ok(
+        &mut e.svm,
+        build_init(cfg, pda, mkt, pyth, bump, 20, 600, fid),
+        &e.payer, &[&e.payer, &cfg_kp],
+    );
+    assert_eq!(read_u16(&e.svm, &cfg, 10), 20, "ahBandBps persisted at offset 10");
+    assert_eq!(read_u64(&e.svm, &cfg, 368), 100 * POS_SCALE, "lastLivePrice initialized to $100.00");
+
+    // Open live OI so after-hours takeover runs, and push premiumEwma upward (+0.8%).
+    let long_t = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+    let short_t = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+    let wash_t = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+    e.trade_ext(mkt, &long_t, &short_t, 0, 100 * POS_SCALE, 100 * POS_SCALE);
+    for _ in 0..8 {
+        e.trade_ext(mkt, &long_t, &wash_t, 2, 25 * POS_SCALE, 100_800_000);
+        e.trade_ext(mkt, &wash_t, &long_t, 2, 25 * POS_SCALE, 100_800_000);
+    }
+
+    // (3) Pyth goes stale: after-hours cranks walk mark up and clamp cleanly at $100.20.
+    let band_hi = 100_200_000u64;
+    let band_lo = 99_800_000u64;
+    for _ in 0..16 {
+        if read_u64(&e.svm, &mkt, MKT_MARK_PRICE) == band_hi { break; }
+        let cur_m = read_u64(&e.svm, &mkt, MKT_MARK_PRICE);
+        e.trade_ext(mkt, &long_t, &wash_t, 2, 25 * POS_SCALE, cur_m + 700_000);
+        e.trade_ext(mkt, &wash_t, &long_t, 2, 25 * POS_SCALE, cur_m + 700_000);
+        e.advance_slot(25);
+        clk = e.svm.get_sysvar();
+        clk.unix_timestamp += 120;
+        e.svm.set_sysvar(&clk);
+        send_ok(&mut e.svm, build_crank(cfg, mkt, pyth, pda), &e.payer, &[&e.payer]);
+        let m = read_u64(&e.svm, &mkt, MKT_MARK_PRICE);
+        assert!(m <= band_hi && m >= band_lo, "after-hours mark {} must stay inside [{}, {}]", m, band_lo, band_hi);
+        assert_eq!(read_u64(&e.svm, &cfg, 368), 100 * POS_SCALE, "after-hours crank must not alter lastLivePrice");
+    }
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_MARK_PRICE), band_hi, "mark must reach upper band edge $100.20");
+    let slot_at_hi = read_u64(&e.svm, &mkt, MKT_LAST_ORACLE_SLOT);
+    // At upper cage edge, even with fresh upward pressure, another crank MUST fail OErr.feedStale (300)
+    // without refreshing lastOracleSlot!
+    e.trade_ext(mkt, &long_t, &wash_t, 2, 25 * POS_SCALE, band_hi + 700_000);
+    e.trade_ext(mkt, &wash_t, &long_t, 2, 25 * POS_SCALE, band_hi + 700_000);
+    e.advance_slot(25);
+    clk = e.svm.get_sysvar(); clk.unix_timestamp += 120; e.svm.set_sysvar(&clk);
+    send_err_custom(
+        &mut e.svm, build_crank(cfg, mkt, pyth, pda), &e.payer, &[&e.payer], 300,
+        "Crank at upper ahBandBps cage edge must stall with OErr.feedStale (300)",
+    );
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_LAST_ORACLE_SLOT), slot_at_hi, "Stalled crank must not refresh lastOracleSlot");
+
+    // (4) Push premiumEwma downward (-0.7%) -> cranks walk down and clamp cleanly at $99.80.
+    for _ in 0..10 {
+        e.trade_ext(mkt, &long_t, &wash_t, 2, 25 * POS_SCALE, 99_500_000);
+        e.trade_ext(mkt, &wash_t, &long_t, 2, 25 * POS_SCALE, 99_500_000);
+    }
+    for _ in 0..24 {
+        if read_u64(&e.svm, &mkt, MKT_MARK_PRICE) == band_lo { break; }
+        let cur_m = read_u64(&e.svm, &mkt, MKT_MARK_PRICE);
+        e.trade_ext(mkt, &long_t, &wash_t, 2, 25 * POS_SCALE, cur_m - 700_000);
+        e.trade_ext(mkt, &wash_t, &long_t, 2, 25 * POS_SCALE, cur_m - 700_000);
+        e.advance_slot(25);
+        clk = e.svm.get_sysvar(); clk.unix_timestamp += 120; e.svm.set_sysvar(&clk);
+        send_ok(&mut e.svm, build_crank(cfg, mkt, pyth, pda), &e.payer, &[&e.payer]);
+        let m = read_u64(&e.svm, &mkt, MKT_MARK_PRICE);
+        assert!(m <= band_hi && m >= band_lo, "after-hours mark {} must stay inside [{}, {}]", m, band_lo, band_hi);
+    }
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_MARK_PRICE), band_lo, "mark must reach lower band edge $99.80");
+    let slot_at_lo = read_u64(&e.svm, &mkt, MKT_LAST_ORACLE_SLOT);
+    e.trade_ext(mkt, &long_t, &wash_t, 2, 25 * POS_SCALE, band_lo - 700_000);
+    e.trade_ext(mkt, &wash_t, &long_t, 2, 25 * POS_SCALE, band_lo - 700_000);
+    e.advance_slot(25);
+    clk = e.svm.get_sysvar(); clk.unix_timestamp += 120; e.svm.set_sysvar(&clk);
+    send_err_custom(
+        &mut e.svm, build_crank(cfg, mkt, pyth, pda), &e.payer, &[&e.payer], 300,
+        "Crank at lower ahBandBps cage edge must stall with OErr.feedStale (300)",
+    );
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_LAST_ORACLE_SLOT), slot_at_lo, "Stalled crank must not refresh lastOracleSlot");
+
+    // (5) Live Pyth resumes fresh at $101.00 -> lastLivePrice re-anchors to $101.00 and mark steps past $100.20!
+    e.advance_slot(2);
+    clk = e.svm.get_sysvar(); clk.unix_timestamp += 1; e.svm.set_sysvar(&clk);
+    e.svm.set_account(pyth, Account {
+        lamports: 10_000_000,
+        data: make_pyth(fid, 101 * POS_SCALE, 50_000, clk.unix_timestamp, clk.slot),
+        owner: pyth_prog_id, executable: false, rent_epoch: 0,
+    }).unwrap();
+    send_ok(&mut e.svm, build_crank(cfg, mkt, pyth, pda), &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &cfg, 368), 101 * POS_SCALE, "Live Pyth crank must re-anchor lastLivePrice to $101.00");
+    assert!(read_u64(&e.svm, &mkt, MKT_MARK_PRICE) > band_hi, "Live Pyth crank steps freely past prior after-hours band");
+    e.check("t89-after-ewma-ah-band");
+    println!("  [t89] EwmaOracle optional after-hours last-close band PASSED!");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -17821,5 +18026,12 @@ mod tests {
         let ins = load_elf("insurance_module.so");
         let amm = load_elf("oracle_amm_matcher.so");
         test_90_vault_ins_issue98_regressions(&e, &pv, &ins, &amm);
+    }
+
+    #[test]
+    fn boring_89_ewma_oracle_after_hours_band() {
+        let e = load_elf("percolator.so");
+        let ewo = load_elf("ewma_oracle.so");
+        test_89_ewma_oracle_after_hours_band(&e, &ewo);
     }
 }

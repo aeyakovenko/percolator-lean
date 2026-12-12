@@ -1,6 +1,7 @@
 import Percolator.Verify.TypedOracleAmmSpecs
 import Percolator.Verify.TypedMatcherSpecs
 import Percolator.Verify.TypedCompanionFixes
+import Percolator.Verify.TypedReduceOnlyAdmission
 import LeanSVM.Verify.PeelFrameAuto
 namespace Percolator.Verify.TypedCompanionStrengthened
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.SymExec
@@ -412,18 +413,21 @@ theorem ewmaOracle_updateOracle_cpi_builder
   have call := CpiInvokeAuto.signedCall_of_checked h
   exact ⟨buf, allocated, afterOpcode, afterPrice, _, afterInstruction, signers, ready,
     hAlloc, hOp, hPrice, hIx, hSeeds, call.run, call.trace⟩
-def CrankReturn (cfg mkt pda prog : AccountView) (next curSlot : UInt64) (bump : UInt8) (t : SvmState) : Prop :=
-  ∃ beforeCpi afterCpi afterPrice afterSlot, cpiUpdateOracle cfg mkt pda prog next bump beforeCpi = .ok () afterCpi ∧
+def CrankReturn (cfg mkt pda prog : AccountView) (next curSlot : UInt64) (bump : UInt8)
+    (liveAnchor : Option UInt64) (beforeCpi t : SvmState) : Prop :=
+  ∃ afterCpi afterPrice afterSlot, cpiUpdateOracle cfg mkt pda prog next bump beforeCpi = .ok () afterCpi ∧
     storeU64 cfg.dataPtr ewmaPrice next afterCpi = .ok () afterPrice ∧
     storeU64 cfg.dataPtr lastCrankSlot curSlot afterPrice = .ok () afterSlot ∧
-    (t = afterSlot ∨ storeU8 cfg.dataPtr state STATE_TERMINATED afterSlot = .ok () t)
+    match liveAnchor with
+    | some liveP => storeU64 cfg.dataPtr lastLivePrice liveP afterSlot = .ok () t
+    | none => t = afterSlot ∨ storeU8 cfg.dataPtr state STATE_TERMINATED afterSlot = .ok () t
 def LiveCrankPrice (d m mark last now move maxStep rawP : UInt64)
     (empty confOk : Bool) (ready : SvmState) (next : UInt64) : Prop := let prem := ready.readU64 (m + premiumEwma)
   if rawP > 0 && confOk then
     next = computeSettleStepU64 mark (if rawP < BPS_DEN then BPS_DEN else rawP) maxStep empty
   else if empty then next = mark
   else if prem == 0 || prem == PREM_ZERO then next = mark
-  else ∃ after, ewmaAfterHoursPrice mark last now move maxStep prem
+  else ∃ after, ewmaAfterHoursBanded d mark last now move maxStep prem
     (ready.readU64 (d + decaySlots)) (ready.readU64 (d + markHorizonSlots))
     ready = .ok next after
 private theorem emptyQuote {d m mark last move now step raw next : UInt64} {empty conf : Bool}
@@ -451,16 +455,19 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     clockState.readU64 (m + rawBasisLong) == 0 && clockState.readU64 (m + rawBasisShort) == 0
     mulDiv64 mark (if now == last + 1 && move > 1 then move >>> 1 else move)
     BPS_DEN clockState = .ok maxStep boundState ∧
-    CrankReturn cfg mkt pda prog next now (boundState.readU8 (d + pdaBump)) t ∧
     (if s.readU8 (d + state) == STATE_SETTLING then
+    CrankReturn cfg mkt pda prog next now (boundState.readU8 (d + pdaBump)) none boundState t ∧
     next = computeSettleStepU64 mark (boundState.readU64 (d + settledPrice)) maxStep empty else
-    ∃ rawP rawC feedState ready confOk, parseOracleFeed live (d + liveFeed) (d + liveFeedOwner) (d + liveFeedId)
+    ∃ rawP rawC feedState ready after confOk, parseOracleFeed live (d + liveFeed) (d + liveFeedOwner) (d + liveFeedId)
     (boundState.readU8 (d + feedKind)) ((boundState.readU8 (d + flags) &&& FLAG_PIN_LIVE_FID) != 0)
     true (boundState.readU64 (d + maxFeedAge)) now ts boundState = .ok (rawP, rawC) feedState ∧
     (rawP > 0 || !empty) = true ∧ (if rawP > 0 then do
     let maxC ← mulDiv64 rawP (boundState.readU64 (d + maxConfBps)) BPS_DEN
     return decide (rawC ≤ maxC) else pure false : SolanaM Bool) feedState = .ok confOk ready ∧
     (empty = true → 0 < rawP ∧ confOk = true) ∧
+    crankCandidate d m mark last move now maxStep rawP empty confOk ready = .ok next after ∧
+    CrankReturn cfg mkt pda prog next now (boundState.readU8 (d + pdaBump))
+      (if rawP > 0 && confOk then some (if rawP < BPS_DEN then BPS_DEN else rawP) else none) after t ∧
     LiveCrankPrice d m mark last now move maxStep rawP empty confOk ready next) := by
   obtain ⟨⟨n, cfg, ix, progId⟩, hparse, h⟩ := step_parseIxOnly h
   svm_symexec h
@@ -475,11 +482,17 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
     obtain ⟨_, s1, h1, h⟩ := step_bind h
     obtain ⟨_, s2, h2, h⟩ := step_bind h
     obtain ⟨_, s3, h3, h⟩ := step_bind h
-    refine ⟨_, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hc, hb, ⟨_, s1, s2, s3, h1, h2, h3, ?_⟩, ?_⟩
-    · rcases (do_ite_ok_iff ..).mp h with ⟨_, h⟩ | ⟨_, h⟩
-      · exact Or.inr h
-      · exact Or.inl ((pure_ok_iff ..).mp h).2
-    · simp only [hs, ↓reduceIte]
+    refine ⟨computeSettleStepU64 (clockState.readU64 (dataPtr mkt + markPrice))
+        (boundState.readU64 (cfg.dataPtr + settledPrice)) maxStep
+        (clockState.readU64 (dataPtr mkt + oiLong) == 0 && clockState.readU64 (dataPtr mkt + oiShort) == 0 &&
+          clockState.readU64 (dataPtr mkt + rawBasisLong) == 0 &&
+          clockState.readU64 (dataPtr mkt + rawBasisShort) == 0),
+      hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hc, hb, ?_⟩
+    rw [ite_eq_left hs]
+    refine ⟨⟨s1, s2, s3, h1, h2, h3, ?_⟩, rfl⟩
+    rcases (do_ite_ok_iff ..).mp h with ⟨_, h⟩ | ⟨_, h⟩
+    · exact Or.inr h
+    · exact Or.inl ((pure_ok_iff ..).mp h).2
   · rw [ite_eq_right hs] at h
     svm_symexec h
     obtain ⟨⟨rawP, rawC⟩, feedState, hf, h⟩ := step_bind h
@@ -491,17 +504,26 @@ theorem ewmaOracle_crank_binds_horizon_and_cpi_price
         if !(rawP > 0 && confOk) && !_ then SolanaM.require (next != _) OErr.feedStale
         cpiUpdateOracle cfg mkt ewoPda percProg next _
         storeU64 cfg.dataPtr ewmaPrice next
-        storeU64 cfg.dataPtr lastCrankSlot now) (by
-          simpa only [crankCandidate, ewmaAfterHoursPrice, bind_assoc, ite_bind_solana, pure_bind] using h)
-    refine ⟨next, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hc, hb, ?_, ?_⟩
+        storeU64 cfg.dataPtr lastCrankSlot now
+        if rawP > 0 && confOk then
+          storeU64 cfg.dataPtr lastLivePrice (if rawP < BPS_DEN then BPS_DEN else rawP)) (by
+          simpa only [crankCandidate, ewmaAfterHoursBanded, TypedEwmaAndOcoSpecs.md, bind_assoc,
+            ite_bind_solana, pure_bind] using h)
+    refine ⟨next, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hc, hb, ?_⟩
+    rw [ite_eq_right hs]
+    have guard := emptyQuote candidate
+    refine ⟨rawP, rawC, feedState, ready, after, confOk, hf, by grind, hConf, guard, candidate, ?_, ?_⟩
     · have run := (SvmPeel.ite_jp_require_ok tail).2
-      simp only [bind_ok_iff] at run
-      obtain ⟨_, firstStore, invoke, _, lastStore, price, slot⟩ := run
-      exact ⟨_, firstStore, lastStore, t, invoke, price, slot, Or.inl rfl⟩
-    · rw [ite_eq_right hs]
-      have guard := emptyQuote candidate
-      refine ⟨rawP, rawC, feedState, ready, confOk, hf, by grind, hConf, guard, ?_⟩
-      unfold crankCandidate at candidate
+      obtain ⟨_, firstStore, invoke, run⟩ := step_bind run
+      obtain ⟨_, priceStore, price, run⟩ := step_bind run
+      obtain ⟨_, slotStore, slot, run⟩ := step_bind run
+      refine ⟨firstStore, priceStore, slotStore, invoke, price, slot, ?_⟩
+      by_cases hLive : (decide (rawP > 0) && confOk) = true
+      · simp only [hLive, ↓reduceIte] at run ⊢
+        exact run
+      · simp only [hLive] at run ⊢
+        exact Or.inl ((pure_ok_iff ..).mp run).2
+    · unfold crankCandidate at candidate
       unfold LiveCrankPrice
       svm_peel_branches candidate
       all_goals simp only [*, ↓reduceIte]
@@ -513,43 +535,345 @@ def keySources (perc mkt live settle : AccountView) : List (UInt64 × Ptr) :=
   [(percProg, perc.keyPtr), (market, mkt.keyPtr), (liveFeed, live.keyPtr),
     (liveFeedOwner, live.ownerPtr), (settleFeed, settle.keyPtr), (settleFeedOwner, settle.ownerPtr)]
 def SafeKeys (d : Ptr) (keys : List (UInt64 × Ptr)) : Prop := ∀ off src, (off, src) ∈ keys → src.toNat + 32 ≤ 2 ^ 64 ∧
-    (src.toNat + 32 ≤ d.toNat ∨ d.toNat + 368 ≤ src.toNat)
+    (src.toNat + 32 ≤ d.toNat ∨ d.toNat + 376 ≤ src.toNat)
 def initWords (d age conf horizon expiry lo hi settleAge settleConf mark now decay : UInt64) : SolanaM Unit :=
   storeU64 d maxFeedAge age >>= fun _ => storeU64 d maxConfBps conf >>= fun _ =>
     storeU64 d markHorizonSlots horizon >>= fun _ => storeU64 d expirySlot expiry >>= fun _ =>
       storeU64 d minSettlePrice lo >>= fun _ => storeU64 d maxSettlePrice hi >>= fun _ =>
         storeU64 d settleMaxAge settleAge >>= fun _ => storeU64 d settleMaxConfBps settleConf >>= fun _ =>
           storeU64 d ewmaPrice mark >>= fun _ => storeU64 d settledPrice 0 >>= fun _ =>
-            storeU64 d lastCrankSlot now >>= fun _ => storeU64 d decaySlots decay
-/-- The recorded CPI argument is also the final EWMA price field on both crank paths. -/
+            storeU64 d lastCrankSlot now >>= fun _ => storeU64 d decaySlots decay >>= fun _ =>
+              storeU64 d lastLivePrice mark
+/-- The recorded CPI argument is the final EWMA price; `ahBandBps` is immutable across cranks;
+    and `lastLivePrice` updates to `liveP` iff `liveAnchor = some liveP` (fresh tight-conf live tick),
+    staying untouched on after-hours fallback and `STATE_SETTLING` cranks (tied directly to the
+    actual `cpiUpdateOracle` post-state `afterCpi`). -/
 theorem ewmaOracle_crank_readback {cfg mkt pda prog : AccountView}
-    {next curSlot : UInt64} {bump : UInt8} {t : SvmState} (hd : cfg.dataPtr.toNat + 368 ≤ 2 ^ 64)
-    (h : CrankReturn cfg mkt pda prog next curSlot bump t) : t.readU64 (cfg.dataPtr + ewmaPrice) = next ∧
-    t.readU64 (cfg.dataPtr + lastCrankSlot) = curSlot := by
-  obtain ⟨_, _, _, _, _, hw, hc, he⟩ := h
-  svm_symexec hw
-  svm_symexec hc
-  rcases he with rfl | he
-  all_goals exact ⟨by svm_frame_close, by svm_frame_close⟩
-private theorem copyInitWords_eq (d : Ptr) (perc mkt live settle : AccountView) (words : SolanaM Unit) :
-    (copyKeys d (keySources perc mkt live settle) >>= fun _ => words) =
+    {next curSlot : UInt64} {bump : UInt8} {liveAnchor : Option UInt64} {beforeCpi t : SvmState}
+    (hd : cfg.dataPtr.toNat + 376 ≤ 2 ^ 64)
+    (h : CrankReturn cfg mkt pda prog next curSlot bump liveAnchor beforeCpi t) :
+    ∃ afterCpi : SvmState, cpiUpdateOracle cfg mkt pda prog next bump beforeCpi = .ok () afterCpi ∧
+    t.readU64 (cfg.dataPtr + ewmaPrice) = next ∧
+    t.readU64 (cfg.dataPtr + lastCrankSlot) = curSlot ∧
+    t.readU16 (cfg.dataPtr + ahBandBps) = afterCpi.readU16 (cfg.dataPtr + ahBandBps) ∧
+    t.readU64 (cfg.dataPtr + lastLivePrice) =
+      match liveAnchor with | some p => p | none => afterCpi.readU64 (cfg.dataPtr + lastLivePrice) := by
+  obtain ⟨afterCpi, afterPrice, afterSlot, hCpi, hw, hc, he⟩ := h
+  have h1 : afterPrice = afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next := by
+    simpa [storeU64] using hw
+  have h2 : afterSlot = afterPrice.writeU64 (cfg.dataPtr + lastCrankSlot) curSlot := by
+    simpa [storeU64] using hc
+  subst h1
+  subst h2
+  have hB0 : ahBandBps.toNat = 10 := rfl
+  have hE0 : ewmaPrice.toNat = 336 := rfl
+  have hS0 : lastCrankSlot.toNat = 352 := rfl
+  have hL0 : lastLivePrice.toNat = 368 := rfl
+  have hSt0 : state.toNat = 4 := rfl
+  have hB : (cfg.dataPtr + ahBandBps).toNat = cfg.dataPtr.toNat + 10 := u64_add_toNat_noWrap (by omega)
+  have hE : (cfg.dataPtr + ewmaPrice).toNat = cfg.dataPtr.toNat + 336 := u64_add_toNat_noWrap (by omega)
+  have hS : (cfg.dataPtr + lastCrankSlot).toNat = cfg.dataPtr.toNat + 352 := u64_add_toNat_noWrap (by omega)
+  have hL : (cfg.dataPtr + lastLivePrice).toNat = cfg.dataPtr.toNat + 368 := u64_add_toNat_noWrap (by omega)
+  have hSt : (cfg.dataPtr + state).toNat = cfg.dataPtr.toNat + 4 := u64_add_toNat_noWrap (by omega)
+  have hU1 : (1 : UInt64).toNat = 1 := rfl
+  have hU2 : (2 : UInt64).toNat = 2 := rfl
+  have hU8 : (8 : UInt64).toNat = 8 := rfl
+  have hBandAfterSlot :
+      ((afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next).writeU64
+        (cfg.dataPtr + lastCrankSlot) curSlot).readU16 (cfg.dataPtr + ahBandBps) =
+      afterCpi.readU16 (cfg.dataPtr + ahBandBps) := by
+    apply readU16_eq_of_memEqRange (by omega)
+    intro x hx
+    simp only [inSpan] at hx
+    rw [mem_writeU64_outside_span _ _ _ _ (by omega) (by
+        simp only [inSpan]
+        omega),
+      mem_writeU64_outside_span _ _ _ _ (by omega) (by
+        simp only [inSpan]
+        omega)]
+  have hLiveAfterSlot :
+      ((afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next).writeU64
+        (cfg.dataPtr + lastCrankSlot) curSlot).readU64 (cfg.dataPtr + lastLivePrice) =
+      afterCpi.readU64 (cfg.dataPtr + lastLivePrice) := by
+    rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (Or.inl (by omega)),
+      readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (Or.inl (by omega))]
+  have hEwmaAfterSlot :
+      ((afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next).writeU64
+        (cfg.dataPtr + lastCrankSlot) curSlot).readU64 (cfg.dataPtr + ewmaPrice) = next := by
+    rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (Or.inr (by omega)),
+      SvmState.readU64_writeU64_same]
+  have hSlotAfterSlot :
+      ((afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next).writeU64
+        (cfg.dataPtr + lastCrankSlot) curSlot).readU64 (cfg.dataPtr + lastCrankSlot) = curSlot :=
+    SvmState.readU64_writeU64_same ..
+  cases liveAnchor with
+  | some p =>
+    dsimp only at he ⊢
+    have h3 : t = ((afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next).writeU64
+        (cfg.dataPtr + lastCrankSlot) curSlot).writeU64 (cfg.dataPtr + lastLivePrice) p := by
+      simpa [storeU64] using he
+    subst h3
+    refine ⟨afterCpi, hCpi, ?_, ?_, ?_, SvmState.readU64_writeU64_same ..⟩
+    · rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (Or.inr (by omega)), hEwmaAfterSlot]
+    · rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (Or.inr (by omega)), hSlotAfterSlot]
+    · rw [← hBandAfterSlot]
+      apply readU16_eq_of_memEqRange (by omega)
+      intro x hx
+      simp only [inSpan] at hx
+      exact mem_writeU64_outside_span _ _ _ _ (by omega) (by
+        simp only [inSpan]
+        omega)
+  | none =>
+    dsimp only at he ⊢
+    rcases he with rfl | he
+    · exact ⟨afterCpi, hCpi, hEwmaAfterSlot, hSlotAfterSlot, hBandAfterSlot, hLiveAfterSlot⟩
+    · have h3 : t = ((afterCpi.writeU64 (cfg.dataPtr + ewmaPrice) next).writeU64
+          (cfg.dataPtr + lastCrankSlot) curSlot).writeU8 (cfg.dataPtr + state) STATE_TERMINATED := by
+        simpa [storeU8] using he
+      subst h3
+      refine ⟨afterCpi, hCpi, ?_, ?_, ?_, ?_⟩
+      · rw [readU64_writeU8_field_disj _ cfg.dataPtr ewmaPrice state _ (by decide) (by omega) (by omega),
+          hEwmaAfterSlot]
+      · rw [readU64_writeU8_field_disj _ cfg.dataPtr lastCrankSlot state _ (by decide) (by omega) (by omega),
+          hSlotAfterSlot]
+      · rw [← hBandAfterSlot]
+        apply readU16_eq_of_memEqRange (by omega)
+        intro x hx
+        simp only [inSpan] at hx
+        exact mem_writeU8_outside _ _ _ _ (by
+          simp only [inSpan]
+          omega)
+      · rw [readU64_writeU8_field_disj _ cfg.dataPtr lastLivePrice state _ (by decide) (by omega) (by omega),
+          hLiveAfterSlot]
+private theorem mulDiv64_above_stack {a b denom q : UInt64} {s s' : SvmState}
+    (hsp : 8 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : mulDiv64 a b denom s = .ok q s') :
+    s.stackSp.toNat - 8 ≤ s'.stackSp.toNat ∧ s'.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+    ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → s'.mem x = s.mem x := by
+  obtain ⟨_, _, hSp', hMem⟩ := mulDiv64_ok_spec a b denom q s s' hsp h
+  have hSub : (s.stackSp - 8).toNat = s.stackSp.toNat - 8 := by
+    rw [UInt64.toNat_sub_of_le]
+    · rfl
+    · exact UInt64.le_iff_toNat_le.mpr hsp
+  refine ⟨?_, ?_, fun x hx => hMem x (Or.inr (UInt64.le_iff_toNat_le.mpr (by omega)))⟩
+  · rcases hSp' with hEq | hEq
+    all_goals rw [hEq]
+    all_goals omega
+  · rcases hSp' with hEq | hEq
+    all_goals rw [hEq]
+    all_goals omega
+private theorem getClock_above_stack {r : UInt64 × UInt64} {s s' : SvmState}
+    (hsp : 40 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : getClockSlotAndTs s = .ok r s') :
+    s.stackSp.toNat - 40 ≤ s'.stackSp.toNat ∧ s'.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+    ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → s'.mem x = s.mem x := by
+  unfold getClockSlotAndTs at h
+  svm_symexec h
+  unfold MathSpecs.StackStep at hstack
+  refine ⟨by omega, by omega, fun x hx => hframe.mem x ?_⟩
+  simp only [SymExec.WSpan, not_or]
+  have := x.toNat_lt
+  have := buf.toNat_lt
+  omega
+private theorem ewmaAfterHoursBanded_above_stack {d mark last now move maxStep prem decay horizon next : UInt64}
+    {s s' : SvmState} (hsp : 24 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : ewmaAfterHoursBanded d mark last now move maxStep prem decay horizon s = .ok next s') :
+    ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → s'.mem x = s.mem x := by
+  unfold ewmaAfterHoursBanded TypedEwmaAndOcoSpecs.md at h
+  obtain ⟨_, s1, h1, h⟩ := step_bind h
+  obtain ⟨_, s2, h2, h⟩ := step_bind h
+  obtain ⟨_, s3, h3, h⟩ := step_bind h
+  obtain ⟨hsp1, hhi1, hm1⟩ := mulDiv64_above_stack (by omega) hHi h1
+  obtain ⟨hsp2, hhi2, hm2⟩ := mulDiv64_above_stack (by omega) hhi1 h2
+  simp only [loadU16, rawLoadU16] at h3
+  cases h3
+  split at h
+  · cases h
+    exact fun x hx => (hm2 x hx).trans (hm1 x hx)
+  · obtain ⟨_, s4, h4, h⟩ := step_bind h
+    simp only [loadU64, rawLoadU64] at h4
+    cases h4
+    obtain ⟨_, s5, h5, h⟩ := step_bind h
+    cases h
+    obtain ⟨_, _, hm5⟩ := mulDiv64_above_stack (by omega) hhi2 h5
+    exact fun x hx => (hm5 x hx).trans ((hm2 x hx).trans (hm1 x hx))
+private theorem crankCandidate_above_stack {d m mark last move now step raw next : UInt64}
+    {empty conf : Bool} {s s' : SvmState}
+    (hsp : 40 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : crankCandidate d m mark last move now step raw empty conf s = .ok next s') :
+    ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → s'.mem x = s.mem x := by
+  unfold crankCandidate at h
+  svm_peel_branches h
+  · intro _ _
+    rw [hpost]
+  · intro _ _
+    rw [hpost]
+  · exact ewmaAfterHoursBanded_above_stack (by omega) hHi h
+/-- End-to-end input-to-output frame for `handleCrank`: whenever `cfg` lies above the SVM stack
+    region (`STACK_MEM_HI ≤ cfg.dataPtr`) and `cpiUpdateOracle` leaves `cfg`'s 376-byte account data
+    untouched (`cfg` is not passed to `UpdateOracle`), `ahBandBps` equals its pre-crank input value
+    `s.readU16 (cfg.dataPtr + ahBandBps)`, and `lastLivePrice` equals `max BPS_DEN rawP` on a fresh
+    tight-conf live tick (`STATE_LIVE ∧ rawP > 0 ∧ confOk`) or its pre-crank input value
+    `s.readU64 (cfg.dataPtr + lastLivePrice)` on after-hours fallback and `STATE_SETTLING` cranks. -/
+theorem ewmaOracle_crank_preserves_band_from_input {input : Ptr} {s t : SvmState}
+    (hSp : 96 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : EwmaOracle.handleCrank input s = .ok () t) :
+    ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
+    (mkt live pda prog : AccountView) (now ts : UInt64)
+    (clockState boundState beforeCpi afterCpi : SvmState) (maxStep next : UInt64),
+    parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok mkt s ∧
+    nextCursor mkt s = .ok live s ∧ nextCursor live s = .ok pda s ∧ nextCursor pda s = .ok prog s ∧
+    getClockSlotAndTs s = .ok (now, ts) clockState ∧ let d := cfg.dataPtr
+    let m := dataPtr mkt
+    let mark := clockState.readU64 (m + markPrice)
+    let last := clockState.readU64 (m + lastOracleSlot)
+    let move := clockState.readU64 (m + maxMoveBps)
+    let empty := clockState.readU64 (m + oiLong) == 0 && clockState.readU64 (m + oiShort) == 0 &&
+      clockState.readU64 (m + rawBasisLong) == 0 && clockState.readU64 (m + rawBasisShort) == 0
+    mulDiv64 mark (if now == last + 1 && move > 1 then move >>> 1 else move)
+      BPS_DEN clockState = .ok maxStep boundState ∧
+    cpiUpdateOracle cfg mkt pda prog next (boundState.readU8 (d + pdaBump)) beforeCpi =
+      .ok () afterCpi ∧
+    (∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → beforeCpi.mem x = s.mem x) ∧
+    if s.readU8 (d + state) == STATE_SETTLING then
+      beforeCpi = boundState ∧
+      next = computeSettleStepU64 mark (boundState.readU64 (d + settledPrice)) maxStep empty ∧
+      (STACK_MEM_HI.toNat ≤ d.toNat → d.toNat + 376 ≤ 2 ^ 64 →
+      (∀ x : UInt64, inSpan d 376 x → afterCpi.mem x = beforeCpi.mem x) →
+      t.readU64 (d + ewmaPrice) = next ∧ t.readU64 (d + lastCrankSlot) = now ∧
+      t.readU16 (d + ahBandBps) = s.readU16 (d + ahBandBps) ∧
+      t.readU64 (d + lastLivePrice) = s.readU64 (d + lastLivePrice))
+    else
+      ∃ rawP rawC ready confOk,
+      parseOracleFeed live (d + liveFeed) (d + liveFeedOwner) (d + liveFeedId)
+        (boundState.readU8 (d + feedKind)) ((boundState.readU8 (d + flags) &&& FLAG_PIN_LIVE_FID) != 0)
+        true (boundState.readU64 (d + maxFeedAge)) now ts boundState = .ok (rawP, rawC) boundState ∧
+      (if rawP > 0 then do
+        let maxC ← mulDiv64 rawP (boundState.readU64 (d + maxConfBps)) BPS_DEN
+        return decide (rawC ≤ maxC) else pure false : SolanaM Bool) boundState = .ok confOk ready ∧
+      crankCandidate d m mark last move now maxStep rawP empty confOk ready = .ok next beforeCpi ∧
+      (STACK_MEM_HI.toNat ≤ d.toNat → d.toNat + 376 ≤ 2 ^ 64 →
+      (∀ x : UInt64, inSpan d 376 x → afterCpi.mem x = beforeCpi.mem x) →
+      t.readU64 (d + ewmaPrice) = next ∧ t.readU64 (d + lastCrankSlot) = now ∧
+      t.readU16 (d + ahBandBps) = s.readU16 (d + ahBandBps) ∧
+      t.readU64 (d + lastLivePrice) =
+        if rawP > 0 && confOk then (if rawP < BPS_DEN then BPS_DEN else rawP)
+        else s.readU64 (d + lastLivePrice)) := by
+  obtain ⟨n, cfg, ix, progId, mkt, live, pda, prog, now, ts, clockState, boundState, maxStep, next,
+    hparse, hc0, hc1, hc2, hc3, hc, hb, hArm⟩ := ewmaOracle_crank_binds_horizon_and_cpi_price h
+  obtain ⟨hspC, hhiC, hmC⟩ := getClock_above_stack (by omega) hHi hc
+  obtain ⟨hspB, hhiB, hmB⟩ := mulDiv64_above_stack (by omega) hhiC hb
+  have hmBound : ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → boundState.mem x = s.mem x :=
+    fun x hx => (hmB x hx).trans (hmC x hx)
+  have hCfgMem : ∀ (beforeCpi afterCpi : SvmState),
+      (∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → beforeCpi.mem x = s.mem x) →
+      STACK_MEM_HI.toNat ≤ cfg.dataPtr.toNat → cfg.dataPtr.toNat + 376 ≤ 2 ^ 64 →
+      (∀ x : UInt64, inSpan cfg.dataPtr 376 x → afterCpi.mem x = beforeCpi.mem x) →
+      afterCpi.readU16 (cfg.dataPtr + ahBandBps) = s.readU16 (cfg.dataPtr + ahBandBps) ∧
+      afterCpi.readU64 (cfg.dataPtr + lastLivePrice) = s.readU64 (cfg.dataPtr + lastLivePrice) := by
+    intro bc ac hbm hlo hd hcpi
+    have hB0 : ahBandBps.toNat = 10 := rfl
+    have hL0 : lastLivePrice.toNat = 368 := rfl
+    have hB : (cfg.dataPtr + ahBandBps).toNat = cfg.dataPtr.toNat + 10 := u64_add_toNat_noWrap (by omega)
+    have hL : (cfg.dataPtr + lastLivePrice).toNat = cfg.dataPtr.toNat + 368 := u64_add_toNat_noWrap (by omega)
+    have hU2 : (2 : UInt64).toNat = 2 := rfl
+    have hU8 : (8 : UInt64).toNat = 8 := rfl
+    have hU376 : (376 : UInt64).toNat = 376 := rfl
+    refine ⟨readU16_eq_of_memEqRange (by omega) (fun x hx => ?_),
+      readU64_eq_of_memEqRange (by omega) (fun x hx => ?_)⟩
+    · simp only [inSpan] at hx
+      exact (hcpi x (by
+        simp only [inSpan]
+        omega)).trans (hbm x (by omega))
+    · simp only [inSpan] at hx
+      exact (hcpi x (by
+        simp only [inSpan]
+        omega)).trans (hbm x (by omega))
+  by_cases hs : (s.readU8 (cfg.dataPtr + state) == STATE_SETTLING) = true
+  · rw [ite_eq_left hs] at hArm
+    obtain ⟨hRet, hNext⟩ := hArm
+    have ⟨afterCpi, _, _, hCpi, _, _, _⟩ := hRet
+    refine ⟨n, cfg, ix, progId, mkt, live, pda, prog, now, ts, clockState, boundState,
+      boundState, afterCpi, maxStep, next, hparse, hc0, hc1, hc2, hc3, hc, hb, hCpi, hmBound, ?_⟩
+    rw [ite_eq_left hs]
+    refine ⟨rfl, hNext, fun hlo hd hcpi => ?_⟩
+    obtain ⟨afterCpi', hCpi', hEwma, hSlot, hBand, hLive⟩ := ewmaOracle_crank_readback hd hRet
+    have hEq : afterCpi' = afterCpi := by
+      rw [hCpi] at hCpi'
+      cases hCpi'
+      rfl
+    subst hEq
+    obtain ⟨hBandS, hLiveS⟩ := hCfgMem boundState afterCpi' hmBound hlo hd hcpi
+    exact ⟨hEwma, hSlot, hBand.trans hBandS, hLive.trans hLiveS⟩
+  · rw [ite_eq_right hs] at hArm
+    obtain ⟨rawP, rawC, feedState, ready, after, confOk, hFeed, _, hConf, _, hCand, hRet, _⟩ := hArm
+    have hFeedEq : feedState = boundState := TypedReduceOnlyAdmission.parse_pure hFeed
+    rw [hFeedEq] at hFeed hConf
+    have hReady : boundState.stackSp.toNat - 8 ≤ ready.stackSp.toNat ∧
+        ready.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+        ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → ready.mem x = boundState.mem x := by
+      by_cases hp : rawP > 0
+      · simp only [hp, ↓reduceIte] at hConf
+        obtain ⟨maxC, sC, hMul, hPure⟩ := step_bind hConf
+        cases hPure
+        exact mulDiv64_above_stack (by omega) hhiB hMul
+      · simp only [hp, ↓reduceIte] at hConf
+        cases hConf
+        exact ⟨by omega, hhiB, fun _ _ => rfl⟩
+    obtain ⟨hspR, hhiR, hmR⟩ := hReady
+    have hmCand := crankCandidate_above_stack (by omega) hhiR hCand
+    have hmAfter : ∀ x : UInt64, STACK_MEM_HI.toNat ≤ x.toNat → after.mem x = s.mem x :=
+      fun x hx => (hmCand x hx).trans ((hmR x hx).trans (hmBound x hx))
+    have ⟨afterCpi, _, _, hCpi, _, _, _⟩ := hRet
+    refine ⟨n, cfg, ix, progId, mkt, live, pda, prog, now, ts, clockState, boundState,
+      after, afterCpi, maxStep, next, hparse, hc0, hc1, hc2, hc3, hc, hb, hCpi, hmAfter, ?_⟩
+    rw [ite_eq_right hs]
+    refine ⟨rawP, rawC, ready, confOk, hFeed, hConf, hCand, fun hlo hd hcpi => ?_⟩
+    by_cases hLiveB : (decide (rawP > 0) && confOk) = true
+    · simp only [hLiveB, ↓reduceIte] at hRet ⊢
+      obtain ⟨afterCpi', hCpi', hEwma, hSlot, hBand, hLive⟩ := ewmaOracle_crank_readback hd hRet
+      have hEq : afterCpi' = afterCpi := by
+        rw [hCpi] at hCpi'
+        cases hCpi'
+        rfl
+      subst hEq
+      obtain ⟨hBandS, _⟩ := hCfgMem after afterCpi' hmAfter hlo hd hcpi
+      exact ⟨hEwma, hSlot, hBand.trans hBandS, hLive⟩
+    · simp only [hLiveB, Bool.false_eq_true, ↓reduceIte] at hRet ⊢
+      obtain ⟨afterCpi', hCpi', hEwma, hSlot, hBand, hLive⟩ := ewmaOracle_crank_readback hd hRet
+      have hEq : afterCpi' = afterCpi := by
+        rw [hCpi] at hCpi'
+        cases hCpi'
+        rfl
+      subst hEq
+      obtain ⟨hBandS, hLiveS⟩ := hCfgMem after afterCpi' hmAfter hlo hd hcpi
+      exact ⟨hEwma, hSlot, hBand.trans hBandS, hLive.trans hLiveS⟩
+private def writeBandAndKeys (d : Ptr) (band : UInt16) (ks : List (UInt64 × Ptr)) : SolanaM Unit := do
+  storeU16 d ahBandBps band
+  copyKeys d ks
+private theorem copyInitWords_eq (d : Ptr) (band : UInt16) (perc mkt live settle : AccountView)
+    (words : SolanaM Unit) :
+    (writeBandAndKeys d band (keySources perc mkt live settle) >>= fun _ => words) =
+      storeU16 d ahBandBps band >>= fun _ =>
       pubkeyCopy (d + percProg) perc.keyPtr >>= fun _ => pubkeyCopy (d + market) mkt.keyPtr >>= fun _ =>
       pubkeyCopy (d + liveFeed) live.keyPtr >>= fun _ => pubkeyCopy (d + liveFeedOwner) live.ownerPtr >>= fun _ =>
         pubkeyCopy (d + settleFeed) settle.keyPtr >>= fun _ =>
           pubkeyCopy (d + settleFeedOwner) settle.ownerPtr >>= fun _ => words := by
-  simp only [keySources, copyKeys, bind_assoc, pure_bind]
+  simp only [writeBandAndKeys, keySources, copyKeys, bind_assoc, pure_bind]
 private theorem initWordsOut {d age conf horizon expiry lo hi sa sc mark now decay : UInt64} {s t : SvmState}
-    (hd : d.toNat + 368 ≤ 2 ^ 64)
+    (hd : d.toNat + 376 ≤ 2 ^ 64)
     (h : initWords d age conf horizon expiry lo hi sa sc mark now decay s = .ok () t) :
     t.readU64 (d + markHorizonSlots) = horizon ∧ t.readU64 (d + expirySlot) = expiry ∧
-    t.readU64 (d + decaySlots) = decay ∧
+    t.readU64 (d + decaySlots) = decay ∧ t.readU64 (d + lastLivePrice) = mark ∧
+    t.readU16 (d + ahBandBps) = s.readU16 (d + ahBandBps) ∧
     ∀ off : UInt64, off.toNat + 32 ≤ 272 → readPubkey t (d + off) = readPubkey s (d + off) := by
   unfold initWords at h
   svm_symexec h
-  exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, fun off ho => by svm_frame_close⟩
+  exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close,
+    by svm_frame_close, fun off ho => by svm_frame_close⟩
 private theorem copiedKeys {d : Ptr} {perc mkt live settle : AccountView} {s u : SvmState}
     (copies : copyKeys d (keySources perc mkt live settle) s = .ok () u)
-    (hd : d.toNat + 368 ≤ 2 ^ 64) (safe : SafeKeys d (keySources perc mkt live settle))
+    (hd : d.toNat + 376 ≤ 2 ^ 64) (safe : SafeKeys d (keySources perc mkt live settle))
     {k : UInt64 × Ptr} (hk : k ∈ keySources perc mkt live settle) :
     k.1.toNat + 32 ≤ 272 ∧ readPubkey u (d + k.1) = readPubkey s k.2 := by
   simp only [keySources, copyKeys] at copies
@@ -559,7 +883,42 @@ private theorem copiedKeys {d : Ptr} {perc mkt live settle : AccountView} {s u :
   rcases hk with rfl | rfl | rfl | rfl | rfl | rfl
   all_goals dsimp only
   all_goals exact ⟨by decide, Eq.trans (by svm_frame_close) (by svm_frame_close)⟩
-/-- Initialization checks the exact EV budget, caches funding decay, and writes horizon and expiry. -/
+private theorem pubkeyCopy_pres_band {d off src : Ptr} {s t : SvmState}
+    (hd : d.toNat + 376 ≤ 2 ^ 64) (hoff : 12 ≤ off.toNat ∧ off.toNat + 32 ≤ 272)
+    (h : pubkeyCopy (d + off) src s = .ok () t) :
+    t.readU16 (d + ahBandBps) = s.readU16 (d + ahBandBps) := by
+  svm_symexec h
+  svm_frame_close
+private theorem copyKeys_pres_band {d : Ptr} {ks : List (UInt64 × Ptr)} {s u : SvmState}
+    (hd : d.toNat + 376 ≤ 2 ^ 64) (hks : ∀ k ∈ ks, 12 ≤ k.1.toNat ∧ k.1.toNat + 32 ≤ 272)
+    (h : copyKeys d ks s = .ok () u) : u.readU16 (d + ahBandBps) = s.readU16 (d + ahBandBps) := by
+  induction ks generalizing s with
+  | nil =>
+    cases h
+    rfl
+  | cons k rest ih =>
+    obtain ⟨_, s1, h1, hr⟩ := step_bind h
+    have hk := hks k List.mem_cons_self
+    have hr' := ih (fun x hx => hks x (List.mem_cons_of_mem _ hx)) hr
+    exact hr'.trans (pubkeyCopy_pres_band hd hk h1)
+private theorem writeBandAndKeys_out {d : Ptr} {band : UInt16} {perc mkt live settle : AccountView} {s u : SvmState}
+    (h : writeBandAndKeys d band (keySources perc mkt live settle) s = .ok () u) :
+    ∃ keyState, copyKeys d (keySources perc mkt live settle) keyState = .ok () u ∧
+      (d.toNat + 376 ≤ 2 ^ 64 → u.readU16 (d + ahBandBps) = band) := by
+  unfold writeBandAndKeys at h
+  obtain ⟨_, keyState, hw, copies⟩ := step_bind h
+  refine ⟨keyState, copies, fun hd => ?_⟩
+  have hks : ∀ k ∈ keySources perc mkt live settle, 12 ≤ k.1.toNat ∧ k.1.toNat + 32 ≤ 272 := by
+    intro k hk
+    simp only [keySources, List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals dsimp only
+    all_goals decide
+  have hpres := copyKeys_pres_band hd hks copies
+  simp only [storeU16, rawStoreU16] at hw
+  cases hw
+  exact hpres.trans (readU16_writeU16_same _ _ _)
+/-- Initialization checks the exact EV budget, caches funding decay, and writes horizon, expiry, and band. -/
 theorem ewmaOracle_init_binds_evBudget_and_state
     {input : Ptr} {s t : SvmState} (h : handleInitEwmaOracle input s = .ok () t) :
     ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
@@ -574,14 +933,17 @@ theorem ewmaOracle_init_binds_evBudget_and_state
     let move := marketState.readU64 (m + maxMoveBps)
     let horizon := s.readU64 (ix.ptr + 24)
     let expiry := s.readU64 (ix.ptr + 32)
+    (s.readU16 (ix.ptr + 5)).toUInt64 ≤ BPS_DEN ∧
     evBudgetOkU64 move ((cfgFunding >>> 32) &&& 0xFFFF) decay (marketState.readU64 (m + tradeFeeBps)) horizon = true ∧
     readPubkey marketState (m + oracleAuth) = readPubkey marketState pda.keyPtr ∧ ∃ keyState wordState now,
     copyKeys d (keySources perc mkt live settle) keyState = .ok () wordState ∧
     initWords d (s.readU64 (ix.ptr + 8)) (s.readU64 (ix.ptr + 16)) horizon expiry
     (s.readU64 (ix.ptr + 40)) (s.readU64 (ix.ptr + 48)) (s.readU64 (ix.ptr + 56))
     (s.readU64 (ix.ptr + 64)) (marketState.readU64 (m + markPrice)) now decay wordState = .ok () t ∧
-    (d.toNat + 368 ≤ 2 ^ 64 → t.readU64 (d + markHorizonSlots) = horizon ∧
+    (d.toNat + 376 ≤ 2 ^ 64 → t.readU64 (d + markHorizonSlots) = horizon ∧
     t.readU64 (d + expirySlot) = expiry ∧ t.readU64 (d + decaySlots) = decay ∧
+    t.readU64 (d + lastLivePrice) = marketState.readU64 (m + markPrice) ∧
+    t.readU16 (d + ahBandBps) = s.readU16 (ix.ptr + 5) ∧
     (SafeKeys d (keySources perc mkt live settle) →
     ∀ k ∈ keySources perc mkt live settle, readPubkey t (d + k.1) = readPubkey keyState k.2)) := by
   unfold handleInitEwmaOracle at h
@@ -596,13 +958,15 @@ theorem ewmaOracle_init_binds_evBudget_and_state
     obtain ⟨⟨now, _⟩, _, -, h⟩ := step_bind h
     svm_symexec +split h
   all_goals
-    obtain ⟨_, _, keys, words⟩ := step_bind h
+    obtain ⟨_, wordState, bk, words⟩ := step_bind h
+    obtain ⟨keyState, keys, bandK⟩ := writeBandAndKeys_out bk
     refine ⟨n, cfg, ix, progId, ewoPda, percProg, mkt, liveFeed, _, marketState, hp, hcursor, hcursor_1,
-      hcursor_2, hcursor_3, hVerified, ?_, hreq_22, hreq_16, _, _, now, keys, words, fun hd => ?_⟩
+      hcursor_2, hcursor_3, hVerified, ?_, hreq_12, hreq_23, hreq_17, keyState, wordState, now, keys, words,
+      fun hd => ?_⟩
     · split
       all_goals first | exact hcursor_4 | exact absurd ‹n ≥ 6› ‹¬n ≥ 6› | rfl
-    obtain ⟨hor, exp, decay, keep⟩ := initWordsOut hd words
-    refine ⟨hor, exp, decay, fun safe k hk => ?_⟩
+    obtain ⟨hor, exp, decay, lastLive, bandW, keep⟩ := initWordsOut hd words
+    refine ⟨hor, exp, decay, lastLive, bandW.trans (bandK hd), fun safe k hk => ?_⟩
     obtain ⟨bound, key⟩ := copiedKeys keys hd safe hk
     exact (keep _ bound).trans key
 open Matcher PropOff
@@ -1151,4 +1515,65 @@ theorem tryFillOrderSlot_latched_stop_fills_after_retrace
     exact (bind_ok_iff ..).mpr ⟨td, s1b, hCeil, (bind_ok_iff ..).mpr ⟨execP, s2, hEx, hTailS2⟩⟩
 
 end LatchedRetrace
+
+/-- Exact arithmetic specification of `ewmaAfterHoursBanded`: computes the exact after-hours candidate
+    mark, and when `ahBandBps ≠ 0`, computes `bandDelta = ⌊lastLive * ahBandBps / 10_000⌋` and returns
+    `clampAfterHoursBandU64` directionally around `lastLive`. -/
+theorem ewmaAfterHoursBanded_exact {d mark last now move maxStep premium decay horizon price : UInt64}
+    {s t : SvmState} (room : 24 ≤ s.stackSp.toNat)
+    (hBps : (d + EwoOff.ahBandBps).toNat + 2 ≤ 2 ^ 64)
+    (hLive : (d + EwoOff.lastLivePrice).toNat + 8 ≤ 2 ^ 64)
+    (hDisj1 : s.stackSp.toNat ≤ (d + EwoOff.ahBandBps).toNat)
+    (hDisj2 : s.stackSp.toNat ≤ (d + EwoOff.lastLivePrice).toNat)
+    (h : TypedEwmaAndOcoSpecs.ewmaAfterHoursBanded d mark last now move maxStep premium decay horizon s =
+      .ok price t) :
+    let up := decide (premium > PREM_ZERO)
+    let mag := if premium > PREM_ZERO then premium - PREM_ZERO else PREM_ZERO - premium
+    let step := mark.toNat * min mag.toNat (move * 100).toNat / POS_SCALE.toNat
+    let raw := step * min (now.toNat - last.toNat) decay.toNat / horizon.toNat
+    let nudge := UInt64.ofNat (min raw maxStep.toNat)
+    let cand := if premium > PREM_ZERO then if mark + nudge ≤ MAX_PRICE then mark + nudge else MAX_PRICE
+      else if mark > nudge + BPS_DEN then mark - nudge else BPS_DEN
+    let bandBps := s.readU16 (d + EwoOff.ahBandBps)
+    let lastLive := s.readU64 (d + EwoOff.lastLivePrice)
+    0 < horizon.toNat ∧
+    (bandBps = 0 → price = cand) ∧
+    (bandBps ≠ 0 → ∃ bandDelta : UInt64,
+      bandDelta.toNat = lastLive.toNat * bandBps.toNat / BPS_DEN.toNat ∧
+      price = EwmaOracle.clampAfterHoursBandU64 mark cand lastLive bandDelta bandBps up) := by
+  unfold TypedEwmaAndOcoSpecs.ewmaAfterHoursBanded TypedEwmaAndOcoSpecs.md at h
+  svm_symexec +split h
+  all_goals
+    have el : (if now > last then now - last else 0).toNat = now.toNat - last.toNat := by
+      split
+      all_goals u64_arith
+    simp only [TypedOracleAmmSpecs.minWord, el] at hmulDiv_2 hmulDiv_2_1
+  · have hBpsEq : t.readU16 (d + EwoOff.ahBandBps) = s.readU16 (d + EwoOff.ahBandBps) :=
+      readU16_eq_of_memEqRange hBps fun x hx =>
+        hframe.mem x fun hlt => by
+          rcases hlt with hlt | hf
+          · simp only [inSpan] at hx
+            omega
+          · exact hf
+    refine ⟨hmulDiv_1_1, fun _ => ?_, fun hnz => absurd (by simpa [hBpsEq] using hc) hnz⟩
+    rw [← hmulDiv_2, ← hmulDiv_2_1, ← TypedOracleAmmSpecs.minWord raw maxStep, UInt64.ofNat_toNat, hret]
+  · have hBpsEq : s₂.readU16 (d + EwoOff.ahBandBps) = s.readU16 (d + EwoOff.ahBandBps) :=
+      readU16_eq_of_memEqRange hBps fun x hx =>
+        (hF₁.trans hF₂).mem x fun hlt => by
+          rcases hlt with hlt | hf
+          · simp only [inSpan] at hx
+            omega
+          · exact hf.elim id id
+    have hLiveEq : s₂.readU64 (d + EwoOff.lastLivePrice) = s.readU64 (d + EwoOff.lastLivePrice) :=
+      readU64_eq_of_memEqRange hLive fun x hx =>
+        (hF₁.trans hF₂).mem x fun hlt => by
+          rcases hlt with hlt | hf
+          · simp only [inSpan] at hx
+            omega
+          · exact hf.elim id id
+    refine ⟨hmulDiv_1_1, fun hz => absurd (by simpa [hBpsEq] using hz) hc, fun _ => ?_⟩
+    refine ⟨bandDelta, ?_, ?_⟩
+    · simpa [hBpsEq, hLiveEq] using hmulDiv_2_2
+    · rw [← hmulDiv_2, ← hmulDiv_2_1, ← TypedOracleAmmSpecs.minWord raw maxStep, UInt64.ofNat_toNat, hret,
+        hBpsEq, hLiveEq]
 end Percolator.Verify.TypedCompanionStrengthened
