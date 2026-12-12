@@ -1094,7 +1094,7 @@ private theorem commit_legs {b : Slots c metas signers ix pid} {post : SvmState}
   have pre := StructArrayLens.readElem_serializeTx_codec (L := legLayout) (svm_codec Leg) b
     rd.writable.1 fit (by decide) hj
   exact ((rd.readArray portfolioLayout fit).2 j hj).trans ((same j hj).trans pre)
-theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
+theorem handleDepositCollateral_complete_noWrap (hB : AgaveTxBounds c metas signers ix)
     {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
     (h : handleDepositCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
     ∃ b : Slots c metas signers ix pid,
@@ -1106,7 +1106,8 @@ theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
         (fun d => {d with vaultBalance := d.vaultBalance + amount, totalCapital := d.totalCapital + amount})
         (fun p => {p with capital := p.capital + amount}) post ∧
       (∃ a, (commitTx c metas signers post).accts (b.key 1) = some a ∧ ∀ j : Nat, j < 8 →
-        portfolioLayout.readSlotBytes a.data j = portfolioLayout.readSlotBytes (b.acct 1).data j) := by
+        portfolioLayout.readSlotBytes a.data j = portfolioLayout.readSlotBytes (b.acct 1).data j) ∧
+      (PortfolioHeader.readBytes (b.acct 1).data).capital.toNat + amount.toNat < 2 ^ 64 := by
   unfold handleDepositCollateral at h
   simp only [VaultTransferAccs.unpack, unpack7, bind_assoc, pure_bind] at h
   obtain ⟨b, nd, h⟩ := peel_vault_prefix hB h
@@ -1125,7 +1126,7 @@ theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
     (fun v t => Dex.read_after_add_vaultBalance (b.dataPtr 0) _ v _ t d.span)
   obtain ⟨_, _, cd, ovC, fc, _, _, h⟩ := fieldStep (nd 0) d h
     (fun v t => Dex.read_after_add_totalCapital (b.dataPtr 0) _ v _ t d.span)
-  obtain ⟨_, _, pd, _, fp, hwp, _, h⟩ := fieldStep (nd 1) a h
+  obtain ⟨_, _, pd, ovP, fp, hwp, _, h⟩ := fieldStep (nd 1) a h
     (fun v t => PortfolioHeader.read_after_add_capital _ _ v _ t a.span)
   obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp h
   have hsz1 : (b.acct 1).data.size = portfolioLayout.totalSize.toNat := fa.1
@@ -1137,7 +1138,8 @@ theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
   have midP := a.keep (svm_codec PortfolioHeader) (nd 1) fdc
   dsimp only [Fin.val_zero, Fin.val_one] at preD preP postD midP vd cd pd ovV ovC
   have hPre := pre_gen (svm_codec PortfolioHeader) nd d a fd fa
-  refine ⟨b, auth, hpos, linkKey PortfolioHeader.read PortfolioHeader.dex (j := 1) (nd 0) hlink, eff.auth, hPre, ?_, ?_⟩
+  refine ⟨b, auth, hpos, linkKey PortfolioHeader.read PortfolioHeader.dex (j := 1) (nd 0) hlink,
+    eff.auth, hPre, ?_, ?_, ?_⟩
   · refine finalizeGen (svm_codec PortfolioHeader) b nd d a eff (by decide) (by decide) frameAll sameS sameD ?_ ?_ ?_
     · rw [postD, cd, vd, preD]
     · change PortfolioHeader.read post (b.dataPtr 1) = _
@@ -1153,6 +1155,29 @@ theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
       Nat.le_of_lt (by decide)) hwp
     exact head.trans ((legs_of_clean (nd 1) (Nat.le_of_eq hsz1.symm) fdc (by decide) j hj).trans
       (legs_of_transfer nd (Nat.le_of_eq hsz1.symm) eff (by decide) (by decide) j hj))
+  · dsimp only [Fin.val_one] at ovP
+    rw [midP, preP] at ovP
+    have read : PortfolioHeader.readBytes (b.acct 1).data =
+        PortfolioHeader.read b.sPre (b.dataPtr 1) := hPre.stRead
+    rw [read]
+    exact ovP
+
+theorem handleDepositCollateral_complete (hB : AgaveTxBounds c metas signers ix)
+    {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}
+    (h : handleDepositCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
+    ∃ b : Slots c metas signers ix pid,
+      let amount := byteArrayReadU64 ix 1
+      Authorization b vaultSlots ∧ 0 < amount ∧ (PortfolioHeader.read b.sPre (b.dataPtr 1)).dex = b.key 0 ∧
+      ((b.acct 3).splOwner = b.key 2 ∨ (b.acct 3).splDelegateOpt = 1) ∧
+      PreGen (svm_codec PortfolioHeader) b portfolioLayout.totalSize MAGIC_PORTFOLIO ∧
+      VaultResult (svm_codec PortfolioHeader) b 3 5 4 amount
+        (fun d => {d with vaultBalance := d.vaultBalance + amount, totalCapital := d.totalCapital + amount})
+        (fun p => {p with capital := p.capital + amount}) post ∧
+      (∃ a, (commitTx c metas signers post).accts (b.key 1) = some a ∧ ∀ j : Nat, j < 8 →
+        portfolioLayout.readSlotBytes a.data j = portfolioLayout.readSlotBytes (b.acct 1).data j) := by
+  obtain ⟨b, auth, pos, link, authority, pre, post, legs, _⟩ :=
+    handleDepositCollateral_complete_noWrap hB hPol h
+  exact ⟨b, auth, pos, link, authority, pre, post, legs⟩
 /-- Op 6 credits the depositing portfolio, the capital bucket, and the vault. -/
 theorem handleDepositCollateral_spec (hB : AgaveTxBounds c metas signers ix)
     {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi) {post : SvmState}

@@ -104,6 +104,17 @@ private theorem cpiFree_checkAllLegsFlatLoop (pflData idx : UInt64) :
     rw [Percolator.Core.Kernels.checkAllLegsFlatLoop, dite_eq_right more]
     exact cpiFree_bind (cpiFree_step (rawLoadU8 _)) fun _ => cpiFree_bind (cpiFree_step (rawLoadU8 _)) fun _ =>
       cpiFree_bind (cpiFree_require _ _) fun _ => ih
+private theorem cpiFree_findLegLoop (pflData mid idx : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.findLegLoop pflData mid idx) := by
+  induction idx using Percolator.Core.Kernels.findLegLoop.induct pflData with
+  | case1 _ done =>
+    rw [Percolator.Core.Kernels.findLegLoop, dite_eq_left done]
+    exact cpiFree_step (pure _)
+  | case2 _ more ih =>
+    rw [Percolator.Core.Kernels.findLegLoop, dite_eq_right more]
+    exact cpiFree_bind (cpiFree_step (rawLoadU8 _)) fun _ =>
+      cpiFree_ite _ (cpiFree_bind (cpiFree_step (rawLoadU64 _)) fun _ =>
+        cpiFree_ite _ (cpiFree_step (pure _)) ih) ih
 open Lean Meta Elab Tactic in
 /-- Prove `CpiHandlerFree` by structural recursion over binds and branches, unfolding wrappers. -/
 local elab "prove_cpi_free" : tactic => do
@@ -112,6 +123,17 @@ local elab "prove_cpi_free" : tactic => do
     (``sysGetClock, ``cpiFree_sysGetClock), (``Math.mulDiv64, ``cpiFree_mulDiv64),
     (``Input.skipAccounts, ``cpiFree_skipAccounts), (``CPI.zeroWords, ``cpiFree_zeroWords),
     (``Percolator.Core.Kernels.zeroWordsLoop, ``cpiFree_zeroWordsLoop),
+    (``Percolator.Core.Kernels.findLegLoop, ``cpiFree_findLegLoop),
+    (``Percolator.Core.Kernels.mulDiv64Sat, `Percolator.Verify.TypedSimpleWire.cpiFree_mulDiv64Sat),
+    (``Percolator.Core.Kernels.creditSatGain, `Percolator.Verify.TypedSimpleWire.cpiFree_creditSatGain),
+    (``Percolator.Core.Kernels.mulDiv64CeilSat, `Percolator.Verify.TypedSimpleWire.cpiFree_mulDiv64CeilSat),
+    (``Percolator.Core.Kernels.creditMarketFromLoser, `Percolator.Verify.TypedSimpleWire.cpiFree_creditMarketFromLoser),
+    (``Percolator.Core.Kernels.realizeFrontedPnl, `Percolator.Verify.TypedSimpleWire.cpiFree_realizeFrontedPnl),
+    (``Percolator.Core.Kernels.realizeWinnerPnl, `Percolator.Verify.TypedSimpleWire.cpiFree_realizeWinnerPnl),
+    (``Percolator.Core.Kernels.writeOffShortfall, `Percolator.Verify.TypedSimpleWire.cpiFree_writeOffShortfall),
+    (``Percolator.Core.Kernels.settleFirewallLoss, `Percolator.Verify.TypedSimpleWire.cpiFree_settleFirewallLoss),
+    (``Percolator.Core.Kernels.syncLegMargins, `Percolator.Verify.TypedSimpleWire.cpiFree_syncLegMargins),
+    (``Percolator.Core.Kernels.settleAndRefreshLeg, `Percolator.Verify.TypedSimpleWire.cpiFree_settleAndRefreshLeg),
     (``Percolator.Core.Kernels.checkAllLegsFlatLoop, ``cpiFree_checkAllLegsFlatLoop)]
   let rec solve (fuel : Nat) (goal : MVarId) (program? : Option Expr := none) : MetaM Unit :=
     goal.withContext do
@@ -132,7 +154,9 @@ local elab "prove_cpi_free" : tactic => do
             mkLambdaFVars xs (← mkEqRefl eq.appArg!)
           goal.assign (mkApp step commutes)
           return
-        if let some (_, rule) := rules.find? (fun r => program.getAppFn.isConstOf r.1) then
+        let env ← getEnv
+        if let some (_, rule) := rules.find? (fun r =>
+            program.getAppFn.isConstOf r.1 && env.contains r.2) then
           let goal ← goal.change (mkApp target.appFn! program)
           for premise in ← goal.apply (← mkConstWithFreshMVarLevels rule) do
             solve fuel premise
@@ -261,7 +285,7 @@ private theorem inDirtyDataSlots_sub (b : TxSlotBundle c metas signers ix p k) {
   refine ⟨i, hi, nd, ?_⟩
   unfold inSpan inSpanNat at *
   omega
-private theorem in_slot_dirty {b : TxSlotBundle c metas signers ix p n} {i : Fin n} {a :
+theorem in_slot_dirty {b : TxSlotBundle c metas signers ix p n} {i : Fin n} {a :
     ChainAcct} {sz : UInt64} {dirty : List Nat} {x : UInt64} (nd : b.nonDup i = true) (hi : i.val ∈ dirty) (h :
     c.accts (b.key i) = some a) (hs : a.data.size = sz.toNat) (hx : inSpan (b.dataPtr i.val) sz x) :
     b.inDirtyDataSlots dirty x :=
@@ -412,7 +436,7 @@ private theorem lamports_disj_inSlotHeaderOrData (b : TxSlotBundle c metas signe
     unfold inSlotFull inSpanNat at hFullJ
     rcases serializeTx_nonDup_disj_slots c metas signers ix p b.hB
       (Nat.lt_of_lt_of_le i.isLt b.hLen) hj hEq (b.hNonDup i ndi) hndj with h | h <;> omega
-private theorem lamports_avoid (b : TxSlotBundle c metas signers ix p n)
+theorem lamports_avoid (b : TxSlotBundle c metas signers ix p n)
     {i : Fin n} (canonical : b.nonDup i = true) {D : Pubkey → Prop} :
     SlotsAvoid c metas signers D (inSpan (b.slotPtr i.val + ABI.accLamportsOffset) 8) :=
   fun j hj nd _ => lamports_disj_inSlotHeaderOrData b canonical j hj nd
@@ -564,6 +588,10 @@ private theorem withinSlot_full {b : TxSlotBundle c metas signers ix p n} {i : F
     i).data.size x := by
   unfold WithinSlot slotSize inSpan inSlotFull inSpanNat at *
   omega
+/-- Convert a slot-subspan certificate to membership in the complete serialized slot. -/
+theorem slot_contains_span {b : TxSlotBundle c metas signers ix p n} {i : Fin n} {base size x : Ptr}
+    (inside : WithinSlot b i base size) (hit : inSpan base size x) :
+    inSlotFull (b.slotPtr i.val) (b.acct i).data.size x := withinSlot_full inside hit
 private theorem cpiFree_unpack_initDex (i : Ptr) : CpiHandlerFree (Lifecycle.InitDexAccs.unpack i) := by
   prove_cpi_free
 private theorem cpiFree_requireWritable (a : AccountView) : CpiHandlerFree (AccountView.requireWritable a) := by
@@ -656,6 +684,88 @@ theorem initDex_pres (w : TypedWorld) : HandlerPres w .initDex := by
     slot_subspan (nd 3) (by simp [slotSize, ABI.accOwnerOffset, ABI.maxPermittedDataIncrease])
   exact initDex_finish b hInv hd sd magic wd wv vsz len
     (frame.weaken fun _ => Or.imp_right fun hit => ⟨3, by decide, nd 3, withinSlot_full inside hit⟩) header tail
+theorem cpiFree_mulDiv64Sat (a b c : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.mulDiv64Sat a b c) := by
+  prove_cpi_free
+private theorem cpiFree_gain_tail (m total pnl gain : UInt64) :
+    CpiHandlerFree (do
+      Market.set_totalPosPnl m (total + gain)
+      pure (pnl + gain)) := by
+  prove_cpi_free
+
+theorem cpiFree_creditSatGain (a b c : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.creditSatGain a b c) := by
+  unfold Percolator.Core.Kernels.creditSatGain
+  exact cpiFree_bind (cpiFree_step (rawLoadU64 _)) fun total =>
+    cpiFree_gain_tail a total b (Percolator.Core.Kernels.satAddGain c b total)
+theorem cpiFree_mulDiv64CeilSat (a b c : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.mulDiv64CeilSat a b c) := by
+  prove_cpi_free
+theorem cpiFree_creditMarketFromLoser (d m cap : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.creditMarketFromLoser d m cap) := by
+  prove_cpi_free
+theorem cpiFree_realizeFrontedPnl (d m p pnl pool total avail : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.realizeFrontedPnl d m p pnl pool total avail) := by
+  prove_cpi_free
+theorem cpiFree_realizeWinnerPnl (d m p pnl : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.realizeWinnerPnl d m p pnl) := by
+  prove_cpi_free
+theorem cpiFree_writeOffShortfall (d m sf : UInt64) (bankrupt : Bool) :
+    CpiHandlerFree (Percolator.Core.Kernels.writeOffShortfall d m sf bankrupt) := by
+  prove_cpi_free
+theorem cpiFree_settleFirewallLoss (d m p lp pnl loss : UInt64) (bankrupt : Bool) :
+    CpiHandlerFree (Percolator.Core.Kernels.settleFirewallLoss d m p lp pnl loss bankrupt) := by
+  prove_cpi_free
+theorem cpiFree_syncLegMargins (m p idx slot : UInt64) :
+    CpiHandlerFree (Percolator.Core.Kernels.syncLegMargins m p idx slot) := by
+  prove_cpi_free
+theorem cpiFree_settleAndRefreshLeg (d m p idx slot : UInt64) (bankrupt : Bool) :
+    CpiHandlerFree (Percolator.Core.Kernels.settleAndRefreshLeg d m p idx slot bankrupt) := by
+  prove_cpi_free
+
+/-- Permissionless portfolio credits never invoke CPI. -/
+theorem cpiFree_credit {o : LiveOp} (scope : o = .refreshLeg ∨ o = .claimResolved) :
+    CpiHandlerFree (o.handler ACC_MEM_LO) := by
+  rcases scope with rfl | rfl
+  all_goals prove_cpi_free
+
+/-- CPI-free successful runs have the same committed accounts under the default handler. -/
+theorem cpiFree_default_run {m : SolanaM Unit} {c metas sg ix p hCpi post}
+    (free : CpiHandlerFree m)
+    (run : m (serializeTxWithCpi c metas sg ix p hCpi) = .ok () post) :
+    ∃ t, m (serializeTx c metas sg ix p) = .ok () t ∧
+      commitTx c metas sg t = commitTx c metas sg post := by
+  refine ⟨{post with cpiHandler := defaultCpiHandler}, free defaultCpiHandler _ _ () run, ?_⟩
+  unfold commitTx
+  dsimp only
+  congr 1
+  exact commitAcctsGo_with_cpi _ _ post defaultCpiHandler _ _ _ _
+
+/-- Successful CPI-free simple operations can be checked using the default serialization. -/
+theorem simple_default_run {o : LiveOp} {c : AccountDb} {metas : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {p : Pubkey} {hCpi : VerifyCpiHandler} {post : SvmState}
+    (scope : o ∈ [.createMarket, .updateOracle, .initPortfolio, .startWindDown,
+      .resolveMarket, .closeAccount, .setPortfolioMatcher])
+    (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas sg ix p hCpi) = .ok () post) :
+    ∃ t, o.handler ACC_MEM_LO (serializeTx c metas sg ix p) = .ok () t ∧
+      commitTx c metas sg t = commitTx c metas sg post := by
+  have free : CpiHandlerFree (o.handler ACC_MEM_LO) := by
+    cases o
+    all_goals simp_all
+    all_goals prove_cpi_free
+  refine ⟨{post with cpiHandler := defaultCpiHandler}, free defaultCpiHandler _ _ () run, ?_⟩
+  unfold commitTx
+  dsimp only
+  congr 1
+  exact commitAcctsGo_with_cpi _ _ post defaultCpiHandler _ _ _ _
+
+/-- The pure initialization unpacker also commutes with CPI-handler replacement. -/
+theorem initDex_unpack_default {c metas sg ix p hCpi v}
+    (run : Lifecycle.InitDexAccs.unpack ACC_MEM_LO (serializeTxWithCpi c metas sg ix p hCpi) =
+      .ok v (serializeTxWithCpi c metas sg ix p hCpi)) :
+    Lifecycle.InitDexAccs.unpack ACC_MEM_LO (serializeTx c metas sg ix p) =
+      .ok v (serializeTx c metas sg ix p) := pre_ok (cpiFree_unpack_initDex _) run
+
 /-! ## 8b. Private compatibility shims for `TypedGenesisReachable` (`wire%`) -/
 private theorem disj_of_inDirtyDataSlots (b : TxSlotBundle c metas signers ix p k) (DirtyKeys
     : Pubkey → Prop) {dirty : List Nat} (hKey : ∀ i : Fin k, i.val ∈ dirty → DirtyKeys (b.key i)) : SlotsAvoid c metas

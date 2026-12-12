@@ -889,7 +889,7 @@ private theorem tradeCore_quad (qf : Q.QF) (hSp : StackRoom s 1056)
   cases h
 end QuadCore
 /-- A trade preserves the four accounts and the caller's live stack. -/
-private structure TradeStep (d m l r : Ptr) (s t : SvmState) (k : Nat) : Prop where
+structure TradeStep (d m l r : Ptr) (s t : SvmState) (k : Nat) : Prop where
   effect : QR ⟨d, m, fun b => cond b l r⟩ s t
   frame : AccountFrameAuto.StepFrame (QuadWall d m l r) k s t
 
@@ -1117,7 +1117,7 @@ private theorem hdr_unchanged_of_memStackOr_dirtyDataSlots
       unfold TxCommitFrame.SlotDisjoint at hSlots
       omega
 /-- A canonical writable slot holding a program-owned account of a checked size and discriminator. -/
-private structure Owned {c metas signers ix pid n} (b : TxSlotBundle c metas signers ix pid n) (i : Fin n)
+structure Owned {c metas signers ix pid n} (b : TxSlotBundle c metas signers ix pid n) (i : Fin n)
     (size : UInt64) (magic : UInt32) : Prop where
   nd : b.nonDup i = true
   wr : metaIsWritable metas (b.key i) = true
@@ -1251,7 +1251,7 @@ private theorem commitTx_tradeOps_stepFacts {w : TypedWorld} {c : AccountDb}
         · exact hClash (·.data.size) (hMktSpec i hm).1.old hd'' (hMktSpec i hm).1.is.2.1 hIsD0.2.1 (by decide)
       exact ⟨d, v, hd', hIsD0, hVk, hBk, rfl, hv', hIsV, hMint, hOwn, hDel, hBack,
         Nat.le_refl _, fun _ => Nat.le_refl _⟩
-private theorem Owned.fits {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n} {i : Fin n}
+theorem Owned.fits {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n} {i : Fin n}
     {size : UInt64} {magic : UInt32} (o : Owned b i size magic) : size.toNat ≤ (b.acct i).data.size :=
   Nat.le_of_eq o.is.2.1.symm
 private theorem Owned.valid {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n}
@@ -1268,7 +1268,7 @@ private theorem dataSlots_frame {c metas signers ix pid n} {b : TxSlotBundle c m
   exact ⟨⟨dex.valid, mkt.valid, left.valid, disj dex mkt dm, disj dex left dl, disj mkt left ml⟩,
     ⟨dex.valid, mkt.valid, right.valid, disj dex mkt dm, disj dex right dr, disj mkt right mr⟩, disj left right lr⟩
 
-private theorem dataSlots_wall {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n}
+theorem dataSlots_wall {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n}
     {d m l r : Fin n} (dex : Owned b d Dex.size MAGIC_DEX) (mkt : Owned b m Market.size MAGIC_MARKET)
     (left : Owned b l PflOff.size MAGIC_PORTFOLIO) (right : Owned b r PflOff.size MAGIC_PORTFOLIO) :
     ∀ x, QuadWall (b.dataPtr d.val) (b.dataPtr m.val) (b.dataPtr l.val) (b.dataPtr r.val) x →
@@ -1292,10 +1292,10 @@ private theorem tradeNetted_trule {d m pL pS args : Ptr} {s s' : SvmState} (qf :
   (tradeNettedCore_spec qf ⟨hlo, hHi⟩ h).1
 /-! ### 6. Op 23 (`handleTradeWithMatcher_pres` & `handleTradeWithMatcher_h2b_im_enforced`) and Op 11 -/
 section Op23Matcher
-private abbrev fullBundle {c metas signers ix}
+abbrev fullBundle {c metas signers ix}
     (hB : AgaveTxBounds c metas signers ix) (progId : Pubkey) :=
   CommitCoverage.fullBundle (progId := progId) hB
-private theorem nonDup_of_marker_above {c : Chain} {metas : List TxAccMeta}
+theorem nonDup_of_marker_above {c : Chain} {metas : List TxAccMeta}
     {signers : List Pubkey} {ix : ByteArray}
     (hB : AgaveTxBounds c metas signers ix) (progId : Pubkey) {j : Nat} (hj : j < metas.length)
     {s : SvmState} (hAbv : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → s.mem x = (fullBundle hB progId).sPre.mem x)
@@ -1725,7 +1725,7 @@ private theorem op23_tail {α : Type} {s t : SvmState} {r : α} {mc seq a0 mktAr
   all_goals svm_frame_close
 /-- Shared decomposition of compiled `handleTradeWithMatcher` under `AgaveTxBounds` + `CpiPolicyAgave`:
     drives both `handleTradeWithMatcher_pres` (`StepFacts`) and `handleTradeWithMatcher_h2b_im_enforced`! -/
-private theorem handleTradeWithMatcher_core_spec
+theorem handleTradeWithMatcher_core_spec
     {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
     {progId : Pubkey} {hCpi : VerifyCpiHandler} {sPost : SvmState}
     (hB : AgaveTxBounds c metas signers ix) (hPol : CpiPolicyAgave progId hCpi)
@@ -1743,7 +1743,11 @@ private theorem handleTradeWithMatcher_core_spec
       (MatcherRetHeader.read afterCpi ((fullBundle hB progId).dataPtr 5)).status = 0 ∧
       (MatcherRetHeader.read afterCpi ((fullBundle hB progId).dataPtr 5)).seq = reqSeq ∧
       MatcherSettlementIm ((fullBundle hB progId).dataPtr 0) ((fullBundle hB progId).dataPtr 1)
-        ((fullBundle hB progId).dataPtr 3) args 0 settlePre sPost := by
+        ((fullBundle hB progId).dataPtr 3) args 0 settlePre sPost ∧
+      AccountFrame c (commitTx c metas signers sPost) (fun key =>
+        key = (fullBundle hB progId).key ⟨1, by omega⟩ ∨
+        key = (fullBundle hB progId).key ⟨3, by omega⟩ ∨
+        ∃ a, c.accts key = some a ∧ ¬ IsPflAcct progId a) := by
   have valid : ValidSerializedInput (serializeTxWithCpi c metas signers ix progId hCpi) ACC_MEM_LO
       (fullBundle hB progId).specs (UInt64.ofNat ix.size) := (fullBundle hB progId).validInputWithCpi hCpi
   have hSpLen : (fullBundle hB progId).specs.length = metas.length := txAccSpecs_length c metas signers
@@ -1889,7 +1893,33 @@ private theorem handleTradeWithMatcher_core_spec
     have at_ := u64_add_ofNat_toNat_noWrap (a := b.dataPtr 5) (k := off) (by omega)
     exact (byte off lt).trans (hMcEnd (b.dataPtr 5 + UInt64.ofNat off) ⟨by omega, by omega⟩)
   refine ⟨k8.toUInt64, _, reqBuf, ctxBuf, sPrepCpi, afterCpi, settlePre, by omega,
-    hreq_1.1, hreq_1.2, ?_, hCpiWit, hMag, hStat, hSeq, hImTrace⟩
+    hreq_1.1, hreq_1.2, ?_, hCpiWit, hMag, hStat, hSeq, hImTrace, ?_⟩
+  case refine_2 =>
+    have nonPfl {j : Fin metas.length} {sz : UInt64} {magic : UInt32}
+        (o : Owned b j sz magic) (ne : sz.toNat ≠ portfolioLayout.totalSize.toNat) :
+        ∃ a, c.accts (b.key j) = some a ∧ ¬ IsPflAcct progId a :=
+      ⟨b.acct j, o.old, fun live => ne (o.is.2.1.symm.trans live.2.1)⟩
+    apply accountFrame_of_avoid hB rfl (hSettleMemPre.trans_union hLoopStack)
+    apply SlotsAvoid.union
+    · apply SlotsAvoid.of_dirtySlots
+      intro i hi
+      have eq : i = contextSlot := Fin.ext (List.mem_singleton.mp hi)
+      subst i
+      exact .inr (.inr ⟨mcAcct, hMcSome, fun live => hProg4Ne (hMcOwnEq.symm.trans live.1)⟩)
+    · apply SlotsAvoid.of_dirtyDataSlots
+      intro i hi
+      simp only [List.mem_cons] at hi
+      rcases hi with h | h | h | h
+      · have ieq : i = ⟨0, by omega⟩ := Fin.ext h
+        rw [ieq]
+        exact .inr (.inr (nonPfl dex (by decide)))
+      · exact .inl (congrArg b.key (Fin.ext h))
+      · exact .inr (.inl (congrArg b.key (Fin.ext h)))
+      · obtain ⟨j, hj, eq⟩ := List.mem_map.mp h
+        obtain ⟨_, _, market⟩ := hPrepMkts j (Nat.zero_le _) (List.mem_range.mp hj)
+        have ieq : i = ⟨6 + j, by omega⟩ := Fin.ext eq.symm
+        rw [ieq]
+        exact .inr (.inr (nonPfl market (by decide)))
   rintro w rfl hInv
   obtain ⟨_, v, _, _, _, _, hv, hvSpec, _⟩ := id hInv
   refine commitTx_tradeOps_stepFacts b (cpi := [5])
@@ -1908,9 +1938,20 @@ private theorem handleTradeWithMatcher_core_spec
     cases hMcSome.symm.trans (hEq ▸ hv)
     exact hNotSpl (hMcOwnEq.symm.trans hvSpec.1)
 
-/-- **Op 11 (`handleTrade`) obligation of `TradeOpsPres`.** -/
-theorem handleTrade_pres (w : TypedWorld) : HandlerPres w .trade := by
-  intro c metas signers ix hCpi sPost hB hInv _ _ hRun _
+/-- Checked trade slots and the already-established compiled body frame. -/
+theorem handleTrade_core_spec (w : TypedWorld)
+    {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
+    {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBounds c metas signers ix)
+    (hRun : handleTrade ACC_MEM_LO
+      (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
+    ∃ (len : 6 ≤ metas.length) (k : Nat),
+      Owned (fullBundle hB w.progId) ⟨0, by omega⟩ Dex.size MAGIC_DEX ∧
+      Owned (fullBundle hB w.progId) ⟨1, by omega⟩ Market.size MAGIC_MARKET ∧
+      Owned (fullBundle hB w.progId) ⟨2, by omega⟩ PflOff.size MAGIC_PORTFOLIO ∧
+      Owned (fullBundle hB w.progId) ⟨4, by omega⟩ PflOff.size MAGIC_PORTFOLIO ∧
+      TradeStep ((fullBundle hB w.progId).dataPtr 0) ((fullBundle hB w.progId).dataPtr 1)
+        ((fullBundle hB w.progId).dataPtr 2) ((fullBundle hB w.progId).dataPtr 4)
+        (fullBundle hB w.progId).sPre sPost k := by
   let b := fullBundle hB w.progId
   change handleTrade ACC_MEM_LO (b.sPreCpi hCpi) = .ok () sPost at hRun
   unfold handleTrade at hRun
@@ -1946,6 +1987,13 @@ theorem handleTrade_pres (w : TypedWorld) : HandlerPres w .trade := by
       have before := TradeStep.ofStack (s := b.sPre) qf (Nat.le_refl _)
         (show SymExec.MemBelowSpOr (b.sPreCpi hCpi) _ _ by svm_frame_close) hstack hframe.slotEq
       exact ⟨_, before.trans (n := 3368) (by assumption)⟩
+  exact ⟨len, k, dex, market, left, right, body⟩
+
+/-- **Op 11 (`handleTrade`) obligation of `TradeOpsPres`. -/
+theorem handleTrade_pres (w : TypedWorld) : HandlerPres w .trade := by
+  intro c metas signers ix hCpi sPost hB hInv _ _ hRun _
+  obtain ⟨len, k, dex, market, left, right, body⟩ := handleTrade_core_spec w hB hRun
+  let b := fullBundle hB w.progId
   exact commitTx_tradeOps_stepFacts b (mktSlots := [⟨1, by omega⟩]) (cpi := []) dex left right
     body.effect.dex body.effect.pl body.effect.ps (fun _ hm => List.mem_singleton.mp hm ▸ ⟨market, body.effect.mkt⟩)
     ((body.frame.to_memStackOr (Nat.le_refl _)).weaken fun _ h =>
@@ -1986,7 +2034,7 @@ theorem handleTradeWithMatcher_h2b_im_enforced
       MatcherSettlementIm (AccountView.dataPtr dex) (AccountView.dataPtr taker)
         (AccountView.dataPtr lp) args 0 settlePre sPost := by
   obtain ⟨k, seq, request, args, beforeCpi, afterCpi, settlePre, _hM7, hk1, hk8, _,
-    hCpiWit, hMag, hSt, hSeq, hIm⟩ :=
+    hCpiWit, hMag, hSt, hSeq, hIm, _⟩ :=
     handleTradeWithMatcher_core_spec hB hPol hRun
   exact ⟨_, _, _, _, _, k, seq, request, args, beforeCpi, afterCpi, settlePre,
     hk1, hk8, hCpiWit, hMag, hSt, hSeq, hIm.toMatcherSettlement, hIm⟩

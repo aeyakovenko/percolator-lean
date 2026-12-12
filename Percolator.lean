@@ -13,4 +13,5 @@ import Percolator.IncentivesModule
 import Percolator.Verify.TypedGovernanceSpecs
 import Percolator.Verify.TypedIncentivesSpecs
 import Percolator.Verify.TypedCompanionFixes
+import Percolator.Verify.TypedCoreUnconditionalExit
 import Percolator.Verify.TypedHygieneCheck

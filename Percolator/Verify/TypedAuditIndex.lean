@@ -11,6 +11,7 @@ import Percolator.Verify.PureChainInvariants
 import Percolator.Verify.TypedGovernanceSpecs
 import Percolator.Verify.TypedIncentivesSpecs
 import Percolator.Verify.TypedMigrationBounty
+import Percolator.Verify.TypedCoreUnconditionalExit
 
 /-!
 # Typed Core audit index
@@ -501,5 +502,12 @@ audit_alias bounty_ins_burn := TypedMigrationBounty.bounty_ins_one_burn
 audit_alias bounty_escrow_migration := TypedMigrationBounty.bounty_escrow_redeem_all
 /-- Governance traces induce schedule traces preserving values throughout the delay window. -/
 audit_alias bounty_gov_timelock := TypedMigrationBounty.bounty_gov_sched_timelocked
+
+/-- Arbitrary transactions without the owner's signature preserve the flat portfolio and capital floor. -/
+audit_alias flat_nondelegated_survives_other_users :=
+  TypedCoreUnconditionalExit.flat_nondelegated_survives_other_users
+/-- The owner constructively withdraws all current capital after arbitrary other-user history. -/
+audit_alias core_unconditional_flat_withdraw_after_other_users :=
+  TypedCoreUnconditionalExit.core_unconditional_flat_withdraw_after_other_users
 
 end Percolator.Verify.TypedAuditIndex

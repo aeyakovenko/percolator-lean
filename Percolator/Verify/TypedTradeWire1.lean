@@ -1268,8 +1268,24 @@ private theorem o13_fresh_branch {d m fData input mkt pfl progId curSlot : UInt6
         (TypedTradeWire3.MemBelowBoundOr.to_memStackOr hRoom.2 step.2.1),
         KernelSpecs.stackStep_mono (hstack.trans step.1) (by decide), next⟩
   · exact ⟨_, MemStackOr.refl _ _, StackStep.refl _ _, h⟩
-theorem handleClearDeadLeg_pres (w : TypedWorld) : HandlerPres w .clearDeadLeg := by
-  dmp_prefix_run Core.TradeAndLiqOps.handleClearDeadLeg
+/-- The checked active non-flat target and the existing clearing certificate. -/
+theorem handleClearDeadLeg_core_spec (w : TypedWorld)
+    {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
+    {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBounds c metas signers ix)
+    (hRun : Core.TradeAndLiqOps.handleClearDeadLeg ACC_MEM_LO
+      (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
+    ∃ (u : DMPCtx c metas signers ix w.progId) (idx : UInt64), idx.toNat < 8 ∧
+      (Leg.read u.b.sPre (legPtrAt (u.b.dataPtr 2) idx)).active ≠ 0 ∧
+      (Leg.read u.b.sPre (legPtrAt (u.b.dataPtr 2) idx)).side ≠ SIDE_FLAT ∧
+      TxCert (u.b.sPreCpi hCpi) sPost (u.b.dataPtr 0) (u.b.dataPtr 1) (u.b.dataPtr 2) := by
+  unfold Core.TradeAndLiqOps.handleClearDeadLeg at hRun
+  obtain ⟨⟨dex, mkt, pfl, slice, pid⟩, sP, hParse, h⟩ := (bind_ok_iff ..).mp hRun
+  dsimp only at h
+  obtain ⟨_, s1, hChk, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, s2, hR1, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, s3, hR2, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨u, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := dmp_prefix hCpi hB hParse hChk hR1 hR2
+  have pf := u.pf
   have hSp0 := TypedCommitAndSplBridge.serializeTxWithCpi_stackRoom c metas signers ix w.progId hCpi
     (k := 2048) (Nat.le_refl _)
   svm_peel_step h
@@ -1282,12 +1298,31 @@ theorem handleClearDeadLeg_pres (w : TypedWorld) : HandlerPres w .clearDeadLeg :
   have hi : slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hg
   have hAct := o10_first hFR hi
   iterate 2 svm_peel_step h
+  have same := Leg.read_eq_of_memStackOr (pf.leg hi).vl hClkM (fun _ _ h => h)
+  have active : (Leg.read u.b.sPre (legPtrAt (u.b.dataPtr 2) slotIdx)).active ≠ 0 := by
+    intro zero
+    apply hAct
+    change (Leg.read sF (legPtrAt (u.b.dataPtr 2) slotIdx)).active = 0
+    rw [same]
+    exact zero
+  have side : (Leg.read u.b.sPre (legPtrAt (u.b.dataPtr 2) slotIdx)).side ≠ SIDE_FLAT := by
+    intro flat
+    apply hg.1
+    change (Leg.read sF (legPtrAt (u.b.dataPtr 2) slotIdx)).side = SIDE_FLAT
+    rw [same]
+    exact flat
   bdn sf s2 hSettle
   obtain ⟨c2, hS2, hAct2⟩ := o13_settle_cert pf hi (o13_room hSp0 hClkS (by omega)) hAct hSettle
   obtain ⟨s3, hm3, hst3, hRest⟩ := o13_fresh_branch pf (input := ACC_MEM_LO) (mkt := u.b.slotPtr 1)
     (pfl := u.b.slotPtr 2) (progId := u.b.progIdPtr) (fData := AccountView.dataPtr (u.b.slotPtr 2))
     (curSlot := curSlot) (o13_room hSp0 (hClkS.trans hS2) (by omega)) h
-  exact dmp_stepFacts w hCpi hInv u ((o13_stack_cert pf hClkM).trans (c2.trans ((o13_stack_cert pf hm3).trans
+  have cert := ((o13_stack_cert pf hClkM).trans (c2.trans ((o13_stack_cert pf hm3).trans
     (o13_rest_cert pf hi curSlot _ _ _ (o13_room hSp0 ((hClkS.trans hS2).trans hst3) (by omega))
-      (by rwa [Leg.read_eq_of_memStackOr (pf.leg hi).vl hm3 (fun _ _ h => h), hAct2]) hRest)))) .clearDeadLeg
+      (by rwa [Leg.read_eq_of_memStackOr (pf.leg hi).vl hm3 (fun _ _ h => h), hAct2]) hRest))))
+  exact ⟨u, slotIdx, hi, active, side, cert⟩
+
+theorem handleClearDeadLeg_pres (w : TypedWorld) : HandlerPres w .clearDeadLeg := by
+  intro c metas signers ix hCpi sPost hB hInv _ _ hRun _
+  obtain ⟨u, _, _, _, _, cert⟩ := handleClearDeadLeg_core_spec w hB hRun
+  exact dmp_stepFacts w hCpi hInv u cert .clearDeadLeg
 end Percolator.Verify.TypedTradeWire1
