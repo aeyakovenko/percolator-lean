@@ -54,6 +54,9 @@ import Percolator.Verify.TypedUnwindStutter
 import Percolator.Verify.TypedRewardExitLiveness
 import Percolator.Verify.TypedWithdrawQueueNi
 import Percolator.Verify.TypedReduceOnlyAdmission
+import Percolator.Verify.TypedReduceOnlyForwardPrefix
+import Percolator.Verify.TypedReduceOnlyForwardStep
+import Percolator.Verify.TypedReduceOnlyForward
 import Percolator.Verify.TypedWithdrawQueueNiAgave
 import Percolator.Verify.TypedPortfolioSumsTrace
 import Percolator.Verify.TypedLiqChainCommit
@@ -192,6 +195,9 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedLiqMode1StackFrame.",
     "Percolator.Verify.TypedMarketSumsT3.",
     "Percolator.Verify.TypedLiqMode1Exists.",
+    "Percolator.Verify.TypedReduceOnlyForwardPrefix.",
+    "Percolator.Verify.TypedReduceOnlyForwardStep.",
+    "Percolator.Verify.TypedReduceOnlyForward.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try
