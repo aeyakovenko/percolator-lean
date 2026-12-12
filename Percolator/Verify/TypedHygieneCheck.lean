@@ -47,6 +47,11 @@ import Percolator.Verify.TypedVaultExitLiveness
 import Percolator.Verify.TypedInsExitLiveness
 import Percolator.Verify.TypedIncentivesNotice
 import Percolator.Verify.TypedMarketCreateRules
+import Percolator.Verify.TypedPortfolioSumsSV
+import Percolator.Verify.TypedBufferExitLiveness
+import Percolator.Verify.TypedVetoComposition
+import Percolator.Verify.TypedLiqAdlExports
+import Percolator.Verify.TypedSequentialShortfall
 import LeanSVM.Verify.Hygiene
 
 /-!
