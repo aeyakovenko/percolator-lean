@@ -184,6 +184,282 @@ theorem reward_receipt_frame {sg : List Nat} {s t : St} (st : Step sg s t) (b : 
     · exact absurd (hb ▸ hk) nb
     · exact Or.inr (Or.inr hr)
 
+/-- Epoch + global 3-bucket state tracking cumulative closed bid weight `claimedBids` and
+    `pending`/`rollover` buckets across `handleClaimQuote`'s final-receipt dust sweep. -/
+structure SweepSt where
+  pot : Nat
+  virt : Nat
+  tot : Nat
+  paid : Nat
+  claimed : Nat
+  claimedBids : Nat
+  pending : Nat
+  rollover : Nat
+  vault : Nat
+  settled : Bool
+  recs : List Rec
+
+def SweepSt.init (Q V prevPending prevRollover prevVault : Nat) : SweepSt :=
+  ⟨Q, V, 0, 0, 0, 0, prevPending, prevRollover, prevVault + Q, false, []⟩
+
+def SweepSt.pay (s : SweepSt) (a : Nat) : Nat := batchPayoutNat s.pot a s.tot s.virt
+
+def SweepSt.close (s : SweepSt) (a : Nat) (rs : List Rec) : SweepSt :=
+  let payout := s.pay a
+  let claimed1 := s.claimed + payout
+  let claimedBids1 := s.claimedBids + a
+  let pending1 := s.pending - payout
+  let isFinal := 0 < s.tot ∧ claimedBids1 = s.tot
+  let dust := if isFinal then s.paid - claimed1 else 0
+  { s with
+    claimed := if isFinal then s.paid else claimed1
+    claimedBids := claimedBids1
+    pending := pending1 - dust
+    rollover := s.rollover + dust
+    vault := s.vault - payout
+    recs := rs }
+
+inductive SweepStep (sg : List Nat) : SweepSt → SweepSt → Prop
+  | bidNew (s : SweepSt) (k x : Nat) (_ : k ∈ sg) (_ : s.settled = false) (_ : 0 < x) :
+      SweepStep sg s { s with tot := s.tot + x, recs := ⟨k, x, false⟩ :: s.recs }
+  | bidTop (s : SweepSt) (pre post : List Rec) (k a x : Nat) (_ : k ∈ sg) (_ : s.settled = false)
+      (_ : 0 < x) (_ : s.recs = pre ++ ⟨k, a, false⟩ :: post) :
+      SweepStep sg s { s with tot := s.tot + x, recs := pre ++ ⟨k, a + x, false⟩ :: post }
+  | settle (s : SweepSt) (_ : s.settled = false) :
+      SweepStep sg s { s with
+        settled := true
+        paid := epochQuotePaidNat s.pot s.tot s.virt
+        pending := s.pending + epochQuotePaidNat s.pot s.tot s.virt
+        rollover := s.rollover + (s.pot - epochQuotePaidNat s.pot s.tot s.virt) }
+  | claim (s : SweepSt) (pre post : List Rec) (k a : Nat) (_ : k ∈ sg) (_ : s.settled = true)
+      (_ : s.recs = pre ++ ⟨k, a, false⟩ :: post) :
+      SweepStep sg s (s.close a (pre ++ ⟨k, a, true⟩ :: post))
+
+inductive SweepReach : SweepSt → Prop
+  | init (Q V prevPending prevRollover prevVault : Nat) :
+      SweepReach (SweepSt.init Q V prevPending prevRollover prevVault)
+  | step {sg : List Nat} {s t : SweepSt} : SweepReach s → SweepStep sg s t → SweepReach t
+
+private def doneAmt (r : Rec) : Nat := if r.done then r.amt else 0
+
+private def SweepInv (s : SweepSt) : Prop :=
+  s.paid ≤ s.pot ∧ s.claimed ≤ s.paid ∧ s.paid - s.claimed ≤ s.pending ∧
+  s.tot = (s.recs.map Rec.amt).sum ∧
+  s.claimedBids = (s.recs.map doneAmt).sum ∧
+  (∀ r ∈ s.recs, 0 < r.amt) ∧
+  (s.settled = false → s.paid = 0 ∧ s.claimed = 0 ∧ s.claimedBids = 0 ∧
+    ∀ r ∈ s.recs, r.done = false) ∧
+  (s.settled = true →
+    (s.recs.map (Rec.owed s.pot s.tot s.virt)).sum ≤ s.paid - s.claimed ∧
+    (0 < s.tot ∧ s.claimedBids = s.tot → s.claimed = s.paid))
+
+private theorem map_doneAmt_le_amt (rs : List Rec) :
+    (rs.map doneAmt).sum ≤ (rs.map Rec.amt).sum := by
+  induction rs with
+  | nil => simp
+  | cons r tl ih =>
+    simp only [List.map_cons, List.sum_cons, doneAmt]
+    cases r.done
+    · simp
+      omega
+    · simp
+      omega
+
+private theorem all_done_of_sum_eq (rs : List Rec) (hpos : ∀ r ∈ rs, 0 < r.amt)
+    (heq : (rs.map doneAmt).sum = (rs.map Rec.amt).sum) :
+    ∀ r ∈ rs, r.done = true := by
+  induction rs with
+  | nil =>
+    intro r hr
+    cases hr
+  | cons r tl ih =>
+    have h1 : doneAmt r ≤ r.amt := by
+      unfold doneAmt
+      cases r.done
+      · simp
+      · simp
+    have h2 := map_doneAmt_le_amt tl
+    simp only [List.map_cons, List.sum_cons] at heq
+    have hlt := hpos r List.mem_cons_self
+    have htl := ih (fun x hx => hpos x (List.mem_cons_of_mem _ hx)) (by omega)
+    intro x hx
+    rcases List.mem_cons.mp hx with rfl | hx
+    · unfold doneAmt at h1 h2 heq
+      cases hd : x.done
+      · simp [hd] at heq
+        omega
+      · rfl
+    · exact htl x hx
+
+private theorem sum_owed_zero_of_all_done (Q B V : Nat) (rs : List Rec)
+    (hall : ∀ r ∈ rs, r.done = true) :
+    (rs.map (Rec.owed Q B V)).sum = 0 := by
+  induction rs with
+  | nil => rfl
+  | cons r tl ih =>
+    simp only [List.map_cons, List.sum_cons]
+    have hr : Rec.owed Q B V r = 0 := by simp [Rec.owed, hall r List.mem_cons_self]
+    rw [hr, ih (fun x hx => hall x (List.mem_cons_of_mem _ hx))]
+
+private theorem sweepInv_reach {s : SweepSt} (h : SweepReach s) : SweepInv s := by
+  induction h with
+  | init Q V prevPending prevRollover prevVault =>
+    simp [SweepInv, SweepSt.init]
+  | @step sg s t _ st ih =>
+    obtain ⟨hpp, hcp, hpd, ht, hcb, hpos, hu, hs⟩ := ih
+    cases st with
+    | bidNew k x _ op hx =>
+      obtain ⟨hp, hc, hcb0, hd⟩ := hu op
+      refine ⟨hpp, hcp, hpd, by simp [ht, Nat.add_comm], by simp [hcb, doneAmt], ?_, ?_, ?_⟩
+      · intro r hr
+        rcases List.mem_cons.mp hr with rfl | hr
+        · exact hx
+        · exact hpos r hr
+      · intro _
+        refine ⟨hp, hc, hcb0, fun r hr => ?_⟩
+        rcases List.mem_cons.mp hr with rfl | hr
+        · rfl
+        · exact hd r hr
+      · intro hs'
+        simp [op] at hs'
+    | bidTop pre post k a x _ op hx sp =>
+      obtain ⟨hp, hc, hcb0, hd⟩ := hu op
+      have ha : 0 < a := hpos ⟨k, a, false⟩ (by simp [sp])
+      refine ⟨hpp, hcp, hpd, ?_, ?_, ?_, ?_, ?_⟩
+      · simp only [sp, List.map_append, List.map_cons, List.sum_append, List.sum_cons] at ht ⊢
+        omega
+      · simp only [sp, List.map_append, List.map_cons, List.sum_append, List.sum_cons, doneAmt] at hcb ⊢
+        exact hcb
+      · intro r hr
+        simp only [List.mem_append, List.mem_cons] at hr
+        rcases hr with hr | rfl | hr
+        · exact hpos r (by simp [sp, hr])
+        · simp only
+          omega
+        · exact hpos r (by simp [sp, hr])
+      · intro _
+        refine ⟨hp, hc, hcb0, fun r hr => ?_⟩
+        simp only [List.mem_append, List.mem_cons] at hr
+        rcases hr with hr | rfl | hr
+        · exact hd r (by simp [sp, hr])
+        · rfl
+        · exact hd r (by simp [sp, hr])
+      · intro hs'
+        simp [op] at hs'
+    | settle op =>
+      obtain ⟨hp, hc, hcb0, hd⟩ := hu op
+      have key := (batch_solvency_all_bidders_claimable s.pot s.virt (s.recs.map Rec.amt)).1
+      have eq : (s.recs.map (Rec.owed s.pot s.tot s.virt)).sum = ((s.recs.map Rec.amt).map
+          (fun b => batchPayoutNat s.pot b (s.recs.map Rec.amt).sum s.virt)).sum := by
+        rw [List.map_map, ← ht]
+        congr 1
+        apply List.map_congr_left
+        intro r hr
+        simp [Rec.owed, hd r hr]
+      rw [← ht] at key eq
+      have hle := (epochQuotePaid_le_pot s.pot s.tot s.virt).1
+      dsimp only [SweepInv]
+      refine ⟨hle, by omega, by omega, ht, hcb, hpos, by simp, fun _ => ⟨by omega, fun hf => ?_⟩⟩
+      exfalso
+      omega
+    | claim pre post k a _ st sp =>
+      obtain ⟨howed, hfin⟩ := hs st
+      have ha : 0 < a := hpos ⟨k, a, false⟩ (by simp [sp])
+      have htotPos : 0 < s.tot := by
+        have := le_sum_of_mem (x := a) (l := s.recs.map Rec.amt) (by simp [sp])
+        omega
+      have htot' : (pre ++ ⟨k, a, true⟩ :: post).map Rec.amt = s.recs.map Rec.amt := by
+        simp [sp]
+      have hcb' : ((pre ++ ⟨k, a, true⟩ :: post).map doneAmt).sum = s.claimedBids + a := by
+        rw [hcb, sp]
+        simp only [List.map_append, List.map_cons, List.sum_append, List.sum_cons, doneAmt,
+          Bool.false_eq_true, ↓reduceIte]
+        omega
+      have owedSplit : (s.recs.map (Rec.owed s.pot s.tot s.virt)).sum =
+          s.pay a + ((pre ++ ⟨k, a, true⟩ :: post).map (Rec.owed s.pot s.tot s.virt)).sum := by
+        rw [sp]
+        simp only [List.map_append, List.map_cons, List.sum_append, List.sum_cons, Rec.owed,
+          Bool.false_eq_true, ↓reduceIte, SweepSt.pay]
+        omega
+      have hpayLe : s.pay a ≤ s.paid - s.claimed := by omega
+      have hpos' : ∀ r ∈ pre ++ ⟨k, a, true⟩ :: post, 0 < r.amt := by
+        intro r hr
+        simp only [List.mem_append, List.mem_cons] at hr
+        rcases hr with hr | rfl | hr
+        · exact hpos r (by simp [sp, hr])
+        · exact ha
+        · exact hpos r (by simp [sp, hr])
+      dsimp only [SweepInv, SweepSt.close] at hpp hcp hpd ht hcb hs ⊢
+      by_cases hf : 0 < s.tot ∧ s.claimedBids + a = s.tot
+      · have hall : ∀ r ∈ pre ++ ⟨k, a, true⟩ :: post, r.done = true :=
+          all_done_of_sum_eq _ hpos' (by
+            rw [hcb', htot', ← ht]
+            exact hf.2)
+        have hzero : ((pre ++ ⟨k, a, true⟩ :: post).map (Rec.owed s.pot s.tot s.virt)).sum = 0 :=
+          sum_owed_zero_of_all_done s.pot s.tot s.virt _ hall
+        have hite : (if 0 < s.tot ∧ s.claimedBids + a = s.tot then s.paid - (s.claimed + s.pay a) else 0) =
+            s.paid - (s.claimed + s.pay a) := ite_eq_left hf
+        rw [ite_eq_left hf, hite]
+        refine ⟨hpp, Nat.le_refl _, by simp [Nat.sub_self], by rw [htot', ht], hcb'.symm, hpos',
+          by simp [st], fun _ => ?_⟩
+        rw [hzero]
+        exact ⟨Nat.zero_le _, fun _ => rfl⟩
+      · have hite : (if 0 < s.tot ∧ s.claimedBids + a = s.tot then s.paid - (s.claimed + s.pay a) else 0) = 0 :=
+          ite_eq_right hf
+        rw [ite_eq_right hf, hite]
+        refine ⟨hpp, by omega, by omega, by rw [htot', ht], hcb'.symm, hpos', by simp [st], fun _ => ⟨by omega, ?_⟩⟩
+        intro hne
+        exact absurd hne hf
+
+/-- Exact non-wrapping 3-bucket `Nat` conservation across every `ClaimQuote` step (with or
+    without final-receipt dust sweep): `pending' + rollover' + payout = pending + rollover`. -/
+theorem reward_dust_sweep_three_bucket_conserved {sg : List Nat} {s t : SweepSt}
+    (hr : SweepReach s) (hst : SweepStep sg s t) :
+    (∀ pre post k a, s.recs = pre ++ ⟨k, a, false⟩ :: post → s.settled = true →
+      let t' := s.close a (pre ++ ⟨k, a, true⟩ :: post)
+      t'.pending + t'.rollover + s.pay a = s.pending + s.rollover) ∧
+    (s.settled = false → t.settled = true →
+      t.pending + t.rollover = s.pending + s.rollover + s.pot) := by
+  obtain ⟨hpp, hcp, hpd, _, _, _, _, _⟩ := sweepInv_reach hr
+  refine ⟨fun pre post k a sp st => ?_, fun hop hst' => ?_⟩
+  · dsimp only [SweepSt.close]
+    obtain ⟨howed, _⟩ := (sweepInv_reach hr).2.2.2.2.2.2.2 st
+    have owedSplit : (s.recs.map (Rec.owed s.pot s.tot s.virt)).sum =
+        s.pay a + ((pre ++ ⟨k, a, true⟩ :: post).map (Rec.owed s.pot s.tot s.virt)).sum := by
+      rw [sp]
+      simp only [List.map_append, List.map_cons, List.sum_append, List.sum_cons, Rec.owed,
+        Bool.false_eq_true, ↓reduceIte, SweepSt.pay]
+      omega
+    by_cases hf : 0 < s.tot ∧ s.claimedBids + a = s.tot
+    · rw [ite_eq_left hf]
+      omega
+    · rw [ite_eq_right hf]
+      omega
+  · cases hst with
+    | bidNew _ _ _ _ => simp [hop] at hst'
+    | bidTop _ _ _ _ _ _ _ _ => simp [hop] at hst'
+    | settle =>
+      dsimp only
+      have := (epochQuotePaid_le_pot s.pot s.tot s.virt).2
+      omega
+    | claim _ _ _ _ _ st => simp [hop] at st
+
+/-- At final receipt closure (`tot > 0 ∧ claimedBids = tot`), remaining unclaimed dust is `0`:
+    `claimed = paid`, and all receipts in `recs` are closed. -/
+theorem reward_dust_sweep_zero_dust_at_completion {s : SweepSt} (hr : SweepReach s)
+    (st : s.settled = true) (hpos : 0 < s.tot) (hfin : s.claimedBids = s.tot) :
+    s.claimed = s.paid ∧ ∀ r ∈ s.recs, r.done = true := by
+  obtain ⟨_, _, _, ht, hcb, hp, _, hs⟩ := sweepInv_reach hr
+  exact ⟨(hs st).2 ⟨hpos, hfin⟩, all_done_of_sum_eq s.recs hp (by rw [← hcb, ← ht, hfin])⟩
+
+/-- A resolved market's sub-minimum final drain runs with `virtBids = 0`, so any positive bid
+    (`B > 0`) clears 100% of `Q` (`quotePaid = Q`, `rollover = 0`) on the first batch. -/
+theorem reward_resolved_submin_zero_virt_clears (Q B : Nat) (hB : 0 < B) :
+    epochQuotePaidNat Q B 0 = Q ∧ epochRolloverNat Q B 0 = 0 := by
+  unfold epochRolloverNat epochQuotePaidNat batchPayoutNat
+  rw [ite_eq_right (fun h => absurd h (by omega)), Nat.add_zero, Nat.mul_div_cancel Q hB]
+  exact ⟨rfl, Nat.sub_self Q⟩
+
 open Lean Elab Command in
 #eval show CommandElabM Unit from liftTermElabM do
   LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedRewardExitLiveness."

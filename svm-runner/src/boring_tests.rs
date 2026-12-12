@@ -17686,6 +17686,635 @@ pub fn test_89_ewma_oracle_after_hours_band(elf: &[u8], ewma_oracle_elf: &[u8]) 
     println!("  [t89] EwmaOracle optional after-hours last-close band PASSED!");
 }
 
+/// Test 91: Issue #98 (`RewardModule` sub-minimum resolved drain & final-receipt dust sweep):
+///   (A) Item 1: `STATUS_RESOLVED` market with `rewardAccrued = 1 < minBatchQuote = 2` drains cleanly
+///       to `0` via `StartEpoch` (with `virtBids = 0` so the final 1-atom batch settles 100% cleanly),
+///       unlocking Core `CloseAccount` (`rewardAccrued == 0`). Meanwhile an active (`STATUS_ACTIVE`)
+///       market with sub-minimum `rewardAccrued` OR a resolved market with `totalPot == 0` still
+///       reverts `Custom(408)` (`RErr.belowMinBatch`).
+///   (B) Item 2: Multi-bidder rounding dust (`Q = 2`, `reserveRateE6 = 500_000` => `virtBids = 1`,
+///       two bidders each bidding `1` atom => `quotePaid = 1`, both payouts `0`) sweeps the `1`-atom
+///       rounding dust from `pendingClaims` into `rolloverQuote` on the 2nd (final) `ClaimQuote`,
+///       leaving `pendingClaims == 0`, `claimedQuote == quotePaid`, and both receipts closed & rent-reclaimed.
+pub fn test_91_reward_issue98_regressions(elf: &[u8], reward_elf: &[u8]) {
+    let rew_prog = Address::new_unique();
+    let make_target_mint = |svm: &mut LiteSVM| -> Address {
+        let tm = Address::new_unique();
+        let mut md = vec![0u8; 82];
+        md[36..44].copy_from_slice(&(1_000_000 * POS_SCALE).to_le_bytes());
+        md[44] = 6;
+        md[45] = 1;
+        svm.set_account(
+            tm,
+            Account {
+                lamports: 10_000_000,
+                data: md,
+                owner: TOKEN_PROGRAM_ID,
+                executable: false,
+                rent_epoch: 0,
+            },
+        )
+        .unwrap();
+        tm
+    };
+
+    // -------------------------------------------------------------------------
+    // (A) Item 1: Resolved market sub-minimum final drain (`rewardAccrued = 1 < minBatchQuote = 2`)
+    // -------------------------------------------------------------------------
+    {
+        let mut e = BoringEnv::new(elf);
+        e.svm.add_program(rew_prog, reward_elf).unwrap();
+        let rew_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let rew_cfg = rew_cfg_kp.pubkey();
+        let (rew_pda, rew_bump) = Address::find_program_address(&[b"rewm", rew_cfg.as_ref()], &rew_prog);
+        let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        // Donate-only market (`bufferAuth == None`) so `1`-atom orphan buffer sweeps cleanly to
+        // `mkt.rewardAccrued` at `ResolveMarket`, pinning `rewardAccrued == 1` on `STATUS_RESOLVED`.
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, mkt, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                POS_SCALE, 1000, 500, 50, 0, 50, 1_000_000 * POS_SCALE, 10, 50, 1,
+                Some(rew_pda), 0, None, None, None,
+            ),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.push(mkt);
+
+        // Active market with sub-minimum fee balance (`4 < 5`) still rejects `StartEpoch` with `408`.
+        let m_act = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        let act_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let act_cfg = act_cfg_kp.pubkey();
+        let (act_pda, act_bump) = Address::find_program_address(&[b"rewm", act_cfg.as_ref()], &rew_prog);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, m_act, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                POS_SCALE, 1000, 500, 50, 10, 50, 1_000_000 * POS_SCALE, 10, 50, 1,
+                Some(act_pda), 0, None, None, None,
+            ),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.push(m_act);
+
+        let t_mint = make_target_mint(&mut e.svm);
+        let rew_qv = create_tok_acc(&mut e.svm, &e.mint, &rew_pda, 0);
+        let rew_esc = create_tok_acc(&mut e.svm, &t_mint, &rew_pda, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(
+                rew_prog, rew_cfg, e.payer.pubkey(), e.prog_id, e.dex, mkt, rew_pda,
+                e.mint, rew_qv, TOKEN_PROGRAM_ID, t_mint, rew_esc, TOKEN_PROGRAM_ID, None,
+                rew_bump, 0, 32, 2, 100_000,
+            ),
+            &e.payer,
+            &[&e.payer, &rew_cfg_kp],
+        );
+
+        let act_qv = create_tok_acc(&mut e.svm, &e.mint, &act_pda, 0);
+        let act_esc = create_tok_acc(&mut e.svm, &t_mint, &act_pda, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(
+                rew_prog, act_cfg, e.payer.pubkey(), e.prog_id, e.dex, m_act, act_pda,
+                e.mint, act_qv, TOKEN_PROGRAM_ID, t_mint, act_esc, TOKEN_PROGRAM_ID, None,
+                act_bump, 0, 32, 5, 100_000,
+            ),
+            &e.payer,
+            &[&e.payer, &act_cfg_kp],
+        );
+
+        let t1 = e.create_trader(1_000 * POS_SCALE, 100 * POS_SCALE);
+        let t2 = e.create_trader(1_000 * POS_SCALE, 100 * POS_SCALE);
+        // Notional = 1_000 atoms * $1 -> 10 bps fee = 1 atom per leg = 2 atoms total (`< minBatch = 5`).
+        e.trade(m_act, &t1, &t2, 0, 1_000);
+        assert_eq!(read_u64(&e.svm, &m_act, MKT_REWARD_ACCRUED), 2);
+        let ep_act_fail = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_err_custom(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, act_cfg, ep_act_fail, e.dex, m_act, act_pda,
+                e.mint, e.dex_vault, act_qv, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+            408,
+            "Active market with rewardAccrued < minBatchQuote still reverts belowMinBatch (408)",
+        );
+
+        // Deposit 1 atom to donate-only buffer on `mkt`, wind down, and resolve -> `rewardAccrued = 1`.
+        e.deposit_buffer(mkt, 1);
+        e.advance_slot(60);
+        send_ok(&mut e.svm, ix_start_wind_down(e.prog_id, mkt, e.admin.pubkey()), &e.payer, &[&e.payer, &e.admin]);
+        send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, mkt), &e.payer, &[&e.payer]);
+        assert_eq!(read_u8(&e.svm, &mkt, MKT_STATUS), 2, "Market must reach STATUS_RESOLVED");
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_REWARD_ACCRUED), 1, "1-atom orphan buffer swept to rewardAccrued");
+
+        // Core `CloseAccount` rejects while `rewardAccrued > 0`.
+        send_err_custom(
+            &mut e.svm,
+            ix_close_account(e.prog_id, mkt, e.admin.pubkey(), e.admin.pubkey()),
+            &e.payer,
+            &[&e.payer, &e.admin],
+            119,
+            "Core CloseAccount rejects resolved market with nonzero rewardAccrued",
+        );
+
+        // Item 1 fix: `StartEpoch` on `STATUS_RESOLVED` drains `rewardAccrued = 1 < minBatchQuote = 2`!
+        let ep = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, rew_cfg, ep, e.dex, mkt, rew_pda,
+                e.mint, e.dex_vault, rew_qv, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_REWARD_ACCRUED), 0, "rewardAccrued drained cleanly to 0");
+        assert_eq!(token_amount(&e.svm, &rew_qv), 1, "quoteVault holds exact 1 drained atom");
+        assert_eq!(read_u64(&e.svm, &ep, 48), 1, "EpochState.quotePot == 1");
+        assert_eq!(read_u64(&e.svm, &ep, 56), 0, "EpochState.virtBids == 0 on resolved sub-min batch");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 360), 1, "activeQuote == 1");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 0, "rolloverQuote == 0");
+
+        // Now Core `CloseAccount` succeeds cleanly and reclaims 100% rent!
+        let admin_lam_pre = e.svm.get_account(&e.admin.pubkey()).unwrap().lamports;
+        send_ok(
+            &mut e.svm,
+            ix_close_account(e.prog_id, mkt, e.admin.pubkey(), e.admin.pubkey()),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        assert_eq!(
+            e.svm.get_account(&e.admin.pubkey()).unwrap().lamports - admin_lam_pre,
+            10_000_000,
+            "CloseAccount reclaims full rent after resolved sub-min StartEpoch drain",
+        );
+        e.markets.retain(|x| *x != mkt);
+
+        // Clear the 1-atom batch completely (`virtBids = 0 => quotePaid = 1, rollover = 0`).
+        let bidder = Keypair::new();
+        e.svm.airdrop(&bidder.pubkey(), 1_000_000_000).unwrap();
+        let bidder_t = create_tok_acc(&mut e.svm, &t_mint, &bidder.pubkey(), 100);
+        let bidder_q = create_tok_acc(&mut e.svm, &e.mint, &bidder.pubkey(), 0);
+        let rec_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, rew_cfg, ep, rec_kp.pubkey(), bidder.pubkey(),
+                bidder_t, rew_esc, t_mint, TOKEN_PROGRAM_ID, 5,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder, &rec_kp],
+        );
+        let end_slot = read_u64(&e.svm, &ep, 88);
+        e.advance_slot(end_slot - e.slot + 1);
+        send_ok(
+            &mut e.svm,
+            ix_settle_epoch(rew_prog, rew_cfg, ep, rew_pda, rew_esc, t_mint, TOKEN_PROGRAM_ID, None),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep, 72), 1, "virtBids=0 pays 100% of final 1-atom pot");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 0, "final resolved rolloverQuote == 0");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 376), 1, "pendingClaims == 1");
+        send_ok(
+            &mut e.svm,
+            ix_claim_quote(
+                rew_prog, rew_cfg, ep, rec_kp.pubkey(), bidder.pubkey(), rew_pda,
+                rew_qv, bidder_q, e.mint, TOKEN_PROGRAM_ID,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder],
+        );
+        assert_eq!(token_amount(&e.svm, &bidder_q), 1, "bidder claimed exact final 1 atom");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 376), 0, "pendingClaims == 0");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 0, "rolloverQuote == 0");
+        assert_eq!(read_u64(&e.svm, &ep, 96), 1, "claimedQuote == 1");
+        assert_eq!(read_u64(&e.svm, &ep, 104), 5, "claimedBids == totalBids == 5");
+        assert_eq!(token_amount(&e.svm, &rew_qv), 0, "quoteVault completely drained to 0");
+
+        // Resolved & closed market with `totalPot == 0` must still reject empty `StartEpoch` (`408`).
+        let ep_empty = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_err_custom(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, rew_cfg, ep_empty, e.dex, mkt, rew_pda,
+                e.mint, e.dex_vault, rew_qv, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+            408,
+            "StartEpoch with totalPot == 0 still reverts belowMinBatch (408)",
+        );
+        // Close remaining open positions on `m_act` cleanly before `e.check`.
+        e.touch_oracle(m_act);
+        e.trade(m_act, &t1, &t2, 1, 1_000);
+        e.check("t91-item1-resolved-submin-drain");
+    }
+
+    // -------------------------------------------------------------------------
+    // (B) Item 2: Multi-bidder rounding dust sweep on final receipt closure
+    // -------------------------------------------------------------------------
+    {
+        let mut e = BoringEnv::new(elf);
+        e.svm.add_program(rew_prog, reward_elf).unwrap();
+        let rew_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let rew_cfg = rew_cfg_kp.pubkey();
+        let (rew_pda, rew_bump) = Address::find_program_address(&[b"rewm", rew_cfg.as_ref()], &rew_prog);
+        let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, mkt, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                POS_SCALE, 1000, 500, 50, 10, 50, 1_000_000 * POS_SCALE, 10, 50, 1,
+                Some(rew_pda), 0, None, None, None,
+            ),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.push(mkt);
+        let t_mint = make_target_mint(&mut e.svm);
+        let rew_qv = create_tok_acc(&mut e.svm, &e.mint, &rew_pda, 0);
+        let rew_esc = create_tok_acc(&mut e.svm, &t_mint, &rew_pda, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(
+                rew_prog, rew_cfg, e.payer.pubkey(), e.prog_id, e.dex, mkt, rew_pda,
+                e.mint, rew_qv, TOKEN_PROGRAM_ID, t_mint, rew_esc, TOKEN_PROGRAM_ID, None,
+                rew_bump, 0, 32, 2, 500_000,
+            ),
+            &e.payer,
+            &[&e.payer, &rew_cfg_kp],
+        );
+
+        let t1 = e.create_trader(1_000 * POS_SCALE, 100 * POS_SCALE);
+        let t2 = e.create_trader(1_000 * POS_SCALE, 100 * POS_SCALE);
+        e.trade(mkt, &t1, &t2, 0, 1_000);
+        assert_eq!(read_u64(&e.svm, &mkt, MKT_REWARD_ACCRUED), 2, "Exact Q = 2 fee accrued");
+
+        let ep1 = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, rew_cfg, ep1, e.dex, mkt, rew_pda,
+                e.mint, e.dex_vault, rew_qv, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 48), 2, "quotePot == 2");
+        assert_eq!(read_u64(&e.svm, &ep1, 56), 1, "virtBids == ceil(2 * 500_000 / 1_000_000) == 1");
+
+        let bidder_a = Keypair::new();
+        let bidder_b = Keypair::new();
+        e.svm.airdrop(&bidder_a.pubkey(), 1_000_000_000).unwrap();
+        e.svm.airdrop(&bidder_b.pubkey(), 1_000_000_000).unwrap();
+        let ba_t = create_tok_acc(&mut e.svm, &t_mint, &bidder_a.pubkey(), 10);
+        let bb_t = create_tok_acc(&mut e.svm, &t_mint, &bidder_b.pubkey(), 10);
+        let ba_q = create_tok_acc(&mut e.svm, &e.mint, &bidder_a.pubkey(), 0);
+        let bb_q = create_tok_acc(&mut e.svm, &e.mint, &bidder_b.pubkey(), 0);
+        let rec_a = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        let rec_b = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, rew_cfg, ep1, rec_a.pubkey(), bidder_a.pubkey(),
+                ba_t, rew_esc, t_mint, TOKEN_PROGRAM_ID, 1,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder_a, &rec_a],
+        );
+        send_ok(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, rew_cfg, ep1, rec_b.pubkey(), bidder_b.pubkey(),
+                bb_t, rew_esc, t_mint, TOKEN_PROGRAM_ID, 1,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder_b, &rec_b],
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 64), 2, "totalBids == 2");
+
+        let end1 = read_u64(&e.svm, &ep1, 88);
+        e.advance_slot(end1 - e.slot + 1);
+        send_ok(
+            &mut e.svm,
+            ix_settle_epoch(rew_prog, rew_cfg, ep1, rew_pda, rew_esc, t_mint, TOKEN_PROGRAM_ID, None),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 72), 1, "quotePaid == floor(2 * 2 / 3) == 1");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 1, "rolloverQuote == 1 before dust sweep");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 376), 1, "pendingClaims == 1 before dust sweep");
+
+        // 1st claim: payout = floor(2 * 1 / 3) = 0, claimedBids = 1 < totalBids = 2 (no dust sweep yet).
+        let a_lam_pre = e.svm.get_account(&bidder_a.pubkey()).unwrap().lamports;
+        let rec_a_lam = e.svm.get_account(&rec_a.pubkey()).unwrap().lamports;
+        send_ok(
+            &mut e.svm,
+            ix_claim_quote(
+                rew_prog, rew_cfg, ep1, rec_a.pubkey(), bidder_a.pubkey(), rew_pda,
+                rew_qv, ba_q, e.mint, TOKEN_PROGRAM_ID,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder_a],
+        );
+        assert_eq!(token_amount(&e.svm, &ba_q), 0, "1st bidder individual payout == 0");
+        assert!(
+            e.svm.get_account(&rec_a.pubkey()).map_or(0, |a| a.lamports) == 0,
+            "1st receipt closed and purged (0 lamports)",
+        );
+        assert_eq!(
+            e.svm.get_account(&bidder_a.pubkey()).unwrap().lamports - a_lam_pre,
+            rec_a_lam,
+            "1st bidder reclaimed receipt rent",
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 104), 1, "claimedBids == 1");
+        assert_eq!(read_u64(&e.svm, &ep1, 96), 0, "claimedQuote == 0 before final receipt");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 376), 1, "pendingClaims stays 1 until final receipt closes");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 1, "rolloverQuote stays 1 until final receipt closes");
+
+        // 2nd (final) claim: payout = 0, claimedBids = 2 == totalBids -> sweeps 1-atom dust!
+        let b_lam_pre = e.svm.get_account(&bidder_b.pubkey()).unwrap().lamports;
+        let rec_b_lam = e.svm.get_account(&rec_b.pubkey()).unwrap().lamports;
+        send_ok(
+            &mut e.svm,
+            ix_claim_quote(
+                rew_prog, rew_cfg, ep1, rec_b.pubkey(), bidder_b.pubkey(), rew_pda,
+                rew_qv, bb_q, e.mint, TOKEN_PROGRAM_ID,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder_b],
+        );
+        assert_eq!(token_amount(&e.svm, &bb_q), 0, "2nd bidder individual payout == 0");
+        assert!(
+            e.svm.get_account(&rec_b.pubkey()).map_or(0, |a| a.lamports) == 0,
+            "2nd receipt closed and purged (0 lamports)",
+        );
+        assert_eq!(
+            e.svm.get_account(&bidder_b.pubkey()).unwrap().lamports - b_lam_pre,
+            rec_b_lam,
+            "2nd bidder reclaimed receipt rent",
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 104), 2, "claimedBids == totalBids == 2");
+        assert_eq!(read_u64(&e.svm, &ep1, 96), 1, "claimedQuote == quotePaid == 1 (dust marked swept)");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 376), 0, "pendingClaims == 0 (rounding dust swept!)");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 2, "rolloverQuote == 2 (1 + 1 dust swept)");
+        assert_eq!(token_amount(&e.svm, &rew_qv), 2, "quoteVault == active + rollover + pending == 2");
+
+        // Swept dust alone (`rolloverQuote = 2 >= minBatchQuote = 2`, `pulled = 0`) unlocks Epoch 2!
+        e.touch_oracle(mkt);
+        e.trade(mkt, &t1, &t2, 1, 1_000);
+        let ep2 = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, rew_cfg, ep2, e.dex, mkt, rew_pda,
+                e.mint, e.dex_vault, rew_qv, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep2, 48), 2, "Epoch 2 clears the 2 swept rollover atoms");
+        assert_eq!(read_u64(&e.svm, &rew_cfg, 368), 0, "rolloverQuote == 0 after Epoch 2 start");
+        e.check("t91-item2-rounding-dust-sweep");
+    }
+
+    // -------------------------------------------------------------------------
+    // (C) Post-close rollover drain (`!mktIsLive`) & terminal `minBatchQuote = 1`
+    // -------------------------------------------------------------------------
+    {
+        let mut e = BoringEnv::new(elf);
+        e.svm.add_program(rew_prog, reward_elf).unwrap();
+        let t_mint = make_target_mint(&mut e.svm);
+
+        // (C1) Post-close rollover drain (`!mktIsLive` + `rolloverQuote = 1 < minBatchQuote = 2`)
+        let cfg1_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let cfg1 = cfg1_kp.pubkey();
+        let (pda1, bump1) = Address::find_program_address(&[b"rewm", cfg1.as_ref()], &rew_prog);
+        let m_c = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, m_c, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                POS_SCALE, 1000, 500, 50, 0, 50, 1_000_000 * POS_SCALE, 10, 50, 1,
+                Some(pda1), 0, None, None, None,
+            ),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.push(m_c);
+        let qv1 = create_tok_acc(&mut e.svm, &e.mint, &pda1, 0);
+        let esc1 = create_tok_acc(&mut e.svm, &t_mint, &pda1, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(
+                rew_prog, cfg1, e.payer.pubkey(), e.prog_id, e.dex, m_c, pda1,
+                e.mint, qv1, TOKEN_PROGRAM_ID, t_mint, esc1, TOKEN_PROGRAM_ID, None,
+                bump1, 0, 32, 2, 1_000_000,
+            ),
+            &e.payer,
+            &[&e.payer, &cfg1_kp],
+        );
+        e.deposit_buffer(m_c, 2);
+        e.advance_slot(60);
+        send_ok(&mut e.svm, ix_start_wind_down(e.prog_id, m_c, e.admin.pubkey()), &e.payer, &[&e.payer, &e.admin]);
+        send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, m_c), &e.payer, &[&e.payer]);
+
+        let ep1 = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, cfg1, ep1, e.dex, m_c, pda1,
+                e.mint, e.dex_vault, qv1, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 48), 2);
+        assert_eq!(read_u64(&e.svm, &ep1, 56), 2);
+
+        // Close `m_c` via Core `CloseAccount` BEFORE Epoch 1 settles (`m_c` is now `!mktIsLive`).
+        send_ok(
+            &mut e.svm,
+            ix_close_account(e.prog_id, m_c, e.admin.pubkey(), e.admin.pubkey()),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.retain(|x| *x != m_c);
+        assert!(e.svm.get_account(&m_c).map_or(0, |a| a.lamports) == 0);
+
+        let b1 = Keypair::new();
+        e.svm.airdrop(&b1.pubkey(), 1_000_000_000).unwrap();
+        let b1_t = create_tok_acc(&mut e.svm, &t_mint, &b1.pubkey(), 100);
+        let b1_q = create_tok_acc(&mut e.svm, &e.mint, &b1.pubkey(), 0);
+        let rec1 = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, cfg1, ep1, rec1.pubkey(), b1.pubkey(),
+                b1_t, esc1, t_mint, TOKEN_PROGRAM_ID, 2,
+            ),
+            &e.payer,
+            &[&e.payer, &b1, &rec1],
+        );
+        let end1 = read_u64(&e.svm, &ep1, 88);
+        e.advance_slot(end1 - e.slot + 1);
+        send_ok(
+            &mut e.svm,
+            ix_settle_epoch(rew_prog, cfg1, ep1, pda1, esc1, t_mint, TOKEN_PROGRAM_ID, None),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep1, 72), 1);
+        assert_eq!(read_u64(&e.svm, &cfg1, 368), 1, "1-atom rollover left after closed market epoch");
+        send_ok(
+            &mut e.svm,
+            ix_claim_quote(
+                rew_prog, cfg1, ep1, rec1.pubkey(), b1.pubkey(), pda1,
+                qv1, b1_q, e.mint, TOKEN_PROGRAM_ID,
+            ),
+            &e.payer,
+            &[&e.payer, &b1],
+        );
+
+        // Post-close Epoch 2 drains `rolloverQuote = 1 < minBatchQuote = 2` with `virtBids = 0`!
+        let ep2 = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, cfg1, ep2, e.dex, m_c, pda1,
+                e.mint, e.dex_vault, qv1, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep2, 48), 1, "post-close rollover drained into Epoch 2");
+        assert_eq!(read_u64(&e.svm, &ep2, 56), 0, "post-close sub-min sets virtBids == 0");
+        assert_eq!(read_u64(&e.svm, &cfg1, 368), 0);
+        let rec2 = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, cfg1, ep2, rec2.pubkey(), b1.pubkey(),
+                b1_t, esc1, t_mint, TOKEN_PROGRAM_ID, 1,
+            ),
+            &e.payer,
+            &[&e.payer, &b1, &rec2],
+        );
+        let end2 = read_u64(&e.svm, &ep2, 88);
+        e.advance_slot(end2 - e.slot + 1);
+        send_ok(
+            &mut e.svm,
+            ix_settle_epoch(rew_prog, cfg1, ep2, pda1, esc1, t_mint, TOKEN_PROGRAM_ID, None),
+            &e.payer,
+            &[&e.payer],
+        );
+        send_ok(
+            &mut e.svm,
+            ix_claim_quote(
+                rew_prog, cfg1, ep2, rec2.pubkey(), b1.pubkey(), pda1,
+                qv1, b1_q, e.mint, TOKEN_PROGRAM_ID,
+            ),
+            &e.payer,
+            &[&e.payer, &b1],
+        );
+        assert_eq!(token_amount(&e.svm, &b1_q), 2, "bidder received both atoms post-close");
+        assert_eq!(token_amount(&e.svm, &qv1), 0, "post-close quoteVault drained to 0");
+
+        // (C2) `minBatchQuote = 1` with terminal `totalPot = 1` sets `virtBids = 0` and drains 100%!
+        let cfg2_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let cfg2 = cfg2_kp.pubkey();
+        let (pda2, bump2) = Address::find_program_address(&[b"rewm", cfg2.as_ref()], &rew_prog);
+        let m_d = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_full_buf(
+                e.prog_id, e.dex, m_d, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                POS_SCALE, 1000, 500, 50, 0, 50, 1_000_000 * POS_SCALE, 10, 50, 1,
+                Some(pda2), 0, None, None, None,
+            ),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.push(m_d);
+        let qv2 = create_tok_acc(&mut e.svm, &e.mint, &pda2, 0);
+        let esc2 = create_tok_acc(&mut e.svm, &t_mint, &pda2, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(
+                rew_prog, cfg2, e.payer.pubkey(), e.prog_id, e.dex, m_d, pda2,
+                e.mint, qv2, TOKEN_PROGRAM_ID, t_mint, esc2, TOKEN_PROGRAM_ID, None,
+                bump2, 0, 32, 1, 1_000_000,
+            ),
+            &e.payer,
+            &[&e.payer, &cfg2_kp],
+        );
+        e.deposit_buffer(m_d, 1);
+        e.advance_slot(60);
+        send_ok(&mut e.svm, ix_start_wind_down(e.prog_id, m_d, e.admin.pubkey()), &e.payer, &[&e.payer, &e.admin]);
+        send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, m_d), &e.payer, &[&e.payer]);
+        let ep_d = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, cfg2, ep_d, e.dex, m_d, pda2,
+                e.mint, e.dex_vault, qv2, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep_d, 48), 1, "minBatch=1 terminal pot == 1");
+        assert_eq!(read_u64(&e.svm, &ep_d, 56), 0, "minBatch=1 terminal 1-atom sets virtBids == 0");
+        assert_eq!(read_u64(&e.svm, &cfg2, 368), 0);
+        send_ok(
+            &mut e.svm,
+            ix_close_account(e.prog_id, m_d, e.admin.pubkey(), e.admin.pubkey()),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.retain(|x| *x != m_d);
+        let rec_d = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, cfg2, ep_d, rec_d.pubkey(), b1.pubkey(),
+                b1_t, esc2, t_mint, TOKEN_PROGRAM_ID, 1,
+            ),
+            &e.payer,
+            &[&e.payer, &b1, &rec_d],
+        );
+        let end_d = read_u64(&e.svm, &ep_d, 88);
+        e.advance_slot(end_d - e.slot + 1);
+        send_ok(
+            &mut e.svm,
+            ix_settle_epoch(rew_prog, cfg2, ep_d, pda2, esc2, t_mint, TOKEN_PROGRAM_ID, None),
+            &e.payer,
+            &[&e.payer],
+        );
+        assert_eq!(read_u64(&e.svm, &ep_d, 72), 1, "minBatch=1 terminal 1-atom settles 100%");
+        assert_eq!(read_u64(&e.svm, &cfg2, 368), 0, "minBatch=1 terminal leaves 0 rollover");
+        send_ok(
+            &mut e.svm,
+            ix_claim_quote(
+                rew_prog, cfg2, ep_d, rec_d.pubkey(), b1.pubkey(), pda2,
+                qv2, b1_q, e.mint, TOKEN_PROGRAM_ID,
+            ),
+            &e.payer,
+            &[&e.payer, &b1],
+        );
+        assert_eq!(token_amount(&e.svm, &b1_q), 3, "bidder received final 1 atom cleanly");
+        assert_eq!(token_amount(&e.svm, &qv2), 0, "minBatch=1 quoteVault drained to 0");
+        e.check("t91-item1c-post-close-and-minbatch1");
+    }
+
+    println!("  [t91] Issue #98 (resolved/closed terminal drain + minBatch=1 + dust sweep) PASSED!");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -18033,5 +18662,12 @@ mod tests {
         let e = load_elf("percolator.so");
         let ewo = load_elf("ewma_oracle.so");
         test_89_ewma_oracle_after_hours_band(&e, &ewo);
+    }
+
+    #[test]
+    fn boring_91_reward_issue98_regressions() {
+        let e = load_elf("percolator.so");
+        let rew = load_elf("reward_module.so");
+        test_91_reward_issue98_regressions(&e, &rew);
     }
 }

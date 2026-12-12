@@ -46,14 +46,18 @@ theorem seq_mul_meta {a b d : UInt64} {s : SvmState} {K : UInt64 → SolanaM Uni
     ⟨r, t, run, val, ⟨step, fun x hx => frame x fun h => hx (Or.inl h)⟩, mt⟩
     fun r t' q => h r t' q.2.1 q.2.2 q.1
 
-/-- The handler remainder after every guard: receipt close, rent refund, accounting, SPL CPI, log. -/
-def claimTail (cfg ep rc bd au qv dt qm tp : AccountView) (epId bidAmt payout : UInt64) : SolanaM Unit := do
+/-- The handler remainder after every guard: receipt close, rent refund, accounting, dust sweep, SPL CPI, log. -/
+def claimTail (cfg ep rc bd au qv dt qm tp : AccountView)
+    (epId totBids bidAmt payout : UInt64) : SolanaM Unit := do
   CPI.zeroWords rc.dataPtr 0 (BidOff.size >>> 3)
   storeU32 rc.dataPtr BidOff.magic MAGIC_CLOSED
   let recLam ← rc.lamports
   let bidLam ← bd.lamports
   bd.setLamports (← checkedAdd64 bidLam recLam)
   rc.setLamports 0
+  let newClaimedBids ← checkedAdd64 (← loadU64 ep.dataPtr EpochOff.claimedBids) bidAmt
+  SolanaM.require (newClaimedBids <= totBids) Err.arithmeticOverflow
+  storeU64 ep.dataPtr EpochOff.claimedBids newClaimedBids
   if payout > 0 then
     let newClaimed ← checkedAdd64 (← loadU64 ep.dataPtr EpochOff.claimedQuote) payout
     let quotePaid ← loadU64 ep.dataPtr EpochOff.quotePaid
@@ -61,6 +65,17 @@ def claimTail (cfg ep rc bd au qv dt qm tp : AccountView) (epId bidAmt payout : 
     storeU64 ep.dataPtr EpochOff.claimedQuote newClaimed
     let newPend ← checkedSub64 (← loadU64 cfg.dataPtr RewOff.pendingClaims) payout Err.arithmeticOverflow
     storeU64 cfg.dataPtr RewOff.pendingClaims newPend
+  if totBids > 0 && newClaimedBids == totBids then
+    let curClaimedQ ← loadU64 ep.dataPtr EpochOff.claimedQuote
+    let quotePaid ← loadU64 ep.dataPtr EpochOff.quotePaid
+    let dust ← checkedSub64 quotePaid curClaimedQ Err.arithmeticOverflow
+    if dust > 0 then
+      let newPend ← checkedSub64 (← loadU64 cfg.dataPtr RewOff.pendingClaims) dust Err.arithmeticOverflow
+      let newRoll ← checkedAdd64 (← loadU64 cfg.dataPtr RewOff.rolloverQuote) dust
+      storeU64 cfg.dataPtr RewOff.pendingClaims newPend
+      storeU64 cfg.dataPtr RewOff.rolloverQuote newRoll
+      storeU64 ep.dataPtr EpochOff.claimedQuote quotePaid
+  if payout > 0 then
     let qDec ← loadU8 cfg.dataPtr RewOff.quoteDecimals
     let bump ← loadU8 cfg.dataPtr RewOff.pdaBump
     CPI.tokenTransferCheckedSigned tp qv qm dt au payout qDec TAG_REW_AUTH cfg.keyPtr bump
@@ -120,7 +135,8 @@ theorem handleClaimQuote_reduces_to_tail {input : Ptr} {s : SvmState} {n : UInt6
     (G : ClaimGuards s n cfg ep rc bd au qv dt qm tp pid)
     (zero : ¬ (s.readU64 (rc.dataPtr + BidOff.amount) > 0 ∧ s.readU64 (ep.dataPtr + EpochOff.totalBids) > 0) →
       ∃ u, claimTail cfg ep rc bd au qv dt qm tp (s.readU64 (ep.dataPtr + EpochOff.epochId))
-        (s.readU64 (rc.dataPtr + BidOff.amount)) 0 s = .ok () u ∧ P u)
+        (s.readU64 (ep.dataPtr + EpochOff.totalBids)) (s.readU64 (rc.dataPtr + BidOff.amount)) 0 s = .ok () u ∧
+        P u)
     (pos : s.readU64 (rc.dataPtr + BidOff.amount) > 0 → s.readU64 (ep.dataPtr + EpochOff.totalBids) > 0 →
       (s.readU64 (ep.dataPtr + EpochOff.totalBids)).toNat +
           (s.readU64 (ep.dataPtr + EpochOff.virtBids)).toNat < 2 ^ 64 ∧
@@ -132,7 +148,8 @@ theorem handleClaimQuote_reduces_to_tail {input : Ptr} {s : SvmState} {n : UInt6
           (s.readU64 (rc.dataPtr + BidOff.amount)).toNat
           (s.readU64 (ep.dataPtr + EpochOff.totalBids) + s.readU64 (ep.dataPtr + EpochOff.virtBids)).toNat →
           ∃ u, claimTail cfg ep rc bd au qv dt qm tp (s.readU64 (ep.dataPtr + EpochOff.epochId))
-            (s.readU64 (rc.dataPtr + BidOff.amount)) r t = .ok () u ∧ P u) :
+            (s.readU64 (ep.dataPtr + EpochOff.totalBids)) (s.readU64 (rc.dataPtr + BidOff.amount)) r t = .ok () u ∧
+            P u) :
     ∃ u, handleClaimQuote input s = .ok () u ∧ P u := by
   obtain ⟨n0, n1, n2, n3, n4, n5, n6, n7, n8, hn, sg, w0, w1, w2, w3, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9,
     h10, i0, i1, i2, i3, i4, i5, i6, i7, i8⟩ := G

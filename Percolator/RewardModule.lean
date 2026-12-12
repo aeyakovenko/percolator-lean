@@ -13,10 +13,10 @@
      - `burnMode = 0`: real SPL Token / Token-2022 `Burn` (`op = 8`) reducing `targetMint.supply`.
      - `burnMode = 1`: permanent dead-sink transfer into `burnSinkTok` owned by `rewAuthPda`
        (ZERO withdraw instruction — required for `wSOL`, since SPL Token forbids `Burn` on NativeMint).
-  3. `StartEpoch` (Op 1, permissionless): Once `m.rewardAccrued + rolloverQuote >= minBatchQuote`,
-     pulls `m.rewardAccrued` via PDA-signed `percolator::ClaimReward` into `quoteVault`, locks
-     the epoch pot `Q_e`, computes virtual reserve `B_virt = ceil(Q_e * reserveRateE6 / 10^6) >= 1`,
-     and opens a fixed `epochSlots` window (`>= MIN_EPOCH_SLOTS = 32 >> K = 4` leader window).
+  3. `StartEpoch` (Op 1, permissionless): Once `totalPot >= minBatchQuote` (or `totalPot > 0`
+     when terminal: `!mktIsLive || STATUS_RESOLVED`), pulls `m.rewardAccrued` via PDA-signed
+     `percolator::ClaimReward`, sets `B_virt = 0` on terminal dust (`totalPot < minBatch || totalPot == 1`)
+     or `ceil(Q_e * reserveRateE6 / 10^6) >= 1`, and opens `epochSlots >= MIN_EPOCH_SLOTS`.
   4. `SubmitBid` (Op 2, permissionless, UNLIMITED bids like an AMM, O(1)):
      During `[startSlot, endSlot)`, anyone commits irrevocable `targetMint` into `targetEscrow`
      (measuring exact balance delta — immune to Token-2022 TransferFee inflation!).
@@ -29,8 +29,8 @@
      Self-calibrates `reserveRateE6` once per epoch (never per-bid -> zero 1-atom reset griefing!):
        - Healthy epoch (`B_e >= B_virt`): `reserveRateE6 := clamp(clearedRateE6 / 4, 1, MAX_RATE_E6)`
        - Under-filled / quiet epoch (e.g. 1000x pump): `reserveRateE6 := max(1, reserveRateE6 / 2)`
-  6. `ClaimQuote` (Op 4, O(1)): Any bidder from any settled epoch independently claims
-     `payout_i = floor(Q_e * b_i / (B_e + B_virt))` from `quoteVault` (overlapping epochs supported!).
+  6. `ClaimQuote` (Op 4, O(1)): Claims `floor(Q_e * b_i / (B_e + B_virt))` from `quoteVault`
+     (overlapping epochs OK), closing `bidReceipt` and sweeping final-claim dust to `rolloverQuote`.
 -/
 import LeanSVM
 import LeanSVM.Token2022
@@ -74,7 +74,7 @@ namespace RErr
   def vaultMismatch  : UInt64 := 413
 end RErr
 
-/-! ### Exact Byte Offsets: `RewardCfg` (400B), `EpochState` (104B), `BidReceipt` (120B) -/
+/-! ### Exact Byte Offsets: `RewardCfg` (400B), `EpochState` (112B), `BidReceipt` (120B) -/
 
 namespace RewOff
   def size              : UInt64 := 400
@@ -105,18 +105,19 @@ namespace RewOff
 end RewOff
 
 namespace EpochOff
-  def size         : UInt64 := 104
-  def magic        : UInt64 := 0  -- u32 ("EPCH")
-  def settled      : UInt64 := 4  -- u8 (0 = open, 1 = settled)
-  def cfg          : UInt64 := 8  -- Pubkey (32)
-  def epochId      : UInt64 := 40 -- u64
-  def quotePot     : UInt64 := 48 -- u64 (Q_e)
-  def virtBids     : UInt64 := 56 -- u64 (B_virt)
-  def totalBids    : UInt64 := 64 -- u64 (B_e)
-  def quotePaid    : UInt64 := 72 -- u64 (floor(Q_e * B_e / (B_e + B_virt)))
-  def startSlot    : UInt64 := 80 -- u64
-  def endSlot      : UInt64 := 88 -- u64
-  def claimedQuote : UInt64 := 96 -- u64
+  def size         : UInt64 := 112
+  def magic        : UInt64 := 0   -- u32 ("EPCH")
+  def settled      : UInt64 := 4   -- u8 (0 = open, 1 = settled)
+  def cfg          : UInt64 := 8   -- Pubkey (32)
+  def epochId      : UInt64 := 40  -- u64
+  def quotePot     : UInt64 := 48  -- u64 (Q_e)
+  def virtBids     : UInt64 := 56  -- u64 (B_virt)
+  def totalBids    : UInt64 := 64  -- u64 (B_e)
+  def quotePaid    : UInt64 := 72  -- u64 (floor(Q_e * B_e / (B_e + B_virt)))
+  def startSlot    : UInt64 := 80  -- u64
+  def endSlot      : UInt64 := 88  -- u64
+  def claimedQuote : UInt64 := 96  -- u64
+  def claimedBids  : UInt64 := 104 -- u64 (sum of closed receipt amounts b_i)
 end EpochOff
 
 namespace BidOff
@@ -131,10 +132,9 @@ end BidOff
 
 theorem reward_layout_sizes_valid :
     RewOff.totalTargetBurned + 8 ≤ RewOff.size ∧ RewOff.size % 8 == 0 ∧
-    EpochOff.claimedQuote + 8 ≤ EpochOff.size ∧ EpochOff.size % 8 == 0 ∧
+    EpochOff.claimedBids + 8 ≤ EpochOff.size ∧ EpochOff.size % 8 == 0 ∧
     BidOff.amount + 8 ≤ BidOff.size ∧ BidOff.size % 8 == 0 := by
   decide
-
 /-! ### Pure Gavel-Style `xy = k` Batch Clearing Formal Proofs (0 `sorry`, 0 custom axioms) -/
 
 /-- Exact `xy = k` virtual-reserve quote payout for a bidder committing `b` target atoms in an
@@ -774,11 +774,55 @@ def handleInitReward (input : Ptr) : SolanaM Unit := do
   storeU64 cData RewOff.minBatchQuote minBatchQuote
   storeU64 cData RewOff.reserveRateE6 initReserveRateE6
 
+@[inline] def startEpochTail (cfg epochAcc : AccountView) (mktTerminal : Bool) (pulled : UInt64) :
+    SolanaM Unit := do
+  let cData := AccountView.dataPtr cfg
+  let roll ← loadU64 cData RewOff.rolloverQuote
+  let totalPot ← checkedAdd64 roll pulled
+  let minBatch ← loadU64 cData RewOff.minBatchQuote
+  let resRate ← loadU64 cData RewOff.reserveRateE6
+  -- Decide funding from the full pot before rate-based truncation. A terminal market
+  -- (`!mktIsLive || STATUS_RESOLVED`) is always permitted to drain any positive pot (`totalPot > 0`)
+  -- so final `rewardAccrued` and post-close `rolloverQuote` are never permanently stranded.
+  SolanaM.require (totalPot >= minBatch || (mktTerminal && totalPot > 0)) RErr.belowMinBatch
+  -- Over-cap pots NEVER lock: only the portion that keeps `virtBids <= MAX_VIRT_BIDS` goes into
+  -- this epoch, and the excess rolls over (`epochPot + excessRoll = totalPot`, exact conservation).
+  -- On terminal dust (`totalPot < minBatch || totalPot == 1`), `virtBids = 0` clears 100% of
+  -- `totalPot` (`quotePaid = qPot`, `rollover = 0`) on the first bid without leaving 1-atom dust.
+  let maxPot ← maxEpochPotU64 resRate
+  let isTerminalDust := mktTerminal && (totalPot < minBatch || totalPot == 1)
+  let epochPot : UInt64 := if isTerminalDust || totalPot <= maxPot then totalPot else maxPot
+  let excessRoll : UInt64 := totalPot - epochPot
+  let virtBids ← if isTerminalDust then pure 0 else computeVirtBidsU64 epochPot resRate
+  let epSlots ← loadU64 cData RewOff.epochSlots
+  let curSlot ← getSlot
+  let endSlot ← checkedAdd64 curSlot epSlots
+  let newId ← checkedAdd64 (← loadU64 cData RewOff.activeEpochId) 1
+
+  -- Initialize `EpochState` cleanly (zero-init first!)
+  let eData := AccountView.dataPtr epochAcc
+  zeroWords eData 0 (EpochOff.size >>> 3)
+  storeU32 eData EpochOff.magic MAGIC_EPOCH
+  storeU8  eData EpochOff.settled 0
+  pubkeyCopy (eData + EpochOff.cfg) (AccountView.keyPtr cfg)
+  storeU64 eData EpochOff.epochId newId
+  storeU64 eData EpochOff.quotePot epochPot
+  storeU64 eData EpochOff.virtBids virtBids
+  storeU64 eData EpochOff.startSlot curSlot
+  storeU64 eData EpochOff.endSlot endSlot
+
+  -- Update `RewardCfg` active epoch pointer & conservation buckets
+  pubkeyCopy (cData + RewOff.activeEpochAcc) (AccountView.keyPtr epochAcc)
+  storeU64 cData RewOff.activeEpochId newId
+  storeU64 cData RewOff.activeQuote epochPot
+  storeU64 cData RewOff.rolloverQuote excessRoll
+  log64 EVT_EPOCH_START newId epochPot virtBids endSlot
+
 /-- Op 1 (`StartEpoch`): Permissionlessly pull accumulated market rewards into `quoteVault` and
     open a new `epochSlots` uniform-price batch epoch once `rollover + pulled >= minBatchQuote`.
     Accounts (10):
       0. `cfg` (W)
-      1. `epochAcc` (W) — fresh `EpochState` (104B, owned by this program, `magic == 0`)
+      1. `epochAcc` (W) — fresh `EpochState` (112B, owned by this program, `magic == 0`)
       2. `dex` (W)
       3. `mkt` (W)
       4. `rewAuthPda`
@@ -823,12 +867,18 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
   -- Pull all newly accrued rewards from `percolator` into `quoteVault` (measuring exact balance delta!).
   -- Guard against a tombstoned & closed `Market` (0-byte System account) so leftover `rolloverQuote`
   -- can ALWAYS keep clearing without an `AccessViolation`!
-  let availMkt ←
+  let mktIsLive ←
     if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
-       (← AccountView.dataLen mkt) == MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then
-      loadU64 (AccountView.dataPtr mkt) MktOff.rewardAccrued
+       (← AccountView.dataLen mkt) == MktOff.size then
+      pure ((← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET)
+    else pure false
+  let availMkt ←
+    if mktIsLive then loadU64 (AccountView.dataPtr mkt) MktOff.rewardAccrued
     else pure 0
+  let mktStatus ←
+    if mktIsLive then loadU8 (AccountView.dataPtr mkt) MktOff.status
+    else pure 0
+  let mktTerminal := !mktIsLive || mktStatus == STATUS_RESOLVED
   let mut pulled : UInt64 := 0
   if availMkt > 0 then
     let preQ ← loadU64 (AccountView.dataPtr quoteVault) 64
@@ -845,42 +895,7 @@ def handleStartEpoch (input : Ptr) : SolanaM Unit := do
     let postQ ← loadU64 (AccountView.dataPtr quoteVault) 64
     pulled ← checkedSub64 postQ preQ Err.arithmeticOverflow
 
-  let roll ← loadU64 cData RewOff.rolloverQuote
-  let totalPot ← checkedAdd64 roll pulled
-  let minBatch ← loadU64 cData RewOff.minBatchQuote
-  let resRate ← loadU64 cData RewOff.reserveRateE6
-  -- Decide funding from the full pot before rate-based truncation. This makes `belowMinBatch`
-  -- exactly the intended `totalPot < minBatch` condition, never a permanent cap-induced lock.
-  SolanaM.require (totalPot >= minBatch) RErr.belowMinBatch
-  -- Over-cap pots NEVER lock: only the portion that keeps `virtBids <= MAX_VIRT_BIDS` goes into
-  -- this epoch; the excess rolls over (`epochPot + excessRoll = totalPot`, exact conservation).
-  let maxPot ← maxEpochPotU64 resRate
-  let epochPot : UInt64 := if totalPot <= maxPot then totalPot else maxPot
-  let excessRoll : UInt64 := totalPot - epochPot
-  let virtBids ← computeVirtBidsU64 epochPot resRate
-  let epSlots ← loadU64 cData RewOff.epochSlots
-  let curSlot ← getSlot
-  let endSlot ← checkedAdd64 curSlot epSlots
-  let newId ← checkedAdd64 (← loadU64 cData RewOff.activeEpochId) 1
-
-  -- Initialize `EpochState` cleanly (zero-init first!)
-  let eData := AccountView.dataPtr epochAcc
-  zeroWords eData 0 (EpochOff.size >>> 3)
-  storeU32 eData EpochOff.magic MAGIC_EPOCH
-  storeU8  eData EpochOff.settled 0
-  pubkeyCopy (eData + EpochOff.cfg) (AccountView.keyPtr cfg)
-  storeU64 eData EpochOff.epochId newId
-  storeU64 eData EpochOff.quotePot epochPot
-  storeU64 eData EpochOff.virtBids virtBids
-  storeU64 eData EpochOff.startSlot curSlot
-  storeU64 eData EpochOff.endSlot endSlot
-
-  -- Update `RewardCfg` active epoch pointer & conservation buckets
-  pubkeyCopy (cData + RewOff.activeEpochAcc) (AccountView.keyPtr epochAcc)
-  storeU64 cData RewOff.activeEpochId newId
-  storeU64 cData RewOff.activeQuote epochPot
-  storeU64 cData RewOff.rolloverQuote excessRoll
-  log64 EVT_EPOCH_START newId epochPot virtBids endSlot
+  startEpochTail cfg epochAcc mktTerminal pulled
 
 /-- Op 2 (`SubmitBid`): Permissionless, IRREVOCABLE, UNLIMITED AMM-style bid into the active epoch!
     O(1) per bid. Measures exact `targetEscrow` balance delta (immune to Token-2022 TransferFee!).
@@ -1126,13 +1141,17 @@ def handleClaimQuote (input : Ptr) : SolanaM Unit := do
     payout ← mulDiv64 qPot bidAmt denom
 
   -- Checks-Effects-Interactions: permanently close `bidReceipt` (`zeroWords` + `MAGIC_CLOSED`),
-  -- refund 100% of rent lamports to `bidder`, and debit `pendingClaims` BEFORE SPL CPI!
+  -- refund 100% of rent lamports to `bidder`, update `claimedBids` / `claimedQuote` /
+  -- `pendingClaims`, and sweep any final-receipt rounding dust to `rolloverQuote` BEFORE SPL CPI!
   zeroWords rData 0 (BidOff.size >>> 3)
   storeU32 rData BidOff.magic MAGIC_CLOSED
   let recLam ← AccountView.lamports bidReceipt
   let bidLam ← AccountView.lamports bidder
   AccountView.setLamports bidder (← checkedAdd64 bidLam recLam)
   AccountView.setLamports bidReceipt 0
+  let newClaimedBids ← checkedAdd64 (← loadU64 eData EpochOff.claimedBids) bidAmt
+  SolanaM.require (newClaimedBids <= totBids) Err.arithmeticOverflow
+  storeU64 eData EpochOff.claimedBids newClaimedBids
   if payout > 0 then
     let newClaimed ← checkedAdd64 (← loadU64 eData EpochOff.claimedQuote) payout
     let quotePaid  ← loadU64 eData EpochOff.quotePaid
@@ -1140,6 +1159,17 @@ def handleClaimQuote (input : Ptr) : SolanaM Unit := do
     storeU64 eData EpochOff.claimedQuote newClaimed
     let newPend ← checkedSub64 (← loadU64 cData RewOff.pendingClaims) payout Err.arithmeticOverflow
     storeU64 cData RewOff.pendingClaims newPend
+  if totBids > 0 && newClaimedBids == totBids then
+    let curClaimedQ ← loadU64 eData EpochOff.claimedQuote
+    let quotePaid   ← loadU64 eData EpochOff.quotePaid
+    let dust        ← checkedSub64 quotePaid curClaimedQ Err.arithmeticOverflow
+    if dust > 0 then
+      let newPend ← checkedSub64 (← loadU64 cData RewOff.pendingClaims) dust Err.arithmeticOverflow
+      let newRoll ← checkedAdd64 (← loadU64 cData RewOff.rolloverQuote) dust
+      storeU64 cData RewOff.pendingClaims newPend
+      storeU64 cData RewOff.rolloverQuote newRoll
+      storeU64 eData EpochOff.claimedQuote quotePaid
+  if payout > 0 then
     let qDec ← loadU8 cData RewOff.quoteDecimals
     let bump ← loadU8 cData RewOff.pdaBump
     tokenTransferCheckedSigned quoteTokProg quoteVault quoteMint bidderQuoteTok rewAuthPda payout qDec
