@@ -447,7 +447,7 @@ def TrailCursorsSafe (s : SvmState) (Wall : Ptr → Prop) : Ptr → Nat → Prop
     (∀ x, inSpan cur 88 x → ¬ Wall x) ∧
     ∃ nxt, AccountView.nextCursor cur s = .ok nxt s ∧ TrailCursorsSafe s Wall nxt r
 
-private theorem nextCursor_congr {s t : SvmState} {Wall : Ptr → Prop}
+theorem nextCursor_congr {s t : SvmState} {Wall : Ptr → Prop}
     (hfr : MemStackOr s t Wall) {cur nxt : Ptr}
     (hlo : STACK_MEM_HI.toNat ≤ cur.toNat) (hnw : cur.toNat + 88 ≤ 2 ^ 64)
     (hdisj : ∀ x, inSpan cur 88 x → ¬ Wall x)
@@ -2259,7 +2259,7 @@ theorem multiLeg_adlActive_exists {d m p : Ptr} (pf : PFrame d m p) {i : UInt64}
         (bind_step hAdl1 (bind_step h9 (bind_step hAdl2 h11)))))))
     · exact ct.cc rfl (by simp [adlActiveM, bf, hbfF, rL', rS']) rfl rfl
 
-private theorem coherent_single_le_totals {s : SvmState} {p : Ptr}
+theorem coherent_single_le_totals {s : SvmState} {p : Ptr}
     (coh : PortfolioMarginCoherent s p) {i : UInt64} (hi : i.toNat < 8) :
     (Leg.read s (legPtrAt p i)).lockedMm.toNat ≤ (PortfolioHeader.read s p).totalLockedMm.toNat ∧
     (Leg.read s (legPtrAt p i)).cachedMm.toNat ≤ (PortfolioHeader.read s p).totalMm.toNat ∧
@@ -2282,7 +2282,7 @@ private theorem coherent_single_le_totals {s : SvmState} {p : Ptr}
     coh.imExact
   omega
 
-private theorem coherent_leg_le_totals {s : SvmState} {p : Ptr}
+theorem coherent_leg_le_totals {s : SvmState} {p : Ptr}
     (coh : PortfolioMarginCoherent s p) {i j : UInt64} (hi : i.toNat < 8) (hj : j.toNat < 8)
     (hne : j ≠ i) :
     (Leg.read s (legPtrAt p i)).lockedMm.toNat +
@@ -2319,7 +2319,7 @@ private theorem coherent_leg_le_totals {s : SvmState} {p : Ptr}
     coh.imExact
   omega
 
-private theorem activeLegCount_after_zero {s sPost : SvmState} {p : Ptr} {i : UInt64}
+theorem activeLegCount_after_zero {s sPost : SvmState} {p : Ptr} {i : UInt64}
     (hi : i.toNat < 8) (hopen : legIsOpen (Leg.read s (legPtrAt p i)) = true)
     (hzero : Leg.read sPost (legPtrAt p i) = zeroLeg)
     (hoth : ∀ j : UInt64, j.toNat < 8 → j ≠ i →
@@ -2367,7 +2367,7 @@ private theorem activeLegCount_after_zero {s sPost : SvmState} {p : Ptr} {i : UI
   change ((List.range 8).map fP).sum + 1 = ((List.range 8).map fS).sum
   omega
 
-private theorem multiLeg_sibFacts_of_settled {d m p : Ptr} (pf : PFrame d m p)
+theorem multiLeg_sibFacts_of_settled {d m p : Ptr} (pf : PFrame d m p)
     {mkt : AccountView} {pid slot trailStart trailCnt i j : UInt64}
     (hi : i.toNat < 8) (hj : j.toNat < 8) (hne : j ≠ i)
     {s0 sIn u : SvmState} {D : Dex} {M M' : Market} {H' : PortfolioHeader} {L' : Leg}
@@ -2474,7 +2474,7 @@ private theorem multiLeg_sibFacts_of_settled {d m p : Ptr} (pf : PFrame d m p)
       have hlt : H'.totalIm.toNat < 2 ^ 64 := H'.totalIm.toNat_lt
       omega
 
-private theorem multiLeg_sibTrailFit_of_settled {d m p : Ptr}
+theorem multiLeg_sibTrailFit_of_settled {d m p : Ptr}
     {mkt : AccountView} {pid slot trailStart trailCnt i j : UInt64}
     {sIn : SvmState} {H' : PortfolioHeader}
     (hsib : SiblingMarketAt d m p mkt pid slot trailStart trailCnt i j sIn)
@@ -3156,7 +3156,7 @@ theorem multiLeg_mode0_constructive {input : Ptr} {s : SvmState}
   obtain ⟨t, handler, disp, post, _⟩ := multiLeg_mode0_constructive_framed h
   exact ⟨t, handler, disp, post⟩
 
-private theorem u64_cases8 {j : UInt64} (hj : j.toNat < 8) :
+theorem u64_cases8 {j : UInt64} (hj : j.toNat < 8) :
     j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by
   have h : j.toNat = 0 ∨ j.toNat = 1 ∨ j.toNat = 2 ∨ j.toNat = 3 ∨
       j.toNat = 4 ∨ j.toNat = 5 ∨ j.toNat = 6 ∨ j.toNat = 7 := by omega
@@ -3188,24 +3188,24 @@ private def witVaultKey : Pubkey := ⟨6, 0, 0, 0⟩
 private def witM1Key : Pubkey := ⟨8, 0, 0, 0⟩
 private def witOwnerKey : Pubkey := ⟨9, 0, 0, 0⟩
 
-private def witSparseBytes (n : Nat) (cells : List (Nat × UInt8)) : ByteArray :=
+def witSparseBytes (n : Nat) (cells : List (Nat × UInt8)) : ByteArray :=
   ⟨((List.range n).map fun k => (cells.lookup k).getD 0).toArray⟩
 
-private theorem witSparseBytes_size (n : Nat) (cells : List (Nat × UInt8)) :
+theorem witSparseBytes_size (n : Nat) (cells : List (Nat × UInt8)) :
     (witSparseBytes n cells).size = n := by
   simp [witSparseBytes, ByteArray.size]
 
-private def witU32 (off : Nat) (v : UInt32) : List (Nat × UInt8) :=
+def witU32 (off : Nat) (v : UInt32) : List (Nat × UInt8) :=
   [(off, v.toUInt8), (off + 1, (v >>> 8).toUInt8),
    (off + 2, (v >>> 16).toUInt8), (off + 3, (v >>> 24).toUInt8)]
 
-private def witU64 (off : Nat) (v : UInt64) : List (Nat × UInt8) :=
+def witU64 (off : Nat) (v : UInt64) : List (Nat × UInt8) :=
   [(off, v.toUInt8), (off + 1, (v >>> 8).toUInt8),
    (off + 2, (v >>> 16).toUInt8), (off + 3, (v >>> 24).toUInt8),
    (off + 4, (v >>> 32).toUInt8), (off + 5, (v >>> 40).toUInt8),
    (off + 6, (v >>> 48).toUInt8), (off + 7, (v >>> 56).toUInt8)]
 
-private def witPubkey (off : Nat) (k : Pubkey) : List (Nat × UInt8) :=
+def witPubkey (off : Nat) (k : Pubkey) : List (Nat × UInt8) :=
   witU64 off k.w0 ++ witU64 (off + 8) k.w1 ++ witU64 (off + 16) k.w2 ++ witU64 (off + 24) k.w3
 
 private def witDexData : ByteArray :=
