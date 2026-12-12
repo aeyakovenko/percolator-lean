@@ -1,6 +1,7 @@
 import Percolator.InsuranceModule
 import LeanSVM.Verify
 import LeanSVM.Verify.ConstructiveCpiFwd
+import LeanSVM.Verify.CpiStaging
 /-! Constructive forward building blocks for `InsuranceModule.handleWithdrawK`: the 10-account
     parse chain and the PDA-signed 7-account `cpiWithdrawInsurance` CPI
     (via `CpiInvokeAuto.CpiMarshalForward.of_slices_forward`). -/
@@ -104,38 +105,18 @@ theorem infos7_run {β : Type} {rest : Unit → SolanaM β} {b : Ptr}
   exact ⟨_, s1, h1, _, s2, h2, _, s3, h3, _, s4, h4, _, s5, h5, _, s6, h6, _, _, h7, hr⟩
 
 /-- Marshalling never touches the baseline snapshot or linked-callee table. -/
-def CfgKept (s t : SvmState) : Prop :=
-  t.cpiBaselineMem = s.cpiBaselineMem ∧ t.cpiBaselineSlots = s.cpiBaselineSlots ∧
-    t.linkedCalleeProgs = s.linkedCalleeProgs
+abbrev CfgKept (s t : SvmState) : Prop := CpiStaging.CfgKept s t
 
 theorem CfgKept.trans {s u t : SvmState} (h : CfgKept u t) (g : CfgKept s u) : CfgKept s t :=
-  ⟨h.1.trans g.1, h.2.1.trans g.2.1, h.2.2.trans g.2.2⟩
+  CpiStaging.CfgKept.trans h g
 
 theorem writeMetasList_cfg (p : Ptr) (es : List MetaEntry) {s t : SvmState}
     (run : writeMetasList p es s = .ok () t) : CfgKept s t := by
-  induction es generalizing p s with
-  | nil =>
-    cases run
-    exact ⟨rfl, rfl, rfl⟩
-  | cons e es ih =>
-    obtain ⟨_, u, head, tail⟩ := (bind_ok_iff ..).mp run
-    have hu : CfgKept s u := by
-      cases head
-      exact ⟨rfl, rfl, rfl⟩
-    exact (ih _ tail).trans hu
+  exact CpiStaging.CfgKept.writeMetasList p es run
 
 theorem writeInfosList_cfg (p : Ptr) (vs : List AccountView) {s t : SvmState}
     (run : writeInfosList p vs s = .ok () t) : CfgKept s t := by
-  induction vs generalizing p s with
-  | nil =>
-    cases run
-    exact ⟨rfl, rfl, rfl⟩
-  | cons a vs ih =>
-    obtain ⟨_, u, head, tail⟩ := (bind_ok_iff ..).mp run
-    have hu : CfgKept s u := by
-      cases head
-      exact ⟨rfl, rfl, rfl⟩
-    exact (ih _ tail).trans hu
+  exact CpiStaging.CfgKept.writeInfosList p vs run
 
 /-! ### PDA seed group -/
 
@@ -286,41 +267,16 @@ theorem marshal_stage {s : SvmState} {percProg dex mkt pool destTok mint vault t
       BytesReady sX (buf + 544) ([op] ++ u64ToLeBytes amount) ∧
       ∀ x, ¬ inSpanNat buf 544 x → sX.mem x = s2.mem x := by
   intro L
-  obtain ⟨hAlloc, -, sc0⟩ := CpiScratchBudget.alloc_frame_eq (reserve := 736) rfl bg.room bg.bufNz bg.bufEq.symm
-  have wins : ∀ a ∈ L.views, AccWindow a := fun a ha => AccWindow.of_inAccMem88 (mems a ha)
-  obtain ⟨s2, hOp, sc2, brIx2, -⟩ := bg.op_u64_seq sc0 544 op amount (by decide)
-  obtain ⟨sM, hM⟩ := writeMetasList_ok L.entries L.metasPtr s2
-  obtain ⟨sI, hI⟩ := writeInfosList_ok L.views L.infosPtr sM
-  obtain ⟨sX, hX⟩ := writeInstruction_ok L.ixPtr percProg.keyPtr L.metasPtr (UInt64.ofNat L.entries.length)
-    (buf + 544) 9 sI
-  have fit := bg.fits_metasFirst (entries := L.entries) (views := L.views) (groups := buf + 560 + 80) (count := 1)
+  have fit : L.Fits buf s.stackSp := bg.fits_metasFirst (entries := L.entries) (views := L.views)
+    (groups := buf + 560 + 80) (count := 1)
     (by decide : 40 + 16 * 7 + 56 * 7 ≤ (736 : UInt64).toNat) (by decide : 7 ≤ 255) (by decide : 7 ≤ 255)
-  obtain ⟨wire, -, scX, wMem⟩ := bg.marshal_metasFirst_within (L := L) (wAll := 544) (kM := 40) (kI := 152)
-    (wM := 112) (wI := 392) percProg ⟨buf + 544, 9⟩ fit sc2 wins rfl rfl rfl rfl rfl (by decide) (by decide)
-    (by decide) (by decide) hM hI hX
-  have hIx := bg.hi0 (w := 40) (by decide)
-  have hdr := IxHdrReady.of_write hIx hX
-  have wMem' : ∀ x, ¬ inSpanNat buf 544 x → sX.mem x = s2.mem x := by
-    simpa only [u64_add_0] using wMem
-  have bN := bg.hi0 (w := 736) (Nat.le_refl _)
-  have bNw : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
-  have metasU := wire.metas
-  change decodeCpiMetas sX.mem (sX.readU64 (buf + 8)) (sX.readU64 (buf + 16)).toNat = _ at metasU
-  rw [hdr.2.2.1, hdr.2.2.2.1] at metasU
-  have hOpCfg : CfgKept { s with stackSp := buf } s2 := by
-    obtain ⟨_, s1, h1, h2⟩ := (bind_ok_iff ..).mp hOp
-    cases h1
-    cases h2
-    exact ⟨rfl, rfl, rfl⟩
-  have hXCfg : CfgKept sI sX := by
-    cases hX
-    exact ⟨rfl, rfl, rfl⟩
-  refine ⟨s2, sM, sI, sX, hOp, hM, hI, hX, wire, scX,
-    hXCfg.trans ((writeInfosList_cfg _ _ hI).trans ((writeMetasList_cfg _ _ hM).trans hOpCfg)),
-    ⟨(by svm_frame_arith : (buf + 40).toNat + 16 * 7 ≤ _), metasU⟩, ⟨wire.infosEnd, wire.infos⟩, hdr, ?_, wMem'⟩
-  exact brIx2.preserve (W := inSpanNat buf 544) wMem' fun x hx => by
-    unfold inSpanNat at hx ⊢
-    svm_frame_arith
+  exact CpiStaging.stageWord (L := L) (km := 40) (ki := 152) (kd := 544) percProg op amount bg fit mems rfl rfl rfl
+    (by decide : 40 ≤ (544 : UInt64).toNat)
+    (by change 40 + 16 * 7 ≤ 544
+        decide)
+    (by change 152 + 56 * 7 ≤ 544
+        decide)
+    (by decide)
 
 /-! ### Constructive forward existence of `cpiWithdrawInsurance` -/
 

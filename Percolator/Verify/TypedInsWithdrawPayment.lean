@@ -1,4 +1,5 @@
 import Percolator.Verify.TypedInsWithdrawExists
+import LeanSVM.Verify.CpiCommitted
 /-! Payment closure for `InsuranceModule.handleWithdrawK` (#82): in committed CPI mode the SPL-owned vault/dest
     balances and the Core-owned market cash bucket read back from the callee proposal, and the read-only
     pool PDA (`w = 0`) is untouched by the CPI. -/
@@ -15,26 +16,8 @@ theorem committed_addr_writable {mem prop : Ptr → UInt8} {inv : CpiInvocation}
     (nw : info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64)
     (hLenMax : info.dataLen ≤ MAX_ACCOUNT_DATA_LEN) (hIn : x - info.dataPtr < info.dataLen) :
     cpiAddrWritable mem prop inv x .committed = true := by
-  unfold cpiAddrWritable
-  refine List.any_eq_true.mpr ⟨info, hMem, ?_⟩
-  have hCapGe : info.dataLen ≤ cpiCappedDataLen info.dataLen (memReadU64 prop (info.infoPtr + 16)) := by
-    unfold cpiCappedDataLen
-    split
-    · rename_i hgt
-      split
-      · exact UInt64.le_of_lt hgt
-      · refine UInt64.le_iff_toNat_le.mpr ?_
-        rw [u64_add_toNat_noWrap nw]
-        omega
-    · exact UInt64.le_refl _
-  have hLe : info.dataLen ≤ cpiWritebackDataLen info.dataLen (memReadU64 prop (info.infoPtr + 16)) := by
-    unfold cpiWritebackDataLen
-    split
-    · exact hCapGe
-    · exact hLenMax
-  unfold cpiAccountWritable cpiWriteWindowOf
-  have hc : (CpiWritebackMode.committed == CpiWritebackMode.committed) = true := rfl
-  simp [hWrt, CpiWriteWindow.contains, hc, UInt64.lt_of_lt_of_le hIn hLe]
+  have _ := nw
+  exact CpiCommitted.committed_addr_writable hMem hWrt hLenMax hIn
 
 /-- Committed post-call `UInt64` on a resolved writable view (any owner) equals the callee's proposal. -/
 theorem committed_view_u64 {s u t : SvmState} {call : CpiCallArgs} {program b : AccountView} {ix : LeanSVM.ByteSlice}
@@ -49,50 +32,13 @@ theorem committed_view_u64 {s u t : SvmState} {call : CpiCallArgs} {program b : 
       2 ^ 64) (lenMax : s.readU64 (b + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN)
     (fit : off.toNat + 8 ≤ (s.readU64 (b + ABI.accDataLenOffset)).toNat) :
     t.readU64 (b.dataPtr + off) = memReadU64 (proposal call u) (b.dataPtr + off) := by
-  have idxDec : (decodeCpiMetas u.mem (call.inv u).metasPtr (call.inv u).metasLen.toNat)[i]? =
-      some (expectedCpiMeta b w sg) := by rw [spec.wire.metas, idx]
-  obtain ⟨info, hFound, rights⟩ := resolveMeta spec.ok.privileges idxDec
-  have lk := spec.wire.lookup_window hi wb windows idx
-  rw [found, hFound] at lk
-  obtain rfl := Option.some.inj lk
-  have h8 : (8 : UInt64).toNat = 8 := rfl
-  have pOff : (b.dataPtr + off).toNat = b.dataPtr.toNat + off.toNat := u64_add_toNat_noWrap (by omega)
-  rw [memReadU64_eq_readU64 { SvmState.empty with mem := proposal call u }]
-  refine readU64_eq_of_memEqRange (by omega) fun x hx => ?_
-  rw [spec.ok.writeback x]
-  have hAdd : cpiAddrWritable u.mem (proposal call u) (call.inv u) x (cpiModeOf u (call.inv u)) = true := by
-    rw [com]
-    have hl : (expectedCpiInfo s infoPtr b).dataLen = s.readU64 (b + ABI.accDataLenOffset) := rfl
-    have hd : (expectedCpiInfo s infoPtr b).dataPtr = b.dataPtr := rfl
-    have nw : (expectedCpiInfo s infoPtr b).dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 := by
-      rw [hl]
-      omega
-    have lm : (expectedCpiInfo s infoPtr b).dataLen ≤ MAX_ACCOUNT_DATA_LEN := by
-      rw [hl]
-      exact lenMax
-    refine committed_addr_writable rights.member (rights.writeAllowed (bne_iff_ne.mpr wnz)) nw lm ?_
-    unfold inSpan at hx
-    have hLe : b.dataPtr ≤ x := UInt64.le_iff_toNat_le.mpr (by omega)
-    rw [hd, UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le x b.dataPtr hLe, hl]
-    omega
-  simp only [hAdd, ite_true]
+  have _ := span
+  exact CpiCommitted.committed_view_u64 spec hi wb windows idx found wnz com lenMax fit
 
 theorem infoMember {s : SvmState} {info : CpiAccountInfo} (p : Ptr) (views : List AccountView)
     (bound : p.toNat + 56 * views.length ≤ STACK_MEM_HI.toNat) (member : info ∈ expectedCpiInfosList s p views) :
     ∃ a ∈ views, info = expectedCpiInfo s info.infoPtr a ∧ info.infoPtr.toNat + 24 ≤ STACK_MEM_HI.toNat := by
-  induction views generalizing p with
-  | nil => contradiction
-  | cons a rest ih =>
-    simp only [List.length_cons, Nat.mul_succ] at bound
-    have limit : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
-    have h56 : (56 : UInt64).toNat = 56 := rfl
-    rcases List.mem_cons.mp member with rfl | tail
-    · exact ⟨a, List.mem_cons_self, rfl, by
-        dsimp only [expectedCpiInfo]
-        omega⟩
-    · have addr : (p + 56).toNat = p.toNat + 56 := u64_add_toNat_noWrap (by omega)
-      obtain ⟨b, hb, fields⟩ := ih (p + 56) (by omega) tail
-      exact ⟨b, List.mem_cons_of_mem _ hb, fields⟩
+  exact CpiCommitted.infoMember p views bound member
 
 /-- `CpiInvokeSpec.preserve_account_span` where a view may also be excluded because its CPI meta is read-only. -/
 theorem preserve_span_meta {s u t : SvmState} {call : CpiCallArgs} {program : AccountView}
@@ -108,29 +54,8 @@ theorem preserve_span_meta {s u t : SvmState} {call : CpiCallArgs} {program : Ac
         a.dataPtr.toNat + (s.readU64 (a + ABI.accDataLenOffset)).toNat + MAX_PERMITTED_DATA_INCREASE.toNat ≤
           p.toNat))) :
     AccMemUnchanged s t p len := by
-  apply wire.preserve frame live
-  intro info hmem x hx
-  obtain ⟨a, ha, hEq, hip⟩ := infoMember call.infosPtr views wire.infosEnd hmem
-  rw [hEq]
-  have hxHi : STACK_MEM_HI.toNat ≤ x.toNat := by
-    unfold inSpan at hx
-    omega
-  have wa := AccWindow.of_inAccMem (mems a ha)
-  rcases disj a ha with mro | ro | ⟨bLim, side⟩
-  · unfold cpiAccountWritable cpiWriteWindowOf
-    simp [mro]
-  · refine cpiAccountWritable_false_of_disjoint hip hxHi wa (cpiModeOf u (call.inv u)) (Or.inl ?_)
-    have hCpiPriv := SplTokenSpecs.cpiCallerPrivileges_eq_accCaller_hi (s0 := s) (sPrep := u)
-      (acc := a) (info := expectedCpiInfo s info.infoPtr a) rfl rfl wa.1
-      (by omega) fun y hy => wire.above y (Nat.le_trans hi hy)
-    change (cpiCallerPrivileges u.callerSlotPrivileges u.mem (expectedCpiInfo s info.infoPtr a)).2 = false
-    rw [wire.privileges, hCpiPriv, ro]
-  · refine cpiAccountWritable_false_of_disjoint hip hxHi wa (cpiModeOf u (call.inv u)) (Or.inr ?_)
-    rcases side with hBelow | hAbove
-    · unfold inSpan at hx
-      exact AccWindow.disjoint_below (mems a ha) (Nat.lt_of_lt_of_le (by omega) hBelow) bLim _
-    · unfold inSpan at hx
-      exact AccWindow.disjoint_above (mems a ha) bLim (Nat.le_trans hAbove (by omega)) _
+  have _ := live
+  exact CpiCommitted.preserve_span_meta wire frame hi pHi mems disj
 
 /-- The pool PDA is passed read-only (`w = 0`): no decoded CPI meta grants write access to its account. -/
 theorem pool_meta_ro {s u : SvmState} {call : CpiCallArgs} {program : AccountView} {ix : LeanSVM.ByteSlice}
@@ -170,25 +95,7 @@ theorem resolve_mem {s : SvmState} (views : List AccountView) (p : Ptr) (nodup :
     {a : AccountView} (ha : a ∈ views) :
     ∃ q, resolveKey (cpiInfoKey s.mem) (expectedCpiInfosList s p views) (accKey s a) =
       some (expectedCpiInfo s q a) := by
-  induction views generalizing p with
-  | nil => cases ha
-  | cons b rest ih =>
-    rw [List.map_cons, List.nodup_cons] at nodup
-    rcases List.mem_cons.mp ha with rfl | tl
-    · refine ⟨p, ?_⟩
-      have hb : @BEq.beq Pubkey instBEqOfDecidableEq (cpiInfoKey s.mem (expectedCpiInfo s p a)) (accKey s a) =
-          true := @beq_self_eq_true Pubkey instBEqOfDecidableEq _ _
-      unfold resolveKey expectedCpiInfosList List.find?
-      rw [hb]
-    · obtain ⟨q, hq⟩ := ih (p + 56) nodup.2 tl
-      refine ⟨q, ?_⟩
-      have hb : @BEq.beq Pubkey instBEqOfDecidableEq (cpiInfoKey s.mem (expectedCpiInfo s p b)) (accKey s a) =
-          false := @beq_false_of_ne Pubkey instBEqOfDecidableEq _ _ _
-        (fun h => nodup.1 (List.mem_map.mpr ⟨a, tl, h.symm⟩))
-      unfold resolveKey at hq ⊢
-      unfold expectedCpiInfosList List.find?
-      rw [hb]
-      exact hq
+  exact CpiCommitted.resolve_mem views p nodup ha
 
 /-- The marshalled withdraw layout at caller state `P`. -/
 abbrev WL (P : SvmState) (dex mkt pool destTok mint vault tokProg : AccountView) : CpiBufLayout :=
@@ -280,10 +187,7 @@ theorem payment_readback {kind : UInt8} {P u t : SvmState}
       off.toNat + 8 ≤ (P.readU64 (b + ABI.accDataLenOffset)).toNat →
       t.readU64 (b.dataPtr + off) = memReadU64 (proposal (WL P dex mkt pool destTok mint vault tokProg).call u)
         (b.dataPtr + off) := fun b off i w sg hb idx wnz fit => by
-    obtain ⟨q, found⟩ := resolve_mem [dex, mkt, pool, destTok, mint, vault, tokProg]
-      (WL P dex mkt pool destTok mint vault tokProg).call.infosPtr nodup (a := b) (mem7 b hb)
-    exact committed_view_u64 spec hi (windows b (mem7 b hb)) windows idx found wnz com
-      (F.lens b hb).1 (F.lens b hb).2 fit
+    exact CpiCommitted.read64 spec hi mems nodup (mem7 b hb) idx wnz com (F.lens b hb).2 fit
   refine ⟨?_, ?_, ?_, ?_⟩
   · rw [cv vault _ 5 1 0 (by simp) rfl (by decide) F.vFit, c1, rdU _ (inAcc vault _ (by simp) F.vFit)]
   · rw [cv destTok _ 3 1 0 (by simp) rfl (by decide) F.dFit, c2, rdU _ (inAcc destTok _ (by simp) F.dFit)]
