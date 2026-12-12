@@ -165,10 +165,12 @@ Isolated per-market risk, oracle, funding, insurance-fronting, bad-debt buffer, 
 | `88` | 8 | `u64` | `lastRefreshSlot` | Same-slot freshness witness |
 | `96` | 8 | `u64` | `lockedMm` | Isolated per-leg MM backing (never raidable by other markets) |
 
-### Error Codes (`PErr`) & Structured Log Tags (`EvtTag`)
+### Error Codes (`PErr`) & Events
 
 - **`PErr` (`100..131`):** `100 invalidMagic`, `101 invalidStatus`, `102 unauthorized`, `103 invalidParams`, `104 oracleClamp`, `105 oracleNotStale`, `106 oracleStale`, `107 insufficientMargin`, `108 insufficientFunds`, `109 aliasedAccounts`, `110 marketMismatch`, `111 ownerMismatch`, `112 mintMismatch`, `113 vaultMismatch`, `114 oiLimitExceeded`, `115 adlHaircutActive`, `116 positionHealthy`, `117 exitWindowActive`, `118 nonzeroOi`, `119 nonzeroState`, `120 invalidTokenProg`, `121 invalidSide`, `122 stalePortfolioLeg`, `123 invalidInstruction`, `124 portfolioFull`, `125 legNotFound`, `126 oracleSameSlot`, `127 dexMismatch`, `128 invalidVaultState`, `129 invalidSysProg`, `130 execPriceClamp`, `131 invalidMatcher`.
-- **`sol_log_64_` Event Tags (`EvtTag`):** `1` (`oracle`), `2` (`trade`), `3` (`liquidate`), `4` (`deposit`), `5` (`withdraw`), `6` (`forceClose`), `7` (`resolve`), `9` (`claimReward`).
+- **Core events:** Core (`percolator.so`) does **not** emit structured `sol_log_64_` events. They were removed in `06b4f17` to keep Core CU/bytecode minimal. Indexers should follow Core activity through confirmed instruction data (`IxOp`) and post-transaction account state changes (`Dex`, `Market`, `Portfolio`).
+- **Legacy `EvtTag` constants:** `1` (`oracle`), `2` (`trade`), `3` (`liquidate`), `4` (`deposit`), `5` (`withdraw`), `6` (`forceClose`), `7` (`resolve`), `9` (`claimReward`) are historical and unused by Core. The `EvtTag` namespace in `Percolator/Layout.lean` defines only a subset and is kept for backward reference.
+- **Companion modules:** modules such as `InsuranceModule` (tags `0x33..0x38`) and `RewardModule` still emit their own structured `sol_log_64_` logs; these are separate from the legacy Core tags.
 
 ---
 

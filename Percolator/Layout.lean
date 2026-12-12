@@ -442,8 +442,11 @@ namespace IxOp
   def withdrawBuffer      : UInt8 := 25
 end IxOp
 
-/-! ### Structured `sol_log_64_` Event Tags (0 heap, 0 `.rodata`, ~100 CU)
-    Format: `sol_log_64_(tag, arg1, arg2, arg3, arg4)`
+/-! ### Historical `sol_log_64_` Event Tags (NOT emitted by Core)
+    Core (`percolator.so`) no longer emits these logs (removed in `06b4f17`);
+    constants are retained for backward reference only. Companion modules
+    (e.g. `InsuranceModule`) emit their own tags.
+    Legacy format: `sol_log_64_(tag, arg1, arg2, arg3, arg4)`
     - `1` (`oracle`)       : `(1, marketId, newPrice, fundSign, fundE6)`
     - `2` (`trade`)        : `(2, (marketId << 8) | mode, qty, execPrice, markPrice)`
     - `3` (`liquidate`)    : `(3, (marketId << 8) | mode, rawClose, liqFee, shortfall)`
