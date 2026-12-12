@@ -15315,7 +15315,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
         &create_prop_data,
         vec![
             AccountMeta::new(realm_kp.pubkey(), false),
-            AccountMeta::new(prop_kp.pubkey(), false),
+            AccountMeta::new(prop_kp.pubkey(), true),
             AccountMeta::new_readonly(mint_kp.pubkey(), false),
         ],
     );
@@ -15323,7 +15323,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
         &mut svm,
         create_prop_ix,
         &payer,
-        &[&payer],
+        &[&payer, &prop_kp],
         709,
         "CreateProposal with 0-supply mint",
     );
@@ -15847,9 +15847,9 @@ fn test_83_incentives_cross_pool_isolation(
         proposal[3..11].copy_from_slice(&5_000u64.to_le_bytes());
         proposal[11..43].copy_from_slice(cfg_key.as_ref());
         send_ok(&mut e.svm, Instruction::new_with_bytes(gov_id, &proposal, vec![
-            AccountMeta::new(realm_key, false), AccountMeta::new(prop.pubkey(), false),
+            AccountMeta::new(realm_key, false), AccountMeta::new(prop.pubkey(), true),
             AccountMeta::new_readonly(mint, false),
-        ]), &e.payer, &[&e.payer]);
+        ]), &e.payer, &[&e.payer, &prop]);
         assert_eq!(read_u64(&e.svm, &prop.pubkey(), 128), 2);
         // Fixture a scheduled zero-weight epoch followed by reactivation. Receipts remain live.
         let mut target = e.svm.get_account(&targets[0]).unwrap();
@@ -16103,12 +16103,12 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
                 &data,
                 vec![
                     AccountMeta::new(realm_key, false),
-                    AccountMeta::new(pkp.pubkey(), false),
+                    AccountMeta::new(pkp.pubkey(), true),
                     AccountMeta::new_readonly(mint_key, false),
                 ],
             ),
             &payer,
-            &[&payer],
+            &[&payer, &pkp],
         );
         pkp.pubkey()
     };
@@ -16943,6 +16943,69 @@ mod tests {
             &load_elf("percolator.so"), &load_elf("insurance_module.so"),
             &load_elf("incentives_module.so"), true, &load_elf("governance_module.so"),
         );
+    }
+
+    #[test]
+    fn boring_85_create_proposal_requires_prop_signer() {
+        const GOV_PROP_MAGIC: u32 = 0x50525647;
+        let mut svm = LiteSVM::new();
+        let payer = Keypair::new();
+        svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
+        let gov_id = Keypair::new().pubkey();
+        svm.add_program(gov_id, &load_elf("governance_module.so")).unwrap();
+        set_slot(&mut svm, 100);
+
+        let mint = Keypair::new().pubkey();
+        svm.set_account(mint, Account {
+            lamports: SPL_TOKEN_RENT_MIN,
+            data: make_spl_mint(6, 1_000, &payer.pubkey()),
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        let realm = create_prog_acc_kp(&mut svm, &gov_id, 88);
+        let realm_key = realm.pubkey();
+        let (esc_auth, _) = Address::find_program_address(&[b"govv", realm_key.as_ref()], &gov_id);
+        let vault = create_tok_acc(&mut svm, &mint, &esc_auth, 0);
+        let mut init = vec![0u8; 9];
+        init[1..9].copy_from_slice(&100u64.to_le_bytes());
+        send_ok(&mut svm, Instruction::new_with_bytes(gov_id, &init, vec![
+            AccountMeta::new(realm_key, true),
+            AccountMeta::new_readonly(mint, false),
+            AccountMeta::new_readonly(vault, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+        ]), &payer, &[&payer, &realm]);
+
+        // Pre-fund a fresh, program-owned proposal with its own signing key.
+        let prop = create_prog_acc_kp(&mut svm, &gov_id, 144);
+        let before_prop = svm.get_account(&prop.pubkey()).unwrap();
+        let before_realm = svm.get_account(&realm_key).unwrap();
+        assert_eq!(before_prop.owner, gov_id);
+        assert!(before_prop.lamports > 0);
+        assert_eq!(read_u32(&svm, &prop.pubkey(), 0), 0);
+        let mut data = vec![0u8; 75];
+        data[0] = 3;
+        data[1] = 2;
+        data[3..11].copy_from_slice(&5_000u64.to_le_bytes());
+        data[11..43].copy_from_slice(realm_key.as_ref());
+        let create = |signed| Instruction::new_with_bytes(gov_id, &data, vec![
+            AccountMeta::new(realm_key, false),
+            AccountMeta::new(prop.pubkey(), signed),
+            AccountMeta::new_readonly(mint, false),
+        ]);
+        svm.expire_blockhash();
+        let message = Message::new(&[create(false)], Some(&payer.pubkey()));
+        let tx = Transaction::new(&[&payer], message, svm.latest_blockhash());
+        let error = svm.send_transaction(tx).expect_err("unsigned proposal must fail");
+        assert_eq!(format!("{:?}", error.err), "InstructionError(0, MissingRequiredSignature)");
+        assert_eq!(read_u32(&svm, &prop.pubkey(), 0), 0);
+        assert_eq!(svm.get_account(&prop.pubkey()).unwrap(), before_prop);
+        assert_eq!(svm.get_account(&realm_key).unwrap(), before_realm);
+
+        send_ok(&mut svm, create(true), &payer, &[&payer, &prop]);
+        assert_eq!(read_u32(&svm, &prop.pubkey(), 0), GOV_PROP_MAGIC);
+        assert_eq!(read_u64(&svm, &prop.pubkey(), 128), 1_000);
+        assert_eq!(read_u64(&svm, &realm_key, 48), 1);
     }
 
     #[test]

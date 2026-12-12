@@ -985,6 +985,17 @@ theorem gov_init_pins_unfreezable_single_vault (input : Ptr) (s s' : SvmState) (
   · refine copied_key_at_entry valid (by decide) apart aboveKey hHi hframe (fun x w => ?_) hcopy_1
     rcases w with (((((w | w) | w) | w) | w) | w) | w
     all_goals exact inSpan_of_field valid (by decide) w
+/-- A successful `CreateProposal` requires the fresh proposal account to sign. -/
+theorem createProposal_requires_prop_signer (input : Ptr) (s s' : SvmState)
+    (h : handleCreateProposal input s = .ok () s') :
+    ∃ n realm ix progId prop,
+      parseIxOnly input s = .ok (n, realm, ix, progId) s ∧ nextCursor realm s = .ok prop s ∧
+      s.readU8 (prop + ABI.accIsSignerOffset) ≠ 0 := by
+  unfold handleCreateProposal checkRec checkSized at h
+  simp only [bind_assoc] at h
+  svm_symexec h 20
+  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, hparse, hcursor, hreq_7⟩
+
 /-- A successful `CreateProposal` writes only the realm and the fresh proposal. -/
 theorem gov_createProposal_writes_only_realm_and_proposal (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

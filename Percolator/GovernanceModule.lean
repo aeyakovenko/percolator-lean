@@ -375,7 +375,7 @@ def handleUnlockVoteCoins (input : Ptr) : SolanaM Unit := do
   let (tokProg, vault, mint, ownerTok, escAuth, amount, decimals, realmKey, bump) ← unlockPrefix input
   tokenTransferCheckedSigned tokProg vault mint ownerTok escAuth amount decimals TAG_GOV_ESCROW realmKey bump
 
-/-- Op 3 (`CreateProposal`). Accounts: `realm` (writable), `prop` (writable, fresh), `mint`.
+/-- Op 3 (`CreateProposal`). Accounts: `realm` (writable), `prop` (writable, signer, fresh), `mint`.
     Data: `[3, actionKind, targetKind, newValue : u64, targetKey : 32, receiptProgram : 32]`. -/
 def handleCreateProposal (input : Ptr) : SolanaM Unit := do
   let (n, realm, ix, progId) ← parseIxOnly input
@@ -384,6 +384,7 @@ def handleCreateProposal (input : Ptr) : SolanaM Unit := do
   let mint ← AccountView.nextCursor prop
   checkRec realm progId GovRealm.size GOV_REALM_MAGIC
   checkSized prop progId GovProposal.size
+  SolanaM.require (← AccountView.isSigner prop) Err.missingRequiredSignature
   AccountView.requireNonDup mint GErr.aliased
   SolanaM.require (← AccountView.isWritable realm) Err.invalidAccountData
   let rData := AccountView.dataPtr realm
