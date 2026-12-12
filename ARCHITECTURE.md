@@ -1,6 +1,6 @@
 # `percolator-lean` Technical Architecture Reference
 
-Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`](Percolator/Layout.lean), the typed core in [`Percolator/Core/`](Percolator/Core/) — `Kernels.lean`, `SimpleOps.lean`, `VaultOps.lean`, `TradeAndLiqOps.lean`, `Dispatch.lean` — and the 8 companion programs), compiled with `lean-svm` (pinned at `b37b7af563d1efc91f8be8211b62e85dcc080964`) to zero-heap **sBPF v3** (`e_flags = 3`) binaries.
+Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`](Percolator/Layout.lean), the typed core in [`Percolator/Core/`](Percolator/Core/) — `Kernels.lean`, `SimpleOps.lean`, `VaultOps.lean`, `TradeAndLiqOps.lean`, `Dispatch.lean` — and the 8 companion programs), compiled with `lean-svm` (pinned at `0a4ed4d6cadd6152663a6fed441214e83908bf89`) to zero-heap **sBPF v3** (`e_flags = 3`) binaries.
 
 ---
 
@@ -51,7 +51,7 @@ Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`]
 
 ## 2. Core Account Layouts & Byte Offsets (`Percolator/Layout.lean`)
 
-All core structs are declared with `svm_struct` in [`Percolator/Layout.lean`](Percolator/Layout.lean) (`Dex` [`#L112`](Percolator/Layout.lean#L112), `Market` [`#L131`](Percolator/Layout.lean#L131), `PortfolioHeader` [`#L178`](Percolator/Layout.lean#L178), `Leg` [`#L191`](Percolator/Layout.lean#L191)), are 8-byte aligned, and are checked at compile time by [`Percolator.layout_sizes_valid`](Percolator/Layout.lean#L401). Fields marked *(reserved)* below keep their offsets in the layout but are never written by the typed core.
+All core structs are declared with `svm_struct` in [`Percolator/Layout.lean`](Percolator/Layout.lean) (`Dex` [`#L112` (`Dex`)](Percolator/Layout.lean#L112), `Market` [`#L131` (`Market`)](Percolator/Layout.lean#L131), `PortfolioHeader` [`#L178` (`PortfolioHeader`)](Percolator/Layout.lean#L178), `Leg` [`#L191` (`Leg`)](Percolator/Layout.lean#L191)), are 8-byte aligned, and are checked at compile time by [`Percolator.layout_sizes_valid`](Percolator/Layout.lean#L401). Fields marked *(reserved)* below keep their offsets in the layout but are never written by the typed core.
 
 ### `Dex` — `136` bytes (`DexOff`, magic `"PDEX"`)
 
@@ -227,7 +227,7 @@ All 8 production companion programs live in `Percolator/*.lean`, compile to stan
 
 ## 5. Build & Test Commands
 
-`lean-svm` is pinned in [`lakefile.toml`](lakefile.toml) / [`lake-manifest.json`](lake-manifest.json) (commit `b37b7af563d1efc91f8be8211b62e85dcc080964`) and fetched/built automatically by Lake — no manual sibling checkout is required.
+`lean-svm` is pinned in [`lakefile.toml`](lakefile.toml) / [`lake-manifest.json`](lake-manifest.json) (commit `0a4ed4d6cadd6152663a6fed441214e83908bf89`) and fetched/built automatically by Lake — no manual sibling checkout is required.
 
 ```bash
 # 1. Build the typed core, Lean 4 specs & TypedHygieneCheck, compile + --certify the
