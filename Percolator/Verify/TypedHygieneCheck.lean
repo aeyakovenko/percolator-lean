@@ -72,6 +72,7 @@ import Percolator.Verify.TypedWindDownMulti
 import Percolator.Verify.TypedCoreOwnerScopedNi
 import Percolator.Verify.TypedPortfolioSumsT3
 import Percolator.Verify.TypedMultiDexIsolation
+import Percolator.Verify.TypedMultiDexUnscopedExit
 import Percolator.Verify.TypedBufferExitLiveness
 import Percolator.Verify.TypedVetoComposition
 import Percolator.Verify.TypedLiqAdlExports
@@ -184,6 +185,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.PureLiquidateAndWindDown.",
     "Percolator.Verify.PureChainInvariants.",
     "Percolator.Verify.TypedLiqMode1Helpers.",
+    "Percolator.Verify.TypedMultiDexUnscopedExit.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try
