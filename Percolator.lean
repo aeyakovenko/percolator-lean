@@ -58,3 +58,4 @@ import Percolator.Verify.TypedVaultWithdrawFull
 import Percolator.Verify.TypedLiqMultiLegExists
 import Percolator.Verify.TypedEntrypointDispatch
 import Percolator.Verify.TypedReduceOnlyOffMark
+import Percolator.Verify.TypedWindDownLosingLeg
