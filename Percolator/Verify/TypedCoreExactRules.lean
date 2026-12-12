@@ -1249,6 +1249,128 @@ theorem handleTrade_open_arm_spread_band {input : Ptr} {s post : SvmState}
   rcases hCore with ⟨h4, -⟩ | ⟨-, hTC⟩
   · exact absurd (hmode.symm.trans h4) (by decide)
   · exact tradeCore_mode0_spread_band (hQF _ _ _ _ _ _ _ _ hU) hSp800 (hM8.trans hmode) hTC
+section P05
+open Percolator.Verify.TypedLiqPhases
+/-- Exact value of the compiled `deriveAdlU64 oi raw` (`ADL_ONE` when `raw = 0 ∨ raw ≤ oi`, else
+`floor(ADL_ONE * oi / raw)`). -/
+def adlOfNat (oi raw : UInt64) : Nat :=
+  if raw = 0 ∨ raw ≤ oi then 1000000000 else 1000000000 * oi.toNat / raw.toNat
+/-- The exact compiled ADL-floor guard `belowFloor` of the active-market ADL body, on the market's
+`oiLong` / `oiShort` / `rawBasisLong` / `rawBasisShort`, with `effProp` the proportional-OI quantity:
+`eff = min effProp minOi` and either the equality edge `eff = minOi ∧ sameSideRem > 0`, or
+`eff < minOi` with a surviving side (`rL' > 0` / `rS' > 0`) whose derived ADL falls below `ADL_MIN`. -/
+def AdlGuardVals (oiL oiS rBL rBS : UInt64) (side : UInt8) (rawClose effProp : UInt64) : Prop :=
+  let mn := if oiL < oiS then oiL else oiS
+  let eff := if effProp < mn then effProp else mn
+  let rL := rBL - (if side = SIDE_LONG then rawClose else 0)
+  let rS := rBS - (if side = SIDE_SHORT then rawClose else 0)
+  (eff = mn ∧ 0 < (if side = SIDE_LONG then rL else rS)) ∨
+    (eff < mn ∧ ((0 < rL ∧ adlOfNat (mn - eff) rL < ADL_MIN.toNat) ∨
+      (0 < rS ∧ adlOfNat (mn - eff) rS < ADL_MIN.toNat)))
+/-- `AdlGuardVals` on a market record. -/
+def AdlFloorGuard (M : Market) (side : UInt8) (rawClose effProp : UInt64) : Prop :=
+  AdlGuardVals M.oiLong M.oiShort M.rawBasisLong M.rawBasisShort side rawClose effProp
+private theorem cb_act_guard {m : Ptr} (hv : SpanValid m Market.size) (side : UInt8) (rawClose : UInt64)
+    {s1 s' : SvmState} (hSp : StackRoom s1 48) (hAct : (Market.read s1 m).status = STATUS_ACTIVE)
+    (h : adlActive m side rawClose s1 = .ok () s') :
+    ∃ effProp : UInt64, effProp.toNat =
+      (let oi := if side = SIDE_LONG then (Market.read s1 m).oiLong else (Market.read s1 m).oiShort
+       let raw := if side = SIDE_LONG then (Market.read s1 m).rawBasisLong else (Market.read s1 m).rawBasisShort
+       if oi = 0 ∨ raw = 0 then 0 else if oi = raw then min rawClose.toNat oi.toNat
+         else Percolator.Core.Kernels.Specs.propClampNat rawClose.toNat oi.toNat raw.toNat oi.toNat) ∧
+      (AdlFloorGuard (Market.read s1 m) side rawClose effProp → WdArm side rawClose (Market.read s1 m)
+        (Market.read s' m)) ∧
+      (¬ AdlFloorGuard (Market.read s1 m) side rawClose effProp → (Market.read s' m).status = STATUS_ACTIVE) := by
+  unfold adlActive at h
+  svm_symexec +split h using [cb_adl, cb_poi]
+  rotate_right
+  · simp only [beq_iff_eq] at hs1₆ hs1₇
+    refine ⟨a, (proportionalOiForRawU64_spec (hSp.mono (by omega)) hproportionalOiForRawU64).1, ?_⟩
+    have hst : (Market.read s' m).status = (Market.read s1 m).status := by
+      generalize s1.readU64 (m + Market.oiLongOff) = oiL at *
+      generalize s1.readU64 (m + Market.oiShortOff) = oiS at *
+      generalize (if oiL < oiS then oiL else oiS) = mn at *
+      generalize (if a < mn then a else mn) = eff at *
+      generalize s1.readU64 (m + Market.rawBasisLongOff) - (if side = SIDE_LONG then rawClose else 0) = rL at *
+      generalize s1.readU64 (m + Market.rawBasisShortOff) - (if side = SIDE_SHORT then rawClose else 0) = rS at *
+      obtain ⟨hst, -⟩ : (Market.read s' m).status = (Market.read s1 m).status ∧ (Market.read s' m).oiLong =
+          oiL - eff := by svm_pres_close
+      exact hst
+    have hnG : ¬ AdlFloorGuard (Market.read s1 m) side rawClose a := by
+      simp only [UInt64.lt_iff_toNat_lt, hderiveAdlU64_1, hderiveAdlU64_1_1] at hc
+      exact hc
+    exact ⟨fun hG => absurd hG hnG, fun _ => hst.trans hAct⟩
+  all_goals
+    refine ⟨a, (proportionalOiForRawU64_spec (hSp.mono (by omega)) hproportionalOiForRawU64).1, ?_⟩
+    have hG : AdlFloorGuard (Market.read s1 m) side rawClose a := by
+      simp only [UInt64.lt_iff_toNat_lt, hderiveAdlU64_1, hderiveAdlU64_1_1] at hc
+      exact hc
+    have hW : Market.read s1₄ m = {Market.read s1 m with status := STATUS_WINDDOWN} := by svm_pres_close
+    obtain ⟨hWd, -⟩ := cb_close (side := side) (t := s') hv
+      (StackStep.room_after (need := 16) (hSp.mono (by omega)) hstack) (by rw [hW]) (by simpa [hc_1] using h)
+    rw [hW] at hWd
+    exact ⟨fun _ => hWd, fun hn => absurd hG hn⟩
+/-- **P0.5 (compiled ADL body): wind-down iff the exact ADL-floor guard.** For a successful compiled
+active-market ADL body `adlActive m side rawClose` entered on a `STATUS_ACTIVE` market `M`, there is the exact
+proportional-OI quantity `effProp` (compiled `proportionalOiForRawU64`) such that the market ends in
+`STATUS_WINDDOWN` **if and only if** the compiled guard `AdlFloorGuard` holds, i.e.
+`(eff = minOi ∧ sameSideRem > 0) ∨ (eff < minOi ∧ (rL' > 0 ∧ adlL < ADL_MIN ∨ rS' > 0 ∧ adlS < ADL_MIN))`.
+When it holds, only the liquidated leg was closed (`WdArm`). Otherwise the market is still `STATUS_ACTIVE` and
+the `ADL_MIN` healthy-leg invariant `ActArm` holds. -/
+theorem adlActive_winddown_iff_adl_guard {m : Ptr} (hv : SpanValid m Market.size) (side : UInt8)
+    (rawClose : UInt64) {s1 s' : SvmState} (hSp : StackRoom s1 48)
+    (hAct : (Market.read s1 m).status = STATUS_ACTIVE) (h : adlActive m side rawClose s1 = .ok () s') :
+    ∃ effProp : UInt64, effProp.toNat =
+      (let oi := if side = SIDE_LONG then (Market.read s1 m).oiLong else (Market.read s1 m).oiShort
+       let raw := if side = SIDE_LONG then (Market.read s1 m).rawBasisLong else (Market.read s1 m).rawBasisShort
+       if oi = 0 ∨ raw = 0 then 0 else if oi = raw then min rawClose.toNat oi.toNat
+         else Percolator.Core.Kernels.Specs.propClampNat rawClose.toNat oi.toNat raw.toNat oi.toNat) ∧
+      ((Market.read s' m).status = STATUS_WINDDOWN ↔ AdlFloorGuard (Market.read s1 m) side rawClose effProp) ∧
+      (AdlFloorGuard (Market.read s1 m) side rawClose effProp →
+        WdArm side rawClose (Market.read s1 m) (Market.read s' m)) ∧
+      (¬ AdlFloorGuard (Market.read s1 m) side rawClose effProp →
+        (Market.read s' m).status = STATUS_ACTIVE ∧ ActArm side (Market.read s' m)) := by
+  obtain ⟨e, he, hG, hN⟩ := cb_act_guard hv side rawClose hSp hAct h
+  have hne : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
+  refine ⟨e, he, ⟨fun hw => Classical.byContradiction fun hn => hne ((hN hn).symm.trans hw), fun g => (hG g).1⟩,
+    hG, fun hn => ⟨hN hn, ?_⟩⟩
+  rcases (cb_act hv side rawClose hSp h).1 with hw | ⟨-, hA⟩
+  · exact absurd (hN hn ▸ hw.1) hne
+  · exact hA
+/-- **P0.5 (compiled mode-0 phase): wind-down iff the exact ADL-floor guard.** For a successful compiled
+`mode0Phase` (ADL body, then debit and free of the victim leg) entered on a `STATUS_ACTIVE` market `M`, there
+is the exact proportional-OI quantity `effProp` such that the market ends in `STATUS_WINDDOWN` **if and only
+if** `AdlFloorGuard M side rawClose effProp` — the compiled `belowFloor` test, covering both the
+`eff = minOi ∧ sameSideRem > 0` equality edge and the `< ADL_MIN` ratio check on either surviving side. When it
+holds, only the liquidated leg is closed (`WdArm`: `closeSingleLegSide`, opposite side untouched). Otherwise
+the market stays `STATUS_ACTIVE` and the `ADL_MIN` healthy-leg invariant `ActArm` holds. -/
+theorem mode0_winddown_iff_adl_guard {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64}
+    (hi : slotIdx.toNat < 8) (side : UInt8) (rawClose curSlot : UInt64) {s s' : SvmState}
+    (hSp : StackRoom s 128) (hAct : (Market.read s m).status = STATUS_ACTIVE)
+    (h : mode0Phase m p slotIdx side rawClose curSlot s = .ok () s') :
+    ∃ effProp : UInt64, effProp.toNat =
+      (let oi := if side = SIDE_LONG then (Market.read s m).oiLong else (Market.read s m).oiShort
+       let raw := if side = SIDE_LONG then (Market.read s m).rawBasisLong else (Market.read s m).rawBasisShort
+       if oi = 0 ∨ raw = 0 then 0 else if oi = raw then min rawClose.toNat oi.toNat
+         else Percolator.Core.Kernels.Specs.propClampNat rawClose.toNat oi.toNat raw.toNat oi.toNat) ∧
+      ((Market.read s' m).status = STATUS_WINDDOWN ↔ AdlFloorGuard (Market.read s m) side rawClose effProp) ∧
+      (AdlFloorGuard (Market.read s m) side rawClose effProp →
+        WdArm side rawClose (Market.read s m) (Market.read s' m)) ∧
+      (¬ AdlFloorGuard (Market.read s m) side rawClose effProp →
+        (Market.read s' m).status = STATUS_ACTIVE ∧ ActArm side (Market.read s' m)) := by
+  unfold mode0Phase at h
+  replace h := HandlerStepAuto.step_get (Market.get_status_ok_iff _) h
+  rcases TypedTradeAndLiqSpecs.ifRun h with ⟨winddown, h⟩ | ⟨-, h⟩
+  · exact absurd (hAct.symm.trans (beq_iff_eq.mp winddown)) (by decide)
+  · peel h with _ mid run
+    obtain ⟨u, s1, hk1, h2⟩ := (bind_ok_iff _ _ _ _ _).mp h
+    obtain ⟨-, -, ⟨a, hM1⟩, -⟩ := debitLegRaw_preserves_inv pf hi mid s1
+      ((cb_act pf.vm side rawClose (hSp.mono (by decide)) run).2.room_after (hSp.mono (by decide))) hk1
+    have hM : Market.read s' m = {Market.read mid m with activeLegs := a} :=
+      ((freeLegIfEmpty_preserves_lockedMm pf hi s1 s' h2).2.2.2.1).trans hM1
+    rw [hM]
+    exact adlActive_winddown_iff_adl_guard pf.vm side rawClose (hSp.mono (by decide)) hAct run
+end P05
 end Percolator.Verify.TypedCoreExactRules
 /-! Hygiene (no unconstrained existentials, strictly standard axioms) for this file's namespace. -/
 open Lean Elab Command in
