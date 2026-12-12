@@ -295,4 +295,49 @@ theorem rewardModule_token2022_rejects_unsafe_extensions (tm len : UInt64) (s s'
   simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals assumption
+/-- Issue #98 Item 3: `InitVault` enforces `depositCap = 0 ∨ minDeposit ≤ depositCap`. -/
+theorem percolatorVault_initVault_enforces_minDeposit_le_depositCap {input : Ptr} {s s' : SvmState}
+    (h : PercolatorVault.handleInitVault input s = .ok () s') :
+    ∃ (vault payer dex vaultPfl vaultAuthPda vaultFeeTok percProg allowedMatcherProg : AccountView)
+      (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseStrict8 input PErr.aliasedAccounts s =
+        .ok (vault, payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId) s ∧
+      (s.readU64 (ix.ptr + 12) = 0 ∨ s.readU64 (ix.ptr + 20) ≤ s.readU64 (ix.ptr + 12)) := by
+  unfold PercolatorVault.handleInitVault at h
+  svm_symexec +split h using [PercolatorVault.checkSplTokenOwnerPtr, OracleAmmMatcher.ammOptIxU64]
+  all_goals
+    refine ⟨vault, _payer, dex, vaultPfl, vaultAuthPda, vaultFeeTok, percProg, allowedMatcherProg, ix, progId,
+      hparse, ?_⟩
+    rcases hreq_7.2 with hCap | hLe
+    · exact Or.inl hCap
+    · exact Or.inr hLe
+/-- Issue #98 Item 5a: `DepositVault` requires `ix.len = 9 ∨ 17 ≤ ix.len.toNat`. -/
+theorem percolatorVault_depositVault_enforces_ix_len {input : Ptr} {s s' : SvmState}
+    (h : PercolatorVault.handleDepositVault input s = .ok () s') :
+    ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
+      parseIxOnly input s = .ok (n, vault, ix, progId) s ∧ (ix.len = 9 ∨ 17 ≤ ix.len.toNat) := by
+  unfold PercolatorVault.handleDepositVault at h
+  svm_symexec h using [PercolatorVault.checkPvVault, PercolatorVault.requireNonDup,
+    PercolatorVault.checkSplTokenProg]
+  exact ⟨n, vault, ix, progId, hparse, hreq.2.elim Or.inl (fun h17 => Or.inr (UInt64.le_iff_toNat_le.mp h17))⟩
+/-- Issue #98 Item 5a (rejection): `DepositVault` rejects truncated `10 ≤ ix.len < 17` payloads. -/
+theorem percolatorVault_depositVault_rejects_truncated_minShares {input : Ptr} {s : SvmState}
+    {n : UInt64} {vault : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (hp : parseIxOnly input s = .ok (n, vault, ix, progId) s)
+    (hTrunc : 10 ≤ ix.len.toNat ∧ ix.len.toNat < 17) :
+    PercolatorVault.handleDepositVault input s = .err Err.invalidInstructionData s := by
+  have hCond : (n >= 10 && (ix.len == 9 || ix.len >= 17)) = false := by
+    simp only [Bool.and_eq_false_imp, Bool.or_eq_false_iff, beq_eq_false_iff_ne, decide_eq_false_iff_not]
+    intro _
+    refine ⟨fun h9 => ?_, fun h17 => ?_⟩
+    · have : ix.len.toNat = 9 := congrArg UInt64.toNat h9
+      omega
+    · have hLe := UInt64.le_iff_toNat_le.mp h17
+      have h17n : (17 : UInt64).toNat = 17 := rfl
+      omega
+  unfold PercolatorVault.handleDepositVault
+  simp only [Bind.bind, SolanaM.bind]
+  rw [hp]
+  dsimp only
+  simp only [SolanaM.require, hCond, Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
 end Percolator.Verify.TypedCompanionFixes

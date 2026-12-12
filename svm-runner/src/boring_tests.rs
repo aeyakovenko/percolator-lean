@@ -8790,12 +8790,12 @@ pub fn test_44_pdd_s4_s5_s6_s8_s9_issue16_regressions(
             &e.payer, &[&e.payer], 103,
             "S5: InitPool MUST reject cooldownSlots > MAX_COOLDOWN_SLOTS (103)!",
         );
-        // rentLamports < 2_039_280 MUST reject (103)!
+        // rentLamports < 2_060_160 MUST reject (103)!
         send_err_custom(
             &mut e.svm,
             ix_ins_init_pool(ins_prog, pool_pda, e.payer.pubkey(), m_s5, e.dex, e.mint, e.prog_id, pool_bump, 100, 1_000_000),
             &e.payer, &[&e.payer], 103,
-            "S5: InitPool MUST reject rentLamports < 2_039_280 (103)!",
+            "S5: InitPool MUST reject rentLamports < 2_060_160 (103)!",
         );
         // Valid real-cluster InitPool with max allowed cooldownSlots = 1_512_000 SUCCEEDS!
         send_ok(
@@ -14774,9 +14774,10 @@ pub fn test_74_vault_amm_52_56_fixes(
 /// 75. Issue #54 #5 (`F3`) reincarnation guard: a resolved, fully drained Market closed by Core Op 19 `CloseAccount`
 ///     and re-created at the SAME pubkey (fresh `marketId` from `Dex.nextMarketId`, ALTERED rules, the OLD pool PDAs
 ///     re-pinned as `insuranceAuth` / `bufferAuth`) can NOT inherit the old InsuranceModule pools. `InitPool` binds
-///     `pool.marketId := mkt.marketId`, so `Deposit`, `RequestWithdraw` and `Withdraw` against the reincarnated market
-///     fail `PErr.marketMismatch` (`Custom(110)`) with ZERO state change, while a closed (reaped) market still lets a
-///     matured request burn worthless shares (payout 0).
+///     `pool.marketId := mkt.marketId`, so `Deposit` against the reincarnated market fails `PErr.marketMismatch`
+///     (`Custom(110)`) with ZERO state change, while `RequestWithdraw` / `Withdraw` treat the mismatched `marketId`
+///     identically to a closed market (`ins = 0`, `payout = 0`, zero Core CPI) so LPs can burn worthless shares and
+///     close receipts to reclaim rent without siphoning new-market cash.
 ///     Drain route (real on-chain flows only): Buffer-pool LPs fund `mkt.buffer = $10` (Op 24); a $40 long 4 vs short 4
 ///     @ $100 is stepped to $86 (loss $56 > $40 capital, shortfall $16 > buffer); `Liquidate` mode 0 charges
 ///     `buffer -> 0` into `realizedPool` and flips WINDDOWN; `ClearDeadLeg` (winner) -> `ResolveMarket` ->
@@ -14960,7 +14961,7 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 3 * POS_SCALE);
     e.check("t75-reincarnated");
 
-    // ---------------- (5) Every old-pool handler that reads `mkt` rejects the reincarnation: Custom(110) ----------
+    // ---------------- (5) Old-pool Deposit rejects Custom(110); RequestWithdraw/Withdraw retire at 0 cash ----------
     let f_buf = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
     let f_ins = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
     let watch = [
@@ -14984,31 +14985,50 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE),
         &e.payer, &[&e.payer, &lp_r], 110, "top-up Deposit into an old pool -> marketMismatch",
     );
-    // (5c) RequestWithdraw: LP-R holds shares with no pending request, so only the id guard can reject.
+    assert_eq!(before, snap(&e.svm, &watch), "rejected Deposits must leave ZERO pool / receipt / market / token change");
+    // (5c) RequestWithdraw: LP-R holds shares with no pending request; mismatched marketId caps exitCapPayout = 0.
     assert_eq!((rec_u64(&e.svm, &r_rec, INS_REC_SHARES), rec_u64(&e.svm, &r_rec, INS_REC_PENDING)), (r_sh, 0));
-    send_err_custom(
+    send_ok(
         &mut e.svm,
         ix_ins_request_withdraw(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), mkt, r_sh),
-        &e.payer, &[&e.payer, &lp_r], 110, "RequestWithdraw against the reincarnation -> marketMismatch",
+        &e.payer, &[&e.payer, &lp_r],
     );
-    // (5d) Withdraw: LP-W's request (made on market #1) is matured and covers the burn, so the live-market
-    //      branch is reached and the id guard rejects it (it would otherwise pay out of the new $7 buffer).
+    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_PENDING), r_sh);
+    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_EXIT_CAP), 0, "mismatched marketId forces exitCapPayout = 0");
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 7 * POS_SCALE, "new market buffer untouched");
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 3 * POS_SCALE, "new market insurance untouched");
+    // (5d) Withdraw: LP-W's matured request burns worthless shares with payout = 0 and ZERO Core CPI (reclaiming rent).
     let pend = rec_u64(&e.svm, &w_rec, INS_REC_PENDING);
-    assert!(pend > 0 && pend == w_sh - half && pend <= rec_u64(&e.svm, &w_rec, INS_REC_SHARES));
+    assert!(pend > 0 && pend == w_sh - half && pend == rec_u64(&e.svm, &w_rec, INS_REC_SHARES));
     assert!(e.slot >= rec_u64(&e.svm, &w_rec, INS_REC_UNLOCK), "request timer matured");
-    assert!(rec_u64(&e.svm, &w_rec, INS_REC_EXIT_CAP) > 0, "request-time cap would allow a payout");
-    send_err_custom(
-        &mut e.svm,
-        ix_ins_withdraw(ins_prog, buf_pool, w_rec.pubkey(), lp_w.pubkey(), e.dex, mkt, w_tok, e.mint,
-            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, pend),
-        &e.payer, &[&e.payer, &lp_w], 110, "matured Withdraw against the reincarnation -> marketMismatch",
+    assert!(rec_u64(&e.svm, &w_rec, INS_REC_EXIT_CAP) > 0, "request-time cap from market #1 was > 0");
+    let w_tok_pre = token_amount(&e.svm, &w_tok);
+    let vault_pre = token_amount(&e.svm, &e.dex_vault);
+    let buf_tot_pre = read_u64(&e.svm, &buf_pool, INS_POOL_TOTAL_SHARES);
+    e.svm.expire_blockhash();
+    let wd_msg = Message::new(
+        &[ix_ins_withdraw(ins_prog, buf_pool, w_rec.pubkey(), lp_w.pubkey(), e.dex, mkt, w_tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, pend)],
+        Some(&e.payer.pubkey()),
     );
-    assert_eq!(before, snap(&e.svm, &watch), "rejected ops must leave ZERO pool / receipt / market / token change");
+    let wd_tx = Transaction::new(&[&e.payer, &lp_w], wd_msg, e.svm.latest_blockhash());
+    let wd_meta = e.svm.send_transaction(wd_tx).expect("mismatched marketId Withdraw must succeed at 0 cash");
+    assert!(wd_meta.inner_instructions.iter().all(|inner| inner.is_empty()), "0 Core CPI on mismatched marketId");
+    assert_eq!(token_amount(&e.svm, &w_tok), w_tok_pre, "reincarnated market pays 0");
+    assert_eq!(token_amount(&e.svm, &e.dex_vault), vault_pre, "dex vault untouched (0 Core CPI)");
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 7 * POS_SCALE, "new market buffer untouched");
+    assert_eq!(rec_u64(&e.svm, &w_rec, INS_REC_SHARES), 0, "worthless shares burned");
+    assert_eq!(rec_u64(&e.svm, &w_rec, INS_REC_PENDING), 0, "pending shares cleared");
+    assert_eq!(read_u64(&e.svm, &buf_pool, INS_POOL_TOTAL_SHARES), buf_tot_pre - pend);
+    let w_rec_lam = e.svm.get_account(&w_rec.pubkey()).unwrap().lamports;
+    let w_lam_pre = e.svm.get_account(&lp_w.pubkey()).unwrap().lamports;
+    send_ok(&mut e.svm, ix_ins_close_receipt(ins_prog, w_rec.pubkey(), lp_w.pubkey()), &e.payer, &[&e.payer, &lp_w]);
+    assert_eq!(e.svm.get_account(&lp_w.pubkey()).unwrap().lamports, w_lam_pre + w_rec_lam, "receipt rent reclaimed");
     assert_ne!(read_u64(&e.svm, &buf_pool, INS_POOL_MARKET_ID), read_u64(&e.svm, &mkt, MKT_MARKET_ID));
     e.check("t75-reincarnated-market-blocked");
     println!(
         "       [t75] Issue #54 #5 (F3) PASSED: market #{old_id} drained + closed, re-created at the same pubkey as \
-         #{new_id}; old pools reject Deposit / RequestWithdraw / Withdraw with Custom(110)"
+         #{new_id}; old pools reject Deposit with Custom(110) and retire Withdraw/RequestWithdraw at 0 cash"
     );
 }
 
@@ -17115,6 +17135,352 @@ pub fn test_88_stop_limit_latch_after_partial_fill(elf: &[u8], limit_matcher_elf
     println!("  [t88] Stop-limit trigger latch after partial fill PASSED!");
 }
 
+/// 90. Issue #98 Items 3, 4, 5, 6: `PercolatorVault` & `InsuranceModule` companion regressions.
+///   - Item 3: `InitVault` enforces `depositCap == 0 || minDeposit <= depositCap` (`Custom(103)`).
+///   - Item 5a/5b: `DepositVault` & `InsuranceModule::Deposit` enforce `ix.len == 9 || ix.len >= 17`
+///     (rejecting truncated `10..16`-byte payloads with `InvalidInstructionData`).
+///   - Item 6: `InitPool` enforces 168-byte rent floor `2_060_160` (rejects `2_039_280` & `2_060_159` with `Custom(103)`).
+///   - Item 4: `InsuranceModule` matching `marketId` pays `> 0`, while mismatched live `marketId` keeps `Deposit`
+///     blocked (`Custom(110)`) and retires `RequestWithdraw` / `Withdraw` at `ins = 0` (0 payout, 0 Core CPI, shares
+///     burned, receipt rent reclaimable).
+pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_elf: &[u8], amm_elf: &[u8]) {
+    let mut e = BoringEnv::new(elf);
+    let pv_prog = Address::new_unique();
+    let ins_prog = Address::new_unique();
+    let amm_prog = Address::new_unique();
+    e.svm.add_program(pv_prog, pv_elf).expect("load percolator_vault.so");
+    e.svm.add_program(ins_prog, ins_mod_elf).expect("load insurance_module.so");
+    e.svm.add_program(amm_prog, amm_elf).expect("load oracle_amm_matcher.so");
+
+    let send_err_invalid_ix = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair], label: &str| {
+        svm.expire_blockhash();
+        let bh = svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&payer.pubkey()));
+        let tx = Transaction::new(signers, msg, bh);
+        let err = svm.send_transaction(tx).expect_err(&format!("Expected InvalidInstructionData for '{label}'"));
+        let dbg = format!("{:?}", err);
+        assert!(dbg.contains("InvalidInstructionData"), "Expected InvalidInstructionData for '{label}', got: {dbg}");
+    };
+
+    let send_ok_meta = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair]| -> litesvm::types::TransactionMetadata {
+        svm.expire_blockhash();
+        let bh = svm.latest_blockhash();
+        let msg = Message::new(&[ix], Some(&payer.pubkey()));
+        let tx = Transaction::new(signers, msg, bh);
+        svm.send_transaction(tx).expect("Expected OK transaction")
+    };
+
+    // ---- Setup market #1 with ins_pool (kind=0, delay=0) and max_front_bps=10_000 ----
+    let m1 = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    let (ins_pool, ins_bump) = derive_pool_kind(&ins_prog, &m1, 0, 0, 0);
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, m1, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 1000, 600, 50, 0, 100, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, Some(10_000), Some(ins_pool), None,
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(m1);
+    let m1_id = read_u64(&e.svm, &m1, MKT_MARKET_ID);
+
+    // ---- Item 3: PercolatorVault::InitVault enforces `depositCap == 0 || minDeposit <= depositCap` ----
+    let pv_kp1 = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_SIZE);
+    let pv1 = pv_kp1.pubkey();
+    let (pv_pda1, pv_bump1) = Address::find_program_address(&[b"pvlt", pv1.as_ref()], &pv_prog);
+    let pv_pfl1 = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
+    let pv_fee1 = create_tok_acc(&mut e.svm, &e.mint, &pv_pda1, 0);
+    send_err_custom(
+        &mut e.svm,
+        ix_init_pv_vault(pv_prog, pv1, e.payer.pubkey(), e.dex, pv_pfl1, pv_pda1, pv_fee1, e.prog_id, amm_prog,
+            pv_bump1, 0, 50 * POS_SCALE, 100 * POS_SCALE, &[m1_id]),
+        &e.payer, &[&e.payer, &pv_kp1], 103,
+        "InitVault must reject minDeposit > depositCap > 0 (Custom(103))",
+    );
+    send_ok(
+        &mut e.svm,
+        ix_init_pv_vault(pv_prog, pv1, e.payer.pubkey(), e.dex, pv_pfl1, pv_pda1, pv_fee1, e.prog_id, amm_prog,
+            pv_bump1, 0, 0, 100 * POS_SCALE, &[m1_id]),
+        &e.payer, &[&e.payer, &pv_kp1],
+    );
+    e.portfolios.push(pv_pfl1);
+
+    let pv_kp2 = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_SIZE);
+    let pv2 = pv_kp2.pubkey();
+    let (pv_pda2, pv_bump2) = Address::find_program_address(&[b"pvlt", pv2.as_ref()], &pv_prog);
+    let pv_pfl2 = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
+    let pv_fee2 = create_tok_acc(&mut e.svm, &e.mint, &pv_pda2, 0);
+    send_ok(
+        &mut e.svm,
+        ix_init_pv_vault(pv_prog, pv2, e.payer.pubkey(), e.dex, pv_pfl2, pv_pda2, pv_fee2, e.prog_id, amm_prog,
+            pv_bump2, 0, 500 * POS_SCALE, 100 * POS_SCALE, &[m1_id]),
+        &e.payer, &[&e.payer, &pv_kp2],
+    );
+    e.portfolios.push(pv_pfl2);
+
+    // ---- Item 5a: PercolatorVault::DepositVault enforces `ix.len == 9 || ix.len >= 17` ----
+    let v_lp = Keypair::new();
+    e.svm.airdrop(&v_lp.pubkey(), 1_000_000_000).unwrap();
+    let v_tok = create_tok_acc(&mut e.svm, &e.mint, &v_lp.pubkey(), 500 * POS_SCALE);
+    let v_rec = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_REC_SIZE);
+    for bad_len in [10usize, 16usize] {
+        let mut ix = with_fresh_pv_receipt(ix_deposit_pv(pv_prog, pv2, v_rec.pubkey(), v_lp.pubkey(), v_tok, e.dex,
+            pv_pfl2, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 150 * POS_SCALE));
+        ix.data.resize(bad_len, 0);
+        send_err_invalid_ix(&mut e.svm, ix, &e.payer, &[&e.payer, &v_lp, &v_rec], "DepositVault truncated minShares");
+    }
+    send_ok(
+        &mut e.svm,
+        with_fresh_pv_receipt(ix_deposit_pv(pv_prog, pv2, v_rec.pubkey(), v_lp.pubkey(), v_tok, e.dex,
+            pv_pfl2, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 150 * POS_SCALE)),
+        &e.payer, &[&e.payer, &v_lp, &v_rec],
+    );
+    let mut ix_pv_17 = ix_deposit_pv(pv_prog, pv2, v_rec.pubkey(), v_lp.pubkey(), v_tok, e.dex,
+        pv_pfl2, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 150 * POS_SCALE);
+    ix_pv_17.data.extend_from_slice(&1u64.to_le_bytes());
+    send_ok(&mut e.svm, ix_pv_17, &e.payer, &[&e.payer, &v_lp]);
+
+    // ---- Item 6: InsuranceModule::InitPool enforces 168-byte rent floor `2_060_160` ----
+    for bad_rent in [2_039_280u64, 2_060_159u64] {
+        send_err_custom(
+            &mut e.svm,
+            ix_ins_init_pool_kind(ins_prog, ins_pool, e.payer.pubkey(), m1, e.dex, e.mint, e.prog_id, ins_bump,
+                0, bad_rent, 0, 0),
+            &e.payer, &[&e.payer], 103, "InitPool must reject rentLamports < 2_060_160 (Custom(103))",
+        );
+    }
+    send_ok(
+        &mut e.svm,
+        ix_ins_init_pool_kind(ins_prog, ins_pool, e.payer.pubkey(), m1, e.dex, e.mint, e.prog_id, ins_bump,
+            0, 2_060_160, 0, 0),
+        &e.payer, &[&e.payer],
+    );
+    let ins_pool_acc = e.svm.get_account(&ins_pool).unwrap();
+    assert_eq!(ins_pool_acc.data.len(), INS_POOL_SIZE);
+    assert!(ins_pool_acc.lamports >= 2_060_160);
+
+    // ---- Item 5b: InsuranceModule::Deposit enforces `ix.len == 9 || ix.len >= 17` ----
+    let lp1 = Keypair::new();
+    let lp2 = Keypair::new();
+    for kp in [&lp1, &lp2] { e.svm.airdrop(&kp.pubkey(), 1_000_000_000).unwrap(); }
+    let tok1 = create_tok_acc(&mut e.svm, &e.mint, &lp1.pubkey(), 200 * POS_SCALE);
+    let tok2 = create_tok_acc(&mut e.svm, &e.mint, &lp2.pubkey(), 200 * POS_SCALE);
+    let rec1 = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    for bad_len in [10usize, 16usize] {
+        let mut ix = ix_ins_deposit_signed(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 40 * POS_SCALE);
+        ix.data.resize(bad_len, 0);
+        send_err_invalid_ix(&mut e.svm, ix, &e.payer, &[&e.payer, &rec1, &lp1], "Ins Deposit truncated minShares");
+    }
+    send_ok(
+        &mut e.svm,
+        ix_ins_deposit_signed(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 40 * POS_SCALE),
+        &e.payer, &[&e.payer, &rec1, &lp1],
+    );
+    let ix_ins_17 = ix_ins_deposit_min_shares(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1,
+        e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 40 * POS_SCALE, 1);
+    send_ok(&mut e.svm, ix_ins_17, &e.payer, &[&e.payer, &lp1]);
+
+    // ---- Item 4: matching `marketId` pays `> 0`; mismatched `marketId` retires at 0 with 0 CPI ----
+    // Immediate insurance pool (kind=0, delay=0): live withdraw pays > 0, then drain via fronting, close, reincarnate.
+    let tok1_pre = token_amount(&e.svm, &tok1);
+    send_ok(
+        &mut e.svm,
+        ix_ins_withdraw(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 72 * POS_SCALE),
+        &e.payer, &[&e.payer, &lp1],
+    );
+    assert_eq!(token_amount(&e.svm, &tok1) - tok1_pre, 72 * POS_SCALE, "matching marketId pays 72 USDC via Core CPI");
+    let lp1_rem = read_u64(&e.svm, &rec1.pubkey(), INS_REC_SHARES);
+    assert_eq!(lp1_rem, 8 * POS_SCALE - DEAD_INS_SHARES);
+    assert_eq!(read_u64(&e.svm, &m1, MKT_INSURANCE), 8 * POS_SCALE);
+
+    let keep_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+    let loser1 = e.create_trader(200 * POS_SCALE, 40 * POS_SCALE);
+    let winner1 = e.create_trader(500 * POS_SCALE, 200 * POS_SCALE);
+    e.trade(m1, &loser1, &winner1, 0, 4 * POS_SCALE);
+    e.update_oracle(m1, 90 * POS_SCALE, 0, 0);
+    e.refresh(m1, &loser1);
+    assert_eq!(e.capital(&loser1), 0, "loser1 capital wiped to 0 before fronting");
+    e.update_oracle(m1, 88 * POS_SCALE, 0, 0);
+    e.refresh(m1, &winner1);
+    assert_eq!(read_u64(&e.svm, &m1, MKT_INSURANCE), 0);
+    assert_eq!(read_u64(&e.svm, &m1, MKT_INS_FRONTED), 8 * POS_SCALE);
+    e.update_oracle(m1, 86 * POS_SCALE, 0, 0);
+    send_ok(&mut e.svm, ix_liquidate(e.prog_id, e.dex, m1, loser1.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+        &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, m1, winner1.pfl), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, m1), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_claim_resolved(e.prog_id, e.dex, m1, winner1.pfl), &e.payer, &[&e.payer]);
+    for off in [
+        MKT_OI_LONG, MKT_OI_SHORT, MKT_RAW_BASIS_LONG, MKT_RAW_BASIS_SHORT, MKT_INSURANCE, MKT_INS_FRONTED,
+        MKT_BUFFER, MKT_REALIZED_POOL, MKT_REWARD_ACCRUED, MKT_ACTIVE_LEGS, MKT_TOTAL_POS_PNL,
+    ] {
+        assert_eq!(read_u64(&e.svm, &m1, off), 0, "m1 field @{off} must be 0 before CloseAccount");
+    }
+    send_ok(&mut e.svm, ix_close_account(e.prog_id, m1, e.payer.pubkey(), e.admin.pubkey()), &e.payer, &[&e.payer]);
+    e.markets.retain(|m| *m != m1);
+    e.svm.set_account(m1, Account {
+        lamports: 100_000_000, data: vec![0u8; MKT_SIZE], owner: e.prog_id, executable: false, rent_epoch: 0,
+    }).unwrap();
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, m1, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 2000, 600, 50, 0, 100, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, Some(0), Some(ins_pool), None,
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(m1);
+    assert!(read_u64(&e.svm, &m1, MKT_MARKET_ID) > m1_id);
+    send_ok(&mut e.svm, ix_deposit_insurance(e.prog_id, e.dex, m1, lp2.pubkey(), tok2, e.mint, e.dex_vault,
+        TOKEN_PROGRAM_ID, 25 * POS_SCALE), &e.payer, &[&e.payer, &lp2]);
+    let tok1_mid = token_amount(&e.svm, &tok1);
+    let vault_mid1 = token_amount(&e.svm, &e.dex_vault);
+    let ins_wd_meta = send_ok_meta(
+        &mut e.svm,
+        ix_ins_withdraw(ins_prog, ins_pool, rec1.pubkey(), lp1.pubkey(), e.dex, m1, tok1, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp1_rem),
+        &e.payer, &[&e.payer, &lp1],
+    );
+    assert!(ins_wd_meta.inner_instructions.iter().all(|v| v.is_empty()), "0 Core CPI on mismatched kind=0 ins_pool");
+    assert_eq!(token_amount(&e.svm, &tok1), tok1_mid);
+    assert_eq!(token_amount(&e.svm, &e.dex_vault), vault_mid1);
+    assert_eq!(read_u64(&e.svm, &m1, MKT_INSURANCE), 25 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &rec1.pubkey(), INS_REC_SHARES), 0);
+    let rec1_lam = e.svm.get_account(&rec1.pubkey()).unwrap().lamports;
+    let lp1_lam = e.svm.get_account(&lp1.pubkey()).unwrap().lamports;
+    send_ok(&mut e.svm, ix_ins_close_receipt(ins_prog, rec1.pubkey(), lp1.pubkey()), &e.payer, &[&e.payer, &lp1]);
+    assert_eq!(e.svm.get_account(&lp1.pubkey()).unwrap().lamports, lp1_lam + rec1_lam);
+
+    // Market #2 (buffer pool, delay = 10): drain via bad debt, close, reincarnate at same pubkey.
+    let m2 = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    let (buf_pool2, buf_bump2) = derive_pool_kind(&ins_prog, &m2, 0, 10, 1);
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, m2, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 1000, 600, 50, 0, 100, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, Some(0), None, Some(buf_pool2),
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(m2);
+    let m2_id = read_u64(&e.svm, &m2, MKT_MARKET_ID);
+    send_ok(
+        &mut e.svm,
+        ix_ins_init_pool_kind(ins_prog, buf_pool2, e.payer.pubkey(), m2, e.dex, e.mint, e.prog_id, buf_bump2,
+            0, 2_060_160, 10, 1),
+        &e.payer, &[&e.payer],
+    );
+    let lp3 = Keypair::new();
+    e.svm.airdrop(&lp3.pubkey(), 1_000_000_000).unwrap();
+    let tok3 = create_tok_acc(&mut e.svm, &e.mint, &lp3.pubkey(), 200 * POS_SCALE);
+    let rec3 = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    let rec2_m2 = create_prog_acc_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+    send_ok(
+        &mut e.svm,
+        ix_ins_deposit_signed(ins_prog, buf_pool2, rec2_m2.pubkey(), lp2.pubkey(), e.dex, m2, tok2, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
+        &e.payer, &[&e.payer, &rec2_m2, &lp2],
+    );
+    send_ok(
+        &mut e.svm,
+        ix_ins_deposit_signed(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), e.dex, m2, tok3, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
+        &e.payer, &[&e.payer, &rec3, &lp3],
+    );
+    let lp2_m2_sh = read_u64(&e.svm, &rec2_m2.pubkey(), INS_REC_SHARES);
+    let lp3_sh = read_u64(&e.svm, &rec3.pubkey(), INS_REC_SHARES);
+    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool2, rec2_m2.pubkey(), lp2.pubkey(), m2, lp2_m2_sh),
+        &e.payer, &[&e.payer, &lp2]);
+    assert!(read_u64(&e.svm, &rec2_m2.pubkey(), INS_REC_EXIT_CAP) > 0);
+
+    // Drain m2 -> close m2 -> reincarnate m2 at same pubkey with fresh marketId & fresh buffer.
+    let keep_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+    let loser = e.create_trader(200 * POS_SCALE, 40 * POS_SCALE);
+    let winner = e.create_trader(500 * POS_SCALE, 200 * POS_SCALE);
+    e.trade(m2, &loser, &winner, 0, 4 * POS_SCALE);
+    e.update_oracle(m2, 86 * POS_SCALE, 0, 0);
+    send_ok(&mut e.svm, ix_liquidate(e.prog_id, e.dex, m2, loser.pfl, keep_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+        &e.payer, &[&e.payer]);
+    assert_eq!(read_u64(&e.svm, &m2, MKT_BUFFER), 0);
+    send_ok(&mut e.svm, ix_clear_dead_leg(e.prog_id, e.dex, m2, winner.pfl), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_resolve_market(e.prog_id, e.dex, m2), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_claim_resolved(e.prog_id, e.dex, m2, winner.pfl), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, ix_close_account(e.prog_id, m2, e.payer.pubkey(), e.admin.pubkey()), &e.payer, &[&e.payer]);
+    e.markets.retain(|m| *m != m2);
+    e.svm.set_account(m2, Account {
+        lamports: 100_000_000, data: vec![0u8; MKT_SIZE], owner: e.prog_id, executable: false, rent_epoch: 0,
+    }).unwrap();
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, m2, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 2000, 600, 50, 0, 100, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, Some(0), None, Some(buf_pool2),
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(m2);
+    assert!(read_u64(&e.svm, &m2, MKT_MARKET_ID) > m2_id);
+    e.deposit_buffer(m2, 25 * POS_SCALE);
+
+    // Deposit still reverts Custom(110).
+    send_err_custom(
+        &mut e.svm,
+        ix_ins_deposit(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), e.dex, m2, tok3, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE),
+        &e.payer, &[&e.payer, &lp3], 110, "old-pool Deposit must still fail Custom(110)",
+    );
+    // RequestWithdraw succeeds with exitCapPayout = 0.
+    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2, lp3_sh),
+        &e.payer, &[&e.payer, &lp3]);
+    assert_eq!(read_u64(&e.svm, &rec3.pubkey(), INS_REC_EXIT_CAP), 0);
+    // Matured Withdraw succeeds with payout = 0, 0 Core CPI, shares burned, receipt closed for rent.
+    e.advance_slot(10);
+    let tok2_mid = token_amount(&e.svm, &tok2);
+    let tok3_mid = token_amount(&e.svm, &tok3);
+    let vault_mid = token_amount(&e.svm, &e.dex_vault);
+    let buf_wd_meta = send_ok_meta(
+        &mut e.svm,
+        ix_ins_withdraw(ins_prog, buf_pool2, rec2_m2.pubkey(), lp2.pubkey(), e.dex, m2, tok2, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp2_m2_sh),
+        &e.payer, &[&e.payer, &lp2],
+    );
+    assert!(buf_wd_meta.inner_instructions.iter().all(|v| v.is_empty()), "0 Core CPI on mismatched buf_pool");
+    assert_eq!(token_amount(&e.svm, &tok2), tok2_mid, "0 payout on mismatched marketId");
+    assert_eq!(token_amount(&e.svm, &e.dex_vault), vault_mid, "0 Core CPI on mismatched marketId");
+    assert_eq!(read_u64(&e.svm, &m2, MKT_BUFFER), 25 * POS_SCALE, "new market buffer untouched");
+    assert_eq!(read_u64(&e.svm, &rec2_m2.pubkey(), INS_REC_SHARES), 0);
+    let rec2_lam = e.svm.get_account(&rec2_m2.pubkey()).unwrap().lamports;
+    let lp2_lam = e.svm.get_account(&lp2.pubkey()).unwrap().lamports;
+    send_ok(&mut e.svm, ix_ins_close_receipt(ins_prog, rec2_m2.pubkey(), lp2.pubkey()), &e.payer, &[&e.payer, &lp2]);
+    assert_eq!(e.svm.get_account(&lp2.pubkey()).unwrap().lamports, lp2_lam + rec2_lam);
+
+    // Newly queued zero-cap request (rec3) also matures -> Withdraw at 0 payout / 0 Core CPI -> CloseReceipt.
+    let buf_wd_meta3 = send_ok_meta(
+        &mut e.svm,
+        ix_ins_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), e.dex, m2, tok3, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp3_sh),
+        &e.payer, &[&e.payer, &lp3],
+    );
+    assert!(buf_wd_meta3.inner_instructions.iter().all(|v| v.is_empty()), "0 Core CPI on zero-cap queued exit");
+    assert_eq!(token_amount(&e.svm, &tok3), tok3_mid);
+    assert_eq!(token_amount(&e.svm, &e.dex_vault), vault_mid);
+    assert_eq!(read_u64(&e.svm, &m2, MKT_BUFFER), 25 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &rec3.pubkey(), INS_REC_SHARES), 0);
+    let rec3_lam = e.svm.get_account(&rec3.pubkey()).unwrap().lamports;
+    let lp3_lam = e.svm.get_account(&lp3.pubkey()).unwrap().lamports;
+    send_ok(&mut e.svm, ix_ins_close_receipt(ins_prog, rec3.pubkey(), lp3.pubkey()), &e.payer, &[&e.payer, &lp3]);
+    assert_eq!(e.svm.get_account(&lp3.pubkey()).unwrap().lamports, lp3_lam + rec3_lam);
+    e.check("t90-vault-ins-issue98-regressions");
+    println!("  [t90] Issue #98 Items 3/4/5/6 Vault & Insurance regressions PASSED!");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -17446,5 +17812,14 @@ mod tests {
         let e = load_elf("percolator.so");
         let lm = load_elf("limit_matcher.so");
         test_88_stop_limit_latch_after_partial_fill(&e, &lm);
+    }
+
+    #[test]
+    fn boring_90_vault_ins_issue98_regressions() {
+        let e = load_elf("percolator.so");
+        let pv = load_elf("percolator_vault.so");
+        let ins = load_elf("insurance_module.so");
+        let amm = load_elf("oracle_amm_matcher.so");
+        test_90_vault_ins_issue98_regressions(&e, &pv, &ins, &amm);
     }
 }

@@ -425,8 +425,7 @@ theorem compiled_initPool_pool_is_seed_pda {input : Ptr} {s s' : SvmState} {pool
       rw [ePriv]
       simp only [SvmState.readU8] at eNS
       rw [eNS]
-      exact hSigC) hA).trans (congrArg
-      pubkeyToBytes ePool)
+      exact hSigC) hA).trans (congrArg pubkeyToBytes ePool)
   · rw [ite_eq_right hc] at hSys
     obtain ⟨_, _, hA, _⟩ := (do_bind_ok_iff ..).mp hSys
     exact systemAllocateInsPoolSigned_pda (by omega) hSpHi hPool hMk hCd hSigC hA
@@ -452,6 +451,7 @@ theorem insModule_deposit_share_mint {input : Ptr} {s s' : SvmState} (hStack : 6
 def InsWithdrawSpec (input : Ptr) (s s' : SvmState) : Prop := ∃ a : InsLiquidityAccounts, a.Parsed input s ∧
   (accOwner s a.market = accKey s a.core → MktOff.size.toNat ≤ (s.readU64 (a.market + ABI.accDataLenOffset)).toNat →
     s.readU32 (AccountView.dataPtr a.market + MktOff.magic) = MAGIC_MARKET →
+    s.readU64 (a.market.dataPtr + MktOff.marketId) = s.readU64 (a.pool.dataPtr + InsPoolOff.marketId) →
     InsWithdrawLayoutOk s a.pool a.receipt a.owner a.dex a.market a.token a.mint a.vault a.tokenProgram a.core →
     s.linkedCalleeProgs = [] → CoreInsWithdrawCpiContract (accKey s a.core) s.cpiHandler →
     let p := AccountView.dataPtr a.pool
@@ -475,8 +475,8 @@ theorem insModule_withdraw_share_burn {input : Ptr} {s s' : SvmState} (hStack : 
   let ⟨n, p, r, o, d, m, t, mi, v, tp, c, ix, pr, hp, hc, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9, _, _, _, _, _, _, _,
     _, _, hRef⟩ := compiled_insWithdraw_refines_insPoolStep hStack hStackHi hK hRun
   ⟨⟨n, p, r, o, d, m, t, mi, v, tp, c, ix, pr⟩, ⟨hp, hc, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩,
-    fun hO hL hM hLa hLk hCo =>
-      let ⟨pw, hB, hS, hLe, _, hCd, ⟨hPL, hPE, _⟩, _, hCa, _, hTo, _, hRe, _⟩ := hRef hO hL hM hLa hLk hCo
+    fun hO hL hM hId hLa hLk hCo =>
+      let ⟨pw, hB, hS, hLe, _, hCd, ⟨hPL, hPE, _⟩, _, hCa, _, hTo, _, hRe, _⟩ := hRef hO hL hM hId hLa hLk hCo
       ⟨hB, hS, hLe, hCd, redemptionOf_le_nav _ _ _ (by omega) (Nat.le_trans hS hLe), hRe, hTo, pw.toNat, hPL, hPE, hCa⟩⟩
 theorem insModule_close_requires_empty_receipt {input : Ptr} {s s' : SvmState} (h : handleCloseReceipt input s = .ok ()
     s') : ∃ (receipt owner : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr), parseStrict2 input PErr.aliasedAccounts

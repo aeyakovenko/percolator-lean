@@ -1108,7 +1108,8 @@ def handleInitVault (input : Ptr) : SolanaM Unit := do
   let depositCap  ← loadU64 ix.ptr 12
   let minDeposit  ← loadU64 ix.ptr 20
   SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS && ix.len >= 28 + nAllowed * 8) PErr.invalidParams
-  SolanaM.require (lockupSlots <= MAX_PV_LOCKUP && minDeposit >= MIN_FIRST_PV_DEPOSIT) PErr.invalidParams
+  SolanaM.require (lockupSlots <= MAX_PV_LOCKUP && minDeposit >= MIN_FIRST_PV_DEPOSIT &&
+    (depositCap == 0 || minDeposit <= depositCap)) PErr.invalidParams
   -- Optional trailing `withdrawDelaySlots:u64` after the market allowlist (absent = 0 = instant withdraw).
   let withdrawDelaySlots ← OracleAmmMatcher.ammOptIxU64 ix (28 + nAllowed * 8 + 8) (28 + nAllowed * 8)
   SolanaM.require (withdrawDelaySlots <= MAX_PV_WITHDRAW_DELAY) PErr.invalidParams
@@ -1239,7 +1240,7 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
     Ix data (9B or 17B): `[2, amount:u64]` or `[2, amount:u64, minSharesOut:u64]`. -/
 def handleDepositVault (input : Ptr) : SolanaM Unit := do
   let (n, vault, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 10 && ix.len >= 9) Err.invalidInstructionData
+  SolanaM.require (n >= 10 && (ix.len == 9 || ix.len >= 17)) Err.invalidInstructionData
   let receipt      ← AccountView.nextCursor vault
   let depositor    ← AccountView.nextCursor receipt
   let depositorTok ← AccountView.nextCursor depositor

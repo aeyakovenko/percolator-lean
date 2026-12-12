@@ -75,12 +75,13 @@ def wdPay (kind : UInt8) (pool dex mkt destTok mint vaultPda tokProg percProg : 
       (poolWithdrawOp kind) (poolTag kind)
   log64 EVT_INS_WITHDRAW burnShares payout newTotSh ins
 
-/-- Stage D: the live market's cash bucket, or `0` for a closed market. -/
+/-- Stage D: the live matching market's cash bucket, or `0` for a closed or mismatched-id market. -/
 def wdIns (kind : UInt8) (percProg mkt : AccountView) (pData : Ptr) : SolanaM UInt64 := do
   if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
      (← AccountView.dataLen mkt) >= MktOff.size &&
-     (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then do
-    requireMarketId pData (AccountView.dataPtr mkt)
+     (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET &&
+     (← loadU64 (AccountView.dataPtr mkt) MktOff.marketId) ==
+       (← loadU64 pData InsPoolOff.marketId) then
     loadU64 (AccountView.dataPtr mkt) (poolCashOff kind)
   else pure 0
 

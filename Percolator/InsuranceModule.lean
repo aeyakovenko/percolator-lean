@@ -33,11 +33,11 @@
      the legacy 4-seed address). `RequestWithdraw` (Op 4) queues shares without burning them (the LP
      stays exposed to losses), `CancelWithdraw` (Op 5) clears the queue, and `Withdraw` then needs
      `0 < burn <= pending` and `curSlot >= unlockSlot`.
-  8. Reincarnation guard (Issue #54 #5, `F3`): `InitPool` binds `pool.marketId := mkt.marketId`, and every
-     handler that reads `mkt` alongside `pool` (`Deposit`, `Withdraw`, `RequestWithdraw`) rejects a live Core
-     market whose `marketId` differs (`PErr.marketMismatch`). A resolved market closed via Core `Op 19` and
-     re-created at the SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit
-     an old pool PDA.
+  8. Reincarnation guard (Issue #54 #5, `F3`): `InitPool` binds `pool.marketId := mkt.marketId`. `Deposit`
+     rejects a live Core market whose `marketId` differs (`PErr.marketMismatch`), while `RequestWithdraw` and
+     `Withdraw` treat a live market with mismatched `marketId` as 0 NAV / 0 cash (zero Core CPI, burns shares,
+     unlocks `CloseReceipt` rent reclaim). A resolved market closed via Core `Op 19` and re-created at the
+     SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit an old pool PDA.
 -/
 import LeanSVM
 import Percolator.Layout
@@ -424,7 +424,7 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   SolanaM.require (poolKind <= 1) PErr.invalidParams
   SolanaM.require (cooldownSlots <= MAX_COOLDOWN_SLOTS) PErr.invalidParams
   SolanaM.require (withdrawDelaySlots <= MAX_WITHDRAW_DELAY_SLOTS) PErr.invalidParams
-  SolanaM.require (rentLamports >= 2_039_280) PErr.invalidParams
+  SolanaM.require (rentLamports >= 2_060_160) PErr.invalidParams
 
   -- Require `pool` is an uncreated System-owned 0-byte PDA (blocks re-init & dirty-buffer attacks
   -- while staying 100% immune to 1-lamport pre-funding griefing on real clusters!).
@@ -502,7 +502,7 @@ def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
     the mint is checked against `minShares` BEFORE any state write or CPI). -/
 def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 10 && ix.len >= 9) Err.invalidInstructionData
+  SolanaM.require (n >= 10 && (ix.len == 9 || ix.len >= 17)) Err.invalidInstructionData
   let receipt  ← AccountView.nextCursor pool
   let owner    ← AccountView.nextCursor receipt
   let dex      ← AccountView.nextCursor owner
@@ -699,14 +699,15 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let capLimit ← exitCapLimit rData delay burnShares
 
   -- Read live unencumbered `I = mkt.insurance` BEFORE CPI!
-  -- If `mkt` was already tombstoned & closed (0-byte System account), treat `I = 0` so
-  -- LPs can ALWAYS burn worthless shares and reclaim `InsReceipt` rent! A LIVE market must be the
-  -- exact instance the pool was bound to (`marketId`; Issue #54 #5).
+  -- If `mkt` was tombstoned & closed OR its pubkey was reused by a new live market with a
+  -- different `marketId` (Issue #98 #4), treat `I = 0` so LPs can ALWAYS burn worthless shares
+  -- (`payout = 0`, zero Core CPI) and reclaim `InsReceipt` rent!
   let ins ←
     if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
        (← AccountView.dataLen mkt) >= MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then do
-      requireMarketId pData (AccountView.dataPtr mkt)
+       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET &&
+       (← loadU64 (AccountView.dataPtr mkt) MktOff.marketId) ==
+         (← loadU64 pData InsPoolOff.marketId) then
       loadU64 (AccountView.dataPtr mkt) (poolCashOff kind)
     else pure 0
 
@@ -803,13 +804,15 @@ def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   SolanaM.require (reqShares <= curSh) PErr.insufficientFunds
   SolanaM.require ((← loadU64 rData InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
 
-  -- Live combined NAV `I + F` at request time (0 if the market was tombstoned/closed); a live market must be
-  -- the exact instance the pool was bound to (`marketId`; Issue #54 #5).
+  -- Live combined NAV `I + F` at request time (0 if the market was tombstoned/closed OR its
+  -- pubkey was reused by a new live market with a different `marketId`). Only a live matching
+  -- market instance can set a nonzero `exitCapPayout`.
   let navAtReq ←
     if (← pubkeyEq (AccountView.ownerPtr mkt) (pData + InsPoolOff.percolatorProg)) &&
        (← AccountView.dataLen mkt) >= MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET then do
-      requireMarketId pData (AccountView.dataPtr mkt)
+       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET &&
+       (← loadU64 (AccountView.dataPtr mkt) MktOff.marketId) ==
+         (← loadU64 pData InsPoolOff.marketId) then
       requestNav kind (AccountView.dataPtr mkt)
     else pure 0
   let capPayout ← mulDiv64 reqShares navAtReq totSh
