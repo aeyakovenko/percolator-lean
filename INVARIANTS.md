@@ -105,8 +105,8 @@ The `Op 14/10/13/16/17` steps take no signer. The exit witnesses assume block in
   is a handler-level spec. The separate final `Op 17` sweep witness assumes `posPnl = totalPosPnl` and nonzero
   `insuranceAuth` and `bufferAuth`. For a zero authority, orphan funds go to `rewardAccrued` if
   `rewardRecipient ≠ 0` or remain locked in that bucket (`boring_49`).
-  [`Op 13` close (`op13_clearDeadLeg_winddown_nonzero_oi`)](Percolator/Verify/TypedGeneralLiveness.lean#L576),
-  [`Op 7` withdrawal (`op7_withdraw_open_leg_stale_oracle`)](Percolator/Verify/TypedGeneralLiveness.lean#L753),
+  [`Op 13` close (`op13_clearDeadLeg_winddown_nonzero_oi`)](Percolator/Verify/TypedGeneralLiveness.lean#L691),
+  [`Op 7` withdrawal (`op7_withdraw_open_leg_stale_oracle`)](Percolator/Verify/TypedGeneralLiveness.lean#L808),
   [`Op 17` final sweep (`op17_claimResolved_final_sweep`)](Percolator/Verify/TypedGeneralLiveness.lean#L490)
 - The two-market exit refreshes the sibling with `Op 10`. `TwoMktHyps` requires two zero-effective-exposure
   dead legs, with a settled sibling on a zero-OI side and a winding-down market with zero OI on both sides,

@@ -1,4 +1,5 @@
 import Percolator.Verify.TypedGenesisFlatExit
+import Percolator.Verify.TypedMarketSumsTrace
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -149,6 +150,17 @@ theorem multiDex_agaveTrace_from_genesis_inv_and_sums (w : TypedWorld) {dexSet :
   have sums := (TypedPortfolioSumsTrace.programAgaveTrace_portfolioSums_from_genesis w genesis step scope).2
   have pres := TypedComposition.programAgaveTrace_preserves_globalInv w scope start.1
   exact ⟨pres.1, pres.2, market_rules_frozen_trace w scope start.1, sums⟩
+
+/-- **P0.2.** From clean genesis, after any covered concrete `MultiDexHistory`, every live portfolio of
+`w.dexKey` is individually backed by the SPL vault: `capital + totalLockedMm ≤ splVault`. -/
+theorem multiDex_portfolio_le_vault_from_genesis (w : TypedWorld) {dexSet : List Pubkey}
+    (hD : MultiDexSeedDomain w dexSet) {c0 c1 cN : AccountDb} {signers : List Pubkey} {mintKey payer : Pubkey}
+    (genesis : TypedGenesisReachable.CleanGenesis w c0 mintKey payer)
+    (step : TypedGenesisReachable.InitDexStep w c0 signers mintKey payer c1) (hist : MultiDexHistory w dexSet c1 cN)
+    {key : Pubkey} {a : ChainAcct} (live : PortfolioAt w.progId w.dexKey cN key a) :
+    (pflOf a).capital.toNat + (pflOf a).totalLockedMm.toNat ≤ (cN.acctOrEmpty w.vaultKey).splAmount.toNat :=
+  (TypedMarketSumsTrace.programAgaveTrace_preserves_fullInv w (hist.toVaultScopedTrace hD)
+    (TypedGenesisReachable.genesis_initDex_establishes_fullInv w genesis step)).portfolio_le_vault live
 
 /-- Flat `Core.dispatch` withdrawal from clean genesis after `dexSet`-only prefix and suffix (given `hD`). -/
 theorem multiDex_core_flat_withdraw_from_genesis

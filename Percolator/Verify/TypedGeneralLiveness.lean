@@ -573,7 +573,7 @@ theorem op17_claimResolved_final_sweep
   intro d' m' f' eD eM eH eL eO
   refine ⟨eD.trans c8.rd, ?_, eH.trans (c8.rh.trans hH7), eL.trans (c8.rl.trans hL7), eO⟩
   rw [eM, c8.rm, final, UInt64.sub_self]
-theorem op13_clearDeadLeg_winddown_nonzero_oi
+theorem op13_clearDeadLeg_winddown_nonlosing
     (bounds : AgaveTxBounds c exitMetas [] clearDeadIx) (distinct : [dexKey, mktKey, pflKey].Nodup)
     (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m) (hf : c.accts pflKey = some f)
     (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
@@ -583,15 +583,13 @@ theorem op13_clearDeadLeg_winddown_nonzero_oi
       (headerBefore).magic = MAGIC_PORTFOLIO)
     (linked : (marketBefore).dex = dexKey ∧ (headerBefore).dex = dexKey)
     (winddown : (marketBefore).status = STATUS_WINDDOWN)
-    (_stale : (marketBefore).lastOracleSlot.toNat + (marketBefore).maxStaleness.toNat < c.slot.toNat) (idx : UInt64)
+    (idx : UInt64)
     (idxLt : idx.toNat < 8)
     (first : ∀ j < idx.toNat, let l := slotBefore j
       l.active = 0 ∨ l.marketId ≠ (marketBefore).marketId)
     (target : let l := slotBefore idx.toNat
       l.active ≠ 0 ∧ l.marketId = (marketBefore).marketId ∧ l.market = mktKey ∧
         l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
-    (_liveOi : let l := slotBefore idx.toNat
-      0 < (if l.side = SIDE_LONG then (marketBefore).oiLong else (marketBefore).oiShort).toNat)
     (notLosing : let l := slotBefore idx.toNat
       l.entryK ≤ kSideOf l marketBefore)
     (rawFits : let l := slotBefore idx.toNat
@@ -690,6 +688,63 @@ theorem op13_clearDeadLeg_winddown_nonzero_oi
   · rw [eL, z7 (cs5.rl ▸ ⟨active, rfl, rfl, hp, lockRebal_zero_fst _ _ _⟩)]
   · rw [eL, nz7 (fun h => hp (cs5.rl ▸ h).2.2.2.1), cs5.rl, lockRebal_zero_fst]
     simp only [flatLeg, sameSlot]
+theorem op13_clearDeadLeg_winddown_nonzero_oi
+    (bounds : AgaveTxBounds c exitMetas [] clearDeadIx) (distinct : [dexKey, mktKey, pflKey].Nodup)
+    (hd : c.accts dexKey = some d) (hm : c.accts mktKey = some m) (hf : c.accts pflKey = some f)
+    (owner : d.owner = pid ∧ m.owner = pid ∧ f.owner = pid)
+    (size : d.data.size = Dex.size.toNat ∧ m.data.size = Market.size.toNat ∧
+      f.data.size = portfolioLayout.totalSize.toNat)
+    (magic : (dexBefore).magic = MAGIC_DEX ∧ (marketBefore).magic = MAGIC_MARKET ∧
+      (headerBefore).magic = MAGIC_PORTFOLIO)
+    (linked : (marketBefore).dex = dexKey ∧ (headerBefore).dex = dexKey)
+    (winddown : (marketBefore).status = STATUS_WINDDOWN)
+    (_stale : (marketBefore).lastOracleSlot.toNat + (marketBefore).maxStaleness.toNat < c.slot.toNat) (idx : UInt64)
+    (idxLt : idx.toNat < 8)
+    (first : ∀ j < idx.toNat, let l := slotBefore j
+      l.active = 0 ∨ l.marketId ≠ (marketBefore).marketId)
+    (target : let l := slotBefore idx.toNat
+      l.active ≠ 0 ∧ l.marketId = (marketBefore).marketId ∧ l.market = mktKey ∧
+        l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis.toNat)
+    (_liveOi : let l := slotBefore idx.toNat
+      0 < (if l.side = SIDE_LONG then (marketBefore).oiLong else (marketBefore).oiShort).toNat)
+    (notLosing : let l := slotBefore idx.toNat
+      l.entryK ≤ kSideOf l marketBefore)
+    (rawFits : let l := slotBefore idx.toNat
+      l.rawBasis.toNat ≤ (if l.side = SIDE_LONG then (marketBefore).rawBasisLong
+        else (marketBefore).rawBasisShort).toNat)
+    (legsLeft : 0 < (marketBefore).activeLegs.toNat)
+    (marginFits : let l := slotBefore idx.toNat
+      let M := marketBefore
+      let h := headerBefore
+      notionalOf l M < 2 ^ 64 ∧ reqOf l M M.mmBps < 2 ^ 64 ∧ reqOf l M M.mmBps + dustOf l M < 2 ^ 64 ∧
+      reqOf l M M.imBps < 2 ^ 64 ∧ reqOf l M M.imBps + dustOf l M < 2 ^ 64 ∧
+      (if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0).toNat + newMarginNat l M M.mmBps < 2 ^ 64 ∧
+      (if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0).toNat + newMarginNat l M M.imBps < 2 ^ 64)
+    (lockFits : (slotBefore idx.toNat).lockedMm.toNat ≤ (headerBefore).totalLockedMm.toNat)
+    (capFits : (headerBefore).capital.toNat + (headerBefore).totalLockedMm.toNat < 2 ^ 64) :
+    ∃ t, Core.TradeAndLiqOps.handleClearDeadLeg ACC_MEM_LO (serialized clearDeadIx) = .ok () t ∧
+      Core.dispatch ACC_MEM_LO (serialized clearDeadIx) = .ok () t ∧ let post := commitTx c exitMetas [] t
+      let l := slotBefore idx.toNat
+      let h := headerBefore
+      (∃ d' m' f', post.accts dexKey = some d' ∧ post.accts mktKey = some m' ∧
+        post.accts pflKey = some f' ∧ d'.owner = pid ∧ m'.owner = pid ∧ f'.owner = pid ∧
+        d'.data.size = d.data.size ∧ m'.data.size = m.data.size ∧ f'.data.size = f.data.size ∧
+        Dex.readBytes d'.data = dexBefore ∧ Market.readBytes m'.data =
+          { closeWdM { marketBefore with totalPosPnl := (marketBefore).totalPosPnl + winGain l marketBefore }
+              l.side l.rawBasis with activeLegs := (marketBefore).activeLegs - 1 } ∧ PortfolioHeader.readBytes f'.data =
+          { h with totalMm := if h.totalMm ≥ l.cachedMm then h.totalMm - l.cachedMm else 0
+                   totalIm := if h.totalIm ≥ l.cachedIm then h.totalIm - l.cachedIm else 0
+                   capital := h.capital + l.lockedMm
+                   totalLockedMm := h.totalLockedMm - l.lockedMm } ∧ (l.posPnl + winGain l marketBefore = 0 →
+          portfolioLayout.readSlotBytes f'.data idx.toNat = Core.Kernels.Specs.zeroLeg) ∧
+        (l.posPnl + winGain l marketBefore ≠ 0 → portfolioLayout.readSlotBytes f'.data idx.toNat =
+            flatLeg { { l with entryK := kSideOf l marketBefore } with
+              posPnl := l.posPnl + winGain l marketBefore } c.slot
+              marketBefore 0) ∧ (∀ j, j < 8 → j ≠ idx.toNat → portfolioLayout.readSlotBytes f'.data j = slotBefore j)) ∧
+      ∀ key, key ≠ dexKey → key ≠ mktKey → key ≠ pflKey → post.accts key = c.accts key :=
+  op13_clearDeadLeg_winddown_nonlosing c pid dexKey mktKey pflKey d m f bounds distinct hd hm hf owner size
+    magic linked winddown idx idxLt
+    first target notLosing rawFits legsLeft marginFits lockFits capFits
 end Transactions
 /-- The exact margin of an open leg dominates its rounded requirement plus ADL dust, so a `u64`-sized cached
 margin (`cachedIm`) bounds both intermediate sums of its `computeMarginWithAdlFloor` recomputation. -/
@@ -921,5 +976,6 @@ end Op7Open
 end Percolator.Verify.TypedGeneralLiveness
 
 #print axioms Percolator.Verify.TypedGeneralLiveness.op17_claimResolved_final_sweep
+#print axioms Percolator.Verify.TypedGeneralLiveness.op13_clearDeadLeg_winddown_nonlosing
 #print axioms Percolator.Verify.TypedGeneralLiveness.op13_clearDeadLeg_winddown_nonzero_oi
 #print axioms Percolator.Verify.TypedGeneralLiveness.op7_withdraw_open_leg_stale_oracle

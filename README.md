@@ -161,8 +161,8 @@ When a losing position settles a loss on a market, cash is taken strictly in thi
   [`op17_claimResolved_final_sweep`](Percolator/Verify/TypedGeneralLiveness.lean#L490)
 - The live-OI wind-down `Op 13` witness assumes a non-losing leg and a stale oracle. There is also a Tier D
   `Op 7` handler spec for withdrawal with an open sibling leg whose oracle is stale.
-  [`op13_clearDeadLeg_winddown_nonzero_oi`](Percolator/Verify/TypedGeneralLiveness.lean#L576),
-  [`op7_withdraw_open_leg_stale_oracle`](Percolator/Verify/TypedGeneralLiveness.lean#L753)
+  [`op13_clearDeadLeg_winddown_nonzero_oi`](Percolator/Verify/TypedGeneralLiveness.lean#L691),
+  [`op7_withdraw_open_leg_stale_oracle`](Percolator/Verify/TypedGeneralLiveness.lean#L808)
 - The two-market witness takes `Op 14 → Op 13 → Op 16 → Op 10 → Op 7`, refreshing the sibling with `Op 10`.
   `TwoMktHyps` assumes both legs have zero effective exposure. The sibling is settled on a zero-OI side.
   The winding-down market has zero OI on both sides, one active leg, the user's raw basis equal to the whole
@@ -184,7 +184,7 @@ When a losing position settles a loss on a market, cash is taken strictly in thi
   collateral withdrawal, including the case with an open stale-oracle sibling leg.
   [Constructive withdrawal (`op7_withdraw_constructive`)](Percolator/Verify/TypedOutageExit.lean#L156),
   [withdrawal handler spec (`handleWithdrawCollateral_spec`)](Percolator/Verify/TypedVaultSpecs.lean#L1389),
-  [stale-oracle withdrawal (`op7_withdraw_open_leg_stale_oracle`)](Percolator/Verify/TypedGeneralLiveness.lean#L753)
+  [stale-oracle withdrawal (`op7_withdraw_open_leg_stale_oracle`)](Percolator/Verify/TypedGeneralLiveness.lean#L808)
 
 ### 12. Providing insurance liquidity (`InsuranceModule`).
 - **Promise:** Share-pool math blocks LP-to-LP dilution and skims: deposits price at combined NAV `I + F`, require `STATUS_ACTIVE` and `F · 10_000 ≤ (I + F) · maxFrontBps` (late depositors never buy into an over-fronted or wind-down pool), require a signer for a fresh receipt, and bind both `cooldownSlots` and `withdrawDelaySlots` into the pool PDA seeds. On an already-funded insurance pool (`S > 0`) with `withdrawDelaySlots = 0`, the same-state cash-only redemption arithmetic after an accepted deposit, even with **no keeper at all**, gives at least `(10_000 − maxFrontBps)/10_000` of it — **50 %** at `maxFrontBps = 5000`, 100 % at `0` — **less the minting-truncation term below, which can be as large as ~50 % when only one share is minted.** This is a same-state arithmetic bound, not immediate execution: zero withdrawal delay still enforces `cooldownSlots` via `curSlot ≥ lastDepositSlot + cooldownSlots` with checked addition (the independent deposit unlock). On a delayed pool, `Withdraw` requires a matured `RequestWithdraw` and caps upside at the request-time snapshot.

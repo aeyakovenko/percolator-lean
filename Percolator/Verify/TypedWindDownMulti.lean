@@ -7,6 +7,7 @@
 -/
 import Percolator.Verify.TypedWindDownComplete
 import Percolator.Verify.TypedGeneralLiveness
+import Percolator.Verify.TypedSequentialShortfall
 namespace Percolator.Verify.TypedWindDownMulti
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
 open LeanSVM.Verify HandlerAuto ExecAuto SymExec TxBuilderAuto WireAuto WireAuto.CpiBufAuto ChainLiveness
@@ -516,6 +517,56 @@ theorem winddown_zero_oi_exit_all_claimants (E : Pr) {dexKey mktKey : Pubkey} {M
     rwa [rd2, rd1] at this
   · have := dn3 (h.trans hT.symm)
     rwa [rd2, rd1] at this
+/-- **P0.7.** Zero-OI wind-down exit with claimants covering all of `totalPosPnl`: the committed claimant
+sequence pays at most the resolved numerator, and the aggregate floor-rounding dust is at most one atom per
+claimant, `R.resolvedNum ≤ Σ pay + cs.length`. -/
+theorem winddown_all_claimants_rounding_bound (E : Pr) {dexKey mktKey : Pubkey} {M0 : Market} {c : Chain}
+    {d m : ChainAcct} (js cs : List Jb) (en : Env E.pid dexKey mktKey M0 c d m) (wind : M0.status = STATUS_WINDDOWN)
+    (mkt : M0.dex = dexKey) (ol : M0.oiLong = 0) (os : M0.oiShort = 0)
+    (nd : (dexKey :: mktKey :: (js ++ cs).map Jb.key).Nodup)
+    (hj : ∀ j ∈ js, c.accts j.key = some j.acct ∧ JOk E.pid dexKey mktKey M0 j)
+    (fit : AllFit (Market.readBytes m.data) js)
+    (hdr : (drain (Market.readBytes m.data) js).rawBasisLong = 0 ∧
+      (drain (Market.readBytes m.data) js).rawBasisShort = 0 ∧ (drain (Market.readBytes m.data) js).activeLegs = 0)
+    (pnl : M0.totalPosPnl ≠ 0)
+    (hcs : ∀ j ∈ cs, c.accts j.key = some j.acct ∧
+      COk E.pid dexKey mktKey (resolvedM (drain (Market.readBytes m.data) js)) j)
+    (hres : M0.realizedPool.toNat ≤ (Dex.readBytes d.data).totalResidual.toNat)
+    (hcap : (Dex.readBytes d.data).totalCapital.toNat + M0.realizedPool.toNat < 2 ^ 64)
+    (full : (cs.map (·.leg.posPnl.toNat)).sum = M0.totalPosPnl.toNat)
+    (sw : (cs.map (·.leg.posPnl.toNat)).sum = M0.totalPosPnl.toNat →
+      (resolvedM (drain (Market.readBytes m.data) js)).insuranceAuth ≠ Pubkey.zero ∧
+      (resolvedM (drain (Market.readBytes m.data) js)).bufferAuth ≠ Pubkey.zero ∧
+      (resolvedM (drain (Market.readBytes m.data) js)).insurance.toNat +
+        (resolvedM (drain (Market.readBytes m.data) js)).realizedPool.toNat < 2 ^ 64 ∧
+      (Dex.readBytes d.data).totalInsurance.toNat + M0.realizedPool.toNat < 2 ^ 64) :
+    let R := resolvedM (drain (Market.readBytes m.data) js)
+    ∃ c₁ c₂ c₃ d₃ m₃, StepsNOp E IxOp.clearDeadLeg js.length c c₁ ∧ StpOp E IxOp.resolveMarket c₁ c₂ ∧
+      StepsNOp E IxOp.claimResolved cs.length c₂ c₃ ∧
+      (∃ m₂, c₂.accts mktKey = some m₂ ∧ Market.readBytes m₂.data = R ∧ R.status = STATUS_RESOLVED ∧
+        R.resolvedNum = min R.realizedPool R.totalPosPnl ∧ R.resolvedDen = M0.totalPosPnl) ∧
+      (∀ j ∈ cs, ∃ f', c₃.accts j.key = some f' ∧ PortfolioHeader.readBytes f'.data =
+        { j.hdr with capital := j.hdr.capital + UInt64.ofNat (j.pay R) }) ∧
+      c₃.accts mktKey = some m₃ ∧ Env E.pid dexKey mktKey (Market.readBytes m₃.data) c₃ d₃ m₃ ∧
+      Done R (Dex.readBytes d.data) (cs.map (Jb.pay R)).sum (Market.readBytes m₃.data) (Dex.readBytes d₃.data) ∧
+      (cs.map (Jb.pay R)).sum ≤ R.resolvedNum.toNat ∧
+      R.resolvedNum.toNat ≤ (cs.map (Jb.pay R)).sum + cs.length := by
+  obtain ⟨c₁, c₂, c₃, d₃, m₃, hc1, hc2, hc3, hRes, hCred, hle, hm₃, hEnv, _, hDone⟩ :=
+    winddown_zero_oi_exit_all_claimants E js cs en wind mkt ol os nd hj fit hdr pnl hcs hres hcap
+      (Nat.le_of_eq full) sw
+  have ⟨m₂, _, _, _, _, hDen⟩ := hRes
+  refine ⟨c₁, c₂, c₃, d₃, m₃, hc1, hc2, hc3, hRes, hCred, hm₃, hEnv, hDone full, hle, ?_⟩
+  have hDenNat : (resolvedM (drain (Market.readBytes m.data) js)).resolvedDen.toNat = M0.totalPosPnl.toNat := by
+    rw [hDen]
+  have hpos : 0 < (resolvedM (drain (Market.readBytes m.data) js)).resolvedDen.toNat := by
+    rw [hDenNat]
+    exact Nat.pos_of_ne_zero fun h => pnl (UInt64.toNat_inj.mp (by simpa using h))
+  have key := TypedSequentialShortfall.sum_le_map_div_add_length (cs.map (·.leg.posPnl.toNat))
+    (resolvedM (drain (Market.readBytes m.data) js)).resolvedNum.toNat
+    (resolvedM (drain (Market.readBytes m.data) js)).resolvedDen.toNat hpos
+  rw [List.map_map, List.length_map] at key
+  rw [full, ← hDenNat, Nat.mul_div_cancel_left _ hpos] at key
+  exact key
 end Percolator.Verify.TypedWindDownMulti
 open Lean Elab Command in
 #eval show CommandElabM Unit from liftTermElabM do
