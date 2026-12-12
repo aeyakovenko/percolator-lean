@@ -2075,8 +2075,22 @@ fn assert_sbpf_v3_elf(name: &str, elf: &[u8]) {
     }
 }
 
+pub(crate) fn repo_root() -> std::path::PathBuf {
+    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    manifest_dir
+        .parent()
+        .expect("CARGO_MANIFEST_DIR must have a parent repo root")
+        .to_path_buf()
+}
+
 fn default_elf(file: &str) -> String {
-    format!("{}/../build/{file}", env!("CARGO_MANIFEST_DIR"))
+    repo_root()
+        .join("build")
+        .join(file)
+        .to_string_lossy()
+        .into_owned()
 }
 
 fn main() {

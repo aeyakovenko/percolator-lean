@@ -16465,7 +16465,7 @@ mod tests {
     }
 
     fn load_elfs() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let root = crate::repo_root();
         let elf = std::fs::read(root.join("build/percolator.so"))
             .expect("build/percolator.so missing — run ./scripts/build-and-test.sh first");
         let matcher_elf = std::fs::read(root.join("build/matcher.so"))
@@ -16598,9 +16598,7 @@ mod tests {
 
     #[test]
     fn boring_78_genesis_deadlock_fix() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap();
+        let root = crate::repo_root();
         let gov_elf = std::fs::read(root.join("build/governance_module.so"))
             .expect("build/governance_module.so missing");
         let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
@@ -16610,9 +16608,7 @@ mod tests {
 
     #[test]
     fn boring_79_governance_veto_pending_activation() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap();
+        let root = crate::repo_root();
         let gov_elf = std::fs::read(root.join("build/governance_module.so"))
             .expect("build/governance_module.so missing");
         let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
