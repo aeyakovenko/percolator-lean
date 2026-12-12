@@ -59,6 +59,7 @@ import Percolator.Verify.TypedPortfolioSumsTrace
 import Percolator.Verify.TypedLiqChainCommit
 import Percolator.Verify.TypedLiquidationExists
 import Percolator.Verify.TypedLiqForwardHelpers
+import Percolator.Verify.TypedLiqMode1Helpers
 import Percolator.Verify.TypedMarketSumsSV
 import Percolator.Verify.TypedMarketSumsT2
 import Percolator.Verify.TypedMarketSumsT1
@@ -182,6 +183,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.PureTradeCore.",
     "Percolator.Verify.PureLiquidateAndWindDown.",
     "Percolator.Verify.PureChainInvariants.",
+    "Percolator.Verify.TypedLiqMode1Helpers.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try
