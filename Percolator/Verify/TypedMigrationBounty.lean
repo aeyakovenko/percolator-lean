@@ -11,6 +11,7 @@ import Percolator.Verify.TypedGeneralLiveness
 import Percolator.Verify.TypedVaultAuditSpecs
 import Percolator.Verify.TypedChainSums
 import Percolator.Verify.TypedPnlSolvent
+import Percolator.Verify.TypedInsExitLiveness
 import Percolator.Verify.TypedMultiMarketOutageExit
 import Percolator.Verify.TypedIncentivesSpecs
 
@@ -487,13 +488,9 @@ theorem bounty_ins_resolved_front_zero {pid pool : Pubkey} {bps I0 F0 S0 I F S :
 /-- Settled solvent markets discharge the same premise using the market invariant. -/
 theorem bounty_ins_settled_front_zero {m : Market} {legs : List Leg}
     (solvent : TypedPnlSolvent.MarketPnlSolvent m legs) (global : MktGlobalInv m)
-    (bps : m.maxFrontBps.toNat ≤ 5000)
-    (cap : m.insFronted.toNat * 10000 ≤
-      (m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat)
     (long : ∀ l ∈ legs, l.side = SIDE_LONG → l.entryK = m.kLong)
     (short : ∀ l ∈ legs, l.side = SIDE_SHORT → l.entryK = m.kShort) : m.insFronted = 0 :=
-  (TypedPnlSolvent.typed_bounty_not_claimable_maxFront5000 (I0 := 0) (SN := 0) (S0 := 0)
-    solvent global bps (by simp) cap).2.2 long short |>.1
+  TypedInsExitLiveness.ins_settled_active_front_zero global solvent long short
 
 /-- The same burn gives a positive exact capped payout and preserves remaining cash and combined NAV. -/
 theorem bounty_ins_one_burn (I F S burn dly xCap pend payout : Nat)

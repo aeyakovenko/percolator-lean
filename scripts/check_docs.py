@@ -62,6 +62,14 @@ def main():
         forbidden = re.compile(r'\b' + 'r' + r'ug(?:ged|-free)?\b', re.I)
         for match in forbidden.finditer(source):
             report(match.start(), 'forbidden wording')
+        # Catch unescaped `|` inside backticks on GFM table rows (breaks GitHub table columns).
+        pos = 0
+        for row in source.splitlines(keepends=True):
+            if row.lstrip().startswith('|'):
+                for tick in re.finditer(r'`([^`\n]+)`', row):
+                    if re.search(r'(?<!\\)\|', tick.group(1)):
+                        report(pos + tick.start(), f'unescaped pipe in table code span: `{tick.group(1)}`')
+            pos += len(row)
         # Include wrapped prose and table entries, without treating unrelated
         # projects' revisions or hexadecimal constants as compiler pins.
         for match in SHA.finditer(source):

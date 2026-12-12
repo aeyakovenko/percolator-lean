@@ -102,10 +102,10 @@ The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `Lea
 
 - `TypedOutageExit` provides constructive withdrawal and three composed exit traces. Their `Op 16` steps
   assume `totalPosPnl ≠ 0`. The two traces with `Op 17` require `posPnl.toNat < totalPosPnl.toNat`.
-  [Withdrawal (`op7_withdraw_constructive`)](Percolator/Verify/TypedOutageExit.lean#L106),
-  [clear → resolve → withdraw (`constructive_outage_exit_clear_to_withdraw`)](Percolator/Verify/TypedOutageExit.lean#L415),
-  [resolve → claim → withdraw (`constructive_outage_exit_claim_to_withdraw`)](Percolator/Verify/TypedOutageExit.lean#L449),
-  [two-portfolio exit (`constructive_outage_exit_two_portfolio_full`)](Percolator/Verify/TypedOutageExit.lean#L511)
+  [Withdrawal (`op7_withdraw_constructive`)](Percolator/Verify/TypedOutageExit.lean#L154),
+  [clear → resolve → withdraw (`constructive_outage_exit_clear_to_withdraw`)](Percolator/Verify/TypedOutageExit.lean#L463),
+  [resolve → claim → withdraw (`constructive_outage_exit_claim_to_withdraw`)](Percolator/Verify/TypedOutageExit.lean#L497),
+  [two-portfolio exit (`constructive_outage_exit_two_portfolio_full`)](Percolator/Verify/TypedOutageExit.lean#L559)
 - `TypedGeneralLiveness` gives a chain-level live-OI `Op 13` witness for a non-losing leg in
   `STATUS_WINDDOWN` with a stale oracle, and a final `Op 17` dust sweep when `posPnl = totalPosPnl` and
   `insuranceAuth` and `bufferAuth` are both nonzero. Its stale-oracle `Op 7` spec is Tier D and takes

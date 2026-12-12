@@ -510,4 +510,17 @@ audit_alias flat_nondelegated_survives_other_users :=
 audit_alias core_unconditional_flat_withdraw_after_other_users :=
   TypedCoreUnconditionalExit.core_unconditional_flat_withdraw_after_other_users
 
+/-- The canonical withdrawal instruction has exactly nine bytes. -/
+audit_alias withdrawIx_size := TypedOutageExit.withdrawIx_size
+/-- The canonical withdrawal instruction selects Op 7. -/
+audit_alias withdrawIx_op := TypedOutageExit.withdrawIx_op
+/-- The canonical withdrawal instruction encodes the exact requested amount. -/
+audit_alias withdrawIx_amount := TypedOutageExit.withdrawIx_amount
+/-- Full withdrawal constructs its own canonical instruction. -/
+audit_alias core_unconditional_flat_withdraw_exists_ix :=
+  TypedCoreUnconditionalExit.core_unconditional_flat_withdraw_exists_ix
+/-- The original floor remains withdrawable with SPL headroom only for that floor. -/
+audit_alias core_unconditional_floor_withdraw_after_other_users :=
+  TypedCoreUnconditionalExit.core_unconditional_floor_withdraw_after_other_users
+
 end Percolator.Verify.TypedAuditIndex

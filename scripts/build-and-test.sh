@@ -5,8 +5,8 @@ echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
 lake build Percolator.Core.Dispatch Percolator.Matcher Percolator.OracleAdapter \
   Percolator.RewardModule Percolator.InsuranceModule Percolator.PercolatorVault \
   Percolator.EvilMatcher Percolator.LimitMatcher Percolator.OracleAmmMatcher \
-  Percolator.EwmaOracle Examples.Noop \
-  Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
+  Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
+  Examples.Noop Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
 lake build lean-svm:lean-svm
 
 LEAN_SVM_DIR=".lake/packages/lean-svm"
@@ -17,7 +17,7 @@ if [ ! -x "${LEAN_SVM_BIN}" ]; then
   exit 1
 fi
 
-echo "=== 2. Compile and certify the typed core, 8 companion modules, and 2 LiteSVM fixtures ==="
+echo "=== 2. Compile and certify the typed core, 10 companion modules, and 2 LiteSVM fixtures ==="
 mkdir -p build
 LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
   "${LEAN_SVM_BIN}" build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify
@@ -39,6 +39,10 @@ LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
   "${LEAN_SVM_BIN}" build Percolator.OracleAmmMatcher Percolator.OracleAmmMatcher.entrypoint -o build/oracle_amm_matcher.so --certify
 LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
   "${LEAN_SVM_BIN}" build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
+LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
+  "${LEAN_SVM_BIN}" build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify
+LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
+  "${LEAN_SVM_BIN}" build Percolator.IncentivesModule Percolator.IncentivesModule.entrypoint -o build/incentives_module.so --certify
 
 LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
   "${LEAN_SVM_BIN}" build Examples.Noop Examples.Noop.entrypoint -o build/noop.so --certify

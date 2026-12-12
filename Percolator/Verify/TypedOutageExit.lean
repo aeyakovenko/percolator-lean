@@ -91,6 +91,54 @@ theorem span_dirty {c metas sg ix pid n} (b : TxSlotBundle c metas sg ix pid n) 
     in_dirtyData_padded (dirty := [i]) (by simp) nd (Nat.le_trans hfit (Nat.le_add_right _ _)) hin
   simp only [List.map_singleton, List.mem_singleton] at hj
   exact ⟨j, hj.symm ▸ hi, rest⟩
+/-- Canonical Op 7 instruction: one opcode byte followed by the little-endian amount. -/
+def withdrawIx (amount : UInt64) : ByteArray :=
+  ⟨([IxOp.withdrawCollateral] ++ u64ToLeBytes amount).toArray⟩
+
+@[simp] theorem withdrawIx_size (amount : UInt64) : (withdrawIx amount).size = 9 := rfl
+
+@[simp] theorem withdrawIx_op (amount : UInt64) :
+    byteArrayRead (withdrawIx amount) 0 = IxOp.withdrawCollateral := rfl
+
+@[simp] theorem withdrawIx_amount (amount : UInt64) :
+    byteArrayReadU64 (withdrawIx amount) 1 = amount := by
+  change
+    (amount.toUInt8.toUInt32 ||| ((amount >>> 8).toUInt8.toUInt32 <<< 8) |||
+      ((amount >>> 16).toUInt8.toUInt32 <<< 16) ||| ((amount >>> 24).toUInt8.toUInt32 <<< 24)).toUInt64 |||
+    (((amount >>> 32).toUInt8.toUInt32 ||| ((amount >>> 40).toUInt8.toUInt32 <<< 8) |||
+      ((amount >>> 48).toUInt8.toUInt32 <<< 16) ||| ((amount >>> 56).toUInt8.toUInt32 <<< 24)).toUInt64 <<< 32) =
+    amount
+  apply UInt64.toBitVec_inj.mp
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt32.toBitVec_toUInt64,
+    UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32,
+    UInt64.toBitVec_toUInt8, UInt64.toBitVec_shiftRight,
+    BitVec.getLsbD_or, BitVec.getLsbD_setWidth]
+  have hlt : i < 8 ∨ (8 ≤ i ∧ i < 16) ∨ (16 ≤ i ∧ i < 24) ∨ (24 ≤ i ∧ i < 32) ∨
+             (32 ≤ i ∧ i < 40) ∨ (40 ≤ i ∧ i < 48) ∨ (48 ≤ i ∧ i < 56) ∨ (56 ≤ i ∧ i < 64) := by omega
+  rcases hlt with h | h | h | h | h | h | h | h
+  · simp [hi, h, show i < 32 by omega, show i < 16 by omega, show i < 24 by omega]
+  · simp [hi, show i < 32 by omega, show ¬ (i < 8) by omega, show i - 8 < 8 by omega,
+          show i < 16 by omega, show i < 24 by omega, show 8 + (i - 8) = i by omega]
+  · simp [hi, show i < 32 by omega, show ¬ (i < 8) by omega, show ¬ (i - 8 < 8) by omega,
+          show ¬ (i < 16) by omega, show i - 16 < 8 by omega, show i < 24 by omega,
+          show 16 + (i - 16) = i by omega]
+  · simp [hi, show i < 32 by omega, show ¬ (i < 8) by omega, show ¬ (i - 8 < 8) by omega,
+          show ¬ (i < 16) by omega, show ¬ (i - 16 < 8) by omega, show ¬ (i < 24) by omega,
+          show i - 24 < 8 by omega, show 24 + (i - 24) = i by omega]
+  · simp [hi, show ¬ (i < 32) by omega, show i - 32 < 8 by omega, show i - 32 < 16 by omega,
+          show i - 32 < 24 by omega, show 32 + (i - 32) = i by omega]
+  · simp [hi, show ¬ (i < 32) by omega, show ¬ (i - 32 < 8) by omega, show i - 32 - 8 < 8 by omega,
+          show i - 32 < 16 by omega, show i - 32 < 24 by omega, show i - 32 < 32 by omega,
+          show 40 + (i - 32 - 8) = i by omega]
+  · simp [hi, show ¬ (i < 32) by omega, show ¬ (i - 32 < 8) by omega, show ¬ (i - 32 - 8 < 8) by omega,
+          show ¬ (i - 32 < 16) by omega, show i - 32 - 16 < 8 by omega, show i - 32 < 24 by omega,
+          show i - 32 < 32 by omega, show 48 + (i - 32 - 16) = i by omega]
+  · simp [hi, show ¬ (i < 32) by omega, show ¬ (i - 32 < 8) by omega, show ¬ (i - 32 - 8 < 8) by omega,
+          show ¬ (i - 32 < 16) by omega, show ¬ (i - 32 - 16 < 8) by omega, show ¬ (i - 32 < 24) by omega,
+          show i - 32 - 24 < 8 by omega, show i - 32 < 32 by omega, show 56 + (i - 32 - 24) = i by omega]
+
 def withdrawMetas (dexKey pflKey ownerKey destKey mintKey vaultKey tokKey : Pubkey) : List TxAccMeta :=
   [⟨dexKey, true⟩, ⟨pflKey, true⟩, ⟨ownerKey, false⟩, ⟨destKey, true⟩, ⟨mintKey, false⟩, ⟨vaultKey, true⟩,
     ⟨tokKey, false⟩]
