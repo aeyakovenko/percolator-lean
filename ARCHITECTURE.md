@@ -241,3 +241,18 @@ All 8 production companion programs live in `Percolator/*.lean`, compile to stan
 # 2. Or run the standalone Rust/LiteSVM release tests directly:
 cargo test --manifest-path svm-runner/Cargo.toml --release
 ```
+
+### Incentives account layouts
+
+`IncentiveConfig` is 208 bytes. Its `weightReserve : u64` at offset 200 tracks the sum of
+`targetWeightBound(activeWeight, pendingWeight, pendingActivateEpoch)` over registered targets.
+Adding and rescheduling targets checks this sum against 10,000 bps. Vetoing a pending target change
+releases the pending reservation while retaining its active weight.
+
+`EpochPool` is 104 bytes: `magic@0`, `cfg@8`, `epoch@40`, `epochMintCap@48`, `totalScore@56`,
+`totalMinted@64`, and `target@72`. Its canonical PDA is `["incp", target.key, epoch:u64]`.
+`InitEpochPool` takes `(cfg, target, pool)` and freezes that target's weighted budget slice.
+`AllocRecord` kind 0 uses `(target.key, epoch)` as its two key arguments. Receipt scores are raw
+share-time within each target. Both submit and claim bind the pool to the checkpoint's target.
+Thus share-price losses in one pool cannot dilute rewards of another target, and the sum of target
+caps remains at most the epoch budget. These sizes and seeds require fresh accounts for this layout.

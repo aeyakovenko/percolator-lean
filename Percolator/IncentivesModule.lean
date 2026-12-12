@@ -13,7 +13,8 @@
 
   Instructions (first instruction byte):
     0 `InitIncentives`    freezes the schedule, delay, governance binding and `maxTargets`
-    1 `InitEpochPool`     permissionless, sets `epochMintCap := effectiveEpochMint(e)` for the current epoch only
+    1 `InitEpochPool`     permissionless, sets `epochMintCap := effectiveEpochMint(e) * targetWeight / 10_000`
+                          for the current epoch only
     2 `SubmitReceipt`     permissionless time-weighted score accrual, open until `claimOpenSlot` of the epoch
     3 `ClaimEpoch`        owner-signed pro-rata mint from `claimOpenSlot` of the epoch onwards
     4 `ApplyGovProposal`  permissionless, CPI-free application of a passed proposal after the delay, never
@@ -27,7 +28,7 @@
     8 `VetoPendingActivation`
                           permissionless instant cancellation of a vetoed pending rate or target change
 
-  Record uniqueness: `EpochPool` lives at the canonical address of `["incp", cfg.key, epoch]`,
+  Record uniqueness: `EpochPool` lives at the canonical address of `["incp", target.key, epoch]`,
   `IncentiveTarget` at `["inct", cfg.key, targetKey]`, `ReceiptCheckpoint` at `["incc", cfg.key, receipt.key]`
   and `AppliedProposal` at `["inca", cfg.key, proposal.key]`, so no second pool, target, checkpoint or applied
   marker can exist for the same key. A receipt therefore has one checkpoint per distributor, whatever target
@@ -39,8 +40,9 @@
   `pool.totalScore` is therefore final before the first claim, and every claimant shares one denominator.
   Counted slots stay clipped to `[epochStart(e), epochEnd(e))`.
 
-  Scoring: `deltaScore = floor(floor(activeShares * dt / epochLenSlots) * weight / 10_000)` with
-  `weight <= 10_000` and `activeShares = shares - pendingWithdrawShares` (zero when the queue covers the receipt),
+  Scoring: `deltaScore = floor(activeShares * dt / epochLenSlots)` within each target, with
+  the target weight allocated once in its pool cap and `activeShares = shares - pendingWithdrawShares`
+  (zero when the queue covers the receipt),
   so a score never exceeds the receipt's share count and queued shares earn nothing. Once a withdrawal is
   requested, counted slots also stop at `withdrawRequestSlot`. A submission with `forfeitPrev != 0` discards the
   unclaimed score of an older epoch and therefore needs the receipt owner's signature. Every other submission is
@@ -102,7 +104,7 @@ namespace IErr
   def proposalExpired : UInt64 := 820
 end IErr
 
-/-- Distributor root (`200` bytes). Fields up to `maxTargets` are frozen at `InitIncentives`. The last five
+/-- Distributor root (`208` bytes). Fields up to `maxTargets` are frozen at `InitIncentives`. The mutable fields
     change only through a passed, timelocked `GovProposal` (or `VetoPendingActivation`). -/
 svm_struct IncentiveConfig where
   magic                    : u32    @ 0
@@ -123,6 +125,7 @@ svm_struct IncentiveConfig where
   pendingMintActivateEpoch : u64    @ 176
   targetCount              : u64    @ 184
   pendingMintPropId        : u64    @ 192
+  weightReserve            : u64    @ 200
 
 /-- Reward target (`144` bytes). `targetKind`: `0 = Vault, 1 = Insurance, 2 = Buffer, 3 = Amm, 4 = Market`. -/
 svm_struct IncentiveTarget where
@@ -137,7 +140,7 @@ svm_struct IncentiveTarget where
   targetIndex          : u64    @ 128
   pendingPropId        : u64    @ 136
 
-/-- Per-epoch emission pool (`72` bytes). -/
+/-- Per-target, per-epoch emission pool (`104` bytes). -/
 svm_struct EpochPool where
   magic        : u32    @ 0
   cfg          : pubkey @ 8
@@ -145,6 +148,7 @@ svm_struct EpochPool where
   epochMintCap : u64    @ 48
   totalScore   : u64    @ 56
   totalMinted  : u64    @ 64
+  target       : pubkey @ 72
 
 /-- Per-receipt accrual checkpoint (`160` bytes). -/
 svm_struct ReceiptCheckpoint where
@@ -178,6 +182,10 @@ svm_struct AppliedProposal where
     Used for both the mint rate and target weights. -/
 @[inline] def effValue (active pending activateEpoch e : UInt64) : UInt64 :=
   if activateEpoch != 0 && e >= activateEpoch then pending else active
+
+/-- Maximum weight selectable at any epoch while this slot pair is stored. -/
+@[inline] def targetWeightBound (active pending activateEpoch : UInt64) : UInt64 :=
+  if activateEpoch != 0 && pending > active then pending else active
 
 /-- Shares of a receipt that are not queued for withdrawal. -/
 @[inline] def activeShares (shares pending : UInt64) : UInt64 := if shares > pending then shares - pending else 0
@@ -275,12 +283,14 @@ def handleInitIncentives (input : Ptr) : SolanaM Unit := do
   IncentiveConfig.set_pendingMintActivateEpoch cData 0
   IncentiveConfig.set_targetCount cData 0
   IncentiveConfig.set_pendingMintPropId cData 0
+  IncentiveConfig.set_weightReserve cData 0
   IncentiveConfig.copy_mint cData (AccountView.keyPtr mint)
 
 /-- Initialize one genesis target at birth: `activeWeight := weight` (immediately
     in force), `pendingWeight := 0`, `pendingActivateEpoch := 0`. -/
 def initGenesisTarget (cfg target : AccountView) (progId ixEntry : Ptr)
     (idx maxTargets weightSum : UInt64) : SolanaM UInt64 := do
+  let initMint ← IncentiveConfig.get_initEpochMint (AccountView.dataPtr cfg)
   let tData := AccountView.dataPtr target
   checkSized target progId IncentiveTarget.size
   SolanaM.require ((← IncentiveTarget.get_magic tData) == 0)
@@ -295,6 +305,8 @@ def initGenesisTarget (cfg target : AccountView) (progId ixEntry : Ptr)
     (AccountView.keyPtr cfg) (ixEntry + 1) 32
   SolanaM.require (idx < maxTargets && maxTargets <= MAX_TARGETS)
     IErr.targetsFull
+  let slice0 ← mulDiv64 initMint weight BPS_DEN
+  SolanaM.require (slice0 > 0) IErr.badParams
   IncentiveTarget.set_magic tData INC_TARGET_MAGIC
   IncentiveTarget.set_targetKind tData kind
   IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
@@ -316,6 +328,7 @@ def initGenesisLoop (cfg : AccountView) (progId ixBase : Ptr)
   match fuel with
   | 0 =>
     IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) idx
+    IncentiveConfig.set_weightReserve (AccountView.dataPtr cfg) weightSum
   | fuel' + 1 =>
     let entry := ixBase + idx * 73
     let newSum ← initGenesisTarget cfg cur progId entry idx
@@ -353,15 +366,20 @@ def handleInitWithGenesisTargets (input : Ptr) : SolanaM Unit := do
     initGenesisLoop cfg progId (ix.ptr + 114) firstTarget
       0 maxTargets 0 initCount.toNat
 
-/-- Op 1 (`InitEpochPool`). Accounts: `cfg`, `pool` (writable, canonical address of `["incp", cfg.key, epoch]`).
+/-- Op 1 (`InitEpochPool`). Accounts: `cfg`, `target`, `pool`
+    (writable, canonical address of `["incp", target.key, epoch]`).
     Data: `[1, epoch : u64]`. Permissionless, and only while `epoch` is the current epoch: the cap is the emission
     at the rate in force during that epoch, which no governance write can change while the epoch runs. -/
 def handleInitEpochPool (input : Ptr) : SolanaM Unit := do
   let (n, cfg, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 2 && ix.len >= 9) Err.invalidInstructionData
-  let pool ← AccountView.nextCursor cfg
+  SolanaM.require (n >= 3 && ix.len >= 9) Err.invalidInstructionData
+  let target ← AccountView.nextCursor cfg
+  let pool ← AccountView.nextCursor target
   checkRec cfg progId IncentiveConfig.size INC_CFG_MAGIC
+  checkRec target progId IncentiveTarget.size INC_TARGET_MAGIC
   checkSized pool progId EpochPool.size
+  let tData := AccountView.dataPtr target
+  IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
   let cData := AccountView.dataPtr cfg
   let pData := AccountView.dataPtr pool
   let magic ← EpochPool.get_magic pData
@@ -374,20 +392,27 @@ def handleInitEpochPool (input : Ptr) : SolanaM Unit := do
   let pending ← IncentiveConfig.get_pendingMintBps cData
   let activate ← IncentiveConfig.get_pendingMintActivateEpoch cData
   let epoch ← loadU64 ix.ptr 1
-  checkPdaKey pool progId TAG_INC_POOL (AccountView.keyPtr cfg) (ix.ptr + 1) 8
+  let tActive ← IncentiveTarget.get_activeWeight tData
+  let tPending ← IncentiveTarget.get_pendingWeight tData
+  let tActivate ← IncentiveTarget.get_pendingActivateEpoch tData
+  let tWeight := effValue tActive tPending tActivate epoch
+  checkPdaKey pool progId TAG_INC_POOL (AccountView.keyPtr target) (ix.ptr + 1) 8
   let nowSlot ← getClockSlot
   SolanaM.require (magic == 0) Err.accountAlreadyInitialized
   SolanaM.require (epochLen > 0 && nowSlot >= genesis) IErr.epochNotOpen
   SolanaM.require (epoch == (nowSlot - genesis) / epochLen) IErr.epochNotOpen
   let bps := effValue active pending activate epoch
   SolanaM.require (initMint <= terminal && bps <= BPS_DEN) IErr.badParams
-  let cap ← mulDiv64 (baseEpochMint initMint ramp terminal epoch) bps BPS_DEN
+  SolanaM.require (tWeight <= BPS_DEN) IErr.badParams
+  let epochBudget ← mulDiv64 (baseEpochMint initMint ramp terminal epoch) bps BPS_DEN
+  let targetCap ← mulDiv64 epochBudget tWeight BPS_DEN
   EpochPool.set_magic pData INC_POOL_MAGIC
   EpochPool.copy_cfg pData (AccountView.keyPtr cfg)
   EpochPool.set_epoch pData epoch
-  EpochPool.set_epochMintCap pData cap
+  EpochPool.set_epochMintCap pData targetCap
   EpochPool.set_totalScore pData 0
   EpochPool.set_totalMinted pData 0
+  EpochPool.copy_target pData (AccountView.keyPtr target)
 
 /-- `forfeitPrev != 0` discards an unclaimed score, so it needs a sixth account: the signing receipt owner
     (whose key is at `ownerKey` in the receipt). `forfeitPrev == 0` needs nothing. -/
@@ -424,6 +449,7 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   let rData := AccountView.dataPtr receipt
   IncentiveTarget.require_cfg tData (AccountView.keyPtr cfg) IErr.cfgMismatch
   EpochPool.require_cfg pData (AccountView.keyPtr cfg) IErr.cfgMismatch
+  EpochPool.require_target pData (AccountView.keyPtr target) IErr.cfgMismatch
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) (tData + IncentiveTarget.receiptProgramOff))
     IErr.receiptBad
   let kind ← IncentiveTarget.get_targetKind tData
@@ -442,8 +468,7 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   let genesis ← IncentiveConfig.get_genesisSlot cData
   let epoch ← EpochPool.get_epoch pData
   let totalScore ← EpochPool.get_totalScore pData
-  let weight := effValue (← IncentiveTarget.get_activeWeight tData) (← IncentiveTarget.get_pendingWeight tData)
-    (← IncentiveTarget.get_pendingActivateEpoch tData) epoch
+  let cap ← EpochPool.get_epochMintCap pData
   let chkMagic ← ReceiptCheckpoint.get_magic kData
   let lastEpoch ← ReceiptCheckpoint.get_lastEpoch kData
   let counted ← ReceiptCheckpoint.get_lastCountedSlot kData
@@ -467,9 +492,10 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   SolanaM.require (isNew || lastEpoch == epoch || claimed == 1 || score == 0 || forfeitPrev == 1)
     IErr.unclaimedPrev
   SolanaM.require (rolls || claimed == 0) IErr.alreadyClaimed
+  SolanaM.require (cap > 0) IErr.badParams
   let prevCounted := if isNew then 0 else counted
   let dt := uncountedSlots startSlot epochStart prevCounted nowSlot epochEnd reqSlot
-  let delta ← mulDiv64 (← mulDiv64 (activeShares shares pendingShares) dt epochLen) weight BPS_DEN
+  let delta ← mulDiv64 (activeShares shares pendingShares) dt epochLen
   let newScore ← checkedAdd64 (if rolls then 0 else score) delta
   let newTotal ← checkedAdd64 totalScore delta
   ReceiptCheckpoint.set_magic kData INC_CHK_MAGIC
@@ -512,6 +538,7 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   let pData := AccountView.dataPtr pool
   let kData := AccountView.dataPtr chk
   EpochPool.require_cfg pData (AccountView.keyPtr cfg) IErr.cfgMismatch
+  EpochPool.require_target pData (kData + ReceiptCheckpoint.targetOff) IErr.cfgMismatch
   ReceiptCheckpoint.require_cfg kData (AccountView.keyPtr cfg) IErr.cfgMismatch
   ReceiptCheckpoint.require_owner kData (AccountView.keyPtr owner) IErr.notOwner
   IncentiveConfig.require_mint cData (AccountView.keyPtr mint) IErr.authMismatch
@@ -555,6 +582,10 @@ def applyAddTarget (cfg target : AccountView) (progId pData : Ptr)
   SolanaM.require ((← IncentiveTarget.get_magic tData) == 0) Err.accountAlreadyInitialized
   SolanaM.require (targetKind <= 4) IErr.badParams
   SolanaM.require (count < maxTargets && maxTargets <= MAX_TARGETS) IErr.targetsFull
+  let cData := AccountView.dataPtr cfg
+  let reserve ← IncentiveConfig.get_weightReserve cData
+  let newReserve ← checkedAdd64 reserve newValue
+  SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
   IncentiveTarget.set_magic tData INC_TARGET_MAGIC
   IncentiveTarget.set_targetKind tData targetKind
   IncentiveTarget.copy_cfg tData (AccountView.keyPtr cfg)
@@ -566,6 +597,7 @@ def applyAddTarget (cfg target : AccountView) (progId pData : Ptr)
   IncentiveTarget.set_targetIndex tData count
   IncentiveTarget.set_pendingPropId tData proposalId
   IncentiveConfig.set_targetCount (AccountView.dataPtr cfg) (count + 1)
+  IncentiveConfig.set_weightReserve cData newReserve
 
 /-- A pending value may be promoted into `active` at `currentEpoch` unless it activated exactly at
     `currentEpoch` while the previous epoch still accepts receipts (`graceOver == false`): that promotion would
@@ -585,10 +617,19 @@ def applySetWeight (cfg target : AccountView) (progId pData : Ptr)
   let pending ← IncentiveTarget.get_pendingWeight tData
   let activate ← IncentiveTarget.get_pendingActivateEpoch tData
   SolanaM.require (promotable activate currentEpoch graceOver) IErr.graceOpen
-  IncentiveTarget.set_activeWeight tData (effValue active pending activate currentEpoch)
+  let cData := AccountView.dataPtr cfg
+  let reserve ← IncentiveConfig.get_weightReserve cData
+  let oldBound := targetWeightBound active pending activate
+  let effActive := effValue active pending activate currentEpoch
+  let newBound := if newValue > effActive then newValue else effActive
+  let remaining ← checkedSub64 reserve oldBound IErr.badParams
+  let newReserve ← checkedAdd64 remaining newBound
+  SolanaM.require (newReserve <= BPS_DEN) IErr.badParams
+  IncentiveTarget.set_activeWeight tData effActive
   IncentiveTarget.set_pendingWeight tData newValue
   IncentiveTarget.set_pendingActivateEpoch tData activateEpoch
   IncentiveTarget.set_pendingPropId tData proposalId
+  IncentiveConfig.set_weightReserve cData newReserve
 
 /-- Op 4 (`ApplyGovProposal`). Accounts: `cfg` (writable), `prop` (read-only, owned by `cfg.govProgram`),
     `applied` (writable, canonical address of `["inca", cfg.key, prop.key]`), `target` (writable for target
@@ -682,7 +723,7 @@ def handleApplyGovProposal (input : Ptr) : SolanaM Unit := do
   return (payer, record, sysProg, progId, size, lamports, buf)
 
 /-- Op 5 (`AllocRecord`). Accounts: `payer` (signer, writable), `record` (writable), `sysProg`.
-    Data: `[5, kind, lamports : u64, k1 : 32, k2 : 32]` with `kind`: `0` epoch pool `(cfg.key, epoch)`,
+    Data: `[5, kind, lamports : u64, k1 : 32, k2 : 32]` with `kind`: `0` epoch pool `(target.key, epoch)`,
     `1` checkpoint `(cfg.key, receipt.key)`, `2` applied marker `(cfg.key, proposal.key)`,
     `3` target `(cfg.key, targetKey)`. System-program CPIs only. -/
 def handleAllocRecord (input : Ptr) : SolanaM Unit := do
@@ -810,6 +851,10 @@ def handleVetoPendingActivation (input : Ptr) : SolanaM Unit := do
     let propId ← IncentiveTarget.get_pendingPropId tData
     SolanaM.require (activate > currentEpoch) IErr.badParams
     SolanaM.require (propId == proposalId) IErr.badParams
+    let active ← IncentiveTarget.get_activeWeight tData
+    let pending ← IncentiveTarget.get_pendingWeight tData
+    let reserve ← IncentiveConfig.get_weightReserve cData
+    let oldBound := targetWeightBound active pending activate
     if actionKind == 0 then
       let activeW ← IncentiveTarget.get_activeWeight tData
       let count ← IncentiveConfig.get_targetCount cData
@@ -824,6 +869,9 @@ def handleVetoPendingActivation (input : Ptr) : SolanaM Unit := do
       IncentiveTarget.set_pendingWeight tData 0
       IncentiveTarget.set_pendingActivateEpoch tData 0
       IncentiveTarget.set_pendingPropId tData 0
+    let rem ← checkedSub64 reserve oldBound IErr.badParams
+    let newReserve ← checkedAdd64 rem active
+    IncentiveConfig.set_weightReserve cData newReserve
   else
     SolanaM.fail IErr.badParams
 

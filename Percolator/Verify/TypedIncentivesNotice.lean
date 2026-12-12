@@ -87,6 +87,24 @@ theorem incentives_min_notice_slots (genesisSlot curSlot epochLenSlots activatio
   w68_notice genesisSlot.toNat curSlot.toNat epochLenSlots.toNat activationDelayEpochs.toNat
     effEpoch.toNat pos one started h
 
+/-- Scheduling reserves the larger of the promoted current weight and the proposed future weight.
+    Every selectable epoch remains within that reservation throughout the notice window and afterwards. -/
+theorem incentives_notice_weight_reserved (active pending activate cur delay next epoch : UInt64)
+    (one : 1 ≤ delay.toNat) (fits : cur.toNat + delay.toNat < 2 ^ 64) :
+    let promoted := effValue active pending activate cur
+    let reservation := if next > promoted then next else promoted
+    (effValue promoted next (cur + delay) epoch).toNat ≤ reservation.toNat := by
+  have nonzero : cur + delay ≠ 0 := by
+    intro zero
+    have sum := LeanSVM.Verify.MathAuto.toNat_add_eq fits
+    rw [zero] at sum
+    have : (0 : UInt64).toNat = 0 := rfl
+    omega
+  have nz : (cur + delay != 0) = true := by simp [nonzero]
+  have bound := incentives_effective_weight_le_reservation
+    (effValue active pending activate cur) next (cur + delay) epoch
+  simpa only [targetWeightBound, nz, Bool.true_and, decide_eq_true_eq] using bound
+
 open Lean Elab Command in
 local elab "#audit_namespace " ns:str : command =>
   liftTermElabM (LeanSVM.Verify.Hygiene.auditNamespace ns.getString)

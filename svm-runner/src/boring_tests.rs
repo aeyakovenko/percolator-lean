@@ -15194,7 +15194,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     const GOV_PROP_SIZE: usize = 144;
     const VOTE_ESCROW_SIZE: usize = 88;
     const VOTE_RECORD_SIZE: usize = 80;
-    const INC_CFG_SIZE: usize = 200;
+    const INC_CFG_SIZE: usize = 208;
     const INC_TARGET_SIZE: usize = 144;
 
     // Magics
@@ -15621,6 +15621,287 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     );
 }
 
+// Issue #94: receipts of a depleted buffer cannot dilute another target's rewards.
+fn test_83_incentives_cross_pool_isolation(
+    core: &[u8], insurance: &[u8], incentives: &[u8], boundary: bool, governance: &[u8],
+) {
+    let mut e = BoringEnv::new(core);
+    let ins_id = Keypair::new().pubkey();
+    let inc_id = Keypair::new().pubkey();
+    e.svm.add_program(ins_id, insurance).unwrap();
+    e.svm.add_program(inc_id, incentives).unwrap();
+    let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+    let (ins_pool, ins_bump) = derive_pool_kind(&ins_id, &mkt, 0, 40, 0);
+    let (buf_pool, buf_bump) = derive_pool_kind(&ins_id, &mkt, 0, 40, 1);
+    send_ok(
+        &mut e.svm,
+        ix_create_market_full_buf(
+            e.prog_id, e.dex, mkt, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+            100 * POS_SCALE, 1000, 500, 0, 0, 75, 1_000_000 * POS_SCALE, 10, 500, 1,
+            None, 0, None, Some(ins_pool), Some(buf_pool),
+        ),
+        &e.payer, &[&e.payer, &e.admin],
+    );
+    e.markets.push(mkt);
+    for (pool, bump, kind) in [(ins_pool, ins_bump, 0), (buf_pool, buf_bump, 1)] {
+        send_ok(
+            &mut e.svm,
+            ix_ins_init_pool_kind(
+                ins_id, pool, e.payer.pubkey(), mkt, e.dex, e.mint, e.prog_id,
+                bump, 0, 2_500_000, 40, kind,
+            ),
+            &e.payer, &[&e.payer],
+        );
+    }
+    let alice = Keypair::new();
+    let bob = Keypair::new();
+    let mallory = Keypair::new();
+    let mut receipts = Vec::new();
+    for (lp, pool, amount) in [(&alice, ins_pool, 100_000), (&bob, buf_pool, 8_010)] {
+        let tok = create_tok_acc(&mut e.svm, &e.mint, &lp.pubkey(), amount * POS_SCALE);
+        let rec = create_prog_acc_kp(&mut e.svm, &ins_id, INS_REC_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(
+                ins_id, pool, rec.pubkey(), lp.pubkey(), e.dex, mkt, tok, e.mint,
+                e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, amount * POS_SCALE,
+            ),
+            &e.payer, &[&e.payer, &rec, lp],
+        );
+        receipts.push(rec.pubkey());
+    }
+    let loser = e.create_trader(20_000 * POS_SCALE, 10_000 * POS_SCALE);
+    let winner = e.create_trader(20_000 * POS_SCALE, 10_000 * POS_SCALE);
+    e.trade(mkt, &loser, &winner, 0, 1_000 * POS_SCALE);
+    e.update_oracle(mkt, 82 * POS_SCALE, 0, 0);
+    let keeper_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 0);
+    send_ok(
+        &mut e.svm,
+        ix_liquidate(e.prog_id, e.dex, mkt, loser.pfl, keeper_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID),
+        &e.payer, &[&e.payer],
+    );
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_CUM_BAD_DEBT_PAID), 8_000 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 10 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 100_000 * POS_SCALE);
+    let tok = create_tok_acc(&mut e.svm, &e.mint, &mallory.pubkey(), 1_000 * POS_SCALE);
+    let rec = create_prog_acc_kp(&mut e.svm, &ins_id, INS_REC_SIZE);
+    send_ok(
+        &mut e.svm,
+        ix_ins_deposit_signed(
+            ins_id, buf_pool, rec.pubkey(), mallory.pubkey(), e.dex, mkt, tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 1_000 * POS_SCALE,
+        ),
+        &e.payer, &[&e.payer, &rec, &mallory],
+    );
+    receipts.push(rec.pubkey());
+    let inflated = read_u64(&e.svm, &rec.pubkey(), INS_REC_SHARES);
+    assert_eq!(inflated, 801_000 * POS_SCALE);
+
+    let cfg = create_prog_acc_kp(&mut e.svm, &inc_id, 208);
+    let cfg_key = cfg.pubkey();
+    let (auth, _) = Address::find_program_address(&[b"incm", cfg_key.as_ref()], &inc_id);
+    let mint = Keypair::new().pubkey();
+    e.svm.set_account(mint, Account {
+        lamports: SPL_TOKEN_RENT_MIN, data: make_spl_mint(6, 0, &auth),
+        owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0,
+    }).unwrap();
+    let mut init = vec![0u8; 114 + 2 * 73];
+    for (off, value) in [(1, 1_000_000u64), (17, 1_000_000), (25, 1_000), (33, 2), (41, 4)] {
+        init[off..off + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    init[113] = 2;
+    let mut targets = Vec::new();
+    let mut metas = vec![
+        AccountMeta::new(cfg_key, true), AccountMeta::new_readonly(mint, false),
+        AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+    ];
+    for (i, (key, kind)) in [(ins_pool, 1), (buf_pool, 2)].into_iter().enumerate() {
+        let (target, _) = Address::find_program_address(&[b"inct", cfg_key.as_ref(), key.as_ref()], &inc_id);
+        create_prog_acc_at(&mut e.svm, target, &inc_id, 144);
+        let off = 114 + i * 73;
+        init[off] = kind;
+        init[off + 1..off + 33].copy_from_slice(key.as_ref());
+        init[off + 33..off + 65].copy_from_slice(ins_id.as_ref());
+        init[off + 65..off + 73].copy_from_slice(&5_000u64.to_le_bytes());
+        metas.push(AccountMeta::new(target, false));
+        targets.push(target);
+    }
+    if boundary {
+        for off in [1, 17] {
+            init[off..off + 8].copy_from_slice(&1u64.to_le_bytes());
+        }
+        let before_cfg = e.svm.get_account(&cfg_key).unwrap().data;
+        let before_targets: Vec<_> = targets.iter()
+            .map(|t| e.svm.get_account(t).unwrap().data).collect();
+        send_err_custom(&mut e.svm, Instruction::new_with_bytes(inc_id, &init, metas.clone()),
+            &e.payer, &[&e.payer, &cfg], 800, "genesis slices round to zero");
+        assert_eq!(e.svm.get_account(&cfg_key).unwrap().data, before_cfg);
+        for (target, before) in targets.iter().zip(before_targets) {
+            assert_eq!(e.svm.get_account(target).unwrap().data, before);
+        }
+        for off in [1, 17] {
+            init[off..off + 8].copy_from_slice(&2u64.to_le_bytes());
+        }
+    }
+    send_ok(&mut e.svm, Instruction::new_with_bytes(inc_id, &init, metas), &e.payer, &[&e.payer, &cfg]);
+    assert_eq!(read_u64(&e.svm, &cfg_key, 200), 10_000);
+    let genesis = read_u64(&e.svm, &cfg_key, 136);
+    let mut pools = Vec::new();
+    for target in &targets {
+        let epoch = 0u64.to_le_bytes();
+        let (pool, _) = Address::find_program_address(&[b"incp", target.as_ref(), &epoch], &inc_id);
+        // Exercise AllocRecord's real System CPI and its target-based seed/104-byte allocation.
+        let mut alloc = vec![5, 0];
+        alloc.extend_from_slice(&10_000_000u64.to_le_bytes());
+        alloc.extend_from_slice(target.as_ref());
+        alloc.extend_from_slice(&[0u8; 32]);
+        send_ok(&mut e.svm, Instruction::new_with_bytes(inc_id, &alloc, vec![
+            AccountMeta::new(e.payer.pubkey(), true), AccountMeta::new(pool, false),
+            AccountMeta::new_readonly(Address::new_from_array([0u8; 32]), false),
+        ]), &e.payer, &[&e.payer]);
+        assert_eq!(e.svm.get_account(&pool).unwrap().data.len(), 104);
+        let mut data = vec![1];
+        data.extend_from_slice(&epoch);
+        send_ok(&mut e.svm, Instruction::new_with_bytes(inc_id, &data, vec![
+            AccountMeta::new_readonly(cfg_key, false), AccountMeta::new_readonly(*target, false),
+            AccountMeta::new(pool, false),
+        ]), &e.payer, &[&e.payer]);
+        assert_eq!(read_u64(&e.svm, &pool, 48), if boundary { 1 } else { 500_000 });
+        assert_eq!(&e.svm.get_account(&pool).unwrap().data[72..104], target.as_ref());
+        pools.push(pool);
+    }
+    let mut checkpoints = Vec::new();
+    for receipt in &receipts {
+        let (chk, _) = Address::find_program_address(&[b"incc", cfg_key.as_ref(), receipt.as_ref()], &inc_id);
+        create_prog_acc_at(&mut e.svm, chk, &inc_id, 160);
+        checkpoints.push(chk);
+    }
+    set_slot(&mut e.svm, genesis + 1_000);
+    let submit = |i: usize, target: usize, pool: usize| Instruction::new_with_bytes(inc_id, &[2, 0], vec![
+        AccountMeta::new_readonly(cfg_key, false), AccountMeta::new_readonly(targets[target], false),
+        AccountMeta::new(pools[pool], false), AccountMeta::new(checkpoints[i], false),
+        AccountMeta::new_readonly(receipts[i], false),
+    ]);
+    send_err_custom(&mut e.svm, submit(0, 0, 1), &e.payer, &[&e.payer], 802, "cross-target submit");
+    send_ok(&mut e.svm, submit(0, 0, 0), &e.payer, &[&e.payer]);
+    let alice_score = read_u64(&e.svm, &pools[0], 56);
+    send_ok(&mut e.svm, submit(1, 1, 1), &e.payer, &[&e.payer]);
+    if !boundary {
+        send_ok(&mut e.svm, submit(2, 1, 1), &e.payer, &[&e.payer]);
+    }
+    assert_eq!(read_u64(&e.svm, &pools[0], 56), alice_score);
+    set_slot(&mut e.svm, genesis + 1_500);
+    let owners = [&alice, &bob, &mallory];
+    let mut destinations = Vec::new();
+    for owner in owners {
+        destinations.push(create_tok_acc(&mut e.svm, &mint, &owner.pubkey(), 0));
+    }
+    let claim = |i: usize, pool: usize| Instruction::new_with_bytes(inc_id, &[3], vec![
+        AccountMeta::new_readonly(cfg_key, false), AccountMeta::new(pools[pool], false),
+        AccountMeta::new(checkpoints[i], false), AccountMeta::new_readonly(owners[i].pubkey(), true),
+        AccountMeta::new(mint, false), AccountMeta::new(destinations[i], false),
+        AccountMeta::new_readonly(auth, false), AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+    ]);
+    send_err_custom(&mut e.svm, claim(0, 1), &e.payer, &[&e.payer, &alice], 802, "cross-target claim");
+    for i in if boundary { vec![0, 1] } else { vec![2, 0, 1] } {
+        send_ok(&mut e.svm, claim(i, usize::from(i != 0)), &e.payer, &[&e.payer, owners[i]]);
+    }
+    let alice_payout = token_amount(&e.svm, &destinations[0]);
+    let total: u64 = destinations.iter().map(|d| token_amount(&e.svm, d)).sum();
+    if boundary {
+        assert_eq!(alice_payout, 1);
+        assert_eq!(token_amount(&e.svm, &destinations[1]), 1);
+    } else {
+        assert!(alice_payout >= 499_999, "Alice retains her entire target's epoch slice");
+    }
+    assert!(total <= 1_000_000, "global epoch cap conserved across targets");
+    assert_eq!(read_u64(&e.svm, &mint, 36), total);
+    if boundary {
+        // Real minted tokens can lock in governance and create a proposal.
+        let gov_id = Keypair::new().pubkey();
+        e.svm.add_program(gov_id, governance).unwrap();
+        let realm = create_prog_acc_kp(&mut e.svm, &gov_id, 88);
+        let realm_key = realm.pubkey();
+        let (esc_auth, _) = Address::find_program_address(&[b"govv", realm_key.as_ref()], &gov_id);
+        let vault = create_tok_acc(&mut e.svm, &mint, &esc_auth, 0);
+        let mut realm_data = vec![0];
+        realm_data.extend_from_slice(&100u64.to_le_bytes());
+        send_ok(&mut e.svm, Instruction::new_with_bytes(gov_id, &realm_data, vec![
+            AccountMeta::new(realm_key, true), AccountMeta::new_readonly(mint, false),
+            AccountMeta::new_readonly(vault, false), AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+        ]), &e.payer, &[&e.payer, &realm]);
+        let escrow = create_prog_acc_kp(&mut e.svm, &gov_id, 88);
+        let mut lock = vec![1];
+        lock.extend_from_slice(&1u64.to_le_bytes());
+        send_ok(&mut e.svm, Instruction::new_with_bytes(gov_id, &lock, vec![
+            AccountMeta::new_readonly(realm_key, false), AccountMeta::new(escrow.pubkey(), true),
+            AccountMeta::new_readonly(alice.pubkey(), true), AccountMeta::new(destinations[0], false),
+            AccountMeta::new_readonly(mint, false), AccountMeta::new(vault, false),
+            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+        ]), &e.payer, &[&e.payer, &alice, &escrow]);
+        assert_eq!(token_amount(&e.svm, &vault), 1);
+        let prop = create_prog_acc_kp(&mut e.svm, &gov_id, 144);
+        let mut proposal = vec![0u8; 75];
+        proposal[0] = 3;
+        proposal[1] = 2;
+        proposal[3..11].copy_from_slice(&5_000u64.to_le_bytes());
+        proposal[11..43].copy_from_slice(cfg_key.as_ref());
+        send_ok(&mut e.svm, Instruction::new_with_bytes(gov_id, &proposal, vec![
+            AccountMeta::new(realm_key, false), AccountMeta::new(prop.pubkey(), false),
+            AccountMeta::new_readonly(mint, false),
+        ]), &e.payer, &[&e.payer]);
+        assert_eq!(read_u64(&e.svm, &prop.pubkey(), 128), 2);
+        // Fixture a scheduled zero-weight epoch followed by reactivation. Receipts remain live.
+        let mut target = e.svm.get_account(&targets[0]).unwrap();
+        target.data[104..112].copy_from_slice(&0u64.to_le_bytes());
+        target.data[112..120].copy_from_slice(&5_000u64.to_le_bytes());
+        target.data[120..128].copy_from_slice(&3u64.to_le_bytes());
+        e.svm.set_account(targets[0], target).unwrap();
+        for epoch in [2u64, 3] {
+            set_slot(&mut e.svm, genesis + epoch * 1_000);
+            let epoch_bytes = epoch.to_le_bytes();
+            let (pool, _) = Address::find_program_address(
+                &[b"incp", targets[0].as_ref(), &epoch_bytes], &inc_id,
+            );
+            create_prog_acc_at(&mut e.svm, pool, &inc_id, 104);
+            let mut open = vec![1];
+            open.extend_from_slice(&epoch_bytes);
+            send_ok(&mut e.svm, Instruction::new_with_bytes(inc_id, &open, vec![
+                AccountMeta::new_readonly(cfg_key, false),
+                AccountMeta::new_readonly(targets[0], false), AccountMeta::new(pool, false),
+            ]), &e.payer, &[&e.payer]);
+            assert_eq!(read_u64(&e.svm, &pool, 48), u64::from(epoch == 3));
+            let submit = Instruction::new_with_bytes(inc_id, &[2, 0], vec![
+                AccountMeta::new_readonly(cfg_key, false),
+                AccountMeta::new_readonly(targets[0], false), AccountMeta::new(pool, false),
+                AccountMeta::new(checkpoints[0], false), AccountMeta::new_readonly(receipts[0], false),
+            ]);
+            if epoch == 2 {
+                let before = e.svm.get_account(&checkpoints[0]).unwrap().data;
+                let before_pool = e.svm.get_account(&pool).unwrap().data;
+                send_err_custom(&mut e.svm, submit, &e.payer, &[&e.payer], 800, "zero-cap submission");
+                assert_eq!(e.svm.get_account(&checkpoints[0]).unwrap().data, before);
+                assert_eq!(e.svm.get_account(&pool).unwrap().data, before_pool);
+            } else {
+                set_slot(&mut e.svm, genesis + epoch * 1_000 + 1_000);
+                send_ok(&mut e.svm, submit, &e.payer, &[&e.payer]);
+                assert_eq!(read_u64(&e.svm, &checkpoints[0], 136), epoch);
+                set_slot(&mut e.svm, genesis + epoch * 1_000 + 1_500);
+                send_ok(&mut e.svm, Instruction::new_with_bytes(inc_id, &[3], vec![
+                    AccountMeta::new_readonly(cfg_key, false), AccountMeta::new(pool, false),
+                    AccountMeta::new(checkpoints[0], false),
+                    AccountMeta::new_readonly(alice.pubkey(), true), AccountMeta::new(mint, false),
+                    AccountMeta::new(destinations[0], false), AccountMeta::new_readonly(auth, false),
+                    AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                ]), &e.payer, &[&e.payer, &alice]);
+                assert_eq!(token_amount(&e.svm, &destinations[0]), 1);
+            }
+        }
+
+    }
+    println!("[t83] Alice={alice_payout}, total minted={total}, Mallory shares={inflated}: PASS");
+}
+
 // ---------------------------------------------------------------------------
 // Test 79: Instant 50%+1 + epsilon governance veto for pending activations
 // ---------------------------------------------------------------------------
@@ -15631,9 +15912,9 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     const GOV_PROP_SIZE: usize = 144;
     const VOTE_ESCROW_SIZE: usize = 88;
     const VOTE_RECORD_SIZE: usize = 80;
-    const INC_CFG_SIZE: usize = 200;
+    const INC_CFG_SIZE: usize = 208;
     const INC_TARGET_SIZE: usize = 144;
-    const INC_POOL_SIZE: usize = 72;
+    const INC_POOL_SIZE: usize = 104;
     const INC_APPLIED_SIZE: usize = 80;
 
     const TAG_GOVV: [u8; 4] = 0x76766F67u32.to_le_bytes();
@@ -16063,7 +16344,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     set_slot(&mut svm, slot);
     let epoch2: u64 = 2;
     let (pool2, _) = Address::find_program_address(
-        &[&TAG_INCP, cfg_key.as_ref(), &epoch2.to_le_bytes()],
+        &[&TAG_INCP, gen_tgt_pda.as_ref(), &epoch2.to_le_bytes()],
         &inc_id,
     );
     create_prog_acc_at(&mut svm, pool2, &inc_id, INC_POOL_SIZE);
@@ -16077,6 +16358,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
             &init_pool_data,
             vec![
                 AccountMeta::new_readonly(cfg_key, false),
+                AccountMeta::new_readonly(gen_tgt_pda, false),
                 AccountMeta::new(pool2, false),
             ],
         ),
@@ -16085,8 +16367,8 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     );
     assert_eq!(
         read_u64(&svm, &pool2, 48),
-        init_mint,
-        "epoch 2 pool cap stays at full 10_000 bps (vetoed rates never activated)"
+        init_mint / 2,
+        "epoch 2 target cap retains its 5000 weight slice (vetoed rates never activated)"
     );
     println!("  [t79] Case 2 (55 -> 56 -> 53 lifecycle + epoch 2 cap check) OK");
 
@@ -16102,16 +16384,29 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     create_prog_acc_at(&mut svm, app_w, &inc_id, INC_APPLIED_SIZE);
     send_ok(&mut svm, apply_ix(&pw, &app_w, &gen_tgt_pda), &payer, &[&payer]);
     assert_eq!(read_u64(&svm, &gen_tgt_pda, 112), 9000, "pendingWeight = 9000");
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 9000, "pending increase reserves its maximum");
     assert_eq!(read_u64(&svm, &gen_tgt_pda, 120), 4, "pendingActivateEpoch = 4");
 
     let vw = create_prop(&mut svm, 3, 0, 0, &pw);
     cast_votes(&mut svm, &vw, &[0, 1, 2]); // 56
     send_ok(&mut svm, veto_ix(&vw, &pw), &payer, &[&payer]);
+    // A malformed reserve must reject atomically instead of replacing it with activeWeight.
+    let valid_cfg = svm.get_account(&cfg_key).unwrap();
+    let mut malformed_cfg = valid_cfg.clone();
+    malformed_cfg.data[200..208].copy_from_slice(&8_999u64.to_le_bytes());
+    svm.set_account(cfg_key, malformed_cfg.clone()).unwrap();
+    let pending_target = svm.get_account(&gen_tgt_pda).unwrap().data;
+    send_err_custom(&mut svm, veto_pending_ix(&pw, &gen_tgt_pda), &payer, &[&payer],
+        800, "veto reservation subtraction underflow");
+    assert_eq!(svm.get_account(&cfg_key).unwrap().data, malformed_cfg.data);
+    assert_eq!(svm.get_account(&gen_tgt_pda).unwrap().data, pending_target);
+    svm.set_account(cfg_key, valid_cfg).unwrap();
     send_ok(&mut svm, veto_pending_ix(&pw, &gen_tgt_pda), &payer, &[&payer]);
     assert_eq!(read_u64(&svm, &gen_tgt_pda, 104), 5000, "activeWeight preserved");
     assert_eq!(read_u64(&svm, &gen_tgt_pda, 112), 0, "pendingWeight cleared");
     assert_eq!(read_u64(&svm, &gen_tgt_pda, 120), 0, "pendingActivateEpoch cleared");
     assert_eq!(read_u64(&svm, &gen_tgt_pda, 136), 0, "pendingPropId cleared");
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 5000, "weight veto releases only the pending increase");
 
     // 3b: AddTarget allocated via AllocRecord(kind=3, 144B), applied, vetoed, re-added
     let new_vault = Keypair::new().pubkey();
@@ -16150,6 +16445,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     send_ok(&mut svm, apply_ix(&pa1, &app_a1, &new_tgt_pda), &payer, &[&payer]);
     assert_eq!(read_u32(&svm, &new_tgt_pda, 0), INC_TARGET_MAGIC);
     assert_eq!(read_u64(&svm, &cfg_key, 184), 2, "targetCount incremented to 2");
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 7500, "new target reserves its pending weight");
 
     let va1 = create_prop(&mut svm, 3, 0, 0, &pa1);
     cast_votes(&mut svm, &va1, &[0, 1, 2]);
@@ -16157,6 +16453,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     send_ok(&mut svm, veto_pending_ix(&pa1, &new_tgt_pda), &payer, &[&payer]);
     assert_eq!(read_u32(&svm, &new_tgt_pda, 0), 0, "target magic reset to 0");
     assert_eq!(read_u64(&svm, &cfg_key, 184), 1, "targetCount decremented back to 1");
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 5000, "add veto returns the full reservation");
 
     // Re-add same targetKey cleanly with AddTarget
     let pa2 = create_prop(&mut svm, 0, 0, 2000, &new_vault);
@@ -16168,7 +16465,40 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     send_ok(&mut svm, apply_ix(&pa2, &app_a2, &new_tgt_pda), &payer, &[&payer]);
     assert_eq!(read_u32(&svm, &new_tgt_pda, 0), INC_TARGET_MAGIC);
     assert_eq!(read_u64(&svm, &cfg_key, 184), 2, "targetCount = 2 after clean re-add");
-    println!("  [t79] Case 3 (SetTargetWeight + AddTarget veto & re-add) OK");
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 7000, "re-add accounts for the new reservation");
+    // Another individually valid weight must still fit the combined active/pending reservation.
+    let overweight = create_prop(&mut svm, 1, 0, 9000, &gen_tgt_pda);
+    cast_votes(&mut svm, &overweight, &[0]);
+    finalize_prop(&mut svm, &overweight);
+    let (over_app, _) = Address::find_program_address(
+        &[&TAG_INCA, cfg_key.as_ref(), overweight.as_ref()], &inc_id,
+    );
+    create_prog_acc_at(&mut svm, over_app, &inc_id, INC_APPLIED_SIZE);
+    send_err_custom(
+        &mut svm, apply_ix(&overweight, &over_app, &gen_tgt_pda), &payer, &[&payer],
+        800, "combined target reservations exceed 10000",
+    );
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 7000, "failed reweight preserves reservation");
+    assert_eq!(read_u8(&svm, &over_app, 4), 0, "failed reweight rolls back the replay marker");
+    let extra_key = Keypair::new().pubkey();
+    let (extra_target, _) = Address::find_program_address(
+        &[&TAG_INCT, cfg_key.as_ref(), extra_key.as_ref()], &inc_id,
+    );
+    create_prog_acc_at(&mut svm, extra_target, &inc_id, INC_TARGET_SIZE);
+    let over_add = create_prop(&mut svm, 0, 0, 3001, &extra_key);
+    cast_votes(&mut svm, &over_add, &[0]);
+    finalize_prop(&mut svm, &over_add);
+    let (over_add_app, _) = Address::find_program_address(
+        &[&TAG_INCA, cfg_key.as_ref(), over_add.as_ref()], &inc_id,
+    );
+    create_prog_acc_at(&mut svm, over_add_app, &inc_id, INC_APPLIED_SIZE);
+    send_err_custom(
+        &mut svm, apply_ix(&over_add, &over_add_app, &extra_target), &payer, &[&payer],
+        800, "combined AddTarget reservations exceed 10000",
+    );
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 7000);
+    assert_eq!(read_u32(&svm, &extra_target, 0), 0);
+    println!("  [t79] Case 3 (SetTargetWeight + AddTarget veto & re-add + global reserve bounds) OK");
 
     // -----------------------------------------------------------------------
     // Case 4: Unanimous 100% proposal vetoed by unanimous 100% veto + post-activation rejection
@@ -16597,6 +16927,22 @@ mod tests {
         let gov_elf = load_elf("governance_module.so");
         let inc_elf = load_elf("incentives_module.so");
         test_78_genesis_deadlock_fix(&gov_elf, &inc_elf);
+    }
+
+    #[test]
+    fn boring_83_incentives_cross_pool_isolation() {
+        test_83_incentives_cross_pool_isolation(
+            &load_elf("percolator.so"), &load_elf("insurance_module.so"),
+            &load_elf("incentives_module.so"), false, &[],
+        );
+    }
+
+    #[test]
+    fn boring_84_incentives_zero_cap_and_rounding() {
+        test_83_incentives_cross_pool_isolation(
+            &load_elf("percolator.so"), &load_elf("insurance_module.so"),
+            &load_elf("incentives_module.so"), true, &load_elf("governance_module.so"),
+        );
     }
 
     #[test]

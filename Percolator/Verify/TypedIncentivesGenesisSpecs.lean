@@ -122,7 +122,8 @@ abbrev GenesisLiveness
   0 < initEpochMint.toNat ∧
   initEpochMint.toNat <= terminalEpochMint.toNat ∧
   0 < genesisWeight.toNat ∧
-  genesisWeight.toNat <= 10_000
+  genesisWeight.toNat <= 10_000 ∧
+  0 < targetEpochCapNat initEpochMint.toNat genesisWeight.toNat
 
 theorem incentives_genesis_bootstrap_epoch0_cap
     (init ramp terminal : UInt64)
@@ -154,22 +155,20 @@ theorem incentives_genesis_liveness_chain
       terminalEpochMint genesisWeight) :
     let base := baseEpochMintNat initEpochMint.toNat
       rampStep.toNat terminalEpochMint.toNat 0
-    let bpsVal := BPS_DEN.toNat
-    let cap := base * bpsVal / 10_000
-    0 < cap ∧ cap = initEpochMint.toNat ∧
+    let cap := targetEpochCapNat base genesisWeight.toNat
+    0 < cap ∧ cap = targetEpochCapNat initEpochMint.toNat genesisWeight.toNat ∧
+    (∀ shares : Nat, 0 < shares → shares * cap / shares = cap ∧ 0 < shares * cap / shares) ∧
     (forall e : UInt64,
-      effValue genesisWeight 0 0 e =
-        genesisWeight) := by
-  obtain ⟨hInit, hLe, _, _⟩ := live
-  have hBps : BPS_DEN.toNat = 10_000 := by decide
+      effValue genesisWeight 0 0 e = genesisWeight) := by
+  obtain ⟨_, hLe, _, _, hSlice⟩ := live
   have baseEq : baseEpochMintNat initEpochMint.toNat
-      rampStep.toNat terminalEpochMint.toNat 0 =
-      initEpochMint.toNat := by
+      rampStep.toNat terminalEpochMint.toNat 0 = initEpochMint.toNat := by
     unfold baseEpochMintNat
     omega
-  simp only [baseEq, hBps]
-  exact ⟨by omega, by omega,
-    fun e => effValue_zero_activate _ e⟩
+  simp only [baseEq]
+  refine ⟨hSlice, True.intro, fun shares positive => ?_, fun e => effValue_zero_activate _ e⟩
+  rw [Nat.mul_div_cancel_left _ positive]
+  exact ⟨rfl, hSlice⟩
 
 theorem incentives_initGenesis_target_immediately_active
     (cfg target : AccountView) (progId ixEntry : Ptr)
@@ -235,6 +234,45 @@ theorem incentives_initGenesis_weight_bounded
     UInt64.lt_iff_toNat_lt.mp hreq_8.1,
     UInt64.le_iff_toNat_le.mp hreq_8.2⟩
 
+/-- The compiled genesis guard establishes the positive epoch-zero slice used by liveness. -/
+theorem incentives_initGenesis_positive_slice
+    (cfg target : AccountView) (progId ixEntry : Ptr)
+    (idx maxTargets weightSum : UInt64) (s s' : SvmState) (newSum : UInt64)
+    (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : initGenesisTarget cfg target progId ixEntry idx maxTargets weightSum s = .ok newSum s') :
+    0 < targetEpochCapNat (IncentiveConfig.read s (dataPtr cfg)).initEpochMint.toNat
+      (s.readU64 (ixEntry + 65)).toNat := by
+  unfold initGenesisTarget checkSized checkPdaKey at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  have positive := UInt64.lt_iff_toNat_lt.mp hreq_9
+  rw [hmulDiv_2] at positive
+  exact positive
+
+/-- Each successful genesis-loop iteration adds exactly its target weight to the reservation accumulator. -/
+theorem incentives_initGenesis_reserve_added
+    (cfg target : AccountView) (progId ixEntry : Ptr)
+    (idx maxTargets weightSum : UInt64) (s s' : SvmState) (newSum : UInt64)
+    (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : initGenesisTarget cfg target progId ixEntry idx maxTargets weightSum s = .ok newSum s') :
+    newSum.toNat = weightSum.toNat + (s.readU64 (ixEntry + 65)).toNat ∧ newSum.toNat ≤ BPS_DEN.toNat := by
+  unfold initGenesisTarget checkSized checkPdaKey at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  constructor
+  · rw [hret, MathAuto.toNat_add_eq hadd]
+  · exact hret ▸ UInt64.le_iff_toNat_le.mp hreq_6
+
+/-- The loop's terminal writes publish exactly its accumulated reservation in the config. -/
+theorem incentives_initGenesisLoop_publishes_reserve
+    (cfg cur : AccountView) (progId ixBase : Ptr) (idx maxTargets weightSum : UInt64)
+    (s s' : SvmState) (valid : SpanValid (dataPtr cfg) IncentiveConfig.size)
+    (h : initGenesisLoop cfg progId ixBase cur idx maxTargets weightSum 0 s = .ok () s') :
+    (IncentiveConfig.read s' (dataPtr cfg)).weightReserve = weightSum := by
+  unfold initGenesisLoop at h
+  svm_symexec h
+  svm_struct_update
+
 private theorem initGenesisTarget_step_bound
     (cfg target : AccountView) (progId ixEntry : Ptr)
     (idx maxTargets weightSum newSum : UInt64)
@@ -243,14 +281,14 @@ private theorem initGenesisTarget_step_bound
       idx maxTargets weightSum s = .ok newSum s') :
     newSum.toNat ≤ 10_000 := by
   unfold initGenesisTarget at h
-  iterate 7 (obtain ⟨_, _, _, h⟩ :=
+  iterate 8 (obtain ⟨_, _, _, h⟩ :=
     (bind_ok_iff ..).mp h)
   obtain ⟨sum, _, _, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨_, _, hreq, h⟩ := (bind_ok_iff ..).mp h
   have hle : sum ≤ BPS_DEN :=
     of_decide_eq_true
       ((require_ok_iff ..).mp hreq |>.1)
-  iterate 12 (obtain ⟨_, _, _, h⟩ :=
+  iterate 14 (obtain ⟨_, _, _, h⟩ :=
     (bind_ok_iff ..).mp h)
   rw [(pure_ok_iff ..).mp h |>.1]
   exact hle
@@ -294,37 +332,19 @@ theorem handleInitWithGenesisTargets_init_first
     (bind_ok_iff ..).mp h
   exact ⟨s₀, hInit⟩
 
-theorem incentives_weighted_score_positive
-    (shareSlots weight : Nat)
-    (hW : 0 < weight) (_hW' : weight ≤ 10_000)
-    (hS : 10_000 ≤ shareSlots) :
-    0 < shareSlots * weight / 10_000 := by
-  have h1 : 10_000 ≤ shareSlots * weight := by
-    calc 10_000
-    _ ≤ shareSlots := hS
-    _ = shareSlots * 1 := (Nat.mul_one _).symm
-    _ ≤ shareSlots * weight :=
-        Nat.mul_le_mul_left shareSlots hW
-  omega
-
+/-- A positive raw share-time score receives the positive target slice when it is the sole score. -/
 theorem incentives_genesis_to_governance_supply
     (initMint _ramp terminal weight : UInt64)
     (live : GenesisLiveness initMint terminal weight)
-    (shareSlots : Nat)
-    (hStake : BPS_DEN.toNat ≤ shareSlots)
+    (shares : Nat) (hStake : 0 < shares)
     (payout mintSupply : UInt64)
-    (hPayout : payout.toNat = initMint.toNat)
+    (hPayout : payout.toNat = shares * targetEpochCapNat initMint.toNat weight.toNat / shares)
     (hMint : payout.toNat ≤ mintSupply.toNat) :
-    let score := shareSlots * weight.toNat /
-      BPS_DEN.toNat
-    0 < score ∧
-    0 < payout.toNat ∧
-    0 < mintSupply.toNat := by
-  obtain ⟨hInit, _, hWgt, hWle⟩ := live
-  constructor
-  · exact incentives_weighted_score_positive
-      shareSlots weight.toNat hWgt hWle hStake
-  exact ⟨by omega, by omega⟩
+    0 < shares ∧ 0 < targetEpochCapNat initMint.toNat weight.toNat ∧
+    0 < payout.toNat ∧ 0 < mintSupply.toNat := by
+  have positive := live.2.2.2.2
+  rw [Nat.mul_div_cancel_left _ hStake] at hPayout
+  exact ⟨hStake, positive, by omega, by omega⟩
 
 story_theorem story_incentives_genesis_bootstrap :=
   incentives_initWithGenesis_cpi_free ∧
@@ -333,9 +353,27 @@ story_theorem story_incentives_genesis_bootstrap :=
   incentives_genesis_bootstrap_epoch0_cap ∧
   incentives_genesis_sole_submitter_payout ∧
   incentives_initGenesis_weight_bounded ∧
+  incentives_initGenesis_positive_slice ∧
+  incentives_initGenesis_reserve_added ∧
+  incentives_initGenesisLoop_publishes_reserve ∧
+  incentives_genesis_registry ∧
+  incentives_registry_trace_global_cap ∧
   initGenesisLoop_bounded_decomposition ∧
   handleInitWithGenesisTargets_init_first ∧
-  incentives_weighted_score_positive ∧
   incentives_genesis_to_governance_supply
+
+/-- Genesis weights allocate a separate slice. Rounding can leave dust but cannot exceed the budget. -/
+theorem incentives_genesis_target_slice (budget weight : Nat) (bounded : weight ≤ 10_000) :
+    targetEpochCapNat budget weight ≤ budget ∧
+    (0 < targetEpochCapNat budget weight ↔ 10_000 ≤ budget * weight) := by
+  constructor
+  · exact Nat.div_le_of_le_mul (Nat.mul_comm 10_000 _ ▸ Nat.mul_le_mul_left budget bounded)
+  · unfold targetEpochCapNat
+    omega
+
+/-- A sole genesis depositor receives its target's slice using the unweighted share-time denominator. -/
+theorem incentives_genesis_isolated_sole_payout (shares budget weight : Nat) (positive : 0 < shares) :
+    shares * targetEpochCapNat budget weight / shares = targetEpochCapNat budget weight :=
+  Nat.mul_div_cancel_left _ positive
 
 end Percolator.Verify.TypedIncentivesGenesisSpecs

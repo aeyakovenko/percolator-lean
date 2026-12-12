@@ -204,7 +204,7 @@ abbrev Claimed (s mid : SvmState) (cfg pool chk owner : AccountView) (payout : U
   let k := ReceiptCheckpoint.read s (dataPtr chk)
   s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧ k.owner = readPubkey s (keyPtr owner) ∧
   k.cfg = readPubkey s (keyPtr cfg) ∧ p.cfg = readPubkey s (keyPtr cfg) ∧ k.lastEpoch = p.epoch ∧
-  k.hasClaimed = 0 ∧
+  p.target = k.target ∧ k.hasClaimed = 0 ∧
   claimOpenSlotNat c.genesisSlot.toNat c.epochLenSlots.toNat p.epoch.toNat ≤ s.slot.toNat ∧
   payout.toNat = k.epochScore.toNat * p.epochMintCap.toNat / p.totalScore.toNat ∧
   p.totalMinted.toNat + payout.toNat ≤ p.epochMintCap.toNat ∧ payout.toNat ≤ p.epochMintCap.toNat ∧
@@ -230,7 +230,7 @@ theorem incentives_claimEpoch_strictly_bounded (input : Ptr) (s s' : SvmState) (
   rw [MathAuto.toNat_add_eq hadd_2, MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_add_eq hadd,
     MathAuto.toNat_mul_eq hmul, submitGraceSlots_toNat] at ended
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, owner, _, mid, hparse, hcursor, hcursor_1, hcursor_2, run,
-    hreq_10, hkey_2, hkey_1, hkey, hreq_14.1, hreq_14.2, ended, hmulDiv_2, guard,
+    hreq_10, hkey_3, hkey_2, hkey, hreq_14.1, hkey_1, hreq_14.2, ended, hmulDiv_2, guard,
     Nat.le_trans (Nat.le_add_left ..) guard, UInt64.le_iff_toNat_le.mp hreq_16, fun _ _ _ => ?_⟩
   have claimed : (ReceiptCheckpoint.read mid (dataPtr chk)).hasClaimed = 1 := by svm_struct_update
   have total : (EpochPool.read mid (dataPtr pool)).totalMinted =
@@ -299,10 +299,18 @@ abbrev Frozen (c c' : IncentiveConfig) : Prop :=
   c'.genesisSlot = c.genesisSlot ∧ c'.activationDelayEpochs = c.activationDelayEpochs ∧
   c'.maxTargets = c.maxTargets
 /-- Config-level effect of an applied proposal: exactly one of the three governance actions. -/
-abbrev GovStep (c c' : IncentiveConfig) (p : GovProposal) (cur : UInt64) : Prop :=
-  (p.actionKind = 1 ∧ c' = c) ∨
+abbrev GovStep (c c' : IncentiveConfig) (t : IncentiveTarget) (p : GovProposal) (cur : UInt64) : Prop :=
+  (p.actionKind = 1 ∧ c' = { c with weightReserve := c'.weightReserve } ∧
+    c'.weightReserve.toNat ≤ BPS_DEN.toNat ∧
+    ∃ oldB newB : Nat,
+      oldB = (targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch).toNat ∧
+      newB = (if p.newValue > effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch cur
+        then p.newValue else effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch cur).toNat ∧
+      oldB ≤ c.weightReserve.toNat ∧ c'.weightReserve.toNat = c.weightReserve.toNat - oldB + newB) ∨
   (p.actionKind = 0 ∧ c.targetCount.toNat < c.maxTargets.toNat ∧ c.maxTargets.toNat ≤ 1024 ∧
-    c' = { c with targetCount := c.targetCount + 1 }) ∨
+    c' = { c with
+      targetCount := c.targetCount + 1
+      weightReserve := c.weightReserve + p.newValue }) ∨
   (p.actionKind = 2 ∧ c' = { c with
     activeMintBps := effValue c.activeMintBps c.pendingMintBps c.pendingMintActivateEpoch cur
     pendingMintBps := p.newValue
@@ -320,11 +328,14 @@ abbrev GovSafe (c c' : IncentiveConfig) (cur : UInt64) : Prop :=
     c'.pendingMintActivateEpoch.toNat = cur.toNat + c.activationDelayEpochs.toNat) ∧
   effValue c'.activeMintBps c'.pendingMintBps c'.pendingMintActivateEpoch cur =
     effValue c.activeMintBps c.pendingMintBps c.pendingMintActivateEpoch cur
-theorem govStep_safe {c c' : IncentiveConfig} {p : GovProposal} {cur : UInt64} (step : GovStep c c' p cur)
+theorem govStep_safe {c c' : IncentiveConfig} {t : IncentiveTarget} {p : GovProposal} {cur : UInt64}
+    (step : GovStep c c' t p cur)
     (one : 1 ≤ c.activationDelayEpochs.toNat) (fits : cur.toNat + c.activationDelayEpochs.toNat < 2 ^ 64)
     (rate : p.newValue.toNat ≤ 10_000) : GovSafe c c' cur := by
-  rcases step with ⟨-, rfl⟩ | ⟨-, room, top, rfl⟩ | ⟨-, rfl⟩
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, id, fun ne => (ne rfl).elim, id, .inl rfl, rfl⟩
+  rcases step with ⟨-, same, -⟩ | ⟨-, room, top, rfl⟩ | ⟨-, rfl⟩
+  · rw [same]
+    exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, id,
+      fun ne => (ne rfl).elim, id, .inl rfl, rfl⟩
   · refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ => ?_, fun _ => top, id, .inl rfl, rfl⟩
     have next : (c.targetCount + 1).toNat = c.targetCount.toNat + 1 :=
       MathAuto.toNat_add_eq (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt room) c.maxTargets.toNat_lt)
@@ -336,8 +347,9 @@ theorem govStep_safe {c c' : IncentiveConfig} {p : GovProposal} {cur : UInt64} (
     epoch overflow, and a new value of at most `10_000`. -/
 inductive GovTrace (lo hi : Nat) : IncentiveConfig → IncentiveConfig → Prop
   | start (c : IncentiveConfig) : GovTrace lo hi c c
-  | step {c c' c'' : IncentiveConfig} (p : GovProposal) (cur : UInt64) : GovTrace lo hi c c' →
-      GovStep c' c'' p cur → lo ≤ cur.toNat → cur.toNat < hi → 1 ≤ c'.activationDelayEpochs.toNat →
+  | step {c c' c'' : IncentiveConfig} (t : IncentiveTarget) (p : GovProposal) (cur : UInt64) :
+      GovTrace lo hi c c' → GovStep c' c'' t p cur → lo ≤ cur.toNat → cur.toNat < hi →
+      1 ≤ c'.activationDelayEpochs.toNat →
       cur.toNat + c'.activationDelayEpochs.toNat < 2 ^ 64 → p.newValue.toNat ≤ 10_000 → GovTrace lo hi c c''
 /-- Over any sequence of applied proposals the birth-frozen fields never change, the target count stays within
     `maxTargets`, and the mint rate evolves only by timelocked writes of at most `10_000`. -/
@@ -346,13 +358,14 @@ theorem govTrace_safe {lo hi : Nat} {c c' : IncentiveConfig} (trace : GovTrace l
     SchedTrace c.activationDelayEpochs lo hi (rateOf c) (rateOf c') := by
   induction trace with
   | start => exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, id, .start _⟩
-  | step p cur _ move low high one fits rate ih =>
+  | step t p cur _ move low high one fits rate ih =>
     obtain ⟨⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩, count, sched⟩ := ih
     obtain ⟨⟨g1, g2, g3, g4, g5, g6, g7, g8, g9, g10, g11⟩, room, -, -, -, -⟩ := govStep_safe move one fits rate
     refine ⟨⟨g1.trans f1, g2.trans f2, g3.trans f3, g4.trans f4, g5.trans f5, g6.trans f6, g7.trans f7,
       g8.trans f8, g9.trans f9, g10.trans f10, g11.trans f11⟩, fun le => room (count le), ?_⟩
-    rcases move with ⟨-, rfl⟩ | ⟨-, -, -, rfl⟩ | ⟨-, rfl⟩
-    · exact sched
+    rcases move with ⟨-, same, -⟩ | ⟨-, -, -, rfl⟩ | ⟨-, rfl⟩
+    · rw [same]
+      exact sched
     · exact sched
     · exact f10 ▸ sched.apply cur p.newValue low high (f10 ▸ fits) rate
 /-- The three records written by `ApplyGovProposal` are valid, pairwise disjoint account data spans. -/
@@ -450,15 +463,17 @@ private theorem apply_frame : WritesOnly s s' [(dataPtr cfg, IncentiveConfig.siz
   all_goals
     intro x high outside
     refine hframe.mem x fun bad => ?_
-  · rcases bad with low | (((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w)
+  · rcases bad with low | ((((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w)
+      | w) | w) | w) | w)
     · omega
     iterate 5 exact outside_field outside (.tail _ (.head _)) validApplied (by decide) w
     iterate 10 exact outside_field outside (.tail _ (.tail _ (.head _))) validTarget (by decide) w
-    exact outside_field outside (.head _) validCfg (by decide) w
-  · rcases bad with low | ((((((((w | w) | w) | w) | w) | w) | w) | w) | w)
+    iterate 2 exact outside_field outside (.head _) validCfg (by decide) w
+  · rcases bad with low | (((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w)
     · omega
     iterate 5 exact outside_field outside (.tail _ (.head _)) validApplied (by decide) w
     iterate 4 exact outside_field outside (.tail _ (.tail _ (.head _))) validTarget (by decide) w
+    exact outside_field outside (.head _) validCfg (by decide) w
   · rcases bad with low | ((((((((w | w) | w) | w) | w) | w) | w) | w) | w)
     · omega
     iterate 5 exact outside_field outside (.tail _ (.head _)) validApplied (by decide) w
@@ -488,13 +503,17 @@ private theorem apply_added_receiptProgram (kind : (GovProposal.read s (dataPtr 
       (validProp.field_noWrap (off := GovProposal.receiptProgramOff) (w := 32) (by decide)).2.1
     have dstFits : (dataPtr target + IncentiveTarget.receiptProgramOff).toNat + 32 ≤ 2 ^ 64 :=
       (validTarget.field_noWrap (off := IncentiveTarget.receiptProgramOff) (w := 32) (by decide)).2.1
-    have tailMem : ∀ y, ¬ (SymExec.WSpan (dataPtr cfg + IncentiveConfig.targetCountOff) 8 y ∨
+    have tailMem : ∀ y, ¬ (SymExec.WSpan (dataPtr cfg + IncentiveConfig.weightReserveOff) 8 y ∨
+        SymExec.WSpan (dataPtr cfg + IncentiveConfig.targetCountOff) 8 y ∨
         SymExec.WSpan (dataPtr target + IncentiveTarget.pendingPropIdOff) 8 y ∨
         SymExec.WSpan (dataPtr target + IncentiveTarget.targetIndexOff) 8 y ∨
         SymExec.WSpan (dataPtr target + IncentiveTarget.pendingActivateEpochOff) 8 y ∨
         SymExec.WSpan (dataPtr target + IncentiveTarget.pendingWeightOff) 8 y ∨
         SymExec.WSpan (dataPtr target + IncentiveTarget.activeWeightOff) 8 y) →
         s'.mem y = s₁₃.mem y := fun y out => by
+      rw [hs₂₀, mem_writeU64_outside_span _ _ y _ (field_fits validCfg (by decide)) fun w =>
+          out (.inl (wspan_of_inSpan w))]
+      have out := fun h => out (.inr h)
       rw [hs₁₉, mem_writeU64_outside_span _ _ y _ (field_fits validCfg (by decide)) fun w =>
           out (.inl (wspan_of_inSpan w)),
         hs₁₈, mem_writeU64_outside_span _ _ y _ (field_fits validTarget (by decide)) fun w =>
@@ -510,8 +529,9 @@ private theorem apply_added_receiptProgram (kind : (GovProposal.read s (dataPtr 
     have dstAfter : readPubkey s' (dataPtr target + IncentiveTarget.receiptProgramOff) =
         readPubkey s₁₃ (dataPtr target + IncentiveTarget.receiptProgramOff) := by
       refine readPubkey_eq_of_mem_eq_outside dstFits tailMem fun y inDst bad => ?_
-      rcases bad with w | w | w | w | w | w
-      · have h1 := inSpan_of_field validTarget (by decide) (wspan_of_inSpan inDst)
+      rcases bad with w | w | w | w | w | w | w
+      iterate 2
+        have h1 := inSpan_of_field validTarget (by decide) (wspan_of_inSpan inDst)
         have h2 := inSpan_of_field validCfg (by decide) w
         unfold spansDisjoint at djTC
         unfold inSpan at h1 h2
@@ -522,8 +542,9 @@ private theorem apply_added_receiptProgram (kind : (GovProposal.read s (dataPtr 
       refine readPubkey_eq_of_mem_eq_outside srcFits tailMem fun y inSrc bad => ?_
       have inProp : inSpan (dataPtr prop) GovProposal.size y :=
         inSpan_of_field validProp (by decide) (wspan_of_inSpan inSrc)
-      rcases bad with w | w | w | w | w | w
-      · have hw := inSpan_of_field validCfg (by decide) w
+      rcases bad with w | w | w | w | w | w | w
+      iterate 2
+        have hw := inSpan_of_field validCfg (by decide) w
         unfold spansDisjoint at djCfg
         unfold inSpan at inProp hw
         omega
@@ -546,7 +567,8 @@ private theorem apply_added_receiptProgram (kind : (GovProposal.read s (dataPtr 
       refine readPubkey_eq_of_mem_eq_outside srcFits hframe.mem fun y inSrc bad => ?_
       have inProp : inSpan (dataPtr prop) GovProposal.size y :=
         inSpan_of_field validProp (by decide) (wspan_of_inSpan inSrc)
-      rcases bad with low | (((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w)
+      rcases bad with low | ((((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w) | w)
+          | w) | w) | w) | w)
       · exact absurd (Nat.le_trans validProp.1 inProp.1) (by omega)
       iterate 5
         have hw := inSpan_of_field validApplied (by decide) w
@@ -558,10 +580,11 @@ private theorem apply_added_receiptProgram (kind : (GovProposal.read s (dataPtr 
         unfold spansDisjoint at djTarget
         unfold inSpan at inProp hw
         omega
-      have hw := inSpan_of_field validCfg (by decide) w
-      unfold spansDisjoint at djCfg
-      unfold inSpan at inProp hw
-      omega
+      all_goals
+        have hw := inSpan_of_field validCfg (by decide) w
+        unfold spansDisjoint at djCfg
+        unfold inSpan at inProp hw
+        omega
     have djFields : spansDisjoint (dataPtr target + IncentiveTarget.receiptProgramOff) 32
         (dataPtr prop + GovProposal.receiptProgramOff) 32 := by
       have hT := (validTarget.field_noWrap (off := IncentiveTarget.receiptProgramOff)
@@ -591,22 +614,31 @@ private theorem apply_kind :
   · exact .inr (.inr hc_2)
 private theorem apply_add (kind : (GovProposal.read s (dataPtr prop)).actionKind = 0) :
     IncentiveConfig.read s' (dataPtr cfg) = { IncentiveConfig.read s (dataPtr cfg) with
-      targetCount := (IncentiveConfig.read s (dataPtr cfg)).targetCount + 1 } := by
+      targetCount := (IncentiveConfig.read s (dataPtr cfg)).targetCount + 1
+      weightReserve := (IncentiveConfig.read s (dataPtr cfg)).weightReserve +
+        (GovProposal.read s (dataPtr prop)).newValue } := by
   apply_exec
-  · clear hreq_17 hreq_18 hreq_19 hreq_20 hreq_21 hreq_22 hreq_23
-    have kept : IncentiveConfig.read s₁₈ (dataPtr cfg) = IncentiveConfig.read s (dataPtr cfg) := by
+  · have kept : IncentiveConfig.read s₁₈ (dataPtr cfg) = IncentiveConfig.read s (dataPtr cfg) := by
       svm_struct_update
-    subst hs₁₉
-    refine (IncentiveConfig.read_after_set_targetCount _ _ s₁₈ _ validCfg rfl).1.trans ?_
-    rw [kept]
-    rfl
+    have keptReserve : IncentiveConfig.read s₈ (dataPtr cfg) = IncentiveConfig.read s (dataPtr cfg) := by
+      svm_struct_update
+    have reserve := congrArg IncentiveConfig.weightReserve keptReserve
+    subst hs₂₀ hs₁₉
+    rw [(IncentiveConfig.read_after_set_weightReserve _ _ _ _ validCfg rfl).1,
+      (IncentiveConfig.read_after_set_targetCount _ _ _ _ validCfg rfl).1, kept]
+    exact congrArg (fun r => { IncentiveConfig.read s (dataPtr cfg) with
+      targetCount := (IncentiveConfig.read s (dataPtr cfg)).targetCount + 1
+      weightReserve := r + (GovProposal.read s (dataPtr prop)).newValue }) reserve
   all_goals exact absurd kind hc
 private theorem apply_weight (kind : (GovProposal.read s (dataPtr prop)).actionKind = 1) :
-    IncentiveConfig.read s' (dataPtr cfg) = IncentiveConfig.read s (dataPtr cfg) := by
+    IncentiveConfig.read s' (dataPtr cfg) = { IncentiveConfig.read s (dataPtr cfg) with
+      weightReserve := (IncentiveConfig.read s' (dataPtr cfg)).weightReserve } := by
   apply_exec
   · exact absurd (hc.symm.trans kind) (by decide)
-  · clear hreq_17 hreq_18 hreq_19 hreq_20 hreq_21 hkey
-    svm_struct_update
+  · have kept : IncentiveConfig.read s₁₁ (dataPtr cfg) = IncentiveConfig.read s (dataPtr cfg) := by
+      svm_struct_update
+    subst hs₁₂
+    rw [(IncentiveConfig.read_after_set_weightReserve _ _ _ _ validCfg rfl).1, kept]
   · exact absurd kind hc_1
 private theorem apply_rate (kind : (GovProposal.read s (dataPtr prop)).actionKind = 2) :
     IncentiveConfig.read s' (dataPtr cfg) = { IncentiveConfig.read s (dataPtr cfg) with
@@ -628,11 +660,65 @@ private theorem apply_rate (kind : (GovProposal.read s (dataPtr prop)).actionKin
       (IncentiveConfig.read_after_set_pendingMintBps _ _ _ _ validCfg rfl).1,
       (IncentiveConfig.read_after_set_activeMintBps _ _ s₇ _ validCfg rfl).1, kept]
     rfl
+private theorem apply_weight_reservation (kind : (GovProposal.read s (dataPtr prop)).actionKind = 1) :
+    (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat ≤ BPS_DEN.toNat ∧
+    ∃ oldB newB : Nat,
+      oldB = (targetWeightBound (IncentiveTarget.read s (dataPtr target)).activeWeight
+        (IncentiveTarget.read s (dataPtr target)).pendingWeight
+        (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch).toNat ∧
+      newB = (if (GovProposal.read s (dataPtr prop)).newValue >
+          effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+            (IncentiveTarget.read s (dataPtr target)).pendingWeight
+            (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch (currentEpoch s cfg)
+        then (GovProposal.read s (dataPtr prop)).newValue
+        else effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch (currentEpoch s cfg)).toNat ∧
+      oldB ≤ (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat ∧
+      (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat =
+        (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat - oldB + newB := by
+  apply_exec
+  · exact absurd (hc.symm.trans kind) (by decide)
+  · have value : (IncentiveConfig.read s' (dataPtr cfg)).weightReserve =
+        s₇.readU64 (dataPtr cfg + IncentiveConfig.weightReserveOff) -
+          targetWeightBound (s₇.readU64 (dataPtr target + IncentiveTarget.activeWeightOff))
+            (s₇.readU64 (dataPtr target + IncentiveTarget.pendingWeightOff))
+            (s₇.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff)) +
+          (if (GovProposal.read s (dataPtr prop)).newValue >
+              effValue (s₇.readU64 (dataPtr target + IncentiveTarget.activeWeightOff))
+                (s₇.readU64 (dataPtr target + IncentiveTarget.pendingWeightOff))
+                (s₇.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff)) (currentEpoch s cfg)
+            then (GovProposal.read s (dataPtr prop)).newValue
+            else effValue (s₇.readU64 (dataPtr target + IncentiveTarget.activeWeightOff))
+              (s₇.readU64 (dataPtr target + IncentiveTarget.pendingWeightOff))
+              (s₇.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff)) (currentEpoch s cfg)) := by
+      svm_struct_update
+    have kept : (IncentiveConfig.read s₇ (dataPtr cfg)).weightReserve =
+        (IncentiveConfig.read s (dataPtr cfg)).weightReserve := by svm_struct_update
+    have keptT : IncentiveTarget.read s₇ (dataPtr target) = IncentiveTarget.read s (dataPtr target) := by
+      svm_struct_update
+    have sum := MathAuto.toNat_add_eq hadd_3
+    rw [MathAuto.toNat_sub_eq hsub] at sum
+    rw [show s₇.readU64 (dataPtr target + IncentiveTarget.activeWeightOff) = _ from
+        congrArg IncentiveTarget.activeWeight keptT,
+      show s₇.readU64 (dataPtr target + IncentiveTarget.pendingWeightOff) = _ from
+        congrArg IncentiveTarget.pendingWeight keptT,
+      show s₇.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff) = _ from
+        congrArg IncentiveTarget.pendingActivateEpoch keptT] at value hreq_24 sum hsub
+    dsimp only [GovProposal.read, currentEpoch, IncentiveConfig.read] at value kept ⊢
+    constructor
+    · rw [value]
+      exact UInt64.le_iff_toNat_le.mp hreq_24
+    · have equation := (congrArg UInt64.toNat value).trans sum
+      rw [kept] at equation
+      exact ⟨_, _, rfl, rfl, kept ▸ hsub, equation⟩
+  · exact absurd kind hc_1
 private theorem apply_cfg : GovStep (IncentiveConfig.read s (dataPtr cfg)) (IncentiveConfig.read s' (dataPtr cfg))
-    (GovProposal.read s (dataPtr prop)) (currentEpoch s cfg) := by
+    (IncentiveTarget.read s (dataPtr target)) (GovProposal.read s (dataPtr prop)) (currentEpoch s cfg) := by
   rcases apply_kind hLo hHi h hp h1 h2 h3 geo with ⟨kind, room, top⟩ | kind | kind
   · exact .inr (.inl ⟨kind, room, top, apply_add hLo hHi h hp h1 h2 h3 geo kind⟩)
-  · exact .inl ⟨kind, apply_weight hLo hHi h hp h1 h2 h3 geo kind⟩
+  · exact .inl ⟨kind, apply_weight hLo hHi h hp h1 h2 h3 geo kind,
+      apply_weight_reservation hLo hHi h hp h1 h2 h3 geo kind⟩
   · exact .inr (.inr ⟨kind, apply_rate hLo hHi h hp h1 h2 h3 geo kind⟩)
 private theorem apply_target (targeted : (GovProposal.read s (dataPtr prop)).actionKind ≠ 2) :
     (IncentiveTarget.read s' (dataPtr target)).pendingActivateEpoch =
@@ -660,6 +746,9 @@ private theorem apply_reweight (kind : (GovProposal.read s (dataPtr prop)).actio
         congrArg IncentiveTarget.pendingWeight kept,
       show s₇.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff) = _ from
         congrArg IncentiveTarget.pendingActivateEpoch kept] at hs₈
+    have final : IncentiveTarget.read s' (dataPtr target) = IncentiveTarget.read s₁₁ (dataPtr target) := by
+      svm_struct_update
+    rw [final]
     subst hs₁₁ hs₁₀ hs₉ hs₈
     rw [(IncentiveTarget.read_after_set_pendingPropId _ _ _ _ validTarget rfl).1,
       (IncentiveTarget.read_after_set_pendingActivateEpoch _ _ _ _ validTarget rfl).1,
@@ -726,7 +815,7 @@ abbrev Applied (s s' : SvmState) (cfg prop applied target : AccountView) (progId
     (dataPtr prop + GovProposal.targetKeyOff) 32) ∧
   (ApplyGeometry cfg applied target →
     (AppliedProposal.read s' (dataPtr applied)).applied = 1 ∧
-    GovStep c (IncentiveConfig.read s' (dataPtr cfg)) p cur ∧
+    GovStep c (IncentiveConfig.read s' (dataPtr cfg)) (IncentiveTarget.read s (dataPtr target)) p cur ∧
     GovSafe c (IncentiveConfig.read s' (dataPtr cfg)) cur ∧
     (p.actionKind = 0 → weightOf (IncentiveTarget.read s' (dataPtr target)) =
       ⟨0, p.newValue, cur + c.activationDelayEpochs⟩) ∧
@@ -833,7 +922,7 @@ theorem incentives_no_open_epoch_rewrite (input : Ptr) (s s' : SvmState) (hLo : 
   refine ⟨fresh, fun e past open_ => ⟨?_, ?_, fun targeted => ?_⟩⟩
   · rw [currentEpoch, UInt64.toNat_div, MathAuto.toNat_sub_eq started]
     exact (open_submission_epochs pos started open_).1
-  · rcases step with ⟨-, same⟩ | ⟨-, -, -, same⟩ | ⟨kind, same⟩
+  · rcases step with ⟨-, same, -⟩ | ⟨-, -, -, same⟩ | ⟨kind, same⟩
     · rw [same]
     · rw [same]
     · obtain ⟨current, rule⟩ :=
@@ -863,8 +952,8 @@ theorem step_checkForfeit {β : Type} {n : UInt64} {receipt : AccountView} {owne
   all_goals cases hpost
   · exact ⟨fun _ => ⟨owner, hcursor, hreq_1, hreq_2⟩, rest⟩
   · exact ⟨fun live => (hc live).elim, rest⟩
-/-- Score credited for `dt` uncounted slots: `floor(floor(shares * dt / epochLen) * weight / 10_000)`. -/
-def receiptScoreNat (shares dt epochLen weight : Nat) : Nat := shares * dt / epochLen * weight / 10_000
+/-- Score credited for `dt` uncounted slots: `floor(shares * dt / epochLen)`. -/
+def receiptScoreNat (shares dt epochLen : Nat) : Nat := shares * dt / epochLen
 /-- Once the watermark has advanced to `max(min(now, epochEnd), counted)`, a resubmission at the same slot
     finds zero uncounted slots, whatever the receipt start and epoch start. -/
 theorem uncountedSlots_resubmit (start epochStart counted now epochEnd req : UInt64) :
@@ -946,6 +1035,31 @@ abbrev CheckpointBound (s : SvmState) (cfg target pool chk receipt : AccountView
     k.receiptKey = readPubkey s (keyPtr receipt) ∧ k.target = readPubkey s (keyPtr target) ∧
     k.lastEpoch.toNat ≤ p.epoch.toNat ∧ (k.lastEpoch = p.epoch → k.hasClaimed = 0) ∧
     (k.lastEpoch ≠ p.epoch → k.hasClaimed = 1 ∨ k.epochScore = 0 ∨ forfeitPrev = 1)
+/-- Copy readback with an independently framed source key and a tail that misses both keys. -/
+private theorem copied_key_preserved_source {W : Ptr → Prop} {s t u s' : SvmState}
+    {base size off src : Ptr} (valid : SpanValid base size) (fit : off.toNat + 32 ≤ size.toNat)
+    (apart : spansDisjoint (base + off) 32 src 32) (srcFit : src.toNat + 32 ≤ 2 ^ 64)
+    (source : readPubkey s' src = readPubkey s src)
+    (copy : pubkeyCopy (base + off) src t = .ok () u)
+    (after : ∀ x, ¬ W x → s'.mem x = u.mem x)
+    (miss : ∀ x, W x → ¬ inSpan (base + off) 32 x ∧ ¬ inSpan src 32 x) :
+    readPubkey s' (base + off) = readPubkey s src := by
+  have addr := (valid.field_noWrap (off := off) (w := 32) fit).1
+  have dstFit : (base + off).toNat + 32 ≤ 2 ^ 64 := by
+    rw [addr]
+    have room := valid.2
+    omega
+  have dst := readPubkey_eq_of_mem_eq_outside dstFit after fun x hit w => (miss x w).1 hit
+  have srcAfter := readPubkey_eq_of_mem_eq_outside srcFit after fun x hit w => (miss x w).2 hit
+  have srcCopy : readPubkey u src = readPubkey t src :=
+    readPubkey_eq_of_mem_eq_outside srcFit (WritesWithin.pubkeyCopy _ _ dstFit t () u copy)
+      fun x inSrc inDst => by
+        unfold spansDisjoint at apart
+        unfold inSpan at inSrc inDst
+        omega
+  exact dst.trans ((copyPubkeyAt_spec valid fit apart srcFit copy).1.trans
+    (srcCopy.symm.trans (srcAfter.symm.trans source)))
+
 /-- What a successful `SubmitReceipt` read in `s` and wrote in `s'`. `counted` is the watermark in force (zero
     for a fresh checkpoint) and `epochEnd` the first slot after the pool's epoch. The checkpoint sits at the
     canonical address of `["incc", cfg.key, receipt.key]`, so a receipt has exactly one checkpoint per
@@ -963,8 +1077,8 @@ abbrev Submitted (s s' : SvmState) (cfg target pool chk receipt : AccountView) (
     (s.readU64 (dataPtr receipt + 88))
   let dt := uncountedSlots (s.readU64 (dataPtr receipt + 104)) epochStart counted s.slot
     (epochStart + c.epochLenSlots) (s.readU64 (dataPtr receipt + 112))
-  let weight := effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch p.epoch
   ReceiptGenuine s cfg target receipt progId ∧ p.cfg = readPubkey s (keyPtr cfg) ∧
+  p.target = readPubkey s (keyPtr target) ∧ p.epochMintCap.toNat > 0 ∧
   s.slot.toNat < claimOpenSlotNat c.genesisSlot.toNat c.epochLenSlots.toNat p.epoch.toNat ∧
   AtCanonicalPda s chk progId TAG_INC_CHK (keyPtr cfg) (keyPtr receipt) 32 ∧
   CheckpointBound s cfg target pool chk receipt forfeitPrev ∧
@@ -977,9 +1091,13 @@ abbrev Submitted (s s' : SvmState) (cfg target pool chk receipt : AccountView) (
       maxU64 (minU64 s.slot (epochStart + c.epochLenSlots)) counted ∧
     counted.toNat ≤ (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot.toNat ∧
     (EpochPool.read s' (dataPtr pool)).totalScore.toNat = p.totalScore.toNat +
-      receiptScoreNat shares.toNat dt.toNat c.epochLenSlots.toNat weight.toNat ∧
-    ∀ start later req : UInt64, uncountedSlots start later (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot
-      s.slot (epochStart + c.epochLenSlots) req = 0)
+      receiptScoreNat shares.toNat dt.toNat c.epochLenSlots.toNat ∧
+    (∀ start later req : UInt64, uncountedSlots start later (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot
+      s.slot (epochStart + c.epochLenSlots) req = 0) ∧
+    (AboveStack (keyPtr target) 32 →
+      spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (keyPtr target) 32 →
+      spansDisjoint (dataPtr pool) EpochPool.size (keyPtr target) 32 →
+      (ReceiptCheckpoint.read s' (dataPtr chk)).target = readPubkey s (keyPtr target)))
 theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s s' : SvmState)
     (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleSubmitReceipt input s = .ok () s') :
@@ -998,8 +1116,10 @@ theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s
   rw [MathAuto.toNat_add_eq hadd_2, MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_add_eq hadd,
     MathAuto.toNat_mul_eq hmul, submitGraceSlots_toNat] at early
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3,
-    ⟨hreq_4, hreq_6, hkey, placed, hreq_14, hreq_16, hreq_17, hreq_18⟩, hkey_1, early, canonical, fun live => ?_,
-    hcheckForfeit, fun validChk validPool _ => ?_⟩
+    ⟨hreq_4, hreq_6, hkey, placed, hreq_14, hreq_16, hreq_17, hreq_18⟩,
+    hkey_1, hkey_2, UInt64.lt_iff_toNat_lt.mp hreq_27,
+    early, canonical, fun live => ?_,
+    hcheckForfeit, fun validChk validPool disjoint => ?_⟩
   · obtain ⟨⟨sameCfg, sameReceipt⟩, sameTarget⟩ := hreq_19.resolve_left live
     obtain ⟨magic, order⟩ := hreq_24.resolve_left live
     refine ⟨magic, sameCfg, sameReceipt, sameTarget, UInt64.le_iff_toNat_le.mp order, fun same => ?_, fun moved => ?_⟩
@@ -1020,64 +1140,213 @@ theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s
     · omega
     iterate 9 exact outside_field outside (.head _) validChk (by decide) w
     exact outside_field outside (.tail _ (.head _)) validPool (by decide) w
-  rw [hmulDiv_2, show IncentivesModule.BPS_DEN.toNat = 10_000 from rfl] at hmulDiv_2_1
-  simp only [beq_iff_eq] at hs₁₃
-  generalize mark : maxU64 _ _ = watermark at hs₁₃
-  revert hmulDiv_2_1 hadd_4
+  have boundTarget : AboveStack (keyPtr target) 32 →
+      spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (keyPtr target) 32 →
+      spansDisjoint (dataPtr pool) EpochPool.size (keyPtr target) 32 →
+      (ReceiptCheckpoint.read s' (dataPtr chk)).target = readPubkey s (keyPtr target) := by
+    intro above fromChk fromPool
+    have srcFits : (keyPtr target).toNat + 32 ≤ 2 ^ 64 := Nat.le_of_lt above.2
+    have dstApart : spansDisjoint (dataPtr chk + ReceiptCheckpoint.targetOff) 32 (keyPtr target) 32 := by
+      have addr := (validChk.field_noWrap (off := ReceiptCheckpoint.targetOff) (w := 32) (by decide)).1
+      unfold spansDisjoint at fromChk ⊢
+      rw [addr]
+      change (dataPtr chk).toNat + 160 ≤ (keyPtr target).toNat ∨
+        (keyPtr target).toNat + 32 ≤ (dataPtr chk).toNat at fromChk
+      change (dataPtr chk).toNat + 40 + 32 ≤ (keyPtr target).toNat ∨
+        (keyPtr target).toNat + 32 ≤ (dataPtr chk).toNat + 40
+      omega
+    have source : readPubkey s' (keyPtr target) = readPubkey s (keyPtr target) := by
+      apply readPubkey_eq_of_memEqRange srcFits
+      intro x hit
+      apply frame.kept (show SpanValid (keyPtr target) 32 from above) _ x hit
+      intro w member
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl
+      · exact spansDisjoint_symm fromChk
+      · exact spansDisjoint_symm fromPool
+    let tailWrites := fun x => x.toNat < STACK_MEM_HI.toNat ∨
+      SymExec.WSpan (dataPtr chk + ReceiptCheckpoint.receiptKeyOff) 32 x ∨
+      SymExec.WSpan (dataPtr chk + ReceiptCheckpoint.ownerOff) 32 x ∨
+      SymExec.WSpan (dataPtr chk + ReceiptCheckpoint.lastEpochOff) 8 x ∨
+      SymExec.WSpan (dataPtr chk + ReceiptCheckpoint.lastCountedSlotOff) 8 x ∨
+      SymExec.WSpan (dataPtr chk + ReceiptCheckpoint.epochScoreOff) 8 x ∨
+      SymExec.WSpan (dataPtr pool + EpochPool.totalScoreOff) 8 x
+    have top₄ : s₄.stackSp.toNat ≤ STACK_MEM_HI.toNat :=
+      Nat.le_trans hF₄.spLe (Nat.le_trans hF₃.spLe (Nat.le_trans hF₂.spLe (Nat.le_trans hF₁.spLe hHi)))
+    have top₆ : s₆.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
+      rw [hs₆, hs₅]
+      exact top₄
+    have top₈ := Nat.le_trans hF₈.spLe (Nat.le_trans hF₇.spLe top₆)
+    have top₉ := Nat.le_trans hF₉.spLe top₈
+    have after : ∀ x, ¬ tailWrites x → s'.mem x = s₈.mem x := by
+      intro x outside
+      simp only [tailWrites, not_or] at outside
+      obtain ⟨low, receiptKey, owner, epoch, counted, score, total⟩ := outside
+      rw [hs₁₄, mem_writeU64_outside_span _ (dataPtr pool + EpochPool.totalScoreOff) x _
+          (field_fits validPool (by decide)) (fun w => total (wspan_of_inSpan w)),
+        hs₁₃, mem_writeU64_outside_span _ (dataPtr chk + ReceiptCheckpoint.epochScoreOff) x _
+          (field_fits validChk (by decide)) (fun w => score (wspan_of_inSpan w)),
+        hs₁₂, mem_writeU64_outside_span _ (dataPtr chk + ReceiptCheckpoint.lastCountedSlotOff) x _
+          (field_fits validChk (by decide)) (fun w => counted (wspan_of_inSpan w)),
+        hs₁₁, mem_writeU64_outside_span _ (dataPtr chk + ReceiptCheckpoint.lastEpochOff) x _
+          (field_fits validChk (by decide)) (fun w => epoch (wspan_of_inSpan w))]
+      exact (hF₁₀.mem x (by
+        intro bad
+        rcases bad with stack | write
+        · omega
+        · exact owner write)).trans (hF₉.mem x (by
+          intro bad
+          rcases bad with stack | write
+          · omega
+          · exact receiptKey write))
+    apply copied_key_preserved_source validChk (by decide) dstApart srcFits source hcopy_1 after
+    intro x write
+    rcases write with low | receiptKey | owner | epoch | counted | score | total
+    · have dst := (validChk.field_noWrap (off := ReceiptCheckpoint.targetOff) (w := 32) (by decide)).1
+      constructor
+      · intro hit
+        unfold inSpan at hit
+        rw [dst] at hit
+        have lower := validChk.1
+        omega
+      · intro hit
+        unfold inSpan at hit
+        have lower := above.1
+        omega
+    · have location := inSpan_of_field validChk (off := ReceiptCheckpoint.receiptKeyOff) (by decide) receiptKey
+      refine ⟨(field_misses_key validChk (off := ReceiptCheckpoint.targetOff)
+        (by decide) (by decide) (by decide) receiptKey).2, ?_⟩
+      intro hit
+      unfold spansDisjoint at fromChk
+      unfold inSpan at location hit
+      omega
+    · have location := inSpan_of_field validChk (off := ReceiptCheckpoint.ownerOff) (by decide) owner
+      refine ⟨(field_misses_key validChk (off := ReceiptCheckpoint.targetOff)
+        (by decide) (by decide) (by decide) owner).2, ?_⟩
+      intro hit
+      unfold spansDisjoint at fromChk
+      unfold inSpan at location hit
+      omega
+    · have location := inSpan_of_field validChk (off := ReceiptCheckpoint.lastEpochOff) (by decide) epoch
+      refine ⟨(field_misses_key validChk (off := ReceiptCheckpoint.targetOff)
+        (by decide) (by decide) (by decide) epoch).2, ?_⟩
+      intro hit
+      unfold spansDisjoint at fromChk
+      unfold inSpan at location hit
+      omega
+    · have location := inSpan_of_field validChk (off := ReceiptCheckpoint.lastCountedSlotOff) (by decide) counted
+      refine ⟨(field_misses_key validChk (off := ReceiptCheckpoint.targetOff)
+        (by decide) (by decide) (by decide) counted).2, ?_⟩
+      intro hit
+      unfold spansDisjoint at fromChk
+      unfold inSpan at location hit
+      omega
+    · have location := inSpan_of_field validChk (off := ReceiptCheckpoint.epochScoreOff) (by decide) score
+      refine ⟨(field_misses_key validChk (off := ReceiptCheckpoint.targetOff)
+        (by decide) (by decide) (by decide) score).2, ?_⟩
+      intro hit
+      unfold spansDisjoint at fromChk
+      unfold inSpan at location hit
+      omega
+    · have location := inSpan_of_field validPool (by decide) total
+      constructor
+      · intro hit
+        have inChk := inSpan_of_field validChk (by decide) (wspan_of_inSpan hit)
+        unfold spansDisjoint at disjoint
+        unfold inSpan at location inChk
+        omega
+      · intro hit
+        unfold spansDisjoint at fromPool
+        unfold inSpan at location hit
+        omega
+  simp only [beq_iff_eq] at hs₁₂
+  generalize mark : maxU64 _ _ = watermark at hs₁₂
+  revert hmulDiv_2 hadd_4
   clear hreq hreq_1 hreq_2 hreq_3 hreq_4 hreq_5 hreq_6 hreq_7 hreq_8 hreq_9 hreq_10 hreq_11 hreq_12 hreq_13 hreq_14
-    hreq_15 hreq_16 hreq_17 hreq_18 hreq_19 hreq_20 hreq_21 hreq_22 hreq_23 hreq_24 hreq_25 hreq_26 hkey hkey_1
+    hreq_15 hreq_16 hreq_17 hreq_18 hreq_19 hreq_20 hreq_21 hreq_22 hreq_23 hreq_24 hreq_25 hreq_26 hkey hkey_1 hkey_2
     hparse hcursor hcursor_1 hcursor_2 hcursor_3 hmul hadd hadd_1 hadd_2 hadd_3 early canonical placed hmulDiv
-    hmulDiv_1 hmulDiv_2 hmulDiv_3 hmulDiv_1_1 hcheckForfeit
+    hmulDiv_1 hcheckForfeit
   have epoch : (ReceiptCheckpoint.read s' (dataPtr chk)).lastEpoch =
       s.readU64 (dataPtr pool + EpochPool.epochOff) := by svm_struct_update
   have counted : (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot = watermark := by svm_struct_update
   have total : (EpochPool.read s' (dataPtr pool)).totalScore =
       (EpochPool.read s (dataPtr pool)).totalScore + delta := by svm_struct_update
-  intro score fits
+  intro fits score
   rw [counted, total, ← mark]
   dsimp only [IncentiveConfig.read, IncentiveTarget.read, EpochPool.read, ReceiptCheckpoint.read, receiptScoreNat]
   rw [MathAuto.toNat_add_eq fits, score, maxU64_toNat]
-  exact ⟨frame, epoch, rfl, Nat.le_max_right .., rfl, fun _ _ _ => uncountedSlots_resubmit ..⟩
-/-- What a successful `InitEpochPool` wrote: the cap is the effective emission of the pool's epoch, within the
-    birth-frozen schedule, and nothing is minted yet. The pool's epoch is the current epoch, so the cap uses the
-    rate in force while that epoch runs, which no governance write changes (`effValue_timelocked`), and a past
-    epoch can never be opened later at a different rate. The pool sits at the canonical address of
-    `["incp", cfg.key, epoch]`, so an epoch has exactly one pool per distributor. -/
-abbrev PoolOpened (s s' : SvmState) (cfg pool : AccountView) (ix progId : Ptr) : Prop :=
+  exact ⟨frame, epoch, rfl, Nat.le_max_right .., rfl,
+    (fun _ _ _ => uncountedSlots_resubmit ..), boundTarget⟩
+/-- What a successful `InitEpochPool` wrote: the pool cap is this target's share
+    `targetCap = floor(epochBudget * targetWeight / 10_000)` of the effective emission of the pool's epoch (not the
+    whole epoch budget), within the birth-frozen schedule, and nothing is minted yet. The pool's epoch is the
+    current epoch, so the cap uses the rate in force while that epoch runs, which no governance write changes
+    (`effValue_timelocked`), and a past epoch can never be opened later at a different rate. The pool sits at the
+    canonical address of
+    `["incp", target.key, epoch]`, so each target has exactly one pool per epoch. -/
+abbrev PoolOpened (s s' : SvmState) (cfg target pool : AccountView) (ix progId : Ptr) : Prop :=
   let epoch := s.readU64 (ix + 1)
   let c := IncentiveConfig.read s (dataPtr cfg)
   let bps := effValue c.activeMintBps c.pendingMintBps c.pendingMintActivateEpoch epoch
+  let t := IncentiveTarget.read s (dataPtr target)
+  let weight := effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch
   let base := baseEpochMintNat c.initEpochMint.toNat c.rampStep.toNat c.terminalEpochMint.toNat epoch.toNat
   bps.toNat ≤ 10_000 ∧ base ≤ c.terminalEpochMint.toNat ∧ epoch = currentEpoch s cfg ∧
-  AtCanonicalPda s pool progId TAG_INC_POOL (keyPtr cfg) (ix + 1) 8 ∧
+  AtCanonicalPda s pool progId TAG_INC_POOL (keyPtr target) (ix + 1) 8 ∧
   (SpanValid (dataPtr pool) EpochPool.size →
     (EpochPool.read s' (dataPtr pool)).totalMinted = 0 ∧
-    (EpochPool.read s' (dataPtr pool)).epochMintCap.toNat = base * bps.toNat / 10_000 ∧
-    (EpochPool.read s' (dataPtr pool)).epochMintCap.toNat ≤ base)
+    (EpochPool.read s' (dataPtr pool)).epochMintCap.toNat =
+      base * bps.toNat / 10_000 * weight.toNat / 10_000 ∧
+    (EpochPool.read s' (dataPtr pool)).epochMintCap.toNat ≤ base ∧
+    (AboveStack (keyPtr target) 32 →
+      spansDisjoint (dataPtr pool) EpochPool.size (keyPtr target) 32 →
+      (EpochPool.read s' (dataPtr pool)).target = readPubkey s (keyPtr target)))
 theorem incentives_initEpochPool_cap_within_schedule (input : Ptr) (s s' : SvmState)
-    (hLo : 153 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hLo : 161 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleInitEpochPool input s = .ok () s') :
-    ∃ n cfg ix progId pool, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok pool s ∧
-      PoolOpened s s' cfg pool ix.ptr progId := by
+    ∃ n cfg ix progId target pool, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      nextCursor cfg s = .ok target s ∧ nextCursor target s = .ok pool s ∧
+      PoolOpened s s' cfg target pool ix.ptr progId := by
   unfold handleInitEpochPool checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
-  have rate : _ ≤ 10_000 := UInt64.le_iff_toNat_le.mp hreq_11.2
-  rw [baseEpochMint_toNat _ _ _ _ (UInt64.le_iff_toNat_le.mp hreq_11.1),
+  have rate : _ ≤ 10_000 := UInt64.le_iff_toNat_le.mp hreq_14.2
+  have weight : _ ≤ 10_000 := UInt64.le_iff_toNat_le.mp hreq_15
+  rw [baseEpochMint_toNat _ _ _ _ (UInt64.le_iff_toNat_le.mp hreq_14.1),
     show IncentivesModule.BPS_DEN.toNat = 10_000 from rfl] at hmulDiv_2
-  have canonical := atCanonicalPda (len := 8) hF₁ hHi hderivePda hreq_7
+  have canonical := atCanonicalPda (len := 8) hF₁ hHi hderivePda hreq_10
   clear hderivePda
-  rw [hF₁.slotEq] at hreq_10
-  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, hparse, hcursor, rate, Nat.min_le_left .., hreq_10, canonical,
-    fun _ => ?_⟩
+  rw [hF₁.slotEq] at hreq_13
+  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
+    rate, Nat.min_le_left .., hreq_13, canonical, fun validPool => ?_⟩
   clear canonical
   have minted : (EpochPool.read s' (dataPtr pool)).totalMinted = 0 := by svm_struct_update
-  have capEq : (EpochPool.read s' (dataPtr pool)).epochMintCap = cap := by svm_struct_update
-  rw [capEq, hmulDiv_2]
-  exact ⟨minted, rfl, Nat.div_le_of_le_mul (Nat.mul_comm 10_000 _ ▸ Nat.mul_le_mul_left _ rate)⟩
+  have capEq : (EpochPool.read s' (dataPtr pool)).epochMintCap = targetCap := by svm_struct_update
+  have budgetBound : epochBudget.toNat ≤
+      baseEpochMintNat (IncentiveConfig.read s (dataPtr v.2.1)).initEpochMint.toNat
+        (IncentiveConfig.read s (dataPtr v.2.1)).rampStep.toNat
+        (IncentiveConfig.read s (dataPtr v.2.1)).terminalEpochMint.toNat
+        (s.readU64 (v.2.2.1.ptr + 1)).toNat := by
+    rw [hmulDiv_2]
+    exact Nat.div_le_of_le_mul (Nat.mul_comm 10_000 _ ▸ Nat.mul_le_mul_left _ rate)
+  have targetBound : targetCap.toNat ≤ epochBudget.toNat := by
+    rw [hmulDiv_2_1]
+    exact Nat.div_le_of_le_mul (Nat.mul_comm 10_000 _ ▸ Nat.mul_le_mul_left _ weight)
+  refine ⟨minted, ?_, ?_, ?_⟩
+  · rw [capEq, hmulDiv_2_1, hmulDiv_2]
+    rfl
+  · rw [capEq]
+    exact Nat.le_trans targetBound budgetBound
+  · intro above apart
+    apply copied_key_at_entry validPool (by decide) apart above hHi hframe
+    · intro x w
+      rcases w with ((((((w | w) | w) | w) | w) | w) | w)
+      all_goals exact inSpan_of_field validPool (by decide) w
+    · exact hcopy_1
 /-- Freeze before claim. A successful `SubmitReceipt` ran strictly before `claimOpenSlot` of its pool's epoch and
     a successful `ClaimEpoch` ran at or after it. For one schedule and epoch every accepted submission therefore
-    precedes every claim: `totalScore` cannot grow once claims are open, so all claimants share one denominator.
+    precedes every claim: the target's `totalScore` cannot grow once claims are open, so all claimants of that
+    target's pool share one per-target score denominator (other targets' pools have their own).
     The grace window `epochLen / 2` is at least one slot and shorter than an epoch once `epochLen ≥ 2`. -/
 theorem incentives_submit_claim_disjoint_windows (input input' : Ptr) (s s' t t' : SvmState)
     (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hLo' : 49 ≤ t.stackSp.toNat)
@@ -1095,9 +1364,9 @@ theorem incentives_submit_claim_disjoint_windows (input input' : Ptr) (s s' t t'
       (c'.genesisSlot = c.genesisSlot → c'.epochLenSlots = c.epochLenSlots → e' = e → s.slot.toNat < t.slot.toNat) ∧
       (2 ≤ c.epochLenSlots.toNat → 1 ≤ c.epochLenSlots.toNat / 2 ∧ c.epochLenSlots.toNat / 2 < c.epochLenSlots.toNat ∧
         (submitGraceSlots c.epochLenSlots).toNat = c.epochLenSlots.toNat / 2) := by
-  obtain ⟨n, cfg, ix, progId, target, pool, _, _, hp, h1, h2, _, _, _, _, early, _⟩ :=
+  obtain ⟨n, cfg, ix, progId, target, pool, _, _, hp, h1, h2, _, _, _, _, _, _, early, _⟩ :=
     incentives_submitReceipt_readonly_and_anti_double_count input s s' hLo hHi submit
-  obtain ⟨n', cfg', ix', progId', pool', _, _, _, _, hp', h1', _, _, _, _, _, _, _, _, _, late, _⟩ :=
+  obtain ⟨n', cfg', ix', progId', pool', _, _, _, _, hp', h1', _, _, _, _, _, _, _, _, _, _, late, _⟩ :=
     incentives_claimEpoch_strictly_bounded input' t t' hLo' hHi' claim
   refine ⟨n, cfg, ix, progId, target, pool, n', cfg', ix', progId', pool', hp, h1, h2, hp', h1', early, late,
     fun genesis len epoch => ?_, fun two => ⟨by omega, by omega, submitGraceSlots_toNat _⟩⟩
@@ -1108,7 +1377,8 @@ theorem incentives_submit_claim_disjoint_windows (input input' : Ptr) (s s' t t'
 abbrev Born (s' : SvmState) (cfg : AccountView) : Prop :=
   let c := IncentiveConfig.read s' (dataPtr cfg)
   c.targetCount = 0 ∧ 1 ≤ c.maxTargets.toNat ∧ c.maxTargets.toNat ≤ 1024 ∧ 1 ≤ c.activationDelayEpochs.toNat ∧
-  c.activeMintBps = 10_000 ∧ 2 ≤ c.epochLenSlots.toNat ∧ c.pendingMintActivateEpoch = 0 ∧ c.pendingMintBps = 0
+  c.activeMintBps = 10_000 ∧ 2 ≤ c.epochLenSlots.toNat ∧ c.pendingMintActivateEpoch = 0 ∧
+  c.pendingMintBps = 0 ∧ c.weightReserve = 0
 theorem incentives_init_birth_bounds (input : Ptr) (s s' : SvmState) (hLo : 145 ≤ s.stackSp.toNat)
     (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : handleInitIncentives input s = .ok () s') :
     ∃ n cfg ix progId, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
@@ -1134,9 +1404,10 @@ theorem incentives_init_birth_bounds (input : Ptr) (s s' : SvmState) (hLo : 145 
     svm_struct_update
   have idle : (IncentiveConfig.read s' (dataPtr v.2.1)).pendingMintActivateEpoch = 0 := by svm_struct_update
   have none : (IncentiveConfig.read s' (dataPtr v.2.1)).pendingMintBps = 0 := by svm_struct_update
+  have reserve : (IncentiveConfig.read s' (dataPtr v.2.1)).weightReserve = 0 := by svm_struct_update
   intro len delay low top
   rw [Born, most, wait, span]
-  exact ⟨count, low, top, delay, rate, len, idle, none⟩
+  exact ⟨count, low, top, delay, rate, len, idle, none, reserve⟩
 /-- The receipt offsets read by `SubmitReceipt` are the live `PvReceipt` and `InsReceipt` layouts, including the
     queued-withdrawal fields at `88` and `112`, and neither live magic is zero or the closed-receipt tombstone. -/
 theorem incentives_receipt_layout_parity :
@@ -1215,7 +1486,7 @@ theorem gov_at_best_future_tail_emissions_only :
     (`152` or `136`) and live magic of its layout, and names `target.targetKey`. By
     `incentives_receipt_layout_parity` a live magic is neither zero nor the closed-receipt tombstone.
     No double spend: the checkpoint sits at the canonical address of `["incc", cfg, receipt]`, the pool at that of
-    `["incp", cfg, epoch]` (`PoolOpened`), and one key tuple has one canonical address. An existing checkpoint is
+    `["incp", target.key, epoch]` (`PoolOpened`), and one key tuple has one canonical address. An existing checkpoint is
     bound to its config, receipt and target, `lastEpoch` never decreases, the counted-slot watermark only grows
     and a resubmission at the same or an earlier slot scores zero, only shares not queued for withdrawal score
     and only up to the request slot, `forfeitPrev ≠ 0` needs the receipt owner's signature (`ForfeitSigned`),
@@ -1231,10 +1502,10 @@ theorem incentives_receipt_no_fake_and_no_double_spend :
         parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok pool s ∧
         nextCursor pool s = .ok chk s ∧ nextCursor chk s = .ok owner s ∧ claimPrefix input s = .ok args mid ∧
         Claimed s mid cfg pool chk owner args.2.2.2.2.1) ∧
-    (∀ input s s', 153 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
-      handleInitEpochPool input s = .ok () s' → ∃ n cfg ix progId pool,
-        parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok pool s ∧
-        PoolOpened s s' cfg pool ix.ptr progId) ∧
+    (∀ input s s', 161 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
+      handleInitEpochPool input s = .ok () s' → ∃ n cfg ix progId target pool,
+        parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ nextCursor cfg s = .ok target s ∧
+        nextCursor target s = .ok pool s ∧ PoolOpened s s' cfg target pool ix.ptr progId) ∧
     (∀ (s : SvmState) (tag : UInt32) (k1 k2 len pid : UInt64) (a b : Pubkey),
       CanonicalPda s tag k1 k2 len pid a → CanonicalPda s tag k1 k2 len pid b → a = b) ∧
     (∀ shares pending : UInt64, (activeShares shares pending).toNat = shares.toNat - pending.toNat) ∧
@@ -1275,11 +1546,11 @@ theorem incentives_init_checks_mint_and_freeze_auth (input : Ptr) (s s' : SvmSta
     rw [← hreq_14, input_pubkey_kept hF₁ hHi aboveAuth] at found
     exact found
   · refine copied_key_at_entry valid (by decide) apart aboveKey hHi hframe (fun x w => ?_) hcopy_2
-    rcases w with (((((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) |
-      w) | w) | w) | w) | w) | w) | w) | w)
+    rcases w with ((((((((((((((((((w | w) | w) | w) | w) | w) | w) | w) | w) | w) |
+      w) | w) | w) | w) | w) | w) | w) | w) | w)
     all_goals exact inSpan_of_field valid (by decide) w
 /-- `AllocRecord` (op 5) checks the canonical record address and invokes only the System program, for each of
-    the four record kinds: `0` epoch pool `["incp", cfg, epoch]` (8-byte second seed), `1` checkpoint
+    the four record kinds: `0` epoch pool `["incp", target, epoch]` (8-byte second seed), `1` checkpoint
     `["incc", cfg, receipt]`, `2` applied marker `["inca", cfg, proposal]` and `3` target `["inct", cfg, targetKey]`.
     The prefix is CPI-free, pins `sysProg` to the all-zero System program key, requires `record` at that canonical
     address and writes no account data (`Allocated`). The rest of the instruction is `allocTail`: SDK `Transfer`,
@@ -1556,7 +1827,7 @@ theorem incentives_closeReceiptCheckpoint_later_slots_cannot_resubmit_last_epoch
   obtain ⟨nSub, cfgSub, ixSub, progIdSub, targetSub, poolSub, chkSub, receiptSub, hpSub,
     hs1, hs2, hs3, hs4, hSubInfo⟩ :=
     incentives_submitReceipt_readonly_and_anti_double_count inputSub sSub sSub' hLoSub hHiSub sub
-  rcases hSubInfo with ⟨_, _, hSubEarly, _, _, _, _⟩
+  rcases hSubInfo with ⟨_, _, _, _, hSubEarly, _, _, _, _⟩
   refine ⟨nClose, cfgClose, ixClose, progIdClose, chkClose, ownerClose, destClose,
     nSub, cfgSub, ixSub, progIdSub, targetSub, poolSub, chkSub, receiptSub,
     hpClose, hc1, hc2, hc3, hpSub, hs1, hs2, hs3, hs4, ?_⟩
@@ -1704,8 +1975,9 @@ story_theorem story_incentives_issuance_strictly_capped := incentives_initEpochP
   incentives_allocRecord_system_only_and_canonical_pda
 /-- User story: earning needs no close or move of a position, and the split is fair. `SubmitReceipt` reads the
     live receipt and writes only the checkpoint and the pool, every submission of an epoch precedes every claim of
-    it so all claimants share one denominator, and governance cannot change the weight or rate of an epoch that
-    still accepts receipts. -/
+    it so all claimants of a target's pool share that target's score denominator (the pool pays at most
+    `targetCap = floor(epochBudget * targetWeight / 10_000)`), and governance cannot change the weight or rate of
+    an epoch that still accepts receipts. -/
 story_theorem story_incentives_no_close_and_fair_split := incentives_submitReceipt_readonly_and_anti_double_count ∧
   incentives_submit_claim_disjoint_windows ∧ incentives_no_open_epoch_rewrite
 /-- User story: no fake receipt and no receipt spent twice, over the compiled handlers and the live receipt
@@ -1753,6 +2025,11 @@ theorem incentives_applyGov_rejects_vetoed {input : Ptr} {s s' : SvmState}
   rw [hveto] at h1
   cases h1
 
+/-- Releasing a target's pending reservation restores its active bound. -/
+abbrev vetoWeightReserve (c : IncentiveConfig) (t : IncentiveTarget) : UInt64 :=
+  let oldBound := targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch
+  c.weightReserve - oldBound + t.activeWeight
+
 /-- What a successful `VetoPendingActivation` checked in `s` and wrote in `s'`. -/
 abbrev VetoPending (s s' : SvmState) (cfg origProp target : AccountView) (progId : Ptr) : Prop :=
   let c := IncentiveConfig.read s (dataPtr cfg)
@@ -1793,7 +2070,9 @@ abbrev VetoPending (s s' : SvmState) (cfg origProp target : AccountView) (progId
       cur.toNat < t.pendingActivateEpoch.toNat ∧
       t.pendingPropId = p.proposalId ∧
       t.activeWeight = 0 ∧ 0 < c.targetCount.toNat ∧
-      c' = { c with targetCount := c.targetCount - 1 } ∧
+      c' = { c with
+        targetCount := c.targetCount - 1
+        weightReserve := vetoWeightReserve c t } ∧
       t' = { t with
         magic := 0, pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 } ∧
       ∀ e : UInt64, effValue t'.activeWeight t'.pendingWeight
@@ -1801,7 +2080,7 @@ abbrev VetoPending (s s' : SvmState) (cfg origProp target : AccountView) (progId
     (p.actionKind = 1 →
       cur.toNat < t.pendingActivateEpoch.toNat ∧
       t.pendingPropId = p.proposalId ∧
-      c' = c ∧
+      c' = { c with weightReserve := vetoWeightReserve c t } ∧
       t' = { t with pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 } ∧
       ∀ e : UInt64, effValue t'.activeWeight t'.pendingWeight
         t'.pendingActivateEpoch e = t.activeWeight))
@@ -1917,8 +2196,23 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
       MathAuto.toNat_sub_eq hsub
     have hc' : IncentiveConfig.read s' (dataPtr v.2.1) =
         { IncentiveConfig.read s (dataPtr v.2.1) with
-          targetCount := (IncentiveConfig.read s (dataPtr v.2.1)).targetCount - 1 } := by
-      svm_struct_update
+          targetCount := (IncentiveConfig.read s (dataPtr v.2.1)).targetCount - 1
+          weightReserve := vetoWeightReserve (IncentiveConfig.read s (dataPtr v.2.1))
+            (IncentiveTarget.read s (dataPtr target)) } := by
+      have kept : IncentiveConfig.read s₇ (dataPtr v.2.1) =
+          { IncentiveConfig.read s (dataPtr v.2.1) with
+            targetCount := (IncentiveConfig.read s (dataPtr v.2.1)).targetCount - 1 } := by
+        svm_struct_update
+      rw [show s₂.readU64 (dataPtr v.2.1 + IncentiveConfig.weightReserveOff) = _ from
+          congrArg IncentiveConfig.weightReserve hc₂,
+        show s₂.readU64 (dataPtr target + IncentiveTarget.activeWeightOff) = _ from
+          congrArg IncentiveTarget.activeWeight ht₂,
+        show s₂.readU64 (dataPtr target + IncentiveTarget.pendingWeightOff) = _ from
+          congrArg IncentiveTarget.pendingWeight ht₂,
+        show s₂.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff) = _ from
+          congrArg IncentiveTarget.pendingActivateEpoch ht₂] at hs₈
+      subst hs₈
+      rw [(IncentiveConfig.read_after_set_weightReserve _ _ _ _ validCfg rfl).1, kept]
     have ht' : IncentiveTarget.read s' (dataPtr target) =
         { IncentiveTarget.read s (dataPtr target) with
           magic := 0, pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 } := by
@@ -1943,10 +2237,10 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
       exact hfld.symm.trans hreq_18
     have hframe' : WritesOnly s s' [(dataPtr v.2.1, IncentiveConfig.size),
         (dataPtr target, IncentiveTarget.size)] := fun x high outside => hframe.mem x fun bad => by
-      rcases bad with low | ((((w | w) | w) | w) | w)
+      rcases bad with low | (((((w | w) | w) | w) | w) | w)
       · omega
       iterate 4 exact outside_field outside (.tail _ (.head _)) validTarget (by decide) w
-      exact outside_field outside (.head _) validCfg (by decide) w
+      all_goals exact outside_field outside (.head _) validCfg (by decide) w
     have hcnt : (IncentiveConfig.read s (dataPtr v.2.1)).targetCount.toNat ≤
         (IncentiveConfig.read s (dataPtr v.2.1)).maxTargets.toNat →
         (IncentiveConfig.read s' (dataPtr v.2.1)).targetCount.toNat ≤
@@ -1990,7 +2284,25 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
           (hreq_15.trans (input_pubkey_kept hF₁ hHi aboveProp)),
       fun validCfg validTarget apart => ?_⟩
     have hc' : IncentiveConfig.read s' (dataPtr v.2.1) =
-        IncentiveConfig.read s (dataPtr v.2.1) := by svm_struct_update
+        { IncentiveConfig.read s (dataPtr v.2.1) with
+          weightReserve := vetoWeightReserve (IncentiveConfig.read s (dataPtr v.2.1))
+            (IncentiveTarget.read s (dataPtr target)) } := by
+      have entryCfg : IncentiveConfig.read s₁ (dataPtr v.2.1) =
+          IncentiveConfig.read s (dataPtr v.2.1) := by svm_struct_update
+      have entryTarget : IncentiveTarget.read s₁ (dataPtr target) =
+          IncentiveTarget.read s (dataPtr target) := by svm_struct_update
+      have kept : IncentiveConfig.read s₄ (dataPtr v.2.1) =
+          IncentiveConfig.read s (dataPtr v.2.1) := by svm_struct_update
+      rw [show s₁.readU64 (dataPtr v.2.1 + IncentiveConfig.weightReserveOff) = _ from
+          congrArg IncentiveConfig.weightReserve entryCfg,
+        show s₁.readU64 (dataPtr target + IncentiveTarget.activeWeightOff) = _ from
+          congrArg IncentiveTarget.activeWeight entryTarget,
+        show s₁.readU64 (dataPtr target + IncentiveTarget.pendingWeightOff) = _ from
+          congrArg IncentiveTarget.pendingWeight entryTarget,
+        show s₁.readU64 (dataPtr target + IncentiveTarget.pendingActivateEpochOff) = _ from
+          congrArg IncentiveTarget.pendingActivateEpoch entryTarget] at hs₅
+      subst hs₅
+      rw [(IncentiveConfig.read_after_set_weightReserve _ _ _ _ validCfg rfl).1, kept]
     have ht' : IncentiveTarget.read s' (dataPtr target) =
         { IncentiveTarget.read s (dataPtr target) with
           pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 } := by
@@ -2014,9 +2326,10 @@ theorem incentives_vetoPendingActivation_spec (input : Ptr) (s s' : SvmState)
       simpa [GovProposal.read, hfld] using hreq_17
     have hframe' : WritesOnly s s' [(dataPtr v.2.1, IncentiveConfig.size),
         (dataPtr target, IncentiveTarget.size)] := fun x high outside => hframe.mem x fun bad => by
-      rcases bad with low | ((w | w) | w)
+      rcases bad with low | (((w | w) | w) | w)
       · omega
-      all_goals exact outside_field outside (.tail _ (.head _)) validTarget (by decide) w
+      iterate 3 exact outside_field outside (.tail _ (.head _)) validTarget (by decide) w
+      exact outside_field outside (.head _) validCfg (by decide) w
     refine ⟨hframe', ?_,
       fun hle => by
         rw [hc']
@@ -2126,5 +2439,595 @@ story_theorem gov_51pct_bounded_to_future_emissions_and_locked_stake :=
   incentives_only_cpi_is_capped_mint ∧ gov_participation_risk_free ∧ gov_escrow_solvency_trace ∧
   gov_veto_requires_strict_veto_majority_and_window ∧ incentives_vetoPendingActivation_spec ∧
   effValue_veto_pending
+
+/-- A target owns its cap and its receipt denominator. Other targets' receipts are excluded. -/
+def isolatedTargetScore (target : Nat) (receipts : List (Nat × Nat)) : Nat :=
+  ((receipts.filter (fun r => r.1 == target)).map Prod.snd).sum
+
+def targetEpochCapNat (budget weight : Nat) : Nat := budget * weight / 10_000
+
+/-- Appending arbitrarily inflated shares of another target changes neither this target's denominator
+    nor its cap nor any payout. This quantifies over the other target's complete receipt history. -/
+theorem incentives_cross_target_cap_isolated (a b budget weight score : Nat)
+    (receipts inflated : List (Nat × Nat)) (different : b ≠ a)
+    (foreign : ∀ r ∈ inflated, r.1 = b) :
+    let cap := targetEpochCapNat budget weight
+    isolatedTargetScore a (receipts ++ inflated) = isolatedTargetScore a receipts ∧
+    (cap, score * cap / isolatedTargetScore a (receipts ++ inflated)) =
+      (cap, score * cap / isolatedTargetScore a receipts) := by
+  have empty : inflated.filter (fun r => r.1 == a) = [] := by
+    apply List.filter_eq_nil_iff.mpr
+    intro r member
+    simp only [foreign r member, beq_iff_eq, different, not_false_eq_true]
+  have same : isolatedTargetScore a (receipts ++ inflated) = isolatedTargetScore a receipts := by
+    simp only [isolatedTargetScore, List.filter_append, empty, List.append_nil]
+  exact ⟨same, by rw [same]⟩
+
+private theorem targetCaps_mul_le (budget : Nat) (weights : List Nat) :
+    (weights.map (targetEpochCapNat budget)).sum * 10_000 ≤ budget * weights.sum := by
+  induction weights with
+  | nil => simp
+  | cons w ws ih =>
+    simp only [List.map_cons, List.sum_cons, Nat.add_mul, Nat.mul_add]
+    exact Nat.add_le_add (Nat.div_mul_le_self (budget * w) 10_000) ih
+
+/-- Flooring each target's slice conserves the global budget, which itself stays below the base curve. -/
+theorem incentives_global_epoch_cap_conserved (init ramp terminal bps epoch : Nat) (weights : List Nat)
+    (weightBound : weights.sum ≤ 10_000) (rateBound : bps ≤ 10_000) :
+    let base := baseEpochMintNat init ramp terminal epoch
+    let budget := effectiveEpochMintNat init ramp terminal bps epoch
+    (weights.map (targetEpochCapNat budget)).sum ≤ budget ∧ budget ≤ base := by
+  dsimp only
+  have total := targetCaps_mul_le (effectiveEpochMintNat init ramp terminal bps epoch) weights
+  have bound := Nat.mul_le_mul_left (effectiveEpochMintNat init ramp terminal bps epoch) weightBound
+  have capped : (weights.map
+      (targetEpochCapNat (effectiveEpochMintNat init ramp terminal bps epoch))).sum ≤
+      effectiveEpochMintNat init ramp terminal bps epoch := by omega
+  exact ⟨capped, Nat.div_le_of_le_mul
+    (Nat.mul_comm 10_000 _ ▸ Nat.mul_le_mul_left _ rateBound)⟩
+
+/-- Every epoch's selectable weight fits its stored reservation, including epochs before activation. -/
+theorem incentives_effective_weight_le_reservation (active pending activate epoch : UInt64) :
+    (effValue active pending activate epoch).toNat ≤ (targetWeightBound active pending activate).toNat := by
+  unfold effValue targetWeightBound
+  split
+  · rename_i selected
+    split
+    · exact Nat.le_refl _
+    · rename_i bounded
+      simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at selected bounded
+      have no : ¬ active.toNat < pending.toNat := fun lt =>
+        bounded ⟨selected.1, UInt64.lt_iff_toNat_lt.mpr lt⟩
+      omega
+  · split
+    · rename_i reserved
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at reserved
+      have lt : active < pending := reserved.2
+      exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp lt)
+    · exact Nat.le_refl _
+
+/-- Summing effective weights cannot exceed the sum of reservations. -/
+theorem incentives_effective_weights_le_reserve (targets : List IncentiveTarget) (epoch : UInt64) :
+    (targets.map (fun t => (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat)).sum ≤
+      (targets.map (fun t => (targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch).toNat)).sum := by
+  induction targets with
+  | nil => exact Nat.le_refl _
+  | cons t ts ih =>
+    simp only [List.map_cons, List.sum_cons]
+    exact Nat.add_le_add (incentives_effective_weight_le_reservation ..) ih
+
+/-- Replacing one reservation preserves exact accounting and the checked global bound. -/
+theorem incentives_weight_reserve_replaced (rest : List Nat) (reserve oldBound newBound : Nat)
+    (accounted : reserve = oldBound + rest.sum) (checked : reserve - oldBound + newBound ≤ 10_000) :
+    newBound + rest.sum = reserve - oldBound + newBound ∧ newBound + rest.sum ≤ 10_000 := by
+  omega
+
+/-- The reservation invariant implies the global cap for the actual target schedules at every epoch. -/
+theorem incentives_reserved_global_epoch_cap (targets : List IncentiveTarget) (epoch : UInt64)
+    (init ramp terminal bps : Nat) (reserve : Nat)
+    (accounted : (targets.map
+      (fun t => (targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch).toNat)).sum = reserve)
+    (reserved : reserve ≤ 10_000) (rate : bps ≤ 10_000) :
+    let budget := effectiveEpochMintNat init ramp terminal bps epoch.toNat
+    ((targets.map (fun t => (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat)).map
+      (targetEpochCapNat budget)).sum ≤ budget ∧ budget ≤ baseEpochMintNat init ramp terminal epoch.toNat := by
+  apply incentives_global_epoch_cap_conserved
+  · have bound := incentives_effective_weights_le_reserve targets epoch
+    omega
+  · exact rate
+
+/-- Registry schedules are the target records whose reservation fields the handlers update. -/
+abbrev TargetSchedule := IncentiveTarget
+
+def scheduleBound (t : TargetSchedule) : Nat :=
+  (targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch).toNat
+
+def sumBounds (targets : List TargetSchedule) : Nat := (targets.map scheduleBound).sum
+
+/-- Exact reservation accounting, together with the checked global basis-point bound. -/
+def TargetRegistryInv (cfgReserve : Nat) (targets : List TargetSchedule) : Prop :=
+  cfgReserve = sumBounds targets ∧ cfgReserve ≤ BPS_DEN.toNat
+
+private theorem active_le_scheduleBound (t : TargetSchedule) : t.activeWeight.toNat ≤ scheduleBound t := by
+  unfold scheduleBound targetWeightBound
+  split
+  · rename_i chosen
+    have bigger := (Bool.and_eq_true_iff.mp chosen).2
+    exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true bigger))
+  · exact Nat.le_refl _
+
+/-- Checked transitions mirror genesis insertion, AddTarget, SetWeight, and both target veto actions.
+    Permutation lets any registered target be selected without assuming a particular registry order. -/
+inductive RegistryStep : Nat → List TargetSchedule → Nat → List TargetSchedule → Prop
+  | genesis (r : Nat) (ts : List TargetSchedule) (t : TargetSchedule) :
+      t.pendingWeight = 0 → t.pendingActivateEpoch = 0 →
+      r + t.activeWeight.toNat ≤ BPS_DEN.toNat →
+      RegistryStep r ts (r + t.activeWeight.toNat) (t :: ts)
+  | addTarget (r : Nat) (ts : List TargetSchedule) (t : TargetSchedule) :
+      t.activeWeight = 0 → t.pendingActivateEpoch ≠ 0 →
+      r + scheduleBound t ≤ BPS_DEN.toNat → RegistryStep r ts (r + scheduleBound t) (t :: ts)
+  | setWeight (r : Nat) (ts : List TargetSchedule) (old next : TargetSchedule) :
+      scheduleBound old ≤ r → r - scheduleBound old + scheduleBound next ≤ BPS_DEN.toNat →
+      RegistryStep r (old :: ts) (r - scheduleBound old + scheduleBound next) (next :: ts)
+  | vetoAdd (r : Nat) (ts : List TargetSchedule) (old : TargetSchedule) :
+      old.activeWeight = 0 → scheduleBound old ≤ r →
+      RegistryStep r (old :: ts) (r - scheduleBound old) ts
+  | vetoWeight (r : Nat) (ts : List TargetSchedule) (old : TargetSchedule) :
+      scheduleBound old ≤ r →
+      RegistryStep r (old :: ts) (r - scheduleBound old + old.activeWeight.toNat)
+        ({ old with pendingWeight := 0, pendingActivateEpoch := 0 } :: ts)
+  | reorder (r : Nat) (ts us : List TargetSchedule) : ts.Perm us → RegistryStep r ts r us
+
+theorem incentives_registry_empty : TargetRegistryInv 0 [] := by
+  exact ⟨rfl, by decide⟩
+
+/-- Every checked registry operation preserves exact accounting and the global bound. -/
+theorem incentives_registry_step_preserved {r r' : Nat} {ts us : List TargetSchedule}
+    (inv : TargetRegistryInv r ts) (step : RegistryStep r ts r' us) : TargetRegistryInv r' us := by
+  obtain ⟨accounted, bounded⟩ := inv
+  unfold TargetRegistryInv
+  cases step with
+  | genesis ts t _ idle checked =>
+    have bound : scheduleBound t = t.activeWeight.toNat := by
+      simp [scheduleBound, targetWeightBound, idle]
+    simp only [sumBounds, List.map_cons, List.sum_cons] at accounted ⊢
+    exact ⟨by omega, checked⟩
+  | addTarget ts t _ _ checked =>
+    simp only [sumBounds, List.map_cons, List.sum_cons] at accounted ⊢
+    exact ⟨by omega, checked⟩
+  | setWeight ts old next _ checked =>
+    simp only [sumBounds, List.map_cons, List.sum_cons] at accounted ⊢
+    exact ⟨by omega, checked⟩
+  | vetoAdd ts old _ _ =>
+    simp only [sumBounds, List.map_cons, List.sum_cons] at accounted ⊢
+    exact ⟨by omega, by omega⟩
+  | vetoWeight ts old _ =>
+    have active := active_le_scheduleBound old
+    simp only [sumBounds, List.map_cons, List.sum_cons] at accounted ⊢
+    have cleared : scheduleBound { old with pendingWeight := 0, pendingActivateEpoch := 0 } =
+        old.activeWeight.toNat := rfl
+    rw [cleared]
+    exact ⟨by omega, by omega⟩
+  | reorder ts us perm =>
+    have same : sumBounds ts = sumBounds us := by
+      clear accounted bounded
+      induction perm with
+      | nil => rfl
+      | cons t _ ih =>
+        simp only [sumBounds, List.map_cons, List.sum_cons] at ih ⊢
+        omega
+      | swap => simp [sumBounds, Nat.add_left_comm]
+      | trans _ _ ih₁ ih₂ => exact ih₁.trans ih₂
+    exact ⟨accounted.trans same, bounded⟩
+
+inductive RegistryTrace : Nat → List TargetSchedule → Nat → List TargetSchedule → Prop
+  | start (r : Nat) (ts : List TargetSchedule) : RegistryTrace r ts r ts
+  | step {r r' r'' : Nat} {ts us vs : List TargetSchedule} :
+      RegistryTrace r ts r' us → RegistryStep r' us r'' vs → RegistryTrace r ts r'' vs
+
+theorem incentives_registry_trace_preserved {r r' : Nat} {ts us : List TargetSchedule}
+    (inv : TargetRegistryInv r ts) (trace : RegistryTrace r ts r' us) : TargetRegistryInv r' us := by
+  induction trace with
+  | start => exact inv
+  | step _ move ih => exact incentives_registry_step_preserved (ih inv) move
+
+/-- From empty genesis, arbitrarily many insertions, reweights and vetoes conserve every epoch's budget. -/
+theorem incentives_registry_trace_global_cap {reserve : Nat} {targets : List TargetSchedule}
+    (trace : RegistryTrace 0 [] reserve targets) (epoch : UInt64) (init ramp terminal bps : Nat)
+    (rate : bps ≤ 10_000) :
+    let weights := targets.map
+      (fun t => (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat)
+    let budget := effectiveEpochMintNat init ramp terminal bps epoch.toNat
+    weights.sum ≤ BPS_DEN.toNat ∧ (weights.map (targetEpochCapNat budget)).sum ≤ budget ∧
+      budget ≤ baseEpochMintNat init ramp terminal epoch.toNat := by
+  have inv := incentives_registry_trace_preserved incentives_registry_empty trace
+  have effective := incentives_effective_weights_le_reserve targets epoch
+  have bound : (targets.map
+      (fun t => (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat)).sum ≤ 10_000 := by
+    change reserve = (targets.map (fun t =>
+      (targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch).toNat)).sum ∧
+      reserve ≤ 10_000 at inv
+    exact Nat.le_trans effective (inv.1 ▸ inv.2)
+  exact ⟨bound, incentives_global_epoch_cap_conserved init ramp terminal bps epoch.toNat _ bound rate⟩
+
+/-- The birth postcondition starts the registry trace with no reserved weight. -/
+theorem incentives_born_registry (s : SvmState) (cfg : AccountView) (born : Born s cfg) :
+    TargetRegistryInv (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat [] := by
+  rw [born.2.2.2.2.2.2.2.2]
+  exact incentives_registry_empty
+
+/-- The genesis loop's immediately active targets form the initial segment of a registry trace. -/
+theorem incentives_genesis_registry (targets : List TargetSchedule)
+    (idle : ∀ t ∈ targets, t.pendingWeight = 0 ∧ t.pendingActivateEpoch = 0)
+    (bounded : sumBounds targets ≤ BPS_DEN.toNat) : RegistryTrace 0 [] (sumBounds targets) targets := by
+  induction targets with
+  | nil => exact .start 0 []
+  | cons t ts ih =>
+    obtain ⟨pending, activate⟩ := idle t (by simp)
+    have bound : scheduleBound t = t.activeWeight.toNat := by
+      simp [scheduleBound, targetWeightBound, activate]
+    have total : sumBounds (t :: ts) = t.activeWeight.toNat + sumBounds ts := by
+      simp only [sumBounds, List.map_cons, List.sum_cons, bound]
+    have tailBound : sumBounds ts ≤ BPS_DEN.toNat := by omega
+    have trace := ih (fun u member => idle u (by simp [member])) tailBound
+    have move := RegistryStep.genesis (sumBounds ts) ts t pending activate (by omega)
+    have result := RegistryTrace.step trace move
+    rw [total, Nat.add_comm]
+    exact result
+
+/-- Cancellation returns the active reservation, with ordinary natural arithmetic and no wrapping. -/
+theorem incentives_veto_reserve_nat (c : IncentiveConfig) (t : TargetSchedule)
+    (oldFits : scheduleBound t ≤ c.weightReserve.toNat) (bounded : c.weightReserve.toNat ≤ BPS_DEN.toNat) :
+    (vetoWeightReserve c t).toNat = c.weightReserve.toNat - scheduleBound t + t.activeWeight.toNat ∧
+    (vetoWeightReserve c t).toNat ≤ BPS_DEN.toNat := by
+  have active := active_le_scheduleBound t
+  have sub : targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch ≤ c.weightReserve :=
+    UInt64.le_iff_toNat_le.mpr oldFits
+  have subNat := MathAuto.toNat_sub_eq sub
+  have fits : (c.weightReserve -
+      targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch).toNat + t.activeWeight.toNat <
+      2 ^ 64 := by
+    rw [subNat]
+    change c.weightReserve.toNat - scheduleBound t + t.activeWeight.toNat < 2 ^ 64
+    change c.weightReserve.toNat ≤ 10_000 at bounded
+    omega
+  have eq : (vetoWeightReserve c t).toNat =
+      c.weightReserve.toNat - scheduleBound t + t.activeWeight.toNat := by
+    unfold vetoWeightReserve
+    rw [MathAuto.toNat_add_eq fits, subNat]
+    rfl
+  refine ⟨eq, ?_⟩
+  rw [eq]
+  omega
+
+/-- Both target veto actions preserve registry accounting using the compiled handler's `VetoPending` postcondition. -/
+theorem incentives_veto_registry_preserved (s s' : SvmState) (cfg prop target : AccountView) (progId : Ptr)
+    (post : VetoPending s s' cfg prop target progId)
+    (validCfg : SpanValid (dataPtr cfg) IncentiveConfig.size)
+    (validTarget : SpanValid (dataPtr target) IncentiveTarget.size)
+    (apart : spansDisjoint (dataPtr target) IncentiveTarget.size (dataPtr cfg) IncentiveConfig.size)
+    (rest : List TargetSchedule)
+    (inv : TargetRegistryInv (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat
+      (IncentiveTarget.read s (dataPtr target) :: rest)) :
+    let kind := (GovProposal.read s (dataPtr prop)).actionKind
+    (kind = 0 → TargetRegistryInv (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat rest) ∧
+    (kind = 1 → TargetRegistryInv (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat
+      (IncentiveTarget.read s' (dataPtr target) :: rest)) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, geometry⟩ := post
+  obtain ⟨_, _, _, _, _, add, weight⟩ := geometry validCfg validTarget apart
+  have accounted := inv.1
+  change _ = scheduleBound (IncentiveTarget.read s (dataPtr target)) + sumBounds rest at accounted
+  have oldFits : scheduleBound (IncentiveTarget.read s (dataPtr target)) ≤
+      (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat := by omega
+  have released := incentives_veto_reserve_nat _ _ oldFits inv.2
+  constructor
+  · intro kind
+    obtain ⟨_, _, zero, _, config, _⟩ := add kind
+    rw [config]
+    change TargetRegistryInv (vetoWeightReserve _ _).toNat rest
+    rw [released.1, zero]
+    exact incentives_registry_step_preserved inv (.vetoAdd _ _ _ zero oldFits)
+  · intro kind
+    obtain ⟨_, _, config, targetEq, _⟩ := weight kind
+    rw [config, targetEq]
+    refine ⟨?_, released.2⟩
+    change (vetoWeightReserve _ _).toNat =
+      scheduleBound { (IncentiveTarget.read s (dataPtr target)) with
+        pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 } + sumBounds rest
+    rw [released.1]
+    change _ = (IncentiveTarget.read s (dataPtr target)).activeWeight.toNat + sumBounds rest
+    omega
+
+/-- Target-indexed claims retain separate cumulative ledgers, only registered keys can claim, and
+    `cumMinted` is the running total of all payouts. -/
+inductive TargetClaimTrace (keys : List Nat) (cap : Nat → Nat) : (Nat → Nat) → Nat → Prop
+  | nil : TargetClaimTrace keys cap (fun _ => 0) 0
+  | claim {minted : Nat → Nat} {cumMinted : Nat} (t payout : Nat) :
+      TargetClaimTrace keys cap minted cumMinted → t ∈ keys → minted t + payout ≤ cap t →
+      TargetClaimTrace keys cap (fun u => if u = t then minted t + payout else minted u) (cumMinted + payout)
+
+private theorem sum_update_of_mem {keys : List Nat} (nodup : keys.Nodup) {t : Nat} (mem : t ∈ keys)
+    (minted : Nat → Nat) (payout : Nat) :
+    (keys.map (fun u => if u = t then minted t + payout else minted u)).sum =
+      (keys.map minted).sum + payout := by
+  induction keys with
+  | nil => exact absurd mem List.not_mem_nil
+  | cons k ks ih =>
+    obtain ⟨notin, rest⟩ := List.nodup_cons.mp nodup
+    simp only [List.map_cons, List.sum_cons]
+    by_cases hk : k = t
+    · subst hk
+      have same : (ks.map (fun u => if u = k then minted k + payout else minted u)) = ks.map minted :=
+        List.map_congr_left (fun u hu => by
+          have ne : u ≠ k := fun eq => notin (eq ▸ hu : k ∈ ks)
+          simp [ne])
+      simp only [↓reduceIte]
+      rw [same]
+      omega
+    · have inTail : t ∈ ks := (List.mem_cons.mp mem).resolve_left (fun eq => hk eq.symm)
+      simp only [hk, ↓reduceIte]
+      rw [ih rest inTail]
+      omega
+
+theorem incentives_target_claim_trace_bounded {keys : List Nat} {cap minted : Nat → Nat} {cumMinted : Nat}
+    (trace : TargetClaimTrace keys cap minted cumMinted) : ∀ target, minted target ≤ cap target := by
+  induction trace with
+  | nil => exact fun _ => Nat.zero_le _
+  | claim t payout _ _ checked ih =>
+    intro target
+    dsimp only
+    split
+    · rename_i same
+      exact same ▸ checked
+    · exact ih target
+
+private theorem sum_map_le (keys : List Nat) {f g : Nat → Nat} (le : ∀ t ∈ keys, f t ≤ g t) :
+    (keys.map f).sum ≤ (keys.map g).sum := by
+  induction keys with
+  | nil => exact Nat.le_refl _
+  | cons k ks ih =>
+    simp only [List.map_cons, List.sum_cons]
+    exact Nat.add_le_add (le k List.mem_cons_self) (ih fun t mem => le t (List.mem_cons_of_mem _ mem))
+
+/-- The running payout total of a claim trace over distinct registered keys is exactly the per-key sum. -/
+theorem incentives_target_claim_trace_exact {keys : List Nat} (nodup : keys.Nodup) {cap minted : Nat → Nat}
+    {cumMinted : Nat} (trace : TargetClaimTrace keys cap minted cumMinted) :
+    cumMinted = (keys.map minted).sum := by
+  induction trace with
+  | nil =>
+    clear nodup
+    induction keys with
+    | nil => rfl
+    | cons k ks ih => simpa using ih
+  | claim t payout _ mem _ ih =>
+    rw [sum_update_of_mem nodup mem, ih]
+
+/-- Any number and order of claims across registered target pools pays out exactly the per-key sum, which stays
+    below their summed caps and the epoch budget. -/
+theorem incentives_target_indexed_global_issuance (keys : List Nat) (nodup : keys.Nodup)
+    (weight minted : Nat → Nat) (cumMinted : Nat)
+    (init ramp terminal bps epoch : Nat)
+    (trace : TargetClaimTrace keys (fun t => targetEpochCapNat
+      (effectiveEpochMintNat init ramp terminal bps epoch) (weight t)) minted cumMinted)
+    (weights : (keys.map weight).sum ≤ 10_000) (rate : bps ≤ 10_000) :
+    let budget := effectiveEpochMintNat init ramp terminal bps epoch
+    cumMinted = (keys.map minted).sum ∧
+    cumMinted ≤ (keys.map (fun t => targetEpochCapNat budget (weight t))).sum ∧
+    (keys.map (fun t => targetEpochCapNat budget (weight t))).sum ≤ budget ∧
+    budget ≤ baseEpochMintNat init ramp terminal epoch := by
+  have exact := incentives_target_claim_trace_exact nodup trace
+  have bounded := incentives_target_claim_trace_bounded trace
+  have sumBound : (keys.map minted).sum ≤ (keys.map (fun t => targetEpochCapNat
+      (effectiveEpochMintNat init ramp terminal bps epoch) (weight t))).sum :=
+    sum_map_le keys fun t _ => bounded t
+  have conserved := incentives_global_epoch_cap_conserved init ramp terminal bps epoch
+    (keys.map weight) weights rate
+  dsimp only at conserved
+  rw [List.map_map] at conserved
+  exact ⟨exact, exact ▸ sumBound, conserved⟩
+
+/-- Registry conservation from genesis supplies the weight bound for arbitrary target-indexed claim histories. -/
+theorem incentives_genesis_to_target_indexed_issuance (keys : List Nat) (schedule : Nat → TargetSchedule)
+    (reserve : Nat) (registry : RegistryTrace 0 [] reserve (keys.map schedule))
+    (nodup : keys.Nodup) (init ramp terminal bps : Nat) (epoch : UInt64) (minted : Nat → Nat) (cumMinted : Nat)
+    (rate : bps ≤ 10_000)
+    (claims : TargetClaimTrace keys (fun key => targetEpochCapNat
+      (effectiveEpochMintNat init ramp terminal bps epoch.toNat)
+      (effValue (schedule key).activeWeight (schedule key).pendingWeight
+        (schedule key).pendingActivateEpoch epoch).toNat) minted cumMinted) :
+    let budget := effectiveEpochMintNat init ramp terminal bps epoch.toNat
+    let caps := keys.map (fun key => targetEpochCapNat budget
+      (effValue (schedule key).activeWeight (schedule key).pendingWeight
+        (schedule key).pendingActivateEpoch epoch).toNat)
+    cumMinted = (keys.map minted).sum ∧ cumMinted ≤ caps.sum ∧ caps.sum ≤ budget ∧
+      budget ≤ baseEpochMintNat init ramp terminal epoch.toNat := by
+  have conserved := incentives_registry_trace_global_cap registry epoch init ramp terminal bps rate
+  dsimp only at conserved
+  have weights := conserved.1
+  rw [List.map_map] at weights
+  exact incentives_target_indexed_global_issuance keys nodup _ minted cumMinted init ramp terminal bps
+    epoch.toNat claims weights rate
+
+/-- Pool creation and receipt submission use the same target identity in their stored records. -/
+theorem incentives_pool_submission_target_bound
+    (birth created submitted claimed : SvmState) (cfg target pool chk receipt : AccountView) (ix progId : Ptr)
+    (forfeit : UInt8) (opened : PoolOpened birth created cfg target pool ix progId)
+    (sent : Submitted submitted claimed cfg target pool chk receipt progId forfeit)
+    (validChk : SpanValid (dataPtr chk) ReceiptCheckpoint.size)
+    (validPool : SpanValid (dataPtr pool) EpochPool.size)
+    (apart : spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (dataPtr pool) EpochPool.size)
+    (above : AboveStack (keyPtr target) 32)
+    (fromChk : spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (keyPtr target) 32)
+    (fromPool : spansDisjoint (dataPtr pool) EpochPool.size (keyPtr target) 32) :
+    (EpochPool.read created (dataPtr pool)).target = readPubkey birth (keyPtr target) ∧
+    (EpochPool.read submitted (dataPtr pool)).target = readPubkey submitted (keyPtr target) ∧
+    (ReceiptCheckpoint.read claimed (dataPtr chk)).target = readPubkey submitted (keyPtr target) := by
+  have poolBound := (opened.2.2.2.2 validPool).2.2.2 above fromPool
+  have checkpointBound := (sent.2.2.2.2.2.2.2.2 validChk validPool apart).2.2.2.2.2.2 above fromChk fromPool
+  exact ⟨poolBound, sent.2.2.1, checkpointBound⟩
+
+/-- The compiled receipt handler leaves every other target pool's complete record unchanged.
+    Its frozen cap, denominator and every pro-rata payout are unchanged. `Submitted` binds the pool and
+    checkpoint to the submitted target, while `PoolOpened` binds creation to that target's PDA seeds.
+    Distinct seed tuples having distinct PDA addresses is the standard runtime collision-resistance assumption.
+    The memory separation premises below are supplied by Solana's account serialization. -/
+theorem incentives_cross_target_handler_isolated (input : Ptr) (s s' : SvmState) (other : Ptr)
+    (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleSubmitReceipt input s = .ok () s') :
+    ∃ n cfg ix progId target pool chk receipt,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      nextCursor cfg s = .ok target s ∧ nextCursor target s = .ok pool s ∧
+      nextCursor pool s = .ok chk s ∧ nextCursor chk s = .ok receipt s ∧
+      Submitted s s' cfg target pool chk receipt progId (s.readU8 (ix.ptr + 1)) ∧
+      (SpanValid (dataPtr chk) ReceiptCheckpoint.size → SpanValid (dataPtr pool) EpochPool.size →
+        spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (dataPtr pool) EpochPool.size →
+        SpanValid other EpochPool.size →
+        spansDisjoint other EpochPool.size (dataPtr chk) ReceiptCheckpoint.size →
+        spansDisjoint other EpochPool.size (dataPtr pool) EpochPool.size →
+        EpochPool.read s' other = EpochPool.read s other ∧
+        ∀ score : Nat,
+          score * (EpochPool.read s' other).epochMintCap.toNat / (EpochPool.read s' other).totalScore.toNat =
+            score * (EpochPool.read s other).epochMintCap.toNat / (EpochPool.read s other).totalScore.toNat) := by
+  obtain ⟨n, cfg, ix, progId, target, pool, chk, receipt, hp, h1, h2, h3, h4, info⟩ :=
+    incentives_submitReceipt_readonly_and_anti_double_count input s s' hLo hHi h
+  refine ⟨n, cfg, ix, progId, target, pool, chk, receipt, hp, h1, h2, h3, h4, info, ?_⟩
+  intro validChk validPool disjoint validOther fromChk fromPool
+  obtain ⟨_, _, _, _, _, _, _, _, update⟩ := info
+  have only := (update validChk validPool disjoint).1
+  have same := WritesOnly.pool_kept only validOther (by
+    intro w member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    · exact fromChk
+    · exact fromPool)
+  exact ⟨same, fun _ => by rw [same]⟩
+
+/-- The compiled reweight operation subtracts the old reservation and adds the new maximum exactly,
+    with checked subtraction/addition and a global 10,000 bps guard. -/
+theorem incentives_setWeight_reserve_accounted (cfg target : AccountView) (progId pData : Ptr)
+    (newValue cur activation proposal : UInt64) (graceOver : Bool) (s s' : SvmState)
+    (_validCfg : SpanValid (dataPtr cfg) IncentiveConfig.size)
+    (_validTarget : SpanValid (dataPtr target) IncentiveTarget.size)
+    (_apart : spansDisjoint (dataPtr cfg) IncentiveConfig.size (dataPtr target) IncentiveTarget.size)
+    (h : applySetWeight cfg target progId pData newValue cur activation proposal graceOver s = .ok () s') :
+    let c := IncentiveConfig.read s (dataPtr cfg)
+    let t := IncentiveTarget.read s (dataPtr target)
+    let oldBound := targetWeightBound t.activeWeight t.pendingWeight t.pendingActivateEpoch
+    let active := effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch cur
+    let newBound := if newValue > active then newValue else active
+    (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat =
+      c.weightReserve.toNat - oldBound.toNat + newBound.toNat ∧
+    (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat ≤ 10_000 := by
+  unfold applySetWeight checkRec promotable at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  have value : (IncentiveConfig.read s' (dataPtr cfg)).weightReserve =
+      (IncentiveConfig.read s (dataPtr cfg)).weightReserve -
+        targetWeightBound (IncentiveTarget.read s (dataPtr target)).activeWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch +
+        (if newValue > effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+            (IncentiveTarget.read s (dataPtr target)).pendingWeight
+            (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch cur then newValue
+        else effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch cur) := by
+    svm_struct_update
+  rw [value]
+  constructor
+  · have sum := MathAuto.toNat_add_eq hadd
+    rw [MathAuto.toNat_sub_eq hsub] at sum
+    exact sum
+  · exact UInt64.le_iff_toNat_le.mp (by assumption)
+
+/-- The compiled AddTarget writes exactly the reservation needed by its new timelocked target. -/
+theorem incentives_addTarget_registry_preserved (cfg target : AccountView) (progId pData : Ptr)
+    (count maxTargets weight activate proposal : UInt64) (kind : UInt8) (s s' : SvmState)
+    (validCfg : SpanValid (dataPtr cfg) IncentiveConfig.size)
+    (validTarget : SpanValid (dataPtr target) IncentiveTarget.size)
+    (apart : spansDisjoint (dataPtr cfg) IncentiveConfig.size (dataPtr target) IncentiveTarget.size)
+    (activation : activate ≠ 0) (rest : List TargetSchedule)
+    (inv : TargetRegistryInv (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat rest)
+    (h : applyAddTarget cfg target progId pData count maxTargets weight activate proposal kind s = .ok () s') :
+    TargetRegistryInv (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat
+      (IncentiveTarget.read s' (dataPtr target) :: rest) := by
+  unfold applyAddTarget checkSized at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  have reserve : (IncentiveConfig.read s' (dataPtr cfg)).weightReserve =
+      (IncentiveConfig.read s (dataPtr cfg)).weightReserve + weight := by svm_struct_update
+  have active : (IncentiveTarget.read s' (dataPtr target)).activeWeight = 0 := by svm_struct_update
+  have pending : (IncentiveTarget.read s' (dataPtr target)).pendingWeight = weight := by svm_struct_update
+  have epoch : (IncentiveTarget.read s' (dataPtr target)).pendingActivateEpoch = activate := by svm_struct_update
+  have bound : scheduleBound (IncentiveTarget.read s' (dataPtr target)) = weight.toNat := by
+    unfold scheduleBound targetWeightBound
+    rw [active, pending, epoch]
+    simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
+    split
+    · rfl
+    · rename_i zero
+      have nonpos : weight.toNat ≤ 0 := Nat.le_of_not_lt fun pos =>
+        zero ⟨activation, UInt64.lt_iff_toNat_lt.mpr pos⟩
+      have eq : weight.toNat = 0 := by omega
+      exact eq.symm
+  have sum := MathAuto.toNat_add_eq hadd
+  have checked := UInt64.le_iff_toNat_le.mp hreq_6
+  rw [sum] at checked
+  have reserveNat : (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat =
+      (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat + weight.toNat :=
+    (congrArg UInt64.toNat reserve).trans sum
+  rw [reserveNat]
+  rw [← bound] at checked ⊢
+  apply incentives_registry_step_preserved inv (.addTarget _ _ _ active ?_ checked)
+  rw [epoch]
+  exact activation
+
+/-- The compiled SetWeight replaces the old target reservation with its new selectable maximum. -/
+theorem incentives_setWeight_registry_preserved (cfg target : AccountView) (progId pData : Ptr)
+    (weight cur activate proposal : UInt64) (grace : Bool) (s s' : SvmState)
+    (validCfg : SpanValid (dataPtr cfg) IncentiveConfig.size)
+    (validTarget : SpanValid (dataPtr target) IncentiveTarget.size)
+    (apart : spansDisjoint (dataPtr cfg) IncentiveConfig.size (dataPtr target) IncentiveTarget.size)
+    (activation : activate ≠ 0) (rest : List TargetSchedule)
+    (inv : TargetRegistryInv (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat
+      (IncentiveTarget.read s (dataPtr target) :: rest))
+    (h : applySetWeight cfg target progId pData weight cur activate proposal grace s = .ok () s') :
+    TargetRegistryInv (IncentiveConfig.read s' (dataPtr cfg)).weightReserve.toNat
+      (IncentiveTarget.read s' (dataPtr target) :: rest) := by
+  have reserve := incentives_setWeight_reserve_accounted cfg target progId pData weight cur activate proposal grace
+    s s' validCfg validTarget apart h
+  unfold applySetWeight checkRec promotable at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  have active : (IncentiveTarget.read s' (dataPtr target)).activeWeight =
+      effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+        (IncentiveTarget.read s (dataPtr target)).pendingWeight
+        (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch cur := by svm_struct_update
+  have pending : (IncentiveTarget.read s' (dataPtr target)).pendingWeight = weight := by svm_struct_update
+  have epoch : (IncentiveTarget.read s' (dataPtr target)).pendingActivateEpoch = activate := by svm_struct_update
+  have bound : scheduleBound (IncentiveTarget.read s' (dataPtr target)) =
+      (if weight > effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch cur then weight
+        else effValue (IncentiveTarget.read s (dataPtr target)).activeWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingWeight
+          (IncentiveTarget.read s (dataPtr target)).pendingActivateEpoch cur).toNat := by
+    unfold scheduleBound targetWeightBound
+    rw [active, pending, epoch]
+    simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
+    split
+    · rename_i chosen
+      rw [ite_eq_left chosen.2]
+    · rename_i denied
+      rw [ite_eq_right (fun larger => denied ⟨activation, larger⟩)]
+  have accounted := inv.1
+  change _ = scheduleBound (IncentiveTarget.read s (dataPtr target)) + sumBounds rest at accounted
+  have oldFits : scheduleBound (IncentiveTarget.read s (dataPtr target)) ≤
+      (IncentiveConfig.read s (dataPtr cfg)).weightReserve.toNat := by omega
+  have update := reserve.1
+  change _ = _ - scheduleBound (IncentiveTarget.read s (dataPtr target)) + _ at update
+  rw [← bound] at update
+  rw [update]
+  exact incentives_registry_step_preserved inv (.setWeight _ _ _ _ oldFits (update ▸ reserve.2))
 
 end Percolator.Verify.TypedIncentivesSpecs
