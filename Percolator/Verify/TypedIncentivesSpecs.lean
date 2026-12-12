@@ -1060,23 +1060,27 @@ private theorem copied_key_preserved_source {W : Ptr → Prop} {s t u s' : SvmSt
   exact dst.trans ((copyPubkeyAt_spec valid fit apart srcFit copy).1.trans
     (srcCopy.symm.trans (srcAfter.symm.trans source)))
 
-/-- What a successful `SubmitReceipt` read in `s` and wrote in `s'`. `counted` is the watermark in force (zero
-    for a fresh checkpoint) and `epochEnd` the first slot after the pool's epoch. The checkpoint sits at the
+/-- What a successful `SubmitReceipt` read in `s` and wrote in `s'`. `prevCounted` is the watermark in force
+    (zero for a fresh checkpoint) and `epochEnd` the first slot after the pool's epoch. The checkpoint sits at the
     canonical address of `["incc", cfg.key, receipt.key]`, so a receipt has exactly one checkpoint per
     distributor, and the submission ran strictly before `claimOpenSlot` of the pool's epoch. The credited score
-    uses only the shares not queued for withdrawal and the slots clipped by `uncountedSlots`. -/
+    uses only the shares not queued for withdrawal and the slots clipped by `uncountedSlots`. A positive score
+    advances the watermark past every credited slot. Zero score preserves the watermark and both score ledgers
+    relative to the checkpoint's epoch-adjusted previous score. -/
 abbrev Submitted (s s' : SvmState) (cfg target pool chk receipt : AccountView) (progId : Ptr) (forfeitPrev : UInt8) :
     Prop :=
   let c := IncentiveConfig.read s (dataPtr cfg)
   let t := IncentiveTarget.read s (dataPtr target)
   let p := EpochPool.read s (dataPtr pool)
   let k := ReceiptCheckpoint.read s (dataPtr chk)
-  let counted := if k.magic = 0 then 0 else k.lastCountedSlot
+  let prevCounted := if k.magic = 0 then 0 else k.lastCountedSlot
   let epochStart := c.genesisSlot + p.epoch * c.epochLenSlots
   let shares := activeShares (s.readU64 (dataPtr receipt + if t.targetKind = 0 then 72 else 8))
     (s.readU64 (dataPtr receipt + 88))
-  let dt := uncountedSlots (s.readU64 (dataPtr receipt + 104)) epochStart counted s.slot
+  let dt := uncountedSlots (s.readU64 (dataPtr receipt + 104)) epochStart prevCounted s.slot
     (epochStart + c.epochLenSlots) (s.readU64 (dataPtr receipt + 112))
+  let delta := receiptScoreNat shares.toNat dt.toNat c.epochLenSlots.toNat
+  let prevScore := if k.magic = 0 ∨ k.lastEpoch < p.epoch then 0 else k.epochScore
   ReceiptGenuine s cfg target receipt progId ∧ p.cfg = readPubkey s (keyPtr cfg) ∧
   p.target = readPubkey s (keyPtr target) ∧ p.epochMintCap.toNat > 0 ∧
   s.slot.toNat < claimOpenSlotNat c.genesisSlot.toNat c.epochLenSlots.toNat p.epoch.toNat ∧
@@ -1088,16 +1092,39 @@ abbrev Submitted (s s' : SvmState) (cfg target pool chk receipt : AccountView) (
     WritesOnly s s' [(dataPtr chk, ReceiptCheckpoint.size), (dataPtr pool, EpochPool.size)] ∧
     (ReceiptCheckpoint.read s' (dataPtr chk)).lastEpoch = p.epoch ∧
     (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot =
-      maxU64 (minU64 s.slot (epochStart + c.epochLenSlots)) counted ∧
-    counted.toNat ≤ (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot.toNat ∧
+      (if delta > 0 then maxU64 (minU64 s.slot (epochStart + c.epochLenSlots)) prevCounted else prevCounted) ∧
+    prevCounted.toNat ≤ (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot.toNat ∧
     (EpochPool.read s' (dataPtr pool)).totalScore.toNat = p.totalScore.toNat +
       receiptScoreNat shares.toNat dt.toNat c.epochLenSlots.toNat ∧
-    (∀ start later req : UInt64, uncountedSlots start later (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot
-      s.slot (epochStart + c.epochLenSlots) req = 0) ∧
+    ((delta = 0 → (ReceiptCheckpoint.read s' (dataPtr chk)).epochScore = prevScore ∧
+      (EpochPool.read s' (dataPtr pool)).totalScore = p.totalScore) ∧
+    (delta > 0 → ∀ start later req : UInt64,
+      uncountedSlots start later (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot
+        s.slot (epochStart + c.epochLenSlots) req = 0)) ∧
     (AboveStack (keyPtr target) 32 →
       spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (keyPtr target) 32 →
       spansDisjoint (dataPtr pool) EpochPool.size (keyPtr target) 32 →
       (ReceiptCheckpoint.read s' (dataPtr chk)).target = readPubkey s (keyPtr target)))
+/-- Every successful submission authenticates account five against the live receipt's stored owner. -/
+theorem submitReceipt_requires_owner_signer (input : Ptr) (s s' : SvmState)
+    (h : handleSubmitReceipt input s = .ok () s') :
+    ∃ n cfg ix progId target pool chk receipt owner,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧ n ≥ 6 ∧
+      nextCursor cfg s = .ok target s ∧ nextCursor target s = .ok pool s ∧
+      nextCursor pool s = .ok chk s ∧ nextCursor chk s = .ok receipt s ∧
+      nextCursor receipt s = .ok owner s ∧
+      s.readU8 owner = 255 ∧ s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      readPubkey s (keyPtr owner) = readPubkey s
+        (dataPtr receipt + if (IncentiveTarget.read s (dataPtr target)).targetKind = 0 then 40 else 48) := by
+  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized at h
+  simp only [bind_assoc, pure_bind] at h
+  svm_symexec h
+  refine ⟨_, _, _, _, _, _, _, _, _, hparse, hreq_20, hcursor, hcursor_1, hcursor_2,
+    hcursor_3, hcursor_4, ?_, hreq_21, hreq_22⟩
+  unfold AccountView.requireNonDup at hrequireNonDup_5
+  svm_symexec hrequireNonDup_5
+  assumption
+
 theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s s' : SvmState)
     (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleSubmitReceipt input s = .ok () s') :
@@ -1108,26 +1135,26 @@ theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s
   unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc, pure_bind] at h
   svm_symexec h
-  have placed := atCanonicalPda (len := 32) hF₁ hHi hderivePda hreq_20
-  have canonical := atCanonicalPda_after (len := 32) hF₁ hF₂ hHi hderivePda_1 hreq_21
+  have placed := atCanonicalPda (len := 32) hF₁ hHi hderivePda hreq_23
+  have canonical := atCanonicalPda_after (len := 32) hF₁ hF₂ hHi hderivePda_1 hreq_24
   clear hderivePda hderivePda_1
   simp only [hF₂.slotEq, hF₁.slotEq] at *
-  have early := UInt64.lt_iff_toNat_lt.mp hreq_23
+  have early := UInt64.lt_iff_toNat_lt.mp hreq_26
   rw [MathAuto.toNat_add_eq hadd_2, MathAuto.toNat_add_eq hadd_1, MathAuto.toNat_add_eq hadd,
     MathAuto.toNat_mul_eq hmul, submitGraceSlots_toNat] at early
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3,
     ⟨hreq_4, hreq_6, hkey, placed, hreq_14, hreq_16, hreq_17, hreq_18⟩,
-    hkey_1, hkey_2, UInt64.lt_iff_toNat_lt.mp hreq_27,
+    hkey_1, hkey_2, UInt64.lt_iff_toNat_lt.mp hreq_30,
     early, canonical, fun live => ?_,
-    hcheckForfeit, fun validChk validPool disjoint => ?_⟩
+    (fun _ => ⟨owner, hcursor_4, hreq_21, hreq_22⟩), fun validChk validPool disjoint => ?_⟩
   · obtain ⟨⟨sameCfg, sameReceipt⟩, sameTarget⟩ := hreq_19.resolve_left live
-    obtain ⟨magic, order⟩ := hreq_24.resolve_left live
+    obtain ⟨magic, order⟩ := hreq_27.resolve_left live
     refine ⟨magic, sameCfg, sameReceipt, sameTarget, UInt64.le_iff_toNat_le.mp order, fun same => ?_, fun moved => ?_⟩
-    · rcases hreq_26 with (fresh | before) | unclaimed
+    · rcases hreq_29 with (fresh | before) | unclaimed
       · exact (live fresh).elim
       · exact (Nat.ne_of_lt (UInt64.lt_iff_toNat_lt.mp before) (congrArg UInt64.toNat same)).elim
       · exact unclaimed
-    · rcases hreq_25 with (((fresh | same) | claimed) | empty) | forfeit
+    · rcases hreq_28 with (((fresh | same) | claimed) | empty) | forfeit
       · exact (live fresh).elim
       · exact (moved same).elim
       · exact .inl claimed
@@ -1260,23 +1287,77 @@ theorem incentives_submitReceipt_readonly_and_anti_double_count (input : Ptr) (s
         unfold inSpan at location hit
         omega
   simp only [beq_iff_eq] at hs₁₂
-  generalize mark : maxU64 _ _ = watermark at hs₁₂
+  generalize mark : (if delta > 0 then maxU64 _ _ else _) = watermark at hs₁₂
+  simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hs₁₃
+  generalize scoreMark : (if s.readU32 (dataPtr chk + ReceiptCheckpoint.magicOff) = 0 ∨
+    s.readU64 (dataPtr chk + ReceiptCheckpoint.lastEpochOff) <
+      s.readU64 (dataPtr pool + EpochPool.epochOff) then (0 : UInt64)
+    else s.readU64 (dataPtr chk + ReceiptCheckpoint.epochScoreOff)) = previousScore at hs₁₃
   revert hmulDiv_2 hadd_4
   clear hreq hreq_1 hreq_2 hreq_3 hreq_4 hreq_5 hreq_6 hreq_7 hreq_8 hreq_9 hreq_10 hreq_11 hreq_12 hreq_13 hreq_14
-    hreq_15 hreq_16 hreq_17 hreq_18 hreq_19 hreq_20 hreq_21 hreq_22 hreq_23 hreq_24 hreq_25 hreq_26 hkey hkey_1 hkey_2
+    hreq_15 hreq_16 hreq_17 hreq_18 hreq_19 hreq_23 hreq_24 hreq_25 hreq_26 hreq_27 hreq_28 hreq_29 hkey hkey_1 hkey_2
     hparse hcursor hcursor_1 hcursor_2 hcursor_3 hmul hadd hadd_1 hadd_2 hadd_3 early canonical placed hmulDiv
-    hmulDiv_1 hcheckForfeit
+    hmulDiv_1
   have epoch : (ReceiptCheckpoint.read s' (dataPtr chk)).lastEpoch =
       s.readU64 (dataPtr pool + EpochPool.epochOff) := by svm_struct_update
   have counted : (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot = watermark := by svm_struct_update
   have total : (EpochPool.read s' (dataPtr pool)).totalScore =
       (EpochPool.read s (dataPtr pool)).totalScore + delta := by svm_struct_update
+  have checkpointScore : (ReceiptCheckpoint.read s' (dataPtr chk)).epochScore = previousScore + delta := by
+    svm_struct_update
   intro fits score
   rw [counted, total, ← mark]
-  dsimp only [IncentiveConfig.read, IncentiveTarget.read, EpochPool.read, ReceiptCheckpoint.read, receiptScoreNat]
-  rw [MathAuto.toNat_add_eq fits, score, maxU64_toNat]
-  exact ⟨frame, epoch, rfl, Nat.le_max_right .., rfl,
-    (fun _ _ _ => uncountedSlots_resubmit ..), boundTarget⟩
+  dsimp +instances only [IncentiveConfig.read, IncentiveTarget.read, EpochPool.read,
+    ReceiptCheckpoint.read, receiptScoreNat] at checkpointScore ⊢
+  rw [MathAuto.toNat_add_eq fits, score]
+  have positive : delta > 0 ↔ delta.toNat > 0 := UInt64.lt_iff_toNat_lt
+  simp only [positive, score]
+  refine ⟨frame, epoch, True.intro, ?_, True.intro, ⟨?_, ?_⟩, boundTarget⟩
+  · by_cases pos : delta.toNat > 0
+    · rw [score] at pos
+      rw [ite_eq_left pos, maxU64_toNat]
+      exact Nat.le_max_right ..
+    · rw [score] at pos
+      rw [ite_eq_right pos]
+      exact Nat.le_refl _
+  · intro zero
+    have empty : delta = 0 := UInt64.toNat_inj.mp (score.trans zero)
+    rw [checkpointScore, empty, UInt64.add_zero, ← scoreMark]
+    exact ⟨rfl, UInt64.add_zero _⟩
+  · intro pos
+    simp only [ite_eq_left pos]
+    exact fun _ _ _ => uncountedSlots_resubmit ..
+/-- A successful zero-score submission retains the previous watermark, including zero for a fresh checkpoint.
+    The checked score increment is the natural-number `delta` below. -/
+theorem submitReceipt_zero_delta_preserves_watermark (input : Ptr) (s s' : SvmState)
+    (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleSubmitReceipt input s = .ok () s') :
+    ∃ n cfg ix progId target pool chk receipt,
+      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      nextCursor cfg s = .ok target s ∧ nextCursor target s = .ok pool s ∧
+      nextCursor pool s = .ok chk s ∧ nextCursor chk s = .ok receipt s ∧
+      let c := IncentiveConfig.read s (dataPtr cfg)
+      let t := IncentiveTarget.read s (dataPtr target)
+      let p := EpochPool.read s (dataPtr pool)
+      let k := ReceiptCheckpoint.read s (dataPtr chk)
+      let prevCounted := if k.magic = 0 then 0 else k.lastCountedSlot
+      let epochStart := c.genesisSlot + p.epoch * c.epochLenSlots
+      let shares := activeShares (s.readU64 (dataPtr receipt + if t.targetKind = 0 then 72 else 8))
+        (s.readU64 (dataPtr receipt + 88))
+      let dt := uncountedSlots (s.readU64 (dataPtr receipt + 104)) epochStart prevCounted s.slot
+        (epochStart + c.epochLenSlots) (s.readU64 (dataPtr receipt + 112))
+      let delta := receiptScoreNat shares.toNat dt.toNat c.epochLenSlots.toNat
+      SpanValid (dataPtr chk) ReceiptCheckpoint.size → SpanValid (dataPtr pool) EpochPool.size →
+      spansDisjoint (dataPtr chk) ReceiptCheckpoint.size (dataPtr pool) EpochPool.size →
+      delta = 0 → (ReceiptCheckpoint.read s' (dataPtr chk)).lastCountedSlot = prevCounted := by
+  obtain ⟨n, cfg, ix, progId, target, pool, chk, receipt, hp, h1, h2, h3, h4, info⟩ :=
+    incentives_submitReceipt_readonly_and_anti_double_count input s s' hLo hHi h
+  refine ⟨n, cfg, ix, progId, target, pool, chk, receipt, hp, h1, h2, h3, h4, ?_⟩
+  dsimp only
+  intro validChk validPool apart zero
+  obtain ⟨_, _, watermark, _⟩ := info.2.2.2.2.2.2.2.2 validChk validPool apart
+  simpa only [zero, Nat.lt_irrefl, ite_false] using watermark
+
 /-- What a successful `InitEpochPool` wrote: the pool cap is this target's share
     `targetCap = floor(epochBudget * targetWeight / 10_000)` of the effective emission of the pool's epoch (not the
     whole epoch budget), within the birth-frozen schedule, and nothing is minted yet. The pool's epoch is the

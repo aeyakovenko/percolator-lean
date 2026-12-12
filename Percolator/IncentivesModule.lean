@@ -15,7 +15,7 @@
     0 `InitIncentives`    freezes the schedule, delay, governance binding and `maxTargets`
     1 `InitEpochPool`     permissionless, sets `epochMintCap := effectiveEpochMint(e) * targetWeight / 10_000`
                           for the current epoch only
-    2 `SubmitReceipt`     permissionless time-weighted score accrual, open until `claimOpenSlot` of the epoch
+    2 `SubmitReceipt`     owner-signed time-weighted score accrual, open until `claimOpenSlot` of the epoch
     3 `ClaimEpoch`        owner-signed pro-rata mint from `claimOpenSlot` of the epoch onwards
     4 `ApplyGovProposal`  permissionless, CPI-free application of a passed proposal after the delay, never
                           promoting a value into the previous epoch while its submission window is open, and only
@@ -44,9 +44,10 @@
   the target weight allocated once in its pool cap and `activeShares = shares - pendingWithdrawShares`
   (zero when the queue covers the receipt),
   so a score never exceeds the receipt's share count and queued shares earn nothing. Once a withdrawal is
-  requested, counted slots also stop at `withdrawRequestSlot`. A submission with `forfeitPrev != 0` discards the
-  unclaimed score of an older epoch and therefore needs the receipt owner's signature. Every other submission is
-  permissionless. Receipt layouts: target kinds `0` (vault receipt) and
+  requested, counted slots also stop at `withdrawRequestSlot`. Every submission needs the receipt owner's
+  signature. The watermark advances only when the credited delta is positive, preserving uncounted slots
+  on zero-delta calls. A submission with `forfeitPrev != 0` discards the unclaimed score of an older epoch.
+  Receipt layouts: target kinds `0` (vault receipt) and
   `1`/`2` (insurance and buffer pool receipts) are supported. Kinds `3` and `4` can be registered as targets,
   and `SubmitReceipt` rejects them until a receipt layout exists for them.
 -/
@@ -426,9 +427,10 @@ def checkForfeit (n : UInt64) (receipt : AccountView) (ownerKey : Ptr) (forfeitP
 
 /-- Op 2 (`SubmitReceipt`). Accounts: `cfg`, `target` (canonical address of `["inct", cfg.key, targetKey]`),
     `pool` (writable), `chk` (writable, canonical address of `["incc", cfg.key, receipt.key]`), `receipt`
-    (external, read-only), and `owner` (signer, the receipt owner) only when `forfeitPrev != 0`.
+    (external, read-only), and `owner` (signer, the receipt owner) on every call.
     Data: `[2, forfeitPrev : u8]`. Open while `nowSlot < claimOpenSlot(pool.epoch)`.
-    Rolling into a newer epoch needs the previous score claimed, zero, or forfeited by the receipt owner. -/
+    Rolling into a newer epoch needs the previous score claimed, zero, or forfeited by the receipt owner.
+    The last-counted watermark advances only when the credited delta is positive. -/
 def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   let (n, cfg, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 5 && ix.len >= 2) Err.invalidInstructionData
@@ -479,7 +481,11 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   let sameReceipt ← pubkeyEq (kData + ReceiptCheckpoint.receiptKeyOff) (AccountView.keyPtr receipt)
   let sameTarget ← pubkeyEq (kData + ReceiptCheckpoint.targetOff) (AccountView.keyPtr target)
   SolanaM.require (chkMagic == 0 || (sameCfg && sameReceipt && sameTarget)) IErr.cfgMismatch
-  checkForfeit n receipt (rData + (if isVault then 40 else 48)) forfeitPrev
+  SolanaM.require (n >= 6) Err.notEnoughAccountKeys
+  let owner ← AccountView.nextCursor receipt
+  AccountView.requireNonDup owner IErr.notOwner
+  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr owner) (rData + (if isVault then 40 else 48))) IErr.notOwner
   checkPdaKey target progId TAG_INC_TARGET (AccountView.keyPtr cfg) (tData + IncentiveTarget.targetKeyOff) 32
   checkPdaKey chk progId TAG_INC_CHK (AccountView.keyPtr cfg) (AccountView.keyPtr receipt) 32
   let nowSlot ← getClockSlot
@@ -505,7 +511,8 @@ def handleSubmitReceipt (input : Ptr) : SolanaM Unit := do
   ReceiptCheckpoint.copy_receiptKey kData (AccountView.keyPtr receipt)
   ReceiptCheckpoint.copy_owner kData (rData + (if isVault then 40 else 48))
   ReceiptCheckpoint.set_lastEpoch kData epoch
-  ReceiptCheckpoint.set_lastCountedSlot kData (maxU64 (minU64 nowSlot epochEnd) prevCounted)
+  let nextCounted := if delta > 0 then maxU64 (minU64 nowSlot epochEnd) prevCounted else prevCounted
+  ReceiptCheckpoint.set_lastCountedSlot kData nextCounted
   ReceiptCheckpoint.set_epochScore kData newScore
   EpochPool.set_totalScore pData newTotal
 

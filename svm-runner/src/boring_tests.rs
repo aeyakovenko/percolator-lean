@@ -15621,6 +15621,98 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     );
 }
 
+// Owner authorization and zero-delta preservation for a one-share receipt.
+fn test_86_incentives_submit_watermark_protection(incentives: &[u8]) {
+    let mut svm = LiteSVM::new();
+    let payer = Keypair::new();
+    let owner = Keypair::new();
+    svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
+    let inc_id = Keypair::new().pubkey();
+    svm.add_program(inc_id, incentives).unwrap();
+    set_slot(&mut svm, 100);
+    let cfg = create_prog_acc_kp(&mut svm, &inc_id, 208);
+    let cfg_key = cfg.pubkey();
+    let target_key = Keypair::new().pubkey();
+    let receipt_program = Keypair::new().pubkey();
+    let (auth, _) = Address::find_program_address(&[b"incm", cfg_key.as_ref()], &inc_id);
+    let mint = Keypair::new().pubkey();
+    svm.set_account(mint, Account {
+        lamports: SPL_TOKEN_RENT_MIN, data: make_spl_mint(6, 0, &auth),
+        owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0,
+    }).unwrap();
+    let (target, _) = Address::find_program_address(
+        &[b"inct", cfg_key.as_ref(), target_key.as_ref()], &inc_id,
+    );
+    create_prog_acc_at(&mut svm, target, &inc_id, 144);
+    let mut init = vec![0u8; 187];
+    for (off, value) in [(1, 1_000u64), (17, 1_000), (25, 100), (33, 2), (41, 1)] {
+        init[off..off + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    init[113] = 1;
+    init[115..147].copy_from_slice(target_key.as_ref());
+    init[147..179].copy_from_slice(receipt_program.as_ref());
+    init[179..187].copy_from_slice(&10_000u64.to_le_bytes());
+    send_ok(&mut svm, Instruction::new_with_bytes(inc_id, &init, vec![
+        AccountMeta::new(cfg_key, true), AccountMeta::new_readonly(mint, false),
+        AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false), AccountMeta::new(target, false),
+    ]), &payer, &[&payer, &cfg]);
+    let genesis = read_u64(&svm, &cfg_key, 136);
+    let (pool, _) = Address::find_program_address(&[b"incp", target.as_ref(), &0u64.to_le_bytes()], &inc_id);
+    create_prog_acc_at(&mut svm, pool, &inc_id, 104);
+    let mut open = vec![1];
+    open.extend_from_slice(&0u64.to_le_bytes());
+    send_ok(&mut svm, Instruction::new_with_bytes(inc_id, &open, vec![
+        AccountMeta::new_readonly(cfg_key, false), AccountMeta::new_readonly(target, false),
+        AccountMeta::new(pool, false),
+    ]), &payer, &[&payer]);
+    let receipt = Keypair::new().pubkey();
+    let mut receipt_data = vec![0u8; 152];
+    receipt_data[0..4].copy_from_slice(&0x524C5650u32.to_le_bytes());
+    receipt_data[8..40].copy_from_slice(target_key.as_ref());
+    receipt_data[40..72].copy_from_slice(owner.pubkey().as_ref());
+    receipt_data[72..80].copy_from_slice(&1u64.to_le_bytes());
+    receipt_data[104..112].copy_from_slice(&genesis.to_le_bytes());
+    svm.set_account(receipt, Account {
+        lamports: 10_000_000, data: receipt_data,
+        owner: receipt_program, executable: false, rent_epoch: 0,
+    }).unwrap();
+    let (chk, _) = Address::find_program_address(&[b"incc", cfg_key.as_ref(), receipt.as_ref()], &inc_id);
+    create_prog_acc_at(&mut svm, chk, &inc_id, 160);
+    let submit = |key, signer| Instruction::new_with_bytes(inc_id, &[2, 0], vec![
+        AccountMeta::new_readonly(cfg_key, false), AccountMeta::new_readonly(target, false),
+        AccountMeta::new(pool, false), AccountMeta::new(chk, false),
+        AccountMeta::new_readonly(receipt, false), AccountMeta::new_readonly(key, signer),
+    ]);
+    set_slot(&mut svm, genesis + 1);
+    let before_chk = svm.get_account(&chk).unwrap().data;
+    let before_pool = svm.get_account(&pool).unwrap().data;
+    let unsigned = send_ixs_try(&mut svm, &[submit(owner.pubkey(), false)], &payer, &[&payer])
+        .expect_err("unsigned owner must be rejected");
+    assert!(unsigned.contains("MissingRequiredSignature"), "{unsigned}");
+    send_err_custom(&mut svm, submit(payer.pubkey(), true), &payer, &[&payer], 816, "wrong owner");
+    assert_eq!(svm.get_account(&chk).unwrap().data, before_chk);
+    assert_eq!(svm.get_account(&pool).unwrap().data, before_pool);
+    send_ok(&mut svm, submit(owner.pubkey(), true), &payer, &[&payer, &owner]);
+    assert_eq!(read_u64(&svm, &chk, 144), 0);
+    assert_eq!(read_u64(&svm, &chk, 152), 0);
+    assert_eq!(read_u64(&svm, &pool, 56), 0);
+    set_slot(&mut svm, genesis + 100);
+    send_ok(&mut svm, submit(owner.pubkey(), true), &payer, &[&payer, &owner]);
+    assert_eq!(read_u64(&svm, &chk, 144), genesis + 100);
+    assert_eq!(read_u64(&svm, &chk, 152), 1);
+    assert_eq!(read_u64(&svm, &pool, 56), 1);
+    let destination = create_tok_acc(&mut svm, &mint, &owner.pubkey(), 0);
+    set_slot(&mut svm, genesis + 150);
+    send_ok(&mut svm, Instruction::new_with_bytes(inc_id, &[3], vec![
+        AccountMeta::new_readonly(cfg_key, false), AccountMeta::new(pool, false),
+        AccountMeta::new(chk, false), AccountMeta::new_readonly(owner.pubkey(), true),
+        AccountMeta::new(mint, false), AccountMeta::new(destination, false),
+        AccountMeta::new_readonly(auth, false), AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+    ]), &payer, &[&payer, &owner]);
+    assert_eq!(token_amount(&svm, &destination), 1_000);
+    assert_eq!(read_u64(&svm, &pool, 64), 1_000);
+}
+
 // Issue #94: receipts of a depleted buffer cannot dilute another target's rewards.
 fn test_83_incentives_cross_pool_isolation(
     core: &[u8], insurance: &[u8], incentives: &[u8], boundary: bool, governance: &[u8],
@@ -15777,21 +15869,22 @@ fn test_83_incentives_cross_pool_isolation(
         checkpoints.push(chk);
     }
     set_slot(&mut e.svm, genesis + 1_000);
+    let owners = [&alice, &bob, &mallory];
     let submit = |i: usize, target: usize, pool: usize| Instruction::new_with_bytes(inc_id, &[2, 0], vec![
         AccountMeta::new_readonly(cfg_key, false), AccountMeta::new_readonly(targets[target], false),
         AccountMeta::new(pools[pool], false), AccountMeta::new(checkpoints[i], false),
         AccountMeta::new_readonly(receipts[i], false),
+        AccountMeta::new_readonly(owners[i].pubkey(), true),
     ]);
-    send_err_custom(&mut e.svm, submit(0, 0, 1), &e.payer, &[&e.payer], 802, "cross-target submit");
-    send_ok(&mut e.svm, submit(0, 0, 0), &e.payer, &[&e.payer]);
+    send_err_custom(&mut e.svm, submit(0, 0, 1), &e.payer, &[&e.payer, &alice], 802, "cross-target submit");
+    send_ok(&mut e.svm, submit(0, 0, 0), &e.payer, &[&e.payer, &alice]);
     let alice_score = read_u64(&e.svm, &pools[0], 56);
-    send_ok(&mut e.svm, submit(1, 1, 1), &e.payer, &[&e.payer]);
+    send_ok(&mut e.svm, submit(1, 1, 1), &e.payer, &[&e.payer, &bob]);
     if !boundary {
-        send_ok(&mut e.svm, submit(2, 1, 1), &e.payer, &[&e.payer]);
+        send_ok(&mut e.svm, submit(2, 1, 1), &e.payer, &[&e.payer, &mallory]);
     }
     assert_eq!(read_u64(&e.svm, &pools[0], 56), alice_score);
     set_slot(&mut e.svm, genesis + 1_500);
-    let owners = [&alice, &bob, &mallory];
     let mut destinations = Vec::new();
     for owner in owners {
         destinations.push(create_tok_acc(&mut e.svm, &mint, &owner.pubkey(), 0));
@@ -15875,16 +15968,17 @@ fn test_83_incentives_cross_pool_isolation(
                 AccountMeta::new_readonly(cfg_key, false),
                 AccountMeta::new_readonly(targets[0], false), AccountMeta::new(pool, false),
                 AccountMeta::new(checkpoints[0], false), AccountMeta::new_readonly(receipts[0], false),
+                AccountMeta::new_readonly(alice.pubkey(), true),
             ]);
             if epoch == 2 {
                 let before = e.svm.get_account(&checkpoints[0]).unwrap().data;
                 let before_pool = e.svm.get_account(&pool).unwrap().data;
-                send_err_custom(&mut e.svm, submit, &e.payer, &[&e.payer], 800, "zero-cap submission");
+                send_err_custom(&mut e.svm, submit, &e.payer, &[&e.payer, &alice], 800, "zero-cap submission");
                 assert_eq!(e.svm.get_account(&checkpoints[0]).unwrap().data, before);
                 assert_eq!(e.svm.get_account(&pool).unwrap().data, before_pool);
             } else {
                 set_slot(&mut e.svm, genesis + epoch * 1_000 + 1_000);
-                send_ok(&mut e.svm, submit, &e.payer, &[&e.payer]);
+                send_ok(&mut e.svm, submit, &e.payer, &[&e.payer, &alice]);
                 assert_eq!(read_u64(&e.svm, &checkpoints[0], 136), epoch);
                 set_slot(&mut e.svm, genesis + epoch * 1_000 + 1_500);
                 send_ok(&mut e.svm, Instruction::new_with_bytes(inc_id, &[3], vec![
@@ -17006,6 +17100,11 @@ mod tests {
         assert_eq!(read_u32(&svm, &prop.pubkey(), 0), GOV_PROP_MAGIC);
         assert_eq!(read_u64(&svm, &prop.pubkey(), 128), 1_000);
         assert_eq!(read_u64(&svm, &realm_key, 48), 1);
+    }
+
+    #[test]
+    fn boring_86_incentives_submit_watermark_protection() {
+        test_86_incentives_submit_watermark_protection(&load_elf("incentives_module.so"));
     }
 
     #[test]
