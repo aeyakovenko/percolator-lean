@@ -202,13 +202,13 @@ theorem limitMatcher_trigger_price_sound
   simp only [beq_iff_eq, ge_iff_le, le_iff_toNat]
   repeat (first | split | rfl)
 
-private theorem continueOnFill {c : Prop} [Decidable c] {next : SolanaM Bool} {s t : SvmState}
+theorem continueOnFill {c : Prop} [Decidable c] {next : SolanaM Bool} {s t : SvmState}
     (h : (if c then pure false else next) s = .ok true t) : ¬ c ∧ next s = .ok true t := by
   rcases (do_ite_ok_iff ..).mp h with ⟨_, bad⟩ | good
   · exact absurd ((pure_ok_iff ..).mp bad).1 (by decide)
   · exact good
 
-private theorem optionalFillChecks {p q r u : Prop} [Decidable p] [Decidable q] [Decidable r] [Decidable u]
+theorem optionalFillChecks {p q r u : Prop} [Decidable p] [Decidable q] [Decidable r] [Decidable u]
     {next : SolanaM Bool} {s t : SvmState}
     (h : (if p then if q then pure false else if r then pure false else if u then pure false else next
       else next) s = .ok true t) : next s = .ok true t := by
@@ -216,13 +216,14 @@ private theorem optionalFillChecks {p q r u : Prop} [Decidable p] [Decidable q] 
   · exact (continueOnFill (continueOnFill (continueOnFill h).2).2).2
   · exact h
 
-private theorem stopDir {b : Bool} {p q : Prop} [Decidable p] [Decidable q]
+private theorem stopDir {b trig : Bool} {p q : Prop} [Decidable p] [Decidable q]
     {next : SolanaM Bool} {s t : SvmState}
-    (h : (if (!decide (if b = true then p else q)) = true then pure false else next) s = .ok true t) :
+    (h : (if (!trig && !decide (if b = true then p else q)) = true then pure false else next) s = .ok true t)
+    (ht : trig = false) :
     (b ≠ false → p) ∧ (b = false → q) := by
   obtain ⟨hf, _⟩ := continueOnFill h
-  exact ⟨fun hb => Classical.not_not.mp fun hn => hf (by simp [hb, hn]),
-         fun hb => Classical.not_not.mp fun hn => hf (by simp [hb, hn])⟩
+  exact ⟨fun hb => Classical.not_not.mp fun hn => hf (by simp [hb, hn, ht]),
+         fun hb => Classical.not_not.mp fun hn => hf (by simp [hb, hn, ht])⟩
 
 open Lean Elab Tactic Meta in
 local elab "cont_if " h:ident : tactic => withMainContext do
@@ -232,7 +233,8 @@ local elab "cont_if " h:ident : tactic => withMainContext do
   else throwError "ci: not ite"
 
 theorem limitMatcher_stop_trigger_direction {book offer qOff idx now : UInt64} {s t : SvmState}
-    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t) :
+    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
+    (hu : s.readU8 (orderPtrAt book idx + OrdOff.flags) &&& OrdFlag.triggered = 0) :
     let order := orderPtrAt book idx
     let buy := s.readU8 (order + OrdOff.makerIsBuy) ≠ 0
     let mark := s.readU64 (offer + 32)
@@ -248,10 +250,77 @@ theorem limitMatcher_stop_trigger_direction {book offer qOff idx now : UInt64} {
   have hL1 : (OrdType.stopLoss == OrdType.limit) = false := by decide
   have hL2 : (OrdType.takeProfit == OrdType.limit) = false := by decide
   have hL3 : (OrdType.takeProfit == OrdType.stopLoss) = false := by decide
-  constructor <;> intro hT <;> simp only [hT, hL1, hL2, hL3, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h <;>
-    (have ⟨h1, h2⟩ := stopDir h
-     exact ⟨fun hb => h1 (by simpa [bne_iff_ne] using hb),
-            fun hb => h2 (Bool.eq_false_iff.mpr fun hc => hb (bne_iff_ne.mp hc))⟩)
+  constructor
+  · intro hT
+    simp only [hT, hL1, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
+    have ⟨h1, h2⟩ := stopDir h (by simp [hu])
+    exact ⟨fun hb => h1 (by simpa [bne_iff_ne] using hb),
+           fun hb => h2 (Bool.eq_false_iff.mpr fun hc => hb (bne_iff_ne.mp hc))⟩
+  · intro hT
+    simp only [hT, hL2, hL3, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
+    have ⟨h1, h2⟩ := stopDir h (by simp [hu])
+    exact ⟨fun hb => h1 (by simpa [bne_iff_ne] using hb),
+           fun hb => h2 (Bool.eq_false_iff.mpr fun hc => hb (bne_iff_ne.mp hc))⟩
+
+theorem limitMatcher_trailing_trigger_direction {book offer qOff idx now : UInt64} {s t : SvmState}
+    (hSp : 16 ≤ s.stackSp.toNat)
+    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
+    (hu : s.readU8 (orderPtrAt book idx + OrdOff.flags) &&& OrdFlag.triggered = 0) :
+    let order := orderPtrAt book idx
+    let buy := s.readU8 (order + OrdOff.makerIsBuy) ≠ 0
+    let mark := s.readU64 (offer + 32)
+    let trigger := s.readU64 (order + OrdOff.triggerPrice)
+    let trailBps := s.readU64 (order + OrdOff.paramA)
+    s.readU8 (order + OrdOff.orderType) = OrdType.trailingStop →
+      ∃ delta : UInt64,
+        delta.toNat = (trigger.toNat * trailBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat ∧
+        (buy → trigger + delta ≤ mark) ∧ (¬ buy → delta < trigger ∧ mark ≤ trigger - delta) := by
+  unfold tryFillOrderSlot at h
+  repeat (first | svm_peel_step_ext h | cont_if h)
+  obtain ⟨_, s1, hMax, h⟩ := (bind_ok_iff ..).mp h
+  have hSp1 : 8 ≤ s1.stackSp.toNat := by
+    have ⟨_, _, hsp, _⟩ := Math.mulDiv64_ok_spec _ _ _ _ _ _ (by omega) hMax
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    rcases hsp with hsp | hsp
+    · rw [hsp]
+      omega
+    · rw [hsp, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h8]
+      omega
+  have h := optionalFillChecks h
+  dsimp only
+  intro hT
+  have hL1 : (OrdType.trailingStop == OrdType.limit) = false := by decide
+  have hL2 : (OrdType.trailingStop == OrdType.stopLoss) = false := by decide
+  have hL3 : (OrdType.trailingStop == OrdType.takeProfit) = false := by decide
+  simp only [hT, hL1, hL2, hL3, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h
+  obtain ⟨_, h⟩ := continueOnFill h
+  obtain ⟨delta, s2, hDelta, h⟩ := (bind_ok_iff ..).mp h
+  have hEq := (Math.mulDiv64Ceil_ok_spec _ _ _ _ _ _ hSp1 hDelta).2.1
+  have ⟨h1, h2⟩ := stopDir h (by simp [hu])
+  exact ⟨delta, hEq, fun hb => h1 (by simpa [bne_iff_ne] using hb), fun hb => by
+    simpa using h2 (Bool.eq_false_iff.mpr fun hc => hb (bne_iff_ne.mp hc))⟩
+
+/-- Untriggered stop/take-profit/trailing orders can only fill when their exact trigger condition holds
+    (with trailing-stop `delta` equal to `⌈trigger * trailBps / BPS_DEN⌉`). -/
+theorem tryFillOrderSlot_untriggered_stop_requires_trigger
+    {book offer qOff idx now : UInt64} {s t : SvmState}
+    (hSp : 16 ≤ s.stackSp.toNat)
+    (h : tryFillOrderSlot book offer qOff idx now s = .ok true t)
+    (hu : s.readU8 (orderPtrAt book idx + OrdOff.flags) &&& OrdFlag.triggered = 0) :
+    let order := orderPtrAt book idx
+    let buy := s.readU8 (order + OrdOff.makerIsBuy) ≠ 0
+    let mark := s.readU64 (offer + 32)
+    let trigger := s.readU64 (order + OrdOff.triggerPrice)
+    let trailBps := s.readU64 (order + OrdOff.paramA)
+    let kind := s.readU8 (order + OrdOff.orderType)
+    (kind = OrdType.stopLoss → (buy → trigger ≤ mark) ∧ (¬ buy → mark ≤ trigger)) ∧
+    (kind = OrdType.takeProfit → (buy → mark ≤ trigger) ∧ (¬ buy → trigger ≤ mark)) ∧
+    (kind = OrdType.trailingStop →
+      ∃ delta : UInt64,
+        delta.toNat = (trigger.toNat * trailBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat ∧
+        (buy → trigger + delta ≤ mark) ∧ (¬ buy → delta < trigger ∧ mark ≤ trigger - delta)) :=
+  ⟨(limitMatcher_stop_trigger_direction h hu).1, (limitMatcher_stop_trigger_direction h hu).2,
+    limitMatcher_trailing_trigger_direction hSp h hu⟩
 
 end Limit
 

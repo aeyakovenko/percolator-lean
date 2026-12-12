@@ -17007,6 +17007,114 @@ pub fn test_80_two_bankrupt_legs_winddown_exit(elf: &[u8]) {
     println!("  [t80] Two-bankrupt-legs winddown exit (single-probe & both-probe) PASSED!");
 }
 
+/// Test 88: Stop-Loss Limit trigger latch after partial fill (`OrdFlag.triggered`, bit 5, set by `limit_matcher.so`):
+///   (a) `PlaceOrder` strips caller-supplied bit 5 (`flags &&& 0x1F`), so a forged latch cannot fill at an untriggered mark
+///   (b) first partial fill (`markP <= triggerPrice`) latches bit 5 and leaves `remainingQty = 70`
+///   (c) a latched order still respects its `limitPrice` floor (`markP = 88 < 90` does NOT fill)
+///   (d) once latched, the remainder fills after `markP` retraces above `triggerPrice` (`98 > 95`, `>= limitPrice`)
+pub fn test_88_stop_limit_latch_after_partial_fill(elf: &[u8], limit_matcher_elf: &[u8]) {
+    const SYSVAR_IX_ID: Address =
+        Address::from_str_const("Sysvar1nstructions1111111111111111111111111");
+    const LIMIT_BOOK_SIZE: usize = 896;
+    const ORD_STOP_LOSS: u8 = 1;
+    const FLAG_TRIGGERED: u8 = 32;
+    const OCO_NONE: u8 = 0xFF;
+    let slot_off = |slot: usize| 256 + slot * 80;
+    let lot = POS_SCALE / 100; // `qty = 100` lots == 1 BTC
+
+    let mut e = BoringEnv::new(elf);
+    let lm_prog = Keypair::new().pubkey();
+    e.svm.add_program(lm_prog, limit_matcher_elf).expect("limit_matcher ELF load failed");
+    let btc = e.create_market(100 * POS_SCALE, 10, 1000, 500, 100, 5, 75);
+    let btc_mid = read_u64(&e.svm, &btc, 8);
+    let alice = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
+    let searcher = e.create_trader(1_000 * POS_SCALE, 200 * POS_SCALE);
+
+    let alice_ctx_kp = create_prog_acc_kp(&mut e.svm, &lm_prog, LIMIT_BOOK_SIZE);
+    let alice_ctx = alice_ctx_kp.pubkey();
+    send_ok(
+        &mut e.svm,
+        Instruction {
+            program_id: lm_prog,
+            accounts: vec![
+                AccountMeta::new(alice_ctx, true),
+                AccountMeta::new_readonly(alice.kp.pubkey(), true),
+                AccountMeta::new_readonly(e.prog_id, false),
+                AccountMeta::new_readonly(e.dex, false),
+            ],
+            data: vec![0u8],
+        },
+        &e.payer, &[&e.payer, &alice.kp, &alice_ctx_kp],
+    );
+    send_ok(&mut e.svm, ix_set_portfolio_matcher(e.prog_id, alice.pfl, alice.kp.pubkey(), Some(alice_ctx)), &e.payer, &[&e.payer, &alice.kp]);
+
+    // Alice Long 1 BTC @ $100 vs Searcher Short 1 BTC.
+    e.trade(btc, &alice, &searcher, 0, POS_SCALE);
+
+    // (a) Sell Stop-Limit: trigger <= $95, floor $90, qty 100 lots, caller tries to forge `OrdFlag.triggered`.
+    let mut d = vec![1u8, 0, ORD_STOP_LOSS, 0, FLAG_TRIGGERED, OCO_NONE];
+    d.extend_from_slice(&btc_mid.to_le_bytes());
+    d.extend_from_slice(&(90 * POS_SCALE).to_le_bytes());
+    d.extend_from_slice(&(95 * POS_SCALE).to_le_bytes());
+    d.extend_from_slice(&(100 * lot).to_le_bytes());
+    d.extend_from_slice(&0u64.to_le_bytes());
+    d.extend_from_slice(&0u64.to_le_bytes());
+    send_ok(
+        &mut e.svm,
+        Instruction {
+            program_id: lm_prog,
+            accounts: vec![AccountMeta::new(alice_ctx, false), AccountMeta::new_readonly(alice.kp.pubkey(), true)],
+            data: d,
+        },
+        &e.payer, &[&e.payer, &alice.kp],
+    );
+    assert_eq!(read_u8(&e.svm, &alice_ctx, slot_off(0) + 3), 0, "PlaceOrder must strip forged OrdFlag.triggered (bit 5)");
+    let take = |e: &BoringEnv, qty: u64| {
+        ix_trade_with_matcher(
+            e.prog_id, e.dex, btc, searcher.pfl, searcher.kp.pubkey(), alice.pfl,
+            lm_prog, alice_ctx, Some(SYSVAR_IX_ID), 4, true, qty, 0,
+        )
+    };
+    let ix = take(&e, 100 * lot);
+    send_err_custom(
+        &mut e.svm, ix, &e.payer, &[&e.payer, &searcher.kp], 301,
+        "Forged triggered flag must not fill an untriggered stop-limit at markP = 100",
+    );
+
+    // (b) markP = 94 crosses the trigger: partial fill of 30 lots latches bit 5.
+    e.update_oracle(btc, 94 * POS_SCALE, 0, 0);
+    e.refresh(btc, &alice);
+    e.refresh(btc, &searcher);
+    let ix = take(&e, 30 * lot);
+    send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &searcher.kp]);
+    assert_eq!(read_u64(&e.svm, &alice_ctx, slot_off(0) + 32), 70 * lot, "remainingQty == 70 lots after partial fill");
+    assert_eq!(read_u8(&e.svm, &alice_ctx, slot_off(0)), 1, "order stays active after a partial fill");
+    assert_eq!(read_u8(&e.svm, &alice_ctx, slot_off(0) + 3) & FLAG_TRIGGERED, FLAG_TRIGGERED, "partial fill latches OrdFlag.triggered");
+
+    // (c) Latched stop-limit still honours its `limitPrice` floor: markP = 88 < 90 must not fill.
+    e.update_oracle(btc, 88 * POS_SCALE, 0, 0);
+    e.refresh(btc, &alice);
+    e.refresh(btc, &searcher);
+    let ix = take(&e, 70 * lot);
+    send_err_custom(
+        &mut e.svm, ix, &e.payer, &[&e.payer, &searcher.kp], 301,
+        "Triggered stop-limit must still respect limitPrice (markP 88 < floor 90)",
+    );
+    assert_eq!(read_u64(&e.svm, &alice_ctx, slot_off(0) + 32), 70 * lot, "rejected fill leaves remainingQty untouched");
+
+    // (d) markP retraces to 98 (> triggerPrice 95, >= floor 90): the latched remainder still fills.
+    e.update_oracle(btc, 98 * POS_SCALE, 0, 0);
+    e.refresh(btc, &alice);
+    e.refresh(btc, &searcher);
+    let ix = take(&e, 70 * lot);
+    send_ok(&mut e.svm, ix, &e.payer, &[&e.payer, &searcher.kp]);
+    assert_eq!(read_u8(&e.svm, &alice_ctx, slot_off(0)), 0, "latched remainder fully filled and deactivated");
+    assert_eq!(read_u64(&e.svm, &alice_ctx, slot_off(0) + 32), 0, "remainingQty == 0 after the latched fill");
+    assert_eq!(count_active_legs(&e.svm, &alice.pfl), 0, "Alice fully closed via the latched stop-limit");
+    e.check("t88-after-latched-stop-limit");
+    println!("  [t88] Stop-limit trigger latch after partial fill PASSED!");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -17331,5 +17439,12 @@ mod tests {
     fn boring_80_two_bankrupt_legs_winddown_exit() {
         let e = load_elf("percolator.so");
         test_80_two_bankrupt_legs_winddown_exit(&e);
+    }
+
+    #[test]
+    fn boring_88_stop_limit_latch_after_partial_fill() {
+        let e = load_elf("percolator.so");
+        let lm = load_elf("limit_matcher.so");
+        test_88_stop_limit_latch_after_partial_fill(&e, &lm);
     }
 }

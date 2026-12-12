@@ -71,6 +71,9 @@ namespace OrdFlag
   def reduceOnly   : UInt8 := 4  -- bit 2: Reduce-Only (`mode == 1` only)
   def priceImprove : UInt8 := 8  -- bit 3: Improve limit fill price to `markPrice` when favorable
   def pauseOnRamp  : UInt8 := 16 -- bit 4: Auto-skip resting order while market is in outage catch-up ramp
+  def triggered    : UInt8 := 32 -- bit 5: internal latch set after first partial fill of SL/TP/Trailing
+                                 -- (fresh-book immutable deployment model: upgrade authority burned,
+                                 -- so every resting slot originates from `handlePlaceOrder` with bit 5 = 0)
 end OrdFlag
 
 /-! Zero-copy Multi-Order Limit Book Context (`896` bytes, 8-byte aligned):
@@ -460,6 +463,7 @@ decreasing_by
   let isFok          : Bool := (flags &&& OrdFlag.fillOrKill) != 0
   let isReduceOnly   : Bool := (flags &&& OrdFlag.reduceOnly) != 0
   let isPriceImprove : Bool := (flags &&& OrdFlag.priceImprove) != 0
+  let isTriggered    : Bool := (flags &&& OrdFlag.triggered) != 0
 
   if isReduceOnly && mode != 1 then return false
   if (flags &&& OrdFlag.pauseOnRamp) != 0 && ((← loadU8 oPtr 2) &&& 3) != 0 then return false
@@ -489,12 +493,12 @@ decreasing_by
   else if otype == OrdType.stopLoss then
     -- SL: Buy stops trigger on markP >= trigP; Sell stops trigger on markP <= trigP
     let fired := if makerIsBuy then markP >= trigP else markP <= trigP
-    if !fired then return false
+    if !isTriggered && !fired then return false
     execP ← computeTriggerExecPrice makerIsBuy markP maxDelta limitP paramA
   else if otype == OrdType.takeProfit then
     -- TP: Buy TP triggers on markP <= trigP; Sell TP triggers on markP >= trigP
     let fired := if makerIsBuy then markP <= trigP else markP >= trigP
-    if !fired then return false
+    if !isTriggered && !fired then return false
     execP ← computeTriggerExecPrice makerIsBuy markP maxDelta limitP paramA
   else if otype == OrdType.trailingStop then
     -- Trailing Stop: watermark = trigP, trailBps = paramA
@@ -503,7 +507,7 @@ decreasing_by
     let fired :=
       if makerIsBuy then markP >= trigP + trailDelta
       else (trigP > trailDelta && markP <= trigP - trailDelta)
-    if !fired then return false
+    if !isTriggered && !fired then return false
     execP ← computeTriggerExecPrice makerIsBuy markP maxDelta limitP 0
   else if otype == OrdType.twap then
     -- TWAP Slicer: sliceQty = trigP, intervalSlots = paramA (wrap-free `twapReadyU64`!)
@@ -533,8 +537,12 @@ decreasing_by
   if fillQty == 0 then return false
 
   -- Commit atomic fill: decrement `remainingQty`, deactivate if 0, update TWAP `lastFillSlot`
-  let oco8 ← loadU8 op OrdOff.ocoLink
   let rem' := rem - fillQty
+  -- Latch: first partial fill of SL/TP/Trailing keeps the remainder eligible even if the mark retraces.
+  if rem' > 0 && !isTriggered &&
+      (otype == OrdType.stopLoss || otype == OrdType.takeProfit || otype == OrdType.trailingStop) then
+    storeU8 op OrdOff.flags (flags ||| OrdFlag.triggered)
+  let oco8 ← loadU8 op OrdOff.ocoLink
   storeU64 op OrdOff.remainingQty rem'
   if rem' == 0 then
     storeU8 op OrdOff.active 0
@@ -686,7 +694,7 @@ def handlePlaceOrder (input : Ptr) : SolanaM Unit := do
   storeU8  op OrdOff.active       1
   storeU8  op OrdOff.orderType    orderType
   storeU8  op OrdOff.makerIsBuy   (if makerIsBuy != 0 then 1 else 0)
-  storeU8  op OrdOff.flags        flags
+  storeU8  op OrdOff.flags        (flags &&& 0x1F)
   storeU8  op OrdOff.ocoLink      ocoLink
   storeU64 op OrdOff.marketId     marketId
   storeU64 op OrdOff.limitPrice   limitPrice
@@ -792,6 +800,8 @@ def handleCrankTrailing (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU8 op OrdOff.active) != 0 && (← loadU8 op OrdOff.orderType) == OrdType.trailingStop) LErr.badOrderType
   SolanaM.require ((← loadU64 op OrdOff.marketId) == (← loadU64 mData MktOff.marketId)) LErr.badMarket
 
+  -- A latched (partially filled) trailing stop keeps its watermark frozen.
+  SolanaM.require (((← loadU8 op OrdOff.flags) &&& OrdFlag.triggered) == 0) LErr.badOrderType
   let markP ← loadU64 mData MktOff.markPrice
   let oldWm ← loadU64 op OrdOff.triggerPrice
   let makerIsBuy := (← loadU8 op OrdOff.makerIsBuy) != 0
