@@ -96,6 +96,7 @@ import Percolator.Verify.TypedVaultWithdrawCpi
 import Percolator.Verify.TypedVaultWithdrawFinal
 import Percolator.Verify.TypedDustRouting
 import Percolator.Verify.TypedVaultWithdrawFull
+import Percolator.Verify.TypedLiqMultiLegExists
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -224,6 +225,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedVaultWithdrawFinal.",
     "Percolator.Verify.TypedDustRouting.",
     "Percolator.Verify.TypedVaultWithdrawFull.",
+    "Percolator.Verify.TypedLiqMultiLegExists.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try

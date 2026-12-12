@@ -55,3 +55,4 @@ import Percolator.Verify.TypedLiqAdlExports
 import Percolator.Verify.TypedSequentialShortfall
 import Percolator.Verify.TypedDustRouting
 import Percolator.Verify.TypedVaultWithdrawFull
+import Percolator.Verify.TypedLiqMultiLegExists
