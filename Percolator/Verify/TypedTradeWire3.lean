@@ -2010,6 +2010,8 @@ structure TradeCreditEvidence {c metas signers ix pid n}
     key = b.key l ∨ key = b.key r ∨ ∃ a, c.accts key = some a ∧ ¬ IsPflAcct pid a)
   backward : ∀ key a, (commitTx c metas signers sPost).accts key = some a → IsPflAcct pid a →
     key = b.key l ∨ key = b.key r ∨ ∃ old, c.accts key = some old ∧ IsPflAcct pid old
+  dexFrame : ∀ key a, key ≠ b.key d → c.accts key = some a → IsDexAcct pid a →
+    (commitTx c metas signers sPost).accts key = some a
 
 private theorem credit_evidence_of_memory {c metas signers ix pid n}
     (b : TxSlotBundle c metas signers ix pid n) {sPost : SvmState} {d l r : Fin n}
@@ -2048,8 +2050,27 @@ private theorem credit_evidence_of_memory {c metas signers ix pid n}
       · exact Or.inl rfl
       · exact Or.inr (Or.inl rfl)
       · exact Or.inr (Or.inr ((market i hm).not_pfl_post (by decide) (header (market i hm)))))
+  have dexFrame : ∀ key a, key ≠ b.key d → c.accts key = some a → IsDexAcct pid a →
+      (commitTx c metas signers sPost).accts key = some a := by
+    intro key a ne old live
+    have clash {j : Fin n} {sz : UInt64} {magic : UInt32} (o : Owned b j sz magic)
+        (diff : sz.toNat ≠ Dex.size.toNat) (eq : b.key j = key) : False := by
+      have at_ : c.accts key = some (b.acct j) := eq ▸ o.old
+      obtain rfl := Option.some.inj (old.symm.trans at_)
+      exact diff (o.is.2.1.symm.trans live.2.1)
+    refine ((b.commitTx_untouched_of_memStackOr rfl allMem (fun i nd eq mem => ?_)
+      (notNew_of_present old)).trans old)
+    rcases List.mem_append.mp mem with hc | hd
+    · obtain ⟨⟨o, lookup, owner⟩, _⟩ := foreign i hc
+      obtain rfl := Option.some.inj (old.symm.trans (eq ▸ lookup))
+      exact owner live.1
+    · rcases data i hd with rfl | rfl | rfl | hm
+      · exact ne eq.symm
+      · exact clash left (by decide) eq
+      · exact clash right (by decide) eq
+      · exact clash (market i hm) (by decide) eq
   exact ⟨dex, left, right, different, header dex, header left, header right,
-    lp, rp, ld, rd, credit, frame, backward⟩
+    lp, rp, ld, rd, credit, frame, backward, dexFrame⟩
 
 private theorem dataSlots_frame {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n}
     {d m l r : Fin n} (dex : Owned b d Dex.size MAGIC_DEX) (mkt : Owned b m Market.size MAGIC_MARKET)

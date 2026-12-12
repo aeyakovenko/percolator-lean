@@ -163,6 +163,48 @@ theorem settleAndRefreshLeg_credit_pres {d m p i cur ret : Ptr} {s t : SvmState}
   ⟨(settleAndRefreshLeg_pres pf hi cur active room run).2.2.1,
     settleAndRefreshLeg_credit pf hi room run⟩
 
+/-- Every key other than the two traded portfolios keeps its portfolio credit, for any DEX key. -/
+theorem trade_keyPres {c metas signers ix pid n} {sPost : SvmState}
+    {b : TxSlotBundle c metas signers ix pid n} {d l r : Fin n}
+    (e : TradeCreditEvidence b sPost d l r) (dexKey : Pubkey) (key : Pubkey)
+    (nl : key ≠ b.key l) (nr : key ≠ b.key r) :
+    KeyPres pid dexKey c (commitTx c metas signers sPost) key := by
+  have no_new (a : ChainAcct) (lookup : (commitTx c metas signers sPost).accts key = some a)
+      (live : IsPflAcct pid a) : ∃ old, c.accts key = some old ∧ IsPflAcct pid old := by
+    rcases e.backward key a lookup live with eq | eq | old
+    · exact (nl eq).elim
+    · exact (nr eq).elim
+    · exact old
+  cases ha : c.accts key with
+  | none =>
+    apply nonlive_key
+    · intro a lookup
+      exact nomatch ha.symm.trans lookup
+    · intro a lookup live
+      obtain ⟨old, lookup, _⟩ := no_new a lookup live
+      exact nomatch ha.symm.trans lookup
+  | some a =>
+    by_cases live : IsPflAcct pid a
+    · have clean : ¬ (key = b.key l ∨ key = b.key r ∨
+          ∃ old, c.accts key = some old ∧ ¬ IsPflAcct pid old) := by
+        rintro (eq | eq | ⟨old, lookup, no⟩)
+        · exact nl eq
+        · exact nr eq
+        · obtain rfl := Option.some.inj (ha.symm.trans lookup)
+          exact no live
+      obtain ⟨post, lookup, owner, data, _⟩ := e.frame.present key a clean ha
+      apply pair ha lookup
+      · simp only [IsPflAcct, pflOf, owner, data]
+      · simp only [portfolioCredit, pflOf, data]
+    · apply nonlive_key
+      · intro old lookup h
+        obtain rfl := Option.some.inj (ha.symm.trans lookup)
+        exact live h
+      · intro post lookup h
+        obtain ⟨old, lookup, oldLive⟩ := no_new post lookup h
+        obtain rfl := Option.some.inj (ha.symm.trans lookup)
+        exact live oldLive
+
 /-- Commit the checked trade credit equation and its account frame. -/
 theorem of_trade_evidence {c metas signers ix pid n} {sPost : SvmState}
     {b : TxSlotBundle c metas signers ix pid n} {d l r : Fin n}
@@ -197,42 +239,7 @@ theorem of_trade_evidence {c metas signers ix pid n} {sPost : SvmState}
   have postL := (congrArg PortfolioHeader.dex rl).trans (e.leftPres.2.1.trans e.leftDex)
   have postR := (congrArg PortfolioHeader.dex rr).trans (e.rightPres.2.1.trans e.rightDex)
   apply of_pair_delta sums
-  · intro key nl nr
-    have no_new (a : ChainAcct) (lookup : (commitTx c metas signers sPost).accts key = some a)
-        (live : IsPflAcct pid a) : ∃ old, c.accts key = some old ∧ IsPflAcct pid old := by
-      rcases e.backward key a lookup live with eq | eq | old
-      · exact (nl eq).elim
-      · exact (nr eq).elim
-      · exact old
-    cases ha : c.accts key with
-    | none =>
-      apply nonlive_key
-      · intro a lookup
-        exact nomatch ha.symm.trans lookup
-      · intro a lookup live
-        obtain ⟨old, lookup, _⟩ := no_new a lookup live
-        exact nomatch ha.symm.trans lookup
-    | some a =>
-      by_cases live : IsPflAcct pid a
-      · have clean : ¬ (key = b.key l ∨ key = b.key r ∨
-            ∃ old, c.accts key = some old ∧ ¬ IsPflAcct pid old) := by
-          rintro (eq | eq | ⟨old, lookup, no⟩)
-          · exact nl eq
-          · exact nr eq
-          · obtain rfl := Option.some.inj (ha.symm.trans lookup)
-            exact no live
-        obtain ⟨post, lookup, owner, data, _⟩ := e.frame.present key a clean ha
-        apply pair ha lookup
-        · simp only [IsPflAcct, pflOf, owner, data]
-        · simp only [portfolioCredit, pflOf, data]
-      · apply nonlive_key
-        · intro old lookup h
-          obtain rfl := Option.some.inj (ha.symm.trans lookup)
-          exact live h
-        · intro post lookup h
-          obtain ⟨old, lookup, oldLive⟩ := no_new post lookup h
-          obtain rfl := Option.some.inj (ha.symm.trans lookup)
-          exact live oldLive
+  · exact fun key nl nr => trade_keyPres e _ key nl nr
   · have different := b.key_ne e.different e.left.nd e.right.nd
     have credit := e.credit
     unfold TradeCreditFlow at credit
