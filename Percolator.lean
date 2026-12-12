@@ -22,6 +22,8 @@ import Percolator.Verify.TypedPortfolioSumsT1
 import Percolator.Verify.TypedPortfolioSumsT2
 import Percolator.Verify.TypedUnwindStutter
 import Percolator.Verify.TypedRewardExitLiveness
+import Percolator.Verify.TypedRewardClaimExists
+import Percolator.Verify.TypedRewardClaimTail
 import Percolator.Verify.TypedWithdrawQueueNi
 import Percolator.Verify.TypedReduceOnlyAdmission
 import Percolator.Verify.TypedWithdrawQueueNiAgave
