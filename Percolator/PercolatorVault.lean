@@ -764,6 +764,104 @@ def loadFreshPvNav
   let navDep    ← checkedAdd64 totCap posPnlSum
   return (totCap, navDep)
 
+/-- Skip `rem` account cursors forward from `cur` (variable-size aware via `nextCursor`). -/
+def pvSkipAccounts (cur rem : UInt64) : SolanaM UInt64 := do
+  if h : rem > 0 then
+    let nxt ← AccountView.nextCursor cur
+    pvSkipAccounts nxt (rem - 1)
+  else
+    return cur
+termination_by rem.toNat
+decreasing_by
+  have hpos : 0 < rem.toNat := UInt64.lt_iff_toNat_lt.mp h
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  change (rem - 1).toNat < rem.toNat
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h1]
+  omega
+
+/-- `DepositVault` trailing-market count. Flat vault (`vaultPfl.totalIm == 0`): `n - 10` markets, no extras.
+    Open vault: `n = 11 + 2k` (`k >= 1` markets, then `ammCtx`, then `k` live feeds) and returns `k`. -/
+@[noinline] def pvDepositMktCount (vData : Ptr) (vaultPfl : AccountView) (n : UInt64) : SolanaM UInt64 := do
+  SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl) (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
+  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size) Err.invalidAccountData
+  let preIm ← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm
+  if preIm == 0 then
+    return n - 10
+  else
+    SolanaM.require (n >= 13 && ((n - 11) &&& 1) == 0) Err.notEnoughAccountKeys
+    return (n - 11) >>> 1
+
+/-- One `(market, feed)` pair of the deposit live-spot alignment: same-slot crank and the `ammCtx`-pinned
+    feed accepted within `maxConfBps` with `feedP == markP` exactly (zero mid-ramp catch-up lag). -/
+@[noinline] def pvDepositPairAligned (vData ammData : Ptr) (percProg mkt feed : AccountView)
+    (curSlot curTs : UInt64) : SolanaM Unit := do
+  requireNonDup mkt
+  requireNonDup feed
+  SolanaM.require (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen mkt) == MktOff.size) Err.invalidAccountData
+  let mData := AccountView.dataPtr mkt
+  SolanaM.require ((← loadU32 mData MktOff.magic) == MAGIC_MARKET) PErr.invalidMagic
+  SolanaM.require (← pubkeyEq (mData + MktOff.dex) (vData + PvOff.dex)) PErr.dexMismatch
+  SolanaM.require ((← loadU64 mData MktOff.lastOracleSlot) == curSlot) PErr.oracleStale
+  let mid ← loadU64 mData MktOff.marketId
+  let nAllowed := (← loadU8 ammData OracleAmmMatcher.AmmOff.allowedCount).toUInt64
+  SolanaM.require (nAllowed >= 1 && nAllowed <= MAX_LEGS) VErr.marketNotAllowed
+  let mSlot ← OracleAmmMatcher.findAmmMarketSlotLoop ammData mid 0 nAllowed
+  SolanaM.require (mSlot < nAllowed) VErr.marketNotAllowed
+  let sPtr := ammData + OracleAmmMatcher.AmmOff.slotsBase + mSlot * OracleAmmMatcher.AmmOff.slotStride
+  let feedType   ← loadU8  sPtr OracleAmmMatcher.AmmSlotOff.feedType
+  let flags      ← loadU8  sPtr OracleAmmMatcher.AmmSlotOff.flags
+  let maxFeedAge ← loadU64 sPtr OracleAmmMatcher.AmmSlotOff.maxFeedAge
+  let maxConfBps ← loadU64 sPtr OracleAmmMatcher.AmmSlotOff.maxConfBps
+  SolanaM.require (feedType != OracleAdapter.FEED_CUSTOM) VErr.matcherNotAllowed
+  let (feedP, feedC) ← OracleAdapter.parseOracleFeed feed
+    (sPtr + OracleAmmMatcher.AmmSlotOff.feedAccount)
+    (sPtr + OracleAmmMatcher.AmmSlotOff.feedOwner)
+    (sPtr + OracleAmmMatcher.AmmSlotOff.feedId)
+    feedType ((flags &&& 1) != 0) false maxFeedAge curSlot curTs
+  let maxC ← mulDiv64 feedP maxConfBps BPS_DEN
+  SolanaM.require (feedC <= maxC) OracleAdapter.OErr.feedWideConf
+  SolanaM.require ((← loadU64 mData MktOff.markPrice) == feedP) VErr.spotDiverged
+
+/-- Walk the `k` `(market, feed)` pairs of an open-vault deposit. -/
+def pvDepositPairsLoop (vData ammData : Ptr) (percProg : AccountView) (mc fc rem curSlot curTs : UInt64) :
+    SolanaM Unit := do
+  if h : rem > 0 then
+    pvDepositPairAligned vData ammData percProg mc fc curSlot curTs
+    let mn ← AccountView.nextCursor mc
+    let fn ← AccountView.nextCursor fc
+    pvDepositPairsLoop vData ammData percProg mn fn (rem - 1) curSlot curTs
+  else
+    return ()
+termination_by rem.toNat
+decreasing_by
+  have hpos : 0 < rem.toNat := UInt64.lt_iff_toNat_lt.mp h
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  change (rem - 1).toNat < rem.toNat
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h1]
+  omega
+
+/-- Live-spot alignment of an open-vault deposit (#95-C). No-op when `vaultPfl.totalIm == 0`. Otherwise `ammCtx`
+    follows the `k` markets (`mCtx = [mktStart, percKey, k]`) and is bound to `vaultPfl.matcherCtx`, and each market
+    must match its live feed exactly. -/
+@[noinline] def pvCheckDepositSpotAligned (vData : Ptr) (vaultPfl percProg : AccountView)
+    (mCtx : Ptr) : SolanaM Unit := do
+  if (← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm) != 0 then
+    let fData := AccountView.dataPtr vaultPfl
+    let mktStart ← loadU64 mCtx 0
+    let nMkts ← loadU64 mCtx 16
+    let ammCtx ← pvSkipAccounts mktStart nMkts
+    requireNonDup ammCtx
+    SolanaM.require (← pubkeyEq (AccountView.keyPtr ammCtx) (fData + PflOff.matcherCtx)) VErr.matcherNotAllowed
+    SolanaM.require (← pubkeyEq (AccountView.ownerPtr ammCtx) (vData + PvOff.allowedMatcherProg))
+      VErr.matcherNotAllowed
+    SolanaM.require ((← AccountView.dataLen ammCtx) == OracleAmmMatcher.AmmOff.size) VErr.matcherNotAllowed
+    let ammData := AccountView.dataPtr ammCtx
+    SolanaM.require ((← loadU32 ammData 0) == MAGIC_MRET) VErr.matcherNotAllowed
+    let feedStart ← AccountView.nextCursor ammCtx
+    let (curSlot, curTs) ← OracleAdapter.getClockSlotAndTs
+    pvDepositPairsLoop vData ammData percProg mktStart feedStart nMkts curSlot curTs
+
 /-- Saturating `UInt64` addition (monotonic counters never wrap). -/
 @[inline] def satAdd64 (a b : UInt64) : UInt64 :=
   if a <= 0xFFFFFFFFFFFFFFFF - b then a + b else 0xFFFFFFFFFFFFFFFF
@@ -1136,7 +1234,8 @@ def handleSetVaultMatcher (input : Ptr) : SolanaM Unit := do
     donation behind dead shares on first deposit!).
     Accounts (10+): `0. vault (W)`, `1. receipt (W, S on first deposit)`, `2. depositor (S)`, `3. depositorTok (W)`,
     `4. dex (W)`, `5. vaultPfl (W)`, `6. mint`, `7. dexVault (W)`, `8. tokProg`, `9. percProg`,
-    followed by trailing readonly `Market` accounts for open legs.
+    followed by trailing readonly `Market` accounts for open legs. Open vault (`totalIm > 0`, #95-C): `n = 11 + 2k`,
+    i.e. `k` markets, then the bound `ammCtx`, then `k` matching live `Feed` accounts.
     Ix data (9B or 17B): `[2, amount:u64]` or `[2, amount:u64, minSharesOut:u64]`. -/
 def handleDepositVault (input : Ptr) : SolanaM Unit := do
   let (n, vault, ix, progId) ← parseIxOnly input
@@ -1183,13 +1282,15 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
 
   let minSharesOut ← OracleAmmMatcher.ammOptIxU64 ix 17 9
   let curSlot ← getClockSlot
-  let nMkts := n - 10
+  let nMkts ← pvDepositMktCount vData vaultPfl n
   let mktStart ← if nMkts > 0 then AccountView.nextCursor percProg else pure 0
   let mCtx ← stackAlloc 24
   storeU64 mCtx 0  mktStart
   storeU64 mCtx 8  (AccountView.keyPtr percProg)
   storeU64 mCtx 16 nMkts
   let (totCap, navDep) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot 1
+  -- Issue #95-C: open-vault deposits must price at exact live spot (`markP == feedP`), never mid-ramp.
+  pvCheckDepositSpotAligned vData vaultPfl percProg mCtx
   -- Issue #121 fix (0 ABI change): require symmetric realized NAV (`navDep == totCap`, i.e.,
   -- `Σ posPnl == 0`) on deposits! Prevents newcomers from paying face value for unsettled or
   -- ADL-haircutted `posPnl` that is excluded from withdrawal NAV (`totCap`), while preserving

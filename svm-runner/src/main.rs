@@ -1163,6 +1163,23 @@ fn ix_deposit_pv_mkts(
     Instruction { program_id: pv_prog, accounts, data }
 }
 
+/// Open-vault `DepositVault` (#95-C): `k` markets, then the bound `OracleAmmCtx`, then the `k` matching live feeds.
+#[allow(clippy::too_many_arguments)]
+fn ix_deposit_pv_open(
+    pv_prog: Address, vault: Address, receipt: Address, depositor: Address,
+    depositor_tok: Address, dex: Address, pv_pfl: Address, mint: Address,
+    dex_vault: Address, tok_prog: Address, perc_prog: Address, amount: u64,
+    mkts: &[Address], amm_ctx: Address, feeds: &[Address],
+) -> Instruction {
+    let mut ix = ix_deposit_pv_mkts(pv_prog, vault, receipt, depositor, depositor_tok, dex, pv_pfl, mint,
+        dex_vault, tok_prog, perc_prog, amount, mkts);
+    ix.accounts.push(AccountMeta::new_readonly(amm_ctx, false));
+    for &f in feeds {
+        ix.accounts.push(AccountMeta::new_readonly(f, false));
+    }
+    ix
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ix_deposit_pv(
     pv_prog: Address, vault: Address, receipt: Address, depositor: Address,
@@ -5213,7 +5230,7 @@ fn main() {
     // Attack 3 (Stale-NAV front-running): advance 1 slot -> DepositVault MUST reject (Custom(122))!
     h_slot += 1; h_ts += 1;
     { let mut clk: Clock = svm.get_sysvar(); clk.slot = h_slot; clk.unix_timestamp = h_ts; svm.set_sysvar(&clk); }
-    send_err_custom(&mut svm, ix_deposit_pv(pv_prog, pv_vault, lp1_rec, h_lp1.pubkey(), h_lp1_tok, h_dex, pv_pfl, mint, h_vault, TOKEN_PROGRAM_ID, prog_id, POS_SCALE), &payer, &[&payer, &h_lp1], 122, "PercolatorVault blocks DepositVault with stale open leg");
+    send_err_custom(&mut svm, ix_deposit_pv_open(pv_prog, pv_vault, lp1_rec, h_lp1.pubkey(), h_lp1_tok, h_dex, pv_pfl, mint, h_vault, TOKEN_PROGRAM_ID, prog_id, POS_SCALE, &[h_mkts[0]], pv_amm_ctx, &[h_feeds[0]]), &payer, &[&payer, &h_lp1], 122, "PercolatorVault blocks DepositVault with stale open leg");
     // Taker closes Long 2.0 against AMM Vault -> refresh open leg on new slot, then AMM Vault realizes spreads!
     svm.set_account(h_feeds[0], Account { lamports: 10_000_000, data: make_pyth_v2(h_fids[0], 10_000_000_000, 5_000_000, -8, h_ts, h_slot, 1), owner: pyth_prog_id, executable: false, rent_epoch: 0 }).unwrap();
     send_ok(&mut svm, ix_refresh_leg(prog_id, h_dex, h_mkts[0], pv_pfl, false), &payer, &[&payer]);
@@ -5963,7 +5980,7 @@ fn main() {
                     }
                     if act == 14 {
                         let amt = ((next_u64() % 100) + 1) * POS_SCALE;
-                        if send_ixs_try(&mut svm, &[ix_deposit_pv_mkts(pv_prog, f_pv_vault, f_pv_recs[li], f_pv_lps[li].pubkey(), f_pv_toks[li], f_dex, f_pv_pfl, mint, f_vault, TOKEN_PROGRAM_ID, prog_id, amt, &[f_btc_mkt, f_eth_mkt])], &payer, &[&payer, &f_pv_lps[li]]).is_ok() {
+                        if send_ixs_try(&mut svm, &[ix_deposit_pv_open(pv_prog, f_pv_vault, f_pv_recs[li], f_pv_lps[li].pubkey(), f_pv_toks[li], f_dex, f_pv_pfl, mint, f_vault, TOKEN_PROGRAM_ID, prog_id, amt, &[f_btc_mkt, f_eth_mkt], f_amm_ctx, &[f_btc_feed, f_eth_feed])], &payer, &[&payer, &f_pv_lps[li]]).is_ok() {
                             f_ok += 1; f_pv_ops += 1;
                         }
                     } else {

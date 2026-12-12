@@ -752,10 +752,12 @@ private theorem depositChecks {input : Ptr} {s t : SvmState}
     exact ⟨(), _, h⟩
   obtain ⟨_, _, h⟩ := (do_bind_pure_ok_iff (pvOptIxPure _ _ _) ..).mp h
   step h with slot _ _
+  step h with nMk _ _
   obtain ⟨_, _, h⟩ := rI rS rS h
   step h with mCtx _ _
   (iterate 3 skipStep h)
   obtain ⟨⟨cap, nav⟩, navOut, hNav, h⟩ := (bind_ok_iff ..).mp h
+  step h with chk _ _
   svm_peel_step_ext h
   have hCapEq : nav = cap := hg
   rw [hCapEq] at hNav
