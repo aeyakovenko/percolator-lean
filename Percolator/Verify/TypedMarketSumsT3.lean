@@ -14,7 +14,7 @@ private structure Quad where
   d : Ptr
   m : Ptr
   p : Bool → Ptr
-private abbrev Quad.QF (Q : Quad) : Prop := QuadFrame Q.d Q.m (Q.p true) (Q.p false)
+abbrev Quad.QF (Q : Quad) : Prop := QuadFrame Q.d Q.m (Q.p true) (Q.p false)
 private theorem _root_.Percolator.Verify.TypedTradeWire3.QuadFrame.pfb {Q : Quad} (qf : Q.QF) :
     ∀ b, PFrame Q.d Q.m (Q.p b)
   | true => qf.pfL
@@ -33,7 +33,7 @@ private theorem md_pfl (pf : PFrame d m p) (hHi : s.stackSp.toNat ≤ STACK_MEM_
     (Market.read_eq_of_mem_agree pf.vm (mem.read_eq_of_disj pf.vm pf.vm.1 hHi
       fun _ hx hm => not_inSpan_of_spansDisjoint (spansDisjoint_symm pf.mp) hx hm))
 /-- `MktDelta` together with the monotone stack pointer, so chained `omega` side goals close. -/
-private def Md (s s' : SvmState) (d m : Ptr) : Prop := MktDelta s s' d m ∧ s'.stackSp.toNat ≤ s.stackSp.toNat
+def Md (s s' : SvmState) (d m : Ptr) : Prop := MktDelta s s' d m ∧ s'.stackSp.toNat ≤ s.stackSp.toNat
 private theorem Md.of_pair {k : Nat} {d m : Ptr} (h : StackStep s s' k ∧ MktDelta s s' d m) :
     StackStep s s' k ∧ Md s s' d m := ⟨h.1, h.2, h.1.2⟩
 @[local svm_symexec_rule]
@@ -420,10 +420,10 @@ private theorem netted_md {args : Ptr} (qf : Q.QF) (room : StackRoom s 3368)
   unfold StackStep at a3
   have q4 := tail_md (sub := subArgs) (s0 := s) qf hSub hHi (by omega) (by omega) h
   exact MS.mono (MS.trans q3 q4) (by omega)
-private theorem owned_valid {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n} {i : Fin n}
+theorem owned_valid {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n} {i : Fin n}
     {sz : UInt64} {magic : UInt32} (o : Owned b i sz magic) : SpanValid (b.dataPtr i.val) sz :=
   FrameAuto.slot_spanValid (FrameAuto.slot_data_span o.nd (Nat.le_add_right_of_le o.fits)) o.nd
-private theorem owned_quad {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n}
+theorem owned_quad {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n}
     {d m l r : Fin n} (dex : Owned b d Dex.size MAGIC_DEX) (mkt : Owned b m Market.size MAGIC_MARKET)
     (left : Owned b l PflOff.size MAGIC_PORTFOLIO) (right : Owned b r PflOff.size MAGIC_PORTFOLIO)
     (dm : d ≠ m) (dl : d ≠ l) (dr : d ≠ r) (ml : m ≠ l) (mr : m ≠ r) (lr : l ≠ r) :
@@ -438,12 +438,12 @@ private theorem pure_ite_bind' {α β : Type} {c : Prop} [Decidable c] {a b : So
     (h : (if c then a >>= f else b >>= f) s = .ok r s') : ∃ v, f v s = .ok r s' := by
   split at h
   all_goals exact (SvmPeel.bind_pureM_ok h).imp fun _ => And.right
-private theorem core_top {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS) (hlo : 3368 ≤ s.stackSp.toNat)
+theorem core_top {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS) (hlo : 3368 ≤ s.stackSp.toNat)
     (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : tradeCore d m pL pS args s = .ok () s') :
     StackStep s s' 3368 ∧ Md s s' d m :=
   have c := core_md (Q := ⟨d, m, fun b => cond b pL pS⟩) qf ⟨by omega, hHi⟩ h
   ⟨KernelSpecs.stackStep_mono c.1 (by decide), c.2⟩
-private theorem netted_top {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS) (hlo : 3368 ≤ s.stackSp.toNat)
+theorem netted_top {d m pL pS args : Ptr} (qf : QuadFrame d m pL pS) (hlo : 3368 ≤ s.stackSp.toNat)
     (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : tradeNettedCore d m pL pS args s = .ok () s') :
     StackStep s s' 3368 ∧ Md s s' d m :=
   netted_md (Q := ⟨d, m, fun b => cond b pL pS⟩) qf ⟨hlo, hHi⟩ h

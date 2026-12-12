@@ -680,7 +680,7 @@ theorem debitLegRaw_pres {d m p : Ptr} (pf : PFrame d m p)
     StackStep s s' 40 ∧ s'.slot = s.slot :=
   rawLeg_pres (side := none) pf hi hAct hSp h
 /-! ### 4. Composite Core Kernels (`bilateralReduceCore`, `tradeCore`, `tradeNettedCore`) & H2b Netted IM -/
-private theorem MemBelowBoundOr.quad_unchanged {d m pL pS : Ptr} (qf : QuadFrame d m pL pS)
+theorem MemBelowBoundOr.quad_unchanged {d m pL pS : Ptr} (qf : QuadFrame d m pL pS)
     {bound : Nat} {s s' : SvmState} (hHi : bound ≤ STACK_MEM_HI.toNat)
     (h : MemBelowBoundOr bound s s' (fun _ => False)) :
     Dex.read s' d = Dex.read s d ∧ Market.read s' m = Market.read s m ∧
@@ -1717,7 +1717,7 @@ variable {d m pL pS args : Ptr} {s s' : SvmState} {mode : UInt8}
 
 /-- Both handlers dispatch the same core. The frame is expressed in the caller's
 portfolio order, while the IM evidence records the actual core order. -/
-private theorem tradeDispatch_spec (takerLong : Bool) (qf : QuadFrame d m pL pS)
+theorem tradeDispatch_spec (takerLong : Bool) (qf : QuadFrame d m pL pS)
     (room : StackRoom s 3368)
     (run : (if mode == 4 then tradeNettedCore d m (cond takerLong pL pS) (cond takerLong pS pL) args
       else tradeCore d m (cond takerLong pL pS) (cond takerLong pS pL) args) s = .ok () s') :
@@ -1804,7 +1804,7 @@ theorem commitTx_no_new_portfolios {c metas signers ix pid n}
     · exact (no a lookup live).elim
 
 /-- A non-dup header outside the fully dirty `cpi` slots survives a frame on those slots plus dirty data. -/
-private theorem hdr_unchanged_of_memStackOr_dirtyDataSlots
+theorem hdr_unchanged_of_memStackOr_dirtyDataSlots
     {c metas signers ix progId k} (b : TxSlotBundle c metas signers ix progId k) {s1 s2 : SvmState}
     {cpi dirty : List Nat} (hMem : MemStackOr s1 s2 (fun x => b.inDirtySlots cpi x ∨ b.inDirtyDataSlots dirty x))
     {i : Fin k} (hi : b.nonDup i = true) (hCpi : i.val ∉ cpi) : AccMemUnchanged s1 s2 (b.slotPtr i.val) 88 := by
@@ -1837,7 +1837,7 @@ structure Owned {c metas signers ix pid n} (b : TxSlotBundle c metas signers ix 
   old : c.accts (b.key i) = some (b.acct i)
   is : (b.acct i).owner = pid ∧ (b.acct i).data.size = size.toNat ∧ byteArrayReadU32 (b.acct i).data 0 = magic
 
-private theorem Owned.of_checks {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n} {i : Fin n}
+theorem Owned.of_checks {c metas signers ix pid n} {b : TxSlotBundle c metas signers ix pid n} {i : Fin n}
     {size : UInt64} {magic : UInt32} {s : SvmState} (nd : b.nonDup i = true) (fit : 4 ≤ size.toNat)
     (wr : s.readU8 (b.slotPtr i.val + ABI.accIsWritableOffset) ≠ 0)
     (own : accOwner s (b.slotPtr i.val) = readPubkey s b.progIdPtr)
@@ -2173,14 +2173,14 @@ theorem checkOwnedMagic_fields {acc : AccountView} {pid : Ptr} {sz : UInt64} {mg
       s.readU64 (acc + ABI.accDataLenOffset) = sz ∧ s.readU32 (AccountView.dataPtr acc) = mg ∧ s' = s := by
   svm_symexec h using [@checkOwnedMagic, @checkMagic]
   exact ⟨howned, howned_1, howned_2, hpost⟩
-private theorem prep_arith {mktArr reqBuf i : UInt64} (hi : i.toNat < 8) (hRM : reqBuf.toNat + 416 ≤ mktArr.toNat)
+theorem prep_arith {mktArr reqBuf i : UInt64} (hi : i.toNat < 8) (hRM : reqBuf.toNat + 416 ≤ mktArr.toNat)
     (hM : mktArr.toNat + 64 ≤ STACK_MEM_HI.toNat) :
     (i + 1).toNat = i.toNat + 1 ∧ (mktArr + i * 8).toNat = mktArr.toNat + i.toNat * 8 ∧
       (reqBuf + 32 + i * 48).toNat = reqBuf.toNat + 32 + i.toNat * 48 ∧ UInt64.ofNat (i.toNat * 8) = i * 8 := by
   have : STACK_MEM_HI.toNat = 12884901888 := rfl
   refine ⟨?_, ?_, ?_, ?_⟩
   all_goals u64_arith
-private theorem step_checkDistinct {β : Type} {r : β} {s t : SvmState} {arr mid n : UInt64}
+theorem step_checkDistinct {β : Type} {r : β} {s t : SvmState} {arr mid n : UInt64}
     {f : Unit → SolanaM β} (run : (checkDistinctMarketIdLoop arr mid 0 n >>= f) s = .ok r t) :
     f () s = .ok r t := by
   obtain ⟨⟨⟩, u, scan, rest⟩ := (bind_ok_iff ..).mp run
@@ -2193,7 +2193,7 @@ private theorem step_checkDistinct {β : Type} {r : β} {s t : SvmState} {arr mi
       rw [checkDistinctMarketIdLoop, dite_eq_right hi]
       exact PureM.pure _
   exact same 0 _ _ _ scan ▸ rest
-private theorem prepMatcherOffersLoop_spec {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey}
+theorem prepMatcherOffersLoop_spec {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey}
     {ix : ByteArray} (hB : AgaveTxBounds c metas signers ix) (progId : Pubkey)
     {mktArr reqBuf ctxBuf k afterMkts : Ptr} {i : UInt64} {s sEnd : SvmState}
     (hiLe : i.toNat ≤ k.toNat) (hkLe : k.toNat ≤ 8) (hMLen : 6 + k.toNat ≤ metas.length)
@@ -2283,7 +2283,7 @@ private theorem prepMatcherOffersLoop_spec {c : AccountDb} {metas : List TxAccMe
     have hi8 := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hi8)
     change 8 ≤ i.toNat at hi8
     exact ⟨rfl, rfl, fun _ _ => rfl, by rw [← hcur, show i.toNat = k.toNat by omega], fun j _ _ => by omega⟩
-private theorem packedLen_pos {k tag : UInt64} (hk : k.toNat ≤ 8) (hT : tag.toNat < 2 ^ 8) :
+theorem packedLen_pos {k tag : UInt64} (hk : k.toNat ≤ 8) (hT : tag.toNat < 2 ^ 8) :
     1 ≤ ((((32 + k * 48) <<< 8) ||| tag) >>> 8).toNat := by
   have hz : tag >>> 8 = 0 := UInt64.toNat_inj.mp (by svm_u64_arith)
   rw [UInt64.shiftRight_or, hz, UInt64.or_zero]
@@ -2295,7 +2295,7 @@ open CpiInvokeAuto
 
 /-- The matcher `callExternalSigned` with the context slot writable and at most two read-only bundle slots:
     stack pointer, context-dirty frame, preservation of every live `CallerStackWindow` and SPL-freedom. -/
-private theorem matcherCall_spec {c metas signers ix progId k} {b : TxSlotBundle c metas signers ix progId k}
+theorem matcherCall_spec {c metas signers ix progId k} {b : TxSlotBundle c metas signers ix progId k}
     {hCpi : VerifyCpiHandler} {req len n : UInt64} {a1 a2 : AccountView} {s s' : SvmState} (i4 i5 i1 i2 : Fin k)
     (hn : n = 1 ∨ n = 3 ∧ (b.nonDup i1 = true ∧ a1 = b.slotPtr i1.val) ∧ b.nonDup i2 = true ∧ a2 = b.slotPtr i2.val)
     (hNd4 : b.nonDup i4 = true) (hNd5 : b.nonDup i5 = true) (hPol : CpiPolicyAgave progId hCpi)
@@ -2381,7 +2381,7 @@ theorem MatcherSettlementIm.toMatcherSettlement {dex taker lp ctx : Ptr} {i : UI
   | leg hi hk hV hP1 hP2 hQ1 hQ2 hL1 hL2 hCore _ ih =>
     exact .leg hi hk hV hP1 hP2 hQ1 hQ2 hL1 hL2 (hCore.imp (fun h => ⟨h.1, h.2.1⟩) fun h => ⟨h.1, h.2.1⟩) ih
 /-- A clean serialized slot retains every prefix of its account data. -/
-private theorem cleanSlotData {c metas signers ix pid n} (b : TxSlotBundle c metas signers ix pid n)
+theorem cleanSlotData {c metas signers ix pid n} (b : TxSlotBundle c metas signers ix pid n)
     {s t : SvmState} {dirty : List Nat} (frame : MemStackOr s t (b.inDirtySlots dirty))
     {i : Fin n} (nd : b.nonDup i = true) (clean : i.val ∉ dirty)
     {size : Nat} (fit : size ≤ (b.acct i).data.size) {x : Ptr} (hx : inSpanNat (b.dataPtr i.val) size x) :
@@ -2393,7 +2393,7 @@ private theorem cleanSlotData {c metas signers ix pid n} (b : TxSlotBundle c met
 section MatcherSettlement
 variable {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
 
-private theorem settleMatcherOffersLoop_spec_full
+theorem settleMatcherOffersLoop_spec_full
     {progId : Pubkey} (b : TxSlotBundle c metas signers ix progId metas.length)
     {mktArr ctxBuf k argsBuf : Ptr} {i : UInt64} {s sEnd : SvmState}
     (hiLe : i.toNat ≤ k.toNat) (hkLe : k.toNat ≤ 8) (hMLen : 6 + k.toNat ≤ metas.length)
@@ -2564,7 +2564,7 @@ private theorem op23_setup {α : Type} {s t : SvmState} {r : α} {k8 : UInt8} {l
     rw [hsp.1, hSp] at h2
     omega
 /-- Op 23 post-CPI header check and fresh context/args setup before `settleMatcherOffersLoop`. -/
-private theorem op23_tail {α : Type} {s t : SvmState} {r : α} {mc seq a0 mktArr k a3 a4 b0 ctxBuf : Ptr}
+theorem op23_tail {α : Type} {s t : SvmState} {r : α} {mc seq a0 mktArr k a3 a4 b0 ctxBuf : Ptr}
     {f : Ptr → SolanaM α} (hRoom : StackRoom s 80) (hCtx : s.stackSp.toNat + 256 = ctxBuf.toNat)
     (hHi : ctxBuf.toNat + 56 ≤ STACK_MEM_HI.toNat)
     (h : (do

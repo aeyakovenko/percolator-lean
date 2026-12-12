@@ -69,6 +69,8 @@ import Percolator.Verify.TypedMarketSumsSV
 import Percolator.Verify.TypedMarketSumsT2
 import Percolator.Verify.TypedMarketSumsT1
 import Percolator.Verify.TypedMarketSumsT3
+import Percolator.Verify.TypedMarketSumsT4
+import Percolator.Verify.TypedMarketSumsTrace
 import Percolator.Verify.TypedMarketSumsTransport
 import Percolator.Verify.TypedGovCpiDisjoint
 import Percolator.Verify.TypedGenesisFlatExit
@@ -198,6 +200,8 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedReduceOnlyForwardPrefix.",
     "Percolator.Verify.TypedReduceOnlyForwardStep.",
     "Percolator.Verify.TypedReduceOnlyForward.",
+    "Percolator.Verify.TypedMarketSumsT4.",
+    "Percolator.Verify.TypedMarketSumsTrace.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try
