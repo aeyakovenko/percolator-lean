@@ -16385,7 +16385,8 @@ mod tests {
 
     #[test]
     fn boring_76_after_hours_premium_and_empty_quote_guard() {
-        let (core, _, _, _, _, _, _, ewma, _) = load_elfs();
+        let core = load_elf("percolator.so");
+        let ewma = load_elf("ewma_oracle.so");
         let (mut e, market, feed, crank) = after_hours_market(&core, &ewma);
         let premium = |svm: &LiteSVM| read_u64(svm, &market, MKT_PREMIUM_EWMA);
         let last = |svm: &LiteSVM| read_u64(svm, &market, MKT_LAST_ORACLE_SLOT);
@@ -16460,165 +16461,154 @@ mod tests {
 
     #[test]
     fn boring_77_issue58_start_epoch_min_batch_above_max_pot() {
-        let (e, _, _, _, _, rew, _, _, _) = load_elfs();
+        let e = load_elf("percolator.so");
+        let rew = load_elf("reward_module.so");
         test_77_issue58_start_epoch_min_batch_above_max_pot(&e, &rew);
     }
 
-    fn load_elfs() -> (Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>, Vec<u8>) {
-        let root = crate::repo_root();
-        let elf = std::fs::read(root.join("build/percolator.so"))
-            .expect("build/percolator.so missing — run ./scripts/build-and-test.sh first");
-        let matcher_elf = std::fs::read(root.join("build/matcher.so"))
-            .expect("build/matcher.so missing — run ./scripts/build-and-test.sh first");
-        let limit_matcher_elf = std::fs::read(root.join("build/limit_matcher.so"))
-            .expect("build/limit_matcher.so missing — run ./scripts/build-and-test.sh first");
-        let adapter_elf = std::fs::read(root.join("build/oracle_adapter.so"))
-            .expect("build/oracle_adapter.so missing — run ./scripts/build-and-test.sh first");
-        let pv_elf = std::fs::read(root.join("build/percolator_vault.so"))
-            .expect("build/percolator_vault.so missing — run ./scripts/build-and-test.sh first");
-        let reward_elf = std::fs::read(root.join("build/reward_module.so"))
-            .expect("build/reward_module.so missing — run ./scripts/build-and-test.sh first");
-        let oracle_amm_elf = std::fs::read(root.join("build/oracle_amm_matcher.so"))
-            .expect("build/oracle_amm_matcher.so missing — run ./scripts/build-and-test.sh first");
-        let ewma_oracle_elf = std::fs::read(root.join("build/ewma_oracle.so"))
-            .expect("build/ewma_oracle.so missing — run ./scripts/build-and-test.sh first");
-        let ins_mod_elf = std::fs::read(root.join("build/insurance_module.so"))
-            .expect("build/insurance_module.so missing — run ./scripts/build-and-test.sh first");
-        (elf, matcher_elf, limit_matcher_elf, adapter_elf, pv_elf, reward_elf, oracle_amm_elf, ewma_oracle_elf, ins_mod_elf)
+    fn load_elf(name: &str) -> Vec<u8> {
+        std::fs::read(crate::repo_root().join("build").join(name))
+            .unwrap_or_else(|e| panic!("build/{name} missing ({e}) — run ./scripts/build-and-test.sh first"))
     }
 
-    #[test] fn boring_01_deposit_withdraw_roundtrip() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_deposit_withdraw_roundtrip(&e); }
-    #[test] fn boring_02_simple_long_short_pnl() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_simple_long_short_profit_and_loss(&e); }
-    #[test] fn boring_03_scale_in_and_partial_closes() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_scale_in_and_partial_closes(&e); }
-    #[test] fn boring_04_position_flip_long_to_short() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_position_flip_long_to_short(&e); }
-    #[test] fn boring_05_exec_price_bid_ask_spread() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_exec_price_bid_ask_spread(&e); }
-    #[test] fn boring_06_funding_rate_both_directions() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_funding_rate_longs_pay_shorts_and_reverse(&e); }
-    #[test] fn boring_07_exit_orders_permutations() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_exit_orders_permutations(&e); }
-    #[test] fn boring_08_partial_and_full_liquidation() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_partial_and_full_liquidation_normal(&e); }
-    #[test] fn boring_09_liquidation_takeover_vault_style() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_liquidation_takeover_vault_style(&e); }
-    #[test] fn boring_10_cross_margin_offset_and_profit_reuse() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_cross_margin_btc_eth_offset_and_profit_reuse(&e); }
-    #[test] fn boring_11_withdraw_margin_checks_and_freshness() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_withdraw_margin_checks_and_freshness(&e); }
-    #[test] fn boring_12_matcher_amm_single_signer_fills() { let (e, m, _, _, _, _, _, _, _) = load_elfs(); test_boring_matcher_amm_single_signer_fills(&e, &m); }
-    #[test] fn boring_13_insurance_lp_deposit_yield_withdraw() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_boring_insurance_lp_deposit_fee_yield_withdraw(&e, &ins); }
-    #[test] fn boring_14_market_winddown_exit_and_tombstone() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_boring_market_winddown_exit_orders_and_tombstone(&e); }
-    #[test] fn boring_15_security_revival_and_dirty_init_regressions() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_security_revival_and_dirty_init_regressions(&e, &ins); }
-    #[test] fn boring_16_audited_security_regressions() { let (e, m, _, _, _, _, _, _, ins) = load_elfs(); test_audited_security_regressions(&e, &m, &ins); }
-    #[test] fn boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(&e, &ins); }
-    #[test] fn boring_18_mode4_netting_flip_and_adversarial_edge_cases() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_18_mode4_netting_flip_and_adversarial_edge_cases(&e); }
-    #[test] fn boring_19_flash_arb_crossing_limit_order_matchers() { let (e, _, lm, _, _, _, _, _, _) = load_elfs(); test_19_flash_arb_crossing_limit_order_matchers(&e, &lm); }
-    #[test] fn boring_20_pr8_bankrupt_settlement_blocked_regression() { let (e, m, _, _, _, _, _, _, _) = load_elfs(); test_20_pr8_bankrupt_settlement_blocked_regression(&e, &m); }
-    #[test] fn boring_21_issue107_partial_liq_post_fee_solvency() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_21_issue107_partial_liq_post_fee_solvency(&e); }
-    #[test] fn boring_22_issue110_self_made_market_overflow_dos_blocked() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_22_issue110_self_made_market_overflow_dos_blocked(&e); }
-    #[test] fn boring_23_pr9_mode1_qty_bounded_by_leg_cap() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_23_pr9_mode1_qty_bounded_by_leg_cap(&e); }
-    #[test] fn boring_24_issue113_windowed_ins_draw_and_5slot_censorship() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_24_issue113_windowed_ins_draw_and_5slot_censorship(&e); }
-    #[test] fn boring_25_network_outage_reprice_exit_snap_and_zero_ins_drain() { let (e, _, lm, adp, _, _, _, _, _) = load_elfs(); test_25_network_outage_reprice_exit_snap_and_zero_ins_drain(&e, &lm, &adp); }
-    #[test] fn boring_26_percolator_product_ux_outage_matrix() { let (e, m, _, adp, pv, _, oamm, _, _) = load_elfs(); test_26_percolator_product_ux_outage_matrix(&e, &m, &adp, &pv, &oamm); }
-    #[test] fn boring_27_builtin_percolator_funding_and_wash_attack_immunity() { let (e, _, _, adp, _, _, _, _, _) = load_elfs(); test_27_builtin_percolator_funding_and_wash_attack_immunity(&e, &adp); }
-    #[test] fn boring_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit() { let (e, m, lm, adp, pv, rew, oamm, _, _) = load_elfs(); test_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit(&e, &m, &lm, &adp, &pv, &rew, &oamm); }
-    #[test] fn boring_29_same_slot_staleness_kill_and_always_on_oracle_amm_vault() { let (e, _, _, adp, pv, _, oamm, _, _) = load_elfs(); test_29_same_slot_staleness_kill_and_always_on_oracle_amm_vault(&e, &adp, &pv, &oamm); }
-    #[test] fn boring_30_user_pov_adversarial_counterexamples() { let (e, _, lm, _, _, _, _, _, _) = load_elfs(); test_30_user_pov_adversarial_counterexamples(&e, &lm); }
-    #[test] fn boring_31_oracle_amm_lof_hardening() { let (e, _, _, adp, _, _, oamm, _, _) = load_elfs(); test_31_oracle_amm_lof_hardening_skew_cap_and_reducing_divergence(&e, &adp, &oamm); }
-    #[test] fn boring_32_issue117_active_oi_insurance_withdraw_liveness() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_32_issue117_active_oi_insurance_withdraw_liveness(&e, &ins); }
-    #[test] fn boring_33_issue121_pv_symmetric_nav_no_newcomer_loss() { let (e, _, _, adp, pv, _, oamm, _, _) = load_elfs(); test_33_issue121_pv_symmetric_nav_no_newcomer_loss(&e, &adp, &pv, &oamm); }
-    #[test] fn boring_34_btc_eth_multi_market_oracle_amm_vault_and_bounty_invariants() { let (e, _, _, adp, pv, _, oamm, _, ins) = load_elfs(); test_34_btc_eth_multi_market_oracle_amm_vault_and_bounty_invariants(&e, &adp, &pv, &oamm, &ins); }
-    #[test] fn boring_35_ev_plus_glft_cross_beta_vpin_and_quad_impact() { let (e, _, _, adp, pv, _, oamm, _, _) = load_elfs(); test_35_ev_plus_glft_cross_beta_vpin_and_quad_impact(&e, &adp, &pv, &oamm); }
-    #[test] fn boring_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked(&e); }
-    #[test] fn boring_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev(&e); }
-    #[test] fn boring_38_issue126_mode1_spread_im_strip_blocked() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_38_issue126_mode1_spread_im_strip_blocked(&e); }
-    #[test] fn boring_39_bounty5_dumb_operator_isolation() { let (e, m, _, adp, pv, rew, oamm, _, _) = load_elfs(); test_39_bounty5_dumb_operator_isolation(&e, &m, &adp, &pv, &rew, &oamm); }
-    #[test] fn boring_40_issue13_and_full_audit_regressions() { let (e, _, _, adp, pv, rew, oamm, _, _) = load_elfs(); test_40_issue13_and_full_audit_regressions(&e, &adp, &pv, &rew, &oamm); }
-    #[test] fn boring_41_ewma_oracle_after_hours_and_terminal_resolution() { let (e, _, _, _, _, _, _, ewo, _) = load_elfs(); test_41_ewma_oracle_after_hours_and_terminal_resolution(&e, &ewo); }
-    #[test] fn boring_42_issue14_oracle_amm_non_reducing_clamp_fail_closed() { let (e, _, _, adp, _, _, oamm, _, _) = load_elfs(); test_42_issue14_oracle_amm_non_reducing_clamp_fail_closed(&e, &adp, &oamm); }
-    #[test] fn boring_43_clean_room_defensive_audit_regressions() { let (e, _, lm, adp, pv, rew, oamm, _, _) = load_elfs(); test_43_clean_room_defensive_audit_regressions(&e, &lm, &adp, &pv, &rew, &oamm); }
-    #[test] fn boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions() { let (e, _, lm, _, _, rew, _, _, ins) = load_elfs(); test_44_pdd_s4_s5_s6_s8_s9_issue16_regressions(&e, &lm, &rew, &ins); }
-    #[test] fn boring_45_s10_winddown_nonexact_adl_terminates() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_45_s10_winddown_nonexact_adl_terminates(&e); }
-    #[test] fn boring_46_s10_clear_dead_leg_cap_zero_sweep() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_46_s10_clear_dead_leg_cap_zero_sweep(&e); }
-    #[test] fn boring_47_change2_buffer_absorbs_bad_debt_and_keeps_trading() { let (e, m, _, adp, _, _, oamm, _, _) = load_elfs(); test_47_change2_buffer_absorbs_bad_debt_and_keeps_trading(&e, &m, &adp, &oamm); }
-    #[test] fn boring_48_change2_buffer_empty_triggers_winddown_and_counters() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_48_change2_buffer_empty_triggers_winddown_and_counters(&e); }
-    #[test] fn boring_49_change2_buffer_charge_repays_front_and_orphan_sweep() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_49_change2_buffer_charge_repays_front_and_orphan_sweep(&e); }
-    #[test] fn boring_50_change4_cross_market_default_blocked_by_keeper_refresh() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_50_change4_cross_market_default_blocked_by_keeper_refresh(&e); }
-    #[test] fn boring_51_change4_keeper_refresh_window_4_5_vs_6_7_moves() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(&e); }
-    #[test] fn boring_52_change3_k_scale_eliminates_reduced_side_bleed() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_52_change3_k_scale_eliminates_reduced_side_bleed(&e); }
-    #[test] fn boring_53_issue20_k200_spread_decoupling() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_53_issue20_k200_spread_decoupling(&e); }
-    #[test] fn boring_54_amm_open_cap_decoupled_and_unbanded_reduce_only() { let (e, _, _, adp, _, _, oamm, _, _) = load_elfs(); test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(&e, &adp, &oamm); }
-    #[test] fn boring_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl(&e); }
-    #[test] fn boring_56_issue25_oracle_adapter_funding_gate_and_clamp() { let (e, _, _, adp, _, _, _, _, _) = load_elfs(); test_56_issue25_oracle_adapter_funding_gate_and_clamp(&e, &adp); }
-    #[test] fn boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_57_issue25_clear_dead_leg_blocks_selective_bankruptcy(&e); }
-    #[test] fn boring_58_issue30_oracle_amm_rejects_attacker_portfolio_op22() { let (e, _, _, adp, _, _, oamm, _, _) = load_elfs(); test_58_issue30_oracle_amm_rejects_attacker_portfolio_op22(&e, &adp, &oamm); }
-    #[test] fn boring_59_issue35_late_depositor_guard() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_59_issue35_late_depositor_guard(&e, &ins); }
-    #[test] fn boring_60_issue36_init_pool_cooldown_bound() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_60_issue36_init_pool_cooldown_bound(&e, &ins); }
-    #[test] fn boring_61_issue36_fresh_receipt_requires_signer() { let (e, _, _, _, _, _, _, _, ins) = load_elfs(); test_61_issue36_fresh_receipt_requires_signer(&e, &ins); }
+    #[test] fn boring_01_deposit_withdraw_roundtrip() { let e = load_elf("percolator.so"); test_boring_deposit_withdraw_roundtrip(&e); }
+    #[test] fn boring_02_simple_long_short_pnl() { let e = load_elf("percolator.so"); test_boring_simple_long_short_profit_and_loss(&e); }
+    #[test] fn boring_03_scale_in_and_partial_closes() { let e = load_elf("percolator.so"); test_boring_scale_in_and_partial_closes(&e); }
+    #[test] fn boring_04_position_flip_long_to_short() { let e = load_elf("percolator.so"); test_boring_position_flip_long_to_short(&e); }
+    #[test] fn boring_05_exec_price_bid_ask_spread() { let e = load_elf("percolator.so"); test_boring_exec_price_bid_ask_spread(&e); }
+    #[test] fn boring_06_funding_rate_both_directions() { let e = load_elf("percolator.so"); test_boring_funding_rate_longs_pay_shorts_and_reverse(&e); }
+    #[test] fn boring_07_exit_orders_permutations() { let e = load_elf("percolator.so"); test_boring_exit_orders_permutations(&e); }
+    #[test] fn boring_08_partial_and_full_liquidation() { let e = load_elf("percolator.so"); test_boring_partial_and_full_liquidation_normal(&e); }
+    #[test] fn boring_09_liquidation_takeover_vault_style() { let e = load_elf("percolator.so"); test_boring_liquidation_takeover_vault_style(&e); }
+    #[test] fn boring_10_cross_margin_offset_and_profit_reuse() { let e = load_elf("percolator.so"); test_boring_cross_margin_btc_eth_offset_and_profit_reuse(&e); }
+    #[test] fn boring_11_withdraw_margin_checks_and_freshness() { let e = load_elf("percolator.so"); test_boring_withdraw_margin_checks_and_freshness(&e); }
+    #[test] fn boring_12_matcher_amm_single_signer_fills() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); test_boring_matcher_amm_single_signer_fills(&e, &m); }
+    #[test] fn boring_13_insurance_lp_deposit_yield_withdraw() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_boring_insurance_lp_deposit_fee_yield_withdraw(&e, &ins); }
+    #[test] fn boring_14_market_winddown_exit_and_tombstone() { let e = load_elf("percolator.so"); test_boring_market_winddown_exit_orders_and_tombstone(&e); }
+    #[test] fn boring_15_security_revival_and_dirty_init_regressions() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_security_revival_and_dirty_init_regressions(&e, &ins); }
+    #[test] fn boring_16_audited_security_regressions() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let ins = load_elf("insurance_module.so"); test_audited_security_regressions(&e, &m, &ins); }
+    #[test] fn boring_17_ins_fronting_lp_nav_sweep_and_freeze_flag() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(&e, &ins); }
+    #[test] fn boring_18_mode4_netting_flip_and_adversarial_edge_cases() { let e = load_elf("percolator.so"); test_18_mode4_netting_flip_and_adversarial_edge_cases(&e); }
+    #[test] fn boring_19_flash_arb_crossing_limit_order_matchers() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); test_19_flash_arb_crossing_limit_order_matchers(&e, &lm); }
+    #[test] fn boring_20_pr8_bankrupt_settlement_blocked_regression() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); test_20_pr8_bankrupt_settlement_blocked_regression(&e, &m); }
+    #[test] fn boring_21_issue107_partial_liq_post_fee_solvency() { let e = load_elf("percolator.so"); test_21_issue107_partial_liq_post_fee_solvency(&e); }
+    #[test] fn boring_22_issue110_self_made_market_overflow_dos_blocked() { let e = load_elf("percolator.so"); test_22_issue110_self_made_market_overflow_dos_blocked(&e); }
+    #[test] fn boring_23_pr9_mode1_qty_bounded_by_leg_cap() { let e = load_elf("percolator.so"); test_23_pr9_mode1_qty_bounded_by_leg_cap(&e); }
+    #[test] fn boring_24_issue113_windowed_ins_draw_and_5slot_censorship() { let e = load_elf("percolator.so"); test_24_issue113_windowed_ins_draw_and_5slot_censorship(&e); }
+    #[test] fn boring_25_network_outage_reprice_exit_snap_and_zero_ins_drain() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); let adp = load_elf("oracle_adapter.so"); test_25_network_outage_reprice_exit_snap_and_zero_ins_drain(&e, &lm, &adp); }
+    #[test] fn boring_26_percolator_product_ux_outage_matrix() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_26_percolator_product_ux_outage_matrix(&e, &m, &adp, &pv, &oamm); }
+    #[test] fn boring_27_builtin_percolator_funding_and_wash_attack_immunity() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); test_27_builtin_percolator_funding_and_wash_attack_immunity(&e, &adp); }
+    #[test] fn boring_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let lm = load_elf("limit_matcher.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let rew = load_elf("reward_module.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_28_critical_exploit_kill_suite_and_positive_pnl_principal_exit(&e, &m, &lm, &adp, &pv, &rew, &oamm); }
+    #[test] fn boring_29_same_slot_staleness_kill_and_always_on_oracle_amm_vault() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_29_same_slot_staleness_kill_and_always_on_oracle_amm_vault(&e, &adp, &pv, &oamm); }
+    #[test] fn boring_30_user_pov_adversarial_counterexamples() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); test_30_user_pov_adversarial_counterexamples(&e, &lm); }
+    #[test] fn boring_31_oracle_amm_lof_hardening() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_31_oracle_amm_lof_hardening_skew_cap_and_reducing_divergence(&e, &adp, &oamm); }
+    #[test] fn boring_32_issue117_active_oi_insurance_withdraw_liveness() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_32_issue117_active_oi_insurance_withdraw_liveness(&e, &ins); }
+    #[test] fn boring_33_issue121_pv_symmetric_nav_no_newcomer_loss() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_33_issue121_pv_symmetric_nav_no_newcomer_loss(&e, &adp, &pv, &oamm); }
+    #[test] fn boring_34_btc_eth_multi_market_oracle_amm_vault_and_bounty_invariants() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); let ins = load_elf("insurance_module.so"); test_34_btc_eth_multi_market_oracle_amm_vault_and_bounty_invariants(&e, &adp, &pv, &oamm, &ins); }
+    #[test] fn boring_35_ev_plus_glft_cross_beta_vpin_and_quad_impact() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_35_ev_plus_glft_cross_beta_vpin_and_quad_impact(&e, &adp, &pv, &oamm); }
+    #[test] fn boring_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked() { let e = load_elf("percolator.so"); test_36_issue122_unlatched_deficit_self_handoff_force_haircut_blocked(&e); }
+    #[test] fn boring_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev() { let e = load_elf("percolator.so"); test_37_issue124_funding_dt_gt_decay_slots_wash_negative_ev(&e); }
+    #[test] fn boring_38_issue126_mode1_spread_im_strip_blocked() { let e = load_elf("percolator.so"); test_38_issue126_mode1_spread_im_strip_blocked(&e); }
+    #[test] fn boring_39_bounty5_dumb_operator_isolation() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let rew = load_elf("reward_module.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_39_bounty5_dumb_operator_isolation(&e, &m, &adp, &pv, &rew, &oamm); }
+    #[test] fn boring_40_issue13_and_full_audit_regressions() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let rew = load_elf("reward_module.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_40_issue13_and_full_audit_regressions(&e, &adp, &pv, &rew, &oamm); }
+    #[test] fn boring_41_ewma_oracle_after_hours_and_terminal_resolution() { let e = load_elf("percolator.so"); let ewo = load_elf("ewma_oracle.so"); test_41_ewma_oracle_after_hours_and_terminal_resolution(&e, &ewo); }
+    #[test] fn boring_42_issue14_oracle_amm_non_reducing_clamp_fail_closed() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_42_issue14_oracle_amm_non_reducing_clamp_fail_closed(&e, &adp, &oamm); }
+    #[test] fn boring_43_clean_room_defensive_audit_regressions() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let rew = load_elf("reward_module.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_43_clean_room_defensive_audit_regressions(&e, &lm, &adp, &pv, &rew, &oamm); }
+    #[test] fn boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); let rew = load_elf("reward_module.so"); let ins = load_elf("insurance_module.so"); test_44_pdd_s4_s5_s6_s8_s9_issue16_regressions(&e, &lm, &rew, &ins); }
+    #[test] fn boring_45_s10_winddown_nonexact_adl_terminates() { let e = load_elf("percolator.so"); test_45_s10_winddown_nonexact_adl_terminates(&e); }
+    #[test] fn boring_46_s10_clear_dead_leg_cap_zero_sweep() { let e = load_elf("percolator.so"); test_46_s10_clear_dead_leg_cap_zero_sweep(&e); }
+    #[test] fn boring_47_change2_buffer_absorbs_bad_debt_and_keeps_trading() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let adp = load_elf("oracle_adapter.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_47_change2_buffer_absorbs_bad_debt_and_keeps_trading(&e, &m, &adp, &oamm); }
+    #[test] fn boring_48_change2_buffer_empty_triggers_winddown_and_counters() { let e = load_elf("percolator.so"); test_48_change2_buffer_empty_triggers_winddown_and_counters(&e); }
+    #[test] fn boring_49_change2_buffer_charge_repays_front_and_orphan_sweep() { let e = load_elf("percolator.so"); test_49_change2_buffer_charge_repays_front_and_orphan_sweep(&e); }
+    #[test] fn boring_50_change4_cross_market_default_blocked_by_keeper_refresh() { let e = load_elf("percolator.so"); test_50_change4_cross_market_default_blocked_by_keeper_refresh(&e); }
+    #[test] fn boring_51_change4_keeper_refresh_window_4_5_vs_6_7_moves() { let e = load_elf("percolator.so"); test_51_change4_keeper_refresh_window_4_5_vs_6_7_moves(&e); }
+    #[test] fn boring_52_change3_k_scale_eliminates_reduced_side_bleed() { let e = load_elf("percolator.so"); test_52_change3_k_scale_eliminates_reduced_side_bleed(&e); }
+    #[test] fn boring_53_issue20_k200_spread_decoupling() { let e = load_elf("percolator.so"); test_53_issue20_k200_spread_decoupling(&e); }
+    #[test] fn boring_54_amm_open_cap_decoupled_and_unbanded_reduce_only() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_54_amm_open_cap_decoupled_and_unbanded_reduce_only(&e, &adp, &oamm); }
+    #[test] fn boring_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl() { let e = load_elf("percolator.so"); test_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl(&e); }
+    #[test] fn boring_56_issue25_oracle_adapter_funding_gate_and_clamp() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); test_56_issue25_oracle_adapter_funding_gate_and_clamp(&e, &adp); }
+    #[test] fn boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy() { let e = load_elf("percolator.so"); test_57_issue25_clear_dead_leg_blocks_selective_bankruptcy(&e); }
+    #[test] fn boring_58_issue30_oracle_amm_rejects_attacker_portfolio_op22() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_58_issue30_oracle_amm_rejects_attacker_portfolio_op22(&e, &adp, &oamm); }
+    #[test] fn boring_59_issue35_late_depositor_guard() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_59_issue35_late_depositor_guard(&e, &ins); }
+    #[test] fn boring_60_issue36_init_pool_cooldown_bound() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_60_issue36_init_pool_cooldown_bound(&e, &ins); }
+    #[test] fn boring_61_issue36_fresh_receipt_requires_signer() { let e = load_elf("percolator.so"); let ins = load_elf("insurance_module.so"); test_61_issue36_fresh_receipt_requires_signer(&e, &ins); }
     #[test]
     fn companion_matcher_notional_weighted_discount() {
-        let (core, matcher, _, _, _, _, _, _, _) = load_elfs();
+        let core = load_elf("percolator.so");
+        let matcher = load_elf("matcher.so");
         test_matcher_notional_weighted_discount(&core, &matcher);
     }
 
     #[test]
     fn companion_oracle_adapter_hybrid_horizon() {
-        let (core, _, _, adapter, _, _, _, _, _) = load_elfs();
+        let core = load_elf("percolator.so");
+        let adapter = load_elf("oracle_adapter.so");
         test_oracle_adapter_hybrid_horizon(&core, &adapter);
     }
 
     #[test]
     fn companion_vault_fresh_receipt_signer() {
-        let (core, _, _, _, vault, _, amm, _, _) = load_elfs();
+        let core = load_elf("percolator.so");
+        let vault = load_elf("percolator_vault.so");
+        let amm = load_elf("oracle_amm_matcher.so");
         test_vault_fresh_receipt_signer(&core, &vault, &amm);
     }
 
-    #[test] fn boring_62_post_adl_margin_accuracy_and_bleed_bound() { let (e, _, _, _, _, _, _, _, _) = load_elfs(); test_62_post_adl_margin_accuracy_and_bleed_bound(&e); }
-    #[test] fn boring_63_overnight_audit_pdd_regressions() { let (e, _, _, adp, pv, _, oamm, _, ins) = load_elfs(); test_63_overnight_audit_pdd_regressions(&e, &adp, &pv, &oamm, &ins); }
-    #[test] fn boring_64_companion_pdd_regressions() { let (e, _, _, adp, pv, _, oamm, ewo, _) = load_elfs(); test_64_companion_pdd_regressions(&e, &adp, &pv, &oamm, &ewo); }
-    #[test] fn boring_66_companion_grok_f3_f6_f7_f8_regressions() { let (e, _, lm, adp, pv, rew, oamm, _, _) = load_elfs(); test_66_companion_grok_f3_f6_f7_f8_regressions(&e, &lm, &adp, &pv, &rew, &oamm); }
-    #[test] fn boring_67_grok_round6_ewma_token2022_regressions() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_67_grok_round6_ewma_token2022_regressions(&e, &rew, &ewo); }
-    #[test] fn boring_73_matcher_limit_56_fixes() { let (e, m, lm, _, _, _, _, _, _) = load_elfs(); test_73_matcher_limit_56_fixes(&e, &m, &lm); }
-    #[test] fn boring_71_lane_b_pdd_53_56() { let (e, _, _, adp, _, rew, _, ewo, _) = load_elfs(); test_71_lane_b_pdd_53_56(&e, &adp, &rew, &ewo); }
-    #[test] fn boring_70_reward_excess_rollover_and_ewma_age_cap() { let (e, _, _, _, _, rew, _, ewo, _) = load_elfs(); test_70_reward_excess_rollover_and_ewma_age_cap(&e, &rew, &ewo); }
-    #[test] fn boring_72_lane_a_core_56_fixes() { let (e, _, lm, _, _, _, _, _, _) = load_elfs(); test_72_lane_a_core_56_fixes(&e, &lm); }
+    #[test] fn boring_62_post_adl_margin_accuracy_and_bleed_bound() { let e = load_elf("percolator.so"); test_62_post_adl_margin_accuracy_and_bleed_bound(&e); }
+    #[test] fn boring_63_overnight_audit_pdd_regressions() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); let ins = load_elf("insurance_module.so"); test_63_overnight_audit_pdd_regressions(&e, &adp, &pv, &oamm, &ins); }
+    #[test] fn boring_64_companion_pdd_regressions() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let oamm = load_elf("oracle_amm_matcher.so"); let ewo = load_elf("ewma_oracle.so"); test_64_companion_pdd_regressions(&e, &adp, &pv, &oamm, &ewo); }
+    #[test] fn boring_66_companion_grok_f3_f6_f7_f8_regressions() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); let adp = load_elf("oracle_adapter.so"); let pv = load_elf("percolator_vault.so"); let rew = load_elf("reward_module.so"); let oamm = load_elf("oracle_amm_matcher.so"); test_66_companion_grok_f3_f6_f7_f8_regressions(&e, &lm, &adp, &pv, &rew, &oamm); }
+    #[test] fn boring_67_grok_round6_ewma_token2022_regressions() { let e = load_elf("percolator.so"); let rew = load_elf("reward_module.so"); let ewo = load_elf("ewma_oracle.so"); test_67_grok_round6_ewma_token2022_regressions(&e, &rew, &ewo); }
+    #[test] fn boring_73_matcher_limit_56_fixes() { let e = load_elf("percolator.so"); let m = load_elf("matcher.so"); let lm = load_elf("limit_matcher.so"); test_73_matcher_limit_56_fixes(&e, &m, &lm); }
+    #[test] fn boring_71_lane_b_pdd_53_56() { let e = load_elf("percolator.so"); let adp = load_elf("oracle_adapter.so"); let rew = load_elf("reward_module.so"); let ewo = load_elf("ewma_oracle.so"); test_71_lane_b_pdd_53_56(&e, &adp, &rew, &ewo); }
+    #[test] fn boring_70_reward_excess_rollover_and_ewma_age_cap() { let e = load_elf("percolator.so"); let rew = load_elf("reward_module.so"); let ewo = load_elf("ewma_oracle.so"); test_70_reward_excess_rollover_and_ewma_age_cap(&e, &rew, &ewo); }
+    #[test] fn boring_72_lane_a_core_56_fixes() { let e = load_elf("percolator.so"); let lm = load_elf("limit_matcher.so"); test_72_lane_a_core_56_fixes(&e, &lm); }
     #[test]
     fn boring_68_ins_min_shares_and_withdraw_timer() {
-        let (e, _, _, _, _, _, _, _, ins) = load_elfs();
+        let e = load_elf("percolator.so");
+        let ins = load_elf("insurance_module.so");
         test_68_ins_min_shares_and_withdraw_timer(&e, &ins);
     }
     #[test]
     fn boring_69_vault_amm_cooldown_and_reward_counters() {
-        let (e, _, _, adp, pv, _, oamm, _, _) = load_elfs();
+        let e = load_elf("percolator.so");
+        let adp = load_elf("oracle_adapter.so");
+        let pv = load_elf("percolator_vault.so");
+        let oamm = load_elf("oracle_amm_matcher.so");
         test_69_vault_amm_cooldown_and_reward_counters(&e, &adp, &pv, &oamm);
     }
     #[test]
     fn boring_74_vault_amm_52_56_fixes() {
-        let (e, _, _, adp, pv, _, oamm, _, _) = load_elfs();
+        let e = load_elf("percolator.so");
+        let adp = load_elf("oracle_adapter.so");
+        let pv = load_elf("percolator_vault.so");
+        let oamm = load_elf("oracle_amm_matcher.so");
         test_74_vault_amm_52_56_fixes(&e, &adp, &pv, &oamm);
     }
     #[test]
     fn boring_75_issue54_f3_reincarnated_market_blocked() {
-        let (e, _, _, _, _, _, _, _, ins) = load_elfs();
+        let e = load_elf("percolator.so");
+        let ins = load_elf("insurance_module.so");
         test_75_issue54_f3_reincarnated_market_blocked(&e, &ins);
     }
 
     #[test]
     fn boring_78_genesis_deadlock_fix() {
-        let root = crate::repo_root();
-        let gov_elf = std::fs::read(root.join("build/governance_module.so"))
-            .expect("build/governance_module.so missing");
-        let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
-            .expect("build/incentives_module.so missing");
+        let gov_elf = load_elf("governance_module.so");
+        let inc_elf = load_elf("incentives_module.so");
         test_78_genesis_deadlock_fix(&gov_elf, &inc_elf);
     }
 
     #[test]
     fn boring_79_governance_veto_pending_activation() {
-        let root = crate::repo_root();
-        let gov_elf = std::fs::read(root.join("build/governance_module.so"))
-            .expect("build/governance_module.so missing");
-        let inc_elf = std::fs::read(root.join("build/incentives_module.so"))
-            .expect("build/incentives_module.so missing");
+        let gov_elf = load_elf("governance_module.so");
+        let inc_elf = load_elf("incentives_module.so");
         test_79_governance_veto_pending_activation(&gov_elf, &inc_elf);
     }
 
     #[test]
     fn boring_80_two_bankrupt_legs_winddown_exit() {
-        let (e, _, _, _, _, _, _, _, _) = load_elfs();
+        let e = load_elf("percolator.so");
         test_80_two_bankrupt_legs_winddown_exit(&e);
     }
 }
