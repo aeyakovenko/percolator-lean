@@ -1,4 +1,5 @@
 import Percolator.Verify.TypedRewardClaimExists
+import LeanSVM.Verify.SplTransport
 
 /-!
 Constructive compiled `claimTail` and `handleClaimQuote` existence: from the guard-passing state, the tail
@@ -91,23 +92,7 @@ theorem acct_reads {s t : SvmState} {tp qv qm dt au : AccountView}
     t.readU32 (dt.dataPtr + 109) = s.readU32 (dt.dataPtr + 109) ∧
     t.readU32 (qv.dataPtr + 72) = s.readU32 (qv.dataPtr + 72) ∧
     splBalance t qv = splBalance s qv ∧ splBalance t dt = splBalance s dt := by
-  have rg {a sz : UInt64} (o w : UInt64) (A : AccMemUnchanged t s a sz) (iv : inAccMem a sz.toNat)
-      (fit : o.toNat + w.toNat ≤ sz.toNat) :
-      (a + o).toNat + w.toNat ≤ 2 ^ 64 ∧ memEqRange s.mem t.mem (a + o) w :=
-    have h := (iv.spanValid (Nat.le_refl _)).field_noWrap fit
-    ⟨h.2.1, memEqRange_symm (fun x hx => A x ((iv.spanValid (Nat.le_refl _)).inSpan_sub fit hx))⟩
-  unfold accKey accOwner splBalance AccountView.keyPtr AccountView.ownerPtr AccountView.dataPtr
-  simp only [SPL_TOKEN_AMOUNT_OFF.eq_1, u64_add_assoc]
-  and_intros
-  all_goals first
-    | exact (rg _ 32 (by assumption) (by assumption) (by decide)).elim fun h e =>
-        (readPubkey_eq_of_memEqRange h e).symm
-    | exact (rg _ 8 (by assumption) (by assumption) (by decide)).elim fun h e =>
-        (readU64_eq_of_memEqRange h e).symm
-    | exact (rg _ 4 (by assumption) (by assumption) (by decide)).elim fun h e =>
-        (readU32_eq_of_memEqRange h e).symm
-    | exact ((rg _ 1 (by assumption) (by assumption) (by decide)).2 _
-        ⟨Nat.le_refl _, Nat.lt_add_one _⟩).symm
+  exact SplTransport.acct_reads aT aV aM aD aA iT iV iM iD iA
 
 /-- Transport the SPL transfer contract across a state that kept the five account windows and the
 CPI metadata, with no baseline snapshot and no linked callee. -/
@@ -117,57 +102,7 @@ theorem transfer_transport {s t : SvmState} {tp qv qm dt au : AccountView} {amt 
     (aT : AccMemUnchanged t s tp 88) (aV : AccMemUnchanged t s qv 253) (aM : AccMemUnchanged t s qm 170)
     (aD : AccMemUnchanged t s dt 253) (aA : AccMemUnchanged t s au 88) :
     TransferInputsGeneral t tp qv qm dt au amt dec := by
-  obtain ⟨kT, kV, kM, kD, kA, oV, oM, oD, zV, zM, zD, wV, wD, mI, mD, vS, dS, vM, dM, vA, vP, vN, dN,
-    vDel, bV, bD⟩ := acct_reads aT aV aM aD aA I.tokenSpan I.sourceSpan I.mintSpan I.destSpan
-    I.authoritySpan
-  have wr (a : AccountView) (h : t.mem (a + ABI.accIsWritableOffset) = s.mem (a + ABI.accIsWritableOffset))
-      (hs : SplTokenSpecs.accCallerWritable s a = true) : SplTokenSpecs.accCallerWritable t a = true := by
-    unfold SplTokenSpecs.accCallerWritable at hs ⊢
-    rw [M.2.2.2.1, h]
-    exact hs
-  have ca (a : AccountView) (h : CallerAccount s a) : CallerAccount t a := by
-    unfold CallerAccount at h ⊢
-    rw [M.2.2.2.1]
-    exact h
-  have hB : t.cpiBaselineMem = none := M.2.2.2.2.1.trans hBase
-  exact
-    { handler := M.1.trans I.handler
-      budget := M.2.2.1.symm ▸ I.budget
-      tokenSpan := I.tokenSpan, sourceSpan := I.sourceSpan, mintSpan := I.mintSpan
-      destSpan := I.destSpan, authoritySpan := I.authoritySpan
-      tokenKey := kT.trans I.tokenKey
-      sourceOwner := oV.trans I.sourceOwner, mintOwner := oM.trans I.mintOwner
-      destOwner := oD.trans I.destOwner
-      sourceSize := zV.trans I.sourceSize, mintSize := zM.trans I.mintSize, destSize := zD.trans I.destSize
-      sourceWritable := wr _ wV I.sourceWritable, destWritable := wr _ wD I.destWritable
-      mintInitialized := mI.trans I.mintInitialized, mintDecimals := mD.trans I.mintDecimals
-      sourceInitialized := vS.trans I.sourceInitialized, destInitialized := dS.trans I.destInitialized
-      sourceMint := vM.trans (I.sourceMint.trans kM.symm), destMint := dM.trans (I.destMint.trans kM.symm)
-      sourceNonNative := vN.trans I.sourceNonNative, destNonNative := dN.trans I.destNonNative
-      sourceAuthority := vA.trans (I.sourceAuthority.trans kA.symm)
-      noMatchingDelegate := by
-        rw [vDel, vP, kA]
-        exact I.noMatchingDelegate
-      distinct := by
-        rw [kV, kD]
-        exact I.distinct
-      mintDistinct := by
-        rw [kM, kD]
-        exact I.mintDistinct
-      srcMintDistinct := by
-        rw [kV, kM]
-        exact I.srcMintDistinct
-      authCanonical := by
-        rw [kA, kV, kD, kM]
-        exact I.authCanonical
-      balanceDisjoint := I.balanceDisjoint, srcDstDisjoint := I.srcDstDisjoint
-      srcMintDisjoint := I.srcMintDisjoint, dstMintDisjoint := I.dstMintDisjoint
-      debit := bV.symm ▸ I.debit
-      credit := bD.symm ▸ I.credit
-      baseline := fun h => absurd h (by simp [hB])
-      directMode := by simp [M.2.2.2.2.2.trans hLinked]
-      callerSlots := fun a ha => ca a (I.callerSlots a ha) }
-
+  exact SplTransport.transfer_transport I M hBase hLinked aT aV aM aD aA
 
 /-- Byte span `[a, a + n)` as a `Nat` predicate. -/
 def Sp (a : Ptr) (n : Nat) (x : Ptr) : Prop := a.toNat ≤ x.toNat ∧ x.toNat < a.toNat + n

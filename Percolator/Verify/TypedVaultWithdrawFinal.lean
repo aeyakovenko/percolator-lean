@@ -1,4 +1,5 @@
 import Percolator.Verify.TypedVaultWithdrawCpi
+import LeanSVM.Verify.SplTransport
 /-!
 `PercolatorVault.handleWithdrawVault` flat-vault forward existence (#82-B, final composition): the share-burn
 prefix of `TypedVaultWithdrawExists` is continued by the PDA-signed Core `WithdrawCollateral` CPI of
@@ -33,11 +34,7 @@ structure CpiMemH (a : Accs) (bump : UInt8) (s : SvmState) : Prop where
 
 theorem avoid_sub {acc off len : UInt64} {W : Ptr → Prop} (m : inAccMem acc 88) (av : CpiBufAuto.Avoids acc 88 W)
     (h : off.toNat + len.toNat ≤ 88) : CpiBufAuto.Avoids (acc + off) len W := by
-  intro x hx hw
-  have ad := m.add_toNat (off := off) (by omega)
-  have e88 : (88 : UInt64).toNat = 88 := rfl
-  unfold inSpan at hx
-  exact av x ⟨by omega, by omega⟩ hw
+  exact av.sub m.2 h
 
 theorem hdr_byte {s P : SvmState} {W : Ptr → Prop} {acc : AccountView} (f : MemStackOr s P W)
     (m : inAccMem acc 88) (av : CpiBufAuto.Avoids acc 88 W) {off : UInt64} (h : off.toNat < 88) :
@@ -278,24 +275,17 @@ theorem hwCpi_run (a : Accs) (pay mk : UInt64) (u : SvmState) (hp : pay > 0) (ro
 
 theorem av_sub {b n p l : UInt64} {F : Ptr → Prop} (h : CpiBufAuto.Avoids b n F) (h1 : b.toNat ≤ p.toNat)
     (h2 : p.toNat + l.toNat ≤ b.toNat + n.toNat) : CpiBufAuto.Avoids p l F := by
-  intro x hx hw
-  unfold inSpan at hx
-  exact h x ⟨by omega, by omega⟩ hw
+  exact fun x hx => h x (inSpan_mono h1 h2 hx)
 
 /-- A word of an account's data region avoids a footprint that avoids the whole account. -/
 theorem av_data {r : AccountView} {F : Ptr → Prop} {off len : UInt64} (m : inAccMem r 88)
     (mD : inAccMem (AccountView.dataPtr r) 152) (h : CpiBufAuto.Avoids r 240 F)
     (ho : off.toNat + len.toNat ≤ 152) : CpiBufAuto.Avoids (AccountView.dataPtr r + off) len F := by
-  have e88 : ABI.accDataOffset.toNat = 88 := rfl
   have e240 : (240 : UInt64).toNat = 240 := rfl
-  have a1 : (r + ABI.accDataOffset).toNat = r.toNat + 88 := u64_add_toNat_noWrap (by
-    have := m.2
-    omega)
-  have ed : AccountView.dataPtr r = r + ABI.accDataOffset := rfl
-  have dpn : (AccountView.dataPtr r).toNat = r.toNat + 88 := by
-    rw [ed]
-    exact a1
-  have a2 := mD.add_toNat (off := off) (by omega)
+  have e88 : ABI.accDataOffset.toNat = 88 := rfl
+  have ed : (AccountView.dataPtr r).toNat = r.toNat + 88 :=
+    m.add_toNat (off := ABI.accDataOffset) (by decide)
+  have ep := mD.add_toNat (off := off) (by omega)
   exact av_sub h (by omega) (by omega)
 
 theorem RecFactsV.frame {a : Accs} {burn curSh : UInt64} {s u v : SvmState} {F : Ptr → Prop}
@@ -410,15 +400,12 @@ theorem handleWithdrawVault_flat_pos_exists (input : Ptr) (a : Accs) (ix : LeanS
     refine UInt64.lt_iff_toNat_lt.mpr ?_
     have e0 : (0 : UInt64).toNat = 0 := rfl
     omega
-  obtain ⟨m0, sp0, e0⟩ := pc.plain
-  have c1 : u.callerProgramId = s.callerProgramId := by rw [e0]
-  have c2 : u.callerSlotPrivileges = s.callerSlotPrivileges := by rw [e0]
-  have c3 : u.cpiBaselineMem = s.cpiBaselineMem := by rw [e0]
+  have kept := SplTransport.TailMeta.of_plain pc.plain
   have roomU : StackRoom u 1300 := pc.step.room_after (room.mono (by omega))
   have slotsU : ∀ x ∈ Seven a, CallerAccount u x := fun x hx => by
     have := PH.slots x hx
     unfold CallerAccount at this ⊢
-    rw [c2]
+    rw [kept.2.2.2.1]
     exact this
   have avBump : CpiBufAuto.Avoids (AccountView.dataPtr a.vault + PvOff.pdaBump) 1 (Wall a) := by
     obtain ⟨-, mV, mR, mHr, mHo, -, -, -, -, -, -, dVR, dVO, -⟩ := lay
@@ -453,9 +440,9 @@ theorem handleWithdrawVault_flat_pos_exists (input : Ptr) (a : Accs) (ix : LeanS
     fun x hx hw => (avFu x hw).2.2 hx
   obtain ⟨v, hv, b1, b2, b1nw, b2nw, ft⟩ := hwCpi_run a (payoutOf a ix s) 0 u rpos roomU PH.mem lay.mV slotsU HU
     (by
-      rw [c1]
+      rw [kept.2.1]
       exact PH.callerLen) (by
-      rw [c3]
+      rw [kept.2.2.2.2.1]
       exact PH.noBase) (fun P f pl sp => by
       have f1 : MemStackOr s P (Wall a) := (pc.frame.trans f).weaken fun x hx => hx.elim id False.elim
       have st : StackStep s P (80 + 56) := pc.step.trans (sub56 P sp)
@@ -470,6 +457,8 @@ theorem handleWithdrawVault_flat_pos_exists (input : Ptr) (a : Accs) (ix : LeanS
   have h2nw : (payoutOf a ix s).toNat ≤ (splBalance s a.dexVault).toNat := by
     rw [← bv]
     exact b2nw
+  have transfer := CpiCommitted.transferNat (b2.trans (congrArg (· - payoutOf a ix s) bv))
+    (b1.trans (congrArg (· + payoutOf a ix s) bd)) h2nw h1nw
   have wV : ∀ {off len : UInt64}, off.toNat + len.toNat ≤ PvOff.size.toNat →
       CpiBufAuto.Avoids (AccountView.dataPtr a.vault + off) len (CpiFoot u (Seven a)) := fun {off len} ho => by
     have a2 := lay.mV.add_toNat (off := off) (by omega)
@@ -487,8 +476,8 @@ theorem handleWithdrawVault_flat_pos_exists (input : Ptr) (a : Accs) (ix : LeanS
   · exact RecFactsV.frame pc.rcf ft lay.mR lay.mHr lay.mHo avR avO
   · rw [b1, bd]
   · rw [b2, bv]
-  · rw [b1, bd, UInt64.toNat_add, Nat.mod_eq_of_lt h1nw]
-  · rw [b2, bv, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr h2nw), Nat.sub_add_cancel h2nw]
+  · exact transfer.2.1
+  · exact transfer.1
 
 /-- Forward existence of the flat `PercolatorVault.handleWithdrawVault` for both zero and positive payouts:
     a zero payout needs no Core call, and a positive payout runs the PDA-signed 7-account Core
