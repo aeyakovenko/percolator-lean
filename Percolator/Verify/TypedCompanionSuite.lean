@@ -543,6 +543,88 @@ theorem oracleAmm_nonReducing_clamp_exact : ∃ afterConfidence, AmmFeedAccepted
         change 1 ≤ ask.toNat
         omega
 
+/-- `AmmFeedAccepted` with the clock read run from the quote's own entry state `s`. -/
+def AmmFeedAcceptedFrom (s : SvmState) (slot : Ptr) (feed : AccountView) (afterConfidence : SvmState) : Prop :=
+  ∃ (beforeParse afterParse : SvmState) (clockSlot clockTs feedPrice confidence maxConfidence : UInt64),
+    getClockSlotAndTs s = .ok (clockSlot, clockTs) beforeParse ∧
+    parseOracleFeed feed (slot + AmmSlotOff.feedAccount) (slot + AmmSlotOff.feedOwner)
+      (slot + AmmSlotOff.feedId) (beforeParse.readU8 (slot + AmmSlotOff.feedType))
+      ((beforeParse.readU8 (slot + AmmSlotOff.flags) &&& 1) != 0) false
+      (beforeParse.readU64 (slot + AmmSlotOff.maxFeedAge)) clockSlot clockTs beforeParse =
+        .ok (feedPrice, confidence) afterParse ∧
+    mulDiv64 feedPrice (beforeParse.readU64 (slot + AmmSlotOff.maxConfBps)) BPS_DEN afterParse =
+      .ok maxConfidence afterConfidence ∧ confidence ≤ maxConfidence
+
+omit hMark in
+/-- Reducing-fill sizing of `oracleAmm_nonReducing_clamp_exact`, with the feed chain anchored at `s`. -/
+theorem oracleAmm_reducing_clamp_exact_from : ∃ afterConfidence invSlot,
+    AmmFeedAcceptedFrom s slot feed afterConfidence ∧ findPflLegSlotLoop portfolio mid 0 s = .ok invSlot s ∧
+      let leg := portfolio + PflOff.headerSize + invSlot * PflOff.legStride
+      let side := if invSlot < MAX_LEGS then s.readU8 (leg + LegOff.side) else SIDE_FLAT
+      let inv := if invSlot < MAX_LEGS then s.readU64 (leg + LegOff.rawBasis) else 0
+      let buying := (mode != 1 && takerLong != 0) || (mode == 1 && takerLong == 0)
+      let reducing := (buying && side == SIDE_LONG && inv > 0) || (!buying && side == SIDE_SHORT && inv > 0)
+      let cap := (afterConfidence.readU64 (slot + AmmSlotOff.maxFillQty)).toNat
+      let qty := (t.readU64 (d + (AmmOff.quotesBase + 8))).toNat
+      reducing = true → qty = min (min maxQty.toNat cap) inv.toNat ∧ 0 < qty := by
+  unfold oracleAmmQuoteBody at h
+  obtain ⟨invSlot, hSlot, h⟩ := bind_pureM_ok h
+  have h := readIf (fun _ _ h => do_readU8_ok h) (fun _ _ h => (pure_ok_iff ..).mp h) h
+  have h := readIf (fun _ _ h => do_readU64_ok h) (fun _ _ h => (pure_ok_iff ..).mp h) h
+  svm_clean h
+  svm_peel_ext_all h
+  obtain ⟨⟨clockSlot, clockTs⟩, beforeParse, hClock, h⟩ := (bind_ok_iff ..).mp h
+  svm_clean h
+  svm_peel_ext_all h
+  obtain ⟨⟨feedPrice, confidence⟩, afterParse, hFeed, h⟩ := (bind_ok_iff ..).mp h
+  step h with maxConfidence maxFillState hMaxConf
+  svm_peel_step_ext h
+  refine ⟨maxFillState, invSlot, ⟨beforeParse, afterParse, clockSlot, clockTs,
+    feedPrice, confidence, maxConfidence, hClock, hFeed, hMaxConf, hg⟩, hSlot, ?_⟩
+  (iterate 4 svm_peel_step_ext h)
+  obtain ⟨confPad, deltaState, h⟩ := rI rS rS h
+  step h with delta afterDelta hDelta
+  step h with hi bandState hHi
+  dsimp only
+  (iterate 2 svm_peel_step_ext h)
+  obtain ⟨_, h⟩ := rCI (fun h => by
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff (m := loadU64 _ _) ..).mp h
+    (iterate 4 skipStep h)
+    exact ⟨_, h⟩) h
+  (iterate 5 svm_peel_step_ext h)
+  obtain ⟨_, _, h⟩ := skipVolume (cap := fun x => if x < BPS_DEN * VOL_SUB_SCALE then x else BPS_DEN * VOL_SUB_SCALE)
+    (combine := fun dec inst => if dec + inst < BPS_DEN * VOL_SUB_SCALE then dec + inst
+      else BPS_DEN * VOL_SUB_SCALE) h
+  obtain ⟨_, _, h⟩ := rI (fun h => rT (rI rS (rI (rB fun _ _ => rS) (rB fun _ _ => rS)) h)
+    fun _ _ => rI (rB fun _ _ => rI rS rS) rS) rS h
+  let buying : Bool := (mode != 1 && takerLong != 0) || (mode == 1 && takerLong == 0)
+  let leg := portfolio + PflOff.headerSize + invSlot * PflOff.legStride
+  let inv := if invSlot < MAX_LEGS then s.readU64 (leg + LegOff.rawBasis) else 0
+  let side := if invSlot < MAX_LEGS then s.readU8 (leg + LegOff.side) else SIDE_FLAT
+  let reducing : Bool :=
+    (buying && side == SIDE_LONG && inv > 0) || (!buying && side == SIDE_SHORT && inv > 0)
+  let maxFill := maxFillState.readU64 (slot + AmmSlotOff.maxFillQty)
+  let raw := if maxQty < maxFill then maxQty else maxFill
+  have hRaw : raw.toNat = min maxQty.toNat maxFill.toNat := u64_min_toNat _ _
+  change reducing = true → _
+  intro hRed
+  have ht := hRed
+  simp only [reducing, side, inv, leg, buying] at ht
+  simp only [ht, ↓reduceIte, Bool.true_and] at h
+  obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
+  obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
+  obtain ⟨hqPos, h⟩ := SvmPeel.bind_require_ok h
+  svm_norm_guard hqPos
+  (iterate 2 skipStep h)
+  obtain ⟨price, _, h⟩ := rI (rB fun _ _ h => rT (rI (rB fun _ _ => rS) (rB fun _ _ => rS) h)
+    fun _ _ => rI rS (rB fun _ _ => rS))
+    (fun h => rT (rI (rB fun _ _ => rS) (rB fun _ _ => rS) h) fun _ _ => rI rS (rB fun _ _ => rS)) h
+  skipStep h
+  have ⟨_, hq, _, _⟩ := amm_jp_readback d price _ seq _ _ hSpan h
+  rw [hq, ← hRaw]
+  refine ⟨?_, by simpa [raw, inv, maxFill, leg] using lt_iff_toNat.mp hqPos⟩
+  simpa [Nat.min_comm] using u64_min_toNat inv raw
+
 theorem oracleAmm_blackout_fail_closed : ∃ afterConfidence, AmmFeedAccepted slot feed afterConfidence :=
   let ⟨st, hf, _⟩ := oracleAmm_nonReducing_clamp_exact hSpan hMark h
   ⟨st, hf⟩
