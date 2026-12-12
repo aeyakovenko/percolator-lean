@@ -51,6 +51,8 @@ import Percolator.Verify.TypedPortfolioSumsSV
 import Percolator.Verify.TypedPortfolioSumsT1
 import Percolator.Verify.TypedPortfolioSumsT2
 import Percolator.Verify.TypedUnwindStutter
+import Percolator.Verify.TypedRewardExitLiveness
+import Percolator.Verify.TypedMultiDexIsolation
 import Percolator.Verify.TypedBufferExitLiveness
 import Percolator.Verify.TypedVetoComposition
 import Percolator.Verify.TypedLiqAdlExports
