@@ -462,7 +462,8 @@ theorem debitFreeK_settled_exists {d m p : Ptr} (pf : PFrame d m p) {i : UInt64}
         { H with totalMm := if H.totalMm ≥ L.cachedMm then H.totalMm - L.cachedMm else 0,
                  totalIm := if H.totalIm ≥ L.cachedIm then H.totalIm - L.cachedIm else 0 } ∧
       Leg.read t (legPtrAt p i) = zeroLeg ∧
-      (∀ j : UInt64, j.toNat < 8 → j ≠ i → Leg.read t (legPtrAt p j) = Leg.read s0 (legPtrAt p j)) := by
+      (∀ j : UInt64, j.toNat < 8 → j ≠ i → Leg.read t (legPtrAt p j) = Leg.read s0 (legPtrAt p j)) ∧
+      MemStackOr s0 t (Op17Wall d m p (legPtrAt p i)) := by
   have f := pf.leg hi
   obtain ⟨b, raw, spb, cb⟩ := ctx_set_Leg_rawBasis f c 0
   obtain ⟨e, side, spe, ce⟩ := ctx_set_Leg_side f cb SIDE_FLAT
@@ -474,7 +475,7 @@ theorem debitFreeK_settled_exists {d m p : Ptr} (pf : PFrame d m p) {i : UInt64}
   obtain ⟨t, free⟩ := op17_freeLeg_total p i u
   obtain ⟨writes, zero, _, other, hdr, dex, mkt⟩ := freeLegIfEmpty_spec pf i hi u t free
   have z : Leg.read t (legPtrAt p i) = zeroLeg := zero (cu.rl ▸ by simp [active, pnl, lock, lockRebal])
-  refine ⟨t, ?_, dex.trans cu.rd, mkt.trans cu.rm, ?_, z, fun j hj ne => ?_⟩
+  refine ⟨t, ?_, dex.trans cu.rd, mkt.trans cu.rm, ?_, z, fun j hj ne => ?_, ?_⟩
   · have db : debitLegRaw m p i L.rawBasis curSlot s = .ok () u := by
       unfold debitLegRaw
       refine bind_step (fieldRun Leg.rawBasis c.rl) ?_
@@ -484,6 +485,9 @@ theorem debitFreeK_settled_exists {d m p : Ptr} (pf : PFrame d m p) {i : UInt64}
   · rw [hdr, cu.rh]
     simp [lock, lockRebal]
   · exact (other j hj ne).trans (Ctx.other_leg pf hi hj (Ne.symm ne) cu ▸ rfl)
+  · exact (op17_wall_of_ctx f cu).trans_same (MemStackOr.weaken (fun _ ⟨g, hg, hx⟩ => by
+      cases List.mem_singleton.mp hg
+      exact Or.inr (Or.inr (Or.inr (by simpa only [inFieldSpan, u64_add_0] using hx)))) writes)
 /-- Settling a freshly allocated flat leg is a no-op on balances: zero shortfall, and only the freshness
 stamp, bankrupt mark and post-oracle flag change. -/
 theorem settleAndRefreshLeg_flat_exists {d m p : Ptr} (pf : PFrame d m p) {i : UInt64}

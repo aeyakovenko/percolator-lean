@@ -61,6 +61,7 @@ import Percolator.Verify.TypedLiquidationExists
 import Percolator.Verify.TypedLiqForwardHelpers
 import Percolator.Verify.TypedLiqMode1Helpers
 import Percolator.Verify.TypedLiqMode1StackFrame
+import Percolator.Verify.TypedLiqMode1Exists
 import Percolator.Verify.TypedMarketSumsSV
 import Percolator.Verify.TypedMarketSumsT2
 import Percolator.Verify.TypedMarketSumsT1
@@ -190,6 +191,7 @@ private def locateFindings (nsPrefix report : String) : MetaM String := do
     "Percolator.Verify.TypedMultiDexUnscopedExit.",
     "Percolator.Verify.TypedLiqMode1StackFrame.",
     "Percolator.Verify.TypedMarketSumsT3.",
+    "Percolator.Verify.TypedLiqMode1Exists.",
     "Percolator.Verify.TypedAuditIndex."
   ] do
     try
