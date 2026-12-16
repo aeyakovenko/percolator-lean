@@ -129,11 +129,13 @@ def checkWithdrawFlat (cfg : TypedVaultLpDelta.VaultLpConfig) (c coreDb : Chain)
     | .ok (buf, infos, nAccs, signersArr) u =>
       let inv := decodeCpiInvocation u.mem buf infos nAccs signersArr 1
         u.callerProgramId u.txDataAllocated u.callerSlotPrivileges
+        u.slot u.epochStartTimestamp u.epoch u.leaderScheduleEpoch
+        u.unixTimestamp u.rent u.callerSlotOrigDataLens
       match resolveCpiInfos u.mem inv with
       | none => false
       | some resolved => u.cpiBaselineMem.isNone && (u.txDataAllocated == 0) &&
         !(buf == 0 || (nAccs != 0 && infos == 0) || nAccs > 255) && cpiPrivilegesValid u.mem inv &&
-        cpiAccountInfosValid inv && isProgInvBool cfg.w.progId u.mem inv && decide (inv.infos = resolved) &&
+        cpiAccountInfosValid u.mem inv && isProgInvBool cfg.w.progId u.mem inv && decide (inv.infos = resolved) &&
         decide (resolved.map (cpiInfoKey u.mem)).Nodup && checkCpiSlotsGeom resolved views &&
         checkOrigLens u.mem resolved && cpiCalleeMarshalBoundsBool u.mem inv && (cpiCalleeAccSpecs u.mem inv ==
         coreSpecs) && (resolved.length == coreSpecs.length) && checkMarshalAccs u.mem coreDb resolved coreMetas &&
@@ -191,7 +193,9 @@ theorem withdraw_flat_exec {cfg : TypedVaultLpDelta.VaultLpConfig} {c coreDb : C
       rcases q with ⟨buf, infos, nAccs, signersArr⟩
       simp only [hPrep] at hRest
       cases hRes : resolveCpiInfos u.mem (decodeCpiInvocation u.mem buf infos nAccs signersArr 1
-          u.callerProgramId u.txDataAllocated u.callerSlotPrivileges) with
+          u.callerProgramId u.txDataAllocated u.callerSlotPrivileges
+          u.slot u.epochStartTimestamp u.epoch u.leaderScheduleEpoch
+          u.unixTimestamp u.rent u.callerSlotOrigDataLens) with
       | none => simp [hRes] at hRest
       | some resolved =>
         simp only [hRes, Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq, decide_eq_true_eq,
@@ -212,7 +216,9 @@ theorem withdraw_flat_exec {cfg : TypedVaultLpDelta.VaultLpConfig} {c coreDb : C
             obtain ⟨e1, e2, e3⟩ := hHdrEq i (hLenEq ▸ hi)
             exact ⟨e1.trans u1, e2.trans u2, fun k hk => (e3 k hk).trans (u3 k hk)⟩)
         have hM1 : cpiModeOf u (decodeCpiInvocation u.mem buf infos nAccs signersArr 1
-            u.callerProgramId u.txDataAllocated u.callerSlotPrivileges) = .committed := by
+            u.callerProgramId u.txDataAllocated u.callerSlotPrivileges
+            u.slot u.epochStartTimestamp u.epoch u.leaderScheduleEpoch
+            u.unixTimestamp u.rent u.callerSlotOrigDataLens) = .committed := by
           cases hM : cpiModeOf u _ with
           | committed => rfl
           | direct => exact absurd (hM ▸ hMode1) (by decide)

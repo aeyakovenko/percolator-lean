@@ -254,6 +254,8 @@ theorem sysInvokeSignedC_ok_elim {ixPtr infosPtr infosLen seedsPtr seedsLen : UI
     (hStep : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s = .ok rc s') :
     let inv := decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
       s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens
     (s.cpiHandler s.mem inv).1 = 0 ∧
     (∀ x, (s.cpiHandler s.mem inv).2 x = s.mem x → s'.mem x = s.mem x) := by
   unfold sysInvokeSignedC at hStep

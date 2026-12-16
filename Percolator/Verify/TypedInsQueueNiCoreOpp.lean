@@ -189,19 +189,25 @@ theorem authentic_pool_opp_byte {w : TypedWorld} {hCpi : VerifyCpiHandler}
 theorem sysInvokeSignedC_byte_of_prop_eq {ix infos n seeds ns rc : UInt64} {s t : SvmState}
     {x : Ptr} (hRun : sysInvokeSignedC ix infos n seeds ns s = .ok rc t)
     (hProp : (s.cpiHandler s.mem (decodeCpiInvocation s.mem ix infos n seeds ns
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)).1 = 0 →
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)).1 = 0 →
       (s.cpiHandler s.mem (decodeCpiInvocation s.mem ix infos n seeds ns
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)).2 x = s.mem x) :
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens)).2 x = s.mem x) :
     t.mem x = s.mem x := by
   unfold sysInvokeSignedC at hRun
   dsimp only at hRun
   generalize decodeCpiInvocation s.mem ix infos n seeds ns
-    s.callerProgramId s.txDataAllocated s.callerSlotPrivileges = inv at hRun hProp
+    s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+    s.unixTimestamp s.rent s.callerSlotOrigDataLens = inv at hRun hProp
   by_cases c0 : (ix == 0 || (n != 0 && infos == 0) || decide (n > 255)) = true
   · rw [ite_eq_left c0] at hRun
     cases hRun
   rw [ite_eq_right c0] at hRun
-  by_cases c1 : (!cpiPrivilegesValid s.mem inv || !cpiAccountInfosValid inv) = true
+  by_cases c1 : (!cpiPrivilegesValid s.mem inv || !cpiAccountInfosValid s.mem inv) = true
   · rw [ite_eq_left c1] at hRun
     cases hRun
   rw [ite_eq_right c1] at hRun

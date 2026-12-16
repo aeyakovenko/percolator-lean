@@ -53,6 +53,8 @@ theorem mirrorExecMintTo_prelude {tokProg accs3Ptr mint dest auth amount signers
       sPost.callerProgramId = s0.callerProgramId ∧ sPost.slot = s0.slot ∧
       let inv := decodeCpiInvocation sPrep.mem b (b + 88) 3 signersPtr 1
         sPrep.callerProgramId sPrep.txDataAllocated sPrep.callerSlotPrivileges
+        sPrep.slot sPrep.epochStartTimestamp sPrep.epoch sPrep.leaderScheduleEpoch
+        sPrep.unixTimestamp sPrep.rent sPrep.callerSlotOrigDataLens
       inv.progKeyPtr = AccountView.keyPtr tokProg ∧
       inv.dataPtr = b + 256 ∧ inv.dataLen = 9 ∧
       sPrep.mem (b + 256) = 7 ∧ memReadU64 sPrep.mem (b + 256 + 1) = amount ∧
@@ -247,6 +249,8 @@ theorem mirrorExecMintTo_prelude {tokProg accs3Ptr mint dest auth amount signers
     rfl
   let inv := decodeCpiInvocation sPrep.mem b (b + 88) 3 signersPtr 1
     sPrep.callerProgramId sPrep.txDataAllocated sPrep.callerSlotPrivileges
+    sPrep.slot sPrep.epochStartTimestamp sPrep.epoch sPrep.leaderScheduleEpoch
+    sPrep.unixTimestamp sPrep.rent sPrep.callerSlotOrigDataLens
   have hInvProg : inv.progKeyPtr = AccountView.keyPtr tokProg := hS_Ix.2.2.2.2.1
   have hInvMPtr : inv.metasPtr = b + 40 := by
     change memReadU64 sPrep.mem (b + 8) = b + 40

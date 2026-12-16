@@ -42,6 +42,8 @@ def Op23Mode4CalleeLinkedStep (K : WinnerFrontedKeys) (trailKeys : List Pubkey)
     matcherFront ACC_MEM_LO s0 = .ok f sM ∧
     let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
       sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+      sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+      sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
     isProgInv K.matcherProgKey sM.mem inv ∧ marshalCpiCalleeState K.matcherProgKey sM.mem inv = some cs ∧
     OracleAmmMatcher.entrypoint ACC_MEM_LO { cs with slot := c0.slot } = (0, cs') ∧
     sysInvokeSignedC f.wire.1 f.wire.2.1 f.wire.2.2 0 0 sM = .ok 0 sC ∧

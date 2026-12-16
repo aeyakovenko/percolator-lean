@@ -114,6 +114,8 @@ private theorem mirrorTransfer_delZero_frame
   let inv := decodeCpiInvocation sMid₁₃.mem buf (buf + 104) 4 signersPtr
     (if (signersPtr == 0) = true then 0 else 1)
     sMid₁₃.callerProgramId sMid₁₃.txDataAllocated sMid₁₃.callerSlotPrivileges
+    sMid₁₃.slot sMid₁₃.epochStartTimestamp sMid₁₃.epoch sMid₁₃.leaderScheduleEpoch
+    sMid₁₃.unixTimestamp sMid₁₃.rent sMid₁₃.callerSlotOrigDataLens
   have hInv : isSplTokenV1Inv sMid₁₃.mem inv ∧ inv.dataLen ≥ 10 ∧ sMid₁₃.mem inv.dataPtr = 12 ∧
       inv.metasLen = 4 ∧ inv.metasPtr ≠ 0 ∧
       ∃ sI mI dI aI, inv.infos = [sI, mI, dI, aI] ∧

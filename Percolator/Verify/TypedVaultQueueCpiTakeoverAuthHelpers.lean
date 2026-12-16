@@ -21,6 +21,8 @@ theorem sysInvokeSignedC_ok0 {ixPtr infosPtr infosLen seedsPtr seedsLen : UInt64
     {s t : SvmState} (hCall : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s = .ok 0 t) :
     let inv := decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
       s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens
     let res := s.cpiHandler s.mem inv
     cpiPrivilegesValid s.mem inv = true ∧ res.1 = 0 ∧
     cpiDataLensValid s.mem res.2 inv inv.infos = true ∧

@@ -136,6 +136,7 @@ theorem serializeLinkedTx_eq_fast (c : Chain) (metas : List TxAccMeta) (sg : Lis
 /-- The invocation `sysInvokeSignedC` decodes from caller state `s`. -/
 def cpiInv (s : SvmState) (ix infos n sp sn : UInt64) : CpiInvocation :=
   decodeCpiInvocation s.mem ix infos n sp sn s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent s.callerSlotOrigDataLens
 
 /-- Committed writeback in loop form over the positional infos and the expected callee specs. -/
 def cpiProp (mem : Ptr → UInt8) (inv : CpiInvocation) (specs : List SerializedAccSpec) (u : SvmState) :
@@ -154,7 +155,7 @@ def cpiMarshalChecks (calleeId : Pubkey) (s : SvmState) (ix infos n sp sn : UInt
     (ixData : ByteArray) : Bool :=
   decide (ix ≠ 0) && decide (n = 0 ∨ infos ≠ 0) && decide (n ≤ 255) && s.cpiBaselineMem.isNone &&
   isProgInvBool calleeId s.mem (cpiInv s ix infos n sp sn) &&
-  cpiPrivilegesValid s.mem (cpiInv s ix infos n sp sn) && cpiAccountInfosValid (cpiInv s ix infos n sp sn) &&
+  cpiPrivilegesValid s.mem (cpiInv s ix infos n sp sn) && cpiAccountInfosValid s.mem (cpiInv s ix infos n sp sn) &&
   marshalCheck s.mem (cpiInv s ix infos n sp sn) specs dpairs ixData
 
 /-- Agave's committed-writeback guards for the loop-form proposal, as one `Bool`. -/

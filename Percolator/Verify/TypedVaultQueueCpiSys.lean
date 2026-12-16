@@ -81,6 +81,8 @@ private theorem sysInvokeSignedC_ok0_parts {ixPtr infosPtr infosLen seedsPtr see
     {s t : SvmState} (hCall : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s = .ok 0 t) :
     let inv := decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
       s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens
     let res := s.cpiHandler s.mem inv
     cpiPrivilegesValid s.mem inv = true ∧
     res.1 = 0 ∧
@@ -132,24 +134,38 @@ theorem authenticCpi_sysInvoke_collateral {percProgId : Pubkey}
     (hCall : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s = .ok 0 t)
     (isWithdraw : Bool)
     (hWf : WellFormedCorePflCpi s.mem (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     (hProg : isProgInv percProgId s.mem (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     (hDl : (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).dataLen = 9)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens).dataLen = 9)
     (hOp : s.mem (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).dataPtr =
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens).dataPtr =
       if isWithdraw then IxOp.withdrawCollateral else IxOp.depositCollateral)
     (hMi : cpiMetaInfo s.mem (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) 1 = some mi)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens) 1 = some mi)
     (hInfoBounds : ∀ info ∈ (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).infos,
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens).infos,
       info.lamportsPtr.toNat + 8 ≤ 2 ^ 64 ∧ info.ownerPtr.toNat + 32 ≤ 2 ^ 64 ∧
       (info.infoPtr + 16).toNat + 8 ≤ 2 ^ 64 ∧ (info.lamportsPtr + 8).toNat + 8 ≤ 2 ^ 64 ∧
       info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 ∧
       info.dataPtr.toNat + (info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat) ≤ 2 ^ 64) :
     let inv := decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
       s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens
     cpiPrivilegesValid s.mem inv = true ∧
     mi.dataLen = PflOff.size ∧ cpiMetaAllowsWrite s.mem inv mi = true ∧
     (let amt := s.readU64 (inv.dataPtr + 1)

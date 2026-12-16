@@ -203,7 +203,9 @@ theorem linked_core_deposit_syscall_succeeds
       (pubkeyToBytes pid) cs.cpiBaselineSlots = true)
     (ixNonzero : ixPtr ≠ 0) (infosNonzero : infosLen = 0 ∨ infosPtr ≠ 0) (len : infosLen ≤ 255)
     (decode : inv = decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)
     (privileges : cpiPrivilegesValid s.mem inv = true)
     (accounts : cpiAccountInfosValid inv = true)
     (baseline : s.cpiBaselineMem.isSome = true →

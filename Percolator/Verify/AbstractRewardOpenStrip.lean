@@ -229,6 +229,7 @@ theorem sysInvokeSignedC_link_eq {coreProgId : Pubkey} {s : SvmState}
         (sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s) := by
   let inv := decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
     s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent s.callerSlotOrigDataLens
   have hNotCore : ¬ isProgInv coreProgId s.mem inv := by
     intro hIs
     apply hNe

@@ -116,6 +116,8 @@ theorem allocWithSeeds_preserves_others {c : Chain} {metas : List TxAccMeta} {sg
   rw [hPrepHand] at hZero hProp
   let inv := decodeCpiInvocation s₈.mem buf (buf + 56) 1 (buf + 128) 1
     s₈.callerProgramId s₈.txDataAllocated s₈.callerSlotPrivileges
+    s₈.slot s₈.epochStartTimestamp s₈.epoch s₈.leaderScheduleEpoch
+    s₈.unixTimestamp s₈.rent s₈.callerSlotOrigDataLens
   have hProgPtr : inv.progKeyPtr = AccountView.keyPtr (incSlotOf c metas sg 2) :=
     (memReadU64_eq_readU64 ..).trans hIx.2.2.2.2.1
   have hDataPtr : inv.dataPtr = buf + 112 :=

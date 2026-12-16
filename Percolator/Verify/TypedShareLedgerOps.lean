@@ -180,7 +180,9 @@ theorem successful_cpi_not_self {progId : Pubkey} {s t : SvmState}
     (run : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s = .ok 0 t) :
     ¬ isProgInv progId s.mem
       (decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) := by
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) := by
   obtain ⟨_, _, _, proposed, callback, _⟩ :=
     sysInvokeSignedC_ok0_elim ixPtr infosPtr infosLen seedsPtr seedsLen s t run
   intro self
@@ -955,6 +957,8 @@ private theorem ins_sys_cpi_core {progId : Pubkey} {system pool : AccountView}
     ∃ (s₈ : SvmState) (proposed : Ptr → UInt8),
       let inv := decodeCpiInvocation s₈.mem buf (buf + 56) 1 (buf + seedOff + 80) 1
         s₈.callerProgramId s₈.txDataAllocated s₈.callerSlotPrivileges
+        s₈.slot s₈.epochStartTimestamp s₈.epoch s₈.leaderScheduleEpoch
+        s₈.unixTimestamp s₈.rent s₈.callerSlotOrigDataLens
       MemStackOr s s₈ (fun _ => False) ∧
       isSystemProgInv s₈.mem inv ∧
       memReadU32 s₈.mem inv.dataPtr = opCode ∧
@@ -994,6 +998,8 @@ private theorem ins_sys_cpi_core {progId : Pubkey} {system pool : AccountView}
   have invoke0 := (beq_iff_eq.mp rcZero) ▸ invoke
   let inv := decodeCpiInvocation s₈.mem buf (buf + 56) 1 (buf + seedOff + 80) 1
     s₈.callerProgramId s₈.txDataAllocated s₈.callerSlotPrivileges
+    s₈.slot s₈.epochStartTimestamp s₈.epoch s₈.leaderScheduleEpoch
+    s₈.unixTimestamp s₈.rent s₈.callerSlotOrigDataLens
   have dataPtr : inv.dataPtr = buf + 112 :=
     (show s₈.readU64 (buf + 24) = s₇.readU64 (buf + 24) by svm_frame_close).trans dp7
   have systemKey : readPubkey s₈ system.keyPtr = systemProgId :=

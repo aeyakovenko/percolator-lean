@@ -86,7 +86,9 @@ theorem ewmaOracle_updateOracle_cpi_builder
     writeEwoPdaSeeds (buf + 208) cfg.keyPtr bump afterInstruction = .ok signers ready ∧
     sysInvokeSignedC buf (buf + 72) 2 signers 1 ready = .ok 0 t ∧ t.cpiTrace = ready.cpiTrace ++
     [decodeCpiInvocation ready.mem buf (buf + 72) 2 signers 1 ready.callerProgramId ready.txDataAllocated
-      ready.callerSlotPrivileges] := by
+      ready.callerSlotPrivileges
+      ready.slot ready.epochStartTimestamp ready.epoch ready.leaderScheduleEpoch
+      ready.unixTimestamp ready.rent ready.callerSlotOrigDataLens] := by
   obtain ⟨buf, allocated, hAlloc, h⟩ := step_bind h
   obtain ⟨_, afterOpcode, hOp, h⟩ := step_bind h
   obtain ⟨_, afterPrice, hPrice, h⟩ := step_bind h

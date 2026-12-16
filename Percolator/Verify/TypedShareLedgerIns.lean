@@ -812,29 +812,47 @@ theorem strict_external_cpi_owned_byte {progId : Pubkey} {s t : SvmState}
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (notToken : ¬ isSplTokenV1Inv s.mem
       (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     (notSystem : ¬ isSystemProgInv s.mem
       (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     (member : info ∈ (decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).infos)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens).infos)
     (owned : memReadU64 s.mem info.ownerPtr = progId.w0 ∧
       memReadU64 s.mem (info.ownerPtr + 8) = progId.w1 ∧
       memReadU64 s.mem (info.ownerPtr + 16) = progId.w2 ∧
       memReadU64 s.mem (info.ownerPtr + 24) = progId.w3)
     (lamports : ∀ w ∈ (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).infos,
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens).infos,
       cpiMetaAllowsWrite s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) w = true →
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) w = true →
       ¬ inSpan w.lamportsPtr 8 x)
     (others : ∀ w ∈ (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).infos,
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens).infos,
       cpiMetaAllowsWrite s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) w = true →
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) w = true →
       memEq32 s.mem w.ownerPtr (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).progKeyPtr = true →
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens).progKeyPtr = true →
       ¬ cpiAccountWritableByte s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) w x) :
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) w x) :
     t.mem x = s.mem x := by
   obtain ⟨_, _, _, proposed, callback, _, _, _, _, writeback, _⟩ :=
     sysInvokeSignedC_ok0_elim ip ap al seedPtr sl s t run
@@ -850,7 +868,9 @@ theorem strict_external_cpi_span {progId : Pubkey} {s t : SvmState}
     {ip ap al seedPtr sl base size : UInt64} {call : CpiInvocation}
     (env : CpiAgaveStrict progId s.cpiHandler)
     (decoded : call = decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (notToken : ¬ isSplTokenV1Inv s.mem call) (notSystem : ¬ isSystemProgInv s.mem call)
     (lamports : ∀ x, inSpan base size x → ∀ w ∈ call.infos,
@@ -936,7 +956,9 @@ theorem ins_liquidity_cpi_commit_readback {progId : Pubkey} {c : Chain}
     {ip ap al seedPtr sl : UInt64} {call : CpiInvocation}
     (env : CpiAgaveStrict progId s.cpiHandler)
     (decoded : call = decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (notToken : ¬ isSplTokenV1Inv s.mem call) (notSystem : ¬ isSystemProgInv s.mem call)
     (lamports : ∀ x, (inSpan (b.dataPtr pi.val) InsPoolOff.size x ∨
@@ -974,7 +996,9 @@ theorem ins_deposit_commit_effect {progId : Pubkey} {c : Chain}
     {ip ap al seedPtr sl : UInt64} {call : CpiInvocation} {W : Ptr → Prop}
     (env : CpiAgaveStrict progId s.cpiHandler)
     (decoded : call = decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (notToken : ¬ isSplTokenV1Inv s.mem call) (notSystem : ¬ isSystemProgInv s.mem call)
     (lamports : ∀ x, (inSpan (b.dataPtr 0) InsPoolOff.size x ∨
@@ -1082,7 +1106,9 @@ theorem ins_liquidity_external_cpi_readback {progId : Pubkey} {c : Chain}
     {ip ap al seedPtr sl : UInt64} {call : CpiInvocation}
     (env : CpiAgaveStrict progId s.cpiHandler)
     (decoded : call = decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (length : call.dataLen = 9)
     (opcode : s.mem call.dataPtr = 8 ∨ s.mem call.dataPtr = 9 ∨

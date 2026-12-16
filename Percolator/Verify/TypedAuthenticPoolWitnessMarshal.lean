@@ -188,7 +188,9 @@ theorem wit_dispatch_ok :
     have hBad : (witBuf == 0 || ((7 : UInt64) != 0 && witInfos == 0) || (7 : UInt64) > 255) =
         false := by decide
     have hDec : decodeCpiInvocation sPre.mem witBuf witInfos 7 0 0 sPre.callerProgramId
-        sPre.txDataAllocated sPre.callerSlotPrivileges = witInv := by
+        sPre.txDataAllocated sPre.callerSlotPrivileges
+        sPre.slot sPre.epochStartTimestamp sPre.epoch sPre.leaderScheduleEpoch
+        sPre.unixTimestamp sPre.rent sPre.callerSlotOrigDataLens = witInv := by
       rw [← hInvEq]
       unfold witCpiLayout metasFirstLayout CpiBufLayout.call CpiCallArgs.inv
       dsimp only [witCpiEntries, witCpiViews, List.length_cons, List.length_nil]

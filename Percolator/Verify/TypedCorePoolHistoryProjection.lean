@@ -100,7 +100,9 @@ inductive CpiRunWithin (P : (UInt64 → UInt8) → CpiInvocation → Prop) :
       (handler : post.cpiHandler = s.cpiHandler) : CpiRunWithin P action s value post
   | invoke {ix infos n seeds ns rc : UInt64} {s post : SvmState}
       (wellFormed : P s.mem (decodeCpiInvocation s.mem ix infos n seeds ns
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens))
       (run : sysInvokeSignedC ix infos n seeds ns s = .ok rc post)
       (handler : post.cpiHandler = s.cpiHandler) :
       CpiRunWithin P (sysInvokeSignedC ix infos n seeds ns) s rc post
@@ -115,22 +117,28 @@ abbrev CpiCallsWithin (P : (UInt64 → UInt8) → CpiInvocation → Prop)
 
 private theorem invoke_swap {ix infos n seeds ns : UInt64} {s : SvmState} {h : VerifyCpiHandler}
     (agree : h s.mem (decodeCpiInvocation s.mem ix infos n seeds ns
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) =
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens) =
       s.cpiHandler s.mem (decodeCpiInvocation s.mem ix infos n seeds ns
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)) :
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens)) :
     sysInvokeSignedC ix infos n seeds ns {s with cpiHandler := h} =
       TypedGovernanceSpecs.swapStep h (sysInvokeSignedC ix infos n seeds ns s) := by
   unfold sysInvokeSignedC cpiModeOf
   dsimp only at agree ⊢
   generalize decodeCpiInvocation s.mem ix infos n seeds ns
-    s.callerProgramId s.txDataAllocated s.callerSlotPrivileges = inv at agree ⊢
+    s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+    s.unixTimestamp s.rent s.callerSlotOrigDataLens = inv at agree ⊢
   simp only [agree]
   clear agree
   by_cases c0 : (ix == 0 || (n != 0 && infos == 0) || n > 255) = true
   · rw [ite_eq_left c0, ite_eq_left c0]
     rfl
   · rw [ite_eq_right c0, ite_eq_right c0]
-    by_cases c1 : (!cpiPrivilegesValid s.mem inv || !cpiAccountInfosValid inv) = true
+    by_cases c1 : (!cpiPrivilegesValid s.mem inv || !cpiAccountInfosValid s.mem inv) = true
     · rw [ite_eq_left c1, ite_eq_left c1]
       rfl
     · rw [ite_eq_right c1, ite_eq_right c1]

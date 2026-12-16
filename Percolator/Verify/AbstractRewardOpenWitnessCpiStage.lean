@@ -119,7 +119,7 @@ theorem claim_stage_all {s : SvmState}
       CpiInvokeSpec s z L.call prog ⟨buf + 544, 9⟩ L.entries L.views ∧
       memReadBytes z.mem (L.call.inv z).dataPtr 9 = [IxOp.claimReward] ++ u64ToLeBytes amount ∧
       cpiPrivilegesValid z.mem (L.call.inv z) = true ∧
-      cpiAccountInfosValid (L.call.inv z) = true ∧
+      cpiAccountInfosValid z.mem (L.call.inv z) = true ∧
       z.stackSp = buf ∧ z.slot = s.slot ∧ z.txDataAllocated = s.txDataAllocated ∧
       z.cpiHandler = s.cpiHandler ∧ z.callerProgramId = s.callerProgramId ∧
       CfgKept s z ∧
@@ -246,7 +246,7 @@ theorem claim_stage_all {s : SvmState}
     · exact ⟨vault, by simp [L, metasFirstLayout, vs], rfl, fun _ => hW4, fun h => absurd rfl h⟩
     · exact ⟨dest, by simp [L, metasFirstLayout, vs], rfl, fun _ => hW5, fun h => absurd rfl h⟩
     · exact ⟨tok, by simp [L, metasFirstLayout, vs], rfl, fun h => absurd rfl h, fun h => absurd rfl h⟩
-  have hAccs : cpiAccountInfosValid (L.call.inv z) = true :=
+  have hAccs : cpiAccountInfosValid z.mem (L.call.inv z) = true :=
     expectedCpiInfosList_valid s (L.call.inv z) (buf + 152) vs wireZ.infos wireZ.privileges hSlots
   exact ⟨u, z, hAlloc, hMarshal, hSeeds, wireZ, hBytes9, hPriv, hAccs, scZ.sp, scZ.slot,
     scZ.txAlloc, scZ.handler, scZ.caller, cfgZ.trans cfgU, hAccZ⟩

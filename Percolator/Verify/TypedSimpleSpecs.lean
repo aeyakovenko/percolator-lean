@@ -1030,6 +1030,8 @@ def test92InitState : SvmState :=
 def test92InitInvocation : CpiInvocation :=
   decodeCpiInvocation test92InitState.mem 2048 1024 2 0 0
     test92InitState.callerProgramId test92InitState.txDataAllocated test92InitState.callerSlotPrivileges
+    test92InitState.slot test92InitState.epochStartTimestamp test92InitState.epoch test92InitState.leaderScheduleEpoch
+    test92InitState.unixTimestamp test92InitState.rent test92InitState.callerSlotOrigDataLens
 
 def test92InitPre : Init22Pre test92InitState.mem test92InitInvocation where
   token2022 := ⟨rfl, rfl, rfl, rfl⟩

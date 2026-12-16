@@ -39,6 +39,8 @@ theorem oracleMatcherCpi_writeback32 {c : AccountDb} {metas : List TxAccMeta}
     ∃ (f : MatcherFront) (sM sC settlePre cs0 tQuote : SvmState),
       let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
         sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+        sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+        sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
       let cs := { cs0 with slot := slot, unixTimestamp := ts }
       matcherFront ACC_MEM_LO
         (serializeTxWithCpi c metas signers ix pid
@@ -83,6 +85,8 @@ theorem oracleMatcherCpi_writeback32 {c : AccountDb} {metas : List TxAccMeta}
   rw [hCpiM] at hHandler
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   have hPK : inv.progKeyPtr = AccountView.keyPtr ((mkCanonBundle (progId := pid) hB hLen).slotPtr 4) := by
     simp only [inv, decodeCpiInvocation, memReadU64_eq_readU64, hProg]
   have hIsProg : isProgInvBool ((mkCanonBundle (progId := pid) hB hLen).key 4) sM.mem inv = true := by

@@ -70,6 +70,8 @@ def Op23CalleeLinkedStep (K : WinnerFrontedKeys) (ix23 : ByteArray) (c0 cClose :
     matcherFront ACC_MEM_LO s0 = .ok f sM ∧
     let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
       sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+      sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+      sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
     isProgInv K.matcherProgKey sM.mem inv ∧
     marshalCpiCalleeState K.matcherProgKey sM.mem inv = some cs ∧
     OracleAmmMatcher.entrypoint ACC_MEM_LO { cs with slot := c0.slot } = (0, cs') ∧
@@ -171,6 +173,8 @@ theorem op23_callee_linked_amm_entry
     (syscall : sysInvokeSignedC f.wire.1 f.wire.2.1 f.wire.2.2 0 0 sM = .ok 0 sC) :
     let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
       sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+      sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+      sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
     isProgInv K.matcherProgKey sM.mem inv ∧
     ∃ cs cs',
       marshalCpiCalleeState K.matcherProgKey sM.mem inv = some cs ∧
@@ -185,6 +189,8 @@ theorem op23_callee_linked_amm_entry
   have hProgKey := hW.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   have hProg : isProgInv K.matcherProgKey sM.mem inv := by
     have hLen6 : 6 ≤ (op23AmmMetas K.dexKey K.pflWKey K.ownerWKey K.lpPflKey
         K.matcherProgKey K.matcherCtxKey K.mktKey K.feedKey).length := by simp [op23AmmMetas]

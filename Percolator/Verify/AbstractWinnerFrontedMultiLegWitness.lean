@@ -112,6 +112,8 @@ private theorem mPost_ok :
 private theorem mWr_ok :
     let inv := decodeCpiInvocation mStateM.mem mFront.wire.1 mFront.wire.2.1 mFront.wire.2.2 0 0
       mStateM.callerProgramId mStateM.txDataAllocated mStateM.callerSlotPrivileges
+      mStateM.slot mStateM.epochStartTimestamp mStateM.epoch mStateM.leaderScheduleEpoch
+      mStateM.unixTimestamp mStateM.rent mStateM.callerSlotOrigDataLens
     inv.infos.all (fun info => !cpiMetaAllowsWrite mStateM.mem inv info ||
       (info.dataPtr == ACC_MEM_LO + 53864 && info.dataLen == 1856)) = true := by
   decide +kernel

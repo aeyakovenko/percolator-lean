@@ -131,6 +131,8 @@ theorem tokenMintToSigned_preserves_inc {c : Chain} {metas : List TxAccMeta} {sg
   rw [hPrepHand] at hZero hProp
   let inv := decodeCpiInvocation sPrep.mem buf (buf + 88) 3 (s1.stackSp - 96 + 80) 1
     sPrep.callerProgramId sPrep.txDataAllocated sPrep.callerSlotPrivileges
+    sPrep.slot sPrep.epochStartTimestamp sPrep.epoch sPrep.leaderScheduleEpoch
+    sPrep.unixTimestamp sPrep.rent sPrep.callerSlotOrigDataLens
   have hLo7 : ACC_MEM_LO.toNat ≤ (incSlotOf c metas sg 7).toNat := hInfo7.1
   have hHi7 : (incSlotOf c metas sg 7).toNat + 88 +
       (c.acctOrEmpty (metas[7]'h7lt).key).data.size + ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hInfo7.2.1

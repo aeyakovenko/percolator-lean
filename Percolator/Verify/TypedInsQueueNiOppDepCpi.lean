@@ -87,7 +87,9 @@ theorem seven_slots_opp_byte {w : TypedWorld} {s0 s u mid : SvmState}
     rw [hDl ⟨4, by decide⟩]
     exact hMktSz
   have hInvEq : decodeCpiInvocation u.mem call.ixPtr call.infosPtr call.infosLen call.seedsPtr
-      call.seedsLen u.callerProgramId u.txDataAllocated u.callerSlotPrivileges = call.inv u := rfl
+      call.seedsLen u.callerProgramId u.txDataAllocated u.callerSlotPrivileges
+      u.slot u.epochStartTimestamp u.epoch u.leaderScheduleEpoch
+      u.unixTimestamp u.rent u.callerSlotOrigDataLens = call.inv u := rfl
   refine sysInvokeSignedC_byte_of_prop_eq hInv fun hRc0 => ?_
   rw [hInvEq, hCpiU] at hRc0 ⊢
   have hCall : hCpi u.mem (call.inv u) = (0, (hCpi u.mem (call.inv u)).2) :=

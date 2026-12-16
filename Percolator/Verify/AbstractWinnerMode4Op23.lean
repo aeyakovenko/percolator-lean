@@ -149,6 +149,8 @@ theorem op23_oracleAmm_lpGrow_commit_step
   have hProgKey := hW.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   let inv := decodeCpiInvocation P.sM.mem P.f.wire.1 P.f.wire.2.1 P.f.wire.2.2 0 0
     P.sM.callerProgramId P.sM.txDataAllocated P.sM.callerSlotPrivileges
+    P.sM.slot P.sM.epochStartTimestamp P.sM.epoch P.sM.leaderScheduleEpoch
+    P.sM.unixTimestamp P.sM.rent P.sM.callerSlotOrigDataLens
   have hProg : isProgInv K.matcherProgKey P.sM.mem inv := by
     rw [show (mkCanonBundle (progId := K.pid) P.b.hB hLen6).key 4 = K.matcherProgKey from rfl] at hProgKey
     unfold isProgInv

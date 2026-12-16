@@ -164,6 +164,8 @@ theorem composed_oracleAmm_core_lp_fill_rules {w : TypedWorld} {c : AccountDb}
       (reqSeq maxQty : UInt64),
       let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
         sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+        sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+        sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
       let cs := { cs0 with slot := slot, unixTimestamp := ts }
       matcherFront ACC_MEM_LO
         (serializeTxWithCpi c metas signers ix w.progId

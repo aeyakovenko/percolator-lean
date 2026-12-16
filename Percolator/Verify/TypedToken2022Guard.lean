@@ -86,14 +86,18 @@ structure Token2022SyscallGuards (s : SvmState) (inv : CpiInvocation)
   len : infosLen ≤ 255
   decode : inv = decodeCpiInvocation s.mem ixPtr infosPtr infosLen seedsPtr seedsLen
     s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent
+    s.callerSlotOrigDataLens
   privileges : cpiPrivilegesValid s.mem inv = true
-  pinned : cpiAccountInfosValid inv = true
+  pinned : cpiAccountInfosValid s.mem inv = true
   baseline : s.cpiBaselineMem.isSome = true →
     cpiDirectDiffValid (s.cpiBaselineMem.getD s.mem) s.mem s.callerProgramId s.cpiBaselineSlots = true
   writeback : cpiModeOf s inv = .committed → cpiCommittedWritebackOk s.mem propMem inv = true
-  lengths : cpiDataLensValid s.mem propMem inv inv.infos = true
-  noWrap : s.txDataAllocated ≤ s.txDataAllocated + cpiTotalDataIncrease s.mem propMem inv inv.infos
-  budget : s.txDataAllocated + cpiTotalDataIncrease s.mem propMem inv inv.infos ≤ MAX_TX_DATA_ALLOC
+  lengths : cpiDataLensValid s.mem propMem inv (cpiActiveInfos s.mem inv) = true
+  noWrap : s.txDataAllocated ≤
+    s.txDataAllocated + cpiTotalDataIncrease s.mem propMem inv (cpiActiveInfos s.mem inv)
+  budget : s.txDataAllocated + cpiTotalDataIncrease s.mem propMem inv (cpiActiveInfos s.mem inv) ≤
+    MAX_TX_DATA_ALLOC
 
 /-- Construct the real Agave syscall once the deterministic callee has produced its snapshot. -/
 theorem Token2022SyscallGuards.succeeds
@@ -173,7 +177,8 @@ private theorem initAcc3_prep
       0 0 0 (fun r => r) sD1 s1 (by omega) (by omega) (by omega) (Or.inl (by omega)) (Or.inl (by omega))
       (Or.inl (by omega)) ⟨hAccLo, hAccNW⟩ ⟨hMintLo, hMintNW⟩ (by simpa only [bind_assoc] using rest)
   let inv := decodeCpiInvocation sPre.mem b (b + 72) 2 0 0 sD1.callerProgramId sD1.txDataAllocated
-    sD1.callerSlotPrivileges
+    sD1.callerSlotPrivileges sD1.slot sD1.epochStartTimestamp sD1.epoch sD1.leaderScheduleEpoch
+    sD1.unixTimestamp sD1.rent sD1.callerSlotOrigDataLens
   have hsD1Eq : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → sD1.mem x = s0.mem x := fun x hx => by
     rw [hsD1, mem_writePubkey_outside_span _ _ x _ (by omega) fun hin => by
       unfold inSpan at hin

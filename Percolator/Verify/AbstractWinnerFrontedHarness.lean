@@ -66,6 +66,8 @@ theorem cpiFrame_of_allowed_gen {c0 : Chain} {metas : List TxAccMeta} {sg : List
     (hCallEq :
       let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
         sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+        sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+        sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
       sM.cpiHandler sM.mem inv = (0, fun x =>
         if TypedVaultLpOracleAmmHandler.oracleAmmWriteAllowed sM.mem inv x then
           commitCpiCalleeWritable sM.mem inv cs' x
@@ -73,6 +75,8 @@ theorem cpiFrame_of_allowed_gen {c0 : Chain} {metas : List TxAccMeta} {sg : List
     (hWrBounds :
       let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
         sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+        sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+        sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
       inv.infos.all (fun info =>
         !cpiMetaAllowsWrite sM.mem inv info ||
         (info.dataPtr == ACC_MEM_LO + 53864 && info.dataLen == 1856)) = true)
@@ -81,6 +85,8 @@ theorem cpiFrame_of_allowed_gen {c0 : Chain} {metas : List TxAccMeta} {sg : List
     MemStackOr sM sC (dirtyData b [⟨5, by decide⟩]) := by
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   obtain ⟨_, _, _, proposal, hCall, _, _, _, _, hWb, _, _⟩ :=
     sysInvokeSignedC_ok0_elim _ _ _ _ _ sM sC hSys
   have hPropEq : proposal = fun x =>

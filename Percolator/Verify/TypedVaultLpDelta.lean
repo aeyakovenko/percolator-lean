@@ -113,7 +113,9 @@ inductive OracleAmmLpFillCert (cfg : VaultLpConfig) (c c' : AccountDb) : Prop wh
       (hSyscall : sysInvokeSignedC f.wire.1 f.wire.2.1 f.wire.2.2 0 0 sM = .ok 0 sC)
       (hMarshal : marshalCpiCalleeState cfg.allowedMatcherProg sM.mem
         (decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
-          sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges) = some cs0)
+          sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+          sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+          sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens) = some cs0)
       (ammRun : handleOracleAmmQuote ACC_MEM_LO
         { cs0 with slot := c.slot, unixTimestamp := c.unixTimestamp } = .ok () tQuote)
       (hBack : matcherBackSetup f sC = .ok () settlePre)

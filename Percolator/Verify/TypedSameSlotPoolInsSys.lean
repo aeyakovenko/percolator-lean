@@ -76,6 +76,8 @@ theorem alloc_frame {progId : Pubkey} {system pool : AccountView}
   have invoke0 := (beq_iff_eq.mp rcZero) ▸ invoke
   let inv := decodeCpiInvocation s8.mem buf (buf + 56) 1 (buf + 128 + 80) 1
     s8.callerProgramId s8.txDataAllocated s8.callerSlotPrivileges
+    s8.slot s8.epochStartTimestamp s8.epoch s8.leaderScheduleEpoch
+    s8.unixTimestamp s8.rent s8.callerSlotOrigDataLens
   have prog : inv.progKeyPtr = system.keyPtr :=
     (show s8.readU64 buf = s7.readU64 buf by svm_frame_close).trans pk7
   have metasPtrEq : inv.metasPtr = buf + 40 :=
@@ -212,6 +214,8 @@ theorem assign_frame {progId : Pubkey} {system pool : AccountView}
   have invoke0 := (beq_iff_eq.mp rcZero) ▸ invoke
   let inv := decodeCpiInvocation s8.mem buf (buf + 56) 1 (buf + 152 + 80) 1
     s8.callerProgramId s8.txDataAllocated s8.callerSlotPrivileges
+    s8.slot s8.epochStartTimestamp s8.epoch s8.leaderScheduleEpoch
+    s8.unixTimestamp s8.rent s8.callerSlotOrigDataLens
   have prog : inv.progKeyPtr = system.keyPtr :=
     (show s8.readU64 buf = s7.readU64 buf by svm_frame_close).trans pk7
   have metasPtrEq : inv.metasPtr = buf + 40 :=

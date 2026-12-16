@@ -140,6 +140,8 @@ theorem assignWithSeeds_slotBody {c : Chain} {metas : List TxAccMeta} {sg : List
   rw [hPrepHand] at hZero hProp
   let inv := decodeCpiInvocation s₈.mem buf (buf + 56) 1 (buf + 152) 1
     s₈.callerProgramId s₈.txDataAllocated s₈.callerSlotPrivileges
+    s₈.slot s₈.epochStartTimestamp s₈.epoch s₈.leaderScheduleEpoch
+    s₈.unixTimestamp s₈.rent s₈.callerSlotOrigDataLens
   have hProgPtr : inv.progKeyPtr = AccountView.keyPtr (slotOf c metas sg 2) :=
     (memReadU64_eq_readU64 ..).trans hIxSpec.2.2.2.2.1
   have hDataPtr : inv.dataPtr = buf + 112 :=

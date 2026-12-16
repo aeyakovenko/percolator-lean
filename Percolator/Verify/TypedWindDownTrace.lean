@@ -208,7 +208,9 @@ theorem tokenTransferCheckedSigned_succeeds_agave {tokProg vaultPda mint destTok
     expectedCpiInfosList s (B + 104) [vaultPda, mint, destTok, vaultPda], s.stackSp - 104 + 88, 1,
     sPre.callerProgramId, sPre.txDataAllocated, sPre.callerSlotPrivileges⟩
   have invEq : decodeCpiInvocation sPre.mem B (B + 104) 4 (s.stackSp - 104 + 88) 1 sPre.callerProgramId
-      sPre.txDataAllocated sPre.callerSlotPrivileges = inv := by
+      sPre.txDataAllocated sPre.callerSlotPrivileges
+      sPre.slot sPre.epochStartTimestamp sPre.epoch sPre.leaderScheduleEpoch
+      sPre.unixTimestamp sPre.rent sPre.callerSlotOrigDataLens = inv := by
     simp only [decodeCpiInvocation, inv, pk, mp, nm, dp, dl, show (4 : UInt64).toNat = 4 from rfl, infos]
   have caller (p : Ptr) (a : AccountView) (lo : STACK_MEM_HI.toNat ≤ a.toNat) (hi : a.toNat + 72 < 2 ^ 64) :
       cpiCallerPrivileges inv.callerSlotPrivileges sPre.mem (expectedCpiInfo s p a) =

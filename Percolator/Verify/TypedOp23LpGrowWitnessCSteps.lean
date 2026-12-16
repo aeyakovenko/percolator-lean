@@ -190,6 +190,8 @@ def gC2PreMProp : Prop :=
   let sM := gStateMOf s0
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   ((match parseIxOnly ACC_MEM_LO s0 with
     | .ok (_, _, ix, _) _ => decide (1 ≤ ix.len.toNat) && (s0.readU8 ix.ptr == 23) | _ => false) = true) ∧
   ((match matcherFront ACC_MEM_LO s0 with | .ok _ _ => true | _ => false) = true) ∧

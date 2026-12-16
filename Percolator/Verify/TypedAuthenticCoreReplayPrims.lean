@@ -129,9 +129,13 @@ theorem vr_sysInvokeSignedC (ix infos n seeds ns : UInt64) :
     obtain ⟨hMem, hSp, hPid, hPriv, hCpi, hLk, hAlloc, hBase2⟩ := hEq
     unfold sysInvokeSignedC at hRun ⊢
     have hInv : decodeCpiInvocation s1.mem ix infos n seeds ns s1.callerProgramId s1.txDataAllocated
-        s1.callerSlotPrivileges =
+        s1.callerSlotPrivileges
+        s1.slot s1.epochStartTimestamp s1.epoch s1.leaderScheduleEpoch
+        s1.unixTimestamp s1.rent s1.callerSlotOrigDataLens =
       decodeCpiInvocation s2.mem ix infos n seeds ns s2.callerProgramId s2.txDataAllocated
-        s2.callerSlotPrivileges := by rw [hMem, hPid, hAlloc, hPriv]
+        s2.callerSlotPrivileges
+        s2.slot s2.epochStartTimestamp s2.epoch s2.leaderScheduleEpoch
+        s2.unixTimestamp s2.rent s2.callerSlotOrigDataLens := by rw [hMem, hPid, hAlloc, hPriv]
     have hMode : ∀ inv, cpiModeOf s1 inv = cpiModeOf s2 inv := fun inv => by
       unfold cpiModeOf
       rw [hMem, hLk]
@@ -141,9 +145,11 @@ theorem vr_sysInvokeSignedC (ix infos n seeds ns : UInt64) :
     · rw [ite_eq_right c0] at hRun ⊢
       dsimp only at hRun ⊢
       generalize decodeCpiInvocation s2.mem ix infos n seeds ns s2.callerProgramId
-        s2.txDataAllocated s2.callerSlotPrivileges = inv at hInv ⊢
+        s2.txDataAllocated s2.callerSlotPrivileges
+        s2.slot s2.epochStartTimestamp s2.epoch s2.leaderScheduleEpoch
+        s2.unixTimestamp s2.rent s2.callerSlotOrigDataLens = inv at hInv ⊢
       rw [hInv, hMem] at hRun
-      by_cases c1 : (!cpiPrivilegesValid s2.mem inv || !cpiAccountInfosValid inv) = true
+      by_cases c1 : (!cpiPrivilegesValid s2.mem inv || !cpiAccountInfosValid s2.mem inv) = true
       · rw [ite_eq_left c1] at hRun
         cases hRun
       · rw [ite_eq_right c1] at hRun ⊢

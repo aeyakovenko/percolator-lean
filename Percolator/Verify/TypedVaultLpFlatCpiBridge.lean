@@ -178,10 +178,12 @@ private theorem committed_writeback_mem_eq {u : SvmState} {prop : UInt64 → UIn
 private theorem sysInvokeSignedC_ok_of_checks {ixPtr infosPtr infosLen seedsPtr seedsLen : UInt64}
     {u : SvmState} {prop : UInt64 → UInt8} {inv : CpiInvocation}
     (hInv : inv = decodeCpiInvocation u.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      u.callerProgramId u.txDataAllocated u.callerSlotPrivileges)
+      u.callerProgramId u.txDataAllocated u.callerSlotPrivileges
+      u.slot u.epochStartTimestamp u.epoch u.leaderScheduleEpoch
+      u.unixTimestamp u.rent u.callerSlotOrigDataLens)
     (hPtrOk : (ixPtr == 0 || (infosLen != 0 && infosPtr == 0) || infosLen > 255) = false)
     (hBaseNone : u.cpiBaselineMem = none) (hAlloc0 : u.txDataAllocated = 0)
-    (hPriv : cpiPrivilegesValid u.mem inv = true) (hInfosV : cpiAccountInfosValid inv = true)
+    (hPriv : cpiPrivilegesValid u.mem inv = true) (hInfosV : cpiAccountInfosValid u.mem inv = true)
     (hHandlerEq : u.cpiHandler u.mem inv = (0, prop))
     (hOk1 : cpiDataLensValid u.mem prop inv inv.infos = true)
     (hOk2 : cpiCommittedWritebackOk u.mem prop inv = true)
@@ -227,12 +229,14 @@ theorem sysInvokeSignedC_linked_of_flat {progId : Pubkey} {calleeProg : SvmProgr
     {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
     {flatPost : SvmState}
     (hInv : inv = decodeCpiInvocation u.mem ixPtr infosPtr infosLen seedsPtr seedsLen
-      u.callerProgramId u.txDataAllocated u.callerSlotPrivileges)
+      u.callerProgramId u.txDataAllocated u.callerSlotPrivileges
+      u.slot u.epochStartTimestamp u.epoch u.leaderScheduleEpoch
+      u.unixTimestamp u.rent u.callerSlotOrigDataLens)
     (hHdl : u.cpiHandler = calleeLinkedProgramCpiHandler progId calleeProg fallback)
     (hBaseNone : u.cpiBaselineMem = none) (hAlloc0 : u.txDataAllocated = 0)
     (hPtrOk : (ixPtr == 0 || (infosLen != 0 && infosPtr == 0) || infosLen > 255) = false)
     (hPriv : cpiPrivilegesValid u.mem inv = true)
-    (hInfosV : cpiAccountInfosValid inv = true)
+    (hInfosV : cpiAccountInfosValid u.mem inv = true)
     (hIsProg : isProgInvBool progId u.mem inv = true)
     (hRes : resolveCpiInfos u.mem inv = some resolved)
     (hInvInfos : inv.infos = resolved)

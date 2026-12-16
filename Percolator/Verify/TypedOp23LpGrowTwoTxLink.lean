@@ -50,6 +50,8 @@ def MatcherCpiInputMarshaled (sM sAmm : SvmState) (f : MatcherFront)
     (ammCtx ammLp ammReq : Ptr) : Prop :=
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   (∃ ctxInfo feedInfo lpInfo rest,
     inv.infos = ctxInfo :: feedInfo :: lpInfo :: rest ∧
     ctxInfo.dataPtr = f.mcData ∧ lpInfo.dataPtr = f.lpData) ∧
@@ -203,11 +205,17 @@ theorem dispatch_oracleAmm_reducing_mode1_entry_exists
 theorem sysInvoke_mcOnly_frame {ixPtr infosPtr infosLen lo : UInt64} {sM sC : SvmState}
     {ctxInfo feedInfo lpInfo : CpiAccountInfo}
     (hInv : (decodeCpiInvocation sM.mem ixPtr infosPtr infosLen 0 0
-      sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges).infos = [ctxInfo, feedInfo, lpInfo])
+      sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+      sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+      sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens).infos = [ctxInfo, feedInfo, lpInfo])
     (hRO1 : cpiMetaAllowsWrite sM.mem (decodeCpiInvocation sM.mem ixPtr infosPtr infosLen 0 0
-      sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges) feedInfo = false)
+      sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+      sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+      sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens) feedInfo = false)
     (hRO2 : cpiMetaAllowsWrite sM.mem (decodeCpiInvocation sM.mem ixPtr infosPtr infosLen 0 0
-      sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges) lpInfo = false)
+      sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+      sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+      sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens) lpInfo = false)
     (hGeo : ctxInfo.ownerPtr.toNat + 32 ≤ ctxInfo.lamportsPtr.toNat ∧
       ctxInfo.lamportsPtr.toNat + 16 ≤ ctxInfo.dataPtr.toNat ∧ ctxInfo.dataLen = AmmOff.size ∧
       ctxInfo.infoPtr.toNat + 24 ≤ lo.toNat ∧ ctxInfo.dataPtr.toNat + 12096 < 2 ^ 64)
@@ -241,6 +249,8 @@ theorem sysInvoke_mcOnly_frame {ixPtr infosPtr infosLen lo : UInt64} {sM sC : Sv
                   hRO1, hRO2, Bool.not_false, ite_true]
                 let inv := decodeCpiInvocation sM.mem ixPtr infosPtr infosLen 0 0
                   sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+                  sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+                  sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
                 by_cases hWr : cpiMetaAllowsWrite sM.mem inv ctxInfo = true
                 · simp only [inv, hWr, Bool.not_true, Bool.false_eq_true, ite_false,
                     List.any_cons, List.any_nil, Bool.or_false, CpiWriteWindow.contains]

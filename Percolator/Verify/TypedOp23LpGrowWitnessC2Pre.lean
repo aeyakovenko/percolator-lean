@@ -119,7 +119,11 @@ theorem gC2_extract : gC2CoreBundle := by
     generalize hI : decodeCpiInvocation (gStateMOf gStateCaseC2Canon).mem (gFrontOf gStateCaseC2Canon).wire.1
       (gFrontOf gStateCaseC2Canon).wire.2.1 (gFrontOf gStateCaseC2Canon).wire.2.2 0 0
       (gStateMOf gStateCaseC2Canon).callerProgramId (gStateMOf gStateCaseC2Canon).txDataAllocated
-      (gStateMOf gStateCaseC2Canon).callerSlotPrivileges = inv at hInvChk
+      (gStateMOf gStateCaseC2Canon).callerSlotPrivileges
+        (gStateMOf gStateCaseC2Canon).slot (gStateMOf gStateCaseC2Canon).epochStartTimestamp
+        (gStateMOf gStateCaseC2Canon).epoch (gStateMOf gStateCaseC2Canon).leaderScheduleEpoch
+        (gStateMOf gStateCaseC2Canon).unixTimestamp (gStateMOf gStateCaseC2Canon).rent
+        (gStateMOf gStateCaseC2Canon).callerSlotOrigDataLens = inv at hInvChk
     rcases hInfos : inv.infos with _ | ⟨c, _ | ⟨fd, _ | ⟨lp, _ | _⟩⟩⟩
     · exact Bool.noConfusion (hInfos ▸ hInvChk)
     · exact Bool.noConfusion (hInfos ▸ hInvChk)

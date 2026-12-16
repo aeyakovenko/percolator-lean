@@ -262,6 +262,8 @@ structure Token2022TransferRun (b : Slots c metas signers ix pid) (src dst mint 
   handler : before.cpiHandler = h
   decode : inv = decodeCpiInvocation before.mem ixPtr infosPtr infosLen seedsPtr seedsLen
     before.callerProgramId before.txDataAllocated before.callerSlotPrivileges
+    before.slot before.epochStartTimestamp before.epoch before.leaderScheduleEpoch
+    before.unixTimestamp before.rent before.callerSlotOrigDataLens
   syscall : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen before = .ok 0 after
   infos : inv.infos = [srcInfo, mintInfo, dstInfo, authInfo]
   token2022 : isToken2022Inv before.mem inv
@@ -455,6 +457,8 @@ private structure MirrorTransferPrep
   hInvEq : inv = decodeCpiInvocation sPrep.mem buf (buf + 104) 4 signersPtr
     (if signersPtr == 0 then 0 else 1)
     sPrep.callerProgramId sPrep.txDataAllocated sPrep.callerSlotPrivileges
+    sPrep.slot sPrep.epochStartTimestamp sPrep.epoch sPrep.leaderScheduleEpoch
+    sPrep.unixTimestamp sPrep.rent sPrep.callerSlotOrigDataLens
   hBufEq : buf = a - 344
   hBufNW : buf.toNat + 344 ≤ STACK_MEM_HI.toNat
   hBuf344 : buf.toNat + 344 = a.toNat
@@ -663,7 +667,9 @@ private noncomputable def mirrorExecTransferChecked_prep
       sysInvokeSignedC_ok0_elim _ _ _ _ _ _ _ hSys
     have hInvEq : L.call.inv sPrep = decodeCpiInvocation sPrep.mem buf (buf + 104) 4 signersPtr
         (if signersPtr == 0 then 0 else 1) sPrep.callerProgramId sPrep.txDataAllocated
-        sPrep.callerSlotPrivileges := rfl
+        sPrep.callerSlotPrivileges
+        sPrep.slot sPrep.epochStartTimestamp sPrep.epoch sPrep.leaderScheduleEpoch
+        sPrep.unixTimestamp sPrep.rent sPrep.callerSlotOrigDataLens := rfl
     exact ⟨⟨buf, sPrep, CpiInvokeAuto.proposal L.call sPrep, L.call.inv sPrep, hInvEq,
       hBufEq.trans (by rw [hASp]), hBufNW, hBuf344, hPrepOut, hPrepAbv, scU.sp,
       scU.handler.trans (hAH.trans hHand0), scU.caller.trans hAC, scU.privileges.trans hAPriv,
@@ -1674,6 +1680,8 @@ structure Token2022TransferRunDirty (dirty : List (Fin 7))
   handler : before.cpiHandler = h
   decode : inv = decodeCpiInvocation before.mem ixPtr infosPtr infosLen seedsPtr seedsLen
     before.callerProgramId before.txDataAllocated before.callerSlotPrivileges
+    before.slot before.epochStartTimestamp before.epoch before.leaderScheduleEpoch
+    before.unixTimestamp before.rent before.callerSlotOrigDataLens
   syscall : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen before = .ok 0 after
   infos : inv.infos = [srcInfo, mintInfo, dstInfo, authInfo]
   token2022 : isToken2022Inv before.mem inv

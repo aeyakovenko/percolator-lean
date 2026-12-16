@@ -62,6 +62,8 @@ private theorem closeAuth_zero {progId hCpi tokProg acc mint s0 s1} (hPol : CpiP
     (Or.inl (by omega)) ⟨hAccLo, by omega⟩ ⟨hMintLo, hMintNW⟩ (by simpa only [bind_assoc] using rest)
   let inv := decodeCpiInvocation sPre.mem b (b + 72) 2 0 0 sD1.callerProgramId sD1.txDataAllocated
     sD1.callerSlotPrivileges
+    sD1.slot sD1.epochStartTimestamp sD1.epoch sD1.leaderScheduleEpoch
+    sD1.unixTimestamp sD1.rent sD1.callerSlotOrigDataLens
   have outD0 {x} (hx : ACC_MEM_LO.toNat ≤ x.toNat ∨ x = b + 184) : sPre.mem x = sD0.mem x := by
     have out (p : UInt64) (n : Nat) (hp : b.toNat ≤ p.toNat ∧ p.toNat + n ≤ b.toNat + 184)
         (h : inSpanNat p n x) : False := by
@@ -565,6 +567,8 @@ private theorem init22_readback {progId hCpi tokProg acc mint s0 s1}
     (Or.inl (by omega)) ⟨hAccLo, by omega⟩ ⟨hMintLo, hMintNW⟩ (by simpa only [bind_assoc] using rest)
   let inv := decodeCpiInvocation sPre.mem b (b + 72) 2 0 0 sD1.callerProgramId sD1.txDataAllocated
     sD1.callerSlotPrivileges
+    sD1.slot sD1.epochStartTimestamp sD1.epoch sD1.leaderScheduleEpoch
+    sD1.unixTimestamp sD1.rent sD1.callerSlotOrigDataLens
   have outD0 {x} (hx : STACK_MEM_HI.toNat ≤ x.toNat ∨ x = b + 184) : sPre.mem x = sD0.mem x := by
     have out (p : UInt64) (n : Nat) (hp : b.toNat ≤ p.toNat ∧ p.toNat + n ≤ b.toNat + 184)
         (h : inSpanNat p n x) : False := by

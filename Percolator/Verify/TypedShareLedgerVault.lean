@@ -937,15 +937,25 @@ private theorem vault_cpi_mem_eq_of_safe {progId : Pubkey} {s t : SvmState}
     {ip ap al seedPtr sl : UInt64} (env : CpiAgaveStrict progId s.cpiHandler)
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (notToken : ¬ isSplTokenV1Inv s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     (notSystem : ¬ isSystemProgInv s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     {x : Ptr} (safe : ∀ info ∈ (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).infos,
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens).infos,
       cpiMetaAllowsWrite s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) info = true →
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) info = true →
       ¬ cpiAccountWritableByte s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) info x) :
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) info x) :
     t.mem x = s.mem x := by
   obtain ⟨_, _, _, proposed, callback, _, _, _, _, writeback, _⟩ :=
     sysInvokeSignedC_ok0_elim ip ap al seedPtr sl s t run
@@ -971,7 +981,9 @@ theorem vault_cpi_span {progId : Pubkey} {s t : SvmState}
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (inv : CpiInvocation)
     (decoded : inv = decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens)
     (notToken : ¬ isSplTokenV1Inv s.mem inv) (notSystem : ¬ isSystemProgInv s.mem inv)
     (safe : ∀ x, inSpan base width x → ∀ info ∈ inv.infos,
       cpiMetaAllowsWrite s.mem inv info = true → ¬ cpiAccountWritableByte s.mem inv info x) :
@@ -1393,14 +1405,22 @@ theorem vault_one_byte_cpi_span {progId : Pubkey} {s t : SvmState}
     (env : CpiAgaveStrict progId s.cpiHandler)
     (run : sysInvokeSignedC ip ap al seedPtr sl s = .ok 0 t)
     (short : (decodeCpiInvocation s.mem ip ap al seedPtr sl
-      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).dataLen = 1)
+      s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+      s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+      s.unixTimestamp s.rent s.callerSlotOrigDataLens).dataLen = 1)
     (safe : ∀ x, inSpan base width x → ∀ info ∈
       (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges).infos,
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens).infos,
       cpiMetaAllowsWrite s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) info = true →
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) info = true →
       ¬ cpiAccountWritableByte s.mem (decodeCpiInvocation s.mem ip ap al seedPtr sl
-        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges) info x) :
+        s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens) info x) :
     AccMemUnchanged s t base width := by
   obtain ⟨_, _, _, proposed, callback, _⟩ := sysInvokeSignedC_ok0_elim ip ap al seedPtr sl s t run
   have canonical := vault_one_byte_cpi_external env short callback

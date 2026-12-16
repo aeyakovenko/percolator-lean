@@ -27,6 +27,8 @@ def gAmmState0Of (s0 : SvmState) : SvmState :=
   let sM := gStateMOf s0
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   match inv.infos with
   | ctxInfo :: _ :: lpInfo :: _ =>
     gAmmState0 sM.mem ctxInfo.dataPtr lpInfo.dataPtr inv.dataPtr inv.dataLen
@@ -44,6 +46,8 @@ def gAmmMarshalCheck (s0 : SvmState) : Bool :=
   let sM := gStateMOf s0
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   match inv.infos with
   | ctxInfo :: _ :: lpInfo :: _ =>
     (ctxInfo.dataPtr == f.mcData) && (lpInfo.dataPtr == f.lpData) &&
@@ -58,7 +62,9 @@ theorem gAmmState0Of_marshaled {s0 : SvmState} (h : gAmmMarshalCheck s0 = true) 
   dsimp only at h ⊢
   generalize hInv : decodeCpiInvocation (gStateMOf s0).mem (gFrontOf s0).wire.1
     (gFrontOf s0).wire.2.1 (gFrontOf s0).wire.2.2 0 0 (gStateMOf s0).callerProgramId
-    (gStateMOf s0).txDataAllocated (gStateMOf s0).callerSlotPrivileges = inv at h ⊢
+    (gStateMOf s0).txDataAllocated (gStateMOf s0).callerSlotPrivileges
+      (gStateMOf s0).slot (gStateMOf s0).epochStartTimestamp (gStateMOf s0).epoch (gStateMOf s0).leaderScheduleEpoch
+      (gStateMOf s0).unixTimestamp (gStateMOf s0).rent (gStateMOf s0).callerSlotOrigDataLens = inv at h ⊢
   rcases hInfos : inv.infos with _ | ⟨ctxInfo, _ | ⟨feedInfo, _ | ⟨lpInfo, rest⟩⟩⟩
   · rw [hInfos] at h
     exact Bool.noConfusion h

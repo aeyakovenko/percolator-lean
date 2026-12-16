@@ -57,6 +57,8 @@ theorem mkOp23Pre {c0 : Chain} {d0 m0 fW0 fLp0 : ChainAcct} {ix : ByteArray}
     (hWrBounds :
       let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
         sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+        sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+        sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
       inv.infos.all (fun info =>
         !cpiMetaAllowsWrite sM.mem inv info ||
         (info.dataPtr == ACC_MEM_LO + 53864 && info.dataLen == 1856)) = true)

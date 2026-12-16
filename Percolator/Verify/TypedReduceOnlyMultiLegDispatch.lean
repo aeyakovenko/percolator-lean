@@ -737,6 +737,7 @@ theorem settleMatcherOffersLoop_one {d taker lp ctx : Ptr} {s u v : SvmState} {o
 def matcherInvocation (s : SvmState) (wire : Ptr × Ptr × UInt64) : CpiInvocation :=
   decodeCpiInvocation s.mem wire.1 wire.2.1 wire.2.2 0 0
     s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent s.callerSlotOrigDataLens
 
 /-- Agave syscall guards, separated from the compiled matcher computation. -/
 structure MatcherCpiReady (s : SvmState) (wire : Ptr × Ptr × UInt64) (proposal : Ptr → UInt8) : Prop where

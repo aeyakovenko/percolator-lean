@@ -50,11 +50,14 @@ private theorem sysGuard {P Q : Prop} [Decidable P] {e rc : UInt64} {s s2 t u : 
 theorem sysInvokeSignedC_swap_sys {coreId : Pubkey} {ix infos n seeds ns rc : UInt64} {s t : SvmState}
     (hCN : coreId ≠ systemProgId) (hH : s.cpiHandler = calleeLinkedProgramCpiHandler coreId Core.dispatch
       defaultCpiHandler) (hLk : s.linkedCalleeProgs = [pubkeyToBytes coreId]) (hSys : isSystemProgInv s.mem
-      (decodeCpiInvocation s.mem ix infos n seeds ns s.callerProgramId s.txDataAllocated s.callerSlotPrivileges))
+      (decodeCpiInvocation s.mem ix infos n seeds ns s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+        s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+        s.unixTimestamp s.rent s.callerSlotOrigDataLens))
     (hR : sysInvokeSignedC ix infos n seeds ns s = .ok rc t) : sysInvokeSignedC ix infos n seeds ns
       (swapCpi defaultCpiHandler [] s) = .ok rc (swapCpi defaultCpiHandler [] t) ∧ t.cpiHandler = s.cpiHandler ∧
       t.linkedCalleeProgs = s.linkedCalleeProgs := by
   let inv := decodeCpiInvocation s.mem ix infos n seeds ns s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent s.callerSlotOrigDataLens
   have hPk := (isSystemProgInv_iff_readPubkey s inv).mp hSys
   have hFb : s.cpiHandler s.mem inv = defaultCpiHandler s.mem inv := hH ▸ calleeLinkedCpiHandler_fallback coreId
     (calleeEntryOfProgram Core.dispatch) defaultCpiHandler s.mem inv
@@ -65,7 +68,9 @@ theorem sysInvokeSignedC_swap_sys {coreId : Pubkey} {ix infos n seeds ns rc : UI
   unfold sysInvokeSignedC at hR ⊢
   unfold swapCpi
   simp only [show decodeCpiInvocation s.mem ix infos n seeds ns s.callerProgramId s.txDataAllocated
-    s.callerSlotPrivileges = inv from rfl, hFb, hM1,
+    s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch
+    s.unixTimestamp s.rent s.callerSlotOrigDataLens = inv from rfl, hFb, hM1,
     show cpiModeOf { s with cpiHandler := defaultCpiHandler, linkedCalleeProgs := [] } inv = .direct from rfl] at hR ⊢
   iterate 7 refine sysGuard hR fun hR => ?_
   cases hR
@@ -87,14 +92,18 @@ private theorem sysChain_replay {coreId : Pubkey} {n : UInt64} {system : Account
     (sysId1 : accKey s1 system = systemProgId) (h1 : stackAlloc n s = .ok buf s1) (scfM : SwapCpiFree (m buf))
     (hm : m buf s1 = .ok () s8) (hFr : MemStackOr s1 s8 (fun _ => False)) (hPk : (decodeCpiInvocation s8.mem
       (ix buf) (infos buf) ni (seeds buf) ns s8.callerProgramId s8.txDataAllocated
-      s8.callerSlotPrivileges).progKeyPtr = system.keyPtr)
+      s8.callerSlotPrivileges
+      s8.slot s8.epochStartTimestamp s8.epoch s8.leaderScheduleEpoch
+      s8.unixTimestamp s8.rent s8.callerSlotOrigDataLens).progKeyPtr = system.keyPtr)
     (hInv : sysInvokeSignedC (ix buf) (infos buf) ni (seeds buf) ns s8 = .ok rc u)
     (hReq : SolanaM.require (rc == 0) rc u = .ok () t) : (stackAlloc n >>= fun b => m b >>= fun _ =>
       sysInvokeSignedC (ix b) (infos b) ni (seeds b) ns >>= fun rc => SolanaM.require (rc == 0) rc)
       (swapCpi defaultCpiHandler [] s) = .ok () (swapCpi defaultCpiHandler [] t) ∧ t.cpiHandler = s.cpiHandler ∧
       t.linkedCalleeProgs = s.linkedCalleeProgs := by
   have hSys := (isSystemProgInv_iff_readPubkey s8 (decodeCpiInvocation s8.mem (ix buf) (infos buf) ni (seeds buf) ns
-    s8.callerProgramId s8.txDataAllocated s8.callerSlotPrivileges)).mpr
+    s8.callerProgramId s8.txDataAllocated s8.callerSlotPrivileges
+    s8.slot s8.epochStartTimestamp s8.epoch s8.leaderScheduleEpoch
+    s8.unixTimestamp s8.rent s8.callerSlotOrigDataLens)).mpr
     (hPk ▸ (hFr.readPubkey_outside sysM (by decide) (fun _ _ h => h)).trans sysId1)
   obtain ⟨c1, l1⟩ := (SwapCpiFree.stackAlloc n).preserves_cfg h1
   obtain ⟨rM, cM, lM⟩ := And.intro (scfM.ok defaultCpiHandler [] hm) (scfM.preserves_cfg hm)

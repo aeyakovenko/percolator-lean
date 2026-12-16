@@ -47,6 +47,8 @@ theorem fastFront_marshal_sysInvoke {c0 : Chain} {metas : List TxAccMeta} {ix cp
       sM.readU64 (f.ixPtr + 4) = fq ∧ sM.readU64 (f.ixPtr + 12) = 0 ∧
       (let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
         sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+        sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+        sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
        isProgInv fMatcherProgKey sM.mem inv ∧
        marshalCpiCalleeState fMatcherProgKey sM.mem inv =
          some (mkAmmCalleeCs (fastSerializeMem ammDpairs 3 (totalAccsBytes ammCpiSpecs3)
@@ -72,7 +74,9 @@ theorem fastFront_marshal_sysInvoke {c0 : Chain} {metas : List TxAccMeta} {ix cp
   unfold fastFrontBodyCheck at hBody
   dsimp only at hBody
   generalize hInvEq : decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
-    sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges = inv at hBody
+    sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens = inv at hBody
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hBody
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hWire, hSlot⟩, hSp⟩, hCtx⟩, hD⟩, hTk⟩, hLp⟩, hMc⟩, hK⟩,
     hN⟩, hAfter⟩, hProgP⟩, hReq⟩, hMkt⟩, hMkt0⟩, hIxLo⟩, hIxHi⟩, hIxM⟩, hIxS⟩, hIxQ⟩, hIxLm⟩, hTxA⟩,

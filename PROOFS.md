@@ -47,7 +47,7 @@ whole-trace `MarketPnlSolvent` preservation for all 21 opcodes; "full payout at 
 ## 3. Build-time hygiene
 
 The Lean 4 kernel (`leanprover/lean4:v4.36.0`) checks every proof on top of `LeanSVM.Verify` from the pinned
-`lean-svm` revision `24dcb4613872e17d7a796bc093d31999d5f03157`.
+`lean-svm` revision `54bb0e5c508fb149e315d36a354416328534d2d8`.
 [Lake configuration](lakefile.toml), [resolved manifest](lake-manifest.json)
 
 - `auditNamespace` over the 47 non-empty namespaces fails `lake build` on any transitive axiom outside `[propext, Classical.choice, Quot.sound]` (private theorems included) and runs a syntactic unused-existential check. That check is a **heuristic, not a semantic proof of non-vacuity**: it has demonstrated false negatives (e.g. `∃ x : Nat, x != 0`).
@@ -287,7 +287,7 @@ fields for its DEX. The trace preservation theorem also requires coverage of the
 | Component | Status | Boundary |
 |---|---|---|
 | Lean 4 kernel + build hygiene | `[propext, Classical.choice, Quot.sound]` | Enforced by `TypedHygieneCheck` over 47 non-empty namespaces (§2–3); the unused-existential check is a syntactic heuristic. |
-| `lean-svm` `24dcb46` | Pinned in Lake | Agave runtime/syscalls, SPL Token v1, and PDA derivation. |
+| `lean-svm` `54bb0e5` | Pinned in Lake | Agave runtime/syscalls, SPL Token v1, and PDA derivation. |
 | `lean-svm build … --certify` | **12** `TypedCertified*` targets (11 production programs + `EvilMatcher`), plus `noop.so` (`13` ELFs total in [`scripts/build-and-test.sh`](scripts/build-and-test.sh)) | As implemented by the pinned `lean-svm`, checks lowering, optimization and refinement of each compiled program, and verifies the emitted ELF layout/bytes against the assembler's own output. `#169` upgraded [`TypedCertifiedElfBridge`](Percolator/Verify/TypedCertifiedElfBridge.lean) and all 12 `TypedCertified*` `ProgramMachine` refinement leaves to environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` / `DirectRuntimeObligations` and `FullCursorReplayCertificate` / `FullReplayCertificate` (0 `Lean.Environment`, 0 `StrictElfArtifact`), plus zero-premise `.direct` and `.cursorScratch` (`stackAllocBytes = 16`) end-to-end ELF witnesses in [`TypedCertifiedElfNonVacuity`](Percolator/Verify/TypedCertifiedElfNonVacuity.lean). |
 | `TypedWorld` assumptions | Fields of the structure | Vault PDA is off-curve, derived from `[TAG_DEX_VAULT, dex, bump]`, seed-unique, and not an allowed inbound-CPI signer. Signature authenticity is modeled by the `allowedSigners` predicate (a field of `TypedWorld`), not derived. |
 | Companion CPI contracts | Hypotheses of Tier-C/D theorems | e.g. `CoreInsDepositCpiContract`, `LpTrace` are hypotheses. `CalleeHardening` is a **proven conclusion** (`calleeLinkFacts`), not a hypothesis. [`TypedProofBAndD.typed_proofD_calleeLinked_cash_floor`](Percolator/Verify/TypedProofBAndD.lean#L274) is a pure `LpPool`/`LpTrace` model result conjoined with `CalleeHardening`. `CalleeLink` notes: **b1–b3** — the legacy `calleeLinkedCpiHandler` passes `id` for the clock/rent/`isExecutable` sysvars; only the `Full` handler (`mkCalleeState`) copies them, and the policy/contract theorems are stated for the legacy handler; **b5** — `commitOneCpiAccount` copies owner, lamports, both length fields, and `info.dataLen.toNat` data bytes, not newly grown realloc bytes beyond the original `dataLen`. |

@@ -95,6 +95,8 @@ def fastFrontBodyCheck (f : MatcherFront) (sM : SvmState) (cpiIx : ByteArray)
     (mode side : UInt8) (fq nAccs progPtr : UInt64) : Bool :=
   let inv := decodeCpiInvocation sM.mem f.wire.1 f.wire.2.1 f.wire.2.2 0 0
     sM.callerProgramId sM.txDataAllocated sM.callerSlotPrivileges
+    sM.slot sM.epochStartTimestamp sM.epoch sM.leaderScheduleEpoch
+    sM.unixTimestamp sM.rent sM.callerSlotOrigDataLens
   !(f.wire.1 == 0 || (f.wire.2.2 != 0 && f.wire.2.1 == 0) || f.wire.2.2 > 255) &&
   (sM.slot == 100) && (sM.stackSp == 12884901056) && (f.ctxBuf == 12884901312) &&
   (f.dData == ACC_MEM_LO + 96) && (f.takerData == ACC_MEM_LO + 10568) &&
@@ -105,7 +107,7 @@ def fastFrontBodyCheck (f : MatcherFront) (sM : SvmState) (cpiIx : ByteArray)
   (sM.readU8 (f.ixPtr + 2) == mode) && (sM.readU8 (f.ixPtr + 3) == side) &&
   (sM.readU64 (f.ixPtr + 4) == fq) && (sM.readU64 (f.ixPtr + 12) == 0) &&
   (sM.txDataAllocated == 0) && sM.cpiBaselineMem.isNone &&
-  (cpiModeOf sM inv == .direct) && cpiPrivilegesValid sM.mem inv && cpiAccountInfosValid inv &&
+  (cpiModeOf sM inv == .direct) && cpiPrivilegesValid sM.mem inv && cpiAccountInfosValid sM.mem inv &&
   isProgInvBool fMatcherProgKey sM.mem inv && cpiCalleeMarshalBoundsBool sM.mem inv &&
   (cpiCalleeAccSpecs sM.mem inv == ammCpiSpecs3) && (inv.txDataAllocated == 0) &&
   (inv.dataLen == 80) && (cpiIx.size == 80) &&
