@@ -20,14 +20,14 @@
   words are pinned. The other bytes of the four dirty accounts are not described.
 -/
 import LeanSVM.Verify.ConstructivePdaTransferAuto
-import Percolator.Verify.PromiseGovIncRewardFwdKit
+import LeanSVM.Verify.SplExitAuto
 import Percolator.Verify.PromiseCoreWindDownFwd
 
 namespace Percolator.Verify.PromiseCoreFlatWithdrawFwd
 
 open LeanSVM LeanSVM.Verify MathSpecs TxForward TxCommitFrame WireAuto.CpiBufAuto
 open ConstructiveAuto ConstructiveChainAuto ConstructiveExitAuto ConstructivePdaTransferAuto
-open Percolator.Verify.PromiseGovIncRewardFwdKit Percolator.Verify.PromiseCoreWindDownCranksFwd
+open LeanSVM.Verify.SplExitAuto Percolator.Verify.PromiseCoreWindDownCranksFwd
 open Percolator.Core.Kernels Percolator.Core.VaultOps
 
 

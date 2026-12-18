@@ -1,4 +1,5 @@
 import LeanSVM.Verify.CalleeLinkDepth
+import LeanSVM.Verify.CpiSlotEffect
 import LeanSVM.Verify.CpiCommitAuto
 import Percolator.Verify.AbstractCompanionSuite
 import Percolator.Verify.AbstractInsuranceSpecsModel
@@ -13,8 +14,9 @@ the writable infos. `linked_core_withdraw_allowed` needs only the withdrawal con
 
 With distinct keys, account geometry and a nested token handler satisfying `CpiPolicyAgave`,
 `linked_core_cash` also proves the insurance or buffer credit or debit and preservation of the market's
-fronted insurance and status. Its conclusion concerns the caller's proposed memory. The runtime and
-outer commit still have to accept it. Collateral transfers lack this postcondition.
+fronted insurance and status. `linked_core_cash_writeback` carries this through the signed invocation
+for a writable Core-owned market. `CashEffect.commit` lifts the result when the caller frames the market
+and preserves its owner and length. Proving this frame for each outer handler remains open.
 These implications do not guarantee a call can succeed. At nested depth zero the token CPI fails.
 -/
 
@@ -275,7 +277,14 @@ private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch 
   case fund | draw => exact congrArg Market.insurance m
   case add | take => exact congrArg Market.buffer m
 
-/-- The insurance and buffer changes seen by the caller, including the fields used to price future exits. -/
+/-- Cash changes, fronted insurance and status measured at the same market address. -/
+def CashEffect (ch : Kit.CashChange) (off p amt : UInt64) (mem proposed : Ptr → UInt8) : Prop :=
+    0 < amt ∧ ch.allowed (memReadU64 mem (p + off)) amt ∧
+      memReadU64 proposed (p + off) = ch.update (memReadU64 mem (p + off)) amt ∧
+      memReadU64 proposed (p + MktOff.insFronted) = memReadU64 mem (p + MktOff.insFronted) ∧
+      proposed (p + MktOff.status) = mem (p + MktOff.status)
+
+/-- The proposed market writeback before the runtime applies CPI privileges. -/
 theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (which : CashOp op off ch)
     (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid mem inv)
     (hOk : linkedCore reg d fb stack linked mem inv = (0, proposed))
@@ -286,12 +295,7 @@ theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (whi
     (nd : (resolved.map (cpiInfoKey mem)).Nodup) (geom : CpiCommitAuto.CpiSlotsGeom resolved views)
     (hi : 1 < resolved.length) (wr : cpiMetaAllowsWrite mem inv resolved[1] = true)
     (size : MktOff.size.toNat ≤ resolved[1].dataLen.toNat) :
-    let p := resolved[1].dataPtr
-    let amt := memReadU64 mem (inv.dataPtr + 1)
-    0 < amt ∧ ch.allowed (memReadU64 mem (p + off)) amt ∧
-      memReadU64 proposed (p + off) = ch.update (memReadU64 mem (p + off)) amt ∧
-      memReadU64 proposed (p + MktOff.insFronted) = memReadU64 mem (p + MktOff.insFronted) ∧
-      proposed (p + MktOff.status) = mem (p + MktOff.status) := by
+    CashEffect ch off resolved[1].dataPtr (memReadU64 mem (inv.dataPtr + 1)) mem proposed := by
   obtain ⟨s, t, o, run, words⟩ := linked_core_slot_words hReg hProg hOk res nd geom hi wr
   have change := market_change run ((code_inj (run.opcode.2.trans tag)).symm ▸ which) policy ne res
   have amt : byteArrayReadU64 (calleeViewIx mem inv) 1 = memReadU64 mem (inv.dataPtr + 1) :=
@@ -302,6 +306,7 @@ theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (whi
     all_goals decide
   obtain ⟨cash, write⟩ := words off (Nat.le_trans fits size)
   obtain ⟨front, after⟩ := words MktOff.insFronted (Nat.le_trans (by decide) size)
+  unfold CashEffect
   dsimp only at change ⊢
   rw [amt, cash, front] at change
   refine ⟨change.1, change.2.1, write.trans change.2.2.1, after.trans change.2.2.2.1, ?_⟩
@@ -310,6 +315,61 @@ theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (whi
   exact ((CpiCommitAuto.commitCpiCalleeWritable_slot_readback res nd geom hi wr (cs' := t)).2.2.2.2 _ pos).trans
     (change.2.2.2.2.trans (run.dataBytes resolved 1 hi _ res (resolvedSpec res hi)
       (CpiCommitAuto.specs_nonDup_of_nodup nd 1 hi) _ pos))
+
+open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiSlotEffect
+
+/-- Every successful linked market transfer reaches the caller's actual post-CPI state. -/
+theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashChange}
+    (which : CashOp op off ch) {call : CpiCallArgs} {s t : SvmState} (step : CpiStep call 0 s t)
+    (handler : s.cpiHandler = linkedCore reg d fb stack linked)
+    (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid s.mem (call.inv s))
+    (ne : pid ≠ splToken2022ProgId)
+    (policy : CpiPolicyAgave pid (fun m i => (nested reg d fb stack linked pid (call.inv s) m i).1))
+    (len : (call.inv s).dataLen = 9) (fit : (call.inv s).dataPtr.toNat + 9 ≤ 2 ^ 64)
+    (tag : s.mem (call.inv s).dataPtr = op.code)
+    {resolved views} (res : resolveCpiInfos s.mem (call.inv s) = some resolved)
+    (nd : (resolved.map (cpiInfoKey s.mem)).Nodup) (geom : CpiCommitAuto.CpiSlotsGeom resolved views)
+    (hi : 1 < resolved.length) (passed : resolved[1] ∈ (call.inv s).infos)
+    (wr : cpiMetaAllowsWrite s.mem (call.inv s) resolved[1] = true)
+    (own : memEq32 s.mem resolved[1].ownerPtr (call.inv s).progKeyPtr = true)
+    (size : MktOff.size.toNat ≤ resolved[1].dataLen.toNat) :
+    CashEffect ch off resolved[1].dataPtr (s.readU64 ((call.inv s).dataPtr + 1)) s.mem t.mem := by
+  have run := signedCall_of_run step
+  have slot := ownedSlot run res geom hi passed wr own
+  have ok := run.success
+  rw [handler] at ok
+  have valid : off.toNat + 8 ≤ MktOff.size.toNat := by
+    cases which
+    all_goals decide
+  have effect := linked_core_cash which hReg hProg ok ne policy len fit tag res nd geom hi wr size
+  refine ⟨effect.1, effect.2.1, ?_, ?_, ?_⟩
+  · exact (slot.word off (Nat.le_trans valid size)).trans effect.2.2.1
+  · exact (slot.word MktOff.insFronted (Nat.le_trans (by decide) size)).trans effect.2.2.2.1
+  · exact (slot.byte MktOff.status (Nat.lt_of_lt_of_le (by decide) size)).trans effect.2.2.2.2
+
+open LeanSVM.Verify.TxCommitFrame
+
+/-- A committed transfer changes the selected balance by exactly the instruction amount. -/
+def MarketEffect (ch : Kit.CashChange) (off amt : UInt64) (a b : Market) : Prop :=
+  let cash (m : Market) := if off = MktOff.insurance then m.insurance else m.buffer
+  0 < amt ∧ ch.allowed (cash a) amt ∧ cash b = ch.update (cash a) amt ∧
+    b.insFronted = a.insFronted ∧ b.status = a.status
+
+/-- Lift the signed call's effect to the account database under the caller's market frame. -/
+theorem CashEffect.commit {op off ch amt} {c ms sg ix pid n} {b : TxSlotBundle c ms sg ix pid n}
+    {i : Fin n} {s t post : SvmState} (change : CashEffect ch off (b.dataPtr i.val) amt s.mem t.mem)
+    (which : CashOp op off ch) (wr : WritableSlot b i)
+    (live : post.readU64 (b.slotPtr i.val + ABI.accLamportsOffset) ≠ 0)
+    (owner : accOwner post (b.slotPtr i.val) = (b.acct i).owner)
+    (len : (post.readU64 (b.slotPtr i.val + ABI.accDataLenOffset)).toNat = (b.acct i).data.size)
+    (fit : Market.size.toNat ≤ (b.acct i).data.size)
+    (before : AccMemUnchanged b.sPre s (b.dataPtr i.val) Market.size)
+    (after : AccMemUnchanged t post (b.dataPtr i.val) Market.size) :
+    ∃ a, (commitTx c ms sg post).accts (b.key i) = some a ∧ a.lamports ≠ 0 ∧
+      MarketEffect ch off amt (Market.readBytes (b.acct i).data) (Market.readBytes a.data) := by
+  apply commitEffect (svm_codec Market) (MarketEffect ch off amt) wr live owner len fit before after
+  cases which
+  all_goals exact change
 
 end Percolator.Verify.PromiseLinkedCoreCpi
 

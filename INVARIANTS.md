@@ -14,12 +14,12 @@ gap list are in [`PROOFS.md`](PROOFS.md). The user-facing summary is [`README.md
 - **Arithmetic**: a closed fact about `Nat`/`UInt64` formulas.
 - **Witness**: one concrete inhabited case.
 
-The implementation is `13,114` lines in `18` files. The proof stack is `93` files and `38,934` lines in
-`Percolator/Verify/`: four layers of `17,271`, `1,465`, `12,742` and `7,255` lines plus a `201`-line hygiene
-driver. The build-time `TypedHygieneCheck` audit reported `9,542`
-theorems (`9,010` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
+The implementation is `13,114` lines in `18` files. The proof stack is `92` files and `38,854` lines in
+`Percolator/Verify/`: four layers of `17,271`, `1,465`, `12,742` and `7,175` lines plus a `201`-line hygiene
+driver. The build-time `TypedHygieneCheck` audit reported `9,536`
+theorems (`9,004` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
 `[propext, Classical.choice, Quot.sound]` (verified on this tree, 699/699 jobs). Lean `v4.36.0` checks the proofs
-against the program on the pinned `lean-svm` revision `8137aa5af53f021abbcdd1cacdb41d28b55c2885`.
+against the program on the pinned `lean-svm` revision `239b0c8ee5dde80f79920861b86d78e13f7d2266`.
 
 **This stack replaced a much larger one and proves less on compiled code.** Whole-trace invariants of the compiled Core
 rest on the per-handler interface `WaveHandlers`, which is proved for all 21 opcodes
@@ -50,7 +50,7 @@ narrowly scoped single transactions (G3). Section 4 says exactly what is missing
 | Item | Status | Boundary |
 |---|---|---|
 | Lean 4 kernel, build hygiene | `[propext, Classical.choice, Quot.sound]` only | [`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) audits the two prefixes `Percolator.Verify.` and `Percolator.Core.Kernels.Specs.`, private declarations included. Its vacuity check is a syntactic heuristic. |
-| `lean-svm` pin | `8137aa5af53f021abbcdd1cacdb41d28b55c2885` | Runtime model: `SvmState`, serialization, `commitTx`, CPI, SPL Token v1 and Token-2022 rules, PDA derivation, `ProgramMachine`. |
+| `lean-svm` pin | `239b0c8ee5dde80f79920861b86d78e13f7d2266` | Runtime model: `SvmState`, serialization, `commitTx`, CPI, SPL Token v1 and Token-2022 rules, PDA derivation, `ProgramMachine`. |
 | `--certify` | 13 ELFs in `scripts/build-and-test.sh` (12 indexed targets + `noop.so`) | Compiler validators run at build time. In Lean the 12 bridges stay conditional (§1.4). |
 | `TypedWorld` assumptions | Structure fields of [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L243) | Off-curve vault PDA, scoped seed uniqueness, signer policy. |
 | Named hypotheses | `RefinesStep`, `RefinesStutterStep`, `Token2022HandlerPres`, `CoreRely` (on steps of the five CPI-bearing companions in the compiled eight-program traces), CPI contracts, the exit-game relies `ProgressEnv` and `Env` (`ValueEnv`) | Undischarged. See §4. `WaveHandlers` (G1) and Core `MktInsStepLaw` / `MktBufStepLaw` (G5, `#220`) are proved (under per-step premises). |
@@ -96,7 +96,7 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
   - For each of the 12 targets, a leaf that lifts successful Lean `dispatch` runs, unknown-opcode rejection and
     `Chain` commits to a non-trapping, deterministic halting `ProgramMachine` run of a `CheckedArtifact` with
     the pinned size and SHA-256 digest, ending in a state that agrees with the Lean post-state on account
-    memory and host metadata ([`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/8137aa5af53f021abbcdd1cacdb41d28b55c2885/LeanSVM/Verify/CheckedDispatch.lean) and the 12 `TypedCertified*` leaves).
+    memory and host metadata ([`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/239b0c8ee5dde80f79920861b86d78e13f7d2266/LeanSVM/Verify/CheckedDispatch.lean) and the 12 `TypedCertified*` leaves).
   - Index parity: [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L148),
     [`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L164), [`certifiedTarget_count`](Percolator/Verify/TypedCertifiedIndex.lean#L116).
   - Non-vacuity of the bridge on toy programs only:
@@ -251,9 +251,12 @@ Proof gaps, with the same identifiers as [`PROOFS.md` §8](PROOFS.md#8-known-pro
   and both matchers, while keeping per-step `CoreRely` on the five CPI-bearing companions (`#220` Stage 2).
   (`Percolator6ChainRel` pins the 6 Core DEX buckets + `slot` + `iReserved = 0` + `vNav = 0`, carries non-Core fields
   from `GlobalSafe s₀`, and stutters non-Core steps). Otherwise `#176` gives a linked Core CPI run/frame
-  ([`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L85),
-  [`linked_core_cpi_frame`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L207); [`linked_core_cash`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L279)
-  also proves the four cash changes in proposed memory given valid layout and nested token policy),
+  ([`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L87),
+  [`linked_core_cpi_frame`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L209); [`linked_core_cash`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L288)
+  proves the proposed cash changes given valid layout and nested token policy.
+  For a writable Core-owned market, [`linked_core_cash_writeback`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L322)
+  and [`CashEffect.commit`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L359) carry them to a live
+  committed account under the caller market frame, owner and length conditions),
   write footprints for `LimitMatcher` and `OracleAmmMatcher`
   ([`limitMatcher_dispatch_foot`](Percolator/Verify/PromiseCompanionFootprints.lean#L425),
   [`oracleAmm_dispatch_foot`](Percolator/Verify/PromiseCompanionFootprints.lean#L673)), the raw CPI wall

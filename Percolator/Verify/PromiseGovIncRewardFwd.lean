@@ -11,14 +11,14 @@
   outside the data-only `ExitStep` frame used here. Not attempted: RewardAuction Op 2 and Op 3 with `burnMode = 1`.
   Stake and vote are not composed: the staked pre-state `UnlockReady` is a premise, incl. vault balance ≥ stake.
 -/
-import Percolator.Verify.PromiseGovIncRewardFwdKit
+import LeanSVM.Verify.SplExitAuto
 import Percolator.GovernanceModule
 
 namespace Percolator.Verify.PromiseGovIncRewardFwd
 
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame FrameAuto WireAuto.CpiBufAuto
 open LeanSVM.Verify.ConstructiveAuto LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
-open Percolator.GovernanceModule Percolator.Verify.PromiseGovIncRewardFwdKit
+open Percolator.GovernanceModule LeanSVM.Verify.SplExitAuto
 
 /-- Accounts of `UnlockVoteCoins` in handler order. Only the escrow record and the two token accounts are writable. -/
 def unlockMetas (realm escrow owner ownerTok mint vault escAuth : Pubkey) : List TxAccMeta :=
