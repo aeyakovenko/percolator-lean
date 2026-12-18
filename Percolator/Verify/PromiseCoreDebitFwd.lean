@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CalleeEntry
 import Percolator.Verify.PromiseLinkedCoreCpi
 import LeanSVM.Verify.ConstructiveAuto
 import LeanSVM.Verify.CheckedDispatch
@@ -232,9 +233,6 @@ open LeanSVM.Verify.CpiCallerTransport
 variable (s specs) in
 /-- Vault signer and token transfer conditions at Core entry. -/
 structure Payment : Prop where
-  source : CallerSlotCert s specs 9 5 true
-  mint : CallerSlotCert s specs 9 4 false
-  dest : CallerSlotCert s specs 9 3 true
   accounts : TransferInputsGeneral { s with cpiHandler := defaultCpiHandler }
     (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amount decimals
   derived : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (readPubkey s (keyPtr (slot 0))) vaultBump)
@@ -243,9 +241,9 @@ structure Payment : Prop where
 
 theorem dispatch_paid {k : UInt8} {pid : Pubkey}
     (which : b = bucket k) (h : Checks s specs b) (tag : s.readU8 packet = poolWithdrawOp k)
+    (layout : CalleeEntry s specs 9)
     (pay : Payment s specs) (room : StackRoom s 449) (caller : s.callerProgramId.length = 32)
-    (policy : CpiPolicyAgave pid s.cpiHandler) (base : s.cpiBaselineMem = some s.mem)
-    (slots : s.cpiBaselineSlots = cpiBaselineSlotsOf specs)
+    (policy : CpiPolicyAgave pid s.cpiHandler)
     (id : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId) :
     ∃ t, Core.dispatch ACC_MEM_LO s = .ok () t ∧
       MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3)) ∧
@@ -253,9 +251,11 @@ theorem dispatch_paid {k : UInt8} {pid : Pubkey}
       splBalance t (slot 3) = splBalance staged (slot 3) + amount ∧ t.cpiBaselineMem = some t.mem := by
   have ledger := h.ownedLedger id
   have data := ledger.weaken fun _ hit => hit.data h.valid
-  have authority : CallerSlotCert s specs 9 5 false := { pay.source with exec := rfl }
-  have ready := owned_transfer h.valid ledger rfl base slots _ (h.nd 6 (by decide))
-    pay.source pay.mint pay.dest authority (by simp) pay.accounts
+  have src := layout.cert (k := 5) (Nat.lt_of_lt_of_le (by decide) h.len) pay.accounts.sourceSlotOk
+  have mint := layout.cert (k := 4) (Nat.lt_of_lt_of_le (by decide) h.len) pay.accounts.mintSlotOk
+  have dst := layout.cert (k := 3) (Nat.lt_of_lt_of_le (by decide) h.len) pay.accounts.destSlotOk
+  have ready := owned_transfer h.valid ledger rfl layout.base layout.slots _ (h.nd 6 (by decide))
+    src mint dst { src with exec := rfl } (by simp) pay.accounts
   have key := (data_headers h.valid data _ (h.nd 0 (by decide))).key
   unfold accKey at key
   have vault := (data_headers h.valid data _ (h.nd 5 (by decide))).key
@@ -267,7 +267,7 @@ theorem dispatch_paid {k : UInt8} {pid : Pubkey}
       rw [key, vault]
       exact pay.derived) (vault.symm ▸ pay.curve)
   rw [dispatch_draw h.valid tag, ← which, reaches_transfer h]
-  exact ⟨t, run.run, run.mem, debit, credit, reset (show s.cpiBaselineMem.isSome = true by simp [base])⟩
+  exact ⟨t, run.run, run.mem, debit, credit, reset (show s.cpiBaselineMem.isSome = true by simp [layout.base])⟩
 
 theorem data_only {t : SvmState} (h : Checks s specs b) (pay : Payment s specs)
     (id : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId)
@@ -292,7 +292,8 @@ local notation "views" => cpiCalleeAccSpecs mem inv
 
 /-- The signed transfer is the final operation. Its writeback refreshes the baseline, so the
 enclosing linked call passes its direct-write check even though it changed foreign token data. -/
-theorem linked_paid (registered : reg pid = some Core.dispatch)
+theorem linked_paid {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved)
+    (unique : (resolved.map (cpiInfoKey mem)).Nodup) (registered : reg pid = some Core.dispatch)
     (key : memReadPubkey mem inv.progKeyPtr = pid)
     (safe : isIndirectReentrancy inv (caller :: stack) pid = false)
     (priv : cpiPrivilegesValid mem inv = true)
@@ -304,14 +305,13 @@ theorem linked_paid (registered : reg pid = some Core.dispatch)
     ∃ t, linkedCore reg (d + 1) fb (caller :: stack) linked mem inv =
       (0, commitCpiCalleeWritable mem inv t) ∧ MemStackOr s t (DataByte ACC_MEM_LO views) := by
   obtain ⟨_, _, sp, program, _, handler⟩ := marshalCpiCalleeStateWith_elim marshal
-  obtain ⟨base, slots⟩ := marshalCpiCalleeStateWith_baseline marshal
-  obtain ⟨s₀, marshalled, same⟩ := marshal_default marshal
-  have first := marshalCpiCalleeState_ix_byte marshalled (off := 0)
+  have layout := CalleeEntry.of_marshal marshal res unique
+  rw [width] at layout
+  have first := marshalCpiCalleeState_ix_byte marshal (off := 0)
     (by rw [width]
         decide)
   have op : s.readU8 (calleeIx mem inv) = poolWithdrawOp k := by
     change s.mem _ = _
-    rw [same]
     simpa only [calleeIx, show UInt64.ofNat 0 = 0 from rfl, u64_add_0] using
       first.trans (by rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0, tag])
   have room : StackRoom s 449 := by
@@ -319,16 +319,15 @@ theorem linked_paid (registered : reg pid = some Core.dispatch)
     rw [sp]
     decide
   have id : pubkeyToBytes (readPubkey s (calleeIx mem inv + 9)) = s.callerProgramId := by
-    have read := marshalCpiCalleeState_progId marshalled
+    have read := marshalCpiCalleeState_progId marshal
     rw [width] at read
-    rw [program, ← read]
-    unfold readPubkey calleeIx
-    simp only [SvmState.readU64, SvmState.readU32, same]
-  obtain ⟨t, run, frame, _, _, reset⟩ := dispatch_paid rfl checks op pay room
-    (program ▸ rfl) (pid := pid) (handler.symm ▸ policy) base slots id
+    exact (congrArg pubkeyToBytes read).trans program.symm
+  obtain ⟨t, run, frame, _, _, reset⟩ := dispatch_paid rfl checks op
+    layout pay room
+    (program ▸ rfl) (pid := pid) (handler.symm ▸ policy) id
   have data := data_only checks pay id frame
   refine ⟨t, depth_success key registered safe priv marshal run ?_, data⟩
-  rw [slots]
+  rw [layout.slots]
   exact refreshed_valid checks.valid data reset _
 
 variable (reg d fb caller stack linked pid mem inv k) in
@@ -365,7 +364,7 @@ theorem invoke {resolved : List CpiAccountInfo} {vs : List AccountView}
     exact ⟨_, rfl⟩
   obtain ⟨s, marshal⟩ := existsState
   obtain ⟨checks, pay⟩ := inputs s marshal
-  obtain ⟨t, ok, frame⟩ := linked_paid (d := d) (fb := fb) (linked := linked) registered key
+  obtain ⟨t, ok, frame⟩ := linked_paid (d := d) (fb := fb) (linked := linked) res unique registered key
     safe priv marshal policy width tag checks pay
   obtain ⟨lens, commit, growth⟩ := data_commit checks.valid frame res infos unique geometry
     (fun i hi => sizes _ (infos.symm ▸ List.getElem_mem hi))

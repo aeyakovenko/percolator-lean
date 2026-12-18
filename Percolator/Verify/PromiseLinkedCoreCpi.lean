@@ -68,19 +68,6 @@ structure CoreCpiRun (pid : Pubkey) (inner : VerifyCpiFullHandler) (linked : Lis
   buffer : o = .withdrawBuffer → BufferSigner ACC_MEM_LO cs cs'
   writeback : proposed = commitCpiCalleeWritable mem inv cs'
 
-/-- A marshal with linked programs and a nested return-data handler shares its memory with the default one. -/
-theorem marshal_default {pid : Pubkey} {mem : UInt64 → UInt8} {inv : CpiInvocation} {inner : VerifyCpiHandler}
-    {linked : List (List UInt8)} {ret : (UInt64 → UInt8) → CpiInvocation → Option (List UInt8 × List UInt8)}
-    {cs : SvmState} (hM : marshalCpiCalleeStateWith pid mem inv inner linked ret = some cs) :
-    ∃ cs0, marshalCpiCalleeStateWith pid mem inv inner = some cs0 ∧ cs.mem = cs0.mem := by
-  unfold marshalCpiCalleeStateWith at hM ⊢
-  split at hM
-  · rename_i hb
-    cases hM
-    rw [hb]
-    exact ⟨_, rfl, rfl⟩
-  · cases hM
-
 variable {reg : ProgramRegistry} {pid : Pubkey} {d : Nat} {fb inner : VerifyCpiFullHandler}
   {stack : List Pubkey} {linked : List (List UInt8)} {mem proposed : UInt64 → UInt8} {inv : CpiInvocation}
 
@@ -94,8 +81,7 @@ theorem linked_core_cpi_run (hReg : reg pid = some Core.dispatch) (hProg : isPro
   obtain ⟨hNoR, cs, cs', hM, hRun, hProp, -⟩ :=
     depthCpiFullHandler_callee_ok reg d fb stack linked mem proposed inv Core.dispatch (hKey ▸ hReg) hOk
   rw [hKey] at hNoR hM
-  obtain ⟨cs0, hM0, hMem0⟩ := marshal_default hM
-  have hv := LinkedCpiAuto.validSerializedInput_of_mem_eq hMem0 (marshalCpiCalleeState_valid_input hM0)
+  have hv := marshalCpiCalleeState_valid_input hM
   obtain ⟨o, _, _, _, _, hp, hop, hH, hC, hI, _, hB⟩ := core_outflow_ops_exhaustive.2 hRun
   obtain ⟨_, _, _, _, _, _, hp', hLen, _⟩ := dispatch_ok_exists_op hRun
   rw [hv.parseIxOnly_valid] at hp hp'
@@ -103,7 +89,7 @@ theorem linked_core_cpi_run (hReg : reg pid = some Core.dispatch) (hProg : isPro
   cases hp'
   have hBytes : ∀ k : Nat, k < inv.dataLen.toNat →
       cs.mem (calleeIx mem inv + UInt64.ofNat k) = mem (inv.dataPtr + UInt64.ofNat k) :=
-    fun k hk => (congrFun hMem0 _).trans (marshalCpiCalleeState_ix_byte hM0 hk)
+    fun _ hk => marshalCpiCalleeState_ix_byte hM hk
   replace hLen : 1 ≤ inv.dataLen.toNat := hLen
   have h0 : cs.mem (calleeIx mem inv) = mem inv.dataPtr := by simpa [u64_add_0] using hBytes 0 (by omega)
   have hData : ∀ (resolved : List CpiAccountInfo) (i : Nat) (hi : i < resolved.length) (spec : SerializedAccSpec),
@@ -112,7 +98,7 @@ theorem linked_core_cpi_run (hReg : reg pid = some Core.dispatch) (hProg : isPro
         cs.mem (calleeData mem inv i + UInt64.ofNat k) = mem ((resolved[i]'hi).dataPtr + UInt64.ofNat k) := by
     intro resolved i hi spec hRes hs hnd k hk
     obtain ⟨_, rfl⟩ := List.getElem?_eq_some_iff.mp hs
-    exact (congrFun hMem0 _).trans (marshalCpiCalleeState_data_byte hM0 hRes hi hnd hk)
+    exact marshalCpiCalleeState_data_byte hM hRes hi hnd hk
   exact ⟨hNoR, cs, cs', o, hM, hv, hRun, hData, hBytes, ⟨hLen, hop.symm.trans h0⟩, hH, hC, hI,
     hB, hProp⟩
 
