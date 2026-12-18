@@ -1,15 +1,7 @@
 /-
-  Percolator.Verify.PromiseCoreCompiledBridge
-  Compiled Handler Grounding Bridge: `Compiled Core handlers ⊑ AbstractWorld`.
-  PROVED here, under exactly the hypotheses written in each statement:
-  * §1 `AbsRel` is total and functional, so every `AccountDb` has exactly one typed `AbstractWorld`.
-  * §2 Any concrete step relation refines its canonical abstract image, hence `sim_lifts_inv`
-    transports every image-preserved abstract invariant along every compiled trace.
-  * §4 Summaries of the compiled LeanSVM handler specs (init, deposit, withdraw, oracle, trade, liquidate,
-    Token-2022 guards). Each one is CONDITIONAL on a successful run and on the hypotheses of its section:
-    `AgaveTxBounds`, and for deposit and withdraw also `CpiPolicyAgave` and `pid ≠ splToken2022ProgId`.
-  * §5 A concrete `AccountDb` whose abstract world really contains a typed DEX record.
-  §3 has no handler hypothesis: `WaveHandlers tw` is `core_wave_handlers` of `PromiseCoreWaveHandlersLiq`.
+Every database has a unique abstract image. The trace lift requires an invariant of that image.
+The reaped trace below handles deletion between transactions separately from SDK commit.
+Handler summaries require successful runs within the transaction and CPI bounds in their statements.
 -/
 import LeanSVM.Verify.WitnessAuto
 import Percolator.Verify.AbstractWorld
@@ -93,6 +85,57 @@ theorem compiled_trace_abstract_solvency {tw : TypedWorld} {log : List StepRec} 
     AbsRel tw.progId cₙ (abstractOf tw.progId cₙ) ∧ AbsSolvent tw (abstractOf tw.progId cₙ) :=
   ⟨absRel_abstractOf _ _, compiled_trace_lifts_inv (fun _ _ _ h => coreStep_image_preserves_solvency h)
     (absSolvent_of_inv h₀ (absRel_abstractOf _ _)) (coreTrace_of_typedChainTrace tr h₀)⟩
+/-- Account visibility at the next transaction boundary. The pinned SDK retains zero-lamport writes. -/
+def reap (c : AccountDb) : AccountDb :=
+  { c with accts := fun k => (c.accts k).filter (fun a => a.lamports != 0)
+           keysConsistent := fun k a h => c.keysConsistent k a (Option.filter_eq_some_iff.mp h).1 }
+
+theorem reap_lookup {c : AccountDb} {k a} (h : c.accts k = some a) :
+    (reap c).accts k = if a.lamports = 0 then none else some a := by
+  simp [reap, h, Option.filter]
+
+/-- Reap between transactions, including before the next account parse. -/
+inductive ReapedTrace (w : TypedWorld) : List StepRec → AccountDb → AccountDb → Prop where
+  | refl (c) : ReapedTrace w [] c c
+  | step {log c x raw kind} (tr : ReapedTrace w log c x) (run : TypedChainStep w kind x raw) :
+      ReapedTrace w (log ++ [⟨kind, x, reap raw⟩]) c (reap raw)
+
+private theorem reap_inv {w : TypedWorld} {c : AccountDb} (inv : w.Inv c)
+    (dex : (reap c).accts w.dexKey ≠ none) (vault : (reap c).accts w.vaultKey ≠ none) : w.Inv (reap c) := by
+  obtain ⟨d, v, hd, own, pda, buckets, hv, tok, mint, owner, del, cls, backed, mk, pf⟩ := inv
+  have keep {k a} (h : c.accts k = some a) (live : (reap c).accts k ≠ none) : (reap c).accts k = some a := by
+    rw [reap_lookup h] at live ⊢
+    split at live
+    · contradiction
+    · rw [ite_eq_right ‹_›]
+  exact ⟨d, v, keep hd dex, own, pda, buckets, keep hv vault, tok, mint, owner, del, cls, backed,
+    fun k a h => mk k a (Option.filter_eq_some_iff.mp h).1, fun k a h => pf k a (Option.filter_eq_some_iff.mp h).1⟩
+
+/-- Either the original market's rules and keys survive or a logged transaction ended its lifetime.
+    Only the DEX and its token vault are required to persist. Market addresses can be reused. -/
+theorem reaped_trace_safety {w : TypedWorld} {log c c'} (tr : ReapedTrace w log c c') (inv : w.Inv c)
+    (live : ∀ r ∈ log, r.post.accts w.dexKey ≠ none ∧ r.post.accts w.vaultKey ≠ none) :
+    w.Inv c' ∧ ∀ k a, c.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex = w.dexKey →
+      (∃ b, c'.accts k = some b ∧ IsMktAcct w.progId b ∧ (mktOf b).dex = w.dexKey ∧
+        mktFrozenFields (mktOf b) = mktFrozenFields (mktOf a)) ∨
+      ∃ r ∈ log, r.post.accts k = none ∨ ∃ b, r.post.accts k = some b ∧ IsRetiredAcct w.progId b := by
+  induction tr with
+  | refl => exact ⟨inv, fun _ a ha hm hd => .inl ⟨a, ha, hm, hd, rfl⟩⟩
+  | @step log c x raw kind _ run ih =>
+    obtain ⟨hx, prev⟩ := ih inv fun r hr => live r (List.mem_append_left _ hr)
+    obtain ⟨hi, fr, -⟩ := run.facts (core_wave_handlers w) hx
+    have last : (⟨kind, x, reap raw⟩ : StepRec) ∈ log ++ [⟨kind, x, reap raw⟩] := by simp
+    obtain ⟨d, v⟩ := live _ last
+    refine ⟨reap_inv hi d v, fun k a ha hm hd => ?_⟩
+    rcases prev k a ha hm hd with ⟨b, hb, bm, bd, same⟩ | ⟨r, hr, ended⟩
+    · obtain ⟨t, ht, kept⟩ := fr.2.1 k b hb bm bd
+      have post := reap_lookup ht
+      split at post
+      · exact .inr ⟨_, last, .inl post⟩
+      rcases kept with ⟨tm, td, rules⟩ | retired
+      · exact .inl ⟨t, post, tm, td, rules.trans same⟩
+      · exact .inr ⟨_, last, .inr ⟨t, post, retired⟩⟩
+    · exact .inr ⟨r, List.mem_append_left _ hr, ended⟩
 
 /-! ## 4. User-level summaries of the compiled handler specs -/
 section Simple

@@ -46,48 +46,28 @@ def LiveOp.handler : LiveOp → Ptr → SolanaM Unit
   | .claimReward => VaultOps.handleClaimReward | .setPortfolioMatcher => SimpleOps.handleSetPortfolioMatcher
   | .tradeWithMatcher => TradeAndLiqOps.handleTradeWithMatcher
   | .depositBuffer => VaultOps.handleDepositBuffer | .withdrawBuffer => VaultOps.handleWithdrawBuffer
-/-- The route table of `Core.dispatch`, factored out as a pure function of the opcode byte. -/
+/-- One ordered list drives the proof of routing and the check against Core's dispatcher. -/
+def liveOps : List LiveOp :=
+  [.initDex, .createMarket, .updateOracle, .initPortfolio, .depositCollateral, .withdrawCollateral,
+   .depositInsurance, .withdrawInsurance, .refreshLeg, .trade, .liquidate, .clearDeadLeg, .startWindDown,
+   .resolveMarket, .claimResolved, .closeAccount, .claimReward, .setPortfolioMatcher, .tradeWithMatcher,
+   .depositBuffer, .withdrawBuffer]
+
 def route (o : UInt8) (input : Ptr) : SolanaM Unit :=
-  if o == IxOp.initDex then SimpleOps.handleInitDex input
-  else if o == IxOp.createMarket then SimpleOps.handleCreateMarket input
-  else if o == IxOp.updateOracle then SimpleOps.handleUpdateOracle input
-  else if o == IxOp.initPortfolio then SimpleOps.handleInitPortfolio input
-  else if o == IxOp.depositCollateral then VaultOps.handleDepositCollateral input
-  else if o == IxOp.withdrawCollateral then VaultOps.handleWithdrawCollateral input
-  else if o == IxOp.depositInsurance then VaultOps.handleDepositInsurance input
-  else if o == IxOp.withdrawInsurance then VaultOps.handleWithdrawInsurance input
-  else if o == IxOp.refreshLeg then TradeAndLiqOps.handleRefreshLeg input
-  else if o == IxOp.trade then TradeAndLiqOps.handleTrade input
-  else if o == IxOp.liquidate then TradeAndLiqOps.handleLiquidate input
-  else if o == IxOp.clearDeadLeg then TradeAndLiqOps.handleClearDeadLeg input
-  else if o == IxOp.startWindDown then SimpleOps.handleStartWindDown input
-  else if o == IxOp.resolveMarket then SimpleOps.handleResolveMarket input
-  else if o == IxOp.claimResolved then TradeAndLiqOps.handleClaimResolved input
-  else if o == IxOp.closeAccount then SimpleOps.handleCloseAccount input
-  else if o == IxOp.claimReward then VaultOps.handleClaimReward input
-  else if o == IxOp.setPortfolioMatcher then SimpleOps.handleSetPortfolioMatcher input
-  else if o == IxOp.tradeWithMatcher then TradeAndLiqOps.handleTradeWithMatcher input
-  else if o == IxOp.depositBuffer then VaultOps.handleDepositBuffer input
-  else if o == IxOp.withdrawBuffer then VaultOps.handleWithdrawBuffer input
-  else SolanaM.fail PErr.invalidInstruction
-private theorem route_step {o : UInt8} (op : LiveOp) {input : Ptr} {rest : SolanaM Unit} {s s' : SvmState}
-    (h : (if o == op.code then op.handler input else rest) s = .ok () s')
-    (hk : rest s = .ok () s' → ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s') :
-    ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s' := by
-  split at h
-  · exact ⟨op, beq_iff_eq.mp ‹_›, h⟩
-  · exact hk h
+  liveOps.foldr (fun op rest => if o == op.code then op.handler input else rest)
+    (SolanaM.fail PErr.invalidInstruction)
+
 theorem route_cases {o : UInt8} {input : Ptr} {s s' : SvmState}
-    (h : route o input s = .ok () s') : ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s' :=
-  route_step .initDex h fun h => route_step .createMarket h fun h => route_step .updateOracle h fun h =>
-    route_step .initPortfolio h fun h => route_step .depositCollateral h fun h =>
-    route_step .withdrawCollateral h fun h => route_step .depositInsurance h fun h =>
-    route_step .withdrawInsurance h fun h => route_step .refreshLeg h fun h => route_step .trade h fun h =>
-    route_step .liquidate h fun h => route_step .clearDeadLeg h fun h => route_step .startWindDown h fun h =>
-    route_step .resolveMarket h fun h => route_step .claimResolved h fun h => route_step .closeAccount h fun h =>
-    route_step .claimReward h fun h => route_step .setPortfolioMatcher h fun h =>
-    route_step .tradeWithMatcher h fun h => route_step .depositBuffer h fun h =>
-    route_step .withdrawBuffer h fun h => absurd h (by simp)
+    (h : route o input s = .ok () s') : ∃ op : LiveOp, o = op.code ∧ op.handler input s = .ok () s' := by
+  unfold route at h
+  generalize liveOps = ops at h
+  induction ops with
+  | nil => cases h
+  | cons op ops ih =>
+    rw [List.foldr_cons] at h
+    split at h
+    · exact ⟨op, beq_iff_eq.mp ‹_›, h⟩
+    · exact ih h
 /-- Deleted / unassigned instruction opcodes: `1`, `3`, `15`, `18`, `20`, and `op ≥ 26`. -/
 def isDeadOp (op : UInt8) : Prop := op = 1 ∨ op = 3 ∨ op = 15 ∨ op = 18 ∨ op = 20 ∨ 26 ≤ op.toNat
 /-- Exact P&L fixed-point denominator `POS_SCALE * K_SCALE = 10^10`. -/
@@ -111,8 +91,15 @@ theorem dispatch_invalid_opcodes_err (hLen : 1 ≤ ix.len.toNat) (hDead : isDead
     Percolator.Core.dispatch input s = .err PErr.invalidInstruction s := by
   rw [dispatch_eq_route hParse hLen]
   unfold route
-  repeat rw [ite_eq_right (Bool.ne_true_of_eq_false (dead_beq_false _ _ hDead (by decide)))]
-  rfl
+  generalize liveOps = ops
+  induction ops with
+  | nil => rfl
+  | cons op ops ih =>
+    have dead := dead_beq_false _ op.code hDead (by
+      cases op
+      all_goals decide)
+    rw [List.foldr_cons, ite_eq_right (Bool.ne_true_of_eq_false dead)]
+    exact ih
 theorem entrypoint_invalid_opcodes_err (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
     Percolator.Core.entrypoint input s = (PErr.invalidInstruction, s) := by
   unfold Percolator.Core.entrypoint SolanaM.runEntry
@@ -149,33 +136,10 @@ theorem entrypoint_of_dispatch_ok : Percolator.Core.entrypoint input s = (0, s')
 theorem dispatch_cases :
     ∃ (n : UInt64) (acc0 : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseIxOnly input s = .ok (n, acc0, ix, progId) s ∧ 1 ≤ ix.len.toNat ∧
-      ((s.readU8 ix.ptr = IxOp.initDex ∧ SimpleOps.handleInitDex input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.createMarket ∧ SimpleOps.handleCreateMarket input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.updateOracle ∧ SimpleOps.handleUpdateOracle input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.initPortfolio ∧ SimpleOps.handleInitPortfolio input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.depositCollateral ∧ VaultOps.handleDepositCollateral input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.withdrawCollateral ∧ VaultOps.handleWithdrawCollateral input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.depositInsurance ∧ VaultOps.handleDepositInsurance input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.withdrawInsurance ∧ VaultOps.handleWithdrawInsurance input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.refreshLeg ∧ TradeAndLiqOps.handleRefreshLeg input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.trade ∧ TradeAndLiqOps.handleTrade input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.liquidate ∧ TradeAndLiqOps.handleLiquidate input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.clearDeadLeg ∧ TradeAndLiqOps.handleClearDeadLeg input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.startWindDown ∧ SimpleOps.handleStartWindDown input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.resolveMarket ∧ SimpleOps.handleResolveMarket input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.claimResolved ∧ TradeAndLiqOps.handleClaimResolved input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.closeAccount ∧ SimpleOps.handleCloseAccount input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.claimReward ∧ VaultOps.handleClaimReward input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.setPortfolioMatcher ∧ SimpleOps.handleSetPortfolioMatcher input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.tradeWithMatcher ∧ TradeAndLiqOps.handleTradeWithMatcher input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.depositBuffer ∧ VaultOps.handleDepositBuffer input s = .ok () s')
-      ∨ (s.readU8 ix.ptr = IxOp.withdrawBuffer ∧ VaultOps.handleWithdrawBuffer input s = .ok () s')) := by
+      ∃ op : LiveOp, s.readU8 ix.ptr = op.code ∧ op.handler input s = .ok () s' := by
   obtain ⟨op, n, acc0, ix, progId, s1, hP, hLen, hCode, hH⟩ := dispatch_ok_exists_op hOk
   cases PureM.parseIxOnly input s _ s1 hP
-  refine ⟨n, acc0, ix, progId, hP, hLen, ?_⟩
-  cases op
-  all_goals simp only [LiveOp.code, LiveOp.handler] at hCode hH
-  all_goals repeat (first | exact ⟨hCode, hH⟩ | exact Or.inl ⟨hCode, hH⟩ | right)
+  exact ⟨n, acc0, ix, progId, hP, hLen, op, hCode, hH⟩
 
 end Handlers
 def LiveOp.isOutflow : LiveOp → Bool
@@ -231,15 +195,17 @@ def marketRules (m : Market) : MarketRules :=
    m.maxStaleness, m.maxFrontBps⟩
 def mktFrozenFields (m : Market) : (Pubkey × Pubkey × Pubkey × Pubkey) × MarketRules :=
   (mktAuthKeys m, marketRules m)
-def TypedChainGlobalInvAt (progId vaultKey : Pubkey) (db : AccountDb) (dexKey : Pubkey) : Prop :=
+/-- The custody invariant is independent of which token program validates the vault account. -/
+def CustodyInv (token : ChainAcct → Prop) (progId vaultKey : Pubkey) (db : AccountDb) (dexKey : Pubkey) : Prop :=
   ∃ dA vA : ChainAcct,
     db.accts dexKey = some dA ∧ IsDexAcct progId dA ∧ (dexOf dA).vaultPda = vaultKey ∧
     DexBucketsConserved (dexOf dA) ∧
-    db.accts vaultKey = some vA ∧ vA.isInitSplTokenV1 ∧ vA.splMint = (dexOf dA).quoteMint ∧
+    db.accts vaultKey = some vA ∧ token vA ∧ vA.splMint = (dexOf dA).quoteMint ∧
     vA.splOwner = vaultKey ∧ vA.splDelegateOpt = 0 ∧ vA.splCloseAuthOpt = 0 ∧
     (dexOf dA).vaultBalance.toNat ≤ vA.splAmount.toNat ∧
     (∀ k a, db.accts k = some a → IsMktAcct progId a → (mktOf a).dex = dexKey → MktGlobalInv (mktOf a)) ∧
     (∀ k a, db.accts k = some a → IsPflAcct progId a → (pflOf a).dex = dexKey → PflMmExact a)
+abbrev TypedChainGlobalInvAt := CustodyInv ChainAcct.isInitSplTokenV1
 def TypedChainGlobalInv (db : AccountDb) (dexKey : Pubkey) : Prop :=
   ∃ progId vaultKey, TypedChainGlobalInvAt progId vaultKey db dexKey
 theorem TypedChainGlobalInvAt.toInv {progId vaultKey : Pubkey} {db : AccountDb} {dexKey : Pubkey}
@@ -446,9 +412,77 @@ theorem ext_backtrack {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb} (hNe : 
       exact ⟨a1, lam', rfl, hOwn1, (Option.some.inj (hPost.symm.trans h2)).symm⟩
     · exact absurd (magic_zero_of_allZero (hExt.assignZeroInit w.progId k a2 hNe.symm
         (Or.inr ⟨a1, h1, hOwn1⟩) h2 hOwn2)) hMag
+def VaultFrame (token : ChainAcct → Prop) (w : TypedWorld) (c c' : AccountDb) : Prop :=
+  ∀ vA, c.accts w.vaultKey = some vA → token vA → vA.splOwner = w.vaultKey →
+    vA.splDelegateOpt = 0 → vA.splCloseAuthOpt = 0 →
+    ∃ vA', c'.accts w.vaultKey = some vA' ∧ token vA' ∧ vA'.splMint = vA.splMint ∧
+      vA'.splOwner = vA.splOwner ∧ vA'.splDelegateOpt = vA.splDelegateOpt ∧
+      vA'.splCloseAuthOpt = vA.splCloseAuthOpt ∧ vA.splAmount.toNat ≤ vA'.splAmount.toNat
+
+/-- Other programs may change Core lamports. They cannot forge initialized Core accounts,
+    change their data or debit the protected vault. The final clause depends on the token program. -/
+def CustodyFrame (token : ChainAcct → Prop) (w : TypedWorld) (c c' : AccountDb) : Prop :=
+  (∀ k a, c.accts k = some a → a.owner = w.progId → ∃ lam', c'.accts k = some { a with lamports := lam' }) ∧
+  (∀ k a', c'.accts k = some a' → a'.owner = w.progId → byteArrayReadU32 a'.data 0 ≠ 0 →
+    ∃ a lam', c.accts k = some a ∧ a' = { a with lamports := lam' }) ∧
+  VaultFrame token w c c'
+
+theorem CustodyFrame.of_external {token : ChainAcct → Prop} {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb}
+    (hNe : ext ≠ w.progId)
+    (hExt : AgaveExternalIxStep ext w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c')
+    (vault : VaultFrame token w c c') : CustodyFrame token w c c' := by
+  refine ⟨fun k a h ow => ?_, fun k a' h ow mag => ?_, vault⟩
+  · obtain ⟨lam', -, h'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned hNe hExt h ow
+    exact ⟨lam', h'⟩
+  · obtain ⟨a, lam', h1, -, e⟩ := ext_backtrack hNe hExt h ow mag
+    exact ⟨a, lam', h1, e⟩
+
+theorem CustodyFrame.external_v1 {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb} (hNe : ext ≠ w.progId)
+    (hExt : AgaveExternalIxStep ext w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c') :
+    CustodyFrame ChainAcct.isInitSplTokenV1 w c c' := by
+  refine .of_external hNe hExt fun vA hV hVi hOwn hDel hCls => ?_
+  obtain ⟨vA', hV', hVi', hMint', hOwn', hDel', -, hCls', -, hAmt⟩ :=
+      (agaveExternalIxStep_to_agaveExternalEffects hNe hExt).2.2.1 w.vaultKey vA hV hVi
+        (Or.inl ⟨hOwn ▸ w.hVaultOff, hOwn⟩) (Or.inl hDel) (Or.inl hCls)
+  exact ⟨vA', hV', hVi', hMint', hOwn', hDel', hCls', hAmt⟩
+
+/-- Transport the full invariant and both balance comparisons through one frame. -/
+theorem CustodyFrame.preserve {token : ChainAcct → Prop} {w : TypedWorld} {c c' : AccountDb}
+    (frame : CustodyFrame token w c c') (inv : CustodyInv token w.progId w.vaultKey c w.dexKey) :
+    CustodyInv token w.progId w.vaultKey c' w.dexKey ∧ w.Frozen c c' ∧
+    w.splBal c + w.vaultBal c' ≤ w.splBal c' + w.vaultBal c ∧ w.splBal c ≤ w.splBal c' := by
+  obtain ⟨keep, back, vault⟩ := frame
+  obtain ⟨dA, vA, hD, hDl, hVk, hBk, hV, hVi, hMint, hOwn, hDel, hCls, hBack, hMk, hPf⟩ := inv
+  obtain ⟨lamD, hD'⟩ := keep w.dexKey dA hD hDl.1
+  obtain ⟨vA', hV', hVi', hMint', hOwn', hDel', hCls', hAmt⟩ := vault vA hV hVi hOwn hDel hCls
+  have balance : w.splBal c ≤ w.splBal c' := by
+    simpa only [TypedWorld.splBal, AgaveAuto.acctOrEmpty_eq_of_lookup hV,
+      AgaveAuto.acctOrEmpty_eq_of_lookup hV'] using hAmt
+  have ledger : w.vaultBal c' = w.vaultBal c := by
+    unfold TypedWorld.vaultBal
+    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hD', AgaveAuto.acctOrEmpty_eq_of_lookup hD]
+    rfl
+  refine ⟨⟨{ dA with lamports := lamD }, vA', hD', hDl, hVk, hBk, hV', hVi', hMint'.trans hMint,
+      hOwn'.trans hOwn, hDel'.trans hDel, hCls'.trans hCls, Nat.le_trans hBack hAmt,
+      fun k a2 h2 hl hd => ?_, fun k a2 h2 hl hd => ?_⟩,
+    ⟨fun _ h _ => ?_, fun k a h hl hd => ?_, fun k a h hr => ?_⟩, ledger ▸ Nat.add_le_add_right balance _, balance⟩
+  · obtain ⟨a1, _, h1, rfl⟩ := back k a2 h2 hl.1 fun h =>
+      absurd (hl.2.2.symm.trans h) (show MAGIC_MARKET ≠ 0 by decide)
+    exact hMk k a1 h1 hl hd
+  · obtain ⟨a1, _, h1, rfl⟩ := back k a2 h2 hl.1 fun h =>
+      absurd (hl.2.2.symm.trans h) (show MAGIC_PORTFOLIO ≠ 0 by decide)
+    exact hPf k a1 h1 hl hd
+  · rw [hD] at h
+    cases h
+    exact ⟨_, hD', hDl, rfl, rfl⟩
+  · obtain ⟨_, h'⟩ := keep k a h hl.1
+    exact ⟨_, h', Or.inl ⟨hl, hd, rfl⟩⟩
+  · obtain ⟨_, h'⟩ := keep k a h hr.1
+    exact ⟨_, h', hr⟩
+
 theorem stepFacts_of_accts_eq {w : TypedWorld} {c c' : AccountDb} (hAccts : c'.accts = c.accts)
     (hInv : w.Inv c) : StepFacts w .idle c c' := by
-  unfold StepFacts TypedWorld.Inv TypedChainGlobalInvAt TypedWorld.Frozen AuthFrozen TypedWorld.splBal
+  unfold StepFacts TypedWorld.Inv TypedChainGlobalInvAt CustodyInv TypedWorld.Frozen AuthFrozen TypedWorld.splBal
     TypedWorld.vaultBal Chain.acctOrEmpty
   rw [hAccts]
   exact ⟨hInv, AuthFrozen.refl _ _ c, Nat.le_refl _, fun _ => Nat.le_refl _⟩
@@ -456,37 +490,8 @@ theorem stepFacts_of_external {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb}
     (hNe : ext ≠ w.progId)
     (hExt : AgaveExternalIxStep ext w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c')
     (hInv : w.Inv c) : StepFacts w .idle c c' := by
-  obtain ⟨dA, vA, hD, hDl, hVk, hBk, hV, hVi, hMint, hOwn, hDel, hCls, hBack, hMk, hPf⟩ := hInv
-  have hEff := agaveExternalIxStep_to_agaveExternalEffects hNe hExt
-  obtain ⟨lamD, _, hD'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned hNe hExt hD hDl.1
-  obtain ⟨vA', hV', hVi', hMint', hOwn', hDel', _, hCls', _, hAmt⟩ :=
-    hEff.2.2.1 w.vaultKey vA hV hVi (Or.inl ⟨hOwn ▸ w.hVaultOff, hOwn⟩) (Or.inl hDel) (Or.inl hCls)
-  have hVb : w.vaultBal c' = w.vaultBal c := by
-    simp only [TypedWorld.vaultBal, AgaveAuto.acctOrEmpty_eq_of_lookup hD', AgaveAuto.acctOrEmpty_eq_of_lookup hD]
-    rfl
-  have hSb : w.splBal c' = vA'.splAmount.toNat := by
-    simp only [TypedWorld.splBal, AgaveAuto.acctOrEmpty_eq_of_lookup hV']
-  have hSb0 : w.splBal c = vA.splAmount.toNat := by
-    simp only [TypedWorld.splBal, AgaveAuto.acctOrEmpty_eq_of_lookup hV]
-  have hmk : MAGIC_MARKET ≠ 0 := by decide
-  have hpf : MAGIC_PORTFOLIO ≠ 0 := by decide
-  refine ⟨⟨{ dA with lamports := lamD }, vA', hD', hDl, hVk, hBk, hV', hVi',
-      hMint'.trans hMint, hOwn'.trans hOwn, hDel'.trans hDel, hCls'.trans hCls, Nat.le_trans hBack hAmt,
-      (fun k a2 h2 hl hd => by
-        obtain ⟨a1, _, h1, _, rfl⟩ := ext_backtrack hNe hExt h2 hl.1 (fun h => hmk (hl.2.2.symm.trans h))
-        exact hMk k a1 h1 hl hd),
-      (fun k a2 h2 hl hd => by
-        obtain ⟨a1, _, h1, _, rfl⟩ := ext_backtrack hNe hExt h2 hl.1 (fun h => hpf (hl.2.2.symm.trans h))
-        exact hPf k a1 h1 hl hd)⟩,
-    ⟨fun dA2 h _ => by
-        rw [hD] at h
-        cases h
-        exact ⟨_, hD', hDl, rfl, rfl⟩,
-     fun k a h hl hd => let ⟨_, _, h'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned hNe hExt h hl.1
-       ⟨_, h', Or.inl ⟨hl, hd, rfl⟩⟩,
-     fun k a h hr => let ⟨_, _, h'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned hNe hExt h hr.1
-       ⟨_, h', hr⟩⟩,
-    by omega, fun _ => by omega⟩
+  obtain ⟨inv, frozen, ledger, balance⟩ := (CustodyFrame.external_v1 hNe hExt).preserve hInv
+  exact ⟨inv, frozen, ledger, fun _ => balance⟩
 
 /-! ## 5. Typed chain steps and the labelled multi-transaction trace -/
 inductive TypedChainStep (w : TypedWorld) : StepKind → AccountDb → AccountDb → Prop where
@@ -841,18 +846,10 @@ theorem typedChainTrace_noSatLoss_discharge {w : TypedWorld} (H : WaveHandlers w
     | live o c metas signers ix hCpi sPost hB' hPol _ hSign hRun _ =>
       exact hKeep o _ metas signers ix hCpi sPost hB' (typedChainTrace_facts H tr' h0).1 hPol hSign hK1 hRun
 /-- Collateral custody indexed by its token program, including frozen Token-2022 accounts. -/
-def TypedChainGlobalInvAtFor (tokenProg progId vaultKey : Pubkey) (db : AccountDb) (dexKey : Pubkey) : Prop :=
-  ∃ dA vA : ChainAcct,
-    db.accts dexKey = some dA ∧ IsDexAcct progId dA ∧ (dexOf dA).vaultPda = vaultKey ∧
-    DexBucketsConserved (dexOf dA) ∧
-    db.accts vaultKey = some vA ∧ vA.isCollateralTokenFor tokenProg ∧ vA.splMint = (dexOf dA).quoteMint ∧
-    vA.splOwner = vaultKey ∧ vA.splDelegateOpt = 0 ∧ vA.splCloseAuthOpt = 0 ∧
-    (dexOf dA).vaultBalance.toNat ≤ vA.splAmount.toNat ∧
-    (∀ k a, db.accts k = some a → IsMktAcct progId a → (mktOf a).dex = dexKey → MktGlobalInv (mktOf a)) ∧
-    (∀ k a, db.accts k = some a → IsPflAcct progId a → (pflOf a).dex = dexKey → PflMmExact a)
+abbrev TypedChainGlobalInvAtFor (tokenProg : Pubkey) := CustodyInv (·.isCollateralTokenFor tokenProg)
 theorem typedChainGlobalInvAt_v1_iff (p v : Pubkey) (c : AccountDb) (d : Pubkey) :
     TypedChainGlobalInvAtFor splTokenProgId p v c d ↔ TypedChainGlobalInvAt p v c d := by
-  simp only [TypedChainGlobalInvAtFor, TypedChainGlobalInvAt, isCollateralTokenFor_v1_iff]
+  simp only [TypedChainGlobalInvAtFor, TypedChainGlobalInvAt, CustodyInv, isCollateralTokenFor_v1_iff]
 abbrev TypedToken2022GlobalInvAt := TypedChainGlobalInvAtFor splToken2022ProgId
 
 end Percolator.Verify.TypedChainComposition

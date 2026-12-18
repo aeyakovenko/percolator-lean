@@ -1,30 +1,11 @@
 /-
-  Percolator.Verify.PromiseCertifiedForward
-  Forward certified-ELF headlines for all 12 certified targets (#200 item 15, S16).
-
-  PROVED here: `routes_dispatch_ok` (every listed handler success is a `dispatch` success: 80 opcode rows
-  over 11 dispatching programs plus `EvilMatcher.handleEvil`), and seven lifts of a HANDLER success to the
-  checked sBPF ELF: the machine halts with return code `0`, never traps, is deterministic, and
-  * agrees with the handler post-state on account memory (`AccMemEq`) and host observation
-    (`certified_handler_forward`, `certified_handler_forward_direct`),
-  * commits exactly the handler post-state (`certified_handler_forward_commit`, `..._canonical_commit`,
-    `..._replay_commit`, and for the direct ABI `..._direct_commit`, `..._direct_replay_commit`).
-  Each headline is generic in the target `t`. Its obligations are meant for the ABI the target is certified
-  under (`CertifiedTarget.abiMode`): cursor-scratch for the 11 production targets, direct for `EvilMatcher`.
-  Every headline starts from a handler SUCCESS: no forward existence (`*_exists`) theorem is restored here.
-  "Same post-state" always means `AccMemEq` and the `commitTx` image, never equality of `SvmState`.
-  Section 3 (#206 G6 lift) lifts the unconditional Core trace theorems (`core_wave_handlers`, #200 G1) to chain
-  histories driven by the checked Core ELF: `certified_core_exec_commit` holds for ANY halting run `(a, z)` with
-  `CheckedElfExec art x a z` (machine determinism), `certified_core_trace_preserves_globalInv` /
-  `certified_core_trace_no_unauthorized_outflow` take no `WaveHandlers` premise, and
-  `certified_core_exec_6prog_step` feeds the same runs to the `Promise6ProgRg` rely-guarantee. The artifact and
-  the per-transaction obligations inside `CertifiedCoreExec` stay ASSUMED (gap G6).
-
-  ASSUMED (hypotheses of each statement, NOT constructed anywhere in this repository): the `CheckedArtifact`
-  of the pinned size and digest (or a replay certificate with `SourceCorrespondenceOn`), the
-  per-input runtime obligations, `CommitSlotsInAccMem`, and for the canonical-stack lift
-  `StackSpAccAgreement`. Obligations are taken on the `serializeTxWithCpiSp` state rather than
-  `serializeTxWithCpi` (unsatisfiable for helper-calling witnesses: `helperCall_serializeTxWithCpi_unsatisfiable`).
+Handler success lifts to a checked machine run and identical account memory and commit.
+The 11 production programs use cursor scratch, EvilMatcher the direct ABI.
+The theorems assume a checked artifact or replay with source correspondence, per-input runtime
+obligations, commit slot bounds and, for canonical execution, stack agreement. Helper calls
+need serializeTxWithCpiSp (see helperCall_serializeTxWithCpi_unsatisfiable).
+Section 3 lifts Core runs into typed and interleaved traces. Existence of a successful handler
+run and construction of the runtime certificates remain separate obligations.
 -/
 import Percolator.Verify.TypedCertifiedIndex
 import Percolator.Verify.Promise6ProgRg

@@ -41,7 +41,7 @@ def IssuerRule (signers : List Pubkey) (a : ChainAcct) (post : Option ChainAcct)
 theorem tick_preserves {w : TypedWorld} {c c' : AccountDb} (same : c'.accts = c.accts) (inv : Inv22 w c) :
     Inv22 w c' ∧ w.Frozen c c' := by
   obtain ⟨dex, market, retired⟩ := AuthFrozen.refl w.progId w.dexKey c
-  exact ⟨by simpa only [TypedChainGlobalInvAtFor, same] using inv,
+  exact ⟨by simpa only [TypedChainGlobalInvAtFor, CustodyInv, same] using inv,
     ⟨fun a h t => by simpa only [same] using dex a h t, fun k a h t l => by simpa only [same] using market k a h t l,
      fun k a h t => by simpa only [same] using retired k a h t⟩⟩
 private theorem external_core {w : TypedWorld} {c c' : AccountDb} {ext : Pubkey} (ne : ext ≠ w.progId)
@@ -49,22 +49,11 @@ private theorem external_core {w : TypedWorld} {c c' : AccountDb} {ext : Pubkey}
     (vault : ∀ vA, c.accts w.vaultKey = some vA → vA.isInitToken2022Base165 → vA.splOwner = w.vaultKey →
       vA.splDelegateOpt = 0 → vA.splCloseAuthOpt = 0 → ∃ vA', c'.accts w.vaultKey = some vA' ∧ VaultKept vA vA') :
     Inv22 w c' ∧ w.Frozen c c' := by
-  obtain ⟨dA, vA, hD, hDl, hVk, hBk, hV, hVi, hMint, hOwn, hDel, hCls, hBack, hMk, hPf⟩ := inv
-  obtain ⟨lamD, _, hD'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned ne run hD hDl.1
-  obtain ⟨vA', hV', hVi', hMint', hOwn', hDel', hCls', hAmt⟩ :=
-    vault vA hV ((isCollateralTokenFor_2022_iff vA).mp hVi) hOwn hDel hCls
-  refine ⟨⟨{ dA with lamports := lamD }, vA', hD', hDl, hVk, hBk, hV', (isCollateralTokenFor_2022_iff vA').mpr hVi',
-    hMint'.trans hMint, hOwn'.trans hOwn, hDel'.trans hDel, hCls'.trans hCls, Nat.le_trans hBack hAmt,
-    fun k a2 h2 hl hd => ?_, fun k a2 h2 hl hd => ?_⟩,
-    ⟨fun _ h _ => Option.some.inj (hD.symm.trans h) ▸ ⟨_, hD', hDl, rfl, rfl⟩,
-     fun k a h hl hd => let ⟨_, _, h'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned ne run h hl.1
-       ⟨_, h', Or.inl ⟨hl, hd, rfl⟩⟩,
-     fun k a h hr => let ⟨_, _, h'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned ne run h hr.1
-       ⟨_, h', hr⟩⟩⟩
-  · obtain ⟨a1, _, h1, _, rfl⟩ := ext_backtrack ne run h2 hl.1 fun h => absurd (hl.2.2.symm.trans h) (by decide)
-    exact hMk k a1 h1 hl hd
-  · obtain ⟨a1, _, h1, _, rfl⟩ := ext_backtrack ne run h2 hl.1 fun h => absurd (hl.2.2.symm.trans h) (by decide)
-    exact hPf k a1 h1 hl hd
+  have frame : CustodyFrame (·.isCollateralTokenFor splToken2022ProgId) w c c' := by
+    apply CustodyFrame.of_external ne run
+    simpa only [isCollateralTokenFor_2022_iff, VaultFrame, VaultKept] using vault
+  obtain ⟨post, frozen, -⟩ := frame.preserve inv
+  exact ⟨post, frozen⟩
 /-- A foreign program (neither Core nor Token-2022) cannot touch Token-2022 custody: Agave owner rule. -/
 theorem foreign_preserves {w : TypedWorld} {c c' : AccountDb} {ext : Pubkey} (ne : ext ≠ w.progId)
     (ne22 : ext ≠ splToken2022ProgId) (run : ExtStep w ext c c') (inv : Inv22 w c) : Inv22 w c' ∧ w.Frozen c c' :=

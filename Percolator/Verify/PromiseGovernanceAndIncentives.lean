@@ -1,13 +1,6 @@
 /-
-  Percolator.Verify.PromiseGovernanceAndIncentives
-  User-level promises of GovernanceModule and IncentivesModule.
-
-  How to read this file. Each promise is one theorem whose statement is the conjunction of
-    (a) small ledger-model facts proved here (sections 1 and 2), and
-    (b) compiled-handler theorems of `AbstractGovernanceSpecs` / `AbstractIncentivesSpecs`, re-exported
-        unchanged through `story_theorem` (the statement of conjunct `x` is literally the statement of `x`).
-  The handler theorems are backward specs: a SUCCESSFUL instruction implies the listed checks and writes.
-  Exit liveness (section 1) is therefore proved on the ledger model whose steps carry exactly those facts.
+Governance and incentives. The exit strategy is proved on the escrow model.
+The handler conjuncts describe checks and writes on a successful execution.
 -/
 import Percolator.Verify.AbstractExitGame
 import Percolator.Verify.AbstractIncentivesSpecs
@@ -145,77 +138,28 @@ theorem inc_claim_ledger_witness : ∃ minted : Nat → Nat,
 
 /-! ## 3. The three promises -/
 
-/-- **Governance timelocked escrow and unlock liveness.** Conjuncts, in order:
-    1. `govExit_contract`, 2. `govExit_value`, 3. `gov_vote_then_full_exit`, 4. `gov_vote_lock_bounded`: on the
-       escrow ledger a vote (only possible before `votingEnd`) locks the escrow, and after waiting until the
-       lock the owner always has a zero-fee exit of the full principal. A vote sets the lock to exactly
-       `max(oldUnlock, votingEnd)`: extending up to `votingEnd` while preserving any existing longer lock.
-    5. `gov_lock_credits_exact_amount`: a successful `LockVoteCoins` is voter-signed, pays into the vault pinned
-       in the realm and credits the escrow by the exact amount. The recorded owner is the signer.
-    6. `gov_lock_fresh_escrow_requires_escrow_signer`: nobody can open an escrow account for someone else.
-    7. `gov_castVote_no_double_vote_and_locks_past_end`: `CastVote` is CPI-free, owner-signed, keeps `amount`
-       and `owner`, and sets the lock to exactly `max(unlockSlot, votingEndSlot)`.
-    8. `gov_unlock_owner_only_and_disjoint_from_voting`: a successful `UnlockVoteCoins` needed only the owner's
-       signature and `unlockSlot ≤ slot`, and debits the escrow by the exact amount paid out of the vault.
-    9. `gov_closeVoteEscrow_owner_signed_and_drains`: closing needs the owner, an empty escrow, an expired lock.
-    10. `gov_escrow_solvency_trace`: the single vault covers the sum of all escrows after any lock/unlock history.
-    11. `gov_no_mint_authority_or_treasury`: the only token CPIs are the SPL transfers of lock and unlock, and
-       init, proposal creation, voting and finalization are CPI-free. (`AllocVoteRecord` also invokes the
-       System program, see `gov_record_lifecycle_sound`.) -/
+/-- Escrow owners can exit the model with full principal after the voting deadline.
+    The compiled lock and unlock claims require successful calls and the stated transfer contracts. -/
 story_theorem gov_lock_vote_unlock_promise := govExit_contract ∧ govExit_value ∧ gov_vote_then_full_exit ∧
   gov_vote_lock_bounded ∧ gov_lock_credits_exact_amount ∧ gov_lock_fresh_escrow_requires_escrow_signer ∧
   gov_castVote_no_double_vote_and_locks_past_end ∧ gov_unlock_owner_only_and_disjoint_from_voting ∧
   gov_closeVoteEscrow_owner_signed_and_drains ∧ gov_escrow_solvency_trace ∧ gov_no_mint_authority_or_treasury
 
-/-- **Governance vote accounting and veto safety.** Conjuncts, in order:
-    1. `gov_castVote_no_double_vote_and_locks_past_end`: a vote adds exactly the escrow `amount` to `yesVotes`
-       (weight equals locked coins, never more), needs the unused vote record at the canonical address of
-       `(proposal, voter)`, and marks it voted.
-    2. `canonicalPda_unique`: one `(proposal, voter)` pair has one record address, so no second vote.
-    3. `gov_finalize_requires_strict_majority_and_window`, 4. `strictMajority_iff`: passing needs
-       `2 * yes > max(snapshot, live)` inside the window, and finalization writes only the proposal.
-    5. `gov_veto_requires_strict_veto_majority_and_window`, 6. `strictVetoMajority_iff`: a veto needs a strict
-       majority that also beats the original yes votes, and writes no escrow.
-    7. `gov_participation_risk_free`: no instruction reduces or redirects another voter's escrow. -/
+/-- A vote consumes its record once and extends the lock. The veto and tally
+    conjuncts specify the authorities and proposal states accepted by the handlers. -/
 story_theorem gov_vote_weight_and_veto_sound := gov_castVote_no_double_vote_and_locks_past_end ∧
   canonicalPda_unique ∧ gov_finalize_requires_strict_majority_and_window ∧ strictMajority_iff ∧
   gov_veto_requires_strict_veto_majority_and_window ∧ strictVetoMajority_iff ∧ gov_participation_risk_free
 
-/-- **Record lifecycle cannot reopen a vote** (second half of vote accounting, stated separately to keep each
-    statement small). Conjuncts, in order:
-    1. `gov_allocVoteRecord_system_only_and_canonical_pda`: allocating a vote record invokes the System program
-       (a non-token CPI) and no token program, at the canonical record address.
-    2. `gov_closeVoteRecord_owner_signed_and_drains`, 3. `gov_closeVoteRecord_later_slots_cannot_cast`: only its
-       voter closes a vote record, and for a live proposal only after voting ended, so no later vote on that
-       proposal can follow the close.
-    4. `gov_closeProposal_drains_after_finalize_window`, 5. `gov_closeProposal_later_slots_cannot_finalize`:
-       closing a proposal happens after its window and cannot be used to finalize later. -/
+/-- Allocation and closure rules for vote records, proposals and escrows.
+    These are single-call checks. The model exit theorem above addresses progress. -/
 story_theorem gov_record_lifecycle_sound := gov_allocVoteRecord_system_only_and_canonical_pda ∧
   gov_closeVoteRecord_owner_signed_and_drains ∧ gov_closeVoteRecord_later_slots_cannot_cast ∧
   gov_closeProposal_drains_after_finalize_window ∧ gov_closeProposal_later_slots_cannot_finalize
 
-/-- **Incentives registry, receipt and claim conservation.** Rewards are MINTED against a schedule (there is no
-    pre-funded pool), so conservation is a cap on issuance. Conjuncts, in order:
-    1. `incentives_target_indexed_global_issuance`: over any number and order of claims across registered
-       targets, the total paid equals the per-target sum, which is at most the summed target caps, at most the
-       epoch budget, at most the base schedule.
-    2. `incentives_registry_trace_global_cap`: from genesis, any sequence of target insertions, reweights and
-       vetoes keeps total weight within 100% and the summed target caps within the epoch budget.
-    3. `incentives_cumulative_issuance_bounded`: issuance summed over epochs stays under the schedule total.
-    4. `incentives_claimEpoch_strictly_bounded`: the compiled `ClaimEpoch` enforces the per-pool cap.
-    5. `incentives_initEpochPool_cap_within_schedule`: an epoch pool is born with a cap inside the schedule.
-    6. `incentives_receipt_no_fake_and_no_double_spend`: a receipt must be owned by the target's pinned receipt
-       program with the exact size and live magic, its checkpoint and pool sit at canonical addresses, and a
-       claim needs `hasClaimed = 0` and sets it.
-    7. `submitReceipt_requires_owner_signer`, 8. `incentives_submitReceipt_readonly_and_anti_double_count`:
-       submission is signed by the receipt owner, leaves the receipt untouched and never counts slots twice.
-    9. `incentives_only_cpi_is_capped_mint`: the program's only token CPI is the capped mint.
-    10. `incentives_applyGov_cpi_free_timelocked_and_schedule_immutable`: a parameter update is CPI-free, needs a
-       passed proposal of the pinned governance program and an unused replay marker (which it then sets), and
-       is a timelocked write that cannot change the emission schedule.
-    11. `incentives_applyGov_rejects_vetoed`: a vetoed proposal never applies.
-    12. `incentives_closeAppliedProposal_later_slots_cannot_reapply`: the replay marker closes only after the
-       apply deadline, so closing it does not allow a second application. -/
+/-- Incentives mint against an issuance schedule. The ledger caps issuance per target.
+    Handler checks cover registry updates, receipt eligibility, checkpoints and claims.
+    The mint CPI and the ledger interpretation retain their individual premises. -/
 story_theorem inc_registry_claim_conserved := incentives_target_indexed_global_issuance ∧
   incentives_registry_trace_global_cap ∧ incentives_cumulative_issuance_bounded ∧
   incentives_claimEpoch_strictly_bounded ∧ incentives_initEpochPool_cap_within_schedule ∧

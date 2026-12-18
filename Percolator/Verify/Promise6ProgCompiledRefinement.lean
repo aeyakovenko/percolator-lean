@@ -1,3 +1,4 @@
+import Percolator.Verify.PromiseVaultDelayedExitFwd
 /-
   Percolator.Verify.Promise6ProgCompiledRefinement — 6-program compiled refinement via `OpContractAuto`
   (#176 / #206 G2 / #220 Stage 1). Proves (`[propext, Classical.choice, Quot.sound]`, 0 `WaveHandlers`, ZERO
@@ -245,21 +246,20 @@ theorem CoreOpStep.toStar {w : TypedWorld} {op : UInt8} {c : Chain} {ms : List T
   case resolveMarket | claimResolved | refreshLeg | clearDeadLeg | trade | tradeWithMatcher | liquidate =>
     exact hBody.toStar
   all_goals exact hBody ▸ .refl _
-def DexMatch (d : Dex) (s : W) : Prop :=
-  s.coreVault = d.vaultBalance.toNat ∧ s.userCash = d.totalCapital.toNat ∧ s.insurance = d.totalInsurance.toNat ∧
-  s.buffer = d.totalBuffer.toNat ∧ s.payout = d.totalResidual.toNat ∧ s.fee = d.totalRewards.toNat ∧
-  s.iReserved = 0 ∧ s.vNav = 0
-structure Percolator6ChainRel (w : TypedWorld) (c : AccountDb) (s : W) : Prop where
-  inv : w.Inv c
-  slotEq : s.slot = c.slot.toNat
-  coreVaultEq : s.coreVault = (dexOf (c.acctOrEmpty w.dexKey)).vaultBalance.toNat
-  userCashEq : s.userCash = (dexOf (c.acctOrEmpty w.dexKey)).totalCapital.toNat
-  insuranceEq : s.insurance = (dexOf (c.acctOrEmpty w.dexKey)).totalInsurance.toNat
-  bufferEq : s.buffer = (dexOf (c.acctOrEmpty w.dexKey)).totalBuffer.toNat
-  payoutEq : s.payout = (dexOf (c.acctOrEmpty w.dexKey)).totalResidual.toNat
-  feeEq : s.fee = (dexOf (c.acctOrEmpty w.dexKey)).totalRewards.toNat
+/-- Representation of the Core buckets. Companion NAV and reserves are still restricted here. -/
+structure DexMatch (d : Dex) (s : W) : Prop where
+  coreVaultEq : s.coreVault = d.vaultBalance.toNat
+  userCashEq : s.userCash = d.totalCapital.toNat
+  insuranceEq : s.insurance = d.totalInsurance.toNat
+  bufferEq : s.buffer = d.totalBuffer.toNat
+  payoutEq : s.payout = d.totalResidual.toNat
+  feeEq : s.fee = d.totalRewards.toNat
   reservedZero : s.iReserved = 0
   vNavZero : s.vNav = 0
+structure Percolator6ChainRel (w : TypedWorld) (c : AccountDb) (s : W) : Prop
+    extends DexMatch (dexOf (c.acctOrEmpty w.dexKey)) s where
+  inv : w.Inv c
+  slotEq : s.slot = c.slot.toNat
 theorem Percolator6ChainRel.coreVault_le_splBal {w : TypedWorld} {c : AccountDb} {s : W}
     (hR : Percolator6ChainRel w c s) : s.coreVault ≤ w.splBal c :=
   hR.coreVaultEq ▸ (TypedWorld.inv_ledger hR.inv).2
@@ -318,8 +318,8 @@ private theorem dexStep_coreDexStep {k : DexOp} {d d' : Dex} {s : W} {slot : Nat
       ⟨hV, hU, addR hI hi, subR hB hb, hP, hF, hRes, hNav⟩, hSlot⟩
 private theorem dexMatch_eq {d dm : Dex} {s : W} (hEq : DexBucketsEq d dm) (hM : DexMatch d s) : DexMatch dm s := by
   obtain ⟨eV, eU, eI, eB, eP, eF⟩ : _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ := by simpa only [DexBucketsEq, Prod.mk.injEq] using hEq
-  exact ⟨eV ▸ hM.1, eU ▸ hM.2.1, eI ▸ hM.2.2.1, eB ▸ hM.2.2.2.1, eP ▸ hM.2.2.2.2.1, eF ▸ hM.2.2.2.2.2.1,
-    hM.2.2.2.2.2.2.1, hM.2.2.2.2.2.2.2⟩
+  exact ⟨eV ▸ hM.coreVaultEq, eU ▸ hM.userCashEq, eI ▸ hM.insuranceEq, eB ▸ hM.bufferEq,
+    eP ▸ hM.payoutEq, eF ▸ hM.feeEq, hM.reservedZero, hM.vNavZero⟩
 private theorem dexTrace_opTrace {ok : DexOp → Prop} {d d' : Dex} {s : W} {slot : Nat} (hSlot : s.slot = slot)
     (hM : DexMatch d s) : DexTrace ok d d' → ∃ s', CoreOpTrace ok s s' ∧ DexMatch d' s' ∧ s'.slot = slot
   | .refl _ => ⟨s, .refl s, hM, hSlot⟩
@@ -338,10 +338,10 @@ private theorem claimResolved_coreStep {d d' : Dex} {s : W} {slot : Nat} (hSlot 
   · have hM0 := dexMatch_eq eq hM
     let sm : W := { s with payout := s.payout - pay.toNat, userCash := s.userCash + pay.toNat }
     have hMm : DexMatch { dm with totalCapital := dm.totalCapital + pay, totalResidual := dm.totalResidual - pay } sm :=
-      ⟨hM0.1, addR hM0.2.1 hc, hM0.2.2.1, hM0.2.2.2.1, subR hM0.2.2.2.2.1 hr, hM0.2.2.2.2.2.1,
-        hM0.2.2.2.2.2.2.1, hM0.2.2.2.2.2.2.2⟩
+      ⟨hM0.coreVaultEq, addR hM0.userCashEq hc, hM0.insuranceEq, hM0.bufferEq, subR hM0.payoutEq hr,
+        hM0.feeEq, hM0.reservedZero, hM0.vNavZero⟩
     obtain ⟨s', hTr, hM', hSl⟩ := dexTrace_opTrace (s := sm) hSlot hMm tr
-    exact ⟨s', ⟨sm, .inr ⟨pay.toNat, hp, hM0.2.2.2.2.1 ▸ leN hr, rfl⟩, coreOpTrace_sweep hTr⟩, hM', hSl⟩
+    exact ⟨s', ⟨sm, .inr ⟨pay.toNat, hp, hM0.payoutEq ▸ leN hr, rfl⟩, coreOpTrace_sweep hTr⟩, hM', hSl⟩
 /-- Real per-opcode simulation of committed `Core.dispatch` runs by opcode-indexed `CoreOpStep` (ZERO `coreRebalance`,
     ZERO `lowerVNav`). -/
 theorem core_committed_opStep (w : TypedWorld) (x : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
@@ -352,15 +352,14 @@ theorem core_committed_opStep (w : TypedWorld) (x : Chain) (ms : List TxAccMeta)
   obtain ⟨o, hCode, hBody, ⟨hInv', -⟩, hSlot', -⟩ := hSp hAdm hR.inv
   have hCon := (TypedWorld.inv_ledger hR.inv).1
   dsimp only [TypedWorld.liabilities, TypedWorld.vaultBal] at hCon
-  have hM : DexMatch (dexOf (x.acctOrEmpty w.dexKey)) s :=
-    ⟨hR.coreVaultEq, hR.userCashEq, hR.insuranceEq, hR.bufferEq, hR.payoutEq, hR.feeEq, hR.reservedZero, hR.vNavZero⟩
+  have hM := hR.toDexMatch
   have hSl : s.slot = y.slot.toNat := hR.slotEq.trans (congrArg UInt64.toNat hSlot'.symm)
   obtain ⟨d0, -, hD0, hIs0, -⟩ := id hR.inv
   obtain ⟨d1, -, hD1, hIs1, -⟩ := id hInv'
   let pack {s' : W} (hOp : CoreOpStep w (byteArrayRead ix 0) x ms sg ix s s')
       (m : DexMatch (dexOf (y.acctOrEmpty w.dexKey)) s') (sl' : s'.slot = y.slot.toNat) :
       ∃ s', Percolator6ChainRel w y s' ∧ CoreOpStep w (byteArrayRead ix 0) x ms sg ix s s' := ⟨s',
-    ⟨hInv', sl', m.1, m.2.1, m.2.2.1, m.2.2.2.1, m.2.2.2.2.1, m.2.2.2.2.2.1, m.2.2.2.2.2.2.1, m.2.2.2.2.2.2.2⟩, hOp⟩
+    ⟨m, hInv', sl'⟩, hOp⟩
   let dexRel {Q : Dex → Dex → Prop} (h : DexsRel Q w.progId w.dexKey x y) : Q (dexOf (x.acctOrEmpty w.dexKey))
       (dexOf (y.acctOrEmpty w.dexKey)) :=
     AgaveAuto.acctOrEmpty_eq_of_lookup hD0 ▸ AgaveAuto.acctOrEmpty_eq_of_lookup hD1 ▸ h d0 d1 hD0 hD1 hIs0 hIs1
@@ -384,24 +383,14 @@ theorem core_committed_opStep (w : TypedWorld) (x : Chain) (ms : List TxAccMeta)
         mk (fun ⟨b1, b2⟩ => hp b1 b2) hSlN
     cases o
     all_goals first | exact absurd ho (by decide) | dsimp only [VaultOpSpec] at hBody
-    case depositCollateral =>
-      exact vStep hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
-        fun hnw => ⟨⟨hBody.2.1, rfl⟩, ⟨addR hV hnw, addR hU (by omega), hI, hB, hP, hF, hRes, hNav⟩⟩
-    case withdrawCollateral =>
-      exact vW hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
-        fun hlV hlC => ⟨⟨hBody.2.1, by omega, by omega, rfl⟩, ⟨subRN hV hlV, subRN hU hlC, hI, hB, hP, hF, hRes, hNav⟩⟩
-    case depositInsurance =>
-      exact vStep hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
-        fun hnw => ⟨⟨hBody.2.1, rfl⟩, ⟨addR hV hnw, hU, addR hI (by omega), hB, hP, hF, hRes, hNav⟩⟩
-    case withdrawInsurance =>
-      exact vW hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
-        fun hlV hlI => ⟨⟨hBody.2.1, by omega, by omega, rfl⟩, ⟨subRN hV hlV, hU, subRN hI hlI, hB, hP, hF, hRes, hNav⟩⟩
-    case depositBuffer =>
-      exact vStep hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
-        fun hnw => ⟨⟨hBody.2.1, rfl⟩, ⟨addR hV hnw, hU, hI, addR hB (by omega), hP, hF, hRes, hNav⟩⟩
-    case withdrawBuffer =>
-      exact vW hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
-        fun hlV hlB => ⟨⟨hBody.2.1, by omega, by omega, rfl⟩, ⟨subRN hV hlV, hU, hI, subRN hB hlB, hP, hF, hRes, hNav⟩⟩
+    case depositCollateral | depositInsurance | depositBuffer =>
+      refine vStep hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
+        fun hnw => ⟨⟨hBody.2.1, rfl⟩, ⟨addR hV hnw, ?_, ?_, ?_, hP, hF, hRes, hNav⟩⟩
+      all_goals first | assumption | exact addR (by assumption) (by omega)
+    case withdrawCollateral | withdrawInsurance | withdrawBuffer =>
+      refine vW hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
+        fun hv hl => ⟨⟨hBody.2.1, by omega, by omega, rfl⟩, ⟨subRN hV hv, ?_, ?_, ?_, hP, hF, hRes, hNav⟩⟩
+      all_goals first | assumption | exact subRN (by assumption) hl
     case claimReward =>
       obtain ⟨ca, hPos, ⟨m, hm, isM, nz, eqK, sig, hCa⟩, hWd⟩ := hBody
       exact vW hWd (fun hb => ⟨_, hCode, ⟨ca, hPos, m, hm, isM, nz, eqK, sig, hCa⟩, hb⟩) fun hlV hlF =>
@@ -480,8 +469,7 @@ private theorem rely_preserves_rel {w : TypedWorld} {c c' : AccountDb} {s : W}
   obtain ⟨_, hD'⟩ := hRely.1 w.dexKey dA hD hDl.1
   have hEq : dexOf (c.acctOrEmpty w.dexKey) = dexOf (c'.acctOrEmpty w.dexKey) := (congrArg dexOf
     (AgaveAuto.acctOrEmpty_eq_of_lookup hD)).trans (congrArg dexOf (AgaveAuto.acctOrEmpty_eq_of_lookup hD')).symm
-  exact ⟨(stepFacts_of_rely hRely hR.inv).1, hSlot ▸ hR.slotEq, hEq ▸ hR.coreVaultEq, hEq ▸ hR.userCashEq,
-    hEq ▸ hR.insuranceEq, hEq ▸ hR.bufferEq, hEq ▸ hR.payoutEq, hEq ▸ hR.feeEq, hR.reservedZero, hR.vNavZero⟩
+  exact ⟨hEq ▸ hR.toDexMatch, (stepFacts_of_rely hRely hR.inv).1, hSlot ▸ hR.slotEq⟩
 /-- Non-Core compiled refinement (`LimitMatcher`/`OracleAmmMatcher` unconditional, 5 companions under `CoreRely`). -/
 theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (hp : p ≠ .core) :
     RefinesStep (Percolator6ChainRel w) (CompiledPercolator6Step w p) (AbstractTrace (stepOf cap (progIdx p))) := by
@@ -622,8 +610,9 @@ theorem compiled_6prog_refinement_witness :
       sₙ.coreVault ≤ concreteTypedWorld.splBal witC₂ := by
   let S : ConstructiveChainAuto.LocalTxSetup wChain witMetas [⟨7, 7, 7, 7⟩] witIx
       concreteTypedWorld.progId := ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
-  have hR₀ : Percolator6ChainRel concreteTypedWorld wChain witS₀ := ⟨witChain_inv, rfl, by decide +kernel,
-    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, rfl, rfl⟩
+  have hR₀ : Percolator6ChainRel concreteTypedWorld wChain witS₀ :=
+    ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, rfl, rfl⟩, witChain_inv, rfl⟩
   have hNe : (⟨7, 7, 7, 7⟩ : Pubkey) ≠ concreteTypedWorld.vaultKey := by decide
   have hPol := defaultCpiHandler_satisfies_cpiPolicyAgave concreteTypedWorld.progId
   have h22 := defaultCpiHandler_token2022NoOwnerEscalation concreteTypedWorld.progId
@@ -669,5 +658,103 @@ theorem compiled_6prog_refinement_witness :
     hR₁.coreVaultEq.trans hVb1, hR₁.userCashEq.trans hTc1, hRₙ, hSafeₙ, hSumₙ,
     hRₙ.coreVaultEq.trans (hR₂.coreVaultEq.symm.trans (hR₁.coreVaultEq.trans hVb1)),
     hRₙ.userCashEq.trans (hR₂.userCashEq.symm.trans (hR₁.userCashEq.trans hTc1)), hSplₙ⟩
+section Queue
+open ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame PromiseVaultDelayedExitFwd
+variable {c : Chain} {pid vault receipt owner : Pubkey} {P : AgavePolicy} {ix : ByteArray}
+  {ow : Bool} {tail : List TxAccMeta} {t : SvmState}
+
+/-- A local companion whose writes are confined to its own records preserves Core's custody. -/
+theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} {w : TypedWorld}
+    (post : LocalStepPost P pid prog S dirty t) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) : CoreRely w c (commitTx c ms sg t) := by
+  have keep {k a} (ha : c.accts k = some a) (ne : pid ≠ a.owner) : (commitTx c ms sg t).accts k = some a := by
+    obtain ⟨b, hb⟩ := Option.ne_none_iff_exists'.mp (commit_present (metas := ms) (signers := sg) (t := t)
+      (Option.ne_none_iff_exists'.mpr ⟨a, ha⟩))
+    have eq := post.view k fun h => ne ((own k h).symm.trans (congrArg ChainAcct.owner
+      (AgaveAuto.acctOrEmpty_eq_of_lookup ha)))
+    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb, AgaveAuto.acctOrEmpty_eq_of_lookup ha] at eq
+    exact eq ▸ hb
+  refine ⟨fun _ a ha h => ⟨a.lamports, keep ha (h ▸ core)⟩, fun k b hb h mag => ?_,
+    fun a ha hi _ _ _ => ⟨a, keep ha (hi.1 ▸ token), hi, rfl, rfl, rfl, rfl, Nat.le_refl _⟩⟩
+  have owner := (post.shape k).owner
+  rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb, h] at owner
+  have eq := post.view k fun hk => core ((own k hk).symm.trans owner.symm)
+  rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb] at eq
+  unfold Chain.acctOrEmpty at eq
+  cases old : c.accts k with
+  | none =>
+    rw [old] at eq
+    exfalso
+    apply mag
+    rw [eq]
+    exact (by decide : byteArrayReadU32 ByteArray.empty 0 = 0)
+  | some a =>
+    rw [old] at eq
+    exact ⟨a, b.lamports, rfl, eq ▸ rfl⟩
+
+private theorem queue_compiled {w : TypedWorld} (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    {S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid}
+    (R : Bound pid vault receipt owner c) (step : ExitStep P pid PercolatorVault.dispatch S exitD t) :
+    CompiledPercolator6Step w .vault c (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) := by
+  have frame := local_rely step.toLocalStepPost core token (by
+    intro k hk
+    change k ∈ [vault, receipt] at hk
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
+    rcases hk with rfl | rfl
+    · exact R.vOwner
+    · exact R.rOwner)
+  rw [← step.exec] at frame ⊢
+  exact .companion .vault pid c _ [owner] ix defaultCpiHandler rfl frame
+
+def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
+  { s with vQueued := (vaultOf c v).totalPending.toNat, vShares := (vaultOf c v).totalShares.toNat }
+
+open PromiseDelayedExitFwdKit
+/-- An owner's request moves exactly the encoded shares into the committed queue.
+    The aggregate coverage premise belongs to the outstanding share ledger. -/
+theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    {pfl perc : Pubkey} {mkts : List TxAccMeta}
+    (S : LocalTxSetup c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] ix pid)
+    (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c)
+    {pnl : UInt64} (F : ReqFresh S pnl)
+    (fit : (equity (PromiseVaultDelayedExitFwd.pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
+    (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size) (pos : 0 < ixReq ix)
+    (le : ixReq ix ≤ (recOf c receipt).shares) (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
+    (dead : PercolatorVault.DEAD_PV_SHARES ≤ (vaultOf c vault).totalShares - ixReq ix)
+    (idle : (recOf c receipt).pending = 0) (due : c.slot.toNat + (vaultOf c vault).delay.toNat < 2 ^ 64)
+    (cover : (vaultOf c vault).totalPending.toNat + (ixReq ix).toNat ≤ (vaultOf c vault).totalShares.toNat) :
+    ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
+      let y := commitTx c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] t
+      CompiledPercolator6Step w .vault c y ∧ recOf y receipt = requested c vault pfl ix (recOf c receipt) ∧
+      VaultStep (queueView s c vault) (queueView s y vault) := by
+  have nw := Nat.lt_of_le_of_lt cover (vaultOf c vault).totalShares.toNat_lt
+  obtain ⟨t, step, rc, q⟩ := vault_request_withdraw_exists S signed R N F fit tag len pos le tot dead idle due nw
+  refine ⟨t, step, queue_compiled core token R step, rc, ?_⟩
+  unfold queueView
+  rw [q]
+  simp only [MathAuto.toNat_add_eq nw]
+  exact .request _ (UInt64.lt_iff_toNat_lt.mp pos) cover
+
+/-- Committed cancellation gives a real queue transition unless the receipt had no pending shares. -/
+theorem vault_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
+    (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
+    (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) :
+    ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
+      let y := commitTx c (exitMetas vault receipt owner ow tail) [owner] t
+      CompiledPercolator6Step w .vault c y ∧ recOf y receipt = cancelled (recOf c receipt) c.slot ∧
+      if (recOf c receipt).pending = 0 then queueView s c vault = queueView s y vault
+      else VaultStep (queueView s c vault) (queueView s y vault) := by
+  obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S signed R tag packet pend
+  refine ⟨t, step, queue_compiled core token R step, rc, ?_⟩
+  unfold queueView
+  rw [q]
+  split
+  · simp [*]
+  · rename_i ne
+    simp only [UInt64.toNat_sub_of_le _ _ pend]
+    exact .cancel (recOf c receipt).pending.toNat (Nat.pos_of_ne_zero fun z =>
+      ne (UInt64.toNat_inj.mp z)) (UInt64.le_iff_toNat_le.mp pend)
+end Queue
 end Percolator.Verify.Promise6ProgCompiledRefinement
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.Promise6ProgCompiledRefinement."

@@ -1,3 +1,4 @@
+import LeanSVM.Verify.TypedIx
 import Percolator.Verify.TypedToken2022InitFixture
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Core.SimpleOps
@@ -348,6 +349,75 @@ theorem sidePay_writes {m delta : UInt64} {side : Bool} {s t : SvmState}
     all_goals exact hframe.weaken fun _ => Or.symm
   · svm_symexec +split run using [winnerGainK]
     all_goals exact hframe
+theorem clock_foot {r : UInt64} {s t : SvmState} (hr : 40 ≤ s.stackSp.toNat)
+    (h : Core.Kernels.getClockSlot s = .ok r t) : SymFrame (fun _ => False) s t ∧ MathSpecs.StackStep s t 40 := by
+  unfold Core.Kernels.getClockSlot at h
+  svm_symexec +split h
+  refine ⟨hframe.weaken_below fun x hx => Or.inl ?_, hstack⟩
+  have := x.toNat_lt
+  unfold WSpan at hx
+  omega
+theorem wspan_field {m off : UInt64} {n : Nat} {x : Ptr} (hv : SpanValid m Market.size)
+    (hn : (UInt64.ofNat n).toNat = n) (hf : off.toNat + n ≤ Market.size.toNat) (h : WSpan (m + off) n x) :
+    inFieldSpan m ⟨off, UInt64.ofNat n⟩ x :=
+  (WSpan.iff_inSpan (len := UInt64.ofNat n) (hn.symm ▸ (hv.field_noWrap hf).2.1)).mp (hn.symm ▸ h)
+/-- The market bytes `handleUpdateOracle` may write: mark, oracle slot, both `k` accumulators, premium EWMA. -/
+abbrev oracleSpans : List FieldSpan := [⟨Market.markPriceOff, 8⟩, ⟨Market.lastOracleSlotOff, 8⟩,
+  ⟨Market.kLongOff, 8⟩, ⟨Market.kShortOff, 8⟩, ⟨Market.premiumEwmaOff, 8⟩]
+theorem oracle_writes {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
+    (run : handleUpdateOracle ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t)
+    (b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p) (hv : SpanValid b.mktData Market.size) :
+    StructMemWrites b.mktData oracleSpans b.tx.sPre t := by
+  obtain ⟨⟨_, _, _, _⟩, _, ⟨rfl, _, rfl, rfl, rfl, rfl⟩, run⟩ :=
+    via run (Lifecycle.UpdateOracleAccs.unpack_sound bounds)
+  have hr : 4096 ≤ (serializeTx c metas signers ix p).stackSp.toNat := show 4096 ≤ STACK_MEM_HI.toNat by decide
+  svm_symexec +split run using [clock_foot, sidePay_writes]
+  all_goals first
+    | exact ⟨Nat.le_trans (by omega) hstack.1, hstack.2⟩
+    | refine (hframe.to_memStackOr (Nat.le_refl _)).weaken fun x => ?_
+  all_goals
+    repeat' refine fun h => Or.elim h ?_ ?_
+    all_goals exact fun hx => ⟨_, by repeat (first | exact .head _ | apply List.Mem.tail),
+      wspan_field hv (by decide) (by decide) hx⟩
+/-- Eight-hour rate in the market's packed configuration, prorated over at most ten windows. -/
+def fundingLimit (price cfg elapsed : UInt64) : Nat :=
+  price.toNat * (((cfg >>> 32) &&& 0xFFFF).toNat * 100 * min elapsed.toNat (SLOTS_PER_8H.toNat * 10)) /
+    (POS_SCALE.toNat * SLOTS_PER_8H.toNat)
+
+private theorem fundingScale (cfg dt : UInt64) :
+    ((((cfg >>> 32) &&& 0xFFFF) * 100) * (if dt < SLOTS_PER_8H * 10 then dt else SLOTS_PER_8H * 10)).toNat ≤
+      ((cfg >>> 32) &&& 0xFFFF).toNat * 100 * min dt.toNat (SLOTS_PER_8H.toNat * 10) := by
+  rw [UInt64.toNat_mul, UInt64.toNat_mul]
+  apply Nat.le_trans (Nat.mod_le _ _)
+  apply Nat.mul_le_mul (Nat.mod_le _ _)
+  rw [show SLOTS_PER_8H.toNat * 10 = (SLOTS_PER_8H * 10).toNat from rfl]
+  simp only [UInt64.lt_iff_toNat_lt]
+  split
+  all_goals omega
+
+private theorem withinBudget {q diff fund delta : UInt64} {bound : Nat}
+    (dist : diff ≤ q) (cap : fund ≤ (if delta < q - diff then delta else q - diff))
+    (limit : delta.toNat ≤ bound) : diff.toNat + fund.toNat ≤ q.toNat ∧ fund.toNat ≤ bound := by
+  have sub := UInt64.toNat_sub_of_le _ _ dist
+  simp only [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le] at cap dist
+  split at cap
+  all_goals omega
+
+/-- A flat market may reset its price with zero funding. Otherwise the two charges
+share one movement budget and the funding magnitude also obeys the elapsed-time cap. -/
+def OracleBudget (before : Market) (slot : UInt64) (ix : ByteArray) : Prop :=
+  let price := byteArrayReadU64 ix 1
+  let oldPrice := before.markPrice
+  let distance := if price ≥ oldPrice then price - oldPrice else oldPrice - price
+  let limit := if slot == before.lastOracleSlot + 1 && before.maxMoveBps > 1
+    then before.maxMoveBps >>> 1 else before.maxMoveBps
+  let sign := byteArrayRead ix 9
+  let fund := byteArrayReadU64 ix 10
+  ((before.oiLong = 0 ∧ before.oiShort = 0 ∧ before.rawBasisLong = 0 ∧ before.rawBasisShort = 0) ∧
+    sign = 0 ∧ fund = 0 ∨
+   sign ≤ 1 ∧ distance.toNat + fund.toNat ≤ oldPrice.toNat * limit.toNat / BPS_DEN.toNat ∧
+   fund.toNat ≤ fundingLimit oldPrice before.fundingCfg (slot - before.lastOracleSlot))
+
 theorem oracle_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleUpdateOracle ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     (∃ b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p, ∃ old, c.accts b.mktKey = some old ∧
@@ -356,20 +426,16 @@ theorem oracle_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas s
         before.status = STATUS_ACTIVE ∧ before.lastOracleSlot < c.slot ∧
         ∃ clockState, MemStackOr b.tx.sPre clockState (fun _ => False) ∧
           let price := clockState.readU64 (afterAccsPtr ACC_MEM_LO b.tx.specs + 8 + 1)
-          let oldPrice := before.markPrice
-          let distance := if price ≥ oldPrice then price - oldPrice else oldPrice - price
-          let limit := if c.slot == before.lastOracleSlot + 1 && before.maxMoveBps > 1
-            then before.maxMoveBps >>> 1 else before.maxMoveBps
-          0 < price ∧ price ≤ MAX_PRICE ∧ (¬ (before.oiLong = 0 ∧ before.oiShort = 0 ∧
-              before.rawBasisLong = 0 ∧ before.rawBasisShort = 0) →
-            distance.toNat ≤ oldPrice.toNat * limit.toNat / BPS_DEN.toNat)) ∧
+          0 < price ∧ price ≤ MAX_PRICE ∧ price = byteArrayReadU64 ix 1 ∧
+          OracleBudget before c.slot ix) ∧
     (∀ b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p, ∀ old, c.accts b.mktKey = some old →
       old.owner = p ∧ old.data.size = Market.size.toNat ∧ byteArrayReadU32 old.data 0 = MAGIC_MARKET ∧
       metaIsWritable metas b.mktKey = true ∧ SpanValid b.mktData Market.size ∧
-      MemStackOr b.tx.sPre t (inSpan b.mktData Market.size)) := by
+      StructMemWrites b.mktData oracleSpans b.tx.sPre t) := by
+  have frame := oracle_writes bounds run
   obtain ⟨⟨_, _, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl, rfl⟩, run⟩ :=
     via run (Lifecycle.UpdateOracleAccs.unpack_sound bounds)
-  obtain ⟨_, run⟩ := Verify.bind_require_ok run
+  obtain ⟨len, run⟩ := Verify.bind_require_ok run
   obtain ⟨signed, run⟩ := bind_checkSigner_ok run
   obtain ⟨⟨⟩, _, ⟨wrt, rfl⟩, run⟩ := via run (b.tx.lift_checkWritable (b.allNonDup 0))
   obtain ⟨⟨⟩, _, ⟨rfl, old, hOld, own, size, magic, hv⟩, run⟩ := via run (b.tx.lift_checkOwnedMagic (b.allNonDup 0)
@@ -385,26 +451,66 @@ theorem oracle_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas s
   obtain ⟨pPos, pMax⟩ := ‹s.readU64 (afterAccsPtr ACC_MEM_LO b.tx.specs + 8 + 1) > 0 ∧
     s.readU64 (afterAccsPtr ACC_MEM_LO b.tx.specs + 8 + 1) ≤ MAX_PRICE›
   have hSpS : s.stackSp.toNat = (STACK_MEM_HI - 40).toNat := congrArg UInt64.toNat hSpClk
-  have writes : MemStackOr b.tx.sPre t (inSpan b.mktData Market.size) := by
-    apply (fr.weaken (w2 := inSpan b.mktData Market.size) (fun _ h => h.elim)).trans_same
-    svm_symexec +split run using [sidePay_writes]
-    all_goals
-      apply (hframe.to_memStackOr (hSpS ▸ by decide)).weaken
-      svm_wall_sub
-    all_goals exact fun _ => wSpan_inSpan hv (by decide)
   refine ⟨⟨b, old, hOld, pre ▸ auth.trans (b.tx.lift_read_keyPtr (i := (1 : Fin 2)) (b.allNonDup 1)),
     (b.tx.slot_info (b.allNonDup 1)).2.2.2.2.2.2.2.1.mp ‹_›, pre ▸ beq_iff_eq.mp hAct, pre ▸ same ▸
     (‹s.readU64 (AccountView.dataPtr (b.tx.slotPtr 0) + Market.lastOracleSlotOff) < b.tx.sPre.slot› :
-      (Market.read s (b.tx.dataPtr 0)).lastOracleSlot < b.tx.sPre.slot), s, fr, pPos, pMax, fun loaded => ?_⟩,
-    fun b' old' hOld' => Option.some.inj (hOld.symm.trans hOld') ▸ ⟨own, size, magic, wrt, hv, writes⟩⟩
-  rw [pre, ← same, show b.tx.dataPtr 0 = AccountView.dataPtr (b.tx.slotPtr 0) from rfl] at loaded ⊢
-  rw [ite_eq_right fun hc => absurd (by simp only [Bool.and_eq_true, beq_iff_eq, and_assoc] at hc
-                                        exact hc) loaded] at run
+      (Market.read s (b.tx.dataPtr 0)).lastOracleSlot < b.tx.sPre.slot), s, fr, pPos, pMax, ?_⟩,
+    fun b' old' hOld' => Option.some.inj (hOld.symm.trans hOld') ▸ ⟨own, size, magic, wrt, hv, frame b hv⟩⟩
+  have fit : 18 ≤ ix.size := by
+    have hl : 18 ≤ UInt64.ofNat ix.size := of_decide_eq_true len
+    exact Nat.le_trans (UInt64.le_iff_toNat_le.mp hl) (Nat.mod_le ..)
+  have agree := fr.accMemUnchanged b.tx.ixSpanValid (fun _ _ h => h)
+  have hPrice := serializeTx_ix_readU64 bounds agree (off := 1) (by omega)
+  have hSign := serializeTx_ix_readU8 bounds agree (off := 9) (by omega)
+  have hFund := serializeTx_ix_readU64 bounds agree (off := 10) fit
+  refine ⟨hPrice, ?_⟩
+  unfold OracleBudget
+  rw [← hPrice, ← hSign, ← hFund, pre, ← same, show b.tx.dataPtr 0 = AccountView.dataPtr (b.tx.slotPtr 0) from rfl]
+  rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨he, run⟩ | ⟨_, run⟩
+  · svm_peel_step run
+    simp only [Bool.and_eq_true, beq_iff_eq, and_assoc] at he
+    exact .inl ⟨he, hg⟩
   svm_peel_all run
-  obtain ⟨q, _, ⟨_, qValue, _⟩, run⟩ :=
-    via run (MathAuto.mulDiv64_lift (hSpClk ▸ (by decide : 8 ≤ (STACK_MEM_HI - 40).toNat)))
+  obtain ⟨q, u, hq, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨_, value, _, _, stack, mem, -⟩ := MathSpecs.mulDiv64_full_spec _ _ _ _ _ _
+    (by rw [MathSpecs.StackRoom, hSpS]
+        decide) hq
   svm_peel_step run
-  exact qValue ▸ UInt64.le_iff_toNat_le.mp (‹_› : (_ ≤ q))
+  have dist := hg
+  clear hg
+  svm_peel_step run
+  have hu : Market.read u (AccountView.dataPtr (b.tx.slotPtr 0)) =
+      Market.read s (AccountView.dataPtr (b.tx.slotPtr 0)) :=
+    Market.read_eq_of_memStackOr hv
+      (show MemStackOr s u (fun _ => False) from fun x hx => mem x fun h => hx (.inl h)) (fun _ _ h => h.elim)
+  right
+  dsimp only [Market.read]
+  unfold MathSpecs.floorMulDiv at value
+  have cfg := congrArg Market.fundingCfg hu
+  dsimp only [Market.read] at cfg
+  rw [← cfg]
+  rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨_, run⟩ | ⟨_, run⟩
+  · svm_peel_step run
+    exact ⟨hg.1 ▸ (by decide : (0 : UInt8) ≤ 1), hg.2 ▸
+      ⟨Nat.le_trans (UInt64.le_iff_toNat_le.mp dist) (Nat.le_of_eq value), Nat.zero_le _⟩⟩
+  · rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨_, run⟩ | ⟨_, run⟩
+    · dsimp only at run
+      svm_peel_step run
+      obtain ⟨hs, cap⟩ := hg
+      obtain ⟨move, rate⟩ := withinBudget dist cap (Nat.zero_le 0)
+      exact ⟨hs, Nat.le_trans move (Nat.le_of_eq value), Nat.le_trans rate (Nat.zero_le _)⟩
+    · obtain ⟨delta, v, hd, run⟩ := (bind_ok_iff ..).mp run
+      dsimp only at run
+      svm_peel_step run
+      have room : 8 ≤ u.stackSp.toNat :=
+        Nat.le_trans (by rw [hSpS]
+                         decide) stack.1
+      have bound := Nat.le_trans (Nat.le_of_eq (MathAuto.mulDiv64_lift room hd).2.1)
+        (Nat.div_le_div_right (Nat.mul_le_mul_left _ (fundingScale _ _)))
+      obtain ⟨hs, cap⟩ := hg
+      obtain ⟨move, rate⟩ := withinBudget dist cap bound
+      exact ⟨hs, Nat.le_trans move (Nat.le_of_eq value), rate⟩
+
 /-- Op 4 accepts updates only from the market's stored oracle signer. -/
 theorem handleUpdateOracle_spec {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleUpdateOracle ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :

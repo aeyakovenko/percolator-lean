@@ -554,21 +554,6 @@ theorem resolveMarket_both (w : TypedWorld) : HandlerBoth ResolveRel w .resolveM
         cS.rm ▸ kS.bufAuth, fun h => absurd (cS.rm ▸ stRes) h, fun _ => .inr hSweep⟩
 section
 variable {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {p : Pubkey}
-theorem clock_foot {r : UInt64} {s t : SvmState} (hr : 40 ≤ s.stackSp.toNat)
-    (h : Core.Kernels.getClockSlot s = .ok r t) : SymFrame (fun _ => False) s t ∧ StackStep s t 40 := by
-  unfold Core.Kernels.getClockSlot at h
-  svm_symexec +split h
-  refine ⟨hframe.weaken_below fun x hx => Or.inl ?_, hstack⟩
-  have := x.toNat_lt
-  unfold WSpan at hx
-  omega
-theorem wspan_field {m off : UInt64} {n : Nat} {x : Ptr} (hv : SpanValid m Market.size)
-    (hn : (UInt64.ofNat n).toNat = n) (hf : off.toNat + n ≤ Market.size.toNat) (h : WSpan (m + off) n x) :
-    inFieldSpan m ⟨off, UInt64.ofNat n⟩ x :=
-  (WSpan.iff_inSpan (len := UInt64.ofNat n) (hn.symm ▸ (hv.field_noWrap hf).2.1)).mp (hn.symm ▸ h)
-/-- The market bytes `handleUpdateOracle` may write: mark, oracle slot, both `k` accumulators, premium EWMA. -/
-abbrev oracleSpans : List FieldSpan := [⟨Market.markPriceOff, 8⟩, ⟨Market.lastOracleSlotOff, 8⟩,
-  ⟨Market.kLongOff, 8⟩, ⟨Market.kShortOff, 8⟩, ⟨Market.premiumEwmaOff, 8⟩]
 theorem oracle_keep {m : Ptr} {s t : SvmState} (hv : SpanValid m Market.size)
     (hW : StructMemWrites m oracleSpans s t) :
     MktKeep (keptOf false true true) (Market.read t m) (Market.read s m) ∧
@@ -582,32 +567,17 @@ theorem oracle_keep {m : Ptr} {s t : SvmState} (hv : SpanValid m Market.size)
   refine ⟨?_, .ofEq ?_, .ofEq ?_⟩
   all_goals simp (disch := decide) only [MktKeep, keptOf, mktFrozenFields, mktAuthKeys, marketRules, MktGlobalInv,
     Market.read, r8, r16, r32, r64, rPk, and_self, imp_self, Bool.false_eq_true, ↓reduceIte]
-theorem oracle_writes {t : SvmState} (bounds : AgaveTxBounds c metas signers ix)
-    (run : handleUpdateOracle ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t)
-    (b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p) (hv : SpanValid b.mktData Market.size) :
-    StructMemWrites b.mktData oracleSpans b.tx.sPre t := by
-  obtain ⟨⟨_, _, _, _⟩, _, ⟨rfl, _, rfl, rfl, rfl, rfl⟩, run⟩ :=
-    via run (Lifecycle.UpdateOracleAccs.unpack_sound bounds)
-  have hr : 4096 ≤ (serializeTx c metas signers ix p).stackSp.toNat := show 4096 ≤ STACK_MEM_HI.toNat by decide
-  svm_symexec +split run using [clock_foot, sidePay_writes]
-  all_goals first
-    | exact ⟨Nat.le_trans (by omega) hstack.1, hstack.2⟩
-    | refine (hframe.to_memStackOr (Nat.le_refl _)).weaken fun x => ?_
-  all_goals
-    repeat' refine fun h => Or.elim h ?_ ?_
-    all_goals exact fun hx => ⟨_, by repeat (first | exact .head _ | apply List.Mem.tail),
-      wspan_field hv (by decide) (by decide) hx⟩
 theorem updateOracle_both (w : TypedWorld) : HandlerBoth InsRel w .updateOracle :=
   pres_of_cpiFree (fun _ => by cpi_free) fun _ _ _ _ _ hB hInv hRun => by
     obtain ⟨b, old, hOld, -⟩ := (oracle_effect hB hRun).1
     obtain ⟨hOwn, size, hMag, hWrt, hv, writes⟩ := (oracle_effect hB hRun).2 b old hOld
     have nd := b.allNonDup 0
-    have hFrame := slot_dirty nd hOld size writes
+    have hFrame := slot_dirty nd hOld size (writes.to_memStackOr.weaken fun _ => inFieldSpans_inSpan hv (by decide))
     obtain ⟨m', hm', hO, hS, -, hR⟩ := Market.readBytes_commitTx b.tx rfl hFrame nd hOld (size ▸ Nat.le_refl _) hWrt
     have pre : mktOf old = Market.read b.tx.sPre b.mktData :=
       accountEq b.tx hOld ▸ Market.readBytes_eq_read_pre b.tx nd (accountEq b.tx hOld ▸ Nat.le_of_eq size.symm)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hMk, -⟩ := id hInv
-    have keep := oracle_keep hv (oracle_writes hB hRun b hv)
+    have keep := oracle_keep hv writes
     refine stepFacts_slot hInv hOld size hFrame (dirtyOK_market hOld hm' hO hS ⟨hOwn, size, hMag⟩ ?_
       (hMk _ _ hOld ⟨hOwn, size, hMag⟩)) (fun _ => .ofEq rfl) (fun _ => .refl)
       (fun a' ha' _ => by
@@ -724,6 +694,27 @@ private theorem to_default {α : Type} {m : SolanaM α} (hm : CpiHandlerFree m)
   (by simp [serializeTxWithCpi, serializeTx] :
     { serializeTxWithCpi c ms sg ix pid hCpi with cpiHandler := defaultCpiHandler } = serializeTx c ms sg ix pid) ▸
     hm defaultCpiHandler _ s' a h
+/-- On a successful serialized update, both price and funding are bounded using the old market. -/
+theorem core_dispatch_funding_cap {c metas signers ix p t hCpi} (bounds : AgaveTxBounds c metas signers ix)
+    (op : byteArrayRead ix 0 = IxOp.updateOracle)
+    (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix p hCpi) = .ok () t) :
+    ∃ old, c.accts (slotKey metas 0) = some old ∧ IsMktAcct p old ∧
+      (mktOf old).oracleAuth ∈ signers ∧ (mktOf old).status = STATUS_ACTIVE ∧
+      (mktOf old).lastOracleSlot < c.slot ∧ 0 < byteArrayReadU64 ix 1 ∧ byteArrayReadU64 ix 1 ≤ MAX_PRICE ∧
+      OracleBudget (mktOf old) c.slot ix := by
+  obtain ⟨o, code, h⟩ := routeOK bounds run
+  have selected : o = .updateOracle := by
+    have eq := code.symm.trans op
+    revert eq
+    cases o
+    all_goals decide
+  subst o
+  have effect := oracle_effect bounds (to_default (by cpi_free : CpiHandlerFree (handleUpdateOracle ACC_MEM_LO)) h)
+  obtain ⟨b, old, hOld, auth, sig, active, newer, _, _, pos, cap, price, budget⟩ := effect.1
+  obtain ⟨own, size, magic, -⟩ := effect.2 b old hOld
+  exact ⟨old, slotKey_eq b.tx (i := 0) ▸ hOld, ⟨own, size, magic⟩, auth ▸ sig, active, newer,
+    price ▸ pos, price ▸ cap, budget⟩
+
 /-- Every simple handler enforces its `SimpleAuth` signer & authorizing-record check on success. -/
 theorem simple_auth_spec (w : TypedWorld) (o : LiveOp) (ho : isSimpleOp o = true ∨ o = .resolveMarket)
     {c : AccountDb} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}

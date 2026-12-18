@@ -1,49 +1,13 @@
 /-
-  Percolator.Verify.Promise6ProgRg
-  Rely-guarantee assembly over the COMPILED programs (#176): interleaved traces whose every step is
-  `executeChainTxnWithCpi` of a real compiled entrypoint (`Core.dispatch`, `LimitMatcher.dispatch`,
-  `OracleAmmMatcher.dispatch`, `InsuranceModule.dispatch`, `PercolatorVault.dispatch`, `IncentivesModule.dispatch`,
-  `GovernanceModule.dispatch`, `RewardModule.dispatch`). No constructor is a stub or a modelled step. A transaction
-  whose dispatch fails reverts, as in `executeChainTxnWithCpi`. `OracleAdapter` and `EwmaOracle` are NOT included.
-  PROVED here:
-  * `foot_external` (no CPI policy hypothesis): for a program `m` with a `HandlerFoot room m` of
-    `PromiseCompanionFootprints`, under the HYPOTHESIS `room ≤ STACK_MEM_HI.toNat` and an id that is neither the
-    System program (`Pubkey.zero`) nor SPL Token v1, EVERY transaction `executeChainTxnWithCpi c progId m ..` under
-    `AgaveTxBounds` (successful or reverted, any CPI handler) is an `AgaveExternalIxStep progId`: accounts of other
-    owners are equal before and after, and an account that ends up owned by another program was already that
-    account or is empty. `limitMatcher_external` / `oracleAmm_external` are the two instances.
-  * `compiled_6prog_trace_preserves_core_inv`, `compiled_6prog_trace_vault_custody`: along any
-    `CompiledPercolator6Trace`, Core's invariant and frozen authorities hold at the end, the vault token account
-    backs the ledger, and every logged vault debit is a `Core.dispatch` step. What each step class contributes:
-    `core` is Core's GUARANTEE, from `core_wave_handlers` (`PromiseCoreWaveHandlersLiq`, all 21 handler
-    obligations, no hypothesis) through `typed_of_exec`. `limitMatcher` and `oracleAmm` are PROVED outright from
-    the compiled footprints, for any CPI handler, with side conditions `AgaveTxBounds` and a program id that is not
-    Core's, not the System program and not SPL Token v1. `companion` (the five CPI-bearing programs) runs the real
-    dispatch under ANY CPI handler and carries the RELY `CoreRely w c c'` as a per-step PREMISE.
-  * Non-vacuity on `concreteTypedWorld`. `witness_inv`: Core's invariant holds on the two-account database
-    `witnessDb` (a typed DEX record with zero buckets and an initialized SPL Token v1 vault owned by the vault PDA).
-    `witness_step` / `witness_trace`: for EVERY schedule `ps : List Prog` the trace relation is inhabited from
-    `witnessDb` by one transaction of each scheduled program, each the program's real compiled `dispatch` under
-    `defaultCpiHandler` on the transaction with no accounts, no signers and empty instruction data. All four step
-    constructors and all eight programs are reachable. `witness_end`: both headline theorems instantiated on
-    every such run, which ends in a state that satisfies the invariant and backs the ledger.
-  ASSUMED: `CoreRely` on every step of a CPI-bearing companion. It PERMITS lamport-only changes to Core-owned
-  accounts while preserving their key, owner, executable flag and data (so length and magic), requires any
-  Core-owned post-account with nonzero 4-byte magic to have been that Core account before (up to lamports), and
-  preserves an initialized SPL v1 vault account's init status, mint, owner, delegate, close authority and balance
-  lower bound. It is NOT derived from the compiled code: these five programs have no `HandlerFoot` (their CPIs
-  write accounts of other owners, and they are not `AgaveExternalIxStep`s of their own id when they move SPL
-  tokens). `CoreRely` is implied by every `AgaveExternalIxStep` of another program (`coreRely_of_external`) and by
-  every step that keeps the account map (`coreRely_of_accts_eq`).
-  NOT covered: a linked `InsuranceModule`/`PercolatorVault` transaction whose CPI really runs `Core.dispatch` and
-  mutates Core account data (such as market or portfolio bytes). `CoreRely` fails for any Core data mutation, and
-  `WaveHandlers` speaks about top-level `serializeTxWithCpi` states only, so nothing here lifts Core's guarantee
-  to the marshalled CPI callee state.
-  LIMITS of the witness: a transaction with no accounts commits nothing, so EVERY step keeps the account map
-  (`nilTx_accts`). The two Core steps carry an empty instruction, which `Core.dispatch` rejects
-  (`dispatch_empty_ix_err`). Whether the other seven dispatches reject it is not proved here. The witness shows
-  that the hypotheses of the trace relation are jointly satisfiable. It does NOT exhibit a successful or
-  money-moving transaction.
+Compiled interleavings over Core, LimitMatcher, OracleAmmMatcher and five CPI companions.
+The two oracle publishers are outside this trace. Failed transactions revert.
+* Core supplies all 21 handler proofs. Both matchers supply an external step from HandlerFoot
+  under transaction bounds, a sufficient stack and distinct program ids.
+* The companion constructor assumes CoreRely for the concrete transaction. It allows lamport
+  changes and vault credits but excludes changes to Core data, including real linked payouts.
+  See Promise6ProgCompiledRefinement.local_rely for dirty slots owned by a separate program.
+* witness_trace inhabits every schedule using empty inputs. It exercises all constructors
+  without demonstrating a transfer. The separate compiled_6prog_refinement_witness moves collateral.
 -/
 import Percolator.Verify.PromiseCompanionFootprints
 import Percolator.InsuranceModule
@@ -57,38 +21,6 @@ open LeanSVM LeanSVM.Verify Percolator.Verify.PromiseCompanionFootprints
 
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
   {hCpi : VerifyCpiHandler} {sPost : SvmState} {room : Nat} {m : Ptr → SolanaM Unit}
-
-/-- **Memory wall of a footprint**: after a successful run, a byte of account memory changed only if it is a data
-    byte (within the serialized length) of a real non-duplicate slot whose account is owned by `progId`. -/
-theorem foot_mem (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
-    (hB : AgaveTxBounds c metas signers ix)
-    (run : m ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId hCpi) = .ok () sPost) {x : UInt64}
-    (hx : ACC_MEM_LO.toNat ≤ x.toNat)
-    (out : ∀ (j : Nat) (hj : j < metas.length),
-      ((txAccSpecs c metas signers)[j]'(Nat.lt_of_lt_of_eq hj
-        (txAccSpecs_length c metas signers).symm)).isDup = false →
-      (c.acctOrEmpty (metas[j]'hj).key).owner = progId →
-      ¬ inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j + 88)
-        (c.acctOrEmpty (metas[j]'hj).key).data.size x) :
-    sPost.mem x = (serializeTx c metas signers ix progId).mem x := by
-  have fr := foot (serializeTxWithCpi_valid_input_of_bounds c metas signers ix progId hCpi hB) hroom run
-  refine fr.mem x ?_
-  rintro (lt | ⟨j, hj, nd, own, hin⟩)
-  · exact absurd lt (Nat.not_lt.mpr (Nat.le_trans (show STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat by decide) hx))
-  · have hj' : j < metas.length := by rwa [txAccSpecs_length] at hj
-    obtain ⟨-, hi, -, -, ow, -, len, -⟩ := serializeTx_slot_info c metas signers ix progId hB hj' nd
-    have dp := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO (txAccSpecs c metas signers) j) (by omega)
-    rw [serializeTxWithCpi_readPubkey, serializeTxWithCpi_readPubkey, ow,
-      serializeTx_progId_eq c metas signers ix progId hB] at own
-    refine out j hj' nd own ?_
-    have sz : (UInt64.ofNat (c.acctOrEmpty (metas[j]'hj').key).data.size).toNat ≤
-        (c.acctOrEmpty (metas[j]'hj').key).data.size := by
-      rw [UInt64.toNat_ofNat']
-      exact Nat.mod_le _ _
-    rw [serializeTxWithCpi_readU64, len, UInt64.toNat_sub, dp] at hin
-    have := x.toNat_lt
-    simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat]
-    omega
 
 /-- The header of every real non-duplicate slot (duplicate marker, flags, key, owner, lamports, data length: the
     first 88 bytes) is unchanged by a successful run. -/
@@ -226,20 +158,12 @@ def Prog.cpiBearing : Prog → Bool
     2. an account that ends Core-owned with a nonzero 4-byte magic was that Core account before (up to lamports),
     3. the vault token account, while owned by the vault PDA with no delegate and no close authority, keeps its
        mint, owner, delegate and close-authority options and is not debited. -/
-def CoreRely (w : TypedWorld) (c c' : AccountDb) : Prop :=
-  (∀ k a, c.accts k = some a → a.owner = w.progId → ∃ lam', c'.accts k = some { a with lamports := lam' }) ∧
-  (∀ k a', c'.accts k = some a' → a'.owner = w.progId → byteArrayReadU32 a'.data 0 ≠ 0 →
-    ∃ a lam', c.accts k = some a ∧ a' = { a with lamports := lam' }) ∧
-  (∀ vA, c.accts w.vaultKey = some vA → vA.isInitSplTokenV1 → vA.splOwner = w.vaultKey →
-    vA.splDelegateOpt = 0 → vA.splCloseAuthOpt = 0 →
-    ∃ vA', c'.accts w.vaultKey = some vA' ∧ vA'.isInitSplTokenV1 ∧ vA'.splMint = vA.splMint ∧
-      vA'.splOwner = vA.splOwner ∧ vA'.splDelegateOpt = vA.splDelegateOpt ∧
-      vA'.splCloseAuthOpt = vA.splCloseAuthOpt ∧ vA.splAmount.toNat ≤ vA'.splAmount.toNat)
+abbrev CoreRely := CustodyFrame ChainAcct.isInitSplTokenV1
 
 /-- A step that keeps the account map satisfies the rely. -/
 theorem coreRely_of_accts_eq {w : TypedWorld} {c c' : AccountDb} (hAccts : c'.accts = c.accts) :
     CoreRely w c c' := by
-  unfold CoreRely
+  unfold CoreRely CustodyFrame VaultFrame
   rw [hAccts]
   exact ⟨fun _ a h _ => ⟨a.lamports, h⟩, fun _ a' h _ _ => ⟨a', a'.lamports, h, rfl⟩,
     fun vA h hi _ _ _ => ⟨vA, h, hi, rfl, rfl, rfl, rfl, Nat.le_refl _⟩⟩
@@ -247,51 +171,14 @@ theorem coreRely_of_accts_eq {w : TypedWorld} {c c' : AccountDb} (hAccts : c'.ac
 theorem coreRely_of_external {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb} (hNe : ext ≠ w.progId)
     (hExt : AgaveExternalIxStep ext w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c') :
     CoreRely w c c' := by
-  refine ⟨fun k a h ow => ?_, fun k a' h ow mag => ?_, fun vA hV hVi hOwn hDel hCls => ?_⟩
-  · obtain ⟨lam', -, h'⟩ := ProgramAgaveStep.externalTx_preserves_progOwned hNe hExt h ow
-    exact ⟨lam', h'⟩
-  · obtain ⟨a, lam', h1, -, e⟩ := ext_backtrack hNe hExt h ow mag
-    exact ⟨a, lam', h1, e⟩
-  · obtain ⟨vA', hV', hVi', hMint', hOwn', hDel', -, hCls', -, hAmt⟩ :=
-      (agaveExternalIxStep_to_agaveExternalEffects hNe hExt).2.2.1 w.vaultKey vA hV hVi
-        (Or.inl ⟨hOwn ▸ w.hVaultOff, hOwn⟩) (Or.inl hDel) (Or.inl hCls)
-    exact ⟨vA', hV', hVi', hMint', hOwn', hDel', hCls', hAmt⟩
+  exact CustodyFrame.external_v1 hNe hExt
 
 /-- **Rely implies the idle step facts**: a step that satisfies `CoreRely` preserves Core's global invariant and
     frozen authorities, keeps the ledger's vault balance and does not debit the vault token account. -/
 theorem stepFacts_of_rely {w : TypedWorld} {c c' : AccountDb} (rely : CoreRely w c c') (hInv : w.Inv c) :
     StepFacts w .idle c c' := by
-  obtain ⟨keep, back, vault⟩ := rely
-  obtain ⟨dA, vA, hD, hDl, hVk, hBk, hV, hVi, hMint, hOwn, hDel, hCls, hBack, hMk, hPf⟩ := hInv
-  obtain ⟨lamD, hD'⟩ := keep w.dexKey dA hD hDl.1
-  obtain ⟨vA', hV', hVi', hMint', hOwn', hDel', hCls', hAmt⟩ := vault vA hV hVi hOwn hDel hCls
-  have hVb : w.vaultBal c' = w.vaultBal c := by
-    unfold TypedWorld.vaultBal
-    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hD', AgaveAuto.acctOrEmpty_eq_of_lookup hD]
-    rfl
-  have hSb : w.splBal c' = vA'.splAmount.toNat := by
-    unfold TypedWorld.splBal
-    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hV']
-  have hSb0 : w.splBal c = vA.splAmount.toNat := by
-    unfold TypedWorld.splBal
-    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hV]
-  refine ⟨⟨{ dA with lamports := lamD }, vA', hD', hDl, hVk, hBk, hV', hVi', hMint'.trans hMint,
-      hOwn'.trans hOwn, hDel'.trans hDel, hCls'.trans hCls, Nat.le_trans hBack hAmt,
-      fun k a2 h2 hl hd => ?_, fun k a2 h2 hl hd => ?_⟩,
-    ⟨fun _ h _ => ?_, fun k a h hl hd => ?_, fun k a h hr => ?_⟩, by omega, fun _ => by omega⟩
-  · obtain ⟨a1, _, h1, rfl⟩ := back k a2 h2 hl.1 fun h =>
-      absurd (hl.2.2.symm.trans h) (show MAGIC_MARKET ≠ 0 by decide)
-    exact hMk k a1 h1 hl hd
-  · obtain ⟨a1, _, h1, rfl⟩ := back k a2 h2 hl.1 fun h =>
-      absurd (hl.2.2.symm.trans h) (show MAGIC_PORTFOLIO ≠ 0 by decide)
-    exact hPf k a1 h1 hl hd
-  · rw [hD] at h
-    cases h
-    exact ⟨_, hD', hDl, rfl, rfl⟩
-  · obtain ⟨_, h'⟩ := keep k a h hl.1
-    exact ⟨_, h', Or.inl ⟨hl, hd, rfl⟩⟩
-  · obtain ⟨_, h'⟩ := keep k a h hr.1
-    exact ⟨_, h', hr⟩
+  obtain ⟨inv, frozen, ledger, balance⟩ := CustodyFrame.preserve rely hInv
+  exact ⟨inv, frozen, ledger, fun _ => balance⟩
 
 /-! ### Compiled steps and interleaved traces -/
 /-- One transaction of a compiled program. The post-state of every constructor is `executeChainTxnWithCpi` of the

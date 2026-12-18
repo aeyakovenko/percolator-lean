@@ -1,3 +1,4 @@
+import Percolator.Verify.AbstractSimpleSpecs
 import Percolator.Core.SimpleOps
 import Percolator.OracleAdapter
 import Percolator.Verify.AbstractKernelSpecs
@@ -8,16 +9,6 @@ open Percolator Percolator.Core.SimpleOps Percolator.TypedAccounts Percolator.Or
 namespace Percolator.Verify.TypedOracleAdapterSpecs
 private theorem unpack_pure (input : Ptr) : PureM (Lifecycle.UpdateOracleAccs.unpack input) :=
   PureM.bind (PeelFrameAuto.instUnpack2 input _).pureM fun _ => PureM.pure _
-private theorem pay_rule {m d : UInt64} {w : Bool} {s s' : SvmState} (hSp : MathSpecs.StackRoom s 24)
-    (h : applySidePay m w d s = .ok () s') :
-    SymFrame (fun x => WSpan (m + Market.kLongOff) 8 x ∨ WSpan (m + Market.kShortOff) 8 x) s s' := by
-  by_cases hZ : d = 0
-  · simp only [applySidePay, hZ, beq_self_eq_true, ↓reduceIte] at h
-    cases h
-    exact SymFrame.refl _ _
-  unfold applySidePay at h
-  cases w <;> svm_symexec +split h using [winnerGainK]
-  all_goals first | with_reducible exact hframe | exact hframe.weaken fun _ => Or.symm
 private abbrev MktPost (pre post : Market) (np cs : UInt64) : Prop :=
   post.markPrice = np ∧ post.lastOracleSlot = cs ∧ post.realizedPool = pre.realizedPool ∧
     post.insurance = pre.insurance ∧ post.totalPosPnl = pre.totalPosPnl ∧ post.buffer = pre.buffer ∧
@@ -32,7 +23,8 @@ private theorem post_of_frame {m a np cs : UInt64} {s u t s' : SvmState}
     (hv : SpanValid m Market.size) (ha : a.toNat + 40 ≤ STACK_MEM_HI.toNat)
     (hs : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) : MktPost (Market.read s m) (Market.read s' m) np cs := by
   dsimp only [MktPost, Market.read]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> svm_frame_close
+  and_intros
+  all_goals svm_frame_close
 theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     (hLo : 400 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hNe : s.stackSp - 40 ≠ 0)
     (h : handleUpdateOracle input s = .ok () s') : ∃ mkt oracleAuth ix progId,
@@ -70,7 +62,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     exact hreq_1
   have g : MktPost (Market.read s (dataPtr mkt)) (Market.read s' (dataPtr mkt))
       (s₂.readU64 (ix.ptr + 1)) (s₂.readU64 (a + 0)) := by
-    svm_symexec +split h using [pay_rule]
+    svm_symexec +split h using [AbstractSimpleSpecs.sidePay_writes]
     all_goals first
       | exact post_of_frame ‹_› ‹_› hframe hv ha hHi
       | exact post_of_frame ‹_› ‹_› (hframe.weaken fun _ => Or.imp_left (Or.imp_left (Or.imp_left Or.inl))) hv ha hHi

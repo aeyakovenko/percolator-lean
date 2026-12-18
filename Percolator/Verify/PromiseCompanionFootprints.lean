@@ -219,30 +219,50 @@ def ForeignKept (progId : Pubkey) (c c' : Chain) : Prop :=
   ∀ k a, c.accts k = some a → a.owner ≠ progId → c'.accts k = some a
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
   {hCpi : VerifyCpiHandler} {sPost : SvmState} {room : Nat} {m : Ptr → SolanaM Unit}
+/-- **Memory wall of a footprint**: after a successful run, a byte of account memory changed only if it is a data
+    byte (within the serialized length) of a real non-duplicate slot whose account is owned by `progId`. -/
+theorem _root_.Percolator.Verify.Promise6ProgRg.foot_mem (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
+    (hB : AgaveTxBounds c metas signers ix)
+    (run : m ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId hCpi) = .ok () sPost) {x : UInt64}
+    (hx : ACC_MEM_LO.toNat ≤ x.toNat)
+    (out : ∀ (j : Nat) (hj : j < metas.length),
+      ((txAccSpecs c metas signers)[j]'(Nat.lt_of_lt_of_eq hj
+        (txAccSpecs_length c metas signers).symm)).isDup = false →
+      (c.acctOrEmpty (metas[j]'hj).key).owner = progId →
+      ¬ inSpanNat (accPtr ACC_MEM_LO (txAccSpecs c metas signers) j + 88)
+        (c.acctOrEmpty (metas[j]'hj).key).data.size x) :
+    sPost.mem x = (serializeTx c metas signers ix progId).mem x := by
+  have fr := foot (serializeTxWithCpi_valid_input_of_bounds c metas signers ix progId hCpi hB) hroom run
+  refine fr.mem x ?_
+  rintro (lt | ⟨j, hj, nd, own, hin⟩)
+  · exact absurd lt (Nat.not_lt.mpr (Nat.le_trans (show STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat by decide) hx))
+  · have hj' : j < metas.length := by rwa [txAccSpecs_length] at hj
+    obtain ⟨-, hi, -, -, ow, -, len, -⟩ := serializeTx_slot_info c metas signers ix progId hB hj' nd
+    have dp := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO (txAccSpecs c metas signers) j) (by omega)
+    rw [serializeTxWithCpi_readPubkey, serializeTxWithCpi_readPubkey, ow,
+      serializeTx_progId_eq c metas signers ix progId hB] at own
+    refine out j hj' nd own ?_
+    have sz : (UInt64.ofNat (c.acctOrEmpty (metas[j]'hj').key).data.size).toNat ≤
+        (c.acctOrEmpty (metas[j]'hj').key).data.size := by
+      rw [UInt64.toNat_ofNat']
+      exact Nat.mod_le _ _
+    rw [serializeTxWithCpi_readU64, len, UInt64.toNat_sub, dp] at hin
+    have := x.toNat_lt
+    simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat]
+    omega
+
 /-- **Commit lift**: a successful transaction of a program with a `HandlerFoot` keeps every foreign account. -/
 theorem HandlerFoot.kept (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
     (hB : AgaveTxBounds c metas signers ix)
     (run : m ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId hCpi) = .ok () sPost) :
     ForeignKept progId c (commitTx c metas signers sPost) := fun k a hOld hOwn => by
-  have fr := foot (serializeTxWithCpi_valid_input_of_bounds c metas signers ix progId hCpi hB) hroom run
   refine commitTx_unchanged_of_not_dirtyKey_some c metas signers ix progId sPost
-    (fun k => (c.acctOrEmpty k).owner = progId) hB (fun x hx hnd => fr.mem x ?_) ?_ hOld
-  · rintro (lt | ⟨j, hj, nd, own, hin⟩)
-    · exact absurd lt (Nat.not_lt.mpr (Nat.le_trans (show STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat by decide) hx))
-    · have hj' : j < metas.length := by rwa [txAccSpecs_length] at hj
-      obtain ⟨-, hi, -, -, ow, -, len, -⟩ := serializeTx_slot_info c metas signers ix progId hB hj' nd
-      have dp := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO (txAccSpecs c metas signers) j) (by omega)
-      rw [serializeTxWithCpi_readPubkey, serializeTxWithCpi_readPubkey, ow,
-        serializeTx_progId_eq c metas signers ix progId hB] at own
-      refine hnd j hj' nd own ?_
-      have sz : (UInt64.ofNat (c.acctOrEmpty (metas[j]'hj').key).data.size).toNat ≤
-          (c.acctOrEmpty (metas[j]'hj').key).data.size := by
-        rw [UInt64.toNat_ofNat']
-        exact Nat.mod_le _ _
-      rw [serializeTxWithCpi_readU64, len, UInt64.toNat_sub, dp] at hin
-      have := x.toNat_lt
-      simp only [inSlotFull, inSpanNat]
-      omega
+    (fun k => (c.acctOrEmpty k).owner = progId) hB (fun x hx hnd => ?_) ?_ hOld
+  · refine Promise6ProgRg.foot_mem foot hroom hB run hx fun j hj nd ow hin => hnd j hj nd ow ?_
+    obtain ⟨-, hi, -⟩ := serializeTx_slot_info c metas signers ix progId hB hj nd
+    simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat] at hin
+    unfold inSlotFull inSpanNat
+    omega
   · simp only [Chain.acctOrEmpty, hOld]
     exact hOwn
 /-- The same as a `DispatchWaveAuto.TxPreserves` over every instruction of the program. -/

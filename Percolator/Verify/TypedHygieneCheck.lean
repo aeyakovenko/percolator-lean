@@ -1,95 +1,4 @@
-import Percolator.Verify.AbstractCensorshipBounds
-import Percolator.Verify.AbstractCompanionSuite
-import Percolator.Verify.AbstractExitGame
-import Percolator.Verify.AbstractGovernanceSpecsCore
-import Percolator.Verify.AbstractGovernanceSpecs
-import Percolator.Verify.AbstractIncentivesSpecs
-import Percolator.Verify.AbstractInsuranceSpecs
-import Percolator.Verify.AbstractInsuranceSpecsModel
-import Percolator.Verify.AbstractInsuranceSpecsTrace
-import Percolator.Verify.AbstractKernelSpecs
-import Percolator.Verify.AbstractKernelSpecsCtx
-import Percolator.Verify.AbstractRelyGuarantee
-import Percolator.Verify.AbstractSimpleSpecs
-import Percolator.Verify.AbstractToken2022VaultCpi
-import Percolator.Verify.AbstractToken2022VaultCpiTypes
-import Percolator.Verify.AbstractTradeAndLiqSpecs
-import Percolator.Verify.AbstractVaultSpecsCollateral
-import Percolator.Verify.AbstractVaultSpecsFinalize
-import Percolator.Verify.AbstractWorld
-import Percolator.Verify.Promise6ProgCompiledRefinement
-import Percolator.Verify.Promise6ProgRg
-import Percolator.Verify.PromiseCertifiedForward
-import Percolator.Verify.PromiseCompBackwardSafety
-import Percolator.Verify.PromiseCompanionFootprints
-import Percolator.Verify.PromiseCoreBackwardSafety
-import Percolator.Verify.PromiseCoreCompiledBridge
-import Percolator.Verify.PromiseCoreConservation
-import Percolator.Verify.PromiseCoreCranksFwd
-import Percolator.Verify.PromiseCoreCustodyNi
-import Percolator.Verify.PromiseCoreFlatExit
-import Percolator.Verify.PromiseCoreFlatWithdrawFwd
-import Percolator.Verify.PromiseCoreKernelFootprints
-import Percolator.Verify.PromiseCoreKernelFwd
-import Percolator.Verify.PromiseCoreLiqAndAdl
-import Percolator.Verify.PromiseCoreMatcherFootprints
-import Percolator.Verify.PromiseCoreMktInsLaw
-import Percolator.Verify.PromiseCoreMultiDex
-import Percolator.Verify.PromiseCoreOutageWindDown
-import Percolator.Verify.PromiseCoreTradeFwd
-import Percolator.Verify.PromiseCoreWaveHandlers
-import Percolator.Verify.PromiseCoreWaveHandlersSimple
-import Percolator.Verify.PromiseCoreWaveHandlersTrade
-import Percolator.Verify.PromiseCoreWaveHandlersTradeCore
-import Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
-import Percolator.Verify.PromiseCoreWaveHandlersLiqFee
-import Percolator.Verify.PromiseCoreWaveHandlersLiq
-import Percolator.Verify.PromiseCoreWaveHandlersVault
-import Percolator.Verify.PromiseCoreWindDownFwd
-import Percolator.Verify.PromiseCoreWorld
-import Percolator.Verify.PromiseCrossProgram6
-import Percolator.Verify.PromiseDelayedExitFwdKit
-import Percolator.Verify.PromiseGovIncRewardFwd
-import Percolator.Verify.PromiseGovIncRewardFwdKit
-import Percolator.Verify.PromiseGovernanceAndIncentives
-import Percolator.Verify.PromiseInsBufDelayedExitFwd
-import Percolator.Verify.PromiseInsuranceLp
-import Percolator.Verify.PromiseInsuranceTxSpecs
-import Percolator.Verify.PromiseLinkedCoreCpi
-import Percolator.Verify.PromiseLpExitGame
 import Percolator.Verify.PromiseMasterIndex
-import Percolator.Verify.PromiseRewardAndOracles
-import Percolator.Verify.PromiseToken2022Trace
-import Percolator.Verify.PromiseVaultDelayedExitFwd
-import Percolator.Verify.PromiseVaultLp
-import Percolator.Verify.PromiseVaultWithdrawStack
-import Percolator.Verify.PureTradeCore
-import Percolator.Verify.TypedAdlSafety
-import Percolator.Verify.TypedCertifiedCore
-import Percolator.Verify.TypedCertifiedElfBridge
-import Percolator.Verify.TypedCertifiedElfNonVacuity
-import Percolator.Verify.TypedCertifiedEvilMatcher
-import Percolator.Verify.TypedCertifiedEwmaOracle
-import Percolator.Verify.TypedCertifiedGovernanceModule
-import Percolator.Verify.TypedCertifiedIncentivesModule
-import Percolator.Verify.TypedCertifiedIndex
-import Percolator.Verify.TypedCertifiedInsuranceModule
-import Percolator.Verify.TypedCertifiedLimitMatcher
-import Percolator.Verify.TypedCertifiedMatcher
-import Percolator.Verify.TypedCertifiedOracleAdapter
-import Percolator.Verify.TypedCertifiedOracleAmmMatcher
-import Percolator.Verify.TypedCertifiedPercolatorVault
-import Percolator.Verify.TypedCertifiedRewardModule
-import Percolator.Verify.TypedChainComposition
-import Percolator.Verify.TypedCompanionFixes
-import Percolator.Verify.TypedEwmaAndOcoSpecs
-import Percolator.Verify.TypedInsCpiForward
-import Percolator.Verify.TypedMatcherSpecs
-import Percolator.Verify.TypedOracleAdapterSpecs
-import Percolator.Verify.TypedOracleAmmSpecs
-import Percolator.Verify.TypedRewardModuleSpecs
-import Percolator.Verify.TypedToken2022Guard
-import Percolator.Verify.TypedToken2022InitFixture
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -102,7 +11,7 @@ The trailing dot on each prefix delimits the namespace.
 The `AbstractKernelSpecs*.lean` modules declare their theorems in `Percolator.Core.Kernels.Specs`
 (plus five helper theorems in `Percolator.Verify.KernelSpecs`). All other proof modules live under
 `Percolator.Verify.*`. Auditing `"Percolator.Core.Kernels.Specs."` and `"Percolator.Verify."` covers
-`9,502` namespace-audited theorems on this tree (`529` under the first prefix, `8,973` under the second).
+the transitive imports of this module. The two live counts are printed by the audit below.
 -/
 
 namespace Percolator.Verify.TypedHygieneCheck
