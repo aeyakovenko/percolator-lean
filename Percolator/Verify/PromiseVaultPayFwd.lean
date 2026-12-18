@@ -854,7 +854,7 @@ local notation "dest" => (3 : Fin 11)
 local notation "finish" => executeChainTxnWithLinkedCpi c progId PercolatorVault.dispatch ms sg ix runtime linked
 
 variable (reg d fb linked caller stack) in
-def Settlement : Prop :=
+abbrev Settlement : Prop :=
     Paid start ACC_MEM_LO b.specs reg d fb linked caller stack fun post =>
       post.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) ≠ 0 →
       accOwner post (b.slotPtr 3) = (b.acct dest).owner →

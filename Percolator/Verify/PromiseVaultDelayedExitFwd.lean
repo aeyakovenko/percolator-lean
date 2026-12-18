@@ -1,5 +1,5 @@
 import LeanSVM.Verify.CheckedDispatch
-import LeanSVM.Verify.ExitViewAuto
+import LeanSVM.Verify.ExitInput
 /-
   Percolator.Verify.PromiseVaultDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the `PercolatorVault` exit queue over any chain and `LocalTxSetup`, as committed
@@ -155,15 +155,9 @@ variable (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix 
 structure Entry : Prop where
   rW : ((σ S).readU8 (sp S 1 + ABI.accIsWritableOffset) != 0) = true
   vW : ((σ S).readU8 (sp S 0 + ABI.accIsWritableOffset) != 0) = true
-  oS : ((σ S).readU8 (sp S 2 + ABI.accIsSignerOffset) != 0) = true
-  vO : readPubkey (σ S) (AccountView.ownerPtr (sp S 0)) = readPubkey (σ S) S.slots.progIdPtr
-  rO : readPubkey (σ S) (AccountView.ownerPtr (sp S 1)) = readPubkey (σ S) S.slots.progIdPtr
-  vL : ((σ S).readU64 (sp S 0 + ABI.accDataLenOffset) == PvOff.size) = true
-  rL : ((σ S).readU64 (sp S 1 + ABI.accDataLenOffset) == PvRecOff.size) = true
-  vM : ((σ S).readU32 (vd S + PvOff.magic) == MAGIC_PVAULT) = true
-  rM : ((σ S).readU32 (rd S + PvRecOff.magic) == MAGIC_PVREC) = true
-  rV : decide (readPubkey (σ S) (rd S + PvRecOff.vault) = readPubkey (σ S) (AccountView.keyPtr (sp S 0))) = true
-  rK : decide (readPubkey (σ S) (rd S + PvRecOff.owner) = readPubkey (σ S) (AccountView.keyPtr (sp S 2))) = true
+  ticket : ExitInput (σ S) S.slots.progIdPtr (sp S 0) (sp S 1) (sp S 2)
+    PvRecOff.size MAGIC_PVREC PvRecOff.vault PvRecOff.owner
+  header : OwnedRecord (σ S) S.slots.progIdPtr PvOff.size MAGIC_PVAULT (sp S 0)
   vSpan : SpanValid (vd S) PvVault.size
   rSpan : SpanValid (rd S) PvRec.size
   i0 : 0 < (exitMetas vault receipt owner ow tail).length
@@ -188,13 +182,11 @@ theorem entry (R : Bound pid vault receipt owner c) : Entry S := by
   rw [u64_add_0, u64_add_0] at d
   exact ⟨bne_iff_ne.mpr (fr.writable_ne (S.metaWritable ⟨1, slot!⟩ rfl)),
     bne_iff_ne.mpr (fv.writable_ne (S.metaWritable ⟨0, slot!⟩ rfl)),
-    bne_iff_ne.mpr (fo.signer_ne (List.mem_singleton_self _)), fv.owned R.vOwner, fr.owned R.rOwner,
-    beq_iff_eq.mpr (fv.dataLen.trans (congrArg UInt64.ofNat R.vSize)),
-    beq_iff_eq.mpr (fr.dataLen.trans (congrArg UInt64.ofNat R.rSize)),
-    beq_iff_eq.mpr ((congrArg PvVault.magic eV).trans R.vMagic),
-    beq_iff_eq.mpr ((congrArg PvRec.magic eR).trans R.rMagic),
-    decide_eq_true (((congrArg PvRec.vault eR).trans R.rVault).trans fv.key.symm),
-    decide_eq_true (((congrArg PvRec.owner eR).trans R.rMine).trans fo.key.symm),
+    ⟨bne_iff_ne.mpr (fo.signer_ne (List.mem_singleton_self _)),
+      ⟨fr.owned R.rOwner, fr.dataLen.trans (congrArg UInt64.ofNat R.rSize), (congrArg PvRec.magic eR).trans R.rMagic⟩,
+      ((congrArg PvRec.vault eR).trans R.rVault).trans fv.key.symm,
+      ((congrArg PvRec.owner eR).trans R.rMine).trans fo.key.symm⟩,
+    ⟨fv.owned R.vOwner, fv.dataLen.trans (congrArg UInt64.ofNat R.vSize), (congrArg PvVault.magic eV).trans R.vMagic⟩,
     fv.spanValid vfit, fr.spanValid rfit, slot!, slot!, S.room (by decide), stack_aligned S,
     fun _ => not_inSpan_of_spansDisjoint (spansDisjoint_symm d),
     fun off h _ => WireAuto.in_dirtyData_padded (i := ⟨0, slot!⟩) (by simp) rfl (Nat.le_trans h (Nat.le_trans vfit
@@ -759,7 +751,10 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
         { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix }) signed funded
       ((dispatch_sel S (Nat.lt_of_lt_of_le (by decide) len)).1 tag) (by
     have E := entry S R
-    have ⟨rW, vW, oS, vO, rO, vL, rL, vM, rM, rV, rK, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
+    have ⟨rW, vW, ticket, header, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
+    have ⟨vO, vL, vM⟩ := header.guards
+    have ⟨rO, rL, rM⟩ := ticket.record.guards
+    have ⟨oS, rV, rK⟩ := ticket.guards
     have hp := TxForward.fwd_parseIxOnly S.slots
     have ⟨c1, c2, c3, c4⟩ : Cur S (σ S) 0 1 ∧ Cur S (σ S) 1 2 ∧ Cur S (σ S) 2 3 ∧ Cur S (σ S) 3 4 :=
       ⟨TxForward.fwd_nextCursor S.slots (i := 0) slot!, TxForward.fwd_nextCursor S.slots (i := 1) slot!,
@@ -900,7 +895,10 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
         totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending }) signed funded
       ((dispatch_sel S packet).2 tag) (by
     have E := entry S R
-    have ⟨rW, vW, oS, vO, rO, vL, rL, vM, rM, rV, rK, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
+    have ⟨rW, vW, ticket, header, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
+    have ⟨vO, vL, vM⟩ := header.guards
+    have ⟨rO, rL, rM⟩ := ticket.record.guards
+    have ⟨oS, rV, rK⟩ := ticket.guards
     have hp := TxForward.fwd_parseStrict3 S.slots PErr.aliasedAccounts slot! (fun j _ => S.nonDup j)
     have ⟨rp, vp⟩ : (σ S).readU64 (rd S + PvRecOff.pendingWithdrawShares) = (recOf c receipt).pending ∧
         (σ S).readU64 (vd S + PvOff.totalPendingShares) = (vaultOf c vault).totalPending :=

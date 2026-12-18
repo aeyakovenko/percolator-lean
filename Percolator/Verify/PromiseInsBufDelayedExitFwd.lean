@@ -1,4 +1,4 @@
-import LeanSVM.Verify.ExitViewAuto
+import LeanSVM.Verify.ExitInput
 /-
   Percolator.Verify.PromiseInsBufDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the queued-exit flow of `InsuranceModule` for insurance (`kind = 0`) and buffer
@@ -260,12 +260,10 @@ theorem ins_buf_cancel_exists (S : LocalTxSetup c (cancelMetas receipt owner) sg
     fun i hi => List.mem_singleton.mp hi ▸ S.writableSlot (S.metaWritable ⟨0, slot!⟩ rfl)
   have wr := bne_iff_ne.mpr (f.writable_ne (S.metaWritable ⟨0, slot!⟩ rfl))
   have sn := bne_iff_ne.mpr (fo.signer_ne auth)
-  have ow := f.owned (ae ▸ own)
-  have dl : (S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) == InsRecOff.size) = true :=
-    beq_iff_eq.mpr (f.dataLen.trans (congrArg UInt64.ofNat ((congrArg (·.data.size) ae).trans size)))
-  have mg : (S.slots.sPre.readU32 (AccountView.dataPtr (S.slots.slotPtr 0) + InsRecOff.magic) ==
-      MAGIC_INS_RECPT) = true :=
-    beq_iff_eq.mpr ((congrArg InsReceipt.magic pre).trans magic)
+  have record : OwnedRecord S.slots.sPre S.slots.progIdPtr InsRecOff.size MAGIC_INS_RECPT (S.slots.slotPtr 0) :=
+    ⟨f.owned (ae ▸ own), f.dataLen.trans (congrArg UInt64.ofNat ((congrArg (·.data.size) ae).trans size)),
+      (congrArg InsReceipt.magic pre).trans magic⟩
+  have ⟨ow, dl, mg⟩ := record.guards
   have ro : readPubkey S.slots.sPre (AccountView.dataPtr (S.slots.slotPtr 0) + InsRecOff.owner) =
       readPubkey S.slots.sPre (AccountView.keyPtr (S.slots.slotPtr 1)) :=
     ((congrArg InsReceipt.owner pre).trans mine).trans fo.key.symm
@@ -359,14 +357,13 @@ theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signe
     congrArg Market.insFronted eM
   have pmg : ((σ S).readU32 ((dp S 0) + InsPoolOff.magic) == MAGIC_INS_POOL) = true :=
     beq_iff_eq.mpr ((congrArg InsPool.magic eP).trans R.poolMagic)
-  have mg : ((σ S).readU32 ((dp S 1) + InsRecOff.magic) == MAGIC_INS_RECPT) = true :=
-    beq_iff_eq.mpr ((congrArg InsReceipt.magic eR).trans R.recMagic)
-  have rpool : readPubkey (σ S) ((dp S 1) + InsRecOff.pool) =
-      readPubkey (σ S) (AccountView.keyPtr (S.slots.slotPtr 0)) :=
-    ((congrArg InsReceipt.pool eR).trans R.bound).trans f0.key.symm
-  have ro : readPubkey (σ S) ((dp S 1) + InsRecOff.owner) =
-      readPubkey (σ S) (AccountView.keyPtr (S.slots.slotPtr 2)) :=
-    ((congrArg InsReceipt.owner eR).trans R.mine).trans f2.key.symm
+  have ticket : ExitInput (σ S) S.slots.progIdPtr (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2)
+      InsRecOff.size MAGIC_INS_RECPT InsRecOff.pool InsRecOff.owner :=
+    ⟨bne_iff_ne.mpr (f2.signer_ne auth),
+      ⟨f1.owned (a1 ▸ R.recOwn), f1.dataLen.trans (congrArg UInt64.ofNat z1), (congrArg InsReceipt.magic eR).trans
+        R.recMagic⟩, ((congrArg InsReceipt.pool eR).trans R.bound).trans f0.key.symm,
+      ((congrArg InsReceipt.owner eR).trans R.mine).trans f2.key.symm⟩
+  have ⟨ow, dl, mg⟩ := ticket.record.guards
   have pm : readPubkey (σ S) (AccountView.keyPtr (S.slots.slotPtr 3)) =
       readPubkey (σ S) ((dp S 0) + InsPoolOff.market) :=
     f3.key.trans ((congrArg InsPool.market eP).trans R.market).symm
@@ -387,8 +384,6 @@ theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signe
     decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ R.len))
   have tg : (σ S).readU8 (TxBuilderAuto.ixSlice S.slots).ptr = 4 :=
     ((congrArg _ (u64_add_0 _).symm).trans (S.ixByte 0 packet)).trans R.tag
-  have dl : ((σ S).readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) == InsRecOff.size) = true :=
-    beq_iff_eq.mpr (f1.dataLen.trans (congrArg UInt64.ofNat z1))
   have pos : decide ((σ S).readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + ixShares) > 0) = true :=
     dec_of (p := (0 < ·)) eReq R.pos
   have dly : decide ((σ S).readU64 ((dp S 0) + InsPoolOff.withdrawDelaySlots) > 0) = true :=
@@ -414,8 +409,8 @@ theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signe
   have ex := request_exec (h1 := rslot!) S.slots.validInput h4 len tg kE (fun k hk => S.slots.hNonDup ⟨k, hk⟩ rfl)
     (fun i hi => List.mem_singleton.mp hi ▸ S.writableSlot (S.metaWritable ⟨1, rslot!⟩ rfl))
     (S.room (by decide)) (stack_aligned S) (f0.owned (a0 ▸ R.poolOwn)) (len_ge f0 z0) pmg
-    (bne_iff_ne.mpr (f1.writable_ne (S.metaWritable ⟨1, rslot!⟩ rfl))) (bne_iff_ne.mpr (f2.signer_ne auth))
-    (f1.owned (a1 ▸ R.recOwn)) dl mg rpool ro pos dly pm tot le idl navFit live capFit slotFit
+    (bne_iff_ne.mpr (f1.writable_ne (S.metaWritable ⟨1, rslot!⟩ rfl))) ticket.auth
+    ow dl mg ticket.bound ticket.mine pos dly pm tot le idl navFit live capFit slotFit
     (f1.spanValid (Nat.le_of_eq z1.symm))
   obtain ⟨t, p, q⟩ := exists_exit_step_of_txExecution (P := P) S signed (W := dirtyData S.slots [⟨1, rslot!⟩])
     ex (fun _ h => h) (by svm_slots_writable) funded
