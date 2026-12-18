@@ -17,6 +17,7 @@ import Percolator.Verify.PromiseLinkedCoreCpi
 import Percolator.Verify.PromiseRewardAndOracles
 import Percolator.Verify.PromiseRewardClaimFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
+import Percolator.Verify.PromiseVaultPayFwd
 import Percolator.Verify.PureTradeCore
 import Percolator.Verify.TypedCertifiedElfNonVacuity
 

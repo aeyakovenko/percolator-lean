@@ -13,8 +13,8 @@ Companion programs provide quoting, pooled liquidity, oracles, incentives and vo
 
 ## What is proved, in one page
 
-The implementation is `13,114` lines of Lean. The proof stack is **`95` files and `40,158` lines** in
-[`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`10.4x` smaller). It
+The implementation is `13,114` lines of Lean. The proof stack is **`96` files and `40,757` lines** in
+[`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`10.2x` smaller). It
 is organised so that a person can audit it top-down:
 
 | Layer | Files | LOC | What it contains |
@@ -22,13 +22,13 @@ is organised so that a person can audit it top-down:
 | **0. Compiled handler & kernel specs** | `31` | `17,271` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
 | **1. Certified ELF bridges** | `14` | `1,465` | For each of the 12 `--certify` ELF targets: what a certified artifact would imply. Conditional |
 | **2. Core user promises** | `25` | `12,742` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
-| **3. Companion & 6-program promises** | `23` | `8,479` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
+| **3. Companion & 6-program promises** | `24` | `9,078` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
 
 The remaining two files are the hygiene driver (`201` lines). The build-time audit in
-[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `9,946`
-theorems (`9,414` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
+[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,233`
+theorems (`9,701` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
 on `[propext, Classical.choice, Quot.sound]` (measured on this tree by `lake build --wfail Percolator
-Percolator.Verify.TypedHygieneCheck`, 713/713 jobs). Start reading at
+Percolator.Verify.TypedHygieneCheck`, 715/715 jobs). Start reading at
 [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean).
 
 **Read this before relying on any promise below.** The smaller stack is easier to audit, and it proves *less*
@@ -219,7 +219,11 @@ The compiled share ledger is not shown to refine the model ledger, and five queu
 backward spec theorem; `CancelWithdrawVault` has an owner-signature theorem
 ([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L269)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
 The request (on a portfolio satisfying `PortfolioReady`) and the cancel are shown to succeed
-([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L740)). No `WithdrawVault` is.
+([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L740)).
+For a matured positive payout, [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L518) proves the share debits and exact signed
+Core call for full and partial burns. Open portfolios require scan and spot checks. Idle portfolios
+discharge both. [`AtCore.finish`](Percolator/Verify/PromiseVaultPayFwd.lean#L580) assumes Core succeeds and the returned portfolio passes the exit gate.
+Ledger settlement remains open.
 
 ### 8. Insurance and buffer pools — `insurance_module.so`
 
@@ -836,7 +840,7 @@ The gap identifiers match
 |---|---|
 | **G1** | **Discharged.** `core_wave_handlers` proves `WaveHandlers` for every `TypedWorld`: each of the 21 Core handlers preserves the SPL v1 global invariant on a successful run. The whole-trace SPL v1 safety theorems about compiled Core therefore have no open handler hypothesis. They keep their per-step premises and the `TypedWorld` assumptions (Token-2022 trace invariants use **G11**; `Token2022Trace.toAgave` needs neither). |
 | **G2** | **`CoreWorld` `RefinesStep` is undischarged; 6-program `Percolator6World` per-opcode Core refinement is proved (`#220` Stage 1), while `CoreRely` on CPI companions stays open (`#220` Stage 2).** [`percolator6_compiled_trace_safe`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L488), [`percolator6_multiProg_refines_star`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L563) and [`percolator6_multiProg_preserves_inv`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L570) (`#176` / `#206` row A / `#220` Stage 1, via `OpContractAuto`) discharge 6-program refinement unconditionally for Core (all 21 opcodes via per-opcode `CoreOpSpec` and opcode-indexed `CoreOpStep`, with `s.vNav = 0`, zero `coreRebalance`, zero `lowerVNav`) and the two matchers, and under per-step `CoreRely` for the five CPI-bearing companions. Compiled `Core.dispatch` is still not shown to refine `CoreWorld` (`flat_exit_lifts_to_compiled`), so `CoreWorld` model promises still do not transfer, and `#220` Stage 2 (removing `CoreRely` from CPI companions / proving companion footprints) stays open. |
-| **G3** | **No general forward-existence (liveness) theorems on compiled code** for withdrawal with an open leg, opening trades, liquidation, the wind-down sequence or paying LP exits. Thirteen narrowly scoped single transactions have one: Core `StartWindDown`, `ResolveMarket` with `totalPosPnl ≠ 0`, `CloseAccount`, `RefreshLeg` (one-byte form), `ClearDeadLeg` (zero open interest), `ClaimResolved` (`posPnl < totalPosPnl`), a flat classic-SPL `WithdrawCollateral` and the mode-1 reduce-only `Trade` (off the mark the payer closes in full), Governance `UnlockVoteCoins` from an assumed staked pre-state, InsuranceModule `RequestWithdraw` and `CancelWithdraw`, and PercolatorVault `RequestWithdrawVault` and `CancelWithdrawVault`. Three further dispatch proofs cover insurance and buffer `Withdraw` under a successful Core call, `ClaimEpoch` under signed mint checks and `ClaimQuote` under signed transfer checks. The claims stop before ledger commit. The withdrawal proves the committed market debit under additional runtime and account survival checks. The remaining local results include helper kernels, CPI stages, concrete fixtures. The legacy stack had many; most were removed with it. |
+| **G3** | **No general forward-existence (liveness) theorems on compiled code** for withdrawal with an open leg, opening trades, liquidation, the wind-down sequence or paying LP exits. Thirteen narrowly scoped single transactions have one: Core `StartWindDown`, `ResolveMarket` with `totalPosPnl ≠ 0`, `CloseAccount`, `RefreshLeg` (one-byte form), `ClearDeadLeg` (zero open interest), `ClaimResolved` (`posPnl < totalPosPnl`), a flat classic-SPL `WithdrawCollateral` and the mode-1 reduce-only `Trade` (off the mark the payer closes in full), Governance `UnlockVoteCoins` from an assumed staked pre-state, InsuranceModule `RequestWithdraw` and `CancelWithdraw`, and PercolatorVault `RequestWithdrawVault` and `CancelWithdrawVault`. Four further proofs cover conditional handler execution. The insurance and buffer withdrawal reaches the committed market debit given Core success, runtime and account survival checks. The vault withdrawal reaches its Core call and requires transfer success and a post-transfer margin check. `ClaimEpoch` and `ClaimQuote` require signed mint and transfer checks respectively. The vault and claim proofs stop before ledger commit. The remaining local results include helper kernels, CPI stages, concrete fixtures. The legacy stack had many; most were removed with it. |
 | **G4** | The compiled vault share ledger is not shown to refine the model ledger, the reducing fill in the LP exit game is assumed, and the payout floor additionally needs the no-dilution rely. |
 | **G5** | **Discharged on compiled Core dispatches.** `core_dispatch_mktInsStepLaw` and `core_dispatch_mktBufStepLaw` prove `MktInsStepLaw` and full `MktBufStepLaw` for all 21 Core opcodes (`#206` / `#220`), and `ins_lp_share_conservation_unconditional_core` / `buf_lp_share_conservation_noBadDebt_core` prove insurance and non-bad-debt buffer LP share conservation with no law hypothesis; `CompiledCoreBufStep` derives `w.Inv` along Core segments from entry `w.Inv c0` (retaining per-step `w.Inv c` on `CompiledInsStep`), while `isLiveMktAcct`, `insuranceAuth = poolKey` / `bufferAuth = poolKey`, `poolKey ≠ 0`, `poolKey ∉ signers`, `HandlerPres` bounds, and `noBadDebt` (`cumBadDebtPaid` invariance for buffer) remain. |
 | **G6** | No concrete `CheckedArtifact` or replay certificate for any of the 12 ELFs (`#169`). `certified_core_trace_*` lifts the `WaveHandlers`-free trace safety to the checked Core ELF under those assumed artifact and per-transaction obligations. |

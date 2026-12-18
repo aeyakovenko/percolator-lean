@@ -14,11 +14,11 @@ gap list are in [`PROOFS.md`](PROOFS.md). The user-facing summary is [`README.md
 - **Arithmetic**: a closed fact about `Nat`/`UInt64` formulas.
 - **Witness**: one concrete inhabited case.
 
-The implementation is `13,114` lines in `18` files. The proof stack is `95` files and `40,158` lines in
-`Percolator/Verify/`: four layers of `17,271`, `1,465`, `12,742` and `8,479` lines plus a `201`-line hygiene
-driver. The build-time `TypedHygieneCheck` audit reported `9,946`
-theorems (`9,414` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
-`[propext, Classical.choice, Quot.sound]` (verified on this tree, 713/713 jobs). Lean `v4.36.0` checks the proofs
+The implementation is `13,114` lines in `18` files. The proof stack is `96` files and `40,757` lines in
+`Percolator/Verify/`: four layers of `17,271`, `1,465`, `12,742` and `9,078` lines plus a `201`-line hygiene
+driver. The build-time `TypedHygieneCheck` audit reported `10,233`
+theorems (`9,701` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
+`[propext, Classical.choice, Quot.sound]` (verified on this tree, 715/715 jobs). Lean `v4.36.0` checks the proofs
 against the program on the pinned `lean-svm` revision `d3694c162d7f2921cbada334524c6052174c962c`.
 
 **This stack replaced a much larger one and proves less on compiled code.** Whole-trace invariants of the compiled Core
@@ -287,9 +287,10 @@ Proof gaps, with the same identifiers as [`PROOFS.md` §8](PROOFS.md#8-known-pro
   ([`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L320),
   [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L235); see the conditional dispatch result below), and PercolatorVault `RequestWithdrawVault` and `CancelWithdrawVault`
   ([`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L740),
-  [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L883); no `WithdrawVault` is
-  proved). [`claim_epoch`](Percolator/Verify/PromiseIncentiveClaim.lean#L182), [`paying_claim`](Percolator/Verify/PromiseRewardClaimFwd.lean#L441) and [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L447) cover three additional dispatches.
-  Three further dispatch proofs cover insurance and buffer `Withdraw` under a successful Core call, `ClaimEpoch` under signed mint checks and `ClaimQuote` under signed transfer checks. The claims stop before ledger commit. The withdrawal proves the committed market debit under additional runtime and account survival checks.
+  [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L883)).
+  [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L518), [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L447),
+  [`claim_epoch`](Percolator/Verify/PromiseIncentiveClaim.lean#L182) and [`paying_claim`](Percolator/Verify/PromiseRewardClaimFwd.lean#L441) cover the additional paths.
+  Four further proofs cover conditional handler execution. The insurance and buffer withdrawal reaches the committed market debit given Core success, runtime and account survival checks. The vault withdrawal reaches its Core call and requires transfer success and a post-transfer margin check. `ClaimEpoch` and `ClaimQuote` require signed mint and transfer checks respectively. The vault and claim proofs stop before ledger commit.
   The other forward results are helper kernels, CPI stages and concrete fixtures ([`PROOFS.md`
   §4.6](PROOFS.md#46-the-forward-existence-results-that-remain)).
 - **G4.** [`vault_request_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L723)
