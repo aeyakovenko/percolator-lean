@@ -388,8 +388,8 @@ successful `StartWindDown` required an active market with a stale oracle and no 
 shown to succeed ([Start (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L67) ·
 [Resolve (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L348)). `ClearDeadLeg` on a side with zero open
 interest and `ClaimResolved` with `posPnl < totalPosPnl` succeed as single transactions too
-([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L397) ·
-[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L570)). **No constructive compiled
+([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L383) ·
+[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L527)). **No constructive compiled
 wind-down sequence is proved.** [Permissionless progress](Percolator/Verify/PromiseCoreOutageWindDown.lean#L159) ·
 [Bounded exit game](Percolator/Verify/PromiseCoreOutageWindDown.lean#L173) ·
 [Resolved with open legs is excluded](Percolator/Verify/PromiseCoreOutageWindDown.lean#L184) ·
@@ -609,9 +609,9 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   [`op14_startWindDown_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L60) ·
   [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L340) ·
   [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L133) ·
-  [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L498) ·
-  [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L397) ·
-  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L570)
+  [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L472) ·
+  [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L383) ·
+  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L527)
 - **Core flat withdrawal** *(Compiled, forward; `#200` G3)*. `WithdrawCollateral` from a portfolio with no active leg,
   on classic SPL Token, succeeds on compiled `Core.dispatch` over any chain: `capital`, `totalCapital` and
   `vaultBalance` drop by the amount and the vault token account pays exactly that amount. A portfolio with an active leg
