@@ -14,8 +14,10 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
   runEntry_ok_iff
 def rows : OpcodeRows :=
   [(0, handleInitPropAmm), (1, handleUpdatePropAmm), (2, handlePropAmmQuote)]
-theorem dispatch_eq_of_opcode : Dispatches Matcher.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for Matcher.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_matcher_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 3 as certified_matcher_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -143,13 +145,6 @@ theorem certified_matcher_quote_bounds
       u64_add_mul_toNat_noWrap (show 208 + i.toNat * 8 < 2 ^ 64 from by omega)
     exact (accMemEq_readU64_off hMem (dataPtr ctx) (PropOff.allowedMarkets + i * 8)
       (by omega) (by omega)).trans (hPMkts i hi)
-theorem certified_matcher_unknown_opcode_rejects :
-    RejectsFrom art Matcher.dispatch PErr.invalidInstruction 3 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_matcher_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert Matcher.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedMatcher
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedMatcher."

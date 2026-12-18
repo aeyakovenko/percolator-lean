@@ -35,9 +35,7 @@ private theorem traverse {s u : SvmState} {mp ip cur n : Ptr} {trail : List Acco
   simpa only [UInt64.zero_mul, u64_add_0] using
     walk.run (i := 0) guard step (by simpa using count) (by simpa using mf) (by simpa using inf) above
 
-private theorem seq_ok {α : Type} {m : SolanaM Unit} {f : SolanaM α} {r : α} {s u t : SvmState}
-    (h1 : m s = .ok () u) (h2 : f u = .ok r t) : (m >>= fun _ => f) s = .ok r t :=
-  (bind_ok_iff ..).mpr ⟨(), u, h1, h2⟩
+open LeanSVM.Verify.CheckedDispatch (seq_ok)
 
 variable {dex pfl auth dest mint vault token program : AccountView} {s : SvmState}
   {buf cur n : Ptr} {trail : List AccountView}

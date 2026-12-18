@@ -8,8 +8,8 @@
 > **What the proofs give you, and what they do not.** For each of the 21 live handlers there is a
 > **backward spec**: *a successful run passed these guards and made these writes*. Whole-trace invariants of the
 > compiled Core take the interface `WaveHandlers`, which `core_wave_handlers` proves for all 21 handlers (§4), and
-> [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L199) and
-> [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218) prove `MktInsStepLaw` and
+> [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218) and
+> [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221) prove `MktInsStepLaw` and
 > `MktBufStepLaw` across all 21 opcodes. `WaveHandlers` covers the SPL v1 Core trace invariants; the Token-2022 trace
 > theorems are conditional on the separate interface `Token2022HandlerPres` (G11), which is not constructed. User
 > promises such as flat-cash exit are proved on an abstract `CoreWorld` model that compiled Core is not yet shown to
@@ -30,7 +30,7 @@
 ## 1. What a Human Auditor Actually Has to Read
 
 Assuming trust in the Lean 4 kernel and the pinned `lean-svm` runtime model
-(`cc4cd059c00f2a07c5eecf11507c76c04f78cbc0`), the audit surface is the on-chain source plus the statements of
+(`52e4483bba00630f9f804f72a8d7552c45dbd29a`), the audit surface is the on-chain source plus the statements of
 the theorems below.
 
 | Step | Files | LOC | What to check |
@@ -39,8 +39,8 @@ the theorems below.
 | **B. Core model and its promises** | [`PromiseCoreWorld`](Percolator/Verify/PromiseCoreWorld.lean), [`PromiseCoreConservation`](Percolator/Verify/PromiseCoreConservation.lean), [`PromiseCoreCustodyNi`](Percolator/Verify/PromiseCoreCustodyNi.lean), [`PromiseCoreFlatExit`](Percolator/Verify/PromiseCoreFlatExit.lean) | `863` | That [`CoreStep`](Percolator/Verify/PromiseCoreWorld.lean#L160) is a faithful abstraction of the handlers in A. **This is a human judgement: no refinement proof exists yet.** Then read the promise statements. |
 | **C. Compiled Core promises** | [`PromiseCoreOutageWindDown`](Percolator/Verify/PromiseCoreOutageWindDown.lean), [`PromiseCoreLiqAndAdl`](Percolator/Verify/PromiseCoreLiqAndAdl.lean), [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean), [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `1,048` | Statements about the real handlers, each marked compiled, arithmetic or model in its docstring. |
 | **D. Handler and kernel specs** | `AbstractSimpleSpecs`, `AbstractVaultSpecs*`, `AbstractTradeAndLiqSpecs`, `AbstractKernelSpecs*` | `4,936` | Per-handler and per-kernel backward specs (§3, §4). |
-| **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L249) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L375) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1075), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L199), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), and the trace theorems. |
-| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/cc4cd059c00f2a07c5eecf11507c76c04f78cbc0/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
+| **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L249) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L375) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1075), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221), and the trace theorems. |
+| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/52e4483bba00630f9f804f72a8d7552c45dbd29a/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
 | **G. Runtime model** | pinned `lean-svm` | — | Trusted. |
 
 The ten companion programs are outside the Core's trust base: Core holds no companion key. Their specs are
@@ -256,10 +256,10 @@ kernels in source.
   inequalities, under `AgaveTxBounds`, `CpiPolicyAgave`, `Token2022NoOwnerEscalation`, the signer policy and
   `VaultSeedScope` ([`PROOFS.md` §6.7](PROOFS.md#67-wavehandlers-all-21-handler-obligations-eight-files-200-g1)).
 - **Insurance-step and buffer-step laws `MktInsStepLaw`, `MktBufStepLaw`: proved for all 21 opcodes** (`#206` row E / G5, `#220`).
-  [`core_op_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L190),
-  [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L199),
-  [`core_op_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L209) and
-  [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218) derive `MktInsStepLaw w.progId
+  [`core_op_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L212),
+  [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218),
+  [`core_op_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L215) and
+  [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221) derive `MktInsStepLaw w.progId
   signers` and full `MktBufStepLaw w.progId signers` (`BufStatusMono`, `BufResolvedSweep` with
   `bufPreSweep`/`BufResolvedRouting`, insurance/fronted/bad-debt frame on signed buffer withdrawal, and exact
   `cumBadDebtPaid` delta on non-resolution buffer drops) across all 21 live Core opcodes (ops 0, 2, 4, 5, 10–14, 17,

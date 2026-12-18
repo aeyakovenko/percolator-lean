@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitInput
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseLinkedCoreCpi
 import LeanSVM.Verify.OpContractAuto
@@ -91,13 +92,13 @@ local notation "pay" => min (proRata burn cash total) cap
 
 variable (s i specs width) in
 /-- Withdrawal checks independent of the queued amount and unlock time. -/
-structure Entry : Prop where
+structure Entry : Prop extends
+    ExitInput s (x + width) (a 0) (a 1) (a 2) InsRecOff.size MAGIC_INS_RECPT InsRecOff.pool InsRecOff.owner where
   valid : ValidSerializedInput s i specs width
   packet : width ≥ 9
   len : 10 ≤ specs.length
   nd : ∀ j (hj : j < 10), (specs[j]'(Nat.lt_of_lt_of_le hj len)).isDup = false
   wr : ∀ j ∈ [0, 1, 3, 4, 5, 7], (s.readU8 (a j + ABI.accIsWritableOffset) != 0) = true
-  auth : (s.readU8 (a 2 + ABI.accIsSignerOffset) != 0) = true
   poolOwn : readPubkey s (ownerPtr (a 0)) = readPubkey s (x + width)
   poolLen : s.readU64 (a 0 + ABI.accDataLenOffset) ≥ InsPoolOff.size
   poolMagic : s.readU32 (p + InsPoolOff.magic) = MAGIC_INS_POOL
@@ -105,11 +106,6 @@ structure Entry : Prop where
   dex : readPubkey s (keyPtr (a 3)) = readPubkey s (p + InsPoolOff.dex)
   market : readPubkey s (keyPtr (a 4)) = readPubkey s (p + InsPoolOff.market)
   mint : readPubkey s (keyPtr (a 6)) = readPubkey s (p + InsPoolOff.quoteMint)
-  recOwn : readPubkey s (ownerPtr (a 1)) = readPubkey s (x + width)
-  recLen : s.readU64 (a 1 + ABI.accDataLenOffset) = InsRecOff.size
-  recMagic : s.readU32 (r + InsRecOff.magic) = MAGIC_INS_RECPT
-  pool : readPubkey s (r + InsRecOff.pool) = readPubkey s (keyPtr (a 0))
-  owner : readPubkey s (r + InsRecOff.owner) = readPubkey s (keyPtr (a 2))
   pos : burn > 0
   backed : shares ≤ total
   cooldown : cool > 0 → (s.readU64 (r + InsRecOff.lastDepositSlot)).toNat + (cool).toNat ≤ s.slot.toNat
@@ -135,7 +131,7 @@ private theorem Ready.poolRegion (h : Ready s i specs width) : Region i specs 0 
   record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 0 (by decide)) h.poolLen
 
 private theorem Ready.receiptRegion (h : Ready s i specs width) : Region i specs 1 r InsRecOff.size :=
-  record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 1 (by decide)) (UInt64.le_of_eq h.recLen.symm)
+  record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 1 (by decide)) (UInt64.le_of_eq h.record.2.1.symm)
 
 private theorem Ready.marketRegion (h : Ready s i specs width) : Region i specs 4 m MktOff.size :=
   record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 4 (by decide)) h.mktLen
@@ -377,13 +373,7 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
   refine (sameKey h.dex).trans ?_
   refine (sameKey h.market).trans ?_
   refine (sameKey h.mint).trans ?_
-  refine (sameKey h.recOwn).trans ?_
-  refine (bind_ok (fwd_dataLen _ _).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.recLen))).trans ?_
-  refine (bind_ok (fwd_loadU32 _ _ _).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.recMagic))).trans ?_
-  refine (sameKey h.pool).trans ?_
-  refine (sameKey h.owner).trans ?_
+  refine h.toExitInput.check.trans ?_
   refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
   refine minimum_read.trans ?_
   refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.pos))).trans ?_
@@ -767,7 +757,7 @@ theorem delayed_settlement {P : AgavePolicy} {request : ByteArray} {who : List P
   rw [stored] at mature
   have saved : recOf next (b.key rec) = ticket := key.symm ▸ stored
   have read : InsReceipt.read st (b.dataPtr 1) = ticket :=
-    (readSized b (st := st) (svm_codec InsReceipt) rfl unique h.recLen).trans saved
+    (readSized b (st := st) (svm_codec InsReceipt) rfl unique h.record.2.1).trans saved
   obtain ⟨ready, eq⟩ := ticket_ready b h read mature R.le le value floor
   rw [eq]
   exact linked_withdraw b ready tag nd

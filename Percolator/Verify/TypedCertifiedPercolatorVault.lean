@@ -15,8 +15,10 @@ def rows : OpcodeRows :=
     (4, handleVaultTakeoverLiquidate), (5, handleRequestWithdrawVault),
     (6, handleCancelWithdrawVault), (7, handleRequestVaultAmmExit),
     (8, handleCancelVaultAmmExit), (9, handleSettleMaturedWithdrawVault)]
-theorem dispatch_eq_of_opcode : Dispatches PercolatorVault.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for PercolatorVault.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_percolatorVault_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 10 as certified_percolatorVault_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {x : Input} {s post : SvmState} (obs : CheckedCursorRuntimeObligations art PercolatorVault.dispatch lowerPriv x s)
 
@@ -35,15 +37,6 @@ theorem certified_percolatorVault_withdraw_sound (hOp : OpcodeInput 3 x.ptr s)
     HandlerGuarantee PercolatorVault.entrypoint obs post
       ((percolatorVault_deposit_withdraw_nav_bounds (s := s)).2 hRun) :=
   .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
-
-/-- Unknown opcodes (`op ≥ 10`) halt with `PErr.invalidInstruction` (`≠ 0`) on the checked ELF. -/
-theorem certified_percolatorVault_unknown_opcode_rejects :
-    RejectsFrom art PercolatorVault.dispatch PErr.invalidInstruction 10 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_percolatorVault_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert PercolatorVault.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedPercolatorVault
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedPercolatorVault."

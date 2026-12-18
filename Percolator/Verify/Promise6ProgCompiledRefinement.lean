@@ -116,8 +116,7 @@ def coreOpContract (w : TypedWorld) (op : UInt8) : OpContract w.progId Percolato
     obtain ⟨o, hCode, hH⟩ := routeOK hB hRun
     exact ⟨o, hCode.symm.trans hOp, coreBodySpec_of_run w o hB hInv hPol h22 hSig hH (hScope o t hCode hRun),
       (core_wave_handlers w).get o c ms sg ix hCpi t hB hInv hPol h22 hSig hH (hScope o t hCode hRun), rfl,
-      fun _ _ _ ha ha' => ⟨core_dispatch_mktInsStepLaw w hB hInv hPol h22 hSig hScope hRun ha ha',
-        core_dispatch_mktBufStepLaw w hB hInv hPol h22 hSig hScope hRun ha ha'⟩⟩
+      market_post w o c ms sg ix hCpi t hB hInv hPol h22 hSig hH (hScope o t hCode hRun)⟩
   frame {c ms sg ix hCpi linked t} _ _ _ k hClean _ := by
     simp only [Chain.acctOrEmpty, commitTx_not_writable_eq c ms sg t ((Bool.not_eq_true _).mp hClean)]
 /-- Invalid / dead Core opcodes fail to commit (so `coreOpContract` holds vacuously). -/
@@ -711,26 +710,33 @@ theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg i
     rw [old] at eq
     exact ⟨a, b.lamports, rfl, eq ▸ rfl⟩
 
-private theorem local_compiled {w : TypedWorld} (p : Prog) (hp : p.cpiBearing = true)
+/-- A local queue operation, its compiled step and the effect on the committed records. -/
+abbrev QueueResult (P : AgavePolicy) (w : TypedWorld) (p : Prog) {ms sg}
+    (S : LocalTxSetup c ms sg ix pid) (dirty : List (Fin ms.length)) (effect : Chain → Prop) : Prop :=
+  ∃ t, ExitStep P pid p.dispatch S dirty t ∧
+    let y := commitTx c ms sg t
+    CompiledPercolator6Step w p c y ∧ effect y
+
+/-- Request and cancel share a single refinement rule. Only the written accounts need an owner
+    proof. The effect can use the local frame to recover every other receipt. -/
+theorem queue_refines {w : TypedWorld} {p : Prog} (hp : p.cpiBearing = true)
     (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} (step : ExitStep P pid p.dispatch S dirty t)
-    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) :
-    CompiledPercolator6Step w p c (commitTx c ms sg t) := by
+    {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} {effect : Chain → Prop}
+    (step : ExitStep P pid p.dispatch S dirty t)
+    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid)
+    (view : effect (commitTx c ms sg t)) : QueueResult P w p S dirty effect := by
+  refine ⟨t, step, ?_, view⟩
   have frame := local_rely step.toLocalStepPost core token own
   rw [← step.exec] at frame ⊢
   exact .companion p pid c ms sg ix defaultCpiHandler hp frame
 
-private theorem queue_compiled {w : TypedWorld} (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    {S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid}
-    (R : Bound pid vault receipt owner c) (step : ExitStep P pid PercolatorVault.dispatch S exitD t) :
-    CompiledPercolator6Step w .vault c (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) := by
-  exact local_compiled .vault rfl core token step (by
-    intro k hk
-    change k ∈ [vault, receipt] at hk
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-    rcases hk with rfl | rfl
-    · exact R.vOwner
-    · exact R.rOwner)
+private theorem vault_owned (R : Bound pid vault receipt owner c) :
+    ∀ k ∈ [vault, receipt], (c.acctOrEmpty k).owner = pid := by
+  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+  exact ⟨R.vOwner, R.rOwner⟩
+
+private theorem receipt_owned (own : (c.acctOrEmpty receipt).owner = pid) :
+    ∀ k ∈ [receipt], (c.acctOrEmpty k).owner = pid := by simpa using own
 
 def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
   { s with vQueued := (vaultOf c v).totalPending.toNat, vShares := (vaultOf c v).totalShares.toNat }
@@ -751,13 +757,12 @@ theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId)
     (dead : PercolatorVault.DEAD_PV_SHARES ≤ (vaultOf c vault).totalShares - ixReq ix)
     (idle : (recOf c receipt).pending = 0) (due : c.slot.toNat + (vaultOf c vault).delay.toNat < 2 ^ 64)
     (cover : (vaultOf c vault).totalPending.toNat + (ixReq ix).toNat ≤ (vaultOf c vault).totalShares.toNat) :
-    ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
-      let y := commitTx c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] t
-      CompiledPercolator6Step w .vault c y ∧ recOf y receipt = requested c vault pfl ix (recOf c receipt) ∧
+    QueueResult P w .vault S exitD fun y =>
+      recOf y receipt = requested c vault pfl ix (recOf c receipt) ∧
       VaultStep (queueView s c vault) (queueView s y vault) := by
   have nw := Nat.lt_of_le_of_lt cover (vaultOf c vault).totalShares.toNat_lt
   obtain ⟨t, step, rc, q⟩ := vault_request_withdraw_exists S signed funded R N F fit tag len pos le tot dead idle due nw
-  refine ⟨t, step, queue_compiled core token R step, rc, ?_⟩
+  refine queue_refines rfl core token step (vault_owned R) ⟨rc, ?_⟩
   unfold queueView
   rw [q]
   simp only [MathAuto.toNat_add_eq nw]
@@ -769,13 +774,12 @@ theorem vault_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) 
     (funded : Funded c (exitMetas vault receipt owner ow tail))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
     (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) :
-    ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
-      let y := commitTx c (exitMetas vault receipt owner ow tail) [owner] t
-      CompiledPercolator6Step w .vault c y ∧ recOf y receipt = cancelled (recOf c receipt) c.slot ∧
+    QueueResult P w .vault S exitD fun y =>
+      recOf y receipt = cancelled (recOf c receipt) c.slot ∧
       if (recOf c receipt).pending = 0 then queueView s c vault = queueView s y vault
       else VaultStep (queueView s c vault) (queueView s y vault) := by
   obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S funded signed R tag packet pend
-  refine ⟨t, step, queue_compiled core token R step, rc, ?_⟩
+  refine queue_refines rfl core token step (vault_owned R) ⟨rc, ?_⟩
   unfold queueView
   rw [q]
   split
@@ -817,16 +821,13 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
     (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
     (reserve : s.iReserved ≤ s.insurance) (other : receipt ∉ rs)
     (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
-    ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t ∧
-      let y := commitTx c (requestMetas pool receipt owner mkt) sg t
-      CompiledPercolator6Step w .insurance c y ∧ recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
+    QueueResult P w .insurance S [⟨1, by simp [requestMetas]⟩] fun y =>
+      recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
       InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
   obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth funded R idle
   have ne : pool ≠ receipt := S.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
     (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
-  refine ⟨t, step, local_compiled .insurance rfl core token step (by
-    intro k hk
-    exact (List.mem_singleton.mp (show k ∈ [receipt] from hk)) ▸ R.recOwn), rc, ?_⟩
+  refine queue_refines rfl core token step (receipt_owned R.recOwn) ⟨rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
   have bound := Nat.le_trans (Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp R.le) _) cover
   simp only [insuranceView, List.map_cons, List.sum_cons, requested, idle, UInt64.toNat_zero, Nat.zero_add]
@@ -841,16 +842,13 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
     (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
     (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
     (ne : pool ≠ receipt) (other : receipt ∉ rs) :
-    ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨0, by simp [cancelMetas]⟩] t ∧
-      let y := commitTx c (cancelMetas receipt owner) sg t
-      CompiledPercolator6Step w .insurance c y ∧ (recOf y receipt).pending = 0 ∧
+    QueueResult P w .insurance S [⟨0, by simp [cancelMetas]⟩] fun y =>
+      (recOf y receipt).pending = 0 ∧
       if (recOf c receipt).pending = 0 then
         insuranceView s c pool (receipt :: rs) = insuranceView s y pool (receipt :: rs)
       else InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
   obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed funded auth tag own size magic mine
-  refine ⟨t, step, local_compiled .insurance rfl core token step (by
-    intro k hk
-    exact (List.mem_singleton.mp (show k ∈ [receipt] from hk)) ▸ own), rc ▸ rfl, ?_⟩
+  refine queue_refines rfl core token step (receipt_owned own) ⟨rc ▸ rfl, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
   split
   · simp [insuranceView, *]

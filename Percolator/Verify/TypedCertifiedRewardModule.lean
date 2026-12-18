@@ -17,8 +17,10 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
 def rows : OpcodeRows :=
   [(0, handleInitReward), (1, handleStartEpoch),
     (2, handleSubmitBid), (3, handleSettleEpoch), (4, handleClaimQuote)]
-theorem dispatch_eq_of_opcode : Dispatches RewardModule.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for RewardModule.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_rewardModule_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 5 as certified_rewardModule_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {x : Input} {s post : SvmState} (obs : CheckedCursorRuntimeObligations art RewardModule.dispatch lowerPriv x s)
 
@@ -62,15 +64,6 @@ theorem certified_rewardModule_claimQuote_sound (hOp : OpcodeInput 4 x.ptr s)
     HandlerGuarantee RewardModule.entrypoint obs post
       ((rewardModule_deposit_claim_conserved x.ptr s post post post).2.1 hRun) :=
   .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
-
-/-- Unknown opcodes (`op ≥ 5`) halt with `PErr.invalidInstruction` (`≠ 0`) on the checked ELF. -/
-theorem certified_rewardModule_unknown_opcode_rejects :
-    RejectsFrom art RewardModule.dispatch PErr.invalidInstruction 5 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_rewardModule_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert RewardModule.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedRewardModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedRewardModule."

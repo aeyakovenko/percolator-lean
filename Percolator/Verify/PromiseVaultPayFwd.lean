@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitInput
 import Percolator.Verify.TypedCertifiedPercolatorVault
 import Percolator.Verify.TypedVaultCpiForward
 import Percolator.Verify.PromiseInsBufWithdrawFwd
@@ -98,8 +99,9 @@ def Layout : Prop :=
   (x).toNat + 9 < 2 ^ 64
 
 variable (s i specs width) in
-/-- A positive burn of all or part of a matured request. -/
-structure Ready : Prop where
+/-- Withdrawal checks independent of the pending amount and timer. -/
+structure Entry : Prop extends
+    ExitInput s (x + width) (a 0) (a 1) (a 2) PvRecOff.size MAGIC_PVREC PvRecOff.vault PvRecOff.owner where
   valid : ValidSerializedInput s i specs width
   packet : width ≥ 9
   len : nacc ≥ 11
@@ -107,40 +109,34 @@ structure Ready : Prop where
   enough : nacc ≥ (11 : UInt64) + markets
   nd : ∀ j (hj : j < specs.length), (specs[j]'hj).isDup = false
   wr : ∀ j ∈ [0, 1, 2], (s.readU8 (a j + ABI.accIsWritableOffset) != 0) = true
-  auth : (s.readU8 (a 2 + ABI.accIsSignerOffset) != 0) = true
   apart : accKey s (a 1) ≠ accKey s (a 2)
-  vaultOwn : readPubkey s (ownerPtr (a 0)) = readPubkey s (x + width)
-  vaultLen : s.readU64 (a 0 + ABI.accDataLenOffset) = PvOff.size
-  vaultMagic : s.readU32 (p + PvOff.magic) = MAGIC_PVAULT
+  vaultHeader : OwnedRecord s (x + width) PvOff.size MAGIC_PVAULT (a 0)
   core : readPubkey s (keyPtr (a 10)) = readPubkey s (p + PvOff.percProg)
   dex : readPubkey s (keyPtr (a 4)) = readPubkey s (p + PvOff.dex)
   token : accKey s (a 9) = splTokenProgId ∨ accKey s (a 9) = splToken2022ProgId
-  recOwn : readPubkey s (ownerPtr (a 1)) = readPubkey s (x + width)
-  recLen : s.readU64 (a 1 + ABI.accDataLenOffset) = PvRecOff.size
-  recMagic : s.readU32 (r + PvRecOff.magic) = MAGIC_PVREC
-  vault : readPubkey s (r + PvRecOff.vault) = readPubkey s (keyPtr (a 0))
-  owner : readPubkey s (r + PvRecOff.owner) = readPubkey s (keyPtr (a 2))
   lock : (s.readU64 (r + PvRecOff.lastDepositSlot)).toNat + (s.readU64 (p + PvOff.lockupSlots)).toNat ≤ s.slot.toNat
   key : readPubkey s (keyPtr (a 5)) = readPubkey s (p + PvOff.vaultPortfolio)
-  pflOwn : readPubkey s (ownerPtr (a 5)) = readPubkey s (keyPtr (a 10))
-  pflLen : s.readU64 (a 5 + ABI.accDataLenOffset) = PflOff.size
-  pflMagic : s.readU32 (f + PflOff.magic) = MAGIC_PORTFOLIO
+  portfolio : OwnedRecord s (keyPtr (a 10)) PflOff.size MAGIC_PORTFOLIO (a 5)
   cooled : im0 = 0 ∨ s.slot > s.readU64 (r + PvRecOff.lastDepositSlot)
   navFit : (capital).toNat + (locked).toNat < 2 ^ 64
   pos : burn > 0
   backed : shares ≤ total
   dead : DEAD_PV_SHARES ≤ total - burn
-  covered : burn ≤ pending
   queued : s.readU64 (p + PvOff.withdrawDelaySlots) > 0
-  allotted : pending ≤ shares
-  reserved : burn ≤ reservations
-  mature : s.slot ≥ s.readU64 (r + PvRecOff.withdrawUnlockSlot)
   refund : shares = burn → (s.readU64 wallet).toNat + (s.readU64 rc).toNat < 2 ^ 64
   /-- Clock and context use 64 bytes. Reserve 472 for market checks, 24 for divisions, 56 for the table
       and 1209 to reach the signed transfer with nonzero scratch address. -/
   room : StackRoom s 1825
   align : s.stackSp.toNat % 8 = 0
   shape : Layout i specs
+
+variable (s i specs width) in
+/-- Receipt and vault coverage for a matured burn. -/
+structure Ready : Prop extends Entry s i specs width where
+  covered : burn ≤ pending
+  allotted : pending ≤ shares
+  reserved : burn ≤ reservations
+  mature : s.slot ≥ s.readU64 (r + PvRecOff.withdrawUnlockSlot)
 
 private theorem Ready.length (h : Ready s i specs width) : 11 ≤ specs.length := by
   have len := UInt64.le_iff_toNat_le.mp h.len
@@ -152,7 +148,7 @@ private theorem Ready.binding (h : Ready s i specs width) (fr : MemStackOr s u d
     u.readU64 (a 5 + ABI.accDataLenOffset) = PflOff.size := by
   obtain ⟨lo, vr, ro, ofl, fc, ci, hi⟩ := h.shape
   exact ⟨Eq.trans (by svm_frame_close) (h.key.trans (Eq.symm (by svm_frame_close))),
-    Eq.trans (by svm_frame_close) h.pflLen⟩
+    Eq.trans (by svm_frame_close) h.portfolio.2.1⟩
 
 private theorem Ready.count (h : Ready s i specs width) (fr : MemStackOr s u decrement) :
     pvDepositMktCount p (a 5) (nacc - 1) u = .ok markets u ∧
@@ -237,8 +233,8 @@ private theorem Ready.market (h : Ready s i specs width) (checks : MarketChecks 
   have bf := fr.trans_same (scan.mem.weaken fun _ hn => hn.elim)
   obtain ⟨ky, size⟩ := h.binding fr
   have own : readPubkey u (ownerPtr (a 5)) = readPubkey u (keyPtr (a 10)) :=
-    Eq.trans (by svm_frame_close) (h.pflOwn.trans (Eq.symm (by svm_frame_close)))
-  have magic : u.readU32 (f + PflOff.magic) = MAGIC_PORTFOLIO := Eq.trans (by svm_frame_close) h.pflMagic
+    Eq.trans (by svm_frame_close) (h.portfolio.1.trans (Eq.symm (by svm_frame_close)))
+  have magic : u.readU32 (f + PflOff.magic) = MAGIC_PORTFOLIO := Eq.trans (by svm_frame_close) h.portfolio.2.2
   have cash : b.readU64 (f + PflOff.capital) = capital := by svm_frame_close
   have lk : b.readU64 (f + PflOff.totalLockedMm) = locked := by svm_frame_close
   refine ⟨pnl, b, w, scan.mem.trans_same spot.mem, wr, ?_, spot.run⟩
@@ -566,9 +562,9 @@ private theorem Ready.burned (h : Ready s i specs width) (checks : MarketChecks 
     h.valid.requireNonDup_at (Nat.lt_of_lt_of_le hj h.length) (h.nd _ _) _
   have vault : checkPvVault (a 0) (x + width) s = .ok () s := by
     unfold checkPvVault
-    simp only [sameKey h.vaultOwn, bind_ok (fwd_dataLen _ _).run, bind_ok (fwd_loadU32 _ _ _).run,
-      bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.vaultLen)), require_succeeds _ _ _ (beq_iff_eq.mpr
-        h.vaultMagic)]
+    simp only [PvOff.magic, sameKey h.vaultHeader.1, bind_ok (fwd_dataLen _ _).run, bind_ok (fwd_loadU32 _ _ _).run,
+      bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.vaultHeader.2.1)), require_succeeds _ _ _ (beq_iff_eq.mpr
+        h.vaultHeader.2.2)]
   have tok : checkSplTokenProg (a 9) s = .ok () s :=
     (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, h.token⟩
   unfold handleWithdrawVault
@@ -580,10 +576,8 @@ private theorem Ready.burned (h : Ready s i specs width) (checks : MarketChecks 
   iterate 11 refine (bind_ok (nd _ (by decide))).trans ?_
   refine (checked (fwd_isSigner _ _) h.auth).trans ?_
   iterate 3 refine (checked (fwd_isWritable _ _) (h.wr _ (by decide))).trans ?_
-  simp only [distinct h.apart, bind_ok vault, sameKey h.core, sameKey h.dex, bind_ok tok, sameKey h.recOwn,
-    bind_ok (fwd_dataLen _ _).run, bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.recLen)),
-    bind_ok (fwd_loadU32 _ _ _).run, bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.recMagic)),
-    sameKey h.vault, sameKey h.owner]
+  simp only [distinct h.apart, bind_ok vault, sameKey h.core, sameKey h.dex, bind_ok tok]
+  refine h.toExitInput.check.trans ?_
   refine (unlock _).trans ?_
   refine (bind_ok count).trans ?_
   refine (choose next).trans ?_
@@ -859,6 +853,15 @@ local notation "start" => serializeTxWithLinkedCpi c ms sg ix progId runtime lin
 local notation "dest" => (3 : Fin 11)
 local notation "finish" => executeChainTxnWithLinkedCpi c progId PercolatorVault.dispatch ms sg ix runtime linked
 
+variable (reg d fb linked caller stack) in
+def Settlement : Prop :=
+    Paid start ACC_MEM_LO b.specs reg d fb linked caller stack fun post =>
+      post.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) ≠ 0 →
+      accOwner post (b.slotPtr 3) = (b.acct dest).owner →
+      (post.readU64 (b.slotPtr 3 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
+      ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
+        (b.acct dest).splAmount.toNat + (quote start ACC_MEM_LO b.specs).toNat = acct.splAmount.toNat
+
 /-- For a successful linked classic SPL call and a passing exit gate, commit adds the exact capped
     quote to the surviving destination. The caller must supply a writable, nonduplicate token slot. -/
 theorem linked_withdraw
@@ -868,12 +871,7 @@ theorem linked_withdraw
     (op : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 3)
     (classic : accKey (start) (b.slotPtr 9) = splTokenProgId)
     (wr : WritableSlot b dest) (size : (b.acct dest).data.size = 165) :
-    Paid start ACC_MEM_LO b.specs reg d fb linked caller stack fun post =>
-      post.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) ≠ 0 →
-      accOwner post (b.slotPtr 3) = (b.acct dest).owner →
-      (post.readU64 (b.slotPtr 3 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
-      ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
-        (b.acct dest).splAmount.toNat + (quote start ACC_MEM_LO b.specs).toNat = acct.splAmount.toNat := by
+    Settlement reg d fb linked caller stack b := by
   obtain ⟨site, reach, stageCall⟩ := paying_transfer h checks pos limit
   refine ⟨site, reach, fun acc handler member cfg => ?_⟩
   obtain ⟨staged, wire, bytes, kept, run⟩ := stageCall acc
@@ -907,6 +905,79 @@ theorem linked_withdraw
   exact commitEffect (i := dest) (s := staged) (t := post) (svm_codec VaultTokenFields)
     (fun pre out => pre.amount.toNat + (quote start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
     wr alive own len fit before (fun _ _ => rfl) credit
+
+open LeanSVM.Verify.LinkedCpiAuto
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
+open Percolator.Verify.PromiseVaultDelayedExitFwd Percolator.Verify.PromiseDelayedExitFwdKit
+variable {vault receipt owner pfl perc : Pubkey} {mkts : List TxAccMeta}
+local notation "req" => exitMetas vault receipt owner false (TxAccMeta.mk pfl false :: TxAccMeta.mk perc false :: mkts)
+local notation "rec" => (1 : Fin 11)
+local notation "root" => (0 : Fin 11)
+
+private theorem ticket_ready (b : TxSlotBundle c ms sg ix progId 11)
+    {st : SvmState} {w : UInt64} {ticket : PvRec} {pool : PvVault}
+    (h : Entry st ACC_MEM_LO b.specs w)
+    (read : PvRec.read st (b.dataPtr 1) = ticket) (supply : PvVault.read st (b.dataPtr 0) = pool)
+    (le : st.readU64 (afterAccsPtr ACC_MEM_LO b.specs + 8 + 1) ≤ ticket.pending)
+    (backed : ticket.pending ≤ ticket.shares) (reserved : ticket.pending ≤ pool.totalPending)
+    (time : ticket.unlock ≤ st.slot) :
+    Ready st ACC_MEM_LO b.specs w ∧
+      quote st ACC_MEM_LO b.specs ≤ proRata (st.readU64 (afterAccsPtr ACC_MEM_LO b.specs + 8 + 1))
+        ticket.exitCap ticket.pending := by
+  subst ticket pool
+  have bound (left right : UInt64) : min left right ≤ right := by
+    change (if left ≤ right then left else right) ≤ right
+    split
+    · assumption
+    · exact UInt64.le_refl _
+  exact ⟨⟨h, le, backed, UInt64.le_trans le reserved, time⟩, bound _ _⟩
+
+/-- Commit a request on an open or idle portfolio, wait to unlock, then redeem all or part.
+    Both account reads refer to the request's committed result. The market and call checks remain. -/
+theorem delayed_settlement {P : AgavePolicy} {request : ByteArray}
+    (S : LocalTxSetup c req [owner] request progId) (signed : P.Signed [owner]) (funded : Funded c req)
+    (R : Bound progId vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64}
+    (F : PortfolioReady c req pfl perc pnl)
+    (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
+    (tag : byteArrayRead request 0 = 5) (len : 9 ≤ request.size) (pos : 0 < ixReq request)
+    (le : ixReq request ≤ (recOf c receipt).shares) (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
+    (dead : DEAD_PV_SHARES ≤ (vaultOf c vault).totalShares - ixReq request) (idle : (recOf c receipt).pending = 0)
+    (due : c.slot.toNat + (vaultOf c vault).delay.toNat < 2 ^ 64)
+    (fitPend : (vaultOf c vault).totalPending.toNat + (ixReq request).toNat < 2 ^ 64) :
+    let ticket := requested c vault pfl request (recOf c receipt)
+    ∃ t next, ExitStep P progId PercolatorVault.dispatch S exitD t ∧
+      next = advanceSlot (commitTx c req [owner] t) ticket.unlock ∧ c.slot.toNat ≤ next.slot.toNat ∧
+      recOf next receipt = ticket ∧
+      ∀ b : TxSlotBundle next ms sg ix progId 11,
+      let st := serializeTxWithLinkedCpi next ms sg ix progId runtime linked
+      let data := afterAccsPtr ACC_MEM_LO b.specs + 8
+      Entry st ACC_MEM_LO b.specs (UInt64.ofNat ix.size) → MarketChecks st ACC_MEM_LO b.specs →
+      b.key root = vault → b.key rec = receipt → b.nonDup root = true → b.nonDup rec = true →
+      st.readU8 data = 3 → st.readU64 (data + 1) ≤ ixReq request →
+      quote st ACC_MEM_LO b.specs > 0 → trailCount st ACC_MEM_LO b.specs ≤ MAX_LEGS →
+      accKey st (b.slotPtr 9) = splTokenProgId → WritableSlot b (3 : Fin 11) → (b.acct 3).data.size = 165 →
+      quote st ACC_MEM_LO b.specs ≤ proRata (st.readU64 (data + 1)) ticket.exitCap ticket.pending ∧
+      Settlement reg d fb linked caller stack b := by
+  intro ticket
+  obtain ⟨t, step, stored, updated⟩ := vault_request_withdraw_exists S signed funded R N F navFit tag len
+    pos le tot dead idle due fitPend
+  let next := advanceSlot (commitTx c req [owner] t) ticket.unlock
+  refine ⟨t, next, step, rfl, wait_of_delay due, stored, ?_⟩
+  intro b st data h checks kv kr nv nr op qty value limit classic wr size
+  have read : PvRec.read st (b.dataPtr 1) = ticket :=
+    (readSized b (st := st) (svm_codec PvRec) rfl nr h.record.2.1).trans
+      (show recOf next (b.key rec) = ticket from kr.symm ▸ (show recOf next receipt = ticket from stored))
+  have head : PvVault.read st (b.dataPtr 0) = vaultOf next vault :=
+    (readSized b (st := st) (svm_codec PvVault) rfl nv h.vaultHeader.2.1).trans (congrArg (vaultOf next) kv)
+  have reserved : ticket.pending ≤ (vaultOf next vault).totalPending := by
+    change ixReq request ≤ (vaultOf (commitTx c req [owner] t) vault).totalPending
+    rw [updated]
+    apply UInt64.le_iff_toNat_le.mpr
+    dsimp only
+    rw [u64_add_toNat_noWrap fitPend]
+    exact Nat.le_add_left ..
+  obtain ⟨ready, cap⟩ := ticket_ready b h read head qty le reserved (UInt64.le_refl _)
+  exact ⟨cap, linked_withdraw b ready checks value limit op classic wr size⟩
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

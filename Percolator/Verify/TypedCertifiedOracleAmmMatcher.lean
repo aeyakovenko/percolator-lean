@@ -16,8 +16,9 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
 def rows : OpcodeRows :=
   [(0, handleInitOracleAmm), (2, handleOracleAmmQuote),
     (3, handleRequestAmmExit), (4, handleCancelAmmExit)]
-theorem dispatch_eq_of_opcode : Dispatches OracleAmmMatcher.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for OracleAmmMatcher.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_oracleAmm_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -99,10 +100,6 @@ theorem certified_oracleAmm_unknown_opcode_rejects
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
   checked_cursor_refines_err_nonzero art obs
     (by simp [dispatch_eq_of_opcode hOp, selectOp, rows, hNe0, hNe2, hNe3, hNe4, SolanaM.fail]) (by decide)
-
-theorem certified_oracleAmm_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert OracleAmmMatcher.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedOracleAmmMatcher
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedOracleAmmMatcher."

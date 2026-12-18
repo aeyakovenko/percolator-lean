@@ -16,8 +16,10 @@ def rows : OpcodeRows :=
   [(0, handleInitPool), (1, handleDeposit),
     (2, handleWithdraw), (3, handleCloseReceipt),
     (4, handleRequestWithdraw), (5, handleCancelWithdraw)]
-theorem dispatch_eq_of_opcode : Dispatches InsuranceModule.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for InsuranceModule.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_insuranceModule_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 6 as certified_insuranceModule_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {x : Input} {s post : SvmState} (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
 
@@ -43,15 +45,6 @@ theorem certified_insuranceModule_requestWithdraw_sound (hOp : OpcodeInput 4 x.p
     HandlerGuarantee InsuranceModule.entrypoint obs post
       (insuranceModule_requestWithdraw_mismatched_marketId_zero_cap hLo hHi hK hRun) :=
   .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
-
-/-- Unknown opcodes (`op ≥ 6`) halt with `PErr.invalidInstruction` (`≠ 0`) on the checked ELF. -/
-theorem certified_insuranceModule_unknown_opcode_rejects :
-    RejectsFrom art InsuranceModule.dispatch PErr.invalidInstruction 6 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_insuranceModule_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert InsuranceModule.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedInsuranceModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedInsuranceModule."

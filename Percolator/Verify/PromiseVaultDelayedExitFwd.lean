@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseVaultDelayedExitFwd (#200 G3, #203)
@@ -415,8 +416,7 @@ private theorem margin_run {L : Leg} {M : Market} {s : SvmState}
       exact SvmMetaPres.ite _ (.pure _) (.bind (.ite _ (.pure _) (.bind (.mdc _ _ _) (fun _ => .mdc _ _ _)))
         (fun _ => .bind (.cadd _ _) (fun _ => .pure _)))
 
-private theorem bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {a : α} {s t : SvmState}
-    (h : m s = .ok a t) : (m >>= f) s = f a t := by simp only [Bind.bind, SolanaM.bind, h]
+open LeanSVM.Verify.CheckedDispatch (bind_ok)
 
 private theorem nonDup_ok {p : Ptr} {s : SvmState} (nd : s.readU8 p = ABI.nonDupMarker) :
     PercolatorVault.requireNonDup p s = .ok () s := by

@@ -15,8 +15,10 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
 def rows : OpcodeRows :=
   [(0, handleInitEwmaOracle), (1, handleCrank),
     (2, handleTriggerSettle)]
-theorem dispatch_eq_of_opcode : Dispatches EwmaOracle.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for EwmaOracle.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_ewmaOracle_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 3 as certified_ewmaOracle_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -67,13 +69,6 @@ theorem certified_ewmaOracle_crank_sound
   simp (disch := first | assumption | exact fieldFits hD (by decide) | exact byteFits hD (by decide))
     only [EwmaCrankPost, Readback, accMemEq_readU64_off hMem, accMemEq_readPubkey_off hMem, accMemEq_readU8_off hMem]
   exact hPost
-theorem certified_ewmaOracle_unknown_opcode_rejects :
-    RejectsFrom art EwmaOracle.dispatch PErr.invalidInstruction 3 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_ewmaOracle_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert EwmaOracle.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedEwmaOracle
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedEwmaOracle."

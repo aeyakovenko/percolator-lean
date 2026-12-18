@@ -17,8 +17,10 @@ def rows : OpcodeRows :=
   [(0, handleInitBook), (1, handlePlaceOrder),
     (2, handleFillOrders), (3, handleCancelOrder), (4, handleCancelAll),
     (5, handleCrankTrailing)]
-theorem dispatch_eq_of_opcode : Dispatches LimitMatcher.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for LimitMatcher.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_limitMatcher_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 6 as certified_limitMatcher_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -32,14 +34,6 @@ theorem certified_limitMatcher_cancel_clears_slot
   ⟨checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry),
     limitMatcher_oco_cancel_clears_slot x.ptr s post
       (handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry)⟩
-/-- Unknown opcodes (`op ≥ 6`) halt with `PErr.invalidInstruction` (`≠ 0`) on the checked ELF. -/
-theorem certified_limitMatcher_unknown_opcode_rejects :
-    RejectsFrom art LimitMatcher.dispatch PErr.invalidInstruction 6 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_limitMatcher_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert LimitMatcher.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedLimitMatcher
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedLimitMatcher."

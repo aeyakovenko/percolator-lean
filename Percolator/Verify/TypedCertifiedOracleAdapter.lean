@@ -14,8 +14,9 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
   runEntry_ok_iff
 def rows : OpcodeRows :=
   [(0, handleInitAdapter), (1, handleCrank)]
-theorem dispatch_eq_of_opcode : Dispatches OracleAdapter.dispatch rows PErr.invalidInstruction :=
-  @dispatchRows_eq rows PErr.invalidInstruction
+checked_dispatch dispatch_eq_of_opcode for OracleAdapter.dispatch with rows else PErr.invalidInstruction
+  cursor_replay certified_oracleAdapter_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -46,10 +47,6 @@ theorem certified_oracleAdapter_unknown_opcode_rejects
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
   checked_cursor_refines_err_nonzero art obs
     (by simp [dispatch_eq_of_opcode hOp, selectOp, rows, hNe0, hNe1, SolanaM.fail]) (by decide)
-
-theorem certified_oracleAdapter_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert OracleAdapter.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedOracleAdapter
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedOracleAdapter."

@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.Specs
 import LeanSVM.Verify.TxBuilderAuto
 import LeanSVM.Verify.CpiInvokeAuto
@@ -143,9 +144,7 @@ theorem signed_of_seeds {u : SvmState} {key groups : Ptr} {k : Pubkey} {bytes : 
 def withdrawLayout (sp : Ptr) (dex mkt pool destTok mint vault tokProg : AccountView) : CpiBufLayout :=
   metasFirstLayout (sp - 736) (withdrawEntries dex mkt pool destTok mint vault tokProg)
     [dex, mkt, pool, destTok, mint, vault, tokProg] (sp - 736 + 560 + 80) 1
-private theorem seq_ok {α : Type} {m : SolanaM Unit} {f : SolanaM α} {r : α} {s u t : SvmState}
-    (h1 : m s = .ok () u) (h2 : f u = .ok r t) : (m >>= fun _ => f) s = .ok r t :=
-  (bind_ok_iff ..).mpr ⟨(), u, h1, h2⟩
+open LeanSVM.Verify.CheckedDispatch (seq_ok)
 /-- Forward existence for the PDA-signed 7-account `WithdrawInsurance`/`WithdrawBuffer` CPI: when the callee
     contract succeeds on the exact marshalled invocation (and, in committed mode, passes
     `cpiCommittedWritebackOk`), `cpiWithdrawInsurance` returns `.ok` with the exact Agave writeback

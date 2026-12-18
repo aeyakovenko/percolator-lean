@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.UInt64ArithAuto
 import LeanSVM.Verify.SlotFrameAuto
 import LeanSVM.Verify.ExecAuto
@@ -191,8 +192,7 @@ theorem rewardModule_nextReserveRate_virtZero_ok (prevRate Q B : UInt64) (s : Sv
     exact ⟨_, s', (bind_ok_iff ..).mpr ⟨cr, s', hcr, rfl⟩, by grind [MIN_RATE_E6, MAX_RATE_E6]⟩
   repeat' split
   all_goals exact ⟨_, s, rfl, by grind [MIN_RATE_E6, MAX_RATE_E6]⟩
-private theorem bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {a : α} {s t : SvmState}
-    (h : m s = .ok a t) : (m >>= f) s = f a t := by simp only [Bind.bind, SolanaM.bind, h]
+open LeanSVM.Verify.CheckedDispatch (bind_ok)
 private theorem zeroWords_cpiTrace (base off count : UInt64) : PreservesCpiTrace (zeroWords base off count) := by
   suffices ∀ (n : Nat) (o c : UInt64), c.toNat = n → PreservesCpiTrace (zeroWords base o c) from this _ off count rfl
   intro n

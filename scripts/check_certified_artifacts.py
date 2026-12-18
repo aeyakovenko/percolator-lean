@@ -320,11 +320,11 @@ def check_leaves(targets: dict[str, dict[str, object]], errors: list[str]) -> No
                 f"{leaf.name}: missing `CheckedArtifact expectedElfSize expectedSha256Hex`"
             )
 
+        expected_entry = str(info["entry"])
         entries = set(re.findall(r"\b([A-Za-z0-9_.]+\.entrypoint)\b", stripped))
         if not entries:
             errors.append(f"{leaf.name}: missing `<Module>.entrypoint` reference")
         else:
-            expected_entry = str(info["entry"])
             for raw_entry in sorted(entries):
                 resolved = raw_entry if raw_entry.startswith("Percolator.") else f"Percolator.{raw_entry}"
                 if resolved != expected_entry:
@@ -334,7 +334,15 @@ def check_leaves(targets: dict[str, dict[str, object]], errors: list[str]) -> No
                     )
 
         has_cursor = "CheckedCursorRuntimeObligations" in stripped
-        has_cursor_replay = "FullCursorReplayCertificate" in stripped
+        # The SDK command generates a FullCursorReplayCertificate theorem for this exact dispatch and pin.
+        module = expected_entry.removeprefix("Percolator.").removesuffix(".entrypoint")
+        wrapper = re.search(
+            rf"^checked_dispatch\s+\w+\s+for\s+{re.escape(module)}\.dispatch\s+with\s+rows\s+else\s+[\w.]+"
+            r"\s+cursor_replay\s+\w+\s+at\s+expectedElfSize\s+expectedSha256Hex\b",
+            stripped,
+            re.M,
+        )
+        has_cursor_replay = wrapper is not None or "FullCursorReplayCertificate" in stripped
         has_direct = "DirectRuntimeObligations" in stripped
         has_direct_replay = "FullReplayCertificate" in stripped
         abi_mode = info["abiMode"]

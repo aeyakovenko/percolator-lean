@@ -18,8 +18,10 @@ def rows : OpcodeRows :=
     (6, handleAllocVoteRecord), (7, handleCloseVoteEscrow),
     (8, handleCloseVoteRecord), (9, handleCloseProposal),
     (10, handleVetoProposal)]
-theorem dispatch_eq_of_opcode : Dispatches GovernanceModule.dispatch rows GErr.badOp :=
-  @dispatchRows_eq rows GErr.badOp
+checked_dispatch dispatch_eq_of_opcode for GovernanceModule.dispatch with rows else GErr.badOp
+  cursor_replay certified_governanceModule_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 11 as certified_governanceModule_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {x : Input} {s post : SvmState} (obs : CheckedCursorRuntimeObligations art GovernanceModule.dispatch lowerPriv x s)
 
@@ -48,15 +50,6 @@ theorem certified_governanceModule_castVote_sound (hOp : OpcodeInput 4 x.ptr s)
     HandlerGuarantee GovernanceModule.entrypoint obs post
       (gov_castVote_no_double_vote_and_locks_past_end x.ptr s post hLo hHi hRun) :=
   .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
-
-/-- Unknown opcodes (`op ≥ 11`) halt with `GErr.badOp` (`≠ 0`) on the checked ELF. -/
-theorem certified_governanceModule_unknown_opcode_rejects :
-    RejectsFrom art GovernanceModule.dispatch GErr.badOp 11 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_governanceModule_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert GovernanceModule.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedGovernanceModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedGovernanceModule."

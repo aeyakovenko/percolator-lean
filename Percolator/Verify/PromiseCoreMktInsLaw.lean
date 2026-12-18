@@ -141,14 +141,11 @@ private theorem postGen_laws {α : Type} {codec : TypedStructCodec α} {b : TxSl
       (fun _ _ e => law_of_insRel (.ofEq (e ▸ rfl))) pre pg (fun _ l1 hr => (hSt _ l1 hr).1) ha ha' l l l',
    fun l l' => postGen_one (Law := MktBufStepLaw w.progId signers)
       (fun _ _ e => bufLaw_kept e rfl) pre pg (fun _ l1 hr => (hSt _ l1 hr).2) ha ha' l l l'⟩
-/-- Shared proof of both `MktInsStepLaw` and `MktBufStepLaw` across all 21 live Core opcodes. -/
-theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c metas signers ix)
-    (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.StepScope o c metas)
-    (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
-    MktInsStepLaw w.progId signers a a' ∧ MktBufStepLaw w.progId signers a a' := by
+/-- Read both market laws from the same pair of committed accounts. -/
+theorem market_post (w : TypedWorld) (o : LiveOp) :
+    HandlerPost w o fun _ sg _ c t => ∀ k a a', c.accts k = some a → t.accts k = some a' →
+      MktInsStepLaw w.progId sg a a' ∧ MktBufStepLaw w.progId sg a a' := by
+  intro c metas signers ix hCpi sPost hB hInv hPol h22 hSig run hScope k a a' ha ha'
   have ne := w.hProgNe2022
   have pfl {b : TxSlotBundle c metas signers ix w.progId 7}
       (pre : PreGen (svm_codec PortfolioHeader) b portfolioLayout.totalSize MAGIC_PORTFOLIO) {a' : ChainAcct}
@@ -186,44 +183,44 @@ theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c 
   · have hNon := nonVault_handlerBoth w o ho c metas signers ix hCpi sPost hB hInv hPol h22 hSig run hScope
     exact ⟨fun l l' => (stepLaws_of_opRel (hNon.2.1 k a a' ha ha' l l') (hNon.2.2.1 k a a' ha ha' l l')).1 l l',
       fun l l' => (stepLaws_of_opRel (hNon.2.1 k a a' ha ha' l l') (hNon.2.2.1 k a a' ha ha' l l')).2 l l'⟩
-/-- **`MktInsStepLaw` for every live Core opcode (21 of 21).** -/
-theorem core_op_mktInsStepLaw (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c metas signers ix)
-    (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.StepScope o c metas)
-    (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
-    MktInsStepLaw w.progId signers a a' :=
-  (core_op_mktStepLaws w o hB hInv hPol h22 hSig hScope run ha ha').1
-/-- **`MktInsStepLaw` from compiled `Core.dispatch` (21 of 21 opcodes).** -/
-theorem core_dispatch_mktInsStepLaw (w : TypedWorld) (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
-    (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.TxVaultScope c metas signers ix hCpi)
-    (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
-    MktInsStepLaw w.progId signers a a' :=
-  have ⟨o, code, handler⟩ := routeOK hB run
-  core_op_mktInsStepLaw w o hB hInv hPol h22 hSig (hScope o sPost code run) handler ha ha'
-/-- **`MktBufStepLaw` for every live Core opcode (21 of 21, #220).** -/
-theorem core_op_mktBufStepLaw (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c metas signers ix)
-    (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.StepScope o c metas)
-    (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
-    MktBufStepLaw w.progId signers a a' :=
-  (core_op_mktStepLaws w o hB hInv hPol h22 hSig hScope run ha ha').2
-/-- **`MktBufStepLaw` from compiled `Core.dispatch` (21 of 21 opcodes, #220).** -/
-theorem core_dispatch_mktBufStepLaw (w : TypedWorld) (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
-    (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.TxVaultScope c metas signers ix hCpi)
-    (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
-    MktBufStepLaw w.progId signers a a' :=
-  have ⟨o, code, handler⟩ := routeOK hB run
-  core_op_mktBufStepLaw w o hB hInv hPol h22 hSig (hScope o sPost code run) handler ha ha'
+
+variable (c metas signers ix hCpi sPost k a a') in
+/-- Specialize a transaction postcondition to a single pre/post account lookup. -/
+abbrev MarketLaw (w : TypedWorld) (handler : SvmProgram) (scope result : Prop) : Prop :=
+  AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
+  Token2022NoOwnerEscalation w.progId hCpi →
+  ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers → scope →
+  handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
+  c.accts k = some a → (commitTx c metas signers sPost).accts k = some a' → result
+
+local notation "forOp" W:max O:max R:max => MarketLaw c metas signers ix hCpi sPost k a a' W
+  (LiveOp.handler O) (TypedWorld.StepScope W O c metas) R
+local notation "forDispatch" W:max R:max => MarketLaw c metas signers ix hCpi sPost k a a' W
+  Core.dispatch (TypedWorld.TxVaultScope W c metas signers ix hCpi) R
+
+theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) :
+    forOp w o (MktInsStepLaw w.progId signers a a' ∧ MktBufStepLaw w.progId signers a a') :=
+  fun b inv pol guard sig scope run => market_post w o c metas signers ix hCpi sPost
+    b inv pol guard sig run scope k a a'
+
+theorem core_dispatch_mktStepLaws (w : TypedWorld) :
+    forDispatch w (MktInsStepLaw w.progId signers a a' ∧ MktBufStepLaw w.progId signers a a') := by
+  intro b inv pol guard sig scope run
+  obtain ⟨o, code, handler⟩ := routeOK b run
+  exact core_op_mktStepLaws w o b inv pol guard sig (scope o sPost code run) handler
+
+theorem core_op_mktInsStepLaw (w : TypedWorld) (o : LiveOp) : forOp w o (MktInsStepLaw w.progId signers a a') :=
+  fun b i p e g h r x y => (core_op_mktStepLaws w o b i p e g h r x y).1
+
+theorem core_op_mktBufStepLaw (w : TypedWorld) (o : LiveOp) : forOp w o (MktBufStepLaw w.progId signers a a') :=
+  fun b i p e g h r x y => (core_op_mktStepLaws w o b i p e g h r x y).2
+
+theorem core_dispatch_mktInsStepLaw (w : TypedWorld) : forDispatch w (MktInsStepLaw w.progId signers a a') :=
+  fun b i p e g h r x y => (core_dispatch_mktStepLaws w b i p e g h r x y).1
+
+theorem core_dispatch_mktBufStepLaw (w : TypedWorld) : forDispatch w (MktBufStepLaw w.progId signers a a') :=
+  fun b i p e g h r x y => (core_dispatch_mktStepLaws w b i p e g h r x y).2
+
 private theorem bufResolvedSweep_authed_buffer_ge {a1 a2 : ChainAcct} (hSw : BufResolvedSweep a1 a2)
     (hNz : acctMktBufferAuth a1 ≠ Pubkey.zero) : (acctMktBuffer a1).toNat ≤ (acctMktBuffer a2).toNat := by
   have hPre : (bufPreSweep a1 a2).buffer = acctMktBuffer a1 ∧

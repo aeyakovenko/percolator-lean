@@ -15,8 +15,10 @@ def rows : OpcodeRows :=
     (3, handleClaimEpoch), (4, handleApplyGovProposal),
     (5, handleAllocRecord), (6, handleCloseReceiptCheckpoint),
     (7, handleCloseAppliedProposal), (8, handleVetoPendingActivation)]
-theorem dispatch_eq_of_opcode : Dispatches IncentivesModule.dispatch rows IErr.badOp :=
-  @dispatchRows_eq rows IErr.badOp
+checked_dispatch dispatch_eq_of_opcode for IncentivesModule.dispatch with rows else IErr.badOp
+  cursor_replay certified_incentivesModule_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 9 as certified_incentivesModule_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -30,15 +32,6 @@ theorem certified_incentivesModule_claimEpoch_sound
     HandlerGuarantee IncentivesModule.entrypoint obs post
       (incentives_claimEpoch_strictly_bounded x.ptr s post hLo hHi hRun) :=
   .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
-
-/-- Unknown opcodes (`op ≥ 9`) halt with `IErr.badOp` (`≠ 0`) on the checked ELF. -/
-theorem certified_incentivesModule_unknown_opcode_rejects :
-    RejectsFrom art IncentivesModule.dispatch IErr.badOp 9 :=
-  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
-
-theorem certified_incentivesModule_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
-    CursorReplayChainCommit cert IncentivesModule.dispatch expectedElfSize expectedSha256Hex :=
-  fullCursorReplay_chain_commit cert _
 
 end Percolator.Verify.TypedCertifiedIncentivesModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedIncentivesModule."
