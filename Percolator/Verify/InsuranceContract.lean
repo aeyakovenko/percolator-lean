@@ -1,4 +1,4 @@
-import LeanSVM.Verify.HandlerStore
+import LeanSVM.Verify.HandlerGuard
 import LeanSVM.Verify.MathSpecs
 import Percolator.Verify.PromiseDelayedExitFwdKit
 import Percolator.InsuranceModule
@@ -30,15 +30,14 @@ def queueFields (pending slot unlock cap : UInt64) : Contract.Words :=
   [(InsRecOff.pendingWithdrawShares, pending), (InsRecOff.withdrawRequestSlot, slot),
    (InsRecOff.withdrawUnlockSlot, unlock), (InsRecOff.exitCapPayout, cap)]
 
-def cancelFields (slot : UInt64) : Contract.Words :=
-  queueFields 0 0 0 0 ++ [(InsRecOff.startSlot, slot)]
+/-- The compiler and the database model use the same signed update. -/
+theorem cancel_layout : Record.Layout cancelAction := by
+  refine ⟨by decide, by decide, fun _ => List.cons_ne_nil _ _, fun slot => ?_⟩
+  simp [Contract.Fits, cancelAction, Writes.put, Writes.nil]
+  decide
 
-/-- Cancellation clears a queued withdrawal and restarts the risk clock.
-    The stored owner must sign even when no withdrawal is pending. -/
-def cancelContract (c : Chain) (receipt owner : Pubkey) : Contract :=
-  .seq (.signed owner) (.seq (.require ((c.acctOrEmpty receipt).data.size == InsReceipt.size.toNat &&
-    (recOf c receipt).magic == MAGIC_INS_RECPT && (recOf c receipt).owner == owner))
-    (.words receipt (cancelFields c.slot)))
+abbrev cancelContract (c : Chain) (receipt owner : Pubkey) : Contract :=
+  Record.model cancelAction c receipt owner
 
 variable {pid receipt owner : Pubkey} {c : Chain} {sg : List Pubkey}
 
@@ -47,15 +46,9 @@ theorem cancel_enabled :
       c.acctOrEmpty ↔ owner ∈ sg ∧ (c.acctOrEmpty receipt).owner = pid ∧
     (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
     (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).owner = owner := by
-  simp only [cancelContract, Contract.Enabled, Contract.apply, Bool.and_eq_true, beq_iff_eq]
-  constructor
-  · exact fun ⟨auth, ⟨⟨size, magic⟩, mine⟩, effects⟩ => ⟨auth, effects.1.2.1, size, magic, mine⟩
-  rintro ⟨auth, own, size, magic, mine⟩
-  refine ⟨auth, ⟨⟨size, magic⟩, mine⟩, Contract.words_enabled ?_ own ?_⟩
-  · simp [metaIsWritable, cancelMetas]
-  · rw [size]
-    simp [Contract.Fits, cancelFields, queueFields]
-    decide
+  rw [Record.enabled cancel_layout, iff_true_intro (show metaIsWritable (cancelMetas receipt owner) receipt =
+    true by simp [metaIsWritable, cancelMetas]), true_and]
+  rfl
 
 open MathSpecs Percolator.Verify.PromiseDelayedExitFwdKit
 

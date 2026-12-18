@@ -100,9 +100,6 @@ theorem peek_kind (hv : Valid) (h1 : 1 ≤ b.specs.length)
   unfold peekPoolKind
   svm_fwd using [fwd_of_eq hv.parseIxOnly_valid]
 
-private def cancelBody (p : Ptr) : SolanaM Unit :=
-  Contract.update p InsuranceModule.getClockSlot cancelFields (fun slot => log64 EVT_INS_CANCEL_WITHDRAW slot 0 0 0)
-
 /-- The market is the live Core instance the pool was bound to (owner, size, magic, `marketId`). -/
 def liveMkt (s : SvmState) (mkt : AccountView) (core idp : Ptr) : Bool :=
   decide (readPubkey s (AccountView.ownerPtr mkt) = readPubkey s core) &&
@@ -209,40 +206,37 @@ local notation "en" => Contract.Enabled (fun _ _ => False) (cancelContract c rec
 abbrev cancelEntry (S : LocalTxSetup c cm sg ix pid) (sp : UInt64) : SvmState :=
   { S.slots.sPre with stackSp := sp }
 
+/-- All signer and writable patterns and any trailing accounts, with distinct transaction keys. -/
+theorem cancel_record {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid)
+    (count : 2 ≤ ms.length) (tag : byteArrayRead ix 0 = 5) {sp : UInt64}
+    (room : StackRoom { S.slots.sPre with stackSp := sp } 41) (align : sp.toNat % 8 = 0) :
+    let i : Fin ms.length := ⟨0, by omega⟩
+    let j : Fin ms.length := ⟨1, count⟩
+    Verified (cancelContract c (S.slots.key i) (S.slots.key j)) (fun _ _ => False) ⟨pid, ms, sg⟩ c
+      { S.slots.sPre with stackSp := sp } (InsuranceModule.dispatch ACC_MEM_LO) (dirtyData S.slots [i])
+      (Record.Written cancelAction (S.slots.dataPtr 0) S.slots.sPre) :=
+  Record.verify cancel_layout S count tag (by decide)
+    ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1 dispatch_eq_of_opcode
+
 theorem cancel_verified (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix 0 = 5)
     {sp : UInt64} (room : StackRoom (cancelEntry S sp) 41) (align : sp.toNat % 8 = 0) :
     Verified (cancelContract c receipt owner) (fun _ _ => False) cs c (cancelEntry S sp)
       (InsuranceModule.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, slot!⟩]) fun t =>
       InsReceipt.read t (S.slots.dataPtr 0) = { recOf c receipt with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
-  have wr := S.metaWritable ⟨0, slot!⟩ rfl
-  have gate : Guard (cancelEntry S sp) (InsuranceModule.dispatch ACC_MEM_LO) en (cancelBody (S.slots.dataPtr 0)) := by
-    refine Guard.opcode S sp tag (by decide) (body := handleCancelWithdraw ACC_MEM_LO) dispatch_eq_of_opcode ?_
-    unfold handleCancelWithdraw
-    refine Guard.of_read (parsePair S sp PErr.aliasedAccounts slot!) ?_
-    exact (Guard.signed (i := ⟨0, slot!⟩) (j := ⟨1, slot!⟩) sp (S.facts 0 slot!) (S.facts 1 slot!) wr
-      (size := InsReceipt.size) (off := InsRecOff.owner) (magic := MAGIC_INS_RECPT) (by decide) (by decide)
-      (e₀ := Err.invalidAccountData) (e₁ := Err.missingRequiredSignature) (e₂ := Err.illegalOwner)
-      (e₃ := Err.invalidAccountData) (e₄ := PErr.invalidMagic) (e₅ := PErr.ownerMismatch)
-      (next := cancelBody (S.slots.dataPtr 0))).iff cancel_enabled.symm
-  refine gate.verify fun ok => ?_
+  have checked := cancel_record S slot! tag (sp := sp) room align
+  refine ⟨checked.valid, fun ok => ?_⟩
+  obtain ⟨r, t, run, u, before, after⟩ := checked.forward ok
+  refine ⟨r, t, run, ?_⟩
   have size := (cancel_enabled.mp ok).2.2.1
-  have ck := (fwd_clock_of InsuranceModule.getClockSlot) (cancelEntry S sp) room align
-  refine Contract.execute_update (s := cs) (b := S.slots) (i := ⟨0, slot!⟩) (sp := sp)
-    (fields := cancelFields) (finish := fun slot => log64 EVT_INS_CANCEL_WITHDRAW slot 0 0 0)
-    (x := c.slot) (fun _ => rfl) ?_ ck.1 (fun _ => Contract.logged ..) ?_
-  · change Contract.Fits (c.acctOrEmpty receipt).data.size _
-    rw [size]
-    simp [Contract.Fits, cancelFields, queueFields]
-    decide
-  intro u t before after
   have span := (S.facts 0 slot!).spanValid (w := InsReceipt.size) (Nat.le_of_eq size.symm)
   have pre : InsReceipt.read S.slots.sPre (AccountView.dataPtr (S.slots.slotPtr 0)) = recOf c receipt :=
     pre_view S ⟨0, slot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq size.symm)
   refine (InsReceipt.read_eq_of_memStackOr span after fun _ _ h => h).trans ?_
-  simp only [Contract.writeWords, cancelFields, queueFields, List.cons_append,
-    List.nil_append, TxSlotBundle.dataPtr, wr_start span, wr_cap span, wr_unlock span, wr_request span,
+  simp only [Contract.writeWords, cancelAction, Writes.put, Writes.nil, TxSlotBundle.dataPtr,
+    wr_start span, wr_cap span, wr_unlock span, wr_request span,
     wr_pending span, InsReceipt.read_eq_of_memStackOr span before fun _ _ h => h, pre]
+  rfl
 
 theorem cancel_refines (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix 0 = 5) :
     (cancelContract c receipt owner).Outcome (fun _ _ => False) cs c

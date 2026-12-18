@@ -957,9 +957,10 @@ theorem compiled_cancelWithdraw_resets_start_slot {input : Ptr} {s s' : SvmState
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.startSlot) = s.slot ∧
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
          s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) := by
-  unfold InsuranceModule.handleCancelWithdraw at h
+  simp only [InsuranceModule.handleCancelWithdraw, RecordAction.runEntry, signedRecord, cancelAction,
+    Writes.put, Writes.nil] at h
   svm_symexec h using [ins_clock]
-  exact ⟨receipt, owner, _, progId, hparse, hreq_1, hreq_5, fun (_ : SpanValid _ InsRecOff.size) => by svm_pres_close⟩
+  exact ⟨_, _, _, _, hparse, hreq_1, hreq_5, fun (_ : SpanValid _ InsRecOff.size) => by svm_pres_close⟩
 /-! ### Reincarnation guard and market transitions -/
 theorem compiled_requestWithdraw_live_binds_marketId {input : Ptr} {k : UInt8} {s s' : SvmState}
     (hSpLo : 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

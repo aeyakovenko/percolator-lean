@@ -40,6 +40,7 @@
      SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit an old pool PDA.
 -/
 import LeanSVM.Math
+import LeanSVM.RecordAction
 import LeanSVM.Token2022
 import Percolator.Layout
 
@@ -832,22 +833,20 @@ def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
 /-- Op 5 (`CancelWithdraw`): clear a queued withdrawal and restart the risk-reward clock
     (`startSlot := curSlot`). Accounts (2): `0. receipt (W)`, `1. owner (S)`.
     Ix data (`>= 1` byte): `[5]`. -/
-def handleCancelWithdraw (input : Ptr) : SolanaM Unit := do
-  let (receipt, owner, _, progId) ← parseStrict2 input PErr.aliasedAccounts
-  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr receipt
-  SolanaM.require ((← loadU32 rData InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-  let curSlot ← getClockSlot
-  storeU64 rData InsRecOff.pendingWithdrawShares 0
-  storeU64 rData InsRecOff.withdrawRequestSlot 0
-  storeU64 rData InsRecOff.withdrawUnlockSlot 0
-  storeU64 rData InsRecOff.exitCapPayout 0
-  storeU64 rData InsRecOff.startSlot curSlot
-  log64 EVT_INS_CANCEL_WITHDRAW curSlot 0 0 0
+@[inline] def cancelAction : RecordAction where
+  size := InsRecOff.size
+  magic := MAGIC_INS_RECPT
+  authority := InsRecOff.owner
+  aliasErr := PErr.aliasedAccounts
+  magicErr := PErr.invalidMagic
+  authErr := PErr.ownerMismatch
+  event := EVT_INS_CANCEL_WITHDRAW
+  fields := fun slot =>
+    .put InsRecOff.pendingWithdrawShares 0 <| .put InsRecOff.withdrawRequestSlot 0 <|
+    .put InsRecOff.withdrawUnlockSlot 0 <| .put InsRecOff.exitCapPayout 0 <| .put InsRecOff.startSlot slot .nil
+
+def handleCancelWithdraw (input : Ptr) : SolanaM Unit :=
+  cancelAction.runEntry getClockSlot input
 
 def handleDeposit (input : Ptr) : SolanaM Unit := do handleDepositK (← peekPoolKind input) input
 def handleWithdraw (input : Ptr) : SolanaM Unit := do handleWithdrawK (← peekPoolKind input) input

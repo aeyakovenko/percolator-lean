@@ -835,7 +835,8 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) := by
   refine contract_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩) (a := cancelContract c receipt owner)
     (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ ?_ funds
-  all_goals simp [cancelContract, cancelFields, queueFields, HandlerContract.Contract.words,
+  all_goals simp [cancelContract, HandlerContract.Record.model, InsuranceModule.cancelAction,
+    Writes.put, Writes.nil, HandlerContract.Contract.words,
     HandlerContract.Contract.Foreign, core, token]
 
 /-- For a live pool with a well-formed request, both queueing and rejection preserve custody. -/
