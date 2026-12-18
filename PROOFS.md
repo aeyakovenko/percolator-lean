@@ -75,9 +75,12 @@ The ten cursor-based companions declare their opcode tables locally. The SDK's
 replay theorem to each pinned size and digest. Eight tables use an upper bound for rejection.
 The two oracle adapters retain their explicit checks for unsupported opcodes.
 
-To read the 28 generated statements run `lake env lean scripts/DispatchStatements.lean`
-after building Percolator. The [audit script](scripts/DispatchStatements.lean) prints the
-elaborated types in name order and checks the count of each form.
+The [build](scripts/build-and-test.sh) runs the [dispatch audit](scripts/DispatchStatements.lean).
+To run it separately after building Percolator, use `lake env lean scripts/DispatchStatements.lean`.
+It prints both the declared and expanded types for the 28 generated statements below, nine
+Core certificate theorems and five Core routing theorems. The expansion shows each opcode
+table, ELF size and SHA-256 digest. The audit also prints Core's dispatcher with numeric
+opcodes and checks the declaration counts.
 
 | Theorem type | Count | What the theorem proves |
 | --- | ---: | --- |

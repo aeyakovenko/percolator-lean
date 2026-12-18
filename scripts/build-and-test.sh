@@ -11,6 +11,7 @@ lake build Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.Ora
   Percolator.EvilMatcher Percolator.LimitMatcher Percolator.OracleAmmMatcher \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
   Examples.Noop Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
+lake env lean -DwarningAsError=true scripts/DispatchStatements.lean
 lake build lean-svm:lean-svm
 
 LEAN_SVM_DIR=".lake/packages/lean-svm"
