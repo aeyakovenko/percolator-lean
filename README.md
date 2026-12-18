@@ -244,9 +244,9 @@ plus the bound market's accrued rewards.
 not give it authority over collateral, insurance, buffers or unrelated markets' reward pots.
 
 **Proof boundary (Compiled):**
-[Bound reward authorities](Percolator/Verify/TypedRewardModuleSpecs.lean#L128) ·
-[StartEpoch anti-spoof](Percolator/Verify/TypedRewardModuleSpecs.lean#L702) ·
-[Mismatched-market StartEpoch drain (< and ≥ minBatchQuote)](Percolator/Verify/TypedRewardModuleSpecs.lean#L769) ·
+[Bound reward authorities](Percolator/Verify/TypedRewardModuleSpecs.lean#L134) ·
+[StartEpoch anti-spoof](Percolator/Verify/TypedRewardModuleSpecs.lean#L712) ·
+[Mismatched-market StartEpoch drain (< and ≥ minBatchQuote)](Percolator/Verify/TypedRewardModuleSpecs.lean#L774) ·
 [Bid/claim checks and pool arithmetic](Percolator/Verify/TypedRewardModuleSpecs.lean#L39) ·
 [Mint extension policy](Percolator/Verify/TypedCompanionFixes.lean#L290).
 Account-database trace invariants and claim liveness are not in this stack.
@@ -388,8 +388,8 @@ successful `StartWindDown` required an active market with a stale oracle and no 
 shown to succeed ([Start (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L67) ·
 [Resolve (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L348)). `ClearDeadLeg` on a side with zero open
 interest and `ClaimResolved` with `posPnl < totalPosPnl` succeed as single transactions too
-([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L383) ·
-[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L527)). **No constructive compiled
+([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L384) ·
+[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L545)). **No constructive compiled
 wind-down sequence is proved.** [Permissionless progress](Percolator/Verify/PromiseCoreOutageWindDown.lean#L159) ·
 [Bounded exit game](Percolator/Verify/PromiseCoreOutageWindDown.lean#L173) ·
 [Resolved with open legs is excluded](Percolator/Verify/PromiseCoreOutageWindDown.lean#L184) ·
@@ -609,9 +609,9 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   [`op14_startWindDown_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L60) ·
   [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L340) ·
   [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L133) ·
-  [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L472) ·
-  [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L383) ·
-  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L527)
+  [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L484) ·
+  [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L384) ·
+  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L545)
 - **Core flat withdrawal** *(Compiled, forward; `#200` G3)*. `WithdrawCollateral` from a portfolio with no active leg,
   on classic SPL Token, succeeds on compiled `Core.dispatch` over any chain: `capital`, `totalCapital` and
   `vaultBalance` drop by the amount and the vault token account pays exactly that amount. A portfolio with an active leg
@@ -636,8 +636,8 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   that may differ from the mark, and commits the market with `qty` less on each side. **Off the mark the spread payer
   must close its leg in full** (`PayerOk`): an off-mark reduce whose payer keeps an open leg is not proved. Nor are
   ADL-reduced sides, unsettled legs, opening trades, the other modes and `TradeWithMatcher`.
-  [`core_dispatch_bilateral_reduce_close_exists`](Percolator/Verify/PromiseCoreTradeFwd.lean#L423) ·
-  [`partial_witness`](Percolator/Verify/PromiseCoreTradeFwd.lean#L499)
+  [`core_dispatch_bilateral_reduce_close_exists`](Percolator/Verify/PromiseCoreTradeFwd.lean#L400) ·
+  [`partial_witness`](Percolator/Verify/PromiseCoreTradeFwd.lean#L475)
 - **Companion backward safety** *(Compiled)*. Insurance and buffer withdrawals enforce `minPayout`. A vault withdrawal
   pays at most the pro-rata share of spot equity, given stack room at entry. Vault deposit, withdraw and cancel and
   LimitMatcher `CancelAll` need the owner's signature.

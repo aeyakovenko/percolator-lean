@@ -98,11 +98,17 @@ private theorem stamp_ok {c progKey dexKey marketKey : Ptr} {bump mode qDec tDec
     (ad : ACC_MEM_LO.toNat ≤ dexKey.toNat) (am : ACC_MEM_LO.toNat ≤ marketKey.toNat) (np : progKey.toNat + 32 ≤ 2 ^ 64)
     (nd : dexKey.toNat + 32 ≤ 2 ^ 64) (nm : marketKey.toNat + 32 ≤ 2 ^ 64)
     (mem : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → s.mem x = pre.mem x)
-    (h : (zeroWords c 0 (RewOff.size >>> 3) >>= fun _ => storeU32 c RewOff.magic MAGIC_REWARD >>= fun _ =>
-      storeU8 c RewOff.pdaBump bump >>= fun _ => storeU8 c RewOff.burnMode mode >>= fun _ =>
-      storeU8 c RewOff.quoteDecimals qDec >>= fun _ => storeU8 c RewOff.targetDecimals tDec >>= fun _ =>
-      pubkeyCopy (c + RewOff.percProg) progKey >>= fun _ => pubkeyCopy (c + RewOff.dex) dexKey >>= fun _ =>
-      pubkeyCopy (c + RewOff.market) marketKey >>= fun _ => storeU64 c RewOff.marketId mktId >>= fun _ =>
+    (h : (do
+      zeroWords c 0 (RewOff.size >>> 3)
+      storeU32 c RewOff.magic MAGIC_REWARD
+      storeU8 c RewOff.pdaBump bump
+      storeU8 c RewOff.burnMode mode
+      storeU8 c RewOff.quoteDecimals qDec
+      storeU8 c RewOff.targetDecimals tDec
+      pubkeyCopy (c + RewOff.percProg) progKey
+      pubkeyCopy (c + RewOff.dex) dexKey
+      pubkeyCopy (c + RewOff.market) marketKey
+      storeU64 c RewOff.marketId mktId
       tail) s = .ok () t)
     (keeps : ∀ u, tail u = .ok () t → memEqOutside t.mem u.mem
       (fun x => c.toNat + 104 ≤ x.toNat ∧ x.toNat < c.toNat + 352)) :
@@ -285,8 +291,10 @@ private theorem computeVirtBidsU64_succeeds (pot r : UInt64) (s : SvmState) (hSp
     rw [hEq, ceilMulDiv]
     exact (Nat.le_div_iff_mul_le (by decide)).mpr (Nat.add_le_add_right (Nat.mul_le_mul hPos hr) 999999)
   have hLeM : v ≤ MAX_VIRT_BIDS := UInt64.le_iff_toNat_le.mpr (hEq.symm ▸ hCeilLe)
-  have hTail : (Math.mulDiv64Ceil pot r POS_SCALE >>= fun v =>
-      SolanaM.require (v ≤ MAX_VIRT_BIDS) PErr.invalidParams >>= fun _ => pure v) s = .ok v s' :=
+  have hTail : (do
+      let v ← Math.mulDiv64Ceil pot r POS_SCALE
+      SolanaM.require (v ≤ MAX_VIRT_BIDS) PErr.invalidParams
+      pure v) s = .ok v s' :=
     (bind_ok_iff ..).mpr ⟨v, s', hOk, bind_ok (require_succeeds _ _ _ (decide_eq_true hLeM))⟩
   refine ⟨v, s', ?_, hGe1, hLeM, ⟨⟨fun x hx => hMem x (Nat.not_lt.mpr hx), hSlot, mulDiv64Ceil_cpiTrace pot r POS_SCALE
     s v s' hOk⟩, (Math.mulDiv64Ceil_ok_spec pot r POS_SCALE v s s' hSp.1 hOk).2.2.1.imp (congrArg _) fun h =>
@@ -297,16 +305,21 @@ private theorem computeVirtBidsU64_succeeds (pot r : UInt64) (s : SvmState) (hSp
       (by simpa [UInt64.toNat_div, show POS_SCALE.toNat = 1_000_000 from rfl] using hDiv (by assumption)))), hTail⟩
   · exact hTail
 private abbrev startEpochWriteBody (cfg epochAcc : AccountView) (curSlot endSlot newId epochPot excessRoll
-    virtBids : UInt64) : SolanaM Unit :=
-  zeroWords (dataPtr epochAcc) 0 (EpochOff.size >>> 3) >>= fun _ => storeU32 (dataPtr epochAcc) EpochOff.magic
-  MAGIC_EPOCH >>= fun _ => storeU8 (dataPtr epochAcc) EpochOff.settled 0 >>= fun _ => pubkeyCopy (dataPtr epochAcc +
-  EpochOff.cfg) (keyPtr cfg) >>= fun _ => storeU64 (dataPtr epochAcc) EpochOff.epochId newId >>= fun _ => storeU64
-  (dataPtr epochAcc) EpochOff.quotePot epochPot >>= fun _ => storeU64 (dataPtr epochAcc) EpochOff.virtBids virtBids >>=
-  fun _ => storeU64 (dataPtr epochAcc) EpochOff.startSlot curSlot >>= fun _ => storeU64 (dataPtr epochAcc)
-  EpochOff.endSlot endSlot >>= fun _ => pubkeyCopy (dataPtr cfg + RewOff.activeEpochAcc) (keyPtr epochAcc) >>= fun _ =>
-  storeU64 (dataPtr cfg) RewOff.activeEpochId newId >>= fun _ => storeU64 (dataPtr cfg) RewOff.activeQuote epochPot >>=
-  fun _ => storeU64 (dataPtr cfg) RewOff.rolloverQuote excessRoll >>= fun _ => log64 EVT_EPOCH_START newId epochPot
-  virtBids endSlot
+    virtBids : UInt64) : SolanaM Unit := do
+  zeroWords (dataPtr epochAcc) 0 (EpochOff.size >>> 3)
+  storeU32 (dataPtr epochAcc) EpochOff.magic MAGIC_EPOCH
+  storeU8 (dataPtr epochAcc) EpochOff.settled 0
+  pubkeyCopy (dataPtr epochAcc + EpochOff.cfg) (keyPtr cfg)
+  storeU64 (dataPtr epochAcc) EpochOff.epochId newId
+  storeU64 (dataPtr epochAcc) EpochOff.quotePot epochPot
+  storeU64 (dataPtr epochAcc) EpochOff.virtBids virtBids
+  storeU64 (dataPtr epochAcc) EpochOff.startSlot curSlot
+  storeU64 (dataPtr epochAcc) EpochOff.endSlot endSlot
+  pubkeyCopy (dataPtr cfg + RewOff.activeEpochAcc) (keyPtr epochAcc)
+  storeU64 (dataPtr cfg) RewOff.activeEpochId newId
+  storeU64 (dataPtr cfg) RewOff.activeQuote epochPot
+  storeU64 (dataPtr cfg) RewOff.rolloverQuote excessRoll
+  log64 EVT_EPOCH_START newId epochPot virtBids endSlot
 private theorem startEpoch_tail_writes (cfg epochAcc : AccountView) (curSlot endSlot newId epochPot excessRoll
     virtBids : UInt64) (s s' : SvmState) (hC : (dataPtr cfg).toNat + 408 < 2 ^ 64)
     (hE : (dataPtr epochAcc).toNat + 112 < 2 ^ 64) (hDisj : spansDisjoint (dataPtr cfg) 408 (dataPtr epochAcc) 112)
@@ -671,29 +684,26 @@ private theorem startEpoch_prefix_of_accounts {input : Ptr} {s : SvmState} {n : 
     (pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_true h).symm, rfl⟩
   have rq {p1 p2 : Ptr} {e : UInt64} (h : readPubkey s p1 = readPubkey s p2) : requireKeyEq p1 p2 e s = .ok () s :=
     (bind_ok_iff ..).mpr ⟨true, s, pk h, rfl⟩
-  have dl (a : AccountView) : AccountView.dataLen a s = .ok (s.readU64 (a + ABI.accDataLenOffset)) s := rfl
-  have u32 (p o : UInt64) : loadU32 p o s = .ok (s.readU32 (p + o)) s := rfl
-  have u64 (p o : UInt64) : loadU64 p o s = .ok (s.readU64 (p + o)) s := rfl
-  have q {a b e : UInt64} (h : a = b) : SolanaM.require (a == b) e s = .ok () s :=
-    require_succeeds _ _ _ (beq_iff_eq.mpr h)
-  have q32 {a b : UInt32} {e : UInt64} (h : a = b) : SolanaM.require (a == b) e s = .ok () s :=
-    require_succeeds _ _ _ (beq_iff_eq.mpr h)
-  have req := @require_succeeds
+  have q {α : Type} [BEq α] [LawfulBEq α] {a b : α} {e : UInt64} (h : a = b) :
+      SolanaM.require (a == b) e s = .ok () s := require_succeeds _ _ _ (beq_iff_eq.mpr h)
+  have dl (a : AccountView) (f : UInt64 → SolanaM Unit) :
+      (AccountView.dataLen a >>= f) s = f (s.readU64 (a + ABI.accDataLenOffset)) s := rfl
+  have u32 (p o : UInt64) (f : UInt32 → SolanaM Unit) : (loadU32 p o >>= f) s = f (s.readU32 (p + o)) s := rfl
+  have u64 (p o : UInt64) (f : UInt64 → SolanaM Unit) : (loadU64 p o >>= f) s = f (s.readU64 (p + o)) s := rfl
+  have rt (e : UInt64) (f : Unit → SolanaM Unit) : (SolanaM.require true e >>= f) s = f () s := rfl
   unfold handleStartEpoch checkRewardCfg
   rw [bind_ok hParse]
   dsimp only
   simp only [bind_assoc]
-  rw [bind_ok (req _ _ s (decide_eq_true (UInt64.le_iff_toNat_le.mpr (by simpa using hn)))), bind_ok hc0, bind_ok hc1,
-    bind_ok hc2, bind_ok hc3, bind_ok hc4, bind_ok hc5, bind_ok hc6, bind_ok hc7, bind_ok hc8, bind_ok (nd nd0),
-    bind_ok (nd nd1), bind_ok (nd nd2), bind_ok (nd nd3), bind_ok (nd nd4), bind_ok (nd nd5), bind_ok (nd nd6),
-    bind_ok (nd nd7), bind_ok (nd nd8), bind_ok (nd nd9), bind_ok (wr w0), bind_ok (req _ _ s rfl), bind_ok (wr w1),
-    bind_ok (req _ _ s rfl), bind_ok (pk ow0), bind_ok (req _ _ s rfl), bind_ok (dl cfg), bind_ok (q sz0),
-    bind_ok (u32 _ _), bind_ok (q32 mg0), bind_ok (pk ow1), bind_ok (req _ _ s rfl), bind_ok (dl epochAcc),
-    bind_ok (q sz1), bind_ok (u32 _ _), bind_ok (q32 z1), bind_ok (u64 _ _), bind_ok (q aq0), bind_ok (pk bp),
-    bind_ok (req _ _ s rfl), bind_ok (pk bd), bind_ok (req _ _ s rfl), bind_ok (pk bm), bind_ok (req _ _ s rfl),
-    bind_ok (pk bq), bind_ok (req _ _ s rfl), bind_ok (pk bv), bind_ok (req _ _ s rfl),
-    bind_ok ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, tp⟩), bind_ok (rq om), bind_ok (rq ov),
-    bind_ok (dl quoteVault), bind_ok (req _ _ s (decide_eq_true hLen)), bind_ok (pk hOwner), bind_ok (req _ _ s rfl)]
+  rw [bind_ok (require_succeeds _ _ _ (decide_eq_true (UInt64.le_iff_toNat_le.mpr (by simpa using hn))))]
+  simp only [bind_ok hc0, bind_ok hc1, bind_ok hc2, bind_ok hc3, bind_ok hc4, bind_ok hc5, bind_ok hc6, bind_ok hc7,
+    bind_ok hc8, bind_ok (nd nd0), bind_ok (nd nd1), bind_ok (nd nd2), bind_ok (nd nd3), bind_ok (nd nd4),
+    bind_ok (nd nd5), bind_ok (nd nd6), bind_ok (nd nd7), bind_ok (nd nd8), bind_ok (nd nd9), bind_ok (wr w0),
+    bind_ok (wr w1), bind_ok (pk ow0), bind_ok (pk ow1), bind_ok (pk bp), bind_ok (pk bd), bind_ok (pk bm),
+    bind_ok (pk bq), bind_ok (pk bv), bind_ok (pk hOwner), bind_ok (rq om), bind_ok (rq ov), bind_ok (q sz0),
+    bind_ok (q mg0), bind_ok (q sz1), bind_ok (q z1), bind_ok (q aq0), dl, u32, u64, rt,
+    bind_ok (require_succeeds _ _ _ (decide_eq_true hLen)),
+    bind_ok ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, tp⟩)]
 
 /-- Backward anti-spoof authorization theorem for `StartEpoch` (`#224`): every succeeding
     `handleStartEpoch` (and `RewardModule.entrypoint` at opcode `1`) verifies that `quoteVault`
@@ -739,19 +749,14 @@ private theorem startEpochPullAndTail_mismatch (cfg epochAcc dex mkt rewAuthPda 
   unfold startEpochPullAndTail
   rw [bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨rfl, rfl⟩), bind_ok (rfl : AccountView.dataLen mkt s = _)]
   split
-  · rw [bind_ok (rfl : loadU32 _ _ s = _), bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨rfl, rfl⟩), bind_ok (rfl : loadU64 _ _ s
-      = _), bind_ok (rfl : loadU64 _ _ s = _), bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨rfl, rfl⟩)]
-    dsimp only
-    rw [hLive]
+  all_goals
+    try
+      rw [bind_ok (rfl : loadU32 _ _ s = _), bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨rfl, rfl⟩),
+        bind_ok (rfl : loadU64 _ _ s = _), bind_ok (rfl : loadU64 _ _ s = _),
+        bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨rfl, rfl⟩)]
+      dsimp only
+      rw [hLive]
     rw [bind_ok (rfl : (pure false : SolanaM Bool) s = .ok false s)]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [bind_ok (rfl : (pure (0 : UInt64) : SolanaM UInt64) s = .ok 0 s),
-      bind_ok (rfl : (pure (0 : UInt8) : SolanaM UInt8) s = .ok 0 s)]
-    try dsimp only
-    rw [Bool.not_false, Bool.true_or,
-      ite_eq_right fun h : (0 : UInt64) > 0 => Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp h)]
-    exact hTail
-  · rw [bind_ok (rfl : (pure false : SolanaM Bool) s = .ok false s)]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [bind_ok (rfl : (pure (0 : UInt64) : SolanaM UInt64) s = .ok 0 s),
       bind_ok (rfl : (pure (0 : UInt8) : SolanaM UInt8) s = .ok 0 s)]

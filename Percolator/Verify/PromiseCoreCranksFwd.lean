@@ -62,9 +62,8 @@ local elab "unfold_check" : tactic => Lean.Elab.Tactic.liftMetaTactic1 fun g => 
 /-- The accounts of a leg crank: DEX, market, portfolio, all writable. No signer is listed. -/
 def crankMetas (dex mkt pfl : Pubkey) : List TxAccMeta := [⟨dex, true⟩, ⟨mkt, true⟩, ⟨pfl, true⟩]
 
-/-! Wire syntax over the ambient keys `dex mkt pfl` and chain `ch`: the meta list, a slot-bound proof, the account
-and data pointers of slot `i`, and (below) the chain records `M₀`, `H₀`, `L₀` of the market, header and leg `i`. -/
-local macro "M₃" : term => `(crankMetas $(Lean.mkIdent `dex) $(Lean.mkIdent `mkt) $(Lean.mkIdent `pfl))
+/-! Wire syntax over the ambient keys `dex mkt pfl` and chain `ch`: a slot-bound proof and the account and data
+pointers of slot `i`. -/
 scoped macro "slot!" : term => `(by simp [crankMetas])
 scoped notation "ptr" S:max i:max => TxSlotBundle.slotPtr (LocalTxSetup.slots S) i
 scoped notation "dat" S:max i:max => AccountView.dataPtr (TxSlotBundle.slotPtr (LocalTxSetup.slots S) i)
@@ -93,7 +92,7 @@ structure CrankWire (ch : Chain) (pid dex mkt pfl : Pubkey) (i : UInt64) : Prop 
 
 /-- State-level facts of the serialized input derived from `CrankWire`: the typed layout, the decoded records,
     the leg lookup, the market key, the data sizes, and the four prefix steps as run equations. -/
-structure Wired (S : LocalTxSetup ch M₃ signers ix pid) (i : UInt64) : Prop where
+structure Wired (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid) (i : UInt64) : Prop where
   pf : PFrame (dat S 0) (dat S 1) (dat S 2)
   ctx : Ctx S.slots.sPre S.slots.sPre (dat S 0) (dat S 1) (dat S 2) (legPtrAt (dat S 2) i) (dexOf ch dex)
     (mktOf ch mkt) (hdrOf ch pfl) (legOf ch pfl i.toNat)
@@ -111,8 +110,9 @@ structure Wired (S : LocalTxSetup ch M₃ signers ix pid) (i : UInt64) : Prop wh
   rq2 : ∀ {β : Type} (f : Unit → SolanaM β), (PortfolioHeader.require_dex (dat S 2) (AccountView.keyPtr (ptr S 0))
     PErr.dexMismatch >>= f) S.slots.sPre = f () S.slots.sPre
 
-private theorem slotPrep {α : Type} (S : LocalTxSetup ch M₃ signers ix pid) (j : Fin (M₃).length) (key : Pubkey)
-    (a : S.slots.acct j = ch.acctOrEmpty key) (hw : (M₃)[j.val].isWritable = true)
+private theorem slotPrep {α : Type} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    (j : Fin (crankMetas dex mkt pfl).length) (key : Pubkey) (a : S.slots.acct j = ch.acctOrEmpty key)
+    (hw : (crankMetas dex mkt pfl)[j.val].isWritable = true)
     (own : (ch.acctOrEmpty key).owner = pid) {sz : UInt64} (hz : (ch.acctOrEmpty key).data.size = sz.toNat)
     (c : TypedStructCodec α) (hc : c.size.toNat ≤ sz.toNat) :
     S.slots.sPre.readU8 (ptr S j.val + ABI.accIsWritableOffset) ≠ 0 ∧
@@ -128,7 +128,8 @@ private theorem slotPrep {α : Type} (S : LocalTxSetup ch M₃ signers ix pid) (
     f.spanValid (w := sz) e⟩
 
 /-- `CrankWire` gives `Wired` on any `LocalTxSetup` of the three accounts. -/
-theorem wire (S : LocalTxSetup ch M₃ signers ix pid) {i : UInt64} (w : CrankWire ch pid dex mkt pfl i) : Wired S i := by
+theorem wire (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid) {i : UInt64}
+    (w : CrankWire ch pid dex mkt pfl i) : Wired S i := by
   obtain ⟨own, size, magic, link, slot, hit, first⟩ := w
   have hp := fwd_unpack3 S.slots PErr.aliasedAccounts (Nat.le_refl 3) (fun _ _ => rfl)
   obtain ⟨w₀, o₀, e₀, l₀, rd, v₀⟩ := slotPrep S ⟨0, slot!⟩ dex (S.acct_eq ⟨0, slot!⟩ dex) rfl (own dex (by simp))
@@ -152,7 +153,7 @@ theorem wire (S : LocalTxSetup ch M₃ signers ix pid) {i : UInt64} (w : CrankWi
     iterate 7 svm_fwd_step
   obtain ⟨_, chk, e⟩ := chk
   subst e
-  have dj := fun (i j : Fin (M₃).length) (ne : i ≠ j) {wi wj : UInt64}
+  have dj := fun (i j : Fin (crankMetas dex mkt pfl).length) (ne : i ≠ j) {wi wj : UInt64}
       (hi : wi.toNat ≤ (S.slots.acct i).data.size) (hj : wj.toNat ≤ (S.slots.acct j).data.size) =>
     (u64_add_0 (dat S i.val) ▸ u64_add_0 (dat S j.val) ▸ S.dataDisjoint ne (oi := 0) (oj := 0) (wi := wi) (wj := wj)
       (Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (Nat.le_trans hi (Nat.le_add_right _ _)))
@@ -198,21 +199,24 @@ theorem Post.release {d m p i : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {
 /-- The committed chain decodes to the given records. -/
 def Landed (ch : Chain) (dex mkt pfl : Pubkey) (i : UInt64) (D : Dex) (M : Market) (H : PortfolioHeader) (L : Leg) :
     Prop := dexOf ch dex = D ∧ mktOf ch mkt = M ∧ hdrOf ch pfl = H ∧ legOf ch pfl i.toNat = L
-private theorem exitStruct {α : Type} {P : AgavePolicy} {S : LocalTxSetup ch M₃ signers ix pid} {t : SvmState}
-    (p : ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t) (j : Fin (M₃).length)
-    (hw : (M₃)[j.val].isWritable = true) (key : Pubkey) (hk : S.slots.key j = key) (c : TypedStructCodec α)
+private theorem exitStruct {α : Type} {P : AgavePolicy}
+    {S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid} {t : SvmState}
+    (p : ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t)
+    (j : Fin (crankMetas dex mkt pfl).length) (hw : (crankMetas dex mkt pfl)[j.val].isWritable = true)
+    (key : Pubkey) (hk : S.slots.key j = key) (c : TypedStructCodec α)
     (hs : c.size.toNat ≤ (S.slots.acct j).data.size) {R : α} (hr : c.read t (dat S j.val) = R) :
-    c.readBytes ((commitTx ch M₃ signers t).acctOrEmpty key).data = R :=
+    c.readBytes ((commitTx ch (crankMetas dex mkt pfl) signers t).acctOrEmpty key).data = R :=
   let ⟨_, l, r⟩ := p.readStruct (S.metaWritable j hw) key c hs hk
   (congrArg c.readBytes (congrArg ChainAcct.data (acctOrEmpty_of_lookup l))).trans (r.trans hr)
 /-- **Exit.** A successful routed run with a `Post` is an `ExitStep` of compiled `Core.dispatch` on the three
     accounts, and the committed chain decodes to the `Post` records. -/
-theorem Post.exit {P : AgavePolicy} (S : LocalTxSetup ch M₃ signers ix pid) (signed : P.Signed signers) {i : UInt64}
-    (hi : i.toNat < 8) (wd : Wired S i) (len : 0 < ix.size) {t : SvmState} {D : Dex} {M : Market}
-    {H : PortfolioHeader} {L : Leg} (run : route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre = .ok () t)
+theorem Post.exit {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    (signed : P.Signed signers) {i : UInt64} (hi : i.toNat < 8) (wd : Wired S i) (len : 0 < ix.size) {t : SvmState}
+    {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
+    (run : route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre = .ok () t)
     (q : Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t D M H L) :
     ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t ∧
-      Landed (commitTx ch M₃ signers t) dex mkt pfl i D M H L :=
+      Landed (commitTx ch (crankMetas dex mkt pfl) signers t) dex mkt pfl i D M H L :=
   have runD := (dispatch_route S len).trans run
   have p : ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t :=
     ⟨constructive_local_step S signed runD (q.mem.weaken fun x hx => hx.elim
@@ -227,10 +231,6 @@ theorem Post.exit {P : AgavePolicy} (S : LocalTxSetup ch M₃ signers ix pid) (s
     (congrArg (legLayout.readBytes (svm_codec Leg) · i.toNat)
       (congrArg ChainAcct.data (acctOrEmpty_of_lookup l₃))).trans
       ((r₃ i.toNat hi).trans ((congrArg (Leg.read t) (legLayout_ptr _ i)).trans q.rl))⟩
-
-local macro "M₀" : term => `(mktOf $(Lean.mkIdent `ch) $(Lean.mkIdent `mkt))
-local macro "H₀" : term => `(hdrOf $(Lean.mkIdent `ch) $(Lean.mkIdent `pfl))
-local macro "L₀" : term => `(legOf $(Lean.mkIdent `ch) $(Lean.mkIdent `pfl) (UInt64.toNat $(Lean.mkIdent `i)))
 
 /-! ## 2. `Op 13` (`ClearDeadLeg`) -/
 open LeanSVM.Verify.MathSpecs
@@ -348,7 +348,8 @@ theorem lockRebal_zero (o c t : UInt64) : lockRebal o 0 c t = (0, c + o, t - o) 
   · simp [lockRebal, h]
   · simp [lockRebal, u64_eq_zero_of_not_pos h]
 
-private theorem crankClockLeg {β : Type} (S : LocalTxSetup ch M₃ signers ix pid) {i : UInt64} (wd : Wired S i)
+private theorem crankClockLeg {β : Type} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    {i : UInt64} (wd : Wired S i)
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (c : Ctx S.slots.sPre S.slots.sPre (dat S 0) (dat S 1) (dat S 2) (legPtrAt (dat S 2) i) D M H L)
     (hit : LegMatch S.slots.sPre (dat S 2) M.marketId i)
@@ -380,23 +381,34 @@ private theorem crankClockLeg {β : Type} (S : LocalTxSetup ch M₃ signers ix p
     zero open interest, compiled `Core.dispatch` succeeds on a `ClearDeadLeg` transaction (no signer needed), the
     transaction is an `ExitStep`, and the committed chain has the market `clearedMkt`, the leg's lock released
     into capital (`closedHdr` of the refreshed header and leg) and the leg slot zeroed. -/
-theorem op13_clearDeadLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch M₃ signers ix pid)
+theorem op13_clearDeadLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
     (signed : P.Signed signers) (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.clearDeadLeg)
-    (w : CrankWire ch pid dex mkt pfl i) (status : (M₀).status = STATUS_ACTIVE ∨ (M₀).status = STATUS_WINDDOWN)
-    (fit : SyncFits L₀ M₀ H₀) (opn : (L₀).side ≠ SIDE_FLAT ∧ 0 < (L₀).rawBasis)
-    (settled : (L₀).posPnl = 0 ∧ (L₀).entryK = kSideOf M₀ (L₀).side)
-    (dead : oiOf L₀ M₀ = 0) (raw : (L₀).rawBasis ≤ rawOf L₀ M₀) (act : 1 ≤ (M₀).activeLegs.toNat) :
+    (w : CrankWire ch pid dex mkt pfl i)
+    (status : (mktOf ch mkt).status = STATUS_ACTIVE ∨ (mktOf ch mkt).status = STATUS_WINDDOWN)
+    (fit : SyncFits (legOf ch pfl i.toNat) (mktOf ch mkt) (hdrOf ch pfl))
+    (opn : (legOf ch pfl i.toNat).side ≠ SIDE_FLAT ∧ 0 < (legOf ch pfl i.toNat).rawBasis)
+    (settled : (legOf ch pfl i.toNat).posPnl = 0 ∧
+      (legOf ch pfl i.toNat).entryK = kSideOf (mktOf ch mkt) (legOf ch pfl i.toNat).side)
+    (dead : oiOf (legOf ch pfl i.toNat) (mktOf ch mkt) = 0)
+    (raw : (legOf ch pfl i.toNat).rawBasis ≤ rawOf (legOf ch pfl i.toNat) (mktOf ch mkt))
+    (act : 1 ≤ (mktOf ch mkt).activeLegs.toNat) :
     ∃ t nM nI, ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t ∧
-      nM.toNat = newMarginNat L₀ M₀ (M₀).mmBps ∧ nI.toNat = newMarginNat L₀ M₀ (M₀).imBps ∧
-      Landed (commitTx ch M₃ signers t) dex mkt pfl i (dexOf ch dex) (clearedMkt M₀ L₀)
-        (closedHdr (syncHdr H₀ L₀ nM nI) (syncLeg H₀ L₀ M₀ ch.slot nM nI)) zeroLeg := by
+      nM.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).mmBps ∧
+      nI.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).imBps ∧
+      Landed (commitTx ch (crankMetas dex mkt pfl) signers t) dex mkt pfl i (dexOf ch dex)
+        (clearedMkt (mktOf ch mkt) (legOf ch pfl i.toNat))
+        (closedHdr (syncHdr (hdrOf ch pfl) (legOf ch pfl i.toNat) nM nI)
+          (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) zeroLeg := by
   have wd := wire S w
   have hi := w.slot
   have f := wd.pf.leg hi
   suffices h : ∃ b t, handleClearDeadLeg ACC_MEM_LO S.slots.sPre = .ok b t ∧ ∃ nM nI,
-      nM.toNat = newMarginNat L₀ M₀ (M₀).mmBps ∧ nI.toNat = newMarginNat L₀ M₀ (M₀).imBps ∧
-      Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t (dexOf ch dex) (clearedMkt M₀ L₀)
-        (closedHdr (syncHdr H₀ L₀ nM nI) (syncLeg H₀ L₀ M₀ ch.slot nM nI)) zeroLeg by
+      nM.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).mmBps ∧
+      nI.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).imBps ∧
+      Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t (dexOf ch dex)
+        (clearedMkt (mktOf ch mkt) (legOf ch pfl i.toNat))
+        (closedHdr (syncHdr (hdrOf ch pfl) (legOf ch pfl i.toNat) nM nI)
+          (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) zeroLeg by
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q⟩ := h
     have e := q.exit S signed hi wd tag.1 ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
     exact ⟨t, nM, nI, e.1, hM, hI, e.2⟩
@@ -469,22 +481,28 @@ open Percolator.Verify.AbstractTradeAndLiqSpecs (resolvedPayout)
     `ExitStep`, and the committed chain has the header margins re-derived and the leg equal to
     `released (syncLeg ...)`: a non-releasable leg is stamped with `lastRefreshSlot := ch.slot` and the new
     margins, a releasable flat leg is zeroed. -/
-theorem op10_refreshLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch M₃ signers ix pid)
+theorem op10_refreshLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
     (signed : P.Signed signers) (tag : ix.size = 1 ∧ byteArrayRead ix 0 = IxOp.refreshLeg)
-    (w : CrankWire ch pid dex mkt pfl i) (status : (M₀).status = STATUS_ACTIVE ∨ (M₀).status = STATUS_WINDDOWN)
-    (fit : SyncFits L₀ M₀ H₀)
-    (settled : (L₀).posPnl = 0 ∧
-      ((L₀).side ≠ SIDE_FLAT → 0 < (L₀).rawBasis.toNat → (L₀).entryK = kSideOf M₀ (L₀).side)) :
+    (w : CrankWire ch pid dex mkt pfl i)
+    (status : (mktOf ch mkt).status = STATUS_ACTIVE ∨ (mktOf ch mkt).status = STATUS_WINDDOWN)
+    (fit : SyncFits (legOf ch pfl i.toNat) (mktOf ch mkt) (hdrOf ch pfl))
+    (settled : (legOf ch pfl i.toNat).posPnl = 0 ∧
+      ((legOf ch pfl i.toNat).side ≠ SIDE_FLAT → 0 < (legOf ch pfl i.toNat).rawBasis.toNat →
+        (legOf ch pfl i.toNat).entryK = kSideOf (mktOf ch mkt) (legOf ch pfl i.toNat).side)) :
     ∃ t nM nI, ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t ∧
-      nM.toNat = newMarginNat L₀ M₀ (M₀).mmBps ∧ nI.toNat = newMarginNat L₀ M₀ (M₀).imBps ∧
-      Landed (commitTx ch M₃ signers t) dex mkt pfl i (dexOf ch dex) M₀ (syncHdr H₀ L₀ nM nI)
-        (released (syncLeg H₀ L₀ M₀ ch.slot nM nI)) := by
+      nM.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).mmBps ∧
+      nI.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).imBps ∧
+      Landed (commitTx ch (crankMetas dex mkt pfl) signers t) dex mkt pfl i (dexOf ch dex) (mktOf ch mkt)
+        (syncHdr (hdrOf ch pfl) (legOf ch pfl i.toNat) nM nI)
+        (released (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) := by
   have wd := wire S w
   have hi := w.slot
   suffices h : ∃ b t, handleRefreshLeg ACC_MEM_LO S.slots.sPre = .ok b t ∧ ∃ nM nI,
-      nM.toNat = newMarginNat L₀ M₀ (M₀).mmBps ∧ nI.toNat = newMarginNat L₀ M₀ (M₀).imBps ∧
-      Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t (dexOf ch dex) M₀ (syncHdr H₀ L₀ nM nI)
-        (released (syncLeg H₀ L₀ M₀ ch.slot nM nI)) by
+      nM.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).mmBps ∧
+      nI.toNat = newMarginNat (legOf ch pfl i.toNat) (mktOf ch mkt) (mktOf ch mkt).imBps ∧
+      Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t (dexOf ch dex) (mktOf ch mkt)
+        (syncHdr (hdrOf ch pfl) (legOf ch pfl i.toNat) nM nI)
+        (released (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) by
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q⟩ := h
     have e := q.exit S signed hi wd (tag.1 ▸ Nat.one_pos) ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
     exact ⟨t, nM, nI, e.1, hM, hI, e.2⟩
@@ -524,21 +542,26 @@ def claimMkt (M : Market) (L : Leg) (pay : UInt64) : Market :=
     `ExitStep`, and the committed chain has `capital` credited with exactly `resolvedPayout`, the pool, residual
     and pending-PnL totals debited, and the leg `released` with `posPnl := 0`. `ClaimFits` requires the strict
     `L₀.posPnl.toNat < M₀.totalPosPnl.toNat`, so `totalPosPnl` stays positive and the dust sweep is a no-op. -/
-theorem op17_claimResolved_constructive {P : AgavePolicy} (S : LocalTxSetup ch M₃ signers ix pid)
+theorem op17_claimResolved_constructive {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
     (signed : P.Signed signers) (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.claimResolved)
-    (w : CrankWire ch pid dex mkt pfl i) (resolved : (M₀).status = STATUS_RESOLVED)
-    (flat : (L₀).side = SIDE_FLAT ∧ (L₀).rawBasis = 0) (win : 0 < (L₀).posPnl)
-    (fits : ClaimFits (dexOf ch dex) M₀ H₀ L₀) :
+    (w : CrankWire ch pid dex mkt pfl i) (resolved : (mktOf ch mkt).status = STATUS_RESOLVED)
+    (flat : (legOf ch pfl i.toNat).side = SIDE_FLAT ∧ (legOf ch pfl i.toNat).rawBasis = 0)
+    (win : 0 < (legOf ch pfl i.toNat).posPnl)
+    (fits : ClaimFits (dexOf ch dex) (mktOf ch mkt) (hdrOf ch pfl) (legOf ch pfl i.toNat)) :
     ∃ t pay, ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩] t ∧
-      pay.toNat = resolvedPayout M₀ L₀ ∧
-      Landed (commitTx ch M₃ signers t) dex mkt pfl i (claimDex (dexOf ch dex) pay) (claimMkt M₀ L₀ pay)
-        { H₀ with capital := (H₀).capital + pay } (released { L₀ with posPnl := 0 }) := by
+      pay.toNat = resolvedPayout (mktOf ch mkt) (legOf ch pfl i.toNat) ∧
+      Landed (commitTx ch (crankMetas dex mkt pfl) signers t) dex mkt pfl i
+        (claimDex (dexOf ch dex) pay) (claimMkt (mktOf ch mkt) (legOf ch pfl i.toNat) pay)
+        { hdrOf ch pfl with capital := (hdrOf ch pfl).capital + pay }
+        (released { legOf ch pfl i.toNat with posPnl := 0 }) := by
   have wd := wire S w
   have hi := w.slot
   suffices h : ∃ b t, handleClaimResolved ACC_MEM_LO S.slots.sPre = .ok b t ∧ ∃ pay : UInt64,
-      pay.toNat = resolvedPayout M₀ L₀ ∧ Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t
-        (claimDex (dexOf ch dex) pay) (claimMkt M₀ L₀ pay) { H₀ with capital := (H₀).capital + pay }
-        (released { L₀ with posPnl := 0 }) by
+      pay.toNat = resolvedPayout (mktOf ch mkt) (legOf ch pfl i.toNat) ∧
+      Post (dat S 0) (dat S 1) (dat S 2) i S.slots.sPre t
+        (claimDex (dexOf ch dex) pay) (claimMkt (mktOf ch mkt) (legOf ch pfl i.toNat) pay)
+        { hdrOf ch pfl with capital := (hdrOf ch pfl).capital + pay }
+        (released { legOf ch pfl i.toNat with posPnl := 0 }) by
     obtain ⟨⟨⟩, t, run, pay, hp, q⟩ := h
     have e := q.exit S signed hi wd tag.1 ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
     exact ⟨t, pay, e.1, hp, e.2⟩
