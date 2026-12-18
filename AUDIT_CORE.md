@@ -30,7 +30,7 @@
 ## 1. What a Human Auditor Actually Has to Read
 
 Assuming trust in the Lean 4 kernel and the pinned `lean-svm` runtime model
-(`4cfe5c4c1d86e2995624a4189493bb068ec8427b`), the audit surface is the on-chain source plus the statements of
+(`8fc86db066ca35763345f06027624e9eafce95e5`), the audit surface is the on-chain source plus the statements of
 the theorems below.
 
 | Step | Files | LOC | What to check |
@@ -40,7 +40,7 @@ the theorems below.
 | **C. Compiled Core promises** | [`PromiseCoreOutageWindDown`](Percolator/Verify/PromiseCoreOutageWindDown.lean), [`PromiseCoreLiqAndAdl`](Percolator/Verify/PromiseCoreLiqAndAdl.lean), [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean), [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `1,048` | Statements about the real handlers, each marked compiled, arithmetic or model in its docstring. |
 | **D. Handler and kernel specs** | `AbstractSimpleSpecs`, `AbstractVaultSpecs*`, `AbstractTradeAndLiqSpecs`, `AbstractKernelSpecs*` | `4,936` | Per-handler and per-kernel backward specs (§3, §4). |
 | **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L249) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L375) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1075), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L199), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), and the trace theorems. |
-| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/4cfe5c4c1d86e2995624a4189493bb068ec8427b/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
+| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/8fc86db066ca35763345f06027624e9eafce95e5/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
 | **G. Runtime model** | pinned `lean-svm` | — | Trusted. |
 
 The ten companion programs are outside the Core's trust base: Core holds no companion key. Their specs are
@@ -314,7 +314,7 @@ kernels in source.
 | **4** | `handleUpdateOracle` | [`handleUpdateOracle`](Percolator/Core/SimpleOps.lean#L179) | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L529) | [`updateOracle_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L137), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
 | **5** | `handleInitPortfolio` | [`handleInitPortfolio`](Percolator/Core/SimpleOps.lean#L261) | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L195) | — |
 | **6** | `handleDepositCollateral` | [`handleDepositCollateral`](Percolator/Core/VaultOps.lean#L36) | [`handleDepositCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L300) | [`depositCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L163) |
-| **7** | `handleWithdrawCollateral` | [`handleWithdrawCollateral`](Percolator/Core/VaultOps.lean#L59) | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L401) | [`withdrawCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L173), [`compiled_withdraw_guards_match_model`](Percolator/Verify/PromiseCoreFlatExit.lean#L144) |
+| **7** | `handleWithdrawCollateral` | [`handleWithdrawCollateral`](Percolator/Core/VaultOps.lean#L59) | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L404) | [`withdrawCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L173), [`compiled_withdraw_guards_match_model`](Percolator/Verify/PromiseCoreFlatExit.lean#L144) |
 | **8** | `handleDepositInsurance` | [`handleDepositInsurance`](Percolator/Core/VaultOps.lean#L108) | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L203) | — |
 | **9** | `handleWithdrawInsurance` | [`handleWithdrawInsurance`](Percolator/Core/VaultOps.lean#L140) | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L207) | — |
 | **10** | `handleRefreshLeg` | [`handleRefreshLeg`](Percolator/Core/TradeAndLiqOps.lean#L75) | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L410) | — |

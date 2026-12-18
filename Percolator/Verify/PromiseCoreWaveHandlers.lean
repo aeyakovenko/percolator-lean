@@ -370,7 +370,7 @@ theorem handler_foreign_kept (o : LiveOp) (ho : TokenOp o)
     obtain ⟨_, -, -, -, -, pre, pg, -⟩ := handleDepositCollateral_complete hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg.1
   case withdrawCollateral =>
-    obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol hNe22 funds run
+    obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol hNe22 funds .empty run
     exact postGen_foreign (by decide) (by decide) pre pg.1
   case depositInsurance =>
     obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleDepositInsurance_gen_noWrap hB hPol hNe22 funds run

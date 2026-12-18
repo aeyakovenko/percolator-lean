@@ -322,7 +322,7 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
     exact ⟨kept, slotKey_eq b (i := 2) ▸ Auth.signer, UInt64.lt_iff_toNat_lt.mp hPos, dm_dep hInv dm nwV⟩
   case withdrawCollateral =>
     obtain ⟨b, Auth, hPos, -, seed, funded, Pre, ⟨Post, _⟩, ⟨_, lookup, legs⟩, -, ownerEq, _⟩ :=
-      handleWithdrawCollateral_complete hB hPol w.hProgNe2022 hScope.funds hRun
+      handleWithdrawCollateral_complete hB hPol w.hProgNe2022 hScope.funds .empty hRun
     obtain ⟨_, lookup', -, size, read⟩ := Post.stateCommit
     cases lookup.symm.trans lookup'
     obtain ⟨kept, dm⟩ := transferStep (o := .withdrawCollateral) hInv h22 hSig Pre Post

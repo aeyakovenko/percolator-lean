@@ -259,7 +259,11 @@ private def contextState (s : SvmState) (pidPtr start count : Ptr) : SvmState :=
   ((((({ s with stackSp := contextPtr }).writeU64 (contextPtr + 0) pidPtr).writeU64
     (contextPtr + 8) 0).writeU64 (contextPtr + 16) 0).writeU64
       (contextPtr + 24) start).writeU64 (contextPtr + 32) count
-theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : SolanaM Unit} {start count : Ptr}
+private theorem frameSiblings (ctx s : SvmState) (f id a n cur j : Ptr) :
+    SiblingsFresh (withFrame ctx s) f id a n cur j = SiblingsFresh s f id a n cur j := rfl
+private theorem frameLeg (ctx s : SvmState) (p : Ptr) : Leg.read (withFrame ctx s) p = Leg.read s p := rfl
+
+theorem withdraw_fresh (ctx : SvmState) {b : Slots c metas signers ix pid} {tail : SolanaM Unit} {start count : Ptr}
     {post : SvmState} (hf : SpanValid (b.dataPtr 1) portfolioLayout.totalSize)
     (h : (do
       let curSlot ← Percolator.Core.Kernels.getClockSlot
@@ -270,7 +274,8 @@ theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : SolanaM Unit} 
       FreshCtx.set_trailStart freshCtx start
       FreshCtx.set_trailCnt freshCtx count
       checkAllLegsFreshLoop (b.dataPtr 1) freshCtx curSlot 0 true
-      tail) (b.sPreCpi hCpi) = .ok () post) : ∃ fresh, MemStackOr b.sPre fresh (TxCommitFrame.dirtyData b []) ∧
+      tail) (withFrame ctx (b.sPreCpi hCpi)) = .ok () post) :
+    ∃ fresh, MemStackOr b.sPre fresh (TxCommitFrame.dirtyData b []) ∧
       (∀ j, j < MAX_LEGS → Leg.read fresh (legPtrAt (b.dataPtr 1) j) = Leg.read b.sPre (legPtrAt (b.dataPtr 1) j)) ∧
       449 ≤ fresh.stackSp.toNat ∧ fresh.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
       fresh.cpiHandler = hCpi ∧ fresh.callerProgramId = pubkeyToBytes pid ∧
@@ -279,9 +284,9 @@ theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : SolanaM Unit} 
       SiblingsFresh b.sPre (b.dataPtr 1) b.progIdPtr start count c.slot 0 ∧ tail fresh = .ok () post := by
   obtain ⟨cur, clk, hClk, run⟩ := (bind_ok_iff ..).mp h
   have hReset := serializeTx_resets_runtime c metas signers ix pid
-  have hSp0 : (b.sPreCpi hCpi).stackSp = STACK_MEM_HI := hReset.1
-  have top : (b.sPreCpi hCpi).stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_of_eq (congrArg _ hSp0)
-  obtain ⟨tClk, hGet, hClkFr, hClkSp, _⟩ := SlotFrameAuto.getClockSlot_succeeds (b.sPreCpi hCpi)
+  have hSp0 : (withFrame ctx (b.sPreCpi hCpi)).stackSp = STACK_MEM_HI := hReset.1
+  have top : (withFrame ctx (b.sPreCpi hCpi)).stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_of_eq (congrArg _ hSp0)
+  obtain ⟨tClk, hGet, hClkFr, hClkSp, _⟩ := SlotFrameAuto.getClockSlot_succeeds (withFrame ctx (b.sPreCpi hCpi))
     ⟨hSp0 ▸ by decide, top⟩ (hSp0 ▸ by decide)
   cases ((kernel_getClock_iff ..).mp hClk).symm.trans hGet
   have hClkSp' : clk.stackSp = STACK_MEM_HI - 40 := UInt64.toNat_inj.mp (hClkSp.trans (congrArg (·.toNat - 40) hSp0))
@@ -290,7 +295,7 @@ theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : SolanaM Unit} 
   obtain rfl : fc = contextPtr := hfc.trans (congrArg (· - _) hClkSp')
   iterate 5 svm_peel run
   obtain ⟨_, fresh, hFresh, next⟩ := (bind_ok_iff ..).mp run
-  have sf : FreshFrame 80 (b.sPreCpi hCpi) (contextState clk b.progIdPtr start count) := by
+  have sf : FreshFrame 80 (withFrame ctx (b.sPreCpi hCpi)) (contextState clk b.progIdPtr start count) := by
     refine ⟨⟨hSp0 ▸ (by decide : STACK_MEM_HI.toNat - 80 ≤ contextPtr.toNat),
       hSp0 ▸ (by decide : contextPtr.toNat ≤ STACK_MEM_HI.toNat)⟩,
       ⟨hClkFr.cpiEq, hClkFr.progEq, hClkFr.privEq,
@@ -310,10 +315,11 @@ theorem withdraw_fresh {b : Slots c metas signers ix pid} {tail : SolanaM Unit} 
   simp (disch := first | decide | svm_disj) only [contextState, readU64_writeU64_same',
     readU64_writeU64_disjoint_span] at hfresh
   exact ⟨fresh, fun x hx => ff.above x (Nat.le_of_not_gt fun hs => hx (Or.inl hs)),
-    fun j hj => (leg_kept hf (UInt64.lt_iff_toNat_lt.mp hj) top ff).trans (readCpi Leg.read b _),
+    fun j hj => (leg_kept hf (UInt64.lt_iff_toNat_lt.mp hj) top ff).trans
+      ((frameLeg _ _ _).trans (readCpi Leg.read b _)),
     Nat.le_trans (hSp0 ▸ by decide) ff.stack.1, ff.stack.2, ff.rt.1, ff.rt.2.1.trans hReset.2.2.2.2, ff.rt.2.2.1,
     ff.rt.2.2.2,
-    (readCpi (fun s _ => SiblingsFresh s _ _ _ _ _ 0) b 0).mp hfresh, next⟩
+    (readCpi (fun s _ => SiblingsFresh s _ _ _ _ _ 0) b 0).mp ((frameSiblings _ _ _ _ _ _ _ _).mp hfresh), next⟩
 theorem empty_frame_read {α : Type} (codec : TypedStructCodec α)
     {b : Slots c metas signers ix pid} {i : Fin 7} {s t : SvmState}
     (h : MemStackOr s t (TxCommitFrame.dirtyData b [])) (hv : SpanValid (b.dataPtr i.val) codec.size) :
@@ -509,6 +515,18 @@ theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
   obtain ⟨_, funded, noOverflow, debit, credit⟩ := eff.spl.effect.2.resolve_left (eff.distinct ∘ And.left)
   rw [show splBalance s (b.slotPtr src.val) = _ from congrArg VaultTokenFields.amount eff.srcRead] at funded debit
   rw [show splBalance s (b.slotPtr dst.val) = _ from congrArg VaultTokenFields.amount eff.dstRead] at noOverflow credit
+  have creditWord : (splBalance b.sPre (b.slotPtr dst.val)).toNat + amount.toNat =
+      (splBalance post (b.slotPtr dst.val)).toNat := by
+    have fit : VaultTokenFields.size.toNat ≤ (b.acct dst).data.size := eff.dstSize ▸ by decide
+    have pre := congrArg VaultTokenFields.amount (VaultTokenFields.readBytes_eq_read_pre b (nd dst) fit)
+    have valid := FrameAuto.slot_spanValid (slotPrefix (b := b) (i := dst) (w := 253)) (nd dst)
+    have after : AccMemUnchanged post t (b.slotPtr dst.val) 253 := sameDst
+    have eq : splBalance post (b.slotPtr dst.val) = splBalance t (b.slotPtr dst.val) :=
+      congrArg VaultTokenFields.amount (VaultTokenFields.read_eq_of_mem_agree
+        (FrameAuto.slot_spanValid (FrameAuto.slot_data_span (nd dst) (Nat.le_add_right_of_le fit)) (nd dst))
+        (after.subspan (off := ABI.accDataOffset) valid (by decide)).symm)
+    rw [eq, credit, MathAuto.toNat_add_eq noOverflow]
+    exact congrArg (fun x => x.toNat + amount.toNat) pre.symm
   have dexRead := hdr.trans (hd.trans (congrArg du dp.symm))
   have kept i hi := closeAuth_kept b (i := i) (nd src) (nd dst) (fun e => eff.distinct (e ▸ rfl)) hi eff.spl.frame
   have stRead := (rbA.readStruct codec a.fits).trans (ha.trans (congrArg au (a.readPre codec (nd 1)).symm))
@@ -525,7 +543,8 @@ theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
         funded, hsa.trans debit, hsmg, hsx.trans ((kept _ (.inl rfl)).trans (congrArg (·.closeOpt) eff.srcRead))⟩,
       ⟨d2, hdc2, hdo2, hdsz2, hdm, hdw, hds,
         hdd.trans (eff.spl.dstDelegate.trans (congrArg VaultTokenFields.delegateOpt eff.dstRead)),
-        noOverflow, hda.trans credit, hdmg, hx.trans ((kept _ (.inr rfl)).trans (congrArg (·.closeOpt) eff.dstRead))⟩⟩,
+        noOverflow, hda.trans credit, hdmg, hx.trans ((kept _ (.inr rfl)).trans (congrArg (·.closeOpt) eff.dstRead))⟩,
+      creditWord⟩,
     fun h22 => absurd (htok.symm.trans h22) (by decide), fun h22 => absurd (htok.symm.trans h22) (by decide),
     fun k old h0 h1 hs hd hk => ⟨old, (other_slots b funds.existing frSlots h0 h1 hs hd).1 old hk, rfl, rfl⟩,
     fun k h0 h1 hs ht => (other_slots b funds.existing frSlots h0 h1 hs ht).2⟩

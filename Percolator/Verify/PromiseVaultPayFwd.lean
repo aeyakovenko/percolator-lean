@@ -605,7 +605,7 @@ theorem dust_burn (h : Ready s i specs width) (checks : MarketChecks s i specs) 
 theorem paying_reaches_core (h : Ready s i specs width) (checks : MarketChecks s i specs) (pos : pay > 0) :
     ∃ t, AtCore s i specs t := by
   obtain ⟨v, vr, deb, run⟩ := h.burned checks
-  obtain ⟨t, tr, tf, table, invoke⟩ := stage_forward 1208 (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) vr
+  obtain ⟨t, tr, tf, -, table, invoke⟩ := stage_forward 1208 (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) vr
   refine ⟨t, tr, deb.stack h.shape tf, table, ?_⟩
   refine run.trans ((congrFun (ite_eq_left pos) _).trans ?_)
   unfold stage at invoke

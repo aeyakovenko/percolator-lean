@@ -231,6 +231,28 @@ inductive CashOp : LiveOp → UInt64 → Kit.CashChange → Prop
 abbrev CalleeFunds (mem : Ptr → UInt8) (inv : CpiInvocation) : Prop :=
   ExitViewAuto.TransferFunds (calleeViewChain mem inv) (calleeViewMetas mem inv)
 
+private theorem CoreCpiRun.view {cs t o} (run : CoreCpiRun pid inner linked mem proposed inv cs t o)
+    (policy : CpiPolicyAgave pid (fun m i => (inner m i).1)) :
+    AgaveTxBounds (calleeViewChain mem inv) (calleeViewMetas mem inv) (calleeViewSigners mem inv)
+      (calleeViewIx mem inv) ∧ CpiPolicyAgave pid cs.cpiHandler ∧
+    withFrame cs (serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
+      (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler) = cs := by
+  have hm := run.marshal
+  obtain ⟨bounds, same⟩ := marshalCpiCalleeStateWith_view hm
+  have pol : CpiPolicyAgave pid cs.cpiHandler := by
+    unfold marshalCpiCalleeStateWith at hm
+    split at hm
+    · cases hm
+      exact policy
+    · contradiction
+  exact ⟨bounds, pol, (congrArg (withFrame cs) same.symm).trans (CpiReadback.restore cs)⟩
+
+private theorem calleePtr {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved)
+    (i : Nat) : calleeData mem inv i = AccountView.dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs (calleeViewChain mem inv) (calleeViewMetas mem inv) (calleeViewSigners mem inv)) i) := by
+  unfold calleeData
+  rw [← canonSpec_accPtr, ← calleeView_canon res, canonSpec_accPtr]
+
 private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch : Kit.CashChange}
     (run : CoreCpiRun pid inner linked mem proposed inv cs t o) (which : CashOp o off ch)
     (funds : CalleeFunds mem inv)
@@ -242,27 +264,15 @@ private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch 
       t.readU64 (p + off) = ch.update (cs.readU64 (p + off)) amt ∧
       t.readU64 (p + MktOff.insFronted) = cs.readU64 (p + MktOff.insFronted) ∧
       t.readU8 (p + MktOff.status) = cs.readU8 (p + MktOff.status) := by
-  have hm := run.marshal
-  obtain ⟨bounds, same⟩ := marshalCpiCalleeStateWith_view hm
-  have pol : CpiPolicyAgave pid cs.cpiHandler := by
-    unfold marshalCpiCalleeStateWith at hm
-    split at hm
-    · cases hm
-      exact policy
-    · contradiction
   let base := serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
     (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler
-  have restore : withFrame cs base = cs :=
-    (congrArg (withFrame cs) same.symm).trans (CpiReadback.restore cs)
+  obtain ⟨bounds, pol, restore⟩ := run.view policy
+  change withFrame cs base = cs at restore
   have spec := marketTransfers (post := t) bounds pol ne funds cs
   have handler := run.handler
   rw [← restore] at handler
-  have ptr : calleeData mem inv 1 = AccountView.dataPtr (accPtr ACC_MEM_LO
-      (txAccSpecs (calleeViewChain mem inv) (calleeViewMetas mem inv) (calleeViewSigners mem inv)) 1) := by
-    unfold calleeData
-    rw [← canonSpec_accPtr, ← calleeView_canon res, canonSpec_accPtr]
   dsimp only
-  rw [ptr, ← restore]
+  rw [calleePtr res, ← restore]
   have words (p) : base.readU64 p = (serializeTx (calleeViewChain mem inv) (calleeViewMetas mem inv)
       (calleeViewSigners mem inv) (calleeViewIx mem inv) pid).readU64 p := rfl
   have byte (p) : (withFrame cs base).readU8 p = (serializeTx (calleeViewChain mem inv) (calleeViewMetas mem inv)
@@ -321,7 +331,74 @@ theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (whi
     (change.2.2.2.2.trans (run.dataBytes resolved 1 hi _ res (resolvedSpec res hi)
       (CpiCommitAuto.specs_nonDup_of_nodup nd 1 hi) _ pos))
 
+/-- These withdrawals pay the instruction amount into the same destination slot. -/
+inductive Payout : LiveOp → Prop
+  | collateral : Payout .withdrawCollateral
+  | insurance : Payout .withdrawInsurance
+  | buffer : Payout .withdrawBuffer
+
+private theorem payout_credit {cs t : SvmState} {op : LiveOp}
+    (run : CoreCpiRun pid inner linked mem proposed inv cs t op) (pay : Payout op)
+    (funds : CalleeFunds mem inv) (policy : CpiPolicyAgave pid (fun m i => (inner m i).1))
+    (ne : pid ≠ splToken2022ProgId) {resolved} (res : resolveCpiInfos mem inv = some resolved)
+    (token : ∀ j : 6 < (calleeViewMetas mem inv).length, ((calleeViewMetas mem inv)[6]'j).key = splTokenProgId) :
+    let amt := byteArrayReadU64 (calleeViewIx mem inv) 1
+    let p := calleeData mem inv 3 + 64
+    0 < amt ∧ (cs.readU64 p).toNat + amt.toNat = (t.readU64 p).toNat := by
+  let base := serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
+    (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler
+  obtain ⟨bounds, pol, restore⟩ := run.view policy
+  change withFrame cs base = cs at restore
+  have spec := marketTransfers (post := t) bounds pol ne funds cs
+  have handler := run.handler
+  rw [← restore] at handler
+  dsimp only
+  rw [calleePtr res, ← restore]
+  have words (p) : base.readU64 p = (serializeTx (calleeViewChain mem inv) (calleeViewMetas mem inv)
+      (calleeViewSigners mem inv) (calleeViewIx mem inv) pid).readU64 p := rfl
+  simp only [frameWord, words]
+  cases pay
+  case' collateral =>
+    obtain ⟨b, -, pos, -, -, -, -, ⟨post, -⟩, -⟩ := handleWithdrawCollateral_complete bounds pol ne funds cs handler
+  case' insurance => obtain ⟨b, -, -, -, -, pos, -, -, -, -, post⟩ := spec.insurance handler
+  case' buffer => obtain ⟨b, -, -, -, -, pos, -, -, -, -, post⟩ := spec.buffer handler
+  all_goals
+    have tok : b.key 6 = splTokenProgId := token (Nat.lt_of_lt_of_le (by decide : 6 < 7) b.hLen)
+    exact ⟨pos, (post.spl tok).credit⟩
+
 open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiSlotEffect
+
+/-- Each successful linked withdrawal credits the caller's destination by the full amount. -/
+theorem linked_core_credit {op : LiveOp} (pay : Payout op)
+    {call : CpiCallArgs} {s t : SvmState} (step : CpiStep call 0 s t)
+    (handler : s.cpiHandler = linkedCore reg d fb stack linked)
+    (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid s.mem (call.inv s))
+    (ne : pid ≠ splToken2022ProgId) (funds : CalleeFunds s.mem (call.inv s))
+    (policy : CpiPolicyAgave pid (fun m i => (nested reg d fb stack linked pid (call.inv s) m i).1))
+    (len : (call.inv s).dataLen = 9) (fit : (call.inv s).dataPtr.toNat + 9 ≤ 2 ^ 64)
+    (tag : s.mem (call.inv s).dataPtr = op.code)
+    {resolved views} (res : resolveCpiInfos s.mem (call.inv s) = some resolved)
+    (nd : (resolved.map (cpiInfoKey s.mem)).Nodup) (geom : CpiCommitAuto.CpiSlotsGeom resolved views)
+    (hi : 3 < resolved.length) (passed : resolved[3] ∈ (call.inv s).infos)
+    (wr : cpiMetaAllowsWrite s.mem (call.inv s) resolved[3] = true)
+    (mode : cpiModeOf s (call.inv s) = .committed) (size : 72 ≤ resolved[3].dataLen.toNat)
+    (token : ∀ j : 6 < (calleeViewMetas s.mem (call.inv s)).length,
+      ((calleeViewMetas s.mem (call.inv s))[6]'j).key = splTokenProgId) :
+    let amt := s.readU64 ((call.inv s).dataPtr + 1)
+    let p := resolved[3].dataPtr + 64
+    0 < amt ∧ (s.readU64 p).toNat + amt.toNat = (t.readU64 p).toNat := by
+  have callOk := signedCall_of_run step
+  have write := committedWord callOk mode res geom hi passed wr 64 size (by decide)
+  have ok := callOk.success
+  rw [handler] at ok
+  obtain ⟨cs, ct, o, run, words⟩ := linked_core_slot_words hReg hProg ok res nd geom hi wr
+  have credit := payout_credit run ((code_inj (run.opcode.2.trans tag)).symm ▸ pay) funds policy ne res token
+  have amt : byteArrayReadU64 (calleeViewIx s.mem (call.inv s)) 1 = s.readU64 ((call.inv s).dataPtr + 1) :=
+    byteArrayReadU64_readByteArray s (call.inv s).dataPtr (call.inv s).dataLen.toNat 1 (len ▸ by decide) fit
+  obtain ⟨pre, post⟩ := words 64 size
+  dsimp only at credit ⊢
+  rw [amt, pre, ← post, ← write] at credit
+  exact credit
 
 /-- Every successful linked market transfer reaches the caller's actual post-CPI state. -/
 theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashChange}

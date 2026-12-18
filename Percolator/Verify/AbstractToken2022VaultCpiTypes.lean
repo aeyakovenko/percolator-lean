@@ -163,6 +163,8 @@ structure SplPostGen (b : Slots c metas signers ix pid) (src dst mint : Fin 7) (
     (b.acct dst).splAmount.toNat + amount.toNat < 2 ^ 64 ∧ a'.splAmount = (b.acct dst).splAmount + amount ∧
     byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct dst).data 0 ∧
     a'.splCloseAuthOpt = (b.acct dst).splCloseAuthOpt
+  credit : (splBalance b.sPre (b.slotPtr dst.val)).toNat + amount.toNat =
+    (splBalance post (b.slotPtr dst.val)).toNat
 /-- Token-2022 changes balances and the ordinary delegate allowance/option, never lamports. -/
 def Token2022TransferFootprint (source dest : AccountView) (x : Ptr) : Prop :=
   inSpan (source.dataPtr + 64) 8 x ∨ inSpan (dest.dataPtr + 64) 8 x ∨

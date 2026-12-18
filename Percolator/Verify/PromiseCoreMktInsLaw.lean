@@ -161,7 +161,7 @@ theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c 
       obtain ⟨b, -, -, -, -, pre, pg, -⟩ := handleDepositCollateral_complete hB hPol ne hScope.funds run
       exact postGen_laws pre pg.1 (fun _ m _ => pfl pre m) ha ha'
     case withdrawCollateral =>
-      obtain ⟨b, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol ne hScope.funds run
+      obtain ⟨b, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol ne hScope.funds .empty run
       exact postGen_laws pre pg.1 (fun _ m _ => pfl pre m) ha ha'
     case depositInsurance =>
       obtain ⟨b, -, -, -, -, -, pre, pg, nw, -⟩ := handleDepositInsurance_gen_noWrap hB hPol ne hScope.funds run

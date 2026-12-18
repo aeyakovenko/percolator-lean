@@ -308,8 +308,9 @@ theorem handleDepositCollateral_spec
   obtain ⟨b, auth, pos, link, _, _, facts, _⟩ := handleDepositCollateral_complete hB hPol hNe22 funds h
   exact ⟨b, auth, pos, link,
     fun hStd => facts.2 (auth.vaultOwner.symm.trans hStd.destination.1)⟩
-theorem handleWithdrawCollateral_complete
-    (h : handleWithdrawCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
+theorem handleWithdrawCollateral_complete (ctx : SvmState)
+    (h : handleWithdrawCollateral ACC_MEM_LO
+      (withFrame ctx (serializeTxWithCpi c metas signers ix pid hCpi)) = .ok () post) :
     ∃ b : Slots c metas signers ix pid,
       let amount := byteArrayReadU64 ix 1
       let p := PortfolioHeader.read b.sPre (b.dataPtr 1)
@@ -328,18 +329,20 @@ theorem handleWithdrawCollateral_complete
       SiblingsFresh b.sPre (b.dataPtr 1) b.progIdPtr start count c.slot 0 := by
   obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, _⟩, _, hp, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨rfl, b, nd, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, _, rfl, rfl⟩ :=
-    parseStrict7Trail_bundle (s := serializeTxWithCpi c metas signers ix pid hCpi) (progId := pid) hB rfl hp
+    parseStrict7Trail_bundle (s := withFrame ctx (serializeTxWithCpi c metas signers ix pid hCpi))
+      (progId := pid) hB rfl hp
   obtain ⟨len, h⟩ := SvmPeel.bind_require_ok h
-  obtain ⟨sig, wd, wa, h⟩ := vaultFlags (ctx := .empty) (hCpi := hCpi) b nd h
+  obtain ⟨sig, wd, wa, h⟩ := vaultFlags (ctx := ctx) (hCpi := hCpi) b nd h
   obtain ⟨d, fd, h⟩ := checkedStateSlot (nd 0) wd (by decide) h
   obtain ⟨aFull, fa, h⟩ := checkedStateSlot (nd 1) wa (by decide) h
   let a := portfolioHeaderSlot aFull
   obtain ⟨hLink, h⟩ := PeelFrameAuto.bind_requireKeyEq_ok h
   obtain ⟨hOwner, h⟩ := PeelFrameAuto.bind_requireKeyEq_ok h
+  rw [frameKey, frameKey] at hLink hOwner
   obtain ⟨auth, h⟩ := checkedTransfer nd vaultSlots sig (by decide) h
   obtain ⟨hpos, h⟩ := checkedAmount b (of_decide_eq_true len) h
   obtain ⟨fresh, prep, _, hSpLo, hSpHi, hCpiF, hCalF, hPrivF, hLensF, hfresh, h⟩ :=
-    withdraw_fresh (hCpi := hCpi) aFull.span h
+    withdraw_fresh ctx (hCpi := hCpi) aFull.span h
   have hPre := pre_gen (svm_codec PortfolioHeader) nd d a fd fa
   have signer : VaultSigner hCpi pid b.sPre.callerSlotPrivileges b.sPre.callerSlotOrigDataLens fresh :=
     ⟨hPol, hCpiF, hCalF, hPrivF, hLensF, hSpLo, hSpHi⟩
@@ -378,8 +381,8 @@ theorem handleWithdrawCollateral_complete
     ((legs_of_hdr_write (aFull := aFull) (by decide) hpWrite j hj).trans
       (legs_of_clean (nd 1) fit prep (by decide) j hj))
   suffices key : _ ∧ _ ∧ _ from ⟨b, auth, hpos, hcap, key.1, hleV', hPre, key.2.1, key.2.2,
-    linkKey PortfolioHeader.read PortfolioHeader.dex (j := 1) (nd 0) hLink,
-    linkKey PortfolioHeader.read PortfolioHeader.owner (j := 1) (nd 2) hOwner, hmargin, hfresh⟩
+    linkKey (hCpi := hCpi) PortfolioHeader.read PortfolioHeader.dex (j := 1) (nd 0) hLink,
+    linkKey (hCpi := hCpi) PortfolioHeader.read PortfolioHeader.owner (j := 1) (nd 2) hOwner, hmargin, hfresh⟩
   rcases auth.tokenProgram with hTok | hTok22
   · obtain ⟨eff, hpda⟩ := transfer_effect_signed b nd (src := 5) (dst := 3) (mint := 4) (auth := 5) (by decide)
       hTok fw (by decide) (by decide) signer h
@@ -412,7 +415,7 @@ theorem handleWithdrawCollateral_spec
           (fun d => {d with vaultBalance := d.vaultBalance - amount, totalCapital := d.totalCapital - amount})
           (fun p => {p with capital := p.capital - amount}) post) := by
   obtain ⟨b, auth, pos, funded, _, _, _, facts, _, link, owner, margin, fresh⟩ :=
-    handleWithdrawCollateral_complete hB hPol hNe22 funds h
+    handleWithdrawCollateral_complete hB hPol hNe22 funds .empty h
   exact ⟨b, auth, link, owner, pos, funded, margin, fresh,
     fun hStd => facts.2 (auth.vaultOwner.symm.trans hStd.source.1)⟩
 end Percolator.Verify.AbstractVaultSpecs
