@@ -3,12 +3,11 @@ import LeanSVM.Verify.ConstructiveAuto
 import LeanSVM.Verify.CheckedDispatch
 
 /-!
-Core withdrawals of insurance and buffer cash share one computation. The two definitional
-equalities below check the offsets and every operation against the production handlers.
-`invoke` proves nested success for classic SPL under explicit serialized account checks.
-`Payment` checks the token and PDA inputs on the three computed writes. In particular the
-runtime must accept the direct ledger writes before the token CPI. No success or post-state
-of either program appears among the inputs.
+Insurance and buffer withdrawals share one computation. The two definitional equalities below
+check the offsets and operations against the production handlers. The three debit guards,
+vault signer and mint decimals use the Core input state. The classic SPL transfer checks in
+`Payment` still apply after the three ledger writes. Under these conditions `invoke` proves
+the nested call succeeds and its writeback passes the runtime checks.
 -/
 set_option autoImplicit false
 namespace Percolator.Verify.PromiseCoreDebitFwd
@@ -22,9 +21,14 @@ structure Bucket where
   authority : UInt64
   cash : UInt64
   total : UInt64
+  cashFits : cash.toNat + 8 ≤ Market.size.toNat
+  totalFits : total.toNat + 8 ≤ Dex.size.toNat
+  afterVault : Dex.vaultBalanceOff.toNat + 8 ≤ total.toNat
 
-def insurance : Bucket := ⟨Market.insuranceAuthOff, Market.insuranceOff, Dex.totalInsuranceOff⟩
-def buffer : Bucket := ⟨Market.bufferAuthOff, Market.bufferOff, Dex.totalBufferOff⟩
+def insurance : Bucket := ⟨Market.insuranceAuthOff, Market.insuranceOff, Dex.totalInsuranceOff,
+  by decide, by decide, by decide⟩
+def buffer : Bucket := ⟨Market.bufferAuthOff, Market.bufferOff, Dex.totalBufferOff,
+  by decide, by decide, by decide⟩
 
 def draw (b : Bucket) (i : Ptr) : SolanaM Unit := do
   let (dex, mkt, auth, dst, mint, vault, tok, ix, pid) ← VaultTransferAccs.unpack i
@@ -92,8 +96,8 @@ structure Checks : Prop where
   distinct : accKey s (slot 3) ≠ accKey s (slot 5)
   positive : amount > 0
   cash : amount ≤ s.readU64 (marketData + b.cash)
-  total : amount ≤ (firstDebit).readU64 (dexData + b.total)
-  balance : amount ≤ (secondDebit).readU64 (dexData + Dex.vaultBalanceOff)
+  total : amount ≤ s.readU64 (dexData + b.total)
+  balance : amount ≤ s.readU64 (dexData + Dex.vaultBalanceOff)
 
 private theorem Checks.marker (h : Checks s specs b) (j : Nat) (hj : j < 7) :
     s.mem (slot j) = ABI.nonDupMarker := by
@@ -118,8 +122,52 @@ private theorem Checks.custody (h : Checks s specs b) :
   refine (bind_ok (fwd_requireKeyEq _ _ _ _ (h.mintOwner.trans h.token.symm)).run).trans ?_
   exact (fwd_requireKeyEq _ _ _ _ (h.vaultOwner.trans h.token.symm)).run
 
-local notation "decimals" => SvmState.readU8 staged (dexData + Dex.decimalsOff)
-local notation "vaultBump" => SvmState.readU8 staged (dexData + Dex.vaultBumpOff)
+local notation "decimals" => s.readU8 (dexData + Dex.decimalsOff)
+local notation "vaultBump" => s.readU8 (dexData + Dex.vaultBumpOff)
+
+open LeanSVM.Verify.CpiSlotEffect LeanSVM.Verify.WireAuto.CpiBufAuto
+private theorem Checks.marketRegion (h : Checks s specs b) : Region ACC_MEM_LO specs 1 marketData Market.size :=
+  record h.valid _ (h.nd 1 (by decide)) (UInt64.le_of_eq h.marketSize.symm)
+private theorem Checks.dexRegion (h : Checks s specs b) : Region ACC_MEM_LO specs 0 dexData Dex.size :=
+  record h.valid _ (h.nd 0 (by decide)) (UInt64.le_of_eq h.dexSize.symm)
+
+private theorem wordFrame {p : UInt64} (t : SvmState) (y : UInt64) (fit : SpanValid p 8) :
+    MemStackOr t (subtract t p y) (inSpan p 8) := memStackOr_writeU64 _ (Nat.le_of_lt fit.2)
+
+private theorem Checks.guards (h : Checks s specs b) :
+    amount ≤ (firstDebit).readU64 (dexData + b.total) ∧
+    amount ≤ (secondDebit).readU64 (dexData + Dex.vaultBalanceOff) := by
+  have cash := h.marketRegion.field (n := 8) b.cashFits
+  have total := h.dexRegion.field (n := 8) b.totalFits
+  have vault := h.dexRegion.field (off := Dex.vaultBalanceOff) (n := 8) (by decide)
+  have one := wordFrame s amount cash.span
+  have two := one.trans (wordFrame firstDebit amount total.span)
+  rw [readU64_outside_writes one total.span (Avoids.span (total.disjoint cash h.valid (by decide))),
+    readU64_outside_writes two vault.span (Avoids.spans₂ (vault.disjoint cash h.valid (by decide))
+      (FrameAuto.fields_disjoint h.dexRegion.span (by decide) b.totalFits (.inl b.afterVault)))]
+  exact ⟨h.total, h.balance⟩
+
+private theorem Checks.ledger (h : Checks s specs b) :
+    MemStackOr s staged (fun q => inSpan (marketData + b.cash) 8 q ∨
+      inSpan (dexData + b.total) 8 q ∨ inSpan (dexData + Dex.vaultBalanceOff) 8 q) :=
+  (wordFrame s amount (h.marketRegion.field b.cashFits).span).trans
+    ((wordFrame firstDebit amount (h.dexRegion.field b.totalFits).span).trans
+      (wordFrame secondDebit amount (h.dexRegion.field (by decide)).span))
+
+private theorem Checks.ledger_data (h : Checks s specs b) : MemStackOr s staged (DataByte ACC_MEM_LO specs) :=
+  h.ledger.weaken fun q hit => hit.elim (h.marketRegion.word b.cashFits q) fun dex =>
+    dex.elim (h.dexRegion.word b.totalFits q) (h.dexRegion.word (by decide) q)
+
+private theorem Checks.prefix (h : Checks s specs b) {off : UInt64}
+    (early : off.toNat + 1 ≤ Dex.vaultBalanceOff.toNat) :
+    SvmState.readU8 staged (dexData + off) = s.readU8 (dexData + off) := by
+  have fit := Nat.le_trans early (by decide : Dex.vaultBalanceOff.toNat ≤ Dex.size.toNat)
+  have byte := h.dexRegion.field (n := 1) fit
+  exact readU8_outside_writes h.ledger byte.span (Avoids.spans₃
+    (byte.disjoint (h.marketRegion.field b.cashFits) h.valid (by decide))
+    (FrameAuto.fields_disjoint h.dexRegion.span fit b.totalFits
+      (.inl (Nat.le_trans early (Nat.le_trans (Nat.le_add_right ..) b.afterVault))))
+    (FrameAuto.fields_disjoint h.dexRegion.span fit (by decide) (.inl early)))
 
 theorem reaches_transfer (h : Checks s specs b) :
     draw b ACC_MEM_LO s = CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3)
@@ -147,10 +195,11 @@ theorem reaches_transfer (h : Checks s specs b) :
   refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
   refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.cash))).trans ?_
   refine (bind_ok (sub h.cash)).trans ?_
-  refine (bind_ok (sub h.total)).trans ?_
-  refine (bind_ok (sub h.balance)).trans ?_
+  refine (bind_ok (sub h.guards.1)).trans ?_
+  refine (bind_ok (sub h.guards.2)).trans ?_
   refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  exact bind_ok (fwd_loadU8 _ _ _).run
+  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
+  rw [h.prefix (off := Dex.decimalsOff) (by decide), h.prefix (off := Dex.vaultBumpOff) (by decide)]
 
 open LeanSVM.Verify.WireAuto.CpiBufAuto Percolator.Verify.TypedChainComposition
 open Percolator.InsuranceModule
@@ -169,14 +218,13 @@ theorem dispatch_draw {k : UInt8} (valid : ValidSerializedInput s ACC_MEM_LO spe
   · rfl
 
 variable (s specs b) in
-/-- Token account, guard and PDA facts on the three explicit ledger writes before the signed CPI. -/
+/-- Vault signer at entry and transfer conditions after the three ledger writes. -/
 structure Payment : Prop where
   accounts : TransferInputsGeneral { staged with cpiHandler := defaultCpiHandler }
     (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amount decimals
-  seed : inAccMem (keyPtr (slot 0)) 32
-  derived : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (readPubkey staged (keyPtr (slot 0))) vaultBump)
-    s.callerProgramId = pubkeyToBytes (accKey staged (slot 5))
-  curve : ConcreteIsOffCurvePda (accKey staged (slot 5))
+  derived : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (readPubkey s (keyPtr (slot 0))) vaultBump)
+    s.callerProgramId = pubkeyToBytes (accKey s (slot 5))
+  curve : ConcreteIsOffCurvePda (accKey s (slot 5))
 
 theorem dispatch_paid {k : UInt8} {pid : Pubkey}
     (which : b = bucket k) (h : Checks s specs b) (tag : s.readU8 packet = poolWithdrawOp k)
@@ -186,32 +234,18 @@ theorem dispatch_paid {k : UInt8} {pid : Pubkey}
       MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3)) ∧
       splBalance t (slot 5) = splBalance staged (slot 5) - amount ∧
       splBalance t (slot 3) = splBalance staged (slot 3) + amount ∧ t.cpiBaselineMem = some t.mem := by
+  have key := (data_headers h.valid h.ledger_data _ (h.nd 0 (by decide))).key
+  unfold accKey at key
+  have vault := (data_headers h.valid h.ledger_data _ (h.nd 5 (by decide))).key
+  have seed : inAccMem (keyPtr (slot 0)) 32 :=
+    inAccMem_sub ((slot_bounds h.valid _ (h.nd 0 (by decide))).1.mono (Nat.le_add_right ..)) (by decide)
   obtain ⟨⟨⟩, t, run, debit, credit, reset⟩ := tokenTransferCheckedSigned_succeeds_linked (s := staged)
-    pay.accounts (fun m i tok => policy.1 m i (.inl tok)) room pay.seed caller pay.derived pay.curve
+    pay.accounts (fun m i tok => policy.1 m i (.inl tok)) room seed caller
+    (by
+      rw [key, vault]
+      exact pay.derived) (vault.symm ▸ pay.curve)
   rw [dispatch_draw h.valid tag, ← which, reaches_transfer h]
   exact ⟨t, run.run, run.mem, debit, credit, reset base⟩
-
-open LeanSVM.Verify.CpiSlotEffect
-
-private theorem ledger_word {j : Nat} {n off : Ptr} (t : SvmState) (y : UInt64)
-    (r : Region ACC_MEM_LO specs j (dataPtr (slot j)) n) (fit : off.toNat + 8 ≤ n.toNat) :
-    MemStackOr t (subtract t (dataPtr (slot j) + off) y) (DataByte ACC_MEM_LO specs) :=
-  (memStackOr_writeU64 _ (Nat.le_of_lt (r.field (n := 8) fit).span.2)).weaken (r.word fit)
-
-private theorem ledger_data {k : UInt8} (which : b = bucket k) (h : Checks s specs b) :
-    MemStackOr s staged (DataByte ACC_MEM_LO specs) := by
-  have bounds : b.cash.toNat + 8 ≤ Market.size.toNat ∧ b.total.toNat + 8 ≤ Dex.size.toNat := by
-    rw [which]
-    unfold bucket
-    split
-    · decide
-    · decide
-  have market := record h.valid _ (h.nd 1 (by decide)) (UInt64.le_of_eq h.marketSize.symm)
-  have dex := record h.valid _ (h.nd 0 (by decide)) (UInt64.le_of_eq h.dexSize.symm)
-  exact
-    ((ledger_word (off := b.cash) s amount market bounds.1).trans_same
-      (ledger_word (off := b.total) firstDebit amount dex bounds.2)).trans_same
-      (ledger_word (off := Dex.vaultBalanceOff) secondDebit amount dex (by decide))
 
 private theorem token_data {v t : SvmState} {y : UInt64} {dec : UInt8} (h : Checks s specs b)
     (frame : MemStackOr s v (DataByte ACC_MEM_LO specs))
@@ -228,10 +262,10 @@ private theorem token_data {v t : SvmState} {y : UInt64} {dec : UInt8} (h : Chec
   exact hw.elim ((token 5 (by decide) accounts.sourceSize).word (off := 64) (by decide) x)
     ((token 3 (by decide) accounts.destSize).word (off := 64) (by decide) x)
 
-theorem data_only {k : UInt8} {t : SvmState} (which : b = bucket k) (h : Checks s specs b)
+theorem data_only {t : SvmState} (h : Checks s specs b)
     (pay : Payment s specs b) (transfer : MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3))) :
     MemStackOr s t (DataByte ACC_MEM_LO specs) :=
-  token_data h (ledger_data which h) pay.accounts transfer
+  token_data h h.ledger_data pay.accounts transfer
 
 open LeanSVM.Verify.CalleeLinkDepth LeanSVM.Verify.CpiCommitAuto
 open Percolator.Verify.PromiseLinkedCoreCpi
@@ -273,7 +307,7 @@ theorem linked_paid (registered : reg pid = some Core.dispatch)
     decide
   obtain ⟨t, run, frame, _, _, reset⟩ := dispatch_paid rfl checks op pay room
     (program ▸ rfl) (pid := pid) (handler.symm ▸ policy) (by simp only [base, Option.isSome_some])
-  have data := data_only rfl checks pay frame
+  have data := data_only checks pay frame
   refine ⟨t, depth_success key registered safe priv marshal run ?_, data⟩
   rw [slots]
   exact refreshed_valid checks.valid data reset _

@@ -65,7 +65,7 @@ macro "rec_close" : tactic => `(tactic| (
 theorem act_mulDiv {W : Ptr → Prop} {a b c : UInt64} : ActFrame W 8 (Math.mulDiv64 a b c) :=
   fun s r t hr e => by
     have cfg : CfgEq s t := (mulDiv64_state_eq a b c r s t e).elim
-      (fun h => h ▸ CfgEq.refl _) (fun h => h ▸ ⟨rfl, rfl, rfl, rfl, rfl⟩)
+      (fun h => h ▸ CfgEq.refl _) (fun h => h ▸ CfgEq.refl _)
     svm_symexec e
     exact ⟨AccountFrameAuto.StepFrame.of_symexec (hframe.weaken fun _ => False.elim) hstack, cfg⟩
 
@@ -463,14 +463,6 @@ theorem sha_frame {v n o rc : UInt64} {s t : SvmState} (nw : o.toNat + 32 ≤ 2 
     refine SvmState.writeBytes_mem_outside s o _ x (len ▸ nw) ?_
     simp only [WSpan, not_or, len] at hx ⊢
     omega
-private theorem writeBytes_cfg (s : SvmState) (p : Ptr) : ∀ bs : List UInt8,
-    (s.writeBytes p bs).linkedCalleeProgs = s.linkedCalleeProgs ∧
-    (s.writeBytes p bs).callerSlotPrivileges = s.callerSlotPrivileges ∧
-    (s.writeBytes p bs).cpiHandler = s.cpiHandler ∧
-    (s.writeBytes p bs).callerSlotOrigDataLens = s.callerSlotOrigDataLens ∧
-    (s.writeBytes p bs).callerProgramId = s.callerProgramId
-  | [] => ⟨rfl, rfl, rfl, rfl, rfl⟩
-  | b :: bs => writeBytes_cfg (s.writeU8 p b) (p + 1) bs
 private theorem verify_parts {a : AccountView} {m : Ptr} {s t : SvmState} (hr : 144 ≤ s.stackSp.toNat)
     (h : verifyOracleAdapterPda a m s = .ok () t) :
     SymFrame (fun _ => False) s t ∧ StackStep s t 144 ∧ CfgEq s t := by
@@ -486,10 +478,9 @@ private theorem verify_parts {a : AccountView} {m : Ptr} {s t : SvmState} (hr : 
     split at e₁
     · cases e₁
     · cases e₁
-      obtain ⟨c1, c2, c3, c4, c5⟩ := writeBytes_cfg _ _ _
-      exact ⟨c1.trans (by svm_frame_close), c2.trans (by svm_frame_close),
-        c3.trans (by svm_frame_close), c4.trans (by svm_frame_close),
-        c5.trans (by svm_frame_close)⟩
+      apply CfgEq.trans _ (CfgEq.writeBytes _ _ _)
+      subst_vars
+      exact CfgEq.refl _
   svm_symexec e₂
   subst hpost
   have st' := hstack.trans st
