@@ -401,14 +401,14 @@ private theorem ctx_step {α : Type} {d m p lp : Ptr} (f : Frame d m p lp) {m0 :
   obtain ⟨r, s', hm, hf⟩ := (bind_ok_iff ..).mp h
   obtain ⟨hp, st⟩ := sp (room.mono hle) hm
   exact ⟨r, s', hp, c.stackOnly f st.2.1, stepRoom st room (N - 8) (by omega), hf⟩
-set_option hygiene false in
-local macro "peel_sp " h:ident "," r:ident "," sp:term : tactic => `(tactic| (
-  ctx_peel_step $h
-  have $r := StackRoom.of_sp_eq $r ($sp hk)))
-set_option hygiene false in
-local macro "peel_sp_rt " h:ident "," r:ident "," rt:ident "," sp:term "," rtf:term : tactic => `(tactic| (
-  peel_sp $h, $r, $sp
-  have $rt := ($rt).trans ($rtf hk)))
+local macro "peel_sp " h:ident "," r:ident "," sp:term : tactic => do
+  let hk := Lean.mkIdent `hk
+  `(tactic| (ctx_peel_step $h
+             have $r := StackRoom.of_sp_eq $r ($sp $hk)))
+local macro "peel_sp_rt " h:ident "," r:ident "," rt:ident "," sp:term "," rtf:term : tactic => do
+  let hk := Lean.mkIdent `hk
+  `(tactic| (peel_sp $h, $r, $sp
+             have $rt := ($rt).trans ($rtf $hk)))
 /-- **Opcode 12: the one symbolic execution, both modes.** A successful `handleLiquidate` gives the seven-slot
     bundle, `LiqEntry` and `LiqOut`: the typed state at the mode fork when the capped fee is zero, or at the fee
     transfer otherwise, each with what the mode fork does afterwards (`LiqTail`). -/
@@ -512,19 +512,18 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
             takeover b shortfall mid cur raw fc slotIdx side sC = .ok () sPost) := by
       have live : M0.status ≠ STATUS_RESOLVED := hM0.elim (· ▸ by decide) (· ▸ by decide)
       have fin {s : SvmState} {M : Market} (c : Ctx s0 s dP mP pP (legPtrAt pP slotIdx) D M Hc Lc)
-          (dm : DM (fun k => k = .pnl ∨ k = .loser ∨ .badDebt = k) false false D D M0 M) (room : StackRoom s 40)
+          (dm : DM (fun k => k = .pnl ∨ k = .loser ∨ k = .badDebt) false false D D M0 M) (room : StackRoom s 40)
           (h : (debitLegRaw mP pP slotIdx rawClose slot >>= fun _ => freeLegIfEmpty pP slotIdx) s = .ok () sPost) :
           TailOut dP mP pP slotIdx s0 D M0 Hc Lc sPost := by
         obtain ⟨_, sK, hDebit, hFree⟩ := (bind_ok_iff ..).mp h
         obtain ⟨M', H', L', cD, dmD, hpD, actD, lkD⟩ := debit_dm pf' hi c room hDebit
-        exact ⟨sK, M', H', L', cD, (dm.mono fun _ hk => hk.imp_right (·.imp_right Eq.symm)).trans dmD,
-          hpD, actD, lkD, hFree⟩
+        exact ⟨sK, M', H', L', cD, dm.trans dmD, hpD, actD, lkD, hFree⟩
       simp -zeta +zetaDelta only at h
       rcases ifRun h with ⟨m1, h⟩ | ⟨m0, h⟩
       · subst hdP hmP hpP
         exact .inr ⟨m1, _, _, _, _, _, _, h⟩
       refine .inl ⟨Bool.eq_false_iff.mpr m0, ?_⟩
-      have dm0 : DM (fun k => k = .pnl ∨ k = .loser ∨ .badDebt = k) false false D D M0 M0 := .refl
+      have dm0 : DM (fun k => k = .pnl ∨ k = .loser ∨ k = .badDebt) false false D D M0 M0 := .refl
       ctx_peel_step h
       rcases ifRun h with ⟨-, h⟩ | ⟨hNW, h⟩
       case' inl => have room := room.mono (show 64 ≤ 128 by decide)
@@ -545,7 +544,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
           peel_sp h, room, storeU8_sp
           have room := room.mono (show 64 ≤ 104 by decide)
           obtain ⟨M2, c, dm0⟩ : ∃ M2, Ctx s0 _ dP mP pP (legPtrAt pP slotIdx) D M2 Hc Lc ∧
-              DM (fun k => k = .pnl ∨ k = .loser ∨ .badDebt = k) false false D D M0 M2 :=
+              DM (fun k => k = .pnl ∨ k = .loser ∨ k = .badDebt) false false D D M0 M2 :=
             ⟨_, c, rfl, id, fun ⟨a1, a2, a3, a4, a5, _⟩ => ⟨a1, a2, a3, a4, a5, fun e => absurd e
               (show STATUS_WINDDOWN ≠ STATUS_RESOLVED by decide)⟩, rfl, .setStatus live (by decide),
               fun _ => ⟨fun h => absurd h live, .inl (.inr ⟨actM0, rfl⟩), rfl,
@@ -571,7 +570,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
             (by first | exact .inl rfl | exact .inr rfl)
           have ⟨r3, r4⟩ := room
           exact fin c (dm0.trans (DM.ofRel relC rfl rfl (absurd · (by decide))
-            fun _ hk => hk.imp_right (·.imp_right fun h => h.1.symm))) ⟨by omega, by omega⟩ h
+            fun _ hk => hk.imp_right (·.imp_right fun h => h.1))) ⟨by omega, by omega⟩ h
     have hFee {sM : SvmState} (kM : StepOK sL sM 64) (rt : RtMeta (b.sPreCpi hCpi) sM)
         (run : K () sM = .ok () sPost) : LiqOut b (mode == 1) hCpi sPost := by
       subst hK

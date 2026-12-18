@@ -123,8 +123,9 @@ theorem core_invalid_op_fails {pid : Pubkey} {c : AccountDb} {ms : List TxAccMet
     Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) ≠ .ok () t :=
   fun hRun => (routeOK hB hRun).elim fun _ ⟨hc, _⟩ => hBad _ hc.symm
 /-- Whole-trace `w.Inv` preservation across `TxStep` traces of `Core.dispatch` via `OpContract.dispatch_inv`. -/
-theorem core_txTrace_inv (w : TypedWorld) {c c' : Chain} (hInv : w.Inv c)
-    (tr : LeanSVM.Verify.Star (TxStep w.progId Percolator.Core.dispatch (CoreAdm w)) c c') : w.Inv c' :=
+theorem core_txTrace_inv (w : TypedWorld) {c c' : Chain}
+    (tr : LeanSVM.Verify.Star (TxStep w.progId Percolator.Core.dispatch (CoreAdm w)) c c')
+    (hInv : w.Inv c) : w.Inv c' :=
   OpContract.dispatch_inv (coreOpContract w) (fun _ _ ⟨_, _, _, _, _, a, sp, _⟩ hI => (sp a hI).choose_spec.2.2.1.1)
     tr hInv
 
@@ -133,12 +134,17 @@ def progIdx : Prog → Fin 6 | .core => 0 | .vault => 1 | .insurance => 2 | .rew
 def compiledStepOf (w : TypedWorld) (i : Fin 6) (c c' : AccountDb) : Prop :=
   ∃ p : Prog, progIdx p = i ∧ CompiledPercolator6Step w p c c'
 /-- Single resolved-dust sweep step (strictly the 5 `.sweep*` constructors of `CoreStep`). -/
-def SweepStep (s s' : W) : Prop := CoreStep s s' ∧ ∃ a : Nat,
-  s' = { s with payout := s.payout - a, insurance := s.insurance + a } ∨
-  s' = { s with payout := s.payout - a, fee := s.fee + a } ∨
-  s' = { s with insurance := s.insurance - a, fee := s.fee + a } ∨
-  s' = { s with buffer := s.buffer - a, fee := s.fee + a } ∨
-  s' = { s with buffer := s.buffer - a, insurance := s.insurance + a }
+inductive SweepStep : W → W → Prop
+  | sweepDustToIns {s : W} (a : Nat) : 0 < a → a ≤ s.payout →
+      SweepStep s { s with payout := s.payout - a, insurance := s.insurance + a }
+  | sweepDustToFee {s : W} (a : Nat) : 0 < a → a ≤ s.payout →
+      SweepStep s { s with payout := s.payout - a, fee := s.fee + a }
+  | sweepOrphanIns {s : W} (a : Nat) : 0 < a → a + s.iReserved ≤ s.insurance →
+      SweepStep s { s with insurance := s.insurance - a, fee := s.fee + a }
+  | sweepOrphanBufToFee {s : W} (a : Nat) : 0 < a → a ≤ s.buffer →
+      SweepStep s { s with buffer := s.buffer - a, fee := s.fee + a }
+  | sweepOrphanBufToIns {s : W} (a : Nat) : 0 < a → a ≤ s.buffer →
+      SweepStep s { s with buffer := s.buffer - a, insurance := s.insurance + a }
 /-- Finite trace of resolved-dust sweep steps (`SweepStep`). -/
 abbrev SweepTrace := LeanSVM.Verify.Star SweepStep
 /-- Single `CoreStep` (or `front` + `settlePayout` for `.pnl`) indexed by `DexOp`. -/
@@ -196,7 +202,12 @@ def CoreOpStep (w : TypedWorld) (op : UInt8) (c : Chain) (ms : List TxAccMeta) (
   | .claimResolved => ClaimResolvedCoreStep s s'
   | .refreshLeg | .clearDeadLeg | .trade | .tradeWithMatcher => CoreOpTrace (opDexOk ix o) s s'
   | .liquidate => CoreOpTrace (liqDexOk ix) s s'
-theorem SweepStep.toCore {s s' : W} (h : SweepStep s s') : CoreStep s s' := h.1
+theorem SweepStep.toCore {s s' : W} : SweepStep s s' → CoreStep s s'
+  | .sweepDustToIns _ h1 h2 => .sweepDustToIns _ h1 h2
+  | .sweepDustToFee _ h1 h2 => .sweepDustToFee _ h1 h2
+  | .sweepOrphanIns _ h1 h2 => .sweepOrphanIns _ h1 h2
+  | .sweepOrphanBufToFee _ h1 h2 => .sweepOrphanBufToFee _ h1 h2
+  | .sweepOrphanBufToIns _ h1 h2 => .sweepOrphanBufToIns _ h1 h2
 theorem SweepTrace.toStar {cap : Nat} {s s' : W} : SweepTrace s s' → LeanSVM.Verify.Star (stepOf cap 0) s s'
   | .refl _ => .refl _ | .snoc h' st => .snoc (SweepTrace.toStar h') st.toCore
 theorem CoreDexStep.toStar {cap : Nat} : ∀ {k s s'}, CoreDexStep k s s' → LeanSVM.Verify.Star (stepOf cap 0) s s'
@@ -295,16 +306,16 @@ private theorem dexStep_coreDexStep {k : DexOp} {d d' : Dex} {s : W} {slot : Nat
       by rw [hB, subN (UInt64.le_iff_toNat_le.mpr (hS'.symm ▸ hl)), hS'], addR hP hRn, hF, hRes, hNav⟩, hSlot⟩
   | liqFee f hp hc hv => exact ⟨_, .liqFee f.toNat hp (hNav.symm ▸ hU.symm ▸ leN hc) (hV ▸ leN hv),
       ⟨subR hV hv, subR hU hc, hI, hB, hP, hF, hRes, hNav⟩, hSlot⟩
-  | sweepDustToIns a hp hr hi => exact ⟨_, .sweep ⟨.sweepDustToIns _ hp (hP ▸ leN hr), _, .inl rfl⟩,
+  | sweepDustToIns a hp hr hi => exact ⟨_, .sweep (.sweepDustToIns _ hp (hP ▸ leN hr)),
       ⟨hV, hU, addR hI hi, hB, subR hP hr, hF, hRes, hNav⟩, hSlot⟩
-  | sweepDustToFee a hp hr hf => exact ⟨_, .sweep ⟨.sweepDustToFee _ hp (hP ▸ leN hr), _, .inr (.inl rfl)⟩,
+  | sweepDustToFee a hp hr hf => exact ⟨_, .sweep (.sweepDustToFee _ hp (hP ▸ leN hr)),
       ⟨hV, hU, hI, hB, subR hP hr, addR hF hf, hRes, hNav⟩, hSlot⟩
-  | sweepOrphanIns a hp hi hf => exact ⟨_, .sweep ⟨.sweepOrphanIns _ hp (hI ▸ hRes ▸ leN hi),
-      _, .inr (.inr (.inl rfl))⟩, ⟨hV, hU, subR hI hi, hB, hP, addR hF hf, hRes, hNav⟩, hSlot⟩
-  | sweepOrphanBufToFee a hp hb hf => exact ⟨_, .sweep ⟨.sweepOrphanBufToFee _ hp (hB ▸ leN hb),
-      _, .inr (.inr (.inr (.inl rfl)))⟩, ⟨hV, hU, hI, subR hB hb, hP, addR hF hf, hRes, hNav⟩, hSlot⟩
-  | sweepOrphanBufToIns a hp hb hi => exact ⟨_, .sweep ⟨.sweepOrphanBufToIns _ hp (hB ▸ leN hb),
-      _, .inr (.inr (.inr (.inr rfl)))⟩, ⟨hV, hU, addR hI hi, subR hB hb, hP, hF, hRes, hNav⟩, hSlot⟩
+  | sweepOrphanIns a hp hi hf => exact ⟨_, .sweep (.sweepOrphanIns _ hp (hI ▸ hRes ▸ leN hi)),
+      ⟨hV, hU, subR hI hi, hB, hP, addR hF hf, hRes, hNav⟩, hSlot⟩
+  | sweepOrphanBufToFee a hp hb hf => exact ⟨_, .sweep (.sweepOrphanBufToFee _ hp (hB ▸ leN hb)),
+      ⟨hV, hU, hI, subR hB hb, hP, addR hF hf, hRes, hNav⟩, hSlot⟩
+  | sweepOrphanBufToIns a hp hb hi => exact ⟨_, .sweep (.sweepOrphanBufToIns _ hp (hB ▸ leN hb)),
+      ⟨hV, hU, addR hI hi, subR hB hb, hP, hF, hRes, hNav⟩, hSlot⟩
 private theorem dexMatch_eq {d dm : Dex} {s : W} (hEq : DexBucketsEq d dm) (hM : DexMatch d s) : DexMatch dm s := by
   obtain ⟨eV, eU, eI, eB, eP, eF⟩ : _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ := by simpa only [DexBucketsEq, Prod.mk.injEq] using hEq
   exact ⟨eV ▸ hM.1, eU ▸ hM.2.1, eI ▸ hM.2.2.1, eB ▸ hM.2.2.2.1, eP ▸ hM.2.2.2.2.1, eF ▸ hM.2.2.2.2.2.1,
@@ -633,18 +644,29 @@ theorem compiled_6prog_refinement_witness :
     hExec ▸ congrArg UInt64.toNat (vb.trans (show _ = (60 : UInt64) by decide +kernel))
   have hTc1 : (dexOf (witC₁.acctOrEmpty concreteTypedWorld.dexKey)).totalCapital.toNat = 60 :=
     hExec ▸ congrArg UInt64.toNat (tc.trans (show _ = (60 : UInt64) by decide +kernel))
-  obtain ⟨s₁', hR₁, -⟩ := core_compiled_refines_opStep concreteTypedWorld S.bounds hPol h22 hSig hScp hR₀
+  obtain ⟨s₁', hR₁, hOp₁⟩ := core_compiled_refines_opStep concreteTypedWorld S.bounds hPol h22 hSig hScp hR₀
   have hR₂ : Percolator6ChainRel concreteTypedWorld witC₂ s₁' := rely_preserves_rel hR₁
     (executeChainTxnWithCpi_slot ..) (coreRely_of_external (by decide)
       (limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) _ _ _))
-  let hCore₁ : CoreStep witS₀ { witS₀ with coreVault := witS₀.coreVault - 40, userCash := witS₀.userCash - 40 } :=
-    .userWithdraw 40 (by decide) (by decide) (by decide)
+  have hNeC : witC₁ ≠ wChain := fun hEq => by
+    have h100 : (dexOf (wChain.acctOrEmpty concreteTypedWorld.dexKey)).vaultBalance.toNat = 100 :=
+      hR₀.coreVaultEq.symm
+    rw [hEq, h100] at hVb1
+    omega
+  obtain ⟨o, hCode, -, hBody⟩ := hOp₁.resolve_left (fun ⟨hEq, _⟩ => hNeC hEq)
+  have hOc : o = .withdrawCollateral := by
+    cases o
+    all_goals first | rfl | exact absurd hCode (by decide)
+  subst hOc
+  obtain ⟨-, hp, hlo, hv, hEq⟩ := hBody.resolve_left fun hNot => hNot.1 (rfl : isTrackedDex concreteTypedWorld witMetas)
+  have hCore₁ : CoreStep witS₀ s₁' := hEq ▸ .userWithdraw _ hp hlo hv
   obtain ⟨sₙ, hRₙ, hSafeₙ, hSumₙ, hSplₙ⟩ := percolator6_compiled_trace_safe hR₀
     (⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩ : GlobalSafe 7 9 2000 witS₀)
     (.step (.step (.refl wChain) ⟨.core, .core wChain witMetas [⟨7, 7, 7, 7⟩] witIx defaultCpiHandler
       S.bounds hPol h22 hSig hScp⟩) ⟨.limitMatcher, .limitMatcher ⟨1, 0, 0, 0⟩ witC₁ [] [] ByteArray.empty
       defaultCpiHandler (by decide) (by decide) (by decide) (nil_bounds witC₁)⟩)
-  exact ⟨_, sₙ, hCore₁, @percolator6_no_identity_step 2000 0 witS₀ _ hCore₁, rfl, rfl, hRₙ, hSafeₙ, hSumₙ,
+  exact ⟨s₁', sₙ, hCore₁, @percolator6_no_identity_step 2000 0 witS₀ s₁' hCore₁,
+    hR₁.coreVaultEq.trans hVb1, hR₁.userCashEq.trans hTc1, hRₙ, hSafeₙ, hSumₙ,
     hRₙ.coreVaultEq.trans (hR₂.coreVaultEq.symm.trans (hR₁.coreVaultEq.trans hVb1)),
     hRₙ.userCashEq.trans (hR₂.userCashEq.symm.trans (hR₁.userCashEq.trans hTc1)), hSplₙ⟩
 end Percolator.Verify.Promise6ProgCompiledRefinement
