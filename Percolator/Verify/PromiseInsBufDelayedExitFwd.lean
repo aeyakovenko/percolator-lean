@@ -346,6 +346,8 @@ theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
     (R : RequestReady c pid pool receipt owner mkt ix) :
     ∃ t₁ t₂, ExitStep P pid InsuranceModule.dispatch S₁ [⟨0, slot!⟩] t₁ ∧
       ∃ S₂' : LocalTxSetup (commitTx c (cancelMetas receipt owner) sg t₁) RM sg ix pid,
+        RequestReady (commitTx c (cancelMetas receipt owner) sg t₁) pid pool receipt owner mkt ix ∧
+        (recOf (commitTx c (cancelMetas receipt owner) sg t₁) receipt).pending = 0 ∧
         ExitStep P pid InsuranceModule.dispatch S₂' [⟨1, rslot!⟩] t₂ ∧
         recOf (commitTx (commitTx c (cancelMetas receipt owner) sg t₁) RM sg t₂) receipt =
           requested c pool mkt ix { recOf c receipt with
@@ -364,7 +366,7 @@ theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
     all_goals assumption
   obtain ⟨t₂, p₂, q₂⟩ := ins_buf_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed auth
     (fr.after p₁.toLocalStepPost) R₁ (by rw [q₁])
-  refine ⟨t₁, t₂, p₁, _, p₂, q₂.trans ?_⟩
+  refine ⟨t₁, t₂, p₁, _, R₁, by rw [q₁], p₂, q₂.trans ?_⟩
   rw [q₁]
   unfold requested requestCash matching poolOf mktOf
   rw [vP, vM]
