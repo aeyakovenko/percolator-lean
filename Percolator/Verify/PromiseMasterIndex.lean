@@ -11,8 +11,11 @@ import Percolator.Verify.PromiseCoreTradeFwd
 import Percolator.Verify.PromiseGovIncRewardFwd
 import Percolator.Verify.PromiseGovernanceAndIncentives
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
+import Percolator.Verify.PromiseInsBufWithdrawFwd
+import Percolator.Verify.PromiseIncentiveClaim
 import Percolator.Verify.PromiseLinkedCoreCpi
 import Percolator.Verify.PromiseRewardAndOracles
+import Percolator.Verify.PromiseRewardClaimFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
 import Percolator.Verify.PureTradeCore
 import Percolator.Verify.TypedCertifiedElfNonVacuity
@@ -28,8 +31,10 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
   `PromiseCoreCompiledBridge.reaped_trace_safety` tracks market lifetimes across zero-lamport deletion.
 * `PromiseCoreWaveHandlersSimple.core_dispatch_funding_cap` checks the serialized oracle update.
   The adapter and matcher claims are grouped in `PromiseRewardAndOracles`.
-* For exit liveness distinguish `PromiseCoreFlatWithdrawFwd` and the two delayed-exit modules
-  from the model strategies in `PromiseLpExitGame`. Queuing a withdrawal does not pay it.
+* For exit liveness see `PromiseCoreFlatWithdrawFwd` and the two delayed-exit queue modules.
+  `PromiseInsBufWithdrawFwd` reaches a signed Core call and assumes its success.
+  `PromiseIncentiveClaim` and `PromiseRewardClaimFwd` prove mint and transfer under SPL checks.
+  See `PromiseLpExitGame` for model strategies.
 * `Promise6ProgCompiledRefinement` maps Core operations to ledger changes. Its general relation still
   fixes vault NAV and insurance reserves at zero. The separate vault cancel lemma reads queue shares
   from the committed account. Other CPI calls may still require `Promise6ProgRg.CoreRely`.
