@@ -261,10 +261,10 @@ mint the designated incentive token.
 collateral, vault shares, insurance capital or voting escrow.
 
 **Proof boundary (Compiled):**
-[Token CPI restricted to capped minting](Percolator/Verify/AbstractIncentivesSpecs.lean#L882) ·
-[Receipt authorization](Percolator/Verify/AbstractIncentivesSpecs.lean#L666) ·
-[Timelocked governance application](Percolator/Verify/AbstractIncentivesSpecs.lean#L348) ·
-[Global epoch cap (issuance model)](Percolator/Verify/AbstractIncentivesSpecs.lean#L1522).
+[Token CPI restricted to capped minting](Percolator/Verify/AbstractIncentivesSpecs.lean#L782) ·
+[Receipt authorization](Percolator/Verify/AbstractIncentivesSpecs.lean#L594) ·
+[Timelocked governance application](Percolator/Verify/AbstractIncentivesSpecs.lean#L328) ·
+[Global epoch cap (issuance model)](Percolator/Verify/AbstractIncentivesSpecs.lean#L1315).
 
 ### 11. Voting escrow — `governance_module.so`
 
@@ -277,7 +277,7 @@ capital or insurance, and holds no incentive mint authority.
 **Proof boundary (Compiled):**
 [No mint/treasury authority; only token CPIs are the escrow transfers](Percolator/Verify/AbstractGovernanceSpecs.lean#L561)
 · [Owner-signed unlock](Percolator/Verify/AbstractGovernanceSpecs.lean#L222) ·
-[Open epochs protected](Percolator/Verify/AbstractIncentivesSpecs.lean#L479). `AllocVoteRecord` also invokes the
+[Open epochs protected](Percolator/Verify/AbstractIncentivesSpecs.lean#L451). `AllocVoteRecord` also invokes the
 System program, a non-token CPI. Unlock liveness is proved on an escrow model (vote while open, then wait out the lock).
 On compiled code one transaction has a forward theorem: an owner-signed `UnlockVoteCoins` of the full staked amount
 succeeds once the lock slot is reached, from an assumed staked pre-state
@@ -476,17 +476,17 @@ needs a counterparty.
 **18. How many new tokens can be issued?** *(Compiled; issuance model.)* The compiled claim enforces the
 per-pool cap and the only token CPI is the capped mint. Over registration and claim histories, total issuance
 fits each epoch's budget and the schedule. This is not a universal Solana mint-supply trace theorem.
-[Claim cap](Percolator/Verify/AbstractIncentivesSpecs.lean#L162) ·
-[Combined issuance](Percolator/Verify/AbstractIncentivesSpecs.lean#L1522) ·
-[Cumulative bound](Percolator/Verify/AbstractIncentivesSpecs.lean#L123) ·
+[Claim cap](Percolator/Verify/AbstractIncentivesSpecs.lean#L150) ·
+[Combined issuance](Percolator/Verify/AbstractIncentivesSpecs.lean#L1315) ·
+[Cumulative bound](Percolator/Verify/AbstractIncentivesSpecs.lean#L111) ·
 [Bundle](Percolator/Verify/PromiseGovernanceAndIncentives.lean#L219)
 
 **19. Can governance redirect future incentives?** *(Compiled.)* Governance can schedule future emission
 parameters behind a timelock while preserving epochs still accepting receipts. A vetoed proposal never applies.
 A one-epoch delay can leave little notice; it does not guarantee time to unwind.
-[Timelock](Percolator/Verify/AbstractIncentivesSpecs.lean#L348) ·
-[Open epochs](Percolator/Verify/AbstractIncentivesSpecs.lean#L479) ·
-[Veto](Percolator/Verify/AbstractIncentivesSpecs.lean#L1179) ·
+[Timelock](Percolator/Verify/AbstractIncentivesSpecs.lean#L328) ·
+[Open epochs](Percolator/Verify/AbstractIncentivesSpecs.lean#L451) ·
+[Veto](Percolator/Verify/AbstractIncentivesSpecs.lean#L1050) ·
 [Veto threshold](Percolator/Verify/AbstractGovernanceSpecs.lean#L140)
 
 **20. What happens to my voting tokens?** *(Compiled; Model for liveness.)* A vote keeps recorded principal and
