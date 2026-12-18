@@ -92,6 +92,20 @@ theorem wSpan_inSpan {m sz o : UInt64} {n : Nat} (hv : SpanValid m sz) (h : o.to
   let h2 := (WSpan.iff_inSpanNat (Nat.le_of_lt (Nat.lt_of_le_of_lt hle hv.2))).mp hx
   ⟨Nat.le_trans (Nat.le_add_right _ _) (hnw ▸ h2.1), Nat.lt_of_lt_of_le h2.2 hle⟩
 end
+open Query in
+private theorem start_unpack (i : Ptr) : handleStartWindDown i =
+    (StartWindDownAccs.unpack i >>= fun a => do
+      let p := AccountView.dataPtr a.1
+      SolanaM.require ((← Market.get_status p) == STATUS_ACTIVE) PErr.invalidStatus
+      let slot ← Core.Kernels.getClockSlot
+      let v ← (windDownAction.value () slot).run ⟨fun _ => a.1, a.2.1, a.2.2⟩
+      Market.set_status p v) := by
+  simp only [handleStartWindDown, StartWindDownAccs.unpack, ByteUpdate.run, windDownAction,
+    checkWritable, AccountView.requireWritable, checkOwnedMagic, checkOwned, requireKeyEq, checkMagic,
+    run_bind, run_pure, check, same, Key.ptr, size, writable, tag, word, byte, bind_assoc, pure_bind,
+    AccountView.readDataU32, loadU32, u64_add_0, AccountView.dataPtr]
+  rfl
+
 /-- Op 14 is permissionless and changes exactly the market's status. -/
 theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
@@ -100,10 +114,12 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
       (if b.tx.sPre.slot ≥ pre.lastOracleSlot then b.tx.sPre.slot - pre.lastOracleSlot else 0) >
         pre.maxStaleness ∧ Market.read t b.mktData = {pre with status := STATUS_WINDDOWN} ∧
       MemStackOr b.tx.sPre t (inSpan b.mktData Market.size) := by
+  rw [start_unpack] at run
   obtain ⟨⟨_, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl⟩, run⟩ := via run (StartWindDownAccs.unpack_sound bounds)
   dsimp only at run
   svm_peel_all run
   obtain ⟨_, w, ⟨rfl, hClock, _⟩, run⟩ := via run (clock (by decide : 41 ≤ STACK_MEM_HI.toNat) (Nat.le_refl _))
+  simp only [windDownAction, Query.run_bind, Query.run_pure, Query.word, Query.check, bind_assoc, pure_bind] at run
   svm_peel_all run
   obtain ⟨after, writes⟩ := Market.read_after_set_status _ _ _ _ b.mkt_spanValid run
   have ⟨fit, touched⟩ : MktOff.size.toNat ≤ (b.tx.acct ⟨0, by decide⟩).data.size ∧

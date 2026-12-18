@@ -13,22 +13,22 @@ Companion programs provide quoting, pooled liquidity, oracles, incentives and vo
 
 ## What is proved, in one page
 
-The implementation is `13,114` lines of Lean. The proof stack is **`101` files and `42,560` lines** in
+The implementation is `13,114` lines of Lean. The proof stack is **`101` files and `42,518` lines** in
 [`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`9.8x` smaller). It
 is organised so that a person can audit it top-down:
 
 | Layer | Files | LOC | What it contains |
 |---|---:|---:|---|
-| **0. Compiled handler & kernel specs** | `32` | `17,280` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
+| **0. Compiled handler & kernel specs** | `32` | `17,296` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
 | **1. Certified ELF bridges** | `14` | `1,410` | For each of the 12 `--certify` ELF targets: what a certified artifact would imply. Conditional |
-| **2. Core user promises** | `28` | `13,423` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
+| **2. Core user promises** | `28` | `13,365` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
 | **3. Companion & 6-program promises** | `25` | `10,246` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
 
 The remaining two files are the hygiene driver (`201` lines). The build-time audit in
-[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,416`
-theorems (`9,884` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
+[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,419`
+theorems (`9,887` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
 on `[propext, Classical.choice, Quot.sound]` (measured on this tree by `lake build --wfail Percolator
-Percolator.Verify.TypedHygieneCheck`, 757/757 jobs). Start reading at
+Percolator.Verify.TypedHygieneCheck`, 759/759 jobs). Start reading at
 [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean).
 
 **Read this before relying on any promise below.** The smaller stack is easier to audit, and it proves *less*
@@ -334,18 +334,18 @@ the portfolios. A matcher trade checked the taker's signature and the LP's deleg
 [Withdrawal](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L404) ·
 [Direct trade](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L184) ·
 [Matcher authorization](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842) ·
-[Account closure](Percolator/Verify/AbstractSimpleSpecs.lean#L655)
+[Account closure](Percolator/Verify/AbstractSimpleSpecs.lean#L671)
 
 **3. Can the market maker change my terms?** *(Compiled, subject to transaction assumptions.)* Existing markets keep their fees, margin rates,
 movement and funding limits and authority keys while the market remains live.
 [`reaped_trace_safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L108)
 tracks the market ID and terms until the first retirement or deletion in the log. A reused address can have new terms.
-The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/2bd33f1b6bbb90ee2981c156e042b51244980063/LeanSVM/Verify/ExitViewAuto.lean)
+The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/4965422219b16ec911fb18f7f56735bfcda4ecb0/LeanSVM/Verify/ExitViewAuto.lean)
 require nonzero starting lamports on existing writable accounts and a positive reserve on native SPL
 token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
 shows that successful Op 19 deletes the source and credits its full balance to the recipient.
 [Frozen rules and authorities](Percolator/Verify/PromiseCoreConservation.lean#L208) ·
-[Market creation checks (Compiled)](Percolator/Verify/AbstractSimpleSpecs.lean#L969)
+[Market creation checks (Compiled)](Percolator/Verify/AbstractSimpleSpecs.lean#L985)
 
 **4. What price can I be charged?** *(Compiled.)* Checked matcher quotes carry the requested sequence, bounded
 quantity and a price that respects a nonzero signed limit. A zero limit sets no matcher price limit. Exact
@@ -407,7 +407,7 @@ claimed and flat (`legs = 0`) within `legs + 2` cranks with at least the payout 
 `Goal` and `Inv`, so a resolved state with open legs counts as neither. Only the owner can withdraw. *(Compiled.)* A
 successful `StartWindDown` required an active market with a stale oracle and no signer. As single transactions,
 `StartWindDown` on a stale active market and `ResolveMarket` on a drained wind-down market with `totalPosPnl ≠ 0` are
-shown to succeed ([Start (forward)](Percolator/Verify/RefineWindDown.lean#L135) ·
+shown to succeed ([Start (forward)](Percolator/Verify/RefineWindDown.lean#L52) ·
 [Resolve (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L271)). `ClearDeadLeg` on a side with zero open
 interest and `ClaimResolved` with `posPnl < totalPosPnl` succeed as single transactions too
 ([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) ·
@@ -628,7 +628,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   leg whose side has zero open interest) and `ClaimResolved` (flat winner with `posPnl < totalPosPnl`), each with the
   committed records. The `totalPosPnl = 0` branch of `ResolveMarket`, the two-byte `RefreshLeg`, a `ClearDeadLeg` with
   open interest left, the last claim (`posPnl = totalPosPnl`) and the composed sequence are not proved.
-  [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L145) ·
+  [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L62) ·
   [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L262) ·
   [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53) ·
   [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L488) ·
@@ -750,8 +750,8 @@ seize or burn tokens. Nothing here proves withdrawal liveness while frozen or pr
 Token-2022 chain-trace theorem [`token2022_trace_custody`](Percolator/Verify/PromiseToken2022Trace.lean#L225) is
 conditional on the undischarged per-handler interface `Token2022HandlerPres`.
 
-- [Accounting-breaking extensions rejected](Percolator/Verify/AbstractSimpleSpecs.lean#L983)
-  and [KYC configuration accepted](Percolator/Verify/AbstractSimpleSpecs.lean#L1009) (Compiled).
+- [Accounting-breaking extensions rejected](Percolator/Verify/AbstractSimpleSpecs.lean#L999)
+  and [KYC configuration accepted](Percolator/Verify/AbstractSimpleSpecs.lean#L1025) (Compiled).
 - [Transfer syscall guard](Percolator/Verify/TypedToken2022Guard.lean#L126) and
   [Vault initialization step](Percolator/Verify/TypedToken2022Guard.lean#L369).
 - [Committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L847) and
@@ -872,7 +872,7 @@ vacuity check is a syntactic heuristic, not a semantic proof of non-vacuity.
 ## Quickstart: build, test and verify
 
 Use the Lean toolchain in [lean-toolchain](lean-toolchain) and Rust/Cargo for [svm-runner](svm-runner). Lake
-pins **`lean-svm` revision `2bd33f1b6bbb90ee2981c156e042b51244980063`** in [lakefile.toml](lakefile.toml) and
+pins **`lean-svm` revision `4965422219b16ec911fb18f7f56735bfcda4ecb0`** in [lakefile.toml](lakefile.toml) and
 [lake-manifest.json](lake-manifest.json). Run commands from the repository root.
 
 ```bash

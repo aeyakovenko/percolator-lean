@@ -2,6 +2,7 @@ import Percolator.Core.Kernels
 import Percolator.TypedAccounts
 import LeanSVM.Verify.TypedArrayExt
 import LeanSVM.Verify.TypedTrail
+import LeanSVM.Verify.QueryByte
 
 namespace Percolator.Core.SimpleOps
 
@@ -268,20 +269,29 @@ def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
   PortfolioHeader.copy_dex fData (AccountView.keyPtr dex)
   PortfolioHeader.copy_owner fData (AccountView.keyPtr owner)
 
+open LeanSVM.Verify (Query)
+open LeanSVM.Verify.Query in
+/-- Only a stale oracle permits the transition from active to wind-down. -/
+@[inline] def windDownAction : Query.ByteUpdate Unit Unit where
+  target := ()
+  offset := Market.statusOff
+  read := do
+    check (← writable ()) Err.invalidAccountData
+    check (← same (.owner ()) .program) Err.illegalOwner
+    check ((← size ()) == Market.size) Err.invalidAccountData
+    check ((← tag () 0) == MAGIC_MARKET) PErr.invalidMagic
+    check ((← byte () Market.statusOff) == STATUS_ACTIVE) PErr.invalidStatus
+  value := fun _ slot => do
+    let last ← word () Market.lastOracleSlotOff
+    let limit ← word () Market.maxStalenessOff
+    let age := if slot >= last then slot - last else 0
+    check (age > limit) PErr.oracleNotStale
+    return STATUS_WINDDOWN
+
 /-- Start a permissionless wind-down when the market oracle is stale (op 14). -/
 def handleStartWindDown (input : Ptr) : SolanaM Unit := do
-  let (mkt, _, _) ← StartWindDownAccs.unpack input
-  let mData := AccountView.dataPtr mkt
-  SolanaM.require ((← Market.get_status mData) == STATUS_ACTIVE) PErr.invalidStatus
-
-  -- 100% permissionless stale-oracle wind-down (ZERO marketAdmin early-winddown bypass!):
-  let curSlot  ← Kernels.getClockSlot
-  let lastSlot ← Market.get_lastOracleSlot mData
-  let maxStale ← Market.get_maxStaleness mData
-  let age := if curSlot >= lastSlot then curSlot - lastSlot else 0
-  SolanaM.require (age > maxStale) PErr.oracleNotStale
-
-  Market.set_status mData STATUS_WINDDOWN
+  let (mkt, ix, pid) ← LeanSVM.Verify.unpack1 input PErr.aliasedAccounts
+  windDownAction.run Kernels.getClockSlot ⟨fun _ => mkt, ix, pid⟩
 
 /-- Resolve a wind-down market once all open interest and active legs are cleared (op 16). -/
 def handleResolveMarket (input : Ptr) : SolanaM Unit := do
