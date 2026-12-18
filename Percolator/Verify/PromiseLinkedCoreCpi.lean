@@ -16,7 +16,7 @@ With distinct keys, account geometry and a nested token handler satisfying `CpiP
 `linked_core_cash` also proves the insurance or buffer credit or debit and preservation of the market's
 fronted insurance and status. `linked_core_cash_writeback` carries this through the signed invocation
 for a writable Core-owned market. `CashEffect.commit` lifts the result when the caller frames the market
-and preserves its owner and length. Proving this frame for each outer handler remains open.
+and preserves its owner and length. `PromiseInsBufWithdrawFwd.linked_withdraw` proves the caller frame for withdrawals.
 These implications do not guarantee a call can succeed. At nested depth zero the token CPI fails.
 -/
 

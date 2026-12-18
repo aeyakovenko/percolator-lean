@@ -968,6 +968,25 @@ theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
   unfold requested
   rw [q₁, v₁, hP]
   rfl
+/-- Keep the residual stack budget when capping a matured withdrawal before a signed transfer. -/
+theorem fwd_queuedPayout_room {n : Nat} {rData : Ptr} {s : SvmState} {delay burn live slot : UInt64} (hd : 0 < delay)
+    (pos : 0 < s.readU64 (rData + PvRecOff.pendingWithdrawShares))
+    (le : burn ≤ s.readU64 (rData + PvRecOff.pendingWithdrawShares))
+    (due : s.readU64 (rData + PvRecOff.withdrawUnlockSlot) ≤ slot) (room : StackRoom s (n + 8)) :
+    ∃ t, TxForward.TxExecState (fun _ => False) (pvQueuedPayout rData delay burn live slot) s
+      (min live (UInt64.ofNat (floorMulDiv burn.toNat (s.readU64 (rData + PvRecOff.exitCapPayout)).toNat
+        (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat))) t ∧ StackRoom t n := by
+  have md := fwd_md burn (s.readU64 (rData + PvRecOff.exitCapPayout)) (s.readU64 (rData +
+      PvRecOff.pendingWithdrawShares)) s (fun h => UInt64.lt_irrefl 0 (h ▸ pos)) (Nat.lt_of_le_of_lt
+    (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (UInt64.le_iff_toNat_le.mp le))) (UInt64.toNat_lt _))
+    (room.mono (by omega))
+  refine ⟨_, ?_, md.2.2.1 n room⟩
+  unfold pvQueuedPayout pvExitCapLimit
+  rw [ite_eq_left hd]
+  iterate 6 svm_fwd_step
+  exact (TxForward.fwd_bind md.1 (TxForward.fwd_pure _ (if live ≤ _ then live else _))).weaken fun _ hx =>
+    hx.elim id id
+
 /-- **Payout of a matured request** (`WithdrawVault`'s queue gate): with a delay set, a pending request covering
     `burn` and the unlock slot reached, `pvQueuedPayout` returns exactly `min(live, floor(burn * exitCap /
     pending))`, the live pro-rata share capped by the request-time snapshot (`exitCap` itself when `burn = pending`).
@@ -979,18 +998,8 @@ theorem fwd_queuedPayout {rData : Ptr} {s : SvmState} {delay burn live slot : UI
     TxForward.TxExecution (fun _ => False) (pvQueuedPayout rData delay burn live slot) s fun r _ =>
       r = min live (UInt64.ofNat (floorMulDiv burn.toNat (s.readU64 (rData + PvRecOff.exitCapPayout)).toNat
         (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat)) := by
-  have md := fwd_md burn (s.readU64 (rData + PvRecOff.exitCapPayout)) (s.readU64 (rData +
-      PvRecOff.pendingWithdrawShares)) s (fun h => UInt64.lt_irrefl 0 (h ▸ pos)) (Nat.lt_of_le_of_lt
-    (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (UInt64.le_iff_toNat_le.mp le))) (UInt64.toNat_lt _)) room
-  have ⟨g1, g2, g3⟩ : decide (s.readU64 (rData + PvRecOff.pendingWithdrawShares) > 0) = true ∧ decide (burn ≤
-      s.readU64 (rData + PvRecOff.pendingWithdrawShares)) = true ∧ decide (slot ≥ s.readU64 (rData +
-      PvRecOff.withdrawUnlockSlot)) = true := ⟨decide_eq_true pos, decide_eq_true le, decide_eq_true due⟩
-  unfold pvQueuedPayout pvExitCapLimit
-  rw [ite_eq_left hd]
-  show TxForward.TxExecution _ _ _ _
-  iterate 6 svm_fwd_step
-  exact ⟨_, _, (TxForward.fwd_bind md.1 (TxForward.fwd_pure _ (if live ≤ _ then live else _))).weaken
-    fun _ hx => hx.elim id id, rfl⟩
+  obtain ⟨t, run, _⟩ := fwd_queuedPayout_room (n := 0) (live := live) hd pos le due room
+  exact ⟨_, t, run, rfl⟩
 open Lean Elab Command in
 #eval show CommandElabM Unit from
   liftTermElabM (LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseVaultDelayedExitFwd.")

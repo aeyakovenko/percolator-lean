@@ -14,6 +14,7 @@ namespace Percolator.Verify.PromiseRewardClaimFwd
 open LeanSVM LeanSVM.Verify MathSpecs TxForward
 open LeanSVM.Verify.WireAuto.CpiBufAuto LeanSVM.Verify.ConstructiveAuto
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
+open LeanSVM.Verify.ExitViewAuto (checked sameKey distinct)
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open Percolator.RewardModule
 
@@ -258,22 +259,6 @@ private theorem Posted.after_transfer {u t : SvmState} {src dst : AccountView}
     Eq.trans ?_ p.quote, Eq.trans ?_ p.remaining, Eq.trans ?_ p.rollover, Eq.trans ?_ p.paidEq,
     Eq.trans ?_ p.decimals, Eq.trans ?_ p.bump⟩
   all_goals svm_frame_close
-
-private theorem checked {test : SolanaM Bool} {ok : Bool} {err : UInt64} {next : Unit → SolanaM Unit}
-    (read : TxExecState (fun _ => False) test s ok s) (guard : ok = true) :
-    (test >>= fun b => SolanaM.require b err >>= next) s = next () s :=
-  (bind_ok read.run).trans (bind_ok (require_succeeds _ _ _ guard))
-
-private theorem sameKey {x₁ x₂ : Ptr} {err : UInt64} {next : Unit → SolanaM Unit}
-    (eq : readPubkey s x₁ = readPubkey s x₂) :
-    (pubkeyEq x₁ x₂ >>= fun b => SolanaM.require b err >>= next) s = next () s :=
-  checked (fwd_pubkeyEq _ _ _) (decide_eq_true eq)
-
-
-private theorem distinct {x₁ x₂ : Ptr} {err : UInt64} {next : Unit → SolanaM Unit}
-    (ne : readPubkey s x₁ ≠ readPubkey s x₂) :
-    (pubkeyEq x₁ x₂ >>= fun flag => SolanaM.require (!flag) err >>= next) s = next () s :=
-  (bind_ok (fwd_pubkeyEq_false _ _ _ ne).run).trans (bind_ok (require_succeeds _ _ _ rfl))
 
 variable {i : Ptr} {specs : List SerializedAccSpec} {width : UInt64}
 
