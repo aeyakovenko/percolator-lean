@@ -625,8 +625,10 @@ structure Registered (key : Pubkey) (registry : ProgramRegistry) (fallback : Ver
 
 variable (s i specs v reg d fb caller stack linked) in
 /-- Check the actual seven marshalled accounts and token transfer inputs for the staged packet. -/
-def DebitInputs : Prop :=
-  ∀ u, CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews →
+structure DebitInputs : Prop where
+  stackOk : ((caller :: stack).contains pid && pid != caller) = false
+  size : ∀ z ∈ callViews, s.readU64 (z + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN
+  accounts : ∀ u, CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews →
     memReadBytes u.mem ((layoutV).call.inv u).dataPtr 9 = [poolWithdrawOp kind] ++ u64ToLeBytes pay →
     cpiPrivilegesValid u.mem ((layoutV).call.inv u) = true →
     PromiseCoreDebitFwd.Inputs reg d fb caller pid stack linked u.mem ((layoutV).call.inv u) kind
@@ -645,8 +647,16 @@ theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v
   have key : memReadPubkey u.mem inv.progKeyPtr = pid :=
     (wire.programKey_inAccMem hp.1 reach.1.2).trans program
   have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
+  have sizes := info_sizes wire reach.1.2 h.callHeaders (by
+    intro z hz
+    obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
+    obtain ⟨header, clean⟩ := h.headers j hj
+    rw [(HdrEq.of_avoids reach.2.1 header clean).dataLen]
+    exact inputs.size _ hz)
   obtain ⟨prop, lens, ok, commit, growth, budget⟩ := PromiseCoreDebitFwd.invoke cfg.dispatch key priv
-    policy wire.dataLen (amount_packet bytes).1 res wire.infos nd geom (inputs u wire bytes priv)
+    policy wire.dataLen (amount_packet bytes).1 res wire.infos nd geom inputs.stackOk
+    (show 7 ≤ 255 by decide) sizes
+    (inputs.accounts u wire bytes priv)
   refine ⟨prop, lens, ?_, fun _ => commit, ?_⟩
   · rw [runtime]
     exact ok

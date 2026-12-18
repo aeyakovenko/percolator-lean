@@ -5,8 +5,8 @@ import LeanSVM.Verify.CheckedDispatch
 /-!
 Insurance and buffer withdrawals share one computation. The two definitional equalities below
 check the offsets and operations against the production handlers. The three debit guards,
-vault signer and mint decimals use the Core input state. The classic SPL transfer checks in
-`Payment` still apply after the three ledger writes. Under these conditions `invoke` proves
+vault signer and classic SPL transfer checks use the Core input state. The SDK transports
+these checks across the three ledger writes. Under these conditions `invoke` proves
 the nested call succeeds and its writeback passes the runtime checks.
 -/
 set_option autoImplicit false
@@ -154,9 +154,20 @@ private theorem Checks.ledger (h : Checks s specs b) :
     ((wordFrame firstDebit amount (h.dexRegion.field b.totalFits).span).trans
       (wordFrame secondDebit amount (h.dexRegion.field (by decide)).span))
 
-private theorem Checks.ledger_data (h : Checks s specs b) : MemStackOr s staged (DataByte ACC_MEM_LO specs) :=
-  h.ledger.weaken fun q hit => hit.elim (h.marketRegion.word b.cashFits q) fun dex =>
-    dex.elim (h.dexRegion.word b.totalFits q) (h.dexRegion.word (by decide) q)
+private theorem Checks.ownedLedger (h : Checks s specs b)
+    (program : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId) :
+    MemStackOr s staged (OwnedData s specs [0, 1]) := by
+  have own (j : Nat) (hj : j < 2) : pubkeyToBytes (accOwner s (slot j)) = s.callerProgramId :=
+    (congrArg pubkeyToBytes (h.owned j hj)).trans program
+  have dex {off : UInt64} (fit : off.toNat + 8 ≤ Dex.size.toNat) :=
+    OwnedData.word h.valid _ (h.nd 0 (by decide)) (dirty := [0, 1]) (by decide) (h.writable _ (by decide))
+      (own 0 (by decide)) (off := off) (by rwa [h.dexSize])
+  have cash := OwnedData.word h.valid _ (h.nd 1 (by decide)) (dirty := [0, 1]) (by decide)
+    (h.writable _ (by decide)) (own 1 (by decide)) (off := b.cash) (by
+      rw [h.marketSize]
+      exact b.cashFits)
+  exact h.ledger.weaken fun q hit => hit.elim (cash q) fun d =>
+    d.elim (dex (off := b.total) b.totalFits q) (dex (off := Dex.vaultBalanceOff) (by decide) q)
 
 private theorem Checks.prefix (h : Checks s specs b) {off : UInt64}
     (early : off.toNat + 1 ≤ Dex.vaultBalanceOff.toNat) :
@@ -217,10 +228,14 @@ theorem dispatch_draw {k : UInt8} (valid : ValidSerializedInput s ACC_MEM_LO spe
   · rfl
   · rfl
 
-variable (s specs b) in
-/-- Vault signer at entry and transfer conditions after the three ledger writes. -/
+open LeanSVM.Verify.CpiCallerTransport
+variable (s specs) in
+/-- Vault signer and token transfer conditions at Core entry. -/
 structure Payment : Prop where
-  accounts : TransferInputsGeneral { staged with cpiHandler := defaultCpiHandler }
+  source : CallerSlotCert s specs 9 5 true
+  mint : CallerSlotCert s specs 9 4 false
+  dest : CallerSlotCert s specs 9 3 true
+  accounts : TransferInputsGeneral { s with cpiHandler := defaultCpiHandler }
     (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amount decimals
   derived : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (readPubkey s (keyPtr (slot 0))) vaultBump)
     s.callerProgramId = pubkeyToBytes (accKey s (slot 5))
@@ -228,44 +243,42 @@ structure Payment : Prop where
 
 theorem dispatch_paid {k : UInt8} {pid : Pubkey}
     (which : b = bucket k) (h : Checks s specs b) (tag : s.readU8 packet = poolWithdrawOp k)
-    (pay : Payment s specs b) (room : StackRoom s 449) (caller : s.callerProgramId.length = 32)
-    (policy : CpiPolicyAgave pid s.cpiHandler) (base : s.cpiBaselineMem.isSome = true) :
+    (pay : Payment s specs) (room : StackRoom s 449) (caller : s.callerProgramId.length = 32)
+    (policy : CpiPolicyAgave pid s.cpiHandler) (base : s.cpiBaselineMem = some s.mem)
+    (slots : s.cpiBaselineSlots = cpiBaselineSlotsOf specs)
+    (id : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId) :
     ∃ t, Core.dispatch ACC_MEM_LO s = .ok () t ∧
       MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3)) ∧
       splBalance t (slot 5) = splBalance staged (slot 5) - amount ∧
       splBalance t (slot 3) = splBalance staged (slot 3) + amount ∧ t.cpiBaselineMem = some t.mem := by
-  have key := (data_headers h.valid h.ledger_data _ (h.nd 0 (by decide))).key
+  have ledger := h.ownedLedger id
+  have data := ledger.weaken fun _ hit => hit.data h.valid
+  have authority : CallerSlotCert s specs 9 5 false := { pay.source with exec := rfl }
+  have ready := owned_transfer h.valid ledger rfl base slots _ (h.nd 6 (by decide))
+    pay.source pay.mint pay.dest authority (by simp) pay.accounts
+  have key := (data_headers h.valid data _ (h.nd 0 (by decide))).key
   unfold accKey at key
-  have vault := (data_headers h.valid h.ledger_data _ (h.nd 5 (by decide))).key
+  have vault := (data_headers h.valid data _ (h.nd 5 (by decide))).key
   have seed : inAccMem (keyPtr (slot 0)) 32 :=
     inAccMem_sub ((slot_bounds h.valid _ (h.nd 0 (by decide))).1.mono (Nat.le_add_right ..)) (by decide)
   obtain ⟨⟨⟩, t, run, debit, credit, reset⟩ := tokenTransferCheckedSigned_succeeds_linked (s := staged)
-    pay.accounts (fun m i tok => policy.1 m i (.inl tok)) room seed caller
+    ready (fun m i tok => policy.1 m i (.inl tok)) room seed caller
     (by
       rw [key, vault]
       exact pay.derived) (vault.symm ▸ pay.curve)
   rw [dispatch_draw h.valid tag, ← which, reaches_transfer h]
-  exact ⟨t, run.run, run.mem, debit, credit, reset base⟩
+  exact ⟨t, run.run, run.mem, debit, credit, reset (show s.cpiBaselineMem.isSome = true by simp [base])⟩
 
-private theorem token_data {v t : SvmState} {y : UInt64} {dec : UInt8} (h : Checks s specs b)
-    (frame : MemStackOr s v (DataByte ACC_MEM_LO specs))
-    (accounts : TransferInputsGeneral { v with cpiHandler := defaultCpiHandler }
-      (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) y dec)
-    (transfer : MemStackOr v t (transferBalanceWrites (slot 5) (slot 3))) :
+theorem data_only {t : SvmState} (h : Checks s specs b) (pay : Payment s specs)
+    (id : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId)
+    (transfer : MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3))) :
     MemStackOr s t (DataByte ACC_MEM_LO specs) := by
-  have token (j : Nat) (hj : j < 7) (len : v.readU64 (slot j + ABI.accDataLenOffset) = 165) :
-      Region ACC_MEM_LO specs j (dataPtr (slot j)) 165 := by
-    apply record h.valid _ (h.nd j hj)
-    rw [← (data_headers h.valid frame _ (h.nd j hj)).dataLen, len]
-    exact UInt64.le_refl _
-  refine frame.trans_same (transfer.weaken fun x hw => ?_)
-  exact hw.elim ((token 5 (by decide) accounts.sourceSize).word (off := 64) (by decide) x)
-    ((token 3 (by decide) accounts.destSize).word (off := 64) (by decide) x)
-
-theorem data_only {t : SvmState} (h : Checks s specs b)
-    (pay : Payment s specs b) (transfer : MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3))) :
-    MemStackOr s t (DataByte ACC_MEM_LO specs) :=
-  token_data h h.ledger_data pay.accounts transfer
+  have token (j : Nat) (hj : j < 7) (len : s.readU64 (slot j + ABI.accDataLenOffset) = 165) :=
+    record h.valid _ (h.nd j hj) (UInt64.le_of_eq len.symm)
+  have ledger := (h.ownedLedger id).weaken fun _ hit => hit.data h.valid
+  refine ledger.trans_same (transfer.weaken fun x hw => ?_)
+  exact hw.elim ((token 5 (by decide) pay.accounts.sourceSize).word (off := 64) (by decide) x)
+    ((token 3 (by decide) pay.accounts.destSize).word (off := 64) (by decide) x)
 
 open LeanSVM.Verify.CalleeLinkDepth LeanSVM.Verify.CpiCommitAuto
 open Percolator.Verify.PromiseLinkedCoreCpi
@@ -287,7 +300,7 @@ theorem linked_paid (registered : reg pid = some Core.dispatch)
       linked (fun m i => (child m i).2) = some s)
     (policy : CpiPolicyAgave pid (linkedCore reg d fb (pid :: caller :: stack) linked))
     (width : inv.dataLen = 9) (tag : mem inv.dataPtr = poolWithdrawOp k)
-    (checks : Checks s views (bucket k)) (pay : Payment s views (bucket k)) :
+    (checks : Checks s views (bucket k)) (pay : Payment s views) :
     ∃ t, linkedCore reg (d + 1) fb (caller :: stack) linked mem inv =
       (0, commitCpiCalleeWritable mem inv t) ∧ MemStackOr s t (DataByte ACC_MEM_LO views) := by
   obtain ⟨_, _, sp, program, _, handler⟩ := marshalCpiCalleeStateWith_elim marshal
@@ -305,24 +318,25 @@ theorem linked_paid (registered : reg pid = some Core.dispatch)
     unfold StackRoom
     rw [sp]
     decide
+  have id : pubkeyToBytes (readPubkey s (calleeIx mem inv + 9)) = s.callerProgramId := by
+    have read := marshalCpiCalleeState_progId marshalled
+    rw [width] at read
+    rw [program, ← read]
+    unfold readPubkey calleeIx
+    simp only [SvmState.readU64, SvmState.readU32, same]
   obtain ⟨t, run, frame, _, _, reset⟩ := dispatch_paid rfl checks op pay room
-    (program ▸ rfl) (pid := pid) (handler.symm ▸ policy) (by simp only [base, Option.isSome_some])
-  have data := data_only checks pay frame
+    (program ▸ rfl) (pid := pid) (handler.symm ▸ policy) base slots id
+  have data := data_only checks pay id frame
   refine ⟨t, depth_success key registered safe priv marshal run ?_, data⟩
   rw [slots]
   exact refreshed_valid checks.valid data reset _
 
 variable (reg d fb caller stack linked pid mem inv k) in
-/-- Preconditions on the call stack, serialized input and token accounts. Neither dispatch nor either
-    CPI handler is assumed to return success. The bounds guarantee the marshal has a result. -/
-structure Inputs : Prop where
-  safe : isIndirectReentrancy inv (caller :: stack) pid = false
-  bounds : CpiCalleeMarshalBounds mem inv
-  sizes : ∀ info ∈ inv.infos, info.dataLen = memReadU64 mem (info.lamportsPtr + 8) ∧
-    info.dataLen ≤ MAX_ACCOUNT_DATA_LEN
-  ready : ∀ s, marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
+/-- Core and token checks on the input accounts, before the first debit. -/
+def Inputs : Prop :=
+  ∀ s, marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
       linked (fun m i => (child m i).2) = some s →
-    Checks s views (bucket k) ∧ Payment s views (bucket k)
+    Checks s views (bucket k) ∧ Payment s views
 
 /-- Both withdrawal opcodes pass the linked handler, writeback and allocation checks. -/
 theorem invoke {resolved : List CpiAccountInfo} {vs : List AccountView}
@@ -333,22 +347,28 @@ theorem invoke {resolved : List CpiAccountInfo} {vs : List AccountView}
     (width : inv.dataLen = 9) (tag : mem inv.dataPtr = poolWithdrawOp k)
     (res : resolveCpiInfos mem inv = some resolved) (infos : inv.infos = resolved)
     (unique : (resolved.map (cpiInfoKey mem)).Nodup) (geometry : CpiSlotsGeom resolved vs)
+    (safe : isIndirectReentrancy inv (caller :: stack) pid = false)
+    (count : resolved.length ≤ 255)
+    (sizes : ∀ info ∈ inv.infos, info.dataLen = memReadU64 mem (info.lamportsPtr + 8) ∧
+      info.dataLen ≤ MAX_ACCOUNT_DATA_LEN)
     (inputs : Inputs reg d fb caller pid stack linked mem inv k) :
     ∃ prop, cpiDataLensValid mem prop inv (cpiActiveInfos mem inv) = true ∧
       linkedCore reg (d + 1) fb (caller :: stack) linked mem inv = (0, prop) ∧
       cpiCommittedWritebackOk mem prop inv = true ∧
       cpiTotalDataIncrease mem prop inv (cpiActiveInfos mem inv) = 0 ∧ inv.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
+  have bounds := marshal_bounds res unique count (width ▸ (by decide : (9 : UInt64) ≤ MAX_ACCOUNT_DATA_LEN))
+    (fun i hi => (sizes i (infos.symm ▸ hi)).2)
   have existsState : ∃ s, marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
       linked (fun m i => (child m i).2) = some s := by
     unfold marshalCpiCalleeStateWith
-    rw [(cpiCalleeMarshalBoundsBool_eq_true_iff ..).mpr inputs.bounds, ite_eq_left rfl]
+    rw [(cpiCalleeMarshalBoundsBool_eq_true_iff ..).mpr bounds, ite_eq_left rfl]
     exact ⟨_, rfl⟩
   obtain ⟨s, marshal⟩ := existsState
-  obtain ⟨checks, pay⟩ := inputs.ready s marshal
+  obtain ⟨checks, pay⟩ := inputs s marshal
   obtain ⟨t, ok, frame⟩ := linked_paid (d := d) (fb := fb) (linked := linked) registered key
-    inputs.safe priv marshal policy width tag checks pay
+    safe priv marshal policy width tag checks pay
   obtain ⟨lens, commit, growth⟩ := data_commit checks.valid frame res infos unique geometry
-    (fun i hi => inputs.sizes _ (infos.symm ▸ List.getElem_mem hi))
+    (fun i hi => sizes _ (infos.symm ▸ List.getElem_mem hi))
   have alloc := (marshalCpiCalleeStateWith_elim marshal).2.2.2.2.1
   refine ⟨_, lens, ok, commit, growth, ?_⟩
   rw [← alloc]
