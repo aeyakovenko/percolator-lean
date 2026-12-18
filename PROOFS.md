@@ -30,13 +30,13 @@ Measured on this working tree with `wc -l` over the listed files.
 | Quantity | Value | How measured |
 |---|---:|---|
 | Implementation (`Percolator/` outside `Verify/`) | `13,114` LOC, `18` files | `wc -l` |
-| Verification stack (`Percolator/Verify/`) | `42,659` LOC, `101` files | `wc -l Percolator/Verify/*.lean` |
+| Verification stack (`Percolator/Verify/`) | `42,697` LOC, `101` files | `wc -l Percolator/Verify/*.lean` |
 | Legacy byte-tower stack it replaces | `417,123` LOC, `1,970` files | `git grep -c ''` on the historical baseline commit `3cd058ee` |
-| Reduction | `9.8x` fewer proof lines | `417,123 / 42,659` |
+| Reduction | `9.8x` fewer proof lines | `417,123 / 42,697` |
 | File accounting | `1,970 − 1,926 = 44` baseline file names kept, `+ 51` new `Promise*` files, `+ 3` new `Abstract*` files (`AbstractGovernanceSpecs`, `AbstractGovernanceSpecsCore`, `AbstractInsuranceSpecsTrace`) plus `TypedVaultCpiForward`, `RefineWindDown` and `InsuranceContract` for `101` files | `git ls-tree 3cd058ee Percolator/Verify/` against `ls Percolator/Verify/` |
-| Proof lines per implementation line | `3.25` | `42,659 / 13,114` |
-| Theorems audited by `TypedHygieneCheck` | `10,432` | verified on this tree (`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck`, 763/763 jobs) |
-| ... under `Percolator.Verify.` | `9,900` | same |
+| Proof lines per implementation line | `3.26` | `42,697 / 13,114` |
+| Theorems audited by `TypedHygieneCheck` | `10,429` | verified on this tree (`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck`, 763/763 jobs) |
+| ... under `Percolator.Verify.` | `9,897` | same |
 | ... under `Percolator.Core.Kernels.Specs.` | `532` | same |
 | Allowed axioms | `propext`, `Classical.choice`, `Quot.sound` | same audit |
 | Lean toolchain | `leanprover/lean4:v4.36.0` | [`lean-toolchain`](lean-toolchain) |
@@ -59,7 +59,7 @@ imports and the audit driver. They measure review size, not the strength of the 
 
 ## 3. The four-layer architecture
 
-`101` files in `Percolator/Verify/`: four layers (`99` files, `42,458` LOC) plus the hygiene driver
+`101` files in `Percolator/Verify/`: four layers (`99` files, `42,496` LOC) plus the hygiene driver
 [`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) (`200` LOC, importing the proof index and the SDK audit) and
 its one-line alias [`HygieneCheck`](Percolator/Verify/HygieneCheck.lean) (`201` LOC together).
 
@@ -68,7 +68,7 @@ its one-line alias [`HygieneCheck`](Percolator/Verify/HygieneCheck.lean) (`201` 
 | **0. Compiled handler & kernel specs** | `32` | `17,296` | Specs of the Lean handlers and kernels of Core and the ten companions, plus the generic frameworks | Compiled (backward), a few forward, generic lemmas |
 | **1. Certified ELF bridges** | `14` | `1,410` | One leaf per `--certify` ELF target, the index and non-vacuity witnesses | Conditional bridge |
 | **2. Core user promises** | `28` | `13,365` | `CoreWorld` model promises, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of Core Ops 7, 10, 13, 14, 16, 17, 19 and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` (`#200` G1) and the 21-opcode field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) | Model, conditional bridge, compiled (backward and forward), witness |
-| **3. Companion & 6-program promises** | `25` | `10,387` | LP exit games, companion promise bundles, `Percolator6World`, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues, certified Core traces), and the `#201` serialized-transaction insurance file | Model, compiled (backward and forward), conditional bridge, witness |
+| **3. Companion & 6-program promises** | `25` | `10,425` | LP exit games, companion promise bundles, `Percolator6World`, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues, certified Core traces), and the `#201` serialized-transaction insurance file | Model, compiled (backward and forward), conditional bridge, witness |
 
 The ten cursor-based companions declare their opcode tables locally. The SDK's
 [`checked_dispatch`](https://github.com/aeyakovenko/lean-svm/blob/0de4c334915540c4ea7575330dc110b7ce028515/LeanSVM/Verify/CheckedDispatch.lean#L405) checks the dispatch equation and specializes the
@@ -203,10 +203,10 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 3 | [`PromiseLinkedCoreCpi`](Percolator/Verify/PromiseLinkedCoreCpi.lean) | `518` |
 | 3 | [`PromiseCompanionFootprints`](Percolator/Verify/PromiseCompanionFootprints.lean) | `690` |
 | 3 | [`Promise6ProgRg`](Percolator/Verify/Promise6ProgRg.lean) | `370` |
-| 3 | [`Promise6ProgCompiledRefinement`](Percolator/Verify/Promise6ProgCompiledRefinement.lean) | `1,167` |
+| 3 | [`Promise6ProgCompiledRefinement`](Percolator/Verify/Promise6ProgCompiledRefinement.lean) | `1,169` |
 | 3 | [`PromiseDelayedExitFwdKit`](Percolator/Verify/PromiseDelayedExitFwdKit.lean) | `12` |
-| 3 | [`InsuranceContract`](Percolator/Verify/InsuranceContract.lean) | `219` |
-| 3 | [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean) | `379` |
+| 3 | [`InsuranceContract`](Percolator/Verify/InsuranceContract.lean) | `230` |
+| 3 | [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean) | `404` |
 | 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `947` |
 | 3 | [`PromiseIncentiveClaim`](Percolator/Verify/PromiseIncentiveClaim.lean) | `218` |
 | 3 | [`PromiseRewardClaimFwd`](Percolator/Verify/PromiseRewardClaimFwd.lean) | `447` |
@@ -1103,7 +1103,7 @@ or provide a concrete linked withdrawal witness.
 
 For fixed-size accounts, the [SDK bridge](https://github.com/aeyakovenko/lean-svm/blob/0de4c334915540c4ea7575330dc110b7ce028515/LeanSVM/Verify/HandlerCertified.lean) derives the commit
 bounds from the initial layout and the validated contract. Both checked ABIs cover successful
-commit and nonzero rejection at the actual entry stack. [`cancel_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L172)
+commit and nonzero rejection at the actual entry stack. [`cancel_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L174)
 specializes this to the pinned insurance program. Every halting execution has the success
 bit and persistent accounts used in the transaction trace. This requires a checked artifact,
 runtime obligations for the serialized input, and an aligned stack pointer with 41 bytes
@@ -1529,18 +1529,24 @@ goes to `defaultCpiHandler` (System and SPL Token only) and a transaction that n
 **Request contract.** The [request action](Percolator/InsuranceModule.lean) computes the quote,
 checks the unlock slot and declares four writes. The [SDK validator](https://github.com/aeyakovenko/lean-svm/blob/0de4c334915540c4ea7575330dc110b7ce028515/LeanSVM/Verify/QueryUpdate.lean)
 uses the same action for the executable and the model.
-[`request_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L270) proves exact commit or rollback for every
-opcode 4 instruction on the four distinct request accounts with the specified writable flags.
+[`request_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L283) proves exact commit or rollback for every
+opcode 4 instruction with the four required accounts and any distinct trailing accounts.
+[`QueueShape`](Percolator/Verify/InsuranceContract.lean#L28) leaves every writable flag and the suffix free for both
+opcodes. The signer list is independent. In particular the owner may sign as a writable fee payer.
+The two transactions in [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L364)
+can have different flags and suffixes. Both need a writable receipt and funding for writable accounts.
+[`request_dispatch`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L255) identifies the pool-kind handler with
+the dispatched run. [`request_forward`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L308) proves its exact receipt update.
 This includes short instructions, arithmetic errors, and zero NAV for closed or replaced markets.
 [`request_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L872) carries both outcomes into the ledger.
-[`request_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L280) relates the pinned ELF to the same database
+[`request_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L293) relates the pinned ELF to the same database
 and success bit, assuming a checked artifact, runtime obligations and an aligned entry stack
 with 41 bytes of room. The binary evidence must still be supplied.
 
-[`RequestReady`](Percolator/Verify/InsuranceContract.lean#L86) collects the layout,
-balance and arithmetic assumptions. [`request_enabled`](Percolator/Verify/InsuranceContract.lean#L206) reduces success
-to owner authorization and no pending request, and [`price`](Percolator/Verify/InsuranceContract.lean#L165) gives
-the exact pending shares, slots and cap. [`stale_cap`](Percolator/Verify/InsuranceContract.lean#L113) gives a zero
+[`RequestReady`](Percolator/Verify/InsuranceContract.lean#L94) collects the layout,
+balance and arithmetic assumptions. [`request_enabled`](Percolator/Verify/InsuranceContract.lean#L217) reduces success
+to a writable receipt, owner authorization and no pending request, and [`price`](Percolator/Verify/InsuranceContract.lean#L175) gives
+the exact pending shares, slots and cap. [`stale_cap`](Percolator/Verify/InsuranceContract.lean#L121) gives a zero
 cap when the market is closed, too short or no longer matches the pool.
 
 **Repeated keys.** With enough accounts and Agave transaction bounds, repeating a required
@@ -1551,13 +1557,13 @@ for any entry stack pointer, even with arbitrary additional accounts.
 [`alias_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L85) transfers the result to the ELF given
 a checked artifact and runtime obligations. Repetition only in the suffix is outside this claim.
 
-**Cancellation contract.** [`cancel_enabled`](Percolator/Verify/InsuranceContract.lean#L44) characterizes
-authorization for insurance and buffer receipts. [`cancel_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L159)
-checks the two-account `CancelWithdraw` transaction with opcode 5 and arbitrary signers.
+**Cancellation contract.** [`cancel_enabled`](Percolator/Verify/InsuranceContract.lean#L53) characterizes
+authorization for insurance and buffer receipts. [`cancel_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L161)
+checks opcode 5 with a receipt, an owner and any distinct trailing accounts.
 The [action](Percolator/InsuranceModule.lean) defines the layout, errors, event and five writes once.
-[`cancel_record`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L128) applies the [SDK validation theorem](https://github.com/aeyakovenko/lean-svm/blob/0de4c334915540c4ea7575330dc110b7ce028515/LeanSVM/Verify/HandlerGuard.lean)
+[`cancel_record`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L130) applies the [SDK validation theorem](https://github.com/aeyakovenko/lean-svm/blob/0de4c334915540c4ea7575330dc110b7ce028515/LeanSVM/Verify/HandlerGuard.lean)
 to any list of at least two distinct transaction keys, including read-only receipts and extra accounts.
-[`cancel_verified`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L139) reads the resulting typed receipt.
+[`cancel_verified`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L141) reads the resulting typed receipt.
 The exact database comparison covers all five writes, untouched bytes, rejection and deletion
 of a drained receipt. The liveness theorem below assumes funding to keep the receipt.
 [`cancel_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L858) embeds both outcomes in the six-program trace.
@@ -1566,22 +1572,23 @@ continued backing of the ledger. The request and cancellation queue theorems bel
 use these contract steps. They identify the exact committed database alongside the typed receipt
 and prove that an initially funded ledger stays funded.
 [`local_step`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L838) extends any funded ledger history with
-the transaction, including a rejection. For a funded pool, [`history`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1118)
+the transaction, including a rejection. For a funded pool, [`history`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1120)
 derives the ledger, compiled Insurance log and six-program safety for any sequence of successful
 requests and cancellations. The initial state needs a Core-linked six-program invariant and a
 complete receipt index. The [SDK index](https://github.com/aeyakovenko/lean-svm/blob/0de4c334915540c4ea7575330dc110b7ce028515/LeanSVM/Verify/ReceiptIndex.lean) accounts for locked shares and
 bounds pending balances. A request needs no separate queue coverage premise.
-[`replace`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1138) appends a cancellation and a new request
+[`replace`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L1140) appends a cancellation and a new request
 from entry conditions, with the exact cap. Each event records both account keys and the instruction.
-Only the Core projection uses idle. This history covers one pool. It excludes payment and the
+Only the Core projection uses idle. This history covers one pool with the default account lists.
+It excludes payment and the
 initial six-program relation still requires zero vault NAV and insurance reserves.
 
 | Theorem | Statement |
 |---|---|
-| [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L189) | `CancelWithdraw` commits for the receipt owner and clears any queued request (pending shares, request slot, unlock slot, exit cap) |
-| [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L316) | Under [`RequestReady`](Percolator/Verify/InsuranceContract.lean#L86) and no pending request, `RequestWithdraw` commits and the receipt is [`requested`](Percolator/Verify/InsuranceContract.lean#L108): the shares, the request slot, the unlock slot `slot + delay` and the exit cap |
-| [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L327) | That step followed by a slot advance of the delay leaves pending shares whose unlock slot the clock has reached |
-| [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L342) | The cancel step, then a fresh request from the cancelled chain in the same slot |
+| [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L191) | `CancelWithdraw` commits for the receipt owner and clears any queued request (pending shares, request slot, unlock slot, exit cap) |
+| [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L331) | Under [`RequestReady`](Percolator/Verify/InsuranceContract.lean#L94) and no pending request, `RequestWithdraw` commits and the receipt is [`requested`](Percolator/Verify/InsuranceContract.lean#L116): the shares, the request slot, the unlock slot `slot + delay` and the exit cap |
+| [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L345) | That step followed by a slot advance of the delay leaves pending shares whose unlock slot the clock has reached |
+| [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L364) | The cancel step, then a fresh request from the cancelled chain in the same slot |
 
 - [`paying_withdraw_reaches_core`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L300) reaches the Core call for a positive partial or full burn
   under the timer, receipt, market, liquidity, layout and arithmetic conditions. The amount is the smaller
@@ -1717,7 +1724,7 @@ shares, leaving the other fields of the input model unchanged. Linked paid withd
 representation of NAV and insurance reserves remain open.
 
 [`insurance_request_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L901) and
-[`insurance_cancel_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L928) use the verified contract outcomes for the
+[`insurance_cancel_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L929) use the verified contract outcomes for the
 insurance program. The view reads the supply from the pool and sums pending shares over the caller's
 receipt list. The modified receipt must occur once. Request requires room for that receipt's full share
 balance alongside the other pending amounts. Cancel removes its pending shares or leaves an empty

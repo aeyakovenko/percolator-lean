@@ -115,10 +115,12 @@ variable {P : AgavePolicy} {pid pool receipt owner mkt : Pubkey} {c : Chain} {ix
 
 local macro "slot!" : term => `(by simp [cancelMetas])
 
+variable {q : QueueShape}
+
 section Cancellation
 
-local notation "cm" => cancelMetas receipt owner
-local notation "cs" => Scope.mk pid (cancelMetas receipt owner) sg
+local notation "cm" => cancelMetas receipt owner q
+local notation "cs" => Scope.mk pid (cancelMetas receipt owner q) sg
 local notation "en" => Contract.Enabled (fun _ _ => False) (cancelContract c receipt owner) cs (Chain.acctOrEmpty c)
 
 abbrev cancelEntry (S : LocalTxSetup c cm sg ix pid) (sp : UInt64) : SvmState :=
@@ -146,7 +148,7 @@ theorem cancel_verified (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead i
   refine ⟨checked.valid, fun ok => ?_⟩
   obtain ⟨r, t, run, u, before, after⟩ := checked.forward ok
   refine ⟨r, t, run, ?_⟩
-  have size := (cancel_enabled.mp ok).2.2.1
+  have size := (cancel_enabled.mp ok).2.2.2.1
   have span := (S.facts 0 slot!).spanValid (w := InsReceipt.size) (Nat.le_of_eq size.symm)
   have pre : InsReceipt.read S.slots.sPre (AccountView.dataPtr (S.slots.slotPtr 0)) = recOf c receipt :=
     pre_view S ⟨0, slot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq size.symm)
@@ -186,19 +188,22 @@ theorem cancel_checked (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix
 
 /-- **CancelWithdraw liveness**: for the receipt owner, compiled `dispatch` commits and clears the queued request
     (pending shares, request slot, unlock slot, exit cap) and restarts the risk clock at the current slot. -/
-theorem ins_buf_cancel_exists (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg)
-    (funded : Funded c (cancelMetas receipt owner))
+theorem ins_buf_cancel_exists (S : LocalTxSetup c (cancelMetas receipt owner q) sg ix pid) (signed : P.Signed sg)
+    (funded : Funded c (cancelMetas receipt owner q))
     (auth : owner ∈ sg) (tag : byteArrayRead ix 0 = 5) (own : (c.acctOrEmpty receipt).owner = pid)
     (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
-    (magic : (recOf c receipt).magic = MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner) :
+    (magic : (recOf c receipt).magic = MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
+    (wr : q.receipt = true := by rfl) :
     ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨0, slot!⟩] t ∧
-      recOf (commitTx c (cancelMetas receipt owner) sg t) receipt = { recOf c receipt with
+      recOf (commitTx c (cancelMetas receipt owner q) sg t) receipt = { recOf c receipt with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
-  have ok : en := cancel_enabled.mpr ⟨auth, own, size, magic, mine⟩
+  have ok : en := cancel_enabled.mpr ⟨S.metaWritable ⟨0, slot!⟩ wr, auth, own, size, magic, mine⟩
   have ex := cancel_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (stack_aligned S)
   obtain ⟨t, p, q⟩ := exists_exit_step_of_txExecution (P := P) S signed (W := dirtyData S.slots [⟨0, slot!⟩])
-    (ex.forward ok) (fun _ h => h) (by svm_slots_writable) funded
-  exact ⟨t, p, (post_view p ⟨0, slot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq size.symm)).trans
+    (ex.forward ok) (fun _ h => h) (by
+      simp only [List.mem_singleton, forall_eq]
+      exact S.metaWritable _ wr) funded
+  exact ⟨t, p, (post_view p ⟨0, slot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq size.symm) rfl wr).trans
     q⟩
 
 end Cancellation
@@ -206,12 +211,13 @@ end Cancellation
 local macro "rslot!" : term => `(by simp [requestMetas])
 local notation "σ" S:max => TxSlotBundle.sPre (LocalTxSetup.slots S)
 local notation "dp" S:max i:max => AccountView.dataPtr (TxSlotBundle.slotPtr (LocalTxSetup.slots S) i)
-local notation "RM" => requestMetas pool receipt owner mkt
+section Requests
+local notation "RM" => requestMetas pool receipt owner mkt q
 
-local notation "rs" => Scope.mk pid (requestMetas pool receipt owner mkt) sg
-local notation "rc" => requestContract c pid pool receipt owner mkt sg ix
+local notation "rs" => Scope.mk pid (requestMetas pool receipt owner mkt q) sg
+local notation "rc" => requestContract c pid pool receipt owner mkt sg ix q
 local notation "act" => requestAction (InsPool.kind (poolOf c pool))
-local notation "args" => requestInput c pid pool receipt owner mkt sg ix
+local notation "args" => requestInput c pid pool receipt owner mkt sg ix q
 abbrev entry (S : LocalTxSetup c RM sg ix pid) (sp : UInt64) : SvmState := { S.slots.sPre with stackSp := sp }
 
 open LeanSVM.Verify.CheckedDispatch
@@ -221,17 +227,17 @@ private theorem peek (S : LocalTxSetup c RM sg ix pid) (sp : UInt64) :
     peekPoolKind ACC_MEM_LO (entry S sp) = .ok (poolOf c pool).kind (entry S sp) := by
   let b := S.slots
   have hv := Contract.stack_input sp b.validInput
-  have facts := Query.decode S (l := 0) requestIndex sp (Nat.zero_le _)
+  have facts := Query.decode S (l := 0) (requestIndex q) sp (Nat.zero_le _)
   have count : decide (UInt64.ofNat b.specs.length ≥ 1) = true := by
     refine decide_eq_true (UInt64.le_iff_toNat_le.mpr ?_)
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hv.lenLt64, TxSlotBundle.specs, txAccSpecs_length]
-    exact Nat.le_add_right 1 3
+    simp [requestMetas]
   have dl : b.sPre.readU64 (accPtr ACC_MEM_LO b.specs 0 + ABI.accDataLenOffset) =
       UInt64.ofNat (c.acctOrEmpty pool).data.size := by
     exact (S.facts 0 rslot!).dataLen
   have len : (UInt64.ofNat (c.acctOrEmpty pool).data.size).toNat = (c.acctOrEmpty pool).data.size := by
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
-    exact Nat.lt_of_le_of_lt (S.sizes ⟨pool, false⟩ List.mem_cons_self) (by decide)
+    exact Nat.lt_of_le_of_lt (S.sizes ⟨pool, q.pool⟩ List.mem_cons_self) (by decide)
   unfold peekPoolKind
   rw [bind_ok hv.parseIxOnly_valid]
   dsimp only
@@ -245,28 +251,35 @@ private theorem peek (S : LocalTxSetup c RM sg ix pid) (sp : UInt64) :
   rw [zero]
   rfl
 
+/-- The dispatched request and its pool-kind handler execute identically at the same stack. -/
+theorem request_dispatch (S : LocalTxSetup c RM sg ix pid) (tag : byteArrayRead ix 0 = 4) (sp : UInt64) :
+    InsuranceModule.dispatch ACC_MEM_LO (entry S sp) =
+      handleRequestWithdrawK (poolOf c pool).kind ACC_MEM_LO (entry S sp) := by
+  have op := StrictInput.opcode S.bounds tag (by decide) pid sp
+  refine Eq.trans (show _ = handleRequestWithdraw ACC_MEM_LO (entry S sp) from dispatch_eq_of_opcode op) ?_
+  exact (bind_ok (peek S sp)).trans rfl
+
 theorem request_verified (S : LocalTxSetup c RM sg ix pid) (tag : byteArrayRead ix 0 = 4)
     {sp : UInt64} (room : StackRoom (entry S sp) 41) (align : sp.toNat % 8 = 0) :
     Verified (rc) (fun _ _ => False) rs c (entry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
       (dirtyData S.slots [⟨1, rslot!⟩]) ((act).Written args c.slot (S.slots.dataPtr 1) S.slots.sPre) := by
-  refine Query.Update.verify (act) (request_layout _) S requestIndex sp
+  refine Query.Update.verify (act) (request_layout _) S (requestIndex q) sp
     ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1 ?_
   have hv := Contract.stack_input sp S.slots.validInput
-  have op := StrictInput.opcode S.bounds tag (by decide) pid sp
-  have h4 : 4 ≤ S.slots.specs.length := Nat.le_of_eq (txAccSpecs_length c RM sg).symm
+  have h4 : 4 ≤ S.slots.specs.length := by simp [TxSlotBundle.specs, requestMetas, txAccSpecs_length]
   dsimp only
-  refine Eq.trans (show _ = handleRequestWithdraw ACC_MEM_LO (entry S sp) from dispatch_eq_of_opcode op) ?_
-  unfold handleRequestWithdraw
-  rw [bind_ok (peek S sp)]
+  rw [request_dispatch S tag sp]
   unfold handleRequestWithdrawK
-  rw [bind_ok (strict4 hv h4 (fun k hk => S.slots.hNonDup ⟨k, hk⟩ rfl) PErr.aliasedAccounts).run]
+  have count : 4 ≤ (RM).length := by simp [requestMetas]
+  rw [bind_ok (strict4 hv h4 (fun k hk => S.slots.hNonDup ⟨k, Nat.lt_of_lt_of_le hk count⟩ rfl)
+    PErr.aliasedAccounts).run]
   apply congrArg (fun p => (act).run InsuranceModule.getClockSlot p (entry S sp))
   congr 1
   funext i
   cases i
   all_goals rfl
 
-/-- All four-account request outcomes, including short instructions, overflow and stale markets. -/
+/-- All outcomes with the four required accounts, including short instructions, overflow and stale markets. -/
 theorem request_refines (S : LocalTxSetup c RM sg ix pid) (tag : byteArrayRead ix 0 = 4) :
     (rc).Outcome (fun _ _ => False) rs c (Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO (σ S)))
       (executeChainTxn c pid InsuranceModule.dispatch RM sg ix).accts :=
@@ -292,13 +305,15 @@ theorem request_checked (S : LocalTxSetup c RM sg ix pid) (tag : byteArrayRead i
     exact (request_verified S tag (sp := sp) room align).valid
   exact ⟨checked, fun _ halt => checked.agrees (request_refines S tag) halt⟩
 
-private theorem request_forward (S : LocalTxSetup c RM sg ix pid)
-    (R : RequestReady c pid pool receipt owner mkt ix) (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0) :
+theorem request_forward (S : LocalTxSetup c RM sg ix pid)
+    (R : RequestReady c pid pool receipt owner mkt ix) (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0)
+    (wr : q.receipt = true := by rfl) :
     TxExecution (dirtyData S.slots [⟨1, rslot!⟩]) (InsuranceModule.dispatch ACC_MEM_LO) S.slots.sPre fun _ t =>
       InsReceipt.read t (S.slots.dataPtr 1) = requested c pool mkt ix (recOf c receipt) := by
   have v := request_verified S R.tag (sp := STACK_MEM_HI) (S.room (by decide)) (stack_aligned S)
-  obtain ⟨r, t, run, fields, w, q, before, mem⟩ := v.forward ((request_enabled S R).mpr ⟨auth, idle⟩)
-  cases q.symm.trans (price S R auth idle)
+  have wr : metaIsWritable RM receipt = true := S.metaWritable ⟨1, rslot!⟩ wr
+  obtain ⟨r, t, run, fields, w, q, before, mem⟩ := v.forward ((request_enabled S R).mpr ⟨wr, auth, idle⟩)
+  cases q.symm.trans (price S R auth idle wr)
   have span := (S.facts 1 rslot!).spanValid (w := InsReceipt.size) (Nat.le_of_eq R.recSize.symm)
   have pre : InsReceipt.read S.slots.sPre (AccountView.dataPtr (S.slots.slotPtr 1)) = recOf c receipt :=
     pre_view S ⟨1, rslot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq R.recSize.symm)
@@ -315,62 +330,72 @@ private theorem request_forward (S : LocalTxSetup c RM sg ix pid)
     `0 < req ≤ shares`, compiled `dispatch` commits the request, its request slot, unlock slot and exit cap. -/
 theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
     (funded : Funded c RM)
-    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0) :
+    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
+    (wr : q.receipt = true := by rfl) :
     ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨1, rslot!⟩] t ∧
       recOf (commitTx c RM sg t) receipt = requested c pool mkt ix (recOf c receipt) := by
   obtain ⟨t, p, q⟩ := exists_exit_step_of_txExecution (P := P) S signed (W := dirtyData S.slots [⟨1, rslot!⟩])
-    (request_forward S R auth idle) (fun _ h => h) (by svm_slots_writable) funded
-  exact ⟨t, p, (post_view p ⟨1, rslot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq R.recSize.symm)).trans q⟩
+    (request_forward S R auth idle wr) (fun _ h => h) (by
+      simp only [List.mem_singleton, forall_eq]
+      exact S.metaWritable _ wr) funded
+  exact ⟨t, p, (post_view p ⟨1, rslot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq R.recSize.symm) rfl wr).trans q⟩
 
 /-- **A queued request matures by waiting**: the request's `ExitStep`, then a slot advance of `withdrawDelaySlots`
     (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`Withdraw`'s timer gate). -/
 theorem ins_buf_request_matures_after_delay (S : LocalTxSetup c RM sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
     (funded : Funded c RM)
-    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0) :
+    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
+    (wr : q.receipt = true := by rfl) :
     ∃ t c', ExitStep P pid InsuranceModule.dispatch S [⟨1, rslot!⟩] t ∧
       c' = advanceSlot (commitTx c RM sg t) (c.slot + (poolOf c pool).delay) ∧ c.slot.toNat ≤ c'.slot.toNat ∧
       recOf c' receipt = requested c pool mkt ix (recOf c receipt) ∧
       0 < (recOf c' receipt).pending ∧ (recOf c' receipt).unlock ≤ c'.slot := by
-  obtain ⟨t, p, q⟩ := ins_buf_request_withdraw_exists (P := P) S signed auth funded R idle
+  obtain ⟨t, p, q⟩ := ins_buf_request_withdraw_exists (P := P) S signed auth funded R idle wr
   have q' : recOf (advanceSlot (commitTx c RM sg t) (c.slot + (poolOf c pool).delay)) receipt =
       requested c pool mkt ix (recOf c receipt) := q
   exact ⟨t, _, p, rfl, wait_of_delay R.slotFit, q', q' ▸ R.pos, q' ▸ UInt64.le_refl _⟩
+
+variable {flags : QueueShape}
+local notation "CM" => cancelMetas receipt owner flags
 
 /-- **Cancel and re-request liveness** (`S99`): whatever request is pending, the receipt owner's `CancelWithdraw`
     commits and clears it (`ExitStep` at `S₁`), after which a fresh `RequestWithdraw` commits from the cancelled
     chain in the same slot (`ExitStep` at the transported setup `S₂'`). -/
 theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
-    (S₁ : LocalTxSetup c (cancelMetas receipt owner) sg ix₁ pid) (S₂ : LocalTxSetup c RM sg ix pid)
-    (fc : Funded c (cancelMetas receipt owner)) (fr : Funded c RM)
+    (S₁ : LocalTxSetup c CM sg ix₁ pid) (S₂ : LocalTxSetup c RM sg ix pid)
+    (fc : Funded c CM) (fr : Funded c RM)
     (signed : P.Signed sg) (auth : owner ∈ sg) (tag : byteArrayRead ix₁ 0 = 5)
-    (R : RequestReady c pid pool receipt owner mkt ix) :
+    (R : RequestReady c pid pool receipt owner mkt ix)
+    (wc : flags.receipt = true := by rfl) (wr : q.receipt = true := by rfl) :
     ∃ t₁ t₂, ExitStep P pid InsuranceModule.dispatch S₁ [⟨0, slot!⟩] t₁ ∧
-      ∃ S₂' : LocalTxSetup (commitTx c (cancelMetas receipt owner) sg t₁) RM sg ix pid,
-        RequestReady (commitTx c (cancelMetas receipt owner) sg t₁) pid pool receipt owner mkt ix ∧
-        (recOf (commitTx c (cancelMetas receipt owner) sg t₁) receipt).pending = 0 ∧
+      ∃ S₂' : LocalTxSetup (commitTx c CM sg t₁) RM sg ix pid,
+        RequestReady (commitTx c CM sg t₁) pid pool receipt owner mkt ix ∧
+        (recOf (commitTx c CM sg t₁) receipt).pending = 0 ∧
         ExitStep P pid InsuranceModule.dispatch S₂' [⟨1, rslot!⟩] t₂ ∧
-        recOf (commitTx (commitTx c (cancelMetas receipt owner) sg t₁) RM sg t₂) receipt =
+        recOf (commitTx (commitTx c CM sg t₁) RM sg t₂) receipt =
           requested c pool mkt ix { recOf c receipt with
             pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
-  obtain ⟨t₁, p₁, q₁⟩ := ins_buf_cancel_exists (P := P) S₁ signed fc auth tag R.recOwn R.recSize R.recMagic R.mine
+  obtain ⟨t₁, p₁, q₁⟩ := ins_buf_cancel_exists (P := P) S₁ signed fc auth tag R.recOwn R.recSize R.recMagic R.mine wc
   have nP : pool ≠ receipt := S₂.key_ne (i := ⟨0, rslot!⟩) (j := ⟨1, rslot!⟩) (Fin.ne_of_val_ne Nat.zero_ne_one)
   have nM : mkt ≠ receipt :=
     S₂.key_ne (i := ⟨3, rslot!⟩) (j := ⟨1, rslot!⟩) (Fin.ne_of_val_ne (by decide : (3 : Nat) ≠ 1))
   have vP := p₁.view pool fun h => nP (List.mem_singleton.mp h)
   have vM := p₁.view mkt fun h => nM (List.mem_singleton.mp h)
   have sh := p₁.shape receipt
-  have R₁ : RequestReady (commitTx c (cancelMetas receipt owner) sg t₁) pid pool receipt owner mkt ix := by
+  have R₁ : RequestReady (commitTx c CM sg t₁) pid pool receipt owner mkt ix := by
     cases R
     constructor
     all_goals try simp only [requestCash, matching, poolOf, mktOf, vP, vM, q₁, sh.owner, sh.size]
     all_goals assumption
   obtain ⟨t₂, p₂, q₂⟩ := ins_buf_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed auth
-    (fr.after p₁.toLocalStepPost) R₁ (by rw [q₁])
+    (fr.after p₁.toLocalStepPost) R₁ (by rw [q₁]) wr
   refine ⟨t₁, t₂, p₁, _, R₁, by rw [q₁], p₂, q₂.trans ?_⟩
   rw [q₁]
   unfold requested requestCash matching poolOf mktOf
   rw [vP, vM]
   rfl
+
+end Requests
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

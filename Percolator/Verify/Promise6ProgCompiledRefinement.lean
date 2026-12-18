@@ -855,13 +855,13 @@ theorem local_step {a : HandlerContract.Contract} {s : HandlerContract.Scope} {p
 
 /-- A cancellation attempt is a six-program step even when rejected.
     Authorization, account survival and custody are proved inside the transition. -/
-theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
-    (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid)
+theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid} {q : QueueShape}
+    (S : LocalTxSetup c (cancelMetas receipt owner q) sg ix pid)
     (tag : byteArrayRead ix 0 = 5) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (funds : ExistingFunded c (cancelMetas receipt owner)) :
-    let next := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner) sg ix
+    (funds : ExistingFunded c (cancelMetas receipt owner q)) :
+    let next := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg ix
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
-  refine local_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩)
+  refine local_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner q, sg⟩)
     (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ core token funds
   intro k ne
   simp [cancelContract, HandlerContract.Record.model, InsuranceModule.cancelAction,
@@ -869,13 +869,13 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
     HandlerContract.Contract.Foreign, ne]
 
 /-- Both queueing and rejection preserve custody on any opcode 4 instruction. -/
-theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix}
-    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid)
+theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix} {q : QueueShape}
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt q) sg ix pid)
     (tag : byteArrayRead ix 0 = 4) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (funds : ExistingFunded c (requestMetas pool receipt owner mkt)) :
-    let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
+    (funds : ExistingFunded c (requestMetas pool receipt owner mkt q)) :
+    let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt q) sg ix
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
-  refine local_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt, sg⟩)
+  refine local_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt q, sg⟩)
     (w := w) (c := c) .insurance rfl (request_refines S tag) ?_ core token funds
   exact fun _ ne => Query.Update.foreign _ _ _ ne
 
@@ -915,7 +915,8 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
     (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
   have trace := request_step S R.tag core token funded.existing
   have run := request_refines S R.tag
-  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled S R).mpr ⟨auth, idle⟩)))
+  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled S R).mpr
+    ⟨by simp [metaIsWritable, requestMetas], auth, idle⟩)))
   rw [step.exec] at trace commit
   refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
@@ -943,7 +944,8 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
   obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed funded auth tag own size magic mine
   have trace := cancel_step S tag core token funded.existing
   have run := cancel_refines S tag
-  have commit := run.2.trans (ite_eq_left (run.1.mpr (cancel_enabled.mpr ⟨auth, own, size, magic, mine⟩)))
+  have commit := run.2.trans (ite_eq_left (run.1.mpr (cancel_enabled.mpr
+    ⟨by simp [metaIsWritable, cancelMetas], auth, own, size, magic, mine⟩)))
   rw [step.exec] at trace commit
   refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]

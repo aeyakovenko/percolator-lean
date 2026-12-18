@@ -24,7 +24,16 @@ svm_struct InsReceipt where
 
 abbrev recOf (c : Chain) (k : Pubkey) : InsReceipt := InsReceipt.readBytes (c.acctOrEmpty k).data
 
-def cancelMetas (receipt owner : Pubkey) : List TxAccMeta := [⟨receipt, true⟩, ⟨owner, false⟩]
+/-- Transaction privileges are independent of the instruction. The owner may be the fee payer. -/
+structure QueueShape where
+  receipt : Bool := true
+  owner : Bool := false
+  extra : List TxAccMeta := []
+  pool : Bool := false
+  market : Bool := false
+
+def cancelMetas (receipt owner : Pubkey) (q : QueueShape := {}) : List TxAccMeta :=
+  ⟨receipt, q.receipt⟩ :: ⟨owner, q.owner⟩ :: q.extra
 
 def queueFields (pending slot unlock cap : UInt64) : Contract.Words :=
   [(InsRecOff.pendingWithdrawShares, pending), (InsRecOff.withdrawRequestSlot, slot),
@@ -41,14 +50,13 @@ abbrev cancelContract (c : Chain) (receipt owner : Pubkey) : Contract :=
 
 variable {pid receipt owner : Pubkey} {c : Chain} {sg : List Pubkey}
 
-theorem cancel_enabled :
-    (cancelContract c receipt owner).Enabled (fun _ _ => False) ⟨pid, cancelMetas receipt owner, sg⟩
-      c.acctOrEmpty ↔ owner ∈ sg ∧ (c.acctOrEmpty receipt).owner = pid ∧
+theorem cancel_enabled {q : QueueShape} :
+    (cancelContract c receipt owner).Enabled (fun _ _ => False) ⟨pid, cancelMetas receipt owner q, sg⟩
+      c.acctOrEmpty ↔ metaIsWritable (cancelMetas receipt owner q) receipt = true ∧
+    owner ∈ sg ∧ (c.acctOrEmpty receipt).owner = pid ∧
     (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
     (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).owner = owner := by
-  rw [Record.enabled cancel_layout, iff_true_intro (show metaIsWritable (cancelMetas receipt owner) receipt =
-    true by simp [metaIsWritable, cancelMetas]), true_and]
-  rfl
+  exact Record.enabled cancel_layout
 
 open MathSpecs Percolator.Verify.PromiseDelayedExitFwdKit
 
@@ -70,8 +78,8 @@ abbrev poolOf (c : Chain) (k : Pubkey) : InsPool := InsPool.readBytes (c.acctOrE
 abbrev mktOf (c : Chain) (k : Pubkey) : Market := Market.readBytes (c.acctOrEmpty k).data
 
 /-- `RequestWithdraw` accounts: the pool, the writable receipt, its owner and the pool's market. -/
-def requestMetas (pool receipt owner mkt : Pubkey) : List TxAccMeta :=
-  [⟨pool, false⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨mkt, false⟩]
+def requestMetas (pool receipt owner mkt : Pubkey) (q : QueueShape := {}) : List TxAccMeta :=
+  ⟨pool, q.pool⟩ :: ⟨receipt, q.receipt⟩ :: ⟨owner, q.owner⟩ :: ⟨mkt, q.market⟩ :: q.extra
 
 /-- A reused key does not identify a market without its owner, layout, magic and instance id. -/
 def matching (c : Chain) (pool mkt : Pubkey) : Bool :=
@@ -131,25 +139,27 @@ theorem request_layout (k : UInt8) : (requestAction k).Safe := by
   simp [requestAction, Writes.put, Writes.nil]
   decide
 
-def requestIndex : Pos → Fin 4
-  | .pool => 0
-  | .receipt => 1
-  | .owner => 2
-  | .mkt => 3
+def requestIndex (q : QueueShape) : Pos → Fin (q.extra.length + 4)
+  | .pool => ⟨0, by omega⟩
+  | .receipt => ⟨1, by omega⟩
+  | .owner => ⟨2, by omega⟩
+  | .mkt => ⟨3, by omega⟩
 
-abbrev requestInput (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray) :=
-  Query.inputs c (requestMetas pool receipt owner mkt) sg ix pid requestIndex
+abbrev requestInput (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray)
+    (q : QueueShape) := Query.inputs c (requestMetas pool receipt owner mkt q) sg ix pid (requestIndex q)
 
-abbrev requestContract (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray) :=
-  (requestAction (poolOf c pool).kind).model (requestInput c pid pool receipt owner mkt sg ix) c.slot
+abbrev requestContract (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray)
+    (q : QueueShape := {}) :=
+  (requestAction (poolOf c pool).kind).model (requestInput c pid pool receipt owner mkt sg ix q) c.slot
 
+variable {q : QueueShape}
 variable {pool mkt : Pubkey} {ix : ByteArray}
 
 local notation "act" => requestAction (InsPool.kind (poolOf c pool))
-local notation "args" => requestInput c pid pool receipt owner mkt sg ix
+local notation "args" => requestInput c pid pool receipt owner mkt sg ix q
 
 open ConstructiveChainAuto
-local notation "rm" => requestMetas pool receipt owner mkt
+local notation "rm" => requestMetas pool receipt owner mkt q
 
 private theorem nav_ok (k : UInt8)
     (fits : k = 0 → (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat < 2 ^ 64) :
@@ -163,9 +173,10 @@ private theorem nav_ok (k : UInt8)
   rfl
 
 theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix)
-    (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0) :
+    (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0)
+    (wr : metaIsWritable rm receipt = true) :
     (act).eval args c.slot = .ok (requestFields (requested c pool mkt ix (recOf c receipt))) := by
-  have wide {k : Pubkey} {amt : UInt64} (mem : (⟨k, false⟩ : TxAccMeta) ∈ rm)
+  have wide {k : Pubkey} {amt : UInt64} (mem : (⟨k, q.pool⟩ : TxAccMeta) ∈ rm)
       (size : amt.toNat ≤ (c.acctOrEmpty k).data.size) : UInt64.ofNat (c.acctOrEmpty k).data.size ≥ amt := by
     apply UInt64.le_iff_toNat_le.mpr
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (S.sizes _ mem) (by decide))]
@@ -179,7 +190,7 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
       decide_eq_true R.recOwn, ?_, R.recMagic, decide_eq_true R.bound, decide_eq_true R.mine, R.pos, R.delay,
       decide_eq_true R.market.symm, R.total, R.le, idle,
       nav, ?_, cap, ?_, rfl⟩
-    · simp [requestInput, Query.inputs, requestIndex, metaIsWritable, requestMetas]
+    · exact wr
     · change UInt64.ofNat (c.acctOrEmpty receipt).data.size = _
       rw [R.recSize]
       rfl
@@ -190,7 +201,7 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
         apply Bool.eq_iff_iff.mpr
         rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le,
           UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
-        exact Nat.lt_of_le_of_lt (S.sizes ⟨mkt, false⟩ (by simp [requestMetas])) (by decide)
+        exact Nat.lt_of_le_of_lt (S.sizes ⟨mkt, q.market⟩ (by simp [requestMetas])) (by decide)
       rw [eq]
       change (if matching c pool mkt then (navQuote (poolOf c pool).kind).eval args else .ok 0) =
         .ok (requestCash c pool mkt)
@@ -204,16 +215,16 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
   exact ⟨R.slotFit, rfl⟩
 
 theorem request_enabled (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix) :
-    (requestContract c pid pool receipt owner mkt sg ix).Enabled (fun _ _ => False)
-      ⟨pid, rm, sg⟩ c.acctOrEmpty ↔ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
+    (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False)
+      ⟨pid, rm, sg⟩ c.acctOrEmpty ↔ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
   refine (Query.Update.enabled (act) (request_layout _) (c := c) (ms := rm)
-    (sg := sg) (ix := ix) (pid := pid) requestIndex).trans ?_
-  refine ⟨?_, fun h => ⟨_, price S R h.1 h.2⟩⟩
+    (sg := sg) (ix := ix) (pid := pid) (requestIndex q)).trans ?_
+  refine ⟨?_, fun h => ⟨_, price S R h.2.1 h.2.2 h.1⟩⟩
   rintro ⟨fs, ok⟩
   obtain ⟨_, _, read, _⟩ := (Query.Update.eval_ok ..).mp ok
   svm_query_ok [requestAction, quote] at read
-  obtain ⟨_, auth, _, _, _, _, _, _, _, _, _, _, _, idle, _⟩ := read
-  exact ⟨of_decide_eq_true auth, idle⟩
+  obtain ⟨wr, auth, _, _, _, _, _, _, _, _, _, _, _, idle, _⟩ := read
+  exact ⟨wr, of_decide_eq_true auth, idle⟩
 
 end Percolator.Verify.PromiseInsBufDelayedExitFwd
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufDelayedExitFwd."
