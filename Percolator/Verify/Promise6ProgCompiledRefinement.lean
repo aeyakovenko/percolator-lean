@@ -1,3 +1,5 @@
+import Percolator.Verify.PromiseCoreCompiledBridge
+import LeanSVM.Verify.OwnerNiAuto
 import LeanSVM.Verify.HandlerLedger
 import LeanSVM.Verify.ExitViewAuto
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
@@ -825,6 +827,30 @@ theorem contract_step {a : HandlerContract.Contract} {s : HandlerContract.Scope}
   rw [executeChainTxnWithCpi_default]
   exact contract_rely run core token funds
 
+open PromiseCoreCompiledBridge
+
+/-- Append a real transaction to any ledger prefix, starting with funding just once. -/
+def Appends (w : TypedWorld) (c next : Chain) : Prop :=
+  ∀ {start log}, LedgerTrace w start log c → LedgerFunds start → LedgerTrace w start (log ++ [⟨.idle, c, next⟩]) next
+
+theorem local_step {a : HandlerContract.Contract} {s : HandlerContract.Scope} {pda c ok ix} {w : TypedWorld}
+    (p : Prog) (bearing : p.cpiBearing = true)
+    (run : a.Outcome pda s c ok (executeChainTxn c s.program p.dispatch s.metas s.signers ix).accts)
+    (localOnly : ∀ k, s.program ≠ k → a.Foreign k s.program)
+    (core : s.program ≠ w.progId) (token : s.program ≠ splTokenProgId) (live : ExistingFunded c s.metas) :
+    let next := executeChainTxn c s.program p.dispatch s.metas s.signers ix
+    CompiledPercolator6Step w p c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
+  have facts := contract_step p bearing run (localOnly _ core) (localOnly _ token) live
+  refine ⟨facts.1, facts.2, ?_⟩
+  intro start log tr initial
+  have here := (tr.typed initial).1
+  have post := run.ledger (localOnly _ token) here
+  have step := tr.external core
+    (run.external localOnly token (OwnerNiAuto.executeChainTxn_slot_eq ..) (fun k _ => here.live k))
+    (fun eq => (token eq).elim)
+  rw [post.reap_eq] at step
+  exact step
+
 /-- A cancellation attempt is a six-program step even when rejected.
     Authorization, account survival and custody are proved inside the transition. -/
 theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
@@ -832,12 +858,13 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
     (tag : byteArrayRead ix 0 = 5) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (funds : ExistingFunded c (cancelMetas receipt owner)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner) sg ix
-    CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) := by
-  refine contract_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩) (a := cancelContract c receipt owner)
-    (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ ?_ funds
-  all_goals simp [cancelContract, HandlerContract.Record.model, InsuranceModule.cancelAction,
+    CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
+  refine local_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩)
+    (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ core token funds
+  intro k ne
+  simp [cancelContract, HandlerContract.Record.model, InsuranceModule.cancelAction,
     Writes.put, Writes.nil, HandlerContract.Contract.words,
-    HandlerContract.Contract.Foreign, core, token]
+    HandlerContract.Contract.Foreign, ne]
 
 /-- For a live pool with a well-formed request, both queueing and rejection preserve custody. -/
 theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix}
@@ -845,12 +872,12 @@ theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix}
     (R : RequestReady c pid pool receipt owner mkt ix) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (funds : ExistingFunded c (requestMetas pool receipt owner mkt)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
-    CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) := by
-  refine contract_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt, sg⟩)
-    (a := requestContract c pool receipt owner mkt ix) (w := w) (c := c)
-    .insurance rfl (request_refines S R) ?_ ?_ funds
-  all_goals simp [requestContract, requestFields, queueFields, HandlerContract.Contract.words,
-    HandlerContract.Contract.Foreign, core, token]
+    CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
+  refine local_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt, sg⟩)
+    (w := w) (c := c) .insurance rfl (request_refines S R) ?_ core token funds
+  intro k ne
+  simp [requestContract, requestFields, queueFields, HandlerContract.Contract.words,
+    HandlerContract.Contract.Foreign, ne]
 
 /-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
 def insuranceView (s : W) (c : Chain) (pool : Pubkey) (keys : List Pubkey) : W :=
@@ -878,7 +905,7 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
     (reserve : s.iReserved ≤ s.insurance) (other : receipt ∉ rs)
     (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
     QueueResult P w .insurance S [⟨1, by simp [requestMetas]⟩] fun y =>
-      (LedgerFunds c → LedgerFunds y) ∧
+      (LedgerFunds c → LedgerFunds y) ∧ Appends w c y ∧
       y.accts = (requestContract c pool receipt owner mkt ix).commit ⟨pid, requestMetas pool receipt owner mkt, sg⟩ c ∧
       recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
       InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
@@ -889,7 +916,7 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
   have run := request_refines S R
   have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled R).mpr ⟨auth, idle⟩)))
   rw [step.exec] at trace commit
-  refine ⟨t, step, trace.1, trace.2, commit, rc, ?_⟩
+  refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
   have bound := Nat.le_trans (Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp R.le) _) cover
   simp only [insuranceView, List.map_cons, List.sum_cons, requested, idle, UInt64.toNat_zero, Nat.zero_add]
@@ -905,7 +932,7 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
     (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
     (ne : pool ≠ receipt) (other : receipt ∉ rs) :
     QueueResult P w .insurance S [⟨0, by simp [cancelMetas]⟩] fun y =>
-      (LedgerFunds c → LedgerFunds y) ∧
+      (LedgerFunds c → LedgerFunds y) ∧ Appends w c y ∧
       y.accts = (cancelContract c receipt owner).commit ⟨pid, cancelMetas receipt owner, sg⟩ c ∧
       (recOf y receipt).pending = 0 ∧
       if (recOf c receipt).pending = 0 then
@@ -916,7 +943,7 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
   have run := cancel_refines S tag
   have commit := run.2.trans (ite_eq_left (run.1.mpr (cancel_enabled.mpr ⟨auth, own, size, magic, mine⟩)))
   rw [step.exec] at trace commit
-  refine ⟨t, step, trace.1, trace.2, commit, rc ▸ rfl, ?_⟩
+  refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc ▸ rfl, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
   split
   · simp [insuranceView, *]
@@ -924,6 +951,79 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
     have h := InsStep.cancel (s := insuranceView s c pool (receipt :: rs)) (recOf c receipt).pending.toNat 0
       (Nat.pos_of_ne_zero fun z => pos (UInt64.toNat_inj.mp z)) (Nat.le_add_right _ _) (Nat.zero_le _)
     simpa [insuranceView] using h
+
+variable {w : TypedWorld} {start : Chain} {log : List StepRec} {rules auth₀ cap : Nat}
+
+private theorem receipt_funded {ms : List TxAccMeta} (ledger : LedgerFunds c)
+    (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
+    (only : ∀ k, metaIsWritable ms k = true → receipt = k) : Funded c ms := by
+  intro i wr
+  rw [← only _ wr]
+  cases old : c.accts receipt with
+  | none =>
+    simp [Chain.acctOrEmpty, old] at size
+    exact absurd size (by decide)
+  | some r =>
+    rw [AgaveAuto.acctOrEmpty_eq_of_lookup old]
+    exact ledger.live _ _ old
+
+/-- A successful queue operation extends the existing ledger history and preserves the
+    six-program invariant on the selected receipt projection. -/
+def QueueSafe (w : TypedWorld) (start : Chain) (log : List StepRec) (s : W) (pool : Pubkey) (keys : List Pubkey)
+    (rules auth₀ cap : Nat) (c next : Chain) : Prop :=
+  LedgerTrace w start (log ++ [⟨.idle, c, next⟩]) next ∧ LedgerFunds next ∧ w.Inv next ∧
+  GlobalSafe rules auth₀ cap (insuranceView s next pool keys)
+
+private theorem safe_edit {s : W} {next : Chain} {keys : List Pubkey}
+    (hist : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)
+    (safe : GlobalSafe rules auth₀ cap (insuranceView s c pool keys)) (push : Appends w c next)
+    (edit : insuranceView s c pool keys = insuranceView s next pool keys ∨
+      InsStep (insuranceView s c pool keys) (insuranceView s next pool keys)) :
+    QueueSafe w start log s pool keys rules auth₀ cap c next := by
+  have tr := push hist initial
+  obtain ⟨funds, typed⟩ := tr.typed initial
+  refine ⟨tr, funds, (typedChainTrace_preserves_globalInv (core_wave_handlers w) typed inv).1, ?_⟩
+  rcases edit with same | step
+  · exact same ▸ safe
+  exact percolator6_global_safety safe (.step (.refl _) (.step 2 step))
+
+theorem cancel_safe (s : W) (hist : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)
+    (safe : GlobalSafe rules auth₀ cap (insuranceView s c pool (receipt :: rs)))
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg)
+    (tag : byteArrayRead ix 0 = 5) (own : (c.acctOrEmpty receipt).owner = pid) (auth : owner ∈ sg)
+    (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
+    (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
+    (ne : pool ≠ receipt) (other : receipt ∉ rs) :
+    let y := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner) sg ix
+    QueueSafe w start log s pool (receipt :: rs) rules auth₀ cap c y ∧ (recOf y receipt).pending = 0 := by
+  have funded := receipt_funded (ms := cancelMetas receipt owner) (hist.typed initial).1 size
+    (by simp [metaIsWritable, cancelMetas])
+  obtain ⟨_, step, _, _, push, _, cleared, edit⟩ :=
+    insurance_cancel_refines w s core token S signed funded auth tag own size magic mine ne other
+  dsimp only
+  rw [← step.exec] at push cleared edit
+  refine ⟨safe_edit hist initial inv safe push ?_, cleared⟩
+  split at edit
+  · exact .inl edit
+  exact .inr edit
+
+theorem request_safe (s : W) (hist : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)
+    (safe : GlobalSafe rules auth₀ cap (insuranceView s c pool (receipt :: rs)))
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
+    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0) (other : receipt ∉ rs)
+    (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
+    let y := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
+    QueueSafe w start log s pool (receipt :: rs) rules auth₀ cap c y ∧
+      recOf y receipt = requested c pool mkt ix (recOf c receipt) := by
+  have funded := receipt_funded (ms := requestMetas pool receipt owner mkt) (hist.typed initial).1 R.recSize
+    (by simp [metaIsWritable, requestMetas])
+  obtain ⟨_, step, _, _, push, _, queued, edit⟩ :=
+    insurance_request_refines w s core token S signed auth funded R idle safe.insuranceLpSolvent.1 other cover
+  rw [← step.exec] at push queued edit
+  exact ⟨safe_edit hist initial inv safe push (.inr edit), queued⟩
+
 end Insurance
 end Percolator.Verify.Promise6ProgCompiledRefinement
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.Promise6ProgCompiledRefinement."
