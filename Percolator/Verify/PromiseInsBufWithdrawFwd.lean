@@ -442,13 +442,7 @@ structure CoreReady (v : SvmState) : Prop extends CoreCaller s i specs v where
     ∀ u, u.txDataAllocated = v.txDataAllocated →
       CpiInvokeSpec v u L.call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ L.entries L.views →
       memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp kind] ++ u64ToLeBytes pay →
-      let inv := L.call.inv u
-      cpiPrivilegesValid u.mem inv = true →
-        ∃ prop, cpiDataLensValid u.mem prop inv (cpiActiveInfos u.mem inv) = true ∧
-          v.cpiHandler u.mem inv = (0, prop) ∧
-          (cpiModeOf u inv == .committed → cpiCommittedWritebackOk u.mem prop inv = true) ∧
-          v.txDataAllocated ≤ v.txDataAllocated + cpiTotalDataIncrease u.mem prop inv (cpiActiveInfos u.mem inv) ∧
-          v.txDataAllocated + cpiTotalDataIncrease u.mem prop inv (cpiActiveInfos u.mem inv) ≤ MAX_TX_DATA_ALLOC
+      Admitted v u L.call
 
 /-- The handler reaches the signed call under `Ready`. With the caller, PDA and callee conditions at that
     state, the handler and opcode-2 dispatcher succeed with the exact payload and final log. -/
@@ -639,7 +633,9 @@ theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v
     (runtime : v.cpiHandler = linkedCore reg (d + 1) fb (caller :: stack) linked)
     (inputs : DebitInputs s i specs reg d fb linked caller stack v) : CoreReady s i specs v := by
   refine ⟨core, ?_⟩
-  intro L u alloc wire bytes inv priv
+  intro L u alloc wire bytes
+  unfold Admitted
+  intro inv priv
   obtain ⟨res, nd⟩ := ordered wire reach.1.2 h.callHeaders rfl core.distinct
   have geom := call_geometry h reach core wire
   have hp := h.headers 9 (by decide)

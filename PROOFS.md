@@ -30,20 +30,20 @@ Measured on this working tree with `wc -l` over the listed files.
 | Quantity | Value | How measured |
 |---|---:|---|
 | Implementation (`Percolator/` outside `Verify/`) | `13,114` LOC, `18` files | `wc -l` |
-| Verification stack (`Percolator/Verify/`) | `42,167` LOC, `98` files | `wc -l Percolator/Verify/*.lean` |
+| Verification stack (`Percolator/Verify/`) | `42,267` LOC, `100` files | `wc -l Percolator/Verify/*.lean` |
 | Legacy byte-tower stack it replaces | `417,123` LOC, `1,970` files | `git grep -c ''` on the historical baseline commit `3cd058ee` |
-| Reduction | `9.9x` fewer proof lines | `417,123 / 42,167` |
-| File accounting | `1,970 − 1,926 = 44` baseline file names kept, `+ 50` new `Promise*` files, `+ 3` new `Abstract*` files (`AbstractGovernanceSpecs`, `AbstractGovernanceSpecsCore`, `AbstractInsuranceSpecsTrace`) and `TypedVaultCpiForward` for `98` files | `git ls-tree 3cd058ee Percolator/Verify/` against `ls Percolator/Verify/` |
-| Proof lines per implementation line | `3.22` | `42,167 / 13,114` |
-| Theorems audited by `TypedHygieneCheck` | `10,346` | verified on this tree (`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck`, 731/731 jobs) |
-| ... under `Percolator.Verify.` | `9,814` | same |
+| Reduction | `9.9x` fewer proof lines | `417,123 / 42,267` |
+| File accounting | `1,970 − 1,926 = 44` baseline file names kept, `+ 51` new `Promise*` files, `+ 3` new `Abstract*` files (`AbstractGovernanceSpecs`, `AbstractGovernanceSpecsCore`, `AbstractInsuranceSpecsTrace`) plus `TypedVaultCpiForward` and `RefineWindDown` for `100` files | `git ls-tree 3cd058ee Percolator/Verify/` against `ls Percolator/Verify/` |
+| Proof lines per implementation line | `3.22` | `42,267 / 13,114` |
+| Theorems audited by `TypedHygieneCheck` | `10,360` | verified on this tree (`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck`, 739/739 jobs) |
+| ... under `Percolator.Verify.` | `9,828` | same |
 | ... under `Percolator.Core.Kernels.Specs.` | `532` | same |
 | Allowed axioms | `propext`, `Classical.choice`, `Quot.sound` | same audit |
 | Lean toolchain | `leanprover/lean4:v4.36.0` | [`lean-toolchain`](lean-toolchain) |
 
 The line counts are measured on this working tree. The three theorem counts and the axiom result come from
-`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck` (731/731 jobs) on this tree.
-The pinned compiler and runtime model is **`lean-svm` revision `fb595e2940d8d23af1817cdd88e90d04d581e851`**
+`lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck` (739/739 jobs) on this tree.
+The pinned compiler and runtime model is **`lean-svm` revision `4674001a1ceeacd705c1326026d592f63c2b65f5`**
 ([`lakefile.toml`](lakefile.toml), [`lake-manifest.json`](lake-manifest.json)).
 
 **The reduction removed proofs, not only lines.** The legacy stack contained constructive byte-level traces
@@ -59,19 +59,19 @@ imports and the audit driver. They measure review size, not the strength of the 
 
 ## 3. The four-layer architecture
 
-`98` files in `Percolator/Verify/`: four layers (`96` files, `41,966` LOC) plus the hygiene driver
+`100` files in `Percolator/Verify/`: four layers (`98` files, `42,066` LOC) plus the hygiene driver
 [`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) (`200` LOC, importing the proof index and the SDK audit) and
 its one-line alias [`HygieneCheck`](Percolator/Verify/HygieneCheck.lean) (`201` LOC together).
 
 | Layer | Files | LOC | Contents | Kind |
 |---|---:|---:|---|---|
-| **0. Compiled handler & kernel specs** | `32` | `17,304` | Specs of the Lean handlers and kernels of Core and the ten companions, plus the generic frameworks | Compiled (backward), a few forward, generic lemmas |
+| **0. Compiled handler & kernel specs** | `32` | `17,272` | Specs of the Lean handlers and kernels of Core and the ten companions, plus the generic frameworks | Compiled (backward), a few forward, generic lemmas |
 | **1. Certified ELF bridges** | `14` | `1,410` | One leaf per `--certify` ELF target, the index and non-vacuity witnesses | Conditional bridge |
-| **2. Core user promises** | `26` | `13,291` | `CoreWorld` model promises, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of Core Ops 7, 10, 13, 14, 16, 17, 19 and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` (`#200` G1) and the 21-opcode field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) | Model, conditional bridge, compiled (backward and forward), witness |
-| **3. Companion & 6-program promises** | `24` | `9,961` | LP exit games, companion promise bundles, `Percolator6World`, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues, certified Core traces), and the `#201` serialized-transaction insurance file | Model, compiled (backward and forward), conditional bridge, witness |
+| **2. Core user promises** | `28` | `13,427` | `CoreWorld` model promises, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of Core Ops 7, 10, 13, 14, 16, 17, 19 and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` (`#200` G1) and the 21-opcode field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) | Model, conditional bridge, compiled (backward and forward), witness |
+| **3. Companion & 6-program promises** | `24` | `9,957` | LP exit games, companion promise bundles, `Percolator6World`, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues, certified Core traces), and the `#201` serialized-transaction insurance file | Model, compiled (backward and forward), conditional bridge, witness |
 
 The ten cursor-based companions declare their opcode tables locally. The SDK's
-[`checked_dispatch`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CheckedDispatch.lean#L405) checks the dispatch equation and specializes the
+[`checked_dispatch`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CheckedDispatch.lean#L405) checks the dispatch equation and specializes the
 replay theorem to each pinned size and digest. Eight tables use an upper bound for rejection.
 The two oracle adapters retain their explicit checks for unsupported opcodes.
 
@@ -85,7 +85,7 @@ elaborated types in name order and checks the count of each form.
 | `CursorReplayChainCommit` | 10 | Given a full cursor replay certificate, matching size and digest, source correspondence and runtime obligations, the checked execution agrees with the source commit. The theorem does not construct the certificate. |
 | `RejectsFrom` | 8 | Given a checked artifact and runtime obligations, an opcode at or above the threshold returns the specified nonzero error and leaves the state unchanged. |
 
-The SDK's [host comparison](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Compiler/HostCompatibility.lean)
+The SDK's [host comparison](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Compiler/HostCompatibility.lean)
 proves the exact condition for a legacy whole-private host guarantee to imply the dirty-set
 guarantee. Cleared bytes cannot be active spills. On success, they cannot be dirty private
 bytes either. Whole-private output separation suffices. The artifact pins alone do not
@@ -107,7 +107,7 @@ inhabited at once).
 | Group | Files | LOC | Subject |
 |---|---:|---:|---|
 | `AbstractKernelSpecs*` | `2` | `2,026` | Core kernels: settle, firewall, realize, sync, margin math, leg loops |
-| [`AbstractSimpleSpecs`](Percolator/Verify/AbstractSimpleSpecs.lean) | `1` | `1,074` | Core Ops 0, 2, 4, 5, 14, 16, 19, 22 |
+| [`AbstractSimpleSpecs`](Percolator/Verify/AbstractSimpleSpecs.lean) | `1` | `1,085` | Core Ops 0, 2, 4, 5, 14, 16, 19, 22 |
 | `AbstractVaultSpecs*` | `2` | `1,101` | Core Ops 6, 7, 8, 9, 21, 24, 25 |
 | [`AbstractTradeAndLiqSpecs`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean) | `1` | `856` | Core Ops 10, 11, 12, 13, 17, 23, and the netted-trade (mode 4) kit |
 | `AbstractToken2022VaultCpi*` | `2` | `1,184` | Token-2022 `TransferChecked` commit and frames |
@@ -129,11 +129,11 @@ inhabited at once).
 | [`TypedOracleAdapterSpecs`](Percolator/Verify/TypedOracleAdapterSpecs.lean) | `1` | `218` | OracleAdapter and Core Op 4 clamp |
 | [`AbstractRelyGuarantee`](Percolator/Verify/AbstractRelyGuarantee.lean) | `1` | `195` | Generic `RGModule` composition |
 | [`PureTradeCore`](Percolator/Verify/PureTradeCore.lean) | `1` | `123` | Pure trade-core definitions |
-| [`TypedVaultCpiForward`](Percolator/Verify/TypedVaultCpiForward.lean) | `1` | `266` | Signed vault withdrawal and read-only market list |
-| [`TypedInsCpiForward`](Percolator/Verify/TypedInsCpiForward.lean) | `1` | `283` | Support: forward CPI marshalling for insurance withdraw |
+| [`TypedVaultCpiForward`](Percolator/Verify/TypedVaultCpiForward.lean) | `1` | `242` | Signed vault withdrawal and read-only market list |
+| [`TypedInsCpiForward`](Percolator/Verify/TypedInsCpiForward.lean) | `1` | `264` | Support: forward CPI marshalling for insurance withdraw |
 | [`TypedToken2022InitFixture`](Percolator/Verify/TypedToken2022InitFixture.lean) | `1` | `113` | Support: concrete KYC-mint `InitDex` fixture |
 
-The first 23 rows are the `29` named spec files (`16,642` LOC). The last three support CPI execution and initialization.
+The first 23 rows are the `29` named spec files (`16,653` LOC). The last three support CPI execution and initialization.
 The multi-file groups are `AbstractKernelSpecsCtx` + `AbstractKernelSpecs`, `AbstractVaultSpecsFinalize` +
 `AbstractVaultSpecsCollateral`, `AbstractToken2022VaultCpiTypes` + `AbstractToken2022VaultCpi`,
 `AbstractGovernanceSpecsCore` + `AbstractGovernanceSpecs`,
@@ -166,7 +166,9 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 2 | [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean) | `261` |
 | 2 | [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `346` |
 | 2 | [`PromiseCoreBackwardSafety`](Percolator/Verify/PromiseCoreBackwardSafety.lean) | `268` |
-| 2 | [`PromiseCoreWindDownFwd`](Percolator/Verify/PromiseCoreWindDownFwd.lean) | `456` |
+| 2 | [`PromiseWindDown`](Percolator/Verify/PromiseWindDown.lean) | `47` |
+| 2 | [`RefineWindDown`](Percolator/Verify/RefineWindDown.lean) | `172` |
+| 2 | [`PromiseCoreWindDownFwd`](Percolator/Verify/PromiseCoreWindDownFwd.lean) | `373` |
 | 2 | [`PromiseCoreCranksFwd`](Percolator/Verify/PromiseCoreCranksFwd.lean) | `706` |
 | 2 | [`PromiseCoreDebitFwd`](Percolator/Verify/PromiseCoreDebitFwd.lean) | `378` |
 | 2 | [`PromiseCoreFlatWithdrawFwd`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean) | `457` |
@@ -201,7 +203,7 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 3 | [`Promise6ProgCompiledRefinement`](Percolator/Verify/Promise6ProgCompiledRefinement.lean) | `861` |
 | 3 | [`PromiseDelayedExitFwdKit`](Percolator/Verify/PromiseDelayedExitFwdKit.lean) | `12` |
 | 3 | [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean) | `474` |
-| 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `951` |
+| 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `947` |
 | 3 | [`PromiseIncentiveClaim`](Percolator/Verify/PromiseIncentiveClaim.lean) | `218` |
 | 3 | [`PromiseRewardClaimFwd`](Percolator/Verify/PromiseRewardClaimFwd.lean) | `447` |
 | 3 | [`PromiseVaultPayFwd`](Percolator/Verify/PromiseVaultPayFwd.lean) | `976` |
@@ -217,10 +219,10 @@ successful run of the named Lean handler and derives guards and effects.
 
 | Op | Handler | Backward spec |
 |---:|---|---|
-| 0 | `handleInitDex` | [`handleInitDex_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L846) |
-| 2 | `handleCreateMarket` | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L956) |
-| 4 | `handleUpdateOracle` | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L529), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
-| 5 | `handleInitPortfolio` | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L195) |
+| 0 | `handleInitDex` | [`handleInitDex_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L857) |
+| 2 | `handleCreateMarket` | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L967) |
+| 4 | `handleUpdateOracle` | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L540), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
+| 5 | `handleInitPortfolio` | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L206) |
 | 6 | `handleDepositCollateral` | [`handleDepositCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L300) |
 | 7 | `handleWithdrawCollateral` | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L404) |
 | 8 | `handleDepositInsurance` | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L203) |
@@ -229,12 +231,12 @@ successful run of the named Lean handler and derives guards and effects.
 | 11 | `handleTrade` | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L184) |
 | 12 | `handleLiquidate` | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L300) |
 | 13 | `handleClearDeadLeg` | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L511) |
-| 14 | `handleStartWindDown` | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L128) |
-| 16 | `handleResolveMarket` | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L349) |
+| 14 | `handleStartWindDown` | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L139) |
+| 16 | `handleResolveMarket` | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L360) |
 | 17 | `handleClaimResolved` | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L361) |
-| 19 | `handleCloseAccount` | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L642) |
+| 19 | `handleCloseAccount` | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L653) |
 | 21 | `handleClaimReward` | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L226) |
-| 22 | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L272) |
+| 22 | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L283) |
 | 23 | `handleTradeWithMatcher` | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L729), [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L789) |
 | 24 | `handleDepositBuffer` | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L214) |
 | 25 | `handleWithdrawBuffer` | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L223) |
@@ -342,7 +344,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L39), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L101), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L32) |
 | OracleAmmMatcher | [`quoteBody_risk_and_header`](Percolator/Verify/TypedOracleAmmSpecs.lean#L96), [`ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L84), [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L398) |
 | Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L23), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L29), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L487), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842) |
-| Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L970), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L996), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L847), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L861) |
+| Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L981), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L1007), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L847), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L861) |
 
 **Scope notes on these specs** (carried over from before the reduction; the theorems are unchanged):
 
@@ -411,8 +413,8 @@ CPI marshalling stages and concrete fixtures. Thirteen whole-transaction results
 10, 11, 13, 14, 16, 17 and 19, Governance Op 2, InsuranceModule Ops 4 and 5, PercolatorVault Ops 5 and 6), each
 restricted as stated, are listed at the end of this section. The local ones include:
 
-- [`cpiWithdrawInsurance_exists`](Percolator/Verify/TypedInsCpiForward.lean#L152): the PDA-signed 7-account
-  insurance/buffer withdraw CPI returns `.ok` when the callee contract succeeds on the marshalled call. The delayed withdrawal proof in §7.5 uses it. The SDK proves packet construction and preservation across signer writes in [CpiStaging](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiStaging.lean).
+- [`cpiWithdrawInsurance_exists`](Percolator/Verify/TypedInsCpiForward.lean#L160): the PDA-signed 7-account
+  insurance/buffer withdraw CPI returns `.ok` when the callee contract succeeds on the marshalled call. The delayed withdrawal proof in §7.5 uses it. The SDK proves packet construction and preservation across signer writes in [CpiStaging](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiStaging.lean).
 - [`test92_handleInitDex_committed_exists`](Percolator/Verify/TypedToken2022InitFixture.lean#L88): the whole `handleInitDex` handler
   succeeds and commits on **one concrete** KYC Token-2022 mint fixture.
 - [`transferChecked_token2022_syscall_exists`](Percolator/Verify/TypedToken2022Guard.lean#L126) and
@@ -448,7 +450,7 @@ payer keeps an open leg, a liquidation, a composed wind-down sequence, an uncond
 
 ### 4.7 Statement changes under the Agave CPI model
 
-The pinned `lean-svm` revision `fb595e2940d8d23af1817cdd88e90d04d581e851` carries the Agave CPI model of upstream
+The pinned `lean-svm` revision `4674001a1ceeacd705c1326026d592f63c2b65f5` carries the Agave CPI model of upstream
 `#80`, which this stack was migrated to at an earlier pin. No statement that was in this stack changed in the move
 from that pin to the current one. The runtime matches every instruction meta against the caller's serialized account
 slot, checks write privilege against the table pinned at transaction entry, gives the callee one write window
@@ -471,14 +473,14 @@ and are listed after the table.
 | [`InsDepositLayoutOk`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L201) | New field `mktCallerWritable : accCallerWritable s mkt = true`. | A deposit always runs the Core insurance CPI. The CPI passes the market as writable, and the runtime rejects a writable meta the caller holds no write privilege on. The bare-`SvmState` Layer 0 deposit specs have no serialized transaction, so the privilege cannot be derived there and is a layout premise. On a serialized transaction [`tx_insDeposit_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L108) (`#201`, §7.1) derives the privilege from the run and takes `LiquidityLayout` alone, and [`CombinedInsStep`](Percolator/Verify/AbstractInsuranceSpecsTrace.lean#L47) uses serialized transactions so neither trace step takes a caller-writable premise. |
 | [`compiled_insWithdraw_refines_gen`](Percolator/Verify/AbstractInsuranceSpecs.lean#L856), [`compiled_withdraw_exact_payout`](Percolator/Verify/AbstractInsuranceSpecs.lean#L863), [`compiled_insWithdraw_refines_insPoolStep`](Percolator/Verify/AbstractInsuranceSpecs.lean#L879), [`compiled_buffer_pool_withdraw_cpi_op25`](Percolator/Verify/AbstractInsuranceSpecs.lean#L885) | New hypothesis `0 < Kit.withdrawPayoutNat s pool receipt mkt ix cashOff → accCallerWritable s mkt = true`. | `handleWithdraw` skips the Core CPI when the payout is zero, so write privilege on the market is needed only when the payout is positive. [`Kit.withdrawPayoutNat`](Percolator/Verify/AbstractInsuranceSpecs.lean#L493) is the payout as a function of the entry state, and `compiled_withdraw_exact_payout` concludes that the paid amount equals it. A zero-payout withdrawal on a read-only market is covered with no privilege premise. [`compiled_withdraw_consumes_pending`](Percolator/Verify/AbstractInsuranceSpecs.lean#L860) takes no privilege premise for any payout. `InsWithdrawLayoutOk` and [`LiquidityLayout`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L185) carry no privilege field. On serialized transactions [`tx_withdraw_mktCallerWritable`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L219) (`#201`, §7.1) derives it from the run, discharging it for `CombinedInsStep.modWithdraw`, [`ins_lp_share_conservation_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L100), and [`ins_delayed_withdraw_pays_at_most_cap_compiled`](Percolator/Verify/PromiseInsuranceLp.lean#L179). |
 | [`systemAllocateInsPoolSigned_pda`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L460) | New hypothesis `CallerSlotConsistent s pool`. | Same reason: the statement has no serialized transaction to derive the slot match from. |
-| [`cpiWithdrawInsurance_exists`](Percolator/Verify/TypedInsCpiForward.lean#L152) | New hypothesis `slotsOk` (`CallerSlotConsistent` for the seven staged accounts). The callee contract ranges over `cpiActiveInfos`. | Same reason, for the forward CPI stage. |
+| [`cpiWithdrawInsurance_exists`](Percolator/Verify/TypedInsCpiForward.lean#L160) | New hypothesis `slotsOk` (`CallerSlotConsistent` for the seven staged accounts). The callee contract ranges over `cpiActiveInfos`. | Same reason, for the forward CPI stage. |
 | [`Token2022SyscallGuards`](Percolator/Verify/TypedToken2022Guard.lean#L84) | `pinned` reads memory (`cpiAccountInfosValid s.mem inv`); `lengths`, `noWrap` and `budget` range over `cpiActiveInfos s.mem inv`. | These fields are the hypotheses of the forward syscall lemmas of §4.6 and restate the runtime's own checks, which now run on the deduplicated infos. |
 
 The Token-2022 vault theorems listed in §4.5 did not change. They are stated on a serialized `TxSlotBundle`, so
 [`mirrorExecTransferChecked_ext_frame`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L124) derives the slot
 match from the transaction itself: `CallerSlotCert` from `callerSlotCert_of_serialized`, moved to the CPI state by
 `CallerSlotCert.of_mem_eq` (`LeanSVM.Verify.CpiCallerTransport`).
-[`MirrorTransferPrep.activeOf`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/Token2022Transfer.lean#L362) shows that a writable
+[`MirrorTransferPrep.activeOf`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/Token2022Transfer.lean#L362) shows that a writable
 staged slot stays in the callee's write windows when infos are deduplicated. The one fact threaded for this is that
 `callerSlotOrigDataLens` still equals its entry value.
 [`VaultSigner`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L115) carries it next to the privilege table, and
@@ -497,7 +499,7 @@ Internal signatures that changed for the threading, none of them a headline:
 - `Token2022TransferRun` and `Token2022TransferRunDirty` take the full `decode` argument list.
 - `Kit.marketCpiEffects` takes the full `decode` argument list. It concludes the market cash effects under
   `accCallerWritable s mkt = true` and the receipt frame without it. `Kit.signedWithdrawal` has the same shape.
-- `Kit.poolSeedGroup` and the SDK [`CfgEq`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/TxCpiFrameAuto.lean#L42)
+- `Kit.poolSeedGroup` and the SDK [`CfgEq`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/TxCpiFrameAuto.lean#L42)
   track `callerSlotPrivileges`. `Kit.withdrawLayoutAfterWrites` and
   [`LiquidityLayout.transport`](Percolator/Verify/AbstractInsuranceSpecsModel.lean#L563) also return
   `accCallerWritable t mkt = accCallerWritable s mkt`.
@@ -529,8 +531,8 @@ artifact would imply for each program.
 - `FullCursorReplayCertificate` (cursor-scratch ABI, 11 targets) and `FullReplayCertificate` (direct ABI,
   `EvilMatcher`) are replayable certificates that yield a `CheckedArtifact` (`toCheckedArtifact`). **They do
   not by themselves give the machine run.** The bridge theorems
-  [`checkedCursor_halts_of_spec`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CheckedDispatch.lean#L270) and
-  [`checkedArtifact_halts_of_spec`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CheckedDispatch.lean#L248) still take separate source, input and runtime
+  [`checkedCursor_halts_of_spec`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CheckedDispatch.lean#L270) and
+  [`checkedArtifact_halts_of_spec`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CheckedDispatch.lean#L248) still take separate source, input and runtime
   obligations as hypotheses. Cursor-scratch ABI: `SourceCorrespondenceOn`, the per-input runtime preconditions
   `CursorRuntimeInput` (input contract, stack pointer, private region, rodata mirror, CPI privacy) and the
   per-input source-level obligations `CursorSourceObligations`. Direct ABI: `SourceCorrespondenceOn`,
@@ -776,21 +778,32 @@ on the netted-trade kit of [`AbstractTradeAndLiqSpecs`](Percolator/Verify/Abstra
 | **Liquidation does not loop.** A second `Liquidate` on a leg that carries [`SettledHealthy`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L182) fails | [`handleLiquidate_partial_second_errors_of_post`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L230) | `SettledHealthy` is a **hypothesis** about the state the second attempt runs on. It is not derived from the post-state of a first liquidation |
 | **Winner payout, no double claim (`#202`).** `ClaimResolved` credits exactly `resolvedPayout` (`posPnl * resolvedNum / resolvedDen`) to the capital read at `post`, through the final dust sweep. At `post` the claimed leg `i` has `posPnl = 0` and `resolvedPayout = 0` | [`handleClaimResolved_exact_payout`](Percolator/Verify/PromiseCoreBackwardSafety.lean#L249) | Layout `PFrame` and 8 bytes of stack at the parsed state are hypotheses. Both `#202` conjuncts come from [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L361), where [`sweepResolvedDust_preserves_pfl`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L236) keeps the header and all 8 legs. They are facts about `post` of this one run: no second `ClaimResolved` run is modelled |
 
+**Op 14 contract.** Start with [`permissionless`](Percolator/Verify/PromiseWindDown.lean#L34).
+An active, live market with a stale oracle can enter wind-down without any signature.
+The [functional contract](Percolator/Verify/PromiseWindDown.lean) changes only the status byte.
+[`windDown_refines`](Percolator/Verify/RefineWindDown.lean#L139) proves that serialized `Core.dispatch` succeeds exactly when the contract
+is enabled for the one-market, unsigned transaction. It requires `LocalTxSetup`, a nonempty
+instruction and the wind-down tag. It proves equality of the entire committed account database,
+including padding, rollback on failure and removal of a writable zero-lamport account.
+The [SDK store proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/HandlerStore.lean) supplies the serialized bytes.
+The [SDK transaction proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/HandlerContract.lean) handles commit and rejection.
+This result concerns the Lean entrypoint. The certified binary has separate replay requirements.
+
 **[`PromiseCoreWindDownFwd`](Percolator/Verify/PromiseCoreWindDownFwd.lean)** is forward. Over any chain and any
 `LocalTxSetup`, with premises only about the account database, the instruction bytes, the meta list and the signer list,
 compiled `Core.dispatch` returns `.ok` and the committed accounts are described.
 
 | Opcode | Theorem | Premises | Conclusion | Not proved |
 |---|---|---|---|---|
-| 14 `StartWindDown` | [`op14_startWindDown_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L62) | Program-owned active market with `lastOracleSlot + maxStaleness < slot`. Funded writable slots. Empty signer list | `.ok`, a `ProgramAgaveStep`, and the committed market differs only in `status = STATUS_WINDDOWN` ([`WoundDown`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L50)) | — |
-| 16 `ResolveMarket` | [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L345) | Program-owned DEX and a wind-down market linked to it with zero open interest, raw basis and active legs, and **`totalPosPnl ≠ 0`**. Funded writable slots. Empty signer list | An `ExitStep` that writes only the market, whose record becomes [`resolved`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L295) | The `totalPosPnl = 0` branch, which also runs the dust and orphan sweep of `sweepResolvedDust` |
-| 19 `CloseAccount` | [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L136) | Flat portfolio with zero capital and zero margin totals, its stored owner signs, a distinct writable recipient, no lamport overflow | `.ok`, a `ProgramAgaveStep`, commit deletes the portfolio and adds its balance to the recipient | The owner-as-recipient form is out of scope (`LocalTxSetup` requires distinct keys) |
+| 14 `StartWindDown` | [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L149) | Program-owned active market with `lastOracleSlot + maxStaleness < slot`. Funded writable slots. Empty signer list | `.ok`, a `ProgramAgaveStep`, and the committed market differs only in `status = STATUS_WINDDOWN` ([`permissionless`](Percolator/Verify/PromiseWindDown.lean#L34)) | — |
+| 16 `ResolveMarket` | [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L262) | Program-owned DEX and a wind-down market linked to it with zero open interest, raw basis and active legs, and **`totalPosPnl ≠ 0`**. Funded writable slots. Empty signer list | An `ExitStep` that writes only the market, whose record becomes [`resolved`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L212) | The `totalPosPnl = 0` branch, which also runs the dust and orphan sweep of `sweepResolvedDust` |
+| 19 `CloseAccount` | [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53) | Flat portfolio with zero capital and zero margin totals, its stored owner signs, a distinct writable recipient, no lamport overflow | `.ok`, a `ProgramAgaveStep`, commit deletes the portfolio and adds its balance to the recipient | The owner-as-recipient form is out of scope (`LocalTxSetup` requires distinct keys) |
 
 Each theorem is instantiated on a concrete chain:
-[`startWindDown_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L246),
-[`closeAccount_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L266) and
-[`resolveMarket_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L438). The three theorems share one routing
-lemma, [`dispatch_route`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L39).
+[`startWindDown_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L163),
+[`closeAccount_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L183) and
+[`resolveMarket_witness`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L355). The three theorems share one routing
+lemma, [`dispatch_route`](Percolator/Verify/RefineWindDown.lean#L19).
 
 **Still open for Core in G3 after §6.5 and §6.6:** liquidation, a withdrawal from a portfolio with an active leg, an
 opening trade, and Ops 14 and 16 are not composed into a wind-down sequence.
@@ -1061,19 +1074,19 @@ steps). For `CompiledInsStep`, `w.Inv c` is still assumed per step because its t
 Core opcodes 9 and 25 share the same computation. [`reaches_transfer`](Percolator/Verify/PromiseCoreDebitFwd.lean#L183) checks the
 signer, accounts, authorities and positive amount. All three debit guards are on the Core entry state.
 The proof shows that each earlier write preserves the later reads, the mint decimals and the vault bump.
-[`dispatch_paid`](Percolator/Verify/PromiseCoreDebitFwd.lean#L244) runs the [signed classic SPL transfer](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ConstructiveAuto.lean)
+[`dispatch_paid`](Percolator/Verify/PromiseCoreDebitFwd.lean#L244) runs the [signed classic SPL transfer](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ConstructiveAuto.lean)
 with the vault PDA as both source and authority. [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L342) proves that the caller
-gets success, valid writeback and zero additional data allocation. The [SDK frame proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean)
+gets success, valid writeback and zero additional data allocation. The [SDK frame proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean)
 uses the refreshed memory after the transfer for the final direct-write check.
 
-[`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L827) applies this result to a funded ledger with seven existing forwarded accounts.
-Both immediate and delayed exits use this derivation. [`PoolSigner.staged`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L716) derives
+[`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L823) applies this result to a funded ledger with seven existing forwarded accounts.
+Both immediate and delayed exits use this derivation. [`PoolSigner.staged`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L712) derives
 the seven caller accounts, distinct keys, write privileges, slot checks, program ID length,
 signer and baseline mode. The input ledger must supply the pool signer derivation, its
-off-curve check and the non-executable flags of the four writable accounts. [`DebitInputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L628)
+off-curve check and the non-executable flags of the four writable accounts. [`DebitInputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L622)
 places stack safety and the maximum data length of each forwarded slot at transaction entry.
-The [SDK packet bounds](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean#L495) then establish every transfer length and prove
-that the callee serializer can fit the account list and packet. The [transfer proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean#L353) proves
+The [SDK packet bounds](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean#L495) then establish every transfer length and prove
+that the callee serializer can fit the account list and packet. The [transfer proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean#L353) proves
 that the three debit writes touch only records owned by Core and preserve the token accounts.
 The classic SPL checks, including the vault signer and balances, apply at Core entry.
 The proof does not yet derive those Core entry checks from the original transaction accounts
@@ -1211,7 +1224,7 @@ Scope notes that the bundles themselves state:
 - **Core funding.** [`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L742)
   reads price, sign and magnitude at instruction offsets 1, 9 and 10. The nonempty-market bound is
   `distance + magnitude ≤ floor(oldPrice × effectiveBps / 10000)`. The independent
-  [`fundingLimit`](Percolator/Verify/AbstractSimpleSpecs.lean#L397)
+  [`fundingLimit`](Percolator/Verify/AbstractSimpleSpecs.lean#L408)
   uses the packed rate and elapsed slots capped at ten eight-hour windows. The proof permits
   a flat market to reset only with zero funding. Neither bound establishes feed accuracy.
 - Witness: [`gov_exit_witness`](Percolator/Verify/PromiseGovernanceAndIncentives.lean#L113) contains the exact hypotheses of `gov_vote_then_full_exit`
@@ -1269,7 +1282,7 @@ successful run. Accounts are the handler's own parse and cursor chain. No layout
 | LimitMatcher `CancelAll` needs the book owner's signature | [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L284) | None |
 
 **Governance forward exit (`#200` G3): [`PromiseGovIncRewardFwd`](Percolator/Verify/PromiseGovIncRewardFwd.lean), with
-the kit [`SplExitAuto`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/SplExitAuto.lean).**
+the kit [`SplExitAuto`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/SplExitAuto.lean).**
 [`gov_unlock_step`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L231): for every chain and serialized transaction
 signed by the owner alone, compiled `GovernanceModule.dispatch` on `UnlockVoteCoins` (opcode 2) whose
 instruction amount equals the full staked amount (premise `byteArrayReadU64 ix 1 = amount`) succeeds once the lock
@@ -1288,10 +1301,10 @@ account layout, stack and arithmetic premises. The runtime checks apply at the c
 Deriving all those checks from the original accounts and proving ledger commit remain open.
 
 - Incentives Op 3. [`claim_prefix`](Percolator/Verify/PromiseIncentiveClaim.lean#L90) checks the deadline, writes the claimed flag and
-  updates the total minted at an intermediate state. [`claim_epoch`](Percolator/Verify/PromiseIncentiveClaim.lean#L182) uses the SDK's [`stage`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/SignedMint.lean#L118)
+  updates the total minted at an intermediate state. [`claim_epoch`](Percolator/Verify/PromiseIncentiveClaim.lean#L182) uses the SDK's [`stage`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/SignedMint.lean#L118)
   to stage the exact nine bytes for `MintTo` with `floor(score × cap / total)` units. Under direct execution,
   no CPI baseline, checked privileges, account resolution, disjoint spans, initialized accounts, authority,
-  mint linkage, budget and overflow checks, [`MintReady.paid`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/SignedMint.lean#L217) proves the call succeeds.
+  mint linkage, budget and overflow checks, [`MintReady.paid`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/SignedMint.lean#L217) proves the call succeeds.
   Supply and destination balance increase by that many units relative to the staged state.
 - RewardModule Op 4. [`claim_reaches_transfer`](Percolator/Verify/PromiseRewardClaimFwd.lean#L314) reaches the transfer for a positive quote,
   updates the counters including final-claim dust, closes the receipt and refunds its rent.
@@ -1377,10 +1390,10 @@ theorem assumes the registry runs `Core.dispatch` for the invoked program id (`r
   of sufficient size, Core distinct from Token-2022 and `CpiPolicyAgave` for the nested handler.
   [`linked_core_cash_writeback`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L462) proves the result on the caller side
   of the signed invocation when that info was passed and is Core-owned. [`CashEffect.commit`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L499)
-  lifts this to the live account selected by the transaction, via [`commitEffect`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean#L654).
+  lifts this to the live account selected by the transaction, via [`commitEffect`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean#L654).
   The slot must be canonical and writable with enough data. The caller must preserve market data
   outside that CPI, retain the owner and length, and finish with nonzero lamports.
-  [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L840) derives the caller frame and checks both price bounds for withdrawals (§7.5).
+  [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L836) derives the caller frame and checks both price bounds for withdrawals (§7.5).
   The universal CPI contracts quantify over arbitrary caller memory
   without those layout guarantees. Collateral operations 6 and 7 have the dispatch and frame guarantees.
 
@@ -1487,10 +1500,10 @@ handlers' own typed accessors). Each queue headline is a committed `Constructive
 them) of compiled `dispatch`, over any chain and `LocalTxSetup`. `ExitStep` runs under `serializeTx`, so every CPI
 goes to `defaultCpiHandler` (System and SPL Token only) and a transaction that needs the Core CPI is out of reach.
 
-**Shared SDK rules in [`ExitViewAuto`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitViewAuto.lean).** One clock rule
-([`fwd_clock`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitViewAuto.lean#L21)), one `mulDiv64` rule and its exit-cap payout form
-([`fwd_md`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitViewAuto.lean#L40),
-[`fwd_payout`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitViewAuto.lean#L71)), and the readbacks through typed account views.
+**Shared SDK rules in [`ExitViewAuto`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitViewAuto.lean).** One clock rule
+([`fwd_clock`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitViewAuto.lean#L21)), one `mulDiv64` rule and its exit-cap payout form
+([`fwd_md`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitViewAuto.lean#L40),
+[`fwd_payout`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitViewAuto.lean#L71)), and the readbacks through typed account views.
 
 **InsuranceModule, insurance and buffer pools:
 [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean)** (the handler runs
@@ -1507,17 +1520,17 @@ arithmetic premises).
 
 - [`paying_withdraw_reaches_core`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L300) reaches the Core call for a positive partial or full burn
   under the timer, receipt, market, liquidity, layout and arithmetic conditions. The amount is the smaller
-  of the two rounded payouts and respects the optional minimum. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L455) proves opcode 2 dispatch,
+  of the two rounded payouts and respects the optional minimum. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L449) proves opcode 2 dispatch,
   the signed nine-byte payload and the final log under caller privileges, PDA and layout conditions,
   no CPI baseline and a successful nested Core call. With the pool signer and the input checks in §6.9, both
-  `linked_withdraw` and `delayed_settlement` apply [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L827) to obtain classic SPL call success.
-- [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L840) proves that `executeChainTxnWithLinkedCpi` commits that same debit to the original market,
+  `linked_withdraw` and `delayed_settlement` apply [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L823) to obtain classic SPL call success.
+- [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L836) proves that `executeChainTxnWithLinkedCpi` commits that same debit to the original market,
   leaving status and fronted insurance unchanged. [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L382) derives nonzero lamports,
-  the original owner and the original length from the callee commit through signed writeback. The SDK's [`serialized_geometry`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean#L81) derives non-overlap
-  from the original serialized slots. [`ordered`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean#L562) resolves the supplied distinct keys
+  the original owner and the original length from the callee commit through signed writeback. The SDK's [`serialized_geometry`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean#L81) derives non-overlap
+  from the original serialized slots. [`ordered`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean#L562) resolves the supplied distinct keys
   in the order of the seven metas. The proof checks the market is the second CPI account and the fifth
   transaction account. It derives both caller frames, write privilege and the exact encoded amount.
-  [`stack_policy`](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiSlotEffect.lean#L20) derives the nested policy when registered programs are on the
+  [`stack_policy`](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiSlotEffect.lean#L20) derives the nested policy when registered programs are on the
   active stack, the built-ins are external and the fallback satisfies `CpiPolicyAgave`.
   The proof tracks the installed handler and linked programs from transaction entry to the invocation.
   The inner call must succeed.
@@ -1527,9 +1540,9 @@ arithmetic premises).
   balance equals its initial balance plus the payout as natural numbers. This requires an original
   165-byte token account. The proof derives its final owner, length and nonzero lamports.
   Token-2022 recipient settlement remains open.
-- [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L920) commits a request and advances the slot to its unlock time. For a withdrawal on that
+- [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L916) commits a request and advances the slot to its unlock time. For a withdrawal on that
   chain it reads the same receipt using the SDK's
-  [typed account reader](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitViewAuto.lean#L132). This derives the pending shares,
+  [typed account reader](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitViewAuto.lean#L132). This derives the pending shares,
   available shares, unlock check and cap. The burn can be any positive part of the request.
   The quote must be positive and meet the instruction minimum. Withdrawal account, cooldown,
   runtime and nested call checks still apply. This trace allows a wait without
@@ -1565,7 +1578,7 @@ arithmetic premises).
 - [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L856) starts at the serialized vault withdrawal and proves the surviving classic SPL destination
   receives the capped quote at commit. [`paying_transfer`](Percolator/Verify/PromiseVaultPayFwd.lean#L724) checks the
   instruction, signed account table and up to eight trailing read-only markets using the
-  [SDK cursor proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiTrail.lean). [`Paid`](Percolator/Verify/PromiseVaultPayFwd.lean#L829) displays the two conditions
+  [SDK cursor proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiTrail.lean). [`Paid`](Percolator/Verify/PromiseVaultPayFwd.lean#L829) displays the two conditions
   separately. First, the staged call requires caller privileges and PDA checks, the installed linked
   runtime, funding, nested success and valid writeback. This gives the exact credit in memory.
   Second, the returned equity must fit and pass the exit gate. This gives successful dispatch.
@@ -1577,7 +1590,7 @@ arithmetic premises).
   coverage, aggregate reservation and the pro rata cap for any positive burn up to the request.
   The request permits open legs. The withdrawal still requires `MarketChecks`, a positive quote
   and the runtime and account conditions above. Both vault and insurance redemption use the
-  [SDK receipt checks](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitInput.lean) with their own account layouts and error codes.
+  [SDK receipt checks](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitInput.lean) with their own account layouts and error codes.
   [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L139) (§7.4) bounds
   what any successful run pays.
 
@@ -1587,15 +1600,15 @@ arithmetic premises).
 record update for all four request and cancel operations. The vault uses total pending shares.
 Insurance and buffer pools sum pending shares across the selected receipts.
 
-[`fundedSite_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L773) discharges insurance and buffer
+[`fundedSite_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L769) discharges insurance and buffer
 callee funding from a funded ledger and the presence of all seven forwarded keys.
-The [SDK CPI proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiFunding.lean) reads the account header and native token fields
+The [SDK CPI proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiFunding.lean) reads the account header and native token fields
 through the serialized slots and resolved account table. It requires distinct keys.
-The [SDK header proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/CpiHeader.lean) carries account survival, owner and size
+The [SDK header proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/CpiHeader.lean) carries account survival, owner and size
 from the callee commit through the proposal and the signed writeback. These are conclusions
-for the market and classic SPL destination. [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L827) supplies nested success under the conditions in §6.9.
+for the market and classic SPL destination. [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L823) supplies nested success under the conditions in §6.9.
 
-The [SDK account checks](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitInput.lean) split receipt validation into two parts.
+The [SDK account checks](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitInput.lean) split receipt validation into two parts.
 `OwnedRecord` checks program ownership, exact size and discriminator. `ExitInput` adds the
 signer and the receipt’s parent and owner keys. Vault request, cancellation and payment
 use both parts, as do insurance and buffer request and payment. Insurance cancellation
@@ -1605,18 +1618,18 @@ takes only the receipt and signer, so its proof checks the receipt without requi
 keeps the market ID and frozen fields during the first lifetime, or identifies a deletion or
 retirement in the trace. Each step uses SDK `commitTx`, which deletes a writable account
 when its final balance is zero. The trace uses that result for the next transaction.
-[The funding rules](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/ExitViewAuto.lean) require nonzero starting lamports for existing
+[The funding rules](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/ExitViewAuto.lean) require nonzero starting lamports for existing
 writable accounts and a positive reserve above the token amount for writable native SPL accounts.
-[The SPL transfer proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/SplTransferAuto.lean) derives the final balances for distinct keys.
+[The SPL transfer proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/SplTransferAuto.lean) derives the final balances for distinct keys.
 The Core proof derives continued DEX and token vault custody from these inputs.
 
 [`LedgerTrace.safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L188) starts with one funded ledger.
 [`LedgerTrace.typed`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L145) supplies the funding premise at each
-handler. The [SDK funding proof](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/AccountFunding.lean) deletes zero balances at external
+handler. The [SDK funding proof](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/AccountFunding.lean) deletes zero balances at external
 commit and derives native backing for non-SPL external programs from ownership and zero assignment.
 [`LedgerTrace.handler`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L168) covers eleven [`DirectOp`](Percolator/Verify/PromiseCoreWaveHandlers.lean#L116)
 handlers plus all seven classic SPL vault operations. For direct writes the
-[SDK account frame](https://github.com/aeyakovenko/lean-svm/blob/fb595e2940d8d23af1817cdd88e90d04d581e851/LeanSVM/Verify/AccountFunding.lean) proves that an untouched account or refund
+[SDK account frame](https://github.com/aeyakovenko/lean-svm/blob/4674001a1ceeacd705c1326026d592f63c2b65f5/LeanSVM/Verify/AccountFunding.lean) proves that an untouched account or refund
 recipient cannot lose lamports. [`HandlerBoth.accounting`](Percolator/Verify/PromiseCoreWaveHandlers.lean#L139) derives native
 backing from this frame and the types of the accounts rewritten by Core.
 [`vaultOps_accounting`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean#L407) derives native backing

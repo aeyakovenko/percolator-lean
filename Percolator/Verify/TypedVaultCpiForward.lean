@@ -11,7 +11,7 @@ open LeanSVM LeanSVM.Verify CpiInvokeAuto TxCpiFrameAuto CpiTrail
 open LeanSVM.Verify.WireAuto.CpiBufAuto
 open Percolator Percolator.PercolatorVault
 open Percolator.Verify.AbstractInsuranceSpecs.Kit (CoreAccountTable)
-open Percolator.Verify.TypedInsCpiForward (withdrawEntries)
+open Percolator.Verify.TypedInsCpiForward (withdrawEntries withdrawRights)
 open LeanSVM.Compiler.SourceSimulation (stepState)
 
 private theorem traverse {s u : SvmState} {mp ip cur n : Ptr} {trail : List AccountView}
@@ -196,16 +196,6 @@ private theorem signer {u : SvmState} (bg : CpiScratchBudget s 1208 buf)
   simp only [u64_add_assoc, UInt64.reduceAdd, u64_add_0] at signed t b a0 a1 a2 a3 a4 a5 a6 a7 ⊢
   exact signed t b a0 a1 a2 a3 a4 a5 a6 a7 pda curve
 
-/-- Successful nested handling, including runtime writeback and allocation checks. -/
-def Admitted (s u : SvmState) (call : CpiCallArgs) : Prop :=
-  let inv := call.inv u
-  cpiPrivilegesValid u.mem inv = true →
-  ∃ prop, cpiDataLensValid u.mem prop inv (cpiActiveInfos u.mem inv) = true ∧
-    s.cpiHandler u.mem inv = (0, prop) ∧
-    (cpiModeOf u inv == .committed → cpiCommittedWritebackOk u.mem prop inv = true) ∧
-    let used := s.txDataAllocated + cpiTotalDataIncrease u.mem prop inv (cpiActiveInfos u.mem inv)
-    s.txDataAllocated ≤ used ∧ used ≤ MAX_TX_DATA_ALLOC
-
 variable (dex pfl auth dest mint vault token s trail seed bump) in
 structure Accounts : Prop where
   mems : ∀ a ∈ allViews, inAccMem a 88
@@ -236,31 +226,17 @@ theorem transfer (bg : CpiScratchBudget s 1208 buf)
     prepare (program := program) (amount := amount) (seed := seed) (bump := bump) bg table acc.mems walk count limit
   refine ⟨u, wire, data, cfg, fun ready => ?_⟩
   have signed := signer bg sc acc.pid acc.key (acc.mems auth (by simp)) acc.pda acc.curve wrote
-  have windows : ∀ a ∈ allViews, AccWindow a := fun a ha => AccWindow.of_inAccMem88 (acc.mems a ha)
-  have member (e : MetaEntry) (he : e ∈ allMetas) : e.1 ∈ allViews := by
-    have eq : List.map Prod.fst allMetas = allViews := by
-      simp [withdrawEntries, List.map_map, Function.comp_def]
-    exact eq ▸ List.mem_map_of_mem (f := Prod.fst) he
   obtain ⟨_, fit⟩ := fits (dex := dex) (pfl := pfl) (auth := auth) (dest := dest) (mint := mint)
     (vault := vault) (token := token) bg (show trail.length ≤ 8 from count ▸ UInt64.le_iff_toNat_le.mp limit)
   rw [run]
-  refine CpiMarshalForward.of_wire_forward (err := id) wire bg.room.2 sc.sp sc.slot sc.txAlloc bg.spBounds
-    bg.nz0 (fun _ => ptr.symm ▸ bg.off_ne_zero (k := 40) (by decide))
-    (fun _ => bg.off_ne_zero (k := 280) (by decide))
-    (cpiSignerSeedsValid_of_signedOne u.mem _ auth.keyPtr rfl signed) flags fit.metasCount fit.viewsCount
-    (fun e he => windows _ (member e he)) windows acc.distinct ?_ ?_ ready acc.caller
+  refine CpiStaging.signed_one (auth := auth) bg fit sc wire ptr rfl signed flags ?_
+    acc.mems acc.caller acc.distinct acc.slots ?_ (cfg.1.trans acc.base) ready
+  · simp [layout, withdrawEntries, List.map_map, Function.comp_def]
   · intro e he
-    refine ⟨e.1, member e he, rfl, acc.slots e he, ?_⟩
     rcases List.mem_append.mp he with fixed | extra
-    · simp only [withdrawEntries, List.mem_cons, List.not_mem_nil, or_false] at fixed
-      rcases fixed with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      all_goals simp [layout, CpiBufLayout.call, signed]
-      all_goals exact acc.writable _ (by simp)
-    · obtain ⟨_, _, rfl⟩ := List.mem_map.mp extra
-      simp
-  · intro h
-    rw [cfg.1, acc.base] at h
-    cases h
+    · exact withdrawRights acc.writable e fixed
+    obtain ⟨_, _, rfl⟩ := List.mem_map.mp extra
+    simp
 
 end Percolator.Verify.TypedVaultCpiForward
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedVaultCpiForward."

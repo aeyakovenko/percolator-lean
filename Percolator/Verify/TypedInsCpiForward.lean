@@ -8,7 +8,7 @@ import LeanSVM.Verify.SymExec
 import Percolator.InsuranceModule
 /-! Constructive forward building blocks for `InsuranceModule.handleWithdrawK`: the 10-account
     parse chain and the PDA-signed 7-account `cpiWithdrawInsurance` CPI
-    (via `CpiInvokeAuto.CpiMarshalForward.of_slices_forward`). -/
+    (via `CpiStaging.signed_one`). -/
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
 open LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.DoStep TxBuilderAuto LeanSVM.Verify.CpiInvokeAuto
 open LeanSVM.Verify.TxCpiFrameAuto Percolator Percolator.InsuranceModule
@@ -32,6 +32,14 @@ theorem fwd_parse10_valid {s : SvmState} {input : Ptr} {accs : List SerializedAc
 /-- The seven CPI meta entries of `cpiWithdrawInsurance` (`pool` is the only signer). -/
 def withdrawEntries (dex mkt pool destTok mint vault tokProg : AccountView) : List MetaEntry :=
   [(dex, 1, 0), (mkt, 1, 0), (pool, 0, 1), (destTok, 1, 0), (mint, 0, 0), (vault, 1, 0), (tokProg, 0, 0)]
+
+/-- Core asks the same four accounts to be writable for each kind of pool withdrawal.
+    Only the pool authority signs. -/
+theorem withdrawRights {s : SvmState} {dex mkt pool dest mint vault token : AccountView}
+    (wr : ∀ a ∈ [dex, mkt, dest, vault], SplTokenSpecs.accCallerWritable s a = true) :
+    ∀ e ∈ withdrawEntries dex mkt pool dest mint vault token,
+      (e.2.1 ≠ 0 → SplTokenSpecs.accCallerWritable s e.1 = true) ∧ (e.2.2 ≠ 0 → e.1 = pool) := by
+  simpa [withdrawEntries] using wr
 
 /-! ### PDA seed group -/
 /-- Signer-seed bytes `tag ++ market ++ cooldown ++ [delay if nonzero] ++ bump` of `writeInsPoolPdaSeedsD`. -/
@@ -176,15 +184,7 @@ theorem cpiWithdrawInsurance_exists {s : SvmState}
         (withdrawLayout s.stackSp dex mkt pool destTok mint vault tokProg).views →
       memReadBytes u.mem ((withdrawLayout s.stackSp dex mkt pool destTok mint vault tokProg).call.inv u).dataPtr 9 =
         [op] ++ u64ToLeBytes amount →
-      let inv := (withdrawLayout s.stackSp dex mkt pool destTok mint vault tokProg).call.inv u
-      cpiPrivilegesValid u.mem inv = true →
-        ∃ prop, cpiDataLensValid u.mem prop inv (cpiActiveInfos u.mem inv) = true ∧
-          s.cpiHandler u.mem inv = (0, prop) ∧
-          (cpiModeOf u inv == .committed → cpiCommittedWritebackOk u.mem prop inv = true) ∧
-          s.txDataAllocated ≤
-            s.txDataAllocated + cpiTotalDataIncrease u.mem prop inv (cpiActiveInfos u.mem inv) ∧
-          s.txDataAllocated + cpiTotalDataIncrease u.mem prop inv (cpiActiveInfos u.mem inv) ≤
-            MAX_TX_DATA_ALLOC) :
+      Admitted s u (withdrawLayout s.stackSp dex mkt pool destTok mint vault tokProg).call) :
     let L := withdrawLayout s.stackSp dex mkt pool destTok mint vault tokProg
     ∃ u t, cpiWithdrawInsurance percProg accs7 amount mk cd dl bump op tag s = .ok () t ∧
       CpiForwardSpec s u t L.call percProg ⟨s.stackSp - 736 + 544, 9⟩ L.entries L.views 736 ∧
@@ -239,31 +239,12 @@ theorem cpiWithdrawInsurance_exists {s : SvmState}
         svm_frame_arith) fr metasR infosR hdrR bytesR (flagsX (by simp [L, metasFirstLayout, withdrawEntries]))
   have wireS : CpiInvokeSpec s sS L.call percProg ⟨buf + 544, 9⟩ L.entries L.views :=
     CpiInvokeSpec.of_slices scS metasS infosS hdrS
-  have member : ∀ e ∈ L.entries, e.1 ∈ L.views :=
-    fun _ he => List.mem_map_of_mem (f := Prod.fst) he
-  have entWin : ∀ e ∈ L.entries, AccWindow e.1 :=
-    fun e he => AccWindow.of_inAccMem88 (mems _ (member e he))
-  have priv : ∀ e ∈ L.entries, ∃ v ∈ L.views, accKey s v = accKey s e.1 ∧
-      AgaveAuto.CallerSlotConsistent s v (e.2.1 != 0) ∧
-      (e.2.1 ≠ 0 → SplTokenSpecs.accCallerWritable s v = true) ∧
-      (e.2.2 ≠ 0 → SplTokenSpecs.accCallerSigner s v = true ∨
-        cpiSignedBySeeds sS.mem sS.callerProgramId v.keyPtr L.groups L.count = true) := by
-    intro e he
-    refine ⟨e.1, member e he, rfl, slotsOk e he, ?_⟩
-    simp only [L, metasFirstLayout, withdrawEntries, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals simp [L, metasFirstLayout, wDex, wMkt, wDest, wVault, signed]
-  obtain ⟨t, hSys, spec⟩ := CpiMarshalForward.of_slices_forward (err := id) (reserve := 736) (program := percProg)
-    (ix := ⟨buf + 544, 9⟩) fit scS metasS infosS hdrS
-    (by omega) bg.nz0 (fun _ => bg.off_ne_zero (k := 40) (by decide))
-    (fun _ => bg.off_ne_zero (k := UInt64.ofNat (40 + 16 * 7)) (by decide))
-    (cpiSignerSeedsValid_of_signedOne sS.mem (L.call.inv sS) pool.keyPtr rfl signed) flags entWin
-    (fun a ha => AccWindow.of_inAccMem88 (mems a ha)) nodup priv
-    (fun h => by
-      rw [(cfgS.1.trans cfgX.1).trans noBase] at h
-      cases h)
-    (fun hPriv => callee sS scS.txAlloc wireS (wireS.bytes_of_ready_len bytesS hlen) hPriv) callerSlots
-  refine ⟨sS, t, ?_, spec, wireS.bytes_of_ready_len bytesS hlen, cfgS.2.2.trans cfgX.2.2⟩
+  have bytes := wireS.bytes_of_ready_len bytesS hlen
+  obtain ⟨t, hSys, spec⟩ := CpiStaging.signed_one (auth := pool) bg fit scS wireS hdrS.2.2.1 rfl
+    signed flags rfl mems callerSlots nodup slotsOk
+    (withdrawRights (by simp [wDex, wMkt, wDest, wVault]))
+    ((cfgS.1.trans cfgX.1).trans noBase) (callee sS scS.txAlloc wireS bytes)
+  refine ⟨sS, t, ?_, spec, bytes, cfgS.2.2.trans cfgX.2.2⟩
   unfold cpiWithdrawInsurance
   have l64 {α : Type} (p o : Ptr) (f : UInt64 → SolanaM α) (st : SvmState) :
       (loadU64 p o >>= f) st = f (st.readU64 (p + o)) st := rfl
@@ -274,7 +255,7 @@ theorem cpiWithdrawInsurance_exists {s : SvmState}
   refine (bind_ok_iff ..).mpr ⟨buf, _, hAlloc, ?_⟩
   have run := seq_ok hOp (seq_ok hM (seq_ok hI (seq_ok hX (seq_ok hS hSys))))
   simp only [L, metasFirstLayout, withdrawEntries, writeMetasList, writeInfosList, bind_assoc,
-    pure_bind, u64_add_assoc, UInt64.reduceAdd, id] at run
+    pure_bind, u64_add_assoc, UInt64.reduceAdd] at run
   exact run
 
 end Percolator.Verify.TypedInsCpiForward

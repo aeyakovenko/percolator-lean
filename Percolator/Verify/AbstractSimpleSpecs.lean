@@ -93,6 +93,28 @@ theorem wSpan_inSpan {m sz o : UInt64} {n : Nat} (hv : SpanValid m sz) (h : o.to
   ⟨Nat.le_trans (Nat.le_add_right _ _) (hnw ▸ h2.1), Nat.lt_of_lt_of_le h2.2 hle⟩
 end
 /-- Op 14 is permissionless and changes exactly the market's status. -/
+theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
+    (run : handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
+    ∃ b : StartWindDownAccs.Bundle c metas signers ix p, let pre := Market.readBytes b.mktAcct.data
+      pre.status = STATUS_ACTIVE ∧
+      (if b.tx.sPre.slot ≥ pre.lastOracleSlot then b.tx.sPre.slot - pre.lastOracleSlot else 0) >
+        pre.maxStaleness ∧ Market.read t b.mktData = {pre with status := STATUS_WINDDOWN} ∧
+      MemStackOr b.tx.sPre t (inSpan b.mktData Market.size) := by
+  obtain ⟨⟨_, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl⟩, run⟩ := via run (StartWindDownAccs.unpack_sound bounds)
+  dsimp only at run
+  svm_peel_all run
+  obtain ⟨_, w, ⟨rfl, hClock, _⟩, run⟩ := via run (clock (by decide : 41 ≤ STACK_MEM_HI.toNat) (Nat.le_refl _))
+  svm_peel_all run
+  obtain ⟨after, writes⟩ := Market.read_after_set_status _ _ _ _ b.mkt_spanValid run
+  have ⟨fit, touched⟩ : MktOff.size.toNat ≤ (b.tx.acct ⟨0, by decide⟩).data.size ∧
+      MemStackOr (serializeTx c metas signers ix p) t (inSpan (b.tx.dataPtr 0) MktOff.size) :=
+    ⟨acctFit b.tx b.mkt_some b.mkt_size, hClock.stack_then (fieldWithin b.mkt_spanValid (by decide) writes)⟩
+  have ⟨readPre, readClock⟩ : Market.readBytes b.mktAcct.data = Market.read b.tx.sPre (b.tx.dataPtr 0) ∧
+      Market.read w (b.tx.dataPtr 0) = Market.read b.tx.sPre (b.tx.dataPtr 0) :=
+    ⟨accountEq b.tx b.mkt_some ▸ Market.readBytes_eq_read_pre b.tx (b.allNonDup 0) fit,
+     Market.read_eq_of_memStackOr b.mkt_spanValid hClock (fun _ _ h => h.elim)⟩
+  exact ⟨b, readPre.symm ▸ ‹_›, by rwa [readPre, ← readClock], after.trans (by rw [readClock, ← readPre]), touched⟩
+
 theorem startWindDown_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (funded : ExistingFunded c metas)
     (run : handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
@@ -105,26 +127,15 @@ theorem startWindDown_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
       ∀ key, key ≠ b.mktKey → (c.accts key = none → metaIsWritable metas key = false) →
         (commitTx c metas signers t).accts key = c.accts key) ∧
     (∀ b : StartWindDownAccs.Bundle c metas signers ix p, MemStackOr b.tx.sPre t (inSpan b.mktData Market.size)) := by
-  obtain ⟨⟨_, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl⟩, run⟩ := via run (StartWindDownAccs.unpack_sound bounds)
-  dsimp only at run
-  svm_peel_all run
-  obtain ⟨_, w, ⟨rfl, hClock, _⟩, run⟩ := via run (clock (by decide : 41 ≤ STACK_MEM_HI.toNat) (Nat.le_refl _))
-  svm_peel_all run
-  obtain ⟨after, writes⟩ := Market.read_after_set_status _ _ _ _ b.mkt_spanValid run
-  have ⟨fit, touched⟩ : MktOff.size.toNat ≤ (b.tx.acct ⟨0, by decide⟩).data.size ∧
-      MemStackOr (serializeTx c metas signers ix p) t (inSpan (b.tx.dataPtr 0) MktOff.size) :=
-    ⟨acctFit b.tx b.mkt_some b.mkt_size, hClock.stack_then (fieldWithin b.mkt_spanValid (by decide) writes)⟩
+  obtain ⟨b, active, stale, after, touched⟩ := startWindDown_checked bounds run
+  have fit := acctFit b.tx b.mkt_some b.mkt_size
   obtain ⟨frame, hUnt⟩ := frameCommit1 funded b.tx ⟨0, by decide⟩ (b.allNonDup 0) fit touched
-  have ⟨readPre, readClock⟩ : Market.readBytes b.mktAcct.data = Market.read b.tx.sPre (b.tx.dataPtr 0) ∧
-      Market.read w (b.tx.dataPtr 0) = Market.read b.tx.sPre (b.tx.dataPtr 0) :=
-    ⟨accountEq b.tx b.mkt_some ▸ Market.readBytes_eq_read_pre b.tx (b.allNonDup 0) fit,
-     Market.read_eq_of_memStackOr b.mkt_spanValid hClock (fun _ _ h => h.elim)⟩
   obtain ⟨a, ha, hOwn, hSz, _, readPost⟩ :=
     Market.readBytes_commitTx b.tx rfl frame (b.allNonDup 0) b.mkt_some (b.mkt_size ▸ Nat.le_refl _) b.mkt_writable
       (funded _ b.mkt_writable _ b.mkt_some)
-  exact ⟨⟨b, readPre.symm ▸ ‹_›, by rwa [readPre, ← readClock], ⟨a, ha, hOwn.trans b.mkt_owner, hSz.trans
-    (b.mkt_size.trans (congrArg UInt64.toNat market_offsets_rfl.1.symm)), readPost.trans (after.trans (by
-      rw [readClock, ← readPre]))⟩, hUnt⟩, fun _ => touched⟩
+  exact ⟨⟨b, active, stale, ⟨a, ha, hOwn.trans b.mkt_owner, hSz.trans
+    (b.mkt_size.trans (congrArg UInt64.toNat market_offsets_rfl.1.symm)), readPost.trans after⟩, hUnt⟩,
+    fun _ => touched⟩
 theorem handleStartWindDown_spec {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (funded : ExistingFunded c metas)
     (run : handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :

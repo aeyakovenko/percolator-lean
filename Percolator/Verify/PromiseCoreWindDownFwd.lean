@@ -1,9 +1,9 @@
 import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseCoreWindDownFwd
-  Forward existence (G3) of three compiled Core cranks, over ANY chain and `LocalTxSetup`. Every premise is a
+  Forward existence (G3) of compiled Core cranks, over ANY chain and `LocalTxSetup`. Every premise is a
   fact about the account database, the instruction bytes, the meta list or the signer list.
-  * `op14_startWindDown_constructive`: an active market whose oracle is stale (`lastOracleSlot + maxStaleness <
+  * `op14_startWindDown_constructive` in `RefineWindDown` covers a stale active market (`lastOracleSlot + maxStaleness <
     slot`) accepts `StartWindDown` with an EMPTY signer list. Compiled `Core.dispatch` returns `.ok`, the
     transaction is a `ProgramAgaveStep`, and the committed market differs only in `status = STATUS_WINDDOWN`.
   * `op19_closeAccount_constructive`: a flat portfolio with zero capital and zero margin totals, signed by its
@@ -24,7 +24,7 @@ import LeanSVM.Verify.ExitViewAuto
 -/
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.ConstructiveExitAuto
-import Percolator.Verify.AbstractSimpleSpecs
+import Percolator.Verify.RefineWindDown
 namespace Percolator.Verify.PromiseCoreWindDownCranksFwd
 open LeanSVM.Verify.ExitViewAuto (Funded)
 
@@ -34,89 +34,6 @@ open Percolator.Verify.TypedChainComposition
 local notation "dp₀" S => AccountView.dataPtr (TxSlotBundle.slotPtr (LocalTxSetup.slots S) 0)
 
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-
-/-- `Core.dispatch` on a serialized transaction is the route table at the first instruction byte. -/
-theorem dispatch_route (S : LocalTxSetup c metas signers ix pid) (len : 0 < ix.size) :
-    Core.dispatch ACC_MEM_LO S.slots.sPre = route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre := by
-  have byte := S.ixByte 0 len
-  rw [u64_add_0] at byte
-  rw [dispatch_eq_route (fwd_parseIxOnly S.slots).run (S.ixLen ▸ len), byte]
-  rfl
-
-/-- Op 14 accounts: the market, writable. No signer is listed. -/
-def windDownMetas (mktKey : Pubkey) : List TxAccMeta := [⟨mktKey, true⟩]
-
-/-- The market record after Op 14: only `status` changed, to wind-down. -/
-structure WoundDown (m m' : Market) : Prop where
-  eq : m' = { m with status := STATUS_WINDDOWN }
-
-section Op14
-
-variable {mktKey : Pubkey} {a : ChainAcct}
-
-local notation "M₁" => windDownMetas mktKey
-
-/-- **Op 14, forward.** On any chain where the market is active and its oracle is stale, compiled
-`Core.dispatch` succeeds on a `StartWindDown` transaction with an empty signer list, the transaction is a
-`ProgramAgaveStep`, and the committed market record differs only in `status = STATUS_WINDDOWN`. -/
-theorem op14_startWindDown_constructive {P : AgavePolicy} (S : LocalTxSetup c M₁ [] ix pid)
-    (funded : Funded c M₁)
-    (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) (ha : c.accts mktKey = some a)
-    (ho : a.owner = pid) (hs : a.data.size = Market.size.toNat)
-    (hm : (Market.readBytes a.data).magic = MAGIC_MARKET)
-    (active : (Market.readBytes a.data).status = STATUS_ACTIVE)
-    (stale : (Market.readBytes a.data).lastOracleSlot.toNat + (Market.readBytes a.data).maxStaleness.toNat <
-      c.slot.toNat) :
-    ∃ t a', Core.dispatch ACC_MEM_LO (serializeTx c M₁ [] ix pid) = .ok () t ∧
-      P.Step pid Core.dispatch c (commitTx c M₁ [] t) [] ∧ (commitTx c M₁ [] t).accts mktKey = some a' ∧
-      Market.readBytes a'.data = { Market.readBytes a.data with status := STATUS_WINDDOWN } := by
-  have f := S.facts 0 Nat.one_pos
-  have acct : S.slots.acct ⟨0, Nat.one_pos⟩ = a := acct_of_lookup ha
-  have sz : (S.slots.acct ⟨0, Nat.one_pos⟩).data.size = Market.size.toNat := acct ▸ hs
-  have wr := f.writable_ne (S.metaWritable ⟨0, Nat.one_pos⟩ rfl)
-  have own := f.owned (acct ▸ ho)
-  have len := f.dataLen.trans (by rw [sz, UInt64.ofNat_toNat])
-  have rd := (f.readStruct (svm_codec Market) (Nat.le_of_eq sz.symm)).trans
-    (congrArg Market.readBytes (congrArg ChainAcct.data acct))
-  have mg : S.slots.sPre.readU32 (dp₀ S) = MAGIC_MARKET := (congrArg Market.magic rd).trans hm
-  have st := beq_iff_eq.mpr ((congrArg Market.status rd).trans active)
-  have span := f.spanValid (w := Market.size) (Nat.le_of_eq sz.symm)
-  obtain ⟨r, t, lib, hr, -⟩ := TxForward.fwd_getClockSlot S.slots.sPre (S.room (by decide))
-    (show STACK_MEM_HI.toNat % 8 = 0 by decide)
-  have cert : TxExecState (fun _ => False) Core.Kernels.getClockSlot S.slots.sPre r t :=
-    ⟨(AbstractVaultSpecs.kernel_getClock_iff ..).mpr lib.run, lib.mem, lib.spGe, lib.slotEq, lib.clockUnixTs,
-      lib.clockEpoch⟩
-  have mem := cert.mem
-  have clk : TxExecution (fun _ => False) Core.Kernels.getClockSlot S.slots.sPre (fun r t => r = S.slots.sPre.slot ∧
-      t.readU64 ((dp₀ S) + Market.lastOracleSlotOff) = (Market.readBytes a.data).lastOracleSlot ∧
-      t.readU64 ((dp₀ S) + Market.maxStalenessOff) = (Market.readBytes a.data).maxStaleness ∧
-      Market.read t (dp₀ S) = Market.readBytes a.data) :=
-    ⟨r, t, cert, hr, (by svm_acc_read : _ = S.slots.sPre.readU64 _).trans (congrArg Market.lastOracleSlot rd),
-      (by svm_acc_read : _ = S.slots.sPre.readU64 _).trans (congrArg Market.maxStaleness rd),
-      (by svm_acc_read : _ = Market.read S.slots.sPre _).trans rd⟩
-  have le : (Market.readBytes a.data).lastOracleSlot ≤ c.slot := UInt64.le_iff_toNat_le.mpr (by omega)
-  have age : decide ((if S.slots.sPre.slot ≥ (Market.readBytes a.data).lastOracleSlot
-      then S.slots.sPre.slot - (Market.readBytes a.data).lastOracleSlot else 0) >
-      (Market.readBytes a.data).maxStaleness) = true := by
-    change decide ((if c.slot ≥ _ then c.slot - _ else 0) > _) = true
-    rw [ite_eq_left le]
-    exact decide_eq_true (UInt64.lt_iff_toNat_lt.mpr (UInt64.toNat_sub_of_le _ _ le ▸ by omega))
-  have hp := TxForward.fwd_unpack1 S.slots PErr.aliasedAccounts (Nat.le_refl 1) (fun _ _ => rfl)
-  have exec : TxExecution (dirtyData S.slots [⟨0, Nat.one_pos⟩]) (Core.SimpleOps.handleStartWindDown ACC_MEM_LO)
-      S.slots.sPre (fun _ t => WoundDown (Market.readBytes a.data) (Market.read t (dp₀ S))) := by
-    svm_chain_fwd S using [hp, clk]
-    have keep := ‹Market.read _ (dp₀ S) = Market.readBytes a.data›
-    exact ⟨((Market.read_after_set_status _ _ _ _ span rfl).1).trans
-      (congrArg (fun m => { m with status := STATUS_WINDDOWN }) keep)⟩
-  obtain ⟨⟨⟩, t, cert, post⟩ := exec
-  have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
-    ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans cert.run
-  have p := constructive_local_step (P := P) S (fun _ h => nomatch h) run cert.mem (by svm_slots_writable) funded
-  obtain ⟨a', found, read⟩ := p.readStruct (S.metaWritable ⟨0, Nat.one_pos⟩ rfl) mktKey (svm_codec Market)
-    (Nat.le_of_eq sz.symm)
-  exact ⟨t, a', run, p.step, found, read.trans post.eq⟩
-
-end Op14
 
 /-- Op 19 accounts: the portfolio (writable), its owner (signer), a distinct rent recipient (writable). -/
 def closeMetas (pfl owner dest : Pubkey) : List TxAccMeta := [⟨pfl, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
