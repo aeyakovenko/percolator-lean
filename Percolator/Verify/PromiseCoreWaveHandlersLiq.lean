@@ -419,9 +419,10 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
       LiqEntry w hB b nd hCpi ∧ LiqOut b (byteArrayRead ix 1 == 1) hCpi sPost := by
   unfold handleLiquidate LiquidateBaseAccs.unpack unpack7 at run
   rw [bind_assoc] at run
-  obtain ⟨b, nd, run⟩ := peel_vault_prefix hB run
+  obtain ⟨b, nd, run⟩ :=
+    peel_vault_prefix (ctx := .empty) (hCpi := hCpi) (pid := w.progId) hB run
   simp -zeta only [pure_bind] at run
-  obtain ⟨En, reqQty, run⟩ := liq_entry hB hInv b nd run
+  obtain ⟨En, reqQty, run⟩ := liq_entry (hCpi := hCpi) hB hInv b nd run
   generalize byteArrayRead ix 1 = mode at run ⊢
   have stable : ((mode == 1) || (mode == 1)) = true → (mode == 0) = false :=
     fun h => beq_iff_eq.mp (Bool.or_self _ ▸ h) ▸ rfl

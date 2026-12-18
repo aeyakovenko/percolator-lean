@@ -15,6 +15,8 @@ structure PostGen {α : Type} (codec : TypedStructCodec α)
   frameSlots : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
     ¬ (b.inDirtyDataSlots [0, 1] x ∨ b.inDirtySlots [src.val, dst.val] x) →
     post.mem x = b.sPre.mem x
+  dexRead : Dex.read post (b.dataPtr 0) = dexUpdate (Dex.read b.sPre (b.dataPtr 0))
+  stateRead : codec.read post (b.dataPtr 1) = stateUpdate (codec.read b.sPre (b.dataPtr 1))
   dexCommit : ∃ a, (commitTx c metas signers post).accts (b.key 0) = some a ∧
     a.owner = (b.acct 0).owner ∧ a.data.size = (b.acct 0).data.size ∧
     Dex.readBytes a.data = dexUpdate (Dex.readBytes (b.acct 0).data)
@@ -779,7 +781,7 @@ private theorem tok22_finalize {α : Type} (codec : TypedStructCodec α)
   have rbA := core_readback_slots b nd frSlots (fun h => hsN (h ▸ by decide)) (fun h => hdN (h ▸ by decide)) a.writable
   have hdr : Dex.readBytes ((commitTx c metas signers post).acctOrEmpty (b.key 0)).data = Dex.read post (b.dataPtr 0) :=
     rbD.readStruct (svm_codec Dex) d.fits
-  refine ⟨⟨Or.inr hTok22, frSlots,
+  refine ⟨⟨Or.inr hTok22, frSlots, hd, ha,
     ⟨_, rbD.lookup, rbD.owner_eq, rbD.data_size_eq, hdr.trans (hd.trans (congrArg du dp.symm))⟩,
     fun h => ⟨_, rbD.lookup, rbD.owner_eq, rbD.data_size_eq, hdr ▸ (hd ▸ preserve) (dp ▸ h)⟩,
     ⟨_, rbA.lookup, rbA.owner_eq, rbA.data_size_eq,
@@ -867,36 +869,45 @@ theorem marketWithdraw_tok22_res {sl : TransferSlots}
     hvN hcN signer fw (hd2.trans (congrArg du midD))
     (midM.trans (hm1.trans (congrArg mu (readCpi Market.read b (b.dataPtr 1))))) hCon hXfer
   exact ⟨hpda, res⟩
-theorem deposit_tok22_common {α : Type} (codec : TypedStructCodec α)
+/-- Retain the nested invocation's allocation, writeback and return-data state during a token CPI. -/
+def withFrame (ctx base : SvmState) : SvmState :=
+  { base with
+    txDataAllocated := ctx.txDataAllocated, cpiBaselineMem := ctx.cpiBaselineMem,
+    cpiBaselineSlots := ctx.cpiBaselineSlots, cpiReturnDataHandler := ctx.cpiReturnDataHandler,
+    linkedCalleeProgs := ctx.linkedCalleeProgs }
+
+theorem deposit_tok22_common {s : SvmState} {α : Type} (codec : TypedStructCodec α)
     (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     (d : StateSlot b 0 Dex.size) (a : StateSlot b 1 codec.size)
     (hTok22 : b.key 6 = splToken2022ProgId) (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
     {t post : SvmState} {amount : UInt64} {du : Dex → Dex} {au : α → α} {dirty : List (Fin 7)}
+    (mem : s.mem = b.sPre.mem) (sp : s.stackSp = STACK_MEM_HI) (hand : s.cpiHandler = hCpi)
+    (caller : s.callerProgramId = pubkeyToBytes pid) (key : accKey s (b.slotPtr 6) = splToken2022ProgId)
     (hXfer : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4)
-      (b.slotPtr 5) (b.slotPtr 2) amount (Dex.read (b.sPreCpi hCpi) (b.dataPtr 0)).decimals
-      (b.sPreCpi hCpi) = .ok () t)
+      (b.slotPtr 5) (b.slotPtr 2) amount (Dex.read s (b.dataPtr 0)).decimals
+      s = .ok () t)
     (fwrites : MemStackOr t post (TxCommitFrame.dirtyData b dirty)) (sub : ∀ n ∈ dirty, n ∈ [0, 1])
     (hd : Dex.read post (b.dataPtr 0) = du (Dex.read t (b.dataPtr 0)))
     (ha : codec.read post (b.dataPtr 1) = au (codec.read t (b.dataPtr 1)))
     (hCon : Dex.read t (b.dataPtr 0) = Dex.read b.sPre (b.dataPtr 0) →
       Conserves (Dex.read b.sPre (b.dataPtr 0)) → Conserves (du (Dex.read b.sPre (b.dataPtr 0)))) :
     FrameSlots b 3 5 b.sPre post ∧
-    (∀ x, ACC_MEM_LO.toNat ≤ x.toNat → ¬ b.inDirtySlots [3, 5] x → t.mem x = (b.sPreCpi hCpi).mem x) ∧
+    (∀ x, ACC_MEM_LO.toNat ≤ x.toNat → ¬ b.inDirtySlots [3, 5] x → t.mem x = s.mem x) ∧
     Dex.read t (b.dataPtr 0) = Dex.read b.sPre (b.dataPtr 0) ∧
     codec.read t (b.dataPtr 1) = codec.read b.sPre (b.dataPtr 1) ∧
     VaultResult codec b 3 5 4 amount du au hCpi post := by
-  have hPreCpi : MemStackOr b.sPre (b.sPreCpi hCpi) (TxCommitFrame.dirtyData b []) :=
-    fun x _ => congrFun (b.sPreCpi_mem hCpi) x
-  have hSp : (b.sPreCpi hCpi).stackSp = STACK_MEM_HI := (serializeTx_resets_runtime c metas signers ix pid).1
+  have hPreCpi : MemStackOr b.sPre s (TxCommitFrame.dirtyData b []) :=
+    fun x _ => congrFun mem x
   obtain ⟨_, _, _, hFr, hKeep, hGuard⟩ := tokenTransferChecked_tok22_frame b nd (src := 3) (dst := 5)
-    (mint := 4) (auth := 2) hPol hNe22 hPreCpi rfl (serializeTx_resets_runtime c metas signers ix pid).2.2.2.2
-    (hSp ▸ by decide) (Nat.le_of_eq (congrArg UInt64.toNat hSp)) ((keyAt b 6 (nd 6)).trans hTok22) hXfer
+    (mint := 4) (auth := 2) hPol hNe22 hPreCpi hand caller (sp ▸ by decide)
+    (Nat.le_of_eq (congrArg UInt64.toNat sp)) key hXfer
   have frSlots := FrameSlots.of_dirty01 b hPreCpi (by simp) hFr fwrites sub
   have preD : Dex.read t (b.dataPtr 0) = Dex.read b.sPre (b.dataPtr 0) :=
-    (xfer_slots_keeps_state (svm_codec Dex) nd hFr d (by decide) (by decide)).trans (readCpi Dex.read b _)
+    (xfer_slots_keeps_state (svm_codec Dex) nd hFr d (by decide) (by decide)).trans
+      (Dex.read_eq_of_mem_agree d.span fun x _ => congrFun mem.symm x)
   have preA : codec.read t (b.dataPtr 1) = codec.read b.sPre (b.dataPtr 1) :=
     (xfer_slots_keeps_state codec nd hFr a (by decide) (by decide)).trans
-      (codec.read_local a.span fun x _ => congrFun (b.sPreCpi_mem hCpi) x)
+      (codec.read_local a.span fun x _ => congrFun mem.symm x)
   exact ⟨frSlots, hFr, preD, preA, tok22_finalize codec b nd d a hTok22 hNe22 (by decide) (by decide) hPreCpi
     (by simp) hKeep hGuard fwrites sub frSlots (hd.trans (congrArg du preD)) (ha.trans (congrArg au preA))
     (hCon preD)⟩

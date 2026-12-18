@@ -2,49 +2,20 @@ import LeanSVM.Verify.CalleeLinkDepth
 import LeanSVM.Verify.CpiCommitAuto
 import Percolator.Verify.AbstractCompanionSuite
 import Percolator.Verify.AbstractInsuranceSpecsModel
+import Percolator.Verify.AbstractVaultSpecsCollateral
 
 /-!
 # Linked CPI into the compiled Core program (issue 176)
 
-`linkedCore reg d fb stack linked` is the memory component of `depthCpiFullHandler reg (d + 1) fb stack linked`,
-the depth-indexed linked CPI handler of `LeanSVM.Verify.CalleeLinkDepth` (the form `withDepthCpi` installs).
-Every theorem assumes `reg pid = some Core.dispatch`: the registry runs the compiled Core entrypoint for the
-invoked program id. Nothing is assumed about `fb` or the other registry entries. Items 1 and 4 assume nothing
-about the caller memory or the invocation, item 2 assumes the premises of the contract it speaks about, and
-item 3 assumes the account-info geometry and distinct resolved keys.
+A successful `linkedCore` call registered to `Core.dispatch` yields a `CoreCpiRun` on the marshalled input.
+The opcode and the callee bytes come from caller memory. The proposed writeback preserves bytes outside
+the writable infos. `linked_core_withdraw_allowed` needs only the withdrawal contract's own premises.
 
-1. `linked_core_cpi_run`, `linked_core_cpi_handler`: a successful CPI ran `Core.dispatch` on the marshalled
-   callee state, the callee saw the caller's account data and instruction bytes, the handler named by the
-   caller's opcode byte ran (6/7 for `PercolatorVault`, 8/9/24/25 for `InsuranceModule`), and the proposed
-   caller memory is the committed writeback of that run. Withdrawals (7, 9, 25) carry Core's guards.
-2. `linked_core_withdraw_allowed`: for `WithdrawInsurance` (9) and `WithdrawBuffer` (25) the amount in the
-   caller's instruction is at most the cash word of the caller's market account (meta 1). This is the first
-   conjunct of `CoreWithdrawCpiContract`, under the premises of that contract only.
-3. `linked_core_slot_words`: given `CpiSlotsGeom` AND distinct resolved keys (`Nodup`), caller words of a
-   writable account before and after the CPI are the callee's words before and after `Core.dispatch`.
-4. `linked_core_cpi_frame`: caller bytes outside the writable account infos are unchanged.
-
-No theorem here constructs a successful CPI. With `d = 0` the nested handler rejects every CPI, so the six
-transfer opcodes cannot succeed there and the statements hold vacuously for them at that depth.
-
-## What is not proved, and why
-
-`CoreInsDepositCpiContract`, `CoreBufDepositCpiContract` and `CoreWithdrawCpiContract` are NOT discharged
-for this handler. Only the `allowed` conjunct of the two withdraw contracts is (item 2).
-
-* Post-state conjuncts (all four opcodes). The contracts quantify over every caller memory and invocation and
-  read the proposed memory at `info.dataPtr`. The writeback `commitCpiCalleeWritable` copies each writable
-  info in meta order, and a successful handler run alone does not enforce disjoint caller info pointers (the
-  runtime checks layout in `sysInvokeSignedC`, before the handler is called). Proving them cleanly here is
-  left to future work with the geometry + distinct-key premises of item 3 and a post-state equation for the
-  Core handlers on a marshalled callee state. No leaf at this revision has the second: the specifications in
-  `AbstractVaultSpecs` are stated on `serializeTxWithCpi` states and assume `CpiPolicyAgave` for the nested
-  token CPI, which here is `nested`, an arbitrary handler.
-* Deposit `allowed` (opcodes 8 and 24, no overflow of the cash word). It reads only the pre-state, but the
-  compiled check runs after the nested token CPI, and there is no callee-state frame across that CPI.
-  Nothing at contract level is proved for the two deposit opcodes.
-* Preservation of Core's invariants by the linked call, and any `PercolatorVault` contract: this revision
-  has no Core-CPI contract proposition for the vault. For opcodes 6 and 7 the result is item 1.
+With distinct keys, account geometry and a nested token handler satisfying `CpiPolicyAgave`,
+`linked_core_cash` also proves the insurance or buffer credit or debit and preservation of the market's
+fronted insurance and status. Its conclusion concerns the caller's proposed memory. The runtime and
+outer commit still have to accept it. Collateral transfers lack this postcondition.
+These implications do not guarantee a call can succeed. At nested depth zero the token CPI fails.
 -/
 
 namespace Percolator.Verify.PromiseLinkedCoreCpi
@@ -217,6 +188,14 @@ theorem linked_core_withdraw_allowed {op : UInt8} {off : UInt64} (hW : WithdrawO
     obtain ⟨hA, hC⟩ := callee_words run hU hLen hInfo (off := MktOff.buffer) (Nat.le_trans (by decide) hSz)
     exact hC ▸ hA ▸ UInt64.le_iff_toNat_le.mp hLe
 
+private theorem resolvedSpec {resolved : List CpiAccountInfo} (hRes : resolveCpiInfos mem inv = some resolved)
+    {i : Nat} (hi : i < resolved.length) :
+    (cpiCalleeAccSpecs mem inv)[i]? = some ((cpiCalleeAccSpecsOf mem inv resolved)[i]'(by
+      rw [cpiCalleeAccSpecsOf_length]
+      exact hi)) := by
+    simp only [cpiCalleeAccSpecs, hRes]
+    exact List.getElem?_eq_getElem _
+
 /-- Under the account-info geometry `geom` (as produced by `CpiSlotsGeom.of_expected`) AND distinct resolved keys
     `hNd`, every word of a writable resolved account `i` is the caller's word on entry to the callee and the
     callee's word in the proposed memory. A caller-side statement about such a word is therefore a statement
@@ -231,14 +210,9 @@ theorem linked_core_slot_words (hReg : reg pid = some Core.dispatch) (hProg : is
         cs.readU64 (calleeData mem inv i + off) = memReadU64 mem ((resolved[i]'hi).dataPtr + off) ∧
         memReadU64 proposed ((resolved[i]'hi).dataPtr + off) = cs'.readU64 (calleeData mem inv i + off) := by
   obtain ⟨-, cs, cs', o, run⟩ := linked_core_cpi_run hReg hProg hOk
-  have hGet : (cpiCalleeAccSpecs mem inv)[i]? = some ((cpiCalleeAccSpecsOf mem inv resolved)[i]'(by
-      rw [cpiCalleeAccSpecsOf_length]
-      exact hi)) := by
-    simp only [cpiCalleeAccSpecs, hRes]
-    exact List.getElem?_eq_getElem _
   refine ⟨cs, cs', o, run, fun off hOff => ⟨?_, ?_⟩⟩
   · rw [← memReadU64_eq_readU64]
-    exact word_of_bytes fun k hk => run.dataBytes resolved i hi _ hRes hGet
+    exact word_of_bytes fun k hk => run.dataBytes resolved i hi _ hRes (resolvedSpec hRes hi)
       (CpiCommitAuto.specs_nonDup_of_nodup hNd i hi) (off.toNat + k) (by omega)
   · rw [run.writeback]
     exact CpiCommitAuto.commitCpiCalleeWritable_slot_data_u64 hRes hNd geom hi hWr hOff
@@ -255,6 +229,102 @@ theorem linked_core_cpi_frame (hReg : reg pid = some Core.dispatch) (hProg : isP
   exact commitCpiCalleeWritable_preserves_outside mem inv cs' x (fun i hi hw => (hOut i hi hw).1)
     (fun i hi hw => (hOut i hi hw).2.1) (fun i hi hw => (hOut i hi hw).2.2.1) (fun i hi hw => (hOut i hi hw).2.2.2.1)
     (fun i hi hw => (hOut i hi hw).2.2.2.2)
+
+open LeanSVM.Verify.LinkedCpiAuto Percolator.Verify.AbstractVaultSpecs
+open Percolator.Verify.AbstractToken2022VaultCpi (withFrame)
+
+/-- Each market cash instruction determines both the balance it touches and the checked arithmetic. -/
+inductive CashOp : LiveOp → UInt64 → Kit.CashChange → Prop
+  | fund : CashOp .depositInsurance MktOff.insurance Kit.credit
+  | draw : CashOp .withdrawInsurance MktOff.insurance Kit.debit
+  | add : CashOp .depositBuffer MktOff.buffer Kit.credit
+  | take : CashOp .withdrawBuffer MktOff.buffer Kit.debit
+
+private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch : Kit.CashChange}
+    (run : CoreCpiRun pid inner linked mem proposed inv cs t o) (which : CashOp o off ch)
+    (policy : CpiPolicyAgave pid (fun m i => (inner m i).1)) (ne : pid ≠ splToken2022ProgId)
+    {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved) :
+    let p := calleeData mem inv 1
+    let amt := byteArrayReadU64 (calleeViewIx mem inv) 1
+    0 < amt ∧ ch.allowed (cs.readU64 (p + off)) amt ∧
+      t.readU64 (p + off) = ch.update (cs.readU64 (p + off)) amt ∧
+      t.readU64 (p + MktOff.insFronted) = cs.readU64 (p + MktOff.insFronted) ∧
+      t.readU8 (p + MktOff.status) = cs.readU8 (p + MktOff.status) := by
+  have hm := run.marshal
+  obtain ⟨bounds, same⟩ := marshalCpiCalleeStateWith_view hm
+  have pol : CpiPolicyAgave pid cs.cpiHandler := by
+    unfold marshalCpiCalleeStateWith at hm
+    split at hm
+    · cases hm
+      exact policy
+    · contradiction
+  let base := serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
+    (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler
+  have restore : withFrame cs base = cs :=
+    (congrArg (withFrame cs) same.symm).trans (show withFrame cs (eraseCpiFrame cs) = cs by rfl)
+  have spec := marketTransfers (post := t) bounds pol ne cs
+  have handler := run.handler
+  rw [← restore] at handler
+  have ptr : calleeData mem inv 1 = AccountView.dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs (calleeViewChain mem inv) (calleeViewMetas mem inv) (calleeViewSigners mem inv)) 1) := by
+    unfold calleeData
+    rw [← canonSpec_accPtr, ← calleeView_canon res, canonSpec_accPtr]
+  dsimp only
+  rw [ptr, ← restore]
+  have words (p) : base.readU64 p = (serializeTx (calleeViewChain mem inv) (calleeViewMetas mem inv)
+      (calleeViewSigners mem inv) (calleeViewIx mem inv) pid).readU64 p := rfl
+  have byte (p) : (withFrame cs base).readU8 p = (serializeTx (calleeViewChain mem inv) (calleeViewMetas mem inv)
+      (calleeViewSigners mem inv) (calleeViewIx mem inv) pid).readU8 p := rfl
+  simp only [frameWord, words, byte]
+  cases which
+  case' fund => obtain ⟨b, _, pos, _, _, _, pre, post, ok, _⟩ := spec.creditInsurance handler
+  case' add => obtain ⟨b, _, pos, _, _, _, pre, post, ok, _⟩ := spec.creditBuffer handler
+  case' fund | add =>
+    have h : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := pre.stRead
+    rw [h] at ok
+  case' draw => obtain ⟨b, _, _, _, _, pos, ok, _, _, _, post⟩ := spec.insurance handler
+  case' take => obtain ⟨b, _, _, _, _, pos, ok, _, _, _, post⟩ := spec.buffer handler
+  all_goals
+    have m : Market.read t (b.dataPtr 1) = _ := post.stateRead
+    refine ⟨pos, ok, ?_, congrArg Market.insFronted m, congrArg Market.status m⟩
+  case fund | draw => exact congrArg Market.insurance m
+  case add | take => exact congrArg Market.buffer m
+
+/-- The insurance and buffer changes seen by the caller, including the fields used to price future exits. -/
+theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (which : CashOp op off ch)
+    (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid mem inv)
+    (hOk : linkedCore reg d fb stack linked mem inv = (0, proposed))
+    (ne : pid ≠ splToken2022ProgId)
+    (policy : CpiPolicyAgave pid (fun m i => (nested reg d fb stack linked pid inv m i).1))
+    (len : inv.dataLen = 9) (fit : inv.dataPtr.toNat + 9 ≤ 2 ^ 64) (tag : mem inv.dataPtr = op.code)
+    {resolved : List CpiAccountInfo} {views : List AccountView} (res : resolveCpiInfos mem inv = some resolved)
+    (nd : (resolved.map (cpiInfoKey mem)).Nodup) (geom : CpiCommitAuto.CpiSlotsGeom resolved views)
+    (hi : 1 < resolved.length) (wr : cpiMetaAllowsWrite mem inv resolved[1] = true)
+    (size : MktOff.size.toNat ≤ resolved[1].dataLen.toNat) :
+    let p := resolved[1].dataPtr
+    let amt := memReadU64 mem (inv.dataPtr + 1)
+    0 < amt ∧ ch.allowed (memReadU64 mem (p + off)) amt ∧
+      memReadU64 proposed (p + off) = ch.update (memReadU64 mem (p + off)) amt ∧
+      memReadU64 proposed (p + MktOff.insFronted) = memReadU64 mem (p + MktOff.insFronted) ∧
+      proposed (p + MktOff.status) = mem (p + MktOff.status) := by
+  obtain ⟨s, t, o, run, words⟩ := linked_core_slot_words hReg hProg hOk res nd geom hi wr
+  have change := market_change run ((code_inj (run.opcode.2.trans tag)).symm ▸ which) policy ne res
+  have amt : byteArrayReadU64 (calleeViewIx mem inv) 1 = memReadU64 mem (inv.dataPtr + 1) :=
+    byteArrayReadU64_readByteArray { SvmState.empty with mem := mem } inv.dataPtr inv.dataLen.toNat 1
+      (len ▸ by decide) fit
+  have fits : off.toNat + 8 ≤ MktOff.size.toNat := by
+    cases which
+    all_goals decide
+  obtain ⟨cash, write⟩ := words off (Nat.le_trans fits size)
+  obtain ⟨front, after⟩ := words MktOff.insFronted (Nat.le_trans (by decide) size)
+  dsimp only at change ⊢
+  rw [amt, cash, front] at change
+  refine ⟨change.1, change.2.1, write.trans change.2.2.1, after.trans change.2.2.2.1, ?_⟩
+  have pos : MktOff.status.toNat < resolved[1].dataLen.toNat := Nat.lt_of_lt_of_le (by decide) size
+  rw [run.writeback]
+  exact ((CpiCommitAuto.commitCpiCalleeWritable_slot_readback res nd geom hi wr (cs' := t)).2.2.2.2 _ pos).trans
+    (change.2.2.2.2.trans (run.dataBytes resolved 1 hi _ res (resolvedSpec res hi)
+      (CpiCommitAuto.specs_nonDup_of_nodup nd 1 hi) _ pos))
 
 end Percolator.Verify.PromiseLinkedCoreCpi
 

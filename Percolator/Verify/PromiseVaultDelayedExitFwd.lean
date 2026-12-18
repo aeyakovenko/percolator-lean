@@ -9,16 +9,18 @@
        totalShares)`, the most the delayed withdrawal can pay for those shares.
     2. `vault_request_matures_after_delay`: that step, then a wait of the delay, opens `WithdrawVault`'s timer gate.
     3. `vault_cancel_withdraw_exists` (`S99`) and `vault_cancel_and_rerequest_exists`: cancel, then a fresh request.
-  Scope. The open-portfolio premise is `Fresh`: the handler's own leg scan (`scanPvPflPosPnlLoop`) passes on this
-  chain at this slot. It is a premise at that helper's boundary, not a proof of the per-leg margin checks, and
-  `fresh_of_idle` discharges it for a portfolio without active legs. The delayed `WithdrawVault` itself is not
-  proved here: a positive payout goes through a Core `WithdrawCollateral` CPI, which `ExitStep`'s
-  `defaultCpiHandler` rejects (`PromiseCompBackwardSafety.handleWithdrawVault_payout_le_spot_equity` bounds what any
-  successful run pays).
+  `PortfolioReady` records account facts for each active nonflat leg and the sum of active positive PnL.
+  `reqFresh_of_ready` runs the scan from those facts. Cancellation preserves them by the account frame.
+  A positive payout requires Core's collateral CPI, which the default handler rejects. The backward theorem
+  `PromiseCompBackwardSafety.handleWithdrawVault_payout_le_spot_equity` bounds any successful payout.
 -/
 import Percolator.PercolatorVault
 import Percolator.Verify.TypedEwmaAndOcoSpecs
 import Percolator.Verify.PromiseDelayedExitFwdKit
+
+import Percolator.Verify.PromiseCoreKernelFwd
+import Percolator.Verify.PromiseCoreKernelFootprints
+import LeanSVM.Verify.MonadPres
 
 namespace Percolator.Verify.PromiseVaultDelayedExitFwd
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame
@@ -343,6 +345,325 @@ theorem fwd_nav {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) {iv ip i
 abbrev ReqFresh (S : LocalTxSetup c ms sg ix pid) (pnl : UInt64) : Prop :=
   Fresh S 3 2 (if UInt64.ofNat ms.length - 5 > 0 then sp S 5 else 0) (AccountView.keyPtr (sp S 4))
     (UInt64.ofNat ms.length - 5) pnl
+section
+open SymExec Percolator.Core.Kernels Percolator.Core.Kernels.Specs
+open PromiseCoreKernelFwd PromiseCoreKernelFootprints TypedChainComposition
+
+/-- Live maintenance margin and the two checked bounds in its computation. -/
+def MarginReady (L : Leg) (M : Market) : Prop :=
+  (effNat L M * M.markPrice.toNat + 1000000 - 1) / 1000000 < 2 ^ 64 ∧
+  marginReqNat (effNat L M) M.markPrice.toNat M.mmBps.toNat +
+    adlDustNat (effNat L M) (oiOf L M).toNat (rawOf L M).toNat < 2 ^ 64 ∧
+  L.cachedMm.toNat = newMarginNat L M M.mmBps
+
+/-- Active markets require a current oracle. Every current oracle requires a post-oracle leg. -/
+def MarketReady (slot : UInt64) (L : Leg) (M : Market) : Prop :=
+  M.magic = MAGIC_MARKET ∧ L.entryK = Specs.kSideOf M L.side ∧
+  (M.status = STATUS_ACTIVE → M.lastOracleSlot = slot) ∧
+  (M.lastOracleSlot = slot → L.postOracle = 1) ∧ MarginReady L M
+
+def OpenLegReady (c : Chain) (ms : List TxAccMeta) (perc : Pubkey) (L : Leg) : Prop :=
+  let a := c.acctOrEmpty L.market
+  L.lastRefreshSlot = c.slot ∧ L.bankruptMark = 0 ∧
+  (∃ j, ∃ hj : j < ms.length, 5 ≤ j ∧ (ms[j]'hj).key = L.market) ∧
+  a.owner = perc ∧ a.data.size = Market.size.toNat ∧ MarketReady c.slot L (Market.readBytes a.data)
+
+/-- The active-leg PnL fits, including flat legs. Only active nonflat legs need a market. -/
+def PortfolioReady (c : Chain) (ms : List TxAccMeta) (pfl perc : Pubkey) (pnl : UInt64) : Prop :=
+  let a := c.acctOrEmpty pfl
+  pnl.toNat = TypedChainComposition.legSum Leg.posPnl a ∧
+  ∀ i < 8, let L := legOf a i
+           L.active ≠ 0 → L.side ≠ SIDE_FLAT → OpenLegReady c ms perc L
+
+/-- Only the stack below the entry pointer may change. Sequential checks add stack bounds. -/
+private structure Cost (s t : SvmState) (n : Nat) : Prop where
+  fr : SymFrame (fun _ => False) s t
+  step : StackStep s t n
+  unix : t.unixTimestamp = s.unixTimestamp
+  epoch : t.epoch = s.epoch
+private theorem Cost.refl (s : SvmState) (n : Nat) : Cost s s n :=
+  ⟨.refl _ _, .refl _ _, rfl, rfl⟩
+private theorem Cost.trans {s u t : SvmState} {n k : Nat} (a : Cost s u n) (b : Cost u t k) :
+    Cost s t (n + k) :=
+  ⟨a.fr.trans_same b.fr, a.step.trans b.step, b.unix.trans a.unix, b.epoch.trans a.epoch⟩
+private theorem Cost.of_meta {s t : SvmState} {m : SolanaM UInt64} {v : UInt64} {n : Nat}
+    (h : m s = .ok v t) (fr : SymFrame (fun _ => False) s t ∧ StackStep s t n)
+    (pm : SvmMetaPres m) : Cost s t n :=
+  ⟨fr.1, fr.2, (pm _ _ _ h).2.2.2.2.1, (pm _ _ _ h).2.2.1⟩
+
+private theorem pvMargin (e oi raw mark bps lo : UInt64) :
+    pvComputeMarginWithAdlFloor e oi raw mark bps lo = computeMarginWithAdlFloor e oi raw mark bps lo := by
+  unfold pvComputeMarginWithAdlFloor computeMarginWithAdlFloor computeMarginReq
+  split
+  · rfl
+  · simp only [bind_assoc]
+    rfl
+
+private theorem margin_run {L : Leg} {M : Market} {s : SvmState}
+    (side : L.side ≠ SIDE_FLAT) (ok : MarginReady L M) (room : StackRoom s 24) :
+    ∃ e a r t, effQtyCeil L.rawBasis (oiOf L M) (rawOf L M) s = .ok e a ∧
+      pvComputeMarginWithAdlFloor e (oiOf L M) (rawOf L M) M.markPrice M.mmBps M.minMm a = .ok r t ∧
+      L.cachedMm = (if L.rawBasis > 0 && r < M.minMm then M.minMm else r) ∧ Cost s t 24 := by
+  obtain ⟨e, a, he⟩ := effQtyCeil_ok L.rawBasis (oiOf L M) (rawOf L M) (room.mono (by decide))
+  obtain ⟨ve, se⟩ := effQtyCeil_spec (room.mono (by decide)) he
+  have eq : e.toNat = effNat L M := by
+    rw [ve, effNat]
+    by_cases h : L.rawBasis = 0
+    · simp [h]
+      grind [UInt64.pos_iff_ne_zero]
+    · rw [ite_eq_right (not_or.mpr ⟨side, h⟩)]
+  have ra := se.1.room_after (need := 16) room
+  obtain ⟨r, t, hr⟩ := marginAdlFloor_ok e (oiOf L M) (rawOf L M) M.markPrice M.mmBps M.minMm ra
+    (eq ▸ ok.1) (eq ▸ ok.2.1)
+  have vr := (computeMarginWithAdlFloor_spec ra hr).1
+  refine ⟨e, a, r, t, he, by rw [pvMargin, hr], ?_, ?_⟩
+  · apply UInt64.toNat_inj.mp
+    exact ok.2.2.trans (newMargin_toNat eq vr (by simp [side])).symm
+  · refine Cost.trans (Cost.of_meta he (effQty_foot (act := true) (room.mono (show 8 ≤ 24 by decide)).1 he) ?_)
+      (Cost.of_meta hr (computeMarginWithAdlFloor_foot ra.1 hr) ?_)
+    · exact SvmMetaPres.ite _ (.pure _) (.ite _ (.pure _) (.mdc _ _ _))
+    · unfold computeMarginWithAdlFloor computeMarginReq
+      exact SvmMetaPres.ite _ (.pure _) (.bind (.ite _ (.pure _) (.bind (.mdc _ _ _) (fun _ => .mdc _ _ _)))
+        (fun _ => .bind (.cadd _ _) (fun _ => .pure _)))
+
+private theorem bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {a : α} {s t : SvmState}
+    (h : m s = .ok a t) : (m >>= f) s = f a t := by simp only [Bind.bind, SolanaM.bind, h]
+
+private theorem nonDup_ok {p : Ptr} {s : SvmState} (nd : s.readU8 p = ABI.nonDupMarker) :
+    PercolatorVault.requireNonDup p s = .ok () s := by
+  simp [PercolatorVault.requireNonDup, Bind.bind, SolanaM.bind, rawLoadU8, nd, SolanaM.require, SolanaM.pure]
+
+private theorem checkEq {α β : Type} [BEq α] [LawfulBEq α] {x y : α} {s : SvmState}
+    {f : Unit → SolanaM β} {err : UInt64} (h : x = y) : (SolanaM.require (x == y) err >>= f) s = f () s :=
+  bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨beq_iff_eq.mpr h, rfl⟩)
+
+private theorem hit {s : SvmState} {lp p key slot rem : UInt64} (room : StackRoom s 24)
+    (v : SpanValid lp Leg.size) (nd : s.readU8 p = ABI.nonDupMarker) (pos : rem > 0)
+    (eq : readPubkey s (AccountView.keyPtr p) = readPubkey s (lp + LegOff.market))
+    (ow : readPubkey s (AccountView.ownerPtr p) = readPubkey s key)
+    (dl : s.readU64 (p + ABI.accDataLenOffset) = MktOff.size)
+    (side : (Leg.read s lp).side ≠ SIDE_FLAT)
+    (ready : MarketReady slot (Leg.read s lp) (Market.read s (AccountView.dataPtr p))) :
+    ∃ t, verifyLegMarketEntryKLoop p lp key slot rem 2 s = .ok () t ∧ Cost s t 24 := by
+  obtain ⟨magic, entry, oracle, post, hm⟩ := ready
+  obtain ⟨e, a, r, t, he, hr, cache, cost⟩ := margin_run side hm room
+  refine ⟨t, ?_, cost⟩
+  rw [verifyLegMarketEntryKLoop, dite_eq_left pos, bind_ok (nonDup_ok nd),
+    bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_true eq).symm, rfl⟩), ite_eq_left rfl,
+    bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_true ow).symm, rfl⟩)]
+  erw [bind_ok (rfl : SolanaM.require true _ s = .ok () s),
+    bind_ok (rfl : AccountView.dataLen p s = _), checkEq dl, bind_ok (rfl : loadU32 _ _ s = _), checkEq magic,
+    bind_ok (rfl : loadU8 _ _ s = _), bind_ok (rfl : loadU64 _ _ s = _), bind_ok (rfl : loadU64 _ _ s = _)]
+  let L := Leg.read s lp
+  let d := AccountView.dataPtr p
+  let M := Market.read s d
+  have pick (x y : UInt64) :
+      s.readU64 (d + if (s.readU8 (lp + LegOff.side) == SIDE_LONG) then x else y) =
+      if L.side = SIDE_LONG then s.readU64 (d + x) else s.readU64 (d + y) := by
+    change s.readU64 (d + if L.side == SIDE_LONG then x else y) = _
+    simp only [beq_iff_eq]
+    exact apply_ite (fun o => s.readU64 (d + o)) _ _ _
+  rw [pick]
+  simp only [Specs.kSideOf, beq_iff_eq] at entry
+  erw [checkEq entry, bind_ok (rfl : loadU64 _ _ s = _), bind_ok (rfl : loadU8 _ _ s = _)]
+  simp only [← TypedEwmaAndOcoSpecs.ite_bind_solana]
+  split
+  case' isTrue h =>
+    have k := oracle (beq_iff_eq.mp h)
+    erw [checkEq k, bind_ok (rfl : loadU8 _ _ s = _), checkEq (post k)]
+  case' isFalse =>
+    have k : (M.lastOracleSlot != slot || L.postOracle == 1) = true := by
+      simp only [Bool.or_eq_true, bne_iff_ne, beq_iff_eq]
+      exact (Classical.em _).elim (fun h => Or.inr (post h)) Or.inl
+    erw [bind_ok (rfl : loadU8 _ _ s = _), bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨k, rfl⟩)]
+  all_goals
+    repeat rw [bind_ok (rfl : loadU64 _ _ s = _)]
+    rw [pick, pick]
+    have cp := (cost.fr.to_memStackOr room.2).readU64_outside v (off := LegOff.cachedMm)
+      (by decide) (fun _ _ h => h)
+    erw [bind_ok he, bind_ok hr, bind_ok (rfl : loadU64 _ _ t = _), cp, checkEq cache]
+    rfl
+
+private theorem search (S : LocalTxSetup c ms sg ix pid) (hn : 5 ≤ ms.length)
+    {s : SvmState} {lp : Ptr} (room : StackRoom s 24)
+    (acc : MemStackOr (σ S) s (fun _ => False)) (v : SpanValid lp Leg.size)
+    (side : (Leg.read s lp).side ≠ SIDE_FLAT)
+    (ready : OpenLegReady c ms (ms[4]'(by omega)).key (Leg.read s lp)) :
+    let k := UInt64.ofNat ms.length - 5
+    ∃ t, verifyLegMarketEntryKLoop (if k > 0 then sp S 5 else 0) lp
+      (AccountView.keyPtr (sp S 4)) c.slot k 2 s = .ok () t ∧ Cost s t 24 := by
+  have v0 : (0 : UInt64).toNat = 0 := rfl
+  have v1 : (1 : UInt64).toNat = 1 := rfl
+  obtain ⟨_, _, ⟨j, hj, lo, target⟩, owner, sz, market⟩ := ready
+  have keyAt (i : Nat) (hi : i < ms.length) : readPubkey s (AccountView.keyPtr (sp S i)) = (ms[i]'hi).key :=
+    have f := S.facts i hi
+    (acc.readPubkey_outside (hdrSpan f) (off := ABI.accKeyOffset) (by decide) (fun _ _ h => h)).trans f.key
+  have len : (UInt64.ofNat ms.length - 5).toNat + 5 = ms.length := by
+    have v5 : (5 : UInt64).toNat = 5 := rfl
+    have e : (UInt64.ofNat ms.length).toNat = ms.length :=
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt S.count (by decide))
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), e]
+    omega
+  dsimp only
+  rw [ite_eq_left (show UInt64.ofNat ms.length - 5 > 0 from UInt64.lt_iff_toNat_lt.mpr (by omega))]
+  suffices ∀ (n i : Nat) (k : UInt64), i + n = j → k.toNat + i = ms.length →
+      ∃ t, verifyLegMarketEntryKLoop (sp S i) lp (AccountView.keyPtr (sp S 4)) c.slot k 2 s =
+        .ok () t ∧ Cost s t 24 from this (j - 5) 5 _ (by omega) len
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro i k dist count
+    have hi : i < ms.length := by omega
+    have pos : k > 0 := UInt64.lt_iff_toNat_lt.mpr (by omega)
+    have f := S.facts i hi
+    have nd := u64_add_0 (sp S i) ▸ acc.readU8_outside (hdrSpan f) (off := 0) (by decide) (fun h => h)
+    have marker : s.readU8 (sp S i) = ABI.nonDupMarker := nd.trans f.marker
+    have key := keyAt i hi
+    by_cases matchKey : (ms[i]'hi).key = (Leg.read s lp).market
+    · have a := S.acct_eq ⟨i, hi⟩ _ matchKey
+      have size : (S.slots.acct ⟨i, hi⟩).data.size = Market.size.toNat := a ▸ sz
+      have fit := Nat.le_of_eq size.symm
+      refine hit room v marker pos (key.trans matchKey) ?_ ?_ side ?_
+      · rw [← a] at owner
+        exact ((acc.readPubkey_outside (hdrSpan f) (off := ABI.accOwnerOffset) (by decide)
+          (fun _ _ h => h)).trans f.owner).trans (owner.trans (keyAt 4 (by omega)).symm)
+      · exact ((acc.readU64_outside (hdrSpan f) (off := ABI.accDataLenOffset) (by decide)
+          (fun _ _ h => h)).trans f.dataLen).trans (congrArg UInt64.ofNat size)
+      · have m : Market.read s (pd S i) = Market.readBytes (S.slots.acct ⟨i, hi⟩).data :=
+          (Market.read_eq_of_memStackOr (f.spanValid fit) acc (fun _ _ h => h)).trans
+            (f.readStruct (svm_codec Market) fit)
+        rw [m, a]
+        exact market
+    have ne : i ≠ j := fun e => matchKey (e ▸ target)
+    have miss : readPubkey s (AccountView.keyPtr (sp S i)) ≠ readPubkey s (lp + LegOff.market) :=
+      fun h => matchKey (key.symm.trans h)
+    obtain ⟨t, run, cost⟩ := ih (n - 1) (by omega) (i + 1) (k - 1) (by omega) (by
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]
+      omega)
+    have nxt : AccountView.nextCursor (sp S i) s = .ok (sp S (i + 1)) s :=
+      (fwd_mktStart S hi acc 1).run
+    refine ⟨t, ?_, cost⟩
+    rw [verifyLegMarketEntryKLoop, dite_eq_left pos, bind_ok (nonDup_ok marker),
+      bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_false miss).symm, rfl⟩),
+      ite_eq_right (by decide), bind_ok nxt, run]
+
+private theorem keepCtx {s t : SvmState} {m start key k : Ptr} {n : Nat}
+    (cost : Cost s t n) (spLe : s.stackSp.toNat ≤ m.toNat) (hi : m.toNat ≤ STACK_MEM_HI.toNat)
+    (ctx : CtxAt s m start key k) : CtxAt t m start key k := by
+  have keep (o : UInt64) (h : o.toNat ≤ 16) : t.readU64 (m + o) = s.readU64 (m + o) := by
+    have max : m.toNat + 24 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.add_le_add_right hi 24) (by decide)
+    have add : (m + o).toNat = m.toNat + o.toNat := u64_add_toNat_noWrap (by omega)
+    exact cost.fr.readU64_preserved (by omega) (by omega) (fun _ _ h => h)
+  exact ⟨(keep 0 (by decide)).trans ctx.1, (keep 8 (by decide)).trans ctx.2.1,
+    (keep 16 (by decide)).trans ctx.2.2⟩
+
+/-- Chain-data conditions discharge the request scan for arbitrary mixtures of open and flat legs. -/
+theorem reqFresh_of_ready (S : LocalTxSetup c ms sg ix pid) (hn : 5 ≤ ms.length)
+    {pnl : UInt64} (size : (c.acctOrEmpty (ms[3]'(by omega)).key).data.size = PflOff.size.toNat)
+    (ready : PortfolioReady c ms (ms[3]'(by omega)).key (ms[4]'(by omega)).key pnl) : ReqFresh S pnl := by
+  intro t m mem spEq context room
+  let a := c.acctOrEmpty (ms[3]'(by omega)).key
+  let due (i : Nat) := if (legOf a i).active = 0 then 0 else (legOf a i).posPnl.toNat
+  let k := UInt64.ofNat ms.length - 5
+  have hi : m.toNat ≤ STACK_MEM_HI.toNat := spEq ▸ room.2
+  -- Each leg spends at most 24 bytes, with eight more reserved for the payout division.
+  have step (n : Nat) (s : SvmState) (i b : UInt64) (count : i.toNat + n = 8)
+      (acc : MemStackOr (σ S) s (fun _ => False)) (le : s.stackSp.toNat ≤ m.toNat)
+      (ctx : CtxAt s m (if k > 0 then sp S 5 else 0) (AccountView.keyPtr (sp S 4)) k) (space : StackRoom s (8 + n * 24))
+      (sum : b.toNat + ((List.range' i.toNat n).map due).sum = pnl.toNat) :
+      ∃ u, scanPvPflPosPnlLoop (pd S 3) m c.slot i b 2 s = .ok pnl u ∧ Cost s u (n * 24) := by
+    induction n generalizing s i b with
+    | zero =>
+      have eq : b = pnl := UInt64.toNat_inj.mp (by simpa using sum)
+      refine ⟨s, ?_, Cost.refl ..⟩
+      rw [scanPvPflPosPnlLoop, dite_eq_right (fun h => absurd (UInt64.lt_iff_toNat_lt.mp h)
+        (show ¬ i.toNat < 8 by omega)), eq]
+      rfl
+    | succ n ih =>
+      have ht : i.toNat < 8 := by omega
+      have lt : i < MAX_LEGS := UInt64.lt_iff_toNat_lt.mpr ht
+      have next : (i + 1).toNat = i.toNat + 1 := u64_add_toNat_noWrap (show i.toNat + 1 < 2 ^ 64 by omega)
+      have slot : 3 < ms.length := by omega
+      have fit : portfolioLayout.totalSize.toNat ≤ (S.slots.acct ⟨3, slot⟩).data.size := Nat.le_of_eq size.symm
+      let lp := legPtrAt (pd S 3) i
+      let L := legOf a i.toNat
+      have valid : SpanValid lp Leg.size := portfolioLayout.slot_spanValid
+        (portfolioLayout.frame_of_spanValid ((S.facts 3 slot).spanValid fit)) ht
+      have view : Leg.read s lp = L := by
+        have e := (portfolioLayout.readBytes_pre S.slots (i := ⟨3, slot⟩) rfl fit).2.1 i.toNat ht
+        rw [UInt64.ofNat_toNat] at e
+        exact (Leg.read_eq_of_memStackOr valid acc (fun _ _ h => h)).trans e.symm
+      simp only [List.range', List.map_cons, List.sum_cons] at sum
+      suffices ∃ u d, Cost s u 24 ∧ d.toNat = b.toNat + due i.toNat ∧
+          scanPvPflPosPnlLoop (pd S 3) m c.slot i b 2 s =
+            scanPvPflPosPnlLoop (pd S 3) m c.slot (i + 1) d 2 u by
+        obtain ⟨u, d, cost, subtotal, run⟩ := this
+        obtain ⟨w, tail, rest⟩ := ih u (i + 1) d (by omega)
+          (acc.trans_same (cost.fr.to_memStackOr space.2)) (Nat.le_trans cost.fr.spLe le)
+          (keepCtx cost le hi ctx) (cost.step.room_after (space.mono (by omega)))
+          (by rw [subtotal, next, Nat.add_assoc, sum])
+        exact ⟨w, run.trans tail, (show 24 + n * 24 = (n + 1) * 24 by omega) ▸ cost.trans rest⟩
+      rw [scanPvPflPosPnlLoop, dite_eq_left lt, bind_ok (rfl : loadU8 _ _ s = _)]
+      by_cases act : L.active = 0
+      · refine ⟨s, b, Cost.refl .., by simp [due, show (legOf a i.toNat).active = 0 from act], ?_⟩
+        erw [ite_eq_right (mt bne_iff_ne.mp (fun h => h ((congrArg Leg.active view).trans act)))]
+      have value : due i.toNat = L.posPnl.toNat := ite_eq_right act
+      have fitP : b.toNat + L.posPnl.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt (by omega) pnl.toNat_lt
+      have active := bne_iff_ne.mpr (show (Leg.read s lp).active ≠ 0 by simpa only [view] using act)
+      erw [ite_eq_left active, bind_ok (rfl : loadU8 _ _ s = _)]
+      have total : (b + L.posPnl).toNat = b.toNat + due i.toNat := value ▸ u64_add_toNat_noWrap fitP
+      have pay (u : SvmState) (cost : Cost s u 24) :
+          (loadU64 lp LegOff.posPnl >>= fun p => checkedAdd64 b p >>= fun d =>
+            scanPvPflPosPnlLoop (pd S 3) m c.slot (i + 1) d 2) u =
+          scanPvPflPosPnlLoop (pd S 3) m c.slot (i + 1) (b + L.posPnl) 2 u := by
+        have read := (cost.fr.to_memStackOr space.2).readU64_outside valid (off := LegOff.posPnl)
+          (by decide) (fun _ _ h => h)
+        rw [bind_ok (rfl : loadU64 _ _ u = _), read.trans (congrArg Leg.posPnl view),
+          bind_ok (checkedAdd64_succeeds _ _ u fitP)]
+      by_cases flat : (Leg.read s lp).side = SIDE_FLAT
+      · refine ⟨s, b + L.posPnl, Cost.refl .., total, ?_⟩
+        erw [ite_eq_right (fun h => bne_iff_ne.mp h flat)]
+        exact pay s (Cost.refl ..)
+      have openLeg := ready.2 i.toNat ht act (show L.side ≠ SIDE_FLAT from view ▸ flat)
+      have ok : OpenLegReady c ms (ms[4]'(by omega)).key (Leg.read s lp) := view ▸ openLeg
+      obtain ⟨u, check, cost⟩ := search S hn (space.mono (by omega)) acc valid flat ok
+      refine ⟨u, b + L.posPnl, cost, total, ?_⟩
+      erw [ite_eq_left (bne_iff_ne.mpr flat), bind_ok (rfl : loadU64 _ _ s = _),
+        checkEq ok.1, bind_ok (rfl : loadU8 _ _ s = _), checkEq ok.2.1]
+      repeat rw [bind_ok (rfl : loadU64 _ _ s = _)]
+      erw [ctx.1, ctx.2.1, ctx.2.2, bind_ok check]
+      exact pay u cost
+  have sum := ready.1
+  rw [TypedChainComposition.legSum, List.range_eq_range'] at sum
+  obtain ⟨u, run, cost⟩ := step 8 t 0 0 rfl mem (Nat.le_of_eq (congrArg UInt64.toNat spEq)) context room
+    ((Nat.zero_add _).trans sum.symm)
+  exact ⟨pnl, u, ⟨run, cost.fr.to_memStackOr room.2, cost.fr.spLe, cost.fr.slotEq, cost.unix, cost.epoch⟩,
+    rfl, cost.step.room_after room⟩
+
+/-- Cancel writes only the vault and receipt. The portfolio and every supplied market remain fresh. -/
+theorem PortfolioReady.after_cancel {c' : Chain} (S : LocalTxSetup c' ms sg ix pid) (hn : 5 ≤ ms.length)
+    {pnl : UInt64}
+    (ready : PortfolioReady c ms (ms[3]'(by omega)).key (ms[4]'(by omega)).key pnl)
+    (slot : c'.slot = c.slot)
+    (same : ∀ k ∉ [(ms[0]'(by omega)).key, (ms[1]'(by omega)).key], c'.acctOrEmpty k = c.acctOrEmpty k) :
+    PortfolioReady c' ms (ms[3]'(by omega)).key (ms[4]'(by omega)).key pnl := by
+  have keep (j : Nat) (hj : j < ms.length) (lo : 3 ≤ j) :
+      c'.acctOrEmpty (ms[j]'hj).key = c.acctOrEmpty (ms[j]'hj).key := by
+    apply same
+    simp
+    exact ⟨S.key_ne (i := ⟨j, hj⟩) (j := ⟨0, by omega⟩) (Fin.ne_of_val_ne (show j ≠ 0 by omega)),
+      S.key_ne (i := ⟨j, hj⟩) (j := ⟨1, by omega⟩) (Fin.ne_of_val_ne (show j ≠ 1 by omega))⟩
+  have h := keep 3 (by omega) (by decide)
+  rw [PortfolioReady, h]
+  refine ⟨ready.1, ?_⟩
+  intro i hi L act side
+  have ok := ready.2 i hi act side
+  obtain ⟨j, hj, lo, e⟩ := ok.2.2.1
+  have market : c'.acctOrEmpty L.market = c.acctOrEmpty L.market := e ▸ keep j hj (by omega)
+  rw [OpenLegReady, market, slot]
+  exact ok
+end
+
 /-- A store below `STACK_MEM_HI` has an empty account footprint. -/
 theorem fwd_stackStore (p off v : UInt64) (s : SvmState) (h : (p + off).toNat + 8 ≤ STACK_MEM_HI.toNat) :
     TxForward.TxExecState (fun _ => False) (storeU64 p off v) s () (s.writeU64 (p + off) v) :=
@@ -432,11 +753,12 @@ private theorem fwd_setPendAndAccrue (E : Entry S) (s : SvmState) (tot slot p re
       vault_keep E _ PvRecOff.pendingWithdrawShares _ (by decide), hc0.2, wr_total E.vSpan]⟩
 end ExitWrites
 /-- **`RequestWithdrawVault` exists on an open portfolio**: for the receipt owner with `0 < req ≤ shares ≤
-    totalShares`, no pending request and `Fresh` legs, compiled `dispatch` commits. The receipt queues `req` with its
+    totalShares`, no pending request and `PortfolioReady`, `dispatch` commits. The receipt queues `req` with its
     request slot, unlock slot `c.slot + withdrawDelaySlots` and the exit cap `floor(req * (capital + totalLockedMm) /
     totalShares)` (`requested`), and the vault's pending total grows by `req`. -/
 theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (signed : P.Signed [owner])
-    (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64} (F : ReqFresh S pnl)
+    (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64}
+    (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size)
     (pos : 0 < ixReq ix) (le : ixReq ix ≤ (recOf c receipt).shares)
     (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
@@ -501,7 +823,8 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
       fwd_mktStart S (i := 4) slot! acc (UInt64.ofNat (RM).length - 5)
     have nav (t : SvmState) (m : Ptr) (acc : MemStackOr (σ S) t (fun _ => False)) (top : t.stackSp = m)
         (ctx : CtxAt t m _ _ _) (room : StackRoom t 200) := fwd_nav S (iv := 0) (ip := 3) (iq := 4)
-      slot! slot! slot! rfl rfl rfl N (Nat.le_of_eq R.vSize.symm) F navFit acc top ctx room
+      slot! slot! slot! rfl rfl rfl N (Nat.le_of_eq R.vSize.symm)
+      (reqFresh_of_ready S slot! N.size F) navFit acc top ctx room
     unfold Cur at *
     unfold handleRequestWithdrawVault PercolatorVault.requireNonDup checkPvVault
     generalize TxSlotBundle.sPre S.slots = sPre at *
@@ -558,7 +881,8 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
     (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`WithdrawVault`'s timer gate),
     priced at the exit cap `requested` snapshots. -/
 theorem vault_request_matures_after_delay (S : LocalTxSetup c RM [owner] ix pid) (signed : P.Signed [owner])
-    (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64} (F : ReqFresh S pnl)
+    (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64}
+    (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size)
     (pos : 0 < ixReq ix) (le : ixReq ix ≤ (recOf c receipt).shares)
     (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
@@ -624,14 +948,13 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
     (post_view p ⟨0, slot!⟩ vault (svm_codec PvVault) (Nat.le_of_eq R.vSize.symm)).trans qv⟩
 /-- **Cancel, then re-request on an open portfolio** (`S99`): the owner's cancel commits (`ExitStep` at `S₁`), and
     a fresh `RequestWithdrawVault` commits from the cancelled chain in the same slot (`ExitStep` at the transported
-    setup). `F` is `Fresh` on every chain that differs from `c` in the vault and receipt only, which the scan never
-    reads. The receipt ends queuing exactly the new request at its new exit cap. -/
+    setup). The original portfolio and market data suffice for both steps.
+    The receipt ends queuing exactly the new request at its new exit cap. -/
 theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
     (S₁ : LocalTxSetup c (exitMetas vault receipt owner false []) [owner] ix pid)
     (S₂ : LocalTxSetup c RM [owner] ix₂ pid) (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c)
     (N : Pinned vault pfl perc c) {pnl : UInt64}
-    (F : ∀ {c' : Chain} (S' : LocalTxSetup c' RM [owner] ix₂ pid), c'.slot = c.slot →
-      (∀ k ∉ [vault, receipt], c'.acctOrEmpty k = c.acctOrEmpty k) → ReqFresh S' pnl)
+    (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag₁ : byteArrayRead ix 0 = 6)
     (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending)
     (tag₂ : byteArrayRead ix₂ 0 = 5) (len : 9 ≤ ix₂.size) (pos : 0 < ixReq ix₂)
@@ -657,7 +980,8 @@ theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
   obtain ⟨t₂, p₂, q₂, v₂⟩ := vault_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed ⟨(p₁.shape
     vault).owner.trans R.vOwner, (p₁.shape vault).size.trans R.vSize, v₁ ▸ R.vMagic, (p₁.shape receipt).owner.trans
     R.rOwner, (p₁.shape receipt).size.trans R.rSize, q₁ ▸ R.rMagic, q₁ ▸ R.rVault, q₁ ▸ R.rMine⟩ ⟨v₁ ▸ N.percKey,
-    v₁ ▸ N.pflKey, hp ▸ N.owner, hp ▸ N.size, hP ▸ N.magic, hP ▸ N.fits⟩ (F _ rfl fun k hk => p₁.view k hk)
+    v₁ ▸ N.pflKey, hp ▸ N.owner, hp ▸ N.size, hP ▸ N.magic, hP ▸ N.fits⟩
+    (F.after_cancel (p₁.chain.setup S₂) slot! rfl fun k hk => p₁.view k hk)
     (hP ▸ navFit) tag₂ len pos (q₁ ▸ le) (q₁ ▸ v₁ ▸ tot) (v₁ ▸ dead) (q₁ ▸ rfl) (v₁ ▸ due) (v₁ ▸ fitPend)
   refine ⟨t₁, t₂, p₁, _, p₂, q₂.trans ?_, v₂.trans (by rw [v₁])⟩
   unfold requested

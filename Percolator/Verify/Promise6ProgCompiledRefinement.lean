@@ -1,3 +1,4 @@
+import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
 /-
   Percolator.Verify.Promise6ProgCompiledRefinement — 6-program compiled refinement via `OpContractAuto`
@@ -692,19 +693,26 @@ theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg i
     rw [old] at eq
     exact ⟨a, b.lamports, rfl, eq ▸ rfl⟩
 
+private theorem local_compiled {w : TypedWorld} (p : Prog) (hp : p.cpiBearing = true)
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} (step : ExitStep P pid p.dispatch S dirty t)
+    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) :
+    CompiledPercolator6Step w p c (commitTx c ms sg t) := by
+  have frame := local_rely step.toLocalStepPost core token own
+  rw [← step.exec] at frame ⊢
+  exact .companion p pid c ms sg ix defaultCpiHandler hp frame
+
 private theorem queue_compiled {w : TypedWorld} (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     {S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid}
     (R : Bound pid vault receipt owner c) (step : ExitStep P pid PercolatorVault.dispatch S exitD t) :
     CompiledPercolator6Step w .vault c (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) := by
-  have frame := local_rely step.toLocalStepPost core token (by
+  exact local_compiled .vault rfl core token step (by
     intro k hk
     change k ∈ [vault, receipt] at hk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
     rcases hk with rfl | rfl
     · exact R.vOwner
     · exact R.rOwner)
-  rw [← step.exec] at frame ⊢
-  exact .companion .vault pid c _ [owner] ix defaultCpiHandler rfl frame
 
 def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
   { s with vQueued := (vaultOf c v).totalPending.toNat, vShares := (vaultOf c v).totalShares.toNat }
@@ -716,7 +724,8 @@ theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId)
     {pfl perc : Pubkey} {mkts : List TxAccMeta}
     (S : LocalTxSetup c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] ix pid)
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c)
-    {pnl : UInt64} (F : ReqFresh S pnl)
+    {pnl : UInt64} (F : PortfolioReady c
+      (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) pfl perc pnl)
     (fit : (equity (PromiseVaultDelayedExitFwd.pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
     (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size) (pos : 0 < ixReq ix)
     (le : ixReq ix ≤ (recOf c receipt).shares) (tot : (recOf c receipt).shares ≤ (vaultOf c vault).totalShares)
@@ -756,5 +765,77 @@ theorem vault_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) 
     exact .cancel (recOf c receipt).pending.toNat (Nat.pos_of_ne_zero fun z =>
       ne (UInt64.toNat_inj.mp z)) (UInt64.le_iff_toNat_le.mp pend)
 end Queue
+
+section Insurance
+open LeanSVM LeanSVM.Verify ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame
+open PromiseInsBufDelayedExitFwd
+variable {c : Chain} {pid pool receipt owner mkt : Pubkey} {P : AgavePolicy} {ix : ByteArray}
+  {sg rs : List Pubkey}
+
+/-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
+def insuranceView (s : W) (c : Chain) (pool : Pubkey) (keys : List Pubkey) : W :=
+  { s with
+    iShares := (poolOf c pool).totalShares.toNat
+    iQueued := (keys.map fun k => (recOf c k).pending.toNat).sum }
+
+private theorem insurance_frame {y : Chain} (s : W) (ne : pool ≠ receipt) (other : receipt ∉ rs)
+    (frame : ∀ k ∉ [receipt], y.acctOrEmpty k = c.acctOrEmpty k) :
+    insuranceView s y pool (receipt :: rs) =
+      { insuranceView s c pool rs with
+        iQueued := (recOf y receipt).pending.toNat + (insuranceView s c pool rs).iQueued } := by
+  have same : rs.map (fun k => (recOf y k).pending.toNat) = rs.map (fun k => (recOf c k).pending.toNat) :=
+    List.map_congr_left fun k hk => by
+      have neq : k ≠ receipt := fun eq => other (eq ▸ hk)
+      simp only [recOf, frame k (by simp [neq])]
+  simp only [insuranceView, List.map_cons, List.sum_cons, same, poolOf, frame pool (by simp [ne])]
+
+/-- The caller selects the other receipts. Their pending shares plus this owner's full balance
+    must fit the pool supply. No cash reservation is created by the request. -/
+theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
+    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
+    (reserve : s.iReserved ≤ s.insurance) (other : receipt ∉ rs)
+    (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
+    ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t ∧
+      let y := commitTx c (requestMetas pool receipt owner mkt) sg t
+      CompiledPercolator6Step w .insurance c y ∧ recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
+      InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
+  obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth R idle
+  have ne : pool ≠ receipt := S.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
+    (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
+  refine ⟨t, step, local_compiled .insurance rfl core token step (by
+    intro k hk
+    exact (List.mem_singleton.mp (show k ∈ [receipt] from hk)) ▸ R.recOwn), rc, ?_⟩
+  rw [insurance_frame s ne other (fun k h => step.view k h), rc]
+  have bound := Nat.le_trans (Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp R.le) _) cover
+  simp only [insuranceView, List.map_cons, List.sum_cons, requested, idle, UInt64.toNat_zero, Nat.zero_add]
+  rw [Nat.add_comm]
+  exact .request _ 0 (UInt64.lt_iff_toNat_lt.mp R.pos) bound reserve
+
+/-- Cancellation removes exactly this receipt's contribution, even when that contribution is zero. -/
+theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg)
+    (auth : owner ∈ sg) (tag : byteArrayRead ix 0 = 5) (own : (c.acctOrEmpty receipt).owner = pid)
+    (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
+    (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
+    (ne : pool ≠ receipt) (other : receipt ∉ rs) :
+    ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨0, by simp [cancelMetas]⟩] t ∧
+      let y := commitTx c (cancelMetas receipt owner) sg t
+      CompiledPercolator6Step w .insurance c y ∧ (recOf y receipt).pending = 0 ∧
+      if (recOf c receipt).pending = 0 then
+        insuranceView s c pool (receipt :: rs) = insuranceView s y pool (receipt :: rs)
+      else InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
+  obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed auth tag own size magic mine
+  refine ⟨t, step, local_compiled .insurance rfl core token step (by
+    intro k hk
+    exact (List.mem_singleton.mp (show k ∈ [receipt] from hk)) ▸ own), rc ▸ rfl, ?_⟩
+  rw [insurance_frame s ne other (fun k h => step.view k h), rc]
+  split
+  · simp [insuranceView, *]
+  · rename_i pos
+    have h := InsStep.cancel (s := insuranceView s c pool (receipt :: rs)) (recOf c receipt).pending.toNat 0
+      (Nat.pos_of_ne_zero fun z => pos (UInt64.toNat_inj.mp z)) (Nat.le_add_right _ _) (Nat.zero_le _)
+    simpa [insuranceView] using h
+end Insurance
 end Percolator.Verify.Promise6ProgCompiledRefinement
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.Promise6ProgCompiledRefinement."
