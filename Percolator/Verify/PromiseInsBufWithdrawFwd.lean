@@ -1,7 +1,7 @@
 import LeanSVM.Verify.CpiFunding
 import LeanSVM.Verify.ExitInput
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
-import Percolator.Verify.PromiseLinkedCoreCpi
+import Percolator.Verify.PromiseCoreDebitFwd
 import LeanSVM.Verify.OpContractAuto
 import LeanSVM.Verify.ExitViewAuto
 import LeanSVM.Verify.CheckedDispatch
@@ -422,8 +422,8 @@ private theorem Entry.callHeaders (h : Entry s i specs width) : ∀ z ∈ callVi
   exact (h.headers j hj).1
 
 variable (s i specs) in
-/-- Only the nested CPI boundary remains at the state constructed by the handler. -/
-structure CoreReady (v : SvmState) : Prop where
+/-- Caller accounts, signer seeds and privileges at the staged call. -/
+structure CoreCaller (v : SvmState) : Prop where
   caller : ∀ z ∈ callViews, CallerAccount v z
   distinct : (List.map (accKey v) callViews).Nodup
   writable : ∀ j ∈ [3, 4, 5, 7], SplTokenSpecs.accCallerWritable v (a j) = true
@@ -434,6 +434,9 @@ structure CoreReady (v : SvmState) : Prop where
     (v.readU8 (p + InsPoolOff.bump))) v.callerProgramId = pubkeyToBytes (accKey v (a 0))
   curve : ConcreteIsOffCurvePda (accKey v (a 0))
   base : v.cpiBaselineMem = none
+
+variable (s i specs) in
+structure CoreReady (v : SvmState) : Prop extends CoreCaller s i specs v where
   callee : let L := withdrawLayout v.stackSp (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8)
     ∀ u, u.txDataAllocated = v.txDataAllocated →
       CpiInvokeSpec v u L.call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ L.entries L.views →
@@ -503,6 +506,21 @@ open LeanSVM.Verify.LinkedCpiAuto LeanSVM.Verify.OpContractAuto
 private abbrev Survives (before after : SvmState) (z : AccountView) :=
   CpiHeader.Live after z (accOwner before z) (before.readU64 (z + ABI.accDataLenOffset)).toNat
 
+private theorem call_geometry {u : SvmState}
+    (h : Entry s i specs width) (reach : AtCore s i specs v) (core : CoreCaller s i specs v)
+    (wire : CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews) :
+    CpiCommitAuto.CpiSlotsGeom (expectedCpiInfosList v (layoutV).call.infosPtr callViews) callViews :=
+  serialized_geometry h.valid (v := v) (views := callViews)
+    (by
+      intro z hz
+      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
+      exact ⟨j, Nat.lt_of_lt_of_le hj h.len, h.nd j hj, rfl⟩)
+    (by
+      intro z hz
+      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
+      exact (HdrEq.of_avoids reach.2.1 (h.headers j hj).1 (h.headers j hj).2).dataLen)
+    core.distinct wire.infosEnd
+
 private theorem paid_change {u t : SvmState}
     (h : Ready s i specs width) (reach : AtCore s i specs v) (core : CoreReady s i specs v)
     (funds : FundedSite i specs v)
@@ -546,16 +564,7 @@ private theorem paid_change {u t : SvmState}
     have sub := u64_sub_toNat_noWrap («a» := v.stackSp) (b := 736) (Nat.le_trans (by decide) lo)
     rw [u64_add_toNat_noWrap (by omega)]
     omega
-  have geom := serialized_geometry h.valid (v := v) (views := callViews)
-    (by
-      intro z hz
-      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-      exact ⟨j, Nat.lt_of_lt_of_le hj h.len, h.nd j hj, rfl⟩)
-    (by
-      intro z hz
-      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-      exact (HdrEq.of_avoids reach.2.1 (h.headers j hj).1 (h.headers j hj).2).dataLen)
-    core.distinct spec.wire.infosEnd
+  have geom := call_geometry h.toEntry reach core.toCoreCaller spec.wire
   have effect := linked_core_cash_writeback which spec.ok.run (spec.wire.handler.trans handler) regOk prog ne
     (funds u spec.wire) policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 1 < 7 by decide)
     passed wr owner size
@@ -614,6 +623,38 @@ structure Registered (key : Pubkey) (registry : ProgramRegistry) (fallback : Ver
   token : splTokenProgId ∉ key :: who :: rest
   system : systemProgId ∉ key :: who :: rest
   policy : CpiPolicyAgave key fun mem inv => (fallback mem inv).1
+
+
+variable (s i specs v reg d fb caller stack linked) in
+/-- Check the actual seven marshalled accounts and token transfer inputs for the staged packet. -/
+def DebitInputs : Prop :=
+  ∀ u, CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews →
+    memReadBytes u.mem ((layoutV).call.inv u).dataPtr 9 = [poolWithdrawOp kind] ++ u64ToLeBytes pay →
+    cpiPrivilegesValid u.mem ((layoutV).call.inv u) = true →
+    PromiseCoreDebitFwd.Inputs reg d fb caller pid stack linked u.mem ((layoutV).call.inv u) kind
+
+theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v)
+    (core : CoreCaller s i specs v)
+    (cfg : Registered pid reg fb caller stack)
+    (runtime : v.cpiHandler = linkedCore reg (d + 1) fb (caller :: stack) linked)
+    (inputs : DebitInputs s i specs reg d fb linked caller stack v) : CoreReady s i specs v := by
+  refine ⟨core, ?_⟩
+  intro L u alloc wire bytes inv priv
+  obtain ⟨res, nd⟩ := ordered wire reach.1.2 h.callHeaders rfl core.distinct
+  have geom := call_geometry h reach core wire
+  have hp := h.headers 9 (by decide)
+  have program := (HdrEq.of_avoids reach.2.1 hp.1 hp.2).key
+  have key : memReadPubkey u.mem inv.progKeyPtr = pid :=
+    (wire.programKey_inAccMem hp.1 reach.1.2).trans program
+  have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
+  obtain ⟨prop, lens, ok, commit, growth, budget⟩ := PromiseCoreDebitFwd.invoke cfg.dispatch key priv
+    policy wire.dataLen (amount_packet bytes).1 res wire.infos nd geom (inputs u wire bytes priv)
+  refine ⟨prop, lens, ?_, fun _ => commit, ?_⟩
+  · rw [runtime]
+    exact ok
+  · change u.txDataAllocated ≤ MAX_TX_DATA_ALLOC at budget
+    rw [growth, u64_add_0, ← alloc]
+    exact ⟨UInt64.le_refl _, budget⟩
 
 private theorem record_before {u : SvmState} {base len : UInt64}
     (span : inAccMem base len.toNat) (clean : Avoids base len (moduleWrites (a 0) (a 1)))
@@ -708,6 +749,18 @@ theorem Settlement.of_ledger {amount : UInt64} (result : Settlement reg d fb lin
   obtain ⟨site, reach, run⟩ := result
   exact ⟨site, reach, fun core =>
     run core (fundedSite_of_ledger (s := start) b rfl h reach core funded keys)⟩
+
+/-- Apply to either immediate or delayed settlement. The ledger provides funding and the
+    concrete Core and SPL input checks discharge the callee. -/
+theorem Settlement.of_inputs {amount : UInt64} (result : Settlement reg d fb linked caller stack b amount)
+    (h : Entry start ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) (funded : LedgerFunds c) (keys : CallKeys b) :
+    ∃ site, AtCore start ACC_MEM_LO b.specs site ∧
+      (CoreCaller start ACC_MEM_LO b.specs site →
+        DebitInputs start ACC_MEM_LO b.specs reg d fb linked caller stack site →
+        Payment reg d fb linked caller stack b amount) := by
+  obtain ⟨site, reach, run⟩ := result.of_ledger b h funded keys
+  exact ⟨site, reach, fun core inputs cfg =>
+    run (core.ready h reach cfg reach.2.2.1.1 inputs) cfg⟩
 
 private theorem final_header {j : Fin 10} {before t post : SvmState}
     (serialized : b.sPre.mem = before.mem)
