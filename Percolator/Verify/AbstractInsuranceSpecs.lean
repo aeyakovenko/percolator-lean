@@ -966,6 +966,8 @@ theorem compiled_requestWithdraw_live_binds_marketId {input : Ptr} {k : UInt8} {
     (hK : peekPoolKind input s = .ok k s) (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
     ∃ (pool receipt owner mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
       parseStrict4 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, mkt, ix, progId) s ∧
+      s.readU8 (owner + ABI.accIsSignerOffset) ≠ 0 ∧
+      s.readU64 (AccountView.dataPtr receipt + InsRecOff.pendingWithdrawShares) = 0 ∧
       accKey s mkt = readPubkey s (AccountView.dataPtr pool + InsPoolOff.market) ∧
       (inAccMem (AccountView.dataPtr receipt) InsRecOff.size.toNat →
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) ≠ 0 →
@@ -977,7 +979,8 @@ theorem compiled_requestWithdraw_live_binds_marketId {input : Ptr} {k : UInt8} {
   unfold InsuranceModule.handleRequestWithdrawK at h
   svm_symexec +split h using [checkInsPool, ins_clock]
   all_goals
-    refine ⟨pool, receipt, owner, mkt, ix, progId, hparse, hreq_13, fun (hvR : SpanValid _ InsRecOff.size) hNz => ?_⟩
+    refine ⟨pool, receipt, owner, mkt, ix, progId, hparse, hreq_2, hreq_16, hreq_13,
+      fun (hvR : SpanValid _ InsRecOff.size) hNz => ?_⟩
   · exact ⟨hc.1.1.1, UInt64.le_iff_toNat_le.mp hc.1.1.2, hc.1.2, hc.2⟩
   · exact absurd ((show s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout) = capPayout from by
       svm_frame_close).trans (UInt64.toNat_inj.mp (hmulDiv_2.trans (by simp)))) hNz
@@ -1125,7 +1128,7 @@ theorem insuranceModule_requestWithdraw_mismatched_marketId_zero_cap {input : Pt
        s.readU64 (AccountView.dataPtr mkt + MktOff.marketId) ≠
          s.readU64 (AccountView.dataPtr pool + InsPoolOff.marketId) →
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.exitCapPayout) = 0) := by
-  obtain ⟨pool, receipt, owner, mkt, ix, progId, hP, _, hNz⟩ :=
+  obtain ⟨pool, receipt, owner, mkt, ix, progId, hP, _, _, _, hNz⟩ :=
     compiled_requestWithdraw_live_binds_marketId hSpLo hSpHi hK h
   exact ⟨pool, receipt, owner, mkt, ix, progId, hP, fun hR hNe =>
     Decidable.byContradiction fun hNZ => hNe (hNz hR hNZ).2.2.2⟩

@@ -838,7 +838,20 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
     CompiledPercolator6Step w .insurance c next ∧ LedgerFunds next := by
   refine contract_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩) (a := cancelContract c receipt owner)
     (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ ?_ funds
-  all_goals simp [cancelContract, cancelFields, HandlerContract.Contract.words,
+  all_goals simp [cancelContract, cancelFields, queueFields, HandlerContract.Contract.words,
+    HandlerContract.Contract.Foreign, core, token]
+
+/-- For a live pool with a well-formed request, both queueing and rejection preserve custody. -/
+theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix}
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid)
+    (R : RequestReady c pid pool receipt owner mkt ix) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (funds : LedgerFunds c) :
+    let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
+    CompiledPercolator6Step w .insurance c next ∧ LedgerFunds next := by
+  refine contract_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt, sg⟩)
+    (a := requestContract c pool receipt owner mkt ix) (w := w) (c := c)
+    .insurance rfl (request_refines S R) ?_ ?_ funds
+  all_goals simp [requestContract, requestFields, queueFields, HandlerContract.Contract.words,
     HandlerContract.Contract.Foreign, core, token]
 
 /-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
