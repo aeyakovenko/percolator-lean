@@ -488,8 +488,14 @@ local notation "pid" => accKey s (a 9)
 variable {v : SvmState}
 local notation "layoutV" => withdrawLayout v.stackSp (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8)
 
+variable (i specs v) in
+def FundedSite : Prop :=
+  ∀ u, CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews →
+    CalleeFunds u.mem ((layoutV).call.inv u)
+
 private theorem paid_change {u t : SvmState}
     (h : Ready s i specs width) (reach : AtCore s i specs v) (core : CoreReady s i specs v)
+    (funds : FundedSite i specs v)
     (regOk : reg pid = some Core.dispatch) (ne : pid ≠ splToken2022ProgId)
     (handler : v.cpiHandler = linkedCore reg (d + 1) fb (caller :: stack) linked)
     (policy : CpiPolicyAgave pid (linkedCore reg d fb (pid :: caller :: stack) linked))
@@ -538,7 +544,8 @@ private theorem paid_change {u t : SvmState}
       exact (HdrEq.of_avoids reach.2.1 (h.headers j hj).1 (h.headers j hj).2).dataLen)
     core.distinct spec.wire.infosEnd
   have effect := linked_core_cash_writeback which spec.ok.run (spec.wire.handler.trans handler) regOk prog ne
-    policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 1 < 7 by decide) passed wr owner size
+    (funds u spec.wire) policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 1 < 7 by decide)
+    passed wr owner size
   rw [show u.readU64 (((layoutV).call.inv u).dataPtr + 1) = pay from amt] at effect
   exact effect
 
@@ -587,6 +594,7 @@ theorem linked_withdraw
     (nd : b.nonDup mk = true) :
     ∃ site, AtCore start ACC_MEM_LO b.specs site ∧
       (CoreReady start ACC_MEM_LO b.specs site →
+      FundedSite ACC_MEM_LO b.specs site →
       Registered site (accKey (start) (b.slotPtr 9)) reg d fb caller stack linked →
       ∃ post, InsuranceModule.dispatch ACC_MEM_LO start = .ok () post ∧
         (post.readU64 (b.slotPtr 4 + ABI.accLamportsOffset) ≠ 0 →
@@ -597,12 +605,12 @@ theorem linked_withdraw
           MarketEffect debit (exitKind start ACC_MEM_LO b.specs) (exitAmount start ACC_MEM_LO b.specs)
             (Market.readBytes (b.acct mk).data) (Market.readBytes acct.data))) := by
   obtain ⟨site, reach, run⟩ := paying_withdraw h
-  refine ⟨site, reach, fun core cfg => ?_⟩
+  refine ⟨site, reach, fun core funds cfg => ?_⟩
   obtain ⟨u, t, post, _, dispatch, spec, bytes, log⟩ := run core
   have ok := dispatch tag
   refine ⟨post, ok, fun live own len => ?_⟩
   have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
-  have change := paid_change h reach core cfg.dispatch cfg.not22 cfg.installed policy spec bytes
+  have change := paid_change h reach core funds cfg.dispatch cfg.not22 cfg.installed policy spec bytes
   have before := market_before h reach spec.wire
   obtain ⟨op, _, which⟩ := drawOp ((start).readU8 (b.dataPtr 0 + InsPoolOff.poolKind))
   obtain ⟨_, _, _, _, _, _, sz, _, wr, _⟩ := b.slot_info nd

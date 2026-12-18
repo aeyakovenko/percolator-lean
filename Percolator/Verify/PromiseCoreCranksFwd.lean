@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseCoreCranksFwd
   Forward existence (G3) of the compiled Core leg cranks `Op 10` (`RefreshLeg`), `Op 13` (`ClearDeadLeg`) and
@@ -44,6 +45,7 @@ import Percolator.Verify.PromiseCoreKernelFwd
 import Percolator.Verify.PromiseCoreWindDownFwd
 
 namespace Percolator.Verify.PromiseCoreCranksFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ExecAuto Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs Percolator.Core.TradeAndLiqOps TxForward ConstructiveChainAuto ConstructiveExitAuto
@@ -211,6 +213,7 @@ private theorem exitStruct {α : Type} {P : AgavePolicy}
 /-- **Exit.** A successful routed run with a `Post` is an `ExitStep` of compiled `Core.dispatch` on the three
     accounts, and the committed chain decodes to the `Post` records. -/
 theorem Post.exit {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    (funded : Funded ch (crankMetas dex mkt pfl))
     (signed : P.Signed signers) {i : UInt64} (hi : i.toNat < 8) (wd : Wired S i) (len : 0 < ix.size) {t : SvmState}
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (run : route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre = .ok () t)
@@ -222,7 +225,7 @@ theorem Post.exit {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl
     ⟨constructive_local_step S signed runD (q.mem.weaken fun x hx => hx.elim
       (S.dataFootprint (i := ⟨0, slot!⟩) (by simp) wd.fit.1 x) fun hx => hx.elim
       (S.dataFootprint (i := ⟨1, slot!⟩) (by simp) wd.fit.2.1 x)
-      (S.dataFootprint (i := ⟨2, slot!⟩) (by simp) wd.fit.2.2 x)) (by svm_slots_writable), runD⟩
+      (S.dataFootprint (i := ⟨2, slot!⟩) (by simp) wd.fit.2.2 x)) (by svm_slots_writable) funded, runD⟩
   let ⟨_, l₃, r₃⟩ := p.readArray (S.metaWritable ⟨2, slot!⟩ rfl) pfl legLayout (svm_codec Leg)
     (Nat.le_trans (show legLayout.totalSize ≤ PflOff.size.toNat by decide +kernel) wd.fit.2.2) (by decide)
   ⟨p, exitStruct p ⟨0, slot!⟩ rfl dex rfl (svm_codec Dex) wd.fit.1 q.rd,
@@ -382,6 +385,7 @@ private theorem crankClockLeg {β : Type} (S : LocalTxSetup ch (crankMetas dex m
     transaction is an `ExitStep`, and the committed chain has the market `clearedMkt`, the leg's lock released
     into capital (`closedHdr` of the refreshed header and leg) and the leg slot zeroed. -/
 theorem op13_clearDeadLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    (funded : Funded ch (crankMetas dex mkt pfl))
     (signed : P.Signed signers) (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.clearDeadLeg)
     (w : CrankWire ch pid dex mkt pfl i)
     (status : (mktOf ch mkt).status = STATUS_ACTIVE ∨ (mktOf ch mkt).status = STATUS_WINDDOWN)
@@ -410,7 +414,7 @@ theorem op13_clearDeadLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (c
         (closedHdr (syncHdr (hdrOf ch pfl) (legOf ch pfl i.toNat) nM nI)
           (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) zeroLeg by
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q⟩ := h
-    have e := q.exit S signed hi wd tag.1 ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
+    have e := q.exit S funded signed hi wd tag.1 ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
     exact ⟨t, nM, nI, e.1, hM, hI, e.2⟩
   have lk := w.link.2.2
   have actv := w.hit.1
@@ -482,6 +486,7 @@ open Percolator.Verify.AbstractTradeAndLiqSpecs (resolvedPayout)
     `released (syncLeg ...)`: a non-releasable leg is stamped with `lastRefreshSlot := ch.slot` and the new
     margins, a releasable flat leg is zeroed. -/
 theorem op10_refreshLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    (funded : Funded ch (crankMetas dex mkt pfl))
     (signed : P.Signed signers) (tag : ix.size = 1 ∧ byteArrayRead ix 0 = IxOp.refreshLeg)
     (w : CrankWire ch pid dex mkt pfl i)
     (status : (mktOf ch mkt).status = STATUS_ACTIVE ∨ (mktOf ch mkt).status = STATUS_WINDDOWN)
@@ -504,7 +509,8 @@ theorem op10_refreshLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (cra
         (syncHdr (hdrOf ch pfl) (legOf ch pfl i.toNat) nM nI)
         (released (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) by
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q⟩ := h
-    have e := q.exit S signed hi wd (tag.1 ▸ Nat.one_pos) ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
+    have e := q.exit S funded signed hi wd (tag.1 ▸ Nat.one_pos)
+      ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
     exact ⟨t, nM, nI, e.1, hM, hI, e.2⟩
   have c := wd.ctx
   have room := S.room (k := 256) (by decide)
@@ -543,6 +549,7 @@ def claimMkt (M : Market) (L : Leg) (pay : UInt64) : Market :=
     and pending-PnL totals debited, and the leg `released` with `posPnl := 0`. `ClaimFits` requires the strict
     `L₀.posPnl.toNat < M₀.totalPosPnl.toNat`, so `totalPosPnl` stays positive and the dust sweep is a no-op. -/
 theorem op17_claimResolved_constructive {P : AgavePolicy} (S : LocalTxSetup ch (crankMetas dex mkt pfl) signers ix pid)
+    (funded : Funded ch (crankMetas dex mkt pfl))
     (signed : P.Signed signers) (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.claimResolved)
     (w : CrankWire ch pid dex mkt pfl i) (resolved : (mktOf ch mkt).status = STATUS_RESOLVED)
     (flat : (legOf ch pfl i.toNat).side = SIDE_FLAT ∧ (legOf ch pfl i.toNat).rawBasis = 0)
@@ -563,7 +570,7 @@ theorem op17_claimResolved_constructive {P : AgavePolicy} (S : LocalTxSetup ch (
         { hdrOf ch pfl with capital := (hdrOf ch pfl).capital + pay }
         (released { legOf ch pfl i.toNat with posPnl := 0 }) by
     obtain ⟨⟨⟩, t, run, pay, hp, q⟩ := h
-    have e := q.exit S signed hi wd tag.1 ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
+    have e := q.exit S funded signed hi wd tag.1 ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
     exact ⟨t, pay, e.1, hp, e.2⟩
   obtain ⟨fPool, fRes, fCap, fTot, more⟩ := fits
   have f := wd.pf.leg hi
@@ -667,12 +674,18 @@ theorem wLive_fit : SyncFits (legOf wLive (wk 12) 0) (mktOf wLive (wk 11)) (hdrO
     committed portfolio capital is exactly the payout `4`. -/
 theorem refresh_witness : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx wLive
     (crankMetas (wk 10) (wk 11) (wk 12)) [] ⟨#[10]⟩ (wk 1)) = .ok () t :=
-  let ⟨t, _, _, p, _⟩ := op10_refreshLeg_constructive (P := witPolicy) (ch := wLive) (ix := ⟨#[10]⟩) wSetup! witSigned
+  let ⟨t, _, _, p, _⟩ := op10_refreshLeg_constructive (P := witPolicy) (ch := wLive) (ix := ⟨#[10]⟩) wSetup!
+    (by
+      unfold Funded
+      decide +kernel) witSigned
     ⟨rfl, rfl⟩ wLive_wire (.inl (by decide +kernel)) wLive_fit ⟨by decide +kernel, fun _ _ => by decide +kernel⟩
   ⟨t, p.run⟩
 theorem clear_witness : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx wLive
     (crankMetas (wk 10) (wk 11) (wk 12)) [] ⟨#[13]⟩ (wk 1)) = .ok () t :=
-  let ⟨t, _, _, p, _⟩ := op13_clearDeadLeg_constructive (P := witPolicy) (ch := wLive) (ix := ⟨#[13]⟩) wSetup! witSigned
+  let ⟨t, _, _, p, _⟩ := op13_clearDeadLeg_constructive (P := witPolicy) (ch := wLive) (ix := ⟨#[13]⟩) wSetup!
+    (by
+      unfold Funded
+      decide +kernel) witSigned
     ⟨by decide, rfl⟩ wLive_wire (.inl (by decide +kernel)) wLive_fit (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel)
   ⟨t, p.run⟩
@@ -680,7 +693,10 @@ theorem claim_witness : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx wDone
     (crankMetas (wk 10) (wk 11) (wk 12)) [] ⟨#[17]⟩ (wk 1)) = .ok () t ∧
     (hdrOf (commitTx wDone (crankMetas (wk 10) (wk 11) (wk 12)) [] t) (wk 12)).capital = 4 := by
   obtain ⟨t, pay, p, hp, -, -, hH, -⟩ := op17_claimResolved_constructive (P := witPolicy) (ch := wDone) (ix := ⟨#[17]⟩)
-    wSetup! witSigned ⟨by decide, rfl⟩ wDone_wire (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    wSetup!
+    (by
+      unfold Funded
+      decide +kernel) witSigned ⟨by decide, rfl⟩ wDone_wire (by decide +kernel) (by decide +kernel) (by decide +kernel)
     ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
   obtain rfl : pay = 4 := UInt64.toNat_inj.mp (hp.trans (by decide +kernel))
   exact ⟨t, p.run, (congrArg PortfolioHeader.capital hH).trans (by decide +kernel)⟩

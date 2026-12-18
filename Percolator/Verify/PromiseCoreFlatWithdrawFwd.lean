@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   `#200` G3: compiled forward existence of a flat collateral withdrawal (Core Op 7 `WithdrawCollateral`), over
   any chain and `LocalTxSetup`. Every premise is a fact about the account database, the instruction bytes, the
@@ -24,6 +25,7 @@ import LeanSVM.Verify.SplExitAuto
 import Percolator.Verify.PromiseCoreWindDownFwd
 
 namespace Percolator.Verify.PromiseCoreFlatWithdrawFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 
 open LeanSVM LeanSVM.Verify MathSpecs TxForward TxCommitFrame WireAuto.CpiBufAuto
 open ConstructiveAuto ConstructiveChainAuto ConstructiveExitAuto ConstructivePdaTransferAuto
@@ -374,6 +376,7 @@ theorem withdraw_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amt dec
 
 /-- **Op 7, forward.** Compiled `Core.dispatch` commits the flat withdrawal as an `ExitStep`. -/
 theorem op7_flat_withdraw_exists (S : LocalTxSetup c M [owner] ix pid) (signed : P.Signed [owner])
+    (funded : Funded c M)
     (R : Ready c amt dec bump) (tag : byteArrayRead ix 0 = IxOp.withdrawCollateral) (len : 9 ≤ ix.size)
     (full : byteArrayReadU64 ix 1 = amt) :
     ∃ t, ExitStep P pid Core.dispatch S DW t ∧
@@ -390,7 +393,7 @@ theorem op7_flat_withdraw_exists (S : LocalTxSetup c M [owner] ix pid) (signed :
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t := ((dispatch_route S (Nat.lt_of_lt_of_le
     (by decide) len)).trans (congrArg (TypedChainComposition.route · ACC_MEM_LO S.slots.sPre) tag)).trans cert.run
   have p : ExitStep P pid Core.dispatch S DW t :=
-    ⟨constructive_local_step S signed run cert.mem (by svm_slots_writable), run⟩
+    ⟨constructive_local_step S signed run cert.mem (by svm_slots_writable) funded, run⟩
   have z0 {n : Nat} (h : n ≤ 136) : n ≤ (S.slots.acct ⟨0, slot!⟩).data.size :=
     Nat.le_trans h (Nat.le_of_eq R.dexSize.symm)
   have z3 : 72 ≤ (S.slots.acct ⟨3, slot!⟩).data.size := Nat.le_trans (by decide) (Nat.le_of_eq R.spl.dstSize.symm)
@@ -442,7 +445,9 @@ theorem op7_flat_withdraw_witness : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx
     ((commitTx wChain WM [⟨7, 7, 7, 7⟩] t).acctOrEmpty ⟨8, 8, 8, 8⟩).splAmount = 40 := by
   obtain ⟨t, p, -, -, -, -, credit, -⟩ := op7_flat_withdraw_exists (P := witPolicy) (c := wChain)
     (ix := ⟨#[7, 40, 0, 0, 0, 0, 0, 0, 0]⟩) (pid := wProg) ⟨by decide +kernel, by decide, by decide,
-    by decide +kernel⟩ (fun _ _ => ⟨trivial, id⟩) wReady (by decide) (by decide) (by decide +kernel)
+    by decide +kernel⟩ (fun _ _ => ⟨trivial, id⟩) (by
+      unfold Funded
+      decide +kernel) wReady (by decide) (by decide) (by decide +kernel)
   exact ⟨t, p.run, credit.trans (by decide +kernel)⟩
 
 open Lean Elab Command in

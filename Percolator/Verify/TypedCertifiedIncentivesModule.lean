@@ -7,8 +7,8 @@ namespace Percolator.Verify.TypedCertifiedIncentivesModule
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
 open Percolator Percolator.IncentivesModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.AbstractIncentivesSpecs (incentives_claimEpoch_strictly_bounded)
-def expectedElfSize : Nat := 38760
-def expectedSha256Hex : String := "36c38222afeb5c38f306da7b2a212e22a8621beafdab2c2583535d5f9a721cbe"
+def expectedElfSize : Nat := 38680
+def expectedSha256Hex : String := "4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5"
 def rows : OpcodeRows :=
   [(0, handleInitWithGenesisTargets),
     (1, handleInitEpochPool), (2, handleSubmitReceipt),

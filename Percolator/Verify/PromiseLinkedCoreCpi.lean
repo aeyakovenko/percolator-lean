@@ -12,7 +12,7 @@ A successful `linkedCore` call registered to `Core.dispatch` yields a `CoreCpiRu
 The opcode and the callee bytes come from caller memory. The proposed writeback preserves bytes outside
 the writable infos. `linked_core_withdraw_allowed` needs only the withdrawal contract's own premises.
 
-With distinct keys, account geometry and a nested token handler satisfying `CpiPolicyAgave`,
+With funded accounts, distinct keys, geometry and a nested token handler satisfying `CpiPolicyAgave`,
 `linked_core_cash` also proves the insurance or buffer credit or debit and preservation of the market's
 fronted insurance and status. `linked_core_cash_writeback` carries this through the signed invocation
 for a writable Core-owned market. `CashEffect.commit` lifts the result when the caller frames the market
@@ -227,8 +227,13 @@ inductive CashOp : LiveOp → UInt64 → Kit.CashChange → Prop
   | add : CashOp .depositBuffer MktOff.buffer Kit.credit
   | take : CashOp .withdrawBuffer MktOff.buffer Kit.debit
 
+/-- Existing writable accounts are funded and each native token account retains a reserve. -/
+abbrev CalleeFunds (mem : Ptr → UInt8) (inv : CpiInvocation) : Prop :=
+  ExitViewAuto.TransferFunds (calleeViewChain mem inv) (calleeViewMetas mem inv)
+
 private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch : Kit.CashChange}
     (run : CoreCpiRun pid inner linked mem proposed inv cs t o) (which : CashOp o off ch)
+    (funds : CalleeFunds mem inv)
     (policy : CpiPolicyAgave pid (fun m i => (inner m i).1)) (ne : pid ≠ splToken2022ProgId)
     {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved) :
     let p := calleeData mem inv 1
@@ -249,7 +254,7 @@ private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch 
     (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler
   have restore : withFrame cs base = cs :=
     (congrArg (withFrame cs) same.symm).trans (CpiReadback.restore cs)
-  have spec := marketTransfers (post := t) bounds pol ne cs
+  have spec := marketTransfers (post := t) bounds pol ne funds cs
   have handler := run.handler
   rw [← restore] at handler
   have ptr : calleeData mem inv 1 = AccountView.dataPtr (accPtr ACC_MEM_LO
@@ -288,7 +293,7 @@ def CashEffect (ch : Kit.CashChange) (off p amt : UInt64) (mem proposed : Ptr �
 theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (which : CashOp op off ch)
     (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid mem inv)
     (hOk : linkedCore reg d fb stack linked mem inv = (0, proposed))
-    (ne : pid ≠ splToken2022ProgId)
+    (ne : pid ≠ splToken2022ProgId) (funds : CalleeFunds mem inv)
     (policy : CpiPolicyAgave pid (fun m i => (nested reg d fb stack linked pid inv m i).1))
     (len : inv.dataLen = 9) (fit : inv.dataPtr.toNat + 9 ≤ 2 ^ 64) (tag : mem inv.dataPtr = op.code)
     {resolved : List CpiAccountInfo} {views : List AccountView} (res : resolveCpiInfos mem inv = some resolved)
@@ -297,7 +302,7 @@ theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (whi
     (size : MktOff.size.toNat ≤ resolved[1].dataLen.toNat) :
     CashEffect ch off resolved[1].dataPtr (memReadU64 mem (inv.dataPtr + 1)) mem proposed := by
   obtain ⟨s, t, o, run, words⟩ := linked_core_slot_words hReg hProg hOk res nd geom hi wr
-  have change := market_change run ((code_inj (run.opcode.2.trans tag)).symm ▸ which) policy ne res
+  have change := market_change run ((code_inj (run.opcode.2.trans tag)).symm ▸ which) funds policy ne res
   have amt : byteArrayReadU64 (calleeViewIx mem inv) 1 = memReadU64 mem (inv.dataPtr + 1) :=
     byteArrayReadU64_readByteArray { SvmState.empty with mem := mem } inv.dataPtr inv.dataLen.toNat 1
       (len ▸ by decide) fit
@@ -323,7 +328,7 @@ theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashCh
     (which : CashOp op off ch) {call : CpiCallArgs} {s t : SvmState} (step : CpiStep call 0 s t)
     (handler : s.cpiHandler = linkedCore reg d fb stack linked)
     (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid s.mem (call.inv s))
-    (ne : pid ≠ splToken2022ProgId)
+    (ne : pid ≠ splToken2022ProgId) (funds : CalleeFunds s.mem (call.inv s))
     (policy : CpiPolicyAgave pid (fun m i => (nested reg d fb stack linked pid (call.inv s) m i).1))
     (len : (call.inv s).dataLen = 9) (fit : (call.inv s).dataPtr.toNat + 9 ≤ 2 ^ 64)
     (tag : s.mem (call.inv s).dataPtr = op.code)
@@ -341,7 +346,7 @@ theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashCh
   have valid : off.toNat + 8 ≤ MktOff.size.toNat := by
     cases which
     all_goals decide
-  have effect := linked_core_cash which hReg hProg ok ne policy len fit tag res nd geom hi wr size
+  have effect := linked_core_cash which hReg hProg ok ne funds policy len fit tag res nd geom hi wr size
   refine ⟨effect.1, effect.2.1, ?_, ?_, ?_⟩
   · exact (slot.word off (Nat.le_trans valid size)).trans effect.2.2.1
   · exact (slot.word MktOff.insFronted (Nat.le_trans (by decide) size)).trans effect.2.2.2.1

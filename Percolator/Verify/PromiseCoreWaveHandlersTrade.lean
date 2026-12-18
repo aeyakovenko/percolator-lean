@@ -292,9 +292,8 @@ theorem TradeKey.market (inv : w.Inv c) (nd : b.nonDup i = true) {m : ChainAcct}
 theorem commit_slots (refl : ∀ M, R M M) (inv : w.Inv c) (nd : b.nonDup i = true) {d : ChainAcct}
     (old : c.accts (b.key i) = some d) (valid : IsDexAcct w.progId d) (rb : TxCommitFrame.SlotReadback b sPost i)
     {M M' : Market} (dm : DM ok bad buf (Dex.read b.sPre (b.dataPtr i.val)) (Dex.read sPost (b.dataPtr i.val)) M M')
-    {W : Ptr → Prop} (frame : MemStackOr b.sPre sPost W)
-    (cover : SlotsAvoid c metas signers (fun k => k = b.key i ∨
-      TradeKey w (keptOf true bad buf) (o == .closeAccount) R c (commitTx c metas signers sPost) (b.key i) k) W) :
+    (cover : AccountFrame c (commitTx c metas signers sPost) (fun k => k = b.key i ∨
+      TradeKey w (keptOf true bad buf) (o == .closeAccount) R c (commitTx c metas signers sPost) (b.key i) k)) :
     StepBoth (DexBucketsRel ok) R w (keptOf true bad buf) o c (commitTx c metas signers sPost) := by
   have fit := acctFit b old valid.2.1
   have pre : dexOf d = Dex.read b.sPre (b.dataPtr i.val) := accountEq b old ▸ Dex.readBytes_eq_read_pre b nd fit
@@ -310,7 +309,7 @@ theorem commit_slots (refl : ∀ M, R M M) (inv : w.Inv c) (nd : b.nonDup i = tr
       cases Option.some.inj (old.symm.trans ha)
       exact ⟨fun _ t => absurd (t.2.1.symm.trans valid.2.1) (by decide), fun _ => rfl, (absurd · (not_mkt valid.2.1))⟩
     · exact hk
-  exact commit_quad_tail refl inv (accountFrame_of_avoid b.hB rfl frame cover) old rb.lookup
+  exact commit_quad_tail refl inv cover old rb.lookup
     ⟨own.trans valid.1, sz, (Prod.mk.inj dm.dex).1.trans valid.2.2⟩ dm
     (fun a ha t h => ((all _ h).pre a ha).1 rfl t)
     (fun a ha d ne h => ne (((all _ h).pre a ha).2.1 d).symm)
@@ -321,6 +320,7 @@ end
 
 /-- **Commit lift** for handlers that write only the data of slots 0 (dex), 1 (market) and 2 (portfolio). -/
 theorem dmpStep {R : Market → Market → Prop} (hRefl : ∀ M, R M M) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     {b : TxSlotBundle c metas signers ix w.progId 3}
     (nd : ∀ i, b.nonDup i = true) (wr : ∀ i, metaIsWritable metas (b.key i) = true) {d m p : ChainAcct}
     (hd : c.accts (b.key 0) = some d) (hm : c.accts (b.key 1) = some m) (hp : c.accts (b.key 2) = some p)
@@ -333,12 +333,13 @@ theorem dmpStep {R : Market → Market → Prop} (hRefl : ∀ M, R M M) (hInv : 
     (hMkR : R (Market.read b.sPre (b.dataPtr 1)) (Market.read sPost (b.dataPtr 1)))
     (hBufR : BufRel (Market.read b.sPre (b.dataPtr 1)) (Market.read sPost (b.dataPtr 1))) :
     StepBoth (DexBucketsRel ok) R w (keptOf true bad buf) o c (commitTx c metas signers sPost) := by
-  have rb (i : Fin 3) := (TxCommitFrame.readback_of_header ⟨nd i, wr i⟩ (hdr_clean frame (nd i))).1
-  refine commit_slots hRefl hInv (nd 0) hd isD (rb 0) post.toDM frame (SlotsAvoid.of_dirtyDataSlots (b := b) ?_)
+  have rb (i : Fin 3) {a : ChainAcct} (ha : c.accts (b.key i) = some a) :=
+    (TxCommitFrame.readback_of_header ⟨nd i, wr i⟩ (live.slot (wr i) ha) (hdr_clean frame (nd i))).1
+  refine commit_slots hRefl hInv (nd 0) hd isD (rb 0 hd) post.toDM (live.dataFrame frame ?_)
   rintro ⟨_ | _ | _ | j, hj⟩ _
   · exact .inl rfl
-  · exact .inr (.market hInv (nd 1) hm isM (rb 1) post.toDM hMkR hBufR)
-  · exact .inr (.portfolio hInv (nd 2) hp isP (rb 2) ⟨post.pfl, post.locks⟩)
+  · exact .inr (.market hInv (nd 1) hm isM (rb 1 hm) post.toDM hMkR hBufR)
+  · exact .inr (.portfolio hInv (nd 2) hp isP (rb 2 hp) ⟨post.pfl, post.locks⟩)
   · omega
 /-- Dex, market, and portfolio authorization + market-status guard for Ops 10, 12, 13, 17. -/
 def DmpAuth (w : TypedWorld) (c : AccountDb) (ms : List TxAccMeta) (stOk : UInt8 → Prop) : Prop :=
@@ -389,20 +390,22 @@ private theorem DmpInfo.auth {w : TypedWorld} {c : AccountDb} {ms : List TxAccMe
     ⟨p, slotKey_eq b (i := 2) ▸ hp, isP⟩⟩
 private theorem DmpInfo.dexsRel {w : TypedWorld} {c : AccountDb} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {hCpi : VerifyCpiHandler} {b : TxSlotBundle c ms sg ix w.progId 3}
-    (I : DmpInfo w c ms sg ix b hCpi) {Q : Dex → Dex → Prop} (hRefl : ∀ D, Q D D) {sPost : SvmState}
+    (I : DmpInfo w c ms sg ix b hCpi) (live : ExitViewAuto.ExistingFunded c ms)
+    {Q : Dex → Dex → Prop} (hRefl : ∀ D, Q D D) {sPost : SvmState}
     (fr : MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2]))
     (hQ : Q (Dex.read b.sPre (b.dataPtr 0)) (Dex.read sPost (b.dataPtr 0))) :
     DexsRel Q w.progId w.dexKey c (commitTx c ms sg sPost) := by
   obtain ⟨d, hd, isD⟩ := I.dex
   obtain ⟨m, hm, isM⟩ := I.mkt
   obtain ⟨p, hp, isP⟩ := I.pfl
-  have af := accountFrame_of_avoid (dirty := fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key 2) b.hB rfl fr
-    (SlotsAvoid.of_dirtyDataSlots (b := b) fun i _ => by
+  have af := live.dataFrame (D := fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key 2) fr
+    (fun i _ => by
       rcases i with ⟨_ | _ | _ | i, hi⟩
       all_goals first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl) | omega)
   have dR : dexOf d = Dex.read b.sPre (b.dataPtr 0) :=
     accountEq b hd ▸ Dex.readBytes_eq_read_pre b (I.nd 0) (acctFit b hd isD.2.1)
-  obtain ⟨d', hd', -, -, -, rd⟩ := Dex.readBytes_commitTx b rfl fr (I.nd 0) hd (isD.2.1 ▸ Nat.le_refl _) (I.wr 0)
+  obtain ⟨d', hd', -, -, -, rd⟩ := Dex.readBytes_commitTx b rfl fr (I.nd 0) hd (isD.2.1 ▸ Nat.le_refl _)
+    (I.wr 0) (live _ (I.wr 0) _ hd)
   intro dA dA' hD hD' isDex _
   by_cases trk : b.key 0 = w.dexKey
   · cases Option.some.inj ((trk ▸ hd).symm.trans hD)
@@ -422,6 +425,7 @@ local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Perc
 private theorem dmpEntry_full {hCpi : VerifyCpiHandler}
     {k : AccountView × AccountView × AccountView × LeanSVM.ByteSlice × Ptr → SolanaM Unit}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     (run : (Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts >>= fun x => do
       (ta_priv% checkDexMarketPortfolio) x.1 x.2.1 x.2.2.1 x.2.2.2.2
       k x) (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
@@ -457,7 +461,7 @@ private theorem dmpEntry_full {hCpi : VerifyCpiHandler}
     b.lift_disj_data (by decide) (nd 1) (nd 2) (acctFit b hm sm) (acctFit b hp sp)⟩
   refine ⟨b, ⟨⟨d, hd, od, sd, md⟩, ⟨m, hm, om, sm, mm⟩, ⟨p, hp, op, sp, mp⟩, nd, wrAll, ⟨pf,
     fun x _ => congrFun (b.sPreCpi_mem hCpi) x, fun {i x} hi hx => ?_,
-    fun {_} hR {_ _ _ _ _} w' p' hMk hBuf => dmpStep hR hInv nd wrAll hd hm hp ⟨od, sd, md⟩
+    fun {_} hR {_ _ _ _ _} w' p' hMk hBuf => dmpStep hR hInv live nd wrAll hd hm hp ⟨od, sd, md⟩
       ⟨om, sm, mm⟩ ⟨op, sp, mp⟩ w' p' hMk hBuf⟩⟩, run⟩
   have leg (h : inSpan (legPtrAt (b.dataPtr 2) i) Leg.size x) : b.inDirtyDataSlots [0, 1, 2] x :=
     slotDirty b (nd 2) (by decide) (acctFit b hp sp)
@@ -473,6 +477,7 @@ private theorem dmpEntry_full {hCpi : VerifyCpiHandler}
 theorem dmpEntry {hCpi : VerifyCpiHandler}
     {k : AccountView × AccountView × AccountView × LeanSVM.ByteSlice × Ptr → SolanaM Unit}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     (run : (Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts >>= fun x => do
       (ta_priv% checkDexMarketPortfolio) x.1 x.2.1 x.2.2.1 x.2.2.2.2
       k x) (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
@@ -480,7 +485,7 @@ theorem dmpEntry {hCpi : VerifyCpiHandler}
       k (b.slotPtr 0, b.slotPtr 1, b.slotPtr 2, ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8,
         .ofNat ix.size⟩, afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8 + .ofNat ix.size)
         (b.sPreCpi hCpi) = .ok () sPost :=
-  let ⟨b, I, h⟩ := dmpEntry_full hB hInv run
+  let ⟨b, I, h⟩ := dmpEntry_full hB hInv live run
   ⟨b, I.entry, h⟩
 /-- **Shared exit** of opcodes 10, 13 and 17: from the typed context before the final `freeLegIfEmpty`, a `DM`
     step, unchanged header identity and the selected leg's lock balance, through `freeLegIfEmpty` and an optional
@@ -556,13 +561,14 @@ theorem settle_dm {d m p i slot sf : UInt64} {ab : Bool} (pf : PFrame d m p) (hi
   simpa only [legLock, i3, act, ↓reduceIte] using (c.rl ▸ lock.balance : L.lockedMm.toNat ≤ _ → _)
 private theorem refreshLeg_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     (run : handleRefreshLeg ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     StepBoth (DexBucketsRel (opDexOk ix .refreshLeg)) InsRel w (opKept ix .refreshLeg) .refreshLeg c
       (commitTx c metas signers sPost) ∧ DmpAuth w c metas (· ≠ STATUS_RESOLVED) := by
   change handleRefreshLeg _ _ = _ at run
   unfold handleRefreshLeg at run
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at run
-  obtain ⟨b, I, run⟩ := dmpEntry_full hB hInv run
+  obtain ⟨b, I, run⟩ := dmpEntry_full hB hInv live run
   have E := I.entry
   have pf := E.frame
   svm_symexec run
@@ -617,13 +623,15 @@ private theorem refreshLeg_both_and_auth (w : TypedWorld) {c metas signers ix hC
 /-- **Opcode 10.** The compiled `handleRefreshLeg` preserves the invariant, the frozen fields and the vault
     ledger inequalities, on the bankruptcy-probe path and on the settle path, and keeps `opKept` and `InsRel`. -/
 theorem refreshLeg_both (w : TypedWorld) : HandlerBoth InsRel w .refreshLeg :=
-  fun _ _ _ _ _ _ hB hInv _ _ _ run _ => (refreshLeg_both_and_auth w hB hInv run).1
+  fun _ _ _ _ _ _ hB hInv _ _ _ run scope =>
+    (refreshLeg_both_and_auth w hB hInv scope.funds.existing run).1
 /-- Compiled `handleRefreshLeg` (`Op 10`) enforces `DmpAuth w c ms (· ≠ STATUS_RESOLVED)`. -/
 theorem refreshLeg_auth_spec (w : TypedWorld) {c metas signers ix hCpi sPost}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     (run : handleRefreshLeg ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     DmpAuth w c metas (· ≠ STATUS_RESOLVED) :=
-  (refreshLeg_both_and_auth w hB hInv run).2
+  (refreshLeg_both_and_auth w hB hInv live run).2
 /-- Carried relation of the resolved-market kernels: bucket sum, identity fields, both zero facts, authed
     buffer invariance, and sweep-only DEX bucket trace. -/
 structure Keep (A : Prop) (D D' : Dex) (M M' : Market) : Prop where
@@ -867,6 +875,7 @@ theorem ClaimRel.refl (M : Market) : ClaimRel M M := ⟨.refl, .inl rfl⟩
 
 private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix hCpi sPost}
     (hB : AgaveTxBounds ch metas signers ix) (hInv : w.Inv ch)
+    (live : ExitViewAuto.ExistingFunded ch metas)
     (h : handleClaimResolved ACC_MEM_LO (serializeTxWithCpi ch metas signers ix w.progId hCpi) = .ok () sPost) :
     StepBoth (DexBucketsRel (opDexOk ix .claimResolved)) ClaimRel w (keptOf true true false) .claimResolved
       ch (commitTx ch metas signers sPost) ∧
@@ -875,7 +884,7 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
   change handleClaimResolved _ _ = _ at h
   unfold handleClaimResolved at h
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at h
-  obtain ⟨b, I, h⟩ := dmpEntry_full hB hInv h
+  obtain ⟨b, I, h⟩ := dmpEntry_full hB hInv live h
   have E := I.entry
   have pf := E.frame
   svm_symexec h 7 using [findLegLoop_spec]
@@ -964,7 +973,7 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
     have hBufAuth : M'.bufferAuth = M0.bufferAuth :=
       kS.bufAuth.trans ((congrArg Market.bufferAuth (fr.2.2.1.trans cK.rm)).trans (by rw [hMkEq]))
     have hDexRel : DexsRel ClaimResolvedDexRel w.progId w.dexKey ch (commitTx ch metas signers sPost) := by
-      refine I.dexsRel (fun D => ⟨D, rfl, .inl (.refl _)⟩) ((cK.w.weaken fun _ hx =>
+      refine I.dexsRel live (fun D => ⟨D, rfl, .inl (.refl _)⟩) ((cK.w.weaken fun _ hx =>
         E.dirty hi (.inl hx)).trans_same ((fr.1.weaken fun _ hx => E.dirty hi (.inr hx)).trans_same
         (cS.w.weaken fun _ hx => E.dirty hi (.inl hx)))) ?_
       change ClaimResolvedDexRel (Dex.read b.sPre (AccountView.dataPtr (b.slotPtr 0)))
@@ -1061,15 +1070,17 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
     ledger inequalities: the payout moves `pay` from residual to capital, then `freeLegIfEmpty` and
     `sweepResolvedDust` run. Every market keeps `opKept` and steps by `ClaimRel`. -/
 theorem claimResolved_both (w : TypedWorld) : HandlerBoth ClaimRel w .claimResolved :=
-  fun _ _ _ _ _ _ hB hInv _ _ _ h _ => (claimResolved_both_and_dex w hB hInv h).1
+  fun _ _ _ _ _ _ hB hInv _ _ _ h scope =>
+    (claimResolved_both_and_dex w hB hInv scope.funds.existing h).1
 /-- Compiled `handleClaimResolved` (`Op 17`) moves DEX payout strictly from residual (`fromIns = 0`) + sweeps
     and enforces `DmpAuth w c ms (· = STATUS_RESOLVED)`. -/
 theorem claimResolved_dex_auth_spec (w : TypedWorld) {c metas signers ix hCpi sPost}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     (h : handleClaimResolved ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     DexsRel ClaimResolvedDexRel w.progId w.dexKey c (commitTx c metas signers sPost) ∧
       DmpAuth w c metas (· = STATUS_RESOLVED) :=
-  (claimResolved_both_and_dex w hB hInv h).2
+  (claimResolved_both_and_dex w hB hInv live h).2
 /-! ## Opcode 13 -/
 
 set_option hygiene false in
@@ -1146,13 +1157,14 @@ theorem close_rel {d m p lp : Ptr} (f : Frame d m p lp) {s0 s s' : SvmState} {D 
 
 private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix hCpi sPost}
     (hB : AgaveTxBounds ch metas signers ix) (hInv : w.Inv ch)
+    (live : ExitViewAuto.ExistingFunded ch metas)
     (h : handleClearDeadLeg ACC_MEM_LO (serializeTxWithCpi ch metas signers ix w.progId hCpi) = .ok () sPost) :
     StepBoth (DexBucketsRel (opDexOk ix .clearDeadLeg)) InsRel w (opKept ix .clearDeadLeg) .clearDeadLeg ch
       (commitTx ch metas signers sPost) ∧ DmpAuth w ch metas (· ≠ STATUS_RESOLVED) := by
   change handleClearDeadLeg _ _ = _ at h
   unfold handleClearDeadLeg at h
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at h
-  obtain ⟨b, I, h⟩ := dmpEntry_full hB hInv h
+  obtain ⟨b, I, h⟩ := dmpEntry_full hB hInv live h
   have E := I.entry
   have pf := E.frame
   svm_symexec h
@@ -1231,13 +1243,15 @@ private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix
     ledger inequalities: settle, the optional all-legs freshness check (stack only), the side close, the leg
     flattening, `syncLegMargins` and `freeLegIfEmpty`. Every market keeps `opKept` and steps by `InsRel`. -/
 theorem clearDeadLeg_both (w : TypedWorld) : HandlerBoth InsRel w .clearDeadLeg :=
-  fun _ _ _ _ _ _ hB hInv _ _ _ h _ => (clearDeadLeg_both_and_auth w hB hInv h).1
+  fun _ _ _ _ _ _ hB hInv _ _ _ h scope =>
+    (clearDeadLeg_both_and_auth w hB hInv scope.funds.existing h).1
 /-- Compiled `handleClearDeadLeg` (`Op 13`) enforces `DmpAuth w c ms (· ≠ STATUS_RESOLVED)`. -/
 theorem clearDeadLeg_auth_spec (w : TypedWorld) {c metas signers ix hCpi sPost}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (live : ExitViewAuto.ExistingFunded c metas)
     (h : handleClearDeadLeg ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     DmpAuth w c metas (· ≠ STATUS_RESOLVED) :=
-  (clearDeadLeg_both_and_auth w hB hInv h).2
+  (clearDeadLeg_both_and_auth w hB hInv live h).2
 end PromiseCoreWaveHandlersTrade
 end Percolator.Verify
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreWaveHandlersTrade."

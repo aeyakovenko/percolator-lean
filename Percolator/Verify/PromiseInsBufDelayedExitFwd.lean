@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseInsBufDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the queued-exit flow of `InsuranceModule` for insurance (`kind = 0`) and buffer
@@ -16,6 +17,7 @@ import Percolator.Verify.TypedCertifiedInsuranceModule
 import Percolator.Verify.PromiseDelayedExitFwdKit
 
 namespace Percolator.Verify.PromiseInsBufDelayedExitFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame TxForward
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
@@ -233,6 +235,7 @@ local macro "slot!" : term => `(by simp [cancelMetas])
 /-- **CancelWithdraw liveness**: for the receipt owner, compiled `dispatch` commits and clears the queued request
     (pending shares, request slot, unlock slot, exit cap) and restarts the risk clock at the current slot. -/
 theorem ins_buf_cancel_exists (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg)
+    (funded : Funded c (cancelMetas receipt owner))
     (auth : owner ∈ sg) (tag : byteArrayRead ix 0 = 5) (own : (c.acctOrEmpty receipt).owner = pid)
     (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
     (magic : (recOf c receipt).magic = MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner) :
@@ -269,7 +272,7 @@ theorem ins_buf_cancel_exists (S : LocalTxSetup c (cancelMetas receipt owner) sg
   have ex := cancel_exec (h0 := slot!) S.slots.validInput h2 len tg nd ws
       (S.room (by decide)) (stack_aligned S) wr sn ow dl mg ro (f.spanValid fit)
   obtain ⟨t, p, q⟩ := exists_exit_step_of_txExecution (P := P) S signed (W := dirtyData S.slots [⟨0, slot!⟩])
-    ex (fun _ h => h) (by svm_slots_writable)
+    ex (fun _ h => h) (by svm_slots_writable) funded
   exact ⟨t, p, (post_view p ⟨0, slot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq size.symm)).trans
     (q.trans (pre ▸ rfl))⟩
 
@@ -318,6 +321,7 @@ local notation "RM" => requestMetas pool receipt owner mkt
 /-- **RequestWithdraw liveness** (insurance and buffer pools): for the receipt owner with no pending request and
     `0 < req ≤ shares`, compiled `dispatch` commits the request, its request slot, unlock slot and exit cap. -/
 theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
+    (funded : Funded c RM)
     (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0) :
     ∃ t, ExitStep P pid InsuranceModule.dispatch S [⟨1, rslot!⟩] t ∧
       recOf (commitTx c RM sg t) receipt = requested c pool mkt ix (recOf c receipt) := by
@@ -414,7 +418,7 @@ theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signe
     (f1.owned (a1 ▸ R.recOwn)) dl mg rpool ro pos dly pm tot le idl navFit live capFit slotFit
     (f1.spanValid (Nat.le_of_eq z1.symm))
   obtain ⟨t, p, q⟩ := exists_exit_step_of_txExecution (P := P) S signed (W := dirtyData S.slots [⟨1, rslot!⟩])
-    ex (fun _ h => h) (by svm_slots_writable)
+    ex (fun _ h => h) (by svm_slots_writable) funded
   refine ⟨t, p, (post_view p ⟨1, rslot!⟩ receipt (svm_codec InsReceipt)
     (Nat.le_of_eq R.recSize.symm)).trans (q.trans ?_)⟩
   rw [eR, eReq, dE, tE, nE]
@@ -423,12 +427,13 @@ theorem ins_buf_request_withdraw_exists (S : LocalTxSetup c RM sg ix pid) (signe
 /-- **A queued request matures by waiting**: the request's `ExitStep`, then a slot advance of `withdrawDelaySlots`
     (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`Withdraw`'s timer gate). -/
 theorem ins_buf_request_matures_after_delay (S : LocalTxSetup c RM sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
+    (funded : Funded c RM)
     (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0) :
     ∃ t c', ExitStep P pid InsuranceModule.dispatch S [⟨1, rslot!⟩] t ∧
       c' = advanceSlot (commitTx c RM sg t) (c.slot + (poolOf c pool).delay) ∧ c.slot.toNat ≤ c'.slot.toNat ∧
       recOf c' receipt = requested c pool mkt ix (recOf c receipt) ∧
       0 < (recOf c' receipt).pending ∧ (recOf c' receipt).unlock ≤ c'.slot := by
-  obtain ⟨t, p, q⟩ := ins_buf_request_withdraw_exists (P := P) S signed auth R idle
+  obtain ⟨t, p, q⟩ := ins_buf_request_withdraw_exists (P := P) S signed auth funded R idle
   have q' : recOf (advanceSlot (commitTx c RM sg t) (c.slot + (poolOf c pool).delay)) receipt =
       requested c pool mkt ix (recOf c receipt) := q
   exact ⟨t, _, p, rfl, wait_of_delay R.slotFit, q', q' ▸ R.pos, q' ▸ UInt64.le_refl _⟩
@@ -438,6 +443,7 @@ theorem ins_buf_request_matures_after_delay (S : LocalTxSetup c RM sg ix pid) (s
     chain in the same slot (`ExitStep` at the transported setup `S₂'`). -/
 theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
     (S₁ : LocalTxSetup c (cancelMetas receipt owner) sg ix₁ pid) (S₂ : LocalTxSetup c RM sg ix pid)
+    (fc : Funded c (cancelMetas receipt owner)) (fr : Funded c RM)
     (signed : P.Signed sg) (auth : owner ∈ sg) (tag : byteArrayRead ix₁ 0 = 5)
     (R : RequestReady c pid pool receipt owner mkt ix) :
     ∃ t₁ t₂, ExitStep P pid InsuranceModule.dispatch S₁ [⟨0, slot!⟩] t₁ ∧
@@ -446,7 +452,7 @@ theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
         recOf (commitTx (commitTx c (cancelMetas receipt owner) sg t₁) RM sg t₂) receipt =
           requested c pool mkt ix { recOf c receipt with
             pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
-  obtain ⟨t₁, p₁, q₁⟩ := ins_buf_cancel_exists (P := P) S₁ signed auth tag R.recOwn R.recSize R.recMagic R.mine
+  obtain ⟨t₁, p₁, q₁⟩ := ins_buf_cancel_exists (P := P) S₁ signed fc auth tag R.recOwn R.recSize R.recMagic R.mine
   have nP : pool ≠ receipt := S₂.key_ne (i := ⟨0, rslot!⟩) (j := ⟨1, rslot!⟩) (Fin.ne_of_val_ne Nat.zero_ne_one)
   have nM : mkt ≠ receipt :=
     S₂.key_ne (i := ⟨3, rslot!⟩) (j := ⟨1, rslot!⟩) (Fin.ne_of_val_ne (by decide : (3 : Nat) ≠ 1))
@@ -458,7 +464,8 @@ theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
     constructor
     all_goals try simp only [poolOf, mktOf, vP, vM, q₁, sh.owner, sh.size]
     all_goals assumption
-  obtain ⟨t₂, p₂, q₂⟩ := ins_buf_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed auth R₁ (by rw [q₁])
+  obtain ⟨t₂, p₂, q₂⟩ := ins_buf_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed auth
+    (fr.after p₁.toLocalStepPost) R₁ (by rw [q₁])
   refine ⟨t₁, t₂, p₁, _, p₂, q₂.trans ?_⟩
   rw [q₁]
   unfold requested poolOf mktOf

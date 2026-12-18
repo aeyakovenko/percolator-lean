@@ -374,7 +374,8 @@ theorem tokenInitializeAccount3_initVault_step
     {s2 s3 s4 : SvmState} (hHand : s3.cpiHandler = hCpi)
     (hSpLo : 224 ≤ s3.stackSp.toNat) (hSpHi : s3.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hTokKey : b.key 4 = splTokenProgId ∨ b.key 4 = splToken2022ProgId)
-    (hW3 : MemStackOr b.sPre s3 (fun x => inSpan (b.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
+    (hW3 : MemStackOr b.sPre s3 (fun x => (b.acct 1).data.size = 0 ∧
+        inSpan (b.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
       inSpan (AccountView.ownerPtr (b.slotPtr 3)) 213 x))
     (keyAt3 : ∀ i : Fin 6, i.val ∉ [1, 3] → accKey s3 (b.slotPtr i.val) = b.key i)
     (hKeyAt2 : ∀ i : Fin 6, i.val ∉ [1, 3] → accKey s2 (b.slotPtr i.val) = b.key i)
@@ -384,7 +385,8 @@ theorem tokenInitializeAccount3_initVault_step
     (hInit : CPI.tokenInitializeAccount3 (b.slotPtr 4) (b.slotPtr 3) (b.slotPtr 2)
       (AccountView.keyPtr (b.slotPtr 3)) s3 = .ok () s4) :
     s4.readU64 (b.slotPtr 3 + ABI.accDataLenOffset) ≤ 165 ∧
-      MemStackOr b.sPre s4 (fun x => inSpan (b.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
+      MemStackOr b.sPre s4 (fun x => (b.acct 1).data.size = 0 ∧
+        inSpan (b.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
         inSpan (AccountView.ownerPtr (b.slotPtr 3)) 213 x) := by
   have pad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
   have fits (i : Fin 6) := FrameAuto.slot_subspan (nd i)
@@ -425,7 +427,7 @@ theorem tokenInitializeAccount3_initVault_step
         (by simp [FrameAuto.slotSize, ABI.accKeyOffset, pad])) (fits 1) (by decide) (nd 3) (nd 1)
       have vKey3 : accKey s3 (b.slotPtr 3) = b.key 3 :=
         (hW3.readPubkey_disjoint (b.keyPtr_spanValid (i := 3) (nd 3)) fun x hK h => h.elim
-          (not_inSpan_of_spansDisjoint (spansDisjoint_symm d31) hK) fun hv => by
+          (fun h => not_inSpan_of_spansDisjoint (spansDisjoint_symm d31) hK h.2) fun hv => by
             change inSpan (AccountView.keyPtr (b.slotPtr 3)) 32 x at hK
             simp only [inSpan, k3, own3, UInt64.reduceToNat] at hK hv
             omega).trans (b.lift_read_keyPtr (nd 3))

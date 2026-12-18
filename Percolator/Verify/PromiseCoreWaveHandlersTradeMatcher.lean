@@ -220,7 +220,8 @@ theorem Owned.quad {iD iT iL im : Fin n} (dex : Owned b iD Dex.size MAGIC_DEX)
     satisfies the trade relation against the serialized pre-state, the context account is neither the vault
     token account nor program-owned, and after the run it is too short for or lacks the magic of a `Market` or
     portfolio, then the committed chain satisfies `StepFacts`. -/
-theorem matcherStep (hInv : w.Inv c) {iD iT iL iC : Fin n} {mk : Fin n → Prop} {dirty : List Nat}
+theorem matcherStep (hInv : w.Inv c) (funded : ExitViewAuto.ExistingFunded c metas)
+    {iD iT iL iC : Fin n} {mk : Fin n → Prop} {dirty : List Nat}
     (dex : Owned b iD Dex.size MAGIC_DEX) (tk : Owned b iT PflOff.size MAGIC_PORTFOLIO)
     (lp : Owned b iL PflOff.size MAGIC_PORTFOLIO) (mkts : ∀ im, mk im → Owned b im Market.size MAGIC_MARKET)
     {i0 : Fin n} (h0 : mk i0) {ok : DexOp → Prop} (hOk : ∀ k, trOk k → ok k)
@@ -234,11 +235,11 @@ theorem matcherStep (hInv : w.Inv c) {iD iT iL iC : Fin n} {mk : Fin n → Prop}
       a'.data.size < 4 ∨ byteArrayReadU32 a'.data 0 = MAGIC_MRET) :
     StepBoth (DexBucketsRel ok) InsRel w (keptOf true true true) o c (commitTx c metas signers sPost) := by
   have rb {i : Fin n} {sz : UInt64} {mg : UInt32} (x : Owned b i sz mg) :=
-    (TxCommitFrame.readback_of_header ⟨x.nd, x.wr⟩ (hdr_keep mem x.nd fun hi => ctxOwn (by
+    (TxCommitFrame.readback_of_header ⟨x.nd, x.wr⟩ (funded.slot x.wr x.old) (hdr_keep mem x.nd fun hi => ctxOwn (by
       have e : i = iC := Fin.ext (List.mem_singleton.mp hi)
       exact (congrArg ChainAcct.owner (Option.some.inj (ctxOld.symm.trans (e ▸ x.old)))).trans x.is.1))).1
-  refine commit_slots (fun _ => .refl) hInv dex.nd dex.old dex.is (rb dex) ((rel i0 h0).dm.mono hOk) mem
-    (SlotsAvoid.union (SlotsAvoid.of_dirtySlots (b := b) ?_) (SlotsAvoid.of_dirtyDataSlots (b := b) ?_))
+  refine commit_slots (fun _ => .refl) hInv dex.nd dex.old dex.is (rb dex) ((rel i0 h0).dm.mono hOk)
+    (funded.mixedFrame mem ?_ ?_)
   · intro i hi
     rw [show i = iC from Fin.ext (List.mem_singleton.mp hi)]
     have bad {sz : Nat} {mg : UInt32} {a} (ha : (commitTx c metas signers sPost).accts (b.key iC) = some a)
@@ -248,9 +249,9 @@ theorem matcherStep (hInv : w.Inv c) {iD iT iL iC : Fin n} {mk : Fin n → Prop}
       Option.some.inj (ctxOld.symm.trans ha) ▸ ctxOwn
     refine .inr ⟨⟨fun _ ha hm _ => (bad ha hm.2.1 hm.2.2 (by decide) (by decide)).elim,
       fun _ ha hp _ => (bad ha hp.2.1 hp.2.2 (by decide) (by decide)).elim,
-      fun _ ha hm _ => (foreign ha hm.1).elim,
-      fun _ ha hr => (foreign ha hr.1).elim,
-      fun _ ha hm => (foreign ha hm.1).elim⟩, ?_⟩
+      fun _ _ ha hm _ => (foreign ha hm.1).elim,
+      fun _ _ ha hr => (foreign ha hr.1).elim,
+      fun _ _ ha hm => (foreign ha hm.1).elim⟩, ?_⟩
     exact fun _ ha => ⟨fun eq => (ctxKey eq).elim, fun d => (foreign ha d.1).elim, fun m => (foreign ha m.1).elim⟩
   · intro i hi
     rcases hData i hi with rfl | rfl | rfl | mk
@@ -601,7 +602,7 @@ end Handler
 /-- **Opcode 23.** The compiled `handleTradeWithMatcher` preserves the invariant, the frozen fields and the vault
     ledger inequalities, for every offer count, mode and matcher program, and keeps `opKept` and `InsRel`. -/
 theorem tradeWithMatcher_both (w : TypedWorld) : HandlerBoth InsRel w .tradeWithMatcher := by
-  intro c metas sg ix hCpi post hB hInv hPol _ _ run _
+  intro c metas sg ix hCpi post hB hInv hPol _ _ run scope
   obtain ⟨k, mktArr, ctxBuf, sP, sC, M⟩ := twm_mid w hB hInv hPol run
   obtain ⟨seq, pidPtr, ixPtr, after, trail, tail⟩ := M.run
   obtain ⟨mc, hMc, notPid⟩ := M.mc
@@ -700,7 +701,7 @@ theorem tradeWithMatcher_both (w : TypedWorld) : HandlerBoth InsRel w .tradeWith
         omega
     exact keep.trans ((congrArg sC.readU32 (UInt64.add_zero _)).symm.trans magic)
   obtain ⟨h6, -⟩ := M.mkt 0 (UInt64.lt_iff_toNat_lt.mpr (UInt64.le_iff_toNat_le.mp M.k1))
-  exact matcherStep hInv (b := b) (iD := ⟨0, by omega⟩) (iT := ⟨1, by omega⟩) (iL := ⟨3, by omega⟩)
+  exact matcherStep hInv scope.funds.existing (b := b) (iD := ⟨0, by omega⟩) (iT := ⟨1, by omega⟩) (iL := ⟨3, by omega⟩)
     (iC := ⟨5, by omega⟩) (mk := fun i => ∃ j : UInt64, j < k ∧ i.val = 6 + j.toNat) M.dex M.tk M.lp
     (fun i ⟨j, hj, e⟩ => by
       obtain ⟨h, o, -⟩ := M.mkt j hj

@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseCoreWindDownFwd
   Forward existence (G3) of three compiled Core cranks, over ANY chain and `LocalTxSetup`. Every premise is a
@@ -7,7 +8,7 @@
     transaction is a `ProgramAgaveStep`, and the committed market differs only in `status = STATUS_WINDDOWN`.
   * `op19_closeAccount_constructive`: a flat portfolio with zero capital and zero margin totals, signed by its
     stored owner, accepts `CloseAccount` to a distinct writable recipient. `Core.dispatch` returns `.ok`, the
-    transaction is a `ProgramAgaveStep`, the committed portfolio holds zero lamports and the recipient the sum.
+    transaction is a `ProgramAgaveStep`, the portfolio is deleted and the recipient gets its balance.
     The handler also zeroes the data and writes the `MAGIC_CLOSED` tombstone. That readback is not restated here.
     The owner-as-recipient form (duplicate marker) is out of scope: `LocalTxSetup` requires distinct keys.
   * `op16_resolveMarket_constructive` (namespace `PromiseCoreWindDownOpsFwd`): a wind-down market whose open
@@ -25,6 +26,7 @@ import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.ConstructiveExitAuto
 import Percolator.Verify.AbstractSimpleSpecs
 namespace Percolator.Verify.PromiseCoreWindDownCranksFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 
 open LeanSVM LeanSVM.Verify TxForward ConstructiveChainAuto TxCommitFrame Percolator Percolator.TypedAccounts
 open Percolator.Verify.TypedChainComposition
@@ -58,6 +60,7 @@ local notation "M₁" => windDownMetas mktKey
 `Core.dispatch` succeeds on a `StartWindDown` transaction with an empty signer list, the transaction is a
 `ProgramAgaveStep`, and the committed market record differs only in `status = STATUS_WINDDOWN`. -/
 theorem op14_startWindDown_constructive {P : AgavePolicy} (S : LocalTxSetup c M₁ [] ix pid)
+    (funded : Funded c M₁)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) (ha : c.accts mktKey = some a)
     (ho : a.owner = pid) (hs : a.data.size = Market.size.toNat)
     (hm : (Market.readBytes a.data).magic = MAGIC_MARKET)
@@ -108,7 +111,7 @@ theorem op14_startWindDown_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   obtain ⟨⟨⟩, t, cert, post⟩ := exec
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans cert.run
-  have p := constructive_local_step (P := P) S (fun _ h => nomatch h) run cert.mem (by svm_slots_writable)
+  have p := constructive_local_step (P := P) S (fun _ h => nomatch h) run cert.mem (by svm_slots_writable) funded
   obtain ⟨a', found, read⟩ := p.readStruct (S.metaWritable ⟨0, Nat.one_pos⟩ rfl) mktKey (svm_codec Market)
     (Nat.le_of_eq sz.symm)
   exact ⟨t, a', run, p.step, found, read.trans post.eq⟩
@@ -129,7 +132,7 @@ local macro "slot!" : term => `(by simp [closeMetas])
 
 /-- **Op 19, forward.** On any chain holding a flat, emptied portfolio whose owner signs, compiled
 `Core.dispatch` succeeds on a `CloseAccount` transaction, the transaction is a `ProgramAgaveStep`, and the
-commit closes the portfolio: its lamports are zero and the recipient holds the exact sum. -/
+commit deletes the portfolio and credits the exact sum to the recipient. -/
 theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M₃ [owner] ix pid)
     (signed : P.Signed [owner]) (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.closeAccount)
     (ha : c.accts pfl = some a) (ho : a.owner = pid) (hs : a.data.size = PflOff.size.toNat)
@@ -141,10 +144,9 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     (flat : ∀ j < 8, (portfolioLayout.readSlotBytes a.data j).active = 0 ∧
       (portfolioLayout.readSlotBytes a.data j).side = SIDE_FLAT)
     (lam : a.lamports.toNat + (c.acctOrEmpty dest).lamports.toNat < 2 ^ 64) :
-    ∃ t src dst, Core.dispatch ACC_MEM_LO (serializeTx c M₃ [owner] ix pid) = .ok () t ∧
+    ∃ t, Core.dispatch ACC_MEM_LO (serializeTx c M₃ [owner] ix pid) = .ok () t ∧
       P.Step pid Core.dispatch c (commitTx c M₃ [owner] t) [owner] ∧
-      (commitTx c M₃ [owner] t).accts pfl = some src ∧ (commitTx c M₃ [owner] t).accts dest = some dst ∧
-      src.lamports = 0 ∧ dst.lamports.toNat = a.lamports.toNat + (c.acctOrEmpty dest).lamports.toNat := by
+      AbstractSimpleSpecs.CloseCommit c (commitTx c M₃ [owner] t) pfl dest := by
   have f₀ := S.facts 0 slot!
   have f₁ := S.facts 1 slot!
   have f₂ := S.facts 2 slot!
@@ -217,10 +219,8 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   obtain ⟨t, handler⟩ := exec
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans handler
-  obtain ⟨_, -, -, -, ⟨src, dst, hsrc, hdst, zero, sum⟩, -⟩ :=
-    AbstractSimpleSpecs.handleCloseAccount_spec S.bounds handler
-  exact ⟨t, src, dst, run, AgaveConstructiveStep.target_of_ok S.slots signed run, hsrc, hdst, zero,
-    sum.trans (congrArg (·.lamports.toNat + _) (acctOrEmpty_of_lookup ha))⟩
+  obtain ⟨_, -, -, -, effect, -⟩ := AbstractSimpleSpecs.handleCloseAccount_spec S.bounds handler
+  exact ⟨t, run, AgaveConstructiveStep.target_of_ok S.slots signed run, effect⟩
 
 end Op19
 
@@ -247,7 +247,9 @@ theorem startWindDown_witness : ∃ t, Core.dispatch ACC_MEM_LO
     (serializeTx witChain (windDownMetas witMkt.key) [] ⟨#[14]⟩ witMkt.owner) = .ok () t := by
   obtain ⟨t, _, run, -⟩ := op14_startWindDown_constructive (P := witPolicy) (c := witChain) (mktKey := witMkt.key)
     (ix := ⟨#[14]⟩) (pid := witMkt.owner) (a := witMkt) ⟨by decide +kernel, by decide, by decide, by decide⟩
-    ⟨by decide, rfl⟩ rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by
+      unfold Funded
+      decide +kernel) ⟨by decide, rfl⟩ rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel)
   exact ⟨t, run⟩
 
@@ -264,7 +266,7 @@ theorem witPfl_flat : witPfl.data.size = PflOff.size.toNat ∧
 theorem closeAccount_witness : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx witChain
     (closeMetas witPfl.key ⟨0, 0, 0, 0⟩ ⟨7, 7, 7, 7⟩) [⟨0, 0, 0, 0⟩] ⟨#[19]⟩ witPfl.owner) = .ok () t := by
   obtain ⟨size, magic, owner, cap, locked, mm, im, flat⟩ := witPfl_flat
-  obtain ⟨t, _, _, run, -⟩ := op19_closeAccount_constructive (P := witPolicy) (c := witChain) (pfl := witPfl.key)
+  obtain ⟨t, run, -⟩ := op19_closeAccount_constructive (P := witPolicy) (c := witChain) (pfl := witPfl.key)
     (owner := ⟨0, 0, 0, 0⟩) (dest := ⟨7, 7, 7, 7⟩) (ix := ⟨#[19]⟩) (pid := witPfl.owner) (a := witPfl)
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩ (fun _ _ => ⟨trivial, id⟩) ⟨by decide, rfl⟩
     rfl rfl size magic owner cap locked mm im flat (by decide +kernel)
@@ -274,6 +276,8 @@ end Percolator.Verify.PromiseCoreWindDownCranksFwd
 
 /-! ## Op 16 `ResolveMarket` -/
 namespace Percolator.Verify.PromiseCoreWindDownOpsFwd
+
+open LeanSVM.Verify.ExitViewAuto
 
 open LeanSVM LeanSVM.Verify TxForward ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame
 open Percolator Percolator.TypedAccounts Percolator.Verify.TypedChainComposition
@@ -339,6 +343,7 @@ local notation "md" S => AccountView.dataPtr (TxSlotBundle.slotPtr (LocalTxSetup
     succeeds on a `ResolveMarket` transaction with an empty signer list. The step commits only the market,
     whose record becomes `resolved before`. There is no oracle, clock or authority premise. -/
 theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M₂ [] ix pid)
+    (funded : Funded c M₂)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.resolveMarket)
     (hd : c.accts dex = some d) (hdo : d.owner = pid) (hds : d.data.size = Dex.size.toNat)
     (hdm : byteArrayReadU32 d.data 0 = MAGIC_DEX)
@@ -401,7 +406,7 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans cert.run
   have p : ExitStep P pid Core.dispatch S [⟨1, slot!⟩] t :=
-    ⟨constructive_local_step S (fun _ h => nomatch h) run cert.mem (by svm_slots_writable), run⟩
+    ⟨constructive_local_step S (fun _ h => nomatch h) run cert.mem (by svm_slots_writable) funded, run⟩
   obtain ⟨m', found, read⟩ := p.readStruct (S.metaWritable ⟨1, slot!⟩ rfl) mkt (svm_codec Market)
     (Nat.le_of_eq s₁.symm)
   exact ⟨t, m', p, found, read.trans (post.trans (congrArg resolved rd))⟩
@@ -437,7 +442,9 @@ theorem resolveMarket_witness : ∃ t m', Core.dispatch ACC_MEM_LO
   obtain ⟨size, magic, link, wd, z1, z2, z3, z4, z5, pnl⟩ := witMkt_drained
   obtain ⟨t, m', p, found, read⟩ := op16_resolveMarket_constructive (P := witPolicy) (c := witChain)
     (dex := witDex.key) (mkt := witMkt.key) (ix := ⟨#[16]⟩) (pid := witMkt.owner) (d := witDex) (m := witMkt)
-    ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩ ⟨by decide, rfl⟩ rfl rfl
+    ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩ (by
+      unfold Funded
+      decide +kernel) ⟨by decide, rfl⟩ rfl rfl
     (by decide +kernel) (by decide +kernel) rfl rfl size magic link wd z1 z2 z3
     z4 z5 pnl
   exact ⟨t, m', p.run, found, read ▸ rfl, read ▸ by decide +kernel⟩

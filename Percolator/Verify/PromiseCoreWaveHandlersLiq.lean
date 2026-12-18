@@ -317,6 +317,7 @@ theorem mode_byte (hB : AgaveTxBounds c metas signers ix) (b : TxSlotBundle c me
     account checks yields `LiqEntry` and the run of the handler's remainder `k` on the account count
     `metas.length`, the mode byte and the requested quantity. -/
 theorem liq_entry {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (funded : ExitViewAuto.ExistingFunded c metas)
     (b : TxSlotBundle c metas signers ix w.progId 7) (nd : ∀ i, b.nonDup i = true)
     {k : UInt64 → UInt8 → UInt64 → SolanaM Unit}
     (run : (do
@@ -360,7 +361,7 @@ theorem liq_entry {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers 
     ⟨vd, vm, vp, dj 0 1 (by decide) hd hm sd sm, dj 0 2 (by decide) hd hp sd sp, dj 1 2 (by decide) hm hp sm sp⟩
   have E : DmpEntry w b3 hCpi := by
     refine ⟨pf, fun x _ => congrFun (b3.sPreCpi_mem hCpi) x, fun {i x} hi hx => ?_,
-      fun {R} hR => dmpStep hR hInv nd3 wr3 hd hm hp ⟨od, sd, md⟩ ⟨om, sm, mm⟩ ⟨op, sp, mp⟩⟩
+      fun {R} hR => dmpStep hR hInv funded nd3 wr3 hd hm hp ⟨od, sd, md⟩ ⟨om, sm, mm⟩ ⟨op, sp, mp⟩⟩
     have sdOf (j : Fin 3) (hj : j.val ∈ [0, 1, 2]) {sz : UInt64} {a : ChainAcct} (ha : c.accts (b3.key j) = some a)
         (hs : a.data.size = sz.toNat) (h : inSpan (b3.dataPtr j.val) sz x) :=
       slotDirty b3 (nd3 j) hj (acctFit b3 ha hs) h
@@ -413,7 +414,7 @@ local macro "peel_sp_rt " h:ident "," r:ident "," rt:ident "," sp:term "," rtf:t
     bundle, `LiqEntry` and `LiqOut`: the typed state at the mode fork when the capped fee is zero, or at the fee
     transfer otherwise, each with what the mode fork does afterwards (`LiqTail`). -/
 theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBounds c metas signers ix)
-    (hInv : w.Inv c)
+    (hInv : w.Inv c) (funded : ExitViewAuto.ExistingFunded c metas)
     (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     ∃ (b : TxSlotBundle c metas signers ix w.progId 7) (nd : ∀ i, b.nonDup i = true),
       LiqEntry w hB b nd hCpi ∧ LiqOut b (byteArrayRead ix 1 == 1) hCpi sPost := by
@@ -422,7 +423,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
   obtain ⟨b, nd, run⟩ :=
     peel_vault_prefix (ctx := .empty) (hCpi := hCpi) (pid := w.progId) hB run
   simp -zeta only [pure_bind] at run
-  obtain ⟨En, reqQty, run⟩ := liq_entry (hCpi := hCpi) hB hInv b nd run
+  obtain ⟨En, reqQty, run⟩ := liq_entry (hCpi := hCpi) hB hInv funded b nd run
   generalize byteArrayRead ix 1 = mode at run ⊢
   have stable : ((mode == 1) || (mode == 1)) = true → (mode == 0) = false :=
     fun h => beq_iff_eq.mp (Bool.or_self _ ▸ h) ▸ rfl
@@ -895,12 +896,12 @@ theorem liquidate_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
     (h22 : TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
     (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (hScope : w.VaultSeedScope .liquidate metas) :
+    (hScope : w.StepScope .liquidate c metas) :
     StepBoth (DexBucketsRel (liqDexOk ix)) InsRel w (opKept ix .liquidate) .liquidate c
       (commitTx c metas signers sPost) ∧
       ((byteArrayRead ix 1 == 1) = true → LiqMode1Auth w c metas signers) ∧
       DmpAuth w c metas (· ≠ STATUS_RESOLVED) := by
-  obtain ⟨b, nd, En, out⟩ := liq_body hB hInv run
+  obtain ⟨b, nd, En, out⟩ := liq_body hB hInv hScope.funds.existing run
   change StepBoth (DexBucketsRel (liqDexOk ix)) InsRel w
     (keptOf true (byteArrayRead ix 1 == 1) (byteArrayRead ix 1 == 1)) .liquidate _ _ ∧ _ ∧ _
   generalize hM1 : (byteArrayRead ix 1 == 1) = m1 at out ⊢
@@ -951,7 +952,8 @@ theorem liquidate_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
         hk.elim .inl (·.elim (fun e => .inr e) fun ⟨hf, _⟩ => absurd hf (by decide))
       have rewEq : (Dex.read sPost (b.dataPtr 0)).totalRewards = (Dex.read b.sPre (b.dataPtr 0)).totalRewards :=
         T.rewardsEq.trans (R.ctx.rd ▸ dexTrace_rewards_eq dmNoBd.dexStep)
-      refine ⟨quadStep_of_slots hInv (b := b9) (by decide) (iL := 2) (iS := 7) (fun j hj => T.nd j (sel j hj))
+      refine ⟨quadStep_of_slots hInv hScope.funds.existing (b := b9) (by decide) (iL := 2) (iS := 7)
+        (fun j hj => T.nd j (sel j hj))
         (fun j hj => wr9 T.writable j ((sel j hj).imp_left fun _ => by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
           omega)) hd hm hp T.acct isD isM isP T.isPfl
@@ -1014,7 +1016,8 @@ theorem liquidate_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
         (Market.read sC (b.dataPtr 1)) (Market.read sPost (b.dataPtr 1)) :=
       ⟨T.tr.dm.dex, T.tr.dm.buckets, T.tr.dm.mktInv, T.tr.dm.mkt, T.tr.dm.ins, T.tr.dm.bufRel,
         (dexTrace_noFee_of_rewardsEq T.tr.dm.dexStep T.rewardsEq).mono fun _ hk => hk.elim .inl fun e => .inr (.inl e)⟩
-    exact ⟨liq_fee_commit hInv h22 hSig hScope b9 (by decide) (q := 7) (.inr (Nat.le_refl 7)) T.nd hd hm hp T.acct
+    exact ⟨liq_fee_commit hScope.funds hInv h22 hSig hScope.seed b9 (by decide) (q := 7) (.inr (Nat.le_refl 7))
+      T.nd hd hm hp T.acct
       isD isM isP T.isPfl (wr9 T.writable) En.tokProg En.vault En.vaultOwner (pre.weaken fun _ => up.2) signer
       R.xfer T.frame post1 pp1 ⟨dmP, T.tr.pp true, T.tr.pp false⟩ (R.preActive ▸ by decide),
       fun _ => m1_auth T, hDmp⟩
@@ -1039,7 +1042,7 @@ theorem liq_mode1_auth_spec (w : TypedWorld) {c : AccountDb} {metas : List TxAcc
     (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi)
     (h22 : TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.VaultSeedScope .liquidate metas) (hM1 : byteArrayRead ix 1 = 1)
+    (hScope : w.StepScope .liquidate c metas) (hM1 : byteArrayRead ix 1 = 1)
     (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     LiqMode1Auth w c metas signers :=
   (liquidate_both_and_auth w hB hInv hPol h22 hSig run hScope).2.1 (beq_iff_eq.mpr hM1)
@@ -1116,18 +1119,23 @@ variable {k : Pubkey} {a : ChainAcct} (hOld : c.accts k = some a) (hMkt : IsMktA
 include hOld hMkt
 private theorem frame_of_kept {P : Market → Market → Prop}
     (hP : ∀ {o : LiveOp} {m' m : Market}, byteArrayRead ix 0 = o.code → opKept ix o m' = opKept ix o m → P m' m) :
+    (byteArrayRead ix 0 = 19 ∧ (commitTx c metas signers post).accts k = none) ∨
     ∃ a', (commitTx c metas signers post).accts k = some a' ∧ ((IsMktAcct w.progId a' ∧
       P (mktOf a') (mktOf a)) ∨ (byteArrayRead ix 0 = 19 ∧ IsRetiredAcct w.progId a')) := by
   obtain ⟨o, code, kept⟩ := core_dispatch_market_fields_kept hB hInv hPol h22 hSig hScope run
-  obtain ⟨a', lookup, out⟩ := kept k a hOld hMkt
+  by_cases closed : o == .closeAccount ∧ (commitTx c metas signers post).accts k = none
+  · exact .inl ⟨code.trans (beq_iff_eq.mp closed.1 ▸ rfl), closed.2⟩
+  right
+  obtain ⟨a', lookup, out⟩ := kept k (fun op gone => closed ⟨op, gone⟩) a hOld hMkt
   refine ⟨a', lookup, out.imp (fun ⟨isM, e⟩ => ⟨isM, hP code e⟩) fun ⟨cr, ret⟩ => ⟨?_, ret⟩⟩
   rw [code, beq_iff_eq.mp cr]
   rfl
 /-- **#139 oracle-field frame, 21 of 21 opcodes.** If `Core.dispatch` succeeds on any opcode other than 4
     (`UpdateOracle`), opcode 12 (`Liquidate`) in both modes included, the `Market` at `k` remains an
-    initialised `Market` with `markPrice`, `lastOracleSlot`, `kLong` and `kShort` unchanged (or is retired,
+    initialised `Market` with `markPrice`, `lastOracleSlot`, `kLong` and `kShort` unchanged (or is retired or deleted,
     only possible when `ix[0] = 19`, `CloseAccount`). -/
 theorem core_dispatch_oracle_field_frame_21 (hop : byteArrayRead ix 0 ≠ 4) :
+    (byteArrayRead ix 0 = 19 ∧ (commitTx c metas signers post).accts k = none) ∨
     ∃ a', (commitTx c metas signers post).accts k = some a' ∧ ((IsMktAcct w.progId a' ∧
       (mktOf a').markPrice = (mktOf a).markPrice ∧ (mktOf a').lastOracleSlot = (mktOf a).lastOracleSlot ∧
       (mktOf a').kLong = (mktOf a).kLong ∧ (mktOf a').kShort = (mktOf a).kShort) ∨
@@ -1137,10 +1145,11 @@ theorem core_dispatch_oracle_field_frame_21 (hop : byteArrayRead ix 0 ≠ 4) :
     simpa only [oracleF, Prod.mk.injEq] using opKept_oracle e (code ▸ hop)
 /-- **#178 / #182, part 1, 21 of 21 opcodes.** If `Core.dispatch` succeeds on any opcode other than 13
     (`ClearDeadLeg`) and other than a `Liquidate` whose mode byte `ix[1]` is not 1 (the mode-0 bankruptcy close),
-    the `Market` at `k` remains an initialised `Market` with `cumBadDebtPaid` unchanged (or is retired, only
+    the `Market` at `k` remains an initialised `Market` with `cumBadDebtPaid` unchanged (or is retired or deleted, only
     possible when `ix[0] = 19`, `CloseAccount`). A mode-1 `Liquidate` (takeover) is covered. -/
 theorem core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21 (hop : byteArrayRead ix 0 ≠ 13)
     (hMode : byteArrayRead ix 0 = 12 → byteArrayRead ix 1 = 1) :
+    (byteArrayRead ix 0 = 19 ∧ (commitTx c metas signers post).accts k = none) ∨
     ∃ a', (commitTx c metas signers post).accts k = some a' ∧ ((IsMktAcct w.progId a' ∧
       (mktOf a').cumBadDebtPaid = (mktOf a).cumBadDebtPaid) ∨
       (byteArrayRead ix 0 = 19 ∧ IsRetiredAcct w.progId a')) :=
@@ -1148,11 +1157,12 @@ theorem core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21 (hop : byteArrayRe
     opKept_bad e (code ▸ hop) (code ▸ hMode)
 /-- **#178 / #182, part 2, 21 of 21 opcodes.** If `Core.dispatch` succeeds on any opcode other than 13, 16, 17, 24,
     25 and other than a `Liquidate` whose mode byte `ix[1]` is not 1, the `Market` at `k` remains an initialised
-    `Market` with `buffer` unchanged (or is retired, only possible when `ix[0] = 19`, `CloseAccount`). A mode-1
+    `Market` with `buffer` unchanged (or is retired or deleted, only for `ix[0] = 19`, `CloseAccount`). A mode-1
     `Liquidate` (takeover) is covered. -/
 theorem core_dispatch_nonbankrupt_preserves_buffer_21
     (hop : byteArrayRead ix 0 ∉ ([13, 16, 17, 24, 25] : List UInt8))
     (hMode : byteArrayRead ix 0 = 12 → byteArrayRead ix 1 = 1) :
+    (byteArrayRead ix 0 = 19 ∧ (commitTx c metas signers post).accts k = none) ∨
     ∃ a', (commitTx c metas signers post).accts k = some a' ∧ ((IsMktAcct w.progId a' ∧
       (mktOf a').buffer = (mktOf a).buffer) ∨ (byteArrayRead ix 0 = 19 ∧ IsRetiredAcct w.progId a')) :=
   frame_of_kept hB hInv hPol h22 hSig hScope run hOld hMkt fun code e =>
@@ -1161,7 +1171,7 @@ end Headlines
 /-- `typedChainTrace_preserves_globalInv` with its `WaveHandlers` premise discharged. -/
 theorem core_compiled_trace_preserves_globalInv {w : TypedWorld} {log : List StepRec} {c0 cN : AccountDb}
     (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
-    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.Frozen c0 cN :=
+    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.FrozenAlong StepRec.post log c0 cN :=
   typedChainTrace_preserves_globalInv (core_wave_handlers w) tr h0
 /-- `typedChainTrace_no_unauthorized_outflow` with its `WaveHandlers` premise discharged. -/
 theorem core_compiled_trace_no_unauthorized_outflow {w : TypedWorld} {log : List StepRec} {c0 cN : AccountDb}

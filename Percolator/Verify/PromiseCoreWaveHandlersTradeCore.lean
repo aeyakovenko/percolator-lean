@@ -636,7 +636,8 @@ variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
     portfolios in slots `iL` and `iS`: if the run writes only stack memory and the data of those four slots and
     the typed post-state satisfies the trade relation against the serialized pre-state, the committed chain
     satisfies `StepFacts`. -/
-theorem quadStep_of_slots {sPost : SvmState} (hInv : w.Inv c) {n : Nat} {b : TxSlotBundle c metas signers ix w.progId n}
+theorem quadStep_of_slots {sPost : SvmState} (hInv : w.Inv c)
+    (funded : ExitViewAuto.ExistingFunded c metas) {n : Nat} {b : TxSlotBundle c metas signers ix w.progId n}
     (h2 : 2 ≤ n) {iL iS : Fin n} (nd : ∀ i : Fin n, i.val ∈ [0, 1, iL.val, iS.val] → b.nonDup i = true)
     (wr : ∀ i : Fin n, i.val ∈ [0, 1, iL.val, iS.val] → metaIsWritable metas (b.key i) = true) {d m p q : ChainAcct}
     (hd : c.accts (b.key ⟨0, by omega⟩) = some d) (hm : c.accts (b.key ⟨1, by omega⟩) = some m)
@@ -649,8 +650,10 @@ theorem quadStep_of_slots {sPost : SvmState} (hInv : w.Inv c) {n : Nat} {b : TxS
     (post : TR ⟨b.dataPtr 0, b.dataPtr 1, fun x => cond x (b.dataPtr iL.val) (b.dataPtr iS.val)⟩ b.sPre sPost)
     (hLive : (Market.read b.sPre (b.dataPtr 1)).status ≠ STATUS_RESOLVED) :
     StepBoth (DexBucketsRel ok) InsRel w (keptOf true true true) o c (commitTx c metas signers sPost) := by
-  have rb (i : Fin n) (hi : i.val ∈ [0, 1, iL.val, iS.val]) : TxCommitFrame.SlotReadback b sPost i :=
-    (TxCommitFrame.readback_of_header ⟨nd i hi, wr i hi⟩ (hdr_clean frame (nd i hi))).1
+  have rb (i : Fin n) (hi : i.val ∈ [0, 1, iL.val, iS.val])
+      {a} (old : c.accts (b.key i) = some a) : TxCommitFrame.SlotReadback b sPost i :=
+    (TxCommitFrame.readback_of_header ⟨nd i hi, wr i hi⟩ (funded.slot (wr i hi) old)
+      (hdr_clean frame (nd i hi))).1
   have m0 : (⟨0, by omega⟩ : Fin n).val ∈ [0, 1, iL.val, iS.val] := by simp
   have dm : DM ok true true (Dex.read b.sPre (b.dataPtr 0)) (Dex.read sPost (b.dataPtr 0))
       (Market.read b.sPre (b.dataPtr 1)) (Market.read sPost (b.dataPtr 1)) := by
@@ -659,20 +662,19 @@ theorem quadStep_of_slots {sPost : SvmState} (hInv : w.Inv c) {n : Nat} {b : TxS
     · exact ⟨base.dex, base.buckets, base.mktInv, base.mkt, base.ins, base.bufRel,
         (dexTrace_noFee_of_rewardsEq base.dexStep hRw).mono fun _ hk => hOk _ (hk.imp_right .inl)⟩
     · exact base.mono fun _ hk => hOk _ (hk.imp_right (·.imp_right fun hf => ⟨hf, hRw⟩))
-  refine commit_slots (fun _ => .refl) hInv (nd _ m0) hd isD (rb _ m0) dm frame
-    (SlotsAvoid.of_dirtyDataSlots (b := b) ?_)
+  refine commit_slots (fun _ => .refl) hInv (nd _ m0) hd isD (rb _ m0 hd) dm (funded.dataFrame frame ?_)
   intro i hi
-  have read := rb i hi
+  have read {a} (old : c.accts (b.key i) = some a) := rb i hi old
   have canon := nd i hi
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
   rcases hi with h | h | h | h
   · exact .inl (congrArg b.key (Fin.ext h))
   · obtain rfl : i = ⟨1, h2⟩ := Fin.ext h
-    exact .inr (.market hInv canon hm isM read dm dm.ins (dm.bufRel hLive))
+    exact .inr (.market hInv canon hm isM (read hm) dm dm.ins (dm.bufRel hLive))
   · obtain rfl : i = iL := Fin.ext h
-    exact .inr (.portfolio hInv canon hp isP read (post.pp true))
+    exact .inr (.portfolio hInv canon hp isP (read hp) (post.pp true))
   · obtain rfl : i = iS := Fin.ext h
-    exact .inr (.portfolio hInv canon hq isQ read (post.pp false))
+    exact .inr (.portfolio hInv canon hq isQ (read hq) (post.pp false))
 end Commit
 
 /-- Bilateral trade authorization (`Op 11`): distinct long/short portfolios, each signed by its owner. -/
@@ -755,6 +757,7 @@ private theorem trade_auth_of_checks {w : TypedWorld} {c : AccountDb} {ms : List
 
 private theorem trade_both_and_auth (w : TypedWorld)
     {c metas signers ix hCpi sPost} (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
+    (funded : ExitViewAuto.ExistingFunded c metas)
     (run : handleTrade ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     StepBoth (DexBucketsRel (opDexOk ix .trade)) InsRel w (keptOf true true true) .trade c
       (commitTx c metas signers sPost) ∧ TradeAuth w c metas signers := by
@@ -835,7 +838,7 @@ private theorem trade_both_and_auth (w : TypedWorld)
           tradeNettedCore_live (qf.f true).vm (by omega) (by omega) r⟩
     have livePre : (Market.read b.sPre (b.dataPtr 1)).status ≠ STATUS_RESOLVED :=
       (Market.read_eq_of_memStackOr (qf.f true).vm still fun _ _ h => h) ▸ liveK
-    refine quadStep_of_slots hInv (by decide) (iL := 2) (iS := 4) (fun i hi => nd i (sel i hi).1 (sel i hi).2)
+    refine quadStep_of_slots hInv funded (by decide) (iL := 2) (iS := 4) (fun i hi => nd i (sel i hi).1 (sel i hi).2)
       (fun i hi => wr i (sel i hi).1 (sel i hi).2) hd hm hp hq ⟨od, sd, md⟩ ⟨om, sm, mm⟩ ⟨op, sp, mp⟩ ⟨oq, sq, mq⟩
       (fun x hx => (ft.mem x fun h => hx (h.elim (fun lt => .inl (by omega)) fun h => .inr (by
         simp only [TradeW, SolventW, TxCpiFrameAuto.Rec.iff_sub] at h
@@ -864,14 +867,15 @@ private theorem trade_both_and_auth (w : TypedWorld)
 /-- **Opcode 11.** The compiled `handleTrade` preserves the invariant, the frozen fields and the vault ledger
     inequalities, in every mode, and keeps `opKept`, `InsRel`, `BufRel` and `DexBucketsRel`. -/
 theorem trade_both (w : TypedWorld) : HandlerBoth InsRel w .trade :=
-  fun _ _ _ _ _ _ hB hInv _ _ _ run _ => (trade_both_and_auth w hB hInv run).1
+  fun _ _ _ _ _ _ hB hInv _ _ _ run scope => (trade_both_and_auth w hB hInv scope.funds.existing run).1
 
 /-- Compiled `handleTrade` (`Op 11`) enforces `TradeAuth` on success. -/
 theorem trade_auth_spec (w : TypedWorld) {c : AccountDb} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBounds c ms sg ix) (hInv : w.Inv c)
+    (funded : ExitViewAuto.ExistingFunded c ms)
     (hRun : handleTrade ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () sPost) :
     TradeAuth w c ms sg :=
-  (trade_both_and_auth w hB hInv hRun).2
+  (trade_both_and_auth w hB hInv funded hRun).2
 
 end Percolator.Verify.PromiseCoreWaveHandlersTradeCore
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreWaveHandlersTradeCore."

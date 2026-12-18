@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseCoreTradeFwd
   Forward existence of the compiled Core `Trade` (`Op 11`), mode 1: a bilateral reduce-only close, PARTIAL or FULL
@@ -22,6 +23,7 @@ import Percolator.Verify.PromiseCoreKernelFwd
 import Percolator.Verify.PromiseCoreWindDownFwd
 
 namespace Percolator.Verify.PromiseCoreKernelFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.ExecAuto Percolator.Core.Kernels
 open Percolator.Core.Kernels.Specs Percolator.Core.TradeAndLiqOps TxForward ConstructiveChainAuto ConstructiveExitAuto
@@ -399,6 +401,7 @@ section Headline
 variable {c : Chain} {signers : List Pubkey} {ix : ByteArray} {pid dex mkt pL oL pS oS : Pubkey}
 theorem core_dispatch_bilateral_reduce_close_exists {P : AgavePolicy}
     (S : LocalTxSetup c (tradeMetas dex mkt pL oL pS oS) signers ix pid) (signed : P.Signed signers)
+    (funded : Funded c (tradeMetas dex mkt pL oL pS oS))
     (tag : byteArrayRead ix 0 = IxOp.trade) {D : Dex} {M : Market} {HL HS : PortfolioHeader} {LL LS : Leg}
     {iL iS : UInt64} (hiL : iL.toNat < 8) (hiS : iS.toNat < 8) (w : TradeWire S D M HL HS)
     (ll : Leg.read S.slots.sPre (legPtrAt (dat S 2) iL) = LL)
@@ -438,7 +441,7 @@ theorem core_dispatch_bilateral_reduce_close_exists {P : AgavePolicy}
       (S.dataFootprint (i := ⟨0, slot!⟩) (by simp) z0 x) fun hx => hx.elim
       (S.dataFootprint (i := ⟨1, slot!⟩) (by simp) z1 x) fun hx => hx.elim
       (S.dataFootprint (i := ⟨2, slot!⟩) (by simp) z2 x) (S.dataFootprint (i := ⟨4, slot!⟩) (by simp) z4 x))
-      (by svm_slots_writable), runD⟩
+      (by svm_slots_writable) funded, runD⟩
   obtain ⟨mk', found, read⟩ := p.readStruct (S.metaWritable ⟨1, slot!⟩ rfl) mkt (svm_codec Market) z1
   exact ⟨t, mk', p, found, read.trans cl.2.1, cl⟩
 end Headline
@@ -515,8 +518,12 @@ theorem partial_witness :
         rw [ite_eq_left (by decide +kernel : byteArrayReadU64 wIx 10 > wM.markPrice)]
         exact ⟨by decide +kernel, by decide +kernel, fun j hj ne => .inl ((congrArg Leg.active (lgS j hj)).trans
           (others ⟨j.toNat, hj⟩ fun e => ne (UInt64.toNat_inj.mp e)))⟩⟩
+  have live : Funded wChain wMetas := by
+    unfold Funded
+    decide +kernel
   obtain ⟨t, mk', p, found, read, -⟩ := core_dispatch_bilateral_reduce_close_exists (P := witPolicy) S
-    (fun _ _ => ⟨trivial, id⟩) (by decide) (by decide) (by decide) w (lgL 0 (by decide)) (lgS 0 (by decide)) h
+    (fun _ _ => ⟨trivial, id⟩) live
+    (by decide) (by decide) (by decide) w (lgL 0 (by decide)) (lgS 0 (by decide)) h
   exact ⟨t, mk', p.run, found, read ▸ by decide +kernel⟩
 
 end Percolator.Verify.PromiseCoreKernelFwd

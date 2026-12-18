@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.TypedChainComposition
   Typed `AccountDb` / `ChainTrace` composition over the compiled `Percolator.Core.dispatch` / `entrypoint`.
@@ -211,33 +212,38 @@ def TypedChainGlobalInv (db : AccountDb) (dexKey : Pubkey) : Prop :=
   ∃ progId vaultKey, TypedChainGlobalInvAt progId vaultKey db dexKey
 theorem TypedChainGlobalInvAt.toInv {progId vaultKey : Pubkey} {db : AccountDb} {dexKey : Pubkey}
     (h : TypedChainGlobalInvAt progId vaultKey db dexKey) : TypedChainGlobalInv db dexKey := ⟨progId, vaultKey, h⟩
-def AuthFrozen (progId dexKey : Pubkey) (c c' : AccountDb) : Prop :=
+/-- Rules and authority keys stay fixed on the indicated account lifetimes. -/
+def AuthFrozen (progId dexKey : Pubkey) (c c' : AccountDb) (kept : Pubkey → Prop) : Prop :=
   (∀ dA, c.accts dexKey = some dA → IsDexAcct progId dA →
     ∃ dA', c'.accts dexKey = some dA' ∧ IsDexAcct progId dA' ∧
       (dexOf dA').quoteMint = (dexOf dA).quoteMint ∧ (dexOf dA').vaultPda = (dexOf dA).vaultPda) ∧
-  (∀ k a, c.accts k = some a → IsMktAcct progId a → (mktOf a).dex = dexKey →
+  (∀ k, kept k → ∀ a, c.accts k = some a → IsMktAcct progId a → (mktOf a).dex = dexKey →
     ∃ a', c'.accts k = some a' ∧
       ((IsMktAcct progId a' ∧ (mktOf a').dex = dexKey ∧ mktFrozenFields (mktOf a') = mktFrozenFields (mktOf a))
         ∨ IsRetiredAcct progId a')) ∧
-  (∀ k a, c.accts k = some a → IsRetiredAcct progId a → ∃ a', c'.accts k = some a' ∧ IsRetiredAcct progId a')
-theorem AuthFrozen.refl (progId dexKey : Pubkey) (c : AccountDb) : AuthFrozen progId dexKey c c :=
+  (∀ k, kept k → ∀ a, c.accts k = some a → IsRetiredAcct progId a →
+    ∃ a', c'.accts k = some a' ∧ IsRetiredAcct progId a')
+theorem AuthFrozen.refl (progId dexKey : Pubkey) (c : AccountDb) {kept : Pubkey → Prop} :
+    AuthFrozen progId dexKey c c kept :=
   ⟨fun dA h hl => ⟨dA, h, hl, rfl, rfl⟩,
-   fun _ a h hl hd => ⟨a, h, Or.inl ⟨hl, hd, rfl⟩⟩, fun _ a h hr => ⟨a, h, hr⟩⟩
+   fun _ _ a h hl hd => ⟨a, h, Or.inl ⟨hl, hd, rfl⟩⟩, fun _ _ a h hr => ⟨a, h, hr⟩⟩
 theorem AuthFrozen.trans {progId dexKey : Pubkey} {c1 c2 c3 : AccountDb}
-    (h12 : AuthFrozen progId dexKey c1 c2) (h23 : AuthFrozen progId dexKey c2 c3) :
-    AuthFrozen progId dexKey c1 c3 := by
+    {first next kept : Pubkey → Prop}
+    (h12 : AuthFrozen progId dexKey c1 c2 first) (h23 : AuthFrozen progId dexKey c2 c3 next)
+    (both : ∀ k, kept k → first k ∧ next k) :
+    AuthFrozen progId dexKey c1 c3 kept := by
   obtain ⟨d12, m12, r12⟩ := h12
   obtain ⟨d23, m23, r23⟩ := h23
   refine ⟨fun dA h hl => let ⟨dA2, h2, hl2, q2, v2⟩ := d12 dA h hl
       let ⟨dA3, h3, hl3, q3, v3⟩ := d23 dA2 h2 hl2
       ⟨dA3, h3, hl3, q3.trans q2, v3.trans v2⟩,
-    fun k a h hl hd => ?_, fun k a h hr => let ⟨a2, h2, hr2⟩ := r12 k a h hr
-      r23 k a2 h2 hr2⟩
-  obtain ⟨a2, h2, ⟨hl2, hd2, hk2⟩ | hr2⟩ := m12 k a h hl hd
-  · obtain ⟨a3, h3, ⟨hl3, hd3, hk3⟩ | hr3⟩ := m23 k a2 h2 hl2 hd2
+    fun k live a h hl hd => ?_, fun k live a h hr => let ⟨a2, h2, hr2⟩ := r12 k (both k live).1 a h hr
+      r23 k (both k live).2 a2 h2 hr2⟩
+  obtain ⟨a2, h2, ⟨hl2, hd2, hk2⟩ | hr2⟩ := m12 k (both k live).1 a h hl hd
+  · obtain ⟨a3, h3, ⟨hl3, hd3, hk3⟩ | hr3⟩ := m23 k (both k live).2 a2 h2 hl2 hd2
     · exact ⟨a3, h3, Or.inl ⟨hl3, hd3, hk3.trans hk2⟩⟩
     · exact ⟨a3, h3, Or.inr hr3⟩
-  · exact (r23 k a2 h2 hr2).imp fun a3 ⟨h3, hr3⟩ => ⟨h3, Or.inr hr3⟩
+  · exact (r23 k (both k live).2 a2 h2 hr2).imp fun a3 ⟨h3, hr3⟩ => ⟨h3, Or.inr hr3⟩
 
 /-! ## 3. Typed world, ledger, and the per-handler obligation interface -/
 structure TypedWorld where
@@ -307,12 +313,16 @@ theorem vaultPdaTargetSeedUnique (otherKey : Pubkey) (otherBump : UInt8)
 def VaultSeedScope (o : LiveOp) (metas : List TxAccMeta) : Prop :=
   o.isOutflow = true → ∀ (hi : 0 < metas.length) (bump : UInt8),
     w.vaultSeedDomain (pda3SeedsBytes TAG_DEX_VAULT (metas[0]'hi).key bump)
+/-- Funding is checked against the input ledger. New accounts may start empty. -/
+structure StepScope (o : LiveOp) (c : AccountDb) (metas : List TxAccMeta) : Prop where
+  funds : ExitViewAuto.TransferFunds c metas
+  seed : w.VaultSeedScope o metas
 /-- Scope for the successful dispatch of the serialized instruction. -/
 def TxVaultScope (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey)
     (ix : ByteArray) (hCpi : VerifyCpiHandler) : Prop :=
   ∀ (o : LiveOp) (post : SvmState), byteArrayRead ix 0 = o.code →
     Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () post →
-    w.VaultSeedScope o metas
+    w.StepScope o c metas
 theorem vaultKey_not_mem_signers {signers : List Pubkey}
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers) :
     w.vaultKey ∉ signers := fun hMem =>
@@ -324,7 +334,15 @@ abbrev AgaveTrace : AccountDb → AccountDb → Prop :=
   ProgramAgaveTrace w.progId Percolator.Core.dispatch w.isOffCurve (fun k => k = w.vaultKey)
     w.allowedSigners w.allowedInboundPdas (fun _ => True)
 abbrev Inv (c : AccountDb) : Prop := TypedChainGlobalInvAt w.progId w.vaultKey c w.dexKey
-abbrev Frozen (c c' : AccountDb) : Prop := AuthFrozen w.progId w.dexKey c c'
+abbrev Frozen (c c' : AccountDb) : Prop :=
+  AuthFrozen w.progId w.dexKey c c' (fun k => c'.accts k ≠ none)
+/-- A deletion ends the old lifetime even if a later transaction reuses the address. -/
+abbrev FrozenAlong {α : Type} (post : α → AccountDb) (log : List α) (c c' : AccountDb) : Prop :=
+  AuthFrozen w.progId w.dexKey c c' (fun k => ∀ r ∈ log, (post r).accts k ≠ none)
+theorem frozen_snoc {α : Type} {post : α → AccountDb} {log : List α} {r : α} {c x : AccountDb}
+    (first : w.FrozenAlong post log c x) (next : w.Frozen x (post r)) :
+    w.FrozenAlong post (log ++ [r]) c (post r) :=
+  first.trans next fun k keep => ⟨fun a h => keep a (List.mem_append_left _ h), keep r (by simp)⟩
 def vaultBal (c : AccountDb) : Nat := (dexOf (c.acctOrEmpty w.dexKey)).vaultBalance.toNat
 def splBal (c : AccountDb) : Nat := (c.acctOrEmpty w.vaultKey).splAmount.toNat
 def liabilities (c : AccountDb) : Nat :=
@@ -348,7 +366,7 @@ def HandlerPost (w : TypedWorld) (o : LiveOp)
     Token2022NoOwnerEscalation w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    w.VaultSeedScope o metas → Q metas signers ix c (commitTx c metas signers sPost)
+    w.StepScope o c metas → Q metas signers ix c (commitTx c metas signers sPost)
 theorem HandlerPost.map {w : TypedWorld} {o : LiveOp} {P Q} (h : HandlerPost w o P)
     (f : ∀ ms sg ix c t, P ms sg ix c t → Q ms sg ix c t) : HandlerPost w o Q :=
   fun _ _ _ _ _ _ b inv pol esc sig run scope => f _ _ _ _ _ (h _ _ _ _ _ _ b inv pol esc sig run scope)
@@ -434,7 +452,7 @@ theorem CustodyFrame.preserve {token : ChainAcct → Prop} {w : TypedWorld} {c c
   refine ⟨⟨{ dA with lamports := lamD }, vA', hD', hDl, hVk, hBk, hV', hVi', hMint'.trans hMint,
       hOwn'.trans hOwn, hDel'.trans hDel, hCls'.trans hCls, Nat.le_trans hBack hAmt,
       fun k a2 h2 hl hd => ?_, fun k a2 h2 hl hd => ?_⟩,
-    ⟨fun _ h _ => ?_, fun k a h hl hd => ?_, fun k a h hr => ?_⟩, ledger ▸ Nat.add_le_add_right balance _, balance⟩
+    ⟨fun _ h _ => ?_, fun k _ a h hl hd => ?_, fun k _ a h hr => ?_⟩, ledger ▸ Nat.add_le_add_right balance _, balance⟩
   · obtain ⟨a1, _, h1, rfl⟩ := back k a2 h2 hl.1 fun h =>
       absurd (hl.2.2.symm.trans h) (show MAGIC_MARKET ≠ 0 by decide)
     exact hMk k a1 h1 hl hd
@@ -475,7 +493,7 @@ inductive TypedChainStep (w : TypedWorld) : StepKind → AccountDb → AccountDb
       (h22 : Token2022NoOwnerEscalation w.progId hCpi)
       (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
       (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-      (hScope : w.VaultSeedScope o metas) :
+      (hScope : w.StepScope o c metas) :
       TypedChainStep w (.live o) c (commitTx c metas signers sPost)
 /-- A successful `Core.dispatch` on a serialized transaction ran the handler of its first instruction byte. -/
 theorem routeOK {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -562,7 +580,7 @@ theorem TypedChainTrace.of_programAgaveTrace {w : TypedWorld} {c0 cN : AccountDb
   | step _ hs ih => exact ih.elim fun _ htr => hs.typed.elim fun _ hk => ⟨_, htr.step hk⟩
 theorem typedChainTrace_facts {w : TypedWorld} (H : WaveHandlers w) {log : List StepRec}
     {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
-    w.Inv cN ∧ w.Frozen c0 cN ∧ (∀ r ∈ log, w.Inv r.pre ∧ StepFacts w r.kind r.pre r.post) ∧
+    w.Inv cN ∧ w.FrozenAlong StepRec.post log c0 cN ∧ (∀ r ∈ log, w.Inv r.pre ∧ StepFacts w r.kind r.pre r.post) ∧
     w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 := by
   induction tr with
   | refl => exact ⟨h0, AuthFrozen.refl _ _ _, fun _ hr => absurd hr (List.not_mem_nil), Nat.le_refl _⟩
@@ -570,7 +588,7 @@ theorem typedChainTrace_facts {w : TypedWorld} (H : WaveHandlers w) {log : List 
     obtain ⟨hI, hF, hL, hS⟩ := ih h0
     have hf := h.facts H hI
     obtain ⟨hI', hF', hS', _⟩ := id hf
-    exact ⟨hI', hF.trans hF', by grind, by omega⟩
+    exact ⟨hI', w.frozen_snoc hF hF', by grind, by omega⟩
 
 /-! ## 6. Top-level protocol security theorems -/
 theorem TypedWorld.inv_ledger {w : TypedWorld} {c : AccountDb} (h : w.Inv c) :
@@ -580,14 +598,14 @@ theorem TypedWorld.inv_ledger {w : TypedWorld} {c : AccountDb} (h : w.Inv c) :
   exact AgaveAuto.acctOrEmpty_eq_of_lookup hD ▸ AgaveAuto.acctOrEmpty_eq_of_lookup hV ▸ ⟨hBk, hBack⟩
 theorem typedChainTrace_preserves_globalInv {w : TypedWorld} (H : WaveHandlers w)
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
-    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.Frozen c0 cN :=
+    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.FrozenAlong StepRec.post log c0 cN :=
   (typedChainTrace_facts H tr h0).elim fun hI h => ⟨hI, hI.toInv, h.1⟩
 theorem programAgaveTrace_preserves_globalInv {w : TypedWorld} (H : WaveHandlers w) {c0 cN : AccountDb}
     {tr : w.AgaveTrace c0 cN} (hScope : VaultScopedTrace w tr) (h0 : w.Inv c0) :
-    w.Inv cN ∧ w.Frozen c0 cN :=
-  let ⟨_, htr⟩ := TypedChainTrace.of_programAgaveTrace hScope
+    w.Inv cN ∧ ∃ log, TypedChainTrace w log c0 cN ∧ w.FrozenAlong StepRec.post log c0 cN :=
+  let ⟨log, htr⟩ := TypedChainTrace.of_programAgaveTrace hScope
   let h := typedChainTrace_preserves_globalInv H htr h0
-  ⟨h.1, h.2.2⟩
+  ⟨h.1, log, htr, h.2.2⟩
 theorem typedChainTrace_vault_never_insolvent {w : TypedWorld} (H : WaveHandlers w)
     {log : List StepRec} {c0 cN : AccountDb} (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
     w.liabilities cN = w.vaultBal cN ∧ w.vaultBal cN ≤ w.splBal cN ∧
@@ -677,7 +695,7 @@ def InsDepositShape (w : TypedWorld) (c c' : AccountDb) : Prop :=
 def HandlerInsDeposit (w : TypedWorld) : Prop :=
   ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
     (hCpi : VerifyCpiHandler) (sPost : SvmState),
-    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
+    AgaveTxBounds c metas signers ix → ExitViewAuto.TransferFunds c metas → w.Inv c → CpiPolicyAgave w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     LiveOp.handler .depositInsurance ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
     InsDepositShape w c (commitTx c metas signers sPost)
@@ -710,9 +728,9 @@ theorem typedChainTrace_late_depositor_ins_floor {w : TypedWorld} (H : WaveHandl
   fun r hr hk => typedChainTrace_forall_steps H (P := fun k c c' => k = .live .depositInsurance →
     LateDepositorFloor w c c') (fun k c c' hInv hStep hk => by
       cases hStep with
-      | live o c metas signers ix hCpi sPost hB hPol _ hSign hRun _ =>
+      | live o c metas signers ix hCpi sPost hB hPol _ hSign hRun scope =>
         cases hk
-        exact lateDepositorFloor_of_shape (hIns c metas signers ix hCpi sPost hB hInv hPol hSign hRun)
+        exact lateDepositorFloor_of_shape (hIns c metas signers ix hCpi sPost hB scope.funds hInv hPol hSign hRun)
       | _ => cases hk) tr h0 r hr hk
 
 /-! ## 7. Non-saturation of the biased `K_side` index under an honest keeper -/

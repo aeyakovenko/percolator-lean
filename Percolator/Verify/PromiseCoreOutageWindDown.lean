@@ -245,7 +245,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.TypedAccounts in
 /-- Compiled `Op StartWindDown` succeeds only on an `ACTIVE` market whose oracle staleness exceeds
     `maxStaleness`, and its whole effect is `status := STATUS_WINDDOWN`. No signer is consulted. -/
 theorem compiled_startWindDown_needs_stale_oracle {c metas signers ix p t}
-    (bounds : AgaveTxBounds c metas signers ix)
+    (bounds : AgaveTxBounds c metas signers ix) (funded : ExitViewAuto.ExistingFunded c metas)
     (run : Core.SimpleOps.handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     ∃ b : StartWindDownAccs.Bundle c metas signers ix p,
       (Market.readBytes b.mktAcct.data).status = STATUS_ACTIVE ∧
@@ -254,18 +254,20 @@ theorem compiled_startWindDown_needs_stale_oracle {c metas signers ix p t}
           then b.tx.sPre.slot - (Market.readBytes b.mktAcct.data).lastOracleSlot else 0) ∧
       ∃ a, (commitTx c metas signers t).accts b.mktKey = some a ∧
         Market.readBytes a.data = { Market.readBytes b.mktAcct.data with status := STATUS_WINDDOWN } := by
-  obtain ⟨b, hAct, hStale, ⟨a, ha, -, -, hPost⟩, -⟩ := AbstractSimpleSpecs.handleStartWindDown_spec bounds run
+  obtain ⟨b, hAct, hStale, ⟨a, ha, -, -, hPost⟩, -⟩ :=
+    AbstractSimpleSpecs.handleStartWindDown_spec bounds funded run
   exact ⟨b, hAct, hStale, a, ha, hPost⟩
 
 open LeanSVM LeanSVM.Verify Percolator in
 /-- Compiled `Op WithdrawCollateral` succeeds only when the portfolio's stored owner signed. -/
 theorem compiled_withdraw_needs_owner_signature {c metas signers ix pid hCpi post}
     (hB : AgaveTxBounds c metas signers ix) (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
+    (funds : ExitViewAuto.TransferFunds c metas)
     (h : Core.VaultOps.handleWithdrawCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) =
       .ok () post) :
     ∃ b : TxSlotBundle c metas signers ix pid 7,
       (PortfolioHeader.read b.sPre (b.dataPtr 1)).owner = b.key 2 ∧ b.key 2 ∈ signers := by
-  obtain ⟨b, auth, -, owner, -⟩ := AbstractVaultSpecs.handleWithdrawCollateral_spec hB hPol hNe22 h
+  obtain ⟨b, auth, -, owner, -⟩ := AbstractVaultSpecs.handleWithdrawCollateral_spec hB hPol hNe22 funds h
   exact ⟨b, owner, auth.signer⟩
 
 /-! ## 6. Non-vacuous witness -/

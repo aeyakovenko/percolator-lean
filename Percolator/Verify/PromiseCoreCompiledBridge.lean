@@ -1,6 +1,6 @@
 /-
 Every database has a unique abstract image. The trace lift requires an invariant of that image.
-The reaped trace below handles deletion between transactions separately from SDK commit.
+The SDK deletes drained writable accounts at commit. A later initialization starts a new lifetime.
 Handler summaries require successful runs within the transaction and CPI bounds in their statements.
 -/
 import LeanSVM.Verify.WitnessAuto
@@ -86,110 +86,39 @@ theorem compiled_trace_abstract_solvency {tw : TypedWorld} {log : List StepRec} 
     AbsRel tw.progId cₙ (abstractOf tw.progId cₙ) ∧ AbsSolvent tw (abstractOf tw.progId cₙ) :=
   ⟨absRel_abstractOf _ _, compiled_trace_lifts_inv (fun _ _ _ h => coreStep_image_preserves_solvency h)
     (absSolvent_of_inv h₀ (absRel_abstractOf _ _)) (coreTrace_of_typedChainTrace tr h₀)⟩
-/-- Account visibility at the next transaction boundary. The pinned SDK retains zero-lamport writes. -/
-def reap (ms : List TxAccMeta) (c : AccountDb) : AccountDb :=
-  { c with accts := fun k => (c.accts k).filter (fun a => !metaIsWritable ms k || a.lamports != 0)
-           keysConsistent := fun k a h => c.keysConsistent k a (Option.filter_eq_some_iff.mp h).1 }
-
-theorem reap_lookup {ms : List TxAccMeta} {c : AccountDb} {k a} (h : c.accts k = some a) :
-    (reap ms c).accts k = if metaIsWritable ms k ∧ a.lamports = 0 then none else some a := by
-  cases hw : metaIsWritable ms k
-  all_goals simp [reap, h, Option.filter, hw]
-
-/-- Exactly the canonical writable slot is exposed, unless the write drains it. -/
-theorem reap_writable {c ms sg t k} (hw : metaIsWritable ms k = true)
-    {j : Nat} (hj : j < ms.length) (key : (ms[j]'hj).key = k)
-    (nd : ((txAccSpecs c ms sg)[j]'(by rwa [txAccSpecs_length])).isDup = false) :
-    (reap ms (commitTx c ms sg t)).accts k =
-      let a := readChainAcctFromSlot t k (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j) (c.acctOrEmpty k).executable
-      if a.lamports = 0 then none else some a := by
-  simpa only [hw, true_and] using reap_lookup (ms := ms) (commitTx_writable_at_slot c ms sg t hw hj key nd)
-
-theorem reap_readOnly {c ms sg t k} (ro : metaIsWritable ms k = false) :
-    (reap ms (commitTx c ms sg t)).accts k = c.accts k := by
-  simp [reap, commitTx_readOnly_eq c ms sg t ro, ro, Option.filter]
-  cases c.accts k
-  all_goals rfl
-
 open Percolator.Verify.PromiseCoreWaveHandlersSimple in
 /-- Close deletes the source and pays its full balance, even when the recipient aliases the signer. -/
 theorem close_reaped {c ms sg ix p t hCpi} (bounds : AgaveTxBounds c ms sg ix)
     (op : byteArrayRead ix 0 = IxOp.closeAccount)
     (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix p hCpi) = .ok () t) :
     ∃ b : Core.SimpleOps.CloseAccountAccs.Bundle c ms sg ix p, b.authorityKey ∈ sg ∧ b.accKey ≠ b.destKey ∧
-      let next := reap ms (commitTx c ms sg t)
+      let next := commitTx c ms sg t
       next.accts b.accKey = none ∧ (next.acctOrEmpty b.destKey).lamports.toNat =
         (c.acctOrEmpty b.accKey).lamports.toNat + (c.acctOrEmpty b.destKey).lamports.toNat := by
   obtain ⟨o, code, h⟩ := routeOK bounds run
   cases PromiseLinkedCoreCpi.code_inj (p := .closeAccount) (code.symm.trans op)
-  obtain ⟨b, sig, ne, wi, ⟨src, dst, hs, hd, zero, total⟩, -⟩ := handleCloseAccount_spec bounds
+  obtain ⟨b, sig, ne, -, effect, -⟩ := handleCloseAccount_spec bounds
     (to_default (by cpi_free_loops : CpiHandlerFree (handleCloseAccount ACC_MEM_LO)) h)
-  simp only [commitTx, commitAcctsGo_with_cpi] at hs hd
-  change (commitTx c ms sg t).accts b.accKey = some src at hs
-  change (commitTx c ms sg t).accts b.destKey = some dst at hd
-  refine ⟨b, sig, ne, ?_, ?_⟩
-  · exact (reap_lookup hs).trans (ite_eq_left ⟨wi, zero⟩)
-  · rw [← total]
-    have lookup := reap_lookup (ms := ms) hd
-    split at lookup
-    · simp [Chain.acctOrEmpty, lookup, ‹_ ∧ dst.lamports = 0›.2]
-    · simp [Chain.acctOrEmpty, lookup]
+  simp only [commitTx, commitAcctsGo_with_cpi] at effect
+  exact ⟨b, sig, ne, effect⟩
 
-/-- Reap between transactions, including before the next account parse. -/
-inductive ReapedTrace (w : TypedWorld) : List StepRec → AccountDb → AccountDb → Prop where
-  | refl (c) : ReapedTrace w [] c c
-  | step {log c x raw kind} (tr : ReapedTrace w log c x) (run : TypedChainStep w kind x raw)
-      (ms : List TxAccMeta) :
-      ReapedTrace w (log ++ [⟨kind, x, reap ms raw⟩]) c (reap ms raw)
-
-/-- Use the same account metadata for the dispatch, commit, and deletion pass. -/
-theorem ReapedTrace.dispatch {w : TypedWorld} {log c x ms sg ix t hCpi} (tr : ReapedTrace w log c x)
-    (bounds : AgaveTxBounds x ms sg ix) (pol : CpiPolicyAgave w.progId hCpi)
-    (esc : Token2022NoOwnerEscalation w.progId hCpi)
-    (sig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas sg)
-    (scope : w.TxVaultScope x ms sg ix hCpi)
-    (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi x ms sg ix w.progId hCpi) = .ok () t) :
-    let next := reap ms (commitTx x ms sg t)
-    ∃ o : LiveOp, byteArrayRead ix 0 = o.code ∧ ReapedTrace w (log ++ [⟨.live o, x, next⟩]) c next := by
-  obtain ⟨o, code, h⟩ := routeOK bounds run
-  exact ⟨o, code, tr.step (.live o x ms sg ix hCpi t bounds pol esc sig h (scope o t code run)) ms⟩
-
-private theorem reap_inv {ms : List TxAccMeta} {w : TypedWorld} {c : AccountDb} (inv : w.Inv c)
-    (dex : (reap ms c).accts w.dexKey ≠ none) (vault : (reap ms c).accts w.vaultKey ≠ none) : w.Inv (reap ms c) := by
-  obtain ⟨d, v, hd, own, pda, buckets, hv, tok, mint, owner, del, cls, backed, mk, pf⟩ := inv
-  have keep {k a} (h : c.accts k = some a) (live : (reap ms c).accts k ≠ none) : (reap ms c).accts k = some a := by
-    rw [reap_lookup h] at live ⊢
-    split at live
-    · contradiction
-    · rw [ite_eq_right ‹_›]
-  exact ⟨d, v, keep hd dex, own, pda, buckets, keep hv vault, tok, mint, owner, del, cls, backed,
-    fun k a h => mk k a (Option.filter_eq_some_iff.mp h).1, fun k a h => pf k a (Option.filter_eq_some_iff.mp h).1⟩
-
-/-- Either the original market's rules and keys survive or a logged transaction ended its lifetime.
-    Only the DEX and its token vault are required to persist. Market addresses can be reused. -/
-theorem reaped_trace_safety {w : TypedWorld} {log c c'} (tr : ReapedTrace w log c c') (inv : w.Inv c)
-    (live : ∀ r ∈ log, r.post.accts w.dexKey ≠ none ∧ r.post.accts w.vaultKey ≠ none) :
+/-- A market keeps its original terms until deletion or retirement. A later reuse of its key
+    does not extend that guarantee to a different market. -/
+theorem reaped_trace_safety {w : TypedWorld} {log c c'} (tr : TypedChainTrace w log c c') (inv : w.Inv c) :
     w.Inv c' ∧ ∀ k a, c.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex = w.dexKey →
       (∃ b, c'.accts k = some b ∧ IsMktAcct w.progId b ∧ (mktOf b).dex = w.dexKey ∧
         mktFrozenFields (mktOf b) = mktFrozenFields (mktOf a)) ∨
       ∃ r ∈ log, r.post.accts k = none ∨ ∃ b, r.post.accts k = some b ∧ IsRetiredAcct w.progId b := by
-  induction tr with
-  | refl => exact ⟨inv, fun _ a ha hm hd => .inl ⟨a, ha, hm, hd, rfl⟩⟩
-  | @step log c x raw kind _ run ms ih =>
-    obtain ⟨hx, prev⟩ := ih inv fun r hr => live r (List.mem_append_left _ hr)
-    obtain ⟨hi, fr, -⟩ := run.facts (core_wave_handlers w) hx
-    have last : (⟨kind, x, reap ms raw⟩ : StepRec) ∈ log ++ [⟨kind, x, reap ms raw⟩] := by simp
-    obtain ⟨d, v⟩ := live _ last
-    refine ⟨reap_inv hi d v, fun k a ha hm hd => ?_⟩
-    rcases prev k a ha hm hd with ⟨b, hb, bm, bd, same⟩ | ⟨r, hr, ended⟩
-    · obtain ⟨t, ht, kept⟩ := fr.2.1 k b hb bm bd
-      have post := reap_lookup (ms := ms) ht
-      split at post
-      · exact .inr ⟨_, last, .inl post⟩
-      rcases kept with ⟨tm, td, rules⟩ | retired
-      · exact .inl ⟨t, post, tm, td, rules.trans same⟩
-      · exact .inr ⟨_, last, .inr ⟨t, post, retired⟩⟩
-    · exact .inr ⟨r, List.mem_append_left _ hr, ended⟩
+  obtain ⟨final, -, frozen⟩ := core_compiled_trace_preserves_globalInv tr inv
+  refine ⟨final, fun k a ha hm hd => ?_⟩
+  by_cases gone : ∃ r ∈ log, r.post.accts k = none
+  · obtain ⟨r, mem, absent⟩ := gone
+    exact .inr ⟨r, mem, .inl absent⟩
+  obtain ⟨b, hb, kept | retired⟩ := frozen.2.1 k (fun r mem h => gone ⟨r, mem, h⟩) a ha hm hd
+  · exact .inl ⟨b, hb, kept⟩
+  cases tr with
+  | refl => exact .inl ⟨a, ha, hm, hd, rfl⟩
+  | step => exact .inr ⟨_, List.mem_append_right _ (List.mem_singleton_self _), .inr ⟨b, hb, retired⟩⟩
 
 /-! ## 4. User-level summaries of the compiled handler specs -/
 section Simple
@@ -227,14 +156,15 @@ section Vault
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {pid : Pubkey}
   {hCpi : VerifyCpiHandler} {post : SvmState} (hB : AgaveTxBounds c metas signers ix)
   (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
-include hB hPol hNe22
+variable (live : ExitViewAuto.TransferFunds c metas)
+include hB hPol hNe22 live
 /-- Op 6 `handleDepositCollateral`: the authority in slot 2 signed, the amount is positive and the
     credited portfolio is bound to the DEX in slot 0. -/
 theorem depositCollateral_summary
     (run : handleDepositCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
     ∃ b : TxSlotBundle c metas signers ix pid 7, b.key 2 ∈ signers ∧ 0 < byteArrayReadU64 ix 1 ∧
       (PortfolioHeader.read b.sPre (b.dataPtr 1)).dex = b.key 0 := by
-  obtain ⟨b, auth, pos, link, _⟩ := handleDepositCollateral_spec hB hPol hNe22 run
+  obtain ⟨b, auth, pos, link, _⟩ := handleDepositCollateral_spec hB hPol hNe22 live run
   exact ⟨b, auth.signer, pos, link⟩
 
 /-- Op 7 `handleWithdrawCollateral`: the portfolio OWNER (slot 2) signed, the amount fits in free
@@ -248,7 +178,7 @@ theorem withdrawCollateral_summary
       (PortfolioHeader.read b.sPre (b.dataPtr 1)).totalIm.toNat ≤
         (PortfolioHeader.read b.sPre (b.dataPtr 1)).capital.toNat - (byteArrayReadU64 ix 1).toNat +
           (PortfolioHeader.read b.sPre (b.dataPtr 1)).totalLockedMm.toNat := by
-  obtain ⟨b, auth, _, owner, _, funded, margin, _⟩ := handleWithdrawCollateral_spec hB hPol hNe22 run
+  obtain ⟨b, auth, _, owner, _, funded, margin, _⟩ := handleWithdrawCollateral_spec hB hPol hNe22 live run
   exact ⟨b, auth.signer, owner, funded, margin⟩
 end Vault
 /-- Op 12 `handleLiquidate`, read off `handleLiquidate_spec` (the one symbolic execution of the handler). Every

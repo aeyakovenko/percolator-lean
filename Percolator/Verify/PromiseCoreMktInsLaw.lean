@@ -145,7 +145,7 @@ private theorem postGen_laws {α : Type} {codec : TypedStructCodec α} {b : TxSl
 theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c metas signers ix)
     (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.VaultSeedScope o metas)
+    (hScope : w.StepScope o c metas)
     (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
     (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
     MktInsStepLaw w.progId signers a a' ∧ MktBufStepLaw w.progId signers a a' := by
@@ -158,27 +158,27 @@ theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c 
   by_cases ho : o.code ∈ tokenOpCodes
   · cases o
     case depositCollateral =>
-      obtain ⟨b, -, -, -, -, pre, pg, -⟩ := handleDepositCollateral_complete hB hPol ne run
+      obtain ⟨b, -, -, -, -, pre, pg, -⟩ := handleDepositCollateral_complete hB hPol ne hScope.funds run
       exact postGen_laws pre pg.1 (fun _ m _ => pfl pre m) ha ha'
     case withdrawCollateral =>
-      obtain ⟨b, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol ne run
+      obtain ⟨b, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol ne hScope.funds run
       exact postGen_laws pre pg.1 (fun _ m _ => pfl pre m) ha ha'
     case depositInsurance =>
-      obtain ⟨b, -, -, -, -, -, pre, pg, nw, -⟩ := handleDepositInsurance_gen_noWrap hB hPol ne run
+      obtain ⟨b, -, -, -, -, -, pre, pg, nw, -⟩ := handleDepositInsurance_gen_noWrap hB hPol ne hScope.funds run
       exact postGen_laws pre pg (fun _ _ hr => ⟨law_deposit hr nw, bufLaw_kept hr rfl⟩) ha ha'
     case withdrawInsurance =>
-      obtain ⟨b, auth, -, nz, key, -, le, -, -, pre, pg⟩ := handleWithdrawInsurance_gen hB hPol ne run
+      obtain ⟨b, auth, -, nz, key, -, le, -, -, pre, pg⟩ := handleWithdrawInsurance_gen hB hPol ne hScope.funds run
       have rd : mktOf (b.acct 1) = Market.read b.sPre (b.dataPtr 1) := pre.stRead
       rw [← rd] at nz key le
       exact postGen_laws pre pg (fun _ _ hr => ⟨law_withdraw hr le nz (key ▸ auth.signer), bufLaw_kept hr rfl⟩) ha ha'
     case claimReward =>
-      obtain ⟨b, -, -, -, -, -, -, -, -, pre, pg⟩ := handleClaimReward_complete hB hPol ne run
+      obtain ⟨b, -, -, -, -, -, -, -, -, pre, pg⟩ := handleClaimReward_complete hB hPol ne hScope.funds run
       exact postGen_laws pre pg.1 (fun _ _ hr => ⟨law_kept hr rfl, bufLaw_kept hr rfl⟩) ha ha'
     case depositBuffer =>
-      obtain ⟨b, -, -, -, -, -, pre, pg, nw, -⟩ := handleDepositBuffer_gen_noWrap hB hPol ne run
+      obtain ⟨b, -, -, -, -, -, pre, pg, nw, -⟩ := handleDepositBuffer_gen_noWrap hB hPol ne hScope.funds run
       exact postGen_laws pre pg (fun _ _ hr => ⟨law_kept hr rfl, bufLaw_deposit hr nw⟩) ha ha'
     case withdrawBuffer =>
-      obtain ⟨b, auth, -, nz, key, -, le, -, -, pre, pg⟩ := handleWithdrawBuffer_gen hB hPol ne run
+      obtain ⟨b, auth, -, nz, key, -, le, -, -, pre, pg⟩ := handleWithdrawBuffer_gen hB hPol ne hScope.funds run
       have rd : mktOf (b.acct 1) = Market.read b.sPre (b.dataPtr 1) := pre.stRead
       rw [← rd] at nz key le
       exact postGen_laws pre pg (fun _ _ hr => ⟨law_kept hr rfl, bufLaw_withdraw hr le nz (key ▸ auth.signer)⟩) ha ha'
@@ -190,7 +190,7 @@ theorem core_op_mktStepLaws (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c 
 theorem core_op_mktInsStepLaw (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c metas signers ix)
     (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.VaultSeedScope o metas)
+    (hScope : w.StepScope o c metas)
     (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
     (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
     MktInsStepLaw w.progId signers a a' :=
@@ -209,7 +209,7 @@ theorem core_dispatch_mktInsStepLaw (w : TypedWorld) (hB : AgaveTxBounds c metas
 theorem core_op_mktBufStepLaw (w : TypedWorld) (o : LiveOp) (hB : AgaveTxBounds c metas signers ix)
     (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.VaultSeedScope o metas)
+    (hScope : w.StepScope o c metas)
     (run : o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
     (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a') :
     MktBufStepLaw w.progId signers a a' :=

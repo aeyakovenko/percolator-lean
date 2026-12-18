@@ -190,7 +190,8 @@ theorem certified_handler_forward_replay_commit (cert : FullCursorReplayCertific
     (hSz : cert.expectedSize = t.expectedSize) (hHex : cert.expectedSha256Hex = t.expectedDigest)
     (hSource : SourceCorrespondenceOn RuntimeInputContract (dispatchOf t) cert.lowerReplay.monoProg
       cert.lowerReplay.rodata)
-    (hIn : CursorRuntimeInput cert x (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp))
+    (hIn : CursorRuntimeInput cert x)
+    (contract : RuntimeInputContract x (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp))
     (hSrc : CursorSourceObligations cert.cursorBundle cert.lowerReplay.ctx (abiObservationInput x))
     (hR : Routes t ACC_MEM_LO (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp) h)
     (hRun : h ACC_MEM_LO (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp) = .ok () post)
@@ -200,7 +201,7 @@ theorem certified_handler_forward_replay_commit (cert : FullCursorReplayCertific
       commitTx c metas signers (machineSvmState z) = commitTx c metas signers post := by
   have hOk := routes_dispatch_ok hR hRun
   obtain ⟨a, z, hBytes, hSzE, hSha, hBind, hHalts, hRc, hCommit, hNoTrap, hDet⟩ :=
-    fullCursorReplay_chain_step cert c progId (dispatchOf t) hSource hIn hSrc hOk hFit
+    fullCursorReplay_chain_step cert c progId (dispatchOf t) hSource hIn contract hSrc hOk hFit
   refine ⟨a, z, ⟨hBytes, hSzE, hSha, hBind, hHalts, hRc, hNoTrap, hDet⟩, hSzE.trans hSz, hSha.trans hHex, ?_⟩
   rw [hCommit]
   simp only [executeChainTxnWithCpiSp, hOk]
@@ -230,9 +231,11 @@ theorem certified_handler_forward_direct_replay_commit (cert : FullReplayCertifi
     (hSource : SourceCorrespondenceOn RuntimeInputContract (dispatchOf t) cert.lowerReplay.monoProg
       cert.lowerReplay.rodata)
     (hContract : RuntimeInputContract x (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp))
-    (hSp : x.initStackSp = sbpfInitStackSp) (hPriv : x.privateRegion = backendPrivate)
+    (hSp : x.initStackSp = sbpfInitStackSp) (hPriv : x.privateRegion = spillRegion cert x)
     (hRodata : RodataMirror x.initMem x.rodataBase cert.optReplay.optProg.rodata)
-    (hCpiPriv : RuntimeHostSafety.HostRespectsPrivate backendPrivate x.hostState.cpiHandler)
+    (hBelow : x.rodataBase.toNat + cert.optReplay.optProg.rodata.size ≤ STACK_MEM_LO.toNat)
+    (hCpiPriv : RuntimeHostSafety.HostRespectsPrivate (spillRegion cert x) x.hostState.cpiHandler
+      x.hostState.cpiReturnDataHandler)
     (hLower : CertifiedEndToEnd.LowerEvidence.RefinementConditions cert.toLowerEvidence cert.lowerReplay.target
       (abiObservationInput x))
     (hR : Routes t ACC_MEM_LO (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp) h)
@@ -243,7 +246,7 @@ theorem certified_handler_forward_direct_replay_commit (cert : FullReplayCertifi
       commitTx c metas signers (machineSvmState z) = commitTx c metas signers post := by
   have hOk := routes_dispatch_ok hR hRun
   obtain ⟨a, z, hExec, hHost, hCommit⟩ := fullReplay_chain_step cert c progId (dispatchOf t) hSource hContract
-    hSp hPriv hRodata hCpiPriv hLower hOk hFit
+    hSp hPriv hRodata hBelow hCpiPriv hLower hOk hFit
   refine ⟨a, z, hExec, hExec.2.1.trans hSz, hExec.2.2.1.trans hHex, hHost, ?_⟩
   rw [hCommit]
   simp only [executeChainTxnWithCpiSp, hOk]
@@ -337,8 +340,9 @@ theorem certified_core_trace_typed (tr : CertifiedCoreTrace art w steps c0 cN) :
 /-- **Certified Core traces preserve the global invariant, with no `WaveHandlers` premise**
     (`core_compiled_trace_preserves_globalInv` on the checked Core ELF). -/
 theorem certified_core_trace_preserves_globalInv (tr : CertifiedCoreTrace art w steps c0 cN) (h0 : w.Inv c0) :
-    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.Frozen c0 cN :=
-  (certified_core_trace_typed tr).elim fun _ h => core_compiled_trace_preserves_globalInv h.1 h0
+    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.FrozenAlong Prod.snd steps c0 cN := by
+  obtain ⟨log, trace, rfl⟩ := certified_core_trace_typed tr
+  simpa only [TypedWorld.FrozenAlong, List.forall_mem_map] using core_compiled_trace_preserves_globalInv trace h0
 
 /-- **No unauthorized outflow on certified Core traces, with no `WaveHandlers` premise**
     (`core_compiled_trace_no_unauthorized_outflow` on the checked Core ELF): a step that lowers the vault's SPL

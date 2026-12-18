@@ -7,7 +7,7 @@
   * Kit. `rec_close` and `foot_go` over `TxCpiFrameAuto.ActFrame`, `OwnData s input accs ixLen` (data bytes of
     REAL non-duplicate serialized slots whose owner field equals the running program id in `s`), and
     `HandlerFoot room m`. `HandlerFoot.kept` / `.txPreserves` / `.exec` lift through `commitTx` and
-    `executeChainTxnWithCpi`: every account owned by another program stays equal in the account database.
+    `executeChainTxnWithCpi`: every funded account owned by another program stays equal in the account database.
   * `LimitMatcher`, all six opcodes of the compiled dispatch (unknown opcodes never succeed):
     `limitMatcher_dispatch_foot` is `HandlerFoot 2048`, and `limitMatcher_foreign_kept` /
     `limitMatcher_exec_foreign_kept` lift it through `commitTx` and `executeChainTxnWithCpi`.
@@ -214,9 +214,9 @@ private theorem clockSlot_foot {r : UInt64} (hr : 40 ≤ s.stackSp.toNat) (h : g
     simpa only [bind_assoc] using h)
 
 /-! ### Lift through `commitTx` -/
-/-- Every account that exists before the transaction and is owned by another program is unchanged. -/
+/-- Every funded account that exists before the transaction and is owned by another program is unchanged. -/
 def ForeignKept (progId : Pubkey) (c c' : Chain) : Prop :=
-  ∀ k a, c.accts k = some a → a.owner ≠ progId → c'.accts k = some a
+  ∀ k a, c.accts k = some a → a.owner ≠ progId → a.lamports ≠ 0 → c'.accts k = some a
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
   {hCpi : VerifyCpiHandler} {sPost : SvmState} {room : Nat} {m : Ptr → SolanaM Unit}
 /-- **Memory wall of a footprint**: after a successful run, a byte of account memory changed only if it is a data
@@ -251,13 +251,15 @@ theorem _root_.Percolator.Verify.Promise6ProgRg.foot_mem (foot : HandlerFoot roo
     simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat]
     omega
 
-/-- **Commit lift**: a successful transaction of a program with a `HandlerFoot` keeps every foreign account. -/
+/-- **Commit lift**: a successful transaction of a program with a `HandlerFoot` keeps each funded foreign account. -/
 theorem HandlerFoot.kept (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
     (hB : AgaveTxBounds c metas signers ix)
     (run : m ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId hCpi) = .ok () sPost) :
-    ForeignKept progId c (commitTx c metas signers sPost) := fun k a hOld hOwn => by
+    ∀ k a, c.accts k = some a → a.owner ≠ progId → (metaIsWritable metas k = true → a.lamports ≠ 0) →
+      (commitTx c metas signers sPost).accts k = some a := by
+  intro k a hOld hOwn live
   refine commitTx_unchanged_of_not_dirtyKey_some c metas signers ix progId sPost
-    (fun k => (c.acctOrEmpty k).owner = progId) hB (fun x hx hnd => ?_) ?_ hOld
+    (fun k => (c.acctOrEmpty k).owner = progId) hB (fun x hx hnd => ?_) ?_ hOld live
   · refine Promise6ProgRg.foot_mem foot hroom hB run hx fun j hj nd ow hin => hnd j hj nd ow ?_
     obtain ⟨-, hi, -⟩ := serializeTx_slot_info c metas signers ix progId hB hj nd
     simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat] at hin
@@ -268,12 +270,12 @@ theorem HandlerFoot.kept (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM
 /-- The same as a `DispatchWaveAuto.TxPreserves` over every instruction of the program. -/
 theorem HandlerFoot.txPreserves (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
     (progId : Pubkey) : TxPreserves progId (m ACC_MEM_LO) (fun _ => True) (fun _ => ForeignKept progId) :=
-  fun _ _ _ _ _ _ _ hB _ run => foot.kept hroom hB run
-/-- **Chain step**: `executeChainTxnWithCpi` (commit on success, revert on failure) keeps every foreign account. -/
+  fun _ _ _ _ _ _ _ hB _ run k a h ow live => foot.kept hroom hB run k a h ow (fun _ => live)
+/-- **Chain step**: `executeChainTxnWithCpi` keeps each funded foreign account. -/
 theorem HandlerFoot.exec (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
     (hB : AgaveTxBounds c metas signers ix) (hPol : CpiPolicyAgave progId hCpi) :
     ForeignKept progId c (executeChainTxnWithCpi c progId m metas signers ix hCpi) :=
-  (foot.txPreserves hroom progId).exec (fun _ _ _ _ h _ => h) trivial hB hPol
+  (foot.txPreserves hroom progId).exec (fun _ _ _ _ h _ _ => h) trivial hB hPol
 
 /-! ## `LimitMatcher` -/
 
@@ -433,12 +435,12 @@ theorem limitMatcher_dispatch_foot : HandlerFoot 2048 LimitMatcher.dispatch := b
   · exact cancelOrder_foot hv (Nat.zero_le _) h
   · exact cancelAll_foot hv (Nat.zero_le _) h
   · exact crankTrailing_foot hv (by omega) h
-/-- **Foreign-account preservation**: a successful `LimitMatcher` transaction commits every pre-existing account
+/-- **Foreign-account preservation**: a successful `LimitMatcher` transaction commits every funded account
     owned by another program unchanged (`c'.accts k = c.accts k`). -/
 theorem limitMatcher_foreign_kept (progId : Pubkey) :
     TxPreserves progId (LimitMatcher.dispatch ACC_MEM_LO) (fun _ => True) (fun _ => ForeignKept progId) :=
   limitMatcher_dispatch_foot.txPreserves (by decide) progId
-/-- **Chain step**: any `LimitMatcher` transaction, successful or reverted, keeps every foreign account. -/
+/-- **Chain step**: any `LimitMatcher` transaction, successful or reverted, keeps each funded foreign account. -/
 theorem limitMatcher_exec_foreign_kept {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
     {ix : ByteArray} {progId : Pubkey} {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers ix)
     (hPol : CpiPolicyAgave progId hCpi) :
@@ -681,12 +683,12 @@ theorem oracleAmm_dispatch_foot : HandlerFoot 2048 OracleAmmMatcher.dispatch := 
   · exact cancelExit_foot hv (by omega) h
 /-- **Foreign-account preservation**: under `AgaveTxBounds` and `CpiPolicyAgave` (both hypotheses of `TxPreserves`.
     `HandlerFoot.kept` needs only the first), a successful `OracleAmmMatcher` transaction commits every
-    pre-existing account owned by another program unchanged. -/
+    funded account owned by another program unchanged. -/
 theorem oracleAmm_dispatch_foreign_kept (progId : Pubkey) :
     TxPreserves progId (OracleAmmMatcher.dispatch ACC_MEM_LO) (fun _ => True) (fun _ => ForeignKept progId) :=
   oracleAmm_dispatch_foot.txPreserves (by decide) progId
 /-- **Chain step**: ASSUMING `AgaveTxBounds c metas signers ix` and `CpiPolicyAgave progId hCpi`, any
-    `OracleAmmMatcher` transaction, successful or reverted, keeps every foreign account. -/
+    `OracleAmmMatcher` transaction, successful or reverted, keeps each funded foreign account. -/
 theorem oracleAmm_exec_foreign_kept {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
     {ix : ByteArray} {progId : Pubkey} {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers ix)
     (hPol : CpiPolicyAgave progId hCpi) :

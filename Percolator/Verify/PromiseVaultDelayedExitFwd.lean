@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   Percolator.Verify.PromiseVaultDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the `PercolatorVault` exit queue over any chain and `LocalTxSetup`, as committed
@@ -23,6 +24,7 @@ import Percolator.Verify.PromiseCoreKernelFootprints
 import LeanSVM.Verify.MonadPres
 
 namespace Percolator.Verify.PromiseVaultDelayedExitFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
 open Percolator.PercolatorVault Percolator.Verify.PromiseDelayedExitFwdKit
@@ -231,11 +233,12 @@ theorem dispatch_sel {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) (pa
     rfl
 /-- Commit a handler run over the vault and receipt data as an `ExitStep` of `dispatch`. -/
 theorem commitStep {h : Ptr → SolanaM Unit} {Q : SvmState → Prop} (signed : P.Signed [owner])
+    (funded : Funded c (exitMetas vault receipt owner ow tail))
     (sel : PercolatorVault.dispatch ACC_MEM_LO (σ S) = h ACC_MEM_LO (σ S))
     (exec : TxForward.TxExecution (dirtyData S.slots exitD) (h ACC_MEM_LO) (σ S) fun _ t => Q t) :
     ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧ Q t :=
   let ⟨⟨⟩, t, cert, post⟩ := exec
-  ⟨t, ⟨constructive_local_step S signed (sel.trans cert.run) cert.mem (by svm_slots_writable),
+  ⟨t, ⟨constructive_local_step S signed (sel.trans cert.run) cert.mem (by svm_slots_writable) funded,
     sel.trans cert.run⟩, post⟩
 /-- The handlers' 24-byte stack market context `[mktStart, percProg key pointer, nMkts]`, at state `t`. -/
 def CtxAt (t : SvmState) (m start key k : UInt64) : Prop :=
@@ -738,6 +741,7 @@ end ExitWrites
     request slot, unlock slot `c.slot + withdrawDelaySlots` and the exit cap `floor(req * (capital + totalLockedMm) /
     totalShares)` (`requested`), and the vault's pending total grows by `req`. -/
 theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (signed : P.Signed [owner])
+    (funded : Funded c RM)
     (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64}
     (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size)
@@ -752,7 +756,7 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
         { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix } := by
   obtain ⟨t, p, q, qv⟩ := commitStep (P := P) S (Q := fun t =>
       PvRec.read t (rd S) = requested c vault pfl ix (recOf c receipt) ∧ PvVault.read t (vd S) =
-        { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix }) signed
+        { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix }) signed funded
       ((dispatch_sel S (Nat.lt_of_lt_of_le (by decide) len)).1 tag) (by
     have E := entry S R
     have ⟨rW, vW, oS, vO, rO, vL, rL, vM, rM, rV, rK, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
@@ -862,6 +866,7 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
     (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`WithdrawVault`'s timer gate),
     priced at the exit cap `requested` snapshots. -/
 theorem vault_request_matures_after_delay (S : LocalTxSetup c RM [owner] ix pid) (signed : P.Signed [owner])
+    (funded : Funded c RM)
     (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c) {pnl : UInt64}
     (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag : byteArrayRead ix 0 = 5) (len : 9 ≤ ix.size)
@@ -874,13 +879,15 @@ theorem vault_request_matures_after_delay (S : LocalTxSetup c RM [owner] ix pid)
       c' = advanceSlot (commitTx c RM [owner] t) (c.slot + (vaultOf c vault).delay) ∧
       c.slot.toNat ≤ c'.slot.toNat ∧ recOf c' receipt = requested c vault pfl ix (recOf c receipt) ∧
       0 < (recOf c' receipt).pending ∧ (recOf c' receipt).unlock ≤ c'.slot :=
-  let ⟨t, p, q, _⟩ := vault_request_withdraw_exists (P := P) S signed R N F navFit tag len pos le tot dead idle due
+  let ⟨t, p, q, _⟩ := vault_request_withdraw_exists (P := P) S signed funded
+    R N F navFit tag len pos le tot dead idle due
     fitPend
   ⟨t, _, p, rfl, wait_of_delay due, q, q ▸ pos, q ▸ UInt64.le_refl _⟩
 /-- **`CancelWithdrawVault` exists** (`S99`): for the receipt owner, compiled `dispatch` commits on any chain whose
     vault pending total covers the receipt's request, whatever the portfolio holds. It clears the request, restarts
     the risk clock (`cancelled`) and subtracts the receipt's pending shares from `totalPending`. -/
 theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
+    (funded : Funded c (exitMetas vault receipt owner ow tail))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
     (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) :
     ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
@@ -890,7 +897,7 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
         totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending } := by
   obtain ⟨t, p, q, qv⟩ := commitStep (P := P) S (Q := fun t =>
       PvRec.read t (rd S) = cancelled (recOf c receipt) c.slot ∧ PvVault.read t (vd S) = { vaultOf c vault with
-        totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending }) signed
+        totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending }) signed funded
       ((dispatch_sel S packet).2 tag) (by
     have E := entry S R
     have ⟨rW, vW, oS, vO, rO, vL, rL, vM, rM, rV, rK, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
@@ -934,6 +941,7 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
 theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
     (S₁ : LocalTxSetup c (exitMetas vault receipt owner false []) [owner] ix pid)
     (S₂ : LocalTxSetup c RM [owner] ix₂ pid) (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c)
+    (fc : Funded c (exitMetas vault receipt owner false [])) (fr : Funded c RM)
     (N : Pinned vault pfl perc c) {pnl : UInt64}
     (F : PortfolioReady c RM pfl perc pnl)
     (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64) (tag₁ : byteArrayRead ix 0 = 6)
@@ -951,14 +959,15 @@ theorem vault_cancel_and_rerequest_exists {ix₂ : ByteArray}
         vaultOf (commitTx (commitTx c (exitMetas vault receipt owner false []) [owner] t₁) RM [owner] t₂) vault =
           { vaultOf c vault with
             totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending + ixReq ix₂ } := by
-  obtain ⟨t₁, p₁, q₁, v₁⟩ := vault_cancel_withdraw_exists (P := P) S₁ signed R tag₁ packet pend
+  obtain ⟨t₁, p₁, q₁, v₁⟩ := vault_cancel_withdraw_exists (P := P) S₁ fc signed R tag₁ packet pend
   have ⟨nv, nr⟩ : pfl ≠ vault ∧ pfl ≠ receipt := ⟨S₂.key_ne (i := ⟨3, slot!⟩) (j := ⟨0, slot!⟩)
     (Fin.ne_of_val_ne (show 3 ≠ 0 by decide)), S₂.key_ne (i := ⟨3, slot!⟩) (j := ⟨1, slot!⟩)
       (Fin.ne_of_val_ne (show 3 ≠ 1 by decide))⟩
   have hp := p₁.view pfl (show pfl ∉ [vault, receipt] by simp [nv, nr])
   have hP : pflOf (commitTx c (exitMetas vault receipt owner false []) [owner] t₁) pfl = pflOf c pfl :=
     congrArg (fun a : ChainAcct => PortfolioHeader.readBytes a.data) hp
-  obtain ⟨t₂, p₂, q₂, v₂⟩ := vault_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed ⟨(p₁.shape
+  obtain ⟨t₂, p₂, q₂, v₂⟩ := vault_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed
+    (fr.after p₁.toLocalStepPost) ⟨(p₁.shape
     vault).owner.trans R.vOwner, (p₁.shape vault).size.trans R.vSize, v₁ ▸ R.vMagic, (p₁.shape receipt).owner.trans
     R.rOwner, (p₁.shape receipt).size.trans R.rSize, q₁ ▸ R.rMagic, q₁ ▸ R.rVault, q₁ ▸ R.rMine⟩ ⟨v₁ ▸ N.percKey,
     v₁ ▸ N.pflKey, hp ▸ N.owner, hp ▸ N.size, hP ▸ N.magic, hP ▸ N.fits⟩

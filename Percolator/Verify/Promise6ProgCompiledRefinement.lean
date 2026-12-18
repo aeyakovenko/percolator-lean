@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
 /-
@@ -15,6 +16,7 @@ import Percolator.Verify.PromiseCoreMktInsLaw
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 set_option autoImplicit false
 namespace Percolator.Verify.Promise6ProgCompiledRefinement
+open LeanSVM.Verify.ExitViewAuto (Funded)
 open LeanSVM LeanSVM.Verify Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
 open LeanSVM.Verify.OpContractAuto (OpContract TxPred TxStep MultiProgTxStep)
 open Percolator.Core.Kernels.Specs (DexOp DexStep DexBucketsEq DexBucketsRel DexTrace)
@@ -71,7 +73,7 @@ private theorem coreBodySpec_of_run (w : TypedWorld) (o : LiveOp) {c : AccountDb
     (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi) (h22 : Token2022NoOwnerEscalation w.progId hCpi)
     (hSig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas sg)
     (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () t)
-    (hScope : w.VaultSeedScope o ms) : CoreBodySpec w o c ms sg ix (commitTx c ms sg t) := by
+    (hScope : w.StepScope o c ms) : CoreBodySpec w o c ms sg ix (commitTx c ms sg t) := by
   by_cases ho : o.code ∈ tokenOpCodes
   · simpa only [CoreBodySpec, ho, ↓reduceIte] using
       vaultOps_spec w o ho c ms sg ix hCpi t hB hInv hPol h22 hSig hRun hScope
@@ -83,16 +85,16 @@ private theorem coreBodySpec_of_run (w : TypedWorld) (o : LiveOp) {c : AccountDb
   have hb := (nonVault_handlerBoth w o ho c ms sg ix hCpi t hB hInv hPol h22 hSig hRun hScope).2.2.2
   have hAuth : opAuth w o c ms sg ix := by
     cases o
-    case trade => exact trade_auth_spec w hB hInv hRun
+    case trade => exact trade_auth_spec w hB hInv hScope.funds.existing hRun
     case tradeWithMatcher => exact tradeWithMatcher_auth_spec hB hRun
-    case refreshLeg => exact refreshLeg_auth_spec w hB hInv hRun
-    case clearDeadLeg => exact clearDeadLeg_auth_spec w hB hInv hRun
-    case claimResolved => exact (claimResolved_dex_auth_spec w hB hInv hRun).2
-    case resolveMarket => exact simple_auth_spec w _ (.inr rfl) hB hPol h22 hRun
+    case refreshLeg => exact refreshLeg_auth_spec w hB hInv hScope.funds.existing hRun
+    case clearDeadLeg => exact clearDeadLeg_auth_spec w hB hInv hScope.funds.existing hRun
+    case claimResolved => exact (claimResolved_dex_auth_spec w hB hInv hScope.funds.existing hRun).2
+    case resolveMarket => exact simple_auth_spec w _ (.inr rfl) hB hScope.funds.existing hPol h22 hRun
     case liquidate => exact absurd rfl hlq
     all_goals first
       | exact absurd (by decide : _ ∈ tokenOpCodes) ho
-      | exact simple_auth_spec w _ (.inl rfl) hB hPol h22 hRun
+      | exact simple_auth_spec w _ (.inl rfl) hB hScope.funds.existing hPol h22 hRun
   by_cases hs : isSimpleOp o
   · have hf : ∀ k, ¬ opDexOk ix o k := by
       cases o
@@ -100,7 +102,7 @@ private theorem coreBodySpec_of_run (w : TypedWorld) (o : LiveOp) {c : AccountDb
     exact ⟨hAuth, (ite_eq_left hs).symm ▸ fun _ _ hd hd' id id' => dexBucketsEq_of_false hf (hb _ _ hd hd' id id')⟩
   · by_cases hcr : o = .claimResolved
     · subst hcr
-      exact ⟨hAuth, (claimResolved_dex_auth_spec w hB hInv hRun).1⟩
+      exact ⟨hAuth, (claimResolved_dex_auth_spec w hB hInv hScope.funds.existing hRun).1⟩
     · simp only [hs, Bool.false_eq_true, ↓reduceIte, hcr, hlq]
       exact ⟨hAuth, hb⟩
 /-- **Per-opcode `OpContract` for `Percolator.Core.dispatch` (all 21 live opcodes, 0 `WaveHandlers` premise).** -/
@@ -116,7 +118,7 @@ def coreOpContract (w : TypedWorld) (op : UInt8) : OpContract w.progId Percolato
       (core_wave_handlers w).get o c ms sg ix hCpi t hB hInv hPol h22 hSig hH (hScope o t hCode hRun), rfl,
       fun _ _ _ ha ha' => ⟨core_dispatch_mktInsStepLaw w hB hInv hPol h22 hSig hScope hRun ha ha',
         core_dispatch_mktBufStepLaw w hB hInv hPol h22 hSig hScope hRun ha ha'⟩⟩
-  frame {c ms sg ix hCpi linked t} _ _ _ k hClean := by
+  frame {c ms sg ix hCpi linked t} _ _ _ k hClean _ := by
     simp only [Chain.acctOrEmpty, commitTx_not_writable_eq c ms sg t ((Bool.not_eq_true _).mp hClean)]
 /-- Invalid / dead Core opcodes fail to commit (so `coreOpContract` holds vacuously). -/
 theorem core_invalid_op_fails {pid : Pubkey} {c : AccountDb} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -477,10 +479,12 @@ theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (h
   intro c c' s hR hStep
   cases hStep with
   | core => exact absurd rfl hp
-  | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB => exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
-      (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB _ _ _)), .refl s⟩
-  | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB => exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
-      (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB _ _ _)), .refl s⟩
+  | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
+    exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
+      (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)), .refl s⟩
+  | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
+    exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
+      (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)), .refl s⟩
   | companion _ _ _ _ _ _ _ _ rely => exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..) rely, .refl s⟩
 
 /-! ## 3. Global compiled safety via `OpContractAuto` & `percolator6_compiled_safety_star` -/
@@ -507,7 +511,8 @@ def progIdOf (w : TypedWorld) (extId : Prog → Pubkey) : Prog → Pubkey | .cor
 def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := match p with
   | .core => CoreAdm w
   | .limitMatcher | .oracleAmm =>
-      fun _ _ _ _ _ linked => extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧ linked = []
+      fun c ms _ _ _ linked => extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
+        ExitViewAuto.ExistingFunded c ms ∧ linked = []
   | _ => fun c ms sg ix hCpi linked =>
       CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi) ∧ linked = []
 private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
@@ -532,11 +537,13 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     cases p
     case core => exact absurd rfl hp
     case limitMatcher =>
-      exact go hAdm.2.2.2 (coreRely_of_external hAdm.1 (limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB _ _ _))
+      exact go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
+        (limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _))
     case oracleAmm =>
-      exact go hAdm.2.2.2 (coreRely_of_external hAdm.1 (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB _ _ _))
+      exact go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
+        (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _))
     all_goals exact go hAdm.2 hAdm.1
-  frame {c ms sg ix hCpi linked t} _ _ _ k hClean := by
+  frame {c ms sg ix hCpi linked t} _ _ _ k hClean _ := by
     simp only [Chain.acctOrEmpty, commitTx_not_writable_eq c ms sg t ((Bool.not_eq_true _).mp hClean)]
 /-- Unified `OpContract` family over all eight compiled programs. -/
 def progContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
@@ -545,13 +552,10 @@ def progContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UIn
 private theorem starToMulti {rules₀ auth₀ cap : Nat} {a b : W} : LeanSVM.Verify.Star (stepOf cap 0) a b →
     LeanSVM.Verify.Star (AbstractRelyGuarantee.MultiModuleStep (percolator6 rules₀ auth₀ cap)) a b
   | .refl _ => .refl a | .snoc h' st => .snoc (starToMulti h') (.step 0 st)
-private theorem multiProg_sim (w : TypedWorld) (extId : Prog → Pubkey) (rules₀ auth₀ cap : Nat) (p : Prog)
-    (x : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (hCpi : VerifyCpiHandler)
-    (linked : List (List UInt8)) (y : Chain) (a : W) (adm : progAdm w extId p x ms sg ix hCpi linked)
-    (rel : Percolator6ChainRel w x a) (sp : (progContract w extId p (byteArrayRead ix 0)).Spec x ms sg ix hCpi linked y)
-    (_ : ∀ k, ¬ (progContract w extId p (byteArrayRead ix 0)).Foot ms k → y.acctOrEmpty k = x.acctOrEmpty k) :
-    ∃ a', Percolator6ChainRel w y a' ∧ LeanSVM.Verify.Star (AbstractRelyGuarantee.MultiModuleStep
-      (percolator6 rules₀ auth₀ cap)) a a' := by
+private theorem multiProg_sim (w : TypedWorld) (extId : Prog → Pubkey) (rules₀ auth₀ cap : Nat) :
+    OpContractAuto.MultiProgSim (progAdm w extId) (progContract w extId) (Percolator6ChainRel w)
+      (AbstractRelyGuarantee.MultiModuleStep (percolator6 rules₀ auth₀ cap)) := by
+  intro p x ms sg ix hCpi linked y a adm rel sp _
   cases p
   case core =>
     obtain ⟨a', rel', seg⟩ := core_committed_sim w cap x ms sg ix hCpi linked y a adm rel sp
@@ -621,9 +625,19 @@ theorem compiled_6prog_refinement_witness :
       concreteTypedWorld.allowedInboundPdas [⟨7, 7, 7, 7⟩] := fun k hk => (List.mem_singleton.mp hk) ▸
     (Classical.em _).elim (fun hO => Or.inr ⟨hNe, hO⟩) (fun hO => Or.inl ⟨hNe, hO⟩)
   have hScp : concreteTypedWorld.TxVaultScope wChain witMetas [⟨7, 7, 7, 7⟩] witIx defaultCpiHandler :=
-    fun _ _ _ _ => concreteTypedWorld_vaultSeedScope rfl
+    fun _ _ _ _ => ⟨by
+      constructor
+      all_goals
+        intro k _ a ha
+        unfold wChain WitnessAuto.mkChain at ha
+        have mem := List.mem_of_find?_eq_some ha
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl | rfl | rfl | rfl
+        all_goals decide +kernel, concreteTypedWorld_vaultSeedScope rfl⟩
   obtain ⟨t, p, -, tc, vb, -, -, -⟩ := op7_flat_withdraw_exists (P := PromiseCoreWindDownCranksFwd.witPolicy) S
-    (fun _ _ => ⟨trivial, id⟩) wReady (by decide) (by decide) (by decide +kernel)
+    (fun _ _ => ⟨trivial, id⟩) (by
+      unfold Funded
+      decide +kernel) wReady (by decide) (by decide) (by decide +kernel)
   have hRun : Core.dispatch ACC_MEM_LO
       (serializeTx wChain witMetas [⟨7, 7, 7, 7⟩] witIx concreteTypedWorld.progId) = .ok () t := p.run
   have hExec : witC₁ = commitTx wChain witMetas [⟨7, 7, 7, 7⟩] t := by
@@ -637,7 +651,7 @@ theorem compiled_6prog_refinement_witness :
   obtain ⟨s₁', hR₁, hOp₁⟩ := core_compiled_refines_opStep concreteTypedWorld S.bounds hPol h22 hSig hScp hR₀
   have hR₂ : Percolator6ChainRel concreteTypedWorld witC₂ s₁' := rely_preserves_rel hR₁
     (executeChainTxnWithCpi_slot ..) (coreRely_of_external (by decide)
-      (limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) _ _ _))
+      (limitMatcher_external (by decide) (by decide) (nil_bounds witC₁) (.nil _) _ _ _))
   have hNeC : witC₁ ≠ wChain := fun hEq => by
     have h100 : (dexOf (wChain.acctOrEmpty concreteTypedWorld.dexKey)).vaultBalance.toNat = 100 :=
       hR₀.coreVaultEq.symm
@@ -654,7 +668,7 @@ theorem compiled_6prog_refinement_witness :
     (⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩ : GlobalSafe 7 9 2000 witS₀)
     (.step (.step (.refl wChain) ⟨.core, .core wChain witMetas [⟨7, 7, 7, 7⟩] witIx defaultCpiHandler
       S.bounds hPol h22 hSig hScp⟩) ⟨.limitMatcher, .limitMatcher ⟨1, 0, 0, 0⟩ witC₁ [] [] ByteArray.empty
-      defaultCpiHandler (by decide) (by decide) (by decide) (nil_bounds witC₁)⟩)
+      defaultCpiHandler (by decide) (by decide) (by decide) (nil_bounds witC₁) (.nil _)⟩)
   exact ⟨s₁', sₙ, hCore₁, @percolator6_no_identity_step 2000 0 witS₀ s₁' hCore₁,
     hR₁.coreVaultEq.trans hVb1, hR₁.userCashEq.trans hTc1, hRₙ, hSafeₙ, hSumₙ,
     hRₙ.coreVaultEq.trans (hR₂.coreVaultEq.symm.trans (hR₁.coreVaultEq.trans hVb1)),
@@ -669,8 +683,12 @@ theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg i
     (post : LocalStepPost P pid prog S dirty t) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) : CoreRely w c (commitTx c ms sg t) := by
   have keep {k a} (ha : c.accts k = some a) (ne : pid ≠ a.owner) : (commitTx c ms sg t).accts k = some a := by
-    obtain ⟨b, hb⟩ := Option.ne_none_iff_exists'.mp (commit_present (metas := ms) (signers := sg) (t := t)
-      (Option.ne_none_iff_exists'.mpr ⟨a, ha⟩))
+    by_cases wr : metaIsWritable ms k = true
+    case neg => exact (commitTx_readOnly_eq c ms sg t (Bool.eq_false_iff.mpr wr)).trans ha
+    obtain ⟨j, hj, key, -⟩ := commitTx_writable_slot c ms sg t wr
+    have atKey : S.slots.key ⟨j, hj⟩ = k := key
+    have hb := (post.readback (i := ⟨j, hj⟩) (atKey ▸ wr)).lookup
+    rw [atKey] at hb
     have eq := post.view k fun h => ne ((own k h).symm.trans (congrArg ChainAcct.owner
       (AgaveAuto.acctOrEmpty_eq_of_lookup ha)))
     rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb, AgaveAuto.acctOrEmpty_eq_of_lookup ha] at eq
@@ -723,6 +741,7 @@ open PromiseDelayedExitFwdKit LeanSVM.Verify.ExitViewAuto
 theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     {pfl perc : Pubkey} {mkts : List TxAccMeta}
     (S : LocalTxSetup c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] ix pid)
+    (funded : Funded c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (N : Pinned vault pfl perc c)
     {pnl : UInt64} (F : PortfolioReady c
       (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) pfl perc pnl)
@@ -737,7 +756,7 @@ theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId)
       CompiledPercolator6Step w .vault c y ∧ recOf y receipt = requested c vault pfl ix (recOf c receipt) ∧
       VaultStep (queueView s c vault) (queueView s y vault) := by
   have nw := Nat.lt_of_le_of_lt cover (vaultOf c vault).totalShares.toNat_lt
-  obtain ⟨t, step, rc, q⟩ := vault_request_withdraw_exists S signed R N F fit tag len pos le tot dead idle due nw
+  obtain ⟨t, step, rc, q⟩ := vault_request_withdraw_exists S signed funded R N F fit tag len pos le tot dead idle due nw
   refine ⟨t, step, queue_compiled core token R step, rc, ?_⟩
   unfold queueView
   rw [q]
@@ -747,6 +766,7 @@ theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId)
 /-- Committed cancellation gives a real queue transition unless the receipt had no pending shares. -/
 theorem vault_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
+    (funded : Funded c (exitMetas vault receipt owner ow tail))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
     (packet : 0 < ix.size) (pend : (recOf c receipt).pending ≤ (vaultOf c vault).totalPending) :
     ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
@@ -754,7 +774,7 @@ theorem vault_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) 
       CompiledPercolator6Step w .vault c y ∧ recOf y receipt = cancelled (recOf c receipt) c.slot ∧
       if (recOf c receipt).pending = 0 then queueView s c vault = queueView s y vault
       else VaultStep (queueView s c vault) (queueView s y vault) := by
-  obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S signed R tag packet pend
+  obtain ⟨t, step, rc, q⟩ := vault_cancel_withdraw_exists S funded signed R tag packet pend
   refine ⟨t, step, queue_compiled core token R step, rc, ?_⟩
   unfold queueView
   rw [q]
@@ -793,6 +813,7 @@ private theorem insurance_frame {y : Chain} (s : W) (ne : pool ≠ receipt) (oth
     must fit the pool supply. No cash reservation is created by the request. -/
 theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
+    (funded : Funded c (requestMetas pool receipt owner mkt))
     (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
     (reserve : s.iReserved ≤ s.insurance) (other : receipt ∉ rs)
     (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
@@ -800,7 +821,7 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
       let y := commitTx c (requestMetas pool receipt owner mkt) sg t
       CompiledPercolator6Step w .insurance c y ∧ recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
       InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
-  obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth R idle
+  obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth funded R idle
   have ne : pool ≠ receipt := S.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
     (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
   refine ⟨t, step, local_compiled .insurance rfl core token step (by
@@ -815,6 +836,7 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
 /-- Cancellation removes exactly this receipt's contribution, even when that contribution is zero. -/
 theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg)
+    (funded : Funded c (cancelMetas receipt owner))
     (auth : owner ∈ sg) (tag : byteArrayRead ix 0 = 5) (own : (c.acctOrEmpty receipt).owner = pid)
     (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
     (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
@@ -825,7 +847,7 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
       if (recOf c receipt).pending = 0 then
         insuranceView s c pool (receipt :: rs) = insuranceView s y pool (receipt :: rs)
       else InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
-  obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed auth tag own size magic mine
+  obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed funded auth tag own size magic mine
   refine ⟨t, step, local_compiled .insurance rfl core token step (by
     intro k hk
     exact (List.mem_singleton.mp (show k ∈ [receipt] from hk)) ▸ own), rc ▸ rfl, ?_⟩

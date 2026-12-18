@@ -1,3 +1,4 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
   `#200` G3 (`S13`): compiled forward exit of a staked governance voter, over an arbitrary chain and `LocalTxSetup`.
   The compiled opcodes are those of `Percolator.GovernanceModule.dispatch`, and the exit is Op 2 (`UnlockVoteCoins`).
@@ -12,6 +13,7 @@ import LeanSVM.Verify.SplExitAuto
 import Percolator.GovernanceModule
 
 namespace Percolator.Verify.PromiseGovIncRewardFwd
+open LeanSVM.Verify.ExitViewAuto (Funded)
 
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame FrameAuto WireAuto.CpiBufAuto
 open LeanSVM.Verify.ConstructiveAuto LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
@@ -227,6 +229,7 @@ theorem unlock_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amount de
     record holds zero, the vault lost exactly the staked `amount`, and the transfer credits the designated
     destination token account (`ownerTok`) with it. Nothing here proves `ownerTok` is owned by `owner`. -/
 theorem gov_unlock_step (S : LocalTxSetup c M [owner] ix pid) (signed : P.Signed [owner]) (R : Ready c amount dec bump)
+    (funded : Funded c M)
     (tag : byteArrayRead ix 0 = 2) (len : 9 ≤ ix.size) (full : byteArrayReadU64 ix 1 = amount)
     (due : byteArrayReadU64 (c.acctOrEmpty escrow).data 80 ≤ c.slot) :
     ∃ t, ExitStep P pid dispatch S D3 t ∧
@@ -239,7 +242,7 @@ theorem gov_unlock_step (S : LocalTxSetup c M [owner] ix pid) (signed : P.Signed
       splBalance t (ptr S 3) = splBalance S.slots.sPre (ptr S 3) + amount ∧
       splBalance t (ptr S 5) = splBalance S.slots.sPre (ptr S 5) - amount := by
     refine exists_exit_step_of_txExecution S signed (W := dirtyData S.slots D3) ?_ (fun _ h => h)
-      (by svm_slots_writable)
+      (by svm_slots_writable) funded
     have run := unlock_runs S R len full due
     have hp := TxForward.fwd_parseIxOnly S.slots
     have g0 : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 1) = true :=
@@ -259,6 +262,7 @@ theorem gov_unlock_step (S : LocalTxSetup c M [owner] ix pid) (signed : P.Signed
     exit trace of the compiled program that credits the designated destination token account (`ownerTok`) with
     100% of the stake. No other key signs and no other account of the database changes. -/
 theorem gov_staked_voter_exits_after_lock (S : LocalTxSetup c M [owner] ix pid) (signed : P.Signed [owner])
+    (funded : Funded c M)
     (R : Ready c amount dec bump) (tag : byteArrayRead ix 0 = 2) (len : 9 ≤ ix.size)
     (full : byteArrayReadU64 ix 1 = amount) {now : UInt64} (later : c.slot.toNat ≤ now.toNat)
     (due : byteArrayReadU64 (c.acctOrEmpty escrow).data 80 ≤ now) :
@@ -267,7 +271,7 @@ theorem gov_staked_voter_exits_after_lock (S : LocalTxSetup c M [owner] ix pid) 
       (c'.acctOrEmpty ownerTok).splAmount = (c.acctOrEmpty ownerTok).splAmount + amount ∧
       (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - amount ∧
       ∀ k ∉ [escrow, ownerTok, vault], c'.acctOrEmpty k = c.acctOrEmpty k := by
-  obtain ⟨t, p, q⟩ := gov_unlock_step (P := P) (setup_tick S now) signed R tag len full due
+  obtain ⟨t, p, q⟩ := gov_unlock_step (P := P) (setup_tick S now) signed R funded tag len full due
   have tr : ExitTrace P pid dispatch (metaKeys M D3) ((M).map TxAccMeta.key) c _ :=
     (ExitTrace.refl.wait later).trans (.step p)
   exact ⟨_, tr, rfl, q.1, q.2.1, q.2.2, tr.untouched⟩

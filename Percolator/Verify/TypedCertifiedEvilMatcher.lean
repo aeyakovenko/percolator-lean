@@ -106,9 +106,11 @@ theorem certified_evilMatcher_full_replay_chain_commit
     (hContract : RuntimeInputContract x
       (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp))
     (hSp : x.initStackSp = sbpfInitStackSp)
-    (hPriv : x.privateRegion = RuntimeFrameSafety.backendPrivate)
+    (hPriv : x.privateRegion = spillRegion cert x)
     (hRodata : RodataMirror x.initMem x.rodataBase cert.optReplay.optProg.rodata)
-    (hCpiPriv : HostRespectsPrivate RuntimeFrameSafety.backendPrivate x.hostState.cpiHandler)
+    (hBelow : x.rodataBase.toNat + cert.optReplay.optProg.rodata.size ≤ STACK_MEM_LO.toNat)
+    (hCpiPriv : HostRespectsPrivate (spillRegion cert x) x.hostState.cpiHandler
+      x.hostState.cpiReturnDataHandler)
     (hLower : CertifiedEndToEnd.LowerEvidence.RefinementConditions
       cert.toLowerEvidence cert.lowerReplay.target (abiObservationInput x))
     (hOk : EvilMatcher.handleEvil ACC_MEM_LO
@@ -123,7 +125,7 @@ theorem certified_evilMatcher_full_replay_chain_commit
           sbpfInitStackSp := by
   obtain ⟨a, z, hExec, hHost, hCommit⟩ :=
     fullReplay_chain_step cert c progId EvilMatcher.handleEvil hSource
-      hContract hSp hPriv hRodata hCpiPriv hLower hOk hFit
+      hContract hSp hPriv hRodata hBelow hCpiPriv hLower hOk hFit
   exact ⟨a, z, hExec, hExec.2.1.trans hSz, hExec.2.2.1.trans hHex, hHost, hCommit⟩
 
 end Percolator.Verify.TypedCertifiedEvilMatcher

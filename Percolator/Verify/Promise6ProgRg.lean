@@ -1,8 +1,9 @@
+import LeanSVM.Verify.ExitViewAuto
 /-
 Compiled interleavings over Core, LimitMatcher, OracleAmmMatcher and five CPI companions.
 The two oracle publishers are outside this trace. Failed transactions revert.
 * Core supplies all 21 handler proofs. Both matchers supply an external step from HandlerFoot
-  under transaction bounds, a sufficient stack and distinct program ids.
+  under transaction bounds, funded existing writable accounts and distinct program ids.
 * The companion constructor assumes CoreRely for the concrete transaction. It allows lamport
   changes and vault credits but excludes changes to Core data, including real linked payouts.
   See Promise6ProgCompiledRefinement.local_rely for dirty slots owned by a separate program.
@@ -17,6 +18,7 @@ import Percolator.Verify.PromiseCoreWaveHandlersLiq
 import Percolator.Verify.PromiseToken2022Trace
 namespace Percolator.Verify.Promise6ProgRg
 
+open LeanSVM.Verify.ExitViewAuto (ExistingFunded)
 open LeanSVM LeanSVM.Verify Percolator.Verify.PromiseCompanionFootprints
 
 variable {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {progId : Pubkey}
@@ -51,6 +53,7 @@ theorem foot_header (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.t
     before, or did not exist before and is empty. -/
 theorem foot_backtrack (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
     (hSys : progId ≠ Pubkey.zero) (hB : AgaveTxBounds c metas signers ix)
+    (live : ExistingFunded c metas)
     (run : m ACC_MEM_LO (serializeTxWithCpi c metas signers ix progId hCpi) = .ok () sPost) {k : Pubkey}
     {a' : ChainAcct} (post : (commitTx c metas signers sPost).accts k = some a') (own : a'.owner ≠ progId) :
     c.accts k = some a' ∨ (c.accts k = none ∧ a'.data.size = 0) := by
@@ -76,19 +79,14 @@ theorem foot_backtrack (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_H
       | true =>
         obtain ⟨j, hj, hkj, nd, -⟩ := commitTx_writable_slot c metas signers sPost hw
         obtain ⟨-, hi, -⟩ := serializeTx_slot_info c metas signers ix progId hB hj nd
-        refine (commitTx_writable_slot_read c metas signers ix progId sPost k a hB pre j hj hkj nd hw ?_ ?_).elim
-          fun _ rd => ?_
-        rotate_left 2
-        · obtain ⟨hb, bo, -⟩ := rd
-          rw [post] at hb
-          cases hb
-          exact own (bo.trans ow)
+        refine own (Eq.trans (commitTx_writable_slot_read_of_some c metas signers ix progId sPost k a a'
+          hB pre j hj hkj nd hw post ?_ ?_).1 ow)
         all_goals
           intro x hx
           refine foot_header foot hroom hB run hj nd ?_
           simp only [inSpanNat, UInt64.toNat_add, UInt64.toNat_ofNat] at hx ⊢
           omega
-    · exact Or.inl ((foot.kept hroom hB run k a pre ow).symm.trans post ▸ rfl)
+    · exact Or.inl ((foot.kept hroom hB run k a pre ow (fun w => live k w a pre)).symm.trans post ▸ rfl)
 
 /-- **External-step bridge**: every transaction of a footprinted program that is neither the System program nor
     SPL Token v1 is an `AgaveExternalIxStep` of its own program id (reverted transactions leave the chain as is).
@@ -97,18 +95,19 @@ theorem foot_backtrack (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_H
     therefore out of account memory. Both matcher instances discharge it. -/
 theorem foot_external (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI.toNat)
     (hSys : progId ≠ Pubkey.zero) (hSpl : progId ≠ splTokenProgId) (hB : AgaveTxBounds c metas signers ix)
-    (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
+    (live : ExistingFunded c metas) (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
     AgaveExternalIxStep progId isOffCurve isProgPda allowedSigners c
       (executeChainTxnWithCpi c progId m metas signers ix hCpi) := by
   refine executeChainTxnWithCpi_preserves (Inv := AgaveExternalIxStep progId isOffCurve isProgPda allowedSigners c)
     ⟨Nat.le_refl _, fun _ a h _ => ⟨a.lamports, Nat.le_refl _, h⟩, ?_, fun h => absurd h hSpl⟩
-    fun sPost run => ⟨Nat.le_refl _, fun k a h ow => ⟨a.lamports, Nat.le_refl _, foot.kept hroom hB run k a h ow⟩,
+    fun sPost run => ⟨Nat.le_refl _, fun k a h ow =>
+      ⟨a.lamports, Nat.le_refl _, foot.kept hroom hB run k a h ow (fun w => live k w a h)⟩,
       ?_, fun h => absurd h hSpl⟩
   · rintro _ _ a' - (h | ⟨_, h, ow⟩) post rfl
     · exact absurd (h.symm.trans post).symm (Option.some_ne_none a')
     · exact absurd (congrArg ChainAcct.owner (Option.some.inj (h.symm.trans post))) ow
   · rintro _ _ a' ne pre post rfl _ hi
-    rcases foot_backtrack foot hroom hSys hB run post ne with same | ⟨-, sz⟩
+    rcases foot_backtrack foot hroom hSys hB live run post ne with same | ⟨-, sz⟩
     · rcases pre with h | ⟨_, h, ow⟩
       · exact absurd (h.symm.trans same).symm (Option.some_ne_none a')
       · exact absurd (congrArg ChainAcct.owner (Option.some.inj (h.symm.trans same))) ow
@@ -116,16 +115,18 @@ theorem foot_external (foot : HandlerFoot room m) (hroom : room ≤ STACK_MEM_HI
 
 /-- **`LimitMatcher` is an external step**: any transaction of the compiled `LimitMatcher.dispatch`. -/
 theorem limitMatcher_external (hSys : progId ≠ Pubkey.zero) (hSpl : progId ≠ splTokenProgId)
-    (hB : AgaveTxBounds c metas signers ix) (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
+    (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas)
+    (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
     AgaveExternalIxStep progId isOffCurve isProgPda allowedSigners c
       (executeChainTxnWithCpi c progId LimitMatcher.dispatch metas signers ix hCpi) :=
-  foot_external PromiseCompanionFootprints.limitMatcher_dispatch_foot (by decide) hSys hSpl hB _ _ _
+  foot_external PromiseCompanionFootprints.limitMatcher_dispatch_foot (by decide) hSys hSpl hB live _ _ _
 /-- **`OracleAmmMatcher` is an external step**: any transaction of the compiled `OracleAmmMatcher.dispatch`. -/
 theorem oracleAmm_external (hSys : progId ≠ Pubkey.zero) (hSpl : progId ≠ splTokenProgId)
-    (hB : AgaveTxBounds c metas signers ix) (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
+    (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas)
+    (isOffCurve : IsOffCurvePda) (isProgPda allowedSigners : Pubkey → Prop) :
     AgaveExternalIxStep progId isOffCurve isProgPda allowedSigners c
       (executeChainTxnWithCpi c progId OracleAmmMatcher.dispatch metas signers ix hCpi) :=
-  foot_external PromiseCompanionFootprints.oracleAmm_dispatch_foot (by decide) hSys hSpl hB _ _ _
+  foot_external PromiseCompanionFootprints.oracleAmm_dispatch_foot (by decide) hSys hSpl hB live _ _ _
 
 /-! ## Compiled traces -/
 
@@ -193,12 +194,12 @@ inductive CompiledPercolator6Step (w : TypedWorld) : Prog → AccountDb → Acco
         (executeChainTxnWithCpi c w.progId Prog.core.dispatch metas signers ix hCpi)
   | limitMatcher (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
       (hCpi : VerifyCpiHandler) (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-      (hB : AgaveTxBounds c metas signers ix) :
+      (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas) :
       CompiledPercolator6Step w .limitMatcher c
         (executeChainTxnWithCpi c pid Prog.limitMatcher.dispatch metas signers ix hCpi)
   | oracleAmm (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
       (hCpi : VerifyCpiHandler) (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-      (hB : AgaveTxBounds c metas signers ix) :
+      (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas) :
       CompiledPercolator6Step w .oracleAmm c
         (executeChainTxnWithCpi c pid Prog.oracleAmm.dispatch metas signers ix hCpi)
   | companion (p : Prog) (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey)
@@ -221,10 +222,10 @@ theorem CompiledPercolator6Step.facts {w : TypedWorld} {p : Prog} {c c' : Accoun
     obtain ⟨_, hk⟩ := typed_of_exec w hB hPol h22 hSign hScope
     obtain ⟨hI, hF, hS, -⟩ := hk.facts (core_wave_handlers w) hInv
     exact ⟨hI, hF, hS, fun ne => absurd rfl ne⟩
-  | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB =>
-    exact idle (stepFacts_of_rely (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB _ _ _)) hInv)
-  | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB =>
-    exact idle (stepFacts_of_rely (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB _ _ _)) hInv)
+  | limitMatcher _ _ _ _ _ _ hNe hSys hSpl hB live =>
+    exact idle (stepFacts_of_rely (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)) hInv)
+  | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
+    exact idle (stepFacts_of_rely (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)) hInv)
   | companion _ _ _ _ _ _ _ _ rely => exact idle (stepFacts_of_rely rely hInv)
 
 /-- Log entry of a compiled trace: which program ran, and the chain before and after. -/
@@ -241,14 +242,14 @@ inductive CompiledPercolator6Trace (w : TypedWorld) : List StepLog → AccountDb
 /-- Trace induction behind both headline theorems. -/
 theorem compiled_6prog_trace_facts {w : TypedWorld} {log : List StepLog} {c0 cN : AccountDb}
     (tr : CompiledPercolator6Trace w log c0 cN) (h0 : w.Inv c0) :
-    w.Inv cN ∧ w.Frozen c0 cN ∧ w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 ∧
+    w.Inv cN ∧ w.FrozenAlong StepLog.post log c0 cN ∧ w.splBal c0 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c0 ∧
       ∀ r ∈ log, w.Inv r.pre ∧ (w.splBal r.post < w.splBal r.pre → r.prog = .core) := by
   induction tr with
   | refl => exact ⟨h0, AuthFrozen.refl _ _ _, Nat.le_refl _, fun _ hr => absurd hr List.not_mem_nil⟩
   | step _ h ih =>
     obtain ⟨hI, hF, hS, hL⟩ := ih h0
     obtain ⟨hI', hF', hS', hOut⟩ := h.facts hI
-    refine ⟨hI', hF.trans hF', by omega, fun r hr => ?_⟩
+    refine ⟨hI', w.frozen_snoc hF hF', by omega, fun r hr => ?_⟩
     rcases List.mem_append.mp hr with old | new
     · exact hL r old
     · cases List.mem_singleton.mp new
@@ -260,7 +261,7 @@ theorem compiled_6prog_trace_facts {w : TypedWorld} {log : List StepLog} {c0 cN 
     each step of a CPI-bearing companion. -/
 theorem compiled_6prog_trace_preserves_core_inv {w : TypedWorld} {log : List StepLog} {c0 cN : AccountDb}
     (tr : CompiledPercolator6Trace w log c0 cN) (h0 : w.Inv c0) :
-    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.Frozen c0 cN :=
+    w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.FrozenAlong StepLog.post log c0 cN :=
   (compiled_6prog_trace_facts tr h0).elim fun hI h => ⟨hI, hI.toInv, h.1⟩
 /-- **Compiled rely-guarantee, vault custody**: at the end the five buckets equal the ledger vault balance, the
     vault token account backs it, the token balance moved by at least the ledger movement, and every logged step
@@ -329,11 +330,13 @@ theorem witness_step (p : Prog) (c : AccountDb) : CompiledPercolator6Step concre
   case core =>
     exact .core c [] [] ByteArray.empty defaultCpiHandler (nil_bounds c) (defaultCpiHandler_satisfies_cpiPolicyAgave _)
       (defaultCpiHandler_token2022NoOwnerEscalation _) (fun _ hk => absurd hk List.not_mem_nil)
-      fun _ _ _ _ _ hi _ => absurd hi (Nat.lt_irrefl 0)
+      fun _ _ _ _ => ⟨⟨.nil c, fun _ h => Bool.noConfusion h⟩, fun _ hi _ => absurd hi (Nat.lt_irrefl 0)⟩
   case limitMatcher =>
-    exact .limitMatcher _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide) (nil_bounds c)
+    exact .limitMatcher _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide)
+      (nil_bounds c) (.nil c)
   case oracleAmm =>
-    exact .oracleAmm _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide) (nil_bounds c)
+    exact .oracleAmm _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide)
+      (nil_bounds c) (.nil c)
   all_goals
     exact .companion _ _ c [] [] ByteArray.empty defaultCpiHandler rfl (coreRely_of_accts_eq (nilTx_accts _ c))
 
@@ -355,7 +358,8 @@ theorem witness_trace (ps : List Prog) :
 /-- **The headline theorems apply**: the end state of every schedule (any interleaving of the eight programs)
     satisfies Core's invariant, keeps the frozen authorities and backs the ledger. -/
 theorem witness_end (ps : List Prog) :
-    concreteTypedWorld.Inv (witnessChain ps) ∧ concreteTypedWorld.Frozen witnessDb (witnessChain ps) ∧
+    concreteTypedWorld.Inv (witnessChain ps) ∧
+    concreteTypedWorld.FrozenAlong StepLog.post (witnessLog ps) witnessDb (witnessChain ps) ∧
     concreteTypedWorld.liabilities (witnessChain ps) = concreteTypedWorld.vaultBal (witnessChain ps) ∧
     concreteTypedWorld.vaultBal (witnessChain ps) ≤ concreteTypedWorld.splBal (witnessChain ps) :=
   have h := compiled_6prog_trace_preserves_core_inv (witness_trace ps) witness_inv

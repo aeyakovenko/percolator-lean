@@ -17,8 +17,8 @@ open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.Program
 open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
 open Percolator LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
-def expectedElfSize : Nat := 113664
-def expectedSha256Hex : String := "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26"
+def expectedElfSize : Nat := 113584
+def expectedSha256Hex : String := "29e0447831e17df0678305b6eb41f262b9768aeead363989d574a16d30d6d25f"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     Percolator.Core.entrypoint input s = (0, post) ↔
       Percolator.Core.dispatch input s = .ok () post :=
@@ -110,7 +110,7 @@ theorem certified_core_full_cursor_replay_chain_step
     {w : TypedWorld} {c : AccountDb}
     {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     {x : Input} {sPost : SvmState}
-    (hIn : CursorRuntimeInput cert x
+    (hIn : CursorRuntimeInput cert x) (contract : RuntimeInputContract x
       (serializeTxWithCpiSp c metas signers ix w.progId hCpi sbpfInitStackSp))
     (hSrc : CursorSourceObligations cert.cursorBundle cert.lowerReplay.ctx (abiObservationInput x))
     (hSp : StackSpAccAgreement Percolator.Core.dispatch ACC_MEM_LO
@@ -134,8 +134,8 @@ theorem certified_core_full_cursor_replay_chain_step
       CoreStepFacts w k c cZ := by
   obtain ⟨sPostSp, hDispSp, hAccSp⟩ := hSp sPost hOk
   obtain ⟨a, z, hBytes, hSzE, hSha, hBind, hHalts, hRc, _, hMemZ, hFault, hDet⟩ :=
-    checkedCursor_halts_of_spec cert w.progId Percolator.Core.dispatch hSource hIn hSrc
-      (hIn.contract.ptrEq ▸ runEntry_ok_iff.mpr hDispSp)
+    checkedCursor_halts_of_spec cert w.progId Percolator.Core.dispatch hSource contract hIn hSrc
+      (contract.ptrEq ▸ runEntry_ok_iff.mpr hDispSp)
   obtain ⟨k, hFacts⟩ := commit_step_facts hMemZ hAccSp hDispSp hOk hFit hInv
     (typed_of_exec w hB hPol h22 hSign hScope)
   exact ⟨a, z, k, ⟨hBytes, hSzE, hSha, hBind, hHalts, hRc, hFault, hDet⟩,

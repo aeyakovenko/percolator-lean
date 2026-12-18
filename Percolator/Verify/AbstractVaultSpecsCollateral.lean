@@ -11,6 +11,7 @@ theorem deposit_unified {fr : SvmState} {α : Type} (codec : TypedStructCodec α
     (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     (d : StateSlot b 0 Dex.size) (a : StateSlot b 1 codec.size)
     {t post : SvmState} {amount : UInt64} {du : Dex → Dex} {au : α → α}
+    (funds : ExitViewAuto.TransferFunds c metas)
     (auth : Authorization b vaultSlots) (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
     (hXfer : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4)
       (b.slotPtr 5) (b.slotPtr 2) amount (Dex.read (withFrame fr (b.sPreCpi hCpi)) (b.dataPtr 0)).decimals
@@ -35,14 +36,14 @@ theorem deposit_unified {fr : SvmState} {α : Type} (codec : TypedStructCodec α
     have preD := xfer_keeps_state (svm_codec Dex) nd eff d (by decide) (by decide)
     have preA := xfer_keeps_state codec nd eff a (by decide) (by decide)
     exact ⟨frameGen_to_slots b nd frameAll, fun _ => eff.auth, preD, preA,
-      finalizeGen codec b nd d a hTok eff (by decide) (by decide) frameAll sameS sameD
+      finalizeGen codec b nd d a funds hTok eff (by decide) (by decide) frameAll sameS sameD
         (hd.trans (congrArg du preD)) (ha.trans (congrArg au preA)) (hCon preD),
       fun hsz => legs_of_slots_transfer nd (Nat.le_of_eq hsz.symm) (eff_frame_slots nd eff)⟩
   · have tk : accKey (withFrame fr (b.sPreCpi hCpi)) (b.slotPtr 6) = splToken2022ProgId := by
       unfold accKey
       rw [frameKey]
       exact (keyAt b 6 (nd 6)).trans hTok22
-    obtain ⟨frSlots, hFr, preD, preA, hRes⟩ := deposit_tok22_common codec b nd d a (du := du) (au := au)
+    obtain ⟨frSlots, hFr, preD, preA, hRes⟩ := deposit_tok22_common codec b nd funds.existing d a (du := du) (au := au)
       (s := withFrame fr (b.sPreCpi hCpi)) hTok22 hPol hNe22 rfl rfl rfl rfl
       tk hXfer tail sub hd ha hCon
     exact ⟨frSlots, fun hSpl => absurd (hSpl.symm.trans hTok22) (by decide), preD, preA, hRes,
@@ -55,7 +56,8 @@ private theorem legs_of_hdr_write {b : Slots c metas signers ix pid}
   legLens.readElem_eq_of_hdr_structWrites aFull.span hj (fun _ hg => (List.mem_singleton.mp hg) ▸ hOff) hw
 variable (hB : AgaveTxBounds c metas signers ix) {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
   (hNe22 : pid ≠ splToken2022ProgId) {post : SvmState}
-include hB hPol hNe22
+  (funds : ExitViewAuto.TransferFunds c metas)
+include hB hPol hNe22 funds
 theorem marketTransfers (ctx : SvmState := .empty) :
     MarketTransferSpecs c metas signers ix pid hCpi post ctx := by
   refine ⟨?creditInsurance, ?creditBuffer, ?insurance, ?buffer, ?reward⟩
@@ -103,7 +105,7 @@ theorem marketTransfers (ctx : SvmState := .empty) :
     have postM := a.keep (svm_codec Market) (nd 1) fdv (by decide)
     have hPre := pre_gen (svm_codec Market) nd d a fd fa
     obtain ⟨_, hAuth, preD, preM, hRes, _⟩ := deposit_unified (svm_codec Market) b nd d a (du := dNew) (au := mNew)
-      auth hPol hNe22 hXfer (writes_join fm fdv) (by decide) (by rw [va, da, midD]) (postM.trans ma)
+      funds auth hPol hNe22 hXfer (writes_join fm fdv) (by decide) (by rw [va, da, midD]) (postM.trans ma)
       (fun hPreD hCon => by grind [Conserves])
     have hRd : Market.readBytes (b.acct 1).data = Market.read t (b.dataPtr 1) := hPre.stRead.trans preM.symm
     have hRdD : Dex.readBytes (b.acct 0).data = Dex.read t (b.dataPtr 0) := hPre.dexRead.trans preD.symm
@@ -191,21 +193,24 @@ theorem marketTransfers (ctx : SvmState := .empty) :
       have postD := xfer_keeps_state (svm_codec Dex) nd eff d (by decide) (by decide)
       have postM := xfer_keeps_state (svm_codec Market) nd eff a (by decide) (by decide)
       dsimp only [Fin.val_zero, Fin.val_one] at postD
-      exact ⟨pda_from_dex_key (nd 0) fw hpda, finalizeGen (svm_codec Market) b nd d a hTok eff (by decide)
+      exact ⟨pda_from_dex_key (nd 0) fw hpda, finalizeGen (svm_codec Market) b nd d a funds hTok eff (by decide)
         (by decide) (withdraw_frame b eff fw (by decide)) (fun _ _ => rfl) (fun _ _ => rfl)
         (by rw [postD, va, da, midD])
         (postM.trans (midM.trans (ma.trans (congrArg mNew (readCpi Market.read b (b.dataPtr 1)))))) hCon⟩
-    · exact marketWithdraw_tok22_res (sl := sl) b nd d a hTok22 hPol hNe22 (by decide) (by decide) signer fw midD midM
+    · exact marketWithdraw_tok22_res (sl := sl) b nd funds.existing d a hTok22 hPol hNe22 (by decide) (by decide)
+        signer fw midD midM
         (by rw [va, da]) ma hCon run
 theorem handleDepositInsurance_gen_noWrap
     (h : handleDepositInsurance ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
-    type_of% ((marketTransfers hB hPol hNe22).creditInsurance h) := (marketTransfers hB hPol hNe22).creditInsurance h
+    type_of% ((marketTransfers hB hPol hNe22 funds).creditInsurance h) :=
+      (marketTransfers hB hPol hNe22 funds).creditInsurance h
 theorem handleWithdrawInsurance_gen
     (h : handleWithdrawInsurance ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
-    type_of% ((marketTransfers hB hPol hNe22).insurance h) := (marketTransfers hB hPol hNe22).insurance h
+    type_of% ((marketTransfers hB hPol hNe22 funds).insurance h) := (marketTransfers hB hPol hNe22 funds).insurance h
 theorem handleDepositBuffer_gen_noWrap
     (h : handleDepositBuffer ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
-    type_of% ((marketTransfers hB hPol hNe22).creditBuffer h) := (marketTransfers hB hPol hNe22).creditBuffer h
+    type_of% ((marketTransfers hB hPol hNe22 funds).creditBuffer h) :=
+      (marketTransfers hB hPol hNe22 funds).creditBuffer h
 theorem handleDepositBuffer_gen
     (h : handleDepositBuffer ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
     ∃ b : Slots c metas signers ix pid, MarketDepositFacts b fun amount =>
@@ -213,14 +218,14 @@ theorem handleDepositBuffer_gen
         (fun d => {d with vaultBalance := d.vaultBalance + amount, totalBuffer := d.totalBuffer + amount})
         (fun m => {m with buffer := m.buffer + amount}) hCpi post) := by
   obtain ⟨b, auth, pos, link, status, signer, pre, result, -, -⟩ :=
-    handleDepositBuffer_gen_noWrap hB hPol hNe22 h
+    handleDepositBuffer_gen_noWrap hB hPol hNe22 funds h
   exact ⟨b, auth, pos, link, status, signer, pre, result⟩
 theorem handleWithdrawBuffer_gen
     (h : handleWithdrawBuffer ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
-    type_of% ((marketTransfers hB hPol hNe22).buffer h) := (marketTransfers hB hPol hNe22).buffer h
+    type_of% ((marketTransfers hB hPol hNe22 funds).buffer h) := (marketTransfers hB hPol hNe22 funds).buffer h
 theorem handleClaimReward_complete
     (h : handleClaimReward ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
-    type_of% ((marketTransfers hB hPol hNe22).reward h) := (marketTransfers hB hPol hNe22).reward h
+    type_of% ((marketTransfers hB hPol hNe22 funds).reward h) := (marketTransfers hB hPol hNe22 funds).reward h
 theorem handleDepositCollateral_complete_noWrap
     (h : handleDepositCollateral ACC_MEM_LO (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
     ∃ b : Slots c metas signers ix pid,
@@ -264,12 +269,13 @@ theorem handleDepositCollateral_complete_noWrap
     (svm_codec PortfolioHeader) b nd d a
     (du := fun d => {d with vaultBalance := d.vaultBalance + byteArrayReadU64 ix 1,
                             totalCapital := d.totalCapital + byteArrayReadU64 ix 1})
-    (au := fun p => {p with capital := p.capital + byteArrayReadU64 ix 1}) auth hPol hNe22
+    (au := fun p => {p with capital := p.capital + byteArrayReadU64 ix 1}) funds auth hPol hNe22
     hXfer (writes_join fdc fp) (by decide) (by rw [postD, cd, vd])
     (pd.trans (by rw [midP])) (fun hPreD hCon => by grind [Conserves])
   refine ⟨b, auth, hpos, linkKey PortfolioHeader.read PortfolioHeader.dex (j := 1) (nd 0) hlink,
     hAuth, hPre, hRes, ?_, ?_, ?_⟩
-  · refine commit_legs (core_readback_slots b nd frSlots (by decide) (by decide) wa) (Nat.le_of_eq hPre.stSize.symm)
+  · refine commit_legs (core_readback_slots b nd frSlots (by decide) (by decide) wa
+      (funds.existing _ wa _ a.present)) (Nat.le_of_eq hPre.stSize.symm)
       fun j hj => (legs_of_hdr_write (aFull := aFull) (by decide) hwp j hj).trans
         ((legs_of_clean (nd 1) (Nat.le_of_eq hPre.stSize.symm) fdc (by decide) j hj).trans (hLegs hPre.stSize j hj))
   · rwa [show PortfolioHeader.readBytes (b.acct 1).data = PortfolioHeader.read t (b.dataPtr 1) from
@@ -288,7 +294,7 @@ theorem handleDepositCollateral_complete
       (∃ a, (commitTx c metas signers post).accts (b.key 1) = some a ∧ ∀ j : Nat, j < 8 →
         portfolioLayout.readSlotBytes a.data j = portfolioLayout.readSlotBytes (b.acct 1).data j) := by
   obtain ⟨b, auth, pos, link, authority, pre, post, legs, -, -⟩ :=
-    handleDepositCollateral_complete_noWrap hB hPol hNe22 h
+    handleDepositCollateral_complete_noWrap hB hPol hNe22 funds h
   exact ⟨b, auth, pos, link, authority, pre, post, legs⟩
 /-- Op 6 credits the depositing portfolio, the capital bucket, and the vault. -/
 theorem handleDepositCollateral_spec
@@ -299,7 +305,7 @@ theorem handleDepositCollateral_spec
       (StandardTransfer b 3 5 4 → VaultPost (svm_codec PortfolioHeader) b 3 5 amount
           (fun d => {d with vaultBalance := d.vaultBalance + amount, totalCapital := d.totalCapital + amount})
           (fun p => {p with capital := p.capital + amount}) post) := by
-  obtain ⟨b, auth, pos, link, _, _, facts, _⟩ := handleDepositCollateral_complete hB hPol hNe22 h
+  obtain ⟨b, auth, pos, link, _, _, facts, _⟩ := handleDepositCollateral_complete hB hPol hNe22 funds h
   exact ⟨b, auth, pos, link,
     fun hStd => facts.2 (auth.vaultOwner.symm.trans hStd.destination.1)⟩
 theorem handleWithdrawCollateral_complete
@@ -382,13 +388,14 @@ theorem handleWithdrawCollateral_complete
     dsimp only [Fin.val_zero, Fin.val_one] at postD postP
     have frameAll := withdraw_frame b eff fw (by decide)
     exact ⟨pda_from_dex_key (nd 0) fw hpda,
-      finalizeGen (svm_codec PortfolioHeader) b nd d a hTok eff (by decide) (by decide) frameAll
+      finalizeGen (svm_codec PortfolioHeader) b nd d a funds hTok eff (by decide) (by decide) frameAll
         (fun _ _ => rfl) (fun _ _ => rfl) (by rw [postD, va, ca, midD, preD])
         (postP.trans (midP.trans (hpPost.trans (by rw [preP])))) (fun hCon => by grind [Conserves]),
-      commit_legs (core_readback_slots b nd (frameGen_to_slots b nd frameAll) (by decide) (by decide) a.writable)
-        fit fun j hj => (legs_of_slots_transfer nd fit (eff_frame_slots nd eff) (by decide) (by decide) j hj).trans
+      commit_legs (core_readback_slots b nd (frameGen_to_slots b nd frameAll) (by decide) (by decide) a.writable
+        (funds.existing _ a.writable _ a.present)) fit fun j hj =>
+        (legs_of_slots_transfer nd fit (eff_frame_slots nd eff) (by decide) (by decide) j hj).trans
           (hLegsPre j hj)⟩
-  · exact withdrawCollateral_tok22_res b nd d a hTok22 hPol hNe22 signer fw
+  · exact withdrawCollateral_tok22_res b nd funds.existing d a hTok22 hPol hNe22 signer fw
       preD preP (midP.trans hpPost) (by rw [va, ca, midD]) (fun hCon => by grind [Conserves]) fit hLegsPre h
 /-- Op 7 checks all open legs with the entire parsed trailing account list before debiting capital. -/
 theorem handleWithdrawCollateral_spec
@@ -405,7 +412,7 @@ theorem handleWithdrawCollateral_spec
           (fun d => {d with vaultBalance := d.vaultBalance - amount, totalCapital := d.totalCapital - amount})
           (fun p => {p with capital := p.capital - amount}) post) := by
   obtain ⟨b, auth, pos, funded, _, _, _, facts, _, link, owner, margin, fresh⟩ :=
-    handleWithdrawCollateral_complete hB hPol hNe22 h
+    handleWithdrawCollateral_complete hB hPol hNe22 funds h
   exact ⟨b, auth, link, owner, pos, funded, margin, fresh,
     fun hStd => facts.2 (auth.vaultOwner.symm.trans hStd.source.1)⟩
 end Percolator.Verify.AbstractVaultSpecs

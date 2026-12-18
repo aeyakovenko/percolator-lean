@@ -40,10 +40,9 @@ def IssuerRule (signers : List Pubkey) (a : ChainAcct) (post : Option ChainAcct)
 /-- Steps that leave every account alone keep the invariant. -/
 theorem tick_preserves {w : TypedWorld} {c c' : AccountDb} (same : c'.accts = c.accts) (inv : Inv22 w c) :
     Inv22 w c' ∧ w.Frozen c c' := by
-  obtain ⟨dex, market, retired⟩ := AuthFrozen.refl w.progId w.dexKey c
-  exact ⟨by simpa only [TypedChainGlobalInvAtFor, CustodyInv, same] using inv,
-    ⟨fun a h t => by simpa only [same] using dex a h t, fun k a h t l => by simpa only [same] using market k a h t l,
-     fun k a h t => by simpa only [same] using retired k a h t⟩⟩
+  unfold TypedWorld.Frozen AuthFrozen
+  rw [same]
+  exact ⟨by simpa only [TypedChainGlobalInvAtFor, CustodyInv, same] using inv, AuthFrozen.refl _ _ c⟩
 private theorem external_core {w : TypedWorld} {c c' : AccountDb} {ext : Pubkey} (ne : ext ≠ w.progId)
     (run : ExtStep w ext c c') (inv : Inv22 w c)
     (vault : ∀ vA, c.accts w.vaultKey = some vA → vA.isInitToken2022Base165 → vA.splOwner = w.vaultKey →
@@ -118,18 +117,19 @@ variable (hp : CpiPolicyAgaveToken2022 pid hCpi) (b : Slots c metas signers ix p
   (srcOwner : (b.acct src).owner = splToken2022ProgId) (dstOwner : (b.acct dst).owner = splToken2022ProgId)
   (srcMint : (b.acct src).splMint = b.key mint) (dstMint : (b.acct dst).splMint = b.key mint)
   (srcWrite : metaIsWritable metas (b.key src) = true) (dstWrite : metaIsWritable metas (b.key dst) = true)
+  (srcLive : (b.acct src).lamports ≠ 0) (dstLive : (b.acct dst).lamports ≠ 0)
   {amount : UInt64} {dec : UInt8} {s0 post : SvmState}
   (pre : MemStackOr b.sPre s0 (TxCommitFrame.dirtyData b [0, 1]))
   (hHand0 : s0.cpiHandler = hCpi)
   (hSpHi : s0.stackSp.toNat ≤ STACK_MEM_HI.toNat)
 include hp nd hsrcN hdstN hTok srcSize dstSize srcOwner dstOwner srcMint dstMint srcWrite dstWrite pre
-  hHand0 hSpHi
+  srcLive dstLive hHand0 hSpHi
 /-- Compiled unsigned `TransferChecked` to Token-2022 (deposits): exact committed balance delta. -/
 theorem tokenTransferChecked_token2022_exact_delta (hSpLo : 376 ≤ s0.stackSp.toNat)
     (run : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr src.val) (b.slotPtr mint.val)
       (b.slotPtr dst.val) (b.slotPtr auth.val) amount dec s0 = .ok () post) : ExactDelta b src dst amount post :=
   exactDelta_of_post (tokenTransferChecked_token2022_commit hp b nd hsrcN hdstN hTok srcSize dstSize
-    srcOwner dstOwner srcMint dstMint srcWrite dstWrite pre hHand0 hSpLo hSpHi run)
+    srcOwner dstOwner srcMint dstMint srcWrite dstWrite srcLive dstLive pre hHand0 hSpLo hSpHi run)
 /-- Compiled PDA-signed `TransferChecked` to Token-2022 (vault payouts): exact committed balance delta. -/
 theorem tokenTransferCheckedSigned_token2022_exact_delta {tagU32 : UInt32} {keySeedPtr : Ptr} {bump : UInt8}
     (hSpLo : 449 ≤ s0.stackSp.toNat)
@@ -137,7 +137,7 @@ theorem tokenTransferCheckedSigned_token2022_exact_delta {tagU32 : UInt32} {keyS
       (b.slotPtr dst.val) (b.slotPtr auth.val) amount dec tagU32 keySeedPtr bump s0 = .ok () post) :
     ExactDelta b src dst amount post :=
   exactDelta_of_post (tokenTransferCheckedSigned_token2022_commit hp b nd hsrcN hdstN hTok srcSize dstSize
-    srcOwner dstOwner srcMint dstMint srcWrite dstWrite pre hHand0 hSpLo hSpHi run)
+    srcOwner dstOwner srcMint dstMint srcWrite dstWrite srcLive dstLive pre hHand0 hSpLo hSpHi run)
 end Transfer
 /-! ## 4. Interleaved traces of the compiled dispatcher -/
 /-- Input-side scope of one live transaction (accounts, authorities, wire layout). -/
@@ -170,13 +170,13 @@ inductive Token2022Step (w : TypedWorld) (Scope : TxScope) : AccountDb → Accou
         Scope o c metas signers ix) :
       Token2022Step w Scope c (executeChainTxnWithCpi c w.progId Core.dispatch metas signers ix hCpi)
 /-- Interleaved multi-transaction traces. -/
-inductive Token2022Trace (w : TypedWorld) (Scope : TxScope) : AccountDb → AccountDb → Prop where
-  | refl (c : AccountDb) : Token2022Trace w Scope c c
-  | step {c0 c1 c2 : AccountDb} (pre : Token2022Trace w Scope c0 c1) (next : Token2022Step w Scope c1 c2) :
-      Token2022Trace w Scope c0 c2
+inductive Token2022Trace (w : TypedWorld) (Scope : TxScope) : List AccountDb → AccountDb → AccountDb → Prop where
+  | refl (c : AccountDb) : Token2022Trace w Scope [] c c
+  | step {log c0 c1 c2} (pre : Token2022Trace w Scope log c0 c1) (next : Token2022Step w Scope c1 c2) :
+      Token2022Trace w Scope (log ++ [c2]) c0 c2
 /-- Every such trace is a `ProgramAgaveTrace` of the compiled `Core.dispatch`. -/
-theorem Token2022Trace.toAgave {w : TypedWorld} {Scope : TxScope} {c0 cN : AccountDb}
-    (tr : Token2022Trace w Scope c0 cN) : w.AgaveTrace c0 cN := by
+theorem Token2022Trace.toAgave {w : TypedWorld} {Scope : TxScope} {log c0 cN}
+    (tr : Token2022Trace w Scope log c0 cN) : w.AgaveTrace c0 cN := by
   induction tr with
   | refl => exact .refl _
   | step _ next ih =>
@@ -203,10 +203,13 @@ theorem token2022_step_preserves_globalInv {w : TypedWorld} {Scope : TxScope} (H
       exact H o c metas signers ix hCpi post bounds policy sign (scope o post run hRun) hRun inv
 /-- `#180` headline: the Token-2022 invariant and the frozen authorities survive every interleaved trace. -/
 theorem token2022_trace_preserves_globalInv {w : TypedWorld} {Scope : TxScope} (H : Token2022HandlerPres w Scope)
-    {c0 cN : AccountDb} (tr : Token2022Trace w Scope c0 cN) (h0 : Inv22 w c0) : Inv22 w cN ∧ w.Frozen c0 cN := by
+    {log c0 cN} (tr : Token2022Trace w Scope log c0 cN) (h0 : Inv22 w c0) :
+    Inv22 w cN ∧ w.FrozenAlong id log c0 cN := by
   induction tr with
   | refl => exact ⟨h0, AuthFrozen.refl _ _ _⟩
-  | step _ next ih => exact (token2022_step_preserves_globalInv H next ih.1).imp_right ih.2.trans
+  | step _ next ih =>
+    exact (token2022_step_preserves_globalInv H next (ih h0).1).imp_right
+      (w.frozen_snoc (post := id) (ih h0).2)
 /-- Custody under `Inv22`: liabilities are exactly the recorded vault balance, backed by the Token-2022
     account, which the vault PDA owns with no delegate and no close authority. -/
 def Custody22 (w : TypedWorld) (c : AccountDb) : Prop :=
@@ -220,7 +223,7 @@ theorem inv22_custody {w : TypedWorld} {c : AccountDb} (inv : Inv22 w c) : Custo
   exact ⟨hBk, hBack, ((isCollateralTokenFor_2022_iff vA).mp hVi).1, hOwn, hDel, hCls⟩
 /-- Solvency and custody at the end of every interleaved trace (relative to `H`). -/
 theorem token2022_trace_custody {w : TypedWorld} {Scope : TxScope} (H : Token2022HandlerPres w Scope)
-    {c0 cN : AccountDb} (tr : Token2022Trace w Scope c0 cN) (h0 : Inv22 w c0) : Custody22 w cN :=
+    {log c0 cN} (tr : Token2022Trace w Scope log c0 cN) (h0 : Inv22 w c0) : Custody22 w cN :=
   inv22_custody (token2022_trace_preserves_globalInv H tr h0).1
 /-! ## 5. Non-vacuity: a concrete Token-2022 world -/
 /-- A typed DEX record (`PDEX` magic, vault PDA at byte 40, all buckets zero). -/
@@ -252,9 +255,11 @@ theorem witness_inv22 (slot : UInt64) : Inv22 concreteTypedWorld (witnessDb slot
     fun k a h m _ => absurd m.1 (other h (m.2.1 ▸ by decide)),
     fun k a h p _ => absurd p.1 (other h (p.2.1 ▸ by decide))⟩
 /-- The trace theorem run on a one-tick trace with the empty scope `False`, where the interface is trivial. -/
-theorem witness_trace : Token2022Trace concreteTypedWorld (fun _ _ _ _ _ => False) (witnessDb 0) (witnessDb 1) ∧
+theorem witness_trace : Token2022Trace concreteTypedWorld (fun _ _ _ _ _ => False)
+      [witnessDb 1] (witnessDb 0) (witnessDb 1) ∧
     Inv22 concreteTypedWorld (witnessDb 1) ∧ concreteTypedWorld.splBal (witnessDb 1) = 0 :=
-  have tr : Token2022Trace concreteTypedWorld (fun _ _ _ _ _ => False) (witnessDb 0) (witnessDb 1) :=
+  have tr : Token2022Trace concreteTypedWorld (fun _ _ _ _ _ => False)
+      [witnessDb 1] (witnessDb 0) (witnessDb 1) :=
     .step (.refl _) (.tick (by decide) rfl)
   ⟨tr, (token2022_trace_preserves_globalInv (fun _ _ _ _ _ _ _ _ _ _ no => no.elim) tr (witness_inv22 0)).1,
     by decide +kernel⟩

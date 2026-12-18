@@ -113,9 +113,9 @@ private theorem transferStep {hCpi : VerifyCpiHandler} (hInv : w.Inv c)
             (congrArg (·.owner) (acctOrEmpty_eq_of_lookup ha)).symm.trans hOwn
           exact ⟨fun _ ha hm _ => absurd hm.1 (post.tok22NoEsc hTok22 h22 i hi hOwn _ ha),
             fun _ ha hp _ => absurd hp.1 (post.tok22NoEsc hTok22 h22 i hi hOwn _ ha),
-            fun _ ha hm _ => absurd (hm.1.symm.trans (ownA _ ha)) w.hProgNe2022,
-            fun _ ha hr => absurd (hr.1.symm.trans (ownA _ ha)) w.hProgNe2022,
-            fun _ ha hm => absurd (hm.1.symm.trans (ownA _ ha)) w.hProgNe2022⟩
+            fun _ _ ha hm _ => absurd (hm.1.symm.trans (ownA _ ha)) w.hProgNe2022,
+            fun _ _ ha hr => absurd (hr.1.symm.trans (ownA _ ha)) w.hProgNe2022,
+            fun _ _ ha hm => absurd (hm.1.symm.trans (ownA _ ha)) w.hProgNe2022⟩
         · exact DirtyOK.unchanged hInv (post.tok22Keep hTok22 i hi hOwn).1 (post.tok22Keep hTok22 i hi hOwn).2
     rintro k (rfl | rfl | rfl | rfl)
     · have hdx : (b.acct 0).data.size ≠ Market.size.toNat := pre.dexSize ▸ by decide
@@ -312,7 +312,7 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
     | intro c metas signers ix hCpi sPost hB hInv hPol h22 hSig hRun hScope
   case depositCollateral =>
     obtain ⟨b, Auth, hPos, -, source, Pre, ⟨Post, _⟩, ⟨_, lookup, legs⟩, -, nwV⟩ :=
-      handleDepositCollateral_complete_noWrap hB hPol w.hProgNe2022 hRun
+      handleDepositCollateral_complete_noWrap hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨_, lookup', -, size, read⟩ := Post.stateCommit
     cases lookup.symm.trans lookup'
     obtain ⟨kept, dm⟩ := transferStep (o := .depositCollateral) hInv h22 hSig Pre Post
@@ -322,11 +322,11 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
     exact ⟨kept, slotKey_eq b (i := 2) ▸ Auth.signer, UInt64.lt_iff_toNat_lt.mp hPos, dm_dep hInv dm nwV⟩
   case withdrawCollateral =>
     obtain ⟨b, Auth, hPos, -, seed, funded, Pre, ⟨Post, _⟩, ⟨_, lookup, legs⟩, -, ownerEq, _⟩ :=
-      handleWithdrawCollateral_complete hB hPol w.hProgNe2022 hRun
+      handleWithdrawCollateral_complete hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨_, lookup', -, size, read⟩ := Post.stateCommit
     cases lookup.symm.trans lookup'
     obtain ⟨kept, dm⟩ := transferStep (o := .withdrawCollateral) hInv h22 hSig Pre Post
-      (.withdraw Auth rfl hScope seed funded fun _ => rfl) (dirtyOK_portfolio_upd hInv Pre.stPresent lookup size
+      (.withdraw Auth rfl hScope.seed seed funded fun _ => rfl) (dirtyOK_portfolio_upd hInv Pre.stPresent lookup size
         Pre.stOwner Pre.stSize Pre.stMagic (au := fun p => {p with capital := p.capital - byteArrayReadU64 ix 1})
         (fun _ => ⟨rfl, rfl⟩) read legs)
     have rd : pflOf (b.acct 1) = PortfolioHeader.read b.sPre (b.dataPtr 1) := Pre.stRead
@@ -337,22 +337,22 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
         hInv dm funded (fun _ h => by grind [DexBucketsConserved]) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)⟩
   case depositInsurance =>
     obtain ⟨b, Auth, hPos, -, -, hAuthF, Pre, Post, _, nwV⟩ :=
-      handleDepositInsurance_gen_noWrap hB hPol w.hProgNe2022 hRun
+      handleDepositInsurance_gen_noWrap hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨kept, dm⟩ := transferStep (o := .depositInsurance) hInv h22 hSig Pre Post
       (.deposit Auth hAuthF fun _ => rfl)
       (mktDirty (o := .depositInsurance) hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id, rfl⟩)
     exact ⟨kept, slotKey_eq b (i := 2) ▸ Auth.signer, UInt64.lt_iff_toNat_lt.mp hPos, dm_dep hInv dm nwV⟩
   case depositBuffer =>
     obtain ⟨b, Auth, hPos, -, -, hAuthF, Pre, Post, _, nwV⟩ :=
-      handleDepositBuffer_gen_noWrap hB hPol w.hProgNe2022 hRun
+      handleDepositBuffer_gen_noWrap hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨kept, dm⟩ := transferStep (o := .depositBuffer) hInv h22 hSig Pre Post (.deposit Auth hAuthF fun _ => rfl)
       (mktDirty (o := .depositBuffer) hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id, rfl⟩)
     exact ⟨kept, slotKey_eq b (i := 2) ▸ Auth.signer, UInt64.lt_iff_toNat_lt.mp hPos, dm_dep hInv dm nwV⟩
   case withdrawInsurance =>
     obtain ⟨b, Auth, -, nz, eqK, hPos, -, hPda, hLeV, Pre, Post⟩ :=
-      handleWithdrawInsurance_gen hB hPol w.hProgNe2022 hRun
+      handleWithdrawInsurance_gen hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨kept, dm⟩ := transferStep (o := .withdrawInsurance) hInv h22 hSig Pre Post
-      (.withdraw Auth rfl hScope hPda hLeV fun _ => rfl)
+      (.withdraw Auth rfl hScope.seed hPda hLeV fun _ => rfl)
       (mktDirty (o := .withdrawInsurance) hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id, rfl⟩)
     have rd : mktOf (b.acct 1) = Market.read b.sPre (b.dataPtr 1) := Pre.stRead
     exact ⟨kept, ⟨_, slotKey_eq b (i := 1) ▸ Pre.stPresent, ⟨Pre.stOwner, Pre.stSize, Pre.stMagic⟩, rd ▸ nz,
@@ -362,9 +362,9 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
         hInv dm hLeV (fun _ h => by grind [DexBucketsConserved]) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)⟩
   case claimReward =>
     obtain ⟨b, Auth, -, nz, eqK, hPos, -, hPda, hLeV, Pre, ⟨Post, _⟩⟩ :=
-      handleClaimReward_complete hB hPol w.hProgNe2022 hRun
+      handleClaimReward_complete hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨kept, dm⟩ := transferStep (o := .claimReward) hInv h22 hSig Pre Post
-      (.withdraw Auth rfl hScope hPda hLeV fun _ => rfl)
+      (.withdraw Auth rfl hScope.seed hPda hLeV fun _ => rfl)
       (mktDirty (o := .claimReward) hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id, rfl⟩)
     have rd : mktOf (b.acct 1) = Market.read b.sPre (b.dataPtr 1) := Pre.stRead
     rw [← rd] at hPos hLeV dm
@@ -378,9 +378,10 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
           d.totalResidual.toNat + d.totalBuffer.toNat)
         hInv dm hLeV (fun _ h => by grind [DexBucketsConserved]) (fun _ => rfl) (fun _ => rfl) (fun _ => rfl)⟩
   case withdrawBuffer =>
-    obtain ⟨b, Auth, -, nz, eqK, hPos, -, hPda, hLeV, Pre, Post⟩ := handleWithdrawBuffer_gen hB hPol w.hProgNe2022 hRun
+    obtain ⟨b, Auth, -, nz, eqK, hPos, -, hPda, hLeV, Pre, Post⟩ :=
+      handleWithdrawBuffer_gen hB hPol w.hProgNe2022 hScope.funds hRun
     obtain ⟨kept, dm⟩ := transferStep (o := .withdrawBuffer) hInv h22 hSig Pre Post
-      (.withdraw Auth rfl hScope hPda hLeV fun _ => rfl)
+      (.withdraw Auth rfl hScope.seed hPda hLeV fun _ => rfl)
       (mktDirty (o := .withdrawBuffer) hInv Pre Post fun _ => ⟨rfl, rfl, rfl, id, rfl⟩)
     have rd : mktOf (b.acct 1) = Market.read b.sPre (b.dataPtr 1) := Pre.stRead
     exact ⟨kept, ⟨_, slotKey_eq b (i := 1) ▸ Pre.stPresent, ⟨Pre.stOwner, Pre.stSize, Pre.stMagic⟩, rd ▸ nz,

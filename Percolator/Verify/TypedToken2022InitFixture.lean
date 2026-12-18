@@ -16,7 +16,10 @@ def chain : Chain :=
       { key := key
         owner := if key == concreteTypedWorld.dexKey then concreteTypedWorld.progId
           else if key == mintKey then splToken2022ProgId else systemProgId
-        lamports := if key == payerKey then 2_039_280 else 0
+        -- The payer keeps its own rent reserve after funding the new vault.
+        lamports := UInt64.ofNat (if key == payerKey then rentExemptMinBalance {} 0 + rentExemptMinBalance {} 165
+          else if key == concreteTypedWorld.dexKey then rentExemptMinBalance {} Dex.size.toNat
+          else if key == mintKey then rentExemptMinBalance {} mintBytes.size else 0)
         data := if key == concreteTypedWorld.dexKey then
             ⟨Array.replicate Dex.size.toNat 0⟩
           else if key == mintKey then mintBytes else ByteArray.empty }

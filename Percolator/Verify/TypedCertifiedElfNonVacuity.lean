@@ -142,14 +142,14 @@ theorem helperCall_serializeTxWithCpiSp_satisfiable :
     · exact ⟨by simpa using hsp, by decide, by decide, hsp ▸ by decide, hsp ▸ by decide,
         fun a ha => False.elim (empty_spill ir.stackPtr a ha),
         fun _ _ a ha => False.elim (empty_spill ir.stackPtr a ha)⟩
-  · intro f fc d saved stmt ss ir env hr
-    rcases helperCall_reach_inv hr with ⟨_, _, _, _, _, h0 | h1 | h2⟩ | ⟨_, _, _, _, _, h0 | h1 | h2⟩
+  · intro f fc d saved D stmt ss ir env hr
+    rcases helperCall_reach_inv hr.toReach with ⟨_, _, _, _, _, h0 | h1 | h2⟩ | ⟨_, _, _, _, _, h0 | h1 | h2⟩
     all_goals try cases h0
     all_goals try cases h2
     all_goals cases h1
     all_goals trivial
-  · intro f fc d saved dst sym args ss ir env hr
-    rcases helperCall_reach_inv hr with ⟨_, _, _, _, _, h0 | h1 | h2⟩ | ⟨_, _, _, _, _, h0 | h1 | h2⟩
+  · intro f fc d saved dst sym args ss D ir env hr
+    rcases helperCall_reach_inv hr.toReach with ⟨_, _, _, _, _, h0 | h1 | h2⟩ | ⟨_, _, _, _, _, h0 | h1 | h2⟩
     all_goals first | cases h0 | cases h1 | cases h2
 
 /-- Regression witness: `serializeTxWithCpi` (`STACK_MEM_HI`) is provably unsatisfiable on
@@ -211,7 +211,7 @@ theorem cursor_concrete_tx_halts_nonvacuous (progId : Pubkey) :
     let s := serializeTxWithCpiSp emptyChain [] [] ByteArray.empty progId defaultCpiHandler
       sbpfInitStackSp
     let priv := StrictElfDischargeCursor.cursorSpillPriv
-      StrictElfDischargeCursor.cursorWitnessBundle.frame
+      StrictElfDischargeCursor.cursorWitnessProg StrictElfDischargeCursor.cursorWitnessBundle.frame
       StrictElfDischargeCursor.cursorWitnessMachReplay sbpfInitStackSp
     let x := Input.ofSvmState ACC_MEM_LO s s.stackSp 0 priv
     let post := { s with stackSp := s.stackSp - LowerStackAlloc.sourceAlign8 8 }
@@ -220,7 +220,7 @@ theorem cursor_concrete_tx_halts_nonvacuous (progId : Pubkey) :
       CheckedCursorRuntimeObligations
         StrictElfDischargeCursor.witnessFullCursorCert.toCheckedArtifact
         StrictElfDischargeCursor.allocOkEntry
-        (LowerReachSafety.lowerPrivate StrictElfDischargeCursor.cursorWitnessBundle.frame) x s ∧
+        (LowerReachSafety.lowerPrivate StrictElfDischargeCursor.cursorWitnessLowerReplay.ctx) x s ∧
       a.elfBytes = StrictElfDischargeCursor.cursorWitnessElf ∧
       ArtifactBinding a StrictElfDischargeCursor.cursorWitnessInsns ByteArray.empty ∧
       ProgramMachine.MachineHalts StrictElfDischargeCursor.cursorWitnessInsns ByteArray.empty x z ∧

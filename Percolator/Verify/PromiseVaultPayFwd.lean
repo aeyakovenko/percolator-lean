@@ -125,7 +125,6 @@ structure Ready : Prop where
   pflMagic : s.readU32 (f + PflOff.magic) = MAGIC_PORTFOLIO
   cooled : im0 = 0 ∨ s.slot > s.readU64 (r + PvRecOff.lastDepositSlot)
   navFit : (capital).toNat + (locked).toNat < 2 ^ 64
-  value : capital + locked ≠ 0
   pos : burn > 0
   backed : shares ≤ total
   dead : DEAD_PV_SHARES ≤ total - burn
@@ -134,7 +133,6 @@ structure Ready : Prop where
   allotted : pending ≤ shares
   reserved : burn ≤ reservations
   mature : s.slot ≥ s.readU64 (r + PvRecOff.withdrawUnlockSlot)
-  payable : pay > 0
   refund : shares = burn → (s.readU64 wallet).toNat + (s.readU64 rc).toNat < 2 ^ 64
   /-- Clock and context use 64 bytes. Reserve 472 for market checks, 24 for divisions, 56 for the table
       and 1209 to reach the signed transfer with nonzero scratch address. -/
@@ -328,11 +326,14 @@ structure Debited (t : SvmState) : Prop where
     t.readU64 wallet = s.readU64 wallet + s.readU64 rc
   reduced : shares ≠ burn → t.readU64 (r + PvRecOff.shares) = shares - burn ∧
     t.readU64 (r + PvRecOff.pendingWithdrawShares) = pending - burn
+  cash : t.readU64 (f + PflOff.capital) = capital
+  lock : t.readU64 (f + PflOff.totalLockedMm) = locked
   bump : t.readU8 (p + PvOff.pdaBump) = s.readU8 (p + PvOff.pdaBump)
 
 private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : StackRoom b 1273)
     (debit : b.readU64 (p + PvOff.totalShares) = total - burn)
     (pd : b.readU64 (p + PvOff.totalPendingShares) = reservations - burn)
+    (cash : b.readU64 (f + PflOff.capital) = capital) (lock : b.readU64 (f + PflOff.totalLockedMm) = locked)
     (bump : b.readU8 (p + PvOff.pdaBump) = s.readU8 (p + PvOff.pdaBump))
     (q : b.readU64 (r + PvRecOff.pendingWithdrawShares) = pending)
     (rent : b.readU64 rc = s.readU64 rc) (dest : b.readU64 wallet = s.readU64 wallet) :
@@ -343,7 +344,7 @@ private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : St
   case neg =>
     obtain ⟨t, run, tr, tf, sh, left⟩ := partial_receipt h br full q
     refine ⟨t, tr, ⟨Eq.trans ?_ debit, Eq.trans ?_ pd, fun eq => (full eq).elim,
-      fun _ => ⟨sh, left⟩, Eq.trans ?_ bump⟩, run⟩
+      fun _ => ⟨sh, left⟩, Eq.trans ?_ cash, Eq.trans ?_ lock, Eq.trans ?_ bump⟩, run⟩
     all_goals svm_frame_close
   have nv : (r).toNat = (a 1).toNat + 88 := u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
   have fit : (r).toNat + 0 + 19 * 8 < 2 ^ 64 := by omega
@@ -361,7 +362,8 @@ private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : St
   · subst t y w
     have space := br.mono (show 1265 ≤ 1273 by decide)
     exact ⟨sp ▸ space.1, sp ▸ space.2⟩
-  · refine ⟨Eq.trans ?_ debit, Eq.trans ?_ pd, fun _ => ⟨?_, ?_, ?_⟩, fun ne => (ne full).elim, Eq.trans ?_ bump⟩
+  · refine ⟨Eq.trans ?_ debit, Eq.trans ?_ pd, fun _ => ⟨?_, ?_, ?_⟩, fun ne => (ne full).elim,
+      Eq.trans ?_ cash, Eq.trans ?_ lock, Eq.trans ?_ bump⟩
     all_goals svm_frame_close
   · have stamp : storeU32 r PvRecOff.magic MAGIC_CLOSED z = .ok () w := hw.symm ▸ rfl
     rw [full, UInt64.sub_self]
@@ -396,6 +398,7 @@ private theorem Ready.close (h : Ready s i specs width) (fr : MemStackOr s u dec
     exact room
   obtain ⟨t, tr, deb, run⟩ := h.settle br (by svm_frame_close) (Eq.trans (by svm_frame_close) pd)
     (by svm_frame_close) (by svm_frame_close) (by svm_frame_close) (by svm_frame_close)
+    (by svm_frame_close) (by svm_frame_close)
   exact ⟨t, tr, deb, fun _ => (bind_ok accrue).trans ((bind_ok debit).trans (bind_ok run))⟩
 
 private theorem Ready.unlock (h : Ready s i specs width) :
@@ -462,11 +465,22 @@ private theorem Ready.price (h : Ready s i specs width) (fr : MemStackOr s u dec
         pvApplyWithdrawReceipt (a 1) (a 2) (m - n) n
         k amount) u = k pay t := by
   have hd := UInt64.lt_of_lt_of_le h.pos (UInt64.le_trans (UInt64.le_trans h.covered h.allotted) h.backed)
-  have md := fwd_md burn (capital + locked) total u (UInt64.ne_of_lt hd).symm
-    (fit _ (UInt64.le_trans (UInt64.le_trans h.covered h.allotted) h.backed)) (room.mono (by decide))
   obtain ⟨lo, vr, ro, ofl, fc, ci, hi⟩ := h.shape
-  generalize Compiler.SourceSimulation.stepState (Math.mulDiv64 burn (capital + locked) total u) = v at md
-  have vf := fr.trans_same (md.1.mem.weaken fun _ hn => hn.elim)
+  have quote : ∃ v, TxExecState (fun _ => False)
+      (if capital + locked == 0 then pure 0 else Math.mulDiv64 burn (capital + locked) total) u live v ∧
+      StackRoom v 1281 := by
+    split
+    next zero =>
+      have z : live = 0 := by
+        rw [beq_iff_eq.mp zero, proRata, UInt64.toNat_zero, floorMulDiv_zero_right]
+        rfl
+      exact ⟨u, z.symm ▸ fwd_pure u 0, room.mono (by decide)⟩
+    next =>
+      have md := fwd_md burn (capital + locked) total u (UInt64.ne_of_lt hd).symm
+        (fit _ (UInt64.le_trans (UInt64.le_trans h.covered h.allotted) h.backed)) (room.mono (by decide))
+      exact ⟨_, md.1, md.2.2.1 _ room⟩
+  obtain ⟨v, md, vrm⟩ := quote
+  have vf := fr.trans_same (md.mem.weaken fun _ hn => hn.elim)
   have delay : v.readU64 (p + PvOff.withdrawDelaySlots) = s.readU64 (p + PvOff.withdrawDelaySlots) :=
     by svm_frame_close
   have due : v.readU64 (r + PvRecOff.withdrawUnlockSlot) = s.readU64 (r + PvRecOff.withdrawUnlockSlot) :=
@@ -476,9 +490,9 @@ private theorem Ready.price (h : Ready s i specs width) (fr : MemStackOr s u dec
   obtain ⟨w, ok, wr⟩ := PromiseVaultDelayedExitFwd.fwd_queuedPayout_room (n := 1273)
     («burn» := burn) («live» := live) (delay.symm ▸ h.queued)
     (q.symm ▸ UInt64.lt_of_lt_of_le h.pos h.covered)
-    (q.symm ▸ h.covered) (due.symm ▸ h.mature) (md.2.2.1 _ room)
+    (q.symm ▸ h.covered) (due.symm ▸ h.mature) vrm
   rw [lim, q] at ok
-  have wf := md.1.mem.trans_same ok.mem
+  have wf := md.mem.trans_same ok.mem
   obtain ⟨t, tr, deb, finish⟩ := h.close (fr.trans_same (wf.weaken fun _ hn => hn.elim)) wr (Eq.trans
     (by svm_frame_close) pd)
   have n : u.readU64 (x + 1) = burn := by svm_frame_close
@@ -490,8 +504,15 @@ private theorem Ready.price (h : Ready s i specs width) (fr : MemStackOr s u dec
   refine (bind_ok (require_succeeds _ _ _ ?_)).trans ?_
   · simp only [Bool.and_eq_true, decide_eq_true_eq]
     exact ⟨⟨⟨h.pos, UInt64.le_trans h.covered h.allotted⟩, h.backed⟩, h.dead⟩
-  rw [ite_eq_right (mt beq_iff_eq.mp h.value)]
-  refine (bind_ok md.1.run).trans ?_
+  have priced {k : UInt64 → SolanaM Unit} :
+      (if capital + locked == 0 then pure 0 >>= k else Math.mulDiv64 burn (capital + locked) total >>= k) u =
+        k live v := by
+    split at md
+    all_goals
+      rename_i branch
+      simp only [branch, ↓reduceIte]
+      exact bind_ok md.run
+  refine priced.trans ?_
   refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
   refine (bind_ok ok.run).trans ?_
   exact finish _
@@ -503,7 +524,7 @@ private theorem Debited.stack {t : SvmState} (d : Debited s i specs u) (h : Layo
     fun full => ⟨Eq.trans (by svm_frame_close) (d.closed full).1, Eq.trans (by svm_frame_close) (d.closed full).2.1,
       Eq.trans (by svm_frame_close) (d.closed full).2.2⟩,
     fun ne => ⟨Eq.trans (by svm_frame_close) (d.reduced ne).1, Eq.trans (by svm_frame_close) (d.reduced ne).2⟩,
-    Eq.trans (by svm_frame_close) d.bump⟩
+    Eq.trans (by svm_frame_close) d.cash, Eq.trans (by svm_frame_close) d.lock, Eq.trans (by svm_frame_close) d.bump⟩
 
 variable (s i specs) in
 abbrev AtCore (t : SvmState) : Prop :=
@@ -514,9 +535,14 @@ abbrev AtCore (t : SvmState) : Prop :=
         (keyPtr (a 0)) (t.readU8 (p + PvOff.pdaBump)) 1 trailing markets
       pvRequireExitGate f pay) t
 
-/-- Resolve the outer handler through validation, conservative pricing, queue settlement and CPI staging. -/
-theorem paying_reaches_core (h : Ready s i specs width) (checks : MarketChecks s i specs) :
-    ∃ t, AtCore s i specs t := by
+/-- Both paths use the same conservative quote and debit the same shares before any transfer. -/
+private theorem Ready.burned (h : Ready s i specs width) (checks : MarketChecks s i specs) :
+    ∃ v, StackRoom v 1265 ∧ Debited s i specs v ∧ handleWithdrawVault i s =
+      (if pay > 0 then stage (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) fun tbl => do
+        let bump ← loadU8 p PvOff.pdaBump
+        cpiVaultTransfer7 (a 10) tbl IxOp.withdrawCollateral pay (keyPtr (a 0)) bump 1 trailing markets
+        pvRequireExitGate f pay
+      else pvRequireExitGate f pay) v := by
   obtain ⟨w, wr, wc, wf, pd, unlock⟩ := h.unlock
   obtain ⟨count, next, cap, cnt⟩ := h.count wf
   obtain ⟨u, ur, uc, setup, uf, ctx⟩ := context_forward trailing (keyPtr (a 10)) markets h.room wr wc h.align
@@ -526,8 +552,7 @@ theorem paying_reaches_core (h : Ready s i specs width) (checks : MarketChecks s
     obtain ⟨lo, vr, ro, ofl, fc, ci, hi⟩ := h.shape
     exact Eq.trans (by svm_frame_close) pd
   obtain ⟨v, vr, deb, price⟩ := h.price (vf.trans_same (jf.weaken fun _ hn => hn.elim)) jr pd'
-  obtain ⟨t, tr, tf, table, invoke⟩ := stage_forward 1208 (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) vr
-  refine ⟨t, tr, deb.stack h.shape tf, table, ?_⟩
+  refine ⟨v, vr, deb, ?_⟩
   have nc (j : Nat) (hj : j < 10) : AccountView.nextCursor (a j) s = .ok (a (j + 1)) s :=
     h.valid.nextCursor_at (Nat.lt_of_lt_of_le (Nat.lt_succ_of_lt hj) h.length)
   have nd (j : Nat) (hj : j < 11) : PercolatorVault.requireNonDup (a j) s = .ok () s :=
@@ -563,18 +588,36 @@ theorem paying_reaches_core (h : Ready s i specs width) (checks : MarketChecks s
   refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.enough))).trans ?_
   refine (bind_ok nav).trans ?_
   refine (bind_ok spot).trans ?_
-  refine (price _).trans ?_
-  refine (congrFun (ite_eq_left h.payable) _).trans ?_
+  exact price _
+
+/-- A burn priced at zero, including a dust amount or an empty portfolio, skips the transfer. -/
+theorem dust_burn (h : Ready s i specs width) (checks : MarketChecks s i specs) (zero : pay = 0) :
+    ∃ t, Debited s i specs t ∧ handleWithdrawVault i s = .ok () t := by
+  obtain ⟨t, -, deb, run⟩ := h.burned checks
+  refine ⟨t, deb, run.trans ?_⟩
+  rw [zero, ite_eq_right (by decide)]
+  unfold pvRequireExitGate
+  iterate 3 refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
+  rw [deb.cash, deb.lock]
+  exact (bind_ok (fwd_checkedAdd64 _ _ _ h.navFit).run).trans (require_succeeds _ _ _ rfl)
+
+/-- A positive quote stages the signed transfer after the share debit. -/
+theorem paying_reaches_core (h : Ready s i specs width) (checks : MarketChecks s i specs) (pos : pay > 0) :
+    ∃ t, AtCore s i specs t := by
+  obtain ⟨v, vr, deb, run⟩ := h.burned checks
+  obtain ⟨t, tr, tf, table, invoke⟩ := stage_forward 1208 (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) vr
+  refine ⟨t, tr, deb.stack h.shape tf, table, ?_⟩
+  refine run.trans ((congrFun (ite_eq_left pos) _).trans ?_)
   unfold stage at invoke
   refine (invoke _).trans ?_
   exact bind_ok (fwd_loadU8 _ _ _).run
 
 /-- A matured full or partial burn on an idle portfolio needs no scan or live-feed assumptions. -/
-theorem idle_reaches_core (h : Ready s i specs width) (flat : im0 = 0)
+theorem idle_reaches_core (h : Ready s i specs width) (pos : pay > 0) (flat : im0 = 0)
     (inactive : ∀ j : UInt64, j < MAX_LEGS →
       s.readU8 (f + PflOff.headerSize + j * PflOff.legStride + LegOff.active) = 0) :
     ∃ t, AtCore s i specs t :=
-  paying_reaches_core h (h.idleChecks flat inactive)
+  paying_reaches_core h (h.idleChecks flat inactive) pos
 
 /-- Finalize a successful signed transfer using only the returned portfolio's equity and margin. -/
 theorem AtCore.finish {t : SvmState} (atCall : AtCore s i specs t)

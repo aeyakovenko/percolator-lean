@@ -41,9 +41,9 @@ def keptOf (orc bad buf : Bool) (m : Market) : Kept :=
   (if orc then some (oracleF m) else none, if bad then some m.cumBadDebtPaid else none,
     if buf then some m.buffer else none)
 /-- Every account that is an initialised `pid`-owned `Market` in `c` is in `c'` either still such a `Market` with
-    the same `F`, or (only when `canRetire` is true) a retired account. No DEX link is required of the market. -/
+    the same `F`, or retired or deleted only when `canRetire` is true. No DEX link is required of the market. -/
 def MktKept {α : Type} (pid : Pubkey) (F : Market → α) (canRetire : Bool) (c c' : AccountDb) : Prop :=
-  ∀ k a, c.accts k = some a → IsMktAcct pid a →
+  ∀ k, (canRetire = true → c'.accts k ≠ none) → ∀ a, c.accts k = some a → IsMktAcct pid a →
     ∃ a', c'.accts k = some a' ∧
       ((IsMktAcct pid a' ∧ F (mktOf a') = F (mktOf a)) ∨ (canRetire = true ∧ IsRetiredAcct pid a'))
 /-- `StepFacts` of a live step together with `MktKept` for `F` and `canRetire = (o == .closeAccount)`. -/
@@ -135,12 +135,20 @@ structure DirtyOK {α : Type} (w : TypedWorld) (F : Market → α) (canRetire : 
     (k : Pubkey) : Prop where
   mkt : ∀ a', c'.accts k = some a' → IsMktAcct w.progId a' → (mktOf a').dex = w.dexKey → MktGlobalInv (mktOf a')
   pfl : ∀ a', c'.accts k = some a' → IsPflAcct w.progId a' → (pflOf a').dex = w.dexKey → PflMmExact a'
-  fmkt : ∀ a, c.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex = w.dexKey → ∃ a', c'.accts k = some a' ∧
+  fmkt : c'.accts k ≠ none →
+    ∀ a, c.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex = w.dexKey → ∃ a', c'.accts k = some a' ∧
       ((IsMktAcct w.progId a' ∧ (mktOf a').dex = w.dexKey ∧ mktFrozenFields (mktOf a') = mktFrozenFields (mktOf a))
         ∨ IsRetiredAcct w.progId a')
-  fret : ∀ a, c.accts k = some a → IsRetiredAcct w.progId a → ∃ a', c'.accts k = some a' ∧ IsRetiredAcct w.progId a'
-  keep : ∀ a, c.accts k = some a → IsMktAcct w.progId a → ∃ a', c'.accts k = some a' ∧
+  fret : c'.accts k ≠ none →
+    ∀ a, c.accts k = some a → IsRetiredAcct w.progId a → ∃ a', c'.accts k = some a' ∧ IsRetiredAcct w.progId a'
+  keep : (canRetire = true → c'.accts k ≠ none) →
+    ∀ a, c.accts k = some a → IsMktAcct w.progId a → ∃ a', c'.accts k = some a' ∧
     ((IsMktAcct w.progId a' ∧ F (mktOf a') = F (mktOf a)) ∨ (canRetire = true ∧ IsRetiredAcct w.progId a'))
+/-- Only the close opcode can delete the market itself. -/
+theorem DirtyOK.deleted {α : Type} {w : TypedWorld} {F : Market → α} {c post : AccountDb}
+    {k : Pubkey} (gone : post.accts k = none) : DirtyOK w F true c post k :=
+  ⟨fun _ h => (nomatch gone.symm.trans h), fun _ h => (nomatch gone.symm.trans h),
+    fun h => (h gone).elim, fun h => (h gone).elim, fun h => (h rfl gone).elim⟩
 /-- Specialize the invariant obligations to the accounts identified by their database lookups. -/
 theorem DirtyOK.of_lookups {α : Type} {w : TypedWorld} {F : Market → α} {canRetire : Bool}
     {c postDb : AccountDb} {k : Pubkey} {pre post : ChainAcct}
@@ -153,8 +161,8 @@ theorem DirtyOK.of_lookups {α : Type} {w : TypedWorld} {F : Market → α} {can
       (canRetire = true ∧ IsRetiredAcct w.progId post))
     (retired : IsRetiredAcct w.progId pre → IsRetiredAcct w.progId post) : DirtyOK w F canRetire c postDb k := by
   refine ⟨fun _ h => Option.some.inj (new.symm.trans h) ▸ market,
-    fun _ h => Option.some.inj (new.symm.trans h) ▸ portfolio, fun a h hm key => ?_,
-    fun _ h hr => ⟨post, new, retired (Option.some.inj (old.symm.trans h) ▸ hr)⟩, fun a h hm => ?_⟩
+    fun _ h => Option.some.inj (new.symm.trans h) ▸ portfolio, fun _ a h hm key => ?_,
+    fun _ _ h hr => ⟨post, new, retired (Option.some.inj (old.symm.trans h) ▸ hr)⟩, fun _ a h hm => ?_⟩
   all_goals cases Option.some.inj (old.symm.trans h)
   · exact ⟨post, new, (frozen hm).imp (fun x => ⟨x.1, x.2.2 key⟩) And.right⟩
   · exact ⟨post, new, (frozen hm).imp_left fun x => ⟨x.1, x.2.1⟩⟩
@@ -350,7 +358,8 @@ theorem commitTx_readonly_kept (pid : Pubkey) :
   exact ⟨fun a h _ => ⟨a, e.trans h, rfl, rfl⟩, fun hn a' h => nomatch hn.symm.trans (e.symm.trans h)⟩
 
 variable (hB : AgaveTxBounds c metas sg ix) (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
-include hB hPol hNe22
+variable (funds : ExitViewAuto.TransferFunds c metas)
+include hB hPol hNe22 funds
 
 /-- Token-moving handlers keep foreign accounts (`ForeignKept pid (CpiSlot metas)` outside slots 3–5). -/
 theorem handler_foreign_kept (o : LiveOp) (ho : TokenOp o)
@@ -358,25 +367,25 @@ theorem handler_foreign_kept (o : LiveOp) (ho : TokenOp o)
     ForeignKept pid (CpiSlot metas) c (commitTx c metas sg post) := by
   cases o
   case depositCollateral =>
-    obtain ⟨_, -, -, -, -, pre, pg, -⟩ := handleDepositCollateral_complete hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, pre, pg, -⟩ := handleDepositCollateral_complete hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg.1
   case withdrawCollateral =>
-    obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleWithdrawCollateral_complete hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg.1
   case depositInsurance =>
-    obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleDepositInsurance_gen_noWrap hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, -, pre, pg, -⟩ := handleDepositInsurance_gen_noWrap hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg
   case withdrawInsurance =>
-    obtain ⟨_, -, -, -, -, -, -, -, -, pre, pg⟩ := handleWithdrawInsurance_gen hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, -, -, -, -, pre, pg⟩ := handleWithdrawInsurance_gen hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg
   case claimReward =>
-    obtain ⟨_, -, -, -, -, -, -, -, -, pre, pg⟩ := handleClaimReward_complete hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, -, -, -, -, pre, pg⟩ := handleClaimReward_complete hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg.1
   case depositBuffer =>
-    obtain ⟨_, -, -, -, -, -, pre, pg⟩ := handleDepositBuffer_gen hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, -, pre, pg⟩ := handleDepositBuffer_gen hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg
   case withdrawBuffer =>
-    obtain ⟨_, -, -, -, -, -, -, -, -, pre, pg⟩ := handleWithdrawBuffer_gen hB hPol hNe22 run
+    obtain ⟨_, -, -, -, -, -, -, -, -, pre, pg⟩ := handleWithdrawBuffer_gen hB hPol hNe22 funds run
     exact postGen_foreign (by decide) (by decide) pre pg
   all_goals exact absurd ho (by decide : ¬ _ ∈ tokenOpCodes)
 
@@ -386,7 +395,7 @@ theorem core_dispatch_token_foreign_kept
     (hop : byteArrayRead ix 0 ∈ tokenOpCodes) :
     ForeignKept pid (CpiSlot metas) c (commitTx c metas sg post) :=
   let ⟨op, hc, hH⟩ := routeOK hB run
-  handler_foreign_kept hB hPol hNe22 op (show op.code ∈ tokenOpCodes from hc ▸ hop) hH
+  handler_foreign_kept hB hPol hNe22 funds op (show op.code ∈ tokenOpCodes from hc ▸ hop) hH
 
 /-- `Core.dispatch` foreign-account frame across all 21 opcodes (`ForeignKept pid (CoreWritable metas ix)`). -/
 theorem core_dispatch_foreign_kept
@@ -394,7 +403,7 @@ theorem core_dispatch_foreign_kept
     ForeignKept pid (CoreWritable metas ix) c (commitTx c metas sg post) := fun k hW => by
   by_cases wr : metaIsWritable metas k = true
   · by_cases hop : byteArrayRead ix 0 ∈ tokenOpCodes
-    · exact core_dispatch_token_foreign_kept hB hPol hNe22 run hop k fun hk => hW ⟨wr, fun _ => hk⟩
+    · exact core_dispatch_token_foreign_kept hB hPol hNe22 funds run hop k fun hk => hW ⟨wr, fun _ => hk⟩
     · exact (hW ⟨wr, fun h => (hop h).elim⟩).elim
   · exact commitTx_readonly_kept pid k wr
 end Frame

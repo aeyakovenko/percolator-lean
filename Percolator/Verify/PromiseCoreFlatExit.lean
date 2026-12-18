@@ -144,6 +144,7 @@ theorem compiled_trace_backs_five_buckets {tw : TypedWorld} {c₀ c : AccountDb}
 theorem compiled_withdraw_guards_match_model {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {hCpi : VerifyCpiHandler} {post : SvmState}
     (hB : AgaveTxBounds c metas signers ix) (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
+    (funds : ExitViewAuto.TransferFunds c metas)
     (h : Percolator.Core.VaultOps.handleWithdrawCollateral ACC_MEM_LO
       (serializeTxWithCpi c metas signers ix pid hCpi) = .ok () post) :
     ∃ b : TxSlotBundle c metas signers ix pid 7,
@@ -153,7 +154,7 @@ theorem compiled_withdraw_guards_match_model {c : Chain} {metas : List TxAccMeta
         (PortfolioHeader.read b.sPre (b.dataPtr 1)).capital.toNat - (byteArrayReadU64 ix 1).toNat +
           (PortfolioHeader.read b.sPre (b.dataPtr 1)).totalLockedMm.toNat := by
   obtain ⟨b, hAuth, _, hOwner, hPos, hCap, hMargin, _⟩ :=
-    AbstractVaultSpecs.handleWithdrawCollateral_spec hB hPol hNe22 h
+    AbstractVaultSpecs.handleWithdrawCollateral_spec hB hPol hNe22 funds h
   exact ⟨b, hOwner ▸ hAuth.signer, hPos, hCap, hMargin⟩
 
 end Percolator.Verify.PromiseCoreFlatExit
