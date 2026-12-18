@@ -9,6 +9,7 @@ open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem_sub stackOnly_preserves_hdr st
 set_option autoImplicit false
 namespace Percolator.Verify.AbstractInsuranceSpecs
 open Kit
+open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.TxCpiFrameAuto (CfgEq)
 open TypedModuleMathAndIns
 private theorem depositNavOfRun {β : Type} {kind : UInt8} {mData : Ptr} {f : UInt64 → SolanaM β}
@@ -922,9 +923,11 @@ theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
        s'.readU64 (AccountView.dataPtr receipt + InsRecOff.shares) =
          s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)) := by
   replace h := runOfPoolKind (g := handleRequestWithdrawK) hK h
-  unfold InsuranceModule.handleRequestWithdrawK requestNav at h
+  svm_query_run [handleRequestWithdrawK, requestAction, quote] at h
+  unfold requestNav at h
   svm_symexec +split h using [checkInsPool, ins_clock]
   all_goals
+    obtain ⟨pool, receipt, owner, mkt, ix, progId⟩ := v
     refine ⟨pool, receipt, owner, mkt, ix, progId, hparse, UInt64.le_iff_toNat_le.mp hreq, hreq_2, hreq_10, hreq_9,
       hreq_13, UInt64.lt_iff_toNat_lt.mp hreq_11, UInt64.le_iff_toNat_le.mp hreq_15, hreq_16,
       UInt64.lt_iff_toNat_lt.mp hreq_12, fun (_ : SpanValid _ InsRecOff.size) (_ : SpanValid _ 8) _ _ => ?_⟩
@@ -977,13 +980,14 @@ theorem compiled_requestWithdraw_live_binds_marketId {input : Ptr} {k : UInt8} {
        s.readU32 (AccountView.dataPtr mkt + MktOff.magic) = MAGIC_MARKET ∧
        s.readU64 (mkt.dataPtr + MktOff.marketId) = s.readU64 (pool.dataPtr + InsPoolOff.marketId)) := by
   replace h := runOfPoolKind (g := handleRequestWithdrawK) hK h
-  unfold InsuranceModule.handleRequestWithdrawK at h
+  svm_query_run [handleRequestWithdrawK, requestAction, quote] at h
   svm_symexec +split h using [checkInsPool, ins_clock]
   all_goals
+    obtain ⟨pool, receipt, owner, mkt, ix, progId⟩ := v
     refine ⟨pool, receipt, owner, mkt, ix, progId, hparse, hreq_2, hreq_16, hreq_13,
       fun (hvR : SpanValid _ InsRecOff.size) hNz => ?_⟩
   · exact ⟨hc.1.1.1, UInt64.le_iff_toNat_le.mp hc.1.1.2, hc.1.2, hc.2⟩
-  · exact absurd ((show s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout) = capPayout from by
+  · exact absurd ((show s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout) = x from by
       svm_frame_close).trans (UInt64.toNat_inj.mp (hmulDiv_2.trans (by simp)))) hNz
 theorem insPoolTrace_res_implies_f_zero {maxFrontBps I0 F0 S0 IN FN SN : Nat} {r0 rN : Bool}
     (hTr : InsPoolTrace maxFrontBps (I0, F0, S0, r0) (IN, FN, SN, rN)) (hPre : r0 = true → F0 = 0)

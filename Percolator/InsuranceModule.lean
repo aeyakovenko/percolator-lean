@@ -41,6 +41,7 @@
 -/
 import LeanSVM.Math
 import LeanSVM.RecordAction
+import LeanSVM.Verify.QueryUpdate
 import LeanSVM.Token2022
 import Percolator.Layout
 
@@ -774,10 +775,62 @@ def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
   AccountView.setLamports receipt 0
   log64 EVT_INS_CLOSE recLam 0 0 0
 
+inductive Pos where
+  | pool | receipt | owner | mkt
+open LeanSVM.Verify (Query)
+open Pos LeanSVM.Verify.Query in
+@[inline] def navQuote (kind : UInt8) : Query Pos 9 UInt64 :=
+  branch (kind == 0)
+    (do add (← word mkt MktOff.insurance) (← word mkt MktOff.insFronted))
+    (word mkt MktOff.buffer)
+
 /-- Live cash NAV a queued exit is priced at: `I + F` for an insurance pool, `B` for a buffer pool. -/
 @[noinline] def requestNav (kind : UInt8) (mData : Ptr) : SolanaM UInt64 := do
   if kind == 0 then checkedAdd64 (← loadU64 mData MktOff.insurance) (← loadU64 mData MktOff.insFronted)
   else loadU64 mData MktOff.buffer
+
+open Pos LeanSVM.Verify.Query in
+@[inline] def quote (kind : UInt8) : Query Pos 9 (UInt64 × UInt64 × UInt64) := do
+  check (← writable receipt) Err.invalidAccountData
+  check (← signer owner) Err.missingRequiredSignature
+  Query.specialize (do
+    check (← same (.owner pool) .program) Err.illegalOwner
+    check ((← size pool) >= InsPoolOff.size) Err.invalidAccountData
+    check ((← tag pool InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic)
+    (fun p => checkInsPool (p.slot pool) p.pid) rfl
+  check (← same (.owner receipt) .program) Err.illegalOwner
+  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
+  check ((← tag receipt InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
+  check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
+  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
+  let reqShares ← arg 1
+  check (reqShares > 0) PErr.invalidParams
+  let curSh ← word receipt InsRecOff.shares
+  let delay ← word pool InsPoolOff.withdrawDelaySlots
+  check (delay > 0) PErr.invalidParams
+  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
+  let totSh ← word pool InsPoolOff.totalShares
+  check (totSh > 0) PErr.nonzeroState
+  check (reqShares <= curSh) PErr.insufficientFunds
+  check ((← word receipt InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
+  let navAtReq ← branch ((← same (.owner mkt) (.field pool InsPoolOff.percolatorProg)) &&
+       (← size mkt) >= MktOff.size &&
+       (← tag mkt MktOff.magic) == MAGIC_MARKET &&
+       (← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId))
+      (Query.specialize (navQuote kind)
+        (fun p => requestNav kind (AccountView.dataPtr (p.slot mkt))) rfl)
+      (Pure.pure 0)
+  let capPayout ← mulDiv reqShares navAtReq totSh
+  return (reqShares, delay, capPayout)
+
+@[inline] def requestAction (kind : UInt8) : Query.Update Pos 9 (UInt64 × UInt64 × UInt64) UInt64 where
+  target := .receipt
+  read := quote kind
+  compute := fun q slot => .add slot q.2.1
+  fields := fun q slot unlock =>
+    .put InsRecOff.pendingWithdrawShares q.1 <| .put InsRecOff.withdrawRequestSlot slot <|
+    .put InsRecOff.withdrawUnlockSlot unlock <| .put InsRecOff.exitCapPayout q.2.2 .nil
+  event := fun q slot unlock => ⟨EVT_INS_REQ_WITHDRAW, q.1, unlock, q.2.2, slot⟩
 
 /-- Op 4 (`RequestWithdraw`): queue `reqShares` for withdrawal after `pool.withdrawDelaySlots`.
     Shares are NOT burned: the LP stays fully exposed to losses during `[curSlot, unlockSlot)`.
@@ -786,49 +839,12 @@ def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
     Ix data (`>= 9` bytes): `[4, reqShares:u64]`. -/
 def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (pool, receipt, owner, mkt, ix, progId) ← parseStrict4 input PErr.aliasedAccounts
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  checkInsPool pool progId
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr receipt
-  SolanaM.require ((← loadU32 rData InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (rData + InsRecOff.pool)  (AccountView.keyPtr pool))  IErr.poolMismatch
-  SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-
-  let reqShares ← loadU64 ix.ptr 1
-  SolanaM.require (reqShares > 0) PErr.invalidParams
-  let curSh ← loadU64 rData InsRecOff.shares
-  let pData := AccountView.dataPtr pool
-  let delay ← loadU64 pData InsPoolOff.withdrawDelaySlots
-  SolanaM.require (delay > 0) PErr.invalidParams
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt) (pData + InsPoolOff.market)) IErr.mktMismatch
-  let totSh ← loadU64 pData InsPoolOff.totalShares
-  SolanaM.require (totSh > 0) PErr.nonzeroState
-  SolanaM.require (reqShares <= curSh) PErr.insufficientFunds
-  SolanaM.require ((← loadU64 rData InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
-
-  -- Live combined NAV `I + F` at request time (0 if the market was tombstoned/closed OR its
-  -- pubkey was reused by a new live market with a different `marketId`). Only a live matching
-  -- market instance can set a nonzero `exitCapPayout`.
-  let navAtReq ←
-    if (← pubkeyEq (AccountView.ownerPtr mkt) (pData + InsPoolOff.percolatorProg)) &&
-       (← AccountView.dataLen mkt) >= MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET &&
-       (← loadU64 (AccountView.dataPtr mkt) MktOff.marketId) ==
-         (← loadU64 pData InsPoolOff.marketId) then
-      requestNav kind (AccountView.dataPtr mkt)
-    else pure 0
-  let capPayout ← mulDiv64 reqShares navAtReq totSh
-
-  let curSlot ← getClockSlot
-  let unlockSlot ← checkedAdd64 curSlot delay
-  storeU64 rData InsRecOff.pendingWithdrawShares reqShares
-  storeU64 rData InsRecOff.withdrawRequestSlot curSlot
-  storeU64 rData InsRecOff.withdrawUnlockSlot unlockSlot
-  storeU64 rData InsRecOff.exitCapPayout capPayout
-  log64 EVT_INS_REQ_WITHDRAW reqShares unlockSlot capPayout curSlot
+  let slot (i : Pos) := match i with
+    | .pool => pool
+    | .receipt => receipt
+    | .owner => owner
+    | .mkt => mkt
+  (requestAction kind).run getClockSlot ⟨slot, ix, progId⟩
 
 /-- Op 5 (`CancelWithdraw`): clear a queued withdrawal and restart the risk-reward clock
     (`startSlot := curSlot`). Accounts (2): `0. receipt (W)`, `1. owner (S)`.

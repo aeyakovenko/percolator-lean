@@ -866,18 +866,16 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
     Writes.put, Writes.nil, HandlerContract.Contract.words,
     HandlerContract.Contract.Foreign, ne]
 
-/-- For a live pool with a well-formed request, both queueing and rejection preserve custody. -/
+/-- Both queueing and rejection preserve custody on any opcode 4 instruction. -/
 theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix}
     (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid)
-    (R : RequestReady c pid pool receipt owner mkt ix) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (tag : byteArrayRead ix 0 = 4) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (funds : ExistingFunded c (requestMetas pool receipt owner mkt)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
     CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
   refine local_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt, sg⟩)
-    (w := w) (c := c) .insurance rfl (request_refines S R) ?_ core token funds
-  intro k ne
-  simp [requestContract, requestFields, queueFields, HandlerContract.Contract.words,
-    HandlerContract.Contract.Foreign, ne]
+    (w := w) (c := c) .insurance rfl (request_refines S tag) ?_ core token funds
+  exact fun _ ne => Query.Update.foreign _ _ _ ne
 
 /-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
 def insuranceView (s : W) (c : Chain) (pool : Pubkey) (keys : List Pubkey) : W :=
@@ -906,15 +904,16 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
     (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
     QueueResult P w .insurance S [⟨1, by simp [requestMetas]⟩] fun y =>
       (LedgerFunds c → LedgerFunds y) ∧ Appends w c y ∧
-      y.accts = (requestContract c pool receipt owner mkt ix).commit ⟨pid, requestMetas pool receipt owner mkt, sg⟩ c ∧
+      y.accts = (requestContract c pid pool receipt owner mkt sg ix).commit
+        ⟨pid, requestMetas pool receipt owner mkt, sg⟩ c ∧
       recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
       InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
   obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth funded R idle
   have ne : pool ≠ receipt := S.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
     (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
-  have trace := request_step S R core token funded.existing
-  have run := request_refines S R
-  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled R).mpr ⟨auth, idle⟩)))
+  have trace := request_step S R.tag core token funded.existing
+  have run := request_refines S R.tag
+  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled S R).mpr ⟨auth, idle⟩)))
   rw [step.exec] at trace commit
   refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
