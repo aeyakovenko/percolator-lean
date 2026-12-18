@@ -500,6 +500,9 @@ def FundedSite : Prop :=
 
 open LeanSVM.Verify.LinkedCpiAuto LeanSVM.Verify.OpContractAuto
 
+private abbrev Survives (before after : SvmState) (z : AccountView) :=
+  CpiHeader.Live after z (accOwner before z) (before.readU64 (z + ABI.accDataLenOffset)).toNat
+
 private theorem paid_change {u t : SvmState}
     (h : Ready s i specs width) (reach : AtCore s i specs v) (core : CoreReady s i specs v)
     (funds : FundedSite i specs v)
@@ -508,10 +511,10 @@ private theorem paid_change {u t : SvmState}
     (policy : CpiPolicyAgave pid (linkedCore reg d fb (pid :: caller :: stack) linked))
     (spec : CpiForwardSpec v u t (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews 736)
     (bytes : memReadBytes u.mem ((layoutV).call.inv u).dataPtr 9 = [poolWithdrawOp kind] ++ u64ToLeBytes pay) :
-    CashEffect debit (poolCashOff kind) m pay u.mem t.mem ∧
+    CashEffect debit (poolCashOff kind) m pay u.mem t.mem ∧ Survives s t (a 4) ∧
     (pubkeyToBytes pid ∈ u.linkedCalleeProgs → accKey s (a 8) = splTokenProgId →
       72 ≤ (s.readU64 (a 5 + ABI.accDataLenOffset)).toNat →
-      (splBalance u (a 5)).toNat + (pay).toNat = (splBalance t (a 5)).toNat) := by
+      (splBalance u (a 5)).toNat + (pay).toNat = (splBalance t (a 5)).toNat ∧ Survives s t (a 5)) := by
   obtain ⟨op, code, which, payout⟩ := drawOp kind
   obtain ⟨tag, amt⟩ := amount_packet bytes
   have hi := reach.1.2
@@ -557,7 +560,17 @@ private theorem paid_change {u t : SvmState}
     (funds u spec.wire) policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 1 < 7 by decide)
     passed wr owner size
   rw [show u.readU64 (((layoutV).call.inv u).dataPtr + 1) = pay from amt] at effect
-  refine ⟨effect, fun member classic room => ?_⟩
+  have headers := debit_headers which payout spec.ok (spec.wire.handler.trans handler) regOk prog ne
+    (funds u spec.wire) policy (tag.trans code) res nd geom (show 1 < 7 by decide) passed wr owner
+  have survive (j : Nat) (hj : j < 10) (live : CpiHeader.Live t (a j) (accOwner u (a j))
+      (v.readU64 (a j + ABI.accDataLenOffset)).toNat) : Survives s t (a j) := by
+    obtain ⟨span, clean⟩ := h.headers j hj
+    have pre := HdrEq.of_avoids reach.2.1 span clean
+    have marshal : HdrEq v u (a j) :=
+      HdrEq.of_unchanged span fun ptr hx => (spec.wire.above ptr (Nat.le_trans hi (Nat.le_trans span.1 hx.1))).symm
+    exact ⟨live.funded, live.owned.trans (pre.trans marshal).owner,
+      live.length.trans (congrArg UInt64.toNat pre.dataLen)⟩
+  refine ⟨effect, survive 4 (by decide) headers.1, fun member classic room => ?_⟩
   have hd := h.headers 5 (by decide)
   have ht := h.headers 8 (by decide)
   have token : accKey u (a 8) = splTokenProgId :=
@@ -570,14 +583,17 @@ private theorem paid_change {u t : SvmState}
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   have lenD : 72 ≤ (v.readU64 (a 5 + ABI.accDataLenOffset)).toNat :=
     (HdrEq.of_avoids reach.2.1 hd.1 hd.2).dataLen.symm ▸ room
+  have tok : ∀ j : 6 < (calleeViewMetas u.mem ((layoutV).call.inv u)).length,
+      ((calleeViewMetas u.mem ((layoutV).call.inv u))[6]'j).key = splTokenProgId := by
+    simp only [calleeViewMetas, cpiResolved, res, Option.getD_some]
+    exact fun _ => token
+  have mode := cpiModeOf_committed prog member
   have credit := linked_core_credit payout spec.ok.run (spec.wire.handler.trans handler) regOk prog ne
     (funds u spec.wire) policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 3 < 7 by decide)
-    dst wrD (cpiModeOf_committed prog member) lenD (by
-      simp only [calleeViewMetas, cpiResolved, res, Option.getD_some]
-      exact fun _ => token)
+    dst wrD mode lenD tok
   dsimp only at credit
   rw [show u.readU64 (((layoutV).call.inv u).dataPtr + 1) = pay from amt] at credit
-  exact credit.2
+  exact ⟨credit.2, survive 5 (by decide) (headers.2 (show 3 < 7 by decide) dst wrD mode tok)⟩
 
 
 open LeanSVM.Verify.TxCommitFrame
@@ -666,19 +682,13 @@ variable (reg d fb linked caller stack) in
 abbrev Payment (amount : UInt64) : Prop :=
   Registered (accKey (start) (b.slotPtr 9)) reg fb caller stack →
   ∃ post, InsuranceModule.dispatch ACC_MEM_LO start = .ok () post ∧
-    (post.readU64 (b.slotPtr 4 + ABI.accLamportsOffset) ≠ 0 →
-    accOwner post (b.slotPtr 4) = (b.acct mk).owner →
-    (post.readU64 (b.slotPtr 4 + ABI.accDataLenOffset)).toNat = (b.acct mk).data.size →
-    ∃ acct, (finish).accts
+    (∃ acct, (finish).accts
         (b.key mk) = some acct ∧ acct.lamports ≠ 0 ∧
       MarketEffect debit (exitKind start ACC_MEM_LO b.specs) amount
         (Market.readBytes (b.acct mk).data) (Market.readBytes acct.data)) ∧
     (pubkeyToBytes (accKey (start) (b.slotPtr 9)) ∈ linked →
     accKey (start) (b.slotPtr 8) = splTokenProgId →
     b.nonDup dest = true → (b.acct dest).data.size = 165 →
-    post.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) ≠ 0 →
-    accOwner post (b.slotPtr 5) = (b.acct dest).owner →
-    (post.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
     ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
       (b.acct dest).splAmount.toNat + amount.toNat = acct.splAmount.toNat)
 
@@ -699,10 +709,26 @@ theorem Settlement.of_ledger {amount : UInt64} (result : Settlement reg d fb lin
   exact ⟨site, reach, fun core =>
     run core (fundedSite_of_ledger (s := start) b rfl h reach core funded keys)⟩
 
+private theorem final_header {j : Fin 10} {before t post : SvmState}
+    (serialized : b.sPre.mem = before.mem)
+    (nd : b.nonDup j = true) (same : t.mem = post.mem) (alive : Survives before t (b.slotPtr j.val)) :
+    CpiHeader.Live post (b.slotPtr j.val) (b.acct j).owner (b.acct j).data.size := by
+  obtain ⟨_, bound, _, _, owner, _, len, _⟩ := b.slot_info nd
+  have size := congrArg UInt64.toNat len
+  change (b.sPre.readU64 (b.slotPtr j.val + ABI.accDataLenOffset)).toNat =
+    (UInt64.ofNat (b.acct j).data.size).toNat at size
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at size
+  have word (z) : post.readU64 z = t.readU64 z := congrArg (fun mem => memReadU64 mem z) same.symm
+  have own : accOwner post (b.slotPtr j.val) = accOwner t (b.slotPtr j.val) :=
+    congrArg (fun mem => memReadPubkey mem (ownerPtr (b.slotPtr j.val))) same.symm
+  have prior := congrArg (fun mem => memReadPubkey mem (ownerPtr (b.slotPtr j.val))) serialized.symm
+  have sz := congrArg (fun mem => memReadU64 mem (b.slotPtr j.val + ABI.accDataLenOffset)) serialized.symm
+  exact ⟨fun zero => alive.funded ((word _).symm.trans zero), own.trans (alive.owned.trans (prior.trans owner)),
+    (congrArg UInt64.toNat (word _)).trans (alive.length.trans ((congrArg UInt64.toNat sz).trans size))⟩
+
 /-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
-    The nested success and caller checks are required at the constructed site. The market must survive
-    commit at its original size and owner. With Core linked at the call site, the same amount reaches
-    a surviving classic SPL destination with its original size and owner. -/
+    Under the nested success and caller checks, the market survives with its original owner and size.
+    With Core linked, the classic SPL destination survives and receives the same amount. -/
 theorem linked_withdraw
     (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
     (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
@@ -718,8 +744,12 @@ theorem linked_withdraw
   have change := paid_change h reach core funds cfg.dispatch cfg.not22 config.1 policy spec bytes
   unfold executeChainTxnWithLinkedCpi
   simp only [ok]
-  refine ⟨fun live own len => ?_, fun member classic unique size live own len => ?_⟩
-  · have before := record_before h.mktMem h.marketClean reach spec.wire
+  have same : t.mem = post.mem := by
+    cases log
+    rfl
+  refine ⟨?_, fun member classic unique size => ?_⟩
+  · obtain ⟨live, own, len⟩ := final_header (before := start) (j := mk) b rfl nd same change.2.1
+    have before := record_before h.mktMem h.marketClean reach spec.wire
     obtain ⟨op, _, which, -⟩ := drawOp ((start).readU8 (b.dataPtr 0 + InsPoolOff.poolKind))
     obtain ⟨_, _, _, _, _, _, sz, _, wr, _⟩ := b.slot_info nd
     have writable : WritableSlot b mk := ⟨nd, wr.mp (bne_iff_ne.mp (h.wr 4 (by decide)))⟩
@@ -729,9 +759,7 @@ theorem linked_withdraw
       change b.sPre.readU64 (b.slotPtr 4 + ABI.accDataLenOffset) = _ at sz
       rw [sz, UInt64.toNat_ofNat'] at bound
       exact Nat.le_trans bound (Nat.mod_le _ _)
-    have after : AccMemUnchanged t post (b.dataPtr 4) Market.size := by
-      cases log
-      exact fun _ _ => rfl
+    have after : AccMemUnchanged t post (b.dataPtr 4) Market.size := fun ptr _ => congrFun same ptr
     have out := CashEffect.commit (i := mk) (s := u) (t := t) change.1 which writable live own len fit before after
     exact out
   · obtain ⟨_, _, _, _, _, _, -, _, wr, _⟩ := b.slot_info unique
@@ -744,13 +772,12 @@ theorem linked_withdraw
     have clean := Avoids.spans₂ (recD.disjoint h.receiptRegion h.valid (by decide : 5 ≠ 1))
       (recD.disjoint (h.poolRegion.field (off := InsPoolOff.totalShares) (n := 8) (by decide)) h.valid (by decide))
     have before := record_before recD.span clean reach spec.wire
-    have after : AccMemUnchanged t post (b.dataPtr 5) VaultTokenFields.size := by
-      cases log
-      exact fun _ _ => rfl
-    have credit := change.2 (by
+    have after : AccMemUnchanged t post (b.dataPtr 5) VaultTokenFields.size := fun ptr _ => congrFun same ptr
+    obtain ⟨credit, alive⟩ := change.2.2 (by
       rw [programs, config.2.1]
       exact member) classic
       (Nat.le_trans (by decide : 72 ≤ (165 : UInt64).toNat) (Nat.le_of_eq (congrArg UInt64.toNat data.symm)))
+    obtain ⟨live, own, len⟩ := final_header (before := start) (j := dest) b rfl unique same alive
     exact commitEffect (i := dest) (s := u) (t := t) (svm_codec VaultTokenFields)
       (fun pre out => pre.amount.toNat + (exitAmount start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
       writable live own len fit before after credit

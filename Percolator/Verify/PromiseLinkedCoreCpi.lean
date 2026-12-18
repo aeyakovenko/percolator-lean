@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CpiHeader
 import LeanSVM.Verify.CalleeLinkDepth
 import LeanSVM.Verify.CpiSlotEffect
 import LeanSVM.Verify.CpiCommitAuto
@@ -16,7 +17,8 @@ With funded accounts, distinct keys, geometry and a nested token handler satisfy
 `linked_core_cash` also proves the insurance or buffer credit or debit and preservation of the market's
 fronted insurance and status. `linked_core_cash_writeback` carries this through the signed invocation
 for a writable Core-owned market. `CashEffect.commit` lifts the result when the caller frames the market
-and preserves its owner and length. `PromiseInsBufWithdrawFwd.linked_withdraw` proves the caller frame for withdrawals.
+and preserves its owner and length. `debit_headers` proves the market and classic SPL destination survive
+writeback. `PromiseInsBufWithdrawFwd.linked_withdraw` proves the caller frame and commits both records.
 These implications do not guarantee a call can succeed. At nested depth zero the token CPI fails.
 -/
 
@@ -367,6 +369,52 @@ private theorem payout_credit {cs t : SvmState} {op : LiveOp}
     exact ⟨pos, (post.spl tok).credit⟩
 
 open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiSlotEffect
+
+/-- Read the committed headers for a linked insurance or buffer debit. The market belongs
+to Core. The SPL destination is written back under the committed CPI mode. -/
+theorem debit_headers {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (which : CashOp op off ch)
+    (pay : Payout op)
+    {call : CpiCallArgs} {s t : SvmState} (step : SignedCpiCallSpec call s t)
+    (handler : s.cpiHandler = linkedCore reg d fb stack linked)
+    (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid s.mem (call.inv s))
+    (ne : pid ≠ splToken2022ProgId) (funds : CalleeFunds s.mem (call.inv s))
+    (policy : CpiPolicyAgave pid (fun m i => (nested reg d fb stack linked pid (call.inv s) m i).1))
+    (tag : s.mem (call.inv s).dataPtr = op.code)
+    {resolved views} (res : resolveCpiInfos s.mem (call.inv s) = some resolved)
+    (nd : (resolved.map (cpiInfoKey s.mem)).Nodup) (geom : CpiCommitAuto.CpiSlotsGeom resolved views)
+    (hi : 1 < resolved.length) (passed : resolved[1] ∈ (call.inv s).infos)
+    (wr : cpiMetaAllowsWrite s.mem (call.inv s) resolved[1] = true)
+    (own : memEq32 s.mem resolved[1].ownerPtr (call.inv s).progKeyPtr = true) :
+    let live := fun j (hj : j < resolved.length) =>
+      CpiHeader.Live t (views[j]'(geom.lenEq ▸ hj)) (memReadPubkey s.mem resolved[j].ownerPtr)
+        resolved[j].dataLen.toNat
+    live 1 hi ∧ (∀ hd : 3 < resolved.length, resolved[3] ∈ (call.inv s).infos →
+      cpiMetaAllowsWrite s.mem (call.inv s) resolved[3] = true → cpiModeOf s (call.inv s) = .committed →
+      (∀ j : 6 < (calleeViewMetas s.mem (call.inv s)).length,
+        ((calleeViewMetas s.mem (call.inv s))[6]'j).key = splTokenProgId) → live 3 hd) := by
+  have ok := step.success
+  rw [handler] at ok
+  obtain ⟨-, cs, ct, actual, run⟩ := linked_core_cpi_run hReg hProg ok
+  have eq := code_inj (run.opcode.2.trans tag)
+  subst actual
+  obtain ⟨bounds, pol, restore⟩ := run.view policy
+  have spec := marketTransfers (post := ct) bounds pol ne funds cs
+  have handled := run.handler
+  rw [← restore] at handled
+  cases which
+  case fund | add => cases pay
+  case' draw => obtain ⟨b, -, -, -, -, -, -, -, -, -, post⟩ := spec.insurance handled
+  case' take => obtain ⟨b, -, -, -, -, -, -, -, -, -, post⟩ := spec.buffer handled
+  all_goals
+    obtain ⟨account, found, owner, size, -⟩ := post.stateCommit
+    refine ⟨CpiHeader.writeback step run.writeback res nd geom hi passed wr (.inl own)
+      (CpiHeader.of_commit res nd b 1 hi wr ⟨account, found, owner, size⟩), ?_⟩
+    intro hd present writable mode token
+    have tok : b.key 6 = splTokenProgId := token (Nat.lt_of_lt_of_le (by decide : 6 < 7) b.hLen)
+    have transfer := post.spl tok
+    obtain ⟨dst, committed, owned, len, -⟩ := transfer.dstCommit
+    exact CpiHeader.writeback step run.writeback res nd geom hd present writable (.inr mode)
+      (CpiHeader.of_commit res nd b 3 hd writable ⟨dst, committed, owned, len.trans transfer.dstSize.symm⟩)
 
 /-- Each successful linked withdrawal credits the caller's destination by the full amount. -/
 theorem linked_core_credit {op : LiveOp} (pay : Payout op)
