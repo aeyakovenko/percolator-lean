@@ -75,6 +75,16 @@ The ten cursor-based companions declare their opcode tables locally. The SDK's
 replay theorem to each pinned size and digest. Eight tables use an upper bound for rejection.
 The two oracle adapters retain their explicit checks for unsupported opcodes.
 
+To read the 28 generated statements run `lake env lean scripts/DispatchStatements.lean`
+after building Percolator. The [audit script](scripts/DispatchStatements.lean) prints the
+elaborated types in name order and checks the count of each form.
+
+| Theorem type | Count | What the theorem proves |
+| --- | ---: | --- |
+| `Dispatches` | 10 | Given the opcode in the input, the dispatcher runs exactly the handler selected by the local table or its fallback. |
+| `CursorReplayChainCommit` | 10 | Given a full cursor replay certificate, matching size and digest, source correspondence and runtime obligations, the checked execution agrees with the source commit. The theorem does not construct the certificate. |
+| `RejectsFrom` | 8 | Given a checked artifact and runtime obligations, an opcode at or above the threshold returns the specified nonzero error and leaves the state unchanged. |
+
 The SDK's [host comparison](https://github.com/aeyakovenko/lean-svm/blob/53bd4be52c62f297812a10235e78d06d3f34d5c8/LeanSVM/Compiler/HostCompatibility.lean)
 proves the exact condition for a legacy whole-private host guarantee to imply the dirty-set
 guarantee. Cleared bytes cannot be active spills. On success, they cannot be dirty private
