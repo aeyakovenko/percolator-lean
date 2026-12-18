@@ -244,10 +244,10 @@ plus the bound market's accrued rewards.
 not give it authority over collateral, insurance, buffers or unrelated markets' reward pots.
 
 **Proof boundary (Compiled):**
-[Bound reward authorities](Percolator/Verify/TypedRewardModuleSpecs.lean#L135) ·
-[StartEpoch anti-spoof](Percolator/Verify/TypedRewardModuleSpecs.lean#L829) ·
-[Mismatched-market StartEpoch drain (< and ≥ minBatchQuote)](Percolator/Verify/TypedRewardModuleSpecs.lean#L884) ·
-[Bid/claim checks and pool arithmetic](Percolator/Verify/TypedRewardModuleSpecs.lean#L41) ·
+[Bound reward authorities](Percolator/Verify/TypedRewardModuleSpecs.lean#L128) ·
+[StartEpoch anti-spoof](Percolator/Verify/TypedRewardModuleSpecs.lean#L702) ·
+[Mismatched-market StartEpoch drain (< and ≥ minBatchQuote)](Percolator/Verify/TypedRewardModuleSpecs.lean#L769) ·
+[Bid/claim checks and pool arithmetic](Percolator/Verify/TypedRewardModuleSpecs.lean#L39) ·
 [Mint extension policy](Percolator/Verify/TypedCompanionFixes.lean#L290).
 Account-database trace invariants and claim liveness are not in this stack.
 A re-created market at a closed pubkey must name a fresh `RewardCfg` (an existing cfg treats it as non-live due to `marketId` mismatch, so any fees accrued to the old PDA on the re-created market cannot be claimed).
@@ -438,7 +438,7 @@ shortfall and the market's buffer, only in bankruptcy mode; `core_dispatch_mktBu
 epoch, a receipt naming that signer and the pinned quote vault. These checks are stated for account witnesses
 that the theorem does not bind to the instruction's parsed account list. "Payouts sum to at most the pool" is
 arithmetic over the payout formulas, not a statement about on-chain balances. Claim liveness is not proved.
-[Bid and claim](Percolator/Verify/TypedRewardModuleSpecs.lean#L41)
+[Bid and claim](Percolator/Verify/TypedRewardModuleSpecs.lean#L39)
 
 **16. Can I deposit into and withdraw from a trading vault?** *(Model; Compiled gate.)* On the share ledger,
 deposits, withdrawals, queue operations and fee sweeps never lower `NAV / S`. New automated risk enters at
