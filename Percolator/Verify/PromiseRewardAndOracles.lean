@@ -21,8 +21,8 @@ open Percolator.Verify.PromiseCoreWaveHandlersSimple (core_dispatch_funding_cap)
 /-! ## 1. RewardModule -/
 
 /-- Bid caps, claim authorization, mint filtering and payout arithmetic.
-    The account witnesses lack a full parser binding. The payout identities concern formulas,
-    not committed balances. The extension filter permits a plain transfer-fee configuration. -/
+    Bid and claim checks follow the parsed account list. Payout identities describe formulas
+    before settlement. The extension filter permits a plain transfer-fee configuration. -/
 story_theorem reward_module_user_promises := rewardModule_init_pins_authorities ∧
   rewardModule_virtBids_rejects_overcap ∧ rewardModule_deposit_claim_conserved ∧
   rewardModule_token2022_rejects_unsafe_extensions ∧ rewardModule_startEpoch_excess_rollover_conserved ∧
@@ -303,7 +303,7 @@ story_theorem limit_matcher_user_promises := limitMatcher_place_requires_owner_s
   limitMatcher_crankTrailing_requires_active ∧ limitMatcher_oco_fill_decrement
 
 /-- AMM initialization, feed, quote and risk bounds. This program has no configuration opcode.
-    Init copies use intermediate states and account witnesses without a parser equation.
+    Init uses parsed accounts and instruction values. Copies refer to intermediate states.
     The quote header needs a valid context span. Feed states are existential and the lookup
     lemma alone does not identify the slot used by the quote. -/
 story_theorem oracle_amm_user_promises := oracleAmm_init_pins_lpPfl_and_authorities ∧

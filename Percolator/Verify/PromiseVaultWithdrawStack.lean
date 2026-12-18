@@ -133,7 +133,7 @@ theorem spotCheck_sp {v mCtx : Ptr} {pfl perc : AccountView} {w : Bool} {s t : S
     omega
 
 private theorem mktCount_le {v : Ptr} {pfl : AccountView} {n k : UInt64} {s t : SvmState} (hn : 11 ≤ n)
-    (run : pvDepositMktCount v pfl (n - 1) s = .ok k t) : k.toNat ≤ n.toNat := by
+    (run : pvDepositMktCount v pfl (n - 1) s = .ok k t) : k.toNat + 11 ≤ n.toNat := by
   have hn' : 11 ≤ n.toNat := UInt64.le_iff_toNat_le.mp hn
   have one := subNat n 1 1 rfl (by omega)
   unfold pvDepositMktCount at run
@@ -152,9 +152,9 @@ private theorem mktCount_le {v : Ptr} {pfl : AccountView} {n k : UInt64} {s t : 
     omega
 
 /-- **Stack room at the payout division of vault `Withdraw`.** From the entry state `s`, the handler's own steps up
-    to `priceIn` lower `stackSp` by at most `296 + 8 * n` bytes, which leaves the `8` the division needs: the clock
+    to `priceIn` lower `stackSp` by at most `208 + 8 * n` bytes, leaving room for both divisions: the clock
     frame (`40`), the market-context frame (`24`), `loadFreshPvNav` (`192`) and the live-spot check
-    (`40 + 8 * nMk`, `nMk ≤ n`). `n` is the account count the handler read at `input`. -/
+    (`40 + 8 * nMk`, `nMk + 11 ≤ n`). `n` is the account count the handler read at `input`. -/
 theorem withdraw_room {input v mCtx a b prog : Ptr} {vault pfl perc : AccountView} {ix : LeanSVM.ByteSlice}
     {n slot off val nMk : UInt64} {r : UInt64 × UInt64} {s c p navIn spotIn priceIn : SvmState}
     (hSp : 304 + 8 * (s.readU64 input).toNat ≤ s.stackSp.toNat)
@@ -168,7 +168,7 @@ theorem withdraw_room {input v mCtx a b prog : Ptr} {vault pfl perc : AccountVie
                 pure m) p = .ok mCtx navIn)
     (hNav : loadFreshPvNav v pfl perc mCtx slot 0 navIn = .ok r spotIn)
     (hSpot : pvCheckDepositSpotAligned v pfl perc mCtx true spotIn = .ok () priceIn) :
-    8 ≤ priceIn.stackSp.toNat := by
+    16 ≤ priceIn.stackSp.toNat := by
   have hN : n = s.readU64 input := by
     unfold parseIxOnly numAccounts at hp
     replace hp := SvmPeel.bind_rawLoadU64_ok hp

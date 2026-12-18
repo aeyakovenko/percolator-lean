@@ -14,7 +14,7 @@ set_option autoImplicit false
 namespace Percolator.Verify.PromiseCertifiedForward
 open LeanSVM LeanSVM.Verify LeanSVM.Compiler LeanSVM.Compiler.LowerObservation
 open LeanSVM.Compiler.CertifiedAdmissibility
-open Percolator.Verify.TypedCertifiedElfBridge Percolator.Verify.TypedCertifiedIndex
+open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedIndex
 open Percolator.Verify.TypedChainComposition (LiveOp dispatch_eq_route)
 
 /-! ## 1. Entrypoint bodies and opcode routing of the 12 certified targets -/

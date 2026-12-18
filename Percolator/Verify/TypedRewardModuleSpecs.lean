@@ -36,18 +36,34 @@ private theorem verify_acc_mem (cfg pda : AccountView) (bump : UInt8) (progId : 
   exact fun x hx => (writeBytes_stack_preserves_acc_mem _ _ _ _ (by
     simp only [Sha256.hash_length, UInt64.toNat_add, UInt64.reduceToNat]
     omega) hx).trans (hmem x fun h => h.elim (fun _ => by omega) False.elim)
-theorem rewardModule_deposit_claim_conserved (input : Ptr) (s sBid sClaim sDisp : SvmState) : (handleSubmitBid input s
-    = .ok () sBid → ∃ bidder cfg epochAcc bidReceipt, nextCursor cfg s = .ok epochAcc s ∧ nextCursor epochAcc s =
-    .ok bidReceipt s ∧ nextCursor bidReceipt s = .ok bidder s ∧ s.readU8 (bidder + ABI.accIsSignerOffset) ≠ 0 ∧
-    s.readU32 (dataPtr cfg + RewOff.magic) = MAGIC_REWARD ∧ 0 < s.readU64 (dataPtr cfg + RewOff.activeQuote) ∧
-    s.readU8 (dataPtr epochAcc + EpochOff.settled) = 0 ∧ readPubkey s (keyPtr epochAcc) = readPubkey s (dataPtr cfg +
-    RewOff.activeEpochAcc)) ∧ (handleClaimQuote input s = .ok () sClaim → ∃ bidder cfg epochAcc bidReceipt
-    quoteVault, s.readU8 (bidder + ABI.accIsSignerOffset) ≠ 0 ∧ s.readU8 (dataPtr epochAcc + EpochOff.settled) = 1
-    ∧ s.readU32 (dataPtr bidReceipt + BidOff.magic) = MAGIC_BID ∧ readPubkey s (dataPtr bidReceipt + BidOff.bidder)
-    = readPubkey s (keyPtr bidder) ∧ readPubkey s (keyPtr quoteVault) = readPubkey s (dataPtr cfg + RewOff.quoteVault)
-    ∧ s.readU32 (dataPtr cfg + RewOff.magic) = MAGIC_REWARD) ∧ (dispatch input s = .ok () sDisp → ∃ ix :
-    LeanSVM.ByteSlice, s.readU8 ix.ptr = 0 ∨ s.readU8 ix.ptr = 1 ∨ s.readU8 ix.ptr = 2 ∨ s.readU8 ix.ptr = 3 ∨
-    s.readU8 ix.ptr = 4) ∧ (∀ Q B Bv, epochQuotePaidNat Q B Bv ≤ Q ∧ epochQuotePaidNat Q B Bv + epochRolloverNat
+/-- Shared, signed account prefix of a bid and a claim. Both checks start at the actual transaction input. -/
+def BidInput (input : Ptr) (s : SvmState) (cfg epoch receipt bidder : AccountView) (prog : Ptr) : Prop :=
+  (∃ n ix, parseIxOnly input s = .ok (n, cfg, ix, prog) s) ∧ nextCursor cfg s = .ok epoch s ∧
+  nextCursor epoch s = .ok receipt s ∧ nextCursor receipt s = .ok bidder s ∧
+  s.readU8 (bidder + ABI.accIsSignerOffset) ≠ 0 ∧ readPubkey s (ownerPtr cfg) = readPubkey s prog ∧
+  s.readU32 (dataPtr cfg + RewOff.magic) = MAGIC_REWARD ∧ readPubkey s (ownerPtr epoch) = readPubkey s prog ∧
+  s.readU32 (dataPtr epoch + EpochOff.magic) = MAGIC_EPOCH ∧
+  readPubkey s (dataPtr epoch + EpochOff.cfg) = readPubkey s (keyPtr cfg)
+
+theorem rewardModule_deposit_claim_conserved (input : Ptr) (s sBid sClaim sDisp : SvmState) :
+    (handleSubmitBid input s = .ok () sBid → ∃ bidder cfg epochAcc bidReceipt prog,
+      BidInput input s cfg epochAcc bidReceipt bidder prog ∧ 0 < s.readU64 (dataPtr cfg + RewOff.activeQuote) ∧
+      s.readU8 (dataPtr epochAcc + EpochOff.settled) = 0 ∧
+      readPubkey s (keyPtr epochAcc) = readPubkey s (dataPtr cfg + RewOff.activeEpochAcc)) ∧
+    (handleClaimQuote input s = .ok () sClaim → ∃ bidder cfg epochAcc bidReceipt prog auth quoteVault,
+      BidInput input s cfg epochAcc bidReceipt bidder prog ∧ nextCursor bidder s = .ok auth s ∧
+      nextCursor auth s = .ok quoteVault s ∧ s.readU8 (dataPtr epochAcc + EpochOff.settled) = 1 ∧
+      readPubkey s (ownerPtr bidReceipt) = readPubkey s prog ∧
+      s.readU32 (dataPtr bidReceipt + BidOff.magic) = MAGIC_BID ∧
+      readPubkey s (dataPtr bidReceipt + BidOff.cfg) = readPubkey s (keyPtr cfg) ∧
+      readPubkey s (dataPtr bidReceipt + BidOff.epochAcc) = readPubkey s (keyPtr epochAcc) ∧
+      readPubkey s (dataPtr bidReceipt + BidOff.bidder) = readPubkey s (keyPtr bidder) ∧
+      s.readU64 (dataPtr bidReceipt + BidOff.epochId) = s.readU64 (dataPtr epochAcc + EpochOff.epochId) ∧
+      readPubkey s (keyPtr quoteVault) = readPubkey s (dataPtr cfg + RewOff.quoteVault)) ∧
+    (dispatch input s = .ok () sDisp → ∃ n cfg ix prog,
+      parseIxOnly input s = .ok (n, cfg, ix, prog) s ∧
+      (s.readU8 ix.ptr = 0 ∨ s.readU8 ix.ptr = 1 ∨ s.readU8 ix.ptr = 2 ∨ s.readU8 ix.ptr = 3 ∨ s.readU8 ix.ptr = 4)) ∧
+    (∀ Q B Bv, epochQuotePaidNat Q B Bv ≤ Q ∧ epochQuotePaidNat Q B Bv + epochRolloverNat
     Q B Bv = Q) ∧ (∀ Q Bv (bids : List Nat), (bids.map (fun b => batchPayoutNat Q b bids.sum Bv)).sum ≤
     epochQuotePaidNat Q bids.sum Bv ∧ epochQuotePaidNat Q bids.sum Bv ≤ Q) ∧ (spansDisjoint RewOff.percProg 32
     RewOff.pendingClaims 8 ∧ spansDisjoint RewOff.dex 32 RewOff.pendingClaims 8 ∧ spansDisjoint RewOff.market 32
@@ -63,16 +79,18 @@ theorem rewardModule_deposit_claim_conserved (input : Ptr) (s sBid sClaim sDisp 
     unfold dispatch at h
     svm_symexec h
     svm_peel_branches h
-    all_goals exact ⟨ix, by simp_all only [beq_iff_eq, UInt64.add_zero, true_or, or_true]⟩
+    all_goals exact ⟨_, _, ix, _, hparse, by simp_all only [beq_iff_eq, UInt64.add_zero, true_or, or_true]⟩
   all_goals
     first
     | unfold handleSubmitBid checkRewardCfg checkEpochAcc at h
     | unfold handleClaimQuote checkRewardCfg checkEpochAcc at h
     simp only [bind_assoc] at h
     svm_symexec h
-    first | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, hcursor, hcursor_1, hcursor_2, ?_⟩
-          | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, quoteVault, ?_⟩
-    repeat' first | assumption | apply And.intro
+    first | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, v.2.2.2, rewAuthPda, quoteVault, ?_, ?_⟩
+          | refine ⟨bidder, v.2.1, epochAcc, bidReceipt, v.2.2.2, ?_, ?_⟩
+    all_goals
+      try refine ⟨⟨_, _, hparse⟩, ?_⟩
+      repeat' first | assumption | apply And.intro
 private abbrev Stamp (c progKey dexKey marketKey : Ptr) (bump : UInt8) (mktId : UInt64) (s s' : SvmState) : Prop :=
   s'.readU32 (c + RewOff.magic) = MAGIC_REWARD ∧ s'.readU8 (c + RewOff.pdaBump) = bump ∧
   readPubkey s' (c + RewOff.percProg) = readPubkey s progKey ∧ readPubkey s' (c + RewOff.dex) = readPubkey s dexKey ∧

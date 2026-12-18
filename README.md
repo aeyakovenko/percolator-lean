@@ -13,20 +13,20 @@ Companion programs provide quoting, pooled liquidity, oracles, incentives and vo
 
 ## What is proved, in one page
 
-The implementation is `13,114` lines of Lean. The proof stack is **`94` files and `39,622` lines** in
-[`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`10.5x` smaller). It
+The implementation is `13,114` lines of Lean. The proof stack is **`93` files and `38,934` lines** in
+[`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`10.7x` smaller). It
 is organised so that a person can audit it top-down:
 
 | Layer | Files | LOC | What it contains |
 |---|---:|---:|---|
-| **0. Compiled handler & kernel specs** | `31` | `17,229` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
-| **1. Certified ELF bridges** | `15` | `1,990` | For each of the 12 `--certify` ELF targets: what a certified artifact would imply. Conditional |
-| **2. Core user promises** | `25` | `12,816` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
-| **3. Companion & 6-program promises** | `21` | `7,386` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
+| **0. Compiled handler & kernel specs** | `31` | `17,271` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
+| **1. Certified ELF bridges** | `14` | `1,465` | For each of the 12 `--certify` ELF targets: what a certified artifact would imply. Conditional |
+| **2. Core user promises** | `25` | `12,742` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
+| **3. Companion & 6-program promises** | `21` | `7,255` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
 
 The remaining two files are the hygiene driver (`201` lines). The build-time audit in
-[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `9,622`
-theorems (`9,090` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
+[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `9,542`
+theorems (`9,010` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
 on `[propext, Classical.choice, Quot.sound]` (measured on this tree by `lake build --wfail Percolator
 Percolator.Verify.TypedHygieneCheck`, 699/699 jobs). Start reading at
 [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean).
@@ -150,9 +150,9 @@ against LVR.
 [Quote risk checks](Percolator/Verify/TypedOracleAmmSpecs.lean#L96) ·
 [Only context writable during CPI](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L497) ·
 [No quote without an accepted feed](Percolator/Verify/AbstractCompanionSuite.lean#L398).
-The program has no configuration opcode. The init statement's account witnesses carry no parser binding (no
-equation ties them to the instruction's account list), and it lists its copies (magic, LP key, program key) on
-intermediate states that it does not tie to the final context. The quote's return-header and fill conclusions
+The program has no configuration opcode. Init checks the parsed signing context, LP portfolio,
+program account and instruction parameters. Its copies of the magic, LP key and program key refer
+to intermediate states. The quote's return-header and fill conclusions
 hold only under `SpanValid` on the context data, and its feed parse and the accepted-feed chain are stated on
 existentially quantified states.
 
@@ -195,9 +195,9 @@ bounds the funding magnitude encoded in a successful Core update using the previ
 **Worst case:** A faulty feed path can misprice exposed positions or stop updates. Terminal mode can stop
 future trading, and smoothing does not establish an honest price.
 
-**Proof boundary (Compiled):** [Init checks (pre-state only)](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L260) ·
-[Crank state step](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L280) ·
-[One bounded step per crank](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L187).
+**Proof boundary (Compiled):** [Init checks (pre-state only)](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L274) ·
+[Crank state step](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L297) ·
+[One bounded step per crank](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L215).
 The init statement lists checks on the pre-state and says nothing about the fields the final state holds. The
 crank's terminal statement compares the final state byte and settled price with the CPI **output** state `sC`
 (the state the oracle-update CPI returns), not with the pre-state, and only under the span premise
@@ -217,9 +217,9 @@ their shares. Its own Core deposits also depend on Core.
 [Share ledger (Model)](Percolator/Verify/PromiseVaultLp.lean#L84).
 The compiled share ledger is not shown to refine the model ledger, and five queue and admin handlers have no
 backward spec theorem; `CancelWithdrawVault` has an owner-signature theorem
-([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L242)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
+([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L269)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
 The request (on a portfolio satisfying `PortfolioReady`) and the cancel are shown to succeed
-([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L759)). No `WithdrawVault` is.
+([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L740)). No `WithdrawVault` is.
 
 ### 8. Insurance and buffer pools — `insurance_module.so`
 
@@ -235,8 +235,8 @@ shares. Fronting and bankruptcy can cause the specified pool losses without a mo
 [Compiled insurance share ledger (21/21 Core opcodes)](Percolator/Verify/PromiseCoreMktInsLaw.lean#L300) ·
 [Compiled buffer share ledger (21/21 Core opcodes, non-bad-debt)](Percolator/Verify/PromiseCoreMktInsLaw.lean#L429) ·
 [Core withdraw CPI marshalling (forward)](Percolator/Verify/TypedInsCpiForward.lean#L175) ·
-[Request (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L319) ·
-[Cancel (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L234).
+[Request (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L320) ·
+[Cancel (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L235).
 The delayed `Withdraw` itself has no forward theorem.
 
 ### 9. Fee auction — `reward_module.so`
@@ -248,10 +248,10 @@ plus the bound market's accrued rewards.
 not give it authority over collateral, insurance, buffers or unrelated markets' reward pots.
 
 **Proof boundary (Compiled):**
-[Bound reward authorities](Percolator/Verify/TypedRewardModuleSpecs.lean#L134) ·
-[StartEpoch anti-spoof](Percolator/Verify/TypedRewardModuleSpecs.lean#L742) ·
-[Mismatched-market StartEpoch drain (< and ≥ minBatchQuote)](Percolator/Verify/TypedRewardModuleSpecs.lean#L804) ·
-[Bid/claim checks and pool arithmetic](Percolator/Verify/TypedRewardModuleSpecs.lean#L39) ·
+[Bound reward authorities](Percolator/Verify/TypedRewardModuleSpecs.lean#L152) ·
+[StartEpoch anti-spoof](Percolator/Verify/TypedRewardModuleSpecs.lean#L760) ·
+[Mismatched-market StartEpoch drain (< and ≥ minBatchQuote)](Percolator/Verify/TypedRewardModuleSpecs.lean#L822) ·
+[Bid/claim checks and pool arithmetic](Percolator/Verify/TypedRewardModuleSpecs.lean#L48) ·
 [Mint extension policy](Percolator/Verify/TypedCompanionFixes.lean#L290).
 Account-database trace invariants and claim liveness are not in this stack.
 A re-created market at a closed pubkey must name a fresh `RewardCfg` (an existing cfg treats it as non-live due to `marketId` mismatch, so any fees accrued to the old PDA on the re-created market cannot be claimed).
@@ -320,7 +320,7 @@ surplus. Backing is an accounting guarantee, not a guarantee that every winner c
 successful direct trade (opcode `11`) carried signatures from the accounts supplied in its two authority slots,
 on two distinct portfolio keys; that summary does not establish that those signers equal the owners stored in
 the portfolios. A matcher trade checked the taker's signature and the LP's delegation. A delegated matcher can fill its authorized portfolio without another LP signature.
-[Withdrawal](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L393) ·
+[Withdrawal](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L394) ·
 [Direct trade](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L184) ·
 [Matcher authorization](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L842) ·
 [Account closure](Percolator/Verify/AbstractSimpleSpecs.lean#L611)
@@ -441,14 +441,14 @@ totals equal to the per-leg sums. Shared cash backs all positions.
 shortfall and the market's buffer, only in bankruptcy mode; `core_dispatch_mktBufStepLaw` proves full `MktBufStepLaw` across all
 21 Core opcodes and `buf_lp_share_conservation_noBadDebt_core` preserves `B / S` on non-bad-debt traces (deriving `w.Inv` from entry `w.Inv c0`). Pool shares do not prevent loss.
 [Bad-debt charge](Percolator/Verify/AbstractKernelSpecs.lean#L417) ·
-[Direct withdrawal checks](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L217) ·
+[Direct withdrawal checks](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L218) ·
 [Pooled withdrawal CPI](Percolator/Verify/AbstractInsuranceSpecs.lean#L860)
 
 **15. Can I collect auction proceeds?** *(Compiled; Arithmetic.)* A successful claim had a signer, a settled
-epoch, a receipt naming that signer and the pinned quote vault. These checks are stated for account witnesses
-that the theorem does not bind to the instruction's parsed account list. "Payouts sum to at most the pool" is
+epoch and a receipt matching that signer, configuration, epoch key and epoch ID. The parser and account
+cursors bind those checks and the pinned quote vault to this instruction. The pool bound is
 arithmetic over the payout formulas, not a statement about on-chain balances. Claim liveness is not proved.
-[Bid and claim](Percolator/Verify/TypedRewardModuleSpecs.lean#L39)
+[Bid and claim](Percolator/Verify/TypedRewardModuleSpecs.lean#L48)
 
 **16. Can I deposit into and withdraw from a trading vault?** *(Model; Compiled gate.)* On the share ledger,
 deposits, withdrawals, queue operations and fee sweeps never lower `NAV / S`. New automated risk enters at
@@ -572,8 +572,8 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   signer policy and the vault seed scope (plus live-market / pinned-pool / no-signer premises on the insurance and
   buffer traces).
   [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1072) ·
-  [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L1013) ·
-  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L638) ·
+  [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L866) ·
+  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L603) ·
   [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1026) ·
   [`core_compiled_trace_preserves_globalInv`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1163) ·
   [`core_compiled_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1168) ·
@@ -649,12 +649,13 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   [`core_dispatch_bilateral_reduce_close_exists`](Percolator/Verify/PromiseCoreTradeFwd.lean#L400) ·
   [`partial_witness`](Percolator/Verify/PromiseCoreTradeFwd.lean#L475)
 - **Companion backward safety** *(Compiled)*. Insurance and buffer withdrawals enforce `minPayout`. A vault withdrawal
-  pays at most the pro-rata share of spot equity, given stack room at entry. Vault deposit, withdraw and cancel and
+  pays the live pro-rata share of spot equity with zero delay. With delay it pays the smaller of that share
+  and the prorated exit cap. The receipt values are read at the queue check. Both cases require entry stack room. Vault deposit, withdraw and cancel and
   LimitMatcher `CancelAll` need the owner's signature.
   [`handleWithdrawK_minPayout_enforced`](Percolator/Verify/PromiseCompBackwardSafety.lean#L27) ·
-  [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L113) ·
-  [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L204) ·
-  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L257)
+  [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L139) ·
+  [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L231) ·
+  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L284)
 - **Governance forward exit** *(Compiled, forward)*.
   [`gov_unlock_step`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L232) ·
   [`gov_staked_voter_exits_after_lock`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L264). No whole Incentives or
@@ -662,19 +663,19 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
 - **Insurance and buffer exit queue** *(Compiled, forward; `#200` G3)*. For both pool kinds `RequestWithdraw` and
   `CancelWithdraw` succeed and commit, a cancel can be followed by a fresh request, and waiting out the delay opens
   the timer gate. **The delayed `Withdraw` itself is not proved.**
-  [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L319) ·
-  [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L234) ·
-  [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L424) ·
-  [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L438)
+  [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L320) ·
+  [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L235) ·
+  [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L425) ·
+  [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L439)
 - **Vault exit queue** *(Compiled, forward; `#200` G3)*. `RequestWithdrawVault` succeeds on a vault whose portfolio is
-  open and satisfies [`PortfolioReady`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L372).
-  [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L561) derives the scan from market data, margin
+  open and satisfies [`PortfolioReady`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L373).
+  [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L547) derives the scan from market data, margin
   bounds and the active legs' positive PnL. Request snapshots the exit cap. Cancel preserves readiness, so
   the owner can request again in the same slot. After a request, waiting out the delay opens the timer gate. **No `WithdrawVault` has a forward theorem**: a positive payout needs the
-  Core CPI. [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L759) ·
-  [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L883) ·
-  [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L902) ·
-  [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L953)
+  Core CPI. [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L740) ·
+  [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L864) ·
+  [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L883) ·
+  [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L934)
 - **Forward certified-ELF headlines** *(Conditional)*. A handler success lifts to the checked ELF, given a
   `CheckedArtifact` and runtime obligations that nobody constructs (G6).
   [`routes_dispatch_ok`](Percolator/Verify/PromiseCertifiedForward.lean#L93) ·
@@ -694,11 +695,11 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   [`collateral_mint_custody_safe`](Percolator/Verify/PromiseToken2022Trace.lean#L80)
 - **Linked CPI into Core** *(Compiled; `#176`)*. A successful linked CPI ran `Core.dispatch` and the handler the opcode
   names, with a frame outside writable infos. Given account geometry, distinct keys and the nested token
-  policy, [`linked_core_cash`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L294) proves the exact insurance or buffer
+  policy, [`linked_core_cash`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L279) proves the exact insurance or buffer
   change, unchanged fronted insurance and unchanged status in the proposed writeback. The theorem assumes
-  CPI success and stops before outer commit. [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L84) ·
-  [`linked_core_withdraw_allowed`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L174) ·
-  [`linked_core_cpi_frame`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L221)
+  CPI success and stops before outer commit. [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L85) ·
+  [`linked_core_withdraw_allowed`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L168) ·
+  [`linked_core_cpi_frame`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L207)
 - **Matcher write footprints and the CPI write wall** *(Compiled; `#176`)*. A top-level `LimitMatcher` or
   `OracleAmmMatcher` transaction leaves every pre-existing account owned by another program unchanged. For an arbitrary
   CPI handler, every byte a successful CPI changes lies in the window of a callee-writable account info. The seven
@@ -724,8 +725,8 @@ conditional on the undischarged per-handler interface `Token2022HandlerPres`.
   and [KYC configuration accepted](Percolator/Verify/AbstractSimpleSpecs.lean#L959) (Compiled).
 - [Transfer syscall guard](Percolator/Verify/TypedToken2022Guard.lean#L126) and
   [Vault initialization step](Percolator/Verify/TypedToken2022Guard.lean#L369).
-- [Committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1149) and
-  [PDA-signed committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1163)
+- [Committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1142) and
+  [PDA-signed committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1156)
   connect token effects to account bytes.
 - [One concrete InitDex fixture (Witness)](Percolator/Verify/TypedToken2022InitFixture.lean#L85).
 - [boring_93_token2022_kyc_stable_collateral](svm-runner/src/boring_tests.rs#L20099) exercises the KYC
@@ -780,7 +781,7 @@ strong as the Layer 0 statement it carries:
   validity and disjointness, stack bounds).
 - `InsuranceModule`: the payout facts require stack and layout premises and the Core withdraw CPI contract.
 - `PercolatorVault`: the NAV checks are stated over witnesses that remain disconnected from the entry state.
-- `RewardModule`: the bid and claim checks are stated for account witnesses not bound to the parsed accounts.
+- `RewardModule`: the bid and claim checks follow the parsed accounts. The payout bound is arithmetic.
 
 | Target | ELF | Bytes | Leaf | Operation-level theorems (conditional on the artifact) |
 |---|---|---:|---|---|
@@ -842,7 +843,7 @@ vacuity check is a syntactic heuristic, not a semantic proof of non-vacuity.
 ## Quickstart: build, test and verify
 
 Use the Lean toolchain in [lean-toolchain](lean-toolchain) and Rust/Cargo for [svm-runner](svm-runner). Lake
-pins **`lean-svm` revision `9e1783a9c25614d741b40a6c4f2e46fe8cba2805`** in [lakefile.toml](lakefile.toml) and
+pins **`lean-svm` revision `8137aa5af53f021abbcdd1cacdb41d28b55c2885`** in [lakefile.toml](lakefile.toml) and
 [lake-manifest.json](lake-manifest.json). Run commands from the repository root.
 
 ```bash

@@ -1,6 +1,6 @@
 # `percolator-lean` Technical Architecture Reference
 
-Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`](Percolator/Layout.lean), the typed core in [`Percolator/Core/`](Percolator/Core/) — `Kernels.lean`, `SimpleOps.lean`, `VaultOps.lean`, `TradeAndLiqOps.lean`, `Dispatch.lean` — and the ten production companion programs), compiled with `lean-svm` (pinned at `9e1783a9c25614d741b40a6c4f2e46fe8cba2805`) to zero-heap **sBPF v3** (`e_flags = 3`) binaries.
+Technical reference for `percolator-lean` (the shared [`Percolator/Layout.lean`](Percolator/Layout.lean), the typed core in [`Percolator/Core/`](Percolator/Core/) — `Kernels.lean`, `SimpleOps.lean`, `VaultOps.lean`, `TradeAndLiqOps.lean`, `Dispatch.lean` — and the ten production companion programs), compiled with `lean-svm` (pinned at `8137aa5af53f021abbcdd1cacdb41d28b55c2885`) to zero-heap **sBPF v3** (`e_flags = 3`) binaries.
 
 ---
 
@@ -231,7 +231,7 @@ All ten production companion programs live in `Percolator/*.lean`, compile to st
 
 ## 5. Build & Test Commands
 
-`lean-svm` is pinned in [`lakefile.toml`](lakefile.toml) / [`lake-manifest.json`](lake-manifest.json) (commit `9e1783a9c25614d741b40a6c4f2e46fe8cba2805`) and fetched/built automatically by Lake — no manual sibling checkout is required.
+`lean-svm` is pinned in [`lakefile.toml`](lakefile.toml) / [`lake-manifest.json`](lake-manifest.json) (commit `8137aa5af53f021abbcdd1cacdb41d28b55c2885`) and fetched/built automatically by Lake — no manual sibling checkout is required.
 
 ```bash
 # 1. Build the typed core, Lean 4 specs & TypedHygieneCheck, compile + --certify the

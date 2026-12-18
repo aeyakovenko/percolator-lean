@@ -1,10 +1,10 @@
-import Percolator.Verify.TypedCertifiedElfBridge
+import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.PromiseCoreWaveHandlersLiq
 
 /-!
 Certified-ELF composition leaf for `Percolator.Core` (Issues #105, #169).
 Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `Core.entrypoint` / `Core.dispatch`
+`FullCursorReplayCertificate` (`CheckedDispatch`) with `Core.entrypoint` / `Core.dispatch`
 refinement, dead-opcode / empty-ix rejection, `Chain` commit lifting, and full `TypedWorld`
 invariant preservation (`PromiseCoreWaveHandlersLiq.core_wave_handlers`, no handler premise) on
 `machineSvmState z`.
@@ -15,7 +15,7 @@ namespace Percolator.Verify.TypedCertifiedCore
 open LeanSVM LeanSVM.Input LeanSVM.Verify
 open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.ProgramMachine
 open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
-open Percolator Percolator.Verify.TypedCertifiedElfBridge
+open Percolator LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
 def expectedElfSize : Nat := 113664
 def expectedSha256Hex : String := "a79323f143268571169ff496118d9e8149e0eb942297a40779e5280d0d947e26"

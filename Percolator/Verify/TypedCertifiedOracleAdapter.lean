@@ -1,14 +1,12 @@
-import Percolator.Verify.TypedCertifiedElfBridge
+import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.TypedOracleAdapterSpecs
 
 /- Checked OracleAdapter handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedOracleAdapter
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
-open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.ProgramMachine
-open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
 open Percolator Percolator.OracleAdapter
-open Percolator.Verify.TypedCertifiedElfBridge Percolator.Verify.TypedOracleAdapterSpecs
+open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedOracleAdapterSpecs
 def expectedElfSize : Nat := 25152
 def expectedSha256Hex : String := "2b4c1e5a6cffe48634e00213b1ff4a4a5c15350a540b7c4b0dc0b957beba4182"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
@@ -16,9 +14,8 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
   runEntry_ok_iff
 def rows : OpcodeRows :=
   [(0, handleInitAdapter), (1, handleCrank)]
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
-    OracleAdapter.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
-  dispatchRows_eq rows PErr.invalidInstruction hOp
+theorem dispatch_eq_of_opcode : Dispatches OracleAdapter.dispatch rows PErr.invalidInstruction :=
+  @dispatchRows_eq rows PErr.invalidInstruction
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 

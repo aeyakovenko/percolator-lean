@@ -717,7 +717,7 @@ private theorem queue_compiled {w : TypedWorld} (core : pid ≠ w.progId) (token
 def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
   { s with vQueued := (vaultOf c v).totalPending.toNat, vShares := (vaultOf c v).totalShares.toNat }
 
-open PromiseDelayedExitFwdKit
+open PromiseDelayedExitFwdKit LeanSVM.Verify.ExitViewAuto
 /-- An owner's request moves exactly the encoded shares into the committed queue.
     The aggregate coverage premise belongs to the outstanding share ledger. -/
 theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)

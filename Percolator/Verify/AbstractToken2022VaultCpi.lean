@@ -869,13 +869,6 @@ theorem marketWithdraw_tok22_res {sl : TransferSlots}
     hvN hcN signer fw (hd2.trans (congrArg du midD))
     (midM.trans (hm1.trans (congrArg mu (readCpi Market.read b (b.dataPtr 1))))) hCon hXfer
   exact ⟨hpda, res⟩
-/-- Retain the nested invocation's allocation, writeback and return-data state during a token CPI. -/
-def withFrame (ctx base : SvmState) : SvmState :=
-  { base with
-    txDataAllocated := ctx.txDataAllocated, cpiBaselineMem := ctx.cpiBaselineMem,
-    cpiBaselineSlots := ctx.cpiBaselineSlots, cpiReturnDataHandler := ctx.cpiReturnDataHandler,
-    linkedCalleeProgs := ctx.linkedCalleeProgs }
-
 theorem deposit_tok22_common {s : SvmState} {α : Type} (codec : TypedStructCodec α)
     (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     (d : StateSlot b 0 Dex.size) (a : StateSlot b 1 codec.size)

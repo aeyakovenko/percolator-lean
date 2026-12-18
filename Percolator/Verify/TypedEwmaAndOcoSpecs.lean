@@ -45,7 +45,7 @@ theorem limitMatcher_oco_cancel_clears_slot (input : Ptr) (s s' : SvmState)
   unfold clearOrderSlot at h
   svm_symexec +split h
   all_goals exact zeroed hNW hzero
-private def PriceStep (cur next step : UInt64) (empty : Bool) : Prop :=
+def PriceStep (cur next step : UInt64) (empty : Bool) : Prop :=
   (∃ target, next = computeSettleStepU64 cur target step empty ∧ (empty = true → next = target) ∧
       (empty = false → target ≥ cur →
         next = cur + (if target - cur < step then target - cur else step)) ∧ (empty = false → ¬ target ≥ cur →
@@ -107,30 +107,58 @@ private def livePrice (d mData curMark lastSlot rawMaxMove curSlot maxAllowed ma
 theorem ite_bind_solana {α β : Type} (c : Prop) [Decidable c] (a b : SolanaM α) (f : α → SolanaM β) :
     ((if c then a else b) >>= f) = if c then a >>= f else b >>= f := by
   split <;> rfl
-private abbrev Readback (s' sC : SvmState) (d next slot : UInt64) : Prop :=
+abbrev Readback (s' sC : SvmState) (d next slot : UInt64) : Prop :=
   s'.readU64 (d + EwoOff.ewmaPrice) = next ∧ s'.readU64 (d + EwoOff.lastCrankSlot) = slot ∧
   s'.readU64 (d + EwoOff.settledPrice) = sC.readU64 (d + EwoOff.settledPrice) ∧
   readPubkey s' (d + EwoOff.percProg) = readPubkey sC (d + EwoOff.percProg) ∧
   readPubkey s' (d + EwoOff.market) = readPubkey sC (d + EwoOff.market) ∧
   (s'.readU8 (d + EwoOff.state) = sC.readU8 (d + EwoOff.state) ∨ s'.readU8 (d + EwoOff.state) = STATE_TERMINATED)
+/-- Parsed accounts and market checks common to the source and machine crank results. -/
+abbrev CrankAccounts (input : Ptr) (s : SvmState)
+    (result : AccountView → AccountView → AccountView → AccountView → AccountView → UInt8 → Prop) : Prop :=
+  ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (mkt live ewo perc : AccountView)
+    (st : UInt8),
+    parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+    nextCursor cfg s = .ok mkt s ∧ nextCursor mkt s = .ok live s ∧
+    nextCursor live s = .ok ewo s ∧ nextCursor ewo s = .ok perc s ∧
+    let d := dataPtr cfg
+    s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧ readPubkey s (ownerPtr cfg) = readPubkey s progId ∧
+    s.readU64 (cfg + ABI.accDataLenOffset) = EwoOff.size ∧
+    s.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧ (st == STATE_LIVE || st == STATE_SETTLING) = true ∧
+    st = s.readU8 (d + EwoOff.state) ∧ readPubkey s (keyPtr perc) = readPubkey s (d + EwoOff.percProg) ∧
+    readPubkey s (keyPtr mkt) = readPubkey s (d + EwoOff.market) ∧
+    readPubkey s (ownerPtr mkt) = readPubkey s (keyPtr perc) ∧
+    s.readU64 (mkt + ABI.accDataLenOffset) = MktOff.size ∧
+    s.readU32 (dataPtr mkt + MktOff.magic) = MAGIC_MARKET ∧
+    (d.toNat + 376 ≤ 2 ^ 64 → result cfg mkt live ewo perc st)
+
+/-- Common clock, price clamp, CPI and readback facts, extended by branch or machine evidence. -/
+abbrev CrankTrace (s post : SvmState) (cfg mkt ewo perc : AccountView) (curSlot curTs maxAllowed nextMark : UInt64)
+    (sClk sMd sB sC : SvmState) (result : UInt64 → UInt64 → UInt64 → Bool → Prop) : Prop :=
+  let d := dataPtr cfg
+  let m := dataPtr mkt
+  getClockSlotAndTs s = .ok (curSlot, curTs) sClk ∧
+  let curMark := sClk.readU64 (m + MktOff.markPrice)
+  let lastSlot := sClk.readU64 (m + MktOff.lastOracleSlot)
+  let rawMax := sClk.readU64 (m + MktOff.maxMoveBps)
+  let isEmpty := sClk.readU64 (m + MktOff.oiLong) == 0 && sClk.readU64 (m + MktOff.oiShort) == 0 &&
+    sClk.readU64 (m + MktOff.rawBasisLong) == 0 && sClk.readU64 (m + MktOff.rawBasisShort) == 0
+  let eff := if (curSlot == lastSlot + 1 && decide (rawMax > 1)) = true then rawMax >>> 1 else rawMax
+  mulDiv64 curMark eff BPS_DEN sClk = .ok maxAllowed sMd ∧
+  (8 ≤ sClk.stackSp.toNat → maxAllowed.toNat = curMark.toNat * eff.toNat / BPS_DEN.toNat) ∧
+  PriceStep curMark nextMark maxAllowed isEmpty ∧
+  cpiUpdateOracle cfg mkt ewo perc nextMark (sMd.readU8 (d + EwoOff.pdaBump)) sB = .ok () sC ∧
+  Readback post sC d nextMark curSlot ∧ result curMark lastSlot rawMax isEmpty
+
 /-- The crank's run from `s`: every state is the output of a compiled step (clock, `mulDiv64`, feed
     parse, live pricing, CPI) and `sC` is the CPI's post-state, which `s'` extends by the crank's stores. -/
 private abbrev CrankOut (s s' : SvmState) (cfg mkt live ewo perc : AccountView) (st : UInt8) (sC : SvmState) : Prop :=
   let d := dataPtr cfg
   let m := dataPtr mkt
   ∃ (curSlot curTs maxAllowed nextMark : UInt64) (sClk sMd sB : SvmState),
-    getClockSlotAndTs s = .ok (curSlot, curTs) sClk ∧
-    let curMark := sClk.readU64 (m + MktOff.markPrice)
-    let lastSlot := sClk.readU64 (m + MktOff.lastOracleSlot)
-    let rawMax := sClk.readU64 (m + MktOff.maxMoveBps)
-    let isEmpty := sClk.readU64 (m + MktOff.oiLong) == 0 && sClk.readU64 (m + MktOff.oiShort) == 0 &&
-      sClk.readU64 (m + MktOff.rawBasisLong) == 0 && sClk.readU64 (m + MktOff.rawBasisShort) == 0
-    let eff := if (curSlot == lastSlot + 1 && decide (rawMax > 1)) = true then rawMax >>> 1 else rawMax
-    mulDiv64 curMark eff BPS_DEN sClk = .ok maxAllowed sMd ∧
-    (8 ≤ sClk.stackSp.toNat → maxAllowed.toNat = curMark.toNat * eff.toNat / BPS_DEN.toNat) ∧
-    PriceStep curMark nextMark maxAllowed isEmpty ∧
-    cpiUpdateOracle cfg mkt ewo perc nextMark (sMd.readU8 (d + EwoOff.pdaBump)) sB = .ok () sC ∧
-    Readback s' sC d nextMark curSlot ∧ ((st == STATE_SETTLING) = true ∧ sB = sMd ∧
+    CrankTrace s s' cfg mkt ewo perc curSlot curTs maxAllowed nextMark sClk sMd sB sC
+      fun curMark lastSlot rawMax isEmpty =>
+      ((st == STATE_SETTLING) = true ∧ sB = sMd ∧
       nextMark = computeSettleStepU64 curMark (sMd.readU64 (d + EwoOff.settledPrice)) maxAllowed isEmpty ∨
         (st == STATE_SETTLING) = false ∧ ∃ (rawP rawC : UInt64) (wasLive : Bool) (sF : SvmState),
           parseOracleFeed live (d + EwoOff.liveFeed) (d + EwoOff.liveFeedOwner) (d + EwoOff.liveFeedId)
@@ -186,21 +214,7 @@ private theorem storesLive {d next slot floored : UInt64} {wasLive : Bool} {sC s
     by svm_frame_close, Or.inl (by svm_frame_close)⟩
 theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :
-    ∃ (n : UInt64) (cfg : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr) (mkt live ewo perc : AccountView)
-      (st : UInt8),
-      parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
-      nextCursor cfg s = .ok mkt s ∧ nextCursor mkt s = .ok live s ∧
-      nextCursor live s = .ok ewo s ∧ nextCursor ewo s = .ok perc s ∧
-      let d := dataPtr cfg
-      s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧ readPubkey s (ownerPtr cfg) = readPubkey s progId ∧
-      s.readU64 (cfg + ABI.accDataLenOffset) = EwoOff.size ∧
-      s.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧ (st == STATE_LIVE || st == STATE_SETTLING) = true ∧
-      st = s.readU8 (d + EwoOff.state) ∧ readPubkey s (keyPtr perc) = readPubkey s (d + EwoOff.percProg) ∧
-      readPubkey s (keyPtr mkt) = readPubkey s (d + EwoOff.market) ∧
-      readPubkey s (ownerPtr mkt) = readPubkey s (keyPtr perc) ∧
-      s.readU64 (mkt + ABI.accDataLenOffset) = MktOff.size ∧
-        s.readU32 (dataPtr mkt + MktOff.magic) = MAGIC_MARKET ∧
-      (d.toNat + 376 ≤ 2 ^ 64 → ∃ sC, CrankOut s s' cfg mkt live ewo perc st sC) := by
+    CrankAccounts input s fun cfg mkt live ewo perc st => ∃ sC, CrankOut s s' cfg mkt live ewo perc st sC := by
   unfold EwmaOracle.handleCrank at h
   svm_symexec h
   refine ⟨_, _, _, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hreq_2, hreq_3, hreq_4,
@@ -260,6 +274,8 @@ theorem ewmaOracle_crank_price_clamp_and_horizon (input : Ptr) (s s' : SvmState)
 theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
     (h : handleInitEwmaOracle input s = .ok () s') :
     ∃ (cfg ewo perc mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : UInt64) (mode : UInt8) (s1 : SvmState),
+      (∃ n, Input.parseIxOnly input s = .ok (n, cfg, ix, progId) s) ∧ AccountView.nextCursor cfg s = .ok ewo s ∧
+      AccountView.nextCursor ewo s = .ok perc s ∧ AccountView.nextCursor perc s = .ok mkt s ∧
       s.readU8 (cfg + ABI.accIsSignerOffset) ≠ 0 ∧ s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧
       readPubkey s (ownerPtr cfg) = readPubkey s progId ∧
       s.readU64 (cfg + ABI.accDataLenOffset) = EwoOff.size ∧ s.readU32 (dataPtr cfg + EwoOff.magic) = 0 ∧
@@ -275,7 +291,8 @@ theorem ewmaOracle_init_pins_authorities (input : Ptr) (s s' : SvmState)
   svm_symexec h
   obtain ⟨_, s1, hV, h⟩ := step_bind h
   svm_symexec h
-  exact ⟨_, _, _, _, _, _, _, s1, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_13,
+  exact ⟨_, _, _, _, _, _, _, s1, ⟨_, hparse⟩, hcursor, hcursor_1, hcursor_2,
+    hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, rfl, hV, hreq_13,
     hreq_14, hreq_15, hreq_16, hreq_17, by simpa using hreq_18⟩
 theorem ewmaOracle_terminal_monotonic (input : Ptr) (s s' : SvmState)
     (h : EwmaOracle.handleCrank input s = .ok () s') :

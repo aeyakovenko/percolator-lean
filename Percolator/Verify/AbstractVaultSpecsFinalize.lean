@@ -1,6 +1,7 @@
-import LeanSVM.Verify.LinkedCpiAuto
+import LeanSVM.Verify.CpiReadback
 import Percolator.Verify.AbstractToken2022VaultCpi
 namespace Percolator.Verify.AbstractVaultSpecs
+open LeanSVM.Verify.CpiReadback
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.SplTransferAuto
 open TypedArrayAuto WireAuto.CpiBufAuto Percolator.Core.VaultOps
 open Percolator.Core.Kernels hiding getClockSlot
@@ -25,10 +26,8 @@ theorem kernel_getClock_iff (slot : UInt64) (s s' : SvmState) :
       LeanSVM.getClockSlot s = .ok slot s' := by
   unfold Percolator.Core.Kernels.getClockSlot LeanSVM.getClockSlot LeanSVM.getClock loadU64
   simp only [bind_ok_iff, require_ok_iff, u64_add_0]
-theorem frameKey (ctx s : SvmState) (p : Ptr) : readPubkey (withFrame ctx s) p = readPubkey s p := rfl
 theorem frameDex (ctx s : SvmState) (p : Ptr) : Dex.read (withFrame ctx s) p = Dex.read s p := rfl
 theorem frameMarket (ctx s : SvmState) (p : Ptr) : Market.read (withFrame ctx s) p = Market.read s p := rfl
-theorem frameWord (ctx s : SvmState) (p : Ptr) : (withFrame ctx s).readU64 p = s.readU64 p := rfl
 
 theorem peel_vault_prefix {α : Type} {ctx : SvmState}
     {f : AccountView × AccountView × AccountView × AccountView × AccountView × AccountView × AccountView ×

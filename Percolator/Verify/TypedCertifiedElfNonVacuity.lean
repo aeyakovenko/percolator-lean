@@ -1,7 +1,7 @@
-import Percolator.Verify.TypedCertifiedElfBridge
+import LeanSVM.Verify.CheckedDispatch
 
 /-!
-Non-vacuity witness for `TypedCertifiedElfBridge` on helper-calling programs (`depth ≥ 1`).
+Non-vacuity witness for `CheckedDispatch` on helper-calling programs (`depth ≥ 1`).
 Proves `serializeTxWithCpiSp` at `initSp = STACK_MEM_LO + 4096` is jointly satisfiable with
 `validateMachineProgram = true`, `InputRep`, and `RuntimeAdmissibility` on a concrete
 helper-calling IR program (`depth = 1`), while `serializeTxWithCpi` (`STACK_MEM_HI`) is
@@ -13,7 +13,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Compiler LeanSVM.Compiler.Proofs LeanSVM.Com
 open LeanSVM.Compiler.LowerProofs LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.EntrypointSemantics
 open LeanSVM.Compiler.ProgramRefinement LeanSVM.Compiler.ProgramBlockRefinement
 open LeanSVM.Compiler.ProgramEndToEnd LeanSVM.Compiler.CertifiedAdmissibility
-open Percolator.Verify.TypedCertifiedElfBridge
+open LeanSVM.Verify.CheckedDispatch
 def helperFunc : Func :=
   { name := "helper", labelPrefix := "helper", isEntry := false, params := #[],
     blocks := #[{ id := 0, params := #[], stmts := #[.constImm 1 0], term := .ret 1 }],

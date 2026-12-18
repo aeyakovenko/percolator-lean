@@ -173,12 +173,26 @@ theorem quoteBody_risk_and_header {d sPtr fData : Ptr} {feedAcc : AccountView}
 /-- Init checks the authority, LP key, risk parameters, external program and first market adapter. -/
 theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState}
     (h : handleInitOracleAmm input s = .ok () s') :
-    ∃ (ctx lpPflAcc percProg : AccountView) (progId : Ptr) (paused nMkts8 : UInt8)
-      (baseSpread reduceSpread maxSkew impact confMult maxUtil : UInt64) (cross tox bas quad vol : UInt16),
+    ∃ (ctx lpPflAcc percProg : AccountView) (progId : Ptr) (n : UInt64) (ix : LeanSVM.ByteSlice),
+      Input.parseIxOnly input s = .ok (n, ctx, ix, progId) s ∧ AccountView.nextCursor ctx s = .ok lpPflAcc s ∧
+      AccountView.nextCursor lpPflAcc s = .ok percProg s ∧
       AccountView.isSigner ctx s = .ok true s ∧
       (∃ nz, ammPubkeyIsZero (keyPtr lpPflAcc) s = .ok nz s ∧ nz = false) ∧
       AccountView.isExecutable percProg s = .ok true s ∧
       (∃ b, pubkeyEq (keyPtr percProg) progId s = .ok b s ∧ b = false) ∧
+      let paused := s.readU8 (ix.ptr + 1)
+      let nMkts8 := s.readU8 (ix.ptr + 2)
+      let baseSpread := s.readU64 (ix.ptr + 4)
+      let reduceSpread := s.readU64 (ix.ptr + 12)
+      let maxSkew := s.readU64 (ix.ptr + 20)
+      let impact := s.readU64 (ix.ptr + 28)
+      let confMult := s.readU64 (ix.ptr + 36)
+      let maxUtil := s.readU64 (ix.ptr + 44)
+      let cross := s.readU16 (ix.ptr + 52)
+      let tox := s.readU16 (ix.ptr + 54)
+      let bas := s.readU16 (ix.ptr + 56)
+      let quad := s.readU16 (ix.ptr + 58)
+      let vol := s.readU16 (ix.ptr + 60)
       (decide (paused ≤ 1) && decide (nMkts8.toUInt64 ≥ 1) && decide (nMkts8.toUInt64 ≤ MAX_LEGS)) = true ∧
       (decide (baseSpread ≥ 1) && decide (reduceSpread ≤ baseSpread) && decide (baseSpread ≤ BPS_DEN) &&
         decide (cross.toUInt64 ≤ baseSpread) && decide (maxSkew ≤ BPS_DEN) &&
@@ -203,7 +217,7 @@ theorem oracleAmm_init_pins_lpPfl_and_authorities {input : Ptr} {s s' : SvmState
   obtain ⟨_, _, hCopyLp, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨_, _, hCopyPerc, h⟩ := (bind_ok_iff ..).mp h
   have hlt := UInt64.lt_of_lt_of_le (by decide : (0 : UInt64) < 1) hreq_10.1.2
-  refine ⟨ctx, lpPflAcc, percProg, progId, _, _, _, _, _, _, _, _, _, _, _, _, _,
+  refine ⟨ctx, lpPflAcc, percProg, progId, n, ix, hparse, hcursor, hcursor_1,
     by simp [AccountView.isSigner, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_2],
     ⟨nz, hNz, by simpa using hreq_7⟩,
     by simp [AccountView.isExecutable, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_8],
@@ -266,7 +280,7 @@ theorem oracleAmm_config_requires_authority {input : Ptr} {s s' : SvmState}
           s'.readU64 (d + AmmOff.seq) = reqSeq ∧ s'.readU64 (d + AmmOff.quotesBase + 8) ≤ maxQty)) := by
   unfold OracleAmmMatcher.dispatch at h
   svm_symexec +split h
-  · obtain ⟨ctx, lpPflAcc, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hSig, hNz, _, _, _, _, _⟩ :=
+  · obtain ⟨ctx, lpPflAcc, _, _, _, _, _, _, _, hSig, hNz, _⟩ :=
       oracleAmm_init_pins_lpPfl_and_authorities h
     exact ⟨0, Or.inl rfl, fun _ => ⟨ctx, lpPflAcc, hSig, hNz⟩, fun h2 => absurd h2 (by decide)⟩
   · obtain ⟨ctx, feed, lp, ix, prog, d, seq, qty, parsed, _, hs, hq, hm, hk, post⟩ :=

@@ -1,10 +1,10 @@
-import Percolator.Verify.TypedCertifiedElfBridge
+import LeanSVM.Verify.CheckedDispatch
 import Percolator.EvilMatcher
 
 /-!
 Certified-ELF composition leaf for `Percolator.EvilMatcher` (Issues #105, #169).
 Composes environment-independent `CheckedArtifact` + `DirectRuntimeObligations` and
-`FullReplayCertificate` (`TypedCertifiedElfBridge`) for `EvilMatcher.handleEvil`,
+`FullReplayCertificate` (`CheckedDispatch`) for `EvilMatcher.handleEvil`,
 unknown-attackMode rejection (`attackMode ≥ 8`), and `Chain` commits.
 Zero `Lean.Environment`, zero `StrictElfArtifact`.
 -/
@@ -15,7 +15,7 @@ open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.LowerSe
 open LeanSVM.Compiler.EntrypointSemantics LeanSVM.Compiler.ProgramMachine
 open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
 open LeanSVM.Compiler.RuntimeHostSafety
-open Percolator Percolator.EvilMatcher Percolator.Verify.TypedCertifiedElfBridge
+open Percolator Percolator.EvilMatcher LeanSVM.Verify.CheckedDispatch
 def expectedElfSize : Nat := 1776
 def expectedSha256Hex : String := "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :

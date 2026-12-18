@@ -20,6 +20,7 @@ These implications do not guarantee a call can succeed. At nested depth zero the
 
 namespace Percolator.Verify.PromiseLinkedCoreCpi
 
+open LeanSVM.Verify.CpiReadback
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.CalleeLinkDepth
 open Percolator Percolator.Core.VaultOps Percolator.Verify.TypedChainComposition
 open Percolator.Verify.AbstractCompanionSuite Percolator.Verify.AbstractInsuranceSpecs
@@ -115,13 +116,6 @@ theorem linked_core_cpi_run (hReg : reg pid = some Core.dispatch) (hProg : isPro
 def WithdrawOp (op : UInt8) (off : UInt64) : Prop :=
   (op = IxOp.withdrawInsurance ∧ off = MktOff.insurance) ∨ (op = IxOp.withdrawBuffer ∧ off = MktOff.buffer)
 
-theorem word_of_bytes {m1 m2 : UInt64 → UInt8} {p1 p2 off : UInt64}
-    (h : ∀ k : Nat, k < 8 → m1 (p1 + UInt64.ofNat (off.toNat + k)) = m2 (p2 + UInt64.ofNat (off.toNat + k))) :
-    memReadU64 m1 (p1 + off) = memReadU64 m2 (p2 + off) :=
-  CpiCommitAuto.memReadU64_eq_of_8bytes_ptrs fun k hk => by
-    have hb := h k hk
-    rwa [UInt64.ofNat_add, UInt64.ofNat_toNat, ← u64_add_assoc, ← u64_add_assoc] at hb
-
 theorem code_inj {o p : LiveOp} (h : o.code = p.code) : o = p := by
   revert h
   cases o
@@ -188,14 +182,6 @@ theorem linked_core_withdraw_allowed {op : UInt8} {off : UInt64} (hW : WithdrawO
     obtain ⟨hA, hC⟩ := callee_words run hU hLen hInfo (off := MktOff.buffer) (Nat.le_trans (by decide) hSz)
     exact hC ▸ hA ▸ UInt64.le_iff_toNat_le.mp hLe
 
-private theorem resolvedSpec {resolved : List CpiAccountInfo} (hRes : resolveCpiInfos mem inv = some resolved)
-    {i : Nat} (hi : i < resolved.length) :
-    (cpiCalleeAccSpecs mem inv)[i]? = some ((cpiCalleeAccSpecsOf mem inv resolved)[i]'(by
-      rw [cpiCalleeAccSpecsOf_length]
-      exact hi)) := by
-    simp only [cpiCalleeAccSpecs, hRes]
-    exact List.getElem?_eq_getElem _
-
 /-- Under the account-info geometry `geom` (as produced by `CpiSlotsGeom.of_expected`) AND distinct resolved keys
     `hNd`, every word of a writable resolved account `i` is the caller's word on entry to the callee and the
     callee's word in the proposed memory. A caller-side statement about such a word is therefore a statement
@@ -231,7 +217,6 @@ theorem linked_core_cpi_frame (hReg : reg pid = some Core.dispatch) (hProg : isP
     (fun i hi hw => (hOut i hi hw).2.2.2.2)
 
 open LeanSVM.Verify.LinkedCpiAuto Percolator.Verify.AbstractVaultSpecs
-open Percolator.Verify.AbstractToken2022VaultCpi (withFrame)
 
 /-- Each market cash instruction determines both the balance it touches and the checked arithmetic. -/
 inductive CashOp : LiveOp → UInt64 → Kit.CashChange → Prop
@@ -261,7 +246,7 @@ private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch 
   let base := serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
     (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler
   have restore : withFrame cs base = cs :=
-    (congrArg (withFrame cs) same.symm).trans (show withFrame cs (eraseCpiFrame cs) = cs by rfl)
+    (congrArg (withFrame cs) same.symm).trans (CpiReadback.restore cs)
   have spec := marketTransfers (post := t) bounds pol ne cs
   have handler := run.handler
   rw [← restore] at handler

@@ -2,7 +2,7 @@
   Percolator.Verify.PromiseInsBufDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the queued-exit flow of `InsuranceModule` for insurance (`kind = 0`) and buffer
   (`kind = 1`) pools, over any chain and `LocalTxSetup`, as committed `ConstructiveExitAuto.ExitStep`s of
-  `InsuranceModule.dispatch`, built on `PromiseDelayedExitFwdKit`. Account bytes are read through the typed views
+  `InsuranceModule.dispatch`, using `ExitViewAuto`. Account bytes are read through the typed views
   `InsReceipt` / `InsPool` / `Market` and the handlers' own `InsRecOff` / `InsPoolOff` / `MktOff` accessors, and each
   receipt postcondition is one record equation:
     1. `ins_buf_cancel_exists`: `CancelWithdraw` commits for the receipt owner and clears any queued request.
@@ -20,8 +20,9 @@ namespace Percolator.Verify.PromiseInsBufDelayedExitFwd
 open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame TxForward
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
 open Percolator.InsuranceModule Percolator.Verify.PromiseDelayedExitFwdKit
+open LeanSVM.Verify.ExitViewAuto
 open Percolator.Verify.TypedCertifiedInsuranceModule (dispatch_eq_of_opcode)
-open Percolator.Verify.TypedCertifiedElfBridge (OpcodeInput)
+open LeanSVM.Verify.CheckedDispatch (OpcodeInput)
 
 /-- Typed view of the `InsReceipt` account (`InsRecOff`). -/
 svm_struct InsReceipt where
@@ -134,7 +135,7 @@ theorem exec_kinded {g : UInt8 → Ptr → SolanaM Unit} {W : Ptr → Prop} {Q :
     unfold peekPoolKind
     svm_fwd using [fwd_of_eq hv.parseIxOnly_valid]
   obtain ⟨r, t, st, q⟩ := h
-  exact ⟨r, t, { st with run := (TypedCertifiedElfBridge.bind_ok run).trans st.run }, q⟩
+  exact ⟨r, t, { st with run := (LeanSVM.Verify.CheckedDispatch.bind_ok run).trans st.run }, q⟩
 
 /-- `CancelWithdraw` runs for the receipt owner and clears the queued request, restarting the risk clock. -/
 theorem cancel_exec {h0 : 0 < n} (hv : Valid) (h2 : 2 ≤ b.specs.length)

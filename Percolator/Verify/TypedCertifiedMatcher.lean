@@ -1,14 +1,12 @@
-import Percolator.Verify.TypedCertifiedElfBridge
+import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.TypedMatcherSpecs
 
 /- Checked Matcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
-open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.ProgramMachine
-open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
 open Percolator Percolator.Matcher
-open Percolator.Verify.TypedCertifiedElfBridge Percolator.Verify.TypedMatcherSpecs
+open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedMatcherSpecs
 def expectedElfSize : Nat := 12256
 def expectedSha256Hex : String := "54e478a0a3c63238912ce51a9230a515c4d947a391a7354afe4b3e6d4afe994f"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
@@ -16,9 +14,8 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
   runEntry_ok_iff
 def rows : OpcodeRows :=
   [(0, handleInitPropAmm), (1, handleUpdatePropAmm), (2, handlePropAmmQuote)]
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
-    Matcher.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
-  dispatchRows_eq rows PErr.invalidInstruction hOp
+theorem dispatch_eq_of_opcode : Dispatches Matcher.dispatch rows PErr.invalidInstruction :=
+  @dispatchRows_eq rows PErr.invalidInstruction
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -56,8 +53,7 @@ theorem certified_matcher_config_requires_authority
         (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → ¬ inSpanNat (dataPtr ctx + 176) 25 y →
           (machineSvmState z).mem y = s.mem y)) := by
   have hDisp := entry_ok_iff.mp hEntry
-  have hRun : handleUpdatePropAmm x.ptr s = .ok () post := by
-    simpa [dispatch_eq_of_opcode hOp, selectOp, rows] using hDisp
+  have hRun : handleUpdatePropAmm x.ptr s = .ok () post := handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry
   obtain ⟨a, z, hW⟩ := checked_cursor_refines_dispatch_ok art obs hDisp
   obtain ⟨hS, hWr, hAuth, hOwn, hMag, hLen, hIx, hSp, hFill,
     hPMag, hPOwn, hPProg, hPSp, hPImp, hPFill, hFrame⟩ :=
@@ -66,19 +62,13 @@ theorem certified_matcher_config_requires_authority
     ⟨hPMag, hPOwn, hPProg, hPSp, hPImp, hPFill⟩, hFrame, fun hAcc => ?_⟩
   have hMem := hW.2.2.2.2.2.2.2.1
   have hD : (dataPtr ctx).toNat = ctx.toNat + 88 := u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
-  exact ⟨⟨(accMemEq_readU32_off hMem (dataPtr ctx) PropOff.magic (by omega)
-      (show (dataPtr ctx).toNat + 0 + 4 ≤ 2 ^ 64 from by omega)).trans hPMag,
-    (accMemEq_readPubkey_off hMem (dataPtr ctx) PropOff.owner (by omega)
-      (show (dataPtr ctx).toNat + 144 + 32 ≤ 2 ^ 64 from by omega)).trans hPOwn,
-    (accMemEq_readPubkey_off hMem ctx ABI.accOwnerOffset hAcc
-      (show ctx.toNat + 40 + 32 ≤ 2 ^ 64 from by omega)).trans hPProg,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.halfSpreadBps (by omega)
-      (show (dataPtr ctx).toNat + 176 + 8 ≤ 2 ^ 64 from by omega)).trans hPSp,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.impactBps (by omega)
-      (show (dataPtr ctx).toNat + 184 + 8 ≤ 2 ^ 64 from by omega)).trans hPImp,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.maxFillQty (by omega)
-      (show (dataPtr ctx).toNat + 192 + 8 ≤ 2 ^ 64 from by omega)).trans hPFill⟩,
-    fun y hy hOut => (hMem y hy).trans (hFrame y hOut)⟩
+  refine ⟨?_, fun y hy hOut => (hMem y hy).trans (hFrame y hOut)⟩
+  have lo : ACC_MEM_LO.toNat ≤ (dataPtr ctx).toNat := by omega
+  have hi : (dataPtr ctx).toNat + 272 ≤ 2 ^ 64 := by omega
+  simp (disch := first | assumption | exact fieldFits hi (by decide) | exact fieldFits (Nat.le_of_lt hCtx) (by decide))
+    only [MatcherConfigFields, ownerPtr, accMemEq_readU32_off hMem, accMemEq_readPubkey_off hMem,
+      accMemEq_readU64_off hMem]
+  exact ⟨hPMag, hPOwn, hPProg, hPSp, hPImp, hPFill⟩
 
 /-- Headline certified-ELF quote security theorem for `Matcher.entrypoint` (Op 2):
 lifts `matcher_match_return_header_and_bounds` directly to `machineSvmState z` on the ELF. -/
@@ -117,8 +107,7 @@ theorem certified_matcher_quote_bounds
           s.readU64 (dataPtr ctx + (PropOff.allowedMarkets + i * 8))) ∧
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → ¬ inSpanNat (dataPtr ctx) 144 y → mz.mem y = s.mem y) := by
   have hDisp := entry_ok_iff.mp hEntry
-  have hRun : handlePropAmmQuote x.ptr s = .ok () post := by
-    simpa [dispatch_eq_of_opcode hOp, selectOp, rows] using hDisp
+  have hRun : handlePropAmmQuote x.ptr s = .ok () post := handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry
   obtain ⟨a, z, hW⟩ := checked_cursor_refines_dispatch_ok art obs hDisp
   obtain ⟨hND, hWr, hOwn, hLen, hMag, hPau, hN, hIx, hL1, hL8, hA1, hA8,
     hPMag, hPSt, hPSeq, hLegs, hPOwn, hPSp, hPImp, hPFill, hPPau, hPAlc, hPMkts, hFrame⟩ :=
@@ -126,26 +115,17 @@ theorem certified_matcher_quote_bounds
       hParse hRun hCtx hAcc hIxA hIxW hDisj hLo hHi
   have hMem := hW.2.2.2.2.2.2.2.1
   have hD : (dataPtr ctx).toNat = ctx.toNat + 88 := u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
-  refine ⟨a, z, hW, hND, hWr, hOwn, hLen, hMag, hPau, hN, hIx, hL1, hL8, hA1, hA8,
-    (accMemEq_readU32_off hMem (dataPtr ctx) PropOff.magic (by omega)
-      (show (dataPtr ctx).toNat + 0 + 4 ≤ 2 ^ 64 from by omega)).trans hPMag,
-    (accMemEq_readU32_off hMem (dataPtr ctx) PropOff.status (by omega)
-      (show (dataPtr ctx).toNat + 4 + 4 ≤ 2 ^ 64 from by omega)).trans hPSt,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.seq (by omega)
-      (show (dataPtr ctx).toNat + 8 + 8 ≤ 2 ^ 64 from by omega)).trans hPSeq,
-    ?_,
-    (accMemEq_readPubkey_off hMem (dataPtr ctx) PropOff.owner (by omega)
-      (show (dataPtr ctx).toNat + 144 + 32 ≤ 2 ^ 64 from by omega)).trans hPOwn,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.halfSpreadBps (by omega)
-      (show (dataPtr ctx).toNat + 176 + 8 ≤ 2 ^ 64 from by omega)).trans hPSp,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.impactBps (by omega)
-      (show (dataPtr ctx).toNat + 184 + 8 ≤ 2 ^ 64 from by omega)).trans hPImp,
-    (accMemEq_readU64_off hMem (dataPtr ctx) PropOff.maxFillQty (by omega)
-      (show (dataPtr ctx).toNat + 192 + 8 ≤ 2 ^ 64 from by omega)).trans hPFill,
-    (accMemEq_readU8_off hMem (dataPtr ctx) PropOff.paused (by omega)
-      (show (dataPtr ctx).toNat + 200 < 2 ^ 64 from by omega)).trans hPPau,
-    (accMemEq_readU8_off hMem (dataPtr ctx) PropOff.allowedCount (by omega)
-      (show (dataPtr ctx).toNat + 201 < 2 ^ 64 from by omega)).trans hPAlc,
+  refine ⟨a, z, hW, hND, hWr, hOwn, hLen, hMag, hPau, hN, hIx, hL1, hL8, hA1, hA8, ?_⟩
+  have lo : ACC_MEM_LO.toNat ≤ (dataPtr ctx).toNat := by omega
+  have hi : (dataPtr ctx).toNat + 272 ≤ 2 ^ 64 := by omega
+  simp (disch := first
+    | assumption
+    | apply fieldFits hi
+      decide
+    | apply byteFits hi
+      decide)
+    only [accMemEq_readU32_off hMem, accMemEq_readPubkey_off hMem, accMemEq_readU64_off hMem, accMemEq_readU8_off hMem]
+  refine ⟨hPMag, hPSt, hPSeq, ?_, hPOwn, hPSp, hPImp, hPFill, hPPau, hPAlc,
     ?_, fun y hy hOut => (hMem y hy).trans (hFrame y hy hOut)⟩
   · intro j hj
     have hj8 : j.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp hj) hL8
@@ -163,12 +143,9 @@ theorem certified_matcher_quote_bounds
       u64_add_mul_toNat_noWrap (show 208 + i.toNat * 8 < 2 ^ 64 from by omega)
     exact (accMemEq_readU64_off hMem (dataPtr ctx) (PropOff.allowedMarkets + i * 8)
       (by omega) (by omega)).trans (hPMkts i hi)
-theorem certified_matcher_unknown_opcode_rejects
-    (obs : CheckedCursorRuntimeObligations art Matcher.dispatch lowerPriv x s)
-    (hOp : OpcodeInput op x.ptr s) (hGe : 3 ≤ op.toNat) :
-    CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs
-    ((dispatch_eq_of_opcode hOp).trans (selectOp_past hGe (by decide))) (by decide)
+theorem certified_matcher_unknown_opcode_rejects :
+    RejectsFrom art Matcher.dispatch PErr.invalidInstruction 3 :=
+  dispatch_eq_of_opcode.rejectsFrom (by decide) (by decide)
 
 theorem certified_matcher_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert Matcher.dispatch expectedElfSize expectedSha256Hex :=

@@ -8,12 +8,17 @@
 import Percolator.Verify.PromiseCoreWaveHandlers
 import Percolator.Verify.AbstractSimpleSpecs
 import Percolator.Verify.PromiseCoreKernelFootprints
-namespace Percolator.Verify.PromiseCoreWaveHandlersTrade
+namespace Percolator.Verify
 
 open LeanSVM hiding getClockSlot
 open LeanSVM.Verify LeanSVM.Verify.AgaveAuto Percolator.Core.Kernels Percolator.Core.Kernels.Specs
 open Percolator.Verify.TypedChainComposition Percolator.Verify.PromiseCoreWaveHandlers
 open Percolator.Verify.AbstractSimpleSpecs (accountEq acctFit slotDirty)
+variable {ok : DexOp → Prop} {bad buf : Bool}
+variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
+  {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {sPost : SvmState} {φ : Type} {F : Market → φ}
+
+namespace PromiseCoreWaveHandlersTrade
 
 /-- A leg's contribution to `PflMmExact`: its `lockedMm` when active. -/
 def legLock (l : Leg) : Nat := if l.active = 0 then 0 else l.lockedMm.toNat
@@ -64,7 +69,6 @@ structure DM (ok : DexOp → Prop) (bad buf : Bool) (D D' : Dex) (M M' : Market)
   ins : InsRel M M'
   bufRel : M.status ≠ STATUS_RESOLVED → BufRel M M'
   dexStep : DexTrace ok D D'
-variable {ok : DexOp → Prop} {bad buf : Bool}
 theorem DM.refl {D : Dex} {M : Market} : DM ok bad buf D D M M := ⟨rfl, id, id, rfl, .refl, fun _ => .refl, .refl _⟩
 theorem DM.mono {P Q : DexOp → Prop} (h : ∀ k, P k → Q k) {D D' : Dex} {M M' : Market}
     (x : DM P bad buf D D' M M') : DM Q bad buf D D' M M' :=
@@ -100,10 +104,6 @@ structure DmpPost (ok : DexOp → Prop) (bad buf : Bool) (D D' : Dex) (M M' : Ma
   pfl : (H'.magic, H'.dex) = (H.magic, H.dex)
   locks : H.totalLockedMm.toNat = lockSum L → H'.totalLockedMm.toNat = lockSum L'
 
-section Commit
-variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
-  {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {sPost : SvmState} {φ : Type} {F : Market → φ}
-
 /-- **Shared commit tail.** `stepFacts_core` with its vault-ledger clause discharged, plus `MktsRel R`, `BufRel`,
     and `DexBucketsRel ok`. -/
 theorem commit_quad_tail {R : Market → Market → Prop} (hR : ∀ M, R M M) (hInv : w.Inv c) {dirty : Pubkey → Prop}
@@ -118,42 +118,206 @@ theorem commit_quad_tail {R : Market → Market → Prop} (hR : ∀ M, R M M) (h
     (hBuf : ∀ k, dirty k → ∀ a a', c.accts k = some a → (commitTx c metas signers sPost).accts k = some a' →
       IsMktAcct w.progId a → BufRel (mktOf a) (mktOf a')) :
     StepBoth (DexBucketsRel ok) R w F o c (commitTx c metas signers sPost) := by
-  obtain ⟨-, dMint, dPda, dBal⟩ := Prod.mk.inj dm.dex |>.imp_right fun h =>
-    (Prod.mk.inj h).imp_right Prod.mk.inj
   have keep {k : Pubkey} {a : ChainAcct} (nk : ¬ dirty k) (ha : c.accts k = some a) :
       ∃ a', (commitTx c metas signers sPost).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data :=
     (af.present k a nk ha).imp fun a' h => ⟨h.1, h.2.1, h.2.2.1⟩
+  have readDex {a : ChainAcct} (ha : c.accts w.dexKey = some a) (valid : IsDexAcct w.progId a) :
+      ∃ a', (commitTx c metas signers sPost).accts w.dexKey = some a' ∧ IsDexAcct w.progId a' ∧
+        DM ok bad buf (dexOf a) (dexOf a') M (if kD = w.dexKey then M' else M) := by
+    split
+    · rename_i eq
+      cases Option.some.inj ((eq ▸ hd).symm.trans ha)
+      exact ⟨d', eq ▸ hd', isD', dm⟩
+    · obtain ⟨a', ha', ho, bytes⟩ := keep (nD a ha valid (by assumption)) ha
+      exact ⟨a', ha', by simpa only [IsDexAcct, dexOf, ho, bytes] using valid,
+        (show dexOf a' = dexOf a from congrArg Dex.readBytes bytes) ▸ DM.refl⟩
   refine ⟨stepFacts_core hInv dirty (fun _ _ => keep) af.absent hDirty ?_,
     .of_dirty hR dirty (fun _ _ => keep) (fun k hk _ _ ha ha' hm _ => hIns k hk _ _ ha ha' hm),
     .of_dirty (fun _ => .refl) dirty (fun _ _ => keep) (fun k hk _ _ ha ha' hm _ => hBuf k hk _ _ ha ha' hm),
     fun dA dA' hD hD' isDex _ => by
-      by_cases tracked : kD = w.dexKey
-      · cases Option.some.inj ((tracked ▸ hd).symm.trans hD)
-        cases Option.some.inj ((tracked ▸ hd').symm.trans hD')
-        exact .ofTrace dm.dexStep
-      · obtain ⟨d2, h2, -, bytes⟩ := keep (nD dA hD isDex tracked) hD
-        cases Option.some.inj (h2.symm.trans hD')
-        exact .ofEq (by simp only [DexBucketsEq, dexOf, bytes])⟩
+      obtain ⟨_, hd, _, rel⟩ := readDex hD isDex
+      cases Option.some.inj (hd.symm.trans hD')
+      exact .ofTrace rel.dexStep⟩
   intro dA vA hD hV isDex vault conserved token mintKey owner delegate closeAuth backed
   obtain ⟨vA', hV', vo, vd⟩ := keep (nV vA hV token) hV
   obtain ⟨init, mint, auth, del, bal, -⟩ := spl_eq_of_data_eq vo vd
-  have dexKept : ∃ dA', (commitTx c metas signers sPost).accts w.dexKey = some dA' ∧ IsDexAcct w.progId dA' ∧
-      (dexOf dA').vaultPda = (dexOf dA).vaultPda ∧ DexBucketsConserved (dexOf dA') ∧
-      (dexOf dA').quoteMint = (dexOf dA).quoteMint ∧ (dexOf dA').vaultBalance = (dexOf dA).vaultBalance := by
-    by_cases tracked : kD = w.dexKey
-    · cases Option.some.inj ((tracked ▸ hd).symm.trans hD)
-      exact ⟨d', tracked ▸ hd', isD', dPda, dm.buckets conserved, dMint, dBal⟩
-    · obtain ⟨dA', hD', ho, bytes⟩ := keep (nD dA hD isDex tracked) hD
-      have read : dexOf dA' = dexOf dA := congrArg Dex.readBytes bytes
-      exact ⟨dA', hD', by simpa only [IsDexAcct, dexOf, ho, bytes] using isDex, read ▸ rfl, read ▸ conserved,
-        read ▸ rfl, read ▸ rfl⟩
-  obtain ⟨dA', hD', isDex', pda, cons, quote, balance⟩ := dexKept
+  obtain ⟨dA', hD', isDex', rel⟩ := readDex hD isDex
+  obtain ⟨-, quote, pda, balance⟩ := Prod.mk.inj rel.dex |>.imp_right fun h => (Prod.mk.inj h).imp_right Prod.mk.inj
   have closed : vA'.splCloseAuthOpt = 0 := by simpa only [ChainAcct.splCloseAuthOpt, vd] using closeAuth
   have b1 := congrArg UInt64.toNat bal
   have b2 := congrArg UInt64.toNat balance
-  exact ⟨dA', vA', hD', isDex', pda.trans vault, cons, quote, hV', init.mpr token,
+  exact ⟨dA', vA', hD', isDex', pda.trans vault, rel.buckets conserved, quote, hV', init.mpr token,
     (mint.trans mintKey).trans quote.symm, auth.trans owner, del.trans delegate, closed, by omega, by omega,
     fun _ => by omega⟩
+
+end PromiseCoreWaveHandlersTrade
+open PromiseCoreWaveHandlersTrade
+
+namespace PromiseCoreWaveHandlersTradeCore
+
+/-- Leg table of the portfolio at `p` in state `s`. -/
+def legs (s : SvmState) (p : Ptr) (j : Nat) : Leg := Leg.read s (legPtrAt p (.ofNat j))
+/-- Portfolio clause of a trade step: header identity kept and `PflMmExact` carried. -/
+structure PP (s t : SvmState) (p : Ptr) : Prop where
+  id : ((PortfolioHeader.read t p).magic, (PortfolioHeader.read t p).dex) =
+    ((PortfolioHeader.read s p).magic, (PortfolioHeader.read s p).dex)
+  locks : (PortfolioHeader.read s p).totalLockedMm.toNat = lockSum (legs s p) →
+    (PortfolioHeader.read t p).totalLockedMm.toNat = lockSum (legs t p)
+
+open LeanSVM.Verify.AccountHeaderTactic in
+/-- A non-duplicate header outside the fully dirty slots `cpi` survives a frame on those slots plus dirty data. -/
+theorem hdr_keep {pid : Pubkey} {n : Nat} {b : TxSlotBundle c metas signers ix pid n} {s t : SvmState}
+    {cpi dirty : List Nat} (hMem : MemStackOr s t fun x => b.inDirtySlots cpi x ∨ b.inDirtyDataSlots dirty x)
+    {i : Fin n} (hi : b.nonDup i = true) (hCpi : i.val ∉ cpi) : AccMemUnchanged s t (b.slotPtr i.val) 88 := by
+  apply hMem.accMemUnchanged (bundle_hdr_spanValid b hi)
+  rintro x hx (⟨j, hjm, hj, hFull⟩ | hData)
+  · have disjoint := TxCommitFrame.slotDisjoint (fun (h : i = j) => hCpi (h ▸ hjm)) hi hj
+    have width : (88 : UInt64).toNat = 88 := rfl
+    unfold TxCommitFrame.SlotDisjoint at disjoint
+    unfold inSlotFull inSpanNat at hFull
+    unfold inSpan at hx
+    omega
+  · exact bundle_hdr_not_inDirtyDataSlots b hi x hx hData
+/-- A frame that dirties only account data keeps the 88-byte header of every canonical slot, from any state. -/
+theorem hdr_clean {pid : Pubkey} {n : Nat} {b : TxSlotBundle c metas signers ix pid n} {s t : SvmState}
+    {dirty : List Nat} (frame : MemStackOr s t (b.inDirtyDataSlots dirty)) {i : Fin n} (hnd : b.nonDup i = true) :
+    AccMemUnchanged s t (b.slotPtr i.val) 88 :=
+  hdr_keep (cpi := []) (fun x hx => frame x fun h => hx (h.imp_right .inr)) hnd List.not_mem_nil
+/-- The committed record of a market slot satisfies relation `R` when its typed reads do. -/
+theorem mkt_rel {R : Market → Market → Prop} {n : Nat} {b : TxSlotBundle c metas signers ix w.progId n} {i : Fin n}
+    (nd : b.nonDup i = true) {m a a' : ChainAcct} {sPost : SvmState} (hm : c.accts (b.key i) = some m)
+    (isM : IsMktAcct w.progId m) (rb : TxCommitFrame.SlotReadback b sPost i)
+    (hR : R (Market.read b.sPre (b.dataPtr i.val)) (Market.read sPost (b.dataPtr i.val)))
+    (ha : c.accts (b.key i) = some a) (ha' : (commitTx c metas signers sPost).accts (b.key i) = some a') :
+    R (mktOf a) (mktOf a') := by
+  have fm := acctFit b hm isM.2.1
+  have mR : mktOf m = Market.read b.sPre (b.dataPtr i.val) := accountEq b hm ▸ Market.readBytes_eq_read_pre b nd fm
+  have rm : mktOf _ = Market.read sPost (b.dataPtr i.val) := rb.readStruct (svm_codec Market) fm
+  cases Option.some.inj (hm.symm.trans ha)
+  cases Option.some.inj (rb.lookup.symm.trans ha')
+  exact mR ▸ rm ▸ hR
+
+/-- `DirtyOK` for a committed market slot whose typed read keeps `MktGlobalInv`, magic, dex key and the frozen
+    fields. -/
+theorem mkt_ok (hInv : w.Inv c) {n : Nat} {b : TxSlotBundle c metas signers ix w.progId n} {i : Fin n}
+    (nd : b.nonDup i = true) {m : ChainAcct} {sPost : SvmState}
+    (hm : c.accts (b.key i) = some m) (isM : IsMktAcct w.progId m) (rb : TxCommitFrame.SlotReadback b sPost i)
+    (inv : MktGlobalInv (Market.read b.sPre (b.dataPtr i.val)) → MktGlobalInv (Market.read sPost (b.dataPtr i.val)))
+    {φ : Type} {F : Market → φ} {canRetire : Bool}
+    (keep : ((Market.read sPost (b.dataPtr i.val)).magic, (Market.read sPost (b.dataPtr i.val)).dex,
+        mktFrozenFields (Market.read sPost (b.dataPtr i.val)), F (Market.read sPost (b.dataPtr i.val))) =
+      ((Market.read b.sPre (b.dataPtr i.val)).magic, (Market.read b.sPre (b.dataPtr i.val)).dex,
+        mktFrozenFields (Market.read b.sPre (b.dataPtr i.val)), F (Market.read b.sPre (b.dataPtr i.val)))) :
+    DirtyOK w F canRetire c (commitTx c metas signers sPost) (b.key i) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hMk, _⟩ := id hInv
+  obtain ⟨mg, dex, frozen, kept⟩ := Prod.mk.inj keep |>.imp_right fun h => (Prod.mk.inj h).imp_right Prod.mk.inj
+  exact dirtyOK_market hm rb.lookup (accountEq b hm ▸ rb.owner_eq) (accountEq b hm ▸ rb.data_size_eq) isM
+    (mkt_rel (R := fun x y => MktKeep F y x) nd hm isM rb ⟨dex, frozen, mg, inv, kept⟩ hm rb.lookup)
+    (hMk _ _ hm isM)
+
+/-- A market-sized account is not the account `x` of another size stored at the same key. -/
+theorem not_sized {k : Pubkey} {x a : ChainAcct} {sz : UInt64} (hx : c.accts k = some x) (ha : c.accts k = some a)
+    (sx : x.data.size = sz.toNat) (isA : IsMktAcct w.progId a) (ne : sz.toNat ≠ Market.size.toNat) : False :=
+  ne ((Option.some.inj (hx.symm.trans ha) ▸ sx).symm.trans isA.2.1)
+
+/-- `DirtyOK` for a committed portfolio slot whose typed read satisfies the portfolio clause `PP` against the
+    serialized pre-state. -/
+theorem pfl_ok (hInv : w.Inv c) {n : Nat} {b : TxSlotBundle c metas signers ix w.progId n} {i : Fin n}
+    (nd : b.nonDup i = true) {a : ChainAcct} {sPost : SvmState}
+    (ha : c.accts (b.key i) = some a) (isA : IsPflAcct w.progId a) (rb : TxCommitFrame.SlotReadback b sPost i)
+    (pp : PP b.sPre sPost (b.dataPtr i.val)) {φ : Type} {F : Market → φ} {canRetire : Bool} :
+    DirtyOK w F canRetire c (commitTx c metas signers sPost) (b.key i) := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hPf⟩ := id hInv
+  have fp := acctFit b ha isA.2.1
+  obtain ⟨hR, lR, -⟩ := portfolioLayout.readBytes_pre b nd fp
+  rw [accountEq b ha] at hR lR
+  have hR : pflOf a = PortfolioHeader.read b.sPre (b.dataPtr i.val) := hR
+  obtain ⟨rh, legs'⟩ := rb.readArray portfolioLayout fp
+  have rh : pflOf _ = PortfolioHeader.read sPost (b.dataPtr i.val) := rh
+  have sa := (accountEq b ha ▸ rb.data_size_eq : _ = a.data.size)
+  refine .of_lookups ha rb.lookup (absurd · (not_mkt (sa.trans isA.2.1))) (fun _ key => ?_)
+    (absurd · (not_mkt isA.2.1)) (absurd · (not_retired isA.2.2))
+  have key' : (pflOf a).dex = w.dexKey := by
+    rw [hR, ← (Prod.mk.inj pp.id).2, ← rh]
+    exact key
+  have exact := pp.locks (by
+    rw [← hR]
+    exact (hPf _ _ ha isA key').trans (congrArg List.sum
+      (List.map_congr_left fun j hj => congrArg legLock (lR j (List.mem_range.mp hj)))))
+  unfold PflMmExact TypedChainComposition.legSum
+  rw [rh, exact]
+  exact congrArg List.sum (List.map_congr_left fun j hj => congrArg legLock (legs' j (List.mem_range.mp hj)).symm)
+
+end PromiseCoreWaveHandlersTradeCore
+
+namespace PromiseCoreWaveHandlersTrade
+open PromiseCoreWaveHandlersTradeCore
+
+/-- Facts about one rewritten account. A vault token cannot be rewritten, only the named DEX can
+    change, and a market must carry both its protocol relation and its buffer relation. -/
+structure TradeKey (w : TypedWorld) (F : Market → φ) (retire : Bool) (R : Market → Market → Prop)
+    (c c' : AccountDb) (dex k : Pubkey) : Prop where
+  ok : DirtyOK w F retire c c' k
+  pre : ∀ a, c.accts k = some a → (k = w.vaultKey → ¬ a.isInitSplTokenV1) ∧
+    (IsDexAcct w.progId a → k = dex) ∧ (IsMktAcct w.progId a → ∀ a', c'.accts k = some a' →
+      R (mktOf a) (mktOf a') ∧ BufRel (mktOf a) (mktOf a'))
+
+section
+variable {n : Nat} {b : TxSlotBundle c metas signers ix w.progId n} {i : Fin n}
+  {R : Market → Market → Prop} {dex : Pubkey} {retire : Bool}
+
+theorem TradeKey.portfolio (inv : w.Inv c) (nd : b.nonDup i = true) {p : ChainAcct}
+    (old : c.accts (b.key i) = some p) (valid : IsPflAcct w.progId p) (rb : TxCommitFrame.SlotReadback b sPost i)
+    (pp : PP b.sPre sPost (b.dataPtr i.val)) :
+    TradeKey w F retire R c (commitTx c metas signers sPost) dex (b.key i) := by
+  refine ⟨pfl_ok inv nd old valid rb pp, fun a h => ?_⟩
+  cases Option.some.inj (old.symm.trans h)
+  exact ⟨fun _ t => absurd (t.2.1.symm.trans valid.2.1) (by decide),
+    fun d => absurd (d.2.1.symm.trans valid.2.1) (by decide), (absurd · (not_mkt valid.2.1))⟩
+
+theorem TradeKey.market (inv : w.Inv c) (nd : b.nonDup i = true) {m : ChainAcct}
+    (old : c.accts (b.key i) = some m) (valid : IsMktAcct w.progId m) (rb : TxCommitFrame.SlotReadback b sPost i)
+    {D D' : Dex} (dm : DM ok bad buf D D' (Market.read b.sPre (b.dataPtr i.val))
+      (Market.read sPost (b.dataPtr i.val)))
+    (rel : R (Market.read b.sPre (b.dataPtr i.val)) (Market.read sPost (b.dataPtr i.val)))
+    (br : BufRel (Market.read b.sPre (b.dataPtr i.val)) (Market.read sPost (b.dataPtr i.val))) :
+    TradeKey w (keptOf true bad buf) retire R c (commitTx c metas signers sPost) dex (b.key i) := by
+  refine ⟨mkt_ok inv nd old valid rb dm.mktInv dm.mkt, fun a h => ?_⟩
+  cases Option.some.inj (old.symm.trans h)
+  exact ⟨fun _ t => absurd (t.2.1.symm.trans valid.2.1) (by decide),
+    fun d => absurd (d.2.1.symm.trans valid.2.1) (by decide),
+    fun _ _ ha => mkt_rel (R := fun x y => R x y ∧ BufRel x y) nd old valid rb ⟨rel, br⟩ old ha⟩
+
+/-- Classify each written slot once. The DEX is discharged here from its typed reads. -/
+theorem commit_slots (refl : ∀ M, R M M) (inv : w.Inv c) (nd : b.nonDup i = true) {d : ChainAcct}
+    (old : c.accts (b.key i) = some d) (valid : IsDexAcct w.progId d) (rb : TxCommitFrame.SlotReadback b sPost i)
+    {M M' : Market} (dm : DM ok bad buf (Dex.read b.sPre (b.dataPtr i.val)) (Dex.read sPost (b.dataPtr i.val)) M M')
+    {W : Ptr → Prop} (frame : MemStackOr b.sPre sPost W)
+    (cover : SlotsAvoid c metas signers (fun k => k = b.key i ∨
+      TradeKey w (keptOf true bad buf) (o == .closeAccount) R c (commitTx c metas signers sPost) (b.key i) k) W) :
+    StepBoth (DexBucketsRel ok) R w (keptOf true bad buf) o c (commitTx c metas signers sPost) := by
+  have fit := acctFit b old valid.2.1
+  have pre : dexOf d = Dex.read b.sPre (b.dataPtr i.val) := accountEq b old ▸ Dex.readBytes_eq_read_pre b nd fit
+  have post : dexOf _ = Dex.read sPost (b.dataPtr i.val) := rb.readStruct (svm_codec Dex) fit
+  rw [← pre, ← post] at dm
+  have own := (accountEq b old ▸ rb.owner_eq : _ = d.owner)
+  have sz := (accountEq b old ▸ rb.data_size_eq : _ = d.data.size).trans valid.2.1
+  let key := TradeKey w (keptOf true bad buf) (o == .closeAccount) R c (commitTx c metas signers sPost) (b.key i)
+  have all (k : Pubkey) (h : k = b.key i ∨ key k) : key k := by
+    rcases h with rfl | hk
+    · refine ⟨.sized old rb.lookup (valid.2.1 ▸ by decide) (sz ▸ by decide) (sz ▸ by decide)
+        (absurd · (not_retired valid.2.2)), fun a ha => ?_⟩
+      cases Option.some.inj (old.symm.trans ha)
+      exact ⟨fun _ t => absurd (t.2.1.symm.trans valid.2.1) (by decide), fun _ => rfl, (absurd · (not_mkt valid.2.1))⟩
+    · exact hk
+  exact commit_quad_tail refl inv (accountFrame_of_avoid b.hB rfl frame cover) old rb.lookup
+    ⟨own.trans valid.1, sz, (Prod.mk.inj dm.dex).1.trans valid.2.2⟩ dm
+    (fun a ha t h => ((all _ h).pre a ha).1 rfl t)
+    (fun a ha d ne h => ne (((all _ h).pre a ha).2.1 d).symm)
+    (fun k h => (all k h).ok)
+    (fun k h a a' ha ha' m => (((all k h).pre a ha).2.2 m a' ha').1)
+    (fun k h a a' ha ha' m => (((all k h).pre a ha).2.2 m a' ha').2)
+end
 
 /-- **Commit lift** for handlers that write only the data of slots 0 (dex), 1 (market) and 2 (portfolio). -/
 theorem dmpStep {R : Market → Market → Prop} (hRefl : ∀ M, R M M) (hInv : w.Inv c)
@@ -169,69 +333,13 @@ theorem dmpStep {R : Market → Market → Prop} (hRefl : ∀ M, R M M) (hInv : 
     (hMkR : R (Market.read b.sPre (b.dataPtr 1)) (Market.read sPost (b.dataPtr 1)))
     (hBufR : BufRel (Market.read b.sPre (b.dataPtr 1)) (Market.read sPost (b.dataPtr 1))) :
     StepBoth (DexBucketsRel ok) R w (keptOf true bad buf) o c (commitTx c metas signers sPost) := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hMk, hPf⟩ := id hInv
-  have af := accountFrame_of_avoid (dirty := fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key 2) b.hB rfl frame
-    (SlotsAvoid.of_dirtyDataSlots (b := b) fun i _ => by
-      rcases i with ⟨_ | _ | _ | i, hi⟩
-      all_goals first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl) | omega)
-  have dR : dexOf d = Dex.read b.sPre (b.dataPtr 0) :=
-    accountEq b hd ▸ Dex.readBytes_eq_read_pre b (nd 0) (acctFit b hd isD.2.1)
-  have mR : mktOf m = Market.read b.sPre (b.dataPtr 1) :=
-    accountEq b hm ▸ Market.readBytes_eq_read_pre b (nd 1) (acctFit b hm isM.2.1)
-  obtain ⟨hR, lR, -⟩ := portfolioLayout.readBytes_pre b (nd 2) (acctFit b hp isP.2.1)
-  rw [accountEq b hp] at hR lR
-  have hR : pflOf p = PortfolioHeader.read b.sPre (b.dataPtr 2) := hR
-  rw [← dR, ← mR, ← hR] at post
-  obtain ⟨d', hd', od, sd, -, rd⟩ := Dex.readBytes_commitTx b rfl frame (nd 0) hd (isD.2.1 ▸ Nat.le_refl _) (wr 0)
-  obtain ⟨m', hm', om, sm, -, rm⟩ := Market.readBytes_commitTx b rfl frame (nd 1) hm (isM.2.1 ▸ Nat.le_refl _) (wr 1)
-  obtain ⟨p', hp', -, sp, -, rh, legs, -⟩ := portfolioLayout.readBytes_commitTx b rfl frame (nd 2) hp
-    (isP.2.1 ▸ Nat.le_refl _) (wr 2)
-  have rd : dexOf d' = Dex.read sPost (b.dataPtr 0) := rd
-  have rm : mktOf m' = Market.read sPost (b.dataPtr 1) := rm
-  have rh : pflOf p' = PortfolioHeader.read sPost (b.dataPtr 2) := rh
-  obtain ⟨mMagic, mDex, mFrozen, mKept⟩ := Prod.mk.inj post.mkt |>.imp_right fun h =>
-    (Prod.mk.inj h).imp_right Prod.mk.inj
-  obtain ⟨-, hDex⟩ := Prod.mk.inj post.pfl
-  have dm : DM ok bad buf (dexOf d) (dexOf d') (mktOf m) (Market.read sPost (b.dataPtr 1)) := rd ▸ post.toDM
-  have clean {k : Pubkey} {a : ChainAcct} {n : Nat} (ha : c.accts k = some a) (sz : a.data.size = n)
-      (n0 : k = b.key 0 → n ≠ Dex.size.toNat) (n1 : n ≠ Market.size.toNat) (n2 : n ≠ portfolioLayout.totalSize.toNat) :
-      ¬ (k = b.key 0 ∨ k = b.key 1 ∨ k = b.key 2) := by
-    rintro (rfl | rfl | rfl)
-    · exact n0 rfl (sz.symm.trans ((Option.some.inj (ha.symm.trans hd)) ▸ isD.2.1))
-    · exact n1 (sz.symm.trans ((Option.some.inj (ha.symm.trans hm)) ▸ isM.2.1))
-    · exact n2 (sz.symm.trans ((Option.some.inj (ha.symm.trans hp)) ▸ isP.2.1))
-  have mktAt {k a a'} (hk : k = b.key 0 ∨ k = b.key 1 ∨ k = b.key 2) (ha : c.accts k = some a)
-      (ha' : (commitTx c metas signers sPost).accts k = some a') (isA : IsMktAcct w.progId a) :
-      a = m ∧ mktOf a' = Market.read sPost (b.dataPtr 1) := by
-    rcases hk with rfl | rfl | rfl
-    · cases Option.some.inj (hd.symm.trans ha)
-      exact absurd (isD.2.1.symm.trans isA.2.1) (by decide)
-    · cases Option.some.inj (hm.symm.trans ha)
-      cases Option.some.inj (hm'.symm.trans ha')
-      exact ⟨rfl, rm⟩
-    · cases Option.some.inj (hp.symm.trans ha)
-      exact absurd (isP.2.1.symm.trans isA.2.1) (by decide)
-  refine commit_quad_tail hRefl hInv af hd hd'
-    ⟨od.trans isD.1, sd.trans isD.2.1, (Prod.mk.inj dm.dex).1.trans isD.2.2⟩ dm
-    (fun _ hV token => clean hV token.2.1 (fun _ => by decide) (by decide) (by decide))
-    (fun _ hD isDex tracked => clean hD isDex.2.1 (fun e => (tracked e.symm).elim) (by decide) (by decide)) ?_
-    (fun k hk a a' ha ha' isA => And.casesOn (mktAt hk ha ha' isA) fun e1 e2 =>
-      e1 ▸ e2 ▸ (mR ▸ hMkR))
-    (fun k hk a a' ha ha' isA => And.casesOn (mktAt hk ha ha' isA) fun e1 e2 => e1 ▸ e2 ▸ (mR ▸ hBufR))
-  rintro k (rfl | rfl | rfl)
-  · exact DirtyOK.sized hd hd' (isD.2.1 ▸ by decide) (sd ▸ isD.2.1 ▸ by decide) (sd ▸ isD.2.1 ▸ by decide)
-      (absurd · (not_retired isD.2.2))
-  · exact .of_lookups hm hm' (fun _ key => rm ▸ post.mktInv (hMk _ _ hm isM (mDex ▸ rm ▸ key)))
-      (absurd · (not_pfl (sm.trans isM.2.1)))
-      (fun _ => .inl ⟨⟨om.trans isM.1, sm.trans isM.2.1, rm ▸ mMagic.trans isM.2.2⟩, rm ▸ mKept,
-        fun key => ⟨rm ▸ mDex.trans key, rm ▸ mFrozen⟩⟩) (absurd · (not_retired isM.2.2))
-  · refine .of_lookups hp hp' (absurd · (not_mkt (sp.trans isP.2.1))) (fun _ key => ?_)
-      (absurd · (not_mkt isP.2.1)) (absurd · (not_retired isP.2.2))
-    have exact := post.locks ((hPf _ _ hp isP (hDex ▸ rh ▸ key)).trans (congrArg List.sum
-      (List.map_congr_left fun j hj => congrArg legLock (lR j (List.mem_range.mp hj)))))
-    unfold PflMmExact TypedChainComposition.legSum
-    rw [rh, exact]
-    exact congrArg List.sum (List.map_congr_left fun j hj => congrArg legLock (legs j (List.mem_range.mp hj)).symm)
+  have rb (i : Fin 3) := (TxCommitFrame.readback_of_header ⟨nd i, wr i⟩ (hdr_clean frame (nd i))).1
+  refine commit_slots hRefl hInv (nd 0) hd isD (rb 0) post.toDM frame (SlotsAvoid.of_dirtyDataSlots (b := b) ?_)
+  rintro ⟨_ | _ | _ | j, hj⟩ _
+  · exact .inl rfl
+  · exact .inr (.market hInv (nd 1) hm isM (rb 1) post.toDM hMkR hBufR)
+  · exact .inr (.portfolio hInv (nd 2) hp isP (rb 2) ⟨post.pfl, post.locks⟩)
+  · omega
 /-- Dex, market, and portfolio authorization + market-status guard for Ops 10, 12, 13, 17. -/
 def DmpAuth (w : TypedWorld) (c : AccountDb) (ms : List TxAccMeta) (stOk : UInt8 → Prop) : Prop :=
   (∃ d, c.accts (slotKey ms 0) = some d ∧ IsDexAcct w.progId d) ∧
@@ -414,7 +522,6 @@ theorem DmpEntry.finish {R : Market → Market → Prop} (hR : ∀ M, R M M) {hC
   · by_cases e : UInt64.ofNat j = i
     · exact e ▸ congrArg legLock cS.rl
     · exact congrArg legLock (Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Ne.symm e) cS)
-end Commit
 /-! ## Opcodes 10 and 17 -/
 
 open LeanSVM.Verify.MathSpecs Percolator.Core.TradeAndLiqOps
@@ -1131,5 +1238,6 @@ theorem clearDeadLeg_auth_spec (w : TypedWorld) {c metas signers ix hCpi sPost}
     (h : handleClearDeadLeg ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     DmpAuth w c metas (· ≠ STATUS_RESOLVED) :=
   (clearDeadLeg_both_and_auth w hB hInv h).2
-end Percolator.Verify.PromiseCoreWaveHandlersTrade
+end PromiseCoreWaveHandlersTrade
+end Percolator.Verify
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreWaveHandlersTrade."

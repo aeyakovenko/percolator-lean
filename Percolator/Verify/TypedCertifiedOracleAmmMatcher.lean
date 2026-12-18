@@ -1,14 +1,12 @@
-import Percolator.Verify.TypedCertifiedElfBridge
+import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.TypedOracleAmmSpecs
 
 /- Checked OracleAmmMatcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedOracleAmmMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.AccountView
-open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.ProgramMachine
-open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
 open Percolator Percolator.OracleAdapter Percolator.OracleAmmMatcher
-open Percolator.Verify.TypedCertifiedElfBridge Percolator.Verify.TypedOracleAmmSpecs
+open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedOracleAmmSpecs
 def expectedElfSize : Nat := 35472
 def expectedSha256Hex : String := "763e3465f58fa70bfe94f40ab688420fdfd240a9e89bbb52ea3fa634757990bc"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
@@ -18,9 +16,8 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
 def rows : OpcodeRows :=
   [(0, handleInitOracleAmm), (2, handleOracleAmmQuote),
     (3, handleRequestAmmExit), (4, handleCancelAmmExit)]
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
-    OracleAmmMatcher.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
-  dispatchRows_eq rows PErr.invalidInstruction hOp
+theorem dispatch_eq_of_opcode : Dispatches OracleAmmMatcher.dispatch rows PErr.invalidInstruction :=
+  @dispatchRows_eq rows PErr.invalidInstruction
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -81,16 +78,9 @@ theorem certified_oracleAmm_config_requires_authority
   have hDisp := entry_ok_iff.mp hEntry
   have hEq := dispatch_eq_of_opcode hOp
   refine ⟨checked_cursor_refines_dispatch_ok art obs hDisp, ?_, ?_, ?_⟩
-  · by_cases h0 : op = 0
-    · exact Or.inl h0
-    · by_cases h2 : op = 2
-      · exact Or.inr (Or.inl h2)
-      · by_cases h3 : op = 3
-        · exact Or.inr (Or.inr (Or.inl h3))
-        · by_cases h4 : op = 4
-          · exact Or.inr (Or.inr (Or.inr h4))
-          · rw [hEq] at hDisp
-            simp [selectOp, rows, h0, h2, h3, h4, SolanaM.fail] at hDisp
+  · obtain ⟨h, mem, _⟩ := (selectOp_iff (rows := rows) (by decide)).mp (hEq.symm.trans hDisp)
+    have : op ∈ rows.map Prod.fst := List.mem_map.mpr ⟨(op, h), mem, rfl⟩
+    simpa [rows] using this
   · intro h0
     subst h0
     exact init_parsed_authority (by simpa [hEq, selectOp, rows] using hDisp)

@@ -92,21 +92,47 @@ local macro "pvHead " run:ident : tactic => `(tactic| (
   obtain ⟨receipt, h1, $run⟩ := bind_pureM_ok $run
   obtain ⟨owner, h2, $run⟩ := bind_pureM_ok $run))
 
-private theorem queued_le_live {r : Ptr} {delay burn live slot out : UInt64} {s t : SvmState}
-    (h : pvQueuedPayout r delay burn live slot s = .ok out t) : out ≤ live := by
+/-- Delayed burns get exactly the receipt's prorated cap when the live claim covers it. -/
+def QueuePrice (s : SvmState) (r : Ptr) (delay burn live slot out : UInt64) : Prop :=
+  let pending := s.readU64 (r + PvRecOff.pendingWithdrawShares)
+  let cap := burn.toNat * (s.readU64 (r + PvRecOff.exitCapPayout)).toNat / pending.toNat
+  out ≤ live ∧ (delay = 0 → out = live) ∧ (0 < delay →
+    0 < pending ∧ burn ≤ pending ∧ s.readU64 (r + PvRecOff.withdrawUnlockSlot) ≤ slot ∧
+    out.toNat = min live.toNat cap ∧ (cap ≤ out.toNat ↔ cap ≤ live.toNat))
+
+private theorem queued_price {r : Ptr} {delay burn live slot out : UInt64} {s t : SvmState}
+    (room : 8 ≤ s.stackSp.toNat) (h : pvQueuedPayout r delay burn live slot s = .ok out t) :
+    QueuePrice s r delay burn live slot out := by
   unfold pvQueuedPayout pvExitCapLimit at h
+  unfold QueuePrice
   split at h
   · svm_peel_ext_all h
-    obtain ⟨_, _, -, h⟩ := (bind_ok_iff ..).mp h
+    obtain ⟨limit, _, div, h⟩ := (bind_ok_iff ..).mp h
     obtain ⟨rfl, -⟩ := (pure_ok_iff ..).mp h
-    grind
-  · exact ((pure_ok_iff ..).mp h).1 ▸ UInt64.le_refl _
+    have eq := (Math.mulDiv64_ok_spec _ _ _ _ _ _ room div).2.1
+    split
+    all_goals grind
+  · obtain ⟨rfl, -⟩ := (pure_ok_iff ..).mp h
+    exact ⟨UInt64.le_refl _, fun _ => rfl, fun hd => absurd hd (by assumption)⟩
+
+private theorem queue_room {cap burn shares live : UInt64} {s t : SvmState} (room : 16 ≤ s.stackSp.toNat)
+    (h : (if cap == 0 then pure 0 else Math.mulDiv64 burn cap shares) s = .ok live t) : 8 ≤ t.stackSp.toNat := by
+  split at h
+  · cases ((pure_ok_iff ..).mp h).2
+    omega
+  · rcases (Math.mulDiv64_ok_spec _ _ _ _ _ _ (by omega) h).2.2.1 with sp | sp
+    · rw [sp]
+      omega
+    · have fits : (8 : UInt64).toNat ≤ s.stackSp.toNat := Nat.le_trans (by decide) room
+      rw [sp, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr fits)]
+      change 8 ≤ s.stackSp.toNat - 8
+      omega
 
 /-- **Vault `Withdraw` pays at most the pro-rata share of spot equity.** The conclusion is the handler's own chain
     of steps from `s` to `t`. The clock read `s → c`, the pending-share store `c → p` and the market-context frame
     `p → navIn` are its only writes ahead of `loadFreshPvNav`, which ends in `spotIn` with `cap = equity`. The
     live-spot alignment check passes on that same `spotIn`, `live` is priced at `priceIn`, the queue gate gives
-    `payout ≤ live`, and from `mid` the handler runs the Core `WithdrawCollateral` CPI of exactly `payout` (only when
+    `QueuePrice`, and from `mid` the Core `WithdrawCollateral` CPI runs for exactly `payout` (only when
     `payout > 0`) and the exit gate. `hSp` is the only premise besides the run: the entry stack pointer leaves
     `304 + 8 * n` bytes, `n` the account count at `input` (the model's `stackAlloc` never fails, and the live-spot
     check may run one `8`-byte division per trailing market). -/
@@ -141,7 +167,8 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
       (if cap == 0 then pure 0 else Math.mulDiv64 burn cap shares) priceIn = .ok live queueIn ∧
       live.toNat = burn.toNat * equity / shares.toNat ∧ payout.toNat ≤ equity ∧
       pvQueuedPayout r (queueIn.readU64 (v + PvOff.withdrawDelaySlots)) burn live slot queueIn = .ok payout queueOut ∧
-      payout ≤ live ∧ accruePvReceipt r slot queueOut = .ok () accrued ∧
+      QueuePrice queueIn r (queueIn.readU64 (v + PvOff.withdrawDelaySlots)) burn live slot payout ∧
+      accruePvReceipt r slot queueOut = .ok () accrued ∧
       storeU64 v PvOff.totalShares (shares - burn) accrued = .ok () burned ∧
       pvApplyWithdrawReceipt receipt owner (priceIn.readU64 (r + PvRecOff.shares) - burn) burn burned = .ok () mid ∧
       (do if payout > 0 then
@@ -189,16 +216,16 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
   obtain ⟨⟨⟩, burned, hBurn, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨⟨⟩, mid, hApply, run⟩ := (bind_ok_iff ..).mp run
   have hCap : cap.toNat = equityOf (AccountView.dataPtr pfl) spotIn := (freshNav hNav).1
-  have hLe := queued_le_live hQueue
   have hSh := UInt64.le_trans hb.1.1.2 hb.1.2
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hn
   have room := PromiseVaultWithdrawStack.withdraw_room hSp hp hn.1 hClock hPend hMk hCtx hNav hSpot
-  have hEq := hCap ▸ liveFloor room hLive
+  have price := queued_price (queue_room room hLive) hQueue
+  have hEq := hCap ▸ liveFloor (Nat.le_trans (by decide) room) hLive
   refine ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hp, h1, h2,
     h3, h4, h5, h6, h7, h8, h9, h10, hClock, hPend, hMk, hMs, hCtx, hNav, hCap, hSpot, hb.1.1.1, hSh, hLive,
-    hEq, Nat.le_trans (hEq ▸ UInt64.le_iff_toNat_le.mp hLe)
+    hEq, Nat.le_trans (hEq ▸ UInt64.le_iff_toNat_le.mp price.1)
       (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (UInt64.le_iff_toNat_le.mp hSh))),
-    hQueue, hLe, hAccrue, hBurn, hApply, run⟩
+    hQueue, price, hAccrue, hBurn, hApply, run⟩
 
 /-- **Vault `Withdraw`**: `owner` signed, and `receipt` is this program's `MAGIC_PVREC` of `vault` recording `owner`. -/
 theorem pvWithdraw_requires_owner_signer {input : Ptr} {s t : SvmState}

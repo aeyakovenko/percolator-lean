@@ -233,67 +233,32 @@ theorem matcherStep (hInv : w.Inv c) {iD iT iL iC : Fin n} {mk : Fin n → Prop}
     (ctxPost : ∀ a', (commitTx c metas signers sPost).accts (b.key iC) = some a' →
       a'.data.size < 4 ∨ byteArrayReadU32 a'.data 0 = MAGIC_MRET) :
     StepBoth (DexBucketsRel ok) InsRel w (keptOf true true true) o c (commitTx c metas signers sPost) := by
-  let dk (k : Pubkey) := k = b.key iC ∨ k = b.key iD ∨ k = b.key iT ∨ k = b.key iL ∨ ∃ im, mk im ∧ k = b.key im
-  have af := accountFrame_of_avoid (dirty := dk) b.hB rfl mem (SlotsAvoid.union
-    (SlotsAvoid.of_dirtySlots (b := b) fun i hi => .inl (congrArg b.key (Fin.ext (List.mem_singleton.mp hi))))
-    (SlotsAvoid.of_dirtyDataSlots (b := b) fun i hi => .inr ((hData i hi).imp (congrArg b.key) fun h =>
-      h.imp (congrArg b.key) fun h => h.imp (congrArg b.key) fun h => ⟨i, h, rfl⟩)))
   have rb {i : Fin n} {sz : UInt64} {mg : UInt32} (x : Owned b i sz mg) :=
     (TxCommitFrame.readback_of_header ⟨x.nd, x.wr⟩ (hdr_keep mem x.nd fun hi => ctxOwn (by
       have e : i = iC := Fin.ext (List.mem_singleton.mp hi)
       exact (congrArg ChainAcct.owner (Option.some.inj (ctxOld.symm.trans (e ▸ x.old)))).trans x.is.1))).1
-  have fit {i : Fin n} {sz : UInt64} {mg : UInt32} (x : Owned b i sz mg) : sz.toNat ≤ (b.acct i).data.size :=
-    Nat.le_of_eq x.is.2.1.symm
-  have dPre : dexOf (b.acct iD) = Dex.read b.sPre (b.dataPtr iD.val) :=
-    (TxBuilderAuto.readStruct b dex.nd (svm_codec Dex) (fit dex)).symm
-  have dPost : dexOf ((commitTx c metas signers sPost).acctOrEmpty (b.key iD)) = Dex.read sPost (b.dataPtr iD.val) :=
-    (rb dex).readStruct (svm_codec Dex) (fit dex)
-  have dx := dPre ▸ dPost ▸ (rel i0 h0).dm.mono hOk
-  have isD' : IsDexAcct w.progId ((commitTx c metas signers sPost).acctOrEmpty (b.key iD)) :=
-    ⟨(rb dex).owner_eq.trans dex.is.1, (rb dex).data_size_eq.trans dex.is.2.1, (Prod.mk.inj dx.dex).1.trans dex.is.2.2⟩
-  have eqSz {i : Fin n} {sz0 : UInt64} {mg0 : UInt32} {k a m} (x : Owned b i sz0 mg0) (ha : c.accts k = some a)
-      (sz : a.data.size = m) (hk : k = b.key i) : m = sz0.toNat :=
-    sz.symm.trans ((Option.some.inj (ha.symm.trans (hk ▸ x.old))) ▸ x.is.2.1)
-  have clean {k : Pubkey} {a : ChainAcct} {m : Nat} (ha : c.accts k = some a) (sz : a.data.size = m)
-      (nC : k ≠ b.key iC) (n0 : k = b.key iD → m ≠ Dex.size.toNat) (n1 : m ≠ Market.size.toNat)
-      (n2 : m ≠ PflOff.size.toNat) : ¬ dk k := by
-    rintro (rfl | e | e | e | ⟨im, him, e⟩)
-    · exact nC rfl
-    · exact n0 e (eqSz dex ha sz e)
-    · exact n2 (eqSz tk ha sz e)
-    · exact n2 (eqSz lp ha sz e)
-    · exact n1 (eqSz (mkts im him) ha sz e)
-  have mkSlot {S : Market → Market → Prop}
-      (hM : ∀ im (him : mk im), S (Market.read b.sPre (b.dataPtr im.val)) (Market.read sPost (b.dataPtr im.val)))
-      {k} (hk : dk k) {a a'} (ha : c.accts k = some a) (ha' : (commitTx c metas signers sPost).accts k = some a')
-      (isA : IsMktAcct w.progId a) : S (mktOf a) (mktOf a') := by
-    rcases hk with rfl | rfl | rfl | rfl | ⟨im, him, rfl⟩
-    · exact (ctxOwn (Option.some.inj (ctxOld.symm.trans ha) ▸ isA.1)).elim
-    · exact (not_sized dex.old ha dex.is.2.1 isA (by decide)).elim
-    · exact (not_sized tk.old ha tk.is.2.1 isA (by decide)).elim
-    · exact (not_sized lp.old ha lp.is.2.1 isA (by decide)).elim
-    · exact mkt_rel (mkts im him).nd (mkts im him).old (mkts im him).is (rb (mkts im him)) (hM im him) ha ha'
-  refine commit_quad_tail (fun _ => .refl) hInv af dex.old (rb dex).lookup isD' dx
-    (fun _ hV token => clean hV token.2.1 (fun e => ctxKey e.symm) (fun _ => by decide) (by decide) (by decide))
-    (fun _ hD isDex tracked => clean hD isDex.2.1 (fun e => ctxOwn (Option.some.inj
-      (ctxOld.symm.trans (e ▸ hD)) ▸ isDex.1)) (fun e => (tracked e.symm).elim) (by decide) (by decide)) ?_
-    (fun _ hk _ _ ha ha' isA => mkSlot (fun im him => (rel im him).dm.ins) hk ha ha' isA)
-    (fun _ hk _ _ ha ha' isA => mkSlot hBuf hk ha ha' isA)
-  rintro k (rfl | rfl | rfl | rfl | ⟨im, him, rfl⟩)
-  · have bad {sz : Nat} {mg : UInt32} {a} (ha : (commitTx c metas signers sPost).accts (b.key iC) = some a)
+  refine commit_slots (fun _ => .refl) hInv dex.nd dex.old dex.is (rb dex) ((rel i0 h0).dm.mono hOk) mem
+    (SlotsAvoid.union (SlotsAvoid.of_dirtySlots (b := b) ?_) (SlotsAvoid.of_dirtyDataSlots (b := b) ?_))
+  · intro i hi
+    rw [show i = iC from Fin.ext (List.mem_singleton.mp hi)]
+    have bad {sz : Nat} {mg : UInt32} {a} (ha : (commitTx c metas signers sPost).accts (b.key iC) = some a)
         (hSz : a.data.size = sz) (hMg : byteArrayReadU32 a.data 0 = mg) (ne1 : ¬ sz < 4) (ne2 : MAGIC_MRET ≠ mg) :
         False := (ctxPost _ ha).elim (fun lt => ne1 (hSz ▸ lt)) fun g => ne2 (g.symm.trans hMg)
-    exact ⟨fun _ ha hm _ => (bad ha hm.2.1 hm.2.2 (by decide) (by decide)).elim,
+    have foreign {a : ChainAcct} (ha : c.accts (b.key iC) = some a) : a.owner ≠ w.progId :=
+      Option.some.inj (ctxOld.symm.trans ha) ▸ ctxOwn
+    refine .inr ⟨⟨fun _ ha hm _ => (bad ha hm.2.1 hm.2.2 (by decide) (by decide)).elim,
       fun _ ha hp _ => (bad ha hp.2.1 hp.2.2 (by decide) (by decide)).elim,
-      fun _ ha hm _ => (ctxOwn (Option.some.inj (ctxOld.symm.trans ha) ▸ hm.1)).elim,
-      fun _ ha hr => (ctxOwn (Option.some.inj (ctxOld.symm.trans ha) ▸ hr.1)).elim,
-      fun _ ha hm => (ctxOwn (Option.some.inj (ctxOld.symm.trans ha) ▸ hm.1)).elim⟩
-  · exact DirtyOK.sized dex.old (rb dex).lookup (dex.is.2.1 ▸ by decide) (isD'.2.1 ▸ by decide)
-      (isD'.2.1 ▸ by decide) (absurd · (not_retired dex.is.2.2))
-  · exact pfl_ok hInv tk.nd tk.old tk.is (rb tk) ((rel i0 h0).pp true)
-  · exact pfl_ok hInv lp.nd lp.old lp.is (rb lp) ((rel i0 h0).pp false)
-  · exact mkt_ok hInv (mkts im him).nd (mkts im him).old (mkts im him).is (rb (mkts im him)) (rel im him).dm.mktInv
-      (rel im him).dm.mkt
+      fun _ ha hm _ => (foreign ha hm.1).elim,
+      fun _ ha hr => (foreign ha hr.1).elim,
+      fun _ ha hm => (foreign ha hm.1).elim⟩, ?_⟩
+    exact fun _ ha => ⟨fun eq => (ctxKey eq).elim, fun d => (foreign ha d.1).elim, fun m => (foreign ha m.1).elim⟩
+  · intro i hi
+    rcases hData i hi with rfl | rfl | rfl | mk
+    · exact .inl rfl
+    · exact .inr (.portfolio hInv tk.nd tk.old tk.is (rb tk) ((rel i0 h0).pp true))
+    · exact .inr (.portfolio hInv lp.nd lp.old lp.is (rb lp) ((rel i0 h0).pp false))
+    · have x := mkts i mk
+      exact .inr (.market hInv x.nd x.old x.is (rb x) (rel i mk).dm (rel i mk).dm.ins (hBuf i mk))
 end Commit
 
 /-! ### After the matcher CPI -/

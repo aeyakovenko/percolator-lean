@@ -1,5 +1,6 @@
 import Percolator.Verify.AbstractVaultSpecsFinalize
 namespace Percolator.Verify.AbstractVaultSpecs
+open LeanSVM.Verify.CpiReadback
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.SplTransferAuto
 open TypedArrayAuto WireAuto.CpiBufAuto Percolator.Core.VaultOps Percolator.Verify.AbstractToken2022VaultCpi
 private abbrev Slots (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey)
