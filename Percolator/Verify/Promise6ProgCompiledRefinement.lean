@@ -1,3 +1,4 @@
+import LeanSVM.Verify.HandlerLedger
 import LeanSVM.Verify.ExitViewAuto
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
@@ -795,6 +796,50 @@ open LeanSVM LeanSVM.Verify ConstructiveChainAuto ConstructiveExitAuto TxCommitF
 open PromiseInsBufDelayedExitFwd
 variable {c : Chain} {pid pool receipt owner mkt : Pubkey} {P : AgavePolicy} {ix : ByteArray}
   {sg rs : List Pubkey}
+
+/-- A contract whose call tree excludes Core and SPL preserves Core custody.
+    Calls that intentionally enter Core need its state transition instead. -/
+theorem contract_rely {a : HandlerContract.Contract} {s pda c next ok} {w : TypedWorld}
+    (run : a.Outcome pda s c ok (Chain.accts next))
+    (core : a.Foreign w.progId s.program) (token : a.Foreign splTokenProgId s.program)
+    (funds : LedgerFunds c) : CoreRely w c next := by
+  have protectedCore := run.protects core fun k _ => funds.live k
+  have spl := run.protects token fun k _ => funds.live k
+  refine ⟨protectedCore.keep, fun k b hb own magic => protectedCore.source k b hb own ?_, ?_⟩
+  · intro empty
+    rw [empty] at magic
+    exact magic (by decide)
+  · intro old live init _ _ _
+    obtain ⟨lam, post⟩ := spl.keep w.vaultKey old live init.1
+    exact ⟨_, post, init, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+
+/-- A checked functional step for a companion with no Core or SPL calls supplies
+    both the six-program step and the ledger invariant for the next transaction. -/
+theorem contract_step {a : HandlerContract.Contract} {s : HandlerContract.Scope} {pda c ok ix} {w : TypedWorld}
+    (p : Prog) (bearing : p.cpiBearing = true)
+    (run : a.Outcome pda s c ok (executeChainTxn c s.program p.dispatch s.metas s.signers ix).accts)
+    (core : a.Foreign w.progId s.program) (token : a.Foreign splTokenProgId s.program)
+    (funds : LedgerFunds c) :
+    let next := executeChainTxn c s.program p.dispatch s.metas s.signers ix
+    CompiledPercolator6Step w p c next ∧ LedgerFunds next := by
+  refine ⟨?_, run.ledger token funds⟩
+  rw [← executeChainTxnWithCpi_default]
+  refine .companion p _ _ _ _ _ _ bearing ?_
+  rw [executeChainTxnWithCpi_default]
+  exact contract_rely run core token funds
+
+/-- A cancellation attempt is a six-program step even when rejected.
+    Authorization, account survival and custody are proved inside the transition. -/
+theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
+    (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid)
+    (tag : byteArrayRead ix 0 = 5) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (funds : LedgerFunds c) :
+    let next := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner) sg ix
+    CompiledPercolator6Step w .insurance c next ∧ LedgerFunds next := by
+  refine contract_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩) (a := cancelContract c receipt owner)
+    (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ ?_ funds
+  all_goals simp [cancelContract, cancelFields, HandlerContract.Contract.words,
+    HandlerContract.Contract.Foreign, core, token]
 
 /-- A request locks shares. The cap in the receipt does not reserve Core cash. -/
 def insuranceView (s : W) (c : Chain) (pool : Pubkey) (keys : List Pubkey) : W :=
