@@ -179,6 +179,7 @@ def MktGlobalInv (m : Market) : Prop :=
 def mktAuthKeys (m : Market) : Pubkey × Pubkey × Pubkey × Pubkey :=
   (m.oracleAuth, m.insuranceAuth, m.bufferAuth, m.rewardRecipient)
 structure MarketRules where
+  marketId : UInt64
   imBps : UInt64
   mmBps : UInt64
   liqFeeBps : UInt64
@@ -191,7 +192,7 @@ structure MarketRules where
   maxFrontBps : UInt16
   deriving DecidableEq
 def marketRules (m : Market) : MarketRules :=
-  ⟨m.imBps, m.mmBps, m.liqFeeBps, m.tradeFeeBps, m.maxMoveBps, m.maxOi, m.minMm, m.fundingCfg,
+  ⟨m.marketId, m.imBps, m.mmBps, m.liqFeeBps, m.tradeFeeBps, m.maxMoveBps, m.maxOi, m.minMm, m.fundingCfg,
    m.maxStaleness, m.maxFrontBps⟩
 def mktFrozenFields (m : Market) : (Pubkey × Pubkey × Pubkey × Pubkey) × MarketRules :=
   (mktAuthKeys m, marketRules m)
@@ -338,55 +339,23 @@ def StepKind.isOutflow : StepKind → Bool | .idle => false | .live o => o.isOut
 def StepFacts (w : TypedWorld) (k : StepKind) (c c' : AccountDb) : Prop :=
   w.Inv c' ∧ w.Frozen c c' ∧ w.splBal c + w.vaultBal c' ≤ w.splBal c' + w.vaultBal c ∧
   (k.isOutflow = false → w.splBal c ≤ w.splBal c')
-def HandlerPres (w : TypedWorld) (o : LiveOp) : Prop :=
+/-- One transaction boundary shared by all Core handler postconditions. -/
+def HandlerPost (w : TypedWorld) (o : LiveOp)
+    (Q : List TxAccMeta → List Pubkey → ByteArray → AccountDb → AccountDb → Prop) : Prop :=
   ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
     (hCpi : VerifyCpiHandler) (sPost : SvmState),
     AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
     Token2022NoOwnerEscalation w.progId hCpi →
     ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
     o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    w.VaultSeedScope o metas → StepFacts w (.live o) c (commitTx c metas signers sPost)
-structure SimpleOpsPres (w : TypedWorld) : Prop where
-  initDex : HandlerPres w .initDex
-  createMarket : HandlerPres w .createMarket
-  updateOracle : HandlerPres w .updateOracle
-  initPortfolio : HandlerPres w .initPortfolio
-  startWindDown : HandlerPres w .startWindDown
-  resolveMarket : HandlerPres w .resolveMarket
-  closeAccount : HandlerPres w .closeAccount
-  setPortfolioMatcher : HandlerPres w .setPortfolioMatcher
-structure VaultOpsPres (w : TypedWorld) : Prop where
-  depositCollateral : HandlerPres w .depositCollateral
-  withdrawCollateral : HandlerPres w .withdrawCollateral
-  depositInsurance : HandlerPres w .depositInsurance
-  withdrawInsurance : HandlerPres w .withdrawInsurance
-  claimReward : HandlerPres w .claimReward
-  depositBuffer : HandlerPres w .depositBuffer
-  withdrawBuffer : HandlerPres w .withdrawBuffer
-structure TradeOpsPres (w : TypedWorld) : Prop where
-  refreshLeg : HandlerPres w .refreshLeg
-  trade : HandlerPres w .trade
-  liquidate : HandlerPres w .liquidate
-  clearDeadLeg : HandlerPres w .clearDeadLeg
-  claimResolved : HandlerPres w .claimResolved
-  tradeWithMatcher : HandlerPres w .tradeWithMatcher
+    w.VaultSeedScope o metas → Q metas signers ix c (commitTx c metas signers sPost)
+theorem HandlerPost.map {w : TypedWorld} {o : LiveOp} {P Q} (h : HandlerPost w o P)
+    (f : ∀ ms sg ix c t, P ms sg ix c t → Q ms sg ix c t) : HandlerPost w o Q :=
+  fun _ _ _ _ _ _ b inv pol esc sig run scope => f _ _ _ _ _ (h _ _ _ _ _ _ b inv pol esc sig run scope)
+def HandlerPres (w : TypedWorld) (o : LiveOp) : Prop :=
+  HandlerPost w o fun _ _ _ => StepFacts w (.live o)
 structure WaveHandlers (w : TypedWorld) : Prop where
-  simple : SimpleOpsPres w
-  vault : VaultOpsPres w
-  trade : TradeOpsPres w
-theorem WaveHandlers.get {w : TypedWorld} (H : WaveHandlers w) (o : LiveOp) : HandlerPres w o :=
-  match o with
-  | .initDex => H.simple.initDex | .createMarket => H.simple.createMarket
-  | .updateOracle => H.simple.updateOracle | .initPortfolio => H.simple.initPortfolio
-  | .depositCollateral => H.vault.depositCollateral | .withdrawCollateral => H.vault.withdrawCollateral
-  | .depositInsurance => H.vault.depositInsurance | .withdrawInsurance => H.vault.withdrawInsurance
-  | .refreshLeg => H.trade.refreshLeg | .trade => H.trade.trade
-  | .liquidate => H.trade.liquidate | .clearDeadLeg => H.trade.clearDeadLeg
-  | .startWindDown => H.simple.startWindDown | .resolveMarket => H.simple.resolveMarket
-  | .claimResolved => H.trade.claimResolved | .closeAccount => H.simple.closeAccount
-  | .claimReward => H.vault.claimReward | .setPortfolioMatcher => H.simple.setPortfolioMatcher
-  | .tradeWithMatcher => H.trade.tradeWithMatcher | .depositBuffer => H.vault.depositBuffer
-  | .withdrawBuffer => H.vault.withdrawBuffer
+  get : ∀ o, HandlerPres w o
 
 /-! ## 4. Environment steps (`tick`, `externalTx`) preserve everything outright -/
 private theorem magic_zero_of_allZero {a : ChainAcct}

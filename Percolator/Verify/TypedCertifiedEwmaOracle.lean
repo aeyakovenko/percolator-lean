@@ -1,14 +1,7 @@
 import Percolator.Verify.TypedCertifiedElfBridge
 import Percolator.Verify.TypedEwmaAndOcoSpecs
 
-/-!
-Certified-ELF composition leaf for `Percolator.EwmaOracle` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `EwmaOracle.entrypoint` /
-`EwmaOracle.dispatch` specs, explicit `machineSvmState z` readback, unknown-opcode rejection,
-and `Chain` commit lifting.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked EwmaOracle handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedEwmaOracle
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView LeanSVM.Math
@@ -21,15 +14,12 @@ def expectedSha256Hex : String := "11bcb45e44836b54aeb7c9ddb47ee4d000dfdfd3f1e04
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     EwmaOracle.entrypoint input s = (0, post) ↔ EwmaOracle.dispatch input s = .ok () post :=
   runEntry_ok_iff
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState}
-    (hOp : OpcodeInput op input s) :
-    EwmaOracle.dispatch input s =
-      (if op == 0 then handleInitEwmaOracle input
-       else if op == 1 then handleCrank input
-       else if op == 2 then handleTriggerSettle input
-       else SolanaM.fail PErr.invalidInstruction) s := by
-  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
-  simp only [EwmaOracle.dispatch, bind_ok hP, bind_ok hR, bind_ok hL]
+def rows : OpcodeRows :=
+  [(0, handleInitEwmaOracle), (1, handleCrank),
+    (2, handleTriggerSettle)]
+theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
+    EwmaOracle.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
+  dispatchRows_eq rows PErr.invalidInstruction hOp
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -115,7 +105,7 @@ theorem certified_ewmaOracle_crank_sound
               EwmaCrankPost sC (machineSvmState z) d nextMark curSlot)) := by
   have hDisp := entry_ok_iff.mp hEntry
   have hRun : handleCrank x.ptr s = .ok () post := by
-    simpa [dispatch_eq_of_opcode hOp] using hDisp
+    simpa [dispatch_eq_of_opcode hOp, selectOp, rows] using hDisp
   obtain ⟨a, z, hW⟩ := checked_cursor_refines_dispatch_ok art obs hDisp
   have hMem := hW.2.2.2.2.2.2.2.1
   obtain ⟨n, cfg, ix, progId, mkt, live, ewo, perc, st, hP, h1, h2, h3, h4,
@@ -143,13 +133,9 @@ theorem certified_ewmaOracle_unknown_opcode_rejects
     (obs : CheckedCursorRuntimeObligations art EwmaOracle.dispatch lowerPriv x s)
     (hOp : OpcodeInput op x.ptr s) (hGe : 3 ≤ op.toNat) :
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (by opcode_tail_err dispatch_eq_of_opcode hOp with hGe) (by decide)
+  checked_cursor_refines_err_nonzero art obs
+    ((dispatch_eq_of_opcode hOp).trans (selectOp_past hGe (by decide))) (by decide)
 
-/-- Persistent `Chain` commit lift for any succeeding `EwmaOracle.dispatch` transaction. -/
-theorem certified_ewmaOracle_chain_txn_commit : CursorChainCommit art EwmaOracle.dispatch :=
-  lift_chain_txn_cursor_to_checked_elf art
-
-/-- Full replay-certificate `Chain` commit lift for `EwmaOracle.dispatch` (`CursorReplayChainCommit`). -/
 theorem certified_ewmaOracle_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert EwmaOracle.dispatch expectedElfSize expectedSha256Hex :=
   fullCursorReplay_chain_commit cert _

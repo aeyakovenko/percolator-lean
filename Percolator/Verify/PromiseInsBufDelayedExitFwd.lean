@@ -151,7 +151,7 @@ theorem cancel_exec {h0 : 0 < n} (hv : Valid) (h2 : 2 ≤ b.specs.length)
     TxExecution (dirtyData b [⟨0, h0⟩]) (InsuranceModule.dispatch ACC_MEM_LO) s fun _ t =>
       InsReceipt.read t dp 0 = { InsReceipt.read s dp 0 with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := s.slot } := by
-  refine exec_dispatch hv len tag (fun h => (dispatch_eq_of_opcode h).trans rfl) ?_
+  refine exec_dispatch (m := handleCancelWithdraw ACC_MEM_LO) hv len tag dispatch_eq_of_opcode ?_
   unfold handleCancelWithdraw
   have ck := (fwd_clock_of InsuranceModule.getClockSlot) s room align
   svm_fwd using [strict2 hv h2 nd PErr.aliasedAccounts, ck.1]

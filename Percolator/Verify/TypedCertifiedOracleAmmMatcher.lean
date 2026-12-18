@@ -1,14 +1,7 @@
 import Percolator.Verify.TypedCertifiedElfBridge
 import Percolator.Verify.TypedOracleAmmSpecs
 
-/-!
-Certified-ELF composition leaf for `Percolator.OracleAmmMatcher` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `OracleAmmMatcher.entrypoint` /
-`OracleAmmMatcher.dispatch` quote and authority security theorems, unknown-opcode rejection,
-and `Chain` commit lifting.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked OracleAmmMatcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedOracleAmmMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.AccountView
@@ -22,16 +15,12 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     OracleAmmMatcher.entrypoint input s = (0, post) ↔
       OracleAmmMatcher.dispatch input s = .ok () post :=
   runEntry_ok_iff
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState}
-    (hOp : OpcodeInput op input s) :
-    OracleAmmMatcher.dispatch input s =
-      (if op == 0 then handleInitOracleAmm input
-       else if op == 2 then handleOracleAmmQuote input
-       else if op == 3 then handleRequestAmmExit input
-       else if op == 4 then handleCancelAmmExit input
-       else SolanaM.fail PErr.invalidInstruction) s := by
-  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
-  simp only [OracleAmmMatcher.dispatch, bind_ok hP, bind_ok hR, bind_ok hL]
+def rows : OpcodeRows :=
+  [(0, handleInitOracleAmm), (2, handleOracleAmmQuote),
+    (3, handleRequestAmmExit), (4, handleCancelAmmExit)]
+theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
+    OracleAmmMatcher.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
+  dispatchRows_eq rows PErr.invalidInstruction hOp
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -101,14 +90,14 @@ theorem certified_oracleAmm_config_requires_authority
         · by_cases h4 : op = 4
           · exact Or.inr (Or.inr (Or.inr h4))
           · rw [hEq] at hDisp
-            simp [h0, h2, h3, h4, SolanaM.fail] at hDisp
+            simp [selectOp, rows, h0, h2, h3, h4, SolanaM.fail] at hDisp
   · intro h0
     subst h0
-    exact init_parsed_authority (by simpa [hEq] using hDisp)
+    exact init_parsed_authority (by simpa [hEq, selectOp, rows] using hDisp)
   · intro h2
     subst h2
     obtain ⟨ctx, feed, lp, ix, prog, d, seq, qty, hP, hD, hS, hQ, hM, hK, hPost⟩ :=
-      oracleAmm_match_bounds_and_return_header (by simpa [hEq] using hDisp)
+      oracleAmm_match_bounds_and_return_header (by simpa [hEq, selectOp, rows] using hDisp)
     exact ⟨ctx, feed, lp, ix, prog, d, seq, qty, hP, hD, hS, hQ, hM, hK, fun hv =>
       let ⟨m, st, sq, fl, _⟩ := hPost hv
       ⟨m, st, sq, fl⟩⟩
@@ -119,13 +108,8 @@ theorem certified_oracleAmm_unknown_opcode_rejects
     (hNe0 : op ≠ 0) (hNe2 : op ≠ 2) (hNe3 : op ≠ 3) (hNe4 : op ≠ 4) :
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
   checked_cursor_refines_err_nonzero art obs
-    (by simp [dispatch_eq_of_opcode hOp, hNe0, hNe2, hNe3, hNe4, SolanaM.fail]) (by decide)
+    (by simp [dispatch_eq_of_opcode hOp, selectOp, rows, hNe0, hNe2, hNe3, hNe4, SolanaM.fail]) (by decide)
 
-/-- Persistent `Chain` commit lift for any succeeding `OracleAmmMatcher.dispatch` transaction. -/
-theorem certified_oracleAmm_chain_txn_commit : CursorChainCommit art OracleAmmMatcher.dispatch :=
-  lift_chain_txn_cursor_to_checked_elf art
-
-/-- Full replay-certificate `Chain` commit lift for `OracleAmmMatcher.dispatch` (`CursorReplayChainCommit`). -/
 theorem certified_oracleAmm_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert OracleAmmMatcher.dispatch expectedElfSize expectedSha256Hex :=
   fullCursorReplay_chain_commit cert _

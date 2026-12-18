@@ -610,7 +610,7 @@ theorem handleCloseAccount_spec {c metas signers ix p t} (bounds : AgaveTxBounds
     (run : handleCloseAccount ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     ∃ b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c metas signers ix p,
       b.authorityKey ∈ signers ∧ b.accKey ≠ b.destKey ∧
-      (∃ src dst, (commitTx c metas signers t).accts b.accKey = some src ∧
+      metaIsWritable metas b.accKey = true ∧ (∃ src dst, (commitTx c metas signers t).accts b.accKey = some src ∧
         (commitTx c metas signers t).accts b.destKey = some dst ∧ src.lamports = 0 ∧
         dst.lamports.toNat = (c.acctOrEmpty b.accKey).lamports.toNat + (c.acctOrEmpty b.destKey).lamports.toNat) ∧
       (let old := c.acctOrEmpty b.accKey
@@ -618,7 +618,7 @@ theorem handleCloseAccount_spec {c metas signers ix p t} (bounds : AgaveTxBounds
         (PortfolioHeader.readBytes old.data).owner = b.authorityKey) ∨
        ((Market.readBytes old.data).magic = MAGIC_MARKET ∧ (Market.readBytes old.data).status = STATUS_RESOLVED)) :=
   let ⟨b, sig, ne, guards, wi, wj, _, _, kind, len, fits, tail⟩ := closeAccount_effect bounds run
-  ⟨b, sig, ne, (closeTail b.tx b.acc_nonDup b.dest_canon_nonDup (fun eq => ne ((congrArg b.tx.key eq).trans
+  ⟨b, sig, ne, wi, (closeTail b.tx b.acc_nonDup b.dest_canon_nonDup (fun eq => ne ((congrArg b.tx.key eq).trans
     b.dest_canon_key)) wi wj len fits (kind.elim (· ▸ by decide) (· ▸ by decide)) b.dest_canon_key tail).1, guards⟩
 theorem genesisRecord {base mint vault : Ptr} {bump decimals freeze : UInt8}
     {s t : SvmState} (hv : SpanValid base Dex.size) (hm : SpanValid mint 32) (hvault : SpanValid vault 32)

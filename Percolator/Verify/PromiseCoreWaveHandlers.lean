@@ -60,13 +60,7 @@ def opKept (ix : ByteArray) : LiveOp → Market → Kept
   | _ => keptOf true true true
 /-- `HandlerPres` with `StepFacts` strengthened to `StepKept` for the fields `opKept ix o`. -/
 def HandlerKept (w : TypedWorld) (o : LiveOp) : Prop :=
-  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
-    (hCpi : VerifyCpiHandler) (sPost : SvmState),
-    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-    TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi →
-    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    w.VaultSeedScope o metas → StepKept w (opKept ix o) o c (commitTx c metas signers sPost)
+  HandlerPost w o fun _ _ ix => StepKept w (opKept ix o) o
 theorem HandlerKept.pres {w : TypedWorld} {o : LiveOp} (h : HandlerKept w o) : HandlerPres w o :=
   fun c metas signers ix hCpi sPost hB hInv hPol h22 hSig run hScope =>
     (h c metas signers ix hCpi sPost hB hInv hPol h22 hSig run hScope).1
@@ -78,13 +72,7 @@ def StepRel (R : Market → Market → Prop) (w : TypedWorld) (o : LiveOp) (c c'
   StepFacts w (.live o) c c' ∧ MktsRel R w.progId c c'
 /-- `HandlerPres` with `StepRel R` in place of `StepFacts`. -/
 def HandlerRel (R : Market → Market → Prop) (w : TypedWorld) (o : LiveOp) : Prop :=
-  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
-    (hCpi : VerifyCpiHandler) (sPost : SvmState),
-    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-    TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi →
-    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    w.VaultSeedScope o metas → StepRel R w o c (commitTx c metas signers sPost)
+  HandlerPost w o fun _ _ _ => StepRel R w o
 /-- `MktsRel R` for a reflexive `R` from a step that keeps the bytes of every key outside `D` and relates the
     market records at the keys of `D`. -/
 theorem MktsRel.of_dirty {R : Market → Market → Prop} (hR : ∀ M, R M M) {pid : Pubkey} {c c' : AccountDb}
@@ -127,35 +115,19 @@ def StepBoth {α : Type} (Q : Dex → Dex → Prop) (R : Market → Market → P
     DexsRel Q w.progId w.dexKey c c'
 /-- `HandlerPres` strengthened to `StepKept` (`opKept ix o`), `MktsRel R`, `MktsRel BufRel`, and `opDexOk ix o`. -/
 def HandlerBoth (R : Market → Market → Prop) (w : TypedWorld) (o : LiveOp) : Prop :=
-  ∀ (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray)
-    (hCpi : VerifyCpiHandler) (sPost : SvmState),
-    AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-    TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi →
-    ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-    o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-    w.VaultSeedScope o metas →
-    StepBoth (DexBucketsRel (opDexOk ix o)) R w (opKept ix o) o c (commitTx c metas signers sPost)
+  HandlerPost w o fun _ _ ix => StepBoth (DexBucketsRel (opDexOk ix o)) R w (opKept ix o) o
 theorem HandlerBoth.kept {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
     HandlerKept w o :=
-  fun _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc => (h _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc).1
+  HandlerPost.map h fun _ _ _ _ _ hb => hb.1
 theorem HandlerBoth.rel {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
     HandlerRel R w o :=
-  fun _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc =>
-    let hb := h _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc
-    ⟨hb.1.1, hb.2.1⟩
+  HandlerPost.map h fun _ _ _ _ _ hb => ⟨hb.1.1, hb.2.1⟩
 theorem HandlerBoth.buf {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
     HandlerRel BufRel w o :=
-  fun _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc =>
-    let hb := h _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc
-    ⟨hb.1.1, hb.2.2.1⟩
+  HandlerPost.map h fun _ _ _ _ _ hb => ⟨hb.1.1, hb.2.2.1⟩
 theorem HandlerBoth.dex {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
-    ∀ c metas signers ix hCpi sPost, AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-      TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi →
-      ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-      o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-      w.VaultSeedScope o metas →
-      DexsRel (DexBucketsRel (opDexOk ix o)) w.progId w.dexKey c (commitTx c metas signers sPost) :=
-  fun _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc => (h _ _ _ _ _ _ hB hInv hPol hEsc hSig run hSc).2.2.2
+    HandlerPost w o (fun _ _ ix => DexsRel (DexBucketsRel (opDexOk ix o)) w.progId w.dexKey) :=
+  HandlerPost.map h fun _ _ _ _ _ hb => hb.2.2.2
 theorem HandlerBoth.pres {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
     HandlerPres w o := h.kept.pres
 /-- Everything `StepKept` needs about one rewritten key (market / portfolio / frozen / retired / kept clauses). -/

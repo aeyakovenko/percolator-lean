@@ -1,14 +1,7 @@
 import Percolator.Verify.TypedCertifiedElfBridge
 import Percolator.Verify.TypedEwmaAndOcoSpecs
 
-/-!
-Certified-ELF composition leaf for `Percolator.LimitMatcher` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `LimitMatcher.entrypoint` /
-`LimitMatcher.dispatch` OCO cancel security, unknown-opcode rejection (`op ≥ 6`), and `Chain`
-commit lifting.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked LimitMatcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedLimitMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
@@ -22,18 +15,13 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     LimitMatcher.entrypoint input s = (0, post) ↔
       LimitMatcher.dispatch input s = .ok () post :=
   runEntry_ok_iff
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState}
-    (hOp : OpcodeInput op input s) :
-    LimitMatcher.dispatch input s =
-      (if op == 0 then handleInitBook input
-       else if op == 1 then handlePlaceOrder input
-       else if op == 2 then handleFillOrders input
-       else if op == 3 then handleCancelOrder input
-       else if op == 4 then handleCancelAll input
-       else if op == 5 then handleCrankTrailing input
-       else SolanaM.fail PErr.invalidInstruction) s := by
-  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
-  simp only [LimitMatcher.dispatch, bind_ok hP, bind_ok hR, bind_ok hL]
+def rows : OpcodeRows :=
+  [(0, handleInitBook), (1, handlePlaceOrder),
+    (2, handleFillOrders), (3, handleCancelOrder), (4, handleCancelAll),
+    (5, handleCrankTrailing)]
+theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
+    LimitMatcher.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
+  dispatchRows_eq rows PErr.invalidInstruction hOp
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -52,13 +40,9 @@ theorem certified_limitMatcher_unknown_opcode_rejects
     (obs : CheckedCursorRuntimeObligations art LimitMatcher.dispatch lowerPriv x s)
     (hOp : OpcodeInput op x.ptr s) (hGe : 6 ≤ op.toNat) :
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (by opcode_tail_err dispatch_eq_of_opcode hOp with hGe) (by decide)
+  checked_cursor_refines_err_nonzero art obs
+    ((dispatch_eq_of_opcode hOp).trans (selectOp_past hGe (by decide))) (by decide)
 
-/-- Persistent `Chain` commit lift for any succeeding `LimitMatcher.dispatch` transaction. -/
-theorem certified_limitMatcher_chain_txn_commit : CursorChainCommit art LimitMatcher.dispatch :=
-  lift_chain_txn_cursor_to_checked_elf art
-
-/-- Full replay-certificate `Chain` commit lift for `LimitMatcher.dispatch` (`CursorReplayChainCommit`). -/
 theorem certified_limitMatcher_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert LimitMatcher.dispatch expectedElfSize expectedSha256Hex :=
   fullCursorReplay_chain_commit cert _

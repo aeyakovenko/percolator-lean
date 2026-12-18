@@ -217,7 +217,8 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   obtain ⟨t, handler⟩ := exec
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans handler
-  obtain ⟨_, -, -, ⟨src, dst, hsrc, hdst, zero, sum⟩, -⟩ := AbstractSimpleSpecs.handleCloseAccount_spec S.bounds handler
+  obtain ⟨_, -, -, -, ⟨src, dst, hsrc, hdst, zero, sum⟩, -⟩ :=
+    AbstractSimpleSpecs.handleCloseAccount_spec S.bounds handler
   exact ⟨t, src, dst, run, AgaveConstructiveStep.target_of_ok S.slots signed run, hsrc, hdst, zero,
     sum.trans (congrArg (·.lamports.toNat + _) (acctOrEmpty_of_lookup ha))⟩
 

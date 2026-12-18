@@ -36,37 +36,17 @@ def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
 
 /-- Opcode rows `(opcode, handler)` of the ten companion programs that dispatch on the first data byte.
     Core's 21 rows are `LiveOp.code` / `LiveOp.handler`, and `EvilMatcher` has a single body. -/
-def table : CertifiedTarget → List (UInt8 × (Ptr → SolanaM Unit))
-  | .percolatorVault => [(0, PercolatorVault.handleInitVault), (1, PercolatorVault.handleSetVaultMatcher),
-      (2, PercolatorVault.handleDepositVault), (3, PercolatorVault.handleWithdrawVault),
-      (4, PercolatorVault.handleVaultTakeoverLiquidate), (5, PercolatorVault.handleRequestWithdrawVault),
-      (6, PercolatorVault.handleCancelWithdrawVault), (7, PercolatorVault.handleRequestVaultAmmExit),
-      (8, PercolatorVault.handleCancelVaultAmmExit), (9, PercolatorVault.handleSettleMaturedWithdrawVault)]
-  | .insuranceModule => [(0, InsuranceModule.handleInitPool), (1, InsuranceModule.handleDeposit),
-      (2, InsuranceModule.handleWithdraw), (3, InsuranceModule.handleCloseReceipt),
-      (4, InsuranceModule.handleRequestWithdraw), (5, InsuranceModule.handleCancelWithdraw)]
-  | .rewardModule => [(0, RewardModule.handleInitReward), (1, RewardModule.handleStartEpoch),
-      (2, RewardModule.handleSubmitBid), (3, RewardModule.handleSettleEpoch), (4, RewardModule.handleClaimQuote)]
-  | .governanceModule => [(0, GovernanceModule.handleInitGovRealm), (1, GovernanceModule.handleLockVoteCoins),
-      (2, GovernanceModule.handleUnlockVoteCoins), (3, GovernanceModule.handleCreateProposal),
-      (4, GovernanceModule.handleCastVote), (5, GovernanceModule.handleFinalizeProposal),
-      (6, GovernanceModule.handleAllocVoteRecord), (7, GovernanceModule.handleCloseVoteEscrow),
-      (8, GovernanceModule.handleCloseVoteRecord), (9, GovernanceModule.handleCloseProposal),
-      (10, GovernanceModule.handleVetoProposal)]
-  | .incentivesModule => [(0, IncentivesModule.handleInitWithGenesisTargets),
-      (1, IncentivesModule.handleInitEpochPool), (2, IncentivesModule.handleSubmitReceipt),
-      (3, IncentivesModule.handleClaimEpoch), (4, IncentivesModule.handleApplyGovProposal),
-      (5, IncentivesModule.handleAllocRecord), (6, IncentivesModule.handleCloseReceiptCheckpoint),
-      (7, IncentivesModule.handleCloseAppliedProposal), (8, IncentivesModule.handleVetoPendingActivation)]
-  | .oracleAdapter => [(0, OracleAdapter.handleInitAdapter), (1, OracleAdapter.handleCrank)]
-  | .oracleAmmMatcher => [(0, OracleAmmMatcher.handleInitOracleAmm), (2, OracleAmmMatcher.handleOracleAmmQuote),
-      (3, OracleAmmMatcher.handleRequestAmmExit), (4, OracleAmmMatcher.handleCancelAmmExit)]
-  | .ewmaOracle => [(0, EwmaOracle.handleInitEwmaOracle), (1, EwmaOracle.handleCrank),
-      (2, EwmaOracle.handleTriggerSettle)]
-  | .matcher => [(0, Matcher.handleInitPropAmm), (1, Matcher.handleUpdatePropAmm), (2, Matcher.handlePropAmmQuote)]
-  | .limitMatcher => [(0, LimitMatcher.handleInitBook), (1, LimitMatcher.handlePlaceOrder),
-      (2, LimitMatcher.handleFillOrders), (3, LimitMatcher.handleCancelOrder), (4, LimitMatcher.handleCancelAll),
-      (5, LimitMatcher.handleCrankTrailing)]
+def table : CertifiedTarget → OpcodeRows
+  | .percolatorVault => TypedCertifiedPercolatorVault.rows
+  | .insuranceModule => TypedCertifiedInsuranceModule.rows
+  | .rewardModule => TypedCertifiedRewardModule.rows
+  | .governanceModule => TypedCertifiedGovernanceModule.rows
+  | .incentivesModule => TypedCertifiedIncentivesModule.rows
+  | .oracleAdapter => TypedCertifiedOracleAdapter.rows
+  | .oracleAmmMatcher => TypedCertifiedOracleAmmMatcher.rows
+  | .ewmaOracle => TypedCertifiedEwmaOracle.rows
+  | .matcher => TypedCertifiedMatcher.rows
+  | .limitMatcher => TypedCertifiedLimitMatcher.rows
   | _ => []
 
 /-- `h` is the handler that target `t` routes the parsed input `(input, s)` to. -/
@@ -76,47 +56,53 @@ def Routes (t : CertifiedTarget) (input : Ptr) (s : SvmState) (h : Ptr → Solan
   | .evilMatcher => h = EvilMatcher.handleEvil
   | t => ∃ op : UInt8, OpcodeInput op input s ∧ (op, h) ∈ table t
 
-/-- Closes one companion target: rewrite `dispatch` by its opcode chain, then try every table row. -/
-local macro "route_rows " hR:ident hRun:ident lem:ident : tactic => `(tactic| (
-  obtain ⟨op, hOp, hMem⟩ := $hR
-  refine ($lem hOp).trans ?_
-  simp only [table, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at hMem
-  repeat' rcases hMem with ⟨rfl, rfl⟩ | hMem
-  all_goals subst_vars
-  all_goals exact $hRun))
-
-/-- **Routing is sound for every certified target.** If `t` routes `(input, s)` to handler `h` and `h`
-    succeeds with `post`, then the whole compiled `dispatch` of `t` succeeds with the same `post`. -/
-theorem routes_dispatch_ok {t : CertifiedTarget} {input : Ptr} {s post : SvmState} {h : Ptr → SolanaM Unit}
-    (hR : Routes t input s h) (hRun : h input s = .ok () post) : dispatchOf t input s = .ok () post := by
+/-- The ten companion dispatchers are definitionally the table interpreter, including their
+    individual error codes. Each opcode occurs at most once in its own program. -/
+theorem companion_table (t : CertifiedTarget) (hc : t ≠ .core) (he : t ≠ .evilMatcher) :
+    (table t |>.map Prod.fst).Nodup ∧ ∃ bad, dispatchOf t = dispatchRows (table t) bad := by
   cases t
-  case core =>
-    obtain ⟨o, ⟨n, acc, ix, pid, hP, hLen, hByte⟩, rfl⟩ := hR
-    refine (dispatch_eq_route hP hLen).trans ?_
-    rw [hByte]
-    cases o
-    all_goals exact hRun
-  case evilMatcher =>
-    cases hR
-    exact hRun
-  case percolatorVault => route_rows hR hRun TypedCertifiedPercolatorVault.dispatch_eq_of_opcode
-  case insuranceModule => route_rows hR hRun TypedCertifiedInsuranceModule.dispatch_eq_of_opcode
-  case rewardModule => route_rows hR hRun TypedCertifiedRewardModule.dispatch_eq_of_opcode
-  case governanceModule => route_rows hR hRun TypedCertifiedGovernanceModule.dispatch_eq_of_opcode
-  case incentivesModule => route_rows hR hRun TypedCertifiedIncentivesModule.dispatch_eq_of_opcode
-  case oracleAdapter => route_rows hR hRun TypedCertifiedOracleAdapter.dispatch_eq_of_opcode
-  case oracleAmmMatcher => route_rows hR hRun TypedCertifiedOracleAmmMatcher.dispatch_eq_of_opcode
-  case ewmaOracle => route_rows hR hRun TypedCertifiedEwmaOracle.dispatch_eq_of_opcode
-  case matcher => route_rows hR hRun TypedCertifiedMatcher.dispatch_eq_of_opcode
-  case limitMatcher => route_rows hR hRun TypedCertifiedLimitMatcher.dispatch_eq_of_opcode
+  case core => contradiction
+  case evilMatcher => contradiction
+  case incentivesModule => exact ⟨by decide, IncentivesModule.IErr.badOp, rfl⟩
+  case governanceModule => exact ⟨by decide, GovernanceModule.GErr.badOp, rfl⟩
+  all_goals exact ⟨by decide, PErr.invalidInstruction, rfl⟩
 
-/-- Row counts of `table` per target, in `CertifiedTarget.all` order: 59 companion rows, which with Core's 21
-    `LiveOp`s makes 80. Each row is proved to route by `routes_dispatch_ok`. That the rows are ALL the
-    opcodes of each program is by inspection of its `dispatch_eq_of_opcode`, not a theorem of this file. -/
+/-- Every successful dispatch selects a listed handler and conversely, with the same post-state. -/
+theorem dispatch_iff_routes {t : CertifiedTarget} {input : Ptr} {s post : SvmState} :
+    dispatchOf t input s = .ok () post ↔ ∃ h, Routes t input s h ∧ h input s = .ok () post := by
+  by_cases hc : t = .core
+  · subst t
+    constructor
+    · intro run
+      obtain ⟨o, n, a, ix, pid, u, parse, len, byte, ok⟩ := TypedChainComposition.dispatch_ok_exists_op run
+      cases PureM.parseIxOnly input s _ u parse
+      exact ⟨o.handler, ⟨o, ⟨n, a, ix, pid, parse, len, byte⟩, rfl⟩, ok⟩
+    · rintro ⟨_, ⟨o, ⟨_, _, _, _, parse, len, byte⟩, rfl⟩, ok⟩
+      refine (dispatch_eq_route parse len).trans ?_
+      rw [byte]
+      cases o
+      all_goals exact ok
+  by_cases he : t = .evilMatcher
+  · subst t
+    simp [Routes, dispatchOf]
+  obtain ⟨unique, bad, eq⟩ := companion_table t hc he
+  rw [eq, dispatchRows_iff unique]
+  cases t
+  all_goals first | contradiction | rfl
+
+theorem routes_dispatch_ok {t : CertifiedTarget} {input : Ptr} {s post : SvmState} {h : Ptr → SolanaM Unit}
+    (hR : Routes t input s h) (hRun : h input s = .ok () post) : dispatchOf t input s = .ok () post :=
+  dispatch_iff_routes.mpr ⟨h, hR, hRun⟩
+
+/-- The 59 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
 theorem table_row_count :
     (CertifiedTarget.all.map fun t => (table t).length) = [0, 10, 6, 5, 11, 9, 2, 4, 3, 3, 6, 0] := rfl
 
 /-! ## 2. Handler success implies the certified ELF halts with the same post-state -/
+
+/-- One commit lift for every target with a checked cursor artifact. -/
+theorem certified_chain_txn_commit (t : CertifiedTarget) (art : CheckedArtifact t.expectedSize t.expectedDigest) :
+    CursorChainCommit art (dispatchOf t) := lift_chain_txn_cursor_to_checked_elf art
 
 section Forward
 variable {t : CertifiedTarget} {lowerPriv : Input → Ptr → Prop} {x : Input} {s post : SvmState}

@@ -1,6 +1,6 @@
 /-
   Percolator.Verify.PromiseCoreWaveHandlersVault — The `vault` field of `#200` G1 (`WaveHandlers`, 7 of 21 ops):
-  `vaultOpsKept`, `vaultOps_spec` (`VaultOpSpec`), and `vaultOpsPres` for opcodes 6, 7, 8, 9, 21, 24, 25.
+  `vaultOpsKept`, `vaultOps_spec` (`VaultOpSpec`), and their joint postcondition for opcodes 6, 7, 8, 9, 21, 24, 25.
 -/
 import Percolator.Verify.PromiseCoreWaveHandlers
 
@@ -305,13 +305,7 @@ private theorem mktDirty {b : TxSlotBundle c metas signers ix w.progId 7} {src d
 end Ops
 
 private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) :
-    ∀ c metas signers ix hCpi sPost, AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-      TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi →
-      ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-      o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-      w.VaultSeedScope o metas →
-      StepKept w (opKept ix o) o c (commitTx c metas signers sPost) ∧
-        VaultOpSpec w o c metas signers ix (commitTx c metas signers sPost) := by
+    HandlerPost w o (fun ms sg ix c t => StepKept w (opKept ix o) o c t ∧ VaultOpSpec w o c ms sg ix t) := by
   cases o
   all_goals first
     | exact absurd ho (by decide : ¬ _ ∈ tokenOpCodes)
@@ -397,24 +391,11 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
 
 /-- All 7 compiled vault handlers preserve the invariant, frozen fields, ledger inequality, and `opKept`. -/
 theorem vaultOpsKept (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) : HandlerKept w o :=
-  fun _ _ _ _ _ _ hB hInv hPol h22 hSig hRun hScope =>
-    (vaultOpsBoth w o ho _ _ _ _ _ _ hB hInv hPol h22 hSig hRun hScope).1
-
+  HandlerPost.map (vaultOpsBoth w o ho) fun _ _ _ _ _ hb => hb.1
 /-- Per-opcode DEX delta and authorizing signer across the 7 compiled vault handlers. -/
 theorem vaultOps_spec (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) :
-    ∀ c metas signers ix hCpi sPost, AgaveTxBounds c metas signers ix → w.Inv c → CpiPolicyAgave w.progId hCpi →
-      TypedToken2022Guard.Token2022NoOwnerEscalation w.progId hCpi →
-      ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers →
-      o.handler ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost →
-      w.VaultSeedScope o metas → VaultOpSpec w o c metas signers ix (commitTx c metas signers sPost) :=
-  fun _ _ _ _ _ _ hB hInv hPol h22 hSig hRun hScope =>
-    (vaultOpsBoth w o ho _ _ _ _ _ _ hB hInv hPol h22 hSig hRun hScope).2
-
-/-- The `vault` field of `WaveHandlers`. -/
-theorem vaultOpsPres (w : TypedWorld) : VaultOpsPres w :=
-  ⟨(vaultOpsKept w _ (by decide)).pres, (vaultOpsKept w _ (by decide)).pres, (vaultOpsKept w _ (by decide)).pres,
-    (vaultOpsKept w _ (by decide)).pres, (vaultOpsKept w _ (by decide)).pres, (vaultOpsKept w _ (by decide)).pres,
-    (vaultOpsKept w _ (by decide)).pres⟩
+    HandlerPost w o (fun ms sg ix c => VaultOpSpec w o c ms sg ix) :=
+  HandlerPost.map (vaultOpsBoth w o ho) fun _ _ _ _ _ hb => hb.2
 
 end Percolator.Verify.PromiseCoreWaveHandlersVault
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreWaveHandlersVault."

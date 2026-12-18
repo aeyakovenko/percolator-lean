@@ -1,6 +1,6 @@
 /-
   Percolator.Verify.PromiseCoreWaveHandlersLiq — opcode 12 (`Liquidate`) of `WaveHandlers.trade`,
-  assembly of `tradeOpsPres` / `core_wave_handlers` (all 21 Core opcodes), and the 21-opcode
+  assembly of `core_wave_handlers` (all 21 Core opcodes), and the 21-opcode
   market-field frame headlines (#139 oracle fields, #178 / #182 bad-debt & buffer provenance).
   Defines `LiqEntry`, `takeover`, `LiqZero`, `LiqFeeRun`, `LiqOut`, `Taken`, `LiqMode1Auth`.
   Proves `liquidate_both`, `liq_mode1_auth_spec`, `core_wave_handlers`, `core_handler_kept`,
@@ -1043,15 +1043,6 @@ theorem liq_mode1_auth_spec (w : TypedWorld) {c : AccountDb} {metas : List TxAcc
     LiqMode1Auth w c metas signers :=
   (liquidate_both_and_auth w hB hInv hPol h22 hSig run hScope).2.1 (beq_iff_eq.mpr hM1)
 
-/-! ### `WaveHandlers` for every world (#200 G1) -/
-/-- The six trade-family handler obligations (opcodes 10, 11, 12, 13, 17, 23). -/
-theorem tradeOpsPres (w : TypedWorld) : TradeOpsPres w :=
-  ⟨(refreshLeg_both w).pres, (trade_both w).pres, (liquidate_both w).pres,
-    (clearDeadLeg_both w).pres, (claimResolved_both w).pres,
-    (PromiseCoreWaveHandlersTradeMatcher.tradeWithMatcher_both w).pres⟩
-/-- **All 21 handler obligations of `TypedChainComposition`, with no hypothesis.** -/
-theorem core_wave_handlers (w : TypedWorld) : WaveHandlers w :=
-  ⟨PromiseCoreWaveHandlersSimple.simpleOpsPres w, PromiseCoreWaveHandlersVault.vaultOpsPres w, tradeOpsPres w⟩
 /-! ### Market-field frame of all 21 opcodes (#139, #178 / #182) -/
 /-- Market relation proved by `HandlerBoth` for each non-vault opcode (`o.code ∉ tokenOpCodes`). -/
 def opRel : LiveOp → Market → Market → Prop
@@ -1076,6 +1067,9 @@ theorem nonVault_handlerBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∉ toke
 theorem core_handler_kept (w : TypedWorld) (o : LiveOp) : HandlerKept w o :=
   if ho : o.code ∈ tokenOpCodes then PromiseCoreWaveHandlersVault.vaultOpsKept w o ho
   else (nonVault_handlerBoth w o ho).kept
+/-- Every opcode already has the stronger field guarantee. Project its common custody proof. -/
+theorem core_wave_handlers (w : TypedWorld) : WaveHandlers w :=
+  ⟨fun o => (core_handler_kept w o).pres⟩
 section Fields
 variable {ix : ByteArray} {o : LiveOp} {m' m : Market} (e : opKept ix o m' = opKept ix o m)
 include e

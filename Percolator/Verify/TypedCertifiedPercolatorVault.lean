@@ -1,14 +1,7 @@
 import Percolator.Verify.TypedCertifiedElfBridge
 import Percolator.Verify.AbstractCompanionSuite
 
-/-!
-Certified-ELF composition leaf for `Percolator.PercolatorVault` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `PercolatorVault.entrypoint` /
-`PercolatorVault.dispatch` opcode routing, deposit / withdraw NAV-bound handler specs (`AbstractCompanionSuite`),
-unknown-opcode rejection, and `Chain` commit lifting. Imports only Layer 0 specs.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked PercolatorVault handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedPercolatorVault
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
@@ -18,26 +11,15 @@ open Percolator Percolator.PercolatorVault Percolator.Verify.TypedCertifiedElfBr
 open Percolator.Verify.AbstractCompanionSuite (percolatorVault_deposit_withdraw_nav_bounds)
 def expectedElfSize : Nat := 69120
 def expectedSha256Hex : String := "abffc0196a2bdc86a626a7eb5907c8e02cafad9fe3747482a328303d870ec4e2"
-theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
-    PercolatorVault.entrypoint input s = (0, post) ↔
-      PercolatorVault.dispatch input s = .ok () post :=
-  runEntry_ok_iff
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState}
-    (hOp : OpcodeInput op input s) :
-    PercolatorVault.dispatch input s =
-      (if op == 0 then handleInitVault input
-       else if op == 1 then handleSetVaultMatcher input
-       else if op == 2 then handleDepositVault input
-       else if op == 3 then handleWithdrawVault input
-       else if op == 4 then handleVaultTakeoverLiquidate input
-       else if op == 5 then handleRequestWithdrawVault input
-       else if op == 6 then handleCancelWithdrawVault input
-       else if op == 7 then handleRequestVaultAmmExit input
-       else if op == 8 then handleCancelVaultAmmExit input
-       else if op == 9 then handleSettleMaturedWithdrawVault input
-       else SolanaM.fail PErr.invalidInstruction) s := by
-  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
-  simp only [PercolatorVault.dispatch, bind_ok hP, bind_ok hR, bind_ok hL]
+def rows : OpcodeRows :=
+  [(0, handleInitVault), (1, handleSetVaultMatcher),
+    (2, handleDepositVault), (3, handleWithdrawVault),
+    (4, handleVaultTakeoverLiquidate), (5, handleRequestWithdrawVault),
+    (6, handleCancelWithdrawVault), (7, handleRequestVaultAmmExit),
+    (8, handleCancelVaultAmmExit), (9, handleSettleMaturedWithdrawVault)]
+theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
+    PercolatorVault.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
+  dispatchRows_eq rows PErr.invalidInstruction hOp
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -66,13 +48,9 @@ theorem certified_percolatorVault_unknown_opcode_rejects
     (obs : CheckedCursorRuntimeObligations art PercolatorVault.dispatch lowerPriv x s)
     (hOp : OpcodeInput op x.ptr s) (hGe : 10 ≤ op.toNat) :
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (by opcode_tail_err dispatch_eq_of_opcode hOp with hGe) (by decide)
+  checked_cursor_refines_err_nonzero art obs
+    ((dispatch_eq_of_opcode hOp).trans (selectOp_past hGe (by decide))) (by decide)
 
-/-- Persistent `Chain` commit lift for any succeeding `PercolatorVault.dispatch` transaction. -/
-theorem certified_percolatorVault_chain_txn_commit : CursorChainCommit art PercolatorVault.dispatch :=
-  lift_chain_txn_cursor_to_checked_elf art
-
-/-- Full replay-certificate `Chain` commit lift for `PercolatorVault.dispatch` (`CursorReplayChainCommit`). -/
 theorem certified_percolatorVault_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert PercolatorVault.dispatch expectedElfSize expectedSha256Hex :=
   fullCursorReplay_chain_commit cert _

@@ -2,14 +2,7 @@ import LeanSVM.Verify.SplTransport
 import Percolator.Verify.TypedCertifiedElfBridge
 import Percolator.Verify.TypedRewardModuleSpecs
 
-/-!
-Certified-ELF composition leaf for `Percolator.RewardModule` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `RewardModule.entrypoint` /
-`RewardModule.dispatch` opcode routing, init / submit-bid / claim-quote handler specs (`TypedRewardModuleSpecs`),
-unknown-opcode rejection, and `Chain` commit lifting. Imports only Layer 0 specs.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked RewardModule handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedRewardModule
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs LeanSVM.Verify.SplTransport
@@ -23,17 +16,12 @@ def expectedSha256Hex : String := "a661b73a8ce77df98e3a20077fd57682261d83591d57f
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     RewardModule.entrypoint input s = (0, post) ↔ RewardModule.dispatch input s = .ok () post :=
   runEntry_ok_iff
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState}
-    (hOp : OpcodeInput op input s) :
-    RewardModule.dispatch input s =
-      (if op == 0 then handleInitReward input
-       else if op == 1 then handleStartEpoch input
-       else if op == 2 then handleSubmitBid input
-       else if op == 3 then handleSettleEpoch input
-       else if op == 4 then handleClaimQuote input
-       else SolanaM.fail PErr.invalidInstruction) s := by
-  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
-  simp only [RewardModule.dispatch, bind_ok hP, bind_ok hR, bind_ok hL]
+def rows : OpcodeRows :=
+  [(0, handleInitReward), (1, handleStartEpoch),
+    (2, handleSubmitBid), (3, handleSettleEpoch), (4, handleClaimQuote)]
+theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
+    RewardModule.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
+  dispatchRows_eq rows PErr.invalidInstruction hOp
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -92,13 +80,9 @@ theorem certified_rewardModule_unknown_opcode_rejects
     (obs : CheckedCursorRuntimeObligations art RewardModule.dispatch lowerPriv x s)
     (hOp : OpcodeInput op x.ptr s) (hGe : 5 ≤ op.toNat) :
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (by opcode_tail_err dispatch_eq_of_opcode hOp with hGe) (by decide)
+  checked_cursor_refines_err_nonzero art obs
+    ((dispatch_eq_of_opcode hOp).trans (selectOp_past hGe (by decide))) (by decide)
 
-/-- Persistent `Chain` commit lift for any succeeding `RewardModule.dispatch` transaction. -/
-theorem certified_rewardModule_chain_txn_commit : CursorChainCommit art RewardModule.dispatch :=
-  lift_chain_txn_cursor_to_checked_elf art
-
-/-- Full replay-certificate `Chain` commit lift for `RewardModule.dispatch` (`CursorReplayChainCommit`). -/
 theorem certified_rewardModule_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert RewardModule.dispatch expectedElfSize expectedSha256Hex :=
   fullCursorReplay_chain_commit cert _

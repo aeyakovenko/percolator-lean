@@ -1,9 +1,9 @@
 /-
-  Percolator.Verify.PromiseCoreWaveHandlersSimple — the `simple` field of `WaveHandlers`:
+  Percolator.Verify.PromiseCoreWaveHandlersSimple — simple Core handlers:
   opcodes 0 (`InitDex`), 2 (`CreateMarket`), 4 (`UpdateOracle`), 5 (`InitPortfolio`), 14 (`StartWindDown`),
   16 (`ResolveMarket`), 19 (`CloseAccount`), and 22 (`SetPortfolioMatcher`).
   Proves `pres_of_cpiFree`, `stepFacts_of_avoid`, `stepFacts_slot`, `stepFacts_dexMkt`, `ResolveRel`,
-  all 8 `*_both` handlers, `simpleOpsPres`, `SimpleAuth`, and `simple_auth_spec`.
+  all 8 `*_both` handlers, `SimpleAuth`, and `simple_auth_spec`.
 -/
 import Percolator.Verify.PromiseCoreWaveHandlersTrade
 import Percolator.Verify.AbstractGovernanceSpecsCore
@@ -453,7 +453,7 @@ theorem initDex_both (w : TypedWorld) : HandlerBoth InsRel w .initDex := by
 
 end Serialization
 
-/-! ## 3. Ops 16, 4, 2 and `simpleOpsPres` -/
+/-! ## 3. Ops 16, 4, 2 -/
 open Percolator.Core.SimpleOps LeanSVM.Verify.SymExec
 open Percolator.Core.Kernels Percolator.Core.Kernels.Specs LeanSVM.Verify.MathSpecs
 
@@ -659,11 +659,6 @@ theorem createMarket_both (w : TypedWorld) : HandlerBoth InsRel w .createMarket 
         (absurd · (not_pfl (hS.trans size))) (fun h => absurd (h.2.2.symm.trans magic) (by decide))
         (absurd · (not_retired magic))) (fun _ => .refl) (fun isM => absurd (isM.2.2.symm.trans magic) (by decide))
       fun isM => absurd (isM.2.2.symm.trans magic) (by decide)
-/-- All 8 compiled simple handlers preserve the invariant, frozen fields and ledger inequality. -/
-theorem simpleOpsPres (w : TypedWorld) : SimpleOpsPres w :=
-  ⟨(initDex_both w).pres, (createMarket_both w).pres, (updateOracle_both w).pres, (initPortfolio_both w).pres,
-    (startWindDown_both w).pres, (resolveMarket_both w).pres, (closeAccount_both w).pres,
-    (setPortfolioMatcher_both w).pres⟩
 /-- Per-opcode state, signer, and authorizing-record obligations proved by all 8 compiled simple handlers. -/
 def SimpleAuth (w : TypedWorld) (o : LiveOp) (c : AccountDb) (ms : List TxAccMeta) (sg : List Pubkey) : Prop :=
   match o with
@@ -687,7 +682,7 @@ def SimpleAuth (w : TypedWorld) (o : LiveOp) (c : AccountDb) (ms : List TxAccMet
   | .setPortfolioMatcher => ∃ p, c.accts (slotKey ms 0) = some p ∧ IsPflAcct w.progId p ∧
       (pflOf p).owner = slotKey ms 1 ∧ slotKey ms 1 ∈ sg
   | _ => False
-private theorem to_default {α : Type} {m : SolanaM α} (hm : CpiHandlerFree m)
+theorem to_default {α : Type} {m : SolanaM α} (hm : CpiHandlerFree m)
     {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} {hCpi : VerifyCpiHandler}
     {a : α} {s' : SvmState} (h : m (serializeTxWithCpi c ms sg ix pid hCpi) = .ok a s') :
     m (serializeTx c ms sg ix pid) = .ok a { s' with cpiHandler := defaultCpiHandler } :=

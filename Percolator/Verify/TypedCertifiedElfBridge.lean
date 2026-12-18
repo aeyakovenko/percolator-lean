@@ -72,16 +72,65 @@ theorem op_ne_of_lt_le {op k : UInt8} {n : Nat} (hGe : n ≤ op.toNat) (hLt : k.
     op ≠ k := fun h => by
   subst h
   omega
-theorem beq_false_of_toNat_lt {op k : UInt8} (h : k.toNat < op.toNat) : (op == k) = false :=
-  beq_false_of_ne fun e => by
-    subst e
-    omega
+abbrev OpcodeRows := List (UInt8 × (Ptr → SolanaM Unit))
 
-/-- Closes `dispatch x.ptr s = .err code s` once `hEq` rewrites `dispatch` into its opcode `if` chain and
-    `hGe : n ≤ op.toNat` puts `op` past every arm. -/
-macro "opcode_tail_err " hEq:term " with " hGe:term : tactic => `(tactic| (
-  rw [$hEq:term]
-  simp (disch := exact Nat.lt_of_lt_of_le (by decide) $hGe) [beq_false_of_toNat_lt, SolanaM.fail]))
+def selectOp (rows : OpcodeRows) (bad : UInt64) (op : UInt8) (input : Ptr) : SolanaM Unit :=
+  rows.foldr (fun r rest => if op == r.1 then r.2 input else rest) (SolanaM.fail bad)
+
+def dispatchRows (rows : OpcodeRows) (bad : UInt64) (input : Ptr) : SolanaM Unit := do
+  let (_, _, ix, _) ← parseIxOnly input
+  SolanaM.require (ix.len >= 1) Err.invalidInstructionData
+  let op ← loadU8 ix.ptr 0
+  selectOp rows bad op input
+
+theorem dispatchRows_eq (rows : OpcodeRows) (bad : UInt64) {op : UInt8} {input : Ptr} {s : SvmState}
+    (hOp : OpcodeInput op input s) : dispatchRows rows bad input s = selectOp rows bad op input s := by
+  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
+  simp only [dispatchRows, bind_ok hP, bind_ok hR, bind_ok hL]
+
+theorem selectOp_iff {rows : OpcodeRows} {bad : UInt64} {op : UInt8} {input : Ptr} {s post : SvmState}
+    (unique : (rows.map Prod.fst).Nodup) :
+    selectOp rows bad op input s = .ok () post ↔ ∃ h, (op, h) ∈ rows ∧ h input s = .ok () post := by
+  unfold selectOp
+  induction rows with
+  | nil => simp [SolanaM.fail]
+  | cons row rows ih =>
+    obtain ⟨k, f⟩ := row
+    obtain ⟨fresh, tail⟩ := List.nodup_cons.mp unique
+    rw [List.foldr_cons]
+    by_cases eq : op = k
+    · subst op
+      have absent (h : Ptr → SolanaM Unit) : (k, h) ∉ rows :=
+        fun mem => fresh (List.mem_map.mpr ⟨_, mem, rfl⟩)
+      simp [absent]
+    · simpa [eq] using ih tail
+
+theorem dispatchRows_iff {rows : OpcodeRows} {bad : UInt64} {input : Ptr} {s post : SvmState}
+    (unique : (rows.map Prod.fst).Nodup) :
+    dispatchRows rows bad input s = .ok () post ↔
+      ∃ h, (∃ op, OpcodeInput op input s ∧ (op, h) ∈ rows) ∧ h input s = .ok () post := by
+  constructor
+  · intro run
+    obtain ⟨⟨n, acc, ix, pid⟩, t, parse, next⟩ := (bind_ok_iff ..).mp run
+    cases PureM.parseIxOnly input s _ t parse
+    obtain ⟨_, _, check, _⟩ := (bind_ok_iff ..).mp next
+    have parsed : OpcodeInput (s.readU8 ix.ptr) input s :=
+      ⟨n, acc, ix, pid, parse, UInt64.le_iff_toNat_le.mp (of_decide_eq_true ((require_ok_iff ..).mp check).1), rfl⟩
+    obtain ⟨h, mem, ok⟩ := (selectOp_iff unique).mp ((dispatchRows_eq rows bad parsed).symm.trans run)
+    exact ⟨h, ⟨_, parsed, mem⟩, ok⟩
+  · rintro ⟨h, ⟨op, parsed, mem⟩, ok⟩
+    exact (dispatchRows_eq rows bad parsed).trans ((selectOp_iff unique).mpr ⟨h, mem, ok⟩)
+
+theorem selectOp_past {rows : OpcodeRows} {bad : UInt64} {op : UInt8} {input : Ptr} {s : SvmState}
+    {n : Nat} (ge : n ≤ op.toNat) (lt : rows.all (fun r => r.1.toNat < n)) :
+    selectOp rows bad op input s = .err bad s := by
+  unfold selectOp
+  induction rows with
+  | nil => rfl
+  | cons r rows ih =>
+    simp only [List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at lt
+    have ne : op ≠ r.1 := fun e => Nat.not_lt_of_le ge (e ▸ lt.1)
+    simpa [ne] using ih lt.2
 theorem u64_add_mul_toNat_noWrap {base i stride : UInt64}
     (hNW : base.toNat + i.toNat * stride.toNat < 2 ^ 64) :
     (base + i * stride).toNat = base.toNat + i.toNat * stride.toNat := by

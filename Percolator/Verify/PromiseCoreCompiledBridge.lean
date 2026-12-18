@@ -6,6 +6,7 @@ Handler summaries require successful runs within the transaction and CPI bounds 
 import LeanSVM.Verify.WitnessAuto
 import Percolator.Verify.AbstractWorld
 import Percolator.Verify.PromiseCoreWaveHandlersLiq
+import Percolator.Verify.PromiseLinkedCoreCpi
 
 namespace Percolator.Verify.PromiseCoreCompiledBridge
 
@@ -86,24 +87,77 @@ theorem compiled_trace_abstract_solvency {tw : TypedWorld} {log : List StepRec} 
   ⟨absRel_abstractOf _ _, compiled_trace_lifts_inv (fun _ _ _ h => coreStep_image_preserves_solvency h)
     (absSolvent_of_inv h₀ (absRel_abstractOf _ _)) (coreTrace_of_typedChainTrace tr h₀)⟩
 /-- Account visibility at the next transaction boundary. The pinned SDK retains zero-lamport writes. -/
-def reap (c : AccountDb) : AccountDb :=
-  { c with accts := fun k => (c.accts k).filter (fun a => a.lamports != 0)
+def reap (ms : List TxAccMeta) (c : AccountDb) : AccountDb :=
+  { c with accts := fun k => (c.accts k).filter (fun a => !metaIsWritable ms k || a.lamports != 0)
            keysConsistent := fun k a h => c.keysConsistent k a (Option.filter_eq_some_iff.mp h).1 }
 
-theorem reap_lookup {c : AccountDb} {k a} (h : c.accts k = some a) :
-    (reap c).accts k = if a.lamports = 0 then none else some a := by
-  simp [reap, h, Option.filter]
+theorem reap_lookup {ms : List TxAccMeta} {c : AccountDb} {k a} (h : c.accts k = some a) :
+    (reap ms c).accts k = if metaIsWritable ms k ∧ a.lamports = 0 then none else some a := by
+  cases hw : metaIsWritable ms k
+  all_goals simp [reap, h, Option.filter, hw]
+
+/-- Exactly the canonical writable slot is exposed, unless the write drains it. -/
+theorem reap_writable {c ms sg t k} (hw : metaIsWritable ms k = true)
+    {j : Nat} (hj : j < ms.length) (key : (ms[j]'hj).key = k)
+    (nd : ((txAccSpecs c ms sg)[j]'(by rwa [txAccSpecs_length])).isDup = false) :
+    (reap ms (commitTx c ms sg t)).accts k =
+      let a := readChainAcctFromSlot t k (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j) (c.acctOrEmpty k).executable
+      if a.lamports = 0 then none else some a := by
+  simpa only [hw, true_and] using reap_lookup (ms := ms) (commitTx_writable_at_slot c ms sg t hw hj key nd)
+
+theorem reap_readOnly {c ms sg t k} (ro : metaIsWritable ms k = false) :
+    (reap ms (commitTx c ms sg t)).accts k = c.accts k := by
+  simp [reap, commitTx_readOnly_eq c ms sg t ro, ro, Option.filter]
+  cases c.accts k
+  all_goals rfl
+
+open Percolator.Verify.PromiseCoreWaveHandlersSimple in
+/-- Close deletes the source and pays its full balance, even when the recipient aliases the signer. -/
+theorem close_reaped {c ms sg ix p t hCpi} (bounds : AgaveTxBounds c ms sg ix)
+    (op : byteArrayRead ix 0 = IxOp.closeAccount)
+    (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix p hCpi) = .ok () t) :
+    ∃ b : Core.SimpleOps.CloseAccountAccs.Bundle c ms sg ix p, b.authorityKey ∈ sg ∧ b.accKey ≠ b.destKey ∧
+      let next := reap ms (commitTx c ms sg t)
+      next.accts b.accKey = none ∧ (next.acctOrEmpty b.destKey).lamports.toNat =
+        (c.acctOrEmpty b.accKey).lamports.toNat + (c.acctOrEmpty b.destKey).lamports.toNat := by
+  obtain ⟨o, code, h⟩ := routeOK bounds run
+  cases PromiseLinkedCoreCpi.code_inj (p := .closeAccount) (code.symm.trans op)
+  obtain ⟨b, sig, ne, wi, ⟨src, dst, hs, hd, zero, total⟩, -⟩ := handleCloseAccount_spec bounds
+    (to_default (by cpi_free_loops : CpiHandlerFree (handleCloseAccount ACC_MEM_LO)) h)
+  simp only [commitTx, commitAcctsGo_with_cpi] at hs hd
+  change (commitTx c ms sg t).accts b.accKey = some src at hs
+  change (commitTx c ms sg t).accts b.destKey = some dst at hd
+  refine ⟨b, sig, ne, ?_, ?_⟩
+  · exact (reap_lookup hs).trans (ite_eq_left ⟨wi, zero⟩)
+  · rw [← total]
+    have lookup := reap_lookup (ms := ms) hd
+    split at lookup
+    · simp [Chain.acctOrEmpty, lookup, ‹_ ∧ dst.lamports = 0›.2]
+    · simp [Chain.acctOrEmpty, lookup]
 
 /-- Reap between transactions, including before the next account parse. -/
 inductive ReapedTrace (w : TypedWorld) : List StepRec → AccountDb → AccountDb → Prop where
   | refl (c) : ReapedTrace w [] c c
-  | step {log c x raw kind} (tr : ReapedTrace w log c x) (run : TypedChainStep w kind x raw) :
-      ReapedTrace w (log ++ [⟨kind, x, reap raw⟩]) c (reap raw)
+  | step {log c x raw kind} (tr : ReapedTrace w log c x) (run : TypedChainStep w kind x raw)
+      (ms : List TxAccMeta) :
+      ReapedTrace w (log ++ [⟨kind, x, reap ms raw⟩]) c (reap ms raw)
 
-private theorem reap_inv {w : TypedWorld} {c : AccountDb} (inv : w.Inv c)
-    (dex : (reap c).accts w.dexKey ≠ none) (vault : (reap c).accts w.vaultKey ≠ none) : w.Inv (reap c) := by
+/-- Use the same account metadata for the dispatch, commit, and deletion pass. -/
+theorem ReapedTrace.dispatch {w : TypedWorld} {log c x ms sg ix t hCpi} (tr : ReapedTrace w log c x)
+    (bounds : AgaveTxBounds x ms sg ix) (pol : CpiPolicyAgave w.progId hCpi)
+    (esc : Token2022NoOwnerEscalation w.progId hCpi)
+    (sig : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas sg)
+    (scope : w.TxVaultScope x ms sg ix hCpi)
+    (run : Core.dispatch ACC_MEM_LO (serializeTxWithCpi x ms sg ix w.progId hCpi) = .ok () t) :
+    let next := reap ms (commitTx x ms sg t)
+    ∃ o : LiveOp, byteArrayRead ix 0 = o.code ∧ ReapedTrace w (log ++ [⟨.live o, x, next⟩]) c next := by
+  obtain ⟨o, code, h⟩ := routeOK bounds run
+  exact ⟨o, code, tr.step (.live o x ms sg ix hCpi t bounds pol esc sig h (scope o t code run)) ms⟩
+
+private theorem reap_inv {ms : List TxAccMeta} {w : TypedWorld} {c : AccountDb} (inv : w.Inv c)
+    (dex : (reap ms c).accts w.dexKey ≠ none) (vault : (reap ms c).accts w.vaultKey ≠ none) : w.Inv (reap ms c) := by
   obtain ⟨d, v, hd, own, pda, buckets, hv, tok, mint, owner, del, cls, backed, mk, pf⟩ := inv
-  have keep {k a} (h : c.accts k = some a) (live : (reap c).accts k ≠ none) : (reap c).accts k = some a := by
+  have keep {k a} (h : c.accts k = some a) (live : (reap ms c).accts k ≠ none) : (reap ms c).accts k = some a := by
     rw [reap_lookup h] at live ⊢
     split at live
     · contradiction
@@ -121,15 +175,15 @@ theorem reaped_trace_safety {w : TypedWorld} {log c c'} (tr : ReapedTrace w log 
       ∃ r ∈ log, r.post.accts k = none ∨ ∃ b, r.post.accts k = some b ∧ IsRetiredAcct w.progId b := by
   induction tr with
   | refl => exact ⟨inv, fun _ a ha hm hd => .inl ⟨a, ha, hm, hd, rfl⟩⟩
-  | @step log c x raw kind _ run ih =>
+  | @step log c x raw kind _ run ms ih =>
     obtain ⟨hx, prev⟩ := ih inv fun r hr => live r (List.mem_append_left _ hr)
     obtain ⟨hi, fr, -⟩ := run.facts (core_wave_handlers w) hx
-    have last : (⟨kind, x, reap raw⟩ : StepRec) ∈ log ++ [⟨kind, x, reap raw⟩] := by simp
+    have last : (⟨kind, x, reap ms raw⟩ : StepRec) ∈ log ++ [⟨kind, x, reap ms raw⟩] := by simp
     obtain ⟨d, v⟩ := live _ last
     refine ⟨reap_inv hi d v, fun k a ha hm hd => ?_⟩
     rcases prev k a ha hm hd with ⟨b, hb, bm, bd, same⟩ | ⟨r, hr, ended⟩
     · obtain ⟨t, ht, kept⟩ := fr.2.1 k b hb bm bd
-      have post := reap_lookup ht
+      have post := reap_lookup (ms := ms) ht
       split at post
       · exact .inr ⟨_, last, .inl post⟩
       rcases kept with ⟨tm, td, rules⟩ | retired

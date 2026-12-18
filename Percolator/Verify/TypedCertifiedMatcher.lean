@@ -1,14 +1,7 @@
 import Percolator.Verify.TypedCertifiedElfBridge
 import Percolator.Verify.TypedMatcherSpecs
 
-/-!
-Certified-ELF composition leaf for `Percolator.Matcher` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`TypedCertifiedElfBridge`) with `Matcher.entrypoint` /
-`Matcher.dispatch` security specs, explicit `machineSvmState z` readback, unknown-opcode
-rejection, and `Chain` commit lifting.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked Matcher handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
@@ -21,15 +14,11 @@ def expectedSha256Hex : String := "54e478a0a3c63238912ce51a9230a515c4d947a391a73
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     Matcher.entrypoint input s = (0, post) ↔ Matcher.dispatch input s = .ok () post :=
   runEntry_ok_iff
-theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState}
-    (hOp : OpcodeInput op input s) :
-    Matcher.dispatch input s =
-      (if op == 0 then handleInitPropAmm input
-       else if op == 1 then handleUpdatePropAmm input
-       else if op == 2 then handlePropAmmQuote input
-       else SolanaM.fail PErr.invalidInstruction) s := by
-  obtain ⟨_, _, _, _, hP, hR, hL⟩ := opcode_prefix_ok hOp
-  simp only [Matcher.dispatch, bind_ok hP, bind_ok hR, bind_ok hL]
+def rows : OpcodeRows :=
+  [(0, handleInitPropAmm), (1, handleUpdatePropAmm), (2, handlePropAmmQuote)]
+theorem dispatch_eq_of_opcode {op : UInt8} {input : Ptr} {s : SvmState} (hOp : OpcodeInput op input s) :
+    Matcher.dispatch input s = selectOp rows PErr.invalidInstruction op input s :=
+  dispatchRows_eq rows PErr.invalidInstruction hOp
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 
@@ -68,7 +57,7 @@ theorem certified_matcher_config_requires_authority
           (machineSvmState z).mem y = s.mem y)) := by
   have hDisp := entry_ok_iff.mp hEntry
   have hRun : handleUpdatePropAmm x.ptr s = .ok () post := by
-    simpa [dispatch_eq_of_opcode hOp] using hDisp
+    simpa [dispatch_eq_of_opcode hOp, selectOp, rows] using hDisp
   obtain ⟨a, z, hW⟩ := checked_cursor_refines_dispatch_ok art obs hDisp
   obtain ⟨hS, hWr, hAuth, hOwn, hMag, hLen, hIx, hSp, hFill,
     hPMag, hPOwn, hPProg, hPSp, hPImp, hPFill, hFrame⟩ :=
@@ -129,7 +118,7 @@ theorem certified_matcher_quote_bounds
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → ¬ inSpanNat (dataPtr ctx) 144 y → mz.mem y = s.mem y) := by
   have hDisp := entry_ok_iff.mp hEntry
   have hRun : handlePropAmmQuote x.ptr s = .ok () post := by
-    simpa [dispatch_eq_of_opcode hOp] using hDisp
+    simpa [dispatch_eq_of_opcode hOp, selectOp, rows] using hDisp
   obtain ⟨a, z, hW⟩ := checked_cursor_refines_dispatch_ok art obs hDisp
   obtain ⟨hND, hWr, hOwn, hLen, hMag, hPau, hN, hIx, hL1, hL8, hA1, hA8,
     hPMag, hPSt, hPSeq, hLegs, hPOwn, hPSp, hPImp, hPFill, hPPau, hPAlc, hPMkts, hFrame⟩ :=
@@ -178,13 +167,9 @@ theorem certified_matcher_unknown_opcode_rejects
     (obs : CheckedCursorRuntimeObligations art Matcher.dispatch lowerPriv x s)
     (hOp : OpcodeInput op x.ptr s) (hGe : 3 ≤ op.toNat) :
     CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (by opcode_tail_err dispatch_eq_of_opcode hOp with hGe) (by decide)
+  checked_cursor_refines_err_nonzero art obs
+    ((dispatch_eq_of_opcode hOp).trans (selectOp_past hGe (by decide))) (by decide)
 
-/-- Persistent `Chain` commit lift for any succeeding `Matcher.dispatch` transaction. -/
-theorem certified_matcher_chain_txn_commit : CursorChainCommit art Matcher.dispatch :=
-  lift_chain_txn_cursor_to_checked_elf art
-
-/-- Full replay-certificate `Chain` commit lift for `Matcher.dispatch` (`CursorReplayChainCommit`). -/
 theorem certified_matcher_full_cursor_replay_chain_commit (cert : FullCursorReplayCertificate) :
     CursorReplayChainCommit cert Matcher.dispatch expectedElfSize expectedSha256Hex :=
   fullCursorReplay_chain_commit cert _
