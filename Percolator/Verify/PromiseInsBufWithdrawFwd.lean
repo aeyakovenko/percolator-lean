@@ -575,10 +575,7 @@ private theorem paid_change {u t : SvmState}
       (v.readU64 (a j + ABI.accDataLenOffset)).toNat) : Survives s t (a j) := by
     obtain ⟨span, clean⟩ := h.headers j hj
     have pre := HdrEq.of_avoids reach.2.1 span clean
-    have marshal : HdrEq v u (a j) :=
-      HdrEq.of_unchanged span fun ptr hx => (spec.wire.above ptr (Nat.le_trans hi (Nat.le_trans span.1 hx.1))).symm
-    exact ⟨live.funded, live.owned.trans (pre.trans marshal).owner,
-      live.length.trans (congrArg UInt64.toNat pre.dataLen)⟩
+    exact CpiHeader.Live.before_call pre span hi spec.wire.above live
   refine ⟨effect, survive 4 (by decide) headers.1, fun member classic room => ?_⟩
   have hd := h.headers 5 (by decide)
   have ht := h.headers 8 (by decide)
@@ -602,7 +599,7 @@ private theorem paid_change {u t : SvmState}
     dst wrD mode lenD tok
   dsimp only at credit
   rw [show u.readU64 (((layoutV).call.inv u).dataPtr + 1) = pay from amt] at credit
-  exact ⟨credit.2, survive 5 (by decide) (headers.2 (show 3 < 7 by decide) dst wrD mode tok)⟩
+  exact ⟨credit.2.1, survive 5 (by decide) credit.2.2⟩
 
 
 open LeanSVM.Verify.TxCommitFrame
@@ -762,23 +759,6 @@ theorem Settlement.of_inputs {amount : UInt64} (result : Settlement reg d fb lin
   exact ⟨site, reach, fun core inputs cfg =>
     run (core.ready h reach cfg reach.2.2.1.1 inputs) cfg⟩
 
-private theorem final_header {j : Fin 10} {before t post : SvmState}
-    (serialized : b.sPre.mem = before.mem)
-    (nd : b.nonDup j = true) (same : t.mem = post.mem) (alive : Survives before t (b.slotPtr j.val)) :
-    CpiHeader.Live post (b.slotPtr j.val) (b.acct j).owner (b.acct j).data.size := by
-  obtain ⟨_, bound, _, _, owner, _, len, _⟩ := b.slot_info nd
-  have size := congrArg UInt64.toNat len
-  change (b.sPre.readU64 (b.slotPtr j.val + ABI.accDataLenOffset)).toNat =
-    (UInt64.ofNat (b.acct j).data.size).toNat at size
-  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at size
-  have word (z) : post.readU64 z = t.readU64 z := congrArg (fun mem => memReadU64 mem z) same.symm
-  have own : accOwner post (b.slotPtr j.val) = accOwner t (b.slotPtr j.val) :=
-    congrArg (fun mem => memReadPubkey mem (ownerPtr (b.slotPtr j.val))) same.symm
-  have prior := congrArg (fun mem => memReadPubkey mem (ownerPtr (b.slotPtr j.val))) serialized.symm
-  have sz := congrArg (fun mem => memReadU64 mem (b.slotPtr j.val + ABI.accDataLenOffset)) serialized.symm
-  exact ⟨fun zero => alive.funded ((word _).symm.trans zero), own.trans (alive.owned.trans (prior.trans owner)),
-    (congrArg UInt64.toNat (word _)).trans (alive.length.trans ((congrArg UInt64.toNat sz).trans size))⟩
-
 /-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
     Under the nested success and caller checks, the market survives with its original owner and size.
     With Core linked, the classic SPL destination survives and receives the same amount. -/
@@ -801,7 +781,7 @@ theorem linked_withdraw
     cases log
     rfl
   refine ⟨?_, fun member classic unique size => ?_⟩
-  · obtain ⟨live, own, len⟩ := final_header (before := start) (j := mk) b rfl nd same change.2.1
+  · obtain ⟨live, own, len⟩ := CpiHeader.Live.of_slot (before := start) (j := mk) b rfl nd same change.2.1
     have before := record_before h.mktMem h.marketClean reach spec.wire
     obtain ⟨op, _, which, -⟩ := drawOp ((start).readU8 (b.dataPtr 0 + InsPoolOff.poolKind))
     obtain ⟨_, _, _, _, _, _, sz, _, wr, _⟩ := b.slot_info nd
@@ -830,7 +810,7 @@ theorem linked_withdraw
       rw [programs, config.2.1]
       exact member) classic
       (Nat.le_trans (by decide : 72 ≤ (165 : UInt64).toNat) (Nat.le_of_eq (congrArg UInt64.toNat data.symm)))
-    obtain ⟨live, own, len⟩ := final_header (before := start) (j := dest) b rfl unique same alive
+    obtain ⟨live, own, len⟩ := CpiHeader.Live.of_slot (before := start) (j := dest) b rfl unique same alive
     exact commitEffect (i := dest) (s := u) (t := t) (svm_codec VaultTokenFields)
       (fun pre out => pre.amount.toNat + (exitAmount start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
       writable live own len fit before after credit

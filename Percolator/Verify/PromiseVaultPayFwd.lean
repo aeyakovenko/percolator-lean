@@ -655,14 +655,11 @@ private theorem Ready.later (h : Ready s i specs width) {j : Nat} (lo : 3 ≤ j)
 private theorem Debited.header (d : Debited s i specs t) (h : Ready s i specs width)
     {j : Nat} (lo : 3 ≤ j) (lt : j < specs.length) :
     t.mem (a j) = s.mem (a j) ∧
-    t.readU64 (a j + ABI.accDataLenOffset) = s.readU64 (a j + ABI.accDataLenOffset) := by
-  obtain ⟨low, _, high⟩ := h.later lo lt
-  have k : ABI.accDataLenOffset.toNat = 80 := rfl
-  have eq : (a j + ABI.accDataLenOffset).toNat = (a j).toNat + 80 := u64_add_toNat_noWrap (by omega)
-  refine ⟨d.rest _ low (by omega), readU64_eq_of_memEqRange (by omega) (fun z hz => ?_)⟩
-  unfold inSpan at hz
-  have : (8 : UInt64).toNat = 8 := rfl
-  exact d.rest z (by omega) (by omega)
+    HdrEq s t (a j) := by
+  obtain ⟨low, span⟩ := h.later lo lt
+  have hi := span.2
+  refine ⟨d.rest _ low (by omega), HdrEq.of_unchanged span (fun z hz => ?_)⟩
+  exact (d.rest z (Nat.le_trans low hz.1) (Nat.lt_of_le_of_lt hz.2 hi)).symm
 
 private theorem Debited.walk (d : Debited s i specs t) (h : Ready s i specs width)
     {j n : Nat} (lo : 3 ≤ j) (fit : j + n ≤ specs.length) :
@@ -673,10 +670,10 @@ private theorem Debited.walk (d : Debited s i specs t) (h : Ready s i specs widt
     have lt : j < specs.length := by omega
     have slot := h.valid.slotsValid j lt
     simp only [ValidAccSlot, h.nd j lt, Bool.false_eq_true, ↓reduceIte] at slot
-    obtain ⟨dup, len⟩ := d.header h lo lt
+    obtain ⟨dup, hdr⟩ := d.header h lo lt
     rw [List.range'_succ, List.map_cons]
     exact .step (h.later lo lt).2 (dup.trans slot.1)
-      (LinkedCpiAuto.nextCursor_of_hdr_agree dup (fun _ => len) (h.valid.nextCursor_at lt))
+      (LinkedCpiAuto.nextCursor_of_hdr_agree dup (fun _ => hdr.dataLen) (h.valid.nextCursor_at lt))
       (ih (by omega) (by omega))
 
 local notation "tailViews" => List.map (accPtr i specs) (List.range' 11 (UInt64.toNat markets))
@@ -751,15 +748,6 @@ variable {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {linked :
 local notation "pid" => accKey s (a 10)
 local notation "runtime" => linkedCore reg (d + 1) fb (caller :: stack) linked
 
-private theorem Debited.key (de : Debited s i specs t) (h : Ready s i specs width)
-    {j : Nat} (lo : 3 ≤ j) (lt : j < specs.length) : accKey t (a j) = accKey s (a j) := by
-  obtain ⟨low, _, high⟩ := h.later lo lt
-  have eq : (keyPtr (a j)).toNat = (a j).toNat + 8 := u64_add_ofNat_toNat_noWrap (k := 8) (by omega)
-  refine readPubkey_eq_of_memEqRange (by omega) (fun z hz => ?_)
-  unfold inSpan at hz
-  have : (32 : UInt64).toNat = 32 := rfl
-  exact de.rest z (by omega) (by omega)
-
 private theorem paid_change {v : SvmState}
     (h : Ready s i specs width) (reach : AtCore s i specs t) (limit : markets ≤ MAX_LEGS)
     (acc : accounts t) (cfg : Registered pid reg fb caller stack) (handler : t.cpiHandler = runtime)
@@ -768,14 +756,15 @@ private theorem paid_change {v : SvmState}
     (funds : CalleeFunds u.mem ((packet t).call.inv u))
     (spec : CpiForwardSpec t u v (packet t).call (a 10) ⟨buf t + 1120, 9⟩ (packet t).entries views 1208)
     (bytes : memReadBytes u.mem ((packet t).call.inv u).dataPtr 9 = [IxOp.withdrawCollateral] ++ u64ToLeBytes pay) :
-    (splBalance u (a 3)).toNat + (pay).toNat = (splBalance v (a 3)).toNat := by
+    (splBalance u (a 3)).toNat + (pay).toNat = (splBalance v (a 3)).toNat ∧
+      CpiHeader.Live v (a 3) (accOwner s (a 3)) (s.readU64 (a 3 + ABI.accDataLenOffset)).toNat := by
   obtain ⟨tag, amt⟩ := amount_packet bytes
   have hi := reach.1.2
   have de := reach.2.1
   have ten : 10 < specs.length := h.length
   have hp := (h.later (by decide) ten).2
   have prog := (isProgInv_iff_readPubkey pid u _).mpr
-    ((spec.wire.programKey_inAccMem hp hi).trans (de.key h (by decide) ten))
+    ((spec.wire.programKey_inAccMem hp hi).trans (de.header h (by decide) ten).2.key)
   have eq : (packet t).entries.map Prod.fst = views := by
     simp [layout, TypedInsCpiForward.withdrawEntries, List.map_map, Function.comp_def]
   obtain ⟨res, nd⟩ := ordered spec.wire hi acc.mems eq acc.distinct
@@ -787,7 +776,7 @@ private theorem paid_change {v : SvmState}
     (by
       intro z hz
       obtain ⟨j, lo, lt, rfl⟩ := h.indices limit z hz
-      exact (de.header h lo lt).2)
+      exact (de.header h lo lt).2.dataLen)
     acc.distinct spec.wire.infosEnd
   have fit : ((packet t).call.inv u).dataPtr.toNat + 9 ≤ 2 ^ 64 := by
     rw [spec.wire.dataPtr]
@@ -798,7 +787,7 @@ private theorem paid_change {v : SvmState}
   have token : accKey u (a 9) = splTokenProgId :=
     (keyAbove_window (AccWindow.of_inAccMem (acc.mems (a 9) (by simp)))
       (fun pt hx => spec.wire.above pt (Nat.le_trans hi hx))).trans
-        ((de.key h (by decide) (by omega : 9 < specs.length)).trans classic)
+        ((de.header h (by decide) (by omega : 9 < specs.length)).2.key.trans classic)
   have wr := spec.ok.writable_view (i := 3) (w := 1) (sg := 0) (infoPtr := ip + 56 + 56 + 56)
     spec.wire hi (AccWindow.of_inAccMem (acc.mems (a 3) (by simp))) rfl (by decide)
     (acc.writable (a 3) (by simp))
@@ -806,7 +795,7 @@ private theorem paid_change {v : SvmState}
     rw [spec.wire.infos]
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   have size : 72 ≤ (t.readU64 (a 3 + ABI.accDataLenOffset)).toNat :=
-    (de.header h (by decide) (by omega : 3 < specs.length)).2.symm ▸ room
+    (de.header h (by decide) (by omega : 3 < specs.length)).2.dataLen.symm ▸ room
   have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
   have enough : 3 < (expectedCpiInfosList t ip views).length := by simp [expectedCpiInfosList]
   have credit := linked_core_credit .collateral spec.ok.run (spec.wire.handler.trans handler)
@@ -816,7 +805,9 @@ private theorem paid_change {v : SvmState}
       exact fun _ => token)
   dsimp only at credit
   rw [show u.readU64 (((packet t).call.inv u).dataPtr + 1) = pay from amt] at credit
-  exact credit.2
+  have before := (de.header h (by decide) (by omega : 3 < specs.length)).2
+  have span := acc.mems (a 3) (by simp)
+  exact ⟨credit.2.1, CpiHeader.Live.before_call before span hi spec.wire.above credit.2.2⟩
 
 open LeanSVM.Verify.TxCommitFrame Percolator.Verify.AbstractVaultSpecs
 
@@ -856,9 +847,7 @@ local notation "finish" => executeChainTxnWithLinkedCpi c progId PercolatorVault
 variable (reg d fb linked caller stack) in
 abbrev Settlement : Prop :=
     Paid start ACC_MEM_LO b.specs reg d fb linked caller stack fun post =>
-      post.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) ≠ 0 →
-      accOwner post (b.slotPtr 3) = (b.acct dest).owner →
-      (post.readU64 (b.slotPtr 3 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
+      CpiHeader.Live post (b.slotPtr 3) (b.acct dest).owner (b.acct dest).data.size ∧
       ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
         (b.acct dest).splAmount.toNat + (quote start ACC_MEM_LO b.specs).toNat = acct.splAmount.toNat
 
@@ -881,7 +870,7 @@ theorem linked_withdraw
   change b.sPre.readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = UInt64.ofNat (b.acct dest).data.size at sz
   rw [size] at sz
   have data : (start).readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = 165 := sz
-  have credit := paid_change h reach limit acc cfg handler (kept.2.2.symm ▸ member) classic
+  obtain ⟨credit, survived⟩ := paid_change h reach limit acc cfg handler (kept.2.2.symm ▸ member) classic
     (Nat.le_trans (by decide : 72 ≤ (165 : UInt64).toNat) (Nat.le_of_eq (congrArg UInt64.toNat data.symm)))
     funds spec bytes
   refine ⟨post, called, credit, fun gate => ?_⟩
@@ -889,7 +878,9 @@ theorem linked_withdraw
   have code : CheckedDispatch.OpcodeInput 3 ACC_MEM_LO start := ⟨_, _, _, _, h.valid.parseIxOnly_valid, ixLen, op⟩
   have runOk := (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode code).trans
     (reach.finish called gate.1 gate.2)
-  refine ⟨runOk, fun alive own len => ?_⟩
+  have dst := CpiHeader.Live.of_slot (j := dest) (before := start) (t := post) (post := post)
+    b rfl wr.1 rfl survived
+  refine ⟨runOk, dst, ?_⟩
   unfold executeChainTxnWithLinkedCpi
   simp only [runOk]
   have lt := Nat.lt_of_lt_of_le (by decide : 3 < 11) h.length
@@ -904,7 +895,7 @@ theorem linked_withdraw
   have fit : VaultTokenFields.size.toNat ≤ (b.acct dest).data.size := size ▸ by decide
   exact commitEffect (i := dest) (s := staged) (t := post) (svm_codec VaultTokenFields)
     (fun pre out => pre.amount.toNat + (quote start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
-    wr alive own len fit before (fun _ _ => rfl) credit
+    wr dst.funded dst.owned dst.length fit before (fun _ _ => rfl) credit
 
 open LeanSVM.Verify.LinkedCpiAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto

@@ -455,7 +455,8 @@ theorem tok_commit (b : Slots c metas signers ix pid) {i mint : Fin 7} (nd : b.n
       a'.splMint = b.key mint ∧ a'.splOwner = (b.acct i).splOwner ∧ a'.splState = 1 ∧
       byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct i).data 0 ∧
       a'.splDelegateOpt = t.readU32 (b.dataPtr i.val + 72) ∧ a'.splAmount = splBalance t (b.slotPtr i.val) ∧
-      a'.splCloseAuthOpt = t.readU32 (b.dataPtr i.val + 129) := by
+      a'.splCloseAuthOpt = t.readU32 (b.dataPtr i.val + 129) ∧ a'.splIsNative = t.readU32 (b.dataPtr i.val + 109) ∧
+      a'.lamports = t.readU64 (b.slotPtr i.val + ABI.accLamportsOffset) := by
   have valid := FrameAuto.slot_spanValid (slotPrefix (b := b) (i := i) (w := 253)) nd
   have len := (header.readU64 (off := ABI.accDataLenOffset) valid (by decide)).trans length
   have lam := header.readU64 (off := ABI.accLamportsOffset) valid (by decide)
@@ -470,7 +471,8 @@ theorem tok_commit (b : Slots c metas signers ix pid) {i mint : Fin 7} (nd : b.n
   exact ⟨_, rd.lookup, rd.owner_eq, rd.data_size_eq.trans hz, postMint,
     (congrArg VaultTokenFields.wallet fields).trans wallet, (congrArg VaultTokenFields.state fields).trans state,
     (mintMagic _).symm.trans ((congrArg (·.w0.toUInt32) (postMint.trans mintPre.symm)).trans (mintMagic _)),
-    congrArg (·.delegateOpt) fields, congrArg (·.amount) fields, congrArg (·.closeOpt) fields⟩
+    congrArg (·.delegateOpt) fields, congrArg (·.amount) fields, congrArg (·.closeOpt) fields,
+    congrArg (·.nativeOpt) fields, rd.lamports_eq_read.trans lam⟩
 theorem eff_frame_slots {b : Slots c metas signers ix pid} (nd : ∀ i, b.nonDup i = true)
     {src dst mint auth : Fin 7} {s t : SvmState} {amount : UInt64}
     (eff : TokenEffectGen b src dst mint auth amount s t) :
@@ -504,12 +506,12 @@ theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
   have rbA := rb 1 (by decide) a.writable (funds.existing _ a.writable _ a.present)
   have hdr := rbD.readStruct (svm_codec Dex) d.fits
   obtain ⟨srcLive, dstLive⟩ := eff.funding funds
-  obtain ⟨s', hsc, hso, hssz, hsm, hsw, hss, hsmg, hsd, hsa, hsx⟩ := tok_commit b (nd src) eff.srcSize eff.srcWritable
-    srcLive
+  obtain ⟨s', hsc, hso, hssz, hsm, hsw, hss, hsmg, hsd, hsa, hsx, ns, ls⟩ :=
+    tok_commit b (nd src) eff.srcSize eff.srcWritable srcLive
     eff.spl.srcLen (eff.spl.srcOwner.trans eff.srcOwner.symm) (eff.spl.srcMint.trans eff.mintKey) eff.srcMintPre
     (eff.spl.srcOwnerKept.trans (congrArg VaultTokenFields.wallet eff.srcRead)) eff.spl.srcState sameSrc
-  obtain ⟨d2, hdc2, hdo2, hdsz2, hdm, hdw, hds, hdmg, hdd, hda, hx⟩ := tok_commit b (nd dst) eff.dstSize eff.dstWritable
-    dstLive
+  obtain ⟨d2, hdc2, hdo2, hdsz2, hdm, hdw, hds, hdmg, hdd, hda, hx, nt, lt⟩ :=
+    tok_commit b (nd dst) eff.dstSize eff.dstWritable dstLive
     eff.spl.dstLen (eff.spl.dstOwner.trans eff.dstOwner.symm) (eff.spl.dstMint.trans eff.mintKey) eff.dstMintPre
     (eff.spl.dstOwnerKept.trans (congrArg VaultTokenFields.wallet eff.dstRead)) eff.spl.dstState sameDst
   obtain ⟨_, funded, noOverflow, debit, credit⟩ := eff.spl.effect.2.resolve_left (eff.distinct ∘ And.left)
@@ -544,10 +546,37 @@ theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
       ⟨d2, hdc2, hdo2, hdsz2, hdm, hdw, hds,
         hdd.trans (eff.spl.dstDelegate.trans (congrArg VaultTokenFields.delegateOpt eff.dstRead)),
         noOverflow, hda.trans credit, hdmg, hx.trans ((kept _ (.inr rfl)).trans (congrArg (·.closeOpt) eff.dstRead))⟩,
-      creditWord⟩,
+      creditWord, ?_⟩,
     fun h22 => absurd (htok.symm.trans h22) (by decide), fun h22 => absurd (htok.symm.trans h22) (by decide),
     fun k old h0 h1 hs hd hk => ⟨old, (other_slots b funds.existing frSlots h0 h1 hs hd).1 old hk, rfl, rfl⟩,
     fun k h0 h1 hs ht => (other_slots b funds.existing frSlots h0 h1 hs ht).2⟩
+  intro dexSize stateSize
+  apply NativeAccounting.of_transfers
+  intro k z hz native
+  obtain ⟨srcFlow, dstFlow⟩ := eff.spl.reserves eff.distinct
+  by_cases hs : k = b.key src
+  · subst k
+    obtain rfl := Option.some.inj (hz.symm.trans hsc)
+    exact ⟨_, token_slot_present eff.srcSize, srcFlow.readback eff.srcOwner eff.srcSize
+      (congrArg VaultTokenFields.nativeOpt eff.srcRead) (congrArg VaultTokenFields.amount eff.srcRead)
+      eff.srcLam ns hsa ls native⟩
+  by_cases ht : k = b.key dst
+  · subst k
+    obtain rfl := Option.some.inj (hz.symm.trans hdc2)
+    exact ⟨_, token_slot_present eff.dstSize, dstFlow.readback eff.dstOwner eff.dstSize
+      (congrArg VaultTokenFields.nativeOpt eff.dstRead) (congrArg VaultTokenFields.amount eff.dstRead)
+      eff.dstLam nt hda lt native⟩
+  have outside {i : Fin 7} {a : ChainAcct} (lookup : (commitTx c metas signers post).accts (b.key i) = some a)
+      (sz : a.data.size = (b.acct i).data.size) (ne : (b.acct i).data.size ≠ 165) : k ≠ b.key i := by
+    rintro rfl
+    exact ne (sz.symm.trans (Option.some.inj (lookup.symm.trans hz) ▸ native.2.1))
+  have frame := other_slots b funds.existing frSlots (outside rbD.lookup rbD.data_size_eq dexSize)
+    (outside rbA.lookup rbA.data_size_eq stateSize) hs ht
+  cases old : c.accts k with
+  | none => exact absurd ((frame.2 old z hz).2.symm.trans native.2.1) (by decide)
+  | some a =>
+    obtain rfl := Option.some.inj (hz.symm.trans (frame.1 a old))
+    exact ⟨_, rfl, native, rfl⟩
 theorem deposit_frame (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     {t post : SvmState} {amount : UInt64} (eff : TokenEffectGen b 3 5 4 2 amount b.sPre t)
     {dirty : List (Fin 7)} (tail : MemStackOr t post (TxCommitFrame.dirtyData b dirty))

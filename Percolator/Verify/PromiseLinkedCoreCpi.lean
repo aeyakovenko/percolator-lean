@@ -343,10 +343,14 @@ private theorem payout_credit {cs t : SvmState} {op : LiveOp}
     (run : CoreCpiRun pid inner linked mem proposed inv cs t op) (pay : Payout op)
     (funds : CalleeFunds mem inv) (policy : CpiPolicyAgave pid (fun m i => (inner m i).1))
     (ne : pid ≠ splToken2022ProgId) {resolved} (res : resolveCpiInfos mem inv = some resolved)
+    (nd : (resolved.map (cpiInfoKey mem)).Nodup) (hi : 3 < resolved.length)
+    (wr : cpiMetaAllowsWrite mem inv resolved[3] = true)
     (token : ∀ j : 6 < (calleeViewMetas mem inv).length, ((calleeViewMetas mem inv)[6]'j).key = splTokenProgId) :
     let amt := byteArrayReadU64 (calleeViewIx mem inv) 1
     let p := calleeData mem inv 3 + 64
-    0 < amt ∧ (cs.readU64 p).toNat + amt.toNat = (t.readU64 p).toNat := by
+    0 < amt ∧ (cs.readU64 p).toNat + amt.toNat = (t.readU64 p).toNat ∧
+      CpiHeader.Live t (accPtr ACC_MEM_LO (cpiCalleeAccSpecs mem inv) 3)
+        (memReadPubkey mem resolved[3].ownerPtr) resolved[3].dataLen.toNat := by
   let base := serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
     (calleeViewSigners mem inv) (calleeViewIx mem inv) pid cs.cpiHandler
   obtain ⟨bounds, pol, restore⟩ := run.view policy
@@ -366,7 +370,10 @@ private theorem payout_credit {cs t : SvmState} {op : LiveOp}
   case' buffer => obtain ⟨b, -, -, -, -, pos, -, -, -, -, post⟩ := spec.buffer handler
   all_goals
     have tok : b.key 6 = splTokenProgId := token (Nat.lt_of_lt_of_le (by decide : 6 < 7) b.hLen)
-    exact ⟨pos, (post.spl tok).credit⟩
+    have transfer := post.spl tok
+    obtain ⟨dst, committed, owned, len, -⟩ := transfer.dstCommit
+    exact ⟨pos, transfer.credit,
+      CpiHeader.of_commit res nd b 3 hi wr ⟨dst, committed, owned, len.trans transfer.dstSize.symm⟩⟩
 
 open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiSlotEffect
 
@@ -434,19 +441,22 @@ theorem linked_core_credit {op : LiveOp} (pay : Payout op)
       ((calleeViewMetas s.mem (call.inv s))[6]'j).key = splTokenProgId) :
     let amt := s.readU64 ((call.inv s).dataPtr + 1)
     let p := resolved[3].dataPtr + 64
-    0 < amt ∧ (s.readU64 p).toNat + amt.toNat = (t.readU64 p).toNat := by
+    0 < amt ∧ (s.readU64 p).toNat + amt.toNat = (t.readU64 p).toNat ∧
+      CpiHeader.Live t (views[3]'(geom.lenEq ▸ hi)) (memReadPubkey s.mem resolved[3].ownerPtr)
+        resolved[3].dataLen.toNat := by
   have callOk := signedCall_of_run step
   have write := committedWord callOk mode res geom hi passed wr 64 size (by decide)
   have ok := callOk.success
   rw [handler] at ok
   obtain ⟨cs, ct, o, run, words⟩ := linked_core_slot_words hReg hProg ok res nd geom hi wr
-  have credit := payout_credit run ((code_inj (run.opcode.2.trans tag)).symm ▸ pay) funds policy ne res token
+  have credit := payout_credit run ((code_inj (run.opcode.2.trans tag)).symm ▸ pay) funds policy ne res nd hi wr token
   have amt : byteArrayReadU64 (calleeViewIx s.mem (call.inv s)) 1 = s.readU64 ((call.inv s).dataPtr + 1) :=
     byteArrayReadU64_readByteArray s (call.inv s).dataPtr (call.inv s).dataLen.toNat 1 (len ▸ by decide) fit
   obtain ⟨pre, post⟩ := words 64 size
   dsimp only at credit ⊢
   rw [amt, pre, ← post, ← write] at credit
-  exact credit
+  exact ⟨credit.1, credit.2.1,
+    CpiHeader.writeback callOk run.writeback res nd geom hi passed wr (.inr mode) credit.2.2⟩
 
 /-- Every successful linked market transfer reaches the caller's actual post-CPI state. -/
 theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashChange}

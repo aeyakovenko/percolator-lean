@@ -529,12 +529,12 @@ theorem liq_fee_commit {hCpi : VerifyCpiHandler} {sF sC sPost : SvmState} {fee :
       fun x hx => (clean_of_slots (slots_of_data tail) (SlotFrameAuto.slotPrefix (i := Fin.castLE h7 i)
         (nd7 _ i.isLt) (by decide)) (nd7 _ i.isLt) (tokClean i hi) x hx).symm
     obtain ⟨srcLive, dstLive⟩ := eff.funding funds
-    obtain ⟨s', hsc, hso, hssz, hsm, hsw, hss, hsmg, hsd, hsa, hsx⟩ := tok_commit b7 (n7 5) eff.srcSize eff.srcWritable
-      srcLive
+    obtain ⟨s', hsc, hso, hssz, hsm, hsw, hss, hsmg, hsd, hsa, hsx, -⟩ :=
+      tok_commit b7 (n7 5) eff.srcSize eff.srcWritable srcLive
       eff.spl.srcLen (eff.spl.srcOwner.trans eff.srcOwner.symm) (eff.spl.srcMint.trans eff.mintKey) eff.srcMintPre
       (eff.spl.srcOwnerKept.trans (congrArg VaultTokenFields.wallet eff.srcRead)) eff.spl.srcState (same 5 (.inl rfl))
-    obtain ⟨d2, hdc, hdo, hdsz, hdm, hdw, hds, hdmg, hdd, hda, hdx⟩ := tok_commit b7 (n7 3) eff.dstSize eff.dstWritable
-      dstLive
+    obtain ⟨d2, hdc, hdo, hdsz, hdm, hdw, hds, hdmg, hdd, hda, hdx, -⟩ :=
+      tok_commit b7 (n7 3) eff.dstSize eff.dstWritable dstLive
       eff.spl.dstLen (eff.spl.dstOwner.trans eff.dstOwner.symm) (eff.spl.dstMint.trans eff.mintKey) eff.dstMintPre
       (eff.spl.dstOwnerKept.trans (congrArg VaultTokenFields.wallet eff.dstRead)) eff.spl.dstState (same 3 (.inr rfl))
     obtain ⟨_, funded, noOverflow, debit, credit⟩ := eff.spl.effect.2.resolve_left (eff.distinct ∘ And.left)

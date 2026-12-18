@@ -1,3 +1,4 @@
+import LeanSVM.Verify.AccountFunding
 import LeanSVM.Verify.SlotFrameAuto
 import Percolator.Verify.AbstractTradeAndLiqSpecs
 namespace Percolator.Verify.AbstractToken2022VaultCpi
@@ -165,6 +166,8 @@ structure SplPostGen (b : Slots c metas signers ix pid) (src dst mint : Fin 7) (
     a'.splCloseAuthOpt = (b.acct dst).splCloseAuthOpt
   credit : (splBalance b.sPre (b.slotPtr dst.val)).toNat + amount.toNat =
     (splBalance post (b.slotPtr dst.val)).toNat
+  accounting : (b.acct 0).data.size ≠ 165 → (b.acct 1).data.size ≠ 165 →
+    NativeAccounting c (commitTx c metas signers post)
 /-- Token-2022 changes balances and the ordinary delegate allowance/option, never lamports. -/
 def Token2022TransferFootprint (source dest : AccountView) (x : Ptr) : Prop :=
   inSpan (source.dataPtr + 64) 8 x ∨ inSpan (dest.dataPtr + 64) 8 x ∨

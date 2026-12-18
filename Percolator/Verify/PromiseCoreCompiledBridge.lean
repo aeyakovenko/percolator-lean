@@ -159,8 +159,28 @@ theorem LedgerTrace.typed {w : TypedWorld} {log c next} (hist : LedgerTrace w c 
     exact ⟨ih.1.commit accounting,
       ih.2.step (.live o _ _ _ _ _ _ bounds policy guard signed run ⟨ih.1.transfer _, seed⟩)⟩
 
+open Percolator.Verify.PromiseCoreWaveHandlers (slotKey TokenOp)
+open Percolator.Verify.PromiseCoreWaveHandlersVault (vaultOps_accounting)
+
+/-- Append any successful classic SPL vault transaction. Its funding follows from the trace prefix
+and the actual token transfer, with no balance assumption on this step. -/
+theorem LedgerTrace.classic {w : TypedWorld} {log start c ms sg ix h post} {o : LiveOp}
+    (tr : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)
+    (op : TokenOp o) (token : slotKey ms 6 = splTokenProgId)
+    (bounds : AgaveTxBounds c ms sg ix) (policy : CpiPolicyAgave w.progId h)
+    (guard : Token2022NoOwnerEscalation w.progId h)
+    (signed : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas sg)
+    (run : o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId h) = .ok () post)
+    (seed : w.VaultSeedScope o ms) :
+    LedgerTrace w start (log ++ [⟨.live o, c, commitTx c ms sg post⟩]) (commitTx c ms sg post) := by
+  obtain ⟨funded, prefixTrace⟩ := tr.typed initial
+  have current := (typedChainTrace_preserves_globalInv (core_wave_handlers w) prefixTrace inv).1
+  exact .core o tr bounds policy guard signed run seed
+    (vaultOps_accounting w o op c ms sg ix h post bounds current policy guard signed run
+      ⟨funded.transfer ms, seed⟩ token)
+
 /-- Account lifetime, custody and the bounty bound for committed transactions.
-The only input balance hypothesis is on the initial ledger. -/
+Initial funding suffices under the native accounting and external SPL survival rules in LedgerTrace. -/
 theorem LedgerTrace.safety {w : TypedWorld} {log c next} (hist : LedgerTrace w c log next)
     (funded : LedgerFunds c) (inv : w.Inv c) :
     let tr := (hist.typed funded).2

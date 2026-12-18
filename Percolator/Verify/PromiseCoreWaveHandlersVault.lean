@@ -9,6 +9,9 @@ namespace Percolator.Verify.PromiseCoreWaveHandlersVault
 open LeanSVM LeanSVM.Verify Percolator.Verify.TypedChainComposition
 open Percolator.Verify.AbstractVaultSpecs LeanSVM.Verify.AgaveAuto Percolator.Verify.PromiseCoreWaveHandlers
 
+private def ClassicAccounting (ms : List TxAccMeta) (c t : AccountDb) : Prop :=
+  slotKey ms 6 = splTokenProgId → NativeAccounting c t
+
 section Commit
 variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
   {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {sPost : SvmState} {φ : Type} {F : Market → φ}
@@ -70,7 +73,8 @@ private theorem transferStep {hCpi : VerifyCpiHandler} (hInv : w.Inv c)
     (state : DirtyOK w F (o == .closeAccount) c (commitTx c metas signers sPost) (b.key 1))
     (fields : ∀ d, (du d).magic = d.magic ∧ (du d).vaultPda = d.vaultPda ∧ (du d).quoteMint = d.quoteMint := by
       exact fun _ => ⟨rfl, rfl, rfl⟩) (size : stSz.toNat ≠ Dex.size.toNat ∧ stSz.toNat ≠ 165 := by decide) :
-    StepKept w F o c (commitTx c metas signers sPost) ∧ DexMoved w b du c (commitTx c metas signers sPost) := by
+    (StepKept w F o c (commitTx c metas signers sPost) ∧ ClassicAccounting metas c (commitTx c metas signers sPost)) ∧
+      DexMoved w b du c (commitTx c metas signers sPost) := by
   obtain ⟨d', lookup, owner', size', read⟩ := post.dexCommit
   obtain ⟨dA0, vA, hD0, -, -, hCon, hV, hVi, -, -, -, -, -, -⟩ := id hInv
   have d0 := different_sizes hV pre.dexSize hVi.2.1 (by decide)
@@ -96,9 +100,13 @@ private theorem transferStep {hCpi : VerifyCpiHandler} (hInv : w.Inv c)
         (different_sizes hd spl.dstSize isDex.2.1 (by decide)).symm hd
     · exact keep22 hTok22 (Ne.symm trk) (different_sizes hd pre.stSize isDex.2.1 size.1).symm
         (isDex.1 ▸ w.hProgNe2022) hd
-  refine ⟨stepFacts_core hInv (fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key src ∨ k = b.key dst)
+  have accounting : ClassicAccounting metas c (commitTx c metas signers sPost) := fun classic =>
+    (post.spl ((slotKey_eq b (i := 6)).symm.trans classic)).accounting
+      (fun h => absurd (pre.dexSize.symm.trans h) (by decide)) (fun h => size.2 (pre.stSize.symm.trans h))
+  refine ⟨⟨stepFacts_core hInv (fun k => k = b.key 0 ∨ k = b.key 1 ∨ k = b.key src ∨ k = b.key dst)
       (fun k a nk ha => post.others k a (by simp_all) (by simp_all) (by simp_all) (by simp_all) ha)
-      (fun k nk hn => post.othersNone k (by simp_all) (by simp_all) (by simp_all) (by simp_all) hn) ?_ ?_, ?_⟩
+      (fun k nk hn => post.othersNone k (by simp_all) (by simp_all) (by simp_all) (by simp_all) hn)
+        ?_ ?_, accounting⟩, ?_⟩
   · have slot_ok (i : Fin 7) (hi : i = src ∨ i = dst) :
         DirtyOK w F (o == .closeAccount) c (commitTx c metas signers sPost) (b.key i) := by
       rcases post.tokProg with hTok1 | hTok22
@@ -305,7 +313,8 @@ private theorem mktDirty {b : TxSlotBundle c metas signers ix w.progId 7} {src d
 end Ops
 
 private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) :
-    HandlerPost w o (fun ms sg ix c t => StepKept w (opKept ix o) o c t ∧ VaultOpSpec w o c ms sg ix t) := by
+    HandlerPost w o (fun ms sg ix c t =>
+      (StepKept w (opKept ix o) o c t ∧ ClassicAccounting ms c t) ∧ VaultOpSpec w o c ms sg ix t) := by
   cases o
   all_goals first
     | exact absurd ho (by decide : ¬ _ ∈ tokenOpCodes)
@@ -392,7 +401,13 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
 
 /-- All 7 compiled vault handlers preserve the invariant, frozen fields, ledger inequality, and `opKept`. -/
 theorem vaultOpsKept (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) : HandlerKept w o :=
-  HandlerPost.map (vaultOpsBoth w o ho) fun _ _ _ _ _ hb => hb.1
+  HandlerPost.map (vaultOpsBoth w o ho) fun _ _ _ _ _ hb => hb.1.1
+
+/-- All seven successful classic SPL vault operations preserve the reserve of every native account. -/
+theorem vaultOps_accounting (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) :
+    HandlerPost w o (fun ms _ _ c t => slotKey ms 6 = splTokenProgId → NativeAccounting c t) :=
+  HandlerPost.map (vaultOpsBoth w o ho) fun _ _ _ _ _ hb => hb.1.2
+
 /-- Per-opcode DEX delta and authorizing signer across the 7 compiled vault handlers. -/
 theorem vaultOps_spec (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ tokenOpCodes) :
     HandlerPost w o (fun ms sg ix c => VaultOpSpec w o c ms sg ix) :=
