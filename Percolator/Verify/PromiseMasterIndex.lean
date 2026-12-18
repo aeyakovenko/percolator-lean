@@ -35,6 +35,8 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
 * For exit liveness see `PromiseCoreFlatWithdrawFwd` and the two delayed-exit queue modules.
   `PromiseInsBufWithdrawFwd.delayed_settlement` links the request and wait to the market debit and classic SPL credit
   on the same transaction under nested success, runtime and account survival checks.
+  `PromiseVaultPayFwd.linked_withdraw` carries the signed Core payment to the surviving classic SPL
+  destination given a successful linked call, a passing margin gate and the account checks.
   `PromiseIncentiveClaim` and `PromiseRewardClaimFwd` prove mint and transfer under SPL checks.
   See `PromiseLpExitGame` for model strategies.
 * `Promise6ProgCompiledRefinement` maps Core operations to ledger changes. Its general relation still

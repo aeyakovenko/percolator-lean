@@ -1,3 +1,5 @@
+import Percolator.Verify.TypedCertifiedPercolatorVault
+import Percolator.Verify.TypedVaultCpiForward
 import Percolator.Verify.PromiseInsBufWithdrawFwd
 import LeanSVM.Verify.ExitViewAuto
 import LeanSVM.Verify.CheckedDispatch
@@ -5,7 +7,7 @@ import LeanSVM.Verify.Token2022Specs
 import Percolator.Verify.PromiseVaultDelayedExitFwd
 
 /-!
-Positive full and partial WithdrawVault burns up to the signed Core transfer (#200, #203).
+Full and partial WithdrawVault burns through conditional classic SPL settlement (#200, #203).
 The general reduction isolates the fresh-leg scan and live-spot check. Both are discharged on
 idle portfolios. The payout is the smaller of the live and queued pro rata amounts.
 -/
@@ -329,6 +331,7 @@ structure Debited (t : SvmState) : Prop where
   cash : t.readU64 (f + PflOff.capital) = capital
   lock : t.readU64 (f + PflOff.totalLockedMm) = locked
   bump : t.readU8 (p + PvOff.pdaBump) = s.readU8 (p + PvOff.pdaBump)
+  rest : ∀ z : Ptr, (a 2).toNat + 88 ≤ z.toNat → z.toNat + 1 < 2 ^ 64 → t.readU8 z = s.readU8 z
 
 private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : StackRoom b 1273)
     (debit : b.readU64 (p + PvOff.totalShares) = total - burn)
@@ -336,7 +339,8 @@ private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : St
     (cash : b.readU64 (f + PflOff.capital) = capital) (lock : b.readU64 (f + PflOff.totalLockedMm) = locked)
     (bump : b.readU8 (p + PvOff.pdaBump) = s.readU8 (p + PvOff.pdaBump))
     (q : b.readU64 (r + PvRecOff.pendingWithdrawShares) = pending)
-    (rent : b.readU64 rc = s.readU64 rc) (dest : b.readU64 wallet = s.readU64 wallet) :
+    (rent : b.readU64 rc = s.readU64 rc) (dest : b.readU64 wallet = s.readU64 wallet)
+    (rest : ∀ z : Ptr, (a 2).toNat + 88 ≤ z.toNat → z.toNat + 1 < 2 ^ 64 → b.readU8 z = s.readU8 z) :
     ∃ t, StackRoom t 1265 ∧ Debited s i specs t ∧
       pvApplyWithdrawReceipt (a 1) (a 2) (shares - burn) burn b = .ok () t := by
   obtain ⟨lo, vr, ro, ofl, fc, ci, hi⟩ := h.shape
@@ -344,7 +348,8 @@ private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : St
   case neg =>
     obtain ⟨t, run, tr, tf, sh, left⟩ := partial_receipt h br full q
     refine ⟨t, tr, ⟨Eq.trans ?_ debit, Eq.trans ?_ pd, fun eq => (full eq).elim,
-      fun _ => ⟨sh, left⟩, Eq.trans ?_ cash, Eq.trans ?_ lock, Eq.trans ?_ bump⟩, run⟩
+      fun _ => ⟨sh, left⟩, Eq.trans ?_ cash, Eq.trans ?_ lock, Eq.trans ?_ bump,
+      fun pt hx hlt => Eq.trans ?_ (rest pt hx hlt)⟩, run⟩
     all_goals svm_frame_close
   have nv : (r).toNat = (a 1).toNat + 88 := u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
   have fit : (r).toNat + 0 + 19 * 8 < 2 ^ 64 := by omega
@@ -363,7 +368,8 @@ private theorem Ready.settle (h : Ready s i specs width) {b : SvmState} (br : St
     have space := br.mono (show 1265 ≤ 1273 by decide)
     exact ⟨sp ▸ space.1, sp ▸ space.2⟩
   · refine ⟨Eq.trans ?_ debit, Eq.trans ?_ pd, fun _ => ⟨?_, ?_, ?_⟩, fun ne => (ne full).elim,
-      Eq.trans ?_ cash, Eq.trans ?_ lock, Eq.trans ?_ bump⟩
+      Eq.trans ?_ cash, Eq.trans ?_ lock, Eq.trans ?_ bump,
+      fun pt hx hlt => Eq.trans ?_ (rest pt hx hlt)⟩
     all_goals svm_frame_close
   · have stamp : storeU32 r PvRecOff.magic MAGIC_CLOSED z = .ok () w := hw.symm ▸ rfl
     rw [full, UInt64.sub_self]
@@ -398,7 +404,7 @@ private theorem Ready.close (h : Ready s i specs width) (fr : MemStackOr s u dec
     exact room
   obtain ⟨t, tr, deb, run⟩ := h.settle br (by svm_frame_close) (Eq.trans (by svm_frame_close) pd)
     (by svm_frame_close) (by svm_frame_close) (by svm_frame_close) (by svm_frame_close)
-    (by svm_frame_close) (by svm_frame_close)
+    (by svm_frame_close) (by svm_frame_close) (fun _ _ _ => by svm_frame_close)
   exact ⟨t, tr, deb, fun _ => (bind_ok accrue).trans ((bind_ok debit).trans (bind_ok run))⟩
 
 private theorem Ready.unlock (h : Ready s i specs width) :
@@ -524,7 +530,8 @@ private theorem Debited.stack {t : SvmState} (d : Debited s i specs u) (h : Layo
     fun full => ⟨Eq.trans (by svm_frame_close) (d.closed full).1, Eq.trans (by svm_frame_close) (d.closed full).2.1,
       Eq.trans (by svm_frame_close) (d.closed full).2.2⟩,
     fun ne => ⟨Eq.trans (by svm_frame_close) (d.reduced ne).1, Eq.trans (by svm_frame_close) (d.reduced ne).2⟩,
-    Eq.trans (by svm_frame_close) d.cash, Eq.trans (by svm_frame_close) d.lock, Eq.trans (by svm_frame_close) d.bump⟩
+    Eq.trans (by svm_frame_close) d.cash, Eq.trans (by svm_frame_close) d.lock, Eq.trans (by svm_frame_close) d.bump,
+    fun pt hx hlt => Eq.trans (by svm_frame_close) (d.rest pt hx hlt)⟩
 
 variable (s i specs) in
 abbrev AtCore (t : SvmState) : Prop :=
@@ -634,6 +641,272 @@ theorem AtCore.finish {t : SvmState} (atCall : AtCore s i specs t)
   apply require_succeeds
   simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
   exact safe.imp_left Or.inr
+
+open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiSlotEffect LeanSVM.Verify.CpiTrail
+open LeanSVM.Verify.WireAuto.CpiBufAuto
+open Percolator.Verify.TypedVaultCpiForward
+
+variable {t : SvmState}
+
+private theorem Ready.later (h : Ready s i specs width) {j : Nat} (lo : 3 ≤ j) (lt : j < specs.length) :
+    (a 2).toNat + 88 ≤ (a j).toNat ∧ inAccMem (a j) 88 := by
+  have two : 2 < specs.length := by omega
+  have bound := (slot_bounds h.valid two (h.nd _ two)).2
+  have sep := accOffsetNat_mono (show 2 + 1 ≤ j from lo) (Nat.le_of_lt lt)
+  rw [accOffsetNat_succ two] at sep
+  refine ⟨?_, (slot_bounds h.valid lt (h.nd j lt)).1.mono (Nat.le_add_right ..)⟩
+  rw [h.valid.accPtr_toNat (Nat.le_of_lt two), h.valid.accPtr_toNat (Nat.le_of_lt lt)]
+  omega
+
+private theorem Debited.header (d : Debited s i specs t) (h : Ready s i specs width)
+    {j : Nat} (lo : 3 ≤ j) (lt : j < specs.length) :
+    t.mem (a j) = s.mem (a j) ∧
+    t.readU64 (a j + ABI.accDataLenOffset) = s.readU64 (a j + ABI.accDataLenOffset) := by
+  obtain ⟨low, _, high⟩ := h.later lo lt
+  have k : ABI.accDataLenOffset.toNat = 80 := rfl
+  have eq : (a j + ABI.accDataLenOffset).toNat = (a j).toNat + 80 := u64_add_toNat_noWrap (by omega)
+  refine ⟨d.rest _ low (by omega), readU64_eq_of_memEqRange (by omega) (fun z hz => ?_)⟩
+  unfold inSpan at hz
+  have : (8 : UInt64).toNat = 8 := rfl
+  exact d.rest z (by omega) (by omega)
+
+private theorem Debited.walk (d : Debited s i specs t) (h : Ready s i specs width)
+    {j n : Nat} (lo : 3 ≤ j) (fit : j + n ≤ specs.length) :
+    Walk t (a j) ((List.range' j n).map (accPtr i specs)) := by
+  induction n generalizing j with
+  | zero => exact .done
+  | succ n ih =>
+    have lt : j < specs.length := by omega
+    have slot := h.valid.slotsValid j lt
+    simp only [ValidAccSlot, h.nd j lt, Bool.false_eq_true, ↓reduceIte] at slot
+    obtain ⟨dup, len⟩ := d.header h lo lt
+    rw [List.range'_succ, List.map_cons]
+    exact .step (h.later lo lt).2 (dup.trans slot.1)
+      (LinkedCpiAuto.nextCursor_of_hdr_agree dup (fun _ => len) (h.valid.nextCursor_at lt))
+      (ih (by omega) (by omega))
+
+local notation "tailViews" => List.map (accPtr i specs) (List.range' 11 (UInt64.toNat markets))
+local notation "fixed" => [a 4, a 5, a 6, a 3, a 7, a 8, a 9]
+local notation "views" => fixed ++ tailViews
+local notation "buf" T:max => SvmState.stackSp T - 1208
+local notation "packet" T:max => layout (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) (buf T) tailViews
+local notation "accounts" T:max => Accounts (a 4) (a 5) (a 6) (a 3) (a 7) (a 8) (a 9) T tailViews
+  (keyPtr (a 0)) (SvmState.readU8 T (p + PvOff.pdaBump))
+
+private theorem Ready.space (h : Ready s i specs width) (limit : markets ≤ MAX_LEGS) :
+    11 + (markets).toNat ≤ specs.length := by
+  have n := UInt64.le_iff_toNat_le.mp h.enough
+  have cap : (markets).toNat ≤ 8 := UInt64.le_iff_toNat_le.mp limit
+  have k : (11 : UInt64).toNat = 11 := rfl
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h.valid.lenLt64, u64_add_toNat_noWrap (by omega)] at n
+  exact n
+
+private theorem Ready.indices (h : Ready s i specs width) (limit : markets ≤ MAX_LEGS) :
+    ∀ z ∈ views, ∃ j, 3 ≤ j ∧ j < specs.length ∧ z = a j := by
+  intro z hz
+  rcases List.mem_append.mp hz with hw | hw
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp
+      (show z ∈ [4, 5, 6, 3, 7, 8, 9].map (accPtr i specs) from hw)
+    have range : ∀ k ∈ [4, 5, 6, 3, 7, 8, 9], 3 ≤ k ∧ k < 11 := by simp
+    exact ⟨j, (range _ hj).1, Nat.lt_of_lt_of_le (range _ hj).2 h.length, rfl⟩
+  · obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hw
+    obtain ⟨off, hi, eq⟩ := List.mem_range'.mp hj
+    have endBound := h.space limit
+    exact ⟨j, by omega, by omega, rfl⟩
+
+private theorem Debited.trail (d : Debited s i specs t) (h : Ready s i specs width) (limit : markets ≤ MAX_LEGS) :
+    Walk t trailing tailViews := by
+  by_cases more : nacc > 11
+  · rw [ite_eq_left more]
+    exact d.walk h (by decide) (h.space limit)
+  · rw [ite_eq_right more]
+    have bound := h.space limit
+    have le : (nacc).toNat ≤ 11 :=
+      Nat.le_of_not_gt (fun gt => more (UInt64.lt_iff_toNat_lt.mpr gt))
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h.valid.lenLt64] at le
+    have zero : (markets).toNat = 0 := by omega
+    rw [zero]
+    exact .done
+
+/-- After the receipt burn, the handler presents the exact capped amount on a signed Core call.
+    If the nested call succeeds it returns the transfer's actual post-state. -/
+theorem paying_transfer (h : Ready s i specs width) (checks : MarketChecks s i specs) (pos : pay > 0)
+    (limit : markets ≤ MAX_LEGS) :
+    ∃ t, AtCore s i specs t ∧ (accounts t →
+      ∃ u, CpiInvokeSpec t u (packet t).call (a 10) ⟨buf t + 1120, 9⟩ (packet t).entries views ∧
+        memReadBytes u.mem ((packet t).call.inv u).dataPtr 9 = [IxOp.withdrawCollateral] ++ u64ToLeBytes pay ∧
+        CpiStaging.CfgKept t u ∧
+        (Admitted t u (packet t).call → ∃ v,
+          cpiVaultTransfer7 (a 10) t.stackSp IxOp.withdrawCollateral pay
+            (keyPtr (a 0)) (t.readU8 (p + PvOff.pdaBump)) 1 trailing markets t = .ok () v ∧
+          CpiForwardSpec t u v (packet t).call (a 10) ⟨buf t + 1120, 9⟩ (packet t).entries views 1208)) := by
+  obtain ⟨t, reach⟩ := paying_reaches_core h checks pos
+  refine ⟨t, reach, fun acc => ?_⟩
+  have bg : CpiScratchBudget t 1208 (t.stackSp - 1208) :=
+    .of_room (reach.1.mono (by decide)) (UInt64.lt_iff_toNat_lt.mpr reach.1.1)
+  exact transfer bg reach.2.2.1 acc (reach.2.1.trail h limit) (by simp) limit
+
+open LeanSVM.Verify.CalleeLinkDepth LeanSVM.Verify.LinkedCpiAuto LeanSVM.Verify.OpContractAuto
+open Percolator.Verify.PromiseLinkedCoreCpi Percolator.Verify.TypedChainComposition
+open Percolator.Verify.PromiseInsBufWithdrawFwd (Registered)
+open LeanSVM.Verify.TxCpiFrameAuto
+
+variable {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {linked : List (List UInt8)}
+  {caller : Pubkey} {stack : List Pubkey}
+
+local notation "pid" => accKey s (a 10)
+local notation "runtime" => linkedCore reg (d + 1) fb (caller :: stack) linked
+
+private theorem Debited.key (de : Debited s i specs t) (h : Ready s i specs width)
+    {j : Nat} (lo : 3 ≤ j) (lt : j < specs.length) : accKey t (a j) = accKey s (a j) := by
+  obtain ⟨low, _, high⟩ := h.later lo lt
+  have eq : (keyPtr (a j)).toNat = (a j).toNat + 8 := u64_add_ofNat_toNat_noWrap (k := 8) (by omega)
+  refine readPubkey_eq_of_memEqRange (by omega) (fun z hz => ?_)
+  unfold inSpan at hz
+  have : (32 : UInt64).toNat = 32 := rfl
+  exact de.rest z (by omega) (by omega)
+
+private theorem paid_change {v : SvmState}
+    (h : Ready s i specs width) (reach : AtCore s i specs t) (limit : markets ≤ MAX_LEGS)
+    (acc : accounts t) (cfg : Registered pid reg fb caller stack) (handler : t.cpiHandler = runtime)
+    (member : pubkeyToBytes pid ∈ u.linkedCalleeProgs)
+    (classic : accKey s (a 9) = splTokenProgId) (room : 72 ≤ (s.readU64 (a 3 + ABI.accDataLenOffset)).toNat)
+    (funds : CalleeFunds u.mem ((packet t).call.inv u))
+    (spec : CpiForwardSpec t u v (packet t).call (a 10) ⟨buf t + 1120, 9⟩ (packet t).entries views 1208)
+    (bytes : memReadBytes u.mem ((packet t).call.inv u).dataPtr 9 = [IxOp.withdrawCollateral] ++ u64ToLeBytes pay) :
+    (splBalance u (a 3)).toNat + (pay).toNat = (splBalance v (a 3)).toNat := by
+  obtain ⟨tag, amt⟩ := amount_packet bytes
+  have hi := reach.1.2
+  have de := reach.2.1
+  have ten : 10 < specs.length := h.length
+  have hp := (h.later (by decide) ten).2
+  have prog := (isProgInv_iff_readPubkey pid u _).mpr
+    ((spec.wire.programKey_inAccMem hp hi).trans (de.key h (by decide) ten))
+  have eq : (packet t).entries.map Prod.fst = views := by
+    simp [layout, TypedInsCpiForward.withdrawEntries, List.map_map, Function.comp_def]
+  obtain ⟨res, nd⟩ := ordered spec.wire hi acc.mems eq acc.distinct
+  have geom := serialized_geometry h.valid (v := t) («views» := views)
+    (by
+      intro z hz
+      obtain ⟨j, _, lt, rfl⟩ := h.indices limit z hz
+      exact ⟨j, lt, h.nd j lt, rfl⟩)
+    (by
+      intro z hz
+      obtain ⟨j, lo, lt, rfl⟩ := h.indices limit z hz
+      exact (de.header h lo lt).2)
+    acc.distinct spec.wire.infosEnd
+  have fit : ((packet t).call.inv u).dataPtr.toNat + 9 ≤ 2 ^ 64 := by
+    rw [spec.wire.dataPtr]
+    have bg : CpiScratchBudget t 1208 (buf t) :=
+      .of_room (reach.1.mono (by decide)) (UInt64.lt_iff_toNat_lt.mpr reach.1.1)
+    exact Nat.le_trans (bg.fit (k := 1120) (w := 9) (by decide)).2 (Nat.le_trans hi (by decide))
+  let ip := (packet t).call.infosPtr
+  have token : accKey u (a 9) = splTokenProgId :=
+    (keyAbove_window (AccWindow.of_inAccMem (acc.mems (a 9) (by simp)))
+      (fun pt hx => spec.wire.above pt (Nat.le_trans hi hx))).trans
+        ((de.key h (by decide) (by omega : 9 < specs.length)).trans classic)
+  have wr := spec.ok.writable_view (i := 3) (w := 1) (sg := 0) (infoPtr := ip + 56 + 56 + 56)
+    spec.wire hi (AccWindow.of_inAccMem (acc.mems (a 3) (by simp))) rfl (by decide)
+    (acc.writable (a 3) (by simp))
+  have dst : expectedCpiInfo t (ip + 56 + 56 + 56) (a 3) ∈ ((packet t).call.inv u).infos := by
+    rw [spec.wire.infos]
+    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  have size : 72 ≤ (t.readU64 (a 3 + ABI.accDataLenOffset)).toNat :=
+    (de.header h (by decide) (by omega : 3 < specs.length)).2.symm ▸ room
+  have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
+  have enough : 3 < (expectedCpiInfosList t ip views).length := by simp [expectedCpiInfosList]
+  have credit := linked_core_credit .collateral spec.ok.run (spec.wire.handler.trans handler)
+    cfg.dispatch prog cfg.not22 funds policy spec.wire.dataLen fit tag res nd geom enough
+    dst wr (cpiModeOf_committed prog member) size (by
+      simp only [calleeViewMetas, cpiResolved, res, Option.getD_some]
+      exact fun _ => token)
+  dsimp only at credit
+  rw [show u.readU64 (((packet t).call.inv u).dataPtr + 1) = pay from amt] at credit
+  exact credit.2
+
+open LeanSVM.Verify.TxCommitFrame Percolator.Verify.AbstractVaultSpecs
+
+variable (s i specs) in
+abbrev quote := pay
+
+variable (s i specs) in
+abbrev trailCount := markets
+
+variable (i specs) in
+def ExitGate (v : SvmState) : Prop :=
+  (v.readU64 (f + PflOff.capital)).toNat + (v.readU64 (f + PflOff.totalLockedMm)).toNat < 2 ^ 64 ∧
+  (v.readU64 (f + PflOff.totalIm) = 0 ∨ v.readU64 (f + PflOff.totalIm) ≤
+    (v.readU64 (f + PflOff.capital) + v.readU64 (f + PflOff.totalLockedMm)) / 5)
+
+variable (s i specs reg d fb linked caller stack) in
+/-- The staged call, successful transfer and destination balance precede the margin check.
+    Only a passing gate gives a dispatch success and committed result. -/
+def Paid (result : SvmState → Prop) : Prop :=
+  ∃ site, AtCore s i specs site ∧
+    (accounts site → site.cpiHandler = runtime → pubkeyToBytes pid ∈ site.linkedCalleeProgs →
+      Registered pid reg fb caller stack →
+      ∃ staged, CpiInvokeSpec site staged (packet site).call (a 10) ⟨buf site + 1120, 9⟩ (packet site).entries views ∧
+        (CalleeFunds staged.mem ((packet site).call.inv staged) → Admitted site staged (packet site).call →
+          ∃ post, cpiVaultTransfer7 (a 10) site.stackSp IxOp.withdrawCollateral pay
+            (keyPtr (a 0)) (site.readU8 (p + PvOff.pdaBump)) 1 trailing markets site = .ok () post ∧
+            (splBalance staged (a 3)).toNat + (pay).toNat = (splBalance post (a 3)).toNat ∧
+            (ExitGate i specs post →
+            PercolatorVault.dispatch i s = .ok () post ∧ result post)))
+
+variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {progId : Pubkey}
+  (b : TxSlotBundle c ms sg ix progId 11)
+local notation "start" => serializeTxWithLinkedCpi c ms sg ix progId runtime linked
+local notation "dest" => (3 : Fin 11)
+local notation "finish" => executeChainTxnWithLinkedCpi c progId PercolatorVault.dispatch ms sg ix runtime linked
+
+/-- For a successful linked classic SPL call and a passing exit gate, commit adds the exact capped
+    quote to the surviving destination. The caller must supply a writable, nonduplicate token slot. -/
+theorem linked_withdraw
+    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
+    (checks : MarketChecks start ACC_MEM_LO b.specs)
+    (pos : quote start ACC_MEM_LO b.specs > 0) (limit : trailCount start ACC_MEM_LO b.specs ≤ MAX_LEGS)
+    (op : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 3)
+    (classic : accKey (start) (b.slotPtr 9) = splTokenProgId)
+    (wr : WritableSlot b dest) (size : (b.acct dest).data.size = 165) :
+    Paid start ACC_MEM_LO b.specs reg d fb linked caller stack fun post =>
+      post.readU64 (b.slotPtr 3 + ABI.accLamportsOffset) ≠ 0 →
+      accOwner post (b.slotPtr 3) = (b.acct dest).owner →
+      (post.readU64 (b.slotPtr 3 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
+      ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
+        (b.acct dest).splAmount.toNat + (quote start ACC_MEM_LO b.specs).toNat = acct.splAmount.toNat := by
+  obtain ⟨site, reach, stageCall⟩ := paying_transfer h checks pos limit
+  refine ⟨site, reach, fun acc handler member cfg => ?_⟩
+  obtain ⟨staged, wire, bytes, kept, run⟩ := stageCall acc
+  refine ⟨staged, wire, fun funds ok => ?_⟩
+  obtain ⟨post, called, spec⟩ := run ok
+  obtain ⟨_, _, _, _, _, _, sz, _⟩ := b.slot_info wr.1
+  change b.sPre.readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = UInt64.ofNat (b.acct dest).data.size at sz
+  rw [size] at sz
+  have data : (start).readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = 165 := sz
+  have credit := paid_change h reach limit acc cfg handler (kept.2.2.symm ▸ member) classic
+    (Nat.le_trans (by decide : 72 ≤ (165 : UInt64).toNat) (Nat.le_of_eq (congrArg UInt64.toNat data.symm)))
+    funds spec bytes
+  refine ⟨post, called, credit, fun gate => ?_⟩
+  have ixLen := Nat.le_trans (by decide : 1 ≤ (9 : UInt64).toNat) (UInt64.le_iff_toNat_le.mp h.packet)
+  have code : CheckedDispatch.OpcodeInput 3 ACC_MEM_LO start := ⟨_, _, _, _, h.valid.parseIxOnly_valid, ixLen, op⟩
+  have runOk := (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode code).trans
+    (reach.finish called gate.1 gate.2)
+  refine ⟨runOk, fun alive own len => ?_⟩
+  unfold executeChainTxnWithLinkedCpi
+  simp only [runOk]
+  have lt := Nat.lt_of_lt_of_le (by decide : 3 < 11) h.length
+  have recD := record h.valid lt (h.nd 3 lt) (l := VaultTokenFields.size)
+    (UInt64.le_trans (by decide : VaultTokenFields.size ≤ 165) (UInt64.le_of_eq data.symm))
+  have before : AccMemUnchanged b.sPre staged (b.dataPtr 3) VaultTokenFields.size := by
+    intro z hz
+    have le := Nat.le_trans recD.span.1 hz.1
+    have lo := Nat.le_trans (h.later (by decide) lt).1 (Nat.le_trans recD.lo hz.1)
+    exact ((reach.2.1.rest z lo (Nat.lt_of_le_of_lt hz.2 recD.span.2)).symm).trans
+      (wire.above z (Nat.le_trans reach.1.2 le)).symm
+  have fit : VaultTokenFields.size.toNat ≤ (b.acct dest).data.size := size ▸ by decide
+  exact commitEffect (i := dest) (s := staged) (t := post) (svm_codec VaultTokenFields)
+    (fun pre out => pre.amount.toNat + (quote start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
+    wr alive own len fit before (fun _ _ => rfl) credit
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from
