@@ -1,3 +1,4 @@
+import LeanSVM.Verify.Specs
 import LeanSVM.Verify.TxBuilderAuto
 import LeanSVM.Verify.CpiInvokeAuto
 import LeanSVM.Verify.TxCpiFrameAuto
@@ -137,36 +138,13 @@ theorem signed_of_seeds {u : SvmState} {key groups : Ptr} {k : Pubkey} {bytes : 
     hLen (memReadU64_eq_readU64 ..) (memReadU64_eq_readU64 ..) hDec (hPda.trans hKey.symm)
     (hPda.symm ▸ (concreteIsOffCurvePda_iff_isOffCurveBytes k).mp hOff)
 
-/-! ### Marshalling stage -/
-theorem marshal_stage {s : SvmState} {percProg dex mkt pool destTok mint vault tokProg : AccountView}
-    {op : UInt8} {amount : UInt64} {buf : Ptr} (bg : CpiScratchBudget s 736 buf)
-    (mems : ∀ a ∈ [dex, mkt, pool, destTok, mint, vault, tokProg], inAccMem a 88) :
-    let L := metasFirstLayout buf (withdrawEntries dex mkt pool destTok mint vault tokProg)
-      [dex, mkt, pool, destTok, mint, vault, tokProg] (buf + 560 + 80) 1
-    ∃ s2 sM sI sX, (storeU8 (buf + 544) 0 op >>= fun _ => storeU64 (buf + 544) 1 amount)
-        { s with stackSp := buf } = .ok () s2 ∧
-      writeMetasList (buf + 40) L.entries s2 = .ok () sM ∧ writeInfosList (buf + 152) L.views sM = .ok () sI ∧
-      CPI.writeInstruction buf percProg.keyPtr (buf + 40) 7 (buf + 544) 9 sI = .ok () sX ∧
-      CpiInvokeSpec s sX L.call percProg ⟨buf + 544, 9⟩ L.entries L.views ∧
-      CpiScratchFrame buf s.stackSp s sX ∧ CpiStaging.CfgKept s sX ∧
-      MetasReady sX (buf + 40) L.entries ∧ InfosReady s sX (buf + 152) L.views ∧
-      IxHdrReady sX buf percProg.keyPtr (buf + 40) 7 (buf + 544) 9 ∧
-      BytesReady sX (buf + 544) ([op] ++ u64ToLeBytes amount) ∧
-      ∀ x, ¬ inSpanNat buf 544 x → sX.mem x = s2.mem x := by
-  intro L
-  have fit : L.Fits buf s.stackSp := bg.fits_metasFirst (entries := L.entries) (views := L.views)
-    (groups := buf + 560 + 80) (count := 1)
-    (by decide : 40 + 16 * 7 + 56 * 7 ≤ (736 : UInt64).toNat) (by decide : 7 ≤ 255) (by decide : 7 ≤ 255)
-  exact CpiStaging.stageWord (L := L) (km := 40) (ki := 152) (kd := 544) percProg op amount bg fit mems rfl rfl rfl
-    (by decide) (by decide : 40 + 16 * 7 ≤ 544) (by decide : 152 + 56 * 7 ≤ 544) (by decide)
-
 /-! ### Constructive forward existence of `cpiWithdrawInsurance` -/
 /-- CPI buffer layout of `cpiWithdrawInsurance` when the caller stack pointer is `sp`. -/
 def withdrawLayout (sp : Ptr) (dex mkt pool destTok mint vault tokProg : AccountView) : CpiBufLayout :=
   metasFirstLayout (sp - 736) (withdrawEntries dex mkt pool destTok mint vault tokProg)
     [dex, mkt, pool, destTok, mint, vault, tokProg] (sp - 736 + 560 + 80) 1
-private theorem seq_ok {α : Type} {m : SolanaM Unit} {f : Unit → SolanaM α} {r : α} {s u t : SvmState}
-    (h1 : m s = .ok () u) (h2 : f () u = .ok r t) : (m >>= f) s = .ok r t :=
+private theorem seq_ok {α : Type} {m : SolanaM Unit} {f : SolanaM α} {r : α} {s u t : SvmState}
+    (h1 : m s = .ok () u) (h2 : f u = .ok r t) : (m >>= fun _ => f) s = .ok r t :=
   (bind_ok_iff ..).mpr ⟨(), u, h1, h2⟩
 /-- Forward existence for the PDA-signed 7-account `WithdrawInsurance`/`WithdrawBuffer` CPI: when the callee
     contract succeeds on the exact marshalled invocation (and, in committed mode, passes
@@ -218,8 +196,12 @@ theorem cpiWithdrawInsurance_exists {s : SvmState}
   intro L
   have bg : CpiScratchBudget s 736 buf := hbuf ▸ CpiScratchBudget.of_room room bufNz
   obtain ⟨hAlloc, -, -⟩ := CpiScratchBudget.alloc_frame_eq (reserve := 736) rfl room bufNz hbuf
-  obtain ⟨s2, sM, sI, sX, hOp, hM, hI, hX, -, scX, cfgX, metasR, infosR, hdrR, bytesR, -⟩ :=
-    marshal_stage (percProg := percProg) (op := op) (amount := amount) bg mems
+  have fit : L.Fits buf s.stackSp := bg.fits_metasFirst (entries := L.entries) (views := L.views)
+    (groups := buf + 560 + 80) (count := 1) (by decide : 40 + 16 * 7 + 56 * 7 ≤ (736 : UInt64).toNat)
+    (by decide : 7 ≤ 255) (by decide : 7 ≤ 255)
+  obtain ⟨s2, sM, sI, sX, hOp, hM, hI, hX, -, scX, cfgX, metasR, infosR, hdrR, bytesR, -, flagsX⟩ :=
+    CpiStaging.stageWord (L := L) (km := 40) (ki := 152) (kd := 544) percProg op amount bg fit mems rfl rfl rfl
+      (by decide) (by decide : 40 + 16 * 7 ≤ 544) (by decide : 152 + 56 * 7 ≤ 544) (by decide)
   obtain ⟨sS, hS⟩ := seeds_ok (buf + 560) mk cd dl bump tag sX
   have bN := bg.hi0 (w := 736) (Nat.le_refl _)
   have bNw : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
@@ -247,84 +229,31 @@ theorem cpiWithdrawInsurance_exists {s : SvmState}
         rw [scS.caller, stackOnly_preserves_readU64 (stackOnly_of_memEqOutside base) hDl]
         exact pda)
       offCurve
-  have frDisj {k : Ptr} {w : Nat} (hk : k.toNat + w ≤ 560) :
-      ∀ x, inSpanNat (buf + k) w x → ¬ inSpanNat (buf + 560) 176 x := fun x ⟨h1, h2⟩ ⟨h3, h4⟩ => by
-    have h560 : (560 : UInt64).toNat = 560 := rfl
-    have hkx : k.toNat ≤ 560 := by omega
-    have := u64_add_toNat_noWrap (a := buf) (b := k) (by omega)
-    have := u64_add_toNat_noWrap (a := buf) (b := 560) (by omega)
-    omega
   have hlen : ([op] ++ u64ToLeBytes amount).length = 9 := by simp [u64ToLeBytes]
-  have eLen : L.entries.length = 7 := rfl
-  have vLen : L.views.length = 7 := rfl
-  have metasS : MetasReady sS (buf + 40) L.entries :=
-    metasR.preserve fr (fun x hx => frDisj (k := 40) (w := 16 * 7) (by decide) x (eLen ▸ hx))
-  have infosS : InfosReady s sS (buf + 152) L.views :=
-    infosR.preserve fr (fun x hx => frDisj (k := 152) (w := 56 * 7) (by decide) x (vLen ▸ hx))
-  have hdrS := hdrR.preserve fr (fun x hx => frDisj (k := 0) (w := 40) (by decide) x (by simpa [u64_add_0] using hx))
-  have bytesS := bytesR.preserve fr (fun x hx => frDisj (k := 544) (w := 9) (by decide) x (hlen ▸ hx))
-  have fit : L.Fits buf s.stackSp := bg.fits_metasFirst (entries := L.entries) (views := L.views)
-    (groups := buf + 560 + 80) (count := 1) (by decide : 40 + 16 * 7 + 56 * 7 ≤ (736 : UInt64).toNat)
-    (by decide : 7 ≤ 255) (by decide : 7 ≤ 255)
+  have beforeData : L.Fits buf (buf + 544) := CpiBufLayout.Fits.of_metasFirst (Nat.le_refl _) (by
+    change buf.toNat + 40 + 16 * 7 + 56 * 7 ≤ _
+    rw [bg.off_toNat (by decide)]
+    exact Nat.le_refl _) (by svm_frame_arith) fit.metasCount fit.viewsCount
+  obtain ⟨metasS, infosS, hdrS, bytesS, flags⟩ := CpiStaging.afterSeeds (L := L) (program := percProg)
+    (payload := [op] ++ u64ToLeBytes amount) (seeds := buf + 560) (width := 176) beforeData
+    (by rw [hlen]
+        svm_frame_arith) fr metasR infosR hdrR bytesR (flagsX (by simp [L, metasFirstLayout, withdrawEntries]))
   have wireS : CpiInvokeSpec s sS L.call percProg ⟨buf + 544, 9⟩ L.entries L.views :=
     CpiInvokeSpec.of_slices scS metasS infosS hdrS
-  have entWin : ∀ e ∈ L.entries, AccWindow e.1 := by
-    intro e he
-    simp only [L, metasFirstLayout, withdrawEntries, List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals exact AccWindow.of_inAccMem88 (mems _ (by simp))
+  have member : ∀ e ∈ L.entries, e.1 ∈ L.views :=
+    fun _ he => List.mem_map_of_mem (f := Prod.fst) he
+  have entWin : ∀ e ∈ L.entries, AccWindow e.1 :=
+    fun e he => AccWindow.of_inAccMem88 (mems _ (member e he))
   have priv : ∀ e ∈ L.entries, ∃ v ∈ L.views, accKey s v = accKey s e.1 ∧
       AgaveAuto.CallerSlotConsistent s v (e.2.1 != 0) ∧
       (e.2.1 ≠ 0 → SplTokenSpecs.accCallerWritable s v = true) ∧
       (e.2.2 ≠ 0 → SplTokenSpecs.accCallerSigner s v = true ∨
         cpiSignedBySeeds sS.mem sS.callerProgramId v.keyPtr L.groups L.count = true) := by
     intro e he
-    have cs := slotsOk e he
+    refine ⟨e.1, member e he, rfl, slotsOk e he, ?_⟩
     simp only [L, metasFirstLayout, withdrawEntries, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · exact ⟨dex, by simp [L, metasFirstLayout], rfl, cs, fun _ => wDex, fun h => absurd rfl h⟩
-    · exact ⟨mkt, by simp [L, metasFirstLayout], rfl, cs, fun _ => wMkt, fun h => absurd rfl h⟩
-    · exact ⟨pool, by simp [L, metasFirstLayout], rfl, cs, fun h => absurd rfl h, fun _ => Or.inr signed⟩
-    · exact ⟨destTok, by simp [L, metasFirstLayout], rfl, cs, fun _ => wDest, fun h => absurd rfl h⟩
-    · exact ⟨mint, by simp [L, metasFirstLayout], rfl, cs, fun h => absurd rfl h, fun h => absurd rfl h⟩
-    · exact ⟨vault, by simp [L, metasFirstLayout], rfl, cs, fun _ => wVault, fun h => absurd rfl h⟩
-    · exact ⟨tokProg, by simp [L, metasFirstLayout], rfl, cs, fun h => absurd rfl h, fun h => absurd rfl h⟩
-  have keep : ∀ k : UInt64, 40 ≤ k.toNat ∧ k.toNat < 152 → sS.mem (buf + k) = sM.mem (buf + k) := fun k hk => by
-    have kN : (buf + k).toNat = buf.toNat + k.toNat := u64_add_toNat_noWrap (by omega)
-    have sp2 : s2.stackSp = buf := by
-      obtain ⟨_, _, h1, h2⟩ := (bind_ok_iff ..).mp hOp
-      cases h1
-      cases h2
-      rfl
-    have spI : sI.stackSp = buf :=
-      ((writeInfosList_accMem_spec infosR.1 (fun a ha => AccWindow.of_inAccMem88 (mems a ha))
-        (fun _ _ => rfl) hI).1).trans ((writeMetasList_ok_spec L.entries (buf + 40) s2 sM
-          (Nat.lt_of_le_of_lt metasR.1 (by decide)) hM).1.trans sp2)
-    rw [fr _ fun hin => by
-        unfold inSpanNat at hin
-        svm_frame_arith,
-      (writeInstruction_post (by omega) hX).1.mem_out (fun ⟨_, h⟩ => by omega) (by
-        rw [spI]
-        omega),
-      (writeInfosList_accMem_spec infosR.1 (fun a ha => AccWindow.of_inAccMem88 (mems a ha))
-        (fun _ _ => rfl) hI).2.2.2.2.2.2.2 _ fun hin => by
-        unfold inSpanNat at hin
-        svm_frame_arith]
-  have flags : cpiMetaFlagsValid sS.mem (L.call.inv sS).metasPtr (L.call.inv sS).metasLen.toNat = true := by
-    have fM := ConstructiveAuto.cpiMetaFlagsValid_of_writeMetasList L.entries (buf + 40) s2 sM
-      (Nat.lt_of_le_of_lt metasR.1 (by decide)) (fun e he => by
-        simp only [L, metasFirstLayout, withdrawEntries, List.mem_cons, List.not_mem_nil, or_false] at he
-        rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        all_goals simp) hM
-    change cpiMetaFlagsValid sS.mem (sS.readU64 (buf + 8)) (sS.readU64 (buf + 16)).toNat = true
-    rw [hdrS.2.2.1, hdrS.2.2.2.1]
-    change cpiMetaFlagsValid sS.mem (buf + 40) 7 = true
-    simp only [L, metasFirstLayout, withdrawEntries, List.length_cons, List.length_nil, cpiMetaFlagsValid,
-      u64_add_assoc, UInt64.reduceAdd] at fM ⊢
-    rw [keep 48 (by decide), keep 49 (by decide), keep 64 (by decide), keep 65 (by decide), keep 80 (by decide),
-      keep 81 (by decide), keep 96 (by decide), keep 97 (by decide), keep 112 (by decide), keep 113 (by decide),
-      keep 128 (by decide), keep 129 (by decide), keep 144 (by decide), keep 145 (by decide)]
-    exact fM
+    all_goals simp [L, metasFirstLayout, wDex, wMkt, wDest, wVault, signed]
   obtain ⟨t, hSys, spec⟩ := CpiMarshalForward.of_slices_forward (err := id) (reserve := 736) (program := percProg)
     (ix := ⟨buf + 544, 9⟩) fit scS metasS infosS hdrS
     (by omega) bg.nz0 (fun _ => bg.off_ne_zero (k := 40) (by decide))
@@ -343,19 +272,11 @@ theorem cpiWithdrawInsurance_exists {s : SvmState}
     l64, table.2.2.2.2.1, l64, table.2.2.2.2.2.1, l64, table.2.2.2.2.2.2]
   dsimp only
   simp only [u64_add_assoc, UInt64.reduceAdd]
-  simp only [metasFirstLayout, withdrawEntries, writeMetasList, writeInfosList, u64_add_assoc,
-    UInt64.reduceAdd] at hM hI
-  simp only [bind_ok_iff] at hOp hM hI
-  dsimp only [L, metasFirstLayout, id] at hSys
-  simp only [u64_add_assoc, UInt64.reduceAdd] at hSys
-  obtain ⟨⟨⟩, _, ha, hb⟩ := hOp
-  obtain ⟨⟨⟩, _, hm1, ⟨⟩, _, hm2, ⟨⟩, _, hm3, ⟨⟩, _, hm4, ⟨⟩, _, hm5, ⟨⟩, _, hm6, ⟨⟩, _, hm7, -, rfl⟩ := hM
-  obtain ⟨⟨⟩, _, hi1, ⟨⟩, _, hi2, ⟨⟩, _, hi3, ⟨⟩, _, hi4, ⟨⟩, _, hi5, ⟨⟩, _, hi6, ⟨⟩, _, hi7, -, rfl⟩ := hI
   refine (bind_ok_iff ..).mpr ⟨buf, _, hAlloc, ?_⟩
-  refine seq_ok ha <| seq_ok hb ?_
-  refine seq_ok hm1 <| seq_ok hm2 <| seq_ok hm3 <| seq_ok hm4 <| seq_ok hm5 <| seq_ok hm6 <| seq_ok hm7 ?_
-  refine seq_ok hi1 <| seq_ok hi2 <| seq_ok hi3 <| seq_ok hi4 <| seq_ok hi5 <| seq_ok hi6 <| seq_ok hi7 ?_
-  exact seq_ok hX (seq_ok hS hSys)
+  have run := seq_ok hOp (seq_ok hM (seq_ok hI (seq_ok hX (seq_ok hS hSys))))
+  simp only [L, metasFirstLayout, withdrawEntries, writeMetasList, writeInfosList, bind_assoc,
+    pure_bind, u64_add_assoc, UInt64.reduceAdd, id] at run
+  exact run
 
 end Percolator.Verify.TypedInsCpiForward
 open Lean Elab Command in

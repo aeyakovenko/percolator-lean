@@ -1,3 +1,4 @@
+import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseLinkedCoreCpi
 import LeanSVM.Verify.OpContractAuto
 import LeanSVM.Verify.ExitViewAuto
@@ -89,9 +90,8 @@ local notation "cap" => proRata burn
 local notation "pay" => min (proRata burn cash total) cap
 
 variable (s i specs width) in
-/-- Serialized account and instruction checks for a positive payout, including partial burns.
-    The instruction must contain the burn amount and has a minimum payout only at length 17. -/
-structure Ready : Prop where
+/-- Withdrawal checks independent of the queued amount and unlock time. -/
+structure Entry : Prop where
   valid : ValidSerializedInput s i specs width
   packet : width ≥ 9
   len : 10 ≤ specs.length
@@ -112,20 +112,24 @@ structure Ready : Prop where
   owner : readPubkey s (r + InsRecOff.owner) = readPubkey s (keyPtr (a 2))
   pos : burn > 0
   backed : shares ≤ total
-  enough : burn ≤ shares
   cooldown : cool > 0 → (s.readU64 (r + InsRecOff.lastDepositSlot)).toNat + (cool).toNat ≤ s.slot.toNat
   queued : delay > 0
-  covered : burn ≤ s.readU64 (r + InsRecOff.pendingWithdrawShares)
-  mature : s.slot ≥ s.readU64 (r + InsRecOff.withdrawUnlockSlot)
   active : readPubkey s (ownerPtr (a 4)) = readPubkey s (keyPtr (a 9))
   mktLen : s.readU64 (a 4 + ABI.accDataLenOffset) ≥ MktOff.size
   mktMagic : s.readU32 (m + MktOff.magic) = MAGIC_MARKET
   live : s.readU64 (m + MktOff.marketId) = s.readU64 (p + InsPoolOff.marketId)
-  payable : pay > 0
-  floor : minimum s x width ≤ pay
   token : accKey s (a 8) = splTokenProgId ∨ accKey s (a 8) = splToken2022ProgId
   room : StackRoom s 889
   align : s.stackSp.toNat % 8 = 0
+
+variable (s i specs width) in
+/-- A matured full or partial burn with a positive quote meeting the instruction minimum. -/
+structure Ready : Prop extends Entry s i specs width where
+  enough : burn ≤ shares
+  covered : burn ≤ s.readU64 (r + InsRecOff.pendingWithdrawShares)
+  mature : s.slot ≥ s.readU64 (r + InsRecOff.withdrawUnlockSlot)
+  payable : pay > 0
+  floor : minimum s x width ≤ pay
 
 private theorem Ready.poolRegion (h : Ready s i specs width) : Region i specs 0 p InsPoolOff.size :=
   record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 0 (by decide)) h.poolLen
@@ -632,15 +636,10 @@ private theorem tokenLength {handler : VerifyCpiHandler} {keys : List (List UInt
   rw [size] at sz
   exact sz
 
-/-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
-    The nested success and caller checks are required at the constructed site. The market must survive
-    commit at its original size and owner. With Core linked at the call site, the same amount reaches
-    a surviving classic SPL destination with its original size and owner. -/
-theorem linked_withdraw
-    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
-    (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
-    (nd : b.nonDup mk = true) :
-    ∃ site, AtCore start ACC_MEM_LO b.specs site ∧
+variable (reg d fb linked caller stack) in
+/-- The handler result together with its conditional market and token writebacks. -/
+def Settlement (amount : UInt64) : Prop :=
+  ∃ site, AtCore start ACC_MEM_LO b.specs site ∧
       (CoreReady start ACC_MEM_LO b.specs site →
       FundedSite ACC_MEM_LO b.specs site →
       Registered (accKey (start) (b.slotPtr 9)) reg fb caller stack →
@@ -650,7 +649,7 @@ theorem linked_withdraw
         (post.readU64 (b.slotPtr 4 + ABI.accDataLenOffset)).toNat = (b.acct mk).data.size →
         ∃ acct, (finish).accts
             (b.key mk) = some acct ∧ acct.lamports ≠ 0 ∧
-          MarketEffect debit (exitKind start ACC_MEM_LO b.specs) (exitAmount start ACC_MEM_LO b.specs)
+          MarketEffect debit (exitKind start ACC_MEM_LO b.specs) amount
             (Market.readBytes (b.acct mk).data) (Market.readBytes acct.data)) ∧
         (pubkeyToBytes (accKey (start) (b.slotPtr 9)) ∈ linked →
         accKey (start) (b.slotPtr 8) = splTokenProgId →
@@ -659,7 +658,17 @@ theorem linked_withdraw
         accOwner post (b.slotPtr 5) = (b.acct dest).owner →
         (post.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
         ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
-          (b.acct dest).splAmount.toNat + (exitAmount start ACC_MEM_LO b.specs).toNat = acct.splAmount.toNat)) := by
+          (b.acct dest).splAmount.toNat + amount.toNat = acct.splAmount.toNat))
+
+/-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
+    The nested success and caller checks are required at the constructed site. The market must survive
+    commit at its original size and owner. With Core linked at the call site, the same amount reaches
+    a surviving classic SPL destination with its original size and owner. -/
+theorem linked_withdraw
+    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
+    (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
+    (nd : b.nonDup mk = true) :
+  Settlement reg d fb linked caller stack b (exitAmount start ACC_MEM_LO b.specs) := by
   obtain ⟨site, reach, run⟩ := paying_withdraw h
   refine ⟨site, reach, fun core funds cfg => ?_⟩
   obtain ⟨u, t, post, _, dispatch, spec, bytes, programs, log⟩ := run core
@@ -706,6 +715,62 @@ theorem linked_withdraw
     exact commitEffect (i := dest) (s := u) (t := t) (svm_codec VaultTokenFields)
       (fun pre out => pre.amount.toNat + (exitAmount start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
       writable live own len fit before after credit
+
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
+open Percolator.Verify.PromiseInsBufDelayedExitFwd Percolator.Verify.PromiseDelayedExitFwdKit
+
+/-- Live cash priced against the cap recorded by the original request. -/
+def quote (st : SvmState) (ticket : InsReceipt) : UInt64 :=
+  let qty := st.readU64 (afterAccsPtr ACC_MEM_LO b.specs + 8 + 1)
+  let k := st.readU8 (b.dataPtr 0 + InsPoolOff.poolKind)
+  min (proRata qty (st.readU64 (b.dataPtr 4 + poolCashOff k)) (st.readU64 (b.dataPtr 0 + InsPoolOff.totalShares)))
+    (proRata qty ticket.exitCap ticket.pending)
+
+local notation "rec" => (1 : Fin 10)
+private theorem ticket_ready {st : SvmState} {w : UInt64} {ticket : InsReceipt}
+    (h : Entry st ACC_MEM_LO b.specs w) (read : InsReceipt.read st (b.dataPtr 1) = ticket)
+    (mature : ticket.unlock ≤ st.slot) (backed : ticket.pending ≤ ticket.shares)
+    (le : st.readU64 (afterAccsPtr ACC_MEM_LO b.specs + 8 + 1) ≤ ticket.pending)
+    (value : quote b st ticket > 0)
+    (floor : minimum st (afterAccsPtr ACC_MEM_LO b.specs + 8) w ≤ quote b st ticket) :
+    Ready st ACC_MEM_LO b.specs w ∧ quote b st ticket = exitAmount st ACC_MEM_LO b.specs := by
+  subst ticket
+  exact ⟨⟨h, UInt64.le_trans le backed, le, mature, value, floor⟩, rfl⟩
+
+variable {pool receipt owner market : Pubkey}
+
+local notation "req" => requestMetas pool receipt owner market
+
+/-- Request and wait, then redeem any positive part of the same ticket. The final quote uses
+    the original request cap and the live cash. Settlement carries the linked call conditions. -/
+theorem delayed_settlement {P : AgavePolicy} {request : ByteArray} {who : List Pubkey}
+    (S : LocalTxSetup c req who request progId) (signed : P.Signed who) (auth : owner ∈ who)
+    (funded : Funded c req) (R : RequestReady c progId pool receipt owner market request)
+    (idle : (recOf c receipt).pending = 0) :
+    let ticket := requested c pool market request (recOf c receipt)
+    ∃ t next, ExitStep P progId InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t ∧
+      next = advanceSlot (commitTx c req who t) ticket.unlock ∧ c.slot.toNat ≤ next.slot.toNat ∧
+      recOf next receipt = ticket ∧
+      ∀ b : TxSlotBundle next ms sg ix progId 10,
+      let st := serializeTxWithLinkedCpi next ms sg ix progId runtime linked
+      let packet := afterAccsPtr ACC_MEM_LO b.specs + 8
+      Entry st ACC_MEM_LO b.specs (UInt64.ofNat ix.size) → st.readU8 packet = 2 →
+      b.key rec = receipt → b.nonDup rec = true → b.nonDup mk = true →
+      st.readU64 (packet + 1) ≤ ixReq request → quote b st ticket > 0 →
+      minimum st packet (UInt64.ofNat ix.size) ≤ quote b st ticket →
+      Settlement reg d fb linked caller stack b (quote b st ticket) := by
+  intro ticket
+  obtain ⟨t, next, step, wait, later, stored, _, mature⟩ :=
+    ins_buf_request_matures_after_delay S signed auth funded R idle
+  refine ⟨t, next, step, wait, later, stored, ?_⟩
+  intro b st packet h tag key unique nd le value floor
+  rw [stored] at mature
+  have saved : recOf next (b.key rec) = ticket := key.symm ▸ stored
+  have read : InsReceipt.read st (b.dataPtr 1) = ticket :=
+    (readSized b (st := st) (svm_codec InsReceipt) rfl unique h.recLen).trans saved
+  obtain ⟨ready, eq⟩ := ticket_ready b h read mature R.le le value floor
+  rw [eq]
+  exact linked_withdraw b ready tag nd
 
 end Ledger
 end Percolator.Verify.PromiseInsBufWithdrawFwd

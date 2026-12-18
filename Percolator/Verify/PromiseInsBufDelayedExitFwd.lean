@@ -11,7 +11,7 @@ import LeanSVM.Verify.ExitViewAuto
     3. `ins_buf_request_matures_after_delay`: the request's `ExitStep`, then a wait of the delay opens the timer gate.
     4. `ins_buf_cancel_and_rerequest_exists`: the cancel `ExitStep` followed by the re-request `ExitStep` (`S99`).
   Pool and market accounts may be longer than their layouts (`≥ InsPoolOff.size`, `≥ MktOff.size`).
-  The delayed `Withdraw` step itself pays through a Core CPI and is not proved here.
+  `PromiseInsBufWithdrawFwd.delayed_settlement` connects the committed request and wait to the linked payout.
 -/
 import Percolator.Verify.TypedCertifiedInsuranceModule
 import Percolator.Verify.PromiseDelayedExitFwdKit

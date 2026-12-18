@@ -33,7 +33,7 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
 * `PromiseCoreWaveHandlersSimple.core_dispatch_funding_cap` checks the serialized oracle update.
   The adapter and matcher claims are grouped in `PromiseRewardAndOracles`.
 * For exit liveness see `PromiseCoreFlatWithdrawFwd` and the two delayed-exit queue modules.
-  `PromiseInsBufWithdrawFwd.linked_withdraw` proves the market debit and linked classic SPL credit
+  `PromiseInsBufWithdrawFwd.delayed_settlement` links the request and wait to the market debit and classic SPL credit
   on the same transaction under nested success, runtime and account survival checks.
   `PromiseIncentiveClaim` and `PromiseRewardClaimFwd` prove mint and transfer under SPL checks.
   See `PromiseLpExitGame` for model strategies.
