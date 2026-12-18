@@ -80,9 +80,9 @@ private theorem coreBodySpec_of_run (w : TypedWorld) (o : LiveOp) {c : AccountDb
   simp only [CoreBodySpec, ho, ↓reduceIte]
   by_cases hlq : o = .liquidate
   · subst hlq
-    obtain ⟨⟨-, -, -, hLiq⟩, hM1, hDmp⟩ := liquidate_both_and_auth w hB hInv hPol h22 hSig hRun hScope
+    obtain ⟨⟨-, -, -, hLiq, -⟩, hM1, hDmp⟩ := liquidate_both_and_auth w hB hInv hPol h22 hSig hRun hScope
     exact ⟨⟨hDmp, fun eq => hM1 (beq_iff_eq.mpr eq)⟩, hLiq⟩
-  have hb := (nonVault_handlerBoth w o ho c ms sg ix hCpi t hB hInv hPol h22 hSig hRun hScope).2.2.2
+  have hb := (nonVault_handlerBoth w o ho c ms sg ix hCpi t hB hInv hPol h22 hSig hRun hScope).2.2.2.1
   have hAuth : opAuth w o c ms sg ix := by
     cases o
     case trade => exact trade_auth_spec w hB hInv hScope.funds.existing hRun

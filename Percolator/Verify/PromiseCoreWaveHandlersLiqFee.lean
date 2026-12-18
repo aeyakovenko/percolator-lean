@@ -565,7 +565,8 @@ theorem liq_fee_commit {hCpi : VerifyCpiHandler} {sF sC sPost : SvmState} {fee :
       rintro i (rfl | rfl)
       · exact PromiseCoreWaveHandlersVault.dirtyOK_token (token_slot_present eff.srcSize) hsc eff.srcSize hssz hso hsmg
       · exact PromiseCoreWaveHandlersVault.dirtyOK_token (token_slot_present eff.dstSize) hdc eff.dstSize hdsz hdo
-          hdmg) ?_, relOf (fun _ => .refl) core.ins notMkt, relOf (fun _ => .refl) core.buf notMkt, dexRel⟩
+          hdmg) ?_, relOf (fun _ => .refl) core.ins notMkt, relOf (fun _ => .refl) core.buf notMkt, dexRel,
+        fun h => (h.2.2.1 rfl).elim⟩
     intro dA vA hD hV isDex vaultK conserved token mintKey owner delegate closeAuth backed
     obtain ⟨d', hd', isD', pdaE, mintE, buck, fundedD, debitD, -⟩ := core.dex
     by_cases tracked : b7.key 0 = w.dexKey
@@ -660,7 +661,7 @@ theorem liq_fee_commit {hCpi : VerifyCpiHandler} {sF sC sPost : SvmState} {fee :
       cases Option.some.inj (hdc.symm.trans hD')
       exact .ofEq (by simp only [DexBucketsEq, dexOf, bytes])
     refine ⟨viaCore (fun i hi => ?_) ?_, relOf (fun _ => .refl) core.ins (tokEq (fun _ => .refl)),
-      relOf (fun _ => .refl) core.buf (tokEq (fun _ => .refl)), dexRel⟩
+      relOf (fun _ => .refl) core.buf (tokEq (fun _ => .refl)), dexRel, fun h => (h.2.2.1 rfl).elim⟩
     · by_cases hOwn : (b7.acct i).owner = splToken2022ProgId
       · have ownA (a : ChainAcct) (ha : c.accts (b7.key i) = some a) : a.owner = splToken2022ProgId :=
           (congrArg (·.owner) (accountEq b7 ha)).symm.trans hOwn

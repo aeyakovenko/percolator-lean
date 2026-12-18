@@ -1,3 +1,4 @@
+import LeanSVM.Verify.AccountFunding
 /-
   Percolator.Verify.PromiseCoreWaveHandlers — Shared kit for `#200` G1 (`WaveHandlers`) and the foreign-account
   frame of `Core.dispatch` (all 21 live opcodes). Proves `dirtyOK_market`, `dirtyOK_portfolio_upd`, `stepFacts_core`,
@@ -108,11 +109,18 @@ def DexsRel (Q : Dex → Dex → Prop) (pid dexKey : Pubkey) (c c' : AccountDb) 
   ∀ d d', c.accts dexKey = some d → c'.accts dexKey = some d' →
     IsDexAcct pid d → IsDexAcct pid d' → Q (dexOf d) (dexOf d')
 
-/-- `StepFacts` together with the market-field frame `MktKept`, `MktsRel R`, `MktsRel BufRel`, and `DexsRel Q`. -/
+/-- The seven token-moving opcode bytes (deposit/withdraw collateral, insurance and buffer, plus claim reward). -/
+def tokenOpCodes : List UInt8 := [6, 7, 8, 9, 21, 24, 25]
+
+/-- These handlers write Core data or refund a closed account without handing a writable slot to a callee. -/
+def DirectOp (o : LiveOp) : Prop :=
+  o.code ∉ tokenOpCodes ∧ o ≠ .initDex ∧ o ≠ .liquidate ∧ o ≠ .tradeWithMatcher
+
+/-- The market and DEX relations, frozen fields and native reserve accounting for direct writes. -/
 def StepBoth {α : Type} (Q : Dex → Dex → Prop) (R : Market → Market → Prop) (w : TypedWorld)
     (F : Market → α) (o : LiveOp) (c c' : AccountDb) : Prop :=
   StepKept w F o c c' ∧ MktsRel R w.progId c c' ∧ MktsRel BufRel w.progId c c' ∧
-    DexsRel Q w.progId w.dexKey c c'
+    DexsRel Q w.progId w.dexKey c c' ∧ (DirectOp o → NativeAccounting c c')
 /-- `HandlerPres` strengthened to `StepKept` (`opKept ix o`), `MktsRel R`, `MktsRel BufRel`, and `opDexOk ix o`. -/
 def HandlerBoth (R : Market → Market → Prop) (w : TypedWorld) (o : LiveOp) : Prop :=
   HandlerPost w o fun _ _ ix => StepBoth (DexBucketsRel (opDexOk ix o)) R w (opKept ix o) o
@@ -127,7 +135,10 @@ theorem HandlerBoth.buf {R : Market → Market → Prop} {w : TypedWorld} {o : L
   HandlerPost.map h fun _ _ _ _ _ hb => ⟨hb.1.1, hb.2.2.1⟩
 theorem HandlerBoth.dex {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
     HandlerPost w o (fun _ _ ix => DexsRel (DexBucketsRel (opDexOk ix o)) w.progId w.dexKey) :=
-  HandlerPost.map h fun _ _ _ _ _ hb => hb.2.2.2
+  HandlerPost.map h fun _ _ _ _ _ hb => hb.2.2.2.1
+theorem HandlerBoth.accounting {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp}
+    (h : HandlerBoth R w o) (op : DirectOp o) : HandlerPost w o (fun _ _ _ => NativeAccounting) :=
+  HandlerPost.map h fun _ _ _ _ _ hb => hb.2.2.2.2 op
 theorem HandlerBoth.pres {R : Market → Market → Prop} {w : TypedWorld} {o : LiveOp} (h : HandlerBoth R w o) :
     HandlerPres w o := h.kept.pres
 /-- Everything `StepKept` needs about one rewritten key (market / portfolio / frozen / retired / kept clauses). -/
@@ -279,8 +290,6 @@ def ForeignKept (pid : Pubkey) (W : Pubkey → Prop) (c c' : Chain) : Prop :=
       ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data) ∧
     (c.accts k = none → ∀ a', c'.accts k = some a' → a'.owner = Pubkey.zero ∧ a'.data.size = 0)
 
-/-- The seven token-moving opcode bytes (deposit/withdraw collateral, insurance and buffer, plus claim reward). -/
-def tokenOpCodes : List UInt8 := [6, 7, 8, 9, 21, 24, 25]
 
 /-- The keys whose accounts a `Core.dispatch` transaction with instruction `ix` may change without `pid` owning
     them, as far as this file proves: writable keys, narrowed to slots 3 to 5 on the token-moving opcodes. -/

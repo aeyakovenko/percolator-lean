@@ -233,13 +233,14 @@ theorem matcherStep (hInv : w.Inv c) (funded : ExitViewAuto.ExistingFunded c met
     {oa : ChainAcct} (ctxOld : c.accts (b.key iC) = some oa) (ctxOwn : oa.owner ≠ w.progId)
     (ctxPost : ∀ a', (commitTx c metas signers sPost).accts (b.key iC) = some a' →
       a'.data.size < 4 ∨ byteArrayReadU32 a'.data 0 = MAGIC_MRET) :
-    StepBoth (DexBucketsRel ok) InsRel w (keptOf true true true) o c (commitTx c metas signers sPost) := by
+    StepBoth (DexBucketsRel ok) InsRel w (keptOf true true true) .tradeWithMatcher c
+      (commitTx c metas signers sPost) := by
   have rb {i : Fin n} {sz : UInt64} {mg : UInt32} (x : Owned b i sz mg) :=
     (TxCommitFrame.readback_of_header ⟨x.nd, x.wr⟩ (funded.slot x.wr x.old) (hdr_keep mem x.nd fun hi => ctxOwn (by
       have e : i = iC := Fin.ext (List.mem_singleton.mp hi)
       exact (congrArg ChainAcct.owner (Option.some.inj (ctxOld.symm.trans (e ▸ x.old)))).trans x.is.1))).1
   refine commit_slots (fun _ => .refl) hInv dex.nd dex.old dex.is (rb dex) ((rel i0 h0).dm.mono hOk)
-    (funded.mixedFrame mem ?_ ?_)
+    (funded.mixedCreditFrame mem ?_ ?_)
   · intro i hi
     rw [show i = iC from Fin.ext (List.mem_singleton.mp hi)]
     have bad {sz : Nat} {mg : UInt32} {a} (ha : (commitTx c metas signers sPost).accts (b.key iC) = some a)
@@ -251,7 +252,7 @@ theorem matcherStep (hInv : w.Inv c) (funded : ExitViewAuto.ExistingFunded c met
       fun _ ha hp _ => (bad ha hp.2.1 hp.2.2 (by decide) (by decide)).elim,
       fun _ _ ha hm _ => (foreign ha hm.1).elim,
       fun _ _ ha hr => (foreign ha hr.1).elim,
-      fun _ _ ha hm => (foreign ha hm.1).elim⟩, ?_⟩
+      fun _ _ ha hm => (foreign ha hm.1).elim⟩, fun h => (h.2.2.2 rfl).elim, ?_⟩
     exact fun _ ha => ⟨fun eq => (ctxKey eq).elim, fun d => (foreign ha d.1).elim, fun m => (foreign ha m.1).elim⟩
   · intro i hi
     rcases hData i hi with rfl | rfl | rfl | mk

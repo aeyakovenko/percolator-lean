@@ -13,7 +13,7 @@ Companion programs provide quoting, pooled liquidity, oracles, incentives and vo
 
 ## What is proved, in one page
 
-The implementation is `13,114` lines of Lean. The proof stack is **`98` files and `42,019` lines** in
+The implementation is `13,114` lines of Lean. The proof stack is **`98` files and `42,054` lines** in
 [`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`9.9x` smaller). It
 is organised so that a person can audit it top-down:
 
@@ -21,12 +21,12 @@ is organised so that a person can audit it top-down:
 |---|---:|---:|---|
 | **0. Compiled handler & kernel specs** | `32` | `17,311` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
 | **1. Certified ELF bridges** | `14` | `1,410` | For each of the 12 `--certify` ELF targets: what a certified artifact would imply. Conditional |
-| **2. Core user promises** | `26` | `13,202` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
+| **2. Core user promises** | `26` | `13,237` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
 | **3. Companion & 6-program promises** | `24` | `9,895` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
 
 The remaining two files are the hygiene driver (`201` lines). The build-time audit in
-[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,333`
-theorems (`9,801` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
+[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,335`
+theorems (`9,803` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
 on `[propext, Classical.choice, Quot.sound]` (measured on this tree by `lake build --wfail Percolator
 Percolator.Verify.TypedHygieneCheck`, 731/731 jobs). Start reading at
 [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean).
@@ -123,7 +123,7 @@ control of independent programs' accounts, mints or pools.
 [Outflow restriction (Model)](Percolator/Verify/PromiseCoreConservation.lean#L142) ·
 [Compiled-trace backing (Compiled, WaveHandlers proved)](Percolator/Verify/TypedChainComposition.lean#L609) ·
 [Accounts outside a transaction's writable set](Percolator/Verify/PromiseCoreMultiDex.lean#L87) ·
-[Vault token account has no delegate, under the global invariant](Percolator/Verify/PromiseCoreCompiledBridge.lean#L315).
+[Vault token account has no delegate, under the global invariant](Percolator/Verify/PromiseCoreCompiledBridge.lean#L319).
 
 ### 2. Reference AMM — `matcher.so`
 
@@ -185,7 +185,7 @@ bounded updates can still cause large cumulative trading losses.
 [Core authority and price clamp](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) ·
 [Adapter pin](Percolator/Verify/TypedOracleAdapterSpecs.lean#L84) ·
 [Frozen limits (Model)](Percolator/Verify/PromiseCoreConservation.lean#L208).
-[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L729)
+[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L742)
 bounds the funding magnitude encoded in a successful Core update using the previous market configuration.
 
 ### 6. EWMA/terminal oracle — `ewma_oracle.so`
@@ -340,7 +340,7 @@ the portfolios. A matcher trade checked the taker's signature and the LP's deleg
 movement and funding limits and authority keys while the market remains live.
 [`reaped_trace_safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L108)
 tracks the market ID and terms until the first retirement or deletion in the log. A reused address can have new terms.
-The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/53bd4be52c62f297812a10235e78d06d3f34d5c8/LeanSVM/Verify/ExitViewAuto.lean)
+The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/cc00a50d045ffd12203542bccfe9f148c98120c4/LeanSVM/Verify/ExitViewAuto.lean)
 require nonzero starting lamports on existing writable accounts and a positive reserve on native SPL
 token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
 shows that successful Op 19 deletes the source and credits its full balance to the recipient.
@@ -358,7 +358,7 @@ opening-spread, fee and margin-formula theorems are not in this stack.
 newer slot, by at most `mark · eff / 10000` on a nonempty market. Consecutive slots halve the limit above one
 basis point. Price movement and funding share that budget. The absolute funding amount also obeys the
 eight-hour cap prorated over at most ten windows. Empty markets may reset the price with zero funding.
-[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L729) ·
+[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L742) ·
 [Oracle authority and clamp](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) ·
 [Conditional funding rounding bound (Arithmetic)](Percolator/Verify/AbstractCensorshipBounds.lean#L276)
 
@@ -375,7 +375,7 @@ execution, `handleLiquidate_spec`. **The fee cap, the fee transfer and the final
 handler spec, which pins neither `maxFee` nor the transfer states. There is no constructive liquidation theorem.
 [Healthy-position immunity](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L78) ·
 [Guard on the selected leg](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L53) ·
-[Run chain, freshness and guard](Percolator/Verify/PromiseCoreCompiledBridge.lean#L268) ·
+[Run chain, freshness and guard](Percolator/Verify/PromiseCoreCompiledBridge.lean#L272) ·
 [Fee cap (handler spec only)](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L300)
 
 **7. Can one market consume my other positions' margin?** *(Compiled kernel; Model.)* A loss consumes that
@@ -423,7 +423,7 @@ positions additionally needs fresh oracles on the markets of its open legs and e
 [Flat exit](Percolator/Verify/PromiseCoreFlatExit.lean#L66) ·
 [After other users act](Percolator/Verify/PromiseCoreFlatExit.lean#L73) ·
 [Outage witness](Percolator/Verify/PromiseCoreFlatExit.lean#L90) ·
-[Compiled withdrawal guards](Percolator/Verify/PromiseCoreCompiledBridge.lean#L247)
+[Compiled withdrawal guards](Percolator/Verify/PromiseCoreCompiledBridge.lean#L251)
 
 ### Liquidity providers and rewards
 
@@ -585,7 +585,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   buffer traces).
   [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1075) ·
   [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L869) ·
-  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L604) ·
+  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L605) ·
   [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1029) ·
   [`core_compiled_trace_preserves_globalInv`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1173) ·
   [`core_compiled_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1178) ·
@@ -872,7 +872,7 @@ vacuity check is a syntactic heuristic, not a semantic proof of non-vacuity.
 ## Quickstart: build, test and verify
 
 Use the Lean toolchain in [lean-toolchain](lean-toolchain) and Rust/Cargo for [svm-runner](svm-runner). Lake
-pins **`lean-svm` revision `53bd4be52c62f297812a10235e78d06d3f34d5c8`** in [lakefile.toml](lakefile.toml) and
+pins **`lean-svm` revision `cc00a50d045ffd12203542bccfe9f148c98120c4`** in [lakefile.toml](lakefile.toml) and
 [lake-manifest.json](lake-manifest.json). Run commands from the repository root.
 
 ```bash

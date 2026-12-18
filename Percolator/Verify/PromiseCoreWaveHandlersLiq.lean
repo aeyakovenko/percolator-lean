@@ -1029,12 +1029,12 @@ theorem liquidate_both (w : TypedWorld) : HandlerBoth InsRel w .liquidate :=
   fun _ _ _ ix _ _ hB hInv hPol h22 hSig run hScope =>
     let hb := (liquidate_both_and_auth w hB hInv hPol h22 hSig run hScope).1
     ⟨hb.1, hb.2.1, hb.2.2.1, fun d d' hd hd' id id' =>
-      let ⟨Dm, eq, tr⟩ := hb.2.2.2 d d' hd hd' id id'
+      let ⟨Dm, eq, tr⟩ := hb.2.2.2.1 d d' hd hd' id id'
       ⟨Dm, eq, tr.mono fun _ hk => hk.elim (fun e => .inr (.inl e))
         (·.elim (fun e => .inr (.inr (.inl e))) fun h => by
           by_cases hm : byteArrayRead ix 1 = 1
           · exact .inl (by simpa [hm] using h)
-          · exact .inr (.inr (.inr ⟨hm, by simpa [hm] using h⟩)))⟩⟩
+          · exact .inr (.inr (.inr ⟨hm, by simpa [hm] using h⟩)))⟩, hb.2.2.2.2⟩
 /-- Compiled `handleLiquidate` (`Op 12`) in mode 1 enforces `LiqMode1Auth` (slot 7 writable portfolio owned by
     signing slot 8). -/
 theorem liq_mode1_auth_spec (w : TypedWorld) {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey}

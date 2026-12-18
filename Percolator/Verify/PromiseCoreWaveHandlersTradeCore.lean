@@ -662,7 +662,7 @@ theorem quadStep_of_slots {sPost : SvmState} (hInv : w.Inv c)
     · exact ⟨base.dex, base.buckets, base.mktInv, base.mkt, base.ins, base.bufRel,
         (dexTrace_noFee_of_rewardsEq base.dexStep hRw).mono fun _ hk => hOk _ (hk.imp_right .inl)⟩
     · exact base.mono fun _ hk => hOk _ (hk.imp_right (·.imp_right fun hf => ⟨hf, hRw⟩))
-  refine commit_slots (fun _ => .refl) hInv (nd _ m0) hd isD (rb _ m0 hd) dm (funded.dataFrame frame ?_)
+  refine commit_slots (fun _ => .refl) hInv (nd _ m0) hd isD (rb _ m0 hd) dm (funded.dataCreditFrame frame ?_)
   intro i hi
   have read {a} (old : c.accts (b.key i) = some a) := rb i hi old
   have canon := nd i hi
