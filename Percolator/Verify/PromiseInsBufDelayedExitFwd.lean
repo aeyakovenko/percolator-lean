@@ -1,4 +1,4 @@
-import LeanSVM.Verify.HandlerGuard
+import LeanSVM.Verify.StrictInput
 import LeanSVM.Verify.HandlerCertified
 import Percolator.Verify.InsuranceContract
 import LeanSVM.Verify.ExitInput
@@ -38,6 +38,58 @@ view_write wr_request InsReceipt.read InsReceipt.size InsRecOff.withdrawRequestS
 view_write wr_cap InsReceipt.read InsReceipt.size InsRecOff.exitCapPayout exitCap InsReceipt.set_exitCap_succeeds
 
 open LeanSVM.Verify.HandlerContract
+
+section Aliases
+
+open StrictInput CheckedDispatch Percolator.Verify.TypedCertifiedInsuranceModule
+variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+
+def QueueAlias (ms : List TxAccMeta) (ix : ByteArray) : Prop :=
+  (byteArrayRead ix 0 = 5 ∧ 2 ≤ ms.length ∧ Aliased 2 ms) ∨
+  (byteArrayRead ix 0 = 4 ∧ 4 ≤ ms.length ∧ Aliased 4 ms)
+
+/-- Extra keys are unrestricted. A repeated key among the required accounts returns
+the alias error before checking a signature, reading the clock or writing a receipt. -/
+theorem alias_error (bounds : AgaveTxBounds c ms sg ix) (alias : QueueAlias ms ix) :
+    Rejects InsuranceModule.dispatch c ⟨pid, ms, sg⟩ ix PErr.aliasedAccounts := by
+  intro sp
+  have hv := Contract.stack_input sp (bounds.valid_input pid)
+  rcases alias with ⟨tag, n, dup⟩ | ⟨tag, n, dup⟩
+  · refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
+    change handleCancelWithdraw ACC_MEM_LO _ = _
+    exact bind_error (pair hv dup n _)
+  refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
+  change handleRequestWithdraw ACC_MEM_LO _ = _
+  have bad (k : UInt8) : handleRequestWithdrawK k ACC_MEM_LO (serializeTxSp c ms sg ix pid sp) =
+      .err PErr.aliasedAccounts (serializeTxSp c ms sg ix pid sp) := by
+    unfold handleRequestWithdrawK
+    exact bind_error (four hv dup n _)
+  unfold handleRequestWithdraw
+  have peek : ∃ k, peekPoolKind ACC_MEM_LO (serializeTxSp c ms sg ix pid sp) =
+      .ok k (serializeTxSp c ms sg ix pid sp) := by
+    unfold peekPoolKind serializeTxSp
+    rw [bind_ok hv.parseIxOnly_valid]
+    dsimp only
+    rw [bind_ok (fwd_dataLen ..).run]
+    split
+    · exact ⟨_, rfl⟩
+    exact ⟨_, rfl⟩
+  obtain ⟨k, run⟩ := peek
+  exact (bind_ok run).trans (bad k)
+
+theorem alias_rollback (bounds : AgaveTxBounds c ms sg ix) (alias : QueueAlias ms ix) :
+    executeChainTxn c pid InsuranceModule.dispatch ms sg ix = c :=
+  (alias_error (pid := pid) bounds alias).rollback
+
+open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.CertifiedAdmissibility
+theorem alias_checked (bounds : AgaveTxBounds c ms sg ix) (alias : QueueAlias ms ix)
+    (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+    {x : Input} {sp : UInt64} (ptr : x.ptr = ACC_MEM_LO)
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x (serializeTxSp c ms sg ix pid sp)) :
+    CheckedCursorMachineOutcome art x PErr.aliasedAccounts (serializeTxSp c ms sg ix pid sp) :=
+  (alias_error (pid := pid) bounds alias).checked (by decide) ptr obs
+
+end Aliases
 
 section Runs
 
@@ -200,11 +252,7 @@ theorem request_verified (S : LocalTxSetup c RM sg ix pid) (tag : byteArrayRead 
   refine Query.Update.verify (act) (request_layout _) S requestIndex sp
     ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1 ?_
   have hv := Contract.stack_input sp S.slots.validInput
-  have packet : 0 < ix.size := Decidable.byContradiction fun h =>
-    absurd (tag.symm.trans (dite_eq_right h)) (by decide)
-  have op : OpcodeInput 4 ACC_MEM_LO (entry S sp) :=
-    ⟨_, _, _, _, hv.parseIxOnly_valid, Nat.le_trans packet (Nat.le_of_eq S.ixLen.symm),
-      (Contract.stack8 ..).trans (((congrArg _ (u64_add_0 _).symm).trans (S.ixByte 0 packet)).trans tag)⟩
+  have op := StrictInput.opcode S.bounds tag (by decide) pid sp
   have h4 : 4 ≤ S.slots.specs.length := Nat.le_of_eq (txAccSpecs_length c RM sg).symm
   dsimp only
   refine Eq.trans (show _ = handleRequestWithdraw ACC_MEM_LO (entry S sp) from dispatch_eq_of_opcode op) ?_
@@ -312,13 +360,13 @@ theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
   have R₁ : RequestReady (commitTx c (cancelMetas receipt owner) sg t₁) pid pool receipt owner mkt ix := by
     cases R
     constructor
-    all_goals try simp only [poolOf, mktOf, vP, vM, q₁, sh.owner, sh.size]
+    all_goals try simp only [requestCash, matching, poolOf, mktOf, vP, vM, q₁, sh.owner, sh.size]
     all_goals assumption
   obtain ⟨t₂, p₂, q₂⟩ := ins_buf_request_withdraw_exists (P := P) (p₁.chain.setup S₂) signed auth
     (fr.after p₁.toLocalStepPost) R₁ (by rw [q₁])
   refine ⟨t₁, t₂, p₁, _, p₂, q₂.trans ?_⟩
   rw [q₁]
-  unfold requested poolOf mktOf
+  unfold requested requestCash matching poolOf mktOf
   rw [vP, vM]
   rfl
 

@@ -73,8 +73,16 @@ abbrev mktOf (c : Chain) (k : Pubkey) : Market := Market.readBytes (c.acctOrEmpt
 def requestMetas (pool receipt owner mkt : Pubkey) : List TxAccMeta :=
   [⟨pool, false⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨mkt, false⟩]
 
-/-- Chain preconditions of a `RequestWithdraw` of `ixReq ix` shares against a delayed pool of either
-    kind bound to the live Core market `mkt` (no pending-request condition). -/
+/-- A reused key does not identify a market without its owner, layout, magic and instance id. -/
+def matching (c : Chain) (pool mkt : Pubkey) : Bool :=
+  decide ((c.acctOrEmpty mkt).owner = (poolOf c pool).core) &&
+  decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size) &&
+  (mktOf c mkt).magic == MAGIC_MARKET && (mktOf c mkt).marketId == (poolOf c pool).marketId
+
+def requestCash (c : Chain) (pool mkt : Pubkey) : UInt64 :=
+  if matching c pool mkt then navRec (poolOf c pool).kind (mktOf c mkt) else 0
+
+/-- Pre-state bounds for queueing shares, including when the market has closed or been replaced. -/
 structure RequestReady (c : Chain) (pid pool receipt owner mkt : Pubkey) (ix : ByteArray) : Prop where
   tag : byteArrayRead ix 0 = 4
   len : 9 ≤ ix.size
@@ -91,20 +99,20 @@ structure RequestReady (c : Chain) (pid pool receipt owner mkt : Pubkey) (ix : B
   mine : (recOf c receipt).owner = owner
   pos : 0 < ixReq ix
   le : ixReq ix ≤ (recOf c receipt).shares
-  mktOwn : (c.acctOrEmpty mkt).owner = (poolOf c pool).core
-  mktSize : Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size
-  mktMagic : (mktOf c mkt).magic = MAGIC_MARKET
-  mktId : (mktOf c mkt).marketId = (poolOf c pool).marketId
-  navFit : (poolOf c pool).kind = 0 → (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat < 2 ^ 64
-  capFit : floorMulDiv (ixReq ix).toNat (navRec (poolOf c pool).kind (mktOf c mkt)).toNat
-    (poolOf c pool).totalShares.toNat < 2 ^ 64
+  navFit : matching c pool mkt → (poolOf c pool).kind = 0 →
+    (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat < 2 ^ 64
+  capFit : floorMulDiv (ixReq ix).toNat (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat < 2 ^ 64
   slotFit : c.slot.toNat + (poolOf c pool).delay.toNat < 2 ^ 64
 
 /-- The receipt after a queued request of `ix`'s shares at `c`'s slot, pool and market. -/
 def requested (c : Chain) (pool mkt : Pubkey) (ix : ByteArray) (r : InsReceipt) : InsReceipt :=
   { r with pending := ixReq ix, requestSlot := c.slot, unlock := c.slot + (poolOf c pool).delay,
            exitCap := UInt64.ofNat (floorMulDiv (ixReq ix).toNat
-             (navRec (poolOf c pool).kind (mktOf c mkt)).toNat (poolOf c pool).totalShares.toNat) }
+             (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat) }
+
+theorem stale_cap {c : Chain} {pool mkt : Pubkey} (closed : matching c pool mkt = false)
+    (ix : ByteArray) (r : InsReceipt) : (requested c pool mkt ix r).exitCap = 0 := by
+  simp [requested, requestCash, closed, floorMulDiv]
 
 def requestFields (r : InsReceipt) := queueFields r.pending r.requestSlot r.unlock r.exitCap
 
@@ -162,7 +170,7 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
     apply UInt64.le_iff_toNat_le.mpr
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (S.sizes _ mem) (by decide))]
     exact size
-  let nav := navRec (poolOf c pool).kind (mktOf c mkt)
+  let nav := requestCash c pool mkt
   let cap := UInt64.ofNat (floorMulDiv (ixReq ix).toNat nav.toNat (poolOf c pool).totalShares.toNat)
   refine (Query.Update.eval_ok ..).mpr ⟨R.len, (ixReq ix, (poolOf c pool).delay, cap), ?_, _, ?_, rfl⟩
   · svm_query_ok [requestAction, quote]
@@ -176,10 +184,20 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
       rw [R.recSize]
       rfl
     · simp only [Query.branch]
-      apply Eq.trans (ite_eq_left ?_)
-      · exact nav_ok _ R.navFit
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-      exact ⟨⟨⟨decide_eq_true R.mktOwn, wide (k := mkt) (by simp [requestMetas]) R.mktSize⟩, R.mktMagic⟩, R.mktId⟩
+      have eq : decide (UInt64.ofNat ((args).acct Pos.mkt).data.size ≥ MktOff.size) =
+          decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size) := by
+        change decide (UInt64.ofNat (c.acctOrEmpty mkt).data.size ≥ MktOff.size) = _
+        apply Bool.eq_iff_iff.mpr
+        rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le,
+          UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
+        exact Nat.lt_of_le_of_lt (S.sizes ⟨mkt, false⟩ (by simp [requestMetas])) (by decide)
+      rw [eq]
+      change (if matching c pool mkt then (navQuote (poolOf c pool).kind).eval args else .ok 0) =
+        .ok (requestCash c pool mkt)
+      unfold requestCash
+      split
+      · exact nav_ok _ (R.navFit ‹_›)
+      rfl
     simp only [Query.mulDiv, Query.Scalar.query, Query.Scalar.mulDiv, Query.succeeds_test]
     exact ⟨⟨fun h => absurd (h ▸ R.total : (0 : UInt64) < 0) (by decide), R.capFit⟩, rfl⟩
   simp only [requestAction, Query.Scalar.add, Query.succeeds_test]
