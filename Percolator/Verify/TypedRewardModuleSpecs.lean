@@ -673,37 +673,67 @@ private theorem startEpoch_prefix_of_accounts {input : Ptr} {s : SvmState} {n : 
     (hLen : 165 ≤ s.readU64 (quoteVault + ABI.accDataLenOffset))
     (hOwner : readPubkey s (dataPtr quoteVault + 32) = readPubkey s (keyPtr rewAuthPda)) : handleStartEpoch input s =
       startEpochPullAndTail cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault quoteTokProg percProg s := by
-  rcases hAcc with ⟨hParse, hn, hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, nd0, nd1, nd2, nd3, nd4, nd5, nd6, nd7,
-    nd8, nd9, w0, w1, ow0, sz0, mg0, ow1, sz1, z1, aq0, tp, om, ov⟩
-  rcases hBind with ⟨bp, bd, bm, bq, bv⟩
-  have nd {a : AccountView} (h : s.readU8 a = ABI.nonDupMarker) : RewardModule.requireNonDup a s = .ok () s :=
-    (require_ok_iff ..).mpr ⟨decide_eq_true (by simpa [rawLoadU8] using h), rfl⟩
-  have wr {a : AccountView} (h : s.readU8 (a + ABI.accIsWritableOffset) ≠ 0) :
-      AccountView.isWritable a s = .ok true s := congrArg (SvmStep.ok · s) (decide_eq_true (bne_iff_ne.mpr h))
-  have pk {p1 p2 : Ptr} (h : readPubkey s p1 = readPubkey s p2) : pubkeyEq p1 p2 s = .ok true s :=
-    (pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_true h).symm, rfl⟩
-  have rq {p1 p2 : Ptr} {e : UInt64} (h : readPubkey s p1 = readPubkey s p2) : requireKeyEq p1 p2 e s = .ok () s :=
-    (bind_ok_iff ..).mpr ⟨true, s, pk h, rfl⟩
-  have q {α : Type} [BEq α] [LawfulBEq α] {a b : α} {e : UInt64} (h : a = b) :
-      SolanaM.require (a == b) e s = .ok () s := require_succeeds _ _ _ (beq_iff_eq.mpr h)
+  obtain ⟨hParse, hn, hRest⟩ := hAcc
+  repeat' (first | obtain ⟨_, hRest⟩ := hRest | obtain ⟨_, hBind⟩ := hBind)
+  have nc {a b : AccountView} (h : nextCursor a s = .ok b s) (f : AccountView → SolanaM Unit) :
+      (nextCursor a >>= f) s = f b s := bind_ok h
+  have nd {a : AccountView} (h : s.readU8 a = ABI.nonDupMarker) (f : Unit → SolanaM Unit) :
+      (RewardModule.requireNonDup a >>= f) s = f () s :=
+    bind_ok ((require_ok_iff ..).mpr ⟨decide_eq_true (by simpa [rawLoadU8] using h), rfl⟩)
+  have wr {a : AccountView} (h : s.readU8 (a + ABI.accIsWritableOffset) ≠ 0) (f : Bool → SolanaM Unit) :
+      (AccountView.isWritable a >>= f) s = f true s :=
+    bind_ok (congrArg (SvmStep.ok · s) (decide_eq_true (bne_iff_ne.mpr h)))
+  have pk {p1 p2 : Ptr} (h : readPubkey s p1 = readPubkey s p2) (f : Bool → SolanaM Unit) :
+      (pubkeyEq p1 p2 >>= f) s = f true s :=
+    bind_ok ((pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_true h).symm, rfl⟩)
+  have rq {p1 p2 : Ptr} {e : UInt64} (h : readPubkey s p1 = readPubkey s p2) (f : Unit → SolanaM Unit) :
+      (requireKeyEq p1 p2 e >>= f) s = f () s :=
+    bind_ok ((bind_ok_iff ..).mpr ⟨true, s, (pubkeyEq_ok_iff ..).mpr ⟨(decide_eq_true h).symm, rfl⟩, rfl⟩)
+  have q32 {a b : UInt32} {e : UInt64} (h : a = b) (f : Unit → SolanaM Unit) :
+      (SolanaM.require (a == b) e >>= f) s = f () s := bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h))
+  have q64 {a b e : UInt64} (h : a = b) (f : Unit → SolanaM Unit) :
+      (SolanaM.require (a == b) e >>= f) s = f () s := bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h))
   have dl (a : AccountView) (f : UInt64 → SolanaM Unit) :
       (AccountView.dataLen a >>= f) s = f (s.readU64 (a + ABI.accDataLenOffset)) s := rfl
   have u32 (p o : UInt64) (f : UInt32 → SolanaM Unit) : (loadU32 p o >>= f) s = f (s.readU32 (p + o)) s := rfl
   have u64 (p o : UInt64) (f : UInt64 → SolanaM Unit) : (loadU64 p o >>= f) s = f (s.readU64 (p + o)) s := rfl
   have rt (e : UInt64) (f : Unit → SolanaM Unit) : (SolanaM.require true e >>= f) s = f () s := rfl
+  have ql (a : UInt64) (h : 165 ≤ a) (e : UInt64) (f : Unit → SolanaM Unit) :
+      (SolanaM.require (decide (a ≥ 165)) e >>= f) s = f () s :=
+    bind_ok (require_succeeds _ _ _ (decide_eq_true h))
+  have tp (a : AccountView) (e : UInt64)
+      (h : accKey s a = splTokenProgId ∨ accKey s a = splToken2022ProgId) (f : Unit → SolanaM Unit) :
+      (Token2022.checkTokenOr2022ProgWithErr a e >>= f) s = f () s :=
+    bind_ok ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, h⟩)
   unfold handleStartEpoch checkRewardCfg
   rw [bind_ok hParse]
   dsimp only
   simp only [bind_assoc]
   rw [bind_ok (require_succeeds _ _ _ (decide_eq_true (UInt64.le_iff_toNat_le.mpr (by simpa using hn))))]
-  simp only [bind_ok hc0, bind_ok hc1, bind_ok hc2, bind_ok hc3, bind_ok hc4, bind_ok hc5, bind_ok hc6, bind_ok hc7,
-    bind_ok hc8, bind_ok (nd nd0), bind_ok (nd nd1), bind_ok (nd nd2), bind_ok (nd nd3), bind_ok (nd nd4),
-    bind_ok (nd nd5), bind_ok (nd nd6), bind_ok (nd nd7), bind_ok (nd nd8), bind_ok (nd nd9), bind_ok (wr w0),
-    bind_ok (wr w1), bind_ok (pk ow0), bind_ok (pk ow1), bind_ok (pk bp), bind_ok (pk bd), bind_ok (pk bm),
-    bind_ok (pk bq), bind_ok (pk bv), bind_ok (pk hOwner), bind_ok (rq om), bind_ok (rq ov), bind_ok (q sz0),
-    bind_ok (q mg0), bind_ok (q sz1), bind_ok (q z1), bind_ok (q aq0), dl, u32, u64, rt,
-    bind_ok (require_succeeds _ _ _ (decide_eq_true hLen)),
-    bind_ok ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, tp⟩)]
+  repeat' (
+    first
+      | rw [dl]
+      | rw [u32]
+      | rw [u64]
+      | rw [rt]
+      | rw [ql _ hLen]
+      | (rw [nc]
+         case h => with_reducible assumption)
+      | (rw [nd]
+         case h => with_reducible assumption)
+      | (rw [wr]
+         case h => with_reducible assumption)
+      | (rw [pk]
+         case h => with_reducible assumption)
+      | (rw [rq]
+         case h => with_reducible assumption)
+      | (rw [q32]
+         case h => with_reducible assumption)
+      | (rw [q64]
+         case h => with_reducible assumption)
+      | (rw [tp]
+         case h => with_reducible assumption)
+    try dsimp only)
 
 /-- Backward anti-spoof authorization theorem for `StartEpoch` (`#224`): every succeeding
     `handleStartEpoch` (and `RewardModule.entrypoint` at opcode `1`) verifies that `quoteVault`

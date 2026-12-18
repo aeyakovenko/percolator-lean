@@ -37,6 +37,13 @@ theorem baseEpochMint_toNat (i r t e : UInt64) (le : i.toNat ≤ t.toNat) :
     grind
   · have step := Nat.mul_le_mul_right r.toNat (quot ▸ UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp late))
     grind [UInt64.toNat_add, UInt64.toNat_mul]
+theorem incentives_baseEpochMint_monotone_and_capped (init ramp terminal : Nat) :
+    (∀ e, baseEpochMintNat init ramp terminal e ≤ terminal) ∧
+    (∀ e later, e ≤ later → baseEpochMintNat init ramp terminal e ≤ baseEpochMintNat init ramp terminal later) ∧
+    ∀ i r t e : UInt64, i.toNat ≤ t.toNat →
+      (baseEpochMint i r t e).toNat = baseEpochMintNat i.toNat r.toNat t.toNat e.toNat := by
+  exact ⟨fun e => Nat.min_le_left .., fun e later le => Nat.le_min.mpr ⟨Nat.min_le_left ..,
+    Nat.le_trans (Nat.min_le_right ..) (Nat.add_le_add_left (Nat.mul_le_mul_right ramp le) init)⟩, baseEpochMint_toNat⟩
 /-- The compiled rate selector never exceeds the larger of its two inputs. -/
 theorem effValue_le {active pending activate e bound : UInt64} (ha : active.toNat ≤ bound.toNat)
     (hp : pending.toNat ≤ bound.toNat) : (effValue active pending activate e).toNat ≤ bound.toNat := by
@@ -908,6 +915,21 @@ theorem incentives_allocRecord_system_only_and_canonical_pda (input : Ptr) (s s'
   have all := allocated hLo hHi alloc tail
   refine ⟨n, payer, ix, progId, record, sysProg, _, _, hparse, hcursor, hcursor_1, run, rfl, rfl, hreq_1,
     fun k => (k ▸ all :), fun k => (k ▸ all :), fun k => (k ▸ all :), fun k => (k ▸ all :)⟩
+theorem incentives_drainClosedAccount_effect {acc dest : AccountView} {s s' : SvmState}
+    (h : IncentivesModule.drainClosedAccount acc dest s = .ok () s')
+    (hAccLam : (acc + ABI.accLamportsOffset).toNat + 8 ≤ 2 ^ 64)
+    (hDestLam : (dest + ABI.accLamportsOffset).toNat + 8 ≤ 2 ^ 64) (hMagic : (dataPtr acc).toNat + 4 ≤ 2 ^ 64)
+    (hAccMagicDisj : spansDisjoint (acc + ABI.accLamportsOffset) 8 (dataPtr acc) 4)
+    (hLamDisj : spansDisjoint (acc + ABI.accLamportsOffset) 8 (dest + ABI.accLamportsOffset) 8)
+    (hDestMagicDisj : spansDisjoint (dest + ABI.accLamportsOffset) 8 (dataPtr acc) 4) :
+    s'.readU32 (dataPtr acc) = IncentivesModule.DEAD_MAGIC ∧ s'.readU64 (acc + ABI.accLamportsOffset) = 0 ∧
+    s'.readU64 (dest + ABI.accLamportsOffset) =
+      s.readU64 (dest + ABI.accLamportsOffset) + s.readU64 (acc + ABI.accLamportsOffset) := by
+  unfold IncentivesModule.drainClosedAccount at h
+  svm_symexec h
+  have := hAccMagicDisj
+  rw [← UInt64.add_zero (dataPtr acc)] at this hDestMagicDisj ⊢
+  refine ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
 abbrev IncentivesDrainTargetChoice (_s : SvmState) (owner dest target : AccountView) (_ownerIdx : UInt8) : Prop :=
   target = dest ∨ target = owner
 theorem incentives_closeReceiptCheckpoint_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
@@ -1176,10 +1198,30 @@ story_theorem gov_51pct_bounded_to_future_emissions_and_locked_stake :=
   gov_at_best_future_tail_emissions_only ∧ gov_no_mint_authority_or_treasury ∧
   incentives_only_cpi_is_capped_mint ∧ gov_participation_risk_free ∧ gov_escrow_solvency_trace ∧
   gov_veto_requires_strict_veto_majority_and_window ∧ incentives_vetoPendingActivation_spec ∧ effValue_veto_pending
+/-- Smooth warm-up: epoch 0 starts at `init` (when `init ≤ terminal`) and each epoch rises by at most `ramp`,
+    both in `Nat` and in the compiled `baseEpochMint`. -/
+theorem incentives_warmup_epoch0_and_step_bound (init ramp terminal : Nat) (hInit : init ≤ terminal) :
+    baseEpochMintNat init ramp terminal 0 = init ∧
+    (∀ e, baseEpochMintNat init ramp terminal (e + 1) ≤ baseEpochMintNat init ramp terminal e + ramp) ∧
+    ∀ i r t e : UInt64, i.toNat ≤ t.toNat → (baseEpochMint i r t 0).toNat = i.toNat ∧
+      (baseEpochMint i r t (e + 1)).toNat ≤ (baseEpochMint i r t e).toNat + r.toNat := by
+  refine ⟨by grind [baseEpochMintNat], fun e => by grind [baseEpochMintNat], fun i r t e hLe => ?_⟩
+  grind [baseEpochMint_toNat, baseEpochMintNat,
+    Nat.mul_le_mul_right r.toNat (UInt64.toNat_add e 1 ▸ Nat.mod_le (e.toNat + 1) (2 ^ 64))]
 /-- A target owns its cap and its receipt denominator. Other targets' receipts are excluded. -/
 def isolatedTargetScore (target : Nat) (receipts : List (Nat × Nat)) : Nat :=
   ((receipts.filter (fun r => r.1 == target)).map Prod.snd).sum
 def targetEpochCapNat (budget weight : Nat) : Nat := budget * weight / 10_000
+/-- Appending arbitrarily inflated shares of another target changes neither this target's denominator
+    nor its cap nor any payout. This quantifies over the other target's complete receipt history. -/
+theorem incentives_cross_target_cap_isolated (a b budget weight score : Nat)
+    (receipts inflated : List (Nat × Nat)) (different : b ≠ a) (foreign : ∀ r ∈ inflated, r.1 = b) :
+    let cap := targetEpochCapNat budget weight
+    isolatedTargetScore a (receipts ++ inflated) = isolatedTargetScore a receipts ∧
+    (cap, score * cap / isolatedTargetScore a (receipts ++ inflated)) =
+      (cap, score * cap / isolatedTargetScore a receipts) := by
+  have empty : inflated.filter (fun r => r.1 == a) = [] := List.filter_eq_nil_iff.mpr (by grind)
+  simp only [isolatedTargetScore, List.filter_append, empty, List.append_nil, and_self]
 theorem Kit.sum_map_le {α : Type} (keys : List α) {f g : α → Nat} (le : ∀ t ∈ keys, f t ≤ g t) :
     (keys.map f).sum ≤ (keys.map g).sum := by induction keys with grind
 private theorem targetCaps_mul_le (budget : Nat) (weights : List Nat) :
@@ -1254,6 +1296,12 @@ theorem incentives_registry_trace_preserved {r r' : Nat} {ts us : List TargetSch
     (inv : TargetRegistryInv r ts) (trace : RegistryTrace r ts r' us) : TargetRegistryInv r' us := match trace with
   | .start .. => inv
   | .step tr move => incentives_registry_step_preserved (incentives_registry_trace_preserved inv tr) move
+/-- Cancellation returns the active reservation, with ordinary natural arithmetic and no wrapping. -/
+theorem incentives_veto_reserve_nat (c : IncentiveConfig) (t : TargetSchedule)
+    (oldFits : scheduleBound t ≤ c.weightReserve.toNat) (bounded : c.weightReserve.toNat ≤ BPS_DEN.toNat) :
+    (vetoWeightReserve c t).toNat = c.weightReserve.toNat - scheduleBound t + t.activeWeight.toNat ∧
+    (vetoWeightReserve c t).toNat ≤ BPS_DEN.toNat := by
+  grind [scheduleBound, targetWeightBound, BPS_DEN]
 /-- From empty genesis, arbitrarily many insertions, reweights and vetoes conserve every epoch's budget. -/
 theorem incentives_registry_trace_global_cap {reserve : Nat} {targets : List TargetSchedule}
     (trace : RegistryTrace 0 [] reserve targets) (epoch : UInt64) (init ramp terminal bps : Nat)
