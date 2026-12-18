@@ -13,22 +13,22 @@ Companion programs provide quoting, pooled liquidity, oracles, incentives and vo
 
 ## What is proved, in one page
 
-The implementation is `13,114` lines of Lean. The proof stack is **`97` files and `41,419` lines** in
-[`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`10.1x` smaller). It
+The implementation is `13,114` lines of Lean. The proof stack is **`97` files and `41,519` lines** in
+[`Percolator/Verify/`](Percolator/Verify/), down from `1,970` files and `417,123` lines (`10.0x` smaller). It
 is organised so that a person can audit it top-down:
 
 | Layer | Files | LOC | What it contains |
 |---|---:|---:|---|
 | **0. Compiled handler & kernel specs** | `32` | `17,279` | For all 21 Core handlers and most companion handlers: *a successful run passed these guards and made these writes* |
 | **1. Certified ELF bridges** | `14` | `1,410` | For each of the 12 `--certify` ELF targets: what a certified artifact would imply. Conditional |
-| **2. Core user promises** | `25` | `12,792` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
-| **3. Companion & 6-program promises** | `24` | `9,737` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
+| **2. Core user promises** | `25` | `12,843` | A readable ledger model of Core with the user promises proved on it, compiled Core summaries, compiled backward safety (`#200`), two write-frame files (`#139`, `#178` / `#182`), forward existence of seven single Core transactions (Ops 7, 10, 13, 14, 16, 17, 19) and of the mode-1 reduce-only `Trade` (`#199`), the eight files that prove `WaveHandlers` for all 21 opcodes (`#200` G1) and the 21-opcode market-field frames (`#139`, `#178` / `#182`), and `MktInsStepLaw` / `MktBufStepLaw` across all 21 opcodes (`#206` row E / G5, `#220`) |
+| **3. Companion & 6-program promises** | `24` | `9,786` | LP exit games, companion promise bundles, a six-program composition model, the compiled `#200` / `#176` / `#206` / `#220` Stage 1 files (backward safety, matcher footprints, the eight-program rely-guarantee assembly, the compiled 6-program `OpContractAuto` per-opcode refinement with zero `coreRebalance`, exit queues), and the `#201` serialized-transaction insurance file |
 
 The remaining two files are the hygiene driver (`201` lines). The build-time audit in
-[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,280`
-theorems (`9,748` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
+[`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) reported `10,285`
+theorems (`9,753` under `Percolator.Verify.` and `532` under `Percolator.Core.Kernels.Specs.`) depending only
 on `[propext, Classical.choice, Quot.sound]` (measured on this tree by `lake build --wfail Percolator
-Percolator.Verify.TypedHygieneCheck`, 723/723 jobs). Start reading at
+Percolator.Verify.TypedHygieneCheck`, 727/727 jobs). Start reading at
 [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean).
 
 **Read this before relying on any promise below.** The smaller stack is easier to audit, and it proves *less*
@@ -123,7 +123,7 @@ control of independent programs' accounts, mints or pools.
 [Outflow restriction (Model)](Percolator/Verify/PromiseCoreConservation.lean#L142) ·
 [Compiled-trace backing (Compiled, WaveHandlers proved)](Percolator/Verify/TypedChainComposition.lean#L609) ·
 [Accounts outside a transaction's writable set](Percolator/Verify/PromiseCoreMultiDex.lean#L87) ·
-[Vault token account has no delegate, under the global invariant](Percolator/Verify/PromiseCoreCompiledBridge.lean#L244).
+[Vault token account has no delegate, under the global invariant](Percolator/Verify/PromiseCoreCompiledBridge.lean#L295).
 
 ### 2. Reference AMM — `matcher.so`
 
@@ -245,9 +245,9 @@ shares. Fronting and bankruptcy can cause the specified pool losses without a mo
 [Core withdraw CPI marshalling (forward)](Percolator/Verify/TypedInsCpiForward.lean#L152) ·
 [Request (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L321) ·
 [Cancel (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L237).
-For a positive delayed payout [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L450) reaches the signed Core call. Dispatch success assumes Core accepts the call and its writeback passes.
-[`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L657) proves that the surviving market is debited by exactly that payout under the linked runtime checks.
-For classic SPL, a surviving destination receives the same amount. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L736) derives the
+For a positive delayed payout [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L451) reaches the signed Core call. Dispatch success assumes Core accepts the call and its writeback passes.
+[`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L706) proves that the surviving market is debited by exactly that payout under the linked runtime checks.
+For classic SPL, a surviving destination receives the same amount. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L785) derives the
 cap and unlock check from the committed request after waiting, subject to the withdrawal checks in §7.5 of PROOFS.md.
 
 ### 9. Fee auction — `reward_module.so`
@@ -338,11 +338,11 @@ the portfolios. A matcher trade checked the taker's signature and the LP's deleg
 
 **3. Can the market maker change my terms?** *(Compiled, subject to transaction assumptions.)* Existing markets keep their fees, margin rates,
 movement and funding limits and authority keys while the market remains live.
-[`reaped_trace_safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L107)
+[`reaped_trace_safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L108)
 tracks the market ID and terms until the first retirement or deletion in the log. A reused address can have new terms.
-The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/ce3aca12108ce93d67975730a31ba497550ae3f6/LeanSVM/Verify/ExitViewAuto.lean)
+The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/521924164a1bc4bb49dfe22a7563182028f35db8/LeanSVM/Verify/ExitViewAuto.lean)
 require nonzero starting lamports on existing writable accounts and a positive reserve on native SPL
-token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L91)
+token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
 shows that successful Op 19 deletes the source and credits its full balance to the recipient.
 [Frozen rules and authorities](Percolator/Verify/PromiseCoreConservation.lean#L208) ·
 [Market creation checks (Compiled)](Percolator/Verify/AbstractSimpleSpecs.lean#L958)
@@ -375,7 +375,7 @@ execution, `handleLiquidate_spec`. **The fee cap, the fee transfer and the final
 handler spec, which pins neither `maxFee` nor the transfer states. There is no constructive liquidation theorem.
 [Healthy-position immunity](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L78) ·
 [Guard on the selected leg](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L53) ·
-[Run chain, freshness and guard](Percolator/Verify/PromiseCoreCompiledBridge.lean#L197) ·
+[Run chain, freshness and guard](Percolator/Verify/PromiseCoreCompiledBridge.lean#L248) ·
 [Fee cap (handler spec only)](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L300)
 
 **7. Can one market consume my other positions' margin?** *(Compiled kernel; Model.)* A loss consumes that
@@ -423,7 +423,7 @@ positions additionally needs fresh oracles on the markets of its open legs and e
 [Flat exit](Percolator/Verify/PromiseCoreFlatExit.lean#L66) ·
 [After other users act](Percolator/Verify/PromiseCoreFlatExit.lean#L73) ·
 [Outage witness](Percolator/Verify/PromiseCoreFlatExit.lean#L90) ·
-[Compiled withdrawal guards](Percolator/Verify/PromiseCoreCompiledBridge.lean#L176)
+[Compiled withdrawal guards](Percolator/Verify/PromiseCoreCompiledBridge.lean#L227)
 
 ### Liquidity providers and rewards
 
@@ -677,7 +677,7 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   under the transfer and PDA checks. Both proofs stop before ledger commit.
 - **Insurance and buffer exit queue** *(Compiled, forward; `#200` G3)*. For both pool kinds `RequestWithdraw` and
   `CancelWithdraw` succeed and commit, a cancel can be followed by a fresh request, and waiting out the delay opens
-  the timer gate. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L450) reaches the signed Core call with the exact capped amount. Dispatch
+  the timer gate. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L451) reaches the signed Core call with the exact capped amount. Dispatch
   success assumes a successful inner call and valid writeback.
   [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L321) ·
   [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L237) ·
@@ -718,11 +718,11 @@ Thirty `Promise*` files hold statements about compiled handlers that were added 
   those values after the signed CPI for a writable Core-owned market. [`CashEffect.commit`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L441)
   carries them to the committed account when the caller leaves that record alone before and after
   the call, preserves the owner and length, and leaves nonzero lamports.
-  For insurance and buffer withdrawals [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L657) derives the caller frame and the market debit
+  For insurance and buffer withdrawals [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L706) derives the caller frame and the market debit
   for a registry confined to the active stack, with external built-ins and an Agave-compatible fallback.
   With Core linked at the call site, the same transaction credits the classic SPL destination by that
   amount. Both accounts must retain their original owner and length and finish with positive lamports.
-  The result assumes a successful nested call. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L736) links a committed request and wait
+  The result assumes a successful nested call. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L785) links a committed request and wait
   to that withdrawal using the same receipt. The withdrawal checks, including cooldown and a
   positive quote meeting the minimum, still apply. Token-2022 settlement remains open.
   [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L87) ·
@@ -871,7 +871,7 @@ vacuity check is a syntactic heuristic, not a semantic proof of non-vacuity.
 ## Quickstart: build, test and verify
 
 Use the Lean toolchain in [lean-toolchain](lean-toolchain) and Rust/Cargo for [svm-runner](svm-runner). Lake
-pins **`lean-svm` revision `ce3aca12108ce93d67975730a31ba497550ae3f6`** in [lakefile.toml](lakefile.toml) and
+pins **`lean-svm` revision `521924164a1bc4bb49dfe22a7563182028f35db8`** in [lakefile.toml](lakefile.toml) and
 [lake-manifest.json](lake-manifest.json). Run commands from the repository root.
 
 ```bash

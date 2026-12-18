@@ -1,3 +1,4 @@
+import LeanSVM.Verify.AccountFunding
 /-
 Every database has a unique abstract image. The trace lift requires an invariant of that image.
 The SDK deletes drained writable accounts at commit. A later initialization starts a new lifetime.
@@ -119,6 +120,56 @@ theorem reaped_trace_safety {w : TypedWorld} {log c c'} (tr : TypedChainTrace w 
   cases tr with
   | refl => exact .inl ⟨a, ha, hm, hd, rfl⟩
   | step => exact .inr ⟨_, List.mem_append_right _ (List.mem_singleton_self _), .inr ⟨b, hb, retired⟩⟩
+
+/-- Committed transactions from one funded ledger. The SPL-specific rules apply to
+external Token instructions. Other programs get native accounting from the owner rule. -/
+inductive LedgerTrace (w : TypedWorld) (initial : Chain) : List StepRec → Chain → Prop where
+  | start : LedgerTrace w initial [] initial
+  | idle {log c} {next : Chain} (tr : LedgerTrace w initial log c) (same : next.accts = c.accts) :
+      LedgerTrace w initial (log ++ [⟨.idle, c, next⟩]) next
+  | external {log c raw ext} (tr : LedgerTrace w initial log c) (ne : ext ≠ w.progId)
+      (step : AgaveExternalIxStep ext w.isOffCurve (· = w.vaultKey) w.allowedSigners c raw)
+      (token : ext = splTokenProgId → NativeAccounting c raw ∧
+        ∀ k a, raw.accts k = some a → a.isInitSplTokenV1 → a.lamports ≠ 0) :
+      LedgerTrace w initial (log ++ [⟨.idle, c, reapLedger raw⟩]) (reapLedger raw)
+  | core {log c ms sg ix h post} (o : LiveOp) (tr : LedgerTrace w initial log c)
+      (bounds : AgaveTxBounds c ms sg ix) (policy : CpiPolicyAgave w.progId h)
+      (guard : Token2022NoOwnerEscalation w.progId h)
+      (signed : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas sg)
+      (run : o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId h) = .ok () post)
+      (seed : w.VaultSeedScope o ms)
+      (accounting : NativeAccounting c (commitTx c ms sg post)) :
+      LedgerTrace w initial (log ++ [⟨.live o, c, commitTx c ms sg post⟩]) (commitTx c ms sg post)
+
+/-- One induction supplies funding to every successful handler and to the final ledger. -/
+theorem LedgerTrace.typed {w : TypedWorld} {log c next} (hist : LedgerTrace w c log next)
+    (initial : LedgerFunds c) : LedgerFunds next ∧ TypedChainTrace w log c next := by
+  induction hist with
+  | start => exact ⟨initial, .refl _⟩
+  | idle _ same ih =>
+    refine ⟨⟨?_, ?_⟩, ih.2.step (.tick same)⟩
+    · rw [same]
+      exact ih.1.live
+    · rw [same]
+      exact ih.1.backed
+  | @external _ _ _ ext _ ne step token ih =>
+    have acc := if eq : ext = splTokenProgId then (token eq).1 else step.native_of_ne eq
+    exact ⟨ih.1.reap acc, ih.2.step (.external ext ne (step.reap ih.1 fun eq => (token eq).2))⟩
+  | core o _ bounds policy guard signed run seed accounting ih =>
+    exact ⟨ih.1.commit accounting,
+      ih.2.step (.live o _ _ _ _ _ _ bounds policy guard signed run ⟨ih.1.transfer _, seed⟩)⟩
+
+/-- Account lifetime, custody and the bounty bound for committed transactions.
+The only input balance hypothesis is on the initial ledger. -/
+theorem LedgerTrace.safety {w : TypedWorld} {log c next} (hist : LedgerTrace w c log next)
+    (funded : LedgerFunds c) (inv : w.Inv c) :
+    let tr := (hist.typed funded).2
+    type_of% (reaped_trace_safety tr inv) ∧
+    type_of% (typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr inv) ∧
+    type_of% (typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr inv) := by
+  intro tr
+  exact ⟨reaped_trace_safety tr inv, typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr inv,
+    typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr inv⟩
 
 /-! ## 4. User-level summaries of the compiled handler specs -/
 section Simple

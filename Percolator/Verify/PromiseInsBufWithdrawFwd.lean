@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CpiFunding
 import LeanSVM.Verify.ExitInput
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseLinkedCoreCpi
@@ -127,20 +128,20 @@ structure Ready : Prop extends Entry s i specs width where
   payable : pay > 0
   floor : minimum s x width ≤ pay
 
-private theorem Ready.poolRegion (h : Ready s i specs width) : Region i specs 0 p InsPoolOff.size :=
+private theorem Entry.poolRegion (h : Entry s i specs width) : Region i specs 0 p InsPoolOff.size :=
   record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 0 (by decide)) h.poolLen
 
-private theorem Ready.receiptRegion (h : Ready s i specs width) : Region i specs 1 r InsRecOff.size :=
+private theorem Entry.receiptRegion (h : Entry s i specs width) : Region i specs 1 r InsRecOff.size :=
   record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 1 (by decide)) (UInt64.le_of_eq h.record.2.1.symm)
 
 private theorem Ready.marketRegion (h : Ready s i specs width) : Region i specs 4 m MktOff.size :=
   record h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 4 (by decide)) h.mktLen
 
-private theorem Ready.poolMem (h : Ready s i specs width) : inAccMem p InsPoolOff.size.toNat := h.poolRegion.span
+private theorem Entry.poolMem (h : Entry s i specs width) : inAccMem p InsPoolOff.size.toNat := h.poolRegion.span
 private theorem Ready.receipt (h : Ready s i specs width) : inAccMem r InsRecOff.size.toNat := h.receiptRegion.span
 private theorem Ready.mktMem (h : Ready s i specs width) : inAccMem m MktOff.size.toNat := h.marketRegion.span
 
-private theorem Ready.headers (h : Ready s i specs width) (j : Nat) (hj : j < 10) :
+private theorem Entry.headers (h : Entry s i specs width) (j : Nat) (hj : j < 10) :
     inAccMem (a j) 88 ∧ Avoids (a j) 88 (moduleWrites (a 0) (a 1)) := by
   have lt := Nat.lt_of_lt_of_le hj h.len
   have nd := h.nd j hj
@@ -408,16 +409,16 @@ open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.TxCpiFrameAuto
 local notation "callViews" => [a 3, a 4, a 0, a 5, a 6, a 7, a 8]
 local notation "callEntries" => withdrawEntries (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8)
 
-private theorem callIndex : ∀ z ∈ callViews, ∃ j, j < 10 ∧ z = a j := by
+private theorem callIndex : ∀ z ∈ callViews, ∃ j, j < 10 ∧ j ∈ [3, 4, 0, 5, 6, 7, 8] ∧ z = a j := by
   intro z hz
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp
     (show z ∈ [3, 4, 0, 5, 6, 7, 8].map (accPtr i specs) from hz)
   have small : ∀ k ∈ [3, 4, 0, 5, 6, 7, 8], k < 10 := by simp
-  exact ⟨j, small _ hj, rfl⟩
+  exact ⟨j, small _ hj, hj, rfl⟩
 
-private theorem Ready.callHeaders (h : Ready s i specs width) : ∀ z ∈ callViews, inAccMem z 88 := by
+private theorem Entry.callHeaders (h : Entry s i specs width) : ∀ z ∈ callViews, inAccMem z 88 := by
   intro z hz
-  obtain ⟨j, hj, rfl⟩ := callIndex z hz
+  obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
   exact (h.headers j hj).1
 
 variable (s i specs) in
@@ -545,11 +546,11 @@ private theorem paid_change {u t : SvmState}
   have geom := serialized_geometry h.valid (v := v) (views := callViews)
     (by
       intro z hz
-      obtain ⟨j, hj, rfl⟩ := callIndex z hz
+      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
       exact ⟨j, Nat.lt_of_lt_of_le hj h.len, h.nd j hj, rfl⟩)
     (by
       intro z hz
-      obtain ⟨j, hj, rfl⟩ := callIndex z hz
+      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
       exact (HdrEq.of_avoids reach.2.1 (h.headers j hj).1 (h.headers j hj).2).dataLen)
     core.distinct spec.wire.infosEnd
   have effect := linked_core_cash_writeback which spec.ok.run (spec.wire.handler.trans handler) regOk prog ne
@@ -626,29 +627,77 @@ private theorem tokenLength {handler : VerifyCpiHandler} {keys : List (List UInt
   rw [size] at sz
   exact sz
 
+/-- All seven forwarded keys exist before withdrawal. -/
+def CallKeys : Prop :=
+  ∀ j : Fin 10, j.val ∈ [3, 4, 0, 5, 6, 7, 8] → (c.accts (b.key j)).isSome
+
+theorem fundedSite_of_ledger (eq : b.sPre.mem = s.mem)
+    (h : Entry s ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
+    (reach : AtCore s ACC_MEM_LO b.specs v) (core : CoreReady s ACC_MEM_LO b.specs v)
+    (funded : LedgerFunds c) (keys : CallKeys b) : FundedSite ACC_MEM_LO b.specs v := by
+  intro u wire
+  have res := (ordered wire reach.1.2 h.callHeaders rfl core.distinct).1
+  refine (CpiFunding.callee_funds wire reach.1.2 h.callHeaders res ?_).transfer _
+  intro z hz
+  obtain ⟨j, hj, mem, rfl⟩ := callIndex z hz
+  let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
+  obtain ⟨header, clean⟩ := h.headers j hj
+  have prior : HdrEq b.sPre s (b.slotPtr j) := HdrEq.of_unchanged header fun ptr _ => congrFun eq ptr
+  have kept := HdrEq.of_avoids reach.2.1 header clean
+  refine CpiFunding.FundedView.of_slot slots ⟨j, hj⟩ rfl funded (keys _ mem)
+    (prior.trans kept) ?_
+  intro _ len
+  have short : s.readU64 (b.slotPtr j + ABI.accDataLenOffset) = 165 := prior.dataLen.trans len
+  have notPool : j ≠ 0 := by
+    rintro rfl
+    exact absurd (UInt64.le_trans h.poolLen (UInt64.le_of_eq short)) (by decide)
+  have notReceipt : j ≠ 1 := by
+    rintro rfl
+    simp at mem
+  have token := record h.valid (Nat.lt_of_lt_of_le hj h.len) (h.nd j hj) (UInt64.le_of_eq short.symm)
+  intro ptr within
+  refine (congrFun eq ptr).trans ?_
+  exact reach.2.1.accMemUnchanged token.span (Avoids.spans₂
+    (token.disjoint h.receiptRegion h.valid notReceipt)
+    (token.disjoint (h.poolRegion.field (by decide)) h.valid notPool)) ptr within
+
+variable (reg d fb linked caller stack) in
+/-- Registered dispatch and the two committed record effects. -/
+abbrev Payment (amount : UInt64) : Prop :=
+  Registered (accKey (start) (b.slotPtr 9)) reg fb caller stack →
+  ∃ post, InsuranceModule.dispatch ACC_MEM_LO start = .ok () post ∧
+    (post.readU64 (b.slotPtr 4 + ABI.accLamportsOffset) ≠ 0 →
+    accOwner post (b.slotPtr 4) = (b.acct mk).owner →
+    (post.readU64 (b.slotPtr 4 + ABI.accDataLenOffset)).toNat = (b.acct mk).data.size →
+    ∃ acct, (finish).accts
+        (b.key mk) = some acct ∧ acct.lamports ≠ 0 ∧
+      MarketEffect debit (exitKind start ACC_MEM_LO b.specs) amount
+        (Market.readBytes (b.acct mk).data) (Market.readBytes acct.data)) ∧
+    (pubkeyToBytes (accKey (start) (b.slotPtr 9)) ∈ linked →
+    accKey (start) (b.slotPtr 8) = splTokenProgId →
+    b.nonDup dest = true → (b.acct dest).data.size = 165 →
+    post.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) ≠ 0 →
+    accOwner post (b.slotPtr 5) = (b.acct dest).owner →
+    (post.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
+    ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
+      (b.acct dest).splAmount.toNat + amount.toNat = acct.splAmount.toNat)
+
 variable (reg d fb linked caller stack) in
 /-- The handler result together with its conditional market and token writebacks. -/
 def Settlement (amount : UInt64) : Prop :=
   ∃ site, AtCore start ACC_MEM_LO b.specs site ∧
       (CoreReady start ACC_MEM_LO b.specs site →
       FundedSite ACC_MEM_LO b.specs site →
-      Registered (accKey (start) (b.slotPtr 9)) reg fb caller stack →
-      ∃ post, InsuranceModule.dispatch ACC_MEM_LO start = .ok () post ∧
-        (post.readU64 (b.slotPtr 4 + ABI.accLamportsOffset) ≠ 0 →
-        accOwner post (b.slotPtr 4) = (b.acct mk).owner →
-        (post.readU64 (b.slotPtr 4 + ABI.accDataLenOffset)).toNat = (b.acct mk).data.size →
-        ∃ acct, (finish).accts
-            (b.key mk) = some acct ∧ acct.lamports ≠ 0 ∧
-          MarketEffect debit (exitKind start ACC_MEM_LO b.specs) amount
-            (Market.readBytes (b.acct mk).data) (Market.readBytes acct.data)) ∧
-        (pubkeyToBytes (accKey (start) (b.slotPtr 9)) ∈ linked →
-        accKey (start) (b.slotPtr 8) = splTokenProgId →
-        b.nonDup dest = true → (b.acct dest).data.size = 165 →
-        post.readU64 (b.slotPtr 5 + ABI.accLamportsOffset) ≠ 0 →
-        accOwner post (b.slotPtr 5) = (b.acct dest).owner →
-        (post.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat = (b.acct dest).data.size →
-        ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
-          (b.acct dest).splAmount.toNat + amount.toNat = acct.splAmount.toNat))
+      Payment reg d fb linked caller stack b amount)
+
+/-- The linked settlement now needs only the ledger and the seven input keys for funding. -/
+theorem Settlement.of_ledger {amount : UInt64} (result : Settlement reg d fb linked caller stack b amount)
+    (h : Entry start ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) (funded : LedgerFunds c) (keys : CallKeys b) :
+    ∃ site, AtCore start ACC_MEM_LO b.specs site ∧
+      (CoreReady start ACC_MEM_LO b.specs site → Payment reg d fb linked caller stack b amount) := by
+  obtain ⟨site, reach, run⟩ := result
+  exact ⟨site, reach, fun core =>
+    run core (fundedSite_of_ledger (s := start) b rfl h reach core funded keys)⟩
 
 /-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
     The nested success and caller checks are required at the constructed site. The market must survive
