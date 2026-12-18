@@ -736,9 +736,6 @@ private theorem vault_owned (R : Bound pid vault receipt owner c) :
   simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
   exact ⟨R.vOwner, R.rOwner⟩
 
-private theorem receipt_owned (own : (c.acctOrEmpty receipt).owner = pid) :
-    ∀ k ∈ [receipt], (c.acctOrEmpty k).owner = pid := by simpa using own
-
 def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
   { s with vQueued := (vaultOf c v).totalPending.toNat, vShares := (vaultOf c v).totalShares.toNat }
 
@@ -793,7 +790,7 @@ end Queue
 
 section Insurance
 open LeanSVM LeanSVM.Verify ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame
-open PromiseInsBufDelayedExitFwd
+open PromiseInsBufDelayedExitFwd LeanSVM.Verify.ExitViewAuto
 variable {c : Chain} {pid pool receipt owner mkt : Pubkey} {P : AgavePolicy} {ix : ByteArray}
   {sg rs : List Pubkey}
 
@@ -802,9 +799,9 @@ variable {c : Chain} {pid pool receipt owner mkt : Pubkey} {P : AgavePolicy} {ix
 theorem contract_rely {a : HandlerContract.Contract} {s pda c next ok} {w : TypedWorld}
     (run : a.Outcome pda s c ok (Chain.accts next))
     (core : a.Foreign w.progId s.program) (token : a.Foreign splTokenProgId s.program)
-    (funds : LedgerFunds c) : CoreRely w c next := by
-  have protectedCore := run.protects core fun k _ => funds.live k
-  have spl := run.protects token fun k _ => funds.live k
+    (funds : ExistingFunded c s.metas) : CoreRely w c next := by
+  have protectedCore := run.protects core funds
+  have spl := run.protects token funds
   refine ⟨protectedCore.keep, fun k b hb own magic => protectedCore.source k b hb own ?_, ?_⟩
   · intro empty
     rw [empty] at magic
@@ -819,10 +816,10 @@ theorem contract_step {a : HandlerContract.Contract} {s : HandlerContract.Scope}
     (p : Prog) (bearing : p.cpiBearing = true)
     (run : a.Outcome pda s c ok (executeChainTxn c s.program p.dispatch s.metas s.signers ix).accts)
     (core : a.Foreign w.progId s.program) (token : a.Foreign splTokenProgId s.program)
-    (funds : LedgerFunds c) :
+    (funds : ExistingFunded c s.metas) :
     let next := executeChainTxn c s.program p.dispatch s.metas s.signers ix
-    CompiledPercolator6Step w p c next ∧ LedgerFunds next := by
-  refine ⟨?_, run.ledger token funds⟩
+    CompiledPercolator6Step w p c next ∧ (LedgerFunds c → LedgerFunds next) := by
+  refine ⟨?_, run.ledger token⟩
   rw [← executeChainTxnWithCpi_default]
   refine .companion p _ _ _ _ _ _ bearing ?_
   rw [executeChainTxnWithCpi_default]
@@ -833,9 +830,9 @@ theorem contract_step {a : HandlerContract.Contract} {s : HandlerContract.Scope}
 theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
     (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid)
     (tag : byteArrayRead ix 0 = 5) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (funds : LedgerFunds c) :
+    (funds : ExistingFunded c (cancelMetas receipt owner)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner) sg ix
-    CompiledPercolator6Step w .insurance c next ∧ LedgerFunds next := by
+    CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) := by
   refine contract_step (ix := ix) (s := ⟨pid, cancelMetas receipt owner, sg⟩) (a := cancelContract c receipt owner)
     (w := w) (c := c) .insurance rfl (cancel_refines S tag) ?_ ?_ funds
   all_goals simp [cancelContract, cancelFields, queueFields, HandlerContract.Contract.words,
@@ -845,9 +842,9 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid}
 theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix}
     (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid)
     (R : RequestReady c pid pool receipt owner mkt ix) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (funds : LedgerFunds c) :
+    (funds : ExistingFunded c (requestMetas pool receipt owner mkt)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
-    CompiledPercolator6Step w .insurance c next ∧ LedgerFunds next := by
+    CompiledPercolator6Step w .insurance c next ∧ (LedgerFunds c → LedgerFunds next) := by
   refine contract_step (ix := ix) (s := ⟨pid, requestMetas pool receipt owner mkt, sg⟩)
     (a := requestContract c pool receipt owner mkt ix) (w := w) (c := c)
     .insurance rfl (request_refines S R) ?_ ?_ funds
@@ -880,12 +877,18 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
     (reserve : s.iReserved ≤ s.insurance) (other : receipt ∉ rs)
     (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
     QueueResult P w .insurance S [⟨1, by simp [requestMetas]⟩] fun y =>
+      (LedgerFunds c → LedgerFunds y) ∧
+      y.accts = (requestContract c pool receipt owner mkt ix).commit ⟨pid, requestMetas pool receipt owner mkt, sg⟩ c ∧
       recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
       InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
   obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth funded R idle
   have ne : pool ≠ receipt := S.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
     (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
-  refine queue_refines rfl core token step (receipt_owned R.recOwn) ⟨rc, ?_⟩
+  have trace := request_step S R core token funded.existing
+  have run := request_refines S R
+  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled R).mpr ⟨auth, idle⟩)))
+  rw [step.exec] at trace commit
+  refine ⟨t, step, trace.1, trace.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
   have bound := Nat.le_trans (Nat.add_le_add_left (UInt64.le_iff_toNat_le.mp R.le) _) cover
   simp only [insuranceView, List.map_cons, List.sum_cons, requested, idle, UInt64.toNat_zero, Nat.zero_add]
@@ -901,12 +904,18 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
     (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
     (ne : pool ≠ receipt) (other : receipt ∉ rs) :
     QueueResult P w .insurance S [⟨0, by simp [cancelMetas]⟩] fun y =>
+      (LedgerFunds c → LedgerFunds y) ∧
+      y.accts = (cancelContract c receipt owner).commit ⟨pid, cancelMetas receipt owner, sg⟩ c ∧
       (recOf y receipt).pending = 0 ∧
       if (recOf c receipt).pending = 0 then
         insuranceView s c pool (receipt :: rs) = insuranceView s y pool (receipt :: rs)
       else InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
   obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed funded auth tag own size magic mine
-  refine queue_refines rfl core token step (receipt_owned own) ⟨rc ▸ rfl, ?_⟩
+  have trace := cancel_step S tag core token funded.existing
+  have run := cancel_refines S tag
+  have commit := run.2.trans (ite_eq_left (run.1.mpr (cancel_enabled.mpr ⟨auth, own, size, magic, mine⟩)))
+  rw [step.exec] at trace commit
+  refine ⟨t, step, trace.1, trace.2, commit, rc ▸ rfl, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
   split
   · simp [insuranceView, *]

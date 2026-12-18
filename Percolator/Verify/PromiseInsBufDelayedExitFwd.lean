@@ -1,3 +1,4 @@
+import LeanSVM.Verify.HandlerCertified
 import Percolator.Verify.InsuranceContract
 import LeanSVM.Verify.ExitInput
 /-
@@ -248,22 +249,27 @@ private theorem cancel_input (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayR
   have len : 1 ≤ (TxBuilderAuto.ixSlice S.slots).len.toNat := S.ixLen ▸ packet
   exact ⟨h2, nd, len, ((congrArg _ (u64_add_0 _).symm).trans (S.ixByte 0 packet)).trans tag⟩
 
+open Contract (stack8 stack32 stack64 stackKey)
+
+private abbrev entry (S : LocalTxSetup c cm sg ix pid) (sp : UInt64) : SvmState :=
+  { S.slots.sPre with stackSp := sp }
+
 private theorem cancel_required (S : LocalTxSetup c cm sg ix pid)
-    (tag : byteArrayRead ix 0 = 5) {t : SvmState}
-    (run : InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre = .ok () t) : en := by
+    (tag : byteArrayRead ix 0 = 5) {sp : UInt64} (room : StackRoom (entry S sp) 41) {t : SvmState}
+    (run : InsuranceModule.dispatch ACC_MEM_LO (entry S sp) = .ok () t) : en := by
   obtain ⟨h2, nd, len, tg⟩ := cancel_input S tag
-  have op : OpcodeInput 5 ACC_MEM_LO S.slots.sPre := ⟨_, _, _, _, S.slots.validInput.parseIxOnly_valid, len, tg⟩
-  have h : handleCancelWithdraw ACC_MEM_LO S.slots.sPre = .ok () t := (dispatch_eq_of_opcode op).symm.trans run
-  have hSpLo : 40 < S.slots.sPre.stackSp.toNat := by
-    change 40 < STACK_MEM_HI.toNat
-    decide
-  have hSpHi : S.slots.sPre.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_refl _
+  have hv := Contract.stack_input sp S.slots.validInput
+  have op : OpcodeInput 5 ACC_MEM_LO (entry S sp) := ⟨_, _, _, _, hv.parseIxOnly_valid, len, tg⟩
+  have h : handleCancelWithdraw ACC_MEM_LO (entry S sp) = .ok () t := (dispatch_eq_of_opcode op).symm.trans run
+  have hSpLo : 40 < (entry S sp).stackSp.toNat := room.1
+  have hSpHi := room.2
   unfold handleCancelWithdraw at h
   svm_symexec h using [ins_clock]
-  rw [(strict2 S.slots.validInput h2 nd PErr.aliasedAccounts).run] at hparse
+  rw [(strict2 hv h2 nd PErr.aliasedAccounts).run] at hparse
   cases hparse
   have f := S.facts 0 slot!
   have fo := S.facts 1 slot!
+  simp only [entry, stack8, stack32, stack64, stackKey] at hreq_1 hreq_2 hreq_3 hreq_4 hreq_5
   have size := congrArg UInt64.toNat (f.dataLen.symm.trans hreq_3)
   have bound := f.fits
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at size
@@ -273,8 +279,9 @@ private theorem cancel_required (S : LocalTxSetup c cm sg ix pid)
     (congrArg InsReceipt.owner pre.symm).trans (hreq_5.trans fo.key)⟩
 
 private theorem cancel_forward (S : LocalTxSetup c cm sg ix pid)
-    (tag : byteArrayRead ix 0 = 5) (ok : en) :
-    TxExecution (dirtyData S.slots [⟨0, slot!⟩]) (InsuranceModule.dispatch ACC_MEM_LO) S.slots.sPre fun _ t =>
+    (tag : byteArrayRead ix 0 = 5) {sp : UInt64} (room : StackRoom (entry S sp) 41)
+    (align : sp.toNat % 8 = 0) (ok : en) :
+    TxExecution (dirtyData S.slots [⟨0, slot!⟩]) (InsuranceModule.dispatch ACC_MEM_LO) (entry S sp) fun _ t =>
       InsReceipt.read t (S.slots.dataPtr 0) = { recOf c receipt with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } ∧
       Contract.Encodes c cs ((cancelContract c receipt owner).apply c.acctOrEmpty) t := by
@@ -298,28 +305,56 @@ private theorem cancel_forward (S : LocalTxSetup c cm sg ix pid)
   have ro : readPubkey S.slots.sPre (AccountView.dataPtr (S.slots.slotPtr 0) + InsRecOff.owner) =
       readPubkey S.slots.sPre (AccountView.keyPtr (S.slots.slotPtr 1)) :=
     ((congrArg InsReceipt.owner pre).trans mine).trans fo.key.symm
-  refine Contract.execute_words (s := cs) (b := S.slots) (i := ⟨0, slot!⟩)
+  refine Contract.execute_words_at sp (s := cs) (b := S.slots) (i := ⟨0, slot!⟩)
     (fields := cancelFields c.slot) (fun _ => rfl) ?_ ?_
   · change Contract.Fits (c.acctOrEmpty receipt).data.size _
     rw [size]
     simp [Contract.Fits, cancelFields, queueFields]
     decide
-  obtain ⟨u, t, cert, view, writes⟩ := cancel_exec (h0 := slot!) S.slots.validInput h2 len tg nd ws
-    (S.room (by decide)) (stack_aligned S) wr sn ow dl mg ro (f.spanValid fit)
-  exact ⟨u, t, cert, view.trans (pre ▸ rfl), writes⟩
+  have run := cancel_exec (h0 := slot!) (Contract.stack_input sp S.slots.validInput) h2 len tg nd ws room align
+  simp only [stack8, stack32, stack64, stackKey] at run
+  have span := f.spanValid (w := InsReceipt.size) fit
+  obtain ⟨u, t, cert, view, writes⟩ := run wr sn ow dl mg ro span
+  have frame : MemStackOr S.slots.sPre (entry S sp) (fun _ => False) := fun _ _ => rfl
+  have eq := InsReceipt.read_eq_of_memStackOr span frame fun _ _ h => h
+  rw [eq, pre] at view
+  exact ⟨u, t, cert, view, writes⟩
 
-theorem validate_cancel (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix 0 = 5) :
+theorem validate_cancel (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix 0 = 5)
+    {sp : UInt64} (room : StackRoom (entry S sp) 41) (align : sp.toNat % 8 = 0) :
     (cancelContract c receipt owner).Validates (fun _ _ => False) cs c
-      (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) := by
-  refine Contract.Validates.of_runs (fun _ => cancel_required S tag) fun ok => ?_
-  obtain ⟨⟨⟩, _, cert, _, bytes⟩ := cancel_forward S tag ok
+      (InsuranceModule.dispatch ACC_MEM_LO (entry S sp)) := by
+  refine Contract.Validates.of_runs (fun _ => cancel_required S tag room) fun ok => ?_
+  obtain ⟨⟨⟩, _, cert, _, bytes⟩ := cancel_forward S tag room align ok
   exact ⟨_, cert.run, bytes⟩
 
 theorem cancel_refines (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix 0 = 5) :
     (cancelContract c receipt owner).Outcome (fun _ _ => False) cs c
       (Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts :=
-  Contract.refines (prog := InsuranceModule.dispatch) (ix := ix) (validate_cancel S tag)
+  Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
+    (validate_cancel S tag (sp := STACK_MEM_HI) (S.room (by decide)) (stack_aligned S))
+
+open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.CertifiedAdmissibility
+open LeanSVM.Compiler.ProgramMachine LeanSVM.Verify.CertifiedProgramAuto
+open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedInsuranceModule
+
+/-- The pinned insurance binary commits the contract or returns a nonzero code and rolls back.
+    Validation uses the runtime stack directly. No cross-stack agreement is assumed. -/
+theorem cancel_checked (S : LocalTxSetup c cm sg ix pid) (tag : byteArrayRead ix 0 = 5)
+    (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+    {x : Input} {sp : UInt64} (ptr : x.ptr = ACC_MEM_LO)
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x (serializeTxSp c cm sg ix pid sp))
+    (room : 41 ≤ sp.toNat ∧ sp.toNat ≤ STACK_MEM_HI.toNat) (align : sp.toNat % 8 = 0) :
+    Contract.CheckedResult art x (cancelContract c receipt owner) (fun _ _ => False) cs c ∧
+    ∀ z, MachineHalts art.result.insns art.result.optProg.rodata x z →
+      (z.retCode == 0) = Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) ∧
+      Contract.machineAccounts c cs z = (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts := by
+  have checked : Contract.CheckedResult art x (cancelContract c receipt owner) (fun _ _ => False) cs c := by
+    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
+    rw [ptr]
+    exact validate_cancel S tag (sp := sp) room align
+  exact ⟨checked, fun _ halt => checked.agrees (cancel_refines S tag) halt⟩
 
 /-- **CancelWithdraw liveness**: for the receipt owner, compiled `dispatch` commits and clears the queued request
     (pending shares, request slot, unlock slot, exit cap) and restarts the risk clock at the current slot. -/
@@ -332,7 +367,7 @@ theorem ins_buf_cancel_exists (S : LocalTxSetup c (cancelMetas receipt owner) sg
       recOf (commitTx c (cancelMetas receipt owner) sg t) receipt = { recOf c receipt with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
   have ok : en := cancel_enabled.mpr ⟨auth, own, size, magic, mine⟩
-  have ex := cancel_forward S tag ok
+  have ex := cancel_forward S tag (sp := STACK_MEM_HI) (S.room (by decide)) (stack_aligned S) ok
   obtain ⟨t, p, q⟩ := exists_exit_step_of_txExecution (P := P) S signed (W := dirtyData S.slots [⟨0, slot!⟩])
     ex (fun _ h => h) (by svm_slots_writable) funded
   exact ⟨t, p, (post_view p ⟨0, slot!⟩ receipt (svm_codec InsReceipt) (Nat.le_of_eq size.symm)).trans
