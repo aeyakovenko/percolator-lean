@@ -120,21 +120,17 @@ theorem validate_windDown (S : LocalTxSetup c M₁ [] ix pid)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
     (contract c mktKey).Validates (fun _ _ => False) (scope pid mktKey) c
       (Core.dispatch ACC_MEM_LO S.slots.sPre) := by
-  by_cases ok : enabled c pid mktKey
-  · obtain ⟨t, run, _, post⟩ := windDown_forward S tag ok
-    rw [run]
-    refine .ok ok ?_
-    have flag := (eligible.mp ok).2
-    simp only [ready, Bool.and_eq_true, beq_iff_eq] at flag
-    have sz : (S.slots.acct ⟨0, Nat.one_pos⟩).data.size = Market.size.toNat := flag.1.1.1
-    exact Contract.encode_store (s := scope pid mktKey) (b := S.slots) (i := ⟨0, Nat.one_pos⟩)
-      (off := Market.statusOff) (width := 1) (bytes := [STATUS_WINDDOWN]) (fun _ => rfl)
-      (Nat.le_trans (by decide : Market.statusOff.toNat + 1 ≤ Market.size.toNat) (Nat.le_of_eq sz.symm))
-      post.frame (congrArg (fun x => [x]) post.status)
+  refine Contract.Validates.of_runs (fun _ => windDown_enabled S tag) fun ok => ?_
+  obtain ⟨t, run, _, post⟩ := windDown_forward S tag ok
+  refine ⟨t, run, ?_⟩
+  have flag := (eligible.mp ok).2
+  simp only [ready, Bool.and_eq_true, beq_iff_eq] at flag
+  have sz : (S.slots.acct ⟨0, Nat.one_pos⟩).data.size = Market.size.toNat := flag.1.1.1
+  exact Contract.encode_store (s := scope pid mktKey) (b := S.slots) (i := ⟨0, Nat.one_pos⟩)
+    (off := Market.statusOff) (width := 1) (bytes := [STATUS_WINDDOWN]) (fun _ => rfl)
+    (Nat.le_trans (by decide : Market.statusOff.toNat + 1 ≤ Market.size.toNat) (Nat.le_of_eq sz.symm))
+    post.frame (congrArg (fun x => [x]) post.status)
 
-  cases run : Core.dispatch ACC_MEM_LO S.slots.sPre with
-  | ok _ _ => exact False.elim (ok (windDown_enabled S tag run))
-  | err _ _ => exact .err ok
 
 theorem windDown_refines (S : LocalTxSetup c M₁ [] ix pid)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
