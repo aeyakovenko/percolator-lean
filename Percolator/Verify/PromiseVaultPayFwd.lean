@@ -1404,6 +1404,36 @@ theorem pvRequireExitGate_of_post_pfl {pflData payout freeCap lockedMm preIm : U
   refine (bind_ok_iff ..).mpr ⟨_, post, (checkedAdd64_ok_iff ..).mpr ⟨hFit', rfl, MathAuto.toNat_add_eq hFit', rfl⟩, ?_⟩
   exact require_succeeds _ _ _ hcond
 
+/-- Post-CPI `pvRequireExitGate` discharge directly from `coreCollatContract` post-state readbacks
+    on `vaultPfl`, bridging `PromiseCoreDebitFwd.coreCollatContract_apply_effects` into
+    `pvRequireExitGate_of_post_pfl`. -/
+theorem collat_post_pfl_exit_gate
+    {dex pfl mint vault dst : Pubkey} {db : HandlerContract.AccountDb} {amt : UInt64}
+    {pflData : Ptr} {post : SvmState}
+    (hSzDex : (db dex).data.size = Dex.size.toNat)
+    (hSzPfl : (db pfl).data.size = PflOff.size.toNat)
+    (hSzV : (db vault).data.size = 165) (hSzDst : (db dst).data.size = 165)
+    (hDP : dex ≠ pfl) (hVD : vault ≠ dst) (hV0 : vault ≠ dex) (hV1 : vault ≠ pfl)
+    (hD0 : dst ≠ dex) (hD1 : dst ≠ pfl)
+    (hRead : ∀ off : UInt64, off.toNat + 8 ≤ PflOff.size.toNat →
+      post.readU64 (pflData + off) =
+        byteArrayReadU64 ((PromiseCoreDebitFwd.coreCollatContract dex pfl mint vault dst db amt).apply db pfl).data
+          off.toNat)
+    (hFit : (byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat).toNat +
+      (byteArrayReadU64 (db pfl).data PortfolioHeader.totalLockedMmOff.toNat).toNat < 2 ^ 64)
+    (hLe : amt ≤ byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat)
+    (hGate : byteArrayReadU64 (db pfl).data PortfolioHeader.totalImOff.toNat = 0 ∨
+      byteArrayReadU64 (db pfl).data PortfolioHeader.totalImOff.toNat ≤
+        (byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat - amt +
+          byteArrayReadU64 (db pfl).data PortfolioHeader.totalLockedMmOff.toNat) / 5) :
+    pvRequireExitGate pflData amt post = .ok () post := by
+  obtain ⟨_, _, hCapEff, hLkEff, hImEff, _, _, _⟩ :=
+    PromiseCoreDebitFwd.coreCollatContract_apply_effects hSzDex hSzPfl hSzV hSzDst hDP hVD hV0 hV1 hD0 hD1
+  refine pvRequireExitGate_of_post_pfl ?_ ?_ ?_ hFit hLe hGate
+  · exact (hRead PflOff.capital (by decide)).trans hCapEff
+  · exact (hRead PflOff.totalLockedMm (by decide)).trans hLkEff
+  · exact (hRead PflOff.totalIm (by decide)).trans hImEff
+
 /-- Validated partial zero-payout `WithdrawVault` (`CpiUpdate2.verify_local`): covers any partial
     burn (`newRecSh ≠ 0`) whose capped payout is zero (`payout = 0`), skipping both receipt closure
     and Core CPI while passing the read-only exit gate. Takes a `TxExecState` witness (`time`) that

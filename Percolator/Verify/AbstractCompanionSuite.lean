@@ -635,14 +635,23 @@ def WithdrawChecks (input : Ptr) (s t : SvmState) : Prop :=
     ∃ (n : UInt64) (vault : AccountView) (ix : LeanSVM.ByteSlice) (prog : Ptr),
       parseIxOnly input s = .ok (n, vault, ix, prog) s ∧
       ∃ (receipt owner destTok dex pfl auth mint dexVault tokProg percProg : AccountView)
-          (mCtx : Ptr) (slot cap capNav nav live : UInt64)
-          (a : WithdrawRead) (b : WithdrawPlan) (navIn freshOut navOut queueIn queueOut afterWrites mid : SvmState),
+          (mktStart mCtx : Ptr) (slot nMk cap capNav nav live : UInt64)
+          (a : WithdrawRead) (b : WithdrawPlan)
+          (clkOut navIn freshOut navOut queueIn queueOut afterWrites mid : SvmState),
         vault.nextCursor s = .ok receipt s ∧ receipt.nextCursor s = .ok owner s ∧ owner.nextCursor s = .ok destTok s ∧
         destTok.nextCursor s = .ok dex s ∧ dex.nextCursor s = .ok pfl s ∧ pfl.nextCursor s = .ok auth s ∧
         auth.nextCursor s = .ok mint s ∧ mint.nextCursor s = .ok dexVault s ∧ dexVault.nextCursor s = .ok tokProg s ∧
         tokProg.nextCursor s = .ok percProg s ∧
         withdrawQuery.run (withdrawCursor vault receipt owner destTok dex pfl auth mint dexVault tokProg percProg
           ix prog) s = .ok a s ∧
+        PercolatorVault.getClockSlot s = .ok slot clkOut ∧
+        pvDepositMktCount vault.dataPtr pfl (n - 1) clkOut = .ok nMk clkOut ∧
+        (if n > 11 then percProg.nextCursor else pure 0) clkOut = .ok mktStart clkOut ∧
+        (do let m ← stackAlloc 24
+            storeU64 m 0 mktStart
+            storeU64 m 8 percProg.keyPtr
+            storeU64 m 16 nMk
+            pure m) clkOut = .ok mCtx navIn ∧
         loadFreshPvNav vault.dataPtr pfl percProg mCtx slot 0 navIn = .ok (capNav, nav) freshOut ∧
         capNav.toNat = (freshOut.readU64 (pfl.dataPtr + PflOff.capital)).toNat +
           (freshOut.readU64 (pfl.dataPtr + PflOff.totalLockedMm)).toNat ∧
@@ -691,10 +700,17 @@ private theorem withdrawChecks {input : Ptr} {s t : SvmState}
   obtain ⟨rfl, _, _, _, _, _, haEq⟩ := withdrawQuery_run_ok ha
   dsimp only [withdrawClock] at h1
   obtain ⟨slot, navOut, hClk, h2⟩ := (bind_ok_iff ..).mp h1
-  (repeat skipStep hClk)
-  obtain ⟨_, _, _, hClk⟩ := (bind_ok_iff ..).mp (iteJoin hClk)
-  step hClk with mCtx _ _
-  (iterate 6 skipStep hClk)
+  obtain ⟨slot', clkOut, hClock, hClk⟩ := (bind_ok_iff ..).mp hClk
+  replace hClk := SvmPeel.bind_loadU64_ok hClk
+  unfold pvDepositMktCount at hClk
+  obtain ⟨nMk, hMk, hClk⟩ := bind_pureM_ok hClk
+  obtain ⟨mktStart, hMs, hClk⟩ := bind_pureM_ok (iteJoin hClk)
+  obtain ⟨mCtx, navIn, hCtx, hClk⟩ := (bind_ok_iff ..).mp (show ((stackAlloc 24 >>= fun m =>
+      storeU64 m 0 _ >>= fun _ => storeU64 m 8 _ >>= fun _ => storeU64 m 16 _ >>= fun _ => pure m) >>= _) clkOut = _ by
+    simp only [bind_assoc, pure_bind]
+    exact hClk)
+  replace hClk := SvmPeel.bind_loadU64_ok hClk
+  (iterate 2 obtain ⟨_, -, hClk⟩ := bind_pureM_ok hClk)
   obtain ⟨⟨capNav, nav⟩, freshOut, hNav, hClk⟩ := (bind_ok_iff ..).mp hClk
   obtain ⟨⟨⟩, navOut', hSpot, hClk⟩ := (bind_ok_iff ..).mp hClk
   obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hClk
@@ -735,8 +751,10 @@ private theorem withdrawChecks {input : Ptr} {s t : SvmState}
           (Nat.lt_of_not_le (mt UInt64.le_iff_toNat_le.mpr (by assumption))))
     · exact UInt64.le_refl _
   refine ⟨n, vault, ix, prog, hp, receipt, owner, destTok, dex, pfl, auth, mint, dexVault, tokProg, percProg,
-    mCtx, slot, a.freeCap + a.lockedMm, capNav, nav, live, a, b, _, freshOut, navOut, queueIn, queueOut, afterWrites,
-    mid, hReceipt, hOwner, hDest, hDex, hPfl, hAuth, hMint, hDexV, hTok, hPerc, ha, hNav, (freshNav hNav).1, hSpot,
+    mktStart, mCtx, slot, nMk, a.freeCap + a.lockedMm, capNav, nav, live, a, b, clkOut, navIn, freshOut, navOut,
+    queueIn, queueOut, afterWrites, mid,
+    hReceipt, hOwner, hDest, hDex, hPfl, hAuth, hMint, hDexV, hTok, hPerc, ha, hClock, hMk, hMs, hCtx,
+    hNav, (freshNav hNav).1, hSpot,
     hCompOrig, congrArg WithdrawRead.burnSh haEq, congrArg WithdrawRead.totSh haEq,
     congrArg WithdrawRead.delay haEq, congrArg WithdrawRead.freeCap haEq, congrArg WithdrawRead.lockedMm haEq,
     rfl, MathAuto.toNat_add_eq hCapFit, hb.1.1.1, le_iff_toNat.mpr hBurnTotal, hb.2,

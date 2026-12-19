@@ -184,6 +184,7 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
           pure m) c = .ok mCtx navIn ∧
       loadFreshPvNav v pfl percProg mCtx slot 0 navIn = .ok (capNav, nav) spotIn ∧
       capNav.toNat = equityOf pfl.dataPtr spotIn ∧
+      (s.stackSp.toNat ≤ pfl.dataPtr.toNat → pfl.dataPtr.toNat + PflOff.size.toNat < 2 ^ 64 → capNav = cap) ∧
       pvCheckDepositSpotAligned v pfl percProg mCtx true spotIn = .ok () priceIn ∧
       withdrawComputeRun a slot priceIn = .ok b queueOut ∧
       0 < burn ∧ burn ≤ shares ∧ cap.toNat = equity ∧
@@ -328,11 +329,26 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
     dsimp only [PercolatorVault.mkWithdrawPlan]
     rw [hCurPend, hBurn, hPend, hTot, hCur, hCum, hAcc]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+  have hCapNavEq : s.stackSp.toNat ≤ (AccountView.dataPtr pfl).toNat →
+      (AccountView.dataPtr pfl).toNat + PflOff.size.toNat < 2 ^ 64 →
+      capNav = s.readU64 (AccountView.dataPtr pfl + PflOff.capital) +
+        s.readU64 (AccountView.dataPtr pfl + PflOff.totalLockedMm) := by
+    intro hDisj hFitPfl
+    have hMem := PromiseVaultWithdrawStack.withdraw_nav_mem_above (by omega) hClock hCtx hNav
+    have hWord (off : UInt64) (ho : off.toNat + 8 ≤ PflOff.size.toNat) :
+        spotIn.readU64 (AccountView.dataPtr pfl + off) = s.readU64 (AccountView.dataPtr pfl + off) := by
+      have hAdd : (AccountView.dataPtr pfl + off).toNat = (AccountView.dataPtr pfl).toNat + off.toNat :=
+        u64_add_toNat_noWrap (by omega)
+      exact readU64_eq_of_mem_agree (by omega) fun x ⟨hx1, _⟩ => hMem x (by omega)
+    apply UInt64.toNat_inj.mp
+    rw [hCapNav, hCapEq]
+    unfold equityOf
+    rw [hWord PflOff.capital (by decide), hWord PflOff.totalLockedMm (by decide)]
   refine ⟨n, vault, receipt, owner, destTok, dex, pfl, auth, mint, dexVault, tokProg, percProg,
     ix, prog, mktStart, mCtx, slot, nMk,
     s.readU64 (AccountView.dataPtr pfl + PflOff.capital) + s.readU64 (AccountView.dataPtr pfl + PflOff.totalLockedMm),
     capNav, nav, live, a, b, c, navIn, spotIn, priceIn, queueIn, queueOut, afterWrites, mid,
-    hp, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hQ, hClock, hMk, hMs, hCtx, hNav, hCapNav, hSpot, hCompOrig,
+    hp, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hQ, hClock, hMk, hMs, hCtx, hNav, hCapNav, hCapNavEq, hSpot, hCompOrig,
     hb.1.1.1, hSh, hCapEq, hLive, hEq,
     Nat.le_trans (hEq ▸ UInt64.le_iff_toNat_le.mp price.1)
       (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (UInt64.le_iff_toNat_le.mp hSh))),

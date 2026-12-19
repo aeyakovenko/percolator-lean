@@ -197,6 +197,53 @@ theorem withdraw_room {input v mCtx a b prog : Ptr} {vault pfl perc : AccountVie
   have spot := spotCheck_sp hSpot (by omega)
   omega
 
+/-- The pre-pricing clock, market-context setup, and `loadFreshPvNav` scan only touch stack memory
+    strictly below `s.stackSp`, leaving every address `≥ s.stackSp` (including all serialized account
+    buffers when `s.stackSp ≤ STACK_MEM_HI ≤ ACC_MEM_LO`) untouched. -/
+theorem withdraw_nav_mem_above {v mCtx a b : Ptr} {pfl perc : AccountView}
+    {slot nMk : UInt64} {r : UInt64 × UInt64} {s c navIn spotIn : SvmState}
+    (hSp : 256 ≤ s.stackSp.toNat)
+    (hClock : PercolatorVault.getClockSlot s = .ok slot c)
+    (hCtx : (do let m ← stackAlloc 24
+                storeU64 m 0 a
+                storeU64 m 8 b
+                storeU64 m 16 nMk
+                pure m) c = .ok mCtx navIn)
+    (hNav : loadFreshPvNav v pfl perc mCtx slot 0 navIn = .ok r spotIn) :
+    ∀ x : Ptr, s.stackSp.toNat ≤ x.toNat → spotIn.mem x = s.mem x := by
+  have clock : Uses 40 PercolatorVault.getClockSlot := by
+    unfold PercolatorVault.getClockSlot
+    simpa only [bind_assoc] using ActFrame.clockWrap fun _ _ => PureM.bind PureOp.pureM fun _ => PureOp.pureM
+  have cP := clock s slot c (by omega) hClock
+  have c1 := cP.stack.1
+  have c2 := cP.stack.2
+  simp only [bind_ok_iff, stackAlloc_ok_iff, storeU64_ok_iff, pure_ok_iff] at hCtx
+  obtain ⟨m, _, ⟨em, rfl⟩, _, _, rfl, _, _, rfl, _, navIn, e3, rfl, rfl⟩ := hCtx
+  have sp3 : navIn.stackSp.toNat = mCtx.toNat := e3 ▸ rfl
+  have sub : mCtx.toNat = c.stackSp.toNat - 24 := em ▸ subNat _ _ 24 rfl (by omega)
+  have nP := navUses v pfl perc mCtx slot 0 navIn r spotIn (by omega) hNav
+  intro x hx
+  have h1 : spotIn.mem x = navIn.mem x := nP.mem_out (fun f => f) (by omega)
+  have h2 : navIn.mem x = c.mem x := by
+    rw [e3]
+    have hStep (st : SvmState) (off val : UInt64) (ho : off.toNat ≤ 16) :
+        (st.writeU64 (mCtx + off) val).mem x = st.mem x := by
+      have hAdd : (mCtx + off).toNat = mCtx.toNat + off.toNat := by
+        rw [u64_add_toNat_noWrap]
+        have := c.stackSp.toNat_lt
+        omega
+      have hFit : (mCtx + off).toNat + 8 ≤ 2 ^ 64 := by
+        have := c.stackSp.toNat_lt
+        omega
+      have hNot : ¬SymExec.WSpan (mCtx + off) 8 x := by
+        intro hw
+        unfold SymExec.WSpan at hw
+        have := x.toNat_lt
+        omega
+      exact SymExec.mem_writeU64_of_not_wspan _ _ hNot
+    rw [hStep _ 16 nMk (by decide), hStep _ 8 b (by decide), hStep _ 0 a (by decide)]
+  exact h1.trans (h2.trans (cP.mem_out (fun f => f) hx))
+
 end Percolator.Verify.PromiseVaultWithdrawStack
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseVaultWithdrawStack."
