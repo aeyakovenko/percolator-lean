@@ -207,10 +207,10 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 3 | [`PromiseDelayedExitFwdKit`](Percolator/Verify/PromiseDelayedExitFwdKit.lean) | `12` |
 | 3 | [`InsuranceContract`](Percolator/Verify/InsuranceContract.lean) | `270` |
 | 3 | [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean) | `413` |
-| 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `918` |
+| 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `1,340` |
 | 3 | [`PromiseIncentiveClaim`](Percolator/Verify/PromiseIncentiveClaim.lean) | `218` |
 | 3 | [`PromiseRewardClaimFwd`](Percolator/Verify/PromiseRewardClaimFwd.lean) | `447` |
-| 3 | [`PromiseVaultPayFwd`](Percolator/Verify/PromiseVaultPayFwd.lean) | `976` |
+| 3 | [`PromiseVaultPayFwd`](Percolator/Verify/PromiseVaultPayFwd.lean) | `974` |
 | 3 | [`PromiseVaultDelayedExitFwd`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean) | `1,013` |
 | 3 | [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean) | `79` |
 
@@ -1091,18 +1091,22 @@ The [callee layout](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cb
 from resolution and the existing slot checks. These supply the uniqueness and original
 data lengths needed to carry the checks across the three debit writes.
 
-[`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L800) applies this result to a funded ledger with seven existing forwarded accounts.
-Both immediate and delayed exits use this derivation. [`PoolSigner.staged`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L676) derives
+[`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1142) applies this result to a funded ledger with seven existing forwarded accounts.
+Both immediate and delayed exits use this derivation. [`PoolSigner.staged`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L723) derives
 the seven caller accounts, distinct keys, write privileges, slot checks, program ID length,
 signer and baseline mode. The input ledger must supply the pool signer derivation, its
-off-curve check and the non-executable flags of the four writable accounts. [`DebitInputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L595)
+off-curve check and the non-executable flags of the four writable accounts. [`DebitInputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L628)
 places stack safety and the maximum data length of each forwarded slot at transaction entry.
 The [SDK packet bounds](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiSlotEffect.lean#L495) then establish every transfer length and prove
 that the callee serializer can fit the account list and packet. The [transfer proof](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiSlotEffect.lean#L353) proves
 that the three debit writes touch only records owned by Core and preserve the token accounts.
-The classic SPL checks, including the vault signer and balances, apply at Core entry.
-The proof does not yet derive those Core entry checks from the original transaction accounts
-or provide a concrete linked withdrawal witness.
+[`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L837) and
+[`CoreLedger.coreReady`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1031) discharge every Core entry
+and classic SPL transfer check directly from the pre-transaction `Chain` accounts via
+[`withdraw_forwarded`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L803), eliminating `DebitInputs` and
+any marshalled-callee premise in [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1217)
+and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1318).
+A concrete linked withdrawal witness remains open.
 
 ### 6.10 Checked contracts
 
@@ -1416,7 +1420,7 @@ theorem assumes the registry runs `Core.dispatch` for the invoked program id (`r
   lifts this to the live account selected by the transaction, via [`commitEffect`](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiSlotEffect.lean#L654).
   The slot must be canonical and writable with enough data. The caller must preserve market data
   outside that CPI, retain the owner and length, and finish with nonzero lamports.
-  [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L813) derives the caller frame and checks both price bounds for withdrawals (§7.5).
+  [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1205) derives the caller frame and checks both price bounds for withdrawals (§7.5).
   The universal CPI contracts quantify over arbitrary caller memory
   without those layout guarantees. Collateral operations 6 and 7 have the dispatch and frame guarantees.
 
@@ -1619,14 +1623,14 @@ initial six-program relation still requires zero vault NAV and insurance reserve
 | [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L354) | That step followed by a slot advance of the delay leaves pending shares whose unlock slot the clock has reached |
 | [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L373) | The cancel step, then a fresh request from the cancelled chain in the same slot |
 
-- [`paying_withdraw_reaches_core`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L300) reaches the Core call for a positive partial or full burn
+- [`paying_withdraw_reaches_core`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L327) reaches the Core call for a positive partial or full burn
   under the timer, receipt, market, liquidity, layout and arithmetic conditions. The amount is the smaller
-  of the two rounded payouts and respects the optional minimum. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L436) proves opcode 2 dispatch,
+  of the two rounded payouts and respects the optional minimum. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L469) proves opcode 2 dispatch,
   the signed nine-byte payload and the final log under caller privileges, PDA and layout conditions,
   no CPI baseline and a successful nested Core call. With the pool signer and the input checks in §6.9, both
-  `linked_withdraw` and `delayed_settlement` apply [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L800) to obtain classic SPL call success.
-- [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L813) proves that `executeChainTxnWithLinkedCpi` commits that same debit to the original market,
-  leaving status and fronted insurance unchanged. [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368) derives nonzero lamports,
+  `linked_withdraw` and `delayed_settlement` apply [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1142) to obtain classic SPL call success.
+- [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1205) proves that `executeChainTxnWithLinkedCpi` commits that same debit to the original market,
+  leaving status and fronted insurance unchanged. [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1217) discharges `DebitInputs` and every marshalled-callee premise directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L837) accounts. [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368) derives nonzero lamports,
   the original owner and the original length from the callee commit through signed writeback. The SDK's [`serialized_geometry`](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiSlotEffect.lean#L81) derives non-overlap
   from the original serialized slots. [`ordered`](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiSlotEffect.lean#L562) resolves the supplied distinct keys
   in the order of the seven metas. The proof checks the market is the second CPI account and the fifth
@@ -1641,7 +1645,7 @@ initial six-program relation still requires zero vault NAV and insurance reserve
   balance equals its initial balance plus the payout as natural numbers. This requires an original
   165-byte token account. The proof derives its final owner, length and nonzero lamports.
   Token-2022 recipient settlement remains open.
-- [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L887) commits a request and advances the slot to its unlock time. For a withdrawal on that
+- [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1296) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1318) commit a request and advance the slot to its unlock time. For a withdrawal on that
   chain it reads the same receipt using the SDK's
   [typed account reader](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/ExitViewAuto.lean#L132). This derives the pending shares,
   available shares, unlock check and cap. The burn can be any positive part of the request.
@@ -1686,7 +1690,7 @@ initial six-program relation still requires zero vault NAV and insurance reserve
   The fourth transaction account must be writable and start at 165 bytes. The proof derives its
   original owner and length at commit and proves it stays funded. The proof measures the balance at that address. It does not identify its
   beneficiary or prove Token-2022 settlement or liveness.
-- [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L928) uses the same vault and receipt after a request and a wait with no other transactions.
+- [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L926) uses the same vault and receipt after a request and a wait with no other transactions.
   It reads both records from the new transaction. These reads establish the unlock time, receipt
   coverage, aggregate reservation and the pro rata cap for any positive burn up to the request.
   The request permits open legs. The withdrawal still requires `MarketChecks`, a positive quote
@@ -1701,13 +1705,13 @@ initial six-program relation still requires zero vault NAV and insurance reserve
 record update for all four request and cancel operations. The vault uses total pending shares.
 Insurance and buffer pools sum pending shares across the selected receipts.
 
-[`fundedSite_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L726) discharges insurance and buffer
+[`fundedSite_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L773) discharges insurance and buffer
 callee funding from a funded ledger and the presence of all seven forwarded keys.
 The [SDK CPI proof](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiFunding.lean) reads the account header and native token fields
 through the serialized slots and resolved account table. It requires distinct keys.
 The [SDK header proof](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/CpiHeader.lean) carries account survival, owner and size
 from the callee commit through the proposal and the signed writeback. These are conclusions
-for the market and classic SPL destination. [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L800) supplies nested success under the conditions in §6.9.
+for the market and classic SPL destination. [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1142) supplies nested success under the conditions in §6.9.
 
 The [SDK account checks](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/ExitInput.lean) split receipt validation into two parts.
 `OwnedRecord` checks program ownership, exact size and discriminator. `ExitInput` adds the

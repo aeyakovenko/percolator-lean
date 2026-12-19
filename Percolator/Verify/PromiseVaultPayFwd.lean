@@ -866,10 +866,8 @@ theorem linked_withdraw
   obtain ⟨staged, wire, bytes, kept, run⟩ := stageCall acc
   refine ⟨staged, wire, fun funds ok => ?_⟩
   obtain ⟨post, called, spec⟩ := run ok
-  obtain ⟨_, _, _, _, _, _, sz, _⟩ := b.slot_info wr.1
-  change b.sPre.readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = UInt64.ofNat (b.acct dest).data.size at sz
-  rw [size] at sz
-  have data : (start).readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = 165 := sz
+  have data : (start).readU64 (b.slotPtr 3 + ABI.accDataLenOffset) = 165 :=
+    (LeanSVM.Verify.CpiCallerTransport.AccountImage.of_input b (st := start) rfl dest wr.1).2.length (n := 165) size
   obtain ⟨credit, survived⟩ := paid_change h reach limit acc cfg handler (kept.2.2.symm ▸ member) classic
     (Nat.le_trans (by decide : 72 ≤ (165 : UInt64).toNat) (Nat.le_of_eq (congrArg UInt64.toNat data.symm)))
     funds spec bytes

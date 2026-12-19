@@ -1,5 +1,7 @@
 import LeanSVM.Verify.CpiFunding
 import LeanSVM.Verify.CalleeOrdered
+import LeanSVM.Verify.CalleeTransfer
+import LeanSVM.Verify.CalleePacket
 import LeanSVM.Verify.ExitInput
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseCoreDebitFwd
@@ -37,17 +39,39 @@ theorem fit {burn supply : UInt64} (cash : UInt64) (le : burn ≤ supply) :
     floorMulDiv burn.toNat cash.toNat supply.toNat < 2 ^ 64 :=
   Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp le)) cash.toNat_lt
 
+private theorem clock_txAlloc {s t : SvmState} {r : UInt64}
+    (h : InsuranceModule.getClockSlot s = .ok r t) : t.txDataAllocated = s.txDataAllocated := by
+  unfold InsuranceModule.getClockSlot at h
+  obtain ⟨_, s1, h1, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, s2, h2, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, s3, h3, h4⟩ := (bind_ok_iff ..).mp h
+  cases h1
+  obtain ⟨_, rfl⟩ := (require_ok_iff ..).mp h3
+  obtain ⟨_, rfl⟩ := (loadU64_ok_iff ..).mp h4
+  unfold sysGetClock at h2
+  split at h2
+  · cases h2
+    rfl
+  · split at h2
+    · cases h2
+    · cases h2
+      rfl
+
+private theorem md_txAlloc {a b d r : UInt64} {s t : SvmState}
+    (h : Math.mulDiv64 a b d s = .ok r t) : t.txDataAllocated = s.txDataAllocated :=
+  (MathSpecs.mulDiv64_state_eq _ _ _ _ _ _ h).elim (· ▸ rfl) (· ▸ rfl)
+
 private theorem clock_room {s : SvmState} {n : Nat} (room : StackRoom s (n + 40))
     (positive : 0 < n) (align : s.stackSp.toNat % 8 = 0) :
     ∃ t, TxExecState (fun _ => False) InsuranceModule.getClockSlot s s.slot t ∧
-      StackRoom t n ∧ t.stackSp.toNat % 8 = 0 := by
+      StackRoom t n ∧ t.stackSp.toNat % 8 = 0 ∧ t.txDataAllocated = s.txDataAllocated := by
   have ck := (fwd_clock_of InsuranceModule.getClockSlot) s (room.mono (by omega)) align
   have lo := room.1
   have hi := room.2
   have sp := congrArg UInt64.toNat ck.2
   have forty : (40 : UInt64).toNat = 40 := rfl
   rw [u64_sub_toNat_noWrap (by omega)] at sp
-  exact ⟨_, ck.1, ⟨by omega, by omega⟩, by omega⟩
+  exact ⟨_, ck.1, ⟨by omega, by omega⟩, by omega, clock_txAlloc ck.1.run⟩
 
 /-- A matured request caps the burn using the balance and pending shares on its receipt. -/
 theorem queued_cap {s : SvmState} {r : Ptr} {delay burn : UInt64} {n : Nat}
@@ -57,15 +81,15 @@ theorem queued_cap {s : SvmState} {r : Ptr} {delay burn : UInt64} {n : Nat}
     (mature : s.slot ≥ s.readU64 (r + InsRecOff.withdrawUnlockSlot)) :
     ∃ t, TxExecState (fun _ => False) (exitCapLimit r delay burn) s
         (proRata burn (s.readU64 (r + InsRecOff.exitCapPayout)) (s.readU64 (r + InsRecOff.pendingWithdrawShares))) t ∧
-      StackRoom t n := by
+      StackRoom t n ∧ t.txDataAllocated = s.txDataAllocated := by
   have pend := UInt64.lt_of_lt_of_le pos covered
-  obtain ⟨v, ck, left, _⟩ := clock_room (n := n + 8) room (by omega) align
+  obtain ⟨v, ck, left, _, vtx⟩ := clock_room (n := n + 8) room (by omega) align
   have read := stackOnly_preserves_readU64 ck.mem
     (inAccMem_sub mem (off := InsRecOff.exitCapPayout) (by decide))
   have md := fwd_md burn (s.readU64 (r + InsRecOff.exitCapPayout))
     (s.readU64 (r + InsRecOff.pendingWithdrawShares)) _ (UInt64.ne_of_lt pend).symm (fit _ covered)
       (left.mono (by omega))
-  refine ⟨_, ?_, md.2.2.1 n left⟩
+  refine ⟨_, ?_, md.2.2.1 n left, (md_txAlloc md.1.run).trans vtx⟩
   unfold exitCapLimit
   rw [ite_eq_left queued]
   iterate 7 svm_fwd_step using [ck]
@@ -215,24 +239,25 @@ theorem stage_forward (n : Nat) (dex mkt pool dest mint vault token : AccountVie
 private theorem queue_forward {rd : Ptr} {wait qty limit : UInt64} (valid : SpanValid rd InsRecOff.size)
     (hi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (queued : wait > 0) :
     ∃ u, commitExitQueue rd wait qty limit s = .ok () u ∧ u.stackSp.toNat = s.stackSp.toNat ∧
-      CfgEq s u ∧ MemStackOr s u (inSpan rd InsRecOff.size) := by
-  have ex : ∃ t, commitExitQueue rd wait qty limit s = .ok () t := by
+      CfgEq s u ∧ MemStackOr s u (inSpan rd InsRecOff.size) ∧ u.txDataAllocated = s.txDataAllocated := by
+  have ex : ∃ t, commitExitQueue rd wait qty limit s = .ok () t ∧ t.txDataAllocated = s.txDataAllocated := by
     unfold commitExitQueue
     rw [ite_eq_left queued]
     simp only [Bind.bind, SolanaM.bind, loadU64, rawLoadU64, storeU64, rawStoreU64]
     split
-    all_goals exact ⟨_, rfl⟩
-  obtain ⟨t, ok⟩ := ex
+    all_goals exact ⟨_, rfl, rfl⟩
+  obtain ⟨t, ok, tx⟩ := ex
   have whole : (commitExitQueue rd wait qty limit >>= fun _ => pure ()) s = .ok () t :=
     (bind_ok ok).trans rfl
   obtain ⟨u, fr, st, cfg, _, tail⟩ := commitExitFrame whole
   have eq : u = t := (SvmStep.ok.inj tail).2
   subst u
-  exact ⟨t, ok, Nat.le_antisymm st.2 st.1, cfg, by svm_frame_close⟩
+  exact ⟨t, ok, Nat.le_antisymm st.2 st.1, cfg, by svm_frame_close, tx⟩
 
 private theorem Ready.debit (h : Ready s i specs width) {u : SvmState}
     (fr : MemStackOr s u (fun _ => False)) (room : StackRoom u 793) :
-    ∃ t, StackRoom t 793 ∧ CfgEq u t ∧ MemStackOr s t (moduleWrites (a 0) (a 1)) ∧ ∀ next : SolanaM Unit,
+    ∃ t, StackRoom t 793 ∧ CfgEq u t ∧ MemStackOr s t (moduleWrites (a 0) (a 1)) ∧
+      t.txDataAllocated = u.txDataAllocated ∧ ∀ next : SolanaM Unit,
       (do
         let left := shares - burn
         storeU64 r InsRecOff.shares left
@@ -249,12 +274,12 @@ private theorem Ready.debit (h : Ready s i specs width) {u : SvmState}
   let low := if left == 0 then 0 else if old ≤ left then old else left
   let w := v.writeU64 (r + InsRecOff.minShares) low
   let y := w.writeU64 (p + InsPoolOff.totalShares) (total - burn)
-  obtain ⟨t, run, sp, cfg, mem⟩ := queue_forward (s := y) (wait := delay) (qty := burn) (limit := cap)
+  obtain ⟨t, run, sp, cfg, mem, tx⟩ := queue_forward (s := y) (wait := delay) (qty := burn) (limit := cap)
     recValid room.2 h.queued
   have dst : StackRoom t 793 := by
     rw [StackRoom, sp]
     exact room
-  refine ⟨t, dst, (show CfgEq u y from CfgEq.refl _).trans cfg, ?_, fun _ => ?_⟩
+  refine ⟨t, dst, (show CfgEq u y from CfgEq.refl _).trans cfg, ?_, tx, fun _ => ?_⟩
   · have vs : v = u.writeU64 (r + InsRecOff.shares) left := rfl
     have ws : w = v.writeU64 (r + InsRecOff.minShares) low := rfl
     have ys : y = w.writeU64 (p + InsPoolOff.totalShares) (total - burn) := rfl
@@ -264,6 +289,7 @@ private theorem Ready.debit (h : Ready s i specs width) {u : SvmState}
 
 private theorem Ready.cooled (h : Ready s i specs width) :
     ∃ v, MemStackOr s v (fun _ => False) ∧ StackRoom v 849 ∧ v.stackSp.toNat % 8 = 0 ∧ v.slot = s.slot ∧ CfgEq s v ∧
+      v.txDataAllocated = s.txDataAllocated ∧
       ∀ next : SolanaM Unit, (if cool > 0 then do
         let now ← InsuranceModule.getClockSlot
         let last ← loadU64 r InsRecOff.lastDepositSlot
@@ -272,10 +298,10 @@ private theorem Ready.cooled (h : Ready s i specs width) :
         next
       else next) s = next v := by
   by_cases active : cool > 0
-  · obtain ⟨v, ck, room, aligned⟩ := clock_room (n := 849) h.room (by decide) h.align
+  · obtain ⟨v, ck, room, aligned, vtx⟩ := clock_room (n := 849) h.room (by decide) h.align
     have whole : (InsuranceModule.getClockSlot >>= fun _ => pure ()) s = .ok () v := (bind_ok ck.run).trans rfl
     obtain ⟨_, cfg, _, _, tail⟩ := ins_clock (Nat.le_trans (by decide) h.room.1) whole
-    refine ⟨v, ck.mem, room, aligned, ck.slotEq, (SvmStep.ok.inj tail).2 ▸ cfg, fun _ => ?_⟩
+    refine ⟨v, ck.mem, room, aligned, ck.slotEq, (SvmStep.ok.inj tail).2 ▸ cfg, vtx, fun _ => ?_⟩
     rw [ite_eq_left active]
     refine (bind_ok ck.run).trans ?_
     refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
@@ -284,7 +310,7 @@ private theorem Ready.cooled (h : Ready s i specs width) :
     refine (bind_ok (fwd_checkedAdd64 _ _ _ small).run).trans ?_
     exact bind_ok (require_succeeds _ _ _ (decide_eq_true
       (UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_of_eq (u64_add_toNat_noWrap small)) (h.cooldown active)))))
-  · exact ⟨s, .refl _ _, h.room.mono (by decide), h.align, rfl, .refl s, fun _ => congrFun (ite_eq_right active) s⟩
+  · exact ⟨s, .refl _ _, h.room.mono (by decide), h.align, rfl, .refl s, rfl, fun _ => congrFun (ite_eq_right active) s⟩
 
 variable (s i specs) in
 /-- Exact reduction to the Core invocation after validation, pricing, burn and account staging. -/
@@ -294,18 +320,19 @@ abbrev AtCore (t : SvmState) : Prop :=
       handleWithdraw i s = (do
         cpiWithdrawInsurance (a 9) t.stackSp pay (keyPtr (a 4)) (p + InsPoolOff.cooldownSlots)
           (p + InsPoolOff.withdrawDelaySlots) (t.readU8 (p + InsPoolOff.bump)) (poolWithdrawOp kind) (poolTag kind)
-        log64 EVT_INS_WITHDRAW burn pay (total - burn) cash) t
+        log64 EVT_INS_WITHDRAW burn pay (total - burn) cash) t ∧
+      t.txDataAllocated = s.txDataAllocated
 
 /-- At the CPI boundary the amount is the smaller of live cash pro rata and the queued cap pro rata. -/
 theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore s i specs t := by
   have enough := UInt64.le_trans h.enough h.backed
   have totalPos := UInt64.lt_of_lt_of_le h.pos enough
-  obtain ⟨w, wf, wr, wa, slot, wc, cd⟩ := h.cooled
+  obtain ⟨w, wf, wr, wa, slot, wc, wtx, cd⟩ := h.cooled
   have same (off : UInt64) (ok : off.toNat + 8 ≤ InsRecOff.size.toNat) :=
     stackOnly_preserves_readU64 wf (inAccMem_sub h.receipt ok)
   have pending := same InsRecOff.pendingWithdrawShares (by decide)
   have unlock := same InsRecOff.withdrawUnlockSlot (by decide)
-  obtain ⟨u, cq, ur⟩ := queued_cap (n := 801) wr wa h.receipt h.queued h.pos
+  obtain ⟨u, cq, ur, utx⟩ := queued_cap (n := 801) wr wa h.receipt h.queued h.pos
     (pending.symm ▸ h.covered) (by
       rw [slot, unlock]
       exact h.mature)
@@ -317,7 +344,7 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
   obtain ⟨live, value⟩ := h.liveCash uf
   have md := fwd_md burn cash total u (UInt64.ne_of_lt totalPos).symm (fit _ enough) (ur.mono (by decide))
   have mc := CfgEq.mulDiv64 md.1.run
-  obtain ⟨v, vr, vc, vf, debit⟩ := h.debit (uf.trans_same md.1.mem) (md.2.2.1 793 ur)
+  obtain ⟨v, vr, vc, vf, vtx, debit⟩ := h.debit (uf.trans_same md.1.mem) (md.2.2.1 793 ur)
   have writable (j : Nat) (hj : j ∈ [3, 4, 5, 7]) : (v.readU8 (a j + ABI.accIsWritableOffset) != 0) = true := by
     obtain ⟨header, away⟩ := h.headers j ((by decide : ∀ k ∈ [3, 4, 5, 7], k < 10) j hj)
     rw [readU8_outside_writes vf (inAccMem_sub header (off := ABI.accIsWritableOffset) (by decide))
@@ -327,8 +354,14 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
     (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr
       ⟨rfl, (HdrEq.of_avoids vf (h.headers 8 (by decide)).1 (h.headers 8 (by decide)).2).key.symm ▸ h.token⟩
   obtain ⟨t, tr, tf, tc, table, invoke⟩ := stage_forward 736 (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8) vr
+  have ttx : t.txDataAllocated = v.txDataAllocated := by
+    have step := invoke (fun _ => pure ())
+    cases step
+    rfl
   have config := (((wc.trans uc).trans mc).trans vc).trans tc
-  refine ⟨t, tr, vf.trans_same (tf.weaken fun _ hn => hn.elim), config, table, ?_⟩
+  have txEq : t.txDataAllocated = s.txDataAllocated :=
+    ttx.trans (vtx.trans ((md_txAlloc md.1.run).trans (utx.trans wtx)))
+  refine ⟨t, tr, vf.trans_same (tf.weaken fun _ hn => hn.elim), config, table, ?_, txEq⟩
   obtain ⟨parse, nc⟩ := fwd_parse10_valid h.valid h.len
   have count : decide (UInt64.ofNat specs.length ≥ 10) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
     (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt h.valid.lenLt64)).symm ▸ h.len))
@@ -444,7 +477,7 @@ theorem paying_withdraw (h : Ready s i specs width) :
         log64 EVT_INS_WITHDRAW burn pay (total - burn) cash t = .ok () post) := by
   obtain ⟨v, reached⟩ := paying_withdraw_reaches_core h
   refine ⟨v, reached, fun core => ?_⟩
-  obtain ⟨room, _, _, table, run⟩ := reached
+  obtain ⟨room, _, _, table, run, _⟩ := reached
   obtain ⟨u, t, ok, spec, bytes, programs⟩ := cpiWithdrawInsurance_exists
     (percProg := a 9) (amount := pay) (op := poolWithdrawOp kind)
     table (room.mono (by decide)) (UInt64.lt_iff_toNat_lt.mpr room.1)
@@ -600,11 +633,18 @@ structure DebitInputs : Prop where
     cpiPrivilegesValid u.mem ((layoutV).call.inv u) = true →
     PromiseCoreDebitFwd.Inputs reg d fb caller pid stack linked u.mem ((layoutV).call.inv u) kind
 
-theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v)
+private theorem CoreCaller.ready_of_inputs (h : Entry s i specs width) (reach : AtCore s i specs v)
     (core : CoreCaller s i specs v)
     (cfg : Registered pid reg fb caller stack)
     (runtime : v.cpiHandler = linkedCore reg (d + 1) fb (caller :: stack) linked)
-    (inputs : DebitInputs s i specs reg d fb linked caller stack v) : CoreReady s i specs v := by
+    (stackOk : ((caller :: stack).contains pid && pid != caller) = false)
+    (size : ∀ z ∈ callViews, s.readU64 (z + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN)
+    (accounts : ∀ u, u.txDataAllocated = v.txDataAllocated →
+      CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews →
+      memReadBytes u.mem ((layoutV).call.inv u).dataPtr 9 = [poolWithdrawOp kind] ++ u64ToLeBytes pay →
+      cpiPrivilegesValid u.mem ((layoutV).call.inv u) = true →
+      PromiseCoreDebitFwd.Inputs reg d fb caller pid stack linked u.mem ((layoutV).call.inv u) kind) :
+    CoreReady s i specs v := by
   refine ⟨core, ?_⟩
   intro L u alloc wire bytes
   unfold Admitted
@@ -620,17 +660,24 @@ theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v
     intro z hz
     obtain ⟨j, rfl⟩ := callIndex z hz
     obtain ⟨header, clean⟩ := h.headers _ (withdrawRoute j).1.isLt
-    exact (HdrEq.of_avoids reach.2.1 header clean).dataLen ▸ inputs.size _ hz)
+    exact (HdrEq.of_avoids reach.2.1 header clean).dataLen ▸ size _ hz)
   obtain ⟨prop, lens, ok, commit, growth, budget⟩ := PromiseCoreDebitFwd.invoke cfg.dispatch key priv
-    policy wire.dataLen (amount_packet bytes).1 res wire.infos nd geom inputs.stackOk
+    policy wire.dataLen (amount_packet bytes).1 res wire.infos nd geom stackOk
     (show 7 ≤ 255 by decide) sizes
-    (inputs.accounts u wire bytes priv)
+    (accounts u alloc wire bytes priv)
   refine ⟨prop, lens, ?_, fun _ => commit, ?_⟩
   · rw [runtime]
     exact ok
   · change u.txDataAllocated ≤ MAX_TX_DATA_ALLOC at budget
     rw [growth, u64_add_0, ← alloc]
     exact ⟨UInt64.le_refl _, budget⟩
+
+theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v)
+    (core : CoreCaller s i specs v)
+    (cfg : Registered pid reg fb caller stack)
+    (runtime : v.cpiHandler = linkedCore reg (d + 1) fb (caller :: stack) linked)
+    (inputs : DebitInputs s i specs reg d fb linked caller stack v) : CoreReady s i specs v :=
+  core.ready_of_inputs h reach cfg runtime inputs.stackOk inputs.size (fun u _ => inputs.accounts u)
 
 private theorem record_before {u : SvmState} {base len : UInt64}
     (span : inAccMem base len.toNat) (clean : Avoids base len (moduleWrites (a 0) (a 1)))
@@ -773,6 +820,288 @@ theorem withdraw_forwarded {u t : SvmState} {calleePid : Pubkey} {inner linked' 
     (HdrEq.of_avoids reach.2.1 hdr clean) core.slots,
    AccountImage.of_input slots memEq e.1 rfl⟩
 
+open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
+
+private theorem marshal_linked {calleePid mem inv inner linked' ret t}
+    (run : marshalCpiCalleeStateWith calleePid mem inv inner linked' ret = some t) :
+    t.linkedCalleeProgs = linked' := by
+  unfold marshalCpiCalleeStateWith at run
+  split at run
+  · cases run
+    rfl
+  · cases run
+
+/-- Pre-state ledger, PDA, and runtime configuration for insurance/buffer withdrawal.
+    Every pool PDA, Core account, authority, balance, and classic SPL token check is stated
+    directly on the pre-transaction `Chain` accounts, with no `SvmState` or marshalled callee state. -/
+structure CoreLedger (stack : List Pubkey) (linked : List (List UInt8)) (amount : UInt64) : Prop where
+  noReentry : b.key 9 ∉ stack
+  directToken : ¬ linked.contains (pubkeyToBytes splTokenProgId)
+  tokenProg : b.key 8 = splTokenProgId
+  poolMax : (b.acct 0).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
+  tokenMax : (b.acct 8).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
+  poolPda : pdaDerive (insSeedBytes
+    (poolTag (byteArrayRead (b.acct 0).data InsPoolOff.poolKind.toNat)) (b.key mk)
+    (byteArrayReadU64 (b.acct 0).data InsPoolOff.cooldownSlots.toNat)
+    (byteArrayReadU64 (b.acct 0).data InsPoolOff.withdrawDelaySlots.toNat)
+    (byteArrayRead (b.acct 0).data InsPoolOff.bump.toNat)) (pubkeyToBytes progId) = pubkeyToBytes (b.key 0)
+  poolCurve : ConcreteIsOffCurvePda (b.key 0)
+  poolNonzero : b.key 0 ≠ Pubkey.zero
+  dexOwner : (b.acct 3).owner = b.key 9
+  dexNonExec : (b.acct 3).executable = false
+  dexSize : (b.acct 3).data.size = Dex.size.toNat
+  dexMagic : (Dex.readBytes (b.acct 3).data).magic = MAGIC_DEX
+  dexMint : (Dex.readBytes (b.acct 3).data).quoteMint = b.key 6
+  dexVault : (Dex.readBytes (b.acct 3).data).vaultPda = b.key 7
+  dexTotal : amount ≤ if byteArrayRead (b.acct 0).data InsPoolOff.poolKind.toNat == 0
+      then (Dex.readBytes (b.acct 3).data).totalInsurance else (Dex.readBytes (b.acct 3).data).totalBuffer
+  dexBalance : amount ≤ (Dex.readBytes (b.acct 3).data).vaultBalance
+  mktNonExec : (b.acct 4).executable = false
+  mktSize : (b.acct 4).data.size = Market.size.toNat
+  mktDex : (Market.readBytes (b.acct 4).data).dex = b.key 3
+  authority : (if byteArrayRead (b.acct 0).data InsPoolOff.poolKind.toNat == 0
+      then (Market.readBytes (b.acct 4).data).insuranceAuth else (Market.readBytes (b.acct 4).data).bufferAuth) =
+    b.key 0
+  transfer : SplTransferFacts (b.acct 7) (b.acct 6) (b.acct 5) (b.key 6) (b.key 7)
+      amount (Dex.readBytes (b.acct 3).data).decimals
+  vaultPda : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (b.key 3) (Dex.readBytes (b.acct 3).data).vaultBump)
+      (pubkeyToBytes (b.key 9)) = pubkeyToBytes (b.key 7)
+  vaultCurve : ConcreteIsOffCurvePda (b.key 7)
+
+theorem CoreLedger.poolSigner {amount : UInt64} (ledger : CoreLedger b stack linked amount)
+    (h : Entry start ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) : PoolSigner b start := by
+  let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
+  have memEq : (start).mem = slots.sPre.mem := rfl
+  have img := (AccountImage.of_input slots memEq 0 rfl).2
+  have span := h.poolMem.spanValid (Nat.le_refl _)
+  have mem : ∀ k < InsPoolOff.size.toNat, byteArrayRead (b.acct 0).data k =
+      (start).mem (dataPtr (accPtr ACC_MEM_LO b.specs 0) + UInt64.ofNat k) :=
+    fun k hk => img.bytes k (Nat.lt_of_lt_of_le hk (img.size ▸ UInt64.le_iff_toNat_le.mp h.poolLen))
+  refine ⟨?_, ledger.poolCurve, fun j hj => ?_⟩
+  · rw [← rb_u8_of_mem mem (off := InsPoolOff.poolKind) (by decide),
+      ← rb_u64_of_mem mem span (off := InsPoolOff.cooldownSlots) (by decide),
+      ← rb_u64_of_mem mem span (off := InsPoolOff.withdrawDelaySlots) (by decide),
+      ← rb_u8_of_mem mem (off := InsPoolOff.bump) (by decide)]
+    exact ledger.poolPda
+  · match j with
+    | ⟨3, _⟩ => exact ledger.dexNonExec
+    | ⟨4, _⟩ => exact ledger.mktNonExec
+    | ⟨5, _⟩ => exact ledger.transfer.dstNonExec
+    | ⟨7, _⟩ => exact ledger.transfer.srcNonExec
+    | ⟨0, _⟩ | ⟨1, _⟩ | ⟨2, _⟩ | ⟨6, _⟩ | ⟨8, _⟩ | ⟨9, _⟩ => simp at hj
+
+private theorem dex_fields (ba : ByteArray) :
+    (Dex.readBytes ba).magic = byteArrayReadU32 ba 0 ∧
+    (Dex.readBytes ba).vaultBump = byteArrayRead ba Dex.vaultBumpOff.toNat ∧
+    (Dex.readBytes ba).decimals = byteArrayRead ba Dex.decimalsOff.toNat ∧
+    (Dex.readBytes ba).quoteMint = byteArrayReadPubkey ba Dex.quoteMintOff.toNat ∧
+    (Dex.readBytes ba).vaultPda = byteArrayReadPubkey ba Dex.vaultPdaOff.toNat ∧
+    (Dex.readBytes ba).vaultBalance = byteArrayReadU64 ba Dex.vaultBalanceOff.toNat ∧
+    (Dex.readBytes ba).totalInsurance = byteArrayReadU64 ba Dex.totalInsuranceOff.toNat ∧
+    (Dex.readBytes ba).totalBuffer = byteArrayReadU64 ba Dex.totalBufferOff.toNat :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem mkt_fields (ba : ByteArray) :
+    (Market.readBytes ba).dex = byteArrayReadPubkey ba Market.dexOff.toNat ∧
+    (Market.readBytes ba).insuranceAuth = byteArrayReadPubkey ba Market.insuranceAuthOff.toNat ∧
+    (Market.readBytes ba).bufferAuth = byteArrayReadPubkey ba Market.bufferAuthOff.toNat :=
+  ⟨rfl, rfl, rfl⟩
+
+private theorem start_txAlloc : (start).txDataAllocated = 0 := rfl
+
+private theorem debit_of_forwarded {s u t : SvmState} {views : List SerializedAccSpec}
+    (ledger : CoreLedger b stack linked (exitAmount s ACC_MEM_LO b.specs))
+    (h : Ready s ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) (layout : CalleeEntry t views 9) (vlen : views.length = 7)
+    (fwd : ∀ j : Fin 7, let e := withdrawRoute j
+      Forwarded s u t (b.slotPtr e.1.val) (accPtr ACC_MEM_LO views j.val) e.2.1 e.2.2 ∧
+      accKey s (b.slotPtr e.1.val) = b.key e.1 ∧ AccountImage s (b.slotPtr e.1.val) (b.acct e.1))
+    (imgOf : ∀ j : Fin 7, (withdrawRoute j).1.val ≠ 0 → (withdrawRoute j).1.val ≠ 1 → ∀ {len : UInt64},
+      (b.acct (withdrawRoute j).1).data.size = len.toNat →
+      AccountImage t (accPtr ACC_MEM_LO views j.val) (b.acct (withdrawRoute j).1))
+    (pidKey : accKey s (b.slotPtr 9) = b.key 9)
+    (kindEq : s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind) = byteArrayRead (b.acct 0).data InsPoolOff.poolKind.toNat)
+    (amt : t.readU64 (afterAccsPtr ACC_MEM_LO views + 8 + 1) = exitAmount s ACC_MEM_LO b.specs)
+    (progEq : readPubkey t (afterAccsPtr ACC_MEM_LO views + 8 + 9) = accKey s (b.slotPtr 9))
+    (callerPid : t.callerProgramId = pubkeyToBytes (accKey s (b.slotPtr 9)))
+    (budget : t.txDataAllocated ≤ MAX_TX_DATA_ALLOC)
+    (direct : ¬ t.linkedCalleeProgs.contains (pubkeyToBytes splTokenProgId)) :
+    PromiseCoreDebitFwd.Checks t views (PromiseCoreDebitFwd.bucket (s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind))) ∧
+      PromiseCoreDebitFwd.Payment t views := by
+  have lt7 (k : Nat) (hk : k < 7) : k < views.length := vlen.symm ▸ hk
+  have keyEq (j : Fin 7) : accKey t (accPtr ACC_MEM_LO views j.val) = b.key (withdrawRoute j).1 :=
+    (fwd j).1.key.trans (fwd j).2.1
+  have imgDex : AccountImage t (accPtr ACC_MEM_LO views 0) (b.acct 3) := imgOf 0 (by decide) (by decide) ledger.dexSize
+  have imgMkt : AccountImage t (accPtr ACC_MEM_LO views 1) (b.acct 4) := imgOf 1 (by decide) (by decide) ledger.mktSize
+  have imgDst : AccountImage t (accPtr ACC_MEM_LO views 3) (b.acct 5) :=
+    imgOf 3 (by decide) (by decide) (len := 165) ledger.transfer.dstSize
+  have imgMint : AccountImage t (accPtr ACC_MEM_LO views 4) (b.acct 6) :=
+    imgOf 4 (by decide) (by decide) (len := 82) ledger.transfer.mintSize
+  have imgVault : AccountImage t (accPtr ACC_MEM_LO views 5) (b.acct 7) :=
+    imgOf 5 (by decide) (by decide) (len := 165) ledger.transfer.srcSize
+  have imgMktPre : AccountImage s (b.slotPtr 4) (b.acct 4) := (fwd 1).2.2
+  have rDex := imgDex.recordRegion layout (lt7 0 (by decide)) ledger.dexSize
+  have rMkt := imgMkt.recordRegion layout (lt7 1 (by decide)) ledger.mktSize
+  have df := dex_fields (b.acct 3).data
+  have mf := mkt_fields (b.acct 4).data
+  have tokKey : accKey t (accPtr ACC_MEM_LO views 6) = splTokenProgId := (keyEq 6).trans ledger.tokenProg
+  have payLeCash : exitAmount s ACC_MEM_LO b.specs ≤
+      s.readU64 (b.dataPtr 4 + poolCashOff (s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind))) := by
+    have le := UInt64.le_trans h.enough h.backed
+    have minLe (u1 u2 : UInt64) : min u1 u2 ≤ u1 := by
+      change (if u1 ≤ u2 then u1 else u2) ≤ u1
+      split
+      · exact UInt64.le_refl _
+      · exact UInt64.le_of_lt (UInt64.not_le.mp ‹_›)
+    exact UInt64.le_trans (minLe _ _) (UInt64.le_iff_toNat_le.mpr (by
+      rw [proRata, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (fit _ le)]
+      exact floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp le)))
+  have bucketFacts :
+      readPubkey t (dataPtr (accPtr ACC_MEM_LO views 1) +
+        (PromiseCoreDebitFwd.bucket (s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind))).authority) = b.key 0 ∧
+      t.readU64 (dataPtr (accPtr ACC_MEM_LO views 1) +
+        (PromiseCoreDebitFwd.bucket (s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind))).cash) =
+        s.readU64 (b.dataPtr 4 + poolCashOff (s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind))) ∧
+      exitAmount s ACC_MEM_LO b.specs ≤ t.readU64 (dataPtr (accPtr ACC_MEM_LO views 0) +
+        (PromiseCoreDebitFwd.bucket (s.readU8 (b.dataPtr 0 + InsPoolOff.poolKind))).total) := by
+    have authL := ledger.authority
+    have totL := ledger.dexTotal
+    rw [← kindEq, mf.2.1, mf.2.2] at authL
+    rw [← kindEq, df.2.2.2.2.2.2.1, df.2.2.2.2.2.2.2] at totL
+    unfold PromiseCoreDebitFwd.bucket PromiseCoreDebitFwd.insurance PromiseCoreDebitFwd.buffer poolCashOff
+    split
+    · simp only [‹_›, ↓reduceIte] at authL totL
+      refine ⟨(rb_pubkey_of_mem (imgMkt.data ledger.mktSize) rMkt.span (off := Market.insuranceAuthOff)
+        (by decide)).symm.trans authL,
+        (rb_u64_of_mem (imgMkt.data ledger.mktSize) rMkt.span (off := Market.insuranceOff) (by decide)).symm.trans
+          (rb_u64_of_mem (imgMktPre.data ledger.mktSize) (h.mktMem.spanValid (by decide))
+            (off := Market.insuranceOff) (by decide)),
+        (rb_u64_of_mem (imgDex.data ledger.dexSize) rDex.span (off := Dex.totalInsuranceOff) (by decide)) ▸ totL⟩
+    · simp only [‹_›] at authL totL
+      refine ⟨(rb_pubkey_of_mem (imgMkt.data ledger.mktSize) rMkt.span (off := Market.bufferAuthOff)
+        (by decide)).symm.trans authL,
+        (rb_u64_of_mem (imgMkt.data ledger.mktSize) rMkt.span (off := Market.bufferOff) (by decide)).symm.trans
+          (rb_u64_of_mem (imgMktPre.data ledger.mktSize) (h.mktMem.spanValid (by decide))
+            (off := Market.bufferOff) (by decide)),
+        (rb_u64_of_mem (imgDex.data ledger.dexSize) rDex.span (off := Dex.totalBufferOff) (by decide)) ▸ totL⟩
+  refine ⟨⟨layout.valid, vlen ▸ Nat.le_refl _, fun j hj => layout.full j (lt7 j hj), (fwd 2).1.sign (by decide),
+    fun j hj => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+      rcases hj with rfl | rfl | rfl | rfl
+      · exact (fwd 0).1.write (by decide)
+      · exact (fwd 1).1.write (by decide)
+      · exact (fwd 3).1.write (by decide)
+      · exact (fwd 5).1.write (by decide),
+    fun j hj => match j, hj with
+      | 0, _ => ((fwd 0).1.owner.trans (fwd 0).2.2.owner).trans (ledger.dexOwner.trans (pidKey.symm.trans progEq.symm))
+      | 1, _ => (fwd 1).1.owner.trans (h.active.trans progEq.symm),
+    imgDex.length ledger.dexSize, by
+      have eq := rb_u32_of_mem (imgDex.data ledger.dexSize) rDex.span (off := 0) (by decide)
+      rw [u64_add_0] at eq
+      exact eq.symm.trans (df.1.symm.trans ledger.dexMagic),
+    imgMkt.length ledger.mktSize, by
+      have eq1 := rb_u32_of_mem (imgMkt.data ledger.mktSize) rMkt.span (off := 0) (by decide)
+      have eq2 := rb_u32_of_mem (imgMktPre.data ledger.mktSize) (h.mktMem.spanValid (by decide)) (off := 0) (by decide)
+      rw [u64_add_0] at eq1
+      exact eq1.symm.trans (eq2.trans h.mktMagic),
+    (keyEq 0).trans ((mf.1.symm.trans ledger.mktDex).symm.trans
+      (rb_pubkey_of_mem (imgMkt.data ledger.mktSize) rMkt.span (off := Market.dexOff) (by decide))),
+    bucketFacts.1.symm ▸ ledger.poolNonzero, (keyEq 2).trans bucketFacts.1.symm, tokKey,
+    (keyEq 4).trans ((df.2.2.2.1.symm.trans ledger.dexMint).symm.trans
+      (rb_pubkey_of_mem (imgDex.data ledger.dexSize) rDex.span (off := Dex.quoteMintOff) (by decide))),
+    (keyEq 5).trans ((df.2.2.2.2.1.symm.trans ledger.dexVault).symm.trans
+      (rb_pubkey_of_mem (imgDex.data ledger.dexSize) rDex.span (off := Dex.vaultPdaOff) (by decide))),
+    imgMint.owner.trans ledger.transfer.mintOwner, imgVault.owner.trans ledger.transfer.srcOwner,
+    layout.distinctKeys (lt7 3 (by decide)) (lt7 5 (by decide)) (by decide), amt ▸ h.payable,
+    amt ▸ bucketFacts.2.1.symm ▸ payLeCash, amt ▸ bucketFacts.2.2,
+    amt ▸ (rb_u64_of_mem (imgDex.data ledger.dexSize) rDex.span (off := Dex.vaultBalanceOff) (by decide)) ▸
+      (df.2.2.2.2.2.1 ▸ ledger.dexBalance)⟩, ?_⟩
+  have k0 : readPubkey t (keyPtr (accPtr ACC_MEM_LO views 0)) = b.key 3 := keyEq 0
+  have k4 : accKey t (accPtr ACC_MEM_LO views 4) = b.key 6 := keyEq 4
+  have k5 : accKey t (accPtr ACC_MEM_LO views 5) = b.key 7 := keyEq 5
+  refine ⟨layout.transfer (lt7 6 (by decide)) (lt7 5 (by decide)) (lt7 4 (by decide)) (lt7 3 (by decide))
+    (lt7 5 (by decide)) (by decide) tokKey ((fwd 5).1.write (by decide)) ((fwd 3).1.write (by decide))
+    imgVault imgMint imgDst ?_ budget direct, ?_, k5.symm ▸ ledger.vaultCurve⟩
+  · rw [k4, k5, amt,
+      (rb_u8_of_mem (imgDex.data ledger.dexSize) (off := Dex.decimalsOff) (by decide)).symm, ← df.2.2.1]
+    exact ledger.transfer
+  · rw [k0, (rb_u8_of_mem (imgDex.data ledger.dexSize) (off := Dex.vaultBumpOff) (by decide)).symm,
+      ← df.2.1, callerPid, pidKey, k5]
+    exact ledger.vaultPda
+
+theorem CoreLedger.coreReady (ledger : CoreLedger b stack linked (exitAmount start ACC_MEM_LO b.specs))
+    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
+    (reach : AtCore start ACC_MEM_LO b.specs v) (core : CoreCaller start ACC_MEM_LO b.specs v)
+    (cfg : Registered (accKey (start) (b.slotPtr 9)) reg fb caller stack) :
+    CoreReady start ACC_MEM_LO b.specs v := by
+  let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
+  have memEq : (start).mem = slots.sPre.mem := rfl
+  have pidKey : accKey (start) (b.slotPtr 9) = b.key 9 := (AccountImage.of_input slots memEq 9 rfl).1
+  have img0 := (AccountImage.of_input slots memEq 0 rfl).2
+  have kindEq : (start).readU8 (b.dataPtr 0 + InsPoolOff.poolKind) =
+      byteArrayRead (b.acct 0).data InsPoolOff.poolKind.toNat :=
+    (rb_u8_eq img0.bytes (Nat.le_trans (by decide : InsPoolOff.poolKind.toNat + 1 ≤ InsPoolOff.size.toNat)
+      (img0.size ▸ UInt64.le_iff_toNat_le.mp h.poolLen))).symm
+  refine core.ready_of_inputs h.toEntry reach cfg reach.2.2.1.handler (by
+    change ((caller :: stack).contains (accKey (start) (b.slotPtr 9)) &&
+      accKey (start) (b.slotPtr 9) != caller) = false
+    rw [pidKey]
+    simp only [Bool.and_eq_false_iff, bne_eq_false_iff_eq]
+    by_cases eq : b.key 9 = caller
+    · exact .inr eq
+    · exact .inl (by simp [eq, ledger.noReentry])) (fun z hz => by
+    obtain ⟨j, rfl⟩ := callIndex z hz
+    have img : AccountImage start (accPtr ACC_MEM_LO b.specs (withdrawRoute j).1.val) (b.acct (withdrawRoute j).1) :=
+      (AccountImage.of_input slots memEq (withdrawRoute j).1 rfl).2
+    apply UInt64.le_iff_toNat_le.mpr
+    rw [img.size]
+    match j with
+    | ⟨0, _⟩ => exact ledger.dexSize.symm ▸ by decide
+    | ⟨1, _⟩ => exact ledger.mktSize.symm ▸ by decide
+    | ⟨2, _⟩ => exact ledger.poolMax
+    | ⟨3, _⟩ => exact ledger.transfer.dstSize.symm ▸ by decide
+    | ⟨4, _⟩ => exact ledger.transfer.mintSize.symm ▸ by decide
+    | ⟨5, _⟩ => exact ledger.transfer.srcSize.symm ▸ by decide
+    | ⟨6, _⟩ => exact ledger.tokenMax) ?_
+  intro u alloc wire bytes priv t run
+  have layoutEq : withdrawLayout v.stackSp (accPtr ACC_MEM_LO b.specs 3) (accPtr ACC_MEM_LO b.specs 4)
+      (accPtr ACC_MEM_LO b.specs 0) (accPtr ACC_MEM_LO b.specs 5) (accPtr ACC_MEM_LO b.specs 6)
+      (accPtr ACC_MEM_LO b.specs 7) (accPtr ACC_MEM_LO b.specs 8) = callL := rfl
+  have ptrEq (k : Nat) : accPtr ACC_MEM_LO b.specs k = b.slotPtr k := rfl
+  rw [layoutEq] at wire bytes priv run ⊢
+  rw [ptrEq 9] at wire run
+  obtain ⟨res, nd⟩ := ordered wire reach.1.2 h.callHeaders rfl core.distinct
+  have layout : CalleeEntry t (cpiCalleeAccSpecs u.mem ((callL).call.inv u)) 9 := by
+    have l := CalleeEntry.of_marshal run res nd
+    rw [wire.dataLen] at l
+    exact l
+  have vlen : (cpiCalleeAccSpecs u.mem ((callL).call.inv u)).length = 7 := by
+    rw [cpiCalleeAccSpecs_length res]
+    rfl
+  obtain ⟨_, _, _, callerPid, txAlloc, _⟩ := marshalCpiCalleeStateWith_elim run
+  exact debit_of_forwarded b ledger h layout vlen (withdraw_forwarded b h.toEntry reach core wire priv run)
+    (fun j ne0 ne1 {_} sz => by
+      obtain ⟨f, _, img⟩ := withdraw_forwarded b h.toEntry reach core wire priv run j
+      let idx := (withdrawRoute j).1
+      have region := record h.valid (Nat.lt_of_lt_of_le idx.isLt h.len) (h.nd idx.val idx.isLt)
+        (UInt64.le_of_eq (img.length sz).symm)
+      have clean := Avoids.spans₂ (region.disjoint h.receiptRegion h.valid ne1)
+        (region.disjoint (h.poolRegion.field (off := InsPoolOff.totalShares) (n := 8) (by decide)) h.valid ne0)
+      exact f.image img sz ⟨Nat.le_trans (by decide) region.span.1, region.span.2⟩
+        (record_before region.span clean reach wire))
+    pidKey kindEq
+    (amount_packet ((marshal_packet run (n := 9) (by
+      rw [wire.dataLen]
+      exact (by decide : 9 ≤ (9 : UInt64).toNat))).trans bytes)).2
+    (by
+      have pg := marshalCpiCalleeState_progId run
+      rwa [wire.dataLen] at pg)
+    callerPid (by
+      rw [txAlloc]
+      change u.txDataAllocated ≤ MAX_TX_DATA_ALLOC
+      rw [alloc, reach.2.2.2.2.2, start_txAlloc]
+      decide)
+    (marshal_linked run ▸ ledger.directToken)
+
 variable (reg d fb linked caller stack) in
 /-- Registered dispatch and the two committed record effects. -/
 abbrev Payment (amount : UInt64) : Prop :=
@@ -787,6 +1116,19 @@ abbrev Payment (amount : UInt64) : Prop :=
     b.nonDup dest = true → (b.acct dest).data.size = 165 →
     ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
       (b.acct dest).splAmount.toNat + amount.toNat = acct.splAmount.toNat)
+
+variable (reg d fb linked caller stack) in
+/-- Committed market debit and classic SPL destination credit under pre-state ledger inputs. -/
+abbrev LedgerPayment (amount : UInt64) : Prop :=
+  LedgerFunds c → CallKeys b → CoreLedger b stack linked amount →
+  Registered (b.key 9) reg fb caller stack →
+  ∃ post, InsuranceModule.dispatch ACC_MEM_LO start = .ok () post ∧
+    (∃ acct, (finish).accts (b.key mk) = some acct ∧ acct.lamports ≠ 0 ∧
+      MarketEffect debit (exitKind start ACC_MEM_LO b.specs) amount
+        (Market.readBytes (b.acct mk).data) (Market.readBytes acct.data)) ∧
+    (pubkeyToBytes (b.key 9) ∈ linked → b.nonDup dest = true →
+      ∃ acct, (finish).accts (b.key dest) = some acct ∧ acct.lamports ≠ 0 ∧
+        (b.acct dest).splAmount.toNat + amount.toNat = acct.splAmount.toNat)
 
 variable (reg d fb linked caller stack) in
 /-- A staged withdrawal needs the input ledger and the callee checks. The caller checks
@@ -807,25 +1149,25 @@ theorem Settlement.of_inputs {amount : UInt64}
   have core := (signer.staged b h reach).ready h reach cfg reach.2.2.1.handler inputs
   exact run core (fundedSite_of_ledger (s := start) b rfl h reach core funded keys) cfg
 
-/-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
-    Under the ledger, pool signer and nested input checks, the market survives with its original owner and size.
-    With Core linked, the classic SPL destination survives and receives the same amount. -/
-theorem linked_withdraw
-    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
-    (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
-    (nd : b.nonDup mk = true) :
-  Settlement reg d fb linked caller stack b (exitAmount start ACC_MEM_LO b.specs) := by
-  obtain ⟨site, reach, run⟩ := paying_withdraw h
-  refine Settlement.of_inputs b h.toEntry reach fun core funds cfg => ?_
-  obtain ⟨u, t, post, _, dispatch, spec, bytes, programs, log⟩ := run core
-  have ok := dispatch tag
+private theorem commit_withdraw {u t post : SvmState}
+    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) (nd : b.nonDup mk = true)
+    (reach : AtCore start ACC_MEM_LO b.specs v) (core : CoreReady start ACC_MEM_LO b.specs v)
+    (funds : FundedSite ACC_MEM_LO b.specs v)
+    (ok : InsuranceModule.dispatch ACC_MEM_LO start = .ok () post)
+    (spec : CpiForwardSpec v u t (callL).call (b.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩
+      (callL).entries (callL).views 736)
+    (bytes : memReadBytes u.mem ((callL).call.inv u).dataPtr 9 =
+      [poolWithdrawOp ((start).readU8 (b.dataPtr 0 + InsPoolOff.poolKind))] ++
+        u64ToLeBytes (exitAmount start ACC_MEM_LO b.specs))
+    (programs : u.linkedCalleeProgs = v.linkedCalleeProgs) (same : t.mem = post.mem) :
+    Payment reg d fb linked caller stack b (exitAmount start ACC_MEM_LO b.specs) := by
+  intro cfg
   refine ⟨post, ok, ?_⟩
   have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
   have config := reach.2.2.1
   have change := paid_change h reach core funds cfg.dispatch cfg.not22 config.handler policy spec bytes
   unfold executeChainTxnWithLinkedCpi
   simp only [ok]
-  have same : t.mem = post.mem := (SvmStep.ok.inj log).2 ▸ rfl
   refine ⟨?_, fun member classic unique size => ?_⟩
   · obtain ⟨live, own, len⟩ := CpiHeader.Live.of_slot (before := start) (j := mk) b rfl nd same change.2.1
     have before := record_before h.mktMem h.marketClean reach spec.wire
@@ -857,7 +1199,42 @@ theorem linked_withdraw
       (fun pre out => pre.amount.toNat + (exitAmount start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
       writable live own len fit before after credit
 
-open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
+/-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
+    Under the ledger, pool signer and nested input checks, the market survives with its original owner and size.
+    With Core linked, the classic SPL destination survives and receives the same amount. -/
+theorem linked_withdraw
+    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
+    (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
+    (nd : b.nonDup mk = true) :
+    Settlement reg d fb linked caller stack b (exitAmount start ACC_MEM_LO b.specs) := by
+  obtain ⟨site, reach, run⟩ := paying_withdraw h
+  refine Settlement.of_inputs b h.toEntry reach fun core funds => ?_
+  obtain ⟨_, _, _, _, dispatch, spec, bytes, programs, log⟩ := run core
+  exact commit_withdraw b h nd reach core funds (dispatch tag) spec bytes programs ((SvmStep.ok.inj log).2 ▸ rfl)
+
+/-- Pre-state ledger settlement for insurance and buffer withdrawals, discharging `DebitInputs`
+    and every marshalled-callee premise from `CoreLedger` via `withdraw_forwarded`. -/
+theorem linked_withdraw_of_ledger
+    (h : Ready start ACC_MEM_LO b.specs (UInt64.ofNat ix.size))
+    (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
+    (nd : b.nonDup mk = true) :
+    LedgerPayment reg d fb linked caller stack b (exitAmount start ACC_MEM_LO b.specs) := by
+  intro funded keys ledger cfg
+  let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
+  have memEq : (start).mem = slots.sPre.mem := rfl
+  have pidKey : accKey (start) (b.slotPtr 9) = b.key 9 := (AccountImage.of_input slots memEq 9 rfl).1
+  have tokKey : accKey (start) (b.slotPtr 8) = splTokenProgId :=
+    (AccountImage.of_input slots memEq 8 rfl).1.trans ledger.tokenProg
+  obtain ⟨site, reach, run⟩ := paying_withdraw h
+  have callerC := (ledger.poolSigner b h.toEntry).staged b h.toEntry reach
+  have core := ledger.coreReady b h reach callerC (pidKey.symm ▸ cfg)
+  have funds := fundedSite_of_ledger (s := start) b rfl h.toEntry reach core funded keys
+  obtain ⟨_, _, _, _, dispatch, spec, bytes, programs, log⟩ := run core
+  obtain ⟨post, ok, mktEff, dstEff⟩ := commit_withdraw b h nd reach core funds (dispatch tag) spec bytes
+    programs ((SvmStep.ok.inj log).2 ▸ rfl) (pidKey.symm ▸ cfg)
+  exact ⟨post, ok, mktEff, fun member unique =>
+    dstEff (pidKey.symm ▸ member) tokKey unique ledger.transfer.dstSize⟩
+
 open Percolator.Verify.PromiseInsBufDelayedExitFwd Percolator.Verify.PromiseDelayedExitFwdKit
 
 /-- Live cash priced against the cap recorded by the original request. -/
@@ -882,6 +1259,39 @@ variable {pool receipt owner market : Pubkey}
 
 local notation "req" => requestMetas pool receipt owner market
 
+private theorem delayed_redemption {P : AgavePolicy} {request : ByteArray} {who : List Pubkey}
+    (Q : ∀ {next : Chain}, TxSlotBundle next ms sg ix progId 10 → UInt64 → Prop)
+    (redeem : ∀ {next : Chain} (b : TxSlotBundle next ms sg ix progId 10),
+      let st := serializeTxWithLinkedCpi next ms sg ix progId runtime linked
+      Ready st ACC_MEM_LO b.specs (UInt64.ofNat ix.size) →
+      st.readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2 → b.nonDup mk = true →
+      Q b (exitAmount st ACC_MEM_LO b.specs))
+    (S : LocalTxSetup c req who request progId) (signed : P.Signed who) (auth : owner ∈ who)
+    (funded : Funded c req) (R : RequestReady c progId pool receipt owner market request)
+    (idle : (recOf c receipt).pending = 0) :
+    let ticket := requested c pool market request (recOf c receipt)
+    ∃ t next, ExitStep P progId InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t ∧
+      next = advanceSlot (commitTx c req who t) ticket.unlock ∧ c.slot.toNat ≤ next.slot.toNat ∧
+      recOf next receipt = ticket ∧
+      ∀ b : TxSlotBundle next ms sg ix progId 10,
+      let st := serializeTxWithLinkedCpi next ms sg ix progId runtime linked
+      let packet := afterAccsPtr ACC_MEM_LO b.specs + 8
+      Entry st ACC_MEM_LO b.specs (UInt64.ofNat ix.size) → st.readU8 packet = 2 →
+      b.key rec = receipt → b.nonDup rec = true → b.nonDup mk = true →
+      st.readU64 (packet + 1) ≤ ixReq request → quote b st ticket > 0 →
+      minimum st packet (UInt64.ofNat ix.size) ≤ quote b st ticket → Q b (quote b st ticket) := by
+  intro ticket
+  obtain ⟨t, next, step, wait, later, stored, _, mature⟩ :=
+    ins_buf_request_matures_after_delay S signed auth funded R idle
+  refine ⟨t, next, step, wait, later, stored, ?_⟩
+  intro b st packet h tag key unique nd le value floor
+  rw [stored] at mature
+  have saved : recOf next (b.key rec) = ticket := key.symm ▸ stored
+  have read : InsReceipt.read st (b.dataPtr 1) = ticket :=
+    (readSized b (st := st) (svm_codec InsReceipt) rfl unique h.record.2.1).trans saved
+  obtain ⟨ready, eq⟩ := ticket_ready b h read mature R.le le value floor
+  exact eq ▸ redeem b ready tag nd
+
 /-- Request and wait, then redeem any positive part of the same ticket. The final quote uses
     the original request cap and the live cash. Settlement carries the linked call conditions. -/
 theorem delayed_settlement {P : AgavePolicy} {request : ByteArray} {who : List Pubkey}
@@ -899,19 +1309,31 @@ theorem delayed_settlement {P : AgavePolicy} {request : ByteArray} {who : List P
       b.key rec = receipt → b.nonDup rec = true → b.nonDup mk = true →
       st.readU64 (packet + 1) ≤ ixReq request → quote b st ticket > 0 →
       minimum st packet (UInt64.ofNat ix.size) ≤ quote b st ticket →
-      Settlement reg d fb linked caller stack b (quote b st ticket) := by
-  intro ticket
-  obtain ⟨t, next, step, wait, later, stored, _, mature⟩ :=
-    ins_buf_request_matures_after_delay S signed auth funded R idle
-  refine ⟨t, next, step, wait, later, stored, ?_⟩
-  intro b st packet h tag key unique nd le value floor
-  rw [stored] at mature
-  have saved : recOf next (b.key rec) = ticket := key.symm ▸ stored
-  have read : InsReceipt.read st (b.dataPtr 1) = ticket :=
-    (readSized b (st := st) (svm_codec InsReceipt) rfl unique h.record.2.1).trans saved
-  obtain ⟨ready, eq⟩ := ticket_ready b h read mature R.le le value floor
-  rw [eq]
-  exact linked_withdraw b ready tag nd
+      Settlement reg d fb linked caller stack b (quote b st ticket) :=
+  delayed_redemption (fun b => Settlement reg d fb linked caller stack b)
+    (fun b => linked_withdraw b) S signed auth funded R idle
+
+/-- Request and wait, then redeem any positive part of the same ticket directly from pre-state
+    ledger assumptions (`LedgerFunds`, `CallKeys`, `CoreLedger`, `Registered`),
+    with no `DebitInputs` or marshalled-callee premise. -/
+theorem delayed_settlement_of_ledger {P : AgavePolicy} {request : ByteArray} {who : List Pubkey}
+    (S : LocalTxSetup c req who request progId) (signed : P.Signed who) (auth : owner ∈ who)
+    (funded : Funded c req) (R : RequestReady c progId pool receipt owner market request)
+    (idle : (recOf c receipt).pending = 0) :
+    let ticket := requested c pool market request (recOf c receipt)
+    ∃ t next, ExitStep P progId InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t ∧
+      next = advanceSlot (commitTx c req who t) ticket.unlock ∧ c.slot.toNat ≤ next.slot.toNat ∧
+      recOf next receipt = ticket ∧
+      ∀ b : TxSlotBundle next ms sg ix progId 10,
+      let st := serializeTxWithLinkedCpi next ms sg ix progId runtime linked
+      let packet := afterAccsPtr ACC_MEM_LO b.specs + 8
+      Entry st ACC_MEM_LO b.specs (UInt64.ofNat ix.size) → st.readU8 packet = 2 →
+      b.key rec = receipt → b.nonDup rec = true → b.nonDup mk = true →
+      st.readU64 (packet + 1) ≤ ixReq request → quote b st ticket > 0 →
+      minimum st packet (UInt64.ofNat ix.size) ≤ quote b st ticket →
+      LedgerPayment reg d fb linked caller stack b (quote b st ticket) :=
+  delayed_redemption (fun b => LedgerPayment reg d fb linked caller stack b)
+    (fun b => linked_withdraw_of_ledger b) S signed auth funded R idle
 
 end Ledger
 end Percolator.Verify.PromiseInsBufWithdrawFwd
