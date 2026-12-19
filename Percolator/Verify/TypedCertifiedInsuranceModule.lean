@@ -10,8 +10,8 @@ open Percolator.Verify.AbstractInsuranceSpecs (compiled_withdraw_timer_gate comp
   compiled_withdraw_exact_payout
   compiled_withdraw_live_binds_marketId
   insuranceModule_requestWithdraw_mismatched_marketId_zero_cap)
-def expectedElfSize : Nat := 27976
-def expectedSha256Hex : String := "2bfb61905f8eff14497a4f58dfe3b0ce49162ca7ee1f0c4f4d9b733f3cb618ea"
+def expectedElfSize : Nat := 27944
+def expectedSha256Hex : String := "2e5dab4759f2358113e4dbe277ad58fc48fb53a8768af8d14371ad714ccec40b"
 def rows : OpcodeRows :=
   [(0, handleInitPool), (1, handleDeposit),
     (2, handleWithdraw), (3, handleCloseReceipt),

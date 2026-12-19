@@ -390,11 +390,8 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
   refine (bind_ok cq.run).trans ?_
   refine (bind_ok (fwd_pubkeyEq _ _ _).run).trans ?_
   refine (bind_ok (fwd_dataLen _ _).run).trans ?_
-  refine (bind_ok (fwd_loadU32 _ _ _).run).trans ?_
-  iterate 2 refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (congrFun (ite_eq_left live) _).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  rw [value]
+  refine (bind_ok (AbstractInsuranceSpecs.marketCash_run ..)).trans ?_
+  rw [ite_eq_left live, value]
   refine (bind_ok md.1.run).trans ?_
   refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.floor))).trans ?_
   refine (debit _).trans ?_

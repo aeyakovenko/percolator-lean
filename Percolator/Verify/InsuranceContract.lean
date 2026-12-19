@@ -1,3 +1,4 @@
+import LeanSVM.Verify.StrictInput
 import LeanSVM.Verify.HandlerGuard
 import LeanSVM.Verify.MathSpecs
 import Percolator.Verify.PromiseDelayedExitFwdKit
@@ -172,14 +173,15 @@ private theorem nav_ok (k : UInt8)
   simp only [Query.branch, beq_iff_eq, h, ↓reduceIte]
   rfl
 
-theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix)
+theorem price (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix)
     (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0)
     (wr : metaIsWritable rm receipt = true) :
     (act).eval args c.slot = .ok (requestFields (requested c pool mkt ix (recOf c receipt))) := by
   have wide {k : Pubkey} {amt : UInt64} (mem : (⟨k, q.pool⟩ : TxAccMeta) ∈ rm)
       (size : amt.toNat ≤ (c.acctOrEmpty k).data.size) : UInt64.ofNat (c.acctOrEmpty k).data.size ≥ amt := by
     apply UInt64.le_iff_toNat_le.mpr
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (S.sizes _ mem) (by decide))]
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
+      exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 _ mem))]
     exact size
   let nav := requestCash c pool mkt
   let cap := UInt64.ofNat (floorMulDiv (ixReq ix).toNat nav.toNat (poolOf c pool).totalShares.toNat)
@@ -201,11 +203,21 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
         apply Bool.eq_iff_iff.mpr
         rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le,
           UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
-        exact Nat.lt_of_le_of_lt (S.sizes ⟨mkt, q.market⟩ (by simp [requestMetas])) (by decide)
+        have h := S.bounds.2.1 ⟨mkt, q.market⟩ (by simp [requestMetas])
+        exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) h
       rw [eq]
-      change (if matching c pool mkt then (navQuote (poolOf c pool).kind).eval args else .ok 0) =
+      let header := decide ((c.acctOrEmpty mkt).owner = (poolOf c pool).core) &&
+        decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size)
+      let fields := (mktOf c mkt).magic == MAGIC_MARKET && (mktOf c mkt).marketId == (poolOf c pool).marketId
+      change (if header then (if fields then (navQuote (poolOf c pool).kind).eval args else .ok 0) else .ok 0) =
         .ok (requestCash c pool mkt)
+      have test : matching c pool mkt = (header && fields) := by simp only [matching, header, fields, Bool.and_assoc]
       unfold requestCash
+      have merge {α : Type} (p q : Bool) (y z : α) :
+          (if p then (if q then y else z) else z) = if p && q then y else z := by
+        cases p
+        all_goals rfl
+      rw [merge, ← test]
       split
       · exact nav_ok _ (R.navFit ‹_›)
       rfl
@@ -214,7 +226,7 @@ theorem price (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool rec
   simp only [requestAction, Query.Scalar.add, Query.succeeds_test]
   exact ⟨R.slotFit, rfl⟩
 
-theorem request_enabled (S : LocalTxSetup c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix) :
+theorem request_enabled (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix) :
     (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False)
       ⟨pid, rm, sg⟩ c.acctOrEmpty ↔ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
   refine (Query.Update.enabled (act) (request_layout _) (c := c) (ms := rm)

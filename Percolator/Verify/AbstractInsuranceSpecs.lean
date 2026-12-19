@@ -1,3 +1,4 @@
+import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.AbstractInsuranceSpecsModel
 import Percolator.Verify.AbstractKernelSpecsCtx
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
@@ -9,6 +10,28 @@ open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem_sub stackOnly_preserves_hdr st
 set_option autoImplicit false
 namespace Percolator.Verify.AbstractInsuranceSpecs
 open Kit
+/-- Only a live market of the same generation contributes cash. A failed header test
+returns zero without evaluating any market field. -/
+theorem marketCash_run (s : SvmState) (eligible : Bool) (m p off : Ptr) :
+    marketCash eligible m p off s = .ok
+      (if eligible && s.readU32 (m + MktOff.magic) == MAGIC_MARKET &&
+          s.readU64 (m + MktOff.marketId) == s.readU64 (p + InsPoolOff.marketId)
+        then s.readU64 (m + off) else 0) s := by
+  cases eligible
+  · rfl
+  simp only [marketCash, Bool.true_and, ↓reduceIte, Bind.bind, SolanaM.bind,
+    loadU32, rawLoadU32, loadU64, rawLoadU64]
+  split
+  all_goals rfl
+
+private theorem peel_marketCash {α : Type} {eligible : Bool} {m p off : Ptr} {f : UInt64 → SolanaM α}
+    {s t : SvmState} {r : α} (h : (marketCash eligible m p off >>= f) s = .ok r t) :
+    f (if eligible && s.readU32 (m + MktOff.magic) == MAGIC_MARKET &&
+          s.readU64 (m + MktOff.marketId) == s.readU64 (p + InsPoolOff.marketId)
+        then s.readU64 (m + off) else 0) s = .ok r t := by
+  rw [CheckedDispatch.bind_ok (marketCash_run ..)] at h
+  exact h
+
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.TxCpiFrameAuto (CfgEq)
 open TypedModuleMathAndIns
@@ -698,7 +721,7 @@ private theorem withdrawalKRun {input : Ptr} {k : UInt8} {s s' : SvmState}
         obtain ⟨-, hLe, hSl, -⟩ := hexitCapLimit_3 hvR hD
         exact ⟨UInt64.lt_iff_toNat_lt.mp hreq_16, hLe, hFA.slotEq ▸ hSl⟩⟩,
       body.1, body.2.1, body.2.2.1, body.2.2.2.1⟩, body.2.2.2.2.1, body.2.2.2.2.2⟩
-  replace h := peel_optLoadBool h
+  replace h := peel_marketCash h
   have hM1 : memEqOutside sA₁.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) := by svm_frame_close
   have pre := stackOnly_of_memEqOutside hM1
   svm_symexec h using [commitExitCore]
@@ -935,7 +958,7 @@ theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
     refine ⟨by svm_frame_close, by svm_frame_close, (congrArg UInt64.toNat (by svm_frame_close)).trans
       (u64_add_toNat_noWrap ‹s.slot.toNat + _ < 2 ^ 64›), ?_, by svm_frame_close, by svm_frame_close⟩
   · exact ⟨_, Nat.le_of_eq (u64_add_toNat_noWrap hadd), (congrArg UInt64.toNat (by svm_frame_close)).trans hmulDiv_2⟩
-  · exact ⟨0, Nat.zero_le _, (congrArg UInt64.toNat (by svm_frame_close)).trans hmulDiv_2⟩
+  all_goals exact ⟨0, Nat.zero_le _, (congrArg UInt64.toNat (by svm_frame_close)).trans hmulDiv_2⟩
 theorem compiled_requestWithdraw_requires_delay {input : Ptr} {s s' : SvmState}
     (hSpLo : 48 < s.stackSp.toNat) (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (hK : peekPoolKind input s = .ok 0 s) (h : InsuranceModule.handleRequestWithdraw input s = .ok () s') :
@@ -986,8 +1009,8 @@ theorem compiled_requestWithdraw_live_binds_marketId {input : Ptr} {k : UInt8} {
     obtain ⟨pool, receipt, owner, mkt, ix, progId⟩ := v
     refine ⟨pool, receipt, owner, mkt, ix, progId, hparse, hreq_2, hreq_16, hreq_13,
       fun (hvR : SpanValid _ InsRecOff.size) hNz => ?_⟩
-  · exact ⟨hc.1.1.1, UInt64.le_iff_toNat_le.mp hc.1.1.2, hc.1.2, hc.2⟩
-  · exact absurd ((show s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout) = x from by
+  · exact ⟨hc.1, UInt64.le_iff_toNat_le.mp hc.2, hc_1.1, hc_1.2⟩
+  all_goals exact absurd ((show s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout) = x from by
       svm_frame_close).trans (UInt64.toNat_inj.mp (hmulDiv_2.trans (by simp)))) hNz
 theorem insPoolTrace_res_implies_f_zero {maxFrontBps I0 F0 S0 IN FN SN : Nat} {r0 rN : Bool}
     (hTr : InsPoolTrace maxFrontBps (I0, F0, S0, r0) (IN, FN, SN, rN)) (hPre : r0 = true → F0 = 0)

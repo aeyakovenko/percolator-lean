@@ -1,4 +1,4 @@
-import Percolator.Verify.AbstractInsuranceSpecsModel
+import Percolator.Verify.AbstractInsuranceSpecs
 import Percolator.Verify.PromiseVaultLp
 import Percolator.Verify.PromiseVaultWithdrawStack
 
@@ -76,8 +76,8 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
       simp only [bind_assoc, pure_bind]
       exact run))
   obtain ⟨capLimit, b, hCap, run⟩ := (bind_ok_iff ..).mp (SvmPeel.bind_loadU64_ok run)
-  replace run := Kit.peel_optLoadBool (SvmPeel.bind_loadU64_ok (SvmPeel.bind_loadU64_ok (SvmPeel.bind_loadU32_ok
-    (SvmPeel.bind_dataLen_ok (SvmPeel.bind_pubkeyEq_ok run)))))
+  replace run := SvmPeel.bind_dataLen_ok (SvmPeel.bind_pubkeyEq_ok run)
+  rw [CheckedDispatch.bind_ok (marketCash_run ..)] at run
   obtain ⟨live, d, hLive, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨hMin, run⟩ := SvmPeel.bind_require_ok run
   exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5,

@@ -746,7 +746,8 @@ def queueView (s : W) (c : Chain) (v : Pubkey) : W :=
 open PromiseDelayedExitFwdKit LeanSVM.Verify.ExitViewAuto
 /-- An owner's request moves exactly the encoded shares into the committed queue.
     The aggregate coverage premise belongs to the outstanding share ledger. -/
-theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+theorem vault_request_refines (w : TypedWorld) (s : W)
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     {pfl perc : Pubkey} {mkts : List TxAccMeta}
     (S : LocalTxSetup c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)) [owner] ix pid)
     (funded : Funded c (exitMetas vault receipt owner false (⟨pfl, false⟩ :: ⟨perc, false⟩ :: mkts)))
@@ -771,7 +772,8 @@ theorem vault_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId)
   exact .request _ (UInt64.lt_iff_toNat_lt.mp pos) cover
 
 /-- Committed cancellation gives a real queue transition unless the receipt had no pending shares. -/
-theorem vault_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+theorem vault_cancel_refines (w : TypedWorld) (s : W)
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
     (funded : Funded c (exitMetas vault receipt owner ow tail))
     (signed : P.Signed [owner]) (R : Bound pid vault receipt owner c) (tag : byteArrayRead ix 0 = 6)
@@ -856,7 +858,7 @@ theorem local_step {a : HandlerContract.Contract} {s : HandlerContract.Scope} {p
 /-- A cancellation attempt is a six-program step even when rejected.
     Authorization, account survival and custody are proved inside the transition. -/
 theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid} {q : QueueShape}
-    (S : LocalTxSetup c (cancelMetas receipt owner q) sg ix pid)
+    (S : HandlerContract.StrictInput.Prefix 2 c (cancelMetas receipt owner q) sg ix pid)
     (tag : byteArrayRead ix 0 = 5) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (funds : ExistingFunded c (cancelMetas receipt owner q)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg ix
@@ -870,7 +872,7 @@ theorem cancel_step {w : TypedWorld} {c receipt owner sg ix pid} {q : QueueShape
 
 /-- Both queueing and rejection preserve custody on any opcode 4 instruction. -/
 theorem request_step {w : TypedWorld} {c pid pool receipt owner mkt sg ix} {q : QueueShape}
-    (S : LocalTxSetup c (requestMetas pool receipt owner mkt q) sg ix pid)
+    (S : HandlerContract.StrictInput.Prefix 4 c (requestMetas pool receipt owner mkt q) sg ix pid)
     (tag : byteArrayRead ix 0 = 4) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (funds : ExistingFunded c (requestMetas pool receipt owner mkt q)) :
     let next := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt q) sg ix
@@ -898,25 +900,29 @@ private theorem insurance_frame {y : Chain} (s : W) (ne : pool ≠ receipt) (oth
 
 /-- The caller selects the other receipts. Their pending shares plus this owner's full balance
     must fit the pool supply. No cash reservation is created by the request. -/
-theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
-    (funded : Funded c (requestMetas pool receipt owner mkt))
+theorem insurance_request_refines {flags : QueueShape} (w : TypedWorld) (s : W)
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt flags) sg ix pid)
+    (signed : P.Signed sg) (auth : owner ∈ sg)
+    (funded : Funded c (requestMetas pool receipt owner mkt flags))
     (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
     (reserve : s.iReserved ≤ s.insurance) (other : receipt ∉ rs)
-    (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat) :
+    (cover : (insuranceView s c pool rs).iQueued + (recOf c receipt).shares.toNat ≤ (poolOf c pool).totalShares.toNat)
+    (wr : flags.receipt = true) :
     QueueResult P w .insurance S [⟨1, by simp [requestMetas]⟩] fun y =>
       (LedgerFunds c → LedgerFunds y) ∧ Appends w c y ∧
-      y.accts = (requestContract c pid pool receipt owner mkt sg ix).commit
-        ⟨pid, requestMetas pool receipt owner mkt, sg⟩ c ∧
+      y.accts = (requestContract c pid pool receipt owner mkt sg ix flags).commit
+        ⟨pid, requestMetas pool receipt owner mkt flags, sg⟩ c ∧
       recOf y receipt = requested c pool mkt ix (recOf c receipt) ∧
       InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
-  obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth funded R idle
+  obtain ⟨t, step, rc⟩ := ins_buf_request_withdraw_exists S signed auth funded R idle wr
   have ne : pool ≠ receipt := S.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
     (Fin.ne_of_val_ne (show 0 ≠ 1 by decide))
-  have trace := request_step S R.tag core token funded.existing
-  have run := request_refines S R.tag
-  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled S R).mpr
-    ⟨by simp [metaIsWritable, requestMetas], auth, idle⟩)))
+  have input := HandlerContract.StrictInput.Prefix.ofLocal 4 S
+  have trace := request_step input R.tag core token funded.existing
+  have run := request_refines input R.tag
+  have commit := run.2.trans (ite_eq_left (run.1.mpr ((request_enabled input R).mpr
+    ⟨S.metaWritable ⟨1, by simp [requestMetas]⟩ wr, auth, idle⟩)))
   rw [step.exec] at trace commit
   refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
@@ -926,26 +932,29 @@ theorem insurance_request_refines (w : TypedWorld) (s : W) (core : pid ≠ w.pro
   exact .request _ 0 (UInt64.lt_iff_toNat_lt.mp R.pos) bound reserve
 
 /-- Cancellation removes exactly this receipt's contribution, even when that contribution is zero. -/
-theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg)
-    (funded : Funded c (cancelMetas receipt owner))
+theorem insurance_cancel_refines {flags : QueueShape} (w : TypedWorld) (s : W)
+    (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (S : LocalTxSetup c (cancelMetas receipt owner flags) sg ix pid) (signed : P.Signed sg)
+    (funded : Funded c (cancelMetas receipt owner flags))
     (auth : owner ∈ sg) (tag : byteArrayRead ix 0 = 5) (own : (c.acctOrEmpty receipt).owner = pid)
     (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
     (magic : (recOf c receipt).magic = InsuranceModule.MAGIC_INS_RECPT) (mine : (recOf c receipt).owner = owner)
-    (ne : pool ≠ receipt) (other : receipt ∉ rs) :
+    (ne : pool ≠ receipt) (other : receipt ∉ rs)
+    (wr : flags.receipt = true) :
     QueueResult P w .insurance S [⟨0, by simp [cancelMetas]⟩] fun y =>
       (LedgerFunds c → LedgerFunds y) ∧ Appends w c y ∧
-      y.accts = (cancelContract c receipt owner).commit ⟨pid, cancelMetas receipt owner, sg⟩ c ∧
+      y.accts = (cancelContract c receipt owner).commit ⟨pid, cancelMetas receipt owner flags, sg⟩ c ∧
       recOf y receipt = { recOf c receipt with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } ∧
       if (recOf c receipt).pending = 0 then
         insuranceView s c pool (receipt :: rs) = insuranceView s y pool (receipt :: rs)
       else InsStep (insuranceView s c pool (receipt :: rs)) (insuranceView s y pool (receipt :: rs)) := by
-  obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed funded auth tag own size magic mine
-  have trace := cancel_step S tag core token funded.existing
-  have run := cancel_refines S tag
+  obtain ⟨t, step, rc⟩ := ins_buf_cancel_exists S signed funded auth tag own size magic mine wr
+  have input := HandlerContract.StrictInput.Prefix.ofLocal 2 S
+  have trace := cancel_step input tag core token funded.existing
+  have run := cancel_refines input tag
   have commit := run.2.trans (ite_eq_left (run.1.mpr (cancel_enabled.mpr
-    ⟨by simp [metaIsWritable, cancelMetas], auth, own, size, magic, mine⟩)))
+    ⟨S.metaWritable ⟨0, by simp [cancelMetas]⟩ wr, auth, own, size, magic, mine⟩)))
   rw [step.exec] at trace commit
   refine ⟨t, step, trace.1, trace.2.1, trace.2.2, commit, rc, ?_⟩
   rw [insurance_frame s ne other (fun k h => step.view k h), rc]
@@ -958,11 +967,18 @@ theorem insurance_cancel_refines (w : TypedWorld) (s : W) (core : pid ≠ w.prog
 
 variable {w : TypedWorld} {start : Chain} {log : List StepRec} {rules auth₀ cap : Nat}
 
+/-- Other writable accounts must survive the runtime's zero-lamport cleanup.
+Receipt funding follows from the ledger and the receipt layout. -/
+def Extras (c : Chain) (receipt : Pubkey) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → k ≠ receipt → (c.acctOrEmpty k).lamports ≠ 0
+
 private theorem receipt_funded {ms : List TxAccMeta} (ledger : LedgerFunds c)
     (size : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
-    (only : ∀ k, metaIsWritable ms k = true → receipt = k) : Funded c ms := by
+    (extra : Extras c receipt ms) : Funded c ms := by
   intro i wr
-  rw [← only _ wr]
+  by_cases same : ms[i].key = receipt
+  case neg => exact extra _ wr same
+  rw [same]
   cases old : c.accts receipt with
   | none =>
     simp [Chain.acctOrEmpty, old] at size
@@ -975,7 +991,7 @@ end Insurance
 
 namespace Insurance
 open LeanSVM.Verify ConstructiveChainAuto ConstructiveExitAuto PromiseInsBufDelayedExitFwd
-open PromiseCoreCompiledBridge
+open PromiseCoreCompiledBridge LeanSVM.Verify.ExitViewAuto
 
 def belongs (pid pool : Pubkey) (c : Chain) (k : Pubkey) : Prop :=
   (c.acctOrEmpty k).owner = pid ∧ (c.acctOrEmpty k).data.size = InsReceipt.size.toNat ∧
@@ -1016,16 +1032,19 @@ def submit (pid : Pubkey) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (
 
 /-- Labels include the exact instruction, receipt and owner. Each constructor needs entry facts only. -/
 inductive Action (P : AgavePolicy) (pid pool : Pubkey) : Chain → Chain → Event → Prop where
-  | cancel {c receipt owner sg ix} (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid)
+  | cancel {c receipt owner sg ix} {flags : QueueShape} (S : LocalTxSetup c (cancelMetas receipt owner flags) sg ix pid)
       (signed : P.Signed sg) (auth : owner ∈ sg) (tag : byteArrayRead ix 0 = 5)
-      (valid : belongs pid pool c receipt) (mine : (recOf c receipt).owner = owner) (ne : pool ≠ receipt) :
-      Action P pid pool c (submit pid c (cancelMetas receipt owner) sg ix)
-        ⟨receipt, owner, ix, c, submit pid c (cancelMetas receipt owner) sg ix⟩
-  | request {c receipt owner mkt sg ix} (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid)
+      (valid : belongs pid pool c receipt) (mine : (recOf c receipt).owner = owner) (ne : pool ≠ receipt)
+      (wr : flags.receipt = true) (extra : Extras c receipt (cancelMetas receipt owner flags)) :
+      Action P pid pool c (submit pid c (cancelMetas receipt owner flags) sg ix)
+        ⟨receipt, owner, ix, c, submit pid c (cancelMetas receipt owner flags) sg ix⟩
+  | request {c receipt owner mkt sg ix} {flags : QueueShape}
+      (S : LocalTxSetup c (requestMetas pool receipt owner mkt flags) sg ix pid)
       (signed : P.Signed sg) (auth : owner ∈ sg) (R : RequestReady c pid pool receipt owner mkt ix)
-      (idle : (recOf c receipt).pending = 0) :
-      Action P pid pool c (submit pid c (requestMetas pool receipt owner mkt) sg ix)
-        ⟨receipt, owner, ix, c, submit pid c (requestMetas pool receipt owner mkt) sg ix⟩
+      (idle : (recOf c receipt).pending = 0)
+      (wr : flags.receipt = true) (extra : Extras c receipt (requestMetas pool receipt owner mkt flags)) :
+      Action P pid pool c (submit pid c (requestMetas pool receipt owner mkt flags) sg ix)
+        ⟨receipt, owner, ix, c, submit pid c (requestMetas pool receipt owner mkt flags) sg ix⟩
 
 variable {P : AgavePolicy} {owner mkt : Pubkey} {start : Chain}
   {sg : List Pubkey} {ix : ByteArray} {w : TypedWorld} {s : W} {rules auth₀ cap : Nat} {log : List Event}
@@ -1059,21 +1078,21 @@ private theorem preserve (safe : Safe w pid pool keys rules auth₀ cap s c)
   · exact same ▸ safe.global
   exact percolator6_global_safety safe.global (.step (.refl _) (.step 2 move))
 
-theorem cancel_safe (safe : Safe w pid pool keys rules auth₀ cap s c)
+theorem cancel_safe {flags : QueueShape} (safe : Safe w pid pool keys rules auth₀ cap s c)
     (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (S : LocalTxSetup c (cancelMetas receipt owner) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
+    (S : LocalTxSetup c (cancelMetas receipt owner flags) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
     (tag : byteArrayRead ix 0 = 5) (valid : belongs pid pool c receipt) (mine : (recOf c receipt).owner = owner)
-    (ne : pool ≠ receipt) :
-    let y := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner) sg ix
+    (ne : pool ≠ receipt)
+    (wr : flags.receipt = true) (extra : Extras c receipt (cancelMetas receipt owner flags)) :
+    let y := executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner flags) sg ix
     CompiledPercolator6Step w .insurance c y ∧ Appends w c y ∧
       Safe w pid pool keys rules auth₀ cap s y ∧ (recOf y receipt).pending = 0 := by
   have perm := List.perm_cons_erase ((safe.book.complete _).mpr valid)
   have other := (List.nodup_cons.mp (perm.nodup_iff.mp safe.book.unique)).1
   obtain ⟨own, size, magic, bound⟩ := valid
-  have funded := receipt_funded (ms := cancelMetas receipt owner) safe.funds size
-    (by simp [metaIsWritable, cancelMetas])
+  have funded := receipt_funded safe.funds size extra
   obtain ⟨t, p, step, funds, push, _, rc, edit⟩ :=
-    insurance_cancel_refines w s core token S signed funded auth tag own size magic mine ne other
+    insurance_cancel_refines w s core token S signed funded auth tag own size magic mine ne other wr
   dsimp only
   erw [p.exec]
   refine ⟨step, push, preserve safe perm step funds ?_ ?_, rc ▸ rfl⟩
@@ -1088,20 +1107,21 @@ theorem cancel_safe (safe : Safe w pid pool keys rules auth₀ cap s c)
   · exact .inl edit
   exact .inr edit
 
-theorem request_safe (safe : Safe w pid pool keys rules auth₀ cap s c)
+theorem request_safe {flags : QueueShape} (safe : Safe w pid pool keys rules auth₀ cap s c)
     (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid) (signed : P.Signed sg) (auth : owner ∈ sg)
-    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0) :
-    let y := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt) sg ix
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt flags) sg ix pid)
+    (signed : P.Signed sg) (auth : owner ∈ sg)
+    (R : RequestReady c pid pool receipt owner mkt ix) (idle : (recOf c receipt).pending = 0)
+    (wr : flags.receipt = true) (extra : Extras c receipt (requestMetas pool receipt owner mkt flags)) :
+    let y := executeChainTxn c pid InsuranceModule.dispatch (requestMetas pool receipt owner mkt flags) sg ix
     CompiledPercolator6Step w .insurance c y ∧ Appends w c y ∧
       Safe w pid pool keys rules auth₀ cap s y ∧ recOf y receipt = requested c pool mkt ix (recOf c receipt) := by
   have perm := List.perm_cons_erase ((safe.book.complete receipt).mpr ⟨R.recOwn, R.recSize, R.recMagic, R.bound⟩)
   have other := (List.nodup_cons.mp (perm.nodup_iff.mp safe.book.unique)).1
-  have funded := receipt_funded (ms := requestMetas pool receipt owner mkt) safe.funds R.recSize
-    (by simp [metaIsWritable, requestMetas])
+  have funded := receipt_funded safe.funds R.recSize extra
   obtain ⟨t, p, step, funds, push, _, rc, edit⟩ :=
     insurance_request_refines w s core token S signed auth funded R idle safe.global.insuranceLpSolvent.1 other
-      (Nat.le_trans (Nat.le_add_right _ _) (safe.book.cover perm))
+      (Nat.le_trans (Nat.le_add_right _ _) (safe.book.cover perm)) wr
   dsimp only
   erw [p.exec]
   refine ⟨step, push, preserve safe perm step funds ?_ (.inr edit), rc⟩
@@ -1128,41 +1148,49 @@ theorem history (startSafe : Safe w pid pool keys rules auth₀ cap s start)
     obtain ⟨compiled, ledger, safe⟩ := ih
     simp only [List.map_append, List.map_cons, List.map_nil]
     cases act with
-    | cancel S signed auth tag valid mine ne =>
-      obtain ⟨step, push, after, _⟩ := cancel_safe safe core token S signed auth tag valid mine ne
+    | cancel S signed auth tag valid mine ne wr extra =>
+      obtain ⟨step, push, after, _⟩ := cancel_safe safe core token S signed auth tag valid mine ne wr extra
       exact ⟨compiled.step step, push ledger startSafe.funds, after⟩
-    | request S signed auth R idle =>
-      obtain ⟨step, push, after, _⟩ := request_safe safe core token S signed auth R idle
+    | request S signed auth R idle wr extra =>
+      obtain ⟨step, push, after, _⟩ := request_safe safe core token S signed auth R idle wr extra
       exact ⟨compiled.step step, push ledger startSafe.funds, after⟩
 
 /-- Cancel any existing request and replace it at the current slot. Both signed calls
 extend the same history and the new cap is priced from the original snapshot. -/
-theorem replace {cancel : ByteArray} (startSafe : Safe w pid pool keys rules auth₀ cap s start)
+theorem replace {cancel : ByteArray} {flags q : QueueShape} (startSafe : Safe w pid pool keys rules auth₀ cap s start)
     (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
     (tr : TraceLedger (Action P pid pool) start c log)
-    (S₁ : LocalTxSetup c (cancelMetas receipt owner) sg cancel pid)
-    (S₂ : LocalTxSetup c (requestMetas pool receipt owner mkt) sg ix pid)
+    (S₁ : LocalTxSetup c (cancelMetas receipt owner flags) sg cancel pid)
+    (S₂ : LocalTxSetup c (requestMetas pool receipt owner mkt q) sg ix pid)
     (signed : P.Signed sg) (auth : owner ∈ sg) (tag : byteArrayRead cancel 0 = 5)
-    (R : RequestReady c pid pool receipt owner mkt ix) :
-    let x := submit pid c (cancelMetas receipt owner) sg cancel
-    let y := submit pid x (requestMetas pool receipt owner mkt) sg ix
+    (R : RequestReady c pid pool receipt owner mkt ix)
+    (wc : flags.receipt = true) (wr : q.receipt = true)
+    (ec : Extras c receipt (cancelMetas receipt owner flags))
+    (er : Extras c receipt (requestMetas pool receipt owner mkt q)) :
+    let x := submit pid c (cancelMetas receipt owner flags) sg cancel
+    let y := submit pid x (requestMetas pool receipt owner mkt q) sg ix
     let events := log ++ [⟨receipt, owner, cancel, c, x⟩, ⟨receipt, owner, ix, x, y⟩]
     TraceLedger (Action P pid pool) start y events ∧
       Safe w pid pool keys rules auth₀ cap s y ∧
       recOf y receipt = requested c pool mkt ix { recOf c receipt with
         pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
   have live := (history startSafe core token tr).2.2.funds
-  obtain ⟨t₁, t₂, p, setup, ready, idle, q, rc⟩ := ins_buf_cancel_and_rerequest_exists S₁ S₂
-    (receipt_funded live R.recSize (by simp [metaIsWritable, cancelMetas]))
-    (receipt_funded live R.recSize (by simp [metaIsWritable, requestMetas])) signed auth tag R
+  obtain ⟨t₁, t₂, p, setup, ready, idle, second, rc⟩ := ins_buf_cancel_and_rerequest_exists S₁ S₂
+    (receipt_funded live R.recSize ec)
+    (receipt_funded live R.recSize er) signed auth tag R wc wr
   have ne : pool ≠ receipt := S₂.key_ne (i := ⟨0, by simp [requestMetas]⟩) (j := ⟨1, by simp [requestMetas]⟩)
     (Fin.ne_of_val_ne Nat.zero_ne_one)
-  have first := tr.snoc (.cancel S₁ signed auth tag ⟨R.recOwn, R.recSize, R.recMagic, R.bound⟩ R.mine ne)
+  have first := tr.snoc (.cancel S₁ signed auth tag ⟨R.recOwn, R.recSize, R.recMagic, R.bound⟩ R.mine ne wc ec)
   dsimp only [submit] at first ⊢
   rw [p.exec] at first ⊢
-  have both := first.snoc (.request setup signed auth ready idle)
+  have next : Extras (commitTx c (cancelMetas receipt owner flags) sg t₁) receipt
+      (requestMetas pool receipt owner mkt q) := by
+    intro k writable other
+    rw [p.view k (fun hit => other (List.mem_singleton.mp hit))]
+    exact er k writable other
+  have both := first.snoc (.request setup signed auth ready idle wr next)
   rw [List.append_assoc] at both
-  exact ⟨both, (history startSafe core token both).2.2, q.exec.symm ▸ rc⟩
+  exact ⟨both, (history startSafe core token both).2.2, second.exec.symm ▸ rc⟩
 
 end Insurance
 end Percolator.Verify.Promise6ProgCompiledRefinement

@@ -54,7 +54,7 @@ fn find_leg(e: &BoringEnv, pfl: Address, mkt: Address) -> (u8, u64) {
 
 impl BoringEnv {
     fn new(elf: &[u8]) -> Self {
-        let mut svm = LiteSVM::new();
+        let mut svm = mainnet_svm();
         let prog_id = Keypair::new().pubkey();
         svm.add_program(prog_id, elf).expect("ELF load failed");
         let slot = 100u64;
@@ -15154,6 +15154,37 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     e.markets.retain(|m| *m != mkt);
     e.check("t75-market1-closed");
 
+    // A fresh request after closure must still let the LP burn all shares and recover rent.
+    // Also exercise Core-owned short accounts so the owner check alone cannot mask a bad load.
+    for len in [0, 1, MKT_MARKET_ID + 7, MKT_SIZE - 1] {
+        let mut svm = e.svm.clone();
+        if len != 0 {
+            svm.set_account(mkt, Account {
+                lamports: mkt_lam, data: vec![0; len], owner: e.prog_id, executable: false, rent_epoch: 0,
+            }).unwrap();
+        }
+        let owner = lp_r.pubkey();
+        let receipt = r_rec.pubkey();
+        let tokens = token_amount(&svm, &r_tok);
+        let supply = read_u64(&svm, &buf_pool, INS_POOL_TOTAL_SHARES);
+        send_ok(&mut svm, ix_ins_request_withdraw(ins_prog, buf_pool, receipt, owner, mkt, r_sh),
+            &lp_r, &[&lp_r]);
+        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_PENDING), r_sh);
+        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_EXIT_CAP), 0);
+        set_slot(&mut svm, e.slot + DELAY);
+        send_ok(&mut svm, ix_ins_withdraw(ins_prog, buf_pool, receipt, owner, e.dex, mkt, r_tok, e.mint,
+            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, r_sh), &e.payer, &[&e.payer, &lp_r]);
+        assert_eq!(token_amount(&svm, &r_tok), tokens);
+        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_SHARES), 0);
+        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_PENDING), 0);
+        assert_eq!(read_u64(&svm, &buf_pool, INS_POOL_TOTAL_SHARES), supply - r_sh);
+        let rent = svm.get_balance(&receipt).unwrap();
+        let before = svm.get_balance(&owner).unwrap();
+        send_ok(&mut svm, ix_ins_close_receipt(ins_prog, receipt, owner), &e.payer, &[&e.payer, &lp_r]);
+        assert_eq!(svm.get_balance(&owner), Some(before + rent));
+        assert_eq!(svm.get_balance(&receipt).unwrap_or(0), 0);
+    }
+
     // ---------------- (3) Liveness: a matured request still burns worthless shares on the CLOSED market ----------
     if e.slot < t_req + DELAY {
         e.advance_slot(t_req + DELAY - e.slot);
@@ -16168,7 +16199,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
     const INC_TARGET_MAGIC: u32 = 0x54434E49;
     const GOV_REALM_MAGIC: u32 = 0x4C525647;
 
-    let mut svm = LiteSVM::new();
+    let mut svm = mainnet_svm();
     let payer = Keypair::new();
     svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
 
@@ -16589,7 +16620,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
 
 // Owner authorization and zero-delta preservation for a one-share receipt.
 fn test_86_incentives_submit_watermark_protection(incentives: &[u8]) {
-    let mut svm = LiteSVM::new();
+    let mut svm = mainnet_svm();
     let payer = Keypair::new();
     let owner = Keypair::new();
     svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
@@ -16986,7 +17017,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
     const INC_TARGET_MAGIC: u32 = 0x54434E49;
     const SYSTEM_PROGRAM_ID: Address = Address::new_from_array([0u8; 32]);
 
-    let mut svm = LiteSVM::new();
+    let mut svm = mainnet_svm();
     let payer = Keypair::new();
     svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
 
@@ -19346,7 +19377,7 @@ pub fn test_93_token2022_kyc_stable_collateral(
     rew_elf: &[u8],
     amm_elf: &[u8],
 ) {
-    let mut svm = LiteSVM::new();
+    let mut svm = mainnet_svm();
     let prog_id = Keypair::new().pubkey();
     let pv_prog = Keypair::new().pubkey();
     let ins_prog = Keypair::new().pubkey();
@@ -20207,7 +20238,7 @@ mod tests {
     #[test]
     fn boring_85_create_proposal_requires_prop_signer() {
         const GOV_PROP_MAGIC: u32 = 0x50525647;
-        let mut svm = LiteSVM::new();
+        let mut svm = mainnet_svm();
         let payer = Keypair::new();
         svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
         let gov_id = Keypair::new().pubkey();

@@ -69,7 +69,7 @@ private theorem withdrawWritable {k : UInt8} {s s' : SvmState} (hB : AgaveTxBoun
   obtain ⟨sA, hFA, hStA, -, -, -, h⟩ := withdrawCooldown (Nat.le_trans (by decide) (Nat.le_of_lt hSpLo)) h
   svm_symexec h using [exitCapOfRun]
   have hM : memEqOutside sA.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) := by svm_frame_close
-  replace h := peel_optLoadBool h
+  rw [CheckedDispatch.bind_ok (marketCash_run ..)] at h
   have hM1 : memEqOutside sA₁.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) := by svm_frame_close
   have pre := stackOnly_of_memEqOutside hM1
   svm_symexec h using [commitExitFrame]

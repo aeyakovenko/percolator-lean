@@ -2137,6 +2137,33 @@ fn default_elf(file: &str) -> String {
         .into_owned()
 }
 
+// Finalized mainnet slot 483181481. LiteSVM 0.18.2 includes 252 of the 258
+// active gates known to Agave 4.3.2. Build the environment after installing all six.
+fn mainnet_svm() -> LiteSVM {
+    use agave_feature_set::*;
+    let mut features = LiteSVM::mainnet_feature_set();
+    for (gate, slot) in [
+        (virtual_address_space_adjustments::ID, 473_472_000),
+        (account_data_direct_mapping::ID, 473_904_000),
+        (direct_account_pointers_in_program_input::ID, 476_064_000),
+        (enable_sha512_syscall::ID, 476_496_000),
+        (set_lamports_per_byte_to_2575::ID, 479_520_000),
+        (disable_sbpf_v0_v1_v2_deployment::ID, 479_952_000),
+    ] {
+        features.activate(&gate, slot);
+    }
+    assert_eq!(features.active().len(), 258);
+    LiteSVM::default()
+        .with_feature_set(features)
+        .with_builtins()
+        .with_lamports(1_000_000_000_000_000)
+        .with_sysvars()
+        .with_feature_accounts()
+        .with_default_programs()
+        .with_sigverify(true)
+        .with_blockhash_check(true)
+}
+
 fn main() {
     let so_path = std::env::args()
         .nth(1)
@@ -2152,7 +2179,7 @@ fn main() {
     println!("  Binary: {} ({} bytes, sBPF v3 e_flags=3, 0 relocs, 0 heap)", so_path, elf.len());
     println!("==================================================================================");
 
-    let mut svm = LiteSVM::new();
+    let mut svm = mainnet_svm();
     let prog_id = Keypair::new().pubkey();
     svm.add_program(prog_id, &elf).expect("ELF load failed");
     set_slot(&mut svm, 100);

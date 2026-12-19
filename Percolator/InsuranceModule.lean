@@ -639,6 +639,15 @@ def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     else
       storeU64 rData InsRecOff.exitCapPayout ((← loadU64 rData InsRecOff.exitCapPayout) - capLimit)
 
+/-- A reaped market has no mapped data. Test its header before loading any fields. -/
+@[inline] def marketCash (eligible : Bool) (mData pData off : Ptr) : SolanaM UInt64 := do
+  if eligible then
+    if (← loadU32 mData MktOff.magic) == MAGIC_MARKET &&
+        (← loadU64 mData MktOff.marketId) == (← loadU64 pData InsPoolOff.marketId) then
+      loadU64 mData off
+    else pure 0
+  else pure 0
+
 /-- Op 2 (`Withdraw`): Permissionless LP share burn for cash-only pro-rata payout against live
     unencumbered `mkt.insurance` (`I`), working at ANY time — EVEN when `mkt.insFronted > 0`!
     Accounts (10):
@@ -707,14 +716,8 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   -- If `mkt` was tombstoned & closed OR its pubkey was reused by a new live market with a
   -- different `marketId` (Issue #98 #4), treat `I = 0` so LPs can ALWAYS burn worthless shares
   -- (`payout = 0`, zero Core CPI) and reclaim `InsReceipt` rent!
-  let ins ←
-    if (← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
-       (← AccountView.dataLen mkt) >= MktOff.size &&
-       (← loadU32 (AccountView.dataPtr mkt) MktOff.magic) == MAGIC_MARKET &&
-       (← loadU64 (AccountView.dataPtr mkt) MktOff.marketId) ==
-         (← loadU64 pData InsPoolOff.marketId) then
-      loadU64 (AccountView.dataPtr mkt) (poolCashOff kind)
-    else pure 0
+  let ins ← marketCash ((← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
+    (← AccountView.dataLen mkt) >= MktOff.size) (AccountView.dataPtr mkt) pData (poolCashOff kind)
 
   -- Cash-only pro-rata payout (`payout <= ins` ALWAYS!)
   let livePayout ← mulDiv64 burnShares ins totSh
@@ -814,12 +817,14 @@ open Pos LeanSVM.Verify.Query in
   check (reqShares <= curSh) PErr.insufficientFunds
   check ((← word receipt InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
   let navAtReq ← branch ((← same (.owner mkt) (.field pool InsPoolOff.percolatorProg)) &&
-       (← size mkt) >= MktOff.size &&
-       (← tag mkt MktOff.magic) == MAGIC_MARKET &&
-       (← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId))
-      (Query.specialize (navQuote kind)
-        (fun p => requestNav kind (AccountView.dataPtr (p.slot mkt))) rfl)
-      (Pure.pure 0)
+      (← size mkt) >= MktOff.size)
+    (do
+      branch ((← tag mkt MktOff.magic) == MAGIC_MARKET &&
+          (← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId))
+        (Query.specialize (navQuote kind)
+          (fun p => requestNav kind (AccountView.dataPtr (p.slot mkt))) rfl)
+        (Pure.pure 0))
+    (Pure.pure 0)
   let capPayout ← mulDiv reqShares navAtReq totSh
   return (reqShares, delay, capPayout)
 
