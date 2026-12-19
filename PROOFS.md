@@ -1775,48 +1775,56 @@ initial six-program relation still requires zero vault NAV and insurance reserve
   [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L457) proves the scan succeeds, including the checked
   arithmetic and market lookup in any order. [`PortfolioReady.after_cancel`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L540)
   transports these facts through cancellation in the same slot.
-- **Paying `WithdrawVault` (`Query.CpiUpdate2`, `#230`, `#242`, `#243`).** `handleWithdrawVault` runs on `Query.CpiUpdate2` with SIMD-0460
+- **Paying `WithdrawVault` (`Query.CpiUpdate2`, `#230`, `#242`, `#243`, `#244`).** `handleWithdrawVault` runs on `Query.CpiUpdate2` with SIMD-0460
   fixed-account read/write bounds [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L96) (covering
   all fixed-account reads in `withdrawQuery`, while dynamic trailing-market scans in `withdrawClock` are separately
   guarded by runtime `dataLen` checks) and [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L102),
   plus certified partial zero-payout local refinement
   [`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L402) via `CpiUpdate2.verify_local`.
-  For positive-payout partial withdrawals, [`withdrawVault_cpi_writeback`](Percolator/Verify/PromiseVaultPayFwd.lean#L3155)
-  and [`withdrawVault_cpi_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L3780) instantiate `CpiUpdate2.verify_cpi`
+  For positive-payout partial withdrawals, [`withdrawVault_cpi_writeback`](Percolator/Verify/PromiseVaultPayFwd.lean#L4497)
+  and [`withdrawVault_cpi_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L5122) instantiate `CpiUpdate2.verify_cpi`
   via `CpiWriteback.of_forwarded_words2_spl`, `PromiseCoreDebitFwd.collat_invoke` / `collat_linked_paid_exact`, and
   [`collat_post_pfl_exit_gate`](Percolator/Verify/PromiseVaultPayFwd.lean#L239), discharging every `after_req`,
-  `after_ok`, and `withdrawClock` obligation strictly from pre-state [`VaultCoreLedger`](Percolator/Verify/PromiseVaultPayFwd.lean#L1529),
-  idle-only [`VaultClockReady`](Percolator/Verify/PromiseVaultPayFwd.lean#L1608) (discharged for idle portfolios via
-  [`VaultClockReady.of_idle`](Percolator/Verify/PromiseVaultPayFwd.lean#L1617) with zero `SvmState`/`TxExecState`
-  premises; open-portfolio clock discharge remains tracked under `#244`), and [`CollatFreshFor`](Percolator/Verify/PromiseVaultPayFwd.lean#L544) (stated over the actual marshalled
+  `after_ok`, and `withdrawClock` obligation strictly from pre-state [`VaultCoreLedger`](Percolator/Verify/PromiseVaultPayFwd.lean#L1483),
+  [`VaultClockReady`](Percolator/Verify/PromiseVaultPayFwd.lean#L1616) (pure pre-state inductive covering BOTH idle
+  portfolios via [`VaultClockReady.of_idle`](Percolator/Verify/PromiseVaultPayFwd.lean#L1645) AND open portfolios
+  `1 ≤ m ≤ 8` via [`VaultClockReady.of_open`](Percolator/Verify/PromiseVaultPayFwd.lean#L1657) +
+  [`MarketSpotReady`](Percolator/Verify/PromiseVaultPayFwd.lean#L1551) for both winddown/resolved markets and live
+  `STATUS_ACTIVE` Pyth V2 aligned spot feeds, with zero `SvmState`/`TxExecState` premises), and
+  [`CollatFreshFor`](Percolator/Verify/PromiseVaultPayFwd.lean#L544) (stated over the actual marshalled
   `cs.slot = c.slot` and `vs.length = 7 + m` trailing market `AccountImage`s, proved for idle `m = 0` via
-  [`collatFresh_of_idle`](Percolator/Verify/PromiseVaultPayFwd.lean#L1225) and open `0 < m ≤ 8` portfolios via
-  [`collatFresh_of_open`](Percolator/Verify/PromiseVaultPayFwd.lean#L1140) with concrete witness
-  [`collatFresh_open_witness`](Percolator/Verify/PromiseVaultPayFwd.lean#L1337)) — with zero `Admitted`,
+  [`collatFresh_of_idle`](Percolator/Verify/PromiseVaultPayFwd.lean#L1214) and open `0 < m ≤ 8` portfolios via
+  [`collatFresh_of_open`](Percolator/Verify/PromiseVaultPayFwd.lean#L1129) with concrete witness
+  [`collatFresh_open_witness`](Percolator/Verify/PromiseVaultPayFwd.lean#L1356)) — with zero `Admitted`,
   `CalleeFunds`, post-call `ExitGate`, `VaultClockWitness`, or `CoreRely` premises.
-- [`withdrawVault_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L4074) proves all 7 vault exit user guarantees
+- [`withdrawVault_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L5416) proves all 7 vault exit user guarantees
   directly from pre-state ledger facts: vault `totalShares`/`totalPending` debits, receipt `shares`/`pending`/`cum`/
   `lastAccrual` updates, Core DEX `totalCapital`/`vaultBalance` and `vaultPfl.capital` debits, DEX-vault SPL debit,
   owner-tied recipient SPL credit (`dest.splAmount + pay` in both `UInt64` and exact `Nat`, with `dest.splOwner = owner = receipt.owner`),
   `LedgerFunds` preservation, and third-party `Contract.Protects`.
-  [`withdrawVault_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L4291) lifts the two-level contract to the
+  [`withdrawVault_cpi_settled_open_witness`](Percolator/Verify/PromiseVaultPayFwd.lean#L10135) directly instantiates
+  `withdrawVault_cpi_settled` on a concrete serialized open-portfolio state (`m = 1`, `wm.length = 14`, active non-flat
+  fresh long leg with `rawBasis = 1_000_000`, `lastRefreshSlot = c.slot = 42`, live `STATUS_ACTIVE` Core market + Pyth V2
+  aligned spot feed, real kernel-checked SHA-256 + Ed25519 off-curve PDAs, positive payout `pay = 105_000`), confirming
+  non-vacuity of the complete premise set (`#244`).
+  [`withdrawVault_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L5633) lifts the two-level contract to the
   pinned `percolator_vault.so` ELF via `Contract.Validates.checked_result`.
-- [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L4509) composes Op 5 (`RequestWithdrawVault`,
+- [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L5851) composes Op 5 (`RequestWithdrawVault`,
   via `vault_request_matures_after_delay`), monotonic cooldown wait (`advanceSlot`), and matured Op 3 (`WithdrawVault`, via
-  [`vaultWithdrawLocal_enabled_of_base`](Percolator/Verify/PromiseVaultPayFwd.lean#L4381) and `withdrawVault_cpi_settled`),
+  [`vaultWithdrawLocal_enabled_of_base`](Percolator/Verify/PromiseVaultPayFwd.lean#L5723) and `withdrawVault_cpi_settled`),
   deriving the pending shares, unlock slot, and share cover directly from the committed request ticket.
 - **Full-burn `WithdrawVault` receipt closure & rent refund (`#242`).** When `burn = receipt.shares`, `handleWithdrawVault`
   runs `pvCloseReceipt` (zeroing 152 receipt bytes, writing `MAGIC_CLOSED`, transferring all `receipt` lamports to `owner`,
-  and setting `receipt` lamports to `0` so the Agave runtime reaps the account). Using [`pvCloseReceiptContract`](Percolator/Verify/PromiseVaultPayFwd.lean#L4590),
-  [`vaultWithdrawFullZero`](Percolator/Verify/PromiseVaultPayFwd.lean#L4595) and [`vaultWithdrawFullBurn`](Percolator/Verify/PromiseVaultPayFwd.lean#L4604)
+  and setting `receipt` lamports to `0` so the Agave runtime reaps the account). Using [`pvCloseReceiptContract`](Percolator/Verify/PromiseVaultPayFwd.lean#L5932),
+  [`vaultWithdrawFullZero`](Percolator/Verify/PromiseVaultPayFwd.lean#L5937) and [`vaultWithdrawFullBurn`](Percolator/Verify/PromiseVaultPayFwd.lean#L5946)
   capture the full-burn zero-payout and positive-payout contracts:
-  [`withdrawVault_full_zero_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L5422) / [`withdrawVault_full_zero_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L5648) /
-  [`withdrawVault_full_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L5758) prove full-burn zero-payout settlement,
+  [`withdrawVault_full_zero_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L6788) / [`withdrawVault_full_zero_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L6989) /
+  [`withdrawVault_full_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L7099) prove full-burn zero-payout settlement,
   receipt reaping (`c'.accts receipt = none`), exact `Nat` & `UInt64` rent refund to `owner`, `LedgerFunds`, third-party `Protects`,
-  and pinned-ELF transfer; and [`withdrawVault_full_cpi_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L6652) /
-  [`withdrawVault_full_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L6839) / [`withdrawVault_full_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L7135) /
-  [`delayed_full_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L7181) prove the positive-payout full-burn
-  counterparts alongside all 7 `#200` settlement effects (strictly from pre-state `VaultCoreLedger` + idle-only `VaultClockReady` + `CollatFreshFor`). Token-2022
+  and pinned-ELF transfer; and [`withdrawVault_full_cpi_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L7968) /
+  [`withdrawVault_full_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L8155) / [`withdrawVault_full_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L8451) /
+  [`delayed_full_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L8497) prove the positive-payout full-burn
+  counterparts alongside all 7 `#200` settlement effects (strictly from pre-state `VaultCoreLedger` + idle or open `VaultClockReady` + `CollatFreshFor`). Token-2022
   settlement remains open.
   [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L158) (§7.4) bounds
   what any successful run pays.
