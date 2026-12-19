@@ -238,8 +238,8 @@ the market's designated authority.
 shares. Fronting and bankruptcy can cause the specified pool losses without a module bug.
 
 **Proof boundary:**
-[Pool/market binding (Compiled)](Percolator/Verify/AbstractInsuranceSpecs.lean#L538) ·
-[Exact payout (Compiled)](Percolator/Verify/AbstractInsuranceSpecs.lean#L888) ·
+[Pool/market binding (Compiled)](Percolator/Verify/AbstractInsuranceSpecs.lean#L559) ·
+[Exact payout (Compiled)](Percolator/Verify/AbstractInsuranceSpecs.lean#L1362) ·
 [Compiled insurance share ledger (21/21 Core opcodes)](Percolator/Verify/PromiseCoreMktInsLaw.lean#L297) ·
 [Compiled buffer share ledger (21/21 Core opcodes, non-bad-debt)](Percolator/Verify/PromiseCoreMktInsLaw.lean#L426) ·
 [Core withdraw CPI marshalling (forward)](Percolator/Verify/TypedInsCpiForward.lean#L160) ·
@@ -453,7 +453,7 @@ shortfall and the market's buffer, only in bankruptcy mode; `core_dispatch_mktBu
 21 Core opcodes and `buf_lp_share_conservation_noBadDebt_core` preserves `B / S` on non-bad-debt traces (deriving `w.Inv` from entry `w.Inv c0`). Pool shares do not prevent loss.
 [Bad-debt charge](Percolator/Verify/AbstractKernelSpecs.lean#L417) ·
 [Direct withdrawal checks](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L223) ·
-[Pooled withdrawal CPI](Percolator/Verify/AbstractInsuranceSpecs.lean#L910)
+[Pooled withdrawal CPI](Percolator/Verify/AbstractInsuranceSpecs.lean#L1384)
 
 **15. Can I collect auction proceeds?** *(Compiled; Arithmetic.)* A successful claim had a signer, a settled
 epoch and a receipt matching that signer, configuration, epoch key and epoch ID. The parser and account
