@@ -525,8 +525,15 @@ private theorem writeWords_readU64 {base : Ptr} {sz : Nat} {off val : UInt64}
           apply ihr _ (fun y hy => hFw y (List.mem_cons_of_mem _ hy))
             (fun y hy => hDw y (List.mem_cons_of_mem _ hy))
           have hW : w.1.toNat + 8 ≤ sz := hFw w List.mem_cons_self
-          rcases hDw w List.mem_cons_self with hL | hR | rfl
-          · have hA2 : (base + w.1).toNat = base.toNat + w.1.toNat := u64_add_toNat_noWrap (by omega)
+          by_cases hEqW : w = (off, val)
+          · subst hEqW
+            exact SvmState.readU64_writeU64_same _ _ _
+          · have hDisj : w.1.toNat + 8 ≤ off.toNat ∨ off.toNat + 8 ≤ w.1.toNat := by
+              rcases hDw w List.mem_cons_self with hL | hR | hEq'
+              · exact .inl hL
+              · exact .inr hR
+              · exact absurd hEq' hEqW
+            have hA2 : (base + w.1).toNat = base.toNat + w.1.toNat := u64_add_toNat_noWrap (by omega)
             have hf := (fwd_storeU64 base w.1 w.2 st (by omega)).mem
             refine (readU64_eq_of_mem_agree (by omega) fun z hz => ?_).trans hEq
             have hz1 := hz.1
@@ -535,16 +542,6 @@ private theorem writeWords_readU64 {base : Ptr} {sz : Nat} {off val : UInt64}
               have := hsp.1
               have := hsp.2
               omega
-          · have hA2 : (base + w.1).toNat = base.toNat + w.1.toNat := u64_add_toNat_noWrap (by omega)
-            have hf := (fwd_storeU64 base w.1 w.2 st (by omega)).mem
-            refine (readU64_eq_of_mem_agree (by omega) fun z hz => ?_).trans hEq
-            have hz1 := hz.1
-            have hz2 := hz.2
-            exact memStackOr_eq hf (by omega) fun hsp => by
-              have := hsp.1
-              have := hsp.2
-              omega
-          · exact SvmState.readU64_writeU64_same _ _ _
       exact hInv tl _ (fun w hw => hFit w (List.mem_cons_of_mem _ hw)) hKeep (SvmState.readU64_writeU64_same _ _ _)
     · exact ih (fun w hw => hFit w (List.mem_cons_of_mem _ hw)) hMem
         (fun w hw => hDisj w (List.mem_cons_of_mem _ hw))
@@ -1382,9 +1379,35 @@ theorem withdrawVault_route {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey}
   cases pos
   all_goals rfl
 
+/-- Post-CPI `pvRequireExitGate` discharge from exact post-call `vaultPfl` word readbacks
+    (`capital = freeCap - pay`, `totalLockedMm = lockedMm`, `totalIm = preIm`) and pre-state bounds. -/
+theorem pvRequireExitGate_of_post_pfl {pflData payout freeCap lockedMm preIm : UInt64} {post : SvmState}
+    (hCap : post.readU64 (pflData + PflOff.capital) = freeCap - payout)
+    (hLk : post.readU64 (pflData + PflOff.totalLockedMm) = lockedMm)
+    (hIm : post.readU64 (pflData + PflOff.totalIm) = preIm)
+    (hFit : freeCap.toNat + lockedMm.toNat < 2 ^ 64)
+    (hLe : payout ≤ freeCap)
+    (hGate : preIm = 0 ∨ preIm ≤ (freeCap - payout + lockedMm) / 5) :
+    pvRequireExitGate pflData payout post = .ok () post := by
+  unfold pvRequireExitGate
+  have hpay : payout.toNat ≤ freeCap.toNat := UInt64.le_iff_toNat_le.mp hLe
+  have hFit' : (freeCap - payout).toNat + lockedMm.toNat < 2 ^ 64 := by
+    rw [UInt64.toNat_sub_of_le _ _ hLe]
+    omega
+  have hcond : (payout == 0 || preIm == 0 || preIm <= (freeCap - payout + lockedMm) / 5) = true := by
+    cases hGate with
+    | inl h0 =>
+      exact (Bool.or_eq_true _ _).mpr (Or.inl ((Bool.or_eq_true _ _).mpr (Or.inr (beq_iff_eq.mpr h0))))
+    | inr h1 => exact (Bool.or_eq_true _ _).mpr (Or.inr (decide_eq_true h1))
+  iterate 3 refine (bind_ok_iff ..).mpr ⟨_, post, rfl, ?_⟩
+  rw [hCap, hLk, hIm]
+  refine (bind_ok_iff ..).mpr ⟨_, post, (checkedAdd64_ok_iff ..).mpr ⟨hFit', rfl, MathAuto.toNat_add_eq hFit', rfl⟩, ?_⟩
+  exact require_succeeds _ _ _ hcond
+
 /-- Validated partial zero-payout `WithdrawVault` (`CpiUpdate2.verify_local`): covers any partial
     burn (`newRecSh ≠ 0`) whose capped payout is zero (`payout = 0`), skipping both receipt closure
-    and Core CPI while passing the read-only exit gate. -/
+    and Core CPI while passing the read-only exit gate. Takes a `TxExecState` witness (`time`) that
+    `withdrawClock` succeeds at `c.slot` touching only stack memory. -/
 theorem withdrawVault_zero_verified {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {progId : Pubkey} (S : Prefix 11 c wm sg ix progId) (hLen : 11 ≤ wm.length) (tag : byteArrayRead ix 0 = 3)
     {sp : UInt64} {w : SvmState}
@@ -1470,30 +1493,19 @@ theorem withdrawVault_zero_verified {c : Chain} {wm : List TxAccMeta} {sg : List
     rw [UInt64.toNat_ofNat'] at hle
     exact Nat.le_trans hle (Nat.mod_le _ _)
   have h5Hi : (S.slots.dataPtr 5).toNat + PflOff.size.toNat < 2 ^ 64 := by omega
+  have hPflWord (off : UInt64) (ho : off.toNat + 8 ≤ PflOff.size.toNat) :
+      mid.readU64 (S.slots.dataPtr 5 + off) =
+        byteArrayReadU64 (S.slots.acct ⟨5, by omega⟩).data off.toNat := by
+    have ha : (S.slots.dataPtr 5 + off).toNat = (S.slots.dataPtr 5).toNat + off.toNat :=
+      u64_add_toNat_noWrap (by omega)
+    exact (readU64_eq_of_mem_agree (by omega) fun z hz => midMem5 z (Nat.le_trans (by omega) hz.1)).trans
+      (hFacts5.readU64 off (Nat.le_trans ho hPflSz))
   have hCapEq : mid.readU64 (S.slots.dataPtr 5 + PflOff.capital) = v.freeCap := by
-    have ho : PflOff.capital.toNat + 8 ≤ PflOff.size.toNat := by decide
-    have ha : (S.slots.dataPtr 5 + PflOff.capital).toNat =
-        (S.slots.dataPtr 5).toNat + PflOff.capital.toNat := u64_add_toNat_noWrap (by omega)
-    have hEqPre : mid.readU64 (S.slots.dataPtr 5 + PflOff.capital) =
-        S.slots.sPre.readU64 (S.slots.dataPtr 5 + PflOff.capital) :=
-      readU64_eq_of_mem_agree (by omega) fun z hz => midMem5 z (Nat.le_trans (by omega) hz.1)
-    have hVal : S.slots.sPre.readU64 (S.slots.dataPtr 5 + PflOff.capital) =
-        byteArrayReadU64 (S.slots.acct ⟨5, by omega⟩).data PflOff.capital.toNat :=
-      hFacts5.readU64 PflOff.capital (Nat.le_trans ho hPflSz)
     cases hReadEq
-    exact hEqPre.trans hVal
+    exact hPflWord PflOff.capital (by decide)
   have hLkEq : mid.readU64 (S.slots.dataPtr 5 + PflOff.totalLockedMm) = v.lockedMm := by
-    have ho : PflOff.totalLockedMm.toNat + 8 ≤ PflOff.size.toNat := by decide
-    have ha : (S.slots.dataPtr 5 + PflOff.totalLockedMm).toNat =
-        (S.slots.dataPtr 5).toNat + PflOff.totalLockedMm.toNat := u64_add_toNat_noWrap (by omega)
-    have hEqPre : mid.readU64 (S.slots.dataPtr 5 + PflOff.totalLockedMm) =
-        S.slots.sPre.readU64 (S.slots.dataPtr 5 + PflOff.totalLockedMm) :=
-      readU64_eq_of_mem_agree (by omega) fun z hz => midMem5 z (Nat.le_trans (by omega) hz.1)
-    have hVal : S.slots.sPre.readU64 (S.slots.dataPtr 5 + PflOff.totalLockedMm) =
-        byteArrayReadU64 (S.slots.acct ⟨5, by omega⟩).data PflOff.totalLockedMm.toNat :=
-      hFacts5.readU64 PflOff.totalLockedMm (Nat.le_trans ho hPflSz)
     cases hReadEq
-    exact hEqPre.trans hVal
+    exact hPflWord PflOff.totalLockedMm (by decide)
   refine ⟨mid, ?_, rfl⟩
   dsimp only [act, withdrawAction, withdrawAfter]
   rw [beq_false_of_ne hNe0, hPay0]
@@ -1505,7 +1517,8 @@ theorem withdrawVault_zero_verified {c : Chain} {wm : List TxAccMeta} {sg : List
   rw [hCapEq, hLkEq]
   exact (bind_ok (fwd_checkedAdd64 _ _ _ hCapFit).run).trans (require_succeeds _ _ _ rfl)
 
-/-- All outcomes of a partial zero-payout `WithdrawVault` refine `(withdrawAction n).localModel`. -/
+/-- All outcomes of a partial zero-payout `WithdrawVault` refine `(withdrawAction n).localModel`,
+    given a `TxExecState` witness (`time`) that `withdrawClock` succeeds at `c.slot` on the stack. -/
 theorem withdrawVault_zero_refines {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {progId : Pubkey} (S : Prefix 11 c wm sg ix progId) (hLen : 11 ≤ wm.length) (tag : byteArrayRead ix 0 = 3)
     {w : SvmState}
@@ -1525,7 +1538,8 @@ theorem withdrawVault_zero_refines {c : Chain} {wm : List TxAccMeta} {sg : List 
     (withdrawVault_zero_verified S hLen tag time partialZero)
 
 /-- At the actual entry stack the pinned `percolator_vault.so` binary realizes
-    `(withdrawAction n).localModel` whenever `withdrawAction.eval` forces a partial zero-payout burn. -/
+    `(withdrawAction n).localModel` whenever `withdrawAction.eval` forces a partial zero-payout burn,
+    given `TxExecState` witnesses (`time`, `timeHi`) that `withdrawClock` succeeds at `c.slot` on the stack. -/
 theorem withdrawVault_zero_checked {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {progId : Pubkey} (S : Prefix 11 c wm sg ix progId) (hLen : 11 ≤ wm.length) (tag : byteArrayRead ix 0 = 3)
     (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}

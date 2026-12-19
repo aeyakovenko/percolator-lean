@@ -246,6 +246,64 @@ structure Payment : Prop where
     s.callerProgramId = pubkeyToBytes (accKey s (slot 5))
   curve : ConcreteIsOffCurvePda (accKey s (slot 5))
 
+/-- Shared Core payout transfer step for any Core withdrawal handler (Ops 7, 9, 25) that stages
+    owned writes to slots `[0, 1]` and then invokes `CPI.tokenTransferCheckedSigned` from slot `5`
+    (`dexVault`) to slot `3` (`destTok`) signed by the `TAG_DEX_VAULT` PDA. -/
+theorem dispatch_paid_of_staged {pid : Pubkey} {stg : SvmState}
+    (hValid : ValidSerializedInput s ACC_MEM_LO specs 9) (hLen : 7 ≤ specs.length)
+    (hNd : ∀ j (hj : j < 7), (specs[j]'(Nat.lt_of_lt_of_le hj hLen)).isDup = false)
+    (layout : CalleeEntry s specs 9) (pay : Payment s specs)
+    (room : StackRoom stg 449) (caller : s.callerProgramId.length = 32)
+    (policy : CpiPolicyAgave pid s.cpiHandler)
+    (hLedger : MemStackOr s stg (OwnedData s specs [0, 1]))
+    (hPlain : stg = { s with mem := stg.mem, stackSp := stg.stackSp })
+    (hReach : Core.dispatch ACC_MEM_LO s =
+      CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5)
+        amount decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump stg) :
+    ∃ t, Core.dispatch ACC_MEM_LO s = .ok () t ∧
+      MemStackOr stg t (transferBalanceWrites (slot 5) (slot 3)) ∧
+      splBalance t (slot 5) = splBalance stg (slot 5) - amount ∧
+      splBalance t (slot 3) = splBalance stg (slot 3) + amount ∧ t.cpiBaselineMem = some t.mem := by
+  let stg0 : SvmState := { s with mem := stg.mem }
+  have hLedger0 : MemStackOr s stg0 (OwnedData s specs [0, 1]) := hLedger
+  have data := hLedger.weaken fun _ hit => hit.data hValid
+  have src := layout.cert (k := 5) (Nat.lt_of_lt_of_le (by decide) hLen) pay.accounts.sourceSlotOk
+  have mint := layout.cert (k := 4) (Nat.lt_of_lt_of_le (by decide) hLen) pay.accounts.mintSlotOk
+  have dst := layout.cert (k := 3) (Nat.lt_of_lt_of_le (by decide) hLen) pay.accounts.destSlotOk
+  have ready0 := owned_transfer hValid hLedger0 rfl layout.base layout.slots _ (hNd 6 (by decide))
+    src mint dst { src with exec := rfl } (by simp) pay.accounts
+  have ready : TransferInputsGeneral { stg with cpiHandler := defaultCpiHandler }
+      (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amount decimals := by
+    have hEq : { stg with cpiHandler := defaultCpiHandler } =
+        { { stg0 with cpiHandler := defaultCpiHandler } with stackSp := stg.stackSp } := by
+      rw [hPlain]
+    rw [hEq]
+    cases ready0
+    constructor
+    all_goals assumption
+  have key := (data_headers hValid data _ (hNd 0 (by decide))).key
+  unfold accKey at key
+  have vault := (data_headers hValid data _ (hNd 5 (by decide))).key
+  have seed : inAccMem (keyPtr (slot 0)) 32 :=
+    inAccMem_sub ((slot_bounds hValid _ (hNd 0 (by decide))).1.mono (Nat.le_add_right ..)) (by decide)
+  have hHandlerEq : stg.cpiHandler = s.cpiHandler := by rw [hPlain]
+  have hCallerEq : stg.callerProgramId = s.callerProgramId := by rw [hPlain]
+  have hBaseEq : stg.cpiBaselineMem = s.cpiBaselineMem := by rw [hPlain]
+  obtain ⟨⟨⟩, t, run, debit, credit, reset⟩ := tokenTransferCheckedSigned_succeeds_linked (s := stg)
+    ready (fun m i tok => (hHandlerEq ▸ policy).1 m i (.inl tok)) room seed (hCallerEq ▸ caller)
+    (by
+      rw [key, vault, hCallerEq]
+      exact pay.derived) (vault.symm ▸ pay.curve)
+  rw [hReach]
+  exact ⟨t, run.run, run.mem, debit, credit,
+    reset (show stg.cpiBaselineMem.isSome = true by simp [hBaseEq, layout.base])⟩
+
+private theorem subtract_plain {s t : SvmState} {m : Ptr → UInt8} (h : t = { s with mem := m }) (p y : UInt64) :
+    ∃ m', subtract t p y = { s with mem := m' } := by
+  subst h
+  cases s
+  exact ⟨_, rfl⟩
+
 theorem dispatch_paid {k : UInt8} {pid : Pubkey}
     (which : b = bucket k) (h : Checks s specs b) (tag : s.readU8 packet = poolWithdrawOp k)
     (layout : CalleeEntry s specs 9)
@@ -256,36 +314,35 @@ theorem dispatch_paid {k : UInt8} {pid : Pubkey}
       MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3)) ∧
       splBalance t (slot 5) = splBalance staged (slot 5) - amount ∧
       splBalance t (slot 3) = splBalance staged (slot 3) + amount ∧ t.cpiBaselineMem = some t.mem := by
-  have ledger := h.ownedLedger id
-  have data := ledger.weaken fun _ hit => hit.data h.valid
-  have src := layout.cert (k := 5) (Nat.lt_of_lt_of_le (by decide) h.len) pay.accounts.sourceSlotOk
-  have mint := layout.cert (k := 4) (Nat.lt_of_lt_of_le (by decide) h.len) pay.accounts.mintSlotOk
-  have dst := layout.cert (k := 3) (Nat.lt_of_lt_of_le (by decide) h.len) pay.accounts.destSlotOk
-  have ready := owned_transfer h.valid ledger rfl layout.base layout.slots _ (h.nd 6 (by decide))
-    src mint dst { src with exec := rfl } (by simp) pay.accounts
-  have key := (data_headers h.valid data _ (h.nd 0 (by decide))).key
-  unfold accKey at key
-  have vault := (data_headers h.valid data _ (h.nd 5 (by decide))).key
-  have seed : inAccMem (keyPtr (slot 0)) 32 :=
-    inAccMem_sub ((slot_bounds h.valid _ (h.nd 0 (by decide))).1.mono (Nat.le_add_right ..)) (by decide)
-  obtain ⟨⟨⟩, t, run, debit, credit, reset⟩ := tokenTransferCheckedSigned_succeeds_linked (s := staged)
-    ready (fun m i tok => policy.1 m i (.inl tok)) room seed caller
-    (by
-      rw [key, vault]
-      exact pay.derived) (vault.symm ▸ pay.curve)
-  rw [dispatch_draw h.valid tag, ← which, reaches_transfer h]
-  exact ⟨t, run.run, run.mem, debit, credit, reset (show s.cpiBaselineMem.isSome = true by simp [layout.base])⟩
+  obtain ⟨m1, h1⟩ := subtract_plain (s := s) (t := s) (m := s.mem) (by
+      cases s
+      rfl) (marketData + b.cash) amount
+  obtain ⟨m2, h2⟩ := subtract_plain h1 (dexData + b.total) amount
+  obtain ⟨m3, h3⟩ := subtract_plain h2 (dexData + Dex.vaultBalanceOff) amount
+  have hPlain : staged = { s with mem := (staged).mem, stackSp := (staged).stackSp } := by
+    rw [h3]
+  exact dispatch_paid_of_staged h.valid h.len h.nd layout pay room caller policy (h.ownedLedger id) hPlain
+    ((dispatch_draw h.valid tag).trans (which ▸ reaches_transfer h))
+
+theorem data_only_of_owned {t stg : SvmState}
+    (hValid : ValidSerializedInput s ACC_MEM_LO specs 9) (hLen : 7 ≤ specs.length)
+    (hNd : ∀ j (hj : j < 7), (specs[j]'(Nat.lt_of_lt_of_le hj hLen)).isDup = false)
+    (pay : Payment s specs)
+    (hLedger : MemStackOr s stg (OwnedData s specs [0, 1]))
+    (transfer : MemStackOr stg t (transferBalanceWrites (slot 5) (slot 3))) :
+    MemStackOr s t (DataByte ACC_MEM_LO specs) := by
+  have token (j : Nat) (hj : j < 7) (len : s.readU64 (slot j + ABI.accDataLenOffset) = 165) :=
+    record hValid _ (hNd j hj) (UInt64.le_of_eq len.symm)
+  have ledger := hLedger.weaken fun _ hit => hit.data hValid
+  refine ledger.trans_same (transfer.weaken fun x hw => ?_)
+  exact hw.elim ((token 5 (by decide) pay.accounts.sourceSize).word (off := 64) (by decide) x)
+    ((token 3 (by decide) pay.accounts.destSize).word (off := 64) (by decide) x)
 
 theorem data_only {t : SvmState} (h : Checks s specs b) (pay : Payment s specs)
     (id : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId)
     (transfer : MemStackOr staged t (transferBalanceWrites (slot 5) (slot 3))) :
-    MemStackOr s t (DataByte ACC_MEM_LO specs) := by
-  have token (j : Nat) (hj : j < 7) (len : s.readU64 (slot j + ABI.accDataLenOffset) = 165) :=
-    record h.valid _ (h.nd j hj) (UInt64.le_of_eq len.symm)
-  have ledger := (h.ownedLedger id).weaken fun _ hit => hit.data h.valid
-  refine ledger.trans_same (transfer.weaken fun x hw => ?_)
-  exact hw.elim ((token 5 (by decide) pay.accounts.sourceSize).word (off := 64) (by decide) x)
-    ((token 3 (by decide) pay.accounts.destSize).word (off := 64) (by decide) x)
+    MemStackOr s t (DataByte ACC_MEM_LO specs) :=
+  data_only_of_owned h.valid h.len h.nd pay (h.ownedLedger id) transfer
 
 open LeanSVM.Verify.CalleeLinkDepth LeanSVM.Verify.CpiCommitAuto
 open Percolator.Verify.PromiseLinkedCoreCpi
@@ -1145,6 +1202,197 @@ theorem linked_core_debit_realizes_contract
     fun _ hC hT => coreDebitContract_foreign hC hT⟩
 
 end CoreDebitContract
+
+section CoreCollatContract
+
+open LeanSVM.Verify.HandlerContract
+
+/-- Functional `#232` `Contract` for Core Op 7 (`WithdrawCollateral`): debits `dex` `totalCapital`
+    and `vaultBalance`, debits `pfl` `capital`, then invokes classic SPL `Contract.splTransfer`
+    from `vault` to `dst` over `coreSplScope`. -/
+def coreCollatContract (dex pfl mint vault dst : Pubkey) (db : HandlerContract.AccountDb)
+    (amt : UInt64) : Contract :=
+  .seq (.words dex
+    [(Dex.totalCapitalOff, byteArrayReadU64 (db dex).data Dex.totalCapitalOff.toNat - amt),
+     (Dex.vaultBalanceOff, byteArrayReadU64 (db dex).data Dex.vaultBalanceOff.toNat - amt)])
+    (.seq (.words pfl
+      [(PortfolioHeader.capitalOff, byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat - amt)])
+      (.invoke (coreSplScope vault mint dst) (Contract.splTransfer db vault dst amt)))
+
+/-- `coreCollatContract` touches only Core-owned and SPL-Token-owned accounts. -/
+theorem coreCollatContract_foreign {core dex pfl mint vault dst foreignOwner : Pubkey}
+    {db : HandlerContract.AccountDb} {amt : UInt64}
+    (hCore : core ≠ foreignOwner) (hTok : splTokenProgId ≠ foreignOwner) :
+    (coreCollatContract dex pfl mint vault dst db amt).Foreign foreignOwner core := by
+  refine ⟨⟨hCore, hCore, hCore⟩, ⟨hCore, hCore⟩, ?_⟩
+  simp only [coreSplScope, Contract.splTransfer, Contract.Foreign]
+  exact ⟨hTok, hTok, hTok⟩
+
+/-- Under Core + classic SPL Token v1 preconditions, `coreCollatContract` is enabled under the
+    2-level vault withdrawal PDA relation. -/
+theorem coreCollatContract_enabled_of_spl
+    {pid core auth dex pfl mint vault dst : Pubkey} {sc : Scope} {db : HandlerContract.AccountDb} {amt : UInt64}
+    (hProg : sc.program = core)
+    (hWrDex : metaIsWritable sc.metas dex = true) (hWrPfl : metaIsWritable sc.metas pfl = true)
+    (hWrV : metaIsWritable sc.metas vault = true) (hWrDst : metaIsWritable sc.metas dst = true)
+    (hOwnDex : (db dex).owner = core) (hOwnPfl : (db pfl).owner = core)
+    (hSzDex : (db dex).data.size = Dex.size.toNat) (hSzPfl : (db pfl).data.size = PflOff.size.toNat)
+    (hDP : dex ≠ pfl) (hVD : vault ≠ dst) (hV0 : vault ≠ dex) (hV1 : vault ≠ pfl)
+    (hD0 : dst ≠ dex) (hD1 : dst ≠ pfl)
+    (hOwnV : (db vault).owner = splTokenProgId) (hOwnDst : (db dst).owner = splTokenProgId)
+    (hSzV : 72 ≤ (db vault).data.size) (hSzDst : 72 ≤ (db dst).data.size)
+    (hAmtLe : amt ≤ (db vault).splAmount)
+    (hDstNoWrap : (db dst).splAmount.toNat + amt.toNat < 2 ^ 64) :
+    (coreCollatContract dex pfl mint vault dst db amt).Enabled
+      (fun prog signer => (prog = pid ∧ signer = auth) ∨ (prog = core ∧ signer = vault)) sc db := by
+  let pda : Pubkey → Pubkey → Prop := fun prog signer => (prog = pid ∧ signer = auth) ∨ (prog = core ∧ signer = vault)
+  let wDex : Contract := .words dex
+    [(Dex.totalCapitalOff, byteArrayReadU64 (db dex).data Dex.totalCapitalOff.toNat - amt),
+     (Dex.vaultBalanceOff, byteArrayReadU64 (db dex).data Dex.vaultBalanceOff.toNat - amt)]
+  let wPfl : Contract := .words pfl
+    [(PortfolioHeader.capitalOff, byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat - amt)]
+  have hSzDex1 : (patch (db dex).data Dex.totalCapitalOff.toNat
+      (u64ToLeBytes (byteArrayReadU64 (db dex).data Dex.totalCapitalOff.toNat - amt))).size = Dex.size.toNat := by
+    rw [patch_size, hSzDex]
+  have hEnDex : wDex.Enabled pda sc db := by
+    simp only [wDex, Contract.words, Contract.Enabled, Contract.apply, hWrDex, hProg, hOwnDex, u64_bytes_len, hSzDex,
+      hSzDex1, ↓reduceIte, show Dex.totalCapitalOff.toNat + 8 ≤ Dex.size.toNat by decide,
+      show Dex.vaultBalanceOff.toNat + 8 ≤ Dex.size.toNat by decide, and_self]
+  have hPflAfterDex : wDex.apply db pfl = db pfl := words_apply_other dex pfl _ db hDP.symm
+  have hEnPfl : wPfl.Enabled pda sc (wDex.apply db) := by
+    simp only [wPfl, Contract.words, Contract.Enabled, hPflAfterDex, hWrPfl, hProg, hOwnPfl, u64_bytes_len, hSzPfl,
+      show PortfolioHeader.capitalOff.toNat + 8 ≤ PflOff.size.toNat by decide, and_self]
+  have hGrants : sc.grants (coreSplScope vault mint dst) pda := by
+    refine ⟨fun x hx => ?_, fun x hx => ?_⟩
+    · simp only [coreSplScope, metaIsWritable, List.any_cons, List.any_nil, Bool.or_false, Bool.false_or,
+        Bool.and_true, Bool.and_false, Bool.or_eq_true, beq_iff_eq] at hx
+      rcases hx with rfl | rfl
+      · exact hWrV
+      · exact hWrDst
+    · simp only [coreSplScope, List.mem_singleton] at hx
+      rw [hx]
+      exact Or.inr (Or.inr ⟨hProg, rfl⟩)
+  let db2 := wPfl.apply (wDex.apply db)
+  have hDb2V : db2 vault = db vault :=
+    (words_apply_other pfl vault _ _ hV1).trans (words_apply_other dex vault _ _ hV0)
+  have hDb2Dst : db2 dst = db dst :=
+    (words_apply_other pfl dst _ _ hD1).trans (words_apply_other dex dst _ _ hD0)
+  have hWrSplV : metaIsWritable (coreSplScope vault mint dst).metas vault = true := by
+    simp [coreSplScope, metaIsWritable]
+  have hWrSplDst : metaIsWritable (coreSplScope vault mint dst).metas dst = true := by
+    simp [coreSplScope, metaIsWritable]
+  have hEnSpl : (Contract.splTransfer db vault dst amt).Enabled pda (coreSplScope vault mint dst) db2 := by
+    unfold Contract.splTransfer Contract.Enabled
+    refine ⟨decide_eq_true ⟨hVD, hAmtLe, hDstNoWrap⟩, ⟨hWrSplV, ?_, ?_⟩, ?_⟩
+    · change (db2 vault).owner = splTokenProgId
+      rw [hDb2V]
+      exact hOwnV
+    · change 64 + (u64ToLeBytes ((db vault).splAmount - amt)).length ≤ (db2 vault).data.size
+      rw [hDb2V, u64_bytes_len]
+      omega
+    have hDstEq : ((Contract.store vault 64 (u64ToLeBytes ((db vault).splAmount - amt))).apply db2) dst = db dst := by
+      simp only [Contract.apply, show dst ≠ vault from hVD.symm, ↓reduceIte, hDb2Dst]
+    change metaIsWritable (coreSplScope vault mint dst).metas dst = true ∧
+      (((Contract.store vault 64 (u64ToLeBytes ((db vault).splAmount - amt))).apply db2) dst).owner = splTokenProgId ∧
+      64 + (u64ToLeBytes ((db dst).splAmount + amt)).length ≤
+        (((Contract.store vault 64 (u64ToLeBytes ((db vault).splAmount - amt))).apply db2) dst).data.size
+    rw [hDstEq, u64_bytes_len]
+    exact ⟨hWrSplDst, hOwnDst, by omega⟩
+  exact ⟨hEnDex, hEnPfl, hGrants, hEnSpl⟩
+
+/-- Exact functional effects of `coreCollatContract.apply` on `dex`, `pfl`, `vault`, `dst`,
+    and every untouched account. -/
+theorem coreCollatContract_apply_effects
+    {dex pfl mint vault dst : Pubkey} {db : HandlerContract.AccountDb} {amt : UInt64}
+    (hSzDex : (db dex).data.size = Dex.size.toNat) (hSzPfl : (db pfl).data.size = PflOff.size.toNat)
+    (hSzV : (db vault).data.size = 165) (hSzDst : (db dst).data.size = 165)
+    (hDP : dex ≠ pfl) (hVD : vault ≠ dst) (hV0 : vault ≠ dex) (hV1 : vault ≠ pfl)
+    (hD0 : dst ≠ dex) (hD1 : dst ≠ pfl) :
+    let ct := coreCollatContract dex pfl mint vault dst db amt
+    byteArrayReadU64 (ct.apply db dex).data Dex.totalCapitalOff.toNat =
+      byteArrayReadU64 (db dex).data Dex.totalCapitalOff.toNat - amt ∧
+    byteArrayReadU64 (ct.apply db dex).data Dex.vaultBalanceOff.toNat =
+      byteArrayReadU64 (db dex).data Dex.vaultBalanceOff.toNat - amt ∧
+    byteArrayReadU64 (ct.apply db pfl).data PortfolioHeader.capitalOff.toNat =
+      byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat - amt ∧
+    byteArrayReadU64 (ct.apply db pfl).data PortfolioHeader.totalLockedMmOff.toNat =
+      byteArrayReadU64 (db pfl).data PortfolioHeader.totalLockedMmOff.toNat ∧
+    byteArrayReadU64 (ct.apply db pfl).data PortfolioHeader.totalImOff.toNat =
+      byteArrayReadU64 (db pfl).data PortfolioHeader.totalImOff.toNat ∧
+    (ct.apply db vault).splAmount = (db vault).splAmount - amt ∧
+    (ct.apply db dst).splAmount = (db dst).splAmount + amt ∧
+    ∀ x, x ≠ dex → x ≠ pfl → x ≠ vault → x ≠ dst → ct.apply db x = db x := by
+  intro ct
+  have hDexEq : ct.apply db dex =
+      { db dex with data := (patch (patch (db dex).data Dex.totalCapitalOff.toNat
+          (u64ToLeBytes (byteArrayReadU64 (db dex).data Dex.totalCapitalOff.toNat - amt)))
+          Dex.vaultBalanceOff.toNat
+          (u64ToLeBytes (byteArrayReadU64 (db dex).data Dex.vaultBalanceOff.toNat - amt))) } := by
+    simp only [ct, coreCollatContract, Contract.splTransfer, Contract.words, Contract.apply,
+      show dex ≠ dst from hD0.symm, show dex ≠ vault from hV0.symm, hDP, ↓reduceIte]
+  have hPflEq : ct.apply db pfl =
+      { db pfl with data := (patch (db pfl).data PortfolioHeader.capitalOff.toNat
+          (u64ToLeBytes (byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat - amt))) } := by
+    simp only [ct, coreCollatContract, Contract.splTransfer, Contract.words, Contract.apply,
+      show pfl ≠ dst from hD1.symm, show pfl ≠ vault from hV1.symm, show pfl ≠ dex from hDP.symm, ↓reduceIte]
+  have hVaultEq : ct.apply db vault =
+      { db vault with data := patch (db vault).data 64 (u64ToLeBytes ((db vault).splAmount - amt)) } := by
+    simp only [ct, coreCollatContract, Contract.splTransfer, Contract.apply,
+      show vault ≠ dst from hVD, ↓reduceIte]
+    rw [words_apply_other pfl vault _ _ hV1, words_apply_other dex vault _ _ hV0]
+  have hDstEq : ct.apply db dst =
+      { db dst with data := patch (db dst).data 64 (u64ToLeBytes ((db dst).splAmount + amt)) } := by
+    simp only [ct, coreCollatContract, Contract.splTransfer, Contract.apply,
+      show dst ≠ vault from hVD.symm, ↓reduceIte]
+    rw [words_apply_other pfl dst _ _ hD1, words_apply_other dex dst _ _ hD0]
+  have hDexTot : byteArrayReadU64 (ct.apply db dex).data Dex.totalCapitalOff.toNat =
+      byteArrayReadU64 (db dex).data Dex.totalCapitalOff.toNat - amt := by
+    rw [hDexEq, byteArrayReadU64_patch_disjoint (by
+      rw [patch_size, hSzDex]
+      decide) (Or.inr (by decide))]
+    exact Contract.byteArrayReadU64_patch_u64 (by
+      rw [hSzDex]
+      decide)
+  have hDexVb : byteArrayReadU64 (ct.apply db dex).data Dex.vaultBalanceOff.toNat =
+      byteArrayReadU64 (db dex).data Dex.vaultBalanceOff.toNat - amt := by
+    rw [hDexEq]
+    exact Contract.byteArrayReadU64_patch_u64 (by
+      rw [patch_size, hSzDex]
+      decide)
+  have hPflCap : byteArrayReadU64 (ct.apply db pfl).data PortfolioHeader.capitalOff.toNat =
+      byteArrayReadU64 (db pfl).data PortfolioHeader.capitalOff.toNat - amt := by
+    rw [hPflEq]
+    exact Contract.byteArrayReadU64_patch_u64 (by
+      rw [hSzPfl]
+      decide)
+  have hPflLk : byteArrayReadU64 (ct.apply db pfl).data PortfolioHeader.totalLockedMmOff.toNat =
+      byteArrayReadU64 (db pfl).data PortfolioHeader.totalLockedMmOff.toNat := by
+    rw [hPflEq, byteArrayReadU64_patch_disjoint (by
+      rw [hSzPfl]
+      decide) (Or.inl (by decide))]
+  have hPflIm : byteArrayReadU64 (ct.apply db pfl).data PortfolioHeader.totalImOff.toNat =
+      byteArrayReadU64 (db pfl).data PortfolioHeader.totalImOff.toNat := by
+    rw [hPflEq, byteArrayReadU64_patch_disjoint (by
+      rw [hSzPfl]
+      decide) (Or.inr (by decide))]
+  have hVAmt : (ct.apply db vault).splAmount = (db vault).splAmount - amt := by
+    rw [hVaultEq]
+    unfold ChainAcct.splAmount
+    exact Contract.byteArrayReadU64_patch_u64 (by
+      rw [hSzV]
+      decide)
+  have hDAmt : (ct.apply db dst).splAmount = (db dst).splAmount + amt := by
+    rw [hDstEq]
+    unfold ChainAcct.splAmount
+    exact Contract.byteArrayReadU64_patch_u64 (by
+      rw [hSzDst]
+      decide)
+  refine ⟨hDexTot, hDexVb, hPflCap, hPflLk, hPflIm, hVAmt, hDAmt, ?_⟩
+  intro x hxd hxp hxv hxds
+  simp only [ct, coreCollatContract, Contract.splTransfer, Contract.apply, hxv, hxds, ↓reduceIte]
+  rw [words_apply_other pfl x _ _ hxp, words_apply_other dex x _ _ hxd]
+
+end CoreCollatContract
 
 end Percolator.Verify.PromiseCoreDebitFwd
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreDebitFwd."

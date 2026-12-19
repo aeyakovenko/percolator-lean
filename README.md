@@ -217,18 +217,18 @@ their shares. Its own Core deposits also depend on Core.
 [Share ledger (Model)](Percolator/Verify/PromiseVaultLp.lean#L84).
 The compiled share ledger is not shown to refine the model ledger, and five queue and admin handlers have no
 backward spec theorem; `CancelWithdrawVault` has an owner-signature theorem
-([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L379)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
+([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L383)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
 The request (on a portfolio satisfying `PortfolioReady`) and the cancel are shown to succeed
 ([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L735)).
-For a matured positive payout, [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L799) proves the share debits and exact signed
+For a matured positive payout, [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L796) proves the share debits and exact signed
 Core call for full and partial burns. Open portfolios require scan and spot checks. Idle portfolios
-discharge both. [`AtCore.finish`](Percolator/Verify/PromiseVaultPayFwd.lean#L931) assumes Core succeeds and the returned portfolio passes the exit gate.
-For a zero quote, [`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L788) proves the share debit and handler success with unchanged portfolio
-capital and locked margin, while [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L1289) / [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L1295)
+discharge both. [`AtCore.finish`](Percolator/Verify/PromiseVaultPayFwd.lean#L928) assumes Core succeeds and the returned portfolio passes the exit gate.
+For a zero quote, [`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L785) proves the share debit and handler success with unchanged portfolio
+capital and locked margin, while [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L1286) / [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L1292)
 prove SIMD-0460 bounds for `withdrawQuery` fixed-account reads (dynamic trailing-market scans in `withdrawClock` are separately runtime-guarded)
-and [`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L1529) certifies partial zero-payout local refinement via `CpiUpdate2.verify_local`. For a positive quote, [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1163) connects a successful linked Core call
+and [`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L1543) certifies partial zero-payout local refinement via `CpiUpdate2.verify_local`. For a positive quote, [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1160) connects a successful linked Core call
 to a classic SPL credit at commit. The destination must be writable, retain its owner and size, and
-end with positive lamports. [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L1233) derives the timer, reservation and cap from a committed request
+end with positive lamports. [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L1230) derives the timer, reservation and cap from a committed request
 after a wait without intervening transactions. The transfer, runtime and margin conditions are in §7.5 of PROOFS.md.
 
 ### 8. Insurance and buffer pools — `insurance_module.so`
@@ -666,9 +666,9 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   and the prorated exit cap. The receipt values are read at the queue check. Both cases require entry stack room. Vault deposit, withdraw and cancel and
   LimitMatcher `CancelAll` need the owner's signature.
   [`handleWithdrawK_minPayout_enforced`](Percolator/Verify/PromiseCompBackwardSafety.lean#L28) ·
-  [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L182) ·
-  [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L332) ·
-  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L400)
+  [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L158) ·
+  [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L342) ·
+  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L404)
 - **Governance forward exit** *(Compiled, forward)*.
   [`gov_unlock_step`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L231) ·
   [`gov_staked_voter_exits_after_lock`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L264).
@@ -688,8 +688,8 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L457) derives the scan from market data, margin
   bounds and the active legs' positive PnL. Request snapshots the exit cap. Cancel preserves readiness, so
   the owner can request again in the same slot. After a request, waiting out the delay opens the timer gate. For a positive quote,
-  [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1163) gives a conditional settlement in classic SPL. A zero quote skips the transfer
-  ([`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L788)). [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L766) ·
+  [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1160) gives a conditional settlement in classic SPL. A zero quote skips the transfer
+  ([`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L785)). [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L766) ·
   [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L889) ·
   [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L910) ·
   [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L967)
@@ -718,7 +718,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   those values after the signed CPI for a writable Core-owned market. [`CashEffect.commit`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L485)
   carries them to the committed account when the caller leaves that record alone before and after
   the call, preserves the owner and length, and leaves nonzero lamports.
-  For insurance and buffer withdrawals on `Query.CpiUpdate2`, [`WithdrawBase`](Percolator/Verify/InsuranceContract.lean#L804), [`WithdrawEnabled`](Percolator/Verify/InsuranceContract.lean#L831), [`coreDebitContract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L434), [`linked_core_debit_realizes_contract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L744), [`Distinct10`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L162), [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L1710), [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L1877), [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2073), [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2303), [`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2120), [`withdraw_checked_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2155), [`InsExitStep`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2404), [`InsExitStep.toLedgerTrace`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2697), [`cancel_request_withdraw_close_trace`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3037), and [`reaped_market_withdraw_close_trace`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3179) instantiate `CpiUpdate2.verify_cpi` directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) facts for both delayed and instant pools (using [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L380) and [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368), deriving `core ≠ splTokenProgId` from `Registered.token`), proving Core Op 9/Op 25 `Contract` realization, share burns, market/DEX debits, vault/dest classic SPL updates (in both `UInt64` and exact `Nat`), `LedgerFunds`, third-party `Protects`, unified zero/positive-payout `HandlerCertified` ELF transfer given a `CheckedArtifact` and `CheckedCursorRuntimeObligations`, and composed `cancel → request → tick → withdraw → close` and `withdraw(0) → close` traces. The withdrawal checks, including cooldown and a
+  For insurance and buffer withdrawals on `Query.CpiUpdate2`, [`WithdrawBase`](Percolator/Verify/InsuranceContract.lean#L804), [`WithdrawEnabled`](Percolator/Verify/InsuranceContract.lean#L831), [`coreDebitContract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L491), [`linked_core_debit_realizes_contract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L801), [`Distinct10`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L162), [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L1710), [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L1877), [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2073), [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2303), [`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2120), [`withdraw_checked_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2155), [`InsExitStep`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2404), [`InsExitStep.toLedgerTrace`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2697), [`cancel_request_withdraw_close_trace`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3037), and [`reaped_market_withdraw_close_trace`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3179) instantiate `CpiUpdate2.verify_cpi` directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) facts for both delayed and instant pools (using [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L437) and [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368), deriving `core ≠ splTokenProgId` from `Registered.token`), proving Core Op 9/Op 25 `Contract` realization, share burns, market/DEX debits, vault/dest classic SPL updates (in both `UInt64` and exact `Nat`), `LedgerFunds`, third-party `Protects`, unified zero/positive-payout `HandlerCertified` ELF transfer given a `CheckedArtifact` and `CheckedCursorRuntimeObligations`, and composed `cancel → request → tick → withdraw → close` and `withdraw(0) → close` traces. The withdrawal checks, including cooldown and a
   positive quote meeting the minimum, still apply. Token-2022 settlement remains open.
   [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L76) ·
   [`linked_core_withdraw_allowed`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L158) ·
