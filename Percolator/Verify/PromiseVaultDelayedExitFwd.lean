@@ -1045,11 +1045,6 @@ def ammExitIndex {ms : List TxAccMeta} (h5 : 5 ≤ ms.length) : AmmExitPos → F
   | .matcherProg => ⟨3, by omega⟩
   | .ammCtx => ⟨4, by omega⟩
 
-/-- Shared 5-account validation for Ops 7 & 8 stays inside account bounds on every branch (SIMD-0460). -/
-theorem ammExitBaseQuery_bounded (x : Query.Inputs AmmExitPos) :
-    PercolatorVault.ammExitBaseQuery.bounded x := by
-  svm_query_bounds [PercolatorVault.ammExitBaseQuery]
-
 /-- Every read executed by Op 7 (`RequestVaultAmmExit`) stays inside account data, including on rejection. -/
 theorem requestVaultAmmExit_bounded (x : Query.Inputs AmmExitPos) :
     PercolatorVault.requestAmmExitQuery.bounded x := by
@@ -1126,41 +1121,55 @@ theorem cancelVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
   obtain ⟨hBase, hZero, hBump⟩ := h
   exact ⟨ammExitBaseQuery_ok_sound hBase, hZero, hBump.symm⟩
 
+/-- State with an arbitrary CPI handler (e.g. a matcher-capable handler for Ops 7 & 8's 1-byte CPI). -/
+abbrev sPreCpi (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler) : SvmState :=
+  { σ S with cpiHandler := cpiH }
+
+private theorem sPreCpi_validInput (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler) :
+    ValidSerializedInput (sPreCpi S cpiH) ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
+  validSerializedInput_of_mem_eq (s1 := σ S) (s2 := sPreCpi S cpiH) rfl S.slots.validInput
+
 private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
-    (q : Query AmmExitPos 0 UInt8) (bound : ∀ x, q.bounded x) (op : UInt8) :
-    runVaultAmmExit q op ACC_MEM_LO (σ S) =
+    (cpiH : VerifyCpiHandler) (q : Query AmmExitPos 0 UInt8) (bound : ∀ x, q.bounded x) (op : UInt8) :
+    runVaultAmmExit q op ACC_MEM_LO (sPreCpi S cpiH) =
       match q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
-      | .error e => .err e (σ S)
+      | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump op (σ S) := by
-  have g5 : decide (UInt64.ofNat ms.length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr (by
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt S.count (by decide))]
-    exact h5))
+          (AccountView.keyPtr (sp S 0)) bump op (sPreCpi S cpiH) := by
+  let s0 := sPreCpi S cpiH
+  have hv := sPreCpi_validInput S cpiH
+  have h5s : 5 ≤ S.slots.specs.length := by
+    simpa only [TxSlotBundle.specs, txAccSpecs_length] using h5
+  have g5 : decide (UInt64.ofNat S.slots.specs.length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
+    (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt hv.lenLt64)).symm ▸ h5s))
+  have nc (j : Nat) (hj : j < 4) : AccountView.nextCursor (sp S j) s0 = .ok (sp S (j + 1)) s0 :=
+    hv.nextCursor_at (Nat.lt_of_lt_of_le (Nat.lt_succ_of_lt hj) h5s)
+  have nd (j : Nat) (hj : j < 5) : PercolatorVault.requireNonDup (sp S j) s0 = .ok () s0 :=
+    nonDup_ok (s := s0) (S.facts j (by omega)).marker
   unfold runVaultAmmExit
-  rw [CheckedDispatch.bind_ok (TxForward.fwd_parseIxOnly S.slots).run]
+  refine (CheckedDispatch.bind_ok hv.parseIxOnly_valid).trans ?_
   dsimp only
-  rw [CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩),
-    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 0) (by omega)).run,
-    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 1) (by omega)).run,
-    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 2) (by omega)).run,
-    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 3) (by omega)).run,
-    CheckedDispatch.bind_ok (nonDup_ok (S.facts 0 (by omega)).marker),
-    CheckedDispatch.bind_ok (nonDup_ok (S.facts 1 (by omega)).marker),
-    CheckedDispatch.bind_ok (nonDup_ok (S.facts 2 (by omega)).marker),
-    CheckedDispatch.bind_ok (nonDup_ok (S.facts 3 (by omega)).marker),
-    CheckedDispatch.bind_ok (nonDup_ok (S.facts 4 (by omega)).marker)]
-  have hDec := Query.decode S (ammExitIndex h5) (σ S).stackSp (Nat.zero_le _)
+  refine (CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩)).trans ?_
+  refine (CheckedDispatch.bind_ok (nc 0 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nc 1 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nc 2 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nc 3 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nd 0 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nd 1 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nd 2 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nd 3 (by decide))).trans ?_
+  refine (CheckedDispatch.bind_ok (nd 4 (by decide))).trans ?_
+  have hDec := Query.decode_after (t := s0) S (ammExitIndex h5) (fun _ _ => rfl) (Nat.zero_le _)
   have hValid := q.valid hDec (bound _)
-  rw [show ({ S.slots.sPre with stackSp := (σ S).stackSp } : SvmState) = σ S from rfl] at hValid
   simp only [Bind.bind, SolanaM.bind]
   have hRun : q.run (⟨fun i : AmmExitPos => match i with
       | .vault => sp S 0
       | .vaultPfl => sp S (0 + 1)
       | .vaultAuthPda => sp S (1 + 1)
       | .matcherProg => sp S (2 + 1)
-      | .ammCtx => sp S (3 + 1), TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor AmmExitPos) (σ S) =
-      Query.result (σ S) (q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5))) := by
+      | .ammCtx => sp S (3 + 1), TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor AmmExitPos) s0 =
+      Query.result s0 (q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5))) := by
     rw [← hValid]
     congr 2
     funext i
@@ -1171,60 +1180,65 @@ private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 :
   | error e => rfl
   | ok bump => rfl
 
-/-- Compiled `PercolatorVault.dispatch` for Op 7 (`RequestVaultAmmExit`) reduces directly to
-    `requestAmmExitQuery.eval`: rejecting with the exact query error code on `.error`, and handing off
-    to `cpiVaultAmmExit` (op 3) with `vault.pdaBump` on `.ok`. -/
+/-- Compiled `PercolatorVault.dispatch` for Op 7 (`RequestVaultAmmExit`) under an arbitrary CPI
+    handler `cpiH` reduces directly to `requestAmmExitQuery.eval`: rejecting with the exact query
+    error code on `.error`, and handing off to `cpiVaultAmmExit` (op 3) with `vault.pdaBump` on `.ok`. -/
 theorem vault_request_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
-    (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) :
-    PercolatorVault.dispatch ACC_MEM_LO (σ S) =
+    (cpiH : VerifyCpiHandler) (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) :
+    PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) =
       match PercolatorVault.requestAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
-      | .error e => .err e (σ S)
+      | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump 3 (σ S) := by
-  have hOp : CheckedDispatch.OpcodeInput 7 ACC_MEM_LO (σ S) :=
-    ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ packet,
+          (AccountView.keyPtr (sp S 0)) bump 3 (sPreCpi S cpiH) := by
+  have hOp : CheckedDispatch.OpcodeInput 7 ACC_MEM_LO (sPreCpi S cpiH) := by
+    have hv := sPreCpi_validInput S cpiH
+    have hInj := SvmStep.ok.inj (S.slots.validInput.parseIxOnly_valid.symm.trans (TxBuilderAuto.parseIxOnly_ok S.slots))
+    exact ⟨_, _, _, _, hInj.1 ▸ hv.parseIxOnly_valid, S.ixLen ▸ packet,
       (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
   exact (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans
-    (runVaultAmmExit_eq_query S h5 _ requestVaultAmmExit_bounded 3)
+    (runVaultAmmExit_eq_query S h5 cpiH _ requestVaultAmmExit_bounded 3)
 
-/-- Any succeeding `PercolatorVault.dispatch` Op 7 (`RequestVaultAmmExit`) passed `RequestAmmExitOk`
-    (5-account isolation, positive bounded pending shares, and liquidity shortfall). -/
+/-- Any succeeding `PercolatorVault.dispatch` Op 7 (`RequestVaultAmmExit`) under any CPI handler
+    `cpiH` passed `RequestAmmExitOk` (5-account isolation, positive bounded pending shares, and
+    liquidity shortfall). -/
 theorem vault_request_amm_exit_ok_sound (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
-    (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) {post : SvmState}
-    (hOk : PercolatorVault.dispatch ACC_MEM_LO (σ S) = .ok () post) :
+    (cpiH : VerifyCpiHandler) (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) {post : SvmState}
+    (hOk : PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) = .ok () post) :
     RequestAmmExitOk (Query.inputs c ms sg ix pid (ammExitIndex h5)) := by
-  rw [vault_request_amm_exit_dispatch S h5 tag packet] at hOk
+  rw [vault_request_amm_exit_dispatch S h5 cpiH tag packet] at hOk
   cases hEv : PercolatorVault.requestAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
   | error e => simp [hEv] at hOk
   | ok bump => exact (requestVaultAmmExit_sound hEv).1
 
-/-- Compiled `PercolatorVault.dispatch` for Op 8 (`CancelVaultAmmExit`) reduces directly to
-    `cancelAmmExitQuery.eval`: rejecting with the exact query error code on `.error`, and handing off
-    to `cpiVaultAmmExit` (op 4) with `vault.pdaBump` on `.ok`. -/
+/-- Compiled `PercolatorVault.dispatch` for Op 8 (`CancelVaultAmmExit`) under an arbitrary CPI
+    handler `cpiH` reduces directly to `cancelAmmExitQuery.eval`: rejecting with the exact query
+    error code on `.error`, and handing off to `cpiVaultAmmExit` (op 4) with `vault.pdaBump` on `.ok`. -/
 theorem vault_cancel_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
-    (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) :
-    PercolatorVault.dispatch ACC_MEM_LO (σ S) =
+    (cpiH : VerifyCpiHandler) (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) :
+    PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) =
       match PercolatorVault.cancelAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
-      | .error e => .err e (σ S)
+      | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump 4 (σ S) := by
-  have hOp : CheckedDispatch.OpcodeInput 8 ACC_MEM_LO (σ S) :=
-    ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ packet,
+          (AccountView.keyPtr (sp S 0)) bump 4 (sPreCpi S cpiH) := by
+  have hOp : CheckedDispatch.OpcodeInput 8 ACC_MEM_LO (sPreCpi S cpiH) := by
+    have hv := sPreCpi_validInput S cpiH
+    have hInj := SvmStep.ok.inj (S.slots.validInput.parseIxOnly_valid.symm.trans (TxBuilderAuto.parseIxOnly_ok S.slots))
+    exact ⟨_, _, _, _, hInj.1 ▸ hv.parseIxOnly_valid, S.ixLen ▸ packet,
       (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
   exact (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans
-    (runVaultAmmExit_eq_query S h5 _ cancelVaultAmmExit_bounded 4)
+    (runVaultAmmExit_eq_query S h5 cpiH _ cancelVaultAmmExit_bounded 4)
 
-/-- Any succeeding `PercolatorVault.dispatch` Op 8 (`CancelVaultAmmExit`, Issue #189) passed full
-    5-account isolation and requires `vault.totalPendingShares == 0`. -/
+/-- Any succeeding `PercolatorVault.dispatch` Op 8 (`CancelVaultAmmExit`, Issue #189) under any
+    CPI handler `cpiH` passed full 5-account isolation and requires `vault.totalPendingShares == 0`. -/
 theorem vault_cancel_amm_exit_ok_sound (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
-    (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) {post : SvmState}
-    (hOk : PercolatorVault.dispatch ACC_MEM_LO (σ S) = .ok () post) :
+    (cpiH : VerifyCpiHandler) (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) {post : SvmState}
+    (hOk : PercolatorVault.dispatch ACC_MEM_LO (sPreCpi S cpiH) = .ok () post) :
     let x := Query.inputs c ms sg ix pid (ammExitIndex h5)
     AmmExitAccountsOk x ∧
     byteArrayReadU64 (x.acct .vault).data PvOff.totalPendingShares.toNat = 0 := by
-  rw [vault_cancel_amm_exit_dispatch S h5 tag packet] at hOk
+  rw [vault_cancel_amm_exit_dispatch S h5 cpiH tag packet] at hOk
   cases hEv : PercolatorVault.cancelAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
   | error e => simp [hEv] at hOk
   | ok bump =>
