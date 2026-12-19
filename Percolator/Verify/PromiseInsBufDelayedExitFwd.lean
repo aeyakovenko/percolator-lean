@@ -469,6 +469,41 @@ theorem close_step_reaped (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 
     rw [out.2]
     exact close_reaped ok
 
+/-- When `CloseReceipt` succeeds and the destination remains funded, `owner` receives the exact
+    rent lamports of `receipt` while its data and metadata stay unchanged. -/
+theorem close_rent_reclaimed (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
+    (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs)
+    (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
+    (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts owner =
+      some { c.acctOrEmpty owner with
+        lamports := (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } := by
+  have out := close_refines S tag
+  have en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty :=
+    (Query.Close.enabled closeAction close_layout (c := c) (ms := cm) (sg := sg) (ix := ix)
+      (pid := pid) (closeIndex q) 0).mpr ok
+  cases h : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre)
+  · rw [h] at out
+    exact Bool.noConfusion (out.1.mpr en)
+  · rw [h] at out
+    rw [out.2]
+    exact close_credit ok live
+
+/-- When `receipt` and `owner` are aliased (`receipt = owner`), `CloseReceipt` rejects with
+    `PErr.aliasedAccounts` and leaves the chain unchanged. -/
+theorem close_alias (bounds : AgaveTxBounds c (cancelMetas owner owner q) sg ix)
+    (tag : byteArrayRead ix 0 = 3) :
+    Rejects InsuranceModule.dispatch c ⟨pid, cancelMetas owner owner q, sg⟩ ix PErr.aliasedAccounts ∧
+    executeChainTxn c pid InsuranceModule.dispatch (cancelMetas owner owner q) sg ix = c := by
+  have dup : Aliased 2 (cancelMetas owner owner q) := by simp [Aliased, cancelMetas]
+  have rej : Rejects InsuranceModule.dispatch c ⟨pid, cancelMetas owner owner q, sg⟩ ix PErr.aliasedAccounts := by
+    intro sp
+    have hv := Contract.stack_input sp (bounds.valid_input pid)
+    refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
+    change handleCloseReceipt ACC_MEM_LO _ = _
+    unfold handleCloseReceipt
+    exact bind_error (pair hv dup (by simp [cancelMetas]) _)
+  exact ⟨rej, rej.rollback⟩
+
 /-- `CloseReceipt` preserves `LedgerFunds` across receipt reaping for any non-SPL program ID. -/
 theorem close_step_ledger (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
     (token : pid ≠ splTokenProgId) (initial : LedgerFunds c) :

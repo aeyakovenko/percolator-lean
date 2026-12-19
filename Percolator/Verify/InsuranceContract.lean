@@ -312,6 +312,35 @@ theorem close_reaped (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs) :
     (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c receipt = none :=
   closeAction.reaped close_layout (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0 ok
 
+theorem close_credit (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs)
+    (live : (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0) :
+    (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c owner =
+      some { c.acctOrEmpty owner with
+        lamports := (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } := by
+  obtain ⟨fs, eq⟩ := ok
+  obtain ⟨ne, _, wrO, _, _⟩ := close_layout cargs 0 fs eq
+  change receipt ≠ owner at ne
+  change metaIsWritable cm owner = true at wrO
+  dsimp only [closeContract, Query.Close.model]
+  rw [eq]
+  change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok fs)).commit ⟨pid, cm, sg⟩ c owner = _
+  have untouched : ∀ (ws : Contract.Words) (m : Pubkey → ChainAcct),
+      (Contract.words receipt ws).apply m owner = m owner := by
+    intro ws
+    induction ws with
+    | nil =>
+      intro m
+      rfl
+    | cons _ _ ih =>
+      intro m
+      simp only [Contract.words, Contract.apply]
+      rw [ih]
+      simp only [ne.symm, ↓reduceIte]
+  have live' : ((c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports == 0) = false :=
+    beq_false_of_ne live
+  simp only [Query.Close.contract, Contract.commit, Contract.apply, wrO, ↓reduceIte,
+    ne.symm, untouched fs c.acctOrEmpty, live', Bool.false_eq_true]
+
 theorem close_ledger {pda : Pubkey → Pubkey → Prop} {s : Scope} {next : Chain} {ok : Bool}
     (run : (closeContract c pid receipt owner sg ix q).Outcome pda s c ok next.accts)
     (token : s.program ≠ splTokenProgId) (initial : LedgerFunds c) : LedgerFunds next :=

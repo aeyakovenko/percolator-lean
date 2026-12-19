@@ -1572,7 +1572,7 @@ the exact pending shares, slots and cap. [`stale_cap`](Percolator/Verify/Insuran
 cap when the market is closed, too short or no longer matches the pool.
 
 **Direct account mapping.** [Withdraw](Percolator/InsuranceModule.lean#L643) and
-[RequestWithdraw](Percolator/InsuranceModule.lean#L796) check the owner and data length before
+[RequestWithdraw](Percolator/InsuranceModule.lean#L813) check the owner and data length before
 reading the market magic or identifier. If the market is missing or short, both use zero
 without reading a market field. [`marketCash_run`](Percolator/Verify/AbstractInsuranceSpecs.lean#L15) identifies the
 cash used in the withdrawal calculation. The [runner](svm-runner/src/main.rs#L2142) installs all
@@ -1581,12 +1581,24 @@ cash used in the withdrawal calculation. The [runner](svm-runner/src/main.rs#L21
 the shares and recovers rent. It also checks short Core-owned markets. These executions do not
 discharge the binary runtime obligations.
 
-[`request_bounded`](Percolator/Verify/InsuranceContract.lean#L176) and [`bounded`](Percolator/Verify/PromiseWindDown.lean#L30) prove
+[`request_bounded`](Percolator/Verify/InsuranceContract.lean#L176), [`close_bounded`](Percolator/Verify/InsuranceContract.lean#L271), and [`bounded`](Percolator/Verify/PromiseWindDown.lean#L30) prove
 that the queries read within the mapped account data on every executed path, including errors.
 The [SDK validator](https://github.com/aeyakovenko/lean-svm/blob/955345a81393fd7d16188b731a24693d417fa219/LeanSVM/Verify/QueryUpdate.lean) requires these bounds. The [account region model](https://github.com/aeyakovenko/lean-svm/blob/955345a81393fd7d16188b731a24693d417fa219/LeanSVM/Verify/AccountRegion.lean)
 separates mapped bytes from reserved capacity and limits store growth by ownership, write permission
 and the transaction budget. These updates require no growth. The general `SvmState` memory model
 still gives total reads. The ELF transfer still assumes `CheckedCursorRuntimeObligations`.
+
+**CloseReceipt contract.** [CloseReceipt](Percolator/InsuranceModule.lean#L791) (`Op 3`) runs on
+[`Query.Close`](https://github.com/aeyakovenko/lean-svm/blob/955345a81393fd7d16188b731a24693d417fa219/LeanSVM/Verify/QueryClose.lean).
+[`close_bounded`](Percolator/Verify/InsuranceContract.lean#L271) proves every read stays in bounds on all paths,
+[`close_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L450) proves exact commit or rollback for any
+two required accounts plus trailing accounts, [`close_step_reaped`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L458)
+proves an enabled closure reaps the receipt to `none`, [`close_rent_reclaimed`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L474)
+proves `owner` receives the exact receipt lamports when funded, [`close_alias`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L493)
+proves aliased `receipt = owner` rejects with `PErr.aliasedAccounts` and leaves the chain unchanged,
+[`close_step_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L508) preserves `LedgerFunds`, and
+[`close_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L518) transfers the contract to the pinned ELF
+given a checked artifact and runtime obligations.
 
 **Repeated keys.** With enough accounts and Agave transaction bounds, repeating a required
 key among the first two cancel accounts or first four request accounts gives error 109.
