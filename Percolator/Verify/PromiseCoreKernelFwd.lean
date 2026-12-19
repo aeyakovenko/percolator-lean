@@ -881,6 +881,101 @@ theorem released {p i : UInt64} {s t : SvmState} (r : ReleaseEffect p i s t) {L 
   · exact r.clear ⟨act, (flat ‹_›).1, raw.mpr ‹_›, pnl, (flat ‹_›).2⟩
   · rw [r.keep fun h => ‹¬ _› (raw.mp h.2.2.1)]
 
+/-! ## 11. `#236` ADL full-close forward existence & `(4,4,1)` vs `(4,6,3)` witness -/
+def deriveAdlVal (oi raw : UInt64) : UInt64 :=
+  if raw = 0 ∨ oi ≥ raw then ADL_ONE else .ofNat (floorMulDiv ADL_ONE.toNat oi.toNat raw.toNat)
+/-- `deriveAdlU64` succeeds for any `(oi, raw)` (including ADL-reduced `oi < raw`) within 8 stack bytes. -/
+theorem deriveAdl_fwd (oi raw : UInt64) {s : SvmState} (room : StackRoom s 8) :
+    ∃ a t, deriveAdlU64 oi raw s = .ok a t ∧ a = deriveAdlVal oi raw ∧ StackStep s t 8 ∧
+      MemStackOr s t (fun _ => False) := by
+  unfold deriveAdlU64 deriveAdlVal
+  by_cases h : raw = 0 ∨ oi ≥ raw
+  · exact ⟨ADL_ONE, s, congrFun (ite_eq_left (by simpa using h)) s, (ite_eq_left h).symm, .refl _ _, .refl _ _⟩
+  rw [ite_eq_right (by simpa using h), ite_eq_right h]
+  obtain ⟨q, t, run, hq, -, st, mem, -⟩ := mulDiv64_succeeds_full ADL_ONE oi raw s (not_or.mp h).1 (Nat.lt_of_le_of_lt
+    (Nat.div_le_of_le_mul (Nat.mul_comm ADL_ONE.toNat raw.toNat ▸ Nat.mul_le_mul_left _ (Nat.le_of_lt
+      (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp (not_or.mp h).2))))) ADL_ONE.toNat_lt) room
+  exact ⟨q, t, run, ofNat_of hq, st, memStackOr_false_of_stack mem⟩
+def bilatSideMkt (M : Market) (qty redL redS : UInt64) : Market :=
+  { M with oiLong := M.oiLong - qty, oiShort := M.oiShort - qty, rawBasisLong := M.rawBasisLong - redL,
+           rawBasisShort := M.rawBasisShort - redS, adlLong := deriveAdlVal (M.oiLong - qty) (M.rawBasisLong - redL),
+           adlShort := deriveAdlVal (M.oiShort - qty) (M.rawBasisShort - redS) }
+def bilatMktGen (M : Market) (LL LS : Leg) (qty redL redS : UInt64) : Market :=
+  debitMkt (debitMkt (bilatSideMkt M qty redL redS) LL redL) LS redS
+/-- **`bilateralReduceCore` `#236` full-close liveness:** succeeds with NO `oi = raw` or remainder `legCloseCap > 0`. -/
+theorem bilateralReduceCore_full_close_fwd {d m pL pS iL iS : UInt64} (q : QFrame d m pL pS) (hiL : iL.toNat < 8)
+    (hiS : iS.toNat < 8) (cur qty redL redS : UInt64) {s0 s : SvmState} {D : Dex} {M : Market} {HL HS : PortfolioHeader}
+    {LL LS : Leg} (u : Duo d m pL pS iL iS s0 s D M HL LL HS LS) (room : StackRoom s 96)
+    (hOi : qty ≤ M.oiLong ∧ qty ≤ M.oiShort) (hL : 0 < redL ∧ redL ≤ LL.rawBasis ∧ LL.rawBasis ≤ M.rawBasisLong)
+    (hS : 0 < redS ∧ redS ≤ LS.rawBasis ∧ LS.rawBasis ≤ M.rawBasisShort)
+    (hInv : M.oiLong - qty ≤ M.rawBasisLong - redL ∧ M.oiShort - qty ≤ M.rawBasisShort - redS)
+    (full : LL.rawBasis = redL ∨ LS.rawBasis = redS) (act : (if LL.rawBasis = redL then 1 else 0) +
+      (if LS.rawBasis = redS then 1 else 0) ≤ M.activeLegs.toNat) (fitL : SyncFits (debitLeg LL redL)
+      (bilatSideMkt M qty redL redS) HL) (fitS : SyncFits (debitLeg LS redS) (bilatSideMkt M qty redL redS) HS) :
+    ∃ t, bilateralReduceCore m pL pS iL iS qty redL redS cur true s = .ok () t ∧ StackStep s t 96 ∧
+      Duo d m pL pS iL iS s0 t D (bilatMktGen M LL LS qty redL redS) (refHdr HL (debitLeg LL redL) (bilatSideMkt M qty
+        redL redS)) (refLeg HL (debitLeg LL redL) (bilatSideMkt M qty redL redS) cur) (refHdr HS (debitLeg LS redS)
+        (bilatSideMkt M qty redL redS)) (refLeg HS (debitLeg LS redS) (bilatSideMkt M qty redL redS) cur) := by
+  have f := q.l.leg hiL
+  obtain ⟨rfl, rfl, rfl⟩ : Market.read s m = M ∧ Leg.read s _ = LL ∧ Leg.read s _ = LS := ⟨u.rm, u.ll, u.ls⟩
+  refine unitRun ?_
+  unfold bilateralReduceCore
+  rw [bindRun (m := Market.get_oiLong m) (a := (Market.read s m).oiLong) rfl, bindRun (m := Market.get_oiShort m)
+    (a := (Market.read s m).oiShort) rfl, bindRun (m := Market.get_rawBasisLong m) (a := (Market.read s m).rawBasisLong)
+    rfl, bindRun (m := Market.get_rawBasisShort m) (a := (Market.read s m).rawBasisShort) rfl, bindRun (require_succeeds
+      _ _ s (by simp [hOi.1, hOi.2, hL.1, hS.1, UInt64.le_trans hL.2.1 hL.2.2, UInt64.le_trans hS.2.1 hS.2.2])),
+    bindRun (m := Leg.get_rawBasis _) (a := (Leg.read s (legPtrAt pL iL)).rawBasis) rfl, bindRun (m := Leg.get_rawBasis
+      _) (a := (Leg.read s (legPtrAt pS iS)).rawBasis) rfl, bindRun (require_succeeds _ _ s (by simp [hL.2.1, hS.2.1])),
+    bindRun (require_succeeds _ _ s (by simp [hInv.1, hInv.2]))]
+  obtain ⟨_, s1, runL, rfl, stL, memL⟩ := deriveAdl_fwd _ _ (room.mono (by omega))
+  have r1 := StackStep.room_after (need := 88) (k := 8) room stL
+  obtain ⟨_, s2, runS, rfl, stS, memS⟩ := deriveAdl_fwd _ _ (r1.mono (by omega))
+  rw [bindRun runL, bindRun runS]
+  have u2 := (u.stack q hiL hiS memL).stack q hiL hiS memS
+  simp only [↓reduceIte, Bool.false_eq_true, show (decide ((Leg.read s (legPtrAt pL iL)).rawBasis - redL > 0) &&
+    decide ((Leg.read s (legPtrAt pS iS)).rawBasis - redS > 0)) = false from full.elim (by simp [·]) (by simp [·])]
+  obtain ⟨v, sp0, spE, c, room⟩ : ∃ v, s2.stackSp = v ∧ s2.stackSp = v ∧ Ctx s2 s2 d m pL (legPtrAt pL iL) D _ HL _ ∧
+    StackRoom s2 80 := ⟨_, rfl, rfl, u2.cl, StackStep.room_after (need := 80) (k := 8) r1 stS⟩
+  repeat kt
+  obtain ⟨t1, run1, st1, c1⟩ := debitLegRaw_fwd q.l hiL cur redL c (room.mono (by omega)) (by grind) fitL
+  have u3 := u2.onL q hiL hiS c1
+  obtain ⟨t2, run2, st2, c2⟩ := debitLegRaw_fwd q.s hiS cur redS u3.cs (StackStep.room_after (need := 40) (k := 40)
+    room st1) (by grind [debitMkt]) fitS
+  exact ExecOk.bind_of_eq run1 ⟨(), t2, run2, stL.trans (stS.trans (stepFrom (sp0.trans spE.symm) (st1.trans st2))),
+    u3.onS q hiL hiS c2⟩
+/-- Concrete `#236` witness `(4,4,1)` vs `(4,6,3)` at `qty = 1`: `redL=1, redS=2, legCloseCap 1 3 4 = 0`, succeeds. -/
+theorem witness_236_adl_full_close {d m pL pS iL iS : UInt64} (q : QFrame d m pL pS) (hiL : iL.toNat < 8)
+    (hiS : iS.toNat < 8) (cur : UInt64) {s0 s : SvmState} {D : Dex} {M : Market} {HL HS : PortfolioHeader}
+    {LL LS : Leg} (u : Duo d m pL pS iL iS s0 s D M HL LL HS LS) (room : StackRoom s 96)
+    (hM : M.oiLong = 4 ∧ M.oiShort = 4 ∧ M.rawBasisLong = 4 ∧ M.rawBasisShort = 6 ∧ 1 ≤ M.activeLegs.toNat)
+    (hLL : LL.rawBasis = 1) (hLS : LS.rawBasis = 3) (fitL : SyncFits (debitLeg LL 1) (bilatSideMkt M 1 1 2) HL)
+    (fitS : SyncFits (debitLeg LS 2) (bilatSideMkt M 1 1 2) HS) :
+    sideCapAndRedU64 4 4 1 1 s = .ok 1 s ∧ (∃ tS, sideCapAndRedU64 4 6 3 1 s = .ok 2 tS) ∧
+    (∃ tC, legCloseCap 1 3 4 s = .ok 0 tC) ∧
+    (∃ t, bilateralReduceCore m pL pS iL iS 1 1 2 cur true s = .ok () t ∧ StackStep s t 96) := by
+  refine ⟨sideCapAndRed_fwd 4 1 1 s (by decide) (by decide) (by decide), ?_, ?_,
+    (bilateralReduceCore_full_close_fwd q hiL hiS cur 1 1 2 u room (by simp [hM.1, hM.2.1]) (by simp [hLL, hM.2.2.1])
+      (by simp [hLS, hM.2.2.2.1]) (by simp [hM.1, hM.2.1, hM.2.2.1, hM.2.2.2.1]) (.inl hLL)
+      (by simp [hLL, hLS, hM.2.2.2.2]) fitL fitS).imp fun _ h => ⟨h.1, h.2.1⟩⟩
+  · obtain ⟨q1, s1, r1, hq1, -, st1, -⟩ := mulDiv64_succeeds_full 3 4 6 s (by decide) (by decide) (room.mono (by omega))
+    obtain ⟨q2, s2, r2, hq2, -⟩ := mulDiv64Ceil_succeeds_full 1 6 4 s1 (by decide) (by decide)
+      (StackStep.room_after (need := 8) (k := 8) (room.mono (by omega)) st1)
+    obtain ⟨rfl, rfl⟩ : q1 = 2 ∧ q2 = 2 := ⟨ofNat_of hq1, ofNat_of hq2⟩
+    have hred : proportionalRawRedU64 1 3 6 4 s1 = .ok 2 s2 := by
+      unfold proportionalRawRedU64
+      rw [ite_eq_right (by decide), ite_eq_right (by decide), bindRun r2]
+      rfl
+    refine ⟨s2, by
+      unfold sideCapAndRedU64
+      rw [bindRun (require_succeeds _ _ s (by decide)), ite_eq_right (by decide), bindRun r1]
+      dsimp only
+      rw [bindRun (m := pure _) rfl, bindRun (require_succeeds _ _ s1 (by decide)), bindRun hred,
+        bindRun (require_succeeds _ _ s2 (by decide))]
+      rfl⟩
+  · obtain ⟨q0, t0, r0, hq0, -⟩ := mulDiv64_succeeds_full 1 3 4 s (by decide) (by decide) (room.mono (by omega))
+    obtain rfl : q0 = 0 := ofNat_of hq0
+    exact ⟨t0, r0⟩
+
 end Percolator.Verify.PromiseCoreKernelFwd
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreKernelFwd."

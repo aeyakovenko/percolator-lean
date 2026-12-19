@@ -178,7 +178,7 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 2 | [`PromiseCoreKernelFootprints`](Percolator/Verify/PromiseCoreKernelFootprints.lean) | `549` |
 | 2 | [`PromiseCoreMatcherFootprints`](Percolator/Verify/PromiseCoreMatcherFootprints.lean) | `180` |
 | 2 | [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `435` |
-| 2 | [`PromiseCoreKernelFwd`](Percolator/Verify/PromiseCoreKernelFwd.lean) | `875` |
+| 2 | [`PromiseCoreKernelFwd`](Percolator/Verify/PromiseCoreKernelFwd.lean) | `981` |
 | 2 | [`PromiseCoreTradeFwd`](Percolator/Verify/PromiseCoreTradeFwd.lean) | `531` |
 | 2 | [`PromiseCoreWaveHandlers`](Percolator/Verify/PromiseCoreWaveHandlers.lean) | `432` |
 | 2 | [`PromiseCoreWaveHandlersVault`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean) | `417` |
@@ -881,7 +881,12 @@ premises, each with its typed post-state, write footprint and stack bound:
 [`debitLegRaw_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L355),
 [`findLegLoop_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L692) (first hit),
 [`bilateralReduceCore_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L618) (a reduce by `0 < qty ≤ rawBasis` on each
-side, partial or full, on unreduced sides), [`applyExecSpread_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L734)
+side, partial or full, on unreduced sides),
+[`deriveAdl_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L888) (any `(oi, raw)`, including ADL-reduced sides),
+[`bilateralReduceCore_full_close_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L906) (`#236`: full close on either
+side with no `oi = raw` or counterparty-remainder `legCloseCap > 0` premise, instantiated on `(4,4,1)` vs `(4,6,3)` at
+`qty = 1` in [`witness_236_adl_full_close`](Percolator/Verify/PromiseCoreKernelFwd.lean#L947)),
+[`applyExecSpread_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L734)
 (the unclamped spread, both directions) and [`payer_gate`](Percolator/Verify/PromiseCoreKernelFwd.lean#L855) (the IM
 gate of a payer with no open slot). [`handleTrade_wire`](Percolator/Verify/PromiseCoreTradeFwd.lean#L114) shows that a
 six-account mode-1 `Trade` meeting [`TradeWire`](Percolator/Verify/PromiseCoreTradeFwd.lean#L84) passes every account,
@@ -906,7 +911,8 @@ partial off-mark reduce). The kernel step is
 - **Off the mark the spread payer's own leg must be closed in full**
   ([`PayerOk`](Percolator/Verify/PromiseCoreTradeFwd.lean#L224)), while the receiver may close partially. An off-mark
   reduce whose payer keeps an open leg is **not proved**.
-- **Not proved:** ADL-reduced sides, unsettled legs, the clamped spread, an opening trade, modes 0, 2, 3 and 4, and
+- **Not proved:** whole-dispatch ADL-reduced trades (the kernel step `bilateralReduceCore` with either side closing in
+  full IS proved above), unsettled legs, the clamped spread, an opening trade, modes 0, 2, 3 and 4, and
   `TradeWithMatcher` (23).
 - The portfolios are not read back from the committed chain. `Reduced` is a statement about the run's post-state.
 
