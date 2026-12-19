@@ -979,87 +979,67 @@ private theorem withdraw_compute_eval_iff {rd : WithdrawRead} (hTot : 0 < rd.tot
       .ok (UInt64.ofNat (floorMulDiv rd.burn.toNat rd.ins.toNat rd.totSh.toNat)) := by
     simp only [Query.Scalar.mulDiv, hTotNe, hLiveFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
     rfl
-  have hCdIff : withdrawCheckCdEval rd c.slot = .ok () ↔
+  have hCdIff : (Query.Scalar.when (decide (rd.cd > 0)) (do
+        let cdUnlock ← Query.Scalar.add rd.depSlot rd.cd
+        Query.Scalar.require (decide (c.slot ≥ cdUnlock)) IErr.cooldownActive)).eval = .ok () ↔
       (0 < rd.cd → rd.depSlot.toNat + rd.cd.toNat ≤ c.slot.toNat) := by
-    unfold withdrawCheckCdEval Query.Scalar.add
-    by_cases hcd : rd.cd > 0
-    · simp only [hcd, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure,
-        throw, throwThe, MonadExceptOf.throw, true_imp_iff]
-      constructor
-      · intro h
-        by_cases hlt : rd.depSlot.toNat + rd.cd.toNat < 2 ^ 64
-        · simp only [hlt, ↓reduceIte] at h
-          by_cases hge : c.slot ≥ rd.depSlot + rd.cd
-          · have hge' := UInt64.le_iff_toNat_le.mp hge
-            rwa [u64_add_toNat_noWrap hlt] at hge'
-          · simp [hge] at h
-        · simp [hlt] at h
-      · intro hle
-        have hlt : rd.depSlot.toNat + rd.cd.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt hle c.slot.toNat_lt
-        have hge : c.slot ≥ rd.depSlot + rd.cd :=
-          UInt64.le_iff_toNat_le.mpr (by rwa [u64_add_toNat_noWrap hlt])
-        simp [hlt, hge]
-    · simp [hcd, Pure.pure, Except.pure]
-  have hCapIff (cap : UInt64) : withdrawCapEval rd c.slot = .ok cap ↔
+    rw [Query.Scalar.eval_ok_when]
+    simp only [decide_eq_true_eq, gt_iff_lt, Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_require]
+    constructor
+    · intro h hcd
+      obtain ⟨u, hAdd, hGe⟩ := h hcd
+      dsimp only [Query.Scalar.add] at hAdd
+      split at hAdd
+      · rename_i hlt
+        cases hAdd
+        have hle := UInt64.le_iff_toNat_le.mp hGe
+        rwa [u64_add_toNat_noWrap hlt] at hle
+      · cases hAdd
+    · intro h hcd
+      have hle := h hcd
+      have hlt : rd.depSlot.toNat + rd.cd.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt hle c.slot.toNat_lt
+      refine ⟨rd.depSlot + rd.cd, ?_, UInt64.le_iff_toNat_le.mpr (by rwa [u64_add_toNat_noWrap hlt])⟩
+      simp only [Query.Scalar.add, hlt, ↓reduceIte]
+  have hCapIff (cap : UInt64) : (Query.Scalar.ite (decide (rd.delay > 0)) (do
+        Query.Scalar.require (decide (rd.pendingSh > 0)) IErr.withdrawNotRequested
+        Query.Scalar.require (decide (rd.burn ≤ rd.pendingSh)) IErr.withdrawExceedsRequest
+        Query.Scalar.require (decide (c.slot ≥ rd.unlockSlot)) IErr.withdrawTimerActive
+        Query.Scalar.mulDiv rd.burn rd.exitCap rd.pendingSh)
+        (Pure.pure 0xFFFFFFFFFFFFFFFF)).eval = .ok cap ↔
       (0 < rd.delay → 0 < rd.pendingSh ∧ rd.burn ≤ rd.pendingSh ∧ rd.unlockSlot ≤ c.slot) ∧
       cap = (if rd.delay > 0 then
         UInt64.ofNat (floorMulDiv rd.burn.toNat rd.exitCap.toNat rd.pendingSh.toNat)
         else 0xFFFFFFFFFFFFFFFF) := by
-    unfold withdrawCapEval Query.Scalar.mulDiv
-    by_cases hd : rd.delay > 0
-    · simp only [hd, ↓reduceIte, true_imp_iff, throw, throwThe, MonadExceptOf.throw,
-        Bind.bind, Except.bind]
+    rw [Query.Scalar.eval_ok_ite]
+    simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_require, Query.Scalar.eval_ok_pure,
+      Query.exists_unit, decide_eq_true_eq, decide_eq_false_iff_not, gt_iff_lt]
+    by_cases hd : 0 < rd.delay
+    · simp only [hd, true_and, not_true_eq_false, false_and, or_false, true_imp_iff, ↓reduceIte]
       constructor
-      · intro h
-        by_cases hp : rd.pendingSh > 0
-        · by_cases hb : rd.burn ≤ rd.pendingSh
-          · by_cases hu : c.slot ≥ rd.unlockSlot
-            · simp only [hp, hb, hu, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
-              have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
-              have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
-                Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
-              simp only [hpNe, hFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte, Except.ok.injEq] at h
-              exact ⟨⟨hp, hb, hu⟩, h.symm⟩
-            · simp [hp, hb, hu] at h
-          · simp [hp, hb] at h
-        · simp [hp] at h
+      · rintro ⟨hp, hb, hu, hMd⟩
+        have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
+        have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
+        simp only [Query.Scalar.mulDiv, hpNe, hFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte,
+          Except.ok.injEq] at hMd
+        exact ⟨⟨hp, hb, hu⟩, hMd.symm⟩
       · rintro ⟨⟨hp, hb, hu⟩, rfl⟩
         have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
         have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
           Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
-        simp only [hp, hb, hu, hpNe, hFit, ne_eq, not_false_eq_true, and_self, decide_true,
-          Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        refine ⟨hp, hb, hu, ?_⟩
+        simp only [Query.Scalar.mulDiv, hpNe, hFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
         rfl
-    · simp only [hd, ↓reduceIte, false_imp_iff, true_and, Pure.pure, Except.pure, Except.ok.injEq, eq_comm]
-  have hGatesIff (pay : UInt64) : withdrawGatesEval rd pay = .ok () ↔
-      rd.minPayout ≤ pay ∧
-      (0 < pay → rd.wDex = true ∧ rd.wMkt = true ∧ rd.wDest = true ∧ rd.wVault = true ∧ rd.tokOk = true) := by
-    unfold withdrawGatesEval
-    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
-    by_cases hm : pay ≥ rd.minPayout
-    · simp only [hm, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, true_and]
-      by_cases hp : pay > 0
-      · simp only [hp, ↓reduceIte, true_imp_iff]
-        cases rd.wDex
-        · simp
-        cases rd.wMkt
-        · simp
-        cases rd.wDest
-        · simp
-        cases rd.wVault
-        · simp
-        cases rd.tokOk
-        all_goals simp
-      · simp [hp]
-    · simp [hm]
-  dsimp only [withdrawCompute, withdrawComputeEval]
-  simp only [Query.succeeds_bind, Pure.pure, Except.pure, Except.ok.injEq, hLiveOk,
-    exists_eq_left', Query.exists_unit, hCdIff, hCapIff, hGatesIff]
+    · simp only [hd, false_and, not_false_eq_true, true_and, false_or, false_imp_iff, ↓reduceIte, eq_comm]
+  unfold withdrawCompute withdrawComputeSpec
+  simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_when, Query.Scalar.eval_ok_require,
+    Query.Scalar.eval_ok_pure, Query.exists_unit, hCdIff, hCapIff, hLiveOk, Except.ok.injEq,
+    exists_eq_left', decide_eq_true_eq, gt_iff_lt]
   constructor
-  · rintro ⟨hCd, cap, ⟨hDel, rfl⟩, ⟨hMin, hPos⟩, rfl⟩
+  · rintro ⟨hCd, cap, ⟨hDel, rfl⟩, hMin, hPos, rfl⟩
     exact ⟨hCd, hDel, hMin, hPos, rfl⟩
   · rintro ⟨hCd, hDel, hMin, hPos, rfl⟩
-    exact ⟨hCd, _, ⟨hDel, rfl⟩, ⟨hMin, hPos⟩, rfl⟩
+    exact ⟨hCd, _, ⟨hDel, rfl⟩, hMin, hPos, rfl⟩
 
 /-- Exact evaluation characterization of Op 2 (`Withdraw`) covering both instant (`delay = 0`)
     and delayed (`delay > 0`) pools, and both zero-payout (reaped/empty market) and positive-payout runs. -/

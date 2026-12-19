@@ -631,43 +631,6 @@ def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     (poolDepositOp kind)
   log64 EVT_INS_DEPOSIT amount minted newTotSh nav
 
-/-- Queued-exit gate and reward cap for `Withdraw` (only when `delay > 0`): the burn must be covered by a
-    matured request (`0 < pending`, `burn ≤ pending`, `unlock ≤ curSlot`) and the result is
-    `capLimit = floor(burn * exitCapPayout / pending)`. With `delay = 0` there is no cap (`UInt64.max`). -/
-@[noinline] def exitCapLimit (rData : Ptr) (delay burn : UInt64) : SolanaM UInt64 := do
-  if delay > 0 then
-    let pendingSh ← loadU64 rData InsRecOff.pendingWithdrawShares
-    let unlockSlot ← loadU64 rData InsRecOff.withdrawUnlockSlot
-    SolanaM.require (pendingSh > 0) IErr.withdrawNotRequested
-    SolanaM.require (burn <= pendingSh) IErr.withdrawExceedsRequest
-    let curSlot ← getClockSlot
-    SolanaM.require (curSlot >= unlockSlot) IErr.withdrawTimerActive
-    let exitCap ← loadU64 rData InsRecOff.exitCapPayout
-    mulDiv64 burn exitCap pendingSh
-  else pure 0xFFFFFFFFFFFFFFFF
-
-/-- Consume `burn` of the queued request (only when `delay > 0`): the pending shares shrink, the remaining
-    exit cap shrinks by `capLimit`, and a fully consumed request clears its timer, request slot and cap. -/
-@[noinline] def commitExitQueue (rData : Ptr) (delay burn capLimit : UInt64) : SolanaM Unit := do
-  if delay > 0 then
-    let newPending := (← loadU64 rData InsRecOff.pendingWithdrawShares) - burn
-    storeU64 rData InsRecOff.pendingWithdrawShares newPending
-    if newPending == 0 then
-      storeU64 rData InsRecOff.withdrawRequestSlot 0
-      storeU64 rData InsRecOff.withdrawUnlockSlot 0
-      storeU64 rData InsRecOff.exitCapPayout 0
-    else
-      storeU64 rData InsRecOff.exitCapPayout ((← loadU64 rData InsRecOff.exitCapPayout) - capLimit)
-
-/-- A reaped market has no mapped data. Test its header before loading any fields. -/
-@[inline] def marketCash (eligible : Bool) (mData pData off : Ptr) : SolanaM UInt64 := do
-  if eligible then
-    if (← loadU32 mData MktOff.magic) == MAGIC_MARKET &&
-        (← loadU64 mData MktOff.marketId) == (← loadU64 pData InsPoolOff.marketId) then
-      loadU64 mData off
-    else pure 0
-  else pure 0
-
 inductive WithdrawPos where
   | pool | receipt | owner | dex | mkt | dest | mint | vault | token | core
 
@@ -726,104 +689,6 @@ open LeanSVM.Verify.Query
     dsimp only [Key.ptr, Key.get] at hk
     rw [hk, Bool.decide_or]
 
-@[inline] def withdrawCheckCdRun (a : WithdrawRead) (slot : UInt64) : SolanaM Unit := do
-  if a.cd > 0 then
-    let cdUnlock ← checkedAdd64 a.depSlot a.cd
-    SolanaM.require (slot >= cdUnlock) IErr.cooldownActive
-
-def withdrawCheckCdEval (a : WithdrawRead) (slot : UInt64) : Except UInt64 Unit := do
-  if a.cd > 0 then
-    let cdUnlock ← (Scalar.add a.depSlot a.cd).eval
-    if !(slot >= cdUnlock) then throw IErr.cooldownActive
-
-private theorem withdrawCheckCdValid (a : WithdrawRead) (slot : UInt64) (s : SvmState) :
-    withdrawCheckCdRun a slot s = result s (withdrawCheckCdEval a slot) := by
-  unfold withdrawCheckCdRun withdrawCheckCdEval
-  by_cases hcd : a.cd > 0
-  · simp only [hcd, ↓reduceIte, Bind.bind, SolanaM.bind, Except.bind, Pure.pure,
-      Except.pure, SolanaM.require, throw, throwThe, MonadExceptOf.throw]
-    rw [show checkedAdd64 a.depSlot a.cd s = result s (Scalar.add a.depSlot a.cd).eval from
-      (Scalar.add a.depSlot a.cd).valid s]
-    cases (Scalar.add a.depSlot a.cd).eval with
-    | error => rfl
-    | ok u =>
-      by_cases hu : slot ≥ u
-      · simp [hu, SolanaM.pure, result]
-      · simp [hu, SolanaM.fail, result]
-  · simp [hcd, Pure.pure, SolanaM.pure, Except.pure, result]
-
-@[inline] def withdrawCapRun (a : WithdrawRead) (slot : UInt64) : SolanaM UInt64 := do
-  if a.delay > 0 then
-    SolanaM.require (a.pendingSh > 0) IErr.withdrawNotRequested
-    SolanaM.require (a.burn <= a.pendingSh) IErr.withdrawExceedsRequest
-    SolanaM.require (slot >= a.unlockSlot) IErr.withdrawTimerActive
-    mulDiv64 a.burn a.exitCap a.pendingSh
-  else pure 0xFFFFFFFFFFFFFFFF
-
-def withdrawCapEval (a : WithdrawRead) (slot : UInt64) : Except UInt64 UInt64 := do
-  if a.delay > 0 then
-    if !(a.pendingSh > 0) then throw IErr.withdrawNotRequested
-    if !(a.burn <= a.pendingSh) then throw IErr.withdrawExceedsRequest
-    if !(slot >= a.unlockSlot) then throw IErr.withdrawTimerActive
-    (Scalar.mulDiv a.burn a.exitCap a.pendingSh).eval
-  else Pure.pure 0xFFFFFFFFFFFFFFFF
-
-private theorem withdrawCapValid (a : WithdrawRead) (slot : UInt64) (s : SvmState) :
-    withdrawCapRun a slot s = result s (withdrawCapEval a slot) := by
-  unfold withdrawCapRun withdrawCapEval
-  by_cases hd : a.delay > 0
-  · simp only [hd, ↓reduceIte, Bind.bind, SolanaM.bind, Except.bind, SolanaM.require,
-      throw, throwThe, MonadExceptOf.throw]
-    by_cases hp : a.pendingSh > 0
-    · by_cases hb : a.burn ≤ a.pendingSh
-      · by_cases hu : slot ≥ a.unlockSlot
-        · simp only [hp, hb, hu, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, SolanaM.pure]
-          exact (Scalar.mulDiv a.burn a.exitCap a.pendingSh).valid s
-        · simp [hp, hb, hu, SolanaM.pure, SolanaM.fail, result]
-      · simp [hp, hb, SolanaM.pure, SolanaM.fail, result]
-    · simp [hp, SolanaM.fail, result]
-  · simp [hd, Pure.pure, SolanaM.pure, Except.pure, result]
-
-@[inline] def withdrawGatesRun (a : WithdrawRead) (payout : UInt64) : SolanaM Unit := do
-  SolanaM.require (payout >= a.minPayout) IErr.minPayoutNotMet
-  if payout > 0 then
-    SolanaM.require a.wDex Err.invalidAccountData
-    SolanaM.require a.wMkt Err.invalidAccountData
-    SolanaM.require a.wDest Err.invalidAccountData
-    SolanaM.require a.wVault Err.invalidAccountData
-    SolanaM.require a.tokOk PErr.invalidTokenProg
-
-def withdrawGatesEval (a : WithdrawRead) (payout : UInt64) : Except UInt64 Unit := do
-  if !(payout >= a.minPayout) then throw IErr.minPayoutNotMet
-  if payout > 0 then
-    if !a.wDex then throw Err.invalidAccountData
-    if !a.wMkt then throw Err.invalidAccountData
-    if !a.wDest then throw Err.invalidAccountData
-    if !a.wVault then throw Err.invalidAccountData
-    if !a.tokOk then throw PErr.invalidTokenProg
-
-private theorem withdrawGatesValid (a : WithdrawRead) (payout : UInt64) (s : SvmState) :
-    withdrawGatesRun a payout s = result s (withdrawGatesEval a payout) := by
-  unfold withdrawGatesRun withdrawGatesEval
-  simp only [Bind.bind, SolanaM.bind, Except.bind, Pure.pure, Except.pure,
-    SolanaM.require, throw, throwThe, MonadExceptOf.throw]
-  by_cases hm : payout ≥ a.minPayout
-  · simp only [hm, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, SolanaM.pure]
-    by_cases hp : payout > 0
-    · simp only [hp, ↓reduceIte]
-      cases a.wDex
-      · rfl
-      cases a.wMkt
-      · rfl
-      cases a.wDest
-      · rfl
-      cases a.wVault
-      · rfl
-      cases a.tokOk
-      all_goals rfl
-    · simp [hp, SolanaM.pure, result]
-  · simp [hm, SolanaM.fail, result]
-
 @[inline] def mkWithdrawPlan (a : WithdrawRead) (capLimit livePayout : UInt64) : WithdrawPlan :=
   let payout := if livePayout <= capLimit then livePayout else capLimit
   let newRecSh := a.curSh - a.burn
@@ -835,49 +700,74 @@ private theorem withdrawGatesValid (a : WithdrawRead) (payout : UInt64) (s : Svm
   let newCap := if a.delay > 0 then (if newPending == 0 then 0 else a.exitCap - capLimit) else a.exitCap
   ⟨payout, capLimit, newTotSh, newRecSh, newMin, newPending, newReqSlot, newUnlock, newCap⟩
 
-@[inline] def withdrawComputeRun (a : WithdrawRead) (slot : UInt64) : SolanaM WithdrawPlan := do
-  withdrawCheckCdRun a slot
-  let capLimit ← withdrawCapRun a slot
-  let livePayout ← mulDiv64 a.burn a.ins a.totSh
+@[inline] def withdrawComputeSpec (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan := do
+  Scalar.when (a.cd > 0) do
+    let cdUnlock ← Scalar.add a.depSlot a.cd
+    Scalar.require (slot >= cdUnlock) IErr.cooldownActive
+  let capLimit ← Scalar.ite (a.delay > 0)
+    (do
+      Scalar.require (a.pendingSh > 0) IErr.withdrawNotRequested
+      Scalar.require (a.burn <= a.pendingSh) IErr.withdrawExceedsRequest
+      Scalar.require (slot >= a.unlockSlot) IErr.withdrawTimerActive
+      Scalar.mulDiv a.burn a.exitCap a.pendingSh)
+    (Pure.pure 0xFFFFFFFFFFFFFFFF)
+  let livePayout ← Scalar.mulDiv a.burn a.ins a.totSh
   let plan := mkWithdrawPlan a capLimit livePayout
-  withdrawGatesRun a plan.payout
+  Scalar.require (plan.payout >= a.minPayout) IErr.minPayoutNotMet
+  Scalar.when (plan.payout > 0) do
+    Scalar.require a.wDex Err.invalidAccountData
+    Scalar.require a.wMkt Err.invalidAccountData
+    Scalar.require a.wDest Err.invalidAccountData
+    Scalar.require a.wVault Err.invalidAccountData
+    Scalar.require a.tokOk PErr.invalidTokenProg
   return plan
 
-def withdrawComputeEval (a : WithdrawRead) (slot : UInt64) : Except UInt64 WithdrawPlan := do
-  withdrawCheckCdEval a slot
-  let capLimit ← withdrawCapEval a slot
-  let livePayout ← (Scalar.mulDiv a.burn a.ins a.totSh).eval
+@[inline] def withdrawComputeRun (a : WithdrawRead) (slot : UInt64) : SolanaM WithdrawPlan := do
+  let _ ← if a.cd > 0 then do
+    let cdUnlock ← checkedAdd64 a.depSlot a.cd
+    SolanaM.require (slot >= cdUnlock) IErr.cooldownActive
+  else Pure.pure ()
+  let capLimit ← if a.delay > 0 then do
+    SolanaM.require (a.pendingSh > 0) IErr.withdrawNotRequested
+    SolanaM.require (a.burn <= a.pendingSh) IErr.withdrawExceedsRequest
+    SolanaM.require (slot >= a.unlockSlot) IErr.withdrawTimerActive
+    mulDiv64 a.burn a.exitCap a.pendingSh
+  else Pure.pure 0xFFFFFFFFFFFFFFFF
+  let livePayout ← mulDiv64 a.burn a.ins a.totSh
   let plan := mkWithdrawPlan a capLimit livePayout
-  withdrawGatesEval a plan.payout
-  Pure.pure plan
+  SolanaM.require (plan.payout >= a.minPayout) IErr.minPayoutNotMet
+  let _ ← if plan.payout > 0 then do
+    SolanaM.require a.wDex Err.invalidAccountData
+    SolanaM.require a.wMkt Err.invalidAccountData
+    SolanaM.require a.wDest Err.invalidAccountData
+    SolanaM.require a.wVault Err.invalidAccountData
+    SolanaM.require a.tokOk PErr.invalidTokenProg
+  else Pure.pure ()
+  return plan
 
-private theorem withdrawComputeValid (a : WithdrawRead) (slot : UInt64) (s : SvmState) :
-    withdrawComputeRun a slot s = result s (withdrawComputeEval a slot) := by
-  unfold withdrawComputeRun withdrawComputeEval
-  simp only [Bind.bind, SolanaM.bind, Except.bind, Pure.pure, SolanaM.pure, Except.pure]
-  rw [withdrawCheckCdValid a slot s]
-  cases withdrawCheckCdEval a slot with
-  | error => rfl
-  | ok _ =>
-    dsimp only [result]
-    rw [withdrawCapValid a slot s]
-    cases withdrawCapEval a slot with
-    | error => rfl
-    | ok capLimit =>
-      dsimp only [result]
-      rw [show mulDiv64 a.burn a.ins a.totSh s = result s (Scalar.mulDiv a.burn a.ins a.totSh).eval from
-        (Scalar.mulDiv a.burn a.ins a.totSh).valid s]
-      cases (Scalar.mulDiv a.burn a.ins a.totSh).eval with
-      | error => rfl
-      | ok livePayout =>
-        dsimp only [result]
-        rw [withdrawGatesValid a (mkWithdrawPlan a capLimit livePayout).payout s]
-        cases withdrawGatesEval a (mkWithdrawPlan a capLimit livePayout).payout with
-        | error => rfl
-        | ok _ => rfl
+private theorem withdrawCompute_run_eq (a : WithdrawRead) (slot : UInt64) :
+    (withdrawComputeSpec a slot).run = withdrawComputeRun a slot := by
+  have hAssoc : ∀ {α β γ} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
+      (m.bind f).bind g = m.bind (fun x => (f x).bind g) := by
+    intro α β γ m f g
+    funext s
+    dsimp only [SolanaM.bind]
+    cases m s
+    all_goals rfl
+  have hPure : ∀ {α β} (x : α) (f : α → SolanaM β), (SolanaM.pure x).bind f = f x :=
+    fun _ _ => rfl
+  have hIte : ∀ {α β} (p : Prop) [Decidable p] (t e : SolanaM α) (f : α → SolanaM β),
+      (if p then t else e).bind f = if p then t.bind f else e.bind f := by
+    intro α β p _ t e f
+    split
+    all_goals rfl
+  simp only [withdrawComputeSpec, withdrawComputeRun, Scalar.when, Scalar.ite, Scalar.require,
+    Scalar.add, Scalar.mulDiv, Scalar.bind, Scalar.pure, Bind.bind, Pure.pure, decide_eq_true_eq,
+    hIte, hAssoc, hPure]
 
 @[inline] def withdrawCompute (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan :=
-  ⟨withdrawComputeRun a slot, withdrawComputeEval a slot, withdrawComputeValid a slot⟩
+  ⟨withdrawComputeRun a slot, (withdrawComputeSpec a slot).eval,
+    fun s => withdrawCompute_run_eq a slot ▸ (withdrawComputeSpec a slot).valid s⟩
 
 end WithdrawScalar
 

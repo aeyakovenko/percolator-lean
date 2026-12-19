@@ -20799,7 +20799,7 @@ mod tests {
 
     #[test]
     fn boring_99_issue235_short_account_guards() {
-        let assert_clean_guard = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair], label: &str| {
+        let assert_clean_guard = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair], expected_err: &str, label: &str| {
             svm.expire_blockhash();
             let tx = Transaction::new_signed_with_payer(
                 &[ix],
@@ -20817,9 +20817,9 @@ mod tests {
                 label, dbg
             );
             assert!(
-                dbg.contains("InvalidAccountData") || dbg.contains("Custom("),
-                "{}: expected clean program/custom error, got: {}",
-                label, dbg
+                dbg.contains(expected_err),
+                "{}: expected exact error `{}`, got: {}",
+                label, expected_err, dbg
             );
         };
 
@@ -20838,6 +20838,7 @@ mod tests {
             ix_close_account(e.prog_id, short_core, e.admin.pubkey(), e.payer.pubkey()),
             &e.payer,
             &[&e.payer, &e.admin],
+            "InvalidAccountData",
             "Core Op 19 CloseAccount with 0-byte Core-owned account",
         );
 
@@ -20892,6 +20893,7 @@ mod tests {
             ),
             &e.payer,
             &[&e.payer, &lp_kp],
+            "InvalidAccountData",
             "Vault Op 3 WithdrawVault with 0-byte vaultPfl",
         );
         e.svm.set_account(pv_pfl, pv_pfl_saved.clone()).unwrap();
@@ -20916,6 +20918,7 @@ mod tests {
             ),
             &e.payer,
             &[&e.payer],
+            "Custom(505)",
             "Vault Op 4 TakeoverLiquidate with 0-byte vaultFeeTok",
         );
         e.svm.set_account(pv_fee_tok, pv_fee_tok_saved).unwrap();
@@ -20941,6 +20944,7 @@ mod tests {
             ix_settle_matured.clone(),
             &e.payer,
             &[&e.payer],
+            "InvalidAccountData",
             "Vault Op 9 SettleMatured with 0-byte dex",
         );
         e.svm.set_account(e.dex, dex_saved).unwrap();
@@ -20957,6 +20961,7 @@ mod tests {
             ix_settle_matured,
             &e.payer,
             &[&e.payer],
+            "InvalidAccountData",
             "Vault Op 9 SettleMatured with 0-byte vaultPfl",
         );
         e.svm.set_account(pv_pfl, pv_pfl_saved).unwrap();
@@ -21032,6 +21037,7 @@ mod tests {
             ),
             &e.payer,
             &[&e.payer, &bidder, &bid_rec_kp],
+            "Custom(413)",
             "Reward Op 2 SubmitBid with 0-byte targetEscrow",
         );
     }

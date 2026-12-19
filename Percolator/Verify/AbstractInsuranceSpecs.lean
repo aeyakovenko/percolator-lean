@@ -11,28 +11,6 @@ open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem_sub stackOnly_preserves_hdr st
 set_option autoImplicit false
 namespace Percolator.Verify.AbstractInsuranceSpecs
 open Kit
-/-- Only a live market of the same generation contributes cash. A failed header test
-returns zero without evaluating any market field. -/
-theorem marketCash_run (s : SvmState) (eligible : Bool) (m p off : Ptr) :
-    marketCash eligible m p off s = .ok
-      (if eligible && s.readU32 (m + MktOff.magic) == MAGIC_MARKET &&
-          s.readU64 (m + MktOff.marketId) == s.readU64 (p + InsPoolOff.marketId)
-        then s.readU64 (m + off) else 0) s := by
-  cases eligible
-  · rfl
-  simp only [marketCash, Bool.true_and, ↓reduceIte, Bind.bind, SolanaM.bind,
-    loadU32, rawLoadU32, loadU64, rawLoadU64]
-  split
-  all_goals rfl
-
-private theorem peel_marketCash {α : Type} {eligible : Bool} {m p off : Ptr} {f : UInt64 → SolanaM α}
-    {s t : SvmState} {r : α} (h : (marketCash eligible m p off >>= f) s = .ok r t) :
-    f (if eligible && s.readU32 (m + MktOff.magic) == MAGIC_MARKET &&
-          s.readU64 (m + MktOff.marketId) == s.readU64 (p + InsPoolOff.marketId)
-        then s.readU64 (m + off) else 0) s = .ok r t := by
-  rw [CheckedDispatch.bind_ok (marketCash_run ..)] at h
-  exact h
-
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.TxCpiFrameAuto (CfgEq)
 open TypedModuleMathAndIns
@@ -374,81 +352,6 @@ theorem Kit.depositK_run {k : UInt8} {input : Ptr} {s s' : SvmState} (hSp : Math
         SvmState.readU64_writeU64_same, minShares_deposit_nat, u64_add_toNat_noWrap hadd, hRsh, hRmin]
       by_cases hM0 : s.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = 0
       all_goals simp [recInitShares, hM0]
-theorem Kit.exitCapOfRun {β : Type} {rData : Ptr} {delay burn : UInt64} {f : UInt64 → SolanaM β} {r : β}
-    {s t : SvmState} (room : StackRoom s 49) (run : (exitCapLimit rData delay burn >>= f) s = .ok r t) :
-    ∃ c u, SymExec.SymFrame (fun _ => False) s u ∧ StackStep s u 48 ∧ CfgEq s u ∧ u.cpiTrace = s.cpiTrace ∧
-      (delay = 0 → c = 0xFFFFFFFFFFFFFFFF) ∧ (inAccMem rData InsRecOff.size.toNat → 0 < delay.toNat →
-        0 < (s.readU64 (rData + InsRecOff.pendingWithdrawShares)).toNat ∧
-        burn.toNat ≤ (s.readU64 (rData + InsRecOff.pendingWithdrawShares)).toNat ∧
-        (s.readU64 (rData + InsRecOff.withdrawUnlockSlot)).toNat ≤ s.slot.toNat ∧
-        c.toNat = MathSpecs.floorMulDiv burn.toNat (s.readU64 (rData + InsRecOff.exitCapPayout)).toNat
-          (s.readU64 (rData + InsRecOff.pendingWithdrawShares)).toNat) ∧ f c u = .ok r t := by
-  unfold exitCapLimit at run
-  svm_symexec +split run using [ins_clock_cpi]
-  · refine ⟨_, _, hframe, hstack, hgetClockSlot.trans (CfgEq.mulDiv64 hmulDiv),
-      (cpiTrace_mulDiv64 _ _ _ _ _ _ hmulDiv).trans hgetClockSlot_1,
-      fun h0 => absurd (h0 ▸ hc) (by decide), fun (hv : SpanValid rData InsRecOff.size) _ =>
-      ⟨hmulDiv_1, UInt64.le_iff_toNat_le.mp hreq_1, UInt64.le_iff_toNat_le.mp hreq_2, ?_⟩, run⟩
-    rwa [show s₁.readU64 (rData + InsRecOff.exitCapPayout) = s.readU64 _ by svm_frame_close] at hmulDiv_2
-  · exact ⟨_, _, .refl _ _, .refl _ _, CfgEq.refl _, rfl, fun _ => rfl,
-      fun _ hGt => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr hGt) hc, run⟩
-local macro "commitExitPost% " u:ident s:ident rData:ident delay:ident burn:ident cap:ident : term =>
-  `((SpanValid $rData InsRecOff.size → 0 < ($delay).toNat →
-      ($u).readU64 ($rData + InsRecOff.pendingWithdrawShares) =
-        ($s).readU64 ($rData + InsRecOff.pendingWithdrawShares) - $burn ∧
-      (($s).readU64 ($rData + InsRecOff.pendingWithdrawShares) - $burn = 0 →
-        ($u).readU64 ($rData + InsRecOff.withdrawRequestSlot) = 0 ∧
-        ($u).readU64 ($rData + InsRecOff.withdrawUnlockSlot) = 0 ∧
-        ($u).readU64 ($rData + InsRecOff.exitCapPayout) = 0) ∧
-      (($s).readU64 ($rData + InsRecOff.pendingWithdrawShares) - $burn ≠ 0 →
-        ($u).readU64 ($rData + InsRecOff.withdrawRequestSlot) =
-          ($s).readU64 ($rData + InsRecOff.withdrawRequestSlot) ∧
-        ($u).readU64 ($rData + InsRecOff.withdrawUnlockSlot) =
-          ($s).readU64 ($rData + InsRecOff.withdrawUnlockSlot) ∧
-        ($u).readU64 ($rData + InsRecOff.exitCapPayout) =
-          ($s).readU64 ($rData + InsRecOff.exitCapPayout) - $cap)))
-private theorem commitExitCore {β : Type} {rData : Ptr} {delay burn cap : UInt64} {f : Unit → SolanaM β} {r : β}
-    {s t : SvmState} (run : (commitExitQueue rData delay burn cap >>= f) s = .ok r t) :
-    ∃ u, SymExec.SymFrame (SymExec.WSpan (rData + InsRecOff.pendingWithdrawShares) 40) s u ∧
-      StackStep s u 0 ∧ CfgEq s u ∧ u.cpiTrace = s.cpiTrace ∧ commitExitPost% u s rData delay burn cap ∧
-      f () u = .ok r t := by
-  unfold commitExitQueue at run
-  svm_symexec +split run
-  · have ⟨cg, ct⟩ : CfgEq s s₄ ∧ s₄.cpiTrace = s.cpiTrace := by
-      subst hs₄ hs₃ hs₂ hs₁
-      exact ⟨CfgEq.refl _, rfl⟩
-    exact ⟨_, by svm_frame_close, hstack, cg, ct, fun hv _ => ⟨by svm_frame_close,
-      fun _ => ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close⟩, fun h => absurd hc_1 h⟩, run⟩
-  · have ⟨cg, ct⟩ : CfgEq s s₂ ∧ s₂.cpiTrace = s.cpiTrace := by
-      subst hs₂ hs₁
-      exact ⟨CfgEq.refl _, rfl⟩
-    exact ⟨_, by svm_frame_close, hstack, cg, ct, fun hv _ => ⟨by svm_frame_close, fun h => absurd h hc_1,
-      fun _ => ⟨by svm_frame_close, by svm_frame_close, by rw [hs₂, SvmState.readU64_writeU64_same,
-        show s₁.readU64 (rData + InsRecOff.exitCapPayout) = s.readU64 _ by svm_frame_close]⟩⟩, run⟩
-  · exact ⟨s, .refl _ _, .refl _ _, CfgEq.refl _, rfl,
-      fun _ h => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr h) hc, run⟩
-theorem Kit.commitExitFrame {β : Type} {rData : Ptr} {delay burn cap : UInt64} {f : Unit → SolanaM β} {r : β}
-    {s t : SvmState} (run : (commitExitQueue rData delay burn cap >>= f) s = .ok r t) :
-    ∃ u, SymExec.SymFrame (SymExec.WSpan (rData + InsRecOff.pendingWithdrawShares) 40) s u ∧
-      StackStep s u 0 ∧ CfgEq s u ∧ commitExitPost% u s rData delay burn cap ∧ f () u = .ok r t :=
-  let ⟨u, hf, hs, hc, _, hq, hn⟩ := commitExitCore run
-  ⟨u, hf, hs, hc, hq, hn⟩
-theorem Kit.withdrawCooldown {β : Type} {s t : SvmState} {rData : Ptr} {cd : UInt64} {f : SolanaM β} {r : β}
-    (room : 41 ≤ s.stackSp.toNat) (h : (do
-      if cd > 0 then
-        let curSlot ← InsuranceModule.getClockSlot
-        let depSlot ← loadU64 rData InsRecOff.lastDepositSlot
-        let unlockSlot ← checkedAdd64 depSlot cd
-        SolanaM.require (curSlot >= unlockSlot) IErr.cooldownActive
-      f) s = .ok r t) :
-    ∃ u, SymExec.SymFrame (fun _ => False) s u ∧ StackStep s u 40 ∧ CfgEq s u ∧ u.cpiTrace = s.cpiTrace ∧
-      (0 < cd.toNat → (u.readU64 (rData + InsRecOff.lastDepositSlot)).toNat + cd.toNat ≤ s.slot.toNat) ∧
-      f u = .ok r t := by
-  svm_symexec +split h using [ins_clock_cpi]
-  · exact ⟨s₁, hframe, hstack, hgetClockSlot, hgetClockSlot_1,
-      fun _ => u64_add_toNat_noWrap hadd ▸ UInt64.le_iff_toNat_le.mp hreq, h⟩
-  · exact ⟨s, .refl _ _, .refl _ _, CfgEq.refl _, rfl,
-      fun hp => absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr hp) hc, h⟩
 theorem Kit.withdrawPost {I S b p r I' S' r' : UInt64} {F F' : Nat} {res res' : Bool} {W : Prop} (hS : 0 < S.toNat)
     (hb : b.toNat ≤ r.toNat) (hr : r.toNat ≤ S.toNat) (hp : p.toNat ≤ b.toNat * I.toNat / S.toNat) (hI : I' = I - p)
     (hF : F' = F) (hS' : S' = S - b) (hres : res' = res) (hR : r' = r - b) (hW : W) :
@@ -841,7 +744,7 @@ structure Kit.WithdrawReadFacts (k : UInt8)
   wVaultEq : a.wVault = (s.readU8 (vaultPda + ABI.accIsWritableOffset) != 0)
   tokOkEq : a.tokOk = decide (accKey s tokProg = splTokenProgId ∨ accKey s tokProg = splToken2022ProgId)
 
-/-- Exact post-clock plan properties extracted from `withdrawComputeEval`. -/
+/-- Exact post-clock plan properties extracted from `(withdrawCompute a slot).eval`. -/
 structure Kit.WithdrawPlanFacts (a : WithdrawRead) (slot capLimit livePayout : UInt64)
     (plan : WithdrawPlan) : Prop where
   cdOk : 0 < a.cd.toNat → a.depSlot.toNat + a.cd.toNat < 2 ^ 64 ∧ a.depSlot.toNat + a.cd.toNat ≤ slot.toNat
@@ -990,113 +893,57 @@ theorem Kit.withdrawQueryRun_ok {k : UInt8}
 
 /-- Pure extraction of cooldown, queue cap, live pro-rata payout, `minPayout`, and CPI gates. -/
 theorem Kit.withdrawComputeEval_ok {a : WithdrawRead} {slot : UInt64} {plan : WithdrawPlan}
-    (h : withdrawComputeEval a slot = .ok plan) :
+    (h : (withdrawCompute a slot).eval = .ok plan) :
     ∃ capLimit livePayout : UInt64, WithdrawPlanFacts a slot capLimit livePayout plan := by
-  unfold withdrawComputeEval at h
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at h
-  cases hcd : withdrawCheckCdEval a slot with
-  | error => simp [hcd] at h
-  | ok _ =>
-    rw [hcd] at h
-    dsimp only at h
-    cases hcap : withdrawCapEval a slot with
-    | error => simp [hcap] at h
-    | ok capLimit =>
-      rw [hcap] at h
-      dsimp only at h
-      cases hlive : (Query.Scalar.mulDiv a.burn a.ins a.totSh).eval with
-      | error => simp [hlive] at h
-      | ok livePayout =>
-        rw [hlive] at h
-        dsimp only at h
-        cases hgates : withdrawGatesEval a (mkWithdrawPlan a capLimit livePayout).payout with
-        | error => simp [hgates] at h
-        | ok _ =>
-          rw [hgates] at h
-          dsimp only at h
-          have hPlan : plan = mkWithdrawPlan a capLimit livePayout := (Except.ok.inj h).symm
-          have hCdOk : 0 < a.cd.toNat →
-              a.depSlot.toNat + a.cd.toNat < 2 ^ 64 ∧ a.depSlot.toNat + a.cd.toNat ≤ slot.toNat := by
-            intro hpos
-            have hgt : a.cd > 0 := (UInt64.lt_iff_toNat_lt (a := 0)).mpr hpos
-            unfold withdrawCheckCdEval Query.Scalar.add at hcd
-            by_cases hnw : a.depSlot.toNat + a.cd.toNat < 2 ^ 64
-            · by_cases hge : slot ≥ a.depSlot + a.cd
-              · have hle := UInt64.le_iff_toNat_le.mp hge
-                rw [u64_add_toNat_noWrap hnw] at hle
-                exact ⟨hnw, hle⟩
-              · simp [hgt, hnw, hge, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hcd
-            · simp [hgt, hnw, Bind.bind, Except.bind] at hcd
-          have hCapZero : a.delay = 0 → capLimit = 0xFFFFFFFFFFFFFFFF := by
-            intro h0
-            unfold withdrawCapEval at hcap
-            rw [h0] at hcap
-            simp only [show ¬ ((0 : UInt64) > 0) from by decide, ↓reduceIte, Pure.pure, Except.pure,
-              Except.ok.injEq] at hcap
-            exact hcap.symm
-          have hCapPos : 0 < a.delay.toNat →
-              0 < a.pendingSh.toNat ∧ a.burn.toNat ≤ a.pendingSh.toNat ∧ a.unlockSlot.toNat ≤ slot.toNat ∧
-              capLimit.toNat = MathSpecs.floorMulDiv a.burn.toNat a.exitCap.toNat a.pendingSh.toNat := by
-            intro hd
-            have hgt : a.delay > 0 := (UInt64.lt_iff_toNat_lt (a := 0)).mpr hd
-            unfold withdrawCapEval Query.Scalar.mulDiv at hcap
-            simp only [hgt, ↓reduceIte, Bind.bind, Except.bind, throw, throwThe, MonadExceptOf.throw] at hcap
-            by_cases hp : a.pendingSh > 0
-            · by_cases hb : a.burn ≤ a.pendingSh
-              · by_cases hu : slot ≥ a.unlockSlot
-                · simp only [hp, hb, hu, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hcap
-                  split at hcap
-                  · rename_i hmd
-                    have hEq := Except.ok.inj hcap
-                    rw [← hEq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hmd.2]
-                    exact ⟨UInt64.lt_iff_toNat_lt.mp hp, UInt64.le_iff_toNat_le.mp hb,
-                      UInt64.le_iff_toNat_le.mp hu, rfl⟩
-                  · cases hcap
-                · simp [hp, hb, hu] at hcap
-              · simp [hp, hb] at hcap
-            · simp [hp] at hcap
-          have hLive : 0 < a.totSh.toNat ∧
-              livePayout.toNat = MathSpecs.floorMulDiv a.burn.toNat a.ins.toNat a.totSh.toNat := by
-            dsimp only [Query.Scalar.mulDiv] at hlive
-            split at hlive
-            · rename_i hmd
-              have hEq := Except.ok.inj hlive
-              rw [← hEq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hmd.2]
-              exact ⟨Nat.pos_of_ne_zero fun hz => hmd.1 (UInt64.toNat_inj.mp hz), rfl⟩
-            · cases hlive
-          have hGates : a.minPayout ≤ plan.payout ∧ (0 < plan.payout →
-              a.wDex = true ∧ a.wMkt = true ∧ a.wDest = true ∧ a.wVault = true ∧ a.tokOk = true) := by
-            rw [← hPlan] at hgates
-            unfold withdrawGatesEval at hgates
-            simp only [Bind.bind, Except.bind, Pure.pure, Except.pure,
-              throw, throwThe, MonadExceptOf.throw] at hgates
-            by_cases hm : plan.payout ≥ a.minPayout
-            · simp only [hm, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hgates
-              refine ⟨hm, fun hpos => ?_⟩
-              simp only [hpos, ↓reduceIte] at hgates
-              cases hdex : a.wDex
-              · rw [hdex] at hgates
-                cases hgates
-              rw [hdex] at hgates
-              cases hmkt : a.wMkt
-              · rw [hmkt] at hgates
-                cases hgates
-              rw [hmkt] at hgates
-              cases hdest : a.wDest
-              · rw [hdest] at hgates
-                cases hgates
-              rw [hdest] at hgates
-              cases hvlt : a.wVault
-              · rw [hvlt] at hgates
-                cases hgates
-              rw [hvlt] at hgates
-              cases htok : a.tokOk
-              · rw [htok] at hgates
-                cases hgates
-              exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-            · simp [hm] at hgates
-          exact ⟨capLimit, livePayout,
-            ⟨hCdOk, hCapZero, hCapPos, hLive.1, hLive.2, hPlan, hGates.1, hGates.2⟩⟩
+  unfold withdrawCompute withdrawComputeSpec at h
+  simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_when, Query.Scalar.eval_ok_ite,
+    Query.Scalar.eval_ok_require, Query.Scalar.eval_ok_pure, Query.exists_unit,
+    decide_eq_true_eq, decide_eq_false_iff_not, gt_iff_lt] at h
+  obtain ⟨hCd, capLimit, hCap, livePayout, hLive, hMin, hPos, hPlan⟩ := h
+  have hCdOk : 0 < a.cd.toNat →
+      a.depSlot.toNat + a.cd.toNat < 2 ^ 64 ∧ a.depSlot.toNat + a.cd.toNat ≤ slot.toNat := by
+    intro hpos
+    obtain ⟨u, hAdd, hGe⟩ := hCd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr hpos)
+    dsimp only [Query.Scalar.add] at hAdd
+    split at hAdd
+    · rename_i hnw
+      cases hAdd
+      have hle := UInt64.le_iff_toNat_le.mp hGe
+      rw [u64_add_toNat_noWrap hnw] at hle
+      exact ⟨hnw, hle⟩
+    · cases hAdd
+  have hCapZero : a.delay = 0 → capLimit = 0xFFFFFFFFFFFFFFFF := by
+    intro h0
+    rcases hCap with ⟨hd, _⟩ | ⟨_, heq⟩
+    · exact absurd (h0 ▸ hd) (by decide)
+    · exact heq.symm
+  have hCapPos : 0 < a.delay.toNat →
+      0 < a.pendingSh.toNat ∧ a.burn.toNat ≤ a.pendingSh.toNat ∧ a.unlockSlot.toNat ≤ slot.toNat ∧
+      capLimit.toNat = MathSpecs.floorMulDiv a.burn.toNat a.exitCap.toNat a.pendingSh.toNat := by
+    intro hd
+    have hgt : 0 < a.delay := (UInt64.lt_iff_toNat_lt (a := 0)).mpr hd
+    rcases hCap with ⟨_, hp, hb, hu, hMd⟩ | ⟨hnd, _⟩
+    · dsimp only [Query.Scalar.mulDiv] at hMd
+      split at hMd
+      · rename_i hmd
+        have hEq := Except.ok.inj hMd
+        rw [← hEq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hmd.2]
+        exact ⟨UInt64.lt_iff_toNat_lt.mp hp, UInt64.le_iff_toNat_le.mp hb,
+          UInt64.le_iff_toNat_le.mp hu, rfl⟩
+      · cases hMd
+    · exact absurd hgt hnd
+  have hLiveOk : 0 < a.totSh.toNat ∧
+      livePayout.toNat = MathSpecs.floorMulDiv a.burn.toNat a.ins.toNat a.totSh.toNat := by
+    dsimp only [Query.Scalar.mulDiv] at hLive
+    split at hLive
+    · rename_i hmd
+      have hEq := Except.ok.inj hLive
+      rw [← hEq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hmd.2]
+      exact ⟨Nat.pos_of_ne_zero fun hz => hmd.1 (UInt64.toNat_inj.mp hz), rfl⟩
+    · cases hLive
+  have hPlanEq : plan = mkWithdrawPlan a capLimit livePayout := hPlan.symm
+  exact ⟨capLimit, livePayout,
+    ⟨hCdOk, hCapZero, hCapPos, hLiveOk.1, hLiveOk.2, hPlanEq, hPlanEq ▸ hMin, hPlanEq ▸ hPos⟩⟩
 
 /-- Intermediate state after the 1 pool write and 6 receipt writes of `handleWithdrawK`. -/
 abbrev Kit.withdrawMidState (s1 : SvmState) (pool receipt : AccountView) (plan : WithdrawPlan) : SvmState :=
@@ -1159,8 +1006,7 @@ theorem Kit.withdrawKPeel {k : UInt8} {input : Ptr} {s s' : SvmState}
   obtain ⟨curSlot, s1, hClk, h2⟩ := (bind_ok_iff ..).mp h1
   obtain ⟨plan, s2, hComp, h3⟩ := (bind_ok_iff ..).mp h2
   rw [(withdrawCompute a curSlot).valid s1] at hComp
-  change Query.result s1 (withdrawComputeEval a curSlot) = .ok plan s2 at hComp
-  cases hEval : withdrawComputeEval a curSlot with
+  cases hEval : (withdrawCompute a curSlot).eval with
   | error => simp [hEval, Query.result] at hComp
   | ok p0 =>
     rw [hEval] at hComp

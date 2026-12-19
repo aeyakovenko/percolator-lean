@@ -845,7 +845,7 @@ theorem linked_core_debit_realizes_contract
   have hDst72 : 72 ≤ (s.readU64 (accPtr ACC_MEM_LO views 3 + ABI.accDataLenOffset)).toNat := by
     rw [← readChainAcctFromSlot_size s dst (accPtr ACC_MEM_LO views 3) (db dst).executable, hEncDst, hInitDst.2.1]
     decide
-  have hBaseSlot {j : Nat} {kKey : Pubkey} (hj : j < 7)
+  have hBaseSlot {j : Nat} {kKey : Pubkey}
       (hEnc : readChainAcctFromSlot s kKey (accPtr ACC_MEM_LO views j) (db kKey).executable = db kKey) :
       ∀ i, i < (db kKey).data.size →
         s.mem (dataPtr (accPtr ACC_MEM_LO views j) + UInt64.ofNat i) = byteArrayRead (db kKey).data i := by
@@ -867,7 +867,7 @@ theorem linked_core_debit_realizes_contract
     have hSz : (db kKey).data.size = (s.readU64 (accPtr ACC_MEM_LO views j + ABI.accDataLenOffset)).toNat := by
       rw [← hEnc, readChainAcctFromSlot_size]
     have hReg := record checks.valid (hLt j hj) (checks.nd j hj) (UInt64.le_refl _)
-    exact (rb_u64_of_mem (fun i hi => (hBaseSlot hj hEnc i (hSz.symm ▸ hi)).symm) hReg.span (hSz ▸ hFit)).symm
+    exact (rb_u64_of_mem (fun i hi => (hBaseSlot hEnc i (hSz.symm ▸ hi)).symm) hReg.span (hSz ▸ hFit)).symm
   have hNW0 : (dataPtr (accPtr ACC_MEM_LO views 0)).toNat + Dex.size.toNat ≤ 2 ^ 64 := hL0 ▸ hNoWrapSlot (by decide)
   have hNW1 : (dataPtr (accPtr ACC_MEM_LO views 1)).toNat + Market.size.toNat ≤ 2 ^ 64 := hL1 ▸ hNoWrapSlot (by decide)
   have hNWCash : (dataPtr (accPtr ACC_MEM_LO views 1) + bkt.cash).toNat + 8 ≤ 2 ^ 64 := by
@@ -957,7 +957,7 @@ theorem linked_core_debit_realizes_contract
               (checks.nd 0 (by decide)) (checks.nd 1 (by decide)) (by omega) (hSz ▸ hi),
         mem_writeU64_outside_u64 _ _ _ _ hNWCash fun q hq =>
             disj_same_slot_byte (hSzMkt.symm ▸ hNW1) (hSzMkt.symm ▸ bkt.cashFits) hi hq (by omega)]
-      exact hBaseSlot (by decide) hEncMkt i hi
+      exact hBaseSlot hEncMkt i hi
     rw [hMktCt]
     have hPre := hEncMkt
     simp only [readChainAcctFromSlot] at hPre ⊢
@@ -1050,7 +1050,7 @@ theorem linked_core_debit_realizes_contract
         mem_writeU64_outside_u64 _ _ _ _ hNWCash fun q hq =>
             disj_slot_field checks.valid (hLt 1 (by decide)) (hLt 0 (by decide)) (by decide)
               (checks.nd 1 (by decide)) (checks.nd 0 (by decide)) (by omega) (hSz ▸ hi)]
-      exact hBaseSlot (by decide) hEncDex i hi
+      exact hBaseSlot hEncDex i hi
     rw [hDexCt]
     have hPre := hEncDex
     simp only [readChainAcctFromSlot] at hPre ⊢
@@ -1076,7 +1076,7 @@ theorem linked_core_debit_realizes_contract
       rw [transferBalanceWrites_disj_self checks.valid (hLt 5 (by decide)) (hLt 3 (by decide))
           (checks.nd 5 (by decide)) (checks.nd 3 (by decide)) hSrc72 hDst72 hSplFrame hPair rfl (hSz ▸ hi) hOut,
         hStgAvoidOther hj hNE0 hNE1 (hSz ▸ hi)]
-      exact hBaseSlot hj hEnc i hi
+      exact hBaseSlot hEnc i hi
     have hPre := hEnc
     simp only [readChainAcctFromSlot] at hPre ⊢
     have hOwnEq : readPubkey t (ownerPtr (accPtr ACC_MEM_LO views j)) =

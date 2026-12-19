@@ -629,36 +629,16 @@ theorem withdraw_reaped_zero (reaped : c.accts mkt = none) (v : WithdrawRead) (r
   have hvIns : v.ins = 0 := by
     cases hEq
     exact hIns0
-  dsimp only [withdrawAction, withdrawCompute, withdrawComputeEval] at hComp
-  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hComp
-  cases hcd : withdrawCheckCdEval v c.slot with
-  | error => simp [hcd] at hComp
-  | ok _ =>
-    rw [hcd] at hComp
-    dsimp only at hComp
-    cases hcap : withdrawCapEval v c.slot with
-    | error => simp [hcap] at hComp
-    | ok capLimit =>
-      rw [hcap] at hComp
-      dsimp only at hComp
-      have hLive : (Query.Scalar.mulDiv v.burn v.ins v.totSh).eval = .ok 0 ∨
-          (Query.Scalar.mulDiv v.burn v.ins v.totSh).eval = .error Err.arithmeticOverflow := by
-        simp only [Query.Scalar.mulDiv, hvIns, UInt64.toNat_zero, Nat.mul_zero, Nat.zero_div]
-        split
-        · exact Or.inl rfl
-        · exact Or.inr rfl
-      rcases hLive with hl | hl
-      · rw [hl] at hComp
-        dsimp only at hComp
-        cases hg : withdrawGatesEval v (mkWithdrawPlan v capLimit 0).payout with
-        | error => simp [hg] at hComp
-        | ok _ =>
-          rw [hg] at hComp
-          dsimp only at hComp
-          cases hComp
-          simp [mkWithdrawPlan]
-      · rw [hl] at hComp
-        cases hComp
+  dsimp only [withdrawAction, withdrawCompute, withdrawComputeSpec] at hComp
+  simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure, Query.exists_unit] at hComp
+  obtain ⟨_, capLimit, _, livePayout, hLive, _, _, hPlan⟩ := hComp
+  have hL0 : livePayout = 0 := by
+    simp only [Query.Scalar.mulDiv, hvIns, UInt64.toNat_zero, Nat.mul_zero, Nat.zero_div] at hLive
+    split at hLive
+    · exact (Except.ok.inj hLive).symm
+    · cases hLive
+  subst hL0 hPlan
+  simp [mkWithdrawPlan]
 
 /-- Validated zero-payout `Withdraw` (`CpiUpdate2.verify_local`): covers forward zero-payout burn
     on a reaped/mismatched market (#234) and instant (`delay = 0`) pools. -/
@@ -705,18 +685,18 @@ theorem withdraw_zero_ledger (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead
     (withdraw_zero_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (by decide) zero)
     token initial
 
-/-- When `withdrawComputeEval` rejects with `IErr.minPayoutNotMet`, Op 2 `InsuranceModule.dispatch`
+/-- When `(withdrawCompute v c.slot).eval` rejects with `IErr.minPayoutNotMet`, Op 2 `InsuranceModule.dispatch`
     returns `IErr.minPayoutNotMet` and `executeChainTxn` leaves the chain unchanged. -/
 theorem handleWithdrawK_rejects_below_minPayout (S : Prefix 10 c wm sg ix pid)
     (tag : byteArrayRead ix 0 = 2) (hLen : 9 ≤ ix.size) (v : WithdrawRead)
     (hRead : (withdrawQuery (poolOf c pool).kind).eval wargs = .ok v)
-    (hMin : withdrawComputeEval v c.slot = .error IErr.minPayoutNotMet) :
+    (hMin : (withdrawCompute v c.slot).eval = .error IErr.minPayoutNotMet) :
     (∃ t, InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre = .err IErr.minPayoutNotMet t) ∧
     executeChainTxn c pid InsuranceModule.dispatch wm sg ix = c := by
   have hEval : (wact).eval wargs c.slot = .error IErr.minPayoutNotMet := by
     have hNotLt : ¬ (wargs).ix.size < (9 : UInt64).toNat := Nat.not_lt.mpr hLen
     unfold Query.CpiUpdate2.eval
-    simp only [hNotLt, ↓reduceIte, Bind.bind, Except.bind, withdrawAction, hRead, withdrawCompute, hMin]
+    simp only [hNotLt, ↓reduceIte, Bind.bind, Except.bind, withdrawAction, hRead, hMin]
   have hTime := ((fwd_clock_of InsuranceModule.getClockSlot) (wEntry S STACK_MEM_HI)
     (S.room (by decide)) (by decide : STACK_MEM_HI.toNat % 8 = 0)).1.run
   obtain ⟨t, hRun⟩ := (wact).run_error (withdraw_bounded _) (x := wargs)
