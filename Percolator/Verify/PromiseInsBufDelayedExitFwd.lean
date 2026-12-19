@@ -1,5 +1,6 @@
 import LeanSVM.Verify.StrictInput
 import LeanSVM.Verify.HandlerCertified
+import LeanSVM.Verify.HandlerCpiWriteback
 import Percolator.Verify.InsuranceContract
 import LeanSVM.Verify.ExitInput
 /-
@@ -38,6 +39,7 @@ view_write wr_request InsReceipt.read InsReceipt.size InsRecOff.withdrawRequestS
 view_write wr_cap InsReceipt.read InsReceipt.size InsRecOff.exitCapPayout exitCap InsReceipt.set_exitCap_succeeds
 
 open LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.HandlerCpiWriteback (words_apply_other byteArrayReadU64_patch_disjoint)
 
 section Aliases
 
@@ -754,7 +756,7 @@ theorem withdraw_zero_checked (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRea
     exact withdraw_zero_verified S tag room align zero
   exact ⟨checked, fun _ halt => checked.agrees (withdraw_zero_refines S tag zero) halt⟩
 
-private theorem patch_u32_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
+theorem patch_u32_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
     (hFit : p + 4 ≤ ba.size) (hDisj : p + 4 ≤ off ∨ off + 8 ≤ p) :
     byteArrayReadU32 (patch ba off (u64ToLeBytes v)) p = byteArrayReadU32 ba p := by
   have hLen8 : (u64ToLeBytes v).length = 8 := rfl
@@ -774,88 +776,14 @@ private theorem patch_u32_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
   have hB3 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 3) = byteArrayRead ba (p + 3) := hB 3 (by decide)
   rw [hB0, hB1, hB2, hB3]
 
-private theorem patch_u64_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
-    (hFit : p + 8 ≤ ba.size) (hDisj : p + 8 ≤ off ∨ off + 8 ≤ p) :
-    byteArrayReadU64 (patch ba off (u64ToLeBytes v)) p = byteArrayReadU64 ba p := by
-  have hLen8 : (u64ToLeBytes v).length = 8 := rfl
-  have hB : ∀ j < 8, byteArrayRead (patch ba off (u64ToLeBytes v)) (p + j) = byteArrayRead ba (p + j) := by
-    intro j hj
-    have hlt : p + j < ba.size := by omega
-    rw [patch_byte hlt]
-    rcases hDisj with hL | hR
-    · rw [ite_eq_right (by omega)]
-      simp [byteArrayRead, hlt]
-    · rw [ite_eq_left (by omega), List.getElem?_eq_none (by omega), Option.getD_none]
-      simp [byteArrayRead, hlt]
-  unfold byteArrayReadU64 byteArrayReadU32
-  have hB0 : byteArrayRead (patch ba off (u64ToLeBytes v)) p = byteArrayRead ba p := hB 0 (by decide)
-  have hB1 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 1) = byteArrayRead ba (p + 1) := hB 1 (by decide)
-  have hB2 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 2) = byteArrayRead ba (p + 2) := hB 2 (by decide)
-  have hB3 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 3) = byteArrayRead ba (p + 3) := hB 3 (by decide)
-  have hB4 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4) = byteArrayRead ba (p + 4) := hB 4 (by decide)
-  have hB5 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4 + 1) =
-      byteArrayRead ba (p + 4 + 1) := hB 5 (by decide)
-  have hB6 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4 + 2) =
-      byteArrayRead ba (p + 4 + 2) := hB 6 (by decide)
-  have hB7 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4 + 3) =
-      byteArrayRead ba (p + 4 + 3) := hB 7 (by decide)
-  rw [hB0, hB1, hB2, hB3, hB4, hB5, hB6, hB7]
-
-private theorem patch_pk_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
+theorem patch_pk_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
     (hFit : p + 32 ≤ ba.size) (hDisj : p + 32 ≤ off ∨ off + 8 ≤ p) :
     byteArrayReadPubkey (patch ba off (u64ToLeBytes v)) p = byteArrayReadPubkey ba p := by
   unfold byteArrayReadPubkey
-  have hW0 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) p = byteArrayReadU64 ba p :=
-    patch_u64_disjoint (by omega) (by omega)
-  have hW1 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) (p + 8) = byteArrayReadU64 ba (p + 8) :=
-    patch_u64_disjoint (by omega) (by omega)
-  have hW2 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) (p + 16) = byteArrayReadU64 ba (p + 16) :=
-    patch_u64_disjoint (by omega) (by omega)
-  have hW3 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) (p + 24) = byteArrayReadU64 ba (p + 24) :=
-    patch_u64_disjoint (by omega) (by omega)
-  rw [hW0, hW1, hW2, hW3]
-
-private theorem words_lamports (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) :
-    ((Contract.words k wds).apply db x).lamports = (db x).lamports := by
-  induction wds generalizing db with
-  | nil => rfl
-  | cons _ _ ih =>
-    simp only [Contract.words, Contract.apply]
-    rw [ih]
-    split
-    · rfl
-    · rfl
-
-private theorem words_owner (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) :
-    ((Contract.words k wds).apply db x).owner = (db x).owner := by
-  induction wds generalizing db with
-  | nil => rfl
-  | cons _ _ ih =>
-    simp only [Contract.words, Contract.apply]
-    rw [ih]
-    split
-    · rfl
-    · rfl
-
-private theorem words_size (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) :
-    ((Contract.words k wds).apply db x).data.size = (db x).data.size := by
-  induction wds generalizing db with
-  | nil => rfl
-  | cons _ _ ih =>
-    simp only [Contract.words, Contract.apply]
-    rw [ih]
-    split
-    · exact patch_size ..
-    · rfl
-
-private theorem words_other (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) (hne : x ≠ k) :
-    (Contract.words k wds).apply db x = db x := by
-  induction wds generalizing db with
-  | nil => rfl
-  | cons _ _ ih =>
-    simp only [Contract.words, Contract.apply]
-    rw [ih]
-    simp only [hne, ↓reduceIte]
+  rw [byteArrayReadU64_patch_disjoint (by omega) (by omega),
+    byteArrayReadU64_patch_disjoint (by omega) (by omega),
+    byteArrayReadU64_patch_disjoint (by omega) (by omega),
+    byteArrayReadU64_patch_disjoint (by omega) (by omega)]
 
 /-- Composed #234 reaped-market escape hatch: on a reaped market (`c.accts mkt = none`), an LP
     can burn all remaining receipt shares to `0` via zero-payout Op 2 (`Withdraw`), and then
@@ -922,7 +850,7 @@ theorem reaped_market_burn_and_close
     let pw1 := (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
       (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words
     have hP0 : (Contract.words pool pw1).apply c.acctOrEmpty receipt = c.acctOrEmpty receipt :=
-      words_other pool receipt pw1 c.acctOrEmpty hEn.poolNeRec.symm
+      words_apply_other pool receipt pw1 c.acctOrEmpty hEn.poolNeRec.symm
     have hEqA : ∀ (ws1 : Contract.Words) (db1 db2 : AccountDb), db1 receipt = db2 receipt →
         (Contract.words receipt ws1).apply db1 receipt = (Contract.words receipt ws1).apply db2 receipt := by
       intro ws1
@@ -938,17 +866,17 @@ theorem reaped_market_burn_and_close
     exact hEqA rw1 _ _ hP0
   have hLam1 : ((wc).apply c.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports := by
     rw [hLocRec]
-    exact words_lamports ..
+    exact Contract.words_lamports ..
   have hC1Rec : c1.acctOrEmpty receipt = (wc).apply c.acctOrEmpty receipt := by
     have hLive1 : ((wc).apply c.acctOrEmpty receipt).lamports ≠ 0 := hLam1.symm ▸ hRecLive
     simp only [Chain.acctOrEmpty, hAccts1, Contract.commit, hEn.wrRec, ↓reduceIte, beq_iff_eq, hLive1]
   have hRecLam1 : (c1.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports := by
     rw [hC1Rec, hLam1]
   have hRecOwn1 : (c1.acctOrEmpty receipt).owner = pid := by
-    rw [hC1Rec, hLocRec, words_owner]
+    rw [hC1Rec, hLocRec, ((Contract.words ..).metadata c.acctOrEmpty receipt).2.1]
     exact hEn.recOwner
   have hRecSz1 : (c1.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
-    rw [hC1Rec, hLocRec, words_size]
+    rw [hC1Rec, hLocRec, ((Contract.words ..).metadata c.acctOrEmpty receipt).2.2.2]
     exact hEn.recSize
   let pl := withdrawPlanOf c pool receipt dex mkt dest vault token ix wm
   have hRecW : (withdrawReceiptWrites
@@ -979,11 +907,11 @@ theorem reaped_market_burn_and_close
     decide
   have hSh1 : byteArrayReadU64 (c1.acctOrEmpty receipt).data InsRecOff.shares.toNat = 0 := by
     rw [hC1RecData]
-    rw [patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide)]
+    rw [byteArrayReadU64_patch_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide)]
     rw [Contract.byteArrayReadU64_patch_u64 (hFitSh hEn.recSize)]
     show (recOf c receipt).shares - ixReq ix = 0
     rw [fullBurn, UInt64.sub_self]
