@@ -577,8 +577,8 @@ private theorem Ready.burned (h : Ready s i specs width) (checks : MarketChecks 
   refine (checked (fwd_isSigner _ _) h.auth).trans ?_
   iterate 3 refine (checked (fwd_isWritable _ _) (h.wr _ (by decide))).trans ?_
   simp only [distinct h.apart, bind_ok vault, sameKey h.core, sameKey h.dex, bind_ok tok]
-  refine h.toExitInput.check.trans ?_
-  refine (unlock _).trans ?_
+  refine h.toExitInput.check.trans ((bind_ok (fwd_dataLen _ _).run).trans ?_)
+  refine (bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h.portfolio.2.1))).trans ((unlock _).trans ?_)
   refine (bind_ok count).trans ?_
   refine (choose next).trans ?_
   refine (ctx _).trans ?_

@@ -958,6 +958,7 @@ def handleSubmitBid (input : Ptr) : SolanaM Unit := do
   SolanaM.require (curSlot < endSlot) RErr.epochClosed
 
   SolanaM.require (← pubkeyEq (AccountView.keyPtr targetEscrow) (cData + RewOff.targetEscrow)) RErr.vaultMismatch
+  SolanaM.require ((← AccountView.dataLen targetEscrow) >= 165) RErr.vaultMismatch
   SolanaM.require (← pubkeyEq (AccountView.keyPtr targetMint) (cData + RewOff.targetMint)) RErr.mintMismatch
   SolanaM.require (← pubkeyEq (AccountView.keyPtr targetTokProg) (cData + RewOff.targetTokProg)) Err.incorrectProgramId
   SolanaM.require (!(← pubkeyEq (AccountView.keyPtr bidderTargetTok) (AccountView.keyPtr targetEscrow))) PErr.aliasedAccounts

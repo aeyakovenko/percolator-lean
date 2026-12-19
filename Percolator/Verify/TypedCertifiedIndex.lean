@@ -64,10 +64,10 @@ def CertifiedTarget.entry : CertifiedTarget → String
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 113920
-  | .percolatorVault => 69040
+  | .core => 113992
+  | .percolatorVault => 69264
   | .insuranceModule => 29352
-  | .rewardModule => 38672
+  | .rewardModule => 38720
   | .governanceModule => 24912
   | .incentivesModule => 38680
   | .oracleAdapter => 25072
@@ -79,10 +79,10 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "642e7ef273b8affe89242caf1aea61f7cf2b9dc5dd31dc156f96e3186b3cccdd"
-  | .percolatorVault => "860dec79b3518df15d9c4eb3362810b8e4ec3e4d435cce79f1d74d35e397411f"
+  | .core => "1b99d31301c271454a60f0da5349f8bd7eb402424d2311d9a653433ec76169c7"
+  | .percolatorVault => "348d43adcce7641186f76e7d69404c3f9264f638dd956c4363e504d81f84c56c"
   | .insuranceModule => "d7bb33e107f13d1e366bbfb612ba0a8fa9a19d328720810e5bd19122e98bcba4"
-  | .rewardModule => "48a83296565359fa38d322af26894267b6d61610dd0d920b82c06c7cfc58b894"
+  | .rewardModule => "db6e906df5170f7b76895d4758ac4bb90e2178b864040d182523b560360cd5b5"
   | .governanceModule => "3fafe1206ad823152c1b6c02e26ac04c38ac6281ef17f78a57b72397faa3fe9b"
   | .incentivesModule => "4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5"
   | .oracleAdapter => "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4"

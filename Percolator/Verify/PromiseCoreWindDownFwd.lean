@@ -64,9 +64,7 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     ∃ t, Core.dispatch ACC_MEM_LO (serializeTx c M₃ [owner] ix pid) = .ok () t ∧
       P.Step pid Core.dispatch c (commitTx c M₃ [owner] t) [owner] ∧
       AbstractSimpleSpecs.CloseCommit c (commitTx c M₃ [owner] t) pfl dest := by
-  have f₀ := S.facts 0 slot!
-  have f₁ := S.facts 1 slot!
-  have f₂ := S.facts 2 slot!
+  have ⟨f₀, f₁, f₂⟩ := (⟨S.facts 0 slot!, S.facts 1 slot!, S.facts 2 slot!⟩ : _ ∧ _ ∧ _)
   have acct : S.slots.acct ⟨0, slot!⟩ = a := acct_of_lookup ha
   have sz : (S.slots.acct ⟨0, slot!⟩).data.size = PflOff.size.toNat := acct ▸ hs
   have mk₀ : (S.slots.sPre.readU8 (S.slots.slotPtr 0) == ABI.nonDupMarker) = true := beq_iff_eq.mpr f₀.marker
@@ -78,6 +76,9 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   have own := f₀.owned (acct ▸ ho)
   have len : (S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) == PflOff.size) = true :=
     beq_iff_eq.mpr (f₀.dataLen.trans (by rw [sz, UInt64.ofNat_toNat]))
+  have lenOr : (S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) == PflOff.size ||
+      S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) == Market.size) = true :=
+    (Bool.true_or _).symm ▸ congrArg (· || _) len
   have kne : readPubkey S.slots.sPre (AccountView.keyPtr (S.slots.slotPtr 0)) ≠
       readPubkey S.slots.sPre (AccountView.keyPtr (S.slots.slotPtr 2)) := fun h =>
     S.key_ne (i := ⟨0, slot!⟩) (j := ⟨2, slot!⟩) (Fin.ne_of_val_ne (Nat.zero_ne_add_one 1))

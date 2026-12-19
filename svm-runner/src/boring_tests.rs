@@ -20796,4 +20796,243 @@ mod tests {
         assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_PENDING), 0);
         assert_dex_invariants(&e.svm, &e.dex, &e.dex_vault, &[mkt], &[winner.pfl, loser.pfl], "issue238-post");
     }
+
+    #[test]
+    fn boring_99_issue235_short_account_guards() {
+        let assert_clean_guard = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair], label: &str| {
+            svm.expire_blockhash();
+            let tx = Transaction::new_signed_with_payer(
+                &[ix],
+                Some(&payer.pubkey()),
+                signers,
+                svm.latest_blockhash(),
+            );
+            let err = svm.send_transaction(tx).expect_err(label);
+            let dbg = format!("{:?}", err.err);
+            assert!(
+                !dbg.contains("AccountDataTooSmall")
+                    && !dbg.contains("InvalidRealloc")
+                    && !dbg.contains("AccessViolation"),
+                "{}: must fail cleanly under 258-gate SIMD-0460 (not memory/realloc fault), got: {}",
+                label, dbg
+            );
+            assert!(
+                dbg.contains("InvalidAccountData") || dbg.contains("Custom("),
+                "{}: expected clean program/custom error, got: {}",
+                label, dbg
+            );
+        };
+
+        let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        let pv_prog = Keypair::new().pubkey();
+        let rew_prog = Keypair::new().pubkey();
+        let amm_prog = Keypair::new().pubkey();
+        e.svm.add_program(pv_prog, &load_elf("percolator_vault.so")).unwrap();
+        e.svm.add_program(rew_prog, &load_elf("reward_module.so")).unwrap();
+        e.svm.add_program(amm_prog, &load_elf("oracle_amm_matcher.so")).unwrap();
+
+        // 1. Core Op 19 (`CloseAccount`): 0-byte Core-owned account must fail cleanly before loading magic.
+        let short_core = create_prog_acc(&mut e.svm, &e.prog_id, 0);
+        assert_clean_guard(
+            &mut e.svm,
+            ix_close_account(e.prog_id, short_core, e.admin.pubkey(), e.payer.pubkey()),
+            &e.payer,
+            &[&e.payer, &e.admin],
+            "Core Op 19 CloseAccount with 0-byte Core-owned account",
+        );
+
+        // Setup genuine Market + PercolatorVault + LP VaultReceipt for Vault Op 3, Op 4, and Op 9 checks.
+        let mkt = e.create_market(100 * POS_SCALE, 10, 1000, 500, 50, 10, 100);
+        let mid = read_u64(&e.svm, &mkt, 8);
+        let pv_vault_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_SIZE);
+        let pv_vault = pv_vault_kp.pubkey();
+        let (pv_pda, pv_bump) = Address::find_program_address(&[b"pvlt", pv_vault.as_ref()], &pv_prog);
+        let pv_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
+        let pv_fee_tok = create_tok_acc(&mut e.svm, &e.mint, &pv_pda, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_pv_vault(
+                pv_prog, pv_vault, e.payer.pubkey(), e.dex, pv_pfl, pv_pda, pv_fee_tok,
+                e.prog_id, amm_prog, pv_bump, 0, 0, POS_SCALE, &[mid],
+            ),
+            &e.payer,
+            &[&e.payer, &pv_vault_kp],
+        );
+
+        let lp_kp = Keypair::new();
+        e.svm.airdrop(&lp_kp.pubkey(), 10_000_000_000).unwrap();
+        let lp_tok = create_tok_acc(&mut e.svm, &e.mint, &lp_kp.pubkey(), 200 * POS_SCALE);
+        let lp_rec_kp = create_prog_acc_kp(&mut e.svm, &pv_prog, PV_REC_SIZE);
+        let lp_rec = lp_rec_kp.pubkey();
+        send_ok(
+            &mut e.svm,
+            with_fresh_pv_receipt(ix_deposit_pv(
+                pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 100 * POS_SCALE,
+            )),
+            &e.payer,
+            &[&e.payer, &lp_kp, &lp_rec_kp],
+        );
+        e.advance_slot(1);
+
+        // 2. Vault Op 3 (`WithdrawVault`): reaped/0-byte `vaultPfl` must fail cleanly before loading `totalIm`.
+        let pv_pfl_saved = e.svm.get_account(&pv_pfl).unwrap();
+        e.svm.set_account(pv_pfl, Account {
+            lamports: 1_000_000,
+            data: vec![],
+            owner: e.prog_id,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        assert_clean_guard(
+            &mut e.svm,
+            ix_withdraw_pv(
+                pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
+                pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 10 * POS_SCALE,
+            ),
+            &e.payer,
+            &[&e.payer, &lp_kp],
+            "Vault Op 3 WithdrawVault with 0-byte vaultPfl",
+        );
+        e.svm.set_account(pv_pfl, pv_pfl_saved.clone()).unwrap();
+
+        // 3. Vault Op 4 (`TakeoverLiquidate`): 0-byte `vaultFeeTok` must fail cleanly before loading balance.
+        let pv_fee_tok_saved = e.svm.get_account(&pv_fee_tok).unwrap();
+        e.svm.set_account(pv_fee_tok, Account {
+            lamports: 1_000_000,
+            data: vec![],
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        let dummy_amm_ctx = create_prog_acc(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
+        let dummy_victim = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
+        let dummy_feed = create_prog_acc(&mut e.svm, &e.admin.pubkey(), 32);
+        assert_clean_guard(
+            &mut e.svm,
+            ix_pv_takeover_liquidate(
+                pv_prog, pv_vault, dummy_amm_ctx, e.dex, mkt, dummy_victim, pv_fee_tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, pv_pfl, pv_pda, e.prog_id, dummy_feed, 0,
+            ),
+            &e.payer,
+            &[&e.payer],
+            "Vault Op 4 TakeoverLiquidate with 0-byte vaultFeeTok",
+        );
+        e.svm.set_account(pv_fee_tok, pv_fee_tok_saved).unwrap();
+
+        // 4. Vault Op 9 (`SettleMaturedWithdrawVault`): 0-byte `dex` AND 0-byte `vaultPfl` must fail cleanly.
+        let mut ix_settle_matured = ix_withdraw_pv(
+            pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
+            pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 0,
+        );
+        ix_settle_matured.accounts[2].is_signer = false;
+        ix_settle_matured.data = vec![9];
+
+        let dex_saved = e.svm.get_account(&e.dex).unwrap();
+        e.svm.set_account(e.dex, Account {
+            lamports: 1_000_000,
+            data: vec![],
+            owner: e.prog_id,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        assert_clean_guard(
+            &mut e.svm,
+            ix_settle_matured.clone(),
+            &e.payer,
+            &[&e.payer],
+            "Vault Op 9 SettleMatured with 0-byte dex",
+        );
+        e.svm.set_account(e.dex, dex_saved).unwrap();
+
+        e.svm.set_account(pv_pfl, Account {
+            lamports: 1_000_000,
+            data: vec![],
+            owner: e.prog_id,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        assert_clean_guard(
+            &mut e.svm,
+            ix_settle_matured,
+            &e.payer,
+            &[&e.payer],
+            "Vault Op 9 SettleMatured with 0-byte vaultPfl",
+        );
+        e.svm.set_account(pv_pfl, pv_pfl_saved).unwrap();
+
+        // 5. Reward Op 2 (`SubmitBid`): 0-byte `targetEscrow` must fail cleanly before loading balance.
+        let rew_m = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        let rew_cfg_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, REW_SIZE);
+        let rew_cfg = rew_cfg_kp.pubkey();
+        let (rew_pda, rew_bump) = Address::find_program_address(&[b"rewm", rew_cfg.as_ref()], &rew_prog);
+        send_ok(
+            &mut e.svm,
+            ix_create_market_with_reward(
+                e.prog_id, e.dex, rew_m, e.mint, e.oracle.pubkey(), e.admin.pubkey(),
+                100 * POS_SCALE, 10, 50, 0, 1000, 500, 50, 10, 80, 1_000_000 * POS_SCALE, 1, rew_pda,
+            ),
+            &e.payer,
+            &[&e.payer, &e.admin],
+        );
+        e.markets.push(rew_m);
+        let rew_q_vault = create_tok_acc(&mut e.svm, &e.mint, &rew_pda, 0);
+        let tgt_mint = Address::new_unique();
+        let mut tmd = vec![0u8; 82];
+        tmd[44] = 6;
+        tmd[45] = 1;
+        e.svm.set_account(tgt_mint, Account {
+            lamports: 1_461_600,
+            data: tmd,
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        let rew_t_esc = create_tok_acc(&mut e.svm, &tgt_mint, &rew_pda, 0);
+        send_ok(
+            &mut e.svm,
+            ix_init_reward(
+                rew_prog, rew_cfg, e.admin.pubkey(), e.prog_id, e.dex, rew_m, rew_pda,
+                e.mint, rew_q_vault, TOKEN_PROGRAM_ID, tgt_mint, rew_t_esc, TOKEN_PROGRAM_ID,
+                None, rew_bump, 0, 64, 1, POS_SCALE,
+            ),
+            &e.payer,
+            &[&e.payer, &rew_cfg_kp],
+        );
+        let t_a = e.create_trader(200 * POS_SCALE, 200 * POS_SCALE);
+        let t_b = e.create_trader(200 * POS_SCALE, 200 * POS_SCALE);
+        e.trade(rew_m, &t_a, &t_b, 0, 10 * POS_SCALE);
+        let ep_acc = create_prog_acc(&mut e.svm, &rew_prog, EPOCH_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_start_epoch(
+                rew_prog, rew_cfg, ep_acc, e.dex, rew_m, rew_pda, e.mint,
+                e.dex_vault, rew_q_vault, TOKEN_PROGRAM_ID, e.prog_id,
+            ),
+            &e.payer,
+            &[&e.payer],
+        );
+        // Zero out `targetEscrow` data (0 bytes) and submit a bid -> must fail cleanly (RErr.vaultMismatch).
+        e.svm.set_account(rew_t_esc, Account {
+            lamports: 1_000_000,
+            data: vec![],
+            owner: TOKEN_PROGRAM_ID,
+            executable: false,
+            rent_epoch: 0,
+        }).unwrap();
+        let bidder = Keypair::new();
+        e.svm.airdrop(&bidder.pubkey(), 10_000_000_000).unwrap();
+        let bidder_tok = create_tok_acc(&mut e.svm, &tgt_mint, &bidder.pubkey(), 100 * POS_SCALE);
+        let bid_rec_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
+        assert_clean_guard(
+            &mut e.svm,
+            ix_submit_bid_fresh(
+                rew_prog, rew_cfg, ep_acc, bid_rec_kp.pubkey(), bidder.pubkey(),
+                bidder_tok, rew_t_esc, tgt_mint, TOKEN_PROGRAM_ID, 10 * POS_SCALE,
+            ),
+            &e.payer,
+            &[&e.payer, &bidder, &bid_rec_kp],
+            "Reward Op 2 SubmitBid with 0-byte targetEscrow",
+        );
+    }
 }

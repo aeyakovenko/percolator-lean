@@ -1387,6 +1387,7 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
   SolanaM.require ((← loadU32 rData PvRecOff.magic) == MAGIC_PVREC) PErr.invalidMagic
   SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
   SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
+  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size) Err.invalidAccountData
 
   let curSlot ← getClockSlot
   let unlockSlot ← checkedAdd64 (← loadU64 rData PvRecOff.lastDepositSlot) (← loadU64 vData PvOff.lockupSlots)
@@ -1484,6 +1485,7 @@ def handleVaultTakeoverLiquidate (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← pubkeyEq (AccountView.keyPtr dex)         (vData + PvOff.dex))            PErr.dexMismatch
   SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl)    (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
   SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultFeeTok) (vData + PvOff.vaultFeeTok))    VErr.feeTokBad
+  SolanaM.require ((← AccountView.dataLen vaultFeeTok) >= 165) VErr.feeTokBad
   checkSplTokenProg tokProg
 
   -- Validate `vaultPfl` & enforce ON-CHAIN AMM vs Liquidation vault disjointness (`ammCtx.paused == 1` ONLY!):
@@ -1828,11 +1830,13 @@ def handleSettleMaturedWithdrawVault (input : Ptr) : SolanaM Unit := do
   let dtData := AccountView.dataPtr destTok
   SolanaM.require ((← loadU8 dtData 108) == 1) VErr.feeTokBad
   SolanaM.require (← pubkeyEq (dtData + 32) (rData + PvRecOff.owner)) PErr.ownerMismatch
+  SolanaM.require ((← AccountView.dataLen dex) == DexOff.size) Err.invalidAccountData
   SolanaM.require (← pubkeyEq dtData (AccountView.dataPtr dex + DexOff.quoteMint)) PErr.mintMismatch
 
   let curSlot ← getClockSlot
   let unlockSlot ← checkedAdd64 (← loadU64 rData PvRecOff.lastDepositSlot) (← loadU64 vData PvOff.lockupSlots)
   SolanaM.require (curSlot >= unlockSlot) VErr.lockupActive
+  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size) Err.invalidAccountData
   let preIm ← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm
   SolanaM.require (preIm == 0 || curSlot > (← loadU64 rData PvRecOff.lastDepositSlot)) VErr.lockupActive
 

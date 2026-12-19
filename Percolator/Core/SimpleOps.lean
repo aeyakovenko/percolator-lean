@@ -329,6 +329,7 @@ def handleCloseAccount (input : Ptr) : SolanaM Unit := do
   requireKeyNe (AccountView.keyPtr acc) (AccountView.keyPtr dest) PErr.aliasedAccounts
   requireKeyEq (AccountView.ownerPtr acc) progId Err.illegalOwner
   let dlen ← AccountView.dataLen acc
+  SolanaM.require (dlen == PflOff.size || dlen == Market.size) Err.invalidAccountData
   let data := AccountView.dataPtr acc
   let magic ← PortfolioHeader.get_magic data
   let closeWords ←

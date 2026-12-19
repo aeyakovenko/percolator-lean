@@ -605,7 +605,7 @@ private theorem withdrawChecks {input : Ptr} {s t : SvmState}
   obtain ⟨destTok, hDest, h⟩ := bind_pureM_ok h
   obtain ⟨dex, hDex, h⟩ := bind_pureM_ok h
   obtain ⟨pfl, hPfl, h⟩ := bind_pureM_ok h
-  (iterate 42 skipStep h)
+  (iterate 44 skipStep h)
   step h with slot _ _
   (iterate 13 skipStep h)
   obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp (iteJoin h)
