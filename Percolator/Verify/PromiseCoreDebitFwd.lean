@@ -290,9 +290,18 @@ variable {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {caller p
 local notation "child" => nested reg (d + 1) fb (caller :: stack) linked pid inv
 local notation "views" => cpiCalleeAccSpecs mem inv
 
-/-- The signed transfer is the final operation. Its writeback refreshes the baseline, so the
-enclosing linked call passes its direct-write check even though it changed foreign token data. -/
-theorem linked_paid {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved)
+/-- Exact callee state after the three Core ledger debits (`mkt.cash`, `dex.total`, `dex.vaultBalance`),
+    immediately before the signed SPL Token transfer CPI. -/
+def debitStaged (s : SvmState) (specs : List SerializedAccSpec) (b : Bucket) : SvmState :=
+  let sl := accPtr ACC_MEM_LO specs
+  let amt := s.readU64 (afterAccsPtr ACC_MEM_LO specs + 8 + 1)
+  let s1 := subtract s (dataPtr (sl 1) + b.cash) amt
+  let s2 := subtract s1 (dataPtr (sl 0) + b.total) amt
+  subtract s2 (dataPtr (sl 0) + Dex.vaultBalanceOff) amt
+
+/-- Exact byte-level version of `linked_paid`, preserving both the three Core ledger debits in
+    `debitStaged` and the exact SPL balance write footprint `(slot 5, slot 3)`. -/
+theorem linked_paid_exact {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved)
     (unique : (resolved.map (cpiInfoKey mem)).Nodup) (registered : reg pid = some Core.dispatch)
     (key : memReadPubkey mem inv.progKeyPtr = pid)
     (safe : isIndirectReentrancy inv (caller :: stack) pid = false)
@@ -302,8 +311,13 @@ theorem linked_paid {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem 
     (policy : CpiPolicyAgave pid (linkedCore reg d fb (pid :: caller :: stack) linked))
     (width : inv.dataLen = 9) (tag : mem inv.dataPtr = poolWithdrawOp k)
     (checks : Checks s views (bucket k)) (pay : Payment s views) :
+    let stg := debitStaged s views (bucket k)
+    let amt := s.readU64 (calleeIx mem inv + 1)
     ∃ t, linkedCore reg (d + 1) fb (caller :: stack) linked mem inv =
-      (0, commitCpiCalleeWritable mem inv t) ∧ MemStackOr s t (DataByte ACC_MEM_LO views) := by
+      (0, commitCpiCalleeWritable mem inv t) ∧ MemStackOr s t (DataByte ACC_MEM_LO views) ∧
+      MemStackOr stg t (transferBalanceWrites (accPtr ACC_MEM_LO views 5) (accPtr ACC_MEM_LO views 3)) ∧
+      splBalance t (accPtr ACC_MEM_LO views 5) = splBalance stg (accPtr ACC_MEM_LO views 5) - amt ∧
+      splBalance t (accPtr ACC_MEM_LO views 3) = splBalance stg (accPtr ACC_MEM_LO views 3) + amt := by
   obtain ⟨_, _, sp, program, _, handler⟩ := marshalCpiCalleeStateWith_elim marshal
   have layout := CalleeEntry.of_marshal marshal res unique
   rw [width] at layout
@@ -322,13 +336,31 @@ theorem linked_paid {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem 
     have read := marshalCpiCalleeState_progId marshal
     rw [width] at read
     exact (congrArg pubkeyToBytes read).trans program.symm
-  obtain ⟨t, run, frame, _, _, reset⟩ := dispatch_paid rfl checks op
+  obtain ⟨t, run, frame, debit, credit, reset⟩ := dispatch_paid rfl checks op
     layout pay room
     (program ▸ rfl) (pid := pid) (handler.symm ▸ policy) id
   have data := data_only checks pay id frame
-  refine ⟨t, depth_success key registered safe priv marshal run ?_, data⟩
+  refine ⟨t, depth_success key registered safe priv marshal run ?_, data, frame, debit, credit⟩
   rw [layout.slots]
   exact refreshed_valid checks.valid data reset _
+
+/-- The signed transfer is the final operation. Its writeback refreshes the baseline, so the
+enclosing linked call passes its direct-write check even though it changed foreign token data. -/
+theorem linked_paid {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved)
+    (unique : (resolved.map (cpiInfoKey mem)).Nodup) (registered : reg pid = some Core.dispatch)
+    (key : memReadPubkey mem inv.progKeyPtr = pid)
+    (safe : isIndirectReentrancy inv (caller :: stack) pid = false)
+    (priv : cpiPrivilegesValid mem inv = true)
+    (marshal : marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
+      linked (fun m i => (child m i).2) = some s)
+    (policy : CpiPolicyAgave pid (linkedCore reg d fb (pid :: caller :: stack) linked))
+    (width : inv.dataLen = 9) (tag : mem inv.dataPtr = poolWithdrawOp k)
+    (checks : Checks s views (bucket k)) (pay : Payment s views) :
+    ∃ t, linkedCore reg (d + 1) fb (caller :: stack) linked mem inv =
+      (0, commitCpiCalleeWritable mem inv t) ∧ MemStackOr s t (DataByte ACC_MEM_LO views) :=
+  let ⟨t, ok, data, _, _, _⟩ :=
+    linked_paid_exact res unique registered key safe priv marshal policy width tag checks pay
+  ⟨t, ok, data⟩
 
 variable (reg d fb caller stack linked pid mem inv k) in
 /-- Core and token checks on the input accounts, before the first debit. -/

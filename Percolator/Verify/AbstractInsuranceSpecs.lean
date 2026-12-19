@@ -1,6 +1,7 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Verify.AbstractInsuranceSpecsModel
 import Percolator.Verify.AbstractKernelSpecsCtx
+import Percolator.Verify.InsuranceContract
 open LeanSVM hiding addU64At subU64At requireNonDup requireSigner requireWritable requireKeyEq requireKeyNe getClockSlot
 open LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.Verify.MathSpecs LeanSVM.Input
 open Percolator Percolator.InsuranceModule
@@ -35,21 +36,6 @@ private theorem peel_marketCash {α : Type} {eligible : Bool} {m p off : Ptr} {f
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.TxCpiFrameAuto (CfgEq)
 open TypedModuleMathAndIns
-private theorem satAdd64_toNat (a b : UInt64) :
-    (InsuranceModule.satAdd64 a b).toNat = min (a.toNat + b.toNat) (2 ^ 64 - 1) := by
-  have hmax : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
-  have hb := b.toNat_lt
-  have hsub : (0xFFFFFFFFFFFFFFFF - b).toNat = 2 ^ 64 - 1 - b.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hmax]
-  unfold InsuranceModule.satAdd64
-  split
-  · rename_i h
-    have hgt : a.toNat > (0xFFFFFFFFFFFFFFFF - b).toNat := UInt64.lt_iff_toNat_lt.mp h
-    omega
-  · rename_i h
-    have hle : a.toNat ≤ (0xFFFFFFFFFFFFFFFF - b).toNat := Nat.not_lt.mp fun hlt => h (UInt64.lt_iff_toNat_lt.mpr hlt)
-    have hadd : (a + b).toNat = a.toNat + b.toNat := u64_add_toNat_noWrap (by omega)
-    omega
 
 private theorem u64_gt_max_sub_iff (a b : UInt64) :
     (a > 0xFFFFFFFFFFFFFFFF - b) ↔ 2 ^ 64 ≤ a.toNat + b.toNat := by
@@ -140,7 +126,7 @@ private theorem depositNavOfRun {β : Type} {kind : UInt8} {mData : Ptr} {f : UI
     have hSatLe : (InsuranceModule.satAdd64 (s.readU64 (mData + MktOff.insurance))
         (s.readU64 (mData + MktOff.insFronted))).toNat ≤
         (s.readU64 (mData + MktOff.insurance)).toNat + (s.readU64 (mData + MktOff.insFronted)).toNat := by
-      rw [satAdd64_toNat]
+      rw [PromiseInsBufDelayedExitFwd.satAdd64_toNat]
       exact Nat.min_le_left _ _
     have hCap := Nat.le_trans e (Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.mul_le_mul_right _ hSatLe))
     exact ⟨_, fun _ => ⟨rfl, hCap⟩, fun hne => absurd (beq_iff_eq.mp hk) hne, h⟩
@@ -200,7 +186,7 @@ private theorem mintOfRun {st s' : SvmState} {kind : UInt8} {mData : Ptr} {amoun
         (st.readU64 (mData + MktOff.insFronted)).toNat else (st.readU64 (mData + MktOff.buffer)).toNat) := by
       split
       · rename_i hk
-        rw [hNavEq hk, satAdd64_toNat] at hNoOv ⊢
+        rw [hNavEq hk, PromiseInsBufDelayedExitFwd.satAdd64_toNat] at hNoOv ⊢
         have : DEAD_INS_SHARES.toNat = 1_000 := rfl
         omega
       · rename_i hk
@@ -251,7 +237,7 @@ private theorem mintOfRun {st s' : SvmState} {kind : UInt8} {mData : Ptr} {amoun
           Nat.lt_of_not_ge fun hge => hov ((u64_gt_max_sub_iff _ _).mpr hge)
         have hNavVal : nav.toNat = (st.readU64 (mData + MktOff.insurance)).toNat +
             (st.readU64 (mData + MktOff.insFronted)).toNat := by
-          rw [hNavEq hk, satAdd64_toNat]
+          rw [hNavEq hk, PromiseInsBufDelayedExitFwd.satAdd64_toNat]
           omega
         rw [hNavVal] at hMEq
         have hPos : 0 < (st.readU64 (mData + MktOff.insurance)).toNat +
@@ -1719,7 +1705,7 @@ theorem compiled_requestWithdraw_locks_timer {input : Ptr} {s s' : SvmState}
     rw [hF₁.slotEq] at *
     refine ⟨by svm_frame_close, by svm_frame_close, (congrArg UInt64.toNat (by svm_frame_close)).trans
       (u64_add_toNat_noWrap ‹s.slot.toNat + _ < 2 ^ 64›), ?_, by svm_frame_close, by svm_frame_close⟩
-  · exact ⟨_, (satAdd64_toNat _ _).symm ▸ Nat.min_le_left _ _,
+  · exact ⟨_, (PromiseInsBufDelayedExitFwd.satAdd64_toNat _ _).symm ▸ Nat.min_le_left _ _,
       (congrArg UInt64.toNat (by svm_frame_close)).trans hmulDiv_2⟩
   all_goals exact ⟨0, Nat.zero_le _, (congrArg UInt64.toNat (by svm_frame_close)).trans hmulDiv_2⟩
 theorem compiled_requestWithdraw_requires_delay {input : Ptr} {s s' : SvmState}

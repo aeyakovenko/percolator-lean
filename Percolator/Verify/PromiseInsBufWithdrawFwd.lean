@@ -324,7 +324,8 @@ abbrev AtCore (t : SvmState) : Prop :=
       t.txDataAllocated = s.txDataAllocated
 
 /-- At the CPI boundary the amount is the smaller of live cash pro rata and the queued cap pro rata.
-    On any serialized transaction (`TxSlotBundle`), `distinct` is derived automatically from `poolMagic ≠ recMagic`. -/
+    On any serialized transaction (`TxSlotBundle`), `distinct` is derived automatically from
+    pool size ≥ 168 vs receipt size 136. -/
 theorem paying_withdraw_reaches_core (h : Ready s i specs width)
     (distinct : readPubkey s (keyPtr (a 0)) ≠ readPubkey s (keyPtr (a 1))) : ∃ t, AtCore s i specs t := by
   have enough := UInt64.le_trans h.enough h.backed

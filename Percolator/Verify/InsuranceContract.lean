@@ -734,6 +734,391 @@ abbrev withdrawLocalContract (c : Chain) (pid pool receipt owner dex mkt dest mi
   (withdrawAction (poolOf c pool).kind).localModel
     (withdrawInput c pid pool receipt owner dex mkt dest mint vault token core sg ix w) c.slot
 
+abbrev poolDex (c : Chain) (pool : Pubkey) : Pubkey :=
+  byteArrayReadPubkey (c.acctOrEmpty pool).data InsPoolOff.dex.toNat
+
+abbrev poolMint (c : Chain) (pool : Pubkey) : Pubkey :=
+  byteArrayReadPubkey (c.acctOrEmpty pool).data InsPoolOff.quoteMint.toNat
+
+abbrev poolCooldown (c : Chain) (pool : Pubkey) : UInt64 :=
+  byteArrayReadU64 (c.acctOrEmpty pool).data InsPoolOff.cooldownSlots.toNat
+
+abbrev poolBump (c : Chain) (pool : Pubkey) : UInt8 :=
+  byteArrayRead (c.acctOrEmpty pool).data InsPoolOff.bump.toNat
+
+/-- Live unencumbered cash backing a withdrawal: `mkt.insurance` for insurance pools, `mkt.buffer`
+    for buffer pools, or `0` if the market is closed/reaped or belongs to a different instance. -/
+def withdrawCash (c : Chain) (pool mkt : Pubkey) : UInt64 :=
+  if matching c pool mkt then
+    byteArrayReadU64 (c.acctOrEmpty mkt).data (poolCashOff (poolOf c pool).kind).toNat
+  else 0
+
+/-- Queued pro-rata cap on delayed pools (`delay > 0`), or `UInt64.max` on instant pools (`delay = 0`). -/
+def withdrawCapLimit (c : Chain) (pool receipt : Pubkey) (ix : ByteArray) : UInt64 :=
+  if (poolOf c pool).delay > 0 then
+    UInt64.ofNat (floorMulDiv (ixReq ix).toNat (recOf c receipt).exitCap.toNat (recOf c receipt).pending.toNat)
+  else 0xFFFFFFFFFFFFFFFF
+
+/-- Live pro-rata cash value of burning `ixReq ix` shares. -/
+def withdrawLivePayout (c : Chain) (pool mkt : Pubkey) (ix : ByteArray) : UInt64 :=
+  UInt64.ofNat (floorMulDiv (ixReq ix).toNat (withdrawCash c pool mkt).toNat (poolOf c pool).totalShares.toNat)
+
+/-- Final withdrawal payout: `min livePayout capLimit` (`livePayout` on instant pools). -/
+def withdrawPayout (c : Chain) (pool receipt mkt : Pubkey) (ix : ByteArray) : UInt64 :=
+  if withdrawLivePayout c pool mkt ix ≤ withdrawCapLimit c pool receipt ix then
+    withdrawLivePayout c pool mkt ix
+  else withdrawCapLimit c pool receipt ix
+
+/-- Optional slippage floor (`ix[9..17]` when `ix.size = 17`, otherwise `0`). -/
+def withdrawMinPayout (ix : ByteArray) : UInt64 :=
+  if ix.size = 17 then byteArrayReadU64 ix 9 else 0
+
+/-- On an instant pool (`delay = 0`), there is no exit-cap haircut: payout equals `withdrawLivePayout`. -/
+theorem withdraw_payout_instant (h0 : (poolOf c pool).delay = 0) (receipt mkt : Pubkey) (ix : ByteArray) :
+    withdrawPayout c pool receipt mkt ix = withdrawLivePayout c pool mkt ix := by
+  have hnot : ¬ ((poolOf c pool).delay > 0) := by
+    rw [h0]
+    decide
+  have hle : withdrawLivePayout c pool mkt ix ≤ 0xFFFFFFFFFFFFFFFF :=
+    UInt64.le_iff_toNat_le.mpr (Nat.le_pred_of_lt (withdrawLivePayout c pool mkt ix).toNat_lt)
+  simp only [withdrawPayout, withdrawCapLimit, hnot, ↓reduceIte, hle]
+
+/-- Decoded `WithdrawRead` snapshot corresponding to a valid chain state. -/
+def withdrawReadOf (c : Chain) (pool receipt dex mkt dest vault token : Pubkey)
+    (ix : ByteArray) (wm : List TxAccMeta) : WithdrawRead :=
+  ⟨ixReq ix, withdrawMinPayout ix, (recOf c receipt).shares, (poolOf c pool).totalShares,
+    poolCooldown c pool, (recOf c receipt).depositSlot, (poolOf c pool).delay,
+    (recOf c receipt).pending, (recOf c receipt).requestSlot, (recOf c receipt).unlock,
+    (recOf c receipt).exitCap, (recOf c receipt).minShares, withdrawCash c pool mkt, poolBump c pool,
+    metaIsWritable wm dex, metaIsWritable wm mkt, metaIsWritable wm dest, metaIsWritable wm vault,
+    decide (token = splTokenProgId) || decide (token = splToken2022ProgId)⟩
+
+/-- Computed `WithdrawPlan` corresponding to a valid chain state (both instant and delayed pools). -/
+def withdrawPlanOf (c : Chain) (pool receipt dex mkt dest vault token : Pubkey)
+    (ix : ByteArray) (wm : List TxAccMeta) : WithdrawPlan :=
+  mkWithdrawPlan (withdrawReadOf c pool receipt dex mkt dest vault token ix wm)
+    (withdrawCapLimit c pool receipt ix) (withdrawLivePayout c pool mkt ix)
+
+section WithdrawEval
+
+variable {dex dest mint vault token core : Pubkey} {w : WithdrawShape}
+
+local notation "wm" => withdrawMetas pool receipt owner dex mkt dest mint vault token core w
+local notation "wargs" => withdrawInput c pid pool receipt owner dex mkt dest mint vault token core sg ix w
+
+private theorem ofNat_u64_toNat_of_lt {n : Nat} (h : n < 2 ^ 64) : (UInt64.ofNat n).toNat = n := by
+  rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h]
+
+private theorem withdraw_query_eval_iff (S : StrictInput.Prefix 10 c wm sg ix pid) (rd : WithdrawRead) :
+    (withdrawQuery (poolOf c pool).kind).eval wargs = .ok rd ↔
+      pool ≠ receipt ∧ metaIsWritable wm pool = true ∧ metaIsWritable wm receipt = true ∧ owner ∈ sg ∧
+      (c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
+      (poolOf c pool).magic = MAGIC_INS_POOL ∧
+      core = (poolOf c pool).core ∧ dex = poolDex c pool ∧ mkt = (poolOf c pool).market ∧
+      mint = poolMint c pool ∧
+      (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
+      (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).pool = pool ∧
+      (recOf c receipt).owner = owner ∧
+      0 < ixReq ix ∧ (recOf c receipt).shares ≤ (poolOf c pool).totalShares ∧
+      ixReq ix ≤ (recOf c receipt).shares ∧ 0 < (poolOf c pool).totalShares ∧
+      rd = withdrawReadOf c pool receipt dex mkt dest vault token ix wm := by
+  have ltPool : (c.acctOrEmpty pool).data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨pool, w.pool⟩ (by simp [withdrawMetas]))
+  have ltRec : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨receipt, w.receipt⟩ (by simp [withdrawMetas]))
+  have ltMkt : (c.acctOrEmpty mkt).data.size < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨mkt, w.mkt⟩ (by simp [withdrawMetas]))
+  have ltIx : ix.size < 2 ^ 64 := by
+    have hb := S.bounds.2.2
+    omega
+  have hPoolSz : (UInt64.ofNat (c.acctOrEmpty pool).data.size ≥ InsPoolOff.size) ↔
+      InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size := by
+    rw [ge_iff_le, UInt64.le_iff_toNat_le, ofNat_u64_toNat_of_lt ltPool]
+    rfl
+  have hRecSz : (UInt64.ofNat (c.acctOrEmpty receipt).data.size = InsRecOff.size) ↔
+      (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
+    constructor
+    · intro h
+      have := congrArg UInt64.toNat h
+      rwa [ofNat_u64_toNat_of_lt ltRec] at this
+    · intro h
+      apply UInt64.toNat_inj.mp
+      rw [ofNat_u64_toNat_of_lt ltRec, h]
+      rfl
+  have hMktSz : decide (UInt64.ofNat (c.acctOrEmpty mkt).data.size ≥ MktOff.size) =
+      decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size) := by
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le, ofNat_u64_toNat_of_lt ltMkt]
+  have hIx17 : (UInt64.ofNat ix.size == 17) = decide (ix.size = 17) := by
+    apply Bool.eq_iff_iff.mpr
+    rw [beq_iff_eq, decide_eq_true_eq]
+    constructor
+    · intro h
+      have := congrArg UInt64.toNat h
+      simpa [ofNat_u64_toNat_of_lt ltIx] using this
+    · intro h
+      rw [h]
+      rfl
+  have hMinEval : (Query.branch (l := 9) (UInt64.ofNat ix.size == 17) (Query.argAt 9) (Pure.pure 0)).eval wargs =
+      .ok (withdrawMinPayout ix) := by
+    simp only [Query.branch, hIx17, withdrawMinPayout]
+    by_cases h17 : ix.size = 17
+    · simp only [h17, decide_true, ↓reduceIte]
+      rfl
+    · simp only [h17, decide_false, Bool.false_eq_true, ↓reduceIte]
+      rfl
+  have hCashEval (hCore : core = (poolOf c pool).core) :
+      (Query.branch (l := 9) (decide ((c.acctOrEmpty mkt).owner = core) &&
+          decide (UInt64.ofNat (c.acctOrEmpty mkt).data.size ≥ MktOff.size))
+        (Query.branch ((mktOf c mkt).magic == MAGIC_MARKET &&
+            (mktOf c mkt).marketId == (poolOf c pool).marketId)
+          (Query.word .mkt (poolCashOff (poolOf c pool).kind)) (Pure.pure 0))
+        (Pure.pure 0)).eval wargs = .ok (withdrawCash c pool mkt) := by
+    rw [hCore, hMktSz]
+    have merge {α : Type} (p q : Bool) (y z : α) :
+        (if p then (if q then y else z) else z) = if p && q then y else z := by
+      cases p
+      all_goals rfl
+    simp only [Query.branch]
+    rw [merge]
+    have test : matching c pool mkt =
+        ((decide ((c.acctOrEmpty mkt).owner = (poolOf c pool).core) &&
+          decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size)) &&
+        ((mktOf c mkt).magic == MAGIC_MARKET && (mktOf c mkt).marketId == (poolOf c pool).marketId)) := by
+      simp only [matching, Bool.and_assoc]
+    rw [← test]
+    unfold withdrawCash
+    split
+    · rfl
+    · rfl
+  constructor
+  · intro hq
+    svm_query_ok [withdrawQuery, queryIsTokenProg] at hq
+    obtain ⟨ne, wrP, wrR, auth, ⟨ownP, szP, magP⟩, hCore, hDex, hMkt, hMint,
+      ownR, szR, magR, hRPool, hROwn, mp, hMp, hBurnPos, hShLe, hBurnLe, hTotPos, cash, hCash, hEq⟩ := hq
+    have ne' : pool ≠ receipt :=
+      fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
+    have hCore' : core = (poolOf c pool).core := of_decide_eq_true hCore
+    have hMpEq : mp = withdrawMinPayout ix := Except.ok.inj (hMp.symm.trans hMinEval)
+    have hCashEq : cash = withdrawCash c pool mkt := Except.ok.inj (hCash.symm.trans (hCashEval hCore'))
+    refine ⟨ne', wrP, wrR, of_decide_eq_true auth, of_decide_eq_true ownP, hPoolSz.mp szP, magP,
+      hCore', of_decide_eq_true hDex, of_decide_eq_true hMkt, of_decide_eq_true hMint,
+      of_decide_eq_true ownR, hRecSz.mp szR, magR, of_decide_eq_true hRPool, of_decide_eq_true hROwn,
+      hBurnPos, hShLe, hBurnLe, hTotPos, ?_⟩
+    rw [← hEq, hMpEq, hCashEq]
+    rfl
+  · rintro ⟨ne, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
+      ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩
+    svm_query_ok [withdrawQuery, queryIsTokenProg]
+    have ne' : (!decide (pool = receipt)) = true := congrArg (!·) (decide_eq_false ne)
+    exact ⟨ne', wrP, wrR, decide_eq_true auth, ⟨decide_eq_true ownP, hPoolSz.mpr szP, magP⟩,
+      decide_eq_true hCore, decide_eq_true hDex, decide_eq_true hMkt, decide_eq_true hMint,
+      decide_eq_true ownR, hRecSz.mpr szR, magR, decide_eq_true hRPool, decide_eq_true hROwn,
+      withdrawMinPayout ix, hMinEval, hBurnPos, hShLe, hBurnLe, hTotPos,
+      withdrawCash c pool mkt, hCashEval hCore, rfl⟩
+
+private theorem withdraw_compute_eval_iff {rd : WithdrawRead} (hTot : 0 < rd.totSh)
+    (hLe : rd.burn ≤ rd.totSh) (plan : WithdrawPlan) :
+    (withdrawCompute rd c.slot).eval = .ok plan ↔
+      (0 < rd.cd → rd.depSlot.toNat + rd.cd.toNat ≤ c.slot.toNat) ∧
+      (0 < rd.delay → 0 < rd.pendingSh ∧ rd.burn ≤ rd.pendingSh ∧ rd.unlockSlot ≤ c.slot) ∧
+      let cap := if rd.delay > 0 then
+        UInt64.ofNat (floorMulDiv rd.burn.toNat rd.exitCap.toNat rd.pendingSh.toNat)
+        else 0xFFFFFFFFFFFFFFFF
+      let live := UInt64.ofNat (floorMulDiv rd.burn.toNat rd.ins.toNat rd.totSh.toNat)
+      let p := mkWithdrawPlan rd cap live
+      rd.minPayout ≤ p.payout ∧
+      (0 < p.payout → rd.wDex = true ∧ rd.wMkt = true ∧ rd.wDest = true ∧ rd.wVault = true ∧ rd.tokOk = true) ∧
+      plan = p := by
+  have hTotNe : rd.totSh ≠ 0 := (UInt64.ne_of_lt hTot).symm
+  have hLiveFit : rd.burn.toNat * rd.ins.toNat / rd.totSh.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hLe)) rd.ins.toNat_lt
+  have hLiveOk : (Query.Scalar.mulDiv rd.burn rd.ins rd.totSh).eval =
+      .ok (UInt64.ofNat (floorMulDiv rd.burn.toNat rd.ins.toNat rd.totSh.toNat)) := by
+    simp only [Query.Scalar.mulDiv, hTotNe, hLiveFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
+    rfl
+  have hCdIff : withdrawCheckCdEval rd c.slot = .ok () ↔
+      (0 < rd.cd → rd.depSlot.toNat + rd.cd.toNat ≤ c.slot.toNat) := by
+    unfold withdrawCheckCdEval Query.Scalar.add
+    by_cases hcd : rd.cd > 0
+    · simp only [hcd, ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure,
+        throw, throwThe, MonadExceptOf.throw, true_imp_iff]
+      constructor
+      · intro h
+        by_cases hlt : rd.depSlot.toNat + rd.cd.toNat < 2 ^ 64
+        · simp only [hlt, ↓reduceIte] at h
+          by_cases hge : c.slot ≥ rd.depSlot + rd.cd
+          · have hge' := UInt64.le_iff_toNat_le.mp hge
+            rwa [u64_add_toNat_noWrap hlt] at hge'
+          · simp [hge] at h
+        · simp [hlt] at h
+      · intro hle
+        have hlt : rd.depSlot.toNat + rd.cd.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt hle c.slot.toNat_lt
+        have hge : c.slot ≥ rd.depSlot + rd.cd :=
+          UInt64.le_iff_toNat_le.mpr (by rwa [u64_add_toNat_noWrap hlt])
+        simp [hlt, hge]
+    · simp [hcd, Pure.pure, Except.pure]
+  have hCapIff (cap : UInt64) : withdrawCapEval rd c.slot = .ok cap ↔
+      (0 < rd.delay → 0 < rd.pendingSh ∧ rd.burn ≤ rd.pendingSh ∧ rd.unlockSlot ≤ c.slot) ∧
+      cap = (if rd.delay > 0 then
+        UInt64.ofNat (floorMulDiv rd.burn.toNat rd.exitCap.toNat rd.pendingSh.toNat)
+        else 0xFFFFFFFFFFFFFFFF) := by
+    unfold withdrawCapEval Query.Scalar.mulDiv
+    by_cases hd : rd.delay > 0
+    · simp only [hd, ↓reduceIte, true_imp_iff, throw, throwThe, MonadExceptOf.throw,
+        Bind.bind, Except.bind]
+      constructor
+      · intro h
+        by_cases hp : rd.pendingSh > 0
+        · by_cases hb : rd.burn ≤ rd.pendingSh
+          · by_cases hu : c.slot ≥ rd.unlockSlot
+            · simp only [hp, hb, hu, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at h
+              have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
+              have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
+                Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
+              simp only [hpNe, hFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte, Except.ok.injEq] at h
+              exact ⟨⟨hp, hb, hu⟩, h.symm⟩
+            · simp [hp, hb, hu] at h
+          · simp [hp, hb] at h
+        · simp [hp] at h
+      · rintro ⟨⟨hp, hb, hu⟩, rfl⟩
+        have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
+        have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
+        simp only [hp, hb, hu, hpNe, hFit, ne_eq, not_false_eq_true, and_self, decide_true,
+          Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+        rfl
+    · simp only [hd, ↓reduceIte, false_imp_iff, true_and, Pure.pure, Except.pure, Except.ok.injEq, eq_comm]
+  have hGatesIff (pay : UInt64) : withdrawGatesEval rd pay = .ok () ↔
+      rd.minPayout ≤ pay ∧
+      (0 < pay → rd.wDex = true ∧ rd.wMkt = true ∧ rd.wDest = true ∧ rd.wVault = true ∧ rd.tokOk = true) := by
+    unfold withdrawGatesEval
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, throw, throwThe, MonadExceptOf.throw]
+    by_cases hm : pay ≥ rd.minPayout
+    · simp only [hm, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, true_and]
+      by_cases hp : pay > 0
+      · simp only [hp, ↓reduceIte, true_imp_iff]
+        cases rd.wDex
+        · simp
+        cases rd.wMkt
+        · simp
+        cases rd.wDest
+        · simp
+        cases rd.wVault
+        · simp
+        cases rd.tokOk
+        all_goals simp
+      · simp [hp]
+    · simp [hm]
+  dsimp only [withdrawCompute, withdrawComputeEval]
+  simp only [Query.succeeds_bind, Pure.pure, Except.pure, Except.ok.injEq, hLiveOk,
+    exists_eq_left', Query.exists_unit, hCdIff, hCapIff, hGatesIff]
+  constructor
+  · rintro ⟨hCd, cap, ⟨hDel, rfl⟩, ⟨hMin, hPos⟩, rfl⟩
+    exact ⟨hCd, hDel, hMin, hPos, rfl⟩
+  · rintro ⟨hCd, hDel, hMin, hPos, rfl⟩
+    exact ⟨hCd, _, ⟨hDel, rfl⟩, ⟨hMin, hPos⟩, rfl⟩
+
+/-- Exact evaluation characterization of Op 2 (`Withdraw`) covering both instant (`delay = 0`)
+    and delayed (`delay > 0`) pools, and both zero-payout (reaped/empty market) and positive-payout runs. -/
+theorem withdraw_eval_ok_iff (S : StrictInput.Prefix 10 c wm sg ix pid)
+    (r : WithdrawRead × WithdrawPlan × Contract.Words × Contract.Words) :
+    (withdrawAction (poolOf c pool).kind).eval wargs c.slot = .ok r ↔
+      9 ≤ ix.size ∧ pool ≠ receipt ∧
+      metaIsWritable wm pool = true ∧ metaIsWritable wm receipt = true ∧ owner ∈ sg ∧
+      (c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
+      (poolOf c pool).magic = MAGIC_INS_POOL ∧
+      core = (poolOf c pool).core ∧ dex = poolDex c pool ∧ mkt = (poolOf c pool).market ∧
+      mint = poolMint c pool ∧
+      (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
+      (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).pool = pool ∧
+      (recOf c receipt).owner = owner ∧
+      0 < ixReq ix ∧ (recOf c receipt).shares ≤ (poolOf c pool).totalShares ∧
+      ixReq ix ≤ (recOf c receipt).shares ∧ 0 < (poolOf c pool).totalShares ∧
+      (0 < poolCooldown c pool → (recOf c receipt).depositSlot.toNat + (poolCooldown c pool).toNat ≤ c.slot.toNat) ∧
+      (0 < (poolOf c pool).delay →
+        0 < (recOf c receipt).pending ∧ ixReq ix ≤ (recOf c receipt).pending ∧
+        (recOf c receipt).unlock ≤ c.slot) ∧
+      withdrawMinPayout ix ≤ withdrawPayout c pool receipt mkt ix ∧
+      (0 < withdrawPayout c pool receipt mkt ix →
+        metaIsWritable wm dex = true ∧ metaIsWritable wm mkt = true ∧
+        metaIsWritable wm dest = true ∧ metaIsWritable wm vault = true ∧
+        (token = splTokenProgId ∨ token = splToken2022ProgId)) ∧
+      r = (withdrawReadOf c pool receipt dex mkt dest vault token ix wm,
+           withdrawPlanOf c pool receipt dex mkt dest vault token ix wm,
+           (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+             (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words,
+           (withdrawReceiptWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+             (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words) := by
+  obtain ⟨rd, plan, fs₁, fs₂⟩ := r
+  rw [Query.CpiUpdate2.eval_ok]
+  constructor
+  · rintro ⟨hLen, hQ, hC, hF1, hF2⟩
+    obtain ⟨ne, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
+      ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩ :=
+      (withdraw_query_eval_iff S rd).mp hQ
+    obtain ⟨hCd, hDel, hMin, hPos, rfl⟩ :=
+      (withdraw_compute_eval_iff (c := c) hTotPos (UInt64.le_trans hBurnLe hShLe) plan).mp hC
+    refine ⟨hLen, ne, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
+      ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, hCd, hDel, hMin, ?_, ?_⟩
+    · intro hPay
+      obtain ⟨wD, wM, wDst, wV, hTok⟩ := hPos hPay
+      refine ⟨wD, wM, wDst, wV, ?_⟩
+      simpa only [withdrawReadOf, Bool.or_eq_true, decide_eq_true_eq] using hTok
+    · rw [← hF1, ← hF2]
+      rfl
+  · rintro ⟨hLen, ne, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
+      ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, hCd, hDel, hMin, hPos, hEq⟩
+    cases hEq
+    refine ⟨hLen, (withdraw_query_eval_iff S _).mpr ⟨ne, wrP, wrR, auth, ownP, szP, magP,
+      hCore, hDex, hMkt, hMint, ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩,
+      (withdraw_compute_eval_iff (c := c) hTotPos (UInt64.le_trans hBurnLe hShLe) _).mpr
+        ⟨hCd, hDel, hMin, fun hPay => ?_, rfl⟩, rfl, rfl⟩
+    obtain ⟨wD, wM, wDst, wV, hTok⟩ := hPos hPay
+    refine ⟨wD, wM, wDst, wV, ?_⟩
+    simpa only [withdrawReadOf, Bool.or_eq_true, decide_eq_true_eq] using hTok
+
+/-- Unfolded enabledness characterization for Op 2 (`Withdraw`), matching `close_enabled` and covering
+    both instant (`delay = 0`, no queued request needed) and delayed (`delay > 0`) pools. -/
+theorem withdraw_enabled (S : StrictInput.Prefix 10 c wm sg ix pid) :
+    (withdrawLocalContract c pid pool receipt owner dex mkt dest mint vault token core sg ix w).Enabled
+      (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty ↔
+      9 ≤ ix.size ∧ pool ≠ receipt ∧
+      metaIsWritable wm pool = true ∧ metaIsWritable wm receipt = true ∧ owner ∈ sg ∧
+      (c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
+      (poolOf c pool).magic = MAGIC_INS_POOL ∧
+      core = (poolOf c pool).core ∧ dex = poolDex c pool ∧ mkt = (poolOf c pool).market ∧
+      mint = poolMint c pool ∧
+      (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
+      (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).pool = pool ∧
+      (recOf c receipt).owner = owner ∧
+      0 < ixReq ix ∧ (recOf c receipt).shares ≤ (poolOf c pool).totalShares ∧
+      ixReq ix ≤ (recOf c receipt).shares ∧ 0 < (poolOf c pool).totalShares ∧
+      (0 < poolCooldown c pool → (recOf c receipt).depositSlot.toNat + (poolCooldown c pool).toNat ≤ c.slot.toNat) ∧
+      (0 < (poolOf c pool).delay →
+        0 < (recOf c receipt).pending ∧ ixReq ix ≤ (recOf c receipt).pending ∧
+        (recOf c receipt).unlock ≤ c.slot) ∧
+      withdrawMinPayout ix ≤ withdrawPayout c pool receipt mkt ix ∧
+      (0 < withdrawPayout c pool receipt mkt ix →
+        metaIsWritable wm dex = true ∧ metaIsWritable wm mkt = true ∧
+        metaIsWritable wm dest = true ∧ metaIsWritable wm vault = true ∧
+        (token = splTokenProgId ∨ token = splToken2022ProgId)) := by
+  refine (Query.CpiUpdate2.localModel_enabled (withdrawAction (poolOf c pool).kind)
+    (withdraw_layout _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).trans ?_
+  constructor
+  · rintro ⟨r, h⟩
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21,
+      h22, h23, h24, h25, _⟩ := (withdraw_eval_ok_iff S r).mp h
+    exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21,
+      h22, h23, h24, h25⟩
+  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21,
+      h22, h23, h24, h25⟩
+    exact ⟨_, (withdraw_eval_ok_iff S _).mpr
+      ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19, h20, h21,
+        h22, h23, h24, h25, rfl⟩⟩
+
+end WithdrawEval
+
 end Withdraw
 
 end Percolator.Verify.PromiseInsBufDelayedExitFwd
