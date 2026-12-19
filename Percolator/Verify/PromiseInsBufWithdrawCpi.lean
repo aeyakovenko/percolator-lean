@@ -12,13 +12,14 @@ Unified `Query.CpiUpdate2.verify_cpi` proof for positive-payout Op 2 (`Withdraw`
 covering BOTH instant (`withdrawDelaySlots = 0`) and delayed (`withdrawDelaySlots > 0`) pools.
 
 All `after_req` and `after_ok` obligations of `CpiUpdate2.verify_cpi` are discharged directly from
-pre-state ledger and transaction facts (`withdraw_enabled`, `LedgerFunds`, `CallKeys`, `CoreLedger`,
+pre-state ledger and transaction facts (`WithdrawEnabled`, `Distinct10`, `LedgerFunds`, `CoreLedger`,
 `Registered`) with zero assumed post-state or `CoreRely` premises. SPL writeback is linked through
 `Query.CpiUpdate2.CpiWriteback.of_splTokenTransferV1` / `Contract.splTokenTransferV1_ok_iff_splTransfer`.
 The unified settlement theorem (`withdraw_cpi_settled`) concludes pool share burn, receipt share
-burn, market insurance/buffer debit, DEX vault-balance debit, vault SPL debit, recipient SPL credit,
-`LedgerFunds` preservation, and third-party `Contract.Protects`. `withdraw_cpi_checked` transfers
-that contract to pinned ELF execution under `CheckedArtifact` and `CheckedCursorRuntimeObligations`.
+burn, market insurance/buffer debit, DEX vault-balance debit, vault SPL debit, recipient SPL credit
+(both `UInt64` and exact `Nat`), `LedgerFunds` preservation, and third-party `Contract.Protects`.
+`withdraw_cpi_checked` and `withdraw_checked_settled` transfer both positive-payout and zero-payout
+withdrawals to pinned ELF execution under `CheckedArtifact` and `CheckedCursorRuntimeObligations`.
 -/
 set_option autoImplicit false
 namespace Percolator.Verify.PromiseInsBufWithdrawCpi
@@ -319,6 +320,43 @@ private theorem key_ne_of_idx (S : StrictInput.Prefix 10 c wm sg ix pid)
   prefix10_distinct S (i := ⟨i, Nat.lt_of_lt_of_le hi wm_len_ge10⟩)
     (j := ⟨j, Nat.lt_of_lt_of_le hj wm_len_ge10⟩) hi hj (fun h => hne (congrArg Fin.val h))
 
+/-- Pairwise distinctness bundle for the 10-account Op 2 (`Withdraw`) prefix, derived once from
+    `StrictInput.Prefix 10`. -/
+structure Distinct10 (pool receipt dex mkt dest mint vault token : Pubkey) : Prop where
+  pr : pool ≠ receipt
+  d0 : dex ≠ pool
+  d1 : dex ≠ receipt
+  d6 : dex ≠ mint
+  d8 : dex ≠ token
+  m0 : mkt ≠ pool
+  m1 : mkt ≠ receipt
+  m6 : mkt ≠ mint
+  m8 : mkt ≠ token
+  dst0 : dest ≠ pool
+  dst1 : dest ≠ receipt
+  dst6 : dest ≠ mint
+  dst8 : dest ≠ token
+  v0 : vault ≠ pool
+  v1 : vault ≠ receipt
+  v6 : vault ≠ mint
+  v8 : vault ≠ token
+  dm : dex ≠ mkt
+  vd : vault ≠ dex
+  vm : vault ≠ mkt
+  dstd : dest ≠ dex
+  dstm : dest ≠ mkt
+  vdst : vault ≠ dest
+
+theorem distinct10_of_prefix (S : StrictInput.Prefix 10 c wm sg ix pid) :
+    Distinct10 pool receipt dex mkt dest mint vault token := by
+  have kn (i j : Fin 10) (h : i ≠ j := by decide) :
+      ((wm)[i.val]'(Nat.lt_of_lt_of_le i.isLt wm_len_ge10)).key ≠
+        ((wm)[j.val]'(Nat.lt_of_lt_of_le j.isLt wm_len_ge10)).key :=
+    key_ne_of_idx S i.isLt j.isLt (fun e => h (Fin.ext e))
+  exact ⟨kn 0 1, kn 3 0, kn 3 1, kn 3 6, kn 3 8, kn 4 0, kn 4 1, kn 4 6, kn 4 8,
+    kn 5 0, kn 5 1, kn 5 6, kn 5 8, kn 7 0, kn 7 1, kn 7 6, kn 7 8,
+    kn 3 4, kn 7 3, kn 7 4, kn 5 3, kn 5 4, kn 7 5⟩
+
 private theorem localModel_apply_other
     (en : (wLoc).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty)
     {k : Pubkey} (neP : k ≠ pool) (neR : k ≠ receipt) :
@@ -339,31 +377,17 @@ private theorem grants_and_body_enabled
     (⟨pid, wm, sg⟩ : Scope).grants cScope wPda ∧
     (coreWithdrawBody (poolOf c pool).kind dex mkt mint vault dest ((wLoc).apply c.acctOrEmpty) pay).Enabled
       wPda cScope ((wLoc).apply c.acctOrEmpty) := by
-  obtain ⟨_, _, _, _, _, _, _, _, hCore, _, _, _, _, _, _, _, _, _, hShLe, hBurnLe, _, _, _, _, hPos⟩ :=
-    (withdraw_enabled S).mp en
-  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hPos posPay
+  have hEn := (withdraw_enabled S).mp en
+  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hEn.posPayoutGates posPay
   have hMatch := matching_of_pos_payout posPay
   have hMktOwn : (c.acctOrEmpty mkt).owner = core := by
     simp only [matching, Bool.and_eq_true, decide_eq_true_eq] at hMatch
-    exact hMatch.1.1.1.trans hCore.symm
-  have hNeD0 : dex ≠ pool := key_ne_of_idx S (i := 3) (j := 0) (by decide) (by decide) (by decide)
-  have hNeD1 : dex ≠ receipt := key_ne_of_idx S (i := 3) (j := 1) (by decide) (by decide) (by decide)
-  have hNeM0 : mkt ≠ pool := key_ne_of_idx S (i := 4) (j := 0) (by decide) (by decide) (by decide)
-  have hNeM1 : mkt ≠ receipt := key_ne_of_idx S (i := 4) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDst0 : dest ≠ pool := key_ne_of_idx S (i := 5) (j := 0) (by decide) (by decide) (by decide)
-  have hNeDst1 : dest ≠ receipt := key_ne_of_idx S (i := 5) (j := 1) (by decide) (by decide) (by decide)
-  have hNeV0 : vault ≠ pool := key_ne_of_idx S (i := 7) (j := 0) (by decide) (by decide) (by decide)
-  have hNeV1 : vault ≠ receipt := key_ne_of_idx S (i := 7) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDM : dex ≠ mkt := key_ne_of_idx S (i := 3) (j := 4) (by decide) (by decide) (by decide)
-  have hNeVD : vault ≠ dex := key_ne_of_idx S (i := 7) (j := 3) (by decide) (by decide) (by decide)
-  have hNeVM : vault ≠ mkt := key_ne_of_idx S (i := 7) (j := 4) (by decide) (by decide) (by decide)
-  have hNeDstD : dest ≠ dex := key_ne_of_idx S (i := 5) (j := 3) (by decide) (by decide) (by decide)
-  have hNeDstM : dest ≠ mkt := key_ne_of_idx S (i := 5) (j := 4) (by decide) (by decide) (by decide)
-  have hNeVDst : vault ≠ dest := key_ne_of_idx S (i := 7) (j := 5) (by decide) (by decide) (by decide)
-  have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hNeD0 hNeD1
-  have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hNeM0 hNeM1
-  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hNeDst0 hNeDst1
-  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hNeV0 hNeV1
+    exact hMatch.1.1.1.trans hEn.poolCore.symm
+  have hD := distinct10_of_prefix S
+  have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hD.d0 hD.d1
+  have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hD.m0 hD.m1
+  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hD.dst0 hD.dst1
+  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hD.v0 hD.v1
   have hGrantsCore : (⟨pid, wm, sg⟩ : Scope).grants cScope wPda := by
     refine ⟨fun k hk => ?_, fun k hk => ?_⟩
     · simp only [coreWithdrawScope, coreWithdrawMetas, metaIsWritable, List.any_cons, List.any_nil,
@@ -412,7 +436,7 @@ private theorem grants_and_body_enabled
   let db1 := (Contract.words mkt
       [(hBkt.cash, byteArrayReadU64 ((wLoc).apply c.acctOrEmpty mkt).data hBkt.cash.toNat - pay)]).apply
       ((wLoc).apply c.acctOrEmpty)
-  have hDb1Dex : db1 dex = c.acctOrEmpty dex := (words_apply_other mkt dex _ _ hNeDM).trans hMidDex
+  have hDb1Dex : db1 dex = c.acctOrEmpty dex := (words_apply_other mkt dex _ _ hD.dm).trans hMidDex
   have hDexFit : Contract.Fits (db1 dex).data.size
       [(hBkt.total, byteArrayReadU64 ((wLoc).apply c.acctOrEmpty dex).data hBkt.total.toNat - pay),
        (Dex.vaultBalanceOff,
@@ -436,10 +460,10 @@ private theorem grants_and_body_enabled
         byteArrayReadU64 ((wLoc).apply c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay)]).apply db1
   have hDb2V : db2 vault = (wLoc).apply c.acctOrEmpty vault := by
     dsimp only [db2, db1]
-    rw [words_apply_other dex vault _ _ hNeVD, words_apply_other mkt vault _ _ hNeVM]
+    rw [words_apply_other dex vault _ _ hD.vd, words_apply_other mkt vault _ _ hD.vm]
   have hDb2Dst : db2 dest = (wLoc).apply c.acctOrEmpty dest := by
     dsimp only [db2, db1]
-    rw [words_apply_other dex dest _ _ hNeDstD, words_apply_other mkt dest _ _ hNeDstM]
+    rw [words_apply_other dex dest _ _ hD.dstd, words_apply_other mkt dest _ _ hD.dstm]
   have hSplEq : Contract.splTransfer ((wLoc).apply c.acctOrEmpty) vault dest pay =
       Contract.splTransfer db2 vault dest pay := by
     simp only [Contract.splTransfer, hDb2V, hDb2Dst]
@@ -447,7 +471,7 @@ private theorem grants_and_body_enabled
       mint vault pay (Dex.readBytes (c.acctOrEmpty dex).data).decimals := ledger.transfer
   have hSplEn : (Contract.splTransfer ((wLoc).apply c.acctOrEmpty) vault dest pay).Enabled wPda sScope db2 := by
     rw [hSplEq, Contract.splTransfer_enabled, hDb2V, hDb2Dst, hMidV, hMidDst]
-    refine ⟨hNeVDst, UInt64.le_iff_toNat_le.mpr hTr.debit, hTr.credit, ?_,
+    refine ⟨hD.vdst, UInt64.le_iff_toNat_le.mpr hTr.debit, hTr.credit, ?_,
       hTr.srcOwner, hTr.srcSize ▸ by decide, ?_, hTr.dstOwner, hTr.dstSize ▸ by decide⟩
     · simp [splWithdrawScope, metaIsWritable]
     · simp [splWithdrawScope, metaIsWritable]
@@ -654,7 +678,7 @@ private theorem mid_mem_frame (S : StrictInput.Prefix 10 c wm sg ix pid)
     MemStackOr (swapCpi runtime linked { b.sPre with stackSp := sp }) mid
       (moduleWrites (b.slotPtr 0) (b.slotPtr 1)) := by
   let b := S.slots
-  obtain ⟨_, _, _, _, _, _, hPoolSz, _, _, _, _, _, _, hRecSz, _⟩ := (withdraw_enabled S).mp en
+  have hEn := (withdraw_enabled S).mp en
   have hImg0 := (AccountImage.of_input (bundle10 S) (st := S.slots.sPre) rfl 0 rfl).2
   have hImg1 := (AccountImage.of_input (bundle10 S) (st := S.slots.sPre) rfl 1 rfl).2
   have h0Lt : (0 : Nat) < 10 := by decide
@@ -664,10 +688,10 @@ private theorem mid_mem_frame (S : StrictInput.Prefix 10 c wm sg ix pid)
     exact wm_len_ge10
   have hPReg := record S.slots.validInput (Nat.lt_of_lt_of_le h0Lt hSpLen)
     (of_decide_eq_true (S.full ⟨0, Nat.lt_of_lt_of_le h0Lt wm_len_ge10⟩ h0Lt))
-    (UInt64.le_iff_toNat_le.mpr (hImg0.size.symm ▸ hPoolSz))
+    (UInt64.le_iff_toNat_le.mpr (hImg0.size.symm ▸ hEn.poolSize))
   have hRReg := record S.slots.validInput (Nat.lt_of_lt_of_le h1Lt hSpLen)
     (of_decide_eq_true (S.full ⟨1, Nat.lt_of_lt_of_le h1Lt wm_len_ge10⟩ h1Lt))
-    (UInt64.le_iff_toNat_le.mpr (hImg1.size.symm ▸ Nat.le_of_eq hRecSz.symm))
+    (UInt64.le_iff_toNat_le.mpr (hImg1.size.symm ▸ Nat.le_of_eq hEn.recSize.symm))
   dsimp only
   intro ptr hx
   have h1 : wClk.mem ptr = S.slots.sPre.mem ptr := hClkMem ptr fun hm => hx (hm.elim Or.inl False.elim)
@@ -702,9 +726,9 @@ private theorem pay_le_mkt_cash
     (posPay : 0 < pay) :
     pay ≤ byteArrayReadU64 (c.acctOrEmpty mkt).data
       (PromiseCoreDebitFwd.bucket (poolOf c pool).kind).cash.toNat := by
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hShLe, hBurnLe, _⟩ := (withdraw_enabled S).mp en
+  have hEn := (withdraw_enabled S).mp en
   have hMatch := matching_of_pos_payout posPay
-  have hLeTot : ixReq ix ≤ (poolOf c pool).totalShares := UInt64.le_trans hBurnLe hShLe
+  have hLeTot : ixReq ix ≤ (poolOf c pool).totalShares := UInt64.le_trans hEn.reqLeShares hEn.sharesLeTotal
   have hPayLeLive : pay ≤ withdrawLivePayout c pool mkt ix := by
     unfold withdrawPayout
     split
@@ -1026,11 +1050,11 @@ private theorem withdraw_core_inputs
   intro cs hRun
   let L := withdrawLayout v.stackSp (S.slots.slotPtr 3) (S.slots.slotPtr 4) (S.slots.slotPtr 0)
     (S.slots.slotPtr 5) (S.slots.slotPtr 6) (S.slots.slotPtr 7) (S.slots.slotPtr 8)
-  obtain ⟨_, _, _, _, _, _, _, _, hCore, _⟩ := (withdraw_enabled S).mp en
+  have hEn := (withdraw_enabled S).mp en
   have hMatch := matching_of_pos_payout posPay
   have hMktOwn : (c.acctOrEmpty mkt).owner = core := by
     simp only [matching, Bool.and_eq_true, decide_eq_true_eq] at hMatch
-    exact hMatch.1.1.1.trans hCore.symm
+    exact hMatch.1.1.1.trans hEn.poolCore.symm
   have hMktMag : (mktOf c mkt).magic = MAGIC_MARKET := by
     simp only [matching, Bool.and_eq_true, beq_iff_eq] at hMatch
     exact hMatch.1.2
@@ -1105,9 +1129,10 @@ private theorem withdraw_after_run
   let st := swapCpi runtime linked { S.slots.sPre with stackSp := sp }
   let mid := (withdrawAction k).midState S.slots (withdrawIndex w) wClk
     (withdrawPoolWrites rd c.slot plan).words (withdrawReceiptWrites rd c.slot plan).words
-  obtain ⟨_, _, _, _, _, _, hPoolSz, _, _, _, _, _, _, hRecSz, _, _, _, _, _, _, _, _, _, _, hPos⟩ :=
-    (withdraw_enabled S).mp en
-  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hPos posPay
+  have hEn := (withdraw_enabled S).mp en
+  have hPoolSz := hEn.poolSize
+  have hRecSz := hEn.recSize
+  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hEn.posPayoutGates posPay
   have hMidFrame : MemStackOr st mid (moduleWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) :=
     mid_mem_frame S en hClkMem rd plan
   have hMidRoom : StackRoom mid 793 := hClkRoom.mono (by decide)
@@ -1903,55 +1928,32 @@ private theorem slot_unchanged_other
       (AccWindow.of_inAccMem88 (ctx.headers _ (withdrawRoute j).1.isLt).1) hEntWin (fun e he wnz => ?_) ip
     have hKeyV (r : Nat) (hr : r < 10) : accKey v (S.slots.slotPtr r) = (bundle10 S).key ⟨r, hr⟩ :=
       CpiFunding.callerKey (bundle10 S) ctx.txInv (i := ⟨r, hr⟩) rfl
+    have hD := distinct10_of_prefix S
     rw [hKeyV (withdrawRoute j).1.val (withdrawRoute j).1.isLt]
     simp only [withdrawEntries, List.mem_cons, List.not_mem_nil, or_false] at he
     rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     · rw [hKeyV 3 (by decide)]
       rcases hNotWr with h2 | h4 | h6
-      · have hj : j = ⟨2, by decide⟩ := Fin.ext h2
-        subst hj
-        exact key_ne_of_idx S (i := 3) (j := 0) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨4, by decide⟩ := Fin.ext h4
-        subst hj
-        exact key_ne_of_idx S (i := 3) (j := 6) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨6, by decide⟩ := Fin.ext h6
-        subst hj
-        exact key_ne_of_idx S (i := 3) (j := 8) (by decide) (by decide) (by decide)
+      · exact (Fin.ext h2 : j = ⟨2, by decide⟩) ▸ hD.d0
+      · exact (Fin.ext h4 : j = ⟨4, by decide⟩) ▸ hD.d6
+      · exact (Fin.ext h6 : j = ⟨6, by decide⟩) ▸ hD.d8
     · rw [hKeyV 4 (by decide)]
       rcases hNotWr with h2 | h4 | h6
-      · have hj : j = ⟨2, by decide⟩ := Fin.ext h2
-        subst hj
-        exact key_ne_of_idx S (i := 4) (j := 0) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨4, by decide⟩ := Fin.ext h4
-        subst hj
-        exact key_ne_of_idx S (i := 4) (j := 6) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨6, by decide⟩ := Fin.ext h6
-        subst hj
-        exact key_ne_of_idx S (i := 4) (j := 8) (by decide) (by decide) (by decide)
+      · exact (Fin.ext h2 : j = ⟨2, by decide⟩) ▸ hD.m0
+      · exact (Fin.ext h4 : j = ⟨4, by decide⟩) ▸ hD.m6
+      · exact (Fin.ext h6 : j = ⟨6, by decide⟩) ▸ hD.m8
     · exact absurd rfl wnz
     · rw [hKeyV 5 (by decide)]
       rcases hNotWr with h2 | h4 | h6
-      · have hj : j = ⟨2, by decide⟩ := Fin.ext h2
-        subst hj
-        exact key_ne_of_idx S (i := 5) (j := 0) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨4, by decide⟩ := Fin.ext h4
-        subst hj
-        exact key_ne_of_idx S (i := 5) (j := 6) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨6, by decide⟩ := Fin.ext h6
-        subst hj
-        exact key_ne_of_idx S (i := 5) (j := 8) (by decide) (by decide) (by decide)
+      · exact (Fin.ext h2 : j = ⟨2, by decide⟩) ▸ hD.dst0
+      · exact (Fin.ext h4 : j = ⟨4, by decide⟩) ▸ hD.dst6
+      · exact (Fin.ext h6 : j = ⟨6, by decide⟩) ▸ hD.dst8
     · exact absurd rfl wnz
     · rw [hKeyV 7 (by decide)]
       rcases hNotWr with h2 | h4 | h6
-      · have hj : j = ⟨2, by decide⟩ := Fin.ext h2
-        subst hj
-        exact key_ne_of_idx S (i := 7) (j := 0) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨4, by decide⟩ := Fin.ext h4
-        subst hj
-        exact key_ne_of_idx S (i := 7) (j := 6) (by decide) (by decide) (by decide)
-      · have hj : j = ⟨6, by decide⟩ := Fin.ext h6
-        subst hj
-        exact key_ne_of_idx S (i := 7) (j := 8) (by decide) (by decide) (by decide)
+      · exact (Fin.ext h2 : j = ⟨2, by decide⟩) ▸ hD.v0
+      · exact (Fin.ext h4 : j = ⟨4, by decide⟩) ▸ hD.v6
+      · exact (Fin.ext h6 : j = ⟨6, by decide⟩) ▸ hD.v8
     · exact absurd rfl wnz
   have hTU : t.mem x = u.mem x := by
     by_cases hq0 : q = 0
@@ -2470,8 +2472,7 @@ private theorem withdraw_spl_slots_post
     (S.slots.slotPtr 5) (S.slots.slotPtr 6) (S.slots.slotPtr 7) (S.slots.slotPtr 8)
   let cSpecs := cpiCalleeAccSpecs u.mem (L.call.inv u)
   let bkt := PromiseCoreDebitFwd.bucket (poolOf c pool).kind
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hPos⟩ := (withdraw_enabled S).mp en
-  obtain ⟨_, _, wDest, wVault, _⟩ := hPos posPay
+  obtain ⟨_, _, wDest, wVault, _⟩ := ((withdraw_enabled S).mp en).posPayoutGates posPay
   obtain ⟨res, nd⟩ := CpiSlotEffect.ordered hSpec.wire ctx.vRoom.2 ctx.callHdrs rfl ctx.distinct
   have hImgDex := withdraw_core_image S ctx hSpec.wire hSpec.ok.privileges hRun 0 (by decide) (by decide) ledger.dexSize
   have hImgMkt := withdraw_core_image S ctx hSpec.wire hSpec.ok.privileges hRun 1 (by decide) (by decide) ledger.mktSize
@@ -2498,20 +2499,13 @@ private theorem withdraw_spl_slots_post
   have hSzV165 : ((bundle10 S).acct (withdrawRoute 5).1).data.size = (165 : UInt64).toNat := ledger.transfer.srcSize
   have rCalDst := hImgDst.recordRegion hCalLayout (hVlen7.symm ▸ (by decide : 3 < 7)) hSzD165
   have rCalV := hImgV.recordRegion hCalLayout (hVlen7.symm ▸ (by decide : 5 < 7)) hSzV165
-  have hNeV0 : vault ≠ pool := key_ne_of_idx S (i := 7) (j := 0) (by decide) (by decide) (by decide)
-  have hNeV1 : vault ≠ receipt := key_ne_of_idx S (i := 7) (j := 1) (by decide) (by decide) (by decide)
-  have hNeVD : vault ≠ dex := key_ne_of_idx S (i := 7) (j := 3) (by decide) (by decide) (by decide)
-  have hNeVM : vault ≠ mkt := key_ne_of_idx S (i := 7) (j := 4) (by decide) (by decide) (by decide)
-  have hNeDst0 : dest ≠ pool := key_ne_of_idx S (i := 5) (j := 0) (by decide) (by decide) (by decide)
-  have hNeDst1 : dest ≠ receipt := key_ne_of_idx S (i := 5) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDstD : dest ≠ dex := key_ne_of_idx S (i := 5) (j := 3) (by decide) (by decide) (by decide)
-  have hNeDstM : dest ≠ mkt := key_ne_of_idx S (i := 5) (j := 4) (by decide) (by decide) (by decide)
+  have hD := distinct10_of_prefix S
   have hPreSplV : (wPreSpl).apply c.acctOrEmpty vault = c.acctOrEmpty vault := by
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex vault _ _ hNeVD,
-      words_apply_other mkt vault _ _ hNeVM, localModel_apply_other en hNeV0 hNeV1]
+    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex vault _ _ hD.vd,
+      words_apply_other mkt vault _ _ hD.vm, localModel_apply_other en hD.v0 hD.v1]
   have hPreSplDst : (wPreSpl).apply c.acctOrEmpty dest = c.acctOrEmpty dest := by
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex dest _ _ hNeDstD,
-      words_apply_other mkt dest _ _ hNeDstM, localModel_apply_other en hNeDst0 hNeDst1]
+    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex dest _ _ hD.dstd,
+      words_apply_other mkt dest _ _ hD.dstm, localModel_apply_other en hD.dst0 hD.dst1]
   have hOff64 : SPL_TOKEN_AMOUNT_OFF.toNat = 64 := rfl
   have h165 : (165 : UInt64).toNat = 165 := rfl
   have hVaultPost : readChainAcctFromSlot post vault (S.slots.slotPtr 7) (c.acctOrEmpty vault).executable =
@@ -2662,8 +2656,7 @@ private theorem withdraw_writable_slots_post
   let cSpecs := cpiCalleeAccSpecs u.mem inv
   let k := (poolOf c pool).kind
   let bkt := PromiseCoreDebitFwd.bucket k
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hPos⟩ := (withdraw_enabled S).mp en
-  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hPos posPay
+  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := ((withdraw_enabled S).mp en).posPayoutGates posPay
   obtain ⟨res, nd⟩ := CpiSlotEffect.ordered hSpec.wire ctx.vRoom.2 ctx.callHdrs rfl ctx.distinct
   have hp := ctx.headers 9 (by decide)
   have hProgV := (HdrEq.of_avoids ctx.frameSV hp.1 hp.2).key
@@ -2735,19 +2728,15 @@ private theorem withdraw_writable_slots_post
       (hNe1 : (withdrawRoute j).1.val ≠ 1) :=
     withdraw_slot_committed S ctx hPostMem hSpec hRun hPropEq hCom hChecks.valid hDataFrame j
       (hChecks.nd j.val j.isLt) hIdx hwMeta hSz hLenMax hNe0 hNe1
-  have hNeDM : dex ≠ mkt := key_ne_of_idx S (i := 3) (j := 4) (by decide) (by decide) (by decide)
-  have hNeD0 : dex ≠ pool := key_ne_of_idx S (i := 3) (j := 0) (by decide) (by decide) (by decide)
-  have hNeD1 : dex ≠ receipt := key_ne_of_idx S (i := 3) (j := 1) (by decide) (by decide) (by decide)
-  have hNeM0 : mkt ≠ pool := key_ne_of_idx S (i := 4) (j := 0) (by decide) (by decide) (by decide)
-  have hNeM1 : mkt ≠ receipt := key_ne_of_idx S (i := 4) (j := 1) (by decide) (by decide) (by decide)
-  have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hNeD0 hNeD1
-  have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hNeM0 hNeM1
+  have hD := distinct10_of_prefix S
+  have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hD.d0 hD.d1
+  have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hD.m0 hD.m1
   have hPreSplMkt : (wPreSpl).apply c.acctOrEmpty mkt =
       { c.acctOrEmpty mkt with
         data := patch (c.acctOrEmpty mkt).data bkt.cash.toNat
           (u64ToLeBytes (byteArrayReadU64 (c.acctOrEmpty mkt).data bkt.cash.toNat - pay)) } := by
     dsimp only [bkt, k]
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex mkt _ _ hNeDM.symm,
+    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex mkt _ _ hD.dm.symm,
       words_apply_one, hMidMkt]
   have hPreSplDex : (wPreSpl).apply c.acctOrEmpty dex =
       { c.acctOrEmpty dex with
@@ -2757,7 +2746,7 @@ private theorem withdraw_writable_slots_post
           (u64ToLeBytes (byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay)) } := by
     dsimp only [bkt, k]
     simp only [preSplWithdrawContract, Contract.apply, words_apply_two,
-      words_apply_other mkt dex _ _ hNeDM, hMidDex]
+      words_apply_other mkt dex _ _ hD.dm, hMidDex]
   have hCsDexLen : cs.readU64 (accPtr ACC_MEM_LO cSpecs 0 + ABI.accDataLenOffset) = Dex.size :=
     hImgDex.length ledger.dexSize
   have hCsMktLen : cs.readU64 (accPtr ACC_MEM_LO cSpecs 1 + ABI.accDataLenOffset) = Market.size :=
@@ -2912,23 +2901,15 @@ theorem withdraw_cpi_writeback
   let k := (poolOf c pool).kind
   obtain ⟨⟨tCal, hPropEq⟩, hMktPost, hDexPost, hVaultPost, hDestPost⟩ :=
     withdraw_writable_slots_post S en posPay ledger cfg member ctx hPostMem hSpec hBytes hULinked
-  have hNeV0 : vault ≠ pool := key_ne_of_idx S (i := 7) (j := 0) (by decide) (by decide) (by decide)
-  have hNeV1 : vault ≠ receipt := key_ne_of_idx S (i := 7) (j := 1) (by decide) (by decide) (by decide)
-  have hNeVD : vault ≠ dex := key_ne_of_idx S (i := 7) (j := 3) (by decide) (by decide) (by decide)
-  have hNeVM : vault ≠ mkt := key_ne_of_idx S (i := 7) (j := 4) (by decide) (by decide) (by decide)
-  have hNeDst0 : dest ≠ pool := key_ne_of_idx S (i := 5) (j := 0) (by decide) (by decide) (by decide)
-  have hNeDst1 : dest ≠ receipt := key_ne_of_idx S (i := 5) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDstD : dest ≠ dex := key_ne_of_idx S (i := 5) (j := 3) (by decide) (by decide) (by decide)
-  have hNeDstM : dest ≠ mkt := key_ne_of_idx S (i := 5) (j := 4) (by decide) (by decide) (by decide)
-  have hNeVDst : vault ≠ dest := key_ne_of_idx S (i := 7) (j := 5) (by decide) (by decide) (by decide)
-  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hNeV0 hNeV1
-  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hNeDst0 hNeDst1
+  have hD := distinct10_of_prefix S
+  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hD.v0 hD.v1
+  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hD.dst0 hD.dst1
   have hPreSplV : (wPreSpl).apply c.acctOrEmpty vault = c.acctOrEmpty vault := by
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex vault _ _ hNeVD,
-      words_apply_other mkt vault _ _ hNeVM, hMidV]
+    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex vault _ _ hD.vd,
+      words_apply_other mkt vault _ _ hD.vm, hMidV]
   have hPreSplDst : (wPreSpl).apply c.acctOrEmpty dest = c.acctOrEmpty dest := by
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex dest _ _ hNeDstD,
-      words_apply_other mkt dest _ _ hNeDstM, hMidDst]
+    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex dest _ _ hD.dstd,
+      words_apply_other mkt dest _ _ hD.dstm, hMidDst]
   -- Link vault/dest writebacks through `CpiWriteback.of_splTokenTransferV1` / `splTokenTransferV1_ok_iff_splTransfer`.
   have hKeyV : ((wPreSpl).apply c.acctOrEmpty vault).key = vault := hPreSplV.symm ▸ acctOrEmpty_key c vault
   have hKeyDst : ((wPreSpl).apply c.acctOrEmpty dest).key = dest := hPreSplDst.symm ▸ acctOrEmpty_key c dest
@@ -2946,24 +2927,24 @@ theorem withdraw_cpi_writeback
   have hDestSz : (c.acctOrEmpty dest).data.size = 165 := ledger.transfer.dstSize
   have hDeb : pay ≤ (c.acctOrEmpty vault).splAmount := UInt64.le_iff_toNat_le.mpr ledger.transfer.debit
   have hCred : (c.acctOrEmpty dest).splAmount.toNat + (pay).toNat < 2 ^ 64 := ledger.transfer.credit
-  obtain ⟨s', d', hSplOk⟩ := (Contract.splTokenTransferV1_ok_iff_splTransfer hKeyV hKeyDst hNeVDst hInitV hInitDst
+  obtain ⟨s', d', hSplOk⟩ := (Contract.splTokenTransferV1_ok_iff_splTransfer hKeyV hKeyDst hD.vdst hInitV hInitDst
     hMintEq hAuthV).mpr ⟨by
       rw [hPreSplV]
       exact hDeb, by
       rw [hPreSplDst]
       exact hCred⟩
-  obtain ⟨hS'Eq, hD'Eq, _, _⟩ := Contract.splTokenTransferV1_eq_splTransfer_of_ok hKeyV hKeyDst hNeVDst hInitV hInitDst
+  obtain ⟨hS'Eq, hD'Eq, _, _⟩ := Contract.splTokenTransferV1_eq_splTransfer_of_ok hKeyV hKeyDst hD.vdst hInitV hInitDst
     hMintEq hAuthV hSplOk
   have hS'Amt : s'.amount = (c.acctOrEmpty vault).splAmount - pay := by
     rw [hS'Eq]
-    have hAp := Contract.splTransfer_apply_src (db := (wPreSpl).apply c.acctOrEmpty) (amount := pay) hNeVDst
+    have hAp := Contract.splTransfer_apply_src (db := (wPreSpl).apply c.acctOrEmpty) (amount := pay) hD.vdst
     rw [hAp, Contract.toSplTokenAccountV1_patch64 _ _ (by
       rw [hPreSplV, hVaultSz]
       decide)]
     simp only [hPreSplV]
   have hD'Amt : d'.amount = (c.acctOrEmpty dest).splAmount + pay := by
     rw [hD'Eq]
-    have hAp := Contract.splTransfer_apply_dst (db := (wPreSpl).apply c.acctOrEmpty) (amount := pay) hNeVDst
+    have hAp := Contract.splTransfer_apply_dst (db := (wPreSpl).apply c.acctOrEmpty) (amount := pay) hD.vdst
     rw [hAp, Contract.toSplTokenAccountV1_patch64 _ _ (by
       rw [hPreSplDst, hDestSz]
       decide)]
@@ -3087,7 +3068,7 @@ theorem withdraw_cpi_writeback
             refine hUnch.trans ((hMidEnc q hq wrQ ndQ).trans ?_)
             simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex _ _ _ hNeD,
               words_apply_other mkt _ _ _ hNeM]
-  have hSplWb := Query.CpiUpdate2.CpiWriteback.of_splTokenTransferV1 (child := sScope) hMidPreEnc hKeyV hKeyDst hNeVDst
+  have hSplWb := Query.CpiUpdate2.CpiWriteback.of_splTokenTransferV1 (child := sScope) hMidPreEnc hKeyV hKeyDst hD.vdst
     hInitV hInitDst hMintEq hAuthV hSplOk (fun q hq wrQ ndQ => by
       dsimp only at hq wrQ ndQ ⊢
       by_cases hq7 : q = 7
@@ -3119,7 +3100,7 @@ theorem withdraw_cpi_writeback
     change readChainAcctFromSlot post dex (S.slots.slotPtr 3) (c.acctOrEmpty dex).executable =
       (coreWithdrawBody k dex mkt mint vault dest ((wLoc).apply c.acctOrEmpty) pay).apply
         ((wLoc).apply c.acctOrEmpty) dex
-    rw [hBodyEq, Contract.splTransfer_apply_other hNeVD.symm hNeDstD.symm]
+    rw [hBodyEq, Contract.splTransfer_apply_other hD.vd.symm hD.dstd.symm]
     exact hDexPost
   · by_cases hq4 : q = 4
     · subst hq4
@@ -3127,7 +3108,7 @@ theorem withdraw_cpi_writeback
       change readChainAcctFromSlot post mkt (S.slots.slotPtr 4) (c.acctOrEmpty mkt).executable =
         (coreWithdrawBody k dex mkt mint vault dest ((wLoc).apply c.acctOrEmpty) pay).apply
           ((wLoc).apply c.acctOrEmpty) mkt
-      rw [hBodyEq, Contract.splTransfer_apply_other hNeVM.symm hNeDstM.symm]
+      rw [hBodyEq, Contract.splTransfer_apply_other hD.vm.symm hD.dstm.symm]
       exact hMktPost
     · by_cases hq5 : q = 5
       · subst hq5
@@ -3185,8 +3166,7 @@ theorem withdraw_cpi_validates
         (caller := caller) (stack := stack) S sp tag en)
       (fun _ _ _ _ _ _ _ => hGrantsBody)
       (fun rd plan fs₁ fs₂ hEv _ _ => by
-        obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hEq⟩ :=
-          (withdraw_eval_ok_iff S (rd, plan, fs₁, fs₂)).mp hEv
+        have hEq := ((withdraw_eval_ok_iff S (rd, plan, fs₁, fs₂)).mp hEv).2
         obtain ⟨rfl, rfl, rfl, rfl⟩ := Prod.mk.inj hEq
         obtain ⟨v, u, t, post, ctx, hVFrame, hAfter, hPostMem, hSpec, hBytes, hULinked⟩ :=
           withdraw_after_run S en posPay ledger cfg hClkRoom hTime.mem hClkCfg hClkAlloc
@@ -3311,13 +3291,77 @@ private theorem splTransfer_lamports (db0 db1 : Pubkey → ChainAcct) (src dst k
       simp only [↓reduceIte]
     · simp only [h2, ↓reduceIte]
 
+private theorem local_burns_apply
+    (S : StrictInput.Prefix 10 c wm sg ix pid)
+    (en : (wLoc).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty) :
+    (∀ x, ((wLoc).apply c.acctOrEmpty x).lamports = (c.acctOrEmpty x).lamports) ∧
+    byteArrayReadU64 ((wLoc).apply c.acctOrEmpty pool).data InsPool.totalSharesOff.toNat =
+      (poolOf c pool).totalShares - ixReq ix ∧
+    (InsReceipt.readBytes ((wLoc).apply c.acctOrEmpty receipt).data).shares =
+      (recOf c receipt).shares - ixReq ix := by
+  let k := (poolOf c pool).kind
+  have hEn := (withdraw_enabled S).mp en
+  obtain ⟨r, hEv⟩ := (Query.CpiUpdate2.localModel_enabled (withdrawAction k) (withdraw_layout k)
+    (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).mp en
+  rw [((withdraw_eval_ok_iff S r).mp hEv).2] at hEv
+  have hPoolW : (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+      (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words =
+      [(InsPoolOff.totalShares, (poolOf c pool).totalShares - ixReq ix)] := rfl
+  have hRecW : (withdrawReceiptWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+      (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words =
+      [(InsRecOff.shares, (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm).newRecSh),
+       (InsRecOff.minShares, (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm).newMin),
+       (InsRecOff.pendingWithdrawShares, (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm).newPending),
+       (InsRecOff.withdrawRequestSlot, (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm).newReqSlot),
+       (InsRecOff.withdrawUnlockSlot, (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm).newUnlock),
+       (InsRecOff.exitCapPayout, (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm).newCap)] := rfl
+  refine ⟨fun x => ?_, ?_, ?_⟩
+  · unfold withdrawLocalContract Query.CpiUpdate2.localModel
+    rw [hEv]
+    simp only [Query.CpiUpdate2.localContract, Contract.apply, words_lamports]
+  · unfold withdrawLocalContract Query.CpiUpdate2.localModel
+    rw [hEv]
+    simp only [Query.CpiUpdate2.localContract, Contract.apply,
+      show (wargs).key (withdrawAction (poolOf c pool).kind).first = pool from rfl,
+      show (wargs).key (withdrawAction (poolOf c pool).kind).second = receipt from rfl,
+      words_apply_other receipt pool _ _ hEn.poolNeRec]
+    rw [hPoolW, words_apply_one]
+    have hRead := Contract.byteArrayReadU64_patch_u64 (ba := (c.acctOrEmpty pool).data)
+      (off := InsPoolOff.totalShares.toNat) (v := (poolOf c pool).totalShares - ixReq ix) (by
+        have hP := hEn.poolSize
+        have : InsPoolOff.totalShares.toNat + 8 ≤ InsPool.size.toNat := by decide
+        omega)
+    simpa only [InsPool.totalSharesOff, InsPoolOff.totalShares] using hRead
+  · unfold withdrawLocalContract Query.CpiUpdate2.localModel
+    rw [hEv]
+    simp only [Query.CpiUpdate2.localContract, Contract.apply,
+      show (wargs).key (withdrawAction (poolOf c pool).kind).first = pool from rfl,
+      show (wargs).key (withdrawAction (poolOf c pool).kind).second = receipt from rfl]
+    rw [hRecW, hPoolW]
+    simp only [Contract.words, Contract.apply, hEn.poolNeRec.symm, ↓reduceIte, InsReceipt.readBytes]
+    have hSz1 : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := hEn.recSize
+    have hSzPatch (ba : ByteArray) (off : Nat) (v : UInt64) : (patch ba off (u64ToLeBytes v)).size = ba.size :=
+      patch_size ..
+    have hFitRec {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) :
+        InsReceipt.sharesOff.toNat + 8 ≤ ba.size := by
+      rw [hB]
+      decide
+    rw [byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
+      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (by
+      rw [hSz1]
+      decide)
+
 /-- Unified 4-effect settlement theorem for positive-payout Op 2 (`Withdraw`), covering BOTH
     delayed (`withdrawDelaySlots > 0`) and instant (`withdrawDelaySlots = 0`) pools from
-    purely pre-state ledger facts (`withdraw_enabled`, `LedgerFunds`, `CoreLedger`, `Registered`,
-    `pubkeyToBytes core ∈ linked`):
+    purely pre-state ledger facts (`WithdrawEnabled`, `LedgerFunds`, `CoreLedger`, `Registered`,
+    `pubkeyToBytes core ∈ linked`, deriving `core ≠ splTokenProgId` from `Registered.token`):
     1. Pool `totalShares` burns `ixReq ix`, and receipt `shares` burns `ixReq ix`.
     2. Market insurance/buffer cash debits `pay`, and DEX bucket total & `vaultBalance` debit `pay`.
-    3. Vault SPL balance debits `pay`, and destination SPL balance credits `pay`.
+    3. Vault SPL balance debits `pay`, and destination SPL balance credits `pay` (both `UInt64` and `Nat`).
     4. `LedgerFunds` is preserved (`CpiUpdate2.ledger_cpi`) and every third-party owner outside
        `{pid, core, splTokenProgId}` satisfies `Contract.Protects` (`CpiUpdate2.protects_cpi`). -/
 theorem withdraw_cpi_settled
@@ -3329,8 +3373,7 @@ theorem withdraw_cpi_settled
     (ledger : CoreLedger (bundle10 S) stack linked pay)
     (cfg : Registered core reg fb caller stack)
     (member : pubkeyToBytes core ∈ linked)
-    (hPidTok : pid ≠ splTokenProgId)
-    (hCoreTok : core ≠ splTokenProgId) :
+    (hPidTok : pid ≠ splTokenProgId) :
     let prog : Ptr → SolanaM Unit := fun ptr s => InsuranceModule.dispatch ptr (swapCpi runtime linked s)
     let c' := executeChainTxn c pid prog wm sg ix
     let bkt := PromiseCoreDebitFwd.bucket (poolOf c pool).kind
@@ -3347,6 +3390,7 @@ theorem withdraw_cpi_settled
       byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
     (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - pay ∧
     (c'.acctOrEmpty dest).splAmount = (c.acctOrEmpty dest).splAmount + pay ∧
+    (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + (pay).toNat ∧
     LedgerFunds c' ∧
     (∀ foreignOwner, pid ≠ foreignOwner → core ≠ foreignOwner → splTokenProgId ≠ foreignOwner →
       Contract.Protects foreignOwner c c'.accts) := by
@@ -3354,6 +3398,7 @@ theorem withdraw_cpi_settled
   let c' := executeChainTxn c pid prog wm sg ix
   let k := (poolOf c pool).kind
   let bkt := PromiseCoreDebitFwd.bucket k
+  have hCoreTok : core ≠ splTokenProgId := fun h => cfg.token (by simp [h])
   have hVal := withdraw_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
     (caller := caller) (stack := stack) S tag posPay ledger cfg member
     (sp := STACK_MEM_HI) (by decide) (by decide)
@@ -3370,52 +3415,30 @@ theorem withdraw_cpi_settled
     have h2 := hRef.2
     rw [hSucc] at h2
     exact h2
-  obtain ⟨_, hNePR, wPool, wRec, _, _, hPoolSz, _, _, _, _, _, _, hRecSz, _, _, _, _, _, _, _, _, _, _, hPos⟩ :=
-    (withdraw_enabled S).mp en
-  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hPos posPay
+  have hEn := (withdraw_enabled S).mp en
+  obtain ⟨wDex, wMkt, wDest, wVault, _⟩ := hEn.posPayoutGates posPay
   have hMktSz : (c.acctOrEmpty mkt).data.size = Market.size.toNat := ledger.mktSize
   have hDexSz : (c.acctOrEmpty dex).data.size = Dex.size.toNat := ledger.dexSize
   have hVaultSz : (c.acctOrEmpty vault).data.size = 165 := ledger.transfer.srcSize
   have hDestSz : (c.acctOrEmpty dest).data.size = 165 := ledger.transfer.dstSize
-  have hNeD0 : dex ≠ pool := key_ne_of_idx S (i := 3) (j := 0) (by decide) (by decide) (by decide)
-  have hNeD1 : dex ≠ receipt := key_ne_of_idx S (i := 3) (j := 1) (by decide) (by decide) (by decide)
-  have hNeM0 : mkt ≠ pool := key_ne_of_idx S (i := 4) (j := 0) (by decide) (by decide) (by decide)
-  have hNeM1 : mkt ≠ receipt := key_ne_of_idx S (i := 4) (j := 1) (by decide) (by decide) (by decide)
-  have hNeV0 : vault ≠ pool := key_ne_of_idx S (i := 7) (j := 0) (by decide) (by decide) (by decide)
-  have hNeV1 : vault ≠ receipt := key_ne_of_idx S (i := 7) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDst0 : dest ≠ pool := key_ne_of_idx S (i := 5) (j := 0) (by decide) (by decide) (by decide)
-  have hNeDst1 : dest ≠ receipt := key_ne_of_idx S (i := 5) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDM : dex ≠ mkt := key_ne_of_idx S (i := 3) (j := 4) (by decide) (by decide) (by decide)
-  have hNeVD : vault ≠ dex := key_ne_of_idx S (i := 7) (j := 3) (by decide) (by decide) (by decide)
-  have hNeVM : vault ≠ mkt := key_ne_of_idx S (i := 7) (j := 4) (by decide) (by decide) (by decide)
-  have hNeDstD : dest ≠ dex := key_ne_of_idx S (i := 5) (j := 3) (by decide) (by decide) (by decide)
-  have hNeDstM : dest ≠ mkt := key_ne_of_idx S (i := 5) (j := 4) (by decide) (by decide) (by decide)
-  have hNeVDst : vault ≠ dest := key_ne_of_idx S (i := 7) (j := 5) (by decide) (by decide) (by decide)
-  have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hNeD0 hNeD1
-  have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hNeM0 hNeM1
-  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hNeV0 hNeV1
-  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hNeDst0 hNeDst1
-  have hEval := (Query.CpiUpdate2.localModel_enabled (withdrawAction k) (withdraw_layout k)
-    (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).mp en
-  obtain ⟨r, hEv⟩ := hEval
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hREq⟩ :=
-    (withdraw_eval_ok_iff S r).mp hEv
-  rw [hREq] at hEv
+  have hD := distinct10_of_prefix S
+  have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hD.d0 hD.d1
+  have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hD.m0 hD.m1
+  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hD.v0 hD.v1
+  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hD.dst0 hD.dst1
+  obtain ⟨hLocLam, hLocPoolBurn, hLocRecBurn⟩ := local_burns_apply S en
   have hFullLam (key : Pubkey) : ((wFull).apply c.acctOrEmpty key).lamports = (c.acctOrEmpty key).lamports := by
-    have hLocLam (x : Pubkey) : ((wLoc).apply c.acctOrEmpty x).lamports = (c.acctOrEmpty x).lamports := by
-      unfold withdrawLocalContract Query.CpiUpdate2.localModel
-      rw [hEv]
-      simp only [Query.CpiUpdate2.localContract, Contract.apply, words_lamports]
     simp only [withdrawFullContract, coreWithdrawBody, Contract.apply, splTransfer_lamports, words_lamports]
     exact hLocLam key
   have hC'Acct (key : Pubkey) (hWr : metaIsWritable wm key = true) (hLive : (c.acctOrEmpty key).lamports ≠ 0) :
       c'.acctOrEmpty key = (wFull).apply c.acctOrEmpty key :=
     commit_acctOrEmpty_live hAccts hWr (hFullLam key) hLive
   have hPoolLive : (c.acctOrEmpty pool).lamports ≠ 0 := live_of_data_pos funded (by
+    have hP := hEn.poolSize
     have : 0 < InsPool.size.toNat := by decide
     omega)
   have hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0 := live_of_data_pos funded (by
-    rw [hRecSz]
+    rw [hEn.recSize]
     decide)
   have hMktLive : (c.acctOrEmpty mkt).lamports ≠ 0 := live_of_data_pos funded (by
     rw [hMktSz]
@@ -3431,69 +3454,24 @@ theorem withdraw_cpi_settled
     decide)
   have hFullPool : (wFull).apply c.acctOrEmpty pool = (wLoc).apply c.acctOrEmpty pool := by
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeV0.symm, hNeDst0.symm, hNeD0.symm, hNeM0.symm, ↓reduceIte]
+      hD.v0.symm, hD.dst0.symm, hD.d0.symm, hD.m0.symm, ↓reduceIte]
   have hFullRec : (wFull).apply c.acctOrEmpty receipt = (wLoc).apply c.acctOrEmpty receipt := by
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeV1.symm, hNeDst1.symm, hNeD1.symm, hNeM1.symm, ↓reduceIte]
+      hD.v1.symm, hD.dst1.symm, hD.d1.symm, hD.m1.symm, ↓reduceIte]
   have hPoolBurn : (poolOf c' pool).totalShares = (poolOf c pool).totalShares - ixReq ix := by
-    have hA : c'.acctOrEmpty pool = (wLoc).apply c.acctOrEmpty pool := (hC'Acct pool wPool hPoolLive).trans hFullPool
-    unfold withdrawLocalContract Query.CpiUpdate2.localModel at hA
-    rw [hEv] at hA
-    simp only [Query.CpiUpdate2.localContract, Contract.apply,
-      show (wargs).key (withdrawAction (poolOf c pool).kind).first = pool from rfl,
-      show (wargs).key (withdrawAction (poolOf c pool).kind).second = receipt from rfl,
-      words_apply_other receipt pool _ _ hNePR] at hA
-    have hPoolW : (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
-        (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words =
-        [(InsPoolOff.totalShares, (poolOf c pool).totalShares - ixReq ix)] := rfl
-    rw [hPoolW, words_apply_one] at hA
     show byteArrayReadU64 (c'.acctOrEmpty pool).data InsPool.totalSharesOff.toNat =
       (poolOf c pool).totalShares - ixReq ix
-    rw [hA]
-    have hRead := Contract.byteArrayReadU64_patch_u64 (ba := (c.acctOrEmpty pool).data)
-      (off := InsPoolOff.totalShares.toNat) (v := (poolOf c pool).totalShares - ixReq ix) (by
-        have : InsPoolOff.totalShares.toNat + 8 ≤ InsPool.size.toNat := by decide
-        omega)
-    simpa only [InsPool.totalSharesOff, InsPoolOff.totalShares] using hRead
+    rw [(hC'Acct pool hEn.wrPool hPoolLive).trans hFullPool]
+    exact hLocPoolBurn
   have hRecBurn : (recOf c' receipt).shares = (recOf c receipt).shares - ixReq ix := by
-    have hA : c'.acctOrEmpty receipt = (wLoc).apply c.acctOrEmpty receipt :=
-      (hC'Acct receipt wRec hRecLive).trans hFullRec
-    unfold withdrawLocalContract Query.CpiUpdate2.localModel at hA
-    rw [hEv] at hA
-    simp only [Query.CpiUpdate2.localContract, Contract.apply,
-      show (wargs).key (withdrawAction (poolOf c pool).kind).first = pool from rfl,
-      show (wargs).key (withdrawAction (poolOf c pool).kind).second = receipt from rfl] at hA
-    let pl := withdrawPlanOf c pool receipt dex mkt dest vault token ix wm
-    have hRecW : (withdrawReceiptWrites
-        (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot pl).words =
-        [(InsRecOff.shares, pl.newRecSh), (InsRecOff.minShares, pl.newMin),
-         (InsRecOff.pendingWithdrawShares, pl.newPending), (InsRecOff.withdrawRequestSlot, pl.newReqSlot),
-         (InsRecOff.withdrawUnlockSlot, pl.newUnlock), (InsRecOff.exitCapPayout, pl.newCap)] := rfl
-    have hPoolW : (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot pl).words =
-        [(InsPoolOff.totalShares, (poolOf c pool).totalShares - ixReq ix)] := rfl
-    rw [hRecW, hPoolW] at hA
-    simp only [Contract.words, Contract.apply, hNePR.symm, ↓reduceIte] at hA
-    simp only [recOf, hA, InsReceipt.readBytes]
-    have hSz1 : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := hRecSz
-    have hSzPatch (ba : ByteArray) (off : Nat) (v : UInt64) : (patch ba off (u64ToLeBytes v)).size = ba.size :=
-      patch_size ..
-    have hFitRec {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) :
-        InsReceipt.sharesOff.toNat + 8 ≤ ba.size := by
-      rw [hB]
-      decide
-    rw [byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
-      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
-      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
-      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide),
-      byteArrayReadU64_patch_disjoint (hFitRec (by simp only [hSzPatch, hSz1])) (by decide)]
-    exact Contract.byteArrayReadU64_patch_u64 (by
-      rw [hSz1]
-      decide)
+    show (InsReceipt.readBytes (c'.acctOrEmpty receipt).data).shares = (recOf c receipt).shares - ixReq ix
+    rw [(hC'Acct receipt hEn.wrRec hRecLive).trans hFullRec]
+    exact hLocRecBurn
   have hMktDebit : byteArrayReadU64 (c'.acctOrEmpty mkt).data bkt.cash.toNat =
       byteArrayReadU64 (c.acctOrEmpty mkt).data bkt.cash.toNat - pay := by
     rw [hC'Acct mkt wMkt hMktLive]
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeVM.symm, hNeDstM.symm, hNeDM.symm, ↓reduceIte, hMidMkt]
+      hD.vm.symm, hD.dstm.symm, hD.dm.symm, ↓reduceIte, hMidMkt]
     exact Contract.byteArrayReadU64_patch_u64 (by
       rw [hMktSz]
       exact bkt.cashFits)
@@ -3501,7 +3479,7 @@ theorem withdraw_cpi_settled
       byteArrayReadU64 (c.acctOrEmpty dex).data bkt.total.toNat - pay := by
     rw [hC'Acct dex wDex hDexLive]
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeVD.symm, hNeDstD.symm, hNeDM, ↓reduceIte, hMidDex]
+      hD.vd.symm, hD.dstd.symm, hD.dm, ↓reduceIte, hMidDex]
     rw [byteArrayReadU64_patch_disjoint (by
       rw [patch_size, hDexSz]
       exact bkt.totalFits) (Or.inr bkt.afterVault)]
@@ -3512,24 +3490,28 @@ theorem withdraw_cpi_settled
       byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay := by
     rw [hC'Acct dex wDex hDexLive]
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeVD.symm, hNeDstD.symm, hNeDM, ↓reduceIte, hMidDex]
+      hD.vd.symm, hD.dstd.symm, hD.dm, ↓reduceIte, hMidDex]
     exact Contract.byteArrayReadU64_patch_u64 (by
       rw [patch_size, hDexSz]
       decide)
   have hVaultDebit : (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - pay := by
     rw [hC'Acct vault wVault hVaultLive]
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeVDst, hNeVD, hNeVM, ↓reduceIte, hMidV, ChainAcct.splAmount]
+      hD.vdst, hD.vd, hD.vm, ↓reduceIte, hMidV, ChainAcct.splAmount]
     exact Contract.byteArrayReadU64_patch_u64 (by
       rw [hVaultSz]
       decide)
   have hDestCredit : (c'.acctOrEmpty dest).splAmount = (c.acctOrEmpty dest).splAmount + pay := by
     rw [hC'Acct dest wDest hDestLive]
     simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.words, Contract.apply,
-      hNeVDst.symm, hNeDstD, hNeDstM, ↓reduceIte, hMidDst, ChainAcct.splAmount]
+      hD.vdst.symm, hD.dstd, hD.dstm, ↓reduceIte, hMidDst, ChainAcct.splAmount]
     exact Contract.byteArrayReadU64_patch_u64 (by
       rw [hDestSz]
       decide)
+  have hDestCreditNat : (c'.acctOrEmpty dest).splAmount.toNat =
+      (c.acctOrEmpty dest).splAmount.toNat + (pay).toNat := by
+    rw [hDestCredit, UInt64.toNat_add]
+    exact Nat.mod_eq_of_lt ledger.transfer.credit
   have hSafeBody : (coreWithdrawBody k dex mkt mint vault dest ((wLoc).apply c.acctOrEmpty) pay).SplNativeSafe
       cScope ((wLoc).apply c.acctOrEmpty) := by
     refine .seq (.foreign (words_foreign mkt _ hCoreTok))
@@ -3541,9 +3523,9 @@ theorem withdraw_cpi_settled
     let mW := Contract.words mkt
       [(bkt.cash, byteArrayReadU64 ((wLoc).apply c.acctOrEmpty mkt).data bkt.cash.toNat - pay)]
     have hPreV : dW.apply (mW.apply ((wLoc).apply c.acctOrEmpty)) vault = c.acctOrEmpty vault := by
-      rw [words_apply_other dex vault _ _ hNeVD, words_apply_other mkt vault _ _ hNeVM, hMidV]
+      rw [words_apply_other dex vault _ _ hD.vd, words_apply_other mkt vault _ _ hD.vm, hMidV]
     have hPreDst : dW.apply (mW.apply ((wLoc).apply c.acctOrEmpty)) dest = c.acctOrEmpty dest := by
-      rw [words_apply_other dex dest _ _ hNeDstD, words_apply_other mkt dest _ _ hNeDstM, hMidDst]
+      rw [words_apply_other dex dest _ _ hD.dstd, words_apply_other mkt dest _ _ hD.dstm, hMidDst]
     have hSplEq : Contract.splTransfer ((wLoc).apply c.acctOrEmpty) vault dest pay =
         Contract.splTransfer (dW.apply (mW.apply ((wLoc).apply c.acctOrEmpty))) vault dest pay := by
       simp only [Contract.splTransfer, hMidV, hMidDst, hPreV, hPreDst]
@@ -3570,41 +3552,25 @@ theorem withdraw_cpi_settled
     (withdrawAction k).protects_cpi (owner := foreignOwner) (prog := prog) (withdrawIndex w) c.slot hVal hP
       ⟨words_foreign mkt _ hC, words_foreign dex _ hC, Contract.splTransfer_foreign vault dest pay hT⟩ funded
   exact ⟨hSucc, hAccts, hPoolBurn, hRecBurn, hMktDebit, hDexTotDebit, hDexBalDebit, hVaultDebit, hDestCredit,
-    hLedger, hProt⟩
+    hDestCreditNat, hLedger, hProt⟩
 
 /-- Explicit instant-pool (`withdrawDelaySlots = 0`) positive-payout settlement corollary (#228 Gap 1):
-    requires NO prior `RequestWithdraw` (`(recOf c receipt).pending` is unconstrained), prices payout
-    at full `withdrawLivePayout c pool mkt ix` (`withdraw_payout_instant`), and settles all 4 ledger
-    effects (pool/receipt share burns, market/DEX debits, vault/dest SPL transfer, `LedgerFunds`, and
+    takes `WithdrawEnabled` (whose `delayOk` obligation is vacuous when `delay = 0`, leaving
+    `(recOf c receipt).pending` unconstrained), prices payout at full `withdrawLivePayout c pool mkt ix`
+    (`withdraw_payout_instant`), and settles all 4 ledger effects (pool/receipt share burns,
+    market/DEX debits, vault/dest SPL transfer in `UInt64` and `Nat`, `LedgerFunds`, and
     third-party `Contract.Protects`). -/
 theorem instant_withdraw_cpi_settled
     (S : StrictInput.Prefix 10 c wm sg ix pid)
     (tag : byteArrayRead ix 0 = 2)
     (hDelay0 : (poolOf c pool).delay = 0)
-    (hLen9 : 9 ≤ ix.size) (hWrP : metaIsWritable wm pool = true) (hWrR : metaIsWritable wm receipt = true)
-    (hAuth : owner ∈ sg) (hOwnP : (c.acctOrEmpty pool).owner = pid)
-    (hPoolSz : InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size)
-    (hPoolMag : (poolOf c pool).magic = MAGIC_INS_POOL)
-    (hCore : core = (poolOf c pool).core) (hDex : dex = poolDex c pool) (hMkt : mkt = (poolOf c pool).market)
-    (hMint : mint = poolMint c pool)
-    (hOwnR : (c.acctOrEmpty receipt).owner = pid)
-    (hRecSz : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat)
-    (hRecMag : (recOf c receipt).magic = MAGIC_INS_RECPT) (hRPool : (recOf c receipt).pool = pool)
-    (hROwn : (recOf c receipt).owner = owner)
-    (hBurnPos : 0 < ixReq ix) (hShLe : (recOf c receipt).shares ≤ (poolOf c pool).totalShares)
-    (hBurnLe : ixReq ix ≤ (recOf c receipt).shares) (hTotPos : 0 < (poolOf c pool).totalShares)
-    (hCd : 0 < poolCooldown c pool →
-      (recOf c receipt).depositSlot.toNat + (poolCooldown c pool).toNat ≤ c.slot.toNat)
-    (hMin : withdrawMinPayout ix ≤ withdrawLivePayout c pool mkt ix)
+    (en : WithdrawEnabled c wm sg ix pid pool receipt owner dex mkt dest mint vault token core)
     (hLivePos : 0 < withdrawLivePayout c pool mkt ix)
-    (wDex : metaIsWritable wm dex = true) (wMkt : metaIsWritable wm mkt = true)
-    (wDest : metaIsWritable wm dest = true) (wVault : metaIsWritable wm vault = true)
     (funded : LedgerFunds c)
     (ledger : CoreLedger (bundle10 S) stack linked (withdrawLivePayout c pool mkt ix))
     (cfg : Registered core reg fb caller stack)
     (member : pubkeyToBytes core ∈ linked)
-    (hPidTok : pid ≠ splTokenProgId)
-    (hCoreTok : core ≠ splTokenProgId) :
+    (hPidTok : pid ≠ splTokenProgId) :
     let prog : Ptr → SolanaM Unit := fun ptr s => InsuranceModule.dispatch ptr (swapCpi runtime linked s)
     let c' := executeChainTxn c pid prog wm sg ix
     let bkt := PromiseCoreDebitFwd.bucket (poolOf c pool).kind
@@ -3623,19 +3589,14 @@ theorem instant_withdraw_cpi_settled
       byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - livePay ∧
     (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - livePay ∧
     (c'.acctOrEmpty dest).splAmount = (c.acctOrEmpty dest).splAmount + livePay ∧
+    (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + livePay.toNat ∧
     LedgerFunds c' ∧
     (∀ foreignOwner, pid ≠ foreignOwner → core ≠ foreignOwner → splTokenProgId ≠ foreignOwner →
       Contract.Protects foreignOwner c c'.accts) := by
   have hPayEq : pay = withdrawLivePayout c pool mkt ix := withdraw_payout_instant hDelay0 receipt mkt ix
-  have hNePR : pool ≠ receipt := key_ne_of_idx S (i := 0) (j := 1) (by decide) (by decide) (by decide)
-  have hEn : (wLoc).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty :=
-    (withdraw_enabled S).mpr ⟨hLen9, hNePR, hWrP, hWrR, hAuth, hOwnP, hPoolSz, hPoolMag, hCore, hDex, hMkt, hMint,
-      hOwnR, hRecSz, hRecMag, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, hCd,
-      fun hPos => absurd (hDelay0 ▸ hPos) (by decide), hPayEq.symm ▸ hMin,
-      fun _ => ⟨wDex, wMkt, wDest, wVault, Or.inl ledger.tokenProg⟩⟩
   have hSet := withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
-    (caller := caller) (stack := stack) S tag hEn (hPayEq.symm ▸ hLivePos) funded (hPayEq.symm ▸ ledger)
-    cfg member hPidTok hCoreTok
+    (caller := caller) (stack := stack) S tag ((withdraw_enabled S).mpr en)
+    (hPayEq.symm ▸ hLivePos) funded (hPayEq.symm ▸ ledger) cfg member hPidTok
   refine ⟨hPayEq, ?_⟩
   simpa only [hPayEq] using hSet
 
@@ -3677,6 +3638,143 @@ theorem withdraw_cpi_checked
     (ix := ix) hValCanon
   exact ⟨hChecked, fun _ halt => hChecked.agrees hModel halt⟩
 
+/-- Unified pinned-ELF checked settlement corollary for Op 2 (`Withdraw`) covering BOTH zero-payout
+    (`pay = 0`, local share burn with no CPI / reaped market) and positive-payout (`0 < pay`,
+    two-level linked Core + classic SPL CPI) runs, for BOTH instant (`delay = 0`) and delayed
+    (`delay > 0`) pools, qualified by `CheckedArtifact` and `CheckedCursorRuntimeObligations`. -/
+theorem withdraw_checked_settled
+    (S : StrictInput.Prefix 10 c wm sg ix pid)
+    (tag : byteArrayRead ix 0 = 2)
+    (en : WithdrawEnabled c wm sg ix pid pool receipt owner dex mkt dest mint vault token core)
+    (funded : LedgerFunds c)
+    (hPidTok : pid ≠ splTokenProgId)
+    (hPosCtx : 0 < pay →
+      CoreLedger (bundle10 S) stack linked pay ∧
+      Registered core reg fb caller stack ∧
+      pubkeyToBytes core ∈ linked)
+    (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+    {x : Input} {sp : UInt64} (ptr : x.ptr = ACC_MEM_LO)
+    (room : 889 ≤ sp.toNat ∧ sp.toNat ≤ STACK_MEM_HI.toNat) (align : sp.toNat % 8 = 0)
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x
+      (if pay = 0 then serializeTxSp c wm sg ix pid sp
+       else swapCpi runtime linked { S.slots.sPre with stackSp := sp })) :
+    let ct := if pay = 0 then wLoc else wFull
+    let pda := if pay = 0 then (fun _ _ => False) else wPda
+    let prog : Ptr → SolanaM Unit :=
+      if pay = 0 then InsuranceModule.dispatch
+      else fun p s => InsuranceModule.dispatch p (swapCpi runtime linked s)
+    let c' := executeChainTxn c pid prog wm sg ix
+    let bkt := PromiseCoreDebitFwd.bucket (poolOf c pool).kind
+    Contract.CheckedResult art x ct pda ⟨pid, wm, sg⟩ c ∧
+    (∀ z, MachineHalts art.result.insns art.result.optProg.rodata x z →
+      (z.retCode == 0) = true ∧ Contract.machineAccounts c ⟨pid, wm, sg⟩ z = c'.accts) ∧
+    (poolOf c' pool).totalShares = (poolOf c pool).totalShares - ixReq ix ∧
+    (recOf c' receipt).shares = (recOf c receipt).shares - ixReq ix ∧
+    byteArrayReadU64 (c'.acctOrEmpty mkt).data bkt.cash.toNat =
+      byteArrayReadU64 (c.acctOrEmpty mkt).data bkt.cash.toNat - pay ∧
+    byteArrayReadU64 (c'.acctOrEmpty dex).data bkt.total.toNat =
+      byteArrayReadU64 (c.acctOrEmpty dex).data bkt.total.toNat - pay ∧
+    byteArrayReadU64 (c'.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat =
+      byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
+    (c'.acctOrEmpty vault).splAmount = (c.acctOrEmpty vault).splAmount - pay ∧
+    (c'.acctOrEmpty dest).splAmount = (c.acctOrEmpty dest).splAmount + pay ∧
+    (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + (pay).toNat ∧
+    LedgerFunds c' ∧
+    (∀ foreignOwner, pid ≠ foreignOwner →
+      (0 < pay → core ≠ foreignOwner ∧ splTokenProgId ≠ foreignOwner) →
+      Contract.Protects foreignOwner c c'.accts) := by
+  by_cases hPay : pay = 0
+  · simp only [hPay, ↓reduceIte] at obs ⊢
+    have hZero : ∀ v res fs₁ fs₂,
+        (withdrawAction (poolOf c pool).kind).eval wargs c.slot = .ok (v, res, fs₁, fs₂) →
+        res.payout = 0 := by
+      intro v res fs₁ fs₂ hEv
+      have hEq := ((withdraw_eval_ok_iff S (v, res, fs₁, fs₂)).mp hEv).2
+      obtain ⟨_, rfl, _, _⟩ := Prod.mk.inj hEq
+      exact hPay
+    have hEnLoc : (wLoc).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty :=
+      (withdraw_enabled S).mpr en
+    have hRef := withdraw_zero_refines S tag hZero
+    have hSucc : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) = true :=
+      hRef.1.mpr hEnLoc
+    obtain ⟨hChk, hAg⟩ := withdraw_zero_checked S tag art ptr ⟨by
+      change 41 ≤ sp.toNat
+      omega, room.2⟩ align hZero obs
+    let c' := executeChainTxn c pid InsuranceModule.dispatch wm sg ix
+    have hAccts : c'.accts = (wLoc).commit ⟨pid, wm, sg⟩ c := by
+      have h2 := hRef.2
+      rw [hSucc] at h2
+      exact h2
+    obtain ⟨hLocLam, hLocPoolBurn, hLocRecBurn⟩ := local_burns_apply S hEnLoc
+    have hPoolLive : (c.acctOrEmpty pool).lamports ≠ 0 := live_of_data_pos funded (by
+      have hP := en.poolSize
+      have : 0 < InsPool.size.toNat := by decide
+      omega)
+    have hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0 := live_of_data_pos funded (by
+      rw [en.recSize]
+      decide)
+    have hC'Acct (key : Pubkey) (hWr : metaIsWritable wm key = true)
+        (hLive : (c.acctOrEmpty key).lamports ≠ 0) :
+        c'.acctOrEmpty key = (wLoc).apply c.acctOrEmpty key :=
+      commit_acctOrEmpty_live hAccts hWr (hLocLam key) hLive
+    have hC'Other {key : Pubkey} (neP : key ≠ pool) (neR : key ≠ receipt) :
+        c'.acctOrEmpty key = c.acctOrEmpty key := by
+      have hAp : (wLoc).apply c.acctOrEmpty key = c.acctOrEmpty key :=
+        localModel_apply_other hEnLoc neP neR
+      simp only [Chain.acctOrEmpty, hAccts, Contract.commit]
+      by_cases hw : metaIsWritable wm key = true
+      · simp only [hw, ↓reduceIte, hAp]
+        cases hA : c.accts key with
+        | none =>
+          simp [Chain.acctOrEmpty, hA]
+        | some a =>
+          have hNz : a.lamports ≠ 0 := funded.live key a hA
+          simp [Chain.acctOrEmpty, hA, hNz]
+      · simp [hw]
+    have hD := distinct10_of_prefix S
+    refine ⟨hChk, fun z hz => ⟨(hAg z hz).1.trans hSucc, (hAg z hz).2⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+      withdraw_zero_ledger S tag hZero hPidTok funded, fun foreignOwner hP _ =>
+        hRef.protects ((withdrawAction (poolOf c pool).kind).localModel_foreign _ c.slot hP)
+          (fun k _ a ha => funded.live k a ha)⟩
+    · show byteArrayReadU64 (c'.acctOrEmpty pool).data InsPool.totalSharesOff.toNat =
+        (poolOf c pool).totalShares - ixReq ix
+      rw [hC'Acct pool en.wrPool hPoolLive]
+      exact hLocPoolBurn
+    · show (InsReceipt.readBytes (c'.acctOrEmpty receipt).data).shares = (recOf c receipt).shares - ixReq ix
+      rw [hC'Acct receipt en.wrRec hRecLive]
+      exact hLocRecBurn
+    · rw [show (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).acctOrEmpty mkt =
+        c.acctOrEmpty mkt from hC'Other hD.m0 hD.m1, UInt64.sub_zero]
+    · rw [show (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).acctOrEmpty dex =
+        c.acctOrEmpty dex from hC'Other hD.d0 hD.d1, UInt64.sub_zero]
+    · rw [show (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).acctOrEmpty dex =
+        c.acctOrEmpty dex from hC'Other hD.d0 hD.d1, UInt64.sub_zero]
+    · rw [show (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).acctOrEmpty vault =
+        c.acctOrEmpty vault from hC'Other hD.v0 hD.v1, UInt64.sub_zero]
+    · rw [show (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).acctOrEmpty dest =
+        c.acctOrEmpty dest from hC'Other hD.dst0 hD.dst1, UInt64.add_zero]
+    · rw [show (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).acctOrEmpty dest =
+        c.acctOrEmpty dest from hC'Other hD.dst0 hD.dst1]
+      exact (Nat.add_zero _).symm
+  · have posPay : 0 < pay := UInt64.lt_iff_toNat_lt.mpr (by
+      change 0 < (pay).toNat
+      have hNe : (pay).toNat ≠ 0 := fun h => hPay (UInt64.toNat_inj.mp h)
+      omega)
+    simp only [hPay, ↓reduceIte] at obs ⊢
+    obtain ⟨ledger, cfg, member⟩ := hPosCtx posPay
+    obtain ⟨hChk, hAg⟩ := withdraw_cpi_checked (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S tag posPay ledger cfg member art ptr room align obs
+    obtain ⟨hSucc, _, hPoolBurn, hRecBurn, hMktDeb, hDexTot, hDexBal, hVlt, hDst, hDstNat, hLed, hProt⟩ :=
+      withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
+        (caller := caller) (stack := stack) S tag ((withdraw_enabled S).mpr en) posPay funded
+        ledger cfg member hPidTok
+    refine ⟨hChk, fun z hz => ?_, hPoolBurn, hRecBurn, hMktDeb, hDexTot, hDexBal, hVlt, hDst, hDstNat,
+      hLed, fun foreignOwner hP hCT => ?_⟩
+    · obtain ⟨hR, hM⟩ := hAg z hz
+      exact ⟨hR.trans hSucc, hM⟩
+    · obtain ⟨hC, hT⟩ := hCT posPay
+      exact hProt foreignOwner hP hC hT
+
 end VerifyCpi
 
 section DelayedSettlement
@@ -3689,9 +3787,9 @@ open LeanSVM.Verify.ConstructiveExitAuto
     to the recorded `unlock` time (discharging the timer gate and pending-share checks directly from
     the committed request without assuming `I + F < 2^64`), and settles any positive-payout Op 2
     (`Withdraw`) on that matured receipt via `withdraw_cpi_settled` with all 4 ledger effects
-    (pool/receipt share burns, market/DEX debits, vault SPL debit & destination SPL credit,
-    `LedgerFunds`, and third-party `Contract.Protects`), using only pre-state `CoreLedger` facts
-    and zero `DebitInputs` or `CoreRely` premises. -/
+    (pool/receipt share burns, market/DEX debits, vault SPL debit & destination SPL credit in both
+    `UInt64` and `Nat`, `LedgerFunds`, and third-party `Contract.Protects`), using only pre-state
+    `CoreLedger` facts and zero `DebitInputs` or `CoreRely` premises. -/
 theorem delayed_settlement_of_ledger
     {P : AgavePolicy} {c : Chain} {who : List Pubkey} {request : ByteArray} {pid : Pubkey}
     {pool receipt owner dex mkt dest mint vault token core : Pubkey}
@@ -3739,7 +3837,7 @@ theorem delayed_settlement_of_ledger
         metaIsWritable wm dest = true → metaIsWritable wm vault = true →
         LedgerFunds next → CoreLedger (bundle10 S2) stack linked pay →
         Registered core reg fb caller stack → pubkeyToBytes core ∈ linked →
-        pid ≠ splTokenProgId → core ≠ splTokenProgId →
+        pid ≠ splTokenProgId →
         Contract.succeeded
           (InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithLinkedCpi next wm sg ix pid runtime linked)) = true ∧
         c'.accts = (withdrawFullContract next pid pool receipt owner dex mkt dest mint vault token core sg ix w).commit
@@ -3754,6 +3852,7 @@ theorem delayed_settlement_of_ledger
           byteArrayReadU64 (next.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
         (c'.acctOrEmpty vault).splAmount = (next.acctOrEmpty vault).splAmount - pay ∧
         (c'.acctOrEmpty dest).splAmount = (next.acctOrEmpty dest).splAmount + pay ∧
+        (c'.acctOrEmpty dest).splAmount.toNat = (next.acctOrEmpty dest).splAmount.toNat + pay.toNat ∧
         LedgerFunds c' ∧
         (∀ foreignOwner, pid ≠ foreignOwner → core ≠ foreignOwner → splTokenProgId ≠ foreignOwner →
           Contract.Protects foreignOwner next c'.accts) := by
@@ -3763,8 +3862,8 @@ theorem delayed_settlement_of_ledger
   refine ⟨t, next, step, wait, later, stored, hPendPos, hMature, ?_⟩
   intro sg ix w S2 wm pay prog c' bkt tag hLen9 hWrP hWrR hAuth hOwnP hPoolSz hPoolMag hCore hDex hMkt hMint
     hOwnR hRecSz hRecMag hRPool hROwn hBurnPos hBurnLeReq hShLe hTotPos hCd hMin hPayPos
-    wDex wMkt wDest wVault funded ledger cfg member hPidTok hCoreTok
-  have hNePR : pool ≠ receipt := key_ne_of_idx S2 (i := 0) (j := 1) (by decide) (by decide) (by decide)
+    wDex wMkt wDest wVault funded ledger cfg member hPidTok
+  have hNePR : pool ≠ receipt := (distinct10_of_prefix S2).pr
   have hPendEq : (recOf next receipt).pending = ixReq request := by
     rw [stored]
     rfl
@@ -3782,7 +3881,7 @@ theorem delayed_settlement_of_ledger
       fun _ => ⟨hPendPos, hBurnLePend, hMature⟩, hMin,
       fun _ => ⟨wDex, wMkt, wDest, wVault, Or.inl ledger.tokenProg⟩⟩
   exact withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
-    (caller := caller) (stack := stack) S2 tag hEn hPayPos funded ledger cfg member hPidTok hCoreTok
+    (caller := caller) (stack := stack) S2 tag hEn hPayPos funded ledger cfg member hPidTok
 
 end DelayedSettlement
 

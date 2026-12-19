@@ -691,26 +691,7 @@ theorem withdraw_zero_refines (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRea
 theorem withdraw_zero_enabled_iff (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
     (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0) :
     Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) = true ↔
-      9 ≤ ix.size ∧ pool ≠ receipt ∧
-      metaIsWritable wm pool = true ∧ metaIsWritable wm receipt = true ∧ owner ∈ sg ∧
-      (c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
-      (poolOf c pool).magic = MAGIC_INS_POOL ∧
-      core = (poolOf c pool).core ∧ dex = poolDex c pool ∧ mkt = (poolOf c pool).market ∧
-      mint = poolMint c pool ∧
-      (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
-      (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).pool = pool ∧
-      (recOf c receipt).owner = owner ∧
-      0 < ixReq ix ∧ (recOf c receipt).shares ≤ (poolOf c pool).totalShares ∧
-      ixReq ix ≤ (recOf c receipt).shares ∧ 0 < (poolOf c pool).totalShares ∧
-      (0 < poolCooldown c pool → (recOf c receipt).depositSlot.toNat + (poolCooldown c pool).toNat ≤ c.slot.toNat) ∧
-      (0 < (poolOf c pool).delay →
-        0 < (recOf c receipt).pending ∧ ixReq ix ≤ (recOf c receipt).pending ∧
-        (recOf c receipt).unlock ≤ c.slot) ∧
-      withdrawMinPayout ix ≤ withdrawPayout c pool receipt mkt ix ∧
-      (0 < withdrawPayout c pool receipt mkt ix →
-        metaIsWritable wm dex = true ∧ metaIsWritable wm mkt = true ∧
-        metaIsWritable wm dest = true ∧ metaIsWritable wm vault = true ∧
-        (token = splTokenProgId ∨ token = splToken2022ProgId)) :=
+      WithdrawEnabled c wm sg ix pid pool receipt owner dex mkt dest mint vault token core :=
   (withdraw_zero_refines S tag zero).1.trans (withdraw_enabled S)
 
 /-- Zero-payout `Withdraw` preserves `LedgerFunds` via `CpiUpdate2.ledger_local`. -/
@@ -914,16 +895,13 @@ theorem reaped_market_burn_and_close
     rw [hSucc1] at h2
     exact h2
   have hLedger1 : LedgerFunds c1 := withdraw_zero_ledger S1 tag1 zero hPidTok initial
-  obtain ⟨_, hNePR, _, hWrR, _, _, _, _, _, _, _, _, hOwnR, hRecSz, hRecMag, _, hROwn, _, _, _, _, _, _, _, _⟩ :=
-    (withdraw_enabled S1).mp en1
+  have hEn := (withdraw_enabled S1).mp en1
   obtain ⟨r, hEv⟩ := (Query.CpiUpdate2.localModel_enabled (wact) (withdraw_layout _)
     (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).mp en1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hREq⟩ :=
-    (withdraw_eval_ok_iff S1 r).mp hEv
-  rw [hREq] at hEv
+  rw [((withdraw_eval_ok_iff S1 r).mp hEv).2] at hEv
   have hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0 := by
     have hPos : 0 < (c.acctOrEmpty receipt).data.size := by
-      rw [hRecSz]
+      rw [hEn.recSize]
       decide
     cases hA : c.accts receipt with
     | none =>
@@ -944,7 +922,7 @@ theorem reaped_market_burn_and_close
     let pw1 := (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
       (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words
     have hP0 : (Contract.words pool pw1).apply c.acctOrEmpty receipt = c.acctOrEmpty receipt :=
-      words_other pool receipt pw1 c.acctOrEmpty hNePR.symm
+      words_other pool receipt pw1 c.acctOrEmpty hEn.poolNeRec.symm
     have hEqA : ∀ (ws1 : Contract.Words) (db1 db2 : AccountDb), db1 receipt = db2 receipt →
         (Contract.words receipt ws1).apply db1 receipt = (Contract.words receipt ws1).apply db2 receipt := by
       intro ws1
@@ -963,15 +941,15 @@ theorem reaped_market_burn_and_close
     exact words_lamports ..
   have hC1Rec : c1.acctOrEmpty receipt = (wc).apply c.acctOrEmpty receipt := by
     have hLive1 : ((wc).apply c.acctOrEmpty receipt).lamports ≠ 0 := hLam1.symm ▸ hRecLive
-    simp only [Chain.acctOrEmpty, hAccts1, Contract.commit, hWrR, ↓reduceIte, beq_iff_eq, hLive1]
+    simp only [Chain.acctOrEmpty, hAccts1, Contract.commit, hEn.wrRec, ↓reduceIte, beq_iff_eq, hLive1]
   have hRecLam1 : (c1.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports := by
     rw [hC1Rec, hLam1]
   have hRecOwn1 : (c1.acctOrEmpty receipt).owner = pid := by
     rw [hC1Rec, hLocRec, words_owner]
-    exact hOwnR
+    exact hEn.recOwner
   have hRecSz1 : (c1.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
     rw [hC1Rec, hLocRec, words_size]
-    exact hRecSz
+    exact hEn.recSize
   let pl := withdrawPlanOf c pool receipt dex mkt dest vault token ix wm
   have hRecW : (withdrawReceiptWrites
       (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot pl).words =
@@ -1001,32 +979,32 @@ theorem reaped_market_burn_and_close
     decide
   have hSh1 : byteArrayReadU64 (c1.acctOrEmpty receipt).data InsRecOff.shares.toNat = 0 := by
     rw [hC1RecData]
-    rw [patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide)]
-    rw [Contract.byteArrayReadU64_patch_u64 (hFitSh hRecSz)]
+    rw [patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hEn.recSize])) (by decide)]
+    rw [Contract.byteArrayReadU64_patch_u64 (hFitSh hEn.recSize)]
     show (recOf c receipt).shares - ixReq ix = 0
     rw [fullBurn, UInt64.sub_self]
   have hMag1 : byteArrayReadU32 (c1.acctOrEmpty receipt).data InsRecOff.magic.toNat = MAGIC_INS_RECPT := by
     rw [hC1RecData]
-    rw [patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_u32_disjoint (hFitMag (by simp only [hRecSz])) (by decide)]
-    exact hRecMag
+    rw [patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hEn.recSize])) (by decide)]
+    exact hEn.recMagic
   have hROwn1 : byteArrayReadPubkey (c1.acctOrEmpty receipt).data InsRecOff.owner.toNat = owner := by
     rw [hC1RecData]
-    rw [patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
-      patch_pk_disjoint (hFitOwn (by simp only [hRecSz])) (by decide)]
-    exact hROwn
+    rw [patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hEn.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hEn.recSize])) (by decide)]
+    exact hEn.recAuth
   refine ⟨hSucc1, hSh1, hRecLam1, hLedger1, ?_⟩
   intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
   have hCloseOk : ∃ fs, closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok fs := by

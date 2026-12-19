@@ -1104,10 +1104,10 @@ data lengths needed to carry the checks across the three debit writes.
 [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) and
 [`Registered`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L70) supply the pre-transaction `Chain`
 accounts, PDA derivations, and registry invariants directly to
-[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3158),
-[`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323),
-[`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3580), and
-[`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3695), eliminating
+[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3139),
+[`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3367),
+[`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3563), and
+[`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3793), eliminating
 `DebitInputs`, `CoreRely`, and any marshalled-callee premise for both immediate and delayed exits.
 The [SDK packet bounds](https://github.com/aeyakovenko/lean-svm/blob/5196e53e0076c6681934902a8625e0ea3f1b7eeb/LeanSVM/Verify/CpiSlotEffect.lean#L495) and
 [transfer proof](https://github.com/aeyakovenko/lean-svm/blob/5196e53e0076c6681934902a8625e0ea3f1b7eeb/LeanSVM/Verify/CpiSlotEffect.lean#L353) establish the transfer lengths and show that the three debit writes touch only Core-owned records and preserve the token accounts.
@@ -1309,7 +1309,7 @@ successful run. Accounts are the handler's own parse and cursor chain. No layout
 | Fact | Theorem | Premise besides the run |
 |---|---|---|
 | Insurance and buffer `Withdraw` enforce `minPayout`: the Core withdraw CPI (run only when `payout > 0`) and the event carry `payout = min live capLimit ≥ minPayout` | [`handleWithdrawK_minPayout_enforced`](Percolator/Verify/PromiseCompBackwardSafety.lean#L28) | None |
-| Insurance and buffer `Withdraw` reject below `minPayout` with `IErr.minPayoutNotMet` and roll back `executeChainTxn` unchanged | [`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L727) | `Prefix 10`, tag `2`, `9 ≤ ix.size`, query succeeds and `withdrawComputeEval = .error IErr.minPayoutNotMet` |
+| Insurance and buffer `Withdraw` reject below `minPayout` with `IErr.minPayoutNotMet` and roll back `executeChainTxn` unchanged | [`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L708) | `Prefix 10`, tag `2`, `9 ≤ ix.size`, query succeeds and `withdrawComputeEval = .error IErr.minPayoutNotMet` |
 | Vault `Withdraw` pays at most the pro-rata share of spot equity: `live = burn * equity / shares` (floor), [`QueuePrice`](Percolator/Verify/PromiseCompBackwardSafety.lean#L130) gives `payout = live` with zero delay and `min live (burn * cap / pending)` otherwise, using the unlocked receipt at the queue check, and `payout ≤ equity`, with `equity` read at the state `loadFreshPvNav` ends in | [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L173) | `304 + 8 * n ≤ stackSp` at entry, `n` the account count. [`withdraw_room`](Percolator/Verify/PromiseVaultWithdrawStack.lean#L158) turns it into the 8 bytes the payout division needs (the model's `stackAlloc` never fails) |
 | Vault `Withdraw`, `Deposit` and `CancelWithdraw` need the receipt owner's signature on this program's receipt | [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L265), [`pvDeposit_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L280), [`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L303) | None |
 | LimitMatcher `CancelAll` needs the book owner's signature | [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L318) | None |
@@ -1426,7 +1426,7 @@ theorem assumes the registry runs `Core.dispatch` for the invoked program id (`r
   lifts this to the live account selected by the transaction, via [`commitEffect`](https://github.com/aeyakovenko/lean-svm/blob/5196e53e0076c6681934902a8625e0ea3f1b7eeb/LeanSVM/Verify/CpiSlotEffect.lean#L654).
   The slot must be canonical and writable with enough data. The caller must preserve market data
   outside that CPI, retain the owner and length, and finish with nonzero lamports.
-  [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323) derives the caller frame and commits all four effects for withdrawals (§7.5).
+  [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3367) derives the caller frame and commits all four effects for withdrawals (§7.5).
   The universal CPI contracts quantify over arbitrary caller memory
   without those layout guarantees. Collateral operations 6 and 7 have the dispatch and frame guarantees.
 
@@ -1611,8 +1611,9 @@ with all market reads guarded inside `withdrawQuery` (`u.read`); on the positive
 [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L427) proves SIMD-0460 read bounds on every query path
 (including 0-byte reaped markets and rejection paths), [`withdraw_layout`](Percolator/Verify/InsuranceContract.lean#L432)
 proves pool/receipt distinctness, ownership, writability, and write bounds,
-[`withdraw_eval_ok_iff`](Percolator/Verify/InsuranceContract.lean#L1024) /
-[`withdraw_enabled`](Percolator/Verify/InsuranceContract.lean#L1083) give the exact unfolded enabledness iff for both
+[`WithdrawEnabled`](Percolator/Verify/InsuranceContract.lean#L804) /
+[`withdraw_eval_ok_iff`](Percolator/Verify/InsuranceContract.lean#L1060) /
+[`withdraw_enabled`](Percolator/Verify/InsuranceContract.lean#L1101) give the exact named enabledness iff for both
 instant (`delay = 0`, with [`withdraw_payout_instant`](Percolator/Verify/InsuranceContract.lean#L777) showing no exit-cap
 haircut or queued request) and delayed (`delay > 0`) pools, and
 [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L591) exhibits an unconditional `#235`
@@ -1625,35 +1626,41 @@ balance write footprint for positive-payout `CpiUpdate2.verify_cpi` instantiatio
 [`withdraw_zero_verified`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L663),
 [`withdraw_zero_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L680),
 [`withdraw_zero_enabled_iff`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L691),
-[`withdraw_zero_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L717), and
-[`withdraw_zero_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L760) prove validated local refinement,
-the unfolded tx-level zero-payout enabledness iff, `LedgerFunds` preservation, and pinned-ELF transfer for
+[`withdraw_zero_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L698), and
+[`withdraw_zero_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L741) prove validated local refinement,
+the tx-level zero-payout enabledness iff (`WithdrawEnabled`), `LedgerFunds` preservation, and pinned-ELF transfer for
 zero-payout withdrawals (including reaped markets and zero-payout instant pools).
-[`reaped_market_burn_and_close`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L883) composes zero-payout Op 2
+[`reaped_market_burn_and_close`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L864) composes zero-payout Op 2
 (`Withdraw`) share burn to `0` on a reaped market (`c.accts mkt = none`) with Op 3 (`CloseReceipt`) to reap the
 receipt to `none` and reclaim its full rent lamports to `owner`, preserving `LedgerFunds` across both transactions.
-[`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L727) proves exact
+[`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L708) proves exact
 `IErr.minPayoutNotMet` rejection and unchanged transaction rollback via `CpiUpdate2.run_error`.
-For positive-payout withdrawals (`0 < payout`) in
-[`PromiseInsBufWithdrawCpi`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean),
-[`withdraw_cpi_writeback`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2885) instantiates `CpiUpdate2.CpiWriteback`
+For positive-payout and unified withdrawals in
+[`PromiseInsBufWithdrawCpi`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean) (using the 10-account key distinctness
+bundle [`Distinct10`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L325) /
+[`distinct10_of_prefix`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L350)),
+[`withdraw_cpi_writeback`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2874) instantiates `CpiUpdate2.CpiWriteback`
 by composing `linked_paid_exact` with `CpiWriteback.of_splTokenTransferV1`,
-[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3158) instantiates
+[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3139) instantiates
 `Query.CpiUpdate2.verify_cpi` consuming `withdraw_bounded` and discharging `after_req`/`after_ok` strictly from
 pre-state ledger facts (`CoreLedger`, `Registered`, `pubkeyToBytes core ∈ linked`) with zero `CoreRely` or
 post-state premises,
-[`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323) proves unified 4-effect settlement
-for both delayed (`delay > 0`) and instant (`delay = 0`) pools (pool/receipt share burns, market cash & DEX
-bucket/vault-balance debits, classic SPL vault debit and destination credit, `LedgerFunds` preservation, and
-third-party `Contract.Protects`),
-[`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3580) specializes positive-payout
-settlement to instant pools (`delay = 0`, unconstrained `pending`),
-[`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3695) composes Op 4 (`RequestWithdraw`)
-and waiting out the delay directly into `withdraw_cpi_settled`, and
-[`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3649) lifts the validated positive-payout
+[`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3367) proves unified 4-effect settlement
+for both delayed (`delay > 0`) and instant (`delay = 0`) pools (deriving `core ≠ splTokenProgId` from
+`Registered.token`, proving pool/receipt share burns, market cash & DEX bucket/vault-balance debits, classic SPL
+vault debit and destination credit in both `UInt64` and exact `Nat`, `LedgerFunds` preservation, and third-party
+`Contract.Protects`),
+[`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3563) specializes positive-payout
+settlement to instant pools (`delay = 0`, unconstrained `pending`, via `WithdrawEnabled`),
+[`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3793) composes Op 4 (`RequestWithdraw`)
+and waiting out the delay directly into `withdraw_cpi_settled`,
+[`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3610) lifts the validated positive-payout
 contract to `HandlerCertified` ELFs via `Contract.Validates.checked_result` given a `CheckedArtifact` and
-`CheckedCursorRuntimeObligations`. Core Op 9 / Op 25 `Contract` realization and multi-tx `LedgerTrace` composition
-remain open.
+`CheckedCursorRuntimeObligations`, and
+[`withdraw_checked_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3645) unifies both zero-payout (`pay = 0`)
+and positive-payout (`0 < pay`) withdrawals with pinned-ELF `CheckedResult` agreement and all 4 ledger effects (given
+`CheckedArtifact` and `CheckedCursorRuntimeObligations`). Core Op 9 / Op 25 `Contract` realization and multi-tx
+`LedgerTrace` composition remain open.
 
 **Repeated keys.** With enough accounts and Agave transaction bounds, repeating a required
 key among the first two cancel accounts or first four request accounts gives error 109.
@@ -1699,22 +1706,22 @@ initial six-program relation still requires zero vault NAV and insurance reserve
 | [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L354) | That step followed by a slot advance of the delay leaves pending shares whose unlock slot the clock has reached |
 | [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L373) | The cancel step, then a fresh request from the cancelled chain in the same slot |
 
-- [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3158) and
-  [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323) instantiate
+- [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3139) and
+  [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3367) instantiate
   `Query.CpiUpdate2.verify_cpi` for positive-payout Op 2 (`Withdraw`) on both delayed (`delay > 0`) and instant
   (`delay = 0`) pools directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88)
   and [`Registered`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L70) accounts, discharging all Core and
   classic SPL callee checks with zero `DebitInputs` or `CoreRely` premises. They prove pool and receipt share
   burns, market cash and DEX bucket/vault-balance debits, classic SPL vault debit and destination credit,
   `LedgerFunds` preservation, and third-party `Contract.Protects`.
-  [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3580) specializes this to
+  [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3563) specializes this to
   instant pools (`delay = 0`, unconstrained `pending`). Token-2022 recipient settlement remains open.
-- [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3695) commits a request via
+- [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3793) commits a request via
   `ins_buf_request_matures_after_delay` and advances the slot to its unlock time, discharging the timer gate
   and pending-share bounds directly from the committed receipt without assuming `I + F < 2^64`, and then
   invokes `withdraw_cpi_settled` for any positive burn up to the request. This trace allows a wait without
   intervening transactions; it does not establish unconditional liveness.
-- On a reaped market (`c.accts mkt = none`), [`reaped_market_burn_and_close`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L883)
+- On a reaped market (`c.accts mkt = none`), [`reaped_market_burn_and_close`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L864)
   composes zero-payout Op 2 (`Withdraw`) burning all receipt shares to `0` with Op 3 (`CloseReceipt`) reaping
   the receipt to `none` and reclaiming its full rent lamports to `owner`, preserving `LedgerFunds`.
 - `RequestReady` is a premise: a delayed pool (`0 < delay`) with shares outstanding, a Core `Market` account carrying
@@ -1772,8 +1779,8 @@ Insurance and buffer pools sum pending shares across the selected receipts.
 
 The [SDK CPI proof](https://github.com/aeyakovenko/lean-svm/blob/5196e53e0076c6681934902a8625e0ea3f1b7eeb/LeanSVM/Verify/CpiFunding.lean) reads the account header and native token fields
 through the serialized slots and resolved account table (requiring distinct keys), and
-[`withdraw_cpi_writeback`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2885) /
-[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3158) discharge nested
+[`withdraw_cpi_writeback`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2874) /
+[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3139) discharge nested
 Core + classic SPL success and writeback directly from [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) under the conditions in §6.9.
 The [SDK header proof](https://github.com/aeyakovenko/lean-svm/blob/5196e53e0076c6681934902a8625e0ea3f1b7eeb/LeanSVM/Verify/CpiHeader.lean) carries account survival, owner and size
 from the callee commit through the proposal and the signed writeback.
