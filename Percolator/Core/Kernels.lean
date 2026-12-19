@@ -921,9 +921,8 @@ def bilateralReduceCore (mData fLData fSData : Ptr) (slotL slotS qty redL redS c
   if requirePosRemEff then
     let rLegL' := rLegL - redL
     let rLegS' := rLegS - redS
-    if rLegL' > 0 then
+    if rLegL' > 0 && rLegS' > 0 then
       SolanaM.require ((← legCloseCap rLegL' oiL' rMktL') > 0) PErr.invalidParams
-    if rLegS' > 0 then
       SolanaM.require ((← legCloseCap rLegS' oiS' rMktS') > 0) PErr.invalidParams
   Market.set_oiLong mData oiL'
   Market.set_oiShort mData oiS'

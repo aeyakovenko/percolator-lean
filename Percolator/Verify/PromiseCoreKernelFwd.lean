@@ -580,23 +580,34 @@ theorem bindRun {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {s t : S
   change SolanaM.bind m f s = _
   unfold SolanaM.bind
   rw [h]
-/-- On an unreduced side the remainder check of a reduce by `qty` passes and leaves the state: a positive
-    remainder of the leg is its own close cap. -/
-theorem remCap (r o o' qty : UInt64) (K : SolanaM Unit) (x : SvmState) (e : o = o') (hq : qty ≤ r) (le : r ≤ o) :
-    (if r - qty > 0 then do
-        let cap ← legCloseCap (r - qty) (o - qty) (o' - qty)
-        SolanaM.require (decide (cap > 0)) PErr.invalidParams
+/-- On an unreduced side a positive remainder of the leg is its own close cap. -/
+theorem remCap_step (r o o' qty : UInt64) (K : SolanaM Unit) (x : SvmState) (e : o = o') (hq : qty ≤ r)
+    (le : r ≤ o) (pos : r - qty > 0) :
+    (do
+      let cap ← legCloseCap (r - qty) (o - qty) (o' - qty)
+      SolanaM.require (decide (cap > 0)) PErr.invalidParams
+      K) x = K x := by
+  subst e
+  have nz : ¬ (o - qty == 0) = true := by grind
+  have run : legCloseCap (r - qty) (o - qty) (o - qty) x = .ok (r - qty) x := by
+    unfold legCloseCap
+    rw [ite_eq_right nz, ite_eq_left (UInt64.le_refl _)]
+    rfl
+  exact (bindRun run).trans (bindRun (require_succeeds _ _ x (decide_eq_true pos)))
+/-- On two unreduced sides the bilateral remainder check of a reduce by `qty` passes and leaves the state. -/
+theorem remCapBoth (rL oL oL' rS oS oS' qty : UInt64) (K : SolanaM Unit) (x : SvmState)
+    (eL : oL = oL') (eS : oS = oS') (hqL : qty ≤ rL) (leL : rL ≤ oL) (hqS : qty ≤ rS) (leS : rS ≤ oS) :
+    (if (decide (rL - qty > 0) && decide (rS - qty > 0)) = true then do
+        let capL ← legCloseCap (rL - qty) (oL - qty) (oL' - qty)
+        SolanaM.require (decide (capL > 0)) PErr.invalidParams
+        let capS ← legCloseCap (rS - qty) (oS - qty) (oS' - qty)
+        SolanaM.require (decide (capS > 0)) PErr.invalidParams
         K
       else K) x = K x := by
-  subst e
   split
-  · rename_i pos
-    have nz : ¬ (o - qty == 0) = true := by grind
-    have run : legCloseCap (r - qty) (o - qty) (o - qty) x = .ok (r - qty) x := by
-      unfold legCloseCap
-      rw [ite_eq_right nz, ite_eq_left (UInt64.le_refl _)]
-      rfl
-    exact (bindRun run).trans (bindRun (require_succeeds _ _ x (decide_eq_true pos)))
+  · rename_i hboth
+    have ⟨posL, posS⟩ : rL - qty > 0 ∧ rS - qty > 0 := by simpa using hboth
+    exact (remCap_step rL oL oL' qty _ x eL hqL leL posL).trans (remCap_step rS oS oS' qty K x eS hqS leS posS)
   · rfl
 /-- Market after a bilateral reduce by `qty` on unreduced sides: each side loses `qty` of open interest and raw
     basis, and `activeLegs` drops by one for each leg closed in full (`rawBasis = qty`). -/
@@ -635,7 +646,7 @@ theorem bilateralReduceCore_fwd {d m pL pS iL iS : UInt64} (q : QFrame d m pL pS
   refine ExecOk.bind_of_eq (deriveAdl_one _ _ _ (.inr (un.2 ▸ UInt64.le_refl _))) ?_
   simp only [↓reduceIte]
   unfold ExecOk
-  rw [remCap _ _ _ _ _ _ un.1 hL.1 (un.1 ▸ hL.2), remCap _ _ _ _ _ _ un.2 hS.1 (un.2 ▸ hS.2)]
+  rw [remCapBoth _ _ _ _ _ _ _ _ _ un.1 un.2 hL.1 (un.1 ▸ hL.2) hS.1 (un.2 ▸ hS.2)]
   repeat kt
   have c : Ctx _ _ d m pL (legPtrAt pL iL) D (sideMkt M qty) HL LL := c
   obtain ⟨t1, run1, st1, c1⟩ := debitLegRaw_fwd q.l hiL cur qty c (room.mono (by omega))

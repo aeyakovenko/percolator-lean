@@ -879,10 +879,10 @@ premises, each with its typed post-state, write footprint and stack bound:
 [`SyncFits`](Percolator/Verify/PromiseCoreKernelFwd.lean#L82)),
 [`settleAndRefreshLeg_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L251) (a settled leg),
 [`debitLegRaw_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L355),
-[`findLegLoop_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L681) (first hit),
-[`bilateralReduceCore_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L607) (a reduce by `0 < qty ≤ rawBasis` on each
-side, partial or full, on unreduced sides), [`applyExecSpread_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L723)
-(the unclamped spread, both directions) and [`payer_gate`](Percolator/Verify/PromiseCoreKernelFwd.lean#L844) (the IM
+[`findLegLoop_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L692) (first hit),
+[`bilateralReduceCore_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L618) (a reduce by `0 < qty ≤ rawBasis` on each
+side, partial or full, on unreduced sides), [`applyExecSpread_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L734)
+(the unclamped spread, both directions) and [`payer_gate`](Percolator/Verify/PromiseCoreKernelFwd.lean#L855) (the IM
 gate of a payer with no open slot). [`handleTrade_wire`](Percolator/Verify/PromiseCoreTradeFwd.lean#L114) shows that a
 six-account mode-1 `Trade` meeting [`TradeWire`](Percolator/Verify/PromiseCoreTradeFwd.lean#L84) passes every account,
 signer, owner, magic and link check and reaches `tradeCore` in a
@@ -892,7 +892,7 @@ signer, owner, magic and link check and reaches `tradeCore` in a
 chain and `LocalTxSetup` of the six `Trade` accounts meeting `TradeWire` and
 [`ReduceHyps`](Percolator/Verify/PromiseCoreTradeFwd.lean#L233), compiled `Core.dispatch` returns `.ok`, the transaction
 is an `ExitStep` confined to the DEX, the market and the two portfolios, and the committed market is
-[`bilatMkt`](Percolator/Verify/PromiseCoreKernelFwd.lean#L603) (each side loses `qty`, `activeLegs` drops by one per leg
+[`bilatMkt`](Percolator/Verify/PromiseCoreKernelFwd.lean#L614) (each side loses `qty`, `activeLegs` drops by one per leg
 closed in full). The run's post-state is [`Reduced`](Percolator/Verify/PromiseCoreTradeFwd.lean#L259): each leg slot is
 zeroed iff it was closed in full and is its exact reduced record otherwise, and both headers are exact, spread included.
 No premise is an execution fact. The execution price may differ from the mark, which is the off-mark close of `#199`:
@@ -1105,7 +1105,7 @@ that the three debit writes touch only records owned by Core and preserve the to
 and classic SPL transfer check directly from the pre-transaction `Chain` accounts via
 [`withdraw_forwarded`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L803), eliminating `DebitInputs` and
 any marshalled-callee premise in [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1217)
-and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1318).
+and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1319).
 A concrete linked withdrawal witness remains open.
 
 ### 6.10 Checked contracts
@@ -1645,7 +1645,7 @@ initial six-program relation still requires zero vault NAV and insurance reserve
   balance equals its initial balance plus the payout as natural numbers. This requires an original
   165-byte token account. The proof derives its final owner, length and nonzero lamports.
   Token-2022 recipient settlement remains open.
-- [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1296) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1318) commit a request and advance the slot to its unlock time. For a withdrawal on that
+- [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1297) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1319) commit a request and advance the slot to its unlock time. For a withdrawal on that
   chain it reads the same receipt using the SDK's
   [typed account reader](https://github.com/aeyakovenko/lean-svm/blob/5b2e20c21a541cbc9bd908e2ec41543d656b4dc7/LeanSVM/Verify/ExitViewAuto.lean#L132). This derives the pending shares,
   available shares, unlock check and cap. The burn can be any positive part of the request.
