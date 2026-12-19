@@ -5,6 +5,7 @@ import LeanSVM.Verify.CpiFunding
 import LeanSVM.Verify.CalleeOrdered
 import LeanSVM.Verify.CalleePacket
 import Percolator.Verify.PromiseInsBufWithdrawFwd
+import Percolator.Verify.PromiseCoreCompiledBridge
 import Percolator.Verify.TypedCertifiedInsuranceModule
 
 /-!
@@ -69,6 +70,16 @@ def coreWithdrawBody (k : UInt8) (dex mkt mint vault dest : Pubkey) (midDb : Acc
       [(bkt.total, byteArrayReadU64 (midDb dex).data bkt.total.toNat - payout),
        (Dex.vaultBalanceOff, byteArrayReadU64 (midDb dex).data Dex.vaultBalanceOff.toNat - payout)])
       (.invoke (splWithdrawScope vault mint dest) (Contract.splTransfer midDb vault dest payout)))
+
+/-- Definitional agreement between `splWithdrawScope` and `PromiseCoreDebitFwd.coreSplScope`. -/
+theorem splWithdrawScope_eq_coreSplScope (vault mint dest : Pubkey) :
+    splWithdrawScope vault mint dest = PromiseCoreDebitFwd.coreSplScope vault mint dest := rfl
+
+/-- Definitional agreement between `coreWithdrawBody` and `PromiseCoreDebitFwd.coreDebitContract`. -/
+theorem coreWithdrawBody_eq_coreDebitContract (k : UInt8) (dex mkt mint vault dest : Pubkey)
+    (midDb : AccountDb) (payout : UInt64) :
+    coreWithdrawBody k dex mkt mint vault dest midDb payout =
+      PromiseCoreDebitFwd.coreDebitContract k dex mkt mint vault dest midDb payout := rfl
 
 /-- Local+Core-words prefix contract executed before the nested SPL Token CPI. -/
 def preSplWithdrawContract (c : Chain) (pid pool receipt owner dex mkt dest mint vault token core : Pubkey)
@@ -3817,22 +3828,9 @@ theorem delayed_settlement_of_ledger
         let c' := executeChainTxn next pid prog wm sg ix
         let bkt := PromiseCoreDebitFwd.bucket (poolOf next pool).kind
         byteArrayRead ix 0 = 2 →
-        9 ≤ ix.size → metaIsWritable wm pool = true → metaIsWritable wm receipt = true →
-        owner ∈ sg → (next.acctOrEmpty pool).owner = pid →
-        InsPool.size.toNat ≤ (next.acctOrEmpty pool).data.size →
-        (poolOf next pool).magic = MAGIC_INS_POOL →
-        core = (poolOf next pool).core → dex = poolDex next pool →
-        mkt = (poolOf next pool).market → mint = poolMint next pool →
-        (next.acctOrEmpty receipt).owner = pid →
-        (next.acctOrEmpty receipt).data.size = InsReceipt.size.toNat →
-        (recOf next receipt).magic = MAGIC_INS_RECPT →
-        (recOf next receipt).pool = pool → (recOf next receipt).owner = owner →
-        0 < ixReq ix → ixReq ix ≤ ixReq request →
-        (recOf next receipt).shares ≤ (poolOf next pool).totalShares →
-        0 < (poolOf next pool).totalShares →
-        (0 < poolCooldown next pool →
-          (recOf next receipt).depositSlot.toNat + (poolCooldown next pool).toNat ≤ next.slot.toNat) →
-        withdrawMinPayout ix ≤ pay → 0 < pay →
+        WithdrawBase next wm sg ix pid pool receipt owner dex mkt dest mint vault token core →
+        ixReq ix ≤ ixReq request →
+        0 < pay →
         metaIsWritable wm dex = true → metaIsWritable wm mkt = true →
         metaIsWritable wm dest = true → metaIsWritable wm vault = true →
         LedgerFunds next → CoreLedger (bundle10 S2) stack linked pay →
@@ -3860,8 +3858,7 @@ theorem delayed_settlement_of_ledger
   obtain ⟨t, next, step, wait, later, stored, hPendPos, hMature⟩ :=
     ins_buf_request_matures_after_delay S signed auth fundedReq R idle
   refine ⟨t, next, step, wait, later, stored, hPendPos, hMature, ?_⟩
-  intro sg ix w S2 wm pay prog c' bkt tag hLen9 hWrP hWrR hAuth hOwnP hPoolSz hPoolMag hCore hDex hMkt hMint
-    hOwnR hRecSz hRecMag hRPool hROwn hBurnPos hBurnLeReq hShLe hTotPos hCd hMin hPayPos
+  intro sg ix w S2 wm pay prog c' bkt tag base hBurnLeReq hPayPos
     wDex wMkt wDest wVault funded ledger cfg member hPidTok
   have hNePR : pool ≠ receipt := (distinct10_of_prefix S2).pr
   have hPendEq : (recOf next receipt).pending = ixReq request := by
@@ -3876,14 +3873,911 @@ theorem delayed_settlement_of_ledger
     exact UInt64.le_trans hBurnLeReq R.le
   have hEn : (withdrawLocalContract next pid pool receipt owner dex mkt dest mint vault token core sg ix w).Enabled
       (fun _ _ => False) ⟨pid, wm, sg⟩ next.acctOrEmpty :=
-    (withdraw_enabled S2).mpr ⟨hLen9, hNePR, hWrP, hWrR, hAuth, hOwnP, hPoolSz, hPoolMag, hCore, hDex, hMkt, hMint,
-      hOwnR, hRecSz, hRecMag, hRPool, hROwn, hBurnPos, hShLe, hBurnLeSh, hTotPos, hCd,
-      fun _ => ⟨hPendPos, hBurnLePend, hMature⟩, hMin,
+    (withdraw_enabled S2).mpr ⟨base, hNePR, hBurnLeSh,
+      fun _ => ⟨hPendPos, hBurnLePend, hMature⟩,
       fun _ => ⟨wDex, wMkt, wDest, wVault, Or.inl ledger.tokenProg⟩⟩
   exact withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
     (caller := caller) (stack := stack) S2 tag hEn hPayPos funded ledger cfg member hPidTok
 
 end DelayedSettlement
+
+section InsExitLifecycle
+
+open LeanSVM.Verify.ConstructiveExitAuto
+open Percolator.Verify.PromiseCoreCompiledBridge (LedgerTrace)
+open Percolator.Verify.TypedChainComposition (TypedWorld StepRec)
+
+/-- Insurance/buffer exit lifecycle operations on a committed `Chain` ledger. -/
+inductive InsExitOp where
+  | cancel
+  | request
+  | tick
+  | withdrawZero
+  | withdrawPaid
+  | close
+  deriving DecidableEq, Repr
+
+/-- One committed insurance/buffer exit lifecycle step on a `Chain` ledger, covering all four
+    lifecycle instructions (Op 5 `CancelWithdraw`, Op 4 `RequestWithdraw`, Op 2 `Withdraw` both
+    zero-payout and positive-payout two-level CPI via `withdraw_cpi_settled`, and Op 3
+    `CloseReceipt` via `close_refines`/`close_step_ledger`), plus monotonic slot advances (`tick`).
+    Every step is grounded in concrete `InsuranceModule.dispatch` execution with ZERO `CoreRely`. -/
+inductive InsExitStep (P : AgavePolicy) (pid core : Pubkey)
+    (reg : ProgramRegistry) (d : Nat) (fb : VerifyCpiFullHandler)
+    (caller : Pubkey) (stack : List Pubkey) (linked : List (List UInt8)) :
+    InsExitOp → Chain → Chain → Prop where
+  | cancel {c : Chain} {receipt owner : Pubkey} {q : QueueShape} {sg : List Pubkey} {ix : ByteArray}
+      {S : LocalTxSetup c (cancelMetas receipt owner q) sg ix pid} {t : SvmState}
+      (step : ExitStep P pid InsuranceModule.dispatch S [⟨0, by simp [cancelMetas]⟩] t)
+      (own : (c.acctOrEmpty receipt).owner = pid) (hPidTok : pid ≠ splTokenProgId) :
+      InsExitStep P pid core reg d fb caller stack linked .cancel c
+        (commitTx c (cancelMetas receipt owner q) sg t)
+  | request {c : Chain} {pool receipt owner mkt : Pubkey} {q : QueueShape} {sg : List Pubkey} {ix : ByteArray}
+      {S : LocalTxSetup c (requestMetas pool receipt owner mkt q) sg ix pid} {t : SvmState}
+      (step : ExitStep P pid InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t)
+      (own : (c.acctOrEmpty receipt).owner = pid) (hPidTok : pid ≠ splTokenProgId) :
+      InsExitStep P pid core reg d fb caller stack linked .request c
+        (commitTx c (requestMetas pool receipt owner mkt q) sg t)
+  | tick {c : Chain} {slot : UInt64} (mono : c.slot.toNat ≤ slot.toNat) :
+      InsExitStep P pid core reg d fb caller stack linked .tick c (advanceSlot c slot)
+  | withdrawZero {c : Chain} {pool receipt owner dex mkt dest mint vault token cCore : Pubkey}
+      {sg : List Pubkey} {ix : ByteArray} {w : WithdrawShape}
+      (S : StrictInput.Prefix 10 c (withdrawMetas pool receipt owner dex mkt dest mint vault token cCore w) sg ix pid)
+      (tag : byteArrayRead ix 0 = 2)
+      (zero : ∀ v res fs₁ fs₂,
+        (withdrawAction (poolOf c pool).kind).eval
+          (withdrawInput c pid pool receipt owner dex mkt dest mint vault token cCore sg ix w) c.slot =
+          .ok (v, res, fs₁, fs₂) → res.payout = 0)
+      (hPidTok : pid ≠ splTokenProgId) :
+      InsExitStep P pid core reg d fb caller stack linked .withdrawZero c
+        (executeChainTxn c pid InsuranceModule.dispatch
+          (withdrawMetas pool receipt owner dex mkt dest mint vault token cCore w) sg ix)
+  | withdrawPaid {c : Chain} {pool receipt owner dex mkt dest mint vault token : Pubkey}
+      {sg : List Pubkey} {ix : ByteArray} {w : WithdrawShape}
+      (S : StrictInput.Prefix 10 c (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg ix pid)
+      (tag : byteArrayRead ix 0 = 2)
+      (en : (withdrawLocalContract c pid pool receipt owner dex mkt dest mint vault token core sg ix w).Enabled
+        (fun _ _ => False) ⟨pid, withdrawMetas pool receipt owner dex mkt dest mint vault token core w, sg⟩
+        c.acctOrEmpty)
+      (posPay : 0 < withdrawPayout c pool receipt mkt ix)
+      (ledger : CoreLedger (bundle10 S) stack linked (withdrawPayout c pool receipt mkt ix))
+      (cfg : Registered core reg fb caller stack)
+      (member : pubkeyToBytes core ∈ linked)
+      (hPidTok : pid ≠ splTokenProgId) :
+      InsExitStep P pid core reg d fb caller stack linked .withdrawPaid c
+        (executeChainTxn c pid
+          (fun ptr s => InsuranceModule.dispatch ptr
+            (swapCpi (linkedCore reg (d + 1) fb (caller :: stack) linked) linked s))
+          (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg ix)
+  | close {c : Chain} {receipt owner : Pubkey} {q : QueueShape} {sg : List Pubkey} {ix : ByteArray}
+      (S : StrictInput.Prefix 2 c (cancelMetas receipt owner q) sg ix pid)
+      (tag : byteArrayRead ix 0 = 3)
+      (hPidTok : pid ≠ splTokenProgId) :
+      InsExitStep P pid core reg d fb caller stack linked .close c
+        (executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg ix)
+
+/-- Inductive trace of committed insurance/buffer exit lifecycle steps. -/
+inductive InsExitTrace (P : AgavePolicy) (pid core : Pubkey)
+    (reg : ProgramRegistry) (d : Nat) (fb : VerifyCpiFullHandler)
+    (caller : Pubkey) (stack : List Pubkey) (linked : List (List UInt8)) :
+    List InsExitOp → Chain → Chain → Prop where
+  | refl {c : Chain} : InsExitTrace P pid core reg d fb caller stack linked [] c c
+  | step {ops : List InsExitOp} {op : InsExitOp} {c c1 c2 : Chain}
+      (tr : InsExitTrace P pid core reg d fb caller stack linked ops c c1)
+      (st : InsExitStep P pid core reg d fb caller stack linked op c1 c2) :
+      InsExitTrace P pid core reg d fb caller stack linked (ops ++ [op]) c c2
+
+private theorem commitTx_live {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {t : SvmState}
+    (initial : LedgerFunds c) (k : Pubkey) (a : ChainAcct) (ha : (commitTx c ms sg t).accts k = some a) :
+    a.lamports ≠ 0 := by
+  cases hWr : metaIsWritable ms k with
+  | false =>
+    rw [commitTx_readOnly_eq c ms sg t hWr] at ha
+    exact initial.live k a ha
+  | true =>
+    obtain ⟨j, hj, rfl, nd, eq⟩ := commitTx_writable_slot c ms sg t hWr
+    dsimp only at eq
+    rw [ha] at eq
+    by_cases hZ : (readChainAcctFromSlot t ms[j].key (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j)
+        (c.acctOrEmpty ms[j].key).executable).lamports == 0
+    · rw [ite_eq_left hZ] at eq
+      cases eq
+    · rw [ite_eq_right hZ] at eq
+      cases eq
+      exact fun h => hZ (beq_iff_eq.mpr h)
+
+private theorem exitStep_single_acct_eq {P : AgavePolicy} {pid : Pubkey} {c : Chain}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {S : LocalTxSetup c ms sg ix pid}
+    {idx : Fin ms.length} {t : SvmState}
+    (step : ExitStep P pid InsuranceModule.dispatch S [idx] t) (initial : LedgerFunds c)
+    {k : Pubkey} (hne : k ≠ ms[idx].key) :
+    (commitTx c ms sg t).accts k = c.accts k := by
+  have hNotMem : k ∉ ConstructiveExitAuto.metaKeys ms [idx] := by
+    simp only [ConstructiveExitAuto.metaKeys, List.map_cons, List.map_nil, List.mem_singleton]
+    exact hne
+  have hView : (commitTx c ms sg t).acctOrEmpty k = c.acctOrEmpty k := step.view k hNotMem
+  cases hPre : c.accts k with
+  | none =>
+    cases hPost : (commitTx c ms sg t).accts k with
+    | none => rfl
+    | some a =>
+      have hLam : a.lamports = 0 := by
+        have hL := congrArg ChainAcct.lamports hView
+        simpa [Chain.acctOrEmpty, hPre, hPost] using hL
+      exact absurd hLam (commitTx_live initial k a hPost)
+  | some a0 =>
+    cases hPost : (commitTx c ms sg t).accts k with
+    | none =>
+      have hLam : 0 = a0.lamports := by
+        have hL := congrArg ChainAcct.lamports hView
+        simpa [Chain.acctOrEmpty, hPre, hPost] using hL
+      exact absurd hLam.symm (initial.live k a0 hPre)
+    | some a =>
+      simp only [Chain.acctOrEmpty, hPre, hPost] at hView
+      exact congrArg some hView
+
+private theorem exitStep_preserves_ledgerFunds {P : AgavePolicy} {pid : Pubkey} {c : Chain}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {S : LocalTxSetup c ms sg ix pid}
+    {idx : Fin ms.length} {t : SvmState}
+    (step : ExitStep P pid InsuranceModule.dispatch S [idx] t)
+    (own : (c.acctOrEmpty ms[idx].key).owner = pid) (hPidTok : pid ≠ splTokenProgId)
+    (initial : LedgerFunds c) :
+    LedgerFunds (commitTx c ms sg t) := by
+  refine ⟨fun k a ha => commitTx_live initial k a ha, fun k a ha hNat => ?_⟩
+  by_cases hk : k = ms[idx].key
+  · subst hk
+    have hSh := step.shape ms[idx].key
+    have hOwn : a.owner = pid := by
+      have hA : (commitTx c ms sg t).acctOrEmpty ms[idx].key = a := by
+        unfold Chain.acctOrEmpty
+        rw [ha]
+      exact (congrArg ChainAcct.owner hA).symm.trans (hSh.owner.trans own)
+    exact absurd (hOwn.symm.trans hNat.1) hPidTok
+  · rw [exitStep_single_acct_eq step initial hk] at ha
+    exact initial.backed k a ha hNat
+
+/-- Every `InsExitStep` preserves `LedgerFunds` with ZERO `CoreRely`. -/
+theorem InsExitStep.preserves_ledgerFunds
+    {P : AgavePolicy} {pid core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler}
+    {caller : Pubkey} {stack : List Pubkey} {linked : List (List UInt8)}
+    {op : InsExitOp} {c c' : Chain}
+    (st : InsExitStep P pid core reg d fb caller stack linked op c c')
+    (initial : LedgerFunds c) :
+    LedgerFunds c' := by
+  cases st with
+  | cancel step own hPidTok =>
+    exact exitStep_preserves_ledgerFunds step own hPidTok initial
+  | request step own hPidTok =>
+    exact exitStep_preserves_ledgerFunds step own hPidTok initial
+  | tick _ => exact ⟨initial.live, initial.backed⟩
+  | withdrawZero S tag zero hPidTok =>
+    exact withdraw_zero_ledger S tag zero hPidTok initial
+  | withdrawPaid S tag en posPay ledger cfg member hPidTok =>
+    exact (withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S tag en posPay initial ledger cfg member hPidTok).2.2.2.2.2.2.2.2.2.2.1
+  | close S tag hPidTok =>
+    exact close_step_ledger S tag hPidTok initial
+
+private theorem executeChainTxn_slot_eq (c : Chain) (pid : Pubkey) (prog : Ptr → SolanaM Unit)
+    (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
+    (executeChainTxn c pid prog ms sg ix).slot = c.slot := by
+  unfold executeChainTxn
+  dsimp only
+  split
+  · rfl
+  · rfl
+
+/-- Every `InsExitStep` is slot-monotonic (`c.slot ≤ c'.slot`). -/
+theorem InsExitStep.slot_mono
+    {P : AgavePolicy} {pid core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler}
+    {caller : Pubkey} {stack : List Pubkey} {linked : List (List UInt8)}
+    {op : InsExitOp} {c c' : Chain}
+    (st : InsExitStep P pid core reg d fb caller stack linked op c c') :
+    c.slot.toNat ≤ c'.slot.toNat := by
+  cases st with
+  | tick mono => exact mono
+  | cancel | request => exact Nat.le_refl _
+  | withdrawZero | withdrawPaid | close =>
+    rw [executeChainTxn_slot_eq]
+    exact Nat.le_refl _
+
+/-- Every `InsExitTrace` preserves `LedgerFunds` end-to-end with ZERO `CoreRely`. -/
+theorem InsExitTrace.preserves_ledgerFunds
+    {P : AgavePolicy} {pid core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler}
+    {caller : Pubkey} {stack : List Pubkey} {linked : List (List UInt8)}
+    {ops : List InsExitOp} {c c' : Chain}
+    (tr : InsExitTrace P pid core reg d fb caller stack linked ops c c')
+    (initial : LedgerFunds c) :
+    LedgerFunds c' := by
+  induction tr with
+  | refl => exact initial
+  | step _ st ih => exact st.preserves_ledgerFunds (ih initial)
+
+/-- Every `InsExitTrace` is slot-monotonic (`c.slot ≤ c'.slot`). -/
+theorem InsExitTrace.slot_mono
+    {P : AgavePolicy} {pid core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler}
+    {caller : Pubkey} {stack : List Pubkey} {linked : List (List UInt8)}
+    {ops : List InsExitOp} {c c' : Chain}
+    (tr : InsExitTrace P pid core reg d fb caller stack linked ops c c') :
+    c.slot.toNat ≤ c'.slot.toNat := by
+  induction tr with
+  | refl => exact Nat.le_refl _
+  | step _ st ih => exact Nat.le_trans ih st.slot_mono
+
+private theorem reapLedger_eq_self {c : Chain} (h : LedgerFunds c) : reapLedger c = c := by
+  have hAccts : (reapLedger c).accts = c.accts := by
+    funext k
+    cases ha : c.accts k with
+    | none =>
+      cases hr : (reapLedger c).accts k with
+      | none => rfl
+      | some a =>
+        have hS := (reapLedger_some (raw := c)).mp hr
+        rw [ha] at hS
+        cases hS.1
+    | some a =>
+      exact (reapLedger_some (raw := c)).mpr ⟨ha, h.live k a ha⟩
+  cases c
+  simp only [reapLedger] at hAccts ⊢
+  congr
+
+private theorem externalStep_of_outcome {w : TypedWorld} {pid : Pubkey} {a : Contract} {s : Scope}
+    {c c' : Chain} {succ : Bool}
+    (hProg : s.program = pid)
+    (hSlot : c.slot.toNat ≤ c'.slot.toNat)
+    (hOut : a.Outcome (fun _ _ => False) s c succ c'.accts)
+    (hFor : ∀ foreignOwner, pid ≠ foreignOwner → a.Foreign foreignOwner pid)
+    (hPidTok : pid ≠ splTokenProgId)
+    (hFunded : LedgerFunds c) :
+    AgaveExternalIxStep pid w.isOffCurve (· = w.vaultKey) w.allowedSigners c c' := by
+  refine ⟨hSlot, fun k old hOld hOwnNe => ?_, fun targetProg k a' hTgtNe hPre hPost hOwnA' i hi => ?_,
+    fun hEq => absurd hEq hPidTok⟩
+  · exact hOut.keep_credit (hProg ▸ hFor old.owner hOwnNe.symm)
+      (fun x _ r hr => hFunded.live x r hr) k old hOld rfl
+  · have hProt := hOut.protects (hProg ▸ hFor targetProg hTgtNe.symm) (fun x _ r hr => hFunded.live x r hr)
+    by_cases hEmp : a'.data = ByteArray.empty
+    · have hZ : a'.data.size = 0 := hEmp ▸ rfl
+      omega
+    · obtain ⟨old, _, hOld, hEq⟩ := hProt.source k a' hPost hOwnA' hEmp
+      rcases hPre with hNone | ⟨b, hb, hNe⟩
+      · rw [hNone] at hOld
+        cases hOld
+      · have hEqB : old = b := Option.some.inj (hOld.symm.trans hb)
+        have hOwnOld : old.owner = targetProg := by
+          have := congrArg ChainAcct.owner hEq
+          exact this.symm.trans hOwnA'
+        exact absurd (hEqB ▸ hOwnOld) hNe
+
+private theorem externalStep_of_exitStep {w : TypedWorld} {P : AgavePolicy} {pid : Pubkey} {c : Chain}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {S : LocalTxSetup c ms sg ix pid}
+    {idx : Fin ms.length} {t : SvmState}
+    (step : ExitStep P pid InsuranceModule.dispatch S [idx] t) (initial : LedgerFunds c)
+    (own : (c.acctOrEmpty ms[idx].key).owner = pid) (hPidTok : pid ≠ splTokenProgId) :
+    AgaveExternalIxStep pid w.isOffCurve (· = w.vaultKey) w.allowedSigners c (commitTx c ms sg t) := by
+  refine ⟨Nat.le_refl _, fun k old hOld hOwnNe => ?_, fun targetProg k a' hTgtNe hPre hPost hOwnA' _ _ => ?_,
+    fun hEq => absurd hEq hPidTok⟩
+  · have hNe : k ≠ ms[idx].key := by
+      intro hEq
+      subst hEq
+      have hOldE : c.acctOrEmpty ms[idx].key = old := by
+        unfold Chain.acctOrEmpty
+        rw [hOld]
+      have hOwnOld : old.owner = pid := (congrArg ChainAcct.owner hOldE).symm.trans own
+      exact hOwnNe hOwnOld
+    exact ⟨old.lamports, Nat.le_refl _, (exitStep_single_acct_eq step initial hNe).trans hOld⟩
+  · have hNe : k ≠ ms[idx].key := by
+      intro hEq
+      subst hEq
+      have hSh := step.shape ms[idx].key
+      have hPostE : (commitTx c ms sg t).acctOrEmpty ms[idx].key = a' := by
+        unfold Chain.acctOrEmpty
+        rw [hPost]
+      have hOwnPid : a'.owner = pid := (congrArg ChainAcct.owner hPostE).symm.trans (hSh.owner.trans own)
+      exact hTgtNe (hOwnA'.symm.trans hOwnPid)
+    rw [exitStep_single_acct_eq step initial hNe] at hPost
+    rcases hPre with hNone | ⟨b, hb, hNeOwn⟩
+    · rw [hNone] at hPost
+      cases hPost
+    · have hEqB : a' = b := Option.some.inj (hPost.symm.trans hb)
+      exact absurd (hEqB ▸ hOwnA') hNeOwn
+
+/-- Every local or reaping `InsExitStep` (`.cancel`, `.request`, `.tick`, `.withdrawZero`, AND Op 3
+    `.close`!) lifts directly into `PromiseCoreCompiledBridge.LedgerTrace`, wiring `close_step_ledger`
+    and all local exit transitions natively into `LedgerTrace`. -/
+theorem InsExitStep.toLedgerTrace
+    {w : TypedWorld} {P : AgavePolicy} {pid core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler}
+    {caller : Pubkey} {stack : List Pubkey} {linked : List (List UInt8)}
+    {start c c' : Chain} {log : List StepRec} {op : InsExitOp}
+    (tr : LedgerTrace w start log c) (initial : LedgerFunds start)
+    (hPidCore : pid ≠ w.progId)
+    (st : InsExitStep P pid core reg d fb caller stack linked op c c')
+    (hNonPaid : op ≠ .withdrawPaid) :
+    LedgerTrace w start (log ++ [⟨.idle, c, c'⟩]) c' := by
+  have hFunded : LedgerFunds c := (tr.typed initial).1
+  have hFunded' : LedgerFunds c' := st.preserves_ledgerFunds hFunded
+  have hReap : reapLedger c' = c' := reapLedger_eq_self hFunded'
+  cases st with
+  | cancel step own hPidTok =>
+    rw [← hReap]
+    exact LedgerTrace.external tr hPidCore (externalStep_of_exitStep step hFunded own hPidTok)
+      (fun h => absurd h hPidTok)
+  | request step own hPidTok =>
+    rw [← hReap]
+    exact LedgerTrace.external tr hPidCore (externalStep_of_exitStep step hFunded own hPidTok)
+      (fun h => absurd h hPidTok)
+  | tick _ =>
+    exact LedgerTrace.idle tr rfl
+  | withdrawZero S tag zero hPidTok =>
+    rw [← hReap]
+    exact LedgerTrace.external tr hPidCore
+      (externalStep_of_outcome rfl (executeChainTxn_slot_eq .. ▸ Nat.le_refl _)
+        (withdraw_zero_refines S tag zero)
+        (fun _ hne => Query.CpiUpdate2.localModel_foreign _ _ _ hne) hPidTok hFunded)
+      (fun h => absurd h hPidTok)
+  | withdrawPaid =>
+    exact absurd rfl hNonPaid
+  | close S tag hPidTok =>
+    rw [← hReap]
+    exact LedgerTrace.external tr hPidCore
+      (externalStep_of_outcome rfl (executeChainTxn_slot_eq .. ▸ Nat.le_refl _)
+        (close_refines S tag)
+        (fun _ hne => Query.Close.foreign _ _ _ hne) hPidTok hFunded)
+      (fun h => absurd h hPidTok)
+
+/-- Any `InsExitTrace` whose steps are all local/reaping lifts directly into
+    `PromiseCoreCompiledBridge.LedgerTrace` step-by-step. -/
+theorem InsExitTrace.toLedgerTrace
+    {w : TypedWorld} {P : AgavePolicy} {pid core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler}
+    {caller : Pubkey} {stack : List Pubkey} {linked : List (List UInt8)}
+    {start c c' : Chain} {log : List StepRec} {ops : List InsExitOp}
+    (tr0 : LedgerTrace w start log c) (initial : LedgerFunds start)
+    (hPidCore : pid ≠ w.progId)
+    (tr : InsExitTrace P pid core reg d fb caller stack linked ops c c')
+    (hNonPaid : ∀ op ∈ ops, op ≠ .withdrawPaid) :
+    ∃ ext, LedgerTrace w start (log ++ ext) c' ∧ ext.length = ops.length := by
+  induction tr with
+  | refl => exact ⟨[], by simp [tr0], rfl⟩
+  | @step ops' op c1 c2 c3 trPrev st ih =>
+    have hNonPrev : ∀ o ∈ ops', o ≠ .withdrawPaid := fun o ho => hNonPaid o (List.mem_append_left _ ho)
+    obtain ⟨ext, hLt, hLen⟩ := ih tr0 hNonPrev
+    have hOp : op ≠ .withdrawPaid := hNonPaid op (List.mem_append_right _ (List.mem_singleton_self _))
+    have hNext := st.toLedgerTrace hLt initial hPidCore hOp
+    refine ⟨ext ++ [⟨.idle, c2, c3⟩], ?_, by simp [hLen]⟩
+    simpa [List.append_assoc] using hNext
+
+private theorem patch_u32_disjoint {ba : ByteArray} {o32 o64 : Nat} {v : UInt64}
+    (hfit : o32 + 4 ≤ ba.size) (hdisj : o32 + 4 ≤ o64 ∨ o64 + 8 ≤ o32) :
+    byteArrayReadU32 (patch ba o64 (u64ToLeBytes v)) o32 = byteArrayReadU32 ba o32 := by
+  have hb (k : Nat) (hk : k < 4) :
+      byteArrayRead (patch ba o64 (u64ToLeBytes v)) (o32 + k) = byteArrayRead ba (o32 + k) := by
+    have hi : o32 + k < ba.size := by omega
+    rw [patch_byte hi]
+    rcases hdisj with hlt | hgt
+    · rw [ite_eq_right (by omega)]
+      simp [byteArrayRead, hi]
+    · have hnone : (u64ToLeBytes v)[o32 + k - o64]? = none :=
+        List.getElem?_eq_none (by
+          change 8 ≤ o32 + k - o64
+          omega)
+      rw [ite_eq_left (by omega), hnone, Option.getD_none]
+      simp [byteArrayRead, hi]
+  unfold byteArrayReadU32
+  have h0 := hb 0 (by decide)
+  have h1 := hb 1 (by decide)
+  have h2 := hb 2 (by decide)
+  have h3 := hb 3 (by decide)
+  simp only [Nat.add_zero] at h0
+  rw [h0, h1, h2, h3]
+
+private theorem patch_u64_disj {ba : ByteArray} {o1 o2 : Nat} {v : UInt64}
+    (hfit : o1 + 8 ≤ ba.size) (hdisj : o1 + 8 ≤ o2 ∨ o2 + 8 ≤ o1) :
+    byteArrayReadU64 (patch ba o2 (u64ToLeBytes v)) o1 = byteArrayReadU64 ba o1 := by
+  unfold byteArrayReadU64
+  rw [patch_u32_disjoint (by omega) (by omega), patch_u32_disjoint (by omega) (by omega)]
+
+private theorem patch_pk_disjoint {ba : ByteArray} {opk o64 : Nat} {v : UInt64}
+    (hfit : opk + 32 ≤ ba.size) (hdisj : opk + 32 ≤ o64 ∨ o64 + 8 ≤ opk) :
+    byteArrayReadPubkey (patch ba o64 (u64ToLeBytes v)) opk = byteArrayReadPubkey ba opk := by
+  unfold byteArrayReadPubkey
+  rw [patch_u64_disj (by omega) (by omega), patch_u64_disj (by omega) (by omega),
+    patch_u64_disj (by omega) (by omega), patch_u64_disj (by omega) (by omega)]
+
+private theorem words_other_rec (x y : Pubkey) (ws : Contract.Words) (db : AccountDb) (hne : y ≠ x) :
+    (Contract.words x ws).apply db y = db y := by
+  induction ws generalizing db with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [Contract.words, Contract.apply]
+    rw [ih]
+    simp only [hne, ↓reduceIte]
+
+private theorem paid_withdraw_and_close_step
+    {P : AgavePolicy} {c cMature : Chain}
+    {pid core pool receipt owner dex mkt dest mint vault token : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {linked : List (List UInt8)}
+    {caller : Pubkey} {stack : List Pubkey} {sg : List Pubkey} {ixW : ByteArray} {w : WithdrawShape}
+    {ixR : ByteArray} {ops : List InsExitOp}
+    (hTrPrev : InsExitTrace P pid core reg d fb caller stack linked ops c cMature)
+    (hFundedM : LedgerFunds cMature)
+    (hPendPos : 0 < (recOf cMature receipt).pending)
+    (hPendEq : (recOf cMature receipt).pending = ixReq ixR)
+    (hShEq : (recOf cMature receipt).shares = (recOf c receipt).shares)
+    (hMatureSlot : (recOf cMature receipt).unlock ≤ cMature.slot)
+    (hPidTok : pid ≠ splTokenProgId)
+    (SW : StrictInput.Prefix 10 cMature
+      (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg ixW pid)
+    (tagW : byteArrayRead ixW 0 = 2)
+    (base : WithdrawBase cMature
+      (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg ixW
+      pid pool receipt owner dex mkt dest mint vault token core)
+    (hBurnLeReq : ixReq ixW ≤ ixReq ixR)
+    (hFullBurn : ixReq ixW = (recOf c receipt).shares)
+    (hPayPos : 0 < withdrawPayout cMature pool receipt mkt ixW)
+    (wDex : metaIsWritable (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) dex = true)
+    (wMkt : metaIsWritable (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) mkt = true)
+    (wDest : metaIsWritable (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) dest = true)
+    (wVault : metaIsWritable (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) vault = true)
+    (ledger : CoreLedger (bundle10 SW) stack linked (withdrawPayout cMature pool receipt mkt ixW))
+    (cfg : Registered core reg fb caller stack)
+    (member : pubkeyToBytes core ∈ linked) :
+    let wm := withdrawMetas pool receipt owner dex mkt dest mint vault token core w
+    let pay := withdrawPayout cMature pool receipt mkt ixW
+    let runtime := linkedCore reg (d + 1) fb (caller :: stack) linked
+    let prog : Ptr → SolanaM Unit := fun ptr s => InsuranceModule.dispatch ptr (swapCpi runtime linked s)
+    let cPaid := executeChainTxn cMature pid prog wm sg ixW
+    let bkt := PromiseCoreDebitFwd.bucket (poolOf cMature pool).kind
+    InsExitTrace P pid core reg d fb caller stack linked (ops ++ [.withdrawPaid]) c cPaid ∧
+    (poolOf cPaid pool).totalShares = (poolOf cMature pool).totalShares - ixReq ixW ∧
+    (recOf cPaid receipt).shares = 0 ∧
+    byteArrayReadU64 (cPaid.acctOrEmpty mkt).data bkt.cash.toNat =
+      byteArrayReadU64 (cMature.acctOrEmpty mkt).data bkt.cash.toNat - pay ∧
+    byteArrayReadU64 (cPaid.acctOrEmpty dex).data bkt.total.toNat =
+      byteArrayReadU64 (cMature.acctOrEmpty dex).data bkt.total.toNat - pay ∧
+    byteArrayReadU64 (cPaid.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat =
+      byteArrayReadU64 (cMature.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
+    (cPaid.acctOrEmpty vault).splAmount = (cMature.acctOrEmpty vault).splAmount - pay ∧
+    (cPaid.acctOrEmpty dest).splAmount = (cMature.acctOrEmpty dest).splAmount + pay ∧
+    (cPaid.acctOrEmpty dest).splAmount.toNat = (cMature.acctOrEmpty dest).splAmount.toNat + pay.toNat ∧
+    LedgerFunds cPaid ∧
+    (∀ foreignOwner, pid ≠ foreignOwner → core ≠ foreignOwner → splTokenProgId ≠ foreignOwner →
+      Contract.Protects foreignOwner cMature cPaid.accts) ∧
+    ∀ {qClose : QueueShape} {sgC : List Pubkey} {ixC : ByteArray}
+      (SC : StrictInput.Prefix 2 cPaid (cancelMetas receipt owner qClose) sgC ixC pid),
+      byteArrayRead ixC 0 = 3 → 1 ≤ ixC.size → receipt ≠ owner →
+      metaIsWritable (cancelMetas receipt owner qClose) receipt = true →
+      metaIsWritable (cancelMetas receipt owner qClose) owner = true →
+      owner ∈ sgC →
+      (cPaid.acctOrEmpty owner).lamports.toNat + (cMature.acctOrEmpty receipt).lamports.toNat < 2 ^ 64 →
+      let cClose := executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC
+      InsExitTrace P pid core reg d fb caller stack linked (ops ++ [.withdrawPaid, .close]) c cClose ∧
+      Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO SC.slots.sPre) = true ∧
+      cClose.accts receipt = none ∧
+      cClose.accts owner = some { cPaid.acctOrEmpty owner with
+        lamports := (cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports } ∧
+      LedgerFunds cClose := by
+  intro wm pay runtime prog cPaid bkt
+  have hD := distinct10_of_prefix SW
+  have hBurnLePend : ixReq ixW ≤ (recOf cMature receipt).pending := hPendEq.symm ▸ hBurnLeReq
+  have hBurnLeSh : ixReq ixW ≤ (recOf cMature receipt).shares := by
+    rw [hShEq, hFullBurn]
+    exact UInt64.le_refl _
+  have hEn : (withdrawLocalContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).Enabled
+      (fun _ _ => False) ⟨pid, wm, sg⟩ cMature.acctOrEmpty :=
+    (withdraw_enabled SW).mpr ⟨base, hD.pr, hBurnLeSh,
+      fun _ => ⟨hPendPos, hBurnLePend, hMatureSlot⟩,
+      fun _ => ⟨wDex, wMkt, wDest, wVault, Or.inl ledger.tokenProg⟩⟩
+  have hSet := withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
+    (caller := caller) (stack := stack) SW tagW hEn hPayPos hFundedM ledger cfg member hPidTok
+  obtain ⟨_, hAcctsPaid, hPoolSh, hRecSh, hMktCash, hDexTot, hDexVb, hVAmt, hDAmt, hDAmtNat,
+    hFundedPaid, hProt⟩ := hSet
+  have hStep4 : InsExitStep P pid core reg d fb caller stack linked .withdrawPaid cMature cPaid :=
+    .withdrawPaid SW tagW hEn hPayPos ledger cfg member hPidTok
+  have hTr4 : InsExitTrace P pid core reg d fb caller stack linked (ops ++ [.withdrawPaid]) c cPaid :=
+    hTrPrev.step hStep4
+  have hRecShZero : (recOf cPaid receipt).shares = 0 := by
+    rw [hRecSh, hShEq, hFullBurn, UInt64.sub_self]
+  have hFullRecEq :
+      (withdrawFullContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+        cMature.acctOrEmpty receipt =
+      (withdrawLocalContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+        cMature.acctOrEmpty receipt := by
+    simp only [withdrawFullContract, coreWithdrawBody, Contract.splTransfer, Contract.apply,
+      show receipt ≠ dest from hD.dst1.symm, show receipt ≠ vault from hD.v1.symm, ↓reduceIte]
+    rw [words_other_rec dex receipt _ _ hD.d1.symm, words_other_rec mkt receipt _ _ hD.m1.symm]
+  obtain ⟨r, hEv⟩ := (Query.CpiUpdate2.localModel_enabled (withdrawAction (poolOf cMature pool).kind)
+    (withdraw_layout _) (c := cMature) (ms := wm) (sg := sg) (ix := ixW) (pid := pid)
+    (withdrawIndex w) cMature.slot).mp hEn
+  rw [((withdraw_eval_ok_iff SW r).mp hEv).2] at hEv
+  have hLocRec :
+      (withdrawLocalContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+        cMature.acctOrEmpty receipt =
+      (Contract.words receipt (withdrawReceiptWrites
+        (withdrawReadOf cMature pool receipt dex mkt dest vault token ixW wm) cMature.slot
+        (withdrawPlanOf cMature pool receipt dex mkt dest vault token ixW wm)).words).apply
+          cMature.acctOrEmpty receipt := by
+    unfold withdrawLocalContract Query.CpiUpdate2.localModel
+    rw [hEv]
+    simp only [Query.CpiUpdate2.localContract, Contract.apply,
+      show (withdrawInput cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).key
+        (withdrawAction (poolOf cMature pool).kind).first = pool from rfl,
+      show (withdrawInput cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).key
+        (withdrawAction (poolOf cMature pool).kind).second = receipt from rfl]
+    let rw1 := (withdrawReceiptWrites
+      (withdrawReadOf cMature pool receipt dex mkt dest vault token ixW wm) cMature.slot
+      (withdrawPlanOf cMature pool receipt dex mkt dest vault token ixW wm)).words
+    let pw1 := (withdrawPoolWrites
+      (withdrawReadOf cMature pool receipt dex mkt dest vault token ixW wm) cMature.slot
+      (withdrawPlanOf cMature pool receipt dex mkt dest vault token ixW wm)).words
+    have hP0 : (Contract.words pool pw1).apply cMature.acctOrEmpty receipt = cMature.acctOrEmpty receipt :=
+      words_other_rec pool receipt pw1 cMature.acctOrEmpty hD.pr.symm
+    have hEqA : ∀ (ws1 : Contract.Words) (db1 db2 : AccountDb), db1 receipt = db2 receipt →
+        (Contract.words receipt ws1).apply db1 receipt = (Contract.words receipt ws1).apply db2 receipt := by
+      intro ws1
+      induction ws1 with
+      | nil =>
+        intro _ _ h
+        exact h
+      | cons w1 rest ih =>
+        intro db1 db2 h
+        simp only [Contract.words, Contract.apply]
+        apply ih
+        simp only [↓reduceIte, h]
+    exact hEqA rw1 _ _ hP0
+  have hRecLive : (cMature.acctOrEmpty receipt).lamports ≠ 0 :=
+    live_of_data_pos hFundedM (by
+      rw [base.recSize]
+      decide)
+  have hLamPaid :
+      ((withdrawFullContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+        cMature.acctOrEmpty receipt).lamports = (cMature.acctOrEmpty receipt).lamports := by
+    rw [hFullRecEq, hLocRec]
+    exact words_lamports ..
+  have hPaidRec : cPaid.acctOrEmpty receipt =
+      (withdrawLocalContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+        cMature.acctOrEmpty receipt := by
+    have hLive1 :
+        ((withdrawFullContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+          cMature.acctOrEmpty receipt).lamports ≠ 0 := hLamPaid.symm ▸ hRecLive
+    have hEq1 : cPaid.acctOrEmpty receipt =
+        (withdrawFullContract cMature pid pool receipt owner dex mkt dest mint vault token core sg ixW w).apply
+          cMature.acctOrEmpty receipt := by
+      dsimp only [cPaid, prog, runtime, wm]
+      simp only [Chain.acctOrEmpty, hAcctsPaid, Contract.commit, base.wrRec, ↓reduceIte, beq_iff_eq, hLive1]
+    exact hEq1.trans hFullRecEq
+  have hRecLamPaid : (cPaid.acctOrEmpty receipt).lamports = (cMature.acctOrEmpty receipt).lamports := by
+    rw [hPaidRec, hLocRec]
+    exact words_lamports ..
+  have hRecOwnPaid : (cPaid.acctOrEmpty receipt).owner = pid := by
+    rw [hPaidRec, (Contract.metadata _ _ _).2.1]
+    exact base.recOwner
+  have hRecSzPaid : (cPaid.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
+    rw [hPaidRec, (Contract.metadata _ _ _).2.2.2]
+    exact base.recSize
+  let pl := withdrawPlanOf cMature pool receipt dex mkt dest vault token ixW wm
+  have hRecW : (withdrawReceiptWrites
+      (withdrawReadOf cMature pool receipt dex mkt dest vault token ixW wm) cMature.slot pl).words =
+      [(InsRecOff.shares, pl.newRecSh), (InsRecOff.minShares, pl.newMin),
+       (InsRecOff.pendingWithdrawShares, pl.newPending), (InsRecOff.withdrawRequestSlot, pl.newReqSlot),
+       (InsRecOff.withdrawUnlockSlot, pl.newUnlock), (InsRecOff.exitCapPayout, pl.newCap)] := rfl
+  have hPaidRecData : (cPaid.acctOrEmpty receipt).data =
+      patch (patch (patch (patch (patch (patch (cMature.acctOrEmpty receipt).data
+        InsRecOff.shares.toNat (u64ToLeBytes pl.newRecSh))
+        InsRecOff.minShares.toNat (u64ToLeBytes pl.newMin))
+        InsRecOff.pendingWithdrawShares.toNat (u64ToLeBytes pl.newPending))
+        InsRecOff.withdrawRequestSlot.toNat (u64ToLeBytes pl.newReqSlot))
+        InsRecOff.withdrawUnlockSlot.toNat (u64ToLeBytes pl.newUnlock))
+        InsRecOff.exitCapPayout.toNat (u64ToLeBytes pl.newCap) := by
+    rw [hPaidRec, hLocRec, hRecW]
+    simp only [Contract.words, Contract.apply, ↓reduceIte]
+  have hSzPatch (ba : ByteArray) (off : Nat) (v : UInt64) : (patch ba off (u64ToLeBytes v)).size = ba.size :=
+    patch_size ..
+  have hFitMag {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) : InsRecOff.magic.toNat + 4 ≤ ba.size := by
+    rw [hB]
+    decide
+  have hFitOwn {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) : InsRecOff.owner.toNat + 32 ≤ ba.size := by
+    rw [hB]
+    decide
+  have hMagPaid : byteArrayReadU32 (cPaid.acctOrEmpty receipt).data InsRecOff.magic.toNat = MAGIC_INS_RECPT := by
+    rw [hPaidRecData]
+    rw [patch_u32_disjoint (hFitMag (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_u32_disjoint (hFitMag base.recSize) (by decide)]
+    exact base.recMagic
+  have hROwnPaid : byteArrayReadPubkey (cPaid.acctOrEmpty receipt).data InsRecOff.owner.toNat = owner := by
+    rw [hPaidRecData]
+    rw [patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, base.recSize])) (by decide),
+      patch_pk_disjoint (hFitOwn base.recSize) (by decide)]
+    exact base.recAuth
+  refine ⟨hTr4, hPoolSh, hRecShZero, hMktCash, hDexTot, hDexVb, hVAmt, hDAmt, hDAmtNat, hFundedPaid, hProt, ?_⟩
+  intro qClose sgC ixC SC tagC hLenC hNeRO hWrRC hWrOC hAuthC hNoOvC
+  have hCloseOk : ∃ fs, closeAction.eval (closeInput cPaid pid receipt owner sgC ixC qClose) 0 = .ok fs := by
+    refine ⟨closeWrites.words, ?_⟩
+    unfold Query.Close.eval closeAction
+    have hNotLt : ¬ ixC.size < (1 : UInt64).toNat := Nat.not_lt.mpr hLenC
+    have hNotLt' : ¬ (closeInput cPaid pid receipt owner sgC ixC qClose).ix.size < (1 : UInt64).toNat := hNotLt
+    simp only [hNotLt', ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    have hReadOk : closeQuery.eval (closeInput cPaid pid receipt owner sgC ixC qClose) = .ok () := by
+      have hSzU : UInt64.ofNat (cPaid.acctOrEmpty receipt).data.size = InsRecOff.size := by
+        rw [hRecSzPaid]
+        decide
+      have hWrRC' : metaIsWritable
+          ({ key := receipt, isWritable := qClose.receipt } ::
+           { key := owner, isWritable := qClose.owner } :: qClose.extra) receipt = true := hWrRC
+      have hWrOC' : metaIsWritable
+          ({ key := receipt, isWritable := qClose.receipt } ::
+           { key := owner, isWritable := qClose.owner } :: qClose.extra) owner = true := hWrOC
+      have hShPaid : byteArrayReadU64 (cPaid.acctOrEmpty receipt).data InsRecOff.shares.toNat = 0 := hRecShZero
+      simp only [closeQuery, Query.check, Query.same, Query.writable, Query.signer, Query.size,
+        Query.tag, Query.word, Query.Key.get, Bind.bind, Query.bind,
+        Except.bind, closeInput, Query.inputs, cancelMetas, closeIndex,
+        List.getElem_cons_zero, List.getElem_cons_succ,
+        hNeRO, hWrRC', hWrOC', hAuthC, hRecOwnPaid, hSzU, hMagPaid, hROwnPaid, hShPaid,
+        decide_false, decide_true, Bool.not_false, beq_self_eq_true, ↓reduceIte]
+    rw [hReadOk]
+    have hSumLt : ((closeInput cPaid pid receipt owner sgC ixC qClose).acct ClosePos.owner).lamports.toNat +
+        ((closeInput cPaid pid receipt owner sgC ixC qClose).acct ClosePos.receipt).lamports.toNat < 2 ^ 64 := by
+      simp only [closeInput, Query.inputs, cancelMetas, closeIndex,
+        List.getElem_cons_zero, List.getElem_cons_succ, hRecLamPaid]
+      exact hNoOvC
+    simp only [hSumLt, ↓reduceIte]
+  have hLiveOC : (cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports ≠ 0 := by
+    intro hZ
+    have hToNat : ((cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports).toNat = 0 :=
+      congrArg UInt64.toNat hZ
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt hNoOvC] at hToNat
+    have hR0 : (cMature.acctOrEmpty receipt).lamports.toNat = 0 := by omega
+    apply hRecLive
+    rw [← UInt64.ofNat_toNat (x := (cMature.acctOrEmpty receipt).lamports), hR0]
+    rfl
+  have outC := close_refines SC tagC
+  have enC : (closeContract cPaid pid receipt owner sgC ixC qClose).Enabled (fun _ _ => False)
+      ⟨pid, cancelMetas receipt owner qClose, sgC⟩ cPaid.acctOrEmpty :=
+    (Query.Close.enabled closeAction close_layout (c := cPaid) (ms := cancelMetas receipt owner qClose)
+      (sg := sgC) (ix := ixC) (pid := pid) (closeIndex qClose) 0).mpr hCloseOk
+  have hSuccC : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO SC.slots.sPre) = true := outC.1.mpr enC
+  have hReapC := close_step_reaped SC tagC hCloseOk
+  have hRentC := close_rent_reclaimed SC tagC hCloseOk (hRecLamPaid.symm ▸ hLiveOC)
+  rw [hRecLamPaid] at hRentC
+  have hStep5 : InsExitStep P pid core reg d fb caller stack linked .close cPaid
+      (executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC) :=
+    .close SC tagC hPidTok
+  have hTr5 : InsExitTrace P pid core reg d fb caller stack linked (ops ++ [.withdrawPaid, .close]) c
+      (executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC) := by
+    simpa [List.append_assoc] using hTr4.step hStep5
+  have hFundedClose : LedgerFunds
+      (executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC) :=
+    hStep5.preserves_ledgerFunds hFundedPaid
+  exact ⟨hTr5, hSuccC, hReapC, hRentC, hFundedClose⟩
+
+/-- Receipt snapshot cleared by Op 5 (`CancelWithdraw`) and immediately re-queued by Op 4
+    (`RequestWithdraw`) in the same slot. -/
+def cancelRerequestTicket (c : Chain) (pool receipt mkt : Pubkey) (ixReq0 : ByteArray) : InsReceipt :=
+  requested c pool mkt ixReq0 { recOf c receipt with
+    pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot }
+
+/-- **Composed `#232` Full 4-Op Exit Lifecycle on `InsExitTrace` (`cancel → request → tick → withdraw → close`):**
+    Executes Op 5 (`CancelWithdraw`), Op 4 (`RequestWithdraw`), slot advance to `unlock`,
+    full-burn positive-payout Op 2 (`Withdraw` via `withdraw_cpi_settled` with ZERO `CoreRely`),
+    and Op 3 (`CloseReceipt` via `close_step_reaped` + `close_rent_reclaimed` + `close_step_ledger`),
+    yielding one committed `InsExitTrace` preserving `LedgerFunds` end-to-end, all 4 withdrawal
+    settlement effects, receipt reaping to `none`, and full rent reclamation to `owner`. -/
+theorem cancel_request_withdraw_close_trace
+    {P : AgavePolicy} {c : Chain} {sg1 : List Pubkey} {ixCancel ixReq0 : ByteArray}
+    {pid core pool receipt owner dex mkt dest mint vault token : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {linked : List (List UInt8)}
+    {caller : Pubkey} {stack : List Pubkey}
+    {qCancel qReq : QueueShape}
+    (S1 : LocalTxSetup c (cancelMetas receipt owner qCancel) sg1 ixCancel pid)
+    (S2 : LocalTxSetup c (requestMetas pool receipt owner mkt qReq) sg1 ixReq0 pid)
+    (fc : Funded c (cancelMetas receipt owner qCancel))
+    (fr : Funded c (requestMetas pool receipt owner mkt qReq))
+    (signed : P.Signed sg1) (auth : owner ∈ sg1) (tagCancel : byteArrayRead ixCancel 0 = 5)
+    (R : RequestReady c pid pool receipt owner mkt ixReq0)
+    (hPidTok : pid ≠ splTokenProgId) (initial : LedgerFunds c)
+    (wc : qCancel.receipt = true) (wr : qReq.receipt = true) :
+    ∃ (cReq cMature : Chain),
+      InsExitTrace P pid core reg d fb caller stack linked [.cancel, .request, .tick] c cMature ∧
+      cMature = advanceSlot cReq (cancelRerequestTicket c pool receipt mkt ixReq0).unlock ∧
+      c.slot.toNat ≤ cMature.slot.toNat ∧
+      recOf cMature receipt = cancelRerequestTicket c pool receipt mkt ixReq0 ∧
+      LedgerFunds cMature ∧
+      ∀ {sgW : List Pubkey} {ixW : ByteArray} {w : WithdrawShape}
+        (SW : StrictInput.Prefix 10 cMature
+          (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sgW ixW pid),
+        let wm := withdrawMetas pool receipt owner dex mkt dest mint vault token core w
+        let pay := withdrawPayout cMature pool receipt mkt ixW
+        let prog : Ptr → SolanaM Unit := fun ptr s =>
+          InsuranceModule.dispatch ptr (swapCpi (linkedCore reg (d + 1) fb (caller :: stack) linked) linked s)
+        let cPaid := executeChainTxn cMature pid prog wm sgW ixW
+        let bkt := PromiseCoreDebitFwd.bucket (poolOf cMature pool).kind
+        byteArrayRead ixW 0 = 2 →
+        WithdrawBase cMature wm sgW ixW pid pool receipt owner dex mkt dest mint vault token core →
+        ixReq ixW ≤ ixReq ixReq0 →
+        ixReq ixW = (recOf c receipt).shares →
+        0 < pay →
+        metaIsWritable wm dex = true → metaIsWritable wm mkt = true →
+        metaIsWritable wm dest = true → metaIsWritable wm vault = true →
+        CoreLedger (bundle10 SW) stack linked pay →
+        Registered core reg fb caller stack → pubkeyToBytes core ∈ linked →
+        InsExitTrace P pid core reg d fb caller stack linked
+          [.cancel, .request, .tick, .withdrawPaid] c cPaid ∧
+        (poolOf cPaid pool).totalShares = (poolOf cMature pool).totalShares - ixReq ixW ∧
+        (recOf cPaid receipt).shares = 0 ∧
+        byteArrayReadU64 (cPaid.acctOrEmpty mkt).data bkt.cash.toNat =
+          byteArrayReadU64 (cMature.acctOrEmpty mkt).data bkt.cash.toNat - pay ∧
+        byteArrayReadU64 (cPaid.acctOrEmpty dex).data bkt.total.toNat =
+          byteArrayReadU64 (cMature.acctOrEmpty dex).data bkt.total.toNat - pay ∧
+        byteArrayReadU64 (cPaid.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat =
+          byteArrayReadU64 (cMature.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
+        (cPaid.acctOrEmpty vault).splAmount = (cMature.acctOrEmpty vault).splAmount - pay ∧
+        (cPaid.acctOrEmpty dest).splAmount = (cMature.acctOrEmpty dest).splAmount + pay ∧
+        (cPaid.acctOrEmpty dest).splAmount.toNat = (cMature.acctOrEmpty dest).splAmount.toNat + pay.toNat ∧
+        LedgerFunds cPaid ∧
+        (∀ foreignOwner, pid ≠ foreignOwner → core ≠ foreignOwner → splTokenProgId ≠ foreignOwner →
+          Contract.Protects foreignOwner cMature cPaid.accts) ∧
+        ∀ {qClose : QueueShape} {sgC : List Pubkey} {ixC : ByteArray}
+          (SC : StrictInput.Prefix 2 cPaid (cancelMetas receipt owner qClose) sgC ixC pid),
+          byteArrayRead ixC 0 = 3 → 1 ≤ ixC.size → receipt ≠ owner →
+          metaIsWritable (cancelMetas receipt owner qClose) receipt = true →
+          metaIsWritable (cancelMetas receipt owner qClose) owner = true →
+          owner ∈ sgC →
+          (cPaid.acctOrEmpty owner).lamports.toNat + (cMature.acctOrEmpty receipt).lamports.toNat < 2 ^ 64 →
+          let cClose := executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC
+          InsExitTrace P pid core reg d fb caller stack linked
+            [.cancel, .request, .tick, .withdrawPaid, .close] c cClose ∧
+          Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO SC.slots.sPre) = true ∧
+          cClose.accts receipt = none ∧
+          cClose.accts owner = some { cPaid.acctOrEmpty owner with
+            lamports := (cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports } ∧
+          LedgerFunds cClose := by
+  rcases ins_buf_cancel_and_rerequest_exists (P := P) S1 S2 fc fr signed auth tagCancel R wc wr with
+    ⟨t1, t2, step1, S2', R1, _, step2, hRec2⟩
+  have hStep1 : InsExitStep P pid core reg d fb caller stack linked .cancel c
+      (commitTx c (cancelMetas receipt owner qCancel) sg1 t1) :=
+    .cancel step1 R.recOwn hPidTok
+  have hStep2 : InsExitStep P pid core reg d fb caller stack linked .request
+      (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+        (requestMetas pool receipt owner mkt qReq) sg1 t2) :=
+    .request step2 R1.recOwn hPidTok
+  have hUnlockGe : (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2).slot.toNat ≤
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock.toNat := by
+    have hAdd : (c.slot + (poolOf c pool).delay).toNat = c.slot.toNat + (poolOf c pool).delay.toNat :=
+      u64_add_toNat_noWrap R.slotFit
+    change c.slot.toNat ≤ (c.slot + (poolOf c pool).delay).toNat
+    omega
+  have hStep3 : InsExitStep P pid core reg d fb caller stack linked .tick
+      (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+        (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+        (requestMetas pool receipt owner mkt qReq) sg1 t2)
+        (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) :=
+    .tick hUnlockGe
+  have hTr3 : InsExitTrace P pid core reg d fb caller stack linked [.cancel, .request, .tick] c
+      (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+        (requestMetas pool receipt owner mkt qReq) sg1 t2)
+        (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) :=
+    ((InsExitTrace.refl.step hStep1).step hStep2).step hStep3
+  have hFundedM := hTr3.preserves_ledgerFunds initial
+  have hSlotM := hTr3.slot_mono
+  have hRecM : recOf (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) receipt =
+      cancelRerequestTicket c pool receipt mkt ixReq0 := hRec2
+  refine ⟨commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2,
+    advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock,
+    hTr3, rfl, hSlotM, hRecM, hFundedM, ?_⟩
+  intro sgW ixW w SW wm pay prog cPaid bkt tagW base hBurnLeReq hFullBurn hPayPos
+    wDex wMkt wDest wVault ledger cfg member
+  have hPendPos : 0 < (recOf (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) receipt).pending := by
+    rw [hRecM]
+    exact R.pos
+  have hPendEq : (recOf (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) receipt).pending = ixReq ixReq0 := by
+    rw [hRecM]
+    rfl
+  have hShEq : (recOf (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) receipt).shares = (recOf c receipt).shares := by
+    rw [hRecM]
+    rfl
+  have hMat : (recOf (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock) receipt).unlock ≤
+      (advanceSlot (commitTx (commitTx c (cancelMetas receipt owner qCancel) sg1 t1)
+      (requestMetas pool receipt owner mkt qReq) sg1 t2)
+      (cancelRerequestTicket c pool receipt mkt ixReq0).unlock).slot := by
+    rw [hRecM]
+    exact UInt64.le_refl _
+  exact paid_withdraw_and_close_step hTr3 hFundedM hPendPos hPendEq hShEq hMat hPidTok SW tagW base
+    hBurnLeReq hFullBurn hPayPos wDex wMkt wDest wVault ledger cfg member
+
+/-- **Reaped-market `withdraw(0) → close` trace on BOTH `InsExitTrace` and `LedgerTrace`:**
+    On a reaped market (`c.accts mkt = none`), burns all remaining receipt shares to `0` via Op 2
+    zero-payout (`withdrawZero`) and immediately reaps the receipt via Op 3 (`close`), lifting
+    directly into both `InsExitTrace` and `PromiseCoreCompiledBridge.LedgerTrace`. -/
+theorem reaped_market_withdraw_close_trace
+    {P : AgavePolicy} {c : Chain} {sg : List Pubkey} {ix : ByteArray}
+    {pid core pool receipt owner dex mkt dest mint vault token cCore : Pubkey} {w : WithdrawShape}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {linked : List (List UInt8)}
+    {caller : Pubkey} {stack : List Pubkey}
+    (reaped : c.accts mkt = none)
+    (S1 : StrictInput.Prefix 10 c (withdrawMetas pool receipt owner dex mkt dest mint vault token cCore w) sg ix pid)
+    (tag1 : byteArrayRead ix 0 = 2)
+    (en1 : (withdrawLocalContract c pid pool receipt owner dex mkt dest mint vault token cCore sg ix w).Enabled
+      (fun _ _ => False)
+      ⟨pid, withdrawMetas pool receipt owner dex mkt dest mint vault token cCore w, sg⟩ c.acctOrEmpty)
+    (fullBurn : ixReq ix = (recOf c receipt).shares)
+    (hPidTok : pid ≠ splTokenProgId) (initial : LedgerFunds c) :
+    let wm := withdrawMetas pool receipt owner dex mkt dest mint vault token cCore w
+    let c1 := executeChainTxn c pid InsuranceModule.dispatch wm sg ix
+    InsExitTrace P pid core reg d fb caller stack linked [.withdrawZero] c c1 ∧
+    (recOf c1 receipt).shares = 0 ∧
+    LedgerFunds c1 ∧
+    ∀ {q : QueueShape} {sg2 : List Pubkey} {ix2 : ByteArray}
+      (_S2 : StrictInput.Prefix 2 c1 (cancelMetas receipt owner q) sg2 ix2 pid),
+      byteArrayRead ix2 0 = 3 → 1 ≤ ix2.size → receipt ≠ owner →
+      metaIsWritable (cancelMetas receipt owner q) receipt = true →
+      metaIsWritable (cancelMetas receipt owner q) owner = true →
+      owner ∈ sg2 →
+      (c1.acctOrEmpty owner).lamports.toNat + (c.acctOrEmpty receipt).lamports.toNat < 2 ^ 64 →
+      let c2 := executeChainTxn c1 pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg2 ix2
+      InsExitTrace P pid core reg d fb caller stack linked [.withdrawZero, .close] c c2 ∧
+      c2.accts receipt = none ∧
+      c2.accts owner = some { c1.acctOrEmpty owner with
+        lamports := (c1.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } ∧
+      LedgerFunds c2 ∧
+      ∀ {tw : TypedWorld} {start : Chain} {log : List StepRec},
+        LedgerTrace tw start log c → LedgerFunds start → pid ≠ tw.progId →
+        LedgerTrace tw start (log ++ [⟨.idle, c, c1⟩, ⟨.idle, c1, c2⟩]) c2 := by
+  intro wm c1
+  have zero : ∀ v res fs₁ fs₂,
+      (withdrawAction (poolOf c pool).kind).eval
+        (withdrawInput c pid pool receipt owner dex mkt dest mint vault token cCore sg ix w) c.slot =
+        .ok (v, res, fs₁, fs₂) → res.payout = 0 :=
+    withdraw_reaped_zero reaped
+  obtain ⟨_, hSh1, _, hLedger1, hClose⟩ :=
+    reaped_market_burn_and_close reaped S1 tag1 en1 fullBurn hPidTok initial
+  have hStep1 : InsExitStep P pid core reg d fb caller stack linked .withdrawZero c c1 :=
+    .withdrawZero S1 tag1 zero hPidTok
+  have hTr1 : InsExitTrace P pid core reg d fb caller stack linked [.withdrawZero] c c1 :=
+    InsExitTrace.refl.step hStep1
+  refine ⟨hTr1, hSh1, hLedger1, ?_⟩
+  intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
+  obtain ⟨_, hReap2, hRent2, hLedger2⟩ := hClose S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
+  have hStep2 : InsExitStep P pid core reg d fb caller stack linked .close c1
+      (executeChainTxn c1 pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg2 ix2) :=
+    .close S2 tag2 hPidTok
+  have hTr2 : InsExitTrace P pid core reg d fb caller stack linked [.withdrawZero, .close] c
+      (executeChainTxn c1 pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg2 ix2) :=
+    hTr1.step hStep2
+  refine ⟨hTr2, hReap2, hRent2, hLedger2, ?_⟩
+  intro tw start log tr0 hStart hPidCore
+  have hL1 := hStep1.toLedgerTrace tr0 hStart hPidCore (by decide)
+  have hL2 := hStep2.toLedgerTrace hL1 hStart hPidCore (by decide)
+  simpa [List.append_assoc] using hL2
+
+end InsExitLifecycle
 
 end Percolator.Verify.PromiseInsBufWithdrawCpi
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufWithdrawCpi."
