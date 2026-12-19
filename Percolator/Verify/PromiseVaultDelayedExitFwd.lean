@@ -1035,6 +1035,204 @@ theorem fwd_queuedPayout {rData : Ptr} {s : SvmState} {delay burn live slot : UI
         (s.readU64 (rData + PvRecOff.pendingWithdrawShares)).toNat)) := by
   obtain ⟨t, run, _⟩ := fwd_queuedPayout_room (n := 0) (live := live) hd pos le due room
   exact ⟨_, t, run, rfl⟩
+section AmmExitQuery
+
+/-- Account-role index for Ops 7 & 8 (`RequestVaultAmmExit`, `CancelVaultAmmExit`). -/
+def ammExitIndex {ms : List TxAccMeta} (h5 : 5 ≤ ms.length) : AmmExitPos → Fin ms.length
+  | .vault => ⟨0, by omega⟩
+  | .vaultPfl => ⟨1, by omega⟩
+  | .vaultAuthPda => ⟨2, by omega⟩
+  | .matcherProg => ⟨3, by omega⟩
+  | .ammCtx => ⟨4, by omega⟩
+
+/-- Shared 5-account validation for Ops 7 & 8 stays inside account bounds on every branch (SIMD-0460). -/
+theorem ammExitBaseQuery_bounded (x : Query.Inputs AmmExitPos) :
+    PercolatorVault.ammExitBaseQuery.bounded x := by
+  svm_query_bounds [PercolatorVault.ammExitBaseQuery]
+
+/-- Every read executed by Op 7 (`RequestVaultAmmExit`) stays inside account data, including on rejection. -/
+theorem requestVaultAmmExit_bounded (x : Query.Inputs AmmExitPos) :
+    PercolatorVault.requestAmmExitQuery.bounded x := by
+  svm_query_bounds [PercolatorVault.requestAmmExitQuery, PercolatorVault.ammExitBaseQuery]
+
+/-- Every read executed by Op 8 (`CancelVaultAmmExit`) stays inside account data, including on rejection. -/
+theorem cancelVaultAmmExit_bounded (x : Query.Inputs AmmExitPos) :
+    PercolatorVault.cancelAmmExitQuery.bounded x := by
+  svm_query_bounds [PercolatorVault.cancelAmmExitQuery, PercolatorVault.ammExitBaseQuery]
+
+/-- Decoded 5-account isolation postcondition enforced by both Op 7 and Op 8 before any CPI. -/
+def AmmExitAccountsOk (x : Query.Inputs AmmExitPos) : Prop :=
+  (x.acct .vault).owner = x.pid ∧
+  UInt64.ofNat (x.acct .vault).data.size = PvOff.size ∧
+  byteArrayReadU32 (x.acct .vault).data PvOff.magic.toNat = MAGIC_PVAULT ∧
+  x.key .matcherProg = byteArrayReadPubkey (x.acct .vault).data PvOff.allowedMatcherProg.toNat ∧
+  x.key .vaultPfl = byteArrayReadPubkey (x.acct .vault).data PvOff.vaultPortfolio.toNat ∧
+  (x.acct .vaultPfl).owner = byteArrayReadPubkey (x.acct .vault).data PvOff.percProg.toNat ∧
+  UInt64.ofNat (x.acct .vaultPfl).data.size = PflOff.size ∧
+  byteArrayReadU32 (x.acct .vaultPfl).data PflOff.magic.toNat = MAGIC_PORTFOLIO ∧
+  byteArrayReadPubkey (x.acct .vaultPfl).data PflOff.owner.toNat = x.key .vaultAuthPda ∧
+  (x.acct .ammCtx).owner = byteArrayReadPubkey (x.acct .vault).data PvOff.allowedMatcherProg.toNat ∧
+  x.writable .ammCtx = true
+
+private theorem ammExitBaseQuery_ok_sound {x : Query.Inputs AmmExitPos}
+    (h : PercolatorVault.ammExitBaseQuery.eval x = .ok ()) : AmmExitAccountsOk x := by
+  svm_query_ok [PercolatorVault.ammExitBaseQuery] at h
+  obtain ⟨⟨hOwnV, hSzV, hMagV⟩, hMatch, hPflK, hPflO, hPflSz, hPflM, hAuth, hCtxO, hCtxW⟩ := h
+  exact ⟨of_decide_eq_true hOwnV, hSzV, hMagV, of_decide_eq_true hMatch, of_decide_eq_true hPflK,
+    of_decide_eq_true hPflO, hPflSz, hPflM, of_decide_eq_true hAuth, of_decide_eq_true hCtxO, hCtxW⟩
+
+/-- Op 7 (`RequestVaultAmmExit`) liquidity-shortfall and account-isolation guard. -/
+def RequestAmmExitOk (x : Query.Inputs AmmExitPos) : Prop :=
+  let vData := (x.acct .vault).data
+  let pData := (x.acct .vaultPfl).data
+  let totSh := byteArrayReadU64 vData PvOff.totalShares.toNat
+  let pendSh := byteArrayReadU64 vData PvOff.totalPendingShares.toNat
+  let freeCap := byteArrayReadU64 pData PflOff.capital.toNat
+  let lockedMm := byteArrayReadU64 pData PflOff.totalLockedMm.toNat
+  let totIm := byteArrayReadU64 pData PflOff.totalIm.toNat
+  let totCap := freeCap + lockedMm
+  let pendVal := UInt64.ofNat (pendSh.toNat * totCap.toNat / totSh.toNat)
+  let remEq := if totCap ≥ pendVal then totCap - pendVal else 0
+  AmmExitAccountsOk x ∧ 0 < totSh ∧ 0 < pendSh ∧ pendSh ≤ totSh ∧
+  freeCap.toNat + lockedMm.toNat < 2 ^ 64 ∧
+  (pendVal > freeCap ∨ (totIm > 0 ∧ totIm > remEq / 5))
+
+/-- Op 7 (`RequestVaultAmmExit`) query soundness: acceptance guarantees `RequestAmmExitOk` and the
+    vault's PDA bump. -/
+theorem requestVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
+    (h : PercolatorVault.requestAmmExitQuery.eval x = .ok bump) :
+    RequestAmmExitOk x ∧ bump = byteArrayRead (x.acct .vault).data PvOff.pdaBump.toNat := by
+  svm_query_ok [PercolatorVault.requestAmmExitQuery] at h
+  obtain ⟨hBase, hSh, totCap, hAdd, pendVal, hMd, hLiq, hBump⟩ := h
+  simp only [Query.add, Query.mulDiv, Query.Scalar.query, Query.Scalar.add, Query.Scalar.mulDiv] at hAdd hMd
+  split at hAdd
+  · rename_i hFit
+    obtain rfl := Except.ok.inj hAdd
+    split at hMd
+    · obtain rfl := Except.ok.inj hMd
+      simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq] at hSh hLiq
+      exact ⟨⟨ammExitBaseQuery_ok_sound hBase, hSh.1.1, hSh.1.2, hSh.2, hFit, hLiq⟩, hBump.symm⟩
+    · simp at hMd
+  · simp at hAdd
+
+/-- Op 8 (`CancelVaultAmmExit`) query soundness (Issue #189): acceptance guarantees full 5-account
+    isolation, `vault.totalPendingShares == 0`, and the vault's PDA bump. -/
+theorem cancelVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
+    (h : PercolatorVault.cancelAmmExitQuery.eval x = .ok bump) :
+    AmmExitAccountsOk x ∧
+    byteArrayReadU64 (x.acct .vault).data PvOff.totalPendingShares.toNat = 0 ∧
+    bump = byteArrayRead (x.acct .vault).data PvOff.pdaBump.toNat := by
+  svm_query_ok [PercolatorVault.cancelAmmExitQuery] at h
+  obtain ⟨hBase, hZero, hBump⟩ := h
+  exact ⟨ammExitBaseQuery_ok_sound hBase, hZero, hBump.symm⟩
+
+private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    (q : Query AmmExitPos 0 UInt8) (bound : ∀ x, q.bounded x) (op : UInt8) :
+    runVaultAmmExit q op ACC_MEM_LO (σ S) =
+      match q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+      | .error e => .err e (σ S)
+      | .ok bump =>
+        cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
+          (AccountView.keyPtr (sp S 0)) bump op (σ S) := by
+  have g5 : decide (UInt64.ofNat ms.length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr (by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt S.count (by decide))]
+    exact h5))
+  unfold runVaultAmmExit
+  rw [CheckedDispatch.bind_ok (TxForward.fwd_parseIxOnly S.slots).run]
+  dsimp only
+  rw [CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩),
+    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 0) (by omega)).run,
+    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 1) (by omega)).run,
+    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 2) (by omega)).run,
+    CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 3) (by omega)).run,
+    CheckedDispatch.bind_ok (nonDup_ok (S.facts 0 (by omega)).marker),
+    CheckedDispatch.bind_ok (nonDup_ok (S.facts 1 (by omega)).marker),
+    CheckedDispatch.bind_ok (nonDup_ok (S.facts 2 (by omega)).marker),
+    CheckedDispatch.bind_ok (nonDup_ok (S.facts 3 (by omega)).marker),
+    CheckedDispatch.bind_ok (nonDup_ok (S.facts 4 (by omega)).marker)]
+  have hDec := Query.decode S (ammExitIndex h5) (σ S).stackSp (Nat.zero_le _)
+  have hValid := q.valid hDec (bound _)
+  rw [show ({ S.slots.sPre with stackSp := (σ S).stackSp } : SvmState) = σ S from rfl] at hValid
+  simp only [Bind.bind, SolanaM.bind]
+  have hRun : q.run (⟨fun i : AmmExitPos => match i with
+      | .vault => sp S 0
+      | .vaultPfl => sp S (0 + 1)
+      | .vaultAuthPda => sp S (1 + 1)
+      | .matcherProg => sp S (2 + 1)
+      | .ammCtx => sp S (3 + 1), TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor AmmExitPos) (σ S) =
+      Query.result (σ S) (q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5))) := by
+    rw [← hValid]
+    congr 2
+    funext i
+    cases i
+    all_goals rfl
+  erw [hRun]
+  cases q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+  | error e => rfl
+  | ok bump => rfl
+
+/-- Compiled `PercolatorVault.dispatch` for Op 7 (`RequestVaultAmmExit`) reduces directly to
+    `requestAmmExitQuery.eval`: rejecting with the exact query error code on `.error`, and handing off
+    to `cpiVaultAmmExit` (op 3) with `vault.pdaBump` on `.ok`. -/
+theorem vault_request_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) :
+    PercolatorVault.dispatch ACC_MEM_LO (σ S) =
+      match PercolatorVault.requestAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+      | .error e => .err e (σ S)
+      | .ok bump =>
+        cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
+          (AccountView.keyPtr (sp S 0)) bump 3 (σ S) := by
+  have hOp : CheckedDispatch.OpcodeInput 7 ACC_MEM_LO (σ S) :=
+    ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ packet,
+      (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
+  exact (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans
+    (runVaultAmmExit_eq_query S h5 _ requestVaultAmmExit_bounded 3)
+
+/-- Any succeeding `PercolatorVault.dispatch` Op 7 (`RequestVaultAmmExit`) passed `RequestAmmExitOk`
+    (5-account isolation, positive bounded pending shares, and liquidity shortfall). -/
+theorem vault_request_amm_exit_ok_sound (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    (tag : byteArrayRead ix 0 = 7) (packet : 0 < ix.size) {post : SvmState}
+    (hOk : PercolatorVault.dispatch ACC_MEM_LO (σ S) = .ok () post) :
+    RequestAmmExitOk (Query.inputs c ms sg ix pid (ammExitIndex h5)) := by
+  rw [vault_request_amm_exit_dispatch S h5 tag packet] at hOk
+  cases hEv : PercolatorVault.requestAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+  | error e => simp [hEv] at hOk
+  | ok bump => exact (requestVaultAmmExit_sound hEv).1
+
+/-- Compiled `PercolatorVault.dispatch` for Op 8 (`CancelVaultAmmExit`) reduces directly to
+    `cancelAmmExitQuery.eval`: rejecting with the exact query error code on `.error`, and handing off
+    to `cpiVaultAmmExit` (op 4) with `vault.pdaBump` on `.ok`. -/
+theorem vault_cancel_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) :
+    PercolatorVault.dispatch ACC_MEM_LO (σ S) =
+      match PercolatorVault.cancelAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+      | .error e => .err e (σ S)
+      | .ok bump =>
+        cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
+          (AccountView.keyPtr (sp S 0)) bump 4 (σ S) := by
+  have hOp : CheckedDispatch.OpcodeInput 8 ACC_MEM_LO (σ S) :=
+    ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ packet,
+      (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
+  exact (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans
+    (runVaultAmmExit_eq_query S h5 _ cancelVaultAmmExit_bounded 4)
+
+/-- Any succeeding `PercolatorVault.dispatch` Op 8 (`CancelVaultAmmExit`, Issue #189) passed full
+    5-account isolation and requires `vault.totalPendingShares == 0`. -/
+theorem vault_cancel_amm_exit_ok_sound (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    (tag : byteArrayRead ix 0 = 8) (packet : 0 < ix.size) {post : SvmState}
+    (hOk : PercolatorVault.dispatch ACC_MEM_LO (σ S) = .ok () post) :
+    let x := Query.inputs c ms sg ix pid (ammExitIndex h5)
+    AmmExitAccountsOk x ∧
+    byteArrayReadU64 (x.acct .vault).data PvOff.totalPendingShares.toNat = 0 := by
+  rw [vault_cancel_amm_exit_dispatch S h5 tag packet] at hOk
+  cases hEv : PercolatorVault.cancelAmmExitQuery.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
+  | error e => simp [hEv] at hOk
+  | ok bump =>
+    have hS := cancelVaultAmmExit_sound hEv
+    exact ⟨hS.1, hS.2.1⟩
+
+end AmmExitQuery
+
 open Lean Elab Command in
 #eval show CommandElabM Unit from
   liftTermElabM (LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseVaultDelayedExitFwd.")

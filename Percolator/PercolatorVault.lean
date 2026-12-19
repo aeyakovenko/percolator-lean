@@ -2016,16 +2016,51 @@ def handleCancelWithdrawVault (input : Ptr) : SolanaM Unit := do
   let rc ← sysInvokeSignedC buf infos 3 signersArr 1
   SolanaM.require (rc == 0) rc
 
-/-- Op 7 (`RequestVaultAmmExit`): permissionless trigger for the vault-owned LP AMM exit
-    cooldown, gated on a genuine liquidity shortfall (pending withdrawal value exceeds free
-    cash, or post-exit IM exceeds 20% of remaining equity). Validates all five accounts and
-    requires `matcherProg == vault.allowedMatcherProg`, `ammCtx.owner == matcherProg`,
-    `ammCtx` writable, and `vaultPfl` owned by `percProg` with correct magic.
-    Vault PDA signed CPI to `matcherProg` Op 3 (`RequestAmmExit`).
-    Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
-    `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[7]`. -/
-def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit := do
-  let (n, vault, _, progId) ← parseIxOnly input
+inductive AmmExitPos where
+  | vault | vaultPfl | vaultAuthPda | matcherProg | ammCtx
+
+open AmmExitPos LeanSVM.Verify.Query in
+@[inline] def ammExitBaseQuery : LeanSVM.Verify.Query AmmExitPos 0 Unit := do
+  specialize (do
+    check (← same (.owner vault) .program) Err.illegalOwner
+    check ((← size vault) == PvOff.size) Err.invalidAccountData
+    check ((← tag vault PvOff.magic) == MAGIC_PVAULT) PErr.invalidMagic)
+    (fun p => checkPvVault (p.slot vault) p.pid) rfl
+  check (← same (.account matcherProg) (.field vault PvOff.allowedMatcherProg))
+    VErr.matcherNotAllowed
+  check (← same (.account vaultPfl) (.field vault PvOff.vaultPortfolio)) VErr.pflMismatch
+  check (← same (.owner vaultPfl) (.field vault PvOff.percProg)) Err.illegalOwner
+  check ((← size vaultPfl) == PflOff.size) Err.invalidAccountData
+  check ((← tag vaultPfl PflOff.magic) == MAGIC_PORTFOLIO) PErr.invalidMagic
+  check (← same (.field vaultPfl PflOff.owner) (.account vaultAuthPda)) VErr.pflMismatch
+  check (← same (.owner ammCtx) (.field vault PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
+  check (← writable ammCtx) Err.invalidAccountData
+
+open AmmExitPos LeanSVM.Verify.Query in
+@[inline] def requestAmmExitQuery : LeanSVM.Verify.Query AmmExitPos 0 UInt8 := do
+  ammExitBaseQuery
+  let totSh ← word vault PvOff.totalShares
+  let pendSh ← word vault PvOff.totalPendingShares
+  check (totSh > 0 && pendSh > 0 && pendSh <= totSh) VErr.withdrawNotRequested
+  let freeCap ← word vaultPfl PflOff.capital
+  let lockedMm ← word vaultPfl PflOff.totalLockedMm
+  let totIm ← word vaultPfl PflOff.totalIm
+  let totCap ← add freeCap lockedMm
+  let pendVal ← mulDiv pendSh totCap totSh
+  let remEq := if totCap >= pendVal then totCap - pendVal else 0
+  check (pendVal > freeCap || (totIm > 0 && totIm > remEq / 5)) VErr.insufficientLiquidity
+  byte vault PvOff.pdaBump
+
+open AmmExitPos LeanSVM.Verify.Query in
+@[inline] def cancelAmmExitQuery : LeanSVM.Verify.Query AmmExitPos 0 UInt8 := do
+  ammExitBaseQuery
+  let pendSh ← word vault PvOff.totalPendingShares
+  check (pendSh == 0) VErr.withdrawAlreadyPending
+  byte vault PvOff.pdaBump
+
+@[inline] def runVaultAmmExit (q : LeanSVM.Verify.Query AmmExitPos 0 UInt8) (op : UInt8)
+    (input : Ptr) : SolanaM Unit := do
+  let (n, vault, ix, progId) ← parseIxOnly input
   SolanaM.require (n >= 5) Err.invalidInstructionData
   let vaultPfl     ← AccountView.nextCursor vault
   let vaultAuthPda ← AccountView.nextCursor vaultPfl
@@ -2036,39 +2071,26 @@ def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit := do
   requireNonDup vaultAuthPda
   requireNonDup matcherProg
   requireNonDup ammCtx
-  checkPvVault vault progId
-  let vData := AccountView.dataPtr vault
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr matcherProg)
-    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl)
-    (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr vaultPfl)
-    (vData + PvOff.percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size)
-    Err.invalidAccountData
-  let pflData := AccountView.dataPtr vaultPfl
-  SolanaM.require ((← loadU32 pflData PflOff.magic) == MAGIC_PORTFOLIO)
-    PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (pflData + PflOff.owner)
-    (AccountView.keyPtr vaultAuthPda)) VErr.pflMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ammCtx)
-    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
-  SolanaM.require (← AccountView.isWritable ammCtx) Err.invalidAccountData
-  let totSh  ← loadU64 vData PvOff.totalShares
-  let pendSh ← loadU64 vData PvOff.totalPendingShares
-  SolanaM.require (totSh > 0 && pendSh > 0 && pendSh <= totSh)
-    VErr.withdrawNotRequested
-  let freeCap  ← loadU64 pflData PflOff.capital
-  let lockedMm ← loadU64 pflData PflOff.totalLockedMm
-  let totIm    ← loadU64 pflData PflOff.totalIm
-  let totCap   ← checkedAdd64 freeCap lockedMm
-  let pendVal  ← mulDiv64 pendSh totCap totSh
-  let remEq    := if totCap >= pendVal then totCap - pendVal else 0
-  SolanaM.require (pendVal > freeCap ||
-    (totIm > 0 && totIm > remEq / 5)) VErr.insufficientLiquidity
-  let bump ← loadU8 vData PvOff.pdaBump
+  let slot (i : AmmExitPos) := match i with
+    | .vault => vault
+    | .vaultPfl => vaultPfl
+    | .vaultAuthPda => vaultAuthPda
+    | .matcherProg => matcherProg
+    | .ammCtx => ammCtx
+  let bump ← q.run ⟨slot, ix, progId⟩
   cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
-    (AccountView.keyPtr vault) bump 3
+    (AccountView.keyPtr vault) bump op
+
+/-- Op 7 (`RequestVaultAmmExit`): permissionless trigger for the vault-owned LP AMM exit
+    cooldown, gated on a genuine liquidity shortfall (pending withdrawal value exceeds free
+    cash, or post-exit IM exceeds 20% of remaining equity). Validates all five accounts and
+    requires `matcherProg == vault.allowedMatcherProg`, `ammCtx.owner == matcherProg`,
+    `ammCtx` writable, and `vaultPfl` owned by `percProg` with correct magic.
+    Vault PDA signed CPI to `matcherProg` Op 3 (`RequestAmmExit`).
+    Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
+    `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[7]`. -/
+def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit :=
+  runVaultAmmExit requestAmmExitQuery 3 input
 
 /-- Op 8 (`CancelVaultAmmExit`): permissionless cancel of vault-owned LP AMM exit,
     allowed ONLY when `totalPendingShares == 0` (pending withdrawal owners clear their
@@ -2080,41 +2102,8 @@ def handleRequestVaultAmmExit (input : Ptr) : SolanaM Unit := do
     Vault PDA signed CPI to `matcherProg` Op 4 (`CancelAmmExit`).
     Accounts (5): `0. vault (R)`, `1. vaultPfl (R)`, `2. vaultAuthPda`,
     `3. matcherProg`, `4. ammCtx (W)`. Ix data (`>= 1` B): `[8]`. -/
-def handleCancelVaultAmmExit (input : Ptr) : SolanaM Unit := do
-  let (n, vault, _, progId) ← parseIxOnly input
-  SolanaM.require (n >= 5) Err.invalidInstructionData
-  let vaultPfl     ← AccountView.nextCursor vault
-  let vaultAuthPda ← AccountView.nextCursor vaultPfl
-  let matcherProg  ← AccountView.nextCursor vaultAuthPda
-  let ammCtx       ← AccountView.nextCursor matcherProg
-  requireNonDup vault
-  requireNonDup vaultPfl
-  requireNonDup vaultAuthPda
-  requireNonDup matcherProg
-  requireNonDup ammCtx
-  checkPvVault vault progId
-  let vData := AccountView.dataPtr vault
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr matcherProg)
-    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr vaultPfl)
-    (vData + PvOff.vaultPortfolio)) VErr.pflMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr vaultPfl)
-    (vData + PvOff.percProg)) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size)
-    Err.invalidAccountData
-  let pflData := AccountView.dataPtr vaultPfl
-  SolanaM.require ((← loadU32 pflData PflOff.magic) == MAGIC_PORTFOLIO)
-    PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (pflData + PflOff.owner)
-    (AccountView.keyPtr vaultAuthPda)) VErr.pflMismatch
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr ammCtx)
-    (vData + PvOff.allowedMatcherProg)) VErr.matcherNotAllowed
-  SolanaM.require (← AccountView.isWritable ammCtx) Err.invalidAccountData
-  let pendSh ← loadU64 vData PvOff.totalPendingShares
-  SolanaM.require (pendSh == 0) VErr.withdrawAlreadyPending
-  let bump ← loadU8 vData PvOff.pdaBump
-  cpiVaultAmmExit matcherProg ammCtx vaultPfl vaultAuthPda
-    (AccountView.keyPtr vault) bump 4
+def handleCancelVaultAmmExit (input : Ptr) : SolanaM Unit :=
+  runVaultAmmExit cancelAmmExitQuery 4 input
 
 /-- Op 9 (`SettleMaturedWithdrawVault`, Issue #194): PERMISSIONLESS settlement of a MATURED queued
     withdrawal. A departed LP whose dust request stays queued forever would otherwise pin
