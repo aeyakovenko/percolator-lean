@@ -1015,21 +1015,20 @@ private theorem withdraw_compute_eval_iff {rd : WithdrawRead} (hTot : 0 < rd.tot
       Query.exists_unit, decide_eq_true_eq, decide_eq_false_iff_not, gt_iff_lt]
     by_cases hd : 0 < rd.delay
     · simp only [hd, true_and, not_true_eq_false, false_and, or_false, true_imp_iff, ↓reduceIte]
-      constructor
-      · rintro ⟨hp, hb, hu, hMd⟩
+      have mkCap (hp : 0 < rd.pendingSh) (hb : rd.burn ≤ rd.pendingSh) :
+          (Query.Scalar.mulDiv rd.burn rd.exitCap rd.pendingSh).eval =
+            .ok (UInt64.ofNat (floorMulDiv rd.burn.toNat rd.exitCap.toNat rd.pendingSh.toNat)) := by
         have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
         have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
           Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
-        simp only [Query.Scalar.mulDiv, hpNe, hFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte,
-          Except.ok.injEq] at hMd
-        exact ⟨⟨hp, hb, hu⟩, hMd.symm⟩
-      · rintro ⟨⟨hp, hb, hu⟩, rfl⟩
-        have hpNe : rd.pendingSh ≠ 0 := (UInt64.ne_of_lt hp).symm
-        have hFit : rd.burn.toNat * rd.exitCap.toNat / rd.pendingSh.toNat < 2 ^ 64 :=
-          Nat.lt_of_le_of_lt (floorMulDiv_le_right _ _ _ (UInt64.le_iff_toNat_le.mp hb)) rd.exitCap.toNat_lt
-        refine ⟨hp, hb, hu, ?_⟩
         simp only [Query.Scalar.mulDiv, hpNe, hFit, ne_eq, not_false_eq_true, and_self, ↓reduceIte]
         rfl
+      constructor
+      · rintro ⟨hp, hb, hu, hMd⟩
+        rw [mkCap hp hb, Except.ok.injEq] at hMd
+        exact ⟨⟨hp, hb, hu⟩, hMd.symm⟩
+      · rintro ⟨⟨hp, hb, hu⟩, rfl⟩
+        exact ⟨hp, hb, hu, mkCap hp hb⟩
     · simp only [hd, false_and, not_false_eq_true, true_and, false_or, false_imp_iff, ↓reduceIte, eq_comm]
   unfold withdrawCompute withdrawComputeSpec
   simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_when, Query.Scalar.eval_ok_require,

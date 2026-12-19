@@ -310,7 +310,13 @@ theorem pvCancel_requires_owner_signer {input : Ptr} {s t : SvmState}
       readPubkey s (receipt.dataPtr + PvRecOff.owner) = accKey s owner := by
   unfold handleCancelWithdrawVault at run
   obtain ⟨⟨vault, receipt, owner, ix, prog⟩, hp, run⟩ := bind_pureM_ok run
-  dsimp only at run
+  dsimp only [Query.Update2.run, PercolatorVault.cancelAction] at run
+  obtain ⟨_, _, run⟩ := bind_pureM_ok run
+  obtain ⟨_, _, run, _⟩ := (bind_ok_iff ..).mp run
+  have qBind : ∀ {α β} (q : Query CancelPos 1 α) (f : α → Query CancelPos 1 β) (p : Query.Cursor CancelPos),
+      (q >>= f).run p = (q.run p >>= fun a => (f a).run p) := fun _ _ _ => rfl
+  simp only [cancelQuery, qBind, Query.check, Query.same, Query.writable, Query.signer,
+    Query.specialize, Query.size, Query.tag, Query.word, Query.pure, Query.Key.ptr, Pure.pure] at run
   svm_peel_ext_all run
   exact ⟨vault, receipt, owner, ix, prog, hp, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›⟩
 

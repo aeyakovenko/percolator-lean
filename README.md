@@ -666,7 +666,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`handleWithdrawK_minPayout_enforced`](Percolator/Verify/PromiseCompBackwardSafety.lean#L28) ·
   [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L173) ·
   [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L265) ·
-  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L318)
+  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L324)
 - **Governance forward exit** *(Compiled, forward)*.
   [`gov_unlock_step`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L231) ·
   [`gov_staked_voter_exits_after_lock`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L264).
@@ -682,15 +682,15 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L356) ·
   [`ins_buf_cancel_and_rerequest_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L375)
 - **Vault exit queue** *(Compiled, forward; `#200` G3)*. `RequestWithdrawVault` succeeds on a vault whose portfolio is
-  open and satisfies [`PortfolioReady`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L369).
-  [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L542) derives the scan from market data, margin
+  open and satisfies [`PortfolioReady`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L284).
+  [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L457) derives the scan from market data, margin
   bounds and the active legs' positive PnL. Request snapshots the exit cap. Cancel preserves readiness, so
   the owner can request again in the same slot. After a request, waiting out the delay opens the timer gate. For a positive quote,
   [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L856) gives a conditional settlement in classic SPL. A zero quote skips the transfer
-  ([`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L595)). [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L735) ·
-  [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L863) ·
-  [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L884) ·
-  [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L939)
+  ([`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L595)). [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L767) ·
+  [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L895) ·
+  [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L916) ·
+  [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L978)
 - **Forward certified-ELF headlines** *(Conditional)*. A handler success lifts to the checked ELF, given a
   `CheckedArtifact` and runtime obligations that nobody constructs (G6).
   [`routes_dispatch_ok`](Percolator/Verify/PromiseCertifiedForward.lean#L93) ·

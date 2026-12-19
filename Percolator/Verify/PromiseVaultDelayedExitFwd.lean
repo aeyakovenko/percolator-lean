@@ -1,5 +1,5 @@
 import LeanSVM.Verify.CheckedDispatch
-import LeanSVM.Verify.ExitInput
+import LeanSVM.Verify.HandlerGuard
 /-
   Percolator.Verify.PromiseVaultDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the `PercolatorVault` exit queue over any chain and `LocalTxSetup`, as committed
@@ -22,6 +22,7 @@ import Percolator.Verify.PromiseDelayedExitFwdKit
 
 import Percolator.Verify.PromiseCoreKernelFwd
 import Percolator.Verify.PromiseCoreKernelFootprints
+import Percolator.Verify.TypedCertifiedPercolatorVault
 import LeanSVM.Verify.MonadPres
 
 namespace Percolator.Verify.PromiseVaultDelayedExitFwd
@@ -30,6 +31,8 @@ open LeanSVM LeanSVM.Verify MathSpecs TxCommitFrame
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveExitAuto
 open Percolator.PercolatorVault Percolator.Verify.PromiseDelayedExitFwdKit
 open LeanSVM.Verify.ExitViewAuto
+open LeanSVM.Verify.HandlerContract
+open scoped LeanSVM.Verify.Query
 /-- Typed view of the `PercolatorVault` fields the exit queue reads (`PvOff`). -/
 svm_struct PvVault where
   | magic : u32 @ 0
@@ -118,9 +121,6 @@ def requested (c : Chain) (vault pfl : Pubkey) (ix : ByteArray) (r : PvRec) : Pv
 /-- The receipt after a cancel at `slot`: the request cleared and the risk clock restarted. -/
 def cancelled (r : PvRec) (slot : UInt64) : PvRec :=
   { accrued r slot with pending := 0, requestSlot := 0, unlock := 0, exitCap := 0, startSlot := slot }
-/-- The account cursor steps from slot `i` to slot `j` at state `s`. -/
-abbrev Cur (S : LocalTxSetup c ms sg ix pid) (s : SvmState) (i j : Nat) :=
-  TxForward.TxExecState (fun _ => False) (AccountView.nextCursor (sp S i)) s (sp S j) s
 /-- The serialized header of a slot is a valid span. -/
 theorem hdrSpan {n k : Nat} {hk : k < n} {b : TxSlotBundle c ms sg ix pid n} (f : SlotFacts b k hk) :
     SpanValid (b.slotPtr k) ABI.accDataOffset := by
@@ -148,91 +148,6 @@ theorem fwd_mktStart (S : LocalTxSetup c ms sg ix pid) {i : Nat} (hi : i < ms.le
       injection run with h1
       exact h1 ▸ rfl
   · exact TxForward.fwd_pure w 0
-variable (S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid)
-/-- Serialized-state facts every exit-queue handler checks on `vault`, `receipt` and `owner`, with both typed
-    views. `svm_fwd_step` reads them from the context: `i0`/`i1` are never named, yet its dirty-span search times
-    out without them. -/
-structure Entry : Prop where
-  rW : ((σ S).readU8 (sp S 1 + ABI.accIsWritableOffset) != 0) = true
-  vW : ((σ S).readU8 (sp S 0 + ABI.accIsWritableOffset) != 0) = true
-  ticket : ExitInput (σ S) S.slots.progIdPtr (sp S 0) (sp S 1) (sp S 2)
-    PvRecOff.size MAGIC_PVREC PvRecOff.vault PvRecOff.owner
-  header : OwnedRecord (σ S) S.slots.progIdPtr PvOff.size MAGIC_PVAULT (sp S 0)
-  vSpan : SpanValid (vd S) PvVault.size
-  rSpan : SpanValid (rd S) PvRec.size
-  i0 : 0 < (exitMetas vault receipt owner ow tail).length
-  i1 : 1 < (exitMetas vault receipt owner ow tail).length
-  room : StackRoom (σ S) 41
-  align : (σ S).stackSp.toNat % 8 = 0
-  cross : ∀ x, inSpan (rd S) PvRec.size x → ¬ inSpan (vd S) PvVault.size x
-  vPad : ∀ off : UInt64, off.toNat + 8 ≤ PvVault.size.toNat → ∀ x, inSpan (vd S + off) 8 x → dirtyData S.slots exitD x
-  pad : ∀ off : UInt64, off.toNat + 8 ≤ PvRec.size.toNat → ∀ x, inSpan (rd S + off) 8 x → dirtyData S.slots exitD x
-  eV : PvVault.read (σ S) (vd S) = vaultOf c vault
-  eR : PvRec.read (σ S) (rd S) = recOf c receipt
-/-- The guard facts hold on any bound receipt. -/
-theorem entry (R : Bound pid vault receipt owner c) : Entry S := by
-  have ⟨fv, fr, fo⟩ : _ ∧ _ ∧ _ := ⟨S.facts 0 slot!, S.facts 1 slot!, S.facts 2 slot!⟩
-  have ⟨vfit, rfit⟩ : PvVault.size.toNat ≤ (S.slots.acct ⟨0, slot!⟩).data.size ∧
-      PvRec.size.toNat ≤ (S.slots.acct ⟨1, slot!⟩).data.size := ⟨Nat.le_of_eq R.vSize.symm, Nat.le_of_eq R.rSize.symm⟩
-  have eV := pre_view S ⟨0, slot!⟩ vault (svm_codec PvVault) vfit
-  have eR := pre_view S ⟨1, slot!⟩ receipt (svm_codec PvRec) rfit
-  have d : spansDisjoint (rd S + 0) PvRec.size (vd S + 0) PvVault.size := S.dataDisjoint (i := ⟨1, slot!⟩)
-    (j := ⟨0, slot!⟩) (Fin.ne_of_val_ne Nat.one_ne_zero) (Nat.le_trans rfit (Nat.le_add_right _ _))
-    (Nat.le_trans vfit (Nat.le_add_right _ _))
-  rw [u64_add_0, u64_add_0] at d
-  exact ⟨bne_iff_ne.mpr (fr.writable_ne (S.metaWritable ⟨1, slot!⟩ rfl)),
-    bne_iff_ne.mpr (fv.writable_ne (S.metaWritable ⟨0, slot!⟩ rfl)),
-    ⟨bne_iff_ne.mpr (fo.signer_ne (List.mem_singleton_self _)),
-      ⟨fr.owned R.rOwner, fr.dataLen.trans (congrArg UInt64.ofNat R.rSize), (congrArg PvRec.magic eR).trans R.rMagic⟩,
-      ((congrArg PvRec.vault eR).trans R.rVault).trans fv.key.symm,
-      ((congrArg PvRec.owner eR).trans R.rMine).trans fo.key.symm⟩,
-    ⟨fv.owned R.vOwner, fv.dataLen.trans (congrArg UInt64.ofNat R.vSize), (congrArg PvVault.magic eV).trans R.vMagic⟩,
-    fv.spanValid vfit, fr.spanValid rfit, slot!, slot!, S.room (by decide), stack_aligned S,
-    fun _ => not_inSpan_of_spansDisjoint (spansDisjoint_symm d),
-    fun off h _ => WireAuto.in_dirtyData_padded (i := ⟨0, slot!⟩) (by simp) rfl (Nat.le_trans h (Nat.le_trans vfit
-      (Nat.le_add_right _ _))), fun off h _ => WireAuto.in_dirtyData_padded (i := ⟨1, slot!⟩) (by simp) rfl
-      (Nat.le_trans h (Nat.le_trans rfit (Nat.le_add_right _ _))), eV, eR⟩
-variable {S}
-/-- A write inside the vault's data keeps the receipt view. -/
-theorem rec_keep (E : Entry S) (s : SvmState) (off v : UInt64) (h : off.toNat + 8 ≤ PvVault.size.toNat) :
-    PvRec.read (s.writeU64 (vd S + off) v) (rd S) = PvRec.read s (rd S) :=
-  have f := E.vSpan.field_noWrap (off := off) (w := 8) h
-  PvRec.read_eq_of_memStackOr E.rSpan (TxForward.fwd_storeU64 (vd S) off v s f.2.1).mem fun x hr hv => E.cross x hr
-    ⟨Nat.le_trans (f.1 ▸ Nat.le_add_right _ _) hv.1,
-      Nat.lt_of_lt_of_le hv.2 (f.1 ▸ Nat.add_assoc (vd S).toNat off.toNat 8 ▸ Nat.add_le_add_left h _)⟩
-/-- A write inside the receipt's data keeps the vault view. -/
-theorem vault_keep (E : Entry S) (s : SvmState) (off v : UInt64) (h : off.toNat + 8 ≤ PvRec.size.toNat) :
-    PvVault.read (s.writeU64 (rd S + off) v) (vd S) = PvVault.read s (vd S) :=
-  have f := E.rSpan.field_noWrap (off := off) (w := 8) h
-  PvVault.read_eq_of_memStackOr E.vSpan (TxForward.fwd_storeU64 (rd S) off v s f.2.1).mem fun x hv hr => E.cross x
-    ⟨Nat.le_trans (f.1 ▸ Nat.le_add_right _ _) hr.1,
-      Nat.lt_of_lt_of_le hr.2 (f.1 ▸ Nat.add_assoc (rd S).toNat off.toNat 8 ▸ Nat.add_le_add_left h _)⟩ hv
-variable (S)
-/-- `dispatch` on a serialized transaction runs the queue handler its opcode byte selects. -/
-theorem dispatch_sel {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) (packet : 0 < ix.size) :
-    (byteArrayRead ix 0 = 5 → PercolatorVault.dispatch ACC_MEM_LO (σ S) =
-      handleRequestWithdrawVault ACC_MEM_LO (σ S)) ∧
-    (byteArrayRead ix 0 = 6 → PercolatorVault.dispatch ACC_MEM_LO (σ S) =
-      handleCancelWithdrawVault ACC_MEM_LO (σ S)) := by
-  have len : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 1) = true :=
-    decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ packet))
-  have byte : (σ S).readU8 ((TxBuilderAuto.ixSlice S.slots).ptr + 0) = byteArrayRead ix 0 := S.ixByte 0 packet
-  unfold PercolatorVault.dispatch
-  simp only [Bind.bind, SolanaM.bind, TxBuilderAuto.parseIxOnly_ok S.slots, SolanaM.require, len, loadU8, rawLoadU8,
-    ↓reduceIte, SolanaM.pure, byte]
-  refine ⟨fun tag => ?_, fun tag => ?_⟩
-  all_goals
-    rw [tag]
-    rfl
-/-- Commit a handler run over the vault and receipt data as an `ExitStep` of `dispatch`. -/
-theorem commitStep {h : Ptr → SolanaM Unit} {Q : SvmState → Prop} (signed : P.Signed [owner])
-    (funded : Funded c (exitMetas vault receipt owner ow tail))
-    (sel : PercolatorVault.dispatch ACC_MEM_LO (σ S) = h ACC_MEM_LO (σ S))
-    (exec : TxForward.TxExecution (dirtyData S.slots exitD) (h ACC_MEM_LO) (σ S) fun _ t => Q t) :
-    ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧ Q t :=
-  let ⟨⟨⟩, t, cert, post⟩ := exec
-  ⟨t, ⟨constructive_local_step S signed (sel.trans cert.run) cert.mem (by svm_slots_writable) funded,
-    sel.trans cert.run⟩, post⟩
 /-- The handlers' 24-byte stack market context `[mktStart, percProg key pointer, nMkts]`, at state `t`. -/
 def CtxAt (t : SvmState) (m start key k : UInt64) : Prop :=
   t.readU64 (m + 0) = start ∧ t.readU64 (m + 8) = key ∧ t.readU64 (m + 16) = k
@@ -685,49 +600,166 @@ theorem fwd_ctx {α : Type} {W : Ptr → Prop} {Q : α → SvmState → Prop} {k
       readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (dj (by omega)), SvmState.readU64_writeU64_same]
   · rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (dj (by omega)), SvmState.readU64_writeU64_same]
   · exact SvmState.readU64_writeU64_same _ _ _
-section ExitWrites
-variable {S}
-private theorem bindExit {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {s t u : SvmState} {a : α} {b : β}
-    (h1 : TxForward.TxExecState (dirtyData S.slots exitD) m s a t)
-    (h2 : TxForward.TxExecState (dirtyData S.slots exitD) (f a) t b u) :
-    TxForward.TxExecState (dirtyData S.slots exitD) (m >>= f) s b u :=
-  (TxForward.fwd_bind h1 h2).weaken fun _ hx => hx.elim id id
-private theorem fwd_recStore (E : Entry S) (s : SvmState) (off v : UInt64) (h : off.toNat + 8 ≤ PvRec.size.toNat) :
-    TxForward.TxExecState (dirtyData S.slots exitD) (storeU64 (rd S) off v) s () (s.writeU64 (rd S + off) v) :=
-  (TxForward.fwd_storeU64 (rd S) off v s (E.rSpan.field_noWrap h).2.1).weaken (E.pad off h)
-private theorem fwd_setPendAndAccrue (E : Entry S) (s : SvmState) (tot slot p reqSlot unlock cap : UInt64) :
-    TxForward.TxExecution (dirtyData S.slots exitD) (((((storeU64 (vd S) PvOff.totalPendingShares tot >>=
-      fun _ => accruePvReceipt (rd S) slot) >>= fun _ => storeU64 (rd S) PvRecOff.pendingWithdrawShares p) >>=
-      fun _ => storeU64 (rd S) PvRecOff.withdrawRequestSlot reqSlot) >>= fun _ =>
-      storeU64 (rd S) PvRecOff.withdrawUnlockSlot unlock) >>= fun _ => storeU64 (rd S) PvRecOff.exitCapPayout cap)
-      s fun _ t => PvRec.read t (rd S) = { accrued (PvRec.read s (rd S)) slot with
-        pending := p, requestSlot := reqSlot, unlock := unlock, exitCap := cap } ∧
-      PvVault.read t (vd S) = { PvVault.read s (vd S) with totalPending := tot } := by
-  have pv := (TxForward.fwd_storeU64 (vd S) PvOff.totalPendingShares tot s
-    (E.vSpan.field_noWrap (by decide)).2.1).weaken (E.vPad PvOff.totalPendingShares (by decide))
-  let sV := s.writeU64 (vd S + PvOff.totalPendingShares) tot
-  have ⟨⟨⟩, s0, c0, hc0⟩ : TxForward.TxExecution (dirtyData S.slots exitD) (accruePvReceipt (rd S) slot) sV fun _ t =>
-      PvRec.read t (rd S) = accrued (PvRec.read sV (rd S)) slot ∧ PvVault.read t (vd S) = PvVault.read sV (vd S) := by
-    unfold accruePvReceipt
-    show TxForward.TxExecution _ _ _ _
-    iterate 4 svm_fwd_step
-    svm_fwd_step using [fwd_recStore E _ PvRecOff.cumShareSlots _ (by decide)]
-    exact ⟨(), _, fwd_recStore E _ PvRecOff.lastAccrualSlot slot (by decide), by
-      rw [wr_last E.rSpan, wr_cum E.rSpan]
-      rfl, by rw [vault_keep E _ PvRecOff.lastAccrualSlot _ (by decide),
-      vault_keep E _ PvRecOff.cumShareSlots _ (by decide)]⟩
-  exact ⟨(), _, bindExit (bindExit (bindExit (bindExit (bindExit pv c0)
-    (fwd_recStore E s0 PvRecOff.pendingWithdrawShares p (by decide)))
-    (fwd_recStore E _ PvRecOff.withdrawRequestSlot reqSlot (by decide)))
-    (fwd_recStore E _ PvRecOff.withdrawUnlockSlot unlock (by decide)))
-    (fwd_recStore E _ PvRecOff.exitCapPayout cap (by decide)),
-    by rw [wr_cap E.rSpan, wr_unlock E.rSpan, wr_request E.rSpan, wr_pending E.rSpan, hc0.1,
-      rec_keep E s PvOff.totalPendingShares tot (by decide)],
-    by rw [vault_keep E _ PvRecOff.exitCapPayout _ (by decide),
-      vault_keep E _ PvRecOff.withdrawUnlockSlot _ (by decide),
-      vault_keep E _ PvRecOff.withdrawRequestSlot _ (by decide),
-      vault_keep E _ PvRecOff.pendingWithdrawShares _ (by decide), hc0.2, wr_total E.vSpan]⟩
-end ExitWrites
+section QueryContracts
+
+private theorem twoAcct_safe {ι : Type} {x : Query.Inputs ι} {v r : ι} {fs₁ fs₂ : Contract.Words}
+    (ne : (!decide (x.key v = x.key r)) = true)
+    (wrV : x.writable v = true) (ownV : decide ((x.acct v).owner = x.pid) = true)
+    (szV : UInt64.ofNat (x.acct v).data.size = PvOff.size)
+    (wrR : x.writable r = true) (ownR : decide ((x.acct r).owner = x.pid) = true)
+    (szR : UInt64.ofNat (x.acct r).data.size = PvRecOff.size)
+    (fit₁ : ∀ f ∈ fs₁, f.1.toNat + 8 ≤ PvOff.size.toNat)
+    (fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ PvRecOff.size.toNat) :
+    x.key v ≠ x.key r ∧ x.writable v = true ∧ (x.acct v).owner = x.pid ∧ Contract.Fits (x.acct v).data.size fs₁ ∧
+    x.writable r = true ∧ (x.acct r).owner = x.pid ∧ Contract.Fits (x.acct r).data.size fs₂ := by
+  have vSize : PvOff.size.toNat ≤ (x.acct v).data.size := by
+    rw [← szV, UInt64.toNat_ofNat']
+    exact Nat.mod_le _ _
+  have rSize : PvRecOff.size.toNat ≤ (x.acct r).data.size := by
+    rw [← szR, UInt64.toNat_ofNat']
+    exact Nat.mod_le _ _
+  simp only [Bool.not_eq_true'] at ne
+  exact ⟨of_decide_eq_false ne, wrV, of_decide_eq_true ownV, fun f hf => Nat.le_trans (fit₁ f hf) vSize,
+    wrR, of_decide_eq_true ownR, fun f hf => Nat.le_trans (fit₂ f hf) rSize⟩
+
+/-- Every read executed by `RequestWithdrawVault`'s fixed-account query stays inside the serialized account data,
+    including on every rejection branch (SIMD-0460). -/
+theorem requestWithdrawVault_bounded : PercolatorVault.requestAction.Bounded := by
+  intro x _
+  svm_query_bounds [PercolatorVault.requestAction, requestQuery]
+
+/-- Every successful `RequestWithdrawVault` update writes distinct, writable, program-owned, in-bounds accounts. -/
+theorem requestWithdrawVault_safe : PercolatorVault.requestAction.Safe := by
+  intro x slot fs₁ fs₂ h
+  obtain ⟨_, a, read, b, _, rfl, rfl⟩ := (Query.Update2.eval_ok ..).mp h
+  svm_query_ok [PercolatorVault.requestAction, requestQuery] at read
+  obtain ⟨ne, wrV, wrR, _, ⟨ownV, szV, _⟩, _, ownR, szR, _⟩ := read
+  refine twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
+  · intro f hf
+    simp [PercolatorVault.requestAction, Writes.put, Writes.nil] at hf
+    rcases hf with rfl
+    dsimp only
+    decide
+  · intro f hf
+    simp [PercolatorVault.requestAction, Writes.put, Writes.nil] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals dsimp only
+    all_goals decide
+
+/-- Every read executed by `CancelWithdrawVault`'s query stays inside the serialized account data,
+    including on every rejection branch (SIMD-0460). -/
+theorem cancelWithdrawVault_bounded : PercolatorVault.cancelAction.Bounded := by
+  intro x _
+  svm_query_bounds [PercolatorVault.cancelAction, cancelQuery]
+
+/-- Every successful `CancelWithdrawVault` update writes distinct, writable, program-owned, in-bounds accounts. -/
+theorem cancelWithdrawVault_safe : PercolatorVault.cancelAction.Safe := by
+  intro x slot fs₁ fs₂ h
+  obtain ⟨_, a, read, b, _, rfl, rfl⟩ := (Query.Update2.eval_ok ..).mp h
+  svm_query_ok [PercolatorVault.cancelAction, cancelQuery] at read
+  obtain ⟨ne, wrV, wrR, _, ⟨ownV, szV, _⟩, ownR, szR, _⟩ := read
+  refine twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
+  · intro f hf
+    simp [PercolatorVault.cancelAction, Writes.put, Writes.nil] at hf
+    rcases hf with rfl
+    dsimp only
+    decide
+  · intro f hf
+    simp [PercolatorVault.cancelAction, Writes.put, Writes.nil] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals dsimp only
+    all_goals decide
+
+def requestIndex : RequestPos → Fin (RM).length
+  | .vault => ⟨0, slot!⟩
+  | .receipt => ⟨1, slot!⟩
+  | .owner => ⟨2, slot!⟩
+  | .vaultPfl => ⟨3, slot!⟩
+  | .percProg => ⟨4, slot!⟩
+
+def cancelIndex : CancelPos → Fin (exitMetas vault receipt owner ow tail).length
+  | .vault => ⟨0, slot!⟩
+  | .receipt => ⟨1, slot!⟩
+  | .owner => ⟨2, slot!⟩
+
+private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.Update2 ι len α β}
+    {S : LocalTxSetup c (exitMetas vault receipt owner ow tail) [owner] ix pid}
+    {index : ι → Fin (exitMetas vault receipt owner ow tail).length}
+    {newPend : UInt64} {fs₂ : Contract.Words} {res : PvRec}
+    (hi : index u.first = ⟨0, slot!⟩) (hj : index u.second = ⟨1, slot!⟩)
+    (safe : u.Safe) (signed : P.Signed [owner])
+    (funded : Funded c (exitMetas vault receipt owner ow tail)) (R : Bound pid vault receipt owner c)
+    (ver : Verified (u.model (Query.inputs c (exitMetas vault receipt owner ow tail) [owner] ix pid index) c.slot)
+      (fun _ _ => False) ⟨pid, exitMetas vault receipt owner ow tail, [owner]⟩ c
+      { S.slots.sPre with stackSp := STACK_MEM_HI } (PercolatorVault.dispatch ACC_MEM_LO)
+      (dirtyData S.slots [index u.first, index u.second])
+      (u.Written (Query.inputs c (exitMetas vault receipt owner ow tail) [owner] ix pid index) c.slot
+        (S.slots.dataPtr (index u.first)) (S.slots.dataPtr (index u.second)) S.slots.sPre))
+    (hEval : u.eval (Query.inputs c (exitMetas vault receipt owner ow tail) [owner] ix pid index) c.slot =
+      .ok ([(PvOff.totalPendingShares, newPend)], fs₂))
+    (fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ PvRec.size.toNat)
+    (hRec : ∀ st : SvmState, SpanValid (rd S) PvRec.size → PvRec.read st (rd S) = recOf c receipt →
+      PvRec.read (Contract.writeWords (rd S) st fs₂) (rd S) = res) :
+    ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
+      recOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) receipt = res ∧
+      vaultOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) vault =
+        { vaultOf c vault with totalPending := newPend } := by
+  have ⟨fv, fr⟩ : _ ∧ _ := ⟨S.facts 0 slot!, S.facts 1 slot!⟩
+  have ⟨vfit, rfit⟩ : PvVault.size.toNat ≤ (S.slots.acct ⟨0, slot!⟩).data.size ∧
+      PvRec.size.toNat ≤ (S.slots.acct ⟨1, slot!⟩).data.size := ⟨Nat.le_of_eq R.vSize.symm, Nat.le_of_eq R.rSize.symm⟩
+  have vSpan := fv.spanValid vfit
+  have rSpan := fr.spanValid rfit
+  have d : spansDisjoint (rd S + 0) PvRec.size (vd S + 0) PvVault.size := S.dataDisjoint (i := ⟨1, slot!⟩)
+    (j := ⟨0, slot!⟩) (Fin.ne_of_val_ne Nat.one_ne_zero) (Nat.le_trans rfit (Nat.le_add_right _ _))
+    (Nat.le_trans vfit (Nat.le_add_right _ _))
+  rw [u64_add_0, u64_add_0] at d
+  have cross : ∀ x, inSpan (rd S) PvRec.size x → ¬ inSpan (vd S) PvVault.size x :=
+    fun _ => not_inSpan_of_spansDisjoint (spansDisjoint_symm d)
+  have eV : PvVault.read (σ S) (vd S) = vaultOf c vault := pre_view S ⟨0, slot!⟩ vault (svm_codec PvVault) vfit
+  have eR : PvRec.read (σ S) (rd S) = recOf c receipt := pre_view S ⟨1, slot!⟩ receipt (svm_codec PvRec) rfit
+  have ok := (u.enabled safe index c.slot).mpr ⟨_, hEval⟩
+  obtain ⟨t, p, wr⟩ := exists_exit_step_of_txExecution (P := P) (dirty := exitD) S signed (ver.forward ok)
+    (fun _ h => by
+      rw [hi, hj] at h
+      exact h) (by svm_slots_writable) funded
+  obtain ⟨fs₁, fs₂', w, eqW, memW, postMem⟩ := wr
+  rw [hEval, Except.ok.injEq, Prod.mk.injEq] at eqW
+  obtain ⟨rfl, rfl⟩ := eqW
+  rw [hi, hj] at postMem
+  dsimp only [TxSlotBundle.dataPtr] at postMem
+  have keepV : ∀ (st : SvmState) (fs : Contract.Words), (∀ f ∈ fs, f.1.toNat + 8 ≤ PvRec.size.toNat) →
+      PvVault.read (Contract.writeWords (rd S) st fs) (vd S) = PvVault.read st (vd S) := by
+    intro st fs hfs
+    induction fs generalizing st with
+    | nil => rfl
+    | cons f rest ih =>
+      refine (ih _ (fun g hg => hfs g (List.mem_cons_of_mem _ hg))).trans ?_
+      have fn := rSpan.field_noWrap (off := f.1) (w := 8) (hfs f List.mem_cons_self)
+      exact PvVault.read_eq_of_memStackOr vSpan (TxForward.fwd_storeU64 (rd S) f.1 f.2 st fn.2.1).mem
+        fun x hv hr => cross x ⟨Nat.le_trans (fn.1 ▸ Nat.le_add_right _ _) hr.1,
+          Nat.lt_of_lt_of_le hr.2 (fn.1 ▸ Nat.add_assoc (rd S).toNat f.1.toNat 8 ▸
+            Nat.add_le_add_left (hfs f List.mem_cons_self) _)⟩ hv
+  have rV : PvVault.read t (vd S) = { vaultOf c vault with totalPending := newPend } := by
+    refine (PvVault.read_eq_of_memStackOr vSpan (fun x _ => congrFun postMem x) (fun _ _ h => h)).trans ?_
+    rw [keepV _ fs₂ fit₂]
+    simp only [Contract.writeWords, wr_total vSpan, PvVault.read_eq_of_memStackOr vSpan memW (fun _ _ h => h), eV]
+  have rR : PvRec.read t (rd S) = res := by
+    refine (PvRec.read_eq_of_memStackOr rSpan (fun x _ => congrFun postMem x) (fun _ _ h => h)).trans ?_
+    apply hRec _ rSpan
+    dsimp only [Contract.writeWords]
+    have fn := vSpan.field_noWrap (off := PvOff.totalPendingShares) (w := 8) (by decide)
+    have hKeep : PvRec.read (w.writeU64 (vd S + PvOff.totalPendingShares) newPend) (rd S) = PvRec.read w (rd S) :=
+      PvRec.read_eq_of_memStackOr rSpan
+        (TxForward.fwd_storeU64 (vd S) PvOff.totalPendingShares newPend w fn.2.1).mem fun x hr hv =>
+        cross x hr ⟨Nat.le_trans (fn.1 ▸ Nat.le_add_right _ _) hv.1,
+          Nat.lt_of_lt_of_le hv.2 (fn.1 ▸ Nat.add_assoc (vd S).toNat PvOff.totalPendingShares.toNat 8 ▸
+            Nat.add_le_add_left (by decide) _)⟩
+    exact hKeep.trans ((PvRec.read_eq_of_memStackOr rSpan memW (fun _ _ h => h)).trans eR)
+  exact ⟨t, p, (post_view p ⟨1, slot!⟩ receipt (svm_codec PvRec) (Nat.le_of_eq R.rSize.symm)).trans rR,
+    (post_view p ⟨0, slot!⟩ vault (svm_codec PvVault) (Nat.le_of_eq R.vSize.symm)).trans rV⟩
+
+end QueryContracts
+
 /-- **`RequestWithdrawVault` exists on an open portfolio**: for the receipt owner with `0 < req ≤ shares ≤
     totalShares`, no pending request and `PortfolioReady`, `dispatch` commits. The receipt queues `req` with its
     request slot, unlock slot `c.slot + withdrawDelaySlots` and the exit cap `floor(req * (capital + totalLockedMm) /
@@ -746,117 +778,117 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
       recOf (commitTx c RM [owner] t) receipt = requested c vault pfl ix (recOf c receipt) ∧
       vaultOf (commitTx c RM [owner] t) vault =
         { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix } := by
-  obtain ⟨t, p, q, qv⟩ := commitStep (P := P) S (Q := fun t =>
-      PvRec.read t (rd S) = requested c vault pfl ix (recOf c receipt) ∧ PvVault.read t (vd S) =
-        { vaultOf c vault with totalPending := (vaultOf c vault).totalPending + ixReq ix }) signed funded
-      ((dispatch_sel S (Nat.lt_of_lt_of_le (by decide) len)).1 tag) (by
-    have E := entry S R
-    have ⟨rW, vW, ticket, header, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
-    have ⟨vO, vL, vM⟩ := header.guards
-    have ⟨rO, rL, rM⟩ := ticket.record.guards
-    have ⟨oS, rV, rK⟩ := ticket.guards
-    have hp := TxForward.fwd_parseIxOnly S.slots
-    have ⟨c1, c2, c3, c4⟩ : Cur S (σ S) 0 1 ∧ Cur S (σ S) 1 2 ∧ Cur S (σ S) 2 3 ∧ Cur S (σ S) 3 4 :=
-      ⟨TxForward.fwd_nextCursor S.slots (i := 0) slot!, TxForward.fwd_nextCursor S.slots (i := 1) slot!,
-       TxForward.fwd_nextCursor S.slots (i := 2) slot!, TxForward.fwd_nextCursor S.slots (i := 3) slot!⟩
-    have g0 : (decide (UInt64.ofNat (RM).length ≥ 5) && decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 9)) = true :=
-      Bool.and_eq_true_iff.mpr ⟨decide_eq_true (UInt64.le_iff_toNat_le.mpr (by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt S.count (by decide))]
-        exact (slot! : 5 ≤ (RM).length))), decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ len))⟩
-    have m0 : ((σ S).readU8 (sp S 0) == ABI.nonDupMarker) = true := beq_iff_eq.mpr (S.facts 0 slot!).marker
-    have m1 : ((σ S).readU8 (sp S 1) == ABI.nonDupMarker) = true := beq_iff_eq.mpr (S.facts 1 slot!).marker
-    have m2 : ((σ S).readU8 (sp S 2) == ABI.nonDupMarker) = true := beq_iff_eq.mpr (S.facts 2 slot!).marker
-    have m3 : ((σ S).readU8 (sp S 3) == ABI.nonDupMarker) = true := beq_iff_eq.mpr (S.facts 3 slot!).marker
-    have m4 : ((σ S).readU8 (sp S 4) == ABI.nonDupMarker) = true := beq_iff_eq.mpr (S.facts 4 slot!).marker
-    have pkey : decide (readPubkey (σ S) (AccountView.keyPtr (sp S 4)) =
-        readPubkey (σ S) (vd S + PvOff.percProg)) = true :=
-      decide_eq_true ((S.facts 4 slot!).key.trans ((congrArg PvVault.percProg eV).trans N.percKey).symm)
-    have ⟨xw, ra, rb, rpend, rdl⟩ : (σ S).readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + ixShares) = ixReq ix ∧
-        (σ S).readU64 (rd S + PvRecOff.shares) = (recOf c receipt).shares ∧
-        (σ S).readU64 (vd S + PvOff.totalShares) = (vaultOf c vault).totalShares ∧
-        (σ S).readU64 (vd S + PvOff.totalPendingShares) = (vaultOf c vault).totalPending ∧
-        (σ S).readU64 (vd S + PvOff.withdrawDelaySlots) = (vaultOf c vault).delay :=
-      ⟨S.ixWord ixShares len, congrArg PvRec.shares eR, congrArg PvVault.totalShares eV,
-        congrArg PvVault.totalPending eV, congrArg PvVault.delay eV⟩
-    have hle := UInt64.le_iff_toNat_le.mp (UInt64.le_trans le tot)
-    have hd : (σ S).readU64 (vd S + PvOff.totalShares) ≠ 0 := fun h =>
-      Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp pos) ((rb ▸ h) ▸ hle))
-    have hq : floorMulDiv ((σ S).readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + ixShares)).toNat
-        (equity (pflOf c pfl)).toNat ((σ S).readU64 (vd S + PvOff.totalShares)).toNat < 2 ^ 64 := by
-      rw [xw, rb]
-      exact Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ hle)) (UInt64.toNat_lt _)
-    have guard : (decide ((σ S).readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + ixShares) > 0) &&
-        decide ((σ S).readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + ixShares) ≤ (σ S).readU64 (rd S +
-          PvRecOff.shares)) &&
-        decide ((σ S).readU64 (rd S + PvRecOff.shares) ≤ (σ S).readU64 (vd S + PvOff.totalShares)) &&
-        decide ((σ S).readU64 (vd S + PvOff.totalShares) - (σ S).readU64
-          ((TxBuilderAuto.ixSlice S.slots).ptr + ixShares) ≥ DEAD_PV_SHARES)) = true := by
-      simp only [xw, ra, rb, Bool.and_eq_true, decide_eq_true_eq]
-      exact ⟨⟨⟨pos, le⟩, tot⟩, dead⟩
-    have noPend : ((σ S).readU64 (rd S + PvRecOff.pendingWithdrawShares) == 0) = true :=
-      beq_iff_eq.mpr ((congrArg PvRec.pending eR).trans idle)
+  have vNeR : vault ≠ receipt := S.key_ne (i := ⟨0, slot!⟩) (j := ⟨1, slot!⟩) (Fin.ne_of_val_ne Nat.zero_ne_one)
+  have lenPos : 0 < ix.size := Nat.lt_of_lt_of_le (by decide) len
+  have hOp : CheckedDispatch.OpcodeInput 5 ACC_MEM_LO (σ S) :=
+    ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ lenPos,
+      (u64_add_0 _ ▸ S.ixByte 0 lenPos).trans tag⟩
+  have route : PercolatorVault.dispatch ACC_MEM_LO (σ S) =
+      PercolatorVault.requestAction.run
+        (requestClock (UInt64.ofNat (RM).length) (sp S 0) (sp S 3) (sp S 4))
+        (Query.cursor S requestIndex) (σ S) := by
+    refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans ?_
+    change handleRequestWithdrawVault ACC_MEM_LO (σ S) = _
+    unfold handleRequestWithdrawVault
+    have g5 : decide (UInt64.ofNat (RM).length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr (by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt S.count (by decide))]
+      exact (slot! : 5 ≤ (RM).length)))
+    rw [CheckedDispatch.bind_ok (TxForward.fwd_parseIxOnly S.slots).run]
+    dsimp only
+    rw [CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩),
+      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 0) slot!).run,
+      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 1) slot!).run,
+      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 2) slot!).run,
+      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 3) slot!).run,
+      CheckedDispatch.bind_ok (nonDup_ok (S.facts 0 slot!).marker),
+      CheckedDispatch.bind_ok (nonDup_ok (S.facts 1 slot!).marker),
+      CheckedDispatch.bind_ok (nonDup_ok (S.facts 2 slot!).marker),
+      CheckedDispatch.bind_ok (nonDup_ok (S.facts 3 slot!).marker),
+      CheckedDispatch.bind_ok (nonDup_ok (S.facts 4 slot!).marker)]
+    exact congrArg (fun cur => PercolatorVault.requestAction.run
+        (requestClock (UInt64.ofNat (RM).length) (sp S 0) (sp S 3) (sp S 4)) cur (σ S)) (by
+      congr 1
+      funext i
+      cases i
+      all_goals rfl)
+  have clockExec : TxForward.TxExecution (fun _ => False)
+      (requestClock (UInt64.ofNat (RM).length) (sp S 0) (sp S 3) (sp S 4)) (σ S) fun r _ => r = c.slot := by
+    have ck := (fwd_clock_of PercolatorVault.getClockSlot) (σ S) (S.room (by decide)) (stack_aligned S)
     have room64 : StackRoom (σ S) 264 := S.room (by decide)
-    have ck : TxForward.TxExecState (fun _ => False) PercolatorVault.getClockSlot (σ S) c.slot
-        (Compiler.SourceSimulation.stepState (PercolatorVault.getClockSlot (σ S))) ∧ _ :=
-      (fwd_clock_of PercolatorVault.getClockSlot) (σ S) room align
-    have mkS (w : SvmState) (acc : MemStackOr (σ S) w (fun _ => False)) :=
-      fwd_mktStart S (i := 4) slot! acc (UInt64.ofNat (RM).length - 5)
-    have nav (t : SvmState) (m : Ptr) (acc : MemStackOr (σ S) t (fun _ => False)) (top : t.stackSp = m)
-        (ctx : CtxAt t m _ _ _) (room : StackRoom t 200) := fwd_nav S (iv := 0) (ip := 3) (iq := 4)
-      slot! slot! slot! rfl rfl rfl N (Nat.le_of_eq R.vSize.symm)
-      (reqFresh_of_ready S slot! N.size F) navFit acc top ctx room
-    unfold Cur at *
-    unfold handleRequestWithdrawVault PercolatorVault.requireNonDup checkPvVault
-    generalize TxSlotBundle.sPre S.slots = sPre at *
-    generalize TxBuilderAuto.ixSlice S.slots = ixs at *
+    unfold requestClock
     show TxForward.TxExecution _ _ _ _
-    svm_fwd_step using [hp]
-    svm_fwd_step
-    svm_fwd_step using [c1]
-    svm_fwd_step using [c2]
-    svm_fwd_step using [c3]
-    svm_fwd_step using [c4]
-    iterate 28 svm_fwd_step
     svm_fwd_step using [ck.1]
-    generalize Compiler.SourceSimulation.stepState (PercolatorVault.getClockSlot sPre) = w at *
     have hmem := ck.1.mem
-    have dW := (hmem.readU64_outside vSpan (off := PvOff.withdrawDelaySlots) (by decide) (fun _ _ h => h)).trans rdl
-    have dueW : c.slot.toNat + (w.readU64 (vd S + PvOff.withdrawDelaySlots)).toNat < 2 ^ 64 := dW ▸ due
-    show TxForward.TxExecution _ _ _ _
-    iterate 2 svm_fwd_step
     simp only [← TypedEwmaAndOcoSpecs.ite_bind_solana]
     show TxForward.TxExecution _ _ _ _
-    svm_fwd_step using [mkS w hmem]
+    svm_fwd_step using [fwd_mktStart S (i := 4) slot! hmem (UInt64.ofNat (RM).length - 5)]
     refine fwd_ctx room64 ck.2 fun m s5 fS top ctx room5 => ?_
     have acc5 := hmem.trans_same fS
     show TxForward.TxExecution _ _ _ _
-    svm_fwd_step using [nav s5 m acc5 top ctx room5]
-    rename_i r u _ _ hr room8 fN
-    subst hr
-    dsimp only
-    show TxForward.TxExecution _ _ _ _
-    svm_fwd_step using [fwd_payout _ _ _ u hd hq room8]
-    rename_i payout mS _ _ hpay _ _ fM
-    subst hpay
-    have accM := (acc5.trans_same fN).trans_same fM
-    have ⟨vwM, pM⟩ : (mS.readU8 (sp S 0 + ABI.accIsWritableOffset) != 0) = true ∧
-        mS.readU64 (vd S + PvOff.totalPendingShares) = (vaultOf c vault).totalPending :=
-      ⟨(accM.readU8_outside (hdrSpan (S.facts 0 slot!)) (off := ABI.accIsWritableOffset) (by decide) fun h => h) ▸ vW,
-       (accM.readU64_outside vSpan (off := PvOff.totalPendingShares) (by decide) (fun _ _ h => h)).trans rpend⟩
-    have addM : (mS.readU64 (vd S + PvOff.totalPendingShares)).toNat + (sPre.readU64 (ixs.ptr + ixShares)).toNat <
-        2 ^ 64 := pM ▸ xw ▸ fitPend
-    show TxForward.TxExecution _ _ _ _
-    iterate 4 svm_fwd_step
-    simp only [← bind_assoc]
-    obtain ⟨⟨⟩, t0, cert, hr, hv⟩ := fwd_setPendAndAccrue E mS (mS.readU64 (vd S + PvOff.totalPendingShares) +
-      sPre.readU64 (ixs.ptr + ixShares)) c.slot (sPre.readU64 (ixs.ptr + ixShares)) c.slot (c.slot + w.readU64 (vd S +
-      PvOff.withdrawDelaySlots)) (UInt64.ofNat (floorMulDiv (sPre.readU64 (ixs.ptr + ixShares)).toNat (equity (pflOf c
-      pfl)).toNat (sPre.readU64 (vd S + PvOff.totalShares)).toNat))
-    exact ⟨(), t0, cert, by
-      rw [hr, PvRec.read_eq_of_memStackOr rSpan accM (fun _ _ h => h), eR, dW, xw, rb]
-      rfl, by rw [hv, PvVault.read_eq_of_memStackOr vSpan accM (fun _ _ h => h), eV, pM, xw]⟩)
-  exact ⟨t, p, (post_view p ⟨1, slot!⟩ receipt (svm_codec PvRec) (Nat.le_of_eq R.rSize.symm)).trans q,
-    (post_view p ⟨0, slot!⟩ vault (svm_codec PvVault) (Nat.le_of_eq R.vSize.symm)).trans qv⟩
+    svm_fwd_step using [fwd_nav S (iv := 0) (ip := 3) (iq := 4) slot! slot! slot! rfl rfl rfl N
+      (Nat.le_of_eq R.vSize.symm) (reqFresh_of_ready S slot! N.size F) navFit acc5 top ctx room5]
+    exact ⟨c.slot, _, TxForward.fwd_pure _ c.slot, rfl⟩
+  obtain ⟨_, wClk, time, rfl⟩ := clockExec
+  let res := requested c vault pfl ix (recOf c receipt)
+  refine commit_exit_update2 (fs₂ :=
+      [(PvRecOff.cumShareSlots, res.cum), (PvRecOff.lastAccrualSlot, res.lastAccrual),
+       (PvRecOff.pendingWithdrawShares, res.pending), (PvRecOff.withdrawRequestSlot, res.requestSlot),
+       (PvRecOff.withdrawUnlockSlot, res.unlock), (PvRecOff.exitCapPayout, res.exitCap)])
+    rfl rfl requestWithdrawVault_safe signed funded R
+    (PercolatorVault.requestAction.verify requestWithdrawVault_safe requestWithdrawVault_bounded S requestIndex
+      STACK_MEM_HI c.slot time route) ?_ ?_ ?_
+  · have hEqCap : (if equity (pflOf c pfl) == 0 then
+        (Pure.pure (f := Query.Scalar) 0) else
+        Query.Scalar.mulDiv (ixReq ix) (equity (pflOf c pfl)) (vaultOf c vault).totalShares).eval =
+        .ok res.exitCap := by
+      by_cases hz : equity (pflOf c pfl) = 0
+      · simp [hz, res, requested, floorMulDiv]
+        rfl
+      · have hne : (vaultOf c vault).totalShares ≠ 0 := fun h =>
+          Nat.lt_irrefl _ (Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp pos)
+            (h ▸ UInt64.le_iff_toNat_le.mp (UInt64.le_trans le tot)))
+        have hq : (ixReq ix).toNat * (equity (pflOf c pfl)).toNat /
+            (vaultOf c vault).totalShares.toNat < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _
+            (UInt64.le_iff_toNat_le.mp (UInt64.le_trans le tot)))) (UInt64.toNat_lt _)
+        simp only [beq_iff_eq, hz, ↓reduceIte, Query.Scalar.mulDiv, hne, hq, ne_eq, not_false_eq_true,
+          and_self, res, requested, floorMulDiv]
+    refine (Query.Update2.eval_ok ..).mpr ⟨len,
+      ⟨ixReq ix, (recOf c receipt).shares, (vaultOf c vault).totalShares, (vaultOf c vault).delay,
+       (vaultOf c vault).totalPending, (recOf c receipt).lastAccrual, (recOf c receipt).cum,
+       (pflOf c pfl).capital, (pflOf c pfl).totalLockedMm⟩, ?_,
+      ⟨c.slot + (vaultOf c vault).delay, res.exitCap, (vaultOf c vault).totalPending + ixReq ix, res.cum⟩, ?_,
+      rfl, rfl⟩
+    · svm_query_ok [PercolatorVault.requestAction, requestQuery]
+      refine ⟨by simp [Query.inputs, requestIndex, exitMetas, vNeR], S.metaWritable ⟨0, slot!⟩ rfl,
+        S.metaWritable ⟨1, slot!⟩ rfl, decide_eq_true (List.mem_singleton_self _),
+        ⟨decide_eq_true R.vOwner, congrArg UInt64.ofNat R.vSize, R.vMagic⟩,
+        decide_eq_true N.percKey.symm, decide_eq_true R.rOwner, congrArg UInt64.ofNat R.rSize, R.rMagic,
+        decide_eq_true R.rVault, decide_eq_true R.rMine, ?_, idle,
+        decide_eq_true N.pflKey.symm, decide_eq_true N.owner, congrArg UInt64.ofNat N.size, N.magic, rfl⟩
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨⟨pos, le⟩, tot⟩, dead⟩
+    · simp only [PercolatorVault.requestAction, requestCompute, requestComputeSpec, Query.Scalar.eval_ok_bind,
+        Query.Scalar.eval_ok_ite, Query.Scalar.eval_ok_pure, Query.Scalar.add, due, N.fits, fitPend,
+        ↓reduceIte, Except.ok.injEq]
+      refine ⟨c.slot + (vaultOf c vault).delay, rfl, equity (pflOf c pfl), rfl, res.exitCap, ?_,
+        (vaultOf c vault).totalPending + ixReq ix, rfl, ?_⟩
+      · by_cases hz : equity (pflOf c pfl) = 0
+        · exact Or.inl ⟨beq_iff_eq.mpr hz, by simp [hz, res, requested, floorMulDiv]⟩
+        · exact Or.inr ⟨beq_eq_false_iff_ne.mpr hz, by simpa [hz] using hEqCap⟩
+      · have hAct : (if (recOf c receipt).shares ≥ (recOf c receipt).pending then
+            (recOf c receipt).shares - (recOf c receipt).pending else 0) = (recOf c receipt).shares := by
+          simp [idle]
+        simp only [res, requested, accrued, hAct]
+  · intro f hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals dsimp only
+    all_goals decide
+  · intro st rSpan hSt
+    simp only [Contract.writeWords, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan, wr_pending rSpan,
+      wr_last rSpan, wr_cum rSpan, hSt]
+    rfl
 /-- **A queued request matures by waiting**: the request's `ExitStep`, then a slot advance of `withdrawDelaySlots`
     (a legal wait), leaves the pending shares at an unlock slot the clock has reached (`WithdrawVault`'s timer gate),
     priced at the exit cap `requested` snapshots. -/
@@ -890,48 +922,55 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
         cancelled (recOf c receipt) c.slot ∧
       vaultOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) vault = { vaultOf c vault with
         totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending } := by
-  obtain ⟨t, p, q, qv⟩ := commitStep (P := P) S (Q := fun t =>
-      PvRec.read t (rd S) = cancelled (recOf c receipt) c.slot ∧ PvVault.read t (vd S) = { vaultOf c vault with
-        totalPending := (vaultOf c vault).totalPending - (recOf c receipt).pending }) signed funded
-      ((dispatch_sel S packet).2 tag) (by
-    have E := entry S R
-    have ⟨rW, vW, ticket, header, vSpan, rSpan, i0, i1, room, align, _, _, _, eV, eR⟩ := E
-    have ⟨vO, vL, vM⟩ := header.guards
-    have ⟨rO, rL, rM⟩ := ticket.record.guards
-    have ⟨oS, rV, rK⟩ := ticket.guards
-    have hp := TxForward.fwd_parseStrict3 S.slots PErr.aliasedAccounts slot! (fun j _ => S.nonDup j)
-    have ⟨rp, vp⟩ : (σ S).readU64 (rd S + PvRecOff.pendingWithdrawShares) = (recOf c receipt).pending ∧
-        (σ S).readU64 (vd S + PvOff.totalPendingShares) = (vaultOf c vault).totalPending :=
-      ⟨congrArg PvRec.pending eR, congrArg PvVault.totalPending eV⟩
-    have ck := (fwd_clock_of PercolatorVault.getClockSlot) (σ S) room align
-    have hSlot : (σ S).slot = c.slot := rfl
-    unfold handleCancelWithdrawVault checkPvVault
-    generalize TxSlotBundle.sPre S.slots = sPre at *
-    show TxForward.TxExecution _ _ _ _
-    svm_fwd_step using [hp]
-    iterate 15 svm_fwd_step
-    svm_fwd_step using [ck.1]
-    generalize Compiler.SourceSimulation.stepState (PercolatorVault.getClockSlot sPre) = w at *
-    have hmem := ck.1.mem
-    have ⟨rpW, vpW⟩ : _ ∧ _ := ⟨(hmem.readU64_outside rSpan (off := PvRecOff.pendingWithdrawShares) (by decide)
-      (fun _ _ h => h)).trans rp, (hmem.readU64_outside vSpan (off := PvOff.totalPendingShares) (by decide)
-      (fun _ _ h => h)).trans vp⟩
-    have sub : (w.readU64 (rd S + PvRecOff.pendingWithdrawShares)).toNat ≤ (w.readU64 (vd S +
-        PvOff.totalPendingShares)).toNat := rpW ▸ vpW ▸ UInt64.le_iff_toNat_le.mp pend
-    have vwM : (w.readU8 (sp S 0 + ABI.accIsWritableOffset) != 0) = true :=
-      (hmem.readU8_outside (hdrSpan (S.facts 0 slot!)) (off := ABI.accIsWritableOffset) (by decide) fun h => h) ▸ vW
-    show TxForward.TxExecution _ _ _ _
-    iterate 5 svm_fwd_step
-    simp only [← bind_assoc]
-    obtain ⟨⟨⟩, s2, cert, hr, hv⟩ := fwd_setPendAndAccrue E w (w.readU64 (vd S + PvOff.totalPendingShares) -
-      w.readU64 (rd S + PvRecOff.pendingWithdrawShares)) sPre.slot 0 0 0 0
-    refine ⟨(), _, bindExit cert (fwd_recStore E s2 PvRecOff.startSlot sPre.slot (by decide)), ?_,
-      by rw [vault_keep E _ PvRecOff.startSlot _ (by decide), hv, PvVault.read_eq_of_memStackOr vSpan hmem
-        (fun _ _ h => h), eV, vpW, rpW]⟩
-    rw [wr_start E.rSpan, hr, PvRec.read_eq_of_memStackOr rSpan hmem (fun _ _ h => h), hSlot, eR]
-    rfl)
-  exact ⟨t, p, (post_view p ⟨1, slot!⟩ receipt (svm_codec PvRec) (Nat.le_of_eq R.rSize.symm)).trans q,
-    (post_view p ⟨0, slot!⟩ vault (svm_codec PvVault) (Nat.le_of_eq R.vSize.symm)).trans qv⟩
+  have vNeR : vault ≠ receipt := S.key_ne (i := ⟨0, slot!⟩) (j := ⟨1, slot!⟩) (Fin.ne_of_val_ne Nat.zero_ne_one)
+  have hOp : CheckedDispatch.OpcodeInput 6 ACC_MEM_LO (σ S) :=
+    ⟨_, _, _, _, TxBuilderAuto.parseIxOnly_ok S.slots, S.ixLen ▸ packet,
+      (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
+  have route : PercolatorVault.dispatch ACC_MEM_LO (σ S) =
+      PercolatorVault.cancelAction.run PercolatorVault.getClockSlot (Query.cursor S cancelIndex) (σ S) := by
+    refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans ?_
+    change handleCancelWithdrawVault ACC_MEM_LO (σ S) = _
+    unfold handleCancelWithdrawVault
+    rw [CheckedDispatch.bind_ok
+      (TxForward.fwd_parseStrict3 S.slots PErr.aliasedAccounts slot! (fun j _ => S.nonDup j)).run]
+    dsimp only
+    exact congrArg (fun cur => PercolatorVault.cancelAction.run PercolatorVault.getClockSlot cur (σ S)) (by
+      congr 1
+      funext i
+      cases i
+      all_goals rfl)
+  have ck := (fwd_clock_of PercolatorVault.getClockSlot) (σ S) (S.room (by decide)) (stack_aligned S)
+  let res := cancelled (recOf c receipt) c.slot
+  refine commit_exit_update2 (fs₂ :=
+      [(PvRecOff.cumShareSlots, res.cum), (PvRecOff.lastAccrualSlot, res.lastAccrual),
+       (PvRecOff.pendingWithdrawShares, 0), (PvRecOff.withdrawRequestSlot, 0),
+       (PvRecOff.withdrawUnlockSlot, 0), (PvRecOff.exitCapPayout, 0),
+       (PvRecOff.startSlot, c.slot)])
+    rfl rfl cancelWithdrawVault_safe signed funded R
+    (PercolatorVault.cancelAction.verify cancelWithdrawVault_safe cancelWithdrawVault_bounded S cancelIndex
+      STACK_MEM_HI c.slot ck.1 route) ?_ ?_ ?_
+  · refine (Query.Update2.eval_ok ..).mpr ⟨packet,
+      ⟨(recOf c receipt).pending, (vaultOf c vault).totalPending, (recOf c receipt).shares,
+       (recOf c receipt).lastAccrual, (recOf c receipt).cum⟩, ?_,
+      ⟨(vaultOf c vault).totalPending - (recOf c receipt).pending, res.cum⟩, ?_, rfl, rfl⟩
+    · svm_query_ok [PercolatorVault.cancelAction, cancelQuery]
+      exact ⟨by simp [Query.inputs, cancelIndex, exitMetas, vNeR], S.metaWritable ⟨0, slot!⟩ rfl,
+        S.metaWritable ⟨1, slot!⟩ rfl, decide_eq_true (List.mem_singleton_self _),
+        ⟨decide_eq_true R.vOwner, congrArg UInt64.ofNat R.vSize, R.vMagic⟩,
+        decide_eq_true R.rOwner, congrArg UInt64.ofNat R.rSize, R.rMagic,
+        decide_eq_true R.rVault, decide_eq_true R.rMine, rfl⟩
+    · simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
+        Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, pend, ↓reduceIte]
+      rfl
+  · intro f hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals dsimp only
+    all_goals decide
+  · intro st rSpan hSt
+    simp only [Contract.writeWords, wr_start rSpan, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan,
+      wr_pending rSpan, wr_last rSpan, wr_cum rSpan, hSt]
+    rfl
 /-- **Cancel, then re-request on an open portfolio** (`S99`): the owner's cancel commits (`ExitStep` at `S₁`), and
     a fresh `RequestWithdrawVault` commits from the cancelled chain in the same slot (`ExitStep` at the transported
     setup). The original portfolio and market data suffice for both steps.
