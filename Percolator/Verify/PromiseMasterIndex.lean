@@ -11,6 +11,7 @@ import Percolator.Verify.PromiseCoreTradeFwd
 import Percolator.Verify.PromiseGovIncRewardFwd
 import Percolator.Verify.PromiseGovernanceAndIncentives
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
+import Percolator.Verify.PromiseInsBufWithdrawCpi
 import Percolator.Verify.PromiseInsBufWithdrawFwd
 import Percolator.Verify.PromiseIncentiveClaim
 import Percolator.Verify.PromiseLinkedCoreCpi

@@ -685,6 +685,34 @@ theorem withdraw_zero_refines (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRea
   Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
     (withdraw_zero_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (by decide) zero)
 
+/-- Explicit unfolded transaction-level success iff for zero-payout `Withdraw`, composing
+    `withdraw_zero_refines` with `withdraw_enabled` for both instant (`delay = 0`) and delayed
+    (`delay > 0`) pools as well as reaped markets. -/
+theorem withdraw_zero_enabled_iff (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
+    (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0) :
+    Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) = true ↔
+      9 ≤ ix.size ∧ pool ≠ receipt ∧
+      metaIsWritable wm pool = true ∧ metaIsWritable wm receipt = true ∧ owner ∈ sg ∧
+      (c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
+      (poolOf c pool).magic = MAGIC_INS_POOL ∧
+      core = (poolOf c pool).core ∧ dex = poolDex c pool ∧ mkt = (poolOf c pool).market ∧
+      mint = poolMint c pool ∧
+      (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
+      (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).pool = pool ∧
+      (recOf c receipt).owner = owner ∧
+      0 < ixReq ix ∧ (recOf c receipt).shares ≤ (poolOf c pool).totalShares ∧
+      ixReq ix ≤ (recOf c receipt).shares ∧ 0 < (poolOf c pool).totalShares ∧
+      (0 < poolCooldown c pool → (recOf c receipt).depositSlot.toNat + (poolCooldown c pool).toNat ≤ c.slot.toNat) ∧
+      (0 < (poolOf c pool).delay →
+        0 < (recOf c receipt).pending ∧ ixReq ix ≤ (recOf c receipt).pending ∧
+        (recOf c receipt).unlock ≤ c.slot) ∧
+      withdrawMinPayout ix ≤ withdrawPayout c pool receipt mkt ix ∧
+      (0 < withdrawPayout c pool receipt mkt ix →
+        metaIsWritable wm dex = true ∧ metaIsWritable wm mkt = true ∧
+        metaIsWritable wm dest = true ∧ metaIsWritable wm vault = true ∧
+        (token = splTokenProgId ∨ token = splToken2022ProgId)) :=
+  (withdraw_zero_refines S tag zero).1.trans (withdraw_enabled S)
+
 /-- Zero-payout `Withdraw` preserves `LedgerFunds` via `CpiUpdate2.ledger_local`. -/
 theorem withdraw_zero_ledger (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
     (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0)

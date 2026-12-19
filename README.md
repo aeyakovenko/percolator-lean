@@ -724,7 +724,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   amount. [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368) proves both accounts retain their owner and length
   and finish with positive lamports.
   [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L373) proves nested success for classic SPL under the input checks in §6.9 of PROOFS.md. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1452) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1474) link a committed request and wait
-  to that withdrawal using the same receipt. The withdrawal checks, including cooldown and a
+  to that withdrawal using the same receipt. On `Query.CpiUpdate2`, [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3177), [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3342), [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3599), and [`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3668) instantiate `CpiUpdate2.verify_cpi` from pre-state ledger facts for both delayed and instant pools, proving share burns, market/DEX debits, vault/dest SPL updates, `LedgerFunds`, third-party `Protects`, and `HandlerCertified` ELF transfer. The withdrawal checks, including cooldown and a
   positive quote meeting the minimum, still apply. Token-2022 settlement remains open.
   [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L76) ·
   [`linked_core_withdraw_allowed`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L158) ·

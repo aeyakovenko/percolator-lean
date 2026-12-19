@@ -206,7 +206,8 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 3 | [`Promise6ProgCompiledRefinement`](Percolator/Verify/Promise6ProgCompiledRefinement.lean) | `1,197` |
 | 3 | [`PromiseDelayedExitFwdKit`](Percolator/Verify/PromiseDelayedExitFwdKit.lean) | `12` |
 | 3 | [`InsuranceContract`](Percolator/Verify/InsuranceContract.lean) | `270` |
-| 3 | [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean) | `413` |
+| 3 | [`PromiseInsBufDelayedExitFwd`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean) | `782` |
+| 3 | [`PromiseInsBufWithdrawCpi`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean) | `3,702` |
 | 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `1,340` |
 | 3 | [`PromiseIncentiveClaim`](Percolator/Verify/PromiseIncentiveClaim.lean) | `218` |
 | 3 | [`PromiseRewardClaimFwd`](Percolator/Verify/PromiseRewardClaimFwd.lean) | `447` |
@@ -1313,7 +1314,7 @@ successful run. Accounts are the handler's own parse and cursor chain. No layout
 | Fact | Theorem | Premise besides the run |
 |---|---|---|
 | Insurance and buffer `Withdraw` enforce `minPayout`: the Core withdraw CPI (run only when `payout > 0`) and the event carry `payout = min live capLimit ≥ minPayout` | [`handleWithdrawK_minPayout_enforced`](Percolator/Verify/PromiseCompBackwardSafety.lean#L28) | None |
-| Insurance and buffer `Withdraw` reject below `minPayout` with `IErr.minPayoutNotMet` and roll back `executeChainTxn` unchanged | [`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L699) | `Prefix 10`, tag `2`, `9 ≤ ix.size`, query succeeds and `withdrawComputeEval = .error IErr.minPayoutNotMet` |
+| Insurance and buffer `Withdraw` reject below `minPayout` with `IErr.minPayoutNotMet` and roll back `executeChainTxn` unchanged | [`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L727) | `Prefix 10`, tag `2`, `9 ≤ ix.size`, query succeeds and `withdrawComputeEval = .error IErr.minPayoutNotMet` |
 | Vault `Withdraw` pays at most the pro-rata share of spot equity: `live = burn * equity / shares` (floor), [`QueuePrice`](Percolator/Verify/PromiseCompBackwardSafety.lean#L130) gives `payout = live` with zero delay and `min live (burn * cap / pending)` otherwise, using the unlocked receipt at the queue check, and `payout ≤ equity`, with `equity` read at the state `loadFreshPvNav` ends in | [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L173) | `304 + 8 * n ≤ stackSp` at entry, `n` the account count. [`withdraw_room`](Percolator/Verify/PromiseVaultWithdrawStack.lean#L158) turns it into the 8 bytes the payout division needs (the model's `stackAlloc` never fails) |
 | Vault `Withdraw`, `Deposit` and `CancelWithdraw` need the receipt owner's signature on this program's receipt | [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L265), [`pvDeposit_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L280), [`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L303) | None |
 | LimitMatcher `CancelAll` needs the book owner's signature | [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L318) | None |
@@ -1628,12 +1629,30 @@ balance write footprint for positive-payout `CpiUpdate2.verify_cpi` instantiatio
 `payout = 0` for both queued and instant pools (`#234`), while
 [`withdraw_zero_verified`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L663),
 [`withdraw_zero_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L680),
-[`withdraw_zero_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L689), and
-[`withdraw_zero_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L732) prove validated local refinement,
-`LedgerFunds` preservation, and pinned-ELF transfer for zero-payout withdrawals (including reaped markets and
-zero-payout instant pools; positive-payout instant and queued pools await `CpiUpdate2.verify_cpi`).
-[`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L699) proves exact
+[`withdraw_zero_enabled_iff`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L691),
+[`withdraw_zero_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L717), and
+[`withdraw_zero_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L760) prove validated local refinement,
+the unfolded tx-level zero-payout enabledness iff, `LedgerFunds` preservation, and pinned-ELF transfer for
+zero-payout withdrawals (including reaped markets and zero-payout instant pools).
+[`handleWithdrawK_rejects_below_minPayout`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L727) proves exact
 `IErr.minPayoutNotMet` rejection and unchanged transaction rollback via `CpiUpdate2.run_error`.
+For positive-payout withdrawals (`0 < payout`) in
+[`PromiseInsBufWithdrawCpi`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean),
+[`withdraw_cpi_writeback`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L2904) instantiates `CpiUpdate2.CpiWriteback`
+by composing `linked_paid_exact` with `CpiWriteback.of_splTokenTransferV1`,
+[`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3177) instantiates
+`Query.CpiUpdate2.verify_cpi` consuming `withdraw_bounded` and discharging `after_req`/`after_ok` strictly from
+pre-state ledger facts (`CoreLedger`, `Registered`, `pubkeyToBytes core ∈ linked`) with zero `CoreRely` or
+post-state premises,
+[`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3342) proves unified 4-effect settlement
+for both delayed (`delay > 0`) and instant (`delay = 0`) pools (pool/receipt share burns, market cash & DEX
+bucket/vault-balance debits, classic SPL vault debit and destination credit, `LedgerFunds` preservation, and
+third-party `Contract.Protects`),
+[`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3599) specializes positive-payout
+settlement to instant pools (`delay = 0`, unconstrained `pending`), and
+[`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3668) lifts the validated positive-payout
+contract to `HandlerCertified` ELFs via `Contract.Validates.checked_result`. Core Op 9 / Op 25 `Contract`
+realization and multi-tx `LedgerTrace` composition remain open.
 
 **Repeated keys.** With enough accounts and Agave transaction bounds, repeating a required
 key among the first two cancel accounts or first four request accounts gives error 109.
