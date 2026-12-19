@@ -622,8 +622,10 @@ private theorem twoAcct_safe {ι : Type} {x : Query.Inputs ι} {v r : ι} {fs₁
   exact ⟨of_decide_eq_false ne, wrV, of_decide_eq_true ownV, fun f hf => Nat.le_trans (fit₁ f hf) vSize,
     wrR, of_decide_eq_true ownR, fun f hf => Nat.le_trans (fit₂ f hf) rSize⟩
 
-/-- Every read executed by `RequestWithdrawVault`'s fixed-account query stays inside the serialized account data,
-    including on every rejection branch (SIMD-0460). -/
+/-- Every read executed by `RequestWithdrawVault`'s fixed-account query (`requestQuery`) stays inside
+    the serialized account data, including on every rejection branch (SIMD-0460), while the dynamic
+    trailing-market `loadFreshPvNav` scan inside `requestClock` is separately guarded by runtime
+    `dataLen` checks. -/
 theorem requestWithdrawVault_bounded : PercolatorVault.requestAction.Bounded := by
   intro x _
   svm_query_bounds [PercolatorVault.requestAction, requestQuery]
@@ -635,16 +637,12 @@ theorem requestWithdrawVault_safe : PercolatorVault.requestAction.Safe := by
   svm_query_ok [PercolatorVault.requestAction, requestQuery] at read
   obtain ⟨ne, wrV, wrR, _, ⟨ownV, szV, _⟩, _, ownR, szR, _⟩ := read
   refine twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
-  · intro f hf
-    simp [PercolatorVault.requestAction, Writes.put, Writes.nil] at hf
-    rcases hf with rfl
-    dsimp only
-    decide
-  · intro f hf
-    simp [PercolatorVault.requestAction, Writes.put, Writes.nil] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals dsimp only
-    all_goals decide
+  all_goals intro f hf
+  all_goals simp only [PercolatorVault.requestAction, Writes.put, Writes.nil, List.mem_cons,
+    List.not_mem_nil, or_false] at hf
+  all_goals rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals dsimp only
+  all_goals decide
 
 /-- Every read executed by `CancelWithdrawVault`'s query stays inside the serialized account data,
     including on every rejection branch (SIMD-0460). -/
@@ -659,16 +657,12 @@ theorem cancelWithdrawVault_safe : PercolatorVault.cancelAction.Safe := by
   svm_query_ok [PercolatorVault.cancelAction, cancelQuery] at read
   obtain ⟨ne, wrV, wrR, _, ⟨ownV, szV, _⟩, ownR, szR, _⟩ := read
   refine twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
-  · intro f hf
-    simp [PercolatorVault.cancelAction, Writes.put, Writes.nil] at hf
-    rcases hf with rfl
-    dsimp only
-    decide
-  · intro f hf
-    simp [PercolatorVault.cancelAction, Writes.put, Writes.nil] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals dsimp only
-    all_goals decide
+  all_goals intro f hf
+  all_goals simp only [PercolatorVault.cancelAction, Writes.put, Writes.nil, List.mem_cons,
+    List.not_mem_nil, or_false] at hf
+  all_goals rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals dsimp only
+  all_goals decide
 
 def requestIndex : RequestPos → Fin (RM).length
   | .vault => ⟨0, slot!⟩
@@ -697,13 +691,18 @@ private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.
         (S.slots.dataPtr (index u.first)) (S.slots.dataPtr (index u.second)) S.slots.sPre))
     (hEval : u.eval (Query.inputs c (exitMetas vault receipt owner ow tail) [owner] ix pid index) c.slot =
       .ok ([(PvOff.totalPendingShares, newPend)], fs₂))
-    (fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ PvRec.size.toNat)
     (hRec : ∀ st : SvmState, SpanValid (rd S) PvRec.size → PvRec.read st (rd S) = recOf c receipt →
       PvRec.read (Contract.writeWords (rd S) st fs₂) (rd S) = res) :
     ∃ t, ExitStep P pid PercolatorVault.dispatch S exitD t ∧
       recOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) receipt = res ∧
       vaultOf (commitTx c (exitMetas vault receipt owner ow tail) [owner] t) vault =
         { vaultOf c vault with totalPending := newPend } := by
+  have fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ PvRec.size.toNat := by
+    have hFit := (safe _ _ _ _ hEval).2.2.2.2.2.2
+    intro f hf
+    have hf' := hFit f hf
+    simp only [Query.inputs, hj, exitMetas, List.getElem_cons_succ, List.getElem_cons_zero] at hf'
+    exact R.rSize ▸ hf'
   have ⟨fv, fr⟩ : _ ∧ _ := ⟨S.facts 0 slot!, S.facts 1 slot!⟩
   have ⟨vfit, rfit⟩ : PvVault.size.toNat ≤ (S.slots.acct ⟨0, slot!⟩).data.size ∧
       PvRec.size.toNat ≤ (S.slots.acct ⟨1, slot!⟩).data.size := ⟨Nat.le_of_eq R.vSize.symm, Nat.le_of_eq R.rSize.symm⟩
@@ -836,7 +835,7 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
        (PvRecOff.withdrawUnlockSlot, res.unlock), (PvRecOff.exitCapPayout, res.exitCap)])
     rfl rfl requestWithdrawVault_safe signed funded R
     (PercolatorVault.requestAction.verify requestWithdrawVault_safe requestWithdrawVault_bounded S requestIndex
-      STACK_MEM_HI c.slot time route) ?_ ?_ ?_
+      STACK_MEM_HI c.slot time route) ?_ ?_
   · have hEqCap : (if equity (pflOf c pfl) == 0 then
         (Pure.pure (f := Query.Scalar) 0) else
         Query.Scalar.mulDiv (ixReq ix) (equity (pflOf c pfl)) (vaultOf c vault).totalShares).eval =
@@ -880,11 +879,6 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
             (recOf c receipt).shares - (recOf c receipt).pending else 0) = (recOf c receipt).shares := by
           simp [idle]
         simp only [res, requested, accrued, hAct]
-  · intro f hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals dsimp only
-    all_goals decide
   · intro st rSpan hSt
     simp only [Contract.writeWords, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan, wr_pending rSpan,
       wr_last rSpan, wr_cum rSpan, hSt]
@@ -948,7 +942,7 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
        (PvRecOff.startSlot, c.slot)])
     rfl rfl cancelWithdrawVault_safe signed funded R
     (PercolatorVault.cancelAction.verify cancelWithdrawVault_safe cancelWithdrawVault_bounded S cancelIndex
-      STACK_MEM_HI c.slot ck.1 route) ?_ ?_ ?_
+      STACK_MEM_HI c.slot ck.1 route) ?_ ?_
   · refine (Query.Update2.eval_ok ..).mpr ⟨packet,
       ⟨(recOf c receipt).pending, (vaultOf c vault).totalPending, (recOf c receipt).shares,
        (recOf c receipt).lastAccrual, (recOf c receipt).cum⟩, ?_,
@@ -962,11 +956,6 @@ theorem vault_cancel_withdraw_exists (S : LocalTxSetup c (exitMetas vault receip
     · simp only [PercolatorVault.cancelAction, cancelCompute, Query.Scalar.bind, Query.Scalar.sub,
         Pure.pure, Query.Scalar.pure, Bind.bind, Except.bind, pend, ↓reduceIte]
       rfl
-  · intro f hf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals dsimp only
-    all_goals decide
   · intro st rSpan hSt
     simp only [Contract.writeWords, wr_start rSpan, wr_cap rSpan, wr_unlock rSpan, wr_request rSpan,
       wr_pending rSpan, wr_last rSpan, wr_cum rSpan, hSt]

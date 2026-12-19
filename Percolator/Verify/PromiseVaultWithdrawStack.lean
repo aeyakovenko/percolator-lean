@@ -156,16 +156,16 @@ private theorem mktCount_le {v : Ptr} {pfl : AccountView} {n k : UInt64} {s t : 
     frame (`40`), the market-context frame (`24`), `loadFreshPvNav` (`192`) and the live-spot check
     (`40 + 8 * nMk`, `nMk + 11 ≤ n`). `n` is the account count the handler read at `input`. -/
 theorem withdraw_room {input v mCtx a b prog : Ptr} {vault pfl perc : AccountView} {ix : LeanSVM.ByteSlice}
-    {n slot off val nMk : UInt64} {r : UInt64 × UInt64} {s c p navIn spotIn priceIn : SvmState}
+    {n slot nMk : UInt64} {r : UInt64 × UInt64} {s c navIn spotIn priceIn : SvmState}
     (hSp : 304 + 8 * (s.readU64 input).toNat ≤ s.stackSp.toNat)
     (hp : parseIxOnly input s = .ok (n, vault, ix, prog) s) (hn : 11 ≤ n)
-    (hClock : PercolatorVault.getClockSlot s = .ok slot c) (hPend : storeU64 v off val c = .ok () p)
-    (hMk : pvDepositMktCount v pfl (n - 1) p = .ok nMk p)
+    (hClock : PercolatorVault.getClockSlot s = .ok slot c)
+    (hMk : pvDepositMktCount v pfl (n - 1) c = .ok nMk c)
     (hCtx : (do let m ← stackAlloc 24
                 storeU64 m 0 a
                 storeU64 m 8 b
                 storeU64 m 16 nMk
-                pure m) p = .ok mCtx navIn)
+                pure m) c = .ok mCtx navIn)
     (hNav : loadFreshPvNav v pfl perc mCtx slot 0 navIn = .ok r spotIn)
     (hSpot : pvCheckDepositSpotAligned v pfl perc mCtx true spotIn = .ok () priceIn) :
     16 ≤ priceIn.stackSp.toNat := by
@@ -180,16 +180,13 @@ theorem withdraw_room {input v mCtx a b prog : Ptr} {vault pfl perc : AccountVie
     unfold PercolatorVault.getClockSlot
     simpa only [bind_assoc] using ActFrame.clockWrap fun _ _ => PureM.bind PureOp.pureM fun _ => PureOp.pureM
   have c1 := (clock s slot c (by omega) hClock).stack.1
-  cases (storeU64_ok_iff ..).mp hPend
-  have c2 : (c.writeU64 (v + off) val).stackSp.toNat = c.stackSp.toNat := rfl
-  generalize c.writeU64 (v + off) val = p at *
   simp only [bind_ok_iff, stackAlloc_ok_iff, storeU64_ok_iff, pure_ok_iff] at hCtx
   obtain ⟨m, _, ⟨em, rfl⟩, _, _, rfl, _, _, rfl, _, navIn, e3, rfl, rfl⟩ := hCtx
   have rd : navIn.readU64 (mCtx + 16) = nMk := e3 ▸ SvmState.readU64_writeU64_same _ _ _
   have sp3 : navIn.stackSp.toNat = mCtx.toNat := e3 ▸ rfl
   clear e3
-  have lt := p.stackSp.toNat_lt
-  have sub : mCtx.toNat = p.stackSp.toNat - 24 := em ▸ subNat _ _ 24 rfl (by omega)
+  have lt := c.stackSp.toNat_lt
+  have sub : mCtx.toNat = c.stackSp.toNat - 24 := em ▸ subNat _ _ 24 rfl (by omega)
   have at16 : (mCtx + 16).toNat = mCtx.toNat + 16 :=
     (UInt64.toNat_add mCtx 16).trans (Nat.mod_eq_of_lt (show mCtx.toNat + 16 < 2 ^ 64 by omega))
   have nP := navUses v pfl perc mCtx slot 0 navIn r spotIn (by omega) hNav

@@ -28,7 +28,7 @@ local macro "pstep " h:ident : tactic => `(tactic| obtain ⟨_, -, $h⟩ := bind
 theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : SvmState}
     (run : handleWithdrawK kind input s = .ok () t) :
     insAccounts% destTok, parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ cursorChain% destTok,
-      ∃ (curSlot capLimit live : UInt64) (s1 : SvmState) (plan : WithdrawPlan),
+      ∃ (curSlot capLimit live : UInt64) (s1 : SvmState) (plan : InsuranceModule.WithdrawPlan),
         let burn := s.readU64 (ix.ptr + 1)
         let curSh := s.readU64 (receipt.dataPtr + InsRecOff.shares)
         let oldMin := s.readU64 (receipt.dataPtr + InsRecOff.minShares)
@@ -92,7 +92,7 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
     rw [hP.planEq]
     rfl
   have hTot : plan.newTotSh = s.readU64 (pool.dataPtr + InsPoolOff.totalShares) - s.readU64 (ix.ptr + 1) := by
-    rw [hP.planEq, mkWithdrawPlan, hR.totEq, hR.burnEq]
+    rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.totEq, hR.burnEq]
   refine ⟨n, pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg, ix, progId,
     hparse, hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, curSlot, capLimit, livePayout, s1, plan,
     hClk, fun hcd => hR.depEq ▸ hR.cdEq ▸ hP.cdOk (hR.cdEq.symm ▸ hcd),
@@ -103,18 +103,18 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
     hR.totEq ▸ hP.totPos,
     by rw [hP.liveEq, hR.burnEq, hR.insEq, hR.totEq],
     hPay, hTot,
-    by rw [hP.planEq, mkWithdrawPlan, hR.curEq, hR.burnEq],
-    by rw [hP.planEq, mkWithdrawPlan, hR.curEq, hR.burnEq, hR.oldMinEq],
-    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq],
-    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.reqSlotEq],
-    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.unlockEq],
-    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.capEq],
+    by rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.curEq, hR.burnEq],
+    by rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.curEq, hR.burnEq, hR.oldMinEq],
+    by rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq],
+    by rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.reqSlotEq],
+    by rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.unlockEq],
+    by rw [hP.planEq, InsuranceModule.mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.capEq],
     hPay ▸ hR.minEq ▸ hP.minOk,
     fun hPos => by
       obtain ⟨hD, hM, hDst, hV, hT⟩ := hP.gatesOk (hPay.symm ▸ hPos)
       exact ⟨hR.wDexEq ▸ hD, hR.wMktEq ▸ hM, hR.wDestEq ▸ hDst, hR.wVaultEq ▸ hV,
         of_decide_eq_true (hR.tokOkEq ▸ hT)⟩, ?_⟩
-  dsimp only [withdrawAfter] at hAfter
+  dsimp only [InsuranceModule.withdrawAfter] at hAfter
   rwa [hPay, hTot, hR.burnEq, hR.insEq, hR.bumpEq] at hAfter
 
 set_option hygiene false in
@@ -134,47 +134,57 @@ def QueuePrice (s : SvmState) (r : Ptr) (delay burn live slot out : UInt64) : Pr
     0 < pending ∧ burn ≤ pending ∧ s.readU64 (r + PvRecOff.withdrawUnlockSlot) ≤ slot ∧
     out.toNat = min live.toNat cap ∧ (cap ≤ out.toNat ↔ cap ≤ live.toNat))
 
-private theorem queued_price {r : Ptr} {delay burn live slot out : UInt64} {s t : SvmState}
-    (room : 8 ≤ s.stackSp.toNat) (h : pvQueuedPayout r delay burn live slot s = .ok out t) :
-    QueuePrice s r delay burn live slot out := by
-  unfold pvQueuedPayout pvExitCapLimit at h
-  unfold QueuePrice
-  split at h
-  · svm_peel_ext_all h
-    obtain ⟨limit, _, div, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨rfl, -⟩ := (pure_ok_iff ..).mp h
-    have eq := (Math.mulDiv64_ok_spec _ _ _ _ _ _ room div).2.1
-    split
-    all_goals grind
-  · obtain ⟨rfl, -⟩ := (pure_ok_iff ..).mp h
-    exact ⟨UInt64.le_refl _, fun _ => rfl, fun hd => absurd hd (by assumption)⟩
-
 private theorem queue_room {cap burn shares live : UInt64} {s t : SvmState} (room : 16 ≤ s.stackSp.toNat)
-    (h : (if cap == 0 then pure 0 else Math.mulDiv64 burn cap shares) s = .ok live t) : 8 ≤ t.stackSp.toNat := by
-  split at h
-  · cases ((pure_ok_iff ..).mp h).2
+    (h : Math.mulDiv64 burn cap shares s = .ok live t) : 8 ≤ t.stackSp.toNat := by
+  rcases (Math.mulDiv64_ok_spec _ _ _ _ _ _ (by omega) h).2.2.1 with sp | sp
+  · rw [sp]
     omega
-  · rcases (Math.mulDiv64_ok_spec _ _ _ _ _ _ (by omega) h).2.2.1 with sp | sp
-    · rw [sp]
-      omega
-    · have fits : (8 : UInt64).toNat ≤ s.stackSp.toNat := Nat.le_trans (by decide) room
-      rw [sp, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr fits)]
-      change 8 ≤ s.stackSp.toNat - 8
-      omega
+  · have fits : (8 : UInt64).toNat ≤ s.stackSp.toNat := Nat.le_trans (by decide) room
+    rw [sp, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr fits)]
+    change 8 ≤ s.stackSp.toNat - 8
+    omega
+
+private theorem pvWithdrawQuery_ok {p : Query.Cursor PercolatorVault.WithdrawPos} {s sQ : SvmState}
+    {a : PercolatorVault.WithdrawRead} (h : PercolatorVault.withdrawQuery.run p s = .ok a sQ) :
+    s = sQ ∧
+    a.burnSh = s.readU64 (p.ix.ptr + 1) ∧
+    a.totSh = s.readU64 ((p.slot .vault).dataPtr + PvOff.totalShares) ∧
+    a.delay = s.readU64 ((p.slot .vault).dataPtr + PvOff.withdrawDelaySlots) ∧
+    a.pendingSh = s.readU64 ((p.slot .receipt).dataPtr + PvRecOff.pendingWithdrawShares) ∧
+    a.curSh = s.readU64 ((p.slot .receipt).dataPtr + PvRecOff.shares) ∧
+    a.unlockSlot = s.readU64 ((p.slot .receipt).dataPtr + PvRecOff.withdrawUnlockSlot) ∧
+    a.exitCap = s.readU64 ((p.slot .receipt).dataPtr + PvRecOff.exitCapPayout) ∧
+    a.freeCap = s.readU64 ((p.slot .vaultPfl).dataPtr + PflOff.capital) ∧
+    a.lockedMm = s.readU64 ((p.slot .vaultPfl).dataPtr + PflOff.totalLockedMm) := by
+  have qBind : ∀ {α β} (q : Query PercolatorVault.WithdrawPos 9 α) (f : α → Query PercolatorVault.WithdrawPos 9 β)
+      (p : Query.Cursor PercolatorVault.WithdrawPos),
+      (q >>= f).run p = (q.run p >>= fun a => (f a).run p) := fun _ _ _ => rfl
+  simp only [PercolatorVault.withdrawQuery, qBind, Query.check, Query.same, Query.writable, Query.signer,
+    Query.specialize, Query.size, Query.tag, Query.word, Query.byte, Query.arg, Query.pure,
+    Query.Key.ptr, Pure.pure, pvCheckTokenProg] at h
+  svm_peel_ext_all h
+  obtain ⟨ha, rfl⟩ := (pure_ok_iff ..).mp h
+  exact ⟨rfl, congrArg PercolatorVault.WithdrawRead.burnSh ha, congrArg PercolatorVault.WithdrawRead.totSh ha,
+    congrArg PercolatorVault.WithdrawRead.delay ha, congrArg PercolatorVault.WithdrawRead.pendingSh ha,
+    congrArg PercolatorVault.WithdrawRead.curSh ha, congrArg PercolatorVault.WithdrawRead.unlockSlot ha,
+    congrArg PercolatorVault.WithdrawRead.exitCap ha, congrArg PercolatorVault.WithdrawRead.freeCap ha,
+    congrArg PercolatorVault.WithdrawRead.lockedMm ha⟩
 
 /-- **Vault `Withdraw` pays at most the pro-rata share of spot equity.** The conclusion is the handler's own chain
-    of steps from `s` to `t`. The clock read `s → c`, the pending-share store `c → p` and the market-context frame
-    `p → navIn` are its only writes ahead of `loadFreshPvNav`, which ends in `spotIn` with `cap = equity`. The
-    live-spot alignment check passes on that same `spotIn`, `live` is priced at `priceIn`, the queue gate gives
-    `QueuePrice`, and from `mid` the Core `WithdrawCollateral` CPI runs for exactly `payout` (only when
-    `payout > 0`) and the exit gate. `hSp` is the only premise besides the run: the entry stack pointer leaves
-    `304 + 8 * n` bytes, `n` the account count at `input` (the model's `stackAlloc` never fails, and the live-spot
-    check may run one `8`-byte division per trailing market). -/
+    of steps from `s` to `t`. `withdrawQuery` reads all fixed accounts at `s`, `withdrawClock` runs the clock read
+    `s → c`, the market-context frame `c → navIn`, `loadFreshPvNav` (`navIn → spotIn` with `capNav = equityOf spotIn`),
+    and live-spot alignment (`spotIn → priceIn`). `withdrawComputeRun` prices `live` against `equityOf s`, enforces
+    `QueuePrice` at `s`, writes vault and receipt via `withdrawVaultWrites`/`withdrawReceiptWrites`, and from `mid`
+    runs the Core `WithdrawCollateral` CPI for exactly `b.payout` (only when `b.payout > 0`) and the exit gate.
+    `hSp` is the only premise besides the run: the entry stack pointer leaves `304 + 8 * n` bytes, `n` the account
+    count at `input` (the model's `stackAlloc` never fails, and the live-spot check may run one `8`-byte division per
+    trailing market). -/
 theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
     (hSp : 304 + 8 * (s.readU64 input).toNat ≤ s.stackSp.toNat) (run : handleWithdrawVault input s = .ok () t) :
     ∃ (n : UInt64) (vault receipt owner destTok dex pfl auth mint dexVault tokProg percProg : AccountView)
-      (ix : LeanSVM.ByteSlice) (prog mktStart mCtx : Ptr) (slot nMk cap nav live payout : UInt64)
-      (c p navIn spotIn priceIn queueIn queueOut accrued burned mid : SvmState),
+      (ix : LeanSVM.ByteSlice) (prog mktStart mCtx : Ptr) (slot nMk cap capNav nav live : UInt64)
+      (a : PercolatorVault.WithdrawRead) (b : PercolatorVault.WithdrawPlan)
+      (c navIn spotIn priceIn queueIn queueOut afterWrites mid : SvmState),
       parseIxOnly input s = .ok (n, vault, ix, prog) s ∧ vault.nextCursor s = .ok receipt s ∧
       receipt.nextCursor s = .ok owner s ∧ owner.nextCursor s = .ok destTok s ∧ destTok.nextCursor s = .ok dex s ∧
       dex.nextCursor s = .ok pfl s ∧ pfl.nextCursor s = .ok auth s ∧ auth.nextCursor s = .ok mint s ∧
@@ -182,30 +192,33 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
       tokProg.nextCursor s = .ok percProg s ∧
       let v := vault.dataPtr
       let r := receipt.dataPtr
-      let pend := c.readU64 (r + PvRecOff.pendingWithdrawShares)
-      let burn := priceIn.readU64 (ix.ptr + 1)
-      let shares := priceIn.readU64 (v + PvOff.totalShares)
-      let equity := equityOf pfl.dataPtr spotIn
+      let burn := s.readU64 (ix.ptr + 1)
+      let shares := s.readU64 (v + PvOff.totalShares)
+      let equity := equityOf pfl.dataPtr s
       PercolatorVault.getClockSlot s = .ok slot c ∧
-      storeU64 v PvOff.totalPendingShares (c.readU64 (v + PvOff.totalPendingShares) -
-        if c.readU64 (ix.ptr + 1) ≥ pend then pend else c.readU64 (ix.ptr + 1)) c = .ok () p ∧
-      pvDepositMktCount v pfl (n - 1) p = .ok nMk p ∧
-      (if n > 11 then percProg.nextCursor else pure 0) p = .ok mktStart p ∧
+      pvDepositMktCount v pfl (n - 1) c = .ok nMk c ∧
+      (if n > 11 then percProg.nextCursor else pure 0) c = .ok mktStart c ∧
       (do let m ← stackAlloc 24
           storeU64 m 0 mktStart
           storeU64 m 8 percProg.keyPtr
           storeU64 m 16 nMk
-          pure m) p = .ok mCtx navIn ∧
-      loadFreshPvNav v pfl percProg mCtx slot 0 navIn = .ok (cap, nav) spotIn ∧ cap.toNat = equity ∧
-      pvCheckDepositSpotAligned v pfl percProg mCtx true spotIn = .ok () priceIn ∧ 0 < burn ∧ burn ≤ shares ∧
-      (if cap == 0 then pure 0 else Math.mulDiv64 burn cap shares) priceIn = .ok live queueIn ∧
-      live.toNat = burn.toNat * equity / shares.toNat ∧ payout.toNat ≤ equity ∧
-      pvQueuedPayout r (queueIn.readU64 (v + PvOff.withdrawDelaySlots)) burn live slot queueIn = .ok payout queueOut ∧
-      QueuePrice queueIn r (queueIn.readU64 (v + PvOff.withdrawDelaySlots)) burn live slot payout ∧
-      accruePvReceipt r slot queueOut = .ok () accrued ∧
-      storeU64 v PvOff.totalShares (shares - burn) accrued = .ok () burned ∧
-      pvApplyWithdrawReceipt receipt owner (priceIn.readU64 (r + PvRecOff.shares) - burn) burn burned = .ok () mid ∧
-      (do if payout > 0 then
+          pure m) c = .ok mCtx navIn ∧
+      loadFreshPvNav v pfl percProg mCtx slot 0 navIn = .ok (capNav, nav) spotIn ∧
+      capNav.toNat = equityOf pfl.dataPtr spotIn ∧
+      pvCheckDepositSpotAligned v pfl percProg mCtx true spotIn = .ok () priceIn ∧
+      0 < burn ∧ burn ≤ shares ∧ cap.toNat = equity ∧
+      Math.mulDiv64 burn cap shares priceIn = .ok live queueIn ∧
+      live.toNat = burn.toNat * equity / shares.toNat ∧ b.payout.toNat ≤ equity ∧
+      QueuePrice s r (s.readU64 (v + PvOff.withdrawDelaySlots)) burn live slot b.payout ∧
+      ((withdrawVaultWrites a slot b).emit v
+        ((withdrawReceiptWrites a slot b).emit r (pure ()))) queueOut = .ok () afterWrites ∧
+      (if b.newRecSh == 0 then pvCloseReceipt receipt owner else pure ()) afterWrites = .ok () mid ∧
+      (do if b.payout > 0 then
+            let nBox ← stackAlloc 8
+            storeU64 nBox 0 (if a.preIm == 0 then n - 11 else (n - 12) >>> 1)
+            let nMkts ← loadU64 nBox 0
+            SolanaM.require (nMkts ≤ MAX_LEGS) PErr.invalidParams
+            SolanaM.require (n ≥ 11 + nMkts) Err.notEnoughAccountKeys
             let accs7 ← stackAlloc 56
             storeU64 accs7 0 dex
             storeU64 accs7 8 pfl
@@ -214,52 +227,106 @@ theorem handleWithdrawVault_payout_le_spot_equity {input : Ptr} {s t : SvmState}
             storeU64 accs7 32 mint
             storeU64 accs7 40 dexVault
             storeU64 accs7 48 tokProg
-            let bump ← loadU8 v PvOff.pdaBump
-            cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral payout vault.keyPtr bump 1 mktStart
-              (if c.readU64 (pfl.dataPtr + PflOff.totalIm) == 0 then n - 11 else navIn.readU64 (mCtx + 16))
-          pvRequireExitGate pfl.dataPtr payout) mid = .ok () t := by
+            if n > 11 && nMkts > 0 then
+              let mktStart' ← percProg.nextCursor
+              cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral b.payout vault.keyPtr a.bump 1 mktStart' nMkts
+            else
+              cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral b.payout vault.keyPtr a.bump 1 0 0
+          pvRequireExitGate pfl.dataPtr b.payout) mid = .ok () t := by
   unfold handleWithdrawVault at run
   pvHead run
   (iterate 8 svm_peel_step_ext run)
   rename_i destTok h3 dex h4 pfl h5 auth h6 mint h7 dexVault h8 tokProg h9 percProg h10
-  (repeat pstep run)
-  obtain ⟨slot, c, hClock, run⟩ := (bind_ok_iff ..).mp run
-  (iterate 4 pstep run)
-  replace run := SvmPeel.bind_loadU64_ok run
-  (iterate 2 pstep run)
-  (iterate 3 replace run := SvmPeel.bind_loadU64_ok run)
-  obtain ⟨⟨⟩, p, hPend, run⟩ := (bind_ok_iff ..).mp (SvmPeel.bind_checkedSub64_ok run).2
-  unfold pvDepositMktCount at run
-  obtain ⟨nMk, hMk, run⟩ := bind_pureM_ok run
-  dsimp only at run
-  obtain ⟨mktStart, hMs, run⟩ := bind_pureM_ok (iteJoin run)
-  obtain ⟨mCtx, navIn, hCtx, run⟩ := (bind_ok_iff ..).mp (show ((stackAlloc 24 >>= fun m =>
-      storeU64 m 0 _ >>= fun _ => storeU64 m 8 _ >>= fun _ => storeU64 m 16 _ >>= fun _ => pure m) >>= _) p = _ by
+  (iterate 11 pstep run)
+  dsimp only [Query.CpiUpdate2.run, PercolatorVault.withdrawAction, PercolatorVault.withdrawCompute] at run
+  obtain ⟨_, run⟩ := SvmPeel.bind_require_ok run
+  obtain ⟨a, sQ, hQ, run1⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨rfl, hBurn, hTot, hDel, hPend, hCur, hUnl, hCap, hFree, hLock⟩ := pvWithdrawQuery_ok hQ
+  dsimp only at hBurn hTot hDel hPend hCur hUnl hCap hFree hLock
+  dsimp only [withdrawClock] at run1
+  obtain ⟨slot, priceIn, hClk, run2⟩ := (bind_ok_iff ..).mp run1
+  obtain ⟨slot', c, hClock, hClk⟩ := (bind_ok_iff ..).mp hClk
+  replace hClk := SvmPeel.bind_loadU64_ok hClk
+  unfold pvDepositMktCount at hClk
+  obtain ⟨nMk, hMk, hClk⟩ := bind_pureM_ok hClk
+  obtain ⟨mktStart, hMs, hClk⟩ := bind_pureM_ok (iteJoin hClk)
+  obtain ⟨mCtx, navIn, hCtx, hClk⟩ := (bind_ok_iff ..).mp (show ((stackAlloc 24 >>= fun m =>
+      storeU64 m 0 _ >>= fun _ => storeU64 m 8 _ >>= fun _ => storeU64 m 16 _ >>= fun _ => pure m) >>= _) c = _ by
     simp only [bind_assoc, pure_bind]
-    exact run)
-  replace run := SvmPeel.bind_loadU64_ok run
-  (iterate 2 pstep run)
-  obtain ⟨⟨cap, nav⟩, spotIn, hNav, run⟩ := (bind_ok_iff ..).mp run
-  obtain ⟨⟨⟩, priceIn, hSpot, run⟩ := (bind_ok_iff ..).mp run
-  (iterate 3 replace run := SvmPeel.bind_loadU64_ok run)
-  obtain ⟨hb, run⟩ := SvmPeel.bind_require_ok run
+    exact hClk)
+  replace hClk := SvmPeel.bind_loadU64_ok hClk
+  (iterate 2 pstep hClk)
+  obtain ⟨⟨capNav, nav⟩, spotIn, hNav, hClk⟩ := (bind_ok_iff ..).mp hClk
+  obtain ⟨⟨⟩, priceIn', hSpot, hClk⟩ := (bind_ok_iff ..).mp hClk
+  obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hClk
+  dsimp only [PercolatorVault.withdrawComputeRun] at run2
+  obtain ⟨b, queueOut, hComp, run3⟩ := (bind_ok_iff ..).mp run2
+  (iterate 4 pstep hComp)
+  obtain ⟨hb, hComp⟩ := SvmPeel.bind_require_ok hComp
   simp only [Bool.and_eq_true, decide_eq_true_eq] at hb
-  obtain ⟨live, queueIn, hLive, run⟩ := (bind_ok_iff ..).mp (iteJoin run)
-  obtain ⟨payout, queueOut, hQueue, run⟩ := (bind_ok_iff ..).mp (SvmPeel.bind_loadU64_ok run)
-  obtain ⟨⟨⟩, accrued, hAccrue, run⟩ := (bind_ok_iff ..).mp run
-  obtain ⟨⟨⟩, burned, hBurn, run⟩ := (bind_ok_iff ..).mp run
-  obtain ⟨⟨⟩, mid, hApply, run⟩ := (bind_ok_iff ..).mp run
-  have hCap : cap.toNat = equityOf (AccountView.dataPtr pfl) spotIn := (freshNav hNav).1
+  obtain ⟨hCapFit, hComp⟩ := SvmPeel.bind_checkedAdd64_ok hComp
+  obtain ⟨live, queueIn, hLive, hComp⟩ := (bind_ok_iff ..).mp hComp
+  obtain ⟨hD1, hComp⟩ := SvmPeel.bind_require_ok hComp
+  obtain ⟨hD2, hComp⟩ := SvmPeel.bind_require_ok hComp
+  obtain ⟨hD3, hComp⟩ := SvmPeel.bind_require_ok hComp
+  obtain ⟨usedCap, queueOut', hUsed, hComp⟩ := (bind_ok_iff ..).mp hComp
+  obtain ⟨hbEq, rfl⟩ := (pure_ok_iff ..).mp hComp
+  have hWrites : ∀ (a : PercolatorVault.WithdrawRead) (b : PercolatorVault.WithdrawPlan) (st : SvmState)
+      (k : SolanaM Unit),
+      ((withdrawVaultWrites a slot b).emit (AccountView.dataPtr vault)
+        ((withdrawReceiptWrites a slot b).emit (AccountView.dataPtr receipt) k)) st =
+      (((withdrawVaultWrites a slot b).emit (AccountView.dataPtr vault)
+        ((withdrawReceiptWrites a slot b).emit (AccountView.dataPtr receipt) (pure ()))) >>= fun _ => k) st := by
+    intro a b st k
+    simp only [withdrawVaultWrites, PercolatorVault.withdrawReceiptWrites, Writes.put, Writes.nil,
+      bind_assoc, pure_bind]
+  rw [hWrites] at run3
+  obtain ⟨⟨⟩, afterWrites, hW, run4⟩ := (bind_ok_iff ..).mp run3
+  dsimp only [PercolatorVault.withdrawAfter] at run4
+  obtain ⟨⟨⟩, mid, hMid, run5⟩ := (bind_ok_iff ..).mp (iteJoinPure run4)
+  have hCapNav : capNav.toNat = equityOf (AccountView.dataPtr pfl) spotIn := (freshNav hNav).1
+  rw [hFree, hLock] at hCapFit hLive
+  rw [hBurn, hTot] at hb hLive
+  have hCapEq : (s.readU64 (AccountView.dataPtr pfl + PflOff.capital) +
+      s.readU64 (AccountView.dataPtr pfl + PflOff.totalLockedMm)).toNat =
+      equityOf (AccountView.dataPtr pfl) s := MathAuto.toNat_add_eq hCapFit
   have hSh := UInt64.le_trans hb.1.1.2 hb.1.2
-  simp only [Bool.and_eq_true, decide_eq_true_eq] at hn
-  have room := PromiseVaultWithdrawStack.withdraw_room hSp hp hn.1 hClock hPend hMk hCtx hNav hSpot
-  have price := queued_price (queue_room room hLive) hQueue
-  have hEq := hCap ▸ liveFloor (Nat.le_trans (by decide) room) hLive
-  refine ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hp, h1, h2,
-    h3, h4, h5, h6, h7, h8, h9, h10, hClock, hPend, hMk, hMs, hCtx, hNav, hCap, hSpot, hb.1.1.1, hSh, hLive,
-    hEq, Nat.le_trans (hEq ▸ UInt64.le_iff_toNat_le.mp price.1)
+  have room := PromiseVaultWithdrawStack.withdraw_room hSp hp (decide_eq_true_eq.mp hn) hClock hMk hCtx hNav hSpot
+  have hEq : live.toNat = (s.readU64 (ix.ptr + 1)).toNat * equityOf (AccountView.dataPtr pfl) s /
+      (s.readU64 (vault.dataPtr + PvOff.totalShares)).toNat := by
+    rw [← hCapEq]
+    exact (Math.mulDiv64_ok_spec _ _ _ _ _ _ (Nat.le_trans (by decide) room) hLive).2.1
+  have price : QueuePrice s (AccountView.dataPtr receipt) (s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots))
+      (s.readU64 (ix.ptr + 1)) live slot b.payout := by
+    rw [hbEq]
+    unfold QueuePrice
+    dsimp only [PercolatorVault.mkWithdrawPlan]
+    simp only [hDel, hCur, hBurn, hPend, hCap, hUnl] at hD1 hD2 hD3 hUsed ⊢
+    by_cases hd : s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) > 0
+    · have hne : s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots) ≠ 0 := (UInt64.ne_of_lt hd).symm
+      simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, hne, false_or] at hD1 hD2 hD3
+      have hNeed : pvNeedCap (s.readU64 (vault.dataPtr + PvOff.withdrawDelaySlots))
+          (s.readU64 (AccountView.dataPtr receipt + PvRecOff.shares)) (s.readU64 (ix.ptr + 1))
+          (s.readU64 (AccountView.dataPtr receipt + PvRecOff.pendingWithdrawShares)) = 1 := by
+        unfold pvNeedCap
+        simp [hd]
+      rw [hNeed] at hUsed
+      simp only [show ((1 : UInt64) != 0) = true from rfl, ↓reduceIte] at hUsed
+      have hU := (Math.mulDiv64_ok_spec _ _ _ _ _ _ (queue_room room hLive) hUsed).2.1
+      simp only [hd, ↓reduceIte]
+      split
+      all_goals grind
+    · simp only [hd, ↓reduceIte]
+      exact ⟨UInt64.le_refl _, fun _ => trivial, fun hpos => hpos.elim⟩
+  refine ⟨n, vault, receipt, owner, destTok, dex, pfl, auth, mint, dexVault, tokProg, percProg,
+    ix, prog, mktStart, mCtx, slot, nMk,
+    s.readU64 (AccountView.dataPtr pfl + PflOff.capital) + s.readU64 (AccountView.dataPtr pfl + PflOff.totalLockedMm),
+    capNav, nav, live, a, b, c, navIn, spotIn, priceIn, queueIn, queueOut, afterWrites, mid,
+    hp, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hClock, hMk, hMs, hCtx, hNav, hCapNav, hSpot,
+    hb.1.1.1, hSh, hCapEq, hLive, hEq,
+    Nat.le_trans (hEq ▸ UInt64.le_iff_toNat_le.mp price.1)
       (Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (UInt64.le_iff_toNat_le.mp hSh))),
-    hQueue, price, hAccrue, hBurn, hApply, run⟩
+    price, hW, hMid, run5⟩
 
 /-- **Vault `Withdraw`**: `owner` signed, and `receipt` is this program's `MAGIC_PVREC` of `vault` recording `owner`. -/
 theorem pvWithdraw_requires_owner_signer {input : Ptr} {s t : SvmState}
@@ -273,7 +340,16 @@ theorem pvWithdraw_requires_owner_signer {input : Ptr} {s t : SvmState}
   unfold handleWithdrawVault at run
   pvHead run
   (iterate 19 pstep run)
-  (iterate 20 svm_peel_step_ext run)
+  dsimp only [Query.CpiUpdate2.run, PercolatorVault.withdrawAction] at run
+  obtain ⟨_, run⟩ := SvmPeel.bind_require_ok run
+  obtain ⟨_, _, run, _⟩ := (bind_ok_iff ..).mp run
+  have qBind : ∀ {α β} (q : Query PercolatorVault.WithdrawPos 9 α) (f : α → Query PercolatorVault.WithdrawPos 9 β)
+      (p : Query.Cursor PercolatorVault.WithdrawPos),
+      (q >>= f).run p = (q.run p >>= fun a => (f a).run p) := fun _ _ _ => rfl
+  simp only [PercolatorVault.withdrawQuery, qBind, Query.check, Query.same, Query.writable, Query.signer,
+    Query.specialize, Query.size, Query.tag, Query.word, Query.byte, Query.arg, Query.pure,
+    Query.Key.ptr, Pure.pure, pvCheckTokenProg] at run
+  svm_peel_ext_all run
   exact ⟨n, vault, receipt, owner, ix, prog, hp, h1, h2, ‹_›, ‹_›, ‹_›, ‹_›, ‹_›⟩
 
 /-- **Vault `Deposit`**: `depositor` signed. An initialized receipt records its key. A fresh one must itself sign. -/

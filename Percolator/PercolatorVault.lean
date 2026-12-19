@@ -43,7 +43,8 @@
 -/
 import LeanSVM.Math
 import LeanSVM.Token2022
-import LeanSVM.Verify.QueryMultiUpdate
+import LeanSVM.Verify.QueryCpiUpdate
+import LeanSVM.Verify.Token2022Specs
 import Percolator.Layout
 import Percolator.OracleAdapter
 import Percolator.OracleAmmMatcher
@@ -1347,6 +1348,268 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
   let postEq   ← checkedAdd64 (← loadU64 fData PflOff.capital) (← loadU64 fData PflOff.totalLockedMm)
   SolanaM.require (payout == 0 || postIm == 0 || postIm <= postEq / 5) VErr.imCapExceeded
 
+inductive WithdrawPos where
+  | vault | receipt | owner | destTok | dex | vaultPfl | vaultAuthPda | mint | dexVault | tokProg | percProg
+
+structure WithdrawRead where
+  burnSh : UInt64
+  lockup : UInt64
+  curPend : UInt64
+  totSh : UInt64
+  delay : UInt64
+  bump : UInt8
+  lastDepSlot : UInt64
+  pendingSh : UInt64
+  curSh : UInt64
+  unlockSlot : UInt64
+  reqSlot : UInt64
+  exitCap : UInt64
+  oldMin : UInt64
+  lastAccrual : UInt64
+  cum : UInt64
+  preIm : UInt64
+  freeCap : UInt64
+  lockedMm : UInt64
+
+structure WithdrawPlan where
+  payout : UInt64
+  newVaultPend : UInt64
+  newTotSh : UInt64
+  newRecSh : UInt64
+  newMin : UInt64
+  newCum : UInt64
+  newRecPend : UInt64
+  newReqSlot : UInt64
+  newUnlock : UInt64
+  newExitCap : UInt64
+
+section WithdrawScalar
+open LeanSVM.Verify.Query
+
+@[inline] def pvCheckTokenProg (i : WithdrawPos) : LeanSVM.Verify.Query WithdrawPos 9 Unit where
+  run p := checkSplTokenProg (p.slot i)
+  eval x := if decide (x.key i = LeanSVM.Verify.splTokenProgId ∨
+      x.key i = LeanSVM.Verify.splToken2022ProgId) then .ok () else .error PErr.invalidTokenProg
+  bounded _ := True
+  valid {x p s} h _ := by
+    have hk := h.key (.account i) trivial
+    dsimp only [Key.ptr, Key.get] at hk
+    unfold checkSplTokenProg LeanSVM.Token2022.checkTokenOr2022ProgWithErr
+    simp only [Bind.bind, SolanaM.bind, SolanaM.require, result]
+    rw [(LeanSVM.Verify.Token2022Specs.keyIsSplToken_spec ..).mpr ⟨rfl, rfl⟩]
+    dsimp only
+    rw [(LeanSVM.Verify.Token2022Specs.keyIsToken2022_spec ..).mpr ⟨rfl, rfl⟩, hk, Bool.decide_or]
+    dsimp only
+    split
+    all_goals rfl
+
+@[noinline] def pvAccrueCum (cum shares pending curSlot lastSlot : UInt64) : UInt64 :=
+  let active := if shares >= pending then shares - pending else 0
+  let dt := if curSlot > lastSlot then curSlot - lastSlot else 0
+  satAdd64 cum (satMul64 active dt)
+
+@[noinline] def pvNeedCap (delay curSh burnSh pendingSh : UInt64) : UInt64 :=
+  if delay > 0 then 1
+  else if curSh != burnSh && pendingSh > 0 && burnSh < pendingSh then 1
+  else 0
+
+@[noinline] def pvQueueSlotAfter (pending burn val : UInt64) : UInt64 :=
+  if pending > 0 && burn >= pending then 0 else val
+
+@[noinline] def pvQueueCapAfter (pending burn exitCap usedCap : UInt64) : UInt64 :=
+  if pending == 0 then exitCap
+  else if burn >= pending then 0
+  else exitCap - usedCap
+
+@[inline] def mkWithdrawPlan (a : WithdrawRead) (slot : UInt64)
+    (newVaultPend payout usedCap : UInt64) : WithdrawPlan :=
+  let newTotSh := a.totSh - a.burnSh
+  let newRecSh := a.curSh - a.burnSh
+  let newMin := if a.oldMin <= newRecSh then a.oldMin else newRecSh
+  let newCum := pvAccrueCum a.cum a.curSh a.pendingSh slot a.lastAccrual
+  let newRecPend := if a.burnSh >= a.pendingSh then 0 else a.pendingSh - a.burnSh
+  let newReqSlot := pvQueueSlotAfter a.pendingSh a.burnSh a.reqSlot
+  let newUnlock := pvQueueSlotAfter a.pendingSh a.burnSh a.unlockSlot
+  let newExitCap := pvQueueCapAfter a.pendingSh a.burnSh a.exitCap usedCap
+  ⟨payout, newVaultPend, newTotSh, newRecSh, newMin, newCum, newRecPend, newReqSlot, newUnlock, newExitCap⟩
+
+@[inline] def withdrawComputeSpec (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan := do
+  let unlockSlot ← Scalar.add a.lastDepSlot a.lockup
+  Scalar.require (slot >= unlockSlot) VErr.lockupActive
+  Scalar.require (a.preIm == 0 || slot > a.lastDepSlot) VErr.lockupActive
+  let pendDec := if a.burnSh >= a.pendingSh then a.pendingSh else a.burnSh
+  let newVaultPend ← Scalar.sub a.curPend pendDec
+  Scalar.require (a.burnSh > 0 && a.burnSh <= a.curSh && a.curSh <= a.totSh &&
+    a.totSh - a.burnSh >= DEAD_PV_SHARES) PErr.insufficientFunds
+  let cap ← Scalar.add a.freeCap a.lockedMm
+  let livePayout ← Scalar.mulDiv a.burnSh cap a.totSh
+  Scalar.require (a.delay == 0 || a.pendingSh > 0) VErr.withdrawNotRequested
+  Scalar.require (a.delay == 0 || a.burnSh <= a.pendingSh) VErr.withdrawExceedsRequest
+  Scalar.require (a.delay == 0 || slot >= a.unlockSlot) VErr.withdrawTimerActive
+  let needCap := pvNeedCap a.delay a.curSh a.burnSh a.pendingSh
+  let capNum := if needCap != 0 then a.burnSh else 0
+  let capDen := if needCap != 0 then a.pendingSh else 1
+  let usedCap ← Scalar.mulDiv capNum a.exitCap capDen
+  let payout := if a.delay > 0 then (if livePayout <= usedCap then livePayout else usedCap) else livePayout
+  return mkWithdrawPlan a slot newVaultPend payout usedCap
+
+@[inline] def withdrawComputeRun (a : WithdrawRead) (slot : UInt64) : SolanaM WithdrawPlan := do
+  let unlockSlot ← checkedAdd64 a.lastDepSlot a.lockup
+  SolanaM.require (slot >= unlockSlot) VErr.lockupActive
+  SolanaM.require (a.preIm == 0 || slot > a.lastDepSlot) VErr.lockupActive
+  let pendDec := if a.burnSh >= a.pendingSh then a.pendingSh else a.burnSh
+  let newVaultPend ← checkedSub64 a.curPend pendDec
+  SolanaM.require (a.burnSh > 0 && a.burnSh <= a.curSh && a.curSh <= a.totSh &&
+    a.totSh - a.burnSh >= DEAD_PV_SHARES) PErr.insufficientFunds
+  let cap ← checkedAdd64 a.freeCap a.lockedMm
+  let livePayout ← mulDiv64 a.burnSh cap a.totSh
+  SolanaM.require (a.delay == 0 || a.pendingSh > 0) VErr.withdrawNotRequested
+  SolanaM.require (a.delay == 0 || a.burnSh <= a.pendingSh) VErr.withdrawExceedsRequest
+  SolanaM.require (a.delay == 0 || slot >= a.unlockSlot) VErr.withdrawTimerActive
+  let needCap := pvNeedCap a.delay a.curSh a.burnSh a.pendingSh
+  let capNum := if needCap != 0 then a.burnSh else 0
+  let capDen := if needCap != 0 then a.pendingSh else 1
+  let usedCap ← mulDiv64 capNum a.exitCap capDen
+  let payout := if a.delay > 0 then (if livePayout <= usedCap then livePayout else usedCap) else livePayout
+  return mkWithdrawPlan a slot newVaultPend payout usedCap
+
+private theorem withdrawCompute_run_eq (a : WithdrawRead) (slot : UInt64) :
+    (withdrawComputeSpec a slot).run = withdrawComputeRun a slot := by
+  simp only [withdrawComputeSpec, withdrawComputeRun, Scalar.add, Scalar.sub, Scalar.mulDiv,
+    Scalar.require, Scalar.bind, Scalar.pure, Bind.bind, Pure.pure]
+
+@[inline] def withdrawCompute (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan :=
+  ⟨withdrawComputeRun a slot, (withdrawComputeSpec a slot).eval,
+    fun s => withdrawCompute_run_eq a slot ▸ (withdrawComputeSpec a slot).valid s⟩
+
+end WithdrawScalar
+
+open WithdrawPos LeanSVM.Verify.Query in
+@[inline] def withdrawQuery : LeanSVM.Verify.Query WithdrawPos 9 WithdrawRead := do
+  check (← signer owner) Err.missingRequiredSignature
+  check (← writable vault) Err.invalidAccountData
+  check (← writable receipt) Err.invalidAccountData
+  check (← writable owner) Err.invalidAccountData
+  check (!(← same (.account vault) (.account receipt))) PErr.aliasedAccounts
+  check (!(← same (.account receipt) (.account owner))) PErr.aliasedAccounts
+  specialize (do
+    check (← same (.owner vault) .program) Err.illegalOwner
+    check ((← size vault) == PvOff.size) Err.invalidAccountData
+    check ((← tag vault PvOff.magic) == MAGIC_PVAULT) PErr.invalidMagic)
+    (fun p => checkPvVault (p.slot vault) p.pid) rfl
+  check (← same (.account percProg) (.field vault PvOff.percProg)) VErr.progMismatch
+  check (← same (.account dex) (.field vault PvOff.dex)) PErr.dexMismatch
+  pvCheckTokenProg tokProg
+  check (← same (.owner receipt) .program) Err.illegalOwner
+  check ((← size receipt) == PvRecOff.size) Err.invalidAccountData
+  check ((← tag receipt PvRecOff.magic) == MAGIC_PVREC) PErr.invalidMagic
+  check (← same (.field receipt PvRecOff.vault) (.account vault)) VErr.vaultMismatch
+  check (← same (.field receipt PvRecOff.owner) (.account owner)) PErr.ownerMismatch
+  check (← same (.account vaultPfl) (.field vault PvOff.vaultPortfolio)) VErr.pflMismatch
+  check (← same (.owner vaultPfl) (.account percProg)) Err.illegalOwner
+  check ((← size vaultPfl) == PflOff.size) Err.invalidAccountData
+  check ((← tag vaultPfl PflOff.magic) == MAGIC_PORTFOLIO) PErr.invalidMagic
+  let burnSh ← arg 1
+  let lockup ← word vault PvOff.lockupSlots
+  let curPend ← word vault PvOff.totalPendingShares
+  let totSh ← word vault PvOff.totalShares
+  let delay ← word vault PvOff.withdrawDelaySlots
+  let bump ← byte vault PvOff.pdaBump
+  let lastDepSlot ← word receipt PvRecOff.lastDepositSlot
+  let pendingSh ← word receipt PvRecOff.pendingWithdrawShares
+  let curSh ← word receipt PvRecOff.shares
+  let unlockSlot ← word receipt PvRecOff.withdrawUnlockSlot
+  let reqSlot ← word receipt PvRecOff.withdrawRequestSlot
+  let exitCap ← word receipt PvRecOff.exitCapPayout
+  let oldMin ← word receipt PvRecOff.minShares
+  let lastAccrual ← word receipt PvRecOff.lastAccrualSlot
+  let cum ← word receipt PvRecOff.cumShareSlots
+  let preIm ← word vaultPfl PflOff.totalIm
+  let freeCap ← word vaultPfl PflOff.capital
+  let lockedMm ← word vaultPfl PflOff.totalLockedMm
+  return ⟨burnSh, lockup, curPend, totSh, delay, bump, lastDepSlot, pendingSh, curSh, unlockSlot,
+    reqSlot, exitCap, oldMin, lastAccrual, cum, preIm, freeCap, lockedMm⟩
+
+@[inline] def withdrawVaultWrites (_a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan) :
+    LeanSVM.Writes :=
+  .put PvOff.totalPendingShares b.newVaultPend <|
+  .put PvOff.totalShares b.newTotSh .nil
+
+@[inline] def withdrawReceiptWrites (_a : WithdrawRead) (slot : UInt64) (b : WithdrawPlan) :
+    LeanSVM.Writes :=
+  .put PvRecOff.cumShareSlots b.newCum <|
+  .put PvRecOff.lastAccrualSlot slot <|
+  .put PvRecOff.shares b.newRecSh <|
+  .put PvRecOff.minShares b.newMin <|
+  .put PvRecOff.pendingWithdrawShares b.newRecPend <|
+  .put PvRecOff.withdrawRequestSlot b.newReqSlot <|
+  .put PvRecOff.withdrawUnlockSlot b.newUnlock <|
+  .put PvRecOff.exitCapPayout b.newExitCap .nil
+
+@[noinline] def pvCloseReceipt (receipt owner : AccountView) : SolanaM Unit := do
+  let rData := AccountView.dataPtr receipt
+  zeroWords rData 0 (PvRecOff.size >>> 3)
+  storeU32 rData PvRecOff.magic MAGIC_CLOSED
+  let recLam ← AccountView.lamports receipt
+  let ownLam ← AccountView.lamports owner
+  AccountView.setLamports owner (← checkedAdd64 ownLam recLam)
+  AccountView.setLamports receipt 0
+
+@[inline] def withdrawAfter (n : UInt64) (a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan)
+    (p : LeanSVM.Verify.Query.Cursor WithdrawPos) : SolanaM Unit := do
+  if b.newRecSh == 0 then
+    pvCloseReceipt (p.slot .receipt) (p.slot .owner)
+  if b.payout > 0 then
+    let nBox ← stackAlloc 8
+    storeU64 nBox 0 (if a.preIm == 0 then n - 11 else (n - 12) >>> 1)
+    let nMkts ← loadU64 nBox 0
+    SolanaM.require (nMkts <= MAX_LEGS) PErr.invalidParams
+    SolanaM.require (n >= 11 + nMkts) Err.notEnoughAccountKeys
+    let accs7 ← stackAlloc 56
+    storeU64 accs7 0  (p.slot .dex)
+    storeU64 accs7 8  (p.slot .vaultPfl)
+    storeU64 accs7 16 (p.slot .vaultAuthPda)
+    storeU64 accs7 24 (p.slot .destTok)
+    storeU64 accs7 32 (p.slot .mint)
+    storeU64 accs7 40 (p.slot .dexVault)
+    storeU64 accs7 48 (p.slot .tokProg)
+    if n > 11 && nMkts > 0 then
+      let mktStart ← AccountView.nextCursor (p.slot .percProg)
+      cpiVaultTransfer7 (p.slot .percProg) accs7 IxOp.withdrawCollateral b.payout
+        (AccountView.keyPtr (p.slot .vault)) a.bump 1 mktStart nMkts
+    else
+      cpiVaultTransfer7 (p.slot .percProg) accs7 IxOp.withdrawCollateral b.payout
+        (AccountView.keyPtr (p.slot .vault)) a.bump 1 0 0
+  pvRequireExitGate (AccountView.dataPtr (p.slot .vaultPfl)) b.payout
+
+@[inline] def withdrawAction (n : UInt64) :
+    LeanSVM.Verify.Query.CpiUpdate2 WithdrawPos 9 WithdrawRead WithdrawPlan where
+  first := .vault
+  second := .receipt
+  read := withdrawQuery
+  compute := withdrawCompute
+  fields₁ := withdrawVaultWrites
+  fields₂ := withdrawReceiptWrites
+  after := withdrawAfter n
+
+@[inline] def withdrawClock (n : UInt64) (vault vaultPfl percProg : AccountView) : SolanaM UInt64 := do
+  let curSlot ← getClockSlot
+  let vData := AccountView.dataPtr vault
+  let preIm ← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm
+  let nMkts ← pvDepositMktCount vData vaultPfl (n - 1)
+  let mktStart ← if n > 11 then AccountView.nextCursor percProg else pure 0
+  let mCtx ← stackAlloc 24
+  storeU64 mCtx 0  mktStart
+  storeU64 mCtx 8  (AccountView.keyPtr percProg)
+  storeU64 mCtx 16 nMkts
+  let loadedCount ← loadU64 mCtx 16
+  SolanaM.require (preIm == 0 || loadedCount <= MAX_LEGS) Err.invalidInstructionData
+  let nMkts := if preIm == 0 then n - 11 else loadedCount
+  SolanaM.require (n >= 11 + nMkts) Err.notEnoughAccountKeys
+  let _ ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot
+  pvCheckDepositSpotAligned vData vaultPfl percProg mCtx true
+  pure curSlot
+
 /-- Op 3 (`WithdrawVault`): permissionless (no pause field) pro-rata withdrawal against
     conservative realized `vaultPfl.capital`. Auto-closes `VaultReceipt` (`MAGIC_CLOSED` + rent
     refund to `owner`) when `receipt.shares` reaches 0!
@@ -1358,7 +1621,7 @@ def handleDepositVault (input : Ptr) : SolanaM Unit := do
     Ix data (9B): `[3, burnShares:u64]`. -/
 def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
   let (n, vault, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 11 && ix.len >= 9) Err.invalidInstructionData
+  SolanaM.require (n >= 11) Err.invalidInstructionData
   let receipt      ← AccountView.nextCursor vault
   let owner        ← AccountView.nextCursor receipt
   let destTok      ← AccountView.nextCursor owner
@@ -1369,85 +1632,30 @@ def handleWithdrawVault (input : Ptr) : SolanaM Unit := do
   let dexVault     ← AccountView.nextCursor mint
   let tokProg      ← AccountView.nextCursor dexVault
   let percProg     ← AccountView.nextCursor tokProg
-
-  requireNonDup vault; requireNonDup receipt; requireNonDup owner; requireNonDup destTok
-  requireNonDup dex; requireNonDup vaultPfl; requireNonDup vaultAuthPda
-  requireNonDup mint; requireNonDup dexVault; requireNonDup tokProg; requireNonDup percProg
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← AccountView.isWritable vault) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable owner) Err.invalidAccountData
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr receipt) (AccountView.keyPtr owner))) PErr.aliasedAccounts
-  checkPvVault vault progId
-  let vData := AccountView.dataPtr vault
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (vData + PvOff.percProg)) VErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr dex)      (vData + PvOff.dex))      PErr.dexMismatch
-  checkSplTokenProg tokProg
-
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen receipt) == PvRecOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr receipt
-  SolanaM.require ((← loadU32 rData PvRecOff.magic) == MAGIC_PVREC) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (rData + PvRecOff.vault) (AccountView.keyPtr vault)) VErr.vaultMismatch
-  SolanaM.require (← pubkeyEq (rData + PvRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-  SolanaM.require ((← AccountView.dataLen vaultPfl) == PflOff.size) Err.invalidAccountData
-
-  let curSlot ← getClockSlot
-  let unlockSlot ← checkedAdd64 (← loadU64 rData PvRecOff.lastDepositSlot) (← loadU64 vData PvOff.lockupSlots)
-  SolanaM.require (curSlot >= unlockSlot) VErr.lockupActive
-  -- Issue #52 #1 (F12a): with an open position (`totalIm > 0`), forbid same-slot deposit -> withdraw NAV arbitrage.
-  let preIm ← loadU64 (AccountView.dataPtr vaultPfl) PflOff.totalIm
-  SolanaM.require (preIm == 0 || curSlot > (← loadU64 rData PvRecOff.lastDepositSlot)) VErr.lockupActive
-
-  let earlyBurn ← loadU64 ix.ptr 1
-  let earlyPend ← loadU64 rData PvRecOff.pendingWithdrawShares
-  let pendDec := if earlyBurn >= earlyPend then earlyPend else earlyBurn
-  let curPend ← loadU64 vData PvOff.totalPendingShares
-  let newPend ← checkedSub64 curPend pendDec
-  storeU64 vData PvOff.totalPendingShares newPend
-
-  let nMkts ← pvDepositMktCount vData vaultPfl (n - 1)
-  let mktStart ← if n > 11 then AccountView.nextCursor percProg else pure 0
-  let mCtx ← stackAlloc 24
-  storeU64 mCtx 0  mktStart
-  storeU64 mCtx 8  (AccountView.keyPtr percProg)
-  storeU64 mCtx 16 nMkts
-  let loadedCount ← loadU64 mCtx 16
-  SolanaM.require (preIm == 0 || loadedCount <= MAX_LEGS) Err.invalidInstructionData
-  let nMkts := if preIm == 0 then n - 11 else loadedCount
-  SolanaM.require (n >= 11 + nMkts) Err.notEnoughAccountKeys
-  let (cap, _) ← loadFreshPvNav vData vaultPfl percProg mCtx curSlot
-  pvCheckDepositSpotAligned vData vaultPfl percProg mCtx true
-  let burnSh ← loadU64 ix.ptr 1
-  let curSh  ← loadU64 rData PvRecOff.shares
-  let totSh  ← loadU64 vData PvOff.totalShares
-  SolanaM.require (burnSh > 0 && burnSh <= curSh && curSh <= totSh &&
-                   totSh - burnSh >= DEAD_PV_SHARES) PErr.insufficientFunds
-
-  let livePayout ← if cap == 0 then pure 0 else mulDiv64 burnSh cap totSh
-  -- Pre-set queued-withdrawal cooldown (`withdrawDelaySlots > 0`):
-  -- requires a matured `RequestWithdrawVault`, caps payout at snapshot.
-  let delay ← loadU64 vData PvOff.withdrawDelaySlots
-  let payout ← pvQueuedPayout rData delay burnSh livePayout curSlot
-  accruePvReceipt rData curSlot
-
-  -- Checks-Effects-Interactions: burn shares & auto-close empty receipt BEFORE CPI!
-  storeU64 vData PvOff.totalShares (totSh - burnSh)
-  pvApplyWithdrawReceipt receipt owner (curSh - burnSh) burnSh
-
-  if payout > 0 then
-    let accs7 ← stackAlloc 56
-    storeU64 accs7 0  dex
-    storeU64 accs7 8  vaultPfl
-    storeU64 accs7 16 vaultAuthPda
-    storeU64 accs7 24 destTok
-    storeU64 accs7 32 mint
-    storeU64 accs7 40 dexVault
-    storeU64 accs7 48 tokProg
-    let bump ← loadU8 vData PvOff.pdaBump
-    cpiVaultTransfer7 percProg accs7 IxOp.withdrawCollateral payout (AccountView.keyPtr vault) bump 1 mktStart nMkts
-
-  pvRequireExitGate (AccountView.dataPtr vaultPfl) payout
+  requireNonDup vault
+  requireNonDup receipt
+  requireNonDup owner
+  requireNonDup destTok
+  requireNonDup dex
+  requireNonDup vaultPfl
+  requireNonDup vaultAuthPda
+  requireNonDup mint
+  requireNonDup dexVault
+  requireNonDup tokProg
+  requireNonDup percProg
+  let slot (i : WithdrawPos) := match i with
+    | .vault => vault
+    | .receipt => receipt
+    | .owner => owner
+    | .destTok => destTok
+    | .dex => dex
+    | .vaultPfl => vaultPfl
+    | .vaultAuthPda => vaultAuthPda
+    | .mint => mint
+    | .dexVault => dexVault
+    | .tokProg => tokProg
+    | .percProg => percProg
+  (withdrawAction n).run (withdrawClock n vault vaultPfl percProg) ⟨slot, ix, progId⟩
 
 /-- Op 4 (`VaultTakeoverLiquidate`): 100% permissionless, live-spot EV+-gated, `≤ 10%` IM-capped
     zero-ADL liquidation takeover (`percolator::Liquidate(mode=1)`) exclusively for reduce-only
