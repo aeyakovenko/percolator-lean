@@ -71,7 +71,7 @@ theorem moduleInsStep_refines_insPoolTrace {percProgId poolKey : Pubkey} {st1 st
       ⟨hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
     subst core
     obtain ⟨_, _, _, _, _, _, _, _, _, _, hM⟩ := ref ⟨layout, writable⟩ rfl contract
-    exact .single ((hM.resolve_left fun h => absurd h.1 (Nat.ne_of_gt init)).2.2.2.2.2.1 maxFrontBps)
+    exact .single ((hM.resolve_left fun h => absurd h.1 (Nat.ne_of_gt init)).2.2.2.2.2.2.1 maxFrontBps)
   | @modWithdraw _ _ _ _ _ _ _ _ a tx bounds kind run parse _ core own len magic mktId burn
       layout contract =>
     subst tx

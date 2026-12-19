@@ -125,7 +125,6 @@ structure Entry : Prop extends
   packet : width ≥ 9
   len : 10 ≤ specs.length
   nd : ∀ j (hj : j < 10), (specs[j]'(Nat.lt_of_lt_of_le hj len)).isDup = false
-  distinct : readPubkey s (keyPtr (a 0)) ≠ readPubkey s (keyPtr (a 1))
   wr : ∀ j ∈ [0, 1, 3, 4, 5, 7], (s.readU8 (a j + ABI.accIsWritableOffset) != 0) = true
   poolOwn : readPubkey s (ownerPtr (a 0)) = readPubkey s (x + width)
   poolLen : s.readU64 (a 0 + ABI.accDataLenOffset) ≥ InsPoolOff.size
@@ -324,8 +323,10 @@ abbrev AtCore (t : SvmState) : Prop :=
         log64 EVT_INS_WITHDRAW burn pay (total - burn) cash) t ∧
       t.txDataAllocated = s.txDataAllocated
 
-/-- At the CPI boundary the amount is the smaller of live cash pro rata and the queued cap pro rata. -/
-theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore s i specs t := by
+/-- At the CPI boundary the amount is the smaller of live cash pro rata and the queued cap pro rata.
+    On any serialized transaction (`TxSlotBundle`), `distinct` is derived automatically from `poolMagic ≠ recMagic`. -/
+theorem paying_withdraw_reaches_core (h : Ready s i specs width)
+    (distinct : readPubkey s (keyPtr (a 0)) ≠ readPubkey s (keyPtr (a 1))) : ∃ t, AtCore s i specs t := by
   have enough := UInt64.le_trans h.enough h.backed
   have totalPos := UInt64.lt_of_lt_of_le h.pos enough
   have pendPos := UInt64.lt_of_lt_of_le h.pos h.covered
@@ -445,7 +446,7 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
     have l8Step {α : Type} (ptr o : Ptr) (f : UInt8 → SolanaM α) :
         (loadU8 ptr o >>= f) s = f (s.readU8 (ptr + o)) s := rfl
     have hNe : (!decide (readPubkey s (keyPtr (a 0)) = readPubkey s (keyPtr (a 1)))) = true :=
-      congrArg (!·) (decide_eq_false h.distinct)
+      congrArg (!·) (decide_eq_false distinct)
     have hRecMag : s.readU32 (r + InsRecOff.magic) = MAGIC_INS_RECPT := h.record.2.2
     dsimp only [withdrawQuery, queryIsTokenProg]
     simp only [qBind, qPure, Query.specialize, Query.check, Query.same, Query.writable, Query.signer,
@@ -601,7 +602,8 @@ structure CoreReady (v : SvmState) : Prop extends CoreCaller s i specs v where
 
 /-- The handler reaches the signed call under `Ready`. With the caller, PDA and callee conditions at that
     state, the handler and opcode-2 dispatcher succeed with the exact payload and final log. -/
-theorem paying_withdraw (h : Ready s i specs width) :
+theorem paying_withdraw (h : Ready s i specs width)
+    (distinct : readPubkey s (keyPtr (a 0)) ≠ readPubkey s (keyPtr (a 1))) :
     ∃ v, AtCore s i specs v ∧ (CoreReady s i specs v →
       let L := withdrawLayout v.stackSp (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8)
       ∃ u t post, handleWithdraw i s = .ok () post ∧
@@ -610,7 +612,7 @@ theorem paying_withdraw (h : Ready s i specs width) :
         memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp kind] ++ u64ToLeBytes pay ∧
         u.linkedCalleeProgs = v.linkedCalleeProgs ∧
         log64 EVT_INS_WITHDRAW burn pay (total - burn) cash t = .ok () post) := by
-  obtain ⟨v, reached⟩ := paying_withdraw_reaches_core h
+  obtain ⟨v, reached⟩ := paying_withdraw_reaches_core h distinct
   refine ⟨v, reached, fun core => ?_⟩
   obtain ⟨room, _, _, table, run, _⟩ := reached
   obtain ⟨u, t, ok, spec, bytes, programs⟩ := cpiWithdrawInsurance_exists
@@ -1334,6 +1336,23 @@ private theorem commit_withdraw {u t post : SvmState}
       (fun pre out => pre.amount.toNat + (exitAmount start ACC_MEM_LO b.specs).toNat = out.amount.toNat)
       writable live own len fit before after credit
 
+private theorem Entry.pool_ne_rec (b : TxSlotBundle c ms sg ix progId 10)
+    (h : Entry start ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) :
+    readPubkey start (keyPtr (b.slotPtr 0)) ≠ readPubkey start (keyPtr (b.slotPtr 1)) := by
+  let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
+  have memEq : (start).mem = slots.sPre.mem := rfl
+  have h0 := AccountImage.of_input slots memEq 0 rfl
+  have h1 := AccountImage.of_input slots memEq 1 rfl
+  intro heq
+  have keyEq : b.key 0 = b.key 1 := h0.1.symm.trans (heq.trans h1.1)
+  have szEq : (b.acct 0).data.size = (b.acct 1).data.size :=
+    congrArg (fun acct : ChainAcct => acct.data.size) (congrArg c.acctOrEmpty keyEq)
+  have hge : InsPoolOff.size.toNat ≤ (b.acct 0).data.size := h0.2.size ▸ UInt64.le_iff_toNat_le.mp h.poolLen
+  have heq1 : (b.acct 1).data.size = InsRecOff.size.toNat := h1.2.size.symm.trans (congrArg UInt64.toNat h.record.2.1)
+  have : InsPoolOff.size.toNat = 168 := rfl
+  have : InsRecOff.size.toNat = 136 := rfl
+  omega
+
 /-- A paid insurance or buffer withdrawal debits the committed market by exactly the capped amount.
     Under the ledger, pool signer and nested input checks, the market survives with its original owner and size.
     With Core linked, the classic SPL destination survives and receives the same amount. -/
@@ -1342,7 +1361,7 @@ theorem linked_withdraw
     (tag : (start).readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = 2)
     (nd : b.nonDup mk = true) :
     Settlement reg d fb linked caller stack b (exitAmount start ACC_MEM_LO b.specs) := by
-  obtain ⟨site, reach, run⟩ := paying_withdraw h
+  obtain ⟨site, reach, run⟩ := paying_withdraw h (h.toEntry.pool_ne_rec b)
   refine Settlement.of_inputs b h.toEntry reach fun core funds => ?_
   obtain ⟨_, _, _, _, dispatch, spec, bytes, programs, log⟩ := run core
   exact commit_withdraw b h nd reach core funds (dispatch tag) spec bytes programs ((SvmStep.ok.inj log).2 ▸ rfl)
@@ -1360,7 +1379,7 @@ theorem linked_withdraw_of_ledger
   have pidKey : accKey (start) (b.slotPtr 9) = b.key 9 := (AccountImage.of_input slots memEq 9 rfl).1
   have tokKey : accKey (start) (b.slotPtr 8) = splTokenProgId :=
     (AccountImage.of_input slots memEq 8 rfl).1.trans ledger.tokenProg
-  obtain ⟨site, reach, run⟩ := paying_withdraw h
+  obtain ⟨site, reach, run⟩ := paying_withdraw h (h.toEntry.pool_ne_rec b)
   have callerC := (ledger.poolSigner b h.toEntry).staged b h.toEntry reach
   have core := ledger.coreReady b h reach callerC (pidKey.symm ▸ cfg)
   have funds := fundedSite_of_ledger (s := start) b rfl h.toEntry reach core funded keys

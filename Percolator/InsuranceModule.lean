@@ -480,16 +480,34 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   pubkeyCopy (pData + InsPoolOff.quoteMint)      (AccountView.keyPtr quoteMint)
   log64 EVT_INS_INIT cooldownSlots bump.toUInt64 withdrawDelaySlots 0
 
+@[inline] def satAdd64 (a b : UInt64) : UInt64 :=
+  if a > 0xFFFFFFFFFFFFFFFF - b then 0xFFFFFFFFFFFFFFFF else a + b
+
 @[noinline] def depositNav (kind : UInt8) (mData : Ptr) : SolanaM UInt64 := do
   if kind == 0 then
     let ins     ← loadU64 mData MktOff.insurance
     let fronted ← loadU64 mData MktOff.insFronted
-    let nav     ← checkedAdd64 ins fronted
+    let nav     := satAdd64 ins fronted
     let maxFrontBps ← loadU16 mData MktOff.maxFrontBps
     let maxF ← mulDiv64 nav maxFrontBps.toUInt64 BPS_DEN
     SolanaM.require (fronted <= maxF) PErr.invalidParams
     pure nav
   else loadU64 mData MktOff.buffer
+
+/-- Overflow-safe, non-dilutive share mint for subsequent deposits (`totSh > 0`): exact
+    `floor(amount * totSh / (I + F))` when `I + F < 2^64`; when `I + F >= 2^64` prices on
+    `halfDen = ceil((I + F) / 2)` and `amount >>> 1` so `minted * (I + F) <= amount * totSh`. -/
+@[noinline] def depositMintShares (kind : UInt8) (mData : Ptr) (amount totSh nav : UInt64) : SolanaM UInt64 := do
+  if kind == 0 then
+    let ins     ← loadU64 mData MktOff.insurance
+    let fronted ← loadU64 mData MktOff.insFronted
+    if ins > 0xFFFFFFFFFFFFFFFF - fronted then
+      let halfDen := (ins >>> 1) + (fronted >>> 1) + ((ins &&& 1) ||| (fronted &&& 1))
+      mulDiv64 (amount >>> 1) totSh halfDen
+    else
+      mulDiv64 amount totSh nav
+  else
+    mulDiv64 amount totSh nav
 
 /-- Peek the `poolKind` byte of the first account (`0` if absent/short); every handler re-validates the
     pool (`checkInsPool`) so a forged byte only selects a path that then fails the owner/magic checks. -/
@@ -567,7 +585,7 @@ def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
       pure (m, nTot)
     else do
       SolanaM.require (nav > 0) IErr.poolWipedOut
-      let m ← mulDiv64 amount totSh nav
+      let m ← depositMintShares kind mData amount totSh nav
       SolanaM.require (m > 0) PErr.invalidParams
       let nTot ← checkedAdd64 totSh m
       pure (m, nTot)
@@ -1042,12 +1060,18 @@ open LeanSVM.Verify (Query)
 open Pos LeanSVM.Verify.Query in
 @[inline] def navQuote (kind : UInt8) : Query Pos 9 UInt64 :=
   branch (kind == 0)
-    (do add (← word mkt MktOff.insurance) (← word mkt MktOff.insFronted))
+    (do
+      let ins ← word mkt MktOff.insurance
+      let fronted ← word mkt MktOff.insFronted
+      Pure.pure (satAdd64 ins fronted))
     (word mkt MktOff.buffer)
 
-/-- Live cash NAV a queued exit is priced at: `I + F` for an insurance pool, `B` for a buffer pool. -/
+/-- Live cash NAV a queued exit is priced at: saturating `I + F` for an insurance pool, `B` for a buffer pool. -/
 @[noinline] def requestNav (kind : UInt8) (mData : Ptr) : SolanaM UInt64 := do
-  if kind == 0 then checkedAdd64 (← loadU64 mData MktOff.insurance) (← loadU64 mData MktOff.insFronted)
+  if kind == 0 then
+    let ins ← loadU64 mData MktOff.insurance
+    let fronted ← loadU64 mData MktOff.insFronted
+    pure (satAdd64 ins fronted)
   else loadU64 mData MktOff.buffer
 
 open Pos LeanSVM.Verify.Query in

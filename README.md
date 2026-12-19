@@ -217,7 +217,7 @@ their shares. Its own Core deposits also depend on Core.
 [Share ledger (Model)](Percolator/Verify/PromiseVaultLp.lean#L84).
 The compiled share ledger is not shown to refine the model ledger, and five queue and admin handlers have no
 backward spec theorem; `CancelWithdrawVault` has an owner-signature theorem
-([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L275)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
+([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L303)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
 The request (on a portfolio satisfying `PortfolioReady`) and the cancel are shown to succeed
 ([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L735)).
 For a matured positive payout, [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L606) proves the share debits and exact signed
@@ -246,9 +246,9 @@ shares. Fronting and bankruptcy can cause the specified pool losses without a mo
 [Request (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L340) ·
 [Cancel (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L192).
 For a positive delayed payout [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L604) reaches the signed Core call. Dispatch success assumes Core accepts the call and its writeback passes.
-[`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1340) proves that the surviving market is debited by exactly that payout under the linked runtime checks, and [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1352) discharges every Core/SPL callee check directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L972) accounts.
-For classic SPL, a surviving destination receives the same amount. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1432) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1454) derive the
-cap and unlock check from the committed request after waiting, subject to the withdrawal checks in §7.5 of PROOFS.md.
+[`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1359) proves that the surviving market is debited by exactly that payout under the linked runtime checks, and [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1371) discharges every Core/SPL callee check directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L974) accounts.
+For classic SPL, a surviving destination receives the same amount. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1451) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1473) derive the
+cap and unlock check from the committed request after waiting without requiring `I + F < 2^64` (`#238`, [`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L195)), subject to the withdrawal checks in §7.5 of PROOFS.md.
 
 ### 9. Fee auction — `reward_module.so`
 
@@ -665,9 +665,9 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   and the prorated exit cap. The receipt values are read at the queue check. Both cases require entry stack room. Vault deposit, withdraw and cancel and
   LimitMatcher `CancelAll` need the owner's signature.
   [`handleWithdrawK_minPayout_enforced`](Percolator/Verify/PromiseCompBackwardSafety.lean#L28) ·
-  [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L145) ·
-  [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L237) ·
-  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L290)
+  [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L173) ·
+  [`pvWithdraw_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L265) ·
+  [`limitMatcher_cancelAll_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L318)
 - **Governance forward exit** *(Compiled, forward)*.
   [`gov_unlock_step`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L231) ·
   [`gov_staked_voter_exits_after_lock`](Percolator/Verify/PromiseGovIncRewardFwd.lean#L264).
@@ -678,7 +678,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
 - **Insurance and buffer exit queue** *(Compiled, forward; `#200` G3)*. For both pool kinds `RequestWithdraw` and
   `CancelWithdraw` succeed and commit, a cancel can be followed by a fresh request, and waiting out the delay opens
   the timer gate. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L604) reaches the signed Core call with the exact capped amount. For classic SPL,
-  [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1277) takes `DebitInputs`, while [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1352) discharges them together with the nested call and writeback from the pre-state ledger checks in [§6.9](PROOFS.md#69-linked-insurance-and-buffer-debits).
+  [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1279) takes `DebitInputs`, while [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1371) discharges them together with the nested call and writeback from the pre-state ledger checks in [§6.9](PROOFS.md#69-linked-insurance-and-buffer-debits).
   [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L340) ·
   [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L192) ·
   [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L354) ·
@@ -718,12 +718,12 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   those values after the signed CPI for a writable Core-owned market. [`CashEffect.commit`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L485)
   carries them to the committed account when the caller leaves that record alone before and after
   the call, preserves the owner and length, and leaves nonzero lamports.
-  For insurance and buffer withdrawals [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1340) and [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1352) derive the caller frame and the market debit
+  For insurance and buffer withdrawals [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1359) and [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1371) derive the caller frame and the market debit
   for a registry confined to the active stack, with external built-ins and an Agave-compatible fallback.
   With Core linked at the call site, the same transaction credits the classic SPL destination by that
   amount. [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368) proves both accounts retain their owner and length
   and finish with positive lamports.
-  [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L341) proves nested success for classic SPL under the input checks in §6.9 of PROOFS.md. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1432) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1454) link a committed request and wait
+  [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L341) proves nested success for classic SPL under the input checks in §6.9 of PROOFS.md. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1451) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1473) link a committed request and wait
   to that withdrawal using the same receipt. The withdrawal checks, including cooldown and a
   positive quote meeting the minimum, still apply. Token-2022 settlement remains open.
   [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L76) ·

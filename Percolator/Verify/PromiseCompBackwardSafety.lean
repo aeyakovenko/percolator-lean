@@ -30,13 +30,18 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
     insAccounts% destTok, parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ cursorChain% destTok,
       ∃ (curSlot capLimit live : UInt64) (s1 : SvmState) (plan : WithdrawPlan),
         let burn := s.readU64 (ix.ptr + 1)
+        let curSh := s.readU64 (receipt.dataPtr + InsRecOff.shares)
+        let oldMin := s.readU64 (receipt.dataPtr + InsRecOff.minShares)
         let shares := s.readU64 (pool.dataPtr + InsPoolOff.totalShares)
         let cd := s.readU64 (pool.dataPtr + InsPoolOff.cooldownSlots)
         let depSlot := s.readU64 (receipt.dataPtr + InsRecOff.lastDepositSlot)
         let delay := s.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)
         let pending := s.readU64 (receipt.dataPtr + InsRecOff.pendingWithdrawShares)
+        let reqSlot := s.readU64 (receipt.dataPtr + InsRecOff.withdrawRequestSlot)
         let exitCap := s.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout)
         let unlockSlot := s.readU64 (receipt.dataPtr + InsRecOff.withdrawUnlockSlot)
+        let newRec := curSh - burn
+        let newPend := if delay > 0 then pending - burn else pending
         let cash :=
           if (decide (accOwner s mkt = accKey s percProg) &&
               decide (s.readU64 (mkt + ABI.accDataLenOffset) ≥ MktOff.size)) then
@@ -53,7 +58,19 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
           capLimit.toNat = MathSpecs.floorMulDiv burn.toNat exitCap.toNat pending.toNat) ∧
         0 < shares.toNat ∧ live.toNat = MathSpecs.floorMulDiv burn.toNat cash.toNat shares.toNat ∧
         plan.payout = payout ∧ plan.newTotSh = shares - burn ∧
+        plan.newRecSh = newRec ∧
+        plan.newMin = (if newRec == 0 then 0 else if oldMin ≤ newRec then oldMin else newRec) ∧
+        plan.newPending = newPend ∧
+        plan.newReqSlot = (if delay > 0 && newPend == 0 then 0 else reqSlot) ∧
+        plan.newUnlock = (if delay > 0 && newPend == 0 then 0 else unlockSlot) ∧
+        plan.newCap = (if delay > 0 then (if newPend == 0 then 0 else exitCap - capLimit) else exitCap) ∧
         (if ix.len == 17 then s.readU64 (ix.ptr + 9) else 0) ≤ payout ∧
+        (0 < payout →
+          (s.readU8 (dex + ABI.accIsWritableOffset) != 0) = true ∧
+          (s.readU8 (mkt + ABI.accIsWritableOffset) != 0) = true ∧
+          (s.readU8 (destTok + ABI.accIsWritableOffset) != 0) = true ∧
+          (s.readU8 (vaultPda + ABI.accIsWritableOffset) != 0) = true ∧
+          (accKey s tokProg = splTokenProgId ∨ accKey s tokProg = splToken2022ProgId)) ∧
         (do
           if payout > 0 then
             let accs7 ← stackAlloc 56
@@ -85,7 +102,18 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
       rwa [hR.pendEq, hR.burnEq, hR.unlockEq, hR.capEq] at this,
     hR.totEq ▸ hP.totPos,
     by rw [hP.liveEq, hR.burnEq, hR.insEq, hR.totEq],
-    hPay, hTot, hPay ▸ hR.minEq ▸ hP.minOk, ?_⟩
+    hPay, hTot,
+    by rw [hP.planEq, mkWithdrawPlan, hR.curEq, hR.burnEq],
+    by rw [hP.planEq, mkWithdrawPlan, hR.curEq, hR.burnEq, hR.oldMinEq],
+    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq],
+    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.reqSlotEq],
+    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.unlockEq],
+    by rw [hP.planEq, mkWithdrawPlan, hR.delayEq, hR.pendEq, hR.burnEq, hR.capEq],
+    hPay ▸ hR.minEq ▸ hP.minOk,
+    fun hPos => by
+      obtain ⟨hD, hM, hDst, hV, hT⟩ := hP.gatesOk (hPay.symm ▸ hPos)
+      exact ⟨hR.wDexEq ▸ hD, hR.wMktEq ▸ hM, hR.wDestEq ▸ hDst, hR.wVaultEq ▸ hV,
+        of_decide_eq_true (hR.tokOkEq ▸ hT)⟩, ?_⟩
   dsimp only [withdrawAfter] at hAfter
   rwa [hPay, hTot, hR.burnEq, hR.insEq, hR.bumpEq] at hAfter
 

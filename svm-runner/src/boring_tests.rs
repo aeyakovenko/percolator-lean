@@ -20660,4 +20660,140 @@ mod tests {
         let e = load_elf("percolator.so");
         test_97_issue236_adl_counterparty_dust_full_close(&e);
     }
+
+    #[test]
+    fn boring_98_issue238_saturated_ins_nav_overflow() {
+        let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        let ins_prog = Keypair::new().pubkey();
+        e.svm.add_program(ins_prog, &load_elf("insurance_module.so")).unwrap();
+        const DELAY: u64 = 10;
+        let (mkt, pool) = e.create_market_with_ins_module_delay(
+            ins_prog, 0, DELAY, 100 * POS_SCALE, 10, 2500, 2000, 0, 0, 350, Some(5_000),
+        );
+        // Alice LP seeds a large share pool (10^14 atoms) so later deposits at near-u64::MAX NAV mint > 0 shares.
+        let alice_lp = Keypair::new();
+        let bob_lp = Keypair::new();
+        let donor = Keypair::new();
+        for kp in [&alice_lp, &bob_lp, &donor] {
+            e.svm.airdrop(&kp.pubkey(), 10_000_000_000).unwrap();
+        }
+        let alice_init: u64 = 100_000_000 * POS_SCALE; // 10^14
+        let alice_tok = create_tok_acc(&mut e.svm, &e.mint, &alice_lp.pubkey(), alice_init);
+        let alice_rec = create_prog_acc_10m_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(
+                ins_prog, pool, alice_rec.pubkey(), alice_lp.pubkey(), e.dex, mkt, alice_tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, alice_init,
+            ),
+            &e.payer, &[&e.payer, &alice_rec, &alice_lp],
+        );
+        let alice_sh = read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_SHARES);
+        assert!(alice_sh > 0);
+
+        // Two traders open opposing 1-unit positions at $100 with $26 collateral each ($52 totalCapital).
+        let winner = e.create_trader(100 * POS_SCALE, 26 * POS_SCALE);
+        let loser = e.create_trader(100 * POS_SCALE, 26 * POS_SCALE);
+        send_ok(
+            &mut e.svm,
+            ix_trade(e.prog_id, e.dex, mkt, winner.pfl, winner.kp.pubkey(), loser.pfl, loser.kp.pubkey(), 0, POS_SCALE),
+            &e.payer, &[&e.payer, &winner.kp, &loser.kp],
+        );
+        // Ramp mark price from $100 to $210 safely within maxMoveBps so winner has $110 unrealized PnL.
+        e.update_oracle(mkt, 210 * POS_SCALE, 0, 0);
+        // Winner RefreshLeg fronts > $100 from mkt.insurance -> mkt.insFronted > $100.
+        send_ok(
+            &mut e.svm,
+            ix_refresh_leg(e.prog_id, e.dex, mkt, winner.pfl, false),
+            &e.payer, &[&e.payer],
+        );
+        let fronted = read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
+        assert!(fronted > 100 * POS_SCALE, "expected insFronted > $100, got {}", fronted);
+        // Winner withdraws $70 free margin so totalCapital (~$91) < insFronted (> $100).
+        send_ok(
+            &mut e.svm,
+            with_trailing_markets(
+                ix_withdraw_collateral(
+                    e.prog_id, e.dex, winner.pfl, winner.kp.pubkey(), winner.tok, e.mint,
+                    e.dex_vault, TOKEN_PROGRAM_ID, 70 * POS_SCALE,
+                ),
+                &[mkt],
+            ),
+            &e.payer, &[&e.payer, &winner.kp],
+        );
+        // Permissionless Core DepositInsurance (Op 8) pushes mkt.insurance + mkt.insFronted > u64::MAX
+        // while keeping Dex.vaultBalance <= u64::MAX - 10_000_000 (room for Bob's later Deposit).
+        let vault_now = token_amount(&e.svm, &e.dex_vault);
+        let headroom: u64 = 10 * POS_SCALE;
+        let donor_amt = u64::MAX - vault_now - headroom;
+        let donor_tok = create_tok_acc(&mut e.svm, &e.mint, &donor.pubkey(), donor_amt);
+        send_ok(
+            &mut e.svm,
+            ix_deposit_insurance(
+                e.prog_id, e.dex, mkt, donor.pubkey(), donor_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, donor_amt,
+            ),
+            &e.payer, &[&e.payer, &donor],
+        );
+        let ins_pre = read_u64(&e.svm, &mkt, MKT_INSURANCE);
+        let fronted_pre = read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
+        assert!(
+            (ins_pre as u128) + (fronted_pre as u128) > (u64::MAX as u128),
+            "Issue #238 precondition: I({}) + F({}) must exceed u64::MAX",
+            ins_pre, fronted_pre
+        );
+        assert!(token_amount(&e.svm, &e.dex_vault) <= u64::MAX);
+        assert_dex_invariants(&e.svm, &e.dex, &e.dex_vault, &[mkt], &[winner.pfl, loser.pfl], "issue238-pre");
+
+        // 1. RequestWithdraw (Op 4) MUST succeed (saturated nav = u64::MAX, zero ArithmeticOverflow DoS!).
+        let req_sh = alice_sh / 4;
+        let tot_sh_pre = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
+        send_ok(
+            &mut e.svm,
+            ix_ins_request_withdraw(ins_prog, pool, alice_rec.pubkey(), alice_lp.pubkey(), mkt, req_sh),
+            &e.payer, &[&e.payer, &alice_lp],
+        );
+        let expected_cap = ((req_sh as u128) * (u64::MAX as u128) / (tot_sh_pre as u128)) as u64;
+        assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_PENDING), req_sh);
+        assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_EXIT_CAP), expected_cap);
+
+        // 2. Deposit (Op 1) MUST also succeed under I + F > u64::MAX without diluting incumbents!
+        let bob_amt: u64 = 5 * POS_SCALE;
+        let bob_tok = create_tok_acc(&mut e.svm, &e.mint, &bob_lp.pubkey(), bob_amt);
+        let bob_rec = create_prog_acc_10m_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(
+                ins_prog, pool, bob_rec.pubkey(), bob_lp.pubkey(), e.dex, mkt, bob_tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, bob_amt,
+            ),
+            &e.payer, &[&e.payer, &bob_rec, &bob_lp],
+        );
+        let bob_sh = read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_SHARES);
+        let tot_sh_post_dep = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
+        assert!(bob_sh > 0, "Bob deposit at I + F > u64::MAX must mint positive shares");
+        assert_eq!(tot_sh_post_dep, tot_sh_pre + bob_sh);
+        // Zero dilution check in u128: (I + F) * S' <= (I + F + amt) * S.
+        let nav_pre_128 = (ins_pre as u128) + (fronted_pre as u128);
+        assert!(
+            nav_pre_128 * (tot_sh_post_dep as u128) <= (nav_pre_128 + (bob_amt as u128)) * (tot_sh_pre as u128),
+            "Issue #238: Deposit at I + F > u64::MAX must not dilute existing LPs"
+        );
+
+        // 3. Advance 10 slots and verify Alice's delayed Withdraw (Op 2) succeeds!
+        e.advance_slot(DELAY);
+        let alice_tok_before = token_amount(&e.svm, &alice_tok);
+        send_ok(
+            &mut e.svm,
+            ix_ins_withdraw(
+                ins_prog, pool, alice_rec.pubkey(), alice_lp.pubkey(), e.dex, mkt, alice_tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, req_sh,
+            ),
+            &e.payer, &[&e.payer, &alice_lp],
+        );
+        let alice_tok_after = token_amount(&e.svm, &alice_tok);
+        assert!(alice_tok_after > alice_tok_before, "Alice delayed withdraw must pay positive cash");
+        assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_SHARES), alice_sh - req_sh);
+        assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_PENDING), 0);
+        assert_dex_invariants(&e.svm, &e.dex, &e.dex_vault, &[mkt], &[winner.pfl, loser.pfl], "issue238-post");
+    }
 }

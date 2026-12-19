@@ -85,7 +85,9 @@ theorem Kit.poolSeedGroup {sbuf mk cd dl : Ptr} {bump : UInt8} {tag : UInt64} {s
 def Kit.DepositPricing (amount total nav minted newTotal : Nat) : Prop :=
   (total = 0 ∧ DEAD_INS_SHARES.toNat < amount ∧ minted = amount - DEAD_INS_SHARES.toNat ∧ newTotal = nav + amount ∧
     DEAD_INS_SHARES.toNat + minted ≤ newTotal) ∨
-  (0 < total ∧ 0 < nav ∧ 0 < minted ∧ minted = (amount * total) / nav ∧ newTotal = total + minted)
+  (0 < total ∧ 0 < nav ∧ 0 < minted ∧
+    minted = (if nav < 2 ^ 64 then (amount * total) / nav else ((amount / 2) * total) / ((nav + 1) / 2)) ∧
+    minted ≤ (amount * total) / nav ∧ newTotal = total + minted)
 theorem Kit.deposit_cpi_trace {core : AccountView} {accs amount : UInt64} {op : UInt8} {s s' : SvmState}
     (h : cpiDepositInsurance core accs amount op s = .ok () s') :
     ∃ inv, s'.cpiTrace.getLast? = some inv ∧ inv.seedsLen = 0 ∧ inv.infos.length = 7 := by
@@ -122,8 +124,8 @@ theorem withdraw_capped_preserves_both (I F S b p : Nat) (hS : 0 < S) (hLe : b �
   ⟨Nat.le_trans hp hP, Nat.le_trans hC (Nat.mul_le_mul_right _ (by omega)),
     Nat.le_trans hComb (Nat.mul_le_mul_right _ (by omega))⟩
 inductive InsPoolStep (maxFrontBps : Nat) : (Nat × Nat × Nat × Bool) → (Nat × Nat × Nat × Bool) → Prop
-  | deposit (I F S amt : Nat) (res : Bool) (hNav : 0 < I + F) :
-      InsPoolStep maxFrontBps (I, F, S, res) (I + amt, F, S + (amt * S) / (I + F), res)
+  | deposit (I F S amt m : Nat) (res : Bool) (hNav : 0 < I + F) (hM : m ≤ (amt * S) / (I + F)) :
+      InsPoolStep maxFrontBps (I, F, S, res) (I + amt, F, S + m, res)
   | donate (I F S amt : Nat) (res : Bool) : InsPoolStep maxFrontBps (I, F, S, res) (I + amt, F, S, res)
   | withdraw (I F S b p : Nat) (res : Bool) (hLt : b < S) (hP : p ≤ (b * I) / S) :
       InsPoolStep maxFrontBps (I, F, S, res) (I - p, F, S - b, res)
@@ -266,6 +268,12 @@ theorem InsLiquidityAccounts.Parsed.unique {a b : InsLiquidityAccounts} {input :
   obtain ⟨hp', -, -, c'⟩ := hb
   grind only [SvmStep.ok.injEq]
 
+def insDepositMint65Nat (total cash fronted amount : Nat) : Nat :=
+  if total = 0 then amount - DEAD_INS_SHARES.toNat
+  else if cash + fronted = 0 then 0
+  else if cash + fronted < 2 ^ 64 then (amount * total) / (cash + fronted)
+  else ((amount / 2) * total) / ((cash + fronted + 1) / 2)
+
 def InsLiquidityAccounts.DepositPost (a : InsLiquidityAccounts) (s s' : SvmState) : Prop :=
   let p := a.pool.dataPtr
   let r := a.receipt.dataPtr
@@ -275,7 +283,7 @@ def InsLiquidityAccounts.DepositPost (a : InsLiquidityAccounts) (s s' : SvmState
   let fronted := (s.readU64 (m + MktOff.insFronted)).toNat
   let total := (s.readU64 (p + InsPoolOff.totalShares)).toNat
   let prior := if s.readU32 (r + InsRecOff.magic) = 0 then 0 else (s.readU64 (r + InsRecOff.shares)).toNat
-  let minted := insDepositMintNat total (cash + fronted) amount
+  let minted := insDepositMint65Nat total cash fronted amount
   0 < minted ∧ (s'.readU64 (r + InsRecOff.shares)).toNat = prior + minted ∧
   (s'.readU64 (p + InsPoolOff.totalShares)).toNat = (if total = 0 then cash + fronted + amount else total + minted) ∧
   (s'.readU64 (m + MktOff.insurance)).toNat = cash + amount ∧ (s'.readU64 (m + MktOff.insFronted)).toNat = fronted
@@ -648,7 +656,9 @@ abbrev Kit.DepPostBody (s s' : SvmState) (pool receipt mkt : AccountView) (ix : 
          (recInitShares s receipt.dataPtr + minted.toNat)) ∧
     ((S = 0 ∧ DEAD_INS_SHARES.toNat < amt ∧ minted.toNat = amt - DEAD_INS_SHARES.toNat ∧
        S' = I + F + amt ∧ DEAD_INS_SHARES.toNat + minted.toNat ≤ S' ∧ 0 < S') ∨
-     (0 < S ∧ 0 < I + F ∧ 0 < minted.toNat ∧ minted.toNat = (amt * S) / (I + F) ∧ S' = S + minted.toNat ∧
+     (0 < S ∧ 0 < I + F ∧ 0 < minted.toNat ∧
+       minted.toNat = (if I + F < 2 ^ 64 then (amt * S) / (I + F) else ((amt / 2) * S) / ((I + F + 1) / 2)) ∧
+       minted.toNat ≤ (amt * S) / (I + F) ∧ S' = S + minted.toNat ∧
        (∀ maxFrontBps : Nat, InsPoolStep maxFrontBps (I, F, S, res) (I', F', S', res')) ∧
        (I + F) * S' ≤ (I' + F') * S ∧ I * S' ≤ I' * S))
 theorem Kit.peel_receipt_init {β : Type} {pool receipt owner : Ptr} {rMagic : UInt32}

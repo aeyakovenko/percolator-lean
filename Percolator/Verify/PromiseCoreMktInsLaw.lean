@@ -388,18 +388,18 @@ private theorem moduleBufStep_conserves {percProgId poolKey : Pubkey} {st1 st2 :
     cases parse.unique parse'
     rw [core] at tail
     obtain ⟨minted, newTotSh, hAllow, hB', _, _, hS', _, _, _, hPr, _⟩ := tail layout contract
-    rcases hPr with ⟨hS0, _⟩ | ⟨_, _, _, hM, hNew⟩
+    rcases hPr with ⟨hS0, _⟩ | ⟨_, _, _, _, hMLe, hNew⟩
     · exact absurd hS0 (Nat.ne_of_gt init)
     · have hCash := (congrArg UInt64.toNat hB').trans (u64_add_toNat_noWrap hAllow)
       rw [poolCashOff_one] at hCash
-      simp only [show (1 : UInt8) = 0 ↔ False by decide, ↓reduceIte] at hM
+      simp only [show (1 : UInt8) = 0 ↔ False by decide, ↓reduceIte] at hMLe
       have hNav := (deposit_at_combined_nav_preserves_both
         ((serializeTxWithCpi c ms sg ix pid cpi).readU64 (a.market.dataPtr + MktOff.buffer)).toNat 0
         ((serializeTxWithCpi c ms sg ix pid cpi).readU64 (a.pool.dataPtr + InsPoolOff.totalShares)).toNat
         ((serializeTxWithCpi c ms sg ix pid cpi).readU64 (a.ix.ptr + 1)).toNat).2
       dsimp only
-      rw [hS', hNew, hM, hCash]
-      exact ⟨by omega, hNav⟩
+      rw [hS', hNew, hCash]
+      exact ⟨by omega, Nat.le_trans (Nat.mul_le_mul_left _ (Nat.add_le_add_left hMLe _)) hNav⟩
   | @modWithdraw _ _ _ _ _ _ _ s' a tx bounds kind run parse _ core own len magic mktId burn
       layout contract =>
     subst tx

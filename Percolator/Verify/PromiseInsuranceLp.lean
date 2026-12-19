@@ -37,10 +37,11 @@ theorem ins_step_no_dilution {bps : Nat} {a b : Ledger} (h : InsPoolStep bps a b
     a.2.2.2 = false ∧ 0 < b.2.2.1 ∧ (a.1 + a.2.1) * b.2.2.1 ≤ (b.1 + b.2.1) * a.2.2.1 := by
   cases h
   all_goals dsimp only at hLive hS ⊢
-  case deposit I F S amt res hNav =>
+  case deposit I F S amt m res hNav hM =>
     have h := (deposit_at_combined_nav_preserves_both I F S amt).1
     rw [Nat.add_right_comm I F amt] at h
-    exact ⟨hLive, Nat.lt_of_lt_of_le hS (Nat.le_add_right _ _), h⟩
+    exact ⟨hLive, Nat.lt_of_lt_of_le hS (Nat.le_add_right _ _),
+      Nat.le_trans (Nat.mul_le_mul_left (I + F) (Nat.add_le_add_left hM S)) h⟩
   case donate I F S amt res => exact ⟨hLive, hS, Nat.mul_le_mul_right S (by omega)⟩
   case withdraw I F S b p res hLt hP =>
     exact ⟨hLive, by omega, (withdraw_capped_preserves_both I F S b p hS (Nat.le_of_lt hLt) hP).2.2⟩
@@ -120,7 +121,7 @@ theorem ins_deposit_requires_active_and_front_cap {input : Ptr} {s s' : SvmState
     s.readU8 (a.market.dataPtr + MktOff.status) = STATUS_ACTIVE ∧
     frontedOf s a * 10_000 ≤ (cashOf s a + frontedOf s a) * frontCapBps s a := by
   obtain ⟨n, pool, r, o, d, m, t, q, v, tp, c, ix, pid, hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9,
-    _, _, _, _, _, _, _, hStatus, _, _, _, hCap, _⟩ := compiled_deposit_pricing_and_cpi hSp hK h
+    _, _, _, _, _, _, _, hStatus, _, _, hCap, _⟩ := compiled_deposit_pricing_and_cpi hSp hK h
   cases parse.unique (a := a) (b := ⟨n, pool, r, o, d, m, t, q, v, tp, c, ix, pid⟩)
     ⟨hp, hn, hl, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩
   exact ⟨hStatus, hCap⟩
@@ -213,7 +214,9 @@ theorem ins_step_admissible {bps : Nat} {s : Lp} {r : Bool} {b : Ledger}
   refine ⟨⟨rfl, rfl, rfl, rfl, Nat.le_refl _, Nat.le_refl _, fun _ => hLock⟩, fun _ => ?_⟩
   cases h
   all_goals dsimp only at hF ⊢
-  case deposit => exact (deposit_at_combined_nav_preserves_both _ _ _ _).2
+  case deposit =>
+    exact Nat.le_trans (Nat.mul_le_mul_left _ (Nat.add_le_add_left ‹_› _))
+      (deposit_at_combined_nav_preserves_both _ _ _ _).2
   case withdraw => exact (withdraw_capped_preserves_both _ s.front _ _ _ hS (Nat.le_of_lt ‹_›) ‹_›).2.1
   all_goals exact Nat.mul_le_mul_right _ (by omega)
 
@@ -258,7 +261,7 @@ theorem ins_fronting_and_buffer_conserved {bps : Nat} {a b : Ledger} (h : InsPoo
 
 /-- A concrete live ledger trace: deposit, fronting inside the cap, partial recovery, withdrawal. -/
 theorem ins_ledger_witness : InsPoolTrace 5_000 (1_000, 0, 2_000, false) (1_040, 200, 2_400, false) :=
-  Star.snoc (Star.snoc (Star.snoc (InsPoolTrace.single (.deposit 1_000 0 2_000 500 false (by decide)))
+  Star.snoc (Star.snoc (Star.snoc (InsPoolTrace.single (.deposit 1_000 0 2_000 500 1_000 false (by decide) (by decide)))
     (.fronting 1_500 0 3_000 300 (by decide) (by decide))) (.repay 1_200 300 3_000 100 false (by decide)))
     (.withdraw 1_300 200 3_000 600 260 false (by decide) (by decide))
 

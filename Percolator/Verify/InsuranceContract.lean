@@ -71,8 +71,30 @@ svm_struct InsPool where
   | delay : u64 @ 152
   | marketId : u64 @ 160
 
-/-- Cash NAV a queued exit is priced at, by pool kind: `I + F` for insurance (`0`), `B` for a buffer pool. -/
-def navRec (k : UInt8) (m : Market) : UInt64 := if k == 0 then m.insurance + m.insFronted else m.buffer
+/-- Cash NAV a queued exit is priced at, by pool kind: saturating `I + F` for insurance (`0`), `B` for a buffer pool. -/
+def navRec (k : UInt8) (m : Market) : UInt64 := if k == 0 then satAdd64 m.insurance m.insFronted else m.buffer
+
+/-- Saturated `I + F` equals `min (I + F) (2^64 - 1)` and never undercuts unencumbered cash `I`. -/
+theorem satAdd64_toNat (a b : UInt64) : (satAdd64 a b).toNat = min (a.toNat + b.toNat) (2 ^ 64 - 1) := by
+  have hmax : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  have hb := b.toNat_lt
+  have hsub : (0xFFFFFFFFFFFFFFFF - b).toNat = 2 ^ 64 - 1 - b.toNat := by
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hmax]
+  unfold satAdd64
+  split
+  · rename_i h
+    have hgt : a.toNat > (0xFFFFFFFFFFFFFFFF - b).toNat := UInt64.lt_iff_toNat_lt.mp h
+    omega
+  · rename_i h
+    have hle : a.toNat ≤ (0xFFFFFFFFFFFFFFFF - b).toNat := Nat.not_lt.mp fun hlt => h (UInt64.lt_iff_toNat_lt.mpr hlt)
+    have hadd : (a + b).toNat = a.toNat + b.toNat := u64_add_toNat_noWrap (by omega)
+    omega
+
+theorem satAdd64_ge_left (a b : UInt64) : a ≤ satAdd64 a b := by
+  apply UInt64.le_iff_toNat_le.mpr
+  rw [satAdd64_toNat]
+  have := a.toNat_lt
+  omega
 
 /-- The pool and market of an account. -/
 abbrev poolOf (c : Chain) (k : Pubkey) : InsPool := InsPool.readBytes (c.acctOrEmpty k).data
@@ -108,8 +130,6 @@ structure RequestReady (c : Chain) (pid pool receipt owner mkt : Pubkey) (ix : B
   mine : (recOf c receipt).owner = owner
   pos : 0 < ixReq ix
   le : ixReq ix ≤ (recOf c receipt).shares
-  navFit : matching c pool mkt → (poolOf c pool).kind = 0 →
-    (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat < 2 ^ 64
   capFit : floorMulDiv (ixReq ix).toNat (requestCash c pool mkt).toNat (poolOf c pool).totalShares.toNat < 2 ^ 64
   slotFit : c.slot.toNat + (poolOf c pool).delay.toNat < 2 ^ 64
 
@@ -162,20 +182,31 @@ local notation "args" => requestInput c pid pool receipt owner mkt sg ix q
 open ConstructiveChainAuto
 local notation "rm" => requestMetas pool receipt owner mkt q
 
-private theorem nav_ok (k : UInt8)
-    (fits : k = 0 → (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat < 2 ^ 64) :
-    (navQuote k).eval args = .ok (navRec k (mktOf c mkt)) := by
+private theorem nav_ok (k : UInt8) : (navQuote k).eval args = .ok (navRec k (mktOf c mkt)) := by
   unfold navQuote navRec
   by_cases h : k = 0
-  · simp only [Query.branch, beq_iff_eq.mpr h, ↓reduceIte]
-    svm_query_ok [Query.add, Query.Scalar.query, Query.Scalar.add]
-    exact ⟨fits h, rfl⟩
+  · simp only [Query.branch, beq_iff_eq.mpr h, ↓reduceIte, Bind.bind, Query.bind, Query.word,
+      Pure.pure, Query.pure, Except.bind]
+    rfl
   simp only [Query.branch, beq_iff_eq, h, ↓reduceIte]
   rfl
 
+/-- Issue #238: when `mkt.insurance + mkt.insFronted ≥ 2^64`, `navQuote 0` succeeds unconditionally
+    and saturates at `0xFFFFFFFFFFFFFFFF` (no `ArithmeticOverflow` DoS). -/
+theorem nav_ok_overflow_saturates
+    (over : 2 ^ 64 ≤ (mktOf c mkt).insurance.toNat + (mktOf c mkt).insFronted.toNat) :
+    (navQuote 0).eval args = .ok 0xFFFFFFFFFFFFFFFF := by
+  refine (nav_ok 0).trans (congrArg Except.ok ?_)
+  dsimp only [navRec]
+  simp only [beq_self_eq_true, ↓reduceIte]
+  apply UInt64.toNat_inj.mp
+  rw [satAdd64_toNat]
+  have hmax : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  omega
+
 theorem request_bounded (k : UInt8) : (requestAction k).Bounded := by
   intro x _
-  svm_query_bounds [requestAction, quote, navQuote, Query.add, Query.mulDiv]
+  svm_query_bounds [requestAction, quote, navQuote, Query.mulDiv]
 
 theorem price (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix)
     (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0)
@@ -223,7 +254,7 @@ theorem price (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid 
         all_goals rfl
       rw [merge, ← test]
       split
-      · exact nav_ok _ (R.navFit ‹_›)
+      · exact nav_ok _
       rfl
     simp only [Query.mulDiv, Query.Scalar.query, Query.Scalar.mulDiv, Query.succeeds_test]
     exact ⟨⟨fun h => absurd (h ▸ R.total : (0 : UInt64) < 0) (by decide), R.capFit⟩, rfl⟩
@@ -387,16 +418,6 @@ end CloseReceipt
 section Withdraw
 
 open WithdrawPos
-
-private theorem fits_of_ge {x : Query.Inputs WithdrawPos} {i : WithdrawPos} {bound off : UInt64} {w : Nat}
-    (hge : UInt64.ofNat (x.acct i).data.size ≥ bound) (hw : off.toNat + w ≤ bound.toNat) :
-    Query.Fits x i off w :=
-  Nat.le_trans hw (UInt64.le_iff_toNat_le.mp hge)
-
-private theorem fits_of_eq {x : Query.Inputs WithdrawPos} {i : WithdrawPos} {bound off : UInt64} {w : Nat}
-    (heq : UInt64.ofNat (x.acct i).data.size = bound) (hw : off.toNat + w ≤ bound.toNat) :
-    Query.Fits x i off w :=
-  fits_of_ge (UInt64.le_of_eq heq.symm) hw
 
 private theorem poolCashOff_bound (k : UInt8) : (poolCashOff k).toNat + 8 ≤ MktOff.size.toNat := by
   unfold poolCashOff
