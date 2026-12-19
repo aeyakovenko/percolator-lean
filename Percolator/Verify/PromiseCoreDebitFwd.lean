@@ -1264,7 +1264,7 @@ private theorem parseStrict7Trail_of_valid
 
 variable (s specs) in
 /-- Pre-call checks guaranteeing Core Op 7 (`handleWithdrawCollateral`) stages its 3 ledger debits
-    and reaches the signed SPL Token transfer CPI. Handles both flat portfolios (via `freshLoop_idle`)
+    and reaches the signed SPL Token transfer CPI. Handles both idle portfolios (all legs inactive)
     and open portfolios with fresh trailing markets via `fresh`. -/
 structure CollatChecks : Prop where
   valid : ValidSerializedInput s ACC_MEM_LO specs 9
@@ -1907,6 +1907,235 @@ theorem collat_invoke {resolved : List CpiAccountInfo} {vs : List AccountView}
   refine ⟨_, lens, ok, commit, growth, ?_⟩
   rw [← alloc]
   exact pay.accounts.budget
+
+private theorem ptr_add_ofNat_toNat {p : Ptr} {len : UInt64} (hNW : p.toNat + len.toNat < 2 ^ 64)
+    {off : Nat} (hoff : off < len.toNat) : (p + UInt64.ofNat off).toNat = p.toNat + off := by
+  rw [u64_add_toNat_noWrap (by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    omega), UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+
+/-- `collatStaged` leaves every data byte of any non-`dex`, non-`pfl` callee slot unchanged. -/
+theorem collatStaged_mem_other {cs : SvmState} {vs : List SerializedAccSpec}
+    (hValid : ValidSerializedInput cs ACC_MEM_LO vs 9)
+    (hLen : 7 ≤ vs.length) (hNd : ∀ r (hr : r < 7), (vs[r]'(Nat.lt_of_lt_of_le hr hLen)).isDup = false)
+    (hDexLen : cs.readU64 (accPtr ACC_MEM_LO vs 0 + ABI.accDataLenOffset) = Dex.size)
+    (hPflLen : cs.readU64 (accPtr ACC_MEM_LO vs 1 + ABI.accDataLenOffset) = PflOff.size)
+    {j : Nat} (hj : j < 7) (hne0 : j ≠ 0) (hne1 : j ≠ 1) {len : UInt64}
+    (hLenJ : cs.readU64 (accPtr ACC_MEM_LO vs j + ABI.accDataLenOffset) = len)
+    {off : Nat} (hoff : off < len.toNat) :
+    (collatStaged cs vs).mem (dataPtr (accPtr ACC_MEM_LO vs j) + UInt64.ofNat off) =
+      cs.mem (dataPtr (accPtr ACC_MEM_LO vs j) + UInt64.ofNat off) := by
+  have r0 := record hValid (Nat.lt_of_lt_of_le (by decide : 0 < 7) hLen) (hNd 0 (by decide))
+    (UInt64.le_of_eq hDexLen.symm)
+  have r1 := record hValid (Nat.lt_of_lt_of_le (by decide : 1 < 7) hLen) (hNd 1 (by decide))
+    (UInt64.le_of_eq hPflLen.symm)
+  have rJ := record hValid (Nat.lt_of_lt_of_le hj hLen) (hNd j hj) (UInt64.le_of_eq hLenJ.symm)
+  have hAdd := ptr_add_ofNat_toNat rJ.span.2 hoff
+  have hIn : inSpan (dataPtr (accPtr ACC_MEM_LO vs j)) len
+      (dataPtr (accPtr ACC_MEM_LO vs j) + UInt64.ofNat off) := ⟨by omega, by omega⟩
+  have hNot0 (o : UInt64) (fit : o.toNat + 8 ≤ Dex.size.toNat) :
+      ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 0) + o) 8
+        (dataPtr (accPtr ACC_MEM_LO vs j) + UInt64.ofNat off) := fun hw =>
+    not_inSpan_of_spansDisjoint ((r0.field (off := o) (n := 8) fit).disjoint rJ hValid hne0.symm) hIn
+      ((SymExec.WSpan.iff_inSpan (len := (8 : UInt64)) (Nat.le_of_lt (r0.field (off := o) (n := 8) fit).span.2)).mp hw)
+  have hNot1 : ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) 8
+      (dataPtr (accPtr ACC_MEM_LO vs j) + UInt64.ofNat off) := fun hw =>
+    not_inSpan_of_spansDisjoint
+      ((r1.field (off := PortfolioHeader.capitalOff) (n := 8) (by decide)).disjoint rJ hValid hne1.symm) hIn
+      ((SymExec.WSpan.iff_inSpan (len := (8 : UInt64))
+        (Nat.le_of_lt (r1.field (off := PortfolioHeader.capitalOff) (n := 8) (by decide)).span.2)).mp hw)
+  unfold collatStaged subtract
+  rw [SymExec.mem_writeU64_of_not_wspan _ _ (hNot0 Dex.vaultBalanceOff (by decide)),
+    SymExec.mem_writeU64_of_not_wspan _ _ (hNot0 Dex.totalCapitalOff (by decide)),
+    SymExec.mem_writeU64_of_not_wspan _ _ hNot1]
+
+/-- `collatStaged` debits `pfl.capital` by `amt` and leaves every other byte of `pfl` unchanged. -/
+theorem collatStaged_mem_pfl {cs : SvmState} {vs : List SerializedAccSpec}
+    (hValid : ValidSerializedInput cs ACC_MEM_LO vs 9)
+    (hLen : 7 ≤ vs.length) (hNd : ∀ r (hr : r < 7), (vs[r]'(Nat.lt_of_lt_of_le hr hLen)).isDup = false)
+    (hDexLen : cs.readU64 (accPtr ACC_MEM_LO vs 0 + ABI.accDataLenOffset) = Dex.size)
+    (hPflLen : cs.readU64 (accPtr ACC_MEM_LO vs 1 + ABI.accDataLenOffset) = PflOff.size) :
+    let stg := collatStaged cs vs
+    let amt := cs.readU64 (afterAccsPtr ACC_MEM_LO vs + 8 + 1)
+    stg.readU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) =
+      cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) - amt ∧
+    ∀ off, off < PflOff.size.toNat →
+      off < PortfolioHeader.capitalOff.toNat ∨ PortfolioHeader.capitalOff.toNat + 8 ≤ off →
+      stg.mem (dataPtr (accPtr ACC_MEM_LO vs 1) + UInt64.ofNat off) =
+        cs.mem (dataPtr (accPtr ACC_MEM_LO vs 1) + UInt64.ofNat off) := by
+  have r0 := record hValid (Nat.lt_of_lt_of_le (by decide : 0 < 7) hLen) (hNd 0 (by decide))
+    (UInt64.le_of_eq hDexLen.symm)
+  have r1 := record hValid (Nat.lt_of_lt_of_le (by decide : 1 < 7) hLen) (hNd 1 (by decide))
+    (UInt64.le_of_eq hPflLen.symm)
+  have hDisj01 (o : UInt64) (fit : o.toNat + 8 ≤ Dex.size.toNat) (x : Ptr)
+      (hx : inSpan (dataPtr (accPtr ACC_MEM_LO vs 1)) PflOff.size x) :
+      ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 0) + o) 8 x := fun hw =>
+    not_inSpan_of_spansDisjoint ((r0.field (off := o) (n := 8) fit).disjoint r1 hValid (by decide)) hx
+      ((SymExec.WSpan.iff_inSpan (Nat.le_of_lt (r0.field (off := o) (n := 8) fit).span.2)).mp hw)
+  have hCapSpan := (r1.field (off := PortfolioHeader.capitalOff) (n := 8) (by decide)).span
+  have hCapNW : (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff).toNat + 8 ≤ 2 ^ 64 :=
+    Nat.le_of_lt hCapSpan.2
+  constructor
+  · unfold collatStaged subtract
+    rw [← memReadU64_eq_readU64]
+    let amt := cs.readU64 (afterAccsPtr ACC_MEM_LO vs + 8 + 1)
+    let s1 := cs.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff)
+      (cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) - amt)
+    let s2 := s1.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff)
+      (s1.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) - amt)
+    let s3 := s2.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff)
+      (s2.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) - amt)
+    have hEq : memReadU64 s3.mem (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) =
+        memReadU64 s1.mem (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) := by
+      refine CpiCommitted.word_eq fun k hk => ?_
+      have hAdd := ptr_add_ofNat_toNat (len := 8) hCapSpan.2 hk
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have hIn1 : inSpan (dataPtr (accPtr ACC_MEM_LO vs 1)) PflOff.size
+          (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff + UInt64.ofNat k) :=
+        inSpan_sub_offset (off := PortfolioHeader.capitalOff) (subLen := (8 : UInt64))
+          (Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) r1.span.2) (by decide) ⟨by omega, by omega⟩
+      dsimp only [s3, s2]
+      rw [SymExec.mem_writeU64_of_not_wspan _ _ (hDisj01 Dex.vaultBalanceOff (by decide) _ hIn1),
+        SymExec.mem_writeU64_of_not_wspan _ _ (hDisj01 Dex.totalCapitalOff (by decide) _ hIn1)]
+    exact hEq.trans ((memReadU64_eq_readU64 ..).trans (SvmState.readU64_writeU64_same ..))
+  · intro off hoff hOut
+    have hAdd := ptr_add_ofNat_toNat r1.span.2 hoff
+    have hIn1 : inSpan (dataPtr (accPtr ACC_MEM_LO vs 1)) PflOff.size
+        (dataPtr (accPtr ACC_MEM_LO vs 1) + UInt64.ofNat off) := ⟨by omega, by omega⟩
+    have hNotCap : ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) 8
+        (dataPtr (accPtr ACC_MEM_LO vs 1) + UInt64.ofNat off) := by
+      intro hw
+      have hs := (SymExec.WSpan.iff_inSpan (len := (8 : UInt64)) hCapNW).mp hw
+      have hBase : (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff).toNat =
+          (dataPtr (accPtr ACC_MEM_LO vs 1)).toNat + PortfolioHeader.capitalOff.toNat :=
+        u64_add_toNat_noWrap (by
+          have := r1.span.2
+          have : PortfolioHeader.capitalOff.toNat + 8 ≤ PflOff.size.toNat := by decide
+          omega)
+      unfold inSpan at hs
+      have : (8 : UInt64).toNat = 8 := rfl
+      omega
+    unfold collatStaged subtract
+    rw [SymExec.mem_writeU64_of_not_wspan _ _ (hDisj01 Dex.vaultBalanceOff (by decide) _ hIn1),
+      SymExec.mem_writeU64_of_not_wspan _ _ (hDisj01 Dex.totalCapitalOff (by decide) _ hIn1),
+      SymExec.mem_writeU64_of_not_wspan _ _ hNotCap]
+
+/-- `collatStaged` debits `dex.totalCapital` and `dex.vaultBalance` by `amt` and leaves every other
+    byte of `dex` unchanged. -/
+theorem collatStaged_mem_dex {cs : SvmState} {vs : List SerializedAccSpec}
+    (hValid : ValidSerializedInput cs ACC_MEM_LO vs 9)
+    (hLen : 7 ≤ vs.length) (hNd : ∀ r (hr : r < 7), (vs[r]'(Nat.lt_of_lt_of_le hr hLen)).isDup = false)
+    (hDexLen : cs.readU64 (accPtr ACC_MEM_LO vs 0 + ABI.accDataLenOffset) = Dex.size)
+    (hPflLen : cs.readU64 (accPtr ACC_MEM_LO vs 1 + ABI.accDataLenOffset) = PflOff.size) :
+    let stg := collatStaged cs vs
+    let amt := cs.readU64 (afterAccsPtr ACC_MEM_LO vs + 8 + 1)
+    stg.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) =
+      cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) - amt ∧
+    stg.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) =
+      cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) - amt ∧
+    ∀ off, off < Dex.size.toNat →
+      (off < Dex.totalCapitalOff.toNat ∨ Dex.totalCapitalOff.toNat + 8 ≤ off) →
+      (off < Dex.vaultBalanceOff.toNat ∨ Dex.vaultBalanceOff.toNat + 8 ≤ off) →
+      stg.mem (dataPtr (accPtr ACC_MEM_LO vs 0) + UInt64.ofNat off) =
+        cs.mem (dataPtr (accPtr ACC_MEM_LO vs 0) + UInt64.ofNat off) := by
+  have r0 := record hValid (Nat.lt_of_lt_of_le (by decide : 0 < 7) hLen) (hNd 0 (by decide))
+    (UInt64.le_of_eq hDexLen.symm)
+  have r1 := record hValid (Nat.lt_of_lt_of_le (by decide : 1 < 7) hLen) (hNd 1 (by decide))
+    (UInt64.le_of_eq hPflLen.symm)
+  have hDisj10 (x : Ptr) (hx : inSpan (dataPtr (accPtr ACC_MEM_LO vs 0)) Dex.size x) :
+      ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) 8 x := fun hw =>
+    not_inSpan_of_spansDisjoint ((r1.field (off := PortfolioHeader.capitalOff) (n := 8) (by decide)).disjoint r0
+      hValid (by decide)) hx
+      ((SymExec.WSpan.iff_inSpan (Nat.le_of_lt
+        (r1.field (off := PortfolioHeader.capitalOff) (n := 8) (by decide)).span.2)).mp hw)
+  have hTotSpan := (r0.field (off := Dex.totalCapitalOff) (n := 8) (by decide)).span
+  have hBalSpan := (r0.field (off := Dex.vaultBalanceOff) (n := 8) (by decide)).span
+  have hTotNW : (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff).toNat + 8 ≤ 2 ^ 64 :=
+    Nat.le_of_lt hTotSpan.2
+  have hBalNW : (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff).toNat + 8 ≤ 2 ^ 64 :=
+    Nat.le_of_lt hBalSpan.2
+  have hTotBase : (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff).toNat =
+      (dataPtr (accPtr ACC_MEM_LO vs 0)).toNat + Dex.totalCapitalOff.toNat :=
+    u64_add_toNat_noWrap (by
+      have := r0.span.2
+      have : Dex.totalCapitalOff.toNat + 8 ≤ Dex.size.toNat := by decide
+      omega)
+  have hBalBase : (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff).toNat =
+      (dataPtr (accPtr ACC_MEM_LO vs 0)).toNat + Dex.vaultBalanceOff.toNat :=
+    u64_add_toNat_noWrap (by
+      have := r0.span.2
+      have : Dex.vaultBalanceOff.toNat + 8 ≤ Dex.size.toNat := by decide
+      omega)
+  have hAv : Dex.vaultBalanceOff.toNat + 8 ≤ Dex.totalCapitalOff.toNat := by decide
+  have hRead1 {o : UInt64} (fit : o.toNat + 8 ≤ Dex.size.toNat) :
+      (cs.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff)
+        (cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) -
+          cs.readU64 (afterAccsPtr ACC_MEM_LO vs + 8 + 1))).readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + o) =
+        cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + o) := by
+    rw [← memReadU64_eq_readU64, ← memReadU64_eq_readU64]
+    refine CpiCommitted.word_eq fun k hk => ?_
+    have hAdd := ptr_add_ofNat_toNat (len := 8) (r0.field (off := o) (n := 8) fit).span.2 hk
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have hIn0 : inSpan (dataPtr (accPtr ACC_MEM_LO vs 0)) Dex.size
+        (dataPtr (accPtr ACC_MEM_LO vs 0) + o + UInt64.ofNat k) :=
+      inSpan_sub_offset (off := o) (subLen := (8 : UInt64))
+        (Nat.lt_of_le_of_lt (Nat.add_le_add_left (Nat.le_trans (Nat.le_add_right _ 8) fit) _) r0.span.2) fit
+        ⟨by omega, by omega⟩
+    exact SymExec.mem_writeU64_of_not_wspan _ _ (hDisj10 _ hIn0)
+  have hReadBal2 (v : UInt64) :
+      ((cs.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff)
+        (cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) -
+          cs.readU64 (afterAccsPtr ACC_MEM_LO vs + 8 + 1))).writeU64
+        (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) v).readU64
+          (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) =
+        cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) := by
+    rw [← hRead1 (o := Dex.vaultBalanceOff) (by decide), ← memReadU64_eq_readU64, ← memReadU64_eq_readU64]
+    refine CpiCommitted.word_eq fun k hk => SymExec.mem_writeU64_of_not_wspan _ _ fun hw => ?_
+    have hs := (SymExec.WSpan.iff_inSpan (len := (8 : UInt64)) hTotNW).mp hw
+    have hAdd := ptr_add_ofNat_toNat (len := 8) hBalSpan.2 hk
+    unfold inSpan at hs
+    omega
+  refine ⟨?_, ?_, ?_⟩
+  · unfold collatStaged subtract
+    rw [← memReadU64_eq_readU64]
+    let amt := cs.readU64 (afterAccsPtr ACC_MEM_LO vs + 8 + 1)
+    let s1 := cs.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff)
+      (cs.readU64 (dataPtr (accPtr ACC_MEM_LO vs 1) + PortfolioHeader.capitalOff) - amt)
+    let s2 := s1.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff)
+      (s1.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) - amt)
+    let s3 := s2.writeU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff)
+      (s2.readU64 (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) - amt)
+    have hEq : memReadU64 s3.mem (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) =
+        memReadU64 s2.mem (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) := by
+      refine CpiCommitted.word_eq fun k hk => SymExec.mem_writeU64_of_not_wspan _ _ fun hw => ?_
+      have hs := (SymExec.WSpan.iff_inSpan (len := (8 : UInt64)) hBalNW).mp hw
+      have hAdd := ptr_add_ofNat_toNat (len := 8) hTotSpan.2 hk
+      unfold inSpan at hs
+      have : (8 : UInt64).toNat = 8 := rfl
+      omega
+    exact hEq.trans ((memReadU64_eq_readU64 ..).trans
+      ((SvmState.readU64_writeU64_same ..).trans (by rw [hRead1 (by decide)])))
+  · unfold collatStaged subtract
+    rw [SvmState.readU64_writeU64_same, hReadBal2]
+  · intro off hoff hOutTot hOutBal
+    have hAdd := ptr_add_ofNat_toNat r0.span.2 hoff
+    have hIn0 : inSpan (dataPtr (accPtr ACC_MEM_LO vs 0)) Dex.size
+        (dataPtr (accPtr ACC_MEM_LO vs 0) + UInt64.ofNat off) := ⟨by omega, by omega⟩
+    have hNotTot : ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.totalCapitalOff) 8
+        (dataPtr (accPtr ACC_MEM_LO vs 0) + UInt64.ofNat off) := fun hw => by
+      have hs := (SymExec.WSpan.iff_inSpan (len := (8 : UInt64)) hTotNW).mp hw
+      unfold inSpan at hs
+      have : (8 : UInt64).toNat = 8 := rfl
+      omega
+    have hNotBal : ¬ SymExec.WSpan (dataPtr (accPtr ACC_MEM_LO vs 0) + Dex.vaultBalanceOff) 8
+        (dataPtr (accPtr ACC_MEM_LO vs 0) + UInt64.ofNat off) := fun hw => by
+      have hs := (SymExec.WSpan.iff_inSpan (len := (8 : UInt64)) hBalNW).mp hw
+      unfold inSpan at hs
+      have : (8 : UInt64).toNat = 8 := rfl
+      omega
+    unfold collatStaged subtract
+    rw [SymExec.mem_writeU64_of_not_wspan _ _ hNotBal, SymExec.mem_writeU64_of_not_wspan _ _ hNotTot,
+      SymExec.mem_writeU64_of_not_wspan _ _ (hDisj10 _ hIn0)]
 
 end CoreCollatFwd
 

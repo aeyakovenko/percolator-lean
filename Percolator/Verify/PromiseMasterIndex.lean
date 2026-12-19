@@ -36,8 +36,8 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
 * For exit liveness see `PromiseCoreFlatWithdrawFwd` and the two delayed-exit queue modules.
   `PromiseInsBufWithdrawCpi.delayed_settlement_of_ledger` links the request and wait to the 4-effect
   Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdraw_cpi_settled`).
-  `PromiseVaultPayFwd.delayed_settlement` connects the queued vault request to the classic SPL
-  destination given a successful linked call, a passing margin gate and the account checks.
+  `PromiseVaultPayFwd.delayed_settlement_of_ledger` connects the queued vault request and wait to the
+  7-effect Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdrawVault_cpi_settled`).
   `PromiseIncentiveClaim` and `PromiseRewardClaimFwd` prove mint and transfer under SPL checks.
   See `PromiseLpExitGame` for model strategies.
 * `Promise6ProgCompiledRefinement` maps Core operations to ledger changes. Its general relation still

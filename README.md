@@ -220,16 +220,13 @@ backward spec theorem; `CancelWithdrawVault` has an owner-signature theorem
 ([`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L399)) ([`PROOFS.md` §4.5](PROOFS.md#45-companion-programs)).
 The request (on a portfolio satisfying `PortfolioReady`) and the cancel are shown to succeed
 ([Exit queue (forward)](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L735)).
-For a matured positive payout, [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L796) proves the share debits and exact signed
-Core call for full and partial burns. Open portfolios require scan and spot checks. Idle portfolios
-discharge both. [`AtCore.finish`](Percolator/Verify/PromiseVaultPayFwd.lean#L928) assumes Core succeeds and the returned portfolio passes the exit gate.
-For a zero quote, [`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L785) proves the share debit and handler success with unchanged portfolio
-capital and locked margin, while [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L1286) / [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L1292)
-prove SIMD-0460 bounds for `withdrawQuery` fixed-account reads (dynamic trailing-market scans in `withdrawClock` are separately runtime-guarded)
-and [`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L1573) certifies partial zero-payout local refinement via `CpiUpdate2.verify_local`. For a positive quote, [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1160) connects a successful linked Core call
-to a classic SPL credit at commit. The destination must be writable, retain its owner and size, and
-end with positive lamports. [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L1230) derives the timer, reservation and cap from a committed request
-after a wait without intervening transactions. The transfer, runtime and margin conditions are in §7.5 of PROOFS.md.
+For `WithdrawVault` on `Query.CpiUpdate2`, [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L92) / [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L98)
+prove SIMD-0460 bounds for `withdrawQuery` fixed-account reads (dynamic trailing-market scans in `withdrawClock` are separately runtime-guarded),
+[`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L398) certifies partial zero-payout local refinement via `CpiUpdate2.verify_local`,
+and for positive-payout partial withdrawals [`withdrawVault_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L2421) / [`withdrawVault_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L2671) / [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L2888)
+instantiate `CpiUpdate2.verify_cpi` directly from pre-state [`VaultCoreLedger`](Percolator/Verify/PromiseVaultPayFwd.lean#L592) + [`VaultClockWitness`](Percolator/Verify/PromiseVaultPayFwd.lean#L641) + [`CollatFreshFor`](Percolator/Verify/PromiseVaultPayFwd.lean#L538)
+(covering both idle `m = 0` via [`collatFresh_of_idle`](Percolator/Verify/PromiseVaultPayFwd.lean#L555) and open `0 < m ≤ 8` portfolios),
+proving all 7 exit effects (vault/receipt debits, Core DEX `totalCapital`/`vaultBalance` and `vaultPfl.capital` debits, DEX-vault SPL debit, owner-tied recipient classic SPL credit in `UInt64` and `Nat`, `LedgerFunds`, and third-party `Protects`) plus pinned-ELF transfer and end-to-end delayed settlement after a committed request and wait (§7.5 of PROOFS.md).
 
 ### 8. Insurance and buffer pools — `insurance_module.so`
 
@@ -688,8 +685,8 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L457) derives the scan from market data, margin
   bounds and the active legs' positive PnL. Request snapshots the exit cap. Cancel preserves readiness, so
   the owner can request again in the same slot. After a request, waiting out the delay opens the timer gate. For a positive quote,
-  [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1160) gives a conditional settlement in classic SPL. A zero quote skips the transfer
-  ([`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L785)). [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L766) ·
+  [`withdrawVault_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L2421), [`withdrawVault_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L2671), and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L2888) prove full 7-effect classic SPL settlement directly from pre-state [`VaultCoreLedger`](Percolator/Verify/PromiseVaultPayFwd.lean#L592) accounts (covering both idle `m = 0` and open `0 < m ≤ 8` portfolios, with zero `CoreRely`). A zero quote skips the transfer
+  ([`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L398)). [`vault_request_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L766) ·
   [`vault_request_matures_after_delay`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L889) ·
   [`vault_cancel_withdraw_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L910) ·
   [`vault_cancel_and_rerequest_exists`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L967)

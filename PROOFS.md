@@ -211,7 +211,7 @@ and `AbstractInsuranceSpecsModel` + `AbstractInsuranceSpecs` + `AbstractInsuranc
 | 3 | [`PromiseInsBufWithdrawFwd`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean) | `124` |
 | 3 | [`PromiseIncentiveClaim`](Percolator/Verify/PromiseIncentiveClaim.lean) | `218` |
 | 3 | [`PromiseRewardClaimFwd`](Percolator/Verify/PromiseRewardClaimFwd.lean) | `447` |
-| 3 | [`PromiseVaultPayFwd`](Percolator/Verify/PromiseVaultPayFwd.lean) | `1,611` |
+| 3 | [`PromiseVaultPayFwd`](Percolator/Verify/PromiseVaultPayFwd.lean) | `2,997` |
 | 3 | [`PromiseVaultDelayedExitFwd`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean) | `1,052` |
 | 3 | [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean) | `79` |
 
@@ -1773,38 +1773,32 @@ initial six-program relation still requires zero vault NAV and insurance reserve
   [`reqFresh_of_ready`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L457) proves the scan succeeds, including the checked
   arithmetic and market lookup in any order. [`PortfolioReady.after_cancel`](Percolator/Verify/PromiseVaultDelayedExitFwd.lean#L540)
   transports these facts through cancellation in the same slot.
-- **Paying `WithdrawVault` (`Query.CpiUpdate2`).** `handleWithdrawVault` runs on `Query.CpiUpdate2` with SIMD-0460
-  fixed-account read/write bounds [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L1286) (covering
+- **Paying `WithdrawVault` (`Query.CpiUpdate2`, `#230`).** `handleWithdrawVault` runs on `Query.CpiUpdate2` with SIMD-0460
+  fixed-account read/write bounds [`withdrawVault_bounded`](Percolator/Verify/PromiseVaultPayFwd.lean#L92) (covering
   all fixed-account reads in `withdrawQuery`, while dynamic trailing-market scans in `withdrawClock` are separately
-  guarded by runtime `dataLen` checks) and [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L1292),
+  guarded by runtime `dataLen` checks) and [`withdrawVault_safe`](Percolator/Verify/PromiseVaultPayFwd.lean#L98),
   plus certified partial zero-payout local refinement
-  [`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L1573) via `CpiUpdate2.verify_local`.
-  [`paying_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L796) proves that a positive payout for all or part
-  of a matured request reaches the signed `WithdrawCollateral` call with the smaller of the live and queued
-  pro rata amounts. At that point supply and pending shares have fallen by the burn. The receipt either
-  records the reduced balances or closes and refunds its lamports to the owner.
-  [`MarketChecks`](Percolator/Verify/PromiseVaultPayFwd.lean#L192) requires successful PnL and spot checks with their memory bounds after the pending
-  debit. [`idle_reaches_core`](Percolator/Verify/PromiseVaultPayFwd.lean#L921) discharges these checks for zero IM and no active legs.
-  [`AtCore.finish`](Percolator/Verify/PromiseVaultPayFwd.lean#L928) then proves handler success if the transfer succeeds, returned equity fits and
-  initial margin is at most one fifth of that equity. When the quote is zero,
-  [`dust_burn`](Percolator/Verify/PromiseVaultPayFwd.lean#L785) proves the handler succeeds without a transfer. It checks the full or partial receipt debit
-  and preservation of capital and locked margin.
-- [`linked_withdraw`](Percolator/Verify/PromiseVaultPayFwd.lean#L1160) starts at the serialized vault withdrawal and proves the surviving classic SPL destination
-  receives the capped quote at commit. [`paying_transfer`](Percolator/Verify/PromiseVaultPayFwd.lean#L1028) checks the
-  instruction, signed account table and up to eight trailing read-only markets using the
-  [SDK cursor proof](https://github.com/aeyakovenko/lean-svm/blob/5430cfce3d8c3e55443c037f92a5a09dfbbcef20/LeanSVM/Verify/CpiTrail.lean). [`Paid`](Percolator/Verify/PromiseVaultPayFwd.lean#L1133) displays the two conditions
-  separately. First, the staged call requires caller privileges and PDA checks, the installed linked
-  runtime, funding, nested success and valid writeback. This gives the exact credit in memory.
-  Second, the returned equity must fit and pass the exit gate. This gives successful dispatch.
-  The fourth transaction account must be writable and start at 165 bytes. The proof derives its
-  original owner and length at commit and proves it stays funded. The proof measures the balance at that address. It does not identify its
-  beneficiary or prove Token-2022 settlement or liveness.
-- [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L1230) uses the same vault and receipt after a request and a wait with no other transactions.
-  It reads both records from the new transaction. These reads establish the unlock time, receipt
-  coverage, aggregate reservation and the pro rata cap for any positive burn up to the request.
-  The request permits open legs. The withdrawal still requires `MarketChecks`, a positive quote
-  and the runtime and account conditions above. Both vault and insurance redemption use the
-  [SDK receipt checks](https://github.com/aeyakovenko/lean-svm/blob/5430cfce3d8c3e55443c037f92a5a09dfbbcef20/LeanSVM/Verify/ExitInput.lean) with their own account layouts and error codes.
+  [`withdrawVault_zero_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L398) via `CpiUpdate2.verify_local`.
+  For positive-payout partial withdrawals, [`withdrawVault_cpi_writeback`](Percolator/Verify/PromiseVaultPayFwd.lean#L1387)
+  and [`withdrawVault_cpi_validates`](Percolator/Verify/PromiseVaultPayFwd.lean#L2216) instantiate `CpiUpdate2.verify_cpi`
+  via `CpiWriteback.of_forwarded_words2_spl`, `PromiseCoreDebitFwd.collat_invoke` / `collat_linked_paid_exact`, and
+  [`collat_post_pfl_exit_gate`](Percolator/Verify/PromiseVaultPayFwd.lean#L235), discharging every `after_req` and
+  `after_ok` obligation strictly from pre-state [`VaultCoreLedger`](Percolator/Verify/PromiseVaultPayFwd.lean#L592),
+  [`VaultClockWitness`](Percolator/Verify/PromiseVaultPayFwd.lean#L641), and [`CollatFreshFor`](Percolator/Verify/PromiseVaultPayFwd.lean#L538)
+  facts for both idle (`m = 0`, via [`collatFresh_of_idle`](Percolator/Verify/PromiseVaultPayFwd.lean#L555)) and open
+  (`0 < m ≤ 8`) portfolios — with zero `Admitted`, `CalleeFunds`, post-call `ExitGate`, or `CoreRely` premises.
+- [`withdrawVault_cpi_settled`](Percolator/Verify/PromiseVaultPayFwd.lean#L2421) proves all 7 vault exit user guarantees
+  directly from pre-state ledger facts: vault `totalShares`/`totalPending` debits, receipt `shares`/`pending`/`cum`/
+  `lastAccrual` updates, Core DEX `totalCapital`/`vaultBalance` and `vaultPfl.capital` debits, DEX-vault SPL debit,
+  owner-tied recipient SPL credit (`dest.splAmount + pay` in both `UInt64` and exact `Nat`, with `dest.splOwner = owner = receipt.owner`),
+  `LedgerFunds` preservation, and third-party `Contract.Protects`.
+  [`withdrawVault_cpi_checked`](Percolator/Verify/PromiseVaultPayFwd.lean#L2671) lifts the two-level contract to the
+  pinned `percolator_vault.so` ELF via `Contract.Validates.checked_result`.
+- [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseVaultPayFwd.lean#L2888) composes Op 5 (`RequestWithdrawVault`,
+  via `vault_request_matures_after_delay`), monotonic cooldown wait (`advanceSlot`), and matured Op 3 (`WithdrawVault`, via
+  [`vaultWithdrawLocal_enabled_of_base`](Percolator/Verify/PromiseVaultPayFwd.lean#L2760) and `withdrawVault_cpi_settled`),
+  deriving the pending shares, unlock slot, and share cover directly from the committed request ticket. Token-2022
+  settlement remains open.
   [`handleWithdrawVault_payout_le_spot_equity`](Percolator/Verify/PromiseCompBackwardSafety.lean#L158) (§7.4) bounds
   what any successful run pays.
 
