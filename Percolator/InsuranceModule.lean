@@ -495,7 +495,7 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   else loadU64 mData MktOff.buffer
 
 /-- Overflow-safe, non-dilutive share mint for subsequent deposits (`totSh > 0`): exact
-    `floor(amount * totSh / (I + F))` when `I + F < 2^64`; when `I + F >= 2^64` prices on
+    `floor(amount * totSh / (I + F))` when `I + F < 2^64`, when `I + F >= 2^64` prices on
     `halfDen = ceil((I + F) / 2)` and `amount >>> 1` so `minted * (I + F) <= amount * totSh`. -/
 @[noinline] def depositMintShares (kind : UInt8) (mData : Ptr) (amount totSh nav : UInt64) : SolanaM UInt64 := do
   if kind == 0 then
@@ -1041,7 +1041,7 @@ open ClosePos LeanSVM.Verify.Query in
   read := closeQuery
   compute := fun _ _ => ⟨Pure.pure (), .ok (), fun _ => rfl⟩
   fields := fun _ _ _ => closeWrites
-  event := fun _ lam _ => ⟨EVT_INS_CLOSE, lam, 0, 0, 0⟩
+  event := fun _ _ _ lam => ⟨EVT_INS_CLOSE, lam, 0, 0, 0⟩
 
 /-- Op 3 (`CloseReceipt`): Permanently close an empty (`shares == 0`) `InsReceipt`,
     zeroing all bytes, stamping `MAGIC_CLOSED` ("DEAD"), and refunding 100% rent to `owner`.
@@ -1052,7 +1052,7 @@ def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
   let slot (i : ClosePos) := match i with
     | .receipt => receipt
     | .owner => owner
-  closeAction.run (AccountView.lamports receipt) ⟨slot, ix, progId⟩
+  closeAction.runNoClock ⟨slot, ix, progId⟩
 
 inductive Pos where
   | pool | receipt | owner | mkt

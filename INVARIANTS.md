@@ -19,7 +19,7 @@ The implementation is `13,114` lines in `18` files. The proof stack is `101` fil
 driver. The build-time `TypedHygieneCheck` audit reported `10,444`
 theorems (`9,912` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
 `[propext, Classical.choice, Quot.sound]` (verified on this tree, 769/769 jobs). Lean `v4.36.0` checks the proofs
-against the program on the pinned `lean-svm` revision `955345a81393fd7d16188b731a24693d417fa219`.
+against the program on the pinned `lean-svm` revision `5196e53e0076c6681934902a8625e0ea3f1b7eeb`.
 
 **This stack replaced a much larger one and proves less on compiled code.** Whole-trace invariants of the compiled Core
 rest on the per-handler interface `WaveHandlers`, which is proved for all 21 opcodes
@@ -50,7 +50,7 @@ narrowly scoped single transactions and three conditional dispatch proofs (G3). 
 | Item | Status | Boundary |
 |---|---|---|
 | Lean 4 kernel, build hygiene | `[propext, Classical.choice, Quot.sound]` only | [`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) audits the two prefixes `Percolator.Verify.` and `Percolator.Core.Kernels.Specs.`, private declarations included. Its vacuity check is a syntactic heuristic. |
-| `lean-svm` pin | `955345a81393fd7d16188b731a24693d417fa219` | Runtime model: `SvmState`, serialization, `commitTx`, CPI, SPL Token v1 and Token-2022 rules, PDA derivation, `ProgramMachine`. |
+| `lean-svm` pin | `5196e53e0076c6681934902a8625e0ea3f1b7eeb` | Runtime model: `SvmState`, serialization, `commitTx`, CPI, SPL Token v1 and Token-2022 rules, PDA derivation, `ProgramMachine`. |
 | `--certify` | 13 ELFs in `scripts/build-and-test.sh` (12 indexed targets + `noop.so`) | Compiler validators run at build time. In Lean the 12 bridges stay conditional (§1.4). |
 | `TypedWorld` assumptions | Structure fields of [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L249) | Off-curve vault PDA, scoped seed uniqueness, signer policy. |
 | Named hypotheses | `RefinesStep`, `RefinesStutterStep`, `Token2022HandlerPres`, `CoreRely` (on steps of the five CPI-bearing companions in the compiled eight-program traces), CPI contracts, the exit-game relies `ProgressEnv` and `Env` (`ValueEnv`) | Undischarged. See §4. `WaveHandlers` (G1) and Core `MktInsStepLaw` / `MktBufStepLaw` (G5, `#220`) are proved (under per-step premises). |
@@ -96,7 +96,7 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
   - For each of the 12 targets, a leaf that lifts successful Lean `dispatch` runs, unknown-opcode rejection and
     `Chain` commits to a non-trapping, deterministic halting `ProgramMachine` run of a `CheckedArtifact` with
     the pinned size and SHA-256 digest, ending in a state that agrees with the Lean post-state on account
-    memory and host metadata ([`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/955345a81393fd7d16188b731a24693d417fa219/LeanSVM/Verify/CheckedDispatch.lean) and the 12 `TypedCertified*` leaves).
+    memory and host metadata ([`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/5196e53e0076c6681934902a8625e0ea3f1b7eeb/LeanSVM/Verify/CheckedDispatch.lean) and the 12 `TypedCertified*` leaves).
   - Index parity: [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L148),
     [`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L164), [`certifiedTarget_count`](Percolator/Verify/TypedCertifiedIndex.lean#L116).
   - Non-vacuity of the bridge on toy programs only:
@@ -293,7 +293,7 @@ Proof gaps, with the same identifiers as [`PROOFS.md` §8](PROOFS.md#8-known-pro
   [`claim_epoch`](Percolator/Verify/PromiseIncentiveClaim.lean#L182) and [`paying_claim`](Percolator/Verify/PromiseRewardClaimFwd.lean#L441) cover the additional paths.
   Four further proofs cover conditional handler execution. Insurance and buffer withdrawals prove a committed market debit and a matching classic SPL credit under the linked Core, account, PDA and token checks in §6.9 of PROOFS.md. For vault withdrawals [`delayed_settlement`](Percolator/Verify/PromiseVaultPayFwd.lean#L926) links a request through a wait to a surviving classic SPL destination under the withdrawal, call, margin and account checks. `ClaimEpoch` and `ClaimQuote` require signed mint and transfer checks respectively. The claim proofs stop before ledger commit.
   For insurance and buffer exits, [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1451) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1473) derive the pending shares,
-  price cap and unlock check from the committed request after the delay without assuming `I + F < 2^64` (`#238`, [`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L195)), with [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1473) taking only pre-state ledger accounts and no `DebitInputs` or marshalled-callee premise. For Op 2 (`Withdraw`) on `Query.CpiUpdate2`, [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L427) / [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L591) enforce SIMD-0460 read bounds (`#235`), and [`withdraw_reaped_zero`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L619) / [`withdraw_zero_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L687) / [`withdraw_zero_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L696) prove forward zero-payout refinement and `LedgerFunds` preservation on reaped markets and instant pools (`#234`). The other forward results are helper kernels, CPI stages and concrete fixtures ([`PROOFS.md`
+  price cap and unlock check from the committed request after the delay without assuming `I + F < 2^64` (`#238`, [`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L195)), with [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1473) taking only pre-state ledger accounts and no `DebitInputs` or marshalled-callee premise. For Op 2 (`Withdraw`) on `Query.CpiUpdate2`, [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L427) / [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L591) enforce SIMD-0460 read bounds (`#235`), and [`withdraw_reaped_zero`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L612) / [`withdraw_zero_refines`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L680) / [`withdraw_zero_ledger`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L689) / [`withdraw_zero_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L732) prove forward zero-payout refinement, `LedgerFunds` preservation, and pinned-ELF transfer on reaped markets and zero-payout instant pools (`#234`). The other forward results are helper kernels, CPI stages and concrete fixtures ([`PROOFS.md`
   §4.6](PROOFS.md#46-the-forward-existence-results-that-remain)).
 - **G4.** [`vault_request_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L749)
   and [`vault_cancel_refines`](Percolator/Verify/Promise6ProgCompiledRefinement.lean#L775)

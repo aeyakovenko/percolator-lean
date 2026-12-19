@@ -420,27 +420,20 @@ private theorem close_required (S : Prefix 2 c cm sg ix pid) (i : ClosePos) :
   cases i
   all_goals simp [closeIndex]
 
-/-- `CloseReceipt` (Op 3): validated account closure via `Query.Close.verifySlots`. -/
+/-- `CloseReceipt` (Op 3): validated clock-free account closure via `Query.Close.verifySlots`. -/
 theorem close_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) (sp : UInt64) :
     Verified (cc) (fun _ _ => False) cs c (cancelEntry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
       (Query.Close.dirty S.slots ⟨0, slot!⟩ ⟨1, slot!⟩)
-      (closeAction.Written cargs (c.acctOrEmpty receipt).lamports
-        (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) := by
-  have lam : TxExecState (fun _ => False) (AccountView.lamports (S.slots.slotPtr 0))
-      (cancelEntry S sp) (c.acctOrEmpty receipt).lamports (cancelEntry S sp) := by
-    have info := S.slots.slot_info (close_required S .receipt)
-    have eq := (fwd_lamports (S.slots.slotPtr 0) (cancelEntry S sp)).run
-    rw [Contract.stack64] at eq
-    exact fwd_of_eq (eq.trans (congrArg (fun v => SvmStep.ok v (cancelEntry S sp)) info.2.2.2.2.2.1))
+      (closeAction.Written cargs 0 (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) := by
   refine Query.Close.verifySlots closeAction close_layout close_bounded S.slots (closeIndex q)
-    (close_required S) sp (c.acctOrEmpty receipt).lamports lam ?_
+    (close_required S) sp 0 (fwd_pure _ 0) ?_
   have op := StrictInput.opcode S.bounds tag (by decide) pid sp
   dsimp only
   rw [show InsuranceModule.dispatch ACC_MEM_LO (cancelEntry S sp) =
       handleCloseReceipt ACC_MEM_LO (cancelEntry S sp) from dispatch_eq_of_opcode op]
   unfold handleCloseReceipt
   rw [bind_ok (parsePair S.slots sp PErr.aliasedAccounts slot! S.full)]
-  apply congrArg (fun p => closeAction.run (AccountView.lamports (S.slots.slotPtr 0)) p (cancelEntry S sp))
+  apply congrArg (fun p => closeAction.runNoClock p (cancelEntry S sp))
   congr 1
   funext i
   cases i
@@ -700,6 +693,57 @@ theorem withdraw_zero_ledger (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead
   (wact).ledger_local (withdrawIndex w) c.slot
     (withdraw_zero_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (by decide) zero)
     token initial
+
+/-- When `withdrawComputeEval` rejects with `IErr.minPayoutNotMet`, Op 2 `InsuranceModule.dispatch`
+    returns `IErr.minPayoutNotMet` and `executeChainTxn` leaves the chain unchanged. -/
+theorem handleWithdrawK_rejects_below_minPayout (S : Prefix 10 c wm sg ix pid)
+    (tag : byteArrayRead ix 0 = 2) (hLen : 9 ≤ ix.size) (v : WithdrawRead)
+    (hRead : (withdrawQuery (poolOf c pool).kind).eval wargs = .ok v)
+    (hMin : withdrawComputeEval v c.slot = .error IErr.minPayoutNotMet) :
+    (∃ t, InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre = .err IErr.minPayoutNotMet t) ∧
+    executeChainTxn c pid InsuranceModule.dispatch wm sg ix = c := by
+  have hEval : (wact).eval wargs c.slot = .error IErr.minPayoutNotMet := by
+    have hNotLt : ¬ (wargs).ix.size < (9 : UInt64).toNat := Nat.not_lt.mpr hLen
+    unfold Query.CpiUpdate2.eval
+    simp only [hNotLt, ↓reduceIte, Bind.bind, Except.bind, withdrawAction, hRead, withdrawCompute, hMin]
+  have hTime := ((fwd_clock_of InsuranceModule.getClockSlot) (wEntry S STACK_MEM_HI)
+    (S.room (by decide)) (by decide : STACK_MEM_HI.toNat % 8 = 0)).1.run
+  obtain ⟨t, hRun⟩ := (wact).run_error (withdraw_bounded _) (x := wargs)
+    (p := Query.slotCursor S.slots (withdrawIndex w)) S.slots.ixSlice_len_toNat
+    (Query.decodeSlots (t := wEntry S STACK_MEM_HI) S.slots (withdrawIndex w)
+      (withdraw_required S) (fun _ _ => rfl)) hTime hEval
+  have hDisp : InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre = .err IErr.minPayoutNotMet t := by
+    have hPre : wEntry S STACK_MEM_HI = S.slots.sPre := rfl
+    rw [← hPre, withdraw_route S tag STACK_MEM_HI]
+    exact hRun
+  refine ⟨⟨t, hDisp⟩, ?_⟩
+  unfold executeChainTxn
+  change (match InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre with
+    | .ok () sPost => commitTx c wm sg sPost
+    | .err _ _ => c) = c
+  rw [hDisp]
+
+open LeanSVM.Compiler LeanSVM.Compiler.ProgramMachine LeanSVM.Compiler.LowerObservation
+open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Verify.CertifiedProgramAuto
+open Percolator.Verify.TypedCertifiedInsuranceModule
+
+/-- At the actual entry stack the pinned insurance binary realizes `withdrawLocalContract`
+    whenever `withdrawAction.eval` forces `payout = 0` (including reaped markets and instant pools). -/
+theorem withdraw_zero_checked (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
+    (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+    {x : Input} {sp : UInt64} (ptr : x.ptr = ACC_MEM_LO)
+    (room : StackRoom (wEntry S sp) 41) (align : sp.toNat % 8 = 0)
+    (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0)
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x (serializeTxSp c wm sg ix pid sp)) :
+    Contract.CheckedResult art x (wc) (fun _ _ => False) ws c ∧
+    ∀ z, MachineHalts art.result.insns art.result.optProg.rodata x z →
+      (z.retCode == 0) = Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) ∧
+      Contract.machineAccounts c ws z = (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).accts := by
+  have checked : Contract.CheckedResult art x (wc) (fun _ _ => False) ws c := by
+    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
+    rw [ptr]
+    exact withdraw_zero_verified S tag room align zero
+  exact ⟨checked, fun _ halt => checked.agrees (withdraw_zero_refines S tag zero) halt⟩
 
 end WithdrawZero
 
