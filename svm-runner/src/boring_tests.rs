@@ -19991,15 +19991,15 @@ pub fn test_96_issue192_cap0_dust_clear_at_max_oi(elf: &[u8]) {
     println!("       [t96] Issue #192 cap-0 dust ClearDeadLeg on ACTIVE market at maxOi PASSED!");
 }
 
-/// Regression test for Issue #236: ADL counterparty-dust full-close liveness.
+/// Regression test for Issues #236 & #237: ADL counterparty-dust full-close liveness + 0-cap auto-clear.
 /// Reproduces the exact smallest stuck state:
 ///   Long side:  oi=4, raw=4, taker holds 1, other_l holds 3.
 ///   Short side: oi=4, raw=6 (after 2-atom bankrupt-long ADL), s_lp holds 3, s_other holds 3.
 /// When `taker` full-closes `qty=1` against `s_lp`, `s_lp`'s ceiling reduction is
 /// `ceil(1*6/4) = 2`, leaving `rem'=1` with `oi'=3, raw'=4` and `legCloseCap(1, 3, 4) = 0`.
-/// Fix #236 skips the `requirePosRemEff` check whenever either side is fully closing
-/// (`rLegL' == 0 || rLegS' == 0`), so `taker` exits cleanly and `s_lp`'s 0-cap dust can be
-/// cleared via Op 13 `ClearDeadLeg`.
+/// Fix #237 auto-clears `s_lp`'s 0-cap residual in the SAME instruction (Op 13 ACTIVE-path
+/// accounting) so `freeLegIfEmpty` immediately frees `s_lp`'s slot (`oiShort=3, rawShort=3`)
+/// and an immediate opposite fill (`s_lp` going LONG) succeeds WITHOUT calling Op 13!
 pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
     let mut e = BoringEnv::new(elf);
     let mkt = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
@@ -20025,6 +20025,7 @@ pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
     let other_l = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);
     let s_lp = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);
     let s_other = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);
+    let fresh_s = e.create_trader(100 * POS_SCALE, 10 * POS_SCALE);
 
     e.trade(mkt, &bk_l, &s_lp, 0, 2);
     e.trade(mkt, &taker_l, &s_lp, 0, 1);
@@ -20035,7 +20036,7 @@ pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
     assert_eq!(find_leg(&e, s_lp.pfl, mkt), (2, 3));
     assert_eq!(find_leg(&e, s_other.pfl, mkt), (2, 3));
 
-    // Liquidate `bk_l` (2 atoms) -> Long: oi=4, raw=4; Short: oi=4, raw=6 (exact #236 witness!).
+    // Liquidate `bk_l` (2 atoms) -> Long: oi=4, raw=4; Short: oi=4, raw=6 (exact #236/#237 witness!).
     let keeper = Keypair::new();
     e.svm.airdrop(&keeper.pubkey(), 1_000_000_000).unwrap();
     let keeper_tok = create_tok_acc(&mut e.svm, &e.mint, &keeper.pubkey(), 0);
@@ -20063,30 +20064,29 @@ pub fn test_97_issue236_adl_counterparty_dust_full_close(elf: &[u8]) {
         "partial reduce creating 0-cap dust on counterparty still rejected with 103",
     );
 
-    // Fix #236: `taker_l` FULL-CLOSE (qty=1, remL'=0) against `s_lp` NOW SUCCEEDS even though
-    // `s_lp` is left with `remS'=1` and `legCloseCap(1, 3, 4) = 0`!
+    // Fix #237: `taker_l` FULL-CLOSE (qty=1, remL'=0) against `s_lp` SUCCEEDS AND auto-clears
+    // `s_lp`'s 0-cap residual (`remS'=1`, `legCloseCap(1,3,4)=0`) in the SAME instruction!
     e.trade(mkt, &taker_l, &s_lp, 1, 1);
     assert_eq!(find_leg(&e, taker_l.pfl, mkt), (0, 0), "taker_l fully closed and freed");
-    assert_eq!(find_leg(&e, s_lp.pfl, mkt), (2, 1), "s_lp retains exact 1-raw residual dust");
+    assert_eq!(find_leg(&e, s_lp.pfl, mkt), (0, 0), "s_lp 0-cap dust auto-cleared and freed in same ix (#237)");
     assert_eq!(read_u64(&e.svm, &mkt, MKT_OI_LONG), 3);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_RAW_BASIS_LONG), 3);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_OI_SHORT), 3);
-    assert_eq!(read_u64(&e.svm, &mkt, MKT_RAW_BASIS_SHORT), 4);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_RAW_BASIS_SHORT), 3);
 
-    // `taker_l` can withdraw 100% of remaining capital; `s_lp`'s 0-cap dust clears cleanly via Op 13.
+    // `taker_l` can withdraw 100% of remaining capital; `s_lp` IMMEDIATELY accepts an opposite
+    // fill (going LONG via mode 0 AND flipping back via mode 4) with ZERO Op 13 call!
     e.withdraw_all(&taker_l);
     assert_eq!(e.capital(&taker_l), 0);
-    send_ok(
-        &mut e.svm,
-        ix_clear_dead_leg(e.prog_id, e.dex, mkt, s_lp.pfl),
-        &e.payer,
-        &[&e.payer],
-    );
-    assert_eq!(find_leg(&e, s_lp.pfl, mkt), (0, 0), "s_lp 0-cap dust cleared cleanly via Op 13");
-    assert_eq!(read_u64(&e.svm, &mkt, MKT_OI_SHORT), 3);
-    assert_eq!(read_u64(&e.svm, &mkt, MKT_RAW_BASIS_SHORT), 3);
-    e.check("t97-issue236-adl-counterparty-dust-full-close");
-    println!("       [t97] Issue #236 ADL counterparty-dust full-close liveness PASSED!");
+    e.trade(mkt, &s_lp, &fresh_s, 0, 1);
+    assert_eq!(find_leg(&e, s_lp.pfl, mkt), (1, 1), "s_lp immediately opened opposite LONG without Op 13!");
+    assert_eq!(find_leg(&e, fresh_s.pfl, mkt), (2, 1), "fresh_s opened SHORT against s_lp");
+    // Mode 4 atomic auto-netted flip on `s_lp` (fresh_s buys 2 from s_lp -> closes 1 + flips s_lp short 1)
+    e.trade(mkt, &fresh_s, &s_lp, 4, 2);
+    assert_eq!(find_leg(&e, s_lp.pfl, mkt), (2, 1), "s_lp flipped via mode 4 cleanly");
+    assert_eq!(find_leg(&e, fresh_s.pfl, mkt), (1, 1), "fresh_s flipped via mode 4 cleanly");
+    e.check("t97-issue236-237-adl-counterparty-dust-auto-clear");
+    println!("       [t97] Issues #236 & #237 ADL 0-cap auto-clear + immediate opposite fill PASSED!");
 }
 
 #[cfg(test)]

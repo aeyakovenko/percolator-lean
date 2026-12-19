@@ -879,15 +879,18 @@ premises, each with its typed post-state, write footprint and stack bound:
 [`SyncFits`](Percolator/Verify/PromiseCoreKernelFwd.lean#L82)),
 [`settleAndRefreshLeg_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L251) (a settled leg),
 [`debitLegRaw_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L355),
-[`findLegLoop_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L692) (first hit),
-[`bilateralReduceCore_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L618) (a reduce by `0 < qty ≤ rawBasis` on each
+[`findLegLoop_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L698) (first hit),
+[`bilateralReduceCore_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L623) (a reduce by `0 < qty ≤ rawBasis` on each
 side, partial or full, on unreduced sides),
-[`deriveAdl_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L888) (any `(oi, raw)`, including ADL-reduced sides),
-[`bilateralReduceCore_full_close_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L906) (`#236`: full close on either
-side with no `oi = raw` or counterparty-remainder `legCloseCap > 0` premise, instantiated on `(4,4,1)` vs `(4,6,3)` at
-`qty = 1` in [`witness_236_adl_full_close`](Percolator/Verify/PromiseCoreKernelFwd.lean#L947)),
-[`applyExecSpread_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L734)
-(the unclamped spread, both directions) and [`payer_gate`](Percolator/Verify/PromiseCoreKernelFwd.lean#L855) (the IM
+[`deriveAdl_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L894) (any `(oi, raw)`, including ADL-reduced sides),
+[`bilateralReduceCore_full_close_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L1037) and
+[`bilateralReduceCore_full_close_sweeps_zero_cap`](Percolator/Verify/PromiseCoreKernelFwd.lean#L1127) (`#236`/`#237`:
+full close on either side with no `oi = raw` or counterparty-remainder `legCloseCap > 0` premise, auto-sweeping a
+0-cap counterparty residual to `rawBasis = 0`, `side = SIDE_FLAT`, `lockedMm = 0` and `rawBasisShort - LS.rawBasis` in
+the same instruction; instantiated on `(4,4,1)` vs `(4,6,3)` at `qty = 1` in
+[`witness_236_adl_full_close`](Percolator/Verify/PromiseCoreKernelFwd.lean#L1174)),
+[`applyExecSpread_fwd`](Percolator/Verify/PromiseCoreKernelFwd.lean#L740)
+(the unclamped spread, both directions) and [`payer_gate`](Percolator/Verify/PromiseCoreKernelFwd.lean#L861) (the IM
 gate of a payer with no open slot). [`handleTrade_wire`](Percolator/Verify/PromiseCoreTradeFwd.lean#L114) shows that a
 six-account mode-1 `Trade` meeting [`TradeWire`](Percolator/Verify/PromiseCoreTradeFwd.lean#L84) passes every account,
 signer, owner, magic and link check and reaches `tradeCore` in a
@@ -897,7 +900,7 @@ signer, owner, magic and link check and reaches `tradeCore` in a
 chain and `LocalTxSetup` of the six `Trade` accounts meeting `TradeWire` and
 [`ReduceHyps`](Percolator/Verify/PromiseCoreTradeFwd.lean#L233), compiled `Core.dispatch` returns `.ok`, the transaction
 is an `ExitStep` confined to the DEX, the market and the two portfolios, and the committed market is
-[`bilatMkt`](Percolator/Verify/PromiseCoreKernelFwd.lean#L614) (each side loses `qty`, `activeLegs` drops by one per leg
+[`bilatMkt`](Percolator/Verify/PromiseCoreKernelFwd.lean#L619) (each side loses `qty`, `activeLegs` drops by one per leg
 closed in full). The run's post-state is [`Reduced`](Percolator/Verify/PromiseCoreTradeFwd.lean#L259): each leg slot is
 zeroed iff it was closed in full and is its exact reduced record otherwise, and both headers are exact, spread included.
 No premise is an execution fact. The execution price may differ from the mark, which is the off-mark close of `#199`:
