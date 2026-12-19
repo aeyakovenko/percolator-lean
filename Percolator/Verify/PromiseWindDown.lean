@@ -27,6 +27,10 @@ theorem allowed (x : Inputs Unit) (slot : UInt64) (v : UInt8) :
   svm_query_ok [windDownAction, age, and_assoc]
   exact and_congr Iff.rfl (and_congr ⟨of_decide_eq_true, decide_eq_true⟩ Iff.rfl)
 
+theorem bounded : windDownAction.Bounded := by
+  intro x slot
+  svm_query_bounds [windDownAction]
+
 theorem layout : windDownAction.Safe := by
   intro x slot v ok
   obtain ⟨wr, owner, size, _⟩ := (allowed ..).mp ok

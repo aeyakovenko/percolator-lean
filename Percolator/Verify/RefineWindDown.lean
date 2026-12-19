@@ -42,7 +42,7 @@ theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 <
     Verified (windDownAction.model (marketInput first) c.slot) (fun _ _ => False) ⟨pid, metas, signers⟩ c S.slots.sPre
       (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, first⟩])
       (windDownAction.Written (marketInput first) c.slot (dp₀ S) S.slots.sPre) := by
-  refine windDownAction.verify layout S (fun _ => ⟨0, first⟩) STACK_MEM_HI
+  refine windDownAction.verify layout bounded S (fun _ => ⟨0, first⟩) STACK_MEM_HI
     ((fwd_clock_of Core.Kernels.getClockSlot) _ (S.room (by decide))
       (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1 ?_
   have h := TxForward.fwd_unpack1 S.slots PErr.aliasedAccounts first (fun _ _ => rfl)

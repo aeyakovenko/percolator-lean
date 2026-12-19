@@ -1,4 +1,5 @@
 import LeanSVM.Verify.CpiFunding
+import LeanSVM.Verify.CalleeOrdered
 import LeanSVM.Verify.ExitInput
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseCoreDebitFwd
@@ -162,7 +163,6 @@ private theorem minimum_read {ptr : Ptr} {next : UInt64 → SolanaM Unit} :
   split
   all_goals rfl
 
-
 private theorem Ready.liveCash (h : Ready s i specs width) {u : SvmState} (fr : MemStackOr s u (fun _ => False)) :
     (decide (readPubkey u (ownerPtr (a 4)) = readPubkey u (keyPtr (a 9))) &&
       decide (u.readU64 (a 4 + ABI.accDataLenOffset) ≥ MktOff.size) &&
@@ -319,28 +319,19 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
   have mc := CfgEq.mulDiv64 md.1.run
   obtain ⟨v, vr, vc, vf, debit⟩ := h.debit (uf.trans_same md.1.mem) (md.2.2.1 793 ur)
   have writable (j : Nat) (hj : j ∈ [3, 4, 5, 7]) : (v.readU8 (a j + ABI.accIsWritableOffset) != 0) = true := by
-    have sub : ∀ k ∈ [3, 4, 5, 7], k < 10 := by simp
-    have sub' : [3, 4, 5, 7] ⊆ [0, 1, 3, 4, 5, 7] := by decide
-    obtain ⟨header, away⟩ := h.headers j (sub j hj)
+    obtain ⟨header, away⟩ := h.headers j ((by decide : ∀ k ∈ [3, 4, 5, 7], k < 10) j hj)
     rw [readU8_outside_writes vf (inAccMem_sub header (off := ABI.accIsWritableOffset) (by decide))
       (away.sub header.2 (by decide))]
-    exact h.wr j (sub' hj)
-  have tok : Token2022.checkTokenOr2022ProgWithErr (a 8) PErr.invalidTokenProg v = .ok () v := by
-    obtain ⟨header, away⟩ := h.headers 8 (by decide)
-    refine (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, ?_⟩
-    unfold accKey keyPtr
-    rw [readPubkey_outside_writes vf (inAccMem_sub header (off := ABI.accKeyOffset) (by decide))
-      (away.sub header.2 (by decide))]
-    exact h.token
+    exact h.wr j ((by decide : [3, 4, 5, 7] ⊆ [0, 1, 3, 4, 5, 7]) hj)
+  have tok : Token2022.checkTokenOr2022ProgWithErr (a 8) PErr.invalidTokenProg v = .ok () v :=
+    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr
+      ⟨rfl, (HdrEq.of_avoids vf (h.headers 8 (by decide)).1 (h.headers 8 (by decide)).2).key.symm ▸ h.token⟩
   obtain ⟨t, tr, tf, tc, table, invoke⟩ := stage_forward 736 (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8) vr
   have config := (((wc.trans uc).trans mc).trans vc).trans tc
   refine ⟨t, tr, vf.trans_same (tf.weaken fun _ hn => hn.elim), config, table, ?_⟩
   obtain ⟨parse, nc⟩ := fwd_parse10_valid h.valid h.len
-  have count : decide (UInt64.ofNat specs.length ≥ 10) = true := by
-    apply decide_eq_true
-    apply UInt64.le_iff_toNat_le.mpr
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt h.valid.lenLt64]
-    exact h.len
+  have count : decide (UInt64.ofNat specs.length ≥ 10) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
+    (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt h.valid.lenLt64)).symm ▸ h.len))
   have nd (j : Nat) (hj : j < 10) : InsuranceModule.requireNonDup (a j) s = .ok () s :=
     h.valid.requireNonDup_at (Nat.lt_of_lt_of_le hj h.len) (h.nd _ hj) _
   have poolChk : checkInsPool (a 0) (x + width) s = .ok () s := by
@@ -402,22 +393,21 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
   refine (invoke _).trans ?_
   exact bind_ok (fwd_loadU8 _ _ _).run
 
-open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.TxCpiFrameAuto
+open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.TxCpiFrameAuto LeanSVM.Verify.CpiCallerTransport
+
+/-- Single caller-to-callee route table `(callerSlot, isWritable, isSigner)` for the 7 Core CPI accounts. -/
+def withdrawRoute (j : Fin 7) : Fin 10 × UInt8 × UInt8 :=
+  #[(3, 1, 0), (4, 1, 0), (0, 0, 1), (5, 1, 0), (6, 0, 0), (7, 1, 0), (8, 0, 0)][j.val]
 
 local notation "callViews" => [a 3, a 4, a 0, a 5, a 6, a 7, a 8]
 local notation "callEntries" => withdrawEntries (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8)
 
-private theorem callIndex : ∀ z ∈ callViews, ∃ j, j < 10 ∧ j ∈ [3, 4, 0, 5, 6, 7, 8] ∧ z = a j := by
-  intro z hz
-  obtain ⟨j, hj, rfl⟩ := List.mem_map.mp
-    (show z ∈ [3, 4, 0, 5, 6, 7, 8].map (accPtr i specs) from hz)
-  have small : ∀ k ∈ [3, 4, 0, 5, 6, 7, 8], k < 10 := by simp
-  exact ⟨j, small _ hj, hj, rfl⟩
+private theorem callIndex : ∀ z ∈ callViews, ∃ j : Fin 7, a (withdrawRoute j).1.val = z :=
+  fun _ hz => List.mem_ofFn.mp (show _ ∈ List.ofFn (fun j => a (withdrawRoute j).1.val) from hz)
 
-private theorem Entry.callHeaders (h : Entry s i specs width) : ∀ z ∈ callViews, inAccMem z 88 := by
-  intro z hz
-  obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-  exact (h.headers j hj).1
+private theorem Entry.callHeaders (h : Entry s i specs width) : ∀ z ∈ callViews, inAccMem z 88 := fun z hz =>
+  let ⟨j, eq⟩ := callIndex z hz
+  eq ▸ (h.headers _ (withdrawRoute j).1.isLt).1
 
 variable (s i specs) in
 /-- Caller accounts, signer seeds and privileges at the staged call. -/
@@ -503,14 +493,11 @@ private theorem call_geometry {u : SvmState}
     (wire : CpiInvokeSpec v u (layoutV).call (a 9) ⟨v.stackSp - 736 + 544, 9⟩ callEntries callViews) :
     CpiCommitAuto.CpiSlotsGeom (expectedCpiInfosList v (layoutV).call.infosPtr callViews) callViews :=
   serialized_geometry h.valid (v := v) (views := callViews)
-    (by
-      intro z hz
-      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-      exact ⟨j, Nat.lt_of_lt_of_le hj h.len, h.nd j hj, rfl⟩)
-    (by
-      intro z hz
-      obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-      exact (HdrEq.of_avoids reach.2.1 (h.headers j hj).1 (h.headers j hj).2).dataLen)
+    (fun z hz => let ⟨j, eq⟩ := callIndex z hz
+      ⟨_, Nat.lt_of_lt_of_le (withdrawRoute j).1.isLt h.len, h.nd _ (withdrawRoute j).1.isLt, eq.symm⟩)
+    (fun z hz => let ⟨j, eq⟩ := callIndex z hz
+      eq ▸ (HdrEq.of_avoids reach.2.1 (h.headers _ (withdrawRoute j).1.isLt).1
+        (h.headers _ (withdrawRoute j).1.isLt).2).dataLen)
     core.distinct wire.infosEnd
 
 private theorem paid_change {u t : SvmState}
@@ -548,14 +535,9 @@ private theorem paid_change {u t : SvmState}
     exact UInt64.le_iff_toNat_le.mp h.mktLen
   have fit : ((layoutV).call.inv u).dataPtr.toNat + 9 ≤ 2 ^ 64 := by
     rw [spec.wire.dataPtr]
-    change (v.stackSp - 736 + 544).toNat + 9 ≤ 2 ^ 64
-    have lo := reach.1.1
-    have ub : STACK_MEM_HI.toNat + 553 ≤ 2 ^ 64 := by decide
-    have small : (736 : UInt64).toNat = 736 := rfl
-    have tail : (544 : UInt64).toNat = 544 := rfl
-    have sub := u64_sub_toNat_noWrap («a» := v.stackSp) (b := 736) (Nat.le_trans (by decide) lo)
-    rw [u64_add_toNat_noWrap (by omega)]
-    omega
+    have bg : CpiScratchBudget v 736 (v.stackSp - 736) :=
+      .of_room (reach.1.mono (by decide)) (UInt64.lt_iff_toNat_lt.mpr reach.1.1)
+    exact Nat.le_trans (bg.fit (k := 544) (w := 9) (by decide)).2 (Nat.le_trans hi (by decide))
   have geom := call_geometry h.toEntry reach core.toCoreCaller spec.wire
   have effect := linked_core_cash_writeback which spec.ok.run (spec.wire.handler.trans handler) regOk prog ne
     (funds u spec.wire) policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 1 < 7 by decide)
@@ -564,35 +546,30 @@ private theorem paid_change {u t : SvmState}
   have headers := debit_headers which payout spec.ok (spec.wire.handler.trans handler) regOk prog ne
     (funds u spec.wire) policy (tag.trans code) res nd geom (show 1 < 7 by decide) passed wr owner
   have survive (j : Nat) (hj : j < 10) (live : CpiHeader.Live t (a j) (accOwner u (a j))
-      (v.readU64 (a j + ABI.accDataLenOffset)).toNat) : Survives s t (a j) := by
-    obtain ⟨span, clean⟩ := h.headers j hj
-    have pre := HdrEq.of_avoids reach.2.1 span clean
-    exact CpiHeader.Live.before_call pre span hi spec.wire.above live
+      (v.readU64 (a j + ABI.accDataLenOffset)).toNat) : Survives s t (a j) :=
+    CpiHeader.Live.before_call (HdrEq.of_avoids reach.2.1 (h.headers j hj).1 (h.headers j hj).2)
+      (h.headers j hj).1 hi spec.wire.above live
   refine ⟨effect, survive 4 (by decide) headers.1, fun member classic room => ?_⟩
   have hd := h.headers 5 (by decide)
-  have ht := h.headers 8 (by decide)
   have token : accKey u (a 8) = splTokenProgId :=
-    (keyAbove_window (AccWindow.of_inAccMem ht.1) (fun pt hx => spec.wire.above pt (Nat.le_trans hi hx))).trans
-      ((HdrEq.of_avoids reach.2.1 ht.1 ht.2).key.trans classic)
+    (keyAbove_window (AccWindow.of_inAccMem (h.headers 8 (by decide)).1)
+      (fun pt hx => spec.wire.above pt (Nat.le_trans hi hx))).trans
+        ((HdrEq.of_avoids reach.2.1 (h.headers 8 (by decide)).1 (h.headers 8 (by decide)).2).key.trans classic)
   have wrD := spec.ok.writable_view (i := 3) (w := 1) (sg := 0) (infoPtr := ip + 56 + 56 + 56)
     spec.wire hi (AccWindow.of_inAccMem hd.1) rfl (by decide) (core.writable 5 (by decide))
-  have dst : expectedCpiInfo v (ip + 56 + 56 + 56) (a 5) ∈ ((layoutV).call.inv u).infos := by
-    rw [spec.wire.infos]
-    exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+  have dst : expectedCpiInfo v (ip + 56 + 56 + 56) (a 5) ∈ ((layoutV).call.inv u).infos :=
+    spec.wire.infos.symm ▸ by simp [expectedCpiInfosList, ip]
   have lenD : 72 ≤ (v.readU64 (a 5 + ABI.accDataLenOffset)).toNat :=
     (HdrEq.of_avoids reach.2.1 hd.1 hd.2).dataLen.symm ▸ room
   have tok : ∀ j : 6 < (calleeViewMetas u.mem ((layoutV).call.inv u)).length,
       ((calleeViewMetas u.mem ((layoutV).call.inv u))[6]'j).key = splTokenProgId := by
     simp only [calleeViewMetas, cpiResolved, res, Option.getD_some]
     exact fun _ => token
-  have mode := cpiModeOf_committed prog member
   have credit := linked_core_credit payout spec.ok.run (spec.wire.handler.trans handler) regOk prog ne
     (funds u spec.wire) policy spec.wire.dataLen fit (tag.trans code) res nd geom (show 3 < 7 by decide)
-    dst wrD mode lenD tok
-  dsimp only at credit
+    dst wrD (cpiModeOf_committed prog member) lenD tok
   rw [show u.readU64 (((layoutV).call.inv u).dataPtr + 1) = pay from amt] at credit
   exact ⟨credit.2.1, survive 5 (by decide) credit.2.2⟩
-
 
 open LeanSVM.Verify.TxCommitFrame
 
@@ -612,7 +589,6 @@ structure Registered (key : Pubkey) (registry : ProgramRegistry) (fallback : Ver
   token : splTokenProgId ∉ key :: who :: rest
   system : systemProgId ∉ key :: who :: rest
   policy : CpiPolicyAgave key fun mem inv => (fallback mem inv).1
-
 
 variable (s i specs v reg d fb caller stack linked) in
 /-- Check the actual seven marshalled accounts and token transfer inputs for the staged packet. -/
@@ -642,10 +618,9 @@ theorem CoreCaller.ready (h : Entry s i specs width) (reach : AtCore s i specs v
   have policy := stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy
   have sizes := info_sizes wire reach.1.2 h.callHeaders (by
     intro z hz
-    obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-    obtain ⟨header, clean⟩ := h.headers j hj
-    rw [(HdrEq.of_avoids reach.2.1 header clean).dataLen]
-    exact inputs.size _ hz)
+    obtain ⟨j, rfl⟩ := callIndex z hz
+    obtain ⟨header, clean⟩ := h.headers _ (withdrawRoute j).1.isLt
+    exact (HdrEq.of_avoids reach.2.1 header clean).dataLen ▸ inputs.size _ hz)
   obtain ⟨prop, lens, ok, commit, growth, budget⟩ := PromiseCoreDebitFwd.invoke cfg.dispatch key priv
     policy wire.dataLen (amount_packet bytes).1 res wire.infos nd geom inputs.stackOk
     (show 7 ≤ 255 by decide) sizes
@@ -676,14 +651,6 @@ local notation "start" => serializeTxWithLinkedCpi c ms sg ix progId runtime lin
 local notation "dest" => (5 : Fin 10)
 local notation "finish" => executeChainTxnWithLinkedCpi c progId InsuranceModule.dispatch ms sg ix runtime linked
 open Percolator.Verify.AbstractVaultSpecs
-
-private theorem tokenLength {handler : VerifyCpiHandler} {keys : List (List UInt8)}
-    (nd : b.nonDup dest = true) (size : (b.acct dest).data.size = 165) :
-    (serializeTxWithLinkedCpi c ms sg ix progId handler keys).readU64 (b.slotPtr 5 + ABI.accDataLenOffset) = 165 := by
-  obtain ⟨_, _, _, _, _, _, sz, _⟩ := b.slot_info nd
-  change b.sPre.readU64 (b.slotPtr 5 + ABI.accDataLenOffset) = UInt64.ofNat (b.acct dest).data.size at sz
-  rw [size] at sz
-  exact sz
 
 /-- All seven forwarded keys exist before withdrawal. -/
 def CallKeys : Prop :=
@@ -728,39 +695,32 @@ theorem PoolSigner.staged (sig : PoolSigner b start)
   have pool : accKey v (accPtr ACC_MEM_LO b.specs 0) = b.key 0 := CpiFunding.callerKey slots inv (i := 0) rfl
   refine ⟨?_, CpiFunding.callerDistinct slots inv (indices := [3,4,0,5,6,7,8]) (by decide)
     (fun _ _ => rfl), ?_, ?_, ?_, ?_, pool.symm ▸ sig.curve, inv.cfg.untracked rfl⟩
-  · intro z hz
-    obtain ⟨j, hj, _, rfl⟩ := callIndex z hz
-    exact CpiFunding.callerAccount slots inv (i := ⟨j, hj⟩) rfl
-  · intro j hj
-    have bound : j < 10 := by
-      simp at hj
-      omega
-    exact CpiFunding.callerWritable slots inv (i := ⟨j, bound⟩) rfl
+  · exact fun z hz => let ⟨j, eq⟩ := callIndex z hz
+      eq ▸ CpiFunding.callerAccount slots inv (i := (withdrawRoute j).1) rfl
+  · exact fun j hj => CpiFunding.callerWritable slots inv
+      (i := ⟨j, (by decide : ∀ k ∈ [3, 4, 5, 7], k < 10) j hj⟩) rfl
       (h.wr j (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hj)))
-  · let plan : List (Fin 10 × UInt8 × UInt8) :=
-      [(3, 1, 0), (4, 1, 0), (0, 0, 1), (5, 1, 0), (6, 0, 0), (7, 1, 0), (8, 0, 0)]
-    intro e he
-    change e ∈ plan.map (fun z => (slots.slotPtr z.1.val, z.2)) at he
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp he
-    apply CpiFunding.callerSlot slots inv (i := j.1) rfl
-    have writes : ∀ j ∈ plan, (j.2.1 != 0) = true → j.1.val ∈ [3, 4, 5, 7] := by
-      simp [plan]
-      decide
-    by_cases write : (j.2.1 != 0) = true
-    · have ex : (slots.acct j.1).executable = false := sig.data _ (writes _ hj write)
+  · intro e he
+    obtain ⟨j, rfl⟩ := List.mem_ofFn.mp (show e ∈ List.ofFn
+      (fun k => (slots.slotPtr (withdrawRoute k).1.val, (withdrawRoute k).2)) from he)
+    apply CpiFunding.callerSlot slots inv (i := (withdrawRoute j).1) rfl
+    by_cases write : ((withdrawRoute j).2.1 != 0) = true
+    · have ex : (slots.acct (withdrawRoute j).1).executable = false :=
+        sig.data _ ((by decide : ∀ k : Fin 7, ((withdrawRoute k).2.1 != 0) = true →
+          (withdrawRoute k).1.val ∈ [3, 4, 5, 7]) j write)
       exact Bool.or_eq_true_iff.mpr (.inr (by simp [ex]))
     exact Bool.or_eq_true_iff.mpr (.inl (by simpa using write))
   · rw [inv.cfg.caller]
     rfl
   · have market : readPubkey v (keyPtr (accPtr ACC_MEM_LO b.specs 4)) = b.key mk :=
       CpiFunding.callerKey slots inv (i := mk) rfl
-    rw [market, pool, inv.cfg.caller]
-    rw [readU64_outside_writes reach.2.1 (inAccMem_sub h.poolMem (off := InsPoolOff.cooldownSlots) (by decide))
-      (h.seedClean (by decide) (by decide))]
-    rw [readU64_outside_writes reach.2.1 (inAccMem_sub h.poolMem (off := InsPoolOff.withdrawDelaySlots) (by decide))
-      (h.seedClean (by decide) (by decide))]
-    rw [readU8_outside_writes reach.2.1 (inAccMem_sub h.poolMem (off := InsPoolOff.bump) (by decide))
-      (h.seedClean (by decide) (by decide))]
+    rw [market, pool, inv.cfg.caller,
+      readU64_outside_writes reach.2.1 (inAccMem_sub h.poolMem (off := InsPoolOff.cooldownSlots) (by decide))
+        (h.seedClean (by decide) (by decide)),
+      readU64_outside_writes reach.2.1 (inAccMem_sub h.poolMem (off := InsPoolOff.withdrawDelaySlots) (by decide))
+        (h.seedClean (by decide) (by decide)),
+      readU8_outside_writes reach.2.1 (inAccMem_sub h.poolMem (off := InsPoolOff.bump) (by decide))
+        (h.seedClean (by decide) (by decide))]
     exact sig.derive
 
 theorem fundedSite_of_ledger (eq : b.sPre.mem = s.mem)
@@ -771,27 +731,47 @@ theorem fundedSite_of_ledger (eq : b.sPre.mem = s.mem)
   have res := (ordered wire reach.1.2 h.callHeaders rfl core.distinct).1
   refine (CpiFunding.callee_funds wire reach.1.2 h.callHeaders res ?_).transfer _
   intro z hz
-  obtain ⟨j, hj, mem, rfl⟩ := callIndex z hz
+  obtain ⟨j, rfl⟩ := callIndex z hz
+  let idx := (withdrawRoute j).1
   let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
-  obtain ⟨header, clean⟩ := h.headers j hj
-  have prior : HdrEq b.sPre s (b.slotPtr j) := HdrEq.of_unchanged header fun ptr _ => congrFun eq ptr
-  have kept := HdrEq.of_avoids reach.2.1 header clean
-  refine CpiFunding.FundedView.of_slot slots ⟨j, hj⟩ rfl funded (keys _ mem)
-    (prior.trans kept) ?_
+  obtain ⟨header, clean⟩ := h.headers idx.val idx.isLt
+  have prior : HdrEq b.sPre s (b.slotPtr idx.val) := HdrEq.of_unchanged header fun ptr _ => congrFun eq ptr
+  refine CpiFunding.FundedView.of_slot slots idx rfl funded
+    (keys _ ((by decide : ∀ k : Fin 7, (withdrawRoute k).1.val ∈ [3, 4, 0, 5, 6, 7, 8]) j))
+    (prior.trans (HdrEq.of_avoids reach.2.1 header clean)) ?_
   intro _ len
-  have short : s.readU64 (b.slotPtr j + ABI.accDataLenOffset) = 165 := prior.dataLen.trans len
-  have notPool : j ≠ 0 := by
-    rintro rfl
-    exact absurd (UInt64.le_trans h.poolLen (UInt64.le_of_eq short)) (by decide)
-  have notReceipt : j ≠ 1 := by
-    rintro rfl
-    simp at mem
-  have token := record h.valid (Nat.lt_of_lt_of_le hj h.len) (h.nd j hj) (UInt64.le_of_eq short.symm)
-  intro ptr within
-  refine (congrFun eq ptr).trans ?_
-  exact reach.2.1.accMemUnchanged token.span (Avoids.spans₂
-    (token.disjoint h.receiptRegion h.valid notReceipt)
-    (token.disjoint (h.poolRegion.field (by decide)) h.valid notPool)) ptr within
+  have short : s.readU64 (b.slotPtr idx.val + ABI.accDataLenOffset) = 165 := prior.dataLen.trans len
+  have notPool : idx.val ≠ 0 := fun e => absurd (UInt64.le_trans h.poolLen (UInt64.le_of_eq (e ▸ short))) (by decide)
+  have token := record h.valid (Nat.lt_of_lt_of_le idx.isLt h.len) (h.nd idx.val idx.isLt) (UInt64.le_of_eq short.symm)
+  exact fun ptr within => (congrFun eq ptr).trans (reach.2.1.accMemUnchanged token.span (Avoids.spans₂
+    (token.disjoint h.receiptRegion h.valid ((by decide : ∀ k : Fin 7, (withdrawRoute k).1.val ≠ 1) j))
+    (token.disjoint (h.poolRegion.field (by decide)) h.valid notPool)) ptr within)
+
+local notation "callL" =>
+  withdrawLayout v.stackSp (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 0)
+    (b.slotPtr 5) (b.slotPtr 6) (b.slotPtr 7) (b.slotPtr 8)
+
+/-- Single-table caller recovery for all 7 forwarded Core accounts (`withdrawRoute`): recovers both the
+forwarded callee slot (order and privileges) and the caller's entry `AccountImage`. -/
+theorem withdraw_forwarded {u t : SvmState} {calleePid : Pubkey} {inner linked' ret}
+    (h : Entry start ACC_MEM_LO b.specs (UInt64.ofNat ix.size)) (reach : AtCore start ACC_MEM_LO b.specs v)
+    (core : CoreCaller start ACC_MEM_LO b.specs v)
+    (wire : CpiInvokeSpec v u (callL).call (b.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩ (callL).entries (callL).views)
+    (priv : cpiPrivilegesValid u.mem ((callL).call.inv u) = true)
+    (run : marshalCpiCalleeStateWith calleePid u.mem ((callL).call.inv u) inner linked' ret = some t)
+    (j : Fin 7) :
+    let e := withdrawRoute j
+    Forwarded start u t (b.slotPtr e.1.val)
+      (accPtr ACC_MEM_LO (cpiCalleeAccSpecs u.mem ((callL).call.inv u)) j.val) e.2.1 e.2.2 ∧
+    accKey start (b.slotPtr e.1.val) = b.key e.1 ∧ AccountImage start (b.slotPtr e.1.val) (b.acct e.1) := by
+  let slots : TxSlotBundle c ms sg ix progId 10 := ⟨b.hB, b.hLen, fun _ => true, fun k _ => h.nd k k.isLt⟩
+  let e := withdrawRoute j
+  obtain ⟨hdr, clean⟩ := h.headers e.1.val e.1.isLt
+  have memEq : (start).mem = slots.sPre.mem := rfl
+  exact ⟨Forwarded.of_ordered wire reach.1.2 priv rfl h.callHeaders core.distinct run
+    (Forwarded.route_entry (fun k : Fin 10 => b.slotPtr k.val) withdrawRoute rfl j)
+    (HdrEq.of_avoids reach.2.1 hdr clean) core.slots,
+   AccountImage.of_input slots memEq e.1 rfl⟩
 
 variable (reg d fb linked caller stack) in
 /-- Registered dispatch and the two committed record effects. -/
@@ -845,28 +825,22 @@ theorem linked_withdraw
   have change := paid_change h reach core funds cfg.dispatch cfg.not22 config.handler policy spec bytes
   unfold executeChainTxnWithLinkedCpi
   simp only [ok]
-  have same : t.mem = post.mem := by
-    cases log
-    rfl
+  have same : t.mem = post.mem := (SvmStep.ok.inj log).2 ▸ rfl
   refine ⟨?_, fun member classic unique size => ?_⟩
   · obtain ⟨live, own, len⟩ := CpiHeader.Live.of_slot (before := start) (j := mk) b rfl nd same change.2.1
     have before := record_before h.mktMem h.marketClean reach spec.wire
     obtain ⟨op, _, which, -⟩ := drawOp ((start).readU8 (b.dataPtr 0 + InsPoolOff.poolKind))
-    obtain ⟨_, _, _, _, _, _, sz, _, wr, _⟩ := b.slot_info nd
+    obtain ⟨_, _, _, _, _, _, -, _, wr, _⟩ := b.slot_info nd
     have writable : WritableSlot b mk := ⟨nd, wr.mp (bne_iff_ne.mp (h.wr 4 (by decide)))⟩
-    have fit : Market.size.toNat ≤ (b.acct mk).data.size := by
-      have bound : MktOff.size.toNat ≤ (b.sPre.readU64 (b.slotPtr 4 + ABI.accDataLenOffset)).toNat :=
-        UInt64.le_iff_toNat_le.mp h.mktLen
-      change b.sPre.readU64 (b.slotPtr 4 + ABI.accDataLenOffset) = _ at sz
-      rw [sz, UInt64.toNat_ofNat'] at bound
-      exact Nat.le_trans bound (Nat.mod_le _ _)
+    have fit : Market.size.toNat ≤ (b.acct mk).data.size :=
+      (AccountImage.of_input b (st := start) rfl mk nd).2.size ▸ UInt64.le_iff_toNat_le.mp h.mktLen
     have after : AccMemUnchanged t post (b.dataPtr 4) Market.size := fun ptr _ => congrFun same ptr
-    have out := CashEffect.commit (i := mk) (s := u) (t := t) change.1 which writable live own len fit before after
-    exact out
+    exact CashEffect.commit (i := mk) (s := u) (t := t) change.1 which writable live own len fit before after
   · obtain ⟨_, _, _, _, _, _, -, _, wr, _⟩ := b.slot_info unique
     have writable : WritableSlot b dest := ⟨unique, wr.mp (bne_iff_ne.mp (h.wr 5 (by decide)))⟩
     have fit : VaultTokenFields.size.toNat ≤ (b.acct dest).data.size := size ▸ by decide
-    have data := tokenLength b (handler := runtime) (keys := linked) unique size
+    have data : (start).readU64 (b.slotPtr 5 + ABI.accDataLenOffset) = 165 :=
+      (AccountImage.of_input b (st := start) rfl dest unique).2.length (n := 165) size
     have recD := record h.valid (Nat.lt_of_lt_of_le (by decide : 5 < 10) h.len) (h.nd 5 (by decide))
       (l := VaultTokenFields.size)
       (UInt64.le_trans (by decide : VaultTokenFields.size ≤ 165) (UInt64.le_of_eq data.symm))

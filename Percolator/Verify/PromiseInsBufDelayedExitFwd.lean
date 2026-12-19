@@ -253,7 +253,9 @@ private theorem peek (S : Prefix 4 c RM sg ix pid) (sp : UInt64) :
   rw [Contract.stack64, dl]
   simp only [count, Bool.true_and, decide_eq_true_eq, gt_iff_lt, UInt64.lt_iff_toNat_lt, len]
   split
-  · exact facts.byte .pool InsPoolOff.poolKind (by decide)
+  · exact facts.byte .pool InsPoolOff.poolKind (by
+      change InsPoolOff.poolKind.toNat + 1 ≤ (UInt64.ofNat (c.acctOrEmpty pool).data.size).toNat
+      rwa [len])
   rename_i short
   have zero : (poolOf c pool).kind = 0 := dite_eq_right short
   rw [zero]
@@ -271,7 +273,7 @@ theorem request_verified (S : Prefix 4 c RM sg ix pid) (tag : byteArrayRead ix 0
     {sp : UInt64} (room : StackRoom (entry S sp) 41) (align : sp.toNat % 8 = 0) :
     Verified (rc) (fun _ _ => False) rs c (entry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
       (dirtyData S.slots [⟨1, rslot!⟩]) ((act).Written args c.slot (S.slots.dataPtr 1) S.slots.sPre) := by
-  refine Query.Update.verifySlots (act) (request_layout _) S.slots (requestIndex q) (required S) sp
+  refine Query.Update.verifySlots (act) (request_layout _) (request_bounded _) S.slots (requestIndex q) (required S) sp
     ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1 ?_
   have hv := Contract.stack_input sp S.slots.validInput
   have h4 : 4 ≤ S.slots.specs.length := by simp [TxSlotBundle.specs, requestMetas, txAccSpecs_length]

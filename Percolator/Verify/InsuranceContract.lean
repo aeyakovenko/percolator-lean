@@ -173,6 +173,10 @@ private theorem nav_ok (k : UInt8)
   simp only [Query.branch, beq_iff_eq, h, ↓reduceIte]
   rfl
 
+theorem request_bounded (k : UInt8) : (requestAction k).Bounded := by
+  intro x _
+  svm_query_bounds [requestAction, quote, navQuote, Query.add, Query.mulDiv]
+
 theorem price (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestReady c pid pool receipt owner mkt ix)
     (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0)
     (wr : metaIsWritable rm receipt = true) :
@@ -237,6 +241,30 @@ theorem request_enabled (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestRe
   svm_query_ok [requestAction, quote] at read
   obtain ⟨wr, auth, _, _, _, _, _, _, _, _, _, _, _, idle, _⟩ := read
   exact ⟨wr, of_decide_eq_true auth, idle⟩
+
+/-- Unguarded market probe (pre-`dae6a4c` pattern): loads `MktOff.magic` and `MktOff.marketId`
+before branching on `size mkt >= MktOff.size`. -/
+def unguardedMarketNav (k : UInt8) : Query Pos 9 UInt64 := do
+  let live := (← Query.same (.owner .mkt) (.field .pool InsPoolOff.percolatorProg)) &&
+    (← Query.size .mkt) >= MktOff.size && (← Query.tag .mkt MktOff.magic) == MAGIC_MARKET &&
+    (← Query.word .mkt MktOff.marketId) == (← Query.word .pool InsPoolOff.marketId)
+  Query.branch live (navQuote k) (Pure.pure 0)
+
+/-- Any closed/reaped 0-byte market account violates `Query.bounded` on the unguarded probe. -/
+theorem unguardedMarketNav_unbounded (k : UInt8) (x : Query.Inputs Pos)
+    (reaped : (x.acct .mkt).data.size = 0) : ¬ (unguardedMarketNav k).bounded x := by
+  intro h
+  simp only [unguardedMarketNav, Bind.bind, Query.bind, Query.same, Query.size, Query.tag,
+    Query.Fits, AccountRegion.fits, reaped] at h
+  exact absurd (h.2 _ rfl |>.2 _ rfl |>.1) (by decide)
+
+/-- Non-vacuous chain-level witness: whenever `mkt` is absent (reaped) and `9 ≤ ix.size`,
+the unguarded probe fails `Query.bounded` while `requestAction` stays bounded. -/
+theorem reaped_market_bounded_gap (k : UInt8) (reaped : c.accts mkt = none) (len : 9 ≤ ix.size) :
+    ¬ (unguardedMarketNav k).bounded args ∧ (requestAction k).read.bounded args :=
+  ⟨unguardedMarketNav_unbounded k args
+      (by simp [requestInput, Query.inputs, requestMetas, requestIndex, Chain.acctOrEmpty, reaped]),
+    request_bounded k args len⟩
 
 end Percolator.Verify.PromiseInsBufDelayedExitFwd
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufDelayedExitFwd."
