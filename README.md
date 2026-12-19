@@ -245,10 +245,9 @@ shares. Fronting and bankruptcy can cause the specified pool losses without a mo
 [Core withdraw CPI marshalling (forward)](Percolator/Verify/TypedInsCpiForward.lean#L160) ·
 [Request (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L340) ·
 [Cancel (forward)](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L192).
-For a positive delayed payout [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L606) reaches the signed Core call. Dispatch success assumes Core accepts the call and its writeback passes.
-[`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1360) proves that the surviving market is debited by exactly that payout under the linked runtime checks, and [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1372) discharges every Core/SPL callee check directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L975) accounts.
-For classic SPL, a surviving destination receives the same amount. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1452) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1474) derive the
-cap and unlock check from the committed request after waiting without requiring `I + F < 2^64` (`#238`, [`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L195)), subject to the withdrawal checks in §7.5 of PROOFS.md.
+For positive-payout delayed or instant withdrawals, [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323) and [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3580) discharge every Core/SPL callee check directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) accounts (no `CoreRely`) and settle share burns, market/DEX debits, vault/dest classic SPL updates, `LedgerFunds`, and third-party `Protects`.
+[`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3695) derives the
+cap and unlock check from the committed request after waiting without requiring `I + F < 2^64` (`#238`, [`nav_ok_overflow_saturates`](Percolator/Verify/InsuranceContract.lean#L195)), subject to the withdrawal checks in §7.5 of PROOFS.md, while [`reaped_market_burn_and_close`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L883) composes zero-payout share burn + receipt closure on reaped markets (`#234`).
 
 ### 9. Fee auction — `reward_module.so`
 
@@ -677,8 +676,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   under the transfer and PDA checks. Both proofs stop before ledger commit.
 - **Insurance and buffer exit queue** *(Compiled, forward; `#200` G3)*. For both pool kinds `RequestWithdraw` and
   `CancelWithdraw` succeed and commit, a cancel can be followed by a fresh request, and waiting out the delay opens
-  the timer gate. [`paying_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L606) reaches the signed Core call with the exact capped amount. For classic SPL,
-  [`Settlement.of_inputs`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1280) takes `DebitInputs`, while [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1372) discharges them together with the nested call and writeback from the pre-state ledger checks in [§6.9](PROOFS.md#69-linked-insurance-and-buffer-debits).
+  the timer gate. For classic SPL, [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3695) discharge nested Core + SPL checks and writeback directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) accounts in [§6.9](PROOFS.md#69-linked-insurance-and-buffer-debits), while [`reaped_market_burn_and_close`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L883) composes zero-payout burn + `CloseReceipt` on reaped markets.
   [`ins_buf_request_withdraw_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L340) ·
   [`ins_buf_cancel_exists`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L192) ·
   [`ins_buf_request_matures_after_delay`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L354) ·
@@ -718,13 +716,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   those values after the signed CPI for a writable Core-owned market. [`CashEffect.commit`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L485)
   carries them to the committed account when the caller leaves that record alone before and after
   the call, preserves the owner and length, and leaves nonzero lamports.
-  For insurance and buffer withdrawals [`linked_withdraw`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1360) and [`linked_withdraw_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1372) derive the caller frame and the market debit
-  for a registry confined to the active stack, with external built-ins and an Agave-compatible fallback.
-  With Core linked at the call site, the same transaction credits the classic SPL destination by that
-  amount. [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368) proves both accounts retain their owner and length
-  and finish with positive lamports.
-  [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L373) proves nested success for classic SPL under the input checks in §6.9 of PROOFS.md. [`delayed_settlement`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1452) and [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L1474) link a committed request and wait
-  to that withdrawal using the same receipt. On `Query.CpiUpdate2`, [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3177), [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3342), [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3599), and [`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3668) instantiate `CpiUpdate2.verify_cpi` from pre-state ledger facts for both delayed and instant pools, proving share burns, market/DEX debits, vault/dest SPL updates, `LedgerFunds`, third-party `Protects`, and `HandlerCertified` ELF transfer. The withdrawal checks, including cooldown and a
+  For insurance and buffer withdrawals on `Query.CpiUpdate2`, [`withdraw_cpi_validates`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3158), [`withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3323), [`instant_withdraw_cpi_settled`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3580), [`delayed_settlement_of_ledger`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3695), and [`withdraw_cpi_checked`](Percolator/Verify/PromiseInsBufWithdrawCpi.lean#L3649) instantiate `CpiUpdate2.verify_cpi` directly from pre-state [`CoreLedger`](Percolator/Verify/PromiseInsBufWithdrawFwd.lean#L88) facts for both delayed and instant pools (using [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L373) and [`debit_headers`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L368)), proving share burns, market/DEX debits, vault/dest classic SPL updates, `LedgerFunds`, third-party `Protects`, and `HandlerCertified` ELF transfer given a `CheckedArtifact` and `CheckedCursorRuntimeObligations`. The withdrawal checks, including cooldown and a
   positive quote meeting the minimum, still apply. Token-2022 settlement remains open.
   [`linked_core_cpi_run`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L76) ·
   [`linked_core_withdraw_allowed`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L158) ·

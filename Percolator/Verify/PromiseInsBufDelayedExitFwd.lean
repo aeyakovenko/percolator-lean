@@ -14,7 +14,7 @@ import LeanSVM.Verify.ExitInput
     3. `ins_buf_request_matures_after_delay`: the request's `ExitStep`, then a wait of the delay opens the timer gate.
     4. `ins_buf_cancel_and_rerequest_exists`: the cancel `ExitStep` followed by the re-request `ExitStep` (`S99`).
   Pool and market accounts may be longer than their layouts (`≥ InsPoolOff.size`, `≥ MktOff.size`).
-  `PromiseInsBufWithdrawFwd.delayed_settlement` connects the committed request and wait to the linked payout.
+  `PromiseInsBufWithdrawCpi.delayed_settlement_of_ledger` connects the committed request and wait to the linked payout.
 -/
 import Percolator.Verify.TypedCertifiedInsuranceModule
 import Percolator.Verify.PromiseDelayedExitFwdKit
@@ -772,6 +772,312 @@ theorem withdraw_zero_checked (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRea
     rw [ptr]
     exact withdraw_zero_verified S tag room align zero
   exact ⟨checked, fun _ halt => checked.agrees (withdraw_zero_refines S tag zero) halt⟩
+
+private theorem patch_u32_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
+    (hFit : p + 4 ≤ ba.size) (hDisj : p + 4 ≤ off ∨ off + 8 ≤ p) :
+    byteArrayReadU32 (patch ba off (u64ToLeBytes v)) p = byteArrayReadU32 ba p := by
+  have hLen8 : (u64ToLeBytes v).length = 8 := rfl
+  have hB : ∀ j < 4, byteArrayRead (patch ba off (u64ToLeBytes v)) (p + j) = byteArrayRead ba (p + j) := by
+    intro j hj
+    have hlt : p + j < ba.size := by omega
+    rw [patch_byte hlt]
+    rcases hDisj with hL | hR
+    · rw [ite_eq_right (by omega)]
+      simp [byteArrayRead, hlt]
+    · rw [ite_eq_left (by omega), List.getElem?_eq_none (by omega), Option.getD_none]
+      simp [byteArrayRead, hlt]
+  unfold byteArrayReadU32
+  have hB0 : byteArrayRead (patch ba off (u64ToLeBytes v)) p = byteArrayRead ba p := hB 0 (by decide)
+  have hB1 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 1) = byteArrayRead ba (p + 1) := hB 1 (by decide)
+  have hB2 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 2) = byteArrayRead ba (p + 2) := hB 2 (by decide)
+  have hB3 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 3) = byteArrayRead ba (p + 3) := hB 3 (by decide)
+  rw [hB0, hB1, hB2, hB3]
+
+private theorem patch_u64_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
+    (hFit : p + 8 ≤ ba.size) (hDisj : p + 8 ≤ off ∨ off + 8 ≤ p) :
+    byteArrayReadU64 (patch ba off (u64ToLeBytes v)) p = byteArrayReadU64 ba p := by
+  have hLen8 : (u64ToLeBytes v).length = 8 := rfl
+  have hB : ∀ j < 8, byteArrayRead (patch ba off (u64ToLeBytes v)) (p + j) = byteArrayRead ba (p + j) := by
+    intro j hj
+    have hlt : p + j < ba.size := by omega
+    rw [patch_byte hlt]
+    rcases hDisj with hL | hR
+    · rw [ite_eq_right (by omega)]
+      simp [byteArrayRead, hlt]
+    · rw [ite_eq_left (by omega), List.getElem?_eq_none (by omega), Option.getD_none]
+      simp [byteArrayRead, hlt]
+  unfold byteArrayReadU64 byteArrayReadU32
+  have hB0 : byteArrayRead (patch ba off (u64ToLeBytes v)) p = byteArrayRead ba p := hB 0 (by decide)
+  have hB1 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 1) = byteArrayRead ba (p + 1) := hB 1 (by decide)
+  have hB2 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 2) = byteArrayRead ba (p + 2) := hB 2 (by decide)
+  have hB3 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 3) = byteArrayRead ba (p + 3) := hB 3 (by decide)
+  have hB4 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4) = byteArrayRead ba (p + 4) := hB 4 (by decide)
+  have hB5 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4 + 1) =
+      byteArrayRead ba (p + 4 + 1) := hB 5 (by decide)
+  have hB6 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4 + 2) =
+      byteArrayRead ba (p + 4 + 2) := hB 6 (by decide)
+  have hB7 : byteArrayRead (patch ba off (u64ToLeBytes v)) (p + 4 + 3) =
+      byteArrayRead ba (p + 4 + 3) := hB 7 (by decide)
+  rw [hB0, hB1, hB2, hB3, hB4, hB5, hB6, hB7]
+
+private theorem patch_pk_disjoint {ba : ByteArray} {off p : Nat} {v : UInt64}
+    (hFit : p + 32 ≤ ba.size) (hDisj : p + 32 ≤ off ∨ off + 8 ≤ p) :
+    byteArrayReadPubkey (patch ba off (u64ToLeBytes v)) p = byteArrayReadPubkey ba p := by
+  unfold byteArrayReadPubkey
+  have hW0 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) p = byteArrayReadU64 ba p :=
+    patch_u64_disjoint (by omega) (by omega)
+  have hW1 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) (p + 8) = byteArrayReadU64 ba (p + 8) :=
+    patch_u64_disjoint (by omega) (by omega)
+  have hW2 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) (p + 16) = byteArrayReadU64 ba (p + 16) :=
+    patch_u64_disjoint (by omega) (by omega)
+  have hW3 : byteArrayReadU64 (patch ba off (u64ToLeBytes v)) (p + 24) = byteArrayReadU64 ba (p + 24) :=
+    patch_u64_disjoint (by omega) (by omega)
+  rw [hW0, hW1, hW2, hW3]
+
+private theorem words_lamports (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) :
+    ((Contract.words k wds).apply db x).lamports = (db x).lamports := by
+  induction wds generalizing db with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [Contract.words, Contract.apply]
+    rw [ih]
+    split
+    · rfl
+    · rfl
+
+private theorem words_owner (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) :
+    ((Contract.words k wds).apply db x).owner = (db x).owner := by
+  induction wds generalizing db with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [Contract.words, Contract.apply]
+    rw [ih]
+    split
+    · rfl
+    · rfl
+
+private theorem words_size (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) :
+    ((Contract.words k wds).apply db x).data.size = (db x).data.size := by
+  induction wds generalizing db with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [Contract.words, Contract.apply]
+    rw [ih]
+    split
+    · exact patch_size ..
+    · rfl
+
+private theorem words_other (k x : Pubkey) (wds : Contract.Words) (db : AccountDb) (hne : x ≠ k) :
+    (Contract.words k wds).apply db x = db x := by
+  induction wds generalizing db with
+  | nil => rfl
+  | cons _ _ ih =>
+    simp only [Contract.words, Contract.apply]
+    rw [ih]
+    simp only [hne, ↓reduceIte]
+
+/-- Composed #234 reaped-market escape hatch: on a reaped market (`c.accts mkt = none`), an LP
+    can burn all remaining receipt shares to `0` via zero-payout Op 2 (`Withdraw`), and then
+    immediately execute Op 3 (`CloseReceipt`) on the resulting chain to reap the receipt account
+    to `none` and reclaim its full rent lamports to `owner`, preserving `LedgerFunds` end-to-end. -/
+theorem reaped_market_burn_and_close
+    (reaped : c.accts mkt = none)
+    (S1 : Prefix 10 c wm sg ix pid) (tag1 : byteArrayRead ix 0 = 2)
+    (en1 : (wc).Enabled (fun _ _ => False) ws c.acctOrEmpty)
+    (fullBurn : ixReq ix = (recOf c receipt).shares)
+    (hPidTok : pid ≠ splTokenProgId) (initial : LedgerFunds c) :
+    let c1 := executeChainTxn c pid InsuranceModule.dispatch wm sg ix
+    Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S1.slots.sPre) = true ∧
+    (recOf c1 receipt).shares = 0 ∧
+    (c1.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports ∧
+    LedgerFunds c1 ∧
+    ∀ {q : QueueShape} {sg2 : List Pubkey} {ix2 : ByteArray}
+      (S2 : Prefix 2 c1 (cancelMetas receipt owner q) sg2 ix2 pid),
+      byteArrayRead ix2 0 = 3 → 1 ≤ ix2.size → receipt ≠ owner →
+      metaIsWritable (cancelMetas receipt owner q) receipt = true →
+      metaIsWritable (cancelMetas receipt owner q) owner = true →
+      owner ∈ sg2 →
+      (c1.acctOrEmpty owner).lamports.toNat + (c.acctOrEmpty receipt).lamports.toNat < 2 ^ 64 →
+      let c2 := executeChainTxn c1 pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg2 ix2
+      Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S2.slots.sPre) = true ∧
+      c2.accts receipt = none ∧
+      c2.accts owner = some { c1.acctOrEmpty owner with
+        lamports := (c1.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports } ∧
+      LedgerFunds c2 := by
+  have zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0 :=
+    withdraw_reaped_zero reaped
+  have out1 := withdraw_zero_refines S1 tag1 zero
+  have hSucc1 : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S1.slots.sPre) = true := out1.1.mpr en1
+  let c1 := executeChainTxn c pid InsuranceModule.dispatch wm sg ix
+  have hAccts1 : c1.accts = (wc).commit ws c := by
+    have h2 := out1.2
+    rw [hSucc1] at h2
+    exact h2
+  have hLedger1 : LedgerFunds c1 := withdraw_zero_ledger S1 tag1 zero hPidTok initial
+  obtain ⟨_, hNePR, _, hWrR, _, _, _, _, _, _, _, _, hOwnR, hRecSz, hRecMag, _, hROwn, _, _, _, _, _, _, _, _⟩ :=
+    (withdraw_enabled S1).mp en1
+  obtain ⟨r, hEv⟩ := (Query.CpiUpdate2.localModel_enabled (wact) (withdraw_layout _)
+    (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).mp en1
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hREq⟩ :=
+    (withdraw_eval_ok_iff S1 r).mp hEv
+  rw [hREq] at hEv
+  have hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0 := by
+    have hPos : 0 < (c.acctOrEmpty receipt).data.size := by
+      rw [hRecSz]
+      decide
+    cases hA : c.accts receipt with
+    | none =>
+      simp [Chain.acctOrEmpty, hA] at hPos
+    | some a =>
+      simpa [Chain.acctOrEmpty, hA] using initial.live receipt a hA
+  have hLocRec : (wc).apply c.acctOrEmpty receipt =
+      (Contract.words receipt (withdrawReceiptWrites
+        (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+        (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words).apply c.acctOrEmpty receipt := by
+    unfold withdrawLocalContract Query.CpiUpdate2.localModel
+    rw [hEv]
+    simp only [Query.CpiUpdate2.localContract, Contract.apply,
+      show (wargs).key (wact).first = pool from rfl,
+      show (wargs).key (wact).second = receipt from rfl]
+    let rw1 := (withdrawReceiptWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+      (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words
+    let pw1 := (withdrawPoolWrites (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot
+      (withdrawPlanOf c pool receipt dex mkt dest vault token ix wm)).words
+    have hP0 : (Contract.words pool pw1).apply c.acctOrEmpty receipt = c.acctOrEmpty receipt :=
+      words_other pool receipt pw1 c.acctOrEmpty hNePR.symm
+    have hEqA : ∀ (ws1 : Contract.Words) (db1 db2 : AccountDb), db1 receipt = db2 receipt →
+        (Contract.words receipt ws1).apply db1 receipt = (Contract.words receipt ws1).apply db2 receipt := by
+      intro ws1
+      induction ws1 with
+      | nil =>
+        intro _ _ h
+        exact h
+      | cons w1 rest ih =>
+        intro db1 db2 h
+        simp only [Contract.words, Contract.apply]
+        apply ih
+        simp only [↓reduceIte, h]
+    exact hEqA rw1 _ _ hP0
+  have hLam1 : ((wc).apply c.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports := by
+    rw [hLocRec]
+    exact words_lamports ..
+  have hC1Rec : c1.acctOrEmpty receipt = (wc).apply c.acctOrEmpty receipt := by
+    have hLive1 : ((wc).apply c.acctOrEmpty receipt).lamports ≠ 0 := hLam1.symm ▸ hRecLive
+    simp only [Chain.acctOrEmpty, hAccts1, Contract.commit, hWrR, ↓reduceIte, beq_iff_eq, hLive1]
+  have hRecLam1 : (c1.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports := by
+    rw [hC1Rec, hLam1]
+  have hRecOwn1 : (c1.acctOrEmpty receipt).owner = pid := by
+    rw [hC1Rec, hLocRec, words_owner]
+    exact hOwnR
+  have hRecSz1 : (c1.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
+    rw [hC1Rec, hLocRec, words_size]
+    exact hRecSz
+  let pl := withdrawPlanOf c pool receipt dex mkt dest vault token ix wm
+  have hRecW : (withdrawReceiptWrites
+      (withdrawReadOf c pool receipt dex mkt dest vault token ix wm) c.slot pl).words =
+      [(InsRecOff.shares, pl.newRecSh), (InsRecOff.minShares, pl.newMin),
+       (InsRecOff.pendingWithdrawShares, pl.newPending), (InsRecOff.withdrawRequestSlot, pl.newReqSlot),
+       (InsRecOff.withdrawUnlockSlot, pl.newUnlock), (InsRecOff.exitCapPayout, pl.newCap)] := rfl
+  have hC1RecData : (c1.acctOrEmpty receipt).data =
+      patch (patch (patch (patch (patch (patch (c.acctOrEmpty receipt).data
+        InsRecOff.shares.toNat (u64ToLeBytes pl.newRecSh))
+        InsRecOff.minShares.toNat (u64ToLeBytes pl.newMin))
+        InsRecOff.pendingWithdrawShares.toNat (u64ToLeBytes pl.newPending))
+        InsRecOff.withdrawRequestSlot.toNat (u64ToLeBytes pl.newReqSlot))
+        InsRecOff.withdrawUnlockSlot.toNat (u64ToLeBytes pl.newUnlock))
+        InsRecOff.exitCapPayout.toNat (u64ToLeBytes pl.newCap) := by
+    rw [hC1Rec, hLocRec, hRecW]
+    simp only [Contract.words, Contract.apply, ↓reduceIte]
+  have hSzPatch (ba : ByteArray) (off : Nat) (v : UInt64) : (patch ba off (u64ToLeBytes v)).size = ba.size :=
+    patch_size ..
+  have hFitSh {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) : InsRecOff.shares.toNat + 8 ≤ ba.size := by
+    rw [hB]
+    decide
+  have hFitMag {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) : InsRecOff.magic.toNat + 4 ≤ ba.size := by
+    rw [hB]
+    decide
+  have hFitOwn {ba : ByteArray} (hB : ba.size = InsReceipt.size.toNat) : InsRecOff.owner.toNat + 32 ≤ ba.size := by
+    rw [hB]
+    decide
+  have hSh1 : byteArrayReadU64 (c1.acctOrEmpty receipt).data InsRecOff.shares.toNat = 0 := by
+    rw [hC1RecData]
+    rw [patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u64_disjoint (hFitSh (by simp only [hSzPatch, hRecSz])) (by decide)]
+    rw [Contract.byteArrayReadU64_patch_u64 (hFitSh hRecSz)]
+    show (recOf c receipt).shares - ixReq ix = 0
+    rw [fullBurn, UInt64.sub_self]
+  have hMag1 : byteArrayReadU32 (c1.acctOrEmpty receipt).data InsRecOff.magic.toNat = MAGIC_INS_RECPT := by
+    rw [hC1RecData]
+    rw [patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_u32_disjoint (hFitMag (by simp only [hRecSz])) (by decide)]
+    exact hRecMag
+  have hROwn1 : byteArrayReadPubkey (c1.acctOrEmpty receipt).data InsRecOff.owner.toNat = owner := by
+    rw [hC1RecData]
+    rw [patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hSzPatch, hRecSz])) (by decide),
+      patch_pk_disjoint (hFitOwn (by simp only [hRecSz])) (by decide)]
+    exact hROwn
+  refine ⟨hSucc1, hSh1, hRecLam1, hLedger1, ?_⟩
+  intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
+  have hCloseOk : ∃ fs, closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok fs := by
+    refine ⟨closeWrites.words, ?_⟩
+    unfold Query.Close.eval closeAction
+    have hNotLt : ¬ ix2.size < (1 : UInt64).toNat := Nat.not_lt.mpr hLen2
+    have hNotLt' : ¬ (closeInput c1 pid receipt owner sg2 ix2 q).ix.size < (1 : UInt64).toNat := hNotLt
+    simp only [hNotLt', ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure]
+    have hReadOk : closeQuery.eval (closeInput c1 pid receipt owner sg2 ix2 q) = .ok () := by
+      have hSzU : UInt64.ofNat (c1.acctOrEmpty receipt).data.size = InsRecOff.size := by
+        rw [hRecSz1]
+        decide
+      have hWrR2' : metaIsWritable
+          ({ key := receipt, isWritable := q.receipt } :: { key := owner, isWritable := q.owner } :: q.extra)
+          receipt = true := hWrR2
+      have hWrO2' : metaIsWritable
+          ({ key := receipt, isWritable := q.receipt } :: { key := owner, isWritable := q.owner } :: q.extra)
+          owner = true := hWrO2
+      simp only [closeQuery, Query.check, Query.same, Query.writable, Query.signer, Query.size,
+        Query.tag, Query.word, Query.Key.get, Bind.bind, Query.bind,
+        Except.bind, closeInput, Query.inputs, cancelMetas, closeIndex,
+        List.getElem_cons_zero, List.getElem_cons_succ,
+        hNeRO, hWrR2', hWrO2', hAuth2, hRecOwn1, hSzU, hMag1, hROwn1, hSh1,
+        decide_false, decide_true, Bool.not_false, beq_self_eq_true, ↓reduceIte]
+    rw [hReadOk]
+    have hSumLt : ((closeInput c1 pid receipt owner sg2 ix2 q).acct ClosePos.owner).lamports.toNat +
+        ((closeInput c1 pid receipt owner sg2 ix2 q).acct ClosePos.receipt).lamports.toNat < 2 ^ 64 := by
+      simp only [closeInput, Query.inputs, cancelMetas, closeIndex,
+        List.getElem_cons_zero, List.getElem_cons_succ, hRecLam1]
+      exact hNoOv2
+    simp only [hSumLt, ↓reduceIte]
+  have hLiveO2 : (c1.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports ≠ 0 := by
+    intro hZ
+    have hToNat : ((c1.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports).toNat = 0 :=
+      congrArg UInt64.toNat hZ
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt hNoOv2] at hToNat
+    have hR0 : (c.acctOrEmpty receipt).lamports.toNat = 0 := by omega
+    apply hRecLive
+    rw [← UInt64.ofNat_toNat (x := (c.acctOrEmpty receipt).lamports), hR0]
+    rfl
+  have out2 := close_refines S2 tag2
+  have en2 : (closeContract c1 pid receipt owner sg2 ix2 q).Enabled (fun _ _ => False)
+      ⟨pid, cancelMetas receipt owner q, sg2⟩ c1.acctOrEmpty :=
+    (Query.Close.enabled closeAction close_layout (c := c1) (ms := cancelMetas receipt owner q)
+      (sg := sg2) (ix := ix2) (pid := pid) (closeIndex q) 0).mpr hCloseOk
+  have hSucc2 : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S2.slots.sPre) = true := out2.1.mpr en2
+  have hReap2 := close_step_reaped S2 tag2 hCloseOk
+  have hRent2 := close_rent_reclaimed S2 tag2 hCloseOk (hRecLam1.symm ▸ hLiveO2)
+  rw [hRecLam1] at hRent2
+  have hLedger2 := close_step_ledger S2 tag2 hPidTok hLedger1
+  exact ⟨hSucc2, hReap2, hRent2, hLedger2⟩
 
 end WithdrawZero
 

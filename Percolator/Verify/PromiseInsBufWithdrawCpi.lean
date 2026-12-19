@@ -1,6 +1,9 @@
 import LeanSVM.Verify.QueryCpiUpdate
 import LeanSVM.Verify.HandlerCertified
 import LeanSVM.Verify.CpiCommitted
+import LeanSVM.Verify.CpiFunding
+import LeanSVM.Verify.CalleeOrdered
+import LeanSVM.Verify.CalleePacket
 import Percolator.Verify.PromiseInsBufWithdrawFwd
 import Percolator.Verify.TypedCertifiedInsuranceModule
 
@@ -12,9 +15,10 @@ All `after_req` and `after_ok` obligations of `CpiUpdate2.verify_cpi` are discha
 pre-state ledger and transaction facts (`withdraw_enabled`, `LedgerFunds`, `CallKeys`, `CoreLedger`,
 `Registered`) with zero assumed post-state or `CoreRely` premises. SPL writeback is linked through
 `Query.CpiUpdate2.CpiWriteback.of_splTokenTransferV1` / `Contract.splTokenTransferV1_ok_iff_splTransfer`.
-The unified settlement theorem concludes pool share burn, receipt share burn, market insurance/buffer
-debit, DEX vault-balance debit, vault SPL debit, recipient SPL credit, `LedgerFunds` preservation,
-third-party `Contract.Protects`, and certified ELF `InsuranceModule.entrypoint` execution.
+The unified settlement theorem (`withdraw_cpi_settled`) concludes pool share burn, receipt share
+burn, market insurance/buffer debit, DEX vault-balance debit, vault SPL debit, recipient SPL credit,
+`LedgerFunds` preservation, and third-party `Contract.Protects`. `withdraw_cpi_checked` transfers
+that contract to pinned ELF execution under `CheckedArtifact` and `CheckedCursorRuntimeObligations`.
 -/
 set_option autoImplicit false
 namespace Percolator.Verify.PromiseInsBufWithdrawCpi
@@ -452,7 +456,6 @@ private theorem grants_and_body_enabled
 private theorem peek_on_linked (S : StrictInput.Prefix 10 c wm sg ix pid) (sp : UInt64) :
     peekPoolKind ACC_MEM_LO (swapCpi runtime linked { S.slots.sPre with stackSp := sp }) =
       .ok (poolOf c pool).kind (swapCpi runtime linked { S.slots.sPre with stackSp := sp }) := by
-  have hMem : (swapCpi runtime linked { S.slots.sPre with stackSp := sp }).mem = S.slots.sPre.mem := rfl
   have hv : ValidSerializedInput (swapCpi runtime linked { S.slots.sPre with stackSp := sp })
       ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
     LinkedCpiAuto.validSerializedInput_of_mem_eq (s0 := { S.slots.sPre with stackSp := sp })
@@ -727,7 +730,6 @@ private theorem pay_le_mkt_cash
 private structure StagedCtx (S : StrictInput.Prefix 10 c wm sg ix pid)
     (sp : UInt64) (v : SvmState) : Prop where
   vRoom : StackRoom v 737
-  vAlloc : v.txDataAllocated = 0
   frameSV : MemStackOr (swapCpi runtime linked { S.slots.sPre with stackSp := sp }) v
     (moduleWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1))
   cfgSV : CfgEq (swapCpi runtime linked { S.slots.sPre with stackSp := sp }) v
@@ -1184,7 +1186,7 @@ private theorem withdraw_after_run
     · exact Bool.or_eq_true_iff.mpr (.inl (by simpa using write))
   have ctx : StagedCtx (reg := reg) (d := d) (fb := fb) (linked := linked)
       (caller := caller) (stack := stack) S sp v :=
-    ⟨hVRoom, hVAlloc, hFrameSV, hCfgSV, hValidSt, h10, hNd10, hPoolReg, hRecReg, hHeaders, hTxInv, hDistinct, hSlots⟩
+    ⟨hVRoom, hFrameSV, hCfgSV, hValidSt, h10, hNd10, hPoolReg, hRecReg, hHeaders, hTxInv, hDistinct, hSlots⟩
   have hSeedClean {off n : UInt64} (fit : off.toNat + n.toNat ≤ InsPoolOff.size.toNat)
       (sep : off.toNat + n.toNat ≤ InsPoolOff.totalShares.toNat ∨ InsPoolOff.totalShares.toNat + 8 ≤ off.toNat) :
       Avoids (S.slots.dataPtr 0 + off) n (moduleWrites (S.slots.slotPtr 0) (S.slots.slotPtr 1)) :=
@@ -2738,25 +2740,8 @@ private theorem withdraw_writable_slots_post
   have hNeD1 : dex ≠ receipt := key_ne_of_idx S (i := 3) (j := 1) (by decide) (by decide) (by decide)
   have hNeM0 : mkt ≠ pool := key_ne_of_idx S (i := 4) (j := 0) (by decide) (by decide) (by decide)
   have hNeM1 : mkt ≠ receipt := key_ne_of_idx S (i := 4) (j := 1) (by decide) (by decide) (by decide)
-  have hNeV0 : vault ≠ pool := key_ne_of_idx S (i := 7) (j := 0) (by decide) (by decide) (by decide)
-  have hNeV1 : vault ≠ receipt := key_ne_of_idx S (i := 7) (j := 1) (by decide) (by decide) (by decide)
-  have hNeVD : vault ≠ dex := key_ne_of_idx S (i := 7) (j := 3) (by decide) (by decide) (by decide)
-  have hNeVM : vault ≠ mkt := key_ne_of_idx S (i := 7) (j := 4) (by decide) (by decide) (by decide)
-  have hNeDst0 : dest ≠ pool := key_ne_of_idx S (i := 5) (j := 0) (by decide) (by decide) (by decide)
-  have hNeDst1 : dest ≠ receipt := key_ne_of_idx S (i := 5) (j := 1) (by decide) (by decide) (by decide)
-  have hNeDstD : dest ≠ dex := key_ne_of_idx S (i := 5) (j := 3) (by decide) (by decide) (by decide)
-  have hNeDstM : dest ≠ mkt := key_ne_of_idx S (i := 5) (j := 4) (by decide) (by decide) (by decide)
-  have hNeVDst : vault ≠ dest := key_ne_of_idx S (i := 7) (j := 5) (by decide) (by decide) (by decide)
   have hMidDex : (wLoc).apply c.acctOrEmpty dex = c.acctOrEmpty dex := localModel_apply_other en hNeD0 hNeD1
   have hMidMkt : (wLoc).apply c.acctOrEmpty mkt = c.acctOrEmpty mkt := localModel_apply_other en hNeM0 hNeM1
-  have hMidV : (wLoc).apply c.acctOrEmpty vault = c.acctOrEmpty vault := localModel_apply_other en hNeV0 hNeV1
-  have hMidDst : (wLoc).apply c.acctOrEmpty dest = c.acctOrEmpty dest := localModel_apply_other en hNeDst0 hNeDst1
-  have hPreSplV : (wPreSpl).apply c.acctOrEmpty vault = c.acctOrEmpty vault := by
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex vault _ _ hNeVD,
-      words_apply_other mkt vault _ _ hNeVM, hMidV]
-  have hPreSplDst : (wPreSpl).apply c.acctOrEmpty dest = c.acctOrEmpty dest := by
-    simp only [preSplWithdrawContract, Contract.apply, words_apply_other dex dest _ _ hNeDstD,
-      words_apply_other mkt dest _ _ hNeDstM, hMidDst]
   have hPreSplMkt : (wPreSpl).apply c.acctOrEmpty mkt =
       { c.acctOrEmpty mkt with
         data := patch (c.acctOrEmpty mkt).data bkt.cash.toNat
@@ -2788,12 +2773,8 @@ private theorem withdraw_writable_slots_post
   have hVlen7 : cSpecs.length = 7 := by
     rw [cpiCalleeAccSpecs_length res]
     rfl
-  have hSzD165 : ((bundle10 S).acct (withdrawRoute 3).1).data.size = (165 : UInt64).toNat := ledger.transfer.dstSize
-  have hSzV165 : ((bundle10 S).acct (withdrawRoute 5).1).data.size = (165 : UInt64).toNat := ledger.transfer.srcSize
   have rCalDex := hImgDex.recordRegion hCalLayout (hVlen7.symm ▸ (by decide : 0 < 7)) ledger.dexSize
   have rCalMkt := hImgMkt.recordRegion hCalLayout (hVlen7.symm ▸ (by decide : 1 < 7)) ledger.mktSize
-  have rCalDst := hImgDst.recordRegion hCalLayout (hVlen7.symm ▸ (by decide : 3 < 7)) hSzD165
-  have rCalV := hImgV.recordRegion hCalLayout (hVlen7.symm ▸ (by decide : 5 < 7)) hSzV165
   have hMktSzLt : Market.size.toNat < 2 ^ 64 := by decide
   have hDexSzLt : Dex.size.toNat < 2 ^ 64 := by decide
   have hMktPost : readChainAcctFromSlot post mkt (S.slots.slotPtr 4) (c.acctOrEmpty mkt).executable =
@@ -3697,6 +3678,113 @@ theorem withdraw_cpi_checked
   exact ⟨hChecked, fun _ halt => hChecked.agrees hModel halt⟩
 
 end VerifyCpi
+
+section DelayedSettlement
+
+open Percolator.Verify.PromiseInsBufDelayedExitFwd Percolator.Verify.PromiseDelayedExitFwdKit
+open LeanSVM.Verify.ConstructiveExitAuto
+
+/-- End-to-end delayed insurance/buffer withdrawal settlement (#200, #206, #228):
+    commits Op 4 (`RequestWithdraw`) via `ins_buf_request_matures_after_delay`, advances the slot
+    to the recorded `unlock` time (discharging the timer gate and pending-share checks directly from
+    the committed request without assuming `I + F < 2^64`), and settles any positive-payout Op 2
+    (`Withdraw`) on that matured receipt via `withdraw_cpi_settled` with all 4 ledger effects
+    (pool/receipt share burns, market/DEX debits, vault SPL debit & destination SPL credit,
+    `LedgerFunds`, and third-party `Contract.Protects`), using only pre-state `CoreLedger` facts
+    and zero `DebitInputs` or `CoreRely` premises. -/
+theorem delayed_settlement_of_ledger
+    {P : AgavePolicy} {c : Chain} {who : List Pubkey} {request : ByteArray} {pid : Pubkey}
+    {pool receipt owner dex mkt dest mint vault token core : Pubkey}
+    {reg : ProgramRegistry} {d : Nat} {fb : VerifyCpiFullHandler} {linked : List (List UInt8)}
+    {caller : Pubkey} {stack : List Pubkey}
+    (S : LocalTxSetup c (requestMetas pool receipt owner mkt) who request pid)
+    (signed : P.Signed who) (auth : owner ∈ who)
+    (fundedReq : Funded c (requestMetas pool receipt owner mkt))
+    (R : RequestReady c pid pool receipt owner mkt request)
+    (idle : (recOf c receipt).pending = 0) :
+    let ticket := requested c pool mkt request (recOf c receipt)
+    let runtime := linkedCore reg (d + 1) fb (caller :: stack) linked
+    ∃ t next, ExitStep P pid InsuranceModule.dispatch S [⟨1, by simp [requestMetas]⟩] t ∧
+      next = advanceSlot (commitTx c (requestMetas pool receipt owner mkt) who t) ticket.unlock ∧
+      c.slot.toNat ≤ next.slot.toNat ∧
+      recOf next receipt = ticket ∧
+      0 < (recOf next receipt).pending ∧
+      (recOf next receipt).unlock ≤ next.slot ∧
+      ∀ {sg : List Pubkey} {ix : ByteArray} {w : WithdrawShape}
+        (S2 : StrictInput.Prefix 10 next
+          (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg ix pid),
+        let wm := withdrawMetas pool receipt owner dex mkt dest mint vault token core w
+        let pay := withdrawPayout next pool receipt mkt ix
+        let prog : Ptr → SolanaM Unit := fun ptr s => InsuranceModule.dispatch ptr (swapCpi runtime linked s)
+        let c' := executeChainTxn next pid prog wm sg ix
+        let bkt := PromiseCoreDebitFwd.bucket (poolOf next pool).kind
+        byteArrayRead ix 0 = 2 →
+        9 ≤ ix.size → metaIsWritable wm pool = true → metaIsWritable wm receipt = true →
+        owner ∈ sg → (next.acctOrEmpty pool).owner = pid →
+        InsPool.size.toNat ≤ (next.acctOrEmpty pool).data.size →
+        (poolOf next pool).magic = MAGIC_INS_POOL →
+        core = (poolOf next pool).core → dex = poolDex next pool →
+        mkt = (poolOf next pool).market → mint = poolMint next pool →
+        (next.acctOrEmpty receipt).owner = pid →
+        (next.acctOrEmpty receipt).data.size = InsReceipt.size.toNat →
+        (recOf next receipt).magic = MAGIC_INS_RECPT →
+        (recOf next receipt).pool = pool → (recOf next receipt).owner = owner →
+        0 < ixReq ix → ixReq ix ≤ ixReq request →
+        (recOf next receipt).shares ≤ (poolOf next pool).totalShares →
+        0 < (poolOf next pool).totalShares →
+        (0 < poolCooldown next pool →
+          (recOf next receipt).depositSlot.toNat + (poolCooldown next pool).toNat ≤ next.slot.toNat) →
+        withdrawMinPayout ix ≤ pay → 0 < pay →
+        metaIsWritable wm dex = true → metaIsWritable wm mkt = true →
+        metaIsWritable wm dest = true → metaIsWritable wm vault = true →
+        LedgerFunds next → CoreLedger (bundle10 S2) stack linked pay →
+        Registered core reg fb caller stack → pubkeyToBytes core ∈ linked →
+        pid ≠ splTokenProgId → core ≠ splTokenProgId →
+        Contract.succeeded
+          (InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithLinkedCpi next wm sg ix pid runtime linked)) = true ∧
+        c'.accts = (withdrawFullContract next pid pool receipt owner dex mkt dest mint vault token core sg ix w).commit
+          ⟨pid, wm, sg⟩ next ∧
+        (poolOf c' pool).totalShares = (poolOf next pool).totalShares - ixReq ix ∧
+        (recOf c' receipt).shares = (recOf next receipt).shares - ixReq ix ∧
+        byteArrayReadU64 (c'.acctOrEmpty mkt).data bkt.cash.toNat =
+          byteArrayReadU64 (next.acctOrEmpty mkt).data bkt.cash.toNat - pay ∧
+        byteArrayReadU64 (c'.acctOrEmpty dex).data bkt.total.toNat =
+          byteArrayReadU64 (next.acctOrEmpty dex).data bkt.total.toNat - pay ∧
+        byteArrayReadU64 (c'.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat =
+          byteArrayReadU64 (next.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
+        (c'.acctOrEmpty vault).splAmount = (next.acctOrEmpty vault).splAmount - pay ∧
+        (c'.acctOrEmpty dest).splAmount = (next.acctOrEmpty dest).splAmount + pay ∧
+        LedgerFunds c' ∧
+        (∀ foreignOwner, pid ≠ foreignOwner → core ≠ foreignOwner → splTokenProgId ≠ foreignOwner →
+          Contract.Protects foreignOwner next c'.accts) := by
+  intro ticket runtime
+  obtain ⟨t, next, step, wait, later, stored, hPendPos, hMature⟩ :=
+    ins_buf_request_matures_after_delay S signed auth fundedReq R idle
+  refine ⟨t, next, step, wait, later, stored, hPendPos, hMature, ?_⟩
+  intro sg ix w S2 wm pay prog c' bkt tag hLen9 hWrP hWrR hAuth hOwnP hPoolSz hPoolMag hCore hDex hMkt hMint
+    hOwnR hRecSz hRecMag hRPool hROwn hBurnPos hBurnLeReq hShLe hTotPos hCd hMin hPayPos
+    wDex wMkt wDest wVault funded ledger cfg member hPidTok hCoreTok
+  have hNePR : pool ≠ receipt := key_ne_of_idx S2 (i := 0) (j := 1) (by decide) (by decide) (by decide)
+  have hPendEq : (recOf next receipt).pending = ixReq request := by
+    rw [stored]
+    rfl
+  have hBurnLePend : ixReq ix ≤ (recOf next receipt).pending := hPendEq.symm ▸ hBurnLeReq
+  have hBurnLeSh : ixReq ix ≤ (recOf next receipt).shares := by
+    have hShEq : (recOf next receipt).shares = (recOf c receipt).shares := by
+      rw [stored]
+      rfl
+    rw [hShEq]
+    exact UInt64.le_trans hBurnLeReq R.le
+  have hEn : (withdrawLocalContract next pid pool receipt owner dex mkt dest mint vault token core sg ix w).Enabled
+      (fun _ _ => False) ⟨pid, wm, sg⟩ next.acctOrEmpty :=
+    (withdraw_enabled S2).mpr ⟨hLen9, hNePR, hWrP, hWrR, hAuth, hOwnP, hPoolSz, hPoolMag, hCore, hDex, hMkt, hMint,
+      hOwnR, hRecSz, hRecMag, hRPool, hROwn, hBurnPos, hShLe, hBurnLeSh, hTotPos, hCd,
+      fun _ => ⟨hPendPos, hBurnLePend, hMature⟩, hMin,
+      fun _ => ⟨wDex, wMkt, wDest, wVault, Or.inl ledger.tokenProg⟩⟩
+  exact withdraw_cpi_settled (reg := reg) (d := d) (fb := fb) (linked := linked)
+    (caller := caller) (stack := stack) S2 tag hEn hPayPos funded ledger cfg member hPidTok hCoreTok
+
+end DelayedSettlement
 
 end Percolator.Verify.PromiseInsBufWithdrawCpi
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufWithdrawCpi."

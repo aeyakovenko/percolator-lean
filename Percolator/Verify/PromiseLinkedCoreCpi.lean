@@ -18,7 +18,7 @@ With funded accounts, distinct keys, geometry and a nested token handler satisfy
 fronted insurance and status. `linked_core_cash_writeback` carries this through the signed invocation
 for a writable Core-owned market. `CashEffect.commit` lifts the result when the caller frames the market
 and preserves its owner and length. `debit_headers` proves the market and classic SPL destination survive
-writeback. `PromiseInsBufWithdrawFwd.linked_withdraw` proves the caller frame and commits both records.
+writeback. `PromiseInsBufWithdrawCpi.withdraw_cpi_settled` proves the caller frame and commits all four effects.
 These implications do not guarantee a call can succeed. At nested depth zero the token CPI fails.
 -/
 
