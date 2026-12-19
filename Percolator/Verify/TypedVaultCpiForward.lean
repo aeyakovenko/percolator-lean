@@ -218,13 +218,13 @@ theorem transfer (bg : CpiScratchBudget s 1208 buf)
     (walk : Walk s cur trail) (count : trail.length = n.toNat) (limit : n ≤ MAX_LEGS) :
     ∃ u, CpiInvokeSpec s u (packet).call program ⟨buf + 1120, 9⟩ allMetas allViews ∧
       memReadBytes u.mem ((packet).call.inv u).dataPtr 9 = [IxOp.withdrawCollateral] ++ u64ToLeBytes amount ∧
-      CpiStaging.CfgKept s u ∧ u.txDataAllocated = s.txDataAllocated ∧
+      CpiStaging.CfgKept s u ∧ u.txDataAllocated = s.txDataAllocated ∧ u.slot = s.slot ∧
       (Admitted s u (packet).call → ∃ t,
         cpiVaultTransfer7 program s.stackSp IxOp.withdrawCollateral amount seed bump 1 cur n s = .ok () t ∧
         CpiForwardSpec s u t (packet).call program ⟨buf + 1120, 9⟩ allMetas allViews 1208) := by
   obtain ⟨u, run, wire, data, cfg, sc, wrote, ptr, flags⟩ :=
     prepare (program := program) (amount := amount) (seed := seed) (bump := bump) bg table acc.mems walk count limit
-  refine ⟨u, wire, data, cfg, sc.txAlloc, fun ready => ?_⟩
+  refine ⟨u, wire, data, cfg, sc.txAlloc, sc.slot, fun ready => ?_⟩
   have signed := signer bg sc acc.pid acc.key (acc.mems auth (by simp)) acc.pda acc.curve wrote
   obtain ⟨_, fit⟩ := fits (dex := dex) (pfl := pfl) (auth := auth) (dest := dest) (mint := mint)
     (vault := vault) (token := token) bg (show trail.length ≤ 8 from count ▸ UInt64.le_iff_toNat_le.mp limit)

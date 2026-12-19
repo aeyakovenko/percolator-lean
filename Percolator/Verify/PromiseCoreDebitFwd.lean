@@ -6,6 +6,7 @@ import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.HandlerCpiValidate
 import LeanSVM.Verify.HandlerCpiForwarded
 import LeanSVM.Verify.CpiCommitted
+import LeanSVM.Verify.ReadBytesInverse
 
 /-!
 Insurance and buffer withdrawals share one computation. The two definitional equalities below
@@ -108,10 +109,11 @@ structure Checks : Prop where
   total : amount ≤ s.readU64 (dexData + b.total)
   balance : amount ≤ s.readU64 (dexData + Dex.vaultBalanceOff)
 
-private theorem Checks.marker (h : Checks s specs b) (j : Nat) (hj : j < 7) :
-    s.mem (slot j) = ABI.nonDupMarker := by
-  have shape := h.valid.slotsValid j (Nat.lt_of_lt_of_le hj h.len)
-  simp only [ValidAccSlot, h.nd j hj, Bool.false_eq_true, ↓reduceIte] at shape
+private theorem valid_marker (hVal : ValidSerializedInput s ACC_MEM_LO specs 9) (hLen : 7 ≤ specs.length)
+    (hNd : ∀ j (hj : j < 7), (specs[j]'(Nat.lt_of_lt_of_le hj hLen)).isDup = false)
+    (j : Nat) (hj : j < 7) : s.mem (slot j) = ABI.nonDupMarker := by
+  have shape := hVal.slotsValid j (Nat.lt_of_lt_of_le hj hLen)
+  simp only [ValidAccSlot, hNd j hj, Bool.false_eq_true, ↓reduceIte] at shape
   exact shape.1
 
 private theorem sub {p o y : UInt64} (h : y ≤ s.readU64 (p + o)) :
@@ -119,17 +121,30 @@ private theorem sub {p o y : UInt64} (h : y ≤ s.readU64 (p + o)) :
   (subU64At_ok_iff ..).mpr ⟨UInt64.le_iff_toNat_le.mp h, rfl,
     u64_sub_toNat_noWrap (UInt64.le_iff_toNat_le.mp h), rfl⟩
 
-private theorem Checks.custody (h : Checks s specs b) :
+private theorem custody_ok
+    (hMk : ∀ j, j < 7 → s.mem (slot j) = ABI.nonDupMarker)
+    (hTok : accKey s (slot 6) = splTokenProgId)
+    (hMint : accKey s (slot 4) = readPubkey s (Dex.ptr_quoteMint dexData))
+    (hVault : accKey s (slot 5) = readPubkey s (Dex.ptr_vaultPda dexData))
+    (hMintOwn : accOwner s (slot 4) = splTokenProgId)
+    (hVaultOwn : accOwner s (slot 5) = splTokenProgId) :
     checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s := by
   unfold checkDexVaultAndMint
-  iterate 3 refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨h.marker _ (by decide), rfl⟩)).trans ?_
+  iterate 3 refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨hMk _ (by decide), rfl⟩)).trans ?_
   have tk : checkTokenProg (slot 6) s = .ok () s :=
-    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, .inl h.token⟩
+    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, .inl hTok⟩
   refine (bind_ok tk).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.mint).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.vault).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (h.mintOwner.trans h.token.symm)).run).trans ?_
-  exact (fwd_requireKeyEq _ _ _ _ (h.vaultOwner.trans h.token.symm)).run
+  refine (bind_ok (fwd_requireKeyEq _ _ _ _ hMint).run).trans ?_
+  refine (bind_ok (fwd_requireKeyEq _ _ _ _ hVault).run).trans ?_
+  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (hMintOwn.trans hTok.symm)).run).trans ?_
+  exact (fwd_requireKeyEq _ _ _ _ (hVaultOwn.trans hTok.symm)).run
+
+private theorem Checks.marker (h : Checks s specs b) (j : Nat) (hj : j < 7) :
+    s.mem (slot j) = ABI.nonDupMarker := valid_marker h.valid h.len h.nd j hj
+
+private theorem Checks.custody (h : Checks s specs b) :
+    checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s :=
+  custody_ok h.marker h.token h.mint h.vault h.mintOwner h.vaultOwner
 
 local notation "decimals" => s.readU8 (dexData + Dex.decimalsOff)
 local notation "vaultBump" => s.readU8 (dexData + Dex.vaultBumpOff)
@@ -409,23 +424,38 @@ theorem linked_paid_exact {resolved : List CpiAccountInfo} (res : resolveCpiInfo
   rw [layout.slots]
   exact refreshed_valid checks.valid data reset _
 
-/-- The signed transfer is the final operation. Its writeback refreshes the baseline, so the
-enclosing linked call passes its direct-write check even though it changed foreign token data. -/
-theorem linked_paid {resolved : List CpiAccountInfo} (res : resolveCpiInfos mem inv = some resolved)
-    (unique : (resolved.map (cpiInfoKey mem)).Nodup) (registered : reg pid = some Core.dispatch)
-    (key : memReadPubkey mem inv.progKeyPtr = pid)
-    (safe : isIndirectReentrancy inv (caller :: stack) pid = false)
-    (priv : cpiPrivilegesValid mem inv = true)
+private theorem marshal_some {resolved : List CpiAccountInfo}
+    (width : inv.dataLen = 9) (res : resolveCpiInfos mem inv = some resolved) (infos : inv.infos = resolved)
+    (unique : (resolved.map (cpiInfoKey mem)).Nodup) (count : resolved.length ≤ 255)
+    (sizes : ∀ info ∈ inv.infos, info.dataLen = memReadU64 mem (info.lamportsPtr + 8) ∧
+      info.dataLen ≤ MAX_ACCOUNT_DATA_LEN) :
+    ∃ s, marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
+      linked (fun m i => (child m i).2) = some s := by
+  have bounds := marshal_bounds res unique count (width ▸ (by decide : (9 : UInt64) ≤ MAX_ACCOUNT_DATA_LEN))
+    (fun i hi => (sizes i (infos.symm ▸ hi)).2)
+  unfold marshalCpiCalleeStateWith
+  rw [(cpiCalleeMarshalBoundsBool_eq_true_iff ..).mpr bounds, ite_eq_left rfl]
+  exact ⟨_, rfl⟩
+
+private theorem invoke_of_linked {resolved : List CpiAccountInfo} {vs : List AccountView}
+    {s t : SvmState} (res : resolveCpiInfos mem inv = some resolved) (infos : inv.infos = resolved)
+    (unique : (resolved.map (cpiInfoKey mem)).Nodup) (geometry : CpiSlotsGeom resolved vs)
+    (sizes : ∀ info ∈ inv.infos, info.dataLen = memReadU64 mem (info.lamportsPtr + 8) ∧
+      info.dataLen ≤ MAX_ACCOUNT_DATA_LEN)
     (marshal : marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
       linked (fun m i => (child m i).2) = some s)
-    (policy : CpiPolicyAgave pid (linkedCore reg d fb (pid :: caller :: stack) linked))
-    (width : inv.dataLen = 9) (tag : mem inv.dataPtr = poolWithdrawOp k)
-    (checks : Checks s views (bucket k)) (pay : Payment s views) :
-    ∃ t, linkedCore reg (d + 1) fb (caller :: stack) linked mem inv =
-      (0, commitCpiCalleeWritable mem inv t) ∧ MemStackOr s t (DataByte ACC_MEM_LO views) :=
-  let ⟨t, ok, data, _, _, _⟩ :=
-    linked_paid_exact res unique registered key safe priv marshal policy width tag checks pay
-  ⟨t, ok, data⟩
+    (valid : ValidSerializedInput s ACC_MEM_LO views 9)
+    (ok : linkedCore reg (d + 1) fb (caller :: stack) linked mem inv = (0, commitCpiCalleeWritable mem inv t))
+    (frame : MemStackOr s t (DataByte ACC_MEM_LO views))
+    (budget : s.txDataAllocated ≤ MAX_TX_DATA_ALLOC) :
+    ∃ prop, cpiDataLensValid mem prop inv (cpiActiveInfos mem inv) = true ∧
+      linkedCore reg (d + 1) fb (caller :: stack) linked mem inv = (0, prop) ∧
+      cpiCommittedWritebackOk mem prop inv = true ∧
+      cpiTotalDataIncrease mem prop inv (cpiActiveInfos mem inv) = 0 ∧ inv.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
+  obtain ⟨lens, commit, growth⟩ := data_commit valid frame res infos unique geometry
+    (fun i hi => sizes _ (infos.symm ▸ List.getElem_mem hi))
+  have alloc := (marshalCpiCalleeStateWith_elim marshal).2.2.2.2.1
+  exact ⟨_, lens, ok, commit, growth, alloc ▸ budget⟩
 
 variable (reg d fb caller stack linked pid mem inv k) in
 /-- Core and token checks on the input accounts, before the first debit. -/
@@ -452,23 +482,13 @@ theorem invoke {resolved : List CpiAccountInfo} {vs : List AccountView}
       linkedCore reg (d + 1) fb (caller :: stack) linked mem inv = (0, prop) ∧
       cpiCommittedWritebackOk mem prop inv = true ∧
       cpiTotalDataIncrease mem prop inv (cpiActiveInfos mem inv) = 0 ∧ inv.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
-  have bounds := marshal_bounds res unique count (width ▸ (by decide : (9 : UInt64) ≤ MAX_ACCOUNT_DATA_LEN))
-    (fun i hi => (sizes i (infos.symm ▸ hi)).2)
-  have existsState : ∃ s, marshalCpiCalleeStateWith pid mem inv (fun m i => (child m i).1)
-      linked (fun m i => (child m i).2) = some s := by
-    unfold marshalCpiCalleeStateWith
-    rw [(cpiCalleeMarshalBoundsBool_eq_true_iff ..).mpr bounds, ite_eq_left rfl]
-    exact ⟨_, rfl⟩
-  obtain ⟨s, marshal⟩ := existsState
+  obtain ⟨s, marshal⟩ := marshal_some (reg := reg) (d := d) (fb := fb) (caller := caller) (pid := pid)
+    (stack := stack) (linked := linked) width res infos unique count sizes
   obtain ⟨checks, pay⟩ := inputs s marshal
-  obtain ⟨t, ok, frame⟩ := linked_paid (d := d) (fb := fb) (linked := linked) res unique registered key
+  obtain ⟨t, ok, frame, _, _, _⟩ := linked_paid_exact (d := d) (fb := fb) (linked := linked) res unique registered key
     safe priv marshal policy width tag checks pay
-  obtain ⟨lens, commit, growth⟩ := data_commit checks.valid frame res infos unique geometry
-    (fun i hi => sizes _ (infos.symm ▸ List.getElem_mem hi))
-  have alloc := (marshalCpiCalleeStateWith_elim marshal).2.2.2.2.1
-  refine ⟨_, lens, ok, commit, growth, ?_⟩
-  rw [← alloc]
-  exact pay.accounts.budget
+  exact invoke_of_linked (reg := reg) (d := d) (fb := fb) (caller := caller) (pid := pid) (stack := stack)
+    (linked := linked) res infos unique geometry sizes marshal checks.valid ok frame pay.accounts.budget
 
 section CoreDebitContract
 
@@ -1303,22 +1323,11 @@ structure CollatChecks : Prop where
     checkAllLegsFreshLoop pflData st.stackSp s.slot 0 true st = .ok () st
 
 private theorem CollatChecks.marker (h : CollatChecks s specs) (j : Nat) (hj : j < 7) :
-    s.mem (slot j) = ABI.nonDupMarker := by
-  have shape := h.valid.slotsValid j (Nat.lt_of_lt_of_le hj h.len)
-  simp only [ValidAccSlot, h.nd j hj, Bool.false_eq_true, ↓reduceIte] at shape
-  exact shape.1
+    s.mem (slot j) = ABI.nonDupMarker := valid_marker h.valid h.len h.nd j hj
 
 private theorem CollatChecks.custody (h : CollatChecks s specs) :
-    checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s := by
-  unfold checkDexVaultAndMint
-  iterate 3 refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨h.marker _ (by decide), rfl⟩)).trans ?_
-  have tk : checkTokenProg (slot 6) s = .ok () s :=
-    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, .inl h.token⟩
-  refine (bind_ok tk).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.mint).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.vault).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (h.mintOwner.trans h.token.symm)).run).trans ?_
-  exact (fwd_requireKeyEq _ _ _ _ (h.vaultOwner.trans h.token.symm)).run
+    checkDexVaultAndMint dexData (slot 4) (slot 5) (slot 6) s = .ok () s :=
+  custody_ok h.marker h.token h.mint h.vault h.mintOwner h.vaultOwner
 
 private theorem CollatChecks.dexRegion (h : CollatChecks s specs) : Region ACC_MEM_LO specs 0 dexData Dex.size :=
   record h.valid _ (h.nd 0 (by decide)) (UInt64.le_of_eq h.dexSize.symm)
@@ -1375,85 +1384,10 @@ private theorem ix_payload_span (hv : ValidSerializedInput s ACC_MEM_LO specs 9)
 
 private theorem writeU64_mem_agree_inSpan (t₁ t₂ : SvmState) (p v z : UInt64)
     (hp : p.toNat + 8 ≤ 2 ^ 64) (hIn : inSpan p 8 z) :
-    (t₁.writeU64 p v).mem z = (t₂.writeU64 p v).mem z := by
-  have h8 : (8 : UInt64).toNat = 8 := rfl
-  have hGe : p.toNat ≤ z.toNat := hIn.1
-  have hLt : z.toNat < p.toNat + 8 := by
-    have := hIn.2
-    omega
-  have hZ : z = p + UInt64.ofNat (z.toNat - p.toNat) := by
-    apply UInt64.toNat_inj.mp
-    rw [u64_add_ofNat_toNat_noWrap (by omega)]
-    omega
-  have hK : z.toNat - p.toNat < 8 := by omega
-  generalize z.toNat - p.toNat = k at hZ hK
-  subst hZ
-  clear hIn hGe hLt
-  have hNe (a b : Nat) (ha : a < 8) (hb : b < 8) (hne : a ≠ b) :
-      (p + UInt64.ofNat a == p + UInt64.ofNat b) = false := by
-    rw [beq_eq_false_iff_ne]
-    intro heq
-    have ht := congrArg UInt64.toNat heq
-    rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_ofNat_toNat_noWrap (by omega)] at ht
-    omega
-  have hAdd (a b : Nat) (ha : a < 8) (hb : b < 8) (hab : a + b < 8) :
-      p + UInt64.ofNat a + UInt64.ofNat b = p + UInt64.ofNat (a + b) := by
-    apply UInt64.toNat_inj.mp
-    rw [u64_add_ofNat_toNat_noWrap (by
-      rw [u64_add_ofNat_toNat_noWrap (by omega)]
-      omega), u64_add_ofNat_toNat_noWrap (by omega), u64_add_ofNat_toNat_noWrap (by omega)]
-    omega
-  have hByte (t : SvmState) :
-      (t.writeU64 p v).mem (p + UInt64.ofNat k) =
-      match k with
-      | 0 => v.toUInt32.toUInt16.toUInt8
-      | 1 => (v.toUInt32.toUInt16 >>> 8).toUInt8
-      | 2 => (v.toUInt32 >>> 16).toUInt16.toUInt8
-      | 3 => ((v.toUInt32 >>> 16).toUInt16 >>> 8).toUInt8
-      | 4 => (v >>> 32).toUInt32.toUInt16.toUInt8
-      | 5 => ((v >>> 32).toUInt32.toUInt16 >>> 8).toUInt8
-      | 6 => ((v >>> 32).toUInt32 >>> 16).toUInt16.toUInt8
-      | _ => (((v >>> 32).toUInt32 >>> 16).toUInt16 >>> 8).toUInt8 := by
-    have hZ : p + UInt64.ofNat 0 = p := u64_add_0 p
-    have hNe0 (b : Nat) (hb : b < 8) (hne : b ≠ 0) : (p == p + UInt64.ofNat b) = false := by
-      have := hNe 0 b (by decide) hb hne.symm
-      simpa only [hZ] using this
-    unfold SvmState.writeU64 SvmState.writeU32 SvmState.writeU16 SvmState.writeU8
-    dsimp only
-    simp only [show (1 : UInt64) = UInt64.ofNat 1 from rfl, show (2 : UInt64) = UInt64.ofNat 2 from rfl,
-      show (4 : UInt64) = UInt64.ofNat 4 from rfl,
-      hAdd 2 1 (by decide) (by decide) (by decide), hAdd 4 1 (by decide) (by decide) (by decide),
-      hAdd 4 2 (by decide) (by decide) (by decide), hAdd 6 1 (by decide) (by decide) (by decide), Nat.reduceAdd]
-    match k, hK with
-    | 0, _ =>
-      simp only [hZ, hNe0 7 (by decide) (by decide), hNe0 6 (by decide) (by decide),
-        hNe0 5 (by decide) (by decide), hNe0 4 (by decide) (by decide),
-        hNe0 3 (by decide) (by decide), hNe0 2 (by decide) (by decide),
-        hNe0 1 (by decide) (by decide), beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 1, _ =>
-      simp only [hNe 1 7 (by decide) (by decide) (by decide), hNe 1 6 (by decide) (by decide) (by decide),
-        hNe 1 5 (by decide) (by decide) (by decide), hNe 1 4 (by decide) (by decide) (by decide),
-        hNe 1 3 (by decide) (by decide) (by decide), hNe 1 2 (by decide) (by decide) (by decide),
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 2, _ =>
-      simp only [hNe 2 7 (by decide) (by decide) (by decide), hNe 2 6 (by decide) (by decide) (by decide),
-        hNe 2 5 (by decide) (by decide) (by decide), hNe 2 4 (by decide) (by decide) (by decide),
-        hNe 2 3 (by decide) (by decide) (by decide), beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 3, _ =>
-      simp only [hNe 3 7 (by decide) (by decide) (by decide), hNe 3 6 (by decide) (by decide) (by decide),
-        hNe 3 5 (by decide) (by decide) (by decide), hNe 3 4 (by decide) (by decide) (by decide),
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 4, _ =>
-      simp only [hNe 4 7 (by decide) (by decide) (by decide), hNe 4 6 (by decide) (by decide) (by decide),
-        hNe 4 5 (by decide) (by decide) (by decide), beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 5, _ =>
-      simp only [hNe 5 7 (by decide) (by decide) (by decide), hNe 5 6 (by decide) (by decide) (by decide),
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 6, _ =>
-      simp only [hNe 6 7 (by decide) (by decide) (by decide), beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
-    | 7, _ =>
-      simp only [beq_self_eq_true, ↓reduceIte]
-  exact (hByte t₁).trans (hByte t₂).symm
+    (t₁.writeU64 p v).mem z = (t₂.writeU64 p v).mem z :=
+  ReadBytesInverse.memEq_of_readU64_le hp
+    ((SvmState.readU64_writeU64_same t₁ p v).trans (SvmState.readU64_writeU64_same t₂ p v).symm)
+    z hIn.1 hIn.2
 
 private theorem collatStaged_accMem_agree {base : SvmState} (h : CollatChecks s specs)
     (hStack : MemStackOr s base (fun _ => False)) :
@@ -1600,22 +1534,25 @@ private theorem freshCtx_setup {α : Type} (s : SvmState) (progId trailStart tra
     refine (bind_ok hs5).trans ?_
     rfl
 
+private def collatDebitBody (amt : UInt64) : SolanaM Unit := do
+  let freeCap ← PortfolioHeader.get_capital pflData
+  let remFree ← checkedSub64 freeCap amt PErr.insufficientFunds
+  let totCap ← checkedAdd64 remFree (← PortfolioHeader.get_totalLockedMm pflData)
+  SolanaM.require (totCap >= (← PortfolioHeader.get_totalIm pflData)) PErr.insufficientMargin
+  PortfolioHeader.set_capital pflData remFree
+  let _ ← Dex.sub_totalCapital dexData amt
+  let _ ← Dex.sub_vaultBalance dexData amt
+  let dec ← Dex.get_decimals dexData
+  let bump ← Dex.get_vaultBump dexData
+  CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amt dec
+    TAG_DEX_VAULT (keyPtr (slot 0)) bump
+
 private theorem collat_debit_suffix {base : SvmState} (h : CollatChecks s specs)
     (hBaseStack : MemStackOr s base (fun _ => False)) :
-    (do
-      let freeCap ← PortfolioHeader.get_capital pflData
-      let remFree ← checkedSub64 freeCap amount PErr.insufficientFunds
-      let totCap ← checkedAdd64 remFree (← PortfolioHeader.get_totalLockedMm pflData)
-      SolanaM.require (totCap >= (← PortfolioHeader.get_totalIm pflData)) PErr.insufficientMargin
-      PortfolioHeader.set_capital pflData remFree
-      let _ ← Dex.sub_totalCapital dexData amount
-      let _ ← Dex.sub_vaultBalance dexData amount
-      let dec ← Dex.get_decimals dexData
-      let bump ← Dex.get_vaultBump dexData
-      CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amount dec
-        TAG_DEX_VAULT (keyPtr (slot 0)) bump) base =
+    collatDebitBody (specs := specs) amount base =
     CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5)
       amount decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump (collatStaged base specs) := by
+  unfold collatDebitBody
   have hPflWord (off : UInt64) (ho : off.toNat + 8 ≤ PflOff.size.toNat) :
       base.readU64 (pflData + off) = s.readU64 (pflData + off) :=
     readU64_outside_writes hBaseStack (h.pflRegion.field (n := 8) ho).span (fun _ _ => False.elim)
@@ -1724,17 +1661,7 @@ theorem collat_reaches_transfer (h : CollatChecks s specs) (hSp : s.stackSp = ST
   let trailStart := if trailCnt > 0 then slot 7 else 0
   let kAfter : UInt64 → Ptr → SolanaM Unit := fun curSlot freshCtx => do
     checkAllLegsFreshLoop pflData freshCtx curSlot 0 true
-    let freeCap ← PortfolioHeader.get_capital pflData
-    let remFree ← checkedSub64 freeCap amount PErr.insufficientFunds
-    let totCap ← checkedAdd64 remFree (← PortfolioHeader.get_totalLockedMm pflData)
-    SolanaM.require (totCap >= (← PortfolioHeader.get_totalIm pflData)) PErr.insufficientMargin
-    PortfolioHeader.set_capital pflData remFree
-    let _ ← Dex.sub_totalCapital dexData amount
-    let _ ← Dex.sub_vaultBalance dexData amount
-    let dec ← Dex.get_decimals dexData
-    let bump ← Dex.get_vaultBump dexData
-    CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5) amount dec
-      TAG_DEX_VAULT (keyPtr (slot 0)) bump
+    collatDebitBody (specs := specs) amount
   obtain ⟨base, hBaseStack, hBasePlain, hBaseRoom, hFc0, hFc1, hFc2, hFc3, hFc4, hSetup⟩ :=
     freshCtx_setup s (packet + 9) trailStart trailCnt hSp kAfter
   have hFresh : checkAllLegsFreshLoop pflData base.stackSp s.slot 0 true base = .ok () base :=
@@ -1890,29 +1817,17 @@ theorem collat_invoke {resolved : List CpiAccountInfo} {vs : List AccountView}
       linkedCore reg (d + 1) fb (caller :: stack) linked mem inv = (0, prop) ∧
       cpiCommittedWritebackOk mem prop inv = true ∧
       cpiTotalDataIncrease mem prop inv (cpiActiveInfos mem inv) = 0 ∧ inv.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
-  have bounds := marshal_bounds res unique count (width ▸ (by decide : (9 : UInt64) ≤ MAX_ACCOUNT_DATA_LEN))
-    (fun i hi => (sizes i (infos.symm ▸ hi)).2)
-  have existsState : ∃ s, marshalCpiCalleeStateWith pid mem inv (fun m i => (cChild m i).1)
-      linked (fun m i => (cChild m i).2) = some s := by
-    unfold marshalCpiCalleeStateWith
-    rw [(cpiCalleeMarshalBoundsBool_eq_true_iff ..).mpr bounds, ite_eq_left rfl]
-    exact ⟨_, rfl⟩
-  obtain ⟨s, marshal⟩ := existsState
+  obtain ⟨s, marshal⟩ := marshal_some (reg := reg) (d := d) (fb := fb) (caller := caller) (pid := pid)
+    (stack := stack) (linked := linked) width res infos unique count sizes
   obtain ⟨checks, pay⟩ := inputs s marshal
   obtain ⟨t, ok, frame, _, _, _⟩ := collat_linked_paid_exact (d := d) (fb := fb) (linked := linked)
     res unique registered key safe priv marshal policy width tag checks pay
-  obtain ⟨lens, commit, growth⟩ := data_commit checks.valid frame res infos unique geometry
-    (fun i hi => sizes _ (infos.symm ▸ List.getElem_mem hi))
-  have alloc := (marshalCpiCalleeStateWith_elim marshal).2.2.2.2.1
-  refine ⟨_, lens, ok, commit, growth, ?_⟩
-  rw [← alloc]
-  exact pay.accounts.budget
+  exact invoke_of_linked (reg := reg) (d := d) (fb := fb) (caller := caller) (pid := pid) (stack := stack)
+    (linked := linked) res infos unique geometry sizes marshal checks.valid ok frame pay.accounts.budget
 
 private theorem ptr_add_ofNat_toNat {p : Ptr} {len : UInt64} (hNW : p.toNat + len.toNat < 2 ^ 64)
-    {off : Nat} (hoff : off < len.toNat) : (p + UInt64.ofNat off).toNat = p.toNat + off := by
-  rw [u64_add_toNat_noWrap (by
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    omega), UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    {off : Nat} (hoff : off < len.toNat) : (p + UInt64.ofNat off).toNat = p.toNat + off :=
+  u64_add_ofNat_toNat_noWrap (by omega)
 
 /-- `collatStaged` leaves every data byte of any non-`dex`, non-`pfl` callee slot unchanged. -/
 theorem collatStaged_mem_other {cs : SvmState} {vs : List SerializedAccSpec}
