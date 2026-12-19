@@ -266,5 +266,94 @@ theorem reaped_market_bounded_gap (k : UInt8) (reaped : c.accts mkt = none) (len
       (by simp [requestInput, Query.inputs, requestMetas, requestIndex, Chain.acctOrEmpty, reaped]),
     request_bounded k args len⟩
 
+section CloseReceipt
+
+theorem close_bounded : closeAction.Bounded := by
+  intro x _
+  simp only [closeAction, closeQuery, Query.bounded_bind, Pure.pure, Query.check,
+    Query.same, Query.Key.fits, Query.size, Query.writable, Query.signer, Query.tag, Query.word,
+    Query.succeeds_test, Except.ok.injEq, true_and, and_true, forall_const, implies_true,
+    forall_eq', decide_eq_true_eq, beq_iff_eq, Query.Fits, AccountRegion.fits]
+  intro _ _ _ _ _ hsz
+  refine ⟨Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm)),
+    fun _ => ⟨Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm)),
+      fun _ => Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq hsz.symm))⟩⟩
+
+theorem close_layout : closeAction.Safe := by
+  intro x slot fs h
+  obtain ⟨_, _, _, read, _, _, rfl⟩ := (Query.Close.eval_ok ..).mp h
+  svm_query_ok [closeAction, closeQuery] at read
+  obtain ⟨ne, wrR, wrO, _, own, sz, _⟩ := read
+  have size : InsRecOff.size.toNat ≤ (x.acct ClosePos.receipt).data.size := by
+    rw [← sz, UInt64.toNat_ofNat']
+    exact Nat.mod_le _ _
+  have ne' : x.key ClosePos.receipt ≠ x.key ClosePos.owner :=
+    fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
+  refine ⟨ne', wrR, wrO, of_decide_eq_true own, fun f hf => Nat.le_trans ?_ size⟩
+  revert f
+  simp [closeAction, closeWrites, Writes.put, Writes.nil]
+  decide
+
+def closeIndex (q : QueueShape) : ClosePos → Fin (q.extra.length + 2)
+  | .receipt => ⟨0, by omega⟩
+  | .owner => ⟨1, by omega⟩
+
+abbrev closeInput (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray)
+    (q : QueueShape) := Query.inputs c (cancelMetas receipt owner q) sg ix pid (closeIndex q)
+
+abbrev closeContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray)
+    (q : QueueShape := {}) :=
+  closeAction.model (closeInput c pid receipt owner sg ix q) 0
+
+local notation "cm" => cancelMetas receipt owner q
+local notation "cargs" => closeInput c pid receipt owner sg ix q
+
+theorem close_reaped (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs) :
+    (closeContract c pid receipt owner sg ix q).commit ⟨pid, cm, sg⟩ c receipt = none :=
+  closeAction.reaped close_layout (c := c) (ms := cm) (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0 ok
+
+theorem close_ledger {pda : Pubkey → Pubkey → Prop} {s : Scope} {next : Chain} {ok : Bool}
+    (run : (closeContract c pid receipt owner sg ix q).Outcome pda s c ok next.accts)
+    (token : s.program ≠ splTokenProgId) (initial : LedgerFunds c) : LedgerFunds next :=
+  closeAction.ledger cargs 0 run token initial
+
+theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
+    (closeContract c pid receipt owner sg ix q).Enabled (fun _ _ => False) ⟨pid, cm, sg⟩ c.acctOrEmpty ↔
+      1 ≤ ix.size ∧ (c.acctOrEmpty owner).lamports.toNat + (c.acctOrEmpty receipt).lamports.toNat < 2 ^ 64 ∧
+      receipt ≠ owner ∧ metaIsWritable cm receipt = true ∧ metaIsWritable cm owner = true ∧ owner ∈ sg ∧
+      (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
+      (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).owner = owner ∧
+      (recOf c receipt).shares = 0 := by
+  refine (Query.Close.enabled closeAction close_layout (c := c) (ms := cm)
+    (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).trans ?_
+  constructor
+  · rintro ⟨fs, ok⟩
+    obtain ⟨hLen, hLam, _, read, _, _, _⟩ := (Query.Close.eval_ok ..).mp ok
+    svm_query_ok [closeAction, closeQuery] at read
+    obtain ⟨ne, wrR, wrO, auth, own, sz, mag, mine, sh⟩ := read
+    have recLen : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat := by
+      have lt64 : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
+        Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨receipt, q.receipt⟩ List.mem_cons_self)
+      change UInt64.ofNat (c.acctOrEmpty receipt).data.size = InsRecOff.size at sz
+      have := congrArg UInt64.toNat sz
+      have eq : (c.acctOrEmpty receipt).data.size = InsRecOff.size.toNat := by
+        simpa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt lt64] using this
+      exact eq
+    have ne' : receipt ≠ owner :=
+      fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
+    exact ⟨hLen, hLam, ne', wrR, wrO,
+      of_decide_eq_true auth, of_decide_eq_true own, recLen, mag, of_decide_eq_true mine, sh⟩
+  · rintro ⟨hLen, hLam, ne, wrR, wrO, auth, own, recLen, mag, mine, sh⟩
+    refine ⟨closeWrites.words, (Query.Close.eval_ok ..).mpr ⟨hLen, hLam, (), ?_, (), rfl, rfl⟩⟩
+    svm_query_ok [closeAction, closeQuery]
+    have ne' : (!decide (receipt = owner)) = true := congrArg (!·) (decide_eq_false ne)
+    refine ⟨ne', wrR, wrO,
+      decide_eq_true auth, decide_eq_true own, ?_, mag, decide_eq_true mine, sh⟩
+    change UInt64.ofNat (c.acctOrEmpty receipt).data.size = _
+    rw [recLen]
+    rfl
+
+end CloseReceipt
+
 end Percolator.Verify.PromiseInsBufDelayedExitFwd
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufDelayedExitFwd."

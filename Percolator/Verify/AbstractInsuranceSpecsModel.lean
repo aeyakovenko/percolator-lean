@@ -175,8 +175,45 @@ theorem compiled_closeReceipt_auth {input : Ptr} {s s' : SvmState}
       (AccountView.dataPtr receipt + InsRecOff.magic) 4 → s'.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) =
       MAGIC_CLOSED) := by
   unfold InsuranceModule.handleCloseReceipt at h
+  obtain ⟨⟨receipt, owner, ix, progId⟩, hparse, h⟩ := LeanSVM.Verify.SymExec.step_parseStrict2 h
+  simp only [InsuranceModule.closeAction, InsuranceModule.closeQuery, InsuranceModule.closeWrites,
+    LeanSVM.Verify.Query.Close.run, LeanSVM.Verify.Query.Close.tail,
+    LeanSVM.Verify.Query.run_bind, LeanSVM.Verify.Query.check,
+    LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.Key.ptr, LeanSVM.Verify.Query.size,
+    LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.tag,
+    LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.Event.emit,
+    LeanSVM.Writes.put, LeanSVM.Writes.nil, bind_assoc, pure_bind] at h
   svm_symexec h
-  exact ⟨receipt, owner, _, progId, hparse, hreq_2, hreq_3, hreq_5, hreq_6, hreq_7, fun _ _ _ _ _ => by svm_frame_close⟩
+  refine ⟨receipt, owner, ix, progId, hparse, hreq_4, hreq_5, hreq_7, hreq_8, hreq_9, ?_⟩
+  intro hrec hown hrl hd1 hd2
+  have h1 : s'.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) =
+      s₁₇.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) := by svm_frame_close
+  have h0 : s₁₇.readU32 (AccountView.dataPtr receipt + InsRecOff.magic) = MAGIC_CLOSED := by
+    have h64 : s₁₇.readU64 (AccountView.dataPtr receipt + 0) = MAGIC_CLOSED.toUInt64 := by svm_frame_close
+    have hlo := congrArg UInt64.toUInt32 h64
+    have hlo' : (s₁₇.readU64 (AccountView.dataPtr receipt + 0)).toUInt32 =
+        s₁₇.readU32 (AccountView.dataPtr receipt + 0) := by
+      unfold SvmState.readU64
+      generalize s₁₇.readU32 (AccountView.dataPtr receipt + 0) = lo
+      generalize s₁₇.readU32 (AccountView.dataPtr receipt + 0 + 4) = hi
+      apply UInt32.toNat_inj.mp
+      apply Nat.eq_of_testBit_eq
+      intro i
+      by_cases hi32 : i < 32
+      · simp only [UInt64.toNat_toUInt32, UInt64.toNat_or, UInt64.toNat_shiftLeft,
+          UInt32.toNat_toUInt64, Nat.testBit_mod_two_pow, hi32, decide_true, Bool.true_and,
+          Nat.testBit_or, Nat.testBit_shiftLeft]
+        have hge : ¬ (32 ≤ i) := by omega
+        simp [hge]
+      · have h1 := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (UInt32.toNat_lt lo)
+          (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hi32)))
+        have h2 := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le
+          (UInt32.toNat_lt (lo.toUInt64 ||| (hi.toUInt64 <<< 32)).toUInt32)
+          (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt hi32)))
+        rw [h1, h2]
+    rw [InsRecOff.magic, ← hlo', hlo]
+    decide
+  exact h1.trans h0
 def accSlotDisjointFrom (s : SvmState) (acc : AccountView) (p : UInt64) (w : Nat) : Prop :=
   let dl := s.readU64 (acc + ABI.accDataLenOffset)
   STACK_MEM_HI.toNat ≤ acc.toNat ∧ dl.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 ∧

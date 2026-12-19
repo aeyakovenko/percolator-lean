@@ -406,6 +406,96 @@ theorem ins_buf_cancel_and_rerequest_exists {ix₁ : ByteArray}
 
 end Requests
 
+section CloseReceipt
+
+open LeanSVM.Verify.CheckedDispatch
+local notation "cm" => cancelMetas receipt owner q
+local notation "cs" => Scope.mk pid (cancelMetas receipt owner q) sg
+local notation "cargs" => closeInput c pid receipt owner sg ix q
+local notation "cc" => closeContract c pid receipt owner sg ix q
+
+private theorem close_required (S : Prefix 2 c cm sg ix pid) (i : ClosePos) :
+    S.slots.nonDup (closeIndex q i) = true := by
+  apply S.full
+  cases i
+  all_goals simp [closeIndex]
+
+/-- `CloseReceipt` (Op 3): validated account closure via `Query.Close.verifySlots`. -/
+theorem close_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) (sp : UInt64) :
+    Verified (cc) (fun _ _ => False) cs c (cancelEntry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
+      (Query.Close.dirty S.slots ⟨0, slot!⟩ ⟨1, slot!⟩)
+      (closeAction.Written cargs (c.acctOrEmpty receipt).lamports
+        (S.slots.slotPtr 0) (S.slots.slotPtr 1) S.slots.sPre) := by
+  have lam : TxExecState (fun _ => False) (AccountView.lamports (S.slots.slotPtr 0))
+      (cancelEntry S sp) (c.acctOrEmpty receipt).lamports (cancelEntry S sp) := by
+    have info := S.slots.slot_info (close_required S .receipt)
+    have eq := (fwd_lamports (S.slots.slotPtr 0) (cancelEntry S sp)).run
+    rw [Contract.stack64] at eq
+    exact fwd_of_eq (eq.trans (congrArg (fun v => SvmStep.ok v (cancelEntry S sp)) info.2.2.2.2.2.1))
+  refine Query.Close.verifySlots closeAction close_layout close_bounded S.slots (closeIndex q)
+    (close_required S) sp (c.acctOrEmpty receipt).lamports lam ?_
+  have op := StrictInput.opcode S.bounds tag (by decide) pid sp
+  dsimp only
+  rw [show InsuranceModule.dispatch ACC_MEM_LO (cancelEntry S sp) =
+      handleCloseReceipt ACC_MEM_LO (cancelEntry S sp) from dispatch_eq_of_opcode op]
+  unfold handleCloseReceipt
+  rw [bind_ok (parsePair S.slots sp PErr.aliasedAccounts slot! S.full)]
+  apply congrArg (fun p => closeAction.run (AccountView.lamports (S.slots.slotPtr 0)) p (cancelEntry S sp))
+  congr 1
+  funext i
+  cases i
+  all_goals rfl
+
+/-- All outcomes of `CloseReceipt` (Op 3) refine `closeContract`, including short instructions and overflow. -/
+theorem close_refines (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3) :
+    (cc).Outcome (fun _ _ => False) cs c
+      (Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre))
+      (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts :=
+  Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
+    (close_verified S tag STACK_MEM_HI).valid
+
+/-- When `CloseReceipt` is enabled, outer transaction commit reaps the receipt account to `none`. -/
+theorem close_step_reaped (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
+    (ok : ∃ fs, closeAction.eval cargs 0 = .ok fs) :
+    (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts receipt = none := by
+  have out := close_refines S tag
+  have en : (cc).Enabled (fun _ _ => False) cs c.acctOrEmpty :=
+    (Query.Close.enabled closeAction close_layout (c := c) (ms := cm) (sg := sg) (ix := ix)
+      (pid := pid) (closeIndex q) 0).mpr ok
+  cases h : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre)
+  · rw [h] at out
+    exact Bool.noConfusion (out.1.mpr en)
+  · rw [h] at out
+    rw [out.2]
+    exact close_reaped ok
+
+/-- `CloseReceipt` preserves `LedgerFunds` across receipt reaping for any non-SPL program ID. -/
+theorem close_step_ledger (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
+    (token : pid ≠ splTokenProgId) (initial : LedgerFunds c) :
+    LedgerFunds (executeChainTxn c pid InsuranceModule.dispatch cm sg ix) :=
+  close_ledger (close_refines S tag) token initial
+
+open LeanSVM.Compiler LeanSVM.Compiler.ProgramMachine LeanSVM.Compiler.LowerObservation
+open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Verify.CertifiedProgramAuto
+open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedInsuranceModule
+
+/-- At the actual entry stack the pinned insurance binary realizes `closeContract`. -/
+theorem close_checked (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 3)
+    (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+    {x : Input} {sp : UInt64} (ptr : x.ptr = ACC_MEM_LO)
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x (serializeTxSp c cm sg ix pid sp)) :
+    Contract.CheckedResult art x (cc) (fun _ _ => False) cs c ∧
+    ∀ z, MachineHalts art.result.insns art.result.optProg.rodata x z →
+      (z.retCode == 0) = Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre) ∧
+      Contract.machineAccounts c cs z = (executeChainTxn c pid InsuranceModule.dispatch cm sg ix).accts := by
+  have checked : Contract.CheckedResult art x (cc) (fun _ _ => False) cs c := by
+    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
+    rw [ptr]
+    exact (close_verified S tag sp).valid
+  exact ⟨checked, fun _ halt => checked.agrees (close_refines S tag) halt⟩
+
+end CloseReceipt
+
 open Lean Elab Command in
 #eval show CommandElabM Unit from
   liftTermElabM (LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufDelayedExitFwd.")

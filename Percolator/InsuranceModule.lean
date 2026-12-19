@@ -41,7 +41,7 @@
 -/
 import LeanSVM.Math
 import LeanSVM.RecordAction
-import LeanSVM.Verify.QueryUpdate
+import LeanSVM.Verify.QueryClose
 import LeanSVM.Token2022
 import Percolator.Layout
 
@@ -754,29 +754,46 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
       (poolWithdrawOp kind) (poolTag kind)
   log64 EVT_INS_WITHDRAW burnShares payout newTotSh ins
 
+inductive ClosePos where
+  | receipt | owner
+
+open ClosePos LeanSVM.Verify.Query in
+@[inline] def closeQuery : LeanSVM.Verify.Query ClosePos 1 Unit := do
+  check (!(← same (.account receipt) (.account owner))) PErr.aliasedAccounts
+  check (← writable receipt) Err.invalidAccountData
+  check (← writable owner) Err.invalidAccountData
+  check (← signer owner) Err.missingRequiredSignature
+  check (← same (.owner receipt) .program) Err.illegalOwner
+  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
+  check ((← tag receipt InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
+  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
+  check ((← word receipt InsRecOff.shares) == 0) IErr.sharesNonzero
+
+@[inline] def closeWrites : LeanSVM.Writes :=
+  .put 128 0 <| .put 120 0 <| .put 112 0 <| .put 104 0 <|
+  .put 96 0 <| .put 88 0 <| .put 80 0 <| .put 72 0 <|
+  .put 64 0 <| .put 56 0 <| .put 48 0 <| .put 40 0 <|
+  .put 32 0 <| .put 24 0 <| .put 16 0 <| .put 8 0 <|
+  .put 0 MAGIC_CLOSED.toUInt64 .nil
+
+@[inline] def closeAction : LeanSVM.Verify.Query.Close ClosePos 1 Unit Unit where
+  target := .receipt
+  dest := .owner
+  read := closeQuery
+  compute := fun _ _ => ⟨Pure.pure (), .ok (), fun _ => rfl⟩
+  fields := fun _ _ _ => closeWrites
+  event := fun _ lam _ => ⟨EVT_INS_CLOSE, lam, 0, 0, 0⟩
+
 /-- Op 3 (`CloseReceipt`): Permanently close an empty (`shares == 0`) `InsReceipt`,
     zeroing all bytes, stamping `MAGIC_CLOSED` ("DEAD"), and refunding 100% rent to `owner`.
     Accounts (2): `0. receipt (W)`, `1. owner (W, S)`.
     Ix data (1 byte): `[3]`. -/
 def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
-  let (receipt, owner, _, progId) ← parseStrict2 input PErr.aliasedAccounts
-  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable owner) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr receipt
-  SolanaM.require ((← loadU32 rData InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-  SolanaM.require ((← loadU64 rData InsRecOff.shares) == 0) IErr.sharesNonzero
-
-  zeroWords rData 0 (InsRecOff.size >>> 3)
-  storeU32 rData InsRecOff.magic MAGIC_CLOSED
-  let recLam ← AccountView.lamports receipt
-  let ownLam ← AccountView.lamports owner
-  AccountView.setLamports owner (← checkedAdd64 ownLam recLam)
-  AccountView.setLamports receipt 0
-  log64 EVT_INS_CLOSE recLam 0 0 0
+  let (receipt, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
+  let slot (i : ClosePos) := match i with
+    | .receipt => receipt
+    | .owner => owner
+  closeAction.run (AccountView.lamports receipt) ⟨slot, ix, progId⟩
 
 inductive Pos where
   | pool | receipt | owner | mkt
