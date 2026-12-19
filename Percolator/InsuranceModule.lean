@@ -42,6 +42,8 @@
 import LeanSVM.Math
 import LeanSVM.RecordAction
 import LeanSVM.Verify.QueryClose
+import LeanSVM.Verify.QueryCpiUpdate
+import LeanSVM.Verify.Token2022Specs
 import LeanSVM.Token2022
 import Percolator.Layout
 
@@ -648,16 +650,319 @@ def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
     else pure 0
   else pure 0
 
+inductive WithdrawPos where
+  | pool | receipt | owner | dex | mkt | dest | mint | vault | token | core
+
+/-- Pure read bundle for Op 2 (`Withdraw`), collected entirely inside `withdrawQuery`. -/
+structure WithdrawRead where
+  burn : UInt64
+  minPayout : UInt64
+  curSh : UInt64
+  totSh : UInt64
+  cd : UInt64
+  depSlot : UInt64
+  delay : UInt64
+  pendingSh : UInt64
+  oldReqSlot : UInt64
+  unlockSlot : UInt64
+  exitCap : UInt64
+  oldMin : UInt64
+  ins : UInt64
+  bump : UInt8
+  wDex : Bool
+  wMkt : Bool
+  wDest : Bool
+  wVault : Bool
+  tokOk : Bool
+
+/-- Pure post-clock plan for Op 2 (`Withdraw`), produced inside `withdrawCompute`. -/
+structure WithdrawPlan where
+  payout : UInt64
+  capLimit : UInt64
+  newTotSh : UInt64
+  newRecSh : UInt64
+  newMin : UInt64
+  newPending : UInt64
+  newReqSlot : UInt64
+  newUnlock : UInt64
+  newCap : UInt64
+
+section WithdrawScalar
+open LeanSVM.Verify.Query
+
+@[inline] def queryIsTokenProg (i : WithdrawPos) : LeanSVM.Verify.Query WithdrawPos 9 Bool where
+  run p := do
+    let k := AccountView.keyPtr (p.slot i)
+    let isSpl ← LeanSVM.Token2022.keyIsSplToken k
+    let is2022 ← LeanSVM.Token2022.keyIsToken2022 k
+    return isSpl || is2022
+  eval x := .ok (decide (x.key i = LeanSVM.Verify.splTokenProgId ∨
+    x.key i = LeanSVM.Verify.splToken2022ProgId))
+  bounded _ := True
+  valid h _ := by
+    simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, result]
+    rw [(LeanSVM.Verify.Token2022Specs.keyIsSplToken_spec ..).mpr ⟨rfl, rfl⟩]
+    dsimp only
+    rw [(LeanSVM.Verify.Token2022Specs.keyIsToken2022_spec ..).mpr ⟨rfl, rfl⟩]
+    have hk := h.key (.account i) trivial
+    dsimp only [Key.ptr, Key.get] at hk
+    rw [hk, Bool.decide_or]
+
+@[inline] def withdrawCheckCdRun (a : WithdrawRead) (slot : UInt64) : SolanaM Unit := do
+  if a.cd > 0 then
+    let cdUnlock ← checkedAdd64 a.depSlot a.cd
+    SolanaM.require (slot >= cdUnlock) IErr.cooldownActive
+
+def withdrawCheckCdEval (a : WithdrawRead) (slot : UInt64) : Except UInt64 Unit := do
+  if a.cd > 0 then
+    let cdUnlock ← (Scalar.add a.depSlot a.cd).eval
+    if !(slot >= cdUnlock) then throw IErr.cooldownActive
+
+private theorem withdrawCheckCdValid (a : WithdrawRead) (slot : UInt64) (s : SvmState) :
+    withdrawCheckCdRun a slot s = result s (withdrawCheckCdEval a slot) := by
+  unfold withdrawCheckCdRun withdrawCheckCdEval
+  by_cases hcd : a.cd > 0
+  · simp only [hcd, ↓reduceIte, Bind.bind, SolanaM.bind, Except.bind, Pure.pure,
+      Except.pure, SolanaM.require, throw, throwThe, MonadExceptOf.throw]
+    rw [show checkedAdd64 a.depSlot a.cd s = result s (Scalar.add a.depSlot a.cd).eval from
+      (Scalar.add a.depSlot a.cd).valid s]
+    cases (Scalar.add a.depSlot a.cd).eval with
+    | error => rfl
+    | ok u =>
+      by_cases hu : slot ≥ u
+      · simp [hu, SolanaM.pure, result]
+      · simp [hu, SolanaM.fail, result]
+  · simp [hcd, Pure.pure, SolanaM.pure, Except.pure, result]
+
+@[inline] def withdrawCapRun (a : WithdrawRead) (slot : UInt64) : SolanaM UInt64 := do
+  if a.delay > 0 then
+    SolanaM.require (a.pendingSh > 0) IErr.withdrawNotRequested
+    SolanaM.require (a.burn <= a.pendingSh) IErr.withdrawExceedsRequest
+    SolanaM.require (slot >= a.unlockSlot) IErr.withdrawTimerActive
+    mulDiv64 a.burn a.exitCap a.pendingSh
+  else pure 0xFFFFFFFFFFFFFFFF
+
+def withdrawCapEval (a : WithdrawRead) (slot : UInt64) : Except UInt64 UInt64 := do
+  if a.delay > 0 then
+    if !(a.pendingSh > 0) then throw IErr.withdrawNotRequested
+    if !(a.burn <= a.pendingSh) then throw IErr.withdrawExceedsRequest
+    if !(slot >= a.unlockSlot) then throw IErr.withdrawTimerActive
+    (Scalar.mulDiv a.burn a.exitCap a.pendingSh).eval
+  else Pure.pure 0xFFFFFFFFFFFFFFFF
+
+private theorem withdrawCapValid (a : WithdrawRead) (slot : UInt64) (s : SvmState) :
+    withdrawCapRun a slot s = result s (withdrawCapEval a slot) := by
+  unfold withdrawCapRun withdrawCapEval
+  by_cases hd : a.delay > 0
+  · simp only [hd, ↓reduceIte, Bind.bind, SolanaM.bind, Except.bind, SolanaM.require,
+      throw, throwThe, MonadExceptOf.throw]
+    by_cases hp : a.pendingSh > 0
+    · by_cases hb : a.burn ≤ a.pendingSh
+      · by_cases hu : slot ≥ a.unlockSlot
+        · simp only [hp, hb, hu, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, SolanaM.pure]
+          exact (Scalar.mulDiv a.burn a.exitCap a.pendingSh).valid s
+        · simp [hp, hb, hu, SolanaM.pure, SolanaM.fail, result]
+      · simp [hp, hb, SolanaM.pure, SolanaM.fail, result]
+    · simp [hp, SolanaM.fail, result]
+  · simp [hd, Pure.pure, SolanaM.pure, Except.pure, result]
+
+@[inline] def withdrawGatesRun (a : WithdrawRead) (payout : UInt64) : SolanaM Unit := do
+  SolanaM.require (payout >= a.minPayout) IErr.minPayoutNotMet
+  if payout > 0 then
+    SolanaM.require a.wDex Err.invalidAccountData
+    SolanaM.require a.wMkt Err.invalidAccountData
+    SolanaM.require a.wDest Err.invalidAccountData
+    SolanaM.require a.wVault Err.invalidAccountData
+    SolanaM.require a.tokOk PErr.invalidTokenProg
+
+def withdrawGatesEval (a : WithdrawRead) (payout : UInt64) : Except UInt64 Unit := do
+  if !(payout >= a.minPayout) then throw IErr.minPayoutNotMet
+  if payout > 0 then
+    if !a.wDex then throw Err.invalidAccountData
+    if !a.wMkt then throw Err.invalidAccountData
+    if !a.wDest then throw Err.invalidAccountData
+    if !a.wVault then throw Err.invalidAccountData
+    if !a.tokOk then throw PErr.invalidTokenProg
+
+private theorem withdrawGatesValid (a : WithdrawRead) (payout : UInt64) (s : SvmState) :
+    withdrawGatesRun a payout s = result s (withdrawGatesEval a payout) := by
+  unfold withdrawGatesRun withdrawGatesEval
+  simp only [Bind.bind, SolanaM.bind, Except.bind, Pure.pure, Except.pure,
+    SolanaM.require, throw, throwThe, MonadExceptOf.throw]
+  by_cases hm : payout ≥ a.minPayout
+  · simp only [hm, decide_true, Bool.not_true, Bool.false_eq_true, ↓reduceIte, SolanaM.pure]
+    by_cases hp : payout > 0
+    · simp only [hp, ↓reduceIte]
+      cases a.wDex
+      · rfl
+      cases a.wMkt
+      · rfl
+      cases a.wDest
+      · rfl
+      cases a.wVault
+      · rfl
+      cases a.tokOk
+      all_goals rfl
+    · simp [hp, SolanaM.pure, result]
+  · simp [hm, SolanaM.fail, result]
+
+@[inline] def mkWithdrawPlan (a : WithdrawRead) (capLimit livePayout : UInt64) : WithdrawPlan :=
+  let payout := if livePayout <= capLimit then livePayout else capLimit
+  let newRecSh := a.curSh - a.burn
+  let newMin := if newRecSh == 0 then 0 else if a.oldMin <= newRecSh then a.oldMin else newRecSh
+  let newTotSh := a.totSh - a.burn
+  let newPending := if a.delay > 0 then a.pendingSh - a.burn else a.pendingSh
+  let newReqSlot := if a.delay > 0 && newPending == 0 then 0 else a.oldReqSlot
+  let newUnlock := if a.delay > 0 && newPending == 0 then 0 else a.unlockSlot
+  let newCap := if a.delay > 0 then (if newPending == 0 then 0 else a.exitCap - capLimit) else a.exitCap
+  ⟨payout, capLimit, newTotSh, newRecSh, newMin, newPending, newReqSlot, newUnlock, newCap⟩
+
+@[inline] def withdrawComputeRun (a : WithdrawRead) (slot : UInt64) : SolanaM WithdrawPlan := do
+  withdrawCheckCdRun a slot
+  let capLimit ← withdrawCapRun a slot
+  let livePayout ← mulDiv64 a.burn a.ins a.totSh
+  let plan := mkWithdrawPlan a capLimit livePayout
+  withdrawGatesRun a plan.payout
+  return plan
+
+def withdrawComputeEval (a : WithdrawRead) (slot : UInt64) : Except UInt64 WithdrawPlan := do
+  withdrawCheckCdEval a slot
+  let capLimit ← withdrawCapEval a slot
+  let livePayout ← (Scalar.mulDiv a.burn a.ins a.totSh).eval
+  let plan := mkWithdrawPlan a capLimit livePayout
+  withdrawGatesEval a plan.payout
+  Pure.pure plan
+
+private theorem withdrawComputeValid (a : WithdrawRead) (slot : UInt64) (s : SvmState) :
+    withdrawComputeRun a slot s = result s (withdrawComputeEval a slot) := by
+  unfold withdrawComputeRun withdrawComputeEval
+  simp only [Bind.bind, SolanaM.bind, Except.bind, Pure.pure, SolanaM.pure, Except.pure]
+  rw [withdrawCheckCdValid a slot s]
+  cases withdrawCheckCdEval a slot with
+  | error => rfl
+  | ok _ =>
+    dsimp only [result]
+    rw [withdrawCapValid a slot s]
+    cases withdrawCapEval a slot with
+    | error => rfl
+    | ok capLimit =>
+      dsimp only [result]
+      rw [show mulDiv64 a.burn a.ins a.totSh s = result s (Scalar.mulDiv a.burn a.ins a.totSh).eval from
+        (Scalar.mulDiv a.burn a.ins a.totSh).valid s]
+      cases (Scalar.mulDiv a.burn a.ins a.totSh).eval with
+      | error => rfl
+      | ok livePayout =>
+        dsimp only [result]
+        rw [withdrawGatesValid a (mkWithdrawPlan a capLimit livePayout).payout s]
+        cases withdrawGatesEval a (mkWithdrawPlan a capLimit livePayout).payout with
+        | error => rfl
+        | ok _ => rfl
+
+@[inline] def withdrawCompute (a : WithdrawRead) (slot : UInt64) : Scalar WithdrawPlan :=
+  ⟨withdrawComputeRun a slot, withdrawComputeEval a slot, withdrawComputeValid a slot⟩
+
+end WithdrawScalar
+
+open WithdrawPos LeanSVM.Verify.Query in
+@[inline] def withdrawQuery (kind : UInt8) : LeanSVM.Verify.Query WithdrawPos 9 WithdrawRead := do
+  check (!(← same (.account pool) (.account receipt))) PErr.aliasedAccounts
+  check (← writable pool) Err.invalidAccountData
+  check (← writable receipt) Err.invalidAccountData
+  check (← signer owner) Err.missingRequiredSignature
+  specialize (do
+    check (← same (.owner pool) .program) Err.illegalOwner
+    check ((← size pool) >= InsPoolOff.size) Err.invalidAccountData
+    check ((← tag pool InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic)
+    (fun p => checkInsPool (p.slot pool) p.pid) rfl
+  check (← same (.account core) (.field pool InsPoolOff.percolatorProg)) IErr.progMismatch
+  check (← same (.account dex) (.field pool InsPoolOff.dex)) IErr.dexMismatch
+  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
+  check (← same (.account mint) (.field pool InsPoolOff.quoteMint)) IErr.mintMismatch
+  check (← same (.owner receipt) .program) Err.illegalOwner
+  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
+  check ((← tag receipt InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
+  check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
+  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
+  let burn ← arg 1
+  let ixL ← ixLen
+  let minPayout ← branch (ixL == 17) (argAt 9) (Pure.pure 0)
+  check (burn > 0) PErr.invalidParams
+  let curSh ← word receipt InsRecOff.shares
+  let totSh ← word pool InsPoolOff.totalShares
+  check (curSh <= totSh) PErr.nonzeroState
+  check (burn <= curSh) PErr.insufficientFunds
+  check (totSh > 0) PErr.nonzeroState
+  let cd ← word pool InsPoolOff.cooldownSlots
+  let depSlot ← word receipt InsRecOff.lastDepositSlot
+  let delay ← word pool InsPoolOff.withdrawDelaySlots
+  let pendingSh ← word receipt InsRecOff.pendingWithdrawShares
+  let oldReqSlot ← word receipt InsRecOff.withdrawRequestSlot
+  let unlockSlot ← word receipt InsRecOff.withdrawUnlockSlot
+  let exitCap ← word receipt InsRecOff.exitCapPayout
+  let oldMin ← word receipt InsRecOff.minShares
+  let bump ← byte pool InsPoolOff.bump
+  let ins ← branch ((← same (.owner mkt) (.account core)) && (← size mkt) >= MktOff.size)
+    (do
+      branch ((← tag mkt MktOff.magic) == MAGIC_MARKET &&
+          (← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId))
+        (word mkt (poolCashOff kind))
+        (Pure.pure 0))
+    (Pure.pure 0)
+  let wDex ← writable dex
+  let wMkt ← writable mkt
+  let wDest ← writable dest
+  let wVault ← writable vault
+  let tokOk ← queryIsTokenProg token
+  return ⟨burn, minPayout, curSh, totSh, cd, depSlot, delay, pendingSh, oldReqSlot, unlockSlot, exitCap,
+    oldMin, ins, bump, wDex, wMkt, wDest, wVault, tokOk⟩
+
+@[inline] def withdrawPoolWrites (_a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan) :
+    LeanSVM.Writes :=
+  .put InsPoolOff.totalShares b.newTotSh .nil
+
+@[inline] def withdrawReceiptWrites (_a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan) :
+    LeanSVM.Writes :=
+  .put InsRecOff.shares b.newRecSh <| .put InsRecOff.minShares b.newMin <|
+  .put InsRecOff.pendingWithdrawShares b.newPending <| .put InsRecOff.withdrawRequestSlot b.newReqSlot <|
+  .put InsRecOff.withdrawUnlockSlot b.newUnlock <| .put InsRecOff.exitCapPayout b.newCap .nil
+
+@[inline] def withdrawAfter (kind : UInt8) (a : WithdrawRead) (_slot : UInt64) (b : WithdrawPlan)
+    (p : LeanSVM.Verify.Query.Cursor WithdrawPos) : SolanaM Unit := do
+  if b.payout > 0 then
+    let accs7 ← stackAlloc 56
+    storeU64 accs7 0  (p.slot .dex)
+    storeU64 accs7 8  (p.slot .mkt)
+    storeU64 accs7 16 (p.slot .pool)
+    storeU64 accs7 24 (p.slot .dest)
+    storeU64 accs7 32 (p.slot .mint)
+    storeU64 accs7 40 (p.slot .vault)
+    storeU64 accs7 48 (p.slot .token)
+    cpiWithdrawInsurance (p.slot .core) accs7 b.payout (AccountView.keyPtr (p.slot .mkt))
+      (AccountView.dataPtr (p.slot .pool) + InsPoolOff.cooldownSlots)
+      (AccountView.dataPtr (p.slot .pool) + InsPoolOff.withdrawDelaySlots)
+      a.bump (poolWithdrawOp kind) (poolTag kind)
+  log64 EVT_INS_WITHDRAW a.burn b.payout b.newTotSh a.ins
+
+@[inline] def withdrawAction (kind : UInt8) :
+    LeanSVM.Verify.Query.CpiUpdate2 WithdrawPos 9 WithdrawRead WithdrawPlan where
+  first := .pool
+  second := .receipt
+  read := withdrawQuery kind
+  compute := withdrawCompute
+  fields₁ := withdrawPoolWrites
+  fields₂ := withdrawReceiptWrites
+  after := withdrawAfter kind
+
 /-- Op 2 (`Withdraw`): Permissionless LP share burn for cash-only pro-rata payout against live
     unencumbered `mkt.insurance` (`I`), working at ANY time — EVEN when `mkt.insFronted > 0`!
     Accounts (10):
       `0. pool (W)`, `1. receipt (W)`, `2. owner (S)`, `3. dex (W)`, `4. mkt (W)`,
       `5. destTok (W)`, `6. mint`, `7. vaultPda (W)`, `8. tokProg`, `9. percProg`.
-    Ix data (9 bytes): `[2, burnShares:u64]`.
+    Ix data (9 bytes): `[2, burnShares:u64]` (or 17 bytes with optional `minPayout:u64`).
     When `pool.withdrawDelaySlots > 0` the burn must be covered by a matured `RequestWithdraw`. -/
 def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 10 && ix.len >= 9) Err.invalidInstructionData
+  SolanaM.require (n >= 10) Err.invalidInstructionData
   let receipt  ← AccountView.nextCursor pool
   let owner    ← AccountView.nextCursor receipt
   let dex      ← AccountView.nextCursor owner
@@ -667,92 +972,28 @@ def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let vaultPda ← AccountView.nextCursor mint
   let tokProg  ← AccountView.nextCursor vaultPda
   let percProg ← AccountView.nextCursor tokProg
-
-  requireNonDup pool; requireNonDup receipt; requireNonDup owner; requireNonDup dex; requireNonDup mkt
-  requireNonDup destTok; requireNonDup mint; requireNonDup vaultPda; requireNonDup tokProg; requireNonDup percProg
-  SolanaM.require (← AccountView.isWritable pool) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable receipt) Err.invalidAccountData
-  SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
-  checkInsPool pool progId
-
-  let pData := AccountView.dataPtr pool
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr percProg) (pData + InsPoolOff.percolatorProg)) IErr.progMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr dex)      (pData + InsPoolOff.dex))            IErr.dexMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mkt)      (pData + InsPoolOff.market))         IErr.mktMismatch
-  SolanaM.require (← pubkeyEq (AccountView.keyPtr mint)     (pData + InsPoolOff.quoteMint))      IErr.mintMismatch
-
-  -- Validate `InsReceipt` ownership & pool binding
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
-  SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
-  let rData := AccountView.dataPtr receipt
-  SolanaM.require ((← loadU32 rData InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
-  SolanaM.require (← pubkeyEq (rData + InsRecOff.pool)  (AccountView.keyPtr pool))  IErr.poolMismatch
-  SolanaM.require (← pubkeyEq (rData + InsRecOff.owner) (AccountView.keyPtr owner)) PErr.ownerMismatch
-
-  let burnShares ← loadU64 ix.ptr 1
-  let minPayout ← if ix.len == 17 then loadU64 ix.ptr 9 else pure 0
-  SolanaM.require (burnShares > 0) PErr.invalidParams
-  let curSh ← loadU64 rData InsRecOff.shares
-  let totSh ← loadU64 pData InsPoolOff.totalShares
-  SolanaM.require (curSh <= totSh) PErr.nonzeroState
-  SolanaM.require (burnShares <= curSh) PErr.insufficientFunds
-  SolanaM.require (totSh > 0) PErr.nonzeroState
-
-  -- Enforce optional anti-JIT withdraw cooldown (exact full-precision UInt64 slot!)
-  let cd ← loadU64 pData InsPoolOff.cooldownSlots
-  if cd > 0 then
-    let curSlot ← getClockSlot
-    let depSlot ← loadU64 rData InsRecOff.lastDepositSlot
-    let unlockSlot ← checkedAdd64 depSlot cd
-    SolanaM.require (curSlot >= unlockSlot) IErr.cooldownActive
-
-  -- Enforce the queued-withdrawal timer (bank-run resistance): burn ≤ pending and `curSlot ≥ unlock`.
-  -- Also derives `capLimit = floor(burn * exitCapPayout / pending)`: rewards accrued after the request
-  -- are capped (`UInt64.max` = no cap when the timer is disabled); losses stay fully absorbed.
-  let delay ← loadU64 pData InsPoolOff.withdrawDelaySlots
-  let capLimit ← exitCapLimit rData delay burnShares
-
-  -- Read live unencumbered `I = mkt.insurance` BEFORE CPI!
-  -- If `mkt` was tombstoned & closed OR its pubkey was reused by a new live market with a
-  -- different `marketId` (Issue #98 #4), treat `I = 0` so LPs can ALWAYS burn worthless shares
-  -- (`payout = 0`, zero Core CPI) and reclaim `InsReceipt` rent!
-  let ins ← marketCash ((← pubkeyEq (AccountView.ownerPtr mkt) (AccountView.keyPtr percProg)) &&
-    (← AccountView.dataLen mkt) >= MktOff.size) (AccountView.dataPtr mkt) pData (poolCashOff kind)
-
-  -- Cash-only pro-rata payout (`payout <= ins` ALWAYS!)
-  let livePayout ← mulDiv64 burnShares ins totSh
-  let payout := if livePayout <= capLimit then livePayout else capLimit
-  SolanaM.require (payout >= minPayout) IErr.minPayoutNotMet
-
-  -- Checks-Effects-Interactions: burn shares BEFORE PDA-signed CPI!
-  let newRecSh := curSh - burnShares
-  let newTotSh := totSh - burnShares
-  storeU64 rData InsRecOff.shares newRecSh
-  let oldMin ← loadU64 rData InsRecOff.minShares
-  let newMin := if newRecSh == 0 then 0 else if oldMin <= newRecSh then oldMin else newRecSh
-  storeU64 rData InsRecOff.minShares newMin
-  storeU64 pData InsPoolOff.totalShares newTotSh
-  commitExitQueue rData delay burnShares capLimit
-
-  if payout > 0 then
-    SolanaM.require (← AccountView.isWritable dex) Err.invalidAccountData
-    SolanaM.require (← AccountView.isWritable mkt) Err.invalidAccountData
-    SolanaM.require (← AccountView.isWritable destTok) Err.invalidAccountData
-    SolanaM.require (← AccountView.isWritable vaultPda) Err.invalidAccountData
-    LeanSVM.Token2022.checkTokenOr2022ProgWithErr tokProg PErr.invalidTokenProg
-    let accs7 ← stackAlloc 56
-    storeU64 accs7 0  dex
-    storeU64 accs7 8  mkt
-    storeU64 accs7 16 pool
-    storeU64 accs7 24 destTok
-    storeU64 accs7 32 mint
-    storeU64 accs7 40 vaultPda
-    storeU64 accs7 48 tokProg
-    let bump ← loadU8 pData InsPoolOff.bump
-    cpiWithdrawInsurance percProg accs7 payout (AccountView.keyPtr mkt) (pData + InsPoolOff.cooldownSlots)
-      (pData + InsPoolOff.withdrawDelaySlots) bump
-      (poolWithdrawOp kind) (poolTag kind)
-  log64 EVT_INS_WITHDRAW burnShares payout newTotSh ins
+  requireNonDup pool
+  requireNonDup receipt
+  requireNonDup owner
+  requireNonDup dex
+  requireNonDup mkt
+  requireNonDup destTok
+  requireNonDup mint
+  requireNonDup vaultPda
+  requireNonDup tokProg
+  requireNonDup percProg
+  let slot (i : WithdrawPos) := match i with
+    | .pool => pool
+    | .receipt => receipt
+    | .owner => owner
+    | .dex => dex
+    | .mkt => mkt
+    | .dest => destTok
+    | .mint => mint
+    | .vault => vaultPda
+    | .token => tokProg
+    | .core => percProg
+  (withdrawAction kind).run getClockSlot ⟨slot, ix, progId⟩
 
 inductive ClosePos where
   | receipt | owner
@@ -813,7 +1054,7 @@ open Pos LeanSVM.Verify.Query in
 @[inline] def quote (kind : UInt8) : Query Pos 9 (UInt64 × UInt64 × UInt64) := do
   check (← writable receipt) Err.invalidAccountData
   check (← signer owner) Err.missingRequiredSignature
-  Query.specialize (do
+  specialize (do
     check (← same (.owner pool) .program) Err.illegalOwner
     check ((← size pool) >= InsPoolOff.size) Err.invalidAccountData
     check ((← tag pool InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic)

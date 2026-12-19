@@ -62,48 +62,52 @@ private theorem withdrawWritable {k : UInt8} {s s' : SvmState} (hB : AgaveTxBoun
        0 < withdrawPayoutNat s a.pool a.receipt a.market a.ix (poolCashOff k) →
        SplTokenSpecs.accCallerWritable s a.market = true) := by
   obtain ⟨hSpLo, hSpHi, -⟩ := txFacts hs
-  unfold InsuranceModule.handleWithdrawK at h
-  svm_symexec h using [InsuranceModule.requireNonDup, checkInsPool]
-  replace h := withdrawMinRead h
-  svm_symexec h
-  obtain ⟨sA, hFA, hStA, -, -, -, h⟩ := withdrawCooldown (Nat.le_trans (by decide) (Nat.le_of_lt hSpLo)) h
-  svm_symexec h using [exitCapOfRun]
-  have hM : memEqOutside sA.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) := by svm_frame_close
-  rw [CheckedDispatch.bind_ok (marketCash_run ..)] at h
-  have hM1 : memEqOutside sA₁.mem s.mem (fun x => x.toNat < STACK_MEM_HI.toNat) := by svm_frame_close
-  have pre := stackOnly_of_memEqOutside hM1
-  svm_symexec h using [commitExitFrame]
-  generalize hp : (if livePayout ≤ capLimit then livePayout else capLimit) = payout at h
+  obtain ⟨n, pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg, ix, progId,
+    hparse, h10, hIx9, hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, hNdMkt, rd, curSlot, capLimit, livePayout, s1, plan,
+    hR, hClk, hP, _⟩ := withdrawKPeel h
+  obtain ⟨_, _, _, _, _, hEq1⟩ :=
+    ins_clock_cpi (f := fun v => Pure.pure v) (r := curSlot) (s := s) (t := s1) (by omega)
+      (CheckedDispatch.bind_ok hClk)
+  obtain ⟨hSlotEq, hS1Eq⟩ := SvmStep.ok.inj hEq1
+  subst hSlotEq
+  subst hS1Eq
   have parse : InsLiquidityAccounts.Parsed
       ⟨n, pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg, ix, progId⟩ ACC_MEM_LO s :=
-    ⟨hparse, UInt64.le_iff_toNat_le.mp hreq.1, UInt64.le_iff_toNat_le.mp hreq.2, hcursor, hcursor_1, hcursor_2,
-      hcursor_3, hcursor_4, hcursor_5, hcursor_6, hcursor_7, hcursor_8⟩
-  refine ⟨_, parse, fun hMktOwn hMktLen hMktMag hMktId hL pos => marketWritable hB hs parse
-    ((AccountView.requireNonDup_ok_iff ..).mp hrequireNonDup_4).1 ?_⟩
-  obtain ⟨hvP, hvR, hvM⟩ := hL.toLiquidityLayout.spans
-  split at h
-  · svm_symexec h 4
-    have ⟨hv, hd⟩ := disjointSlotHeader (w := InsRecOff.size) (hL.cpiDisjRec mkt (by simp))
-    have := (disjointSlotHeader (w := 8) (hL.cpiDisjPool mkt (by simp))).2
-    exact (show sA₆.readU8 (mkt + ABI.accIsWritableOffset) = s.readU8 _ by svm_frame_close) ▸ hreq_22
-  · rename_i hc
-    simp (disch := decide) only [stackWord hvP hM, stackWord hvR hM] at hexitCapLimit_2 hexitCapLimit_3
-    have mh := stackOnly_preserves_hdr pre (WireAuto.CpiBufAuto.inAccMem.mono hL.mktMem (by decide))
-    rw [ite_eq_left ⟨⟨⟨mh.owner.trans (hMktOwn.trans (stackOnly_preserves_hdr pre hL.percMem).key.symm),
-      mh.dataLen ▸ UInt64.le_iff_toNat_le.mpr hMktLen⟩,
-      (stack_frame_readU32 (inAccMem_sub hvM (by decide)) hM1).trans hMktMag⟩,
-      by rw [stackWord hvM hM1 (by decide), stackWord hvP hM1 (by decide), hMktId]⟩,
-      stackWord hvM hM1 (poolCashOff_fit k)] at hmulDiv_2
-    refine absurd ((UInt64.lt_iff_toNat_lt (a := 0)).mpr (Nat.lt_of_lt_of_eq pos ?_)) hc
+    ⟨hparse, h10, hIx9, hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8⟩
+  refine ⟨_, parse, fun hMktOwn hMktLen hMktMag hMktId _ pos => marketWritable hB hs parse
+    ((AccountView.requireNonDup_ok_iff ..).mp hNdMkt).1 ?_⟩
+  have hInsLive : rd.ins = s.readU64 (mkt.dataPtr + poolCashOff k) := by
+    have h1 : (decide (accOwner s mkt = accKey s percProg) &&
+        decide (s.readU64 (mkt + ABI.accDataLenOffset) ≥ MktOff.size)) = true := by
+      rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+      exact ⟨hMktOwn, UInt64.le_iff_toNat_le.mpr hMktLen⟩
+    have h2 : (s.readU32 (mkt.dataPtr + MktOff.magic) == MAGIC_MARKET &&
+        s.readU64 (mkt.dataPtr + MktOff.marketId) == s.readU64 (pool.dataPtr + InsPoolOff.marketId)) = true := by
+      rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
+      exact ⟨hMktMag, hMktId⟩
+    rw [hR.insEq, ite_eq_left h1, ite_eq_left h2]
+  have hLiveEq : livePayout.toNat =
+      MathSpecs.floorMulDiv (s.readU64 (ix.ptr + 1)).toNat
+        (s.readU64 (mkt.dataPtr + poolCashOff k)).toNat
+        (s.readU64 (pool.dataPtr + InsPoolOff.totalShares)).toNat := by
+    rw [hP.liveEq, hR.burnEq, hInsLive, hR.totEq]
+  have hp : (if livePayout ≤ capLimit then livePayout else capLimit) = plan.payout := by
+    rw [hP.planEq]
+    rfl
+  have hPayEq : plan.payout.toNat = withdrawPayoutNat s pool receipt mkt ix (poolCashOff k) := by
     simp only [withdrawPayoutNat]
     split
     · rename_i hd
-      exact ((congrArg UInt64.toNat ((cappedPayout hp).2.2 (hexitCapLimit_2 (UInt64.toNat_inj.mp hd)))).trans
-        hmulDiv_2).symm
+      exact (congrArg UInt64.toNat ((cappedPayout hp).2.2
+        (hP.capZero (hR.delayEq.trans (UInt64.toNat_inj.mp hd))))).trans hLiveEq
     · rename_i hd
-      refine (congr (congrArg min hmulDiv_2) (hexitCapLimit_3 hvR (Nat.pos_of_ne_zero hd)).2.2.2).symm.trans ?_
+      have hCapEq := (hP.capPos (hR.delayEq.symm ▸ Nat.pos_of_ne_zero hd)).2.2.2
+      rw [hR.burnEq, hR.capEq, hR.pendEq] at hCapEq
+      refine .trans ?_ (congr (congrArg min hLiveEq) hCapEq)
       rw [← hp, apply_ite UInt64.toNat, Nat.min_def]
       simp only [UInt64.le_iff_toNat_le]
+  have hPos : 0 < plan.payout := (UInt64.lt_iff_toNat_lt (a := 0)).mpr (hPayEq.symm ▸ pos)
+  exact bne_iff_ne.mp (hR.wMktEq ▸ (hP.gatesOk hPos).2.1)
 /-- Issue #201, `Deposit` of either pool kind: the market is caller-writable, so `LiquidityLayout` alone suffices. -/
 theorem tx_insDeposit_refines_gen {k : UInt8} {s' : SvmState} (hB : AgaveTxBounds c metas signers txIx)
     (hK : peekPoolKind ACC_MEM_LO txS = .ok k txS) (h : InsuranceModule.handleDeposit ACC_MEM_LO txS = .ok () s') :

@@ -21,67 +21,73 @@ open Percolator.PercolatorVault Percolator.Verify.PromiseVaultLp Percolator.Veri
 local macro "pstep " h:ident : tactic => `(tactic| obtain ⟨_, -, $h⟩ := bind_pureM_ok $h)
 
 /-- **Insurance / Buffer `Withdraw` enforces `minPayout`.** A successful `handleWithdrawK` (either pool kind) is this
-    chain of its own steps: the cooldown check `s → a`, the queue cap `a → b`, the pro-rata `live` payout on the
-    market `cash` read at `b` (`b → d`), then the bookkeeping, the Core withdraw CPI and the event log `d → t`. The
-    CPI (run only when `payout > 0`) and the event carry `payout = min live capLimit`, which is `≥ minPayout`. -/
+    chain of its own steps: the single clock read `s → s1`, the cooldown and queue cap checks, the pro-rata `live`
+    payout on the market `cash` read at `s`, the pool and receipt word writes (`s1 → mid`), and then the Core withdraw
+    CPI and event log `mid → t`. The CPI (run only when `payout > 0`) and the event carry
+    `payout = min live capLimit`, which is `≥ minPayout`. -/
 theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : SvmState}
     (run : handleWithdrawK kind input s = .ok () t) :
     insAccounts% destTok, parseIxOnly input s = .ok (n, pool, ix, progId) s ∧ cursorChain% destTok,
-      ∃ (capLimit live : UInt64) (a b d : SvmState),
-        let r := receipt.dataPtr
+      ∃ (curSlot capLimit live : UInt64) (s1 : SvmState) (plan : WithdrawPlan),
         let burn := s.readU64 (ix.ptr + 1)
         let shares := s.readU64 (pool.dataPtr + InsPoolOff.totalShares)
         let cd := s.readU64 (pool.dataPtr + InsPoolOff.cooldownSlots)
-        let delay := a.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)
-        let newRec := s.readU64 (r + InsRecOff.shares) - burn
-        let cash := if (decide (readPubkey b mkt.ownerPtr = readPubkey b percProg.keyPtr) &&
-            decide (b.readU64 (mkt + ABI.accDataLenOffset) ≥ MktOff.size) && b.readU32 (mkt.dataPtr + MktOff.magic) ==
-            MAGIC_MARKET && b.readU64 (mkt.dataPtr + MktOff.marketId) == b.readU64 (pool.dataPtr + InsPoolOff.marketId))
-          then b.readU64 (mkt.dataPtr + poolCashOff kind) else 0
+        let depSlot := s.readU64 (receipt.dataPtr + InsRecOff.lastDepositSlot)
+        let delay := s.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)
+        let pending := s.readU64 (receipt.dataPtr + InsRecOff.pendingWithdrawShares)
+        let exitCap := s.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout)
+        let unlockSlot := s.readU64 (receipt.dataPtr + InsRecOff.withdrawUnlockSlot)
+        let cash :=
+          if (decide (accOwner s mkt = accKey s percProg) &&
+              decide (s.readU64 (mkt + ABI.accDataLenOffset) ≥ MktOff.size)) then
+            (if (s.readU32 (mkt.dataPtr + MktOff.magic) == MAGIC_MARKET &&
+                s.readU64 (mkt.dataPtr + MktOff.marketId) == s.readU64 (pool.dataPtr + InsPoolOff.marketId))
+              then s.readU64 (mkt.dataPtr + poolCashOff kind) else 0)
+          else 0
         let payout := if live ≤ capLimit then live else capLimit
-        (if cd > 0 then do SolanaM.require ((← InsuranceModule.getClockSlot) ≥ (← checkedAdd64 (← loadU64 r
-            InsRecOff.lastDepositSlot) cd)) IErr.cooldownActive else pure ()) s = .ok () a ∧
-        exitCapLimit r delay burn a = .ok capLimit b ∧ Math.mulDiv64 burn cash shares b = .ok live d ∧
+        let mid := AbstractInsuranceSpecs.Kit.withdrawMidState s1 pool receipt plan
+        InsuranceModule.getClockSlot s = .ok curSlot s1 ∧
+        (0 < cd.toNat → depSlot.toNat + cd.toNat < 2 ^ 64 ∧ depSlot.toNat + cd.toNat ≤ curSlot.toNat) ∧
+        (delay = 0 → capLimit = 0xFFFFFFFFFFFFFFFF) ∧
+        (0 < delay.toNat → 0 < pending.toNat ∧ burn.toNat ≤ pending.toNat ∧ unlockSlot.toNat ≤ curSlot.toNat ∧
+          capLimit.toNat = MathSpecs.floorMulDiv burn.toNat exitCap.toNat pending.toNat) ∧
+        0 < shares.toNat ∧ live.toNat = MathSpecs.floorMulDiv burn.toNat cash.toNat shares.toNat ∧
+        plan.payout = payout ∧ plan.newTotSh = shares - burn ∧
         (if ix.len == 17 then s.readU64 (ix.ptr + 9) else 0) ≤ payout ∧
-        (do storeU64 r InsRecOff.shares newRec
-            let oldMin ← loadU64 r InsRecOff.minShares
-            storeU64 r InsRecOff.minShares (if newRec == 0 then 0 else if oldMin ≤ newRec then oldMin else newRec)
-            storeU64 pool.dataPtr InsPoolOff.totalShares (shares - burn)
-            commitExitQueue r delay burn capLimit
-            if payout > 0 then
-              SolanaM.require (← AccountView.isWritable dex) Err.invalidAccountData
-              SolanaM.require (← AccountView.isWritable mkt) Err.invalidAccountData
-              SolanaM.require (← AccountView.isWritable destTok) Err.invalidAccountData
-              SolanaM.require (← AccountView.isWritable vaultPda) Err.invalidAccountData
-              LeanSVM.Token2022.checkTokenOr2022ProgWithErr tokProg PErr.invalidTokenProg
-              let accs7 ← stackAlloc 56
-              storeU64 accs7 0 dex
-              storeU64 accs7 8 mkt
-              storeU64 accs7 16 pool
-              storeU64 accs7 24 destTok
-              storeU64 accs7 32 mint
-              storeU64 accs7 40 vaultPda
-              storeU64 accs7 48 tokProg
-              let bump ← loadU8 pool.dataPtr InsPoolOff.bump
-              cpiWithdrawInsurance percProg accs7 payout mkt.keyPtr (pool.dataPtr + InsPoolOff.cooldownSlots)
-                (pool.dataPtr + InsPoolOff.withdrawDelaySlots) bump (poolWithdrawOp kind) (poolTag kind)
-            log64 EVT_INS_WITHDRAW burn payout (shares - burn) cash) d = .ok () t := by
-  unfold handleWithdrawK at run
-  svm_symexec run using [InsuranceModule.requireNonDup, checkInsPool]
-  replace run := withdrawMinRead run
-  svm_symexec run
-  obtain ⟨⟨⟩, a, hCool, run⟩ := (bind_ok_iff ..).mp (iteJoin (y := pure ()) (next := fun _ => _)
-    (x := InsuranceModule.getClockSlot >>= fun cur => loadU64 _ _ >>= fun dep => checkedAdd64 dep _ >>= fun unl =>
-      SolanaM.require (cur ≥ unl) _) (by
-      simp only [bind_assoc, pure_bind]
-      exact run))
-  obtain ⟨capLimit, b, hCap, run⟩ := (bind_ok_iff ..).mp (SvmPeel.bind_loadU64_ok run)
-  replace run := SvmPeel.bind_dataLen_ok (SvmPeel.bind_pubkeyEq_ok run)
-  rw [CheckedDispatch.bind_ok (marketCash_run ..)] at run
-  obtain ⟨live, d, hLive, run⟩ := (bind_ok_iff ..).mp run
-  obtain ⟨hMin, run⟩ := SvmPeel.bind_require_ok run
-  exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5,
-    hcursor_6, hcursor_7, hcursor_8, _, _, _, _, _, hCool, hCap, hLive, of_decide_eq_true hMin, run⟩
+        (do
+          if payout > 0 then
+            let accs7 ← stackAlloc 56
+            storeU64 accs7 0 dex
+            storeU64 accs7 8 mkt
+            storeU64 accs7 16 pool
+            storeU64 accs7 24 destTok
+            storeU64 accs7 32 mint
+            storeU64 accs7 40 vaultPda
+            storeU64 accs7 48 tokProg
+            cpiWithdrawInsurance percProg accs7 payout mkt.keyPtr (pool.dataPtr + InsPoolOff.cooldownSlots)
+              (pool.dataPtr + InsPoolOff.withdrawDelaySlots) (s.readU8 (pool.dataPtr + InsPoolOff.bump))
+              (poolWithdrawOp kind) (poolTag kind)
+          log64 EVT_INS_WITHDRAW burn payout (shares - burn) cash) mid = .ok () t := by
+  obtain ⟨n, pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg, ix, progId,
+    hparse, _, _, hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, _, rd, curSlot, capLimit, livePayout, s1, plan,
+    hR, hClk, hP, hAfter⟩ := AbstractInsuranceSpecs.Kit.withdrawKPeel run
+  have hPay : plan.payout = if livePayout ≤ capLimit then livePayout else capLimit := by
+    rw [hP.planEq]
+    rfl
+  have hTot : plan.newTotSh = s.readU64 (pool.dataPtr + InsPoolOff.totalShares) - s.readU64 (ix.ptr + 1) := by
+    rw [hP.planEq, mkWithdrawPlan, hR.totEq, hR.burnEq]
+  refine ⟨n, pool, receipt, owner, dex, mkt, destTok, mint, vaultPda, tokProg, percProg, ix, progId,
+    hparse, hc0, hc1, hc2, hc3, hc4, hc5, hc6, hc7, hc8, curSlot, capLimit, livePayout, s1, plan,
+    hClk, fun hcd => hR.depEq ▸ hR.cdEq ▸ hP.cdOk (hR.cdEq.symm ▸ hcd),
+    fun h0 => hP.capZero (hR.delayEq.trans h0),
+    fun hd => by
+      have := hP.capPos (hR.delayEq.symm ▸ hd)
+      rwa [hR.pendEq, hR.burnEq, hR.unlockEq, hR.capEq] at this,
+    hR.totEq ▸ hP.totPos,
+    by rw [hP.liveEq, hR.burnEq, hR.insEq, hR.totEq],
+    hPay, hTot, hPay ▸ hR.minEq ▸ hP.minOk, ?_⟩
+  dsimp only [withdrawAfter] at hAfter
+  rwa [hPay, hTot, hR.burnEq, hR.insEq, hR.bumpEq] at hAfter
 
 set_option hygiene false in
 /-- Shared head of the vault handlers: `parseIxOnly`, the count guard, the `receipt` and `owner` cursors. -/

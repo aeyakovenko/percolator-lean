@@ -384,5 +384,336 @@ theorem close_enabled (S : StrictInput.Prefix 2 c cm sg ix pid) :
 
 end CloseReceipt
 
+section Withdraw
+
+open WithdrawPos
+
+private theorem fits_of_ge {x : Query.Inputs WithdrawPos} {i : WithdrawPos} {bound off : UInt64} {w : Nat}
+    (hge : UInt64.ofNat (x.acct i).data.size ≥ bound) (hw : off.toNat + w ≤ bound.toNat) :
+    Query.Fits x i off w :=
+  Nat.le_trans hw (UInt64.le_iff_toNat_le.mp hge)
+
+private theorem fits_of_eq {x : Query.Inputs WithdrawPos} {i : WithdrawPos} {bound off : UInt64} {w : Nat}
+    (heq : UInt64.ofNat (x.acct i).data.size = bound) (hw : off.toNat + w ≤ bound.toNat) :
+    Query.Fits x i off w :=
+  fits_of_ge (UInt64.le_of_eq heq.symm) hw
+
+private theorem poolCashOff_bound (k : UInt8) : (poolCashOff k).toNat + 8 ≤ MktOff.size.toNat := by
+  unfold poolCashOff
+  split
+  all_goals decide
+
+theorem withdraw_bounded (k : UInt8) : (withdrawAction k).Bounded := by
+  intro x _
+  svm_query_bounds [withdrawAction, withdrawQuery, queryIsTokenProg]
+  exact Nat.le_trans (poolCashOff_bound k) (UInt64.le_iff_toNat_le.mp (by assumption))
+
+theorem withdraw_layout (k : UInt8) : (withdrawAction k).Safe := by
+  intro x slot a b fs₁ fs₂ h
+  obtain ⟨_, hRead, _, hF1, hF2⟩ := (Query.CpiUpdate2.eval_ok ..).mp h
+  svm_query_ok [withdrawAction, withdrawQuery, queryIsTokenProg] at hRead
+  obtain ⟨ne, wrP, wrR, _, ⟨ownP, szP, _⟩, _, _, _, _, ownR, szR, _⟩ := hRead
+  have ne' : x.key .pool ≠ x.key .receipt :=
+    fun heq => Bool.noConfusion ((congrArg (!·) (decide_eq_true heq)).symm.trans ne)
+  have pSize : InsPoolOff.size.toNat ≤ (x.acct .pool).data.size := by
+    have hle := UInt64.le_iff_toNat_le.mp szP
+    rw [UInt64.toNat_ofNat'] at hle
+    exact Nat.le_trans hle (Nat.mod_le _ _)
+  have rSize : InsRecOff.size.toNat ≤ (x.acct .receipt).data.size := by
+    have hle := UInt64.le_iff_toNat_le.mp (UInt64.le_of_eq szR.symm)
+    rw [UInt64.toNat_ofNat'] at hle
+    exact Nat.le_trans hle (Nat.mod_le _ _)
+  refine ⟨ne', wrP, of_decide_eq_true ownP, ?_, wrR, of_decide_eq_true ownR, ?_⟩
+  · intro f hf
+    rw [← hF1] at hf
+    refine Nat.le_trans ?_ pSize
+    revert f
+    simp [withdrawAction, withdrawPoolWrites, Writes.put, Writes.nil]
+    decide
+  · intro f hf
+    rw [← hF2] at hf
+    refine Nat.le_trans ?_ rSize
+    revert f
+    simp [withdrawAction, withdrawReceiptWrites, Writes.put, Writes.nil]
+    decide
+
+open LeanSVM.Verify.Query in
+/-- Unguarded Op 2 (`Withdraw`) query (issue #235 negative control): reads `MktOff.magic` and
+    `MktOff.marketId` without branching on `size .mkt >= MktOff.size` first. -/
+def unguardedWithdrawQuery (kind : UInt8) : LeanSVM.Verify.Query WithdrawPos 9 WithdrawRead := do
+  check (!(← same (.account .pool) (.account .receipt))) PErr.aliasedAccounts
+  check (← writable .pool) Err.invalidAccountData
+  check (← writable .receipt) Err.invalidAccountData
+  check (← signer .owner) Err.missingRequiredSignature
+  specialize (do
+    check (← same (.owner .pool) .program) Err.illegalOwner
+    check ((← size .pool) >= InsPoolOff.size) Err.invalidAccountData
+    check ((← tag .pool InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic)
+    (fun p => checkInsPool (p.slot .pool) p.pid) rfl
+  check (← same (.account .core) (.field .pool InsPoolOff.percolatorProg)) IErr.progMismatch
+  check (← same (.account .dex) (.field .pool InsPoolOff.dex)) IErr.dexMismatch
+  check (← same (.account .mkt) (.field .pool InsPoolOff.market)) IErr.mktMismatch
+  check (← same (.account .mint) (.field .pool InsPoolOff.quoteMint)) IErr.mintMismatch
+  check (← same (.owner .receipt) .program) Err.illegalOwner
+  check ((← size .receipt) == InsRecOff.size) Err.invalidAccountData
+  check ((← tag .receipt InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
+  check (← same (.field .receipt InsRecOff.pool) (.account .pool)) IErr.poolMismatch
+  check (← same (.field .receipt InsRecOff.owner) (.account .owner)) PErr.ownerMismatch
+  let burn ← arg 1
+  let ixL ← ixLen
+  let minPayout ← branch (ixL == 17) (argAt 9) (Pure.pure 0)
+  check (burn > 0) PErr.invalidParams
+  let curSh ← word .receipt InsRecOff.shares
+  let totSh ← word .pool InsPoolOff.totalShares
+  check (curSh <= totSh) PErr.nonzeroState
+  check (burn <= curSh) PErr.insufficientFunds
+  check (totSh > 0) PErr.nonzeroState
+  let cd ← word .pool InsPoolOff.cooldownSlots
+  let depSlot ← word .receipt InsRecOff.lastDepositSlot
+  let delay ← word .pool InsPoolOff.withdrawDelaySlots
+  let pendingSh ← word .receipt InsRecOff.pendingWithdrawShares
+  let oldReqSlot ← word .receipt InsRecOff.withdrawRequestSlot
+  let unlockSlot ← word .receipt InsRecOff.withdrawUnlockSlot
+  let exitCap ← word .receipt InsRecOff.exitCapPayout
+  let oldMin ← word .receipt InsRecOff.minShares
+  let bump ← byte .pool InsPoolOff.bump
+  let live := (← same (.owner .mkt) (.account .core)) && (← size .mkt) >= MktOff.size &&
+    (← tag .mkt MktOff.magic) == MAGIC_MARKET &&
+    (← word .mkt MktOff.marketId) == (← word .pool InsPoolOff.marketId)
+  let ins ← branch live (word .mkt (poolCashOff kind)) (Pure.pure 0)
+  let wDex ← writable .dex
+  let wMkt ← writable .mkt
+  let wDest ← writable .dest
+  let wVault ← writable .vault
+  let tokOk ← queryIsTokenProg .token
+  return ⟨burn, minPayout, curSh, totSh, cd, depSlot, delay, pendingSh, oldReqSlot, unlockSlot, exitCap,
+    oldMin, ins, bump, wDex, wMkt, wDest, wVault, tokOk⟩
+
+def unguardedWithdrawAction (kind : UInt8) :
+    Query.CpiUpdate2 WithdrawPos 9 WithdrawRead WithdrawPlan :=
+  { withdrawAction kind with read := unguardedWithdrawQuery kind }
+
+/-- Issue #235 negative witness: removing the `size .mkt >= MktOff.size` branch causes
+    `unguardedWithdrawAction` to fail `CpiUpdate2.Bounded` on any valid withdrawal against a
+    0-byte (reaped) market account, whereas `withdrawAction` stays bounded. -/
+theorem unguardedWithdraw_reaped_not_bounded (k : UInt8) (x : Query.Inputs WithdrawPos)
+    (len : 9 ≤ x.ix.size) (reaped : (x.acct .mkt).data.size = 0)
+    (ne : x.key .pool ≠ x.key .receipt)
+    (wrP : x.writable .pool = true) (wrR : x.writable .receipt = true) (auth : x.signer .owner = true)
+    (ownP : (x.acct .pool).owner = x.pid) (szP : UInt64.ofNat (x.acct .pool).data.size ≥ InsPoolOff.size)
+    (magP : byteArrayReadU32 (x.acct .pool).data InsPoolOff.magic.toNat = MAGIC_INS_POOL)
+    (coreEq : x.key .core = byteArrayReadPubkey (x.acct .pool).data InsPoolOff.percolatorProg.toNat)
+    (dexEq : x.key .dex = byteArrayReadPubkey (x.acct .pool).data InsPoolOff.dex.toNat)
+    (mktEq : x.key .mkt = byteArrayReadPubkey (x.acct .pool).data InsPoolOff.market.toNat)
+    (mintEq : x.key .mint = byteArrayReadPubkey (x.acct .pool).data InsPoolOff.quoteMint.toNat)
+    (ownR : (x.acct .receipt).owner = x.pid) (szR : UInt64.ofNat (x.acct .receipt).data.size = InsRecOff.size)
+    (magR : byteArrayReadU32 (x.acct .receipt).data InsRecOff.magic.toNat = MAGIC_INS_RECPT)
+    (recPool : byteArrayReadPubkey (x.acct .receipt).data InsRecOff.pool.toNat = x.key .pool)
+    (recOwn : byteArrayReadPubkey (x.acct .receipt).data InsRecOff.owner.toNat = x.key .owner)
+    (burnPos : byteArrayReadU64 x.ix 1 > 0)
+    (curLe : byteArrayReadU64 (x.acct .receipt).data InsRecOff.shares.toNat ≤
+      byteArrayReadU64 (x.acct .pool).data InsPoolOff.totalShares.toNat)
+    (burnLe : byteArrayReadU64 x.ix 1 ≤ byteArrayReadU64 (x.acct .receipt).data InsRecOff.shares.toNat)
+    (totPos : byteArrayReadU64 (x.acct .pool).data InsPoolOff.totalShares.toNat > 0) :
+    ¬ (unguardedWithdrawAction k).Bounded ∧ (withdrawAction k).read.bounded x := by
+  refine ⟨fun hB => ?_, withdraw_bounded k x len⟩
+  have h := hB x len
+  dsimp only [unguardedWithdrawAction, unguardedWithdrawQuery] at h
+  simp only [Query.specialize, Query.bounded_bind, Query.query_bind, queryIsTokenProg, Pure.pure,
+    Query.pure, Query.check, Query.same, Query.Key.fits, Query.Key.get, Query.size, Query.writable,
+    Query.signer, Query.tag, Query.word, Query.byte, Query.arg, Query.ixLen, Query.argAt,
+    Query.branch, Query.succeeds_test, Except.ok.injEq, true_and, and_true, forall_const,
+    implies_true, forall_eq', exists_eq_left', Query.exists_unit, decide_eq_true_eq, beq_iff_eq] at h
+  have ne' : (!decide (x.key .pool = x.key .receipt)) = true := congrArg (!·) (decide_eq_false ne)
+  have h1 := ((h ne' wrP wrR auth).2 ⟨decide_eq_true ownP, szP, magP⟩).2 (decide_eq_true coreEq)
+    |>.2 (decide_eq_true dexEq) |>.2 (decide_eq_true mktEq) |>.2 (decide_eq_true mintEq)
+    (decide_eq_true ownR) szR |>.2 magR |>.2 (decide_eq_true recPool) |>.2 (decide_eq_true recOwn)
+  have hMin : ∃ mp : UInt64,
+      (if UInt64.ofNat x.ix.size = 17 then (Except.ok (byteArrayReadU64 x.ix (UInt64.toNat 9)) : Except UInt64 UInt64)
+        else Except.ok 0) = Except.ok mp := by
+    split
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
+  obtain ⟨mp, hmp⟩ := hMin
+  obtain ⟨_, _, _, _, _, _, _, _, _, h2, _⟩ := (h1.2 mp hmp burnPos).2.2 curLe burnLe totPos
+  simp only [Query.Fits, AccountRegion.fits, reaped] at h2
+  exact absurd h2 (by decide)
+
+private def witnessPoolByte (i : Fin 168) : UInt8 :=
+  match i.val with
+  | 0 => (MAGIC_INS_POOL &&& 0xFF).toUInt8
+  | 1 => ((MAGIC_INS_POOL >>> 8) &&& 0xFF).toUInt8
+  | 2 => ((MAGIC_INS_POOL >>> 16) &&& 0xFF).toUInt8
+  | 3 => ((MAGIC_INS_POOL >>> 24) &&& 0xFF).toUInt8
+  | 16 => 1
+  | _ => 0
+
+private def witnessRecByte (i : Fin 136) : UInt8 :=
+  match i.val with
+  | 0 => (MAGIC_INS_RECPT &&& 0xFF).toUInt8
+  | 1 => ((MAGIC_INS_RECPT >>> 8) &&& 0xFF).toUInt8
+  | 2 => ((MAGIC_INS_RECPT >>> 16) &&& 0xFF).toUInt8
+  | 3 => ((MAGIC_INS_RECPT >>> 24) &&& 0xFF).toUInt8
+  | 8 => 1
+  | _ => 0
+
+private def witnessPoolData : ByteArray := ByteArray.mk (Array.ofFn witnessPoolByte)
+private def witnessRecData : ByteArray := ByteArray.mk (Array.ofFn witnessRecByte)
+private def witnessIx : ByteArray := ByteArray.mk #[2, 1, 0, 0, 0, 0, 0, 0, 0]
+
+private theorem witness_read_ofFn {n : Nat} {f : Fin n → UInt8} (k : Nat) (hk : k < n) :
+    byteArrayRead (ByteArray.mk (Array.ofFn f)) k = f ⟨k, hk⟩ := by
+  simp only [byteArrayRead, ByteArray.size, Array.size_ofFn, hk, ↓reduceDIte]
+  exact Array.getElem_ofFn (h := by simp [hk])
+
+/-- Unconditional `#235` negative theorem: `unguardedWithdrawAction` is NOT `CpiUpdate2.Bounded`. -/
+theorem unguardedWithdraw_not_bounded (k : UInt8) : ¬ (unguardedWithdrawAction k).Bounded := by
+  let pk0 : Pubkey := ⟨0, 0, 0, 0⟩
+  let pk1 : Pubkey := ⟨1, 0, 0, 0⟩
+  let x : Query.Inputs WithdrawPos := {
+    key := fun i => match i with | .receipt => pk1 | _ => pk0
+    acct := fun i => match i with
+      | .pool => ⟨pk0, pk0, 1, witnessPoolData, false⟩
+      | .receipt => ⟨pk1, pk0, 1, witnessRecData, false⟩
+      | _ => ⟨pk0, pk0, 0, ByteArray.empty, false⟩
+    writable := fun _ => true
+    signer := fun _ => true
+    ix := witnessIx
+    pid := pk0
+  }
+  have rdP (i : Nat) (hi : i < 168) : byteArrayRead witnessPoolData i = witnessPoolByte ⟨i, hi⟩ :=
+    witness_read_ofFn i hi
+  have rdR (i : Nat) (hi : i < 136) : byteArrayRead witnessRecData i = witnessRecByte ⟨i, hi⟩ :=
+    witness_read_ofFn i hi
+  have szP : UInt64.ofNat witnessPoolData.size ≥ InsPoolOff.size := by
+    have : witnessPoolData.size = 168 := Array.size_ofFn
+    rw [this]
+    decide
+  have szR : UInt64.ofNat witnessRecData.size = InsRecOff.size := by
+    have : witnessRecData.size = 136 := Array.size_ofFn
+    rw [this]
+    rfl
+  have magP : byteArrayReadU32 witnessPoolData InsPoolOff.magic.toNat = MAGIC_INS_POOL := by
+    change byteArrayReadU32 witnessPoolData 0 = MAGIC_INS_POOL
+    unfold byteArrayReadU32
+    rw [rdP 0 (by decide), rdP 1 (by decide), rdP 2 (by decide), rdP 3 (by decide)]
+    decide
+  have magR : byteArrayReadU32 witnessRecData InsRecOff.magic.toNat = MAGIC_INS_RECPT := by
+    change byteArrayReadU32 witnessRecData 0 = MAGIC_INS_RECPT
+    unfold byteArrayReadU32
+    rw [rdR 0 (by decide), rdR 1 (by decide), rdR 2 (by decide), rdR 3 (by decide)]
+    decide
+  have rdP0 (i : Nat) (h1 : 24 ≤ i) (h2 : i < 168) : byteArrayRead witnessPoolData i = 0 := by
+    rw [rdP i h2]
+    simp only [witnessPoolByte]
+    split
+    all_goals try omega
+    rfl
+  have rdR0 (i : Nat) (h1 : 16 ≤ i) (h2 : i < 136) : byteArrayRead witnessRecData i = 0 := by
+    rw [rdR i h2]
+    simp only [witnessRecByte]
+    split
+    all_goals try omega
+    rfl
+  have word0 {b : ByteArray} {o : Nat} (h : ∀ j < 8, byteArrayRead b (o + j) = 0) :
+      byteArrayReadU64 b o = 0 := by
+    unfold byteArrayReadU64 byteArrayReadU32
+    have h0 := h 0 (by decide)
+    have h1 := h 1 (by decide)
+    have h2 := h 2 (by decide)
+    have h3 := h 3 (by decide)
+    have h4 := h 4 (by decide)
+    have h5 := h 5 (by decide)
+    have h6 := h 6 (by decide)
+    have h7 := h 7 (by decide)
+    rw [show o + 0 = o from rfl] at h0
+    rw [show o + 4 + 1 = o + 5 from by omega, show o + 4 + 2 = o + 6 from by omega,
+      show o + 4 + 3 = o + 7 from by omega, h0, h1, h2, h3, h4, h5, h6, h7]
+    rfl
+  have pkP (o : UInt64) (ho : 24 ≤ o.toNat ∧ o.toNat + 32 ≤ 168) :
+      byteArrayReadPubkey witnessPoolData o.toNat = pk0 := by
+    unfold byteArrayReadPubkey
+    rw [word0 fun j hj => rdP0 _ (by omega) (by omega),
+      word0 fun j hj => rdP0 _ (by omega) (by omega),
+      word0 fun j hj => rdP0 _ (by omega) (by omega),
+      word0 fun j hj => rdP0 _ (by omega) (by omega)]
+  have pkR (o : UInt64) (ho : 16 ≤ o.toNat ∧ o.toNat + 32 ≤ 136) :
+      byteArrayReadPubkey witnessRecData o.toNat = pk0 := by
+    unfold byteArrayReadPubkey
+    rw [word0 fun j hj => rdR0 _ (by omega) (by omega),
+      word0 fun j hj => rdR0 _ (by omega) (by omega),
+      word0 fun j hj => rdR0 _ (by omega) (by omega),
+      word0 fun j hj => rdR0 _ (by omega) (by omega)]
+  have tot1 : byteArrayReadU64 witnessPoolData InsPoolOff.totalShares.toNat = 1 := by
+    change byteArrayReadU64 witnessPoolData 16 = 1
+    unfold byteArrayReadU64 byteArrayReadU32
+    rw [rdP 16 (by decide), rdP 17 (by decide), rdP 18 (by decide), rdP 19 (by decide),
+      rdP 20 (by decide), rdP 21 (by decide), rdP 22 (by decide), rdP 23 (by decide)]
+    decide
+  have sh1 : byteArrayReadU64 witnessRecData InsRecOff.shares.toNat = 1 := by
+    change byteArrayReadU64 witnessRecData 8 = 1
+    unfold byteArrayReadU64 byteArrayReadU32
+    rw [rdR 8 (by decide), rdR 9 (by decide), rdR 10 (by decide), rdR 11 (by decide),
+      rdR 12 (by decide), rdR 13 (by decide), rdR 14 (by decide), rdR 15 (by decide)]
+    decide
+  have hCurLe : byteArrayReadU64 witnessRecData InsRecOff.shares.toNat ≤
+      byteArrayReadU64 witnessPoolData InsPoolOff.totalShares.toNat := by
+    rw [sh1, tot1]
+    exact UInt64.le_refl _
+  have hBurnLe : byteArrayReadU64 witnessIx 1 ≤
+      byteArrayReadU64 witnessRecData InsRecOff.shares.toNat := by
+    rw [sh1]
+    decide
+  have hTotPos : byteArrayReadU64 witnessPoolData InsPoolOff.totalShares.toNat > 0 := by
+    rw [tot1]
+    decide
+  exact (unguardedWithdraw_reaped_not_bounded k x (by decide) rfl (by decide) rfl rfl rfl rfl
+    szP magP (pkP _ (by decide)).symm (pkP _ (by decide)).symm (pkP _ (by decide)).symm
+    (pkP _ (by decide)).symm rfl szR magR (pkR _ (by decide)) (pkR _ (by decide))
+    (by decide) hCurLe hBurnLe hTotPos).1
+
+/-- Account-meta shape for Op 2 (`Withdraw`): 10 required accounts plus arbitrary trailing accounts. -/
+structure WithdrawShape where
+  pool : Bool := true
+  receipt : Bool := true
+  owner : Bool := false
+  dex : Bool := true
+  mkt : Bool := true
+  dest : Bool := true
+  mint : Bool := false
+  vault : Bool := true
+  token : Bool := false
+  core : Bool := false
+  extra : List TxAccMeta := []
+
+def withdrawMetas (pool receipt owner dex mkt dest mint vault token core : Pubkey)
+    (w : WithdrawShape := {}) : List TxAccMeta :=
+  ⟨pool, w.pool⟩ :: ⟨receipt, w.receipt⟩ :: ⟨owner, w.owner⟩ :: ⟨dex, w.dex⟩ :: ⟨mkt, w.mkt⟩ ::
+  ⟨dest, w.dest⟩ :: ⟨mint, w.mint⟩ :: ⟨vault, w.vault⟩ :: ⟨token, w.token⟩ :: ⟨core, w.core⟩ :: w.extra
+
+def withdrawIndex (w : WithdrawShape) : WithdrawPos → Fin (w.extra.length + 10)
+  | .pool => ⟨0, by omega⟩
+  | .receipt => ⟨1, by omega⟩
+  | .owner => ⟨2, by omega⟩
+  | .dex => ⟨3, by omega⟩
+  | .mkt => ⟨4, by omega⟩
+  | .dest => ⟨5, by omega⟩
+  | .mint => ⟨6, by omega⟩
+  | .vault => ⟨7, by omega⟩
+  | .token => ⟨8, by omega⟩
+  | .core => ⟨9, by omega⟩
+
+abbrev withdrawInput (c : Chain) (pid pool receipt owner dex mkt dest mint vault token core : Pubkey)
+    (sg : List Pubkey) (ix : ByteArray) (w : WithdrawShape) :=
+  Query.inputs c (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg ix pid
+    (withdrawIndex w)
+
+abbrev withdrawLocalContract (c : Chain) (pid pool receipt owner dex mkt dest mint vault token core : Pubkey)
+    (sg : List Pubkey) (ix : ByteArray) (w : WithdrawShape := {}) :=
+  (withdrawAction (poolOf c pool).kind).localModel
+    (withdrawInput c pid pool receipt owner dex mkt dest mint vault token core sg ix w) c.slot
+
+end Withdraw
+
 end Percolator.Verify.PromiseInsBufDelayedExitFwd
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufDelayedExitFwd."

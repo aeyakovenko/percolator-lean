@@ -125,6 +125,7 @@ structure Entry : Prop extends
   packet : width ≥ 9
   len : 10 ≤ specs.length
   nd : ∀ j (hj : j < 10), (specs[j]'(Nat.lt_of_lt_of_le hj len)).isDup = false
+  distinct : readPubkey s (keyPtr (a 0)) ≠ readPubkey s (keyPtr (a 1))
   wr : ∀ j ∈ [0, 1, 3, 4, 5, 7], (s.readU8 (a j + ABI.accIsWritableOffset) != 0) = true
   poolOwn : readPubkey s (ownerPtr (a 0)) = readPubkey s (x + width)
   poolLen : s.readU64 (a 0 + ABI.accDataLenOffset) ≥ InsPoolOff.size
@@ -327,41 +328,75 @@ abbrev AtCore (t : SvmState) : Prop :=
 theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore s i specs t := by
   have enough := UInt64.le_trans h.enough h.backed
   have totalPos := UInt64.lt_of_lt_of_le h.pos enough
-  obtain ⟨w, wf, wr, wa, slot, wc, wtx, cd⟩ := h.cooled
-  have same (off : UInt64) (ok : off.toNat + 8 ≤ InsRecOff.size.toNat) :=
-    stackOnly_preserves_readU64 wf (inAccMem_sub h.receipt ok)
-  have pending := same InsRecOff.pendingWithdrawShares (by decide)
-  have unlock := same InsRecOff.withdrawUnlockSlot (by decide)
-  obtain ⟨u, cq, ur, utx⟩ := queued_cap (n := 801) wr wa h.receipt h.queued h.pos
-    (pending.symm ▸ h.covered) (by
-      rw [slot, unlock]
-      exact h.mature)
-  have capRun : (exitCapLimit r delay burn >>= fun _ => pure ()) w = .ok () u := (bind_ok cq.run).trans rfl
-  obtain ⟨_, _, _, _, cfg, _, _, _, tail⟩ := exitCapOfRun (wr.mono (by decide)) capRun
-  have uc : CfgEq w u := (SvmStep.ok.inj tail).2 ▸ cfg
-  rw [same InsRecOff.exitCapPayout (by decide), pending] at cq
-  have uf := wf.trans_same cq.mem
-  obtain ⟨live, value⟩ := h.liveCash uf
-  have md := fwd_md burn cash total u (UInt64.ne_of_lt totalPos).symm (fit _ enough) (ur.mono (by decide))
-  have mc := CfgEq.mulDiv64 md.1.run
-  obtain ⟨v, vr, vc, vf, vtx, debit⟩ := h.debit (uf.trans_same md.1.mem) (md.2.2.1 793 ur)
-  have writable (j : Nat) (hj : j ∈ [3, 4, 5, 7]) : (v.readU8 (a j + ABI.accIsWritableOffset) != 0) = true := by
-    obtain ⟨header, away⟩ := h.headers j ((by decide : ∀ k ∈ [3, 4, 5, 7], k < 10) j hj)
-    rw [readU8_outside_writes vf (inAccMem_sub header (off := ABI.accIsWritableOffset) (by decide))
-      (away.sub header.2 (by decide))]
-    exact h.wr j ((by decide : [3, 4, 5, 7] ⊆ [0, 1, 3, 4, 5, 7]) hj)
-  have tok : Token2022.checkTokenOr2022ProgWithErr (a 8) PErr.invalidTokenProg v = .ok () v :=
-    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr
-      ⟨rfl, (HdrEq.of_avoids vf (h.headers 8 (by decide)).1 (h.headers 8 (by decide)).2).key.symm ▸ h.token⟩
-  obtain ⟨t, tr, tf, tc, table, invoke⟩ := stage_forward 736 (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8) vr
-  have ttx : t.txDataAllocated = v.txDataAllocated := by
-    have step := invoke (fun _ => pure ())
-    cases step
-    rfl
-  have config := (((wc.trans uc).trans mc).trans vc).trans tc
-  have txEq : t.txDataAllocated = s.txDataAllocated :=
-    ttx.trans (vtx.trans ((md_txAlloc md.1.run).trans (utx.trans wtx)))
-  refine ⟨t, tr, vf.trans_same (tf.weaken fun _ hn => hn.elim), config, table, ?_, txEq⟩
+  have pendPos := UInt64.lt_of_lt_of_le h.pos h.covered
+  obtain ⟨v, ck, vr, -, vtx⟩ := clock_room (n := 849) h.room (by decide) h.align
+  have whole : (InsuranceModule.getClockSlot >>= fun _ => pure ()) s = .ok () v := (bind_ok ck.run).trans rfl
+  obtain ⟨_, vc0, _, _, tail⟩ := ins_clock (Nat.le_trans (by decide) h.room.1) whole
+  have vc : CfgEq s v := (SvmStep.ok.inj tail).2 ▸ vc0
+  let rd : WithdrawRead :=
+    ⟨burn, minimum s x width, shares, total, cool, s.readU64 (r + InsRecOff.lastDepositSlot),
+      delay, s.readU64 (r + InsRecOff.pendingWithdrawShares), s.readU64 (r + InsRecOff.withdrawRequestSlot),
+      s.readU64 (r + InsRecOff.withdrawUnlockSlot), s.readU64 (r + InsRecOff.exitCapPayout),
+      s.readU64 (r + InsRecOff.minShares), cash, s.readU8 (p + InsPoolOff.bump),
+      true, true, true, true, true⟩
+  let plan : WithdrawPlan := mkWithdrawPlan rd cap (proRata burn cash total)
+  let mid : SvmState := AbstractInsuranceSpecs.Kit.withdrawMidState v (a 0) (a 1) plan
+  have midMem : MemStackOr s mid (moduleWrites (a 0) (a 1)) := by
+    intro ptr hx
+    have h1 : v.mem ptr = s.mem ptr := ck.mem ptr fun hm => hx (Or.inl (hm.elim id False.elim))
+    have hPSub : (p + InsPoolOff.totalShares).toNat + (8 : UInt64).toNat ≤ 2 ^ 64 := by
+      have hlt := h.poolMem.2
+      have hfit : InsPoolOff.totalShares.toNat + (8 : UInt64).toNat ≤ InsPoolOff.size.toNat := by decide
+      rw [u64_add_toNat_noWrap (by omega)]
+      omega
+    have hNP : ¬ SymExec.WSpan (p + InsPoolOff.totalShares) 8 ptr := fun hm =>
+      hx (Or.inr (Or.inr ((SymExec.WSpan.iff_inSpan hPSub).mp hm)))
+    have hNR : ¬ SymExec.WSpan r InsRecOff.size.toNat ptr := fun hm =>
+      hx (Or.inr (Or.inl ((SymExec.WSpan.iff_inSpan (Nat.le_of_lt h.receipt.2)).mp hm)))
+    have notR (off : UInt64) (fit : off.toNat + 8 ≤ InsRecOff.size.toNat) : ¬ SymExec.WSpan (r + off) 8 ptr :=
+      SymExec.WSpan.not_of_shift fun hm => hNR (SymExec.WSpan.mono hm fit)
+    dsimp only [mid, AbstractInsuranceSpecs.Kit.withdrawMidState]
+    rw [SymExec.mem_writeU64_of_not_wspan _ _ (notR InsRecOff.exitCapPayout (by decide)),
+      SymExec.mem_writeU64_of_not_wspan _ _ (notR InsRecOff.withdrawUnlockSlot (by decide)),
+      SymExec.mem_writeU64_of_not_wspan _ _ (notR InsRecOff.withdrawRequestSlot (by decide)),
+      SymExec.mem_writeU64_of_not_wspan _ _ (notR InsRecOff.pendingWithdrawShares (by decide)),
+      SymExec.mem_writeU64_of_not_wspan _ _ (notR InsRecOff.minShares (by decide)),
+      SymExec.mem_writeU64_of_not_wspan _ _ (notR InsRecOff.shares (by decide)),
+      SymExec.mem_writeU64_of_not_wspan _ _ hNP]
+    exact h1
+  have midRoom : StackRoom mid 793 := vr.mono (by decide)
+  obtain ⟨t, tr, tf, tc, table, invoke⟩ := stage_forward 736 (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8) midRoom
+  have ttx : t.txDataAllocated = mid.txDataAllocated := by
+    have step : ∀ {m0 : SvmState},
+        (∀ f : Ptr → SolanaM Unit, stage (a 3) (a 4) (a 0) (a 5) (a 6) (a 7) (a 8) f m0 = f t.stackSp t) →
+        t.txDataAllocated = m0.txDataAllocated := by
+      intro m0 hinv
+      have h0 := hinv (fun _ => pure ())
+      cases h0
+      rfl
+    exact step invoke
+  have tFrame : MemStackOr s t (moduleWrites (a 0) (a 1)) :=
+    midMem.trans_same (tf.weaken fun _ hn => hn.elim)
+  have bumpEq : s.readU8 (p + InsPoolOff.bump) = t.readU8 (p + InsPoolOff.bump) := by
+    have bSpan : inAccMem (p + InsPoolOff.bump) 1 := inAccMem_sub h.poolMem (by decide)
+    have avoidRec := h.poolRegion.disjoint h.receiptRegion h.valid (by decide)
+    have avoidPool : spansDisjoint (p + InsPoolOff.bump) 1 (p + InsPoolOff.totalShares) 8 := by
+      have nw := h.poolMem.2
+      dsimp only [spansDisjoint]
+      rw [u64_add_toNat_noWrap (by
+        have : InsPoolOff.bump.toNat < InsPoolOff.size.toNat := by decide
+        omega), u64_add_toNat_noWrap (by
+        have : InsPoolOff.totalShares.toNat < InsPoolOff.size.toNat := by decide
+        omega)]
+      left
+      have : InsPoolOff.bump.toNat + (1 : UInt64).toNat ≤ InsPoolOff.totalShares.toNat := by decide
+      omega
+    have avoid : Avoids (p + InsPoolOff.bump) 1 (moduleWrites (a 0) (a 1)) :=
+      Avoids.spans₂ (spansDisjoint_sub_left (o1 := InsPoolOff.bump) (w1 := 1) h.poolMem (by decide) avoidRec) avoidPool
+    exact (readU8_outside_writes tFrame bSpan avoid).symm
+  have config : CfgEq s t := vc.trans tc
+  have txEq : t.txDataAllocated = s.txDataAllocated := ttx.trans vtx
+  refine ⟨t, tr, tFrame, config, table, ?_, txEq⟩
   obtain ⟨parse, nc⟩ := fwd_parse10_valid h.valid h.len
   have count : decide (UInt64.ofNat specs.length ≥ 10) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
     (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt h.valid.lenLt64)).symm ▸ h.len))
@@ -383,48 +418,148 @@ theorem paying_withdraw_reaches_core (h : Ready s i specs width) : ∃ t, AtCore
       exact ⟨UInt64.le_trans (by decide) (of_decide_eq_true count),
         UInt64.lt_of_lt_of_le (by decide) h.poolLen⟩
     · rfl
+  let slot (j : WithdrawPos) : AccountView := match j with
+    | .pool => a 0 | .receipt => a 1 | .owner => a 2 | .dex => a 3 | .mkt => a 4
+    | .dest => a 5 | .mint => a 6 | .vault => a 7 | .token => a 8 | .core => a 9
+  have hQuery : (withdrawQuery kind).run ⟨slot, ⟨x, width⟩, x + width⟩ s = .ok rd s := by
+    have qBind {α β : Type} (q : Query WithdrawPos 9 α) (f : α → Query WithdrawPos 9 β)
+        (qcur : Query.Cursor WithdrawPos) : (q >>= f).run qcur = (q.run qcur >>= fun val => (f val).run qcur) := rfl
+    have qPure {α : Type} (val : α) (qcur : Query.Cursor WithdrawPos) :
+        (Pure.pure val : Query WithdrawPos 9 α).run qcur = Pure.pure val := rfl
+    have pkStep {α : Type} (p1 p2 : Ptr) (f : Bool → SolanaM α) :
+        (pubkeyEq p1 p2 >>= f) s = f (decide (readPubkey s p1 = readPubkey s p2)) s :=
+      bind_ok ((pubkeyEq_ok_iff p1 p2 _ s s).mpr ⟨rfl, rfl⟩)
+    have reqStep {α : Type} {c : Bool} {e : UInt64} {f : Unit → SolanaM α} (hc : c = true) :
+        (SolanaM.require c e >>= f) s = f () s :=
+      bind_ok (require_succeeds c e s hc)
+    have wrStep {α : Type} (acc : AccountView) (f : Bool → SolanaM α) :
+        (AccountView.isWritable acc >>= f) s = f (s.readU8 (acc + ABI.accIsWritableOffset) != 0) s := rfl
+    have sgStep {α : Type} (acc : AccountView) (f : Bool → SolanaM α) :
+        (AccountView.isSigner acc >>= f) s = f (s.readU8 (acc + ABI.accIsSignerOffset) != 0) s := rfl
+    have dlStep {α : Type} (acc : AccountView) (f : UInt64 → SolanaM α) :
+        (AccountView.dataLen acc >>= f) s = f (s.readU64 (acc + ABI.accDataLenOffset)) s := rfl
+    have l64Step {α : Type} (ptr o : Ptr) (f : UInt64 → SolanaM α) :
+        (loadU64 ptr o >>= f) s = f (s.readU64 (ptr + o)) s := rfl
+    have l32Step {α : Type} (ptr o : Ptr) (f : UInt32 → SolanaM α) :
+        (loadU32 ptr o >>= f) s = f (s.readU32 (ptr + o)) s := rfl
+    have l8Step {α : Type} (ptr o : Ptr) (f : UInt8 → SolanaM α) :
+        (loadU8 ptr o >>= f) s = f (s.readU8 (ptr + o)) s := rfl
+    have hNe : (!decide (readPubkey s (keyPtr (a 0)) = readPubkey s (keyPtr (a 1)))) = true :=
+      congrArg (!·) (decide_eq_false h.distinct)
+    have hRecMag : s.readU32 (r + InsRecOff.magic) = MAGIC_INS_RECPT := h.record.2.2
+    dsimp only [withdrawQuery, queryIsTokenProg]
+    simp only [qBind, qPure, Query.specialize, Query.check, Query.same, Query.writable, Query.signer,
+      Query.size, Query.tag, Query.word, Query.byte, Query.arg, Query.ixLen, Query.argAt, Query.branch,
+      Query.Key.ptr, slot, bind_assoc, pure_bind]
+    rw [pkStep, reqStep hNe, wrStep, reqStep (h.wr 0 (by decide)), wrStep, reqStep (h.wr 1 (by decide)),
+      sgStep, reqStep h.auth, bind_ok poolChk,
+      pkStep, reqStep (decide_eq_true h.core), pkStep, reqStep (decide_eq_true h.dex),
+      pkStep, reqStep (decide_eq_true h.market), pkStep, reqStep (decide_eq_true h.mint),
+      pkStep, reqStep (decide_eq_true h.record.1), dlStep, reqStep (beq_iff_eq.mpr h.record.2.1),
+      l32Step, reqStep (beq_iff_eq.mpr hRecMag), pkStep, reqStep (decide_eq_true h.bound),
+      pkStep, reqStep (decide_eq_true h.mine), l64Step]
+    have hMin : (if (width == 17) = true then loadU64 x 9 else pure 0) s = .ok (minimum s x width) s := by
+      unfold minimum
+      cases width == 17
+      all_goals rfl
+    rw [bind_ok hMin, reqStep (decide_eq_true h.pos), l64Step, l64Step,
+      reqStep (decide_eq_true h.backed), reqStep (decide_eq_true h.enough), reqStep (decide_eq_true totalPos),
+      l64Step, l64Step, l64Step, l64Step, l64Step, l64Step, l64Step, l64Step, l8Step, pkStep, dlStep]
+    have hCond1 : (decide (readPubkey s (ownerPtr (a 4)) = readPubkey s (keyPtr (a 9))) &&
+        decide (s.readU64 (a 4 + ABI.accDataLenOffset) ≥ MktOff.size)) = true := by
+      rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+      exact ⟨h.active, h.mktLen⟩
+    have hCond2 : (s.readU32 (m + MktOff.magic) == MAGIC_MARKET &&
+        s.readU64 (m + MktOff.marketId) == s.readU64 (p + InsPoolOff.marketId)) = true := by
+      rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
+      exact ⟨h.mktMagic, h.live⟩
+    have hIns : (if (decide (readPubkey s (ownerPtr (a 4)) = readPubkey s (keyPtr (a 9))) &&
+          decide (s.readU64 (a 4 + ABI.accDataLenOffset) ≥ MktOff.size)) = true then
+        (do
+          let t ← loadU32 m MktOff.magic
+          let id1 ← loadU64 m MktOff.marketId
+          let id2 ← loadU64 p InsPoolOff.marketId
+          if (t == MAGIC_MARKET && id1 == id2) = true then loadU64 m (poolCashOff kind) else pure 0)
+        else pure 0) s = .ok cash s := by
+      rw [ite_eq_left hCond1, l32Step, l64Step, l64Step, ite_eq_left hCond2]
+      rfl
+    rw [bind_ok hIns, wrStep, wrStep, wrStep, wrStep,
+      h.wr 3 (by decide), h.wr 4 (by decide), h.wr 5 (by decide), h.wr 7 (by decide),
+      bind_ok ((Token2022Specs.keyIsSplToken_spec (keyPtr (a 8)) _ s s).mpr ⟨rfl, rfl⟩),
+      bind_ok ((Token2022Specs.keyIsToken2022_spec (keyPtr (a 8)) _ s s).mpr ⟨rfl, rfl⟩)]
+    have hTok : (decide (accKey s (a 8) = splTokenProgId) || decide (accKey s (a 8) = splToken2022ProgId)) = true := by
+      rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+      exact h.token
+    change SvmStep.ok { rd with tokOk :=
+      (decide (accKey s (a 8) = splTokenProgId) || decide (accKey s (a 8) = splToken2022ProgId)) } s = SvmStep.ok rd s
+    rw [hTok]
+  have hComp : withdrawComputeEval rd s.slot = .ok plan := by
+    unfold withdrawComputeEval
+    simp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    have hCd : withdrawCheckCdEval rd s.slot = .ok () := by
+      unfold withdrawCheckCdEval Query.Scalar.add
+      by_cases hcool : cool > 0
+      · have hle := h.cooldown hcool
+        have hlt : (s.readU64 (r + InsRecOff.lastDepositSlot)).toNat + (cool).toNat < 2 ^ 64 :=
+          Nat.lt_of_le_of_lt hle s.slot.toNat_lt
+        have hge : s.slot ≥ s.readU64 (r + InsRecOff.lastDepositSlot) + cool :=
+          UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_of_eq (u64_add_toNat_noWrap hlt)) hle)
+        simp [rd, hcool, hlt, hge, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      · simp [rd, hcool, Pure.pure, Except.pure]
+    have hCap : withdrawCapEval rd s.slot = .ok cap := by
+      unfold withdrawCapEval Query.Scalar.mulDiv
+      simp only [rd, h.queued, pendPos, h.covered, h.mature, decide_true, Bool.not_true,
+        Bool.false_eq_true, ↓reduceIte]
+      have hne : s.readU64 (r + InsRecOff.pendingWithdrawShares) ≠ 0 := (UInt64.ne_of_lt pendPos).symm
+      have hfit : (burn).toNat * (s.readU64 (r + InsRecOff.exitCapPayout)).toNat /
+          (s.readU64 (r + InsRecOff.pendingWithdrawShares)).toNat < 2 ^ 64 :=
+        fit (s.readU64 (r + InsRecOff.exitCapPayout)) h.covered
+      rw [ite_eq_left ⟨hne, hfit⟩]
+      rfl
+    have hLive : (Query.Scalar.mulDiv rd.burn rd.ins rd.totSh).eval = .ok (proRata burn cash total) := by
+      dsimp only [Query.Scalar.mulDiv, rd]
+      have hne : total ≠ 0 := (UInt64.ne_of_lt totalPos).symm
+      have hfit : (burn).toNat * (cash).toNat / (total).toNat < 2 ^ 64 := fit cash enough
+      rw [ite_eq_left ⟨hne, hfit⟩]
+      rfl
+    have hGates : withdrawGatesEval rd plan.payout = .ok () := by
+      have hpEq : plan.payout = pay := rfl
+      unfold withdrawGatesEval
+      simp only [hpEq, rd, h.floor, h.payable, decide_true, Bool.not_true, Bool.false_eq_true,
+        ↓reduceIte, Pure.pure, Except.pure]
+    rw [hCd]
+    dsimp only
+    rw [hCap]
+    dsimp only
+    rw [hLive]
+    dsimp only
+    rw [hGates]
   unfold handleWithdraw
   refine (bind_ok peek).trans ?_
   unfold handleWithdrawK
   refine (bind_ok parse).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ ?_)).trans ?_
-  · rw [Bool.and_eq_true]
-    exact ⟨count, decide_eq_true h.packet⟩
+  refine (bind_ok (require_succeeds _ _ _ count)).trans ?_
   iterate 9 refine (bind_ok (nc _ (by decide))).trans ?_
   iterate 10 refine (bind_ok (nd _ (by decide))).trans ?_
-  iterate 2 refine (checked (fwd_isWritable _ _) (h.wr _ (by decide))).trans ?_
-  refine (checked (fwd_isSigner _ _) h.auth).trans ?_
-  refine (bind_ok poolChk).trans ?_
-  refine (sameKey h.core).trans ?_
-  refine (sameKey h.dex).trans ?_
-  refine (sameKey h.market).trans ?_
-  refine (sameKey h.mint).trans ?_
-  refine h.toExitInput.check.trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine minimum_read.trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.pos))).trans ?_
-  iterate 2 refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.backed))).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.enough))).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true totalPos))).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (cd _).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  rw [stackOnly_preserves_readU64 wf (inAccMem_sub h.poolMem (off := InsPoolOff.withdrawDelaySlots) (by decide))]
-  refine (bind_ok cq.run).trans ?_
-  refine (bind_ok (fwd_pubkeyEq _ _ _).run).trans ?_
-  refine (bind_ok (fwd_dataLen _ _).run).trans ?_
-  refine (bind_ok (AbstractInsuranceSpecs.marketCash_run ..)).trans ?_
-  rw [ite_eq_left live, value]
-  refine (bind_ok md.1.run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.floor))).trans ?_
-  refine (debit _).trans ?_
-  refine (congrFun (ite_eq_left h.payable) _).trans ?_
-  iterate 4 refine (checked (fwd_isWritable _ _) (writable _ (by decide))).trans ?_
-  refine (bind_ok tok).trans ?_
+  dsimp only [withdrawAction, Query.CpiUpdate2.run]
+  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.packet))).trans ?_
+  refine (bind_ok hQuery).trans ?_
+  refine (bind_ok ck.run).trans ?_
+  have hCompRun : (withdrawCompute rd s.slot).run v = .ok plan v := by
+    rw [(withdrawCompute rd s.slot).valid v]
+    change Query.result v (withdrawComputeEval rd s.slot) = .ok plan v
+    rw [hComp]
+    rfl
+  refine (bind_ok hCompRun).trans ?_
+  dsimp only [withdrawPoolWrites, withdrawReceiptWrites, LeanSVM.Writes.emit, withdrawAfter]
+  have hpEq : plan.payout = pay := rfl
+  have hTotEq : plan.newTotSh = total - burn := rfl
+  change (if plan.payout > 0 then _ else _ : SolanaM Unit) mid = _
+  rw [hpEq, ite_eq_left h.payable]
   unfold stage at invoke
   refine (invoke _).trans ?_
-  exact bind_ok (fwd_loadU8 _ _ _).run
+  rw [hTotEq, show rd.burn = burn from rfl, show rd.ins = cash from rfl,
+    show rd.bump = s.readU8 (p + InsPoolOff.bump) from rfl, bumpEq]
 
 open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.TxCpiFrameAuto LeanSVM.Verify.CpiCallerTransport
 

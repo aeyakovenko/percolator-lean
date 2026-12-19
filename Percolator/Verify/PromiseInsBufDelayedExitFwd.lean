@@ -531,6 +531,178 @@ theorem close_checked (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 = 
 
 end CloseReceipt
 
+section WithdrawZero
+
+open LeanSVM.Verify.CheckedDispatch
+open scoped LeanSVM.Verify.Query
+variable {dex dest mint vault token core : Pubkey} {w : WithdrawShape}
+
+local notation "wm" => withdrawMetas pool receipt owner dex mkt dest mint vault token core w
+local notation "ws" => Scope.mk pid (withdrawMetas pool receipt owner dex mkt dest mint vault token core w) sg
+local notation "wargs" => withdrawInput c pid pool receipt owner dex mkt dest mint vault token core sg ix w
+local notation "wact" => withdrawAction (InsPool.kind (poolOf c pool))
+local notation "wc" => withdrawLocalContract c pid pool receipt owner dex mkt dest mint vault token core sg ix w
+
+private abbrev wEntry (S : Prefix 10 c wm sg ix pid) (sp : UInt64) : SvmState :=
+  { S.slots.sPre with stackSp := sp }
+
+private theorem withdraw_required (S : Prefix 10 c wm sg ix pid) (i : WithdrawPos) :
+    S.slots.nonDup (withdrawIndex w i) = true := by
+  apply S.full
+  cases i
+  all_goals simp [withdrawIndex]
+
+private theorem withdraw_peek (S : Prefix 10 c wm sg ix pid) (sp : UInt64) :
+    TxExecState (fun _ => False) (peekPoolKind ACC_MEM_LO) (wEntry S sp) (poolOf c pool).kind (wEntry S sp) := by
+  have hv := Contract.stack_input sp S.slots.validInput
+  have facts := Query.decodeSlots S.slots (l := 0) (withdrawIndex w) (withdraw_required S)
+    (t := wEntry S sp) (MemStackOr.refl _ _) (Nat.zero_le _)
+  have dl : S.slots.sPre.readU64 (accPtr ACC_MEM_LO S.slots.specs 0 + ABI.accDataLenOffset) =
+      UInt64.ofNat (c.acctOrEmpty pool).data.size :=
+    (S.slots.slot_info (S.full ⟨0, by simp [withdrawMetas]⟩ (by simp))).2.2.2.2.2.2.1
+  have count : decide (UInt64.ofNat S.slots.specs.length ≥ 1) = true := by
+    refine decide_eq_true (UInt64.le_iff_toNat_le.mpr ?_)
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hv.lenLt64, TxSlotBundle.specs, txAccSpecs_length]
+    simp [withdrawMetas]
+  have len : (UInt64.ofNat (c.acctOrEmpty pool).data.size).toNat = (c.acctOrEmpty pool).data.size := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
+    exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ⟨pool, w.pool⟩ (by simp [withdrawMetas]))
+  apply fwd_of_eq
+  unfold peekPoolKind
+  rw [bind_ok hv.parseIxOnly_valid]
+  dsimp only
+  rw [bind_ok (fwd_dataLen ..).run]
+  rw [Contract.stack64, dl]
+  simp only [count, Bool.true_and, decide_eq_true_eq, gt_iff_lt, UInt64.lt_iff_toNat_lt, len]
+  split
+  · exact facts.byte .pool InsPoolOff.poolKind (by
+      change InsPoolOff.poolKind.toNat + 1 ≤ (UInt64.ofNat (c.acctOrEmpty pool).data.size).toNat
+      rwa [len])
+  rename_i short
+  have zero : (poolOf c pool).kind = 0 := dite_eq_right short
+  rw [zero]
+  rfl
+
+/-- Routing opcode-2 `InsuranceModule.dispatch` directly into `(withdrawAction kind).run getClockSlot`. -/
+theorem withdraw_route (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2) (sp : UInt64) :
+    InsuranceModule.dispatch ACC_MEM_LO (wEntry S sp) =
+      (wact).run InsuranceModule.getClockSlot (Query.slotCursor S.slots (withdrawIndex w)) (wEntry S sp) := by
+  have op := StrictInput.opcode S.bounds tag (by decide) pid sp
+  have hv := Contract.stack_input sp S.slots.validInput
+  have h10 : 10 ≤ S.slots.specs.length := by simp [TxSlotBundle.specs, withdrawMetas, txAccSpecs_length]
+  have count : decide (UInt64.ofNat S.slots.specs.length ≥ 10) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
+    (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt hv.lenLt64)).symm ▸ h10))
+  obtain ⟨parse, nc⟩ := TypedInsCpiForward.fwd_parse10_valid hv h10
+  have nd (j : Nat) (hj : j < 10) : InsuranceModule.requireNonDup (S.slots.slotPtr j) (wEntry S sp) =
+      .ok () (wEntry S sp) := by
+    have := hv.requireNonDup_at (k := j) (Nat.lt_of_lt_of_le hj h10)
+      (S.slots.hNonDup ⟨j, Nat.lt_of_lt_of_le hj (by simp [withdrawMetas])⟩ (S.full _ hj))
+      PErr.aliasedAccounts
+    exact this
+  refine Eq.trans (show _ = handleWithdraw ACC_MEM_LO (wEntry S sp) from dispatch_eq_of_opcode op) ?_
+  unfold handleWithdraw
+  rw [bind_ok (withdraw_peek S sp).run]
+  unfold handleWithdrawK
+  refine (bind_ok parse).trans ?_
+  dsimp only
+  refine (bind_ok (require_succeeds _ _ _ count)).trans ?_
+  iterate 9 refine (bind_ok (nc _ (by decide))).trans ?_
+  iterate 10 refine (bind_ok (nd _ (by decide))).trans ?_
+  apply congrArg (fun p => (wact).run InsuranceModule.getClockSlot p (wEntry S sp))
+  congr 1
+  funext i
+  cases i
+  all_goals rfl
+
+/-- On any reaped market (`c.accts mkt = none`), `withdrawAction.eval` forces `payout = 0`
+    for both queued (`delay > 0`) and instant (`delay = 0`) pools (#234). -/
+theorem withdraw_reaped_zero (reaped : c.accts mkt = none) (v : WithdrawRead) (res : WithdrawPlan)
+    (fs₁ fs₂ : Contract.Words) (ok : (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂)) :
+    res.payout = 0 := by
+  obtain ⟨_, hRead, hComp, _, _⟩ := (Query.CpiUpdate2.eval_ok ..).mp ok
+  svm_query_ok [withdrawAction, withdrawQuery, queryIsTokenProg] at hRead
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ins, hins, hEq⟩ := hRead
+  have hIns0 : ins = 0 := by
+    have hSz : ((wargs).acct .mkt).data.size = 0 := by
+      simp [withdrawInput, Query.inputs, withdrawMetas, withdrawIndex, Chain.acctOrEmpty, reaped]
+    unfold Query.branch at hins
+    rw [hSz] at hins
+    have hShort : ¬ (UInt64.ofNat 0 ≥ MktOff.size) := by decide
+    simp only [hShort, decide_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+      Pure.pure, Query.pure, Except.ok.injEq] at hins
+    exact hins.symm
+  have hvIns : v.ins = 0 := by
+    cases hEq
+    exact hIns0
+  dsimp only [withdrawAction, withdrawCompute, withdrawComputeEval] at hComp
+  simp only [Bind.bind, Except.bind, Pure.pure, Except.pure] at hComp
+  cases hcd : withdrawCheckCdEval v c.slot with
+  | error => simp [hcd] at hComp
+  | ok _ =>
+    rw [hcd] at hComp
+    dsimp only at hComp
+    cases hcap : withdrawCapEval v c.slot with
+    | error => simp [hcap] at hComp
+    | ok capLimit =>
+      rw [hcap] at hComp
+      dsimp only at hComp
+      have hLive : (Query.Scalar.mulDiv v.burn v.ins v.totSh).eval = .ok 0 ∨
+          (Query.Scalar.mulDiv v.burn v.ins v.totSh).eval = .error Err.arithmeticOverflow := by
+        simp only [Query.Scalar.mulDiv, hvIns, UInt64.toNat_zero, Nat.mul_zero, Nat.zero_div]
+        split
+        · exact Or.inl rfl
+        · exact Or.inr rfl
+      rcases hLive with hl | hl
+      · rw [hl] at hComp
+        dsimp only at hComp
+        cases hg : withdrawGatesEval v (mkWithdrawPlan v capLimit 0).payout with
+        | error => simp [hg] at hComp
+        | ok _ =>
+          rw [hg] at hComp
+          dsimp only at hComp
+          cases hComp
+          simp [mkWithdrawPlan]
+      · rw [hl] at hComp
+        cases hComp
+
+/-- Validated zero-payout `Withdraw` (`CpiUpdate2.verify_local`): covers forward zero-payout burn
+    on a reaped/mismatched market (#234) and instant (`delay = 0`) pools. -/
+theorem withdraw_zero_verified (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
+    {sp : UInt64} (room : StackRoom (wEntry S sp) 41) (align : sp.toNat % 8 = 0)
+    (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0) :
+    (wc).Validates (fun _ _ => False) ws c (InsuranceModule.dispatch ACC_MEM_LO (wEntry S sp)) := by
+  refine (wact).verify_local (withdraw_layout _) (withdraw_bounded _) S.slots (withdrawIndex w)
+    (withdraw_required S) sp c.slot ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1
+    (withdraw_route S tag sp) ?_
+  intro v res fs₁ fs₂ ok
+  have h0 := zero v res fs₁ fs₂ ok
+  dsimp only [withdrawAction, withdrawAfter]
+  rw [h0]
+  simp only [show ¬ ((0 : UInt64) > 0) from by decide, ↓reduceIte]
+  obtain ⟨t, hLog, hMem⟩ := Contract.logged EVT_INS_WITHDRAW v.burn 0 res.newTotSh v.ins _
+  exact ⟨t, hLog.run, hMem⟩
+
+/-- All outcomes of a zero-payout `Withdraw` (including reaped markets and instant pools) refine
+    `withdrawLocalContract`. -/
+theorem withdraw_zero_refines (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
+    (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0) :
+    (wc).Outcome (fun _ _ => False) ws c
+      (Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S.slots.sPre))
+      (executeChainTxn c pid InsuranceModule.dispatch wm sg ix).accts :=
+  Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
+    (withdraw_zero_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (by decide) zero)
+
+/-- Zero-payout `Withdraw` preserves `LedgerFunds` via `CpiUpdate2.ledger_local`. -/
+theorem withdraw_zero_ledger (S : Prefix 10 c wm sg ix pid) (tag : byteArrayRead ix 0 = 2)
+    (zero : ∀ v res fs₁ fs₂, (wact).eval wargs c.slot = .ok (v, res, fs₁, fs₂) → res.payout = 0)
+    (token : pid ≠ splTokenProgId) (initial : LedgerFunds c) :
+    LedgerFunds (executeChainTxn c pid InsuranceModule.dispatch wm sg ix) :=
+  (wact).ledger_local (withdrawIndex w) c.slot
+    (withdraw_zero_verified S tag (sp := STACK_MEM_HI) (S.room (by decide)) (by decide) zero)
+    token initial
+
+end WithdrawZero
+
 open Lean Elab Command in
 #eval show CommandElabM Unit from
   liftTermElabM (LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseInsBufDelayedExitFwd.")
