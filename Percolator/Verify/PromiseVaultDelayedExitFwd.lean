@@ -1,5 +1,6 @@
 import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.HandlerGuard
+import LeanSVM.Verify.VerifiedHandler
 /-
   Percolator.Verify.PromiseVaultDelayedExitFwd (#200 G3, #203)
   Compiled forward liveness of the `PercolatorVault` exit queue over any chain and `LocalTxSetup`, as committed
@@ -759,6 +760,81 @@ private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.
 
 end QueryContracts
 
+private theorem solBind_assoc {α β γ : Type} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ) :
+    ((m >>= f) >>= g) = (m >>= fun a => f a >>= g) := by
+  funext s
+  simp only [Bind.bind, SolanaM.bind]
+  cases m s with
+  | ok a t => rfl
+  | err e t => rfl
+
+private theorem solBind_pure {α β : Type} (a : α) (f : α → SolanaM β) :
+    (Pure.pure a >>= f) = f a := rfl
+
+private def parseVault5Raw (input : Ptr) :
+    SolanaM (UInt64 × AccountView × AccountView × AccountView × AccountView × AccountView ×
+      LeanSVM.ByteSlice × Ptr) := do
+  let (n, a0, ix, progId) ← LeanSVM.Input.parseIxOnly input
+  SolanaM.require (n >= 5) Err.invalidInstructionData
+  let a1 ← AccountView.nextCursor a0
+  let a2 ← AccountView.nextCursor a1
+  let a3 ← AccountView.nextCursor a2
+  let a4 ← AccountView.nextCursor a3
+  PercolatorVault.requireNonDup a0
+  PercolatorVault.requireNonDup a1
+  PercolatorVault.requireNonDup a2
+  PercolatorVault.requireNonDup a3
+  PercolatorVault.requireNonDup a4
+  pure (n, a0, a1, a2, a3, a4, ix, progId)
+
+private theorem parseVault5Raw_ok (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
+    {s : SvmState} (hMem : s.mem = (σ S).mem) :
+    parseVault5Raw ACC_MEM_LO s =
+      .ok (UInt64.ofNat ms.length, sp S 0, sp S 1, sp S 2, sp S 3, sp S 4,
+        TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr) s := by
+  have hv := validSerializedInput_of_mem_eq (s1 := σ S) (s2 := s) hMem S.slots.validInput
+  have h5s : 5 ≤ S.slots.specs.length := by simpa only [TxSlotBundle.specs, txAccSpecs_length] using h5
+  have g5 : decide (UInt64.ofNat S.slots.specs.length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
+    (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt hv.lenLt64)).symm ▸ h5s))
+  have nc (j : Nat) (hj : j < 4) : AccountView.nextCursor (sp S j) s = .ok (sp S (j + 1)) s :=
+    hv.nextCursor_at (Nat.lt_of_lt_of_le (Nat.lt_succ_of_lt hj) h5s)
+  have nd (j : Nat) (hj : j < 5) : PercolatorVault.requireNonDup (sp S j) s = .ok () s :=
+    nonDup_ok (s := s) (by
+      change s.mem (sp S j) = _
+      rw [hMem]
+      exact (S.facts j (by omega)).marker)
+  unfold parseVault5Raw
+  have hLenEq : S.slots.specs.length = ms.length := by simp [TxSlotBundle.specs, txAccSpecs_length]
+  rw [CheckedDispatch.bind_ok hv.parseIxOnly_valid]
+  dsimp only
+  rw [CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩)]
+  exact (CheckedDispatch.bind_ok (nc 0 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nc 1 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nc 2 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nc 3 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nd 0 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nd 1 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nd 2 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nd 3 (by decide))).trans
+    ((CheckedDispatch.bind_ok (nd 4 (by decide))).trans (by
+      rw [hLenEq]
+      rfl)))))))))
+
+private def parseVault5 {ι : Type}
+    (mkSlot : AccountView → AccountView → AccountView → AccountView → AccountView → ι → AccountView)
+    (input : Ptr) : SolanaM (Query.Cursor ι) :=
+  parseVault5Raw input >>= fun (_, a0, a1, a2, a3, a4, ix, progId) => pure ⟨mkSlot a0 a1 a2 a3 a4, ix, progId⟩
+
+private theorem parseVault5_ok {ι : Type}
+    (mkSlot : AccountView → AccountView → AccountView → AccountView → AccountView → ι → AccountView)
+    (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length) {s : SvmState} (hMem : s.mem = (σ S).mem)
+    (idx : ι → Fin ms.length)
+    (hIdx : ∀ i, mkSlot (sp S 0) (sp S 1) (sp S 2) (sp S 3) (sp S 4) i = S.slots.slotPtr (idx i)) :
+    parseVault5 mkSlot ACC_MEM_LO s = .ok (Query.slotCursor S.slots idx) s := by
+  simp only [parseVault5, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, parseVault5Raw_ok S h5 hMem]
+  exact congrArg (fun slot => SvmStep.ok (Query.Cursor.mk slot (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) s)
+    (funext hIdx)
+
 /-- **`RequestWithdrawVault` exists on an open portfolio**: for the receipt owner with `0 < req ≤ shares ≤
     totalShares`, no pending request and `PortfolioReady`, `dispatch` commits. The receipt queues `req` with its
     request slot, unlock slot `c.slot + withdrawDelaySlots` and the exit cap `floor(req * (capital + totalLockedMm) /
@@ -788,22 +864,14 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
         (Query.cursor S requestIndex) (σ S) := by
     refine (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans ?_
     change handleRequestWithdrawVault ACC_MEM_LO (σ S) = _
-    unfold handleRequestWithdrawVault
-    have g5 : decide (UInt64.ofNat (RM).length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr (by
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt S.count (by decide))]
-      exact (slot! : 5 ≤ (RM).length)))
-    rw [CheckedDispatch.bind_ok (TxForward.fwd_parseIxOnly S.slots).run]
-    dsimp only
-    rw [CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩),
-      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 0) slot!).run,
-      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 1) slot!).run,
-      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 2) slot!).run,
-      CheckedDispatch.bind_ok (TxForward.fwd_nextCursor S.slots (i := 3) slot!).run,
-      CheckedDispatch.bind_ok (nonDup_ok (S.facts 0 slot!).marker),
-      CheckedDispatch.bind_ok (nonDup_ok (S.facts 1 slot!).marker),
-      CheckedDispatch.bind_ok (nonDup_ok (S.facts 2 slot!).marker),
-      CheckedDispatch.bind_ok (nonDup_ok (S.facts 3 slot!).marker),
-      CheckedDispatch.bind_ok (nonDup_ok (S.facts 4 slot!).marker)]
+    have hEq : handleRequestWithdrawVault ACC_MEM_LO (σ S) =
+        (parseVault5Raw ACC_MEM_LO >>= fun (n, v, r, o, p, q, ix, pid) =>
+          PercolatorVault.requestAction.run (requestClock n v p q)
+            ⟨fun i : RequestPos => match i with
+              | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q, ix, pid⟩) (σ S) := by
+      simp only [handleRequestWithdrawVault, parseVault5Raw, solBind_assoc, solBind_pure]
+      rfl
+    rw [hEq, CheckedDispatch.bind_ok (parseVault5Raw_ok S slot! rfl)]
     exact congrArg (fun cur => PercolatorVault.requestAction.run
         (requestClock (UInt64.ofNat (RM).length) (sp S 0) (sp S 3) (sp S 4)) cur (σ S)) (by
       congr 1
@@ -1125,9 +1193,12 @@ theorem cancelVaultAmmExit_sound {x : Query.Inputs AmmExitPos} {bump : UInt8}
 abbrev sPreCpi (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler) : SvmState :=
   { σ S with cpiHandler := cpiH }
 
-private theorem sPreCpi_validInput (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler) :
-    ValidSerializedInput (sPreCpi S cpiH) ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
-  validSerializedInput_of_mem_eq (s1 := σ S) (s2 := sPreCpi S cpiH) rfl S.slots.validInput
+private theorem ammExit_op (S : LocalTxSetup c ms sg ix pid) (cpiH : VerifyCpiHandler)
+    (op : UInt8) (tag : byteArrayRead ix 0 = op) (packet : 0 < ix.size) :
+    CheckedDispatch.OpcodeInput op ACC_MEM_LO (sPreCpi S cpiH) := by
+  have hv := validSerializedInput_of_mem_eq (s1 := σ S) (s2 := sPreCpi S cpiH) rfl S.slots.validInput
+  have hInj := SvmStep.ok.inj (S.slots.validInput.parseIxOnly_valid.symm.trans (TxBuilderAuto.parseIxOnly_ok S.slots))
+  exact ⟨_, _, _, _, hInj.1 ▸ hv.parseIxOnly_valid, S.ixLen ▸ packet, (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
 
 private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 : 5 ≤ ms.length)
     (cpiH : VerifyCpiHandler) (q : Query AmmExitPos 0 UInt8) (bound : ∀ x, q.bounded x) (op : UInt8) :
@@ -1137,45 +1208,21 @@ private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 :
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
           (AccountView.keyPtr (sp S 0)) bump op (sPreCpi S cpiH) := by
-  let s0 := sPreCpi S cpiH
-  have hv := sPreCpi_validInput S cpiH
-  have h5s : 5 ≤ S.slots.specs.length := by
-    simpa only [TxSlotBundle.specs, txAccSpecs_length] using h5
-  have g5 : decide (UInt64.ofNat S.slots.specs.length ≥ 5) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
-    (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt hv.lenLt64)).symm ▸ h5s))
-  have nc (j : Nat) (hj : j < 4) : AccountView.nextCursor (sp S j) s0 = .ok (sp S (j + 1)) s0 :=
-    hv.nextCursor_at (Nat.lt_of_lt_of_le (Nat.lt_succ_of_lt hj) h5s)
-  have nd (j : Nat) (hj : j < 5) : PercolatorVault.requireNonDup (sp S j) s0 = .ok () s0 :=
-    nonDup_ok (s := s0) (S.facts j (by omega)).marker
-  unfold runVaultAmmExit
-  refine (CheckedDispatch.bind_ok hv.parseIxOnly_valid).trans ?_
-  dsimp only
-  refine (CheckedDispatch.bind_ok ((require_ok_iff _ _ () _ _).mpr ⟨g5, rfl⟩)).trans ?_
-  refine (CheckedDispatch.bind_ok (nc 0 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nc 1 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nc 2 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nc 3 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nd 0 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nd 1 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nd 2 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nd 3 (by decide))).trans ?_
-  refine (CheckedDispatch.bind_ok (nd 4 (by decide))).trans ?_
-  have hDec := Query.decode_after (t := s0) S (ammExitIndex h5) (fun _ _ => rfl) (Nat.zero_le _)
-  have hValid := q.valid hDec (bound _)
-  simp only [Bind.bind, SolanaM.bind]
-  have hRun : q.run (⟨fun i : AmmExitPos => match i with
-      | .vault => sp S 0
-      | .vaultPfl => sp S (0 + 1)
-      | .vaultAuthPda => sp S (1 + 1)
-      | .matcherProg => sp S (2 + 1)
-      | .ammCtx => sp S (3 + 1), TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor AmmExitPos) s0 =
-      Query.result s0 (q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5))) := by
-    rw [← hValid]
-    congr 2
-    funext i
-    cases i
-    all_goals rfl
-  erw [hRun]
+  let mkSlot (v p a m x : AccountView) : AmmExitPos → AccountView
+    | .vault => v | .vaultPfl => p | .vaultAuthPda => a | .matcherProg => m | .ammCtx => x
+  have hEq : runVaultAmmExit q op ACC_MEM_LO (sPreCpi S cpiH) =
+      (parseVault5 mkSlot ACC_MEM_LO >>= fun cur => q.run cur >>= fun bump =>
+        cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
+          (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op) (sPreCpi S cpiH) := by
+    simp only [runVaultAmmExit, parseVault5, parseVault5Raw, mkSlot, solBind_assoc, solBind_pure]
+    rfl
+  rw [hEq, VerifiedHandler.cursor_query_bind_eq (s := sPreCpi S cpiH) S.slots (ammExitIndex h5) q
+    (fun cur bump => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
+      (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op)
+    (parseVault5_ok mkSlot S h5 (s := sPreCpi S cpiH) rfl (ammExitIndex h5) fun i => by
+      cases i
+      all_goals rfl)
+    (fun _ => S.nonDup _) (Query.Update.memStackOr_of_mem_eq rfl) (Nat.zero_le _) (bound _)]
   cases q.eval (Query.inputs c ms sg ix pid (ammExitIndex h5)) with
   | error e => rfl
   | ok bump => rfl
@@ -1190,13 +1237,8 @@ theorem vault_request_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 
       | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump 3 (sPreCpi S cpiH) := by
-  have hOp : CheckedDispatch.OpcodeInput 7 ACC_MEM_LO (sPreCpi S cpiH) := by
-    have hv := sPreCpi_validInput S cpiH
-    have hInj := SvmStep.ok.inj (S.slots.validInput.parseIxOnly_valid.symm.trans (TxBuilderAuto.parseIxOnly_ok S.slots))
-    exact ⟨_, _, _, _, hInj.1 ▸ hv.parseIxOnly_valid, S.ixLen ▸ packet,
-      (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
-  exact (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans
+          (AccountView.keyPtr (sp S 0)) bump 3 (sPreCpi S cpiH) :=
+  (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (ammExit_op S cpiH 7 tag packet)).trans
     (runVaultAmmExit_eq_query S h5 cpiH _ requestVaultAmmExit_bounded 3)
 
 /-- Any succeeding `PercolatorVault.dispatch` Op 7 (`RequestVaultAmmExit`) under any CPI handler
@@ -1221,13 +1263,8 @@ theorem vault_cancel_amm_exit_dispatch (S : LocalTxSetup c ms sg ix pid) (h5 : 5
       | .error e => .err e (sPreCpi S cpiH)
       | .ok bump =>
         cpiVaultAmmExit (sp S 3) (sp S 4) (sp S 1) (sp S 2)
-          (AccountView.keyPtr (sp S 0)) bump 4 (sPreCpi S cpiH) := by
-  have hOp : CheckedDispatch.OpcodeInput 8 ACC_MEM_LO (sPreCpi S cpiH) := by
-    have hv := sPreCpi_validInput S cpiH
-    have hInj := SvmStep.ok.inj (S.slots.validInput.parseIxOnly_valid.symm.trans (TxBuilderAuto.parseIxOnly_ok S.slots))
-    exact ⟨_, _, _, _, hInj.1 ▸ hv.parseIxOnly_valid, S.ixLen ▸ packet,
-      (u64_add_0 _ ▸ S.ixByte 0 packet).trans tag⟩
-  exact (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).trans
+          (AccountView.keyPtr (sp S 0)) bump 4 (sPreCpi S cpiH) :=
+  (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode (ammExit_op S cpiH 8 tag packet)).trans
     (runVaultAmmExit_eq_query S h5 cpiH _ cancelVaultAmmExit_bounded 4)
 
 /-- Any succeeding `PercolatorVault.dispatch` Op 8 (`CancelVaultAmmExit`, Issue #189) under any

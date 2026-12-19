@@ -5113,6 +5113,66 @@ private theorem vault_after_run
   rw [beq_false_of_ne hPartial]
   exact hRun
 
+private theorem withdrawVault_disabled_validates {a : Contract} {pda : Pubkey → Pubkey → Prop}
+    (S : Prefix (11 + m) c wm sg ix pid) (hLenM : 11 + m ≤ wm.length)
+    (tag : byteArrayRead ix 0 = 3) (sp : UInt64) (runtime : VerifyCpiHandler) (linked : List (List UInt8))
+    (en : ¬ (vaultWithdrawLocal c wm sg ix pid (Nat.le_trans (Nat.le_add_right 11 m) hLenM)).Enabled
+      (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty)
+    (hNotEn : ¬ a.Enabled pda ⟨pid, wm, sg⟩ c.acctOrEmpty) :
+    a.Validates pda ⟨pid, wm, sg⟩ c
+      (PercolatorVault.dispatch ACC_MEM_LO (swapCpi runtime linked (vEntry S sp))) := by
+  let hLen : 11 ≤ wm.length := Nat.le_trans (Nat.le_add_right 11 m) hLenM
+  let st := swapCpi runtime linked (vEntry S sp)
+  let hFull := withdrawVault_required S (by omega) hLen
+  have hErr : ∃ e, (withdrawAction (UInt64.ofNat wm.length)).eval
+      (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot = .error e := by
+    cases hEv : (withdrawAction (UInt64.ofNat wm.length)).eval
+        (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot with
+    | error e => exact ⟨e, rfl⟩
+    | ok r =>
+      exact absurd ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
+        (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
+        (withdrawVaultIndex hLen) c.slot).mpr ⟨r, hEv⟩) en
+  obtain ⟨e, hEv⟩ := hErr
+  rw [withdrawVault_route_mem (n := 11 + m) S (by omega) hLen tag sp (st := st) rfl]
+  cases hClk : withdrawClock (UInt64.ofNat wm.length) (S.slots.slotPtr 0) (S.slots.slotPtr 5)
+      (S.slots.slotPtr 10) st with
+  | ok curClk wClk =>
+    have hSlotEq : curClk = c.slot := withdrawClock_slot_of_ok hClk
+    obtain ⟨t, hErrRun⟩ := (withdrawAction (UInt64.ofNat wm.length)).run_error (withdrawVault_bounded _)
+      (x := Query.inputs c wm sg ix pid (withdrawVaultIndex hLen))
+      (p := Query.slotCursor S.slots (withdrawVaultIndex hLen)) S.slots.ixSlice_len_toNat
+      (Query.decodeSlots (t := st) S.slots (withdrawVaultIndex hLen) hFull (fun _ _ => rfl))
+      (hSlotEq ▸ hClk) hEv
+    rw [hErrRun]
+    exact .err hNotEn
+  | err eClk tClk =>
+    unfold Query.CpiUpdate2.run
+    by_cases hIx : decide ((Query.slotCursor S.slots (withdrawVaultIndex hLen)).ix.len ≥ (9 : UInt64)) = true
+    · rw [bind_ok (require_succeeds _ _ _ hIx)]
+      have hIxGe : (9 : UInt64).toNat ≤ ix.size := by
+        have h1 := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hIx)
+        change (9 : UInt64).toNat ≤ S.slots.ixSlice.len.toNat at h1
+        rwa [S.slots.ixSlice_len_toNat] at h1
+      have hDec := Query.decodeSlots (t := st) S.slots (withdrawVaultIndex hLen) hFull (fun _ _ => rfl) hIxGe
+      have hValRd := (withdrawAction (UInt64.ofNat wm.length)).read.valid hDec (withdrawVault_bounded _ _ hIxGe)
+      cases hRd : (withdrawAction (UInt64.ofNat wm.length)).read.eval
+          (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) with
+      | error eR =>
+        rw [hRd] at hValRd
+        simp only [Bind.bind, SolanaM.bind, hValRd, Query.result]
+        exact .err hNotEn
+      | ok a =>
+        rw [hRd] at hValRd
+        simp only [Bind.bind, SolanaM.bind, hValRd, Query.result, hClk]
+        exact .err hNotEn
+    · have hFail :
+          SolanaM.require (decide ((Query.slotCursor S.slots (withdrawVaultIndex hLen)).ix.len ≥ (9 : UInt64)))
+            Err.invalidInstructionData st = .err Err.invalidInstructionData st := by
+        simp only [SolanaM.require, ite_eq_right hIx, SolanaM.fail]
+      simp only [Bind.bind, SolanaM.bind, hFail]
+      exact .err hNotEn
+
 /-- Full `Query.CpiUpdate2.verify_cpi` instantiation for positive-payout partial `WithdrawVault`,
     discharging both `after_req` and `after_ok` strictly from pre-state `VaultCoreLedger` facts
     with zero `Admitted`, `CalleeFunds`, post-call `ExitGate`, or `CoreRely` premises.
@@ -5164,67 +5224,13 @@ theorem withdrawVault_cpi_validates
           (withdrawVault_bounded _) S.slots (withdrawVaultIndex hLen) hFull sp c.slot hClkExec hEv).2
         exact vault_after_run S hLenM en posPay ledger cfg member hClkRoom hClkExec.mem hClkCfg hClkAlloc hClkSlot
           hEv hPayPlan hPartPlan midEnc)
-  · have hErr : ∃ e, (withdrawAction (UInt64.ofNat wm.length)).eval
-        (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot = .error e := by
-      cases hEv : (withdrawAction (UInt64.ofNat wm.length)).eval
-          (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot with
-      | error e => exact ⟨e, rfl⟩
-      | ok r =>
-        exact absurd ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
-          (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
-          (withdrawVaultIndex hLen) c.slot).mpr ⟨r, hEv⟩) en
-    obtain ⟨e, hEv⟩ := hErr
-    have hRunSt := withdrawVault_route_mem (n := 11 + m) S (by omega) hLen tag sp (st := st) rfl
-    have hNotFull : ¬ (vaultWithdrawFull c wm sg ix pid hLenM pay).Enabled
-        (vaultWithdrawPda pid (wm[10]'(by omega)).key (wm[6]'(by omega)).key (wm[8]'(by omega)).key)
-        ⟨pid, wm, sg⟩ c.acctOrEmpty := fun hEn =>
+  · exact withdrawVault_disabled_validates S hLenM tag sp runtime linked en fun hEn =>
       en ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
         (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
         (withdrawVaultIndex hLen) c.slot).mpr
         ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
           (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
           (withdrawVaultIndex hLen) c.slot).mp hEn.1))
-    dsimp only
-    change (vaultWithdrawFull c wm sg ix pid hLenM pay).Validates _ _ _ (PercolatorVault.dispatch ACC_MEM_LO st)
-    rw [hRunSt]
-    cases hClk : withdrawClock (UInt64.ofNat wm.length) (S.slots.slotPtr 0) (S.slots.slotPtr 5)
-        (S.slots.slotPtr 10) st with
-    | ok curClk wClk =>
-      have hSlotEq : curClk = c.slot := withdrawClock_slot_of_ok hClk
-      obtain ⟨t, hErrRun⟩ := (withdrawAction (UInt64.ofNat wm.length)).run_error (withdrawVault_bounded _)
-        (x := Query.inputs c wm sg ix pid (withdrawVaultIndex hLen))
-        (p := Query.slotCursor S.slots (withdrawVaultIndex hLen)) S.slots.ixSlice_len_toNat
-        (Query.decodeSlots (t := st) S.slots (withdrawVaultIndex hLen) hFull (fun _ _ => rfl))
-        (hSlotEq ▸ hClk) hEv
-      rw [hErrRun]
-      exact .err hNotFull
-    | err eClk tClk =>
-      unfold Query.CpiUpdate2.run
-      by_cases hIx : decide ((Query.slotCursor S.slots (withdrawVaultIndex hLen)).ix.len ≥ (9 : UInt64)) = true
-      · rw [bind_ok (require_succeeds _ _ _ hIx)]
-        have hIxGe : (9 : UInt64).toNat ≤ ix.size := by
-          have h1 := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hIx)
-          change (9 : UInt64).toNat ≤ S.slots.ixSlice.len.toNat at h1
-          rwa [S.slots.ixSlice_len_toNat] at h1
-        have hDec := Query.decodeSlots (t := st) S.slots (withdrawVaultIndex hLen) hFull (fun _ _ => rfl) hIxGe
-        have hValRd := (withdrawAction (UInt64.ofNat wm.length)).read.valid hDec
-          (withdrawVault_bounded _ _ hIxGe)
-        cases hRd : (withdrawAction (UInt64.ofNat wm.length)).read.eval
-            (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) with
-        | error eR =>
-          rw [hRd] at hValRd
-          simp only [Bind.bind, SolanaM.bind, hValRd, Query.result]
-          exact .err hNotFull
-        | ok a =>
-          rw [hRd] at hValRd
-          simp only [Bind.bind, SolanaM.bind, hValRd, Query.result, hClk]
-          exact .err hNotFull
-      · have hFail :
-            SolanaM.require (decide ((Query.slotCursor S.slots (withdrawVaultIndex hLen)).ix.len ≥ (9 : UInt64)))
-              Err.invalidInstructionData st = .err Err.invalidInstructionData st := by
-          simp only [SolanaM.require, ite_eq_right hIx, SolanaM.fail]
-        simp only [Bind.bind, SolanaM.bind, hFail]
-        exact .err hNotFull
 
 private theorem local_burns_apply
     (S : Prefix (11 + m) c wm sg ix pid) (hLenM : 11 + m ≤ wm.length)
@@ -5413,6 +5419,151 @@ def WithdrawSettled (c : Chain) (wm : List TxAccMeta) (sg : List Pubkey) (ix : B
        `UInt64` and exact `Nat`), tied to `dest.splOwner = owner = receipt.owner`.
     5. `LedgerFunds` is preserved (`CpiUpdate2.ledger_cpi`) and every third-party owner outside
        `{pid, core, splTokenProgId}` satisfies `Contract.Protects` (`CpiUpdate2.protects_cpi`). -/
+private theorem withdrawVault_core_effects
+    (S : Prefix (11 + m) c wm sg ix pid) (hLenM : 11 + m ≤ wm.length) {pay : UInt64}
+    (ledger : VaultCoreLedger S hLenM stack linked pay)
+    (hSzP : (c.acctOrEmpty (wm[5]'(by omega)).key).data.size = PflOff.size.toNat)
+    (hCoreTok : (wm[10]'(by omega)).key ≠ splTokenProgId)
+    {preDb : AccountDb} {c' : Chain}
+    (hPreDex : preDb (wm[4]'(by omega)).key = c.acctOrEmpty (wm[4]'(by omega)).key)
+    (hPrePfl : preDb (wm[5]'(by omega)).key = c.acctOrEmpty (wm[5]'(by omega)).key)
+    (hPreV : preDb (wm[8]'(by omega)).key = c.acctOrEmpty (wm[8]'(by omega)).key)
+    (hPreDst : preDb (wm[3]'(by omega)).key = c.acctOrEmpty (wm[3]'(by omega)).key)
+    (hDexPost : c'.acctOrEmpty (wm[4]'(by omega)).key =
+      (coreCollatContract (wm[4]'(by omega)).key (wm[5]'(by omega)).key (wm[7]'(by omega)).key
+        (wm[8]'(by omega)).key (wm[3]'(by omega)).key preDb pay).apply preDb (wm[4]'(by omega)).key)
+    (hPflPost : c'.acctOrEmpty (wm[5]'(by omega)).key =
+      (coreCollatContract (wm[4]'(by omega)).key (wm[5]'(by omega)).key (wm[7]'(by omega)).key
+        (wm[8]'(by omega)).key (wm[3]'(by omega)).key preDb pay).apply preDb (wm[5]'(by omega)).key)
+    (hVPost : c'.acctOrEmpty (wm[8]'(by omega)).key =
+      (coreCollatContract (wm[4]'(by omega)).key (wm[5]'(by omega)).key (wm[7]'(by omega)).key
+        (wm[8]'(by omega)).key (wm[3]'(by omega)).key preDb pay).apply preDb (wm[8]'(by omega)).key)
+    (hDstPost : c'.acctOrEmpty (wm[3]'(by omega)).key =
+      (coreCollatContract (wm[4]'(by omega)).key (wm[5]'(by omega)).key (wm[7]'(by omega)).key
+        (wm[8]'(by omega)).key (wm[3]'(by omega)).key preDb pay).apply preDb (wm[3]'(by omega)).key) :
+    let owner := (wm[2]'(by omega)).key
+    let dest := (wm[3]'(by omega)).key
+    let dex := (wm[4]'(by omega)).key
+    let pfl := (wm[5]'(by omega)).key
+    let auth := (wm[6]'(by omega)).key
+    let mint := (wm[7]'(by omega)).key
+    let dexVault := (wm[8]'(by omega)).key
+    let core := (wm[10]'(by omega)).key
+    let body := coreCollatContract dex pfl mint dexVault dest preDb pay
+    byteArrayReadU64 (c'.acctOrEmpty dex).data Dex.totalCapitalOff.toNat =
+      byteArrayReadU64 (c.acctOrEmpty dex).data Dex.totalCapitalOff.toNat - pay ∧
+    (byteArrayReadU64 (c'.acctOrEmpty dex).data Dex.totalCapitalOff.toNat).toNat =
+      (byteArrayReadU64 (c.acctOrEmpty dex).data Dex.totalCapitalOff.toNat).toNat - pay.toNat ∧
+    byteArrayReadU64 (c'.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat =
+      byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat - pay ∧
+    (byteArrayReadU64 (c'.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat).toNat =
+      (byteArrayReadU64 (c.acctOrEmpty dex).data Dex.vaultBalanceOff.toNat).toNat - pay.toNat ∧
+    byteArrayReadU64 (c'.acctOrEmpty pfl).data PortfolioHeader.capitalOff.toNat =
+      byteArrayReadU64 (c.acctOrEmpty pfl).data PortfolioHeader.capitalOff.toNat - pay ∧
+    (byteArrayReadU64 (c'.acctOrEmpty pfl).data PortfolioHeader.capitalOff.toNat).toNat =
+      (byteArrayReadU64 (c.acctOrEmpty pfl).data PortfolioHeader.capitalOff.toNat).toNat - pay.toNat ∧
+    (c'.acctOrEmpty dexVault).splAmount = (c.acctOrEmpty dexVault).splAmount - pay ∧
+    (c'.acctOrEmpty dexVault).splAmount.toNat = (c.acctOrEmpty dexVault).splAmount.toNat - pay.toNat ∧
+    (c'.acctOrEmpty dest).splAmount = (c.acctOrEmpty dest).splAmount + pay ∧
+    (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + pay.toNat ∧
+    (c'.acctOrEmpty dest).splOwner = owner ∧
+    body.SplNativeSafe
+      (coreCollatScope core dex pfl auth dest mint dexVault (wm[9]'(by omega)).key (vaultTrailKeys hLenM)) preDb ∧
+    (∀ k, k ≠ dex → k ≠ pfl → k ≠ dexVault → k ≠ dest → body.apply preDb k = preDb k) := by
+  let owner := (wm[2]'(by omega)).key
+  let dest := (wm[3]'(by omega)).key
+  let dex := (wm[4]'(by omega)).key
+  let pfl := (wm[5]'(by omega)).key
+  let auth := (wm[6]'(by omega)).key
+  let mint := (wm[7]'(by omega)).key
+  let dexVault := (wm[8]'(by omega)).key
+  let core := (wm[10]'(by omega)).key
+  let body := coreCollatContract dex pfl mint dexVault dest preDb pay
+  have hKn (i j : Nat) (hi : i < 11 + m) (hj : j < 11 + m) (hne : i ≠ j) := prefix_key_ne S hLenM hi hj hne
+  have hEff := PromiseCoreDebitFwd.coreCollatContract_apply_effects
+    (db := preDb) (dex := dex) (pfl := pfl) (mint := mint) (vault := dexVault) (dst := dest) (amt := pay)
+    (hPreDex.symm ▸ ledger.dexSize) (hPrePfl.symm ▸ hSzP)
+    (hPreV.symm ▸ ledger.transfer.srcSize) (hPreDst.symm ▸ ledger.transfer.dstSize)
+    (hKn 4 5 (by omega) (by omega) (by decide)) (hKn 8 3 (by omega) (by omega) (by decide))
+    (hKn 8 4 (by omega) (by omega) (by decide)) (hKn 8 5 (by omega) (by omega) (by decide))
+    (hKn 3 4 (by omega) (by omega) (by decide)) (hKn 3 5 (by omega) (by omega) (by decide))
+  have hNat := PromiseCoreDebitFwd.coreCollatContract_apply_nat_exact
+    (db := preDb) (dex := dex) (pfl := pfl) (mint := mint) (vault := dexVault) (dst := dest) (amt := pay)
+    (hPreDex.symm ▸ ledger.dexSize) (hPrePfl.symm ▸ hSzP)
+    (hPreV.symm ▸ ledger.transfer.srcSize) (hPreDst.symm ▸ ledger.transfer.dstSize)
+    (hKn 4 5 (by omega) (by omega) (by decide)) (hKn 8 3 (by omega) (by omega) (by decide))
+    (hKn 8 4 (by omega) (by omega) (by decide)) (hKn 8 5 (by omega) (by omega) (by decide))
+    (hKn 3 4 (by omega) (by omega) (by decide)) (hKn 3 5 (by omega) (by omega) (by decide))
+    (hPreDex.symm ▸ ledger.dexTotalCap) (hPreDex.symm ▸ ledger.dexBalance)
+    (hPrePfl.symm ▸ ledger.pflCapital) (hPreV.symm ▸ UInt64.le_iff_toNat_le.mpr ledger.transfer.debit)
+    (hPreDst.symm ▸ ledger.transfer.credit)
+  let dW := Contract.words dex
+    [(Dex.totalCapitalOff, byteArrayReadU64 (preDb dex).data Dex.totalCapitalOff.toNat - pay),
+     (Dex.vaultBalanceOff, byteArrayReadU64 (preDb dex).data Dex.vaultBalanceOff.toNat - pay)]
+  let pW := Contract.words pfl
+    [(PortfolioHeader.capitalOff, byteArrayReadU64 (preDb pfl).data PortfolioHeader.capitalOff.toNat - pay)]
+  have hPreDV2 : pW.apply (dW.apply preDb) dexVault = c.acctOrEmpty dexVault := by
+    rw [words_apply_other pfl dexVault _ _ (hKn 8 5 (by omega) (by omega) (by decide)),
+      words_apply_other dex dexVault _ _ (hKn 8 4 (by omega) (by omega) (by decide)), hPreV]
+  have hPreDst2 : pW.apply (dW.apply preDb) dest = c.acctOrEmpty dest := by
+    rw [words_apply_other pfl dest _ _ (hKn 3 5 (by omega) (by omega) (by decide)),
+      words_apply_other dex dest _ _ (hKn 3 4 (by omega) (by omega) (by decide)), hPreDst]
+  have hDestOwn : (c'.acctOrEmpty dest).splOwner = owner := by
+    rw [hDstPost]
+    have hD1 : body.apply preDb dest =
+        { c.acctOrEmpty dest with
+          data := patch (c.acctOrEmpty dest).data 64 (u64ToLeBytes ((c.acctOrEmpty dest).splAmount + pay)) } := by
+      have hNe38 : (dest = dexVault) = False := eq_false (hKn 3 8 (by omega) (by omega) (by decide))
+      dsimp only [body, coreCollatContract, Contract.splTransfer, Contract.apply]
+      change ((Contract.store dest 64 (u64ToLeBytes ((preDb dest).splAmount + pay))).apply
+        ((Contract.store dexVault 64 (u64ToLeBytes ((preDb dexVault).splAmount - pay))).apply
+          (pW.apply (dW.apply preDb)))) dest = _
+      simp only [Contract.apply, hNe38, hPreDst2, ↓reduceIte]
+      rw [hPreDst]
+    rw [hD1]
+    exact (splOwner_patch_64 _ _ ledger.transfer.dstSize).trans ledger.destOwner
+  have hSafeBody : body.SplNativeSafe
+      (coreCollatScope core dex pfl auth dest mint dexVault (wm[9]'(by omega)).key (vaultTrailKeys hLenM)) preDb := by
+    refine .seq (.foreign ⟨hCoreTok, hCoreTok, hCoreTok⟩)
+      (.seq (.foreign ⟨hCoreTok, hCoreTok⟩) (.invoke ?_))
+    have hSplEq : Contract.splTransfer preDb dexVault dest pay =
+        Contract.splTransfer (pW.apply (dW.apply preDb)) dexVault dest pay := by
+      simp only [Contract.splTransfer, hPreDV2, hPreDst2]
+      rw [hPreV, hPreDst]
+    rw [hSplEq]
+    exact Contract.splTransfer_splNativeSafe
+      (fun hNat0 => by
+        rw [hPreDV2] at hNat0
+        have hN := hNat0.2.2
+        rw [ledger.transfer.srcNative] at hN
+        exact absurd hN (by decide))
+      (fun hNat0 => by
+        rw [hPreDst2] at hNat0
+        have hN := hNat0.2.2
+        rw [ledger.transfer.dstNative] at hN
+        exact absurd hN (by decide))
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hDestOwn, hSafeBody, hEff.2.2.2.2.2.2.2⟩
+  · rw [hDexPost, ← hPreDex]
+    exact hEff.1
+  · rw [hDexPost, ← hPreDex]
+    exact hNat.1
+  · rw [hDexPost, ← hPreDex]
+    exact hEff.2.1
+  · rw [hDexPost, ← hPreDex]
+    exact hNat.2.1
+  · rw [hPflPost, ← hPrePfl]
+    exact hEff.2.2.1
+  · rw [hPflPost, ← hPrePfl]
+    exact hNat.2.2.1
+  · rw [hVPost, ← hPreV]
+    exact hEff.2.2.2.2.2.1
+  · rw [hVPost, ← hPreV]
+    exact hNat.2.2.2.1
+  · rw [hDstPost, ← hPreDst]
+    exact hEff.2.2.2.2.2.2.1
+  · rw [hDstPost, ← hPreDst]
+    exact hNat.2.2.2.2
+
 theorem withdrawVault_cpi_settled
     (S : Prefix (11 + m) c wm sg ix pid) (hLenM : 11 + m ≤ wm.length)
     (tag : byteArrayRead ix 0 = 3)
@@ -5491,94 +5642,21 @@ theorem withdrawVault_cpi_settled
   have hLiveDst : (c.acctOrEmpty dest).lamports ≠ 0 := live_of_data_pos funded (by
     rw [ledger.transfer.dstSize]
     decide)
-  have hEff := PromiseCoreDebitFwd.coreCollatContract_apply_effects
-    (db := (vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)
-    (dex := dex) (pfl := pfl) (mint := mint) (vault := dexVault) (dst := dest) (amt := pay)
-    (hMidDex.symm ▸ ledger.dexSize) (hMidPfl.symm ▸ hSzP)
-    (hMidDV.symm ▸ ledger.transfer.srcSize) (hMidDst.symm ▸ ledger.transfer.dstSize)
-    (hKn 4 5 (by omega) (by omega) (by decide)) (hKn 8 3 (by omega) (by omega) (by decide))
-    (hKn 8 4 (by omega) (by omega) (by decide)) (hKn 8 5 (by omega) (by omega) (by decide))
-    (hKn 3 4 (by omega) (by omega) (by decide)) (hKn 3 5 (by omega) (by omega) (by decide))
-  have hNat := PromiseCoreDebitFwd.coreCollatContract_apply_nat_exact
-    (db := (vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)
-    (dex := dex) (pfl := pfl) (mint := mint) (vault := dexVault) (dst := dest) (amt := pay)
-    (hMidDex.symm ▸ ledger.dexSize) (hMidPfl.symm ▸ hSzP)
-    (hMidDV.symm ▸ ledger.transfer.srcSize) (hMidDst.symm ▸ ledger.transfer.dstSize)
-    (hKn 4 5 (by omega) (by omega) (by decide)) (hKn 8 3 (by omega) (by omega) (by decide))
-    (hKn 8 4 (by omega) (by omega) (by decide)) (hKn 8 5 (by omega) (by omega) (by decide))
-    (hKn 3 4 (by omega) (by omega) (by decide)) (hKn 3 5 (by omega) (by omega) (by decide))
-    (hMidDex.symm ▸ ledger.dexTotalCap) (hMidDex.symm ▸ ledger.dexBalance)
-    (hMidPfl.symm ▸ ledger.pflCapital) (hMidDV.symm ▸ UInt64.le_iff_toNat_le.mpr ledger.transfer.debit)
-    (hMidDst.symm ▸ ledger.transfer.credit)
+  obtain ⟨hDexCap, hDexCapN, hDexBal, hDexBalN, hPflCap, hPflCapN, hVBal, hVBalN, hDstBal, hDstBalN,
+      hDestOwn, hSafeBody, hBodyOther⟩ :=
+    withdrawVault_core_effects S hLenM ledger hSzP hCoreTok hMidDex hMidPfl hMidDV hMidDst
+      (hC'Acct dex ledger.wrDex hLiveDex) (hC'Acct pfl ledger.wrPfl hLivePfl)
+      (hC'Acct dexVault ledger.wrDexVault hLiveDV) (hC'Acct dest ledger.wrDest hLiveDst)
   have hFullVault : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty vault =
       (vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty vault :=
-    hEff.2.2.2.2.2.2.2 vault
+    hBodyOther vault
       (hKn 0 4 (by omega) (by omega) (by decide)) (hKn 0 5 (by omega) (by omega) (by decide))
       (hKn 0 8 (by omega) (by omega) (by decide)) (hKn 0 3 (by omega) (by omega) (by decide))
   have hFullRec : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty receipt =
       (vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty receipt :=
-    hEff.2.2.2.2.2.2.2 receipt
+    hBodyOther receipt
       (hKn 1 4 (by omega) (by omega) (by decide)) (hKn 1 5 (by omega) (by omega) (by decide))
       (hKn 1 8 (by omega) (by omega) (by decide)) (hKn 1 3 (by omega) (by omega) (by decide))
-  let dW := Contract.words dex
-    [(Dex.totalCapitalOff,
-      byteArrayReadU64 ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty dex).data
-        Dex.totalCapitalOff.toNat - pay),
-     (Dex.vaultBalanceOff,
-      byteArrayReadU64 ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty dex).data
-        Dex.vaultBalanceOff.toNat - pay)]
-  let pW := Contract.words pfl
-    [(PortfolioHeader.capitalOff,
-      byteArrayReadU64 ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty pfl).data
-        PortfolioHeader.capitalOff.toNat - pay)]
-  have hPreDV : pW.apply (dW.apply ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)) dexVault =
-      c.acctOrEmpty dexVault := by
-    rw [words_apply_other pfl dexVault _ _ (hKn 8 5 (by omega) (by omega) (by decide)),
-      words_apply_other dex dexVault _ _ (hKn 8 4 (by omega) (by omega) (by decide)), hMidDV]
-  have hPreDst : pW.apply (dW.apply ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)) dest =
-      c.acctOrEmpty dest := by
-    rw [words_apply_other pfl dest _ _ (hKn 3 5 (by omega) (by omega) (by decide)),
-      words_apply_other dex dest _ _ (hKn 3 4 (by omega) (by omega) (by decide)), hMidDst]
-  have hDestOwn : (c'.acctOrEmpty dest).splOwner = owner := by
-    rw [hC'Acct dest ledger.wrDest hLiveDst]
-    have hEqDst : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty dest =
-        { c.acctOrEmpty dest with
-          data := patch (c.acctOrEmpty dest).data 64 (u64ToLeBytes ((c.acctOrEmpty dest).splAmount + pay)) } := by
-      change (Contract.words dest
-        [(64, ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty dest).splAmount + pay)]).apply
-        ((Contract.words dexVault
-          [(64, ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty dexVault).splAmount - pay)]).apply
-          (pW.apply (dW.apply ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)))) dest = _
-      have hNe38 : dest ≠ dexVault := hKn 3 8 (by omega) (by omega) (by decide)
-      simp only [Contract.words, Contract.apply, hNe38, hPreDst, ↓reduceIte]
-      rw [hMidDst]
-      rfl
-    rw [hEqDst]
-    exact (splOwner_patch_64 _ _ ledger.transfer.dstSize).trans ledger.destOwner
-  have hSafeBody : (coreCollatContract dex pfl mint dexVault dest
-      ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty) pay).SplNativeSafe
-      (coreCollatScope core dex pfl auth dest mint dexVault (wm[9]'(by omega)).key (vaultTrailKeys hLenM))
-      ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty) := by
-    refine .seq (.foreign ⟨hCoreTok, hCoreTok, hCoreTok⟩)
-      (.seq (.foreign ⟨hCoreTok, hCoreTok⟩) (.invoke ?_))
-    have hSplEq : Contract.splTransfer ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)
-          dexVault dest pay =
-        Contract.splTransfer (pW.apply (dW.apply ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty)))
-          dexVault dest pay := by
-      simp only [Contract.splTransfer, hPreDV, hPreDst]
-      rw [hMidDV, hMidDst]
-    rw [hSplEq]
-    exact Contract.splTransfer_splNativeSafe
-      (fun hNat0 => by
-        rw [hPreDV] at hNat0
-        have hN := hNat0.2.2
-        rw [ledger.transfer.srcNative] at hN
-        exact absurd hN (by decide))
-      (fun hNat0 => by
-        rw [hPreDst] at hNat0
-        have hN := hNat0.2.2
-        rw [ledger.transfer.dstNative] at hN
-        exact absurd hN (by decide))
   have hLedger : LedgerFunds c' :=
     (withdrawAction (UInt64.ofNat wm.length)).ledger_cpi (prog := prog) (withdrawVaultIndex hLen) c.slot
       hVal hPidTok hSafeBody funded
@@ -5586,7 +5664,8 @@ theorem withdrawVault_cpi_settled
       Contract.Protects foreignOwner c c'.accts := fun foreignOwner hP hC hT =>
     (withdrawAction (UInt64.ofNat wm.length)).protects_cpi (owner := foreignOwner) (prog := prog)
       (withdrawVaultIndex hLen) c.slot hVal hP (PromiseCoreDebitFwd.coreCollatContract_foreign hC hT) funded
-  refine ⟨hSucc, hAccts, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+  refine ⟨hSucc, hAccts, ?_, ?_, ?_, ?_, ?_, ?_,
+    hDexCap, hDexCapN, hDexBal, hDexBalN, hPflCap, hPflCapN, hVBal, hVBalN, hDstBal, hDstBalN,
     hDestOwn, hOwnR, hLedger, hProt⟩
   · show byteArrayReadU64 (c'.acctOrEmpty vault).data PvOff.totalShares.toNat = _
     rw [(hC'Acct vault hWrV hLiveV).trans hFullVault]
@@ -5606,26 +5685,30 @@ theorem withdrawVault_cpi_settled
   · show byteArrayReadU64 (c'.acctOrEmpty receipt).data PvRecOff.lastAccrualSlot.toNat = _
     rw [(hC'Acct receipt hWrR hLiveR).trans hFullRec]
     exact hRLast
-  · rw [hC'Acct dex ledger.wrDex hLiveDex]
-    exact hEff.1.trans (by rw [hMidDex])
-  · rw [hC'Acct dex ledger.wrDex hLiveDex]
-    exact hNat.1.trans (by rw [hMidDex])
-  · rw [hC'Acct dex ledger.wrDex hLiveDex]
-    exact hEff.2.1.trans (by rw [hMidDex])
-  · rw [hC'Acct dex ledger.wrDex hLiveDex]
-    exact hNat.2.1.trans (by rw [hMidDex])
-  · rw [hC'Acct pfl ledger.wrPfl hLivePfl]
-    exact hEff.2.2.1.trans (by rw [hMidPfl])
-  · rw [hC'Acct pfl ledger.wrPfl hLivePfl]
-    exact hNat.2.2.1.trans (by rw [hMidPfl])
-  · rw [hC'Acct dexVault ledger.wrDexVault hLiveDV]
-    exact hEff.2.2.2.2.2.1.trans (by rw [hMidDV])
-  · rw [hC'Acct dexVault ledger.wrDexVault hLiveDV]
-    exact hNat.2.2.2.1.trans (by rw [hMidDV])
-  · rw [hC'Acct dest ledger.wrDest hLiveDst]
-    exact hEff.2.2.2.2.2.2.1.trans (by rw [hMidDst])
-  · rw [hC'Acct dest ledger.wrDest hLiveDst]
-    exact hNat.2.2.2.2.trans (by rw [hMidDst])
+
+private theorem withdrawVault_checked_of_validates {a : Contract} {pda : Pubkey → Pubkey → Prop}
+    (S : Prefix (11 + m) c wm sg ix pid) (runtime : VerifyCpiHandler) (linked : List (List UInt8))
+    (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+    {inp : Input} {sp : UInt64} (ptr : inp.ptr = ACC_MEM_LO)
+    (obs : CheckedCursorRuntimeObligations art PercolatorVault.dispatch lowerPriv inp
+      (swapCpi runtime linked (vEntry S sp)))
+    (hValSp : a.Validates pda ⟨pid, wm, sg⟩ c
+      (PercolatorVault.dispatch ACC_MEM_LO (swapCpi runtime linked (vEntry S sp))))
+    (hValHi : a.Validates pda ⟨pid, wm, sg⟩ c
+      (PercolatorVault.dispatch ACC_MEM_LO (swapCpi runtime linked (vEntry S STACK_MEM_HI)))) :
+    Contract.CheckedResult art inp a pda ⟨pid, wm, sg⟩ c ∧
+    ∀ z, MachineHalts art.result.insns art.result.optProg.rodata inp z →
+      (z.retCode == 0) = Contract.succeeded
+        (PercolatorVault.dispatch ACC_MEM_LO (serializeTxWithLinkedCpi c wm sg ix pid runtime linked)) ∧
+      Contract.machineAccounts c ⟨pid, wm, sg⟩ z =
+        (executeChainTxn c pid (fun p s => PercolatorVault.dispatch p (swapCpi runtime linked s)) wm sg ix).accts := by
+  have hChecked : Contract.CheckedResult art inp a pda ⟨pid, wm, sg⟩ c := by
+    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
+    rw [ptr]
+    exact hValSp
+  have hModel := Contract.refines (prog := fun p s => PercolatorVault.dispatch p (swapCpi runtime linked s))
+    (ix := ix) hValHi
+  exact ⟨hChecked, fun _ halt => hChecked.agrees hModel halt⟩
 
 /-- Certified-ELF lift for positive-payout partial `WithdrawVault` (`#230`) via `HandlerCertified`:
     at the actual entry stack `sp`, the pinned `percolator_vault.so` binary realizes `vaultWithdrawFull`
@@ -5653,21 +5736,12 @@ theorem withdrawVault_cpi_checked
         (PercolatorVault.dispatch ACC_MEM_LO (serializeTxWithLinkedCpi c wm sg ix pid runtime linked)) ∧
       Contract.machineAccounts c ⟨pid, wm, sg⟩ z =
         (executeChainTxn c pid (fun p s => PercolatorVault.dispatch p (swapCpi runtime linked s)) wm sg ix).accts := by
-  let runtime := linkedCore reg (d + 1) fb (caller :: stack) linked
-  have hValSp := withdrawVault_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
-    (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hPartial ledger cfg member clkReady room align
-  have hValHi := withdrawVault_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
-    (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hPartial ledger cfg member clkReady
-    (sp := STACK_MEM_HI) (by decide) (by decide)
-  have hChecked : Contract.CheckedResult art inp (vaultWithdrawFull c wm sg ix pid hLenM pay)
-      (vaultWithdrawPda pid (wm[10]'(by omega)).key (wm[6]'(by omega)).key (wm[8]'(by omega)).key)
-      ⟨pid, wm, sg⟩ c := by
-    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
-    rw [ptr]
-    exact hValSp
-  have hModel := Contract.refines (prog := fun p s => PercolatorVault.dispatch p (swapCpi runtime linked s))
-    (ix := ix) hValHi
-  exact ⟨hChecked, fun _ halt => hChecked.agrees hModel halt⟩
+  exact withdrawVault_checked_of_validates S _ linked art ptr obs
+    (withdrawVault_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hPartial ledger cfg member clkReady room align)
+    (withdrawVault_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hPartial ledger cfg member clkReady
+      (sp := STACK_MEM_HI) (by decide) (by decide))
 
 /-- Static pre-state local checks for `WithdrawVault` excluding the delayed-queue obligations
     (`0 < pending`, `burnSh ≤ pending`, `unlock ≤ slot`, `burnSh ≤ shares`) that
@@ -8036,67 +8110,13 @@ theorem withdrawVault_full_cpi_validates
     change (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).Validates _ _ _ (PercolatorVault.dispatch ACC_MEM_LO st)
     rw [hRoute, hRunMid, hAfter]
     exact .ok ⟨⟨hEnLoc, hEnClose⟩, hGB.1, hBodyEn⟩ hPostEnc
-  · have hErr : ∃ e, (withdrawAction (UInt64.ofNat wm.length)).eval
-        (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot = .error e := by
-      cases hEv : (withdrawAction (UInt64.ofNat wm.length)).eval
-          (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot with
-      | error e => exact ⟨e, rfl⟩
-      | ok r =>
-        exact absurd ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
-          (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
-          (withdrawVaultIndex hLen) c.slot).mpr ⟨r, hEv⟩) en
-    obtain ⟨e, hEv⟩ := hErr
-    have hRunSt := withdrawVault_route_mem (n := 11 + m) S (by omega) hLen tag sp (st := st) rfl
-    have hNotFull : ¬ (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).Enabled
-        (vaultWithdrawPda pid (wm[10]'(by omega)).key (wm[6]'(by omega)).key (wm[8]'(by omega)).key)
-        ⟨pid, wm, sg⟩ c.acctOrEmpty := fun hEn =>
+  · exact withdrawVault_disabled_validates S hLenM tag sp runtime linked en fun hEn =>
       en ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
         (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
         (withdrawVaultIndex hLen) c.slot).mpr
         ((Query.CpiUpdate2.localModel_enabled (withdrawAction (UInt64.ofNat wm.length))
           (withdrawVault_safe _) (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid)
           (withdrawVaultIndex hLen) c.slot).mp hEn.1.1))
-    dsimp only
-    change (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).Validates _ _ _ (PercolatorVault.dispatch ACC_MEM_LO st)
-    rw [hRunSt]
-    cases hClk : withdrawClock (UInt64.ofNat wm.length) (S.slots.slotPtr 0) (S.slots.slotPtr 5)
-        (S.slots.slotPtr 10) st with
-    | ok curClk wClk =>
-      have hSlotEq : curClk = c.slot := withdrawClock_slot_of_ok hClk
-      obtain ⟨t, hErrRun⟩ := (withdrawAction (UInt64.ofNat wm.length)).run_error (withdrawVault_bounded _)
-        (x := Query.inputs c wm sg ix pid (withdrawVaultIndex hLen))
-        (p := Query.slotCursor S.slots (withdrawVaultIndex hLen)) S.slots.ixSlice_len_toNat
-        (Query.decodeSlots (t := st) S.slots (withdrawVaultIndex hLen) hFullReq (fun _ _ => rfl))
-        (hSlotEq ▸ hClk) hEv
-      rw [hErrRun]
-      exact .err hNotFull
-    | err eClk tClk =>
-      unfold Query.CpiUpdate2.run
-      by_cases hIx : decide ((Query.slotCursor S.slots (withdrawVaultIndex hLen)).ix.len ≥ (9 : UInt64)) = true
-      · rw [bind_ok (require_succeeds _ _ _ hIx)]
-        have hIxGe : (9 : UInt64).toNat ≤ ix.size := by
-          have h1 := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hIx)
-          change (9 : UInt64).toNat ≤ S.slots.ixSlice.len.toNat at h1
-          rwa [S.slots.ixSlice_len_toNat] at h1
-        have hDec := Query.decodeSlots (t := st) S.slots (withdrawVaultIndex hLen) hFullReq (fun _ _ => rfl) hIxGe
-        have hValRd := (withdrawAction (UInt64.ofNat wm.length)).read.valid hDec
-          (withdrawVault_bounded _ _ hIxGe)
-        cases hRd : (withdrawAction (UInt64.ofNat wm.length)).read.eval
-            (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) with
-        | error eR =>
-          rw [hRd] at hValRd
-          simp only [Bind.bind, SolanaM.bind, hValRd, Query.result]
-          exact .err hNotFull
-        | ok a =>
-          rw [hRd] at hValRd
-          simp only [Bind.bind, SolanaM.bind, hValRd, Query.result, hClk]
-          exact .err hNotFull
-      · have hFail :
-            SolanaM.require (decide ((Query.slotCursor S.slots (withdrawVaultIndex hLen)).ix.len ≥ (9 : UInt64)))
-              Err.invalidInstructionData st = .err Err.invalidInstructionData st := by
-          simp only [SolanaM.require, ite_eq_right hIx, SolanaM.fail]
-        simp only [Bind.bind, SolanaM.bind, hFail]
-        exact .err hNotFull
 
 /-- Settlement conclusion for positive-payout full-burn `WithdrawVault` (`burn = receipt.shares`,
     `0 < payout`, Issue #242): receipt closed & reaped (`c'.accts receipt = none`) with full rent
@@ -8325,68 +8345,10 @@ theorem withdrawVault_full_cpi_settled
       rw [ledger.transfer.dstSize]
       decide))
       ((hBodyLam dest).trans (by rw [hPreDst]))
-  have hEff := PromiseCoreDebitFwd.coreCollatContract_apply_effects
-    (db := preDb) (dex := dex) (pfl := pfl) (mint := mint) (vault := dexVault) (dst := dest) (amt := pay)
-    (hPreDex.symm ▸ ledger.dexSize) (hPrePfl.symm ▸ hSzP)
-    (hPreV.symm ▸ ledger.transfer.srcSize) (hPreDst.symm ▸ ledger.transfer.dstSize)
-    (hKn 4 5 (by omega) (by omega) (by decide)) (hKn 8 3 (by omega) (by omega) (by decide))
-    (hKn 8 4 (by omega) (by omega) (by decide)) (hKn 8 5 (by omega) (by omega) (by decide))
-    (hKn 3 4 (by omega) (by omega) (by decide)) (hKn 3 5 (by omega) (by omega) (by decide))
-  have hNat := PromiseCoreDebitFwd.coreCollatContract_apply_nat_exact
-    (db := preDb) (dex := dex) (pfl := pfl) (mint := mint) (vault := dexVault) (dst := dest) (amt := pay)
-    (hPreDex.symm ▸ ledger.dexSize) (hPrePfl.symm ▸ hSzP)
-    (hPreV.symm ▸ ledger.transfer.srcSize) (hPreDst.symm ▸ ledger.transfer.dstSize)
-    (hKn 4 5 (by omega) (by omega) (by decide)) (hKn 8 3 (by omega) (by omega) (by decide))
-    (hKn 8 4 (by omega) (by omega) (by decide)) (hKn 8 5 (by omega) (by omega) (by decide))
-    (hKn 3 4 (by omega) (by omega) (by decide)) (hKn 3 5 (by omega) (by omega) (by decide))
-    (hPreDex.symm ▸ ledger.dexTotalCap) (hPreDex.symm ▸ ledger.dexBalance)
-    (hPrePfl.symm ▸ ledger.pflCapital) (hPreV.symm ▸ UInt64.le_iff_toNat_le.mpr ledger.transfer.debit)
-    (hPreDst.symm ▸ ledger.transfer.credit)
-  let dW := Contract.words dex
-    [(Dex.totalCapitalOff, byteArrayReadU64 (preDb dex).data Dex.totalCapitalOff.toNat - pay),
-     (Dex.vaultBalanceOff, byteArrayReadU64 (preDb dex).data Dex.vaultBalanceOff.toNat - pay)]
-  let pW := Contract.words pfl
-    [(PortfolioHeader.capitalOff, byteArrayReadU64 (preDb pfl).data PortfolioHeader.capitalOff.toNat - pay)]
-  have hPreDV2 : pW.apply (dW.apply preDb) dexVault = c.acctOrEmpty dexVault := by
-    rw [words_apply_other pfl dexVault _ _ (hKn 8 5 (by omega) (by omega) (by decide)),
-      words_apply_other dex dexVault _ _ (hKn 8 4 (by omega) (by omega) (by decide)), hPreV]
-  have hPreDst2 : pW.apply (dW.apply preDb) dest = c.acctOrEmpty dest := by
-    rw [words_apply_other pfl dest _ _ (hKn 3 5 (by omega) (by omega) (by decide)),
-      words_apply_other dex dest _ _ (hKn 3 4 (by omega) (by omega) (by decide)), hPreDst]
-  have hDestOwn : (c'.acctOrEmpty dest).splOwner = owner := by
-    rw [hDstPost]
-    have hD1 : body.apply preDb dest =
-        { c.acctOrEmpty dest with
-          data := patch (c.acctOrEmpty dest).data 64 (u64ToLeBytes ((c.acctOrEmpty dest).splAmount + pay)) } := by
-      have hNe38 : (dest = dexVault) = False := eq_false (hKn 3 8 (by omega) (by omega) (by decide))
-      dsimp only [body, coreCollatContract, Contract.splTransfer, Contract.apply]
-      change ((Contract.store dest 64 (u64ToLeBytes ((preDb dest).splAmount + pay))).apply
-        ((Contract.store dexVault 64 (u64ToLeBytes ((preDb dexVault).splAmount - pay))).apply
-          (pW.apply (dW.apply preDb)))) dest = _
-      simp only [Contract.apply, hNe38, hPreDst2, ↓reduceIte]
-      rw [hPreDst]
-    rw [hD1]
-    exact (splOwner_patch_64 _ _ ledger.transfer.dstSize).trans ledger.destOwner
-  have hSafeBody : body.SplNativeSafe
-      (coreCollatScope core dex pfl auth dest mint dexVault (wm[9]'(by omega)).key (vaultTrailKeys hLenM)) preDb := by
-    refine .seq (.foreign ⟨hCoreTok, hCoreTok, hCoreTok⟩)
-      (.seq (.foreign ⟨hCoreTok, hCoreTok⟩) (.invoke ?_))
-    have hSplEq : Contract.splTransfer preDb dexVault dest pay =
-        Contract.splTransfer (pW.apply (dW.apply preDb)) dexVault dest pay := by
-      simp only [Contract.splTransfer, hPreDV2, hPreDst2]
-      rw [hPreV, hPreDst]
-    rw [hSplEq]
-    exact Contract.splTransfer_splNativeSafe
-      (fun hNat0 => by
-        rw [hPreDV2] at hNat0
-        have hN := hNat0.2.2
-        rw [ledger.transfer.srcNative] at hN
-        exact absurd hN (by decide))
-      (fun hNat0 => by
-        rw [hPreDst2] at hNat0
-        have hN := hNat0.2.2
-        rw [ledger.transfer.dstNative] at hN
-        exact absurd hN (by decide))
+  obtain ⟨hDexCap, hDexCapN, hDexBal, hDexBalN, hPflCap, hPflCapN, hVBal, hVBalN, hDstBal, hDstBalN,
+      hDestOwn, hSafeBody, _⟩ :=
+    withdrawVault_core_effects S hLenM ledger hSzP hCoreTok hPreDex hPrePfl hPreV hPreDst
+      hDexPost hPflPost hVPost hDstPost
   have hSplSafe : (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).SplNativeSafe ⟨pid, wm, sg⟩ c.acctOrEmpty :=
     .seq (.foreign ⟨Query.CpiUpdate2.localModel_foreign _ _ _ hPidTok, ⟨hPidTok, hPidTok⟩⟩)
       (.invoke hSafeBody)
@@ -8414,36 +8376,7 @@ theorem withdrawVault_full_cpi_settled
       rw [hRecNone],
     hOwnPost,
     hOwnPost ▸ u64_add_toNat_noWrap hLamFit,
-    by
-      rw [hDexPost, ← hPreDex]
-      exact hEff.1,
-    by
-      rw [hDexPost, ← hPreDex]
-      exact hNat.1,
-    by
-      rw [hDexPost, ← hPreDex]
-      exact hEff.2.1,
-    by
-      rw [hDexPost, ← hPreDex]
-      exact hNat.2.1,
-    by
-      rw [hPflPost, ← hPrePfl]
-      exact hEff.2.2.1,
-    by
-      rw [hPflPost, ← hPrePfl]
-      exact hNat.2.2.1,
-    by
-      rw [hVPost, ← hPreV]
-      exact hEff.2.2.2.2.2.1,
-    by
-      rw [hVPost, ← hPreV]
-      exact hNat.2.2.2.1,
-    by
-      rw [hDstPost, ← hPreDst]
-      exact hEff.2.2.2.2.2.2.1,
-    by
-      rw [hDstPost, ← hPreDst]
-      exact hNat.2.2.2.2,
+    hDexCap, hDexCapN, hDexBal, hDexBalN, hPflCap, hPflCapN, hVBal, hVBalN, hDstBal, hDstBalN,
     hDestOwn, hOwnR, hLedger', hProt⟩
 
 /-- Certified-ELF lift for positive-payout full-burn `WithdrawVault` (`burn = receipt.shares`,
@@ -8473,21 +8406,13 @@ theorem withdrawVault_full_cpi_checked
         (PercolatorVault.dispatch ACC_MEM_LO (serializeTxWithLinkedCpi c wm sg ix pid runtime linked)) ∧
       Contract.machineAccounts c ⟨pid, wm, sg⟩ z =
         (executeChainTxn c pid (fun p s => PercolatorVault.dispatch p (swapCpi runtime linked s)) wm sg ix).accts := by
-  let runtime := linkedCore reg (d + 1) fb (caller :: stack) linked
-  have hValSp := withdrawVault_full_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
-    (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hFull hLamFit ledger cfg member clkReady room align
-  have hValHi := withdrawVault_full_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
-    (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hFull hLamFit ledger cfg member clkReady
-    (sp := STACK_MEM_HI) (by decide) (by decide)
-  have hChecked : Contract.CheckedResult art inp (vaultWithdrawFullBurn c wm sg ix pid hLenM pay)
-      (vaultWithdrawPda pid (wm[10]'(by omega)).key (wm[6]'(by omega)).key (wm[8]'(by omega)).key)
-      ⟨pid, wm, sg⟩ c := by
-    refine Contract.Validates.checked_result art (.inl obs) S.slots.hB ?_
-    rw [ptr]
-    exact hValSp
-  have hModel := Contract.refines (prog := fun p s => PercolatorVault.dispatch p (swapCpi runtime linked s))
-    (ix := ix) hValHi
-  exact ⟨hChecked, fun _ halt => hChecked.agrees hModel halt⟩
+  exact withdrawVault_checked_of_validates S _ linked art ptr obs
+    (withdrawVault_full_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hFull hLamFit ledger cfg member clkReady
+      room align)
+    (withdrawVault_full_cpi_validates (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S hLenM tag posPay hPayEq hFull hLamFit ledger cfg member clkReady
+      (sp := STACK_MEM_HI) (by decide) (by decide))
 
 /-- End-to-end delayed full-burn vault settlement (`burn = receipt.shares`, Issue #242):
     composes Op 5 (`RequestWithdrawVault`, via `vault_request_matures_after_delay`), monotonic

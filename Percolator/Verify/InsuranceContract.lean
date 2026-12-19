@@ -265,7 +265,7 @@ theorem request_enabled (S : StrictInput.Prefix 4 c rm sg ix pid) (R : RequestRe
     (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False)
       ⟨pid, rm, sg⟩ c.acctOrEmpty ↔ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
   refine (Query.Update.enabled (act) (request_layout _) (c := c) (ms := rm)
-    (sg := sg) (ix := ix) (pid := pid) (requestIndex q)).trans ?_
+    (sg := sg) (ix := ix) (pid := pid) (requestIndex q) c.slot).trans ?_
   refine ⟨?_, fun h => ⟨_, price S R h.2.1 h.2.2 h.1⟩⟩
   rintro ⟨fs, ok⟩
   obtain ⟨_, _, read, _⟩ := (Query.Update.eval_ok ..).mp ok

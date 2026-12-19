@@ -276,7 +276,7 @@ theorem request_verified (S : Prefix 4 c RM sg ix pid) (tag : byteArrayRead ix 0
     Verified (rc) (fun _ _ => False) rs c (entry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
       (dirtyData S.slots [⟨1, rslot!⟩]) ((act).Written args c.slot (S.slots.dataPtr 1) S.slots.sPre) := by
   refine Query.Update.verifySlots (act) (request_layout _) (request_bounded _) S.slots (requestIndex q) (required S) sp
-    ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1 ?_
+    c.slot ((fwd_clock_of InsuranceModule.getClockSlot) _ room align).1 ?_
   have hv := Contract.stack_input sp S.slots.validInput
   have h4 : 4 ≤ S.slots.specs.length := by simp [TxSlotBundle.specs, requestMetas, txAccSpecs_length]
   dsimp only

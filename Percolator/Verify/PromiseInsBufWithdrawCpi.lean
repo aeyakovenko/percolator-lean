@@ -374,22 +374,15 @@ private theorem withdraw_route_steps {s0 : SvmState} {k : UInt8}
     bind_ok hQSt', bind_ok hQ0']
   exact bind_same_first _ _ _ _ _ rfl
 
-private theorem withdraw_route (S : StrictInput.Prefix 10 c wm sg ix pid) (sp : UInt64)
-    (tag : byteArrayRead ix 0 = 2)
-    (en : (wLoc).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty) :
+private theorem withdraw_dispatch_st (S : StrictInput.Prefix 10 c wm sg ix pid) (sp : UInt64)
+    (tag : byteArrayRead ix 0 = 2) :
     let k := (poolOf c pool).kind
-    let clock : SolanaM UInt64 := fun s => InsuranceModule.getClockSlot (swapCpi runtime linked s)
-    InsuranceModule.dispatch ACC_MEM_LO (swapCpi runtime linked { S.slots.sPre with stackSp := sp }) =
-      (withdrawAction k).run clock (Query.slotCursor S.slots (withdrawIndex w))
-        { S.slots.sPre with stackSp := sp } := by
-  dsimp only
+    let st := swapCpi runtime linked { S.slots.sPre with stackSp := sp }
+    InsuranceModule.dispatch ACC_MEM_LO st =
+      (withdrawAction k).run InsuranceModule.getClockSlot (Query.slotCursor S.slots (withdrawIndex w)) st := by
   let k := (poolOf c pool).kind
   let s0 := { S.slots.sPre with stackSp := sp }
   let st := swapCpi runtime linked s0
-  obtain ⟨r, hEv⟩ := (Query.CpiUpdate2.localModel_enabled (withdrawAction k) (withdraw_layout k)
-    (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).mp en
-  obtain ⟨rd, plan, fs₁, fs₂⟩ := r
-  obtain ⟨hLen9, hRead, _, _, _⟩ := (Query.CpiUpdate2.eval_ok ..).mp hEv
   have hv0 : ValidSerializedInput s0 ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
     Contract.stack_input sp S.slots.validInput
   have hv : ValidSerializedInput st ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
@@ -412,6 +405,36 @@ private theorem withdraw_route (S : StrictInput.Prefix 10 c wm sg ix pid) (sp : 
       InsuranceModule.requireNonDup (accPtr ACC_MEM_LO S.slots.specs j) st = .ok () st :=
     hv.requireNonDup_at (Nat.lt_of_lt_of_le hj h10)
       (of_decide_eq_true (S.full ⟨j, Nat.lt_of_lt_of_le hj wm_len_ge10⟩ hj)) _
+  refine hDisp.trans ?_
+  change (peekPoolKind ACC_MEM_LO >>= fun k' => handleWithdrawK k' ACC_MEM_LO) st = _
+  rw [bind_ok hPeek]
+  unfold handleWithdrawK
+  refine (bind_ok hParse).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ hCnt)).trans ?_
+  iterate 9 refine (bind_ok (hNc _ (by decide))).trans ?_
+  iterate 10 refine (bind_ok (hNd _ (by decide))).trans ?_
+  apply congrArg (fun cur => (withdrawAction k).run InsuranceModule.getClockSlot cur st)
+  congr 1
+  funext i
+  cases i
+  all_goals rfl
+
+private theorem withdraw_route (S : StrictInput.Prefix 10 c wm sg ix pid) (sp : UInt64)
+    (tag : byteArrayRead ix 0 = 2)
+    (en : (wLoc).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty) :
+    let k := (poolOf c pool).kind
+    let clock : SolanaM UInt64 := fun s => InsuranceModule.getClockSlot (swapCpi runtime linked s)
+    InsuranceModule.dispatch ACC_MEM_LO (swapCpi runtime linked { S.slots.sPre with stackSp := sp }) =
+      (withdrawAction k).run clock (Query.slotCursor S.slots (withdrawIndex w))
+        { S.slots.sPre with stackSp := sp } := by
+  dsimp only
+  let k := (poolOf c pool).kind
+  let s0 := { S.slots.sPre with stackSp := sp }
+  let st := swapCpi runtime linked s0
+  obtain ⟨r, hEv⟩ := (Query.CpiUpdate2.localModel_enabled (withdrawAction k) (withdraw_layout k)
+    (c := c) (ms := wm) (sg := sg) (ix := ix) (pid := pid) (withdrawIndex w) c.slot).mp en
+  obtain ⟨rd, plan, fs₁, fs₂⟩ := r
+  obtain ⟨hLen9, hRead, _, _, _⟩ := (Query.CpiUpdate2.eval_ok ..).mp hEv
   have hFull : ∀ p : WithdrawPos, S.slots.nonDup (withdrawIndex w p) = true := fun p => by
     apply S.full
     cases p
@@ -434,34 +457,8 @@ private theorem withdraw_route (S : StrictInput.Prefix 10 c wm sg ix pid) (sp : 
     change Query.result st ((withdrawAction k).read.eval wargs) = _
     rw [hRead]
     rfl
-  refine hDisp.trans ?_
-  change (peekPoolKind ACC_MEM_LO >>= fun k' => handleWithdrawK k' ACC_MEM_LO) st = _
-  rw [bind_ok hPeek]
-  unfold handleWithdrawK
-  refine (bind_ok hParse).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ hCnt)).trans ?_
-  iterate 9 refine (bind_ok (hNc _ (by decide))).trans ?_
-  iterate 10 refine (bind_ok (hNd _ (by decide))).trans ?_
-  have hCurEq : (⟨fun i : WithdrawPos => match i with
-      | .pool => accPtr ACC_MEM_LO S.slots.specs 0
-      | .receipt => accPtr ACC_MEM_LO S.slots.specs (0 + 1)
-      | .owner => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1)
-      | .dex => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1)
-      | .mkt => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1 + 1)
-      | .dest => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1 + 1 + 1)
-      | .mint => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1 + 1 + 1 + 1)
-      | .vault => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1)
-      | .token => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1)
-      | .core => accPtr ACC_MEM_LO S.slots.specs (0 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1),
-      ⟨afterAccsPtr ACC_MEM_LO S.slots.specs + 8, UInt64.ofNat ix.size⟩,
-      afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + UInt64.ofNat ix.size⟩ : Query.Cursor WithdrawPos) =
-      Query.slotCursor S.slots (withdrawIndex w) := by
-    congr 1
-    funext i
-    cases i
-    all_goals rfl
-  exact (congrArg (fun cur => (withdrawAction k).run InsuranceModule.getClockSlot cur st) hCurEq).trans
-    (withdraw_route_steps hEnough hQ0 hQSt)
+  exact (withdraw_dispatch_st (reg := reg) (d := d) (fb := fb) (linked := linked)
+    (caller := caller) (stack := stack) S sp tag).trans (withdraw_route_steps hEnough hQ0 hQSt)
 
 private theorem clock_txAlloc_eq {s t : SvmState} {r : UInt64}
     (h : InsuranceModule.getClockSlot s = .ok r t) : t.txDataAllocated = s.txDataAllocated := by
@@ -1755,43 +1752,8 @@ theorem withdraw_cpi_validates
     have hSpLo : 889 ≤ st.stackSp.toNat := room.1
     have hSpHi : st.stackSp.toNat ≤ STACK_MEM_HI.toNat := room.2
     have hClkSt := (fwd_clock_of InsuranceModule.getClockSlot) st ⟨by omega, hSpHi⟩ align
-    have hv0 : ValidSerializedInput s0 ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
-      Contract.stack_input sp S.slots.validInput
-    have hv : ValidSerializedInput st ACC_MEM_LO S.slots.specs (UInt64.ofNat ix.size) :=
-      LinkedCpiAuto.validSerializedInput_of_mem_eq (s0 := s0) rfl hv0
-    have h10 : 10 ≤ S.slots.specs.length := by
-      rw [TxSlotBundle.specs, txAccSpecs_length]
-      exact wm_len_ge10
-    have hCode : CheckedDispatch.OpcodeInput 2 ACC_MEM_LO st := by
-      have hOp := StrictInput.opcode S.bounds tag (by decide : (2 : UInt8) ≠ 0) pid sp
-      obtain ⟨n, a0, slice, pidPtr, hP, hL, hB⟩ := hOp
-      have hInj := SvmStep.ok.inj (hv0.parseIxOnly_valid.symm.trans hP)
-      exact ⟨n, a0, slice, pidPtr, hInj.1 ▸ hv.parseIxOnly_valid, hL, hB⟩
-    have hDisp := TypedCertifiedInsuranceModule.dispatch_eq_of_opcode hCode
-    have hPeek : peekPoolKind ACC_MEM_LO st = .ok k st :=
-      peek_on_linked (reg := reg) (d := d) (fb := fb) (linked := linked) (caller := caller) (stack := stack) S sp
-    obtain ⟨hParse, hNc⟩ := fwd_parse10_valid hv h10
-    have hCnt : decide (UInt64.ofNat S.slots.specs.length ≥ 10) = true := decide_eq_true (UInt64.le_iff_toNat_le.mpr
-      (((UInt64.toNat_ofNat' ..).trans (Nat.mod_eq_of_lt hv.lenLt64)).symm ▸ h10))
-    have hNd (j : Nat) (hj : j < 10) :
-        InsuranceModule.requireNonDup (accPtr ACC_MEM_LO S.slots.specs j) st = .ok () st :=
-      hv.requireNonDup_at (Nat.lt_of_lt_of_le hj h10)
-        (of_decide_eq_true (S.full ⟨j, Nat.lt_of_lt_of_le hj wm_len_ge10⟩ hj)) _
-    have hRunSt : InsuranceModule.dispatch ACC_MEM_LO st =
-        (withdrawAction k).run InsuranceModule.getClockSlot (Query.slotCursor S.slots (withdrawIndex w)) st := by
-      refine hDisp.trans ?_
-      change (peekPoolKind ACC_MEM_LO >>= fun k' => handleWithdrawK k' ACC_MEM_LO) st = _
-      rw [bind_ok hPeek]
-      unfold handleWithdrawK
-      refine (bind_ok hParse).trans ?_
-      refine (bind_ok (require_succeeds _ _ _ hCnt)).trans ?_
-      iterate 9 refine (bind_ok (hNc _ (by decide))).trans ?_
-      iterate 10 refine (bind_ok (hNd _ (by decide))).trans ?_
-      apply congrArg (fun cur => (withdrawAction k).run InsuranceModule.getClockSlot cur st)
-      congr 1
-      funext i
-      cases i
-      all_goals rfl
+    have hRunSt := withdraw_dispatch_st (reg := reg) (d := d) (fb := fb) (linked := linked)
+      (caller := caller) (stack := stack) S sp tag
     obtain ⟨t, hErrRun⟩ := (withdrawAction k).run_error (withdraw_bounded k) (x := wargs)
       (p := Query.slotCursor S.slots (withdrawIndex w)) S.slots.ixSlice_len_toNat
       (Query.decodeSlots (t := st) S.slots (withdrawIndex w) hFull (fun _ _ => rfl)) hClkSt.1.run hEv
