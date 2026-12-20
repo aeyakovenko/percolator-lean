@@ -1,6 +1,7 @@
 import Percolator.Core.SimpleOps
 import Percolator.Core.VaultOps
 import Percolator.Core.TradeAndLiqOps
+import Percolator.Core.Impl.TradeDsl
 
 namespace Percolator.Core
 
@@ -30,9 +31,9 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == IxOp.withdrawInsurance then
     VaultOps.handleWithdrawInsurance input
   else if op == IxOp.refreshLeg then
-    TradeAndLiqOps.handleRefreshLeg input
+    Impl.handleRefreshLegDsl input
   else if op == IxOp.trade then
-    TradeAndLiqOps.handleTrade input
+    Impl.handleTradeDsl input
   else if op == IxOp.liquidate then
     TradeAndLiqOps.handleLiquidate input
   else if op == IxOp.clearDeadLeg then
