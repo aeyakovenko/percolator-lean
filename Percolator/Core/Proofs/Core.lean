@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Core
+import Percolator.Core.Abi.Fixtures
 import Percolator.Core.Proofs.Withdraw
 import Percolator.Verify.RefineWindDown
 import Percolator.Verify.AbstractSimpleSpecs
@@ -967,31 +968,13 @@ theorem setMatcherOwnerOnly_proved : SetMatcherOwnerOnly :=
 
 /-! ### 5. Concrete Existential Non-Vacuity Witnesses (Kernel-Pure) -/
 
-private def witPid : Pubkey := ⟨1, 2, 3, 4⟩
-private def witMktKey : Pubkey := ⟨5, 6, 7, 8⟩
-private def witPflKey : Pubkey := ⟨9, 10, 11, 12⟩
-private def witOwnerKey : Pubkey := ⟨13, 14, 15, 16⟩
-private def witMatcherKey : Pubkey := ⟨17, 18, 19, 20⟩
-
-private def witU64Bytes (v : UInt64) : Array UInt8 :=
-  #[ (v &&& 0xFF).toUInt8, ((v >>> 8) &&& 0xFF).toUInt8
-   , ((v >>> 16) &&& 0xFF).toUInt8, ((v >>> 24) &&& 0xFF).toUInt8
-   , ((v >>> 32) &&& 0xFF).toUInt8, ((v >>> 40) &&& 0xFF).toUInt8
-   , ((v >>> 48) &&& 0xFF).toUInt8, ((v >>> 56) &&& 0xFF).toUInt8 ]
-
-/-- Concrete active `Market` account (`magic = MKTP`, `status = 0`, `lastOracleSlot = 0`, `maxStaleness = 0`). -/
-private def witMktAcct : ChainAcct :=
-  ⟨witMktKey, witPid, 1,
-   ⟨#[0x4D, 0x4B, 0x54, 0x50, 0] ++ Array.replicate 459 0⟩, false⟩
-
-/-- Concrete `Portfolio` account owned by `witOwnerKey` with `matcherCtx = Pubkey.zero`. -/
-private def witPflAcct : ChainAcct :=
-  let ownerBytes : Array UInt8 :=
-    witU64Bytes witOwnerKey.w0 ++ witU64Bytes witOwnerKey.w1 ++
-    witU64Bytes witOwnerKey.w2 ++ witU64Bytes witOwnerKey.w3
-  ⟨witPflKey, witPid, 1,
-   ⟨#[0x50, 0x46, 0x4C, 0x4F] ++ Array.replicate 52 0 ++ ownerBytes ++ Array.replicate 888 0⟩, false⟩
-
+private abbrev witPid : Pubkey := Core.Abi.abiPid
+private abbrev witMktKey : Pubkey := Core.Abi.abiMktKey
+private abbrev witPflKey : Pubkey := Core.Abi.abiPflKey
+private abbrev witOwnerKey : Pubkey := Core.Abi.abiOwnerKey
+private abbrev witMatcherKey : Pubkey := Core.Abi.abiMatcherKey
+private abbrev witMktAcct : ChainAcct := Core.Abi.mkMarketAcct 0 0 0
+private abbrev witPflAcct : ChainAcct := Core.Abi.mkPortfolioAcct witOwnerKey Pubkey.zero
 private def witStaleChain : Chain := WitnessAuto.mkChain 1 [witMktAcct]
 private def witFreshChain : Chain := WitnessAuto.mkChain 0 [witMktAcct]
 private def witPflChain : Chain := WitnessAuto.mkChain 1 [witPflAcct]

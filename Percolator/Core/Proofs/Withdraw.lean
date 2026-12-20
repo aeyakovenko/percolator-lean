@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Abi.Fixtures
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 import Percolator.Verify.PromiseCoreDebitFwd
@@ -1183,53 +1184,23 @@ theorem withdrawCollateralIMAtCurrentMarks_proved : WithdrawCollateralIMAtCurren
 
 /-! ### 5. Concrete Outer-Existential Non-Vacuity Witnesses (Op 7: Flat + Active 1-Leg + Unsigned) -/
 
-private abbrev witPid7 : Pubkey :=
-  ⟨0xb55f5e3b772a42c8, 0x5d82d5f182e146ac, 0x25340da87efba508, 0x8841710d49c28c81⟩
-private abbrev witDex7 : Pubkey :=
-  ⟨0x0823a4f28e304056, 0x1bf61654845aaecf, 0x429f5d344de7e108, 0xc1cccc89e4875975⟩
-private abbrev witVault7 : Pubkey :=
-  ⟨0x183fed3ae2bf6450, 0x641fb5f7dbfe1023, 0x09593df0d4f04807, 0x5b4ab1d17608477e⟩
-private abbrev witPfl7 : Pubkey := ⟨9, 9, 9, 9⟩
-private abbrev witOwner7 : Pubkey := ⟨7, 7, 7, 7⟩
-private abbrev witDest7 : Pubkey := ⟨8, 8, 8, 8⟩
-private abbrev witMint7 : Pubkey := ⟨6, 6, 6, 6⟩
-private abbrev witMkt7 : Pubkey := ⟨10, 10, 10, 10⟩
+private abbrev witPid7 : Pubkey := Core.Abi.abiVaultPid
+private abbrev witDex7 : Pubkey := Core.Abi.abiDexKey
+private abbrev witVault7 : Pubkey := Core.Abi.abiVaultKey
+private abbrev witPfl7 : Pubkey := Core.Abi.abiWPflKey
+private abbrev witOwner7 : Pubkey := Core.Abi.abiWOwnerKey
+private abbrev witDest7 : Pubkey := Core.Abi.abiWDestKey
+private abbrev witMint7 : Pubkey := Core.Abi.abiWMintKey
+private abbrev witMkt7 : Pubkey := Core.Abi.abiWMktKey
 
-private def openDexAcct : ChainAcct :=
-  ⟨witDex7, witPid7, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58, 0, 255, 6, 0] ++
-    pubkeyToBytes witMint7 ++ pubkeyToBytes witVault7 ++ List.replicate 16 0 ++
-    u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ List.replicate 32 0⟩⟩, false⟩
+private abbrev openDexAcct : ChainAcct := Core.Abi.mkDexAcct 1_000_000 1_000_000
+private abbrev openPflAcct : ChainAcct := Core.Abi.mkOpenPflAcct 300_000 280_000 500_000 1 500_000
+private abbrev openMktAcct : ChainAcct := Core.Abi.mkOpenMktAcct
+private abbrev openVaultAcct : ChainAcct := Core.Abi.mkTokAcct witVault7 witVault7 1_000_000
+private abbrev openDestAcct : ChainAcct := Core.Abi.mkTokAcct witDest7 witOwner7 0
+private abbrev openMintAcct : ChainAcct := Core.Abi.abiMintAcct
 
-private def openPflAcct : ChainAcct :=
-  ⟨witPfl7, witPid7, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 1] ++ List.replicate 11 0 ++
-    u64ToLeBytes 280_000 ++ pubkeyToBytes witDex7 ++ pubkeyToBytes witOwner7 ++
-    u64ToLeBytes 300_000 ++ u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++ List.replicate 32 0 ++
-    [1, 1, 0, 1] ++ List.replicate 12 0 ++ pubkeyToBytes witMkt7 ++
-    u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ List.replicate 8 0 ++
-    u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++ u64ToLeBytes 1 ++ u64ToLeBytes 280_000 ++
-    List.replicate 728 0⟩⟩, false⟩
-
-private def openMktAcct : ChainAcct :=
-  ⟨witMkt7, witPid7, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50] ++ List.replicate 76 0 ++
-    u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1 ++ List.replicate 32 0 ++
-    u64ToLeBytes 5000 ++ u64ToLeBytes 2800 ++ List.replicate 64 0 ++
-    u64ToLeBytes 1_000_000 ++ List.replicate 8 0 ++ u64ToLeBytes 1_000_000 ++ List.replicate 24 0 ++
-    u64ToLeBytes 1_000_000 ++ List.replicate 32 0 ++ u64ToLeBytes 100 ++
-    List.replicate 160 0⟩⟩, false⟩
-
-private def openVaultAcct : ChainAcct :=
-  ⟨witVault7, splTokenProgId, 1, ⟨⟨pubkeyToBytes witMint7 ++ pubkeyToBytes witVault7 ++
-    u64ToLeBytes 1_000_000 ++ List.replicate 36 0 ++ [1] ++ List.replicate 56 0⟩⟩, false⟩
-
-private def openDestAcct : ChainAcct :=
-  ⟨witDest7, splTokenProgId, 1, ⟨⟨pubkeyToBytes witMint7 ++ pubkeyToBytes witOwner7 ++
-    List.replicate 44 0 ++ [1] ++ List.replicate 56 0⟩⟩, false⟩
-
-private def openMintAcct : ChainAcct :=
-  ⟨witMint7, splTokenProgId, 1, ⟨⟨List.replicate 44 0 ++ [6, 1] ++ List.replicate 36 0⟩⟩, false⟩
-
-private def openChain : Chain := WitnessAuto.mkChain 1
-  [openDexAcct, openPflAcct, openVaultAcct, openDestAcct, openMintAcct, openMktAcct]
+private def openChain : Chain := WitnessAuto.mkChain 1 Core.Abi.openWithdrawAccts
 
 private def openMetas : List TxAccMeta :=
   Impl.withdrawMetas witDex7 witPfl7 witOwner7 witDest7 witMint7 witVault7 splTokenProgId [witMkt7]

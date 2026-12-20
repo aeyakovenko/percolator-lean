@@ -501,6 +501,14 @@ theorem lockRebal_zero {oldLock cap tlm : UInt64} : (lockRebal oldLock 0 cap tlm
   · simp [h]
   · have hz : oldLock = 0 := u64_eq_zero_of_not_pos h
     simp [hz]
+theorem syncFlatZero {L : Leg} {M : Market} {newMm newIm oldLock cap tlm : UInt64}
+    (hsf : L.side = SIDE_FLAT)
+    (hNm : newMm.toNat = newMarginNat L M M.mmBps) (hNi : newIm.toNat = newMarginNat L M M.imBps) :
+    newMm = 0 ∧ newIm = 0 ∧ (lockRebal oldLock newMm cap tlm).1 = 0 := by
+  have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
+  refine ⟨hN0, UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf)), ?_⟩
+  rw [hN0]
+  exact lockRebal_zero
 theorem newMargin_toNat {L : Leg} {M : Market} {bps eff n0 newMm : UInt64} (heff : eff.toNat = effNat L M)
     (hq : n0.toNat = marginAdlFloorNat eff.toNat (if L.side = SIDE_LONG then M.oiLong else M.oiShort).toNat
       (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort).toNat M.markPrice.toNat bps.toNat M.minMm.toNat)
@@ -957,13 +965,7 @@ private theorem kc_tail {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi
     ⟨by grind, fun _ => by simpa only [hlk, hlk0] using lock.2,
       fun hle => by simpa only [htm, hmm0] using hMt (by simpa only [htm, hmm0] using hle),
       fun hle => by simpa only [hti, him0] using hIt (by simpa only [hti, him0] using hle),
-      fun _ hsf => ?_⟩, hm⟩
-  have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
-  have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
-  refine ⟨hN0, hI0, ?_⟩
-  dsimp only
-  rw [hN0]
-  exact lockRebal_zero
+      fun _ hsf => syncFlatZero hsf hNm hNi⟩, hm⟩
 def finK (d m p slotIdx curSlot kSide pp r0 : UInt64) : SolanaM UInt64 := do
   Leg.set_entryK (legPtrAt p slotIdx) kSide
   tailK d m p slotIdx curSlot pp r0

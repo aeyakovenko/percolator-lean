@@ -101,6 +101,25 @@ theorem legMove_of_fields {H H' : PortfolioHeader} {L L' : Leg}
   obtain ⟨z1, z2, z3⟩ := hf h
   exact ⟨lm.trans z1, li.trans z2, ll.trans z3⟩
 
+/-- Lift a `syncLegMargins_spec` result on an active leg directly to `LegMove`. -/
+theorem legMove_of_sync {H H' : PortfolioHeader} {L L' : Leg} {M : Market} {newMm newIm oldLock cap tlm : UInt64}
+    (act : L.active ≠ 0) (hNm : newMm.toNat = newMarginNat L' M M.mmBps)
+    (hNi : newIm.toNat = newMarginNat L' M M.imBps)
+    (hLt : H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat)
+    (hMt : L.cachedMm.toNat ≤ H.totalMm.toNat →
+      H'.totalMm.toNat + L.cachedMm.toNat = H.totalMm.toNat + L'.cachedMm.toNat)
+    (hIt : L.cachedIm.toNat ≤ H.totalIm.toNat →
+      H'.totalIm.toNat + L.cachedIm.toNat = H.totalIm.toNat + L'.cachedIm.toNat)
+    (hAct : L'.active = L.active := by rfl) (hCm : L'.cachedMm = newMm := by rfl)
+    (hCi : L'.cachedIm = newIm := by rfl)
+    (hLk : L'.lockedMm = (lockRebal oldLock newMm cap tlm).1 := by rfl) : LegMove H H' L L' :=
+  ⟨by simpa only [legVal, act, hAct, ↓reduceIte] using fun _ => hLt,
+   by simpa only [legVal, act, hAct, ↓reduceIte] using hMt,
+   by simpa only [legVal, act, hAct, ↓reduceIte] using hIt,
+   fun _ hOr => by
+     obtain ⟨z1, z2, z3⟩ := syncFlatZero (hOr.resolve_left (hAct ▸ act)) hNm hNi
+     exact ⟨hCm.trans z1, hCi.trans z2, hLk.trans z3⟩⟩
+
 /-- `freeLegIfEmpty` writes only its leg, keeps dex, market and header, and preserves `PflExact`. -/
 theorem free_tail {d m p i : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {s t : SvmState}
     (h : freeLegIfEmpty p i s = .ok () t) : MemStackOr s t (inSpan (legPtrAt p i) Leg.size) ∧
@@ -1337,8 +1356,6 @@ private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix
       ⟨eq ▸ (by omega), eq ▸ (by omega)⟩ hSync
     have cK := c.trans c2
     subst hD hM hH hL
-    have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat rfl))
-    have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat rfl))
     refine ⟨E.finish (fun _ => .refl) hi cK (dm.trans ((DM.ofRel relC rfl rfl (absurd · (by decide))
       fun _ hk => hk.imp_right (·.imp_right And.left)).trans ⟨rfl, id, fun ⟨a1, a2, a3, a4, a5, a6⟩ =>
         ⟨a1, a2, a3, a4, a5, a6⟩, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩)) hp ⟨?_, ?_, ?_, ?_⟩
@@ -1360,11 +1377,7 @@ private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix
       simp only [TxSlotBundle.dataPtr, legVal, i3, act, ↓reduceIte] at moved hle hIt ⊢
       have hi2 := hIt (by omega)
       omega
-    · intro _ _
-      refine ⟨hN0, hI0, ?_⟩
-      dsimp only
-      rw [hN0]
-      exact lockRebal_zero
+    · exact fun _ _ => syncFlatZero rfl hNm hNi
 /-- **Opcode 13.** The compiled `handleClearDeadLeg` preserves the invariant, the frozen fields and the vault
     ledger inequalities: settle, the optional all-legs freshness check (stack only), the side close, the leg
     flattening, `syncLegMargins` and `freeLegIfEmpty`. Every market keeps `opKept` and steps by `InsRel`. -/

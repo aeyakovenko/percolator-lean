@@ -47,19 +47,8 @@ theorem debit_dm {d m p i sub cur : UInt64} (pf : PFrame d m p) (hi : i.toNat < 
   all_goals
     obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ :=
       syncLegMargins_spec pf hi cur _ _ c.rd c.rm c.rh c.rl (hSp.of_sp_eq e1) h
-    refine ⟨_, _, _, c.trans c2, ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩, rfl, rfl,
-      ?_, ?_, ?_, ?_⟩
-    · simpa only [legVal, act, ↓reduceIte] using fun _ => lf.2
-    · simpa only [legVal, act, ↓reduceIte] using hMt
-    · simpa only [legVal, act, ↓reduceIte] using hIt
-    · intro _ hOr
-      have hsf := hOr.resolve_left act
-      have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
-      have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
-      refine ⟨hN0, hI0, ?_⟩
-      dsimp only
-      rw [hN0]
-      exact lockRebal_zero
+    exact ⟨_, _, _, c.trans c2, ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩, rfl, rfl,
+      legMove_of_sync act hNm hNi lf.2 hMt hIt⟩
 private theorem tailK_ret {d m p slot cur pp r0 r : UInt64} {s s' : SvmState}
     (h : tailK d m p slot cur pp r0 s = .ok r s') : r = r0 := by
   unfold tailK at h

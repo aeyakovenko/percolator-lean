@@ -346,28 +346,6 @@ macro "ta_chain" : tactic => `(tactic| (
     | with_reducible refine TA.glue ‹QF _› ‹_ ≤ STACK_MEM_HI.toNat› ?_ ‹SymFrame (fun _ => False) _ _›))
 
 /-! ### Kernel rules -/
-/-- `syncLegMargins` on an active leg moves lock & cached margins with header totals and zeroes flat legs. -/
-theorem sync_rule {i cur : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
-    (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 64 ≤ s.stackSp.toNat)
-    (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : syncLegMargins Q.m (Q.p b) i cur s = .ok () t) :
-    SymFrame (Rec (Q.p b) 976) s t ∧ StackStep s t 64 ∧ TA Q s t := by
-  have hi' := UInt64.lt_iff_toNat_lt.mp hi
-  obtain ⟨f, st⟩ := syncLegMargins_foot hi hr h
-  obtain ⟨newMm, newIm, hNm, hNi, c, lk, hMt, hIt, -⟩ :=
-    syncLegMargins_spec (qf.f b) hi' cur s t rfl rfl rfl rfl ⟨by omega, hH⟩ h
-  refine ⟨f, st, TA.ofCtx qf hi' c .refl rfl ⟨?_, ?_, ?_, ?_⟩ (fun a => a) st.2⟩
-  · simpa only [legVal, act, ↓reduceIte] using fun _ => lk.2
-  · simpa only [legVal, act, ↓reduceIte] using hMt
-  · simpa only [legVal, act, ↓reduceIte] using hIt
-  · intro _ hOr
-    have hsf := hOr.resolve_left act
-    have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
-    have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
-    refine ⟨hN0, hI0, ?_⟩
-    dsimp only
-    rw [hN0]
-    exact lockRebal_zero
-
 /-- `settleAndRefreshLeg` without bankruptcy write-off, on an active leg (also keeps `Dex.totalRewards`). -/
 theorem settle_rule {i cur r : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
     (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 96 ≤ s.stackSp.toNat)
@@ -404,19 +382,8 @@ theorem debit_rule {i sub cur : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
   all_goals
     obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ :=
       syncLegMargins_spec (qf.f b) hi' cur _ _ c.rd c.rm c.rh c.rl ⟨e1 ▸ (by omega), e1 ▸ hH⟩ h
-    refine TA.ofCtx qf hi' (c.trans c2) ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩ rfl
-      ⟨?_, ?_, ?_, ?_⟩ (fun a => a) st.2
-    · simpa only [legVal, act, ↓reduceIte] using fun _ => lf.2
-    · simpa only [legVal, act, ↓reduceIte] using hMt
-    · simpa only [legVal, act, ↓reduceIte] using hIt
-    · intro _ hOr
-      have hsf := hOr.resolve_left act
-      have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
-      have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
-      refine ⟨hN0, hI0, ?_⟩
-      dsimp only
-      rw [hN0]
-      exact lockRebal_zero
+    exact TA.ofCtx qf hi' (c.trans c2) ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩ rfl
+      (legMove_of_sync act hNm hNi lf.2 hMt hIt) (fun a => a) st.2
 
 /-- `creditLegRaw` on an active leg: side, entry index, leg count and raw basis, then a margin sync. -/
 theorem credit_rule {i add cur : UInt64} {sd : UInt8} (qf : QF Q) (hi : i < MAX_LEGS)
@@ -446,19 +413,8 @@ theorem credit_rule {i add cur : UInt64} {sd : UInt8} (qf : QF Q) (hi : i < MAX_
     have e1 := (kAddU64AtErr_sp hk).trans e1
     obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ :=
       syncLegMargins_spec (qf.f b) hi' cur _ _ c.rd c.rm c.rh c.rl ⟨e1 ▸ (by omega), e1 ▸ hH⟩ h
-    refine TA.ofCtx qf hi' (c.trans c2) ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩ rfl
-      ⟨?_, ?_, ?_, ?_⟩ (fun a => a) st.2
-    · simpa only [legVal, act, ↓reduceIte] using fun _ => lf.2
-    · simpa only [legVal, act, ↓reduceIte] using hMt
-    · simpa only [legVal, act, ↓reduceIte] using hIt
-    · intro _ hOr
-      have hsf := hOr.resolve_left act
-      have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
-      have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
-      refine ⟨hN0, hI0, ?_⟩
-      dsimp only
-      rw [hN0]
-      exact lockRebal_zero
+    exact TA.ofCtx qf hi' (c.trans c2) ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩ rfl
+      (legMove_of_sync act hNm hNi lf.2 hMt hIt) (fun a => a) st.2
 
 /-- `getClockSlot` with the stack bound of its post-state, from which later activity chains start. -/
 theorem clock_rule {r : UInt64} (hr : 40 ≤ s.stackSp.toNat) (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)

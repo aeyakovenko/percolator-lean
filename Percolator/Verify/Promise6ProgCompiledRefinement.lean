@@ -608,18 +608,9 @@ private theorem witChain_inv : concreteTypedWorld.Inv wChain := by
       | exact ⟨by decide +kernel, fun _ => ⟨(by decide +kernel : (pflOf _).totalLockedMm.toNat = legSum Leg.lockedMm _),
           (by decide +kernel : (pflOf _).totalMm.toNat = legSum Leg.cachedMm _),
           (by decide +kernel : (pflOf _).totalIm.toNat = legSum Leg.cachedIm _),
-          fun j hj _ => by
-            rcases j with _ | _ | _ | _ | _ | _ | _ | _ | j
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-            · have h8 : MAX_LEGS.toNat = 8 := rfl
-              exact absurd hj (by omega)⟩⟩
+          fun j hj _ =>
+            (by decide +kernel : ∀ k : Fin 8,
+              (legOf _ k.val).cachedMm = 0 ∧ (legOf _ k.val).cachedIm = 0 ∧ (legOf _ k.val).lockedMm = 0) ⟨j, hj⟩⟩⟩
   refine ⟨_, _, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by
     unfold DexBucketsConserved
     decide +kernel, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
