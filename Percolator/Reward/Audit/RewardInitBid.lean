@@ -1,4 +1,4 @@
-import Percolator.Reward.Audit.Reward
+import Percolator.Reward.Audit.RewardBase
 
 /-!
 # Percolator.Reward.Audit.RewardInitBid

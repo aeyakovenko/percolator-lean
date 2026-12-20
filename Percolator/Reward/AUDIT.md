@@ -4,15 +4,18 @@ This directory is the self-contained audit boundary for `Percolator.RewardModule
 companion sealed-epoch `xy = k` batch-auction buyback-and-burn program that converts market
 quote-token rewards into target-token burns or sink transfers.
 
-An auditor only needs to read **three small files**:
+An auditor only needs to read **the small Audit/ABI surface** (zero `Verify/`, `Proofs/`, `CPI`,
+or `QueryByte` imports, zero shadow handlers):
 
-1. **`Percolator/Reward/Audit/Reward.lean`** — every formal promise stated directly over the
-   REAL compiled `Percolator.RewardModule.dispatch` (zero `Verify/`, `Proofs/`, `CPI`, or
-   `QueryByte` imports, zero shadow handlers).
+1. **`Percolator/Reward/Audit/Reward.lean`** (with shared readers in
+   **`Percolator/Reward/Audit/RewardBase.lean`** and Op 0 / Op 2 specs in
+   **`Percolator/Reward/Audit/RewardInitBid.lean`**) — all 10 formal promises + 10 paired
+   non-vacuity witnesses stated directly over the REAL compiled
+   `Percolator.RewardModule.dispatch` covering **all 5 opcodes (`Op 0`–`Op 4`)**.
 2. **`Percolator/Reward/Abi/Reward.lean`** — concrete canonical accounts and 16 real
    `Percolator.RewardModule.entrypoint` `#guard` checks covering all 5 opcodes (`Op 0`–`Op 4`).
-3. **This file (`Percolator/Reward/AUDIT.md`)** — plain-English map of promises, witnesses,
-   trust assumptions, and what is explicitly NOT audited.
+3. **This file (`Percolator/Reward/AUDIT.md`)** — plain-English map of all 10 promises, 10
+   witnesses, trust assumptions, and what is explicitly NOT audited.
 
 ---
 
@@ -50,12 +53,43 @@ lake build --wfail Percolator.Reward.Audit.Reward \
 
 ---
 
-## Audited Promises (`Percolator/Reward/Audit/Reward.lean`)
+## Audited Promises (`Percolator/Reward/Audit/Reward.lean` & `RewardInitBid.lean`)
 
-All 6 promises and 6 paired non-vacuity witnesses are bundled into the single top-level
-contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complete`.
+All **10 promises** and **10 paired non-vacuity witnesses** across **all 5 opcodes (`Op 0`–`Op 4`)**
+are bundled into the single top-level contract `RewardPromises` and proved by
+`Percolator.Reward.Proofs.reward_complete`.
 
-### 1. `StartEpochConservesPotAndClearsTerminal` (Op 1 — `StartEpoch`)
+### 1. `InitRewardBindsConfigAndPda` (Op 0 — `InitReward`)
+- **Theorem:** `Percolator.Reward.Proofs.initRewardBindsConfigAndPda_proved`
+- **Witness:** `InitRewardBindsConfigAndPdaNV` (`initRewardBindsConfigAndPdaNV_proved`)
+- **What it guarantees:** Any passing Op 0 call on REAL `RewardModule.dispatch` (proved over
+  `AgaveTxBounds` WITHOUT assuming distinct account keys, covering Solana duplicate-account slots
+  when `targetMint = quoteMint` or `targetTokProg = quoteTokProg`) enforces:
+  - `28 ≤ ix.size`, `cfg` is a signer and uninitialized (`cfg.magic = 0`), `rewAuthPda` is NOT a
+    signer and equals the exact SHA-256 PDA `expectedRewAuthPda cfg.key bump pid`,
+  - `dex` and `market` are valid `percProg`-owned accounts with `mkt.dex = dex`,
+    `dex.quoteMint = quoteMint`, and `mkt.rewardRecipient = rewAuthPda`,
+  - `quoteVault ≠ targetEscrow`, both are empty (`splAmount = 0`) PDA-owned SPL accounts for
+    `quoteMint` and `targetMint` respectively,
+  - valid parameter bounds: `burnMode ≤ 1`, `MIN_EPOCH_SLOTS ≤ epochSlots ≤ MAX_EPOCH_SLOTS`,
+    `1 ≤ minBatchQuote ≤ 4_611_686_018_427`, `MIN_RATE_E6 ≤ initReserveRateE6 ≤ MAX_RATE_E6`,
+  - exact one-shot initialization of `RewardCfg` (`magic = MAGIC_REWARD`, pinned pubkeys,
+    `marketId`, `bump`, `burnMode`, zeroed `activeEpochId = activeQuote = rolloverQuote =
+    pendingClaims = 0`, and distinct `burnSinkTok` pinned when `burnMode = 1`),
+  - strict frame: every account outside `cfg` is strictly unchanged.
+
+### 2. `InitRewardRejectsBadAuthPdaOrReinit` (Op 0 — `InitReward`)
+- **Theorem:** `Percolator.Reward.Proofs.initRewardRejectsBadAuthPdaOrReinit_proved`
+- **Witness:** `InitRewardRejectsBadAuthPdaOrReinitNV`
+  (`initRewardRejectsBadAuthPdaOrReinitNV_proved`)
+- **What it guarantees:** Any Op 0 call (over `AgaveTxBounds`, WITHOUT assuming distinct keys)
+  that lacks `cfg` signature, targets an already-initialized `cfg` (`magic ≠ 0`), passes a signer
+  as `rewAuthPda`, passes truncated ix data (`ix.size < 28`), passes a wrong PDA / bump, sets
+  `minBatchQuote = 0`, or passes an out-of-range `initReserveRateE6` fails (`rewardOk = false`)
+  and leaves all chain accounts unchanged. The paired witness shows the same chain failing with a
+  mismatched bump and succeeding with the exact derived bump.
+
+### 3. `StartEpochConservesPotAndClearsTerminal` (Op 1 — `StartEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.startEpochConservesPotAndClearsTerminal_proved`
 - **Witness:** `StartEpochConservesPotAndClearsTerminalNV`
   (`startEpochConservesPotAndClearsTerminalNV_proved`)
@@ -74,7 +108,7 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
   remaining quote clears cleanly (`epoch'.quotePot = cfg'.activeQuote = totalPot`,
   `cfg'.rolloverQuote = 0`).
 
-### 2. `StartEpochRejectsActiveEpoch` (Op 1 — `StartEpoch`)
+### 4. `StartEpochRejectsActiveEpoch` (Op 1 — `StartEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.startEpochRejectsActiveEpoch_proved`
 - **Witness:** `StartEpochRejectsActiveEpochNV` (`startEpochRejectsActiveEpochNV_proved`)
 - **What it guarantees:** Any Op 1 call when `cfg.activeQuote ≠ 0` fails (`rewardOk = false`)
@@ -82,7 +116,41 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
   witness shows the same transaction template failing when `activeQuote = 100` and succeeding
   when `activeQuote = 0`.
 
-### 3. `SettleEpochClearingAndConservation` (Op 3 — `SettleEpoch`)
+### 5. `SubmitBidTransfersEscrowAndCreditsReceipt` (Op 2 — `SubmitBid`)
+- **Theorem:** `Percolator.Reward.Proofs.submitBidTransfersEscrowAndCreditsReceipt_proved`
+- **Witness:** `SubmitBidTransfersEscrowAndCreditsReceiptNV`
+  (`submitBidTransfersEscrowAndCreditsReceiptNV_proved`)
+- **What it guarantees:** Any passing Op 2 call on REAL `RewardModule.dispatch` (under
+  distinct-key `LocalTxSetup`, `RewardSplLive`, `pid ≠ splToken2022ProgId`, and
+  `defaultCpiHandler`) enforces:
+  - `9 ≤ ix.size`, `0 < amount`, `bidder ∈ sg`,
+  - valid `RewardCfg` and open active `EpochState` (`0 < activeQuote`,
+    `epochAcc = cfg.activeEpochAcc`, `settled = 0`, `c.slot < endSlot`),
+  - pinned `targetEscrow`, `targetMint`, `targetTokProg` (`= splTokenProgId` under
+    `defaultCpiHandler`),
+  - fresh receipt initialization (`bidMagic = 0` requires `bidReceipt ∈ sg`) or bound existing
+    receipt (`bidMagic = MAGIC_BID`, matching `cfg`, `epochAcc`, `bidder`, `epochId`),
+  - exact Agave SPL Token v1 delegate-precedence authority (`rewSplV1AuthOk`), exact `srcTok`
+    debit (`src'.splAmount = src.splAmount - amt`), and exact `targetEscrow` credit
+    (`esc'.splAmount = esc.splAmount + amt < 2^64`),
+  - overflow-free bid accounting (`epoch'.totalBids = epoch.totalBids + amt` with
+    `totalBids + amt + virtBids < 2^64`, `receipt'.amount = prevAmt + amt < 2^64`, and pinned
+    receipt bindings),
+  - strict 4-account frame: every account outside `{epochAcc, bidReceipt, bidderTargetTok,
+    targetEscrow}` is strictly unchanged.
+
+### 6. `SubmitBidRejectsBadAuthClosedOrAliased` (Op 2 — `SubmitBid`)
+- **Theorem:** `Percolator.Reward.Proofs.submitBidRejectsBadAuthClosedOrAliased_proved`
+- **Witness:** `SubmitBidRejectsBadAuthClosedOrAliasedNV`
+  (`submitBidRejectsBadAuthClosedOrAliasedNV_proved`)
+- **What it guarantees:** Any Op 2 call with truncated ix data (`ix.size < 9`), zero bid amount,
+  missing `bidder` signature, inactive / settled / expired epoch (`c.slot ≥ endSlot`), unsigned
+  fresh receipt, wrong-magic or wrong-bidder existing receipt, OR aliased
+  `bidderTargetTok = targetEscrow` (proved over `AgaveTxBounds` WITHOUT assuming distinct keys!)
+  fails and leaves all chain accounts unchanged. The paired witness shows the same chain failing
+  without `bidder`'s signature and succeeding with it.
+
+### 7. `SettleEpochClearingAndConservation` (Op 3 — `SettleEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.settleEpochClearingAndConservation_proved`
 - **Witness:** `SettleEpochClearingAndConservationNV`
   (`settleEpochClearingAndConservationNV_proved`)
@@ -106,7 +174,7 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
     `∑_i floor(Q * b_i / (B + B_v)) ≤ epochQuotePaidNat Q B B_v ≤ Q` and
     `(B_v + B) * epochRolloverNat Q B B_v ≥ B_v * Q`.
 
-### 4. `SettleEpochRejectsEarlyOrSettled` (Op 3 — `SettleEpoch`)
+### 8. `SettleEpochRejectsEarlyOrSettled` (Op 3 — `SettleEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.settleEpochRejectsEarlyOrSettled_proved`
 - **Witness:** `SettleEpochRejectsEarlyOrSettledNV`
   (`settleEpochRejectsEarlyOrSettledNV_proved`)
@@ -114,7 +182,7 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
   `c.slot < endSlot` fails and leaves all chain accounts unchanged. The paired witness shows
   identical accounts failing at `slot = 149` and succeeding at `slot = 150`.
 
-### 5. `ClaimQuotePayoutAndReceiptClose` (Op 4 — `ClaimQuote`)
+### 9. `ClaimQuotePayoutAndReceiptClose` (Op 4 — `ClaimQuote`)
 - **Theorem:** `Percolator.Reward.Proofs.claimQuotePayoutAndReceiptClose_proved`
 - **Witness:** `ClaimQuotePayoutAndReceiptCloseNV` (`claimQuotePayoutAndReceiptCloseNV_proved`)
 - **What it guarantees:** Any passing Op 4 call on REAL `RewardModule.dispatch` (under
@@ -136,7 +204,7 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
   - strict frame: every account outside `{cfg, epochAcc, bidReceipt, bidder, quoteVault,
     bidderQuoteTok}` is strictly unchanged.
 
-### 6. `ClaimQuoteRejectsUnauthorizedOrUnsettled` (Op 4 — `ClaimQuote`)
+### 10. `ClaimQuoteRejectsUnauthorizedOrUnsettled` (Op 4 — `ClaimQuote`)
 - **Theorem:** `Percolator.Reward.Proofs.claimQuoteRejectsUnauthorizedOrUnsettled_proved`
 - **Witness:** `ClaimQuoteRejectsUnauthorizedOrUnsettledNV`
   (`claimQuoteRejectsUnauthorizedOrUnsettledNV_proved`)
@@ -186,9 +254,6 @@ serialized transactions across all 5 opcodes:
 
 ## What Is NOT Audited (Explicit Exclusions)
 
-- **Half 2 opcodes (`Op 0 InitReward`, `Op 2 SubmitBid`):** Both opcodes have real
-  `entrypoint` `#guard`s in `Abi/Reward.lean`, and formal `Audit/` + `Proofs/` specs for
-  `Op 0` and `Op 2` are scheduled for Half 2 (`p6-rew` H2).
 - **Token-2022 CPI execution (`#250`):** `RewardModule` accepts `splToken2022ProgId` on-chain,
   but `defaultCpiHandler` models classic SPL Token v1 transfers/burns — Token-2022 extension
   semantics (e.g., TransferFee, TransferHook, PermanentDelegate) are NOT modeled or audited
