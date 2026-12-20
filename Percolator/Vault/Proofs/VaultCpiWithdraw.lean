@@ -807,39 +807,64 @@ private theorem withdraw_ok_extract {c : Chain} {ms : List TxAccMeta} {sg : List
       rw [(SvmStep.ok.inj hComp).1]
   exact ⟨h9, a, b, hQEv, hCompOk⟩
 
-theorem withdrawVaultSafetyAndExitGate_proved : WithdrawVaultSafetyAndExitGate := by
-  intro c pid ms sg ix cpiH post S hIx hTag hOk
-  have h11 : 11 ≤ ms.length := by
-    have hOp := dispatch_op_eq_cpi S cpiH 3 hIx hTag
-    have hRun : handleWithdrawVault ACC_MEM_LO (sPreCpi S cpiH) = .ok () post :=
-      (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).symm.trans hOk
-    unfold handleWithdrawVault at hRun
-    rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
-    obtain ⟨_, _, hGe, _⟩ := (bind_ok_iff ..).mp hRun
-    unfold SolanaM.require at hGe
-    split at hGe
-    · rename_i hG
-      simp only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le, msLen_toNat_eq S] at hG
-      exact hG
-    · cases hGe
-  rcases ms with _ | ⟨vault, _ | ⟨receipt, _ | ⟨owner, _ | ⟨destTok, _ | ⟨dex,
-    _ | ⟨vaultPfl, _ | ⟨vaultAuthPda, _ | ⟨mint, _ | ⟨dexVault, _ | ⟨tokProg,
-      _ | ⟨percProg, rest⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-  all_goals try simp at h11
-  have h11' : 11 ≤ (vault :: receipt :: owner :: destTok :: dex :: vaultPfl :: vaultAuthPda ::
-      mint :: dexVault :: tokProg :: percProg :: rest).length := by simp
-  obtain ⟨h9, a, b, hQEv, hCEv⟩ := withdraw_ok_extract S cpiH h11' hIx hTag hOk
+private theorem withdraw_checks_of_eval_ok {c : Chain} {pid : Pubkey}
+    {vault receipt owner destTok dex vaultPfl vaultAuthPda mint dexVault tokProg percProg : TxAccMeta}
+    {rest : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (S : LocalTxSetup c (vault :: receipt :: owner :: destTok :: dex :: vaultPfl :: vaultAuthPda ::
+      mint :: dexVault :: tokProg :: percProg :: rest) sg ix pid)
+    {a : PercolatorVault.WithdrawRead} {b : PercolatorVault.WithdrawPlan}
+    (hQEv : PercolatorVault.withdrawQuery.eval
+      (Query.inputs c (vault :: receipt :: owner :: destTok :: dex :: vaultPfl :: vaultAuthPda ::
+        mint :: dexVault :: tokProg :: percProg :: rest) sg ix pid (withdrawVaultIndex (by simp))) = .ok a)
+    (hCEv : (PercolatorVault.withdrawCompute a c.slot).eval = .ok b) :
+    let burn := byteArrayReadU64 ix 1
+    let v0 := readVault (c.acctOrEmpty vault.key).data
+    let r0 := readReceipt (c.acctOrEmpty receipt.key).data
+    let p0 := PortfolioHeader.readBytes (c.acctOrEmpty vaultPfl.key).data
+    owner.key ∈ sg ∧
+    vault.isWritable = true ∧ receipt.isWritable = true ∧ owner.isWritable = true ∧
+    vault.key ≠ receipt.key ∧ receipt.key ≠ owner.key ∧
+    (c.acctOrEmpty vault.key).owner = pid ∧ v0.magic = MAGIC_PVAULT ∧
+    (c.acctOrEmpty receipt.key).owner = pid ∧ r0.magic = MAGIC_PVREC ∧
+    r0.vault = vault.key ∧ r0.owner = owner.key ∧
+    vaultPfl.key = v0.vaultPortfolio ∧ percProg.key = v0.percProg ∧
+    dex.key = readVaultDex (c.acctOrEmpty vault.key).data ∧
+    (tokProg.key = splTokenProgId ∨ tokProg.key = splToken2022ProgId) ∧
+    0 < burn ∧ burn ≤ r0.shares ∧ r0.shares ≤ v0.totalShares ∧
+    DEAD_PV_SHARES ≤ v0.totalShares - burn ∧
+    r0.lastDepositSlot.toNat + (readVaultLockup (c.acctOrEmpty vault.key).data).toNat ≤ c.slot.toNat ∧
+    (v0.withdrawDelaySlots = 0 ∨
+      (0 < r0.pendingWithdrawShares ∧ burn ≤ r0.pendingWithdrawShares ∧
+        r0.withdrawUnlockSlot ≤ c.slot)) ∧
+    p0.capital.toNat + p0.totalLockedMm.toNat < 2 ^ 64 := by
   svm_query_ok [PercolatorVault.withdrawQuery] at hQEv
-  obtain ⟨hSg, hWrV, hWrR, hWrO, _, _, ⟨hOwnV, hSzV, hMagV⟩, hPerc, hDex, _,
+  obtain ⟨hSg, hWrV, hWrR, hWrO, hNeVR, hNeRO, ⟨hOwnV, hSzV, hMagV⟩, hPerc, hDex, hTokProg,
     hOwnR, hSzR, hMagR, hRVault, hROwn, hVPfl, _, _, _, hA⟩ := hQEv
   subst hA
   simp only [Query.inputs, withdrawVaultIndex, List.getElem_cons_zero,
-    List.getElem_cons_succ] at hSg hWrV hWrR hWrO hOwnV hSzV hMagV hPerc hDex
+    List.getElem_cons_succ] at hSg hWrV hWrR hWrO hNeVR hNeRO hOwnV hSzV hMagV hPerc hDex hTokProg
   simp only [Query.inputs, withdrawVaultIndex, List.getElem_cons_zero,
     List.getElem_cons_succ] at hOwnR hSzR hMagR hRVault hROwn hVPfl
   have hWrV' : vault.isWritable = true := isWritable_of_metaIsWritable S.keys (i := ⟨0, by simp⟩) hWrV
   have hWrR' : receipt.isWritable = true := isWritable_of_metaIsWritable S.keys (i := ⟨1, by simp⟩) hWrR
   have hWrO' : owner.isWritable = true := isWritable_of_metaIsWritable S.keys (i := ⟨2, by simp⟩) hWrO
+  have hNeVR' : vault.key ≠ receipt.key := by
+    have h0 : (!decide (vault.key = receipt.key)) = true := hNeVR
+    intro h
+    rw [h] at h0
+    simp at h0
+  have hNeRO' : receipt.key ≠ owner.key := by
+    have h0 : (!decide (receipt.key = owner.key)) = true := hNeRO
+    intro h
+    rw [h] at h0
+    simp at h0
+  have hTokProg' : tokProg.key = splTokenProgId ∨ tokProg.key = splToken2022ProgId := by
+    unfold PercolatorVault.pvCheckTokenProg at hTokProg
+    dsimp only at hTokProg
+    split at hTokProg
+    · rename_i hT
+      exact of_decide_eq_true hT
+    · cases hTokProg
   have hExceptBind : ∀ {α β : Type} {x : Except UInt64 α} {f : α → Except UInt64 β} {v : β},
       (x >>= f) = .ok v → ∃ a0, x = .ok a0 ∧ f a0 = .ok v := by
     intro α β x f v h
@@ -900,49 +925,604 @@ theorem withdrawVaultSafetyAndExitGate_proved : WithdrawVaultSafetyAndExitGate :
     have hDone := of_decide_eq_true hLockDone'
     rw [ge_iff_le, UInt64.le_iff_toNat_le, u64_add_toNat_noWrap hLockFit] at hDone
     exact hDone
-  refine ⟨vault, receipt, owner, destTok, dex, vaultPfl, vaultAuthPda, mint,
-    dexVault, tokProg, percProg, rest, rfl, h9, of_decide_eq_true hSg,
-    hWrV', hWrR', hWrO', of_decide_eq_true hOwnV, hMagV,
-    of_decide_eq_true hOwnR, hMagR, of_decide_eq_true hRVault,
-    of_decide_eq_true hROwn, of_decide_eq_true hVPfl, of_decide_eq_true hPerc,
-    of_decide_eq_true hDex, hBurnCond.1.1.1, hBurnCond.1.1.2, hBurnCond.1.2,
-    hBurnCond.2, hLockLe, hDelay, hCapFit⟩
+  exact ⟨of_decide_eq_true hSg, hWrV', hWrR', hWrO', hNeVR', hNeRO',
+    of_decide_eq_true hOwnV, hMagV, of_decide_eq_true hOwnR, hMagR,
+    of_decide_eq_true hRVault, of_decide_eq_true hROwn, of_decide_eq_true hVPfl,
+    of_decide_eq_true hPerc, of_decide_eq_true hDex, hTokProg',
+    hBurnCond.1.1.1, hBurnCond.1.1.2, hBurnCond.1.2, hBurnCond.2,
+    hLockLe, hDelay, hCapFit⟩
+
+theorem withdrawVaultSafetyAndExitGate_proved : WithdrawVaultSafetyAndExitGate := by
+  intro c pid ms sg ix cpiH post S hIx hTag hOk
+  have h11 : 11 ≤ ms.length := by
+    have hOp := dispatch_op_eq_cpi S cpiH 3 hIx hTag
+    have hRun : handleWithdrawVault ACC_MEM_LO (sPreCpi S cpiH) = .ok () post :=
+      (TypedCertifiedPercolatorVault.dispatch_eq_of_opcode hOp).symm.trans hOk
+    unfold handleWithdrawVault at hRun
+    rw [CheckedDispatch.bind_ok (parseIxOnly_sPreCpi S cpiH)] at hRun
+    obtain ⟨_, _, hGe, _⟩ := (bind_ok_iff ..).mp hRun
+    unfold SolanaM.require at hGe
+    split at hGe
+    · rename_i hG
+      simp only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le, msLen_toNat_eq S] at hG
+      exact hG
+    · cases hGe
+  rcases ms with _ | ⟨vault, _ | ⟨receipt, _ | ⟨owner, _ | ⟨destTok, _ | ⟨dex,
+    _ | ⟨vaultPfl, _ | ⟨vaultAuthPda, _ | ⟨mint, _ | ⟨dexVault, _ | ⟨tokProg,
+      _ | ⟨percProg, rest⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+  all_goals try simp at h11
+  have h11' : 11 ≤ (vault :: receipt :: owner :: destTok :: dex :: vaultPfl :: vaultAuthPda ::
+      mint :: dexVault :: tokProg :: percProg :: rest).length := by simp
+  obtain ⟨h9, a, b, hQEv, hCEv⟩ := withdraw_ok_extract S cpiH h11' hIx hTag hOk
+  exact ⟨vault, receipt, owner, destTok, dex, vaultPfl, vaultAuthPda, mint,
+    dexVault, tokProg, percProg, rest, rfl, h9, withdraw_checks_of_eval_ok S hQEv hCEv⟩
+
+/-! ### 1b. Non-CPI `cpiTrace` Preservation (`withdrawClock`, `pvCloseReceipt`, `pvRequireExitGate`) -/
+
+/-- `TraceInv m` asserts that `m` preserves `cpiTrace` on BOTH `.ok` and `.err` outcomes. -/
+private structure TraceInv {α : Type} (m : SolanaM α) : Prop where
+  ok  : ∀ s a t, m s = .ok a t → t.cpiTrace = s.cpiTrace
+  err : ∀ s e t, m s = .err e t → t.cpiTrace = s.cpiTrace
+
+private theorem ti_pure (a : α) : TraceInv (Pure.pure a : SolanaM α) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_fail (e : UInt64) : TraceInv (SolanaM.fail e : SolanaM α) :=
+  ⟨fun _ _ _ h => (by cases h), fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.err.inj h).2.symm⟩
+
+private theorem ti_require (c : Bool) (e : UInt64) : TraceInv (SolanaM.require c e) := by
+  unfold SolanaM.require
+  split
+  · exact ti_pure ()
+  · exact ti_fail e
+
+private theorem ti_bind {m : SolanaM α} {f : α → SolanaM β}
+    (hm : TraceInv m) (hf : ∀ a, TraceInv (f a)) : TraceInv (m >>= f) := by
+  refine ⟨fun s b t h => ?_, fun s e t h => ?_⟩
+  · obtain ⟨a, s1, h1, h2⟩ := (bind_ok_iff ..).mp h
+    exact ((hf a).ok _ _ _ h2).trans (hm.ok _ _ _ h1)
+  · change SolanaM.bind m f s = .err e t at h
+    unfold SolanaM.bind at h
+    cases h1 : m s with
+    | err e1 t1 =>
+      rw [h1] at h
+      obtain ⟨_, rfl⟩ := SvmStep.err.inj h
+      exact hm.err _ _ _ h1
+    | ok a s1 =>
+      rw [h1] at h
+      exact ((hf a).err _ _ _ h).trans (hm.ok _ _ _ h1)
+
+private theorem ti_ite {c : Prop} [Decidable c] {a b : SolanaM α}
+    (h1 : c → TraceInv a) (h2 : ¬ c → TraceInv b) : TraceInv (if c then a else b) := by
+  by_cases hc : c
+  · simpa only [ite_eq_left hc] using h1 hc
+  · simpa only [ite_eq_right hc] using h2 hc
+
+private theorem ti_dite {c : Prop} [Decidable c] {a : c → SolanaM α} {b : ¬ c → SolanaM α}
+    (h1 : ∀ hc, TraceInv (a hc)) (h2 : ∀ hnc, TraceInv (b hnc)) :
+    TraceInv (if h : c then a h else b h) := by
+  by_cases hc : c
+  · simpa only [dite_eq_left hc] using h1 hc
+  · simpa only [dite_eq_right hc] using h2 hc
+
+private theorem ti_loadU8 (p o : UInt64) : TraceInv (loadU8 p o) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_loadU16 (p o : UInt64) : TraceInv (loadU16 p o) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_loadU32 (p o : UInt64) : TraceInv (loadU32 p o) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_loadU64 (p o : UInt64) : TraceInv (loadU64 p o) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_rawLoadU8 (p : UInt64) : TraceInv (rawLoadU8 p) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_rawLoadU64 (p : UInt64) : TraceInv (rawLoadU64 p) :=
+  ⟨fun _ _ _ h => congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
+private theorem ti_storeU32 (p o : UInt64) (v : UInt32) : TraceInv (storeU32 p o v) :=
+  ⟨fun _ _ _ h => by
+      obtain ⟨_, rfl⟩ := SvmStep.ok.inj h
+      rfl,
+   fun _ _ _ h => by cases h⟩
+
+private theorem ti_storeU64 (p o v : UInt64) : TraceInv (storeU64 p o v) :=
+  ⟨fun _ _ _ h => by
+      obtain ⟨_, rfl⟩ := SvmStep.ok.inj h
+      rfl,
+   fun _ _ _ h => by cases h⟩
+
+private theorem ti_rawStoreU64 (p v : UInt64) : TraceInv (rawStoreU64 p v) :=
+  ⟨fun _ _ _ h => by
+      obtain ⟨_, rfl⟩ := SvmStep.ok.inj h
+      rfl,
+   fun _ _ _ h => by cases h⟩
+
+private theorem ti_stackAlloc (n : UInt64) : TraceInv (stackAlloc n) :=
+  ⟨fun _ _ _ h => by
+      obtain ⟨_, rfl⟩ := SvmStep.ok.inj h
+      rfl,
+   fun _ _ _ h => by cases h⟩
+
+private theorem ti_sysGetClock (p : UInt64) : TraceInv (sysGetClock p) := by
+  refine ⟨fun s a t h => ?_, fun s e t h => ?_⟩
+  · unfold sysGetClock at h
+    split at h
+    · obtain ⟨_, rfl⟩ := SvmStep.ok.inj h
+      rfl
+    · split at h
+      · cases h
+      · obtain ⟨_, rfl⟩ := SvmStep.ok.inj h
+        rfl
+  · unfold sysGetClock at h
+    split at h
+    · cases h
+    · split at h
+      · obtain ⟨_, rfl⟩ := SvmStep.err.inj h
+        rfl
+      · cases h
+
+private theorem ti_checkedAdd64 (a b : UInt64) : TraceInv (checkedAdd64 a b) := by
+  unfold checkedAdd64
+  repeat' with_reducible first
+    | exact ti_pure _ | exact ti_fail _ | exact ti_require _ _
+    | apply ti_bind | apply ti_ite | intro _
+
+private theorem ti_checkedSub64 (a b : UInt64) : TraceInv (checkedSub64 a b) := by
+  unfold checkedSub64
+  repeat' with_reducible first
+    | exact ti_pure _ | exact ti_fail _ | exact ti_require _ _
+    | apply ti_bind | apply ti_ite | intro _
+
+private theorem ti_checkedMul64 (a b : UInt64) : TraceInv (checkedMul64 a b) := by
+  unfold checkedMul64
+  repeat' with_reducible first
+    | exact ti_pure _ | exact ti_fail _ | exact ti_require _ _
+    | apply ti_bind | apply ti_ite | intro _
+
+private theorem ti_mulDiv64 (a b d : UInt64) : TraceInv (LeanSVM.Math.mulDiv64 a b d) := by
+  refine ⟨fun s r t h => ?_, fun s e t h => ?_⟩
+  · rw [LeanSVM.Math.mulDiv64_eval] at h
+    split at h
+    · exact congrArg SvmState.cpiTrace (SvmStep.ok.inj h).2.symm
+    · cases h
+  · rw [LeanSVM.Math.mulDiv64_eval] at h
+    split at h
+    · cases h
+    · exact congrArg SvmState.cpiTrace (SvmStep.err.inj h).2.symm
+
+private theorem ti_mulDiv64Ceil (a b d : UInt64) : TraceInv (LeanSVM.Math.mulDiv64Ceil a b d) := by
+  unfold LeanSVM.Math.mulDiv64Ceil
+  apply ti_bind (ti_require _ _)
+  intro _
+  apply ti_ite (fun _ => ti_pure _)
+  intro _
+  apply ti_bind (ti_mulDiv64 _ _ _)
+  intro _
+  apply ti_ite
+  · intro _
+    exact ti_ite (fun _ => ti_pure _) (fun _ => ti_checkedAdd64 _ _)
+  · intro _
+    exact ti_ite (fun _ => ti_pure _) (fun _ => ti_checkedAdd64 _ _)
+
+private theorem ti_pubkeyEq (p1 p2 : Ptr) : TraceInv (pubkeyEq p1 p2) := by
+  unfold pubkeyEq
+  repeat' with_reducible first
+    | apply ti_bind | apply ti_ite | exact ti_rawLoadU64 _ | exact ti_pure _ | intro _
+
+private theorem ti_nextCursor (a : AccountView) : TraceInv (AccountView.nextCursor a) := by
+  unfold AccountView.nextCursor
+  apply ti_bind (ti_rawLoadU8 _)
+  intro _
+  exact ti_ite (fun _ => ti_bind (ti_rawLoadU64 _) (fun _ => ti_pure _)) (fun _ => ti_pure _)
+
+private theorem ti_requireNonDup (a : AccountView) : TraceInv (LeanSVM.requireNonDup a) := by
+  unfold LeanSVM.requireNonDup
+  exact ti_bind (ti_rawLoadU8 _) (fun _ => ti_require _ _)
+
+private theorem ti_pvRequireNonDup (a : AccountView) :
+    TraceInv (PercolatorVault.requireNonDup a) := by
+  unfold PercolatorVault.requireNonDup
+  exact ti_bind (ti_rawLoadU8 _) (fun _ => ti_require _ _)
+
+private theorem ti_dataLen (a : AccountView) : TraceInv (AccountView.dataLen a) :=
+  ti_rawLoadU64 _
+
+private theorem ti_lamports (a : AccountView) : TraceInv (AccountView.lamports a) :=
+  ti_rawLoadU64 _
+
+private theorem ti_setLamports (a : AccountView) (v : UInt64) :
+    TraceInv (AccountView.setLamports a v) :=
+  ti_rawStoreU64 _ _
+
+private theorem ti_getClockSlot : TraceInv PercolatorVault.getClockSlot := by
+  unfold PercolatorVault.getClockSlot
+  exact ti_bind (ti_stackAlloc _) (fun _ =>
+    ti_bind (ti_sysGetClock _) (fun _ =>
+      ti_bind (ti_require _ _) (fun _ => ti_loadU64 _ _)))
+
+private theorem ti_getClockSlotAndTs : TraceInv OracleAdapter.getClockSlotAndTs := by
+  unfold OracleAdapter.getClockSlotAndTs
+  exact ti_bind (ti_stackAlloc _) (fun _ =>
+    ti_bind (ti_sysGetClock _) (fun _ =>
+      ti_bind (ti_require _ _) (fun _ =>
+        ti_bind (ti_loadU64 _ _) (fun _ =>
+          ti_bind (ti_loadU64 _ _) (fun _ => ti_pure _)))))
+
+local macro "trace_step" : tactic => `(tactic| with_reducible first
+  | exact ti_pure _ | exact ti_fail _ | exact ti_require _ _
+  | exact ti_loadU8 _ _ | exact ti_loadU16 _ _ | exact ti_loadU32 _ _ | exact ti_loadU64 _ _
+  | exact ti_rawLoadU8 _ | exact ti_rawLoadU64 _
+  | exact ti_storeU32 _ _ _ | exact ti_storeU64 _ _ _ | exact ti_rawStoreU64 _ _
+  | exact ti_stackAlloc _ | exact ti_sysGetClock _
+  | exact ti_checkedAdd64 _ _ | exact ti_checkedSub64 _ _ | exact ti_checkedMul64 _ _
+  | exact ti_mulDiv64 _ _ _ | exact ti_mulDiv64Ceil _ _ _
+  | exact ti_pubkeyEq _ _ | exact ti_nextCursor _
+  | exact ti_requireNonDup _ | exact ti_pvRequireNonDup _
+  | exact ti_dataLen _ | exact ti_lamports _ | exact ti_setLamports _ _
+  | exact ti_getClockSlot | exact ti_getClockSlotAndTs
+  | apply ti_bind | apply ti_ite | apply ti_dite | intro _ | dsimp only | split)
+
+private theorem ti_zeroWords (base off nWords : UInt64) :
+    TraceInv (LeanSVM.CPI.zeroWords base off nWords) := by
+  induction off, nWords using LeanSVM.CPI.zeroWords.induct with
+  | case1 off nWords h =>
+    rw [LeanSVM.CPI.zeroWords, dite_eq_left h]
+    exact ti_pure ()
+  | case2 off nWords h ih =>
+    rw [LeanSVM.CPI.zeroWords, dite_eq_right h]
+    exact ti_bind (ti_storeU64 _ _ _) (fun _ => ih)
+
+private theorem ti_pvSkipAccounts (cur rem : UInt64) :
+    TraceInv (PercolatorVault.pvSkipAccounts cur rem) := by
+  induction cur, rem using PercolatorVault.pvSkipAccounts.induct with
+  | case1 cur rem h ih =>
+    rw [PercolatorVault.pvSkipAccounts, dite_eq_left h]
+    exact ti_bind (ti_nextCursor _) ih
+  | case2 cur rem h =>
+    rw [PercolatorVault.pvSkipAccounts, dite_eq_right h]
+    exact ti_pure _
+
+private theorem ti_findAmmMarketSlotLoop (d mid idx count : UInt64) :
+    TraceInv (OracleAmmMatcher.findAmmMarketSlotLoop d mid idx count) := by
+  have hAux : ∀ k idx, count.toNat - idx.toNat ≤ k →
+      TraceInv (OracleAmmMatcher.findAmmMarketSlotLoop d mid idx count) := by
+    intro k
+    induction k with
+    | zero =>
+      intro idx hk
+      rw [OracleAmmMatcher.findAmmMarketSlotLoop]
+      have hNotLt : ¬ idx < count := by
+        intro hLt
+        have := UInt64.lt_iff_toNat_lt.mp hLt
+        omega
+      rw [dite_eq_right hNotLt]
+      exact ti_pure _
+    | succ k ih =>
+      intro idx hk
+      rw [OracleAmmMatcher.findAmmMarketSlotLoop]
+      by_cases hLt : idx < count
+      · rw [dite_eq_left hLt]
+        have hLtN : idx.toNat < count.toNat := UInt64.lt_iff_toNat_lt.mp hLt
+        have hNext : (idx + 1).toNat = idx.toNat + 1 := by
+          have := count.toNat_lt
+          rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+        have hRec := ih (idx + 1) (by omega)
+        repeat' with_reducible first | exact hRec | trace_step
+      · rw [dite_eq_right hLt]
+        exact ti_pure _
+  exact hAux (count.toNat - idx.toNat) idx (Nat.le_refl _)
+
+private theorem ti_divU128By64 (hi lo d : UInt64) :
+    TraceInv (OracleAdapter.divU128By64 hi lo d) := by
+  unfold OracleAdapter.divU128By64
+  repeat' trace_step
+
+private theorem ti_divU128By64Ceil (hi lo d : UInt64) :
+    TraceInv (OracleAdapter.divU128By64Ceil hi lo d) := by
+  unfold OracleAdapter.divU128By64Ceil
+  repeat' with_reducible first | exact ti_divU128By64 _ _ _ | trace_step
+
+private theorem ti_scaleU64ToE6 (x e : UInt64) :
+    TraceInv (OracleAdapter.scaleU64ToE6 x e) := by
+  unfold OracleAdapter.scaleU64ToE6
+  repeat' with_reducible first | exact ti_divU128By64 _ _ _ | trace_step
+
+private theorem ti_scaleU64ToE6Ceil (x e : UInt64) :
+    TraceInv (OracleAdapter.scaleU64ToE6Ceil x e) := by
+  unfold OracleAdapter.scaleU64ToE6Ceil
+  repeat' with_reducible first
+    | exact ti_divU128By64Ceil _ _ _ | exact ti_scaleU64ToE6 _ _ | trace_step
+
+private theorem ti_scaleU128ToE6 (hi lo e : UInt64) :
+    TraceInv (OracleAdapter.scaleU128ToE6 hi lo e) := by
+  unfold OracleAdapter.scaleU128ToE6
+  repeat' with_reducible first
+    | exact ti_divU128By64 _ _ _ | exact ti_scaleU64ToE6 _ _ | trace_step
+
+private theorem ti_parseOracleFeed (feed : AccountView) (k o f : Ptr) (ty : UInt8)
+    (pin stale : Bool) (age cur ts : UInt64) :
+    TraceInv (OracleAdapter.parseOracleFeed feed k o f ty pin stale age cur ts) := by
+  unfold OracleAdapter.parseOracleFeed
+  repeat' with_reducible first
+    | exact ti_divU128By64 _ _ _
+    | exact ti_divU128By64Ceil _ _ _
+    | exact ti_scaleU64ToE6 _ _
+    | exact ti_scaleU64ToE6Ceil _ _
+    | exact ti_scaleU128ToE6 _ _ _
+    | trace_step
+
+private theorem ti_pvDepositPairAligned (vData ammData : Ptr) (percProg mkt feed : AccountView)
+    (curSlot curTs : UInt64) (w : Bool) :
+    TraceInv (pvDepositPairAligned vData ammData percProg mkt feed curSlot curTs w) := by
+  unfold pvDepositPairAligned
+  repeat' with_reducible first
+    | exact ti_findAmmMarketSlotLoop _ _ _ _
+    | exact ti_parseOracleFeed _ _ _ _ _ _ _ _ _ _
+    | trace_step
+
+private theorem ti_pvDepositPairsLoop (vData ammData : Ptr) (percProg : AccountView)
+    (mc fc rem curSlot curTs : UInt64) (w : Bool) :
+    TraceInv (pvDepositPairsLoop vData ammData percProg mc fc rem curSlot curTs w) := by
+  induction mc, fc, rem using pvDepositPairsLoop.induct with
+  | case1 mc fc rem h ih =>
+    rw [pvDepositPairsLoop, dite_eq_left h]
+    repeat' with_reducible first | exact ti_pvDepositPairAligned _ _ _ _ _ _ _ _ | exact ih _ _ | trace_step
+  | case2 mc fc rem h =>
+    rw [pvDepositPairsLoop, dite_eq_right h]
+    exact ti_pure _
+
+private theorem ti_pvCheckDepositSpotAligned (vData : Ptr) (vaultPfl percProg : AccountView)
+    (mCtx : Ptr) (w : Bool) :
+    TraceInv (pvCheckDepositSpotAligned vData vaultPfl percProg mCtx w) := by
+  unfold pvCheckDepositSpotAligned
+  repeat' with_reducible first
+    | exact ti_pvSkipAccounts _ _
+    | exact ti_pvDepositPairsLoop _ _ _ _ _ _ _ _ _
+    | trace_step
+
+private theorem ti_verifyLegMarketEntryKLoop (m lp key cur rem : UInt64) (mode : UInt8) :
+    TraceInv (verifyLegMarketEntryKLoop m lp key cur rem mode) := by
+  induction m, rem using verifyLegMarketEntryKLoop.induct with
+  | case1 m rem h ih =>
+    rw [verifyLegMarketEntryKLoop, dite_eq_left h]
+    unfold pvComputeMarginWithAdlFloor
+    repeat' with_reducible first | exact ih _ | trace_step
+  | case2 m rem h =>
+    rw [verifyLegMarketEntryKLoop, dite_eq_right h]
+    exact ti_fail _
+
+private theorem ti_scanPvPflPosPnlLoop (f mCtx cur idx acc : UInt64) (mode : UInt8) :
+    TraceInv (scanPvPflPosPnlLoop f mCtx cur idx acc mode) := by
+  induction idx, acc using scanPvPflPosPnlLoop.induct f with
+  | case1 idx acc h ih1 ih2 =>
+    rw [scanPvPflPosPnlLoop, dite_eq_left h]
+    repeat' with_reducible first
+      | exact ti_verifyLegMarketEntryKLoop _ _ _ _ _ _
+      | exact ih1 _ | exact ih2 | trace_step
+  | case2 idx acc h =>
+    rw [scanPvPflPosPnlLoop, dite_eq_right h]
+    exact ti_pure _
+
+private theorem ti_loadFreshPvNav (vData : Ptr) (vaultPfl percProg : AccountView) (mCtx : Ptr)
+    (curSlot : UInt64) (mode : UInt8) :
+    TraceInv (loadFreshPvNav vData vaultPfl percProg mCtx curSlot mode) := by
+  unfold loadFreshPvNav
+  repeat' with_reducible first | exact ti_scanPvPflPosPnlLoop _ _ _ _ _ _ | trace_step
+
+private theorem ti_pvDepositMktCount (vData : Ptr) (vaultPfl : AccountView) (n : UInt64) :
+    TraceInv (pvDepositMktCount vData vaultPfl n) := by
+  unfold pvDepositMktCount
+  repeat' trace_step
+
+private theorem ti_withdrawClock (n : UInt64) (vault vaultPfl percProg : AccountView) :
+    TraceInv (PercolatorVault.withdrawClock n vault vaultPfl percProg) := by
+  unfold PercolatorVault.withdrawClock
+  repeat' with_reducible first
+    | exact ti_pvDepositMktCount _ _ _
+    | exact ti_loadFreshPvNav _ _ _ _ _ _
+    | exact ti_pvCheckDepositSpotAligned _ _ _ _ _
+    | trace_step
+
+private theorem ti_pvCloseReceipt (receipt owner : AccountView) :
+    TraceInv (pvCloseReceipt receipt owner) := by
+  unfold pvCloseReceipt
+  repeat' with_reducible first | exact ti_zeroWords _ _ _ | trace_step
+
+private theorem ti_pvRequireExitGate (fData : Ptr) (payout : UInt64) :
+    TraceInv (pvRequireExitGate fData payout) := by
+  unfold pvRequireExitGate
+  repeat' trace_step
+
+private theorem ti_wordStores (base : Ptr) (ws : List (UInt64 × UInt64)) (done : SolanaM Unit)
+    (hDone : TraceInv done) : TraceInv (LeanSVM.wordStores base ws done) := by
+  induction ws with
+  | nil => exact hDone
+  | cons hd tl ih =>
+    unfold LeanSVM.wordStores
+    exact ti_bind (ti_storeU64 _ _ _) (fun _ => ih)
+
+private theorem ti_writesEmit (base : Ptr) (ws : LeanSVM.Writes) (done : SolanaM Unit)
+    (hDone : TraceInv done) : TraceInv (ws.emit base done) := by
+  rw [ws.valid]
+  exact ti_wordStores base ws.words done hDone
+
+/-- Any successful Op 3 (`WithdrawVault`) with computed `payout = 0` performs ZERO CPI calls
+    (`post.cpiTrace = []`). -/
+theorem withdrawZero_cpiTrace_empty {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    (h11 : 11 ≤ ms.length) (hIx : 0 < ix.size) (hTag : byteArrayRead ix 0 = 3)
+    {post : SvmState}
+    (hOk : PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post)
+    (hPay0 : ∀ a b,
+      PercolatorVault.withdrawQuery.eval (Query.inputs c ms sg ix pid (withdrawVaultIndex h11)) = .ok a →
+      (PercolatorVault.withdrawCompute a c.slot).eval = .ok b →
+      b.payout = 0) :
+    post.cpiTrace = [] := by
+  have hOk' : vaultDispatchWith c pid ms sg ix defaultCpiHandler = .ok () post := hOk
+  rw [withdraw_eval_route S defaultCpiHandler h11 hIx hTag] at hOk'
+  unfold Query.CpiUpdate2.run at hOk'
+  obtain ⟨_, s0, hLenReq, hOk'⟩ := (bind_ok_iff ..).mp hOk'
+  have h9 : 9 ≤ ix.size ∧ s0 = sPreCpi S defaultCpiHandler := by
+    unfold SolanaM.require at hLenReq
+    split at hLenReq
+    · rename_i hG
+      refine ⟨?_, (SvmStep.ok.inj hLenReq).2.symm⟩
+      dsimp only [Query.cursor, Query.slotCursor] at hG
+      simp only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le, S.ixLen] at hG
+      exact hG
+    · cases hLenReq
+  obtain ⟨h9, rfl⟩ := h9
+  obtain ⟨a, s1, hQRun, hOk'⟩ := (bind_ok_iff ..).mp hOk'
+  dsimp only [PercolatorVault.withdrawAction] at hQRun
+  rw [withdrawQuery_run_sPreCpi S defaultCpiHandler h11 h9] at hQRun
+  have hQOk : PercolatorVault.withdrawQuery.eval
+      (Query.inputs c ms sg ix pid (withdrawVaultIndex h11)) = .ok a ∧
+      s1 = sPreCpi S defaultCpiHandler := by
+    cases hEv : PercolatorVault.withdrawQuery.eval
+        (Query.inputs c ms sg ix pid (withdrawVaultIndex h11)) with
+    | error e =>
+      rw [hEv] at hQRun
+      cases hQRun
+    | ok a' =>
+      rw [hEv] at hQRun
+      obtain ⟨rfl, rfl⟩ := SvmStep.ok.inj hQRun
+      exact ⟨rfl, rfl⟩
+  obtain ⟨hQEv, rfl⟩ := hQOk
+  obtain ⟨slot, s2, hClk, hOk'⟩ := (bind_ok_iff ..).mp hOk'
+  have hSlot : slot = c.slot := withdrawClock_slot_ok (by
+    change 40 ≤ STACK_MEM_HI.toNat
+    decide) hClk
+  subst hSlot
+  have hTr2 : s2.cpiTrace = [] := (ti_withdrawClock ..).ok _ _ _ hClk
+  obtain ⟨b, s3, hComp, hEmit⟩ := (bind_ok_iff ..).mp hOk'
+  dsimp only [PercolatorVault.withdrawAction] at hComp hEmit
+  rw [(PercolatorVault.withdrawCompute a c.slot).valid s2] at hComp
+  have hCEv : (PercolatorVault.withdrawCompute a c.slot).eval = .ok b ∧ s3 = s2 := by
+    cases hEv : (PercolatorVault.withdrawCompute a c.slot).eval with
+    | error e =>
+      rw [hEv] at hComp
+      cases hComp
+    | ok b' =>
+      rw [hEv] at hComp
+      obtain ⟨rfl, rfl⟩ := SvmStep.ok.inj hComp
+      exact ⟨rfl, rfl⟩
+  obtain ⟨hCEv, rfl⟩ := hCEv
+  have hb0 : b.payout = 0 := hPay0 a b hQEv hCEv
+  have hAfterTr : TraceInv (PercolatorVault.withdrawAfter (UInt64.ofNat ms.length) a c.slot b
+      (Query.cursor S (withdrawVaultIndex h11))) := by
+    unfold PercolatorVault.withdrawAfter
+    have hNotPos : ¬ (b.payout > 0) := by
+      rw [hb0]
+      decide
+    simp only [hNotPos, ↓reduceIte]
+    repeat' with_reducible first
+      | exact ti_pvCloseReceipt _ _
+      | exact ti_pvRequireExitGate _ _
+      | trace_step
+  have hEmitTr : TraceInv ((PercolatorVault.withdrawVaultWrites a c.slot b).emit
+      (AccountView.dataPtr ((Query.cursor S (withdrawVaultIndex h11)).slot .vault))
+      ((PercolatorVault.withdrawReceiptWrites a c.slot b).emit
+        (AccountView.dataPtr ((Query.cursor S (withdrawVaultIndex h11)).slot .receipt))
+        (PercolatorVault.withdrawAfter (UInt64.ofNat ms.length) a c.slot b
+          (Query.cursor S (withdrawVaultIndex h11))))) :=
+    ti_writesEmit _ _ _ (ti_writesEmit _ _ _ hAfterTr)
+  exact (hEmitTr.ok _ _ _ hEmit).trans hTr2
 
 theorem withdrawVaultRejectsUnauthorizedOrUnmatured_proved :
     WithdrawVaultRejectsUnauthorizedOrUnmatured := by
   intro c pid vault receipt owner destTok dex vaultPfl vaultAuthPda mint dexVault tokProg
     percProg rest sg ix cpiH ms v0 r0 S hIx hTag hBad
+  have h11 : 11 ≤ ms.length := by simp [ms]
   have hReject : ∀ cpiH' : VerifyCpiHandler,
-      ∃ e t, vaultDispatchWith c pid ms sg ix cpiH' = .err e t := by
+      ∃ e t, vaultDispatchWith c pid ms sg ix cpiH' = .err e t ∧ t.cpiTrace = [] := by
     intro cpiH'
-    cases hRun : vaultDispatchWith c pid ms sg ix cpiH' with
-    | err e t => exact ⟨e, t, rfl⟩
-    | ok u post =>
-      exfalso
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hEq, h9, hSg, _, _, _, _, _, _, _, _, _, _, _, _,
-        hBurnPos, hBurnLe, _, _, _, hDelay, _⟩ :=
-        withdrawVaultSafetyAndExitGate_proved c pid ms sg ix cpiH' post S hIx hTag hRun
-      simp only [ms, List.cons.injEq] at hEq
-      obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hEq
-      rcases hBad with hNoSg | ⟨_, hB0 | hBGt | ⟨hDPos, hP0 | hPLt | hUnl⟩⟩
-      · exact hNoSg hSg
-      · rw [hB0] at hBurnPos
-        exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hBurnPos)
-      · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hBurnLe) (UInt64.lt_iff_toNat_lt.mp hBGt)
-      · rcases hDelay with hD0 | ⟨hPPos, _, _⟩
-        · rw [hD0] at hDPos
-          exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hDPos)
-        · rw [hP0] at hPPos
-          exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hPPos)
-      · rcases hDelay with hD0 | ⟨_, hBLeP, _⟩
-        · rw [hD0] at hDPos
-          exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hDPos)
-        · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hBLeP) (UInt64.lt_iff_toNat_lt.mp hPLt)
-      · rcases hDelay with hD0 | ⟨_, _, hUnlLe⟩
-        · rw [hD0] at hDPos
-          exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hDPos)
-        · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hUnlLe) (UInt64.lt_iff_toNat_lt.mp hUnl)
-  obtain ⟨eDef, tDef, hDef⟩ := hReject defaultCpiHandler
+    have hRoute := withdraw_eval_route S cpiH' h11 hIx hTag
+    have hTr0 : (sPreCpi S cpiH').cpiTrace = [] := rfl
+    rw [hRoute]
+    unfold Query.CpiUpdate2.run
+    by_cases h9 : 9 ≤ ix.size
+    · have hReq9 : SolanaM.require (decide ((Query.cursor S (withdrawVaultIndex h11)).ix.len ≥ 9))
+          Err.invalidInstructionData (sPreCpi S cpiH') = .ok () (sPreCpi S cpiH') := by
+        unfold SolanaM.require
+        have hGe : decide ((Query.cursor S (withdrawVaultIndex h11)).ix.len ≥ 9) = true := by
+          dsimp only [Query.cursor, Query.slotCursor]
+          simp only [ge_iff_le, decide_eq_true_eq, UInt64.le_iff_toNat_le, S.ixLen]
+          exact h9
+        rw [hGe]
+        rfl
+      rw [CheckedDispatch.bind_ok hReq9]
+      dsimp only [PercolatorVault.withdrawAction]
+      cases hQEv : PercolatorVault.withdrawQuery.eval
+          (Query.inputs c ms sg ix pid (withdrawVaultIndex h11)) with
+      | error e =>
+        have hQErr : PercolatorVault.withdrawQuery.run (Query.cursor S (withdrawVaultIndex h11))
+            (sPreCpi S cpiH') = .err e (sPreCpi S cpiH') := by
+          rw [withdrawQuery_run_sPreCpi S cpiH' h11 h9, hQEv]
+          rfl
+        exact ⟨e, sPreCpi S cpiH', bind_err hQErr, hTr0⟩
+      | ok a =>
+        have hQOk : PercolatorVault.withdrawQuery.run (Query.cursor S (withdrawVaultIndex h11))
+            (sPreCpi S cpiH') = .ok a (sPreCpi S cpiH') := by
+          rw [withdrawQuery_run_sPreCpi S cpiH' h11 h9, hQEv]
+          rfl
+        rw [CheckedDispatch.bind_ok hQOk]
+        cases hClk : PercolatorVault.withdrawClock (UInt64.ofNat ms.length)
+            (S.slots.slotPtr 0) (S.slots.slotPtr 5) (S.slots.slotPtr 10) (sPreCpi S cpiH') with
+        | err e t =>
+          exact ⟨e, t, bind_err hClk, ((ti_withdrawClock ..).err _ _ _ hClk).trans hTr0⟩
+        | ok slot s2 =>
+          rw [CheckedDispatch.bind_ok hClk]
+          have hSlot : slot = c.slot := withdrawClock_slot_ok (by
+            change 40 ≤ STACK_MEM_HI.toNat
+            decide) hClk
+          subst hSlot
+          have hTr2 : s2.cpiTrace = [] := ((ti_withdrawClock ..).ok _ _ _ hClk).trans hTr0
+          cases hCEv : (PercolatorVault.withdrawCompute a c.slot).eval with
+          | error e =>
+            have hCErr : (PercolatorVault.withdrawCompute a c.slot).run s2 = .err e s2 := by
+              rw [(PercolatorVault.withdrawCompute a c.slot).valid s2, hCEv]
+              rfl
+            exact ⟨e, s2, bind_err hCErr, hTr2⟩
+          | ok b =>
+            exfalso
+            obtain ⟨hSg, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+              hBurnPos, hBurnLe, _, hDead, _, hDelay, _⟩ :=
+              withdraw_checks_of_eval_ok S hQEv hCEv
+            rcases hBad with hNoSg | ⟨_, hB0 | hBGt | hDeadLt | ⟨hDPos, hP0 | hPLt | hUnl⟩⟩
+            · exact hNoSg hSg
+            · rw [hB0] at hBurnPos
+              exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hBurnPos)
+            · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hBurnLe) (UInt64.lt_iff_toNat_lt.mp hBGt)
+            · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hDead) (UInt64.lt_iff_toNat_lt.mp hDeadLt)
+            · rcases hDelay with hD0 | ⟨hPPos, _, _⟩
+              · rw [hD0] at hDPos
+                exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hDPos)
+              · rw [hP0] at hPPos
+                exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hPPos)
+            · rcases hDelay with hD0 | ⟨_, hBLeP, _⟩
+              · rw [hD0] at hDPos
+                exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hDPos)
+              · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hBLeP) (UInt64.lt_iff_toNat_lt.mp hPLt)
+            · rcases hDelay with hD0 | ⟨_, _, hUnlLe⟩
+              · rw [hD0] at hDPos
+                exact Nat.lt_irrefl 0 (UInt64.lt_iff_toNat_lt.mp hDPos)
+              · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hUnlLe) (UInt64.lt_iff_toNat_lt.mp hUnl)
+    · have hReqF : SolanaM.require (decide ((Query.cursor S (withdrawVaultIndex h11)).ix.len ≥ 9))
+          Err.invalidInstructionData (sPreCpi S cpiH') =
+          .err Err.invalidInstructionData (sPreCpi S cpiH') := by
+        unfold SolanaM.require
+        have hF : decide ((Query.cursor S (withdrawVaultIndex h11)).ix.len ≥ 9) = false := by
+          dsimp only [Query.cursor, Query.slotCursor]
+          simp only [ge_iff_le, decide_eq_false_iff_not, UInt64.le_iff_toNat_le, S.ixLen]
+          exact h9
+        rw [hF]
+        rfl
+      exact ⟨Err.invalidInstructionData, sPreCpi S cpiH', bind_err hReqF, hTr0⟩
+  obtain ⟨eDef, tDef, hDef, _⟩ := hReject defaultCpiHandler
   have hDef' : PercolatorVault.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .err eDef tDef := hDef
   exact ⟨hReject cpiH, exec_err_accts hDef'⟩
 

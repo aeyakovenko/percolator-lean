@@ -1421,14 +1421,32 @@ theorem delayedExitOpenLegWithRefreshNV_proved : DelayedExitOpenLegWithRefreshNV
       exact hLedgerFunds2.1 wRecPk a hLk
   obtain ⟨hOkW2, hEffW2⟩ := withdrawPayEffects_of_settled (owner := wOwnPk)
     rfl rfl rfl rfl rfl rfl (by decide) (by decide) (by decide) (by decide)
-    hRecLive2 (by decide) hSettled2
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    hRecLive2 (by decide) hLedgerFunds2 hSettled2
   rw [hReqW] at hEffW2
   have hDelay0 : (readVault (openChain0.acctOrEmpty wVaultPk).data).withdrawDelaySlots = 10 := by
     rw [open0_A0]
     exact hV0.2.2.2.2.1
+  have hC1NonMkt (k : Pubkey) (hNe : k ≠ wMktPk) : c1.accts k = cReq.accts k := by
+    change (if k = wMktPk then some (mkOpenMktA 42) else cReq.accts k) = cReq.accts k
+    simp only [hNe, ↓reduceIte]
+  have hC2Legs17 (j : Nat) (hGe : 1 ≤ j) (hLt : j < MAX_LEGS.toNat) :
+      readLegAt (c2.acctOrEmpty wPflPk).data j = readLegAt (c1.acctOrEmpty wPflPk).data j := by
+    have hLt8 : j < 8 := hLt
+    have hJ : PromiseCoreCranksFwd.legOf c2 wPflPk (UInt64.ofNat j).toNat =
+        PromiseCoreCranksFwd.legOf c1 wPflPk (UInt64.ofNat j).toNat :=
+      hOtherLegs (UInt64.ofNat j) (by
+        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)]
+        exact hLt8) (fun h => by
+          have h1 := congrArg UInt64.toNat h
+          have h0 : (0 : UInt64).toNat = 0 := rfl
+          rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)] at h1
+          omega)
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : j < 2 ^ 64)] at hJ
+    exact hJ
   exact ⟨openChain0, c1, c2, wPid, wCorePid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk, wPflPk,
     wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, wMktPk, wAmmPk, wFeedPk,
-    100000, 100000, 105000, wRuntime, wLinked,
+    100000, 100000, 105000,
     by
       rw [hDelay0]
       decide,
@@ -1469,12 +1487,11 @@ theorem delayedExitOpenLegWithRefreshNV_proved : DelayedExitOpenLegWithRefreshNV
     by
       rw [hC1Slot]
       decide,
-    hC1V, hC1R, hOkRef, rfl,
+    hC1NonMkt, hOkRef, rfl,
     by
       change (TypedChainComposition.legOf (c2.acctOrEmpty wPflPk) 0).lastRefreshSlot = c1.slot
       rw [hC2L0, hC1Slot]
-    , hC2Rest wVaultPk (by decide) (by decide) (by decide),
-    hC2Rest wRecPk (by decide) (by decide) (by decide),
+    , hC2Legs17, hC2Rest,
     by decide, hOkW2, hEffW2⟩
 
 

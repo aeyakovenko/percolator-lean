@@ -1139,10 +1139,11 @@ theorem maturedQueuedExitFlatNV_proved : MaturedQueuedExitFlatNV := by
       exact hLedgerFunds1.1 wRecPk a hLk
   obtain ⟨hOkW, hEffW⟩ := withdrawPayEffects_of_settled (owner := wOwnPk)
     rfl rfl rfl rfl rfl rfl (by decide) (by decide) (by decide) (by decide)
-    hRecLive1 (by decide) hSettled
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    hRecLive1 (by decide) hLedgerFunds1 hSettled
   rw [hReqW] at hEffW
   exact ⟨c0, c1, wPid, wCorePid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk, wPflPk, wAuthPk,
-    wMintPk, wDexVaultPk, splTokenProgId, 100000, 100000, 100000, wRuntime, wLinked,
+    wMintPk, wDexVaultPk, splTokenProgId, 100000, 100000, 100000,
     by
       rw [hDelay0]
       decide,

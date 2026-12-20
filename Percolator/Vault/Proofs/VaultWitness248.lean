@@ -104,14 +104,50 @@ theorem withdrawPayEffects_of_settled
     (hK8 : (wm[8]'(by omega)).key = dexVault)
     (hNeRD : receipt ≠ destTok) (hNeRDex : receipt ≠ dex)
     (hNeRP : receipt ≠ pfl) (hNeRDV : receipt ≠ dexVault)
+    (hNeOV : owner ≠ vault) (hNeOR : owner ≠ receipt)
+    (hNeOD : owner ≠ destTok) (hNeODex : owner ≠ dex)
+    (hNeOP : owner ≠ pfl) (hNeODV : owner ≠ dexVault)
     (hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0)
     (hWrR : metaIsWritable wm receipt = true)
+    (hFunded : LedgerFunds c)
     (hSet : WithdrawSettled c wm sg ix pid hLenM runtime linked pay) :
     vaultFullOk c pid wm sg ix runtime linked = true ∧
     WithdrawPayEffects c (runVaultFull c pid wm sg ix runtime linked)
       vault receipt owner destTok dex pfl dexVault (ixReq ix) pay false := by
   obtain ⟨hSucc, hAccts, hTotSh, _, hRecSh, _, _, _, hDexCap, _, hDexBal, _, hPflCap, _,
     hDvAmt, _, hDstAmt, _, _, _, _⟩ := hSet
+  have hOther (k : Pubkey) (hV : k ≠ vault) (hR : k ≠ receipt) (hD : k ≠ destTok)
+      (hDex : k ≠ dex) (hP : k ≠ pfl) (hDV : k ≠ dexVault) :
+      (runVaultFull c pid wm sg ix runtime linked).accts k = c.accts k := by
+    have hCk : (runVaultFull c pid wm sg ix runtime linked).accts k =
+        (vaultWithdrawFull c wm sg ix pid hLenM pay).commit ⟨pid, wm, sg⟩ c k :=
+      congrFun hAccts k
+    rw [hCk]
+    unfold Contract.commit
+    by_cases hW : metaIsWritable wm k = true
+    · simp only [hW, ↓reduceIte]
+      have hAppEq : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty k =
+          c.acctOrEmpty k := by
+        dsimp only [vaultWithdrawFull, coreCollatContract, Contract.splTransfer, Contract.words,
+          Contract.apply]
+        rw [hK3, hK4, hK5, hK8]
+        simp only [hDex, hP, hDV, hD, ↓reduceIte]
+        exact localContract_apply_other _ _ k _ _
+          (by simpa [Query.inputs, withdrawVaultIndex, withdrawAction, hK0] using hV)
+          (by simpa [Query.inputs, withdrawVaultIndex, withdrawAction, hK1] using hR)
+      rw [hAppEq]
+      cases hLk : c.accts k with
+      | none =>
+        unfold Chain.acctOrEmpty
+        rw [hLk]
+        rfl
+      | some a =>
+        have hLive : a.lamports ≠ 0 := hFunded.1 k a hLk
+        have hF : (a.lamports == 0) = false := Bool.eq_false_iff.mpr fun h => hLive (beq_iff_eq.mp h)
+        unfold Chain.acctOrEmpty
+        rw [hLk]
+        simp only [hF, Bool.false_eq_true, ↓reduceIte]
+    · simp only [hW, Bool.false_eq_true, ↓reduceIte]
   have hRLam : ((runVaultFull c pid wm sg ix runtime linked).acctOrEmpty receipt).lamports =
       (c.acctOrEmpty receipt).lamports := by
     let c' := runVaultFull c pid wm sg ix runtime linked
@@ -149,7 +185,9 @@ theorem withdrawPayEffects_of_settled
   rw [hK5] at hPflCap
   rw [hK8] at hDvAmt
   rw [hK3] at hDstAmt
-  exact ⟨hTotSh, ⟨hRecSh, hRLam⟩, hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt⟩
+  exact ⟨hTotSh, ⟨hRecSh, hRLam, hOther owner hNeOV hNeOR hNeOD hNeODex hNeOP hNeODV⟩,
+    hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt,
+    fun k hV hR _ hD hDex hP hDV => hOther k hV hR hD hDex hP hDV⟩
 
 private theorem withdrawPayEffects_of_fullSettled
     {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -163,11 +201,12 @@ private theorem withdrawPayEffects_of_fullSettled
     (hK4 : (wm[4]'(by omega)).key = dex)
     (hK5 : (wm[5]'(by omega)).key = pfl)
     (hK8 : (wm[8]'(by omega)).key = dexVault)
+    (hFunded : LedgerFunds c)
     (hSet : WithdrawFullSettled c wm sg ix pid hLenM runtime linked pay) :
     vaultFullOk c pid wm sg ix runtime linked = true ∧
     WithdrawPayEffects c (runVaultFull c pid wm sg ix runtime linked)
       vault receipt owner destTok dex pfl dexVault (ixReq ix) pay true := by
-  obtain ⟨hSucc, _, hTotSh, _, hRecNone, _, _, hOwnLam, _, hDexCap, _, hDexBal, _, hPflCap, _,
+  obtain ⟨hSucc, hAccts, hTotSh, _, hRecNone, _, _, hOwnLam, _, hDexCap, _, hDexBal, _, hPflCap, _,
     hDvAmt, _, hDstAmt, _, _, _, _⟩ := hSet
   refine ⟨hSucc, ?_⟩
   unfold WithdrawPayEffects
@@ -179,7 +218,56 @@ private theorem withdrawPayEffects_of_fullSettled
   rw [hK5] at hPflCap
   rw [hK8] at hDvAmt
   rw [hK3] at hDstAmt
-  exact ⟨hTotSh, ⟨hRecNone, hOwnLam⟩, hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt⟩
+  refine ⟨hTotSh, ⟨hRecNone, hOwnLam⟩, hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt,
+    fun k hV hR hO hD hDex hP hDV => ?_⟩
+  have hCk : (runVaultFull c pid wm sg ix runtime linked).accts k =
+      (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).commit ⟨pid, wm, sg⟩ c k :=
+    congrFun hAccts k
+  rw [hCk]
+  unfold Contract.commit
+  by_cases hW : metaIsWritable wm k = true
+  · simp only [hW, ↓reduceIte]
+    have hAppEq : (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).apply c.acctOrEmpty k =
+        c.acctOrEmpty k := by
+      have hCore (db : HandlerContract.AccountDb) :
+          (coreCollatContract (wm[4]'(by omega)).key (wm[5]'(by omega)).key
+            (wm[7]'(by omega)).key (wm[8]'(by omega)).key (wm[3]'(by omega)).key
+            db pay).apply db k = db k := by
+        dsimp only [coreCollatContract, Contract.splTransfer, Contract.words, Contract.apply]
+        rw [hK3, hK4, hK5, hK8]
+        simp only [hDex, hP, hDV, hD, ↓reduceIte]
+      have hClose (db : HandlerContract.AccountDb) :
+          (pvCloseReceiptContract (wm[1]'(by omega)).key (wm[2]'(by omega)).key
+            (c.acctOrEmpty (wm[1]'(by omega)).key).lamports).apply db k = db k := by
+        dsimp only [pvCloseReceiptContract, Contract.apply]
+        rw [hK1, hK2]
+        simp only [hR, hO, ↓reduceIte]
+      let hLen : 11 ≤ wm.length := Nat.le_trans (Nat.le_add_right 11 m) hLenM
+      let pre := vaultWithdrawFullZero c wm sg ix pid hLen
+      change (coreCollatContract (wm[4]'(by omega)).key (wm[5]'(by omega)).key
+        (wm[7]'(by omega)).key (wm[8]'(by omega)).key (wm[3]'(by omega)).key
+        (pre.apply c.acctOrEmpty) pay).apply (pre.apply c.acctOrEmpty) k = c.acctOrEmpty k
+      rw [hCore]
+      change (pvCloseReceiptContract (wm[1]'(by omega)).key (wm[2]'(by omega)).key
+        (c.acctOrEmpty (wm[1]'(by omega)).key).lamports).apply
+        ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty) k = c.acctOrEmpty k
+      rw [hClose]
+      exact localContract_apply_other _ _ k _ _
+        (by simpa [Query.inputs, withdrawVaultIndex, withdrawAction, hK0] using hV)
+        (by simpa [Query.inputs, withdrawVaultIndex, withdrawAction, hK1] using hR)
+    rw [hAppEq]
+    cases hLk : c.accts k with
+    | none =>
+      unfold Chain.acctOrEmpty
+      rw [hLk]
+      rfl
+    | some a =>
+      have hLive : a.lamports ≠ 0 := hFunded.1 k a hLk
+      have hF : (a.lamports == 0) = false := Bool.eq_false_iff.mpr fun h => hLive (beq_iff_eq.mp h)
+      unfold Chain.acctOrEmpty
+      rw [hLk]
+      simp only [hF, Bool.false_eq_true, ↓reduceIte]
+  · simp only [hW, Bool.false_eq_true, ↓reduceIte]
 
 private theorem withdrawZeroEffects_of_fullZero
     {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -297,6 +385,7 @@ private theorem withdrawZeroEffects_of_zeroRefines
     (hK0 : (wm[0]'(by omega)).key = vault)
     (hK1 : (wm[1]'(by omega)).key = receipt)
     (hNeVR : vault ≠ receipt)
+    (hNeOV : owner ≠ vault) (hNeOR : owner ≠ receipt)
     (hWrV : metaIsWritable wm vault = true)
     (hWrR : metaIsWritable wm receipt = true)
     (hVLive : (c.acctOrEmpty vault).lamports ≠ 0)
@@ -395,7 +484,7 @@ private theorem withdrawZeroEffects_of_zeroRefines
   refine ⟨hSucc, ?_⟩
   unfold WithdrawZeroEffects
   dsimp only
-  refine ⟨?_, ?_, fun k hV hR _ => hCommitK k hV hR⟩
+  refine ⟨?_, ⟨?_, hCommitK owner hNeOV hNeOR⟩, fun k hV hR _ => hCommitK k hV hR⟩
   · change byteArrayReadU64 ((runVault c pid wm sg ix).acctOrEmpty vault).data PvOff.totalShares.toNat =
       (vaultOf c vault).totalShares - ixReq ix
     rw [hPostV]
@@ -724,10 +813,10 @@ abbrev wFeedPk : Pubkey := wPk 13
 abbrev wMatcherPk : Pubkey := wPk 20
 abbrev wFeedProgPk : Pubkey := wPk 21
 abbrev wFeedIdPk : Pubkey := wPk 22
-abbrev wCallerPk : Pubkey := wPk 101
+abbrev wCallerPk : Pubkey := wPid
 
 abbrev wReg : ProgramRegistry := fun k => if k == wCorePid then some Core.dispatch else none
-abbrev wFb : VerifyCpiFullHandler := fun mem inv => (token2022CpiHandler mem inv, none)
+abbrev wFb : VerifyCpiFullHandler := fun mem inv => (defaultCpiHandler mem inv, none)
 abbrev wStack : List Pubkey := []
 abbrev wLinked : List (List UInt8) := [pubkeyToBytes wCorePid]
 abbrev wRuntime : VerifyCpiHandler := linkedCore wReg 1 wFb (wCallerPk :: wStack) wLinked
@@ -740,7 +829,7 @@ theorem wCfg : Registered wCorePid wReg wFb wCallerPk wStack :=
       simp only [wReg, hNe, Bool.false_eq_true, ↓reduceIte]
     token := by decide
     system := by decide
-    policy := token2022CpiHandler_satisfies_cpiPolicyAgave _ }
+    policy := defaultCpiHandler_satisfies_cpiPolicyAgave _ }
 
 def wPolicy : AgavePolicy :=
   ⟨fun _ => False, fun _ => False, fun _ => True, fun _ => False, fun _ => True⟩
@@ -828,7 +917,7 @@ private theorem poly_partial_zero_effects (c : Chain) (wm : List TxAccMeta) (sg 
        (recOf c (wm[1]'(by omega)).key).unlock ≤ c.slot))
     {vault receipt owner : Pubkey}
     (hK0 : (wm[0]'(by omega)).key = vault) (hK1 : (wm[1]'(by omega)).key = receipt)
-    (hNeVR : vault ≠ receipt)
+    (hNeVR : vault ≠ receipt) (hNeOV : owner ≠ vault) (hNeOR : owner ≠ receipt)
     (hWrV : metaIsWritable wm vault = true) (hWrR : metaIsWritable wm receipt = true)
     (hVLive : (c.acctOrEmpty vault).lamports ≠ 0) (hRLive : (c.acctOrEmpty receipt).lamports ≠ 0)
     (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
@@ -841,8 +930,8 @@ private theorem poly_partial_zero_effects (c : Chain) (wm : List TxAccMeta) (sg 
       res.newRecSh ≠ 0 ∧ res.payout = 0) :
     vaultOk c pid wm sg ix = true ∧
     WithdrawZeroEffects c (runVault c pid wm sg ix) vault receipt owner (ixReq ix) false :=
-  withdrawZeroEffects_of_zeroRefines (hLenM := hLenM) hK0 hK1 hNeVR hWrV hWrR hVLive hRLive
-    hVSz hRSz funded
+  withdrawZeroEffects_of_zeroRefines (hLenM := hLenM) hK0 hK1 hNeVR hNeOV hNeOR hWrV hWrR
+    hVLive hRLive hVSz hRSz funded
     (vaultWithdrawLocal_enabled_of_base (m := m) S hLenM base hBurnLe hDelayOk)
     (withdrawVault_zero_refines (m := m) S hLenM tag clkReady partialZero)
 
@@ -1388,15 +1477,71 @@ theorem withdrawVaultFullBurnPayPosNV_proved : WithdrawVaultFullBurnPayPosNV := 
       rw [flat_K1, flat_K2, flat_A1, flat_A2]
       decide)
     (flat_funded 1000000 0 42) hLedger wCfg List.mem_cons_self hClk (by decide)
-  obtain ⟨hOk, hEff⟩ := withdrawPayEffects_of_fullSettled rfl rfl rfl rfl rfl rfl rfl hFull
+  obtain ⟨hOk, hEff⟩ := withdrawPayEffects_of_fullSettled rfl rfl rfl rfl rfl rfl rfl
+    (flat_funded 1000000 0 42) hFull
   rw [hReq] at hEff
   exact ⟨mkFlatChain 1000000 0 42, wPid, wCorePid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk,
-    wPflPk, wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, 500000, 500000, wRuntime, wLinked,
+    wPflPk, wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, 500000, 500000,
     hR.2.2.2.1.symm, by decide, by decide, by decide, hOk, hEff⟩
+
+theorem flat_localSetup (cap delay slot : UInt64) (ix : ByteArray) (hIx : ix.size ≤ PACKET_DATA_SIZE)
+    (sg : List Pubkey) :
+    LocalTxSetup (mkFlatChain cap delay slot) wFlatMetas sg ix wPid := by
+  refine ⟨fun m0 hm => ?_, by decide, hIx, by decide⟩
+  simp only [wFlatMetas, withdrawVaultMetas, List.map_nil, List.append_nil, List.mem_cons,
+    List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · rw [flat_A0, mkBytes_size]
+    decide
+  · rw [flat_A1, mkBytes_size]
+    decide
+  · rw [flat_A2]
+    decide
+  · rw [flat_A3, mkBytes_size]
+    decide
+  · rw [flat_A4, mkBytes_size]
+    decide
+  · rw [flat_A5, mkBytes_size]
+    decide
+  · rw [flat_A6]
+    decide
+  · rw [flat_A7, mkBytes_size]
+    decide
+  · rw [flat_A8, mkBytes_size]
+    decide
+  · rw [flat_A9]
+    decide
+  · rw [flat_A10]
+    decide
+
+private theorem flatZero_cpiTrace_empty (burn : UInt64) {post : SvmState}
+    (hPass : PercolatorVault.dispatch ACC_MEM_LO
+      (serializeTx (mkFlatChain 0 0 42) wFlatMetas wSg (withdrawVaultIx burn) wPid) = .ok () post) :
+    post.cpiTrace = [] := by
+  have hV := mkVaultRead 0 (Or.inl rfl)
+  have hP := mkFlatPflRead 0 (Or.inr rfl)
+  have hSetup := flat_localSetup 0 0 42 (withdrawVaultIx burn) (by
+    rw [withdrawVaultIx_size]
+    decide) wSg
+  exact withdrawZero_cpiTrace_empty hSetup (by decide) (withdrawVaultIx_pos burn)
+    (withdrawVaultIx_tag burn) hPass (fun a b hQEv hCEv => by
+      have hQ := withdrawQuery_basic hQEv
+      have hC := withdrawCompute_fields hCEv
+      exact hC.2.2
+        (by
+          rw [hQ.2.2.2.2.1, flat_K5, pflOf, flat_A5]
+          exact hP.2.2.2.2.1)
+        (by
+          rw [hQ.2.2.2.2.2, flat_K5, pflOf, flat_A5]
+          exact hP.2.1)
+        (by
+          rw [hQ.2.2.1, flat_K0, vaultOf, flat_A0]
+          exact hV.2.2.2.2.1))
 
 /-- **#248(b) Full-Burn Zero-Payout Settlement (`burn = shares = 500_000`, `pay = 0`, ZERO CPI!)**
     directly on REAL `PercolatorVault.dispatch`: closes & reaps `receipt`, refunds 1M lamports to
-    `owner`, debits `vault.totalShares`, and leaves all other accounts bit-for-bit untouched. -/
+    `owner`, debits `vault.totalShares`, performs zero CPI (`post.cpiTrace = []`), and leaves
+    all other accounts bit-for-bit untouched. -/
 theorem withdrawVaultFullBurnPayZeroNV_proved : WithdrawVaultFullBurnPayZeroNV := by
   have hPref : Prefix 11 (mkFlatChain 0 0 42) wFlatMetas wSg (withdrawVaultIx 500000) wPid :=
     flat_prefix 0 0 42 (withdrawVaultIx 500000) (withdrawVaultIx_le64 500000)
@@ -1436,12 +1581,14 @@ theorem withdrawVaultFullBurnPayZeroNV_proved : WithdrawVaultFullBurnPayZeroNV :
     (flat_funded 0 0 42) hClk (by decide)
   obtain ⟨hOk, hEff⟩ := withdrawZeroEffects_of_fullZero rfl rfl rfl (flat_funded 0 0 42) hFull0
   rw [hReq] at hEff
+  obtain ⟨post, hPass⟩ := step_ok_of_succeeded hOk
   exact ⟨mkFlatChain 0 0 42, wPid, wCorePid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk, wPflPk,
-    wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, 500000, hR.2.2.2.1.symm, by decide, by decide,
-    hOk, hEff⟩
+    wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, 500000, post, hR.2.2.2.1.symm, by decide,
+    by decide, hPass, flatZero_cpiTrace_empty 500000 hPass, hOk, hEff⟩
 
 /-- **#248(b) Partial-Burn Zero-Payout Settlement (`burn = 100_000 < 500_000`, `pay = 0`, ZERO CPI!)**
-    directly on REAL `PercolatorVault.dispatch`, debiting shares cleanly with zero CPI. -/
+    directly on REAL `PercolatorVault.dispatch`: debits shares cleanly with zero CPI
+    (`post.cpiTrace = []`) while preserving `owner` and every non-target account. -/
 theorem withdrawVaultPartialPayZeroNV_proved : WithdrawVaultPartialPayZeroNV := by
   have hPref : Prefix 11 (mkFlatChain 0 0 42) wFlatMetas wSg (withdrawVaultIx 100000) wPid :=
     flat_prefix 0 0 42 (withdrawVaultIx 100000) (withdrawVaultIx_le64 100000)
@@ -1469,7 +1616,7 @@ theorem withdrawVaultPartialPayZeroNV_proved : WithdrawVaultPartialPayZeroNV := 
     (Or.inl (by
       rw [flat_K0, vaultOf, flat_A0]
       exact hV.2.2.2.2.1))
-    (owner := wOwnPk) rfl rfl (by decide)
+    (owner := wOwnPk) rfl rfl (by decide) (by decide) (by decide)
     (by
       rw [flat_K0]
       decide)
@@ -1508,45 +1655,17 @@ theorem withdrawVaultPartialPayZeroNV_proved : WithdrawVaultPartialPayZeroNV := 
       rw [hC.2.1, hQ.1, hQ.2.2.2.1, flat_K1, recOf, flat_A1, hR.2.2.2.1, hReq]
       decide)
   rw [hReq] at hEff
+  obtain ⟨post, hPass⟩ := step_ok_of_succeeded hOk
   exact ⟨mkFlatChain 0 0 42, wPid, wCorePid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk, wPflPk,
-    wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, 100000, by decide,
+    wAuthPk, wMintPk, wDexVaultPk, splTokenProgId, 100000, post, by decide,
     by
       rw [readReceipt_eq_recOf_shares, recOf, flat_A1, hR.2.2.2.1]
       decide,
-    hOk, hEff⟩
-
-theorem flat_localSetup (cap delay slot : UInt64) (ix : ByteArray) (hIx : ix.size ≤ PACKET_DATA_SIZE)
-    (sg : List Pubkey) :
-    LocalTxSetup (mkFlatChain cap delay slot) wFlatMetas sg ix wPid := by
-  refine ⟨fun m0 hm => ?_, by decide, hIx, by decide⟩
-  simp only [wFlatMetas, withdrawVaultMetas, List.map_nil, List.append_nil, List.mem_cons,
-    List.not_mem_nil, or_false] at hm
-  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · rw [flat_A0, mkBytes_size]
-    decide
-  · rw [flat_A1, mkBytes_size]
-    decide
-  · rw [flat_A2]
-    decide
-  · rw [flat_A3, mkBytes_size]
-    decide
-  · rw [flat_A4, mkBytes_size]
-    decide
-  · rw [flat_A5, mkBytes_size]
-    decide
-  · rw [flat_A6]
-    decide
-  · rw [flat_A7, mkBytes_size]
-    decide
-  · rw [flat_A8, mkBytes_size]
-    decide
-  · rw [flat_A9]
-    decide
-  · rw [flat_A10]
-    decide
+    hPass, flatZero_cpiTrace_empty 100000 hPass, hOk, hEff⟩
 
 /-- Paired NV witness for Op 3 rejection (`WithdrawVaultRejectsUnauthorizedOrUnmaturedNV`):
-    on `mkFlatChain 0 0 42`, unsigned (`sg = []`) rejects while signed (`sg = [wOwnPk]`) succeeds! -/
+    on `mkFlatChain 0 0 42`, unsigned (`sg = []`) rejects BEFORE CPI (`cpiTrace = []`) while
+    signed (`sg = [wOwnPk]`) succeeds! -/
 theorem withdrawVaultRejectsUnauthorizedOrUnmaturedNV_proved :
     WithdrawVaultRejectsUnauthorizedOrUnmaturedNV := by
   have hPrefSg : Prefix 11 (mkFlatChain 0 0 42) wFlatMetas wSg (withdrawVaultIx 500000) wPid :=
@@ -1558,7 +1677,7 @@ theorem withdrawVaultRejectsUnauthorizedOrUnmaturedNV_proved :
     flat_localSetup 0 0 42 (withdrawVaultIx 500000) hIxPkt wSg
   have hSetupNo : LocalTxSetup (mkFlatChain 0 0 42) wFlatMetas [] (withdrawVaultIx 500000) wPid :=
     flat_localSetup 0 0 42 (withdrawVaultIx 500000) hIxPkt []
-  obtain ⟨⟨e, t, hErr⟩, hOkF, hAcctsF⟩ :=
+  obtain ⟨⟨e, t, hErr, hTr⟩, hOkF, hAcctsF⟩ :=
     withdrawVaultRejectsUnauthorizedOrUnmatured_proved (mkFlatChain 0 0 42) wPid
       ⟨wVaultPk, true⟩ ⟨wRecPk, true⟩ ⟨wOwnPk, true⟩ ⟨wDestPk, true⟩ ⟨wDexPk, true⟩
       ⟨wPflPk, true⟩ ⟨wAuthPk, false⟩ ⟨wMintPk, false⟩ ⟨wDexVaultPk, true⟩
@@ -1613,7 +1732,7 @@ theorem withdrawVaultRejectsUnauthorizedOrUnmaturedNV_proved :
   exact ⟨mkFlatChain 0 0 42, wPid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk, wPflPk, wAuthPk,
     wMintPk, wDexVaultPk, splTokenProgId, wCorePid, 500000, defaultCpiHandler, e, t, post,
     hSetupNo, hSetupSg, withdrawVaultIx_pos 500000, withdrawVaultIx_tag 500000,
-    by decide, hErr, hOkF, hAcctsF, hPassW⟩
+    by decide, hErr, hTr, hOkF, hAcctsF, hPassW⟩
 
 end Percolator.Vault.Proofs.Witness248
 
