@@ -1,0 +1,441 @@
+import Percolator.Insurance.Audit.Insurance
+import Percolator.Core.Dispatch
+
+/-!
+# Percolator.Insurance.Audit.InsuranceCpi
+
+Half 2 user-facing audit promises directly over REAL compiled `Percolator.InsuranceModule.dispatch`
+(`executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix cpi`), plus one
+concrete outer-existential (`∃`) non-vacuity witness per promise executing the REAL 2-level CPI
+chain `Percolator.InsuranceModule.dispatch -> Percolator.Core.dispatch -> SPL Token v1`.
+
+Covers all remaining live and unknown opcodes of `Percolator.InsuranceModule`:
+- Op 1 (`Deposit`): permissionless insurance/buffer LP deposit, including the **Issue `#252`**
+  zero-dilution guarantee (`mkt.insFronted > 0` unconditionally rejected for insurance pools so
+  `nav = mkt.insurance` and immediate cash-out loses at most 1-share floor rounding dust).
+- Op 2 (`Withdraw`): permissionless cash-only LP share burn (`payout ≤ I`), working even while
+  `mkt.insFronted > 0` (zero lock-in), preserving staying LPs' cash-per-share ratio, enforcing
+  cooldown / queued-exit delay / `minPayout`, and handling closed/reincarnated markets (`payout = 0`).
+- Unknown opcodes (`ix.size = 0 ∨ 6 ≤ op`): unconditional rejection and atomic rollback.
+
+## Named Trust Assumptions
+- **`ClockSysvar`:** The Solana runtime Clock sysvar supplies the current chain slot `c.slot`.
+- **`SplTokenV1`:** `defaultCpiHandler` models classic SPL Token v1 transfers (`TransferChecked`)
+  at nested depth 1 underneath `Percolator.Core.dispatch`. Token-2022 mint extensions are outside
+  classic SPL v1 scope (see `AUDIT.md`).
+-/
+namespace Percolator.Insurance.Audit
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.HandlerContract
+open Percolator Percolator.InsuranceModule
+
+/-! ### Real Deployed Dispatcher & 2-Level Core-Linked CPI Runtime -/
+
+abbrev runInsCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
+  executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix cpi
+
+abbrev insCpiOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpi : VerifyCpiHandler) : Bool :=
+  Contract.succeeded
+    (Percolator.InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi))
+
+/-- Real 2-level linked CPI runtime: dispatches CPIs targeting `corePid` directly to the compiled
+    `Percolator.Core.dispatch` (depth 2 -> 1, active top-level stack `[callerPid]`), falling back to
+    `defaultCpiHandler` (SPL Token v1 / SystemProgram) for nested token transfers. -/
+def coreLinkedCpi (callerPid corePid : Pubkey) : VerifyCpiHandler :=
+  fun mem inv =>
+    (CalleeLinkDepth.depthCpiFullHandler
+      (fun k => if k == corePid then some Percolator.Core.dispatch else none)
+      2 (fun m i => (defaultCpiHandler m i, none)) [callerPid] [pubkeyToBytes corePid] mem inv).1
+
+abbrev runInsLinked (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : Chain :=
+  let s0 := { serializeTxWithCpi c ms sg ix pid (coreLinkedCpi pid corePid) with
+    linkedCalleeProgs := [pubkeyToBytes corePid] }
+  match Percolator.InsuranceModule.dispatch ACC_MEM_LO s0 with
+  | .ok () sPost => commitTx c ms sg sPost
+  | .err _ _ => c
+
+abbrev insLinkedOk (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : Bool :=
+  Contract.succeeded
+    (Percolator.InsuranceModule.dispatch ACC_MEM_LO
+      { serializeTxWithCpi c ms sg ix pid (coreLinkedCpi pid corePid) with
+        linkedCalleeProgs := [pubkeyToBytes corePid] })
+
+/-- Core-deposit CPI verifier: succeeds ONLY if `InsuranceModule` invokes `corePid` with the exact
+    9-byte Core `Op 8 DepositInsurance(amount)` packet (`[8, amount:u64]`). -/
+def depositCoreCheckCpi (corePid : Pubkey) (amount : UInt64) : VerifyCpiHandler :=
+  fun mem inv =>
+    if memReadPubkey mem inv.progKeyPtr == corePid &&
+        inv.dataLen == 9 && mem inv.dataPtr == IxOp.depositInsurance &&
+        memReadU64 mem (inv.dataPtr + 1) == amount
+    then (0, mem) else (1, mem)
+
+/-- Real compiled `Percolator.Core.dispatch` runner (with real `defaultCpiHandler` SPL Token v1). -/
+abbrev runCoreStd (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : Chain :=
+  executeChainTxn c corePid Percolator.Core.dispatch ms sg ix
+
+abbrev coreStdOk (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : Bool :=
+  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix corePid))
+
+def coreDepositMetas (dex mkt owner srcTok mint vault tok : Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨mkt, true⟩, ⟨owner, false⟩, ⟨srcTok, true⟩, ⟨mint, false⟩,
+   ⟨vault, true⟩, ⟨tok, false⟩]
+
+def coreDepositIx (amount : UInt64) : ByteArray :=
+  ⟨#[IxOp.depositInsurance] ++ (u64ToLeBytes amount).toArray⟩
+
+/-! ### Pure Pricing & Cash-Only Withdrawal Helpers -/
+
+/-- Live unencumbered cash available for `Op 2 Withdraw`: `mkt.insurance` (`I`) for insurance pools
+    (`kind = 0`), `mkt.buffer` (`B`) for buffer pools (`kind ≠ 0`), or `0` if closed/reincarnated. -/
+def insWithdrawCash (c : Chain) (poolKey mktKey : Pubkey) : UInt64 :=
+  if insMktMatchesPool c poolKey mktKey then
+    let p := InsPoolView.readBytes (c.acctOrEmpty poolKey).data
+    let m := Market.readBytes (c.acctOrEmpty mktKey).data
+    if p.kind == 0 then m.insurance else m.buffer
+  else 0
+
+/-- Exact cash-only withdrawal payout (`min(livePayout, capLimit)`) computed by `Op 2 Withdraw`. -/
+def insWithdrawPayout (c : Chain) (poolKey receiptKey mktKey : Pubkey) (burn : UInt64) : UInt64 :=
+  let p := InsPoolView.readBytes (c.acctOrEmpty poolKey).data
+  let r := InsReceiptView.readBytes (c.acctOrEmpty receiptKey).data
+  let cash := insWithdrawCash c poolKey mktKey
+  let live := UInt64.ofNat (floorMulDivNat burn.toNat cash.toNat p.totalShares.toNat)
+  let cap :=
+    if p.delay > 0 then UInt64.ofNat (floorMulDivNat burn.toNat r.exitCap.toNat r.pending.toNat)
+    else 0xFFFFFFFFFFFFFFFF
+  if live <= cap then live else cap
+
+/-- Exact post-`Withdraw` pool view (only `totalShares` decrements by `burn`). -/
+def withdrawnPool (burn : UInt64) (p : InsPoolView) : InsPoolView :=
+  { p with totalShares := p.totalShares - burn }
+
+/-- Exact post-`Withdraw` receipt view (burns `burn` shares, updates `minShares` and queue fields). -/
+def withdrawnReceipt (p : InsPoolView) (burn : UInt64) (r : InsReceiptView) : InsReceiptView :=
+  let newSh := r.shares - burn
+  let newMin := if newSh == 0 then 0 else if r.minShares <= newSh then r.minShares else newSh
+  let newPend := if p.delay > 0 then r.pending - burn else r.pending
+  let newReq := if p.delay > 0 && newPend == 0 then 0 else r.requestSlot
+  let newUnl := if p.delay > 0 && newPend == 0 then 0 else r.unlock
+  let capLim := UInt64.ofNat (floorMulDivNat burn.toNat r.exitCap.toNat r.pending.toNat)
+  let newCap := if p.delay > 0 then (if newPend == 0 then 0 else r.exitCap - capLim) else r.exitCap
+  { r with
+    shares := newSh
+    minShares := newMin
+    pending := newPend
+    requestSlot := newReq
+    unlock := newUnl
+    exitCap := newCap }
+
+/-! ### Canonical Account Meta & Instruction Builders (Ops 1 & 2) -/
+
+def depositMetas (pool receipt owner dex mkt srcTok mint vault tok core : Pubkey) : List TxAccMeta :=
+  [⟨pool, true⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨dex, true⟩, ⟨mkt, true⟩,
+   ⟨srcTok, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨tok, false⟩, ⟨core, false⟩]
+
+def depositIx (amount : UInt64) : ByteArray :=
+  ⟨⟨[1] ++ u64ToLeBytes amount⟩⟩
+
+def depositIxMin (amount minShares : UInt64) : ByteArray :=
+  ⟨⟨[1] ++ u64ToLeBytes amount ++ u64ToLeBytes minShares⟩⟩
+
+def withdrawMetas (pool receipt owner dex mkt dest mint vault tok core : Pubkey) : List TxAccMeta :=
+  [⟨pool, true⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨dex, true⟩, ⟨mkt, true⟩,
+   ⟨dest, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨tok, false⟩, ⟨core, false⟩]
+
+def withdrawIx (burn : UInt64) : ByteArray :=
+  ⟨⟨[2] ++ u64ToLeBytes burn⟩⟩
+
+def withdrawIxMin (burn minPayout : UInt64) : ByteArray :=
+  ⟨⟨[2] ++ u64ToLeBytes burn ++ u64ToLeBytes minPayout⟩⟩
+
+/-! ### Op 1 (`Deposit`): `#252` Zero-Dilution & Pricing Promises -/
+
+/-- Any passing Op 1 (`Deposit`) on REAL `Percolator.InsuranceModule.dispatch` (under ANY `cpi`)
+    enforces:
+    1. Exact 10-account binding (`pool`, `receipt`, `owner`, `dex`, `mkt`, `srcTok`, `mint`,
+       `vault`, `tok`, `core`), `owner ∈ sg`, `0 < amount`, `ix.size = 9 ∨ 17 ≤ ix.size`.
+    2. `pool` is a valid `pid`-owned `InsPool` bound to `core`, `dex`, `mkt`, `mint`, and `tok` is
+       classic SPL Token or Token-2022.
+    3. `mkt` is a valid `core`-owned `STATUS_ACTIVE` `Market` matching `pool.marketId`.
+    4. **Issue `#252` Zero-Dilution Gate:** for an insurance pool (`p0.kind = 0`), `m0.insFronted = 0`
+       MUST hold, so deposit NAV is pure unencumbered cash `I = m0.insurance`.
+    5. `receipt` is a `pid`-owned `136`-byte account (if fresh `r0.magic = 0`, `receipt ∈ sg`, else
+       `r0.magic = MAGIC_INS_RECPT ∧ r0.pool = pool ∧ r0.owner = owner`).
+    6. Exact non-dilutive share minting (`minted`, `newTotSh`) respecting `minShares` (if 17+ B):
+       - First deposit (`p0.totalShares = 0`): `DEAD_INS_SHARES < amount`,
+         `minted = amount - DEAD_INS_SHARES`, `newTotSh = nav + amount`.
+       - Subsequent deposit (`0 < p0.totalShares`): `0 < nav`, `0 < minted`,
+         `minted = floor(amount * S / nav)`, `newTotSh = S + minted`, zero incumbent dilution
+         (`minted * nav ≤ amount * S`), AND **Issue `#252` immediate cash-out bound** for
+         insurance pools (`cashOut = floor(minted * (I + amount) / (S + minted))`):
+         `cashOut ≤ amount` (no arbitrage) and
+         `amount * (S + minted) < (cashOut + 1) * (S + minted) + I` (zero `insFronted` haircut,
+         yielding `amount ≤ cashOut + 1` whenever `I ≤ S + minted`). -/
+def DepositZeroDilutionAndBooks : Prop :=
+  ∀ c pid ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = 1 →
+    insCpiOk c pid ms sg ix cpi = true →
+    ∃ pool receipt owner dex mkt srcTok mint vault tok core rest minted newTotSh,
+      ms = pool :: receipt :: owner :: dex :: mkt :: srcTok :: mint :: vault :: tok :: core :: rest ∧
+      (ix.size = 9 ∨ 17 ≤ ix.size) ∧
+      let amount := byteArrayReadU64 ix 1
+      let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
+      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+      let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+      let nav := if p0.kind = 0 then m0.insurance else m0.buffer
+      0 < amount ∧ owner.key ∈ sg ∧
+      (c.acctOrEmpty pool.key).owner = pid ∧
+      InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool.key).data.size ∧
+      p0.magic = MAGIC_INS_POOL ∧ p0.core = core.key ∧ p0.dex = dex.key ∧
+      p0.market = mkt.key ∧ p0.quoteMint = mint.key ∧
+      (tok.key = splTokenProgId ∨ tok.key = splToken2022ProgId) ∧
+      (c.acctOrEmpty mkt.key).owner = core.key ∧
+      Market.size.toNat ≤ (c.acctOrEmpty mkt.key).data.size ∧
+      m0.magic = MAGIC_MARKET ∧ m0.marketId = p0.marketId ∧ m0.status = STATUS_ACTIVE ∧
+      (p0.kind = 0 → m0.insFronted = 0) ∧
+      (c.acctOrEmpty receipt.key).owner = pid ∧
+      (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
+      (r0.magic = 0 → receipt.key ∈ sg) ∧
+      (r0.magic ≠ 0 → r0.magic = MAGIC_INS_RECPT ∧ r0.pool = pool.key ∧ r0.owner = owner.key) ∧
+      (17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ minted) ∧
+      ((p0.totalShares = 0 ∧ DEAD_INS_SHARES < amount ∧
+          minted = amount - DEAD_INS_SHARES ∧
+          nav.toNat + amount.toNat < 2 ^ 64 ∧ newTotSh = nav + amount) ∨
+        (0 < p0.totalShares ∧ 0 < nav ∧ 0 < minted ∧
+          minted.toNat = floorMulDivNat amount.toNat p0.totalShares.toNat nav.toNat ∧
+          p0.totalShares.toNat + minted.toNat < 2 ^ 64 ∧ newTotSh = p0.totalShares + minted ∧
+          minted.toNat * nav.toNat ≤ amount.toNat * p0.totalShares.toNat ∧
+          (p0.kind = 0 →
+            let cashOut := floorMulDivNat minted.toNat (m0.insurance.toNat + amount.toNat) newTotSh.toNat
+            cashOut ≤ amount.toNat ∧
+            amount.toNat * newTotSh.toNat < (cashOut + 1) * newTotSh.toNat + m0.insurance.toNat ∧
+            (m0.insurance.toNat ≤ newTotSh.toNat → amount.toNat ≤ cashOut + 1))))
+
+/-- Op 1 (`Deposit`) unconditionally rejects and rolls back (for ANY `cpi`) whenever:
+    - `owner` did not sign, OR
+    - `amount = 0`, OR
+    - **Issue `#252`:** insurance pool (`p0.kind = 0`) and `m0.insFronted ≠ 0`, OR
+    - market is not `STATUS_ACTIVE` (`m0.status ≠ STATUS_ACTIVE`), OR
+    - fresh receipt (`r0.magic = 0`) did not sign. -/
+def DepositRejectsFrontedOrBadAuth : Prop :=
+  ∀ c pid pool receipt owner dex mkt srcTok mint vault tok core rest sg ix cpi,
+    let ms := pool :: receipt :: owner :: dex :: mkt :: srcTok :: mint :: vault :: tok :: core :: rest
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+    let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = 1 →
+    (owner.key ∉ sg ∨
+      (9 ≤ ix.size ∧ byteArrayReadU64 ix 1 = 0) ∨
+      (p0.kind = 0 ∧ m0.insFronted ≠ 0) ∨
+      m0.status ≠ STATUS_ACTIVE ∨
+      (r0.magic = 0 ∧ receipt.key ∉ sg)) →
+    insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts
+
+/-! ### Op 2 (`Withdraw`): Cash-Only Exit, Non-Decreasing Floor & Reincarnation Burn -/
+
+/-- Any passing Op 2 (`Withdraw`) on REAL `Percolator.InsuranceModule.dispatch` (under ANY `cpi`)
+    enforces:
+    1. Exact 10-account binding, `9 ≤ ix.size`, `owner ∈ sg`, valid `InsPool` & `InsReceipt`,
+       `0 < burn ≤ r0.shares ≤ p0.totalShares`.
+    2. Cooldown (`0 < p0.cooldown → r0.depositSlot + p0.cooldown ≤ c.slot`) and delayed-exit queue
+       (`0 < p0.delay → 0 < r0.pending ∧ burn ≤ r0.pending ∧ r0.unlock ≤ c.slot`) enforced.
+    3. Cash-only payout `payout = insWithdrawPayout c pool receipt mkt burn` against unencumbered
+       `cash = insWithdrawCash c pool mkt` (`0` if closed/reincarnated) NEVER exceeds `cash`
+       (working even while `m0.insFronted > 0`), respects `minPayout` when `ix.size = 17`, equals
+       exact `floor(burn * cash / S)` when `delay = 0`, and keeps staying LPs' cash-per-share ratio
+       monotonically non-decreasing: `cash * (S - burn) ≤ (cash - payout) * S`.
+    4. When `payout = 0` (no Core CPI, e.g., closed/reincarnated or drained market), commits exact
+       `withdrawnPool burn p0` and `withdrawnReceipt p0 burn r0`, preserving every other account. -/
+def WithdrawCashOnlyAndBounds : Prop :=
+  ∀ c pid ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid → InsLive c ms →
+    0 < ix.size → byteArrayRead ix 0 = 2 →
+    insCpiOk c pid ms sg ix cpi = true →
+    ∃ pool receipt owner dex mkt dest mint vault tok core rest,
+      ms = pool :: receipt :: owner :: dex :: mkt :: dest :: mint :: vault :: tok :: core :: rest ∧
+      9 ≤ ix.size ∧
+      let burn := byteArrayReadU64 ix 1
+      let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
+      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+      let cash := insWithdrawCash c pool.key mkt.key
+      let payout := insWithdrawPayout c pool.key receipt.key mkt.key burn
+      owner.key ∈ sg ∧
+      (c.acctOrEmpty pool.key).owner = pid ∧
+      InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool.key).data.size ∧
+      p0.magic = MAGIC_INS_POOL ∧ p0.core = core.key ∧ p0.dex = dex.key ∧
+      p0.market = mkt.key ∧ p0.quoteMint = mint.key ∧
+      (c.acctOrEmpty receipt.key).owner = pid ∧
+      (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
+      r0.magic = MAGIC_INS_RECPT ∧ r0.pool = pool.key ∧ r0.owner = owner.key ∧
+      0 < burn ∧ burn ≤ r0.shares ∧ r0.shares ≤ p0.totalShares ∧
+      (0 < p0.cooldown → r0.depositSlot.toNat + p0.cooldown.toNat ≤ c.slot.toNat) ∧
+      (0 < p0.delay → 0 < r0.pending ∧ burn ≤ r0.pending ∧ r0.unlock ≤ c.slot) ∧
+      payout.toNat ≤ floorMulDivNat burn.toNat cash.toNat p0.totalShares.toNat ∧
+      payout ≤ cash ∧
+      (p0.delay = 0 → payout.toNat = floorMulDivNat burn.toNat cash.toNat p0.totalShares.toNat) ∧
+      (ix.size = 17 → byteArrayReadU64 ix 9 ≤ payout) ∧
+      cash.toNat * (p0.totalShares.toNat - burn.toNat) ≤
+        (cash.toNat - payout.toNat) * p0.totalShares.toNat ∧
+      (payout = 0 →
+        (∃ p' r', (runInsCpi c pid ms sg ix cpi).accts pool.key = some p' ∧
+          (runInsCpi c pid ms sg ix cpi).accts receipt.key = some r' ∧
+          InsPoolView.readBytes p'.data = withdrawnPool burn p0 ∧
+          InsReceiptView.readBytes r'.data = withdrawnReceipt p0 burn r0) ∧
+        (∀ k, k ≠ pool.key → k ≠ receipt.key → (runInsCpi c pid ms sg ix cpi).accts k = c.accts k))
+
+/-- Op 2 (`Withdraw`) unconditionally rejects and rolls back (for ANY `cpi`) whenever:
+    - `owner` did not sign or `r0.owner ≠ owner`, OR
+    - `burn = 0`, `r0.shares < burn`, or `p0.totalShares < r0.shares`, OR
+    - anti-JIT cooldown is still active, OR
+    - delayed pool (`p0.delay > 0`) lacks a matured queued request covering `burn`. -/
+def WithdrawRejectsInvalidCall : Prop :=
+  ∀ c pid pool receipt owner dex mkt dest mint vault tok core rest sg ix cpi,
+    let ms := pool :: receipt :: owner :: dex :: mkt :: dest :: mint :: vault :: tok :: core :: rest
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = 2 →
+    (owner.key ∉ sg ∨ r0.owner ≠ owner.key ∨ p0.totalShares < r0.shares ∨
+      (9 ≤ ix.size ∧ (byteArrayReadU64 ix 1 = 0 ∨ r0.shares < byteArrayReadU64 ix 1)) ∨
+      (0 < p0.cooldown ∧ c.slot.toNat < r0.depositSlot.toNat + p0.cooldown.toNat) ∨
+      (0 < p0.delay ∧ (r0.pending = 0 ∨
+        (9 ≤ ix.size ∧ r0.pending < byteArrayReadU64 ix 1) ∨ c.slot < r0.unlock))) →
+    insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts
+
+/-! ### Unknown / Short Opcodes (`ix.size = 0 ∨ 6 ≤ op`) -/
+
+/-- `Percolator.InsuranceModule.dispatch` has exactly 6 live opcodes (`0..5`): empty instructions
+    and any opcode `≥ 6` unconditionally reject and roll back all chain state (for ANY `cpi`). -/
+def DispatchRejectsUnknownOpcode : Prop :=
+  ∀ c pid ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid →
+    (ix.size = 0 ∨ 6 ≤ byteArrayRead ix 0) →
+    insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts
+
+/-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Real 2-Level Core + SPL CPI!) -/
+
+/-- Positive `*NV` witness for `DepositZeroDilutionAndBooks`: executes BOTH real
+    `Percolator.InsuranceModule.dispatch` (Op 1 `Deposit` with `insFronted = 0`, verifying the
+    exact `[core, Op 8, amount]` CPI packet and mutating `pool` & `receipt`) AND real
+    `Percolator.Core.dispatch` (Op 8 `DepositInsurance` + real SPL Token v1 `TransferChecked` on
+    the exact same 7-account Core slice, mutating `mkt`, `dex`, `srcTok`, and `vault`). -/
+def DepositZeroDilutionAndBooksNV : Prop :=
+  ∃ c pid pool receipt owner dex mkt srcTok mint vault core amount
+      p' r' m' d' src' v',
+    let ms := depositMetas pool receipt owner dex mkt srcTok mint vault splTokenProgId core
+    let ix := depositIx amount
+    let cpi := depositCoreCheckCpi core amount
+    let cms := coreDepositMetas dex mkt owner srcTok mint vault splTokenProgId
+    let cix := coreDepositIx amount
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
+    let m0 := Market.readBytes (c.acctOrEmpty mkt).data
+    let d0 := Dex.readBytes (c.acctOrEmpty dex).data
+    LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧ 0 < amount ∧
+    p0.kind = 0 ∧ m0.insFronted = 0 ∧ 0 < p0.totalShares ∧
+    insCpiOk c pid ms [owner] ix cpi = true ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts pool = some p' ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts receipt = some r' ∧
+    0 < (InsPoolView.readBytes p'.data).totalShares - p0.totalShares ∧
+    (InsReceiptView.readBytes r'.data).shares =
+      r0.shares + ((InsPoolView.readBytes p'.data).totalShares - p0.totalShares) ∧
+    coreStdOk c core cms [owner] cix = true ∧
+    (runCoreStd c core cms [owner] cix).accts mkt = some m' ∧
+    (runCoreStd c core cms [owner] cix).accts dex = some d' ∧
+    (runCoreStd c core cms [owner] cix).accts srcTok = some src' ∧
+    (runCoreStd c core cms [owner] cix).accts vault = some v' ∧
+    (Market.readBytes m'.data).insurance = m0.insurance + amount ∧
+    (Dex.readBytes d'.data).totalInsurance = d0.totalInsurance + amount ∧
+    (Dex.readBytes d'.data).vaultBalance = d0.vaultBalance + amount ∧
+    src'.splAmount = (c.acctOrEmpty srcTok).splAmount - amount ∧
+    v'.splAmount = (c.acctOrEmpty vault).splAmount + amount
+
+/-- Concrete **Issue `#252` `F > 0` witness** for `DepositRejectsFrontedOrBadAuth`:
+    on the EXACT same valid fixture + `depositCoreCheckCpi`, setting `mkt.insFronted > 0` flips
+    `Op 1 Deposit` from PASS (`insCpiOk = true` when `F = 0`) to REJECT + ROLLBACK
+    (`insCpiOk = false ∧ accts = cFronted.accts` when `F > 0`). -/
+def DepositRejectsFrontedOrBadAuthNV : Prop :=
+  ∃ cFronted cZero pid pool receipt owner dex mkt srcTok mint vault core amount,
+    let ms := depositMetas pool receipt owner dex mkt srcTok mint vault splTokenProgId core
+    let ix := depositIx amount
+    let cpi := depositCoreCheckCpi core amount
+    LocalTxSetup cFronted ms [owner] ix pid ∧ LocalTxSetup cZero ms [owner] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧ 0 < amount ∧
+    (InsPoolView.readBytes (cFronted.acctOrEmpty pool).data).kind = 0 ∧
+    0 < (Market.readBytes (cFronted.acctOrEmpty mkt).data).insFronted ∧
+    (Market.readBytes (cZero.acctOrEmpty mkt).data).insFronted = 0 ∧
+    insCpiOk cFronted pid ms [owner] ix cpi = false ∧
+    (runInsCpi cFronted pid ms [owner] ix cpi).accts = cFronted.accts ∧
+    insCpiOk cZero pid ms [owner] ix cpi = true
+
+/-- Positive `*NV` witness for `WithdrawCashOnlyAndBounds`: executes REAL 2-level PDA-signed CPI
+    `InsuranceModule.dispatch -> Core.dispatch (Op 9) -> SPL Token v1` **WHILE `mkt.insFronted > 0`**
+    (proving zero lock-in!), mutating `pool`, `receipt`, `mkt`, `dex`, `vault`, and `dest`. -/
+def WithdrawCashOnlyAndBoundsNV : Prop :=
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn
+      p' r' m' d' v' dst',
+    let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
+    let ix := withdrawIx burn
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
+    let m0 := Market.readBytes (c.acctOrEmpty mkt).data
+    let d0 := Dex.readBytes (c.acctOrEmpty dex).data
+    let pay := insWithdrawPayout c pool receipt mkt burn
+    LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧
+    0 < m0.insFronted ∧
+    insLinkedOk c pid core ms [owner] ix = true ∧
+    (runInsLinked c pid core ms [owner] ix).accts pool = some p' ∧
+    (runInsLinked c pid core ms [owner] ix).accts receipt = some r' ∧
+    (runInsLinked c pid core ms [owner] ix).accts mkt = some m' ∧
+    (runInsLinked c pid core ms [owner] ix).accts dex = some d' ∧
+    (runInsLinked c pid core ms [owner] ix).accts vault = some v' ∧
+    (runInsLinked c pid core ms [owner] ix).accts dest = some dst' ∧
+    (InsPoolView.readBytes p'.data).totalShares = p0.totalShares - burn ∧
+    (InsReceiptView.readBytes r'.data).shares = r0.shares - burn ∧
+    (Market.readBytes m'.data).insurance = m0.insurance - pay ∧
+    (Market.readBytes m'.data).insFronted = m0.insFronted ∧
+    (Dex.readBytes d'.data).totalInsurance = d0.totalInsurance - pay ∧
+    (Dex.readBytes d'.data).vaultBalance = d0.vaultBalance - pay ∧
+    v'.splAmount = (c.acctOrEmpty vault).splAmount - pay ∧
+    dst'.splAmount = (c.acctOrEmpty dest).splAmount + pay
+
+def WithdrawRejectsInvalidCallNV : Prop :=
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn,
+    let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
+    let ix := withdrawIx burn
+    LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧
+    insLinkedOk c pid core ms [] ix = false ∧
+    (runInsLinked c pid core ms [] ix).accts = c.accts ∧
+    insLinkedOk c pid core ms [owner] ix = true
+
+def DispatchRejectsUnknownOpcodeNV : Prop :=
+  ∃ c pid pool receipt owner ix cpi,
+    let ms := [⟨pool, false⟩, ⟨receipt, false⟩, ⟨owner, false⟩]
+    LocalTxSetup c ms [owner] ix pid ∧
+    0 < ix.size ∧ 6 ≤ byteArrayRead ix 0 ∧
+    insCpiOk c pid ms [owner] ix cpi = false ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts = c.accts
+
+/-! ### Master Half-2 Audit Bundle (Ops 1, 2 & Unknown Opcode Dispatch) -/
+
+@[irreducible] def InsuranceCpiPromises : Prop :=
+  DepositZeroDilutionAndBooks ∧ DepositRejectsFrontedOrBadAuth ∧
+  WithdrawCashOnlyAndBounds ∧ WithdrawRejectsInvalidCall ∧
+  DispatchRejectsUnknownOpcode ∧
+  DepositZeroDilutionAndBooksNV ∧ DepositRejectsFrontedOrBadAuthNV ∧
+  WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧
+  DispatchRejectsUnknownOpcodeNV
+
+end Percolator.Insurance.Audit
