@@ -1,4 +1,5 @@
 import Percolator.Core.Kernels
+import Percolator.Core.Impl.SimpleOpsDsl
 import Percolator.TypedAccounts
 import LeanSVM.Verify.TypedArrayExt
 import LeanSVM.Verify.TypedTrail
@@ -11,6 +12,7 @@ open LeanSVM.CPI (systemTransfer systemAllocateSigned systemAssignSigned tokenIn
 open LeanSVM.Verify (checkOwned checkOwnedMagic checkUninitErr isNonDupAcc zeroWordsRun)
 open Kernels (checkAllLegsFlatLoop checkFundingCfg checkSysProg checkTokenProg pubkeyIsZero sweepResolvedDust)
 open Percolator.TypedAccounts
+open Percolator.Core.Impl.SimpleOpsDsl
 
 @[inline] private def checkFreshAccount (acc : AccountView) (progId : Ptr)
     (size : UInt64) : SolanaM Unit := do
@@ -259,15 +261,8 @@ def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
   Market.set_lastOracleSlot mData curSlot
 
 /-- Initialize a portfolio with all leg slots empty (op 5). -/
-def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
-  let (dex, pfl, owner, _, progId) ← Lifecycle.InitPortfolioAccs.unpack input
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkFreshAccount pfl progId PflOff.size
-  let fData := AccountView.dataPtr pfl
-  zeroWordsRun fData (PflOff.size >>> 3)
-  PortfolioHeader.set_magic fData MAGIC_PORTFOLIO
-  PortfolioHeader.copy_dex fData (AccountView.keyPtr dex)
-  PortfolioHeader.copy_owner fData (AccountView.keyPtr owner)
+def handleInitPortfolio (input : Ptr) : SolanaM Unit :=
+  runStrict3 initPortfolioHandler (Pure.pure 0) PErr.aliasedAccounts input
 
 open LeanSVM.Verify (Query)
 open LeanSVM.Verify.Query in
@@ -294,71 +289,22 @@ def handleStartWindDown (input : Ptr) : SolanaM Unit := do
   windDownAction.run Kernels.getClockSlot ⟨fun _ => mkt, ix, pid⟩
 
 /-- Resolve a wind-down market once all open interest and active legs are cleared (op 16). -/
-def handleResolveMarket (input : Ptr) : SolanaM Unit := do
-  let (dex, mkt, _, progId) ← Lifecycle.ResolveMarketAccs.unpack input
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic mkt progId Market.size MAGIC_MARKET PErr.invalidMagic
-  let dData := AccountView.dataPtr dex
-  let mData := AccountView.dataPtr mkt
-  Market.require_dex mData (AccountView.keyPtr dex) PErr.dexMismatch
-  SolanaM.require ((← Market.get_status mData) == STATUS_WINDDOWN) PErr.invalidStatus
-  SolanaM.require ((← Market.get_oiLong mData) == 0 && (← Market.get_oiShort mData) == 0 &&
-                   (← Market.get_rawBasisLong mData) == 0 && (← Market.get_rawBasisShort mData) == 0 &&
-                   (← Market.get_activeLegs mData) == 0) PErr.nonzeroOi
-
-  let rPool  ← Market.get_realizedPool mData
-  let totPnl ← Market.get_totalPosPnl mData
-  let resNum := if rPool < totPnl then rPool else totPnl
-  Market.set_resolvedNum mData resNum
-  Market.set_resolvedDen mData totPnl
-  Market.set_status mData STATUS_RESOLVED
-  Market.set_insFronted mData 0
-  sweepResolvedDust dData mData
+def handleResolveMarket (input : Ptr) : SolanaM Unit :=
+  runStrict2 resolveMarketHandler (Pure.pure 0) PErr.aliasedAccounts input
 
 svm_accounts CloseAccountAccs (dupErr := PErr.aliasedAccounts) where
   | acc       : readOnly
   | authority : readOnly
   | dest      : readOnly, dup_of 1
 
+@[noinline] def runCloseAccount (acc authority dest ixPtr ixLen : UInt64) : SolanaM Unit :=
+  runDirectClose closeAccountHandler (Pure.pure 0)
+    ⟨fun | .a0 => acc | .a1 => authority | .a2 => dest, ⟨ixPtr, ixLen⟩, ixPtr + ixLen⟩
+
 /-- Tombstone an empty portfolio or drained resolved market and reclaim its rent (op 19). -/
 def handleCloseAccount (input : Ptr) : SolanaM Unit := do
-  let (acc, authority, dest, _, progId) ← CloseAccountAccs.unpack input
-  AccountView.requireSigner authority
-  AccountView.requireWritable acc
-  AccountView.requireWritable dest
-  requireKeyNe (AccountView.keyPtr acc) (AccountView.keyPtr dest) PErr.aliasedAccounts
-  requireKeyEq (AccountView.ownerPtr acc) progId Err.illegalOwner
-  let dlen ← AccountView.dataLen acc
-  SolanaM.require (dlen == PflOff.size || dlen == Market.size) Err.invalidAccountData
-  let data := AccountView.dataPtr acc
-  let magic ← PortfolioHeader.get_magic data
-  let closeWords ←
-    if magic == MAGIC_PORTFOLIO then do
-      SolanaM.require (dlen == PflOff.size) Err.invalidAccountData
-      PortfolioHeader.require_owner data (AccountView.keyPtr authority) PErr.ownerMismatch
-      SolanaM.require ((← PortfolioHeader.get_capital data) == 0 && (← PortfolioHeader.get_totalLockedMm data) == 0 &&
-                       (← PortfolioHeader.get_totalMm data) == 0 && (← PortfolioHeader.get_totalIm data) == 0) PErr.nonzeroState
-      checkAllLegsFlatLoop data 0
-      pure (PflOff.size >>> 3)
-    else if magic == MAGIC_MARKET then do
-      SolanaM.require (dlen == Market.size) Err.invalidAccountData
-      SolanaM.require ((← Market.get_status data) == STATUS_RESOLVED) PErr.invalidStatus
-      SolanaM.require ((← Market.get_oiLong data) == 0 && (← Market.get_oiShort data) == 0 &&
-                       (← Market.get_rawBasisLong data) == 0 && (← Market.get_rawBasisShort data) == 0 &&
-                       (← Market.get_insurance data) == 0 && (← Market.get_insFronted data) == 0 &&
-                       (← Market.get_buffer data) == 0 &&
-                       (← Market.get_realizedPool data) == 0 && (← Market.get_rewardAccrued data) == 0 &&
-                       (← Market.get_activeLegs data) == 0 && (← Market.get_totalPosPnl data) == 0) PErr.nonzeroState
-      pure (Market.size >>> 3)
-    else
-      SolanaM.fail PErr.invalidMagic
-
-  zeroWordsRun data closeWords
-  PortfolioHeader.set_magic data MAGIC_CLOSED
-  let accLam  ← AccountView.lamports acc
-  let destLam ← AccountView.lamports dest
-  AccountView.setLamports dest (← checkedAdd64 destLam accLam)
-  AccountView.setLamports acc 0
+  let (acc, authority, dest, ix, _) ← CloseAccountAccs.unpack input
+  runCloseAccount acc authority dest ix.ptr ix.len
 
 /-- Bind or clear the portfolio matcher context (op 22). -/
 def handleSetPortfolioMatcher (input : Ptr) : SolanaM Unit := do

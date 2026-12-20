@@ -107,33 +107,144 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       exact (show _ = Leg.read _ (legPtrAt _ j) from e) ▸ flat j.toNat h8)
   have hp := TxForward.fwd_parse3 S.slots (Nat.le_refl 3)
   have exec : ∃ t, Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre = .ok () t := by
-    have g₀ := f₀.field (off := PortfolioHeader.magicOff) (w := 4) (Nat.le_trans (by decide) (Nat.le_of_eq sz.symm))
+    open Core.Impl.SimpleOpsDsl in
     obtain ⟨⟨⟩, z, cert, -⟩ := fwd_zeroWords (dp₀ S) 0 (PflOff.size >>> 3) S.slots.sPre
       (f₀.spanValid (w := PflOff.size) (Nat.le_of_eq sz.symm)).2
-    have frame : MemStackOr S.slots.sPre (z.writeU32 ((dp₀ S) + PortfolioHeader.magicOff) MAGIC_CLOSED)
-        (dirtyData S.slots [⟨0, slot!⟩]) :=
-      (cert.mem.weaken fun x hx => S.dataFootprint (i := ⟨0, slot!⟩) List.mem_cons_self (Nat.le_of_eq sz.symm) x
-        (u64_add_0 _ ▸ hx)).trans_same ((WireAuto.CpiBufAuto.memStackOr_writeU32 MAGIC_CLOSED g₀.2.1).weaken fun x hx =>
-        S.dataFootprint (i := ⟨0, slot!⟩) List.mem_cons_self (w := 4)
-        (Nat.le_trans (by decide) (Nat.le_of_eq sz.symm)) x
-          (u64_add_0 _ ▸ hx))
-    have hdr (i : Fin (closeMetas pfl owner dest).length) : SpanValid (S.slots.slotPtr i.val) 88 :=
-      AccountHeaderTactic.bundle_hdr_spanValid S.slots (S.nonDup i)
-    have rdl (i : Fin (closeMetas pfl owner dest).length) := ((S.slots.hdr_unchanged_of_inDirtyDataSlots frame
-      (S.nonDup i)).readU64 (hdr i) (off := ABI.accLamportsOffset) (by decide)).symm.trans
-      (S.facts i.val i.isLt).lamports
-    have l₀ := ((hdr ⟨0, slot!⟩).field_noWrap (off := ABI.accLamportsOffset) (w := 8) (by decide)).2.1
-    have l₂ := ((hdr ⟨2, slot!⟩).field_noWrap (off := ABI.accLamportsOffset) (w := 8) (by decide)).2.1
-    have zero : TxExecution (fun _ => True) (CPI.zeroWords (dp₀ S) 0 (PflOff.size >>> 3)) S.slots.sPre (fun _ t =>
-        ((t.writeU32 ((dp₀ S) + PortfolioHeader.magicOff) MAGIC_CLOSED).readU64
-          (S.slots.slotPtr 2 + ABI.accLamportsOffset)).toNat +
-        ((t.writeU32 ((dp₀ S) + PortfolioHeader.magicOff) MAGIC_CLOSED).readU64
-          (S.slots.slotPtr 0 + ABI.accLamportsOffset)).toNat < 2 ^ 64) := by
-      refine ⟨(), z, cert.weaken fun _ _ => trivial, ?_⟩
-      show UInt64.toNat _ + UInt64.toNat _ < _
-      rw [rdl ⟨2, slot!⟩, rdl ⟨0, slot!⟩, acct, S.acct_eq ⟨2, slot!⟩ dest]
+    let idx : Slot3 → Fin (M₃).length := fun
+      | .a0 => ⟨0, slot!⟩
+      | .a1 => ⟨1, slot!⟩
+      | .a2 => ⟨2, slot!⟩
+    have full : ∀ i : Slot3, S.slots.nonDup (idx i) = true := fun i => by
+      cases i
+      all_goals exact S.nonDup _
+    have hDec := Query.decodeSlots S.slots idx full (MemStackOr.refl _ _) tag.1
+    have hReadValid := closeAccountHandler.read.valid hDec (AbstractSimpleSpecs.closeAccount_read_bounded _)
+    have hEval : closeAccountHandler.read.eval (Query.inputs c M₃ [owner] ix pid idx) = .ok true := by
+      simp only [closeAccountHandler, requireSpec, requireDistinct, queryIf,
+        Query.query_bind, Query.exists_unit, VerifiedHandler.AccountSpec.check_eval_ok_iff,
+        Query.size, Query.check, Query.same, Query.tag, Query.Key.get, Query.word, Query.byte,
+        checkAllLegsFlat, checkLegFlat, Query.succeeds_test, Except.ok.injEq, exists_eq_left',
+        Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+        beq_iff_eq, and_true, Pure.pure, Query.pure]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+      · refine {
+          writable := fun _ => S.metaWritable ⟨0, slot!⟩ rfl
+          signer := fun h => nomatch h
+          owner := ?_
+          minSize := fun h => nomatch h
+          magic := fun _ _ h => nomatch h
+          tag := fun _ _ h => nomatch h }
+        simp only [Query.inputs, idx, closeMetas, ownedWritableSpec, Chain.acctOrEmpty,
+          List.getElem_cons_zero, ha]
+        exact ho
+      · refine {
+          writable := fun h => nomatch h
+          signer := fun _ => ?_
+          owner := trivial
+          minSize := fun h => nomatch h
+          magic := fun _ _ h => nomatch h
+          tag := fun _ _ h => nomatch h }
+        simp only [Query.inputs, idx, closeMetas, List.getElem_cons_succ, List.getElem_cons_zero,
+          List.mem_singleton]
+        rfl
+      · exact {
+          writable := fun _ => S.metaWritable ⟨2, slot!⟩ rfl
+          signer := fun h => nomatch h
+          owner := trivial
+          minSize := fun h => nomatch h
+          magic := fun _ _ h => nomatch h
+          tag := fun _ _ h => nomatch h }
+      · simp only [Query.inputs, idx, closeMetas, List.getElem_cons_succ, List.getElem_cons_zero]
+        exact decide_eq_false (S.key_ne (i := ⟨0, slot!⟩) (j := ⟨2, slot!⟩)
+          (Fin.ne_of_val_ne (Nat.zero_ne_add_one 1)))
+      · left
+        simp only [Query.inputs, idx, closeMetas, Chain.acctOrEmpty, List.getElem_cons_zero, ha, hs]
+        rfl
+      · simp only [Query.inputs, idx, closeMetas, Chain.acctOrEmpty, List.getElem_cons_zero, ha]
+        have hmB : byteArrayReadU32 a.data PortfolioHeader.magicOff.toNat = MAGIC_PORTFOLIO := hm
+        rw [ite_eq_left hmB]
+        simp only [Query.query_bind, Query.exists_unit, Query.succeeds_test,
+          Except.ok.injEq, exists_eq_left', and_true, idx,
+          List.getElem_cons_succ, List.getElem_cons_zero, ha]
+        have hSzA : UInt64.ofNat a.data.size = PflOff.size := by
+          rw [hs]
+          rfl
+        have hOwnA : byteArrayReadPubkey a.data PortfolioHeader.ownerOff.toNat = owner := hown
+        refine ⟨by simp [hSzA], decide_eq_true hOwnA, ⟨⟨⟨cap, locked⟩, mm⟩, im⟩, ?_⟩
+        have hLeg (j : Nat) (hj : j < 8) :
+            byteArrayRead a.data (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.activeOff).toNat = 0 ∧
+            byteArrayRead a.data (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.sideOff).toNat =
+              SIDE_FLAT := by
+          have hFlat := flat j hj
+          dsimp only [portfolioLayout, TypedStructArray.readSlotBytes, TypedStructArray.slotOffNat,
+            Leg.readBytes, PortfolioHeader.size, Leg.size, Leg.activeOff, Leg.sideOff] at hFlat
+          change byteArrayRead (sliceBytes a.data (144 + j * 104) 104) 0 = 0 ∧
+            byteArrayRead (sliceBytes a.data (144 + j * 104) 104) 1 = SIDE_FLAT at hFlat
+          rw [byteArrayRead_sliceBytes a.data _ 104 0 (by decide),
+            byteArrayRead_sliceBytes a.data _ 104 1 (by decide), Nat.add_zero] at hFlat
+          have hOff : (PortfolioHeader.size + UInt64.ofNat j * Leg.size).toNat = 144 + j * 104 := by
+            have hj8 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+            rcases hj8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+            all_goals decide
+          have hAOff : (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.activeOff).toNat = 144 + j * 104 := by
+            rw [show Leg.activeOff = 0 from rfl, u64_add_0, hOff]
+          have hSOff : (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.sideOff).toNat = 144 + j * 104 + 1 := by
+            have h1 : Leg.sideOff.toNat = 1 := rfl
+            rw [u64_add_toNat_noWrap (by omega), hOff, h1]
+          rw [hAOff, hSOff]
+          exact hFlat
+        exact ⟨hLeg 0 (by decide), hLeg 1 (by decide), hLeg 2 (by decide), hLeg 3 (by decide),
+          hLeg 4 (by decide), hLeg 5 (by decide), hLeg 6 (by decide), hLeg 7 (by decide)⟩
+    have hIxGe : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 1) = true := by
+      apply decide_eq_true
+      apply UInt64.le_iff_toNat_le.mpr
+      have hSm := S.bounds.2.2
+      dsimp only [TxBuilderAuto.ixSlice]
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      exact tag.1
+    have hLamSum : (S.slots.sPre.readU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset)).toNat +
+        (S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset)).toNat < 2 ^ 64 := by
+      rw [f₂.lamports, f₀.lamports, acct, S.acct_eq ⟨2, slot!⟩ dest]
       omega
-    svm_chain_fwd S using [hp, loop, zero]
+    have hRdAt (f : Slot3 → AccountView) (h0 : f .a0 = S.slots.slotPtr 0)
+        (h1 : f .a1 = S.slots.slotPtr 1) (h2 : f .a2 = S.slots.slotPtr 2) :
+        closeAccountHandler.read.run
+          ⟨f, ⟨(TxBuilderAuto.ixSlice S.slots).ptr, (TxBuilderAuto.ixSlice S.slots).len⟩,
+            (TxBuilderAuto.ixSlice S.slots).ptr + (TxBuilderAuto.ixSlice S.slots).len⟩ S.slots.sPre =
+        .ok true S.slots.sPre := by
+      have hCur : (⟨f, ⟨(TxBuilderAuto.ixSlice S.slots).ptr, (TxBuilderAuto.ixSlice S.slots).len⟩,
+          (TxBuilderAuto.ixSlice S.slots).ptr + (TxBuilderAuto.ixSlice S.slots).len⟩ : Query.Cursor Slot3) =
+          Query.slotCursor S.slots idx :=
+        congrArg (fun g => Query.Cursor.mk g (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr)
+          (funext fun | .a0 => h0 | .a1 => h1 | .a2 => h2)
+      rw [hCur, hReadValid, hEval]
+      rfl
+    unfold Core.SimpleOps.handleCloseAccount Core.SimpleOps.CloseAccountAccs.unpack
+    dsimp only [Bind.bind, SolanaM.bind]
+    rw [hp.run]
+    dsimp only [Pure.pure, SolanaM.pure, requireNonDup, AccountView.requireNonDup,
+      AccountView.resolveDup, rawLoadU8, SolanaM.require, Bind.bind, SolanaM.bind]
+    simp only [mk₀, mk₁, mk₂, ↓reduceIte, SolanaM.pure]
+    unfold Core.SimpleOps.runCloseAccount runDirectClose Query.Close.run
+    dsimp only [Bind.bind, SolanaM.bind, SolanaM.require, Pure.pure, SolanaM.pure]
+    rw [ite_eq_left hIxGe]
+    dsimp only [SolanaM.pure]
+    rw [hRdAt _ rfl rfl rfl]
+    dsimp only [closeAccountHandler, Pure.pure, Query.Scalar.pure, SolanaM.pure,
+      AccountView.lamports, rawLoadU64, writesZeroWords, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+      Query.Close.tail, Query.Event.emit, Query.slotCursor, idx]
+    have hAddOk : checkedAdd64 (S.slots.sPre.readU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset))
+        (S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset)) S.slots.sPre =
+        .ok (S.slots.sPre.readU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset) +
+          S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset)) S.slots.sPre :=
+      (checkedAdd64_ok_iff ..).mpr ⟨hLamSum, rfl, u64_add_toNat_noWrap hLamSum, rfl⟩
+    rw [hAddOk]
+    rw [ite_eq_left rfl]
+    dsimp only [Bind.bind, SolanaM.bind]
+    rw [cert.run]
+    dsimp only [Bind.bind, SolanaM.bind, storeU64, rawStoreU64, AccountView.setLamports,
+      log64, sysLog64]
+    exact ⟨_, rfl⟩
   obtain ⟨t, handler⟩ := exec
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans handler
@@ -214,38 +325,6 @@ def resolved (b : Market) : Market :=
   { b with status := STATUS_RESOLVED, insFronted := 0, resolvedDen := b.totalPosPnl
            resolvedNum := if b.realizedPool < b.totalPosPnl then b.realizedPool else b.totalPosPnl }
 
-attribute [local irreducible] SvmState.readU64 SvmState.readU8 SvmState.readU32 SvmState.writeU64
-  SvmState.writeU8 in
-/-- The write tail of Op 16 on any state with a valid market span and unclaimed winner PnL. The memory
-    accessors are irreducible here so that `svm_fwd` settles the guard read after the four writes by frames. -/
-theorem resolve_tail (d m : Ptr) (s : SvmState) (v : SpanValid m Market.size)
-    (pnl : ¬ (s.readU64 (m + Market.totalPosPnlOff) == 0) = true) :
-    TxExecution (inSpan m Market.size) (do
-      let rPool ← Market.get_realizedPool m
-      let totPnl ← Market.get_totalPosPnl m
-      Market.set_resolvedNum m (if rPool < totPnl then rPool else totPnl)
-      Market.set_resolvedDen m totPnl
-      Market.set_status m STATUS_RESOLVED
-      Market.set_insFronted m 0
-      Core.Kernels.sweepResolvedDust d m) s (fun _ t => Market.read t m = resolved (Market.read s m)) := by
-  suffices h : ∃ W, TxExecution W _ s _ ∧ ∀ x, W x → inSpan m Market.size x from
-    let ⟨_, ⟨r, t, cert, post⟩, sub⟩ := h
-    ⟨r, t, cert.weaken sub, post⟩
-  obtain ⟨q1, k1⟩ := fieldIn v Market.resolvedNumOff 8 (by decide)
-  obtain ⟨q2, k2⟩ := fieldIn v Market.resolvedDenOff 8 (by decide)
-  obtain ⟨q3, k3⟩ := fieldIn v Market.statusOff 1 (by decide)
-  obtain ⟨q4, k4⟩ := fieldIn v Market.insFrontedOff 8 (by decide)
-  obtain ⟨q5, -⟩ := fieldIn v Market.totalPosPnlOff 8 (by decide)
-  constructor
-  constructor
-  svm_fwd
-  · show Market.read _ m = _
-    unfold resolved
-    svm_struct_update
-  · intro x hx
-    simp only [false_or, or_false] at hx
-    exact hx.elim (k1 x) fun hx => hx.elim (k2 x) fun hx => hx.elim (k3 x) (k4 x)
-
 /-- Op 16 accounts: the DEX and the market, both writable. No signer is listed. -/
 def resolveMetas (dex mkt : Pubkey) : List TxAccMeta := [⟨dex, true⟩, ⟨mkt, true⟩]
 
@@ -314,17 +393,341 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   have tp : ¬ (S.slots.sPre.readU64 ((md S) + Market.totalPosPnlOff) == 0) = true :=
     fun h => pnl ((congrArg Market.totalPosPnl rd).symm.trans (beq_iff_eq.mp h))
   have hp := TxForward.fwd_unpack2 S.slots PErr.aliasedAccounts (Nat.le_refl 2) (fun _ _ => rfl)
-  have tail := resolve_tail (dd S) (md S) S.slots.sPre (f₁.spanValid (Nat.le_of_eq s₁.symm)) tp
-  have exec : TxExecution (dirtyData S.slots [⟨1, slot!⟩]) (Core.SimpleOps.handleResolveMarket ACC_MEM_LO)
-      S.slots.sPre (fun _ t => Market.read t (md S) = resolved (Market.read S.slots.sPre (md S))) := by
-    clear rd
-    unfold Core.SimpleOps.handleResolveMarket
-    svm_chain_fwd S using [hp, tail]
-  obtain ⟨⟨⟩, t, cert, post⟩ := exec
+  have writeU64_readU64_mem (st : SvmState) (p : Ptr) (nw : p.toNat + 8 ≤ 2 ^ 64) :
+      (st.writeU64 p (st.readU64 p)).mem = st.mem := by
+    have hEq := memReadBytes_8_eq_u64ToLeBytes st.mem p
+    have ha : ∀ k : UInt64, p + k + 1 = p + (k + 1) := fun k => u64_add_assoc p k 1
+    simp only [memReadBytes, u64ToLeBytes, ha, List.cons.injEq, and_true] at hEq
+    funext a
+    by_cases hIn : inSpan p 8 a
+    · unfold inSpan at hIn
+      have hLe : p ≤ a := UInt64.le_iff_toNat_le.mpr hIn.1
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have hSub : (a - p).toNat = a.toNat - p.toNat := UInt64.toNat_sub_of_le _ _ hLe
+      have hOff : (a - p).toNat < 8 := by omega
+      have haEq : a = p + (a - p) := by
+        apply UInt64.toNat_inj.mp
+        rw [u64_add_toNat_noWrap (by omega), hSub]
+        omega
+      have hCases : a = p ∨ a = p + 1 ∨ a = p + 2 ∨ a = p + 3 ∨ a = p + 4 ∨ a = p + 5 ∨ a = p + 6 ∨ a = p + 7 := by
+        rw [haEq]
+        have hd : (a - p).toNat = 0 ∨ (a - p).toNat = 1 ∨ (a - p).toNat = 2 ∨ (a - p).toNat = 3 ∨
+            (a - p).toNat = 4 ∨ (a - p).toNat = 5 ∨ (a - p).toNat = 6 ∨ (a - p).toNat = 7 := by omega
+        have hEqU : a - p = UInt64.ofNat (a - p).toNat := UInt64.ofNat_toNat.symm
+        rw [hEqU]
+        rcases hd with h | h | h | h | h | h | h | h
+        · rw [h]
+          exact Or.inl (u64_add_0 p)
+        · rw [h]
+          exact Or.inr (Or.inl rfl)
+        · rw [h]
+          exact Or.inr (Or.inr (Or.inl rfl))
+        · rw [h]
+          exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
+        · rw [h]
+          exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+        · rw [h]
+          exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
+        · rw [h]
+          exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
+        · rw [h]
+          exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))
+      have hNe (i j : UInt64) (hi : i.toNat < 8) (hj : j.toNat < 8) (hne : i.toNat ≠ j.toNat) : p + i ≠ p + j := by
+        intro h
+        have hTo := congrArg UInt64.toNat h
+        rw [u64_add_toNat_noWrap (by omega), u64_add_toNat_noWrap (by omega)] at hTo
+        omega
+      have hNe0 (j : UInt64) (hj : j.toNat < 8) (hne : 0 ≠ j.toNat) : p ≠ p + j := by
+        have h := hNe 0 j (by decide) hj hne
+        rwa [u64_add_0] at h
+      rw [← memWriteU64_eq_writeU64_mem]
+      unfold memWriteU64 memWriteU8
+      rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · simp only [beq_false_of_ne (hNe0 1 (by decide) (by decide)), beq_false_of_ne (hNe0 2 (by decide) (by decide)),
+          beq_false_of_ne (hNe0 3 (by decide) (by decide)), beq_false_of_ne (hNe0 4 (by decide) (by decide)),
+          beq_false_of_ne (hNe0 5 (by decide) (by decide)), beq_false_of_ne (hNe0 6 (by decide) (by decide)),
+          beq_false_of_ne (hNe0 7 (by decide) (by decide)), beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.1.symm
+      · simp only [beq_false_of_ne (hNe 1 2 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 1 3 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 1 4 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 1 5 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 1 6 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 1 7 (by decide) (by decide) (by decide)),
+          beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.2.1.symm
+      · simp only [beq_false_of_ne (hNe 2 3 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 2 4 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 2 5 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 2 6 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 2 7 (by decide) (by decide) (by decide)),
+          beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.2.2.1.symm
+      · simp only [beq_false_of_ne (hNe 3 4 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 3 5 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 3 6 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 3 7 (by decide) (by decide) (by decide)),
+          beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.2.2.2.1.symm
+      · simp only [beq_false_of_ne (hNe 4 5 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 4 6 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 4 7 (by decide) (by decide) (by decide)),
+          beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.2.2.2.2.1.symm
+      · simp only [beq_false_of_ne (hNe 5 6 (by decide) (by decide) (by decide)),
+          beq_false_of_ne (hNe 5 7 (by decide) (by decide) (by decide)),
+          beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.2.2.2.2.2.1.symm
+      · simp only [beq_false_of_ne (hNe 6 7 (by decide) (by decide) (by decide)),
+          beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+        exact hEq.2.2.2.2.2.2.1.symm
+      · simp only [beq_self_eq_true, ↓reduceIte]
+        exact hEq.2.2.2.2.2.2.2.symm
+    · exact mem_writeU64_outside_span st p a _ nw hIn
+  have exec : ∃ t, Core.SimpleOps.handleResolveMarket ACC_MEM_LO S.slots.sPre = .ok () t ∧
+      MemStackOr S.slots.sPre t (dirtyData S.slots [⟨1, slot!⟩]) ∧
+      Market.read t (md S) = resolved (Market.read S.slots.sPre (md S)) := by
+    open Core.Impl.SimpleOpsDsl in
+    let idx : Slot2 → Fin (M₂).length := fun
+      | .a0 => ⟨0, slot!⟩
+      | .a1 => ⟨1, slot!⟩
+    have full : ∀ i : Slot2, S.slots.nonDup (idx i) = true := fun i => by
+      cases i
+      all_goals exact S.nonDup _
+    have hDec := Query.decodeSlots S.slots idx full (MemStackOr.refl _ _) tag.1
+    have hReadValid := resolveMarketHandler.read.valid hDec (AbstractSimpleSpecs.resolveMarket_read_bounded _)
+    let rVal : ResolveRead :=
+      ⟨byteArrayReadU64 m.data Market.magicOff.toNat,
+       (Market.readBytes m.data).realizedPool, (Market.readBytes m.data).totalPosPnl,
+       (Market.readBytes m.data).insurance, (Market.readBytes m.data).rewardAccrued,
+       (Market.readBytes m.data).buffer,
+       ((byteArrayReadU64 m.data Market.insuranceAuthOff.toNat |||
+         byteArrayReadU64 m.data (Market.insuranceAuthOff + 8).toNat |||
+         byteArrayReadU64 m.data (Market.insuranceAuthOff + 16).toNat |||
+         byteArrayReadU64 m.data (Market.insuranceAuthOff + 24).toNat) != 0),
+       ((byteArrayReadU64 m.data Market.rewardRecipientOff.toNat |||
+         byteArrayReadU64 m.data (Market.rewardRecipientOff + 8).toNat |||
+         byteArrayReadU64 m.data (Market.rewardRecipientOff + 16).toNat |||
+         byteArrayReadU64 m.data (Market.rewardRecipientOff + 24).toNat) != 0),
+       ((byteArrayReadU64 m.data Market.bufferAuthOff.toNat |||
+         byteArrayReadU64 m.data (Market.bufferAuthOff + 8).toNat |||
+         byteArrayReadU64 m.data (Market.bufferAuthOff + 16).toNat |||
+         byteArrayReadU64 m.data (Market.bufferAuthOff + 24).toNat) != 0),
+       (Dex.readBytes d.data).totalResidual, (Dex.readBytes d.data).totalInsurance,
+       (Dex.readBytes d.data).totalRewards, (Dex.readBytes d.data).totalBuffer⟩
+    have hEval : resolveMarketHandler.read.eval (Query.inputs c M₂ [] ix pid idx) = .ok rVal := by
+      simp only [resolveMarketHandler, requireSpec, requireDistinct, fieldPubkeyNonZero,
+        Query.query_bind, Query.exists_unit, VerifiedHandler.AccountSpec.check_eval_ok_iff,
+        Query.size, Query.check, Query.same, Query.byte, Query.word, Query.Key.get,
+        Query.succeeds_test, Except.ok.injEq, exists_eq_left',
+        Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq,
+        and_true, Pure.pure, Query.pure]
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ⟨⟨⟨⟨?_, ?_⟩, ?_⟩, ?_⟩, ?_⟩, ?_⟩
+      · refine {
+          writable := fun _ => S.metaWritable ⟨0, slot!⟩ rfl
+          signer := fun h => nomatch h
+          owner := ?_
+          minSize := ?_
+          magic := fun _ _ h => nomatch h
+          tag := fun o tg h => ?_ }
+        · simp only [Query.inputs, idx, resolveMetas, dexWrSpec, Chain.acctOrEmpty,
+            List.getElem_cons_zero, hd]
+          exact hdo
+        · intro _
+          simp only [Query.inputs, idx, resolveMetas, dexWrSpec, Chain.acctOrEmpty,
+            List.getElem_cons_zero, hd, hds]
+          decide
+        · simp only [dexWrSpec, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty, List.getElem_cons_zero, hd]
+          exact hdm
+      · refine {
+          writable := fun _ => S.metaWritable ⟨1, slot!⟩ rfl
+          signer := fun h => nomatch h
+          owner := ?_
+          minSize := ?_
+          magic := fun _ _ h => nomatch h
+          tag := fun o tg h => ?_ }
+        · simp only [Query.inputs, idx, resolveMetas, marketWrSpec, Chain.acctOrEmpty,
+            List.getElem_cons_succ, List.getElem_cons_zero, hm]
+          exact hmo
+        · intro _
+          simp only [Query.inputs, idx, resolveMetas, marketWrSpec, Chain.acctOrEmpty,
+            List.getElem_cons_succ, List.getElem_cons_zero, hm, hms]
+          decide
+        · simp only [marketWrSpec, Option.some.injEq, Prod.mk.injEq] at h
+          obtain ⟨rfl, rfl⟩ := h
+          simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+            List.getElem_cons_succ, List.getElem_cons_zero, hm]
+          exact hmm
+      · simp only [Query.inputs, idx, resolveMetas, List.getElem_cons_succ, List.getElem_cons_zero]
+        exact decide_eq_false (S.key_ne (i := ⟨0, slot!⟩) (j := ⟨1, slot!⟩)
+          (Fin.ne_of_val_ne (Nat.zero_ne_add_one 0)))
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty, List.getElem_cons_zero, hd, hds]
+        rfl
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm, hms]
+        rfl
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact decide_eq_true link
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact wd
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact z1
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact z2
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact z3
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact z4
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hm]
+        exact z5
+      · simp only [Query.inputs, idx, resolveMetas, Chain.acctOrEmpty,
+          List.getElem_cons_succ, List.getElem_cons_zero, hd, hm]
+        rfl
+    have hIxGe : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 1) = true := by
+      apply decide_eq_true
+      apply UInt64.le_iff_toNat_le.mpr
+      have hSm := S.bounds.2.2
+      dsimp only [TxBuilderAuto.ixSlice]
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      exact tag.1
+    have hBne : (rVal.totPnl != 0) = true := bne_iff_ne.mpr pnl
+    let outVal : ResolveOut :=
+      ⟨patchMarketStatus rVal.w0 STATUS_RESOLVED,
+       if rVal.rPool < rVal.totPnl then rVal.rPool else rVal.totPnl,
+       rVal.rPool, rVal.ins, rVal.rew, rVal.buf, rVal.dRes, rVal.dIns, rVal.dRew, rVal.dBuf⟩
+    have hComp : resolveComputeRun rVal S.slots.sPre = .ok outVal S.slots.sPre := by
+      have hCv := (resolveMarketHandler.compute rVal 0).valid S.slots.sPre
+      change resolveComputeRun rVal S.slots.sPre = Query.result S.slots.sPre (resolveComputeSpec rVal) at hCv
+      rw [hCv]
+      unfold resolveComputeSpec Query.result
+      dsimp only
+      rw [ite_eq_left hBne]
+      rfl
+    have vd := f₀.spanValid (w := Dex.size) (Nat.le_of_eq s₀.symm)
+    have vm := f₁.spanValid (w := Market.size) (Nat.le_of_eq s₁.symm)
+    have hD0 : S.slots.sPre.readU64 ((dd S) + Dex.totalResidualOff) = rVal.dRes := by
+      have h := f₀.readU64 Dex.totalResidualOff (Nat.le_trans (by decide) (Nat.le_of_eq s₀.symm))
+      rw [a₀] at h
+      exact h
+    have hD1 : S.slots.sPre.readU64 ((dd S) + Dex.totalInsuranceOff) = rVal.dIns := by
+      have h := f₀.readU64 Dex.totalInsuranceOff (Nat.le_trans (by decide) (Nat.le_of_eq s₀.symm))
+      rw [a₀] at h
+      exact h
+    have hD2 : S.slots.sPre.readU64 ((dd S) + Dex.totalRewardsOff) = rVal.dRew := by
+      have h := f₀.readU64 Dex.totalRewardsOff (Nat.le_trans (by decide) (Nat.le_of_eq s₀.symm))
+      rw [a₀] at h
+      exact h
+    have hD3 : S.slots.sPre.readU64 ((dd S) + Dex.totalBufferOff) = rVal.dBuf := by
+      have h := f₀.readU64 Dex.totalBufferOff (Nat.le_trans (by decide) (Nat.le_of_eq s₀.symm))
+      rw [a₀] at h
+      exact h
+    have hNoOp (st : SvmState) (off : UInt64) (hf : off.toNat + 8 ≤ Dex.size.toNat)
+        (hMemEq : st.mem = S.slots.sPre.mem) (v : UInt64) (hv : S.slots.sPre.readU64 ((dd S) + off) = v) :
+        (st.writeU64 ((dd S) + off) v).mem = S.slots.sPre.mem := by
+      have hStRd : st.readU64 ((dd S) + off) = v := by
+        change memReadU64 st.mem ((dd S) + off) = v
+        rw [hMemEq]
+        exact hv
+      rw [← hStRd, writeU64_readU64_mem st ((dd S) + off) (vd.field_noWrap (off := off) (w := 8) hf).2.1, hMemEq]
+    have hpStrict : Input.parseStrict2 ACC_MEM_LO PErr.aliasedAccounts S.slots.sPre =
+        .ok (S.slots.slotPtr 0, S.slots.slotPtr 1, TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr) S.slots.sPre := by
+      have h := hp.run
+      unfold LeanSVM.Verify.unpack2 at h
+      exact h
+    have hRdAt (f : Slot2 → AccountView) (h0 : f .a0 = S.slots.slotPtr 0)
+        (h1 : f .a1 = S.slots.slotPtr 1) :
+        resolveMarketHandler.read.run ⟨f, TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+        .ok rVal S.slots.sPre := by
+      have hCur : (⟨f, TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor Slot2) =
+          Query.slotCursor S.slots idx :=
+        congrArg (fun g => Query.Cursor.mk g (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr)
+          (funext fun | .a0 => h0 | .a1 => h1)
+      rw [hCur, hReadValid, hEval]
+      rfl
+    have hRunStep : Core.SimpleOps.handleResolveMarket ACC_MEM_LO S.slots.sPre =
+        (resolveMarketHandler.fields₁ rVal 0 outVal).emit (dd S)
+          ((resolveMarketHandler.fields₂ rVal 0 outVal).emit (md S)
+            (resolveMarketHandler.event rVal 0 outVal).emit) S.slots.sPre := by
+      unfold Core.SimpleOps.handleResolveMarket runStrict2 runDirect2 Query.Update2.run
+      dsimp only [Bind.bind, SolanaM.bind, SolanaM.require, Pure.pure, SolanaM.pure]
+      rw [hpStrict]
+      dsimp only
+      rw [ite_eq_left hIxGe]
+      dsimp only [SolanaM.pure]
+      rw [hRdAt _ rfl rfl]
+      dsimp only [resolveMarketHandler]
+      rw [show resolveComputeRun rVal S.slots.sPre = SvmStep.ok outVal S.slots.sPre from hComp]
+    dsimp only [resolveMarketHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil, Query.Event.emit,
+      Bind.bind, SolanaM.bind, storeU64, rawStoreU64, log64, sysLog64] at hRunStep
+    have hExecMem : ∃ t, Core.SimpleOps.handleResolveMarket ACC_MEM_LO S.slots.sPre = .ok () t ∧
+        MemStackOr S.slots.sPre t (dirtyData S.slots [⟨1, slot!⟩]) := by
+      refine ⟨_, hRunStep, ?_⟩
+      have hmD1 := hNoOp S.slots.sPre Dex.totalResidualOff (by decide) rfl rVal.dRes hD0
+      have hmD2 := hNoOp _ Dex.totalInsuranceOff (by decide) hmD1 rVal.dIns hD1
+      have hmD3 := hNoOp _ Dex.totalRewardsOff (by decide) hmD2 rVal.dRew hD2
+      have hmD4 := hNoOp _ Dex.totalBufferOff (by decide) hmD3 rVal.dBuf hD3
+      intro x hx
+      have hNotM : ¬ inSpan (md S) Market.size x := fun h =>
+        hx (Or.inr (S.dataFootprint (i := ⟨1, slot!⟩) List.mem_cons_self (Nat.le_of_eq s₁.symm) x h))
+      have hOut (off : UInt64) (hf : off.toNat + 8 ≤ Market.size.toNat) :
+          ¬ inSpan ((md S) + off) 8 x := fun h => hNotM (by
+        unfold inSpan at h ⊢
+        have hNoW := vm.2
+        have hOff : ((md S) + off).toNat = (md S).toNat + off.toNat := u64_add_toNat_noWrap (by omega)
+        have h8 : (8 : UInt64).toNat = 8 := rfl
+        exact ⟨by omega, by omega⟩)
+      change _ = S.slots.sPre.mem x
+      rw [mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.bufferOff) (w := 8) (by decide)).2.1
+            (hOut Market.bufferOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.rewardAccruedOff) (w := 8) (by decide)).2.1
+            (hOut Market.rewardAccruedOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.insuranceOff) (w := 8) (by decide)).2.1
+            (hOut Market.insuranceOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.realizedPoolOff) (w := 8) (by decide)).2.1
+            (hOut Market.realizedPoolOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.insFrontedOff) (w := 8) (by decide)).2.1
+            (hOut Market.insFrontedOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.magicOff) (w := 8) (by decide)).2.1
+            (hOut Market.magicOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.resolvedDenOff) (w := 8) (by decide)).2.1
+            (hOut Market.resolvedDenOff (by decide)),
+          mem_writeU64_outside_span _ _ x _ (vm.field_noWrap (off := Market.resolvedNumOff) (w := 8) (by decide)).2.1
+            (hOut Market.resolvedNumOff (by decide))]
+      exact congrFun hmD4 x
+    obtain ⟨t, hRunT, hMem1⟩ := hExecMem
+    obtain ⟨b', d', m', _, hM', _, _, _, _, _, _, _, _, _, _, _, hMktT, _, _, _⟩ :=
+      (AbstractSimpleSpecs.resolveMarket_effect S.bounds funded.existing hRunT).2
+    have hmEq : m' = m := Option.some.inj (hM'.symm.trans hm)
+    rw [hmEq] at hMktT
+    have hMktPost : Market.read t (md S) = resolved (Market.read S.slots.sPre (md S)) := by
+      have hPair : AbstractSimpleSpecs.resolvePostPair (dexOf d') (mktOf m) =
+          (dexOf d', resolved (Market.readBytes m.data)) := by
+        unfold AbstractSimpleSpecs.resolvePostPair resolved
+        dsimp only
+        have hPnlM : (mktOf m).totalPosPnl ≠ 0 := pnl
+        rw [ite_eq_right hPnlM]
+        have hMin : min (Market.readBytes m.data).realizedPool (Market.readBytes m.data).totalPosPnl =
+            if (Market.readBytes m.data).realizedPool < (Market.readBytes m.data).totalPosPnl
+            then (Market.readBytes m.data).realizedPool else (Market.readBytes m.data).totalPosPnl :=
+          (UInt64.toNat_inj.mp ((Core.Kernels.Specs.minU_toNat _ _).trans (UInt64ArithAuto.toNat_min _ _).symm)).symm
+        simp only [mktOf, hMin]
+      have hRdM : Market.read S.slots.sPre (md S) = Market.readBytes m.data := rd
+      rw [hRdM, show (md S) = b'.mktData from rfl, hMktT, hPair]
+    exact ⟨t, hRunT, hMem1, hMktPost⟩
+  obtain ⟨t, hRunT, hMem1, post⟩ := exec
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
-    ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans cert.run
+    ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans hRunT
   have p : ExitStep P pid Core.dispatch S [⟨1, slot!⟩] t :=
-    ⟨constructive_local_step S (fun _ h => nomatch h) run cert.mem (by svm_slots_writable) funded, run⟩
+    ⟨constructive_local_step S (fun _ h => nomatch h) run hMem1 (by svm_slots_writable) funded, run⟩
   obtain ⟨m', found, read⟩ := p.readStruct (S.metaWritable ⟨1, slot!⟩ rfl) mkt (svm_codec Market)
     (Nat.le_of_eq s₁.symm)
   exact ⟨t, m', p, found, read.trans (post.trans (congrArg resolved rd))⟩

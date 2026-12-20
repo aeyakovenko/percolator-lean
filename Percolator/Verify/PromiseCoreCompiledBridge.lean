@@ -100,7 +100,7 @@ theorem close_reaped {c ms sg ix p t hCpi} (bounds : AgaveTxBounds c ms sg ix)
   obtain ⟨o, code, h⟩ := routeOK bounds run
   cases PromiseLinkedCoreCpi.code_inj (p := .closeAccount) (code.symm.trans op)
   obtain ⟨b, sig, ne, -, effect, -⟩ := handleCloseAccount_spec bounds
-    (to_default (by cpi_free_loops : CpiHandlerFree (handleCloseAccount ACC_MEM_LO)) h)
+    (to_default (cpiFree_handleCloseAccount ACC_MEM_LO) h)
   simp only [commitTx, commitAcctsGo_with_cpi] at effect
   exact ⟨b, sig, ne, effect⟩
 

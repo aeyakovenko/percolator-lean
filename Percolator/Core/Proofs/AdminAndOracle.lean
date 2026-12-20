@@ -653,10 +653,97 @@ theorem initPortfolioRejectsUnsigned_proved : InitPortfolioRejectsUnsigned := by
       (serializeTx c (dex :: pfl :: owner :: rest) sg ix pid) = .ok () t := by
     rw [dispatch_op_eq S hPos, hOp] at hDisp
     exact hDisp
-  unfold handleInitPortfolio at hRun
-  obtain ⟨⟨_, _, _, _, _⟩, _, ⟨_, b, _, _, _, _, _⟩, _⟩ :=
-    via hRun (Lifecycle.InitPortfolioAccs.unpack_sound S.bounds)
-  exact hNotSg b.owner_signer
+  open Percolator.Core.Impl.SimpleOpsDsl in
+  unfold handleInitPortfolio runStrict3 runDirect Query.Update.run at hRun
+  obtain ⟨⟨a0, a1, a2, ixS, pidP⟩, sP, hParse, hRun⟩ := (bind_ok_iff ..).mp hRun
+  let ms := dex :: pfl :: owner :: rest
+  let txAll : TxSlotBundle c ms sg ix pid ms.length :=
+    { hB := S.bounds, hLen := Nat.le_refl _,
+      nonDup := fun i => !((txAccSpecs c ms sg)[i.val]'(by
+        rw [txAccSpecs_length]
+        exact i.isLt)).isDup,
+      hNonDup := fun i h => by simpa only [Bool.not_eq_true'] using h }
+  obtain ⟨rfl, h3', rfl, rfl, rfl, rfl, rfl, nd0, nd1, nd2⟩ := txAll.validInput.parseStrict3_ok hParse
+  have h3 : 3 ≤ ms.length := by
+    rw [← txAccSpecs_length c ms sg]
+    exact h3'
+  let idx : Slot3 → Fin ms.length := fun
+    | .a0 => ⟨0, by omega⟩
+    | .a1 => ⟨1, by omega⟩
+    | .a2 => ⟨2, by omega⟩
+  have full : ∀ i : Slot3, txAll.nonDup (idx i) = true := fun i => by
+    cases i
+    · simp only [txAll, idx, TxSlotBundle.specs] at nd0 ⊢
+      simp only [nd0, Bool.not_false]
+    · simp only [txAll, idx, TxSlotBundle.specs] at nd1 ⊢
+      simp only [nd1, Bool.not_false]
+    · simp only [txAll, idx, TxSlotBundle.specs] at nd2 ⊢
+      simp only [nd2, Bool.not_false]
+  obtain ⟨hIxReq, hRun⟩ := Verify.bind_require_ok hRun
+  have hIx1 : 1 ≤ ix.size := by
+    have hGe := UInt64.le_iff_toNat_le.mp (decide_eq_true_eq.mp hIxReq)
+    have hSm := S.bounds.2.2
+    have hLen : (UInt64.ofNat ix.size).toNat = ix.size := by
+      rw [UInt64.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (by omega)
+    exact hLen ▸ hGe
+  have hDec := Query.decodeSlots txAll idx full (MemStackOr.refl _ _) hIx1
+  change (initPortfolioHandler.read.run (Query.slotCursor txAll idx) >>= fun a => _) txAll.sPre = .ok () t at hRun
+  have hReadValid := initPortfolioHandler.read.valid hDec (initPortfolio_read_bounded _)
+  obtain ⟨keys, sR, hReadOk, _⟩ := (bind_ok_iff ..).mp hRun
+  rw [hReadValid] at hReadOk
+  cases hEv : initPortfolioHandler.read.eval (Query.inputs c ms sg ix pid idx) with
+  | error _ =>
+    rw [hEv] at hReadOk
+    cases hReadOk
+  | ok kv =>
+    simp only [initPortfolioHandler, requireSpec, Query.query_bind, Query.exists_unit,
+      VerifiedHandler.AccountSpec.check_eval_ok_iff, Query.size, Query.check,
+      Core.Impl.readKey, Query.succeeds_test, Except.ok.injEq, exists_eq_left',
+      and_true, Pure.pure, Query.pure] at hEv
+    obtain ⟨_, _, hSigSat, _⟩ := hEv
+    exact hNotSg (by simpa [Query.inputs, idx, ms] using hSigSat.signer rfl)
+
+private theorem runStrict3_ok {α β : Type}
+    (h : LeanSVM.Verify.VerifiedHandler.VerifiedHandler Core.Impl.SimpleOpsDsl.Slot3 1 α β)
+    (a0 a1 a2 : AccountView) (ix : LeanSVM.ByteSlice) (pid : Ptr)
+    (r : α) (b : β) (s0 : SvmState)
+    (hParse : Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts s0 = .ok (a0, a1, a2, ix, pid) s0)
+    (hIxGe : decide (ix.len ≥ 1) = true)
+    (hRd : h.read.run ⟨fun | .a0 => a0 | .a1 => a1 | .a2 => a2, ix, pid⟩ s0 = .ok r s0)
+    (hComp : (h.compute r 0).run s0 = .ok b s0)
+    (hEmit : ∃ t, (h.fields r 0 b).emit
+      ((match h.target with | .a0 => a0 | .a1 => a1 | .a2 => a2).dataPtr)
+      (h.event r 0 b).emit s0 = .ok () t) :
+    ∃ t, Core.Impl.SimpleOpsDsl.runStrict3 h (Pure.pure 0) PErr.aliasedAccounts ACC_MEM_LO s0 = .ok () t := by
+  open Percolator.Core.Impl.SimpleOpsDsl in
+  unfold runStrict3 runDirect Query.Update.run
+  dsimp only [Bind.bind, SolanaM.bind, SolanaM.require, Pure.pure, SolanaM.pure]
+  rw [hParse]
+  dsimp only
+  rw [ite_eq_left hIxGe]
+  dsimp only [SolanaM.pure]
+  have hRdAt (f : Slot3 → AccountView) (h0 : f .a0 = a0) (h1 : f .a1 = a1) (h2 : f .a2 = a2) :
+      h.read.run ⟨f, ix, pid⟩ s0 = .ok r s0 := by
+    have hEq : f = fun | .a0 => a0 | .a1 => a1 | .a2 => a2 :=
+      funext fun | .a0 => h0 | .a1 => h1 | .a2 => h2
+    rw [hEq]
+    exact hRd
+  rw [hRdAt _ rfl rfl rfl]
+  dsimp only [Pure.pure, SolanaM.pure]
+  rw [hComp]
+  exact hEmit
+
+private theorem op5_fields_emit_ok (base : Ptr) (dK oK : Pubkey) (s0 z : SvmState)
+    (hZ : CPI.zeroWords base 0 (PflOff.size >>> 3) s0 = .ok () z) :
+    ∃ t, (Core.Impl.SimpleOpsDsl.initPortfolioHandler.fields (dK, oK) 0 ()).emit base
+      (Core.Impl.SimpleOpsDsl.initPortfolioHandler.event (dK, oK) 0 ()).emit s0 = .ok () t := by
+  dsimp only [Core.Impl.SimpleOpsDsl.initPortfolioHandler, Core.Impl.SimpleOpsDsl.writesZeroWords,
+    Core.Impl.SimpleOpsDsl.writesPubkey, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+    Query.Event.emit, Bind.bind, SolanaM.bind]
+  rw [hZ]
+  dsimp only [storeU64, rawStoreU64, log64, sysLog64]
+  exact ⟨_, rfl⟩
 
 private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {ix : ByteArray}
     {d p : ChainAcct}
@@ -668,53 +755,116 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
     (hpm : byteArrayReadU32 p.data 0 = 0) :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx c (initPortfolioMetas dex pfl owner) [owner] ix pid) = .ok () t := by
-  have f₀ := S.facts 0 (by simp [initPortfolioMetas])
+  open Percolator.Core.Impl.SimpleOpsDsl in
   have f₁ := S.facts 1 (by simp [initPortfolioMetas])
-  have f₂ := S.facts 2 (by simp [initPortfolioMetas])
-  have a₀ : S.slots.acct ⟨0, by simp [initPortfolioMetas]⟩ = d := acct_of_lookup hd
   have a₁ : S.slots.acct ⟨1, by simp [initPortfolioMetas]⟩ = p := acct_of_lookup hp
-  have sz₀ : (S.slots.acct ⟨0, by simp [initPortfolioMetas]⟩).data.size = Dex.size.toNat := a₀ ▸ hds
   have sz₁ : (S.slots.acct ⟨1, by simp [initPortfolioMetas]⟩).data.size = PflOff.size.toNat := a₁ ▸ hps
-  have mk₀ := beq_iff_eq.mpr f₀.marker
-  have mk₁ := beq_iff_eq.mpr f₁.marker
-  have mk₂ := beq_iff_eq.mpr f₂.marker
-  have sg₂ := f₂.signer_ne (List.mem_singleton_self _)
-  have w₁ := f₁.writable_ne (S.metaWritable ⟨1, by simp [initPortfolioMetas]⟩ rfl)
-  have o₀ := f₀.owned (a₀ ▸ hdo)
-  have o₁ := f₁.owned (a₁ ▸ hpo)
-  have l₀ := f₀.dataLen.trans (by rw [sz₀, UInt64.ofNat_toNat])
-  have l₁ := f₁.dataLen.trans (by rw [sz₁, UInt64.ofNat_toNat])
-  have mag₀ : S.slots.sPre.readU32 (AccountView.dataPtr (S.slots.slotPtr 0)) = MAGIC_DEX := by
-    have h := f₀.readU32 0 (Nat.le_trans (by decide) (Nat.le_of_eq sz₀.symm))
-    rw [u64_add_0, a₀] at h
-    exact h.trans hdm
-  have mag₁ : S.slots.sPre.readU32 (AccountView.dataPtr (S.slots.slotPtr 1)) = 0 := by
-    have h := f₁.readU32 0 (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))
-    rw [u64_add_0, a₁] at h
-    exact h.trans hpm
   have hUnp := TxForward.fwd_unpack3 S.slots PErr.aliasedAccounts (Nat.le_refl 3) (fun _ _ => rfl)
   obtain ⟨⟨⟩, z, cert, -⟩ := fwd_zeroWords (AccountView.dataPtr (S.slots.slotPtr 1)) 0
     (PflOff.size >>> 3) S.slots.sPre (f₁.spanValid (w := PflOff.size) (Nat.le_of_eq sz₁.symm)).2
-  have hZCert : TxExecution (fun _ => True)
-      (CPI.zeroWords (AccountView.dataPtr (S.slots.slotPtr 1)) 0 (PflOff.size >>> 3))
-      S.slots.sPre (fun _ _ => True) :=
-    ⟨(), z, cert.weaken (fun _ _ => trivial), trivial⟩
-  have hMagFit := (f₁.field (off := PortfolioHeader.magicOff) (w := 4)
-    (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))).2.1
-  have hDexFit := (f₁.field (off := PortfolioHeader.dexOff) (w := 32)
-    (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))).2.1
-  have hOwnFit := (f₁.field (off := PortfolioHeader.ownerOff) (w := 32)
-    (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))).2.1
-  have hKey0Fit := (S.slots.keyPtr_spanValid (S.nonDup ⟨0, by simp [initPortfolioMetas]⟩)).2
-  have hKey2Fit := (S.slots.keyPtr_spanValid (S.nonDup ⟨2, by simp [initPortfolioMetas]⟩)).2
-  obtain ⟨_, hDisj0⟩ := S.slots.data_disj_keyPtr (S.nonDup ⟨1, by simp [initPortfolioMetas]⟩)
-    (S.nonDup ⟨0, by simp [initPortfolioMetas]⟩) (off := PortfolioHeader.dexOff)
-    (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))
-  obtain ⟨_, hDisj2⟩ := S.slots.data_disj_keyPtr (S.nonDup ⟨1, by simp [initPortfolioMetas]⟩)
-    (S.nonDup ⟨2, by simp [initPortfolioMetas]⟩) (off := PortfolioHeader.ownerOff)
-    (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))
-  have hExec : ∃ t, handleInitPortfolio ACC_MEM_LO S.slots.sPre = .ok () t := by
-    svm_chain_fwd S using [hUnp, hZCert]
+  let ms := initPortfolioMetas dex pfl owner
+  let idx : Slot3 → Fin ms.length := fun
+    | .a0 => ⟨0, by simp [ms, initPortfolioMetas]⟩
+    | .a1 => ⟨1, by simp [ms, initPortfolioMetas]⟩
+    | .a2 => ⟨2, by simp [ms, initPortfolioMetas]⟩
+  have full : ∀ i : Slot3, S.slots.nonDup (idx i) = true := fun i => by
+    cases i
+    all_goals exact S.nonDup _
+  have hDec := Query.decodeSlots S.slots idx full (MemStackOr.refl _ _) hTag.1
+  have hReadValid := initPortfolioHandler.read.valid hDec (initPortfolio_read_bounded _)
+  have hDexSat : VerifiedHandler.AccountSpec.Sat (Query.inputs c ms [owner] ix pid idx) .a0 dexReadSpec := by
+    refine {
+      writable := fun h => nomatch h
+      signer := fun h => nomatch h
+      owner := ?_
+      minSize := ?_
+      magic := fun _ _ h => nomatch h
+      tag := fun o tag h => ?_ }
+    · simp only [Query.inputs, idx, ms, initPortfolioMetas, dexReadSpec, Chain.acctOrEmpty,
+        List.getElem_cons_zero, hd]
+      exact hdo
+    · intro _
+      simp only [Query.inputs, idx, ms, initPortfolioMetas, dexReadSpec, Chain.acctOrEmpty,
+        List.getElem_cons_zero, hd, hds, UInt64.ofNat_toNat]
+      exact UInt64.le_refl _
+    · simp only [dexReadSpec, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      simp only [Query.inputs, idx, ms, initPortfolioMetas, Chain.acctOrEmpty,
+        List.getElem_cons_zero, hd]
+      exact hdm
+  have hPflSat : VerifiedHandler.AccountSpec.Sat (Query.inputs c ms [owner] ix pid idx) .a1
+      (freshSpec PflOff.size) := by
+    refine {
+      writable := fun _ => S.metaWritable ⟨1, by simp [initPortfolioMetas]⟩ rfl
+      signer := fun h => nomatch h
+      owner := ?_
+      minSize := ?_
+      magic := fun _ _ h => nomatch h
+      tag := fun o tag h => ?_ }
+    · simp only [Query.inputs, idx, ms, initPortfolioMetas, freshSpec, Chain.acctOrEmpty,
+        List.getElem_cons_succ, List.getElem_cons_zero, hp]
+      exact hpo
+    · intro _
+      simp only [Query.inputs, idx, ms, initPortfolioMetas, freshSpec, Chain.acctOrEmpty,
+        List.getElem_cons_succ, List.getElem_cons_zero, hp, hps, UInt64.ofNat_toNat]
+      exact UInt64.le_refl _
+    · simp only [freshSpec, Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      simp only [Query.inputs, idx, ms, initPortfolioMetas, Chain.acctOrEmpty,
+        List.getElem_cons_succ, List.getElem_cons_zero, hp]
+      exact hpm
+  have hSigSat : VerifiedHandler.AccountSpec.Sat (Query.inputs c ms [owner] ix pid idx) .a2 sigSpec := by
+    refine {
+      writable := fun h => nomatch h
+      signer := fun _ => ?_
+      owner := trivial
+      minSize := fun h => nomatch h
+      magic := fun _ _ h => nomatch h
+      tag := fun _ _ h => nomatch h }
+    simp only [Query.inputs, idx, ms, initPortfolioMetas, List.getElem_cons_succ,
+      List.getElem_cons_zero, List.mem_singleton]
+    rfl
+  have hEval : initPortfolioHandler.read.eval (Query.inputs c ms [owner] ix pid idx) = .ok (dex, owner) := by
+    simp only [initPortfolioHandler, requireSpec, Query.query_bind, Query.exists_unit,
+      VerifiedHandler.AccountSpec.check_eval_ok_iff, Query.size, Query.check,
+      Core.Impl.readKey, Query.succeeds_test, Except.ok.injEq, exists_eq_left',
+      and_true, Pure.pure, Query.pure]
+    refine ⟨hDexSat, hPflSat, hSigSat, ?_, ?_, ?_⟩
+    · simp only [Query.inputs, idx, ms, initPortfolioMetas, Chain.acctOrEmpty,
+        List.getElem_cons_zero, hd, hds]
+      exact beq_iff_eq.mpr UInt64.ofNat_toNat
+    · simp only [Query.inputs, idx, ms, initPortfolioMetas, Chain.acctOrEmpty,
+        List.getElem_cons_succ, List.getElem_cons_zero, hp, hps]
+      exact beq_iff_eq.mpr UInt64.ofNat_toNat
+    · simp only [Query.inputs, idx, ms, initPortfolioMetas,
+        List.getElem_cons_succ, List.getElem_cons_zero]
+  have hIxGe : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 1) = true := by
+    apply decide_eq_true
+    apply UInt64.le_iff_toNat_le.mpr
+    have hSm := S.bounds.2.2
+    dsimp only [TxBuilderAuto.ixSlice]
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    exact hTag.1
+  have hpStrict : Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts S.slots.sPre =
+      .ok (S.slots.slotPtr 0, S.slots.slotPtr 1, S.slots.slotPtr 2,
+        TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr) S.slots.sPre := by
+    have h := hUnp.run
+    unfold LeanSVM.Verify.unpack3 at h
+    exact h
+  have hRd : initPortfolioHandler.read.run
+      ⟨fun | .a0 => S.slots.slotPtr 0 | .a1 => S.slots.slotPtr 1 | .a2 => S.slots.slotPtr 2,
+       TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+      .ok (dex, owner) S.slots.sPre := by
+    have hCur : (⟨fun | .a0 => S.slots.slotPtr 0 | .a1 => S.slots.slotPtr 1 | .a2 => S.slots.slotPtr 2,
+        TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor Slot3) =
+        Query.slotCursor S.slots idx :=
+      congrArg (fun g => Query.Cursor.mk g (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr)
+        (funext fun | .a0 => rfl | .a1 => rfl | .a2 => rfl)
+    rw [hCur, hReadValid, hEval]
+    rfl
+  have hExec : ∃ t, handleInitPortfolio ACC_MEM_LO S.slots.sPre = .ok () t :=
+    runStrict3_ok initPortfolioHandler _ _ _ _ _ (dex, owner) () S.slots.sPre
+      hpStrict hIxGe hRd rfl (op5_fields_emit_ok _ dex owner S.slots.sPre z cert.run)
   obtain ⟨t, hT⟩ := hExec
   refine ⟨t, ?_⟩
   rw [dispatch_op_eq S hTag.1, hTag.2]
@@ -2019,72 +2169,123 @@ private theorem closeAccount_full_guards {c : Chain} {metas : List TxAccMeta} {s
         m0.oiLong = 0 ∧ m0.oiShort = 0 ∧ m0.rawBasisLong = 0 ∧ m0.rawBasisShort = 0 ∧
         m0.insurance = 0 ∧ m0.insFronted = 0 ∧ m0.buffer = 0 ∧ m0.realizedPool = 0 ∧
         m0.rewardAccrued = 0 ∧ m0.activeLegs = 0 ∧ m0.totalPosPnl = 0)) := by
+  open Percolator.Core.Impl.SimpleOpsDsl in
   obtain ⟨⟨_, _, _, _, _⟩, _, ⟨rfl, b', rfl, rfl, rfl, rfl, rfl⟩, run⟩ :=
     via run (Percolator.Core.SimpleOps.CloseAccountAccs.unpack_sound bounds)
-  have hAccEq : b'.accKey = b.accKey := rfl
-  have hAuthEq : b'.authorityKey = b.authorityKey := rfl
-  rw [← hAccEq, ← hAuthEq]
   dsimp only at run
-  have ⟨ni, na, _⟩ := (⟨b'.acc_nonDup, b'.authority_nonDup, b'.dest_canon_nonDup⟩ : _ ∧ _ ∧ _)
-  iterate 3 svm_peel_step run
-  obtain ⟨⟨⟩, _, ⟨_, rfl⟩, run⟩ := via run (requireKeyNe_ok_iff _ _ _ _ _).mp
-  obtain ⟨_, run⟩ := bind_requireKeyEq_ok run
-  svm_peel_all run
-  have hle : (b'.tx.sPre.readU64 (b'.tx.slotPtr 0 + ABI.accDataLenOffset)).toNat ≤
-      (b'.tx.acct ⟨0, by decide⟩).data.size :=
-    (b'.tx.slot_info ni).2.2.2.2.2.2.1 ▸ Nat.mod_le _ _
-  split at run
-  · rename_i isPfl
-    svm_peel_step run
-    have sz : b'.tx.sPre.readU64 (b'.tx.slotPtr 0 + ABI.accDataLenOffset) = PflOff.size := ‹_›
-    obtain ⟨⟨⟩, _, ⟨owner, rfl⟩, run⟩ := via run (PortfolioHeader.require_owner_ok_iff _ _ _ _ _).mp
-    obtain ⟨hZeroPfl, run⟩ := Verify.bind_require_ok run
-    simp only [Bool.and_eq_true, beq_iff_eq] at hZeroPfl
-    obtain ⟨⟨⟨hCap0, hLock0⟩, hMm0⟩, hIm0⟩ := hZeroPfl
-    obtain ⟨⟨⟩, _, ⟨rfl, hFlat⟩, _⟩ := via run (Percolator.Core.Kernels.Specs.checkAllLegsFlatLoop_spec _ 0 _ _)
-    have rPfl := PortfolioHeader.readBytes_eq_read_pre b'.tx ni (Nat.le_trans (by decide) (sz ▸ hle))
-    have hSlots := (portfolioLayout.readBytes_pre b'.tx (i := ⟨0, by decide⟩) ni (sz ▸ hle)).2.1
-    left
-    refine ⟨(congrArg PortfolioHeader.magic rPfl).trans (beq_iff_eq.mp isPfl),
-      (congrArg PortfolioHeader.owner rPfl).trans (owner.trans (b'.tx.lift_read_keyPtr (i := ⟨1, by decide⟩) na)),
-      (congrArg PortfolioHeader.capital rPfl).trans hCap0,
-      (congrArg PortfolioHeader.totalLockedMm rPfl).trans hLock0,
-      (congrArg PortfolioHeader.totalMm rPfl).trans hMm0,
-      (congrArg PortfolioHeader.totalIm rPfl).trans hIm0, ?_⟩
-    intro j hj
-    have hj8 : j < 8 := hj
-    have hLeg := hSlots j hj8
-    have hFlatJ := hFlat (UInt64.ofNat j) UInt64.zero_le (by
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-      exact hj8)
-    change (portfolioLayout.readSlotBytes (b'.tx.acct ⟨0, by decide⟩).data j).active = 0 ∧
-      (portfolioLayout.readSlotBytes (b'.tx.acct ⟨0, by decide⟩).data j).side = SIDE_FLAT
-    rw [hLeg]
-    exact hFlatJ
-  · split at run
-    · rename_i isMkt
-      obtain ⟨szEq, run⟩ := Verify.bind_require_ok run
-      have sz : b'.tx.sPre.readU64 (b'.tx.slotPtr 0 + ABI.accDataLenOffset) = Market.size := beq_iff_eq.mp szEq
-      obtain ⟨stRes, run⟩ := Verify.bind_require_ok run
-      obtain ⟨hZeroMkt, _⟩ := Verify.bind_require_ok run
-      simp only [Bool.and_eq_true, beq_iff_eq] at hZeroMkt
-      obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩ := hZeroMkt
-      have rMkt := Market.readBytes_eq_read_pre b'.tx ni (Nat.le_trans (by decide) (sz ▸ hle))
-      right
-      exact ⟨(congrArg Market.magic rMkt).trans (beq_iff_eq.mp isMkt),
-        (congrArg Market.status rMkt).trans (beq_iff_eq.mp stRes),
-        (congrArg Market.oiLong rMkt).trans h1,
-        (congrArg Market.oiShort rMkt).trans h2,
-        (congrArg Market.rawBasisLong rMkt).trans h3,
-        (congrArg Market.rawBasisShort rMkt).trans h4,
-        (congrArg Market.insurance rMkt).trans h5,
-        (congrArg Market.insFronted rMkt).trans h6,
-        (congrArg Market.buffer rMkt).trans h7,
-        (congrArg Market.realizedPool rMkt).trans h8,
-        (congrArg Market.rewardAccrued rMkt).trans h9,
-        (congrArg Market.activeLegs rMkt).trans h10,
-        (congrArg Market.totalPosPnl rMkt).trans h11⟩
-    · cases run
+  unfold runCloseAccount runDirectClose Query.Close.run at run
+  let txAll : TxSlotBundle c metas signers ix p metas.length :=
+    { hB := bounds, hLen := Nat.le_refl _,
+      nonDup := fun i => !((txAccSpecs c metas signers)[i.val]'(by
+        rw [txAccSpecs_length]
+        exact i.isLt)).isDup,
+      hNonDup := fun i h => by simpa only [Bool.not_eq_true'] using h }
+  let idx : Slot3 → Fin metas.length := fun
+    | .a0 => ⟨0, Nat.lt_of_lt_of_le (by decide) b'.tx.hLen⟩
+    | .a1 => ⟨1, Nat.lt_of_lt_of_le (by decide) b'.tx.hLen⟩
+    | .a2 => ⟨b'.destCanon.val, Nat.lt_of_lt_of_le b'.destCanon.isLt b'.tx.hLen⟩
+  have full : ∀ i : Slot3, txAll.nonDup (idx i) = true := fun i => by
+    cases i
+    · have h0 := b'.tx.hNonDup ⟨0, by decide⟩ b'.acc_nonDup
+      simp only [txAll, idx, h0, Bool.not_false]
+    · have h1 := b'.tx.hNonDup ⟨1, by decide⟩ b'.authority_nonDup
+      simp only [txAll, idx, h1, Bool.not_false]
+    · have h2 := b'.tx.hNonDup b'.destCanon b'.dest_canon_nonDup
+      simp only [txAll, idx, h2, Bool.not_false]
+  obtain ⟨hIxReq, run⟩ := Verify.bind_require_ok run
+  have hIx1 : 1 ≤ ix.size := by
+    have hGe := UInt64.le_iff_toNat_le.mp (decide_eq_true_eq.mp hIxReq)
+    have hSm := bounds.2.2
+    have hLen : (UInt64.ofNat ix.size).toNat = ix.size := by
+      rw [UInt64.toNat_ofNat']
+      exact Nat.mod_eq_of_lt (by omega)
+    exact hLen ▸ hGe
+  have hDec := Query.decodeSlots txAll idx full (MemStackOr.refl _ _) hIx1
+  change (closeAccountHandler.read.run (Query.slotCursor txAll idx) >>= fun a => _) txAll.sPre = .ok () t at run
+  have hReadValid := closeAccountHandler.read.valid hDec (closeAccount_read_bounded _)
+  obtain ⟨isPfl, sR, hReadOk, _⟩ := (bind_ok_iff ..).mp run
+  rw [hReadValid] at hReadOk
+  cases hEv : closeAccountHandler.read.eval (Query.inputs c metas signers ix p idx) with
+  | error _ =>
+    rw [hEv] at hReadOk
+    cases hReadOk
+  | ok flag =>
+    simp only [closeAccountHandler, requireSpec, requireDistinct, queryIf,
+      Query.query_bind, Query.exists_unit, VerifiedHandler.AccountSpec.check_eval_ok_iff,
+      Query.size, Query.check, Query.same, Query.tag, Query.Key.get,
+      Query.succeeds_test, Except.ok.injEq, exists_eq_left',
+      Bool.and_eq_true, Bool.or_eq_true, Bool.not_eq_true',
+      beq_iff_eq, and_true, Pure.pure, Query.pure] at hEv
+    obtain ⟨_, _, _, _, _, hRest⟩ := hEv
+    have hKey0 : b.accKey = (metas[0]'(Nat.lt_of_lt_of_le (by decide) b'.tx.hLen)).key := rfl
+    have hKey1 : b.authorityKey = (metas[1]'(Nat.lt_of_lt_of_le (by decide) b'.tx.hLen)).key := rfl
+    simp only [Query.inputs, idx] at hRest
+    by_cases hPM : byteArrayReadU32 (c.acctOrEmpty (metas[0]'(Nat.lt_of_lt_of_le (by decide) b'.tx.hLen)).key).data
+        PortfolioHeader.magicOff.toNat = MAGIC_PORTFOLIO
+    · simp only [hPM, ↓reduceIte, Query.query_bind, Query.exists_unit, Query.word, Query.check,
+        Query.succeeds_test, Except.ok.injEq, exists_eq_left', Bool.and_eq_true, beq_iff_eq,
+        and_true, checkAllLegsFlat, checkLegFlat, Query.byte] at hRest
+      obtain ⟨_, hOwnEq, ⟨⟨⟨hCap0, hLock0⟩, hMm0⟩, hIm0⟩,
+        ⟨hL0, hL1, hL2, hL3, hL4, hL5, hL6, hL7⟩, _⟩ := hRest
+      left
+      refine ⟨hKey0.symm ▸ hPM,
+        by
+          show byteArrayReadPubkey (c.acctOrEmpty b.accKey).data PortfolioHeader.ownerOff.toNat = b.authorityKey
+          rw [hKey0, hKey1]
+          exact of_decide_eq_true hOwnEq,
+        hKey0.symm ▸ hCap0, hKey0.symm ▸ hLock0, hKey0.symm ▸ hMm0, hKey0.symm ▸ hIm0, ?_⟩
+      have hToLeg (j : Nat) (hj : j < 8)
+          (h : byteArrayRead (c.acctOrEmpty (metas[0]'(Nat.lt_of_lt_of_le (by decide) b'.tx.hLen)).key).data
+                (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.activeOff).toNat = 0 ∧
+               byteArrayRead (c.acctOrEmpty (metas[0]'(Nat.lt_of_lt_of_le (by decide) b'.tx.hLen)).key).data
+                (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.sideOff).toNat = SIDE_FLAT) :
+          (legAt (c.acctOrEmpty b.accKey).data j).active = 0 ∧
+          (legAt (c.acctOrEmpty b.accKey).data j).side = SIDE_FLAT := by
+        rw [hKey0]
+        unfold legAt
+        dsimp only [portfolioLayout, TypedStructArray.readSlotBytes, TypedStructArray.slotOffNat,
+          Leg.readBytes, PortfolioHeader.size, Leg.size, Leg.activeOff, Leg.sideOff]
+        change byteArrayRead (sliceBytes _ (144 + j * 104) 104) 0 = 0 ∧
+          byteArrayRead (sliceBytes _ (144 + j * 104) 104) 1 = SIDE_FLAT
+        rw [byteArrayRead_sliceBytes _ _ 104 0 (by decide),
+          byteArrayRead_sliceBytes _ _ 104 1 (by decide), Nat.add_zero]
+        have hOff : (PortfolioHeader.size + UInt64.ofNat j * Leg.size).toNat = 144 + j * 104 := by
+          have hj8 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+          rcases hj8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+          all_goals decide
+        have hAOff : (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.activeOff).toNat = 144 + j * 104 := by
+          rw [show Leg.activeOff = 0 from rfl, u64_add_0, hOff]
+        have hSOff : (PortfolioHeader.size + UInt64.ofNat j * Leg.size + Leg.sideOff).toNat = 144 + j * 104 + 1 := by
+          have h1 : Leg.sideOff.toNat = 1 := rfl
+          rw [u64_add_toNat_noWrap (by omega), hOff, h1]
+        rw [hAOff, hSOff] at h
+        exact h
+      intro j hj
+      have hj8 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by
+        have : j < 8 := hj
+        omega
+      rcases hj8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact hToLeg 0 (by decide) hL0
+      · exact hToLeg 1 (by decide) hL1
+      · exact hToLeg 2 (by decide) hL2
+      · exact hToLeg 3 (by decide) hL3
+      · exact hToLeg 4 (by decide) hL4
+      · exact hToLeg 5 (by decide) hL5
+      · exact hToLeg 6 (by decide) hL6
+      · exact hToLeg 7 (by decide) hL7
+    · simp only [hPM, ↓reduceIte] at hRest
+      by_cases hMM : byteArrayReadU32 (c.acctOrEmpty (metas[0]'(Nat.lt_of_lt_of_le (by decide) b'.tx.hLen)).key).data
+          PortfolioHeader.magicOff.toNat = MAGIC_MARKET
+      · simp only [hMM, ↓reduceIte, Query.query_bind, Query.exists_unit, Query.byte,
+          Query.word, Query.succeeds_test, Except.ok.injEq, exists_eq_left', and_true] at hRest
+        obtain ⟨_, hStRes, ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩, h7⟩, h8⟩, h9⟩, h10⟩, h11⟩, _⟩ := hRest
+        right
+        exact ⟨hKey0.symm ▸ hMM, hKey0.symm ▸ hStRes,
+          hKey0.symm ▸ h1, hKey0.symm ▸ h2, hKey0.symm ▸ h3, hKey0.symm ▸ h4,
+          hKey0.symm ▸ h5, hKey0.symm ▸ h6, hKey0.symm ▸ h7, hKey0.symm ▸ h8,
+          hKey0.symm ▸ h9, hKey0.symm ▸ h10, hKey0.symm ▸ h11⟩
+      · simp only [hMM, ↓reduceIte, Query.query_bind, Query.exists_unit, Query.succeeds_test] at hRest
+        exact False.elim (Bool.false_ne_true hRest.1.1)
 
 theorem closeAccountAuthAndRentReturn_proved : CloseAccountAuthAndRentReturn := by
   intro c pid ms sg ix S hLive hPos hOp hOk
