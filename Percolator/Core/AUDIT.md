@@ -34,9 +34,9 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 | `∀ x, P x` / `∃ x, P x` | Exhaustive over all 2⁶⁴ inputs (`∀`) / concrete satisfying fixture (`∃`). |
 | `coreOk c pid ms sg ix = true` | Transaction succeeded under the real `Percolator.Core.dispatch` with `defaultCpiHandler`. |
 | `runCore c pid ms sg ix` | Committed post-transaction `Chain` (equals `c` on error, committed writebacks on `.ok`). |
-| `RefinesEv h idx ms sg ix` | Exact `Outcome` equivalence between real `Percolator.Core.dispatch` and the declarative `VerifiedHandlerEv` model `h` (both success commit and exact error rejection!). |
+| `RefinesEv h idx ms sg ix` | Exact `Contract.Outcome` equivalence between real `Percolator.Core.dispatch` and the declarative `VerifiedHandlerEv` model `h` (success commit and error rollback; exact numeric error codes are outside `Outcome`). |
 | `*NV` (Non-Vacuity Witness) | A proved integration test (`∃ c ..., ...`) showing every promise's preconditions are satisfiable on a real concrete transaction (prevents `False → anything` vacuous proofs). |
-| `#core_audit_check Percolator.Core` | Compile-time checker verifying all 5 `#247` rules: import isolation, SDK reach whitelist, zero `DEAD IMPL`, 1-to-1 promise/NV pairing, and exact LOC accounting. |
+| `#core_audit_check Percolator.Core` | Compile-time checker enforcing import isolation, SDK reach whitelist, 1-to-1 promise/NV pairing, and exact LOC accounting (plus informational `DEAD IMPL`/`DEAD PROOFS` reporting). |
 | Reproduce locally | `lake build --wfail Percolator.Core.Check` |
 
 ---
@@ -82,7 +82,7 @@ Measured on identical clean LiteSVM transactions comparing `a759fa0c` (`115,280 
 | **24** | `DepositBuffer` | Shared `Query.CpiUpdate2` + `DslArith.pubkeyEq4` + SPL CPI | `1,778 CU` | `1,778 CU` | `0 CU` |
 | **7** | `WithdrawCollateral` (0-leg) | `VerifiedCpiHandler2` + PDA SPL CPI | `2,212 CU` | `2,212 CU` | `0 CU` |
 
-Switching Ops 14 and 22 from `VerifiedHandler` (which emitted a trailing `sol_log_64(0,0,0,0,0)`) to `VerifiedHandlerEv` with `DeclEvent.silent` eliminates the syscall and its 5 register-setup instructions (`-106 CU` on every call, `-144 B` ELF size).
+Switching Ops 14 and 22 from `VerifiedHandler` (which emitted a trailing `sol_log_64(0,0,0,0,0)`) to `VerifiedHandlerEv` with `DeclEvent.silent` eliminates the syscall and its 5 register-setup instructions (`-106 CU` on executions reaching the removed trailing event, `-144 B` ELF size).
 
 ---
 
@@ -96,7 +96,7 @@ Switching Ops 14 and 22 from `VerifiedHandler` (which emitted a trailing `sol_lo
 | **7** | `VaultOps.handleWithdrawCollateral` | `Impl/Withdraw.lean` (`withdrawCollateralHandler`) | `Audit/Withdraw.lean`: `WithdrawCollateralBooksAndOwner`, `WithdrawCollateralIMAtCurrentMarks`, `WithdrawCollateralRejectsUnsigned` | Owner-signed PDA SPL payout enforcing `amt ≤ capital`, IM at current marks across all active open legs (`checkAllLegsFreshLoop`), custody guard, 4-account frame, and unsigned/zero rejection. |
 | **8** | `VaultOps.handleDepositInsurance` | `Impl/Cash.lean` (`depositInsuranceHandler`) | `Audit/Cash.lean`: `DepositInsuranceBooksAndSolvency`, `DepositInsuranceRejectsUnsigned` | Permissionless depositor-signed credit to `Market.insurance` + `Dex.{totalInsurance,vaultBalance}` in `ACTIVE`/`WINDDOWN`, preserving 5-bucket solvency and SPL custody. |
 | **14** | `SimpleOps.handleStartWindDown` | `Impl/Core.lean` (`startWindDownHandler`, `dsl_entry`) | `Audit/Core.lean`: `StartWindDownPermissionless`, `StartWindDownRejectsFresh` | Exact `RefinesEv` refinement to `startWindDownHandler`: permissionless stale-oracle transition `ACTIVE → WINDDOWN` (also `WindDown.permissionless` byte-level commit in `PromiseWindDown.lean`) and strict rejection while oracle is fresh. |
-| **22** | `SimpleOps.handleSetPortfolioMatcher` | `Impl/Core.lean` (`clearMatcherHandler`, `bindMatcherHandler`) | `Audit/Core.lean`: `SetMatcherOwnerOnly`, `SetMatcherRejectsUnauthorized` | Exact `RefinesEv` refinement to `bindMatcherHandler` (3 accounts) and `clearMatcherHandler` (2 accounts): owner-only matcher binding/clearing with strict rejection of non-owner or unsigned callers. |
+| **22** | `SimpleOps.handleSetPortfolioMatcher` | `Impl/Core.lean` (`clearMatcherHandler`, `bindMatcherHandler`) | `Audit/Core.lean`: `SetMatcherOwnerOnly`, `SetMatcherRejectsUnsigned` | Exact `RefinesEv` refinement to `bindMatcherHandler` (3 accounts) and `clearMatcherHandler` (2 accounts): owner-only matcher binding/clearing with strict rejection of non-owner or unsigned callers. |
 | **24** | `VaultOps.handleDepositBuffer` | `Impl/Cash.lean` (`depositBufferHandler`) | `Audit/BufferAndIns.lean`: `DepositBufferBooksAndSolvency`, `DepositBufferRejectsUnsigned` | Permissionless depositor-signed credit to `Market.buffer` + `Dex.{totalBuffer,vaultBalance}` in `ACTIVE`/`WINDDOWN`, preserving solvency and SPL custody. |
 
 ### Group B — 15 Remaining Live Opcodes + Dead Opcodes (Audited over Real `Core.dispatch`)
@@ -105,8 +105,9 @@ Switching Ops 14 and 22 from `VerifiedHandler` (which emitted a trailing `sol_lo
 |---|---|---|---|
 | **9, 25, 21** (`WithdrawInsurance`, `WithdrawBuffer`, `ClaimReward`) | [`Audit/BufferAndIns.lean`](Audit/BufferAndIns.lean) | 6 promises + 6 `*NV` | Authority-gated PDA SPL payouts (`insuranceAuth`, `bufferAuth`, `rewardAuth`), solvency preservation, 4-account frame, unsigned/unauthorized rejection. |
 | **0, 2, 4, 5, 19** (`InitDex`, `CreateMarket`, `UpdateOracle`, `InitPortfolio`, `CloseAccount`) | [`Audit/AdminAndOracle.lean`](Audit/AdminAndOracle.lean) | 10 promises + 10 `*NV` | On-chain PDA vault init & Token-2022 guard, market creation & insolvency envelope, oracle auth + per-slot price/funding clamp, portfolio init, zero-state account close + rent reclaim. |
-| **10, 13, 16, 17** (`RefreshLeg`, `ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`) | [`Audit/WindDown.lean`](Audit/WindDown.lean) | 8 promises + 8 `*NV` | Permissionless leg refresh, dead-leg clearing (including cap=0 dust sweep), wind-down resolution (`STATUS_RESOLVED`), and resolved pro-rata claim payout. |
-| **11, 12, 23** (`Trade`, `Liquidate`, `TradeWithMatcher`) | [`Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) | 6 promises + 6 `*NV` | Bilateral trade & IM/MM firewalls, healthy-position immunity + liquidation fee cap + mode-0/mode-1 accounting, external matcher CPI auth/bounds/header checks. |
+| **13, 16, 17** (`ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`) | [`Audit/WindDown.lean`](Audit/WindDown.lean) | 6 promises + 6 `*NV` | Dead-leg clearing (including cap=0 dust sweep), wind-down resolution (`STATUS_RESOLVED`), and resolved pro-rata claim payout. |
+| **10, 11, 23** (`RefreshLeg`, `Trade`, `TradeWithMatcher`) | [`Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) | 7 promises + 7 `*NV` | Permissionless leg refresh, bilateral trade & IM/MM firewalls, external matcher CPI auth/bounds/header checks. |
+| **12** (`Liquidate`) | *Pending (`Core-DSL-Op12`)* | — | Pending migration onto `#128` DSL + `Audit/` promises (20/21 live Core ops currently covered in `AllPromises`). |
 | **Dead (`1, 3, 15, 18, 20, ≥26`)** | `Dispatch.lean` + `TypedCertifiedCore.lean` | `dispatch_invalid_opcodes_err`, `certified_core_unknown_opcode_rejects` | Immediate abort with `PErr.invalidInstruction` (`123`). |
 
 ---
@@ -125,7 +126,7 @@ Switching Ops 14 and 22 from `VerifiedHandler` (which emitted a trailing `sol_lo
 
 ## Honest Known Gaps
 
-1. **15 of 21 Core ops are still imperative (`ProgImpl = 2,149L`):** Ops `0, 2, 4, 5, 9, 10, 11, 12, 13, 16, 17, 19, 21, 23, 25` have full `Audit/` promises + `*NV` witnesses over real `Core.dispatch`, but have not yet been migrated onto declarative `Impl/` DSL handlers.
+1. **15 of 21 Core ops are still imperative (`ProgImpl = 2,149L`) and Op 12 (`Liquidate`) awaits `Audit/` wiring:** Ops `0, 2, 4, 5, 9, 10, 11, 13, 16, 17, 19, 21, 23, 25` have full `Audit/` promises + `*NV` witnesses over real `Core.dispatch` (`20/21` live Core ops promised; Op 12 `Liquidate` is tracked in `Core-DSL-Op12`), but have not yet been migrated onto declarative `Impl/` DSL handlers.
 2. **Op 22 `dsl_entry` elaboration budget:** Op 14 (`handleStartWindDown`) compiles directly via `dsl_entry`; Op 22 (`handleSetPortfolioMatcher`) stays on `unroll_handler` over `VerifiedHandlerEv` (`DeclEvent.silent`) because `dsl_entry` over 3-account `bindMatcherHandler` exceeds Lean's default 200k `whnf` heartbeat budget. Both get the full `-106 CU` win and exact `RefinesEv` refinement.
 3. **`Percolator/AuditChecker.lean` retirement:** `Core/Check.lean` uses repo-local `#core_audit_check` while `ProgImpl > 0`; retiring it onto upstream `LeanSVM.Svm.Checker` (`#audit_check`) awaits porting the remaining imperative ops.
 4. **Protocol-level gaps (`G1–G11`):** Full cross-opcode chain-level gaps (such as `Token2022HandlerPres` **G11**, `CheckedArtifact` external discharge **G6**, and abstract `CoreStep` refinement **G2**) remain tracked verbatim in [`PROOFS.md`](../../PROOFS.md) and [`AUDIT_CORE.md`](../../AUDIT_CORE.md).
