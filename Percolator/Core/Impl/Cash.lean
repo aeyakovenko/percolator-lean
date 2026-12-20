@@ -20,16 +20,13 @@ open Percolator
 inductive VaultSlot where
   | dex | state | auth | tok | mint | vault | tokProg
 
-/-- Inline word-by-word pubkey equality (avoids stack-spilled `BEq` helper in sBPF lowering). -/
-@[inline] def pubkeyEq (a b : Pubkey) : Bool :=
-  a.w0 == b.w0 && a.w1 == b.w1 && a.w2 == b.w2 && a.w3 == b.w3
-
 /-- Shared custody guard matching `Kernels.checkDexVaultAndMint`: canonical SPL Token or
     Token-2022 program, `dex.quoteMint = mint`, `dex.vaultPda = vault`, and `mint`/`vault`
     owned by `tokProg`. -/
 @[inline] def checkDexVaultAndMintQuery {l : Nat} : Query VaultSlot l Unit := do
   let tokKey ← readKey .tokProg
-  Query.check (pubkeyEq tokKey splTokenProgId || pubkeyEq tokKey splToken2022ProgId) PErr.invalidTokenProg
+  Query.check (DslArith.pubkeyEq4 tokKey splTokenProgId ||
+    DslArith.pubkeyEq4 tokKey splToken2022ProgId) PErr.invalidTokenProg
   let mintOk ← Query.same (.field .dex Dex.quoteMintOff) (.account .mint)
   Query.check mintOk PErr.mintMismatch
   let vaultOk ← Query.same (.field .dex Dex.vaultPdaOff) (.account .vault)

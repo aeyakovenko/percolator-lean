@@ -855,14 +855,14 @@ section
 variable (hp : CpiPolicyAgaveToken2022 pid hCpi)
     (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     {src dst mint auth : Fin 7} (hsrcN : src.val ∉ [0, 1]) (hdstN : dst.val ∉ [0, 1])
-    (hDistinct : b.key src ≠ b.key dst)
+    (hSrcDst : src ≠ dst)
     (hTok : b.key 6 = splToken2022ProgId)
     (srcSize : (b.acct src).data.size = 165) (dstSize : (b.acct dst).data.size = 165)
     (srcOwner : (b.acct src).owner = splToken2022ProgId) (dstOwner : (b.acct dst).owner = splToken2022ProgId)
     (srcMint : (b.acct src).splMint = b.key mint) (dstMint : (b.acct dst).splMint = b.key mint)
     (srcWrite : metaIsWritable metas (b.key src) = true) (dstWrite : metaIsWritable metas (b.key dst) = true)
     (srcLive : (b.acct src).lamports ≠ 0) (dstLive : (b.acct dst).lamports ≠ 0)
-include hp nd hsrcN hdstN hDistinct hTok srcSize dstSize srcOwner dstOwner srcMint dstMint
+include hp nd hsrcN hdstN hSrcDst hTok srcSize dstSize srcOwner dstOwner srcMint dstMint
   srcWrite dstWrite srcLive dstLive
 private noncomputable def token2022TransferRun_of_mirror
     {a signersPtr : Ptr} {amount : UInt64} {dec : UInt8} {s0 sA post : SvmState}
@@ -915,6 +915,10 @@ private noncomputable def token2022TransferRun_of_mirror
         have hPkEq : readPubkey p.sPrep (AccountView.keyPtr (b.slotPtr src.val)) =
             readPubkey p.sPrep (AccountView.keyPtr (b.slotPtr dst.val)) :=
           (memEq32_iff_readPubkey p.sPrep _ _).mp hEq
+        have hDistinct : b.key src ≠ b.key dst :=
+          txAccSpecs_nonDup_key_ne c metas signers
+            (Nat.lt_of_lt_of_le src.isLt b.hLen) (Nat.lt_of_lt_of_le dst.isLt b.hLen)
+            (Fin.val_ne_of_ne hSrcDst) (b.hNonDup src (nd src)) (b.hNonDup dst (nd dst))
         exact hDistinct ((hKeyOf src).symm.trans (hPkEq.trans (hKeyOf dst)))
     have srcRb := token2022AccountReadback_of_mirrorPrep hp b nd p pre (Or.inl ⟨rfl, rfl⟩)
       hNSelf hLenS hLenD srcSize srcOwner srcMint srcWrite srcLive (hCl src (Or.inl rfl))
@@ -937,7 +941,7 @@ theorem tokenTransferChecked_token2022_commit
   obtain ⟨_, _, _, hALo, hAHi, hAH, hAC, hAPriv, hASp, hAbvA, hA0, hA1, hA2, hA3, hExec⟩ :=
     unsigned_prep_sA (token := (6 : Fin 7)) b hSpLo hSpHi run
   exact transferChecked_token2022_commit hp b src dst mint amount post
-    (token2022TransferRun_of_mirror hp b nd hsrcN hdstN hDistinct hTok srcSize dstSize srcOwner dstOwner
+    (token2022TransferRun_of_mirror hp b nd hsrcN hdstN hSrcDst hTok srcSize dstSize srcOwner dstOwner
       srcMint dstMint srcWrite dstWrite srcLive dstLive pre hHand0 hAH hAC hAPriv hASp hALo hAHi hAbvA
       hA0 hA1 hA2 hA3 hExec)
 /-- Compose the actual helper execution with exact Token-2022 committed accounting. -/
@@ -951,7 +955,7 @@ theorem tokenTransferCheckedSigned_token2022_commit
   obtain ⟨_, _, _, hALo, hAHi, hAH, hAC, hAPriv, _, hASp, hAbvA, hA0, hA1, hA2, hA3, _, hExec⟩ :=
     signed_prep_sA (token := (6 : Fin 7)) b hSpLo hSpHi run
   exact transferChecked_token2022_commit hp b src dst mint amount post
-    (token2022TransferRun_of_mirror hp b nd hsrcN hdstN hDistinct hTok srcSize dstSize srcOwner dstOwner
+    (token2022TransferRun_of_mirror hp b nd hsrcN hdstN hSrcDst hTok srcSize dstSize srcOwner dstOwner
       srcMint dstMint srcWrite dstWrite srcLive dstLive pre hHand0 hAH hAC hAPriv hASp hALo hAHi hAbvA
       hA0 hA1 hA2 hA3 hExec)
 end

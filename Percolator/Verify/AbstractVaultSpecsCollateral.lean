@@ -18,10 +18,8 @@ def vaultSlotFin : VaultSlot → Fin 7
 def vaultIndex {n : Nat} (h : 7 ≤ n) (s : VaultSlot) : Fin n :=
   ⟨(vaultSlotFin s).val, Nat.lt_of_lt_of_le (vaultSlotFin s).isLt h⟩
 
-theorem pubkeyEq_iff (a b : Pubkey) : Core.Impl.pubkeyEq a b = true ↔ a = b := by
-  cases a
-  cases b
-  simp [Core.Impl.pubkeyEq, Bool.and_eq_true, beq_iff_eq, and_assoc]
+theorem pubkeyEq_iff (a b : Pubkey) : DslArith.pubkeyEq4 a b = true ↔ a = b :=
+  DslArith.pubkeyEq4_eq_true_iff a b
 
 theorem checkOwnedMagicQuery_bounded {l : Nat} (i : VaultSlot) (sz : UInt64) (magic : UInt32)
     (hSz4 : 4 ≤ sz.toNat) (x : Query.Inputs VaultSlot) :
