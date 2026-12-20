@@ -94,7 +94,7 @@ def insPoolNav (c : Chain) (poolKey mktKey : Pubkey) : UInt64 :=
   if insMktMatchesPool c poolKey mktKey then
     let p := InsPoolView.readBytes (c.acctOrEmpty poolKey).data
     let m := Market.readBytes (c.acctOrEmpty mktKey).data
-    if p.kind == 0 then satAdd64 m.insurance m.insFronted else m.buffer
+    if p.kind == 0 then InsuranceModule.satAdd64 m.insurance m.insFronted else m.buffer
   else 0
 
 /-- Expected post-`RequestWithdraw` receipt record at slot `c.slot`. -/
