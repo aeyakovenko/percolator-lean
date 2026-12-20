@@ -1,4 +1,5 @@
 import Percolator.Core.Kernels
+import Percolator.Core.Impl.Cash
 import LeanSVM.Verify.TypedTrail
 
 namespace Percolator.Core.VaultOps
@@ -33,28 +34,16 @@ svm_accounts RewardTransferAccs (dupErr := PErr.aliasedAccounts) where
   | destTok  : readOnly
   | tokProg  : readOnly
 
-def handleDepositCollateral (input : Ptr) : SolanaM Unit := do
-  let (dex, pfl, owner, ownerTok, mint, vaultPda, tokProg, ix, progId) ← VaultTransferAccs.unpack input
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  AccountView.requireSigner owner
-  AccountView.requireWritable dex
-  AccountView.requireWritable pfl
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic pfl progId (PortfolioHeader.size + MAX_LEGS * Leg.size) MAGIC_PORTFOLIO PErr.invalidMagic
-  let dData := AccountView.dataPtr dex
-  let fData := AccountView.dataPtr pfl
-  requireKeyEq (AccountView.keyPtr dex) (PortfolioHeader.ptr_dex fData) PErr.dexMismatch
-  checkDexVaultAndMint dData mint vaultPda tokProg
-  requireKeyNe (AccountView.keyPtr ownerTok) (AccountView.keyPtr vaultPda) PErr.aliasedAccounts
+@[inline] def runVault7 {α β : Type} {len : UInt64}
+    (h : LeanSVM.Verify.Query.CpiUpdate2 Impl.VaultSlot len α β)
+    (input : Ptr) : SolanaM Unit := do
+  let (a0, a1, a2, a3, a4, a5, a6, ix, progId) ← VaultTransferAccs.unpack input
+  let slot : Impl.VaultSlot → Ptr := fun i => match i with
+    | .dex => a0 | .state => a1 | .auth => a2 | .tok => a3 | .mint => a4 | .vault => a5 | .tokProg => a6
+  h.run (pure 0) ⟨slot, ix, progId⟩
 
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-  let dec ← Dex.get_decimals dData
-  tokenTransferChecked tokProg ownerTok mint vaultPda owner amount dec
-
-  let _ ← Dex.add_vaultBalance dData amount
-  let _ ← Dex.add_totalCapital dData amount
-  let _ ← PortfolioHeader.add_capital fData amount
+@[noinline] def handleDepositCollateral (input : Ptr) : SolanaM Unit :=
+  runVault7 Impl.depositCollateralHandler input
 
 def handleWithdrawCollateral (input : Ptr) : SolanaM Unit := do
   let (dex, pfl, owner, destTok, mint, vaultPda, tokProg, trailStart, trailCnt, ix, progId) ←
@@ -105,32 +94,8 @@ def handleWithdrawCollateral (input : Ptr) : SolanaM Unit := do
     Accounts (7): `0. dex (W)`, `1. mkt (W)`, `2. depositor (S)`, `3. srcTok (W)`,
       `4. mint`, `5. vaultPda (W)`, `6. tokProg`.
     Ix data (9 bytes): `[8, amount:u64]`. -/
-def handleDepositInsurance (input : Ptr) : SolanaM Unit := do
-  let (dex, mkt, depositor, srcTok, mint, vaultPda, tokProg, ix, progId) ← VaultTransferAccs.unpack input
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  AccountView.requireSigner depositor
-  AccountView.requireWritable dex
-  AccountView.requireWritable mkt
-  AccountView.requireWritable srcTok
-  AccountView.requireWritable vaultPda
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic mkt progId Market.size MAGIC_MARKET PErr.invalidMagic
-  let dData := AccountView.dataPtr dex
-  let mData := AccountView.dataPtr mkt
-  requireKeyEq (AccountView.keyPtr dex) (Market.ptr_dex mData) PErr.dexMismatch
-  checkDexVaultAndMint dData mint vaultPda tokProg
-  requireKeyNe (AccountView.keyPtr srcTok) (AccountView.keyPtr vaultPda) PErr.aliasedAccounts
-
-  let st ← Market.get_status mData
-  SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-
-  let dec ← Dex.get_decimals dData
-  tokenTransferChecked tokProg srcTok mint vaultPda depositor amount dec
-  let _ ← Market.add_insurance mData amount
-  let _ ← Dex.add_totalInsurance dData amount
-  let _ ← Dex.add_vaultBalance dData amount
+@[noinline] def handleDepositInsurance (input : Ptr) : SolanaM Unit :=
+  runVault7 Impl.depositInsuranceHandler input
 
 /-- Op 9 (`WithdrawInsurance`): `insuranceAuth`-signed withdrawal up to unencumbered `m.insurance` (`I_m`)
     at ANY time (even while `OI > 0` or `insFronted > 0`).
@@ -172,32 +137,8 @@ def handleWithdrawInsurance (input : Ptr) : SolanaM Unit := do
     Accounts (7): `0. dex (W)`, `1. mkt (W)`, `2. depositor (S)`, `3. srcTok (W)`,
       `4. mint`, `5. vaultPda (W)`, `6. tokProg`.
     Ix data (9 bytes): `[24, amount:u64]`. -/
-def handleDepositBuffer (input : Ptr) : SolanaM Unit := do
-  let (dex, mkt, depositor, srcTok, mint, vaultPda, tokProg, ix, progId) ← VaultTransferAccs.unpack input
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  AccountView.requireSigner depositor
-  AccountView.requireWritable dex
-  AccountView.requireWritable mkt
-  AccountView.requireWritable srcTok
-  AccountView.requireWritable vaultPda
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic mkt progId Market.size MAGIC_MARKET PErr.invalidMagic
-  let dData := AccountView.dataPtr dex
-  let mData := AccountView.dataPtr mkt
-  requireKeyEq (AccountView.keyPtr dex) (Market.ptr_dex mData) PErr.dexMismatch
-  checkDexVaultAndMint dData mint vaultPda tokProg
-  requireKeyNe (AccountView.keyPtr srcTok) (AccountView.keyPtr vaultPda) PErr.aliasedAccounts
-
-  let st ← Market.get_status mData
-  SolanaM.require (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-
-  let dec ← Dex.get_decimals dData
-  tokenTransferChecked tokProg srcTok mint vaultPda depositor amount dec
-  let _ ← Market.add_buffer mData amount
-  let _ ← Dex.add_totalBuffer dData amount
-  let _ ← Dex.add_vaultBalance dData amount
+@[noinline] def handleDepositBuffer (input : Ptr) : SolanaM Unit :=
+  runVault7 Impl.depositBufferHandler input
 
 /-- Op 25 (`WithdrawBuffer`): `bufferAuth`-signed withdrawal up to `m.buffer` (`B_m`).
     Allowed in `STATUS_ACTIVE`, `STATUS_WINDDOWN`, or `STATUS_RESOLVED` (never tombstoned).

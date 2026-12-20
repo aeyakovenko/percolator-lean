@@ -411,6 +411,24 @@ theorem transfer_effect_user {fr : SvmState} (b : Slots c metas signers ix pid) 
     (TransferGeometry.of_context ctx).1 (fun _ => ctx.disjoint) run
   exact xfer_core b nd (s := b.sPre) (h := hCpi) (dirty := []) (fun _ _ => rfl) rfl (by decide) (by decide)
     (by decide) (unframe post.1)
+theorem transfer_effect_user_post (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
+    (htok : b.key 6 = splTokenProgId) (policy : CpiPolicyAgave pid hCpi) {s t : SvmState}
+    {dirty : List (Fin 7)} (pre : MemStackOr b.sPre s (TxCommitFrame.dirtyData b dirty))
+    (hsrc : (3 : Fin 7) ∉ dirty) (hdst : (5 : Fin 7) ∉ dirty)
+    (hCpiS : s.cpiHandler = hCpi) (hCaller : s.callerProgramId = pubkeyToBytes pid)
+    (hPriv : s.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
+    (hSp : 376 ≤ s.stackSp.toNat ∧ s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    {amount : UInt64} {dec : UInt8}
+    (run : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4)
+      (b.slotPtr 5) (b.slotPtr 2) amount dec s = .ok () t) :
+    TokenEffectGen b 3 5 4 2 amount s t := by
+  have ctx := AgaveAuto.TransferContext.of_bundle ⟨6, 3, 4, 5, 2, nd 6, nd 3, nd 4, nd 5, nd 2, by decide, htok⟩ pre
+  have post := spl_transfer_checked_postgen_spec
+    (show CpiPolicyAgave (bytesToPubkey s.callerProgramId) s.cpiHandler from by
+      rwa [hCpiS, hCaller, bytesToPubkey_pubkeyToBytes]) hSp
+    (TransferGeometry.of_context ctx).1 (fun _ => ctx.disjoint) run
+  exact xfer_core b nd (h := s.cpiHandler) pre hPriv hsrc hdst (by decide) post.1
+
 theorem transfer_effect_signed (b : Slots c metas signers ix pid)
     (nd : ∀ i, b.nonDup i = true) {src dst mint auth : Fin 7} (hne : src ≠ dst) (htok : b.key 6 = splTokenProgId)
     {s t : SvmState} {dirty : List (Fin 7)} (pre : MemStackOr b.sPre s (TxCommitFrame.dirtyData b dirty))

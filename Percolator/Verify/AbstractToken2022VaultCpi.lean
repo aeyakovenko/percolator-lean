@@ -582,6 +582,32 @@ theorem deposit_tok22_common {s : SvmState} {α : Type} (codec : TypedStructCode
   exact ⟨frSlots, hFr, preD, preA, tok22_finalize codec b nd funded d a hTok22 hNe22 (by decide) (by decide) hPreCpi
     (by simp) hKeep funds hGuard fwrites sub frSlots (hd.trans (congrArg du preD)) (ha.trans (congrArg au preA))
     (hCon preD)⟩
+theorem deposit_tok22_postWrite {sMid post : SvmState} {α : Type} (codec : TypedStructCodec α)
+    (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
+    (funded : ExistingFunded c metas) (d : StateSlot b 0 Dex.size) (a : StateSlot b 1 codec.size)
+    (hTok22 : b.key 6 = splToken2022ProgId) (hPol : CpiPolicyAgave pid hCpi) (hNe22 : pid ≠ splToken2022ProgId)
+    {amount : UInt64} {dec : UInt8} {du : Dex → Dex} {au : α → α}
+    (fw : MemStackOr b.sPre sMid (TxCommitFrame.dirtyData b [1, 0]))
+    (hand : sMid.cpiHandler = hCpi) (caller : sMid.callerProgramId = pubkeyToBytes pid)
+    (hSpLo : 376 ≤ sMid.stackSp.toNat) (hSpHi : sMid.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hXfer : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4)
+      (b.slotPtr 5) (b.slotPtr 2) amount dec sMid = .ok () post)
+    (hd : Dex.read sMid (b.dataPtr 0) = du (Dex.read b.sPre (b.dataPtr 0)))
+    (ha : codec.read sMid (b.dataPtr 1) = au (codec.read b.sPre (b.dataPtr 1)))
+    (hCon : Conserves (Dex.read b.sPre (b.dataPtr 0)) → Conserves (du (Dex.read b.sPre (b.dataPtr 0)))) :
+    FrameSlots b 3 5 b.sPre post ∧
+    (∀ x, ACC_MEM_LO.toNat ≤ x.toNat → ¬ b.inDirtySlots [3, 5] x → post.mem x = sMid.mem x) ∧
+    VaultResult codec b 3 5 4 amount du au hCpi post := by
+  have tk : accKey sMid (b.slotPtr 6) = splToken2022ProgId :=
+    (b.slot_hdr_info_of_unchanged (nd 6) (b.hdr_unchanged_of_inDirtyDataSlots fw (nd 6))).1.trans hTok22
+  obtain ⟨_, _, _, hFr, hKeep, hF22, hGuard⟩ := tokenTransferChecked_tok22_frame b nd (src := 3) (dst := 5)
+    (mint := 4) (auth := 2) hPol hNe22 fw hand caller hSpLo hSpHi tk hXfer
+  have frSlots := FrameSlots.of_dirty01 b fw (by decide) hFr (d2 := []) (fun _ _ => rfl) (by simp)
+  have postD := xfer_slots_keeps_state (svm_codec Dex) nd hFr d (by decide) (by decide)
+  have postA := xfer_slots_keeps_state codec nd hFr a (by decide) (by decide)
+  exact ⟨frSlots, hFr, tok22_finalize codec b nd funded d a hTok22 hNe22 (by decide) (by decide)
+    fw (by decide) hKeep hF22 hGuard (d2 := []) (fun _ _ => rfl) (by simp) frSlots
+    (postD.trans hd) (postA.trans ha) hCon⟩
 theorem withdrawCollateral_tok22_res
     (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
     (funded : ExistingFunded c metas) (d : StateSlot b 0 Dex.size) (a : StateSlot b 1 PortfolioHeader.size)
