@@ -16,7 +16,7 @@ Enforces all 5 `#247` audit-surface rules on `Percolator.Core` and runs
 `Percolator.Core.Proofs.`.
 -/
 
-#audit_check Percolator.Core
+#core_audit_check Percolator.Core
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Audit." (allowEmpty := true)
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs."

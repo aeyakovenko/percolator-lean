@@ -1,21 +1,31 @@
 import Lean
+import LeanSVM.Svm.Checker
 import Percolator.AuditCheckerNeg.Audit.Bad
 /-!
 # Percolator.AuditChecker
 
-Reusable CI audit-surface checker (`#audit_check <ProgPrefix>` and
-`#audit_report <ProgPrefix>`) enforcing all 5 rules of `percolator-lean#247`:
-1. Directory import rules (`Impl`, `Audit`, `Proofs`) with an explicit audited SDK
-   module whitelist (never blanket `LeanSVM.*`, never `Hygiene` or `Compiler.*`).
-2. Reach walk from `<ProgPrefix>.Audit.*` AND `AllPromises` (walking BOTH def bodies
-   and theorem values so no `Proofs` or `Percolator.Verify` constant can leak).
-3. `<ProgPrefix>.Proofs.audit_complete : <ProgPrefix>.Audit.AllPromises` axiom check.
-4. Witness-per-promise check over `AllPromises` conjuncts (rejecting missing, duplicate,
-   unrecognized, trivial `True`, vacuous `False →`, and non-`∃` witnesses).
-5. Exact code-line surface report table (`AUDIT_SURFACE[<ProgPrefix>]`), resolving
-   `.lake/packages/lean-svm/` paths and failing if any tracked source file is missing.
+Thin wrapper over `LeanSVM.Svm.Checker` for real compiled `Percolator.Core.dispatch`
+(`#core_audit_check <ProgPrefix>` and `#core_audit_report <ProgPrefix>`), reusing
+`LeanSVM.Svm.Checker.{codeMask, countCode, isAuditOrigin, sumAuditedRanges}` and
+matching its Astra-hardened 5-rule enforcement:
+1. Directory import rules (`Impl`, `Audit`) allowing `LeanSVM.Svm.Decl`,
+   `Percolator.Layout`, and `Percolator.Core.Dispatch` (zero direct `LeanSVM.Verify.*`
+   imports in `Impl/` or `Audit/`).
+2. Reach walk from `<ProgPrefix>.Audit.*` AND `AllPromises` (walking theorem values
+   for forbidden-constant leak detection, and theorem types only for `SvmAud` sizing).
+3. `<ProgPrefix>.Proofs.audit_complete : <ProgPrefix>.Audit.AllPromises` provenance
+   and standard axiom whitelist (`[propext, Classical.choice, Quot.sound]`).
+4. Strict 1-to-1 witness bijection with Astra-hardened outermost-`∃` checks (rejecting
+   missing, duplicate, unpaired, `True`, `False →`, `∀`-wrapped, and non-`∃` witnesses).
+5. Exact code-line surface table (`AUDIT_SURFACE[<ProgPrefix>]`) via
+   `LeanSVM.Svm.Checker.{codeMask, sumAuditedRanges}` with strict span checks.
+
+TODO(next `lean-svm` pin): Retire this wrapper once `LeanSVM.Svm.Checker` supports
+audited real-`dispatch` runtime modules (`LeanSVM.Verify.{World, ConstructiveChainAuto,
+HandlerContract, TypedStruct, ...}` or `abbrev` re-exports in `LeanSVM.Svm.{Decl, Chain}`).
 -/
 open Lean Elab Command Meta
+open LeanSVM.Svm.Checker (codeMask countCode isAuditOrigin sumAuditedRanges)
 
 namespace Percolator.AuditChecker
 
@@ -39,28 +49,19 @@ private def isCoreMod (m : Name) : Bool :=
   | s :: _ => ["Init", "Lean", "Std"].contains s
   | [] => false
 
-/-- Exact whitelist of audited LeanSVM SDK modules directly importable by `Impl/` or `Audit/`.
-    Explicitly excludes `LeanSVM.Verify.Hygiene`, `LeanSVM.Compiler.*`, and `Percolator.Verify.*`. -/
+/-- Exact whitelist of audited SDK modules directly importable by `Impl/` or `Audit/`. -/
 private def auditedSdkImportMods : List Name :=
-  [ `LeanSVM.Verify.VerifiedHandler
-  , `LeanSVM.Verify.VerifiedCpiHandler
-  , `LeanSVM.Verify.TypedStruct
-  , `LeanSVM.Verify.TypedProgram
-  , `LeanSVM.Verify.Query
-  , `LeanSVM.Verify.QueryUpdate
-  , `LeanSVM.Verify.Memory
-  , `LeanSVM.Verify.World
-  , `LeanSVM.Verify.StrictInput
-  , `LeanSVM.Verify.ConstructiveChainAuto
-  , `LeanSVM.Verify.HandlerContract
-  , `LeanSVM.Verify.TxForward
-  , `LeanSVM.Verify.TxCommitFrame
-  , `LeanSVM.Verify.CheckedDispatch ]
+  [ `LeanSVM.Svm.Spec
+  , `LeanSVM.Svm.Decl
+  , `LeanSVM.Svm.Chain ]
 
 /-- Exact whitelist of audited LeanSVM runtime/spec modules reachable from `Impl/` or `Audit/`
     (strictly excludes `LeanSVM.Verify.Hygiene`, `LeanSVM.Compiler.*`, and `Percolator.Verify.*`). -/
 private def auditedSdkReachMods : List Name :=
-  [ `LeanSVM.CPI
+  [ `LeanSVM.Svm.Spec
+  , `LeanSVM.Svm.Decl
+  , `LeanSVM.Svm.Chain
+  , `LeanSVM.CPI
   , `LeanSVM.Ed25519
   , `LeanSVM.Input
   , `LeanSVM.Math
@@ -135,64 +136,11 @@ def srcPath (m : Name) : System.FilePath :=
   | "LeanSVM" :: _ => System.FilePath.mk (".lake/packages/lean-svm/" ++ rel)
   | _ => System.FilePath.mk rel
 
-/-- Accurate per-line code mask: true iff the line contains at least one non-whitespace
-    character outside nested block comments and `--` line comments
-    (preserving comment tokens inside string literals and handling mixed code/comment lines). -/
-def codeMask (src : String) : Array Bool := Id.run do
-  let mut out := #[]
-  let mut depth : Nat := 0
-  for l in src.splitOn "\n" do
-    let chars := l.toList.toArray
-    let n := chars.size
-    let mut i : Nat := 0
-    let mut inStr : Bool := false
-    let mut hasCode : Bool := false
-    while i < n do
-      let c := chars[i]!
-      let nxt := if i + 1 < n then chars[i + 1]! else '\x00'
-      if depth > 0 then
-        if c == '/' && nxt == '-' then
-          depth := depth + 1
-          i := i + 2
-        else if c == '-' && nxt == '/' then
-          depth := depth - 1
-          i := i + 2
-        else
-          i := i + 1
-      else if inStr then
-        hasCode := true
-        if c == '\\' && i + 1 < n then
-          i := i + 2
-        else if c == '"' then
-          inStr := false
-          i := i + 1
-        else
-          i := i + 1
-      else
-        if c == '"' then
-          inStr := true
-          hasCode := true
-          i := i + 1
-        else if c == '/' && nxt == '-' then
-          depth := 1
-          i := i + 2
-        else if c == '-' && nxt == '-' then
-          break
-        else
-          if !c.isWhitespace then
-            hasCode := true
-          i := i + 1
-    out := out.push hasCode
-  return out
-
-def countCode (mask : Array Bool) : Nat :=
-  mask.foldl (fun n b => if b then n + 1 else n) 0
-
 private def modOf (env : Environment) (n : Name) : Option Name :=
   env.getModuleIdxFor? n |>.map fun i => env.header.moduleNames[i.toNat]!
 
 /-- Walk all constants reachable from `roots`. For non-theorems this walks BOTH type and value,
-    and for theorems it walks BOTH type and value when `thmValues = true` (default for bad-set checks). -/
+    and for theorems it walks `t.type` unless `thmValues = true`. -/
 partial def walkReach (env : Environment) (pfx : Name) (roots : List Name)
     (thmValues : Bool) : NameSet × List (Name × Name) := Id.run do
   let mut seen : NameSet := {}
@@ -224,12 +172,24 @@ private partial def rangeOf (n : Name) : CommandElabM (Option (Nat × Nat)) := d
   match ← findDeclarationRanges? n with
   | some r => return some (r.range.pos.line, r.range.endPos.line)
   | none =>
+    let u := (privateToUserName? n).getD n
+    if u != n then
+      if let some r ← findDeclarationRanges? u then
+        return some (r.range.pos.line, r.range.endPos.line)
     if n.getPrefix.isAnonymous then return none
     else rangeOf n.getPrefix
 
 private partial def stripForalls : Expr → Expr
   | .forallE _ _ b _ => stripForalls b
+  | .letE _ _ _ b _ => stripForalls b
+  | .mdata _ e => stripForalls e
   | e => e
+
+private partial def hasLeadingForall : Expr → Bool
+  | .forallE _ _ _ _ => true
+  | .letE _ _ _ b _ => hasLeadingForall b
+  | .mdata _ e => hasLeadingForall e
+  | _ => false
 
 private partial def collectAndExprs (e : Expr) : List Expr :=
   let e' := e.consumeMData
@@ -237,6 +197,49 @@ private partial def collectAndExprs (e : Expr) : List Expr :=
     collectAndExprs e'.appFn!.appArg! ++ collectAndExprs e'.appArg!
   else
     [e']
+
+private partial def hasFalseBinder (e : Expr) : MetaM Bool := do
+  match e.consumeMData with
+  | .forallE n dom body bi =>
+    let dom' ← whnf dom
+    if dom'.consumeMData.isConstOf ``False then return true
+    withLocalDecl n bi dom fun x => hasFalseBinder (body.instantiate1 x)
+  | .letE n ty val body _ =>
+    withLetDecl n ty val fun x => hasFalseBinder (body.instantiate1 x)
+  | _ => return false
+
+private partial def checkExistsBody (e : Expr) : MetaM Bool := do
+  let e ← whnf e
+  let e := e.consumeMData
+  if e.isConstOf ``True then return false
+  if e.isAppOfArity ``Exists 2 then
+    let α := e.appFn!.appArg!
+    let α' ← whnf α
+    if α'.consumeMData.isConstOf ``False then return false
+    withLocalDeclD `x α fun x => checkExistsBody (mkApp e.appArg! x)
+  else if e.isAppOfArity ``And 2 then
+    return (← checkExistsBody e.appFn!.appArg!) && (← checkExistsBody e.appArg!)
+  else if let .forallE n dom body bi := e then
+    let dom' ← whnf dom
+    if dom'.consumeMData.isConstOf ``False then return false
+    withLocalDecl n bi dom fun x => checkExistsBody (body.instantiate1 x)
+  else
+    return true
+
+/-- Verify that a witness proposition has outermost `∃` (or `∧` of outermost `∃`),
+    after `whnf`, with no `True` stubs or vacuous `False →`/`∃ _ : False` wrappers. -/
+private partial def isOuterExistential (e : Expr) : MetaM Bool := do
+  let e ← whnf e
+  let e := e.consumeMData
+  if e.isAppOfArity ``And 2 then
+    return (← isOuterExistential e.appFn!.appArg!) && (← isOuterExistential e.appArg!)
+  else if e.isAppOfArity ``Exists 2 then
+    let α := e.appFn!.appArg!
+    let α' ← whnf α
+    if α'.consumeMData.isConstOf ``False then return false
+    withLocalDeclD `x α fun x => checkExistsBody (mkApp e.appArg! x)
+  else
+    return false
 
 private def lastSeg (n : Name) : String :=
   match n with
@@ -258,45 +261,19 @@ private def fmtRatio (num den : Nat) : String :=
 private def checkWitnessBody (pfx : Name) (w : Name) : CommandElabM (List String) := do
   let env ← getEnv
   let mut errs : List String := []
-  match modOf env w with
-  | some m =>
-    unless subDirOf pfx m == some "Audit" do
-      errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness {w} must originate in {pfx}.Audit.* (found in {m})"]
-  | none =>
-    errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness {w} has no originating module"]
+  unless isAuditOrigin env pfx w do
+    errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness {w} must originate in {pfx}.Audit.*"]
   match env.find? w with
   | some (.defnInfo d) =>
-    let body ← liftTermElabM do
-      let b := d.value.consumeMData
-      whnf b
-    let raw := d.value.consumeMData
-    if body.isConstOf ``True || raw.isConstOf ``True then
-      errs := errs ++ [s!"WITNESS RULE [{pfx}]: trivial True witness {w}"]
-    else
-      let isVacFalse ← liftTermElabM do
-        match raw with
-        | .forallE _ dom _ _ =>
-          let d' ← whnf dom
-          return d'.isConstOf ``False
-        | _ =>
-          match body with
-          | .forallE _ dom _ _ =>
-            let d' ← whnf dom
-            return d'.isConstOf ``False
-          | _ => return false
-      if isVacFalse then
-        errs := errs ++ [s!"WITNESS RULE [{pfx}]: vacuous False → witness {w}"]
-      else
-        let hasEx := raw.getUsedConstantsAsSet.contains ``Exists ||
-                     body.getUsedConstantsAsSet.contains ``Exists
-        unless hasEx do
-          errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness {w} contains no existential (∃)"]
+    let ok ← liftTermElabM (isOuterExistential d.value)
+    unless ok do
+      errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness {w} has trivial/non-existential body"]
   | _ =>
     errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness {w} must be a definition in {pfx}.Audit.*"]
   return errs
 
 /-- Run all 5 `#247` audit rules on `pfx` and return `(errors, summary)` for both
-    enforcement (`#audit_check`) and programmatic negative testing. -/
+    enforcement (`#core_audit_check`) and programmatic negative testing. -/
 def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
   let env ← getEnv
   let mut errs : List String := []
@@ -314,7 +291,7 @@ def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
         unless isAllowedImport pfx "Audit" imp.module do
           errs := errs ++ [s!"IMPORT RULE [{pfx}]: {m} imports forbidden module {imp.module}"]
     | _ => pure ()
-  -- (2) Reach walk from `<pfx>.Audit.*` AND `AllPromises` (walking theorem values too!)
+  -- (2) Reach walk from `<pfx>.Audit.*` AND `AllPromises`
   let allName := pfx ++ `Audit ++ `AllPromises
   let auditConsts := env.constants.toList.filterMap fun (n, _) =>
     match modOf env n with
@@ -322,16 +299,13 @@ def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
     | none => none
   if auditConsts.isEmpty then
     errs := errs ++ [s!"REACH RULE [{pfx}]: no declarations found under {pfx}.Audit.*"]
-  match modOf env allName with
-  | some m =>
-    unless subDirOf pfx m == some "Audit" do
-      errs := errs ++ [s!"REACH RULE [{pfx}]: {allName} must originate in {pfx}.Audit.* (found in {m})"]
-  | none =>
-    errs := errs ++ [s!"REACH RULE [{pfx}]: {allName} not found in any imported {pfx}.Audit.* module"]
+  unless isAuditOrigin env pfx allName do
+    errs := errs ++ [s!"REACH RULE [{pfx}]: {allName} must originate in {pfx}.Audit.*"]
   let roots := allName :: auditConsts
-  let (reach, badReach) := walkReach env pfx roots true
+  let (_, badReach) := walkReach env pfx roots true
   for (a, b) in badReach do
     errs := errs ++ [s!"REACH RULE [{pfx}]: {a} reaches forbidden constant {b}"]
+  let (reachStmt, _) := walkReach env pfx roots false
   -- (3) `audit_complete` existence, type equality to `AllPromises`, and axiom whitelist
   let completeName := pfx ++ `Proofs ++ `audit_complete
   match env.find? completeName, env.find? allName with
@@ -346,7 +320,7 @@ def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
     let badAx := axs.toList.filter fun a => !okAx.contains a
     unless badAx.isEmpty do
       errs := errs ++ [s!"AXIOM RULE [{pfx}]: {completeName} uses forbidden axioms {badAx}"]
-  -- (4) Witness-per-promise check over `AllPromises` conjuncts
+  -- (4) Strict 1-to-1 witness bijection & outermost-∃ witness check over `AllPromises`
   let mut numPromises := 0
   let mut numWitnesses := 0
   match env.find? allName with
@@ -354,7 +328,9 @@ def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
     let conjs := collectAndExprs d.value
     let mut headNames : List Name := []
     for c in conjs do
-      match (stripForalls c).getAppFn with
+      if ← liftTermElabM (hasFalseBinder c) then
+        errs := errs ++ [s!"WITNESS RULE [{pfx}]: conjunct in {allName} has vacuous False hypothesis"]
+      match (stripForalls c).getAppFn.consumeMData with
       | .const n _ => headNames := headNames ++ [n]
       | _ => errs := errs ++ [s!"WITNESS RULE [{pfx}]: unrecognized conjunct in {allName}"]
     let mut seenHeads : NameSet := {}
@@ -381,26 +357,33 @@ def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
         errs := errs ++ [s!"WITNESS RULE [{pfx}]: unpaired witness `{ws}` in {allName}"]
       let wErrs ← checkWitnessBody pfx w
       errs := errs ++ wErrs
+    let witSet : NameSet := witNames.foldl (fun s w => s.insert w) {}
+    for c in conjs do
+      match (stripForalls c).getAppFn.consumeMData with
+      | .const h _ =>
+        if witSet.contains h && hasLeadingForall c then
+          errs := errs ++ [s!"WITNESS RULE [{pfx}]: witness `{h}` in {allName} cannot be wrapped in ∀/→"]
+      | _ => pure ()
   | _ =>
     errs := errs ++ [s!"WITNESS RULE [{pfx}]: {allName} must be a definition bundling promises and witnesses"]
-  -- (5) Surface report table (resolving `.lake/packages/lean-svm/` & failing on missing files)
+  -- (5) Surface report table via `LeanSVM.Svm.Checker.{codeMask, sumAuditedRanges}`
   let mut perDir : Std.HashMap String Nat := {}
   let mut masks : Std.HashMap Name (Array Bool) := {}
-  let mut svmLines : Std.HashMap Name (Std.HashSet Nat) := {}
-  for n in reach.toList do
+  let mut svmRanges : Array (Name × Name × Nat × Nat) := #[]
+  let mut svmModSet : NameSet := {}
+  for n in reachStmt.toList do
     if let some m := modOf env n then
       if auditedSdkReachMods.contains m then
-        if let some (a, b) ← rangeOf n then
-          let mut s := svmLines.getD m {}
-          for l in [a:b+1] do
-            s := s.insert l
-          svmLines := svmLines.insert m s
+        svmModSet := svmModSet.insert m
+        match ← rangeOf n with
+        | some (a, b) => svmRanges := svmRanges.push (n, m, a, b)
+        | none =>
+          errs := errs ++ [s!"SURFACE RULE [{pfx}]: missing declaration range for reachable {n} in {m}"]
   for m in mods do
     let inProgDir := match subDirOf pfx m with
       | some d => ["Impl", "Audit", "Proofs", "Abi"].contains d
       | none => false
-    let inSvmReached := svmLines.contains m
-    if inProgDir || inSvmReached then
+    if inProgDir || svmModSet.contains m then
       let fp := srcPath m
       if ← fp.pathExists then
         let src ← IO.FS.readFile fp
@@ -410,12 +393,8 @@ def collectAuditErrors (pfx : Name) : CommandElabM (List String × String) := do
           perDir := perDir.insert d (perDir.getD d 0 + countCode mask)
       else
         errs := errs ++ [s!"SURFACE RULE [{pfx}]: missing source file {fp} for tracked module {m}"]
-  let mut svmAud : Nat := 0
-  for (m, s) in svmLines.toList do
-    let mask := masks.getD m #[]
-    for l in s.toList do
-      if mask.getD (l - 1) false then
-        svmAud := svmAud + 1
+  let (svmAud, rangeErrs) := sumAuditedRanges pfx masks svmRanges.toList
+  errs := errs ++ rangeErrs
   let implLoc := perDir.getD "Impl" 0
   let audLoc := perDir.getD "Audit" 0
   let proofsLoc := perDir.getD "Proofs" 0
@@ -434,16 +413,16 @@ def runAudit (pfx : Name) (strict : Bool) : CommandElabM Unit := do
     if strict then logError e else logWarning e
   logInfo summary
 
-elab "#audit_check " pfx:ident : command =>
+elab "#core_audit_check " pfx:ident : command =>
   runAudit pfx.getId true
 
-elab "#audit_report " pfx:ident : command =>
+elab "#core_audit_report " pfx:ident : command =>
   runAudit pfx.getId false
 
 /-! ### Negative Self-Tests: Rules 1, 2 (Imported Def + Thm Leak), 3, 4 & `codeMask` -/
 
 #eval show CommandElabM Unit from do
-  -- (A) `codeMask` mixed code + comment tests
+  -- (A) `LeanSVM.Svm.Checker.codeMask` mixed code, comment, and multiline string tests
   let sample := String.intercalate "\n"
     [ "-- pure comment"
     , "def x := 1 -- trailing comment"
@@ -467,9 +446,9 @@ elab "#audit_report " pfx:ident : command =>
     , ("Rule 2b (imported thm-value proof leak)", "leakyThm reaches forbidden constant")
     , ("Rule 3 (wrong audit_complete type)", "does not have type")
     , ("Rule 4a (missing witness)", "lacks paired")
-    , ("Rule 4b (trivial True witness)", "trivial True witness")
-    , ("Rule 4c (vacuous False → witness)", "vacuous False")
-    , ("Rule 4d (non-∃ witness)", "contains no existential") ]
+    , ("Rule 4b (trivial True witness)", "TrueWitPromNV has trivial/non-existential body")
+    , ("Rule 4c (vacuous False → witness)", "FalseWitPromNV has trivial/non-existential body")
+    , ("Rule 4d (non-∃ witness)", "NoExistsPromNV has trivial/non-existential body") ]
   for (label, pat) in required do
     unless hasSub pat do
       throwError s!"AuditChecker negative test FAILED for {label} (missing `{pat}` in {errs})"

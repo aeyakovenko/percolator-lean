@@ -1,5 +1,5 @@
 import Percolator.Layout
-import LeanSVM.Verify.VerifiedHandler
+import LeanSVM.Svm.Decl
 
 /-!
 # Percolator.Core.Impl.Core
@@ -82,10 +82,10 @@ def clearMatcherHandler : VerifiedHandler (Fin 2) 1 Unit Unit where
   compute := fun _ _ => Pure.pure ()
   fields  := fun _ _ _ =>
     LeanSVM.Writes.nil
-      |>.put PortfolioHeader.matcherCtxOff 0
-      |>.put (PortfolioHeader.matcherCtxOff + 8) 0
-      |>.put (PortfolioHeader.matcherCtxOff + 16) 0
       |>.put (PortfolioHeader.matcherCtxOff + 24) 0
+      |>.put (PortfolioHeader.matcherCtxOff + 16) 0
+      |>.put (PortfolioHeader.matcherCtxOff + 8) 0
+      |>.put PortfolioHeader.matcherCtxOff 0
   event   := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
 
 /-- Op 22 (`IxOp.setPortfolioMatcher`, 3 accounts `[pfl, owner, matcherCtx]`): owner
@@ -102,10 +102,10 @@ def bindMatcherHandler : VerifiedHandler (Fin 3) 1 Pubkey Pubkey where
   compute := fun k _ => Pure.pure k
   fields  := fun _ _ k =>
     LeanSVM.Writes.nil
-      |>.put PortfolioHeader.matcherCtxOff k.w0
-      |>.put (PortfolioHeader.matcherCtxOff + 8) k.w1
-      |>.put (PortfolioHeader.matcherCtxOff + 16) k.w2
       |>.put (PortfolioHeader.matcherCtxOff + 24) k.w3
+      |>.put (PortfolioHeader.matcherCtxOff + 16) k.w2
+      |>.put (PortfolioHeader.matcherCtxOff + 8) k.w1
+      |>.put PortfolioHeader.matcherCtxOff k.w0
   event   := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
 
 /-- Canonical account list for Op 14 (`IxOp.startWindDown`, permissionless). -/

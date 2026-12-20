@@ -1,5 +1,4 @@
 import Percolator.Core.Impl.Core
-import LeanSVM.Verify.VerifiedCpiHandler
 
 /-!
 # Percolator.Core.Impl.Withdraw
