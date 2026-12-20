@@ -18,4 +18,7 @@ import Percolator.Vault.Proofs.VaultWitnessOp29
 import Percolator.Reward.Audit.Reward
 import Percolator.Reward.Abi.Reward
 import Percolator.Reward.Proofs.Reward
+import Percolator.Governance.Audit.Governance
+import Percolator.Governance.Abi.Governance
+import Percolator.Governance.Proofs.GovernanceNV
 import Percolator.Verify.HygieneCheck

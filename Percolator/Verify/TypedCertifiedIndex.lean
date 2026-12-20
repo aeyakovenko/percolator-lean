@@ -68,7 +68,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .percolatorVault => 72992
   | .insuranceModule => 29352
   | .rewardModule => 38720
-  | .governanceModule => 24912
+  | .governanceModule => 26704
   | .incentivesModule => 38680
   | .oracleAdapter => 25072
   | .oracleAmmMatcher => 35392
@@ -83,7 +83,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .percolatorVault => "0030eca588058c91b90a9953419ef5edc357d18eb82305f53b78b2786809c258"
   | .insuranceModule => "d7bb33e107f13d1e366bbfb612ba0a8fa9a19d328720810e5bd19122e98bcba4"
   | .rewardModule => "db6e906df5170f7b76895d4758ac4bb90e2178b864040d182523b560360cd5b5"
-  | .governanceModule => "3fafe1206ad823152c1b6c02e26ac04c38ac6281ef17f78a57b72397faa3fe9b"
+  | .governanceModule => "327b50f73c69a07915da6420dbb399753774677516a86f3610822cae88804cae"
   | .incentivesModule => "4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5"
   | .oracleAdapter => "63d0b133bfbc4d688cad680e520b0a2bdc82116b404998290cb38c8d2390faa4"
   | .oracleAmmMatcher => "2a227b137fe15f0bbadd12fe8c1175fd8eca1bf997227d48914905dc0479286c"

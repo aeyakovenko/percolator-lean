@@ -104,6 +104,496 @@ abbrev Finalized (s s' : SvmState) (prop realm mint : AccountView) : Prop :=
   supply < 2 * p.yesVotes.toNat ∧ supply / 2 < p.yesVotes.toNat ∧
   (SpanValid (dataPtr prop) GovProposal.size → GovProposal.read s' (dataPtr prop) = { p with passed := 1 } ∧
     WritesOnly s s' [(dataPtr prop, GovProposal.size)])
+private theorem skipAccounts_step {cur nxt : Ptr} {rem : UInt64} {s : SvmState}
+    (hne : rem ≠ 0) (hn : nextCursor cur s = .ok nxt s) :
+    skipAccounts cur rem s = skipAccounts nxt (rem - 1) s := by
+  rw [skipAccounts]
+  simp [hne, Bind.bind, SolanaM.bind, hn]
+
+private theorem u32_bytes_roundtrip (b0 b1 b2 b3 : UInt8) :
+    let u : UInt32 := b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24)
+    u.toUInt16.toUInt8 = b0 ∧ (u.toUInt16 >>> 8).toUInt8 = b1 ∧
+    (u >>> 16).toUInt16.toUInt8 = b2 ∧ ((u >>> 16).toUInt16 >>> 8).toUInt8 = b3 := by
+  have hGe : ∀ (b : UInt8) (k : Nat), 8 ≤ k → b.toBitVec.getLsbD k = false :=
+    fun b k hk => BitVec.getLsbD_of_ge b.toBitVec k hk
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · apply UInt8.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [UInt16.toBitVec_toUInt8, UInt32.toBitVec_toUInt16, UInt32.toBitVec_or,
+      UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_or, hi, show i < 16 by omega, show i < 32 by omega, decide_true, Bool.true_and]
+    simp [hi, show i < 16 by omega, show i < 24 by omega, show i < 32 by omega]
+  · apply UInt8.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [UInt16.toBitVec_toUInt8, UInt16.toBitVec_shiftRight, UInt32.toBitVec_toUInt16,
+      UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32,
+      BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+    simp [hi, show ¬ 8 + i < 8 by omega, show 8 + i < 16 by omega, show i < 16 by omega]
+  · apply UInt8.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [UInt16.toBitVec_toUInt8, UInt32.toBitVec_toUInt16, UInt32.toBitVec_shiftRight,
+      UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32,
+      BitVec.getLsbD_setWidth, hi, show i < 16 by omega, decide_true, Bool.true_and]
+    simp [hi, hGe _ (16 + i) (by omega), hGe _ (16 + i - 8) (by omega), show ¬ 16 + i < 8 by omega,
+      show ¬ 16 + i < 16 by omega, show 16 + i < 24 by omega, show 16 + i < 32 by omega,
+      show i < 32 by omega]
+  · apply UInt8.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    simp only [UInt16.toBitVec_toUInt8, UInt16.toBitVec_shiftRight, UInt32.toBitVec_toUInt16,
+      UInt32.toBitVec_shiftRight, UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft,
+      UInt8.toBitVec_toUInt32, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
+    simp [hi, hGe _ (16 + (8 + i)) (by omega), hGe _ (16 + (8 + i) - 8) (by omega),
+      show 8 + i < 16 by omega, show ¬ 16 + (8 + i) < 8 by omega,
+      show ¬ 16 + (8 + i) < 16 by omega, show ¬ 16 + (8 + i) < 24 by omega,
+      show 16 + (8 + i) < 32 by omega, show 16 + (8 + i) - 24 = i by omega]
+
+private theorem patchPassedWord0_halves (lo hi : UInt32) (st : UInt8) :
+    let w := Percolator.Governance.Impl.patchPassedWord0 (lo.toUInt64 ||| (hi.toUInt64 <<< 32)) st
+    w.toUInt32 = lo ∧ (w >>> 32).toUInt32 = ((hi &&& 0xFFFFFF00) ||| st.toUInt32) := by
+  dsimp only [Percolator.Governance.Impl.patchPassedWord0]
+  have hMaskLow : ∀ (j : Fin 32), (0xFFFFFF00FFFFFFFF#64 : BitVec 64).getLsbD j.val = true := by
+    decide
+  have hMaskHigh : ∀ (j : Fin 32),
+      (0xFFFFFF00FFFFFFFF#64 : BitVec 64).getLsbD (32 + j.val) =
+        (0xFFFFFF00#32 : BitVec 32).getLsbD j.val := by
+    decide
+  constructor
+  · apply UInt32.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hiLt
+    simp only [UInt64.toBitVec_toUInt32, UInt64.toBitVec_or, UInt64.toBitVec_and,
+      UInt64.toBitVec_shiftLeft, UInt32.toBitVec_toUInt64, UInt8.toBitVec_toUInt64,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_or, BitVec.getLsbD_and,
+      hiLt, show i < 64 by omega, decide_true, Bool.true_and]
+    simp [hiLt, show i < 64 by omega, hMaskLow ⟨i, hiLt⟩]
+  · apply UInt32.toBitVec_inj.mp
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hiLt
+    have hGe32 : (lo.toBitVec).getLsbD (32 + i) = false :=
+      BitVec.getLsbD_of_ge lo.toBitVec (32 + i) (by omega)
+    have hMH : (0xFFFFFF00FFFFFFFF#64 : BitVec 64)[32 + i]'(by omega) =
+        (0xFFFFFF00#32 : BitVec 32)[i]'hiLt := hMaskHigh ⟨i, hiLt⟩
+    simp only [UInt64.toBitVec_toUInt32, UInt64.toBitVec_shiftRight, UInt64.toBitVec_or,
+      UInt64.toBitVec_and, UInt64.toBitVec_shiftLeft, UInt32.toBitVec_toUInt64,
+      UInt8.toBitVec_toUInt64, UInt32.toBitVec_or, UInt32.toBitVec_and, UInt8.toBitVec_toUInt32,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_or, BitVec.getLsbD_and,
+      hiLt, decide_true, Bool.true_and]
+    simp [hiLt, show ¬ 32 + i < 32 by omega, show 32 + i < 64 by omega,
+      show i < 64 by omega, hMH]
+
+private theorem writeU32_readU32_eq (s : SvmState) (p : Ptr) :
+    s.writeU32 p (s.readU32 p) = s := by
+  have hb := u32_bytes_roundtrip (s.mem p) (s.mem (p + 1)) (s.mem (p + 2)) (s.mem (p + 3))
+  have h21 : p + 2 + 1 = p + 3 := by
+    rw [UInt64.add_assoc]
+    rfl
+  cases s with
+  | mk mem _ _ _ _ _ _ _ _ _ _ _ =>
+    simp only [SvmState.writeU32, SvmState.writeU16, SvmState.writeU8, SvmState.readU32]
+    congr 1
+    funext a
+    rw [h21, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2]
+    by_cases h3 : a = p + 3
+    · subst h3
+      simp
+    · by_cases h2 : a = p + 2
+      · subst h2
+        simp [beq_iff_eq, h3]
+      · by_cases h1 : a = p + 1
+        · subst h1
+          simp [beq_iff_eq, h3, h2]
+        · by_cases h0 : a = p
+          · subst h0
+            simp [beq_iff_eq, h3, h2, h1]
+          · simp [beq_iff_eq, h3, h2, h1, h0]
+
+private theorem u32_patch_low_byte (b0 b1 b2 b3 st : UInt8) :
+    let u : UInt32 := b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24)
+    ((u &&& (0xFFFFFF00 : UInt32)) ||| st.toUInt32) =
+      st.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24) := by
+  have hGe8 : ∀ (b : UInt8) (k : Nat), 8 ≤ k → b.toBitVec.getLsbD k = false :=
+    fun b k hk => BitVec.getLsbD_of_ge b.toBitVec k hk
+  have hM0 : ∀ (j : Fin 8), (0xFFFFFF00#32 : BitVec 32)[j.val]'(by omega) = false := by decide
+  have hM1 : ∀ (j : Fin 32), 8 ≤ j.val → (0xFFFFFF00#32 : BitVec 32)[j.val] = true := by decide
+  apply UInt32.toBitVec_inj.mp
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hiLt
+  simp only [UInt32.toBitVec_or, UInt32.toBitVec_and, UInt32.toBitVec_shiftLeft,
+    UInt8.toBitVec_toUInt32, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_setWidth,
+    hiLt, decide_true, Bool.true_and]
+  by_cases h8 : i < 8
+  · simp [hM0 ⟨i, h8⟩, h8, hiLt, show i < 16 by omega, show i < 24 by omega]
+  · simp [hM1 ⟨i, hiLt⟩ (show 8 ≤ i by omega), hGe8 _ i (by omega), h8, hiLt]
+
+private theorem writeU64_patchPassedWord0_eq_writeU8 (s : SvmState) (p : Ptr) (st : UInt8) :
+    s.writeU64 p (Percolator.Governance.Impl.patchPassedWord0 (s.readU64 p) st) =
+      s.writeU8 (p + 4) st := by
+  have hh := patchPassedWord0_halves (s.readU32 p) (s.readU32 (p + 4)) st
+  simp only [SvmState.writeU64, SvmState.readU64]
+  rw [hh.1, hh.2, writeU32_readU32_eq]
+  have hPatch : ((s.readU32 (p + 4) &&& (0xFFFFFF00 : UInt32)) ||| st.toUInt32) =
+      st.toUInt32 ||| ((s.mem (p + 4 + 1)).toUInt32 <<< 8) |||
+      ((s.mem (p + 4 + 2)).toUInt32 <<< 16) ||| ((s.mem (p + 4 + 3)).toUInt32 <<< 24) := by
+    unfold SvmState.readU32
+    exact u32_patch_low_byte _ _ _ _ st
+  rw [hPatch]
+  have hb := u32_bytes_roundtrip st (s.mem (p + 4 + 1)) (s.mem (p + 4 + 2)) (s.mem (p + 4 + 3))
+  have h421 : p + 4 + 2 + 1 = p + 4 + 3 := by
+    rw [UInt64.add_assoc]
+    rfl
+  cases s with
+  | mk mem _ _ _ _ _ _ _ _ _ _ _ =>
+    simp only [SvmState.writeU32, SvmState.writeU16, SvmState.writeU8]
+    congr 1
+    funext a
+    rw [h421, hb.1, hb.2.1, hb.2.2.1, hb.2.2.2]
+    by_cases h3 : a = p + 4 + 3
+    · subst h3
+      simp [beq_iff_eq, show p + 4 + 3 ≠ p + 4 by
+        intro heq
+        have := congrArg UInt64.toNat heq
+        rw [UInt64.toNat_add] at this
+        change ((p + 4).toNat + 3) % 2 ^ 64 = (p + 4).toNat at this
+        have hlt := (p + 4).toNat_lt
+        omega]
+    · by_cases h2 : a = p + 4 + 2
+      · subst h2
+        simp [beq_iff_eq, h3, show p + 4 + 2 ≠ p + 4 by
+          intro heq
+          have := congrArg UInt64.toNat heq
+          rw [UInt64.toNat_add] at this
+          change ((p + 4).toNat + 2) % 2 ^ 64 = (p + 4).toNat at this
+          have hlt := (p + 4).toNat_lt
+          omega]
+      · by_cases h1 : a = p + 4 + 1
+        · subst h1
+          simp [beq_iff_eq, h3, h2, show p + 4 + 1 ≠ p + 4 by
+            intro heq
+            have := congrArg UInt64.toNat heq
+            rw [UInt64.toNat_add] at this
+            change ((p + 4).toNat + 1) % 2 ^ 64 = (p + 4).toNat at this
+            have hlt := (p + 4).toNat_lt
+            omega]
+        · by_cases h0 : a = p + 4
+          · subst h0
+            simp [beq_iff_eq, h3, h2, h1]
+          · simp [beq_iff_eq, h3, h2, h1, h0]
+
+private theorem u64_add_no_overflow_of_ge {a b : UInt64} (h : a + b ≥ a) :
+    a.toNat + b.toNat < 2 ^ 64 := by
+  have hle := UInt64.le_iff_toNat_le.mp h
+  rw [UInt64.toNat_add] at hle
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  omega
+
+private theorem u64_sub1_toNat {x : UInt64} (h : 1 ≤ x.toNat) :
+    (x - 1).toNat = x.toNat - 1 := by
+  rw [UInt64.toNat_sub_of_le (a := x) (b := 1) (UInt64.le_iff_toNat_le.mpr (by
+    change 1 ≤ _
+    omega))]
+  rfl
+
+private theorem u64_ne_zero_of_pos {x : UInt64} (h : 1 ≤ x.toNat) : x ≠ 0 :=
+  fun hz => by simp [hz] at h
+
+private theorem skip3_eq {input next next_1 next_2 after : Ptr} {s : SvmState}
+    (hGe : s.readU64 input ≥ 3)
+    (hc0 : nextCursor (firstAccount input) s = .ok next s)
+    (hc1 : nextCursor next s = .ok next_1 s)
+    (hc2 : nextCursor next_1 s = .ok next_2 s)
+    (hsk : skipAccounts next_2 (s.readU64 input - 3) s = .ok after s) :
+    parseIxOnly input s =
+      .ok (s.readU64 input, firstAccount input,
+        { ptr := after + 8, len := s.readU64 after }, after + 8 + s.readU64 after) s := by
+  let num := s.readU64 input
+  have hGe3 : 3 ≤ num.toNat := UInt64.le_iff_toNat_le.mp hGe
+  have h1 := u64_sub1_toNat (x := num) (by omega)
+  have h2 := u64_sub1_toNat (x := num - 1) (by omega)
+  have h3 := u64_sub1_toNat (x := num - 1 - 1) (by omega)
+  have hSub3 : num - 1 - 1 - 1 = num - 3 := by
+    apply UInt64.toNat_inj.mp
+    rw [h3, h2, h1, UInt64.toNat_sub_of_le (a := num) (b := 3) (UInt64.le_iff_toNat_le.mpr hGe3)]
+    change num.toNat - 1 - 1 - 1 = num.toNat - 3
+    omega
+  have hSkip : skipAccounts (firstAccount input) num s = .ok after s := by
+    rw [skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc0,
+      skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc1,
+      skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc2, hSub3]
+    exact hsk
+  unfold parseIxOnly
+  simp [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, numAccounts, rawLoadU64, hSkip, num]
+
+private theorem skip4_eq {input next next_1 next_2 next_3 after : Ptr} {s : SvmState}
+    (hGe : s.readU64 input ≥ 4)
+    (hc0 : nextCursor (firstAccount input) s = .ok next s)
+    (hc1 : nextCursor next s = .ok next_1 s)
+    (hc2 : nextCursor next_1 s = .ok next_2 s)
+    (hc3 : nextCursor next_2 s = .ok next_3 s)
+    (hsk : skipAccounts next_3 (s.readU64 input - 4) s = .ok after s) :
+    parseIxOnly input s =
+      .ok (s.readU64 input, firstAccount input,
+        { ptr := after + 8, len := s.readU64 after }, after + 8 + s.readU64 after) s := by
+  let num := s.readU64 input
+  have hGe4 : 4 ≤ num.toNat := UInt64.le_iff_toNat_le.mp hGe
+  have h1 := u64_sub1_toNat (x := num) (by omega)
+  have h2 := u64_sub1_toNat (x := num - 1) (by omega)
+  have h3 := u64_sub1_toNat (x := num - 1 - 1) (by omega)
+  have h4 := u64_sub1_toNat (x := num - 1 - 1 - 1) (by omega)
+  have hSub4 : num - 1 - 1 - 1 - 1 = num - 4 := by
+    apply UInt64.toNat_inj.mp
+    rw [h4, h3, h2, h1, UInt64.toNat_sub_of_le (a := num) (b := 4) (UInt64.le_iff_toNat_le.mpr hGe4)]
+    change num.toNat - 1 - 1 - 1 - 1 = num.toNat - 4
+    omega
+  have hSkip : skipAccounts (firstAccount input) num s = .ok after s := by
+    rw [skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc0,
+      skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc1,
+      skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc2,
+      skipAccounts_step (u64_ne_zero_of_pos (by omega)) hc3, hSub4]
+    exact hsk
+  unfold parseIxOnly
+  simp [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, numAccounts, rawLoadU64, hSkip, num]
+
+private theorem mem_eq_u32 {s1 s2 : SvmState} {p : Ptr} {off : UInt64}
+    (h0 : s1.mem (p + off) = s2.mem (p + off))
+    (h1 : s1.mem (p + off + 1) = s2.mem (p + off + 1))
+    (h2 : s1.mem (p + off + 2) = s2.mem (p + off + 2))
+    (h3 : s1.mem (p + off + 3) = s2.mem (p + off + 3)) :
+    s1.readU32 (p + off) = s2.readU32 (p + off) := by
+  simp only [SvmState.readU32, h0, h1, h2, h3]
+
+private theorem mem_eq_u64 {s1 s2 : SvmState} {p : Ptr} {off : UInt64}
+    (h : ∀ j : Nat, j < 8 → s1.mem (p + off + UInt64.ofNat j) = s2.mem (p + off + UInt64.ofNat j)) :
+    s1.readU64 (p + off) = s2.readU64 (p + off) := by
+  have h0 : s1.mem (p + off) = s2.mem (p + off) := by simpa using h 0 (by omega)
+  have h1 : s1.mem (p + off + 1) = s2.mem (p + off + 1) := h 1 (by omega)
+  have h2 : s1.mem (p + off + 2) = s2.mem (p + off + 2) := h 2 (by omega)
+  have h3 : s1.mem (p + off + 3) = s2.mem (p + off + 3) := h 3 (by omega)
+  have h4 : s1.mem (p + off + 4) = s2.mem (p + off + 4) := h 4 (by omega)
+  have h5 : s1.mem (p + off + 4 + 1) = s2.mem (p + off + 4 + 1) := by
+    rw [UInt64.add_assoc]
+    exact h 5 (by omega)
+  have h6 : s1.mem (p + off + 4 + 2) = s2.mem (p + off + 4 + 2) := by
+    rw [UInt64.add_assoc]
+    exact h 6 (by omega)
+  have h7 : s1.mem (p + off + 4 + 3) = s2.mem (p + off + 4 + 3) := by
+    rw [UInt64.add_assoc]
+    exact h 7 (by omega)
+  simp only [SvmState.readU64, SvmState.readU32, h0, h1, h2, h3, h4, h5, h6, h7]
+
+private theorem mem_eq_pubkey {s1 s2 : SvmState} {p : Ptr} {off : UInt64}
+    (h : ∀ j : Nat, j < 32 → s1.mem (p + off + UInt64.ofNat j) = s2.mem (p + off + UInt64.ofNat j)) :
+    readPubkey s1 (p + off) = readPubkey s2 (p + off) := by
+  unfold readPubkey
+  have hw : ∀ k : Nat, k < 4 →
+      s1.readU64 (p + off + UInt64.ofNat (8 * k)) = s2.readU64 (p + off + UInt64.ofNat (8 * k)) := by
+    intro k hk
+    apply mem_eq_u64 (p := p + off) (off := UInt64.ofNat (8 * k))
+    intro j hj
+    rw [UInt64.add_assoc, ← UInt64.ofNat_add]
+    exact h (8 * k + j) (by omega)
+  have w0 : s1.readU64 (p + off) = s2.readU64 (p + off) := by simpa using hw 0 (by omega)
+  have w1 : s1.readU64 (p + off + 8) = s2.readU64 (p + off + 8) := hw 1 (by omega)
+  have w2 : s1.readU64 (p + off + 16) = s2.readU64 (p + off + 16) := hw 2 (by omega)
+  have w3 : s1.readU64 (p + off + 24) = s2.readU64 (p + off + 24) := hw 3 (by omega)
+  simp only [w0, w1, w2, w3]
+
+private theorem govProposal_read_congr {s1 s2 : SvmState} {p : Ptr}
+    (hEq : ∀ k : Nat, k < GovProposal.size.toNat →
+      s1.mem (p + UInt64.ofNat k) = s2.mem (p + UInt64.ofNat k)) :
+    GovProposal.read s1 p = GovProposal.read s2 p := by
+  have hOff : ∀ (off : UInt64) (j : Nat), off.toNat + j < GovProposal.size.toNat →
+      s1.mem (p + off + UInt64.ofNat j) = s2.mem (p + off + UInt64.ofNat j) := by
+    intro off j hlt
+    have hSum : off + UInt64.ofNat j = UInt64.ofNat (off.toNat + j) := by
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.toNat_ofNat']
+      have : off.toNat + j < 144 := hlt
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [UInt64.add_assoc, hSum]
+    exact hEq (off.toNat + j) hlt
+  unfold GovProposal.read
+  congr 1
+  · exact mem_eq_u32 (by simpa using hEq 0 (by decide)) (by simpa using hEq 1 (by decide))
+      (by simpa using hEq 2 (by decide)) (by simpa using hEq 3 (by decide))
+  · exact hEq 4 (by decide)
+  · exact hEq 5 (by decide)
+  · exact hEq 6 (by decide)
+  · exact mem_eq_pubkey fun j hj => hOff GovProposal.realmOff j (by
+      change 8 + j < 144
+      omega)
+  · exact mem_eq_u64 fun j hj => hOff GovProposal.proposalIdOff j (by
+      change 40 + j < 144
+      omega)
+  · exact mem_eq_pubkey fun j hj => hOff GovProposal.targetKeyOff j (by
+      change 48 + j < 144
+      omega)
+  · exact mem_eq_pubkey fun j hj => hOff GovProposal.receiptProgramOff j (by
+      change 80 + j < 144
+      omega)
+  · exact mem_eq_u64 fun j hj => hOff GovProposal.newValueOff j (by
+      change 112 + j < 144
+      omega)
+  · exact mem_eq_u64 fun j hj => hOff GovProposal.votingEndSlotOff j (by
+      change 120 + j < 144
+      omega)
+  · exact mem_eq_u64 fun j hj => hOff GovProposal.snapshotSupplyOff j (by
+      change 128 + j < 144
+      omega)
+  · exact mem_eq_u64 fun j hj => hOff GovProposal.yesVotesOff j (by
+      change 136 + j < 144
+      omega)
+
+private theorem u64_add_ne_of_ne {p a b : UInt64} (hne : a ≠ b) : p + a ≠ p + b := by
+  intro heq
+  apply hne
+  apply UInt64.toNat_inj.mp
+  have hNat := congrArg UInt64.toNat heq
+  rw [UInt64.toNat_add, UInt64.toNat_add] at hNat
+  have hp := p.toNat_lt
+  have ha := a.toNat_lt
+  have hb := b.toNat_lt
+  omega
+
+private theorem govProposal_read_writeU8_passed {s s1 : SvmState} {p : Ptr} {st : UInt8}
+    (hEq : ∀ k : Nat, k < GovProposal.size.toNat →
+      s1.mem (p + UInt64.ofNat k) = s.mem (p + UInt64.ofNat k)) :
+    GovProposal.read (s1.writeU8 (p + 4) st) p = { GovProposal.read s p with passed := st } := by
+  have hNe : ∀ k : Nat, k < GovProposal.size.toNat → k ≠ 4 →
+      (s1.writeU8 (p + 4) st).mem (p + UInt64.ofNat k) = s.mem (p + UInt64.ofNat k) := by
+    intro k hk hne
+    have hKNe : UInt64.ofNat k ≠ 4 := by
+      intro heq
+      have hNat := congrArg UInt64.toNat heq
+      have hk144 : k < 144 := hk
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at hNat
+      exact hne hNat
+    have hDiff : p + UInt64.ofNat k ≠ p + 4 := u64_add_ne_of_ne hKNe
+    simp only [SvmState.writeU8, beq_iff_eq, hDiff, ↓reduceIte]
+    exact hEq k hk
+  have hNeOff : ∀ (off : UInt64) (j : Nat), off.toNat + j < GovProposal.size.toNat →
+      off.toNat + j ≠ 4 →
+      (s1.writeU8 (p + 4) st).mem (p + off + UInt64.ofNat j) = s.mem (p + off + UInt64.ofNat j) := by
+    intro off j hlt hne
+    have hSum : off + UInt64.ofNat j = UInt64.ofNat (off.toNat + j) := by
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat', UInt64.toNat_ofNat']
+      have : off.toNat + j < 144 := hlt
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    rw [UInt64.add_assoc, hSum]
+    exact hNe (off.toNat + j) hlt hne
+  have hMag : (s1.writeU8 (p + 4) st).readU32 p = s.readU32 p := by
+    have h0 := mem_eq_u32 (s1 := s1.writeU8 (p + 4) st) (s2 := s) (p := p) (off := 0)
+      (by simpa using hNe 0 (by decide) (by omega))
+      (by simpa using hNe 1 (by decide) (by omega))
+      (by simpa using hNe 2 (by decide) (by omega))
+      (by simpa using hNe 3 (by decide) (by omega))
+    simpa [UInt64.add_zero] using h0
+  have hPas : (s1.writeU8 (p + 4) st).readU8 (p + GovProposal.passedOff) = st := by
+    simp [SvmState.readU8, SvmState.writeU8, GovProposal.passedOff]
+  have hAct : (s1.writeU8 (p + 4) st).readU8 (p + GovProposal.actionKindOff) =
+      s.readU8 (p + GovProposal.actionKindOff) := hNe 5 (by decide) (by omega)
+  have hTgk : (s1.writeU8 (p + 4) st).readU8 (p + GovProposal.targetKindOff) =
+      s.readU8 (p + GovProposal.targetKindOff) := hNe 6 (by decide) (by omega)
+  have hRlm : readPubkey (s1.writeU8 (p + 4) st) (p + GovProposal.realmOff) =
+      readPubkey s (p + GovProposal.realmOff) :=
+    mem_eq_pubkey fun j hj => hNeOff GovProposal.realmOff j (by
+      change 8 + j < 144
+      omega) (by
+      change 8 + j ≠ 4
+      omega)
+  have hPid : (s1.writeU8 (p + 4) st).readU64 (p + GovProposal.proposalIdOff) =
+      s.readU64 (p + GovProposal.proposalIdOff) :=
+    mem_eq_u64 fun j hj => hNeOff GovProposal.proposalIdOff j (by
+      change 40 + j < 144
+      omega) (by
+      change 40 + j ≠ 4
+      omega)
+  have hTgt : readPubkey (s1.writeU8 (p + 4) st) (p + GovProposal.targetKeyOff) =
+      readPubkey s (p + GovProposal.targetKeyOff) :=
+    mem_eq_pubkey fun j hj => hNeOff GovProposal.targetKeyOff j (by
+      change 48 + j < 144
+      omega) (by
+      change 48 + j ≠ 4
+      omega)
+  have hRcp : readPubkey (s1.writeU8 (p + 4) st) (p + GovProposal.receiptProgramOff) =
+      readPubkey s (p + GovProposal.receiptProgramOff) :=
+    mem_eq_pubkey fun j hj => hNeOff GovProposal.receiptProgramOff j (by
+      change 80 + j < 144
+      omega) (by
+      change 80 + j ≠ 4
+      omega)
+  have hVal : (s1.writeU8 (p + 4) st).readU64 (p + GovProposal.newValueOff) =
+      s.readU64 (p + GovProposal.newValueOff) :=
+    mem_eq_u64 fun j hj => hNeOff GovProposal.newValueOff j (by
+      change 112 + j < 144
+      omega) (by
+      change 112 + j ≠ 4
+      omega)
+  have hEnd : (s1.writeU8 (p + 4) st).readU64 (p + GovProposal.votingEndSlotOff) =
+      s.readU64 (p + GovProposal.votingEndSlotOff) :=
+    mem_eq_u64 fun j hj => hNeOff GovProposal.votingEndSlotOff j (by
+      change 120 + j < 144
+      omega) (by
+      change 120 + j ≠ 4
+      omega)
+  have hSnp : (s1.writeU8 (p + 4) st).readU64 (p + GovProposal.snapshotSupplyOff) =
+      s.readU64 (p + GovProposal.snapshotSupplyOff) :=
+    mem_eq_u64 fun j hj => hNeOff GovProposal.snapshotSupplyOff j (by
+      change 128 + j < 144
+      omega) (by
+      change 128 + j ≠ 4
+      omega)
+  have hYes : (s1.writeU8 (p + 4) st).readU64 (p + GovProposal.yesVotesOff) =
+      s.readU64 (p + GovProposal.yesVotesOff) :=
+    mem_eq_u64 fun j hj => hNeOff GovProposal.yesVotesOff j (by
+      change 136 + j < 144
+      omega) (by
+      change 136 + j ≠ 4
+      omega)
+  simp only [GovProposal.read, GovProposal.magicOff, UInt64.add_zero,
+    hMag, hPas, hAct, hTgk, hRlm, hPid, hTgt, hRcp, hVal, hEnd, hSnp, hYes]
+
+private theorem spanValid_frame_mem {s s1 : SvmState} {p : Ptr}
+    (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hF : SymExec.SymFrame (fun _ => False) s s1)
+    (hV : SpanValid p GovProposal.size) :
+    ∀ k : Nat, k < GovProposal.size.toNat →
+      s1.mem (p + UInt64.ofNat k) = s.mem (p + UInt64.ofNat k) := by
+  intro k hk
+  apply hF.mem
+  rintro (hLt | hFalse)
+  · have hAbove := hV.1
+    have hNoWrap := hV.2
+    have hk144 : k < 144 := hk
+    have hNoW : p.toNat + 144 < 2 ^ 64 := hNoWrap
+    rw [UInt64.toNat_add, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)] at hLt
+    omega
+  · exact hFalse
+
+private theorem disjoint_ne_off4 {p q : Ptr} {k : Nat}
+    (hVp : SpanValid p GovProposal.size) (hVq : SpanValid q GovProposal.size)
+    (hApart : spansDisjoint p GovProposal.size q GovProposal.size)
+    (hk : k < GovProposal.size.toNat) : p + UInt64.ofNat k ≠ q + 4 := by
+  intro heq
+  have hNat := congrArg UInt64.toNat heq
+  have hNp : p.toNat + 144 < 2 ^ 64 := hVp.2
+  have hNq : q.toNat + 144 < 2 ^ 64 := hVq.2
+  have hk144 : k < 144 := hk
+  have h4 : (4 : UInt64).toNat = 4 := rfl
+  rw [UInt64.toNat_add, UInt64.toNat_add, UInt64.toNat_ofNat', h4,
+    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hNat
+  rcases hApart with hL | hR
+  · change p.toNat + 144 ≤ q.toNat at hL
+    omega
+  · change q.toNat + 144 ≤ p.toNat at hR
+    omega
+
 theorem gov_finalize_requires_strict_majority_and_window (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleFinalizeProposal input s = .ok () s') :
@@ -111,12 +601,29 @@ theorem gov_finalize_requires_strict_majority_and_window (input : Ptr) (s s' : S
       parseIxOnly input s = .ok (n, prop, ix, progId) s ∧ nextCursor prop s = .ok realm s ∧
       nextCursor realm s = .ok mint s ∧ Finalized s s' prop realm mint := by
   refine ⟨by cpi_free, ?_⟩
-  unfold handleFinalizeProposal checkRec at h
+  unfold handleFinalizeProposal LeanSVM.Verify.DslEvent.verifiedBody checkedAdd64Err at h
   svm_symexec h
-  have majority := (strictMajority_iff ..).mp hreq_12
-  exact ⟨_, _, _, _, _, _, hparse, hcursor, hcursor_1, hkey, hkey_1, hadd,
-    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_9, hreq_10, hreq_11, majority,
-    Nat.div_lt_of_lt_mul majority, fun valid => ⟨by svm_struct_update, by close_writes_only hframe⟩⟩
+  have hparse := skip3_eq hreq hcursor hcursor_1 hcursor_2 hskipAccounts
+  have hadd := u64_add_no_overflow_of_ge hreq_17
+  have majority := (strictMajority_iff ..).mp hreq_21
+  refine ⟨_, _, _, _, _, _, hparse, hcursor, hcursor_1, hreq_15, hreq_16, hadd,
+    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_18, hreq_19, hreq_20, majority,
+    Nat.div_lt_of_lt_mul majority, fun valid => ⟨?_, by close_writes_only hframe⟩⟩
+  have hEq := spanValid_frame_mem hHi hF₁ valid
+  have hReadEq : s₁.readU64 (dataPtr (firstAccount input)) = s.readU64 (dataPtr (firstAccount input)) := by
+    have h0 := mem_eq_u64 (s1 := s₁) (s2 := s) (p := dataPtr (firstAccount input)) (off := 0) fun j hj => by
+      rw [UInt64.add_zero]
+      exact hEq j (by
+        change j < 144
+        omega)
+    simpa [UInt64.add_zero] using h0
+  have hWrEq : s' = s₁.writeU8 (dataPtr (firstAccount input) + 4) 1 := by
+    rw [hs₂, UInt64.add_zero]
+    dsimp only
+    rw [← hReadEq]
+    exact writeU64_patchPassedWord0_eq_writeU8 s₁ (dataPtr (firstAccount input)) 1
+  rw [hWrEq]
+  exact govProposal_read_writeU8_passed hEq
 /-- What a successful `VetoProposal` checked in `s` and wrote in `s'`. -/
 abbrev Vetoed (s s' : SvmState) (vetoProp origProp realm mint : AccountView) : Prop :=
   let vp := GovProposal.read s (dataPtr vetoProp)
@@ -145,13 +652,59 @@ theorem gov_veto_requires_strict_veto_majority_and_window (input : Ptr) (s s' : 
       nextCursor vetoProp s = .ok origProp s ∧ nextCursor origProp s = .ok realm s ∧
       nextCursor realm s = .ok mint s ∧ Vetoed s s' vetoProp origProp realm mint := by
   refine ⟨by cpi_free, ?_⟩
-  unfold handleVetoProposal finalizeEndSlot checkRec at h
+  unfold handleVetoProposal LeanSVM.Verify.DslEvent.verifiedBody checkedAdd64Err at h
   svm_symexec h
-  have hmaj := (strictVetoMajority_iff ..).mp hreq_19
-  exact ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_12, hkey, hkey_1, hkey_2, hreq_14,
-    hreq_15, hkey_3, hreq_16, hreq_17, hadd, MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_18,
-    hmaj.1, hmaj.2.1, hmaj.2.2, fun validVp validOp apart =>
-      ⟨by svm_struct_update, by svm_struct_update, by close_writes_only hframe⟩⟩
+  simp only [Fin.val_zero, Nat.zero_add] at h
+  svm_symexec h
+  have hparse := skip4_eq hreq hcursor hcursor_1 hcursor_2 hcursor_3 hskipAccounts
+  have hadd := u64_add_no_overflow_of_ge hreq_31
+  have hmaj := (strictVetoMajority_iff ..).mp hreq_33
+  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_14, hreq_23, hreq_24,
+    hreq_25, hreq_27, hreq_28, hreq_26, hreq_29, hreq_30, hadd,
+    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_32, hmaj.1, hmaj.2.1, hmaj.2.2,
+    fun validVp validOp apart => ?_⟩
+  have hEqVp := spanValid_frame_mem hHi hF₁ validVp
+  have hEqOp1 := spanValid_frame_mem hHi hF₁ validOp
+  have hReadVp : s₁.readU64 (dataPtr (firstAccount input)) = s.readU64 (dataPtr (firstAccount input)) := by
+    have h0 := mem_eq_u64 (s1 := s₁) (s2 := s) (p := dataPtr (firstAccount input)) (off := 0) fun j hj => by
+      rw [UInt64.add_zero]
+      exact hEqVp j (by
+        change j < 144
+        omega)
+    simpa [UInt64.add_zero] using h0
+  have hS2Eq : s₂ = s₁.writeU8 (dataPtr (firstAccount input) + 4) 1 := by
+    rw [hs₂, UInt64.add_zero]
+    rw [← hReadVp]
+    exact writeU64_patchPassedWord0_eq_writeU8 s₁ (dataPtr (firstAccount input)) 1
+  have hEqOp : ∀ k : Nat, k < GovProposal.size.toNat →
+      s₂.mem (dataPtr next + UInt64.ofNat k) = s.mem (dataPtr next + UInt64.ofNat k) := by
+    intro k hk
+    rw [hS2Eq]
+    have hNe := disjoint_ne_off4 validOp validVp apart.symm hk
+    simp only [SvmState.writeU8, beq_iff_eq, hNe, ↓reduceIte]
+    exact hEqOp1 k hk
+  have hReadOp : s₂.readU64 (dataPtr next) = s.readU64 (dataPtr next) := by
+    have h0 := mem_eq_u64 (s1 := s₂) (s2 := s) (p := dataPtr next) (off := 0) fun j hj => by
+      rw [UInt64.add_zero]
+      exact hEqOp j (by
+        change j < 144
+        omega)
+    simpa [UInt64.add_zero] using h0
+  have hWrEq : s' = s₂.writeU8 (dataPtr next + 4) 2 := by
+    rw [hs₃, UInt64.add_zero]
+    rw [← hReadOp]
+    exact writeU64_patchPassedWord0_eq_writeU8 s₂ (dataPtr next) 2
+  refine ⟨?_, ?_, by close_writes_only hframe⟩
+  · have hSwap : GovProposal.read s' (dataPtr (firstAccount input)) =
+        GovProposal.read s₂ (dataPtr (firstAccount input)) := by
+      rw [hWrEq]
+      exact govProposal_read_congr fun k hk => by
+        have hNe := disjoint_ne_off4 validVp validOp apart hk
+        simp only [SvmState.writeU8, beq_iff_eq, hNe, ↓reduceIte]
+    rw [hSwap, hS2Eq]
+    exact govProposal_read_writeU8_passed hEqVp
+  · rw [hWrEq]
+    exact govProposal_read_writeU8_passed hEqOp
 /-- What a successful `CastVote` checked in `s` and wrote in `s'`. The vote record sits at the canonical address
     of `[TAG_GOV_VOTE, prop.key, voter.key]`, so a voter has exactly one record per proposal. The signer is the
     escrow owner, the escrow keeps its `amount` and `owner`, and its lock moves to exactly

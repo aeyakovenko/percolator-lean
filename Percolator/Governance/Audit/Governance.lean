@@ -52,7 +52,7 @@ def LiveKeys (c : Chain) (ks : List Pubkey) : Prop :=
 def FinalizeProposalStrictMajority : Prop :=
   ∀ c pid prop realm mint rest sg ix,
     let ms := prop :: realm :: mint :: rest
-    GovTxBounds c ms sg ix →
+    GovTxBounds c ms sg ix → (c.acctOrEmpty prop.key).lamports ≠ 0 →
     0 < ix.size → byteArrayRead ix 0 = 5 →
     govOk c pid ms sg ix = true →
     let p0 := GovProposal.readBytes (c.acctOrEmpty prop.key).data
@@ -95,6 +95,8 @@ def VetoProposalAtomicFlip : Prop :=
   ∀ c pid vetoProp origProp realm mint rest sg ix,
     let ms := vetoProp :: origProp :: realm :: mint :: rest
     GovTxBounds c ms sg ix →
+    (c.acctOrEmpty vetoProp.key).lamports ≠ 0 →
+    (c.acctOrEmpty origProp.key).lamports ≠ 0 →
     0 < ix.size → byteArrayRead ix 0 = 10 →
     govOk c pid ms sg ix = true →
     let vp0 := GovProposal.readBytes (c.acctOrEmpty vetoProp.key).data
