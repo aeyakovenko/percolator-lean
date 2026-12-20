@@ -169,7 +169,7 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
     rw [withFrame_empty_eq, ← dispatch_op7_eq S hPos hOp]
     exact hRun
   obtain ⟨hLen, r, res, _, hEvRd, hEvComp⟩ := withdraw_eval_of_ok S hPos hOp hRun
-  obtain ⟨hSg2, _, _, _, _, _, _, _, _, _, hOwn, _, hMint, hVault, _, _, _, hPosAmt, hrEq⟩ :=
+  obtain ⟨hSg2, _, _, _, _, _, _, _, _, _, hOwn, hTokP, hMint, hVault, hMintOwn, hVaultOwn, _, hPosAmt, hrEq⟩ :=
     (withdrawAction_read_eval_ok_iff _ r).mp hEvRd
   obtain ⟨hCapLe, hAddFit, hMarg, hTcLe, hVbLe, _⟩ := (withdrawCompute_eval_ok_iff r res).mp hEvComp
   obtain ⟨b', _, _, _, _, _, _, hRes, hLegs, _, _, _, _⟩ :=
@@ -206,18 +206,19 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
   rw [hpFound] at hpFound''
   cases hpFound''
   refine ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, d', p', rfl,
-    hPosAmt, hOwn, hSgMem, hVault.symm, hMint.symm, hCapLe', hTcLe', hVbLe', hMargNat,
+    hPosAmt, ⟨hOwn, hCapLe', hMargNat⟩, hSgMem,
+    ⟨hVault.symm, hMint.symm, hTokP, hMintOwn, hVaultOwn⟩,
+    hTcLe', hVbLe',
     hExec ▸ hdFound, hdRead,
     fun hSol => by
       rw [hdRead]
       exact dexSolvent_sub_capital hTcLe' hVbLe' hSol,
-    hExec ▸ hpFound, hpRead, hLegsEq,
-    hExec ▸ hRes.1.others,
-    hExec ▸ hRes.1.othersNone,
+    hExec ▸ hpFound, ⟨hpRead, hLegsEq⟩,
+    ⟨hExec ▸ hRes.1.others, hExec ▸ hRes.1.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hVp := hRes.2 hTok
-      exact ⟨hVp.debit, hVp.credit, hVp.untouched⟩⟩
+      exact ⟨trivial, hVp.debit, hVp.credit, hVp.untouched⟩⟩
 
 theorem withdrawCollateralRejectsUnsigned_proved : WithdrawCollateralRejectsUnsigned := by
   intro c pid dex pfl owner destTok mint vault tok rest sg ix ms S hPos hOp hBad
@@ -799,7 +800,7 @@ private theorem legAt_eq_read_pre {c : Chain} {ms : List TxAccMeta} {sg : List P
 theorem withdrawCollateralIMAtCurrentMarks_proved : WithdrawCollateralIMAtCurrentMarks := by
   intro c pid ms sg ix S hLive hNe22 hPos hOp hOk
   obtain ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, d', p', hMs,
-    _, _, _, _, _, _, _, _, hMargNat, _, _, _, _, _, _⟩ :=
+    _, ⟨_, _, hMargNat⟩, _⟩ :=
     withdrawCollateralBooksAndOwner_proved c pid ms sg ix S hLive hNe22 hPos hOp hOk
   subst hMs
   have hSuc : ∃ post, Percolator.Core.dispatch ACC_MEM_LO

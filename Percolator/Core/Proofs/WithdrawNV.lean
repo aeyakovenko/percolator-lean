@@ -710,7 +710,7 @@ private theorem mk_im_nv {c : Chain} {pid dex pfl owner destTok mint vault mkt :
     unfold coreOk Contract.succeeded
     rw [hEq]
   obtain ⟨dex', pfl', owner', destTok', mint', vault', tok', rest', d', p', hMs,
-    _, _, _, _, _, _, _, _, _, _, _, _, hpFound, hpRead, _⟩ :=
+    _, _, _, _, _, _, _, _, _, hpFound, ⟨hpRead, _⟩, _⟩ :=
     withdrawCollateralBooksAndOwner_proved c pid ms [owner] ix hS hLive hNe22 hPos hOp hOk
   have hMsEq : ms = ⟨dex, true⟩ :: ⟨pfl, true⟩ :: ⟨owner, false⟩ :: ⟨destTok, true⟩ ::
       ⟨mint, false⟩ :: ⟨vault, true⟩ :: ⟨splTokenProgId, false⟩ :: [⟨mkt, false⟩] := rfl
@@ -721,6 +721,7 @@ private theorem mk_im_nv {c : Chain} {pid dex pfl owner destTok mint vault mkt :
   have hFinal : sumOpenExpIm c p0.data ≤
       (PortfolioHeader.readBytes p'.data).capital.toNat +
       (PortfolioHeader.readBytes p0.data).totalLockedMm.toNat := by
+    dsimp only at hpRead
     rw [hpRead, hPflEq, hAmtRead]
     exact hFinalPre
   exact ⟨c, pid, dex, pfl, owner, destTok, mint, vault, mkt, d0, p0, m0, p', amt,
@@ -788,14 +789,14 @@ private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : 
     unfold coreOk Contract.succeeded
     rw [hEq]
   obtain ⟨dex', pfl', owner', destTok', mint', vault', tok', rest', d', p', hMs,
-    _, _, _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hpFound, hpRead, _, _, _, hSpl⟩ :=
+    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hpFound, ⟨hpRead, _⟩, _, hSpl⟩ :=
     withdrawCollateralBooksAndOwner_proved c pid ms [owner] ix hS hLive hNe22 hPos hOp hOk
   have hMsEq : ms = ⟨dex, true⟩ :: ⟨pfl, true⟩ :: ⟨owner, false⟩ :: ⟨destTok, true⟩ ::
       ⟨mint, false⟩ :: ⟨vault, true⟩ :: ⟨splTokenProgId, false⟩ :: [] := rfl
   rw [hMsEq] at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
   have hDexEq : c.acctOrEmpty dex = d0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hPflEq : c.acctOrEmpty pfl = p0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLp
   have hVaultEq : c.acctOrEmpty vault = v0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLv
@@ -803,11 +804,16 @@ private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : 
   refine ⟨c, pid, dex, pfl, owner, destTok, mint, vault, d0, p0, v0, dst0, d', p', v', dst', amt,
     hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLp, hLv, hLdst, hSol0, hOk,
     hdFound, hpFound, hvFound, hdstFound,
-    by rw [hdRead, hAmtRead, hDexEq],
-    by rw [hdRead, hAmtRead, hDexEq],
-    by rw [hpRead, hAmtRead, hPflEq],
-    by rw [hvAmt, hAmtRead, hVaultEq],
-    by rw [hdstAmt, hAmtRead, hDestEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte] at hdRead ⊢
+       rw [hdRead, hAmtRead, hDexEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte] at hdRead ⊢
+       rw [hdRead, hAmtRead, hDexEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte] at hpRead ⊢
+       rw [hpRead, hAmtRead, hPflEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte] at hvAmt ⊢
+       rw [hvAmt, hAmtRead, hVaultEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte] at hdstAmt ⊢
+       rw [hdstAmt, hAmtRead, hDestEq],
     hSolKeep (hDexEq.symm ▸ hSol0)⟩
 
 theorem withdrawCollateralBooksAndOwnerNV_proved : WithdrawCollateralBooksAndOwnerNV := by

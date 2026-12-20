@@ -55,11 +55,6 @@ private theorem dispatch_op8_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pub
   rw [hR, hOp]
   rfl
 
-private theorem cash_withFrame_empty (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) (pid : Pubkey) :
-    withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler) = serializeTx c ms sg ix pid :=
-  rfl
-
 private theorem cash_vaultLive_to_transferFunds {c : Chain} {ms : List TxAccMeta}
     (hL : VaultLive c ms) : ExitViewAuto.TransferFunds c ms :=
   ⟨hL.1, hL.2⟩
@@ -471,14 +466,16 @@ theorem depositCollateralBooksAndOwner_proved : DepositCollateralBooksAndOwner :
       PortfolioHeader.read b.sPre (b.dataPtr 1) := hPre.stRead
   have hPLeq : pC = pLegs := Option.some.inj (hpFound.symm.trans hpLegsFound)
   refine ⟨dex, pfl, owner, srcTok, mint, vault, tok, rest, dC, pC, rfl,
-    hPosAmt, hRdP.symm ▸ hLink, auth.signer, hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
-    hCapOv, hTcOv, hVbOv,
+    hPosAmt, ⟨hRdP.symm ▸ hLink, hCapOv⟩, auth.signer,
+    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
+      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
+    hTcOv, hVbOv,
     hExec ▸ hdFound, hdRead,
     fun hSol => by
       rw [hdRead]
       exact dexSolvent_add_capital hTcOv hVbOv hSol,
-    hExec ▸ hpFound, hpRead,
-    fun j hj => hPLeq ▸ hpLegsEq j hj,
+    hExec ▸ hpFound, ⟨hpRead, fun j hj => hPLeq ▸ hpLegsEq j hj⟩,
+    ⟨hExec ▸ hRes.1.others, hExec ▸ hRes.1.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hS := hRes.1.spl hTok
@@ -542,13 +539,16 @@ theorem depositInsuranceBooksAndSolvency_proved : DepositInsuranceBooksAndSolven
   have hRdD : Dex.readBytes (c.acctOrEmpty dex.key).data = Dex.read b.sPre (b.dataPtr 0) := hPre.dexRead
   have hRdM : Market.readBytes (c.acctOrEmpty mkt.key).data = Market.read b.sPre (b.dataPtr 1) := hPre.stRead
   refine ⟨dex, mkt, depositor, srcTok, mint, vault, tok, rest, dC, mC, rfl,
-    hPosAmt, hRdM.symm ▸ hLink, hRdM.symm ▸ hSt, auth.signer, hRdD.symm ▸ auth.vault,
-    hRdD.symm ▸ auth.quoteMint, hInsOv, hTiOv, hVbOv,
+    hPosAmt, ⟨hRdM.symm ▸ hLink, hRdM.symm ▸ hSt, hInsOv⟩, auth.signer,
+    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
+      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
+    hTiOv, hVbOv,
     hExec ▸ hdFound, hdRead,
     fun hSol => by
       rw [hdRead]
       exact dexSolvent_add_insurance hTiOv hVbOv hSol,
     hExec ▸ hmFound, hmRead,
+    ⟨hExec ▸ hPost.others, hExec ▸ hPost.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hS := hPost.spl hTok
@@ -1044,7 +1044,7 @@ theorem depositCollateralBooksAndOwnerNV_proved : DepositCollateralBooksAndOwner
   have hOp : byteArrayRead (depositCollateralIx 40_000) 0 = IxOp.depositCollateral := by decide
   have hAmtRead : byteArrayReadU64 (depositCollateralIx 40_000) 1 = 40_000 := by decide +kernel
   obtain ⟨dex', pfl', owner', srcTok', mint', vault', tok', rest', d', p', hMs,
-    _, _, _, _, _, _, _, _, hdFound, hdRead, hSolImp, hpFound, hpRead, _, hSpl⟩ :=
+    _, _, _, _, _, _, hdFound, hdRead, hSolImp, hpFound, ⟨hpRead, _⟩, _, hSpl⟩ :=
     depositCollateralBooksAndOwner_proved depColChain abiVaultPid depColMetas [abiWOwnerKey]
       (depositCollateralIx 40_000) S depCol_vaultLive hNe22 hPos hOp hOk
   have hMsEq : depColMetas = ⟨abiDexKey, true⟩ :: ⟨abiWPflKey, true⟩ :: ⟨abiWOwnerKey, false⟩ ::
@@ -1069,11 +1069,16 @@ theorem depositCollateralBooksAndOwnerNV_proved : DepositCollateralBooksAndOwner
     S, depCol_vaultLive, hNe22, hPos, hOp, by decide,
     depCol_lookups.1, depCol_lookups.2.1, depCol_lookups.2.2.2.1, depCol_lookups.2.2.1, hSol0,
     hOk, hdFound, hpFound, hSrcFound, hVFound, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [hdRead, hDexEq, hAmtRead]
-  · rw [hdRead, hDexEq, hAmtRead]
-  · rw [hpRead, hPflEq, hAmtRead]
-  · rw [hSrcAmt, hSrcEq, hAmtRead]
-  · rw [hVAmt, hVaultEq, hAmtRead]
+  · simp only [↓reduceIte] at hdRead ⊢
+    rw [hdRead, hDexEq, hAmtRead]
+  · simp only [↓reduceIte] at hdRead ⊢
+    rw [hdRead, hDexEq, hAmtRead]
+  · simp only [↓reduceIte] at hpRead ⊢
+    rw [hpRead, hPflEq, hAmtRead]
+  · simp only [↓reduceIte] at hSrcAmt ⊢
+    rw [hSrcAmt, hSrcEq, hAmtRead]
+  · simp only [↓reduceIte] at hVAmt ⊢
+    rw [hVAmt, hVaultEq, hAmtRead]
   · exact hSolImp (hDexEq.symm ▸ hSol0)
 
 theorem depositCollateralRejectsUnsignedNV_proved : DepositCollateralRejectsUnsignedNV := by
@@ -1103,7 +1108,7 @@ theorem depositInsuranceBooksAndSolvencyNV_proved : DepositInsuranceBooksAndSolv
   have hOp : byteArrayRead (depositInsuranceIx 40_000) 0 = IxOp.depositInsurance := by decide
   have hAmtRead : byteArrayReadU64 (depositInsuranceIx 40_000) 1 = 40_000 := by decide +kernel
   obtain ⟨dex', mkt', dep', srcTok', mint', vault', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, _, _, _, hdFound, hdRead, hSolImp, hmFound, hmRead, hSpl⟩ :=
+    _, _, _, _, _, _, hdFound, hdRead, hSolImp, hmFound, hmRead, _, hSpl⟩ :=
     depositInsuranceBooksAndSolvency_proved depInsChain abiVaultPid depInsMetas [abiWOwnerKey]
       (depositInsuranceIx 40_000) S depIns_vaultLive hNe22 hPos hOp hOk
   have hMsEq : depInsMetas = ⟨abiDexKey, true⟩ :: ⟨abiWMktKey, true⟩ :: ⟨abiWOwnerKey, false⟩ ::
@@ -1128,11 +1133,16 @@ theorem depositInsuranceBooksAndSolvencyNV_proved : DepositInsuranceBooksAndSolv
     S, depIns_vaultLive, hNe22, hPos, hOp, by decide,
     depIns_lookups.1, depIns_lookups.2.1, depIns_lookups.2.2.2.1, depIns_lookups.2.2.1, hSol0,
     hOk, hdFound, hmFound, hSrcFound, hVFound, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [hdRead, hDexEq, hAmtRead]
-  · rw [hdRead, hDexEq, hAmtRead]
-  · rw [hmRead, hMktEq, hAmtRead]
-  · rw [hSrcAmt, hSrcEq, hAmtRead]
-  · rw [hVAmt, hVaultEq, hAmtRead]
+  · simp only [↓reduceIte] at hdRead ⊢
+    rw [hdRead, hDexEq, hAmtRead]
+  · simp only [↓reduceIte] at hdRead ⊢
+    rw [hdRead, hDexEq, hAmtRead]
+  · simp only [↓reduceIte] at hmRead ⊢
+    rw [hmRead, hMktEq, hAmtRead]
+  · simp only [↓reduceIte] at hSrcAmt ⊢
+    rw [hSrcAmt, hSrcEq, hAmtRead]
+  · simp only [↓reduceIte] at hVAmt ⊢
+    rw [hVAmt, hVaultEq, hAmtRead]
   · exact hSolImp (hDexEq.symm ▸ hSol0)
 
 theorem depositInsuranceRejectsUnsignedNV_proved : DepositInsuranceRejectsUnsignedNV := by

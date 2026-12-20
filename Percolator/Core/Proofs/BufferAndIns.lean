@@ -134,13 +134,6 @@ private theorem bufIns_withdraw_splFacts :
   constructor
   all_goals decide +kernel
 
-private theorem bufIns_add_ok {s : SvmState} {p off amt err : UInt64}
-    (hFit : (s.readU64 (p + off)).toNat + amt.toNat < 2 ^ 64) :
-    addU64AtErr p off amt err s = .ok (s.readU64 (p + off) + amt)
-      (s.writeU64 (p + off) (s.readU64 (p + off) + amt)) :=
-  (addU64AtErr_ok_iff p off amt err (s.readU64 (p + off) + amt) s _).mpr
-    ⟨hFit, rfl, u64_add_toNat_noWrap hFit, rfl⟩
-
 private theorem bufIns_sub_ok {s : SvmState} {p off amt : UInt64}
     (hLe : amt ≤ s.readU64 (p + off)) :
     subU64At p off amt Err.arithmeticOverflow s = .ok (s.readU64 (p + off) - amt)
@@ -190,25 +183,6 @@ private theorem bufIns_custody_ok {s : SvmState} {dData mint vault tok : Ptr}
   refine (bind_ok (fwd_requireKeyEq _ _ _ _ hVault).run).trans ?_
   refine (bind_ok (fwd_requireKeyEq _ _ _ _ (hMintOwn.trans hTok.symm)).run).trans ?_
   exact (fwd_requireKeyEq _ _ _ _ (hVaultOwn.trans hTok.symm)).run
-
-private theorem bufIns_xfer_keep_u64 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    {t : SvmState} (hMem : MemStackOr S.slots.sPre t (transferBalanceWrites (S.slots.slotPtr 3) (S.slots.slotPtr 5)))
-    {k : Fin ms.length} (hNe3 : k.val ≠ 3) (hNe5 : k.val ≠ 5) (hLen : 7 ≤ ms.length)
-    (hFs3 : 72 ≤ (S.slots.acct ⟨3, by omega⟩).data.size)
-    (hFs5 : 72 ≤ (S.slots.acct ⟨5, by omega⟩).data.size)
-    {off : UInt64} (hFit : off.toNat + 8 ≤ (S.slots.acct k).data.size) :
-    t.readU64 (AccountView.dataPtr (S.slots.slotPtr k.val) + off) =
-      S.slots.sPre.readU64 (AccountView.dataPtr (S.slots.slotPtr k.val) + off) := by
-  let s3 : Fin ms.length := ⟨3, by omega⟩
-  let s5 : Fin ms.length := ⟨5, by omega⟩
-  have hWithin := FrameAuto.slot_data_subspan (w := 8) (S.nonDup k) (Nat.le_trans hFit (Nat.le_add_right _ _))
-  have hDirty : MemStackOr S.slots.sPre t (dirtyData S.slots [s3, s5]) :=
-    hMem.weaken (S.transferWrites_dirty (src := s3) (dst := s5) (dirty := [s3, s5])
-      List.mem_cons_self (List.mem_cons_of_mem _ List.mem_cons_self) hFs3 hFs5)
-  exact FrameAuto.MemStackOr.readU64_disjoint hDirty (FrameAuto.slot_spanValid hWithin (S.nonDup k))
-    (Avoids.clean_slot (dirty := [s3, s5]) hWithin (S.nonDup k)
-      (by simp [s3, s5, Fin.ext_iff, hNe3, hNe5]))
 
 /-- Unified constructive forward execution for Op 9 (`k = 0`) and Op 25 (`k = 1`) via direct linear peel. -/
 private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArray}
@@ -1003,23 +977,27 @@ private theorem mk_wIns_nv {c : Chain} {pid dex mkt insAuth destTok mint vault :
       (withdrawInsuranceIx amt) = true) :
     WithdrawInsuranceBooksAndAuthNV := by
   obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, _, hSpl⟩ :=
+    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
     withdrawInsuranceBooksAndAuth_proved c pid (withdrawInsuranceMetas dex mkt insAuth destTok mint vault)
       [insAuth] (withdrawInsuranceIx amt) hS hLive hNe22 hPos hOp hOk
   unfold withdrawInsuranceMetas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLm
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLv
   have hDestEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLdst
+  simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
   exact ⟨c, pid, dex, mkt, insAuth, destTok, mint, vault, d0, m0, v0, dst0, d', m', v', dst'', amt,
     hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLm, hLv, hLdst, hSol0, hOk,
     hdFound, hmFound, hvFound, hdstFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_ti ..).1, hDexEq, hAmtRead],
-    by rw [congrArg Dex.totalInsurance hdRead, (dex_with_vb_ti ..).2, hDexEq, hAmtRead],
-    by rw [congrArg Market.insurance hmRead, mkt_with_ins, hMktEq, hAmtRead],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_ti ..).1, hDexEq, hAmtRead],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Dex.totalInsurance hdRead, (dex_with_vb_ti ..).2, hDexEq, hAmtRead],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Market.insurance hmRead, mkt_with_ins, hMktEq, hAmtRead],
     by rw [hvAmt, hVaultEq, hAmtRead],
     by rw [hdstAmt, hDestEq, hAmtRead], hSolKeep (hDexEq.symm ▸ hSol0)⟩
 
@@ -1057,7 +1035,7 @@ private theorem mk_dBuf_nv {c : Chain} {pid dex mkt depositor srcTok mint vault 
       (depositBufferIx amt) = true) :
     DepositBufferBooksAndSolvencyNV := by
   obtain ⟨dex', mkt', dep', src', mint', vault', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, _, hSpl⟩ :=
+    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
     depositBufferBooksAndSolvency_proved c pid (depositBufferMetas dex mkt depositor srcTok mint vault)
       [depositor] (depositBufferIx amt) hS hLive hNe22 hPos hOp hOk
   unfold depositBufferMetas at hMs
@@ -1068,12 +1046,16 @@ private theorem mk_dBuf_nv {c : Chain} {pid dex mkt depositor srcTok mint vault 
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLm
   have hSrcEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLsrc
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLv
+  simp only [↓reduceIte] at hdRead hmRead hsrcAmt hvAmt
   exact ⟨c, pid, dex, mkt, depositor, srcTok, mint, vault, d0, m0, src0, v0, d', m', src'', v', amt,
     hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLm, hLsrc, hLv, hSol0, hOk,
     hdFound, hmFound, hsrcFound, hvFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
-    by rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
-    by rw [congrArg Market.buffer hmRead, mkt_with_buf, hMktEq, hAmtRead],
+    by simp only [↓reduceIte]
+       rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
+    by simp only [↓reduceIte]
+       rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
+    by simp only [↓reduceIte]
+       rw [congrArg Market.buffer hmRead, mkt_with_buf, hMktEq, hAmtRead],
     by rw [hsrcAmt, hSrcEq, hAmtRead],
     by rw [hvAmt, hVaultEq, hAmtRead], hSolKeep (hDexEq.symm ▸ hSol0)⟩
 
@@ -1111,23 +1093,27 @@ private theorem mk_wBuf_nv {c : Chain} {pid dex mkt bufAuth destTok mint vault :
       (withdrawBufferIx amt) = true) :
     WithdrawBufferBooksAndAuthNV := by
   obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, _, hSpl⟩ :=
+    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
     withdrawBufferBooksAndAuth_proved c pid (withdrawBufferMetas dex mkt bufAuth destTok mint vault)
       [bufAuth] (withdrawBufferIx amt) hS hLive hNe22 hPos hOp hOk
   unfold withdrawBufferMetas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLm
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLv
   have hDestEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLdst
+  simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
   exact ⟨c, pid, dex, mkt, bufAuth, destTok, mint, vault, d0, m0, v0, dst0, d', m', v', dst'', amt,
     hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLm, hLv, hLdst, hSol0, hOk,
     hdFound, hmFound, hvFound, hdstFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
-    by rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
-    by rw [congrArg Market.buffer hmRead, mkt_with_buf, hMktEq, hAmtRead],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Market.buffer hmRead, mkt_with_buf, hMktEq, hAmtRead],
     by rw [hvAmt, hVaultEq, hAmtRead],
     by rw [hdstAmt, hDestEq, hAmtRead], hSolKeep (hDexEq.symm ▸ hSol0)⟩
 
@@ -1165,14 +1151,14 @@ private theorem mk_cRew_nv {c : Chain} {pid dex mkt rewAuth mint vault destTok :
     (hOk : coreOk c pid (claimRewardMetas dex mkt rewAuth mint vault destTok) [rewAuth]
       (claimRewardIx amt) = true) :
     ClaimRewardBooksAndAuthNV := by
-  obtain ⟨dex', mkt', auth', mint', vault', dst', tok', rest', d', m', hMs,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, _, hSpl⟩ :=
+  obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
+    _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
     claimRewardBooksAndAuth_proved c pid (claimRewardMetas dex mkt rewAuth mint vault destTok)
       [rewAuth] (claimRewardIx amt) hS hLive hNe22 hPos hOp hOk
   unfold claimRewardMetas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLm
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLv
@@ -1182,12 +1168,16 @@ private theorem mk_cRew_nv {c : Chain} {pid dex mkt rewAuth mint vault destTok :
       else byteArrayReadU64 (claimRewardIx amt) 1) = amt := by
     rw [hAmtRead, hAmtNe0]
     rfl
-  exact ⟨c, pid, dex, mkt, rewAuth, mint, vault, destTok, d0, m0, v0, dst0, d', m', v', dst'', amt,
+  simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
+  exact ⟨c, pid, dex, mkt, rewAuth, destTok, mint, vault, d0, m0, v0, dst0, d', m', v', dst'', amt,
     hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLm, hLv, hLdst, hSol0, hOk,
     hdFound, hmFound, hvFound, hdstFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tr ..).1, hClaimEq, hDexEq],
-    by rw [congrArg Dex.totalRewards hdRead, (dex_with_vb_tr ..).2, hClaimEq, hDexEq],
-    by rw [congrArg Market.rewardAccrued hmRead, mkt_with_rew, hClaimEq, hMktEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tr ..).1, hClaimEq, hDexEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Dex.totalRewards hdRead, (dex_with_vb_tr ..).2, hClaimEq, hDexEq],
+    by simp only [Bool.false_eq_true, ↓reduceIte]
+       rw [congrArg Market.rewardAccrued hmRead, mkt_with_rew, hClaimEq, hMktEq],
     by rw [hvAmt, hClaimEq, hVaultEq],
     by rw [hdstAmt, hClaimEq, hDestEq], hSolKeep (hDexEq.symm ▸ hSol0)⟩
 
@@ -1202,12 +1192,12 @@ theorem claimRewardRejectsUnauthorizedNV_proved : ClaimRewardRejectsUnauthorized
   have hPos : 0 < (claimRewardIx 40_000).size := by decide
   have hOp : byteArrayRead (claimRewardIx 40_000) 0 = IxOp.claimReward := by decide
   obtain ⟨hFail, hKeep⟩ := claimRewardRejectsUnauthorized_proved bufInsChain abiVaultPid
-    ⟨abiDexKey, true⟩ ⟨abiWMktKey, true⟩ ⟨abiWOwnerKey, false⟩ ⟨abiWMintKey, false⟩
-    ⟨abiVaultKey, true⟩ ⟨abiWDestKey, true⟩ ⟨splTokenProgId, false⟩ [] [] (claimRewardIx 40_000)
+    ⟨abiDexKey, true⟩ ⟨abiWMktKey, true⟩ ⟨abiWOwnerKey, false⟩ ⟨abiWDestKey, true⟩
+    ⟨abiWMintKey, false⟩ ⟨abiVaultKey, true⟩ ⟨splTokenProgId, false⟩ [] [] (claimRewardIx 40_000)
     S hPos hOp (Or.inl (by simp))
   have hSignedOk := coreOk_of_dispatch_ok op21_dispatch_ok.choose_spec
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWMintKey, abiVaultKey,
-    abiWDestKey, bufInsMktAcct, 40_000, S, hPos, hOp, bufIns_lookups.2.1,
+  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, bufInsMktAcct, 40_000, S, hPos, hOp, bufIns_lookups.2.1,
     bufIns_data_props.rewRec, hFail, hKeep, hSignedOk⟩
 
 /-- Master completeness proof for all 4 `BufferAndIns` VaultOps opcodes (8 promises + 8 NVs). -/

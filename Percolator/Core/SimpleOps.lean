@@ -272,10 +272,8 @@ def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
   PortfolioHeader.copy_owner fData (AccountView.keyPtr owner)
 
 /-- Start a permissionless wind-down when the market oracle is stale (op 14). -/
-def handleStartWindDown (input : Ptr) : SolanaM Unit := do
-  let (mkt, ix, pid) ← LeanSVM.Verify.unpack1 input PErr.aliasedAccounts
-  unroll_handler [Impl.startWindDownHandler, Impl.marketSpec]
-    (Impl.startWindDownHandler.run Kernels.getClockSlot ⟨fun _ => mkt, ix, pid⟩)
+def handleStartWindDown (input : Ptr) : SolanaM Unit :=
+  dsl_entry Impl.startWindDownHandler Kernels.getClockSlot PErr.aliasedAccounts input
 
 /-- Resolve a wind-down market once all open interest and active legs are cleared (op 16). -/
 def handleResolveMarket (input : Ptr) : SolanaM Unit := do

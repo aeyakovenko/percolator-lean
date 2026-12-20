@@ -243,23 +243,46 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
       (if b.tx.sPre.slot ≥ pre.lastOracleSlot then b.tx.sPre.slot - pre.lastOracleSlot else 0) >
         pre.maxStaleness ∧ Market.read t b.mktData = {pre with status := STATUS_WINDDOWN} ∧
       MemStackOr b.tx.sPre t (inSpan b.mktData Market.size) := by
-  have hDef : handleStartWindDown ACC_MEM_LO (serializeTx c metas signers ix p) =
-      (do
-        let (mkt, ixSlice, pid) ← LeanSVM.Verify.unpack1 ACC_MEM_LO PErr.aliasedAccounts
-        Core.Impl.startWindDownHandler.run Core.Kernels.getClockSlot ⟨fun _ => mkt, ixSlice, pid⟩)
-        (serializeTx c metas signers ix p) := rfl
-  rw [hDef] at run
-  obtain ⟨⟨mkt, ixSlice, pid⟩, s1, hUnp, run⟩ := (bind_ok_iff ..).mp run
-  obtain ⟨rfl, b1, hNd1, hMkt, hIxEq, hPidEq⟩ := unpack1_bundle bounds hUnp
+  have hBody : handleStartWindDown ACC_MEM_LO =
+      Core.Impl.startWindDownHandler.entry Core.Kernels.getClockSlot PErr.aliasedAccounts ACC_MEM_LO :=
+    LeanSVM.Verify.DslEvent.verifiedBody_eq _ _
+  rw [hBody] at run
+  unfold LeanSVM.Verify.DslEvent.VerifiedHandlerEv.entry at run
+  obtain ⟨cur, s1, hPref, run⟩ := (bind_ok_iff ..).mp run
+  have hPref' := hPref
+  unfold VerifiedHandler.parsePrefixStrict VerifiedHandler.parseSlotsStrict at hPref'
+  obtain ⟨num, _, ⟨hNumEq, rfl⟩, hPref'⟩ := via hPref' (rawLoadU64_ok_iff ..).mp
+  obtain ⟨hGe1, hPref'⟩ := LeanSVM.Verify.bind_require_ok hPref'
+  have hHv := serializeTx_valid_input_of_bounds c metas signers ix p bounds
+  have hNumNat : num.toNat = metas.length := by
+    rw [hNumEq, hHv.numAccsEq, txAccSpecs_length,
+      UInt64.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt bounds.1 (by decide))]
+  have hLen1 : 1 ≤ metas.length := by
+    rw [← hNumNat]
+    exact UInt64.le_iff_toNat_le.mp (decide_eq_true_eq.mp hGe1)
   let tx := mkCanonBundle (progId := p) bounds (Nat.le_refl metas.length)
-  have hNd0 : tx.nonDup ⟨0, b1.hLen⟩ = true := by
-    have h := b1.hNonDup 0 (hNd1 0)
-    exact congrArg (!·) h
-  have hMkt' : mkt = tx.slotPtr 0 := hMkt
-  have hIx' : ixSlice = tx.ixSlice := hIxEq
-  have hPid' : pid = tx.progIdPtr := hPidEq
-  subst hMkt' hIx' hPid'
-  let idx : Fin 1 → Fin metas.length := fun _ => ⟨0, b1.hLen⟩
+  have hNd0 : tx.nonDup ⟨0, hLen1⟩ = true := by
+    cases metas with
+    | nil => simp at hLen1
+    | cons _ _ => rfl
+  let idx : Fin 1 → Fin metas.length := VerifiedHandler.prefixIndex 1 hLen1
+  have hNdIdx : ∀ j : Fin 1, tx.nonDup (idx j) = true := fun j => by
+    have hj : idx j = ⟨0, hLen1⟩ := Fin.ext (by
+      change j.val = 0
+      omega)
+    rw [hj]
+    exact hNd0
+  have hPrefVal := VerifiedHandler.parsePrefixStrict_valid_mem (s := tx.sPre) 1 PErr.aliasedAccounts tx hLen1
+    hNdIdx rfl
+  have hEqPair := hPref.symm.trans hPrefVal
+  injection hEqPair with hCurEq hs1Eq
+  subst hCurEq hs1Eq
+  have hUnp : LeanSVM.Verify.unpack1 ACC_MEM_LO PErr.aliasedAccounts (serializeTx c metas signers ix p) =
+      .ok (tx.slotPtr 0, tx.ixSlice, tx.progIdPtr) tx.sPre :=
+    (TxForward.fwd_unpack1 tx PErr.aliasedAccounts hLen1 (fun i hi => by
+      have hi0 : i = ⟨0, hLen1⟩ := Fin.ext (Nat.lt_one_iff.mp hi)
+      rw [hi0]
+      exact hNd0)).run
   let x := Query.inputs c metas signers ix p idx
   have hRoom : MathSpecs.StackRoom tx.sPre 41 := by
     change 41 ≤ STACK_MEM_HI.toNat ∧ STACK_MEM_HI.toNat ≤ STACK_MEM_HI.toNat
@@ -268,10 +291,10 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
     (by decide : STACK_MEM_HI.toNat % 8 = 0)
   let wClk := Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot tx.sPre)
   have hPost := Core.Impl.startWindDownHandler.backward_ok Percolator.Verify.WindDown.bounded
-    (x := x) (cur := ⟨fun _ => tx.slotPtr 0, tx.ixSlice, tx.progIdPtr⟩)
+    (x := x) (cur := Query.slotCursor tx idx)
     (s := tx.sPre) (w := wClk) (post := t) (slot := tx.sPre.slot)
     tx.ixSlice_len_toNat
-    (fun hIx => Query.decodeSlots tx idx (fun _ => hNd0) (MemStackOr.refl _ _) hIx)
+    (fun hIx => Query.decodeSlots tx idx hNdIdx (MemStackOr.refl _ _) hIx)
     hClkFwd.1.run run
   obtain ⟨hIx1, hSat, hDist, hRest⟩ := hPost
   have hM := hSat (0, Core.Impl.marketSpec) (by simp [Core.Impl.startWindDownHandler])
@@ -282,15 +305,15 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
     | error _ => simp [hRd, hCp] at hRest
     | ok w0' =>
       simp only [hRd, hCp] at hRest
-      have hEv : Core.Impl.startWindDownHandler.toUpdate.eval x tx.sPre.slot =
-          .ok [(Market.magicOff, w0')] := by
-        rw [Query.Update.eval_ok]
+      have hEv : Core.Impl.startWindDownHandler.toUpdateEv.eval x tx.sPre.slot =
+          .ok ([(Market.magicOff, w0')], LeanSVM.Verify.DslEvent.DeclEvent.silent) := by
+        rw [LeanSVM.Verify.DslEvent.UpdateEv.eval_ok_iff]
         exact ⟨hIx1, a, (VerifiedHandler.guardedRead_eval_ok_iff ..).mpr ⟨hSat, hDist, hRd⟩,
-          w0', hCp, rfl⟩
-      obtain ⟨_, hWr, hOwn, hSz, hMag, hAct, hStale, hFsEq⟩ :=
-        (Percolator.Verify.WindDown.allowed x tx.sPre.slot _).mp hEv
+          w0', hCp, rfl, rfl⟩
+      obtain ⟨_, hWr, hOwn, hSz, hMag, hAct, hStale, hFsEq, _⟩ :=
+        (Percolator.Verify.WindDown.allowed x tx.sPre.slot _ _).mp hEv
       have hW0'Eq := (Prod.mk.inj (List.cons.inj hFsEq).1).2
-      have hDec := Query.decodeSlots tx idx (fun _ => hNd0) (MemStackOr.refl _ _) hIx1
+      have hDec := Query.decodeSlots tx idx hNdIdx (MemStackOr.refl _ _) hIx1
       have hStartUnp : StartWindDownAccs.unpack ACC_MEM_LO tx.sPre =
           .ok (tx.slotPtr 0, tx.ixSlice, tx.progIdPtr) tx.sPre := by
         unfold StartWindDownAccs.unpack
@@ -366,7 +389,7 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
           · exact hF
         exact hClock y hNotStk
       have hMemEq : t.mem = (wClk.writeU8 (b.mktData + Market.statusOff) STATUS_WINDDOWN).mem := by
-        rw [hRest, hW0'Eq]
+        rw [hRest.1, hW0'Eq]
         simp only [Core.Impl.startWindDownHandler, LeanSVM.Writes.put,
           LeanSVM.Writes.nil, Contract.writeWords, Market.magicOff, u64_add_0]
         rw [hW0Eq]
@@ -495,7 +518,7 @@ theorem handleInitPortfolio_spec {c metas signers ix p t} (bounds : AgaveTxBound
     (funded : ExistingFunded c metas)
     (run : handleInitPortfolio ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
     type_of% ((initPortfolio_effect bounds funded run).1) := (initPortfolio_effect bounds funded run).1
-private theorem clearMatcher_bounded : Core.Impl.clearMatcherHandler.toUpdate.Bounded :=
+private theorem clearMatcher_bounded : Core.Impl.clearMatcherHandler.toUpdateEv.Bounded :=
   Core.Impl.clearMatcherHandler.bounded
     (fun p hp => by
       simp only [Core.Impl.clearMatcherHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -507,7 +530,7 @@ private theorem clearMatcher_bounded : Core.Impl.clearMatcherHandler.toUpdate.Bo
       refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
         ⟨⟨hP.fits (by decide) (by decide), trivial⟩, fun _ _ => trivial⟩⟩⟩)
 
-private theorem bindMatcher_bounded : Core.Impl.bindMatcherHandler.toUpdate.Bounded :=
+private theorem bindMatcher_bounded : Core.Impl.bindMatcherHandler.toUpdateEv.Bounded :=
   Core.Impl.bindMatcherHandler.bounded
     (fun p hp => by
       simp only [Core.Impl.bindMatcherHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -684,7 +707,7 @@ theorem setPortfolioMatcher_effect {c metas signers ix p t} (bounds : AgaveTxBou
           simp [x, Query.inputs, idx, List.getElem?_eq_getElem (show 2 < metas.length by omega)]
         refine ⟨b, tx.acct ⟨0, by omega⟩, hOld, hP.owner, hSzNat, hP.tag 0 MAGIC_PORTFOLIO rfl,
           hP.writable rfl, decide_eq_true_eq.mp hOwnEq, hSig, hSpan, ?_⟩
-        rw [hRest, ← hK2]
+        rw [hRest.1, ← hK2]
         exact writeWords_pubkey_mem (b.tx.dataPtr 0) PortfolioHeader.matcherCtxOff (x.key 2) b.tx.sPre
     · rename_i hLt3
       have h2Le : metas.length ≤ 2 :=
@@ -764,7 +787,7 @@ theorem setPortfolioMatcher_effect {c metas signers ix p t} (bounds : AgaveTxBou
           rfl
         refine ⟨b, tx.acct ⟨0, by omega⟩, hOld, hP.owner, hSzNat, hP.tag 0 MAGIC_PORTFOLIO rfl,
           hP.writable rfl, decide_eq_true_eq.mp hOwnEq, hSig, hSpan, ?_⟩
-        rw [hRest, hKNone]
+        rw [hRest.1, hKNone]
         exact writeWords_pubkey_mem (b.tx.dataPtr 0) PortfolioHeader.matcherCtxOff Pubkey.zero b.tx.sPre
   obtain ⟨b, old, hold, hProg, size, hMagic, writable, hAuth, hSig, hv, hMemEq⟩ := hCore
   have nd0 := b.allNonDup 0

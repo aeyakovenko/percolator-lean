@@ -42,15 +42,32 @@ theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 <
     Verified (startWindDownHandler.model (marketInput first) c.slot) (fun _ _ => False)
       ⟨pid, metas, signers⟩ c S.slots.sPre
       (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, first⟩])
-      (startWindDownHandler.toUpdate.Written (marketInput first) c.slot (dp₀ S) S.slots.sPre) := by
-  refine startWindDownHandler.toUpdate.verify layout bounded S (fun _ => ⟨0, first⟩) STACK_MEM_HI c.slot
-    ((fwd_clock_of Core.Kernels.getClockSlot) _ (S.room (by decide))
-      (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1 ?_
-  have h := TxForward.fwd_unpack1 S.slots PErr.aliasedAccounts first (fun _ _ => rfl)
+      (startWindDownHandler.toUpdateEv.WrittenEv (marketInput first) c.slot (dp₀ S)
+        (Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot S.slots.sPre))) := by
+  have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
+    (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1
+  refine startWindDownHandler.toUpdateEv.verifySlots layout bounded S.slots (fun _ => ⟨0, first⟩)
+    (fun _ => S.nonDup ⟨0, first⟩) STACK_MEM_HI c.slot hClk ?_
+  have hBody : handleStartWindDown ACC_MEM_LO =
+      startWindDownHandler.entry Core.Kernels.getClockSlot PErr.aliasedAccounts ACC_MEM_LO :=
+    LeanSVM.Verify.DslEvent.verifiedBody_eq _ _
+  have hPref := VerifiedHandler.parsePrefixStrict_valid_mem (s := S.slots.sPre) 1 PErr.aliasedAccounts
+    S.slots first (fun j => by
+      have hj : VerifiedHandler.prefixIndex 1 first j = ⟨0, first⟩ := Fin.ext (by
+        change j.val = 0
+        omega)
+      rw [hj]
+      exact S.nonDup ⟨0, first⟩) rfl
   refine (dispatch_route S tag.1).trans ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans ?_)
   change handleStartWindDown ACC_MEM_LO S.slots.sPre = _
-  unfold handleStartWindDown
-  rw [CheckedDispatch.bind_ok h.run]
+  rw [hBody]
+  unfold LeanSVM.Verify.DslEvent.VerifiedHandlerEv.entry
+  rw [CheckedDispatch.bind_ok hPref]
+  have hIdx : VerifiedHandler.prefixIndex 1 first = fun _ : Fin 1 => ⟨0, first⟩ :=
+    funext fun j => Fin.ext (by
+      change j.val = 0
+      omega)
+  rw [hIdx]
   rfl
 
 theorem windDown_refines (S : LocalTxSetup c metas signers ix pid) (first : 0 < metas.length)
@@ -76,7 +93,10 @@ theorem op14_startWindDown_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       Market.readBytes a'.data = { Market.readBytes a.data with status := STATUS_WINDDOWN } := by
   have wr := S.metaWritable ⟨0, Nat.one_pos⟩ rfl
   have lookup : c.acctOrEmpty mktKey = a := acctOrEmpty_of_lookup ha
-  have ok := permissionless ix tag.1 ha ho hs hm active stale
+  have live : a.lamports ≠ 0 := by
+    have h0 := funded ⟨0, Nat.one_pos⟩ (by simp [windDownMetas, metaIsWritable])
+    simpa [windDownMetas, lookup] using h0
+  have ok := (permissionless ix tag.1 ha ho live hs hm active stale).1
   obtain ⟨⟨⟩, t, cert, _⟩ := (windDown_verified S Nat.one_pos tag).forward ok
   have p := constructive_local_step (P := P) S (fun _ h => nomatch h) cert.run cert.mem (by svm_slots_writable) funded
   have run := cert.run

@@ -24,6 +24,7 @@ Kernel-pure proofs for REAL compiled `Percolator.Core.dispatch`:
 namespace Percolator.Core.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward
 open LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.ExitViewAuto LeanSVM.Verify.CheckedDispatch
@@ -33,7 +34,7 @@ open Percolator.Verify.PromiseCoreWindDownCranksFwd
 
 /-! ### 1. `VerifiedHandler` Safety Extractors -/
 
-theorem startWindDown_safe : startWindDownHandler.toUpdate.Safe :=
+theorem startWindDown_safe : startWindDownHandler.toUpdateEv.Safe :=
   startWindDownHandler.safe (specT := marketSpec) (by simp [startWindDownHandler]) rfl rfl
     (fun _ _ _ _ _ _ _ _ _ f hf => by
       simp only [startWindDownHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_singleton] at hf
@@ -41,7 +42,7 @@ theorem startWindDown_safe : startWindDownHandler.toUpdate.Safe :=
       dsimp only [marketSpec]
       decide)
 
-theorem clearMatcher_safe : clearMatcherHandler.toUpdate.Safe :=
+theorem clearMatcher_safe : clearMatcherHandler.toUpdateEv.Safe :=
   clearMatcherHandler.safe (specT := portfolioSpec) (by simp [clearMatcherHandler]) rfl rfl
     (fun _ _ _ _ _ _ _ _ _ f hf => by
       simp only [clearMatcherHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil,
@@ -51,7 +52,7 @@ theorem clearMatcher_safe : clearMatcherHandler.toUpdate.Safe :=
         dsimp only [portfolioSpec]
         decide)
 
-theorem bindMatcher_safe : bindMatcherHandler.toUpdate.Safe :=
+theorem bindMatcher_safe : bindMatcherHandler.toUpdateEv.Safe :=
   bindMatcherHandler.safe (specT := portfolioSpec) (by simp [bindMatcherHandler]) rfl rfl
     (fun _ _ _ _ _ _ _ _ _ f hf => by
       simp only [bindMatcherHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil,
@@ -61,7 +62,7 @@ theorem bindMatcher_safe : bindMatcherHandler.toUpdate.Safe :=
         dsimp only [portfolioSpec]
         decide)
 
-private theorem clearMatcher_bounded : clearMatcherHandler.toUpdate.Bounded :=
+private theorem clearMatcher_bounded : clearMatcherHandler.toUpdateEv.Bounded :=
   clearMatcherHandler.bounded
     (fun p hp => by
       simp only [clearMatcherHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -73,7 +74,7 @@ private theorem clearMatcher_bounded : clearMatcherHandler.toUpdate.Bounded :=
       refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
         ⟨⟨hP.fits (by decide) (by decide), trivial⟩, fun _ _ => trivial⟩⟩⟩)
 
-private theorem bindMatcher_bounded : bindMatcherHandler.toUpdate.Bounded :=
+private theorem bindMatcher_bounded : bindMatcherHandler.toUpdateEv.Bounded :=
   bindMatcherHandler.bounded
     (fun p hp => by
       simp only [bindMatcherHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -104,6 +105,8 @@ private def trivPolicy : AgavePolicy :=
   ⟨fun _ => False, fun _ => False, fun _ => True, fun _ => False, fun _ => True⟩
 
 theorem startWindDownPermissionless_proved : StartWindDownPermissionless := by
+  refine ⟨fun c pid ms sg ix hLen _ S hIx hOp =>
+      startWindDown_handler_refines_dispatch S hLen ⟨hIx, hOp⟩, ?_⟩
   intro c pid mktKey ix a ms S hIx hOp ha hOwn hLam hSz hMag hAct hStale
   have hFund : Funded c ms := by
     intro i _
@@ -136,15 +139,15 @@ theorem startWindDownRejectsFresh_proved : StartWindDownRejectsFresh := by
   have hEnH : (startWindDownHandler.model
       (Query.inputs c ms sg ix pid (prefixIndex 1 (by simp [ms]))) c.slot).Enabled
       (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty ↔
-      ∃ fs, startWindDownHandler.toUpdate.eval
-        (Query.inputs c ms sg ix pid (prefixIndex 1 (by simp [ms]))) c.slot = .ok fs :=
-    startWindDownHandler.toUpdate.enabled startWindDown_safe (prefixIndex 1 (by simp [ms])) c.slot
+      ∃ fs ev, startWindDownHandler.toUpdateEv.eval
+        (Query.inputs c ms sg ix pid (prefixIndex 1 (by simp [ms]))) c.slot = .ok (fs, ev) :=
+    Percolator.Verify.WindDown.updateEv_enabled startWindDown_safe (prefixIndex 1 (by simp [ms])) c.slot
   have hDis : ¬ (startWindDownHandler.model
       (Query.inputs c ms sg ix pid (prefixIndex 1 (by simp [ms]))) c.slot).Enabled
       (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
     rw [hEnH]
-    rintro ⟨fs, hEval⟩
-    obtain ⟨_, _, _, _, _, hAct, hStale, _⟩ := (Percolator.Verify.WindDown.allowed ..).mp hEval
+    rintro ⟨fs, ev, hEval⟩
+    obtain ⟨_, _, _, _, _, hAct, hStale, _, _⟩ := (Percolator.Verify.WindDown.allowed ..).mp hEval
     have hEq : (Query.inputs c ms sg ix pid (prefixIndex 1 (by simp [ms]))).acct 0 =
         c.acctOrEmpty mkt.key := rfl
     rw [hEq] at hAct hStale
@@ -190,8 +193,8 @@ private theorem mkSignerSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
     magic    := fun _ _ h => by cases h
     tag      := fun _ _ h => by cases h }
 
-private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contract.Words) :
-    clearMatcherHandler.toUpdate.eval x 0 = .ok fs ↔
+private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contract.Words) (ev : DeclEvent) :
+    clearMatcherHandler.toUpdateEv.eval x 0 = .ok (fs, ev) ↔
       1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
       UInt64.ofNat (x.acct 0).data.size = PflOff.size ∧
       byteArrayReadU32 (x.acct 0).data 0 = MAGIC_PORTFOLIO ∧
@@ -200,24 +203,25 @@ private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contra
       fs = [(PortfolioHeader.matcherCtxOff, 0),
             (PortfolioHeader.matcherCtxOff + 8, 0),
             (PortfolioHeader.matcherCtxOff + 16, 0),
-            (PortfolioHeader.matcherCtxOff + 24, 0)] := by
-  rw [Query.Update.eval_ok]
-  simp only [VerifiedHandler.toUpdate, guardedRead_eval_ok_iff, clearMatcherHandler,
+            (PortfolioHeader.matcherCtxOff + 24, 0)] ∧
+      ev = DeclEvent.silent := by
+  rw [UpdateEv.eval_ok_iff]
+  simp only [VerifiedHandlerEv.toUpdateEv, guardedRead_eval_ok_iff, clearMatcherHandler,
     List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const]
   constructor
-  · rintro ⟨hIx, _, ⟨⟨hP, hS, _⟩, hRead⟩, _, _, rfl⟩
+  · rintro ⟨hIx, _, ⟨⟨hP, hS, _⟩, hRead⟩, _, _, rfl, rfl⟩
     svm_query_ok [PortfolioHeader.ownerOff] at hRead
     obtain ⟨_, hSz, hOwnEq⟩ := hRead
     exact ⟨hIx, hP.writable rfl, hP.owner, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
-      hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl⟩
-  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl⟩
+      hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl, rfl⟩
+  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl, rfl⟩
     refine ⟨hIx, (), ⟨⟨mkPortfolioSpecSat hWr hOwn hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
-      (), rfl, rfl⟩
+      (), rfl, rfl, rfl⟩
     svm_query_ok [PortfolioHeader.ownerOff]
     exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
 
-private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contract.Words) :
-    bindMatcherHandler.toUpdate.eval x 0 = .ok fs ↔
+private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contract.Words) (ev : DeclEvent) :
+    bindMatcherHandler.toUpdateEv.eval x 0 = .ok (fs, ev) ↔
       1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
       UInt64.ofNat (x.acct 0).data.size = PflOff.size ∧
       byteArrayReadU32 (x.acct 0).data 0 = MAGIC_PORTFOLIO ∧
@@ -226,22 +230,23 @@ private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contrac
       fs = [(PortfolioHeader.matcherCtxOff, (x.key 2).w0),
             (PortfolioHeader.matcherCtxOff + 8, (x.key 2).w1),
             (PortfolioHeader.matcherCtxOff + 16, (x.key 2).w2),
-            (PortfolioHeader.matcherCtxOff + 24, (x.key 2).w3)] := by
-  rw [Query.Update.eval_ok]
-  simp only [VerifiedHandler.toUpdate, guardedRead_eval_ok_iff, bindMatcherHandler,
+            (PortfolioHeader.matcherCtxOff + 24, (x.key 2).w3)] ∧
+      ev = DeclEvent.silent := by
+  rw [UpdateEv.eval_ok_iff]
+  simp only [VerifiedHandlerEv.toUpdateEv, guardedRead_eval_ok_iff, bindMatcherHandler,
     List.forall_mem_cons, List.not_mem_nil, false_implies, forall_const]
   constructor
-  · rintro ⟨hIx, k, ⟨⟨hP, hS, _⟩, hRead⟩, k', hComp, rfl⟩
+  · rintro ⟨hIx, k, ⟨⟨hP, hS, _⟩, hRead⟩, k', hComp, rfl, rfl⟩
     svm_query_ok [readKey, PortfolioHeader.ownerOff] at hRead
     obtain ⟨_, hSz, hOwnEq, hK⟩ := hRead
     have hKeq : k = k' := Except.ok.inj hComp
     subst hKeq
     subst hK
     exact ⟨hIx, hP.writable rfl, hP.owner, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
-      hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl⟩
-  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl⟩
+      hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl, rfl⟩
+  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl, rfl⟩
     refine ⟨hIx, x.key 2, ⟨⟨mkPortfolioSpecSat hWr hOwn hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
-      x.key 2, rfl, rfl⟩
+      x.key 2, rfl, rfl, rfl⟩
     svm_query_ok [readKey, PortfolioHeader.ownerOff]
     exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
 
@@ -255,8 +260,9 @@ theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMe
       (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid Core.dispatch ms sg ix).accts := by
   refine Contract.refines (prog := Core.dispatch) (ix := ix)
-    (clearMatcherHandler.toUpdate.verify clearMatcher_safe clearMatcher_bounded S
-      (prefixIndex 2 (by omega)) STACK_MEM_HI 0 (TxForward.fwd_pure S.slots.sPre 0) ?_).valid
+    (clearMatcherHandler.toUpdateEv.verifySlots clearMatcher_safe clearMatcher_bounded S.slots
+      (prefixIndex 2 (by omega)) (fun j => S.nonDup (prefixIndex 2 (by omega) j)) STACK_MEM_HI 0
+      (TxForward.fwd_pure S.slots.sPre 0) ?_).valid
   change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = _
   rw [dispatch_op22 S hTag.1 hTag.2]
   have hNum : Input.numAccounts ACC_MEM_LO S.slots.sPre = .ok 2 S.slots.sPre := by
@@ -298,8 +304,9 @@ theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMet
       (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid Core.dispatch ms sg ix).accts := by
   refine Contract.refines (prog := Core.dispatch) (ix := ix)
-    (bindMatcherHandler.toUpdate.verify bindMatcher_safe bindMatcher_bounded S
-      (prefixIndex 3 hLen) STACK_MEM_HI 0 (TxForward.fwd_pure S.slots.sPre 0) ?_).valid
+    (bindMatcherHandler.toUpdateEv.verifySlots bindMatcher_safe bindMatcher_bounded S.slots
+      (prefixIndex 3 hLen) (fun j => S.nonDup (prefixIndex 3 hLen j)) STACK_MEM_HI 0
+      (TxForward.fwd_pure S.slots.sPre 0) ?_).valid
   change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = _
   rw [dispatch_op22 S hTag.1 hTag.2]
   have hNum : Input.numAccounts ACC_MEM_LO S.slots.sPre =
@@ -340,13 +347,13 @@ theorem setMatcherRejectsUnsigned_proved : SetMatcherRejectsUnsigned := by
   · have hRef := setMatcher_bind_handler_refines_dispatch S hLen3 ⟨hIx, hOp⟩
     let x := Query.inputs c ms sg ix pid (prefixIndex 3 hLen3)
     have hEn : (bindMatcherHandler.model x 0).Enabled (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty ↔
-        ∃ fs, bindMatcherHandler.toUpdate.eval x 0 = .ok fs :=
-      bindMatcherHandler.toUpdate.enabled bindMatcher_safe (prefixIndex 3 hLen3) 0
+        ∃ fs ev, bindMatcherHandler.toUpdateEv.eval x 0 = .ok (fs, ev) :=
+      Percolator.Verify.WindDown.updateEv_enabled bindMatcher_safe (prefixIndex 3 hLen3) 0
     have hDis : ¬ (bindMatcherHandler.model x 0).Enabled
         (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
       rw [hEn]
-      rintro ⟨fs, hEv⟩
-      obtain ⟨_, _, _, _, _, hSig, _, _⟩ := (bindMatcher_eval_ok_iff ..).mp hEv
+      rintro ⟨fs, ev, hEv⟩
+      obtain ⟨_, _, _, _, _, hSig, _, _, _⟩ := (bindMatcher_eval_ok_iff ..).mp hEv
       exact hNotSig (decide_eq_true_eq.mp hSig)
     exact Query.Update.outcome_rollback_of_disabled hDis hRef
   · have hLen2 : ms.length = 2 := by
@@ -355,51 +362,15 @@ theorem setMatcherRejectsUnsigned_proved : SetMatcherRejectsUnsigned := by
     have hRef := setMatcher_clear_handler_refines_dispatch S hLen2 ⟨hIx, hOp⟩
     let x := Query.inputs c ms sg ix pid (prefixIndex 2 (by omega))
     have hEn : (clearMatcherHandler.model x 0).Enabled (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty ↔
-        ∃ fs, clearMatcherHandler.toUpdate.eval x 0 = .ok fs :=
-      clearMatcherHandler.toUpdate.enabled clearMatcher_safe (prefixIndex 2 (by omega)) 0
+        ∃ fs ev, clearMatcherHandler.toUpdateEv.eval x 0 = .ok (fs, ev) :=
+      Percolator.Verify.WindDown.updateEv_enabled clearMatcher_safe (prefixIndex 2 (by omega)) 0
     have hDis : ¬ (clearMatcherHandler.model x 0).Enabled
         (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := by
       rw [hEn]
-      rintro ⟨fs, hEv⟩
-      obtain ⟨_, _, _, _, _, hSig, _, _⟩ := (clearMatcher_eval_ok_iff ..).mp hEv
+      rintro ⟨fs, ev, hEv⟩
+      obtain ⟨_, _, _, _, _, hSig, _, _, _⟩ := (clearMatcher_eval_ok_iff ..).mp hEv
       exact hNotSig (decide_eq_true_eq.mp hSig)
     exact Query.Update.outcome_rollback_of_disabled hDis hRef
-
-private theorem words_apply_ne (tgt k : Pubkey) (hNe : k ≠ tgt) (db : HandlerContract.AccountDb) :
-    ∀ fs : Contract.Words, (Contract.words tgt fs).apply db k = db k
-  | [] => rfl
-  | f :: rest => by
-    have hSub := words_apply_ne tgt k hNe ((Contract.store tgt f.1.toNat (u64ToLeBytes f.2)).apply db) rest
-    simp only [Contract.words, Contract.apply] at hSub ⊢
-    rw [hSub]
-    simp [hNe]
-
-private theorem commit_untouched_of_handler {ι : Type} {l : UInt64} {ρ α : Type}
-    (h : VerifiedHandler ι l ρ α) {x : Query.Inputs ι} {slot : UInt64}
-    {s : LeanSVM.Verify.HandlerContract.Scope} {c : Chain} (hLive : Live c s.metas)
-    (hEn : (h.model x slot).Enabled (fun _ _ => False) s c.acctOrEmpty)
-    {k : Pubkey} (hNe : k ≠ x.key h.target) :
-    (h.model x slot).commit s c k = c.accts k := by
-  simp only [Contract.commit]
-  by_cases hWr : metaIsWritable s.metas k = true
-  · simp only [hWr, ↓reduceIte]
-    have hApp : (h.model x slot).apply c.acctOrEmpty k = c.acctOrEmpty k := by
-      rw [VerifiedHandler.model, Query.Update.model]
-      cases hEv : h.toUpdate.eval x slot with
-      | error e =>
-        rw [VerifiedHandler.model, Query.Update.model, hEv] at hEn
-        simp [Query.Update.contract, Contract.Enabled] at hEn
-      | ok fs =>
-        simp only [Query.Update.contract, VerifiedHandler.toUpdate]
-        exact words_apply_ne (x.key h.target) k hNe c.acctOrEmpty fs
-    rw [hApp]
-    cases hc : c.accts k with
-    | none => simp [Chain.acctOrEmpty, hc]
-    | some ak =>
-      have hLam : ak.lamports ≠ 0 := hLive k hWr ak hc
-      rw [acctOrEmpty_of_lookup hc]
-      simp [hLam]
-  · simp [hWr]
 
 theorem setMatcher_backward_proved :
     ∀ c pid ms sg ix,
@@ -413,8 +384,7 @@ theorem setMatcher_backward_proved :
         PortfolioHeader.readBytes a'.data =
           { PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data with
             matcherCtx := (ms[2]?.map TxAccMeta.key).getD Pubkey.zero } ∧
-        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data ∧
-        (∀ k, k ≠ pfl.key → (runCore c pid ms sg ix).accts k = c.accts k) := by
+        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data := by
   intro c pid ms sg ix S hLive hIx hOp hOk
   cases hRun : Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
   | err e t =>
@@ -433,32 +403,13 @@ theorem setMatcher_backward_proved :
       simp [runCore, executeChainTxn, hRun]
     refine ⟨ms[0]'(by omega), ms[1]'(by omega), a',
       List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-      ?_, hSig, hExec ▸ hk0 ▸ hFound, ?_, ?_, ?_⟩
+      ?_, hSig, hExec ▸ hk0 ▸ hFound, ?_, ?_⟩
     · rw [hk0, hk1, acctOrEmpty_of_lookup hOld]
       exact hOwn
     · rw [hk0, acctOrEmpty_of_lookup hOld]
       exact hHdr
     · rw [hk0, acctOrEmpty_of_lookup hOld]
       exact hSlots
-    · intro k hNe
-      by_cases hLen3 : 3 ≤ ms.length
-      · have hRef := setMatcher_bind_handler_refines_dispatch S hLen3 ⟨hIx, hOp⟩
-        have hEn := hRef.1.mp hOk
-        have hCom := hRef.2
-        have hOkD : Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre) = true := hOk
-        rw [hOkD] at hCom
-        change (executeChainTxn c pid Core.dispatch ms sg ix).accts k = c.accts k
-        rw [hCom]
-        exact commit_untouched_of_handler bindMatcherHandler hLive hEn hNe
-      · have hLenEq2 : ms.length = 2 := by omega
-        have hRef := setMatcher_clear_handler_refines_dispatch S hLenEq2 ⟨hIx, hOp⟩
-        have hEn := hRef.1.mp hOk
-        have hCom := hRef.2
-        have hOkD : Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre) = true := hOk
-        rw [hOkD] at hCom
-        change (executeChainTxn c pid Core.dispatch ms sg ix).accts k = c.accts k
-        rw [hCom]
-        exact commit_untouched_of_handler clearMatcherHandler hLive hEn hNe
 
 /-- Forward execution of Op 22 (`handleSetPortfolioMatcher`) on 3 accounts `[pfl, owner, matcher]`. -/
 theorem setMatcher_forward_proved :
@@ -474,8 +425,7 @@ theorem setMatcher_forward_proved :
       (∃ a', (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
         PortfolioHeader.readBytes a'.data =
           { PortfolioHeader.readBytes a.data with matcherCtx := matcherKey } ∧
-        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) ∧
-      (∀ k, k ≠ pflKey → (runCore c pid ms [ownerKey] ix).accts k = c.accts k) := by
+        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) := by
   intro c pid pflKey ownerKey matcherKey ix a ms S hIx hOp ha hOwn hLam hSz hMag hPflOwn
   have hLen3 : 3 ≤ ms.length := by simp [ms, bindMatcherMetas]
   have hRef := setMatcher_bind_handler_refines_dispatch S hLen3 ⟨hIx, hOp⟩
@@ -483,20 +433,20 @@ theorem setMatcher_forward_proved :
   have hLook : c.acctOrEmpty pflKey = a := acctOrEmpty_of_lookup ha
   have hX0 : x.acct 0 = a := hLook
   have hX1 : x.key 1 = ownerKey := rfl
-  have hEv : bindMatcherHandler.toUpdate.eval x 0 = .ok
-      [(PortfolioHeader.matcherCtxOff, (x.key 2).w0),
-       (PortfolioHeader.matcherCtxOff + 8, (x.key 2).w1),
-       (PortfolioHeader.matcherCtxOff + 16, (x.key 2).w2),
-       (PortfolioHeader.matcherCtxOff + 24, (x.key 2).w3)] := by
-    apply (bindMatcher_eval_ok_iff x _).mpr
+  have hEv : bindMatcherHandler.toUpdateEv.eval x 0 = .ok
+      ([(PortfolioHeader.matcherCtxOff, (x.key 2).w0),
+        (PortfolioHeader.matcherCtxOff + 8, (x.key 2).w1),
+        (PortfolioHeader.matcherCtxOff + 16, (x.key 2).w2),
+        (PortfolioHeader.matcherCtxOff + 24, (x.key 2).w3)], DeclEvent.silent) := by
+    apply (bindMatcher_eval_ok_iff x _ _).mpr
     refine ⟨hIx, by simp [x, Query.inputs, prefixIndex, ms, bindMatcherMetas, metaIsWritable],
       hX0 ▸ hOwn, ?_, hX0 ▸ hMag,
       by simp [x, Query.inputs, prefixIndex, ms, bindMatcherMetas],
-      hX0 ▸ hX1 ▸ hPflOwn, rfl⟩
+      hX0 ▸ hX1 ▸ hPflOwn, rfl, rfl⟩
     rw [hX0, hSz]
     rfl
   have hEn : (bindMatcherHandler.model x 0).Enabled (fun _ _ => False) ⟨pid, ms, [ownerKey]⟩ c.acctOrEmpty :=
-    (bindMatcherHandler.toUpdate.enabled bindMatcher_safe (prefixIndex 3 hLen3) 0).mpr ⟨_, hEv⟩
+    (Percolator.Verify.WindDown.updateEv_enabled bindMatcher_safe (prefixIndex 3 hLen3) 0).mpr ⟨_, _, hEv⟩
   have hOk : coreOk c pid ms [ownerKey] ix = true := hRef.1.mpr hEn
   have hLive : Live c ms := by
     intro k hWr ak hak
@@ -507,17 +457,19 @@ theorem setMatcher_forward_proved :
     subst hEqK
     cases ha.symm.trans hak
     exact hLam
-  obtain ⟨pfl, owner, a', hp0, _, _, _, hFound, hHdr, hSlots, hUnt⟩ :=
+  obtain ⟨pfl, owner, a', hp0, _, _, _, hFound, hHdr, hSlots⟩ :=
     setMatcher_backward_proved c pid ms [ownerKey] ix S hLive hIx hOp hOk
   have hpKey : pfl.key = pflKey := by
     simp [ms, bindMatcherMetas] at hp0
     rw [← hp0]
-  rw [hpKey] at hFound hHdr hSlots hUnt
+  rw [hpKey] at hFound hHdr hSlots
   rw [hLook] at hHdr hSlots
-  exact ⟨hOk, ⟨a', hFound, by simpa [ms, bindMatcherMetas] using hHdr, hSlots⟩, hUnt⟩
+  exact ⟨hOk, ⟨a', hFound, by simpa [ms, bindMatcherMetas] using hHdr, hSlots⟩⟩
 
 theorem setMatcherOwnerOnly_proved : SetMatcherOwnerOnly :=
-  ⟨setMatcher_forward_proved, setMatcher_backward_proved⟩
+  ⟨fun _ _ _ _ _ hLen _ S hIx hOp => setMatcher_bind_handler_refines_dispatch S hLen ⟨hIx, hOp⟩,
+   fun _ _ _ _ _ _ hLen2 S hIx hOp => setMatcher_clear_handler_refines_dispatch S hLen2 ⟨hIx, hOp⟩,
+   setMatcher_forward_proved, setMatcher_backward_proved⟩
 
 /-! ### 5. Concrete Existential Non-Vacuity Witnesses (Kernel-Pure) -/
 
@@ -552,7 +504,7 @@ theorem startWindDownPermissionlessNV_proved : StartWindDownPermissionlessNV := 
   have hS : LocalTxSetup witStaleChain (Impl.windDownMetas witMktKey) [] ⟨#[IxOp.startWindDown]⟩ witPid :=
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
   have ha : witStaleChain.accts witMktKey = some witMktAcct := rfl
-  obtain ⟨hOk, ⟨a', hFound, hRead⟩, _⟩ := startWindDownPermissionless_proved
+  obtain ⟨hOk, ⟨a', hFound, hRead⟩, _⟩ := startWindDownPermissionless_proved.2
     witStaleChain witPid witMktKey ⟨#[IxOp.startWindDown]⟩ witMktAcct
     hS (by decide) rfl ha rfl (by decide) hSz hMag hAct
     (by
@@ -600,7 +552,7 @@ theorem setMatcherOwnerOnlyNV_proved : SetMatcherOwnerOnlyNV := by
   obtain ⟨hSz, hMag, hOwn, hNe⟩ := witPfl_props
   have hS := witPfl_localSetup [witOwnerKey]
   have ha := witPfl_lookup
-  obtain ⟨hOk, ⟨a', hFound, hRead, _⟩, _⟩ := setMatcher_forward_proved
+  obtain ⟨hOk, ⟨a', hFound, hRead, _⟩⟩ := setMatcher_forward_proved
     witPflChain witPid witPflKey witOwnerKey witMatcherKey ⟨#[IxOp.setPortfolioMatcher]⟩ witPflAcct
     hS (by decide) rfl ha rfl (by decide) hSz hMag hOwn
   exact ⟨witPflChain, witPid, witPflKey, witOwnerKey, witMatcherKey,

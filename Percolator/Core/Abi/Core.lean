@@ -62,7 +62,7 @@ private def pflBound : ChainAcct := mkPortfolioAcct abiOwnerKey abiMatcherKey
 
 #guard
   let c := WitnessAuto.mkChain 1 [pflBound]
-  let ms := clearMatcherMetas abiPflKey abiOwnerKey
+  let ms : List TxAccMeta := [⟨abiPflKey, true⟩, ⟨abiOwnerKey, false⟩]
   let (rc, c') := runEntry c ms [abiOwnerKey] IxOp.setPortfolioMatcher
   match c'.accts abiPflKey with
   | some a => rc == 0 && (PortfolioHeader.readBytes a.data).matcherCtx == Pubkey.zero

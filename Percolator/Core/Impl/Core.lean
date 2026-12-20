@@ -4,9 +4,9 @@ import LeanSVM.Svm.Decl
 /-!
 # Percolator.Core.Impl.Core
 
-Declarative `LeanSVM.Verify.VerifiedHandler` specifications for REAL compiled
-`Percolator.Core.dispatch` handlers (zero hardcoded offsets or magic numbers —
-every layout constant comes straight from `Percolator.Layout`):
+Declarative `LeanSVM.Verify.DslEvent.VerifiedHandlerEv` (`DeclEvent.silent`, 0 log CU)
+specifications for REAL compiled `Percolator.Core.dispatch` handlers (zero hardcoded offsets
+or magic numbers — every layout constant comes straight from `Percolator.Layout`):
 - `startWindDownHandler` (Op 14 `IxOp.startWindDown`)
 - `clearMatcherHandler` (Op 22 `IxOp.setPortfolioMatcher`, 2 accounts: clear binding)
 - `bindMatcherHandler` (Op 22 `IxOp.setPortfolioMatcher`, 3 accounts: bind `matcherCtx`)
@@ -14,6 +14,7 @@ every layout constant comes straight from `Percolator.Layout`):
 namespace Percolator.Core.Impl
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslEvent
 open Percolator
 
 /-- Read the 32-byte account pubkey of slot `i` as a `Query` (backed by `Decodes.key`). -/
@@ -47,7 +48,7 @@ open Percolator
 
 /-- Op 14 (`IxOp.startWindDown`): permissionlessly transition an active market with a
     stale oracle into `STATUS_WINDDOWN`, modifying only the status byte inside word 0. -/
-@[inline] def startWindDownHandler : VerifiedHandler (Fin 1) 1 (UInt64 × UInt64 × UInt64) UInt64 where
+@[inline] def startWindDownHandler : VerifiedHandlerEv (Fin 1) 1 (UInt64 × UInt64 × UInt64) UInt64 where
   target := 0
   specs  := [(0, marketSpec)]
   read   := do
@@ -67,11 +68,10 @@ open Percolator
     return (w0 &&& mask) ||| (STATUS_WINDDOWN.toUInt64 <<< shift)
   fields := fun _ _ w0' =>
     LeanSVM.Writes.nil.put Market.magicOff w0'
-  event  := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
 
 /-- Op 22 (`IxOp.setPortfolioMatcher`, 2 accounts `[pfl, owner]`): owner clears
     `PortfolioHeader.matcherCtx` to `Pubkey.zero`. -/
-@[inline] def clearMatcherHandler : VerifiedHandler (Fin 2) 1 Unit Unit where
+@[inline] def clearMatcherHandler : VerifiedHandlerEv (Fin 2) 1 Unit Unit where
   target := 0
   specs  := [(0, portfolioSpec), (1, signerSpec)]
   read   := do
@@ -86,11 +86,10 @@ open Percolator
       |>.put (PortfolioHeader.matcherCtxOff + 16) 0
       |>.put (PortfolioHeader.matcherCtxOff + 8) 0
       |>.put PortfolioHeader.matcherCtxOff 0
-  event   := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
 
 /-- Op 22 (`IxOp.setPortfolioMatcher`, 3 accounts `[pfl, owner, matcherCtx]`): owner
     binds `PortfolioHeader.matcherCtx` to the 3rd account's pubkey. -/
-@[inline] def bindMatcherHandler : VerifiedHandler (Fin 3) 1 Pubkey Pubkey where
+@[inline] def bindMatcherHandler : VerifiedHandlerEv (Fin 3) 1 Pubkey Pubkey where
   target := 0
   specs  := [(0, portfolioSpec), (1, signerSpec)]
   read   := do
@@ -106,15 +105,10 @@ open Percolator
       |>.put (PortfolioHeader.matcherCtxOff + 16) k.w2
       |>.put (PortfolioHeader.matcherCtxOff + 8) k.w1
       |>.put PortfolioHeader.matcherCtxOff k.w0
-  event   := fun _ _ _ => ⟨0, 0, 0, 0, 0⟩
 
 /-- Canonical account list for Op 14 (`IxOp.startWindDown`, permissionless). -/
 def windDownMetas (mktKey : Pubkey) : List TxAccMeta :=
   [⟨mktKey, true⟩]
-
-/-- Canonical account list for Op 22 (`IxOp.setPortfolioMatcher`, clear mode). -/
-def clearMatcherMetas (pflKey ownerKey : Pubkey) : List TxAccMeta :=
-  [⟨pflKey, true⟩, ⟨ownerKey, false⟩]
 
 /-- Canonical account list for Op 22 (`IxOp.setPortfolioMatcher`, bind mode). -/
 def bindMatcherMetas (pflKey ownerKey matcherKey : Pubkey) : List TxAccMeta :=

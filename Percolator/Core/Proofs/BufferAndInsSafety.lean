@@ -357,22 +357,22 @@ theorem withdrawInsuranceBooksAndAuth_proved : WithdrawInsuranceBooksAndAuth := 
   have hLeVB : byteArrayReadU64 ix 1 ≤ (Dex.readBytes (c.acctOrEmpty dex.key).data).vaultBalance :=
     UInt64.le_iff_toNat_le.mpr hLeV
   refine ⟨dex, mkt, insAuth, destTok, mint, vault, tok, rest, d', m', rfl,
-    hPosAmt, hRdM.symm ▸ hLink, hRdM.symm ▸ hNon, hRdM.symm ▸ hAuth, auth.signer,
-    hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
-    auth.tokenProgram, auth.mintOwner, auth.vaultOwner,
-    hRdM.symm ▸ hFund, hLeTot, hLeVB,
+    hPosAmt, ⟨hRdM.symm ▸ hLink, hRdM.symm ▸ hNon, hRdM.symm ▸ hAuth, hRdM.symm ▸ hFund⟩, auth.signer,
+    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
+      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
+    hLeTot, hLeVB,
     hExec ▸ hdFound, hdRead,
     fun hSol => by
       rw [hdRead]
       exact dexSolvent_sub_insurance hLeTot hLeVB hSol,
     hExec ▸ hmFound, hmRead,
-    hExec ▸ hPost.others, hExec ▸ hPost.othersNone,
+    ⟨hExec ▸ hPost.others, hExec ▸ hPost.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hS := hPost.spl hTok
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvLe, hvAmt, _, _⟩ := hS.srcCommit
       obtain ⟨dst', hdstFound, _, _, _, _, _, _, hdstOv, hdstAmt, _, _⟩ := hS.dstCommit
-      refine ⟨⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩,
+      refine ⟨trivial, ⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩,
         fun k a h0 h1 hv hd hk => ?_⟩
       exact (other_slots b (vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hv hd).1 a hk⟩
 
@@ -415,16 +415,16 @@ theorem depositBufferBooksAndSolvency_proved : DepositBufferBooksAndSolvency := 
   have hRdM : Market.readBytes (c.acctOrEmpty mkt.key).data = Market.read b.sPre (b.dataPtr 1) := hPre.stRead
   have hTotBufOv' := hTotBufOv hLive hNe22
   refine ⟨dex, mkt, depositor, srcTok, mint, vault, tok, rest, d', m', rfl,
-    hPosAmt, hRdM.symm ▸ hLink, hRdM.symm ▸ hStatus, auth.signer,
-    hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
-    auth.tokenProgram, auth.mintOwner, auth.vaultOwner,
-    hBufOv, hTotBufOv', hVbOv,
+    hPosAmt, ⟨hRdM.symm ▸ hLink, hRdM.symm ▸ hStatus, hBufOv⟩, auth.signer,
+    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
+      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
+    hTotBufOv', hVbOv,
     hExec ▸ hdFound, hdRead,
     fun hSol => by
       rw [hdRead]
       exact dexSolvent_add_buffer hTotBufOv' hVbOv hSol,
     hExec ▸ hmFound, hmRead,
-    hExec ▸ hPost.others, hExec ▸ hPost.othersNone,
+    ⟨hExec ▸ hPost.others, hExec ▸ hPost.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hS := hPost.spl hTok
@@ -472,22 +472,22 @@ theorem withdrawBufferBooksAndAuth_proved : WithdrawBufferBooksAndAuth := by
   have hLeVB : byteArrayReadU64 ix 1 ≤ (Dex.readBytes (c.acctOrEmpty dex.key).data).vaultBalance :=
     UInt64.le_iff_toNat_le.mpr hLeV
   refine ⟨dex, mkt, bufAuth, destTok, mint, vault, tok, rest, d', m', rfl,
-    hPosAmt, hRdM.symm ▸ hLink, hRdM.symm ▸ hNon, hRdM.symm ▸ hAuth, auth.signer,
-    hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
-    auth.tokenProgram, auth.mintOwner, auth.vaultOwner,
-    hRdM.symm ▸ hFund, hLeTot, hLeVB,
+    hPosAmt, ⟨hRdM.symm ▸ hLink, hRdM.symm ▸ hNon, hRdM.symm ▸ hAuth, hRdM.symm ▸ hFund⟩, auth.signer,
+    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
+      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
+    hLeTot, hLeVB,
     hExec ▸ hdFound, hdRead,
     fun hSol => by
       rw [hdRead]
       exact dexSolvent_sub_buffer hLeTot hLeVB hSol,
     hExec ▸ hmFound, hmRead,
-    hExec ▸ hPost.others, hExec ▸ hPost.othersNone,
+    ⟨hExec ▸ hPost.others, hExec ▸ hPost.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hS := hPost.spl hTok
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvLe, hvAmt, _, _⟩ := hS.srcCommit
       obtain ⟨dst', hdstFound, _, _, _, _, _, _, hdstOv, hdstAmt, _, _⟩ := hS.dstCommit
-      refine ⟨⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩,
+      refine ⟨trivial, ⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩,
         fun k a h0 h1 hv hd hk => ?_⟩
       exact (other_slots b (vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hv hd).1 a hk⟩
 
@@ -554,24 +554,26 @@ theorem claimRewardBooksAndAuth_proved : ClaimRewardBooksAndAuth := by
               (Market.read b.sPre (b.dataPtr 1)).rewardAccrued else byteArrayReadU64 ix 1) } := hmRead
     rw [← hRdM] at h1
     exact h1
-  refine ⟨dex, mkt, rewAuth, mint, vault, destTok, tok, rest, d', m', rfl,
-    hRdM.symm ▸ hPosAmt, hRdM.symm ▸ hLink, hRdM.symm ▸ hNon, hRdM.symm ▸ hAuth, auth.signer,
-    hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
-    auth.tokenProgram, auth.mintOwner, auth.vaultOwner,
-    hRdM.symm ▸ hFund, hLeTot, hLeVB,
+  refine ⟨dex, mkt, rewAuth, destTok, mint, vault, tok, rest, d', m', rfl, ?_⟩
+  dsimp only
+  refine ⟨hRdM.symm ▸ hPosAmt,
+    ⟨hRdM.symm ▸ hLink, hRdM.symm ▸ hNon, hRdM.symm ▸ hAuth, hRdM.symm ▸ hFund⟩, auth.signer,
+    ⟨hRdD.symm ▸ auth.vault, hRdD.symm ▸ auth.quoteMint,
+      auth.tokenProgram, auth.mintOwner, auth.vaultOwner⟩,
+    hLeTot, hLeVB,
     hExec ▸ hdFound, hdRead',
     fun hSol => by
       rw [hdRead']
       exact dexSolvent_sub_rewards hLeTot hLeVB hSol,
     hExec ▸ hmFound, hmRead',
-    hExec ▸ hPost.others, hExec ▸ hPost.othersNone,
+    ⟨hExec ▸ hPost.others, hExec ▸ hPost.othersNone⟩,
     fun hTok => by
       rw [hExec]
       have hV := hSplPost hTok
-      exact ⟨hRdM.symm ▸ hV.debit, hRdM.symm ▸ hV.credit, hV.untouched⟩⟩
+      exact ⟨trivial, hRdM.symm ▸ hV.debit, hRdM.symm ▸ hV.credit, hV.untouched⟩⟩
 
 theorem claimRewardRejectsUnauthorized_proved : ClaimRewardRejectsUnauthorized := by
-  intro c pid dex mkt rewAuth mint vault destTok tok rest sg ix ms S hPos hOp hBad
+  intro c pid dex mkt rewAuth destTok mint vault tok rest sg ix ms S hPos hOp hBad
   refine reject_of_no_ok fun post hRun => ?_
   obtain ⟨b, hSig, hNon, hEq, hPosAmt, hFund, _⟩ := op21_pre_facts S hPos hOp hRun
   have hK2 : b.key 2 = rewAuth.key := rfl
