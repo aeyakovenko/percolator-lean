@@ -285,6 +285,12 @@ private theorem ta_xfer {β : Type} {tp src mint dst auth : AccountView} {amt : 
     ∃ s₁, CPI.tokenTransferCheckedSigned tp src mint dst auth amt dec tag seed bump s = .ok () s₁ :=
   let ⟨_, s₁, h1, _⟩ := (bind_ok_iff ..).mp h
   ⟨s₁, h1⟩
+private theorem ta_runFee {β : Type} {dex liqTok mint vault tokProg : AccountView}
+    {dec bump : UInt8} {amt : UInt64} {f : Unit → SolanaM β} {r : β} {s s' : SvmState}
+    (h : (Percolator.Core.Impl.runLiqFeeCpi dex liqTok mint vault tokProg dec bump amt >>= f) s = .ok r s') :
+    ∃ s₁, CPI.tokenTransferCheckedSigned tokProg vault mint liqTok vault amt dec TAG_DEX_VAULT
+      (AccountView.keyPtr dex) bump s = .ok () s₁ :=
+  ta_xfer h
 private theorem ta_fee {a b m : UInt64} (h : a.toNat + b.toNat < 2 ^ 64) :
     (if m < a + b then m else a + b).toNat = liquidationFee m.toNat a.toNat b.toNat := by
   unfold liquidationFee
@@ -297,12 +303,214 @@ parsed accounts, the clock sample `slot`, the leg `i` its `findLegLoop` selects,
 settled with bankruptcy flag `mode == 0` (`mode` is instruction byte 1). `trail`/`trailCnt` are the outputs of the
 source's own block `liqTrail` on the instruction's account count and mode. The freshness loop succeeds on
 `liqFreshState`, the two equity sums do not overflow, the liquidatable guard holds, and the fee is capped. -/
+private theorem unpackLiq7Flat_to_unpack {input : Ptr} {s parsed : SvmState}
+    {dex mkt victim liqTok mint vault tokProg : AccountView} {slice : LeanSVM.ByteSlice} {pid : Ptr}
+    (h : Percolator.Core.Impl.unpackLiq7Flat input s =
+      .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed) :
+    LiquidateBaseAccs.unpack input s =
+      .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed := by
+  unfold Percolator.Core.Impl.unpackLiq7Flat LeanSVM.Verify.DslEvent.verifiedBody at h
+  svm_symexec h
+  subst_vars
+  unfold LiquidateBaseAccs.unpack LeanSVM.Verify.unpack7 LeanSVM.Input.parseStrict7 LeanSVM.Input.parse7
+  simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, LeanSVM.Input.numAccounts,
+    LeanSVM.SolanaM.require, LeanSVM.rawLoadU64, hreq, decide_true, ↓reduceIte,
+    hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5, hcursor_6, hskipAccounts,
+    hrequireNonDup, hrequireNonDup_1, hrequireNonDup_2, hrequireNonDup_3, hrequireNonDup_4,
+    hrequireNonDup_5, hrequireNonDup_6]
+  exact congrArg (fun x => SvmStep.ok x parsed) hret.symm
+
+private theorem checkLiqStateDsl_ok {dex mkt pfl : AccountView} {pid mid : UInt64} {s t : SvmState}
+    (h : Percolator.Core.Impl.checkLiqStateDsl dex mkt pfl pid s = .ok mid t) :
+    t = s ∧ mid = s.readU64 (mkt.dataPtr + Market.marketIdOff) := by
+  unfold Percolator.Core.Impl.checkLiqStateDsl LeanSVM.Verify.DslEvent.verifiedBody at h
+  simp only [Fin.val_zero, Fin.val_one, Fin.val_two] at h
+  svm_symexec h
+  subst_vars
+  exact ⟨rfl, rfl⟩
+
+private theorem checkLiqCustodyDsl_ok {dex liqTok mint vault tokProg : AccountView} {s t : SvmState}
+    (h : Percolator.Core.Impl.checkLiqCustodyDsl dex liqTok mint vault tokProg s = .ok () t) :
+    t = s := by
+  unfold Percolator.Core.Impl.checkLiqCustodyDsl LeanSVM.Verify.DslEvent.verifiedBody at h
+  have h3 : (3 : Fin 5).val = 3 := rfl
+  simp only [Fin.val_zero, Fin.val_one, Fin.val_two, h3] at h
+  obtain ⟨_, s0, hTok, hRest⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨hEq, _⟩ := (LeanSVM.Verify.Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mp hTok
+  have hS0 : s0 = s := hEq
+  subst hS0
+  svm_symexec hRest
+  subst_vars
+  rfl
+
+private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
+    (h : handleLiquidate input s = .ok () post) :
+    ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
+      (parsed clockPost settled : SvmState) (slot i shortfall : UInt64),
+      LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed ∧
+      Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
+      findLegLoop victim.dataPtr (parsed.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost = .ok i clockPost ∧
+      i < MAX_LEGS ∧
+      settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot
+        ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) clockPost = .ok shortfall settled ∧
+      let mode := if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0
+      let reqQty := if slice.len >= 2 + 8 then parsed.readU64 (slice.ptr + 2) else 0
+      let n := parsed.readU64 input
+      let lp := legPtrAt victim.dataPtr i
+      let side := clockPost.readU8 (lp + Leg.sideOff)
+      let rawB := clockPost.readU64 (lp + Leg.rawBasisOff)
+      (do
+        let freeCap ← PortfolioHeader.get_capital victim.dataPtr
+        let legLock ← Leg.get_lockedMm lp
+        let legMm ← Leg.get_cachedMm lp
+        let posPnl ← Leg.get_posPnl lp
+        let rawClose :=
+          if shortfall > 0 || (freeCap == 0 && legLock == 0) || reqQty == 0 || reqQty >= rawB then rawB
+          else reqQty
+        let remRaw := rawB - rawClose
+        let mktArr ← stackAlloc 8
+        storeU64 mktArr 0 mkt
+        let (trailStart, trailCnt) ← if mode == 1 then do
+            SolanaM.require (n >= 9) Err.notEnoughAccountKeys
+            let lpTmp ← AccountView.nextCursor tokProg
+            let loTmp ← AccountView.nextCursor lpTmp
+            let tc := if n > 9 then n - 9 else 0
+            let ts ← if tc > 0 then AccountView.nextCursor loTmp else Pure.pure 0
+            Pure.pure (ts, tc)
+          else do
+            let tc := if n > 7 then n - 7 else 0
+            let ts ← if tc > 0 then AccountView.nextCursor tokProg else Pure.pure 0
+            Pure.pure (ts, tc)
+        let freshCtx ← stackAlloc 40
+        storeU64 freshCtx 0 pid
+        storeU64 freshCtx 8 mktArr
+        storeU64 freshCtx 16 1
+        storeU64 freshCtx 24 trailStart
+        storeU64 freshCtx 32 trailCnt
+        checkAllLegsFreshLoop victim.dataPtr freshCtx slot 0 false
+        let availCap ← checkedAdd64 freeCap legLock
+        let eq ← checkedAdd64 availCap posPnl
+        SolanaM.require (shortfall > 0 || eq < legMm) PErr.positionHealthy
+        SolanaM.require (mode == 1 || shortfall > 0) PErr.invalidParams
+        let markP ← Market.get_markPrice mkt.dataPtr
+        let closeEff ← sideEffQty mkt.dataPtr side rawClose
+        let notional ← mulDiv64Ceil closeEff markP POS_SCALE
+        let maxFee ← mulDiv64 notional (← Market.get_liqFeeBps mkt.dataPtr) BPS_DEN
+        let liqFee := if maxFee < availCap then maxFee else availCap
+        if remRaw > 0 then
+          let minMm ← Market.get_minMm mkt.dataPtr
+          let mmBps ← Market.get_mmBps mkt.dataPtr
+          let isLong := side == SIDE_LONG
+          let oiSide ← loadU64 mkt.dataPtr (if isLong then Market.oiLongOff else Market.oiShortOff)
+          let rawSide ← loadU64 mkt.dataPtr (if isLong then Market.rawBasisLongOff else Market.rawBasisShortOff)
+          let remEff ← effQtyCeil remRaw oiSide rawSide
+          let remCap ← legCloseCap remRaw oiSide rawSide
+          let remMm ← computeMarginWithAdlFloor remEff oiSide rawSide markP mmBps minMm
+          let postAvail := availCap - liqFee
+          let postEq ← checkedAdd64 postAvail posPnl
+          SolanaM.require (remCap > 0 && remEff > 0 && postAvail > 0 && postEq >= remMm && remMm >= minMm)
+            PErr.invalidParams
+        if liqFee > 0 then
+          let feeFree := if liqFee < freeCap then liqFee else freeCap
+          let feeLock := liqFee - feeFree
+          if feeFree > 0 then PortfolioHeader.set_capital victim.dataPtr (freeCap - feeFree)
+          if feeLock > 0 then
+            Leg.set_lockedMm lp (legLock - feeLock)
+            let _ ← PortfolioHeader.sub_totalLockedMm victim.dataPtr feeLock
+          let _ ← Dex.sub_totalCapital dex.dataPtr liqFee
+          let _ ← Dex.sub_vaultBalance dex.dataPtr liqFee
+          let dec ← Dex.get_decimals dex.dataPtr
+          let bump ← Dex.get_vaultBump dex.dataPtr
+          Percolator.Core.Impl.runLiqFeeCpi dex liqTok mint vault tokProg dec bump liqFee
+        if mode == 1 then
+          SolanaM.require (shortfall == 0) PErr.insufficientMargin
+          SolanaM.require (n >= 9) Err.notEnoughAccountKeys
+          let liqPfl ← AccountView.nextCursor tokProg
+          let liqOwner ← AccountView.nextCursor liqPfl
+          AccountView.requireNonDup liqPfl PErr.aliasedAccounts
+          AccountView.requireNonDup liqOwner PErr.aliasedAccounts
+          AccountView.requireSigner liqOwner
+          AccountView.requireWritable liqPfl
+          requireKeyNe (AccountView.keyPtr victim) (AccountView.keyPtr liqPfl) PErr.aliasedAccounts
+          checkOwnedMagic liqPfl pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic
+          let lData := AccountView.dataPtr liqPfl
+          PortfolioHeader.require_dex lData (AccountView.keyPtr dex) PErr.dexMismatch
+          PortfolioHeader.require_owner lData (AccountView.keyPtr liqOwner) PErr.ownerMismatch
+          let oiSide ← if side == SIDE_LONG then Market.get_oiLong mkt.dataPtr else Market.get_oiShort mkt.dataPtr
+          SolanaM.require (oiSide > 0) PErr.adlHaircutActive
+          let liqSlot ← findOrAllocLegSlot lData (AccountView.keyPtr mkt)
+            (parsed.readU64 (mkt.dataPtr + Market.marketIdOff))
+          let liqSide ← Leg.get_side (legPtrAt lData liqSlot)
+          SolanaM.require (liqSide == SIDE_FLAT || liqSide == side) PErr.invalidSide
+          let _ ← settleAndRefreshLeg dex.dataPtr mkt.dataPtr lData liqSlot slot false
+          creditLegRaw mkt.dataPtr lData liqSlot side rawClose slot
+          requirePortfolioIm lData freshCtx slot
+        else
+          if (← Market.get_status mkt.dataPtr) == STATUS_WINDDOWN then
+            if side == SIDE_LONG then
+              closeSingleLegSide mkt.dataPtr Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
+            else
+              closeSingleLegSide mkt.dataPtr Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true
+          else
+            let oiL ← Market.get_oiLong mkt.dataPtr
+            let oiS ← Market.get_oiShort mkt.dataPtr
+            let rL ← Market.get_rawBasisLong mkt.dataPtr
+            let rS ← Market.get_rawBasisShort mkt.dataPtr
+            let minOi := if oiL < oiS then oiL else oiS
+            let oiSide := if side == SIDE_LONG then oiL else oiS
+            let rawSide := if side == SIDE_LONG then rL else rS
+            let effProp ← proportionalOiForRawU64 rawClose oiSide rawSide
+            let eff := if effProp < minOi then effProp else minOi
+            let rL' ← checkedSub64 rL (if side == SIDE_LONG then rawClose else 0)
+            let rS' ← checkedSub64 rS (if side == SIDE_SHORT then rawClose else 0)
+            let remOi := minOi - eff
+            let sameSideRem := if side == SIDE_LONG then rL' else rS'
+            let belowFloor :=
+              (eff == minOi && sameSideRem > 0) ||
+              (eff < minOi &&
+               ((rL' > 0 && (← deriveAdlU64 remOi rL') < ADL_MIN) ||
+                (rS' > 0 && (← deriveAdlU64 remOi rS') < ADL_MIN)))
+            if belowFloor then
+              Market.set_status mkt.dataPtr STATUS_WINDDOWN
+              if side == SIDE_LONG then
+                closeSingleLegSide mkt.dataPtr Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
+              else
+                closeSingleLegSide mkt.dataPtr Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true
+            else
+              let oiL' := oiL - eff
+              let oiS' := oiS - eff
+              SolanaM.require (oiL' <= rL' && oiS' <= rS') PErr.invalidParams
+              Market.set_oiLong mkt.dataPtr oiL'
+              Market.set_oiShort mkt.dataPtr oiS'
+              Market.set_rawBasisLong mkt.dataPtr rL'
+              Market.set_rawBasisShort mkt.dataPtr rS'
+              Market.set_adlLong mkt.dataPtr (← deriveAdlU64 oiL' rL')
+              Market.set_adlShort mkt.dataPtr (← deriveAdlU64 oiS' rS')
+        debitLegRaw mkt.dataPtr victim.dataPtr i rawClose slot
+        freeLegIfEmpty victim.dataPtr i) settled = .ok () post := by
+  unfold handleLiquidate Percolator.Core.Impl.handleLiquidateDsl at h
+  peel h with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩ parsed hParse0
+  have hParse := unpackLiq7Flat_to_unpack hParse0
+  iterate 2
+    svm_symexec h
+    replace h := conditionalRead (HandlerStepAuto.step_if_bind h) rfl rfl
+  peel h with mid sSt hSt
+  obtain ⟨rfl, rfl⟩ := checkLiqStateDsl_ok hSt
+  peel h with _ sCu hCu
+  obtain rfl := checkLiqCustodyDsl_ok hCu
+  peel h with slot clockPost hClock
+  svm_symexec h using [Percolator.Core.Kernels.checkOracleFresh, findLeg_readOnly]
+  subst_vars
+  peel h with shortfall settled hSettle
+  exact ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, _, settled, slot, _, shortfall,
+    hParse, hClock, hfindLegLoop, by assumption, hSettle, h⟩
+
 theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquidate input s = .ok () post) :
     ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid trail : Ptr)
     (parsed clockPost settled afterFresh : SvmState) (slot i shortfall trailCnt maxFee fee : UInt64),
     LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed ∧
     Percolator.Core.Kernels.getClockSlot parsed = .ok slot clockPost ∧
-    findLegLoop victim.dataPtr (clockPost.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost = .ok i clockPost ∧
+    findLegLoop victim.dataPtr (parsed.readU64 (mkt.dataPtr + Market.marketIdOff)) 0 clockPost = .ok i clockPost ∧
     i < MAX_LEGS ∧ settleAndRefreshLeg dex.dataPtr mkt.dataPtr victim.dataPtr i slot
       ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) clockPost = .ok shortfall settled ∧
     liqTrail (parsed.readU64 input) (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) tokProg
@@ -316,17 +524,9 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
       (legAt settled victim.dataPtr i).posPnl < (legAt settled victim.dataPtr i).cachedMm) ∧
     fee.toNat = liquidationFee maxFee.toNat (PortfolioHeader.read settled victim.dataPtr).capital.toNat
       (legAt settled victim.dataPtr i).lockedMm.toNat ∧ LiquidationFeeTransfer dex liqTok mint vault tokProg fee := by
-  unfold handleLiquidate at h
-  peel h with ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid⟩ parsed hParse
-  iterate 2
-    svm_symexec h
-    replace h := conditionalRead (HandlerStepAuto.step_if_bind h) rfl rfl
-  svm_symexec h using [ta_priv% checkDexMarketPortfolio,
-    Percolator.Core.Kernels.checkDexVaultAndMint, Percolator.Core.Kernels.checkTokenProg]
-  peel h with slot clockPost hClock
-  svm_symexec h using [Percolator.Core.Kernels.checkOracleFresh, findLeg_readOnly]
-  subst_vars
-  peel h with shortfall settled hSettle
+  obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, clockPost, settled, slot, slotIdx,
+    shortfall, hParse, hClock, hfindLegLoop, hSlotLt, hSettle, h⟩ := handleLiquidate_prefix_ok h
+  dsimp only at h
   svm_symexec +split h using [ta_alloc]
   all_goals
     subst_vars
@@ -335,9 +535,9 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     svm_symexec h using [Percolator.Core.Kernels.sideEffQty]
     iterate 3 skipStep h
     peel h with maxFee s3 hM
-    refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, _, settled, afterFresh, slot, _,
-      shortfall, _, maxFee, _, hParse, hClock, hfindLegLoop, hreq_3, hSettle, ?_, hFresh, hadd, hadd_1,
-      by assumption, ta_fee hadd, ?_⟩
+    refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, clockPost, settled, afterFresh,
+      slot, slotIdx, shortfall, _, maxFee, _, hParse, hClock, hfindLegLoop, hSlotLt, hSettle, ?_, hFresh, hadd,
+      hadd_1, by assumption, ta_fee hadd, ?_⟩
     · simp [liqTrail, liqArrState, Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, Pure.pure, *]
     rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
     all_goals
@@ -348,8 +548,15 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
       | skip
     all_goals
       rcases ifRun h with ⟨_, h⟩ | ⟨hz, -⟩
-      · svm_symexec +split h using [ta_xfer]
-        all_goals exact Or.inr ⟨_, _, _, _, htokenTransferCheckedSigned⟩
+      · rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+        case' inl => skipStep h
+        all_goals
+          rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+          case' inl => iterate 2 skipStep h
+          all_goals
+            iterate 4 skipStep h
+            obtain ⟨_, hX⟩ := ta_runFee h
+            exact Or.inr ⟨_, _, _, _, hX⟩
       · exact Or.inl (Percolator.Core.Kernels.Specs.u64_eq_zero_of_not_pos hz)
 def resolvedPayout (market : Market) (leg : Leg) : Nat :=
   leg.posPnl.toNat * market.resolvedNum.toNat / market.resolvedDen.toNat
