@@ -25,15 +25,15 @@ open Percolator.Verify.AbstractToken2022VaultCpi (VaultSigner)
 open Lean in
 local elab "ta_priv% " id:ident : term => pure (mkConst (mkPrivateNameCore `Percolator.Core.TradeAndLiqOps
     (`Percolator.Core.TradeAndLiqOps ++ id.getId)))
-/-- **`debitLegRaw`** is a `DM` step that keeps header identity and leg activity and moves the leg's lock together
-    with the header's aggregate lock. -/
+/-- **`debitLegRaw`** is a `DM` step that keeps header identity and leg activity and moves the leg's margins together
+    with the header's aggregate totals (and zeroes margins when flat). -/
 theorem debit_dm {d m p i sub cur : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {s0 s s' : SvmState} {D : Dex}
-    {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s0 s d m p (legPtrAt p i) D M H L) (hSp : StackRoom s 40)
+    {M : Market} {H : PortfolioHeader} {L : Leg} (c : Ctx s0 s d m p (legPtrAt p i) D M H L)
+    (act : L.active ≠ 0) (hSp : StackRoom s 40)
     (h : debitLegRaw m p i sub cur s = .ok () s') {ok : DexOp → Prop} {bad buf : Bool} :
     ∃ M' H' L', Ctx s0 s' d m p (legPtrAt p i) D M' H' L' ∧ DM ok bad buf D D M M' ∧
       (H'.magic, H'.dex) = (H.magic, H.dex) ∧
-      L'.active = L.active ∧
-      H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat := by
+      L'.active = L.active ∧ LegMove H H' L L' := by
   have f := pf.leg hi
   unfold debitLegRaw at h
   iterate 2 ctx_peel_step h
@@ -45,8 +45,21 @@ theorem debit_dm {d m p i sub cur : UInt64} (pf : PFrame d m p) (hi : i.toNat < 
     ctx_peel_step h
     have e1 := (kSubU64At_sp hk).trans e1
   all_goals
-    obtain ⟨newMm, newIm, -, -, c2, lf, -⟩ := syncLegMargins_spec pf hi cur _ _ c.rd c.rm c.rh c.rl (hSp.of_sp_eq e1) h
-    exact ⟨_, _, _, c.trans c2, ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩, rfl, rfl, lf.2⟩
+    obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ :=
+      syncLegMargins_spec pf hi cur _ _ c.rd c.rm c.rh c.rl (hSp.of_sp_eq e1) h
+    refine ⟨_, _, _, c.trans c2, ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩, rfl, rfl,
+      ?_, ?_, ?_, ?_⟩
+    · simpa only [legVal, act, ↓reduceIte] using fun _ => lf.2
+    · simpa only [legVal, act, ↓reduceIte] using hMt
+    · simpa only [legVal, act, ↓reduceIte] using hIt
+    · intro _ hOr
+      have hsf := hOr.resolve_left act
+      have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
+      have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
+      refine ⟨hN0, hI0, ?_⟩
+      dsimp only
+      rw [hN0]
+      exact lockRebal_zero
 private theorem tailK_ret {d m p slot cur pp r0 r : UInt64} {s s' : SvmState}
     (h : tailK d m p slot cur pp r0 s = .ok r s') : r = r0 := by
   unfold tailK at h
@@ -141,28 +154,26 @@ theorem stepRoom {s t : SvmState} {k N : Nat} (h : StepOK s t k) (r : StackRoom 
   have ⟨_, _⟩ := h.1
   have ⟨_, _⟩ := r
   exact ⟨by omega, by omega⟩
-/-- A typed run on one leg carries `PflMmExact`'s lock sum from the base state to the current state. -/
+/-- A typed run on one leg carries `PflExact` from the base state to the current state. -/
 theorem ctx_locks {d m p i : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {s0 s : SvmState} {D : Dex} {M : Market}
     {H : PortfolioHeader} {L : Leg} (ctx : Ctx s0 s d m p (legPtrAt p i) D M H L)
-    (lock : legLock (Leg.read s0 (legPtrAt p i)) ≤ (PortfolioHeader.read s0 p).totalLockedMm.toNat →
-      H.totalLockedMm.toNat + legLock (Leg.read s0 (legPtrAt p i)) =
-        (PortfolioHeader.read s0 p).totalLockedMm.toNat + legLock L)
-    (h0 : (PortfolioHeader.read s0 p).totalLockedMm.toNat = lockSum fun j => Leg.read s0 (legPtrAt p (.ofNat j))) :
-    H.totalLockedMm.toNat = lockSum fun j => Leg.read s (legPtrAt p (.ofNat j)) :=
-  lockSum_move hi (L' := fun j => Leg.read s (legPtrAt p (.ofNat j))) (fun j hj hne => congrArg legLock
-    (Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm ctx)) (by
+    (move : LegMove (PortfolioHeader.read s0 p) H (Leg.read s0 (legPtrAt p i)) L)
+    (h0 : PflExact (PortfolioHeader.read s0 p) fun j => Leg.read s0 (legPtrAt p (.ofNat j))) :
+    PflExact H fun j => Leg.read s (legPtrAt p (.ofNat j)) :=
+  pflExact_move hi (L' := fun j => Leg.read s (legPtrAt p (.ofNat j))) (fun j hj hne =>
+    Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm ctx) (by
       rw [UInt64.ofNat_toNat]
-      exact ctx.rl ▸ lock) h0
-/-- Extend a `legLock` balance across a step moving `lockedMm` and header total equally. -/
-theorem lock_of {H0 H1 H : PortfolioHeader} {L0 L1 L : Leg} (act : L1.active ≠ 0)
-    (bal : legLock L0 ≤ H0.totalLockedMm.toNat →
-      H1.totalLockedMm.toNat + legLock L0 = H0.totalLockedMm.toNat + legLock L1) (actK : L.active = L1.active)
-    (lkK : H.totalLockedMm.toNat + L1.lockedMm.toNat = H1.totalLockedMm.toNat + L.lockedMm.toNat) :
-    legLock L0 ≤ H0.totalLockedMm.toNat →
-      H.totalLockedMm.toNat + legLock L0 = H0.totalLockedMm.toNat + legLock L := fun hle => by
-  have moved := bal hle
-  simp only [legLock, actK ▸ act, act, ↓reduceIte] at moved ⊢
-  omega
+      exact ctx.rl ▸ move) h0
+/-- Compose two one-leg `LegMove` steps. -/
+theorem legMove_trans {H0 H1 H2 : PortfolioHeader} {L0 L1 L2 : Leg}
+    (a : LegMove H0 H1 L0 L1) (b : LegMove H1 H2 L1 L2) : LegMove H0 H2 L0 L2 := by
+  have a1 := a.1
+  have b1 := b.1
+  have a2 := a.2.1
+  have b2 := b.2.1
+  have a3 := a.2.2.1
+  have b3 := b.2.2.1
+  exact ⟨by omega, by omega, by omega, b.2.2.2 ∘ a.2.2.2⟩
 /-- The part of the capped liquidation fee taken from the leg's lock is at most that lock. -/
 theorem feeLock_le {maxFee freeCap lockV fee : UInt64} (hadd : freeCap.toNat + lockV.toNat < 2 ^ 64)
     (hfee : (if maxFee < freeCap + lockV then maxFee else freeCap + lockV) = fee) :
@@ -185,8 +196,7 @@ abbrev TailOut (d m p i : UInt64) (s0 : SvmState) (D : Dex) (M0 : Market) (Hc : 
   ∃ sK M H L, Ctx s0 sK d m p (legPtrAt p i) D M H L ∧
     DM (fun k => k = .pnl ∨ k = .loser ∨ k = .badDebt) false false D D M0 M ∧
     (H.magic, H.dex) = (Hc.magic, Hc.dex) ∧
-    L.active = Lc.active ∧
-    H.totalLockedMm.toNat + Lc.lockedMm.toNat = Hc.totalLockedMm.toNat + L.lockedMm.toNat ∧
+    L.active = Lc.active ∧ LegMove Hc H Lc L ∧
     freeLegIfEmpty p i sK = .ok () sPost
 section Entry
 variable {w : TypedWorld} {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray}
@@ -253,10 +263,8 @@ structure LiqZero (b : TxSlotBundle c metas signers ix w.progId 7) (m1 : Bool) (
   pfl : (H.magic, H.dex) =
     ((PortfolioHeader.read b.sPre (b.dataPtr 2)).magic, (PortfolioHeader.read b.sPre (b.dataPtr 2)).dex)
   active : L.active ≠ 0
-  lock : legLock (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) ≤
-      (PortfolioHeader.read b.sPre (b.dataPtr 2)).totalLockedMm.toNat → H.totalLockedMm.toNat +
-        legLock (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) =
-      (PortfolioHeader.read b.sPre (b.dataPtr 2)).totalLockedMm.toNat + legLock L
+  lock : LegMove (PortfolioHeader.read b.sPre (b.dataPtr 2)) H
+      (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) L
   room : StackRoom sM 700
   livePre : (Market.read b.sPre (b.dataPtr 1)).status ≠ STATUS_RESOLVED
   tail : LiqTail b m1 i b.sPre sM D M H L sPost
@@ -282,13 +290,12 @@ structure LiqFeeRun (b : TxSlotBundle c metas signers ix w.progId 7) (m1 : Bool)
   pfl : (H.magic, H.dex) =
     ((PortfolioHeader.read b.sPre (b.dataPtr 2)).magic, (PortfolioHeader.read b.sPre (b.dataPtr 2)).dex)
   active : L.active ≠ 0
-  lock : legLock (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) ≤
-      (PortfolioHeader.read b.sPre (b.dataPtr 2)).totalLockedMm.toNat → H.totalLockedMm.toNat +
-        legLock (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) =
-      (PortfolioHeader.read b.sPre (b.dataPtr 2)).totalLockedMm.toNat + legLock L
+  lock : LegMove (PortfolioHeader.read b.sPre (b.dataPtr 2)) H
+      (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) L
   preActive : (Market.read b.sPre (b.dataPtr 1)).status = STATUS_ACTIVE
   live : M.status ≠ STATUS_RESOLVED
-  tail : StackRoom sC 128 → ((Market.read sC (b.dataPtr 1)).status = STATUS_ACTIVE ∨
+  tail : StackRoom sC 128 → (Leg.read sC (legPtrAt (b.dataPtr 2) i)).active ≠ 0 →
+      ((Market.read sC (b.dataPtr 1)).status = STATUS_ACTIVE ∨
       (Market.read sC (b.dataPtr 1)).status = STATUS_WINDDOWN) →
     LiqTail b m1 i sC sC (Dex.read sC (b.dataPtr 0)) (Market.read sC (b.dataPtr 1))
     (PortfolioHeader.read sC (b.dataPtr 2)) (Leg.read sC (legPtrAt (b.dataPtr 2) i)) sPost
@@ -507,7 +514,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
     extract_lets isLong postAvail jpD jpM feeFree feeLock jpX jpL at run
     generalize hK : (fun __r : Unit => if fee > 0 then _ else jpM ()) = K at run
     have hTail {s0 sC : SvmState} {D : Dex} {M0 : Market} {Hc : PortfolioHeader} {Lc : Leg}
-        (c : Ctx s0 sC dP mP pP (legPtrAt pP slotIdx) D M0 Hc Lc) (room : StackRoom sC 128)
+        (c : Ctx s0 sC dP mP pP (legPtrAt pP slotIdx) D M0 Hc Lc) (actC : Lc.active ≠ 0) (room : StackRoom sC 128)
         (hM0 : M0.status = STATUS_ACTIVE ∨ M0.status = STATUS_WINDDOWN) (h : jpM () sC = .ok () sPost) :
         ((mode == 1) = false ∧ TailOut dP mP pP slotIdx s0 D M0 Hc Lc sPost) ∨
           ((mode == 1) = true ∧ ∃ shortfall mid cur raw fc side,
@@ -518,7 +525,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
           (h : (debitLegRaw mP pP slotIdx rawClose slot >>= fun _ => freeLegIfEmpty pP slotIdx) s = .ok () sPost) :
           TailOut dP mP pP slotIdx s0 D M0 Hc Lc sPost := by
         obtain ⟨_, sK, hDebit, hFree⟩ := (bind_ok_iff ..).mp h
-        obtain ⟨M', H', L', cD, dmD, hpD, actD, lkD⟩ := debit_dm pf' hi c room hDebit
+        obtain ⟨M', H', L', cD, dmD, hpD, actD, lkD⟩ := debit_dm pf' hi c actC room hDebit
         exact ⟨sK, M', H', L', cD, dm.trans dmD, hpD, actD, lkD, hFree⟩
       simp -zeta +zetaDelta only at h
       rcases ifRun h with ⟨m1, h⟩ | ⟨m0, h⟩
@@ -586,7 +593,8 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
         case' inl => peel_sp_rt h, room, rt, storeU64_sp, set_capital_rt
         all_goals
           obtain ⟨H2, c, e2⟩ : ∃ H2, Ctx b.sPre _ dP mP pP (legPtrAt pP slotIdx) D1 M1 H2 L1 ∧
-            (H2.magic, H2.dex, H2.totalLockedMm) = (H1.magic, H1.dex, H1.totalLockedMm) := ⟨_, c, rfl⟩
+            (H2.magic, H2.dex, H2.totalLockedMm, H2.totalMm, H2.totalIm) =
+              (H1.magic, H1.dex, H1.totalLockedMm, H1.totalMm, H1.totalIm) := ⟨_, c, rfl⟩
           simp -zeta +zetaDelta only at h
           rcases ifRun h with ⟨-, h⟩ | ⟨-, h⟩
           case' inl =>
@@ -594,17 +602,30 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
             peel_sp_rt h, room, rt, kSubU64At_sp, sub_totalLockedMm_rt
           all_goals
             obtain ⟨H3, L3, c, e3, a3, l3⟩ : ∃ H3 L3, Ctx b.sPre _ dP mP pP (legPtrAt pP slotIdx) D1 M1 H3 L3 ∧
-                (H3.magic, H3.dex) = (H1.magic, H1.dex) ∧ L3.active = L1.active ∧
-                H3.totalLockedMm.toNat + L1.lockedMm.toNat = H1.totalLockedMm.toNat + L3.lockedMm.toNat := by
-              obtain ⟨m2, d2, t2⟩ : _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using e2
-              refine ⟨_, _, c, Prod.ext m2 d2, rfl, ?_⟩
-              first
-                | exact congrArg (· + L1.lockedMm.toNat) (congrArg UInt64.toNat t2)
-                | have ro' : feeLock.toNat ≤ H1.totalLockedMm.toNat := t2 ▸ ro
-                  show (H2.totalLockedMm - feeLock).toNat + L1.lockedMm.toNat =
-                    H1.totalLockedMm.toNat + (lockV - feeLock).toNat
-                  rw [t2, lockEq, u64_sub_toNat ro', u64_sub_toNat flLe]
-                  omega
+                (H3.magic, H3.dex) = (H1.magic, H1.dex) ∧ L3.active = L1.active ∧ LegMove H1 H3 L1 L3 := by
+              obtain ⟨m2, d2, t2, mm2, im2⟩ : _ ∧ _ ∧ _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using e2
+              refine ⟨_, _, c, Prod.ext m2 d2, rfl, ?_, fun _ => by simp only [legVal, mm2],
+                fun _ => by simp only [legVal, im2], ?_⟩
+              · first
+                  | exact fun _ => congrArg (· + legVal Leg.lockedMm L1) (congrArg UInt64.toNat t2)
+                  | intro _
+                    have ro' : feeLock.toNat ≤ H1.totalLockedMm.toNat := t2 ▸ ro
+                    simp only [legVal, act1, ↓reduceIte]
+                    show (H2.totalLockedMm - feeLock).toNat + L1.lockedMm.toNat =
+                      H1.totalLockedMm.toNat + (lockV - feeLock).toNat
+                    rw [t2, lockEq, u64_sub_toNat ro', u64_sub_toNat flLe]
+                    omega
+              · first
+                  | exact id
+                  | intro hf hOr
+                    obtain ⟨z1, z2, z3⟩ := hf hOr
+                    refine ⟨z1, z2, ?_⟩
+                    have lv0 : lockV = 0 := lockEq.symm.trans z3
+                    have fl0 : feeLock = 0 :=
+                      UInt64.toNat_inj.mp (Nat.eq_zero_of_le_zero
+                        (Nat.le_trans flLe (Nat.le_of_eq (congrArg UInt64.toNat lv0))))
+                    show lockV - feeLock = 0
+                    rw [lv0, fl0, UInt64.sub_zero]
             peel_sp_rt h, room, rt, kSubU64At_sp, sub_totalCapital_rt
             have capLe := ro
             peel_sp_rt h, room, rt, kSubU64At_sp, sub_vaultBalance_rt
@@ -618,11 +639,11 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
               exact Nat.ne_of_gt (u64_pos_iff.mp hfPos) (congrArg UInt64.toNat f0)
             subst hH hL hdP hmP hpP
             exact .inr ⟨slotIdx, fee, _, _, _, sC, D1, M1, H3, L3, hi, u64_pos_iff.mp hfPos, hm1, rt, room, hX, c,
-              dm, capLe, vbLe, e3.trans hp1, fun e => act1 (a3 ▸ e), lock_of act1 bal a3 l3, act0, live1,
-              fun roomC hStC => hTail Ctx.init roomC hStC h⟩
+              dm, capLe, vbLe, e3.trans hp1, fun e => act1 (a3 ▸ e), legMove_trans bal l3, act0, live1,
+              fun roomC actC hStC => hTail Ctx.init actC roomC hStC h⟩
       subst hH hL hdP hmP hpP
       exact .inl ⟨slotIdx, _, D1, M1, H1, L1, hi, c, dm, hp1, act1, bal, stepRoom kM roomL 700,
-        act0 ▸ by decide, hTail c (stepRoom kM roomL 128) hM1 run⟩
+        act0 ▸ by decide, hTail c act1 (stepRoom kM roomL 128) hM1 run⟩
     rcases ifRun run with ⟨-, run⟩ | ⟨-, run⟩
     · svm_symexec run 4
       peel_step_rt remEff, s4, k4, k3, roomL, rt, run, (fun r h => (effQtyCeil_spec r h).2), effQtyCeil_rt
@@ -941,7 +962,7 @@ theorem liquidate_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
     rcases R.tail with ⟨rfl, sK, M', H', L', cK, dmK, hpK, actK, lkK, hFree⟩ | ⟨rfl, _, _, _, _, _, _, tk⟩
     · exact ⟨E.finish (fun _ => .refl) R.leg cK ((R.dm.trans (dmK.mono fun _ hk =>
           hk.elim .inl (·.elim (fun e => .inr (.inl e)) fun h => .inr (.inr ⟨rfl, h⟩)))).mono
-        fun _ => ok_of_dm) (hpK.trans R.pfl) (lock_of R.active R.lock actK lkK) hFree Ctx.init
+        fun _ => ok_of_dm) (hpK.trans R.pfl) (legMove_trans R.lock lkK) hFree Ctx.init
         .refl id (.inl R.livePre), fun h => Bool.noConfusion h, hDmp⟩
     · have pre : MemStackOr b.sPre sM (b.inDirtyDataSlots [0, 1, 2]) :=
         R.ctx.w.weaken fun _ hx => dirty R.leg (.inl hx)
@@ -1007,7 +1028,7 @@ theorem liquidate_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
       (Market.read sC (b.dataPtr 1)).status = STATUS_WINDDOWN :=
     mC ▸ R.ctx.rm ▸ (R.dm.bufRel (R.preActive ▸ by decide)).mono.elim
       (Or.imp (·.trans R.preActive) (·.2)) fun ⟨_, hr⟩ => absurd hr R.live
-  rcases R.tail (roomC.mono (by decide)) hStC with ⟨rfl, -⟩ | ⟨rfl, _, _, _, _, _, _, tk⟩
+  rcases R.tail (roomC.mono (by decide)) actC hStC with ⟨rfl, -⟩ | ⟨rfl, _, _, _, _, _, _, tk⟩
   · exact absurd R.isMode1 (by decide)
   · obtain ⟨b9, l, T⟩ := liq_takeover hB b nd En hi (fun x hx hn => (hFr x hx fun ⟨j, hj, a, e⟩ =>
       hn ⟨j, List.mem_append_right [0, 1, 2] hj, a, e⟩).trans (still pre x hx hn)) actC roomC tk
@@ -1173,6 +1194,20 @@ theorem core_compiled_trace_preserves_globalInv {w : TypedWorld} {log : List Ste
     (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
     w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.FrozenAlong StepRec.post log c0 cN :=
   typedChainTrace_preserves_globalInv (core_wave_handlers w) tr h0
+/-- **#245 Chain-level portfolio margin-sum and flat-zero invariant (all 21 Core opcodes + foreign programs).**
+    On every state `cN` reachable via `TypedChainTrace` from an invariant state `c0`, every portfolio
+    account `a` of `w.dexKey` satisfies `totalIm = Σ cachedIm`, `totalMm = Σ cachedMm`,
+    `totalLockedMm = Σ lockedMm`, and `PflFlatZero a`. -/
+theorem core_compiled_trace_pfl_margin_exact {w : TypedWorld} {log : List StepRec} {c0 cN : AccountDb}
+    (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :
+    ∀ k a, cN.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex = w.dexKey →
+      (pflOf a).totalIm.toNat = legSum Leg.cachedIm a ∧
+      (pflOf a).totalMm.toNat = legSum Leg.cachedMm a ∧
+      (pflOf a).totalLockedMm.toNat = legSum Leg.lockedMm a ∧
+      PflFlatZero a := fun k a ha hp hd =>
+  let ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hPf⟩ := (core_compiled_trace_preserves_globalInv tr h0).1
+  let ⟨hL, hM, hI, hF⟩ := hPf k a ha hp hd
+  ⟨hI, hM, hL, hF⟩
 /-- `typedChainTrace_no_unauthorized_outflow` with its `WaveHandlers` premise discharged. -/
 theorem core_compiled_trace_no_unauthorized_outflow {w : TypedWorld} {log : List StepRec} {c0 cN : AccountDb}
     (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0) :

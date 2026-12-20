@@ -598,13 +598,28 @@ private def witC₂ :=
   executeChainTxnWithCpi witC₁ ⟨1, 0, 0, 0⟩ Prog.limitMatcher.dispatch [] [] ByteArray.empty defaultCpiHandler
 private theorem witChain_inv : concreteTypedWorld.Inv wChain := by
   have hAccts : ∀ {k a}, wChain.accts k = some a →
-      a.data.size ≠ Market.size.toNat ∧ (a.data.size = portfolioLayout.totalSize.toNat → PflMmExact a) := fun h => by
+      a.data.size ≠ Market.size.toNat ∧
+        (a.data.size = portfolioLayout.totalSize.toNat → PflMmExact a ∧ PflMarginExact a) := fun h => by
     unfold wChain WitnessAuto.mkChain at h
     rcases by simpa only [List.mem_cons, List.not_mem_nil, or_false] using List.mem_of_find?_eq_some h with
       rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact ⟨by decide +kernel, fun hsz => absurd hsz (by decide +kernel)⟩
-      | exact ⟨by decide +kernel, fun _ => (by decide +kernel : (pflOf _).totalLockedMm.toNat = legSum Leg.lockedMm _)⟩
+      | exact ⟨by decide +kernel, fun _ => ⟨(by decide +kernel : (pflOf _).totalLockedMm.toNat = legSum Leg.lockedMm _),
+          (by decide +kernel : (pflOf _).totalMm.toNat = legSum Leg.cachedMm _),
+          (by decide +kernel : (pflOf _).totalIm.toNat = legSum Leg.cachedIm _),
+          fun j hj _ => by
+            rcases j with _ | _ | _ | _ | _ | _ | _ | _ | j
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+            · have h8 : MAX_LEGS.toNat = 8 := rfl
+              exact absurd hj (by omega)⟩⟩
   refine ⟨_, _, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by
     unfold DexBucketsConserved
     decide +kernel, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,

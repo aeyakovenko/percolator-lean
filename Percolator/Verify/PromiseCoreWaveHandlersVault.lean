@@ -327,7 +327,7 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
     obtain ⟨kept, dm⟩ := transferStep (o := .depositCollateral) hInv h22 hSig Pre Post
       (.deposit Auth source fun _ => rfl) (dirtyOK_portfolio_upd hInv Pre.stPresent lookup size Pre.stOwner
         Pre.stSize Pre.stMagic (au := fun p => {p with capital := p.capital + byteArrayReadU64 ix 1})
-        (fun _ => ⟨rfl, rfl⟩) read legs)
+        (fun _ => ⟨rfl, rfl, rfl, rfl⟩) read legs)
     exact ⟨kept, slotKey_eq b (i := 2) ▸ Auth.signer, UInt64.lt_iff_toNat_lt.mp hPos, dm_dep hInv dm nwV⟩
   case withdrawCollateral =>
     obtain ⟨b, Auth, hPos, -, seed, funded, Pre, ⟨Post, _⟩, ⟨_, lookup, legs⟩, -, ownerEq, _⟩ :=
@@ -337,7 +337,7 @@ private theorem vaultOpsBoth (w : TypedWorld) (o : LiveOp) (ho : o.code ∈ toke
     obtain ⟨kept, dm⟩ := transferStep (o := .withdrawCollateral) hInv h22 hSig Pre Post
       (.withdraw Auth rfl hScope.seed seed funded fun _ => rfl) (dirtyOK_portfolio_upd hInv Pre.stPresent lookup size
         Pre.stOwner Pre.stSize Pre.stMagic (au := fun p => {p with capital := p.capital - byteArrayReadU64 ix 1})
-        (fun _ => ⟨rfl, rfl⟩) read legs)
+        (fun _ => ⟨rfl, rfl, rfl, rfl⟩) read legs)
     have rd : pflOf (b.acct 1) = PortfolioHeader.read b.sPre (b.dataPtr 1) := Pre.stRead
     exact ⟨kept, ⟨_, slotKey_eq b (i := 1) ▸ Pre.stPresent, ⟨Pre.stOwner, Pre.stSize, Pre.stMagic⟩,
         slotKey_eq b (i := 2) ▸ rd ▸ ownerEq, slotKey_eq b (i := 2) ▸ Auth.signer⟩, UInt64.lt_iff_toNat_lt.mp hPos,

@@ -169,7 +169,16 @@ def IsRetiredAcct (progId : Pubkey) (a : ChainAcct) : Prop :=
 def legSum (f : Leg → UInt64) (a : ChainAcct) : Nat :=
   ((List.range MAX_LEGS.toNat).map fun j =>
     if (legOf a j).active = 0 then 0 else (f (legOf a j)).toNat).sum
+def LegFlatZero (l : Leg) : Prop :=
+  l.active = 0 ∨ l.side = SIDE_FLAT →
+    l.cachedMm = 0 ∧ l.cachedIm = 0 ∧ l.lockedMm = 0
+def PflFlatZero (a : ChainAcct) : Prop :=
+  ∀ j : Nat, j < MAX_LEGS.toNat → LegFlatZero (legOf a j)
 def PflMmExact (a : ChainAcct) : Prop := (pflOf a).totalLockedMm.toNat = legSum Leg.lockedMm a
+def PflMarginExact (a : ChainAcct) : Prop :=
+  (pflOf a).totalMm.toNat = legSum Leg.cachedMm a ∧
+  (pflOf a).totalIm.toNat = legSum Leg.cachedIm a ∧
+  PflFlatZero a
 def DexBucketsConserved (d : Dex) : Prop :=
   d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
     d.totalRewards.toNat + d.totalBuffer.toNat = d.vaultBalance.toNat
@@ -206,7 +215,8 @@ def CustodyInv (token : ChainAcct → Prop) (progId vaultKey : Pubkey) (db : Acc
     vA.splOwner = vaultKey ∧ vA.splDelegateOpt = 0 ∧ vA.splCloseAuthOpt = 0 ∧
     (dexOf dA).vaultBalance.toNat ≤ vA.splAmount.toNat ∧
     (∀ k a, db.accts k = some a → IsMktAcct progId a → (mktOf a).dex = dexKey → MktGlobalInv (mktOf a)) ∧
-    (∀ k a, db.accts k = some a → IsPflAcct progId a → (pflOf a).dex = dexKey → PflMmExact a)
+    (∀ k a, db.accts k = some a → IsPflAcct progId a → (pflOf a).dex = dexKey →
+      PflMmExact a ∧ PflMarginExact a)
 abbrev TypedChainGlobalInvAt := CustodyInv ChainAcct.isInitSplTokenV1
 def TypedChainGlobalInv (db : AccountDb) (dexKey : Pubkey) : Prop :=
   ∃ progId vaultKey, TypedChainGlobalInvAt progId vaultKey db dexKey

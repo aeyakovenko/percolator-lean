@@ -96,8 +96,7 @@ theorem reads_keep {d m q : Ptr} (pf : PFrame d m q) {W : Ptr → Prop} (w : Mem
 /-- Equal header and legs give the portfolio clause and keep activity. -/
 theorem PP.of_eq {p : Ptr} (h : PortfolioHeader.read t p = PortfolioHeader.read s p ∧
     ∀ j : UInt64, j.toNat < 8 → Leg.read t (legPtrAt p j) = Leg.read s (legPtrAt p j)) : PP s t p ∧ AP s t p :=
-  ⟨⟨by rw [h.1], fun e => (h.1 ▸ e).trans (lockSum_congr fun j hj =>
-    congrArg legLock (h.2 _ (Specs.ofNat_lt8 hj))).symm⟩, fun j hj a => h.2 j hj ▸ a⟩
+  ⟨⟨by rw [h.1], fun e => h.1 ▸ pflExact_congr (fun j hj => h.2 _ (Specs.ofNat_lt8 hj)) e⟩, fun j hj a => h.2 j hj ▸ a⟩
 
 /-- Records a single-portfolio step may write: dex, market, the header of `P b` and its leg `i`. -/
 def SW (Q : Quad) (b : Bool) (i x : Ptr) : Prop :=
@@ -105,14 +104,13 @@ def SW (Q : Quad) (b : Bool) (i x : Ptr) : Prop :=
     inSpan (legPtrAt (Q.p b) i) Leg.size x
 
 /-- **Single-portfolio step.** Writes inside `SW Q b i` lift to the trade relation from the dex/market clause,
-    the header identity and the lock balance of leg `i`. If leg `i` also stays active, activity is kept. -/
+    the header identity and the margin/flat balance of leg `i`. If leg `i` also stays active, activity is kept. -/
 theorem TR.ofSpans (qf : QF Q) {b : Bool} {i : UInt64} (hi : i.toNat < 8) (w : MemStackOr s t (SW Q b i))
     (dm : DM trOk true true (Dex.read s Q.d) (Dex.read t Q.d) (Market.read s Q.m) (Market.read t Q.m))
     (id : ((PortfolioHeader.read t (Q.p b)).magic, (PortfolioHeader.read t (Q.p b)).dex) =
       ((PortfolioHeader.read s (Q.p b)).magic, (PortfolioHeader.read s (Q.p b)).dex))
-    (lock : legLock (Leg.read s (legPtrAt (Q.p b) i)) ≤ (PortfolioHeader.read s (Q.p b)).totalLockedMm.toNat →
-      (PortfolioHeader.read t (Q.p b)).totalLockedMm.toNat + legLock (Leg.read s (legPtrAt (Q.p b) i)) =
-        (PortfolioHeader.read s (Q.p b)).totalLockedMm.toNat + legLock (Leg.read t (legPtrAt (Q.p b) i)))
+    (move : LegMove (PortfolioHeader.read s (Q.p b)) (PortfolioHeader.read t (Q.p b))
+      (Leg.read s (legPtrAt (Q.p b) i)) (Leg.read t (legPtrAt (Q.p b) i)))
     (sp : t.stackSp.toNat ≤ s.stackSp.toNat) : TR Q s t ∧
       (((Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0 → (Leg.read t (legPtrAt (Q.p b) i)).active ≠ 0) →
         TA Q s t) := by
@@ -133,10 +131,9 @@ theorem TR.ofSpans (qf : QF Q) {b : Bool} {i : UInt64} (hi : i.toNat < 8) (w : M
     · exact not_inSpan_of_spansDisjoint (spansDisjoint_symm fj.pl) h hx
     · exact not_inSpan_of_spansDisjoint (legs_disj (qf.f b) hj hi ne) h hx
   have mine : PP s t (Q.p b) := ⟨id, fun h0 => by
-    refine lockSum_move hi (fun j hj hne => congrArg legLock (other _ (Specs.ofNat_lt8 hj)
-      (Specs.ofNat_ne hj hne))) ?_ h0
+    refine pflExact_move hi (fun j hj hne => other _ (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne)) ?_ h0
     simp only [legs, UInt64.ofNat_toNat]
-    exact lock⟩
+    exact move⟩
   have pick {F : Ptr → Prop} (x : F (Q.p b)) (y : F (Q.p !b)) (c : Bool) : F (Q.p c) := by
     by_cases e : c = b
     · exact e ▸ x
@@ -155,28 +152,33 @@ theorem TA.ofCtx (qf : QF Q) {b : Bool} {i : UInt64} (hi : i.toNat < 8) {D' : De
     {H' : PortfolioHeader} {L' : Leg} (c : Ctx s t Q.d Q.m (Q.p b) (legPtrAt (Q.p b) i) D' M' H' L')
     (dm : DM trOk true true (Dex.read s Q.d) D' (Market.read s Q.m) M')
     (id : (H'.magic, H'.dex) = ((PortfolioHeader.read s (Q.p b)).magic, (PortfolioHeader.read s (Q.p b)).dex))
-    (lock : legLock (Leg.read s (legPtrAt (Q.p b) i)) ≤ (PortfolioHeader.read s (Q.p b)).totalLockedMm.toNat →
-      H'.totalLockedMm.toNat + legLock (Leg.read s (legPtrAt (Q.p b) i)) =
-        (PortfolioHeader.read s (Q.p b)).totalLockedMm.toNat + legLock L')
+    (move : LegMove (PortfolioHeader.read s (Q.p b)) H' (Leg.read s (legPtrAt (Q.p b) i)) L')
     (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0 → L'.active ≠ 0) (sp : t.stackSp.toNat ≤ s.stackSp.toNat) :
     TA Q s t := by
   have f := (qf.f b).leg hi
   obtain ⟨rfl, rfl, rfl, rfl, w⟩ := c
   exact (TR.ofSpans qf hi (w.weaken fun x hx => hx.imp (inFieldSpans_inSpan f.vd (by decide)) fun hx =>
     hx.imp (inFieldSpans_inSpan f.vm (by decide)) fun hx => hx.imp (inFieldSpans_inSpan f.vp (by decide))
-      (inFieldSpans_inSpan f.vl (by decide))) dm id lock sp).2 act
+      (inFieldSpans_inSpan f.vl (by decide))) dm id move sp).2 act
 
-/-- **Field-write step.** Writes inside `SW Q b i` that keep the header identity and lock total and the leg's
-    activity and lock lift to the trade relation, given the dex and market clause. -/
+/-- **Field-write step.** Writes inside `SW Q b i` that keep the header identity/totals and the leg's
+    activity/side/margins lift to the trade relation, given the dex and market clause. -/
 theorem TA.ofW (qf : QF Q) {b : Bool} {i : UInt64} (hi : i.toNat < 8) (w : MemStackOr s t (SW Q b i))
     (dm : DM trOk true true (Dex.read s Q.d) (Dex.read t Q.d) (Market.read s Q.m) (Market.read t Q.m))
     (hh : (PortfolioHeader.read t (Q.p b)).magic = (PortfolioHeader.read s (Q.p b)).magic ∧
       (PortfolioHeader.read t (Q.p b)).dex = (PortfolioHeader.read s (Q.p b)).dex ∧
-      (PortfolioHeader.read t (Q.p b)).totalLockedMm = (PortfolioHeader.read s (Q.p b)).totalLockedMm)
+      (PortfolioHeader.read t (Q.p b)).totalLockedMm = (PortfolioHeader.read s (Q.p b)).totalLockedMm ∧
+      (PortfolioHeader.read t (Q.p b)).totalMm = (PortfolioHeader.read s (Q.p b)).totalMm ∧
+      (PortfolioHeader.read t (Q.p b)).totalIm = (PortfolioHeader.read s (Q.p b)).totalIm)
     (hl : (Leg.read t (legPtrAt (Q.p b) i)).active = (Leg.read s (legPtrAt (Q.p b) i)).active ∧
-      (Leg.read t (legPtrAt (Q.p b) i)).lockedMm = (Leg.read s (legPtrAt (Q.p b) i)).lockedMm)
+      (Leg.read t (legPtrAt (Q.p b) i)).side = (Leg.read s (legPtrAt (Q.p b) i)).side ∧
+      (Leg.read t (legPtrAt (Q.p b) i)).lockedMm = (Leg.read s (legPtrAt (Q.p b) i)).lockedMm ∧
+      (Leg.read t (legPtrAt (Q.p b) i)).cachedMm = (Leg.read s (legPtrAt (Q.p b) i)).cachedMm ∧
+      (Leg.read t (legPtrAt (Q.p b) i)).cachedIm = (Leg.read s (legPtrAt (Q.p b) i)).cachedIm)
     (sp : t.stackSp.toNat ≤ s.stackSp.toNat) : TA Q s t :=
-  (TR.ofSpans qf hi w dm (by rw [hh.1, hh.2.1]) (fun _ => by rw [hh.2.2, legLock, legLock, hl.1, hl.2]) sp).2
+  (TR.ofSpans qf hi w dm (by rw [hh.1, hh.2.1])
+    (legMove_of_fields (by rw [hh.2.2.1, hh.2.2.2.1, hh.2.2.2.2])
+      (by rw [hl.1, hl.2.1, hl.2.2.1, hl.2.2.2.1, hl.2.2.2.2])) sp).2
     fun a => hl.1 ▸ a
 
 /-- Dex kept and market rewritten to `M2`. -/
@@ -212,11 +214,11 @@ theorem TA.ofStk (qf : QF Q) (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) {W : 
 theorem TA.glue (qf : QF Q) (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (a : TA Q s u)
     (f : SymFrame (fun _ => False) u t) : TA Q s t :=
   a.trans (TA.ofStk qf (Nat.le_trans a.sp hH) f fun _ => False.elim)
-
-/-- **Leg-only step.** Writes inside leg `i` of `P b` that keep its `legLock`. -/
+/-- **Leg-only step.** Writes inside leg `i` of `P b` that preserve `PflExact`. -/
 theorem TR.ofLeg (qf : QF Q) {b : Bool} {i : UInt64} (hi : i.toNat < 8)
     (w : MemStackOr s t (inSpan (legPtrAt (Q.p b) i) Leg.size))
-    (lk : legLock (Leg.read t (legPtrAt (Q.p b) i)) = legLock (Leg.read s (legPtrAt (Q.p b) i)))
+    (hEx : PflExact (PortfolioHeader.read s (Q.p b)) (legs s (Q.p b)) →
+      PflExact (PortfolioHeader.read t (Q.p b)) (legs t (Q.p b)))
     (sp : t.stackSp.toNat ≤ s.stackSp.toNat) : TR Q s t ∧
       (((Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0 → (Leg.read t (legPtrAt (Q.p b) i)).active ≠ 0) →
         TA Q s t) := by
@@ -224,8 +226,27 @@ theorem TR.ofLeg (qf : QF Q) {b : Bool} {i : UInt64} (hi : i.toNat < 8)
   have hd := Dex.read_eq_of_memStackOr f.vd w fun _ hx hw => not_inSpan_of_spansDisjoint f.dl hw hx
   have hm := Market.read_eq_of_memStackOr f.vm w fun _ hx hw => not_inSpan_of_spansDisjoint f.ml hw hx
   have hh := PortfolioHeader.read_eq_of_memStackOr f.vp w fun _ hx hw => not_inSpan_of_spansDisjoint f.pl hw hx
-  exact TR.ofSpans qf hi (w.weaken fun _ h => .inr (.inr (.inr h))) (hd ▸ hm ▸ .refl) (by rw [hh])
-    (fun _ => by rw [hh, lk]) sp
+  obtain ⟨pq, aq⟩ := PP.of_eq (reads_keep (qf.f !b) w fun x hx hw =>
+    not_inSpan_of_spansDisjoint (qf.pq b) hx (legLayout.elemSpan_sub_totalSpan (qf.f b).vp hi
+      ((legLayout_ptr _ i).symm ▸ hw)))
+  have other (j : UInt64) (hj : j.toNat < 8) (ne : j ≠ i) : Leg.read t (legPtrAt (Q.p b) j) =
+      Leg.read s (legPtrAt (Q.p b) j) :=
+    Leg.read_eq_of_memStackOr ((qf.f b).leg hj).vl w fun _ hx hw =>
+      not_inSpan_of_spansDisjoint (legs_disj (qf.f b) hj hi ne) hw hx
+  have mine : PP s t (Q.p b) := ⟨by rw [hh], hEx⟩
+  have pick {F : Ptr → Prop} (x : F (Q.p b)) (y : F (Q.p !b)) (c : Bool) : F (Q.p c) := by
+    by_cases e : c = b
+    · exact e ▸ x
+    · have : c = !b := by
+        cases c
+        all_goals cases b
+        all_goals first | rfl | exact absurd rfl e
+      exact this ▸ y
+  refine ⟨⟨hd ▸ hm ▸ .refl, pick mine pq, sp⟩,
+    fun act => ⟨⟨hd ▸ hm ▸ .refl, pick mine pq, sp⟩, pick (fun j hj a => ?_) aq⟩⟩
+  by_cases e : j = i
+  · exact e ▸ act (e ▸ a)
+  · exact other j hj e ▸ a
 /-- The quad with its two portfolios exchanged. -/
 def Quad.flip (Q : Quad) : Quad := ⟨Q.d, Q.m, fun c => Q.p !c⟩
 theorem QF.flip (qf : QF Q) : QF Q.flip :=
@@ -254,8 +275,9 @@ set_option hygiene false in
 local macro "wr_close " b:term ", " i:term ", " hi:term " with " dm:term : tactic => `(tactic| exact TA.ofW qf
   (b := $b) (i := $i) $hi (by svm_dirty_frame : MemStackOr s _ (fun y => inSpan Q.d Dex.size y ∨
     inSpan Q.m Market.size y ∨ inSpan (Q.p $b) PortfolioHeader.size y ∨ inSpan (legPtrAt (Q.p $b) $i) Leg.size y))
-  $dm ⟨by svm_struct_update, by svm_struct_update, by svm_struct_update⟩
-  ⟨by svm_struct_update, by svm_struct_update⟩ (Nat.le_refl _))
+  $dm ⟨by svm_struct_update, by svm_struct_update, by svm_struct_update, by svm_struct_update, by svm_struct_update⟩
+  ⟨by svm_struct_update, by svm_struct_update, by svm_struct_update, by svm_struct_update, by svm_struct_update⟩
+  (Nat.le_refl _))
 
 /-- A market write that touches no field of `MktGlobalInv` and no frozen field. -/
 local macro "wr_mk " f:ident : tactic => `(tactic| wr_close true, 0, (by decide) with DM.ofEq (by svm_struct_update)
@@ -294,12 +316,6 @@ theorem wr_leg (qf : QF Q) {i : UInt64} (hi : i < MAX_LEGS) :
   obtain ⟨_, _, _, _, _, _, _, _, _, _⟩ := (qf.f b).leg hi'
   constructor
   all_goals wr_close b, i, hi' with DM.ofEq (by svm_struct_update) (by svm_struct_update) .refl
-/-- Writing a leg's side. -/
-theorem wr_side (qf : QF Q) {i : UInt64} (hi : i < MAX_LEGS) {u : UInt8} :
-    TA Q s (s.writeU8 (legPtrAt (Q.p b) i + Leg.sideOff) u) := by
-  have hi' := UInt64.lt_iff_toNat_lt.mp hi
-  obtain ⟨_, _, _, _, _, _, _, _, _, _⟩ := (qf.f b).leg hi'
-  wr_close b, i, hi' with DM.ofEq (by svm_struct_update) (by svm_struct_update) .refl
 
 /-! ### The chain tactic -/
 open Lean Elab Tactic in
@@ -316,8 +332,7 @@ elab "ta_wr" : tactic => withMainContext do
       else `(tactic| refine TA.trans ?_ (wr_mkt ‹QF _› (by decide)))
     else if base.isAppOf ``Quad.p then `(tactic| refine TA.trans ?_ (wr_cap ‹QF _›))
     else if off == some ``Leg.rawBasisOff then `(tactic| refine TA.trans ?_ (wr_leg ‹QF _› ‹_ < MAX_LEGS›).1)
-    else if off == some ``Leg.entryKOff then `(tactic| refine TA.trans ?_ (wr_leg ‹QF _› ‹_ < MAX_LEGS›).2)
-    else `(tactic| refine TA.trans ?_ (wr_side ‹QF _› ‹_ < MAX_LEGS›))
+    else `(tactic| refine TA.trans ?_ (wr_leg ‹QF _› ‹_ < MAX_LEGS›).2)
   evalTactic tac
 
 /-- Close `TA Q u x`: follow the kernel steps and raw field writes recorded in the context back to `u`. -/
@@ -331,16 +346,27 @@ macro "ta_chain" : tactic => `(tactic| (
     | with_reducible refine TA.glue ‹QF _› ‹_ ≤ STACK_MEM_HI.toNat› ?_ ‹SymFrame (fun _ => False) _ _›))
 
 /-! ### Kernel rules -/
-/-- `syncLegMargins` on an active leg moves its lock together with the header total. -/
+/-- `syncLegMargins` on an active leg moves lock & cached margins with header totals and zeroes flat legs. -/
 theorem sync_rule {i cur : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
     (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 64 ≤ s.stackSp.toNat)
     (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : syncLegMargins Q.m (Q.p b) i cur s = .ok () t) :
     SymFrame (Rec (Q.p b) 976) s t ∧ StackStep s t 64 ∧ TA Q s t := by
   have hi' := UInt64.lt_iff_toNat_lt.mp hi
   obtain ⟨f, st⟩ := syncLegMargins_foot hi hr h
-  obtain ⟨_, _, -, -, c, lk, -⟩ := syncLegMargins_spec (qf.f b) hi' cur s t rfl rfl rfl rfl ⟨by omega, hH⟩ h
-  refine ⟨f, st, TA.ofCtx qf hi' c .refl rfl (fun _ => ?_) (fun a => a) st.2⟩
-  simpa only [legLock, act, ↓reduceIte] using lk.2
+  obtain ⟨newMm, newIm, hNm, hNi, c, lk, hMt, hIt, -⟩ :=
+    syncLegMargins_spec (qf.f b) hi' cur s t rfl rfl rfl rfl ⟨by omega, hH⟩ h
+  refine ⟨f, st, TA.ofCtx qf hi' c .refl rfl ⟨?_, ?_, ?_, ?_⟩ (fun a => a) st.2⟩
+  · simpa only [legVal, act, ↓reduceIte] using fun _ => lk.2
+  · simpa only [legVal, act, ↓reduceIte] using hMt
+  · simpa only [legVal, act, ↓reduceIte] using hIt
+  · intro _ hOr
+    have hsf := hOr.resolve_left act
+    have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
+    have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
+    refine ⟨hN0, hI0, ?_⟩
+    dsimp only
+    rw [hN0]
+    exact lockRebal_zero
 
 /-- `settleAndRefreshLeg` without bankruptcy write-off, on an active leg (also keeps `Dex.totalRewards`). -/
 theorem settle_rule {i cur r : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
@@ -360,24 +386,79 @@ theorem debit_rule {i sub cur : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
     (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 64 ≤ s.stackSp.toNat)
     (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : debitLegRaw Q.m (Q.p b) i sub cur s = .ok () t) :
     SymFrame (fun x => SolventW Q.m x ∨ Rec (Q.p b) 976 x) s t ∧ StackStep s t 64 ∧ TA Q s t := by
-  refine ⟨(debitLegRaw_foot hi hr h).1, (debitLegRaw_foot hi hr h).2, ?_⟩
+  have hi' := UInt64.lt_iff_toNat_lt.mp hi
+  obtain ⟨fr, st⟩ := debitLegRaw_foot hi hr h
+  refine ⟨fr, st, ?_⟩
+  have f := (qf.f b).leg hi'
+  have c : Ctx s s Q.d Q.m (Q.p b) (legPtrAt (Q.p b) i) (Dex.read s Q.d) (Market.read s Q.m)
+      (PortfolioHeader.read s (Q.p b)) (Leg.read s (legPtrAt (Q.p b) i)) := Ctx.init
   unfold debitLegRaw at h
-  svm_symexec +split h using [sync_rule]
-  all_goals first
-    | ta_chain
-    | with_reducible exact TA.at act (by ta_chain) hi
+  iterate 2 ctx_peel_step h
+  have e1 := storeU64_sp hk
+  split at h
+  case' isTrue =>
+    ctx_peel_step h
+    have e1 := (storeU8_sp hk).trans e1
+    ctx_peel_step h
+    have e1 := (kSubU64At_sp hk).trans e1
+  all_goals
+    obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ :=
+      syncLegMargins_spec (qf.f b) hi' cur _ _ c.rd c.rm c.rh c.rl ⟨e1 ▸ (by omega), e1 ▸ hH⟩ h
+    refine TA.ofCtx qf hi' (c.trans c2) ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩ rfl
+      ⟨?_, ?_, ?_, ?_⟩ (fun a => a) st.2
+    · simpa only [legVal, act, ↓reduceIte] using fun _ => lf.2
+    · simpa only [legVal, act, ↓reduceIte] using hMt
+    · simpa only [legVal, act, ↓reduceIte] using hIt
+    · intro _ hOr
+      have hsf := hOr.resolve_left act
+      have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
+      have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
+      refine ⟨hN0, hI0, ?_⟩
+      dsimp only
+      rw [hN0]
+      exact lockRebal_zero
 
 /-- `creditLegRaw` on an active leg: side, entry index, leg count and raw basis, then a margin sync. -/
 theorem credit_rule {i add cur : UInt64} {sd : UInt8} (qf : QF Q) (hi : i < MAX_LEGS)
     (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 64 ≤ s.stackSp.toNat)
     (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : creditLegRaw Q.m (Q.p b) i sd add cur s = .ok () t) :
     SymFrame (fun x => SolventW Q.m x ∨ Rec (Q.p b) 976 x) s t ∧ StackStep s t 64 ∧ TA Q s t := by
-  refine ⟨(creditLegRaw_foot hi hr h).1, (creditLegRaw_foot hi hr h).2, ?_⟩
+  have hi' := UInt64.lt_iff_toNat_lt.mp hi
+  obtain ⟨fr, st⟩ := creditLegRaw_foot hi hr h
+  refine ⟨fr, st, ?_⟩
+  have f := (qf.f b).leg hi'
+  have c : Ctx s s Q.d Q.m (Q.p b) (legPtrAt (Q.p b) i) (Dex.read s Q.d) (Market.read s Q.m)
+      (PortfolioHeader.read s (Q.p b)) (Leg.read s (legPtrAt (Q.p b) i)) := Ctx.init
   unfold creditLegRaw at h
-  svm_symexec +split h using [sync_rule]
-  all_goals first
-    | ta_chain
-    | with_reducible exact TA.at act (by ta_chain) hi
+  ctx_peel_step h
+  have e1 : s.stackSp = s.stackSp := rfl
+  split at h
+  case' isTrue =>
+    ctx_peel_step h
+    have e1 := (storeU8_sp hk).trans e1
+    ctx_peel_step h
+    ctx_peel_step h
+    have e1 := (storeU64_sp hk).trans e1
+    ctx_peel_step h
+    have e1 := (kAddU64AtErr_sp hk).trans e1
+  all_goals
+    ctx_peel_step h
+    have e1 := (kAddU64AtErr_sp hk).trans e1
+    obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ :=
+      syncLegMargins_spec (qf.f b) hi' cur _ _ c.rd c.rm c.rh c.rl ⟨e1 ▸ (by omega), e1 ▸ hH⟩ h
+    refine TA.ofCtx qf hi' (c.trans c2) ⟨rfl, id, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩ rfl
+      ⟨?_, ?_, ?_, ?_⟩ (fun a => a) st.2
+    · simpa only [legVal, act, ↓reduceIte] using fun _ => lf.2
+    · simpa only [legVal, act, ↓reduceIte] using hMt
+    · simpa only [legVal, act, ↓reduceIte] using hIt
+    · intro _ hOr
+      have hsf := hOr.resolve_left act
+      have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
+      have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
+      refine ⟨hN0, hI0, ?_⟩
+      dsimp only
+      rw [hN0]
+      exact lockRebal_zero
 
 /-- `getClockSlot` with the stack bound of its post-state, from which later activity chains start. -/
 theorem clock_rule {r : UInt64} (hr : 40 ≤ s.stackSp.toNat) (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -405,16 +486,29 @@ theorem alloc_rule {key mid i : UInt64} (qf : QF Q) (hH : s.stackSp.toNat ≤ ST
       (hframe.mem.to_memStackOr hH).weaken (by svm_wall_sub)
     have a1 : (Leg.read t (legPtrAt (Q.p b) i)).active = 1 := by svm_struct_update
     have l0 : (Leg.read t (legPtrAt (Q.p b) i)).lockedMm = 0 := by svm_struct_update
+    have mm0 : (Leg.read t (legPtrAt (Q.p b) i)).cachedMm = 0 := by svm_struct_update
+    have im0 : (Leg.read t (legPtrAt (Q.p b) i)).cachedIm = 0 := by svm_struct_update
     have a0 : (Leg.read s (legPtrAt (Q.p b) i)).active = 0 := by grind [FirstRes]
-    exact ⟨(TR.ofLeg qf hi' w (by simp [legLock, a1, l0, a0]) st.2).2 fun _ => by simp [a1], by simp [a1]⟩
+    have f := (qf.f b).leg hi'
+    have hh := PortfolioHeader.read_eq_of_memStackOr f.vp w fun _ hx hw => not_inSpan_of_spansDisjoint f.pl hw hx
+    have hEx : PflExact (PortfolioHeader.read s (Q.p b)) (legs s (Q.p b)) →
+        PflExact (PortfolioHeader.read t (Q.p b)) (legs t (Q.p b)) := fun h0 => by
+      rw [hh]
+      refine pflExact_move hi' (fun j hj hne => Leg.read_eq_of_memStackOr ((qf.f b).leg (Specs.ofNat_lt8 hj)).vl w
+        fun _ hx hw => not_inSpan_of_spansDisjoint (legs_disj (qf.f b) (Specs.ofNat_lt8 hj) hi'
+          (Specs.ofNat_ne hj hne)) hw hx) ?_ h0
+      simp only [legs, UInt64.ofNat_toNat]
+      exact ⟨fun _ => by simp [legVal, a1, l0, a0], fun _ => by simp [legVal, a1, mm0, a0],
+        fun _ => by simp [legVal, a1, im0, a0], fun _ _ => ⟨mm0, im0, l0⟩⟩
+    exact ⟨(TR.ofLeg qf hi' w hEx st.2).2 fun _ => by simp [a1], by simp [a1]⟩
 
-/-- `freeLegIfEmpty` only zeroes a leg that carries no lock. Activity is NOT kept. -/
+/-- `freeLegIfEmpty` only zeroes a flat leg (which has zero margins by `PflExact`). Activity is NOT kept. -/
 theorem free_rule {i : UInt64} (qf : QF Q) (hi : i < MAX_LEGS) (h : freeLegIfEmpty (Q.p b) i s = .ok () t) :
     SymFrame (Rec (Q.p b) 976) s t ∧ StackStep s t 0 ∧ TR Q s t := by
   have hi' := UInt64.lt_iff_toNat_lt.mp hi
   obtain ⟨f, st⟩ := freeLegIfEmpty_foot hi h
   obtain ⟨w, -, -, -, fl⟩ := free_tail (qf.f b) hi' h
-  exact ⟨f, st, (TR.ofLeg qf hi' w (fl i hi') st.2).1⟩
+  exact ⟨f, st, (TR.ofLeg qf hi' w fl st.2).1⟩
 
 /-- `creditTradeFee` moves the fee from the capital bucket to the rewards bucket. -/
 theorem fee_rule {fee : UInt64} (qf : QF Q) (h : creditTradeFee Q.d Q.m fee s = .ok () t) :
@@ -430,7 +524,7 @@ theorem fee_rule {fee : UInt64} (qf : QF Q) (h : creditTradeFee Q.d Q.m fee s = 
   refine ⟨fr, st, TA.ofCtx qf (by decide) c ⟨rfl, fun hb => by
     dsimp only [DexBucketsConserved] at *
     rw [MathAuto.toNat_sub_eq hCapN, MathAuto.toNat_add_eq hRew]
-    omega, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, ?_⟩ rfl (fun _ => rfl) id st.2⟩
+    omega, id, rfl, .ofEq rfl, fun _ => .ofEq rfl, ?_⟩ rfl (legMove_of_fields rfl rfl) id st.2⟩
   by_cases hf : 0 < fee.toNat
   · exact Star.single ⟨.fee, .inr (.inr rfl), DexStep.chargeFee fee hf (UInt64.le_iff_toNat_le.mpr hCapN) hRew⟩
   · have h0 : fee = 0 := UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos hf)

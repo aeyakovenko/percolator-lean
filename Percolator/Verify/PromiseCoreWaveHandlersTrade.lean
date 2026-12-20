@@ -20,42 +20,114 @@ variable {w : TypedWorld} {o : LiveOp} {c : AccountDb}
 
 namespace PromiseCoreWaveHandlersTrade
 
+/-- A leg's contribution to `legSum f`: `f l` when active. -/
+def legVal (f : Leg → UInt64) (l : Leg) : Nat := if l.active = 0 then 0 else (f l).toNat
+/-- Sum of `legVal f` over a leg table. -/
+def fieldSum (f : Leg → UInt64) (L : Nat → Leg) : Nat :=
+  ((List.range MAX_LEGS.toNat).map fun j => legVal f (L j)).sum
 /-- A leg's contribution to `PflMmExact`: its `lockedMm` when active. -/
-def legLock (l : Leg) : Nat := if l.active = 0 then 0 else l.lockedMm.toNat
+abbrev legLock (l : Leg) : Nat := legVal Leg.lockedMm l
 /-- Sum of `legLock` over a leg table, the right-hand side of `PflMmExact`. -/
-def lockSum (L : Nat → Leg) : Nat := ((List.range MAX_LEGS.toNat).map fun j => legLock (L j)).sum
+abbrev lockSum (L : Nat → Leg) : Nat := fieldSum Leg.lockedMm L
+/-- All three header margin aggregates equal their active-leg sums and every inactive/flat leg has zero margins. -/
+def PflExact (H : PortfolioHeader) (L : Nat → Leg) : Prop :=
+  H.totalLockedMm.toNat = fieldSum Leg.lockedMm L ∧
+  H.totalMm.toNat = fieldSum Leg.cachedMm L ∧
+  H.totalIm.toNat = fieldSum Leg.cachedIm L ∧
+  ∀ j, j < 8 → LegFlatZero (L j)
+/-- One-leg margin balance between `(H, L)` and `(H', L')` for all three aggregates plus `LegFlatZero`. -/
+def LegMove (H H' : PortfolioHeader) (L L' : Leg) : Prop :=
+  (legVal Leg.lockedMm L ≤ H.totalLockedMm.toNat →
+    H'.totalLockedMm.toNat + legVal Leg.lockedMm L = H.totalLockedMm.toNat + legVal Leg.lockedMm L') ∧
+  (legVal Leg.cachedMm L ≤ H.totalMm.toNat →
+    H'.totalMm.toNat + legVal Leg.cachedMm L = H.totalMm.toNat + legVal Leg.cachedMm L') ∧
+  (legVal Leg.cachedIm L ≤ H.totalIm.toNat →
+    H'.totalIm.toNat + legVal Leg.cachedIm L = H.totalIm.toNat + legVal Leg.cachedIm L') ∧
+  (LegFlatZero L → LegFlatZero L')
+
+/-- `fieldSum f` follows a header total when one leg and the header total move by the same amount. -/
+theorem fieldSum_move (f : Leg → UInt64) {tot tot' : UInt64} {L L' : Nat → Leg} {i : Nat} (hi : i < 8)
+    (others : ∀ j, j < 8 → j ≠ i → legVal f (L' j) = legVal f (L j))
+    (move : legVal f (L i) ≤ tot.toNat → tot'.toNat + legVal f (L i) = tot.toNat + legVal f (L' i))
+    (h : tot.toNat = fieldSum f L) : tot'.toNat = fieldSum f L' := by
+  have upd := sum_update (fun j => legVal f (L j)) (fun j => legVal f (L' j)) i 8 hi others
+  have le := le_sum (fun j => legVal f (L j)) i hi
+  unfold fieldSum at h ⊢
+  rw [show MAX_LEGS.toNat = 8 from rfl] at h ⊢
+  omega
 
 /-- `lockSum` follows the header when one leg and the header's aggregate lock move by the same amount. -/
 theorem lockSum_move {H H' : PortfolioHeader} {L L' : Nat → Leg} {i : Nat} (hi : i < 8)
     (others : ∀ j, j < 8 → j ≠ i → legLock (L' j) = legLock (L j))
     (move : legLock (L i) ≤ H.totalLockedMm.toNat →
       H'.totalLockedMm.toNat + legLock (L i) = H.totalLockedMm.toNat + legLock (L' i))
-    (h : H.totalLockedMm.toNat = lockSum L) : H'.totalLockedMm.toNat = lockSum L' := by
-  have upd := sum_update (fun j => legLock (L j)) (fun j => legLock (L' j)) i 8 hi others
-  have le := le_sum (fun j => legLock (L j)) i hi
-  unfold lockSum at h ⊢
-  rw [show MAX_LEGS.toNat = 8 from rfl] at h ⊢
-  omega
+    (h : H.totalLockedMm.toNat = lockSum L) : H'.totalLockedMm.toNat = lockSum L' :=
+  fieldSum_move Leg.lockedMm hi others move h
+
+theorem fieldSum_congr (f : Leg → UInt64) {L L' : Nat → Leg} (h : ∀ j, j < 8 → legVal f (L' j) = legVal f (L j)) :
+    fieldSum f L' = fieldSum f L :=
+  congrArg List.sum (List.map_congr_left fun j hj => h j (List.mem_range.mp hj))
 
 theorem lockSum_congr {L L' : Nat → Leg} (h : ∀ j, j < 8 → legLock (L' j) = legLock (L j)) : lockSum L' = lockSum L :=
-  congrArg List.sum (List.map_congr_left fun j hj => h j (List.mem_range.mp hj))
-/-- `freeLegIfEmpty` writes only its leg, keeps dex, market and header, and keeps every leg's `legLock`. -/
+  fieldSum_congr Leg.lockedMm h
+
+theorem pflExact_move {H H' : PortfolioHeader} {L L' : Nat → Leg} {i : Nat} (hi : i < 8)
+    (others : ∀ j, j < 8 → j ≠ i → L' j = L j) (move : LegMove H H' (L i) (L' i))
+    (h : PflExact H L) : PflExact H' L' :=
+  ⟨fieldSum_move Leg.lockedMm hi (fun j hj hne => congrArg _ (others j hj hne)) move.1 h.1,
+   fieldSum_move Leg.cachedMm hi (fun j hj hne => congrArg _ (others j hj hne)) move.2.1 h.2.1,
+   fieldSum_move Leg.cachedIm hi (fun j hj hne => congrArg _ (others j hj hne)) move.2.2.1 h.2.2.1,
+   fun j hj => by
+     by_cases e : j = i
+     · exact e ▸ move.2.2.2 (h.2.2.2 i hi)
+     · exact (others j hj e) ▸ h.2.2.2 j hj⟩
+
+theorem pflExact_congr {H : PortfolioHeader} {L L' : Nat → Leg} (h : ∀ j, j < 8 → L' j = L j)
+    (p : PflExact H L) : PflExact H L' :=
+  ⟨p.1.trans (fieldSum_congr Leg.lockedMm fun j hj => congrArg _ (h j hj)).symm,
+   p.2.1.trans (fieldSum_congr Leg.cachedMm fun j hj => congrArg _ (h j hj)).symm,
+   p.2.2.1.trans (fieldSum_congr Leg.cachedIm fun j hj => congrArg _ (h j hj)).symm,
+   fun j hj => (h j hj) ▸ p.2.2.2 j hj⟩
+
+theorem legMove_of_fields {H H' : PortfolioHeader} {L L' : Leg}
+    (hH : (H'.totalLockedMm, H'.totalMm, H'.totalIm) = (H.totalLockedMm, H.totalMm, H.totalIm))
+    (hL : (L'.active, L'.side, L'.lockedMm, L'.cachedMm, L'.cachedIm) =
+      (L.active, L.side, L.lockedMm, L.cachedMm, L.cachedIm)) : LegMove H H' L L' := by
+  obtain ⟨hl, hm, hi⟩ : _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using hH
+  obtain ⟨la, ls, ll, lm, li⟩ : _ ∧ _ ∧ _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using hL
+  refine ⟨fun _ => by simp only [legVal, hl, la, ll], fun _ => by simp only [legVal, hm, la, lm],
+    fun _ => by simp only [legVal, hi, la, li], fun hf h => ?_⟩
+  rw [la, ls] at h
+  obtain ⟨z1, z2, z3⟩ := hf h
+  exact ⟨lm.trans z1, li.trans z2, ll.trans z3⟩
+
+/-- `freeLegIfEmpty` writes only its leg, keeps dex, market and header, and preserves `PflExact`. -/
 theorem free_tail {d m p i : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {s t : SvmState}
     (h : freeLegIfEmpty p i s = .ok () t) : MemStackOr s t (inSpan (legPtrAt p i) Leg.size) ∧
     Dex.read t d = Dex.read s d ∧ Market.read t m = Market.read s m ∧
     PortfolioHeader.read t p = PortfolioHeader.read s p ∧
-    ∀ j : UInt64, j.toNat < 8 → legLock (Leg.read t (legPtrAt p j)) = legLock (Leg.read s (legPtrAt p j)) := by
+    (PflExact (PortfolioHeader.read s p) (fun j => Leg.read s (legPtrAt p (.ofNat j))) →
+      PflExact (PortfolioHeader.read t p) (fun j => Leg.read t (legPtrAt p (.ofNat j)))) := by
   obtain ⟨fw, zero, keep, fo, fh, fd, fm⟩ := freeLegIfEmpty_spec pf i hi s t h
   refine ⟨MemStackOr.weaken (fun _ hx => inFieldSpans_inSpan (pf.leg hi).vl (by decide) hx) fw, fd, fm, fh,
-    fun j hj => ?_⟩
-  by_cases e : j = i
-  · subst e
-    obtain ⟨z, l0⟩ | k : (_ ∧ (Leg.read s (legPtrAt p j)).lockedMm = 0) ∨ t = s :=
-      (Classical.em _).imp (fun cnd => ⟨zero cnd, cnd.2.2.2.2⟩) keep
-    · rw [z, legLock, legLock, l0]
-      exact (ite_self (0 : Nat)).symm
-    · rw [k]
-  · rw [fo j hj e]
+    fun hEx => ?_⟩
+  rw [fh]
+  by_cases cnd : (Leg.read s (legPtrAt p i)).active ≠ 0 ∧ (Leg.read s (legPtrAt p i)).side = SIDE_FLAT ∧
+      (Leg.read s (legPtrAt p i)).rawBasis = 0 ∧ (Leg.read s (legPtrAt p i)).posPnl = 0 ∧
+      (Leg.read s (legPtrAt p i)).lockedMm = 0
+  · have z := zero cnd
+    have ⟨hm0, hi0, hl0⟩ := hEx.2.2.2 i.toNat hi (.inr (by simpa only [UInt64.ofNat_toNat] using cnd.2.1))
+    have hLeg : LegMove (PortfolioHeader.read s p) (PortfolioHeader.read s p)
+        (Leg.read s (legPtrAt p (.ofNat i.toNat))) (Leg.read t (legPtrAt p (.ofNat i.toNat))) := by
+      dsimp only at hm0 hi0 hl0
+      rw [UInt64.ofNat_toNat] at hm0 hi0 hl0 ⊢
+      refine ⟨fun _ => by simp only [z, legVal, hl0, zeroLeg, ite_self, UInt64.toNat_zero],
+        fun _ => by simp only [z, legVal, hm0, zeroLeg, ite_self, UInt64.toNat_zero],
+        fun _ => by simp only [z, legVal, hi0, zeroLeg, ite_self, UInt64.toNat_zero],
+        fun _ _ => z ▸ ⟨rfl, rfl, rfl⟩⟩
+    exact pflExact_move hi (fun j hj hne => fo _ (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne)) hLeg hEx
+  · rw [keep cnd]
+    exact hEx
 
 /-- Dex and market clauses of a handler step. Reflexive and transitive, so kernel steps compose. The market keeps
     its oracle fields, and `cumBadDebtPaid` / `buffer` when the flag `bad` / `buf` is set (`keptOf`), while carrying
@@ -102,7 +174,7 @@ theorem DM.ofRel {D D' : Dex} {M M' : Market} {st : Prop} (rel : MktRel D D' M M
 structure DmpPost (ok : DexOp → Prop) (bad buf : Bool) (D D' : Dex) (M M' : Market) (H H' : PortfolioHeader)
     (L L' : Nat → Leg) : Prop extends DM ok bad buf D D' M M' where
   pfl : (H'.magic, H'.dex) = (H.magic, H.dex)
-  locks : H.totalLockedMm.toNat = lockSum L → H'.totalLockedMm.toNat = lockSum L'
+  locks : PflExact H L → PflExact H' L'
 
 /-- **Shared commit tail.** `stepFacts_core` with its vault-ledger clause discharged, plus `MktsRel R`, `BufRel`,
     and `DexBucketsRel ok`. -/
@@ -159,12 +231,12 @@ namespace PromiseCoreWaveHandlersTradeCore
 
 /-- Leg table of the portfolio at `p` in state `s`. -/
 def legs (s : SvmState) (p : Ptr) (j : Nat) : Leg := Leg.read s (legPtrAt p (.ofNat j))
-/-- Portfolio clause of a trade step: header identity kept and `PflMmExact` carried. -/
+/-- Portfolio clause of a trade step: header identity kept and `PflExact` carried. -/
 structure PP (s t : SvmState) (p : Ptr) : Prop where
   id : ((PortfolioHeader.read t p).magic, (PortfolioHeader.read t p).dex) =
     ((PortfolioHeader.read s p).magic, (PortfolioHeader.read s p).dex)
-  locks : (PortfolioHeader.read s p).totalLockedMm.toNat = lockSum (legs s p) →
-    (PortfolioHeader.read t p).totalLockedMm.toNat = lockSum (legs t p)
+  locks : PflExact (PortfolioHeader.read s p) (legs s p) →
+    PflExact (PortfolioHeader.read t p) (legs t p)
 
 open LeanSVM.Verify.AccountHeaderTactic in
 /-- A non-duplicate header outside the fully dirty slots `cpi` survives a frame on those slots plus dirty data. -/
@@ -242,13 +314,33 @@ theorem pfl_ok (hInv : w.Inv c) {n : Nat} {b : TxSlotBundle c metas signers ix w
   have key' : (pflOf a).dex = w.dexKey := by
     rw [hR, ← (Prod.mk.inj pp.id).2, ← rh]
     exact key
-  have exact := pp.locks (by
-    rw [← hR]
-    exact (hPf _ _ ha isA key').trans (congrArg List.sum
-      (List.map_congr_left fun j hj => congrArg legLock (lR j (List.mem_range.mp hj)))))
-  unfold PflMmExact TypedChainComposition.legSum
-  rw [rh, exact]
-  exact congrArg List.sum (List.map_congr_left fun j hj => congrArg legLock (legs' j (List.mem_range.mp hj)).symm)
+  have hPreExact : PflExact (PortfolioHeader.read b.sPre (b.dataPtr i.val)) (legs b.sPre (b.dataPtr i.val)) := by
+    obtain ⟨hL, hM, hI, hF⟩ := hPf _ _ ha isA key'
+    refine ⟨?_, ?_, ?_, fun j hj => (show legOf a j = legs b.sPre (b.dataPtr i.val) j from lR j hj) ▸ hF j hj⟩
+    · rw [← hR]
+      exact hL.trans (congrArg List.sum (List.map_congr_left fun j hj =>
+        congrArg (legVal Leg.lockedMm) (lR j (List.mem_range.mp hj))))
+    · rw [← hR]
+      exact hM.trans (congrArg List.sum (List.map_congr_left fun j hj =>
+        congrArg (legVal Leg.cachedMm) (lR j (List.mem_range.mp hj))))
+    · rw [← hR]
+      exact hI.trans (congrArg List.sum (List.map_congr_left fun j hj =>
+        congrArg (legVal Leg.cachedIm) (lR j (List.mem_range.mp hj))))
+  obtain ⟨eL, eM, eI, eF⟩ := pp.locks hPreExact
+  refine ⟨?_, ?_, ?_, fun j hj =>
+    (show legOf _ j = legs sPost (b.dataPtr i.val) j from legs' j hj).symm ▸ eF j hj⟩
+  · unfold PflMmExact TypedChainComposition.legSum
+    rw [rh, eL]
+    exact congrArg List.sum (List.map_congr_left fun j hj =>
+      congrArg (legVal Leg.lockedMm) (legs' j (List.mem_range.mp hj)).symm)
+  · unfold TypedChainComposition.legSum
+    rw [rh, eM]
+    exact congrArg List.sum (List.map_congr_left fun j hj =>
+      congrArg (legVal Leg.cachedMm) (legs' j (List.mem_range.mp hj)).symm)
+  · unfold TypedChainComposition.legSum
+    rw [rh, eI]
+    exact congrArg List.sum (List.map_congr_left fun j hj =>
+      congrArg (legVal Leg.cachedIm) (legs' j (List.mem_range.mp hj)).symm)
 
 end PromiseCoreWaveHandlersTradeCore
 
@@ -505,10 +597,8 @@ theorem DmpEntry.finish {R : Market → Market → Prop} (hR : ∀ M, R M M) {hC
     (dm : DM ok bad buf (Dex.read b.sPre (b.dataPtr 0)) D1 (Market.read b.sPre (b.dataPtr 1)) M1)
     (hp : (H1.magic, H1.dex) =
       ((PortfolioHeader.read b.sPre (b.dataPtr 2)).magic, (PortfolioHeader.read b.sPre (b.dataPtr 2)).dex))
-    (lock : legLock (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) ≤
-      (PortfolioHeader.read b.sPre (b.dataPtr 2)).totalLockedMm.toNat → H1.totalLockedMm.toNat +
-        legLock (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) =
-      (PortfolioHeader.read b.sPre (b.dataPtr 2)).totalLockedMm.toNat + legLock L1)
+    (lock : LegMove (PortfolioHeader.read b.sPre (b.dataPtr 2)) H1
+      (Leg.read b.sPre (legPtrAt (b.dataPtr 2) i)) L1)
     (hFree : freeLegIfEmpty (b.dataPtr 2) i sK = .ok () sF)
     (cS : Ctx sF sPost (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (legPtrAt (b.dataPtr 2) i) D2 M2
       (PortfolioHeader.read sF (b.dataPtr 2)) (Leg.read sF (legPtrAt (b.dataPtr 2) i)))
@@ -524,16 +614,19 @@ theorem DmpEntry.finish {R : Market → Market → Prop} (hR : ∀ M, R M M) {hC
   refine E.step hR ((ctx.w.weaken fun _ hx => E.dirty hi (.inl hx)).trans_same ((fw.weaken fun _ hx =>
     E.dirty hi (.inr hx)).trans_same (cS.w.weaken fun _ hx => E.dirty hi (.inl hx)))) ?_
     (cS.rm ▸ hMkR dmTot.ins) (cS.rm ▸ hLiveOrBuf.elim (dmTot.bufRel ·) id)
-  rw [cS.rd, cS.rm, cS.rh.trans (fh.trans ctx.rh)]
-  refine ⟨dmTot, hp, fun h0 => ((lockSum_move hi (L' := fun j => Leg.read sK (legPtrAt (b.dataPtr 2)
-    (.ofNat j))) (fun j hj hne => congrArg legLock (Ctx.other_leg pf hi (Specs.ofNat_lt8 hj)
-      (Specs.ofNat_ne hj hne).symm ctx)) ?_ h0).trans (lockSum_congr fun j hj => fl _ (Specs.ofNat_lt8 hj)).symm).trans
-    (lockSum_congr fun j hj => ?_).symm⟩
-  · rw [UInt64.ofNat_toNat]
+  rw [cS.rd, cS.rm, cS.rh]
+  refine ⟨dmTot, fh.trans ctx.rh ▸ hp, fun h0 => ?_⟩
+  have hK : PflExact (PortfolioHeader.read sK (b.dataPtr 2))
+      (fun j => Leg.read sK (legPtrAt (b.dataPtr 2) (.ofNat j))) := by
+    rw [ctx.rh]
+    refine pflExact_move hi (fun j hj hne => Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm ctx)
+      ?_ h0
+    rw [UInt64.ofNat_toNat]
     exact ctx.rl ▸ lock
-  · by_cases e : UInt64.ofNat j = i
-    · exact e ▸ congrArg legLock cS.rl
-    · exact congrArg legLock (Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Ne.symm e) cS)
+  refine pflExact_congr (fun j hj => ?_) (fl hK)
+  by_cases e : UInt64.ofNat j = i
+  · exact e ▸ cS.rl
+  · exact Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Ne.symm e) cS
 /-! ## Opcodes 10 and 17 -/
 
 open LeanSVM.Verify.MathSpecs Percolator.Core.TradeAndLiqOps
@@ -548,8 +641,7 @@ theorem settle_dm {d m p i slot sf : UInt64} {ab : Bool} (pf : PFrame d m p) (hi
     (hPnl : ok .pnl) (hLos : ok .loser) (hBad : ab = true → ok .badDebt) :
     ∃ D' M' H' L', Ctx s0 s' d m p (legPtrAt p i) D' M' H' L' ∧ DM ok bad buf D D' M M' ∧
       (H'.magic, H'.dex) = (H.magic, H.dex) ∧
-      L'.active = L.active ∧ (legLock L ≤ H.totalLockedMm.toNat →
-        H'.totalLockedMm.toNat + legLock L = H.totalLockedMm.toNat + legLock L') := by
+      L'.active = L.active ∧ LegMove H H' L L' := by
   obtain ⟨⟨D', M', H', L', -, -, -, -, -, c1, -, hb, hV, -, -, lock, rel⟩, hab⟩ :=
     settleAndRefreshLeg_core pf hi slot ab _ _ sf c.rd c.rm c.rh c.rl hSp
       (fun _ _ _ _ _ h => UInt64.toNat_inj.mp (Nat.le_antisymm (settleFirewallLoss_foot h).2.2
@@ -564,8 +656,11 @@ theorem settle_dm {d m p i slot sf : UInt64} {ab : Bool} (pf : PFrame d m p) (hi
       · exact hPnl
       · exact hLos
       · exact hBad (hab hnz)),
-    Prod.ext i1 i2, i3, ?_⟩
-  simpa only [legLock, i3, act, ↓reduceIte] using (c.rl ▸ lock.balance : L.lockedMm.toNat ≤ _ → _)
+    Prod.ext i1 i2, i3, ?_, ?_, ?_, ?_⟩
+  · simpa only [legVal, i3, act, ↓reduceIte] using (c.rl ▸ lock.balance : L.lockedMm.toNat ≤ _ → _)
+  · simpa only [legVal, i3, act, ↓reduceIte] using (c.rl ▸ lock.mmBal : L.cachedMm.toNat ≤ _ → _)
+  · simpa only [legVal, i3, act, ↓reduceIte] using (c.rl ▸ lock.imBal : L.cachedIm.toNat ≤ _ → _)
+  · exact fun hf h => (c.rl ▸ lock.flatZero) (fun hs => hf (.inr hs)) (h.resolve_left (i3 ▸ act))
 private theorem refreshLeg_both_and_auth (w : TypedWorld) {c metas signers ix hCpi sPost}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
     (live : ExitViewAuto.ExistingFunded c metas)
@@ -622,11 +717,13 @@ private theorem refreshLeg_both_and_auth (w : TypedWorld) {c metas signers ix hC
        refine ⟨E.step (fun _ => .refl) ((cP.w.weaken fun _ h => E.dirty hi (.inl h)).trans_same
          (writes.weaken fun _ h => E.dirty hi (.inr h))) ?_ (mktEq ▸ .refl) (mktEq ▸ .refl), hAuth⟩
        rw [dexEq, mktEq, hdrEq.trans cP.rh]
-       refine ⟨.refl, rfl, lockSum_move hi (fun j hj hne => congrArg legLock ?_) fun _ => ?_⟩
+       refine ⟨.refl, rfl, pflExact_move hi (fun j hj hne => ?_) ?_⟩
        · exact (othersEq _ (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne)).trans
            (Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm cP)
        · rw [UInt64.ofNat_toNat]
-         exact congrArg (_ + ·) ((congrArg legLock cP.rl).symm.trans (congrArg legLock legEq).symm))
+         exact legMove_of_fields rfl
+           ((congrArg (fun l => (l.active, l.side, l.lockedMm, l.cachedMm, l.cachedIm)) legEq).trans
+             (congrArg (fun l => (l.active, l.side, l.lockedMm, l.cachedMm, l.cachedIm)) cP.rl)))
 /-- **Opcode 10.** The compiled `handleRefreshLeg` preserves the invariant, the frozen fields and the vault
     ledger inequalities, on the bankruptcy-probe path and on the settle path, and keeps `opKept` and `InsRel`. -/
 theorem refreshLeg_both (w : TypedWorld) : HandlerBoth InsRel w .refreshLeg :=
@@ -917,8 +1014,10 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
       (hCl : claimed.toNat ≤ M0.totalPosPnl.toNat)
       (hPayEq : pay = if M0.resolvedDen = 0 then 0 else
         UInt64.ofNat (claimed.toNat * M0.resolvedNum.toNat / M0.resolvedDen.toNat))
-      (hkId : (Hk.magic, Hk.dex) = (H0.magic, H0.dex)) (hkLock : Hk.totalLockedMm = H0.totalLockedMm)
-      (hLegLock : legLock Lk = legLock L0)
+      (hkId : (Hk.magic, Hk.dex) = (H0.magic, H0.dex))
+      (hkLock : (Hk.totalLockedMm, Hk.totalMm, Hk.totalIm) = (H0.totalLockedMm, H0.totalMm, H0.totalIm))
+      (hLegLock : (Lk.active, Lk.side, Lk.lockedMm, Lk.cachedMm, Lk.cachedIm) =
+        (L0.active, L0.side, L0.lockedMm, L0.cachedMm, L0.cachedIm))
       (hFreeK : freeLegIfEmpty (AccountView.dataPtr (b.slotPtr 2)) slotIdx sK = .ok () sF)
       (hSweep : sweepResolvedDust (b.dataPtr 0) (b.dataPtr 1) sF = .ok () sPost) :
       StepBoth (DexBucketsRel (opDexOk ix .claimResolved)) ClaimRel w (keptOf true true false) .claimResolved
@@ -993,8 +1092,7 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
       · exact ⟨Dm, eq, .inl (tr.trans hSwD)⟩
       · exact ⟨Dm, eq, .inr ⟨p0, hp0, hr0, hc0, tr.trans hSwD⟩⟩
     subst hD hM hH hL
-    exact ⟨E.finish ClaimRel.refl hi cK dmP hkId
-      (fun _ => (congrArg (fun x : UInt64 => x.toNat + _) hkLock).trans (congrArg (fun n => _ + n) hLegLock.symm))
+    exact ⟨E.finish ClaimRel.refl hi cK dmP hkId (legMove_of_fields hkLock hLegLock)
       hFreeK cS ((kS.dm resS).mono fun _ (hk : _ = DexOp.sweep) => show opDexOk ix .claimResolved _ from Or.inr hk)
       (fun _ => ⟨hdm.ins, .inr hSw⟩)
       (.inr ⟨fun _ => hSw.2.1, .inl (.inl (hSw.2.1.trans res0.symm)), hBufAuth,
@@ -1235,17 +1333,38 @@ private theorem clearDeadLeg_both_and_auth (w : TypedWorld) {ch metas signers ix
     have e3 := kSubU64At_sp hk
     obtain ⟨_, s9, hSync, hFree⟩ := (bind_ok_iff ..).mp h
     have eq := e3.trans (e2.trans e1)
-    obtain ⟨newMm, newIm, -, -, c2, lf, -⟩ := syncLegMargins_spec pf hi slot _ _ c.rd c.rm c.rh c.rl
+    obtain ⟨newMm, newIm, hNm, hNi, c2, lf, hMt, hIt, -⟩ := syncLegMargins_spec pf hi slot _ _ c.rd c.rm c.rh c.rl
       ⟨eq ▸ (by omega), eq ▸ (by omega)⟩ hSync
     have cK := c.trans c2
     subst hD hM hH hL
-    exact ⟨E.finish (fun _ => .refl) hi cK (dm.trans ((DM.ofRel relC rfl rfl (absurd · (by decide))
+    have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat rfl))
+    have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat rfl))
+    refine ⟨E.finish (fun _ => .refl) hi cK (dm.trans ((DM.ofRel relC rfl rfl (absurd · (by decide))
       fun _ hk => hk.imp_right (·.imp_right And.left)).trans ⟨rfl, id, fun ⟨a1, a2, a3, a4, a5, a6⟩ =>
-        ⟨a1, a2, a3, a4, a5, a6⟩, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩)) hp (fun hle => by
-      have moved := bal hle
+        ⟨a1, a2, a3, a4, a5, a6⟩, rfl, .ofEq rfl, fun _ => .ofEq rfl, .refl _⟩)) hp ⟨?_, ?_, ?_, ?_⟩
+      hFree Ctx.init .refl id (.inl live0), hAuth⟩
+    · intro hle
+      have moved := bal.1 hle
       have lkf := lf.2
-      simp only [TxSlotBundle.dataPtr, legLock, i3, act, ↓reduceIte] at moved lkf hle ⊢
-      omega) hFree Ctx.init .refl id (.inl live0), hAuth⟩
+      simp only [TxSlotBundle.dataPtr, legVal, i3, act, ↓reduceIte] at moved lkf hle ⊢
+      omega
+    · intro hle
+      have moved := bal.2.1 hle
+      dsimp only at hMt ⊢
+      simp only [TxSlotBundle.dataPtr, legVal, i3, act, ↓reduceIte] at moved hle hMt ⊢
+      have hm2 := hMt (by omega)
+      omega
+    · intro hle
+      have moved := bal.2.2.1 hle
+      dsimp only at hIt ⊢
+      simp only [TxSlotBundle.dataPtr, legVal, i3, act, ↓reduceIte] at moved hle hIt ⊢
+      have hi2 := hIt (by omega)
+      omega
+    · intro _ _
+      refine ⟨hN0, hI0, ?_⟩
+      dsimp only
+      rw [hN0]
+      exact lockRebal_zero
 /-- **Opcode 13.** The compiled `handleClearDeadLeg` preserves the invariant, the frozen fields and the vault
     ledger inequalities: settle, the optional all-legs freshness check (stack only), the side close, the leg
     flattening, `syncLegMargins` and `freeLegIfEmpty`. Every market keeps `opKept` and steps by `InsRel`. -/

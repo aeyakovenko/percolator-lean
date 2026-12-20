@@ -145,7 +145,8 @@ theorem HandlerBoth.pres {R : Market → Market → Prop} {w : TypedWorld} {o : 
 structure DirtyOK {α : Type} (w : TypedWorld) (F : Market → α) (canRetire : Bool) (c c' : AccountDb)
     (k : Pubkey) : Prop where
   mkt : ∀ a', c'.accts k = some a' → IsMktAcct w.progId a' → (mktOf a').dex = w.dexKey → MktGlobalInv (mktOf a')
-  pfl : ∀ a', c'.accts k = some a' → IsPflAcct w.progId a' → (pflOf a').dex = w.dexKey → PflMmExact a'
+  pfl : ∀ a', c'.accts k = some a' → IsPflAcct w.progId a' → (pflOf a').dex = w.dexKey →
+    PflMmExact a' ∧ PflMarginExact a'
   fmkt : c'.accts k ≠ none →
     ∀ a, c.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex = w.dexKey → ∃ a', c'.accts k = some a' ∧
       ((IsMktAcct w.progId a' ∧ (mktOf a').dex = w.dexKey ∧ mktFrozenFields (mktOf a') = mktFrozenFields (mktOf a))
@@ -165,7 +166,8 @@ theorem DirtyOK.of_lookups {α : Type} {w : TypedWorld} {F : Market → α} {can
     {c postDb : AccountDb} {k : Pubkey} {pre post : ChainAcct}
     (old : c.accts k = some pre) (new : postDb.accts k = some post)
     (market : IsMktAcct w.progId post → (mktOf post).dex = w.dexKey → MktGlobalInv (mktOf post))
-    (portfolio : IsPflAcct w.progId post → (pflOf post).dex = w.dexKey → PflMmExact post)
+    (portfolio : IsPflAcct w.progId post → (pflOf post).dex = w.dexKey →
+      PflMmExact post ∧ PflMarginExact post)
     (frozen : IsMktAcct w.progId pre → (IsMktAcct w.progId post ∧ F (mktOf post) = F (mktOf pre) ∧
       ((mktOf pre).dex = w.dexKey →
         (mktOf post).dex = w.dexKey ∧ mktFrozenFields (mktOf post) = mktFrozenFields (mktOf pre))) ∨
@@ -200,7 +202,8 @@ theorem DirtyOK.unchanged {α : Type} {w : TypedWorld} {F : Market → α} {canR
     obtain ⟨a', ha', owner, data⟩ := hKeep a hk
     have legs j : legOf a' j = legOf a j := congrArg (portfolioLayout.readSlotBytes · j) data
     exact .of_lookups hk ha' (by simpa only [IsMktAcct, mktOf, owner, data] using hMk k a hk)
-      (by simpa only [IsPflAcct, PflMmExact, TypedChainComposition.legSum, pflOf, owner, data, legs] using hPf k a hk)
+      (by simpa only [IsPflAcct, PflMmExact, PflMarginExact, PflFlatZero, TypedChainComposition.legSum,
+        pflOf, owner, data, legs] using hPf k a hk)
       (fun hm => .inl ⟨by simpa only [IsMktAcct, mktOf, owner, data] using hm, by simp only [mktOf, data],
         fun hd => ⟨by simpa only [mktOf, data] using hd, by simp only [mktOf, data]⟩⟩)
       fun hr => by simpa only [IsRetiredAcct, owner, data] using hr
@@ -260,20 +263,33 @@ theorem dirtyOK_portfolio_upd {α : Type} {w : TypedWorld} {F : Market → α} {
     (hPost : c'.accts k = some post) (hsz : post.data.size = pre.data.size)
     (hOwn : pre.owner = w.progId) (hSize : pre.data.size = portfolioLayout.totalSize.toNat)
     (hMag : byteArrayReadU32 pre.data 0 = MAGIC_PORTFOLIO) {au : PortfolioHeader → PortfolioHeader}
-    (hAu : ∀ p, (au p).dex = p.dex ∧ (au p).totalLockedMm = p.totalLockedMm)
+    (hAu : ∀ p, (au p).dex = p.dex ∧ (au p).totalLockedMm = p.totalLockedMm ∧
+      (au p).totalMm = p.totalMm ∧ (au p).totalIm = p.totalIm)
     (har : PortfolioHeader.readBytes post.data = au (PortfolioHeader.readBytes pre.data))
     (hLeg : ∀ j : Nat, j < 8 → portfolioLayout.readSlotBytes post.data j = portfolioLayout.readSlotBytes pre.data j) :
     DirtyOK w F canRetire c c' k := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hPf⟩ := id hInv
   have hpf : pflOf post = au (pflOf pre) := har
-  obtain ⟨hDx, hLk⟩ := hAu (pflOf pre)
+  obtain ⟨hDx, hLk, hMm, hIm⟩ := hAu (pflOf pre)
   refine .of_lookups hPre hPost (absurd · (not_mkt (hsz.trans hSize))) (fun _ hd => ?_)
     (absurd · (not_mkt hSize)) (absurd · (not_retired hMag))
-  have hEx := hPf k pre hPre ⟨hOwn, hSize, hMag⟩ (hDx ▸ hpf ▸ hd)
-  unfold PflMmExact TypedChainComposition.legSum at hEx ⊢
-  rw [hpf, hLk, hEx]
-  exact congrArg List.sum (List.map_congr_left fun j hj =>
-    by rw [show legOf post j = legOf pre j from hLeg j (List.mem_range.mp hj)])
+  obtain ⟨hEx, hMmEx, hImEx, hFz⟩ := hPf k pre hPre ⟨hOwn, hSize, hMag⟩ (hDx ▸ hpf ▸ hd)
+  have hSum (f : Leg → UInt64) : TypedChainComposition.legSum f post = TypedChainComposition.legSum f pre := by
+    unfold TypedChainComposition.legSum
+    refine congrArg List.sum (List.map_congr_left fun j hj => ?_)
+    have hEq : legOf post j = legOf pre j := hLeg j (List.mem_range.mp hj)
+    rw [hEq]
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · exact ((congrArg (fun p => p.totalLockedMm.toNat) hpf).trans (congrArg UInt64.toNat hLk)).trans
+      (hEx.trans (hSum _).symm)
+  · exact ((congrArg (fun p => p.totalMm.toNat) hpf).trans (congrArg UInt64.toNat hMm)).trans
+      (hMmEx.trans (hSum _).symm)
+  · exact ((congrArg (fun p => p.totalIm.toNat) hpf).trans (congrArg UInt64.toNat hIm)).trans
+      (hImEx.trans (hSum _).symm)
+  · intro j hj
+    have hEq : legOf post j = legOf pre j := hLeg j hj
+    rw [hEq]
+    exact hFz j hj
 end Commit
 
 /-! ### Foreign-account frame -/

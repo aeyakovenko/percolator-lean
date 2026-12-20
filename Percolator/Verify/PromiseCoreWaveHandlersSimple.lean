@@ -260,12 +260,25 @@ theorem initPortfolio_both (w : TypedWorld) : HandlerBoth InsRel w .initPortfoli
       (DirtyOK.of_lookups hold haPost (absurd · (not_mkt hSz)) (fun _ _ => ?_) (absurd · (not_mkt hOldSz))
         (absurd · (not_retired hMag0))) (fun _ => .ofEq rfl) (fun _ => .refl)
       (fun _ _ isA => absurd isA (not_mkt hOldSz)) fun _ _ isA => absurd isA (not_mkt hOldSz)
-    unfold PflMmExact TypedChainComposition.legSum pflOf legOf
-    rw [hHdr]
-    refine (List.sum_eq_zero_iff_forall_eq_nat.mpr fun x hx => ?_).symm
-    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
-    rw [hLegs j (List.mem_range.mp hj)]
-    rfl
+    have hZeroSum (f : Leg → UInt64) : TypedChainComposition.legSum f aPost = 0 := by
+      unfold TypedChainComposition.legSum legOf
+      refine List.sum_eq_zero_iff_forall_eq_nat.mpr fun x hx => ?_
+      obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hx
+      rw [hLegs j (List.mem_range.mp hj)]
+      rfl
+    refine ⟨?_, ?_, ?_, fun j hj _ => ?_⟩
+    · unfold PflMmExact pflOf
+      rw [hHdr, hZeroSum]
+      rfl
+    · unfold pflOf
+      rw [hHdr, hZeroSum]
+      rfl
+    · unfold pflOf
+      rw [hHdr, hZeroSum]
+      rfl
+    · unfold legOf
+      rw [hLegs j hj]
+      exact ⟨rfl, rfl, rfl⟩
 theorem setPortfolioMatcher_both (w : TypedWorld) : HandlerBoth InsRel w .setPortfolioMatcher :=
   pres_of_cpiFree (fun _ => by cpi_free_loops) fun _ metas _ _ _ hB funded hInv hRun => by
     obtain ⟨b, old, hold, _, _, aPost, haPost, _, hSz, hHdrPost, hSlotsPost, _⟩ :=
@@ -278,7 +291,7 @@ theorem setPortfolioMatcher_both (w : TypedWorld) : HandlerBoth InsRel w .setPor
     have size := hOldSz.trans (congrArg UInt64.toNat portfolioLayout_totalSize)
     exact dirtyOK_portfolio_upd hInv hold haPost (hSz.trans size.symm) hOwn size hMag
       (au := fun f => {f with matcherCtx := (metas[2]?).map TxAccMeta.key |>.getD Pubkey.zero})
-      (fun _ => ⟨rfl, rfl⟩) hHdrPost fun j hj => by
+      (fun _ => ⟨rfl, rfl, rfl, rfl⟩) hHdrPost fun j hj => by
         rw [← portfolioLayout.slotListBytes_getElem aPost.data hj,
           ← portfolioLayout.slotListBytes_getElem old.data hj]
         simp only [hSlotsPost]

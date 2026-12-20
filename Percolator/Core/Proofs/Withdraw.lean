@@ -3,6 +3,7 @@ import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 import Percolator.Verify.PromiseCoreDebitFwd
 import Percolator.Verify.PromiseCoreKernelFootprints
+import Percolator.Verify.PromiseCoreWaveHandlersLiq
 
 /-!
 # Percolator.Core.Proofs.Withdraw
@@ -2072,5 +2073,120 @@ theorem withdrawCollateralBooksAndOwnerNV_proved : WithdrawCollateralBooksAndOwn
     exact ⟨t, hRun⟩
   exact mk_books_nv hS hLive (by decide +kernel) (by decide) (by decide) (by decide) (by decide +kernel)
     hDexSome hPflSome hSol0 hDisp
+
+/-! ### 5. `#245` Reachable-State Margin Exactness & Unconditional Withdraw IM at Current Marks -/
+
+private theorem foldl_ite_add_eq_map_sum (l : List Nat) (p : Nat → Bool) (f : Nat → Nat) (acc : Nat) :
+    l.foldl (fun a j => if p j then a + f j else a) acc =
+      acc + (l.map fun j => if p j then f j else 0).sum := by
+  induction l generalizing acc with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+    cases p x
+    all_goals
+      simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      omega
+
+/-- From `PflMarginExact a`, `sumOpenCachedIm a.data` equals `(pflOf a).totalIm.toNat` (exact equality,
+    because `PflFlatZero a` guarantees every active flat leg has `cachedIm = 0`). -/
+theorem sumOpenCachedIm_eq_totalIm_of_pflMarginExact {a : ChainAcct} (hM : PflMarginExact a) :
+    sumOpenCachedIm a.data = (pflOf a).totalIm.toNat := by
+  obtain ⟨_, hIm, hFz⟩ := hM
+  rw [hIm]
+  unfold sumOpenCachedIm legSum
+  rw [foldl_ite_add_eq_map_sum, Nat.zero_add]
+  refine congrArg List.sum (List.map_congr_left fun j hj => ?_)
+  have hj' : j < MAX_LEGS.toNat := List.mem_range.mp hj
+  change (if isOpenLeg (legOf a j) then (legOf a j).cachedIm.toNat else 0) =
+    if (legOf a j).active = 0 then 0 else (legOf a j).cachedIm.toNat
+  by_cases ha : (legOf a j).active = 0
+  · simp [isOpenLeg, ha]
+  · by_cases hs : (legOf a j).side = SIDE_FLAT
+    · have h0 := (hFz j hj' (.inr hs)).2.1
+      simp [isOpenLeg, ha, hs, h0]
+    · simp [isOpenLeg, ha, hs]
+
+/-- **#245 Unconditional `WithdrawCollateral` IM Safety at Current Marks on Every Reachable Chain State.**
+    Composes the 21-opcode + foreign-program chain-level invariant (`core_compiled_trace_pfl_margin_exact`)
+    with `WithdrawCollateralIMAtCurrentMarks` (Promise 6): on ANY chain state `cN` reachable via
+    `TypedChainTrace w log c0 cN` from an invariant state `w.Inv c0`, ANY passing real compiled
+    `Percolator.Core.dispatch` Op 7 (`WithdrawCollateral`) on `w.dexKey` satisfies:
+    1. `totalIm = Σ cachedIm`, `totalMm = Σ cachedMm`, `totalLockedMm = Σ lockedMm`, and `PflFlatZero pAcct`,
+    2. every open leg has `cachedIm = legExpIm` at current marks, and
+    3. unconditionally (with NO `sumOpenCachedIm ≤ totalIm` premise):
+       `sumOpenExpIm cN pAcct.data ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat`. -/
+theorem core_compiled_trace_withdraw_im_at_current_marks
+    {w : TypedWorld} {log : List StepRec} {c0 cN : Chain}
+    (tr : TypedChainTrace w log c0 cN) (h0 : w.Inv c0)
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (hSetup : LocalTxSetup cN ms sg ix w.progId) (hLive : VaultLive cN ms)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.withdrawCollateral)
+    (hOk : coreOk cN w.progId ms sg ix = true)
+    (hDex : ∀ dex rest, ms = dex :: rest → dex.key = w.dexKey) :
+    ∃ dex pfl owner destTok mint vault tok rest pAcct,
+      ms = dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest ∧
+      cN.accts pfl.key = some pAcct ∧
+      let amt := byteArrayReadU64 ix 1
+      let p0 := PortfolioHeader.readBytes pAcct.data
+      p0.totalIm.toNat = legSum Leg.cachedIm pAcct ∧
+      p0.totalMm.toNat = legSum Leg.cachedMm pAcct ∧
+      p0.totalLockedMm.toNat = legSum Leg.lockedMm pAcct ∧
+      PflFlatZero pAcct ∧
+      (∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pAcct.data j) = true →
+        (legAt pAcct.data j).cachedIm.toNat =
+          legExpIm (legAt pAcct.data j) (Market.readBytes (cN.acctOrEmpty (legAt pAcct.data j).market).data)) ∧
+      sumOpenExpIm cN pAcct.data ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat := by
+  obtain ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, hMs, hEach, hImBound⟩ :=
+    withdrawCollateralIMAtCurrentMarks_proved cN w.progId ms sg ix hSetup hLive w.hProgNe2022 hPos hOp hOk
+  subst hMs
+  have hSuc : ∃ post, Percolator.Core.dispatch ACC_MEM_LO
+      (serializeTx cN (dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest) sg ix w.progId) =
+      .ok () post := by
+    unfold coreOk Contract.succeeded at hOk
+    cases hR : Percolator.Core.dispatch ACC_MEM_LO
+        (serializeTx cN (dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest) sg ix w.progId) with
+    | err _ _ =>
+      rw [hR] at hOk
+      cases hOk
+    | ok u post =>
+      cases u
+      exact ⟨post, rfl⟩
+  obtain ⟨post, hRun⟩ := hSuc
+  obtain ⟨_, _, _, _, _, _, _, hEval, _, _, _, _, _, _, _⟩ :=
+    withdrawCollateral_handler_refines_dispatch hSetup hLive w.hProgNe2022 hPos hOp hRun
+  have hEv := (withdrawCollateral_eval_ok_iff _ _ _ _ _ _).mp hEval
+  obtain ⟨_, _, _, _, _, _, hO1, hSz1U, hM1, _, _, _, hLink, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := hEv
+  have hSz1 : (cN.acctOrEmpty pfl.key).data.size = portfolioLayout.totalSize.toNat := by
+    have h1 : (UInt64.ofNat (cN.acctOrEmpty pfl.key).data.size).toNat = PflOff.size.toNat :=
+      congrArg UInt64.toNat hSz1U
+    have hBound : (cN.acctOrEmpty pfl.key).data.size < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hSetup.bounds.2.1 pfl (by simp))
+    rw [UInt64.toNat_ofNat_of_lt' hBound] at h1
+    exact h1.trans (congrArg UInt64.toNat portfolioLayout_totalSize)
+  have hLookup : ∃ pAcct, cN.accts pfl.key = some pAcct := by
+    cases hL : cN.accts pfl.key with
+    | none =>
+      have hEmp : (cN.acctOrEmpty pfl.key).data.size = 0 := by simp [Chain.acctOrEmpty, hL]
+      exact absurd (hEmp.symm.trans hSz1) (by decide)
+    | some pAcct => exact ⟨pAcct, rfl⟩
+  obtain ⟨pAcct, hpLookup⟩ := hLookup
+  have hEqAcct : cN.acctOrEmpty pfl.key = pAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hpLookup
+  have hIsPfl : IsPflAcct w.progId pAcct := ⟨hEqAcct ▸ hO1, hEqAcct ▸ hSz1, hEqAcct ▸ hM1⟩
+  have hPflDex : (pflOf pAcct).dex = w.dexKey := by
+    have h0 : (pflOf (cN.acctOrEmpty pfl.key)).dex = dex.key := hLink
+    rw [hEqAcct, hDex dex _ rfl] at h0
+    exact h0
+  obtain ⟨hTotIm, hTotMm, hTotLk, hFlatZ⟩ :=
+    Percolator.Verify.PromiseCoreWaveHandlersLiq.core_compiled_trace_pfl_margin_exact
+      tr h0 pfl.key pAcct hpLookup hIsPfl hPflDex
+  have hSumLe : sumOpenCachedIm (cN.acctOrEmpty pfl.key).data ≤
+      (PortfolioHeader.readBytes (cN.acctOrEmpty pfl.key).data).totalIm.toNat := by
+    rw [hEqAcct]
+    exact Nat.le_of_eq (sumOpenCachedIm_eq_totalIm_of_pflMarginExact ⟨hTotMm, hTotIm, hFlatZ⟩)
+  exact ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, rfl, hpLookup,
+    hTotIm, hTotMm, hTotLk, hFlatZ,
+    fun j hj hO => by simpa only [hEqAcct] using hEach j hj (by simpa only [hEqAcct] using hO),
+    by simpa only [hEqAcct] using hImBound hSumLe⟩
 
 end Percolator.Core.Proofs

@@ -492,6 +492,15 @@ def lockRebal (oldLock newMm cap tlm : UInt64) : UInt64 × UInt64 × UInt64 :=
 def LockFacts (oldLock newMm cap tlm : UInt64) : Prop :=
   (lockRebal oldLock newMm cap tlm).2.1.toNat + (lockRebal oldLock newMm cap tlm).2.2.toNat = cap.toNat + tlm.toNat ∧
   (lockRebal oldLock newMm cap tlm).2.2.toNat + oldLock.toNat = tlm.toNat + (lockRebal oldLock newMm cap tlm).1.toNat
+theorem newMarginNat_flat {L : Leg} {M : Market} {bps : UInt64} (hf : L.side = SIDE_FLAT) :
+    newMarginNat L M bps = 0 := by
+  simp [newMarginNat, effNat, marginAdlFloorNat, hf]
+theorem lockRebal_zero {oldLock cap tlm : UInt64} : (lockRebal oldLock 0 cap tlm).1 = 0 := by
+  unfold lockRebal
+  by_cases h : oldLock > 0
+  · simp [h]
+  · have hz : oldLock = 0 := u64_eq_zero_of_not_pos h
+    simp [hz]
 theorem newMargin_toNat {L : Leg} {M : Market} {bps eff n0 newMm : UInt64} (heff : eff.toNat = effNat L M)
     (hq : n0.toNat = marginAdlFloorNat eff.toNat (if L.side = SIDE_LONG then M.oiLong else M.oiShort).toNat
       (if L.side = SIDE_LONG then M.rawBasisLong else M.rawBasisShort).toNat M.markPrice.toNat bps.toNat M.minMm.toNat)
@@ -853,7 +862,7 @@ theorem winner_norm_rel {s s2 : SvmState} {d m p lp : Ptr} {D : Dex} {M : Market
     (hdex : ∀ {D2 M2 H2}, Ctx s s2 d m p lp D2 M2 H2 L → DexTrace (fun k => k = .pnl) D D2) :
     ∃ D2 M2 H2, Ctx s s2 d m p lp D2 M2 H2 L ∧ H2.totalLockedMm = H.totalLockedMm ∧
       bucketSum D2 = bucketSum D ∧ D2.vaultBalance = D.vaultBalance ∧ (MktPnlSolvent M → MktPnlSolvent M2) ∧
-      MktRel D D2 M M2 ∧ (H2.magic, H2.dex) = (H.magic, H.dex) := by
+      MktRel D D2 M M2 ∧ (H2.magic, H2.dex, H2.totalMm, H2.totalIm) = (H.magic, H.dex, H.totalMm, H.totalIm) := by
   rcases wo with ⟨-, c⟩ | ⟨hr0, hp, D2, M2, H2, c, -, hb, hV, hsol, ⟨hle, rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl, hf⟩⟩
   · exact ⟨D, M, H, c, rfl, rfl, rfl, id, MktRel.refl, rfl⟩
   all_goals refine ⟨_, _, _, c, rfl, hb, hV, hsol, ⟨fun hI => ?_, rfl, fun _ => rfl, .inl rfl,
@@ -879,17 +888,28 @@ theorem winner_norm {s s2 : SvmState} {d m p lp : Ptr} {D : Dex} {M : Market} {H
 /-
   `settleAndRefreshLeg` composition (`LockMove`, tail / finish kernels) and the handler-level `KernelSpecs` helpers.
 -/
-/-- The selected leg's lock and the header's aggregate lock change by the same amount. -/
+/-- The selected leg's lock and cached margins move together with the header's aggregate totals,
+    and flat legs remain zero-margin. -/
 structure LockMove (H H' : PortfolioHeader) (L L' : Leg) : Prop where
   identity : (H'.magic, H'.dex, L'.active) = (H.magic, H.dex, L.active)
   balance : L.lockedMm.toNat ≤ H.totalLockedMm.toNat →
     H'.totalLockedMm.toNat + L.lockedMm.toNat = H.totalLockedMm.toNat + L'.lockedMm.toNat
+  mmBal : L.cachedMm.toNat ≤ H.totalMm.toNat →
+    H'.totalMm.toNat + L.cachedMm.toNat = H.totalMm.toNat + L'.cachedMm.toNat
+  imBal : L.cachedIm.toNat ≤ H.totalIm.toNat →
+    H'.totalIm.toNat + L.cachedIm.toNat = H.totalIm.toNat + L'.cachedIm.toNat
+  flatZero : (L.side = SIDE_FLAT → L.cachedMm = 0 ∧ L.cachedIm = 0 ∧ L.lockedMm = 0) →
+    L'.side = SIDE_FLAT → L'.cachedMm = 0 ∧ L'.cachedIm = 0 ∧ L'.lockedMm = 0
 
 theorem LockMove.trans {H I J : PortfolioHeader} {L N O : Leg}
     (a : LockMove H I L N) (b : LockMove I J N O) : LockMove H J L O := by
   have ba := a.balance
   have bb := b.balance
-  exact ⟨b.identity.trans a.identity, by omega⟩
+  have ma := a.mmBal
+  have mb := b.mmBal
+  have ia := a.imBal
+  have ib := b.imBal
+  exact ⟨b.identity.trans a.identity, by omega, by omega, by omega, b.flatZero ∘ a.flatZero⟩
 
 theorem LockMove.sum {d m p i : Ptr} {s t : SvmState} {D M H L} (pf : PFrame d m p) (hi : i.toNat < 8)
     (ctx : Ctx s t d m p (legPtrAt p i) D M H L) {pre : PortfolioHeader}
@@ -912,7 +932,8 @@ def tailK (d m p slotIdx curSlot pp r0 : UInt64) : SolanaM UInt64 := do
 private theorem kc_tail {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slotIdx.toNat < 8)
     {curSlot pp r0 r : UInt64} {s1 s2 s' : SvmState} {D : Dex} {M : Market} {H : PortfolioHeader} {L L2 : Leg}
     (hL : Leg.read s1 (legPtrAt p slotIdx) = L) (c : Ctx s1 s2 d m p (legPtrAt p slotIdx) D M H L2)
-    (hActive : L2.active = L.active) (hlk0 : L2.lockedMm = L.lockedMm) (hSp : StackRoom s2 (40 + 8))
+    (hActive : L2.active = L.active) (hlk0 : L2.lockedMm = L.lockedMm)
+    (hmm0 : L2.cachedMm = L.cachedMm) (him0 : L2.cachedIm = L.cachedIm) (hSp : StackRoom s2 (40 + 8))
     (hRW : ∀ pp' sa sb x, StackRoom sa 8 → realizeWinnerPnl d m p pp' sa = .ok x sb → StackStep sa sb 8)
     (h : tailK d m p slotIdx curSlot pp r0 s2 = .ok r s') : FinOut d m p (legPtrAt p slotIdx) s1 s' D M H r0 r := by
   have f := pf.leg hi
@@ -927,10 +948,22 @@ private theorem kc_tail {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi
   setL Leg.read_after_set_posPnl
   have hroom := MathSpecs.StackStep.room_after hSp (StackStep.of_sp hst (storeU64_sp hk))
   bdn v4 s4 hk4
-  obtain ⟨_, _, _, _, c', lock, _⟩ := syncLegMargins_spec pf hi curSlot _ s4 c.rd c.rm c.rh c.rl hroom hk4
+  obtain ⟨newMm, newIm, hNm, hNi, c', lock, hMt, hIt, -⟩ :=
+    syncLegMargins_spec pf hi curSlot _ s4 c.rd c.rm c.rh c.rl hroom hk4
   obtain ⟨hr, rfl⟩ := (pure_ok_iff ..).mp h
   subst hL
-  exact ⟨hr, _, _, _, _, c.trans c', hb, hV, hsol, ⟨by grind, fun _ => by simpa only [hlk, hlk0] using lock.2⟩, hm⟩
+  obtain ⟨hmg, hdx, htm, hti⟩ : _ ∧ _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using keys
+  refine ⟨hr, _, _, _, _, c.trans c', hb, hV, hsol,
+    ⟨by grind, fun _ => by simpa only [hlk, hlk0] using lock.2,
+      fun hle => by simpa only [htm, hmm0] using hMt (by simpa only [htm, hmm0] using hle),
+      fun hle => by simpa only [hti, him0] using hIt (by simpa only [hti, him0] using hle),
+      fun _ hsf => ?_⟩, hm⟩
+  have hN0 : newMm = 0 := UInt64.toNat_inj.mp (hNm.trans (newMarginNat_flat hsf))
+  have hI0 : newIm = 0 := UInt64.toNat_inj.mp (hNi.trans (newMarginNat_flat hsf))
+  refine ⟨hN0, hI0, ?_⟩
+  dsimp only
+  rw [hN0]
+  exact lockRebal_zero
 def finK (d m p slotIdx curSlot kSide pp r0 : UInt64) : SolanaM UInt64 := do
   Leg.set_entryK (legPtrAt p slotIdx) kSide
   tailK d m p slotIdx curSlot pp r0
@@ -945,7 +978,7 @@ theorem finK_spec {d m p : Ptr} (pf : PFrame d m p) {slotIdx : UInt64} (hi : slo
   have c : Ctx s1 s1 d m p (legPtrAt p slotIdx) D M H L := ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩
   unfold finK at h
   setL Leg.read_after_set_entryK
-  exact kc_tail pf hi hL c rfl rfl (StackRoom.of_sp_eq hSp (storeU64_sp hk)) hRW h
+  exact kc_tail pf hi hL c rfl rfl rfl rfl (StackRoom.of_sp_eq hSp (storeU64_sp hk)) hRW h
 def PreOut (d m p lp : Ptr) (s s1 : SvmState) (D : Dex) (M : Market) (H : PortfolioHeader) (L : Leg)
     (D1 : Dex) (M1 : Market) (H1 : PortfolioHeader) (L1 : Leg) (g : Nat) : Prop :=
   Ctx s s1 d m p lp D1 M1 H1 L1 ∧ bucketSum D1 = bucketSum D ∧ D1.vaultBalance = D.vaultBalance ∧
@@ -974,6 +1007,8 @@ theorem compose {d m p : Ptr} {slotIdx : UInt64}
     hm1.trans hm2⟩
 theorem lockRel_loss (ld lk tot : UInt64) (hld : ld.toNat ≤ lk.toNat) (h : lk.toNat ≤ tot.toNat) :
     (tot - ld).toNat + lk.toNat = tot.toNat + (lk - ld).toNat := by u64_arith
+theorem sub_ld_zero {a : UInt64} : (0 : UInt64) - (if a < 0 then a else 0) = 0 := by
+  simp [UInt64.not_lt.mpr UInt64.zero_le]
 theorem settleFirewallLoss_mktRel {d m p lp : Ptr} (f : Frame d m p lp) (posPnl loss : UInt64) (ab : Bool)
     (s s' : SvmState) (ret : UInt64 × UInt64) {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
     (hD : Dex.read s d = D) (hM : Market.read s m = M) (hH : PortfolioHeader.read s p = H)
@@ -1001,7 +1036,8 @@ theorem settleAndRefreshLeg_core :
   have c : Ctx s s d m p (legPtrAt p slotIdx) D M H L := ⟨hD, hM, hH, hL, MemStackOr.refl _ _⟩
   have zg (hF : FinOut d m p (legPtrAt p slotIdx) s s' D M H 0 rr) :
       MainConcl d m p (legPtrAt p slotIdx) s s' D M H rr ∧ (rr ≠ 0 → ab = true) :=
-    ⟨compose hL (Nat.zero_le _) ⟨c, rfl, rfl, fun hs => hs, rfl, fun _ => rfl⟩ hF, fun hne => absurd hF.1 hne⟩
+    ⟨compose hL (Nat.zero_le _) ⟨c, rfl, rfl, fun hs => hs, rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, id⟩ hF,
+      fun hne => absurd hF.1 hne⟩
   unfold settleAndRefreshLeg at h
   ctx_peel h
   split at h
@@ -1017,8 +1053,8 @@ theorem settleAndRefreshLeg_core :
       have hF := finK_spec pf hi curSlot kS pn 0 rr _ s' c.rd c.rm c.rh c.rl
         (MathSpecs.StackStep.room_after hSp (StackStep.of_sp hstep.1 hspB)) hRW h
       exact ⟨compose hL (g := (satAddGain rg L.posPnl M.totalPosPnl).toNat) (by grind)
-        ⟨c, rfl, rfl, fun hs => by grind [MktPnlSolvent], rfl, fun _ => rfl⟩ hF mktRel_totPnl,
-        fun hne => absurd hF.1 hne⟩
+        ⟨c, rfl, rfl, fun hs => by grind [MktPnlSolvent], rfl, fun _ => rfl, fun _ => rfl, fun _ => rfl, id⟩ hF
+        mktRel_totPnl, fun hne => absurd hF.1 hne⟩
     · by_cases hl : L.entryK > kS
       all_goals simp only [hl, ↓reduceIte] at h
       · bdn loss sA hk1
@@ -1037,7 +1073,8 @@ theorem settleAndRefreshLeg_core :
           have hF := finK_spec pf hi curSlot kS x.fst x.snd rr _ s' cC.rd cC.rm cC.rh cC.rl
             (MathSpecs.StackStep.room_after hSp hstC) hRW h'
           subst hH1 hL1
-          exact ⟨compose hL (Nat.zero_le _) ⟨cC, hb5, hV, hsolC, ⟨rfl, lockRel_loss _ _ _ (ld_le _ _)⟩⟩ hF hmC,
+          exact ⟨compose hL (Nat.zero_le _) ⟨cC, hb5, hV, hsolC, ⟨rfl, lockRel_loss _ _ _ (ld_le _ _), fun _ => rfl,
+            fun _ => rfl, fun hf hs => ⟨(hf hs).1, (hf hs).2.1, (hf hs).2.2 ▸ sub_ld_zero⟩⟩⟩ hF hmC,
             fun hne => hab (hF.1 ▸ hne)⟩
         split at h
         · ctx_peel h
@@ -1056,7 +1093,7 @@ theorem settleAndRefreshLeg_core :
           exact mkFin c rel hst hsol h
         exact mkFin c rel hst hsol h
       · exact zg (finK_spec pf hi curSlot kS _ 0 rr s s' hD hM hH hL (hSp.mono (by omega)) hRW h)
-  · exact zg (kc_tail pf hi hL c rfl rfl (hSp.mono (by omega)) hRW h)
+  · exact zg (kc_tail pf hi hL c rfl rfl rfl rfl (hSp.mono (by omega)) hRW h)
 theorem settleAndRefreshLeg_spec :
     (∃ (D' : Dex) (M' : Market) (H' : PortfolioHeader) (L' : Leg)
       (s1 : SvmState) (D1 : Dex) (M1 : Market) (H1 : PortfolioHeader) (L1 : Leg),
