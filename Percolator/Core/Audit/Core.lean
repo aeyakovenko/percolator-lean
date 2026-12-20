@@ -1,6 +1,7 @@
 import Percolator.Core.Impl.Core
 import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Audit.Cash
+import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -106,14 +107,26 @@ def SetMatcherRejectsUnsignedNV : Prop :=
 
 /-! ### Master Audit Bundle -/
 
-def AllPromises : Prop :=
+/-- Master audit bundle of all `Percolator.Core` user promises and paired non-vacuity witnesses.
+    Marked `@[irreducible]` so `Hygiene.auditNamespace` audits each promise/witness theorem under
+    its own heartbeat budget rather than re-scanning all conjuncts cumulatively on `audit_complete`,
+    while `#core_audit_check` still inspects the full `And`-tree in `AllPromises.value`. -/
+@[irreducible] def AllPromises : Prop :=
   StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
   WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
   DepositCollateralBooksAndOwner ∧ DepositCollateralRejectsUnsigned ∧
   DepositInsuranceBooksAndSolvency ∧ DepositInsuranceRejectsUnsigned ∧
+  WithdrawInsuranceBooksAndAuth ∧ WithdrawInsuranceRejectsUnauthorized ∧
+  DepositBufferBooksAndSolvency ∧ DepositBufferRejectsUnsigned ∧
+  WithdrawBufferBooksAndAuth ∧ WithdrawBufferRejectsUnauthorized ∧
+  ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
-  DepositInsuranceBooksAndSolvencyNV ∧ DepositInsuranceRejectsUnsignedNV
+  DepositInsuranceBooksAndSolvencyNV ∧ DepositInsuranceRejectsUnsignedNV ∧
+  WithdrawInsuranceBooksAndAuthNV ∧ WithdrawInsuranceRejectsUnauthorizedNV ∧
+  DepositBufferBooksAndSolvencyNV ∧ DepositBufferRejectsUnsignedNV ∧
+  WithdrawBufferBooksAndAuthNV ∧ WithdrawBufferRejectsUnauthorizedNV ∧
+  ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV
 
 end Percolator.Core.Audit

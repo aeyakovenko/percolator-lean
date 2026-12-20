@@ -94,13 +94,17 @@ def withdrawMetas (dex pfl owner destTok mint vault : Pubkey)
   , ⟨mint, false⟩, ⟨vault, true⟩, ⟨tokProg, false⟩ ] ++
     trail.map fun k => ⟨k, false⟩
 
-/-- Canonical 9-byte instruction data for Op 7 (`IxOp.withdrawCollateral`). -/
-def withdrawIx (amount : UInt64) : ByteArray :=
-  ⟨#[ IxOp.withdrawCollateral
+/-- Canonical 9-byte instruction data `[op, amount:u64 LE]`. -/
+def amountIx (op : UInt8) (amount : UInt64) : ByteArray :=
+  ⟨#[ op
     , (amount &&& 0xFF).toUInt8, ((amount >>> 8) &&& 0xFF).toUInt8
     , ((amount >>> 16) &&& 0xFF).toUInt8, ((amount >>> 24) &&& 0xFF).toUInt8
     , ((amount >>> 32) &&& 0xFF).toUInt8, ((amount >>> 40) &&& 0xFF).toUInt8
     , ((amount >>> 48) &&& 0xFF).toUInt8, ((amount >>> 56) &&& 0xFF).toUInt8 ]⟩
+
+/-- Canonical 9-byte instruction data for Op 7 (`IxOp.withdrawCollateral`). -/
+def withdrawIx (amount : UInt64) : ByteArray :=
+  amountIx IxOp.withdrawCollateral amount
 
 /-- Exact ceiling division `⌈a / d⌉` matching `mulDiv64Ceil` (0 when `a = 0` or `d = 0`). -/
 def ceilDiv (a d : Nat) : Nat :=

@@ -136,14 +136,6 @@ def depositInsuranceHandler :
     tokenTransferChecked (p.slot 6) (p.slot 3) (p.slot 4) (p.slot 5) (p.slot 2)
       r.amount r.decimals
 
-/-- Canonical 9-byte instruction data `[op, amount:u64 LE]`. -/
-def cashAmountIx (op : UInt8) (amount : UInt64) : ByteArray :=
-  ⟨#[ op
-    , (amount &&& 0xFF).toUInt8, ((amount >>> 8) &&& 0xFF).toUInt8
-    , ((amount >>> 16) &&& 0xFF).toUInt8, ((amount >>> 24) &&& 0xFF).toUInt8
-    , ((amount >>> 32) &&& 0xFF).toUInt8, ((amount >>> 40) &&& 0xFF).toUInt8
-    , ((amount >>> 48) &&& 0xFF).toUInt8, ((amount >>> 56) &&& 0xFF).toUInt8 ]⟩
-
 /-- Canonical 7-account list for Op 6 (`IxOp.depositCollateral`). -/
 def depositCollateralMetas (dex pfl owner srcTok mint vault : Pubkey)
     (tokProg : Pubkey := splTokenProgId) : List TxAccMeta :=
@@ -152,7 +144,7 @@ def depositCollateralMetas (dex pfl owner srcTok mint vault : Pubkey)
 
 /-- Canonical 9-byte instruction data for Op 6 (`IxOp.depositCollateral`). -/
 def depositCollateralIx (amount : UInt64) : ByteArray :=
-  cashAmountIx IxOp.depositCollateral amount
+  amountIx IxOp.depositCollateral amount
 
 /-- Canonical 7-account list for Op 8 (`IxOp.depositInsurance`). -/
 def depositInsuranceMetas (dex mkt depositor srcTok mint vault : Pubkey)
@@ -162,6 +154,6 @@ def depositInsuranceMetas (dex mkt depositor srcTok mint vault : Pubkey)
 
 /-- Canonical 9-byte instruction data for Op 8 (`IxOp.depositInsurance`). -/
 def depositInsuranceIx (amount : UInt64) : ByteArray :=
-  cashAmountIx IxOp.depositInsurance amount
+  amountIx IxOp.depositInsurance amount
 
 end Percolator.Core.Impl

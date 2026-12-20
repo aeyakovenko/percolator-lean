@@ -84,6 +84,7 @@ abbrev openDexAcct : ChainAcct := mkDexAcct 1_000_000 1_000_000
 abbrev openPflAcct : ChainAcct := mkOpenPflAcct 300_000 280_000 500_000 1 500_000
 abbrev openVaultAcct : ChainAcct := mkTokAcct abiVaultKey abiVaultKey 1_000_000
 abbrev openDestAcct : ChainAcct := mkTokAcct abiWDestKey abiWOwnerKey 0
+abbrev openUserTokAcct : ChainAcct := mkTokAcct abiWDestKey abiWOwnerKey 200_000
 
 abbrev flatWithdrawAccts : List ChainAcct :=
   [openDexAcct, mkFlatPflAcct 300_000 0 0, openVaultAcct, openDestAcct, abiMintAcct]
@@ -93,10 +94,10 @@ abbrev openWithdrawAccts : List ChainAcct :=
 
 abbrev depColAccts : List ChainAcct :=
   [openDexAcct, mkFlatPflAcct 300_000 0 0,
-   openVaultAcct, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
+   openVaultAcct, openUserTokAcct, abiMintAcct]
 
 abbrev depInsAccts : List ChainAcct :=
   [openDexAcct, mkDexMktAcct 0 0,
-   openVaultAcct, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
+   openVaultAcct, openUserTokAcct, abiMintAcct]
 
 end Percolator.Core.Abi

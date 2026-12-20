@@ -2,6 +2,7 @@ import Percolator.Core.Audit.Core
 import Percolator.Core.Abi.Fixtures
 import Percolator.Core.Proofs.Withdraw
 import Percolator.Core.Proofs.Cash
+import Percolator.Core.Proofs.BufferAndIns
 import Percolator.Verify.RefineWindDown
 import Percolator.Verify.AbstractSimpleSpecs
 import LeanSVM.Verify.WitnessAuto
@@ -1065,8 +1066,11 @@ theorem setMatcherRejectsUnsignedNV_proved : SetMatcherRejectsUnsignedNV := by
 
 /-! ### 6. Master Audit Proof -/
 
-theorem audit_complete : Percolator.Core.Audit.AllPromises :=
-  ⟨startWindDownPermissionless_proved,
+theorem audit_complete : Percolator.Core.Audit.AllPromises := by
+  unfold Percolator.Core.Audit.AllPromises
+  let ⟨p9, p9r, p24, p24r, p25, p25r, p21, p21r,
+       nv9, nv9r, nv24, nv24r, nv25, nv25r, nv21, nv21r⟩ := bufferAndIns_complete
+  exact ⟨startWindDownPermissionless_proved,
    startWindDownRejectsFresh_proved,
    setMatcherOwnerOnly_proved,
    setMatcherRejectsUnsigned_proved,
@@ -1077,6 +1081,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises :=
    depositCollateralRejectsUnsigned_proved,
    depositInsuranceBooksAndSolvency_proved,
    depositInsuranceRejectsUnsigned_proved,
+   p9, p9r, p24, p24r, p25, p25r, p21, p21r,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
    setMatcherOwnerOnlyNV_proved,
@@ -1087,6 +1092,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises :=
    depositCollateralBooksAndOwnerNV_proved,
    depositCollateralRejectsUnsignedNV_proved,
    depositInsuranceBooksAndSolvencyNV_proved,
-   depositInsuranceRejectsUnsignedNV_proved⟩
+   depositInsuranceRejectsUnsignedNV_proved,
+   nv9, nv9r, nv24, nv24r, nv25, nv25r, nv21, nv21r⟩
 
 end Percolator.Core.Proofs

@@ -1452,7 +1452,7 @@ private theorem dep_witness_common {c : Chain} {ms : List TxAccMeta} {ix : ByteA
     {stKey : Pubkey} {op : UInt8}
     (S : LocalTxSetup c ms [abiWOwnerKey] ix abiVaultPid)
     (hMs : ms = depositCollateralMetas abiDexKey stKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey)
-    (hIx : ix = cashAmountIx op 40_000)
+    (hIx : ix = amountIx op 40_000)
     (hL0 : c.accts abiDexKey = some depDexAcct)
     (hLv : c.accts abiVaultKey = some depVaultAcct)
     (hLs : c.accts abiWDestKey = some depSrcAcct)
@@ -1551,9 +1551,9 @@ private theorem dep_witness_common {c : Chain} {ms : List TxAccMeta} {ix : ByteA
     (S.nonDup ⟨0, by omega⟩) (by
       rw [hSz0]
       exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-  have hIxSz : (cashAmountIx op 40_000).size = 9 := rfl
+  have hIxSz : (amountIx op 40_000).size = 9 := rfl
   have hLen9 : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 9) = true :=
-    decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ (by omega : 9 ≤ (cashAmountIx op 40_000).size)))
+    decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ (by omega : 9 ≤ (amountIx op 40_000).size)))
   have hIxWord : S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1) = 40_000 :=
     (S.ixWord 1 (by
       rw [hIxSz]

@@ -32,6 +32,12 @@ abbrev VaultLive (c : Chain) (ms : List TxAccMeta) : Prop :=
   ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a →
     a.owner = splTokenProgId → a.data.size = 165 → a.splIsNative ≠ 0 → a.splAmount < a.lamports
 
+/-- SPL Token v1 transfer authority check matching `Runtime.lean` delegate-precedence:
+    either owner (when not also the active delegate) or active delegate within allowance. -/
+abbrev splV1AuthOk (src : ChainAcct) (auth : Pubkey) (amt : UInt64) : Prop :=
+  (src.splOwner = auth ∧ (src.splDelegateOpt ≠ 1 ∨ src.splDelegate ≠ auth)) ∨
+    (src.splDelegateOpt = 1 ∧ src.splDelegate = auth ∧ amt ≤ src.splDelegatedAmount)
+
 /-! ### Promise 5: `WithdrawCollateral` Books, Owner-Auth & Solvency (Op 7) -/
 
 def WithdrawCollateralBooksAndOwner : Prop :=
