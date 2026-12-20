@@ -105,6 +105,14 @@ theorem dispatch_rejects_unknown_opcode_nv : DispatchRejectsUnknownOpcodeNV := b
 
 /-! ### 2. Real 2-Level Linked-CPI `Op 2 Withdraw` Witnesses (With `insFronted = 2_000 > 0`!) -/
 
+/-- Real 2-level linked CPI runtime (`InsuranceModule -> Core.dispatch -> SPL Token v1`), kept
+    strictly in `Proofs/` (never imported by `Percolator/Insurance/Audit/`). -/
+private def coreLinkedCpi (callerPid corePid : Pubkey) : VerifyCpiHandler :=
+  fun mem inv =>
+    (CalleeLinkDepth.depthCpiFullHandler
+      (fun k => if k == corePid then some Percolator.Core.dispatch else none)
+      2 (fun m i => (defaultCpiHandler m i, none)) [callerPid] [pubkeyToBytes corePid] mem inv).1
+
 private theorem withdraw_settled_to_nv
     {c : Chain} {pid pool receipt owner dex mkt dest mint vault core : Pubkey} {burn payVal : UInt64}
     (S : LocalTxSetup c
@@ -136,14 +144,15 @@ private theorem withdraw_settled_to_nv
       (c.acctOrEmpty vault).lamports ≠ 0 ∧ (c.acctOrEmpty dest).lamports ≠ 0) :
     let ms := Audit.withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
-    insLinkedOk c pid core ms [owner] ix = true ∧
+    let cpi := coreLinkedCpi pid core
+    insLinkedOk c pid core ms [owner] ix cpi = true ∧
     ∃ p' r' m' d' v' dst',
-      (runInsLinked c pid core ms [owner] ix).accts pool = some p' ∧
-      (runInsLinked c pid core ms [owner] ix).accts receipt = some r' ∧
-      (runInsLinked c pid core ms [owner] ix).accts mkt = some m' ∧
-      (runInsLinked c pid core ms [owner] ix).accts dex = some d' ∧
-      (runInsLinked c pid core ms [owner] ix).accts vault = some v' ∧
-      (runInsLinked c pid core ms [owner] ix).accts dest = some dst' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts pool = some p' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts receipt = some r' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts mkt = some m' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts dex = some d' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts vault = some v' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts dest = some dst' ∧
       (InsPoolView.readBytes p'.data).totalShares =
         (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares - burn ∧
       (InsReceiptView.readBytes r'.data).shares =
@@ -173,8 +182,8 @@ private theorem withdraw_settled_to_nv
     (List.mem_singleton_self _) hPidTok
   obtain ⟨hPayEq, hSucc, hAccts, hPoolBurn, hRecBurn, hMktDeb, hDexTotDeb, hDexVbDeb,
     hVaultDeb, hDestCred, _, _, _⟩ := hSet
-  have hOk : insLinkedOk c pid core ms [owner] ix = true := hSucc
-  let c' := runInsLinked c pid core ms [owner] ix
+  have hOk : insLinkedOk c pid core ms [owner] ix (coreLinkedCpi pid core) = true := hSucc
+  let c' := runInsLinked c pid core ms [owner] ix (coreLinkedCpi pid core)
   have hAccts' : c'.accts = (withdrawFullContract c pid pool receipt owner dex mkt dest mint
       vault splTokenProgId core [owner] ix {}).commit ⟨pid, ms, [owner]⟩ c := hAccts
   have hEvLoc : (withdrawAction (poolOf c pool).kind).eval
@@ -535,6 +544,7 @@ theorem withdraw_cash_only_and_bounds_nv : WithdrawCashOnlyAndBoundsNV := by
     hPT, hRS, hMI, hMF, hDT, hDV, hVS, hDS⟩ := hSettled
   refine ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey,
     insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500,
+    coreLinkedCpi insPid insCoreProgKey,
     p', r', m', d', v', dst',
     wd_setup_signed, cpiLiquidity_live 10_000 2_000 20_000 10_000 cpiWdMs,
     by decide, by decide, by decide, hPayAudit.symm ▸ (by decide), ?_, hOk,
@@ -772,9 +782,9 @@ theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
       rw [wd_pool_acct]
       decide +kernel)
   have hLinkedFail : insLinkedOk cpiWithdrawFrontedChain insPid insCoreProgKey cpiWdMs []
-      (withdrawIx 500) = false ∧
+      (withdrawIx 500) (coreLinkedCpi insPid insCoreProgKey) = false ∧
       (runInsLinked cpiWithdrawFrontedChain insPid insCoreProgKey cpiWdMs []
-        (withdrawIx 500)).accts = cpiWithdrawFrontedChain.accts := by
+        (withdrawIx 500) (coreLinkedCpi insPid insCoreProgKey)).accts = cpiWithdrawFrontedChain.accts := by
     refine ⟨?_, ?_⟩
     · unfold insLinkedOk LeanSVM.Verify.HandlerContract.Contract.succeeded
       rw [hErr]
@@ -782,7 +792,7 @@ theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
       dsimp only
       rw [hErr]
   have hSignedOk : insLinkedOk cpiWithdrawFrontedChain insPid insCoreProgKey cpiWdMs
-      [insOwnerKey] (withdrawIx 500) = true :=
+      [insOwnerKey] (withdrawIx 500) (coreLinkedCpi insPid insCoreProgKey) = true :=
     (instant_withdraw_cpi_settled
       (reg := wdReg) (d := 0) (fb := wdFb) (linked := [pubkeyToBytes insCoreProgKey])
       (caller := insPid) (stack := [])
@@ -797,6 +807,7 @@ theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
       wd_funds wd_coreLedger wdReg_registered (List.mem_singleton_self _) (by decide)).2.1
   exact ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey,
     insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500,
+    coreLinkedCpi insPid insCoreProgKey,
     hS0, wd_setup_signed, by decide, by decide, by decide, hLinkedFail.1, hLinkedFail.2,
     hSignedOk⟩
 

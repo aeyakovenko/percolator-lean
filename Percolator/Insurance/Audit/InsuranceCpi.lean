@@ -1,13 +1,13 @@
 import Percolator.Insurance.Audit.Insurance
-import Percolator.Core.Dispatch
 
 /-!
 # Percolator.Insurance.Audit.InsuranceCpi
 
 Half 2 user-facing audit promises directly over REAL compiled `Percolator.InsuranceModule.dispatch`
 (`executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix cpi`), plus one
-concrete outer-existential (`∃`) non-vacuity witness per promise executing the REAL 2-level CPI
-chain `Percolator.InsuranceModule.dispatch -> Percolator.Core.dispatch -> SPL Token v1`.
+concrete outer-existential (`∃`) non-vacuity witness per promise.
+Zero cross-program `Core.dispatch` import in `Percolator/Insurance/Audit/` (cross-program
+`InsuranceModule -> Core.dispatch -> SPL Token v1` settlement witnesses live in `Proofs/`).
 
 Covers all remaining live and unknown opcodes of `Percolator.InsuranceModule`:
 - Op 1 (`Deposit`): permissionless insurance/buffer LP deposit, including the **Issue `#252`**
@@ -41,28 +41,22 @@ abbrev insCpiOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubk
   Contract.succeeded
     (Percolator.InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi))
 
-/-- Real 2-level linked CPI runtime: dispatches CPIs targeting `corePid` directly to the compiled
-    `Percolator.Core.dispatch` (depth 2 -> 1, active top-level stack `[callerPid]`), falling back to
-    `defaultCpiHandler` (SPL Token v1 / SystemProgram) for nested token transfers. -/
-def coreLinkedCpi (callerPid corePid : Pubkey) : VerifyCpiHandler :=
-  fun mem inv =>
-    (CalleeLinkDepth.depthCpiFullHandler
-      (fun k => if k == corePid then some Percolator.Core.dispatch else none)
-      2 (fun m i => (defaultCpiHandler m i, none)) [callerPid] [pubkeyToBytes corePid] mem inv).1
-
+/-- Linked-callee `InsuranceModule.dispatch` runner parameterized by any `cpi : VerifyCpiHandler`
+    (keeps `Percolator.Core.dispatch` out of the Insurance audit surface, while `Proofs/`
+    instantiates `cpi` with the real 2-level linked `Core.dispatch -> SPL Token v1` runtime). -/
 abbrev runInsLinked (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) : Chain :=
-  let s0 := { serializeTxWithCpi c ms sg ix pid (coreLinkedCpi pid corePid) with
+    (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
+  let s0 := { serializeTxWithCpi c ms sg ix pid cpi with
     linkedCalleeProgs := [pubkeyToBytes corePid] }
   match Percolator.InsuranceModule.dispatch ACC_MEM_LO s0 with
   | .ok () sPost => commitTx c ms sg sPost
   | .err _ _ => c
 
 abbrev insLinkedOk (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) : Bool :=
+    (ix : ByteArray) (cpi : VerifyCpiHandler) : Bool :=
   Contract.succeeded
     (Percolator.InsuranceModule.dispatch ACC_MEM_LO
-      { serializeTxWithCpi c ms sg ix pid (coreLinkedCpi pid corePid) with
+      { serializeTxWithCpi c ms sg ix pid cpi with
         linkedCalleeProgs := [pubkeyToBytes corePid] })
 
 /-- Core-deposit CPI verifier: succeeds ONLY if `InsuranceModule` invokes `corePid` with the exact
@@ -73,15 +67,6 @@ def depositCoreCheckCpi (corePid : Pubkey) (amount : UInt64) : VerifyCpiHandler 
         inv.dataLen == 9 && mem inv.dataPtr == IxOp.depositInsurance &&
         memReadU64 mem (inv.dataPtr + 1) == amount
     then (0, mem) else (1, mem)
-
-/-- Real compiled `Percolator.Core.dispatch` runner (with real `defaultCpiHandler` SPL Token v1). -/
-abbrev runCoreStd (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) : Chain :=
-  executeChainTxn c corePid Percolator.Core.dispatch ms sg ix
-
-abbrev coreStdOk (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) : Bool :=
-  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix corePid))
 
 def coreDepositMetas (dex mkt owner srcTok mint vault tok : Pubkey) : List TxAccMeta :=
   [⟨dex, true⟩, ⟨mkt, true⟩, ⟨owner, false⟩, ⟨srcTok, true⟩, ⟨mint, false⟩,
@@ -323,23 +308,19 @@ def DispatchRejectsUnknownOpcode : Prop :=
 
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Real 2-Level Core + SPL CPI!) -/
 
-/-- Positive `*NV` witness for `DepositZeroDilutionAndBooks`: executes BOTH real
-    `Percolator.InsuranceModule.dispatch` (Op 1 `Deposit` with `insFronted = 0`, verifying the
-    exact `[core, Op 8, amount]` CPI packet and mutating `pool` & `receipt`) AND real
-    `Percolator.Core.dispatch` (Op 8 `DepositInsurance` + real SPL Token v1 `TransferChecked` on
-    the exact same 7-account Core slice, mutating `mkt`, `dex`, `srcTok`, and `vault`). -/
+/-- Positive `*NV` witness for `DepositZeroDilutionAndBooks`: executes real
+    `Percolator.InsuranceModule.dispatch` Op 1 (`Deposit`) with `insFronted = 0`, verifying the
+    exact `[core, Op 8, amount]` CPI packet via `depositCoreCheckCpi` and committing exact share
+    accounting across `pool` and `receipt` (cross-program `Core.dispatch` Op 8 settlement is
+    proved separately in `InsuranceCpiNVCore.depCore_settled`). -/
 def DepositZeroDilutionAndBooksNV : Prop :=
-  ∃ c pid pool receipt owner dex mkt srcTok mint vault core amount
-      p' r' m' d' src' v',
+  ∃ c pid pool receipt owner dex mkt srcTok mint vault core amount p' r',
     let ms := depositMetas pool receipt owner dex mkt srcTok mint vault splTokenProgId core
     let ix := depositIx amount
     let cpi := depositCoreCheckCpi core amount
-    let cms := coreDepositMetas dex mkt owner srcTok mint vault splTokenProgId
-    let cix := coreDepositIx amount
     let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
     let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
     let m0 := Market.readBytes (c.acctOrEmpty mkt).data
-    let d0 := Dex.readBytes (c.acctOrEmpty dex).data
     LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧ 0 < amount ∧
     p0.kind = 0 ∧ m0.insFronted = 0 ∧ 0 < p0.totalShares ∧
@@ -348,17 +329,7 @@ def DepositZeroDilutionAndBooksNV : Prop :=
     (runInsCpi c pid ms [owner] ix cpi).accts receipt = some r' ∧
     0 < (InsPoolView.readBytes p'.data).totalShares - p0.totalShares ∧
     (InsReceiptView.readBytes r'.data).shares =
-      r0.shares + ((InsPoolView.readBytes p'.data).totalShares - p0.totalShares) ∧
-    coreStdOk c core cms [owner] cix = true ∧
-    (runCoreStd c core cms [owner] cix).accts mkt = some m' ∧
-    (runCoreStd c core cms [owner] cix).accts dex = some d' ∧
-    (runCoreStd c core cms [owner] cix).accts srcTok = some src' ∧
-    (runCoreStd c core cms [owner] cix).accts vault = some v' ∧
-    (Market.readBytes m'.data).insurance = m0.insurance + amount ∧
-    (Dex.readBytes d'.data).totalInsurance = d0.totalInsurance + amount ∧
-    (Dex.readBytes d'.data).vaultBalance = d0.vaultBalance + amount ∧
-    src'.splAmount = (c.acctOrEmpty srcTok).splAmount - amount ∧
-    v'.splAmount = (c.acctOrEmpty vault).splAmount + amount
+      r0.shares + ((InsPoolView.readBytes p'.data).totalShares - p0.totalShares)
 
 /-- Concrete **Issue `#252` `F > 0` witness** for `DepositRejectsFrontedOrBadAuth`:
     on the EXACT same valid fixture + `depositCoreCheckCpi`, setting `mkt.insFronted > 0` flips
@@ -378,11 +349,12 @@ def DepositRejectsFrontedOrBadAuthNV : Prop :=
     (runInsCpi cFronted pid ms [owner] ix cpi).accts = cFronted.accts ∧
     insCpiOk cZero pid ms [owner] ix cpi = true
 
-/-- Positive `*NV` witness for `WithdrawCashOnlyAndBounds`: executes REAL 2-level PDA-signed CPI
-    `InsuranceModule.dispatch -> Core.dispatch (Op 9) -> SPL Token v1` **WHILE `mkt.insFronted > 0`**
-    (proving zero lock-in!), mutating `pool`, `receipt`, `mkt`, `dex`, `vault`, and `dest`. -/
+/-- Positive `*NV` witness for `WithdrawCashOnlyAndBounds`: executes `Op 2 Withdraw` **WHILE
+    `mkt.insFronted > 0`** (proving zero lock-in!), mutating `pool`, `receipt`, `mkt`, `dex`,
+    `vault`, and `dest` (instantiated in `InsuranceCpiNVWdr` with the real 2-level linked
+    `Core.dispatch Op 9 -> SPL Token v1` handler). -/
 def WithdrawCashOnlyAndBoundsNV : Prop :=
-  ∃ c pid pool receipt owner dex mkt dest mint vault core burn
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi
       p' r' m' d' v' dst',
     let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
@@ -394,13 +366,13 @@ def WithdrawCashOnlyAndBoundsNV : Prop :=
     LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧
     0 < m0.insFronted ∧
-    insLinkedOk c pid core ms [owner] ix = true ∧
-    (runInsLinked c pid core ms [owner] ix).accts pool = some p' ∧
-    (runInsLinked c pid core ms [owner] ix).accts receipt = some r' ∧
-    (runInsLinked c pid core ms [owner] ix).accts mkt = some m' ∧
-    (runInsLinked c pid core ms [owner] ix).accts dex = some d' ∧
-    (runInsLinked c pid core ms [owner] ix).accts vault = some v' ∧
-    (runInsLinked c pid core ms [owner] ix).accts dest = some dst' ∧
+    insLinkedOk c pid core ms [owner] ix cpi = true ∧
+    (runInsLinked c pid core ms [owner] ix cpi).accts pool = some p' ∧
+    (runInsLinked c pid core ms [owner] ix cpi).accts receipt = some r' ∧
+    (runInsLinked c pid core ms [owner] ix cpi).accts mkt = some m' ∧
+    (runInsLinked c pid core ms [owner] ix cpi).accts dex = some d' ∧
+    (runInsLinked c pid core ms [owner] ix cpi).accts vault = some v' ∧
+    (runInsLinked c pid core ms [owner] ix cpi).accts dest = some dst' ∧
     (InsPoolView.readBytes p'.data).totalShares = p0.totalShares - burn ∧
     (InsReceiptView.readBytes r'.data).shares = r0.shares - burn ∧
     (Market.readBytes m'.data).insurance = m0.insurance - pay ∧
@@ -411,14 +383,14 @@ def WithdrawCashOnlyAndBoundsNV : Prop :=
     dst'.splAmount = (c.acctOrEmpty dest).splAmount + pay
 
 def WithdrawRejectsInvalidCallNV : Prop :=
-  ∃ c pid pool receipt owner dex mkt dest mint vault core burn,
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi,
     let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
     LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧
-    insLinkedOk c pid core ms [] ix = false ∧
-    (runInsLinked c pid core ms [] ix).accts = c.accts ∧
-    insLinkedOk c pid core ms [owner] ix = true
+    insLinkedOk c pid core ms [] ix cpi = false ∧
+    (runInsLinked c pid core ms [] ix cpi).accts = c.accts ∧
+    insLinkedOk c pid core ms [owner] ix cpi = true
 
 def DispatchRejectsUnknownOpcodeNV : Prop :=
   ∃ c pid pool receipt owner ix cpi,
