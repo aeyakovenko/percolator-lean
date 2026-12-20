@@ -18,6 +18,21 @@ open Percolator
 def writableSpec {ι : Type} : AccountSpec ι :=
   { writable := true }
 
+/-- Shared custody guard matching `Kernels.checkDexVaultAndMint`: canonical SPL Token or
+    Token-2022 program, `dex.quoteMint = mint`, `dex.vaultPda = vault`, and `mint`/`vault`
+    owned by `tokProg`. -/
+@[inline] def checkDexVaultAndMintQuery {l : Nat} : Query (Fin 7) l Unit := do
+  let tokKey ← readKey 6
+  Query.check (tokKey == splTokenProgId || tokKey == splToken2022ProgId) PErr.invalidTokenProg
+  let mintOk ← Query.same (.field 0 Dex.quoteMintOff) (.account 4)
+  Query.check mintOk PErr.mintMismatch
+  let vaultOk ← Query.same (.field 0 Dex.vaultPdaOff) (.account 5)
+  Query.check vaultOk PErr.vaultMismatch
+  let mintOwnOk ← Query.same (.owner 4) (.account 6)
+  Query.check mintOwnOk PErr.invalidTokenProg
+  let vaultOwnOk ← Query.same (.owner 5) (.account 6)
+  Query.check vaultOwnOk PErr.invalidTokenProg
+
 /-- Decoded inputs read by Op 6 (`IxOp.depositCollateral`). -/
 structure DepositCollateralRead where
   amount   : UInt64
@@ -45,10 +60,7 @@ def depositCollateralHandler :
     Query.check (pSz == PflOff.size) Err.invalidAccountData
     let dexOk ← Query.same (.field 1 PortfolioHeader.dexOff) (.account 0)
     Query.check dexOk PErr.dexMismatch
-    let mintOk ← Query.same (.field 0 Dex.quoteMintOff) (.account 4)
-    Query.check mintOk PErr.mintMismatch
-    let vaultOk ← Query.same (.field 0 Dex.vaultPdaOff) (.account 5)
-    Query.check vaultOk PErr.vaultMismatch
+    checkDexVaultAndMintQuery
     let amount ← Query.arg 1
     let vaultBal ← Query.word 0 Dex.vaultBalanceOff
     let totCap ← Query.word 0 Dex.totalCapitalOff
@@ -99,10 +111,7 @@ def depositInsuranceHandler :
     Query.check (mSz == Market.size) Err.invalidAccountData
     let dexOk ← Query.same (.field 1 Market.dexOff) (.account 0)
     Query.check dexOk PErr.dexMismatch
-    let mintOk ← Query.same (.field 0 Dex.quoteMintOff) (.account 4)
-    Query.check mintOk PErr.mintMismatch
-    let vaultOk ← Query.same (.field 0 Dex.vaultPdaOff) (.account 5)
-    Query.check vaultOk PErr.vaultMismatch
+    checkDexVaultAndMintQuery
     let st ← Query.byte 1 Market.statusOff
     Query.check (st == STATUS_ACTIVE || st == STATUS_WINDDOWN) PErr.invalidStatus
     let amount ← Query.arg 1

@@ -1076,6 +1076,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises :=
    depositCollateralBooksAndOwner_proved,
    depositCollateralRejectsUnsigned_proved,
    depositInsuranceBooksAndSolvency_proved,
+   depositInsuranceRejectsUnsigned_proved,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
    setMatcherOwnerOnlyNV_proved,
@@ -1085,6 +1086,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises :=
    withdrawCollateralRejectsUnsignedNV_proved,
    depositCollateralBooksAndOwnerNV_proved,
    depositCollateralRejectsUnsignedNV_proved,
-   depositInsuranceBooksAndSolvencyNV_proved⟩
+   depositInsuranceBooksAndSolvencyNV_proved,
+   depositInsuranceRejectsUnsignedNV_proved⟩
 
 end Percolator.Core.Proofs

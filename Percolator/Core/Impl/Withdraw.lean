@@ -81,8 +81,8 @@ def withdrawCollateralHandler :
     LeanSVM.Writes.nil.put PortfolioHeader.capitalOff res.1
   fields₂  := fun _ _ res =>
     LeanSVM.Writes.nil
-      |>.put Dex.totalCapitalOff res.2.1
       |>.put Dex.vaultBalanceOff res.2.2
+      |>.put Dex.totalCapitalOff res.2.1
   after    := fun r _ _ p =>
     tokenTransferCheckedSigned (p.slot 6) (p.slot 5) (p.slot 4) (p.slot 3) (p.slot 5)
       r.amount r.decimals TAG_DEX_VAULT (AccountView.keyPtr (p.slot 0)) r.bump

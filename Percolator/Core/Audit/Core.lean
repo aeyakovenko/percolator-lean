@@ -109,9 +109,11 @@ def SetMatcherRejectsUnsignedNV : Prop :=
 def AllPromises : Prop :=
   StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
   WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
-  DepositCollateralBooksAndOwner ∧ DepositCollateralRejectsUnsigned ∧ DepositInsuranceBooksAndSolvency ∧
+  DepositCollateralBooksAndOwner ∧ DepositCollateralRejectsUnsigned ∧
+  DepositInsuranceBooksAndSolvency ∧ DepositInsuranceRejectsUnsigned ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
-  DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧ DepositInsuranceBooksAndSolvencyNV
+  DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
+  DepositInsuranceBooksAndSolvencyNV ∧ DepositInsuranceRejectsUnsignedNV
 
 end Percolator.Core.Audit

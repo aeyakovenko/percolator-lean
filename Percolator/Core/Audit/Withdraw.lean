@@ -9,6 +9,8 @@ User-facing promises directly over REAL compiled `Percolator.Core.dispatch`
 (`executeChainTxn c pid Percolator.Core.dispatch ms sg ix`) for Op 7
 (`IxOp.withdrawCollateral`, `VaultOps.handleWithdrawCollateral`), plus one strong
 outer-existential (`∃`) non-vacuity witness per promise.
+Scope: `runCore`/`coreOk` execute under `defaultCpiHandler` (classic SPL Token v1).
+Token-2022 custody coverage tracks `#250`.
 -/
 namespace Percolator.Core.Audit
 
@@ -43,6 +45,7 @@ def WithdrawCollateralBooksAndOwner : Prop :=
       let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
       let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
       0 < amt ∧ p0.owner = owner.key ∧ owner.key ∈ sg ∧
+      vault.key = d0.vaultPda ∧ mint.key = d0.quoteMint ∧
       amt ≤ p0.capital ∧ amt ≤ d0.totalCapital ∧ amt ≤ d0.vaultBalance ∧
       p0.totalIm.toNat ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat ∧
       (runCore c pid ms sg ix).accts dex.key = some d' ∧
