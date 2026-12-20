@@ -181,6 +181,9 @@ private def runLiqMode1 (c : Chain) (sg : List Pubkey) (mode : UInt8 := 1) (reqQ
     (Market.readBytes m.data).oiLong == 1_000_000 &&
     (Market.readBytes m.data).buffer == 200_000 &&
     (Market.readBytes m.data).cumBadDebtPaid == 800_000 &&
+    (Market.readBytes m.data).status == STATUS_ACTIVE &&
+    (Market.readBytes m.data).adlLong == ADL_ONE &&
+    (Market.readBytes m.data).adlShort == 500_000_000 &&
     (Percolator.Core.Impl.legAt p.data 0).active == 0 &&
     v.splAmount == 1_200_000
   | _, _, _, _ => false

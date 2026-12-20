@@ -49,6 +49,11 @@ def dexBucketsConserved (d : Dex) : Prop :=
   d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
     d.totalRewards.toNat + d.totalBuffer.toNat = d.vaultBalance.toNat
 
+/-- Derived ADL index (`[0, ADL_ONE]`) for open interest `oi` and raw basis `raw`:
+    equals `ADL_ONE` when `raw = 0` or `raw ≤ oi`, and `⌊ADL_ONE * oi / raw⌋` otherwise. -/
+def adlIndexNat (oi raw : Nat) : Nat :=
+  if raw = 0 ∨ raw ≤ oi then ADL_ONE.toNat else ADL_ONE.toNat * oi / raw
+
 /-- Keys Op 12 (`Liquidate`) is permitted to mutate: `{dex, mkt, pfl}` in Mode 0, and
     `{dex, mkt, pfl, vault, liqTok, liqPfl}` in Mode 1. -/
 def liqTouchedKey (dex mkt pfl liqTok vault : Pubkey) (rest : List TxAccMeta)
@@ -220,6 +225,70 @@ def LiquidateRejectsInvalid : Prop :=
         ∀ liqPfl liqOwner rest', rest = liqPfl :: liqOwner :: rest' → liqOwner.key ∉ sg)) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
+/-! ### Promise 15: `Liquidate` Bankrupt Buffer/Insurance Solvency & Winner ADL Haircut Bound (Op 12) -/
+
+/-- Any passing Op 12 (`IxOp.liquidate`, BOTH Mode 0 and Mode 1) on REAL `Percolator.Core.dispatch`
+    enforces:
+    1. **Bankrupt-branch buffer & bad-debt solvency**: `m1.buffer ≤ m0.buffer`,
+       `m1.cumBadDebtPaid = m0.cumBadDebtPaid + (m0.buffer - m1.buffer)` (1-for-1 buffer draw
+       accounting, never inflated), and `m1.bufferAuth = m0.bufferAuth`.
+    2. **Insurance & fronting solvency**: exact `m1.insurance + m1.insFronted = m0.insurance + m0.insFronted`
+       conservation, either net repayment or `insFronted * BPS_DEN ≤ (insurance + insFronted) * maxFrontBps`,
+       and unchanged `maxFrontBps` / `insuranceAuth`.
+    3. **5-bucket DEX solvency & conservation** (`dexBucketsConserved` and `dexSolvent`).
+    4. **User-facing ADL / winner haircut bounds**:
+       - Global ADL cap `adlLong ≤ ADL_ONE ∧ adlShort ≤ ADL_ONE`.
+       - Mode-1 takeover preserves `adlLong`, `adlShort`, `oiLong`, `oiShort`, `rawBasisLong`,
+         `rawBasisShort` bit-for-bit (zero winner ADL haircut!).
+       - Mode-0 bankruptcy remaining `STATUS_ACTIVE` satisfies exact derived ADL
+         (`adl = adlIndexNat oi rawBasis ≤ ADL_ONE`), `oi ≤ rawBasis`, symmetric bilateral OI
+         reduction (`m0.oiLong - m1.oiLong = m0.oiShort - m1.oiShort`), the `ADL_MIN` (`1000:1`)
+         active-market haircut floor whenever positive OI remains (any deeper haircut forces
+         `STATUS_WINDDOWN`), and zero healthy same-side wipeout if `minOi` hits `0`. -/
+def LiquidateBankruptSolvencyAndAdlBound : Prop :=
+  ∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
+    coreOk c pid ms sg ix = true →
+    ∃ dex mkt pfl liqTok mint vault tok rest d' m',
+      ms = dex :: mkt :: pfl :: liqTok :: mint :: vault :: tok :: rest ∧
+      let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
+      let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+      let d1 := Dex.readBytes d'.data
+      let m1 := Market.readBytes m'.data
+      (runCore c pid ms sg ix).accts dex.key = some d' ∧
+      (runCore c pid ms sg ix).accts mkt.key = some m' ∧
+      m1.buffer.toNat ≤ m0.buffer.toNat ∧
+      m1.cumBadDebtPaid = m0.cumBadDebtPaid + (m0.buffer - m1.buffer) ∧
+      m1.bufferAuth = m0.bufferAuth ∧
+      m1.insurance.toNat + m1.insFronted.toNat = m0.insurance.toNat + m0.insFronted.toNat ∧
+      ((m0.insurance.toNat ≤ m1.insurance.toNat ∧ m1.insFronted.toNat ≤ m0.insFronted.toNat) ∨
+        m1.insFronted.toNat * BPS_DEN.toNat ≤
+          (m1.insurance.toNat + m1.insFronted.toNat) * m0.maxFrontBps.toNat) ∧
+      m1.maxFrontBps = m0.maxFrontBps ∧
+      m1.insuranceAuth = m0.insuranceAuth ∧
+      (dexBucketsConserved d0 → dexBucketsConserved d1) ∧
+      (dexSolvent d0 → dexSolvent d1) ∧
+      ((m0.adlLong ≤ ADL_ONE ∧ m0.adlShort ≤ ADL_ONE) →
+        m1.adlLong ≤ ADL_ONE ∧ m1.adlShort ≤ ADL_ONE) ∧
+      (byteArrayRead ix 1 = 1 →
+        m1.adlLong = m0.adlLong ∧ m1.adlShort = m0.adlShort ∧
+        m1.oiLong = m0.oiLong ∧ m1.oiShort = m0.oiShort ∧
+        m1.rawBasisLong = m0.rawBasisLong ∧ m1.rawBasisShort = m0.rawBasisShort) ∧
+      (byteArrayRead ix 1 = 0 → m1.status = STATUS_ACTIVE →
+        m1.oiLong ≤ m1.rawBasisLong ∧ m1.oiShort ≤ m1.rawBasisShort ∧
+        m1.adlLong.toNat = adlIndexNat m1.oiLong.toNat m1.rawBasisLong.toNat ∧
+        m1.adlShort.toNat = adlIndexNat m1.oiShort.toNat m1.rawBasisShort.toNat ∧
+        m1.adlLong ≤ ADL_ONE ∧ m1.adlShort ≤ ADL_ONE ∧
+        (0 < m1.oiLong ∧ 0 < m1.oiShort →
+          (0 < m1.rawBasisLong →
+            ADL_MIN ≤ m1.adlLong ∧ m1.rawBasisLong.toNat ≤ 1000 * m1.oiLong.toNat) ∧
+          (0 < m1.rawBasisShort →
+            ADL_MIN ≤ m1.adlShort ∧ m1.rawBasisShort.toNat ≤ 1000 * m1.oiShort.toNat)) ∧
+        (m1.oiLong = 0 ∨ m1.oiShort = 0 → m1.rawBasisLong = 0 ∨ m1.rawBasisShort = 0) ∧
+        m1.oiLong ≤ m0.oiLong ∧ m1.oiShort ≤ m0.oiShort ∧
+        m0.oiLong - m1.oiLong = m0.oiShort - m1.oiShort)
+
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Op 12) -/
 
 /-- Concrete Mode-0 bankruptcy liquidation witness: an insolvent long victim (`shortfall > 0`)
@@ -322,5 +391,49 @@ def LiquidateRejectsInvalidNV : Prop :=
     LocalTxSetup cHealthy ms [liqOwner] ix pid ∧ VaultLive cHealthy ms ∧
     coreOk cHealthy pid ms [liqOwner] ix = false ∧
     (runCore cHealthy pid ms [liqOwner] ix).accts = cHealthy.accts
+
+/-- Concrete Mode-0 bankrupt solvency & winner ADL haircut witness: an insolvent long victim
+    draws `800_000` from the market buffer (`m'.buffer < m0.buffer` and
+    `m'.cumBadDebtPaid = m0.cumBadDebtPaid + (m0.buffer - m'.buffer)`), triggers a real 50%
+    winner-side ADL haircut (`ADL_MIN ≤ m'.adlShort < ADL_ONE`) while remaining `STATUS_ACTIVE`
+    with exact derived ADL and 5-bucket DEX conservation/solvency preserved. -/
+def LiquidateBankruptSolvencyAndAdlBoundNV : Prop :=
+  ∃ c pid dex mkt pfl liqTok mint vault d0 m0 p0 d' m' p',
+    let ms := liquidateMode0Metas dex mkt pfl liqTok mint vault
+    let ix := liquidateIx 0 0
+    LocalTxSetup c ms [] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.liquidate ∧ byteArrayRead ix 1 = 0 ∧
+    c.accts dex = some d0 ∧ c.accts mkt = some m0 ∧ c.accts pfl = some p0 ∧
+    dexBucketsConserved (Dex.readBytes d0.data) ∧
+    coreOk c pid ms [] ix = true ∧
+    (runCore c pid ms [] ix).accts dex = some d' ∧
+    (runCore c pid ms [] ix).accts mkt = some m' ∧
+    (runCore c pid ms [] ix).accts pfl = some p' ∧
+    let mv0 := Market.readBytes m0.data
+    let mv1 := Market.readBytes m'.data
+    mv1.status = STATUS_ACTIVE ∧
+    mv1.buffer < mv0.buffer ∧
+    mv1.cumBadDebtPaid = mv0.cumBadDebtPaid + (mv0.buffer - mv1.buffer) ∧
+    ADL_MIN ≤ mv1.adlShort ∧ mv1.adlShort < ADL_ONE ∧
+    mv1.adlShort.toNat = adlIndexNat mv1.oiShort.toNat mv1.rawBasisShort.toNat ∧
+    mv1.adlLong ≤ ADL_ONE ∧
+    dexBucketsConserved (Dex.readBytes d'.data) ∧
+    dexSolvent (Dex.readBytes d'.data)
+
+/-! ### Master Op 12 (`Liquidate`) Audit Bundle -/
+
+/-- Complete user-facing Op 12 (`Liquidate`) audit bundle: all 5 universal promises over REAL
+    compiled `Percolator.Core.dispatch` plus all 5 paired concrete non-vacuity witnesses. -/
+def LiquidatePromises : Prop :=
+  LiquidateRequiresUnderMarginAndFresh ∧
+  LiquidateMode1AuthAndBoundary ∧
+  LiquidateBooksAndCustody ∧
+  LiquidateRejectsInvalid ∧
+  LiquidateBankruptSolvencyAndAdlBound ∧
+  LiquidateRequiresUnderMarginAndFreshNV ∧
+  LiquidateMode1AuthAndBoundaryNV ∧
+  LiquidateBooksAndCustodyNV ∧
+  LiquidateRejectsInvalidNV ∧
+  LiquidateBankruptSolvencyAndAdlBoundNV
 
 end Percolator.Core.Audit
