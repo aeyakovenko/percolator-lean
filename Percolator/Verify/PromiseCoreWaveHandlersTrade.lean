@@ -8,6 +8,7 @@
 import Percolator.Verify.PromiseCoreWaveHandlers
 import Percolator.Verify.AbstractSimpleSpecs
 import Percolator.Verify.PromiseCoreKernelFootprints
+import Percolator.Verify.TypedRefreshDslBridge
 namespace Percolator.Verify
 
 open LeanSVM hiding getClockSlot
@@ -747,7 +748,8 @@ private theorem refreshLeg_both_and_auth (w : TypedWorld) {c metas signers ix hC
     ledger inequalities, on the bankruptcy-probe path and on the settle path, and keeps `opKept` and `InsRel`. -/
 theorem refreshLeg_both (w : TypedWorld) : HandlerBoth InsRel w .refreshLeg :=
   fun _ _ _ _ _ _ hB hInv _ _ _ run scope =>
-    (refreshLeg_both_and_auth w hB hInv scope.funds.existing run).1
+    (refreshLeg_both_and_auth w hB hInv scope.funds.existing
+      (TypedRefreshDslBridge.handleRefreshLegDsl_ok_imp_old hB (by rfl) (by rfl) run)).1
 /-- Compiled `handleRefreshLeg` (`Op 10`) enforces `DmpAuth w c ms (· ≠ STATUS_RESOLVED)`. -/
 theorem refreshLeg_auth_spec (w : TypedWorld) {c metas signers ix hCpi sPost}
     (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)

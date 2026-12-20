@@ -40,7 +40,7 @@ def LiveOp.handler : LiveOp → Ptr → SolanaM Unit
   | .updateOracle => SimpleOps.handleUpdateOracle | .initPortfolio => SimpleOps.handleInitPortfolio
   | .depositCollateral => VaultOps.handleDepositCollateral | .withdrawCollateral => VaultOps.handleWithdrawCollateral
   | .depositInsurance => VaultOps.handleDepositInsurance | .withdrawInsurance => VaultOps.handleWithdrawInsurance
-  | .refreshLeg => TradeAndLiqOps.handleRefreshLeg | .trade => TradeAndLiqOps.handleTrade
+  | .refreshLeg => Impl.handleRefreshLegDsl | .trade => Impl.handleTradeDsl
   | .liquidate => TradeAndLiqOps.handleLiquidate | .clearDeadLeg => TradeAndLiqOps.handleClearDeadLeg
   | .startWindDown => SimpleOps.handleStartWindDown | .resolveMarket => SimpleOps.handleResolveMarket
   | .claimResolved => TradeAndLiqOps.handleClaimResolved | .closeAccount => SimpleOps.handleCloseAccount

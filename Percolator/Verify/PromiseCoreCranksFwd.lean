@@ -43,6 +43,7 @@ import LeanSVM.Verify.ExitViewAuto
 -/
 import Percolator.Verify.PromiseCoreKernelFwd
 import Percolator.Verify.PromiseCoreWindDownFwd
+import Percolator.Verify.TypedRefreshDslBridge
 
 namespace Percolator.Verify.PromiseCoreCranksFwd
 open LeanSVM.Verify.ExitViewAuto (Funded)
@@ -510,7 +511,8 @@ theorem op10_refreshLeg_constructive {P : AgavePolicy} (S : LocalTxSetup ch (cra
         (released (syncLeg (hdrOf ch pfl) (legOf ch pfl i.toNat) (mktOf ch mkt) ch.slot nM nI)) by
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q⟩ := h
     have e := q.exit S funded signed hi wd (tag.1 ▸ Nat.one_pos)
-      ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
+      ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans
+        ((TypedRefreshDslBridge.handleRefreshLegDsl_iff_old S.bounds (tag.1 ▸ Nat.le_refl 1) rfl rfl).mpr run))
     exact ⟨t, nM, nI, e.1, hM, hI, e.2⟩
   have c := wd.ctx
   have room := S.room (k := 256) (by decide)

@@ -5,6 +5,7 @@
   `tradeCore_pres`, `tradeNettedCore_pres`, `quadStep_of_slots`, `trade_both`, `trade_auth_spec`.
 -/
 import Percolator.Verify.PromiseCoreWaveHandlersTrade
+import Percolator.Verify.TypedTradeDslBridge
 
 namespace Percolator.Verify.PromiseCoreWaveHandlersTradeCore
 
@@ -928,7 +929,9 @@ private theorem trade_both_and_auth (w : TypedWorld)
 /-- **Opcode 11.** The compiled `handleTrade` preserves the invariant, the frozen fields and the vault ledger
     inequalities, in every mode, and keeps `opKept`, `InsRel`, `BufRel` and `DexBucketsRel`. -/
 theorem trade_both (w : TypedWorld) : HandlerBoth InsRel w .trade :=
-  fun _ _ _ _ _ _ hB hInv _ _ _ run scope => (trade_both_and_auth w hB hInv scope.funds.existing run).1
+  fun _ _ _ _ _ _ hB hInv _ _ _ run scope =>
+    (trade_both_and_auth w hB hInv scope.funds.existing
+      (TypedTradeDslBridge.handleTradeDsl_ok_imp_old hB (by rfl) run)).1
 
 /-- Compiled `handleTrade` (`Op 11`) enforces `TradeAuth` on success. -/
 theorem trade_auth_spec (w : TypedWorld) {c : AccountDb} {ms : List TxAccMeta} {sg : List Pubkey}
