@@ -111,7 +111,7 @@ theorem exactDelta_of_post {tokenProg : Pubkey} {b : Slots c metas signers ix pi
   simp only [ExactDelta, Chain.acctOrEmpty, hs, hd, eqS, eqD]
   omega
 variable (hp : CpiPolicyAgaveToken2022 pid hCpi) (b : Slots c metas signers ix pid) (nd : ∀ i, b.nonDup i = true)
-  {src dst mint auth : Fin 7} (hsrcN : src.val ∉ [0, 1]) (hdstN : dst.val ∉ [0, 1])
+  {src dst mint auth : Fin 7} (hsrcN : src.val ∉ [0, 1]) (hdstN : dst.val ∉ [0, 1]) (hDistinct : b.key src ≠ b.key dst)
   (hTok : b.key 6 = splToken2022ProgId)
   (srcSize : (b.acct src).data.size = 165) (dstSize : (b.acct dst).data.size = 165)
   (srcOwner : (b.acct src).owner = splToken2022ProgId) (dstOwner : (b.acct dst).owner = splToken2022ProgId)
@@ -122,13 +122,13 @@ variable (hp : CpiPolicyAgaveToken2022 pid hCpi) (b : Slots c metas signers ix p
   (pre : MemStackOr b.sPre s0 (TxCommitFrame.dirtyData b [0, 1]))
   (hHand0 : s0.cpiHandler = hCpi)
   (hSpHi : s0.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-include hp nd hsrcN hdstN hTok srcSize dstSize srcOwner dstOwner srcMint dstMint srcWrite dstWrite pre
+include hp nd hsrcN hdstN hDistinct hTok srcSize dstSize srcOwner dstOwner srcMint dstMint srcWrite dstWrite pre
   srcLive dstLive hHand0 hSpHi
 /-- Compiled unsigned `TransferChecked` to Token-2022 (deposits): exact committed balance delta. -/
 theorem tokenTransferChecked_token2022_exact_delta (hSpLo : 376 ≤ s0.stackSp.toNat)
     (run : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr src.val) (b.slotPtr mint.val)
       (b.slotPtr dst.val) (b.slotPtr auth.val) amount dec s0 = .ok () post) : ExactDelta b src dst amount post :=
-  exactDelta_of_post (tokenTransferChecked_token2022_commit hp b nd hsrcN hdstN hTok srcSize dstSize
+  exactDelta_of_post (tokenTransferChecked_token2022_commit hp b nd hsrcN hdstN hDistinct hTok srcSize dstSize
     srcOwner dstOwner srcMint dstMint srcWrite dstWrite srcLive dstLive pre hHand0 hSpLo hSpHi run)
 /-- Compiled PDA-signed `TransferChecked` to Token-2022 (vault payouts): exact committed balance delta. -/
 theorem tokenTransferCheckedSigned_token2022_exact_delta {tagU32 : UInt32} {keySeedPtr : Ptr} {bump : UInt8}
@@ -136,7 +136,7 @@ theorem tokenTransferCheckedSigned_token2022_exact_delta {tagU32 : UInt32} {keyS
     (run : CPI.tokenTransferCheckedSigned (b.slotPtr 6) (b.slotPtr src.val) (b.slotPtr mint.val)
       (b.slotPtr dst.val) (b.slotPtr auth.val) amount dec tagU32 keySeedPtr bump s0 = .ok () post) :
     ExactDelta b src dst amount post :=
-  exactDelta_of_post (tokenTransferCheckedSigned_token2022_commit hp b nd hsrcN hdstN hTok srcSize dstSize
+  exactDelta_of_post (tokenTransferCheckedSigned_token2022_commit hp b nd hsrcN hdstN hDistinct hTok srcSize dstSize
     srcOwner dstOwner srcMint dstMint srcWrite dstWrite srcLive dstLive pre hHand0 hSpLo hSpHi run)
 end Transfer
 /-! ## 4. Interleaved traces of the compiled dispatcher -/

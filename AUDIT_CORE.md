@@ -30,7 +30,7 @@
 ## 1. What a Human Auditor Actually Has to Read
 
 Assuming trust in the Lean 4 kernel and the pinned `lean-svm` runtime model
-(`a35d0e97a56f936c8ea89a77ed597cb1fc9e4d4c`), the audit surface is the on-chain source plus the statements of
+(`66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b`), the audit surface is the on-chain source plus the statements of
 the theorems below.
 
 | Step | Files | LOC | What to check |
@@ -40,7 +40,7 @@ the theorems below.
 | **C. Compiled Core promises** | [`PromiseCoreOutageWindDown`](Percolator/Verify/PromiseCoreOutageWindDown.lean), [`PromiseCoreLiqAndAdl`](Percolator/Verify/PromiseCoreLiqAndAdl.lean), [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean), [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `1,048` | Statements about the real handlers, each marked compiled, arithmetic or model in its docstring. |
 | **D. Handler and kernel specs** | `AbstractSimpleSpecs`, `AbstractVaultSpecs*`, `AbstractTradeAndLiqSpecs`, `AbstractKernelSpecs*` | `4,936` | Per-handler and per-kernel backward specs (§3, §4). |
 | **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L259) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L385) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1085), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221), and the trace theorems. |
-| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/a35d0e97a56f936c8ea89a77ed597cb1fc9e4d4c/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
+| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
 | **G. Runtime model** | pinned `lean-svm` | — | Trusted. |
 
 The ten companion programs are outside the Core's trust base: Core holds no companion key. Their specs are
@@ -210,7 +210,7 @@ theorems).
 | `mulHi64`, `satAddGain`, `adlDustMargin`, `activeEffQty` | [`mulHi64`](Percolator/Core/Kernels.lean#L216) | [`mulHi64_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L524), [`satAddGain_toNat`](Percolator/Verify/AbstractKernelSpecs.lean#L841), [`adlDustMargin_toNat`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L632), [`activeEffQty_spec`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L735) |
 | `legPtrAt`, `zeroWordsLoop`, `findMktInArrLoop`, `findMktInTrailLoop` | [`legPtrAt`](Percolator/Core/Kernels.lean#L164) | [`legPtrAt_eq`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L232), [`zeroWordsLoop_eq`](Percolator/Verify/AbstractKernelSpecsCtx.lean#L830), [`findMktInArrLoop_pure`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L40), [`findMktInTrailLoop_readback`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L49) |
 | `tradeCore` | [`tradeCore`](Percolator/Core/Kernels.lean#L965) | [`tradeCore_openImChecks`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L152) (opening IM checks only) |
-| `applySidePay` | [`applySidePay`](Percolator/Core/SimpleOps.lean#L202) | [`applySidePay_usd_roundtrip_bleed_bound`](Percolator/Verify/TypedAdlSafety.lean#L83) (arithmetic) |
+| `applySidePay` | [`applySidePay`](Percolator/Core/SimpleOps.lean#L154) | [`applySidePay_usd_roundtrip_bleed_bound`](Percolator/Verify/TypedAdlSafety.lean#L83) (arithmetic) |
 | `validateMatcherHeader`, `validateMatcherLeg` | [`validateMatcherHeader`](Percolator/Core/TradeAndLiqOps.lean#L470) | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L23), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L29) |
 | `settleMatcherOffersLoop`, matcher CPI | [`settleMatcherOffersLoop`](Percolator/Core/TradeAndLiqOps.lean#L605) | [`settleMatcherOffersLoop_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L707), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L487), [`matcherCpi_three_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L497) |
 
@@ -309,10 +309,10 @@ kernels in source.
 
 | Op | Handler | Source | Backward spec | User-level summary |
 |---:|---|---|---|---|
-| **0** | `handleInitDex` | [`handleInitDex`](Percolator/Core/SimpleOps.lean#L72) | [`handleInitDex_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1372) | [`initDex_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L204); concrete successful fixture [`test92_handleInitDex_committed_exists`](Percolator/Verify/TypedToken2022InitFixture.lean#L88) |
-| **2** | `handleCreateMarket` | [`handleCreateMarket`](Percolator/Core/SimpleOps.lean#L118) | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1482) | — |
-| **4** | `handleUpdateOracle` | [`handleUpdateOracle`](Percolator/Core/SimpleOps.lean#L230) | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1055) | [`updateOracle_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L212), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
-| **5** | `handleInitPortfolio` | [`handleInitPortfolio`](Percolator/Core/SimpleOps.lean#L312) | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L494) | — |
+| **0** | `handleInitDex` | [`handleInitDex`](Percolator/Core/SimpleOps.lean#L24) | [`handleInitDex_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1372) | [`initDex_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L204); concrete successful fixture [`test92_handleInitDex_committed_exists`](Percolator/Verify/TypedToken2022InitFixture.lean#L88) |
+| **2** | `handleCreateMarket` | [`handleCreateMarket`](Percolator/Core/SimpleOps.lean#L70) | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1482) | — |
+| **4** | `handleUpdateOracle` | [`handleUpdateOracle`](Percolator/Core/SimpleOps.lean#L182) | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1055) | [`updateOracle_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L212), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
+| **5** | `handleInitPortfolio` | [`handleInitPortfolio`](Percolator/Core/SimpleOps.lean#L264) | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L494) | — |
 | **6** | `handleDepositCollateral` | [`handleDepositCollateral`](Percolator/Core/VaultOps.lean#L45) | [`handleDepositCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1003) | [`depositCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L238) |
 | **7** | `handleWithdrawCollateral` | [`handleWithdrawCollateral`](Percolator/Core/VaultOps.lean#L48) | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1303) | [`withdrawCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L248), [`compiled_withdraw_guards_match_model`](Percolator/Verify/PromiseCoreFlatExit.lean#L144) |
 | **8** | `handleDepositInsurance` | [`handleDepositInsurance`](Percolator/Core/VaultOps.lean#L63) | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L873) | — |
@@ -321,12 +321,12 @@ kernels in source.
 | **11** | `handleTrade` | [`handleTrade`](Percolator/Core/TradeAndLiqOps.lean#L123) | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L184) | [`trade_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L223) |
 | **12** | `handleLiquidate` | [`handleLiquidate`](Percolator/Core/TradeAndLiqOps.lean#L186) | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L300) | [`liquidate_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L269), [`healthy_position_immune_to_liquidation`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L78) |
 | **13** | `handleClearDeadLeg` | [`handleClearDeadLeg`](Percolator/Core/TradeAndLiqOps.lean#L382) | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L511) | — |
-| **14** | `handleStartWindDown` | [`handleStartWindDown`](Percolator/Core/SimpleOps.lean#L323) | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L427) | [`compiled_startWindDown_needs_stale_oracle`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L247) |
-| **16** | `handleResolveMarket` | [`handleResolveMarket`](Percolator/Core/SimpleOps.lean#L328) | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L875) | — |
+| **14** | `handleStartWindDown` | [`handleStartWindDown`](Percolator/Core/SimpleOps.lean#L275) | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L427) | [`compiled_startWindDown_needs_stale_oracle`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L247) |
+| **16** | `handleResolveMarket` | [`handleResolveMarket`](Percolator/Core/SimpleOps.lean#L281) | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L875) | — |
 | **17** | `handleClaimResolved` | [`handleClaimResolved`](Percolator/Core/TradeAndLiqOps.lean#L431) | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L361) | [`payout_matches_compiled_claim`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L239) |
-| **19** | `handleCloseAccount` | [`handleCloseAccount`](Percolator/Core/SimpleOps.lean#L355) | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1168) | — |
+| **19** | `handleCloseAccount` | [`handleCloseAccount`](Percolator/Core/SimpleOps.lean#L308) | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1168) | — |
 | **21** | `handleClaimReward` | [`handleClaimReward`](Percolator/Core/VaultOps.lean#L150) | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L896) | — |
-| **22** | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher`](Percolator/Core/SimpleOps.lean#L395) | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L798) | — |
+| **22** | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher`](Percolator/Core/SimpleOps.lean#L348) | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L798) | — |
 | **23** | `handleTradeWithMatcher` | [`handleTradeWithMatcher`](Percolator/Core/TradeAndLiqOps.lean#L660) | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L729) | [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L789) |
 | **24** | `handleDepositBuffer` | [`handleDepositBuffer`](Percolator/Core/VaultOps.lean#L106) | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L884) | — |
 | **25** | `handleWithdrawBuffer` | [`handleWithdrawBuffer`](Percolator/Core/VaultOps.lean#L115) | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L893) | — |

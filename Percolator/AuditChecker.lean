@@ -78,6 +78,8 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.ConstructiveChainAuto
   , `LeanSVM.Verify.Cpi
   , `LeanSVM.Verify.DoStep
+  , `LeanSVM.Verify.DslArith
+  , `LeanSVM.Verify.DslEvent
   , `LeanSVM.Verify.HandlerContract
   , `LeanSVM.Verify.HandlerScaffolding
   , `LeanSVM.Verify.Layout

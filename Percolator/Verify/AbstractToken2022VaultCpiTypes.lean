@@ -250,6 +250,8 @@ structure Token2022TransferRunDirty (dirty : List (Fin 7)) (b : Slots c metas si
   call : h before.mem inv = (0, propMem)
   source : Token2022AccountReadback b src mint before.mem propMem srcInfo post
   destination : Token2022AccountReadback b dst mint before.mem propMem dstInfo post
+  distinct : Token2022Cpi.selfTransfer before.mem srcInfo dstInfo = false
+  dstDataLen : dstInfo.dataLen = 165
   destinationDelegate : ∀ a', (commitTx c metas signers post).accts (b.key dst) = some a' →
     a'.splDelegateOpt = (b.acct dst).splDelegateOpt
   frame : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
@@ -281,6 +283,47 @@ theorem Token2022TransferRun.frame {b : Slots c metas signers ix pid} {src dst m
         CollateralTransferFootprint splToken2022ProgId (b.slotPtr src.val) (b.slotPtr dst.val) x) →
       post.mem x = b.sPre.mem x :=
   Token2022TransferRunDirty.frame run
+theorem transferFeeAmountOffOpt_none_of_len165 (mem : UInt64 → UInt8) {dst : CpiAccountInfo}
+    (hLen : dst.dataLen = 165) : Token2022Cpi.transferFeeAmountOffOpt mem dst = none := by
+  unfold Token2022Cpi.transferFeeAmountOffOpt
+  cases LeanSVM.Token2022.findExtensionOffset dst.dataPtr dst.dataLen
+      LeanSVM.Token2022.ExtensionType.TransferFeeAmount { mem := mem } with
+  | err _ _ => rfl
+  | ok off _ =>
+    dsimp only
+    rw [hLen]
+    split
+    next hC =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hC
+      have h170 : (170 : UInt64).toNat = 170 := rfl
+      have h165 : (165 : UInt64).toNat = 165 := rfl
+      have hle := UInt64.le_iff_toNat_le.mp hC.1.2
+      omega
+    next => rfl
+private theorem transferFee_zero_of_checks {mem : UInt64 → UInt8} {inv : CpiInvocation}
+    {src mint dst auth : CpiAccountInfo}
+    (hChk : Token2022Cpi.transferChecks mem inv src mint dst auth = true)
+    (hNSelf : Token2022Cpi.selfTransfer mem src dst = false)
+    (hNoDst : Token2022Cpi.transferFeeAmountOffOpt mem dst = none) :
+    Token2022Cpi.transferFee mem inv mint (memReadU64 mem (inv.dataPtr + 1)) = 0 := by
+  unfold Token2022Cpi.transferChecks at hChk
+  simp only [Bool.and_eq_true] at hChk
+  have hTail := hChk.2
+  unfold Token2022Cpi.transferFee
+  cases hOpt : Token2022Cpi.transferFeeOpt mem inv mint (memReadU64 mem (inv.dataPtr + 1)) with
+  | none =>
+    rw [hOpt] at hTail
+    cases hTail
+  | some fee =>
+    rw [hOpt] at hTail
+    dsimp only at hTail
+    rw [Bool.and_eq_true] at hTail
+    have hFeeDst := hTail.1
+    rw [hNSelf, Bool.false_or, hNoDst] at hFeeDst
+    cases hZ : (fee == 0)
+    · rw [hZ] at hFeeDst
+      cases hFeeDst
+    · exact beq_iff_eq.mp hZ
 /-- Exact committed accounting follows from the Token-2022 policy and callee semantics.
     The run's caller readbacks contain no assumed balance change. -/
 theorem transferChecked_token2022_commit
@@ -288,10 +331,14 @@ theorem transferChecked_token2022_commit
     (b : Slots c metas signers ix pid) (src dst mint : Fin 7) (amount : UInt64) (post : SvmState)
     (run : Token2022TransferRun b src dst mint amount hCpi post) :
     CollateralPostGen splToken2022ProgId b src dst mint amount post := by
-  obtain ⟨source, mintInfo, dest, auth, infos, _, _, funded, room, debit, credit, _⟩ :=
+  obtain ⟨source, mintInfo, dest, auth, infos, checks, _, funded, balIf, _, _, _⟩ :=
     token2022_transferChecked_effect run.token2022 run.opcode
       (cpiPolicyAgaveToken2022_agree hp _ _ _ run.token2022 run.call)
   cases run.infos.symm.trans infos
+  have hNoDst := transferFeeAmountOffOpt_none_of_len165 run.before.mem run.dstDataLen
+  have hFee0 := transferFee_zero_of_checks checks run.distinct hNoDst
+  simp only [run.distinct, Bool.false_eq_true, ↓reduceIte, hFee0, UInt64.sub_zero] at balIf
+  obtain ⟨room, debit, credit⟩ := balIf
   rw [run.amountEncoded, run.source.amountPre] at funded debit
   rw [run.amountEncoded, run.destination.amountPre] at room credit
   obtain ⟨a, foundA, ownerA, sizeA, mintA, walletA, stateA, delegateA, balanceA, magicA⟩ :=

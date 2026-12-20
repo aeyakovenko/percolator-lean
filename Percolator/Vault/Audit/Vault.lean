@@ -110,7 +110,7 @@ def accrueReceipt (r : ReceiptView) (slot : UInt64) : ReceiptView :=
   let active := if r.shares ≥ r.pendingWithdrawShares then r.shares - r.pendingWithdrawShares else 0
   let dt := if slot > r.lastAccrualSlot then slot - r.lastAccrualSlot else 0
   { r with
-    cumShareSlots   := satAdd64 r.cumShareSlots (satMul64 active dt)
+    cumShareSlots   := PercolatorVault.satAdd64 r.cumShareSlots (PercolatorVault.satMul64 active dt)
     lastAccrualSlot := slot }
 
 def floorMulDivU64 (a b d : UInt64) : UInt64 :=
