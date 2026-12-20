@@ -33,10 +33,8 @@
   `GovRealm.escrowVault`, whose mint has no freeze authority, so the sum of all `VoteEscrow.amount` of a realm is
   backed by a single vault that nobody can freeze.
 -/
-import LeanSVM.Math
 import LeanSVM.Token2022
-import LeanSVM.Verify.TypedStruct
-import LeanSVM.Verify.TypedMath
+import Percolator.Governance.Impl.Handlers
 
 namespace Percolator.GovernanceModule
 
@@ -45,77 +43,7 @@ open LeanSVM.Input
 open LeanSVM.Math
 open LeanSVM.CPI
 open LeanSVM.Verify
-
-/-! ### Constants, errors and typed layouts -/
-
-abbrev GOV_REALM_MAGIC  : UInt32 := 0x4C525647 -- "GVRL"
-abbrev GOV_ESCROW_MAGIC : UInt32 := 0x53455647 -- "GVES"
-abbrev GOV_PROP_MAGIC   : UInt32 := 0x50525647 -- "GVRP"
-abbrev GOV_VOTE_MAGIC   : UInt32 := 0x54565647 -- "GVVT"
-abbrev DEAD_MAGIC       : UInt32 := 0x44414544 -- "DEAD"
-abbrev TAG_GOV_ESCROW   : UInt32 := 0x76766F67 -- "govv" (escrow authority seed)
-abbrev TAG_GOV_VOTE     : UInt32 := 0x72766F67 -- "govr" (vote record seed)
-
-namespace GErr
-  def aliased       : UInt64 := 700
-  def badMagic      : UInt64 := 701
-  def realmMismatch : UInt64 := 702
-  def mintMismatch  : UInt64 := 703
-  def votingClosed  : UInt64 := 704
-  def alreadyPassed : UInt64 := 705
-  def noMajority    : UInt64 := 706
-  def badOp         : UInt64 := 707
-  def pdaMismatch   : UInt64 := 708
-  def badParams     : UInt64 := 709
-  def vaultMismatch : UInt64 := 710
-  def notOwner      : UInt64 := 711
-  def stillLocked   : UInt64 := 712
-  def insufficient  : UInt64 := 713
-  def alreadyVoted  : UInt64 := 714
-end GErr
-
-/-- Realm root (`88` bytes). Every field except `nextProposalId` is frozen at `InitGovRealm`. -/
-svm_struct GovRealm where
-  magic             : u32    @ 0
-  version           : u8     @ 4
-  escAuthBump       : u8     @ 5
-  mint              : pubkey @ 8
-  votingPeriodSlots : u64    @ 40
-  nextProposalId    : u64    @ 48
-  escrowVault       : pubkey @ 56
-
-/-- Owner-bound escrow ledger entry (`88` bytes). Only `owner` can withdraw, and only after `unlockSlot`. -/
-svm_struct VoteEscrow where
-  magic      : u32    @ 0
-  realm      : pubkey @ 8
-  owner      : pubkey @ 40
-  amount     : u64    @ 72
-  unlockSlot : u64    @ 80
-
-/-- Proposal (`144` bytes). This is the canonical layout that `IncentivesModule` reads directly.
-    `actionKind`: `0 = AddTarget`, `1 = SetTargetWeight`, `2 = SetMintRateBps`, `3 = VetoProposal`.
-    `passed`: `0 = open`, `1 = passed`, `2 = vetoed`. -/
-svm_struct GovProposal where
-  magic          : u32    @ 0
-  passed         : u8     @ 4
-  actionKind     : u8     @ 5
-  targetKind     : u8     @ 6
-  realm          : pubkey @ 8
-  proposalId     : u64    @ 40
-  targetKey      : pubkey @ 48
-  receiptProgram : pubkey @ 80
-  newValue       : u64    @ 112
-  votingEndSlot  : u64    @ 120
-  snapshotSupply : u64    @ 128
-  yesVotes       : u64    @ 136
-
-/-- One-vote marker (`80` bytes) at the canonical address of `(proposal, voter)`. -/
-svm_struct VoteRecord where
-  magic      : u32    @ 0
-  voted      : u8     @ 4
-  realm      : pubkey @ 8
-  proposalId : u64    @ 40
-  voter      : pubkey @ 48
+open LeanSVM.Verify.DslGenericEntry
 
 /-! ### Shared account checks and canonical record addresses -/
 
@@ -223,24 +151,6 @@ def checkSplAccount (tok tokProg : AccountView) (mintKey ownerKey : Ptr) : Solan
   SolanaM.require (← pubkeyEq (tData + 32) ownerKey) GErr.vaultMismatch
   SolanaM.require ((← loadU32 tData 72) == 0) GErr.vaultMismatch
   SolanaM.require ((← loadU32 tData 129) == 0) GErr.vaultMismatch
-
-/-- Strict coin-weighted majority `2 * yes > max(snapshot, live)`, evaluated as `yes > max / 2`
-    so that no `u64` product can overflow. -/
-@[inline] def strictMajority (yes snapshot live : UInt64) : Bool :=
-  yes > maxU64 snapshot live / 2
-
-/-- Strict coin-weighted veto majority: strictly `> 50%` of `max(snapshot, live)` AND strictly
-    more votes than the original proposal (`origYes`), capped at `sup - 1` so even a 100%
-    unanimous proposal can still be vetoed by a 100% unanimous veto if a bug is discovered. -/
-@[inline] def strictVetoMajority (vetoYes snapshot live origYes : UInt64) : Bool :=
-  let sup := maxU64 snapshot live
-  let cap := if sup > 0 then sup - 1 else 0
-  let floor := maxU64 (sup / 2) (minU64 origYes cap)
-  sup > 0 && vetoYes > floor
-
-/-- Finalization stays open until the end of the bounded post-vote window. -/
-@[inline] def finalizeEndSlot (endSlot period : UInt64) : SolanaM UInt64 :=
-  checkedAdd64 endSlot period
 
 /-! ### Handlers -/
 
@@ -462,35 +372,10 @@ def handleCastVote (input : Ptr) : SolanaM Unit := do
   VoteEscrow.set_unlockSlot eData (maxU64 unlockSlot endSlot)
   GovProposal.set_yesVotes pData newYes
 
-/-- Op 5 (`FinalizeProposal`). Accounts: `prop` (writable), `realm`, `mint`. Data: `[5]`. Permissionless. -/
-def handleFinalizeProposal (input : Ptr) : SolanaM Unit := do
-  let (n, prop, _, progId) ← parseIxOnly input
-  SolanaM.require (n >= 3) Err.notEnoughAccountKeys
-  let realm ← AccountView.nextCursor prop
-  let mint ← AccountView.nextCursor realm
-  checkRec prop progId GovProposal.size GOV_PROP_MAGIC
-  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
-  AccountView.requireNonDup mint GErr.aliased
-  SolanaM.require (← AccountView.isWritable prop) Err.invalidAccountData
-  let pData := AccountView.dataPtr prop
-  let rData := AccountView.dataPtr realm
-  GovProposal.require_realm pData (AccountView.keyPtr realm) GErr.realmMismatch
-  GovRealm.require_mint rData (AccountView.keyPtr mint) GErr.mintMismatch
-  SolanaM.require ((← AccountView.dataLen mint) >= 82) GErr.mintMismatch
-  let liveSupply ← loadU64 (AccountView.dataPtr mint) 36
-  let endSlot ← GovProposal.get_votingEndSlot pData
-  let period ← GovRealm.get_votingPeriodSlots rData
-  let actionKind ← GovProposal.get_actionKind pData
-  let passed ← GovProposal.get_passed pData
-  let yes ← GovProposal.get_yesVotes pData
-  let snapshot ← GovProposal.get_snapshotSupply pData
-  let nowSlot ← getClockSlot
-  let finalSlot ← finalizeEndSlot endSlot period
-  SolanaM.require (nowSlot < finalSlot) GErr.votingClosed
-  SolanaM.require (actionKind != 3) GErr.badParams
-  SolanaM.require (passed == 0) GErr.alreadyPassed
-  SolanaM.require (strictMajority yes snapshot liveSupply) GErr.noMajority
-  GovProposal.set_passed pData 1
+/-- Op 5 (`FinalizeProposal`). Accounts: `prop` (writable), `realm`, `mint`. Data: `[5]`. Permissionless.
+    Compiled directly from `#128` DSL `Percolator.Governance.Impl.finalizeProposalHandler`. -/
+def handleFinalizeProposal (input : Ptr) : SolanaM Unit :=
+  dsl_entry Percolator.Governance.Impl.finalizeProposalHandler getClockSlot GErr.aliased input
 
 /-- Op 7 (`CloseVoteEscrow`). Accounts: `escrow` (writable), `owner` (signer), `dest` (writable).
     Data: `[7]`. -/
@@ -597,50 +482,10 @@ def handleAllocVoteRecord (input : Ptr) : SolanaM Unit := do
   allocTail payer voteRec sysProg progId VoteRecord.size lamports buf
 
 /-- Op 10 (`VetoProposal`). Accounts: `vetoProp` (writable), `origProp` (writable), `realm`, `mint`.
-    Data: `[10]`. Permissionless, CPI-free, instant once `strictVetoMajority` holds within
-    the finalization window. Marks `vetoProp.passed := 1` and `origProp.passed := 2`. -/
-def handleVetoProposal (input : Ptr) : SolanaM Unit := do
-  let (n, vetoProp, _, progId) ← parseIxOnly input
-  SolanaM.require (n >= 4) Err.notEnoughAccountKeys
-  let origProp ← AccountView.nextCursor vetoProp
-  let realm ← AccountView.nextCursor origProp
-  let mint ← AccountView.nextCursor realm
-  checkRec vetoProp progId GovProposal.size GOV_PROP_MAGIC
-  checkRec origProp progId GovProposal.size GOV_PROP_MAGIC
-  checkRec realm progId GovRealm.size GOV_REALM_MAGIC
-  AccountView.requireNonDup mint GErr.aliased
-  SolanaM.require (← AccountView.isWritable vetoProp) Err.invalidAccountData
-  SolanaM.require (← AccountView.isWritable origProp) Err.invalidAccountData
-  SolanaM.require (!(← pubkeyEq (AccountView.keyPtr vetoProp) (AccountView.keyPtr origProp)))
-    GErr.aliased
-  let vpData := AccountView.dataPtr vetoProp
-  let opData := AccountView.dataPtr origProp
-  let rData := AccountView.dataPtr realm
-  GovProposal.require_realm vpData (AccountView.keyPtr realm) GErr.realmMismatch
-  GovProposal.require_realm opData (AccountView.keyPtr realm) GErr.realmMismatch
-  GovRealm.require_mint rData (AccountView.keyPtr mint) GErr.mintMismatch
-  SolanaM.require ((← AccountView.dataLen mint) >= 82) GErr.mintMismatch
-  let liveSupply ← loadU64 (AccountView.dataPtr mint) 36
-  let vpKind ← GovProposal.get_actionKind vpData
-  let opKind ← GovProposal.get_actionKind opData
-  let vpPassed ← GovProposal.get_passed vpData
-  let opPassed ← GovProposal.get_passed opData
-  let vetoEndSlot ← GovProposal.get_votingEndSlot vpData
-  let period ← GovRealm.get_votingPeriodSlots rData
-  let vetoSnapshot ← GovProposal.get_snapshotSupply vpData
-  let vetoYes ← GovProposal.get_yesVotes vpData
-  let origYes ← GovProposal.get_yesVotes opData
-  SolanaM.require (vpKind == 3) GErr.badParams
-  SolanaM.require (opKind != 3) GErr.badParams
-  GovProposal.require_targetKey vpData (AccountView.keyPtr origProp) GErr.badParams
-  SolanaM.require (vpPassed == 0) GErr.alreadyPassed
-  SolanaM.require (opPassed == 1) GErr.badParams
-  let nowSlot ← getClockSlot
-  let finalSlot ← finalizeEndSlot vetoEndSlot period
-  SolanaM.require (nowSlot < finalSlot) GErr.votingClosed
-  SolanaM.require (strictVetoMajority vetoYes vetoSnapshot liveSupply origYes) GErr.noMajority
-  GovProposal.set_passed vpData 1
-  GovProposal.set_passed opData 2
+    Data: `[10]`. Permissionless, CPI-free, compiled directly from `#128` DSL
+    `Percolator.Governance.Impl.vetoProposalHandler`. -/
+def handleVetoProposal (input : Ptr) : SolanaM Unit :=
+  dsl_entry Percolator.Governance.Impl.vetoProposalHandler getClockSlot GErr.aliased input
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
