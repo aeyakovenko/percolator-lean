@@ -1,0 +1,132 @@
+import Percolator.Core.Impl.Withdraw
+import Percolator.Core.Dispatch
+import Percolator.Layout
+
+/-!
+# Percolator.Core.Audit.Withdraw
+
+User-facing promises directly over REAL compiled `Percolator.Core.dispatch`
+(`executeChainTxn c pid Percolator.Core.dispatch ms sg ix`) for Op 7
+(`IxOp.withdrawCollateral`, `VaultOps.handleWithdrawCollateral`), plus one strong
+outer-existential (`∃`) non-vacuity witness per promise.
+-/
+namespace Percolator.Core.Audit
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.HandlerContract
+open Percolator Percolator.Core Percolator.Core.Impl
+
+abbrev runCore (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Chain :=
+  executeChainTxn c pid Percolator.Core.dispatch ms sg ix
+
+abbrev coreOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Bool :=
+  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid))
+
+abbrev Live (c : Chain) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
+
+abbrev VaultLive (c : Chain) (ms : List TxAccMeta) : Prop :=
+  Live c ms ∧
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a →
+    a.owner = splTokenProgId → a.data.size = 165 → a.splIsNative ≠ 0 → a.splAmount < a.lamports
+
+/-! ### Promise 5: `WithdrawCollateral` Books, Owner-Auth & Solvency (Op 7) -/
+
+def WithdrawCollateralBooksAndOwner : Prop :=
+  ∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.withdrawCollateral →
+    coreOk c pid ms sg ix = true →
+    ∃ dex pfl owner destTok mint vault tok rest d' p',
+      ms = dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest ∧
+      let amt := byteArrayReadU64 ix 1
+      let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
+      let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
+      0 < amt ∧ p0.owner = owner.key ∧ owner.key ∈ sg ∧
+      amt ≤ p0.capital ∧ amt ≤ d0.totalCapital ∧ amt ≤ d0.vaultBalance ∧
+      p0.totalIm.toNat ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat ∧
+      (runCore c pid ms sg ix).accts dex.key = some d' ∧
+      Dex.readBytes d'.data =
+        { d0 with vaultBalance := d0.vaultBalance - amt, totalCapital := d0.totalCapital - amt } ∧
+      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
+      (runCore c pid ms sg ix).accts pfl.key = some p' ∧
+      PortfolioHeader.readBytes p'.data = { p0 with capital := p0.capital - amt } ∧
+      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (c.acctOrEmpty pfl.key).data j)
+
+/-! ### Promise 6: `WithdrawCollateral` IM Safety at Current Marks (Op 7) -/
+
+def WithdrawCollateralIMAtCurrentMarks : Prop :=
+  ∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.withdrawCollateral →
+    coreOk c pid ms sg ix = true →
+    ∃ dex pfl owner destTok mint vault tok rest,
+      ms = dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest ∧
+      let amt := byteArrayReadU64 ix 1
+      let pData := (c.acctOrEmpty pfl.key).data
+      let p0 := PortfolioHeader.readBytes pData
+      (∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pData j) = true →
+        (legAt pData j).cachedIm.toNat =
+          legExpIm (legAt pData j) (Market.readBytes (c.acctOrEmpty (legAt pData j).market).data)) ∧
+      (sumOpenCachedIm pData ≤ p0.totalIm.toNat →
+        sumOpenExpIm c pData ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat)
+
+/-! ### Promise 7: `WithdrawCollateral` Rejects Unsigned / Underfunded / Margin-Short Calls (Op 7) -/
+
+def WithdrawCollateralRejectsUnsigned : Prop :=
+  ∀ c pid dex pfl owner destTok mint vault tok rest sg ix,
+    let ms := dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.withdrawCollateral →
+    (owner.key ∉ sg ∨
+      (9 ≤ ix.size ∧
+        let amt := byteArrayReadU64 ix 1
+        let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
+        amt = 0 ∨ p0.capital < amt ∨ (p0.capital - amt).toNat + p0.totalLockedMm.toNat < p0.totalIm.toNat)) →
+    coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
+
+/-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Op 7) -/
+
+def WithdrawCollateralBooksAndOwnerNV : Prop :=
+  ∃ c pid dex pfl owner destTok mint vault d0 p0 d' p' amt,
+    let ms := withdrawMetas dex pfl owner destTok mint vault
+    let ix := withdrawIx amt
+    LocalTxSetup c ms [owner] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.withdrawCollateral ∧ 0 < amt ∧
+    c.accts dex = some d0 ∧ c.accts pfl = some p0 ∧
+    dexSolvent (Dex.readBytes d0.data) ∧
+    coreOk c pid ms [owner] ix = true ∧
+    (runCore c pid ms [owner] ix).accts dex = some d' ∧
+    (runCore c pid ms [owner] ix).accts pfl = some p' ∧
+    (Dex.readBytes d'.data).vaultBalance = (Dex.readBytes d0.data).vaultBalance - amt ∧
+    (Dex.readBytes d'.data).totalCapital = (Dex.readBytes d0.data).totalCapital - amt ∧
+    (PortfolioHeader.readBytes p'.data).capital = (PortfolioHeader.readBytes p0.data).capital - amt ∧
+    dexSolvent (Dex.readBytes d'.data)
+
+def WithdrawCollateralIMAtCurrentMarksNV : Prop :=
+  ∃ c pid dex pfl owner destTok mint vault mkt d0 p0 m0 p' amt,
+    let ms := withdrawMetas dex pfl owner destTok mint vault splTokenProgId [mkt]
+    let ix := withdrawIx amt
+    LocalTxSetup c ms [owner] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.withdrawCollateral ∧ 0 < amt ∧
+    c.accts dex = some d0 ∧ c.accts pfl = some p0 ∧ c.accts mkt = some m0 ∧
+    2800 ≤ (Market.readBytes m0.data).mmBps.toNat ∧
+    isOpenLeg (legAt p0.data 0) = true ∧ (legAt p0.data 0).market = mkt ∧
+    0 < sumOpenExpIm c p0.data ∧
+    sumOpenCachedIm p0.data ≤ (PortfolioHeader.readBytes p0.data).totalIm.toNat ∧
+    coreOk c pid ms [owner] ix = true ∧
+    (runCore c pid ms [owner] ix).accts pfl = some p' ∧
+    sumOpenExpIm c p0.data ≤
+      (PortfolioHeader.readBytes p'.data).capital.toNat +
+      (PortfolioHeader.readBytes p0.data).totalLockedMm.toNat
+
+def WithdrawCollateralRejectsUnsignedNV : Prop :=
+  ∃ c pid dex pfl owner destTok mint vault p0 amt,
+    let ms := withdrawMetas dex pfl owner destTok mint vault
+    let ix := withdrawIx amt
+    LocalTxSetup c ms [] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.withdrawCollateral ∧
+    c.accts pfl = some p0 ∧ (PortfolioHeader.readBytes p0.data).owner = owner ∧
+    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
+
+end Percolator.Core.Audit

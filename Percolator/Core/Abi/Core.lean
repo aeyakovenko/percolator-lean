@@ -1,4 +1,5 @@
 import Percolator.Core.Impl.Core
+import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -111,5 +112,126 @@ private def pflBound : ChainAcct := mkPortfolioAcct abiOwnerKey abiMatcherKey
   let ms := bindMatcherMetas abiPflKey abiOtherKey abiMatcherKey
   let (rc, _) := runEntry c ms [abiOtherKey] IxOp.setPortfolioMatcher
   rc == PErr.ownerMismatch
+
+/-! ### Op 7 (`IxOp.withdrawCollateral`) Real Entrypoint `#guard`s -/
+
+private def abiVaultPid : Pubkey :=
+  ⟨0xb55f5e3b772a42c8, 0x5d82d5f182e146ac, 0x25340da87efba508, 0x8841710d49c28c81⟩
+private def abiDexKey : Pubkey :=
+  ⟨0x0823a4f28e304056, 0x1bf61654845aaecf, 0x429f5d344de7e108, 0xc1cccc89e4875975⟩
+private def abiVaultKey : Pubkey :=
+  ⟨0x183fed3ae2bf6450, 0x641fb5f7dbfe1023, 0x09593df0d4f04807, 0x5b4ab1d17608477e⟩
+private def abiWPflKey : Pubkey := ⟨9, 9, 9, 9⟩
+private def abiWOwnerKey : Pubkey := ⟨7, 7, 7, 7⟩
+private def abiWDestKey : Pubkey := ⟨8, 8, 8, 8⟩
+private def abiWMintKey : Pubkey := ⟨6, 6, 6, 6⟩
+private def abiWMktKey : Pubkey := ⟨10, 10, 10, 10⟩
+
+private def mkDexAcct (vBal totCap : UInt64) : ChainAcct :=
+  let bytes : Array UInt8 :=
+    #[0x50, 0x44, 0x45, 0x58, 0, 255, 6, 0] ++
+    pubkeyBytes abiWMintKey ++ pubkeyBytes abiVaultKey ++
+    Array.replicate 16 0 ++ u64Bytes vBal ++ u64Bytes totCap ++ Array.replicate 32 0
+  ⟨abiDexKey, abiVaultPid, 1, ⟨bytes⟩, false⟩
+
+private def mkFlatPflAcct (cap lockedMm totalIm : UInt64) : ChainAcct :=
+  let bytes : Array UInt8 :=
+    #[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ Array.replicate 8 0 ++ u64Bytes lockedMm ++
+    pubkeyBytes abiDexKey ++ pubkeyBytes abiWOwnerKey ++ u64Bytes cap ++
+    u64Bytes lockedMm ++ u64Bytes totalIm ++ Array.replicate 864 0
+  ⟨abiWPflKey, abiVaultPid, 1, ⟨bytes⟩, false⟩
+
+private def mkOpenPflAcct (cap lockedMm totalIm legSlot cachedIm : UInt64) : ChainAcct :=
+  let hdr : Array UInt8 :=
+    #[0x50, 0x46, 0x4C, 0x4F, 1, 0, 0, 0] ++ Array.replicate 8 0 ++ u64Bytes lockedMm ++
+    pubkeyBytes abiDexKey ++ pubkeyBytes abiWOwnerKey ++ u64Bytes cap ++
+    u64Bytes lockedMm ++ u64Bytes totalIm ++ Array.replicate 32 0
+  let leg0 : Array UInt8 :=
+    #[1, 1, 0, 1, 0, 0, 0, 0] ++ Array.replicate 8 0 ++ pubkeyBytes abiWMktKey ++
+    u64Bytes 1_000_000 ++ u64Bytes 1_000_000 ++ u64Bytes 0 ++
+    u64Bytes 280_000 ++ u64Bytes cachedIm ++ u64Bytes legSlot ++ u64Bytes 280_000
+  ⟨abiWPflKey, abiVaultPid, 1, ⟨hdr ++ leg0 ++ Array.replicate 728 0⟩, false⟩
+
+private def mkOpenMktAcct : ChainAcct :=
+  let bytes : Array UInt8 :=
+    #[0x4D, 0x4B, 0x54, 0x50, 0] ++ Array.replicate 75 0 ++
+    u64Bytes 1_000_000 ++ u64Bytes 1 ++ Array.replicate 32 0 ++
+    u64Bytes 5000 ++ u64Bytes 2800 ++ Array.replicate 64 0 ++
+    u64Bytes 1_000_000 ++ Array.replicate 8 0 ++ u64Bytes 1_000_000 ++ Array.replicate 24 0 ++
+    u64Bytes 1_000_000 ++ Array.replicate 32 0 ++ u64Bytes 100 ++ Array.replicate 160 0
+  ⟨abiWMktKey, abiVaultPid, 1, ⟨bytes⟩, false⟩
+
+private def mkTokAcct (key owner : Pubkey) (amt : UInt64) : ChainAcct :=
+  let bytes : Array UInt8 :=
+    pubkeyBytes abiWMintKey ++ pubkeyBytes owner ++ u64Bytes amt ++
+    Array.replicate 36 0 ++ #[1] ++ Array.replicate 56 0
+  ⟨key, splTokenProgId, 1, ⟨bytes⟩, false⟩
+
+private def abiMintAcct : ChainAcct :=
+  ⟨abiWMintKey, splTokenProgId, 1, ⟨Array.replicate 44 0 ++ #[6, 1] ++ Array.replicate 36 0⟩, false⟩
+
+private def runWithdraw (c : Chain) (sg : List Pubkey) (amt : UInt64)
+    (trail : List Pubkey := []) : UInt64 × Chain :=
+  let ms := withdrawMetas abiDexKey abiWPflKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey
+    splTokenProgId trail
+  let (rc, post) := Percolator.Core.entrypoint ACC_MEM_LO (serializeTx c ms sg (withdrawIx amt) abiVaultPid)
+  (rc, if rc == 0 then commitTx c ms sg post else c)
+
+-- Unsigned Op 7 rejected with `Err.missingRequiredSignature`
+#guard
+  let c := mkAbiChain 1
+    [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
+     mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0, abiMintAcct]
+  (runWithdraw c [] 40_000).1 == Err.missingRequiredSignature
+
+-- Over-capital Op 7 rejected with `PErr.insufficientFunds`
+#guard
+  let c := mkAbiChain 1
+    [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
+     mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0, abiMintAcct]
+  (runWithdraw c [abiWOwnerKey] 300_001).1 == PErr.insufficientFunds
+
+-- Margin-short Op 7 rejected with `PErr.insufficientMargin`
+#guard
+  let c := mkAbiChain 1
+    [mkDexAcct 1_000_000 1_000_000, mkOpenPflAcct 300_000 280_000 500_000 1 500_000,
+     mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0,
+     abiMintAcct, mkOpenMktAcct]
+  (runWithdraw c [abiWOwnerKey] 80_001 [abiWMktKey]).1 == PErr.insufficientMargin
+
+-- Stale open-leg Op 7 rejected with `PErr.stalePortfolioLeg`
+#guard
+  let c := mkAbiChain 2
+    [mkDexAcct 1_000_000 1_000_000, mkOpenPflAcct 300_000 280_000 500_000 1 500_000,
+     mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0,
+     abiMintAcct, mkOpenMktAcct]
+  (runWithdraw c [abiWOwnerKey] 40_000 [abiWMktKey]).1 == PErr.stalePortfolioLeg
+
+-- Happy flat Op 7 withdrawal succeeds with exact `vaultBalance`/`totalCapital`/`capital` debits
+#guard
+  let c := mkAbiChain 1
+    [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
+     mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0, abiMintAcct]
+  let (rc, c') := runWithdraw c [abiWOwnerKey] 40_000
+  match c'.accts abiDexKey, c'.accts abiWPflKey with
+  | some d, some p =>
+    rc == 0 && (Dex.readBytes d.data).vaultBalance == 960_000 &&
+      (Dex.readBytes d.data).totalCapital == 960_000 &&
+      (PortfolioHeader.readBytes p.data).capital == 260_000
+  | _, _ => false
+
+-- Happy active 1-leg Op 7 withdrawal (`mmBps = 2800`) succeeds with exact debits
+#guard
+  let c := mkAbiChain 1
+    [mkDexAcct 1_000_000 1_000_000, mkOpenPflAcct 300_000 280_000 500_000 1 500_000,
+     mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0,
+     abiMintAcct, mkOpenMktAcct]
+  let (rc, c') := runWithdraw c [abiWOwnerKey] 40_000 [abiWMktKey]
+  match c'.accts abiDexKey, c'.accts abiWPflKey with
+  | some d, some p =>
+    rc == 0 && (Dex.readBytes d.data).vaultBalance == 960_000 &&
+      (Dex.readBytes d.data).totalCapital == 960_000 &&
+      (PortfolioHeader.readBytes p.data).capital == 260_000
+  | _, _ => false
 
 end Percolator.Core.Abi

@@ -43,6 +43,7 @@ private def isCoreMod (m : Name) : Bool :=
     Explicitly excludes `LeanSVM.Verify.Hygiene`, `LeanSVM.Compiler.*`, and `Percolator.Verify.*`. -/
 private def auditedSdkImportMods : List Name :=
   [ `LeanSVM.Verify.VerifiedHandler
+  , `LeanSVM.Verify.VerifiedCpiHandler
   , `LeanSVM.Verify.TypedStruct
   , `LeanSVM.Verify.TypedProgram
   , `LeanSVM.Verify.Query
@@ -80,6 +81,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.MessageLayer
   , `LeanSVM.Verify.Query
   , `LeanSVM.Verify.QueryByte
+  , `LeanSVM.Verify.QueryCpiUpdate
   , `LeanSVM.Verify.QueryUpdate
   , `LeanSVM.Verify.Specs
   , `LeanSVM.Verify.TypedAccounts
@@ -89,6 +91,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.TypedStruct
   , `LeanSVM.Verify.TypedTrail
   , `LeanSVM.Verify.VerifiedHandler
+  , `LeanSVM.Verify.VerifiedCpiHandler
   , `LeanSVM.Verify.World ]
 
 /-- Read-only compiled program & layout modules importable by `Impl/` & `Audit/`. -/

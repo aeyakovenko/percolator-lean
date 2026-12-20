@@ -1,4 +1,5 @@
 import Percolator.Core.Impl.Core
+import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -19,15 +20,6 @@ namespace Percolator.Core.Audit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Core Percolator.Core.Impl
-
-abbrev runCore (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Chain :=
-  executeChainTxn c pid Percolator.Core.dispatch ms sg ix
-
-abbrev coreOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Bool :=
-  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid))
-
-abbrev Live (c : Chain) (ms : List TxAccMeta) : Prop :=
-  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
 
 /-! ### Promise 1: Permissionless `StartWindDown` (Op 14) on REAL `Core.dispatch` -/
 
@@ -105,6 +97,8 @@ def SetMatcherRejectsUnsignedNV : Prop :=
 
 def AllPromises : Prop :=
   StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
-  StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV
+  WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
+  StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
+  WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV
 
 end Percolator.Core.Audit

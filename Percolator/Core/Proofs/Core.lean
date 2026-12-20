@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Core
+import Percolator.Core.Proofs.Withdraw
 import Percolator.Verify.RefineWindDown
 import Percolator.Verify.AbstractSimpleSpecs
 import LeanSVM.Verify.WitnessAuto
@@ -742,9 +743,15 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises :=
    startWindDownRejectsFresh_proved,
    setMatcherOwnerOnly_proved,
    setMatcherRejectsUnsigned_proved,
+   withdrawCollateralBooksAndOwner_proved,
+   withdrawCollateralIMAtCurrentMarks_proved,
+   withdrawCollateralRejectsUnsigned_proved,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
    setMatcherOwnerOnlyNV_proved,
-   setMatcherRejectsUnsignedNV_proved⟩
+   setMatcherRejectsUnsignedNV_proved,
+   withdrawCollateralBooksAndOwnerNV_proved,
+   withdrawCollateralIMAtCurrentMarksNV_proved,
+   withdrawCollateralRejectsUnsignedNV_proved⟩
 
 end Percolator.Core.Proofs
