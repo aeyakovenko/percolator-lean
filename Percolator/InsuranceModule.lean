@@ -487,27 +487,17 @@ def handleInitPool (input : Ptr) : SolanaM Unit := do
   if kind == 0 then
     let ins     ← loadU64 mData MktOff.insurance
     let fronted ← loadU64 mData MktOff.insFronted
-    let nav     := satAdd64 ins fronted
-    let maxFrontBps ← loadU16 mData MktOff.maxFrontBps
-    let maxF ← mulDiv64 nav maxFrontBps.toUInt64 BPS_DEN
-    SolanaM.require (fronted <= maxF) PErr.invalidParams
-    pure nav
+    -- Issue #252: block insurance-pool LP deposits while `insFronted > 0` so new LPs cannot suffer
+    -- instant `I+F` vs `I` cash-out dilution AND cannot front-run senior repayments of `insFronted`.
+    SolanaM.require (fronted == 0) PErr.nonzeroState
+    pure ins
   else loadU64 mData MktOff.buffer
 
-/-- Overflow-safe, non-dilutive share mint for subsequent deposits (`totSh > 0`): exact
-    `floor(amount * totSh / (I + F))` when `I + F < 2^64`, when `I + F >= 2^64` prices on
-    `halfDen = ceil((I + F) / 2)` and `amount >>> 1` so `minted * (I + F) <= amount * totSh`. -/
-@[noinline] def depositMintShares (kind : UInt8) (mData : Ptr) (amount totSh nav : UInt64) : SolanaM UInt64 := do
-  if kind == 0 then
-    let ins     ← loadU64 mData MktOff.insurance
-    let fronted ← loadU64 mData MktOff.insFronted
-    if ins > 0xFFFFFFFFFFFFFFFF - fronted then
-      let halfDen := (ins >>> 1) + (fronted >>> 1) + ((ins &&& 1) ||| (fronted &&& 1))
-      mulDiv64 (amount >>> 1) totSh halfDen
-    else
-      mulDiv64 amount totSh nav
-  else
-    mulDiv64 amount totSh nav
+/-- Non-dilutive share mint for subsequent deposits (`totSh > 0`): `depositNav` enforces
+    `mkt.insFronted == 0` for `kind == 0`, so `nav == I` (or `B` for `kind == 1`) fits in `UInt64`
+    and `floor(amount * totSh / nav)` is exact with zero `insFronted` dilution (`#252`). -/
+@[noinline] def depositMintShares (_kind : UInt8) (_mData : Ptr) (amount totSh nav : UInt64) : SolanaM UInt64 :=
+  mulDiv64 amount totSh nav
 
 /-- Peek the `poolKind` byte of the first account (`0` if absent/short); every handler re-validates the
     pool (`checkInsPool`) so a forged byte only selects a path that then fails the owner/magic checks. -/

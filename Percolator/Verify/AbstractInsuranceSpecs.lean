@@ -71,25 +71,28 @@ private theorem depositNavOfRun {β : Type} {kind : UInt8} {mData : Ptr} {f : UI
         let fronted := s.readU64 (mData + MktOff.insFronted)
         let maxFrontBps := s.readU16 (mData + MktOff.maxFrontBps)
         nav = InsuranceModule.satAdd64 ins fronted ∧
+        fronted = 0 ∧
         fronted.toNat * 10_000 ≤ (ins.toNat + fronted.toNat) * maxFrontBps.toNat) ∧
       (kind ≠ 0 → nav = s.readU64 (mData + MktOff.buffer)) ∧ f nav s = .ok r t := by
   have l64 {α : Type} (p o : Ptr) (g : UInt64 → SolanaM α) (u : SvmState) :
       (loadU64 p o >>= g) u = g (u.readU64 (p + o)) u := rfl
-  have l16 {α : Type} (p o : Ptr) (g : UInt16 → SolanaM α) (u : SvmState) :
-      (loadU16 p o >>= g) u = g (u.readU16 (p + o)) u := rfl
   unfold depositNav at h
   by_cases hk : kind == 0
   · simp only [hk, ↓reduceIte, bind_assoc, pure_bind] at h
-    rw [l64, l64, l16] at h
-    obtain ⟨maxF, s1, hMd, h⟩ := (bind_ok_iff ..).mp h
-    obtain ⟨_, hMaxF, hs1⟩ := (Math.mulDiv64_ok_iff ..).mp hMd
-    rw [hs1] at h
-    obtain ⟨hLe, h⟩ := SvmPeel.bind_require_ok h
-    have e := Nat.mul_le_mul_right 10_000 (UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLe))
-    rw [hMaxF] at e
-    have hSat := (PromiseInsBufDelayedExitFwd.satAdd64_toNat _ _).symm ▸ Nat.min_le_left
-      ((s.readU64 (mData + MktOff.insurance)).toNat + (s.readU64 (mData + MktOff.insFronted)).toNat) (2 ^ 64 - 1)
-    exact ⟨_, fun _ => ⟨rfl, Nat.le_trans e (Nat.le_trans (Nat.div_mul_le_self _ _) (Nat.mul_le_mul_right _ hSat))⟩,
+    rw [l64, l64] at h
+    obtain ⟨hF0, h⟩ := SvmPeel.bind_require_ok h
+    have hFr : s.readU64 (mData + MktOff.insFronted) = 0 := beq_iff_eq.mp hF0
+    have hSat0 : InsuranceModule.satAdd64 (s.readU64 (mData + MktOff.insurance)) 0 =
+        s.readU64 (mData + MktOff.insurance) := by
+      unfold InsuranceModule.satAdd64
+      have hNotGt : ¬ (s.readU64 (mData + MktOff.insurance) > 0xFFFFFFFFFFFFFFFF - 0) := by
+        intro hgt
+        have hlt := UInt64.lt_iff_toNat_lt.mp hgt
+        simp only [UInt64.sub_zero, UInt64.reduceToNat] at hlt
+        have := (s.readU64 (mData + MktOff.insurance)).toNat_lt
+        omega
+      simp only [hNotGt, ↓reduceIte, UInt64.add_zero]
+    exact ⟨_, fun _ => ⟨by rw [hFr, hSat0], hFr, by simp [hFr]⟩,
       fun hne => absurd (beq_iff_eq.mp hk) hne, h⟩
   · simp only [hk, Bool.false_eq_true, ↓reduceIte] at h
     rw [l64] at h
@@ -111,7 +114,7 @@ open LeanSVM.Math in
 private theorem mintOfRun {st s' : SvmState} {kind : UInt8} {mData : Ptr} {amount totSh nav : UInt64}
     {afterMint : UInt64 × UInt64 → SolanaM Unit}
     (hNavEq : kind = 0 → nav = InsuranceModule.satAdd64 (st.readU64 (mData + MktOff.insurance))
-      (st.readU64 (mData + MktOff.insFronted)))
+      (st.readU64 (mData + MktOff.insFronted)) ∧ st.readU64 (mData + MktOff.insFronted) = 0)
     (hBufEq : kind ≠ 0 → nav = st.readU64 (mData + MktOff.buffer))
     (h : (if totSh == 0 then do
       SolanaM.require (amount > DEAD_INS_SHARES) PErr.invalidParams
@@ -139,7 +142,7 @@ private theorem mintOfRun {st s' : SvmState} {kind : UInt8} {mData : Ptr} {amoun
         (st.readU64 (mData + MktOff.insFronted)).toNat else (st.readU64 (mData + MktOff.buffer)).toNat) := by
       split
       · rename_i hk
-        rw [hNavEq hk, PromiseInsBufDelayedExitFwd.satAdd64_toNat] at hadd ⊢
+        rw [(hNavEq hk).1, PromiseInsBufDelayedExitFwd.satAdd64_toNat] at hadd ⊢
         have : DEAD_INS_SHARES.toNat = 1_000 := rfl
         omega
       · rename_i hk
@@ -157,44 +160,25 @@ private theorem mintOfRun {st s' : SvmState} {kind : UInt8} {mData : Ptr} {amoun
     have hMP := UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hMPos)
     have hNT := u64_add_toNat_noWrap hNoOv
     unfold depositMintShares at hMint
+    obtain ⟨_, hMEq, hs1⟩ := (Math.mulDiv64_ok_iff ..).mp hMint
+    rw [hs1] at h
     by_cases hk : kind = 0
-    · simp only [beq_iff_eq.mpr hk, ↓reduceIte] at hMint
-      have l64 {α : Type} (p o : Ptr) (g : UInt64 → SolanaM α) (u : SvmState) :
-          (loadU64 p o >>= g) u = g (u.readU64 (p + o)) u := rfl
-      rw [l64, l64] at hMint
-      by_cases hov : st.readU64 (mData + MktOff.insurance) > 0xFFFFFFFFFFFFFFFF - st.readU64 (mData + MktOff.insFronted)
-      · simp only [hov, ↓reduceIte] at hMint
-        obtain ⟨_, hMEq, hs1⟩ := (Math.mulDiv64_ok_iff ..).mp hMint
-        rw [hs1] at h
-        have hGe := (u64_gt_max_sub_iff _ _).mp hov
-        have hNotLt : ¬ ((st.readU64 (mData + MktOff.insurance)).toNat +
-            (st.readU64 (mData + MktOff.insFronted)).toNat < 2 ^ 64) := by omega
-        rw [u64_shr1_toNat, halfDen_toNat] at hMEq
-        exact ⟨m, totSh + m, by
-            rw [ite_eq_left hk]
-            exact Or.inr ⟨hTotPos, by omega, hMP, (ite_eq_right hNotLt).symm ▸ hMEq,
-              hMEq ▸ half_mulDiv_le _ _ _ (by omega), hNT⟩,
-          hNT.symm ▸ Nat.le_add_right _ _, h⟩
-      · simp only [hov, ↓reduceIte] at hMint
-        obtain ⟨_, hMEq, hs1⟩ := (Math.mulDiv64_ok_iff ..).mp hMint
-        rw [hs1] at h
-        have hLt : (st.readU64 (mData + MktOff.insurance)).toNat +
-            (st.readU64 (mData + MktOff.insFronted)).toNat < 2 ^ 64 :=
-          Nat.lt_of_not_ge fun hge => hov ((u64_gt_max_sub_iff _ _).mpr hge)
-        have hNavVal : nav.toNat = (st.readU64 (mData + MktOff.insurance)).toNat +
-            (st.readU64 (mData + MktOff.insFronted)).toNat := by
-          rw [hNavEq hk, PromiseInsBufDelayedExitFwd.satAdd64_toNat]
-          omega
-        rw [hNavVal] at hMEq
-        exact ⟨m, totSh + m, by
-            rw [ite_eq_left hk]
-            exact Or.inr ⟨hTotPos, hNavVal ▸ UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hNavP), hMP,
-              (ite_eq_left hLt).symm ▸ hMEq, Nat.le_of_eq hMEq, hNT⟩,
-          hNT.symm ▸ Nat.le_add_right _ _, h⟩
-    · simp only [beq_iff_eq, hk, ↓reduceIte] at hMint
-      obtain ⟨_, hMEq, hs1⟩ := (Math.mulDiv64_ok_iff ..).mp hMint
-      rw [hs1] at h
-      have hNavVal := hBufEq hk
+    · have hFr := (hNavEq hk).2
+      have hLt : (st.readU64 (mData + MktOff.insurance)).toNat +
+          (st.readU64 (mData + MktOff.insFronted)).toNat < 2 ^ 64 := by
+        rw [hFr, UInt64.toNat_zero, Nat.add_zero]
+        exact (st.readU64 (mData + MktOff.insurance)).toNat_lt
+      have hNavVal : nav.toNat = (st.readU64 (mData + MktOff.insurance)).toNat +
+          (st.readU64 (mData + MktOff.insFronted)).toNat := by
+        rw [(hNavEq hk).1, PromiseInsBufDelayedExitFwd.satAdd64_toNat]
+        omega
+      rw [hNavVal] at hMEq
+      exact ⟨m, totSh + m, by
+          rw [ite_eq_left hk]
+          exact Or.inr ⟨hTotPos, hNavVal ▸ UInt64.lt_iff_toNat_lt.mp (of_decide_eq_true hNavP), hMP,
+            (ite_eq_left hLt).symm ▸ hMEq, Nat.le_of_eq hMEq, hNT⟩,
+        hNT.symm ▸ Nat.le_add_right _ _, h⟩
+    · have hNavVal := hBufEq hk
       rw [hNavVal] at hMEq
       exact ⟨m, totSh + m, by
           rw [ite_eq_right hk]
@@ -254,7 +238,7 @@ theorem Kit.depositK_run {k : UInt8} {input : Ptr} {s s' : SvmState} (hSp : Math
   svm_symexec h
   generalize mintTail : (fun x : UInt64 × UInt64 => (match x with | (m, n) => _ : SolanaM Unit)) = afterMint at h
   obtain ⟨minted, newTotSh, hMRes, hGrow, h⟩ :=
-    mintOfRun (fun hk => (hNav0 hk).1) hNavNe h
+    mintOfRun (fun hk => ⟨(hNav0 hk).1, (hNav0 hk).2.1⟩) hNavNe h
   rw [← mintTail] at h
   svm_symexec h
   obtain ⟨sm, hsm, hcpm, hSig, hRec, h⟩ := peel_receipt_init h
@@ -264,7 +248,7 @@ theorem Kit.depositK_run {k : UInt8} {input : Ptr} {s s' : SvmState} (hSp : Math
     hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5,
     hcursor_6, hcursor_7, hcursor_8, hreq_3, hreq_8, hreq_10, hreq_12, hreq_14, hreq_16, hreq_18, hreq_20,
     fun _ _ hR0 => congrArg (SvmStep.ok · s) (bne_iff_ne.mpr (hSig hR0)),
-    UInt64.lt_iff_toNat_lt.mp hreq_11, fun hk0 => (hNav0 hk0).2, fun _ => ?_, ?_, ?_⟩
+    UInt64.lt_iff_toNat_lt.mp hreq_11, fun hk0 => (hNav0 hk0).2.2, fun _ => ?_, ?_, ?_⟩
   · exact ⟨minted, newTotSh, hMRes, fun hi => by
       have ge : ix.len ≥ 17 := UInt64.le_iff_toNat_le.mpr hi
       rw [ite_eq_left ge] at hreq_23

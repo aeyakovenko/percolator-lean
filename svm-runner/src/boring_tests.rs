@@ -2253,21 +2253,21 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
     e.check("t17-after-cross-margin-reuse");
 
     // =========================================================================
-    // 2a. ZERO LOCK-IN & ZERO DILUTION WHILE `insFronted = $4.00 > 0`!
+    // 2a. ZERO LOCK-IN & #252 ZERO DILUTION WHILE `insFronted = $4.00 > 0`!
     // =========================================================================
-    // (i) LP3 deposits $5 WHILE `insFronted = $4 > 0` (`I = $6, F = $4, NAV = I + F = $10, S = 10M`):
-    //     Mints exact `floor(5M * 10M / 10M) = 5_000_000` shares (ZERO dilution of LP1/LP2!)
-    send_ok(
+    // (i) Issue #252: LP3 deposit WHILE `insFronted = $4 > 0` MUST REJECT (`Custom(119)` / `PErr.nonzeroState`),
+    //     protecting LP3 from instant `I+F` vs `I` dilution AND protecting LP1/LP2 from repayment front-running!
+    send_err_custom(
         &mut e.svm,
         ix_ins_deposit_signed(ins_prog, front_pool, r_lp3, lp3.pubkey(), e.dex, mkt_front, lp3_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
-        &e.payer, &[&e.payer, &r_lp3_kp, &lp3],
+        &e.payer, &[&e.payer, &r_lp3_kp, &lp3], 119,
+        "Issue #252: InsuranceModule::Deposit MUST reject while insFronted > 0 (Custom 119)",
     );
-    assert_eq!(read_u64(&e.svm, &r_lp3, INS_REC_SHARES), 5 * POS_SCALE, "LP3 priced at combined NAV I+F ($10): exact 5M shares (zero dilution!)");
-    assert_eq!(read_u64(&e.svm, &front_pool, INS_POOL_TOTAL_SHARES), 15 * POS_SCALE);
-    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INSURANCE), 11 * POS_SCALE, "I_m grew $6 -> $11 while F = $4");
+    assert_eq!(read_u64(&e.svm, &front_pool, INS_POOL_TOTAL_SHARES), 10 * POS_SCALE);
+    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INSURANCE), 6 * POS_SCALE);
 
     // (ii) LP2 panic-withdraws 100% of their 5_000_000 shares WHILE `insFronted = $4 > 0` (NEVER locked in!):
-    //      Cash-only pro-rata payout = `floor(5M * 11M / 15M) = 3_666_666` (`<= I_m`)!
+    //      Cash-only pro-rata payout = `floor(5M * 6M / 10M) = 3_000_000` (`<= I_m`)!
     let lp2_pre = token_amount(&e.svm, &lp2_tok);
     let cash_before = read_u64(&e.svm, &mkt_front, MKT_INSURANCE);
     let tot_sh_before = read_u64(&e.svm, &front_pool, INS_POOL_TOTAL_SHARES);
@@ -2277,7 +2277,7 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
         &e.payer, &[&e.payer, &lp2],
     );
     let lp2_out = token_amount(&e.svm, &lp2_tok) - lp2_pre;
-    assert_eq!(lp2_out, 3_666_666, "LP2 withdrew 100% of shares while insFronted > 0 for exact cash-only pro-rata payout!");
+    assert_eq!(lp2_out, 3_000_000, "LP2 withdrew 100% of shares while insFronted > 0 for exact cash-only pro-rata payout!");
     assert_eq!(read_u64(&e.svm, &r_lp2, INS_REC_SHARES), 0, "LP2 burned 100% of receipt shares while insFronted > 0!");
     let cash_after = read_u64(&e.svm, &mkt_front, MKT_INSURANCE);
     let tot_sh_after = read_u64(&e.svm, &front_pool, INS_POOL_TOTAL_SHARES);
@@ -2290,8 +2290,8 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
         cash_after * 10_000 >= (10_000 - 5_000) * tot_sh_after,
         "Staying LP cash floor >= (1 - maxFrontBps/10_000) = 50% preserved!",
     );
-    assert_eq!(cash_after, 7_333_334);
-    assert_eq!(tot_sh_after, 10 * POS_SCALE);
+    assert_eq!(cash_after, 3_000_000);
+    assert_eq!(tot_sh_after, 5 * POS_SCALE);
     e.check("t17-after-front-lp-deposit-and-panic-withdraw");
 
     // (iii) Direct Core Op 9 (`insuranceAuth` wallet) ALSO works while `insFronted > 0` up to unencumbered `I`!
@@ -2332,8 +2332,8 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
     // =========================================================================
     // 2b. `maxFrontBps = 5000` CAP + DIRECT DONATION + 100% SENIOR REPAYMENT!
     // =========================================================================
-    // On `mkt_front`, `I = 7_333_334`, `F = 4_000_000` -> NAV = `11_333_334` -> 50% cap = `5_666_667` -> remaining headroom = `1_666_667`.
-    // Step `mkt_front` $102.00 -> $103.00 (+$2.00 gain for Alice > $1.666667 headroom -> stays in totalPosPnl!)
+    // On `mkt_front`, `I = 3_000_000`, `F = 4_000_000` -> NAV = `7_000_000` -> 50% cap = `3_500_000` -> 0 headroom!
+    // Step `mkt_front` $102.00 -> $103.00 (+$2.00 gain for Alice > 0 headroom -> stays in totalPosPnl!)
     for _ in 0..4 {
         cur_p += 250_000;
         e.advance_slot(2);
@@ -2344,18 +2344,18 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
         );
     }
     e.refresh(mkt_front, &alice);
-    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INS_FRONTED), 4 * POS_SCALE, "Cap blocks fronting $6 > $5.666667 maxFrontBps limit");
+    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INS_FRONTED), 4 * POS_SCALE, "Cap blocks fronting $6 > $3.50 maxFrontBps limit");
     assert_eq!(read_u64(&e.svm, &mkt_front, MKT_TOTAL_POS_PNL), 2 * POS_SCALE, "$2.00 stays pending in totalPosPnl");
 
-    // Direct Core Op 8 donation of $1 lifts NAV (`11.333334 -> 12.333334`) -> 50% cap becomes `$6.166667` -> unlocks Alice's $2!
+    // Direct Core Op 8 donation of $5 lifts NAV (`7M -> 12M`) -> 50% cap becomes `$6.00` -> unlocks Alice's $2!
     send_ok(
         &mut e.svm,
-        ix_deposit_insurance(e.prog_id, e.dex, mkt_front, lp1.pubkey(), lp1_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, 1 * POS_SCALE),
+        ix_deposit_insurance(e.prog_id, e.dex, mkt_front, lp1.pubkey(), lp1_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, 5 * POS_SCALE),
         &e.payer, &[&e.payer, &lp1],
     );
     e.refresh(mkt_front, &alice);
     assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INS_FRONTED), 6 * POS_SCALE, "insFronted reaches $6 within 50% cap");
-    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INSURANCE), 6_333_334);
+    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INSURANCE), 6 * POS_SCALE);
     assert_eq!(read_u64(&e.svm, &mkt_front, MKT_TOTAL_POS_PNL), 0, "Pending $2 realized into Alice freeCap");
     assert_eq!(pfl_total_capital(&e.svm, &alice.pfl), 26 * POS_SCALE, "Alice totalCapital == $26");
     e.check("t17-after-cap-and-donate");
@@ -2373,7 +2373,7 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
     }
     e.refresh(mkt_front, &bob);
     assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INS_FRONTED), 0, "Senior repayment cleared insFronted to 0!");
-    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INSURANCE), 12_333_334, "I_m repaid senior: $6.333334 + $6 = $12.333334!");
+    assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INSURANCE), 12 * POS_SCALE, "I_m repaid senior: $6 + $6 = $12!");
     assert_eq!(read_u64(&e.svm, &mkt_front, MKT_REALIZED_POOL), 1 * POS_SCALE, "Overflow $1 credited to R_m after senior repay!");
     assert_eq!(pfl_total_capital(&e.svm, &bob.pfl), 43 * POS_SCALE, "Bob paid exact $7 ($50 -> $43)");
     e.check("t17-after-senior-repay");
@@ -2384,8 +2384,14 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
     assert_eq!(read_u64(&e.svm, &mkt_front, MKT_INS_FRONTED), 0);
     assert_eq!(pfl_total_capital(&e.svm, &alice.pfl), 27 * POS_SCALE, "Alice totalCapital == $27");
 
-    // Staying LPs (LP1 + LP3) withdraw 100% of their shares and earn > $6.16 each (> $5.00 principal:
-    // capturing BOTH the $1 donation AND LP2's early panic-exit discount from senior repayment!)
+    // Once `insFronted == 0`, LP3's $5 deposit now succeeds cleanly at exact cash NAV `I = $12` (zero dilution)!
+    send_ok(
+        &mut e.svm,
+        ix_ins_deposit_signed(ins_prog, front_pool, r_lp3, lp3.pubkey(), e.dex, mkt_front, lp3_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 5 * POS_SCALE),
+        &e.payer, &[&e.payer, &r_lp3_kp, &lp3],
+    );
+    // Staying LP1 withdraws 100% (captures senior repayment + LP2's early-exit discount + $5 donation),
+    // and LP3 immediately withdraws 100% recovering full $5.00 minus <= 2 atoms dust (ZERO #252 dilution)!
     let lp1_pre = token_amount(&e.svm, &lp1_tok);
     let lp3_pre = token_amount(&e.svm, &lp3_tok);
     let r1_sh = read_u64(&e.svm, &r_lp1, INS_REC_SHARES);
@@ -2394,7 +2400,8 @@ pub fn test_17_ins_fronting_lp_nav_sweep_and_freeze_flag(elf: &[u8], ins_mod_elf
     send_ok(&mut e.svm, ix_ins_withdraw(ins_prog, front_pool, r_lp3, lp3.pubkey(), e.dex, mkt_front, lp3_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, r3_sh), &e.payer, &[&e.payer, &lp3]);
     let lp1_got = token_amount(&e.svm, &lp1_tok) - lp1_pre;
     let lp3_got = token_amount(&e.svm, &lp3_tok) - lp3_pre;
-    assert!(lp1_got > 6_160_000 && lp3_got > 6_160_000, "Staying LPs captured senior repayment + early-exit bonus: lp1={}, lp3={}", lp1_got, lp3_got);
+    assert!(lp1_got > 11_990_000, "Staying LP1 captured senior repayment + early-exit bonus: lp1={}", lp1_got);
+    assert!(lp3_got + 2 >= 5 * POS_SCALE, "LP3 zero-dilution immediate exit after insFronted==0: lp3={}", lp3_got);
     assert_eq!(read_u64(&e.svm, &front_pool, INS_POOL_TOTAL_SHARES), DEAD_INS_SHARES);
     e.check("t17-after-front-unlock");
 
@@ -10924,12 +10931,12 @@ pub fn test_59_issue35_late_depositor_guard(elf: &[u8], ins_mod_elf: &[u8]) {
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 3 * POS_SCALE);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INS_FRONTED), 4 * POS_SCALE);
 
-    // 1. Late depositor Dave MUST be rejected (`Custom(103)`) while F/(I+F) > maxFrontBps (50%)!
+    // 1. Late depositor Dave MUST be rejected (`Custom(119)` / `PErr.nonzeroState`) while `insFronted > 0`!
     send_err_custom(
         &mut e.svm,
         ix_ins_deposit_signed(ins_prog, pool, r_dave_kp.pubkey(), dave.pubkey(), e.dex, mkt, dave_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 8 * POS_SCALE),
-        &e.payer, &[&e.payer, &r_dave_kp, &dave], 103,
-        "Issue #35: InsuranceModule::Deposit MUST reject when F/(I+F) > maxFrontBps (Custom 103)",
+        &e.payer, &[&e.payer, &r_dave_kp, &dave], 119,
+        "Issue #252: InsuranceModule::Deposit MUST reject while insFronted > 0 (Custom 119)",
     );
 
     // 2. Non-ACTIVE market (`STATUS_WINDDOWN = 1`) MUST reject (`Custom(101)`)!
@@ -10948,18 +10955,27 @@ pub fn test_59_issue35_late_depositor_guard(elf: &[u8], ins_mod_elf: &[u8]) {
         "Issue #35: InsuranceModule::Deposit MUST reject STATUS_WINDDOWN (Custom 101)",
     );
 
-    // 3. Bring `mkt` back to exact cap (`I = $4, F = $4 -> 4/8 = 50% <= maxFrontBps`), then Dave deposits $8
-    //    and immediately withdraws 100% -> receives $6.00 (>= 50% unconditional cash floor, NEVER 17.4%)!
+    // 3. Issue #252: Even at `I = $4, F = $4` (`F/(I+F) = 50% <= maxFrontBps`), Dave MUST STILL be rejected
+    //    while `insFronted > 0` (preventing instant $8 -> $6 25% dilution!). Once Bob refreshes (`insFronted = 0`),
+    //    Dave deposits $8 and immediately withdraws 100% -> receives EXACT $8.00 (100% cash recovery, ZERO dilution)!
     send_ok(&mut e.svm, ix_deposit_insurance(e.prog_id, e.dex, mkt, lp1.pubkey(), lp1_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, 1 * POS_SCALE), &e.payer, &[&e.payer, &lp1]);
+    send_err_custom(
+        &mut e.svm,
+        ix_ins_deposit_signed(ins_prog, pool, r_dave_kp.pubkey(), dave.pubkey(), e.dex, mkt, dave_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 8 * POS_SCALE),
+        &e.payer, &[&e.payer, &r_dave_kp, &dave], 119,
+        "Issue #252: InsuranceModule::Deposit MUST reject while insFronted > 0 even at F/(I+F) <= maxFrontBps (Custom 119)",
+    );
+    e.refresh(mkt, &bob);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_INS_FRONTED), 0);
+    assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 8 * POS_SCALE);
     let dave_pre = token_amount(&e.svm, &dave_tok);
     send_ok(&mut e.svm, ix_ins_deposit_signed(ins_prog, pool, r_dave_kp.pubkey(), dave.pubkey(), e.dex, mkt, dave_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 8 * POS_SCALE), &e.payer, &[&e.payer, &r_dave_kp, &dave]);
     let dave_sh = read_u64(&e.svm, &r_dave_kp.pubkey(), INS_REC_SHARES);
     assert_eq!(dave_sh, 5 * POS_SCALE);
     send_ok(&mut e.svm, ix_ins_withdraw(ins_prog, pool, r_dave_kp.pubkey(), dave.pubkey(), e.dex, mkt, dave_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, dave_sh), &e.payer, &[&e.payer, &dave]);
     let dave_recovered = token_amount(&e.svm, &dave_tok) - (dave_pre - 8 * POS_SCALE);
-    assert!(dave_recovered * 10_000 >= (10_000 - 5_000) * (8 * POS_SCALE), "Dave cash recovery must meet 50% floor!");
-    assert_eq!(dave_recovered, 6 * POS_SCALE);
-    println!("       [t59] Issue #35 PASSED: guarded late-depositor cash floor >= 50% verified!");
+    assert_eq!(dave_recovered, 8 * POS_SCALE, "Issue #252: Dave recovers 100% ($8.00) with ZERO dilution once insFronted == 0!");
+    println!("       [t59] Issue #35 + #252 PASSED: insFronted > 0 deposit blocked (119), 100% zero-dilution recovery verified!");
 }
 
 /// 60. Issue #36.1 Regression: `InitPool` binds `cooldownSlots` inside PDA seeds
@@ -20756,28 +20772,21 @@ mod tests {
         assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_PENDING), req_sh);
         assert_eq!(read_u64(&e.svm, &alice_rec.pubkey(), INS_REC_EXIT_CAP), expected_cap);
 
-        // 2. Deposit (Op 1) MUST also succeed under I + F > u64::MAX without diluting incumbents!
+        // 2. Issue #252: Deposit (Op 1) MUST reject (`Custom(119)` / `PErr.nonzeroState`) while `insFronted > 0`
+        //    (preventing `I+F` vs `I` dilution AND ruling out `I + F > u64::MAX` deposit overflow!).
         let bob_amt: u64 = 5 * POS_SCALE;
         let bob_tok = create_tok_acc(&mut e.svm, &e.mint, &bob_lp.pubkey(), bob_amt);
         let bob_rec = create_prog_acc_10m_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
-        send_ok(
+        send_err_custom(
             &mut e.svm,
             ix_ins_deposit_signed(
                 ins_prog, pool, bob_rec.pubkey(), bob_lp.pubkey(), e.dex, mkt, bob_tok,
                 e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, bob_amt,
             ),
-            &e.payer, &[&e.payer, &bob_rec, &bob_lp],
+            &e.payer, &[&e.payer, &bob_rec, &bob_lp], 119,
+            "Issue #252: Deposit rejects while insFronted > 0 (Custom 119)",
         );
-        let bob_sh = read_u64(&e.svm, &bob_rec.pubkey(), INS_REC_SHARES);
-        let tot_sh_post_dep = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
-        assert!(bob_sh > 0, "Bob deposit at I + F > u64::MAX must mint positive shares");
-        assert_eq!(tot_sh_post_dep, tot_sh_pre + bob_sh);
-        // Zero dilution check in u128: (I + F) * S' <= (I + F + amt) * S.
-        let nav_pre_128 = (ins_pre as u128) + (fronted_pre as u128);
-        assert!(
-            nav_pre_128 * (tot_sh_post_dep as u128) <= (nav_pre_128 + (bob_amt as u128)) * (tot_sh_pre as u128),
-            "Issue #238: Deposit at I + F > u64::MAX must not dilute existing LPs"
-        );
+        assert_eq!(read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES), tot_sh_pre);
 
         // 3. Advance 10 slots and verify Alice's delayed Withdraw (Op 2) succeeds!
         e.advance_slot(DELAY);

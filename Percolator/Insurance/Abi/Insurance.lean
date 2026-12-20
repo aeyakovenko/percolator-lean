@@ -292,4 +292,44 @@ private def cancelMs : List TxAccMeta := cancelWithdrawMetas insReceiptKey insOw
   let c := mkInsChain 77 (cancelWithdrawAccts ++ [mkSysAcct insOtherKey 500_000])
   (runEntry c (cancelWithdrawMetas insReceiptKey insOtherKey) [insOtherKey] cancelWithdrawIx).1 == PErr.ownerMismatch
 
+/-! ### Issue `#252` Regression (`Op 1 Deposit` `insFronted > 0` Gate) Real Entrypoint `#guard`s -/
+
+private def depSrcTokKey : Pubkey := ⟨37, 38, 39, 40⟩
+private def depVaultKey : Pubkey := ⟨41, 42, 43, 44⟩
+
+private def depositMs : List TxAccMeta :=
+  [⟨insPoolKey, true⟩, ⟨insReceiptKey, true⟩, ⟨insOwnerKey, false⟩, ⟨insDexKey, true⟩,
+   ⟨insMktKey, true⟩, ⟨depSrcTokKey, true⟩, ⟨insMintKey, false⟩, ⟨depVaultKey, true⟩,
+   ⟨splTokenProgId, false⟩, ⟨insCoreProgKey, false⟩]
+
+private def depositIxMin (amount minShares : UInt64) : ByteArray :=
+  ⟨⟨[1] ++ u64ToLeBytes amount ++ u64ToLeBytes minShares⟩⟩
+
+private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
+  [ mkInsPoolAcct 2_000 insPoolDelay insMktId
+  , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
+  , mkSysAcct insOwnerKey 500_000
+  , mkInsDexAcct
+  , mkInsMktAcct insMktId ins fronted
+  , mkSysAcct depSrcTokKey 1_000_000
+  , mkMintAcct
+  , mkSysAcct depVaultKey 1_000_000
+  , ⟨splTokenProgId, Pubkey.zero, 1, ByteArray.empty, true⟩
+  , mkCoreProgAcct ]
+
+-- Issue `#252`: `Op 1 Deposit` rejects with `PErr.nonzeroState` (119) while `mkt.insFronted > 0`
+#guard
+  let c := mkInsChain 80 (depositTestAccts 10_000 2_000)
+  let (rc, c') := runEntry c depositMs [insOwnerKey] (depositIxMin 5_000 0)
+  match c'.accts insPoolKey, c'.accts insReceiptKey with
+  | some p, some r =>
+    rc == PErr.nonzeroState && (InsPoolView.readBytes p.data).totalShares == 2_000 &&
+      (InsReceiptView.readBytes r.data).shares == 1_000
+  | _, _ => false
+
+-- Same fixture with `mkt.insFronted = 0` clears `depositNav` and reaches `IErr.minSharesNotMet` (510)
+#guard
+  let c := mkInsChain 80 (depositTestAccts 10_000 0)
+  (runEntry c depositMs [insOwnerKey] (depositIxMin 5_000 999_999)).1 == IErr.minSharesNotMet
+
 end Percolator.Insurance.Abi
