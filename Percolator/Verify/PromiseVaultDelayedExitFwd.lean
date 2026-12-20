@@ -760,17 +760,6 @@ private theorem commit_exit_update2 {ι α β : Type} {len : UInt64} {u : Query.
 
 end QueryContracts
 
-private theorem solBind_assoc {α β γ : Type} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ) :
-    ((m >>= f) >>= g) = (m >>= fun a => f a >>= g) := by
-  funext s
-  simp only [Bind.bind, SolanaM.bind]
-  cases m s with
-  | ok a t => rfl
-  | err e t => rfl
-
-private theorem solBind_pure {α β : Type} (a : α) (f : α → SolanaM β) :
-    (Pure.pure a >>= f) = f a := rfl
-
 private def parseVault5Raw (input : Ptr) :
     SolanaM (UInt64 × AccountView × AccountView × AccountView × AccountView × AccountView ×
       LeanSVM.ByteSlice × Ptr) := do
@@ -869,7 +858,7 @@ theorem vault_request_withdraw_exists (S : LocalTxSetup c RM [owner] ix pid) (si
           PercolatorVault.requestAction.run (requestClock n v p q)
             ⟨fun i : RequestPos => match i with
               | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q, ix, pid⟩) (σ S) := by
-      simp only [handleRequestWithdrawVault, parseVault5Raw, solBind_assoc, solBind_pure]
+      simp only [handleRequestWithdrawVault, parseVault5Raw, bind_assoc, pure_bind]
       rfl
     rw [hEq, CheckedDispatch.bind_ok (parseVault5Raw_ok S slot! rfl)]
     exact congrArg (fun cur => PercolatorVault.requestAction.run
@@ -1214,7 +1203,7 @@ private theorem runVaultAmmExit_eq_query (S : LocalTxSetup c ms sg ix pid) (h5 :
       (parseVault5 mkSlot ACC_MEM_LO >>= fun cur => q.run cur >>= fun bump =>
         cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
           (cur.slot .vaultAuthPda) (AccountView.keyPtr (cur.slot .vault)) bump op) (sPreCpi S cpiH) := by
-    simp only [runVaultAmmExit, parseVault5, parseVault5Raw, mkSlot, solBind_assoc, solBind_pure]
+    simp only [runVaultAmmExit, parseVault5, parseVault5Raw, mkSlot, bind_assoc, pure_bind]
     rfl
   rw [hEq, VerifiedHandler.cursor_query_bind_eq (s := sPreCpi S cpiH) S.slots (ammExitIndex h5) q
     (fun cur bump => cpiVaultAmmExit (cur.slot .matcherProg) (cur.slot .ammCtx) (cur.slot .vaultPfl)
