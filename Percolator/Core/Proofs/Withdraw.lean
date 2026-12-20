@@ -587,8 +587,8 @@ theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAcc
       rw [← hAcctEq' 1] at hpRead
       exact hpRead,
     fun j hj => by simpa only [legAt, ← hAcctEq' 1] using hLegsEq j hj,
-    fun k a h0 h1 h5 h3 ha => hRes.1.others k a (hKeyEq' 0 ▸ h0) (hKeyEq' 1 ▸ h1) (hKeyEq' 5 ▸ h5) (hKeyEq' 3 ▸ h3) ha,
-    fun k h0 h1 h5 h3 hn => hRes.1.othersNone k (hKeyEq' 0 ▸ h0) (hKeyEq' 1 ▸ h1) (hKeyEq' 5 ▸ h5) (hKeyEq' 3 ▸ h3) hn,
+    hRes.1.others,
+    hRes.1.othersNone,
     fun hTok =>
       let hVp := hRes.2 hTok
       ⟨hVp.debit, hVp.credit, hVp.untouched⟩⟩
@@ -669,12 +669,8 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
       rw [hdEq]
       exact dexSolvent_sub_capital hTcLe' hVbLe' hSol,
     hExec ▸ hpFound, hpEq, hLegs,
-    fun k a h0 h1 h5 h3 ha => by
-      rw [hExec]
-      exact hOthers k a h0 h1 h5 h3 ha,
-    fun k h0 h1 h5 h3 hn => by
-      rw [hExec]
-      exact hOthersNone k h0 h1 h5 h3 hn,
+    hExec ▸ hOthers,
+    hExec ▸ hOthersNone,
     fun hTok => by
       rw [hExec]
       rw [hrEq] at hSpl

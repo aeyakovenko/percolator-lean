@@ -364,6 +364,181 @@ theorem defaultCpiHandler_tokenInitializeAccount3_not_2022
   · simp only [hW4.1, hW4.2.1, hW4.2.2.1, hW4.2.2.2] at hCall
     cases hCall
 
+/-- Under `defaultCpiHandler` on classic SPL Token v1, `CPI.tokenInitializeAccount3` zeroes
+    the `close_authority` option tag at `data[129..133)` for both native and non-native mints. -/
+theorem tokenInitializeAccount3_closeAuthOpt_zero
+    {tokProg acc mint : AccountView} {ownerKeyPtr : Ptr} {s0 s1 : SvmState}
+    (hHand : s0.cpiHandler = defaultCpiHandler)
+    (hSpLo : 224 ≤ s0.stackSp.toNat) (hSpHi : s0.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hTokLo : ACC_MEM_LO.toNat ≤ tokProg.toNat) (hTokNW : tokProg.toNat + 88 < 2 ^ 64)
+    (hTokId : accKey s0 tokProg = splTokenProgId)
+    (hAccLo : ACC_MEM_LO.toNat ≤ acc.toNat) (hAccNW : acc.toNat + 253 < 2 ^ 64)
+    (hMintLo : ACC_MEM_LO.toNat ≤ mint.toNat) (hMintNW : mint.toNat + 88 ≤ 2 ^ 64)
+    (hOwnLo : ACC_MEM_LO.toNat ≤ ownerKeyPtr.toNat) (hOwnNW : ownerKeyPtr.toNat + 32 < 2 ^ 64)
+    (hOk : CPI.tokenInitializeAccount3 tokProg acc mint ownerKeyPtr s0 = .ok () s1) :
+    s1.readU32 (AccountView.dataPtr acc + 129) = 0 := by
+  have hStackLt : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+  have h224 : (224 : UInt64).toNat = 224 := rfl
+  have h32 : (32 : UInt64).toNat = 32 := rfl
+  have h1Off : ABI.accIsSignerOffset.toNat = 1 := rfl
+  have h2Off : ABI.accIsWritableOffset.toNat = 2 := rfl
+  have h80Off : ABI.accDataLenOffset.toNat = 80 := rfl
+  have h8 : (8 : UInt64).toNat = 8 := rfl
+  unfold CPI.tokenInitializeAccount3 at hOk
+  obtain ⟨b, sA, hAlloc, rest⟩ := (bind_ok_iff ..).mp hOk
+  obtain ⟨_, sD0, hD0, rest⟩ := (bind_ok_iff ..).mp rest
+  obtain ⟨_, sD1, hD1, rest⟩ := (bind_ok_iff ..).mp rest
+  obtain ⟨_, hbHi, hsA⟩ := stackAlloc_ok (n := 224) (by decide) (by omega) hAlloc
+  obtain ⟨h40, h72, h184⟩ : _ ∧ _ ∧ _ :=
+    ⟨ptr_add (b := b) 40 40 (by omega), ptr_add (b := b) 72 72 (by omega), ptr_add (b := b) 184 184 (by omega)⟩
+  have h185 : (b + 184 + 1).toNat = b.toNat + 185 := by rw [ptr_add 1 1 (by omega), h184]
+  have hsD0 := storeU8_ok_elim hD0
+  rw [u64_add_0] at hsD0
+  have hsD1 := (pubkeyCopy_ok_iff (b + 184 + 1) _ sD0 sD1 (Or.inl (by omega)) (by omega) (by omega)).mp hD1
+  obtain ⟨sPre, pm, -, -, -, -, -, -, preOut, hProg, hMetasPtr, hMetasLen, hDataPtr, hDataLen, -, -, hMetasD,
+      hInfos, hPriv, hCall, -, -, -, -, postMem⟩ :=
+    cpi_setup_and_invoke2_require_spec b (b + 40) (b + 72) tokProg.keyPtr (b + 184) 33 0 0 acc mint 1
+      0 0 0 (fun r => r) sD1 s1 (by omega) (by omega) (by omega) (Or.inl (by omega)) (Or.inl (by omega))
+      (Or.inl (by omega)) ⟨hAccLo, by omega⟩ ⟨hMintLo, hMintNW⟩ (by simpa only [bind_assoc] using rest)
+  let inv := decodeCpiInvocation sPre.mem b (b + 72) 2 0 0 sD1.callerProgramId sD1.txDataAllocated
+    sD1.callerSlotPrivileges sD1.slot sD1.epochStartTimestamp sD1.epoch sD1.leaderScheduleEpoch
+    sD1.unixTimestamp sD1.rent sD1.callerSlotOrigDataLens
+  have hsD1Eq : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → sD1.mem x = s0.mem x := fun x hx => by
+    rw [hsD1, mem_writePubkey_outside_span _ _ x _ (by omega) fun hin => by
+      unfold inSpan at hin
+      omega, hsD0, mem_writeU8_ne _ _ x _ (fun he => absurd (congrArg UInt64.toNat he) (by omega)), hsA]
+  have hdrEq : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → sPre.mem x = s0.mem x := fun x hx => by
+    have out (p : UInt64) (n : Nat) (hp : b.toNat ≤ p.toNat ∧ p.toNat + n ≤ b.toNat + 184)
+        (h : inSpanNat p n x) : False := by
+      unfold inSpanNat at h
+      omega
+    rw [preOut x (out b 40 ⟨by omega, by omega⟩) (out (b + 40) 32 ⟨by omega, by omega⟩)
+      (out (b + 72) 112 ⟨by omega, by omega⟩)]
+    exact hsD1Eq x hx
+  have hInfoEq (iPtr : Ptr) (a : AccountView) (haL : ACC_MEM_LO.toNat ≤ a.toNat) (haNW : a.toNat + 88 ≤ 2 ^ 64) :
+      expectedCpiInfo sD1 iPtr a = expectedCpiInfo s0 iPtr a := by
+    have h80 : (a + ABI.accDataLenOffset).toNat = a.toNat + 80 := u64_add_toNat_noWrap (by omega)
+    have h1 : (a + ABI.accIsSignerOffset).toNat = a.toNat + 1 := u64_add_toNat_noWrap (by omega)
+    have h2 : (a + ABI.accIsWritableOffset).toNat = a.toNat + 2 := u64_add_toNat_noWrap (by omega)
+    have hDL : sD1.readU64 (a + ABI.accDataLenOffset) = s0.readU64 (a + ABI.accDataLenOffset) :=
+      readU64_eq_of_memEqRange (by omega) fun x hx => hsD1Eq x (by
+        unfold inSpan at hx
+        omega)
+    simp only [expectedCpiInfo, hDL,
+      hsD1Eq (a + ABI.accIsSignerOffset) (by omega),
+      hsD1Eq (a + ABI.accIsWritableOffset) (by omega)]
+  rw [hInfoEq (b + 72) acc hAccLo (by omega), hInfoEq (b + 72 + 56) mint hMintLo hMintNW] at hInfos
+  have hProgSpl : isSplTokenV1Inv sPre.mem inv := by
+    have hK := keyPtr_toNat_of_lt (a := tokProg) (by omega)
+    have hEq : readPubkey sPre inv.progKeyPtr = splTokenProgId := by
+      rw [hProg]
+      exact (readPubkey_eq_of_memEqRange (by omega) fun x hx =>
+        hdrEq x (by
+          unfold inSpan at hx
+          omega)).trans hTokId
+    unfold isSplTokenV1Inv
+    unfold readPubkey splTokenProgId at hEq
+    exact (Pubkey.mk.injEq ..).mp hEq
+  have hOp18 : sPre.mem inv.dataPtr = 18 := by
+    rw [hDataPtr]
+    have hOut (p : UInt64) (n : Nat) (hp : p.toNat + n ≤ b.toNat + 184) (h : inSpanNat p n (b + 184)) : False := by
+      unfold inSpanNat at h
+      omega
+    rw [preOut (b + 184) (hOut b 40 (by omega)) (hOut (b + 40) 32 (by omega)) (hOut (b + 72) 112 (by omega)),
+      hsD1, mem_writePubkey_outside_span _ _ _ _ (by omega) (fun hin => by
+        unfold inSpan at hin
+        omega), hsD0]
+    simp only [SvmState.writeU8, beq_self_eq_true, ↓reduceIte]
+  have hMPtrNe0 : inv.metasPtr ≠ 0 := fun h => by
+    have h0 := congrArg UInt64.toNat h
+    rw [hMetasPtr, h40] at h0
+    have : (0 : UInt64).toNat = 0 := rfl
+    omega
+  have hMeta0 : memReadU64 sPre.mem inv.metasPtr = AccountView.keyPtr acc := by
+    have h0 := congrArg (fun l => l[0]?.map CpiAccountMeta.pubkeyPtr) hMetasD
+    simp only [decodeCpiMetas, List.getElem?_cons_zero, Option.map_some, Option.some.injEq, expectedCpiMeta] at h0
+    exact h0
+  have hMeta1 : memReadU64 sPre.mem (inv.metasPtr + 16) = AccountView.keyPtr mint := by
+    have h1 := congrArg (fun l => l[1]?.map CpiAccountMeta.pubkeyPtr) hMetasD
+    simp only [decodeCpiMetas, List.getElem?_cons_succ, List.getElem?_cons_zero, Option.map_some,
+      Option.some.injEq, expectedCpiMeta] at h1
+    exact h1
+  obtain ⟨mint', -, -, hInvRes⟩ :=
+    resolveDefaultCpiInfos_metas2_any sPre.mem inv _ _ [] hInfos hMetasLen hMPtrNe0
+      (by
+        rw [hMeta0]
+        exact memEq32_self sPre.mem (AccountView.keyPtr acc))
+      (by
+        rw [hMeta1]
+        exact memEq32_self sPre.mem (AccountView.keyPtr mint))
+  have hsD1H : sD1.cpiHandler = defaultCpiHandler := by
+    rw [hsD1, hsD0, hsA]
+    exact hHand
+  rcases defaultCpiHandler_splInitializeAccount3_ok sPre.mem pm inv _ mint' [] hProgSpl
+      (by
+        rw [hDataLen]
+        decide) hOp18 hInvRes (hsD1H ▸ hCall) with
+    ⟨hW0, hAccOwn, hAccSz, _, _, _, _, hRest⟩
+  have hAccD := dataPtr_toNat_of_lt (a := acc) (by omega)
+  rcases hRest (by
+    dsimp only [expectedCpiInfo]
+    omega) with ⟨_, _, hNonNat, hNat, _, _, _⟩
+  have hWrtMeta := cpiMetaAllowsWrite_of_calleeWritable sPre.mem inv 0 _ hW0
+  have hByteZero (off : UInt64) (hLo : 129 ≤ off.toNat) (hHi : off.toNat < 133) :
+      s1.mem (AccountView.dataPtr acc + off) = 0 := by
+    have hAdd : (AccountView.dataPtr acc + off).toNat = (AccountView.dataPtr acc).toNat + off.toNat :=
+      u64_add_toNat_noWrap (by omega)
+    have h72N : (72 : UInt64).toNat = 72 := rfl
+    have h108N : (108 : UInt64).toNat = 108 := rfl
+    have h72 : (AccountView.dataPtr acc + 72).toNat = (AccountView.dataPtr acc).toNat + 72 :=
+      u64_add_toNat_noWrap (by omega)
+    have h108 : (AccountView.dataPtr acc + 108).toNat = (AccountView.dataPtr acc).toNat + 108 :=
+      u64_add_toNat_noWrap (by omega)
+    have hIn93 : inSpanNat ((expectedCpiInfo s0 (b + 72) acc).dataPtr + 72) 93
+        (AccountView.dataPtr acc + off) := by
+      dsimp only [expectedCpiInfo]
+      unfold inSpanNat
+      omega
+    have hPm0 : pm (AccountView.dataPtr acc + off) = 0 := by
+      cases hNatB : isNativeMintKey sPre.mem mint'.keyPtr
+      · exact (hNonNat hNatB).2 _ hIn93 (fun he => by
+          dsimp only [expectedCpiInfo] at he
+          have := congrArg UInt64.toNat he
+          omega)
+      · exact (hNat hNatB).2.2.2 _ hIn93 (fun hin => by
+          dsimp only [expectedCpiInfo] at hin
+          unfold inSpanNat at hin
+          omega)
+    rw [postMem]
+    have hWrt : cpiAddrWritable sPre.mem pm inv (AccountView.dataPtr acc + off)
+        (cpiModeOf sPre inv) = true := by
+      have hSub : AccountView.dataPtr acc + off - AccountView.dataPtr acc < 165 := by
+        rw [UInt64.lt_iff_toNat_lt, u64_sub_toNat_noWrap (by omega), hAdd]
+        have : (165 : UInt64).toNat = 165 := rfl
+        omega
+      exact cpiAddrWritable_mono_mode _ _ _ _ _ (cpiAddrWritable_of_owned_data sPre.mem pm inv _ _
+        (mem_cpiActiveInfos_of_writable_head sPre.mem inv _ _ hInfos hPriv hWrtMeta)
+        hWrtMeta hAccOwn (by
+          rw [hAccSz]
+          decide) (by
+          rw [hAccSz]
+          decide) (by
+          change AccountView.dataPtr acc + off - AccountView.dataPtr acc <
+            (expectedCpiInfo s0 (b + 72) acc).dataLen
+          rw [hAccSz]
+          exact hSub))
+    change (if cpiAddrWritable sPre.mem pm inv (AccountView.dataPtr acc + off)
+        (cpiModeOf sPre inv) = true then pm (AccountView.dataPtr acc + off)
+      else sPre.mem (AccountView.dataPtr acc + off)) = 0
+    simp only [hWrt, ↓reduceIte, hPm0]
+  unfold SvmState.readU32
+  rw [u64_add_assoc, u64_add_assoc, u64_add_assoc]
+  rw [hByteZero 129 (by decide) (by decide),
+    hByteZero (129 + 1) (by decide) (by decide),
+    hByteZero (129 + 2) (by decide) (by decide),
+    hByteZero (129 + 3) (by decide) (by decide)]
+  rfl
+
 /-- Unified `tokenInitializeAccount3` step for `initVaultCpis` covering SPL Token v1,
     `defaultCpiHandler`, and `splToken2022ProgId` under `Token2022NoOwnerEscalation`. -/
 theorem tokenInitializeAccount3_initVault_step

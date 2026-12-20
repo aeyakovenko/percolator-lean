@@ -5,6 +5,7 @@ The SDK deletes drained writable accounts at commit. A later initialization star
 Handler summaries require successful runs within the transaction and CPI bounds in their statements.
 -/
 import LeanSVM.Verify.WitnessAuto
+import Percolator.Core.Abi.Fixtures
 import Percolator.Verify.AbstractWorld
 import Percolator.Verify.PromiseCoreWaveHandlersLiq
 import Percolator.Verify.PromiseLinkedCoreCpi
@@ -341,30 +342,8 @@ theorem absRel_witness :
   ⟨absRel_abstractOf _ _, ((absRel_abstractOf _ _).dexRel _ _).mpr
     ⟨witnessDexAcct, rfl, witness_isDexAcct, rfl⟩, witness_isDexAcct.2.2⟩
 
-private def imWitMint : Pubkey := ⟨6, 6, 6, 6⟩
-private def imWitOwner : Pubkey := ⟨7, 7, 7, 7⟩
-private def imWitPfl : Pubkey := ⟨9, 9, 9, 9⟩
-private def imWitMkt : Pubkey := ⟨10, 10, 10, 10⟩
-private def imWitDexAcct : ChainAcct :=
-  ⟨concreteTypedWorld.dexKey, concreteTypedWorld.progId, 1,
-   ⟨⟨[0x50, 0x44, 0x45, 0x58, 0, 255, 6, 0] ++ pubkeyToBytes imWitMint ++
-     pubkeyToBytes concreteTypedWorld.vaultKey ++ List.replicate 16 0 ++
-     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ List.replicate 32 0⟩⟩, false⟩
-private def imWitVaultAcct : ChainAcct :=
-  ⟨concreteTypedWorld.vaultKey, splTokenProgId, 1,
-   ⟨⟨pubkeyToBytes imWitMint ++ pubkeyToBytes concreteTypedWorld.vaultKey ++
-     u64ToLeBytes 1_000_000 ++ List.replicate 36 0 ++ [1] ++ List.replicate 56 0⟩⟩, false⟩
-private def imWitPflAcct : ChainAcct :=
-  ⟨imWitPfl, concreteTypedWorld.progId, 1,
-   ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 1] ++ List.replicate 11 0 ++ u64ToLeBytes 280_000 ++
-     pubkeyToBytes concreteTypedWorld.dexKey ++ pubkeyToBytes imWitOwner ++
-     u64ToLeBytes 300_000 ++ u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++
-     List.replicate 32 0 ++ [1, 1, 0, 1] ++ List.replicate 12 0 ++ pubkeyToBytes imWitMkt ++
-     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ List.replicate 8 0 ++
-     u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++ u64ToLeBytes 1 ++
-     u64ToLeBytes 280_000 ++ List.replicate 728 0⟩⟩, false⟩
 private def imWitDb : AccountDb :=
-  WitnessAuto.mkChain 1 [imWitDexAcct, imWitVaultAcct, imWitPflAcct]
+  WitnessAuto.mkChain 1 [Core.Abi.openDexAcct, Core.Abi.openVaultAcct, Core.Abi.openPflAcct]
 
 /-- Non-vacuity witness for `TypedWorld.Inv` (`TypedChainGlobalInvAt`, including `PflMmExact`,
     `PflMarginExact`, and `PflFlatZero`) with a live open-leg portfolio carrying nonzero
@@ -375,7 +354,7 @@ theorem globalInv_nonzero_cachedIm_witness :
       (pflOf pA).dex = w.dexKey ∧ 0 < (legOf pA 0).cachedIm ∧
       (pflOf pA).totalIm = (legOf pA 0).cachedIm ∧
       PflMmExact pA ∧ PflMarginExact pA := by
-  have hPflFz : PflFlatZero imWitPflAcct := by
+  have hPflFz : PflFlatZero Core.Abi.openPflAcct := by
     intro j hj
     have hcases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by
       have : MAX_LEGS.toNat = 8 := rfl
@@ -384,7 +363,7 @@ theorem globalInv_nonzero_cachedIm_witness :
     · intro hOr
       exact hOr.elim (fun h => absurd h (by decide +kernel)) (fun h => absurd h (by decide +kernel))
     all_goals exact fun _ => ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-  have hPflEx : PflMmExact imWitPflAcct ∧ PflMarginExact imWitPflAcct := by
+  have hPflEx : PflMmExact Core.Abi.openPflAcct ∧ PflMarginExact Core.Abi.openPflAcct := by
     refine ⟨?_, ?_, ?_, hPflFz⟩
     · unfold PflMmExact legSum
       decide +kernel
@@ -393,7 +372,7 @@ theorem globalInv_nonzero_cachedIm_witness :
     · unfold legSum
       decide +kernel
   have hInv : concreteTypedWorld.Inv imWitDb := by
-    refine ⟨imWitDexAcct, imWitVaultAcct, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩,
+    refine ⟨Core.Abi.openDexAcct, Core.Abi.openVaultAcct, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩,
       by decide +kernel, ?_, rfl,
       ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
       by decide +kernel, by decide +kernel, by decide +kernel, ?_, ?_⟩
@@ -411,9 +390,304 @@ theorem globalInv_nonzero_cachedIm_witness :
       · exact absurd hPfl.2.1 (by decide +kernel)
       · exact absurd hPfl.2.1 (by decide +kernel)
       · exact hPflEx
-  exact ⟨concreteTypedWorld, imWitDb, imWitPfl, imWitPflAcct, hInv, rfl,
+  exact ⟨concreteTypedWorld, imWitDb, Core.Abi.abiWPflKey, Core.Abi.openPflAcct, hInv, rfl,
     ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
     by decide +kernel, hPflEx.1, hPflEx.2⟩
+
+/-! ## 6. Genesis `InitDex` establishes `w.Inv` and full end-to-end trace safety (`#245` / `#249`) -/
+
+/-- **Compiled `InitDex` from genesis establishes `w.Inv` (`#245` / `#249`).**
+    Starting from a genesis `AccountDb` `c0` having no existing markets or portfolios belonging to
+    `(w.progId, w.dexKey)` and a rent-funded uninitialized `w.dexKey`, any successful compiled
+    `Percolator.Core.dispatch` Op 0 (`handleInitDex`) targeting `w.dexKey` (slot 0) and
+    `w.vaultKey` (slot 3) commits `c1 = commitTx c0 metas signers t` satisfying `w.Inv c1`
+    (`TypedChainGlobalInvAt w.progId w.vaultKey c1 w.dexKey`, including `DexBucketsConserved`,
+    classic-SPL vault ownership/mint/no-delegate/no-close-authority/solvency, `MktGlobalInv`,
+    `PflMmExact`, and `PflMarginExact`). -/
+theorem initDex_establishes_globalInv {w : TypedWorld} {c0 : AccountDb} {metas : List TxAccMeta}
+    {signers : List Pubkey} {ix : ByteArray} {t : SvmState}
+    (bounds : AgaveTxBounds c0 metas signers ix)
+    (op : byteArrayRead ix 0 = IxOp.initDex)
+    (run : Core.dispatch ACC_MEM_LO (serializeTx c0 metas signers ix w.progId) = .ok () t)
+    (hDexKey : metas[0]?.map TxAccMeta.key = some w.dexKey)
+    (hVaultKey : metas[3]?.map TxAccMeta.key = some w.vaultKey)
+    (hDexFunded : (c0.acctOrEmpty w.dexKey).lamports ≠ 0)
+    (hNoMkt : ∀ k a, c0.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex ≠ w.dexKey)
+    (hNoPfl : ∀ k a, c0.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex ≠ w.dexKey) :
+    w.Inv (commitTx c0 metas signers t) := by
+  obtain ⟨o, code, hH⟩ := routeOK bounds run
+  cases PromiseLinkedCoreCpi.code_inj (p := .initDex) (code.symm.trans op)
+  obtain ⟨b, old, hOld, hOldOwn, hOldSz, _, hWrtDex, hWrtV, hVSz0, ⟨bump, dec, frz, hDexRead⟩,
+    hVOwn, hVLen, hVLam, hVMint, hVSplOwn, hVSt, hVDel, hVClose, hFrame, hHdr0⟩ :=
+    initDex_genesis_effect bounds hH
+  have nd := b.allNonDup
+  have hBDex : b.dexKey = w.dexKey := by
+    have h0 : 0 < metas.length := Nat.lt_of_lt_of_le (by decide) b.tx.hLen
+    have hm : metas[0]? = some (metas[0]'h0) := List.getElem?_eq_getElem h0
+    rw [hm, Option.map_some, Option.some.injEq] at hDexKey
+    exact hDexKey
+  have hBVault : b.vaultPdaKey = w.vaultKey := by
+    have h3 : 3 < metas.length := Nat.lt_of_lt_of_le (by decide) b.tx.hLen
+    have hm : metas[3]? = some (metas[3]'h3) := List.getElem?_eq_getElem h3
+    rw [hm, Option.map_some, Option.some.injEq] at hVaultKey
+    exact hVaultKey
+  have hDexLive : (b.tx.acct 0).lamports ≠ 0 := by
+    change (c0.acctOrEmpty b.dexKey).lamports ≠ 0
+    rw [hBDex]
+    exact hDexFunded
+  have read : TxCommitFrame.SlotReadback b.tx t 0 :=
+    (TxCommitFrame.readback_of_header ⟨nd 0, hWrtDex⟩ hDexLive hHdr0).1
+  let dA : ChainAcct := (commitTx c0 metas signers t).acctOrEmpty b.dexKey
+  have hDexAcct : (commitTx c0 metas signers t).accts w.dexKey = some dA := hBDex ▸ read.lookup
+  have hDexOwn : dA.owner = w.progId :=
+    read.owner_eq.trans ((congrArg ChainAcct.owner (AgaveAuto.acctOrEmpty_eq_of_lookup hOld)).trans hOldOwn)
+  have hDexSz : dA.data.size = Dex.size.toNat :=
+    read.data_size_eq.trans ((congrArg (·.data.size) (AgaveAuto.acctOrEmpty_eq_of_lookup hOld)).trans hOldSz)
+  have hDexStruct : dexOf dA = { zeroDex with
+      magic := MAGIC_DEX, vaultBump := bump, decimals := dec, allowFreeze := frz, nextMarketId := 1,
+      quoteMint := b.mintKey, vaultPda := b.vaultPdaKey } :=
+    (read.readStruct (svm_codec Dex) (by
+      change Dex.size.toNat ≤ (c0.acctOrEmpty b.dexKey).data.size
+      rw [AgaveAuto.acctOrEmpty_eq_of_lookup hOld, hOldSz]
+      exact Nat.le_refl _)).trans hDexRead
+  have hIsDex : IsDexAcct w.progId dA := ⟨hDexOwn, hDexSz, hDexStruct ▸ rfl⟩
+  have hDexVp : (dexOf dA).vaultPda = w.vaultKey := by
+    rw [hDexStruct]
+    exact hBVault
+  have hDexCons : DexBucketsConserved (dexOf dA) := by
+    unfold DexBucketsConserved
+    rw [hDexStruct]
+    dsimp only [zeroDex]
+    rfl
+  let vPost := readChainAcctFromSlot t b.vaultPdaKey (b.tx.slotPtr 3) (c0.acctOrEmpty b.vaultPdaKey).executable
+  have hVCommit0 := commitTx_writable_at_slot c0 metas signers t hWrtV
+    (Nat.lt_of_lt_of_le (by decide : 3 < 6) b.tx.hLen) rfl (b.tx.hNonDup ⟨3, by decide⟩ (nd 3))
+  dsimp only at hVCommit0
+  have hVLamNz : vPost.lamports ≠ 0 := by
+    intro hz
+    have h0 := congrArg UInt64.toNat hz
+    rw [readChainAcctFromSlot_lamports] at h0
+    change (t.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset)).toNat = 0 at h0
+    omega
+  have hVAcct : (commitTx c0 metas signers t).accts w.vaultKey = some vPost := by
+    rw [← hBVault, hVCommit0]
+    change (if (vPost.lamports == 0) = true then none else some vPost) = some vPost
+    simp only [beq_false_of_ne hVLamNz, Bool.false_eq_true, ↓reduceIte]
+  have hVInfo := b.tx.slot_info (nd ⟨3, by decide⟩)
+  dsimp only at hVInfo
+  have pad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+  have hVD := dataPtr_toNat_of_lt (a := b.tx.slotPtr 3) (by omega)
+  have hVLenN : (t.readU64 (b.tx.slotPtr 3 + ABI.accDataLenOffset)).toNat = 165 := congrArg UInt64.toNat hVLen
+  have hVPostSz : vPost.data.size = 165 := (readChainAcctFromSlot_size ..).trans hVLenN
+  have hVPostOwn : vPost.owner = splTokenProgId := (readChainAcctFromSlot_owner ..).trans hVOwn
+  have hVPostSt : vPost.splState = 1 := by
+    unfold ChainAcct.splState
+    rw [readChainAcctFromSlot_byte t _ _ _ 108 (by omega)]
+    exact hVSt
+  have hVInit : vPost.isInitSplTokenV1 := ⟨hVPostOwn, hVPostSz, hVPostSt⟩
+  have hVPostMint : vPost.splMint = (dexOf dA).quoteMint := by
+    rw [hDexStruct]
+    unfold ChainAcct.splMint
+    rw [readChainAcctFromSlot_readPubkey t _ _ _ 0 (by omega) (by omega), show UInt64.ofNat 0 = 0 from rfl, u64_add_0]
+    unfold splMint SPL_TOKEN_MINT_OFF at hVMint
+    rw [u64_add_0] at hVMint
+    exact hVMint
+  have hVPostSplOwn : vPost.splOwner = w.vaultKey := by
+    unfold ChainAcct.splOwner
+    rw [readChainAcctFromSlot_readPubkey t _ _ _ 32 (by omega) (by omega)]
+    exact hVSplOwn.trans hBVault
+  have hVPostDel : vPost.splDelegateOpt = 0 := by
+    unfold ChainAcct.splDelegateOpt
+    rw [readChainAcctFromSlot_readU32 t _ _ _ 72 (by omega) (by omega)]
+    exact hVDel
+  have hVPostClose : vPost.splCloseAuthOpt = 0 := by
+    unfold ChainAcct.splCloseAuthOpt
+    rw [readChainAcctFromSlot_readU32 t _ _ _ 129 (by omega) (by omega)]
+    exact hVClose
+  have hVBacked : (dexOf dA).vaultBalance.toNat ≤ vPost.splAmount.toNat := by
+    rw [hDexStruct]
+    exact Nat.zero_le _
+  let W (x : Ptr) := ((b.tx.acct 1).data.size = 0 ∧
+    inSpan (b.tx.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
+    inSpan (AccountView.ownerPtr (b.tx.slotPtr 3)) 213 x) ∨
+    inSpan b.dexData Dex.size x
+  have hNoNew : ∀ k a', (commitTx c0 metas signers t).accts k = some a' →
+      (IsMktAcct w.progId a' → (mktOf a').dex ≠ w.dexKey) ∧
+      (IsPflAcct w.progId a' → (pflOf a').dex ≠ w.dexKey) := by
+    refine commitTx_preserves_universal_acct_pred
+      (fun _ a => (IsMktAcct w.progId a → (mktOf a).dex ≠ w.dexKey) ∧
+        (IsPflAcct w.progId a → (pflOf a).dex ≠ w.dexKey))
+      (fun _ _ _ h => h)
+      (fun _ _ => ⟨fun h => absurd (h.2.1.trans rfl) (by
+          change (0 : Nat) ≠ Market.size.toNat
+          decide),
+        fun h => absurd (h.2.1.trans rfl) (by
+          change (0 : Nat) ≠ portfolioLayout.totalSize.toNat
+          decide)⟩)
+      c0 metas signers ix w.progId defaultCpiHandler t W bounds
+      (fun k a ha => ⟨hNoMkt k a ha, hNoPfl k a ha⟩)
+      (fun x hx no => hFrame x (not_or.mpr
+        ⟨Nat.not_lt_of_ge (Nat.le_trans (by decide : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat) hx), no⟩)) ?_
+    intro k j hj hkj hnd _ ⟨x, hx, hWx⟩
+    have hVSub := FrameAuto.slot_subspan (b := b.tx) (i := 3) (off := ABI.accOwnerOffset) (w := 213) (nd 3)
+      (by simp [FrameAuto.slotSize, ABI.accOwnerOffset, pad])
+    have hDSub := FrameAuto.slot_data_span (b := b.tx) (i := 0) (nd 0)
+      (Nat.le_add_right_of_le (acctFit b.tx hOld hOldSz))
+    have hLSub := FrameAuto.slot_subspan (b := b.tx) (i := 1) (off := ABI.accLamportsOffset) (w := 8) (nd 1)
+      (by simp [FrameAuto.slotSize, ABI.accLamportsOffset, pad])
+    have h80Off : ABI.accDataLenOffset.toNat = 80 := rfl
+    have hDisjSlot {i : Fin 6} {p : Ptr} {wSz : UInt64} (hSub : FrameAuto.WithinSlot b.tx i p wSz)
+        (hIn : inSpan p wSz x) (hNe : j ≠ i.val) : False := by
+      have hi : i.val < metas.length := Nat.lt_of_lt_of_le i.isLt b.tx.hLen
+      have hSD := serializeTx_nonDup_disj_slots c0 metas signers ix w.progId bounds hj hi hNe
+        hnd (b.tx.hNonDup i (nd i))
+      have hxInJ : (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j).toNat ≤ x.toNat ∧
+          x.toNat < (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j).toNat + 88 +
+            (c0.acctOrEmpty k).data.size + ABI.maxPermittedDataIncrease.toNat := by
+        have hI := serializeTx_slot_info c0 metas signers ix w.progId bounds hj hnd
+        rw [hkj] at hI
+        rcases hx with hO | hL | hD
+        · unfold inSpanNat at hO
+          change (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j)).toNat ≤ x.toNat ∧
+            x.toNat < (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j)).toNat + 32 at hO
+          have := ownerPtr_toNat_of_lt (a := accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j) (by omega)
+          omega
+        · unfold inSpanNat at hL
+          change (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j + ABI.accDataLenOffset).toNat ≤ x.toNat ∧
+            x.toNat < (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j + ABI.accDataLenOffset).toNat + 8 at hL
+          have h80 : (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j + ABI.accDataLenOffset).toNat =
+              (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j).toNat + 80 := u64_add_toNat_noWrap (by omega)
+          omega
+        · unfold inSpanNat at hD
+          have := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) j) (by omega)
+          omega
+      have hxInI : (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) i.val).toNat ≤ x.toNat ∧
+          x.toNat < (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) i.val).toNat + 88 +
+            (c0.acctOrEmpty (metas[i.val]'hi).key).data.size + ABI.maxPermittedDataIncrease.toNat := by
+        have hSub1 : (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) i.val).toNat ≤ p.toNat := hSub.1
+        have hSub2 := hSub.2
+        unfold inSpan at hIn
+        unfold FrameAuto.slotSize at hSub2
+        change p.toNat + wSz.toNat ≤ (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) i.val).toNat +
+          (88 + (c0.acctOrEmpty (metas[i.val]'hi).key).data.size + ABI.maxPermittedDataIncrease.toNat) at hSub2
+        omega
+      rcases hSD with hL | hR
+      · rw [hkj] at hL
+        omega
+      · omega
+    rcases hWx with (⟨hEmpty1, hHit1⟩ | hHit3) | hHit0
+    · by_cases hEq : j = 1
+      · subst hEq
+        have hLen1 : t.readU64 (b.tx.slotPtr 1 + ABI.accDataLenOffset) = 0 := by
+          let s1Len := FrameAuto.slot_subspan (b := b.tx) (i := 1)
+            (off := ABI.accDataLenOffset) (w := 8) (nd 1)
+            (by simp [FrameAuto.slotSize, ABI.accDataLenOffset, pad])
+          have hSp1 := FrameAuto.slot_spanValid s1Len (nd 1)
+          have hEq1 : t.readU64 (b.tx.slotPtr 1 + ABI.accDataLenOffset) =
+              b.tx.sPre.readU64 (b.tx.slotPtr 1 + ABI.accDataLenOffset) :=
+            hFrame.readU64_disjoint hSp1 fun y hy hw => by
+              rcases hw with (⟨_, hy1⟩ | hy3) | hy0
+              · exact not_inSpan_of_spansDisjoint (FrameAuto.fields_disjoint (FrameAuto.slot_spanValid
+                  (FrameAuto.slot_base_span (b := b.tx) (i := 1) (w := 88)
+                    (by simp [FrameAuto.slotSize, pad])) (nd 1)) (by decide) (by decide) (by decide)) hy1 hy
+              · exact not_inSpan_of_spansDisjoint (FrameAuto.slots_disjoint s1Len
+                  hVSub (by decide : (⟨1, by decide⟩ : Fin 6) ≠ ⟨3, by decide⟩) (nd 1) (nd 3)) hy3 hy
+              · exact not_inSpan_of_spansDisjoint (FrameAuto.slots_disjoint s1Len
+                  hDSub (by decide : (⟨1, by decide⟩ : Fin 6) ≠ ⟨0, by decide⟩) (nd 1) (nd 0)) hy0 hy
+          have h1Info := b.tx.slot_info (nd ⟨1, by decide⟩)
+          dsimp only at h1Info
+          rw [hEq1, h1Info.2.2.2.2.2.2.1]
+          change UInt64.ofNat (b.tx.acct 1).data.size = 0
+          rw [hEmpty1]
+          rfl
+        have hSz1 : (readChainAcctFromSlot t k (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) 1)
+            (c0.acctOrEmpty k).executable).data.size = 0 := by
+          rw [readChainAcctFromSlot_size]
+          exact congrArg UInt64.toNat hLen1
+        exact ⟨fun h => absurd (hSz1.symm.trans h.2.1) (by decide),
+          fun h => absurd (hSz1.symm.trans h.2.1) (by decide)⟩
+      · exact (hDisjSlot hLSub hHit1 hEq).elim
+    · by_cases hEq : j = 3
+      · subst hEq
+        have hSz3 : (readChainAcctFromSlot t k (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) 3)
+            (c0.acctOrEmpty k).executable).data.size = 165 := (readChainAcctFromSlot_size ..).trans hVLenN
+        exact ⟨fun h => absurd (hSz3.symm.trans h.2.1) (by decide),
+          fun h => absurd (hSz3.symm.trans h.2.1) (by decide)⟩
+      · exact (hDisjSlot hVSub hHit3 hEq).elim
+    · by_cases hEq : j = 0
+      · subst hEq
+        have hLen0 : t.readU64 (b.tx.slotPtr 0 + ABI.accDataLenOffset) = UInt64.ofNat Dex.size.toNat := by
+          have h0Info := b.tx.slot_info (nd ⟨0, by decide⟩)
+          dsimp only at h0Info
+          have h80 : (b.tx.slotPtr 0 + ABI.accDataLenOffset).toNat = (b.tx.slotPtr 0).toNat + 80 :=
+            u64_add_toNat_noWrap (by omega)
+          have hEq0 : t.readU64 (b.tx.slotPtr 0 + ABI.accDataLenOffset) =
+              b.tx.sPre.readU64 (b.tx.slotPtr 0 + ABI.accDataLenOffset) :=
+            readU64_eq_of_memEqRange (by omega) fun y hy => (hHdr0 y (by
+              unfold inSpan at hy ⊢
+              have : (8 : UInt64).toNat = 8 := rfl
+              have : (88 : UInt64).toNat = 88 := rfl
+              omega)).symm
+          rw [hEq0, h0Info.2.2.2.2.2.2.1]
+          change UInt64.ofNat (c0.acctOrEmpty b.dexKey).data.size = UInt64.ofNat Dex.size.toNat
+          rw [AgaveAuto.acctOrEmpty_eq_of_lookup hOld, hOldSz]
+        have hSz0 : (readChainAcctFromSlot t k (accPtr ACC_MEM_LO (txAccSpecs c0 metas signers) 0)
+            (c0.acctOrEmpty k).executable).data.size = Dex.size.toNat := by
+          rw [readChainAcctFromSlot_size]
+          change (t.readU64 (b.tx.slotPtr 0 + ABI.accDataLenOffset)).toNat = Dex.size.toNat
+          rw [hLen0]
+          rfl
+        exact ⟨fun h => absurd (hSz0.symm.trans h.2.1) (by decide),
+          fun h => absurd (hSz0.symm.trans h.2.1) (by decide)⟩
+      · exact (hDisjSlot hDSub hHit0 hEq).elim
+  exact ⟨dA, vPost, hDexAcct, hIsDex, hDexVp, hDexCons, hVAcct, hVInit, hVPostMint, hVPostSplOwn,
+    hVPostDel, hVPostClose, hVBacked,
+    fun k a ha hMkt hD => absurd hD ((hNoNew k a ha).1 hMkt),
+    fun k a ha hPfl hD => absurd hD ((hNoNew k a ha).2 hPfl)⟩
+
+/-- **End-to-end genesis `InitDex` + arbitrary 21-opcode & foreign trace safety (`#245` / `#249`).**
+    Starting from genesis `c0`, once compiled `Percolator.Core.dispatch` Op 0 (`handleInitDex`)
+    commits `c1 = commitTx c0 metas signers t`, EVERY subsequent reachable state `cN` along ANY
+    `TypedChainTrace` (all 21 Core opcodes + arbitrary foreign programs + clock ticks) preserves:
+    1. `w.Inv cN` (`TypedChainGlobalInvAt`) and `TypedChainGlobalInv cN w.dexKey`,
+    2. `w.FrozenAlong StepRec.post log c1 cN` (DEX mint/vault and market rules/authority keys),
+    3. `PflMarginExact` & `PflMmExact` (`totalIm = Σ cachedIm`, `totalMm = Σ cachedMm`,
+       `totalLockedMm = Σ lockedMm`, `PflFlatZero`) on every portfolio of `w.dexKey`,
+    4. Vault solvency (`typedChainTrace_vault_never_insolvent`),
+    5. No unauthorized vault outflow (`typedChainTrace_no_unauthorized_outflow`), and
+    6. Bounty non-claimability (`typedChainTrace_bounty_not_claimable`). -/
+theorem genesis_initDex_trace_globalInv {w : TypedWorld} {c0 cN : AccountDb}
+    {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {t : SvmState} {log : List StepRec}
+    (bounds : AgaveTxBounds c0 metas signers ix)
+    (op : byteArrayRead ix 0 = IxOp.initDex)
+    (run : Core.dispatch ACC_MEM_LO (serializeTx c0 metas signers ix w.progId) = .ok () t)
+    (hDexKey : metas[0]?.map TxAccMeta.key = some w.dexKey)
+    (hVaultKey : metas[3]?.map TxAccMeta.key = some w.vaultKey)
+    (hDexFunded : (c0.acctOrEmpty w.dexKey).lamports ≠ 0)
+    (hNoMkt : ∀ k a, c0.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex ≠ w.dexKey)
+    (hNoPfl : ∀ k a, c0.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex ≠ w.dexKey)
+    (tr : TypedChainTrace w log (commitTx c0 metas signers t) cN) :
+    w.Inv cN ∧
+    TypedChainGlobalInv cN w.dexKey ∧
+    w.FrozenAlong StepRec.post log (commitTx c0 metas signers t) cN ∧
+    (∀ k a, cN.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex = w.dexKey →
+      (pflOf a).totalIm.toNat = legSum Leg.cachedIm a ∧
+      (pflOf a).totalMm.toNat = legSum Leg.cachedMm a ∧
+      (pflOf a).totalLockedMm.toNat = legSum Leg.lockedMm a ∧
+      PflFlatZero a) ∧
+    (∀ r ∈ log, w.splBal r.post < w.splBal r.pre →
+      ∃ o : LiveOp, r.kind = .live o ∧ (o.code = 7 ∨ o.code = 9 ∨ o.code = 12 ∨ o.code = 21 ∨ o.code = 25)) ∧
+    type_of% (typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr
+      (initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl)) ∧
+    type_of% (typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr
+      (initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl)) := by
+  have h1 := initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl
+  obtain ⟨hInvN, hGlobN, hFrz⟩ := core_compiled_trace_preserves_globalInv tr h1
+  exact ⟨hInvN, hGlobN, hFrz,
+    PromiseCoreWaveHandlersLiq.core_compiled_trace_pfl_margin_exact tr h1,
+    PromiseCoreWaveHandlersLiq.core_compiled_trace_no_unauthorized_outflow tr h1,
+    typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr h1,
+    typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr h1⟩
 
 end Percolator.Verify.PromiseCoreCompiledBridge
 

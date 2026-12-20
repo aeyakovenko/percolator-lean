@@ -1097,5 +1097,298 @@ theorem test92_initializeAccount3_syscall_exists : ∃ t, sysInvokeSignedC 2048 
   cases Option.some.inj (test92InitPre.defaultState.symm.trans defaultState)
   refine ⟨by decide, Or.inr (by decide), by decide, rfl, ?_, ?_, nofun, nofun, ?_, ?_, ?_⟩
   all_goals decide +kernel
+private theorem initVaultCpis_default (b : Lifecycle.InitDexAccs.Bundle c metas signers ix p)
+    {sTop sAlloc sAssign sGen : SvmState} {bump : UInt8} {rent cur : UInt64}
+    (hRent : 2_039_280 ≤ rent.toNat)
+    (hCur : cur = b.tx.sPre.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset))
+    (hTokId : accKey b.tx.sPre (b.tx.slotPtr 4) = splTokenProgId ∨
+      accKey b.tx.sPre (b.tx.slotPtr 4) = splToken2022ProgId)
+    (hSysId : accKey b.tx.sPre (b.tx.slotPtr 5) = systemProgId)
+    (topup : (if cur < rent then CPI.systemTransfer (b.tx.slotPtr 5) (b.tx.slotPtr 1) (b.tx.slotPtr 3)
+      (rent - cur) else pure ()) b.tx.sPre = .ok () sTop)
+    (hAlloc : CPI.systemAllocateSigned (b.tx.slotPtr 5) (b.tx.slotPtr 3) 165 TAG_DEX_VAULT
+      (AccountView.keyPtr (b.tx.slotPtr 0)) bump sTop = .ok () sAlloc)
+    (hAssign : CPI.systemAssignSigned (b.tx.slotPtr 5) (b.tx.slotPtr 3) (AccountView.keyPtr (b.tx.slotPtr 4))
+      TAG_DEX_VAULT (AccountView.keyPtr (b.tx.slotPtr 0)) bump sAlloc = .ok () sAssign)
+    (hInit3 : CPI.tokenInitializeAccount3 (b.tx.slotPtr 4) (b.tx.slotPtr 3) (b.tx.slotPtr 2)
+      (AccountView.keyPtr (b.tx.slotPtr 3)) sAssign = .ok () sGen) :
+    accOwner sGen (b.tx.slotPtr 3) = splTokenProgId ∧
+    sGen.readU64 (b.tx.slotPtr 3 + ABI.accDataLenOffset) = 165 ∧
+    2_039_280 ≤ (sGen.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset)).toNat ∧
+    splMint sGen (b.tx.slotPtr 3) = b.tx.key 2 ∧
+    splOwner sGen (b.tx.slotPtr 3) = b.tx.key 3 ∧
+    splState sGen (b.tx.slotPtr 3) = 1 ∧
+    sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 72) = 0 ∧
+    sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) = 0 := by
+  have policy := defaultCpiHandler_satisfies_cpiPolicyAgave p
+  have nd := b.allNonDup
+  have pad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+  have fits (i : Fin 6) :=
+    slot_subspan (nd i) (by simp [slotSize, ABI.accLamportsOffset, pad]) (off := ABI.accLamportsOffset) (w := 8)
+  have i0 := b.tx.slot_info (nd ⟨0, by decide⟩)
+  have i1 := b.tx.slot_info (nd ⟨1, by decide⟩)
+  have i2 := b.tx.slot_info (nd ⟨2, by decide⟩)
+  have i3 := b.tx.slot_info (nd ⟨3, by decide⟩)
+  have i4 := b.tx.slot_info (nd ⟨4, by decide⟩)
+  have i5 := b.tx.slot_info (nd ⟨5, by decide⟩)
+  dsimp only at i0 i1 i2 i3 i4 i5
+  have n8 : (8 : UInt64).toNat = 8 := rfl
+  have n72 : (72 : UInt64).toNat = 72 := rfl
+  have n80 : (80 : UInt64).toNat = 80 := rfl
+  have n165 : (165 : UInt64).toNat = 165 := rfl
+  have n200 : (200 : UInt64).toNat = 200 := rfl
+  have n224 : (224 : UInt64).toNat = 224 := rfl
+  have k0 := keyPtr_toNat_of_lt (a := b.tx.slotPtr 0) (by omega)
+  have k3 := keyPtr_toNat_of_lt (a := b.tx.slotPtr 3) (by omega)
+  have k4 := keyPtr_toNat_of_lt (a := b.tx.slotPtr 4) (by omega)
+  have own3 := ownerPtr_toNat_of_lt (a := b.tx.slotPtr 3) (by omega)
+  have data3 := dataPtr_toNat_of_lt (a := b.tx.slotPtr 3) (by omega)
+  have keyOf {i : Fin 6} {v} (h : accKey b.tx.sPre (b.tx.slotPtr i.val) = v) : b.tx.key i = v :=
+    (b.tx.lift_read_keyPtr (nd i)).symm.trans h
+  let W (x : Ptr) := inSpan (b.tx.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
+    inSpan (AccountView.ownerPtr (b.tx.slotPtr 3)) 213 x
+  obtain ⟨W1, hH1, hLow, hHigh, hLamTop⟩ : MemStackOr b.tx.sPre sTop W ∧
+      sTop.cpiHandler = defaultCpiHandler ∧ 1024 ≤ sTop.stackSp.toNat ∧ sTop.stackSp.toNat ≤ STACK_MEM_HI.toNat ∧
+      2_039_280 ≤ (sTop.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset)).toNat := by
+    split at topup
+    · rename_i hLt
+      have hK13 : accKey b.tx.sPre (b.tx.slotPtr 1) ≠ accKey b.tx.sPre (b.tx.slotPtr 3) :=
+        fun he => b.tx.key_ne (by decide : (⟨1, by decide⟩ : Fin 6) ≠ ⟨3, by decide⟩) (nd 1) (nd 3)
+          (i1.2.2.2.1.symm.trans (he.trans i3.2.2.2.1))
+      obtain ⟨sp, h, _, _, _, _, _, _, hOv, _, hToEq, mem, _⟩ := systemTransfer_ok policy rfl
+        (by decide : 200 ≤ STACK_MEM_HI.toNat) (Nat.le_refl _) i5.1 (by svm_frame_arith) hSysId i1.1
+        (by svm_frame_arith) i3.1 (by svm_frame_arith) (slots_disjoint (fits 1) (fits 3) (by decide) (nd 1) (nd 3))
+        hK13 topup
+      have hTop : sTop.stackSp.toNat = (STACK_MEM_HI - 200).toNat := congrArg UInt64.toNat sp
+      refine ⟨mem.weaken fun _ => Or.imp_right fun hx => by
+          unfold inSpan at hx ⊢
+          svm_frame_arith, h, hTop ▸ by decide, hTop ▸ by decide, ?_⟩
+      rw [hToEq, ← hCur]
+      rw [← hCur] at hOv
+      have hLtN : cur.toNat < rent.toNat := UInt64.lt_iff_toNat_lt.mp hLt
+      rw [u64_add_toNat_noWrap hOv, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt hLtN))]
+      omega
+    · rename_i hNotLt
+      obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp topup
+      refine ⟨fun _ _ => rfl, rfl, show 1024 ≤ STACK_MEM_HI.toNat by decide, Nat.le_refl _, ?_⟩
+      rw [← hCur]
+      have hGe : rent.toNat ≤ cur.toNat := Nat.le_of_not_lt fun hLt => hNotLt (UInt64.lt_iff_toNat_lt.mpr hLt)
+      omega
+  have sysKey : b.tx.key 5 = systemProgId := keyOf hSysId
+  have hVault :=
+    slot_subspan (nd 3) (by simp [slotSize, ABI.accOwnerOffset, pad]) (off := ABI.accOwnerOffset) (w := 213)
+  have head (i : Fin 6) := slot_base_span (i := i) (b := b.tx) (w := 88) (by simp [slotSize, pad])
+  have hdr {s} (fr : MemStackOr b.tx.sPre s W) (i : Fin 6) (h : i.val ∉ [1, 3]) :=
+    fr.accMemUnchanged (slot_spanValid (head i) (nd i)) (Avoids.or
+      (Avoids.span (slots_disjoint (head i) (fits 1) (fun eq => h (eq ▸ by decide)) (nd i) (nd 1)))
+      (Avoids.span (slots_disjoint (head i) hVault (fun eq => h (eq ▸ by decide)) (nd i) (nd 3))))
+  have keyAt {s} fr (i : Fin 6) h := (b.tx.slot_hdr_info_of_unchanged (s := s) (nd i) (hdr fr i h)).1
+  have h72 : (b.tx.slotPtr 3 + 72).toNat = (b.tx.slotPtr 3).toNat + 72 := u64_add_toNat_noWrap (by omega)
+  have h80 : (b.tx.slotPtr 3 + 80).toNat = (b.tx.slotPtr 3).toNat + 80 := u64_add_toNat_noWrap (by omega)
+  obtain ⟨sp2, _, h2, _, _, _, _, _, _, _, _, allocFr⟩ := systemAllocateSigned_memStackOr policy hH1
+    (by omega) hHigh i5.1 (by omega) ((keyAt W1 5 (by decide)).trans sysKey) i3.1 (by omega) (by omega)
+    (by omega) hAlloc
+  have W2 : MemStackOr b.tx.sPre sAlloc W := W1.trans_same (allocFr.weaken fun _ hx => Or.inr (by
+    change inSpanNat (b.tx.slotPtr 3 + 80) 8 _ ∨ inSpanNat (AccountView.dataPtr (b.tx.slotPtr 3)) 165 _ at hx
+    simp only [inSpanNat, inSpan, UInt64.reduceToNat, h80, data3] at hx ⊢
+    omega))
+  have sp2' : sAlloc.stackSp.toNat = sTop.stackSp.toNat - 200 := by
+    rw [sp2, u64_sub_toNat_noWrap (by omega), n200]
+  obtain ⟨sp3, _, h3, _, _, _, assignFr⟩ := systemAssignSigned_memStackOr policy (h2.trans hH1) (by omega)
+    (by omega) i5.1 (by omega) ((keyAt W2 5 (by decide)).trans sysKey) i3.1 (by omega) (by omega) (by omega)
+    (by omega) (by omega) hAssign
+  have W3 : MemStackOr b.tx.sPre sAssign W := W2.trans_same (assignFr.weaken fun _ hx => Or.inr (by
+    simp only [inSpanNat, inSpan, UInt64.reduceToNat] at hx ⊢
+    omega))
+  have sp3' : sAssign.stackSp.toNat = sAlloc.stackSp.toNat - 224 := by
+    rw [sp3, u64_sub_toNat_noWrap (by omega), n224]
+  have hH3Def : sAssign.cpiHandler = defaultCpiHandler := h3.trans (h2.trans hH1)
+  have hTokSpl : b.tx.key 4 = splTokenProgId := by
+    have hk4 : accKey sAssign (b.tx.slotPtr 4) = b.tx.key 4 := keyAt W3 ⟨4, by decide⟩ (by decide)
+    rcases hTokId with h1 | h22
+    · exact keyOf (i := ⟨4, by decide⟩) h1
+    · exact absurd (hk4.trans (keyOf (i := ⟨4, by decide⟩) h22))
+        (defaultCpiHandler_tokenInitializeAccount3_not_2022 hH3Def (by omega) (by omega)
+          i4.1 (by omega) i3.1 (by omega) i2.1 (by omega) (by omega) (by omega) hInit3)
+  have hk4Spl : accKey sAssign (b.tx.slotPtr 4) = splTokenProgId :=
+    (keyAt W3 ⟨4, by decide⟩ (by decide)).trans hTokSpl
+  obtain ⟨_, _, _, _, hOwn, hLen165, _, hMint, hSplOwn, _, hSt, hDel, _, initFr⟩ :=
+    tokenInitializeAccount3_memStackOr policy hH3Def (by omega) (by omega)
+      i4.1 (by omega) hk4Spl
+      i3.1 (by omega) i2.1 (by omega) (by omega) (by omega) hInit3
+  have hClose0 : sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) = 0 :=
+    tokenInitializeAccount3_closeAuthOpt_zero hH3Def (by omega) (by omega)
+      i4.1 (by omega) hk4Spl
+      i3.1 (by omega) i2.1 (by omega) (by omega) (by omega) hInit3
+  have hKey3Sub := slot_subspan (off := ABI.accKeyOffset) (w := 32) (nd 3)
+    (by simp [slotSize, ABI.accKeyOffset, pad])
+  have vaultKey3 : readPubkey sAssign (AccountView.keyPtr (b.tx.slotPtr (3 : Fin 6))) = b.tx.key 3 :=
+    (W3.readPubkey_disjoint (b.tx.keyPtr_spanValid (i := 3) (nd 3)) fun x hK h => h.elim
+      (fun hit => not_inSpan_of_spansDisjoint (spansDisjoint_symm
+        (slots_disjoint hKey3Sub (fits 1) (by decide) (nd 3) (nd 1))) hK hit)
+      fun hv => by
+        change inSpan (AccountView.keyPtr (b.tx.slotPtr 3)) 32 x at hK
+        simp only [inSpan, k3, own3, UInt64.reduceToNat] at hK hv
+        omega).trans (b.tx.lift_read_keyPtr (i := 3) (nd 3))
+  have hLamSpan : SpanValid (b.tx.slotPtr 3 + ABI.accLamportsOffset) 8 :=
+    FrameAuto.slot_spanValid (fits 3) (nd 3)
+  have hLamAlloc : sAlloc.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) =
+      sTop.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) :=
+    allocFr.readU64_disjoint hLamSpan fun x hx hin => by
+      change inSpanNat (b.tx.slotPtr 3 + 80) 8 x ∨ inSpanNat (AccountView.dataPtr (b.tx.slotPtr 3)) 165 x at hin
+      change inSpan (b.tx.slotPtr 3 + 72) 8 x at hx
+      simp only [inSpan, inSpanNat, h72, h80, data3, UInt64.reduceToNat] at hx hin
+      omega
+  have hLamAssign : sAssign.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) =
+      sAlloc.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) :=
+    assignFr.readU64_disjoint hLamSpan fun x hx hin => by
+      change inSpan (b.tx.slotPtr 3 + 72) 8 x at hx
+      simp only [inSpan, inSpanNat, h72, own3, UInt64.reduceToNat] at hx hin
+      omega
+  have hLamGen : sGen.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) =
+      sAssign.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) :=
+    initFr.readU64_disjoint hLamSpan fun x hx hin => by
+      change inSpan (b.tx.slotPtr 3 + 72) 8 x at hx
+      simp only [inSpan, inSpanNat, h72, data3, UInt64.reduceToNat] at hx hin
+      omega
+  exact ⟨hOwn, hLen165, (hLamGen.trans (hLamAssign.trans hLamAlloc)) ▸ hLamTop,
+    hMint.trans (keyAt W3 2 (by decide)), hSplOwn.trans vaultKey3, hSt, hDel, hClose0⟩
+/-- Genesis initialization effect under `defaultCpiHandler`: exports both the genesis `Dex` record
+    and the initialized classic-SPL vault state (`owner = splTokenProgId`, `dataLen = 165`,
+    `lamports ≥ 2_039_280`, `splMint = mintKey`, `splOwner = vaultPdaKey`, `splState = 1`,
+    `splDelegateOpt = 0`, `splCloseAuthOpt = 0`), plus full write footprint. -/
+theorem initDex_genesis_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
+    (run : handleInitDex ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
+    ∃ b : Lifecycle.InitDexAccs.Bundle c metas signers ix p, ∃ old,
+      c.accts b.dexKey = some old ∧ old.owner = p ∧ old.data.size = Dex.size.toNat ∧
+      byteArrayReadU32 old.data 0 = 0 ∧
+      metaIsWritable metas b.dexKey = true ∧ metaIsWritable metas b.vaultPdaKey = true ∧
+      (b.tx.acct 3).data.size = 0 ∧
+      (∃ bump decimals freeze, Dex.read t b.dexData = { zeroDex with
+        magic := MAGIC_DEX, vaultBump := bump, decimals := decimals, allowFreeze := freeze, nextMarketId := 1
+        quoteMint := b.mintKey, vaultPda := b.vaultPdaKey }) ∧
+      accOwner t (b.tx.slotPtr 3) = splTokenProgId ∧
+      t.readU64 (b.tx.slotPtr 3 + ABI.accDataLenOffset) = 165 ∧
+      2_039_280 ≤ (t.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset)).toNat ∧
+      splMint t (b.tx.slotPtr 3) = b.mintKey ∧
+      splOwner t (b.tx.slotPtr 3) = b.vaultPdaKey ∧
+      splState t (b.tx.slotPtr 3) = 1 ∧
+      t.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 72) = 0 ∧
+      t.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) = 0 ∧
+      MemStackOr b.tx.sPre t (fun x => ((b.tx.acct 1).data.size = 0 ∧
+        inSpan (b.tx.slotPtr 1 + ABI.accLamportsOffset) 8 x ∨
+        inSpan (AccountView.ownerPtr (b.tx.slotPtr 3)) 213 x) ∨
+        inSpan b.dexData Dex.size x) ∧
+      AccMemUnchanged b.tx.sPre t (b.tx.slotPtr 0) 88 := by
+  obtain ⟨⟨_, _, _, _, _, _, _, _⟩, unpack, run⟩ := bind_pureM_ok
+    (PureM.bind (PureM.parseStrict6 _ _) fun _ => PureM.pure _) run
+  obtain ⟨_, b, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := Lifecycle.InitDexAccs.unpack_sound bounds unpack
+  have nd := b.allNonDup
+  obtain ⟨signed, run⟩ := bind_checkSigner_ok (SvmPeel.bind_require_ok run).2
+  obtain ⟨writable, run⟩ := bind_checkWritable_ok run
+  obtain ⟨⟨⟩, _, ⟨rfl, dexWrt, old, hOld, hOldOwn, size, magic, hv⟩, run⟩ :=
+    via (SvmPeel.bind_require_ok run).2 (freshChecked b.tx (nd 0) (by decide))
+  obtain ⟨⟨⟩, _, ⟨hTokId, rfl⟩, run⟩ := via run (AbstractVaultSpecs.kernel_checkToken_iff ..).mp
+  obtain ⟨⟨⟩, _, ⟨hSysId, rfl⟩, run⟩ := via run (checkSystemProgWithErr_ok_iff _ PErr.invalidSysProg _ _).mp
+  svm_peel_body run
+  have rentMin := of_decide_eq_true (Bool.and_eq_true_iff.mp hreq).2
+  obtain ⟨⟨⟩, sf, ⟨rfl, _⟩, run⟩ := via run Token2022Specs.requireCollateralMint_sound
+  obtain ⟨beforeLamports, _, ⟨lamEq, rfl⟩, run⟩ := via run (rawLoadU64_ok_iff ..).mp
+  obtain ⟨sTop, topup, run⟩ := KernelSpecs.do_if_jp_ok run
+  obtain ⟨⟨⟩, sAlloc, hAlloc, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨⟨⟩, sAssign, hAssign, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨⟨⟩, sGen, hInit3, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨vsz, _, mem, header, mint, vault⟩ := initVaultCpis b (defaultCpiHandler_satisfies_cpiPolicyAgave p)
+    (Or.inl rfl) hTokId hSysId topup hAlloc hAssign hInit3
+  obtain ⟨hVOwn, hVLen, hVLam, hVMint, hVSplOwn, hVSt, hVDel, hVClose⟩ :=
+    initVaultCpis_default b (UInt64.le_iff_toNat_le.mp rentMin) lamEq hTokId hSysId topup hAlloc hAssign hInit3
+  have fit := acctFit b.tx hOld size
+  obtain ⟨readback, tail⟩ := genesisRecord hv (b.tx.keyPtr_spanValid (nd 2)) (b.tx.keyPtr_spanValid (nd 3))
+    (dataKeyDisj b.tx (by decide : (2 : Fin 6) ≠ 0) (nd 0) (nd 2) fit) (dataKeyDisj b.tx (by decide : (3 : Fin 6) ≠ 0)
+    (nd 0) (nd 3) fit) run
+  rw [mint, vault] at readback
+  have pad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+  have hDexSp := slot_data_span (b := b.tx) (i := 0) (nd 0) (Nat.le_add_right_of_le fit)
+  have hVSp := slot_subspan (b := b.tx) (i := 3) (off := ABI.accOwnerOffset) (w := 213) (nd 3)
+    (by simp [slotSize, ABI.accOwnerOffset, pad])
+  have hVDisj := slots_disjoint hVSp hDexSp (by decide) (nd 3) (nd 0)
+  have hVUnch : AccMemUnchanged sGen t (AccountView.ownerPtr (b.tx.slotPtr 3)) 213 :=
+    tail.accMemUnchanged (slot_spanValid hVSp (nd 3)) (Avoids.span hVDisj)
+  have hVInfo := b.tx.slot_info (nd ⟨3, by decide⟩)
+  dsimp only at hVInfo
+  have own3 := ownerPtr_toNat_of_lt (a := b.tx.slotPtr 3) (by omega)
+  have d3 := dataPtr_toNat_of_lt (a := b.tx.slotPtr 3) (by omega)
+  have n4 : (4 : UInt64).toNat = 4 := rfl
+  have n8 : (8 : UInt64).toNat = 8 := rfl
+  have n32 : (32 : UInt64).toNat = 32 := rfl
+  have n72 : (72 : UInt64).toNat = 72 := rfl
+  have n80 : (80 : UInt64).toNat = 80 := rfl
+  have n108 : (108 : UInt64).toNat = 108 := rfl
+  have n129 : (129 : UInt64).toNat = 129 := rfl
+  have n213 : (213 : UInt64).toNat = 213 := rfl
+  have h72Off : ABI.accLamportsOffset.toNat = 72 := rfl
+  have h80Off : ABI.accDataLenOffset.toNat = 80 := rfl
+  have hSub (p : Ptr) (w : UInt64) (hLo : (AccountView.ownerPtr (b.tx.slotPtr 3)).toNat ≤ p.toNat)
+      (hHi : p.toNat + w.toNat ≤ (AccountView.ownerPtr (b.tx.slotPtr 3)).toNat + 213) :
+      memEqRange t.mem sGen.mem p w := fun x hx => by
+    unfold inSpan at hx
+    exact (hVUnch x (by
+      unfold inSpan
+      omega)).symm
+  have hOwnEq : accOwner t (b.tx.slotPtr 3) = accOwner sGen (b.tx.slotPtr 3) :=
+    readPubkey_eq_of_memEqRange (by omega) (hSub _ 32 (by omega) (by omega))
+  have hLenEq : t.readU64 (b.tx.slotPtr 3 + ABI.accDataLenOffset) =
+      sGen.readU64 (b.tx.slotPtr 3 + ABI.accDataLenOffset) := by
+    have h80 : (b.tx.slotPtr 3 + ABI.accDataLenOffset).toNat = (b.tx.slotPtr 3).toNat + 80 :=
+      u64_add_toNat_noWrap (by omega)
+    exact readU64_eq_of_memEqRange (by omega) (hSub _ 8 (by omega) (by omega))
+  have hLamEq : t.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) =
+      sGen.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset) := by
+    have h72 : (b.tx.slotPtr 3 + ABI.accLamportsOffset).toNat = (b.tx.slotPtr 3).toNat + 72 :=
+      u64_add_toNat_noWrap (by omega)
+    exact readU64_eq_of_memEqRange (by omega) (hSub _ 8 (by omega) (by omega))
+  have hMintEq : splMint t (b.tx.slotPtr 3) = splMint sGen (b.tx.slotPtr 3) := by
+    unfold splMint SPL_TOKEN_MINT_OFF
+    rw [u64_add_0]
+    exact readPubkey_eq_of_memEqRange (by omega) (hSub _ 32 (by omega) (by omega))
+  have hSplOwnEq : splOwner t (b.tx.slotPtr 3) = splOwner sGen (b.tx.slotPtr 3) := by
+    unfold splOwner SPL_TOKEN_OWNER_OFF
+    have h32 : (AccountView.dataPtr (b.tx.slotPtr 3) + 32).toNat = (AccountView.dataPtr (b.tx.slotPtr 3)).toNat + 32 :=
+      u64_add_toNat_noWrap (by omega)
+    exact readPubkey_eq_of_memEqRange (by omega) (hSub _ 32 (by omega) (by omega))
+  have hStEq : splState t (b.tx.slotPtr 3) = splState sGen (b.tx.slotPtr 3) := by
+    unfold splState SPL_TOKEN_STATE_OFF
+    have h108 : (AccountView.dataPtr (b.tx.slotPtr 3) + 108).toNat =
+        (AccountView.dataPtr (b.tx.slotPtr 3)).toNat + 108 := u64_add_toNat_noWrap (by omega)
+    exact (hVUnch (AccountView.dataPtr (b.tx.slotPtr 3) + 108) (by
+      unfold inSpan
+      omega)).symm
+  have hDelEq : t.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 72) =
+      sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 72) := by
+    have h72d : (AccountView.dataPtr (b.tx.slotPtr 3) + 72).toNat =
+        (AccountView.dataPtr (b.tx.slotPtr 3)).toNat + 72 := u64_add_toNat_noWrap (by omega)
+    exact readU32_eq_of_memEqRange (by omega) (hSub _ 4 (by omega) (by omega))
+  have hCloseEq : t.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) =
+      sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) := by
+    have h129 : (AccountView.dataPtr (b.tx.slotPtr 3) + 129).toNat =
+        (AccountView.dataPtr (b.tx.slotPtr 3)).toNat + 129 := u64_add_toNat_noWrap (by omega)
+    exact readU32_eq_of_memEqRange (by omega) (hSub _ 4 (by omega) (by omega))
+  have hHdr0 : AccMemUnchanged b.tx.sPre t (b.tx.slotPtr 0) 88 := by
+    have h0Info := b.tx.slot_info (nd ⟨0, by decide⟩)
+    dsimp only at h0Info
+    have d0 := dataPtr_toNat_of_lt (a := b.tx.slotPtr 0) (by omega)
+    have n88 : (88 : UInt64).toNat = 88 := rfl
+    have hHdrTail : AccMemUnchanged sGen t (b.tx.slotPtr 0) 88 :=
+      tail.accMemUnchanged (slot_spanValid (slot_base_span (i := 0) (b := b.tx) (w := 88)
+        (by simp [slotSize, pad])) (nd 0)) fun x hx hd => by
+        change inSpan (AccountView.dataPtr (b.tx.slotPtr 0)) Dex.size x at hd
+        unfold inSpan at hx hd
+        omega
+    exact fun x hx => (header x hx).trans (hHdrTail x hx)
+  exact ⟨b, old, hOld, hOldOwn, size, magic, dexWrt,
+    (ConstructiveChainAuto.slotFacts b.tx (k := 3) (by decide) (nd 3)).writable.mp writable, vsz,
+    ⟨_, _, _, readback⟩, hOwnEq.trans hVOwn, hLenEq.trans hVLen, hLamEq ▸ hVLam,
+    hMintEq.trans hVMint, hSplOwnEq.trans hVSplOwn, hStEq.trans hVSt,
+    hDelEq.trans hVDel, hCloseEq.trans hVClose, mem.trans_union tail, hHdr0⟩
 end Percolator.Verify.AbstractSimpleSpecs
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.AbstractSimpleSpecs."
