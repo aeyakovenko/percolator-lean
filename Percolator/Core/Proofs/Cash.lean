@@ -331,7 +331,8 @@ private theorem defaultCpi_spl_auth {mem mem' : UInt64 → UInt8} {inv : CpiInvo
     (hProg : isSplTokenV1Inv mem inv) (hLen : inv.dataLen ≥ 10) (hOp : mem inv.dataPtr = 12)
     (hRes : resolveDefaultCpiInfos mem inv = some (src :: mint :: dst :: auth :: rest))
     (hOk : defaultCpiHandler mem inv = (0, mem')) :
-    memEq32 mem (src.dataPtr + 32) auth.keyPtr = true ∨
+    (memEq32 mem (src.dataPtr + 32) auth.keyPtr = true ∧
+      (memReadU32 mem (src.dataPtr + 72) ≠ 1 ∨ memEq32 mem (src.dataPtr + 76) auth.keyPtr ≠ true)) ∨
       (memReadU32 mem (src.dataPtr + 72) = 1 ∧ memEq32 mem (src.dataPtr + 76) auth.keyPtr = true ∧
        memReadU64 mem (inv.dataPtr + 1) ≤ memReadU64 mem (src.dataPtr + 121)) := by
   rcases hProg with ⟨hw0, hw1, hw2, hw3⟩
@@ -386,7 +387,14 @@ private theorem defaultCpi_spl_auth {mem mem' : UInt64 → UInt8} {inv : CpiInvo
             simp only [Bool.and_eq_true, beq_iff_eq] at hD
             exact Or.inr ⟨hD.1, hD.2, of_decide_eq_true hChk⟩
           · rw [ite_eq_right hD] at hChk
-            exact Or.inl hChk
+            have hNotD : memReadU32 mem (src.dataPtr + 72) ≠ 1 ∨
+                memEq32 mem (src.dataPtr + 76) auth.keyPtr ≠ true := by
+              by_cases h1 : memReadU32 mem (src.dataPtr + 72) = 1
+              · right
+                intro h2
+                exact hD (by simp [h1, h2])
+              · exact Or.inl h1
+            exact Or.inl ⟨hChk, hNotD⟩
         · have hF : (if (memReadU32 mem (src.dataPtr + 72) == 1 &&
               memEq32 mem (src.dataPtr + 76) auth.keyPtr) = true
             then decide (memReadU64 mem (src.dataPtr + 121) ≥ memReadU64 mem (inv.dataPtr + 1))
@@ -401,7 +409,8 @@ private theorem cash_spl_auth_of_xfer {c : Chain} {ms : List TxAccMeta} {sg : Li
     {amt : UInt64} {dec : UInt8} {sCpi : SvmState}
     (hXfer : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 5) (b.slotPtr 2)
       amt dec (serializeTx c ms sg ix pid) = .ok () sCpi) :
-    (b.acct 3).splOwner = b.key 2 ∨
+    ((b.acct 3).splOwner = b.key 2 ∧
+      ((b.acct 3).splDelegateOpt ≠ 1 ∨ (b.acct 3).splDelegate ≠ b.key 2)) ∨
       ((b.acct 3).splDelegateOpt = 1 ∧ (b.acct 3).splDelegate = b.key 2 ∧
        amt ≤ (b.acct 3).splDelegatedAmount) := by
   let s0 := serializeTx c ms sg ix pid
@@ -535,7 +544,29 @@ private theorem cash_spl_auth_of_xfer {c : Chain} {ms : List TxAccMeta} {sg : Li
     exact hEq.trans (hK2.trans (b.slot_info (nd 2)).2.2.2.1)
   have hFacts3 := ConstructiveChainAuto.slotFacts b (k := 3) (by decide) (nd 3)
   have hSrcSz3 : (b.acct ⟨3, by decide⟩).data.size = 165 := hSrcSz
-  rcases hRaw with hOwn | ⟨hOpt, hDel, hDelAmt⟩
+  have h72N : (72 : UInt64).toNat = 72 := rfl
+  have h76N : (76 : UInt64).toNat = 76 := rfl
+  have h121N : (121 : UInt64).toNat = 121 := rfl
+  have h72 : (b.dataPtr 3 + 72).toNat = (b.slotPtr 3).toNat + 160 := by
+    change (AccountView.dataPtr (b.slotPtr 3) + 72).toNat = _
+    rw [u64_add_toNat_noWrap (by omega), hSrcD, h72N]
+  have h76 : (b.dataPtr 3 + 76).toNat = (b.slotPtr 3).toNat + 164 := by
+    change (AccountView.dataPtr (b.slotPtr 3) + 76).toNat = _
+    rw [u64_add_toNat_noWrap (by omega), hSrcD, h76N]
+  have h121 : (b.dataPtr 3 + 121).toNat = (b.slotPtr 3).toNat + 209 := by
+    change (AccountView.dataPtr (b.slotPtr 3) + 121).toNat = _
+    rw [u64_add_toNat_noWrap (by omega), hSrcD, h121N]
+  have hOptEq : sPrep.readU32 (b.dataPtr 3 + 72) = (b.acct 3).splDelegateOpt :=
+    (SplTokenSpecs.u32_eq_abv _ (by omega) (by omega) hAbv0).trans
+      (hFacts3.readU32 72 (by
+        rw [hSrcSz3]
+        decide))
+  have hDelPkEq : readPubkey sPrep (b.dataPtr 3 + 76) = (b.acct 3).splDelegate :=
+    (SplTokenSpecs.pk_eq_abv _ (by omega) (by omega) hAbv0).trans
+      (hFacts3.readPubkey 76 (by
+        rw [hSrcSz3]
+        decide))
+  rcases hRaw with ⟨hOwn, hNotDel⟩ | ⟨hOpt, hDel, hDelAmt⟩
   · left
     have h1 := (memEq32_iff_readPubkey sPrep _ _).mp hOwn
     have h32 : (AccountView.dataPtr (b.slotPtr 3) + 32).toNat = (b.slotPtr 3).toNat + 120 := by
@@ -548,37 +579,12 @@ private theorem cash_spl_auth_of_xfer {c : Chain} {ms : List TxAccMeta} {sg : Li
       hFacts3.readPubkey 32 (by
         rw [hSrcSz3]
         decide)
-    exact h3.symm.trans (h2.symm.trans (h1.trans hAuthKey0))
+    refine ⟨h3.symm.trans (h2.symm.trans (h1.trans hAuthKey0)), ?_⟩
+    rcases hNotDel with hOptNe | hDelNe
+    · exact Or.inl (fun h => hOptNe (hOptEq.trans h))
+    · exact Or.inr (fun h => hDelNe ((memEq32_iff_readPubkey sPrep _ _).mpr
+        (hDelPkEq.trans (h.trans hAuthKey0.symm))))
   · right
-    have h72N : (72 : UInt64).toNat = 72 := rfl
-    have h76N : (76 : UInt64).toNat = 76 := rfl
-    have h121N : (121 : UInt64).toNat = 121 := rfl
-    have h72 : (b.dataPtr 3 + 72).toNat = (b.slotPtr 3).toNat + 160 := by
-      change (AccountView.dataPtr (b.slotPtr 3) + 72).toNat = _
-      rw [u64_add_toNat_noWrap (by omega), hSrcD, h72N]
-    have h76 : (b.dataPtr 3 + 76).toNat = (b.slotPtr 3).toNat + 164 := by
-      change (AccountView.dataPtr (b.slotPtr 3) + 76).toNat = _
-      rw [u64_add_toNat_noWrap (by omega), hSrcD, h76N]
-    have h121 : (b.dataPtr 3 + 121).toNat = (b.slotPtr 3).toNat + 209 := by
-      change (AccountView.dataPtr (b.slotPtr 3) + 121).toNat = _
-      rw [u64_add_toNat_noWrap (by omega), hSrcD, h121N]
-    have hOpt0 : (b.acct 3).splDelegateOpt = 1 := by
-      have h1 : sPrep.readU32 (b.dataPtr 3 + 72) = s0.readU32 (b.dataPtr 3 + 72) :=
-        SplTokenSpecs.u32_eq_abv _ (by omega) (by omega) hAbv0
-      have h2 : s0.readU32 (b.dataPtr 3 + 72) = (b.acct 3).splDelegateOpt :=
-        hFacts3.readU32 72 (by
-          rw [hSrcSz3]
-          decide)
-      exact h2.symm.trans (h1.symm.trans hOpt)
-    have hDel0 : (b.acct 3).splDelegate = b.key 2 := by
-      have h1 := (memEq32_iff_readPubkey sPrep _ _).mp hDel
-      have h2 : readPubkey sPrep (b.dataPtr 3 + 76) = readPubkey s0 (b.dataPtr 3 + 76) :=
-        SplTokenSpecs.pk_eq_abv _ (by omega) (by omega) hAbv0
-      have h3 : readPubkey s0 (b.dataPtr 3 + 76) = (b.acct 3).splDelegate :=
-        hFacts3.readPubkey 76 (by
-          rw [hSrcSz3]
-          decide)
-      exact h3.symm.trans (h2.symm.trans (h1.trans hAuthKey0))
     have hAmt0 : amt ≤ (b.acct 3).splDelegatedAmount := by
       have h1 : sPrep.readU64 (b.dataPtr 3 + 121) = s0.readU64 (b.dataPtr 3 + 121) :=
         SplTokenSpecs.u64_eq_abv _ (by omega) (by omega) hAbv0
@@ -588,7 +594,8 @@ private theorem cash_spl_auth_of_xfer {c : Chain} {ms : List TxAccMeta} {sg : Li
           decide)
       rw [← h2, ← h1]
       exact hDelAmt
-    exact ⟨hOpt0, hDel0, hAmt0⟩
+    exact ⟨hOptEq.symm.trans hOpt,
+      hDelPkEq.symm.trans (((memEq32_iff_readPubkey sPrep _ _).mp hDel).trans hAuthKey0), hAmt0⟩
 
 private theorem depositCollateral_prefix_extract {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {post : SvmState}
@@ -617,7 +624,8 @@ private theorem depositCollateral_prefix_extract {c : Chain} {ms : List TxAccMet
       CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 5) (b.slotPtr 2)
         amt d0.decimals (serializeTx c ms sg ix pid) = .ok () sCpi ∧
       (b.key 6 = splTokenProgId →
-        (b.acct 3).splOwner = b.key 2 ∨
+        ((b.acct 3).splOwner = b.key 2 ∧
+          ((b.acct 3).splDelegateOpt ≠ 1 ∨ (b.acct 3).splDelegate ≠ b.key 2)) ∨
           ((b.acct 3).splDelegateOpt = 1 ∧ (b.acct 3).splDelegate = b.key 2 ∧
            amt ≤ (b.acct 3).splDelegatedAmount)) ∧
       post = depositCollateralHandler.toCpiUpdate2.midState S.slots (prefixIndex 7 b.hLen) sCpi
@@ -768,7 +776,8 @@ theorem depositCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAccM
         { PortfolioHeader.readBytes (x.acct 1).data with capital := res.2.2 } ∧
       (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (x.acct 1).data j) ∧
       (x.key 6 = splTokenProgId →
-        ((x.acct 3).splOwner = x.key 2 ∨
+        (((x.acct 3).splOwner = x.key 2 ∧
+          ((x.acct 3).splDelegateOpt ≠ 1 ∨ (x.acct 3).splDelegate ≠ x.key 2)) ∨
           ((x.acct 3).splDelegateOpt = 1 ∧ (x.acct 3).splDelegate = x.key 2 ∧
            r.amount ≤ (x.acct 3).splDelegatedAmount)) ∧
         (∃ src', (commitTx c ms sg post).accts (x.key 3) = some src' ∧
@@ -870,7 +879,8 @@ private theorem depositInsurance_prefix_extract {c : Chain} {ms : List TxAccMeta
         [(Market.insuranceOff, m0.insurance + amt)]
         [(Dex.totalInsuranceOff, d0.totalInsurance + amt), (Dex.vaultBalanceOff, d0.vaultBalance + amt)] ∧
       (b.key 6 = splTokenProgId →
-        (b.acct 3).splOwner = b.key 2 ∨
+        ((b.acct 3).splOwner = b.key 2 ∧
+          ((b.acct 3).splDelegateOpt ≠ 1 ∨ (b.acct 3).splDelegate ≠ b.key 2)) ∨
           ((b.acct 3).splDelegateOpt = 1 ∧ (b.acct 3).splDelegate = b.key 2 ∧
            amt ≤ (b.acct 3).splDelegatedAmount)) ∧
       VaultResult (svm_codec Market) b 3 5 4 amt
@@ -1040,7 +1050,8 @@ theorem depositInsurance_handler_refines_dispatch {c : Chain} {ms : List TxAccMe
       Market.readBytes m'.data =
         { Market.readBytes (x.acct 1).data with insurance := res.1 } ∧
       (x.key 6 = splTokenProgId →
-        ((x.acct 3).splOwner = x.key 2 ∨
+        (((x.acct 3).splOwner = x.key 2 ∧
+          ((x.acct 3).splDelegateOpt ≠ 1 ∨ (x.acct 3).splDelegate ≠ x.key 2)) ∨
           ((x.acct 3).splDelegateOpt = 1 ∧ (x.acct 3).splDelegate = x.key 2 ∧
            r.amount ≤ (x.acct 3).splDelegatedAmount)) ∧
         (∃ src', (commitTx c ms sg post).accts (x.key 3) = some src' ∧

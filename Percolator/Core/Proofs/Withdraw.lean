@@ -2252,4 +2252,96 @@ theorem core_compiled_trace_withdraw_im_at_current_marks
     fun j hj hO => by simpa only [hEqAcct] using hEach j hj (by simpa only [hEqAcct] using hO),
     by simpa only [hEqAcct] using hImBound hSumLe⟩
 
+/-- Concrete `concreteTypedWorld.Inv openChain` witness for the active 1-leg Op 7 chain fixture. -/
+private theorem openChain_inv : concreteTypedWorld.Inv openChain := by
+  have hPflFz : PflFlatZero openPflAcct := by
+    intro j hj
+    have hcases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by
+      have : MAX_LEGS.toNat = 8 := rfl
+      omega
+    rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · intro hOr
+      exact hOr.elim (fun h => absurd h (by decide +kernel)) (fun h => absurd h (by decide +kernel))
+    all_goals exact fun _ => ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  have hPflEx : PflMmExact openPflAcct ∧ PflMarginExact openPflAcct := by
+    refine ⟨?_, ?_, ?_, hPflFz⟩
+    · unfold PflMmExact legSum
+      decide +kernel
+    · unfold legSum
+      decide +kernel
+    · unfold legSum
+      decide +kernel
+  refine ⟨openDexAcct, openVaultAcct, open_lookups.1, ⟨rfl, by decide +kernel, by decide +kernel⟩,
+    by decide +kernel, ?_, open_lookups.2.2.2.1,
+    ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, ?_, ?_⟩
+  · unfold DexBucketsConserved
+    decide +kernel
+  · intro k a ha hMkt hDexEq
+    have hMem := List.mem_of_find?_eq_some ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl
+    · exact absurd hMkt.2.1 (by decide +kernel)
+    · exact absurd hMkt.2.1 (by decide +kernel)
+    · exact absurd hMkt.2.1 (by decide +kernel)
+    · exact absurd hMkt.2.1 (by decide +kernel)
+    · exact absurd hMkt.2.1 (by decide +kernel)
+    · exact absurd hDexEq (by decide +kernel)
+  · intro k a ha hPfl _
+    have hMem := List.mem_of_find?_eq_some ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl
+    · exact absurd hPfl.2.1 (by decide +kernel)
+    · exact hPflEx
+    · exact absurd hPfl.2.1 (by decide +kernel)
+    · exact absurd hPfl.2.1 (by decide +kernel)
+    · exact absurd hPfl.2.1 (by decide +kernel)
+    · exact absurd hPfl.2.1 (by decide +kernel)
+
+/-- **Concrete consumer of `core_compiled_trace_withdraw_im_at_current_marks` (`#245` / `#247`).**
+    Instantiates the trace-level unconditional Op 7 Withdraw IM theorem directly on
+    `concreteTypedWorld.Inv openChain`, `TypedChainTrace.refl`, and `open_dispatch_ok`
+    (with an active 1-leg portfolio at `cachedIm = totalIm = 500_000` and `amt = 40_000`). -/
+theorem core_compiled_trace_withdraw_im_concrete_witness :
+    ∃ (w : TypedWorld) (log : List StepRec) (c0 cN : Chain)
+      (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+      (dex pfl owner destTok mint vault tok : TxAccMeta) (rest : List TxAccMeta) (pAcct : ChainAcct),
+      TypedChainTrace w log c0 cN ∧
+      w.Inv c0 ∧
+      LocalTxSetup cN ms sg ix w.progId ∧
+      VaultLive cN ms ∧
+      0 < ix.size ∧
+      byteArrayRead ix 0 = IxOp.withdrawCollateral ∧
+      coreOk cN w.progId ms sg ix = true ∧
+      ms = dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest ∧
+      cN.accts pfl.key = some pAcct ∧
+      let amt := byteArrayReadU64 ix 1
+      let p0 := PortfolioHeader.readBytes pAcct.data
+      0 < amt ∧
+      p0.totalIm.toNat = legSum Leg.cachedIm pAcct ∧
+      p0.totalMm.toNat = legSum Leg.cachedMm pAcct ∧
+      p0.totalLockedMm.toNat = legSum Leg.lockedMm pAcct ∧
+      PflFlatZero pAcct ∧
+      (∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pAcct.data j) = true →
+        (legAt pAcct.data j).cachedIm.toNat =
+          legExpIm (legAt pAcct.data j) (Market.readBytes (cN.acctOrEmpty (legAt pAcct.data j).market).data)) ∧
+      sumOpenExpIm cN pAcct.data ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat := by
+  have hOk : coreOk openChain concreteTypedWorld.progId openMetas [witOwner7] (withdrawIx 40_000) = true := by
+    obtain ⟨t, hEq⟩ := open_dispatch_ok
+    change coreOk openChain witPid7 openMetas [witOwner7] (withdrawIx 40_000) = true
+    unfold coreOk Contract.succeeded
+    rw [hEq]
+  have hDex : ∀ dex rest, openMetas = dex :: rest → dex.key = concreteTypedWorld.dexKey := by
+    intro dex rest h
+    cases h
+    rfl
+  obtain ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, hMs, hLk,
+    hIm, hMm, hLkMm, hFz, hEach, hBound⟩ :=
+    core_compiled_trace_withdraw_im_at_current_marks (TypedChainTrace.refl (w := concreteTypedWorld) openChain)
+      openChain_inv open_localSetup open_vaultLive (by decide) (by decide) hOk hDex
+  exact ⟨concreteTypedWorld, [], openChain, openChain, openMetas, [witOwner7], withdrawIx 40_000,
+    dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct,
+    TypedChainTrace.refl (w := concreteTypedWorld) openChain, openChain_inv, open_localSetup, open_vaultLive,
+    by decide, by decide, hOk, hMs, hLk, by decide +kernel, hIm, hMm, hLkMm, hFz, hEach, hBound⟩
+
 end Percolator.Core.Proofs

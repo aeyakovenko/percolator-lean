@@ -26,8 +26,9 @@ open Percolator Percolator.Core Percolator.Core.Impl
     `0 < amt`, `p0.dex = dex.key`, `owner.key ∈ sg`, `vault.key = d0.vaultPda`,
     `mint.key = d0.quoteMint`, non-wrapping credit bounds, exact `PortfolioHeader.capital` /
     `Dex.totalCapital` / `Dex.vaultBalance` credits (leaving all 8 portfolio legs untouched),
-    5-bucket `dexSolvent` preservation, and (for SPL Token v1) source-token authority
-    (`splOwner = owner.key ∨ (splDelegateOpt = 1 ∧ splDelegate = owner.key ∧ amt ≤ splDelegatedAmount)`),
+    5-bucket `dexSolvent` preservation, and (for SPL Token v1) source-token authority matching
+    SPL Token v1 delegate-precedence (`(splOwner = owner.key ∧ (splDelegateOpt ≠ 1 ∨ splDelegate ≠ owner.key)) ∨
+    (splDelegateOpt = 1 ∧ splDelegate = owner.key ∧ amt ≤ splDelegatedAmount)`),
     `srcTok` debit, `vault` credit, and full non-interference on all other accounts. -/
 def DepositCollateralBooksAndOwner : Prop :=
   ∀ c pid ms sg ix,
@@ -52,7 +53,9 @@ def DepositCollateralBooksAndOwner : Prop :=
       PortfolioHeader.readBytes p'.data = { p0 with capital := p0.capital + amt } ∧
       (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (c.acctOrEmpty pfl.key).data j) ∧
       (tok.key = splTokenProgId →
-        ((c.acctOrEmpty srcTok.key).splOwner = owner.key ∨
+        (((c.acctOrEmpty srcTok.key).splOwner = owner.key ∧
+          ((c.acctOrEmpty srcTok.key).splDelegateOpt ≠ 1 ∨
+           (c.acctOrEmpty srcTok.key).splDelegate ≠ owner.key)) ∨
           ((c.acctOrEmpty srcTok.key).splDelegateOpt = 1 ∧
            (c.acctOrEmpty srcTok.key).splDelegate = owner.key ∧
            amt ≤ (c.acctOrEmpty srcTok.key).splDelegatedAmount)) ∧
@@ -81,8 +84,9 @@ def DepositCollateralRejectsUnsigned : Prop :=
     `0 < amt`, `m0.dex = dex.key`, `m0.status = STATUS_ACTIVE ∨ m0.status = STATUS_WINDDOWN`,
     `depositor.key ∈ sg`, `vault.key = d0.vaultPda`, `mint.key = d0.quoteMint`, non-wrapping
     credit bounds, exact `Market.insurance` / `Dex.totalInsurance` / `Dex.vaultBalance`
-    credits, 5-bucket `dexSolvent` preservation, and (for SPL Token v1) `srcTok` authority
-    (`splOwner = depositor.key ∨ (splDelegateOpt = 1 ∧ splDelegate = depositor.key ∧ amt ≤ splDelegatedAmount)`),
+    credits, 5-bucket `dexSolvent` preservation, and (for SPL Token v1) `srcTok` authority matching
+    SPL Token v1 delegate-precedence (`(splOwner = depositor.key ∧ (splDelegateOpt ≠ 1 ∨ splDelegate ≠ depositor.key)) ∨
+    (splDelegateOpt = 1 ∧ splDelegate = depositor.key ∧ amt ≤ splDelegatedAmount)`),
     `srcTok` debit, `vault` credit, and full non-interference. -/
 def DepositInsuranceBooksAndSolvency : Prop :=
   ∀ c pid ms sg ix,
@@ -108,7 +112,9 @@ def DepositInsuranceBooksAndSolvency : Prop :=
       (runCore c pid ms sg ix).accts mkt.key = some m' ∧
       Market.readBytes m'.data = { m0 with insurance := m0.insurance + amt } ∧
       (tok.key = splTokenProgId →
-        ((c.acctOrEmpty srcTok.key).splOwner = depositor.key ∨
+        (((c.acctOrEmpty srcTok.key).splOwner = depositor.key ∧
+          ((c.acctOrEmpty srcTok.key).splDelegateOpt ≠ 1 ∨
+           (c.acctOrEmpty srcTok.key).splDelegate ≠ depositor.key)) ∨
           ((c.acctOrEmpty srcTok.key).splDelegateOpt = 1 ∧
            (c.acctOrEmpty srcTok.key).splDelegate = depositor.key ∧
            amt ≤ (c.acctOrEmpty srcTok.key).splDelegatedAmount)) ∧

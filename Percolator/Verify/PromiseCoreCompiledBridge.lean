@@ -414,11 +414,15 @@ theorem initDex_establishes_globalInv {w : TypedWorld} {c0 : AccountDb} {metas :
     (hDexFunded : (c0.acctOrEmpty w.dexKey).lamports ≠ 0)
     (hNoMkt : ∀ k a, c0.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex ≠ w.dexKey)
     (hNoPfl : ∀ k a, c0.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex ≠ w.dexKey) :
-    w.Inv (commitTx c0 metas signers t) := by
+    let c1 := commitTx c0 metas signers t
+    w.Inv c1 ∧
+    w.vaultBal c1 = 0 ∧
+    (metas[2]?.map TxAccMeta.key ≠ some nativeMintPubkey →
+      (c1.acctOrEmpty w.vaultKey).splAmount = 0 ∧ w.splBal c1 = 0) := by
   obtain ⟨o, code, hH⟩ := routeOK bounds run
   cases PromiseLinkedCoreCpi.code_inj (p := .initDex) (code.symm.trans op)
   obtain ⟨b, old, hOld, hOldOwn, hOldSz, _, hWrtDex, hWrtV, hVSz0, ⟨bump, dec, frz, hDexRead⟩,
-    hVOwn, hVLen, hVLam, hVMint, hVSplOwn, hVSt, hVDel, hVClose, hFrame, hHdr0⟩ :=
+    hVOwn, hVLen, hVLam, hVMint, hVSplOwn, hVBal0, hVSt, hVDel, hVClose, hFrame, hHdr0⟩ :=
     initDex_genesis_effect bounds hH
   have nd := b.allNonDup
   have hBDex : b.dexKey = w.dexKey := by
@@ -640,22 +644,48 @@ theorem initDex_establishes_globalInv {w : TypedWorld} {c0 : AccountDb} {metas :
         exact ⟨fun h => absurd (hSz0.symm.trans h.2.1) (by decide),
           fun h => absurd (hSz0.symm.trans h.2.1) (by decide)⟩
       · exact (hDisjSlot hDSub hHit0 hEq).elim
-  exact ⟨dA, vPost, hDexAcct, hIsDex, hDexVp, hDexCons, hVAcct, hVInit, hVPostMint, hVPostSplOwn,
+  have hVaultBal0 : w.vaultBal (commitTx c0 metas signers t) = 0 := by
+    unfold TypedWorld.vaultBal
+    rw [AgaveAuto.acctOrEmpty_eq_of_lookup hDexAcct, hDexStruct]
+    rfl
+  have hSplAmt0 : metas[2]?.map TxAccMeta.key ≠ some nativeMintPubkey →
+      ((commitTx c0 metas signers t).acctOrEmpty w.vaultKey).splAmount = 0 ∧
+      w.splBal (commitTx c0 metas signers t) = 0 := by
+    intro hNeNat
+    have h2 : 2 < metas.length := Nat.lt_of_lt_of_le (by decide) b.tx.hLen
+    have hm : metas[2]? = some (metas[2]'h2) := List.getElem?_eq_getElem h2
+    have hMintNe : b.mintKey ≠ nativeMintPubkey := by
+      intro hEq
+      apply hNeNat
+      rw [hm, Option.map_some]
+      exact congrArg some hEq
+    have hVAmt : vPost.splAmount = 0 := by
+      unfold ChainAcct.splAmount
+      rw [readChainAcctFromSlot_readU64 t _ _ _ 64 (by omega) (by omega)]
+      exact hVBal0 hMintNe
+    have hAmtEq : ((commitTx c0 metas signers t).acctOrEmpty w.vaultKey).splAmount = 0 := by
+      rw [AgaveAuto.acctOrEmpty_eq_of_lookup hVAcct]
+      exact hVAmt
+    exact ⟨hAmtEq, congrArg UInt64.toNat hAmtEq⟩
+  exact ⟨⟨dA, vPost, hDexAcct, hIsDex, hDexVp, hDexCons, hVAcct, hVInit, hVPostMint, hVPostSplOwn,
     hVPostDel, hVPostClose, hVBacked,
     fun k a ha hMkt hD => absurd hD ((hNoNew k a ha).1 hMkt),
-    fun k a ha hPfl hD => absurd hD ((hNoNew k a ha).2 hPfl)⟩
+    fun k a ha hPfl hD => absurd hD ((hNoNew k a ha).2 hPfl)⟩,
+    hVaultBal0, hSplAmt0⟩
 
 /-- **End-to-end genesis `InitDex` + arbitrary 21-opcode & foreign trace safety (`#245` / `#249`).**
     Starting from genesis `c0`, once compiled `Percolator.Core.dispatch` Op 0 (`handleInitDex`)
-    commits `c1 = commitTx c0 metas signers t`, EVERY subsequent reachable state `cN` along ANY
-    `TypedChainTrace` (all 21 Core opcodes + arbitrary foreign programs + clock ticks) preserves:
+    commits `c1 = commitTx c0 metas signers t`, `w.vaultBal c1 = 0` (and `splAmount = 0` for any
+    non-native SPL mint), and EVERY subsequent reachable state `cN` along ANY `TypedChainTrace`
+    (all 21 Core opcodes + arbitrary foreign programs + clock ticks) preserves:
     1. `w.Inv cN` (`TypedChainGlobalInvAt`) and `TypedChainGlobalInv cN w.dexKey`,
     2. `w.FrozenAlong StepRec.post log c1 cN` (DEX mint/vault and market rules/authority keys),
     3. `PflMarginExact` & `PflMmExact` (`totalIm = Σ cachedIm`, `totalMm = Σ cachedMm`,
        `totalLockedMm = Σ lockedMm`, `PflFlatZero`) on every portfolio of `w.dexKey`,
-    4. Vault solvency (`typedChainTrace_vault_never_insolvent`),
-    5. No unauthorized vault outflow (`typedChainTrace_no_unauthorized_outflow`), and
-    6. Bounty non-claimability (`typedChainTrace_bounty_not_claimable`). -/
+    4. Vault solvency (`liabilities = vaultBal ≤ splBal` and cumulative delta conservation),
+    5. No unauthorized vault outflow (only `{7, 9, 12, 21, 25}` can decrease `splBal`), and
+    6. Bounty non-claimability (`recUnauth = 0`, exact ledger balance equation, and unconditional
+       `(log.map w.recAuth).sum + w.liabilities cN ≤ (log.map w.recIn).sum`). -/
 theorem genesis_initDex_trace_globalInv {w : TypedWorld} {c0 cN : AccountDb}
     {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {t : SvmState} {log : List StepRec}
     (bounds : AgaveTxBounds c0 metas signers ix)
@@ -667,9 +697,13 @@ theorem genesis_initDex_trace_globalInv {w : TypedWorld} {c0 cN : AccountDb}
     (hNoMkt : ∀ k a, c0.accts k = some a → IsMktAcct w.progId a → (mktOf a).dex ≠ w.dexKey)
     (hNoPfl : ∀ k a, c0.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex ≠ w.dexKey)
     (tr : TypedChainTrace w log (commitTx c0 metas signers t) cN) :
+    let c1 := commitTx c0 metas signers t
     w.Inv cN ∧
     TypedChainGlobalInv cN w.dexKey ∧
-    w.FrozenAlong StepRec.post log (commitTx c0 metas signers t) cN ∧
+    w.FrozenAlong StepRec.post log c1 cN ∧
+    w.vaultBal c1 = 0 ∧
+    (metas[2]?.map TxAccMeta.key ≠ some nativeMintPubkey →
+      (c1.acctOrEmpty w.vaultKey).splAmount = 0 ∧ w.splBal c1 = 0) ∧
     (∀ k a, cN.accts k = some a → IsPflAcct w.progId a → (pflOf a).dex = w.dexKey →
       (pflOf a).totalIm.toNat = legSum Leg.cachedIm a ∧
       (pflOf a).totalMm.toNat = legSum Leg.cachedMm a ∧
@@ -677,17 +711,119 @@ theorem genesis_initDex_trace_globalInv {w : TypedWorld} {c0 cN : AccountDb}
       PflFlatZero a) ∧
     (∀ r ∈ log, w.splBal r.post < w.splBal r.pre →
       ∃ o : LiveOp, r.kind = .live o ∧ (o.code = 7 ∨ o.code = 9 ∨ o.code = 12 ∨ o.code = 21 ∨ o.code = 25)) ∧
-    type_of% (typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr
-      (initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl)) ∧
-    type_of% (typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr
-      (initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl)) := by
-  have h1 := initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl
+    w.liabilities cN = w.vaultBal cN ∧
+    w.vaultBal cN ≤ w.splBal cN ∧
+    w.splBal c1 + w.vaultBal cN ≤ w.splBal cN + w.vaultBal c1 ∧
+    w.splBal cN + (log.map w.recAuth).sum + (log.map w.recUnauth).sum = w.splBal c1 + (log.map w.recIn).sum ∧
+    (log.map w.recUnauth).sum = 0 ∧
+    (log.map w.recAuth).sum + w.liabilities cN ≤ (log.map w.recIn).sum := by
+  obtain ⟨h1, hVb0, hSpl0⟩ :=
+    initDex_establishes_globalInv bounds op run hDexKey hVaultKey hDexFunded hNoMkt hNoPfl
   obtain ⟨hInvN, hGlobN, hFrz⟩ := core_compiled_trace_preserves_globalInv tr h1
-  exact ⟨hInvN, hGlobN, hFrz,
+  obtain ⟨hLiab, hSolv, hDelta⟩ := typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr h1
+  obtain ⟨_, _, _, hTel, hUnauth, _, hBounty0⟩ :=
+    typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr h1
+  exact ⟨hInvN, hGlobN, hFrz, hVb0, hSpl0,
     PromiseCoreWaveHandlersLiq.core_compiled_trace_pfl_margin_exact tr h1,
     PromiseCoreWaveHandlersLiq.core_compiled_trace_no_unauthorized_outflow tr h1,
-    typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr h1,
-    typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr h1⟩
+    hLiab, hSolv, hDelta, hTel, hUnauth, hBounty0 hVb0⟩
+
+/-! ### Concrete Classic-SPL Genesis Witness (`#245` / `#247`) -/
+
+private def genAdminKey : Pubkey := Core.Abi.abiWOwnerKey
+private def genMintKey : Pubkey := Core.Abi.abiWMintKey
+
+private def genDexAcct : ChainAcct :=
+  ⟨concreteTypedWorld.dexKey, concreteTypedWorld.progId,
+    UInt64.ofNat (rentExemptMinBalance {} Dex.size.toNat),
+    ⟨Array.replicate Dex.size.toNat 0⟩, false⟩
+
+private def genAdminAcct : ChainAcct :=
+  ⟨genAdminKey, systemProgId,
+    UInt64.ofNat (rentExemptMinBalance {} 0 + rentExemptMinBalance {} 165),
+    ByteArray.empty, false⟩
+
+private def genChain : AccountDb :=
+  WitnessAuto.mkChain 0 [genDexAcct, genAdminAcct, Core.Abi.abiMintAcct]
+
+private def genMetas : List TxAccMeta :=
+  [⟨concreteTypedWorld.dexKey, true⟩, ⟨genAdminKey, true⟩, ⟨genMintKey, false⟩,
+   ⟨concreteTypedWorld.vaultKey, true⟩, ⟨splTokenProgId, false⟩, ⟨systemProgId, false⟩]
+
+private def genIx : ByteArray :=
+  ⟨#[0, 255, 6, 0, 240, 29, 31, 0, 0, 0, 0, 0]⟩
+
+private def genDispatchOk : Bool :=
+  match Core.dispatch ACC_MEM_LO
+      (serializeTx genChain genMetas [genAdminKey] genIx concreteTypedWorld.progId) with
+  | .ok () _ => true
+  | .err _ _ => false
+
+private theorem gen_dispatch_succeeds : genDispatchOk = true := by decide +kernel
+
+private theorem gen_dispatch_exists :
+    ∃ t, Core.dispatch ACC_MEM_LO
+      (serializeTx genChain genMetas [genAdminKey] genIx concreteTypedWorld.progId) = .ok () t := by
+  have h := gen_dispatch_succeeds
+  unfold genDispatchOk at h
+  cases hR : Core.dispatch ACC_MEM_LO
+      (serializeTx genChain genMetas [genAdminKey] genIx concreteTypedWorld.progId) with
+  | err _ _ =>
+    rw [hR] at h
+    cases h
+  | ok u t =>
+    cases u
+    exact ⟨t, rfl⟩
+
+private theorem gen_bounds : AgaveTxBounds genChain genMetas [genAdminKey] genIx := by
+  unfold AgaveTxBounds
+  refine ⟨by decide +kernel, ?_, by decide +kernel⟩
+  intro m hm
+  simp only [genMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals decide +kernel
+
+/-- **Concrete classic-SPL genesis witness for `initDex_establishes_globalInv` (`#245` / `#247`).**
+    Starts from a concrete pre-genesis `AccountDb` containing only a rent-funded uninitialized
+    DEX account (all-zero bytes), a system-owned admin payer, and a classic SPL Token v1 mint
+    (no vault account, no markets, no portfolios), runs real compiled `Percolator.Core.dispatch`
+    Op 0 (`handleInitDex`), and instantiates `initDex_establishes_globalInv` directly to inhabit
+    `concreteTypedWorld.Inv c1` with `vaultBal c1 = 0` and `splAmount = 0`. -/
+theorem genesis_initDex_concrete_witness :
+    ∃ (c0 : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey) (ix : ByteArray) (t : SvmState),
+      AgaveTxBounds c0 metas signers ix ∧
+      byteArrayRead ix 0 = IxOp.initDex ∧
+      Core.dispatch ACC_MEM_LO (serializeTx c0 metas signers ix concreteTypedWorld.progId) = .ok () t ∧
+      c0.accts concreteTypedWorld.vaultKey = none ∧
+      (∀ k a, c0.accts k = some a → IsMktAcct concreteTypedWorld.progId a →
+        (mktOf a).dex ≠ concreteTypedWorld.dexKey) ∧
+      (∀ k a, c0.accts k = some a → IsPflAcct concreteTypedWorld.progId a →
+        (pflOf a).dex ≠ concreteTypedWorld.dexKey) ∧
+      let c1 := commitTx c0 metas signers t
+      concreteTypedWorld.Inv c1 ∧
+      concreteTypedWorld.vaultBal c1 = 0 ∧
+      (c1.acctOrEmpty concreteTypedWorld.vaultKey).splAmount = 0 ∧
+      concreteTypedWorld.splBal c1 = 0 := by
+  obtain ⟨t, hRun⟩ := gen_dispatch_exists
+  have hNoMkt : ∀ k a, genChain.accts k = some a → IsMktAcct concreteTypedWorld.progId a →
+      (mktOf a).dex ≠ concreteTypedWorld.dexKey := by
+    intro k a ha hMkt
+    have hMem := List.mem_of_find?_eq_some ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl
+    all_goals exact absurd hMkt.2.1 (by decide +kernel)
+  have hNoPfl : ∀ k a, genChain.accts k = some a → IsPflAcct concreteTypedWorld.progId a →
+      (pflOf a).dex ≠ concreteTypedWorld.dexKey := by
+    intro k a ha hPfl
+    have hMem := List.mem_of_find?_eq_some ha
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl
+    all_goals exact absurd hPfl.2.1 (by decide +kernel)
+  obtain ⟨hInv, hVb0, hSpl0⟩ := initDex_establishes_globalInv (w := concreteTypedWorld)
+    gen_bounds (by decide) hRun rfl rfl (by decide +kernel) hNoMkt hNoPfl
+  obtain ⟨hAmt0, hBal0⟩ := hSpl0 (by decide +kernel)
+  exact ⟨genChain, genMetas, [genAdminKey], genIx, t,
+    gen_bounds, by decide, hRun, by decide +kernel, hNoMkt, hNoPfl, hInv, hVb0, hAmt0, hBal0⟩
 
 end Percolator.Verify.PromiseCoreCompiledBridge
 

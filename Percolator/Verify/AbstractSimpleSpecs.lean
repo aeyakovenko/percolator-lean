@@ -1117,6 +1117,7 @@ private theorem initVaultCpis_default (b : Lifecycle.InitDexAccs.Bundle c metas 
     2_039_280 ≤ (sGen.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset)).toNat ∧
     splMint sGen (b.tx.slotPtr 3) = b.tx.key 2 ∧
     splOwner sGen (b.tx.slotPtr 3) = b.tx.key 3 ∧
+    (b.tx.key 2 ≠ nativeMintPubkey → splBalance sGen (b.tx.slotPtr 3) = 0) ∧
     splState sGen (b.tx.slotPtr 3) = 1 ∧
     sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 72) = 0 ∧
     sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) = 0 := by
@@ -1212,10 +1213,20 @@ private theorem initVaultCpis_default (b : Lifecycle.InitDexAccs.Bundle c metas 
           i4.1 (by omega) i3.1 (by omega) i2.1 (by omega) (by omega) (by omega) hInit3)
   have hk4Spl : accKey sAssign (b.tx.slotPtr 4) = splTokenProgId :=
     (keyAt W3 ⟨4, by decide⟩ (by decide)).trans hTokSpl
-  obtain ⟨_, _, _, _, hOwn, hLen165, _, hMint, hSplOwn, _, hSt, hDel, _, initFr⟩ :=
+  obtain ⟨_, _, _, _, hOwn, hLen165, _, hMint, hSplOwn, hBal, hSt, hDel, _, initFr⟩ :=
     tokenInitializeAccount3_memStackOr policy hH3Def (by omega) (by omega)
       i4.1 (by omega) hk4Spl
       i3.1 (by omega) i2.1 (by omega) (by omega) (by omega) hInit3
+  have hBal0 : b.tx.key 2 ≠ nativeMintPubkey → splBalance sGen (b.tx.slotPtr 3) = 0 := by
+    intro hNeNat
+    have hNotNat : isNativeMintKey sAssign.mem (AccountView.keyPtr (b.tx.slotPtr 2)) = false := by
+      cases hB : isNativeMintKey sAssign.mem (AccountView.keyPtr (b.tx.slotPtr 2))
+      · rfl
+      · have hEq : accKey sAssign (b.tx.slotPtr 2) = nativeMintPubkey :=
+          (isNativeMintKey_iff_readPubkey sAssign _).mp hB
+        exact absurd ((keyAt W3 2 (by decide)).symm.trans hEq) hNeNat
+    rw [hBal, hNotNat]
+    rfl
   have hClose0 : sGen.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) = 0 :=
     tokenInitializeAccount3_closeAuthOpt_zero hH3Def (by omega) (by omega)
       i4.1 (by omega) hk4Spl
@@ -1252,10 +1263,11 @@ private theorem initVaultCpis_default (b : Lifecycle.InitDexAccs.Bundle c metas 
       simp only [inSpan, inSpanNat, h72, data3, UInt64.reduceToNat] at hx hin
       omega
   exact ⟨hOwn, hLen165, (hLamGen.trans (hLamAssign.trans hLamAlloc)) ▸ hLamTop,
-    hMint.trans (keyAt W3 2 (by decide)), hSplOwn.trans vaultKey3, hSt, hDel, hClose0⟩
+    hMint.trans (keyAt W3 2 (by decide)), hSplOwn.trans vaultKey3, hBal0, hSt, hDel, hClose0⟩
 /-- Genesis initialization effect under `defaultCpiHandler`: exports both the genesis `Dex` record
     and the initialized classic-SPL vault state (`owner = splTokenProgId`, `dataLen = 165`,
-    `lamports ≥ 2_039_280`, `splMint = mintKey`, `splOwner = vaultPdaKey`, `splState = 1`,
+    `lamports ≥ 2_039_280`, `splMint = mintKey`, `splOwner = vaultPdaKey`,
+    `mintKey ≠ nativeMintPubkey → splBalance = 0`, `splState = 1`,
     `splDelegateOpt = 0`, `splCloseAuthOpt = 0`), plus full write footprint. -/
 theorem initDex_genesis_effect {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleInitDex ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :
@@ -1272,6 +1284,7 @@ theorem initDex_genesis_effect {c metas signers ix p t} (bounds : AgaveTxBounds 
       2_039_280 ≤ (t.readU64 (b.tx.slotPtr 3 + ABI.accLamportsOffset)).toNat ∧
       splMint t (b.tx.slotPtr 3) = b.mintKey ∧
       splOwner t (b.tx.slotPtr 3) = b.vaultPdaKey ∧
+      (b.mintKey ≠ nativeMintPubkey → splBalance t (b.tx.slotPtr 3) = 0) ∧
       splState t (b.tx.slotPtr 3) = 1 ∧
       t.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 72) = 0 ∧
       t.readU32 (AccountView.dataPtr (b.tx.slotPtr 3) + 129) = 0 ∧
@@ -1300,7 +1313,7 @@ theorem initDex_genesis_effect {c metas signers ix p t} (bounds : AgaveTxBounds 
   obtain ⟨⟨⟩, sGen, hInit3, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨vsz, _, mem, header, mint, vault⟩ := initVaultCpis b (defaultCpiHandler_satisfies_cpiPolicyAgave p)
     (Or.inl rfl) hTokId hSysId topup hAlloc hAssign hInit3
-  obtain ⟨hVOwn, hVLen, hVLam, hVMint, hVSplOwn, hVSt, hVDel, hVClose⟩ :=
+  obtain ⟨hVOwn, hVLen, hVLam, hVMint, hVSplOwn, hVBal0, hVSt, hVDel, hVClose⟩ :=
     initVaultCpis_default b (UInt64.le_iff_toNat_le.mp rentMin) lamEq hTokId hSysId topup hAlloc hAssign hInit3
   have fit := acctFit b.tx hOld size
   obtain ⟨readback, tail⟩ := genesisRecord hv (b.tx.keyPtr_spanValid (nd 2)) (b.tx.keyPtr_spanValid (nd 3))
@@ -1356,6 +1369,12 @@ theorem initDex_genesis_effect {c metas signers ix p t} (bounds : AgaveTxBounds 
     have h32 : (AccountView.dataPtr (b.tx.slotPtr 3) + 32).toNat = (AccountView.dataPtr (b.tx.slotPtr 3)).toNat + 32 :=
       u64_add_toNat_noWrap (by omega)
     exact readPubkey_eq_of_memEqRange (by omega) (hSub _ 32 (by omega) (by omega))
+  have hBalEq : splBalance t (b.tx.slotPtr 3) = splBalance sGen (b.tx.slotPtr 3) := by
+    unfold splBalance SPL_TOKEN_AMOUNT_OFF
+    have n64 : (64 : UInt64).toNat = 64 := rfl
+    have h64 : (AccountView.dataPtr (b.tx.slotPtr 3) + 64).toNat =
+        (AccountView.dataPtr (b.tx.slotPtr 3)).toNat + 64 := u64_add_toNat_noWrap (by omega)
+    exact readU64_eq_of_memEqRange (by omega) (hSub _ 8 (by omega) (by omega))
   have hStEq : splState t (b.tx.slotPtr 3) = splState sGen (b.tx.slotPtr 3) := by
     unfold splState SPL_TOKEN_STATE_OFF
     have h108 : (AccountView.dataPtr (b.tx.slotPtr 3) + 108).toNat =
@@ -1388,7 +1407,7 @@ theorem initDex_genesis_effect {c metas signers ix p t} (bounds : AgaveTxBounds 
   exact ⟨b, old, hOld, hOldOwn, size, magic, dexWrt,
     (ConstructiveChainAuto.slotFacts b.tx (k := 3) (by decide) (nd 3)).writable.mp writable, vsz,
     ⟨_, _, _, readback⟩, hOwnEq.trans hVOwn, hLenEq.trans hVLen, hLamEq ▸ hVLam,
-    hMintEq.trans hVMint, hSplOwnEq.trans hVSplOwn, hStEq.trans hVSt,
-    hDelEq.trans hVDel, hCloseEq.trans hVClose, mem.trans_union tail, hHdr0⟩
+    hMintEq.trans hVMint, hSplOwnEq.trans hVSplOwn, fun hNe => hBalEq.trans (hVBal0 hNe),
+    hStEq.trans hVSt, hDelEq.trans hVDel, hCloseEq.trans hVClose, mem.trans_union tail, hHdr0⟩
 end Percolator.Verify.AbstractSimpleSpecs
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.AbstractSimpleSpecs."
