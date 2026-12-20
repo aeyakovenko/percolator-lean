@@ -67,6 +67,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Ed25519
   , `LeanSVM.Input
   , `LeanSVM.Math
+  , `LeanSVM.RecordAction
   , `LeanSVM.Runtime
   , `LeanSVM.Sha256
   , `LeanSVM.Token2022

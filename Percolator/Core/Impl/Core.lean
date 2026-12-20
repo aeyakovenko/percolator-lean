@@ -26,7 +26,7 @@ open Percolator
      exact (loadPubkeyAt_ok_iff _ 0 _ _ _).mpr ⟨by simpa [Key.ptr, Key.get, u64_add_0] using hk.symm, rfl⟩⟩
 
 /-- Shared `AccountSpec` for a writable program-owned `Market` account. -/
-def marketSpec {ι : Type} : AccountSpec ι :=
+@[inline] def marketSpec {ι : Type} : AccountSpec ι :=
   { writable := true
     owner    := .program
     minSize  := Market.size
@@ -34,7 +34,7 @@ def marketSpec {ι : Type} : AccountSpec ι :=
     errTag   := PErr.invalidMagic }
 
 /-- Shared `AccountSpec` for a writable program-owned `Portfolio` account. -/
-def portfolioSpec {ι : Type} : AccountSpec ι :=
+@[inline] def portfolioSpec {ι : Type} : AccountSpec ι :=
   { writable := true
     owner    := .program
     minSize  := PflOff.size
@@ -42,12 +42,12 @@ def portfolioSpec {ι : Type} : AccountSpec ι :=
     errTag   := PErr.invalidMagic }
 
 /-- Shared `AccountSpec` for a required transaction signer. -/
-def signerSpec {ι : Type} : AccountSpec ι :=
+@[inline] def signerSpec {ι : Type} : AccountSpec ι :=
   { signer := true }
 
 /-- Op 14 (`IxOp.startWindDown`): permissionlessly transition an active market with a
     stale oracle into `STATUS_WINDDOWN`, modifying only the status byte inside word 0. -/
-def startWindDownHandler : VerifiedHandler (Fin 1) 1 (UInt64 × UInt64 × UInt64) UInt64 where
+@[inline] def startWindDownHandler : VerifiedHandler (Fin 1) 1 (UInt64 × UInt64 × UInt64) UInt64 where
   target := 0
   specs  := [(0, marketSpec)]
   read   := do
@@ -71,7 +71,7 @@ def startWindDownHandler : VerifiedHandler (Fin 1) 1 (UInt64 × UInt64 × UInt64
 
 /-- Op 22 (`IxOp.setPortfolioMatcher`, 2 accounts `[pfl, owner]`): owner clears
     `PortfolioHeader.matcherCtx` to `Pubkey.zero`. -/
-def clearMatcherHandler : VerifiedHandler (Fin 2) 1 Unit Unit where
+@[inline] def clearMatcherHandler : VerifiedHandler (Fin 2) 1 Unit Unit where
   target := 0
   specs  := [(0, portfolioSpec), (1, signerSpec)]
   read   := do
@@ -90,7 +90,7 @@ def clearMatcherHandler : VerifiedHandler (Fin 2) 1 Unit Unit where
 
 /-- Op 22 (`IxOp.setPortfolioMatcher`, 3 accounts `[pfl, owner, matcherCtx]`): owner
     binds `PortfolioHeader.matcherCtx` to the 3rd account's pubkey. -/
-def bindMatcherHandler : VerifiedHandler (Fin 3) 1 Pubkey Pubkey where
+@[inline] def bindMatcherHandler : VerifiedHandler (Fin 3) 1 Pubkey Pubkey where
   target := 0
   specs  := [(0, portfolioSpec), (1, signerSpec)]
   read   := do

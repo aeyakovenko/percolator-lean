@@ -32,17 +32,18 @@ variable {mktKey : Pubkey} {a : ChainAcct}
 
 local notation "M₁" => windDownMetas mktKey
 
-open Core.SimpleOps
+open Core.SimpleOps Core.Impl
 
-local notation "marketInput" f:max => Query.inputs c metas signers ix pid (fun _ : Unit => ⟨0, f⟩)
+local notation "marketInput" f:max => Query.inputs c metas signers ix pid (fun _ : Fin 1 => ⟨0, f⟩)
 
 /-- Op 14 reads only the first account. The signer list and all writable flags are arbitrary. -/
 theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 < metas.length)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
-    Verified (windDownAction.model (marketInput first) c.slot) (fun _ _ => False) ⟨pid, metas, signers⟩ c S.slots.sPre
+    Verified (startWindDownHandler.model (marketInput first) c.slot) (fun _ _ => False)
+      ⟨pid, metas, signers⟩ c S.slots.sPre
       (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, first⟩])
-      (windDownAction.Written (marketInput first) c.slot (dp₀ S) S.slots.sPre) := by
-  refine windDownAction.verify layout bounded S (fun _ => ⟨0, first⟩) STACK_MEM_HI
+      (startWindDownHandler.toUpdate.Written (marketInput first) c.slot (dp₀ S) S.slots.sPre) := by
+  refine startWindDownHandler.toUpdate.verify layout bounded S (fun _ => ⟨0, first⟩) STACK_MEM_HI c.slot
     ((fwd_clock_of Core.Kernels.getClockSlot) _ (S.room (by decide))
       (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1 ?_
   have h := TxForward.fwd_unpack1 S.slots PErr.aliasedAccounts first (fun _ _ => rfl)
@@ -54,7 +55,7 @@ theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 <
 
 theorem windDown_refines (S : LocalTxSetup c metas signers ix pid) (first : 0 < metas.length)
     (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown) :
-    (windDownAction.model (marketInput first) c.slot).Outcome (fun _ _ => False) ⟨pid, metas, signers⟩ c
+    (startWindDownHandler.model (marketInput first) c.slot).Outcome (fun _ _ => False) ⟨pid, metas, signers⟩ c
       (Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre))
       (executeChainTxn c pid Core.dispatch metas signers ix).accts :=
   Contract.refines (prog := Core.dispatch) (ix := ix) (windDown_verified S first tag).valid
@@ -75,8 +76,7 @@ theorem op14_startWindDown_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       Market.readBytes a'.data = { Market.readBytes a.data with status := STATUS_WINDDOWN } := by
   have wr := S.metaWritable ⟨0, Nat.one_pos⟩ rfl
   have lookup : c.acctOrEmpty mktKey = a := acctOrEmpty_of_lookup ha
-  have live : (c.acctOrEmpty mktKey).lamports ≠ 0 := funded ⟨0, Nat.one_pos⟩ wr
-  have ok := (permissionless ix ha ho (lookup ▸ live) hs hm active stale).1
+  have ok := permissionless ix tag.1 ha ho hs hm active stale
   obtain ⟨⟨⟩, t, cert, _⟩ := (windDown_verified S Nat.one_pos tag).forward ok
   have p := constructive_local_step (P := P) S (fun _ h => nomatch h) cert.run cert.mem (by svm_slots_writable) funded
   have run := cert.run

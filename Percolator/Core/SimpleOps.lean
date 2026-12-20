@@ -1,4 +1,6 @@
+import Lean
 import Percolator.Core.Kernels
+import Percolator.Core.Impl.Core
 import Percolator.TypedAccounts
 import LeanSVM.Verify.TypedArrayExt
 import LeanSVM.Verify.TypedTrail
@@ -11,6 +13,54 @@ open LeanSVM.CPI (systemTransfer systemAllocateSigned systemAssignSigned tokenIn
 open LeanSVM.Verify (checkOwned checkOwnedMagic checkUninitErr isNonDupAcc zeroWordsRun)
 open Kernels (checkAllLegsFlatLoop checkFundingCfg checkSysProg checkTokenProg pubkeyIsZero sweepResolvedDust)
 open Percolator.TypedAccounts
+
+/-- Kernel-checked identity anchoring an unrolled handler body to its `VerifiedHandler` spec by `rfl`. -/
+@[inline] private def verifiedBody {α : Type} (compiled : α) {spec : α} (_ : compiled = spec) : α :=
+  compiled
+
+@[inline] private def slot2 (a0 a1 : AccountView) (i : Fin 2) : AccountView :=
+  match i.val with | 0 => a0 | _ => a1
+
+@[inline] private def slot3 (a0 a1 a2 : AccountView) (i : Fin 3) : AccountView :=
+  match i.val with | 0 => a0 | 1 => a1 | _ => a2
+
+private theorem ite_true_rfl {α : Sort u} (a b : α) : (if true = true then a else b) = a := rfl
+private theorem ite_false_rfl {α : Sort u} (a b : α) : (if false = true then a else b) = b := rfl
+private theorem ite_gt_zero_rfl {α : Sort u} (a b : α) : (if (0 : UInt64) > 0 then a else b) = b := rfl
+private theorem ite_gt_mkt_rfl {α : Sort u} (a b : α) : (if Market.size > 0 then a else b) = a := rfl
+private theorem ite_gt_pfl_rfl {α : Sort u} (a b : α) : (if PflOff.size > 0 then a else b) = a := rfl
+private theorem slot2_0 (a0 a1 : AccountView) : slot2 a0 a1 0 = a0 := rfl
+private theorem slot2_1 (a0 a1 : AccountView) : slot2 a0 a1 1 = a1 := rfl
+private theorem slot3_0 (a0 a1 a2 : AccountView) : slot3 a0 a1 a2 0 = a0 := rfl
+private theorem slot3_1 (a0 a1 a2 : AccountView) : slot3 a0 a1 a2 1 = a1 := rfl
+private theorem slot3_2 (a0 a1 a2 : AccountView) : slot3 a0 a1 a2 2 = a2 := rfl
+
+open Lean Elab Term Meta LeanSVM.Verify LeanSVM.Verify.VerifiedHandler in
+local elab "unroll_handler " t:term : term => do
+  let e ← elabTerm t none
+  let mut st : SimpTheorems := {}
+  for n in [``VerifiedHandler.run, ``VerifiedHandler.toUpdate, ``guardedRead,
+      ``checkSpecs, ``checkDistinct, ``AccountSpec.check,
+      ``Query.Update.run, ``Query.Event.emit,
+      ``Query.writable, ``Query.signer, ``Query.same,
+      ``Query.size, ``Query.tag, ``Query.byte,
+      ``Query.word, ``Query.check, ``Query.Key.ptr,
+      ``Query.bind, ``Query.pure,
+      ``Query.Scalar.require, ``Query.Scalar.bind, ``Query.Scalar.pure,
+      ``Writes.emit, ``Writes.put, ``Writes.nil,
+      ``Impl.startWindDownHandler, ``Impl.clearMatcherHandler, ``Impl.bindMatcherHandler,
+      ``Impl.marketSpec, ``Impl.portfolioSpec, ``Impl.signerSpec, ``Impl.readKey,
+      ``Bind.bind, ``Pure.pure, ``Query.instMonad] do
+    st ← st.addDeclToUnfold n
+  for n in [``ite_true_rfl, ``ite_false_rfl, ``ite_gt_zero_rfl, ``ite_gt_mkt_rfl, ``ite_gt_pfl_rfl,
+      ``slot2_0, ``slot2_1, ``slot3_0, ``slot3_1, ``slot3_2] do
+    st ← st.addConst n
+  let ctx ← Simp.mkContext
+    (config := { zeta := true, beta := true, iota := true, proj := true })
+    (simpTheorems := #[st])
+  let (e', _) ← dsimp e ctx
+  let refl ← mkEqRefl e
+  return mkApp4 (mkConst ``verifiedBody []) (← inferType e) e' e refl
 
 @[inline] private def checkFreshAccount (acc : AccountView) (progId : Ptr)
     (size : UInt64) : SolanaM Unit := do
@@ -269,29 +319,10 @@ def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
   PortfolioHeader.copy_dex fData (AccountView.keyPtr dex)
   PortfolioHeader.copy_owner fData (AccountView.keyPtr owner)
 
-open LeanSVM.Verify (Query)
-open LeanSVM.Verify.Query in
-/-- Only a stale oracle permits the transition from active to wind-down. -/
-@[inline] def windDownAction : Query.ByteUpdate Unit Unit where
-  target := ()
-  offset := Market.statusOff
-  read := do
-    check (← writable ()) Err.invalidAccountData
-    check (← same (.owner ()) .program) Err.illegalOwner
-    check ((← size ()) == Market.size) Err.invalidAccountData
-    check ((← tag () 0) == MAGIC_MARKET) PErr.invalidMagic
-    check ((← byte () Market.statusOff) == STATUS_ACTIVE) PErr.invalidStatus
-  value := fun _ slot => do
-    let last ← word () Market.lastOracleSlotOff
-    let limit ← word () Market.maxStalenessOff
-    let age := if slot >= last then slot - last else 0
-    check (age > limit) PErr.oracleNotStale
-    return STATUS_WINDDOWN
-
 /-- Start a permissionless wind-down when the market oracle is stale (op 14). -/
 def handleStartWindDown (input : Ptr) : SolanaM Unit := do
   let (mkt, ix, pid) ← LeanSVM.Verify.unpack1 input PErr.aliasedAccounts
-  windDownAction.run Kernels.getClockSlot ⟨fun _ => mkt, ix, pid⟩
+  unroll_handler (Impl.startWindDownHandler.run Kernels.getClockSlot ⟨fun _ => mkt, ix, pid⟩)
 
 /-- Resolve a wind-down market once all open interest and active legs are cleared (op 16). -/
 def handleResolveMarket (input : Ptr) : SolanaM Unit := do
@@ -362,16 +393,11 @@ def handleCloseAccount (input : Ptr) : SolanaM Unit := do
 
 /-- Bind or clear the portfolio matcher context (op 22). -/
 def handleSetPortfolioMatcher (input : Ptr) : SolanaM Unit := do
-  let (pfl, owner, _, progId) ← Lifecycle.SetPortfolioMatcherBaseAccs.unpack input
-  AccountView.requireWritable pfl
-  checkOwnedMagic pfl progId PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic
-  let fData := AccountView.dataPtr pfl
-  PortfolioHeader.require_owner fData (AccountView.keyPtr owner) PErr.ownerMismatch
   if (← Input.numAccounts input) >= 3 then
-    let matcherCtx ← AccountView.nextCursor owner
-    SolanaM.require (← isNonDupAcc matcherCtx) PErr.aliasedAccounts
-    PortfolioHeader.copy_matcherCtx fData (AccountView.keyPtr matcherCtx)
+    let (pfl, owner, matcherCtx, ix, pid) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
+    unroll_handler (Impl.bindMatcherHandler.run (pure 0) ⟨slot3 pfl owner matcherCtx, ix, pid⟩)
   else
-    zeroWordsRun (PortfolioHeader.ptr_matcherCtx fData) 4
+    let (pfl, owner, ix, pid) ← LeanSVM.Verify.unpack2 input PErr.aliasedAccounts
+    unroll_handler (Impl.clearMatcherHandler.run (pure 0) ⟨slot2 pfl owner, ix, pid⟩)
 
 end Percolator.Core.SimpleOps
