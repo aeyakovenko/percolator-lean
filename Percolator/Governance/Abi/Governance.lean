@@ -174,7 +174,7 @@ def unlockPassChain : Chain :=
 
 def unlockLockedChain : Chain := { unlockPassChain with slot := 99 }
 
-/-! ### Executable Real-Entrypoint `#guard` Suite (15 Guards) -/
+/-! ### Executable Real-Entrypoint `#guard` Suite (18 Guards) -/
 
 def finMs : List TxAccMeta := finalizeProposalMetas abiPropKey abiRealmKey abiMintKey
 def vetoMs : List TxAccMeta := vetoProposalMetas abiVetoKey abiPropKey abiRealmKey abiMintKey

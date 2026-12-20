@@ -47,7 +47,7 @@ def LiveKeys (c : Chain) (ks : List Pubkey) : Prop :=
 
 /-- Any passing Op 5 on REAL `GovernanceModule.dispatch` refines `finalizeProposalHandler.model`,
     enforces strict coin majority (`max snapshot live < 2 * yes`) within `slot < endSlot + period`,
-    `actionKind ≠ 3`, `passed = 0`, transitions `prop` to `ProposalPassedContract`, emits no logs,
+    `actionKind ≠ 3`, `passed = 0`, transitions `prop` to `ProposalPassedContract`,
     and leaves all other live accounts unchanged. -/
 def FinalizeProposalStrictMajority : Prop :=
   ∀ c pid prop realm mint rest sg ix,
