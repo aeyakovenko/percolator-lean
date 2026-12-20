@@ -21,49 +21,6 @@ open Percolator.Core.Kernels Percolator.Core.Kernels.Specs Percolator.Core.Trade
 open Percolator.Verify.PromiseCoreKernelFwd
 open Percolator.Verify.AbstractSimpleSpecs (accountEq acctFit)
 
-/-! ### 1. Dispatch & Commit Helpers -/
-
-theorem dispatch_op12_eq_nv {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.liquidate) :
-    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleLiquidate ACC_MEM_LO (serializeTx c ms sg ix pid) := by
-  have hR := Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route S hPos
-  change Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-    Percolator.Verify.TypedChainComposition.route (byteArrayRead ix 0) ACC_MEM_LO
-      (serializeTx c ms sg ix pid) at hR
-  rw [hR, hOp]
-  rfl
-
-theorem coreOk_eq_true_iff_nv {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} :
-    coreOk c pid ms sg ix = true ↔
-      ∃ sPost, Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost := by
-  unfold coreOk Contract.succeeded
-  cases Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
-  | ok _ s => exact ⟨fun _ => ⟨s, rfl⟩, fun _ => rfl⟩
-  | err _ _ => exact ⟨fun h => Bool.noConfusion h, fun ⟨_, h⟩ => nomatch h⟩
-
-theorem runCore_eq_commitTx_nv {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} {sPost : SvmState}
-    (h : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost) :
-    runCore c pid ms sg ix = commitTx c ms sg sPost := by
-  unfold runCore executeChainTxn
-  dsimp only
-  rw [h]
-
-theorem runCore_fail_accts_nv {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (h : coreOk c pid ms sg ix = false) :
-    (runCore c pid ms sg ix).accts = c.accts := by
-  unfold runCore executeChainTxn
-  unfold coreOk Contract.succeeded at h
-  dsimp only
-  cases hD : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
-  | ok _ _ =>
-    rw [hD] at h
-    exact Bool.noConfusion h
-  | err _ _ => rfl
-
 /-! ### 2. Concrete Fixtures (Reusing `Percolator.Core.Abi.Liquidate`) -/
 
 abbrev lPid : Pubkey := Core.Abi.abiVaultPid
@@ -247,7 +204,15 @@ theorem getClockSlot_sPre_ok {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
       StackRoom sClk 512 := by
   have hSp : S.slots.sPre.stackSp = STACK_MEM_HI := rfl
   rcases getClockSlot_succeeds S.slots.sPre
-    (by rw [hSp]; decide) (by rw [hSp]; decide) (by rw [hSp]; decide) (by rw [hSp]; decide) with
+    (by
+          rw [hSp]
+          decide) (by
+          rw [hSp]
+          decide) (by
+          rw [hSp]
+          decide) (by
+          rw [hSp]
+          decide) with
     ⟨sClk, hOk, hSp', hFr⟩
   refine ⟨sClk, clock_eq hOk, hSp', ?_, ?_⟩
   · intro x hx
@@ -259,7 +224,11 @@ theorem getClockSlot_sPre_ok {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
       rw [hSp, hSub] at hIn
       have h40 : (40 : UInt64).toNat = 40 := rfl
       omega
-  · refine ⟨by rw [hSp', hSp]; decide, by rw [hSp', hSp]; decide⟩
+  · refine ⟨(by
+        rw [hSp', hSp]
+        decide), (by
+        rw [hSp', hSp]
+        decide)⟩
 
 theorem hl_rejects_proved :
     coreOk hlChain lPid m1Metas [lLiqOwnK] (liquidateIx 1 0) = false ∧
@@ -275,7 +244,7 @@ theorem hl_rejects_proved :
     obtain ⟨dex, mkt, pfl, liqTok, mint, vault, tok, rest, i, hMs, _, _, _, _, _, _, _, _, _, _, _,
       hiLt, hOpenI, _, _, _, _, _, hSettle⟩ :=
       liquidateRequiresUnderMarginAndFresh_proved hlChain lPid m1Metas [lLiqOwnK] (liquidateIx 1 0)
-        S (by decide) (by decide) hOk
+        S.bounds (by decide) (by decide) hOk
     simp only [m1Metas, liquidateMode1Metas, liquidateMode0Metas, List.cons_append, List.nil_append,
       List.cons.injEq] at hMs
     obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
@@ -429,7 +398,7 @@ theorem hl_rejects_proved :
     dsimp only at hUnder
     rw [hnMVal, hPflEq, hCap, hLLk, hTotLk, hLPnl] at hUnder
     exact absurd hUnder (by decide)
-  exact ⟨hFalse, runCore_fail_accts_nv hFalse⟩
+  exact ⟨hFalse, runCore_fail_accts hFalse⟩
 
 /-! ### 4. Shared Prefix & Single-Leg Freshness Forward Lemmas -/
 
@@ -458,7 +427,9 @@ theorem checkOwnedMagic_ok_nv {v : AccountView} {pidPtr sz : UInt64} {mg : UInt3
     unfold AccountView.readDataU32
     rw [u64_add_0]
     exact congrArg (fun x => SvmStep.ok x s) hMag
-  rw [bind_ok_nv (by rw [bind_ok_nv h1, bind_ok_nv h2]; exact require_succeeds _ _ _ (beq_iff_eq.mpr rfl)),
+  rw [bind_ok_nv (by
+        rw [bind_ok_nv h1, bind_ok_nv h2]
+        exact require_succeeds _ _ _ (beq_iff_eq.mpr rfl)),
     bind_ok_nv h3]
   exact require_succeeds _ _ _ (beq_iff_eq.mpr rfl)
 
@@ -532,7 +503,9 @@ theorem liq_fresh_one_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         have hNxt : UInt64.ofNat (8 - (k' + 1)) + 1 = UInt64.ofNat (8 - k') := by
           apply UInt64.toNat_inj.mp
           have h1 : (1 : UInt64).toNat = 1 := rfl
-          rw [u64_add_toNat_noWrap (by rw [u64_ofNat_small_nv _ (by omega)]; omega)]
+          rw [u64_add_toNat_noWrap (by
+                rw [u64_ofNat_small_nv _ (by omega)]
+                omega)]
           rw [u64_ofNat_small_nv _ (by omega), u64_ofNat_small_nv _ (by omega)]
           omega
         rw [hNxt]
@@ -580,7 +553,9 @@ theorem liq_fresh_one_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         have hLKey : readPubkey st (legPtrAt (S.slots.dataPtr pSlot.val) 0 + Leg.marketOff) = L0.market := by
           change (Leg.read st (legPtrAt (S.slots.dataPtr pSlot.val) 0)).market = _
           rw [hLeg0]
-        exact ⟨by rw [hMktKey, hLKey]; exact (decide_eq_true rfl).symm, rfl⟩
+        exact ⟨(by
+              rw [hMktKey, hLKey]
+              exact (decide_eq_true rfl).symm), rfl⟩
       rw [bind_ok_nv hLd0, bind_ok_nv hPkEq]
       rfl
     have hSlot1Ne0 : S.slots.slotPtr 1 ≠ 0 := by
@@ -658,10 +633,14 @@ theorem liq_fresh_one_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       rfl
     rw [bind_ok_nv hEffOk]
     obtain ⟨n0, sM, hMmRun⟩ := marginAdlFloor_ok 1_000_000 2_000_000 2_000_000 1_000_000 2800 100
-      ⟨Nat.le_trans (by decide) hRoom.1, hRoom.2⟩ (by decide) (by unfold marginReqNat adlDustNat; decide)
+      ⟨Nat.le_trans (by decide) hRoom.1, hRoom.2⟩ (by decide) (by
+            unfold marginReqNat adlDustNat
+            decide)
     obtain ⟨hn0Nat, hStM, hMemM, _⟩ := computeMarginWithAdlFloor_spec
       ⟨Nat.le_trans (by decide) hRoom.1, hRoom.2⟩ hMmRun
-    have hn0Eq : n0 = 280_000 := UInt64.toNat_inj.mp (hn0Nat.trans (by unfold marginAdlFloorNat; decide))
+    have hn0Eq : n0 = 280_000 := UInt64.toNat_inj.mp (hn0Nat.trans (by
+          unfold marginAdlFloorNat
+          decide))
     subst hn0Eq
     rw [bind_ok_nv hMmRun]
     have hMStM : MemStackOr st sM (fun _ => False) := hMemM
@@ -684,9 +663,13 @@ theorem liq_fresh_one_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       have hStM1 := hStM.1
       have hRoomM : StackRoom sM 16 := ⟨by omega, Nat.le_trans hStM.2 hRoom.2⟩
       obtain ⟨n1, sI, hImRun⟩ := marginAdlFloor_ok 1_000_000 2_000_000 2_000_000 1_000_000 5000 100
-        hRoomM (by decide) (by unfold marginReqNat adlDustNat; decide)
+        hRoomM (by decide) (by
+              unfold marginReqNat adlDustNat
+              decide)
       obtain ⟨hn1Nat, hStI, hMemI, _⟩ := computeMarginWithAdlFloor_spec hRoomM hImRun
-      have hn1Eq : n1 = 500_000 := UInt64.toNat_inj.mp (hn1Nat.trans (by unfold marginAdlFloorNat; decide))
+      have hn1Eq : n1 = 500_000 := UInt64.toNat_inj.mp (hn1Nat.trans (by
+            unfold marginAdlFloorNat
+            decide))
       subst hn1Eq
       have hMStI : MemStackOr st sI (fun _ => False) := hMStM.trans_same hMemI
       have hLeg0I : Leg.read sI (legPtrAt (S.slots.dataPtr pSlot.val) 0) = L0 :=
@@ -845,13 +828,17 @@ theorem liq_prefix_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     unfold loadOptU8
     rw [hIxLen, ite_eq_left (by decide)]
     change SvmStep.ok (S.slots.sPre.readU8 ((TxBuilderAuto.ixSlice S.slots).ptr + 1)) S.slots.sPre = _
-    rw [(S.ixByte 1 (by rw [hIxSz]; decide)).trans hIx1]
+    rw [(S.ixByte 1 (by
+          rw [hIxSz]
+          decide)).trans hIx1]
   have hReqRd : loadOptU64 (TxBuilderAuto.ixSlice S.slots).ptr (TxBuilderAuto.ixSlice S.slots).len 2
       S.slots.sPre = .ok 0 S.slots.sPre := by
     unfold loadOptU64
     rw [hIxLen, ite_eq_left (by decide)]
     change SvmStep.ok (S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 2)) S.slots.sPre = _
-    rw [(S.ixWord 2 (by rw [hIxSz]; decide)).trans hIx2]
+    rw [(S.ixWord 2 (by
+          rw [hIxSz]
+          decide)).trans hIx2]
   have hChk3 : (liq_nv_priv% checkDexMarketPortfolio) (S.slots.slotPtr 0) (S.slots.slotPtr 1)
       (S.slots.slotPtr 2) S.slots.progIdPtr S.slots.sPre = .ok () S.slots.sPre := by
     change (do
@@ -1147,7 +1134,9 @@ theorem liq_build_freshCtx {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     rw [hNotW _ _ _ (hOff 32 (by decide)), hNotW _ _ _ (hOff 24 (by decide)),
       hNotW _ _ _ (hOff 16 (by decide)), hNotW _ _ _ (hOff 8 (by decide)),
       hNotW _ _ _ (hOff 0 (by decide))]
-    exact hNotW _ _ _ (by rw [hMkt0]; omega)
+    exact hNotW _ _ _ (by
+          rw [hMkt0]
+          omega)
   have hRdDisj (p a v : UInt64) (st : SvmState)
       (hp : p.toNat + 8 ≤ 2 ^ 64) (ha : a.toNat + 8 ≤ 2 ^ 64)
       (hD : p.toNat + 8 ≤ a.toNat ∨ a.toNat + 8 ≤ p.toNat) :
@@ -1169,39 +1158,123 @@ theorem liq_build_freshCtx {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       bind_ok_nv (rfl : storeU64 fc 32 0 _ = .ok () sFc)]
     rfl
   · change sFc.readU64 (fc + 0) = S.slots.progIdPtr
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 0 (by decide)]; omega) (by rw [hAdd 32 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 0 (by decide), hAdd 32 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 0 (by decide)]; omega) (by rw [hAdd 24 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 0 (by decide), hAdd 24 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 0 (by decide)]; omega) (by rw [hAdd 16 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 0 (by decide), hAdd 16 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 0 (by decide)]; omega) (by rw [hAdd 8 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 0 (by decide), hAdd 8 (by decide)]; omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 0 (by decide)]
+          omega) (by
+          rw [hAdd 32 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 0 (by decide), hAdd 32 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 0 (by decide)]
+          omega) (by
+          rw [hAdd 24 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 0 (by decide), hAdd 24 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 0 (by decide)]
+          omega) (by
+          rw [hAdd 16 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 0 (by decide), hAdd 16 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 0 (by decide)]
+          omega) (by
+          rw [hAdd 8 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 0 (by decide), hAdd 8 (by decide)]
+            omega))]
     exact readU64_writeU64_same' _ _ _
   · change sFc.readU64 (fc + 8) = mktArr
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 8 (by decide)]; omega) (by rw [hAdd 32 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 8 (by decide), hAdd 32 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 8 (by decide)]; omega) (by rw [hAdd 24 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 8 (by decide), hAdd 24 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 8 (by decide)]; omega) (by rw [hAdd 16 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 8 (by decide), hAdd 16 (by decide)]; omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 8 (by decide)]
+          omega) (by
+          rw [hAdd 32 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 8 (by decide), hAdd 32 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 8 (by decide)]
+          omega) (by
+          rw [hAdd 24 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 8 (by decide), hAdd 24 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 8 (by decide)]
+          omega) (by
+          rw [hAdd 16 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 8 (by decide), hAdd 16 (by decide)]
+            omega))]
     exact readU64_writeU64_same' _ _ _
   · change sFc.readU64 (fc + 16) = 1
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 16 (by decide)]; omega) (by rw [hAdd 32 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 16 (by decide), hAdd 32 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hAdd 16 (by decide)]; omega) (by rw [hAdd 24 (by decide)]; omega)
-      (Or.inl (by rw [hAdd 16 (by decide), hAdd 24 (by decide)]; omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 16 (by decide)]
+          omega) (by
+          rw [hAdd 32 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 16 (by decide), hAdd 32 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hAdd 16 (by decide)]
+          omega) (by
+          rw [hAdd 24 (by decide)]
+          omega)
+      (Or.inl (by
+            rw [hAdd 16 (by decide), hAdd 24 (by decide)]
+            omega))]
     exact readU64_writeU64_same' _ _ _
-  · rw [hRdDisj _ _ _ _ (by rw [hMkt0]; omega) (by rw [hAdd 32 (by decide)]; omega)
-      (Or.inr (by rw [hMkt0, hAdd 32 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hMkt0]; omega) (by rw [hAdd 24 (by decide)]; omega)
-      (Or.inr (by rw [hMkt0, hAdd 24 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hMkt0]; omega) (by rw [hAdd 16 (by decide)]; omega)
-      (Or.inr (by rw [hMkt0, hAdd 16 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hMkt0]; omega) (by rw [hAdd 8 (by decide)]; omega)
-      (Or.inr (by rw [hMkt0, hAdd 8 (by decide)]; omega))]
-    rw [hRdDisj _ _ _ _ (by rw [hMkt0]; omega) (by rw [hAdd 0 (by decide)]; omega)
-      (Or.inr (by rw [hMkt0, hAdd 0 (by decide)]; omega))]
+  · rw [hRdDisj _ _ _ _ (by
+        rw [hMkt0]
+        omega) (by
+        rw [hAdd 32 (by decide)]
+        omega)
+      (Or.inr (by
+            rw [hMkt0, hAdd 32 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hMkt0]
+          omega) (by
+          rw [hAdd 24 (by decide)]
+          omega)
+      (Or.inr (by
+            rw [hMkt0, hAdd 24 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hMkt0]
+          omega) (by
+          rw [hAdd 16 (by decide)]
+          omega)
+      (Or.inr (by
+            rw [hMkt0, hAdd 16 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hMkt0]
+          omega) (by
+          rw [hAdd 8 (by decide)]
+          omega)
+      (Or.inr (by
+            rw [hMkt0, hAdd 8 (by decide)]
+            omega))]
+    rw [hRdDisj _ _ _ _ (by
+          rw [hMkt0]
+          omega) (by
+          rw [hAdd 0 (by decide)]
+          omega)
+      (Or.inr (by
+            rw [hMkt0, hAdd 0 (by decide)]
+            omega))]
     exact readU64_writeU64_same' _ _ _
 
 end Percolator.Core.Proofs

@@ -58,7 +58,10 @@ private theorem m0_settle_fwd {d m p : Ptr} (pf : PFrame d m p) {s0 s : SvmState
   obtain ⟨s1, hLossOk, hSt1, hMem1⟩ := hMd
   have c1 : Ctx s0 s1 d m p (legPtrAt p 0) D0 M0 H0 L0 := c.stackOnly f hMem1
   have hSp1 : s1.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_trans hSt1.2 hRoom.2
-  have hRoom1 : StackRoom s1 40 := ⟨by have := hRoom.1; have := hSt1.1; omega, hSp1⟩
+  have hRoom1 : StackRoom s1 40 := ⟨(by
+        have := hRoom.1
+        have := hSt1.1
+        omega), hSp1⟩
   have hFwl : ∃ s2, settleFirewallLoss d m p (legPtrAt p 0) 0 1_000_000 true s1 =
       .ok (0, 800_000) s2 ∧ s2.stackSp = s1.stackSp ∧
       Ctx s0 s2 d m p (legPtrAt p 0)
@@ -296,16 +299,38 @@ private theorem m0_settle_fwd {d m p : Ptr} (pf : PFrame d m p) {s0 s : SvmState
       { M0 with buffer := 200_000, cumBadDebtPaid := 800_000, realizedPool := 1_000_000 }
       { H0 with totalLockedMm := 0 } := by
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rw [hEff4]; dsimp only; rw [hMMark]; decide
+    · rw [hEff4]
+      dsimp only
+      rw [hMMark]
+      decide
     · intro b hb
       rcases hb with hEq | hEq
-      · rw [hEq, hEff4]; dsimp only [marginReqNat, adlDustNat, oiOf, rawOf]; rw [hLSide, hMMark, hMMm, hMOiL, hMRawL]; simp only [↓reduceIte]; decide
-      · rw [hEq, hEff4]; dsimp only [marginReqNat, adlDustNat, oiOf, rawOf]; rw [hLSide, hMMark, hMIm, hMOiL, hMRawL]; simp only [↓reduceIte]; decide
-    · rw [hMm4]; dsimp only; rw [hHMm, hLCmm]; decide
-    · rw [hIm4]; dsimp only; rw [hHIm, hLCim]; decide
-    · dsimp only; decide
-    · dsimp only; rw [hHCap]; decide
-  have hRoom4 : StackRoom s4 40 := by rw [StackRoom, hSp4]; exact hRoom1
+      · rw [hEq, hEff4]
+        dsimp only [marginReqNat, adlDustNat, oiOf, rawOf]
+        rw [hLSide, hMMark, hMMm, hMOiL, hMRawL]
+        simp only [↓reduceIte]
+        decide
+      · rw [hEq, hEff4]
+        dsimp only [marginReqNat, adlDustNat, oiOf, rawOf]
+        rw [hLSide, hMMark, hMIm, hMOiL, hMRawL]
+        simp only [↓reduceIte]
+        decide
+    · rw [hMm4]
+      dsimp only
+      rw [hHMm, hLCmm]
+      decide
+    · rw [hIm4]
+      dsimp only
+      rw [hHIm, hLCim]
+      decide
+    · dsimp only
+      decide
+    · dsimp only
+      rw [hHCap]
+      decide
+  have hRoom4 : StackRoom s4 40 := by
+    rw [StackRoom, hSp4]
+    exact hRoom1
   obtain ⟨t, hSyncOk, nM, nI, hStSync, hnM, hnI, cT, _⟩ := syncLegMargins_fwd pf (by decide) 1 c4 hRoom4 hSyncFit4
   have hnMEq : nM = 280_000 := UInt64.toNat_inj.mp (hnM.trans hMm4)
   have hnIEq : nI = 500_000 := UInt64.toNat_inj.mp (hnI.trans hIm4)
@@ -370,7 +395,7 @@ private theorem m0_dispatch_ok :
       (Market.read sPost (m0_localSetup.slots.dataPtr 1)).adlShort = 500_000_000 ∧
       (Leg.read sPost (legPtrAt (m0_localSetup.slots.dataPtr 2) 0)).active = 0 := by
   have S := m0_localSetup
-  have hDisp := dispatch_op12_eq_nv S (by decide) (by decide)
+  have hDisp := dispatch_op12_eq (pid := lPid) S.bounds (by decide) (by decide)
   rw [hDisp]
   have hA0 : S.slots.acct ⟨0, by decide⟩ = Core.Abi.mkLiqDexAcct 1_200_000 200_000 1_000_000 := rfl
   have hA1 : S.slots.acct ⟨1, by decide⟩ = Core.Abi.mkLiqMktAcct 0 1_000_000 := rfl
@@ -394,13 +419,30 @@ private theorem m0_dispatch_ok :
   have f0 := pf.leg (i := 0) (by decide)
   obtain ⟨sClk, _, hClkMem, hClkRoom, cClk, hPre⟩ := liq_prefix_fwd S (by decide) (mode := 0) (by decide)
     (by decide) (by decide) (by decide) rfl rfl rfl rfl
-    (by rw [hA0]; rfl) (by rw [hA1]; rfl) (by rw [hA2]; rfl)
-    (by rw [hA4]; rfl) (by rw [hA5]; rfl) rfl (by decide)
-    (by rw [hA0]; exact hSz0) (by rw [hA1]; exact hSz1) (by rw [hA2]; exact hSz2)
+    (by
+          rw [hA0]
+          rfl) (by
+          rw [hA1]
+          rfl) (by
+          rw [hA2]
+          rfl)
+    (by
+          rw [hA4]
+          rfl) (by
+          rw [hA5]
+          rfl) rfl (by decide)
+    (by
+          rw [hA0]
+          exact hSz0) (by
+          rw [hA1]
+          exact hSz1) (by
+          rw [hA2]
+          exact hSz2)
     (by rw [hA0]) (by rw [hA1]) (by rw [hA2]) (by rw [hA2])
     ⟨hDMag, hDMint, hDVault, hMMag, hMDex, hMSt, hMLast, hMMaxS, hMMid, hMOiL,
       hHMag, hHDex, hLAct, hLMid, hLMkt, hLSide, hLRaw⟩
-  have hPreGoal := hPre (fun dex mkt pfl liqTok mint vaultPda tokProg progId n mode reqQty curSlot mid slotIdx side rawB => do
+  have hPreGoal := hPre (fun dex mkt pfl liqTok mint vaultPda tokProg progId n mode reqQty
+      curSlot mid slotIdx side rawB => do
     let dData := AccountView.dataPtr dex
     let mData := AccountView.dataPtr mkt
     let fData := AccountView.dataPtr pfl
@@ -410,7 +452,9 @@ private theorem m0_dispatch_ok :
     let legLock ← Leg.get_lockedMm lp
     let legMm ← Leg.get_cachedMm lp
     let posPnl ← Leg.get_posPnl lp
-    let rawClose := if shortfall > 0 || (freeCap == 0 && legLock == 0) || reqQty == 0 || reqQty >= rawB then rawB else reqQty
+    let rawClose :=
+      if shortfall > 0 || (freeCap == 0 && legLock == 0) || reqQty == 0 || reqQty >= rawB
+      then rawB else reqQty
     let remRaw := rawB - rawClose
     let mktArr ← stackAlloc 8
     storeU64 mktArr 0 mkt
@@ -452,7 +496,9 @@ private theorem m0_dispatch_ok :
       let remMm ← computeMarginWithAdlFloor remEff oiSide rawSide markP mmBps minMm
       let postAvail := availCap - liqFee
       let postEq ← checkedAdd64 postAvail posPnl
-      SolanaM.require (remCap > 0 && remEff > 0 && postAvail > 0 && postEq >= remMm && remMm >= minMm) PErr.invalidParams
+      SolanaM.require
+        (remCap > 0 && remEff > 0 && postAvail > 0 && postEq >= remMm && remMm >= minMm)
+        PErr.invalidParams
     if liqFee > 0 then
       let feeFree := if liqFee < freeCap then liqFee else freeCap
       let feeLock := liqFee - feeFree
@@ -551,7 +597,10 @@ private theorem m0_dispatch_ok :
       entryK := 0, posPnl := 0, lockedMm := 0, cachedMm := 280_000, cachedIm := 500_000,
       lastRefreshSlot := 1, bankruptMark := 0, postOracle := 1 }
   have hRoomSet : StackRoom sSet 400 :=
-    ⟨by have := hClkRoom.1; have := hStSet.1; omega, Nat.le_trans hStSet.2 hClkRoom.2⟩
+    ⟨(by
+          have := hClkRoom.1
+          have := hStSet.1
+          omega), Nat.le_trans hStSet.2 hClkRoom.2⟩
   have hWallInDirty : ∀ x, Wall (S.slots.dataPtr 0) (S.slots.dataPtr 1) (S.slots.dataPtr 2)
       (legPtrAt (S.slots.dataPtr 2) 0) x → S.slots.inDirtyDataSlots [0, 1, 2] x := by
     intro x hx
@@ -593,7 +642,9 @@ private theorem m0_dispatch_ok :
     intro j hGe hLt
     have hLPre := ((portfolioLayout.readBytes_pre S.slots (i := ⟨2, by decide⟩)
       (S.nonDup ⟨2, by decide⟩) hFitP).2.1 j hLt).symm
-    have hEq := cFc.other_leg pf (by decide) (by rw [u64_ofNat_small_nv j (by omega)]; exact hLt)
+    have hEq := cFc.other_leg pf (by decide) (by
+          rw [u64_ofNat_small_nv j (by omega)]
+          exact hLt)
       (by
         intro h0
         have h0N : (0 : UInt64).toNat = 0 := rfl
@@ -611,7 +662,13 @@ private theorem m0_dispatch_ok :
     rw [hEq2, hA2]
     exact hAct
   have hRoomFc : StackRoom sFc 64 :=
-    ⟨by have := hRoomSet.1; rw [hSpFc]; omega, by have := hRoomSet.2; rw [hSpFc]; omega⟩
+    ⟨(by
+          have := hRoomSet.1
+          rw [hSpFc]
+          omega), (by
+          have := hRoomSet.2
+          rw [hSpFc]
+          omega)⟩
   have hMktKeyFc : readPubkey sFc (AccountView.keyPtr (S.slots.slotPtr 1)) = L1.market := by
     have h1 := (hHdr1.readPubkey (AccountHeaderTactic.bundle_hdr_spanValid S.slots (S.nonDup ⟨1, by decide⟩))
       (off := ABI.accKeyOffset) (by decide)).symm.trans (S.facts 1 (by decide)).key
@@ -619,7 +676,9 @@ private theorem m0_dispatch_ok :
   have hMktOwnFc : readPubkey sFc (AccountView.ownerPtr (S.slots.slotPtr 1)) =
       readPubkey sFc S.slots.progIdPtr := by
     have h1 := (hHdr1.readPubkey (AccountHeaderTactic.bundle_hdr_spanValid S.slots (S.nonDup ⟨1, by decide⟩))
-      (off := ABI.accOwnerOffset) (by decide)).symm.trans ((S.facts 1 (by decide)).owned (by rw [hA1]; rfl))
+      (off := ABI.accOwnerOffset) (by decide)).symm.trans ((S.facts 1 (by decide)).owned (by
+            rw [hA1]
+            rfl))
     exact h1.trans (liq_progId_eq_of_dirty S hFcDirty).symm
   have hMktLenFc : sFc.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) = Market.size := by
     have h1 := (hHdr1.readU64 (AccountHeaderTactic.bundle_hdr_spanValid S.slots (S.nonDup ⟨1, by decide⟩))
@@ -634,8 +693,15 @@ private theorem m0_dispatch_ok :
   have cFr : Ctx S.slots.sPre sFr (S.slots.dataPtr 0) (S.slots.dataPtr 1) (S.slots.dataPtr 2)
       (legPtrAt (S.slots.dataPtr 2) 0) D1 M1 H1 L1 := cFc.stackOnly f0 hMemFr
   have hRoomFr : StackRoom sFr 256 :=
-    ⟨by have := hRoomSet.1; have hSt := hStFr.1; rw [hSpFc] at hSt; omega,
-     Nat.le_trans hStFr.2 (by have := hRoomSet.2; rw [hSpFc]; omega)⟩
+    ⟨(by
+          have := hRoomSet.1
+          have hSt := hStFr.1
+          rw [hSpFc] at hSt
+          omega),
+     Nat.le_trans hStFr.2 (by
+           have := hRoomSet.2
+           rw [hSpFc]
+           omega)⟩
   -- Fee calculation (`maxFee = 50_000`, `availCap = 0`, so `liqFee = 0`)
   have hNotional : ∃ sNot, Math.mulDiv64Ceil 1_000_000 1_000_000 POS_SCALE sFr = .ok 1_000_000 sNot ∧
       StackStep sFr sNot 8 ∧ MemStackOr sFr sNot (fun _ => False) := by
@@ -651,7 +717,10 @@ private theorem m0_dispatch_ok :
   obtain ⟨sNot, hNotOk, hStNot, hMemNot⟩ := hNotional
   have cNot := cFr.stackOnly f0 hMemNot
   have hRoomNot : StackRoom sNot 200 :=
-    ⟨by have := hRoomFr.1; have := hStNot.1; omega, Nat.le_trans hStNot.2 hRoomFr.2⟩
+    ⟨(by
+          have := hRoomFr.1
+          have := hStNot.1
+          omega), Nat.le_trans hStNot.2 hRoomFr.2⟩
   obtain ⟨mf, sFee, hFeeRun, hmfNat, _, hStFee, hMemFee, _⟩ :=
     mulDiv64_succeeds_full 1_000_000 500 BPS_DEN sNot
       (by decide) (by decide) ⟨Nat.le_trans (by decide) hRoomNot.1, hRoomNot.2⟩
@@ -659,22 +728,35 @@ private theorem m0_dispatch_ok :
   subst hmfEq
   have cFee := cNot.stackOnly f0 (memStackOr_false_of_stack hMemFee)
   have hRoomFee : StackRoom sFee 160 :=
-    ⟨by have := hRoomNot.1; have := hStFee.1; omega, Nat.le_trans hStFee.2 hRoomNot.2⟩
+    ⟨(by
+          have := hRoomNot.1
+          have := hStFee.1
+          omega), Nat.le_trans hStFee.2 hRoomNot.2⟩
   -- Mode 0 ADL & OI reduction
   obtain ⟨aL1, sAdl1, hAdl1Ok, haL1, hStA1, hMemA1⟩ :=
     deriveAdl_fwd 1_000_000 1_000_000 ⟨Nat.le_trans (by decide) hRoomFee.1, hRoomFee.2⟩
-  have haL1Eq : aL1 = ADL_ONE := haL1.trans (by unfold deriveAdlVal; decide)
+  have haL1Eq : aL1 = ADL_ONE := haL1.trans (by
+        unfold deriveAdlVal
+        decide)
   subst haL1Eq
   have cA1 := cFee.stackOnly f0 hMemA1
   have hRoomA1 : StackRoom sAdl1 140 :=
-    ⟨by have := hRoomFee.1; have := hStA1.1; omega, Nat.le_trans hStA1.2 hRoomFee.2⟩
+    ⟨(by
+          have := hRoomFee.1
+          have := hStA1.1
+          omega), Nat.le_trans hStA1.2 hRoomFee.2⟩
   obtain ⟨aS1, sAdl2, hAdl2Ok, haS1, hStA2, hMemA2⟩ :=
     deriveAdl_fwd 1_000_000 2_000_000 ⟨Nat.le_trans (by decide) hRoomA1.1, hRoomA1.2⟩
-  have haS1Eq : aS1 = 500_000_000 := haS1.trans (by unfold deriveAdlVal; decide)
+  have haS1Eq : aS1 = 500_000_000 := haS1.trans (by
+        unfold deriveAdlVal
+        decide)
   subst haS1Eq
   have cA2 := cA1.stackOnly f0 hMemA2
   have hRoomA2 : StackRoom sAdl2 120 :=
-    ⟨by have := hRoomA1.1; have := hStA2.1; omega, Nat.le_trans hStA2.2 hRoomA1.2⟩
+    ⟨(by
+          have := hRoomA1.1
+          have := hStA2.1
+          omega), Nat.le_trans hStA2.2 hRoomA1.2⟩
   -- Set oiLong, oiShort, rawBasisLong, rawBasisShort, adlLong, adlShort
   let M2 : Market := { M1 with
       oiLong := 1_000_000, oiShort := 1_000_000,
@@ -707,18 +789,28 @@ private theorem m0_dispatch_ok :
     have hRoomT4 : StackRoom t4 120 := hRoomA2
     obtain ⟨aL2, t5, hAdlL2, haL2, hStL2, hMemL2⟩ :=
       deriveAdl_fwd 1_000_000 1_000_000 ⟨Nat.le_trans (by decide) hRoomT4.1, hRoomT4.2⟩
-    have haL2Eq : aL2 = ADL_ONE := haL2.trans (by unfold deriveAdlVal; decide)
+    have haL2Eq : aL2 = ADL_ONE := haL2.trans (by
+          unfold deriveAdlVal
+          decide)
     subst haL2Eq
     have cM5 := cM4.stackOnly f0 hMemL2
     have hR5 := Market.read_after_set_adlLong (S.slots.dataPtr 1) ADL_ONE t5 _ f0.vm rfl
     have cM6 := cM5.wM f0 (by decide) (by decide) (hR5.1.trans (by rw [cM5.rm])) hR5.2
     let t6 := t5.writeU64 (S.slots.dataPtr 1 + Market.adlLongOff) ADL_ONE
     have hRoomT6 : StackRoom t6 100 :=
-      ⟨by change 100 ≤ t5.stackSp.toNat; have := hRoomT4.1; have := hStL2.1; omega,
-        by change t5.stackSp.toNat ≤ _; exact Nat.le_trans hStL2.2 hRoomT4.2⟩
+      ⟨(by
+            change 100 ≤ t5.stackSp.toNat
+            have := hRoomT4.1
+            have := hStL2.1
+            omega),
+        (by
+              change t5.stackSp.toNat ≤ _
+              exact Nat.le_trans hStL2.2 hRoomT4.2)⟩
     obtain ⟨aS2, t7, hAdlS2, haS2, hStS2, hMemS2⟩ :=
       deriveAdl_fwd 1_000_000 2_000_000 ⟨Nat.le_trans (by decide) hRoomT6.1, hRoomT6.2⟩
-    have haS2Eq : aS2 = 500_000_000 := haS2.trans (by unfold deriveAdlVal; decide)
+    have haS2Eq : aS2 = 500_000_000 := haS2.trans (by
+          unfold deriveAdlVal
+          decide)
     subst haS2Eq
     have cM7 := cM6.stackOnly f0 hMemS2
     have hR6 := Market.read_after_set_adlShort (S.slots.dataPtr 1) 500_000_000 t7 _ f0.vm rfl
@@ -734,8 +826,14 @@ private theorem m0_dispatch_ok :
       cases m
       rfl
     have cM8' := (hM2Eq M1) ▸ cM8
-    refine ⟨_, ?_, ⟨by change 80 ≤ t7.stackSp.toNat; have := hRoomT6.1; have := hStS2.1; omega,
-      by change t7.stackSp.toNat ≤ _; exact Nat.le_trans hStS2.2 hRoomT6.2⟩, cM8'⟩
+    refine ⟨_, ?_, ⟨(by
+          change 80 ≤ t7.stackSp.toNat
+          have := hRoomT6.1
+          have := hStS2.1
+          omega),
+      (by
+            change t7.stackSp.toNat ≤ _
+            exact Nat.le_trans hStS2.2 hRoomT6.2)⟩, cM8'⟩
     change (do
       Market.set_oiLong (S.slots.dataPtr 1) 1_000_000
       Market.set_oiShort (S.slots.dataPtr 1) 1_000_000
@@ -796,7 +894,9 @@ private theorem m0_dispatch_ok :
     · rw [hH1Cap, hH1Lk]
       decide
   obtain ⟨sDeb, hDebOk, _, cDeb⟩ := debitLegRaw_fwd pf (by decide) 1 1_000_000 cMkt
-    ⟨Nat.le_trans (by decide) hRoomMkt.1, hRoomMkt.2⟩ (fun _ => by rw [show M2.activeLegs = 2 from hMActL]; decide)
+    ⟨Nat.le_trans (by decide) hRoomMkt.1, hRoomMkt.2⟩ (fun _ => (by
+          rw [show M2.activeLegs = 2 from hMActL]
+          decide))
     hDebSync
   obtain ⟨sPost, hFreeOk, hRel⟩ := freeLegIfEmpty_fwd pf 0 (by decide) sDeb
   have hMktPost : Market.read sPost (S.slots.dataPtr 1) = debitMkt M2 L1 1_000_000 := by
@@ -832,7 +932,9 @@ private theorem m0_dispatch_ok :
       · unfold refLeg syncLeg lockRebal marginOf
         rw [hMmZ, hDebLegEq, hH1Cap, hL1Lk]
         decide
-    have hZ := hRel.clear (by rw [cDeb.rl]; exact hRelPre)
+    have hZ := hRel.clear (by
+          rw [cDeb.rl]
+          exact hRelPre)
     exact congrArg Leg.active hZ
   have hDirtyPost : MemStackOr S.slots.sPre sPost (S.slots.inDirtyDataSlots [0, 1, 2]) := by
     have hFreeMem : MemStackOr sDeb sPost (S.slots.inDirtyDataSlots [0, 1, 2]) := by
@@ -979,18 +1081,18 @@ theorem m0_commit_facts :
   have S := m0_localSetup
   obtain ⟨sPost, hDisp, hDirty, hMSt, hMBuf, hMRawL, hMAdlS, hLAct0⟩ := m0_dispatch_ok
   have hOk : coreOk m0Chain lPid m0Metas [] (liquidateIx 0 0) = true :=
-    coreOk_eq_true_iff_nv.mpr ⟨sPost, hDisp⟩
-  have hRunCore := runCore_eq_commitTx_nv hDisp
+    coreOk_eq_true_iff.mpr ⟨sPost, hDisp⟩
+  have hRunCore := runCore_eq_commitTx hDisp
   obtain ⟨dex, mkt, pfl, liqTok, mint, vault, tok, rest, d', m', p', fee, hMs, _, _, _,
     hd', hm', hp', _, _, _, _, hVbEq, hFee0, hBuckImp, _⟩ :=
     liquidateBooksAndCustody_proved m0Chain lPid m0Metas [] (liquidateIx 0 0)
-      S m0_vaultLive (by decide +kernel) (by decide) (by decide) hOk
+      S.bounds m0_vaultLive (by decide +kernel) (by decide) (by decide) hOk
   simp only [m0Metas, liquidateMode0Metas, List.map_nil, List.append_nil, List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
   obtain ⟨dex2, mkt2, pfl2, liqTok2, mint2, vault2, tok2, rest2, d2', m2', hMs2, hd2', hm2',
     _, hBadEq, _, _, _, _, _, _, hSolImp, hAdlCap, _, hM0Adl⟩ :=
     liquidateBankruptSolvencyAndAdlBound_proved m0Chain lPid m0Metas [] (liquidateIx 0 0)
-      S m0_vaultLive (by decide +kernel) (by decide) (by decide) hOk
+      S.bounds m0_vaultLive (by decide +kernel) (by decide) (by decide) hOk
   simp only [m0Metas, liquidateMode0Metas, List.map_nil, List.append_nil, List.cons.injEq] at hMs2
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs2
   have hdEq : d2' = d' := Option.some.inj (hd2'.symm.trans hd')
@@ -1000,9 +1102,13 @@ theorem m0_commit_facts :
   have hD0Eq : m0Chain.acctOrEmpty lDexK = Core.Abi.mkLiqDexAcct 1_200_000 200_000 1_000_000 := rfl
   have hP0Eq : m0Chain.acctOrEmpty lPflK = Core.Abi.mkLiqVictimPflAcct 0 200_000 10_000_000_000 := rfl
   have hCons0 : dexBucketsConserved (Dex.readBytes (m0Chain.acctOrEmpty lDexK).data) := by
-    rw [hD0Eq]; unfold dexBucketsConserved; decide +kernel
+    rw [hD0Eq]
+    unfold dexBucketsConserved dexBucketSum
+    decide +kernel
   have hSol0 : dexSolvent (Dex.readBytes (m0Chain.acctOrEmpty lDexK).data) := by
-    rw [hD0Eq]; unfold dexSolvent; decide +kernel
+    rw [hD0Eq]
+    unfold dexSolvent
+    decide +kernel
   have hP := m0_data_props
   have rb1 : SlotReadback S.slots sPost ⟨1, by decide⟩ :=
     (readback_of_header ⟨S.nonDup ⟨1, by decide⟩, S.metaWritable ⟨1, by decide⟩ rfl⟩
@@ -1022,16 +1128,26 @@ theorem m0_commit_facts :
     have hpEq : p2' = p' := Option.some.inj (hp2'.symm.trans hp')
     subst p2'
     exact hLegs.1 0 (by decide)
-  have hMSt' : (Market.readBytes m'.data).status = STATUS_ACTIVE := by rw [hMktPostEq]; exact hMSt
+  have hMSt' : (Market.readBytes m'.data).status = STATUS_ACTIVE := by
+    rw [hMktPostEq]
+    exact hMSt
   have hAdlAct := hM0Adl (by decide) hMSt'
   have hFeeZ : fee = 0 := hFee0 (by decide)
   rw [hFeeZ, UInt64.sub_zero, hD0Eq] at hVbEq
   refine ⟨d', m', p', hOk, hd', hm', hp',
-    by rw [hLeg0PostEq]; exact hLAct0,
+    (by
+          rw [hLeg0PostEq]
+          exact hLAct0),
     hMSt',
-    by rw [hMktPostEq]; exact hMBuf,
-    by rw [hMktPostEq]; exact hMRawL,
-    by rw [hMktPostEq]; exact hMAdlS,
+    (by
+          rw [hMktPostEq]
+          exact hMBuf),
+    (by
+          rw [hMktPostEq]
+          exact hMRawL),
+    (by
+          rw [hMktPostEq]
+          exact hMAdlS),
     hM0Eq ▸ hBadEq,
     hAdlAct.2.2.2.1,
     hAdlAct.2.2.2.2.1,
@@ -1059,7 +1175,7 @@ theorem liquidateBankruptSolvencyAndAdlBoundNV_proved : LiquidateBankruptSolvenc
   obtain ⟨d', m', p', hOk, hd', hm', hp', _, hSt', hBuf', _, hAdlS', hBadEq, hAdlIdx, hAdlL, _, hCons', hSol'⟩ :=
     m0_commit_facts
   have hCons0 : dexBucketsConserved (Dex.readBytes (Core.Abi.mkLiqDexAcct 1_200_000 200_000 1_000_000).data) := by
-    unfold dexBucketsConserved
+    unfold dexBucketsConserved dexBucketSum
     decide +kernel
   have hBufLt : (Market.readBytes m'.data).buffer <
       (Market.readBytes (Core.Abi.mkLiqMktAcct 0 1_000_000).data).buffer := by
@@ -1072,6 +1188,10 @@ theorem liquidateBankruptSolvencyAndAdlBoundNV_proved : LiquidateBankruptSolvenc
     d', m', p',
     m0_localSetup, m0_vaultLive, by decide +kernel, by decide, by decide, by decide,
     rfl, rfl, rfl, hCons0, hOk, hd', hm', hp', hSt', hBufLt, hBadEq,
-    by rw [hAdlS']; decide, by rw [hAdlS']; decide, hAdlIdx, hAdlL, hCons', hSol'⟩
+    (by
+          rw [hAdlS']
+          decide), (by
+          rw [hAdlS']
+          decide), hAdlIdx, hAdlL, hCons', hSol'⟩
 
 end Percolator.Core.Proofs

@@ -44,10 +44,10 @@ private theorem m1_commit_facts :
   have S := m1_localSetup [lLiqOwnK]
   obtain ⟨sPost, hDispOk, hDirty, hVBal, hL2Act, hL7Raw⟩ := m1_dispatch_ok
   have hOk : coreOk m1Chain lPid m1Metas [lLiqOwnK] (liquidateIx 1 0) = true :=
-    coreOk_eq_true_iff_nv.mpr ⟨sPost, hDispOk⟩
-  have hRun := runCore_eq_commitTx_nv hDispOk
+    coreOk_eq_true_iff.mpr ⟨sPost, hDispOk⟩
+  have hRun := runCore_eq_commitTx hDispOk
   have hM1Auth := liquidateMode1AuthAndBoundary_proved m1Chain lPid m1Metas [lLiqOwnK]
-    (liquidateIx 1 0) S m1_vaultLive (by decide +kernel) (by decide) (by decide) (by decide) hOk
+    (liquidateIx 1 0) S.bounds m1_vaultLive (by decide +kernel) (by decide) (by decide) (by decide) hOk
   obtain ⟨dex, mkt, pfl, liqTok, mint, vault, tok, liqPfl, liqOwner, rest, lp0, d', m', p', lp',
     hMs1, _, _, _, _, _, _, _, _, _, hd'1, hm'1, hp'1, hlp'1,
     _, _, _, hBufEq, hBadEq, _⟩ := hM1Auth
@@ -55,7 +55,7 @@ private theorem m1_commit_facts :
     List.cons_append, List.nil_append, List.cons.injEq] at hMs1
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs1
   have hCust := liquidateBooksAndCustody_proved m1Chain lPid m1Metas [lLiqOwnK] (liquidateIx 1 0)
-    S m1_vaultLive (by decide +kernel) (by decide) (by decide) hOk
+    S.bounds m1_vaultLive (by decide +kernel) (by decide) (by decide) hOk
   obtain ⟨dex2, mkt2, pfl2, liqTok2, mint2, vault2, tok2, rest2, d'2, m'2, p'2, fee,
     hMs2, _, _, _, hd'2, hm'2, hp'2, _, _, _, _, hVBalSub, _, hConsImpl,
     _, _, _, _, _, _, _, _, _, _, _, hSpl⟩ := hCust
@@ -201,7 +201,7 @@ theorem liquidateBooksAndCustodyNV_proved : LiquidateBooksAndCustodyNV := by
     m0_localSetup, m0_vaultLive, by decide +kernel, by decide, by decide, by decide,
     rfl, rfl, rfl,
     by
-      unfold dexBucketsConserved
+      unfold dexBucketsConserved dexBucketSum
       decide +kernel,
     hOk0, hd0', hm0', hp0', hVB0, hCons0', hAct0,
     m1_localSetup [lLiqOwnK], m1_vaultLive, by decide, by decide, by decide, by decide,
@@ -222,7 +222,7 @@ theorem liquidateRejectsInvalidNV_proved : LiquidateRejectsInvalidNV := by
     ⟨lDexK, true⟩ ⟨lMktK, true⟩ ⟨lPflK, true⟩ ⟨lDestK, true⟩ ⟨lMintK, false⟩
     ⟨lVaultK, true⟩ ⟨splTokenProgId, false⟩ [⟨lLiqPflK, true⟩, ⟨lLiqOwnK, false⟩]
     [] (liquidateIx 1 0)
-    (hMsEq ▸ m1_localSetup []) (hMsEq ▸ m1_vaultLive) (by decide +kernel) (by decide) (by decide)
+    (hMsEq ▸ (m1_localSetup []).bounds) (hMsEq ▸ m1_vaultLive) (by decide +kernel) (by decide) (by decide)
     (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨by decide, fun _ _ _ _ hMem => by
       exact List.not_mem_nil hMem⟩)))))
   rw [hMsEq] at hUnsig

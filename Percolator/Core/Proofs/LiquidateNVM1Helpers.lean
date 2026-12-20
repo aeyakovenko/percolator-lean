@@ -80,11 +80,6 @@ theorem PlainPres.sub (p o d e : UInt64) : PlainPres (subU64At p o d e) := by
   obtain ⟨_, _, _, rfl⟩ := (subU64At_ok_iff ..).mp h
   exact PlainState.refl _
 
-theorem PlainPres.add (p o d : UInt64) : PlainPres (addU64At p o d) := by
-  intro s r t h
-  obtain ⟨_, _, _, rfl⟩ := (addU64At_ok_iff ..).mp h
-  exact PlainState.refl _
-
 theorem PlainPres.addErr (p o d e : UInt64) : PlainPres (addU64AtErr p o d e) := by
   intro s r t h
   obtain ⟨_, _, _, rfl⟩ := (addU64AtErr_ok_iff ..).mp h
@@ -118,7 +113,6 @@ macro "plain_pres" " [" rules:term,* "]" : tactic => `(tactic| repeat' first
     | exact PlainPres.store8 _ _ _
     | exact PlainPres.alloc _
     | exact PlainPres.sub _ _ _ _
-    | exact PlainPres.add _ _ _
     | exact PlainPres.addErr _ _ _ _
     | exact PlainPres.clock _
     $[| exact $rules]*
@@ -146,16 +140,10 @@ theorem settleAndRefreshLeg_plain {d m p i cur : UInt64} {ab : Bool} {s t : SvmS
     plain_pres [sync_plain_pres _ _ _ _, winner_plain_pres _ _ _ _, firewall_plain_pres _ _ _ _ _ _ _]
   exact hp s r t h
 
-private theorem findMktArr_plain (a k i c : UInt64) : PlainPres (findMktInArrLoop a k i c) :=
-  PlainPres.of_pureM (Percolator.Verify.AbstractTradeAndLiqSpecs.findMktInArrLoop_pure a k i c)
-
-private theorem findMktTrail_plain (c k r : UInt64) : PlainPres (findMktInTrailLoop c k r) :=
-  PlainPres.of_pureM (fun _ _ _ h => (Percolator.Verify.AbstractTradeAndLiqSpecs.findMktInTrailLoop_readback h).1)
-
 theorem freshLoop_plain_pres (pf fc cur idx : UInt64) (rl : Bool) :
     PlainPres (checkAllLegsFreshLoop pf fc cur idx rl) := by
   rw [checkAllLegsFreshLoop]
-  plain_pres [findMktArr_plain _ _ _ _, findMktTrail_plain _ _ _, freshLoop_plain_pres pf fc cur (idx + 1) rl]
+  plain_pres [freshLoop_plain_pres pf fc cur (idx + 1) rl]
 termination_by MAX_LEGS.toNat - idx.toNat
 decreasing_by
   all_goals
@@ -233,7 +221,7 @@ theorem m1_data_props :
       (Core.Abi.mkTokAcct lDestK lLiqOwnK 0) lMintK lVaultK 50_000 6 := by
   dsimp only
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · unfold dexBucketsConserved
+  · unfold dexBucketsConserved dexBucketSum
     decide +kernel
   · decide +kernel
   · decide +kernel
@@ -266,7 +254,9 @@ theorem findLegLoop_idle_nv (p mid : Ptr) (s : SvmState)
     have hNext : UInt64.ofNat (8 - (k + 1)) + 1 = UInt64.ofNat (8 - k) := by
       apply UInt64.toNat_inj.mp
       have h1 : (1 : UInt64).toNat = 1 := rfl
-      rw [u64_add_toNat_noWrap (by rw [u64_ofNat_small_nv _ (by omega)]; omega),
+      rw [u64_add_toNat_noWrap (by
+            rw [u64_ofNat_small_nv _ (by omega)]
+            omega),
         u64_ofNat_small_nv _ (by omega), u64_ofNat_small_nv _ (by omega)]
       omega
     unfold findLegLoop
@@ -341,8 +331,12 @@ theorem leg_read_after_pubkeyCopy_nv {lp src : Ptr} {s : SvmState}
     have hRdW (st : SvmState) (k1 k2 : UInt64) (v : UInt64) (hk1 : k1.toNat ≤ 24) (hk2 : k2.toNat ≤ 24) :
         (st.writeU64 (dst + k1) v).readU64 (src + k2) = st.readU64 (src + k2) :=
       readU64_writeU64_disjoint_span st (dst + k1) (src + k2) v
-        (by have := u64_add_toNat_noWrap (a := dst) (b := k1) (by omega); omega)
-        (by have := u64_add_toNat_noWrap (a := src) (b := k2) (by omega); omega)
+        (by
+              have := u64_add_toNat_noWrap (a := dst) (b := k1) (by omega)
+              omega)
+        (by
+              have := u64_add_toNat_noWrap (a := src) (b := k2) (by omega)
+              omega)
         (hDsp k1 k2 hk1 hk2)
     have hRdW0 (st : SvmState) (k2 : UInt64) (v : UInt64) (hk2 : k2.toNat ≤ 24) :
         (st.writeU64 dst v).readU64 (src + k2) = st.readU64 (src + k2) := by
@@ -429,7 +423,9 @@ theorem m1_alloc_taker_leg_fwd {d m p keyPtr : Ptr} (pf : PFrame d m p) {s0 s : 
     have hDisjOff (off sz : UInt64) (hFit : off.toNat + sz.toNat ≤ 104) {x : Ptr}
         (hx : inSpan keyPtr 32 x) : ¬ inSpan (lp + off) sz x := by
       intro hIn
-      have hNW : lp.toNat + off.toNat < 2 ^ 64 := by have := f0.vl.2; omega
+      have hNW : lp.toNat + off.toNat < 2 ^ 64 := by
+        have := f0.vl.2
+        omega
       have hAdd := u64_add_toNat_noWrap hNW
       have a1 : keyPtr.toNat ≤ x.toNat ∧ x.toNat < keyPtr.toNat + 32 := hx
       have a2 : (lp + off).toNat ≤ x.toNat ∧ x.toNat < (lp + off).toNat + sz.toNat := hIn
@@ -437,7 +433,9 @@ theorem m1_alloc_taker_leg_fwd {d m p keyPtr : Ptr} (pf : PFrame d m p) {s0 s : 
       · omega
       · omega
     have hEq := readPubkey_eq_of_memEqRange hKeyNW (s1 := s3) (s2 := s) fun x hx => by
-      have hNotStk : ¬ x.toNat < STACK_MEM_HI.toNat := by have := hx.1; omega
+      have hNotStk : ¬ x.toNat < STACK_MEM_HI.toNat := by
+        have := hx.1
+        omega
       have h1 := hR1.2 x (fun hBad => by
         rcases hBad with hStk | ⟨f, hf, hIn⟩
         · exact hNotStk hStk
@@ -688,7 +686,11 @@ theorem m1_credit_taker_fwd {d m p : Ptr} (pf : PFrame d m p) {s0 s : SvmState}
     have h1 := hRoom.1
     have h2 := hSt1.1
     have h3 := hSt1.2
-    exact ⟨by change 40 ≤ s1.stackSp.toNat; omega, by change s1.stackSp.toNat ≤ _; exact Nat.le_trans h3 hRoom.2⟩
+    exact ⟨(by
+          change 40 ≤ s1.stackSp.toNat
+          omega), (by
+          change s1.stackSp.toNat ≤ _
+          exact Nat.le_trans h3 hRoom.2)⟩
   obtain ⟨sCr, hSyncOk, nM2, nI2, hSt2, hNM2, hNI2, cCr, _⟩ := syncLegMargins_fwd pf (by decide) 1 c5' hRoom5 hSync5
   have hNM2Eq : nM2 = 280_000 := UInt64.toNat_inj.mp (hNM2.trans hMm5)
   have hNI2Eq : nI2 = 500_000 := UInt64.toNat_inj.mp (hNI2.trans hIm5)

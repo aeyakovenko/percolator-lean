@@ -1,4 +1,4 @@
-import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -44,10 +44,9 @@ def liquidateIx (mode : UInt8) (reqQty : UInt64) : ByteArray :=
     , ((reqQty >>> 32) &&& 0xFF).toUInt8, ((reqQty >>> 40) &&& 0xFF).toUInt8
     , ((reqQty >>> 48) &&& 0xFF).toUInt8, ((reqQty >>> 56) &&& 0xFF).toUInt8 ]⟩
 
-/-- Exact 5-bucket DEX conservation (`C + I + R + F + B = V`). -/
+/-- Exact 5-bucket DEX conservation (`C + I + R + F + B = V`), reusing `dexBucketSum`. -/
 def dexBucketsConserved (d : Dex) : Prop :=
-  d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
-    d.totalRewards.toNat + d.totalBuffer.toNat = d.vaultBalance.toNat
+  dexBucketSum d = d.vaultBalance.toNat
 
 /-- Derived ADL index (`[0, ADL_ONE]`) for open interest `oi` and raw basis `raw`:
     equals `ADL_ONE` when `raw = 0` or `raw ≤ oi`, and `⌊ADL_ONE * oi / raw⌋` otherwise. -/
@@ -93,7 +92,7 @@ def LiqSettledUnderMargin (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg :
     strict Mode-1/Mode-0 bankruptcy separation (`ix[1] = 1 ↔ shortfall = 0`). -/
 def LiquidateRequiresUnderMarginAndFresh : Prop :=
   ∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid →
+    AgaveTxBounds c ms sg ix →
     0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
     coreOk c pid ms sg ix = true →
     ∃ dex mkt pfl liqTok mint vault tok rest i,
@@ -127,7 +126,7 @@ def LiquidateRequiresUnderMarginAndFresh : Prop :=
     `Dex.totalRewards` untouched, and preserves 5-bucket DEX conservation. -/
 def LiquidateMode1AuthAndBoundary : Prop :=
   ∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    AgaveTxBounds c ms sg ix → VaultLive c ms → pid ≠ splToken2022ProgId →
     0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate → byteArrayRead ix 1 = 1 →
     coreOk c pid ms sg ix = true →
     ∃ dex mkt pfl liqTok mint vault tok liqPfl liqOwner rest lp0 d' m' p' lp',
@@ -164,7 +163,7 @@ def LiquidateMode1AuthAndBoundary : Prop :=
     unconditional frame on every untouched account. -/
 def LiquidateBooksAndCustody : Prop :=
   ∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    AgaveTxBounds c ms sg ix → VaultLive c ms → pid ≠ splToken2022ProgId →
     0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
     coreOk c pid ms sg ix = true →
     ∃ dex mkt pfl liqTok mint vault tok rest d' m' p' fee,
@@ -214,7 +213,7 @@ def LiquidateRejectsInvalid : Prop :=
   ∀ c pid dex mkt pfl liqTok mint vault tok rest sg ix,
     let ms := dex :: mkt :: pfl :: liqTok :: mint :: vault :: tok :: rest
     let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
-    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    AgaveTxBounds c ms sg ix → VaultLive c ms → pid ≠ splToken2022ProgId →
     0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
     (1 < byteArrayRead ix 1 ∨
       liqTok.key = vault.key ∨
@@ -247,7 +246,7 @@ def LiquidateRejectsInvalid : Prop :=
          `STATUS_WINDDOWN`), and zero healthy same-side wipeout if `minOi` hits `0`. -/
 def LiquidateBankruptSolvencyAndAdlBound : Prop :=
   ∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
+    AgaveTxBounds c ms sg ix → VaultLive c ms → pid ≠ splToken2022ProgId →
     0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
     coreOk c pid ms sg ix = true →
     ∃ dex mkt pfl liqTok mint vault tok rest d' m',

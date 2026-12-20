@@ -5,6 +5,7 @@ import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.WindDown
 import Percolator.Core.Audit.TradeAndLiq
+import Percolator.Core.Audit.Liquidate
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -134,6 +135,8 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   RefreshLegSafetyAndFrame ∧ RefreshLegRejectsResolved ∧
   TradeAuthSolvencyAndFrame ∧ TradeRejectsUnsignedOrAliased ∧
   TradeWithMatcherAuthSolvencyAndFrame ∧ TradeWithMatcherRejectsUnsignedOrBadMatcher ∧
+  LiquidateRequiresUnderMarginAndFresh ∧ LiquidateMode1AuthAndBoundary ∧
+  LiquidateBooksAndCustody ∧ LiquidateRejectsInvalid ∧ LiquidateBankruptSolvencyAndAdlBound ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
@@ -152,6 +155,8 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   ClaimResolvedPayoutAndSolvencyNV ∧ ClaimResolvedRejectsNonResolvedNV ∧
   RefreshLegSafetyAndFrameNV ∧ RefreshLegRejectsResolvedNV ∧
   TradeAuthSolvencyAndFrameNV ∧ TradeRejectsUnsignedOrAliasedNV ∧
-  TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV
+  TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV ∧
+  LiquidateRequiresUnderMarginAndFreshNV ∧ LiquidateMode1AuthAndBoundaryNV ∧
+  LiquidateBooksAndCustodyNV ∧ LiquidateRejectsInvalidNV ∧ LiquidateBankruptSolvencyAndAdlBoundNV
 
 end Percolator.Core.Audit
