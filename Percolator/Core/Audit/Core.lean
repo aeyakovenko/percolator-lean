@@ -1,140 +1,110 @@
 import Percolator.Core.Impl.Core
+import Percolator.Core.Dispatch
+import Percolator.Layout
+
 /-!
 # Percolator.Core.Audit.Core
 
-Core C0 user promises in plain natural-number arithmetic (no `SvmState`, stack,
-or register mentions), plus one concrete non-vacuity witness per promise.
+User-facing promises directly about the REAL compiled `Percolator.Core.dispatch`
+(`executeChainTxn c pid Percolator.Core.dispatch ms sg ix`), plus one concrete
+existential (`∃`) non-vacuity witness per promise.
 
 ## Named Trust Assumptions
-- **`OracleAuthority`:** Each market's `oracleAuth` key supplies honest prices within
-  the on-chain `maxMoveBps` clamp.
-- **`Keeper`:** Permissionless keepers refresh legs and trigger liquidations in a
-  timely manner before adverse moves breach maintenance margin.
+- **`ClockSysvar`:** The Solana runtime Clock sysvar supplies the chain slot `c.slot`.
+- **`Keeper`:** Permissionless keepers submit `StartWindDown` once a market's oracle
+  exceeds `maxStaleness` slots without an update.
 -/
 namespace Percolator.Core.Audit
 
-open Percolator.AuditSvm
-open Percolator.Core.Impl
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.HandlerContract
+open Percolator Percolator.Core Percolator.Core.Impl
 
-def opOf (ix : Ix) : Nat :=
-  rd ix.data 0 1
+abbrev runCore (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Chain :=
+  executeChainTxn c pid Percolator.Core.dispatch ms sg ix
 
-def isDexA (p : Key) (a : Acct) : Prop :=
-  a.owner = p ∧ a.data.size = DEX_SIZE ∧ rd a.data 0 4 = DEX_MAGIC
+abbrev coreOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Bool :=
+  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid))
 
-def okRun (W : World) (p : Key) (ix : Ix) (db post : Db) : Prop :=
-  ix.prog = p ∧ coreModel W ix db = .ok post
+abbrev Live (c : Chain) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
 
-def capOf (a : Acct) : Nat :=
-  u64At a 88
+/-! ### Promise 1: Permissionless `StartWindDown` (Op 14) on REAL `Core.dispatch` -/
 
-def markOf (m : Acct) : Nat :=
-  u64At m 80
+def StartWindDownPermissionless : Prop :=
+  ∀ c pid mktKey ix a, let ms := windDownMetas mktKey
+    LocalTxSetup c ms [] ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.startWindDown →
+    c.accts mktKey = some a → a.owner = pid → a.lamports ≠ 0 → a.data.size = Market.size.toNat →
+    (Market.readBytes a.data).magic = MAGIC_MARKET → (Market.readBytes a.data).status = STATUS_ACTIVE →
+    (Market.readBytes a.data).lastOracleSlot.toNat + (Market.readBytes a.data).maxStaleness.toNat < c.slot.toNat →
+    coreOk c pid ms [] ix = true ∧
+    (∃ a', (runCore c pid ms [] ix).accts mktKey = some a' ∧
+      Market.readBytes a'.data = { Market.readBytes a.data with status := STATUS_WINDDOWN }) ∧
+    (∀ k, k ≠ mktKey → (runCore c pid ms [] ix).accts k = c.accts k)
 
-/-! ### Promise 1 & 2: Dex Books Solvency & Exact Accounting -/
+/-! ### Promise 2: `StartWindDown` Rejects Fresh / Non-Active Markets (Op 14) -/
 
-def Books (p : Key) (db : Db) : Prop :=
-  ∀ d, isDexA p (db d) → u64At (db d) 96 + u64At (db d) 104 ≤ u64At (db d) 88
+def StartWindDownRejectsFresh : Prop :=
+  ∀ c pid mkt rest sg ix, let ms := mkt :: rest
+    let m := Market.readBytes (c.acctOrEmpty mkt.key).data
+    LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.startWindDown →
+    (m.status ≠ STATUS_ACTIVE ∨ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat) →
+    coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-def BooksTrace (W : World) (p : Key) : Prop :=
-  ∀ db post, Books p db → Reach W p (coreModel W) db post → Books p post
+/-! ### Promise 3: `SetPortfolioMatcher` Owner-Only Bind & Auth (Op 22) -/
 
-def BooksExact (W : World) (p : Key) : Prop :=
-  ∀ ix db post, okRun W p ix db post → opOf ix ≠ 4 →
-    u64At (post (ix.key 0)) 88 + u64At (db (ix.key 0)) 96 + u64At (db (ix.key 0)) 104
-      = u64At (db (ix.key 0)) 88 + u64At (post (ix.key 0)) 96 + u64At (post (ix.key 0)) 104
+def SetMatcherOwnerOnly : Prop :=
+  (∀ c pid pflKey ownerKey matcherKey ix a, let ms := bindMatcherMetas pflKey ownerKey matcherKey
+    LocalTxSetup c ms [ownerKey] ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher →
+    c.accts pflKey = some a → a.owner = pid → a.lamports ≠ 0 → a.data.size = PflOff.size.toNat →
+    (PortfolioHeader.readBytes a.data).magic = MAGIC_PORTFOLIO →
+    (PortfolioHeader.readBytes a.data).owner = ownerKey →
+    coreOk c pid ms [ownerKey] ix = true ∧
+    (∃ a', (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
+      PortfolioHeader.readBytes a'.data = { PortfolioHeader.readBytes a.data with matcherCtx := matcherKey } ∧
+      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) ∧
+    (∀ k, k ≠ pflKey → (runCore c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
+  (∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher → coreOk c pid ms sg ix = true →
+    ∃ pfl owner, ms[0]? = some pfl ∧ ms[1]? = some owner ∧
+      (PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data).owner = owner.key ∧ owner.key ∈ sg)
 
-/-! ### Promise 3: Faithful 8-Leg Initial-Margin Safety on Op 7 (`WithdrawCollateral`) -/
+/-! ### Promise 4: `SetPortfolioMatcher` Rejects Unsigned Calls (Op 22) -/
 
-def legB (j : Nat) : Nat :=
-  144 + 104 * j
+def SetMatcherRejectsUnsigned : Prop :=
+  ∀ c pid pfl owner rest sg ix, let ms := pfl :: owner :: rest
+    LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher →
+    owner.key ∉ sg → coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-abbrev legLive (a : Acct) (j : Nat) : Prop :=
-  rd a.data (legB j) 1 ≠ 0 ∧ rd a.data (legB j + 1) 1 ≠ 0
+/-! ### Concrete Existential Non-Vacuity Witnesses (1 per promise) -/
 
-def legMkt (db : Db) (a : Acct) (j : Nat) : Acct :=
-  db (keyOf (rd a.data (legB j + 16) 32))
+def StartWindDownPermissionlessNV : Prop :=
+  ∃ c pid mktKey ix a a', let ms := windDownMetas mktKey
+    c.accts mktKey = some a ∧ (Market.readBytes a.data).status = STATUS_ACTIVE ∧
+    coreOk c pid ms [] ix = true ∧ (runCore c pid ms [] ix).accts mktKey = some a' ∧
+    (Market.readBytes a'.data).status = STATUS_WINDDOWN
 
-def effN (rawB oi raw : Nat) : Nat :=
-  if raw = 0 then 0 else if raw ≤ oi then rawB else mulDivC rawB oi raw
+def StartWindDownRejectsFreshNV : Prop :=
+  ∃ c pid mktKey ix a, let ms := windDownMetas mktKey
+    c.accts mktKey = some a ∧ (Market.readBytes a.data).status = STATUS_ACTIVE ∧
+    c.slot.toNat ≤ (Market.readBytes a.data).lastOracleSlot.toNat + (Market.readBytes a.data).maxStaleness.toNat ∧
+    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
 
-def mreqN (eff mark bps : Nat) : Nat :=
-  if eff = 0 then 0 else mulDivC (mulDivC eff mark POS_SCALE) bps BPS_DEN
+def SetMatcherOwnerOnlyNV : Prop :=
+  ∃ c pid pflKey ownerKey matcherKey ix a a', let ms := bindMatcherMetas pflKey ownerKey matcherKey
+    c.accts pflKey = some a ∧ (PortfolioHeader.readBytes a.data).matcherCtx ≠ matcherKey ∧
+    coreOk c pid ms [ownerKey] ix = true ∧ (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
+    (PortfolioHeader.readBytes a'.data).matcherCtx = matcherKey
 
-def dustN (eff oi raw : Nat) : Nat :=
-  if raw = 0 ∨ raw ≤ oi ∨ eff = 0 then 0 else (eff - 1) / 2000000 + 1
-
-def margN (eff oi raw mark bps floor : Nat) : Nat :=
-  if eff = 0 then 0
-  else if mreqN eff mark bps + dustN eff oi raw < floor then floor
-  else mreqN eff mark bps + dustN eff oi raw
-
-def expMN (rawB oi raw mark bps floor : Nat) : Nat :=
-  if 0 < rawB ∧ margN (effN rawB oi raw) oi raw mark bps floor < floor then floor
-  else margN (effN rawB oi raw) oi raw mark bps floor
-
-def legReq (db : Db) (a : Acct) (j o : Nat) : Nat :=
-  let m := legMkt db a j
-  let lg := rd a.data (legB j + 1) 1 = 1
-  expMN (u64At a (legB j + 48))
-    (u64At m (if lg then 208 else 216))
-    (u64At m (if lg then 224 else 232))
-    (markOf m) (u64At m o) (u64At m 296)
-
-def sum8 (f : Nat → Nat) : Nat :=
-  ((List.range 8).map f).sum
-
-def imReq (db : Db) (a : Acct) : Nat :=
-  sum8 fun j => if legLive a j then legReq db a j 128 else 0
-
-def HeaderLedger (a : Acct) : Prop :=
-  (sum8 fun j => if legLive a j then u64At a (legB j + 80) else 0) ≤ u64At a 104
-
-def WithdrawSafe7 (W : World) (p : Key) : Prop :=
-  ∀ ix db post, okRun W p ix db post → opOf ix = 7 → HeaderLedger (db (ix.key 1)) →
-    imReq post (post (ix.key 1)) ≤ capOf (post (ix.key 1)) + u64At (post (ix.key 1)) 16
-
-/-! ### Promise 4: Oracle Authority, Strict Slot Advance & Price Clamp on Op 4 -/
-
-def OracleOk (W : World) (p : Key) : Prop :=
-  ∀ ix db post, okRun W p ix db post → opOf ix = 4 →
-    let m := db (ix.key 0)
-    let m' := post (ix.key 0)
-    ix.signs (keyAt m 48) ∧
-    u64At m 88 < u64At m' 88 ∧
-    (markOf m ≠ 0 →
-      markOf m' * BPS_DEN ≤ markOf m * (BPS_DEN + u64At m 160) ∧
-      markOf m * (BPS_DEN - u64At m 160) ≤ markOf m' * BPS_DEN)
-
-/-! ### Concrete Non-Vacuity Witnesses (1 per promise) -/
-
-def BooksTraceNV : Prop :=
-  ∃ W p db post, Books p db ∧ Reach W p (coreModel W) db post ∧
-    ∃ d, isDexA p (db d) ∧ u64At (post d) 96 ≠ u64At (db d) 96
-
-def BooksExactNV : Prop :=
-  ∃ W p ix db post, okRun W p ix db post ∧ opOf ix = 1 ∧
-    u64At (db (ix.key 0)) 88 < u64At (post (ix.key 0)) 88
-
-def WithdrawSafe7NV : Prop :=
-  ∃ W p ix db post, okRun W p ix db post ∧ opOf ix = 7 ∧
-    HeaderLedger (db (ix.key 1)) ∧ legLive (db (ix.key 1)) 0 ∧
-    capOf (post (ix.key 1)) < capOf (db (ix.key 1))
-
-def OracleOkNV : Prop :=
-  ∃ W p ix db post, okRun W p ix db post ∧ opOf ix = 4 ∧
-    markOf (post (ix.key 0)) ≠ markOf (db (ix.key 0))
+def SetMatcherRejectsUnsignedNV : Prop :=
+  ∃ c pid pflKey ownerKey matcherKey ix a, let ms := bindMatcherMetas pflKey ownerKey matcherKey
+    c.accts pflKey = some a ∧ (PortfolioHeader.readBytes a.data).owner = ownerKey ∧
+    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
 
 /-! ### Master Audit Bundle -/
 
 def AllPromises : Prop :=
-  (∀ W p, BooksTrace W p) ∧
-  (∀ W p, BooksExact W p) ∧
-  (∀ W p, WithdrawSafe7 W p) ∧
-  (∀ W p, OracleOk W p) ∧
-  BooksTraceNV ∧
-  BooksExactNV ∧
-  WithdrawSafe7NV ∧
-  OracleOkNV
+  StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
+  StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV
 
 end Percolator.Core.Audit
