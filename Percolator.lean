@@ -11,4 +11,5 @@ import Percolator.PercolatorVault
 import Percolator.EwmaOracle
 import Percolator.GovernanceModule
 import Percolator.IncentivesModule
+import Percolator.Core.Check
 import Percolator.Verify.HygieneCheck

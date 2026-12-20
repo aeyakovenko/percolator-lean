@@ -1,0 +1,19 @@
+import Percolator.Core.Impl.Core
+import Percolator.Core.Audit.Core
+import Percolator.Core.Proofs.Core
+import Percolator.Core.Abi.Core
+import Percolator.AuditChecker
+import LeanSVM.Verify.Hygiene
+
+/-!
+# Percolator.Core.Check
+
+Enforces all 5 `#247` audit-surface rules on `Percolator.Core` and runs
+`LeanSVM.Verify.Hygiene.auditNamespace` on `Percolator.Core.Audit.` and
+`Percolator.Core.Proofs.`.
+-/
+
+#audit_check Percolator.Core
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Audit."
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs."
