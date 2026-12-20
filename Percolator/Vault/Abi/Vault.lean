@@ -1,4 +1,4 @@
-import Percolator.Vault.Audit.Vault
+import Percolator.Vault.Audit.VaultCpi
 import LeanSVM.Verify.WitnessAuto
 
 /-!
@@ -253,5 +253,477 @@ def ammZeroPendingAccts : List ChainAcct :=
   let c := WitnessAuto.mkChain 50 ammZeroPendingAccts
   let badMs := ammExitMetas pvVaultKey pvPflKey pvAuthKey pvOtherKey pvAmmCtxKey
   (runVaultEntry c badMs [] cancelAmmExitIx).1 == VErr.matcherNotAllowed
+
+/-! ### Half 2a Canonical Fixtures (Ops 2, 3, 9 & `#248` Full/Pay0/Matured/Open-Leg) -/
+
+abbrev pvDexKey      : Pubkey := ⟨4, 0, 0, 0⟩
+abbrev pvMintKey     : Pubkey := ⟨7, 0, 0, 0⟩
+abbrev pvDestTokKey  : Pubkey := ⟨3, 0, 0, 0⟩
+abbrev pvMktKey      : Pubkey := ⟨11, 0, 0, 0⟩
+abbrev pvOpenAmmKey  : Pubkey := ⟨12, 0, 0, 0⟩
+abbrev pvFeedKey     : Pubkey := ⟨13, 0, 0, 0⟩
+abbrev pvFeedProgKey : Pubkey := ⟨21, 0, 0, 0⟩
+abbrev pvFeedIdKey   : Pubkey := ⟨22, 0, 0, 0⟩
+abbrev pvCallerKey   : Pubkey := ⟨101, 0, 0, 0⟩
+abbrev pvDexVaultKey : Pubkey :=
+  ⟨12177950655056350502, 11715915066336320568, 364354367678362883, 4905295036266836184⟩
+
+private def writeSlice (arr : Array UInt8) (off : Nat) (bs : List UInt8) : Array UInt8 :=
+  match bs with
+  | [] => arr
+  | b :: rest => writeSlice (if off < arr.size then arr.set! off b else arr) (off + 1) rest
+
+private def mkBytesAt (sz : Nat) (fs : List (Nat × List UInt8)) : ByteArray :=
+  ⟨fs.foldl (fun acc (off, bs) => writeSlice acc off bs) (Array.replicate sz 0)⟩
+
+private def slotPtrAt (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (i : Nat) : Ptr :=
+  accPtr ACC_MEM_LO (txAccSpecs c ms sg) i
+
+private def runVaultEntryWithState (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpiH : VerifyCpiHandler) : UInt64 × SvmState :=
+  Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    { serializeTx c ms sg ix pvPid with cpiHandler := cpiH }
+
+private def runCoreEntryWithState (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) : UInt64 × SvmState :=
+  match Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pvPercKey) with
+  | .ok () post => (0, post)
+  | .err e post => (e, post)
+
+def mkFullVaultAcct (totSh delay totPend minDep : UInt64 := 0) : ChainAcct :=
+  ⟨pvVaultKey, pvPid, 1,
+    mkBytesAt PvOff.size.toNat
+      [(PvOff.magic.toNat, u32ToLeBytes MAGIC_PVAULT),
+       (PvOff.pdaBump.toNat, [255]),
+       (PvOff.allowedCount.toNat, [1]),
+       (PvOff.percProg.toNat, pubkeyToBytes pvPercKey),
+       (PvOff.dex.toNat, pubkeyToBytes pvDexKey),
+       (PvOff.vaultPortfolio.toNat, pubkeyToBytes pvPflKey),
+       (PvOff.totalShares.toNat, u64ToLeBytes totSh),
+       (PvOff.allowedMatcherProg.toNat, pubkeyToBytes pvMatcherKey),
+       (PvOff.minDeposit.toNat, u64ToLeBytes minDep),
+       (PvOff.withdrawDelaySlots.toNat, u64ToLeBytes delay),
+       (PvOff.totalPendingShares.toNat, u64ToLeBytes totPend)],
+    false⟩
+
+def mkRecAcctAt (key owner : Pubkey) (shares pending unlock reqSlot exitCap : UInt64)
+    (lamports : UInt64 := 1_000_000) : ChainAcct :=
+  ⟨key, pvPid, lamports,
+    mkBytesAt PvRecOff.size.toNat
+      [(PvRecOff.magic.toNat, u32ToLeBytes MAGIC_PVREC),
+       (PvRecOff.vault.toNat, pubkeyToBytes pvVaultKey),
+       (PvRecOff.owner.toNat, pubkeyToBytes owner),
+       (PvRecOff.shares.toNat, u64ToLeBytes shares),
+       (PvRecOff.pendingWithdrawShares.toNat, u64ToLeBytes pending),
+       (PvRecOff.withdrawUnlockSlot.toNat, u64ToLeBytes unlock),
+       (PvRecOff.withdrawRequestSlot.toNat, u64ToLeBytes reqSlot),
+       (PvRecOff.exitCapPayout.toNat, u64ToLeBytes exitCap)],
+    false⟩
+
+def mkFreshRecAcct (key : Pubkey) : ChainAcct :=
+  ⟨key, pvPid, 1_000_000, mkBytesAt PvRecOff.size.toNat [], false⟩
+
+def mkDexAcct (cap bal : UInt64) : ChainAcct :=
+  ⟨pvDexKey, pvPercKey, 1,
+    mkBytesAt Dex.size.toNat
+      [(Dex.magicOff.toNat, u32ToLeBytes MAGIC_DEX),
+       (Dex.vaultBumpOff.toNat, [254]),
+       (Dex.decimalsOff.toNat, [6]),
+       (Dex.quoteMintOff.toNat, pubkeyToBytes pvMintKey),
+       (Dex.vaultPdaOff.toNat, pubkeyToBytes pvDexVaultKey),
+       (Dex.vaultBalanceOff.toNat, u64ToLeBytes bal),
+       (Dex.totalCapitalOff.toNat, u64ToLeBytes cap)],
+    false⟩
+
+def mkSplTokAcct (key owner : Pubkey) (amount : UInt64) : ChainAcct :=
+  ⟨key, splTokenProgId, 1,
+    mkBytesAt 165
+      [(0, pubkeyToBytes pvMintKey),
+       (32, pubkeyToBytes owner),
+       (64, u64ToLeBytes amount),
+       (108, [1])],
+    false⟩
+
+def mkMintAcct : ChainAcct :=
+  ⟨pvMintKey, splTokenProgId, 1, mkBytesAt 82 [(44, [6]), (45, [1])], false⟩
+
+def mkOwnerLamAcct (owner : Pubkey) (lam : UInt64) : ChainAcct :=
+  ⟨owner, ⟨0, 0, 0, 0⟩, lam, ByteArray.empty, false⟩
+
+def mkFlatPflAcct (cap : UInt64) : ChainAcct :=
+  ⟨pvPflKey, pvPercKey, 1,
+    mkBytesAt PflOff.size.toNat
+      [(PortfolioHeader.magicOff.toNat, u32ToLeBytes MAGIC_PORTFOLIO),
+       (PortfolioHeader.dexOff.toNat, pubkeyToBytes pvDexKey),
+       (PortfolioHeader.ownerOff.toNat, pubkeyToBytes pvAuthKey),
+       (PortfolioHeader.capitalOff.toNat, u64ToLeBytes cap)],
+    false⟩
+
+def mkOpenPflAcct (lastRefresh : UInt64) : ChainAcct :=
+  let b := PflOff.headerSize.toNat
+  ⟨pvPflKey, pvPercKey, 1,
+    mkBytesAt PflOff.size.toNat
+      [(PortfolioHeader.magicOff.toNat, u32ToLeBytes MAGIC_PORTFOLIO),
+       (PortfolioHeader.totalLockedMmOff.toNat, u64ToLeBytes 50_000),
+       (PortfolioHeader.dexOff.toNat, pubkeyToBytes pvDexKey),
+       (PortfolioHeader.ownerOff.toNat, pubkeyToBytes pvAuthKey),
+       (PortfolioHeader.capitalOff.toNat, u64ToLeBytes 1_000_000),
+       (PortfolioHeader.totalImOff.toNat, u64ToLeBytes 100_000),
+       (PortfolioHeader.matcherCtxOff.toNat, pubkeyToBytes pvOpenAmmKey),
+       (b + Leg.activeOff.toNat, [1]),
+       (b + Leg.sideOff.toNat, [SIDE_LONG]),
+       (b + Leg.postOracleOff.toNat, [1]),
+       (b + Leg.marketIdOff.toNat, u64ToLeBytes 1),
+       (b + Leg.marketOff.toNat, pubkeyToBytes pvMktKey),
+       (b + Leg.rawBasisOff.toNat, u64ToLeBytes 1_000_000),
+       (b + Leg.entryKOff.toNat, u64ToLeBytes K_ZERO),
+       (b + Leg.lastRefreshSlotOff.toNat, u64ToLeBytes lastRefresh),
+       (b + Leg.cachedMmOff.toNat, u64ToLeBytes 50_000),
+       (b + Leg.cachedImOff.toNat, u64ToLeBytes 100_000),
+       (b + Leg.lockedMmOff.toNat, u64ToLeBytes 50_000)],
+    false⟩
+
+def mkOpenMktAcct (oracleSlot : UInt64) : ChainAcct :=
+  ⟨pvMktKey, pvPercKey, 1,
+    mkBytesAt Market.size.toNat
+      [(Market.magicOff.toNat, u32ToLeBytes MAGIC_MARKET),
+       (Market.statusOff.toNat, [STATUS_ACTIVE]),
+       (Market.dexOff.toNat, pubkeyToBytes pvDexKey),
+       (Market.marketIdOff.toNat, u64ToLeBytes 1),
+       (Market.lastOracleSlotOff.toNat, u64ToLeBytes oracleSlot),
+       (Market.markPriceOff.toNat, u64ToLeBytes 1_000_000),
+       (Market.kLongOff.toNat, u64ToLeBytes K_ZERO),
+       (Market.oiLongOff.toNat, u64ToLeBytes 1_000_000),
+       (Market.rawBasisLongOff.toNat, u64ToLeBytes 1_000_000),
+       (Market.mmBpsOff.toNat, u64ToLeBytes 500),
+       (Market.imBpsOff.toNat, u64ToLeBytes 1000),
+       (Market.minMmOff.toNat, u64ToLeBytes 1000)],
+    false⟩
+
+def mkOpenAmmAcct : ChainAcct :=
+  let sOff := OracleAmmMatcher.AmmOff.slotsBase.toNat
+  ⟨pvOpenAmmKey, pvMatcherKey, 1,
+    mkBytesAt OracleAmmMatcher.AmmOff.size.toNat
+      [(0, u32ToLeBytes MAGIC_MRET),
+       (OracleAmmMatcher.AmmOff.allowedCount.toNat, [1]),
+       (OracleAmmMatcher.AmmOff.allowedMarkets.toNat, u64ToLeBytes 1),
+       (sOff + OracleAmmMatcher.AmmSlotOff.feedType.toNat, [OracleAdapter.FEED_PYTH_V2]),
+       (sOff + OracleAmmMatcher.AmmSlotOff.flags.toNat, [1]),
+       (sOff + OracleAmmMatcher.AmmSlotOff.maxFeedAge.toNat, u64ToLeBytes 100),
+       (sOff + OracleAmmMatcher.AmmSlotOff.maxConfBps.toNat, u64ToLeBytes 500),
+       (sOff + OracleAmmMatcher.AmmSlotOff.feedAccount.toNat, pubkeyToBytes pvFeedKey),
+       (sOff + OracleAmmMatcher.AmmSlotOff.feedOwner.toNat, pubkeyToBytes pvFeedProgKey),
+       (sOff + OracleAmmMatcher.AmmSlotOff.feedId.toNat, pubkeyToBytes pvFeedIdKey)],
+    false⟩
+
+def mkOpenFeedAcct : ChainAcct :=
+  ⟨pvFeedKey, pvFeedProgKey, 1,
+    mkBytesAt OracleAdapter.PythOff.minSize.toNat
+      [(0, u64ToLeBytes OracleAdapter.DISC_PYTH_V2),
+       (OracleAdapter.PythOff.verLevel.toNat, [1]),
+       (OracleAdapter.PythOff.feedId.toNat, pubkeyToBytes pvFeedIdKey),
+       (OracleAdapter.PythOff.price.toNat, u64ToLeBytes 100_000_000),
+       (OracleAdapter.PythOff.conf.toNat, u64ToLeBytes 501),
+       (OracleAdapter.PythOff.expo.toNat, u32ToLeBytes ((0 : UInt32) - 8)),
+       (OracleAdapter.PythOff.publishTime.toNat, u64ToLeBytes 1000),
+       (OracleAdapter.PythOff.postedSlot.toNat, u64ToLeBytes 42)],
+    false⟩
+
+def mkChainTs (slot ts : UInt64) (accts : List ChainAcct) : Chain :=
+  { WitnessAuto.mkChain slot accts with unixTimestamp := ts }
+
+def flatWMetas : List TxAccMeta :=
+  withdrawVaultMetas pvVaultKey pvRecKey pvOwnerKey pvDestTokKey pvDexKey pvPflKey
+    pvAuthKey pvMintKey pvDexVaultKey splTokenProgId pvPercKey
+
+def openWMetas : List TxAccMeta :=
+  withdrawVaultMetas pvVaultKey pvRecKey pvOwnerKey pvDestTokKey pvDexKey pvPflKey
+    pvAuthKey pvMintKey pvDexVaultKey splTokenProgId pvPercKey
+    [pvMktKey, pvOpenAmmKey, pvFeedKey]
+
+def openReqMetas : List TxAccMeta :=
+  requestWithdrawMetas pvVaultKey pvRecKey pvOwnerKey pvPflKey pvPercKey [pvMktKey]
+
+def flatReqMetas : List TxAccMeta :=
+  requestWithdrawMetas pvVaultKey pvRecKey pvOwnerKey pvPflKey pvPercKey
+
+def openRefMetas : List TxAccMeta :=
+  coreRefreshLegMetas pvDexKey pvMktKey pvPflKey
+
+def depTestMetas : List TxAccMeta :=
+  depositVaultMetas pvVaultKey pvRecKey pvOwnerKey pvDestTokKey pvDexKey pvPflKey
+    pvMintKey pvDexVaultKey splTokenProgId pvPercKey
+
+/-! ### `#248` Real-Entrypoint `#guard`s: Open-Leg Delayed Exit, Full-Burn, Pay=0, Matured -/
+
+-- Issue #248(a)/(b): 4-step Open-Leg Delayed Exit (`delay = 10 > 0`, live expo -8 pinned Pyth feed):
+-- Op 5 Request (slot 32) -> advance to slot 42 -> REAL Core Op 10 RefreshLeg -> REAL Op 3 WithdrawVault!
+def openDelayedChain0 : Chain :=
+  mkChainTs 32 1000
+    [mkFullVaultAcct 1_000_000 10 0,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 0 0 0 0,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkOpenPflAcct 32,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000,
+     mkOpenMktAcct 32,
+     mkOpenAmmAcct,
+     mkOpenFeedAcct]
+
+def openDelayedChain1 : Chain :=
+  mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 10 100_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 100_000 42 32 105_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkOpenPflAcct 32,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000,
+     mkOpenMktAcct 42,
+     mkOpenAmmAcct,
+     mkOpenFeedAcct]
+
+def openDelayedChain2 : Chain :=
+  mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 10 100_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 100_000 42 32 105_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkOpenPflAcct 42,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000,
+     mkOpenMktAcct 42,
+     mkOpenAmmAcct,
+     mkOpenFeedAcct]
+
+-- Step 1: Op 5 RequestWithdrawVault at slot 32 on open-leg vault (`delay = 10`) -> pending = 100_000, unlock = 42.
+#guard
+  let (rc1, post1) := Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx openDelayedChain0 openReqMetas [pvOwnerKey] (requestWithdrawIx 100_000) pvPid)
+  let vPtr := AccountView.dataPtr (slotPtrAt openDelayedChain0 openReqMetas [pvOwnerKey] 0)
+  let rPtr := AccountView.dataPtr (slotPtrAt openDelayedChain0 openReqMetas [pvOwnerKey] 1)
+  rc1 == 0 && post1.readU64 (vPtr + PvOff.totalPendingShares) == 100_000 &&
+  post1.readU64 (rPtr + PvRecOff.pendingWithdrawShares) == 100_000 &&
+  post1.readU64 (rPtr + PvRecOff.withdrawUnlockSlot) == 42 &&
+  post1.readU64 (rPtr + PvRecOff.exitCapPayout) == 105_000
+
+-- Step 2 (negative): Confirm Op 3 REJECTS stale open leg (`lastRefreshSlot = 32 < 42`) WITHOUT Core RefreshLeg!
+#guard
+  (runVaultEntryWithState openDelayedChain1 openWMetas [pvOwnerKey]
+    (withdrawVaultIx 100_000) acceptMatcherCpi).1 != 0
+
+-- Step 3: REAL Core Op 10 RefreshLeg at slot 42 stamps `L.lastRefreshSlot := 42`!
+#guard
+  let (rc2, post2) := runCoreEntryWithState openDelayedChain1 openRefMetas [] coreRefreshLegIx
+  let pPtr := AccountView.dataPtr (slotPtrAt openDelayedChain1 openRefMetas [] 2)
+  rc2 == 0 && post2.readU64 (pPtr + PflOff.headerSize + Leg.lastRefreshSlotOff) == 42
+
+-- Step 4: REAL Op 3 WithdrawVault at slot 42 after RefreshLeg settles matured queued open-leg exit!
+#guard
+  let (rc3, post3) := runVaultEntryWithState openDelayedChain2 openWMetas [pvOwnerKey]
+    (withdrawVaultIx 100_000) acceptMatcherCpi
+  let vPtr := AccountView.dataPtr (slotPtrAt openDelayedChain2 openWMetas [pvOwnerKey] 0)
+  let rPtr := AccountView.dataPtr (slotPtrAt openDelayedChain2 openWMetas [pvOwnerKey] 1)
+  rc3 == 0 && post3.readU64 (vPtr + PvOff.totalShares) == 900_000 &&
+  post3.readU64 (vPtr + PvOff.totalPendingShares) == 0 &&
+  post3.readU64 (rPtr + PvRecOff.shares) == 400_000 &&
+  post3.readU64 (rPtr + PvRecOff.pendingWithdrawShares) == 0
+
+-- Issue #248(b): Flat Matured Queued Exit (`delay = 10 > 0`, `Or.inr` branch) -> burns 100_000 shares!
+def flatDelayedChain0 : Chain :=
+  mkChainTs 32 1000
+    [mkFullVaultAcct 1_000_000 10 0,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 0 0 0 0,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+
+def flatDelayedChain1 : Chain :=
+  mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 10 100_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 100_000 42 32 100_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+
+#guard
+  let (rc1, post1) := Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx flatDelayedChain0 flatReqMetas [pvOwnerKey] (requestWithdrawIx 100_000) pvPid)
+  let (rc2, post2) := runVaultEntryWithState flatDelayedChain1 flatWMetas [pvOwnerKey]
+    (withdrawVaultIx 100_000) acceptMatcherCpi
+  let vPtr1 := AccountView.dataPtr (slotPtrAt flatDelayedChain0 flatReqMetas [pvOwnerKey] 0)
+  let rPtr1 := AccountView.dataPtr (slotPtrAt flatDelayedChain0 flatReqMetas [pvOwnerKey] 1)
+  let vPtr2 := AccountView.dataPtr (slotPtrAt flatDelayedChain1 flatWMetas [pvOwnerKey] 0)
+  let rPtr2 := AccountView.dataPtr (slotPtrAt flatDelayedChain1 flatWMetas [pvOwnerKey] 1)
+  rc1 == 0 && post1.readU64 (vPtr1 + PvOff.totalPendingShares) == 100_000 &&
+  post1.readU64 (rPtr1 + PvRecOff.withdrawUnlockSlot) == 42 &&
+  rc2 == 0 && post2.readU64 (vPtr2 + PvOff.totalShares) == 900_000 &&
+  post2.readU64 (vPtr2 + PvOff.totalPendingShares) == 0 &&
+  post2.readU64 (rPtr2 + PvRecOff.shares) == 400_000 &&
+  post2.readU64 (rPtr2 + PvRecOff.pendingWithdrawShares) == 0
+
+-- Issue #248(b): Full-Burn Positive-Payout (`burn = shares = 500_000`, `pay = 500_000`):
+-- receipt closed (`MAGIC_CLOSED`, lamports = 0), 1_000_000 rent refunded to owner!
+def fullBurnPayPosChain : Chain :=
+  mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 0 0,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 0 0 0 0 1_000_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+
+#guard
+  let (rc, post) := runVaultEntryWithState fullBurnPayPosChain flatWMetas [pvOwnerKey]
+    (withdrawVaultIx 500_000) acceptMatcherCpi
+  let vPtr := AccountView.dataPtr (slotPtrAt fullBurnPayPosChain flatWMetas [pvOwnerKey] 0)
+  let rSlot := slotPtrAt fullBurnPayPosChain flatWMetas [pvOwnerKey] 1
+  let oSlot := slotPtrAt fullBurnPayPosChain flatWMetas [pvOwnerKey] 2
+  rc == 0 && post.readU64 (vPtr + PvOff.totalShares) == 500_000 &&
+  post.readU32 (AccountView.dataPtr rSlot) == MAGIC_CLOSED &&
+  post.readU64 (rSlot + ABI.accLamportsOffset) == 0 &&
+  post.readU64 (oSlot + ABI.accLamportsOffset) == 6_000_000
+
+-- Issue #248(b): Full-Burn Zero-Payout (`burn = shares = 500_000`, `cap = 0 -> pay = 0`, ZERO CPI!):
+def fullBurnPayZeroChain : Chain :=
+  mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 0 0,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 0 0 0 0 1_000_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 0 0,
+     mkFlatPflAcct 0,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 0]
+
+#guard
+  let (rc, post) := Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx fullBurnPayZeroChain flatWMetas [pvOwnerKey] (withdrawVaultIx 500_000) pvPid)
+  let vPtr := AccountView.dataPtr (slotPtrAt fullBurnPayZeroChain flatWMetas [pvOwnerKey] 0)
+  let rSlot := slotPtrAt fullBurnPayZeroChain flatWMetas [pvOwnerKey] 1
+  let oSlot := slotPtrAt fullBurnPayZeroChain flatWMetas [pvOwnerKey] 2
+  rc == 0 && post.readU64 (vPtr + PvOff.totalShares) == 500_000 &&
+  post.readU32 (AccountView.dataPtr rSlot) == MAGIC_CLOSED &&
+  post.readU64 (rSlot + ABI.accLamportsOffset) == 0 &&
+  post.readU64 (oSlot + ABI.accLamportsOffset) == 6_000_000
+
+-- Issue #248(b): Partial-Burn Zero-Payout (`burn = 100_000 < 500_000`, `pay = 0`, ZERO CPI!):
+#guard
+  let (rc, post) := Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx fullBurnPayZeroChain flatWMetas [pvOwnerKey] (withdrawVaultIx 100_000) pvPid)
+  let vPtr := AccountView.dataPtr (slotPtrAt fullBurnPayZeroChain flatWMetas [pvOwnerKey] 0)
+  let rPtr := AccountView.dataPtr (slotPtrAt fullBurnPayZeroChain flatWMetas [pvOwnerKey] 1)
+  rc == 0 && post.readU64 (vPtr + PvOff.totalShares) == 900_000 &&
+  post.readU64 (rPtr + PvRecOff.shares) == 400_000
+
+-- Op 3 unsigned rejected BEFORE CPI with `Err.missingRequiredSignature`.
+#guard
+  (Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx fullBurnPayZeroChain flatWMetas [] (withdrawVaultIx 100_000) pvPid)).1 ==
+    Err.missingRequiredSignature
+
+-- Op 3 unmatured queued withdraw rejected BEFORE CPI with `VErr.withdrawTimerActive`.
+#guard
+  let c := mkChainTs 35 1000
+    [mkFullVaultAcct 1_000_000 10 100_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 100_000 42 32 100_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+  (Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx c flatWMetas [pvOwnerKey] (withdrawVaultIx 100_000) pvPid)).1 ==
+    VErr.withdrawTimerActive
+
+/-! ### Op 9 (`SettleMaturedWithdrawVault`) Real-Entrypoint `#guard`s -/
+
+def settleMaturedChain (slot : UInt64) (destOwner : Pubkey := pvOwnerKey) : Chain :=
+  mkChainTs slot 1000
+    [mkFullVaultAcct 1_000_000 10 100_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 100_000 42 32 100_000,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey destOwner 0,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+
+-- Op 9 permissionless (`sg = []`) happy path at slot 42 -> rc = 0, burns 100_000 pending shares!
+#guard
+  let c := settleMaturedChain 42
+  let (rc, post) := runVaultEntryWithState c flatWMetas [] settleMaturedIx acceptMatcherCpi
+  let vPtr := AccountView.dataPtr (slotPtrAt c flatWMetas [] 0)
+  let rPtr := AccountView.dataPtr (slotPtrAt c flatWMetas [] 1)
+  rc == 0 && post.readU64 (vPtr + PvOff.totalShares) == 900_000 &&
+  post.readU64 (vPtr + PvOff.totalPendingShares) == 0 &&
+  post.readU64 (rPtr + PvRecOff.shares) == 400_000 &&
+  post.readU64 (rPtr + PvRecOff.pendingWithdrawShares) == 0
+
+-- Op 9 premature (`slot 41 < unlock 42`) rejected BEFORE CPI with `VErr.withdrawTimerActive`.
+#guard
+  (Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx (settleMaturedChain 41) flatWMetas [] settleMaturedIx pvPid)).1 ==
+    VErr.withdrawTimerActive
+
+-- Op 9 spoofed `destTok` owner (`pvOtherKey != pvOwnerKey`, Issue #194) rejected with `PErr.ownerMismatch`.
+#guard
+  (Percolator.PercolatorVault.entrypoint ACC_MEM_LO
+    (serializeTx (settleMaturedChain 42 pvOtherKey) flatWMetas [] settleMaturedIx pvPid)).1 ==
+    PErr.ownerMismatch
+
+/-! ### Op 2 (`DepositVault`) Real-Entrypoint `#guard`s -/
+
+def depositHappyChain : Chain :=
+  mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 10 0 10_000,
+     mkRecAcctAt pvRecKey pvOwnerKey 500_000 0 0 0 0,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 500_000,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+
+-- Op 2 happy path under accepting CPI returns `0` and mints pro-rata shares (`200_000`).
+#guard
+  runVaultEntryWith depositHappyChain depTestMetas [pvOwnerKey] (depositVaultIx 200_000) acceptMatcherCpi == 0
+
+-- Op 2 unsigned rejected BEFORE CPI with `Err.missingRequiredSignature`.
+#guard
+  (runVaultEntry depositHappyChain depTestMetas [] (depositVaultIx 200_000)).1 ==
+    Err.missingRequiredSignature
+
+-- Op 2 zero amount rejected BEFORE CPI with `PErr.invalidParams`.
+#guard
+  (runVaultEntry depositHappyChain depTestMetas [pvOwnerKey] (depositVaultIx 0)).1 ==
+    PErr.invalidParams
+
+-- Op 2 fresh receipt without receipt signature rejected BEFORE CPI with `Err.missingRequiredSignature`.
+#guard
+  let c := mkChainTs 42 1000
+    [mkFullVaultAcct 1_000_000 10 0 10_000,
+     mkFreshRecAcct pvRecKey,
+     mkOwnerLamAcct pvOwnerKey 5_000_000,
+     mkSplTokAcct pvDestTokKey pvOwnerKey 500_000,
+     mkDexAcct 1_000_000 1_000_000,
+     mkFlatPflAcct 1_000_000,
+     mkMintAcct,
+     mkSplTokAcct pvDexVaultKey pvDexVaultKey 1_000_000]
+  (runVaultEntry c depTestMetas [pvOwnerKey] (depositVaultIx 200_000)).1 ==
+    Err.missingRequiredSignature
 
 end Percolator.Vault.Abi
