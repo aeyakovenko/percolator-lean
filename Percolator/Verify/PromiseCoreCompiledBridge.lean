@@ -341,6 +341,80 @@ theorem absRel_witness :
   ⟨absRel_abstractOf _ _, ((absRel_abstractOf _ _).dexRel _ _).mpr
     ⟨witnessDexAcct, rfl, witness_isDexAcct, rfl⟩, witness_isDexAcct.2.2⟩
 
+private def imWitMint : Pubkey := ⟨6, 6, 6, 6⟩
+private def imWitOwner : Pubkey := ⟨7, 7, 7, 7⟩
+private def imWitPfl : Pubkey := ⟨9, 9, 9, 9⟩
+private def imWitMkt : Pubkey := ⟨10, 10, 10, 10⟩
+private def imWitDexAcct : ChainAcct :=
+  ⟨concreteTypedWorld.dexKey, concreteTypedWorld.progId, 1,
+   ⟨⟨[0x50, 0x44, 0x45, 0x58, 0, 255, 6, 0] ++ pubkeyToBytes imWitMint ++
+     pubkeyToBytes concreteTypedWorld.vaultKey ++ List.replicate 16 0 ++
+     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ List.replicate 32 0⟩⟩, false⟩
+private def imWitVaultAcct : ChainAcct :=
+  ⟨concreteTypedWorld.vaultKey, splTokenProgId, 1,
+   ⟨⟨pubkeyToBytes imWitMint ++ pubkeyToBytes concreteTypedWorld.vaultKey ++
+     u64ToLeBytes 1_000_000 ++ List.replicate 36 0 ++ [1] ++ List.replicate 56 0⟩⟩, false⟩
+private def imWitPflAcct : ChainAcct :=
+  ⟨imWitPfl, concreteTypedWorld.progId, 1,
+   ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 1] ++ List.replicate 11 0 ++ u64ToLeBytes 280_000 ++
+     pubkeyToBytes concreteTypedWorld.dexKey ++ pubkeyToBytes imWitOwner ++
+     u64ToLeBytes 300_000 ++ u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++
+     List.replicate 32 0 ++ [1, 1, 0, 1] ++ List.replicate 12 0 ++ pubkeyToBytes imWitMkt ++
+     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ List.replicate 8 0 ++
+     u64ToLeBytes 280_000 ++ u64ToLeBytes 500_000 ++ u64ToLeBytes 1 ++
+     u64ToLeBytes 280_000 ++ List.replicate 728 0⟩⟩, false⟩
+private def imWitDb : AccountDb :=
+  WitnessAuto.mkChain 1 [imWitDexAcct, imWitVaultAcct, imWitPflAcct]
+
+/-- Non-vacuity witness for `TypedWorld.Inv` (`TypedChainGlobalInvAt`, including `PflMmExact`,
+    `PflMarginExact`, and `PflFlatZero`) with a live open-leg portfolio carrying nonzero
+    `cachedIm = totalIm = 500_000 > 0`. -/
+theorem globalInv_nonzero_cachedIm_witness :
+    ∃ (w : TypedWorld) (c : AccountDb) (pflKey : Pubkey) (pA : ChainAcct),
+      w.Inv c ∧ c.accts pflKey = some pA ∧ IsPflAcct w.progId pA ∧
+      (pflOf pA).dex = w.dexKey ∧ 0 < (legOf pA 0).cachedIm ∧
+      (pflOf pA).totalIm = (legOf pA 0).cachedIm ∧
+      PflMmExact pA ∧ PflMarginExact pA := by
+  have hPflFz : PflFlatZero imWitPflAcct := by
+    intro j hj
+    have hcases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by
+      have : MAX_LEGS.toNat = 8 := rfl
+      omega
+    rcases hcases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · intro hOr
+      exact hOr.elim (fun h => absurd h (by decide +kernel)) (fun h => absurd h (by decide +kernel))
+    all_goals exact fun _ => ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  have hPflEx : PflMmExact imWitPflAcct ∧ PflMarginExact imWitPflAcct := by
+    refine ⟨?_, ?_, ?_, hPflFz⟩
+    · unfold PflMmExact legSum
+      decide +kernel
+    · unfold legSum
+      decide +kernel
+    · unfold legSum
+      decide +kernel
+  have hInv : concreteTypedWorld.Inv imWitDb := by
+    refine ⟨imWitDexAcct, imWitVaultAcct, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩,
+      by decide +kernel, ?_, rfl,
+      ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel, by decide +kernel, ?_, ?_⟩
+    · unfold DexBucketsConserved
+      decide +kernel
+    · intro k a ha hMkt _
+      have hMem := List.mem_of_find?_eq_some ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
+      rcases hMem with rfl | rfl | rfl
+      all_goals exact absurd hMkt.2.1 (by decide +kernel)
+    · intro k a ha hPfl _
+      have hMem := List.mem_of_find?_eq_some ha
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hMem
+      rcases hMem with rfl | rfl | rfl
+      · exact absurd hPfl.2.1 (by decide +kernel)
+      · exact absurd hPfl.2.1 (by decide +kernel)
+      · exact hPflEx
+  exact ⟨concreteTypedWorld, imWitDb, imWitPfl, imWitPflAcct, hInv, rfl,
+    ⟨rfl, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel,
+    by decide +kernel, hPflEx.1, hPflEx.2⟩
+
 end Percolator.Verify.PromiseCoreCompiledBridge
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.PromiseCoreCompiledBridge."

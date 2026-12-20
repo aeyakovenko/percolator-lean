@@ -511,6 +511,10 @@ theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAcc
       PortfolioHeader.readBytes p'.data =
         { PortfolioHeader.readBytes (x.acct 1).data with capital := res.1 } ∧
       (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (x.acct 1).data j) ∧
+      (∀ k a, k ≠ x.key 0 → k ≠ x.key 1 → k ≠ x.key 5 → k ≠ x.key 3 → c.accts k = some a →
+        ∃ a', (commitTx c ms sg post).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data) ∧
+      (∀ k, k ≠ x.key 0 → k ≠ x.key 1 → k ≠ x.key 5 → k ≠ x.key 3 → c.accts k = none →
+        ∀ a', (commitTx c ms sg post).accts k = some a' → a'.owner = Pubkey.zero ∧ a'.data.size = 0) ∧
       (x.key 6 = splTokenProgId →
         (∃ v', (commitTx c ms sg post).accts (x.key 5) = some v' ∧
           r.amount.toNat ≤ (x.acct 5).splAmount.toNat ∧
@@ -583,6 +587,8 @@ theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAcc
       rw [← hAcctEq' 1] at hpRead
       exact hpRead,
     fun j hj => by simpa only [legAt, ← hAcctEq' 1] using hLegsEq j hj,
+    fun k a h0 h1 h5 h3 ha => hRes.1.others k a (hKeyEq' 0 ▸ h0) (hKeyEq' 1 ▸ h1) (hKeyEq' 5 ▸ h5) (hKeyEq' 3 ▸ h3) ha,
+    fun k h0 h1 h5 h3 hn => hRes.1.othersNone k (hKeyEq' 0 ▸ h0) (hKeyEq' 1 ▸ h1) (hKeyEq' 5 ▸ h5) (hKeyEq' 3 ▸ h3) hn,
     fun hTok =>
       let hVp := hRes.2 hTok
       ⟨hVp.debit, hVp.credit, hVp.untouched⟩⟩
@@ -612,7 +618,7 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
       exact ⟨post, rfl⟩
   obtain ⟨post, hRun⟩ := hSuc
   obtain ⟨hLen, r, res, fs₁, fs₂, d', p', _, hEval, _, _, _, _, _, _, _, _,
-    hdFound, hdRead, hpFound, hpRead, hLegs, hSpl⟩ :=
+    hdFound, hdRead, hpFound, hpRead, hLegs, hOthers, hOthersNone, hSpl⟩ :=
     withdrawCollateral_handler_refines_dispatch S hLive hNe22 hPos hOp hRun
   have hEv := (withdrawCollateral_eval_ok_iff _ _ _ _ _ _).mp hEval
   obtain ⟨_, _, _, _, _, _, _, _, _, hSg2, _, _, _, hOwn, _, _, hrEq,
@@ -662,7 +668,14 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
     fun hSol => by
       rw [hdEq]
       exact dexSolvent_sub_capital hTcLe' hVbLe' hSol,
-    hExec ▸ hpFound, hpEq, hLegs, fun hTok => by
+    hExec ▸ hpFound, hpEq, hLegs,
+    fun k a h0 h1 h5 h3 ha => by
+      rw [hExec]
+      exact hOthers k a h0 h1 h5 h3 ha,
+    fun k h0 h1 h5 h3 hn => by
+      rw [hExec]
+      exact hOthersNone k h0 h1 h5 h3 hn,
+    fun hTok => by
       rw [hExec]
       rw [hrEq] at hSpl
       exact hSpl hTok⟩
@@ -1383,11 +1396,11 @@ private abbrev witDest7 : Pubkey := Core.Abi.abiWDestKey
 private abbrev witMint7 : Pubkey := Core.Abi.abiWMintKey
 private abbrev witMkt7 : Pubkey := Core.Abi.abiWMktKey
 
-private abbrev openDexAcct : ChainAcct := Core.Abi.mkDexAcct 1_000_000 1_000_000
-private abbrev openPflAcct : ChainAcct := Core.Abi.mkOpenPflAcct 300_000 280_000 500_000 1 500_000
+private abbrev openDexAcct : ChainAcct := Core.Abi.openDexAcct
+private abbrev openPflAcct : ChainAcct := Core.Abi.openPflAcct
 private abbrev openMktAcct : ChainAcct := Core.Abi.mkOpenMktAcct
-private abbrev openVaultAcct : ChainAcct := Core.Abi.mkTokAcct witVault7 witVault7 1_000_000
-private abbrev openDestAcct : ChainAcct := Core.Abi.mkTokAcct witDest7 witOwner7 0
+private abbrev openVaultAcct : ChainAcct := Core.Abi.openVaultAcct
+private abbrev openDestAcct : ChainAcct := Core.Abi.openDestAcct
 private abbrev openMintAcct : ChainAcct := Core.Abi.abiMintAcct
 
 private def openChain : Chain := WitnessAuto.mkChain 1 Core.Abi.openWithdrawAccts
@@ -2112,7 +2125,7 @@ theorem withdrawCollateralRejectsUnsignedNV_proved : WithdrawCollateralRejectsUn
     hFail, hKeep, hSignedOk⟩
 
 private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : Pubkey}
-    {d0 p0 : ChainAcct} {amt : UInt64}
+    {d0 p0 v0 dst0 : ChainAcct} {amt : UInt64}
     (hS : LocalTxSetup c (Impl.withdrawMetas dex pfl owner destTok mint vault) [owner] (withdrawIx amt) pid)
     (hLive : VaultLive c (Impl.withdrawMetas dex pfl owner destTok mint vault))
     (hNe22 : pid ≠ splToken2022ProgId)
@@ -2121,6 +2134,7 @@ private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : 
     (hAmtPos : 0 < amt)
     (hAmtRead : byteArrayReadU64 (withdrawIx amt) 1 = amt)
     (hLd : c.accts dex = some d0) (hLp : c.accts pfl = some p0)
+    (hLv : c.accts vault = some v0) (hLdst : c.accts destTok = some dst0)
     (hSol0 : dexSolvent (Dex.readBytes d0.data))
     (hDisp : ∃ t, Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx c (Impl.withdrawMetas dex pfl owner destTok mint vault) [owner] (withdrawIx amt) pid) =
@@ -2133,20 +2147,26 @@ private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : 
     unfold coreOk Contract.succeeded
     rw [hEq]
   obtain ⟨dex', pfl', owner', destTok', mint', vault', tok', rest', d', p', hMs,
-    _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hpFound, hpRead, _, _⟩ :=
+    _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hpFound, hpRead, _, _, _, hSpl⟩ :=
     withdrawCollateralBooksAndOwner_proved c pid ms [owner] ix hS hLive hNe22 hPos hOp hOk
   have hMsEq : ms = ⟨dex, true⟩ :: ⟨pfl, true⟩ :: ⟨owner, false⟩ :: ⟨destTok, true⟩ ::
       ⟨mint, false⟩ :: ⟨vault, true⟩ :: ⟨splTokenProgId, false⟩ :: [] := rfl
   rw [hMsEq] at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
+  obtain ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
   have hDexEq : c.acctOrEmpty dex = d0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hPflEq : c.acctOrEmpty pfl = p0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLp
-  refine ⟨c, pid, dex, pfl, owner, destTok, mint, vault, d0, p0, d', p', amt,
-    hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLp, hSol0, hOk, hdFound, hpFound,
+  have hVaultEq : c.acctOrEmpty vault = v0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLv
+  have hDestEq : c.acctOrEmpty destTok = dst0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLdst
+  refine ⟨c, pid, dex, pfl, owner, destTok, mint, vault, d0, p0, v0, dst0, d', p', v', dst', amt,
+    hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLp, hLv, hLdst, hSol0, hOk,
+    hdFound, hpFound, hvFound, hdstFound,
     by rw [hdRead, hAmtRead, hDexEq],
     by rw [hdRead, hAmtRead, hDexEq],
     by rw [hpRead, hAmtRead, hPflEq],
+    by rw [hvAmt, hAmtRead, hVaultEq],
+    by rw [hdstAmt, hAmtRead, hDestEq],
     hSolKeep (hDexEq.symm ▸ hSol0)⟩
 
 theorem withdrawCollateralBooksAndOwnerNV_proved : WithdrawCollateralBooksAndOwnerNV := by
@@ -2173,6 +2193,8 @@ theorem withdrawCollateralBooksAndOwnerNV_proved : WithdrawCollateralBooksAndOwn
       · exact absurd hSz (by decide +kernel)
   obtain ⟨d0, hDexSome⟩ := Option.isSome_iff_exists.mp (by decide +kernel : (wC.accts witDex7).isSome = true)
   obtain ⟨p0, hPflSome⟩ := Option.isSome_iff_exists.mp (by decide +kernel : (wC.accts witPfl7).isSome = true)
+  obtain ⟨v0, hVaultSome⟩ := Option.isSome_iff_exists.mp (by decide +kernel : (wC.accts witVault7).isSome = true)
+  obtain ⟨dst0, hDestSome⟩ := Option.isSome_iff_exists.mp (by decide +kernel : (wC.accts witDest7).isSome = true)
   have hDexEq : wC.acctOrEmpty witDex7 = d0 := AgaveAuto.acctOrEmpty_eq_of_lookup hDexSome
   have hSol0 : dexSolvent (Dex.readBytes d0.data) := by
     rw [← hDexEq]
@@ -2182,7 +2204,7 @@ theorem withdrawCollateralBooksAndOwnerNV_proved : WithdrawCollateralBooksAndOwn
     obtain ⟨t, hRun, _⟩ := Percolator.Verify.PromiseCoreFlatWithdrawFwd.op7_flat_withdraw_witness
     exact ⟨t, hRun⟩
   exact mk_books_nv hS hLive (by decide +kernel) (by decide) (by decide) (by decide) (by decide +kernel)
-    hDexSome hPflSome hSol0 hDisp
+    hDexSome hPflSome hVaultSome hDestSome hSol0 hDisp
 
 /-! ### 5. `#245` Reachable-State Margin Exactness & Unconditional Withdraw IM at Current Marks -/
 

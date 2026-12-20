@@ -1,5 +1,4 @@
 import LeanSVM.Verify.WitnessAuto
-import Percolator.Layout
 
 /-!
 # Percolator.Core.Abi.Fixtures
@@ -81,21 +80,23 @@ def mkDexMktAcct (status : UInt8) (ins : UInt64) : ChainAcct :=
     pubkeyToBytes abiDexKey ++ List.replicate 136 0 ++ u64ToLeBytes ins ++
     List.replicate 272 0⟩⟩, false⟩
 
+abbrev openDexAcct : ChainAcct := mkDexAcct 1_000_000 1_000_000
+abbrev openPflAcct : ChainAcct := mkOpenPflAcct 300_000 280_000 500_000 1 500_000
+abbrev openVaultAcct : ChainAcct := mkTokAcct abiVaultKey abiVaultKey 1_000_000
+abbrev openDestAcct : ChainAcct := mkTokAcct abiWDestKey abiWOwnerKey 0
+
 abbrev flatWithdrawAccts : List ChainAcct :=
-  [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
-   mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0, abiMintAcct]
+  [openDexAcct, mkFlatPflAcct 300_000 0 0, openVaultAcct, openDestAcct, abiMintAcct]
 
 abbrev openWithdrawAccts : List ChainAcct :=
-  [mkDexAcct 1_000_000 1_000_000, mkOpenPflAcct 300_000 280_000 500_000 1 500_000,
-   mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0,
-   abiMintAcct, mkOpenMktAcct]
+  [openDexAcct, openPflAcct, openVaultAcct, openDestAcct, abiMintAcct, mkOpenMktAcct]
 
 abbrev depColAccts : List ChainAcct :=
-  [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
-   mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
+  [openDexAcct, mkFlatPflAcct 300_000 0 0,
+   openVaultAcct, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
 
 abbrev depInsAccts : List ChainAcct :=
-  [mkDexAcct 1_000_000 1_000_000, mkDexMktAcct STATUS_ACTIVE 0,
-   mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
+  [openDexAcct, mkDexMktAcct 0 0,
+   openVaultAcct, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
 
 end Percolator.Core.Abi

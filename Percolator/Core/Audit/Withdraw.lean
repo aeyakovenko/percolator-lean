@@ -52,6 +52,12 @@ def WithdrawCollateralBooksAndOwner : Prop :=
       (runCore c pid ms sg ix).accts pfl.key = some p' ∧
       PortfolioHeader.readBytes p'.data = { p0 with capital := p0.capital - amt } ∧
       (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (c.acctOrEmpty pfl.key).data j) ∧
+      (∀ k a, k ≠ dex.key → k ≠ pfl.key → k ≠ vault.key → k ≠ destTok.key →
+        c.accts k = some a →
+        ∃ a', (runCore c pid ms sg ix).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data) ∧
+      (∀ k, k ≠ dex.key → k ≠ pfl.key → k ≠ vault.key → k ≠ destTok.key →
+        c.accts k = none →
+        ∀ a', (runCore c pid ms sg ix).accts k = some a' → a'.owner = Pubkey.zero ∧ a'.data.size = 0) ∧
       (tok.key = splTokenProgId →
         (∃ v', (runCore c pid ms sg ix).accts vault.key = some v' ∧
           amt.toNat ≤ (c.acctOrEmpty vault.key).splAmount.toNat ∧
@@ -97,19 +103,24 @@ def WithdrawCollateralRejectsUnsigned : Prop :=
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Op 7) -/
 
 def WithdrawCollateralBooksAndOwnerNV : Prop :=
-  ∃ c pid dex pfl owner destTok mint vault d0 p0 d' p' amt,
+  ∃ c pid dex pfl owner destTok mint vault d0 p0 v0 dst0 d' p' v' dst' amt,
     let ms := withdrawMetas dex pfl owner destTok mint vault
     let ix := withdrawIx amt
     LocalTxSetup c ms [owner] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
     0 < ix.size ∧ byteArrayRead ix 0 = IxOp.withdrawCollateral ∧ 0 < amt ∧
     c.accts dex = some d0 ∧ c.accts pfl = some p0 ∧
+    c.accts vault = some v0 ∧ c.accts destTok = some dst0 ∧
     dexSolvent (Dex.readBytes d0.data) ∧
     coreOk c pid ms [owner] ix = true ∧
     (runCore c pid ms [owner] ix).accts dex = some d' ∧
     (runCore c pid ms [owner] ix).accts pfl = some p' ∧
+    (runCore c pid ms [owner] ix).accts vault = some v' ∧
+    (runCore c pid ms [owner] ix).accts destTok = some dst' ∧
     (Dex.readBytes d'.data).vaultBalance = (Dex.readBytes d0.data).vaultBalance - amt ∧
     (Dex.readBytes d'.data).totalCapital = (Dex.readBytes d0.data).totalCapital - amt ∧
     (PortfolioHeader.readBytes p'.data).capital = (PortfolioHeader.readBytes p0.data).capital - amt ∧
+    v'.splAmount = v0.splAmount - amt ∧
+    dst'.splAmount = dst0.splAmount + amt ∧
     dexSolvent (Dex.readBytes d'.data)
 
 def WithdrawCollateralIMAtCurrentMarksNV : Prop :=

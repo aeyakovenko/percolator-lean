@@ -346,6 +346,17 @@ macro "ta_chain" : tactic => `(tactic| (
     | with_reducible refine TA.glue ‹QF _› ‹_ ≤ STACK_MEM_HI.toNat› ?_ ‹SymFrame (fun _ => False) _ _›))
 
 /-! ### Kernel rules -/
+/-- `syncLegMargins` on an active leg moves lock & cached margins with header totals and zeroes flat legs. -/
+theorem sync_rule {i cur : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
+    (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 64 ≤ s.stackSp.toNat)
+    (hH : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : syncLegMargins Q.m (Q.p b) i cur s = .ok () t) :
+    SymFrame (Rec (Q.p b) 976) s t ∧ StackStep s t 64 ∧ TA Q s t := by
+  have hi' := UInt64.lt_iff_toNat_lt.mp hi
+  obtain ⟨f, st⟩ := syncLegMargins_foot hi hr h
+  obtain ⟨newMm, newIm, hNm, hNi, c, lk, hMt, hIt, -⟩ :=
+    syncLegMargins_spec (qf.f b) hi' cur s t rfl rfl rfl rfl ⟨by omega, hH⟩ h
+  exact ⟨f, st, TA.ofCtx qf hi' c .refl rfl (legMove_of_sync act hNm hNi lk.2 hMt hIt) (fun a => a) st.2⟩
+
 /-- `settleAndRefreshLeg` without bankruptcy write-off, on an active leg (also keeps `Dex.totalRewards`). -/
 theorem settle_rule {i cur r : UInt64} (qf : QF Q) (hi : i < MAX_LEGS)
     (act : (Leg.read s (legPtrAt (Q.p b) i)).active ≠ 0) (hr : 96 ≤ s.stackSp.toNat)
