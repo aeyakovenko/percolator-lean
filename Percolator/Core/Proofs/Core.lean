@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.Core
 import Percolator.Core.Abi.Fixtures
 import Percolator.Core.Proofs.Withdraw
+import Percolator.Core.Proofs.WithdrawNV
 import Percolator.Core.Proofs.Cash
 import Percolator.Core.Proofs.BufferAndIns
 import Percolator.Core.Proofs.AdminAndOracle

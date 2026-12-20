@@ -15,13 +15,36 @@ open LeanSVM LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.Veri
 open LeanSVM.Verify.VerifiedCpiHandler
 open Percolator
 
-/-- Shared `AccountSpec` for a writable program-owned `Dex` account. -/
-def dexSpec {ι : Type} : AccountSpec ι :=
-  { writable := true
-    owner    := .program
-    minSize  := Dex.size
-    tag      := some (Dex.magicOff, MAGIC_DEX)
-    errTag   := PErr.invalidMagic }
+/-- Zero-copy `Query` matching `Kernels.checkTokenProg` (canonical SPL Token or Token-2022). -/
+@[inline] def checkTokenProgQuery {ι : Type} {l : Nat} (i : ι) : Query ι l Unit :=
+  ⟨fun p => Kernels.checkTokenProg (p.slot i),
+   fun x =>
+     if x.key i == splTokenProgId || x.key i == splToken2022ProgId then .ok ()
+     else .error PErr.invalidTokenProg,
+   fun _ => True,
+   fun {x p s} h _ => by
+     have hk : readPubkey s (AccountView.keyPtr (p.slot i)) = x.key i := by
+       simpa [Key.ptr, Key.get] using h.key (.account i) trivial
+     have hEq : ∀ (w0 w1 w2 w3 : UInt64),
+         (s.readU64 (AccountView.keyPtr (p.slot i) + 0) == w0 &&
+          s.readU64 (AccountView.keyPtr (p.slot i) + 8) == w1 &&
+          s.readU64 (AccountView.keyPtr (p.slot i) + 16) == w2 &&
+          s.readU64 (AccountView.keyPtr (p.slot i) + 24) == w3) =
+         (x.key i == ⟨w0, w1, w2, w3⟩) := by
+       intro w0 w1 w2 w3
+       rw [← hk]
+       simp only [readPubkey, u64_add_0]
+       apply Bool.eq_iff_iff.mpr
+       simp [and_assoc]
+     unfold Kernels.checkTokenProg LeanSVM.Token2022.checkTokenOr2022ProgWithErr
+       LeanSVM.Token2022.keyIsSplToken LeanSVM.Token2022.keyIsToken2022
+     simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, loadU64, rawLoadU64,
+       hEq, splTokenProgId, splToken2022ProgId, SolanaM.require, Query.result]
+     split
+     · rename_i ht
+       simp [ht, SolanaM.pure]
+     · rename_i hf
+       simp [hf, SolanaM.fail]⟩
 
 /-- Decoded inputs read by Op 7 (`IxOp.withdrawCollateral`) before debits and CPI. -/
 structure WithdrawRead where
@@ -34,58 +57,118 @@ structure WithdrawRead where
   decimals : UInt8
   bump     : UInt8
 
-/-- Op 7 (`IxOp.withdrawCollateral`): owner-signed collateral withdrawal updating
-    `PortfolioHeader.capital`, `Dex.totalCapital`, and `Dex.vaultBalance`, followed by the
-    PDA-signed SPL `TransferChecked` CPI from `vaultPda` (slot 5) to `destTok` (slot 3).
+/-- Named wire-order account slots for Op 7 (`IxOp.withdrawCollateral`). -/
+inductive WithdrawSlot where
+  | dex | pfl | owner | dest | mint | vault | tok
+
+/-- Declarative PDA-signed SPL `TransferChecked` CPI for Op 7 (`IxOp.withdrawCollateral`). -/
+@[inline] def withdrawTransferCall : SplTransferCall WithdrawSlot WithdrawRead (UInt64 × UInt64 × UInt64) where
+  tokProg  := .tok
+  src      := .vault
+  mint     := .mint
+  dst      := .dest
+  auth     := .pda .vault TAG_DEX_VAULT .dex WithdrawRead.bump
+  amount   := fun r _ => r.amount
+  decimals := WithdrawRead.decimals
+
+/-- Clock + open-leg freshness gate for Op 7 (`IxOp.withdrawCollateral`): reads the cluster slot
+    and verifies every active open leg in `pfl` against `curSlot` and trailing `Market` accounts. -/
+@[inline] def withdrawClock (pfl : AccountView) (trailStart trailCnt progId : Ptr) : SolanaM UInt64 := do
+  let curSlot ← Kernels.getClockSlot
+  let freshCtx ← stackAlloc Kernels.FreshCtx.size
+  Kernels.FreshCtx.set_progId freshCtx progId
+  Kernels.FreshCtx.set_mktArr freshCtx 0
+  Kernels.FreshCtx.set_nArr freshCtx 0
+  Kernels.FreshCtx.set_trailStart freshCtx (if trailCnt > 0 then trailStart else 0)
+  Kernels.FreshCtx.set_trailCnt freshCtx trailCnt
+  Kernels.checkAllLegsFreshLoop (AccountView.dataPtr pfl) freshCtx curSlot 0 true
+  return curSlot
+
+/-- Pure `Scalar` specification for Op 7 withdrawal arithmetic and margin checks. -/
+@[inline] def withdrawComputeSpec (r : WithdrawRead) : Scalar (UInt64 × UInt64 × UInt64) := do
+  Scalar.require (r.amount <= r.freeCap) PErr.insufficientFunds
+  let remFree ← Scalar.sub r.freeCap r.amount
+  let effCap ← Scalar.add remFree r.lockedMm
+  Scalar.require (effCap >= r.totalIm) PErr.insufficientMargin
+  let newTotCap ← Scalar.sub r.totCap r.amount
+  let newVBal ← Scalar.sub r.vaultBal r.amount
+  return (remFree, newTotCap, newVBal)
+
+/-- Straight-line `SolanaM` lowering of `withdrawComputeSpec` (no nested `Scalar.bind` join points). -/
+@[inline] def withdrawComputeRun (r : WithdrawRead) : SolanaM (UInt64 × UInt64 × UInt64) := do
+  SolanaM.require (r.amount <= r.freeCap) PErr.insufficientFunds
+  let remFree ← checkedSub64 r.freeCap r.amount
+  let effCap ← checkedAdd64 remFree r.lockedMm
+  SolanaM.require (effCap >= r.totalIm) PErr.insufficientMargin
+  let newTotCap ← checkedSub64 r.totCap r.amount
+  let newVBal ← checkedSub64 r.vaultBal r.amount
+  return (remFree, newTotCap, newVBal)
+
+@[inline] def withdrawCompute (r : WithdrawRead) : Scalar (UInt64 × UInt64 × UInt64) :=
+  ⟨withdrawComputeRun r, (withdrawComputeSpec r).eval,
+    fun s => (withdrawComputeSpec r).valid s⟩
+
+/-- Op 7 (`IxOp.withdrawCollateral`): owner-signed collateral withdrawal validating custody and
+    open-leg freshness (via `withdrawClock`), updating `PortfolioHeader.capital`, `Dex.totalCapital`,
+    and `Dex.vaultBalance`, and invoking the declarative PDA-signed SPL `TransferChecked` CPI
+    (`withdrawTransferCall`) from `vaultPda` to `destTok`.
     Accounts: `0: dex (W), 1: pfl (W), 2: owner (S), 3: destTok (W), 4: mint, 5: vaultPda (W),
-    6: tokProg` (plus optional trailing market accounts for open legs in `Core.dispatch`). -/
-def withdrawCollateralHandler :
-    VerifiedCpiHandler2 (Fin 7) 9 WithdrawRead (UInt64 × UInt64 × UInt64) where
-  first    := 1
-  second   := 0
-  specs    := [(0, dexSpec), (1, portfolioSpec), (2, signerSpec)]
-  distinct := [(0, 1), (3, 5)]
+    6: tokProg` (plus optional trailing market accounts for open legs). -/
+@[inline] def withdrawCollateralHandler :
+    VerifiedCpiHandler2 WithdrawSlot 9 WithdrawRead (UInt64 × UInt64 × UInt64) where
+  first    := .pfl
+  second   := .dex
+  specs    := []
+  distinct := []
   errAlias := PErr.aliasedAccounts
   read     := do
-    let dSz ← Query.size 0
-    Query.check (dSz == Dex.size) Err.invalidAccountData
-    let pSz ← Query.size 1
-    Query.check (pSz == PflOff.size) Err.invalidAccountData
-    let dexOk ← Query.same (.field 1 PortfolioHeader.dexOff) (.account 0)
-    Query.check dexOk PErr.dexMismatch
-    let ownOk ← Query.same (.field 1 PortfolioHeader.ownerOff) (.account 2)
-    Query.check ownOk PErr.ownerMismatch
-    let mintOk ← Query.same (.field 0 Dex.quoteMintOff) (.account 4)
-    Query.check mintOk PErr.mintMismatch
-    let vaultOk ← Query.same (.field 0 Dex.vaultPdaOff) (.account 5)
-    Query.check vaultOk PErr.vaultMismatch
+    Query.check (← Query.signer .owner) Err.missingRequiredSignature
+    Query.check (← Query.writable .dex) Err.invalidAccountData
+    Query.check (← Query.writable .pfl) Err.invalidAccountData
+    Query.check (← Query.same (.owner .dex) .program) Err.illegalOwner
+    Query.check ((← Query.size .dex) == Dex.size) Err.invalidAccountData
+    Query.check ((← Query.tag .dex Dex.magicOff) == MAGIC_DEX) PErr.invalidMagic
+    Query.check (← Query.same (.owner .pfl) .program) Err.illegalOwner
+    Query.check ((← Query.size .pfl) == PflOff.size) Err.invalidAccountData
+    Query.check ((← Query.tag .pfl PortfolioHeader.magicOff) == MAGIC_PORTFOLIO) PErr.invalidMagic
+    Query.check (← Query.same (.field .pfl PortfolioHeader.dexOff) (.account .dex)) PErr.dexMismatch
+    Query.check (← Query.same (.field .pfl PortfolioHeader.ownerOff) (.account .owner)) PErr.ownerMismatch
+    checkTokenProgQuery .tok
+    Query.check (← Query.same (.field .dex Dex.quoteMintOff) (.account .mint)) PErr.mintMismatch
+    Query.check (← Query.same (.field .dex Dex.vaultPdaOff) (.account .vault)) PErr.vaultMismatch
+    Query.check (← Query.same (.owner .mint) (.account .tok)) PErr.invalidTokenProg
+    Query.check (← Query.same (.owner .vault) (.account .tok)) PErr.invalidTokenProg
+    Query.check (!(← Query.same (.account .dest) (.account .vault))) PErr.aliasedAccounts
     let amount ← Query.arg 1
-    let freeCap ← Query.word 1 PortfolioHeader.capitalOff
-    let lockedMm ← Query.word 1 PortfolioHeader.totalLockedMmOff
-    let totalIm ← Query.word 1 PortfolioHeader.totalImOff
-    let totCap ← Query.word 0 Dex.totalCapitalOff
-    let vaultBal ← Query.word 0 Dex.vaultBalanceOff
-    let decimals ← Query.byte 0 Dex.decimalsOff
-    let bump ← Query.byte 0 Dex.vaultBumpOff
+    Query.check (amount > 0) PErr.invalidParams
+    let freeCap ← Query.word .pfl PortfolioHeader.capitalOff
+    let lockedMm ← Query.word .pfl PortfolioHeader.totalLockedMmOff
+    let totalIm ← Query.word .pfl PortfolioHeader.totalImOff
+    let totCap ← Query.word .dex Dex.totalCapitalOff
+    let vaultBal ← Query.word .dex Dex.vaultBalanceOff
+    let decimals ← Query.byte .dex Dex.decimalsOff
+    let bump ← Query.byte .dex Dex.vaultBumpOff
     return ⟨amount, freeCap, lockedMm, totalIm, totCap, vaultBal, decimals, bump⟩
-  compute  := fun r _ => do
-    Scalar.require (r.amount > 0) PErr.invalidParams
-    Scalar.require (r.amount <= r.freeCap) PErr.insufficientFunds
-    let remFree ← Scalar.sub r.freeCap r.amount
-    let effCap ← Scalar.add remFree r.lockedMm
-    Scalar.require (effCap >= r.totalIm) PErr.insufficientMargin
-    let newTotCap ← Scalar.sub r.totCap r.amount
-    let newVBal ← Scalar.sub r.vaultBal r.amount
-    return (remFree, newTotCap, newVBal)
+  compute  := fun r _ => withdrawCompute r
   fields₁  := fun _ _ res =>
     LeanSVM.Writes.nil.put PortfolioHeader.capitalOff res.1
   fields₂  := fun _ _ res =>
     LeanSVM.Writes.nil
       |>.put Dex.vaultBalanceOff res.2.2
       |>.put Dex.totalCapitalOff res.2.1
-  after    := fun r _ _ p =>
-    tokenTransferCheckedSigned (p.slot 6) (p.slot 5) (p.slot 4) (p.slot 3) (p.slot 5)
-      r.amount r.decimals TAG_DEX_VAULT (AccountView.keyPtr (p.slot 0)) r.bump
+  after    := splAfter withdrawTransferCall
+
+/-- Direct `Query.CpiUpdate2` projection of `withdrawCollateralHandler` (zero-closure inlining for sBPF,
+    definitionally identical to `withdrawCollateralHandler.toCpiUpdate2` since `specs = []`, `distinct = []`). -/
+@[inline] def withdrawAction :
+    Query.CpiUpdate2 WithdrawSlot 9 WithdrawRead (UInt64 × UInt64 × UInt64) where
+  first    := .pfl
+  second   := .dex
+  read     := withdrawCollateralHandler.read
+  compute  := withdrawCollateralHandler.compute
+  fields₁  := withdrawCollateralHandler.fields₁
+  fields₂  := withdrawCollateralHandler.fields₂
+  after    := withdrawCollateralHandler.after
 
 /-- Canonical account list for Op 7 (`IxOp.withdrawCollateral`), with optional trailing markets. -/
 def withdrawMetas (dex pfl owner destTok mint vault : Pubkey)

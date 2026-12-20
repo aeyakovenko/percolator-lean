@@ -59,7 +59,7 @@ cash, no open positions, no locked margin and no delegated matcher has one signe
 with no oracle premise, so it exists during an outage. No history of actions the user did not sign can lower that cash.
 *On compiled code:* a successful `WithdrawCollateral` was signed by the portfolio owner and passed the amount and margin
 guards. A withdrawal from a **flat** portfolio on classic SPL Token is shown to succeed
-([`op7_flat_withdraw_exists`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L378)). **With an active leg, or on
+([`op7_flat_withdraw_exists`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L603)). **With an active leg, or on
 Token-2022, success of a withdrawal on the compiled program is not proved in this stack.**
 
 [Flat-cash exit (Model)](Percolator/Verify/PromiseCoreFlatExit.lean#L66) ·
@@ -637,8 +637,8 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   on classic SPL Token, succeeds on compiled `Core.dispatch` over any chain: `capital`, `totalCapital` and
   `vaultBalance` drop by the amount and the vault token account pays exactly that amount. A portfolio with an active leg
   and the Token-2022 arm are not proved, and nothing shows the destination token account belongs to the owner.
-  [`op7_flat_withdraw_exists`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L378) ·
-  [`op7_flat_withdraw_witness`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L443)
+  [`op7_flat_withdraw_exists`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L603) ·
+  [`op7_flat_withdraw_witness`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L668)
 - **Core oracle-field frame and bad-debt buffer provenance** *(Compiled, 21 of 21 opcodes; `#139`, `#178` / `#182`)*.
   Derived directly from `WaveHandlers` (`core_handler_kept`), a successful `Core.dispatch` on a serialized transaction
   leaves every existing `Market` still a `Market` (`IsMktAcct`) — retirement is ruled out on all 20 opcodes other

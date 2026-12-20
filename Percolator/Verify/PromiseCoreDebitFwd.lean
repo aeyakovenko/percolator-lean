@@ -1659,42 +1659,191 @@ theorem collat_reaches_transfer (h : CollatChecks s specs) (hSp : s.stackSp = ST
         (slot 5) amount decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump (collatStaged base specs) := by
   let trailCnt := UInt64.ofNat (specs.length - 7)
   let trailStart := if trailCnt > 0 then slot 7 else 0
+  let amt := s.readU64 (packet + 1)
+  let freeCap := s.readU64 (pflData + PortfolioHeader.capitalOff)
+  let lockedMm := s.readU64 (pflData + PortfolioHeader.totalLockedMmOff)
+  let totalIm := s.readU64 (pflData + PortfolioHeader.totalImOff)
+  let totCap := s.readU64 (dexData + Dex.totalCapitalOff)
+  let vaultBal := s.readU64 (dexData + Dex.vaultBalanceOff)
+  let rRead : Percolator.Core.Impl.WithdrawRead :=
+    ⟨amt, freeCap, lockedMm, totalIm, totCap, vaultBal, decimals, vaultBump⟩
+  let tailPost : SolanaM Unit := do
+    let res ← (Percolator.Core.Impl.withdrawCompute rRead).run
+    (LeanSVM.Writes.nil.put PortfolioHeader.capitalOff res.1).emit pflData
+      ((LeanSVM.Writes.nil
+          |>.put Dex.vaultBalanceOff res.2.2
+          |>.put Dex.totalCapitalOff res.2.1).emit dexData
+        (CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5)
+          amt decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump))
   let kAfter : UInt64 → Ptr → SolanaM Unit := fun curSlot freshCtx => do
     checkAllLegsFreshLoop pflData freshCtx curSlot 0 true
-    collatDebitBody (specs := specs) amount
+    tailPost
   obtain ⟨base, hBaseStack, hBasePlain, hBaseRoom, hFc0, hFc1, hFc2, hFc3, hFc4, hSetup⟩ :=
     freshCtx_setup s (packet + 9) trailStart trailCnt hSp kAfter
   have hFresh : checkAllLegsFreshLoop pflData base.stackSp s.slot 0 true base = .ok () base :=
     h.fresh base hBaseStack hFc0 hFc1 hFc2 hFc3 hFc4
   refine ⟨base, hBaseStack, hBasePlain, hBaseRoom, ?_⟩
+  have hSg : AccountView.isSigner (slot 2) s = .ok true s := by
+    unfold AccountView.isSigner
+    refine (bind_ok ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+    simp [Pure.pure, SolanaM.pure, h.signer]
+  have hWr (j : Nat) (hj : j ∈ [0, 1]) : AccountView.isWritable (slot j) s = .ok true s := by
+    unfold AccountView.isWritable
+    refine (bind_ok ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+    simp [Pure.pure, SolanaM.pure, h.writable j hj]
+  have hEq (p q : Ptr) (heq : readPubkey s p = readPubkey s q) : pubkeyEq p q s = .ok true s :=
+    (pubkeyEq_ok_iff ..).mpr ⟨by simp [heq], rfl⟩
+  have hNe (p q : Ptr) (hne : readPubkey s p ≠ readPubkey s q) : pubkeyEq p q s = .ok false s :=
+    (pubkeyEq_ok_iff ..).mpr ⟨by simp [hne], rfl⟩
+  have hLenD : AccountView.dataLen (slot 0) s = .ok Dex.size s :=
+    (rawLoadU64_ok_iff ..).mpr ⟨h.dexSize.symm, rfl⟩
+  have hLenP : AccountView.dataLen (slot 1) s = .ok PflOff.size s :=
+    (rawLoadU64_ok_iff ..).mpr ⟨h.pflSize.symm, rfl⟩
+  have hMgD : loadU32 dexData Dex.magicOff s = .ok MAGIC_DEX s :=
+    (loadU32_ok_iff ..).mpr ⟨by simpa [Dex.magicOff, u64_add_0] using h.dexMagic.symm, rfl⟩
+  have hMgP : loadU32 pflData PortfolioHeader.magicOff s = .ok MAGIC_PORTFOLIO s :=
+    (loadU32_ok_iff ..).mpr ⟨by simpa [PortfolioHeader.magicOff, u64_add_0] using h.pflMagic.symm, rfl⟩
+  have hTok : checkTokenProg (slot 6) s = .ok () s :=
+    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, .inl h.token⟩
+  have hComp : (Percolator.Core.Impl.withdrawCompute rRead).run base =
+      .ok (freeCap - amt, totCap - amt, vaultBal - amt) base := by
+    rw [(Percolator.Core.Impl.withdrawCompute rRead).valid base]
+    have hEv : (Percolator.Core.Impl.withdrawCompute rRead).eval =
+        .ok (freeCap - amt, totCap - amt, vaultBal - amt) := by
+      rw [Percolator.Verify.AbstractVaultSpecs.withdrawCompute_eval_ok_iff]
+      exact ⟨h.capital, h.totCapFit, h.margin, h.totalCap, h.balance, rfl⟩
+    rw [hEv]
+    rfl
+  have cSpan := (h.pflRegion.field (off := PortfolioHeader.capitalOff) (n := 8) (by decide)).span
+  have tSpan := (h.dexRegion.field (off := Dex.totalCapitalOff) (n := 8) (by decide)).span
+  have vSpan := (h.dexRegion.field (off := Dex.vaultBalanceOff) (n := 8) (by decide)).span
+  have hAmtB : base.readU64 (packet + 1) = amt :=
+    readU64_outside_writes hBaseStack (ix_payload_span h.valid) (fun _ _ hf => hf)
+  have hCapB : base.readU64 (pflData + PortfolioHeader.capitalOff) = freeCap :=
+    readU64_outside_writes hBaseStack cSpan (fun _ _ hf => hf)
+  have hTotB : base.readU64 (dexData + Dex.totalCapitalOff) = totCap :=
+    readU64_outside_writes hBaseStack tSpan (fun _ _ hf => hf)
+  have hVbB : base.readU64 (dexData + Dex.vaultBalanceOff) = vaultBal :=
+    readU64_outside_writes hBaseStack vSpan (fun _ _ hf => hf)
+  have hStg1 : storeU64 pflData PortfolioHeader.capitalOff (freeCap - amt) base =
+      .ok () (base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)) :=
+    (fwd_storeU64 _ _ _ _ (Nat.le_of_lt cSpan.2)).run
+  have hStg2 : storeU64 dexData Dex.totalCapitalOff (totCap - amt)
+      (base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)) =
+      .ok () ((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+        (dexData + Dex.totalCapitalOff) (totCap - amt)) :=
+    (fwd_storeU64 _ _ _ _ (Nat.le_of_lt tSpan.2)).run
+  have hStg3 : storeU64 dexData Dex.vaultBalanceOff (vaultBal - amt)
+      ((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+        (dexData + Dex.totalCapitalOff) (totCap - amt)) =
+      .ok () (((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+        (dexData + Dex.totalCapitalOff) (totCap - amt)).writeU64
+        (dexData + Dex.vaultBalanceOff) (vaultBal - amt)) :=
+    (fwd_storeU64 _ _ _ _ (Nat.le_of_lt vSpan.2)).run
+  have hCollatEq :
+      (((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+        (dexData + Dex.totalCapitalOff) (totCap - amt)).writeU64
+        (dexData + Dex.vaultBalanceOff) (vaultBal - amt)) = collatStaged base specs := by
+    have hOne : MemStackOr base (base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt))
+        (inSpan (pflData + PortfolioHeader.capitalOff) 8) :=
+      memStackOr_writeU64 _ (Nat.le_of_lt cSpan.2)
+    have hTwo : MemStackOr base ((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+        (dexData + Dex.totalCapitalOff) (totCap - amt))
+        (fun q => inSpan (pflData + PortfolioHeader.capitalOff) 8 q ∨ inSpan (dexData + Dex.totalCapitalOff) 8 q) :=
+      hOne.trans (memStackOr_writeU64 _ (Nat.le_of_lt tSpan.2))
+    have hTot1 : (base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).readU64
+        (dexData + Dex.totalCapitalOff) = totCap := by
+      rw [readU64_outside_writes hOne tSpan
+        (Avoids.span ((h.dexRegion.field (by decide)).disjoint (h.pflRegion.field (by decide)) h.valid (by decide)))]
+      exact hTotB
+    have hVb2 : ((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+        (dexData + Dex.totalCapitalOff) (totCap - amt)).readU64 (dexData + Dex.vaultBalanceOff) = vaultBal := by
+      rw [readU64_outside_writes hTwo vSpan (Avoids.spans₂
+        ((h.dexRegion.field (by decide)).disjoint (h.pflRegion.field (by decide)) h.valid (by decide))
+        (FrameAuto.fields_disjoint h.dexRegion.span (by decide) (by decide) (.inl (by decide))))]
+      exact hVbB
+    unfold collatStaged subtract
+    dsimp only
+    change (((base.writeU64 (pflData + PortfolioHeader.capitalOff) (freeCap - amt)).writeU64
+      (dexData + Dex.totalCapitalOff) (totCap - amt)).writeU64
+      (dexData + Dex.vaultBalanceOff) (vaultBal - amt)) = _
+    rw [hAmtB, hCapB, hTot1, hVb2]
+  have hQBind : ∀ {α β}
+      (q : LeanSVM.Verify.Query Percolator.Core.Impl.WithdrawSlot 9 α)
+      (f : α → LeanSVM.Verify.Query Percolator.Core.Impl.WithdrawSlot 9 β) p,
+      (q >>= f).run p = (q.run p >>= fun a => (f a).run p) :=
+    fun _ _ _ => rfl
+  have hQPure : ∀ {α} (a : α) p,
+      (Pure.pure a : LeanSVM.Verify.Query Percolator.Core.Impl.WithdrawSlot 9 α).run p = Pure.pure a :=
+    fun _ _ => rfl
+  have hAssoc : ∀ {α β γ} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
+      ((m >>= f) >>= g) = (m >>= fun y => f y >>= g) := by
+    intro α β γ m f g
+    funext st
+    dsimp only [Bind.bind, SolanaM.bind]
+    cases m st
+    all_goals rfl
+  have hPure : ∀ {α β} (y : α) (f : α → SolanaM β), (Pure.pure y >>= f) = f y :=
+    fun _ _ => rfl
   unfold handleWithdrawCollateral
   refine (bind_ok (parseStrict7Trail_of_valid h.valid h.len h.marker)).trans ?_
+  unfold LeanSVM.Verify.Query.CpiUpdate2.run
+  dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler,
+    Percolator.Core.Impl.withdrawClock, LeanSVM.Writes.put, LeanSVM.Writes.nil, LeanSVM.Writes.emit,
+    LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.withdrawTransferCall]
+  simp only [hQBind, hQPure, hAssoc, hPure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer,
+    LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
+    LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.arg, LeanSVM.Verify.Query.word,
+    LeanSVM.Verify.Query.byte, LeanSVM.Verify.Query.Key.ptr, Percolator.Core.Impl.checkTokenProgQuery]
   refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
-  refine (bind_ok (fwd_checkSigner _ _ _ h.signer).run).trans ?_
-  iterate 2 refine (bind_ok (fwd_checkWritable _ _ _ (h.writable _ (by decide))).run).trans ?_
-  have hOwnedMagic (acc prog : AccountView) (sz : UInt64) (mg : UInt32) (err : UInt64)
-      (hOwn : readPubkey s (ownerPtr acc) = readPubkey s prog)
-      (hSz : s.readU64 (acc + ABI.accDataLenOffset) = sz)
-      (hMg : s.readU32 (dataPtr acc) = mg) :
-      checkOwnedMagic acc prog sz mg err s = .ok () s := by
-    unfold checkOwnedMagic
-    refine (bind_ok (fwd_checkOwned _ _ _ _ hOwn hSz).run).trans ?_
-    exact (fwd_checkMagic _ _ _ _ hMg).run
-  have hPflSzEq : PortfolioHeader.size + MAX_LEGS * Leg.size = PflOff.size := by decide
-  refine (bind_ok (hOwnedMagic (slot 0) (packet + 9) Dex.size MAGIC_DEX PErr.invalidMagic
-    (h.owned 0 (by decide)) h.dexSize h.dexMagic)).trans ?_
-  refine (bind_ok (hOwnedMagic (slot 1) (packet + 9) (PortfolioHeader.size + MAX_LEGS * Leg.size)
-    MAGIC_PORTFOLIO PErr.invalidMagic (h.owned 1 (by decide)) (h.pflSize.trans hPflSzEq.symm) h.pflMagic)).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.dex).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.owner).run).trans ?_
-  refine (bind_ok h.custody).trans ?_
-  refine (bind_ok (fwd_requireKeyNe _ _ _ _ h.distinct).run).trans ?_
+  refine (bind_ok hSg).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hWr 0 (by decide))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hWr 1 (by decide))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.owned 0 (by decide)))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hLenD).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ (beq_self_eq_true _))).trans ?_
+  refine (bind_ok hMgD).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ (beq_self_eq_true _))).trans ?_
+  refine (bind_ok (hEq _ _ (h.owned 1 (by decide)))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hLenP).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ (beq_self_eq_true _))).trans ?_
+  refine (bind_ok hMgP).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ (beq_self_eq_true _))).trans ?_
+  refine (bind_ok (hEq _ _ h.dex.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ h.owner.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hTok).trans ?_
+  refine (bind_ok (hEq _ _ h.mint.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ h.vault.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.mintOwner.trans h.token.symm))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.vaultOwner.trans h.token.symm))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hNe _ _ h.distinct)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
   refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
   refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.positive))).trans ?_
+  iterate 5 refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
+  iterate 2 refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
   refine hSetup.trans ?_
   dsimp only [kAfter]
   refine (bind_ok hFresh).trans ?_
-  exact collat_debit_suffix h hBaseStack
+  dsimp only [tailPost]
+  refine (bind_ok hComp).trans ?_
+  refine (bind_ok hStg1).trans ?_
+  refine (bind_ok hStg2).trans ?_
+  refine (bind_ok hStg3).trans ?_
+  rw [hCollatEq]
+  rfl
 
 theorem dispatch_collat (valid : ValidSerializedInput s ACC_MEM_LO specs 9)
     (tag : s.readU8 packet = IxOp.withdrawCollateral) :

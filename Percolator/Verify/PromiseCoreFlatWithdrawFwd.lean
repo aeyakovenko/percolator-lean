@@ -332,47 +332,272 @@ theorem withdraw_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amt dec
   have d1 := dw 1 slot! (by simp) _ fit1
   have d2 := dw 0 slot! (by simp) _ fitT
   have d3 := dw 0 slot! (by simp) _ fitV
+  have wt (v : UInt64) (s : SvmState) :
+      storeU64 (dat S 0) Dex.totalCapitalOff v s = .ok () (s.writeU64 ((dat S 0) + Dex.totalCapitalOff) v) :=
+    (fwd_storeU64 _ _ v s (f0.field fitT).2.1).run
+  have wv (v : UInt64) (s : SvmState) :
+      storeU64 (dat S 0) Dex.vaultBalanceOff v s = .ok () (s.writeU64 ((dat S 0) + Dex.vaultBalanceOff) v) :=
+    (fwd_storeU64 _ _ v s (f0.field fitV).2.1).run
   have pay := @cpi_at c dex pfl owner destTok mint vault pid ix amt dec bump S R
   have dcE := R.dexDec
   have bpE := R.dexBump
-  clear f0 f1 f2 f3 f4 f5 f6 b own dw z0 z1 fit1 fitT fitV
-  unfold handleWithdrawCollateral
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 0 = a0 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 1 = a1 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 2 = a2 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 3 = a3 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 4 = a4 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 5 = a5 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 6 = a6 at *
-  generalize TxSlotBundle.slotPtr (LocalTxSetup.slots S) 7 = a7 at *
-  generalize TxSlotBundle.sPre S.slots = sPre at *
-  generalize TxBuilderAuto.ixSlice S.slots = ixs at *
+  have hS0 : S.slots.sPre.readU64 ((dat S 1) + PortfolioHeader.capitalOff) =
+      (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).capital := congrArg PortfolioHeader.capital rp
+  have hLk0 : S.slots.sPre.readU64 ((dat S 1) + PortfolioHeader.totalLockedMmOff) =
+      (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).totalLockedMm := congrArg PortfolioHeader.totalLockedMm rp
+  have hIm0 : S.slots.sPre.readU64 ((dat S 1) + PortfolioHeader.totalImOff) =
+      (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).totalIm := congrArg PortfolioHeader.totalIm rp
+  have hTc0 : S.slots.sPre.readU64 ((dat S 0) + Dex.totalCapitalOff) =
+      (Dex.readBytes (c.acctOrEmpty dex).data).totalCapital := congrArg Dex.totalCapital rd
+  have hVb0 : S.slots.sPre.readU64 ((dat S 0) + Dex.vaultBalanceOff) =
+      (Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance := congrArg Dex.vaultBalance rd
+  have hDec0 : S.slots.sPre.readU8 ((dat S 0) + Dex.decimalsOff) = dec := by
+    have h6 := (congrArg Dex.decimals rd).trans dcE
+    dsimp only [Dex.read] at h6
+    exact h6
+  have hBump0 : S.slots.sPre.readU8 ((dat S 0) + Dex.vaultBumpOff) = bump := by
+    have h7 := (congrArg Dex.vaultBump rd).trans bpE
+    dsimp only [Dex.read] at h7
+    exact h7
+  have hPflSz1 : S.slots.sPre.readU64 ((ptr S 1) + ABI.accDataLenOffset) = PflOff.size :=
+    dl1.trans (by decide)
   have only := wr (wr (wr (wr (wr (stack.trans_same alloc.mem) FreshCtx.progIdOff S.slots.progIdPtr (by decide))
     FreshCtx.mktArrOff 0 (by decide)) FreshCtx.nArrOff 0 (by decide)) FreshCtx.trailStartOff
-    (if UInt64.ofNat ((M).length - 7) > 0 then a7 else 0) (by decide)) FreshCtx.trailCntOff
+    (if UInt64.ofNat ((M).length - 7) > 0 then S.slots.slotPtr 7 else 0) (by decide)) FreshCtx.trailCntOff
     (UInt64.ofNat ((M).length - 7)) (by decide)
-  have idle : LegsIdle _ (AccountView.dataPtr a1) := fun j h8 =>
+  have idle : LegsIdle _ (dat S 1) := fun j h8 =>
     (congrArg Leg.active (stackOnly_preserves_readStruct (svm_codec Leg) only (legs j h8).1)).trans (legs j h8).2
   obtain ⟨g1, g2, g3, g4, g5, e6, e7, r1, r2, r3⟩ := ledger only m0 m1 dj rd rp le nw mg leT leV
+  let sClk := (((((({ S.slots.sPre with mem := m₀, stackSp := fc }).writeU64 (fc + FreshCtx.progIdOff) S.slots.progIdPtr
+    ).writeU64 (fc + FreshCtx.mktArrOff) 0).writeU64 (fc + FreshCtx.nArrOff) 0).writeU64
+      (fc + FreshCtx.trailStartOff) (if UInt64.ofNat ((M).length - 7) > 0 then S.slots.slotPtr 7 else 0)).writeU64
+        (fc + FreshCtx.trailCntOff) (UInt64.ofNat ((M).length - 7)))
+  have hP2 := stackOnly_preserves_readStruct (svm_codec PortfolioHeader) only m1 |>.trans rp
+  have hD2 := stackOnly_preserves_readStruct (svm_codec Dex) only m0 |>.trans rd
+  have hCapC : sClk.readU64 ((dat S 1) + PortfolioHeader.capitalOff) =
+      (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).capital := congrArg PortfolioHeader.capital hP2
+  have hTcC : sClk.readU64 ((dat S 0) + Dex.totalCapitalOff) =
+      (Dex.readBytes (c.acctOrEmpty dex).data).totalCapital := congrArg Dex.totalCapital hD2
+  have hVbC : sClk.readU64 ((dat S 0) + Dex.vaultBalanceOff) =
+      (Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance := congrArg Dex.vaultBalance hD2
+  let sMid1 := sClk.writeU64 ((dat S 1) + PortfolioHeader.capitalOff)
+    (sClk.readU64 ((dat S 1) + PortfolioHeader.capitalOff) -
+      S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1))
+  let sMid2 := sMid1.writeU64 ((dat S 0) + Dex.totalCapitalOff)
+    (sMid1.readU64 ((dat S 0) + Dex.totalCapitalOff) -
+      S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1))
+  let sMid3 := sMid2.writeU64 ((dat S 0) + Dex.vaultBalanceOff)
+    (sMid2.readU64 ((dat S 0) + Dex.vaultBalanceOff) -
+      S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1))
+  have hMid1Eq : sClk.writeU64 ((dat S 1) + PortfolioHeader.capitalOff)
+      (S.slots.sPre.readU64 ((dat S 1) + PortfolioHeader.capitalOff) - amt) = sMid1 := by
+    simp only [sMid1, word, hS0, hCapC]
+  have hTcAfter1 : sMid1.readU64 ((dat S 0) + Dex.totalCapitalOff) =
+      (Dex.readBytes (c.acctOrEmpty dex).data).totalCapital := by
+    obtain ⟨_, f3⟩ := PortfolioHeader.read_after_set_capital (dat S 1) _ sClk sMid1 m1
+      (fwd_storeU64 (dat S 1) _ _ sClk (f1.field fit1).2.1).run
+    exact congrArg Dex.totalCapital ((Dex.read_eq_of_structMemWrites m0 m1 (by decide) dj f3).trans hD2)
+  have hMid2Eq :
+      (sClk.writeU64 ((dat S 1) + PortfolioHeader.capitalOff)
+        (S.slots.sPre.readU64 ((dat S 1) + PortfolioHeader.capitalOff) - amt)).writeU64
+        ((dat S 0) + Dex.totalCapitalOff)
+        (S.slots.sPre.readU64 ((dat S 0) + Dex.totalCapitalOff) - amt) = sMid2 := by
+    simp only [sMid2, hMid1Eq, word, hTc0, hTcAfter1]
+  have hVbAfter2 : sMid2.readU64 ((dat S 0) + Dex.vaultBalanceOff) =
+      (Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance := by
+    obtain ⟨_, f3⟩ := PortfolioHeader.read_after_set_capital (dat S 1) _ sClk sMid1 m1
+      (fwd_storeU64 (dat S 1) _ _ sClk (f1.field fit1).2.1).run
+    have hD3 := (Dex.read_eq_of_structMemWrites m0 m1 (by decide) dj f3).trans hD2
+    obtain ⟨hD4, _⟩ := Dex.read_after_set_totalCapital (dat S 0) _ sMid1 sMid2 m0
+      (fwd_storeU64 (dat S 0) _ _ sMid1 (f0.field fitT).2.1).run
+    rw [hD3] at hD4
+    exact congrArg Dex.vaultBalance hD4
+  have hMid3Eq :
+      ((sClk.writeU64 ((dat S 1) + PortfolioHeader.capitalOff)
+        (S.slots.sPre.readU64 ((dat S 1) + PortfolioHeader.capitalOff) - amt)).writeU64
+        ((dat S 0) + Dex.totalCapitalOff)
+        (S.slots.sPre.readU64 ((dat S 0) + Dex.totalCapitalOff) - amt)).writeU64
+        ((dat S 0) + Dex.vaultBalanceOff)
+        (S.slots.sPre.readU64 ((dat S 0) + Dex.vaultBalanceOff) - amt) = sMid3 := by
+    simp only [sMid3, hMid2Eq, word, hVb0, hVbAfter2]
   have room5 : 449 ≤ fc.toNat ∧ fc.toNat ≤ STACK_MEM_HI.toNat := ⟨hfc ▸ by decide, hfc ▸ by decide⟩
-  have cpi := pay (d3 _ (d2 _ (d1 _ (stackOnly_weaken _ only)))) ⟨_, _, rfl⟩ room5 word (e6.trans dcE)
-    (e7.trans bpE) (r1.trans (congrArg _ word)) (r2.trans (congrArg _ word)) (r3.trans (congrArg _ word))
-  clear only le nw mg leT leV dj r1 r2 r3 e6 e7 word legs rd rp m0 m1 d1 d2 d3 pay wr dcE bpE
-  iterate 21
-    show TxExecution _ _ _ _
-    svm_fwd_step using [hp, tk, clk, alloc, st]
-  iterate 6
-    show TxExecution _ _ _ _
-    svm_fwd_step
-  show TxExecution _ _ _ _
-  svm_fwd_step using [wc]
-  iterate 2
-    show TxExecution _ _ _ _
-    svm_fwd_step using [ws]
-  iterate 2
-    show TxExecution _ _ _ _
-    svm_fwd_step
-  exact cpi
+  have cpi := pay (d3 _ (d2 _ (d1 _ (stackOnly_weaken _ only)))) ⟨_, _, rfl⟩ room5 rfl rfl rfl
+    (r1.trans (congrArg _ word)) (r2.trans (congrArg _ word)) (r3.trans (congrArg _ word))
+  obtain ⟨⟨⟩, u, hCpiExec, hPost⟩ := cpi
+  have hStep : handleWithdrawCollateral ACC_MEM_LO S.slots.sPre =
+      CPI.tokenTransferCheckedSigned (ptr S 6) (ptr S 5) (ptr S 4) (ptr S 3) (ptr S 5)
+        amt dec TAG_DEX_VAULT (AccountView.keyPtr (ptr S 0)) bump sMid3 := by
+    have bindOk : ∀ {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {a : α} {s s' : SvmState},
+        m s = .ok a s' → (m >>= f) s = f a s' := fun hm => by
+      simp only [Bind.bind, SolanaM.bind, hm]
+    let rRead : Percolator.Core.Impl.WithdrawRead :=
+      ⟨ amt
+      , (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).capital
+      , (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).totalLockedMm
+      , (PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).totalIm
+      , (Dex.readBytes (c.acctOrEmpty dex).data).totalCapital
+      , (Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance
+      , dec
+      , bump ⟩
+    have hQBind : ∀ {α β}
+        (q : LeanSVM.Verify.Query Percolator.Core.Impl.WithdrawSlot 9 α)
+        (f : α → LeanSVM.Verify.Query Percolator.Core.Impl.WithdrawSlot 9 β) p,
+        (q >>= f).run p = (q.run p >>= fun a => (f a).run p) :=
+      fun _ _ _ => rfl
+    have hQPure : ∀ {α} (a : α) p,
+        (Pure.pure a : LeanSVM.Verify.Query Percolator.Core.Impl.WithdrawSlot 9 α).run p = Pure.pure a :=
+      fun _ _ => rfl
+    have hSg : AccountView.isSigner (ptr S 2) S.slots.sPre = .ok true S.slots.sPre := by
+      unfold AccountView.isSigner
+      refine (bindOk ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+      simp [Pure.pure, SolanaM.pure, sg]
+    have hWr0 : AccountView.isWritable (ptr S 0) S.slots.sPre = .ok true S.slots.sPre := by
+      unfold AccountView.isWritable
+      refine (bindOk ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+      simp [Pure.pure, SolanaM.pure, w0]
+    have hWr1 : AccountView.isWritable (ptr S 1) S.slots.sPre = .ok true S.slots.sPre := by
+      unfold AccountView.isWritable
+      refine (bindOk ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+      simp [Pure.pure, SolanaM.pure, w1]
+    have hEq (p q : Ptr) (heq : readPubkey S.slots.sPre p = readPubkey S.slots.sPre q) :
+        pubkeyEq p q S.slots.sPre = .ok true S.slots.sPre :=
+      (pubkeyEq_ok_iff ..).mpr ⟨by simp [heq], rfl⟩
+    have hNe (p q : Ptr) (hne : readPubkey S.slots.sPre p ≠ readPubkey S.slots.sPre q) :
+        pubkeyEq p q S.slots.sPre = .ok false S.slots.sPre :=
+      (pubkeyEq_ok_iff ..).mpr ⟨by simp [hne], rfl⟩
+    have hLenD : AccountView.dataLen (ptr S 0) S.slots.sPre = .ok Dex.size S.slots.sPre :=
+      (rawLoadU64_ok_iff ..).mpr ⟨dl0.symm, rfl⟩
+    have hLenP : AccountView.dataLen (ptr S 1) S.slots.sPre = .ok PflOff.size S.slots.sPre :=
+      (rawLoadU64_ok_iff ..).mpr ⟨hPflSz1.symm, rfl⟩
+    have hMgD : loadU32 (dat S 0) Dex.magicOff S.slots.sPre = .ok MAGIC_DEX S.slots.sPre :=
+      (loadU32_ok_iff ..).mpr ⟨by simpa [Dex.magicOff, u64_add_0] using mg0.symm, rfl⟩
+    have hMgP : loadU32 (dat S 1) PortfolioHeader.magicOff S.slots.sPre = .ok MAGIC_PORTFOLIO S.slots.sPre :=
+      (loadU32_ok_iff ..).mpr ⟨by simpa [PortfolioHeader.magicOff, u64_add_0] using mg1.symm, rfl⟩
+    have hReq (e : UInt64) : SolanaM.require true e S.slots.sPre = .ok () S.slots.sPre := rfl
+    have hReq64 (a e : UInt64) : SolanaM.require (a == a) e S.slots.sPre = .ok () S.slots.sPre := by
+      simp [SolanaM.require, SolanaM.pure]
+    have hReq32 (a : UInt32) (e : UInt64) : SolanaM.require (a == a) e S.slots.sPre = .ok () S.slots.sPre := by
+      simp [SolanaM.require, SolanaM.pure]
+    have hReadRun : Percolator.Core.Impl.withdrawAction.read.run
+        ⟨fun i => match i with
+          | .dex => ptr S 0 | .pfl => ptr S 1 | .owner => ptr S 2
+          | .dest => ptr S 3 | .mint => ptr S 4 | .vault => ptr S 5
+          | .tok => ptr S 6,
+         TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+        .ok rRead S.slots.sPre := by
+      dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler]
+      simp only [hQBind, hQPure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer,
+        LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
+        LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.arg, LeanSVM.Verify.Query.word,
+        LeanSVM.Verify.Query.byte, LeanSVM.Verify.Query.Key.ptr, Percolator.Core.Impl.checkTokenProgQuery]
+      refine (bindOk hSg).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk hWr0).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk hWr1).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk (hEq _ _ ow0)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk hLenD).trans ?_
+      refine (bindOk (hReq64 _ _)).trans ?_
+      refine (bindOk hMgD).trans ?_
+      refine (bindOk (hReq32 _ _)).trans ?_
+      refine (bindOk (hEq _ _ ow1)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk hLenP).trans ?_
+      refine (bindOk (hReq64 _ _)).trans ?_
+      refine (bindOk hMgP).trans ?_
+      refine (bindOk (hReq32 _ _)).trans ?_
+      refine (bindOk (hEq _ _ kd.symm)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk (hEq _ _ ko.symm)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk tk.run).trans ?_
+      refine (bindOk (hEq _ _ km.symm)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk (hEq _ _ kv.symm)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk (hEq _ _ om)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk (hEq _ _ ov)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk (hNe _ _ kn)).trans ?_
+      refine (bindOk (hReq _)).trans ?_
+      refine (bindOk ((loadU64_ok_iff ..).mpr ⟨word.symm, rfl⟩)).trans ?_
+      refine (bindOk (by simp [SolanaM.require, R.positive, SolanaM.pure] :
+        SolanaM.require (amt > 0) PErr.invalidParams S.slots.sPre = .ok () S.slots.sPre)).trans ?_
+      refine (bindOk ((loadU64_ok_iff ..).mpr ⟨hS0.symm, rfl⟩)).trans ?_
+      refine (bindOk ((loadU64_ok_iff ..).mpr ⟨hLk0.symm, rfl⟩)).trans ?_
+      refine (bindOk ((loadU64_ok_iff ..).mpr ⟨hIm0.symm, rfl⟩)).trans ?_
+      refine (bindOk ((loadU64_ok_iff ..).mpr ⟨hTc0.symm, rfl⟩)).trans ?_
+      refine (bindOk ((loadU64_ok_iff ..).mpr ⟨hVb0.symm, rfl⟩)).trans ?_
+      refine (bindOk ((loadU8_ok_iff ..).mpr ⟨hDec0.symm, rfl⟩)).trans ?_
+      refine (bindOk ((loadU8_ok_iff ..).mpr ⟨hBump0.symm, rfl⟩)).trans ?_
+      rfl
+    have hComp : (Percolator.Core.Impl.withdrawCompute rRead).run sClk =
+        .ok (rRead.freeCap - amt, rRead.totCap - amt, rRead.vaultBal - amt) sClk := by
+      rw [(Percolator.Core.Impl.withdrawCompute rRead).valid sClk]
+      have hEv : (Percolator.Core.Impl.withdrawCompute rRead).eval =
+          .ok (rRead.freeCap - amt, rRead.totCap - amt, rRead.vaultBal - amt) := by
+        rw [AbstractVaultSpecs.withdrawCompute_eval_ok_iff]
+        exact ⟨R.funded, R.noWrap, R.margin, R.booked, R.backed, rfl⟩
+      rw [hEv]
+      rfl
+    have hAssoc : ∀ {α β γ} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
+        ((m >>= f) >>= g) = (m >>= fun y => f y >>= g) := by
+      intro α β γ m f g
+      funext st
+      dsimp only [Bind.bind, SolanaM.bind]
+      cases m st
+      all_goals rfl
+    have hPure : ∀ {α β} (y : α) (f : α → SolanaM β), (Pure.pure y >>= f) = f y :=
+      fun _ _ => rfl
+    unfold handleWithdrawCollateral
+    refine (bindOk hp.run).trans ?_
+    unfold LeanSVM.Verify.Query.CpiUpdate2.run
+    refine (bindOk (by simp [SolanaM.require, len9, SolanaM.pure] :
+      SolanaM.require ((TxBuilderAuto.ixSlice S.slots).len >= 9) Err.invalidInstructionData S.slots.sPre =
+        .ok () S.slots.sPre)).trans ?_
+    refine (bindOk hReadRun).trans ?_
+    dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler,
+      Percolator.Core.Impl.withdrawClock, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+      LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
+      LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.withdrawTransferCall]
+    simp only [hAssoc, hPure]
+    refine (bindOk clk.run).trans ?_
+    refine (bindOk alloc.run).trans ?_
+    refine (bindOk (st FreshCtx.progIdOff S.slots.progIdPtr _ (by decide)).run).trans ?_
+    refine (bindOk (st FreshCtx.mktArrOff 0 _ (by decide)).run).trans ?_
+    refine (bindOk (st FreshCtx.nArrOff 0 _ (by decide)).run).trans ?_
+    refine (bindOk (st FreshCtx.trailStartOff _ _ (by decide)).run).trans ?_
+    refine (bindOk (st FreshCtx.trailCntOff _ _ (by decide)).run).trans ?_
+    refine (bindOk (freshLoop_idle (dat S 1) fc S.slots.sPre.slot 0 sClk fun j _ => idle j)).trans ?_
+    refine (bindOk hComp).trans ?_
+    refine (bindOk (wc _ _).run).trans ?_
+    refine (bindOk (wt _ _)).trans ?_
+    refine (bindOk (wv _ _)).trans ?_
+    have hEqMid :
+        ((sClk.writeU64 ((dat S 1) + PortfolioHeader.capitalOff) (rRead.freeCap - amt)).writeU64
+          ((dat S 0) + Dex.totalCapitalOff) (rRead.totCap - amt)).writeU64
+          ((dat S 0) + Dex.vaultBalanceOff) (rRead.vaultBal - amt) = sMid3 := by
+      change ((sClk.writeU64 ((dat S 1) + PortfolioHeader.capitalOff)
+        ((PortfolioHeader.readBytes (c.acctOrEmpty pfl).data).capital - amt)).writeU64
+        ((dat S 0) + Dex.totalCapitalOff) ((Dex.readBytes (c.acctOrEmpty dex).data).totalCapital - amt)).writeU64
+        ((dat S 0) + Dex.vaultBalanceOff) ((Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance - amt) = sMid3
+      rw [← hS0, ← hTc0, ← hVb0]
+      exact hMid3Eq
+    rw [hEqMid]
+  have hMidMem : MemStackOr S.slots.sPre sMid3 (dirtyData S.slots DW) :=
+    (d3 _ (d2 _ (d1 _ (stackOnly_weaken _ only)))).weaken fun x hx => by
+      obtain ⟨k, hk, hIn⟩ := hx
+      refine ⟨k, ?_, hIn⟩
+      simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at hk ⊢
+      rcases hk with h0 | h1
+      · exact Or.inl h0
+      · exact Or.inr (Or.inl h1)
+  exact ⟨(), u, ⟨hStep.trans hCpiExec.run, hMidMem.trans_same hCpiExec.mem,
+    Nat.le_trans hCpiExec.spGe (Nat.le_trans alloc.spGe clk.spGe),
+    hCpiExec.slotEq, hCpiExec.clockUnixTs, hCpiExec.clockEpoch⟩, hPost⟩
 
 /-- **Op 7, forward.** Compiled `Core.dispatch` commits the flat withdrawal as an `ExitStep`. -/
 theorem op7_flat_withdraw_exists (S : LocalTxSetup c M [owner] ix pid) (signed : P.Signed [owner])

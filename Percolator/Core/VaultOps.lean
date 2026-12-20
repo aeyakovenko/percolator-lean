@@ -1,5 +1,6 @@
 import Percolator.Core.Kernels
 import Percolator.Core.Impl.Cash
+import Percolator.Core.Impl.Withdraw
 import LeanSVM.Verify.TypedTrail
 
 namespace Percolator.Core.VaultOps
@@ -48,46 +49,11 @@ svm_accounts RewardTransferAccs (dupErr := PErr.aliasedAccounts) where
 def handleWithdrawCollateral (input : Ptr) : SolanaM Unit := do
   let (dex, pfl, owner, destTok, mint, vaultPda, tokProg, trailStart, trailCnt, ix, progId) ←
     parseStrict7Trail input PErr.aliasedAccounts
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  AccountView.requireSigner owner
-  AccountView.requireWritable dex
-  AccountView.requireWritable pfl
-  checkOwnedMagic dex progId Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic pfl progId (PortfolioHeader.size + MAX_LEGS * Leg.size) MAGIC_PORTFOLIO PErr.invalidMagic
-  let dData := AccountView.dataPtr dex
-  let fData := AccountView.dataPtr pfl
-  requireKeyEq (AccountView.keyPtr dex)   (PortfolioHeader.ptr_dex fData)   PErr.dexMismatch
-  requireKeyEq (AccountView.keyPtr owner) (PortfolioHeader.ptr_owner fData) PErr.ownerMismatch
-  checkDexVaultAndMint dData mint vaultPda tokProg
-  requireKeyNe (AccountView.keyPtr destTok) (AccountView.keyPtr vaultPda) PErr.aliasedAccounts
-
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-
-  -- Same-slot post-oracle freshness & per-leg lockedMm integrity: every active open leg must have
-  -- been refreshed in `curSlot`, match its live `Market` (`entryK == kSide` & post-oracle flag),
-  -- AND hold full `lockedMm >= cachedMm`! Flat portfolios pass with 0 trailing accounts!
-  let curSlot ← Kernels.getClockSlot
-  let freshCtx ← stackAlloc Kernels.FreshCtx.size
-  Kernels.FreshCtx.set_progId freshCtx progId
-  Kernels.FreshCtx.set_mktArr freshCtx 0
-  Kernels.FreshCtx.set_nArr freshCtx 0
-  Kernels.FreshCtx.set_trailStart freshCtx (if trailCnt > 0 then trailStart else 0)
-  Kernels.FreshCtx.set_trailCnt freshCtx trailCnt
-  checkAllLegsFreshLoop fData freshCtx curSlot 0 true
-
-  let freeCap ← PortfolioHeader.get_capital fData
-  let remFree ← checkedSub64 freeCap amount PErr.insufficientFunds
-  let totCap  ← checkedAdd64 remFree (← PortfolioHeader.get_totalLockedMm fData)
-  SolanaM.require (totCap >= (← PortfolioHeader.get_totalIm fData)) PErr.insufficientMargin
-
-  PortfolioHeader.set_capital fData remFree
-  let _ ← Dex.sub_totalCapital dData amount
-  let _ ← Dex.sub_vaultBalance dData amount
-  let dec  ← Dex.get_decimals dData
-  let bump ← Dex.get_vaultBump dData
-  tokenTransferCheckedSigned tokProg vaultPda mint destTok vaultPda amount dec
-    TAG_DEX_VAULT (AccountView.keyPtr dex) bump
+  let slot (i : Percolator.Core.Impl.WithdrawSlot) := match i with
+    | .dex => dex | .pfl => pfl | .owner => owner | .dest => destTok
+    | .mint => mint | .vault => vaultPda | .tok => tokProg
+  Percolator.Core.Impl.withdrawAction.run
+    (Percolator.Core.Impl.withdrawClock pfl trailStart trailCnt progId) ⟨slot, ix, progId⟩
 
 /-- Op 8 (`DepositInsurance`): Permissionless direct quote deposit into `m.insurance` (`I_m`) at ANY time.
     LP share-pool accounting lives in the external standalone `InsuranceModule` program.

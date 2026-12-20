@@ -10,6 +10,7 @@ import Percolator.Core.Audit.WindDown
 import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Proofs.Core
 import Percolator.Core.Proofs.Withdraw
+import Percolator.Core.Proofs.WithdrawNV
 import Percolator.Core.Proofs.Cash
 import Percolator.Core.Proofs.BufferAndIns
 import Percolator.Core.Proofs.AdminAndOracle
