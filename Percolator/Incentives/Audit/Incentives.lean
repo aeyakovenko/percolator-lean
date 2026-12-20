@@ -1,0 +1,400 @@
+import Percolator.IncentivesModule
+import Percolator.Layout
+import LeanSVM.Svm.Decl
+
+/-!
+# Percolator.Incentives.Audit.Incentives
+
+User-facing audit promises stated directly over REAL compiled `Percolator.IncentivesModule.dispatch`,
+paired 1-to-1 with concrete outer-existential (`∃`) non-vacuity witnesses (`*NV`) covering EVERY live
+opcode (`0..8`) and unknown opcodes (`≥ 9` / empty ix).
+-/
+namespace Percolator.Incentives.Audit
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.HandlerContract
+open Percolator Percolator.GovernanceModule Percolator.IncentivesModule
+
+abbrev runInc (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Chain :=
+  executeChainTxn c pid Percolator.IncentivesModule.dispatch ms sg ix
+abbrev incOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Bool :=
+  Contract.succeeded (Percolator.IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid))
+abbrev incRejects (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Prop :=
+  incOk c pid ms sg ix = false ∧ (runInc c pid ms sg ix).accts = c.accts
+abbrev incDispatchWith (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (cpiH : VerifyCpiHandler) : SvmStep Unit :=
+  Percolator.IncentivesModule.dispatch ACC_MEM_LO { serializeTx c ms sg ix pid with cpiHandler := cpiH }
+abbrev IncLive (c : Chain) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
+abbrev cfgOf (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readBytes (c.acctOrEmpty k).data
+abbrev tgtOf (c : Chain) (k : Pubkey) : IncentiveTarget := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+abbrev poolOf (c : Chain) (k : Pubkey) : EpochPool := EpochPool.readBytes (c.acctOrEmpty k).data
+abbrev chkOf (c : Chain) (k : Pubkey) : ReceiptCheckpoint := ReceiptCheckpoint.readBytes (c.acctOrEmpty k).data
+abbrev appOf (c : Chain) (k : Pubkey) : AppliedProposal := AppliedProposal.readBytes (c.acctOrEmpty k).data
+abbrev propOf (c : Chain) (k : Pubkey) : GovProposal := GovProposal.readBytes (c.acctOrEmpty k).data
+def incBaseMint (init ramp terminal e : Nat) : Nat := min terminal (init + e * ramp)
+def incClaimOpenSlot (genesis epochLen epoch : Nat) : Nat := genesis + epoch * epochLen + epochLen + epochLen / 2
+def incApplyDeadline (votingEnd delay epochLen : Nat) : Nat := votingEnd + (delay + 2) * epochLen
+def incFrozenEq (c c' : IncentiveConfig) : Prop :=
+  c'.magic = c.magic ∧ c'.version = c.version ∧ c'.pdaBump = c.pdaBump ∧ c'.mint = c.mint ∧
+  c'.govProgram = c.govProgram ∧ c'.govRealm = c.govRealm ∧ c'.initEpochMint = c.initEpochMint ∧
+  c'.rampStep = c.rampStep ∧ c'.terminalEpochMint = c.terminalEpochMint ∧
+  c'.epochLenSlots = c.epochLenSlots ∧ c'.genesisSlot = c.genesisSlot ∧
+  c'.activationDelayEpochs = c.activationDelayEpochs ∧ c'.maxTargets = c.maxTargets
+def splMintSupply (a : ChainAcct) : UInt64 := byteArrayReadU64 a.data 36
+def splMintAuthOpt (a : ChainAcct) : UInt32 := byteArrayReadU32 a.data 0
+def splMintInit (a : ChainAcct) : UInt8 := byteArrayRead a.data 45
+def splMintFreezeOpt (a : ChainAcct) : UInt32 := byteArrayReadU32 a.data 46
+
+/-! ### Half 1 Universal Promises (Ops 0, 1, 4, 6, 7, 8 & Unknown) -/
+
+/-- Op 0 (`InitIncentives`): birth bounds, classic SPL mint/freeze checks, non-target frame, and reject. -/
+def Op0InitIncentives : Prop :=
+  (∀ c pid cfg mint tokProg rest sg ix,
+    let ms := cfg :: mint :: tokProg :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → ix.size = 113 → byteArrayRead ix 0 = 0 →
+    incOk c pid ms sg ix = true →
+    let m0 := c.acctOrEmpty mint.key
+    let cfg' := cfgOf (runInc c pid ms sg ix) cfg.key
+    cfg.key ∈ sg ∧ tokProg.key = splTokenProgId ∧ m0.owner = splTokenProgId ∧ m0.data.size = 82 ∧
+    splMintInit m0 = 1 ∧ splMintAuthOpt m0 = 1 ∧ splMintFreezeOpt m0 = 0 ∧
+    cfg'.magic = INC_CFG_MAGIC ∧ cfg'.mint = mint.key ∧ cfg'.targetCount = 0 ∧
+    1 ≤ cfg'.maxTargets.toNat ∧ cfg'.maxTargets.toNat ≤ MAX_TARGETS.toNat ∧
+    1 ≤ cfg'.activationDelayEpochs.toNat ∧ 2 ≤ cfg'.epochLenSlots.toNat ∧
+    cfg'.activeMintBps = BPS_DEN ∧ cfg'.pendingMintBps = 0 ∧ cfg'.pendingMintActivateEpoch = 0 ∧
+    cfg'.weightReserve = 0 ∧ (∀ k, k ≠ cfg.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
+  (∀ c pid cfg mint tokProg rest sg ix,
+    let ms := cfg :: mint :: tokProg :: rest
+    LocalTxSetup c ms sg ix pid → 113 ≤ ix.size → byteArrayRead ix 0 = 0 →
+    (cfg.key ∉ sg ∨ byteArrayReadU32 (c.acctOrEmpty cfg.key).data 0 ≠ 0 ∨
+      byteArrayReadU64 ix 1 = 0 ∨ byteArrayReadU64 ix 1 > byteArrayReadU64 ix 17 ∨
+      byteArrayReadU64 ix 25 < 2 ∨ byteArrayReadU64 ix 33 = 0 ∨
+      byteArrayReadU64 ix 41 = 0 ∨ byteArrayReadU64 ix 41 > MAX_TARGETS) → incRejects c pid ms sg ix)
+
+/-- Op 1 (`InitEpochPool`): current-epoch cap bounded by birth schedule, zero minted, frame, and reject. -/
+def Op1InitEpochPool : Prop :=
+  (∀ c pid cfg target pool rest sg ix,
+    let ms := cfg :: target :: pool :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 9 ≤ ix.size → byteArrayRead ix 0 = 1 →
+    incOk c pid ms sg ix = true →
+    let epoch := byteArrayReadU64 ix 1
+    let c0 := cfgOf c cfg.key
+    let t0 := tgtOf c target.key
+    let bps := effValue c0.activeMintBps c0.pendingMintBps c0.pendingMintActivateEpoch epoch
+    let w := effValue t0.activeWeight t0.pendingWeight t0.pendingActivateEpoch epoch
+    let base := incBaseMint c0.initEpochMint.toNat c0.rampStep.toNat c0.terminalEpochMint.toNat epoch.toNat
+    let p' := poolOf (runInc c pid ms sg ix) pool.key
+    bps.toNat ≤ BPS_DEN.toNat ∧ base ≤ c0.terminalEpochMint.toNat ∧ 0 < c0.epochLenSlots.toNat ∧
+    c0.genesisSlot.toNat ≤ c.slot.toNat ∧
+    epoch.toNat = (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat ∧
+    p'.magic = INC_POOL_MAGIC ∧ p'.totalMinted = 0 ∧ p'.target = target.key ∧
+    p'.epochMintCap.toNat = base * bps.toNat / 10_000 * w.toNat / 10_000 ∧ p'.epochMintCap.toNat ≤ base ∧
+    (∀ k, k ≠ pool.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
+  (∀ c pid cfg target pool rest sg ix,
+    let ms := cfg :: target :: pool :: rest
+    LocalTxSetup c ms sg ix pid → 9 ≤ ix.size → byteArrayRead ix 0 = 1 →
+    let c0 := cfgOf c cfg.key
+    (byteArrayReadU32 (c.acctOrEmpty pool.key).data 0 ≠ 0 ∨ (0 < c0.epochLenSlots.toNat ∧
+      c0.genesisSlot.toNat ≤ c.slot.toNat ∧
+      (byteArrayReadU64 ix 1).toNat ≠ (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat)) →
+    incRejects c pid ms sg ix)
+
+/-- Op 4 (`ApplyGovProposal`): CPI-free timelocked update, frozen birth schedule, replay marker, frame, reject. -/
+def Op4ApplyGovProposal : Prop :=
+  (∀ c pid cfg prop applied target rest sg ix,
+    let ms := cfg :: prop :: applied :: target :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 4 →
+    incOk c pid ms sg ix = true →
+    let c0 := cfgOf c cfg.key
+    let p0 := propOf c prop.key
+    let c' := cfgOf (runInc c pid ms sg ix) cfg.key
+    (c.acctOrEmpty prop.key).owner = c0.govProgram ∧ p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
+    p0.passed = 1 ∧ (appOf c applied.key).applied = 0 ∧ 1 ≤ c0.activationDelayEpochs.toNat ∧
+    p0.newValue.toNat ≤ BPS_DEN.toNat ∧
+    c.slot.toNat < incApplyDeadline p0.votingEndSlot.toNat c0.activationDelayEpochs.toNat c0.epochLenSlots.toNat ∧
+    (appOf (runInc c pid ms sg ix) applied.key).applied = 1 ∧ incFrozenEq c0 c' ∧
+    (c0.targetCount.toNat ≤ c0.maxTargets.toNat → c'.targetCount.toNat ≤ c'.maxTargets.toNat) ∧
+    (∀ k, k ≠ cfg.key → k ≠ applied.key → k ≠ target.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
+  (∀ c pid cfg prop applied target rest sg ix,
+    let ms := cfg :: prop :: applied :: target :: rest
+    LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 4 →
+    let c0 := cfgOf c cfg.key
+    let p0 := propOf c prop.key
+    (p0.passed ≠ 1 ∨ (appOf c applied.key).applied ≠ 0 ∨
+      incApplyDeadline p0.votingEndSlot.toNat c0.activationDelayEpochs.toNat c0.epochLenSlots.toNat ≤ c.slot.toNat) →
+    incRejects c pid ms sg ix)
+
+/-- Op 6 (`CloseReceiptCheckpoint`): owner-signed rent drain + frame + reject + `AgaveTxBounds` alias reject. -/
+def Op6CloseReceiptCheckpoint : Prop :=
+  (∀ c pid cfg chk owner dest rest sg ix,
+    let ms := cfg :: chk :: owner :: dest :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 6 →
+    incOk c pid ms sg ix = true →
+    let c0 := cfgOf c cfg.key
+    let k0 := chkOf c chk.key
+    let c' := runInc c pid ms sg ix
+    owner.key ∈ sg ∧ k0.cfg = cfg.key ∧ k0.owner = owner.key ∧
+    incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat k0.lastEpoch.toNat ≤ c.slot.toNat ∧
+    (k0.hasClaimed = 1 ∨ k0.epochScore = 0 ∨ (if 2 ≤ ix.size then byteArrayRead ix 1 else 0) = 1) ∧
+    c'.accts chk.key = none ∧
+    (c'.acctOrEmpty dest.key).lamports.toNat =
+      (c.acctOrEmpty dest.key).lamports.toNat + (c.acctOrEmpty chk.key).lamports.toNat ∧
+    (∀ k, k ≠ chk.key → k ≠ dest.key → c'.accts k = c.accts k)) ∧
+  (∀ c pid cfg chk owner dest rest sg ix,
+    let ms := cfg :: chk :: owner :: dest :: rest
+    LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 6 →
+    let c0 := cfgOf c cfg.key
+    let k0 := chkOf c chk.key
+    (owner.key ∉ sg ∨ k0.owner ≠ owner.key ∨
+      c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat k0.lastEpoch.toNat) →
+    incRejects c pid ms sg ix) ∧
+  (∀ c pid cfg chk owner dest rest sg ix,
+    let ms := cfg :: chk :: owner :: dest :: rest
+    AgaveTxBounds c ms sg ix → 1 ≤ ix.size → byteArrayRead ix 0 = 6 → chk.key = dest.key →
+    incRejects c pid ms sg ix)
+
+/-- Op 7 (`CloseAppliedProposal`): post-deadline rent drain + frame + reject + `AgaveTxBounds` alias reject. -/
+def Op7CloseAppliedProposal : Prop :=
+  (∀ c pid cfg prop applied dest rest sg ix,
+    let ms := cfg :: prop :: applied :: dest :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 7 →
+    incOk c pid ms sg ix = true →
+    let c0 := cfgOf c cfg.key
+    let p0 := propOf c prop.key
+    let a0 := appOf c applied.key
+    let c' := runInc c pid ms sg ix
+    (c.acctOrEmpty prop.key).owner = c0.govProgram ∧ p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
+    a0.cfg = cfg.key ∧ a0.proposalId = p0.proposalId ∧
+    incApplyDeadline p0.votingEndSlot.toNat c0.activationDelayEpochs.toNat c0.epochLenSlots.toNat ≤ c.slot.toNat ∧
+    c'.accts applied.key = none ∧
+    (c'.acctOrEmpty dest.key).lamports.toNat =
+      (c.acctOrEmpty dest.key).lamports.toNat + (c.acctOrEmpty applied.key).lamports.toNat ∧
+    (∀ k, k ≠ applied.key → k ≠ dest.key → c'.accts k = c.accts k)) ∧
+  (∀ c pid cfg prop applied dest rest sg ix,
+    let ms := cfg :: prop :: applied :: dest :: rest
+    LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 7 →
+    let c0 := cfgOf c cfg.key
+    let p0 := propOf c prop.key
+    ((appOf c applied.key).proposalId ≠ p0.proposalId ∨
+      c.slot.toNat < incApplyDeadline p0.votingEndSlot.toNat c0.activationDelayEpochs.toNat c0.epochLenSlots.toNat) →
+    incRejects c pid ms sg ix) ∧
+  (∀ c pid cfg prop applied dest rest sg ix,
+    let ms := cfg :: prop :: applied :: dest :: rest
+    AgaveTxBounds c ms sg ix → 1 ≤ ix.size → byteArrayRead ix 0 = 7 → applied.key = dest.key →
+    incRejects c pid ms sg ix)
+
+/-- Op 8 (`VetoPendingActivation`): instant cancellation of strictly-pending vetoed proposal, frame, reject. -/
+def Op8VetoPendingActivation : Prop :=
+  (∀ c pid cfg origProp target rest sg ix,
+    let ms := cfg :: origProp :: target :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 8 →
+    incOk c pid ms sg ix = true →
+    let c0 := cfgOf c cfg.key
+    let p0 := propOf c origProp.key
+    let t0 := tgtOf c target.key
+    let c' := cfgOf (runInc c pid ms sg ix) cfg.key
+    let t' := tgtOf (runInc c pid ms sg ix) target.key
+    let cur := (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat
+    (c.acctOrEmpty origProp.key).owner = c0.govProgram ∧ p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
+    p0.passed = 2 ∧ 0 < c0.epochLenSlots.toNat ∧ c0.genesisSlot.toNat ≤ c.slot.toNat ∧ incFrozenEq c0 c' ∧
+    (p0.actionKind = 2 ∨ p0.actionKind = 0 ∨ p0.actionKind = 1) ∧
+    (p0.actionKind = 2 → cur < c0.pendingMintActivateEpoch.toNat ∧ c0.pendingMintPropId = p0.proposalId ∧
+      c'.pendingMintBps = 0 ∧ c'.pendingMintActivateEpoch = 0 ∧ c'.pendingMintPropId = 0) ∧
+    (p0.actionKind = 0 → cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
+      t0.activeWeight = 0 ∧ 0 < c0.targetCount.toNat ∧ c'.targetCount = c0.targetCount - 1 ∧
+      t'.magic = 0 ∧ t'.pendingWeight = 0 ∧ t'.pendingActivateEpoch = 0 ∧ t'.pendingPropId = 0) ∧
+    (p0.actionKind = 1 → cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
+      t'.pendingWeight = 0 ∧ t'.pendingActivateEpoch = 0 ∧ t'.pendingPropId = 0) ∧
+    (∀ k, k ≠ cfg.key → k ≠ target.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
+  (∀ c pid cfg origProp target rest sg ix,
+    let ms := cfg :: origProp :: target :: rest
+    LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 8 →
+    let c0 := cfgOf c cfg.key
+    let p0 := propOf c origProp.key
+    (p0.passed ≠ 2 ∨ (p0.actionKind = 2 ∧ 0 < c0.epochLenSlots.toNat ∧ c0.genesisSlot.toNat ≤ c.slot.toNat ∧
+      c0.pendingMintActivateEpoch.toNat ≤ (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat)) →
+    incRejects c pid ms sg ix)
+
+/-- Unknown opcodes (`ix.size = 0 ∨ 9 ≤ op`) unconditionally reject under `AgaveTxBounds`. -/
+def UnknownOpcodeRejects : Prop :=
+  ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix → (ix.size = 0 ∨ 9 ≤ (byteArrayRead ix 0).toNat) →
+    incRejects c pid ms sg ix
+
+/-! ### Half 2a Universal Promises (Ops 2, 3, 5 — Receipt Accrual, SPL MintTo CPI, System CPI) -/
+
+/-- Op 2 (`SubmitReceipt`): owner-signed read-only receipt accrual, anti-double-count, frame, and reject. -/
+def Op2SubmitReceipt : Prop :=
+  (∀ c pid cfg target pool chk receipt owner rest sg ix,
+    let ms := cfg :: target :: pool :: chk :: receipt :: owner :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 2 ≤ ix.size → byteArrayRead ix 0 = 2 →
+    incOk c pid ms sg ix = true →
+    let c0 := cfgOf c cfg.key
+    let t0 := tgtOf c target.key
+    let p0 := poolOf c pool.key
+    let rA := c.acctOrEmpty receipt.key
+    let p' := poolOf (runInc c pid ms sg ix) pool.key
+    let k' := chkOf (runInc c pid ms sg ix) chk.key
+    owner.key ∈ sg ∧ rA.owner = t0.receiptProgram ∧ t0.targetKind ≤ 2 ∧
+    rA.data.size = (if t0.targetKind = 0 then 152 else 136) ∧
+    owner.key = byteArrayReadPubkey rA.data (if t0.targetKind = 0 then 40 else 48) ∧
+    c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ∧
+    0 < p0.epochMintCap.toNat ∧ k'.magic = INC_CHK_MAGIC ∧ k'.hasClaimed = 0 ∧
+    k'.lastEpoch = p0.epoch ∧ k'.target = target.key ∧ p0.totalScore.toNat ≤ p'.totalScore.toNat ∧
+    (∀ k, k ≠ pool.key → k ≠ chk.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
+  (∀ c pid cfg target pool chk receipt owner rest sg ix,
+    let ms := cfg :: target :: pool :: chk :: receipt :: owner :: rest
+    LocalTxSetup c ms sg ix pid → 2 ≤ ix.size → byteArrayRead ix 0 = 2 →
+    let c0 := cfgOf c cfg.key
+    let p0 := poolOf c pool.key
+    (owner.key ∉ sg ∨ incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ≤ c.slot.toNat) →
+    incRejects c pid ms sg ix)
+
+/-- Op 3 (`ClaimEpoch`, SPL `MintTo` CPI): owner-signed pro-rata payout within cap, SPL mint supply
+    and dest custody under `defaultCpiHandler`, unconditional non-target frame, and pre-CPI reject. -/
+def Op3ClaimEpoch : Prop :=
+  (∀ c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix,
+    let ms := cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
+    incOk c pid ms sg ix = true →
+    let c0 := cfgOf c cfg.key
+    let p0 := poolOf c pool.key
+    let k0 := chkOf c chk.key
+    let c' := runInc c pid ms sg ix
+    let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
+    owner.key ∈ sg ∧ k0.owner = owner.key ∧ k0.cfg = cfg.key ∧ p0.cfg = cfg.key ∧ p0.target = k0.target ∧
+    k0.lastEpoch = p0.epoch ∧ k0.hasClaimed = 0 ∧ mint.key = c0.mint ∧ tokProg.key = splTokenProgId ∧
+    incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ≤ c.slot.toNat ∧
+    0 < k0.epochScore.toNat ∧ 0 < p0.totalScore.toNat ∧
+    p0.totalMinted.toNat + payout ≤ p0.epochMintCap.toNat ∧ p0.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat ∧
+    (chkOf c' chk.key).hasClaimed = 1 ∧ (poolOf c' pool.key).totalMinted.toNat = p0.totalMinted.toNat + payout ∧
+    (splMintSupply (c'.acctOrEmpty mint.key)).toNat = (splMintSupply (c.acctOrEmpty mint.key)).toNat + payout ∧
+    (c'.acctOrEmpty destTok.key).splAmount.toNat = (c.acctOrEmpty destTok.key).splAmount.toNat + payout ∧
+    (∀ k, k ≠ pool.key → k ≠ chk.key → k ≠ mint.key → k ≠ destTok.key → c'.accts k = c.accts k)) ∧
+  (∀ c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix cpiH,
+    let ms := cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest
+    LocalTxSetup c ms sg ix pid → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
+    let c0 := cfgOf c cfg.key
+    let p0 := poolOf c pool.key
+    let k0 := chkOf c chk.key
+    (owner.key ∉ sg ∨ k0.owner ≠ owner.key ∨ k0.hasClaimed ≠ 0 ∨ k0.epochScore = 0 ∨
+      c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat) →
+    ¬ Contract.succeeded (incDispatchWith c pid ms sg ix cpiH))
+
+/-- Op 5 (`AllocRecord`, System CPI): System-only CPI targets (`∀ cpiH`), `kind ≤ 3`, and pre-CPI reject. -/
+def Op5AllocRecord : Prop :=
+  (∀ c pid payer record sysProg rest sg ix cpiH post,
+    let ms := payer :: record :: sysProg :: rest
+    LocalTxSetup c ms sg ix pid → 74 ≤ ix.size → byteArrayRead ix 0 = 5 →
+    incDispatchWith c pid ms sg ix cpiH = .ok () post →
+    (byteArrayRead ix 1).toNat ≤ 3 ∧ sysProg.key = systemProgId ∧
+    (∀ inv ∈ post.cpiTrace, readPubkey (serializeTx c ms sg ix pid) inv.progKeyPtr = systemProgId)) ∧
+  (∀ c pid payer record sysProg rest sg ix cpiH,
+    let ms := payer :: record :: sysProg :: rest
+    LocalTxSetup c ms sg ix pid → 74 ≤ ix.size → byteArrayRead ix 0 = 5 →
+    (3 < (byteArrayRead ix 1).toNat ∨ sysProg.key ≠ systemProgId) →
+    ¬ Contract.succeeded (incDispatchWith c pid ms sg ix cpiH))
+
+/-! ### 1-to-1 Paired Concrete Non-Vacuity Witnesses (`*NV`, Positive + Same-Fixture Reject) -/
+def Op0InitIncentivesNV : Prop :=
+  ∃ c pid cfg mint ix cfg',
+    let ms := [⟨cfg, true⟩, ⟨mint, false⟩, ⟨splTokenProgId, false⟩]
+    LocalTxSetup c ms [cfg] ix pid ∧ LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧
+    ix.size = 113 ∧ byteArrayRead ix 0 = 0 ∧ incOk c pid ms [cfg] ix = true ∧
+    (runInc c pid ms [cfg] ix).accts cfg = some cfg' ∧
+    (IncentiveConfig.readBytes cfg'.data).magic = INC_CFG_MAGIC ∧
+    (IncentiveConfig.readBytes cfg'.data).mint = mint ∧ incRejects c pid ms [] ix
+def Op1InitEpochPoolNV : Prop :=
+  ∃ c pid cfg target pool ixGood ixBad p',
+    let ms := [⟨cfg, false⟩, ⟨target, false⟩, ⟨pool, true⟩]
+    LocalTxSetup c ms [] ixGood pid ∧ LocalTxSetup c ms [] ixBad pid ∧ IncLive c ms ∧
+    9 ≤ ixGood.size ∧ byteArrayRead ixGood 0 = 1 ∧ 9 ≤ ixBad.size ∧ byteArrayRead ixBad 0 = 1 ∧
+    incOk c pid ms [] ixGood = true ∧ (runInc c pid ms [] ixGood).accts pool = some p' ∧
+    (EpochPool.readBytes p'.data).magic = INC_POOL_MAGIC ∧
+    0 < (EpochPool.readBytes p'.data).epochMintCap.toNat ∧ incRejects c pid ms [] ixBad
+def Op4ApplyGovProposalNV : Prop :=
+  ∃ cGood cBad pid cfg prop applied target a' c',
+    let ms := [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩]
+    let ix : ByteArray := ⟨#[4]⟩
+    LocalTxSetup cGood ms [] ix pid ∧ LocalTxSetup cBad ms [] ix pid ∧ IncLive cGood ms ∧
+    incOk cGood pid ms [] ix = true ∧ (runInc cGood pid ms [] ix).accts applied = some a' ∧
+    (runInc cGood pid ms [] ix).accts cfg = some c' ∧ (AppliedProposal.readBytes a'.data).applied = 1 ∧
+    0 < (IncentiveConfig.readBytes c'.data).pendingMintActivateEpoch.toNat ∧
+    (propOf cBad prop).passed = 2 ∧ incRejects cBad pid ms [] ix
+def Op6CloseReceiptCheckpointNV : Prop :=
+  ∃ c pid cfg chk owner dest k0 d0 d',
+    let ms := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
+    let msAlias := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨chk, true⟩]
+    let ix : ByteArray := ⟨#[6, 0]⟩
+    LocalTxSetup c ms [owner] ix pid ∧ LocalTxSetup c ms [] ix pid ∧
+    AgaveTxBounds c msAlias [owner] ix ∧ IncLive c ms ∧ c.accts chk = some k0 ∧
+    c.accts dest = some d0 ∧ 0 < k0.lamports.toNat ∧ incOk c pid ms [owner] ix = true ∧
+    (runInc c pid ms [owner] ix).accts chk = none ∧ (runInc c pid ms [owner] ix).accts dest = some d' ∧
+    d'.lamports.toNat = d0.lamports.toNat + k0.lamports.toNat ∧
+    incRejects c pid ms [] ix ∧ incRejects c pid msAlias [owner] ix
+def Op7CloseAppliedProposalNV : Prop :=
+  ∃ cGood cBad pid cfg prop applied dest a0 d0 d',
+    let ms := [⟨cfg, false⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨dest, true⟩]
+    let msAlias := [⟨cfg, false⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨applied, true⟩]
+    let ix : ByteArray := ⟨#[7]⟩
+    LocalTxSetup cGood ms [] ix pid ∧ LocalTxSetup cBad ms [] ix pid ∧
+    AgaveTxBounds cGood msAlias [] ix ∧ IncLive cGood ms ∧ cGood.accts applied = some a0 ∧
+    cGood.accts dest = some d0 ∧ 0 < a0.lamports.toNat ∧ incOk cGood pid ms [] ix = true ∧
+    (runInc cGood pid ms [] ix).accts applied = none ∧ (runInc cGood pid ms [] ix).accts dest = some d' ∧
+    d'.lamports.toNat = d0.lamports.toNat + a0.lamports.toNat ∧
+    incRejects cBad pid ms [] ix ∧ incRejects cGood pid msAlias [] ix
+def Op8VetoPendingActivationNV : Prop :=
+  ∃ cGood cBad pid cfg origProp target c',
+    let ms := [⟨cfg, true⟩, ⟨origProp, false⟩, ⟨target, true⟩]
+    let ix : ByteArray := ⟨#[8]⟩
+    LocalTxSetup cGood ms [] ix pid ∧ LocalTxSetup cBad ms [] ix pid ∧ IncLive cGood ms ∧
+    0 < (cfgOf cGood cfg).pendingMintActivateEpoch.toNat ∧ incOk cGood pid ms [] ix = true ∧
+    (runInc cGood pid ms [] ix).accts cfg = some c' ∧
+    (IncentiveConfig.readBytes c'.data).pendingMintActivateEpoch = 0 ∧
+    (IncentiveConfig.readBytes c'.data).pendingMintBps = 0 ∧ incRejects cBad pid ms [] ix
+def UnknownOpcodeRejectsNV : Prop :=
+  ∃ c pid ms, AgaveTxBounds c ms [] ⟨#[9]⟩ ∧ AgaveTxBounds c ms [] ⟨#[]⟩ ∧
+    incRejects c pid ms [] ⟨#[9]⟩ ∧ incRejects c pid ms [] ⟨#[]⟩
+def Op2SubmitReceiptNV : Prop :=
+  ∃ c pid cfg target pool chk receipt owner p' k',
+    let ms := [⟨cfg, false⟩, ⟨target, false⟩, ⟨pool, true⟩, ⟨chk, true⟩, ⟨receipt, false⟩, ⟨owner, false⟩]
+    let ix : ByteArray := ⟨#[2, 0]⟩
+    LocalTxSetup c ms [owner] ix pid ∧ LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧
+    incOk c pid ms [owner] ix = true ∧ (runInc c pid ms [owner] ix).accts pool = some p' ∧
+    (runInc c pid ms [owner] ix).accts chk = some k' ∧
+    0 < (EpochPool.readBytes p'.data).totalScore.toNat ∧
+    0 < (ReceiptCheckpoint.readBytes k'.data).epochScore.toNat ∧ incRejects c pid ms [] ix
+def Op3ClaimEpochNV : Prop :=
+  ∃ c pid cfg pool chk owner mint destTok incAuth p0 m0 d0 p' k' m' d',
+    let ms := [⟨cfg, false⟩, ⟨pool, true⟩, ⟨chk, true⟩, ⟨owner, false⟩,
+      ⟨mint, true⟩, ⟨destTok, true⟩, ⟨incAuth, false⟩, ⟨splTokenProgId, false⟩]
+    let ix : ByteArray := ⟨#[3]⟩
+    LocalTxSetup c ms [owner] ix pid ∧ LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧
+    c.accts pool = some p0 ∧ c.accts mint = some m0 ∧ c.accts destTok = some d0 ∧
+    incOk c pid ms [owner] ix = true ∧ (runInc c pid ms [owner] ix).accts pool = some p' ∧
+    (runInc c pid ms [owner] ix).accts chk = some k' ∧ (runInc c pid ms [owner] ix).accts mint = some m' ∧
+    (runInc c pid ms [owner] ix).accts destTok = some d' ∧ (ReceiptCheckpoint.readBytes k'.data).hasClaimed = 1 ∧
+    (EpochPool.readBytes p0.data).totalMinted.toNat < (EpochPool.readBytes p'.data).totalMinted.toNat ∧
+    (splMintSupply m0).toNat < (splMintSupply m').toNat ∧
+    d0.splAmount.toNat < d'.splAmount.toNat ∧ incRejects c pid ms [] ix
+def Op5AllocRecordNV : Prop :=
+  ∃ c pid payer record ixGood ixBad post,
+    let ms := [⟨payer, true⟩, ⟨record, true⟩, ⟨systemProgId, false⟩]
+    LocalTxSetup c ms [payer] ixGood pid ∧ LocalTxSetup c ms [payer] ixBad pid ∧
+    ixGood.size = 74 ∧ byteArrayRead ixGood 0 = 5 ∧ ixBad.size = 74 ∧ byteArrayRead ixBad 0 = 5 ∧
+    3 < (byteArrayRead ixBad 1).toNat ∧
+    incDispatchWith c pid ms [payer] ixGood defaultCpiHandler = .ok () post ∧
+    (∀ inv ∈ post.cpiTrace, readPubkey (serializeTx c ms [payer] ixGood pid) inv.progKeyPtr = systemProgId) ∧
+    0 < post.cpiTrace.length ∧ incRejects c pid ms [payer] ixBad
+@[irreducible] def IncentivesAdminPromises : Prop :=
+  Op0InitIncentives ∧ Op0InitIncentivesNV ∧ Op1InitEpochPool ∧ Op1InitEpochPoolNV ∧
+  Op4ApplyGovProposal ∧ Op4ApplyGovProposalNV ∧
+  Op6CloseReceiptCheckpoint ∧ Op6CloseReceiptCheckpointNV ∧
+  Op7CloseAppliedProposal ∧ Op7CloseAppliedProposalNV ∧
+  Op8VetoPendingActivation ∧ Op8VetoPendingActivationNV ∧
+  UnknownOpcodeRejects ∧ UnknownOpcodeRejectsNV
+@[irreducible] def IncentivesClaimPromises : Prop :=
+  Op2SubmitReceipt ∧ Op2SubmitReceiptNV ∧ Op3ClaimEpoch ∧ Op3ClaimEpochNV ∧
+  Op5AllocRecord ∧ Op5AllocRecordNV
+@[irreducible] def IncentivesAllPromises : Prop := IncentivesAdminPromises ∧ IncentivesClaimPromises
+
+end Percolator.Incentives.Audit
