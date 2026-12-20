@@ -2,6 +2,8 @@ import Percolator.Core.Impl.Core
 import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Audit.Cash
 import Percolator.Core.Audit.BufferAndIns
+import Percolator.Core.Audit.AdminAndOracle
+import Percolator.Core.Audit.WindDown
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -120,6 +122,14 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   DepositBufferBooksAndSolvency ∧ DepositBufferRejectsUnsigned ∧
   WithdrawBufferBooksAndAuth ∧ WithdrawBufferRejectsUnauthorized ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
+  InitDexGenesisAndVault ∧ InitDexRejectsAlreadyInitOrUnsigned ∧
+  InitPortfolioFreshAndZeroLegs ∧ InitPortfolioRejectsUnsigned ∧
+  UpdateOracleAuthAndBudget ∧ UpdateOracleRejectsUnauthorizedOrSameSlot ∧
+  CreateMarketInitAndDexId ∧ CreateMarketRejectsBadParams ∧
+  CloseAccountAuthAndRentReturn ∧ CloseAccountRejectsUnauthorizedOrNonEmpty ∧
+  ResolveMarketTransitions ∧ ResolveMarketRejectsInvalid ∧
+  ClearDeadLegSettlesAndClears ∧ ClearDeadLegRejectsResolved ∧
+  ClaimResolvedPayoutAndSolvency ∧ ClaimResolvedRejectsNonResolved ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
@@ -127,6 +137,14 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   WithdrawInsuranceBooksAndAuthNV ∧ WithdrawInsuranceRejectsUnauthorizedNV ∧
   DepositBufferBooksAndSolvencyNV ∧ DepositBufferRejectsUnsignedNV ∧
   WithdrawBufferBooksAndAuthNV ∧ WithdrawBufferRejectsUnauthorizedNV ∧
-  ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV
+  ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV ∧
+  InitDexGenesisAndVaultNV ∧ InitDexRejectsAlreadyInitOrUnsignedNV ∧
+  InitPortfolioFreshAndZeroLegsNV ∧ InitPortfolioRejectsUnsignedNV ∧
+  UpdateOracleAuthAndBudgetNV ∧ UpdateOracleRejectsUnauthorizedOrSameSlotNV ∧
+  CreateMarketInitAndDexIdNV ∧ CreateMarketRejectsBadParamsNV ∧
+  CloseAccountAuthAndRentReturnNV ∧ CloseAccountRejectsUnauthorizedOrNonEmptyNV ∧
+  ResolveMarketTransitionsNV ∧ ResolveMarketRejectsInvalidNV ∧
+  ClearDeadLegSettlesAndClearsNV ∧ ClearDeadLegRejectsResolvedNV ∧
+  ClaimResolvedPayoutAndSolvencyNV ∧ ClaimResolvedRejectsNonResolvedNV
 
 end Percolator.Core.Audit
