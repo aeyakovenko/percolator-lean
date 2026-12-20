@@ -106,19 +106,22 @@ def claimQuoteIx : ByteArray := ⟨#[4]⟩
 
 /-! ### Promise 1: `StartEpoch` Vault Pinning, Pot Conservation & Terminal Drain (Op 1) -/
 
-/-- Any passing Op 1 (`StartEpoch`) on REAL `Percolator.RewardModule.dispatch` checks all 10
-    accounts, verifies no epoch is currently active (`activeQuote = 0`), validates the fresh
-    `EpochState` (`magic = 0`), pins `percProg`, `dex`, `mkt`, `quoteMint`, `quoteVault` to
-    `RewardCfg`, verifies `quoteVault` is owned by `rewAuthPda`, enforces the batch threshold
-    `totalPot ≥ minBatch ∨ (mktTerminal ∧ 0 < totalPot)`, conserves
-    `activeQuote' + rolloverQuote' = totalPot` and `epoch'.quotePot = activeQuote'`, and on
-    terminal dust (`mktTerminal ∧ (totalPot < minBatch ∨ totalPot = 1)`) clears 100% with
-    `virtBids' = 0` and `rolloverQuote' = 0`. -/
+/-- Any passing Op 1 (`StartEpoch`) on REAL `Percolator.RewardModule.dispatch` (under
+    `defaultCpiHandler`) checks all 10 accounts, verifies no epoch is currently active
+    (`activeQuote = 0`), validates the fresh `EpochState` (`magic = 0`), pins `percProg`, `dex`,
+    `mkt`, `quoteMint`, `quoteVault` to `RewardCfg`, verifies `quoteVault` is owned by `rewAuthPda`,
+    enforces `availMkt = 0` (live Core `ClaimReward` CPI requires a non-default CPI handler),
+    enforces the handler funding gate `totalPot ≥ minBatch ∨ (mktTerminal ∧ 0 < totalPot)`
+    (where `mktTerminal := !mktLive || status == STATUS_RESOLVED`, and `minBatch ≥ 1` is an
+    `InitReward` pre-state invariant), conserves `activeQuote' + rolloverQuote' = totalPot` in
+    exact `Nat` arithmetic with `epoch'.quotePot = activeQuote'`, and on terminal dust
+    (`mktTerminal ∧ (totalPot < minBatch ∨ totalPot = 1)`) clears 100% with `virtBids' = 0` and
+    `rolloverQuote' = 0`. -/
 def StartEpochConservesPotAndClearsTerminal : Prop :=
   ∀ c pid ms sg ix,
     LocalTxSetup c ms sg ix pid → RewardLive c ms →
     0 < ix.size → byteArrayRead ix 0 = 1 → rewardOk c pid ms sg ix = true →
-    ∃ cfg ep dex mkt auth qMint dVault qVault qTok perc rest cfg' ep' pulled,
+    ∃ cfg ep dex mkt auth qMint dVault qVault qTok perc rest cfg' ep',
       ms = cfg :: ep :: dex :: mkt :: auth :: qMint :: dVault :: qVault :: qTok :: perc :: rest ∧
       let c0 := (c.acctOrEmpty cfg.key).data
       let e0 := (c.acctOrEmpty ep.key).data
@@ -131,17 +134,18 @@ def StartEpochConservesPotAndClearsTerminal : Prop :=
         byteArrayReadPubkey m0 MktOff.rewardRecipient.toNat == auth.key
       let mktTerminal := !mktLive || byteArrayRead m0 MktOff.status.toNat == STATUS_RESOLVED
       let availMkt := if mktLive then byteArrayReadU64 m0 MktOff.rewardAccrued.toNat else 0
-      let totalPot := rewRolloverQuote c0 + pulled
+      let totalPot := rewRolloverQuote c0
       rewMagic c0 = MAGIC_REWARD ∧ epMagic e0 = 0 ∧ rewActiveQuote c0 = 0 ∧
       perc.key = rewPercProg c0 ∧ dex.key = rewDex c0 ∧ mkt.key = rewMarket c0 ∧
       qMint.key = rewQuoteMint c0 ∧ qVault.key = rewQuoteVault c0 ∧
       (c.acctOrEmpty qVault.key).splOwner = auth.key ∧
-      (availMkt = 0 → pulled = 0) ∧
+      availMkt = 0 ∧
       (totalPot ≥ rewMinBatch c0 ∨ (mktTerminal = true ∧ 0 < totalPot)) ∧
       (runReward c pid ms sg ix).accts cfg.key = some cfg' ∧
       (runReward c pid ms sg ix).accts ep.key = some ep' ∧
       epQuotePot ep'.data = rewActiveQuote cfg'.data ∧
       rewActiveQuote cfg'.data + rewRolloverQuote cfg'.data = totalPot ∧
+      (rewActiveQuote cfg'.data).toNat + (rewRolloverQuote cfg'.data).toNat = totalPot.toNat ∧
       (mktTerminal = true ∧ (totalPot < rewMinBatch c0 ∨ totalPot = 1) →
         0 < totalPot ∧ epVirtBids ep'.data = 0 ∧
         epQuotePot ep'.data = totalPot ∧ rewActiveQuote cfg'.data = totalPot ∧
@@ -163,10 +167,14 @@ def StartEpochRejectsActiveEpoch : Prop :=
 /-- Any passing Op 3 (`SettleEpoch`) on REAL `Percolator.RewardModule.dispatch` checks the active
     unsettled epoch, verifies `endSlot ≤ c.slot` and pinned `targetEscrow` / `targetMint` /
     `targetTokProg`, marks `settled = 1`, clears `activeQuote = 0`, computes the exact uniform
-    `xy = k` clearing payout `quotePaid = floor(Q * B / (B + B_virt))`, conserves
-    `rolloverQuote' = rolloverQuote + (Q - quotePaid)` and `pendingClaims' = pendingClaims + quotePaid`,
-    and updates `reserveRateE6` into `[MIN_RATE_E6, MAX_RATE_E6]` (halving on empty epochs).
-    Across all bid lists, individual `ClaimQuote` payouts never exceed `quotePaid ≤ Q`. -/
+    `xy = k` clearing payout `quotePaid = floor(Q * B / (B + B_virt))`, updates
+    `rolloverQuote' = rolloverQuote + (Q - quotePaid)` and `pendingClaims' = pendingClaims + quotePaid`
+    without `UInt64` overflow, conserves the 3-bucket sum
+    `activeQuote' + rolloverQuote' + pendingClaims' = activeQuote + rolloverQuote + pendingClaims`
+    in exact `Nat` arithmetic whenever the pre-state invariant `activeQuote = quotePot` holds, and
+    keeps `reserveRateE6` in `[MIN_RATE_E6, MAX_RATE_E6]` whenever pre-state `reserveRateE6` lies
+    in `[MIN_RATE_E6, MAX_RATE_E6]`. Across all bid lists, individual `ClaimQuote` payouts never
+    exceed `quotePaid ≤ Q`. -/
 def SettleEpochClearingAndConservation : Prop :=
   (∀ c pid ms sg ix,
     LocalTxSetup c ms sg ix pid → RewardSplLive c ms → pid ≠ splToken2022ProgId →
@@ -189,7 +197,14 @@ def SettleEpochClearingAndConservation : Prop :=
       (epQuotePaid ep'.data).toNat ≤ qPot.toNat ∧
       rewActiveQuote cfg'.data = 0 ∧
       rewRolloverQuote cfg'.data = rewRolloverQuote c0 + (qPot - epQuotePaid ep'.data) ∧
+      (rewRolloverQuote c0).toNat + (qPot - epQuotePaid ep'.data).toNat < 2 ^ 64 ∧
       rewPendingClaims cfg'.data = rewPendingClaims c0 + epQuotePaid ep'.data ∧
+      (rewPendingClaims c0).toNat + (epQuotePaid ep'.data).toNat < 2 ^ 64 ∧
+      (rewActiveQuote c0 = qPot →
+        (rewActiveQuote cfg'.data).toNat + (rewRolloverQuote cfg'.data).toNat +
+          (rewPendingClaims cfg'.data).toNat =
+        (rewActiveQuote c0).toNat + (rewRolloverQuote c0).toNat +
+          (rewPendingClaims c0).toNat) ∧
       (MIN_RATE_E6 ≤ rewReserveRate c0 → rewReserveRate c0 ≤ MAX_RATE_E6 →
         MIN_RATE_E6 ≤ rewReserveRate cfg'.data ∧ rewReserveRate cfg'.data ≤ MAX_RATE_E6) ∧
       (totBids = 0 →
@@ -217,14 +232,17 @@ def SettleEpochRejectsEarlyOrSettled : Prop :=
 
 /-! ### Promise 5: `ClaimQuote` Payout, Receipt Auto-Close, Rent Refund & Auth (Op 4) -/
 
-/-- Any passing Op 4 (`ClaimQuote`) on REAL `Percolator.RewardModule.dispatch` enforces bidder
-    signature, settled epoch (`settled = 1`), valid `BidReceipt` bound to `(cfg, ep, bidder,
-    epochId)`, pinned `quoteVault = cfg.quoteVault` and `quoteMint = cfg.quoteMint`, non-aliasing
-    of `bidReceipt`/`bidder` and `quoteVault`/`bidderQuoteTok`, permanent closure and reaping of
-    `bidReceipt` (`accts bidReceipt.key = none`), 100% rent refund to `bidder`, monotonic
-    `claimedBids` bounded by `totalBids`, exact `xy = k` payout accounting with final-claim dust
-    swept into `rolloverQuote`, and (for classic SPL Token v1 with positive payout) exact
-    `quoteVault` debit and `bidderQuoteTok` credit. -/
+/-- Any passing Op 4 (`ClaimQuote`) on REAL `Percolator.RewardModule.dispatch` (under distinct-key
+    `LocalTxSetup`) enforces bidder signature, settled epoch (`settled = 1`), valid `BidReceipt`
+    bound to `(cfg, ep, bidder, epochId)`, pinned `quoteVault = cfg.quoteVault` and
+    `quoteMint = cfg.quoteMint`, permanent closure and reaping of `bidReceipt`
+    (`accts bidReceipt.key = none`), overflow-free 100% rent refund to `bidder`, overflow-free
+    monotonic `claimedBids` bounded by `totalBids`, monotonic `claimedQuote` with exact final-claim
+    dust transfer into `rolloverQuote` and exact `Nat` liability conservation
+    `pendingClaims' + rolloverQuote' + pay = pendingClaims + rolloverQuote`, and (for classic SPL
+    Token v1 with positive payout) exact `quoteVault` debit and `bidderQuoteTok` credit.
+    (Alias rejection without `Nodup` is proved separately under `AgaveTxBounds` in
+    `ClaimQuoteRejectsUnauthorizedOrUnsettled`.) -/
 def ClaimQuotePayoutAndReceiptClose : Prop :=
   ∀ c pid ms sg ix,
     LocalTxSetup c ms sg ix pid → RewardSplLive c ms → pid ≠ splToken2022ProgId →
@@ -237,7 +255,7 @@ def ClaimQuotePayoutAndReceiptClose : Prop :=
       let pay : UInt64 := UInt64.ofNat
         (batchPayoutNat (epQuotePot e0).toNat (bidAmount r0).toNat
           (epTotalBids e0).toNat (epVirtBids e0).toNat)
-      bidder.key ∈ sg ∧ rec.key ≠ bidder.key ∧ qVault.key ≠ dstTok.key ∧
+      bidder.key ∈ sg ∧
       epSettled e0 = 1 ∧ bidMagic r0 = MAGIC_BID ∧
       bidCfg r0 = cfg.key ∧ bidEpochAcc r0 = ep.key ∧
       bidBidder r0 = bidder.key ∧ bidEpochId r0 = epEpochId e0 ∧
@@ -245,12 +263,27 @@ def ClaimQuotePayoutAndReceiptClose : Prop :=
       (runReward c pid ms sg ix).accts rec.key = none ∧
       (runReward c pid ms sg ix).accts bidder.key = some bid' ∧
       bid'.lamports = (c.acctOrEmpty bidder.key).lamports + (c.acctOrEmpty rec.key).lamports ∧
+      (c.acctOrEmpty bidder.key).lamports.toNat + (c.acctOrEmpty rec.key).lamports.toNat < 2 ^ 64 ∧
       (runReward c pid ms sg ix).accts cfg.key = some cfg' ∧
       (runReward c pid ms sg ix).accts ep.key = some ep' ∧
       epClaimedBids ep'.data = epClaimedBids e0 + bidAmount r0 ∧
+      (epClaimedBids e0).toNat + (bidAmount r0).toNat < 2 ^ 64 ∧
       epClaimedBids ep'.data ≤ epTotalBids e0 ∧
-      rewPendingClaims cfg'.data + rewRolloverQuote cfg'.data + pay =
-        rewPendingClaims c0 + rewRolloverQuote c0 ∧
+      (epClaimedQuote e0).toNat + pay.toNat ≤ (epClaimedQuote ep'.data).toNat ∧
+      (rewRolloverQuote cfg'.data).toNat =
+        (rewRolloverQuote c0).toNat +
+          ((epClaimedQuote ep'.data).toNat - ((epClaimedQuote e0).toNat + pay.toNat)) ∧
+      (0 < epTotalBids e0 ∧ epClaimedBids ep'.data = epTotalBids e0 →
+        epClaimedQuote ep'.data = epQuotePaid e0 ∧
+        (epClaimedQuote e0).toNat + pay.toNat ≤ (epQuotePaid e0).toNat ∧
+        (rewRolloverQuote cfg'.data).toNat =
+          (rewRolloverQuote c0).toNat +
+            ((epQuotePaid e0).toNat - ((epClaimedQuote e0).toNat + pay.toNat))) ∧
+      (epTotalBids e0 = 0 ∨ epClaimedBids ep'.data ≠ epTotalBids e0 →
+        epClaimedQuote ep'.data = epClaimedQuote e0 + pay ∧
+        rewRolloverQuote cfg'.data = rewRolloverQuote c0) ∧
+      (rewPendingClaims cfg'.data).toNat + (rewRolloverQuote cfg'.data).toNat + pay.toNat =
+        (rewPendingClaims c0).toNat + (rewRolloverQuote c0).toNat ∧
       (qTok.key = splTokenProgId → 0 < pay →
         (∃ v', (runReward c pid ms sg ix).accts qVault.key = some v' ∧
           pay.toNat ≤ (c.acctOrEmpty qVault.key).splAmount.toNat ∧
@@ -262,18 +295,25 @@ def ClaimQuotePayoutAndReceiptClose : Prop :=
         k ≠ qVault.key → k ≠ dstTok.key →
         (runReward c pid ms sg ix).accts k = c.accts k)
 
-/-! ### Promise 6: `ClaimQuote` Rejects Unauthorized, Unsettled, or Closed Receipts (Op 4) -/
+/-! ### Promise 6: `ClaimQuote` Rejects Unauthorized, Unsettled, Closed, or Aliased Accounts (Op 4) -/
 
-/-- Op 4 (`ClaimQuote`) rejects any unsigned call, unsettled epoch, closed/wrong-magic receipt, or
-    wrong bidder, leaving all chain accounts unchanged. -/
+/-- Op 4 (`ClaimQuote`) rejects any unsigned call, unsettled epoch, closed/wrong-magic receipt,
+    wrong bidder, or aliased `(bidReceipt, bidder)` / `(quoteVault, bidderQuoteTok)` accounts
+    (the latter proved over `AgaveTxBounds` WITHOUT assuming distinct keys), leaving all chain
+    accounts unchanged. -/
 def ClaimQuoteRejectsUnauthorizedOrUnsettled : Prop :=
-  ∀ c pid cfg ep rec bidder rest sg ix,
+  (∀ c pid cfg ep rec bidder rest sg ix,
     let ms := cfg :: ep :: rec :: bidder :: rest
     LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = 4 →
     (bidder.key ∉ sg ∨ epSettled (c.acctOrEmpty ep.key).data ≠ 1 ∨
       bidMagic (c.acctOrEmpty rec.key).data ≠ MAGIC_BID ∨
       bidBidder (c.acctOrEmpty rec.key).data ≠ bidder.key) →
-    rewardOk c pid ms sg ix = false ∧ (runReward c pid ms sg ix).accts = c.accts
+    rewardOk c pid ms sg ix = false ∧ (runReward c pid ms sg ix).accts = c.accts) ∧
+  (∀ c pid cfg ep rec bidder auth qVault dstTok qMint qTok rest sg ix,
+    let ms := cfg :: ep :: rec :: bidder :: auth :: qVault :: dstTok :: qMint :: qTok :: rest
+    AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = 4 →
+    (rec.key = bidder.key ∨ qVault.key = dstTok.key) →
+    rewardOk c pid ms sg ix = false ∧ (runReward c pid ms sg ix).accts = c.accts)
 
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (1 per promise) -/
 

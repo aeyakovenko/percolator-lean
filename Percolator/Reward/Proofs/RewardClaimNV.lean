@@ -1022,7 +1022,7 @@ theorem claimQuotePayoutAndReceiptCloseNV_proved : ClaimQuotePayoutAndReceiptClo
   have hP := claimQuotePayoutAndReceiptClose_proved claimChain160 rewPid claimQuoteMetasAbi
     [rewBidderKey] claimQuoteIx claim160_setup claim160_live (by decide) (by decide) (by decide) hOk
   rcases hP with ⟨m0, m1, m2, m3, m4, m5, m6, m7, m8, rest, cfg', ep', bid', hMs,
-    _, _, _, _, _, _, _, _, _, _, _, hReap, hBid, hLam, hCfg', hEp', _, _, _, hSpl, _⟩
+    _, _, _, _, _, _, _, _, _, hReap, hBid, hLam, _, hCfg', hEp', _, _, _, _, _, _, _, _, hSpl, _⟩
   simp only [claimQuoteMetasAbi, claimQuoteMetas, List.cons.injEq] at hMs
   rcases hMs with ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have hPay : batchPayoutNat (epQuotePot (claimChain160.acctOrEmpty rewEpochKey).data).toNat
@@ -1053,7 +1053,7 @@ theorem claimQuotePayoutAndReceiptCloseNV_proved : ClaimQuotePayoutAndReceiptClo
     decide
 
 theorem claimQuoteRejectsUnauthorizedOrUnsettledNV_proved : ClaimQuoteRejectsUnauthorizedOrUnsettledNV := by
-  have hFail := claimQuoteRejectsUnauthorizedOrUnsettled_proved claimChain160 rewPid
+  have hFail := claimQuoteRejectsUnauthorizedOrUnsettled_proved.1 claimChain160 rewPid
     ⟨rewCfgKey, true⟩ ⟨rewEpochKey, true⟩ ⟨rewReceiptKey, true⟩ ⟨rewBidderKey, true⟩
     [⟨rewAuthKey, false⟩, ⟨rewQuoteVaultKey, true⟩, ⟨rewBidderQuoteTokKey, true⟩,
      ⟨rewQuoteMintKey, false⟩, ⟨splTokenProgId, false⟩]

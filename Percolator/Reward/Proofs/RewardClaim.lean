@@ -572,9 +572,10 @@ theorem claimQuotePayoutAndReceiptClose_proved : ClaimQuotePayoutAndReceiptClose
     unfold runReward executeChainTxn
     dsimp only
     rw [hDisp]
-  obtain ⟨hLen9, hSig3, hW0, hW1, hW2, hW3, hNe23, hDL0, hDL1, hDL2, hSet1, hMag2,
+  obtain ⟨hLen9, hSig3, hW0, hW1, hW2, hW3, _hNe23, hDL0, hDL1, hDL2, hSet1, hMag2,
     hBidCfg, hBidEp, hBidBid, hBidEpId, hVaultEq, hMintEq, hNe56, sEff,
-    hSpEff, hHandEff, _, _, hPrivEff, hFrPreEff, hRL0, hBL, hLamNW, hCB, hCBLe, hCons, hTail⟩ :=
+    hSpEff, hHandEff, _, _, hPrivEff, hFrPreEff, hRL0, hBL, hLamNW, hCB, hCBNW, hCBLe,
+    hCQMono, hRollDust, hLastSpec, hNotLastSpec, hCons, hTail⟩ :=
     claimQuote_prefix_extract S hRun
   obtain ⟨m0, m1, m2, m3, m4, m5, m6, m7, m8, rest, hMs⟩ := list_ge9 hLen9
   have f0 := S.facts 0 (by omega)
@@ -727,6 +728,15 @@ theorem claimQuotePayoutAndReceiptClose_proved : ClaimQuotePayoutAndReceiptClose
       u64_add_ofNat_toNat_noWrap (k := 104) (by omega)
     exact hPostRd64 (i := 1) (by decide) (p := dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids)
       (by omega) (by omega)
+  have hPostCQ : epClaimedQuote ((commitTx c ms sg sPost).acctOrEmpty m1.key).data =
+      sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote) := by
+    unfold epClaimedQuote
+    rw [← hK1, slot_readU64_of_readback rb1 (hFit1 EpochOff.claimedQuote (by decide))]
+    have h96 : (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote).toNat =
+        (dataPtr (S.slots.slotPtr 1)).toNat + 96 :=
+      u64_add_ofNat_toNat_noWrap (k := 96) (by omega)
+    exact hPostRd64 (i := 1) (by decide) (p := dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)
+      (by omega) (by omega)
   have hPostPend : rewPendingClaims ((commitTx c ms sg sPost).acctOrEmpty m0.key).data =
       sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims) := by
     unfold rewPendingClaims
@@ -745,22 +755,21 @@ theorem claimQuotePayoutAndReceiptClose_proved : ClaimQuotePayoutAndReceiptClose
       u64_add_ofNat_toNat_noWrap (k := 368) (by omega)
     exact hPostRd64 (i := 0) (by decide) (p := dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)
       (by omega) (by omega)
+  have hLamNWChain : (c.acctOrEmpty m3.key).lamports.toNat + (c.acctOrEmpty m2.key).lamports.toNat < 2 ^ 64 := by
+    rw [← hAc3, ← hAc2, ← f3.lamports, ← f2.lamports]
+    exact hLamNW
   refine ⟨m0, m1, m2, m3, m4, m5, m6, m7, m8, rest,
     (commitTx c ms sg sPost).acctOrEmpty m0.key, (commitTx c ms sg sPost).acctOrEmpty m1.key,
     readChainAcctFromSlot sPost m3.key (S.slots.slotPtr 3) (c.acctOrEmpty m3.key).executable,
-    hMs, hK3 ▸ f3.signer.mp hSig3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    hCommitEq ▸ hReap2, hCommitEq ▸ hLk3, hL3Post,
+    hMs, hK3 ▸ f3.signer.mp hSig3, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    hCommitEq ▸ hReap2, hCommitEq ▸ hLk3, hL3Post, hLamNWChain,
     (by
       rw [hCommitEq, ← hK0]
       exact rb0.lookup),
     (by
       rw [hCommitEq, ← hK1]
       exact rb1.lookup),
-    ?_, ?_, ?_, ?_, ?_⟩
-  · intro he
-    exact hNe23 (f2.key.trans (hK2.trans (he.trans (hK3.symm.trans f3.key.symm))))
-  · intro he
-    exact hNe56 (f5.key.trans (hK5.trans (he.trans (hK6.symm.trans f6.key.symm))))
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · have h := (f1.readU8 EpochOff.settled (by
         rw [hSz1]
         decide)).symm.trans hSet1
@@ -802,10 +811,46 @@ theorem claimQuotePayoutAndReceiptClose_proved : ClaimQuotePayoutAndReceiptClose
   · rw [hPostCB, hCB]
     unfold epClaimedBids bidAmount
     rw [hE0U64 EpochOff.claimedBids (by decide), hR0U64 BidOff.amount (by decide)]
+  · unfold epClaimedBids bidAmount
+    rw [hE0U64 EpochOff.claimedBids (by decide), hR0U64 BidOff.amount (by decide)]
+    exact hCBNW
   · rw [hPostCB]
     unfold epTotalBids
     rw [hE0U64 EpochOff.totalBids (by decide)]
     exact hCBLe
+  · rw [hPostCQ]
+    unfold epClaimedQuote epQuotePot bidAmount epTotalBids epVirtBids
+    rw [hE0U64 EpochOff.claimedQuote (by decide), hE0U64 EpochOff.quotePot (by decide),
+      hR0U64 BidOff.amount (by decide), hE0U64 EpochOff.totalBids (by decide),
+      hE0U64 EpochOff.virtBids (by decide)]
+    exact hCQMono
+  · rw [hPostRoll, hPostCQ]
+    unfold rewRolloverQuote epClaimedQuote epQuotePot bidAmount epTotalBids epVirtBids
+    rw [hC0U64 RewOff.rolloverQuote (by decide), hE0U64 EpochOff.claimedQuote (by decide),
+      hE0U64 EpochOff.quotePot (by decide), hR0U64 BidOff.amount (by decide),
+      hE0U64 EpochOff.totalBids (by decide), hE0U64 EpochOff.virtBids (by decide)]
+    exact hRollDust
+  · intro hLastC
+    rw [hPostCQ, hPostRoll]
+    unfold epQuotePaid epClaimedQuote rewRolloverQuote epQuotePot bidAmount epTotalBids epVirtBids
+    rw [hE0U64 EpochOff.quotePaid (by decide), hE0U64 EpochOff.claimedQuote (by decide),
+      hC0U64 RewOff.rolloverQuote (by decide), hE0U64 EpochOff.quotePot (by decide),
+      hR0U64 BidOff.amount (by decide), hE0U64 EpochOff.totalBids (by decide),
+      hE0U64 EpochOff.virtBids (by decide)]
+    apply hLastSpec
+    unfold epTotalBids at hLastC
+    rw [hPostCB, hE0U64 EpochOff.totalBids (by decide)] at hLastC
+    exact hLastC
+  · intro hNotLastC
+    rw [hPostCQ, hPostRoll]
+    unfold epClaimedQuote rewRolloverQuote epQuotePot bidAmount epTotalBids epVirtBids
+    rw [hE0U64 EpochOff.claimedQuote (by decide), hC0U64 RewOff.rolloverQuote (by decide),
+      hE0U64 EpochOff.quotePot (by decide), hR0U64 BidOff.amount (by decide),
+      hE0U64 EpochOff.totalBids (by decide), hE0U64 EpochOff.virtBids (by decide)]
+    apply hNotLastSpec
+    unfold epTotalBids at hNotLastC
+    rw [hPostCB, hE0U64 EpochOff.totalBids (by decide)] at hNotLastC
+    exact hNotLastC
   · rw [hPostPend, hPostRoll]
     unfold rewPendingClaims rewRolloverQuote epQuotePot bidAmount epTotalBids epVirtBids
     rw [hC0U64 RewOff.pendingClaims (by decide), hC0U64 RewOff.rolloverQuote (by decide),

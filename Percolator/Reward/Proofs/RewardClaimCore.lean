@@ -86,8 +86,29 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
         s0.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt ∧
       (s0.readU64 (dataPtr ep + EpochOff.claimedBids)).toNat + bidAmt.toNat < 2 ^ 64 ∧
       sEff.readU64 (dataPtr ep + EpochOff.claimedBids) ≤ totBids ∧
-      sEff.readU64 (dataPtr cfg + RewOff.pendingClaims) + sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pay =
-        s0.readU64 (dataPtr cfg + RewOff.pendingClaims) + s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) ∧
+      (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+        (sEff.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat ∧
+      (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat =
+        (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat +
+          ((sEff.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat -
+            ((s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat)) ∧
+      (0 < totBids ∧ sEff.readU64 (dataPtr ep + EpochOff.claimedBids) = totBids →
+        sEff.readU64 (dataPtr ep + EpochOff.claimedQuote) = s0.readU64 (dataPtr ep + EpochOff.quotePaid) ∧
+        (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+          (s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat ∧
+        (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat =
+          (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat +
+            ((s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat -
+              ((s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat))) ∧
+      (totBids = 0 ∨ sEff.readU64 (dataPtr ep + EpochOff.claimedBids) ≠ totBids →
+        sEff.readU64 (dataPtr ep + EpochOff.claimedQuote) =
+          s0.readU64 (dataPtr ep + EpochOff.claimedQuote) + pay ∧
+        sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote) =
+          s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)) ∧
+      (sEff.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat +
+        (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat + pay.toNat =
+        (s0.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat +
+          (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat ∧
       tail sEff = .ok () sPost := by
   have hEffBody := hEff
   have hDR : (dataPtr rec).toNat = rec.toNat + 88 := u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
@@ -270,6 +291,12 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
       s8.slot = s0.slot ∧ s8.callerSlotPrivileges = s0.callerSlotPrivileges ∧ s8.stackSp = s0.stackSp := by
     rw [hs8, hs5, hs4, hs2]
     exact hZwMeta
+  have hCQ8 : s8.readU64 (dataPtr ep + EpochOff.claimedQuote) = s0.readU64 (dataPtr ep + EpochOff.claimedQuote) := by
+    rw [hs8, hWU64Out _ _ _ _ (by omega) (by omega) (by omega)]
+    exact hS5EqC (by omega) (by omega) (by omega)
+  have hQP8 : s8.readU64 (dataPtr ep + EpochOff.quotePaid) = s0.readU64 (dataPtr ep + EpochOff.quotePaid) := by
+    rw [hs8, hWU64Out _ _ _ _ (by omega) (by omega) (by omega)]
+    exact hS5EqC (by omega) (by omega) (by omega)
   have hBrSplit : ∃ s9,
       s9.cpiHandler = s8.cpiHandler ∧ s9.callerProgramId = s8.callerProgramId ∧
       s9.slot = s8.slot ∧ s9.callerSlotPrivileges = s8.callerSlotPrivileges ∧ s9.stackSp = s8.stackSp ∧
@@ -278,7 +305,11 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
       s9.readU64 (bidder + ABI.accLamportsOffset) =
         s0.readU64 (bidder + ABI.accLamportsOffset) + s0.readU64 (rec + ABI.accLamportsOffset) ∧
       s9.readU64 (dataPtr ep + EpochOff.claimedBids) = s0.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt ∧
+      s9.readU64 (dataPtr ep + EpochOff.claimedQuote) = s0.readU64 (dataPtr ep + EpochOff.claimedQuote) + pay ∧
+      (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat < 2 ^ 64 ∧
+      s9.readU64 (dataPtr ep + EpochOff.quotePaid) = s0.readU64 (dataPtr ep + EpochOff.quotePaid) ∧
       s9.readU64 (dataPtr cfg + RewOff.pendingClaims) = s0.readU64 (dataPtr cfg + RewOff.pendingClaims) - pay ∧
+      pay ≤ s0.readU64 (dataPtr cfg + RewOff.pendingClaims) ∧
       s9.readU64 (dataPtr cfg + RewOff.rolloverQuote) = s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) ∧
       (do
         if totBids > 0 && s5.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt == totBids then
@@ -298,18 +329,20 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
       rcases (bind_ok_iff _ _ _ _ _).mp hEff11 with ⟨_, _, hLd1, hBr1⟩
       cases hLd1
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨newCQ, u1, hAddCQ, hBr1⟩
-      obtain ⟨_, _, hU1⟩ := hChkAdd hAddCQ
+      obtain ⟨hNCQ, hCQNW, hU1⟩ := hChkAdd hAddCQ
+      subst hNCQ
       rw [hU1] at hBr1
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨_, _, hLd2, hBr1⟩
       cases hLd2
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨_, u2, hReqCQ, hBr1⟩
       rw [(require_ok_elim hReqCQ).2] at hBr1
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨_, u3, hStCQ, hBr1⟩
-      have hu3 : u3 = s8.writeU64 (dataPtr ep + EpochOff.claimedQuote) _ := storeU64_ok_elim hStCQ
+      have hu3 : u3 = s8.writeU64 (dataPtr ep + EpochOff.claimedQuote)
+          (s8.readU64 (dataPtr ep + EpochOff.claimedQuote) + pay) := storeU64_ok_elim hStCQ
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨curP, _, hLdP, hBr1⟩
       cases hLdP
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨newP, u4, hSubP, hBr1⟩
-      obtain ⟨hNP, _, hU4⟩ := hChkSub hSubP
+      obtain ⟨hNP, hPayLeP, hU4⟩ := hChkSub hSubP
       subst hNP
       rw [hU4] at hBr1
       rcases (bind_ok_iff _ _ _ _ _).mp hBr1 with ⟨_, s9, hStP, hBr2⟩
@@ -328,7 +361,7 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
         rw [hs9, hu3]
         rfl), (by
         rw [hs9, hu3]
-        rfl), ?_, ?_, ?_, ?_, ?_, ?_, hBr2⟩
+        rfl), ?_, ?_, ?_, ?_, ?_, hCQ8 ▸ hCQNW, ?_, ?_, hPU3 ▸ hPayLeP, ?_, hBr2⟩
       · intro x hx
         have hNotC : ¬ inSpan (dataPtr cfg) 408 x := fun h => hx (Or.inr (Or.inl h))
         have hNotE : ¬ inSpan (dataPtr ep) 112 x := fun h => hx (Or.inr (Or.inr h))
@@ -350,15 +383,31 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
           hu3, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hBL8]
       · rw [hs9, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
           hu3, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hCB8]
+      · rw [hs9, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hu3, readU64_writeU64_same', hCQ8]
+      · rw [hs9, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
+          hu3, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hQP8]
       · rw [hs9, readU64_writeU64_same', hPU3]
       · rw [hs9, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
           hu3, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hRoll8]
     · rw [ite_eq_right hPayPos] at hEff11
       have hPay0 : pay = 0 := UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos fun hp =>
         hPayPos (UInt64.lt_iff_toNat_lt.mpr hp))
-      rw [hPay0, UInt64.sub_zero]
-      exact ⟨s8, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, hRL8, hBL8, hCB8, hPend8, hRoll8, hEff11⟩
-  obtain ⟨s9, hS9H, hS9P, hS9Sl, hS9Pr, hS9Sp, hS9Fr, hS9RL, hS9BL, hS9CB, hS9Pend, hS9Roll, hBr2⟩ := hBrSplit
+      rw [hPay0, UInt64.sub_zero, UInt64.add_zero]
+      exact ⟨s8, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, hRL8, hBL8, hCB8, hCQ8,
+        (by
+          have := (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat_lt
+          change (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + 0 < 2 ^ 64
+          omega),
+        hQP8, hPend8, UInt64.le_iff_toNat_le.mpr (Nat.zero_le _), hRoll8, hEff11⟩
+  obtain ⟨s9, hS9H, hS9P, hS9Sl, hS9Pr, hS9Sp, hS9Fr, hS9RL, hS9BL, hS9CB,
+    hS9CQ, hCQNW, hS9QP, hS9Pend, hPayLeP, hS9Roll, hBr2⟩ := hBrSplit
+  have hCQAddN : (s0.readU64 (dataPtr ep + EpochOff.claimedQuote) + pay).toNat =
+      (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt hCQNW]
+  have hPendSubN : (s0.readU64 (dataPtr cfg + RewOff.pendingClaims) - pay).toNat =
+      (s0.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat - pay.toNat :=
+    UInt64.toNat_sub_of_le _ _ hPayLeP
+  have hPayLePN := UInt64.le_iff_toNat_le.mp hPayLeP
   have hFinal : ∃ sEff,
       sEff.cpiHandler = s9.cpiHandler ∧ sEff.callerProgramId = s9.callerProgramId ∧
       sEff.slot = s9.slot ∧ sEff.callerSlotPrivileges = s9.callerSlotPrivileges ∧ sEff.stackSp = s9.stackSp ∧
@@ -367,41 +416,108 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
       sEff.readU64 (bidder + ABI.accLamportsOffset) =
         s0.readU64 (bidder + ABI.accLamportsOffset) + s0.readU64 (rec + ABI.accLamportsOffset) ∧
       sEff.readU64 (dataPtr ep + EpochOff.claimedBids) = s0.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt ∧
-      sEff.readU64 (dataPtr cfg + RewOff.pendingClaims) + sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pay =
-        s0.readU64 (dataPtr cfg + RewOff.pendingClaims) + s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) ∧
+      (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+        (sEff.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat ∧
+      (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat =
+        (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat +
+          ((sEff.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat -
+            ((s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat)) ∧
+      (0 < totBids ∧ sEff.readU64 (dataPtr ep + EpochOff.claimedBids) = totBids →
+        sEff.readU64 (dataPtr ep + EpochOff.claimedQuote) = s0.readU64 (dataPtr ep + EpochOff.quotePaid) ∧
+        (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+          (s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat ∧
+        (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat =
+          (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat +
+            ((s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat -
+              ((s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat))) ∧
+      (totBids = 0 ∨ sEff.readU64 (dataPtr ep + EpochOff.claimedBids) ≠ totBids →
+        sEff.readU64 (dataPtr ep + EpochOff.claimedQuote) =
+          s0.readU64 (dataPtr ep + EpochOff.claimedQuote) + pay ∧
+        sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote) =
+          s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)) ∧
+      (sEff.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat +
+        (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat + pay.toNat =
+        (s0.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat +
+          (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat ∧
       tail sEff = .ok () sPost := by
     by_cases hLast :
         (decide (totBids > 0) && (s5.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt == totBids)) = true
     · rw [ite_eq_left hLast] at hBr2
+      have hLastParts : 0 < totBids ∧ s0.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt = totBids := by
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hLast
+        exact ⟨hLast.1, hCB5 ▸ hLast.2⟩
       rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨curCQ, _, hLd1, hBr2⟩
       cases hLd1
       rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨qpVal, _, hLd2, hBr2⟩
       cases hLd2
       rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨dust, u1, hSubD, hBr2⟩
-      obtain ⟨_, _, hU1⟩ := hChkSub hSubD
+      obtain ⟨hDustEq, hCQLeQP, hU1⟩ := hChkSub hSubD
+      subst hDustEq
       rw [hU1] at hBr2
-      by_cases hDustPos : dust > 0
+      have hCQLeQPN : (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+          (s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat := by
+        have hN := UInt64.le_iff_toNat_le.mp hCQLeQP
+        rw [hS9CQ, hS9QP, hCQAddN] at hN
+        exact hN
+      have hDustN : (s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+          s9.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat =
+          (s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat -
+            ((s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat) := by
+        rw [UInt64.toNat_sub_of_le _ _ hCQLeQP, hS9QP, hS9CQ, hCQAddN]
+      by_cases hDustPos : s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+          s9.readU64 (dataPtr ep + EpochOff.claimedQuote) > 0
       · rw [ite_eq_left hDustPos] at hBr2
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨_, _, hLdP, hBr2⟩
         cases hLdP
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨newP, u2, hSubP, hBr2⟩
-        obtain ⟨hNP, _, hU2⟩ := hChkSub hSubP
+        obtain ⟨hNP, hDustLeP, hU2⟩ := hChkSub hSubP
         subst hNP
         rw [hU2] at hBr2
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨_, _, hLdR, hBr2⟩
         cases hLdR
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨newR, u3, hAddR, hBr2⟩
-        obtain ⟨hNR, _, hU3⟩ := hChkAdd hAddR
+        obtain ⟨hNR, hRollNW, hU3⟩ := hChkAdd hAddR
         subst hNR
         rw [hU3] at hBr2
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨_, u4, hStP, hBr2⟩
         have hu4 : u4 = s9.writeU64 (dataPtr cfg + RewOff.pendingClaims)
-            (s9.readU64 (dataPtr cfg + RewOff.pendingClaims) - dust) := storeU64_ok_elim hStP
+            (s9.readU64 (dataPtr cfg + RewOff.pendingClaims) -
+              (s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+                s9.readU64 (dataPtr ep + EpochOff.claimedQuote))) := storeU64_ok_elim hStP
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨_, u5, hStR, hBr2⟩
         have hu5 : u5 = u4.writeU64 (dataPtr cfg + RewOff.rolloverQuote)
-            (s9.readU64 (dataPtr cfg + RewOff.rolloverQuote) + dust) := storeU64_ok_elim hStR
+            (s9.readU64 (dataPtr cfg + RewOff.rolloverQuote) +
+              (s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+                s9.readU64 (dataPtr ep + EpochOff.claimedQuote))) := storeU64_ok_elim hStR
         rcases (bind_ok_iff _ _ _ _ _).mp hBr2 with ⟨_, sEff, hStCQ, hTailOk⟩
-        have hsE : sEff = u5.writeU64 (dataPtr ep + EpochOff.claimedQuote) _ := storeU64_ok_elim hStCQ
+        have hsE : sEff = u5.writeU64 (dataPtr ep + EpochOff.claimedQuote)
+            (s9.readU64 (dataPtr ep + EpochOff.quotePaid)) := storeU64_ok_elim hStCQ
+        have hEffCQ : sEff.readU64 (dataPtr ep + EpochOff.claimedQuote) =
+            s0.readU64 (dataPtr ep + EpochOff.quotePaid) := by
+          rw [hsE, readU64_writeU64_same', hS9QP]
+        have hEffRoll : sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote) =
+            s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) +
+              (s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+                s9.readU64 (dataPtr ep + EpochOff.claimedQuote)) := by
+          rw [hsE, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
+            hu5, readU64_writeU64_same', hS9Roll]
+        have hEffPend : sEff.readU64 (dataPtr cfg + RewOff.pendingClaims) =
+            (s0.readU64 (dataPtr cfg + RewOff.pendingClaims) - pay) -
+              (s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+                s9.readU64 (dataPtr ep + EpochOff.claimedQuote)) := by
+          rw [hsE, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
+            hu5, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
+            hu4, readU64_writeU64_same', hS9Pend]
+        have hEffRollN : (sEff.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat =
+            (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat +
+              ((s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat -
+                ((s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat)) := by
+          rw [hEffRoll, UInt64.toNat_add, Nat.mod_eq_of_lt (hS9Roll ▸ hRollNW), hDustN]
+        have hEffCB : sEff.readU64 (dataPtr ep + EpochOff.claimedBids) =
+            s0.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt := by
+          rw [hsE, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
+            hu5, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
+            hu4, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hS9CB]
         refine ⟨sEff, (by
           rw [hsE, hu5, hu4]
           rfl), (by
@@ -412,7 +528,19 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
           rw [hsE, hu5, hu4]
           rfl), (by
           rw [hsE, hu5, hu4]
-          rfl), ?_, ?_, ?_, ?_, ?_, hTailOk⟩
+          rfl), ?_, ?_, ?_, hEffCB, (by
+            rw [hEffCQ]
+            exact hCQLeQPN), (by
+            rw [hEffCQ]
+            exact hEffRollN),
+          fun _ => ⟨hEffCQ, hCQLeQPN, hEffRollN⟩,
+          fun hNotL => by
+            rcases hNotL with hT0 | hNeT
+            · have := UInt64.lt_iff_toNat_lt.mp hLastParts.1
+              rw [hT0] at this
+              exact absurd this (by decide)
+            · exact absurd (hEffCB.trans hLastParts.2) hNeT,
+          ?_, hTailOk⟩
         · intro x hx
           have hNotC : ¬ inSpan (dataPtr cfg) 408 x := fun h => hx (Or.inr (Or.inl h))
           have hNotE : ¬ inSpan (dataPtr ep) 112 x := fun h => hx (Or.inr (Or.inr h))
@@ -440,33 +568,90 @@ theorem claimQuote_effects_spec {cfg ep rec bidder : AccountView} {totBids bidAm
         · rw [hsE, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
             hu5, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
             hu4, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hS9BL]
-        · rw [hsE, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
-            hu5, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
-            hu4, hWU64Out _ _ _ _ (by omega) (by omega) (by omega), hS9CB]
-        · rw [hsE, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
-            hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
-            hu5, hWU64Out _ _ _ _ (by omega) (by omega) (by omega),
-            readU64_writeU64_same', hu4, readU64_writeU64_same', hS9Pend, hS9Roll]
-          exact u64_cancel_pend_roll _ _ _ _
+        · have hDustLeP' : s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+              s9.readU64 (dataPtr ep + EpochOff.claimedQuote) ≤
+              s0.readU64 (dataPtr cfg + RewOff.pendingClaims) - pay := by
+            rw [← hS9Pend]
+            exact hDustLeP
+          have hDustLePN := UInt64.le_iff_toNat_le.mp hDustLeP'
+          rw [hPendSubN, hDustN] at hDustLePN
+          rw [hEffPend, UInt64.toNat_sub_of_le _ _ hDustLeP', hPendSubN, hDustN, hEffRollN]
+          have hA : ∀ p r q c d : Nat, q ≤ p → d ≤ p - q → (p - q - d) + (r + d) + q = p + r := by
+            intro p r q c d h1 h2
+            omega
+          exact hA _ _ _ 0 _ hPayLePN hDustLePN
       · rw [ite_eq_right hDustPos] at hBr2
-        refine ⟨s9, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, hS9RL, hS9BL, hS9CB, ?_, hBr2⟩
-        rw [hS9Pend, hS9Roll]
-        simpa only [UInt64.sub_zero, UInt64.add_zero] using
-          u64_cancel_pend_roll (s0.readU64 (dataPtr cfg + RewOff.pendingClaims))
-            (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)) pay 0
+        have hDust0 : s9.readU64 (dataPtr ep + EpochOff.quotePaid) -
+            s9.readU64 (dataPtr ep + EpochOff.claimedQuote) = 0 :=
+          UInt64.toNat_inj.mp (Nat.eq_zero_of_not_pos fun hp =>
+            hDustPos (UInt64.lt_iff_toNat_lt.mpr hp))
+        have hCQE : s9.readU64 (dataPtr ep + EpochOff.claimedQuote) =
+            s0.readU64 (dataPtr ep + EpochOff.quotePaid) := by
+          have hSub0 : (s9.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat -
+              (s9.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat = 0 := by
+            rw [← UInt64.toNat_sub_of_le _ _ hCQLeQP, hDust0]
+            rfl
+          have hLeN := UInt64.le_iff_toNat_le.mp hCQLeQP
+          rw [← hS9QP]
+          exact UInt64.toNat_inj.mp (by omega)
+        have hQPEqN : (s0.readU64 (dataPtr ep + EpochOff.quotePaid)).toNat =
+            (s0.readU64 (dataPtr ep + EpochOff.claimedQuote)).toNat + pay.toNat := by
+          rw [← hCQE, hS9CQ, hCQAddN]
+        refine ⟨s9, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, hS9RL, hS9BL, hS9CB,
+          (by
+            rw [hS9CQ, hCQAddN]
+            exact Nat.le_refl _),
+          (by
+            rw [hS9Roll, hS9CQ, hCQAddN, Nat.sub_self, Nat.add_zero]),
+          fun _ => ⟨hCQE, hCQLeQPN, by
+            rw [hS9Roll, hQPEqN, Nat.sub_self, Nat.add_zero]⟩,
+          fun hNotL => by
+            rcases hNotL with hT0 | hNeT
+            · have := UInt64.lt_iff_toNat_lt.mp hLastParts.1
+              rw [hT0] at this
+              exact absurd this (by decide)
+            · exact absurd (hS9CB.trans hLastParts.2) hNeT,
+          (by
+            rw [hS9Pend, hS9Roll, hPendSubN]
+            have hA : ∀ p r q : Nat, q ≤ p → (p - q) + r + q = p + r := by
+              intro p r q h1
+              omega
+            exact hA _ _ _ hPayLePN), hBr2⟩
     · rw [ite_eq_right hLast] at hBr2
-      refine ⟨s9, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, hS9RL, hS9BL, hS9CB, ?_, hBr2⟩
-      rw [hS9Pend, hS9Roll]
-      simpa only [UInt64.sub_zero, UInt64.add_zero] using
-        u64_cancel_pend_roll (s0.readU64 (dataPtr cfg + RewOff.pendingClaims))
-          (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote)) pay 0
-  obtain ⟨sEff, hF1, hF2, hF3, hF4, hF5, hF6, hF7, hF8, hF9, hF10, hTailOk⟩ := hFinal
+      have hNotLast : totBids = 0 ∨ s0.readU64 (dataPtr ep + EpochOff.claimedBids) + bidAmt ≠ totBids := by
+        by_cases hT0 : totBids = 0
+        · exact Or.inl hT0
+        · right
+          intro hEq
+          have hPosT : totBids > 0 := UInt64.lt_iff_toNat_lt.mpr
+            (Nat.pos_of_ne_zero fun hz => hT0 (UInt64.toNat_inj.mp hz))
+          exact hLast (by simp [hPosT, hCB5, hEq])
+      refine ⟨s9, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, hS9RL, hS9BL, hS9CB,
+        (by
+          rw [hS9CQ, hCQAddN]
+          exact Nat.le_refl _),
+        (by
+          rw [hS9Roll, hS9CQ, hCQAddN, Nat.sub_self, Nat.add_zero]),
+        (fun hL => by
+          rcases hNotLast with hT0 | hNeT
+          · have := UInt64.lt_iff_toNat_lt.mp hL.1
+            rw [hT0] at this
+            exact absurd this (by decide)
+          · exact absurd (hS9CB.symm.trans hL.2) hNeT),
+        fun _ => ⟨hS9CQ, hS9Roll⟩,
+        (by
+          rw [hS9Pend, hS9Roll, hPendSubN]
+          have hA : ∀ p r q : Nat, q ≤ p → (p - q) + r + q = p + r := by
+            intro p r q h1
+            omega
+          exact hA _ _ _ hPayLePN), hBr2⟩
+  obtain ⟨sEff, hF1, hF2, hF3, hF4, hF5, hF6, hF7, hF8, hF9, hF10, hF11, hF12, hF13, hF14, hTailOk⟩ := hFinal
   refine ⟨sEff, hF1.trans (hS9H.trans hMeta8.1),
     hF2.trans (hS9P.trans hMeta8.2.1),
     hF3.trans (hS9Sl.trans hMeta8.2.2.1),
     hF4.trans (hS9Pr.trans hMeta8.2.2.2.1),
     hF5.trans (hS9Sp.trans hMeta8.2.2.2.2), ?_,
-    hF7, hF8, ?_, hF9, ?_, ?_, hF10, hTailOk⟩
+    hF7, hF8, ?_, hF9, ?_, ?_, hF10, hF11, hF12, hF13, hF14, hTailOk⟩
   · intro x hx
     have hCE : ¬ (x.toNat < STACK_MEM_HI.toNat ∨ inSpan (dataPtr cfg) 408 x ∨ inSpan (dataPtr ep) 112 x) := by
       rintro (h1 | h2 | h3)
@@ -534,11 +719,35 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
         (S.slots.sPre.readU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset)).toNat < 2 ^ 64 ∧
       sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids) =
         S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids) + bidAmt ∧
+      (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids)).toNat +
+        bidAmt.toNat < 2 ^ 64 ∧
       sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids) ≤ totBids ∧
-      sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims) +
-        sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote) + pay =
-        S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims) +
-          S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote) ∧
+      (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+        (sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)).toNat ∧
+      (sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat =
+        (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat +
+          ((sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)).toNat -
+            ((S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)).toNat +
+              pay.toNat)) ∧
+      (0 < totBids ∧ sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids) = totBids →
+        sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote) =
+          S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePaid) ∧
+        (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)).toNat + pay.toNat ≤
+          (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePaid)).toNat ∧
+        (sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat =
+          (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat +
+            ((S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePaid)).toNat -
+              ((S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote)).toNat +
+                pay.toNat))) ∧
+      (totBids = 0 ∨ sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedBids) ≠ totBids →
+        sEff.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote) =
+          S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote) + pay ∧
+        sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote) =
+          S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)) ∧
+      (sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims)).toNat +
+        (sEff.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat + pay.toNat =
+        (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims)).toNat +
+          (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.rolloverQuote)).toNat ∧
       (do
         if pay > 0 then
           let qDec ← loadU8 (dataPtr (S.slots.slotPtr 0)) RewOff.quoteDecimals
@@ -961,7 +1170,7 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
       (S.slots.slotPtr 3).toNat + 88 ≤ (dataPtr (S.slots.slotPtr 1)).toNat
     omega
   obtain ⟨sEff, hEHand, hEProg, hESlot, hEPriv, hESp, hEFr, hERL0, hEBL, hELamNW, hECB, hECBNW,
-    hECBLe, hECons, hTailRun⟩ :=
+    hECBLe, hECQMono, hERollDust, hELastSpec, hENotLastSpec, hECons, hTailRun⟩ :=
     claimQuote_effects_spec (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
       (by omega) (by omega) hD01 hD02 hD03 hD12 hD13 hS23 hRestEff
   have hStack : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
@@ -990,6 +1199,22 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
             change (dataPtr (S.slots.slotPtr 1)).toNat + 104 < 2 ^ 64
             omega)
     exact hPayRd64 (by omega) (by omega)
+  have hPayCQ : sPay.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote) =
+      S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote) := by
+    have h96 : (dataPtr (S.slots.slotPtr 1) + EpochOff.claimedQuote).toNat =
+        (dataPtr (S.slots.slotPtr 1)).toNat + 96 :=
+      u64_add_toNat_noWrap (by
+            change (dataPtr (S.slots.slotPtr 1)).toNat + 96 < 2 ^ 64
+            omega)
+    exact hPayRd64 (by omega) (by omega)
+  have hPayQP : sPay.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePaid) =
+      S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePaid) := by
+    have h72 : (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePaid).toNat =
+        (dataPtr (S.slots.slotPtr 1)).toNat + 72 :=
+      u64_add_toNat_noWrap (by
+            change (dataPtr (S.slots.slotPtr 1)).toNat + 72 < 2 ^ 64
+            omega)
+    exact hPayRd64 (by omega) (by omega)
   have hPayPend : sPay.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims) =
       S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims) := by
     have h376 : (dataPtr (S.slots.slotPtr 0) + RewOff.pendingClaims).toNat =
@@ -1008,7 +1233,10 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
     exact hPayRd64 (by omega) (by omega)
   rw [hPayBL, hPayRL] at hEBL hELamNW
   rw [hPayCB] at hECB hECBNW
+  rw [hPayCQ] at hECQMono hERollDust hELastSpec hENotLastSpec
+  rw [hPayQP] at hELastSpec
   rw [hPayPend, hPayRoll] at hECons
+  rw [hPayRoll] at hERollDust hELastSpec hENotLastSpec
   have hPayEq : pay = payExp := by
     rcases hPaySpec.1 with hEq | ⟨rfl, hZero⟩
     · exact hEq
@@ -1035,7 +1263,8 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
       rw [hESp]
       exact hPaySpec.2.1), hEHand.trans hPaySpec.2.2.1,
     hEProg.trans hPaySpec.2.2.2.1, hESlot.trans hPaySpec.2.2.2.2.1,
-    hEPriv.trans hPaySpec.2.2.2.2.2.1, ?_, hERL0, hEBL, hELamNW, hECB, hECBLe, hECons, hTailRun⟩
+    hEPriv.trans hPaySpec.2.2.2.2.2.1, ?_, hERL0, hEBL, hELamNW, hECB, hECBNW, hECBLe,
+    hECQMono, hERollDust, hELastSpec, hENotLastSpec, hECons, hTailRun⟩
   intro x hx
   exact (hEFr x hx).trans (hPaySpec.2.2.2.2.2.2 x (fun h => by
     rcases h with hLt | hF
@@ -1043,58 +1272,119 @@ theorem claimQuote_prefix_extract {c : Chain} {pid : Pubkey} {ms : List TxAccMet
     · exact hF.elim))
 
 theorem claimQuoteRejectsUnauthorizedOrUnsettled_proved : ClaimQuoteRejectsUnauthorizedOrUnsettled := by
-  intro c pid cfg ep rec bidder rest sg ix ms S hPos hOp hBad
-  apply reward_fail_of_not_ok
-  intro sPost hDisp
-  have hRun : handleClaimQuote ACC_MEM_LO S.slots.sPre = .ok () sPost := by
-    have hD := dispatch_eq_handler S hPos
-    rw [hOp] at hD
-    change Percolator.RewardModule.dispatch ACC_MEM_LO S.slots.sPre = .ok () sPost at hDisp
-    rw [hD] at hDisp
-    exact hDisp
-  obtain ⟨hLen9, hSig3, _, _, _, _, _, _, hDL1, hDL2, hSet1, hMag2, _, _, hBidBid, -⟩ :=
-    claimQuote_prefix_extract S hRun
-  have f1 := S.facts 1 (by omega)
-  have f2 := S.facts 2 (by omega)
-  have f3 := S.facts 3 (by omega)
-  have hK1 : S.slots.key ⟨1, by omega⟩ = ep.key := by simp [TxSlotBundle.key, TxSlotBundle.accMeta, ms]
-  have hK2 : S.slots.key ⟨2, by omega⟩ = rec.key := by simp [TxSlotBundle.key, TxSlotBundle.accMeta, ms]
-  have hK3 : S.slots.key ⟨3, by omega⟩ = bidder.key := by simp [TxSlotBundle.key, TxSlotBundle.accMeta, ms]
-  have hAc1 : S.slots.acct ⟨1, by omega⟩ = c.acctOrEmpty ep.key := by
-    show c.acctOrEmpty (S.slots.key ⟨1, by omega⟩) = c.acctOrEmpty ep.key
-    rw [hK1]
-  have hAc2 : S.slots.acct ⟨2, by omega⟩ = c.acctOrEmpty rec.key := by
-    show c.acctOrEmpty (S.slots.key ⟨2, by omega⟩) = c.acctOrEmpty rec.key
-    rw [hK2]
-  have hLt1 : (S.slots.acct ⟨1, by omega⟩).data.size < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 _ (List.getElem_mem (by omega)))
-  have hLt2 : (S.slots.acct ⟨2, by omega⟩).data.size < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 _ (List.getElem_mem (by omega)))
-  have hSz1 : (S.slots.acct ⟨1, by omega⟩).data.size = 112 := by
-    have hN := congrArg UInt64.toNat (f1.dataLen.symm.trans hDL1)
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt1] at hN
-    exact hN
-  have hSz2 : (S.slots.acct ⟨2, by omega⟩).data.size = 120 := by
-    have hN := congrArg UInt64.toNat (f2.dataLen.symm.trans hDL2)
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt2] at hN
-    exact hN
-  rcases hBad with hNoSig | hUnset | hBadMag | hBadBid
-  · exact hNoSig (hK3 ▸ f3.signer.mp hSig3)
-  · have hEq := (f1.readU8 EpochOff.settled (by
-        rw [hSz1]
-        decide)).symm.trans hSet1
-    rw [hAc1] at hEq
-    exact hUnset hEq
-  · have hEq := (f2.readU32 BidOff.magic (by
-        rw [hSz2]
-        decide)).symm.trans hMag2
-    rw [hAc2] at hEq
-    exact hBadMag hEq
-  · have hEq := (f2.readPubkey BidOff.bidder (by
-        rw [hSz2]
-        decide)).symm.trans (hBidBid.trans (f3.key.trans hK3))
-    rw [hAc2] at hEq
-    exact hBadBid hEq
+  refine ⟨?_, ?_⟩
+  · intro c pid cfg ep rec bidder rest sg ix ms S hPos hOp hBad
+    apply reward_fail_of_not_ok
+    intro sPost hDisp
+    have hRun : handleClaimQuote ACC_MEM_LO S.slots.sPre = .ok () sPost := by
+      have hD := dispatch_eq_handler S hPos
+      rw [hOp] at hD
+      change Percolator.RewardModule.dispatch ACC_MEM_LO S.slots.sPre = .ok () sPost at hDisp
+      rw [hD] at hDisp
+      exact hDisp
+    obtain ⟨hLen9, hSig3, _, _, _, _, _, _, hDL1, hDL2, hSet1, hMag2, _, _, hBidBid, -⟩ :=
+      claimQuote_prefix_extract S hRun
+    have f1 := S.facts 1 (by omega)
+    have f2 := S.facts 2 (by omega)
+    have f3 := S.facts 3 (by omega)
+    have hK1 : S.slots.key ⟨1, by omega⟩ = ep.key := by simp [TxSlotBundle.key, TxSlotBundle.accMeta, ms]
+    have hK2 : S.slots.key ⟨2, by omega⟩ = rec.key := by simp [TxSlotBundle.key, TxSlotBundle.accMeta, ms]
+    have hK3 : S.slots.key ⟨3, by omega⟩ = bidder.key := by simp [TxSlotBundle.key, TxSlotBundle.accMeta, ms]
+    have hAc1 : S.slots.acct ⟨1, by omega⟩ = c.acctOrEmpty ep.key := by
+      show c.acctOrEmpty (S.slots.key ⟨1, by omega⟩) = c.acctOrEmpty ep.key
+      rw [hK1]
+    have hAc2 : S.slots.acct ⟨2, by omega⟩ = c.acctOrEmpty rec.key := by
+      show c.acctOrEmpty (S.slots.key ⟨2, by omega⟩) = c.acctOrEmpty rec.key
+      rw [hK2]
+    have hLt1 : (S.slots.acct ⟨1, by omega⟩).data.size < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 _ (List.getElem_mem (by omega)))
+    have hLt2 : (S.slots.acct ⟨2, by omega⟩).data.size < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 _ (List.getElem_mem (by omega)))
+    have hSz1 : (S.slots.acct ⟨1, by omega⟩).data.size = 112 := by
+      have hN := congrArg UInt64.toNat (f1.dataLen.symm.trans hDL1)
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt1] at hN
+      exact hN
+    have hSz2 : (S.slots.acct ⟨2, by omega⟩).data.size = 120 := by
+      have hN := congrArg UInt64.toNat (f2.dataLen.symm.trans hDL2)
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt2] at hN
+      exact hN
+    rcases hBad with hNoSig | hUnset | hBadMag | hBadBid
+    · exact hNoSig (hK3 ▸ f3.signer.mp hSig3)
+    · have hEq := (f1.readU8 EpochOff.settled (by
+          rw [hSz1]
+          decide)).symm.trans hSet1
+      rw [hAc1] at hEq
+      exact hUnset hEq
+    · have hEq := (f2.readU32 BidOff.magic (by
+          rw [hSz2]
+          decide)).symm.trans hMag2
+      rw [hAc2] at hEq
+      exact hBadMag hEq
+    · have hEq := (f2.readPubkey BidOff.bidder (by
+          rw [hSz2]
+          decide)).symm.trans (hBidBid.trans (f3.key.trans hK3))
+      rw [hAc2] at hEq
+      exact hBadBid hEq
+  · intro c pid cfg ep rec bidder auth qVault dstTok qMint qTok rest sg ix ms hB hPos hOp hAlias
+    apply reward_fail_of_not_ok
+    intro sPost hDisp
+    have hv := hB.valid_input pid
+    have hLenS : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
+    have hMs9 : 9 ≤ ms.length := by simp [ms]
+    have hB2 := hB.2.2
+    have hIxLt : ix.size < 2 ^ 64 := by omega
+    have hIxGe1 : UInt64.ofNat ix.size ≥ 1 := by
+      apply UInt64.le_iff_toNat_le.mpr
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hIxLt]
+      exact hPos
+    have hOpMem : (serializeTx c ms sg ix pid).readU8
+        (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = 4 := by
+      have h := serializeTx_ix_byte c ms sg ix pid hB.2.2 hPos
+      exact h.trans hOp
+    have hRun : handleClaimQuote ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost := by
+      unfold Percolator.RewardModule.dispatch at hDisp
+      rw [bind_ok hv.parseIxOnly_valid] at hDisp
+      dsimp only at hDisp
+      rw [bind_ok (require_succeeds _ _ _ (decide_eq_true hIxGe1))] at hDisp
+      have hLd : loadU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8) 0
+          (serializeTx c ms sg ix pid) = .ok 4 (serializeTx c ms sg ix pid) := by
+        change SvmStep.ok ((serializeTx c ms sg ix pid).readU8 _) _ = _
+        rw [hOpMem]
+      rw [bind_ok hLd] at hDisp
+      exact hDisp
+    unfold handleClaimQuote RewardModule.requireNonDup at hRun
+    rw [bind_ok hv.parseIxOnly_valid] at hRun
+    dsimp only at hRun
+    rcases (bind_ok_iff _ _ _ _ _).mp hRun with ⟨_, sR, hReqN, hRun⟩
+    rw [(require_ok_elim hReqN).2] at hRun
+    have hNc (k : Nat) (hk : k < ms.length) :
+        AccountView.nextCursor (accPtr ACC_MEM_LO (txAccSpecs c ms sg) k)
+          (serializeTx c ms sg ix pid) =
+        .ok (accPtr ACC_MEM_LO (txAccSpecs c ms sg) (k + 1)) (serializeTx c ms sg ix pid) :=
+      hv.nextCursor_at (by omega)
+    rw [bind_ok (hNc 0 (by omega)), bind_ok (hNc 1 (by omega)), bind_ok (hNc 2 (by omega)),
+      bind_ok (hNc 3 (by omega)), bind_ok (hNc 4 (by omega)), bind_ok (hNc 5 (by omega)),
+      bind_ok (hNc 6 (by omega)), bind_ok (hNc 7 (by omega))] at hRun
+    have peelNd {k : Nat} (hk : k < ms.length) {f : Unit → SolanaM Unit}
+        (h : (AccountView.requireNonDup (accPtr ACC_MEM_LO (txAccSpecs c ms sg) k)
+            PErr.aliasedAccounts >>= f) (serializeTx c ms sg ix pid) = .ok () sPost) :
+        ((txAccSpecs c ms sg)[k]'(by omega)).isDup = false ∧ f () (serializeTx c ms sg ix pid) = .ok () sPost := by
+      rcases (bind_ok_iff _ _ _ _ _).mp h with ⟨_, w, hNd, hf⟩
+      obtain ⟨hMk, hW⟩ := (AccountView.requireNonDup_ok_iff _ _ _ _).mp hNd
+      rw [hW] at hf
+      exact ⟨nonDup_of_marker_on_validInput hv (by omega) hMk, hf⟩
+    obtain ⟨_, hRun⟩ := peelNd (k := 0) (by omega) hRun
+    obtain ⟨_, hRun⟩ := peelNd (k := 1) (by omega) hRun
+    obtain ⟨hNd2, hRun⟩ := peelNd (k := 2) (by omega) hRun
+    obtain ⟨hNd3, hRun⟩ := peelNd (k := 3) (by omega) hRun
+    obtain ⟨_, hRun⟩ := peelNd (k := 4) (by omega) hRun
+    obtain ⟨hNd5, hRun⟩ := peelNd (k := 5) (by omega) hRun
+    obtain ⟨hNd6, _⟩ := peelNd (k := 6) (by omega) hRun
+    rcases hAlias with h23 | h56
+    · exact txAccSpecs_nonDup_key_ne c ms sg (by omega : 3 < ms.length) (by omega : 2 < ms.length)
+        (by decide) hNd3 hNd2 h23.symm
+    · exact txAccSpecs_nonDup_key_ne c ms sg (by omega : 6 < ms.length) (by omega : 5 < ms.length)
+        (by decide) hNd6 hNd5 h56.symm
 
 
 end Percolator.Reward.Proofs

@@ -141,8 +141,10 @@ theorem settleEpoch_tail_spec (cfg ep : AccountView)
     sPost.readU64 (dataPtr cfg + RewOff.activeQuote) = 0 ∧
     sPost.readU64 (dataPtr cfg + RewOff.rolloverQuote) =
       sMid.readU64 (dataPtr cfg + RewOff.rolloverQuote) + (qPot - quotePaid) ∧
+    (sMid.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat + (qPot - quotePaid).toNat < 2 ^ 64 ∧
     sPost.readU64 (dataPtr cfg + RewOff.pendingClaims) =
       sMid.readU64 (dataPtr cfg + RewOff.pendingClaims) + quotePaid ∧
+    (sMid.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat + quotePaid.toNat < 2 ^ 64 ∧
     (MIN_RATE_E6 ≤ sMid.readU64 (dataPtr cfg + RewOff.reserveRateE6) →
       sMid.readU64 (dataPtr cfg + RewOff.reserveRateE6) ≤ MAX_RATE_E6 →
       MIN_RATE_E6 ≤ sPost.readU64 (dataPtr cfg + RewOff.reserveRateE6) ∧
@@ -172,26 +174,21 @@ theorem settleEpoch_tail_spec (cfg ep : AccountView)
   rcases (bind_ok_iff _ _ _ _ _).mp hRun6 with ⟨curRoll, _, hLdRoll, hRun7⟩
   cases hLdRoll
   rcases (bind_ok_iff _ _ _ _ _).mp hRun7 with ⟨newRoll, s6, hAddRoll, hRun8⟩
-  have ⟨hNRoll, hS6⟩ : newRoll = s5.readU64 (dataPtr cfg + RewOff.rolloverQuote) + (qPot - quotePaid) ∧
+  have ⟨hNRoll, hRollNW, hS6⟩ : newRoll = s5.readU64 (dataPtr cfg + RewOff.rolloverQuote) + (qPot - quotePaid) ∧
+      (s5.readU64 (dataPtr cfg + RewOff.rolloverQuote)).toNat + (qPot - quotePaid).toNat < 2 ^ 64 ∧
       s6 = s5 := by
-    unfold LeanSVM.checkedAdd64 at hAddRoll
-    rcases (bind_ok_iff _ _ _ _ _).mp hAddRoll with ⟨_, s6', hR, hP⟩
-    have hRE := require_ok_elim hR
-    rw [hRE.2] at hP
-    cases hP
-    exact ⟨rfl, rfl⟩
+    obtain ⟨hNW, hEq, -, hSt⟩ := (checkedAdd64_ok_iff ..).mp hAddRoll
+    exact ⟨hEq, hNW, hSt⟩
   subst hNRoll
   rw [hS6] at hRun8
   rcases (bind_ok_iff _ _ _ _ _).mp hRun8 with ⟨curPend, _, hLdPend, hRun9⟩
   cases hLdPend
   rcases (bind_ok_iff _ _ _ _ _).mp hRun9 with ⟨newPend, s7, hAddPend, hRun10⟩
-  have ⟨hNPend, hS7⟩ : newPend = s5.readU64 (dataPtr cfg + RewOff.pendingClaims) + quotePaid ∧ s7 = s5 := by
-    unfold LeanSVM.checkedAdd64 at hAddPend
-    rcases (bind_ok_iff _ _ _ _ _).mp hAddPend with ⟨_, s7', hR, hP⟩
-    have hRE := require_ok_elim hR
-    rw [hRE.2] at hP
-    cases hP
-    exact ⟨rfl, rfl⟩
+  have ⟨hNPend, hPendNW, hS7⟩ : newPend = s5.readU64 (dataPtr cfg + RewOff.pendingClaims) + quotePaid ∧
+      (s5.readU64 (dataPtr cfg + RewOff.pendingClaims)).toNat + quotePaid.toNat < 2 ^ 64 ∧
+      s7 = s5 := by
+    obtain ⟨hNW, hEq, -, hSt⟩ := (checkedAdd64_ok_iff ..).mp hAddPend
+    exact ⟨hEq, hNW, hSt⟩
   subst hNPend
   rw [hS7] at hRun10
   rcases (bind_ok_iff _ _ _ _ _).mp hRun10 with ⟨curTQ, _, hLdTQ, hRun11⟩
@@ -342,7 +339,7 @@ theorem settleEpoch_tail_spec (cfg ep : AccountView)
   have hPostRd64 (p : Ptr) : sPost.readU64 p = s12.readU64 p := by
     rw [← memReadU64_eq_readU64, ← memReadU64_eq_readU64, hLogMem]
   have hPostRd8 (p : Ptr) : sPost.readU8 p = s12.readU8 p := congrFun hLogMem p
-  refine ⟨hQLe, hFrAll, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hQLe, hFrAll, ?_, ?_, ?_, ?_, hRoll5 ▸ hRollNW, ?_, hPend5 ▸ hPendNW, ?_⟩
   · rw [hPostRd8, hs12, hWU64Out8 _ _ _ _ (by omega) (by
       change (dataPtr cfg + RewOff.reserveRateE6).toNat = (dataPtr cfg).toNat + 344 at hC344
       change (dataPtr ep + EpochOff.settled).toNat = (dataPtr ep).toNat + 4 at hE4

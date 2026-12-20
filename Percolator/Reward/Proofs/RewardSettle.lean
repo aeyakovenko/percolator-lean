@@ -208,7 +208,7 @@ theorem settleEpochClearingAndConservation_proved : SettleEpochClearingAndConser
     have hCHi : (dataPtr (S.slots.slotPtr 0)).toNat + 408 < 2 ^ 64 := by omega
     have hELo : ACC_MEM_LO.toNat ≤ (dataPtr (S.slots.slotPtr 1)).toNat := by omega
     have hEHi : (dataPtr (S.slots.slotPtr 1)).toNat + 112 < 2 ^ 64 := by omega
-    obtain ⟨hQpLe, hFrMidPost, hPostSet, hPostQp, hPostAct, hPostRoll, hPostPend, hPostRate⟩ :=
+    obtain ⟨hQpLe, hFrMidPost, hPostSet, hPostQp, hPostAct, hPostRoll, hRollNW, hPostPend, hPendNW, hPostRate⟩ :=
       settleEpoch_tail_spec (S.slots.slotPtr 0) (S.slots.slotPtr 1)
         (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.quotePot))
         (S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 1) + EpochOff.totalBids))
@@ -301,9 +301,58 @@ theorem settleEpochClearingAndConservation_proved : SettleEpochClearingAndConser
         exact hLo
       · rw [hRd0Mid RewOff.reserveRateE6 (by decide), ← hC0U64 RewOff.reserveRateE6 (by decide)]
         exact hHi
+    have hRbRollNW : (rewRolloverQuote (c.acctOrEmpty m0.key).data).toNat +
+        (epQuotePot (c.acctOrEmpty m1.key).data -
+          epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat < 2 ^ 64 := by
+      rw [hRbQp]
+      unfold rewRolloverQuote epQuotePot
+      rw [hC0U64 RewOff.rolloverQuote (by decide), ← hRd0Mid RewOff.rolloverQuote (by decide),
+        hE0U64 EpochOff.quotePot (by decide)]
+      exact hRollNW
+    have hRbPendNW : (rewPendingClaims (c.acctOrEmpty m0.key).data).toNat +
+        (epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat < 2 ^ 64 := by
+      rw [hRbQp]
+      unfold rewPendingClaims
+      rw [hC0U64 RewOff.pendingClaims (by decide), ← hRd0Mid RewOff.pendingClaims (by decide)]
+      exact hPendNW
+    have hRbCons3 : rewActiveQuote (c.acctOrEmpty m0.key).data = epQuotePot (c.acctOrEmpty m1.key).data →
+        (rewActiveQuote ((commitTx c ms sg sPost).acctOrEmpty m0.key).data).toNat +
+          (rewRolloverQuote ((commitTx c ms sg sPost).acctOrEmpty m0.key).data).toNat +
+          (rewPendingClaims ((commitTx c ms sg sPost).acctOrEmpty m0.key).data).toNat =
+        (rewActiveQuote (c.acctOrEmpty m0.key).data).toNat +
+          (rewRolloverQuote (c.acctOrEmpty m0.key).data).toNat +
+          (rewPendingClaims (c.acctOrEmpty m0.key).data).toNat := by
+      intro hActEq
+      have hLeC : epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data ≤
+          epQuotePot (c.acctOrEmpty m1.key).data := by
+        unfold epQuotePot
+        rw [hRbQp, hE0U64 EpochOff.quotePot (by decide)]
+        exact hQpLe
+      rw [hRbAct, hRbRoll, hRbPend, hActEq]
+      have hAdd1 : (rewRolloverQuote (c.acctOrEmpty m0.key).data +
+          (epQuotePot (c.acctOrEmpty m1.key).data -
+            epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data)).toNat =
+          (rewRolloverQuote (c.acctOrEmpty m0.key).data).toNat +
+            (epQuotePot (c.acctOrEmpty m1.key).data -
+              epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat := by
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt hRbRollNW]
+      have hAdd2 : (rewPendingClaims (c.acctOrEmpty m0.key).data +
+          epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat =
+          (rewPendingClaims (c.acctOrEmpty m0.key).data).toNat +
+            (epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat := by
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt hRbPendNW]
+      have hSub : (epQuotePot (c.acctOrEmpty m1.key).data -
+          epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat =
+          (epQuotePot (c.acctOrEmpty m1.key).data).toNat -
+            (epQuotePaid ((commitTx c ms sg sPost).acctOrEmpty m1.key).data).toNat :=
+        UInt64.toNat_sub_of_le _ _ hLeC
+      have hLeN := UInt64.le_iff_toNat_le.mp hLeC
+      rw [hAdd1, hAdd2, hSub, UInt64.toNat_zero]
+      omega
     refine ⟨m0, m1, m2, m3, m4, m5, rest,
       (commitTx c ms sg sPost).acctOrEmpty m0.key, (commitTx c ms sg sPost).acctOrEmpty m1.key,
-      hMs, ?_, ?_, hE0Set, ?_, ?_, ?_, ?_, ?_, ?_, hRbSet, ?_, ?_, hRbAct, hRbRoll, hRbPend, hRbRate, ?_⟩
+      hMs, ?_, ?_, hE0Set, ?_, ?_, ?_, ?_, ?_, ?_, hRbSet, ?_, ?_, hRbAct, hRbRoll, hRbRollNW,
+      hRbPend, hRbPendNW, hRbCons3, hRbRate, ?_⟩
     · unfold rewActiveQuote
       rw [hC0U64 RewOff.activeQuote (by decide)]
       exact hActPos
@@ -959,7 +1008,7 @@ private theorem settleEmpty150_ok :
 theorem settleEpochClearingAndConservationNV_proved : SettleEpochClearingAndConservationNV := by
   have hOk := settleEmpty150_ok
   obtain ⟨cfg, ep, auth, tEscrow, tMint, tTok, rest, cfg', ep', hMs,
-    _, _, _, _, _, _, _, hLk0, hLk1, hSet1, _, _, hAct0, _, _, _, hTot0⟩ :=
+    _, _, _, _, _, _, _, hLk0, hLk1, hSet1, _, _, hAct0, _, _, _, _, _, _, hTot0⟩ :=
     settleEpochClearingAndConservation_proved.1 settleChain150 rewPid settleEpochMetasAbi [] settleEpochIx
       settleEmpty150_setup settleEmpty150_live (by decide) (by decide) (by decide) hOk
   simp only [settleEpochMetasAbi, settleEpochMetas, List.cons.injEq] at hMs

@@ -7,12 +7,13 @@ import LeanSVM.Verify.WitnessAuto
 Canonical keys, serialized account fixtures, and executable `#guard` ABI cases directly
 exercising REAL compiled `Percolator.RewardModule.entrypoint` (and `serializeTx` / `commitTx`)
 on serialized Solana transactions across all 5 opcodes:
-- Op 0 (`InitReward`): happy setup, unsigned rejection, already-initialized rejection.
+- Op 0 (`InitReward`): happy setup, unsigned rejection, wrong-PDA rejection, already-initialized
+  rejection.
 - Op 1 (`StartEpoch`): terminal-dust clear (`virtBids = 0`), overlapping active-epoch rejection.
 - Op 2 (`SubmitBid`): happy bid (existing receipt + SPL transfer), unsigned / zero-amount rejection.
 - Op 3 (`SettleEpoch`): empty-epoch settlement (rate halving + rollover), early / settled rejection.
-- Op 4 (`ClaimQuote`): paying claim (receipt reaped, rent refunded, SPL debit/credit, dust sweep),
-  unsigned / unsettled rejection.
+- Op 4 (`ClaimQuote`): paying claim (receipt reaped, rent refunded, SPL debit/credit), final-claim
+  non-zero dust sweep to `rolloverQuote`, unsigned / unsettled rejection.
 -/
 namespace Percolator.Reward.Abi
 
@@ -129,6 +130,11 @@ def initRewardAccts : List ChainAcct :=
   let c := WitnessAuto.mkChain 1 initRewardAccts
   let ix := initRewardIxAbi rewBump 0 100 1_000 1_000_000
   (runEntry c initRewardMetasAbi [] ix).1 == Err.missingRequiredSignature
+
+#guard
+  let c := WitnessAuto.mkChain 1 initRewardAccts
+  let ix := initRewardIxAbi (rewBump + 1) 0 100 1_000 1_000_000
+  (runEntry c initRewardMetasAbi [rewCfgKey] ix).1 == RErr.recipientBad
 
 #guard
   let c := WitnessAuto.mkChain 1 (mkRewardCfgAcct 0 0 0 0 1_000 1_000_000 7 :: initRewardAccts.tail)
@@ -250,6 +256,26 @@ def claimQuoteAccts (settled : UInt8 := 1) : List ChainAcct :=
     rc == 0 && bid.lamports == 15_000 && epClaimedBids ep.data == 30 &&
       epClaimedQuote ep.data == 75 && rewPendingClaims cfg.data == 0 &&
       v.splAmount == 25 && dst.splAmount == 75
+  | _, _, _, _, _, _ => false
+
+def claimQuoteDustAccts : List ChainAcct :=
+  [mkRewardCfgAcct 1 0 25 38 1_000 1_000_000 7,
+   mkEpochAcct 1 1 100 10 30 75 50 150 37 15,
+   mkBidReceiptAcct 1 15 5_000,
+   mkBidderAcct 10_000,
+   mkSplTokAcct rewQuoteVaultKey rewQuoteMintKey rewAuthKey 63,
+   mkSplTokAcct rewBidderQuoteTokKey rewQuoteMintKey rewBidderKey 0,
+   mkSplMintAcct rewQuoteMintKey 6]
+
+#guard
+  let c := WitnessAuto.mkChain 160 claimQuoteDustAccts
+  let (rc, c') := runEntry c claimQuoteMetasAbi [rewBidderKey] claimQuoteIx
+  match c'.accts rewReceiptKey, c'.accts rewBidderKey, c'.accts rewCfgKey,
+      c'.accts rewEpochKey, c'.accts rewQuoteVaultKey, c'.accts rewBidderQuoteTokKey with
+  | none, some bid, some cfg, some ep, some v, some dst =>
+    rc == 0 && bid.lamports == 15_000 && epClaimedBids ep.data == 30 &&
+      epClaimedQuote ep.data == 75 && rewPendingClaims cfg.data == 0 &&
+      rewRolloverQuote cfg.data == 26 && v.splAmount == 26 && dst.splAmount == 37
   | _, _, _, _, _, _ => false
 
 #guard

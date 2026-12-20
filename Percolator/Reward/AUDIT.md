@@ -9,7 +9,7 @@ An auditor only needs to read **three small files**:
 1. **`Percolator/Reward/Audit/Reward.lean`** — every formal promise stated directly over the
    REAL compiled `Percolator.RewardModule.dispatch` (zero `Verify/`, `Proofs/`, `CPI`, or
    `QueryByte` imports, zero shadow handlers).
-2. **`Percolator/Reward/Abi/Reward.lean`** — concrete canonical accounts and 14 real
+2. **`Percolator/Reward/Abi/Reward.lean`** — concrete canonical accounts and 16 real
    `Percolator.RewardModule.entrypoint` `#guard` checks covering all 5 opcodes (`Op 0`–`Op 4`).
 3. **This file (`Percolator/Reward/AUDIT.md`)** — plain-English map of promises, witnesses,
    trust assumptions, and what is explicitly NOT audited.
@@ -59,15 +59,20 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
 - **Theorem:** `Percolator.Reward.Proofs.startEpochConservesPotAndClearsTerminal_proved`
 - **Witness:** `StartEpochConservesPotAndClearsTerminalNV`
   (`startEpochConservesPotAndClearsTerminalNV_proved`)
-- **What it guarantees:** Any passing Op 1 call on REAL `RewardModule.dispatch` checks
-  `cfg.magic = MAGIC_REWARD`, fresh `epochAcc.magic = 0`, idle `cfg.activeQuote = 0`, pinned
-  `percProg`, `dex`, `market`, `quoteMint`, `quoteVault`, and `quoteVault.owner = rewAuthPda`.
-  It requires `available > 0` and either `available ≥ minBatchQuote` or a terminal market
-  (`status ∈ {RESOLVED, CLOSED}`), conserves total quote (`epoch.quotePot = cfg'.activeQuote`,
-  `cfg'.activeQuote + cfg'.rolloverQuote = cfg.rolloverQuote + pulled`), and guarantees that on
-  terminal dust sweeps (`available < minBatchQuote ∨ available = 1`), virtual bids drop to
-  `epVirtBids = 0` so 100% of remaining quote clears cleanly (`activeQuote' = rolloverQuote`,
-  `rolloverQuote' = 0`).
+- **What it guarantees:** Any passing Op 1 call on REAL `RewardModule.dispatch` (under
+  `defaultCpiHandler`) checks `cfg.magic = MAGIC_REWARD`, fresh `epochAcc.magic = 0`, idle
+  `cfg.activeQuote = 0`, pinned `percProg`, `dex`, `market`, `quoteMint`, `quoteVault`, and
+  `quoteVault.owner = rewAuthPda`. Under `defaultCpiHandler`, `availMkt = 0` (so `totalPot =
+  cfg.rolloverQuote` with zero Core CPI pull). It enforces the exact handler funding gate
+  `totalPot ≥ minBatchQuote ∨ (mktTerminal ∧ 0 < totalPot)` — where `mktTerminal` holds whenever
+  the market account is no longer live/matching or has `status = STATUS_RESOLVED`, and
+  `minBatchQuote ≥ 1` is an `InitReward` pre-state invariant (if `minBatchQuote = 0` in a forged
+  pre-state, `handleStartEpoch` alone does not require `0 < totalPot`). On commit it conserves
+  total quote in exact `Nat` arithmetic (`epoch'.quotePot = cfg'.activeQuote`,
+  `cfg'.activeQuote + cfg'.rolloverQuote = totalPot`), and on terminal dust sweeps
+  (`mktTerminal ∧ (totalPot < minBatchQuote ∨ totalPot = 1)`) sets `epVirtBids = 0` so 100% of
+  remaining quote clears cleanly (`epoch'.quotePot = cfg'.activeQuote = totalPot`,
+  `cfg'.rolloverQuote = 0`).
 
 ### 2. `StartEpochRejectsActiveEpoch` (Op 1 — `StartEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.startEpochRejectsActiveEpoch_proved`
@@ -86,10 +91,14 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
   `epoch.endSlot ≤ c.slot`, and pinned `(targetEscrow, targetMint, targetTokProg)`. On commit:
   - `epoch'.settled = 1` and `cfg'.activeQuote = 0`,
   - `epoch'.quotePaid = floor(quotePot * totalBids / (totalBids + virtBids)) ≤ quotePot`,
-  - exact quote conservation:
+  - overflow-free quote updates:
     `cfg'.rolloverQuote = cfg.rolloverQuote + (quotePot - epoch'.quotePaid)` and
-    `cfg'.pendingClaims = cfg.pendingClaims + epoch'.quotePaid`,
-  - adaptive reserve rate stays clamped in `[MIN_RATE_E6, MAX_RATE_E6]`,
+    `cfg'.pendingClaims = cfg.pendingClaims + epoch'.quotePaid` (both `< 2^64`),
+  - exact 3-bucket `Nat` conservation under the `StartEpoch` pre-state invariant
+    `cfg.activeQuote = epoch.quotePot`:
+    `cfg'.activeQuote + cfg'.rolloverQuote + cfg'.pendingClaims = cfg.activeQuote + cfg.rolloverQuote + cfg.pendingClaims`,
+  - adaptive reserve rate stays clamped in `[MIN_RATE_E6, MAX_RATE_E6]` under the pre-state
+    invariant `MIN_RATE_E6 ≤ cfg.reserveRateE6 ≤ MAX_RATE_E6`,
   - empty-epoch shortcut (`totalBids = 0`): `quotePaid = 0`, 100% of `quotePot` rolls into
     `rolloverQuote`, `pendingClaims` is unchanged, and every account outside `{cfg, epochAcc}`
     is strictly untouched,
@@ -108,15 +117,18 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
 ### 5. `ClaimQuotePayoutAndReceiptClose` (Op 4 — `ClaimQuote`)
 - **Theorem:** `Percolator.Reward.Proofs.claimQuotePayoutAndReceiptClose_proved`
 - **Witness:** `ClaimQuotePayoutAndReceiptCloseNV` (`claimQuotePayoutAndReceiptCloseNV_proved`)
-- **What it guarantees:** Any passing Op 4 call on REAL `RewardModule.dispatch` enforces:
-  - `bidder` signature, `bidReceipt ≠ bidder`, `quoteVault ≠ bidderQuoteTok`,
-  - `epoch.settled = 1`, `bidReceipt.magic = MAGIC_BID`, and receipt binding to
-    `(cfg, epochAcc, bidder, epochId)`,
+- **What it guarantees:** Any passing Op 4 call on REAL `RewardModule.dispatch` (under
+  distinct-key `LocalTxSetup`) enforces:
+  - `bidder` signature, `epoch.settled = 1`, `bidReceipt.magic = MAGIC_BID`, and receipt binding
+    to `(cfg, epochAcc, bidder, epochId)`,
   - pinned `quoteVault = cfg.quoteVault` and `quoteMint = cfg.quoteMint`,
-  - permanent receipt auto-close and reaping (`accts bidReceipt = none`) with 100% rent refund
-    (`bidder'.lamports = bidder.lamports + bidReceipt.lamports`),
-  - monotonic `epoch'.claimedBids = epoch.claimedBids + bidAmount ≤ epoch.totalBids`,
-  - exact quote liability conservation across all branches (including final-claim dust sweep):
+  - permanent receipt auto-close and reaping (`accts bidReceipt = none`) with overflow-free 100%
+    rent refund (`bidder'.lamports = bidder.lamports + bidReceipt.lamports < 2^64`),
+  - overflow-free monotonic `epoch'.claimedBids = epoch.claimedBids + bidAmount ≤ epoch.totalBids`,
+  - monotonic `epoch'.claimedQuote` (`claimedQuote + pay ≤ claimedQuote'`), exact dust transfer
+    to `cfg'.rolloverQuote` (`rolloverQuote' = rolloverQuote + (claimedQuote' - (claimedQuote + pay))`,
+    sweeping `quotePaid - (claimedQuote + pay)` on the final claim and leaving `rolloverQuote`
+    unchanged on non-final claims), and exact `Nat` liability conservation:
     `cfg'.pendingClaims + cfg'.rolloverQuote + pay = cfg.pendingClaims + cfg.rolloverQuote`,
   - for classic SPL Token v1 (`quoteTokProg = splTokenProgId`) and `pay > 0`: exact
     `quoteVault` debit (`v'.splAmount = v.splAmount - pay`) and `bidderQuoteTok` credit
@@ -129,18 +141,20 @@ contract `RewardPromises` and proved by `Percolator.Reward.Proofs.reward_complet
 - **Witness:** `ClaimQuoteRejectsUnauthorizedOrUnsettledNV`
   (`claimQuoteRejectsUnauthorizedOrUnsettledNV_proved`)
 - **What it guarantees:** Any Op 4 call that lacks `bidder`'s signature, targets an unsettled
-  epoch (`settled ≠ 1`), passes a closed/wrong-magic receipt (`magic ≠ MAGIC_BID`), or passes
-  a mismatched `bidder` fails and leaves all chain accounts unchanged.
+  epoch (`settled ≠ 1`), passes a closed/wrong-magic receipt (`magic ≠ MAGIC_BID`), passes a
+  mismatched `bidder`, OR aliases `bidReceipt = bidder` / `quoteVault = bidderQuoteTok` (proved
+  over `AgaveTxBounds` WITHOUT assuming distinct keys!) fails and leaves all chain accounts
+  unchanged.
 
 ---
 
 ## Real `entrypoint` ABI `#guard` Suite (`Percolator/Reward/Abi/Reward.lean`)
 
-14 executable `#guard` tests invoke REAL `Percolator.RewardModule.entrypoint` on concrete
+16 executable `#guard` tests invoke REAL `Percolator.RewardModule.entrypoint` on concrete
 serialized transactions across all 5 opcodes:
 
-- **Op 0 (`InitReward`):** valid initialization + wrong-PDA rejection + already-initialized
-  rejection.
+- **Op 0 (`InitReward`):** valid initialization + missing-signature rejection + wrong-PDA rejection
+  (`RErr.recipientBad`) + already-initialized rejection.
 - **Op 1 (`StartEpoch`):** terminal dust clear (`virtBids = 0`, `activeQuote = 500`,
   `rolloverQuote = 0`) + active-epoch rejection (`RErr.epochActive`).
 - **Op 2 (`SubmitBid`):** valid bid + SPL transfer (`totalBids = 500`, `bidAmount = 500`) +
@@ -148,8 +162,9 @@ serialized transactions across all 5 opcodes:
 - **Op 3 (`SettleEpoch`):** valid empty-epoch settle (`settled = 1`, `rolloverQuote = 700`,
   `reserveRateE6 = 500_000`) + early-slot rejection (`slot = 149`) + already-settled rejection.
 - **Op 4 (`ClaimQuote`):** valid claim + receipt reap + rent refund + SPL payout
-  (`v = 25`, `dst = 75`, `bidder.lamports = 15_000`) + unsigned rejection + unsettled-epoch
-  rejection.
+  (`v = 25`, `dst = 75`, `bidder.lamports = 15_000`) + final-claim non-zero dust sweep
+  (`dust = 1`, `rolloverQuote = 26`, `claimedQuote = 75`, `v = 26`, `dst = 37`) + unsigned
+  rejection + unsettled-epoch rejection.
 
 ---
 
@@ -178,10 +193,10 @@ serialized transactions across all 5 opcodes:
   but `defaultCpiHandler` models classic SPL Token v1 transfers/burns — Token-2022 extension
   semantics (e.g., TransferFee, TransferHook, PermanentDelegate) are NOT modeled or audited
   here.
-- **Cross-program CPI into `Percolator.Core` (`Op 1` `claimReward` branch):** Under
-  `defaultCpiHandler`, `StartEpoch` is proved for the rollover/dust path (`pulled = 0`), while live
-  cross-program `Percolator.Core` `claimReward` CPI composition is verified separately in
-  `Percolator/Verify/PromiseGovIncRewardFwd.lean`.
+- **Cross-program CPI into `Percolator.Core` (`Op 1` `ClaimReward` branch):** Under
+  `defaultCpiHandler`, `StartEpoch` only succeeds when `availMkt = 0` (rollover/dust path); live
+  cross-program `Percolator.Core` `ClaimReward` CPI composition (`availMkt > 0`) is NOT modeled
+  or audited under `defaultCpiHandler` here.
 - **BPF compiler lowering & Solana validator consensus:** Proofs verify the Lean 4 source
   implementation of `Percolator.RewardModule.dispatch`, not the sBPF codegen backend, LLVM
   linker, or validator runtime implementation.
