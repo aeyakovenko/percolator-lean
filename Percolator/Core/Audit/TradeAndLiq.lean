@@ -1,0 +1,373 @@
+import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Dispatch
+import Percolator.Layout
+
+/-!
+# Percolator.Core.Audit.TradeAndLiq
+
+User-facing promises directly over REAL compiled `Percolator.Core.dispatch`
+(`executeChainTxn c pid Percolator.Core.dispatch ms sg ix`) for:
+- Op 10 (`IxOp.refreshLeg`, `TradeAndLiqOps.handleRefreshLeg`),
+- Op 11 (`IxOp.trade`, `TradeAndLiqOps.handleTrade`),
+- Op 23 (`IxOp.tradeWithMatcher`, `TradeAndLiqOps.handleTradeWithMatcher`),
+
+plus one strong concrete outer-existential (`∃`) non-vacuity witness per promise.
+-/
+namespace Percolator.Core.Audit
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.HandlerContract
+open Percolator Percolator.Core Percolator.Core.Impl
+
+/-! ### Pure `Layout`-Level Predicates & Transaction Builders -/
+
+/-- Sum of the 5 accounting buckets tracked by `Dex` (`C + I + R + F + B`). -/
+def dexBucketSum (d : Dex) : Nat :=
+  d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
+    d.totalRewards.toNat + d.totalBuffer.toNat
+
+/-- Immutable DEX identity and vault balance fields preserved by non-vault ops. -/
+def dexIdentFrozen (d0 d1 : Dex) : Prop :=
+  d1.magic = d0.magic ∧ d1.quoteMint = d0.quoteMint ∧
+  d1.vaultPda = d0.vaultPda ∧ d1.vaultBalance = d0.vaultBalance
+
+/-- Immutable market identity, authority keys, and risk parameters preserved across trades and cranks. -/
+def mktRulesFrozen (m0 m1 : Market) : Prop :=
+  m1.magic = m0.magic ∧ m1.dex = m0.dex ∧
+  m1.oracleAuth = m0.oracleAuth ∧ m1.insuranceAuth = m0.insuranceAuth ∧
+  m1.bufferAuth = m0.bufferAuth ∧ m1.rewardRecipient = m0.rewardRecipient ∧
+  m1.marketId = m0.marketId ∧ m1.imBps = m0.imBps ∧ m1.mmBps = m0.mmBps ∧
+  m1.liqFeeBps = m0.liqFeeBps ∧ m1.tradeFeeBps = m0.tradeFeeBps ∧
+  m1.maxMoveBps = m0.maxMoveBps ∧ m1.maxOi = m0.maxOi ∧ m1.minMm = m0.minMm ∧
+  m1.fundingCfg = m0.fundingCfg ∧ m1.maxStaleness = m0.maxStaleness ∧
+  m1.maxFrontBps = m0.maxFrontBps
+
+/-- Sum of a leg field across all active leg slots `0..7` of raw portfolio bytes `d`. -/
+def sumActiveLegField (f : Leg → UInt64) (d : ByteArray) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl
+    (fun acc j =>
+      let l := legAt d j
+      if l.active = 0 then acc else acc + (f l).toNat) 0
+
+/-- Exact synchronization of portfolio header margin totals with its 8 leg slots,
+    plus zero cached/locked margins on inactive or flat leg slots. -/
+def pflTotalsExact (d : ByteArray) : Prop :=
+  let h := PortfolioHeader.readBytes d
+  h.totalLockedMm.toNat = sumActiveLegField Leg.lockedMm d ∧
+  h.totalMm.toNat = sumActiveLegField Leg.cachedMm d ∧
+  h.totalIm.toNat = sumActiveLegField Leg.cachedIm d ∧
+  ∀ j, j < MAX_LEGS.toNat →
+    let l := legAt d j
+    (l.active = 0 ∨ l.side = SIDE_FLAT) →
+      l.lockedMm = 0 ∧ l.cachedMm = 0 ∧ l.cachedIm = 0
+
+/-- Canonical 3-account metadata list for Op 10 (`RefreshLeg`). -/
+def refreshLegMetas (dex mkt pfl : Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨mkt, true⟩, ⟨pfl, true⟩]
+
+/-- Canonical 1-byte or 2-byte instruction data for Op 10 (`RefreshLeg`). -/
+def refreshLegIx : ByteArray := ⟨#[IxOp.refreshLeg]⟩
+
+/-- Canonical 2-byte instruction data for Op 10 (`RefreshLeg`) with explicit `optFlag`. -/
+def refreshLegFlagIx (optFlag : UInt8) : ByteArray := ⟨#[IxOp.refreshLeg, optFlag]⟩
+
+/-- Canonical 6-account metadata list for Op 11 (`Trade`). -/
+def tradeMetas (dex mkt pflL ownerL pflS ownerS : Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨mkt, true⟩, ⟨pflL, true⟩,
+   ⟨ownerL, false⟩, ⟨pflS, true⟩, ⟨ownerS, false⟩]
+
+/-- Canonical 18-byte instruction data for Op 11 (`Trade`). -/
+def tradeIx (mode : UInt8) (qty execPrice : UInt64) : ByteArray :=
+  ⟨⟨[IxOp.trade, mode] ++ u64ToLeBytes qty ++ u64ToLeBytes execPrice⟩⟩
+
+/-- Execute REAL `Percolator.Core.dispatch` with an explicit external CPI handler `hCpi`. -/
+abbrev runCoreWithCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (hCpi : VerifyCpiHandler) : Chain :=
+  executeChainTxnWithCpi c pid Percolator.Core.dispatch ms sg ix hCpi
+
+/-- Return `true` iff REAL `Percolator.Core.dispatch` succeeds under `hCpi`. -/
+abbrev coreOkWithCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (hCpi : VerifyCpiHandler) : Bool :=
+  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi))
+
+/-- Canonical account metadata list for Op 23 (`TradeWithMatcher`) over `mkts`. -/
+def tradeWithMatcherMetas (dex takerPfl takerOwner lpPfl matcherProg matcherCtx : Pubkey)
+    (mkts : List Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨takerPfl, true⟩, ⟨takerOwner, false⟩,
+   ⟨lpPfl, true⟩, ⟨matcherProg, false⟩, ⟨matcherCtx, true⟩] ++
+    mkts.map fun m => ⟨m, true⟩
+
+/-- Canonical 20-byte single-market (`k = 1`) instruction data for Op 23 (`TradeWithMatcher`). -/
+def tradeWithMatcherSingleIx (mode takerIsLong : UInt8) (maxQty limitPrice : UInt64) : ByteArray :=
+  ⟨⟨[IxOp.tradeWithMatcher, 1, mode, takerIsLong] ++
+    u64ToLeBytes maxQty ++ u64ToLeBytes limitPrice⟩⟩
+
+/-! ### Op 10 (`RefreshLeg`): Permissionless Single-Leg Refresh Safety, Margin Sync & Frame -/
+
+/-- Any passing Op 10 (`IxOp.refreshLeg`) on REAL `Percolator.Core.dispatch` validates writable
+    `(dex, mkt, pfl)` linkage and non-resolved market status, preserves all 5 DEX accounting buckets
+    (hence `dexSolvent`), freezes DEX identity/vault balance and all market rules, keeps portfolio
+    header identity and exact leg-sum margin totals (`pflTotalsExact`), and leaves every account
+    outside `{dex, mkt, pfl}` untouched. -/
+def RefreshLegSafetyAndFrame : Prop :=
+  ∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → Live c ms →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.refreshLeg →
+    coreOk c pid ms sg ix = true →
+    ∃ dex mkt pfl rest d' m' p',
+      ms = dex :: mkt :: pfl :: rest ∧
+      metaIsWritable ms dex.key = true ∧
+      metaIsWritable ms mkt.key = true ∧
+      metaIsWritable ms pfl.key = true ∧
+      let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
+      let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+      let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
+      m0.dex = dex.key ∧ p0.dex = dex.key ∧
+      (m0.status = STATUS_ACTIVE ∨ m0.status = STATUS_WINDDOWN) ∧
+      (runCore c pid ms sg ix).accts dex.key = some d' ∧
+      (runCore c pid ms sg ix).accts mkt.key = some m' ∧
+      (runCore c pid ms sg ix).accts pfl.key = some p' ∧
+      dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
+      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
+      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
+      mktRulesFrozen m0 (Market.readBytes m'.data) ∧
+      (PortfolioHeader.readBytes p'.data).magic = p0.magic ∧
+      (PortfolioHeader.readBytes p'.data).dex = p0.dex ∧
+      (pflTotalsExact (c.acctOrEmpty pfl.key).data → pflTotalsExact p'.data) ∧
+      (∀ k, k ≠ dex.key → k ≠ mkt.key → k ≠ pfl.key →
+        (runCore c pid ms sg ix).accts k = c.accts k)
+
+/-- Op 10 (`IxOp.refreshLeg`) rejects resolved markets and invalid `optFlag` values (`∉ {0, 2}`)
+    without mutating any chain account. -/
+def RefreshLegRejectsResolved : Prop :=
+  ∀ c pid dex mkt pfl rest sg ix,
+    let ms := dex :: mkt :: pfl :: rest
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.refreshLeg →
+    ((Market.readBytes (c.acctOrEmpty mkt.key).data).status = STATUS_RESOLVED ∨
+      (2 ≤ ix.size ∧ byteArrayRead ix 1 ≠ 0 ∧ byteArrayRead ix 1 ≠ 2)) →
+    coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
+
+/-! ### Op 11 (`Trade`): Bilateral Owner Auth, Solvency, Frozen Rules & Frame -/
+
+/-- Any passing Op 11 (`IxOp.trade`) on REAL `Percolator.Core.dispatch` enforces `10 ≤ ix.size`,
+    distinct portfolios (`pflL.key ≠ pflS.key`), both owners signing (`ownerL ∈ sg ∧ ownerS ∈ sg`),
+    DEX linkage across `(mkt, pflL, pflS)`, 5-bucket conservation (`dexSolvent`), frozen DEX
+    identity/vault balance, frozen market rules, portfolio header identity and exact margin-total
+    synchronization on both counterparties, and exact non-interference outside
+    `{dex, mkt, pflL, pflS}`. -/
+def TradeAuthSolvencyAndFrame : Prop :=
+  ∀ c pid ms sg ix,
+    AgaveTxBounds c ms sg ix → Live c ms →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.trade →
+    coreOk c pid ms sg ix = true →
+    ∃ dex mkt pflL ownerL pflS ownerS rest d' m' pL' pS',
+      ms = dex :: mkt :: pflL :: ownerL :: pflS :: ownerS :: rest ∧
+      let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
+      let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+      let pL0 := PortfolioHeader.readBytes (c.acctOrEmpty pflL.key).data
+      let pS0 := PortfolioHeader.readBytes (c.acctOrEmpty pflS.key).data
+      10 ≤ ix.size ∧ pflL.key ≠ pflS.key ∧
+      m0.dex = dex.key ∧ pL0.dex = dex.key ∧ pS0.dex = dex.key ∧
+      pL0.owner = ownerL.key ∧ ownerL.key ∈ sg ∧
+      pS0.owner = ownerS.key ∧ ownerS.key ∈ sg ∧
+      (runCore c pid ms sg ix).accts dex.key = some d' ∧
+      (runCore c pid ms sg ix).accts mkt.key = some m' ∧
+      (runCore c pid ms sg ix).accts pflL.key = some pL' ∧
+      (runCore c pid ms sg ix).accts pflS.key = some pS' ∧
+      dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
+      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
+      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
+      mktRulesFrozen m0 (Market.readBytes m'.data) ∧
+      (PortfolioHeader.readBytes pL'.data).magic = pL0.magic ∧
+      (PortfolioHeader.readBytes pL'.data).dex = pL0.dex ∧
+      (PortfolioHeader.readBytes pS'.data).magic = pS0.magic ∧
+      (PortfolioHeader.readBytes pS'.data).dex = pS0.dex ∧
+      (pflTotalsExact (c.acctOrEmpty pflL.key).data → pflTotalsExact pL'.data) ∧
+      (pflTotalsExact (c.acctOrEmpty pflS.key).data → pflTotalsExact pS'.data) ∧
+      (∀ k, k ≠ dex.key → k ≠ mkt.key → k ≠ pflL.key → k ≠ pflS.key →
+        (runCore c pid ms sg ix).accts k = c.accts k)
+
+/-- Op 11 (`IxOp.trade`) rejects calls missing either counterparty signature or aliasing
+    `pflL.key = pflS.key` without mutating any chain account. -/
+def TradeRejectsUnsignedOrAliased : Prop :=
+  ∀ c pid dex mkt pflL ownerL pflS ownerS rest sg ix,
+    let ms := dex :: mkt :: pflL :: ownerL :: pflS :: ownerS :: rest
+    AgaveTxBounds c ms sg ix →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.trade →
+    (ownerL.key ∉ sg ∨ ownerS.key ∉ sg ∨ pflL.key = pflS.key) →
+    coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
+
+/-! ### Op 23 (`TradeWithMatcher`): Taker Auth, Matcher Pinning, Solvency, Frozen Rules & Frame -/
+
+/-- Any passing Op 23 (`IxOp.tradeWithMatcher`) on REAL `Percolator.Core.dispatch` under ANY
+    external matcher CPI handler `hCpi : VerifyCpiHandler` enforces valid offer count `1 ≤ k ≤ 8`,
+    distinct portfolios (`takerPfl.key ≠ lpPfl.key`), taker owner signature (`takerOwner.key ∈ sg`),
+    LP-pinned non-zero `matcherCtx` owned by executable external `matcherProg ≠ pid`, DEX linkage
+    across `(takerPfl, lpPfl)` and all `k` offered markets, 5-bucket conservation (`dexSolvent`),
+    frozen DEX identity/vault balance, frozen market rules on every offered market, portfolio header
+    identity and exact margin-total synchronization (`pflTotalsExact`) on both portfolios, and exact
+    non-interference outside `{dex, takerPfl, lpPfl, matcherCtx}` and the `k` offered markets. -/
+def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
+  ∀ c pid ms sg ix hCpi,
+    AgaveTxBounds c ms sg ix → Live c ms →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.tradeWithMatcher →
+    coreOkWithCpi c pid ms sg ix hCpi = true →
+    ∃ dex takerPfl takerOwner lpPfl matcherProg matcherCtx rest d' pT' pL',
+      ms = dex :: takerPfl :: takerOwner :: lpPfl :: matcherProg :: matcherCtx :: rest ∧
+      let k := (byteArrayRead ix 1).toNat
+      let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
+      let pT0 := PortfolioHeader.readBytes (c.acctOrEmpty takerPfl.key).data
+      let pL0 := PortfolioHeader.readBytes (c.acctOrEmpty lpPfl.key).data
+      1 ≤ k ∧ k ≤ MAX_LEGS.toNat ∧ 6 + k ≤ ms.length ∧ 2 + 18 * k ≤ ix.size ∧
+      takerPfl.key ≠ lpPfl.key ∧
+      pT0.dex = dex.key ∧ pL0.dex = dex.key ∧
+      pT0.owner = takerOwner.key ∧ takerOwner.key ∈ sg ∧
+      pL0.matcherCtx = matcherCtx.key ∧ pL0.matcherCtx ≠ Pubkey.zero ∧
+      (c.acctOrEmpty matcherProg.key).executable = true ∧ matcherProg.key ≠ pid ∧
+      (c.acctOrEmpty matcherCtx.key).owner = matcherProg.key ∧
+      16 + 16 * k ≤ (c.acctOrEmpty matcherCtx.key).data.size ∧
+      (runCoreWithCpi c pid ms sg ix hCpi).accts dex.key = some d' ∧
+      (runCoreWithCpi c pid ms sg ix hCpi).accts takerPfl.key = some pT' ∧
+      (runCoreWithCpi c pid ms sg ix hCpi).accts lpPfl.key = some pL' ∧
+      dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
+      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
+      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
+      (PortfolioHeader.readBytes pT'.data).magic = pT0.magic ∧
+      (PortfolioHeader.readBytes pT'.data).dex = pT0.dex ∧
+      (PortfolioHeader.readBytes pL'.data).magic = pL0.magic ∧
+      (PortfolioHeader.readBytes pL'.data).dex = pL0.dex ∧
+      (pflTotalsExact (c.acctOrEmpty takerPfl.key).data → pflTotalsExact pT'.data) ∧
+      (pflTotalsExact (c.acctOrEmpty lpPfl.key).data → pflTotalsExact pL'.data) ∧
+      (∀ j, j < k → ∀ mkt, rest[j]? = some mkt →
+        let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+        m0.dex = dex.key ∧
+        ∃ m', (runCoreWithCpi c pid ms sg ix hCpi).accts mkt.key = some m' ∧
+          mktRulesFrozen m0 (Market.readBytes m'.data)) ∧
+      (∀ key, key ≠ dex.key → key ≠ takerPfl.key → key ≠ lpPfl.key → key ≠ matcherCtx.key →
+        (∀ j, j < k → ∀ mkt, rest[j]? = some mkt → key ≠ mkt.key) →
+        (runCoreWithCpi c pid ms sg ix hCpi).accts key = c.accts key)
+
+/-- Op 23 (`IxOp.tradeWithMatcher`) rejects calls missing the taker signature, mismatching or
+    zeroing `lpPfl.matcherCtx`, passing a non-executable/self `matcherProg` or unowned `matcherCtx`,
+    or aliasing `takerPfl.key = lpPfl.key`, without mutating any chain account under any `hCpi`. -/
+def TradeWithMatcherRejectsUnsignedOrBadMatcher : Prop :=
+  ∀ c pid dex takerPfl takerOwner lpPfl matcherProg matcherCtx rest sg ix hCpi,
+    let ms := dex :: takerPfl :: takerOwner :: lpPfl :: matcherProg :: matcherCtx :: rest
+    let pL0 := PortfolioHeader.readBytes (c.acctOrEmpty lpPfl.key).data
+    AgaveTxBounds c ms sg ix →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.tradeWithMatcher →
+    (takerOwner.key ∉ sg ∨
+      pL0.matcherCtx ≠ matcherCtx.key ∨
+      pL0.matcherCtx = Pubkey.zero ∨
+      (c.acctOrEmpty matcherCtx.key).owner ≠ matcherProg.key ∨
+      (c.acctOrEmpty matcherProg.key).executable = false ∨
+      matcherProg.key = pid ∨
+      takerPfl.key = lpPfl.key) →
+    coreOkWithCpi c pid ms sg ix hCpi = false ∧
+      (runCoreWithCpi c pid ms sg ix hCpi).accts = c.accts
+
+/-! ### Concrete Outer-Existential Non-Vacuity Witnesses (1 per promise) -/
+
+def RefreshLegSafetyAndFrameNV : Prop :=
+  ∃ c pid dex mkt pfl d0 m0 p0 d' m' p',
+    let ms := refreshLegMetas dex mkt pfl
+    let ix := refreshLegIx
+    LocalTxSetup c ms [] ix pid ∧ Live c ms ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.refreshLeg ∧
+    c.accts dex = some d0 ∧ c.accts mkt = some m0 ∧ c.accts pfl = some p0 ∧
+    dexSolvent (Dex.readBytes d0.data) ∧
+    pflTotalsExact p0.data ∧
+    (legAt p0.data 0).lastRefreshSlot ≠ c.slot ∧
+    coreOk c pid ms [] ix = true ∧
+    (runCore c pid ms [] ix).accts dex = some d' ∧
+    (runCore c pid ms [] ix).accts mkt = some m' ∧
+    (runCore c pid ms [] ix).accts pfl = some p' ∧
+    (legAt p'.data 0).lastRefreshSlot = c.slot ∧
+    dexSolvent (Dex.readBytes d'.data) ∧
+    pflTotalsExact p'.data ∧
+    dexBucketSum (Dex.readBytes d'.data) = dexBucketSum (Dex.readBytes d0.data) ∧
+    mktRulesFrozen (Market.readBytes m0.data) (Market.readBytes m'.data)
+
+def RefreshLegRejectsResolvedNV : Prop :=
+  ∃ c pid dex mkt pfl d0 m0,
+    let ms := refreshLegMetas dex mkt pfl
+    let ix := refreshLegFlagIx 1
+    LocalTxSetup c ms [] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.refreshLeg ∧
+    c.accts dex = some d0 ∧ dexSolvent (Dex.readBytes d0.data) ∧
+    c.accts mkt = some m0 ∧ (Market.readBytes m0.data).status = STATUS_ACTIVE ∧
+    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts ∧
+    coreOk c pid ms [] refreshLegIx = true
+
+def TradeAuthSolvencyAndFrameNV : Prop :=
+  ∃ c pid dex mkt pflL ownerL pflS ownerS ix d0 m0 pL0 pS0 d' m' pL' pS',
+    let ms := tradeMetas dex mkt pflL ownerL pflS ownerS
+    let sg := [ownerL, ownerS]
+    LocalTxSetup c ms sg ix pid ∧ Live c ms ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.trade ∧
+    c.accts dex = some d0 ∧ c.accts mkt = some m0 ∧
+    c.accts pflL = some pL0 ∧ c.accts pflS = some pS0 ∧
+    (Market.readBytes m0.data).oiLong = 2 ∧
+    (Market.readBytes m0.data).activeLegs = 3 ∧
+    coreOk c pid ms sg ix = true ∧
+    (runCore c pid ms sg ix).accts dex = some d' ∧
+    (runCore c pid ms sg ix).accts mkt = some m' ∧
+    (runCore c pid ms sg ix).accts pflL = some pL' ∧
+    (runCore c pid ms sg ix).accts pflS = some pS' ∧
+    (Market.readBytes m'.data).oiLong = 1 ∧
+    (Market.readBytes m'.data).activeLegs = 2 ∧
+    dexBucketSum (Dex.readBytes d'.data) = dexBucketSum (Dex.readBytes d0.data) ∧
+    mktRulesFrozen (Market.readBytes m0.data) (Market.readBytes m'.data)
+
+def TradeRejectsUnsignedOrAliasedNV : Prop :=
+  ∃ c pid dex mkt pflL ownerL pflS ownerS ix,
+    let ms := tradeMetas dex mkt pflL ownerL pflS ownerS
+    LocalTxSetup c ms [ownerL] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.trade ∧
+    ownerS ∉ [ownerL] ∧
+    coreOk c pid ms [ownerL] ix = false ∧ (runCore c pid ms [ownerL] ix).accts = c.accts ∧
+    coreOk c pid ms [ownerL, ownerS] ix = true
+
+def TradeWithMatcherAuthSolvencyAndFrameNV : Prop :=
+  ∃ c pid dex takerPfl takerOwner lpPfl matcherProg matcherCtx mkt ix hCpi
+      d0 m0 pT0 pL0 d' m' pT' pL',
+    let ms := tradeWithMatcherMetas dex takerPfl takerOwner lpPfl matcherProg matcherCtx [mkt]
+    let sg := [takerOwner]
+    LocalTxSetup c ms sg ix pid ∧ Live c ms ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.tradeWithMatcher ∧
+    c.accts dex = some d0 ∧ c.accts mkt = some m0 ∧
+    c.accts takerPfl = some pT0 ∧ c.accts lpPfl = some pL0 ∧
+    (Market.readBytes m0.data).oiLong = 2 ∧
+    (Market.readBytes m0.data).activeLegs = 3 ∧
+    coreOkWithCpi c pid ms sg ix hCpi = true ∧
+    (runCoreWithCpi c pid ms sg ix hCpi).accts dex = some d' ∧
+    (runCoreWithCpi c pid ms sg ix hCpi).accts mkt = some m' ∧
+    (runCoreWithCpi c pid ms sg ix hCpi).accts takerPfl = some pT' ∧
+    (runCoreWithCpi c pid ms sg ix hCpi).accts lpPfl = some pL' ∧
+    (Market.readBytes m'.data).oiLong = 1 ∧
+    (Market.readBytes m'.data).activeLegs = 2 ∧
+    dexBucketSum (Dex.readBytes d'.data) = dexBucketSum (Dex.readBytes d0.data) ∧
+    mktRulesFrozen (Market.readBytes m0.data) (Market.readBytes m'.data)
+
+def TradeWithMatcherRejectsUnsignedOrBadMatcherNV : Prop :=
+  ∃ c pid dex takerPfl takerOwner lpPfl matcherProg matcherCtx mkt ix hCpi,
+    let ms := tradeWithMatcherMetas dex takerPfl takerOwner lpPfl matcherProg matcherCtx [mkt]
+    LocalTxSetup c ms [] ix pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = IxOp.tradeWithMatcher ∧
+    takerOwner ∉ ([] : List Pubkey) ∧
+    coreOkWithCpi c pid ms [] ix hCpi = false ∧
+    (runCoreWithCpi c pid ms [] ix hCpi).accts = c.accts ∧
+    coreOkWithCpi c pid ms [takerOwner] ix hCpi = true
+
+/-! ### Master Trade & Liq Audit Bundle -/
+
+def TradeAndLiqPromises : Prop :=
+  RefreshLegSafetyAndFrame ∧ RefreshLegRejectsResolved ∧
+  TradeAuthSolvencyAndFrame ∧ TradeRejectsUnsignedOrAliased ∧
+  TradeWithMatcherAuthSolvencyAndFrame ∧ TradeWithMatcherRejectsUnsignedOrBadMatcher ∧
+  RefreshLegSafetyAndFrameNV ∧ RefreshLegRejectsResolvedNV ∧
+  TradeAuthSolvencyAndFrameNV ∧ TradeRejectsUnsignedOrAliasedNV ∧
+  TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV
+
+end Percolator.Core.Audit

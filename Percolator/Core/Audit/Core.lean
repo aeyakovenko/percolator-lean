@@ -4,6 +4,7 @@ import Percolator.Core.Audit.Cash
 import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.WindDown
+import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -130,6 +131,9 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   ResolveMarketTransitions ∧ ResolveMarketRejectsInvalid ∧
   ClearDeadLegSettlesAndClears ∧ ClearDeadLegRejectsResolved ∧
   ClaimResolvedPayoutAndSolvency ∧ ClaimResolvedRejectsNonResolved ∧
+  RefreshLegSafetyAndFrame ∧ RefreshLegRejectsResolved ∧
+  TradeAuthSolvencyAndFrame ∧ TradeRejectsUnsignedOrAliased ∧
+  TradeWithMatcherAuthSolvencyAndFrame ∧ TradeWithMatcherRejectsUnsignedOrBadMatcher ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
@@ -145,6 +149,9 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   CloseAccountAuthAndRentReturnNV ∧ CloseAccountRejectsUnauthorizedOrNonEmptyNV ∧
   ResolveMarketTransitionsNV ∧ ResolveMarketRejectsInvalidNV ∧
   ClearDeadLegSettlesAndClearsNV ∧ ClearDeadLegRejectsResolvedNV ∧
-  ClaimResolvedPayoutAndSolvencyNV ∧ ClaimResolvedRejectsNonResolvedNV
+  ClaimResolvedPayoutAndSolvencyNV ∧ ClaimResolvedRejectsNonResolvedNV ∧
+  RefreshLegSafetyAndFrameNV ∧ RefreshLegRejectsResolvedNV ∧
+  TradeAuthSolvencyAndFrameNV ∧ TradeRejectsUnsignedOrAliasedNV ∧
+  TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV
 
 end Percolator.Core.Audit
