@@ -2,6 +2,7 @@ import Percolator.Core.SimpleOps
 import Percolator.Core.VaultOps
 import Percolator.Core.TradeAndLiqOps
 import Percolator.Core.Impl.TradeDsl
+import Percolator.Core.Impl.TradeMatcherDsl
 
 namespace Percolator.Core
 
@@ -51,7 +52,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == IxOp.setPortfolioMatcher then
     SimpleOps.handleSetPortfolioMatcher input
   else if op == IxOp.tradeWithMatcher then
-    TradeAndLiqOps.handleTradeWithMatcher input
+    Impl.tradeWithMatcherEntry input
   else if op == IxOp.depositBuffer then
     VaultOps.handleDepositBuffer input
   else if op == IxOp.withdrawBuffer then
