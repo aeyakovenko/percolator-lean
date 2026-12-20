@@ -25,34 +25,7 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
 open Percolator.TypedAccounts Percolator.Verify.TypedChainComposition
 open Percolator.Verify.PromiseCoreWindDownCranksFwd
 
-/-! ### 1. `VerifiedHandler` Bounds, Safety & `verify_prefix` Extractors -/
-
-private theorem marketSpec_wf {ι : Type} : (marketSpec (ι := ι)).WellFormed := by
-  unfold marketSpec AccountSpec.WellFormed
-  simp only
-  decide
-
-private theorem portfolioSpec_wf {ι : Type} : (portfolioSpec (ι := ι)).WellFormed := by
-  unfold portfolioSpec AccountSpec.WellFormed
-  simp only
-  decide
-
-private theorem signerSpec_wf {ι : Type} : (signerSpec (ι := ι)).WellFormed := by
-  unfold signerSpec AccountSpec.WellFormed
-  simp only
-  decide
-
-theorem startWindDown_bounded : startWindDownHandler.toUpdate.Bounded := by
-  refine startWindDownHandler.bounded (fun p hp => by
-    simp only [startWindDownHandler, List.mem_singleton] at hp
-    rw [hp]
-    exact marketSpec_wf) ?_
-  intro x _ hSat _
-  have hM := hSat (0, marketSpec) (by simp [startWindDownHandler])
-  refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨hM.fits (by decide) (by decide),
-    fun _ _ => ⟨trivial, fun _ _ => ⟨hM.fits (by decide) (by decide),
-    fun _ _ => ⟨hM.fits (by decide) (by decide),
-    fun _ _ => ⟨hM.fits (by decide) (by decide), fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩
+/-! ### 1. `VerifiedHandler` Safety Extractors -/
 
 theorem startWindDown_safe : startWindDownHandler.toUpdate.Safe :=
   startWindDownHandler.safe (specT := marketSpec) (by simp [startWindDownHandler]) rfl rfl
@@ -61,32 +34,6 @@ theorem startWindDown_safe : startWindDownHandler.toUpdate.Safe :=
       rw [hf]
       dsimp only [marketSpec]
       decide)
-
-theorem startWindDown_verify_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : StrictInput.Prefix 1 c ms sg ix pid)
-    (hLen : 1 ≤ ms.length) (sp : UInt64) {clock : SolanaM UInt64} {slot : UInt64} {w : SvmState}
-    (time : TxExecState (fun _ => False) clock { S.slots.sPre with stackSp := sp } slot w) :
-    let idx := prefixIndex 1 hLen
-    let i := idx startWindDownHandler.target
-    let x := Query.inputs c ms sg ix pid idx
-    Verified (startWindDownHandler.model x slot) (fun _ _ => False) ⟨pid, ms, sg⟩ c
-      { S.slots.sPre with stackSp := sp }
-      (startWindDownHandler.entry clock PErr.aliasedAccounts ACC_MEM_LO)
-      (dirtyData S.slots [i])
-      (startWindDownHandler.toUpdate.Written x slot (S.slots.dataPtr i) S.slots.sPre) :=
-  startWindDownHandler.verify_prefix startWindDown_safe startWindDown_bounded S
-    PErr.aliasedAccounts sp slot hLen time
-
-theorem clearMatcher_bounded : clearMatcherHandler.toUpdate.Bounded := by
-  refine clearMatcherHandler.bounded (fun p hp => by
-    simp only [clearMatcherHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · exact portfolioSpec_wf
-    · exact signerSpec_wf) ?_
-  intro x _ hSat _
-  have hP := hSat (0, portfolioSpec) (by simp [clearMatcherHandler])
-  refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨⟨hP.fits (by decide) (by decide), trivial⟩,
-    fun _ _ => trivial⟩⟩⟩
 
 theorem clearMatcher_safe : clearMatcherHandler.toUpdate.Safe :=
   clearMatcherHandler.safe (specT := portfolioSpec) (by simp [clearMatcherHandler]) rfl rfl
@@ -98,31 +45,6 @@ theorem clearMatcher_safe : clearMatcherHandler.toUpdate.Safe :=
         dsimp only [portfolioSpec]
         decide)
 
-theorem clearMatcher_verify_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : StrictInput.Prefix 2 c ms sg ix pid)
-    (hLen : 2 ≤ ms.length) (sp : UInt64) :
-    let idx := prefixIndex 2 hLen
-    let i := idx clearMatcherHandler.target
-    let x := Query.inputs c ms sg ix pid idx
-    Verified (clearMatcherHandler.model x 0) (fun _ _ => False) ⟨pid, ms, sg⟩ c
-      { S.slots.sPre with stackSp := sp }
-      (clearMatcherHandler.entry VerifiedHandler.noClock PErr.aliasedAccounts ACC_MEM_LO)
-      (dirtyData S.slots [i])
-      (clearMatcherHandler.toUpdate.Written x 0 (S.slots.dataPtr i) S.slots.sPre) :=
-  clearMatcherHandler.verify_prefix clearMatcher_safe clearMatcher_bounded S
-    PErr.aliasedAccounts sp 0 hLen (VerifiedHandler.noClock_exec _)
-
-theorem bindMatcher_bounded : bindMatcherHandler.toUpdate.Bounded := by
-  refine bindMatcherHandler.bounded (fun p hp => by
-    simp only [bindMatcherHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
-    · exact portfolioSpec_wf
-    · exact signerSpec_wf) ?_
-  intro x _ hSat _
-  have hP := hSat (0, portfolioSpec) (by simp [bindMatcherHandler])
-  refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨⟨hP.fits (by decide) (by decide), trivial⟩,
-    fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩⟩⟩
-
 theorem bindMatcher_safe : bindMatcherHandler.toUpdate.Safe :=
   bindMatcherHandler.safe (specT := portfolioSpec) (by simp [bindMatcherHandler]) rfl rfl
     (fun _ _ _ _ _ _ _ _ _ f hf => by
@@ -132,20 +54,6 @@ theorem bindMatcher_safe : bindMatcherHandler.toUpdate.Safe :=
       all_goals
         dsimp only [portfolioSpec]
         decide)
-
-theorem bindMatcher_verify_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : StrictInput.Prefix 3 c ms sg ix pid)
-    (hLen : 3 ≤ ms.length) (sp : UInt64) :
-    let idx := prefixIndex 3 hLen
-    let i := idx bindMatcherHandler.target
-    let x := Query.inputs c ms sg ix pid idx
-    Verified (bindMatcherHandler.model x 0) (fun _ _ => False) ⟨pid, ms, sg⟩ c
-      { S.slots.sPre with stackSp := sp }
-      (bindMatcherHandler.entry VerifiedHandler.noClock PErr.aliasedAccounts ACC_MEM_LO)
-      (dirtyData S.slots [i])
-      (bindMatcherHandler.toUpdate.Written x 0 (S.slots.dataPtr i) S.slots.sPre) :=
-  bindMatcherHandler.verify_prefix bindMatcher_safe bindMatcher_bounded S
-    PErr.aliasedAccounts sp 0 hLen (VerifiedHandler.noClock_exec _)
 
 /-! ### 2. `startWindDownHandler` Refinement to REAL `Percolator.Core.dispatch` (Op 14) -/
 
@@ -437,6 +345,32 @@ private theorem writeWords_memStackOr {c : Chain} {ms : List TxAccMeta} {sg : Li
         hx (.inr (TxCommitFrame.in_dirtyData (i := i) (dirty := [i]) List.mem_cons_self hnd hFit0 hIn))
     exact writeWords_memStackOr hnd hStep rest (fun f hf => hFits f (List.mem_cons_of_mem _ hf))
 
+private theorem mkPortfolioSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
+    (hWr : x.writable i = true) (hOwn : (x.acct i).owner = x.pid)
+    (hSz : UInt64.ofNat (x.acct i).data.size = PflOff.size)
+    (hMag : byteArrayReadU32 (x.acct i).data 0 = MAGIC_PORTFOLIO) :
+    portfolioSpec.Sat x i :=
+  { writable := fun _ => hWr
+    signer   := fun h => by cases h
+    owner    := hOwn
+    minSize  := fun _ => by
+      rw [hSz]
+      exact UInt64.le_refl _
+    magic    := fun _ _ h => by cases h
+    tag      := fun off exp h => by
+      simp only [portfolioSpec, Option.some.injEq, Prod.mk.injEq] at h
+      rcases h with ⟨rfl, rfl⟩
+      exact hMag }
+
+private theorem mkSignerSpecSat {ι : Type} {x : Query.Inputs ι} {i : ι}
+    (hSig : x.signer i = true) : signerSpec.Sat x i :=
+  { writable := fun h => by cases h
+    signer   := fun _ => hSig
+    owner    := trivial
+    minSize  := fun h => by cases h
+    magic    := fun _ _ h => by cases h
+    tag      := fun _ _ h => by cases h }
+
 private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contract.Words) :
     clearMatcherHandler.toUpdate.eval x 0 = .ok fs ↔
       1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
@@ -458,28 +392,10 @@ private theorem clearMatcher_eval_ok_iff (x : Query.Inputs (Fin 2)) (fs : Contra
     exact ⟨hIx, hP.writable rfl, hP.owner, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
       hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl⟩
   · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl⟩
-    refine ⟨hIx, (), ⟨⟨?_, ?_, fun _ => trivial⟩, ?_⟩, (), rfl, rfl⟩
-    · exact
-        { writable := fun _ => hWr
-          signer   := fun h => by cases h
-          owner    := hOwn
-          minSize  := fun _ => by
-            rw [hSz]
-            exact UInt64.le_refl _
-          magic    := fun _ _ h => by cases h
-          tag      := fun off exp h => by
-            simp only [portfolioSpec, Option.some.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩
-            exact hMag }
-    · exact
-        { writable := fun h => by cases h
-          signer   := fun _ => hSig
-          owner    := trivial
-          minSize  := fun h => by cases h
-          magic    := fun _ _ h => by cases h
-          tag      := fun _ _ h => by cases h }
-    · svm_query_ok [PortfolioHeader.ownerOff]
-      exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
+    refine ⟨hIx, (), ⟨⟨mkPortfolioSpecSat hWr hOwn hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
+      (), rfl, rfl⟩
+    svm_query_ok [PortfolioHeader.ownerOff]
+    exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
 
 private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contract.Words) :
     bindMatcherHandler.toUpdate.eval x 0 = .ok fs ↔
@@ -505,28 +421,10 @@ private theorem bindMatcher_eval_ok_iff (x : Query.Inputs (Fin 3)) (fs : Contrac
     exact ⟨hIx, hP.writable rfl, hP.owner, hSz, hP.tag 0 MAGIC_PORTFOLIO rfl,
       hS.signer rfl, decide_eq_true_eq.mp hOwnEq, rfl⟩
   · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSig, hOwnEq, rfl⟩
-    refine ⟨hIx, x.key 2, ⟨⟨?_, ?_, fun _ => trivial⟩, ?_⟩, x.key 2, rfl, rfl⟩
-    · exact
-        { writable := fun _ => hWr
-          signer   := fun h => by cases h
-          owner    := hOwn
-          minSize  := fun _ => by
-            rw [hSz]
-            exact UInt64.le_refl _
-          magic    := fun _ _ h => by cases h
-          tag      := fun off exp h => by
-            simp only [portfolioSpec, Option.some.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩
-            exact hMag }
-    · exact
-        { writable := fun h => by cases h
-          signer   := fun _ => hSig
-          owner    := trivial
-          minSize  := fun h => by cases h
-          magic    := fun _ _ h => by cases h
-          tag      := fun _ _ h => by cases h }
-    · svm_query_ok [readKey, PortfolioHeader.ownerOff]
-      exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
+    refine ⟨hIx, x.key 2, ⟨⟨mkPortfolioSpecSat hWr hOwn hSz hMag, mkSignerSpecSat hSig, fun _ => trivial⟩, ?_⟩,
+      x.key 2, rfl, rfl⟩
+    svm_query_ok [readKey, PortfolioHeader.ownerOff]
+    exact ⟨trivial, hSz, decide_eq_true hOwnEq⟩
 
 private theorem zeroWordsRun_4_eq_writeWords (base off : Ptr) (s : SvmState) :
     zeroWordsRun (base + off) 4 s =
@@ -550,39 +448,10 @@ private theorem zeroWordsRun_4_eq_writeWords (base off : Ptr) (s : SvmState) :
   simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, storeU64, rawStoreU64,
     Contract.writeWords, u64_add_0, UInt64.add_assoc]
 
-private theorem readU64_writeU64_of_disj {s : SvmState} {p q v : UInt64}
-    (hNoWrap : p.toNat + 8 ≤ 2 ^ 64) (hQNoWrap : q.toNat + 8 ≤ 2 ^ 64)
-    (hDisj : ∀ x, inSpan p 8 x → ¬ inSpan q 8 x) :
-    (s.writeU64 p v).readU64 q = s.readU64 q := by
-  have hByte (j : Nat) (hj : j < 8) :
-      (s.writeU64 p v).mem (q + UInt64.ofNat j) = s.mem (q + UInt64.ofNat j) := by
-    have hjNat : (UInt64.ofNat j).toNat = j := by
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    have hIn : inSpan q 8 (q + UInt64.ofNat j) := by
-      refine ⟨?_, ?_⟩
-      · rw [u64_add_toNat_noWrap (by omega)]
-        omega
-      · rw [u64_add_toNat_noWrap (by omega), hjNat]
-        change q.toNat + j < q.toNat + 8
-        omega
-    exact mem_writeU64_outside_span s p (q + UInt64.ofNat j) v hNoWrap (fun hP => hDisj _ hP hIn)
-  have h0 : (s.writeU64 p v).mem q = s.mem q := by simpa [u64_add_0] using hByte 0 (by decide)
-  have h1 : (s.writeU64 p v).mem (q + 1) = s.mem (q + 1) := hByte 1 (by decide)
-  have h2 : (s.writeU64 p v).mem (q + 2) = s.mem (q + 2) := hByte 2 (by decide)
-  have h3 : (s.writeU64 p v).mem (q + 3) = s.mem (q + 3) := hByte 3 (by decide)
-  have h4 : (s.writeU64 p v).mem (q + 4) = s.mem (q + 4) := hByte 4 (by decide)
-  have h5 : (s.writeU64 p v).mem (q + 5) = s.mem (q + 5) := hByte 5 (by decide)
-  have h6 : (s.writeU64 p v).mem (q + 6) = s.mem (q + 6) := hByte 6 (by decide)
-  have h7 : (s.writeU64 p v).mem (q + 7) = s.mem (q + 7) := hByte 7 (by decide)
-  simp only [SvmState.readU64, SvmState.readU32, UInt64.add_assoc,
-    show (4 : UInt64) + 1 = 5 by decide, show (4 : UInt64) + 2 = 6 by decide,
-    show (4 : UInt64) + 3 = 7 by decide]
-  rw [h0, h1, h2, h3, h4, h5, h6, h7]
-
 private theorem copy_matcherCtx_eq_writeWords (base src : Ptr) (s : SvmState)
     (hDst : (base + PortfolioHeader.matcherCtxOff).toNat + 32 ≤ 2 ^ 64)
     (hSrc : src.toNat + 32 ≤ 2 ^ 64)
-    (hDisj : ∀ x, inSpan (base + PortfolioHeader.matcherCtxOff) 32 x → ¬ inSpan src 32 x) :
+    (hDisj : spansDisjoint (base + PortfolioHeader.matcherCtxOff) 32 src 32) :
     let k := readPubkey s src
     PortfolioHeader.copy_matcherCtx base src s =
       .ok () (Contract.writeWords base s
@@ -591,86 +460,9 @@ private theorem copy_matcherCtx_eq_writeWords (base src : Ptr) (s : SvmState)
          (PortfolioHeader.matcherCtxOff + 16, k.w2),
          (PortfolioHeader.matcherCtxOff + 24, k.w3)]) := by
   intro k
-  let dst := base + PortfolioHeader.matcherCtxOff
-  have hDst' : dst.toNat + 32 ≤ 2 ^ 64 := hDst
-  have hSubDisj (doff soff : UInt64) (hdo : doff.toNat + 8 ≤ 32) (hso : soff.toNat + 8 ≤ 32) :
-      ∀ x, inSpan (dst + doff) 8 x → ¬ inSpan (src + soff) 8 x := by
-    intro x hx1 hx2
-    have hDAdd : (dst + doff).toNat = dst.toNat + doff.toNat := u64_add_toNat_noWrap (by omega)
-    have hSAdd : (src + soff).toNat = src.toNat + soff.toNat := u64_add_toNat_noWrap (by omega)
-    have hd1 : inSpan dst 32 x := by
-      refine ⟨?_, ?_⟩
-      · have h1 := hx1.1
-        rw [hDAdd] at h1
-        omega
-      · have h2 := hx1.2
-        rw [hDAdd] at h2
-        change x.toNat < dst.toNat + 32
-        have h2' : x.toNat < dst.toNat + doff.toNat + 8 := h2
-        omega
-    have hs1 : inSpan src 32 x := by
-      refine ⟨?_, ?_⟩
-      · have h1 := hx2.1
-        rw [hSAdd] at h1
-        omega
-      · have h2 := hx2.2
-        rw [hSAdd] at h2
-        change x.toNat < src.toNat + 32
-        have h2' : x.toNat < src.toNat + soff.toNat + 8 := h2
-        omega
-    exact hDisj x hd1 hs1
-  have hD0 : dst.toNat + 8 ≤ 2 ^ 64 := by omega
-  have hD8 : (dst + 8).toNat + 8 ≤ 2 ^ 64 := by
-    rw [u64_add_toNat_noWrap (by
-      change dst.toNat + 8 < 2 ^ 64
-      omega)]
-    change dst.toNat + 8 + 8 ≤ 2 ^ 64
-    omega
-  have hD16 : (dst + 16).toNat + 8 ≤ 2 ^ 64 := by
-    rw [u64_add_toNat_noWrap (by
-      change dst.toNat + 16 < 2 ^ 64
-      omega)]
-    change dst.toNat + 16 + 8 ≤ 2 ^ 64
-    omega
-  have hS8 : (src + 8).toNat + 8 ≤ 2 ^ 64 := by
-    rw [u64_add_toNat_noWrap (by
-      change src.toNat + 8 < 2 ^ 64
-      omega)]
-    change src.toNat + 8 + 8 ≤ 2 ^ 64
-    omega
-  have hS16 : (src + 16).toNat + 8 ≤ 2 ^ 64 := by
-    rw [u64_add_toNat_noWrap (by
-      change src.toNat + 16 < 2 ^ 64
-      omega)]
-    change src.toNat + 16 + 8 ≤ 2 ^ 64
-    omega
-  have hS24 : (src + 24).toNat + 8 ≤ 2 ^ 64 := by
-    rw [u64_add_toNat_noWrap (by
-      change src.toNat + 24 < 2 ^ 64
-      omega)]
-    change src.toNat + 24 + 8 ≤ 2 ^ 64
-    omega
-  have hr1 : (s.writeU64 dst (s.readU64 src)).readU64 (src + 8) = s.readU64 (src + 8) :=
-    readU64_writeU64_of_disj hD0 hS8 (by simpa [u64_add_0] using hSubDisj 0 8 (by decide) (by decide))
-  have hr2a : ((s.writeU64 dst (s.readU64 src)).writeU64 (dst + 8) (s.readU64 (src + 8))).readU64 (src + 16) =
-      (s.writeU64 dst (s.readU64 src)).readU64 (src + 16) :=
-    readU64_writeU64_of_disj hD8 hS16 (hSubDisj 8 16 (by decide) (by decide))
-  have hr2b : (s.writeU64 dst (s.readU64 src)).readU64 (src + 16) = s.readU64 (src + 16) :=
-    readU64_writeU64_of_disj hD0 hS16 (by simpa [u64_add_0] using hSubDisj 0 16 (by decide) (by decide))
-  have hr3a : (((s.writeU64 dst (s.readU64 src)).writeU64 (dst + 8) (s.readU64 (src + 8))).writeU64
-      (dst + 16) (s.readU64 (src + 16))).readU64 (src + 24) =
-      ((s.writeU64 dst (s.readU64 src)).writeU64 (dst + 8) (s.readU64 (src + 8))).readU64 (src + 24) :=
-    readU64_writeU64_of_disj hD16 hS24 (hSubDisj 16 24 (by decide) (by decide))
-  have hr3b : ((s.writeU64 dst (s.readU64 src)).writeU64 (dst + 8) (s.readU64 (src + 8))).readU64 (src + 24) =
-      (s.writeU64 dst (s.readU64 src)).readU64 (src + 24) :=
-    readU64_writeU64_of_disj hD8 hS24 (hSubDisj 8 24 (by decide) (by decide))
-  have hr3c : (s.writeU64 dst (s.readU64 src)).readU64 (src + 24) = s.readU64 (src + 24) :=
-    readU64_writeU64_of_disj hD0 hS24 (by simpa [u64_add_0] using hSubDisj 0 24 (by decide) (by decide))
-  unfold PortfolioHeader.copy_matcherCtx pubkeyCopy
-  simp only [Bind.bind, SolanaM.bind, rawLoadU64, rawStoreU64, Contract.writeWords]
-  change SvmStep.ok () _ = _
-  rw [hr1, hr2a, hr2b, hr3a, hr3b, hr3c]
-  simp only [k, readPubkey, UInt64.add_assoc]
+  unfold PortfolioHeader.copy_matcherCtx
+  apply (pubkeyCopy_ok_iff _ _ _ _ hDisj hDst hSrc).mpr
+  simp only [Contract.writeWords, writePubkey, UInt64.add_assoc, k]
 
 private theorem handleSetPortfolioMatcher_prefix_ok {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
@@ -824,6 +616,34 @@ private theorem handleSetPortfolioMatcher_ok_preds {c : Chain} {ms : List TxAccM
   rw [← hFld, ← hS0, ← hK1, ← hS1]
   exact hAuth
 
+private theorem setMatcher_pfl_size_nat {c : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    (h0Lt : 0 < ms.length)
+    (hSz : UInt64.ofNat (S.slots.acct ⟨0, h0Lt⟩).data.size = PflOff.size) :
+    (S.slots.acct ⟨0, h0Lt⟩).data.size = PflOff.size.toNat := by
+  have hLt : (S.slots.acct ⟨0, h0Lt⟩).data.size < 2 ^ 64 := by
+    have h := S.bounds.2.1 (ms[0]'h0Lt) (List.getElem_mem _)
+    change (S.slots.acct ⟨0, h0Lt⟩).data.size + _ < 2 ^ 64 at h
+    omega
+  have hEq := congrArg UInt64.toNat hSz
+  rw [UInt64.toNat_ofNat'] at hEq
+  exact (Nat.mod_eq_of_lt hLt).symm.trans hEq
+
+private theorem setMatcher_fits_words {sz : Nat} (hSzNat : sz = PflOff.size.toNat)
+    (w0 w1 w2 w3 : UInt64) :
+    Contract.Fits sz
+      [(PortfolioHeader.matcherCtxOff, w0),
+       (PortfolioHeader.matcherCtxOff + 8, w1),
+       (PortfolioHeader.matcherCtxOff + 16, w2),
+       (PortfolioHeader.matcherCtxOff + 24, w3)] := by
+  intro f hf
+  rw [hSzNat]
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl
+  all_goals
+    dsimp only
+    decide
+
 /-- **Direct Refinement (Op 22 clear branch):** `clearMatcherHandler.model` refines REAL compiled
     `Percolator.Core.dispatch` on any valid serialized 2-account Op 22 transaction (`LocalTxSetup`). -/
 theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMeta}
@@ -871,22 +691,8 @@ theorem setMatcher_clear_handler_refines_dispatch {c : Chain} {ms : List TxAccMe
       simp only [hNotGe3, ↓reduceIte]
       exact zeroWordsRun_4_eq_writeWords (S.slots.dataPtr 0) PortfolioHeader.matcherCtxOff S.slots.sPre
     have h0Lt : 0 < ms.length := by omega
-    have hSzNat : (S.slots.acct ⟨0, h0Lt⟩).data.size = PflOff.size.toNat := by
-      have hLt : (S.slots.acct ⟨0, h0Lt⟩).data.size < 2 ^ 64 := by
-        have h := S.bounds.2.1 (ms[0]'h0Lt) (List.getElem_mem _)
-        change (S.slots.acct ⟨0, h0Lt⟩).data.size + _ < 2 ^ 64 at h
-        omega
-      have hEq := congrArg UInt64.toNat hSz
-      rw [UInt64.toNat_ofNat'] at hEq
-      exact (Nat.mod_eq_of_lt hLt).symm.trans hEq
-    have hFits : Contract.Fits (S.slots.acct ⟨0, h0Lt⟩).data.size fs0 := by
-      intro f hf
-      rw [hSzNat]
-      simp only [fs0, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl | rfl
-      all_goals
-        dsimp only
-        decide
+    have hFits : Contract.Fits (S.slots.acct ⟨0, h0Lt⟩).data.size fs0 :=
+      setMatcher_fits_words (setMatcher_pfl_size_nat S h0Lt hSz) 0 0 0 0
     refine ⟨Contract.writeWords (S.slots.dataPtr 0) S.slots.sPre fs0, hRunD, ?_⟩
     rw [VerifiedHandler.model, Query.Update.model, hEv]
     simp only [Query.Update.contract, VerifiedHandler.toUpdate, clearMatcherHandler]
@@ -946,35 +752,21 @@ theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMet
     have hDec := Query.decodeSlots S.slots (prefixIndex 3 hLen) (fun _ => S.nonDup _) (MemStackOr.refl _ _) hTag.1
     have hK2 : readPubkey S.slots.sPre (AccountView.keyPtr (S.slots.slotPtr 2)) = x.key 2 :=
       hDec.key (.account 2) trivial
-    have hSzLt : (S.slots.acct ⟨0, by omega⟩).data.size < 2 ^ 64 := by
-      have h := S.bounds.2.1 (ms[0]'(by omega)) (List.getElem_mem _)
-      change (S.slots.acct ⟨0, by omega⟩).data.size + _ < 2 ^ 64 at h
-      omega
-    have hSzNat : (S.slots.acct ⟨0, by omega⟩).data.size = PflOff.size.toNat := by
-      have hEq := congrArg UInt64.toNat hSz
-      rw [UInt64.toNat_ofNat'] at hEq
-      exact (Nat.mod_eq_of_lt hSzLt).symm.trans hEq
+    have h0Lt : 0 < ms.length := by omega
+    have hSzNat : (S.slots.acct ⟨0, h0Lt⟩).data.size = PflOff.size.toNat :=
+      setMatcher_pfl_size_nat S h0Lt hSz
     have hFitPfl : PortfolioHeader.matcherCtxOff.toNat + 32 ≤
-        (S.slots.acct ⟨0, by omega⟩).data.size := by
+        (S.slots.acct ⟨0, h0Lt⟩).data.size := by
       rw [hSzNat]
       decide
-    obtain ⟨hDisj0, hSrcNw⟩ := S.slots.data_disj_keyPtr (S.nonDup ⟨0, by omega⟩) (S.nonDup ⟨2, by omega⟩)
+    obtain ⟨hDisj0, hSrcNw⟩ := S.slots.data_disj_keyPtr (S.nonDup ⟨0, h0Lt⟩) (S.nonDup ⟨2, by omega⟩)
       (off := PortfolioHeader.matcherCtxOff) hFitPfl
-    have hDisj : ∀ p, inSpan (S.slots.dataPtr 0 + PortfolioHeader.matcherCtxOff) 32 p →
-        ¬ inSpan (AccountView.keyPtr (S.slots.slotPtr 2)) 32 p := by
-      intro p h1 h2
-      rcases hDisj0 with h | h
-      · dsimp only at h
-        have := h1.2
-        have := h2.1
-        omega
-      · dsimp only at h
-        have := h2.2
-        have := h1.1
-        omega
     have hDstNw : (S.slots.dataPtr 0 + PortfolioHeader.matcherCtxOff).toNat + 32 ≤ 2 ^ 64 := by
-      have hSpan := (S.slots.slot_spanValid (S.nonDup ⟨0, by omega⟩)).1
-      have hDataEnd : (S.slots.dataPtr 0).toNat + (S.slots.acct ⟨0, by omega⟩).data.size < 2 ^ 64 := by
+      have hSzLt : (S.slots.acct ⟨0, h0Lt⟩).data.size < 2 ^ 64 := by
+        rw [hSzNat]
+        decide
+      have hSpan := (S.slots.slot_spanValid (S.nonDup ⟨0, h0Lt⟩)).1
+      have hDataEnd : (S.slots.dataPtr 0).toNat + (S.slots.acct ⟨0, h0Lt⟩).data.size < 2 ^ 64 := by
         have h2 := hSpan.2
         rwa [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hSzLt] at h2
       rw [u64_add_toNat_noWrap (by omega)]
@@ -997,16 +789,9 @@ theorem setMatcher_bind_handler_refines_dispatch {c : Chain} {ms : List TxAccMet
       change PortfolioHeader.copy_matcherCtx (S.slots.dataPtr 0)
         (AccountView.keyPtr (S.slots.slotPtr 2)) S.slots.sPre = _
       simpa only [fs0, hK2] using copy_matcherCtx_eq_writeWords (S.slots.dataPtr 0)
-        (AccountView.keyPtr (S.slots.slotPtr 2)) S.slots.sPre hDstNw hSrcNw hDisj
-    have h0Lt : 0 < ms.length := by omega
-    have hFits : Contract.Fits (S.slots.acct ⟨0, h0Lt⟩).data.size fs0 := by
-      intro f hf
-      rw [hSzNat]
-      simp only [fs0, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl | rfl | rfl
-      all_goals
-        dsimp only
-        decide
+        (AccountView.keyPtr (S.slots.slotPtr 2)) S.slots.sPre hDstNw hSrcNw hDisj0
+    have hFits : Contract.Fits (S.slots.acct ⟨0, h0Lt⟩).data.size fs0 :=
+      setMatcher_fits_words hSzNat (x.key 2).w0 (x.key 2).w1 (x.key 2).w2 (x.key 2).w3
     refine ⟨Contract.writeWords (S.slots.dataPtr 0) S.slots.sPre fs0, hRunD, ?_⟩
     rw [VerifiedHandler.model, Query.Update.model, hEv]
     simp only [Query.Update.contract, VerifiedHandler.toUpdate, bindMatcherHandler]

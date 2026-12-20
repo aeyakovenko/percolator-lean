@@ -339,7 +339,7 @@ the portfolios. A matcher trade checked the taker's signature and the LP's deleg
 movement and funding limits and authority keys while the market remains live.
 [`reaped_trace_safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L108)
 tracks the market ID and terms until the first retirement or deletion in the log. A reused address can have new terms.
-The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/d8e90a63ccf932269e1a7926eaad840caa388326/LeanSVM/Verify/ExitViewAuto.lean)
+The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/2b23f06d0558d90f8475916b1451aa45cdebacc7/LeanSVM/Verify/ExitViewAuto.lean)
 require nonzero starting lamports on existing writable accounts and a positive reserve on native SPL
 token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
 shows that successful Op 19 deletes the source and credits its full balance to the recipient.
@@ -864,7 +864,7 @@ vacuity check is a syntactic heuristic, not a semantic proof of non-vacuity.
 ## Quickstart: build, test and verify
 
 Use the Lean toolchain in [lean-toolchain](lean-toolchain) and Rust/Cargo for [svm-runner](svm-runner). Lake
-pins **`lean-svm` revision `d8e90a63ccf932269e1a7926eaad840caa388326`** in [lakefile.toml](lakefile.toml) and
+pins **`lean-svm` revision `2b23f06d0558d90f8475916b1451aa45cdebacc7`** in [lakefile.toml](lakefile.toml) and
 [lake-manifest.json](lake-manifest.json). Run commands from the repository root.
 
 ```bash

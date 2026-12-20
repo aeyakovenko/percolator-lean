@@ -32,63 +32,7 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
 open Percolator.Core.Kernels Percolator.Core.VaultOps
 open Percolator.Verify.AbstractVaultSpecs Percolator.Verify.TypedChainComposition
 
-/-! ### 1. `VerifiedCpiHandler2` Bounds, Safety & Exact `eval` Characterization -/
-
-private theorem dexSpec_wf {ι : Type} : (dexSpec (ι := ι)).WellFormed := by
-  unfold dexSpec AccountSpec.WellFormed
-  simp only
-  decide
-
-private theorem pflSpec_wf {ι : Type} : (portfolioSpec (ι := ι)).WellFormed := by
-  unfold portfolioSpec AccountSpec.WellFormed
-  simp only
-  decide
-
-private theorem sigSpec_wf {ι : Type} : (signerSpec (ι := ι)).WellFormed := by
-  unfold signerSpec AccountSpec.WellFormed
-  simp only
-  decide
-
-theorem withdrawCollateral_bounded : withdrawCollateralHandler.toCpiUpdate2.Bounded := by
-  refine withdrawCollateralHandler.bounded (fun p hp => by
-    simp only [withdrawCollateralHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl
-    · exact dexSpec_wf
-    · exact pflSpec_wf
-    · exact sigSpec_wf) ?_
-  intro x _ hSat _
-  have hD := hSat (0, dexSpec) (by simp [withdrawCollateralHandler])
-  have hP := hSat (1, portfolioSpec) (by simp [withdrawCollateralHandler])
-  refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
-    ⟨⟨hP.fits (by decide) (by decide), trivial⟩, fun _ _ => ⟨trivial, fun _ _ =>
-    ⟨⟨hP.fits (by decide) (by decide), trivial⟩, fun _ _ => ⟨trivial, fun _ _ =>
-    ⟨⟨hD.fits (by decide) (by decide), trivial⟩, fun _ _ => ⟨trivial, fun _ _ =>
-    ⟨⟨hD.fits (by decide) (by decide), trivial⟩, fun _ _ => ⟨trivial, fun _ _ =>
-    ⟨trivial, fun _ _ => ⟨hP.fits (by decide) (by decide), fun _ _ =>
-    ⟨hP.fits (by decide) (by decide), fun _ _ => ⟨hP.fits (by decide) (by decide), fun _ _ =>
-    ⟨hD.fits (by decide) (by decide), fun _ _ => ⟨hD.fits (by decide) (by decide), fun _ _ =>
-    ⟨hD.fits (by decide) (by decide), fun _ _ => ⟨hD.fits (by decide) (by decide), fun _ _ =>
-      trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-
-theorem withdrawCollateral_safe : withdrawCollateralHandler.toCpiUpdate2.Safe :=
-  withdrawCollateralHandler.safe (spec₁ := portfolioSpec) (spec₂ := dexSpec)
-    (Or.inr (by simp [withdrawCollateralHandler]))
-    (by simp [withdrawCollateralHandler]) rfl rfl
-    (by simp [withdrawCollateralHandler]) rfl rfl
-    (fun _ _ _ _ _ _ _ _ _ => ⟨by
-      intro f hf
-      simp only [withdrawCollateralHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil,
-        List.mem_singleton] at hf
-      rw [hf]
-      dsimp only [portfolioSpec]
-      decide, by
-      intro f hf
-      simp only [withdrawCollateralHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil,
-        List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with rfl | rfl
-      all_goals
-        dsimp only [dexSpec]
-        decide⟩)
+/-! ### 1. `VerifiedCpiHandler2` Exact `eval` Characterization -/
 
 private theorem withdrawCollateral_eval_ok_iff (x : Query.Inputs (Fin 7)) (slot : UInt64)
     (r : WithdrawRead) (res : UInt64 × UInt64 × UInt64) (fs₁ fs₂ : Contract.Words) :
@@ -205,21 +149,6 @@ private theorem vaultLive_to_transferFunds {c : Chain} {ms : List TxAccMeta}
     (hL : VaultLive c ms) : ExitViewAuto.TransferFunds c ms :=
   ⟨hL.1, hL.2⟩
 
-private theorem dex_fields_readBytes (d : ByteArray) :
-    (Dex.readBytes d).quoteMint = byteArrayReadPubkey d Dex.quoteMintOff.toNat ∧
-    (Dex.readBytes d).vaultPda = byteArrayReadPubkey d Dex.vaultPdaOff.toNat ∧
-    (Dex.readBytes d).totalCapital = byteArrayReadU64 d Dex.totalCapitalOff.toNat ∧
-    (Dex.readBytes d).vaultBalance = byteArrayReadU64 d Dex.vaultBalanceOff.toNat := by
-  refine ⟨rfl, rfl, rfl, rfl⟩
-
-private theorem pfl_fields_readBytes (d : ByteArray) :
-    (PortfolioHeader.readBytes d).dex = byteArrayReadPubkey d PortfolioHeader.dexOff.toNat ∧
-    (PortfolioHeader.readBytes d).owner = byteArrayReadPubkey d PortfolioHeader.ownerOff.toNat ∧
-    (PortfolioHeader.readBytes d).capital = byteArrayReadU64 d PortfolioHeader.capitalOff.toNat ∧
-    (PortfolioHeader.readBytes d).totalLockedMm = byteArrayReadU64 d PortfolioHeader.totalLockedMmOff.toNat ∧
-    (PortfolioHeader.readBytes d).totalIm = byteArrayReadU64 d PortfolioHeader.totalImOff.toNat := by
-  refine ⟨rfl, rfl, rfl, rfl, rfl⟩
-
 private theorem withdraw_prefix_extract {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {post : SvmState}
     (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size)
@@ -241,7 +170,11 @@ private theorem withdraw_prefix_extract {c : Chain} {ms : List TxAccMeta} {sg : 
       0 < amt ∧ amt ≤ p0.capital ∧
       (p0.capital - amt).toNat + p0.totalLockedMm.toNat < 2 ^ 64 ∧
       p0.totalIm ≤ (p0.capital - amt) + p0.totalLockedMm ∧
-      amt ≤ d0.totalCapital ∧ amt ≤ d0.vaultBalance := by
+      amt ≤ d0.totalCapital ∧ amt ≤ d0.vaultBalance ∧
+      ∃ sMid : SvmState,
+        CPI.tokenTransferCheckedSigned (b.slotPtr 6) (b.slotPtr 5) (b.slotPtr 4) (b.slotPtr 3) (b.slotPtr 5)
+          amt d0.decimals TAG_DEX_VAULT (AccountView.keyPtr (b.slotPtr 0)) d0.vaultBump sMid =
+          .ok () post := by
   have hH : handleWithdrawCollateral ACC_MEM_LO
       (withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler)) = .ok () post := by
     rw [withFrame_empty_eq, ← dispatch_op7_eq S hPos hOp]
@@ -288,8 +221,9 @@ private theorem withdraw_prefix_extract {c : Chain} {ms : List TxAccMeta} {sg : 
     b.dirty_of_fieldWrite (nd 1) (by decide) a.span a.fits (by decide) hpWrite
   obtain ⟨_, sc, ca, leTc, fd', _, _, hH⟩ := fieldStep (nd 0) d hH
     (fun v t => Dex.read_after_sub_totalCapital (b.dataPtr 0) _ _ v _ t d.span)
-  obtain ⟨_, _, _, leVb, _, _, _, _⟩ := fieldStep (nd 0) d hH
+  obtain ⟨_, sv, va, leVb, _, _, _, hH⟩ := fieldStep (nd 0) d hH
     (fun v t => Dex.read_after_sub_vaultBalance (b.dataPtr 0) _ _ v _ t d.span)
+  svm_peel_body hH
   have midD := d.keep (svm_codec Dex) (nd 0) fp (by decide)
   dsimp only [Fin.val_zero, Fin.val_one] at midD
   have hRdD : Dex.read b.sPre (b.dataPtr 0) = Dex.readBytes (b.acct 0).data := hPre.dexRead.symm
@@ -346,35 +280,59 @@ private theorem withdraw_prefix_extract {c : Chain} {ms : List TxAccMeta} {sg : 
     have hVbEq : (Dex.read sc (b.dataPtr 0)).vaultBalance = (Dex.read sp (b.dataPtr 0)).vaultBalance := by
       rw [ca]
     rwa [← hVbEq]
+  have hDecEq : (Dex.read sv (b.dataPtr 0)).decimals = (Dex.readBytes (b.acct 0).data).decimals := by
+    rw [va, ca, midD, preD, hRdD]
+  have hBumpEq : (Dex.read sv (b.dataPtr 0)).vaultBump = (Dex.readBytes (b.acct 0).data).vaultBump := by
+    rw [va, ca, midD, preD, hRdD]
+  have hAfter :
+      CPI.tokenTransferCheckedSigned (b.slotPtr 6) (b.slotPtr 5) (b.slotPtr 4) (b.slotPtr 3) (b.slotPtr 5)
+        (byteArrayReadU64 ix 1) (Dex.readBytes (b.acct 0).data).decimals TAG_DEX_VAULT
+        (AccountView.keyPtr (b.slotPtr 0)) (Dex.readBytes (b.acct 0).data).vaultBump sv = .ok () post := by
+    rw [← hDecEq, ← hBumpEq]
+    exact hH
   exact ⟨b, hLenNat, sig, wd, wa, fd.1, fd.2.1, fd.2.2, fa.1, fa.2.1, fa.2.2,
-    hD01, hD35, hLinkEq, hOwnEq, hMintEq, hVaultEq, hpos, hCapLe, hAddFit', hMarg', hTcLe, hVbLe⟩
+    hD01, hD35, hLinkEq, hOwnEq, hMintEq, hVaultEq, hpos, hCapLe, hAddFit', hMarg', hTcLe, hVbLe,
+    sv, hAfter⟩
 
 /-- **True `VerifiedCpiHandler2` Refinement to REAL `Percolator.Core.dispatch` (Op 7):**
     Every successful execution of REAL `Percolator.Core.dispatch` on Op 7 (`IxOp.withdrawCollateral`)
     satisfies `withdrawCollateralHandler.eval x c.slot = .ok (r, res, fs₁, fs₂)` on the 7-account
-    prefix `x = Query.inputs c ms sg ix pid (prefixIndex 7 hLen)`, and the committed `Dex` and
-    `Portfolio` post-states match the exact debits `res` emitted in `fs₁` / `fs₂`. -/
+    prefix `x = Query.inputs c ms sg ix pid (prefixIndex 7 hLen)`, executes the exact SPL CPI
+    continuation `withdrawCollateralHandler.after r c.slot res cur sMid = .ok () post`, and commits
+    the exact `Dex`, `Portfolio`, and SPL Token v1 (`debit`/`credit`/`untouched`) post-states. -/
 theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} {post : SvmState}
     (S : LocalTxSetup c ms sg ix pid) (hLive : VaultLive c ms) (hNe22 : pid ≠ splToken2022ProgId)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.withdrawCollateral)
     (hRun : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post) :
     ∃ (hLen : 7 ≤ ms.length) (r : WithdrawRead) (res : UInt64 × UInt64 × UInt64)
-      (fs₁ fs₂ : Contract.Words) (d' p' : ChainAcct),
+      (fs₁ fs₂ : Contract.Words) (d' p' : ChainAcct) (sMid : SvmState),
       let idx := prefixIndex 7 hLen
       let x := Query.inputs c ms sg ix pid idx
+      let cur : Query.Cursor (Fin 7) := ⟨fun i => S.slots.slotPtr i.val, S.slots.ixSlice, S.slots.progIdPtr⟩
       withdrawCollateralHandler.eval x c.slot = .ok (r, res, fs₁, fs₂) ∧
       fs₁ = [(PortfolioHeader.capitalOff, res.1)] ∧
       fs₂ = [(Dex.vaultBalanceOff, res.2.2), (Dex.totalCapitalOff, res.2.1)] ∧
+      withdrawCollateralHandler.after r c.slot res cur sMid = .ok () post ∧
       (commitTx c ms sg post).accts (x.key 0) = some d' ∧
       Dex.readBytes d'.data =
         { Dex.readBytes (x.acct 0).data with vaultBalance := res.2.2, totalCapital := res.2.1 } ∧
       (commitTx c ms sg post).accts (x.key 1) = some p' ∧
       PortfolioHeader.readBytes p'.data =
         { PortfolioHeader.readBytes (x.acct 1).data with capital := res.1 } ∧
-      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (x.acct 1).data j) := by
+      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (x.acct 1).data j) ∧
+      (x.key 6 = splTokenProgId →
+        (∃ v', (commitTx c ms sg post).accts (x.key 5) = some v' ∧
+          r.amount.toNat ≤ (x.acct 5).splAmount.toNat ∧
+          v'.splAmount = (x.acct 5).splAmount - r.amount) ∧
+        (∃ dst', (commitTx c ms sg post).accts (x.key 3) = some dst' ∧
+          (x.acct 3).splAmount.toNat + r.amount.toNat < 2 ^ 64 ∧
+          dst'.splAmount = (x.acct 3).splAmount + r.amount) ∧
+        (∀ k a, k ≠ x.key 0 → k ≠ x.key 1 → k ≠ x.key 5 → k ≠ x.key 3 →
+          c.accts k = some a → (commitTx c ms sg post).accts k = some a)) := by
   obtain ⟨b, hLenIx, hSig, hW0, hW1, hSz0, hO0, hM0, hSz1, hO1, hM1,
-    hD01, hD35, hLink, hOwn, hMint, hVault, hPosAmt, hCapLe, hAddFit, hMarg, hTcLe, hVbLe⟩ :=
+    hD01, hD35, hLink, hOwn, hMint, hVault, hPosAmt, hCapLe, hAddFit, hMarg, hTcLe, hVbLe,
+    sMid, hAfter⟩ :=
     withdraw_prefix_extract S hPos hOp hRun
   have hH : handleWithdrawCollateral ACC_MEM_LO
       (withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler)) = .ok () post := by
@@ -390,6 +348,7 @@ theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAcc
   have hKeyEq' (i : Fin 7) : x.key i = b'.key i := rfl
   have hAcctEq (i : Fin 7) : x.acct i = b.acct i := rfl
   have hAcctEq' (i : Fin 7) : x.acct i = b'.acct i := rfl
+  have hSlotEq (i : Fin 7) : S.slots.slotPtr i.val = b.slotPtr i.val := rfl
   have hSz0U : UInt64.ofNat (x.acct 0).data.size = Dex.size := by
     rw [hAcctEq 0, hSz0]
     rfl
@@ -423,7 +382,8 @@ theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAcc
   rw [← hKeyEq' 1] at hpFound hpFound''
   rw [hpFound] at hpFound''
   cases hpFound''
-  refine ⟨hLen, r, res, fs₁, fs₂, d', p', hEval, rfl, rfl,
+  refine ⟨hLen, r, res, fs₁, fs₂, d', p', sMid, hEval, rfl, rfl,
+    by exact hAfter,
     by simpa only [← hKeyEq' 0] using hdFound,
     by
       rw [← hAcctEq' 0] at hdRead
@@ -432,7 +392,10 @@ theorem withdrawCollateral_handler_refines_dispatch {c : Chain} {ms : List TxAcc
     by
       rw [← hAcctEq' 1] at hpRead
       exact hpRead,
-    fun j hj => by simpa only [legAt, ← hAcctEq' 1] using hLegsEq j hj⟩
+    fun j hj => by simpa only [legAt, ← hAcctEq' 1] using hLegsEq j hj,
+    fun hTok =>
+      let hVp := hRes.2 hTok
+      ⟨hVp.debit, hVp.credit, hVp.untouched⟩⟩
 
 /-! ### 3. Promise 5 (`WithdrawCollateralBooksAndOwner`) & Promise 7 (`WithdrawCollateralRejectsUnsigned`) -/
 
@@ -458,7 +421,7 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
       cases u
       exact ⟨post, rfl⟩
   obtain ⟨post, hRun⟩ := hSuc
-  obtain ⟨hLen, r, res, fs₁, fs₂, d', p', hEval, _, _, hdFound, hdRead, hpFound, hpRead, hLegs⟩ :=
+  obtain ⟨hLen, r, res, fs₁, fs₂, d', p', _, hEval, _, _, _, hdFound, hdRead, hpFound, hpRead, hLegs, hSpl⟩ :=
     withdrawCollateral_handler_refines_dispatch S hLive hNe22 hPos hOp hRun
   have hEv := (withdrawCollateral_eval_ok_iff _ _ _ _ _ _).mp hEval
   obtain ⟨_, _, _, _, _, _, _, _, _, hSg2, _, _, _, hOwn, _, _, hrEq,
@@ -508,14 +471,17 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
     fun hSol => by
       rw [hdEq]
       exact dexSolvent_sub_capital hTcLe' hVbLe' hSol,
-    hExec ▸ hpFound, hpEq, hLegs⟩
+    hExec ▸ hpFound, hpEq, hLegs, fun hTok => by
+      rw [hExec]
+      rw [hrEq] at hSpl
+      exact hSpl hTok⟩
 
 theorem withdrawCollateralRejectsUnsigned_proved : WithdrawCollateralRejectsUnsigned := by
   intro c pid dex pfl owner destTok mint vault tok rest sg ix ms S hPos hOp hBad
   have hFail : ∀ post, Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) ≠ .ok () post := by
     intro post hRun
     obtain ⟨b, hLenIx, hSig, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-      hPosAmt, hCapLe, hAddFit, hMarg, _, _⟩ := withdraw_prefix_extract S hPos hOp hRun
+      hPosAmt, hCapLe, hAddFit, hMarg, _, _, _, _⟩ := withdraw_prefix_extract S hPos hOp hRun
     have hKey2 : b.key 2 = owner.key := rfl
     have hAcct1 : b.acct 1 = c.acctOrEmpty pfl.key := rfl
     rw [hKey2] at hSig
@@ -621,28 +587,7 @@ private theorem computeMarginWithAdlFloor_eq {L : Leg} {M : Market} {eff bps exp
     obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hP
     have hDust : (adlDustMargin eff (legOi L M) (legRaw L M)).toNat =
         legAdlDustNat (legEffQtyNat L M) (legOi L M) (legRaw L M) := by
-      unfold adlDustMargin legAdlDustNat
-      rw [← hEff]
-      have hEffNe0 : (eff.toNat == 0) = false := beq_false_of_ne (fun hz => hEz (UInt64.toNat_inj.mp hz))
-      simp only [hEbe, hEffNe0, Bool.or_false]
-      by_cases hCond : (legRaw L M == 0 || decide (legOi L M ≥ legRaw L M)) = true
-      · simp [hCond]
-      · simp only [hCond, Bool.false_eq_true, ↓reduceIte]
-        have hGe1 : (1 : UInt64) ≤ eff := UInt64.le_iff_toNat_le.mpr (by
-          have : eff.toNat ≠ 0 := fun hz => hEz (UInt64.toNat_inj.mp hz)
-          change 1 ≤ eff.toNat
-          omega)
-        have hSub1 : (eff - 1).toNat = eff.toNat - 1 := UInt64.toNat_sub_of_le _ _ hGe1
-        have hDiv : ((eff - 1) / (2_000_000 : UInt64)).toNat = (eff.toNat - 1) / 2_000_000 := by
-          rw [UInt64.toNat_div, hSub1]
-          rfl
-        have hSmall : ((eff - 1) / (2_000_000 : UInt64)).toNat + (1 : UInt64).toNat < 2 ^ 64 := by
-          have := eff.toNat_lt
-          change ((eff - 1) / (2_000_000 : UInt64)).toNat + 1 < 2 ^ 64
-          rw [hDiv]
-          omega
-        rw [u64_add_toNat_noWrap hSmall, hDiv]
-        rfl
+      simp [legAdlDustNat, ← hEff]
     have hRNat : r.toNat =
         Impl.ceilDiv (Impl.ceilDiv (legEffQtyNat L M * M.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat +
           legAdlDustNat (legEffQtyNat L M) (legOi L M) (legRaw L M) := by
@@ -1988,18 +1933,22 @@ theorem withdrawCollateralIMAtCurrentMarksNV_proved : WithdrawCollateralIMAtCurr
     open_dispatch_ok
 
 theorem withdrawCollateralRejectsUnsignedNV_proved : WithdrawCollateralRejectsUnsignedNV := by
-  let ms := Impl.withdrawMetas witDex7 witPfl7 witOwner7 witDest7 witMint7 witVault7
+  let ms := openMetas
   have hS : LocalTxSetup openChain ms [] (withdrawIx 40_000) witPid7 :=
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
   have hPos : 0 < (withdrawIx 40_000).size := by decide
   have hOp : byteArrayRead (withdrawIx 40_000) 0 = IxOp.withdrawCollateral := by decide
   obtain ⟨hFail, hKeep⟩ := withdrawCollateralRejectsUnsigned_proved openChain witPid7
     ⟨witDex7, true⟩ ⟨witPfl7, true⟩ ⟨witOwner7, false⟩ ⟨witDest7, true⟩
-    ⟨witMint7, false⟩ ⟨witVault7, true⟩ ⟨splTokenProgId, false⟩ [] [] (withdrawIx 40_000)
+    ⟨witMint7, false⟩ ⟨witVault7, true⟩ ⟨splTokenProgId, false⟩ [⟨witMkt7, false⟩] [] (withdrawIx 40_000)
     hS hPos hOp (Or.inl (by simp))
-  exact ⟨openChain, witPid7, witDex7, witPfl7, witOwner7, witDest7, witMint7, witVault7,
+  have hSignedOk : coreOk openChain witPid7 ms [witOwner7] (withdrawIx 40_000) = true := by
+    obtain ⟨t, hEq⟩ := open_dispatch_ok
+    unfold coreOk Contract.succeeded
+    rw [hEq]
+  exact ⟨openChain, witPid7, witDex7, witPfl7, witOwner7, witDest7, witMint7, witVault7, witMkt7,
     openPflAcct, 40_000, hS, hPos, hOp, open_lookups.2.1, open_data_props.2.2.2.2.2.2.2.2.2.2.2.2.1,
-    hFail, hKeep⟩
+    hFail, hKeep, hSignedOk⟩
 
 private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : Pubkey}
     {d0 p0 : ChainAcct} {amt : UInt64}
@@ -2023,7 +1972,7 @@ private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : 
     unfold coreOk Contract.succeeded
     rw [hEq]
   obtain ⟨dex', pfl', owner', destTok', mint', vault', tok', rest', d', p', hMs,
-    _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hpFound, hpRead, _⟩ :=
+    _, _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hpFound, hpRead, _, _⟩ :=
     withdrawCollateralBooksAndOwner_proved c pid ms [owner] ix hS hLive hNe22 hPos hOp hOk
   have hMsEq : ms = ⟨dex, true⟩ :: ⟨pfl, true⟩ :: ⟨owner, false⟩ :: ⟨destTok, true⟩ ::
       ⟨mint, false⟩ :: ⟨vault, true⟩ :: ⟨splTokenProgId, false⟩ :: [] := rfl
@@ -2153,7 +2102,7 @@ theorem core_compiled_trace_withdraw_im_at_current_marks
       cases u
       exact ⟨post, rfl⟩
   obtain ⟨post, hRun⟩ := hSuc
-  obtain ⟨_, _, _, _, _, _, _, hEval, _, _, _, _, _, _, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, _, hEval, _, _, _, _, _, _, _, _, _⟩ :=
     withdrawCollateral_handler_refines_dispatch hSetup hLive w.hProgNe2022 hPos hOp hRun
   have hEv := (withdrawCollateral_eval_ok_iff _ _ _ _ _ _).mp hEval
   obtain ⟨_, _, _, _, _, _, hO1, hSz1U, hM1, _, _, _, hLink, _, _, _, _, _, _, _, _, _, _, _, _, _⟩ := hEv

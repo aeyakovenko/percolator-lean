@@ -1,4 +1,5 @@
 import Percolator.Core.Impl.Core
+import Percolator.Core.Kernels
 
 /-!
 # Percolator.Core.Impl.Withdraw
@@ -123,7 +124,7 @@ def legEffQtyNat (l : Leg) (m : Market) : Nat :=
 
 /-- Exact post-ADL rounding cushion `adlDustMargin` for `eff` against `(oi, raw)`. -/
 def legAdlDustNat (eff : Nat) (oi raw : UInt64) : Nat :=
-  if raw == 0 || oi >= raw || eff == 0 then 0 else (eff - 1) / 2_000_000 + 1
+  (Percolator.Core.Kernels.adlDustMargin (UInt64.ofNat eff) oi raw).toNat
 
 /-- Exact margin requirement (`computeMarginWithAdlFloor` + `minMm` floor) at `bps` and `m.markPrice`. -/
 def legMarginNat (l : Leg) (m : Market) (bps : UInt64) : Nat :=

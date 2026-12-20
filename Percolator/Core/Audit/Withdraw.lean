@@ -51,7 +51,16 @@ def WithdrawCollateralBooksAndOwner : Prop :=
       (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
       (runCore c pid ms sg ix).accts pfl.key = some p' ∧
       PortfolioHeader.readBytes p'.data = { p0 with capital := p0.capital - amt } ∧
-      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (c.acctOrEmpty pfl.key).data j)
+      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = legAt (c.acctOrEmpty pfl.key).data j) ∧
+      (tok.key = splTokenProgId →
+        (∃ v', (runCore c pid ms sg ix).accts vault.key = some v' ∧
+          amt.toNat ≤ (c.acctOrEmpty vault.key).splAmount.toNat ∧
+          v'.splAmount = (c.acctOrEmpty vault.key).splAmount - amt) ∧
+        (∃ dst', (runCore c pid ms sg ix).accts destTok.key = some dst' ∧
+          (c.acctOrEmpty destTok.key).splAmount.toNat + amt.toNat < 2 ^ 64 ∧
+          dst'.splAmount = (c.acctOrEmpty destTok.key).splAmount + amt) ∧
+        (∀ k a, k ≠ dex.key → k ≠ pfl.key → k ≠ vault.key → k ≠ destTok.key →
+          c.accts k = some a → (runCore c pid ms sg ix).accts k = some a))
 
 /-! ### Promise 6: `WithdrawCollateral` IM Safety at Current Marks (Op 7) -/
 
@@ -121,12 +130,13 @@ def WithdrawCollateralIMAtCurrentMarksNV : Prop :=
       (PortfolioHeader.readBytes p0.data).totalLockedMm.toNat
 
 def WithdrawCollateralRejectsUnsignedNV : Prop :=
-  ∃ c pid dex pfl owner destTok mint vault p0 amt,
-    let ms := withdrawMetas dex pfl owner destTok mint vault
+  ∃ c pid dex pfl owner destTok mint vault mkt p0 amt,
+    let ms := withdrawMetas dex pfl owner destTok mint vault splTokenProgId [mkt]
     let ix := withdrawIx amt
     LocalTxSetup c ms [] ix pid ∧
     0 < ix.size ∧ byteArrayRead ix 0 = IxOp.withdrawCollateral ∧
     c.accts pfl = some p0 ∧ (PortfolioHeader.readBytes p0.data).owner = owner ∧
-    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
+    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts ∧
+    coreOk c pid ms [owner] ix = true
 
 end Percolator.Core.Audit
