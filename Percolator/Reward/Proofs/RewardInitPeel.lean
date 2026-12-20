@@ -672,8 +672,12 @@ structure InitPrePda (s0 sPost : SvmState) (nAccs ixLen : Nat)
   hWr0B : (s0.readU8 (slot 0 + ABI.accIsWritableOffset) != 0) = true
   hLen0B : (s0.readU64 (slot 0 + ABI.accDataLenOffset) == RewOff.size) = true
   hMag0B : (s0.readU32 (dataPtr (slot 0) + RewOff.magic) == 0) = true
+  hDexOwnEq : readPubkey s0 (ownerPtr (slot 3)) = readPubkey s0 (keyPtr (slot 2))
   hDexLenB : (s0.readU64 (slot 3 + ABI.accDataLenOffset) == DexOff.size) = true
+  hDexMagB : (s0.readU32 (dataPtr (slot 3) + DexOff.magic) == MAGIC_DEX) = true
+  hMktOwnEq : readPubkey s0 (ownerPtr (slot 4)) = readPubkey s0 (keyPtr (slot 2))
   hMktLenB : (s0.readU64 (slot 4 + ABI.accDataLenOffset) == MktOff.size) = true
+  hMktMagB : (s0.readU32 (dataPtr (slot 4) + MktOff.magic) == MAGIC_MARKET) = true
   hMktDexEq : readPubkey s0 (keyPtr (slot 3)) = readPubkey s0 (dataPtr (slot 4) + MktOff.dex)
   hDexQmEq : readPubkey s0 (keyPtr (slot 6)) = readPubkey s0 (dataPtr (slot 3) + DexOff.quoteMint)
   hMktRecEq : readPubkey s0 (keyPtr (slot 5)) = readPubkey s0 (dataPtr (slot 4) + MktOff.rewardRecipient)
@@ -809,8 +813,12 @@ private theorem initReward_peel_part2 {s0 sPost : SvmState} {nAccs : Nat}
         storeU64 cData RewOff.epochSlots epochSlots
         storeU64 cData RewOff.minBatchQuote minBatchQuote
         storeU64 cData RewOff.reserveRateE6 initReserveRateE6) s0 = .ok () sPost) :
+    readPubkey s0 (ownerPtr (slot 3)) = readPubkey s0 (keyPtr (slot 2)) ∧
     (s0.readU64 (slot 3 + ABI.accDataLenOffset) == DexOff.size) = true ∧
+    (s0.readU32 (dataPtr (slot 3) + DexOff.magic) == MAGIC_DEX) = true ∧
+    readPubkey s0 (ownerPtr (slot 4)) = readPubkey s0 (keyPtr (slot 2)) ∧
     (s0.readU64 (slot 4 + ABI.accDataLenOffset) == MktOff.size) = true ∧
+    (s0.readU32 (dataPtr (slot 4) + MktOff.magic) == MAGIC_MARKET) = true ∧
     readPubkey s0 (keyPtr (slot 3)) = readPubkey s0 (dataPtr (slot 4) + MktOff.dex) ∧
     readPubkey s0 (keyPtr (slot 6)) = readPubkey s0 (dataPtr (slot 3) + DexOff.quoteMint) ∧
     readPubkey s0 (keyPtr (slot 5)) = readPubkey s0 (dataPtr (slot 4) + MktOff.rewardRecipient) ∧
@@ -875,23 +883,29 @@ private theorem initReward_peel_part2 {s0 sPost : SvmState} {nAccs : Nat}
       storeU64 cData RewOff.reserveRateE6 initRate) s0 = .ok () sPost := by
   dsimp only at hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hPk, hRun⟩
-  rw [((pubkeyEq_ok_iff ..).mp hPk).2] at hRun
-  obtain ⟨_, hRun⟩ := peelReq hRun
+  obtain ⟨hPkB, hPkS⟩ := (pubkeyEq_ok_iff ..).mp hPk
+  rw [hPkS] at hRun
+  obtain ⟨hPkT, hRun⟩ := peelReq hRun
+  have hDexOwnEq : readPubkey s0 (ownerPtr (slot 3)) = readPubkey s0 (keyPtr (slot 2)) :=
+    of_decide_eq_true (hPkB.symm.trans hPkT)
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL
   obtain ⟨hDexLenB, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL
-  obtain ⟨_, hRun⟩ := peelReq hRun
+  obtain ⟨hDexMagB, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hPk, hRun⟩
-  rw [((pubkeyEq_ok_iff ..).mp hPk).2] at hRun
-  obtain ⟨_, hRun⟩ := peelReq hRun
+  obtain ⟨hPkB, hPkS⟩ := (pubkeyEq_ok_iff ..).mp hPk
+  rw [hPkS] at hRun
+  obtain ⟨hPkT, hRun⟩ := peelReq hRun
+  have hMktOwnEq : readPubkey s0 (ownerPtr (slot 4)) = readPubkey s0 (keyPtr (slot 2)) :=
+    of_decide_eq_true (hPkB.symm.trans hPkT)
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL
   obtain ⟨hMktLenB, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL
-  obtain ⟨_, hRun⟩ := peelReq hRun
+  obtain ⟨hMktMagB, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hPk, hRun⟩
   obtain ⟨hDexEqB, hDexSt⟩ := (pubkeyEq_ok_iff ..).mp hPk
   rw [hDexSt] at hRun
@@ -948,7 +962,8 @@ private theorem initReward_peel_part2 {s0 sPost : SvmState} {nAccs : Nat}
   cases hL
   rcases (bind_ok_iff ..).mp hRun with ⟨initRate, _, hL, hRun⟩
   cases hL
-  exact ⟨hDexLenB, hMktLenB, hMktDexEq, hDexQmEq, hMktRecEq,
+  exact ⟨hDexOwnEq, hDexLenB, hDexMagB, hMktOwnEq, hMktLenB, hMktMagB,
+    hMktDexEq, hDexQmEq, hMktRecEq,
     hQVLen, u64_add_0 _ ▸ hQVMint, hQVOwn, hTELen, u64_add_0 _ ▸ hTEMint, hTEOwn,
     hQVAmtB, hTEAmtB, hNe7_10, hRun⟩
 
@@ -1089,11 +1104,13 @@ theorem initReward_peel_prePda {s0 sPost : SvmState} {nAccs ixLen : Nat}
     exact h) hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨tDec, _, hL, hRun⟩
   cases hL
-  obtain ⟨hDexLenB, hMktLenB, hMktDexEq, hDexQmEq, hMktRecEq,
+  obtain ⟨hDexOwnEq, hDexLenB, hDexMagB, hMktOwnEq, hMktLenB, hMktMagB,
+    hMktDexEq, hDexQmEq, hMktRecEq,
     hQVLen, hQVMint, hQVOwn, hTELen, hTEMint, hTEOwn, hQVAmtB, hTEAmtB, hNe7_10, hRunPda⟩ :=
     initReward_peel_part2 hRun
   exact ⟨h12, hIx28, hMk0, hMk2, hMk3, hMk4, hMk5, hMk6, hMk7, hMk8, hMk10, hTMintMark, hTProgMark,
-    hSg0B, hWr0B, hLen0B, hMag0B, hDexLenB, hMktLenB, hMktDexEq, hDexQmEq, hMktRecEq,
+    hSg0B, hWr0B, hLen0B, hMag0B, hDexOwnEq, hDexLenB, hDexMagB, hMktOwnEq, hMktLenB, hMktMagB,
+    hMktDexEq, hDexQmEq, hMktRecEq,
     hQVLen, hQVMint, hQVOwn, hTELen, hTEMint, hTEOwn, hQVAmtB, hTEAmtB, hNe7_10, ⟨_, _, _, hRunPda⟩⟩
 
 theorem initReward_peel_postPda {s0 sPost : SvmState} {nAccs : Nat}

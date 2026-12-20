@@ -5,7 +5,8 @@ companion sealed-epoch `xy = k` batch-auction buyback-and-burn program that conv
 quote-token rewards into target-token burns or sink transfers.
 
 An auditor only needs to read **the small Audit/ABI surface** (zero `Verify/`, `Proofs/`, `CPI`,
-or `QueryByte` imports, zero shadow handlers):
+or `QueryByte` imports in `Audit/`, zero shadow handlers; `Abi/Reward.lean` uses only the SDK
+`WitnessAuto` fixture harness to drive real `entrypoint` `#guard`s):
 
 1. **`Percolator/Reward/Audit/Reward.lean`** (with shared readers in
    **`Percolator/Reward/Audit/RewardBase.lean`** and Op 0 / Op 2 specs in
@@ -63,12 +64,13 @@ are bundled into the single top-level contract `RewardPromises` and proved by
 - **Theorem:** `Percolator.Reward.Proofs.initRewardBindsConfigAndPda_proved`
 - **Witness:** `InitRewardBindsConfigAndPdaNV` (`initRewardBindsConfigAndPdaNV_proved`)
 - **What it guarantees:** Any passing Op 0 call on REAL `RewardModule.dispatch` (proved over
-  `AgaveTxBounds` WITHOUT assuming distinct account keys, covering Solana duplicate-account slots
-  when `targetMint = quoteMint` or `targetTokProg = quoteTokProg`) enforces:
+  `AgaveTxBounds` + `RewardLive` WITHOUT assuming distinct account keys, covering Solana
+  duplicate-account slots when `targetMint = quoteMint` or `targetTokProg = quoteTokProg`) enforces:
   - `28 ≤ ix.size`, `cfg` is a signer and uninitialized (`cfg.magic = 0`), `rewAuthPda` is NOT a
     signer and equals the exact SHA-256 PDA `expectedRewAuthPda cfg.key bump pid`,
-  - `dex` and `market` are valid `percProg`-owned accounts with `mkt.dex = dex`,
-    `dex.quoteMint = quoteMint`, and `mkt.rewardRecipient = rewAuthPda`,
+  - `dex` and `market` are `percProg`-owned accounts of exact sizes (`DexOff.size`, `MktOff.size`)
+    and magics (`MAGIC_DEX`, `MAGIC_MARKET`) with `mkt.dex = dex`, `dex.quoteMint = quoteMint`,
+    and `mkt.rewardRecipient = rewAuthPda`,
   - `quoteVault ≠ targetEscrow`, both are empty (`splAmount = 0`) PDA-owned SPL accounts for
     `quoteMint` and `targetMint` respectively,
   - valid parameter bounds: `burnMode ≤ 1`, `MIN_EPOCH_SLOTS ≤ epochSlots ≤ MAX_EPOCH_SLOTS`,
@@ -94,7 +96,8 @@ are bundled into the single top-level contract `RewardPromises` and proved by
 - **Witness:** `StartEpochConservesPotAndClearsTerminalNV`
   (`startEpochConservesPotAndClearsTerminalNV_proved`)
 - **What it guarantees:** Any passing Op 1 call on REAL `RewardModule.dispatch` (under
-  `defaultCpiHandler`) checks `cfg.magic = MAGIC_REWARD`, fresh `epochAcc.magic = 0`, idle
+  distinct-key `LocalTxSetup`, `RewardLive`, and `defaultCpiHandler`) checks
+  `cfg.magic = MAGIC_REWARD`, fresh `epochAcc.magic = 0`, idle
   `cfg.activeQuote = 0`, pinned `percProg`, `dex`, `market`, `quoteMint`, `quoteVault`, and
   `quoteVault.owner = rewAuthPda`. Under `defaultCpiHandler`, `availMkt = 0` (so `totalPot =
   cfg.rolloverQuote` with zero Core CPI pull). It enforces the exact handler funding gate
@@ -124,8 +127,9 @@ are bundled into the single top-level contract `RewardPromises` and proved by
   distinct-key `LocalTxSetup`, `RewardSplLive`, `pid ≠ splToken2022ProgId`, and
   `defaultCpiHandler`) enforces:
   - `9 ≤ ix.size`, `0 < amount`, `bidder ∈ sg`,
-  - valid `RewardCfg` and open active `EpochState` (`0 < activeQuote`,
-    `epochAcc = cfg.activeEpochAcc`, `settled = 0`, `c.slot < endSlot`),
+  - `rewMagic cfg = MAGIC_REWARD`, `epMagic ep = MAGIC_EPOCH`, `epCfg ep = cfg.key`, and open
+    active `EpochState` (`0 < activeQuote`, `epochAcc = cfg.activeEpochAcc`, `settled = 0`,
+    `c.slot < endSlot`),
   - pinned `targetEscrow`, `targetMint`, `targetTokProg` (`= splTokenProgId` under
     `defaultCpiHandler`),
   - fresh receipt initialization (`bidMagic = 0` requires `bidReceipt ∈ sg`) or bound existing
@@ -154,7 +158,9 @@ are bundled into the single top-level contract `RewardPromises` and proved by
 - **Theorem:** `Percolator.Reward.Proofs.settleEpochClearingAndConservation_proved`
 - **Witness:** `SettleEpochClearingAndConservationNV`
   (`settleEpochClearingAndConservationNV_proved`)
-- **What it guarantees:** Any passing Op 3 call on REAL `RewardModule.dispatch` enforces
+- **What it guarantees:** Any passing Op 3 call on REAL `RewardModule.dispatch` (under
+  distinct-key `LocalTxSetup`, `RewardSplLive`, `pid ≠ splToken2022ProgId`, and
+  `defaultCpiHandler`) enforces
   `0 < cfg.activeQuote`, `epochAcc = cfg.activeEpochAcc`, `epoch.settled = 0`,
   `epoch.endSlot ≤ c.slot`, and pinned `(targetEscrow, targetMint, targetTokProg)`. On commit:
   - `epoch'.settled = 1` and `cfg'.activeQuote = 0`,
@@ -186,7 +192,8 @@ are bundled into the single top-level contract `RewardPromises` and proved by
 - **Theorem:** `Percolator.Reward.Proofs.claimQuotePayoutAndReceiptClose_proved`
 - **Witness:** `ClaimQuotePayoutAndReceiptCloseNV` (`claimQuotePayoutAndReceiptCloseNV_proved`)
 - **What it guarantees:** Any passing Op 4 call on REAL `RewardModule.dispatch` (under
-  distinct-key `LocalTxSetup`) enforces:
+  distinct-key `LocalTxSetup`, `RewardSplLive`, `pid ≠ splToken2022ProgId`, and
+  `defaultCpiHandler`) enforces:
   - `bidder` signature, `epoch.settled = 1`, `bidReceipt.magic = MAGIC_BID`, and receipt binding
     to `(cfg, epochAcc, bidder, epochId)`,
   - pinned `quoteVault = cfg.quoteVault` and `quoteMint = cfg.quoteMint`,

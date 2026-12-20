@@ -85,6 +85,12 @@ def InitRewardBindsConfigAndPda : Prop :=
       auth.key = expectedRewAuthPda cfg.key bump pid ∧
       rewMagic (c.acctOrEmpty cfg.key).data = 0 ∧
       qVault.key ≠ tEscrow.key ∧
+      (c.acctOrEmpty dex.key).owner = percProg.key ∧
+      (c.acctOrEmpty dex.key).data.size = DexOff.size.toNat ∧
+      byteArrayReadU32 (c.acctOrEmpty dex.key).data DexOff.magic.toNat = MAGIC_DEX ∧
+      (c.acctOrEmpty mkt.key).owner = percProg.key ∧
+      (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat ∧
+      byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET ∧
       byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.dex.toNat = dex.key ∧
       byteArrayReadPubkey (c.acctOrEmpty dex.key).data DexOff.quoteMint.toNat = qMint.key ∧
       byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.rewardRecipient.toNat = auth.key ∧

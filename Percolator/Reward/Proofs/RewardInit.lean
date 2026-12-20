@@ -157,8 +157,12 @@ theorem initRewardBindsConfigAndPda_proved : InitRewardBindsConfigAndPda := by
   have hWr0B := hPre.hWr0B
   have hLen0B := hPre.hLen0B
   have hMag0B := hPre.hMag0B
+  have hDexOwnEq := hPre.hDexOwnEq
   have hDexLenB := hPre.hDexLenB
+  have hDexMagB := hPre.hDexMagB
+  have hMktOwnEq := hPre.hMktOwnEq
   have hMktLenB := hPre.hMktLenB
+  have hMktMagB := hPre.hMktMagB
   have hMktDexEq := hPre.hMktDexEq
   have hDexQmEq := hPre.hDexQmEq
   have hMktRecEq := hPre.hMktRecEq
@@ -513,9 +517,48 @@ theorem initRewardBindsConfigAndPda_proved : InitRewardBindsConfigAndPda := by
       decide)
     rw [hAt4] at hR
     exact hMktIdDef.trans hR
+  have hDexOwn : (c.acctOrEmpty m3.key).owner = m2.key := by
+    have hO3 : readPubkey s0 (ownerPtr (slot 3)) = (c.acctOrEmpty m3.key).owner := by
+      have h := hI3.2.2.2.2.1
+      rw [hAt3] at h
+      exact h
+    have hK2 : readPubkey s0 (keyPtr (slot 2)) = m2.key := by
+      have h := hI2.2.2.2.1
+      rw [hAt2] at h
+      exact h
+    exact hO3.symm.trans (hDexOwnEq.trans hK2)
+  have hDexMag : byteArrayReadU32 (c.acctOrEmpty m3.key).data DexOff.magic.toNat = MAGIC_DEX := by
+    have hR := serializeTx_slot_readU32 c ms sg ix pid hB (j := 3) (by omega) hNd3 0 (by
+      rw [hAt3, hSz3]
+      decide)
+    rw [hAt3, show (UInt64.ofNat 0 : UInt64) = 0 from rfl, u64_add_0] at hR
+    have hEq := beq_iff_eq.mp hDexMagB
+    rw [show DexOff.magic = 0 from rfl, u64_add_0] at hEq
+    rw [show DexOff.magic.toNat = 0 from rfl]
+    exact hR.symm.trans hEq
+  have hMktOwn : (c.acctOrEmpty m4.key).owner = m2.key := by
+    have hO4 : readPubkey s0 (ownerPtr (slot 4)) = (c.acctOrEmpty m4.key).owner := by
+      have h := hI4.2.2.2.2.1
+      rw [hAt4] at h
+      exact h
+    have hK2 : readPubkey s0 (keyPtr (slot 2)) = m2.key := by
+      have h := hI2.2.2.2.1
+      rw [hAt2] at h
+      exact h
+    exact hO4.symm.trans (hMktOwnEq.trans hK2)
+  have hMktMag : byteArrayReadU32 (c.acctOrEmpty m4.key).data MktOff.magic.toNat = MAGIC_MARKET := by
+    have hR := serializeTx_slot_readU32 c ms sg ix pid hB (j := 4) (by omega) hNd4 0 (by
+      rw [hAt4, hSz4]
+      decide)
+    rw [hAt4, show (UInt64.ofNat 0 : UInt64) = 0 from rfl, u64_add_0] at hR
+    have hEq := beq_iff_eq.mp hMktMagB
+    rw [show MktOff.magic = 0 from rfl, u64_add_0] at hEq
+    rw [show MktOff.magic.toNat = 0 from rfl]
+    exact hR.symm.trans hEq
   have hFrame := initReward_frame_of_postOut0 hB hLive hMs hNd0 hD0 hS0Stride hPostOut0
   refine ⟨m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, rest, cfg', hMs, hIx28,
-    hSg0, hAuthNotIn, hPdaFinal, hMag0, hNe710K, hMktDex, hDexQm, hMktRec,
+    hSg0, hAuthNotIn, hPdaFinal, hMag0, hNe710K,
+    hDexOwn, hSz3, hDexMag, hMktOwn, hSz4, hMktMag, hMktDex, hDexQm, hMktRec,
     hQVM, hQVO, hQVA, hTEM, hTEO, hTEA,
     hIxB2 ▸ hBurnLe, hIxU4 ▸ hEpSlots.1, hIxU4 ▸ hEpSlots.2,
     hIxU12 ▸ hMinBatch.1, hIxU12 ▸ hMinBatch.2,
@@ -580,7 +623,8 @@ theorem initRewardRejectsBadAuthPdaOrReinit_proved : InitRewardRejectsBadAuthPda
   intro sPost hDisp
   have hOk : rewardOk c pid ms sg ix = true := rewardOk_iff_ok.mpr ⟨sPost, hDisp⟩
   obtain ⟨m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, rest', cfg', hMs, hIx28,
-    hSg0, hAuthNotSg, hPdaEq, hMag0, _, _, _, _, _, _, _, _, _, _, _, _, _, hMin1, _, hRateLo, hRateHi, -⟩ :=
+    hSg0, hAuthNotSg, hPdaEq, hMag0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    hMin1, _, hRateLo, hRateHi, -⟩ :=
     initRewardBindsConfigAndPda_proved c pid ms sg ix hB hLive hPos hOp hOk
   simp only [ms, List.cons.injEq] at hMs
   rcases hMs with ⟨rfl, rfl, rfl, rfl, rfl, rfl, _⟩
@@ -633,7 +677,7 @@ private theorem init_cfg_mag0 : rewMagic mkFreshCfgAcct.data = 0 := by
 theorem initRewardBindsConfigAndPdaNV_proved : InitRewardBindsConfigAndPdaNV := by
   have hOk := init_ok_good
   obtain ⟨m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, rest, cfg', hMs, _,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     hLkCfg, hMag', hBump', _, _, _, _, _, _, _, _, _, _, _, _, _, _, hAct', hRoll', -⟩ :=
     initRewardBindsConfigAndPda_proved initChain rewPid initRewardMetasAbi [rewCfgKey] initIxGood
       init_bounds_good init_live (by decide) (by decide) hOk
