@@ -76,6 +76,11 @@ def mkTokAcct (key owner : Pubkey) (amt : UInt64) : ChainAcct :=
 def abiMintAcct : ChainAcct :=
   ⟨abiWMintKey, splTokenProgId, 1, ⟨⟨List.replicate 44 0 ++ [6, 1] ++ List.replicate 36 0⟩⟩, false⟩
 
+def mkDexMktAcct (status : UInt8) (ins : UInt64) : ChainAcct :=
+  ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, status] ++ List.replicate 11 0 ++
+    pubkeyToBytes abiDexKey ++ List.replicate 136 0 ++ u64ToLeBytes ins ++
+    List.replicate 272 0⟩⟩, false⟩
+
 abbrev flatWithdrawAccts : List ChainAcct :=
   [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
    mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0, abiMintAcct]
@@ -84,5 +89,13 @@ abbrev openWithdrawAccts : List ChainAcct :=
   [mkDexAcct 1_000_000 1_000_000, mkOpenPflAcct 300_000 280_000 500_000 1 500_000,
    mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 0,
    abiMintAcct, mkOpenMktAcct]
+
+abbrev depColAccts : List ChainAcct :=
+  [mkDexAcct 1_000_000 1_000_000, mkFlatPflAcct 300_000 0 0,
+   mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
+
+abbrev depInsAccts : List ChainAcct :=
+  [mkDexAcct 1_000_000 1_000_000, mkDexMktAcct STATUS_ACTIVE 0,
+   mkTokAcct abiVaultKey abiVaultKey 1_000_000, mkTokAcct abiWDestKey abiWOwnerKey 200_000, abiMintAcct]
 
 end Percolator.Core.Abi

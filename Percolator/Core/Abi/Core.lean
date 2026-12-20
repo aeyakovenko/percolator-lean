@@ -1,5 +1,6 @@
 import Percolator.Core.Impl.Core
 import Percolator.Core.Impl.Withdraw
+import Percolator.Core.Impl.Cash
 import Percolator.Core.Dispatch
 import Percolator.Core.Abi.Fixtures
 
@@ -122,6 +123,46 @@ private def runWithdraw (c : Chain) (sg : List Pubkey) (amt : UInt64)
     rc == 0 && (Dex.readBytes d.data).vaultBalance == 960_000 &&
       (Dex.readBytes d.data).totalCapital == 960_000 &&
       (PortfolioHeader.readBytes p.data).capital == 260_000
+  | _, _ => false
+
+/-! ### Op 6 (`IxOp.depositCollateral`) & Op 8 (`IxOp.depositInsurance`) Real Entrypoint `#guard`s -/
+
+private def runDepositCollateral (c : Chain) (sg : List Pubkey) (amt : UInt64) : UInt64 × Chain :=
+  let ms := depositCollateralMetas abiDexKey abiWPflKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey
+  let (rc, post) :=
+    Percolator.Core.entrypoint ACC_MEM_LO (serializeTx c ms sg (depositCollateralIx amt) abiVaultPid)
+  (rc, if rc == 0 then commitTx c ms sg post else c)
+
+private def runDepositInsurance (c : Chain) (sg : List Pubkey) (amt : UInt64) : UInt64 × Chain :=
+  let ms := depositInsuranceMetas abiDexKey abiWMktKey abiWOwnerKey abiWDestKey abiWMintKey abiVaultKey
+  let (rc, post) :=
+    Percolator.Core.entrypoint ACC_MEM_LO (serializeTx c ms sg (depositInsuranceIx amt) abiVaultPid)
+  (rc, if rc == 0 then commitTx c ms sg post else c)
+
+-- Unsigned Op 6 rejected with `Err.missingRequiredSignature`
+#guard (runDepositCollateral (WitnessAuto.mkChain 1 depColAccts) [] 40_000).1 == Err.missingRequiredSignature
+
+-- Happy Op 6 collateral deposit succeeds with exact credits
+#guard
+  let (rc, c') := runDepositCollateral (WitnessAuto.mkChain 1 depColAccts) [abiWOwnerKey] 40_000
+  match c'.accts abiDexKey, c'.accts abiWPflKey with
+  | some d, some p =>
+    rc == 0 && (Dex.readBytes d.data).vaultBalance == 1_040_000 &&
+      (Dex.readBytes d.data).totalCapital == 1_040_000 &&
+      (PortfolioHeader.readBytes p.data).capital == 340_000
+  | _, _ => false
+
+-- Zero-amount Op 8 rejected with `PErr.invalidParams`
+#guard (runDepositInsurance (WitnessAuto.mkChain 1 depInsAccts) [abiWOwnerKey] 0).1 == PErr.invalidParams
+
+-- Happy Op 8 insurance deposit succeeds with exact credits
+#guard
+  let (rc, c') := runDepositInsurance (WitnessAuto.mkChain 1 depInsAccts) [abiWOwnerKey] 40_000
+  match c'.accts abiDexKey, c'.accts abiWMktKey with
+  | some d, some m =>
+    rc == 0 && (Dex.readBytes d.data).vaultBalance == 1_040_000 &&
+      (Dex.readBytes d.data).totalInsurance == 40_000 &&
+      (Market.readBytes m.data).insurance == 40_000
   | _, _ => false
 
 end Percolator.Core.Abi

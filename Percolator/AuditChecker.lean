@@ -107,7 +107,6 @@ private def allowedProgImportMods : List Name :=
 private def allowedProgReachMods : List Name :=
   allowedProgImportMods ++
   [ `Percolator.TypedAccounts
-  , `Percolator.Core.Kernels
   , `Percolator.Core.SimpleOps
   , `Percolator.Core.VaultOps
   , `Percolator.Core.TradeAndLiqOps ]

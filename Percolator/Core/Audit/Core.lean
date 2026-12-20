@@ -1,5 +1,6 @@
 import Percolator.Core.Impl.Core
 import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Audit.Cash
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -108,7 +109,9 @@ def SetMatcherRejectsUnsignedNV : Prop :=
 def AllPromises : Prop :=
   StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
   WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
+  DepositCollateralBooksAndOwner ∧ DepositCollateralRejectsUnsigned ∧ DepositInsuranceBooksAndSolvency ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
-  WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV
+  WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
+  DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧ DepositInsuranceBooksAndSolvencyNV
 
 end Percolator.Core.Audit

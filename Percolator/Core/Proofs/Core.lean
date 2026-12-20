@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.Core
 import Percolator.Core.Abi.Fixtures
 import Percolator.Core.Proofs.Withdraw
+import Percolator.Core.Proofs.Cash
 import Percolator.Verify.RefineWindDown
 import Percolator.Verify.AbstractSimpleSpecs
 import LeanSVM.Verify.WitnessAuto
@@ -9,12 +10,11 @@ import LeanSVM.Verify.WitnessAuto
 # Percolator.Core.Proofs.Core
 
 Kernel-pure proofs for REAL compiled `Percolator.Core.dispatch`:
-1. `VerifiedHandler` extractors (`bounded`, `safe`, `verify_prefix`) for
-   `startWindDownHandler` (Op 14), `clearMatcherHandler` (Op 22 clear), and
-   `bindMatcherHandler` (Op 22 bind).
+1. `VerifiedHandler` safety extractors (`startWindDown_safe`, `clearMatcher_safe`,
+   `bindMatcher_safe`) for Op 14 and Op 22.
 2. Direct refinement of `startWindDownHandler` to REAL `Percolator.Core.dispatch`.
-3. Proofs of all 4 user promises and 4 concrete existential (`∃`) non-vacuity
-   witnesses (`audit_complete : Percolator.Core.Audit.AllPromises`).
+3. Proofs of all `Percolator.Core.Audit` user promises and concrete existential (`∃`)
+   non-vacuity witnesses (`audit_complete : Percolator.Core.Audit.AllPromises`).
 -/
 namespace Percolator.Core.Proofs
 
@@ -1073,12 +1073,18 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises :=
    withdrawCollateralBooksAndOwner_proved,
    withdrawCollateralIMAtCurrentMarks_proved,
    withdrawCollateralRejectsUnsigned_proved,
+   depositCollateralBooksAndOwner_proved,
+   depositCollateralRejectsUnsigned_proved,
+   depositInsuranceBooksAndSolvency_proved,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
    setMatcherOwnerOnlyNV_proved,
    setMatcherRejectsUnsignedNV_proved,
    withdrawCollateralBooksAndOwnerNV_proved,
    withdrawCollateralIMAtCurrentMarksNV_proved,
-   withdrawCollateralRejectsUnsignedNV_proved⟩
+   withdrawCollateralRejectsUnsignedNV_proved,
+   depositCollateralBooksAndOwnerNV_proved,
+   depositCollateralRejectsUnsignedNV_proved,
+   depositInsuranceBooksAndSolvencyNV_proved⟩
 
 end Percolator.Core.Proofs

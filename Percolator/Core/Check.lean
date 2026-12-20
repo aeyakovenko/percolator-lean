@@ -1,9 +1,12 @@
 import Percolator.Core.Impl.Core
 import Percolator.Core.Impl.Withdraw
+import Percolator.Core.Impl.Cash
 import Percolator.Core.Audit.Core
 import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Audit.Cash
 import Percolator.Core.Proofs.Core
 import Percolator.Core.Proofs.Withdraw
+import Percolator.Core.Proofs.Cash
 import Percolator.Core.Abi.Core
 import Percolator.AuditChecker
 import LeanSVM.Verify.Hygiene
