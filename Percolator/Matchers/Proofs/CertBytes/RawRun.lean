@@ -3,7 +3,7 @@ import LeanSVM.Verify.Hygiene
 
 /-
   Direct kernel execution of the certified instruction array (`lean-svm#127`, `#339`).
-  A concrete run is evaluated by `decide +kernel`; `rawOutcome_of_run` carries it to the literal
+  A concrete run is evaluated by `decide +kernel`, and `rawOutcome_of_run` carries it to the literal
   `.text` bytes through `assemble_sound`, with no source-level (`MatcherFrontendTcb`) premise.
   `runStaysIn` confines every store to non-account memory or one window `[lo, hi)`.
 -/

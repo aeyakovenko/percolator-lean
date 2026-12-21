@@ -762,6 +762,15 @@ theorem matcher_elf_empty_ix_raw_rejects :
   exact machineRun_mem_of_runStaysIn (lo := 0) (hi := 0) hAcc (by omega) 40 (initState x)
     (by decide +kernel)
 
+/-- The empty-instruction reject again, by running `rawMachineRun` on the literal `.text` bytes. -/
+theorem matcher_elf_empty_ix_bytes_run :
+    let s := serializeTxWithRodata 0 ByteArray.empty { accts := fun _ => none } [] [] ByteArray.empty
+      wPid defaultCpiHandler sbpfInitStackSp
+    let z := LeanSVM.SBPF.AssembleSound.rawMachineRun fullCert.elfReplay.textChunk.bytes ByteArray.empty 20
+      (initState (Input.ofSvmState ACC_MEM_LO s s.stackSp 0 (fun _ => False)))
+    z.status = .halted ∧ z.regs Reg.r0 = Err.invalidInstructionData := by
+  decide +kernel
+
 end Percolator.Verify.TypedCertifiedMatcherBytes
 
 open Lean Elab Command in
