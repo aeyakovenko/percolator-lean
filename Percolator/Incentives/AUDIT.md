@@ -121,7 +121,9 @@ lake build --wfail \
    2-target PDA witness `GlobalIssuanceCapNV`). `Op 3` enforces single-claim per checkpoint; standalone
    `Op3ClaimEpochForward` proves forward liveness given SPL/overflow/remaining-cap premises
    (`totalMinted + payout ≤ epochMintCap`, `payout < 2^64`), while **`PoolScoreLedger`** proves inductively from
-   `Op 1` (`chks = []`) across monotonic slot advances and ALL ops `0..8` + unknown/empty that
+   `Op 1` (`chks = []`, under the explicit Op 1 init premises `pid ≠ systemProgId`, no pre-existing matching epoch
+   pool, and no pre-existing matching unclaimed checkpoint) across monotonic slot advances and ALL ops `0..8` +
+   unknown/empty that
    `totalMinted * totalScore + (∑ k.epochScore) * epochMintCap ≤ totalScore * epochMintCap`, discharging the
    remaining-cap (and `payout < 2^64`) premises automatically in **`Op3ClaimEpochForwardFromLedger`**.
 
