@@ -30,8 +30,8 @@ Live leg operations scan the 8 fixed slots directly via `leg.active` without mut
   lamports and native wSOL accounts hold `splAmount < lamports` (carried inductively by
   `CoreAuditReachable`, never re-assumed per step). Classic SPL Token v1 transfer semantics.
 - **`matcherCtxZeroAtExit` (Op 23 fallback only):** Non-Agave matcher-CPI hypothesis needed only
-  when pre-state `matcherCtx` is all-zero (when pre-state `matcherCtx` has any nonzero byte,
-  `CpiPolicyAgave` alone suffices under real Agave `assign` semantics). -/
+  when pre-state `matcherCtx` is all-zero (when pre-state `matcherCtx` has any nonzero byte, the
+  pinned `CpiPolicyAgave` model alone suffices). -/
 namespace Percolator.Core.Audit
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto

@@ -137,8 +137,8 @@ theorem coreGenesisInit_establishes {w : TypedWorld} {c0 c1 : Chain}
       remain on raw `LedgerTrace.external` with its explicit `token` premise).
     * `core`: any of the 21 live Core ops (`DirectOp`, classic-SPL or Token-2022 `TokenOp`,
       `InitDex` with non-native mint / positive rent, `Liquidate` across all modes and both token
-      programs, or `TradeWithMatcher` when EITHER pre-state `matcherCtx` has a nonzero byte (pure
-      Agave `assign` rule) OR `MatcherCtxZeroAtExit` holds). -/
+      programs, or `TradeWithMatcher` when EITHER pre-state `matcherCtx` has a nonzero byte (under
+      the pinned `CpiPolicyAgave` model) OR `MatcherCtxZeroAtExit` holds). -/
 inductive CorePostGenesisTrace (w : TypedWorld) (c1 : Chain) : List StepRec → Chain → Prop where
   | start : CorePostGenesisTrace w c1 [] c1
   | idle {log c next} (tr : CorePostGenesisTrace w c1 log c) (same : next.accts = c.accts) :

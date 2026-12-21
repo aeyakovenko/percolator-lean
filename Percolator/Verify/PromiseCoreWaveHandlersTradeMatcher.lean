@@ -548,7 +548,7 @@ open LeanSVM.Verify.CpiInvokeAuto in
     account and then CPI-ing the new owner to write nonzero bytes before returning. Hence
     `MatcherCtxZeroAtExit` is an extra matcher-CPI assumption beyond `CpiPolicyAgave` (needed only
     when pre-state `matcherCtx` is all-zero, whereas when pre-state `matcherCtx` has at least one
-    nonzero byte, `CpiPolicyAgave` alone suffices under Agave). Vacuously satisfied by
+    nonzero byte, the pinned `CpiPolicyAgave` model alone suffices). Vacuously satisfied by
     `defaultCpiHandler`. -/
 def MatcherCtxZeroAtExit (progId : Pubkey) (h : VerifyCpiHandler) : Prop :=
   ∀ mem mem' inv,
