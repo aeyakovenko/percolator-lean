@@ -21,123 +21,6 @@ open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit Percolator
 open Percolator.Verify.PromiseLinkedCoreCpi Percolator.Verify.AbstractVaultSpecs
 open Percolator.Verify.TypedChainComposition
 
-private theorem memReadU64_eq_byte' {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
-    (h : memReadU64 m1 p1 = memReadU64 m2 p2) {k : Nat} (hk : k < 8) :
-    m1 (p1 + UInt64.ofNat k) = m2 (p2 + UInt64.ofNat k) := by
-  have h1 := HandlerCpiWriteback.u64ToLeBytes_readU64_get { SvmState.empty with mem := m1 } p1 k hk
-  have h2 := HandlerCpiWriteback.u64ToLeBytes_readU64_get { SvmState.empty with mem := m2 } p2 k hk
-  have hRd : { SvmState.empty with mem := m1 }.readU64 p1 = { SvmState.empty with mem := m2 }.readU64 p2 := by
-    rw [← memReadU64_eq_readU64, ← memReadU64_eq_readU64]
-    exact h
-  have hEq : (u64ToLeBytes ({ SvmState.empty with mem := m1 }.readU64 p1))[k]? =
-      (u64ToLeBytes ({ SvmState.empty with mem := m2 }.readU64 p2))[k]? :=
-    congrArg (fun x => (u64ToLeBytes x)[k]?) hRd
-  exact Option.some.inj (h1.symm.trans (hEq.trans h2))
-
-private theorem memReadPubkey_eq_byte' {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
-    (h : memReadPubkey m1 p1 = memReadPubkey m2 p2) {k : Nat} (hk : k < 32) :
-    m1 (p1 + UInt64.ofNat k) = m2 (p2 + UInt64.ofNat k) := by
-  have h0 : memReadU64 m1 p1 = memReadU64 m2 p2 := congrArg Pubkey.w0 h
-  have h1 : memReadU64 m1 (p1 + 8) = memReadU64 m2 (p2 + 8) := congrArg Pubkey.w1 h
-  have h2 : memReadU64 m1 (p1 + 16) = memReadU64 m2 (p2 + 16) := congrArg Pubkey.w2 h
-  have h3 : memReadU64 m1 (p1 + 24) = memReadU64 m2 (p2 + 24) := congrArg Pubkey.w3 h
-  have hAdd (p : UInt64) (off : Nat) (hLe : off ≤ k) :
-      p + UInt64.ofNat off + UInt64.ofNat (k - off) = p + UInt64.ofNat k := by
-    rw [UInt64.add_assoc, ← UInt64.ofNat_add, Nat.add_sub_of_le hLe]
-  by_cases c0 : k < 8
-  · exact memReadU64_eq_byte' h0 c0
-  · by_cases c1 : k < 16
-    · have := memReadU64_eq_byte' h1 (k := k - 8) (by omega)
-      simpa only [show (8 : UInt64) = UInt64.ofNat 8 from rfl, hAdd p1 8 (by omega), hAdd p2 8 (by omega)] using this
-    · by_cases c2 : k < 24
-      · have := memReadU64_eq_byte' h2 (k := k - 16) (by omega)
-        simpa only [show (16 : UInt64) = UInt64.ofNat 16 from rfl, hAdd p1 16 (by omega), hAdd p2 16 (by omega)] using
-          this
-      · have := memReadU64_eq_byte' h3 (k := k - 24) (by omega)
-        simpa only [show (24 : UInt64) = UInt64.ofNat 24 from rfl, hAdd p1 24 (by omega), hAdd p2 24 (by omega)] using
-          this
-
-private theorem resolved_writable_mem_infos' {mem : UInt64 → UInt8} {inv : CpiInvocation}
-    {resolved : List CpiAccountInfo} (hPriv : cpiPrivilegesValid mem inv = true)
-    (hRes : resolveCpiInfos mem inv = some resolved) {a : CpiAccountInfo} (ha : a ∈ resolved)
-    (hWr : cpiMetaAllowsWrite mem inv a = true) : a ∈ inv.infos := by
-  have hSub := resolveCpiInfos_mem_subset hRes a ha
-  unfold cpiInfoPool at hSub
-  rcases List.mem_append.mp hSub with hIn | hExec
-  · exact hIn
-  · unfold cpiExecSlotInfos at hExec
-    obtain ⟨cs0, hCs0Mem, _⟩ := List.mem_map.mp hExec
-    have hNonEmpty : inv.callerSlots.isEmpty = false := by
-      cases hL : inv.callerSlots with
-      | nil => simp [hL] at hCs0Mem
-      | cons _ _ => rfl
-    unfold cpiMetaAllowsWrite at hWr
-    cases hBad : (!(cpiCallerPrivileges inv.callerSlotPrivileges mem a).2 ||
-        inv.metasLen == 0 || inv.metasPtr == 0) with
-    | true => simp [hBad] at hWr
-    | false =>
-      simp only [hBad, Bool.false_eq_true, ↓reduceIte, List.any_eq_true, Bool.and_eq_true] at hWr
-      obtain ⟨m, hmMem, hmWr, hmEq⟩ := hWr
-      have hNz : inv.metasLen ≠ 0 := fun h0 => by simp [h0] at hBad
-      have hAll := (((cpiMetasResolveOk_eq_true_iff mem inv).mp hPriv).2.2.2 hNz).2
-      simp only [hNonEmpty, Bool.false_eq_true, ↓reduceIte] at hAll
-      have hGood := hAll m hmMem
-      cases hLk : cpiCallerSlotLookup mem inv m.pubkeyPtr with
-      | none => simp [hLk] at hGood
-      | some cs =>
-        rw [hLk] at hGood
-        obtain ⟨hHasInfo, hWrOk, _⟩ := hGood
-        simp only [hmWr, Bool.not_true, Bool.false_or, Bool.and_eq_true, Bool.not_eq_true'] at hWrOk
-        simp only [hWrOk.2, Bool.false_eq_true, false_or, Option.isSome_iff_exists] at hHasInfo
-        obtain ⟨info0, hFind0⟩ := hHasInfo
-        have hEq0 := List.find?_some hFind0
-        have hFoundKey : memReadPubkey mem info0.keyPtr = memReadPubkey mem a.keyPtr :=
-          ((memEq32_iff_memReadPubkey ..).mp hEq0).trans
-            ((memEq32_iff_memReadPubkey ..).mp hmEq).symm
-        unfold resolveCpiInfos at hRes
-        have hGo : ∀ (xs : List CpiAccountMeta) (ys : List CpiAccountInfo),
-            resolveKeys (cpiInfoKey mem) (cpiInfoPool inv) (xs.map (cpiMetaKey mem)) = some ys →
-            a ∈ ys → ∃ m0, resolveKey (cpiInfoKey mem) (cpiInfoPool inv) (cpiMetaKey mem m0) = some a := by
-          intro xs
-          induction xs with
-          | nil =>
-            intro ys h hy
-            simp [resolveKeys] at h
-            subst h
-            cases hy
-          | cons x xs ih =>
-            intro ys h hy
-            simp only [List.map_cons, resolveKeys] at h
-            cases h1 : resolveKey (cpiInfoKey mem) (cpiInfoPool inv) (cpiMetaKey mem x) with
-            | none => simp [h1] at h
-            | some r =>
-              cases h2 : resolveKeys (cpiInfoKey mem) (cpiInfoPool inv) (xs.map (cpiMetaKey mem)) with
-              | none => simp [h1, h2] at h
-              | some rs =>
-                simp only [h1, h2, Option.some.injEq] at h
-                subst h
-                rcases List.mem_cons.mp hy with rfl | hmem
-                · exact ⟨x, h1⟩
-                · exact ih rs h2 hmem
-        obtain ⟨m0, hRk0⟩ := hGo _ _ hRes ha
-        unfold resolveKey at hRk0
-        have hBeq := List.find?_some hRk0
-        have hM0Key : memReadPubkey mem a.keyPtr = memReadPubkey mem m0.pubkeyPtr :=
-          @beq_iff_eq Pubkey instBEqOfDecidableEq _ |>.mp hBeq
-        have hMatch0 : @BEq.beq Pubkey instBEqOfDecidableEq (cpiInfoKey mem info0) (cpiMetaKey mem m0) = true :=
-          (@beq_iff_eq Pubkey instBEqOfDecidableEq _).mpr (hFoundKey.trans hM0Key)
-        cases hIn : resolveKey (cpiInfoKey mem) inv.infos (cpiMetaKey mem m0) with
-        | none =>
-          unfold resolveKey at hIn
-          have hNone := List.find?_eq_none.mp hIn info0 (List.mem_of_find?_eq_some hFind0)
-          exact absurd hMatch0 hNone
-        | some b =>
-          unfold resolveKey at hIn
-          unfold cpiInfoPool at hRk0
-          rw [List.find?_append, hIn] at hRk0
-          have hEqAB : b = a := Option.some.inj hRk0
-          exact hEqAB ▸ List.mem_of_find?_eq_some hIn
-
 private abbrev Slots (c : Chain) (metas : List TxAccMeta) (signers : List Pubkey)
     (ix : ByteArray) (pid : Pubkey) := TxSlotBundle c metas signers ix pid 7
 
@@ -190,34 +73,6 @@ private theorem memWriteU64_inside' (m : UInt64 → UInt8) (p : UInt64) (v : UIn
     rfl
   · simp only [show UInt64.ofNat 7 = 7 from rfl, beq_self_eq_true, ↓reduceIte]
     rfl
-
-private theorem storeU64_dirtyData' {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (b : Slots c metas signers ix pid)
-    (nd : ∀ i, b.nonDup i = true) {idx : Fin 7} (hIdx : idx ∈ ([1, 0] : List (Fin 7)))
-    {off : UInt64} (hFit : off.toNat + 8 ≤ (b.acct idx).data.size) {v : UInt64} {s s' : SvmState}
-    (hSt : storeU64 (b.dataPtr idx.val) off v s = .ok () s') :
-    MemStackOr s s' (TxCommitFrame.dirtyData b [1, 0]) := by
-  have sf := Token2022Transfer.SlotPtrFacts.of b (nd idx)
-  have hSfLo := sf.lo
-  have hSfData := sf.dataEq
-  have hSfHi := sf.hi
-  have hStLeAcc : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
-  have hSzNat : (UInt64.ofNat (b.acct idx).data.size).toNat = (b.acct idx).data.size := by
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-  have hSpan : SpanValid (b.dataPtr idx.val) (UInt64.ofNat (b.acct idx).data.size) :=
-    ⟨by omega, by omega⟩
-  have hSzLe : (UInt64.ofNat (b.acct idx).data.size).toNat ≤ (b.acct idx).data.size := by omega
-  have h8 : (8 : UInt64).toNat = 8 := rfl
-  have hFitSz : off.toNat + (8 : UInt64).toNat ≤ (UInt64.ofNat (b.acct idx).data.size).toNat := by
-    omega
-  have hSW : StructMemWrites (b.dataPtr idx.val) [⟨off, 8⟩] s s' :=
-    StructMemWrites.of_writesWithin_span
-      (WritesWithin.storeU64 (b.dataPtr idx.val) off v (by
-        have hOffNW : (b.dataPtr idx.val + off).toNat = (b.dataPtr idx.val).toNat + off.toNat :=
-          u64_add_toNat_noWrap (by omega)
-        omega)) hSt
-  unfold TxCommitFrame.dirtyData
-  exact b.dirty_of_fieldWrite (nd idx) (List.mem_map_of_mem hIdx) hSpan hSzLe hFitSz hSW
 
 private theorem nested_rejects_tok22' {pid core : Pubkey} (hCore22 : core ≠ splToken2022ProgId)
     (mem : UInt64 → UInt8) (inv : CpiInvocation)
@@ -521,9 +376,9 @@ private theorem core_vault4_pid_slot_bytes {pid core : Pubkey} {mem proposed : U
     have hS0Pre : MemStackOr b.sPre s0 (TxCommitFrame.dirtyData b [1, 0]) := fun y _ =>
       hs0 ▸ congrFun (b.sPreCpi_mem cs.cpiHandler) y
     have hPreMid : MemStackOr b.sPre sMid (TxCommitFrame.dirtyData b [1, 0]) :=
-      ((hS0Pre.trans_same (storeU64_dirtyData' b nd (idx := 1) (by decide) (hM1.symm ▸ hStFit) hSt1)).trans_same
-        (storeU64_dirtyData' b nd (idx := 0) (by decide) (hD0.symm ▸ hDexFit) hSt2)).trans_same
-        (storeU64_dirtyData' b nd (idx := 0) (by decide) (hD0.symm ▸ by decide) hSt3)
+      ((hS0Pre.trans_same (storeU64_dirtyData b nd (idx := 1) (by decide) (hM1.symm ▸ hStFit) hSt1)).trans_same
+        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ hDexFit) hSt2)).trans_same
+        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ by decide) hSt3)
     rcases auth.tokenProgram with hTokV1 | hTok22
     · have e := transfer_effect_user_post b nd hTokV1 hPolCs hPreMid
         (by decide) (by decide) hCpiS hCalS hPrivS ⟨hSpLo, hSpHi⟩ hXfer
@@ -579,9 +434,9 @@ private theorem core_vault4_pid_slot_bytes {pid core : Pubkey} {mem proposed : U
     have hS0Pre : MemStackOr b.sPre s0 (TxCommitFrame.dirtyData b [1, 0]) := fun y _ =>
       hs0 ▸ congrFun (b.sPreCpi_mem cs.cpiHandler) y
     have hPreMid : MemStackOr b.sPre sMid (TxCommitFrame.dirtyData b [1, 0]) :=
-      ((hS0Pre.trans_same (storeU64_dirtyData' b nd (idx := 1) (by decide) (hM1.symm ▸ hStFit) hSt1)).trans_same
-        (storeU64_dirtyData' b nd (idx := 0) (by decide) (hD0.symm ▸ hDexFit) hSt2)).trans_same
-        (storeU64_dirtyData' b nd (idx := 0) (by decide) (hD0.symm ▸ by decide) hSt3)
+      ((hS0Pre.trans_same (storeU64_dirtyData b nd (idx := 1) (by decide) (hM1.symm ▸ hStFit) hSt1)).trans_same
+        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ hDexFit) hSt2)).trans_same
+        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ by decide) hSt3)
     rcases auth.tokenProgram with hTokV1 | hTok22
     · have e := (transfer_effect_signed b nd (src := 5) (dst := 3) (mint := 4)
         (auth := 5) (by decide) hTokV1 hPreMid (by decide) (by decide)
@@ -806,7 +661,7 @@ private theorem commitOne_preserves_acc_mem {origMem curMem : UInt64 → UInt8} 
               rw [u64_add_ofNat_toNat_noWrap (by omega)]
               omega
             exact (hCsEq _ (by omega) (by omega)).trans
-              ((memReadU64_eq_byte' (hLenCs.trans hLenOrig.symm) hOff).trans (congrArg origMem hXEq))
+              ((memReadU64_eq_byte (hLenCs.trans hLenOrig.symm) hOff).trans (congrArg origMem hXEq))
           · rw [memPatchRange_outside _ _ _ _ _ _ hInLen, memPatchRange_outside _ _ _ _ _ _ hInfOut]
             by_cases hInOwn : inSpanNat info.ownerPtr 32 x
             · have hInOwn' : info.ownerPtr.toNat ≤ x.toNat ∧ x.toNat < info.ownerPtr.toNat + 32 := hInOwn
@@ -824,7 +679,7 @@ private theorem commitOne_preserves_acc_mem {origMem curMem : UInt64 → UInt8} 
                 rw [u64_add_ofNat_toNat_noWrap (by omega)]
                 omega
               exact (hCsEq _ (by omega) (by omega)).trans
-                ((memReadPubkey_eq_byte' hOwnCs hOff).trans (congrArg origMem hXEq))
+                ((memReadPubkey_eq_byte hOwnCs hOff).trans (congrArg origMem hXEq))
             · rw [memPatchRange_outside _ _ _ _ _ _ hInOwn]
               exact hCur
 
@@ -912,7 +767,7 @@ theorem real_core_preserves_pid_acc_mem {pid core : Pubkey} {mem : UInt64 → UI
         | false =>
           by_cases hWr : cpiMetaAllowsWrite mem inv r0 = true
           · have hR0In : r0 ∈ inv.infos :=
-              resolved_writable_mem_infos' hPriv hRes (hR0' ▸ List.getElem_mem _) hWr
+              resolved_writable_mem_infos hPriv hRes (hR0' ▸ List.getElem_mem _) hWr
             have hNdIdx : (allSpecs[idx]'(by simpa using huS)).isDup = false := hS0' ▸ hDup
             refine commitOne_preserves_acc_mem (cs := cs) (hCl.1 r0 hR0In) hXAcc hCm ?_
             by_cases hOwnP : memReadPubkey mem r0.ownerPtr = pid

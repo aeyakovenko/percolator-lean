@@ -22,7 +22,7 @@ open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit Percolator
 open Percolator.Verify.PromiseLinkedCoreCpi Percolator.Verify.AbstractVaultSpecs
 open Percolator.Verify.TypedChainComposition
 
-private theorem resolved_writable_mem_infos {mem : UInt64 → UInt8} {inv : CpiInvocation}
+theorem resolved_writable_mem_infos {mem : UInt64 → UInt8} {inv : CpiInvocation}
     {resolved : List CpiAccountInfo} (hPriv : cpiPrivilegesValid mem inv = true)
     (hRes : resolveCpiInfos mem inv = some resolved) {a : CpiAccountInfo} (ha : a ∈ resolved)
     (hWr : cpiMetaAllowsWrite mem inv a = true) : a ∈ inv.infos := by
@@ -103,7 +103,7 @@ private theorem resolved_writable_mem_infos {mem : UInt64 → UInt8} {inv : CpiI
           have hEqAB : b = a := Option.some.inj hRk0
           exact hEqAB ▸ List.mem_of_find?_eq_some hIn
 
-private theorem memReadU64_eq_byte {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
+theorem memReadU64_eq_byte {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
     (h : memReadU64 m1 p1 = memReadU64 m2 p2) {k : Nat} (hk : k < 8) :
     m1 (p1 + UInt64.ofNat k) = m2 (p2 + UInt64.ofNat k) := by
   have h1 := HandlerCpiWriteback.u64ToLeBytes_readU64_get { SvmState.empty with mem := m1 } p1 k hk
@@ -116,7 +116,7 @@ private theorem memReadU64_eq_byte {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
     congrArg (fun x => (u64ToLeBytes x)[k]?) hRd
   exact Option.some.inj (h1.symm.trans (hEq.trans h2))
 
-private theorem memReadPubkey_eq_byte {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
+theorem memReadPubkey_eq_byte {m1 m2 : UInt64 → UInt8} {p1 p2 : UInt64}
     (h : memReadPubkey m1 p1 = memReadPubkey m2 p2) {k : Nat} (hk : k < 32) :
     m1 (p1 + UInt64.ofNat k) = m2 (p2 + UInt64.ofNat k) := by
   have h0 : memReadU64 m1 p1 = memReadU64 m2 p2 := congrArg Pubkey.w0 h
@@ -745,7 +745,7 @@ private theorem nested_rejects_tok22 {pid core : Pubkey}
       intro h0
       cases h0
 
-private theorem storeU64_dirtyData {c : Chain} {metas : List TxAccMeta}
+theorem storeU64_dirtyData {c : Chain} {metas : List TxAccMeta}
     {signers : List Pubkey} {ix : ByteArray} {core : Pubkey}
     (b : TxSlotBundle c metas signers ix core 7) (nd : ∀ i : Fin 7, b.nonDup i = true)
     {idx : Fin 7} (hIdx : idx ∈ ([1, 0] : List (Fin 7))) {off v : UInt64} {s1 s2 : SvmState}
