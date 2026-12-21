@@ -220,13 +220,16 @@ def AdapterCrankGuardAndClamp : Prop :=
         f0.conf.toNat ≤ f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat) ∧
       ((a0.flags &&& FLAG_HYBRID_AH) ≠ 0 →
         (c.acctOrEmpty adp.key).data.size = AdpOff.hybridSize.toNat ∧
-        ((∃ pubId : UInt64, pubId ≠ 0xffffffffffffffff ∧ a0.lastBaseId < pubId + 1 ∧
-            (a0.feedType = FEED_CUSTOM →
-              FeedOff.size.toNat ≤ (c.acctOrEmpty feed.key).data.size ∧
-              f0.magic = MAGIC_FEED ∧ f0.publishSlot = pubId ∧
-              f0.publishSlot ≤ c.slot ∧ (c.slot - f0.publishSlot) ≤ a0.maxFeedAge ∧
-              0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
-              f0.conf.toNat ≤ f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat)) ∨
+        (((a0.feedType = FEED_CUSTOM →
+            FeedOff.size.toNat ≤ (c.acctOrEmpty feed.key).data.size ∧
+            f0.magic = MAGIC_FEED ∧
+            f0.publishSlot ≠ 0xffffffffffffffff ∧
+            a0.lastBaseId < f0.publishSlot + 1 ∧
+            f0.publishSlot ≤ c.slot ∧ (c.slot - f0.publishSlot) ≤ a0.maxFeedAge ∧
+            0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
+            f0.conf.toNat ≤ f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat) ∧
+          (a0.feedType ≠ FEED_CUSTOM →
+            ∃ pubId : UInt64, pubId ≠ 0xffffffffffffffff ∧ a0.lastBaseId < pubId + 1)) ∨
           (a0.lastBaseId ≠ 0 ∧ a0.lastValidBaseSlot ≤ c.slot ∧
            c.slot - a0.lastValidBaseSlot ≤ byteArrayReadU64 mData MktOff.maxStaleness.toNat ∧
            0 < a0.ewmaPrice))) ∧

@@ -333,8 +333,12 @@ def EwmaCrankRejectsTerminatedOrSpoofed : Prop :=
        (liveFeed.key ≠ e0.liveFeed ∨
         (c.acctOrEmpty liveFeed.key).owner ≠ e0.liveFeedOwner ∨
         (isEmpty = true ∧ e0.feedKind = FEED_CUSTOM ∧
-          (c.slot < f0.publishSlot ∨
+          ((c.acctOrEmpty liveFeed.key).data.size < FeedOff.size.toNat ∨
+           f0.magic ≠ MAGIC_FEED ∨
+           c.slot < f0.publishSlot ∨
            e0.maxFeedAge < c.slot - f0.publishSlot ∨
+           f0.price = 0 ∨
+           MAX_PRICE < f0.price ∨
            f0.price.toNat * e0.maxConfBps.toNat / BPS_DEN.toNat < f0.conf.toNat))))) →
     (∃ e t, ewmaDispatchWith c pid ms sg ix cpiH = .err e t ∧ t.cpiTrace = []) ∧
     ewmaOk c pid ms sg ix = false ∧

@@ -942,7 +942,7 @@ theorem adapterCrankGuardAndClamp_proved : AdapterCrankGuardAndClamp := by
                                  exact h2)
             refine ⟨hSz328, ?_⟩
             rcases hDisj with ⟨_, hPosRaw, hBCT, pubId, hNeMax, hLtId, hPubC⟩ | ⟨h0, hNz, hSl, hHor⟩
-            · refine Or.inl ⟨pubId, hNeMax, hULid ▸ hLtId, fun hC => ?_⟩
+            · refine Or.inl ⟨fun hC => ?_, fun _ => ⟨pubId, hNeMax, hULid ▸ hLtId⟩⟩
               obtain ⟨hFSz, hFM, hPub, hAge, hPPos, hPMax, _, hBCIff⟩ := hCust hC (Or.inr hPosRaw)
               have hFSz32 : FeedOff.size.toNat = 32 := rfl
               have hFSlEq : u.readU64 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c
@@ -969,7 +969,10 @@ theorem adapterCrankGuardAndClamp_proved : AdapterCrankGuardAndClamp := by
                 simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
                 exact h1.trans (by rw [show FeedOff.publishSlot = UInt64.ofNat 24 from rfl]
                                    exact h2)
-              exact ⟨hFSz, hFM, (hFSlEq ▸ hPubC hC).symm, hPub, hAge, hPPos, hPMax, hBCIff.mp hBCT⟩
+              have hPubEq : pubId = (readCustomFeed (c.acctOrEmpty feed.key).data).publishSlot :=
+                hFSlEq ▸ hPubC hC
+              exact ⟨hFSz, hFM, hPubEq ▸ hNeMax, hPubEq ▸ hULid ▸ hLtId,
+                hPub, hAge, hPPos, hPMax, hBCIff.mp hBCT⟩
             · have hUMktStale : u.readU64 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c
                   (adp :: mkt :: feed :: oracPda :: percProg :: rest) sg) 1) + MktOff.maxStaleness) =
                   byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxStaleness.toNat := by

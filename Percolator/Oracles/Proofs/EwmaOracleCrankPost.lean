@@ -823,10 +823,14 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
           · exact hBadF hLF
           · exact hBadFO hLFO
           · rcases hLiveOrAh with ⟨_, hCF⟩ | ⟨hNotEmp, _⟩
-            · obtain ⟨_, _, hPub, hAge, _, _, hConf, _⟩ := hCF hCust
-              rcases hBadCF with hFut | hStale | hWide
+            · obtain ⟨hFSz, hFM, hPub, hAge, hPPos, hPMax, hConf, _⟩ := hCF hCust
+              rcases hBadCF with hBadSz | hBadMag | hFut | hStale | hPZero | hPOver | hWide
+              · omega
+              · exact hBadMag hFM
               · exact absurd (UInt64.lt_of_lt_of_le hFut hPub) (UInt64.lt_irrefl _)
               · exact absurd (UInt64.lt_of_lt_of_le hStale hAge) (UInt64.lt_irrefl _)
+              · exact absurd (hPZero ▸ hPPos) (UInt64.lt_irrefl _)
+              · exact absurd (UInt64.lt_of_lt_of_le hPOver hPMax) (UInt64.lt_irrefl _)
               · omega
             · rw [hEmp] at hNotEmp
               exact Bool.noConfusion hNotEmp
@@ -1063,10 +1067,14 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
               · rfl
             have hPosRp : 0 < rp := of_decide_eq_true (Bool.and_eq_true_iff.mp hLiveT).1
             have hLcT : lc = true := (Bool.and_eq_true_iff.mp hLiveT).2
-            obtain ⟨_, _, hPubLe, hAgeLe, _, _, hRawEq, hConfEq⟩ := hCustPF hPosRp hCust
-            rcases hBadCF with hFut | hStale | hWide
+            obtain ⟨hFSz, hFM, hPubLe, hAgeLe, hPPos, hPMax, hRawEq, hConfEq⟩ := hCustPF hPosRp hCust
+            rcases hBadCF with hBadSz | hBadMag | hFut | hStale | hPZero | hPOver | hWide
+            · omega
+            · exact hBadMag hFM
             · exact absurd (UInt64.lt_of_lt_of_le hFut hPubLe) (UInt64.lt_irrefl _)
             · exact absurd (UInt64.lt_of_lt_of_le hStale hAgeLe) (UInt64.lt_irrefl _)
+            · exact absurd (hPZero ▸ hPPos) (UInt64.lt_irrefl _)
+            · exact absurd (UInt64.lt_of_lt_of_le hPOver hPMax) (UInt64.lt_irrefl _)
             · simp only [hPosRp, ↓reduceIte] at hLC
               obtain ⟨maxC, sM, hM, hP⟩ := step_bind hLC
               cases hP
