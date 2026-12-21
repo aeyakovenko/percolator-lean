@@ -138,8 +138,8 @@ private theorem maxEpochPotU64_pos {r mv : UInt64} {s s' : SvmState}
         omega
       exact UInt64.lt_iff_toNat_lt.mpr hSumPos
 
-private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal : Bool)
-    {s0 s' : SvmState}
+theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal : Bool)
+    (pulled : UInt64) {s0 s' : SvmState}
     (hSp : StackRoom s0 64)
     (hAccC : ACC_MEM_LO.toNat ≤ (dataPtr cfg).toNat)
     (_hAccE : ACC_MEM_LO.toNat ≤ (dataPtr ep).toNat)
@@ -153,7 +153,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
     (hDisjCKE : spansDisjoint (dataPtr cfg) 408 (keyPtr ep) 32)
     (hMin1 : 1 ≤ s0.readU64 (dataPtr cfg + RewOff.minBatchQuote))
     (hRMax : s0.readU64 (dataPtr cfg + RewOff.reserveRateE6) ≤ MAX_RATE_E6)
-    (h : startEpochTail cfg ep mktTerminal 0 s0 = .ok () s') :
+    (h : startEpochTail cfg ep mktTerminal pulled s0 = .ok () s') :
     0 < s'.readU64 (dataPtr cfg + RewOff.activeQuote) ∧
     readPubkey s' (dataPtr cfg + RewOff.activeEpochAcc) = readPubkey s0 (keyPtr ep) ∧
     (∀ x, inSpan (dataPtr cfg) 408 x →
@@ -191,7 +191,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
   rw [hS5] at h
   rcases (bind_ok_iff ..).mp h with ⟨maxPot, sMax, hMp, h⟩
   have hMpPos : 0 < maxPot := maxEpochPotU64_pos hRMax hMp
-  have hTotPos : 0 < roll + 0 := by
+  have hTotPos : 0 < roll + pulled := by
     simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hFundB
     rcases hFundB with hGe | ⟨_, hGt⟩
     · exact UInt64.lt_iff_toNat_lt.mpr (by
@@ -215,8 +215,8 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
         obtain ⟨-, -, -, hSAdd⟩ := (checkedAdd64_ok_iff ..).mp hadd
         rw [hSAdd]
         exact mulDiv64_memStackOr (k := 56) hSp hmd
-  let isTermDust := mktTerminal && (decide (roll + 0 < minBatch) || (roll + 0 == 1))
-  let epochPot : UInt64 := if isTermDust || decide (roll + 0 ≤ maxPot) then roll + 0 else maxPot
+  let isTermDust := mktTerminal && (decide (roll + pulled < minBatch) || (roll + pulled == 1))
+  let epochPot : UInt64 := if isTermDust || decide (roll + pulled ≤ maxPot) then roll + pulled else maxPot
   have hEpPotPos : 0 < epochPot := by
     dsimp only [epochPot]
     split
@@ -241,7 +241,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
           pubkeyCopy (dataPtr cfg + RewOff.activeEpochAcc) (keyPtr ep)
           storeU64 (dataPtr cfg) RewOff.activeEpochId newId
           storeU64 (dataPtr cfg) RewOff.activeQuote epochPot
-          storeU64 (dataPtr cfg) RewOff.rolloverQuote (roll + 0 - epochPot)
+          storeU64 (dataPtr cfg) RewOff.rolloverQuote (roll + pulled - epochPot)
           log64 EVT_EPOCH_START newId epochPot vb endSlot) sVb = .ok () s' := by
     split at h
     · rcases (bind_ok_iff ..).mp h with ⟨vb, sVb, hVb, hRest⟩
@@ -342,7 +342,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
     |>.writeU64 (dataPtr ep + EpochOff.endSlot) endSlot
   let sLast := sC1.writeU64 (dataPtr cfg + RewOff.activeEpochId) newId
     |>.writeU64 (dataPtr cfg + RewOff.activeQuote) epochPot
-    |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + 0 - epochPot)
+    |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + pulled - epochPot)
   have hLogMem : s'.mem = sLast.mem := by
     unfold log64 at hLog
     cases hLog
@@ -430,7 +430,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
     rw [hLogMem]
     change (sC1.writeU64 (dataPtr cfg + RewOff.activeEpochId) newId
       |>.writeU64 (dataPtr cfg + RewOff.activeQuote) epochPot
-      |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + 0 - epochPot)).mem x = sE8.mem x
+      |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + pulled - epochPot)).mem x = sE8.mem x
     rw [mem_writeU64_outside_span _ _ _ _ (by omega) (hNotC _ 8 (by omega) (by omega)),
       mem_writeU64_outside_span _ _ _ _ (by omega) (hNotC _ 8 (by omega) (by omega)),
       mem_writeU64_outside_span _ _ _ _ (by omega) (hNotC _ 8 (by omega) (by omega))]
@@ -452,7 +452,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
         rw [hLogMem]
         change (sC1.writeU64 (dataPtr cfg + RewOff.activeEpochId) newId
           |>.writeU64 (dataPtr cfg + RewOff.activeQuote) epochPot
-          |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + 0 - epochPot)).mem x = sC1.mem x
+          |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + pulled - epochPot)).mem x = sC1.mem x
         unfold inSpan at hx
         rw [mem_writeU64_outside_span _ _ _ _ (by omega) (hNot8 _ _ (by omega) (by omega)),
           mem_writeU64_outside_span _ _ _ _ (by omega) (hNot8 _ _ (by omega) (by omega)),
@@ -476,7 +476,7 @@ private theorem startEpochTail_ledger_writes (cfg ep : AccountView) (mktTerminal
     rw [hLogMem]
     change (sC1.writeU64 (dataPtr cfg + RewOff.activeEpochId) newId
       |>.writeU64 (dataPtr cfg + RewOff.activeQuote) epochPot
-      |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + 0 - epochPot)).mem x = s0.mem x
+      |>.writeU64 (dataPtr cfg + RewOff.rolloverQuote) (roll + pulled - epochPot)).mem x = s0.mem x
     have hOutId : x.toNat < (dataPtr cfg + RewOff.activeEpochId).toNat ∨
         (dataPtr cfg + RewOff.activeEpochId).toNat + 24 ≤ x.toNat :=
       Classical.byContradiction fun hIn => hNotId (by
@@ -834,7 +834,7 @@ theorem startEpoch_ledger_step {c : Chain} {pid cfgKey : Pubkey} {ms : List TxAc
       decide), hAc0]
     exact hRMax
   obtain ⟨hActPosP, hAccEqP, hCfgRestP, hEpMagP, hEpSetP, hEpCfgP, hEpQpP, hEpTbP, hEpCbP, hEpCqP⟩ :=
-    startEpochTail_ledger_writes (S.slots.slotPtr 0) (S.slots.slotPtr 1) _
+    startEpochTail_ledger_writes (S.slots.slotPtr 0) (S.slots.slotPtr 1) _ 0
       (S.room (by decide)) (by omega) (by omega) ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
       hSpC.2 hSpE.2 hDisj01 hDisjKC hDisjKE hDisjCKE hMinPre hRMaxPre hTailRun
   have hFr := startEpochTail_memStackOr _ _ _ 0 (S.room (by decide)) hSpC.2 hSpE.2 hTailRun
