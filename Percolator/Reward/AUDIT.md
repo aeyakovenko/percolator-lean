@@ -13,23 +13,25 @@ An auditor only needs to read **the small Audit/ABI surface** (zero `Percolator.
    **`Percolator/Reward/Audit/RewardBase.lean`**, Op 0 / Op 2 specs in
    **`Percolator/Reward/Audit/RewardInitBid.lean`**, and forward liveness + reachable-state
    `Genesis` ledger specs in **`Percolator/Reward/Audit/RewardLiveness.lean`**) — all **14 formal
-   promises + 13 paired non-vacuity witnesses** (with `RewardLedgerReachableNV` witnessing both
-   `RewardLedgerReachable` and `ReachableClaimQuoteForwardLiveness` on a connected 5-step
-   Genesis-to-Claim lifecycle) stated directly over the REAL compiled
+   promises + 13 local non-vacuity witnesses** (with `RewardLedgerReachableNV` witnessing both
+   `RewardLedgerReachable` and `ReachableClaimQuoteForwardLiveness` on six connected transitions
+   including genesis) stated directly over the REAL compiled
    `Percolator.RewardModule.dispatch` covering **all 5 opcodes (`Op 0`–`Op 4`)** with **zero
    `Percolator.Core` imports**.
 2. **`Percolator/Reward/CrossAudit.lean`** (kept strictly outside `Percolator/Reward/Audit/` and
    never imported by `Reward/Audit/Reward.lean`) — the cross-program Core <-> Reward composition
-   contract (`FeeFundedStartEpochViaCore` + `FeeFundedStartEpochViaCoreNV`) composing
+   contract (`FeeFundedStartEpochViaCore` + 2 cross-program witnesses `FeeFundedStartEpochViaCoreNV`
+   and `FeeFundedLifecycleViaCoreNV`) composing
    `RewardModule` Op 1 (`StartEpoch`) and `RewardLedger` with `Percolator.Core`'s Audit contract
-   (`ClaimRewardBooksAndAuth`, Op 21 `ClaimReward`), including a concrete 2-level linked CPI
-   witness (`RewardModule.dispatch` -> `Percolator.Core.dispatch` -> SPL Token v1 `TransferChecked`)
-   that also satisfies `RewardFundedStartStep`.
+   (`ClaimRewardBooksAndAuth`, Op 21 `ClaimReward`), including concrete 2-level linked CPI
+   witnesses (`RewardModule.dispatch` -> `Percolator.Core.dispatch` -> SPL Token v1 `TransferChecked`)
+   that also satisfy `RewardFundedStartStep` and drive six connected transitions including genesis
+   through `ClaimQuote`.
 3. **`Percolator/Reward/Abi/Reward.lean`** — concrete canonical accounts and 16 real
    `Percolator.RewardModule.entrypoint` `#guard` checks covering all 5 opcodes (`Op 0`–`Op 4`).
 4. **This file (`Percolator/Reward/AUDIT.md`)** — plain-English map of all 14 local promises,
-   the Core <-> Reward cross-program promise, all 14 witnesses, trust assumptions, and what is
-   explicitly NOT audited.
+   the Core <-> Reward cross-program promise, all **15 witnesses** (13 local + 2 cross-program),
+   trust assumptions, and what is explicitly NOT audited.
 
 ---
 
@@ -259,8 +261,8 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
   `Percolator.RewardModule.dispatch` + `defaultCpiHandler`: given a settled epoch, a matching
   live receipt, bidder signature, `LocalTxSetup`, `RewardLive`, unconditional classic SPL Token v1
   ownership of `quoteMint` and `quoteVault` (`m0.owner = splTokenProgId ∧ v0.owner = splTokenProgId`),
-  and — when `pay > 0` — valid off-curve `rewAuth` PDA readiness (`RewPdaReady`: `isOffCurveBytes` +
-  `pdaDerive`) plus initialized classic SPL v1 `quoteVault`/`bidderQuoteTok`/`quoteMint` and
+  and — when `pay > 0` — valid off-curve `rewAuth` PDA readiness (`RewPdaReady`: `ed25519IsOffCurve` +
+  `expectedRewAuthPda`) plus initialized classic SPL v1 `quoteVault`/`bidderQuoteTok`/`quoteMint` and
   `dstTok.splAmount + pay < 2^64`, together with the exact ledger and overflow headroom
   (`SPL(quoteVault) ≥ active + rollover + pending`, `claimedBids + bidAmount ≤ totalBids`,
   `claimedQuote + pay ≤ quotePaid`, `quotePaid - claimedQuote ≤ pendingClaims`,
@@ -268,7 +270,8 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
   < 2^64`), `ClaimQuote` **succeeds** (`rewardOk = true`), pays **exactly** `batchPayoutNat` from
   `quoteVault` to `bidderQuoteTok`, updates `claimedBids`/`claimedQuote`/`pendingClaims`/
   `rolloverQuote`, reaps the receipt (`accts rec = none`) with 100% rent refund, and preserves an
-  exact 6-account frame. The paired witness exercises a concrete `pay > 0` claim.
+  exact frame (excluding 6 accounts for `pay > 0` and 4 accounts for `pay = 0`). The paired witness
+  exercises a concrete `pay > 0` claim.
 
 ### 13. `RewardLedgerReachable` (`Genesis` from `InitReward` Across All Ops)
 - **Theorem:** `Percolator.Reward.Proofs.rewardLedgerReachable_proved`
@@ -304,8 +307,8 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
   tx/SPL/PDA setup and overflow headroom (`rolloverQuote + dust < 2^64`, `bidder.lamports +
   rec.lamports < 2^64`, and `dstTok.splAmount + pay < 2^64` when `pay > 0`), `ClaimQuote`
   **succeeds** (`ClaimQuotePostOk`) with exact `batchPayoutNat` payout, receipt reap, 100% rent
-  refund, and exact 6-account frame.
-- **Core-Free Connected 5-Step Witness (`RewardLedgerReachableNV`):** Keeps `Percolator/Reward/Audit/`
+  refund, and exact frame (excluding 6 accounts for `pay > 0` and 4 accounts for `pay = 0`).
+- **Core-Free Connected Six-Transition Witness Including Genesis (`RewardLedgerReachableNV`):** Keeps `Percolator/Reward/Audit/`
   strictly 0-Core-import by funding Step 2 (`c1 -> c2`) via the abstract vault-credit CPI handler
   `fundedCreditCpi 40_000` (discharging `RewardFundedStartStep`), then stepping REAL compiled
   `Percolator.RewardModule.dispatch` from `InitReward` genesis (`c1`, `activeQuote = 0`) ->
@@ -353,7 +356,7 @@ Kept strictly outside `Percolator/Reward/Audit/` (so `Percolator/Reward/Audit/` 
     (directly feeding `RewardReachable.startEpochFunded`), and funding `activeQuote' = ep'.quotePot
     = quoteVault'.splAmount = 40_000` purely from Core fees while preserving `RewardLedger` and
     `dexSolvent`.
-  - **Connected Real Core-Funded 5-Step Genesis-to-Claim Lifecycle (`FeeFundedLifecycleViaCoreNV`,
+  - **Connected Real Core-Funded Six-Transition Lifecycle Including Genesis (`FeeFundedLifecycleViaCoreNV`,
     `feeFundedLifecycleViaCoreNV_proved`, Zero Stub):** Executes one connected chain trace starting
     from passing `InitReward` genesis (`c1`, `activeQuote = 0`, `rolloverQuote = 0`,
     `quoteVault.splAmount = 0`, `mkt.rewardAccrued = 40_000`, `dexSolvent`), stepping through the
