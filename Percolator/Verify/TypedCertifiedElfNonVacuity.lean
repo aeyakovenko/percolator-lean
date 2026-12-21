@@ -198,7 +198,7 @@ theorem direct_concrete_tx_halts_nonvacuous (progId : Pubkey) :
 theorem cursor_strict_discharge_nonvacuous (progId : Pubkey) :
     0 < StrictElfDischargeCursor.witnessFullCursorCert.optReplay.optProg.entry.stackAllocBytes ∧
     StrictElfDischargeCursor.StrictCursorDischargeSpec
-      StrictElfDischargeCursor.witnessFullCursorCert progId
+      StrictElfDischargeCursor.witnessFullCursorCert rfl rfl progId
       StrictElfDischargeCursor.allocOkEntry :=
   ⟨by decide, StrictElfDischargeCursor.witness_cursor_strict_discharge progId⟩
 
@@ -218,7 +218,7 @@ theorem cursor_concrete_tx_halts_nonvacuous (progId : Pubkey) :
     0 < StrictElfDischargeCursor.witnessFullCursorCert.optReplay.optProg.entry.stackAllocBytes ∧
     ∃ (a : LoadedArtifact) (z : LowerObservation.Output),
       CheckedCursorRuntimeObligations
-        StrictElfDischargeCursor.witnessFullCursorCert.toCheckedArtifact
+        (StrictElfDischargeCursor.witnessFullCursorCert.toCheckedArtifact rfl rfl)
         StrictElfDischargeCursor.allocOkEntry
         (LowerReachSafety.lowerPrivate StrictElfDischargeCursor.cursorWitnessLowerReplay.ctx) x s ∧
       a.elfBytes = StrictElfDischargeCursor.cursorWitnessElf ∧

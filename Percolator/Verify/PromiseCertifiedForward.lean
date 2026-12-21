@@ -187,6 +187,11 @@ theorem certified_handler_forward_canonical_commit {initSp : UInt64}
     `t`, with the
     source-simulation hypothesis `SourceCorrespondenceOn` instead of a pre-built `CheckedArtifact`. -/
 theorem certified_handler_forward_replay_commit (cert : FullCursorReplayCertificate)
+    (hRegFacts :
+      cert.lowerReplay.regFacts.cert = LowerRegFacts.computeRegFacts cert.lowerReplay.target)
+    (hNarrowFacts :
+      cert.lowerReplay.narrowFacts.cert =
+        LowerNarrowMask.computeNarrowFacts cert.lowerReplay.target)
     (hSz : cert.expectedSize = t.expectedSize) (hHex : cert.expectedSha256Hex = t.expectedDigest)
     (hSource : SourceCorrespondenceOn RuntimeInputContract (dispatchOf t) cert.lowerReplay.monoProg
       cert.lowerReplay.rodata)
@@ -196,7 +201,8 @@ theorem certified_handler_forward_replay_commit (cert : FullCursorReplayCertific
     (hR : Routes t ACC_MEM_LO (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp) h)
     (hRun : h ACC_MEM_LO (serializeTxWithCpiSp c metas signers ix progId cpi sbpfInitStackSp) = .ok () post)
     (hFit : CommitSlotsInAccMem c metas signers post) :
-    ∃ (a : LoadedArtifact) (z : Output), CheckedElfExec cert.toCheckedArtifact x a z ∧
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfExec (cert.toCheckedArtifact hRegFacts hNarrowFacts) x a z ∧
       a.elfBytes.size = t.expectedSize ∧ a.sha256Hex = t.expectedDigest ∧
       commitTx c metas signers (machineSvmState z) = commitTx c metas signers post := by
   have hOk := routes_dispatch_ok hR hRun

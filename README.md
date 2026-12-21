@@ -8,7 +8,7 @@
 [Quickstart](#quickstart)
 
 `percolator-lean` is a cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 via
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `81e160f08b9ab9bb1150cd7ba90b092cde3c65de`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `2db81bbf025d35e0640716f55885bee1deaff9a3`).
 Each user portfolio supports up to eight positions sharing free collateral across isolated markets with independent
 mark/funding clamps, insurance pools, bankruptcy buffers, and fee auctions.
 

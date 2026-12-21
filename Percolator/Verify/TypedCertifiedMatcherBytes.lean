@@ -1,6 +1,6 @@
 /-
   Percolator.Verify.TypedCertifiedMatcherBytes (`lean-svm#127`):
-  First closed, kernel-checked compiler-to-ELF-bytes theorem on a REAL Percolator ELF —
+  Kernel-checked backend & facts-as-data compiler-to-ELF-bytes verification on a REAL Percolator ELF —
   `Percolator.Matcher` (`build/matcher.so`, `12,176` B, `.text`: `11,840` B, `.rodata`: `0` B,
   `1,480` sBPF v3 instructions / `1,773` `Insn` incl. labels, 12 helpers, 4-deep call stack,
   FIPS 180-4 SHA-256 `70b2b05b3b5290f209f510105d405728abdfdaf50d9ab7bd76181e1f2aa5c009`).
@@ -17,21 +17,22 @@
   - `HostSafeCert.checkHostSafePure` (0 syscalls, 0 CPI, 0 Clock, 0 heap alloc)
   - 4 of 6 `NamedFrontendTcb` fields (`monoTrackable`, `srcBumpReady`, `extraSyscalls`,
     `errNonZero`) discharged unconditionally in the kernel — leaving ONLY the minimal 2-field
-    `MatcherFrontendTcb` (`sourceCorrespondence` + `boundaryAddrs`).
+    `MatcherFrontendTcb` (`sourceCorrespondence` + `boundaryAddrs`) as conditional hypotheses
+    for `ChainRefines`.
 
   Documented upstream limitations observed on real `Percolator.Matcher` (`lean-svm@2db81bbf`):
-  1. `DataLenBoundsVC` (`lean-svm#136`, `LeanSVM/Compiler/DataLenBoundsVC.lean:45-58, 520-555`):
-     `synthDataLenBoundsCert` returns `none` and `checkDataLenBounds` fundamentally rejects
-     `Percolator.Matcher`: `PtrKind` only tracks statically indexed `slotBase (slot : Nat)` up to
-     a fixed `minSlots`, whereas `parseIxOnly` calls `LeanSVM.Input.skipAccounts` (`fn_0_`) and
-     `LeanSVM.AccountView.nextCursor` (`fn_1_`) which loop over runtime `numAccounts` (joining
-     `slotBase 0` with `slotBase (s + 1)` to `.unknown`). `DataLenBoundsVC` also lacks support
-     for dynamic loop-indexed account-data offsets (`d + i * 8`, `d + 16 + i * 16`) and
-     `stackAddr` sret boxes passed to helpers (`fn_9_`, `fn_8_`, `fn_2_`, `fn_4_`, `fn_6_`).
+  1. `DataLenBoundsVC` (`lean-svm#136`, `LeanSVM/Compiler/DataLenBoundsVC.lean`):
+     `synthDataLenBoundsCert` returns `none` and `checkDataLenBounds` rejects
+     `Percolator.Matcher`: while `DataLenBoundsVC.lean` supports `.stackPtr`, `.stackAddr`,
+     and checked helper-argument propagation, `Percolator.Matcher` hits the combination of
+     runtime `skipAccounts` (`fn_0_`) / `nextCursor` (`fn_1_`) loop pointer tracking
+     (`PtrKind` only tracks static `slotBase (slot : Nat)` up to fixed `minSlots`, joining
+     distinct slots to `.unknown`), dynamic loop-indexed offsets (`d + i * 8`,
+     `d + 16 + i * 16`), and unspecified helper contracts across its 12 helper calls.
   2. `SpillCertSynth` (`lean-svm#110`, `LeanSVM/Compiler/SpillTransfer.lean:1642-1645`):
      On `lean-svm@2db81bbf`, `CertDump` fails on `copyAllowedMarketsLoop` (`fn_11_`) block 5
      because `spillBinTransfer .add64 (.callerBox _ n .hdrSafe)` does not accept `.ixBound`.
-     A 1-entry sound witness refinement in `SpillCert5.lean` (`fn_11_` blk 5 reg 13 weakened
+     A 1-entry sound witness refinement in `SpillCert3.lean:561` (`fn_11_` blk 5 reg 13 weakened
      under `SpillVal.le` from `.ixBound 36 1 0 56` to `.range 0 56`) closes `checkSpillProgFrame`
      without weakening soundness (and is fixed upstream in `lean-svm@5734faf`).
 -/
@@ -504,7 +505,7 @@ theorem matcher_dispatch_err_nonZero (input : Ptr) (s : SvmState) (errCode : UIn
               (errNonZero_ite (errNonZero_handlePropAmmQuote _) (errNonZero_fail (by decide))))
   exact h s errCode post hErr
 
-/-! ## 3. Minimal 2-Field `MatcherFrontendTcb` & Closed `ChainRefines` Theorem -/
+/-! ## 3. Minimal 2-Field `MatcherFrontendTcb` & Conditional `ChainRefines` Theorem -/
 
 /-- Minimal remaining frontend TCB for real 12,176-byte `Percolator.Matcher`.
     All 4 other obligations of `NamedFrontendTcb` (`monoTrackable`, `srcBumpReady`,
@@ -533,8 +534,10 @@ theorem matcher_namedFrontendTcb (hTcb : MatcherFrontendTcb) :
       matcher_dispatch_err_nonZero ACC_MEM_LO s errCode post hErr }
 
 /-- **Headline `ChainRefines` Theorem for Real `Percolator.Matcher` (`build/matcher.so`)**:
-    Every serialized Agave transaction on `Percolator.Matcher.dispatch` (both succeeding `ok`
-    and rejecting `err` runs) refines verbatim to raw sBPF v3 VM execution on the literal
+    Conditional on `hTcb : MatcherFrontendTcb` (2 frontend obligations, with all 4 remaining
+    `NamedFrontendTcb` fields and all backend/facts certificates kernel-closed), every
+    serialized Agave transaction on `Percolator.Matcher.dispatch` (both succeeding `ok` and
+    rejecting `err` runs) refines verbatim to raw sBPF v3 VM execution on the literal
     11,840-byte `.text` section extracted from the 12,176-byte ELF pinned to FIPS 180-4 SHA-256
     `70b2b05b3b5290f209f510105d405728abdfdaf50d9ab7bd76181e1f2aa5c009`. -/
 theorem matcher_elf_refines (hTcb : MatcherFrontendTcb) :
@@ -655,11 +658,11 @@ private theorem ctxChain_nw (paused : UInt8) :
     Bool.false_eq_true, ↓reduceIte]
   decide +kernel
 
-/-- **SUCCEEDING** concrete Op 2 `PropAmmQuote` Agave serialized transaction executing directly
-    on the literal 11,840-byte `.text` bytes of real `Percolator.Matcher` (`build/matcher.so`,
-    12,176 B, SHA-256 `70b2b05b...`):
+/-- **SUCCEEDING** concrete Op 2 `PropAmmQuote` raw outcome (`RawOutcome ... 0 post`) on the
+    literal 11,840-byte `.text` bytes of real `Percolator.Matcher` (`build/matcher.so`,
+    12,176 B, SHA-256 `70b2b05b...`), derived via certified refinement `matcher_elf_refines hTcb`:
     quotes a 1-leg Buy offer (`mid = 7`, `markP = 1_000_000`, `halfSp = 50 bps`, `maxQty = 300`,
-    `reqSeq = 42`), proving `RawOutcome ... 0 post` and observable Account 0 mutations
+    `reqSeq = 42`), exposing pre/post Account 0 mutations
     (`seq: 0 → 42`, `execPrice: 0 → 1_005_000`, `fillQty: 0 → 300`, `magic = MAGIC_MRET`). -/
 theorem matcher_elf_quote_op2_raw_succeeds (hTcb : MatcherFrontendTcb) :
     let chain := mkCtxChain 0
@@ -669,6 +672,8 @@ theorem matcher_elf_quote_op2_raw_succeeds (hTcb : MatcherFrontendTcb) :
     let post := (Percolator.Matcher.entrypoint ACC_MEM_LO s).2
     LeanSVM.Svm.RawOutcome fullCert.elfReplay.textChunk.bytes ByteArray.empty x 0 post ∧
       s.readU64 (ACC_MEM_LO + 104) = 0 ∧
+      s.readU64 (ACC_MEM_LO + 112) = 0 ∧
+      s.readU64 (ACC_MEM_LO + 120) = 0 ∧
       post.readU64 (ACC_MEM_LO + 104) = 42 ∧
       post.readU64 (ACC_MEM_LO + 112) = 1_005_000 ∧
       post.readU64 (ACC_MEM_LO + 120) = 300 ∧
@@ -685,12 +690,12 @@ theorem matcher_elf_quote_op2_raw_succeeds (hTcb : MatcherFrontendTcb) :
   refine ⟨(matcher_elf_refines hTcb).okRefines s x post
       ⟨chain, wPid, quoteMetas, [], quoteOp2Ix, defaultCpiHandler, rfl, hOut.1, rfl, rfl,
        hOut.2, rfl⟩ hDisp,
-    by decide +kernel, by decide +kernel, by decide +kernel,
-    by decide +kernel, by decide +kernel, by decide +kernel⟩
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-/-- **REJECTING** concrete Op 2 `PropAmmQuote` Agave serialized transaction on a paused PropAMM
-    context (`paused = 1`) executing directly on the literal 11,840-byte `.text` bytes of
-    `build/matcher.so`, returning `MErr.paused` (`200`). -/
+/-- **REJECTING** concrete Op 2 `PropAmmQuote` raw outcome (`RawOutcome ... MErr.paused post`) on a
+    paused PropAMM context (`paused = 1`) over the literal 11,840-byte `.text` bytes of
+    `build/matcher.so`, derived via certified refinement `matcher_elf_refines hTcb`. -/
 theorem matcher_elf_paused_op2_raw_rejects (hTcb : MatcherFrontendTcb) :
     let chain := mkCtxChain 1
     let s := serializeTxWithRodata 0 ByteArray.empty chain quoteMetas [] quoteOp2Ix wPid
@@ -710,9 +715,9 @@ theorem matcher_elf_paused_op2_raw_rejects (hTcb : MatcherFrontendTcb) :
     ⟨chain, wPid, quoteMetas, [], quoteOp2Ix, defaultCpiHandler, rfl, hOut.1, rfl, rfl,
      hOut.2, rfl⟩ hDisp
 
-/-- **REJECTING** concrete 0-account, 0-byte empty instruction-data Agave serialized transaction
-    executing directly on the literal 11,840-byte `.text` bytes of `build/matcher.so`,
-    returning `Err.invalidInstructionData`. -/
+/-- **REJECTING** concrete 0-account, 0-byte empty instruction-data raw outcome
+    (`RawOutcome ... Err.invalidInstructionData post`) over the literal 11,840-byte `.text` bytes
+    of `build/matcher.so`, derived via certified refinement `matcher_elf_refines hTcb`. -/
 theorem matcher_elf_empty_ix_raw_rejects (hTcb : MatcherFrontendTcb) :
     let emptyChain : Chain := { accts := fun _ => none }
     let s := serializeTxWithRodata 0 ByteArray.empty emptyChain [] [] ByteArray.empty wPid

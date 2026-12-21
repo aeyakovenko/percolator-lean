@@ -30,7 +30,7 @@
 ## 1. What a Human Auditor Actually Has to Read
 
 Assuming trust in the Lean 4 kernel and the pinned `lean-svm` runtime model
-(`81e160f08b9ab9bb1150cd7ba90b092cde3c65de`), the audit surface is the on-chain source plus the statements of
+(`2db81bbf025d35e0640716f55885bee1deaff9a3`), the audit surface is the on-chain source plus the statements of
 the theorems below.
 
 | Step | Files | LOC | What to check |
@@ -40,7 +40,7 @@ the theorems below.
 | **C. Compiled Core promises** | [`PromiseCoreOutageWindDown`](Percolator/Verify/PromiseCoreOutageWindDown.lean), [`PromiseCoreLiqAndAdl`](Percolator/Verify/PromiseCoreLiqAndAdl.lean), [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean), [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `1,048` | Statements about the real handlers, each marked compiled, arithmetic or model in its docstring. |
 | **D. Handler and kernel specs** | `AbstractSimpleSpecs`, `AbstractVaultSpecs*`, `AbstractTradeAndLiqSpecs`, `AbstractKernelSpecs*` | `4,936` | Per-handler and per-kernel backward specs (§3, §4). |
 | **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L259) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L385) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1360), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221), and the trace theorems. |
-| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/81e160f08b9ab9bb1150cd7ba90b092cde3c65de/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
+| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/2db81bbf025d35e0640716f55885bee1deaff9a3/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
 | **G. Runtime model** | pinned `lean-svm` | — | Trusted. |
 
 The ten companion programs are outside the Core's trust base: Core holds no companion key. Their specs are
@@ -330,7 +330,7 @@ kernels in source.
 | **23** | `handleTradeWithMatcher` | [`handleTradeWithMatcher`](Percolator/Core/TradeAndLiqOps.lean#L455) | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L990) | [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1050) |
 | **24** | `handleDepositBuffer` | [`handleDepositBuffer`](Percolator/Core/VaultOps.lean#L83) | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1404) | — |
 | **25** | `handleWithdrawBuffer` | [`handleWithdrawBuffer`](Percolator/Core/VaultOps.lean#L92) | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1413) | — |
-| **Dead** (`1,3,15,18,20,≥26`) | `SolanaM.fail PErr.invalidInstruction` | [`dispatch`](Percolator/Core/Dispatch.lean#L14) | [`dispatch_invalid_opcodes_err`](Percolator/Verify/TypedChainComposition.lean#L91) | [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L166) (conditional on the artifact) |
+| **Dead** (`1,3,15,18,20,≥26`) | `SolanaM.fail PErr.invalidInstruction` | [`dispatch`](Percolator/Core/Dispatch.lean#L14) | [`dispatch_invalid_opcodes_err`](Percolator/Verify/TypedChainComposition.lean#L91) | [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L171) (conditional on the artifact) |
 
 **How to read two of the summaries.**
 
@@ -430,15 +430,15 @@ are `Core`, `PercolatorVault`, `InsuranceModule`, `RewardModule`, `GovernanceMod
 
 | Theorem | Says |
 |---|---|
-| [`certified_core_refines_dispatch_ok`](Percolator/Verify/TypedCertifiedCore.lean#L149) | A successful `Core.dispatch` run is matched by a non-trapping, deterministic halting `ProgramMachine` run of the artifact with code `0`, agreeing with the Lean post-state on account memory and host metadata (stack pointer ignored) |
-| [`certified_core_refines_dispatch_err`](Percolator/Verify/TypedCertifiedCore.lean#L158) | The same for an error return |
-| [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L166), [`certified_core_empty_ix_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L177) | Dead opcodes and empty instruction data are rejected by the artifact |
-| [`certified_core_chain_txn_commit`](Percolator/Verify/TypedCertifiedCore.lean#L187) | The committed `Chain` state equals the Lean transaction semantics |
+| [`certified_core_refines_dispatch_ok`](Percolator/Verify/TypedCertifiedCore.lean#L154) | A successful `Core.dispatch` run is matched by a non-trapping, deterministic halting `ProgramMachine` run of the artifact with code `0`, agreeing with the Lean post-state on account memory and host metadata (stack pointer ignored) |
+| [`certified_core_refines_dispatch_err`](Percolator/Verify/TypedCertifiedCore.lean#L163) | The same for an error return |
+| [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L171), [`certified_core_empty_ix_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L182) | Dead opcodes and empty instruction data are rejected by the artifact |
+| [`certified_core_chain_txn_commit`](Percolator/Verify/TypedCertifiedCore.lean#L192) | The committed `Chain` state equals the Lean transaction semantics |
 | [`certified_core_chain_step_preserves_globalInv`](Percolator/Verify/TypedCertifiedCore.lean#L71) | The global invariant survives the machine step with **no `WaveHandlers` premise** (`PromiseCoreWaveHandlersLiq.core_wave_handlers` is supplied internally), **additionally given** stack-relocation agreement |
 | [`certified_core_full_cursor_replay_chain_step`](Percolator/Verify/TypedCertifiedCore.lean#L105) | The invariant-preserving step stated from a `FullCursorReplayCertificate` with **no `WaveHandlers` premise**, **still given** `SourceCorrespondenceOn`, `CursorRuntimeInput`, `CursorSourceObligations` and `StackSpAccAgreement` |
 
-For multi-step Core histories on a checked ELF, [`certified_core_trace_preserves_globalInv`](Percolator/Verify/PromiseCertifiedForward.lean#L342)
-and [`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L350) likewise take no
+For multi-step Core histories on a checked ELF, [`certified_core_trace_preserves_globalInv`](Percolator/Verify/PromiseCertifiedForward.lean#L348)
+and [`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L356) likewise take no
 `WaveHandlers` premise.
 
 **Still parameters, not discharged (`#169`):** the artifact `art`, the replay certificate together with its source,

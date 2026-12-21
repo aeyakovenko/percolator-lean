@@ -19,7 +19,7 @@ The implementation is `13,114` lines in `18` files. The proof stack is `101` fil
 driver. The build-time `TypedHygieneCheck` audit reported `10,444`
 theorems (`9,912` under `Percolator.Verify.`, `532` under `Percolator.Core.Kernels.Specs.`) using only
 `[propext, Classical.choice, Quot.sound]` (verified on this tree, 769/769 jobs). Lean `v4.36.0` checks the proofs
-against the program on the pinned `lean-svm` revision `81e160f08b9ab9bb1150cd7ba90b092cde3c65de`.
+against the program on the pinned `lean-svm` revision `2db81bbf025d35e0640716f55885bee1deaff9a3`.
 
 **This stack replaced a much larger one and proves less on compiled code.** Whole-trace invariants of the compiled Core
 rest on the per-handler interface `WaveHandlers`, which is proved for all 21 opcodes
@@ -50,7 +50,7 @@ narrowly scoped single transactions and three conditional dispatch proofs (G3). 
 | Item | Status | Boundary |
 |---|---|---|
 | Lean 4 kernel, build hygiene | `[propext, Classical.choice, Quot.sound]` only | [`TypedHygieneCheck`](Percolator/Verify/TypedHygieneCheck.lean) audits the two prefixes `Percolator.Verify.` and `Percolator.Core.Kernels.Specs.`, private declarations included. Its vacuity check is a syntactic heuristic. |
-| `lean-svm` pin | `81e160f08b9ab9bb1150cd7ba90b092cde3c65de` | Runtime model: `SvmState`, serialization, `commitTx`, CPI, SPL Token v1 and Token-2022 rules, PDA derivation, `ProgramMachine`. |
+| `lean-svm` pin | `2db81bbf025d35e0640716f55885bee1deaff9a3` | Runtime model: `SvmState`, serialization, `commitTx`, CPI, SPL Token v1 and Token-2022 rules, PDA derivation, `ProgramMachine`. |
 | `--certify` | 13 ELFs in `scripts/build-and-test.sh` (12 indexed targets + `noop.so`) | Compiler validators run at build time. In Lean the 12 bridges stay conditional (§1.4). |
 | `TypedWorld` assumptions | Structure fields of [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L259) | Off-curve vault PDA, scoped seed uniqueness, signer policy. |
 | Named hypotheses | `RefinesStep`, `RefinesStutterStep`, `Token2022HandlerPres`, `CoreRely` (on steps of the five CPI-bearing companions in the compiled eight-program traces), CPI contracts, the exit-game relies `ProgressEnv` and `Env` (`ValueEnv`) | Undischarged. See §4. `WaveHandlers` (G1) and Core `MktInsStepLaw` / `MktBufStepLaw` (G5, `#220`) are proved (under per-step premises). |
@@ -96,7 +96,7 @@ Full explanation and theorem links: [`PROOFS.md` §5.1](PROOFS.md#51-certificati
   - For each of the 12 targets, a leaf that lifts successful Lean `dispatch` runs, unknown-opcode rejection and
     `Chain` commits to a non-trapping, deterministic halting `ProgramMachine` run of a `CheckedArtifact` with
     the pinned size and SHA-256 digest, ending in a state that agrees with the Lean post-state on account
-    memory and host metadata ([`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/81e160f08b9ab9bb1150cd7ba90b092cde3c65de/LeanSVM/Verify/CheckedDispatch.lean) and the 12 `TypedCertified*` leaves).
+    memory and host metadata ([`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/2db81bbf025d35e0640716f55885bee1deaff9a3/LeanSVM/Verify/CheckedDispatch.lean) and the 12 `TypedCertified*` leaves).
   - Index parity: [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L148),
     [`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L164), [`certifiedTarget_count`](Percolator/Verify/TypedCertifiedIndex.lean#L116).
   - Non-vacuity of the bridge on toy programs only:
@@ -324,8 +324,8 @@ Proof gaps, with the same identifiers as [`PROOFS.md` §8](PROOFS.md#8-known-pro
   `bufferAuth = poolKey`, `poolKey ≠ 0`, `poolKey ∉ signers`, `HandlerPres` bounds, and `noBadDebt` (`cumBadDebtPaid`
   invariance) on Core buffer steps.
 - **G6.** No concrete `CheckedArtifact` or replay certificate for any Percolator ELF (nor source, input or runtime
-  obligations); [`certified_core_trace_preserves_globalInv`](Percolator/Verify/PromiseCertifiedForward.lean#L342) and
-  [`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L350) remove
+  obligations); [`certified_core_trace_preserves_globalInv`](Percolator/Verify/PromiseCertifiedForward.lean#L348) and
+  [`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L356) remove
   `WaveHandlers` on certified Core traces under these assumed artifact obligations.
 - **G7.** Proved for successful `tryFillOrderSlot` under the book, stack, quote and active partner premises.
 - **G8.** Proved for successful Core dispatch under serialized transaction bounds.
@@ -350,8 +350,8 @@ signatures on vault deposit, withdraw and cancel
 [`pvCancel_requires_owner_signer`](Percolator/Verify/PromiseCompBackwardSafety.lean#L399)). The forward certified-ELF
 lifts ([`certified_handler_forward`](Percolator/Verify/PromiseCertifiedForward.lean#L114)) start from a handler success
 and are conditional on G6, as are the `WaveHandlers`-free certified Core traces
-([`certified_core_trace_preserves_globalInv`](Percolator/Verify/PromiseCertifiedForward.lean#L342),
-[`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L350)).
+([`certified_core_trace_preserves_globalInv`](Percolator/Verify/PromiseCertifiedForward.lean#L348),
+[`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L356)).
 
 **Core write frames (21 of 21 opcodes; `#139`, `#178` / `#182`;
 [`PROOFS.md` §6.4](PROOFS.md#64-core-write-footprints-oracle-field-frame-and-buffer-provenance-two-files-plus-wavehandlers-139-178--182)).**

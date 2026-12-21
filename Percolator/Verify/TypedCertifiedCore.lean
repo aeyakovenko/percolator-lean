@@ -104,6 +104,11 @@ theorem certified_core_chain_step_preserves_globalInv
     (zero `Lean.Environment`, zero `StrictElfArtifact`, zero manual `RuntimeAdmissibility`). -/
 theorem certified_core_full_cursor_replay_chain_step
     (cert : FullCursorReplayCertificate)
+    (hRegFacts :
+      cert.lowerReplay.regFacts.cert = LowerRegFacts.computeRegFacts cert.lowerReplay.target)
+    (hNarrowFacts :
+      cert.lowerReplay.narrowFacts.cert =
+        LowerNarrowMask.computeNarrowFacts cert.lowerReplay.target)
     (hSz : cert.expectedSize = expectedElfSize) (hHex : cert.expectedSha256Hex = expectedSha256Hex)
     (hSource : SourceCorrespondenceOn RuntimeInputContract
       Percolator.Core.dispatch cert.lowerReplay.monoProg cert.lowerReplay.rodata)
@@ -125,7 +130,7 @@ theorem certified_core_full_cursor_replay_chain_step
     (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
     (hScope : w.TxVaultScope c metas signers ix hCpi) :
     ∃ (a : LoadedArtifact) (z : Output) (k : StepKind),
-      CheckedElfExec cert.toCheckedArtifact x a z ∧
+      CheckedElfExec (cert.toCheckedArtifact hRegFacts hNarrowFacts) x a z ∧
       a.elfBytes.size = expectedElfSize ∧ a.sha256Hex = expectedSha256Hex ∧
       let cZ := commitTx c metas signers (machineSvmState z)
       cZ = executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi ∧
@@ -134,8 +139,8 @@ theorem certified_core_full_cursor_replay_chain_step
       CoreStepFacts w k c cZ := by
   obtain ⟨sPostSp, hDispSp, hAccSp⟩ := hSp sPost hOk
   obtain ⟨a, z, hBytes, hSzE, hSha, hBind, hHalts, hRc, _, hMemZ, hFault, hDet⟩ :=
-    checkedCursor_halts_of_spec cert w.progId Percolator.Core.dispatch hSource contract hIn hSrc
-      (contract.ptrEq ▸ runEntry_ok_iff.mpr hDispSp)
+    checkedCursor_halts_of_spec cert hRegFacts hNarrowFacts w.progId Percolator.Core.dispatch
+      hSource contract hIn hSrc (contract.ptrEq ▸ runEntry_ok_iff.mpr hDispSp)
   obtain ⟨k, hFacts⟩ := commit_step_facts hMemZ hAccSp hDispSp hOk hFit hInv
     (typed_of_exec w hB hPol h22 hSign hScope)
   exact ⟨a, z, k, ⟨hBytes, hSzE, hSha, hBind, hHalts, hRc, hFault, hDet⟩,
