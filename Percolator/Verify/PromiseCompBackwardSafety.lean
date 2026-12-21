@@ -64,7 +64,7 @@ theorem handleWithdrawK_minPayout_enforced {kind : UInt8} {input : Ptr} {s t : S
         plan.newReqSlot = (if delay > 0 && newPend == 0 then 0 else reqSlot) ∧
         plan.newUnlock = (if delay > 0 && newPend == 0 then 0 else unlockSlot) ∧
         plan.newCap = (if delay > 0 then (if newPend == 0 then 0 else exitCap - capLimit) else exitCap) ∧
-        (if ix.len == 17 then s.readU64 (ix.ptr + 9) else 0) ≤ payout ∧
+        (if ix.len >= 17 then s.readU64 (ix.ptr + 9) else 0) ≤ payout ∧
         (0 < payout →
           (s.readU8 (dex + ABI.accIsWritableOffset) != 0) = true ∧
           (s.readU8 (mkt + ABI.accIsWritableOffset) != 0) = true ∧
