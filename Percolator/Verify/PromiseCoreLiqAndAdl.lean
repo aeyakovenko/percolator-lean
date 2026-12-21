@@ -45,15 +45,15 @@ def Selected (mkt victim : AccountView) (parsed pre : SvmState) (i : UInt64) : P
     .ok i pre ∧ i < MAX_LEGS
 
 /-- **Compiled.** Every successful `handleLiquidate` settles the leg its own `findLegLoop` SELECTED (`Selected`)
-    on its own victim account at its own clock sample, with the bankruptcy flag `mode == 0` read from its own
-    instruction data, verifies freshness, and passes the portfolio-level guard (`LiqGuard`). -/
+    on its own victim account at its own clock sample, with the bankruptcy flag `mode == 0` (Mode 0 drains sibling
+    locks first) read from its own instruction data, verifies freshness, and passes the portfolio-level guard (`LiqGuard`). -/
 theorem compiled_liquidate_passes_guard {input : Ptr} {s post : SvmState}
     (h : handleLiquidate input s = .ok () post) :
     ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid trail : Ptr)
       (parsed pre settled afterFresh : SvmState) (i slot shortfall trailCnt : UInt64),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed ∧
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre ∧ Selected mkt victim parsed pre i ∧
-      settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
+      settleAndRefreshLegLiq (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
         i slot ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) pre = .ok shortfall settled ∧
       liqTrail (parsed.readU64 input) (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) tokProg
         (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) ∧
@@ -101,7 +101,7 @@ theorem healthy_position_immune_to_liquidation {input : Ptr} {s : SvmState}
       (pid trail : Ptr) (parsed pre settled afterFresh : SvmState) (i slot shortfall trailCnt : UInt64),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed →
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre → Selected mkt victim parsed pre i →
-      settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
+      settleAndRefreshLegLiq (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
         i slot ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) pre = .ok shortfall settled →
       liqTrail (parsed.readU64 input) (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) tokProg
         (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) →

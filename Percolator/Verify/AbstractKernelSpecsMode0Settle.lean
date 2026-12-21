@@ -16,7 +16,7 @@ open LeanSVM.Verify.TxCpiFrameAuto
 open Percolator Percolator.Core Percolator.Core.Kernels Percolator.Core.Kernels.Specs
 open Percolator.Verify.TypedChainComposition (MktGlobalInv)
 open Percolator.Verify.PromiseCoreKernelFootprints
-open Percolator.Verify.PromiseCoreWaveHandlersTrade (DM LegMove PflExact pflExact_move legVal)
+open Percolator.Verify.PromiseCoreWaveHandlersTrade (DM LegMove PflExact pflExact_move pflExact_congr legVal settle_dm)
 open Percolator.Verify.AbstractKernelSpecsMode0
   (drainSiblingLocksLoop_foot drainSiblingLocksLoop_spec sumOtherActiveLocksFrom)
 
@@ -113,7 +113,8 @@ theorem drainSiblingLocksLoop_pflExact {d m p : Ptr} (pf : PFrame d m p)
                 unfold spansDisjoint
                 omega
               exact hC_B.trans (Leg.read_eq_of_structMemWrites fJ.vl fIdx.vl hFitLk hDisj hWriteB)
-            · have hIdxC_B := Leg.read_eq_of_structMemWrites fIdx.vl fIdx.vp hFitTot (spansDisjoint_symm fIdx.pl) hWriteC
+            · have hIdxC_B := Leg.read_eq_of_structMemWrites fIdx.vl fIdx.vp hFitTot (spansDisjoint_symm fIdx.pl)
+                hWriteC
               rw [hOfNatIdx, hIdxC_B, hReadIdxB, hReadHC, hHB, hNewTEq, hTot0Eq]
               have hSubTot : ((PortfolioHeader.read s p).totalLockedMm - take).toNat =
                   (PortfolioHeader.read s p).totalLockedMm.toNat - take.toNat :=
@@ -255,7 +256,7 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       D'.totalRewards = D.totalRewards ∧
       M'.totalPosPnl = M.totalPosPnl - pb ∧
       M'.buffer.toNat = M.buffer.toNat - Nat.min writeOffNat M.buffer.toNat ∧
-      M.insurance ≤ M'.insurance ∧
+      (M.status ≠ STATUS_RESOLVED → M.insurance ≤ M'.insurance) ∧
       (M.insFronted = 0 → M'.insurance = M.insurance) ∧
       (MktPnlSolvent M → MktPnlSolvent M') ∧
       MktRel D D' M M' (writeOffNat = 0) ∧
@@ -396,7 +397,11 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       obtain ⟨hSf0, hS4Eq⟩ := (pure_ok_iff ..).mp hDrain
       have hRem0 : rem3 = 0 := u64_eq_zero_of_not_pos hRemPos
       rw [hSf0, hS4Eq]
-      refine ⟨by rw [hRem0]; simp, by rw [hRem0]; exact Nat.le_refl _, c3.rd, c3.rm,
+      refine ⟨by
+          rw [hRem0]
+          simp, by
+          rw [hRem0]
+          exact Nat.le_refl _, c3.rd, c3.rm,
         by rw [c3.rh, hH3Eq, hH2Eq], by rw [c3.rh, hH3Eq, hH2Eq], by rw [c3.rh, hH3Eq, hH2Eq],
         c3.rl, fun hA hE => c3.rh ▸ hEx3 hA hE, ?_, fun hPos => by
           have h0 : (0 : UInt64).toNat = 0 := rfl
@@ -424,12 +429,14 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
         capStep d m (fd + ld + (rem3 - sfAfterSib))
         return (posPnl - pb, rem3)) s6 = .ok ret s' := by
     have hRel5 : MktRel D D5 M1 M5 (sfAfterSib = 0) := by
-      refine ⟨fun hI => ?_, by rw [hD5Eq, hM5Eq]; rfl, fun hz => ?_, .inl (by rw [hM5Eq]), hi5,
+      have hKeys5 : settlementKeys D5 M5 = settlementKeys D M1 := by
+        rw [hD5Eq, hM5Eq]
+        rfl
+      refine ⟨fun hI => ?_, hKeys5, fun hz => ?_, .inl (by rw [hM5Eq]), hi5,
         ⟨sfAfterSib, id, by rw [hM5Eq], by rw [hM5Eq]⟩, ?_⟩
       · rw [hM5Eq]
         exact credit_mkt_inv_spec hI
-      · rw [hM5Eq, hz]
-        simp [minU_zero_left]
+      · rw [hM5Eq]
       · by_cases hz : sfAfterSib = 0
         · rw [hD5Eq, hz]
           simp only [minU_zero_left, UInt64.sub_zero, UInt64.add_zero]
@@ -471,7 +478,8 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
   obtain ⟨hRetEq, hS7Eq⟩ := (pure_ok_iff ..).mp h
   rw [← hS7Eq] at c7
   have c47 := c7
-  have hBuf7 : M7.buffer.toNat = M.buffer.toNat - Nat.min (rem3.toNat - sumOtherActiveLocksFrom s p slotIdx 0) M.buffer.toNat := by
+  have hBuf7 : M7.buffer.toNat =
+      M.buffer.toNat - Nat.min (rem3.toNat - sumOtherActiveLocksFrom s p slotIdx 0) M.buffer.toNat := by
     rw [hM7Eq, hM6Buf, hM5Eq, hM1Eq]
     dsimp only
     have hMinLe : (minU sfAfterSib M.buffer).toNat ≤ M.buffer.toNat := by
@@ -485,51 +493,50 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       · exact (Nat.min_eq_left (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp ‹_›))).symm
       · exact (Nat.min_eq_right (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp ‹_›))).symm
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hMinLe), hMinEq, hSfNat]
-  have hIns7 : M.insurance ≤ M7.insurance ∧ (M.insFronted = 0 → M7.insurance = M.insurance) := by
-    have hFr5 : M5.insFronted ≤ M.insFronted := by
+  have hFr7 : M7.insFronted.toNat ≤ M.insFronted.toNat ∧ (M.insFronted = 0 → M7.insurance = M.insurance) := by
+    have h5 : M5.insFronted.toNat ≤ M.insFronted.toNat ∧ (M.insFronted = 0 → M5.insurance = M.insurance) := by
       rw [hM5Eq, hM1Eq]
       dsimp only
-      have hLe : (minU (minU sfAfterSib M.buffer) M.insFronted).toNat ≤ M.insFronted.toNat := by
-        simp only [minU]
-        split
-        · rename_i hLt
-          exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp hLt)
-        · exact Nat.le_refl _
-      exact UInt64.le_iff_toNat_le.mpr (by
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hLe)]
-        omega)
-    have hIns5 : M.insurance ≤ M5.insurance := by
-      have hI := hi5.mono
-      rw [hM1Eq] at hI
-      exact hI
-    have hIns7ge5 : M5.insurance ≤ M7.insurance := by
-      have hI := hi7.mono
-      rw [hM6Ins] at hI
-      exact hI
-    refine ⟨UInt64.le_trans hIns5 hIns7ge5, fun hFr0 => ?_⟩
-    have hM5Fr0 : M5.insFronted = 0 := UInt64.toNat_inj.mp (by
-      have hLe := UInt64.le_iff_toNat_le.mp hFr5
-      rw [hFr0] at hLe
-      have h0 : (0 : UInt64).toNat = 0 := rfl
-      omega)
-    have hM6Fr0 : M6.insFronted = 0 := hM6Fr.trans hM5Fr0
-    rw [hM7Eq, hM6Fr0, hM6Ins, hM5Eq, hM1Eq]
-    dsimp only
-    rw [hFr0]
-    simp only [minU_zero_right, UInt64.add_zero]
+      refine ⟨?_, fun h0 => ?_⟩
+      · rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (ld_le _ _))]
+        exact Nat.sub_le _ _
+      · rw [h0]
+        have hz : ∀ x : UInt64, minU x 0 = 0 := fun x => UInt64.toNat_inj.mp (by simp [minU_toNat])
+        simp only [hz, UInt64.add_zero]
+    have h7 : M7.insFronted.toNat ≤ M6.insFronted.toNat ∧ (M6.insFronted = 0 → M7.insurance = M6.insurance) := by
+      rw [hM7Eq]
+      dsimp only
+      refine ⟨?_, fun h0 => ?_⟩
+      · rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (ld_le _ _))]
+        exact Nat.sub_le _ _
+      · rw [h0]
+        have hz : ∀ x : UInt64, minU x 0 = 0 := fun x => UInt64.toNat_inj.mp (by simp [minU_toNat])
+        simp only [hz, UInt64.add_zero]
+    refine ⟨Nat.le_trans h7.1 (hM6Fr ▸ h5.1), fun h0 => ?_⟩
+    have h06 : M6.insFronted = 0 := hM6Fr.trans (UInt64.toNat_inj.mp (by
+      have hLe := h5.1
+      rw [h0] at hLe
+      have z : (0 : UInt64).toNat = 0 := rfl
+      omega))
+    rw [h7.2 h06, hM6Ins, h5.2 h0]
   have hRel7 : MktRel D D7 M M7 ((rem3.toNat - sumOtherActiveLocksFrom s p slotIdx 0) = 0) := by
     have hSfEq0 : (rem3.toNat - sumOtherActiveLocksFrom s p slotIdx 0 = 0) ↔ sfAfterSib = 0 := by
       rw [← hSfNat]
-      exact ⟨fun h => UInt64.toNat_inj.mp h, fun h => by rw [h]; rfl⟩
+      refine ⟨fun h => UInt64.toNat_inj.mp h, fun h => ?_⟩
+      rw [h]
+      rfl
     rw [hSfEq0]
+    have hKeys7 : settlementKeys D7 M7 = settlementKeys D5 M6 := by
+      rw [hD7Eq, hM7Eq]
+      rfl
     have hRel17 : MktRel D D7 M1 M7 (sfAfterSib = 0) :=
       ⟨fun hI => by
           rw [hM7Eq]
           exact credit_mkt_inv_spec (hRel6.inv hI),
-        (by rw [hD7Eq, hM7Eq]; rfl : settlementKeys D7 M7 = settlementKeys D5 M6).trans hRel6.keys,
+        hKeys7.trans hRel6.keys,
         fun hz => by
-          rw [hM7Eq, hM6Buf]
-          exact hRel6.buf hz,
+          rw [hM7Eq]
+          exact hRel6.status hz,
         hRel6.mono.trans (.inl (by rw [hM7Eq])),
         hRel6.ins.trans hi7,
         by
@@ -550,8 +557,8 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
     have hIns1 : InsRel M M1 := .ofEq (by rw [hM1M])
     have hBad1 : M1.cumBadDebtPaid = M.cumBadDebtPaid := by rw [hM1M]
     refine ⟨fun hI => hRel17.inv (hInv1 hI), hRel17.keys.trans hKeys1,
-      fun hz => (hRel17.buf hz).trans hBuf1,
-      (.inl hSt1).trans hRel17.mono,
+      fun hz => (hRel17.status hz).trans hSt1,
+      BufStatusMonoM.trans (M := M) (M1 := M1) (.inl hSt1) hRel17.mono,
       hIns1.trans hRel17.ins, ?_, hRel17.dex⟩
     obtain ⟨cB, hB1, hB2, hB3⟩ := hRel17.badDebt
     exact ⟨cB, hB1, hB2.trans (by rw [hBuf1]), hB3.trans (by rw [hBuf1, hBad1])⟩
@@ -582,14 +589,18 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       hE4.2.2.1.trans (hEqSum Leg.cachedIm).symm, ?_⟩
     intro j hj
     have hE4j := hE4.2.2.2 j hj
+    dsimp only at hE4j ⊢
     rw [hAll8 j hj]
     exact hE4j
+  have hPnl7 : M7.totalPosPnl = M.totalPosPnl - pb := by
+    rw [hM7Eq, hM6Pnl, hM5Eq, hM1Eq]
+  have hRw7 : D7.totalRewards = D.totalRewards := by rw [hD7Eq, hD5Eq]
   refine ⟨congrArg Prod.fst hRetEq, congrArg Prod.snd hRetEq, hSpFinal,
     ⟨D7, M7, PortfolioHeader.read s4 p, L3, c47.rd, c47.rm, c47.rh, c47.rl,
       hH4Mag, hH4Dex, hH4Cap, hL3Eq,
       hb7.trans hb5, hv7.trans hv5,
-      by rw [hD7Eq, hD5Eq], by rw [hM7Eq, hM6Pnl, hM5Eq, hM1Eq]; rfl,
-      hBuf7, hIns7.1, hIns7.2,
+      hRw7, hPnl7,
+      hBuf7, fun hLive => ?_, hFr7.2,
       fun hs => hs7 (hM6Sol (hs5 (by
         rw [hM1Eq]
         unfold MktPnlSolvent at hs ⊢
@@ -597,9 +608,16 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
         rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hpbLe)]
         omega))),
       hRel7,
-      fun hRemNe => ⟨by rw [hH4Cap]; grind [minU], by rw [hL3Eq]; grind [minU]⟩,
+      fun hRemNe => ⟨by
+        rw [hH4Cap]
+        grind [minU], by
+        rw [hL3Eq]
+        grind [minU]⟩,
       fun hWoPos => ?_⟩,
     hEx7, fun k hk hne => ?_⟩
+  · have hSum := (hRel7.ins.live hLive).1
+    have hFr := hFr7.1
+    exact UInt64.le_iff_toNat_le.mpr (by omega)
   · have hRemDef : ((loss - minU loss posPnl) - minU (loss - minU loss posPnl) H.capital) -
         minU ((loss - minU loss posPnl) - minU (loss - minU loss posPnl) H.capital) L.lockedMm = rem3 := rfl
     rw [hRemDef] at hWoPos
@@ -608,7 +626,9 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       have : (0 : UInt64).toNat = 0 := rfl
       omega
     have hSfPos : 0 < sfAfterSib.toNat := by omega
-    refine ⟨by rw [hH4Cap]; grind [minU], fun k hk hActK => ?_⟩
+    refine ⟨by
+      rw [hH4Cap]
+      grind [minU], fun k hk hActK => ?_⟩
     by_cases hks : k = slotIdx.toNat
     · subst hks
       rw [UInt64.ofNat_toNat, c47.rl, hL3Eq]
@@ -618,6 +638,269 @@ theorem settleFirewallLossMode0_spec {d m p : Ptr} (pf : PFrame d m p)
       exact hZeroSib4 hSfPos k hk hks hActK
   · rw [hOth47 k hk hne]
     exact hLegs4 k hk hne
+
+theorem tailK_ret {d m p slot cur pp r0 r : UInt64} {s s' : SvmState}
+    (h : tailK d m p slot cur pp r0 s = .ok r s') : r = r0 := by
+  unfold tailK at h
+  iterate 3 obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  exact ((pure_ok_iff ..).mp h).1
+theorem finK_ret {d m p slot cur kSide pp r0 r : UInt64} {s s' : SvmState}
+    (h : finK d m p slot cur kSide pp r0 s = .ok r s') : r = r0 := by
+  obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  exact tailK_ret h
+private theorem zRb {x t : UInt64} : (lockRebal 0 x 0 t).2.1 = 0 ∧ (lockRebal 0 x 0 t).1 = 0 := by
+  unfold lockRebal minU
+  simp [UInt64.not_lt.mpr UInt64.zero_le]
+theorem finK_zero_cap {d m p i cur kSide sf r : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8)
+    {s s' : SvmState} (hSp : StackRoom s 40) (h : finK d m p i cur kSide 0 sf s = .ok r s')
+    (hCap : (PortfolioHeader.read s p).capital = 0) (hLk : (Leg.read s (legPtrAt p i)).lockedMm = 0) :
+    (PortfolioHeader.read s' p).capital = 0 ∧ (Leg.read s' (legPtrAt p i)).lockedMm = 0 := by
+  have f := pf.leg hi
+  have c : Ctx s s d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
+      (Leg.read s (legPtrAt p i)) := Ctx.init
+  unfold finK tailK at h
+  ctx_peel_step h
+  have sp1 := storeU64_sp (show storeU64 _ _ _ _ = .ok () _ from hk)
+  unfold realizeWinnerPnl at h
+  simp only [beq_self_eq_true, ↓reduceIte, pure_bind] at h
+  ctx_peel_step h
+  have sp2 := storeU64_sp (show storeU64 _ _ _ _ = .ok () _ from hk)
+  obtain ⟨_, s2, hSync, hRet⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨-, rfl⟩ := (pure_ok_iff ..).mp hRet
+  obtain ⟨newMm, newIm, -, -, c2, -⟩ := syncLegMargins_spec pf hi cur _ _ c.rd c.rm c.rh c.rl
+    (StackRoom.of_sp_eq (StackRoom.of_sp_eq hSp sp1) sp2) hSync
+  have hrb : (lockRebal (Leg.read s (legPtrAt p i)).lockedMm newMm (PortfolioHeader.read s p).capital
+      (PortfolioHeader.read s p).totalLockedMm).2.1 = 0 ∧
+      (lockRebal (Leg.read s (legPtrAt p i)).lockedMm newMm (PortfolioHeader.read s p).capital
+        (PortfolioHeader.read s p).totalLockedMm).1 = 0 := by
+    rw [hLk, hCap]
+    exact zRb
+  exact ⟨(congrArg PortfolioHeader.capital c2.rh).trans hrb.1, (congrArg Leg.lockedMm c2.rl).trans hrb.2⟩
+theorem settle_shortfall_zero_cap {d m p i cur sf : UInt64} {ab : Bool} (pf : PFrame d m p)
+    (hi : i.toNat < 8) {s s' : SvmState} (hSp : StackRoom s 56)
+    (h : settleAndRefreshLeg d m p i cur ab s = .ok sf s') (hsf : sf ≠ 0) :
+    (PortfolioHeader.read s' p).capital = 0 ∧ (Leg.read s' (legPtrAt p i)).lockedMm = 0 := by
+  have f := pf.leg hi
+  have c : Ctx s s d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
+      (Leg.read s (legPtrAt p i)) := Ctx.init
+  unfold settleAndRefreshLeg at h
+  iterate 3 ctx_peel_step h
+  split at h
+  · iterate 2 ctx_peel_step h
+    generalize s.readU64 (m + if (Leg.read s (legPtrAt p i)).side == SIDE_LONG then Market.kLongOff
+      else Market.kShortOff) = kS at h
+    split at h
+    · iterate 2 obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+      exact absurd (finK_ret h) hsf
+    · split at h
+      · obtain ⟨loss, sA, hk1, h⟩ := (bind_ok_iff ..).mp h
+        have hspA := (mulDiv64CeilSat_spec (by decide) (hSp.mono (by decide)) hk1).2
+        have cA := c.stackOnly f hspA.2.1
+        obtain ⟨⟨pp', sf'⟩, sB, hk2, h⟩ := (bind_ok_iff ..).mp h
+        obtain ⟨rx1, rx2, -, -, D1, M1, H1, L1, cB, hH1, hL1, -, -, -, -, -, -, -, hZero⟩ :=
+          settleFirewallLoss_spec f _ loss ab _ sB (pp', sf') cA.rd cA.rm cA.rh cA.rl hk2
+        have spB : StackRoom sB 48 := match hSp, hspA.1, (settleFirewallLoss_foot hk2).2 with
+          | ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩ => ⟨by omega, by omega⟩
+        have finCase {sC : SvmState} {Mx : Market} (cC : Ctx s sC d m p (legPtrAt p i) D1 Mx H1 L1)
+            (spC : StackRoom sC 48) (hF : finK d m p i cur kS pp' sf' sC = .ok sf s') :
+            (PortfolioHeader.read s' p).capital = 0 ∧ (Leg.read s' (legPtrAt p i)).lockedMm = 0 := by
+          have hnz : sf' ≠ 0 := (finK_ret hF) ▸ hsf
+          have hx1 : pp' = 0 := by
+            dsimp only at rx1 rx2
+            by_cases hlt : loss < (Leg.read s (legPtrAt p i)).posPnl
+            · simp only [minU, hlt, ↓reduceIte, UInt64.sub_self] at rx2
+              exact absurd (rx2.trans (by grind)) hnz
+            · simpa only [minU, hlt, ↓reduceIte, UInt64.sub_self] using rx1
+          exact finK_zero_cap pf hi (spC.mono (by decide)) (hx1 ▸ hF) (cC.rh ▸ hH1 ▸ (hZero hnz).1)
+            (cC.rl ▸ hL1 ▸ (hZero hnz).2)
+        have c1 := cA.trans cB
+        by_cases hPosSf : sf' > 0
+        · simp only [hPosSf, ↓reduceIte] at h
+          have c := c1
+          iterate 2 ctx_peel_step h
+          split at h
+          · ctx_peel_step h
+            exact finCase c (StackRoom.of_sp_eq spB (storeU8_sp (by assumption))) h
+          · exact finCase c spB h
+        · simp only [hPosSf, ↓reduceIte] at h
+          exact finCase c1 spB h
+      · exact absurd (finK_ret h) hsf
+  · exact absurd (tailK_ret h) hsf
+
+
+/-! ### 4. `settleAndRefreshLegLiq` as a `DM` step, and its shortfall zero cap -/
+
+private theorem bind_run_congr {α β : Type} {x : SolanaM α} {f g : α → SolanaM β} {s : SvmState}
+    (h : ∀ a t, x s = .ok a t → f a t = g a t) : (x >>= f) s = (x >>= g) s := by
+  change SolanaM.bind x f s = SolanaM.bind x g s
+  unfold SolanaM.bind
+  cases e : x s with
+  | ok a t => exact h a t e
+  | err c => rfl
+
+/-- The loss condition under which `settleAndRefreshLegMode0` runs the sibling-lock firewall. -/
+def Mode0Loss (s : SvmState) (m p i : Ptr) : Prop :=
+  let L := Leg.read s (legPtrAt p i)
+  let kS := s.readU64 (m + if (L.side == SIDE_LONG) = true then Market.kLongOff else Market.kShortOff)
+  ((L.side != SIDE_FLAT && L.rawBasis > 0) = true) ∧ ¬ kS > L.entryK ∧ L.entryK > kS
+
+/-- Without a `K`-loss on the leg, the Mode 0 run is the standard `settleAndRefreshLeg` run. -/
+theorem mode0_eq_std {d m p i cur : Ptr} {s : SvmState} (hnl : ¬ Mode0Loss s m p i) :
+    settleAndRefreshLegMode0 d m p i cur s = settleAndRefreshLeg d m p i cur true s := by
+  unfold settleAndRefreshLegMode0 settleAndRefreshLeg
+  refine bind_run_congr fun side s1 h1 => ?_
+  obtain ⟨e1, rfl⟩ := (loadU8_ok_iff ..).mp h1
+  refine bind_run_congr fun rawB s2 h2 => ?_
+  obtain ⟨e2, rfl⟩ := (loadU64_ok_iff ..).mp h2
+  refine bind_run_congr fun posPnl s3 h3 => ?_
+  obtain ⟨-, rfl⟩ := (loadU64_ok_iff ..).mp h3
+  by_cases hc : (side != SIDE_FLAT && rawB > 0) = true
+  · simp only [hc, ↓reduceIte]
+    refine bind_run_congr fun kS s4 h4 => ?_
+    obtain ⟨e4, rfl⟩ := (loadU64_ok_iff ..).mp h4
+    refine bind_run_congr fun entryK s5 h5 => ?_
+    obtain ⟨e5, rfl⟩ := (loadU64_ok_iff ..).mp h5
+    by_cases hg : kS > entryK
+    · simp only [hg, ↓reduceIte]
+    · by_cases hl : entryK > kS
+      · subst e1 e2 e4 e5
+        exact absurd ⟨hc, hg, hl⟩ hnl
+      · simp only [hg, hl, ↓reduceIte]
+  · simp only [hc, Bool.false_eq_true, ↓reduceIte]
+
+
+
+/-- A loss run of `settleAndRefreshLegMode0`, cut at the sibling-lock firewall and the common tail. -/
+theorem mode0_loss_split {d m p i cur sf : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8) {s s' : SvmState}
+    (hSp : StackRoom s 96) (hl : Mode0Loss s m p i) (h : settleAndRefreshLegMode0 d m p i cur s = .ok sf s') :
+    ∃ (kS pp loss pp' sf' : UInt64) (sA sB : SvmState),
+      Ctx s sA d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
+        (Leg.read s (legPtrAt p i)) ∧
+      settleFirewallLossMode0 d m p i pp loss sA = .ok (pp', sf') sB ∧ StackRoom sB 48 ∧
+      finK d m p i cur kS pp' sf' sB = .ok sf s' := by
+  obtain ⟨hc, hg, hlt⟩ := hl
+  have f := pf.leg hi
+  have c : Ctx s s d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
+      (Leg.read s (legPtrAt p i)) := Ctx.init
+  unfold settleAndRefreshLegMode0 at h
+  obtain ⟨side, t1, h1, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨e1, es1⟩ := (loadU8_ok_iff ..).mp h1
+  rw [es1] at h
+  obtain ⟨rawB, t2, h2, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨e2, es2⟩ := (loadU64_ok_iff ..).mp h2
+  rw [es2] at h
+  obtain ⟨posPnl, t3, h3, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨-, es3⟩ := (loadU64_ok_iff ..).mp h3
+  rw [es3] at h
+  replace hc : (side != SIDE_FLAT && rawB > 0) = true := e1 ▸ e2 ▸ hc
+  simp only [hc, ↓reduceIte] at h
+  obtain ⟨kS, t4, h4, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨e4, es4⟩ := (loadU64_ok_iff ..).mp h4
+  rw [es4] at h
+  obtain ⟨entryK, t5, h5, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨e5, es5⟩ := (loadU64_ok_iff ..).mp h5
+  rw [es5] at h
+  have hg' : ¬ kS > entryK := by
+    rw [e4, e5, e1]
+    exact hg
+  have hl' : entryK > kS := by
+    rw [e4, e5, e1]
+    exact hlt
+  simp only [hg', hl', ↓reduceIte] at h
+  obtain ⟨loss, sA, hk1, h⟩ := (bind_ok_iff ..).mp h
+  have hspA := (mulDiv64CeilSat_spec (by decide) (hSp.mono (by decide)) hk1).2
+  have cA := c.stackOnly f hspA.2.1
+  obtain ⟨⟨pp', sf'⟩, sB, hk2, h⟩ := (bind_ok_iff ..).mp h
+  have spB : StackRoom sB 48 := match hSp, hspA.1, (settleFirewallLossMode0_foot
+      (UInt64.lt_iff_toNat_lt.mpr hi) hk2).2 with
+    | ⟨_, _⟩, ⟨_, _⟩, ⟨_, _⟩ => ⟨by omega, by omega⟩
+  exact ⟨kS, posPnl, loss, pp', sf', sA, sB, cA, hk2, spB, h⟩
+
+/-- **Mode 0 settlement as a `DM` step** with header identity, leg activity, and whole-portfolio `PflExact`
+    transport (sibling locks move, so no single-leg `LegMove` exists). -/
+theorem settleAndRefreshLegMode0_dm {d m p i cur sf : UInt64} {ok : DexOp → Prop} {bad buf : Bool}
+    (pf : PFrame d m p) (hi : i.toNat < 8) {s s' : SvmState} (act : (Leg.read s (legPtrAt p i)).active ≠ 0)
+    (hSp : StackRoom s 96) (live : (Market.read s m).status ≠ STATUS_RESOLVED)
+    (h : settleAndRefreshLegMode0 d m p i cur s = .ok sf s') (hs : (bad || buf) = false)
+    (hPnl : ok .pnl) (hLos : ok .loser) (hBad : ok .badDebt) :
+    DM ok bad buf (Dex.read s d) (Dex.read s' d) (Market.read s m) (Market.read s' m) ∧
+    ((PortfolioHeader.read s' p).magic, (PortfolioHeader.read s' p).dex) =
+      ((PortfolioHeader.read s p).magic, (PortfolioHeader.read s p).dex) ∧
+    (Leg.read s' (legPtrAt p i)).active = (Leg.read s (legPtrAt p i)).active ∧
+    (PflExact (PortfolioHeader.read s p) (fun j => Leg.read s (legPtrAt p (.ofNat j))) →
+      PflExact (PortfolioHeader.read s' p) (fun j => Leg.read s' (legPtrAt p (.ofNat j)))) := by
+  by_cases hl : Mode0Loss s m p i
+  case neg =>
+    rw [mode0_eq_std hl] at h
+    have c : Ctx s s d m p (legPtrAt p i) (Dex.read s d) (Market.read s m) (PortfolioHeader.read s p)
+        (Leg.read s (legPtrAt p i)) := Ctx.init
+    obtain ⟨D1, M1, H1, L1, c1, dm, hp, i3, move⟩ := settle_dm (ok := ok) (bad := bad) (buf := buf) pf hi c act
+      (hSp.mono (by decide)) h (fun on => Bool.noConfusion (hs.symm.trans on)) (.inl live) hPnl hLos fun _ => hBad
+    rw [c1.rd, c1.rm, c1.rh, c1.rl]
+    refine ⟨dm, hp, i3, fun hE => pflExact_move hi (L' := fun j => Leg.read s' (legPtrAt p (.ofNat j)))
+      (fun j hj hne => Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm c1) ?_ hE⟩
+    rw [UInt64.ofNat_toNat]
+    exact c1.rl ▸ move
+  case pos =>
+    obtain ⟨kS, pp, loss, pp', sf', sA, sB, cA, hk2, spB, hf⟩ := mode0_loss_split pf hi hSp hl h
+    obtain ⟨-, -, -, ⟨D1, M1, H1, L1, hD1, hM1, hH1, hL1, hMag, hDex, -, hL, hb, hV, -, -, -, -, -, -, rel, -⟩,
+      hEx, -⟩ := settleFirewallLossMode0_spec pf hi pp loss cA.rd cA.rm cA.rh cA.rl hk2
+    obtain ⟨-, D2, M2, H2, L2, c2, hb2, hV2, -, lock, rel2⟩ :=
+      finK_spec pf hi cur kS pp' sf' sf sB s' hD1 hM1 hH1 hL1 spB
+        (fun _ _ _ _ r h => (realizeWinnerPnl_foot r.1 h).2) hf
+    obtain ⟨id1, id2, id3⟩ : _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using lock.identity
+    have act1 : L1.active = (Leg.read s (legPtrAt p i)).active := by rw [hL]
+    have act2 : L2.active = (Leg.read s (legPtrAt p i)).active := id3.trans ((congrArg Leg.active hL1).trans act1)
+    rw [c2.rd, c2.rm, c2.rh, c2.rl]
+    refine ⟨.ofRel (rel.trans rel2) (hb2.trans hb) (hV2.trans hV) (fun on => Bool.noConfusion (hs.symm.trans on))
+      (fun k hk => by
+        rcases hk with rfl | rfl | ⟨rfl, -⟩
+        · exact hPnl
+        · exact hLos
+        · exact hBad),
+      Prod.ext (id1.trans hMag) (id2.trans hDex), act2, fun hE => ?_⟩
+    have hsA : ∀ j < 8, Leg.read sA (legPtrAt p (.ofNat j)) = Leg.read s (legPtrAt p (.ofNat j)) := by
+      intro j hj
+      by_cases e : j = i.toNat
+      · subst e
+        rw [UInt64.ofNat_toNat]
+        exact cA.rl
+      · exact Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj e).symm cA
+    have hE1 := hH1 ▸ hEx act (pflExact_congr hsA (cA.rh.symm ▸ hE))
+    have act1' : L1.active ≠ 0 := fun e => act (act1.symm.trans e)
+    refine pflExact_move hi (L' := fun j => Leg.read s' (legPtrAt p (.ofNat j)))
+      (fun j hj hne => Ctx.other_leg pf hi (Specs.ofNat_lt8 hj) (Specs.ofNat_ne hj hne).symm c2) ?_ hE1
+    rw [UInt64.ofNat_toNat, hL1, c2.rl]
+    have lk := hL1 ▸ lock
+    have act2' : L2.active ≠ 0 := fun e => act (act2.symm.trans e)
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simpa only [legVal, act1', act2', ↓reduceIte] using lk.balance
+    · simpa only [legVal, act1', act2', ↓reduceIte] using lk.mmBal
+    · simpa only [legVal, act1', act2', ↓reduceIte] using lk.imBal
+    · exact fun hf h => lk.flatZero (fun hs => hf (.inr hs)) (h.resolve_left act2')
+
+/-- A Mode 0 shortfall leaves no free capital and no lock on the settled leg. -/
+theorem settleAndRefreshLegMode0_zero_cap {d m p i cur sf : UInt64} (pf : PFrame d m p) (hi : i.toNat < 8)
+    {s s' : SvmState} (hSp : StackRoom s 96) (h : settleAndRefreshLegMode0 d m p i cur s = .ok sf s')
+    (hsf : sf ≠ 0) : (PortfolioHeader.read s' p).capital = 0 ∧ (Leg.read s' (legPtrAt p i)).lockedMm = 0 := by
+  by_cases hl : Mode0Loss s m p i
+  case neg =>
+    rw [mode0_eq_std hl] at h
+    exact settle_shortfall_zero_cap pf hi (hSp.mono (by decide)) h hsf
+  case pos =>
+    obtain ⟨kS, pp, loss, pp', sf', sA, sB, cA, hk2, spB, hf⟩ := mode0_loss_split pf hi hSp hl h
+    have hnz : sf' ≠ 0 := (finK_ret hf) ▸ hsf
+    obtain ⟨r1, r2, -, ⟨D1, M1, H1, L1, -, -, hH1, hL1, -, -, -, -, -, -, -, -, -, -, -, -, -, hZero, -⟩, -⟩ :=
+      settleFirewallLossMode0_spec pf hi pp loss cA.rd cA.rm cA.rh cA.rl hk2
+    have hz := hZero (r2 ▸ hnz)
+    have hx : pp' = 0 := by
+      dsimp only at r1 r2
+      refine r1.trans ?_
+      by_cases hlt : loss < pp
+      · simp only [minU, hlt, ↓reduceIte, UInt64.sub_self] at r2
+        exact absurd (r2.trans (by grind)) hnz
+      · simp only [minU, hlt, ↓reduceIte, UInt64.sub_self]
+    exact finK_zero_cap pf hi (spB.mono (by decide)) (hx ▸ hf) (hH1 ▸ hz.1) (hL1 ▸ hz.2)
 
 end Percolator.Verify.AbstractKernelSpecsMode0Settle
 

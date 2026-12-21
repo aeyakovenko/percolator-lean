@@ -485,8 +485,14 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
             rw [hReadHC, hHB, hNewTEq, hTot0Eq]
           have hLC : Leg.read sc' (legPtrAt p skipIdx) = L :=
             (Leg.read_eq_of_structMemWrites f.vl f.vp hFitTot (spansDisjoint_symm f.pl) hWriteC).trans hLB
-          refine hCombine (rem - take) sc' hTail ?_ (by omega) hSpC hDC hMC (by rw [hRemSubEq]; exact hHC)
-            hLC (by rw [hRemSubEq, ← hTot0Eq]; exact hTkLeTot) fun k hk => ?_
+          have hHC' := by
+            have h0 := hHC
+            rw [← hRemSubEq] at h0
+            exact h0
+          have hTk' : (rem - (rem - take)).toNat ≤ H.totalLockedMm.toNat := by
+            rw [hRemSubEq, ← hTot0Eq]
+            exact hTkLeTot
+          refine hCombine (rem - take) sc' hTail ?_ (by omega) hSpC hDC hMC hHC' hLC hTk' fun k hk => ?_
           · simp only [hNeSkipNat, ↓reduceIte, hRem1Nat, hTakeNat, hLkEq]
             rw [ite_eq_left hActNe0]
             have hM : rem.toNat.min (Leg.read s (legPtrAt p idx)).lockedMm.toNat =
@@ -507,7 +513,9 @@ theorem drainSiblingLocksLoop_spec {d m p : Ptr} (pf : PFrame d m p)
               rw [hOfNatIdx, hLegK_C_eq_B, hReadIdxB]
               have hSubLk : (lk - take).toNat = lk.toNat - take.toNat := UInt64.toNat_sub_of_le _ _ hTakeLeLk
               refine ⟨fun hC => ?_, fun hA => absurd hA hActNe0,
-                UInt64.le_iff_toNat_le.mpr (by rw [← hLkEq, hSubLk]; omega), ?_,
+                UInt64.le_iff_toNat_le.mpr (by
+                  rw [← hLkEq, hSubLk]
+                  omega), ?_,
                 fun _ _ hPos1 _ => UInt64.toNat_inj.mp (by
                   change (lk - take).toNat = 0
                   have hM : take.toNat = if rem.toNat ≤ lk.toNat then rem.toNat else lk.toNat := hTakeNat
