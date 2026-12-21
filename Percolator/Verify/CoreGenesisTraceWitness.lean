@@ -98,6 +98,8 @@ private theorem gw_step2_initPortfolio {c1 c2 : Chain} {log1 : List StepRec} {d2
     (st2 : GwStep1State c2 d2 v1 2) :
     ∃ t2 p3,
       let c3 := commitTx c2 nvMs1 [abiWOwnerKey] t2
+      coreOk c2 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1 = true ∧
+      c3 = runCore c2 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1 ∧
       CorePostGenesisTrace concreteTypedWorld c1 (log1 ++ [⟨.live .initPortfolio, c2, c3⟩]) c3 ∧
       GwStep2State c3 d2 v1 p3 := by
   have hS2 : LocalTxSetup c2 nvMs1 [abiWOwnerKey] nvIx1 abiVaultPid := by
@@ -155,7 +157,7 @@ private theorem gw_step2_initPortfolio {c1 c2 : Chain} {log1 : List StepRec} {d2
         rw [hEqO, hOldSz]
         omega⟩
     exact (commitTx_hdr_preserved hS2 hFrDirty ⟨1, by decide⟩ (by decide) st2.hPfl hp3).1
-  refine ⟨t2, p3, hTr2, ⟨hp3, hP3Own, hP3Sz, hP3Lam,
+  refine ⟨t2, p3, hOk2, hRc2.symm, hTr2, ⟨hp3, hP3Own, hP3Sz, hP3Lam,
     by rw [hP3Hdr], by rw [hP3Hdr], by rw [hP3Hdr],
     by
       rw [hP3Hdr]
@@ -197,6 +199,8 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
     (st2 : GwStep1State c2 d2 v1 2) (st3 : GwStep2State c3 d2 v1 p3) :
     ∃ t3 d4 p4 u4 v4,
       let c4 := commitTx c3 nvMs2 [abiWOwnerKey] t3
+      coreOk c3 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2 = true ∧
+      c4 = runCore c3 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2 ∧
       CorePostGenesisTrace concreteTypedWorld c1 (log2 ++ [⟨.live .depositCollateral, c3, c4⟩]) c4 ∧
       GwStep3State c4 d2 v1 p3 d4 p4 u4 v4 := by
   have hNe22 : abiVaultPid ≠ splToken2022ProgId := by decide
@@ -333,7 +337,7 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
   have hTok4 : ∀ aT, (commitTx c3 nvMs2 [abiWOwnerKey] t3).accts splTokenProgId = some aT →
       aT.data.size = 0 := fun aT haT =>
     (hFr3.2 splTokenProgId (by decide) (by decide) (by decide) (by decide) st3.hTokNone aT haT).2
-  exact ⟨t3, d4, p4, u4, v4, hTr3,
+  exact ⟨t3, d4, p4, u4, v4, hOk3, hRc3.symm, hTr3,
     ⟨hd4, hp4, hu4, hv4, hD4Eq, hSum4, hV4AmtEq, hU4AmtEq, hP4HdrEq,
       fun j hj => by
         rw [hP4Legs j hj, AgaveAuto.acctOrEmpty_eq_of_lookup st3.hp]
@@ -390,13 +394,27 @@ private theorem mkCoreWithdrawStep {w : TypedWorld} {c1 c : Chain} {log : List S
 theorem coreGenesisTrace_5step_witness :
     let c1 := runCore gwC0 abiVaultPid nvMs0 [abiWOwnerKey] nvIx0
     ∃ (gen : CoreGenesisInit concreteTypedWorld gwC0 c1)
-      (log : List StepRec) (c2 c5 : Chain) (m2 d5 v5 : ChainAcct),
+      (c2 c3 c4 c5 : Chain) (m2 d4 d5 v5 : ChainAcct),
+      let log : List StepRec :=
+        [⟨.live .createMarket, c1, c2⟩,
+         ⟨.live .initPortfolio, c2, c3⟩,
+         ⟨.live .depositCollateral, c3, c4⟩,
+         ⟨.live .withdrawCollateral, c4, c5⟩]
       gen.ms = nvMs0 ∧
-      log.length = 4 ∧
       CorePostGenesisTrace concreteTypedWorld c1 log c5 ∧
       c2.accts abiWMktKey = some m2 ∧
       (Market.readBytes m2.data).magic = MAGIC_MARKET ∧
       (Market.readBytes m2.data).status = STATUS_ACTIVE ∧
+      coreOk c2 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1 = true ∧
+      c3 = runCore c2 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1 ∧
+      coreOk c3 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2 = true ∧
+      c4 = runCore c3 abiVaultPid nvMs2 [abiWOwnerKey] nvIx2 ∧
+      byteArrayReadU64 nvIx2 1 = 100_000 ∧
+      c4.accts abiDexKey = some d4 ∧
+      dexBucketSum (Dex.readBytes d4.data) = 100_000 ∧
+      coreOk c4 abiVaultPid nvMs2 [abiWOwnerKey] nvIx3 = true ∧
+      c5 = runCore c4 abiVaultPid nvMs2 [abiWOwnerKey] nvIx3 ∧
+      byteArrayReadU64 nvIx3 1 = 40_000 ∧
       c5.accts abiDexKey = some d5 ∧
       c5.accts abiVaultKey = some v5 ∧
       dexBucketSum (Dex.readBytes d5.data) = 60_000 ∧
@@ -410,10 +428,10 @@ theorem coreGenesisTrace_5step_witness :
   obtain ⟨hGen, d1, v1, hGenMs, st1, hc1Mkt⟩ := gw_step0_gen
   obtain ⟨t1, d2, m2, tr1, st2, hm2, hM2Mag, hM2St, _, _⟩ := gw_step1_createMarket st1 hc1Mkt
   let c2 := commitTx c1 gwMsCm [] t1
-  obtain ⟨t2, p3, tr2, st3⟩ := gw_step2_initPortfolio tr1 st2
+  obtain ⟨t2, p3, hOk2, hC3Eq, tr2, st3⟩ := gw_step2_initPortfolio tr1 st2
   let c3 := commitTx c2 nvMs1 [abiWOwnerKey] t2
   have hSafe3 := coreGenesisTrace_safety_proj gwC0_ledgerFunds hGen tr2
-  obtain ⟨t3, d4, p4, u4, v4, tr3, st4⟩ := gw_step3_deposit tr2 hSafe3.2.1 st2 st3
+  obtain ⟨t3, d4, p4, u4, v4, hOk3, hC4Eq, tr3, st4⟩ := gw_step3_deposit tr2 hSafe3.2.1 st2 st3
   let c4 := commitTx c3 nvMs2 [abiWOwnerKey] t3
   have hSafe4 := coreGenesisTrace_safety_proj gwC0_ledgerFunds hGen tr3
   have hS4 : LocalTxSetup c4 nvMs2 [abiWOwnerKey] nvIx3 abiVaultPid := by
@@ -593,8 +611,9 @@ theorem coreGenesisTrace_5step_witness :
     obtain ⟨d5', v5', hd5', _, _, _, _, _, hv5', _, _, _, _, _, _, _, _, hLe5⟩ := hSafe5.2.2
     rw [Option.some.inj (hd5'.symm.trans hd5), Option.some.inj (hv5'.symm.trans hv5)] at hLe5
     exact hLe5
-  exact ⟨hGen, _, c2, commitTx c4 nvMs2 [abiWOwnerKey] t4, m2, d5, v5, hGenMs, rfl, hTr4,
-    hm2, hM2Mag, hM2St, hd5, hv5, hSum5, hV5Le, hSafe5.1, hSafe5.2.1, hSafe5.2.2⟩
+  exact ⟨hGen, c2, c3, c4, commitTx c4 nvMs2 [abiWOwnerKey] t4, m2, d4, d5, v5, hGenMs, hTr4,
+    hm2, hM2Mag, hM2St, hOk2, hC3Eq, hOk3, hC4Eq, by decide +kernel, st4.hd4, st4.hSum4,
+    hOk4, hRc4.symm, hAmt4, hd5, hv5, hSum5, hV5Le, hSafe5.1, hSafe5.2.1, hSafe5.2.2⟩
 
 /-! ## 3. Active-1-Leg Portfolio Witness on `CorePostGenesisTrace` -/
 
@@ -615,11 +634,19 @@ private theorem active_leg_trace_of_facts {c0 : Chain}
       [abiWOwnerKey] (withdrawIx 40_000) = true)
     (hPfl0 : c0.accts abiWPflKey = some openPflAcct)
     (hLive0 : LiveLedger c0) (hNonNat0 : NonNativeSplLedger c0) :
-    ∃ (log : List StepRec) (c2 : Chain),
-      log.length = 2 ∧
+    let ms := Impl.withdrawMetas abiDexKey abiWPflKey abiWOwnerKey abiWDestKey abiWMintKey
+      abiVaultKey splTokenProgId [abiWMktKey]
+    let ix := withdrawIx 40_000
+    ∃ (c1 c2 : Chain),
+      let log : List StepRec :=
+        [⟨.live .withdrawCollateral, c0, c1⟩, ⟨.idle, c1, c2⟩]
       c0.accts abiWPflKey = some openPflAcct ∧
       (legAt openPflAcct.data 0).active = 1 ∧
       (PortfolioHeader.readBytes openPflAcct.data).totalIm = 500_000 ∧
+      coreOk c0 concreteTypedWorld.progId ms [abiWOwnerKey] ix = true ∧
+      c1 = runCore c0 concreteTypedWorld.progId ms [abiWOwnerKey] ix ∧
+      c2.accts = c1.accts ∧
+      c2.slot = c1.slot + 1 ∧
       CorePostGenesisTrace concreteTypedWorld c0 log c2 ∧
       NonNativeVault concreteTypedWorld c0 ∧
       LedgerFunds c2 ∧
@@ -629,6 +656,8 @@ private theorem active_leg_trace_of_facts {c0 : Chain}
     abiVaultKey splTokenProgId [abiWMktKey]
   let ix := withdrawIx 40_000
   obtain ⟨t, hDisp⟩ := coreOk_eq_true_elim hOk0
+  have hRc : runCore c0 concreteTypedWorld.progId ms [abiWOwnerKey] ix =
+      commitTx c0 ms [abiWOwnerKey] t := runCore_of_dispatch_ok hDisp
   have hRun : handleWithdrawCollateral ACC_MEM_LO
       (serializeTx c0 ms [abiWOwnerKey] ix concreteTypedWorld.progId) = .ok () t :=
     (Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route hS0 (by decide)).symm.trans hDisp
@@ -646,21 +675,29 @@ private theorem active_leg_trace_of_facts {c0 : Chain}
       ([⟨.live .withdrawCollateral, c0, c1⟩] ++ [⟨.idle, c1, c2⟩]) c2 :=
     CorePostGenesisTrace.idle hTr1 rfl
   have hSafe := postGenesis_safety_nonNative_proj hTr2 hLive0 hNonNat0 hInv0
-  exact ⟨_, c2, rfl, hPfl0, openPfl_leg0_im.1, openPfl_leg0_im.2, hTr2,
+  exact ⟨c1, c2, hPfl0, openPfl_leg0_im.1, openPfl_leg0_im.2, hOk0, hRc.symm, rfl, rfl, hTr2,
     hSafe.1, hSafe.2.1, hSafe.2.2⟩
 
 /-- **Active-1-Leg Portfolio Trace Witness (`percolator-lean#229`, `#247`):**
     Starts from `openChain` (`activeLegCount openPflAcct.data = 1`, `totalIm = 500_000`,
     `totalMm = 280_000`, `totalLockedMm = 280_000`), runs Op 7 (`WithdrawCollateral 40_000`
-    with live open-leg IM mark check) followed by an `.idle` clock tick on `CorePostGenesisTrace`,
-    and instantiates `CorePostGenesisTrace.safety_nonNative`. -/
+    with live open-leg IM mark check) followed by an `.idle` clock tick (`c2.slot = c1.slot + 1`)
+    on `CorePostGenesisTrace`, and instantiates `CorePostGenesisTrace.safety_nonNative`. -/
 theorem corePostGenesisTrace_active_leg_witness :
     let c0 := WitnessAuto.mkChain 1 Core.Abi.openWithdrawAccts
-    ∃ (log : List StepRec) (c2 : Chain),
-      log.length = 2 ∧
+    let ms := Impl.withdrawMetas abiDexKey abiWPflKey abiWOwnerKey abiWDestKey abiWMintKey
+      abiVaultKey splTokenProgId [abiWMktKey]
+    let ix := withdrawIx 40_000
+    ∃ (c1 c2 : Chain),
+      let log : List StepRec :=
+        [⟨.live .withdrawCollateral, c0, c1⟩, ⟨.idle, c1, c2⟩]
       c0.accts abiWPflKey = some openPflAcct ∧
       (legAt openPflAcct.data 0).active = 1 ∧
       (PortfolioHeader.readBytes openPflAcct.data).totalIm = 500_000 ∧
+      coreOk c0 concreteTypedWorld.progId ms [abiWOwnerKey] ix = true ∧
+      c1 = runCore c0 concreteTypedWorld.progId ms [abiWOwnerKey] ix ∧
+      c2.accts = c1.accts ∧
+      c2.slot = c1.slot + 1 ∧
       CorePostGenesisTrace concreteTypedWorld c0 log c2 ∧
       NonNativeVault concreteTypedWorld c0 ∧
       LedgerFunds c2 ∧

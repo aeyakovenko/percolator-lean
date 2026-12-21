@@ -1997,8 +1997,11 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   `a'.owner = mc.owner ≠ splTokenProgId` and `¬ NativeAccount a'`);
   [`token2022_vaultOps_accounting`](Percolator/Verify/LedgerTraceOpAccounting.lean#L634) discharges all 7 Token-2022
   `TokenOp`s under `Token2022NoOwnerEscalation` with **zero** `NonNativeSplLedger` and zero post-commit owner
-  assumption (deriving `a'.owner = splToken2022ProgId` and `a.lamports ≤ a'.lamports` directly from
-  `PostGen.tok22OwnerEq` and `PostGen.tok22KeepLam`, preserving non-interference on a classic-SPL tracked DEX); and
+  assumption by splitting on the mutually exclusive pre-state owner of each transfer slot (`AbstractToken2022VaultCpi`
+  `PostGen`): slots originally owned by `splToken2022ProgId` keep `a'.owner = splToken2022ProgId ≠ splTokenProgId`
+  (`PostGen.tok22OwnerEq`), while slots originally NOT owned by `splToken2022ProgId` preserve `a'.owner = a.owner`,
+  `a'.data = a.data`, and `a.lamports.toNat ≤ a'.lamports.toNat` (`PostGen.tok22KeepLam`), preserving non-interference
+  on a classic-SPL tracked DEX; and
   [`ledgerTrace_handler_extended`](Percolator/Verify/LedgerTraceOpAccounting.lean#L700) lifts all 21 Core `LiveOp`s
   onto `LedgerTrace`.
 * **External SPL `TransferChecked` vs arbitrary external SPL steps:**
@@ -2029,10 +2032,10 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   Genesis `InitDex` ([`CoreGenesisInit`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L49): one-time non-native mint
   + `noPreMktPfl`, `noFreshWrt`, and post-Genesis `adminNotCore`) + initial `LedgerFunds c0` (classic SPL scope).
   Concrete end-to-end witnesses over REAL compiled `Percolator.Core.dispatch`:
-  [`coreGenesisTrace_5step_witness`](Percolator/Verify/CoreGenesisTraceWitness.lean#L390)
+  [`coreGenesisTrace_5step_witness`](Percolator/Verify/CoreGenesisTraceWitness.lean#L394)
   (`InitDex` → `CreateMarket` → `InitPortfolio` → `DepositCollateral 100_000` → `WithdrawCollateral 40_000`
   instantiating `coreGenesisTrace_safety`),
-  [`corePostGenesisTrace_active_leg_witness`](Percolator/Verify/CoreGenesisTraceWitness.lean#L657)
+  [`corePostGenesisTrace_active_leg_witness`](Percolator/Verify/CoreGenesisTraceWitness.lean#L686)
   (active-1-leg `openChain` Op 7 `WithdrawCollateral 40_000` + `.idle` clock tick instantiating
   `CorePostGenesisTrace.safety_nonNative`), and
   [`corePostGenesisTrace_splTransfer_concrete_witness`](Percolator/Verify/LedgerTraceSplTransferWitness.lean#L299)

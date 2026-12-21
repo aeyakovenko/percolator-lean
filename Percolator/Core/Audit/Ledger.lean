@@ -238,7 +238,7 @@ def PflMarginHeaderLedger : Prop :=
 
 /-- Concrete outer-existential witness for C14: instantiates both (a) `PflMarginHeaderLedger.1`
     on a live `InitPortfolio` Genesis tx (`activeLegCount = 0`, `legCount = 0`, `pflTotalsExact`)
-    and (b) `PflMarginHeaderLedger.2.1` directly on a live active-1-leg `WithdrawCollateral` step
+    and (b) `PflMarginHeaderLedger.2` directly on a live active-1-leg `WithdrawCollateral` step
     over REAL `Percolator.Core.dispatch` preserving `pflTotalsExact` with an open leg and strictly
     positive `totalIm`, `totalMm`, and `totalLockedMm`. -/
 def PflMarginHeaderLedgerNV : Prop :=
