@@ -93,15 +93,15 @@ lake build --wfail \
 3. **Counterparty Risk:** `IncentivesModule` trusts pinned `govProgram`/`govRealm` proposal flags, per-target
    `receiptProgram` account fields (`shares`, `pendingShares`, `startSlot`, `reqSlot`), and the SPL `mint`. Even if
    external governance schedules max weights or a receipt program inflates shares, `GlobalIssuanceCap` proves over
-   live chain accounts of any `(cfgKey, epoch)` (`cfg` and distinct `(tp.1, tp.2)` pairs in `pools` live on `c`,
-   owned by `pid`, at canonical `["inct", cfgKey, t.targetKey]` / `["incp", tp.1, epoch]` PDAs, with
-   `t.cfg = cfgKey`, `p.cfg = cfgKey`, `p.epoch = epoch`, `p.target = tp.1`, lifecycle cap
-   `p.epochMintCap ≤ base * tgtBound t / 10_000` established by Op 1 and immune to subsequent Op 4 `bps` updates,
-   `p.totalMinted ≤ p.epochMintCap` maintained by Op 3, and `Σ tgtBound ≤ cfg.weightReserve ≤ 10_000` established at
-   birth by Op 0 and conserved by Ops 4 & 8) that unconditionally `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint`
-   and `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`; whenever `bps ≤ 10_000` and each pool's stored cap also
-   satisfies the current-schedule opening snapshot `p.epochMintCap ≤ budget * effW / 10_000`, both sums are tightly
-   bounded by `budget := base * bps / 10_000 ≤ base`. Paired with live 2-target PDA witness `GlobalIssuanceCapNV`;
+   live chain accounts of any `(cfgKey, epoch)` (`cfg` and pairs `(tp.1, tp.2) ∈ pools` with distinct target keys
+   `(pools.map Prod.fst).Nodup`, live on `c`, owned by `pid`, at canonical `["inct", cfgKey, t.targetKey]` /
+   `["incp", tp.1, epoch]` PDAs, with `t.cfg = cfgKey`, `p.cfg = cfgKey`, `p.epoch = epoch`, `p.target = tp.1`,
+   lifecycle cap `p.epochMintCap ≤ base * tgtBound t / 10_000` established by Op 1 and immune to subsequent Op 4 `bps`
+   updates, `p.totalMinted ≤ p.epochMintCap` maintained by Op 3, and `Σ tgtBound ≤ cfg.weightReserve ≤ BPS_DEN`
+   established at birth by Op 0 and conserved by Ops 4 & 8) that unconditionally
+   `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint` and `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`; whenever
+   `bps ≤ BPS_DEN` (`10_000`) and each pool's stored cap also satisfies the current-schedule opening snapshot
+   `p.epochMintCap ≤ budget * effW / 10_000`, both sums are tightly bounded by `budget := base * bps / 10_000 ≤ base`. Paired with live 2-target PDA witness `GlobalIssuanceCapNV`;
    `Op 3` enforces single-claim per checkpoint.
 
 ---
