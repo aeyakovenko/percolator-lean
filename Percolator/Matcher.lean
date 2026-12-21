@@ -13,7 +13,7 @@
     sellers (`open Short` / `reduce Long`) always receive Bid (`≤ markP`).
 -/
 import LeanSVM.Math
-import Percolator.Core.Kernels
+import Percolator.Layout
 
 namespace Percolator.Matcher
 
@@ -240,12 +240,26 @@ structure Notional where
 @[inline] def Notional.le (a b : Notional) : Bool :=
   a.hi < b.hi || (a.hi == b.hi && a.lo <= b.lo)
 
+/-- Pure high 64 bits of unsigned 64×64 multiplication (`⌊a * b / 2^64⌋`, zero stack/mem). -/
+@[inline] def mulHi64 (a b : UInt64) : UInt64 :=
+  let m : UInt64 := 0xFFFFFFFF
+  let aLo := a &&& m
+  let aHi := a >>> 32
+  let bLo := b &&& m
+  let bHi := b >>> 32
+  let p0 := aLo * bLo
+  let p1 := aLo * bHi
+  let p2 := aHi * bLo
+  let p3 := aHi * bHi
+  let mid := (p0 >>> 32) + (p1 &&& m) + (p2 &&& m)
+  p3 + (p1 >>> 32) + (p2 >>> 32) + (mid >>> 32)
+
 @[inline] def Notional.addProduct (a : Notional) (qty mark : UInt64) : Notional :=
   let lo := a.lo + qty * mark
-  ⟨a.hi + Core.Kernels.mulHi64 qty mark + (if lo < a.lo then 1 else 0), lo⟩
+  ⟨a.hi + mulHi64 qty mark + (if lo < a.lo then 1 else 0), lo⟩
 
 @[inline] def Notional.scale (a : Notional) (factor : UInt64) : Notional :=
-  ⟨a.hi * factor + Core.Kernels.mulHi64 a.lo factor, a.lo * factor⟩
+  ⟨a.hi * factor + mulHi64 a.lo factor, a.lo * factor⟩
 
 @[inline] def offerIsBuying (mode side : UInt8) : Bool :=
   if mode == 1 then side == 0 else side != 0
