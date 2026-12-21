@@ -136,7 +136,11 @@ private theorem not_tradeW_below_hi {d m p q x : Ptr}
   have hMsz : Market.size.toNat = 464 := rfl
   have hPsz : PflOff.size.toNat = 976 := rfl
   rcases hw with hd | hm | hp | hq
-  · exact not_rec_of_lt (by have := hVd.2; omega) (by have := hVd.1; omega) hd
+  · exact not_rec_of_lt (by
+        have := hVd.2
+        omega) (by
+        have := hVd.1
+        omega) hd
   · unfold SolventW at hm
     have hSub : (x - m).toNat = 2 ^ 64 - m.toNat + x.toNat := by
       have := hVm.1
@@ -145,8 +149,16 @@ private theorem not_tradeW_below_hi {d m p q x : Ptr}
       rw [UInt64.toNat_sub, Nat.mod_eq_of_lt (by omega)]
     have := hVm.2
     omega
-  · exact not_rec_of_lt (by have := hVp.2; omega) (by have := hVp.1; omega) hp
-  · exact not_rec_of_lt (by have := hVq.2; omega) (by have := hVq.1; omega) hq
+  · exact not_rec_of_lt (by
+        have := hVp.2
+        omega) (by
+        have := hVp.1
+        omega) hp
+  · exact not_rec_of_lt (by
+        have := hVq.2
+        omega) (by
+        have := hVq.1
+        omega) hq
 
 private theorem mem_writeU64_byte0 (s : SvmState) (a : Ptr) (v : UInt8) :
     (s.writeU64 a v.toUInt64).mem a = v := by
@@ -159,10 +171,16 @@ private theorem mem_writeU64_byte0 (s : SvmState) (a : Ptr) (v : UInt8) :
     omega
   have h1 : (a == a + 1) = false := hNe 1 (by decide) (by decide)
   have h2 : (a == a + 2) = false := hNe 2 (by decide) (by decide)
-  have h3 : (a == a + 2 + 1) = false := by rw [UInt64.add_assoc]; exact hNe 3 (by decide) (by decide)
+  have h3 : (a == a + 2 + 1) = false := by
+    rw [UInt64.add_assoc]
+    exact hNe 3 (by decide) (by decide)
   have h4 : (a == a + 4) = false := hNe 4 (by decide) (by decide)
-  have h5 : (a == a + 4 + 1) = false := by rw [UInt64.add_assoc]; exact hNe 5 (by decide) (by decide)
-  have h6 : (a == a + 4 + 2) = false := by rw [UInt64.add_assoc]; exact hNe 6 (by decide) (by decide)
+  have h5 : (a == a + 4 + 1) = false := by
+    rw [UInt64.add_assoc]
+    exact hNe 5 (by decide) (by decide)
+  have h6 : (a == a + 4 + 2) = false := by
+    rw [UInt64.add_assoc]
+    exact hNe 6 (by decide) (by decide)
   have h7 : (a == a + 4 + 2 + 1) = false := by
     rw [UInt64.add_assoc, UInt64.add_assoc]
     exact hNe 7 (by decide) (by decide)
@@ -408,7 +426,8 @@ theorem settle_quotes_and_im {d tk lp mc ixPtr mktArr argsBuf ctxBuf k : UInt64}
               omega), not_tradeW_below_hi hValAcc.1 hValM hValAcc.2.2.1 hValAcc.2.1 (by
               have := hx.2
               omega)⟩
-      have hSpNext : 5000 + (8 - (i + 1).toNat) * 6400 ≤ sAfter.stackSp.toNat ∧ sAfter.stackSp.toNat ≤ argsBuf.toNat := by
+      have hSpNext : 5000 + (8 - (i + 1).toNat) * 6400 ≤ sAfter.stackSp.toNat ∧
+          sAfter.stackSp.toNat ≤ argsBuf.toNat := by
         have hSt1 : s.stackSp.toNat - 6400 ≤ sAfter.stackSp.toNat := hSp5N ▸ hStC.1
         have hSt2 : sAfter.stackSp.toNat ≤ argsBuf.toNat := Nat.le_trans (hSp5N ▸ hStC.2) hSp.2
         have hSub : 5000 + (8 - (i + 1).toNat) * 6400 ≤ (5000 + (8 - i.toNat) * 6400) - 6400 := by

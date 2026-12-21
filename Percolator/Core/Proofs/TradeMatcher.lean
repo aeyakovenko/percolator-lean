@@ -57,7 +57,8 @@ private theorem checkMatcher_ok_core (matcherProg matcherCtx : AccountView) (pid
   obtain ⟨rfl, h1, h2, h3⟩ := (checkMatcher_ok_iff matcherProg matcherCtx pid err s s').mp h
   exact ⟨⟨fun _ _ => rfl, Nat.le_refl _, rfl⟩, by simp [StackStep], rfl, h1, h2, h3⟩
 
-private theorem prep_mkt_dex {input : Ptr} {specs : List SerializedAccSpec} {ixLen arr req k dexPtr pidPtr ixPtr : UInt64}
+private theorem prep_mkt_dex {input : Ptr} {specs : List SerializedAccSpec}
+    {ixLen arr req k dexPtr pidPtr ixPtr : UInt64}
     (cur ctx i : UInt64) (s0 s t : SvmState) (r : Ptr) (hv : ValidSerializedInput s0 input specs ixLen)
     (ag : ∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat → s.mem x = s0.mem x)
     (geo : ctx.toNat + 56 ≤ req.toNat ∧ req.toNat + 416 ≤ arr.toNat ∧ arr.toNat + 64 ≤ STACK_MEM_HI.toNat)
@@ -365,7 +366,8 @@ theorem twm_mid_core {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     svm_frame_close
   have c24 : s₁₈.readU64 (ctxBuf + 24) = mktArr := by svm_frame_close
   have c32 : s₁₈.readU64 (ctxBuf + 32) = reqBuf := by svm_frame_close
-  have hkStore : s₄.readU64 (ctxBuf + 40) = (s.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1)).toUInt64 := by
+  have hkStore : s₄.readU64 (ctxBuf + 40) =
+      (s.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1)).toUInt64 := by
     rw [hs₄, readU64_writeU64_same']
     simp only [hs₁, hs₂, hs₃, withStackSp, SvmState.readU8]
   generalize hkEq : s₄.readU64 (ctxBuf + 40) = k at *
@@ -576,7 +578,8 @@ theorem twm_mid_core {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       have r6 := room hlt nd6
       have h256 : (256 : UInt64).toNat = 256 := rfl
       have hSetup : MatcherCpiSetup sP 256 (b.slotPtr 5) [b.slotPtr (6 + k.toNat), b.slotPtr 3] := by
-        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h256], ⟨by omega, by omega⟩, fun a ha => ?_, fun a ha => ?_⟩
+        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h256], ⟨by omega, by omega⟩,
+          fun a ha => ?_, fun a ha => ?_⟩
         · simp only [matcherInfos, List.mem_cons, List.not_mem_nil, or_false] at ha
           rcases ha with rfl | rfl | rfl
           · exact ⟨r5.1, Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
@@ -599,7 +602,8 @@ theorem twm_mid_core {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       obtain ⟨_, sC, hCall, hH⟩ := (bind_ok_iff ..).mp hH
       have h112 : (112 : UInt64).toNat = 112 := rfl
       have hSetup : MatcherCpiSetup sP 112 (b.slotPtr 5) [] := by
-        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h112], ⟨by omega, by omega⟩, fun a ha => ?_, fun _ ha => nomatch ha⟩
+        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h112], ⟨by omega, by omega⟩,
+          fun a ha => ?_, fun _ ha => nomatch ha⟩
         simp only [matcherInfos, List.mem_singleton] at ha
         subst ha
         exact ⟨r5.1, Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
@@ -650,10 +654,12 @@ theorem twm_mid_core {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     exact (congrArg PortfolioHeader.dex (hPflRead ⟨3, by omega⟩ lpo)).trans
       ((rk _).symm.trans ((rk4 lo3 nw3).symm.trans (hkey_1.trans ((rk4 lo0 nw0).trans (hKey ⟨0, by omega⟩ (bnd n0))))))
   have wr5 : metaIsWritable ms (b.key ⟨5, by omega⟩) = true :=
-    i5.2.2.2.2.2.2.2.2.1.mp fun h => hrequireWritable_3 ((ag4 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 5 + ABI.accIsWritableOffset) (by
+    i5.2.2.2.2.2.2.2.2.1.mp fun h => hrequireWritable_3
+      ((ag4 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 5 + ABI.accIsWritableOffset) (by
       have := i5.1
       have : ABI.accIsWritableOffset.toNat = 2 := rfl
-      have := u64_add_toNat_noWrap (a := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 5) (b := ABI.accIsWritableOffset) (by omega)
+      have := u64_add_toNat_noWrap (a := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 5)
+        (b := ABI.accIsWritableOffset) (by omega)
       omega)).trans ((bm _).symm.trans h))
   exact ⟨k, mktArr, ctxBuf, sP, sC, ⟨len6, k1, hreq_1.2, hkByte, hLenK, hIxK, dex, tko, lpo,
     hNe13, hTkDex, hLpDex, bnd n5, wr5, hCtxSz,
@@ -1051,7 +1057,8 @@ private theorem twm_quotes_and_im_of_mid {c : Chain} {ms : List TxAccMeta} {sg :
     have hStr := CpiCallerFrame.nonDup_stride_ge hv hiLt (b.hNonDup i ndi)
     have hF := txAccSpecs_nonDup_fields c ms sg i.isLt (b.hNonDup i ndi)
     have hSz := b.hB.2.1 (ms[i.val]'i.isLt) (List.getElem_mem i.isLt)
-    have hDLN : ((txAccSpecs c ms sg)[i.val]'hiLt).dataLen.toNat = (c.acctOrEmpty (ms[i.val]'i.isLt).key).data.size := by
+    have hDLN : ((txAccSpecs c ms sg)[i.val]'hiLt).dataLen.toNat =
+        (c.acctOrEmpty (ms[i.val]'i.isLt).key).data.size := by
       rw [hF.2.2.2.2.2.2, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
         have : ABI.accStrideRoundAdd.toNat = 10343 := rfl
         omega)]
@@ -1172,7 +1179,8 @@ private theorem twm_quotes_and_im_of_mid {c : Chain} {ms : List TxAccMeta} {sg :
         omega
       exact (hIxAgC _ hIn).trans (serializeTx_ix_byte c ms sg ix pid b.hB.2.2 hn))
     (fun off hFit => by
-      have hW := u64_add_toNat_noWrap (a := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8) (b := UInt64.ofNat off) (by
+      have hW := u64_add_toNat_noWrap (a := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8)
+        (b := UInt64.ofNat off) (by
         rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
         omega)
       have hEq := readU64_eq_of_memEqRange

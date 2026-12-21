@@ -639,7 +639,8 @@ theorem invokeMatcher_bundle_frame {c : AccountDb} {metas : List TxAccMeta} {sg 
         change (b.slotPtr i.val + 88).toNat ≤ x.toNat at h1
         change x.toNat < (b.slotPtr i.val + 88).toNat + (UInt64.ofNat (b.acct i).data.size).toNat at h2
         rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hSzILt] at h2
-        change (b.slotPtr i.val).toNat ≤ x.toNat ∧ x.toNat < (b.slotPtr i.val).toNat + (88 + (b.acct i).data.size + 10240)
+        change (b.slotPtr i.val).toNat ≤ x.toNat ∧
+          x.toNat < (b.slotPtr i.val).toNat + (88 + (b.acct i).data.size + 10240)
         exact ⟨by omega, by omega⟩
       exact inSlotFull_disjoint_of_ne c metas sg ix pid b.hB i.isLt h5 hne
         (b.hNonDup i ndi) (b.hNonDup ⟨5, h5⟩ nd5) hInJ hInI
@@ -884,7 +885,8 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       have r6 := room hlt nd6
       have h256 : (256 : UInt64).toNat = 256 := rfl
       have hSetup : MatcherCpiSetup sP 256 (b.slotPtr 5) [b.slotPtr (6 + k.toNat), b.slotPtr 3] := by
-        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h256], ⟨by omega, by omega⟩, fun a ha => ?_, fun a ha => ?_⟩
+        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h256], ⟨by omega, by omega⟩,
+          fun a ha => ?_, fun a ha => ?_⟩
         · simp only [matcherInfos, List.mem_cons, List.not_mem_nil, or_false] at ha
           rcases ha with rfl | rfl | rfl
           · exact ⟨r5.1, Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
@@ -909,7 +911,8 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       obtain ⟨_, sC, hCall, run⟩ := (bind_ok_iff ..).mp run
       have h112 : (112 : UInt64).toNat = 112 := rfl
       have hSetup : MatcherCpiSetup sP 112 (b.slotPtr 5) [] := by
-        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h112], ⟨by omega, by omega⟩, fun a ha => ?_, fun _ ha => nomatch ha⟩
+        refine ⟨by decide, by simp [matcherMetas, matcherInfos, h112], ⟨by omega, by omega⟩,
+          fun a ha => ?_, fun _ ha => nomatch ha⟩
         simp only [matcherInfos, List.mem_singleton] at ha
         subst ha
         exact ⟨r5.1, Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
@@ -974,10 +977,12 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
   have v5 : SpanValid (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 5)) 4 := ⟨by omega, by omega⟩
   exact ⟨k, mktArr, ctxBuf, sP, sC, ⟨len6, hreq_1.2, hreq_1.1, dex, tko, lpo, mko,
     fun x lo => (agP x lo).trans (bm x).symm, bnd n5,
-    i5.2.2.2.2.2.2.2.2.1.mp fun h => hrequireWritable_3 ((ag4 (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 5 + ABI.accIsWritableOffset) (by
+    i5.2.2.2.2.2.2.2.2.1.mp fun h => hrequireWritable_3
+      ((ag4 (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 5 + ABI.accIsWritableOffset) (by
       have := i5.1
       have : ABI.accIsWritableOffset.toNat = 2 := rfl
-      have := u64_add_toNat_noWrap (a := accPtr ACC_MEM_LO (txAccSpecs c metas sg) 5) (b := ABI.accIsWritableOffset) (by omega)
+      have := u64_add_toNat_noWrap (a := accPtr ACC_MEM_LO (txAccSpecs c metas sg) 5)
+        (b := ABI.accIsWritableOffset) (by omega)
       omega)).trans ((bm _).symm.trans h)), acc,
     oth, stk, ⟨spC_lo, spC_hi, by omega, by omega, by omega⟩, ⟨mc, hMc, notPid⟩, ctxKey, sz4, v5,
     _, _, _, _, _, run⟩⟩

@@ -22,7 +22,7 @@ Solana transactions:
 namespace Percolator.Core.Abi
 
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit
-open Percolator Percolator.Core Percolator.Core.Audit
+open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl
 
 private abbrev tlPid : Pubkey := ⟨1, 0, 0, 0⟩
 private abbrev tlDexKey : Pubkey := ⟨10, 0, 0, 0⟩
