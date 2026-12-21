@@ -12,6 +12,7 @@ namespace Percolator.Incentives.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.GovernanceModule Percolator.IncentivesModule
 open Percolator.Incentives.Audit Percolator.Incentives.Abi
+open Percolator.Verify.AbstractIncentivesSpecs
 
 theorem mk_agaveTxBounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     (hSz : ∀ m ∈ ms, (c.acctOrEmpty m.key).data.size ≤ MAX_PERMITTED_DATA_LENGTH)
@@ -92,25 +93,27 @@ theorem op0_nv_proved : Op0InitIncentivesNV := by
       rejects_of_incOk_false hBad⟩
 
 theorem op1_nv_proved : Op1InitEpochPoolNV := by
+  let cBad : Chain := { cOp1 with slot := 115 }
   have h1 := runInc_eval_once (c := cOp1) (pid := incPid) (ms := msOp1) (sg := []) (ix := ixOp1 0)
     (pred := fun c' => match c'.accts incPoolKey with
       | some p' => (EpochPool.readBytes p'.data).magic == INC_POOL_MAGIC &&
           decide (0 < (EpochPool.readBytes p'.data).epochMintCap.toNat)
       | none => false)
     (by decide +kernel)
-  have hBad : incOk cOp1 incPid msOp1 [] (ixOp1 1) = false := by decide +kernel
+  have hBad : incOk cBad incPid msOp1 [] (ixOp1 0) = false := by decide +kernel
   have hS1 : LocalTxSetup cOp1 msOp1 [] (ixOp1 0) incPid :=
     mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide)
-  have hS2 : LocalTxSetup cOp1 msOp1 [] (ixOp1 1) incPid :=
+  have hS2 : LocalTxSetup cBad msOp1 [] (ixOp1 0) incPid :=
     mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide)
   have hCheck := h1.2
   cases hEq : (runInc cOp1 incPid msOp1 [] (ixOp1 0)).accts incPoolKey with
   | none => simp [hEq] at hCheck
   | some p' =>
     simp only [hEq, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hCheck
-    exact ⟨cOp1, incPid, incCfgKey, incTargetKey, incPoolKey, ixOp1 0, ixOp1 1, p', hS1, hS2,
-      live_of_mkChain _ _ _ (by decide), by decide, rfl, by decide, rfl,
-      h1.1, hEq, hCheck.1, hCheck.2, rejects_of_incOk_false hBad⟩
+    exact ⟨cOp1, cBad, incPid, incCfgKey, incTargetKey, incPoolKey, ixOp1 0, p', hS1, hS2,
+      live_of_mkChain _ _ _ (by decide), by decide, rfl,
+      h1.1, hEq, hCheck.1, hCheck.2, by decide +kernel, by decide +kernel, by decide +kernel,
+      rejects_of_incOk_false hBad⟩
 
 theorem op4_nv_proved : Op4ApplyGovProposalNV := by
   have h1 := runInc_eval_once (c := cOp4Good) (pid := incPid) (ms := msOp4) (sg := []) (ix := ⟨#[4]⟩)
@@ -207,7 +210,7 @@ theorem op7_nv_proved : Op7CloseAppliedProposalNV := by
       exact ⟨cOp7Good, cOp7Early, incPid, incCfgKey, incPropKey, incAppliedKey, incDestKey,
         mkAppliedAcct 1 7, ⟨incDestKey, systemProgId, 500_000, ByteArray.empty, false⟩, d',
         hS1, hS2, hBAl, live_of_mkChain _ _ _ (by decide), ha0, hd0, by decide, h1.1, ha, hd,
-        hLam, rejects_of_incOk_false hBadE, rejects_of_incOk_false hBadAl⟩
+        hLam, by decide +kernel, rejects_of_incOk_false hBadE, rejects_of_incOk_false hBadAl⟩
 
 theorem op8_nv_proved : Op8VetoPendingActivationNV := by
   have h1 := runInc_eval_once (c := cOp8Good) (pid := incPid) (ms := msOp8) (sg := []) (ix := ⟨#[8]⟩)
@@ -228,7 +231,7 @@ theorem op8_nv_proved : Op8VetoPendingActivationNV := by
     simp only [hc, Bool.and_eq_true, beq_iff_eq] at hCheck
     exact ⟨cOp8Good, cOp8Bad, incPid, incCfgKey, incPropKey, incTargetKey, c', hS1, hS2,
       live_of_mkChain _ _ _ (by decide), by decide +kernel, h1.1, hc, hCheck.1, hCheck.2,
-      rejects_of_incOk_false hBad⟩
+      by decide +kernel, rejects_of_incOk_false hBad⟩
 
 theorem unknown_nv_proved : UnknownOpcodeRejectsNV := by
   have hB9 : AgaveTxBounds cOp0 msOp0 [] ⟨#[9]⟩ :=
@@ -239,6 +242,23 @@ theorem unknown_nv_proved : UnknownOpcodeRejectsNV := by
     unknownOpcodeRejects_proved cOp0 incPid msOp0 [] ⟨#[9]⟩ hB9 (Or.inr (by decide)),
     unknownOpcodeRejects_proved cOp0 incPid msOp0 [] ⟨#[]⟩ hB0 (Or.inl rfl)⟩
 
+theorem globalIssuanceCap_proved : GlobalIssuanceCap := by
+  intro cfg targets epoch minted hSum hResLe base bps hBps budget cap hMint
+  have hBps10 : bps.toNat ≤ 10_000 := hBps
+  have hBaseLe : base ≤ cfg.terminalEpochMint.toNat := Nat.min_le_left _ _
+  have hBudLe : budget ≤ base := Kit.mul_bps_div_le hBps10
+  have hCapSum : (targets.map cap).sum ≤ budget := by
+    have hRes10 : (targets.map tgtBound).sum ≤ 10_000 := Nat.le_trans hSum hResLe
+    have h1 := incentives_global_epoch_cap_conserved cfg.initEpochMint.toNat cfg.rampStep.toNat
+      cfg.terminalEpochMint.toNat bps.toNat epoch.toNat
+      (targets.map fun t => (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat)
+      (Nat.le_trans (incentives_effective_weights_le_reserve targets epoch) hRes10) hBps10
+    simpa [List.map_map, Function.comp_def, targetEpochCapNat, effectiveEpochMintNat,
+      baseEpochMintNat, incBaseMint, budget, cap, base] using h1.1
+  have hMintLe : (targets.map minted).sum ≤ (targets.map cap).sum :=
+    Kit.sum_map_le targets hMint
+  exact ⟨hCapSum, hBudLe, hBaseLe, Nat.le_trans hMintLe (Nat.le_trans hCapSum (Nat.le_trans hBudLe hBaseLe))⟩
+
 theorem incentives_admin_complete : IncentivesAdminPromises := by
   unfold IncentivesAdminPromises
   exact ⟨op0_initIncentives_proved, op0_nv_proved, op1_initEpochPool_proved, op1_nv_proved,
@@ -246,6 +266,6 @@ theorem incentives_admin_complete : IncentivesAdminPromises := by
     op6_closeReceiptCheckpoint_proved, op6_nv_proved,
     op7_closeAppliedProposal_proved, op7_nv_proved,
     op8_vetoPendingActivation_proved, op8_nv_proved,
-    unknownOpcodeRejects_proved, unknown_nv_proved⟩
+    globalIssuanceCap_proved, unknownOpcodeRejects_proved, unknown_nv_proved⟩
 
 end Percolator.Incentives.Proofs

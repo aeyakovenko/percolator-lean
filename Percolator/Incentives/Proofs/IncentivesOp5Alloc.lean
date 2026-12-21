@@ -390,9 +390,9 @@ private theorem derivePda_unpack {s mid : SvmState} {tag : UInt32} {k1 k2 pidPtr
 
 theorem allocRecPrefix_spec {c : Chain} {pid payerKey recKey : Pubkey} {ix : ByteArray}
     {args : AccountView × AccountView × AccountView × Ptr × UInt64 × UInt64 × Ptr}
-    {mid : SvmState}
+    {mid : SvmState} {lam : UInt64}
     (S : LocalTxSetup c (op5Ms payerKey recKey) [payerKey] ix pid)
-    (hIxSz : ix.size = 74) (hKind : byteArrayRead ix 1 = 2) (hLam : byteArrayReadU64 ix 2 = 0)
+    (hIxSz : ix.size = 74) (hKind : byteArrayRead ix 1 = 2) (hLam : byteArrayReadU64 ix 2 = lam)
     (hPre : allocRecPrefix ACC_MEM_LO
       (serializeTx c (op5Ms payerKey recKey) [payerKey] ix pid) = .ok args mid) :
     let ms := op5Ms payerKey recKey
@@ -401,7 +401,7 @@ theorem allocRecPrefix_spec {c : Chain} {pid payerKey recKey : Pubkey} {ix : Byt
     let buf := s0.stackSp - 104
     args = (accPtr ACC_MEM_LO specs 0, accPtr ACC_MEM_LO specs 1, accPtr ACC_MEM_LO specs 2,
       afterAccsPtr ACC_MEM_LO specs + 8 + UInt64.ofNat ix.size,
-      AppliedProposal.size, 0, buf) ∧
+      AppliedProposal.size, lam, buf) ∧
     mid.stackSp = buf ∧ CfgKept s0 mid ∧ mid.cpiHandler = defaultCpiHandler ∧
     mid.callerProgramId = s0.callerProgramId ∧ mid.txDataAllocated = 0 ∧
     mid.callerSlotPrivileges = s0.callerSlotPrivileges ∧
@@ -425,7 +425,7 @@ theorem allocRecPrefix_spec {c : Chain} {pid payerKey recKey : Pubkey} {ix : Byt
   obtain ⟨⟨n, payer, ixS, progId⟩, s1, hParse, _, s2, ⟨_, rfl⟩,
     record, s3, hNC1, sysProg, s4, hNC2,
     _, s5, hND0, _, s6, hND1, _, s7, hND2,
-    kind, s8, ⟨hKindR, rfl⟩, lam, s9, ⟨hLamR, rfl⟩,
+    kind, s8, ⟨hKindR, rfl⟩, lamV, s9, ⟨hLamR, rfl⟩,
     _, s10, ⟨_, rfl⟩, buf, s11, hAllocPre, hArgsEq, hMidEq⟩ := hPre
   have hS2 : s2 = s0 := PureM.parseIxOnly ACC_MEM_LO _ _ _ hParse
   subst hS2
@@ -449,12 +449,12 @@ theorem allocRecPrefix_spec {c : Chain} {pid payerKey recKey : Pubkey} {ix : Byt
     have h1 := serializeTx_ix_readU8 (progId := pid) S.bounds (s := s0) (fun _ _ => rfl) (off := 1)
       (by omega)
     exact hKindR.trans (h1.trans hKind)
-  have hLam0 : lam = 0 := by
+  have hLamEq : lamV = lam := by
     have h2 := serializeTx_ix_readU64 (progId := pid) S.bounds (s := s0) (fun _ _ => rfl) (off := 2)
       (by omega)
     exact hLamR.trans (h2.trans hLam)
   subst hKind2
-  subst hLam0
+  subst hLamEq
   subst hMidEq
   simp only [show ((2 : UInt8) == 0) = false by decide,
     show ((2 : UInt8) == 1) = false by decide, beq_self_eq_true,
@@ -545,5 +545,267 @@ theorem allocRecPrefix_spec {c : Chain} {pid payerKey recKey : Pubkey} {ix : Byt
     (fun x hx => hmIx x (by
       unfold inSpanNat at hx ⊢
       omega))
+
+
+theorem op5_step1_recZero
+    {c : Chain} {pid payerKey recKey : Pubkey} {ixGood : ByteArray}
+    (hS1 : LocalTxSetup c (op5Ms payerKey recKey) [payerKey] ixGood pid)
+    (hRecData : (c.acctOrEmpty recKey).data = ByteArray.empty)
+    (hRecLenS0 : (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).readU64
+      (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
+        ABI.accDataLenOffset) = 0) :
+    ∀ k, k < 80 →
+      (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).mem
+        (AccountView.dataPtr
+          (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1) +
+          UInt64.ofNat k) = 0 := by
+  let ms := op5Ms payerKey recKey
+  let specs := txAccSpecs c ms [payerKey]
+  let record := accPtr ACC_MEM_LO specs 1
+  have hv0 := hS1.bounds.valid_input pid
+  have h1Lt : 1 < ms.length := by simp [ms, op5Ms]
+  have hI1 := serializeTx_slot_info c ms [payerKey] ixGood pid hS1.bounds (j := 1) h1Lt
+    (nonDup_of_local hS1 (j := 1) h1Lt)
+  have h2_1 : record.toNat + 88 + (c.acctOrEmpty recKey).data.size +
+      ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hI1.2.1
+  have hdp1 : (AccountView.dataPtr record).toNat = record.toNat + 88 :=
+    dataPtr_toNat_eq pid hS1.bounds (j := 1) h1Lt (nonDup_of_local hS1 (j := 1) h1Lt)
+  intro k hk
+  have hLenEq : specs.length = ms.length := txAccSpecs_length c ms [payerKey]
+  have hLenS : 1 < specs.length := by omega
+  have hNd1 : (specs[1]'hLenS).isDup = false := nonDup_of_local hS1 (j := 1) h1Lt
+  have hSlot1 := hv0.slotsValid 1 hLenS
+  unfold ValidAccSlot at hSlot1
+  rw [hNd1] at hSlot1
+  simp only [Bool.false_eq_true, ↓reduceIte] at hSlot1
+  have hDlen0 : (specs[1]'hLenS).dataLen = 0 := by
+    have hL := hSlot1.2.2.2.2.2.2.2.1
+    rw [hRecLenS0] at hL
+    exact hL.symm
+  have hStrEq : (specs[1]'hLenS).stride = (0 + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by
+    simp [SerializedAccSpec.stride, hNd1, hDlen0]
+  have hOffLt : 88 + k < (specs[1]'hLenS).stride.toNat := by
+    rw [hStrEq]
+    have hSVal : ((0 + ABI.accStrideRoundAdd) &&& ABI.align8Mask).toNat = 10336 := by decide
+    omega
+  have hTot := accOffsetNat_add_stride_le_total hLenS
+  have hPk : record.toNat = ACC_MEM_LO.toNat + 8 + accOffsetNat specs 1 :=
+    hv0.accPtr_toNat (Nat.le_of_lt hLenS)
+  have hKVal : (UInt64.ofNat k).toNat = k := by
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+  have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+  have hDPk : (AccountView.dataPtr record).toNat + (UInt64.ofNat k).toNat < 2 ^ 64 := by
+    rw [hdp1, hKVal]
+    omega
+  have hAddr : (AccountView.dataPtr record + UInt64.ofNat k).toNat =
+      ACC_MEM_LO.toNat + 8 + (accOffsetNat specs 1 + (88 + k)) := by
+    rw [u64_add_toNat_noWrap hDPk, hdp1, hPk, hKVal]
+    omega
+  have hNW := hv0.noWrap
+  change serializeMem c ms [payerKey] ixGood pid
+    (AccountView.dataPtr record + UInt64.ofNat k) = 0
+  unfold serializeMem
+  dsimp only
+  rw [hAddr]
+  have h1 : ¬ (ACC_MEM_LO.toNat + 8 + (accOffsetNat specs 1 + (88 + k)) < ACC_MEM_LO.toNat) := by
+    omega
+  have hSubLo : ACC_MEM_LO.toNat + 8 + (accOffsetNat specs 1 + (88 + k)) - ACC_MEM_LO.toNat =
+      8 + (accOffsetNat specs 1 + (88 + k)) := by omega
+  have h2 : ¬ (8 + (accOffsetNat specs 1 + (88 + k)) < 8) := by omega
+  have h3 : 8 + (accOffsetNat specs 1 + (88 + k)) < 8 + totalAccsBytes specs := by omega
+  have hSub8 : 8 + (accOffsetNat specs 1 + (88 + k)) - 8 = accOffsetNat specs 1 + (88 + k) := by
+    omega
+  simp only [h1, hSubLo, h2, hSub8, ↓reduceIte]
+  have hSp3 : specs.length = 3 := by
+    rw [hLenEq]
+    simp [ms, op5Ms]
+  have hRAt : readAccsMem c (accOffsetNat specs 1 + (88 + k)) (ms.zip specs) =
+      slotByte (specs[1]'hLenS) (c.acctOrEmpty (ms[1]'h1Lt).key).data (88 + k) := by
+    have hEx3 : ∃ sp0 sp1 sp2, specs = [sp0, sp1, sp2] := by
+      cases h0 : specs with
+      | nil => simp [h0] at hSp3
+      | cons a r1 =>
+        cases r1 with
+        | nil => simp [h0] at hSp3
+        | cons b r2 =>
+          cases r2 with
+          | nil => simp [h0] at hSp3
+          | cons d r3 =>
+            cases r3 with
+            | nil => exact ⟨a, b, d, rfl⟩
+            | cons _ _ => simp [h0] at hSp3
+    obtain ⟨sp0, sp1, sp2, hSp⟩ := hEx3
+    have hOffLt' : 88 + k < sp1.stride.toNat := by
+      have hEq1 : (specs[1]'hLenS) = sp1 := by simp [hSp]
+      rw [← hEq1]
+      exact hOffLt
+    have hEq1 : (specs[1]'hLenS) = sp1 := by simp [hSp]
+    rw [hEq1, hSp]
+    simp only [ms, op5Ms, List.zip_cons_cons, accOffsetNat, Nat.add_zero, readAccsMem,
+      show ¬ (sp0.stride.toNat + (88 + k) < sp0.stride.toNat) by omega, ↓reduceIte,
+      show sp0.stride.toNat + (88 + k) - sp0.stride.toNat = 88 + k by omega, hOffLt']
+    rfl
+  have hIf3 : (if 8 + (accOffsetNat specs 1 + (88 + k)) < 8 + totalAccsBytes specs then
+      readAccsMem c (accOffsetNat specs 1 + (88 + k)) (ms.zip specs) else
+      if 8 + (accOffsetNat specs 1 + (88 + k)) < 8 + totalAccsBytes specs + 8 then
+        u64Byte (UInt64.ofNat ixGood.size)
+          (8 + (accOffsetNat specs 1 + (88 + k)) - (8 + totalAccsBytes specs))
+      else if 8 + (accOffsetNat specs 1 + (88 + k)) < 8 + totalAccsBytes specs + 8 + ixGood.size then
+        byteArrayRead ixGood
+          (8 + (accOffsetNat specs 1 + (88 + k)) - (8 + totalAccsBytes specs + 8))
+      else if 8 + (accOffsetNat specs 1 + (88 + k)) <
+          8 + totalAccsBytes specs + 8 + ixGood.size + 32 then
+        pubkeyByte pid
+          (8 + (accOffsetNat specs 1 + (88 + k)) - (8 + totalAccsBytes specs + 8 + ixGood.size))
+      else 0) = readAccsMem c (accOffsetNat specs 1 + (88 + k)) (ms.zip specs) :=
+    ite_eq_left_iff.mpr fun h => False.elim (h h3)
+  rw [hIf3, hRAt]
+  unfold slotByte
+  have hDSz : (c.acctOrEmpty (ms[1]'h1Lt).key).data.size = 0 := by
+    simp only [ms, op5Ms, List.getElem_cons_succ, List.getElem_cons_zero, hRecData]
+    rfl
+  simp [hNd1, hDSz, show ¬ (88 + k < 88) by omega, show ¬ (88 + k < 80) by omega,
+    show ¬ (88 + k < 72) by omega, show ¬ (88 + k < 40) by omega,
+    show ¬ (88 + k < 8) by omega,
+    show ¬ (88 + k = 1) by omega, show ¬ (88 + k = 2) by omega, show ¬ (88 + k = 3) by omega]
+
+theorem op5_step1_reads {b1 buf : Ptr} {s1a u1 : SvmState}
+    (hb1Hi : b1.toNat + 144 < 2 ^ 64)
+    (hOut1 : ∀ x, ¬ inSpanNat (b1 + 0) 112 x →
+      u1.mem x = ((((s1a.writeU64 (b1 + 128 + 0) (buf + 8)).writeU64 (b1 + 128 + 8) 4).writeU32
+        (b1 + 112 + 0) 8).writeU64 (b1 + 112 + 4) AppliedProposal.size).mem x) :
+    memReadU64 u1.mem (b1 + 128) = buf + 8 ∧
+    memReadU64 u1.mem (b1 + 128 + 8) = 4 ∧
+    memReadU32 u1.mem (b1 + 112) = 8 ∧
+    memReadU64 u1.mem (b1 + 112 + 4) = AppliedProposal.size := by
+  let s1b1 := s1a.writeU64 (b1 + 128 + 0) (buf + 8)
+  let s1b2 := s1b1.writeU64 (b1 + 128 + 8) 4
+  let s1b3 := s1b2.writeU32 (b1 + 112 + 0) 8
+  let s1b := s1b3.writeU64 (b1 + 112 + 4) AppliedProposal.size
+  have h4Off : (4 : UInt64).toNat = 4 := rfl
+  have h8Off : (8 : UInt64).toNat = 8 := rfl
+  have h128Off : (128 : UInt64).toNat = 128 := rfl
+  have hB1Off (k : Nat) (hk : k ≤ 144) : (b1 + UInt64.ofNat k).toNat = b1.toNat + k := by
+    have hK : (UInt64.ofNat k).toNat = k := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    rw [u64_add_toNat_noWrap (by omega), hK]
+  have hB1_112 : (b1 + 112).toNat = b1.toNat + 112 := hB1Off 112 (by decide)
+  have hB1_116 : (b1 + 116).toNat = b1.toNat + 116 := hB1Off 116 (by decide)
+  have hB1_128 : (b1 + 128).toNat = b1.toNat + 128 := hB1Off 128 (by decide)
+  have hB1_136 : (b1 + 136).toNat = b1.toNat + 136 := hB1Off 136 (by decide)
+  have hA116 : b1 + 112 + 4 = b1 + 116 := by
+    rw [u64_add_assoc]
+    rfl
+  have hA136 : b1 + 128 + 8 = b1 + 136 := by
+    rw [u64_add_assoc]
+    rfl
+  have h112_0 : (b1 + 112 + 0).toNat = b1.toNat + 112 := by
+    rw [u64_add_0]
+    exact hB1_112
+  have h116_0 : (b1 + 112 + 4).toNat = b1.toNat + 116 := by
+    rw [hA116]
+    exact hB1_116
+  have h136_0 : (b1 + 128 + 8).toNat = b1.toNat + 136 := by
+    rw [hA136]
+    exact hB1_136
+  have hNot112 (off : Nat) (hLo : 112 ≤ off) (hHi : off < 144) :
+      ¬ inSpanNat (b1 + 0) 112 (b1 + UInt64.ofNat off) := fun hIn => by
+    unfold inSpanNat at hIn
+    rw [u64_add_0, hB1Off off (by omega)] at hIn
+    omega
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · have hEq : memReadU64 u1.mem (b1 + 128) = s1b.readU64 (b1 + 128) :=
+      CpiCommitAuto.memReadU64_eq_of_8bytes fun k hk => by
+        have hA : b1 + 128 + UInt64.ofNat k = b1 + UInt64.ofNat (128 + k) := by
+          rw [u64_add_assoc]
+          congr 1
+          apply UInt64.toNat_inj.mp
+          simp only [UInt64.toNat_add, UInt64.toNat_ofNat']
+          omega
+        rw [hA]
+        exact hOut1 _ (hNot112 (128 + k) (by omega) (by omega))
+    rw [hEq]
+    have hEq2 : s1b.readU64 (b1 + 128) = s1b1.readU64 (b1 + 128) := by
+      refine readU64_eq_of_memEqRange (by omega) fun x hx => by
+        unfold inSpan at hx
+        have hN1 : ¬ inSpan (b1 + 112 + 4) 8 x := fun hIn => by
+          unfold inSpan at hIn
+          rw [hA116] at hIn
+          omega
+        have hN2 : ¬ inSpan (b1 + 112 + 0) 4 x := fun hIn => by
+          unfold inSpan at hIn
+          rw [u64_add_0] at hIn
+          omega
+        have hN3 : ¬ inSpan (b1 + 128 + 8) 8 x := fun hIn => by
+          unfold inSpan at hIn
+          rw [hA136] at hIn
+          omega
+        have h1 := mem_writeU64_outside_span s1b3 (b1 + 112 + 4) x AppliedProposal.size (by omega) hN1
+        have h2 := mem_writeU32_outside s1b2 (b1 + 112 + 0) x 8 (by omega) hN2
+        have h3 := mem_writeU64_outside_span s1b1 (b1 + 128 + 8) x 4 (by omega) hN3
+        exact h1.trans (h2.trans h3)
+    rw [hEq2]
+    dsimp only [s1b1]
+    rw [u64_add_0]
+    exact readU64_writeU64_same' s1a (b1 + 128) (buf + 8)
+  · have hEq : memReadU64 u1.mem (b1 + 128 + 8) = s1b.readU64 (b1 + 128 + 8) :=
+      CpiCommitAuto.memReadU64_eq_of_8bytes fun k hk => by
+        have hA : b1 + 128 + 8 + UInt64.ofNat k = b1 + UInt64.ofNat (136 + k) := by
+          rw [u64_add_assoc, u64_add_assoc]
+          congr 1
+          apply UInt64.toNat_inj.mp
+          simp only [UInt64.toNat_add, UInt64.toNat_ofNat']
+          omega
+        rw [hA]
+        exact hOut1 _ (hNot112 (136 + k) (by omega) (by omega))
+    rw [hEq]
+    have hEq2 : s1b.readU64 (b1 + 128 + 8) = s1b2.readU64 (b1 + 128 + 8) := by
+      refine readU64_eq_of_memEqRange (by omega) fun x hx => by
+        unfold inSpan at hx
+        rw [hA136] at hx
+        have hN1 : ¬ inSpan (b1 + 112 + 4) 8 x := fun hIn => by
+          unfold inSpan at hIn
+          rw [hA116] at hIn
+          omega
+        have hN2 : ¬ inSpan (b1 + 112 + 0) 4 x := fun hIn => by
+          unfold inSpan at hIn
+          rw [u64_add_0] at hIn
+          omega
+        have h1 := mem_writeU64_outside_span s1b3 (b1 + 112 + 4) x AppliedProposal.size (by omega) hN1
+        have h2 := mem_writeU32_outside s1b2 (b1 + 112 + 0) x 8 (by omega) hN2
+        exact h1.trans h2
+    rw [hEq2]
+    exact readU64_writeU64_same' s1b1 (b1 + 128 + 8) 4
+  · have hEq : memReadU32 u1.mem (b1 + 112) = s1b.readU32 (b1 + 112) :=
+      readU32_eq_of_memEqRange (s1 := u1) (s2 := s1b) (by omega) fun x hx =>
+        hOut1 x fun hIn => by
+          unfold inSpanNat at hIn
+          unfold inSpan at hx
+          rw [u64_add_0] at hIn
+          omega
+    rw [hEq]
+    have hEq2 : s1b.readU32 (b1 + 112) = s1b3.readU32 (b1 + 112) :=
+      readU32_eq_of_memEqRange (by omega) fun x hx => by
+        unfold inSpan at hx
+        have hN1 : ¬ inSpan (b1 + 112 + 4) 8 x := fun hIn => by
+          unfold inSpan at hIn
+          rw [hA116] at hIn
+          omega
+        exact mem_writeU64_outside_span s1b3 (b1 + 112 + 4) x AppliedProposal.size (by omega) hN1
+    rw [hEq2]
+    dsimp only [s1b3]
+    rw [u64_add_0]
+    exact readU32_writeU32_same s1b2 (b1 + 112) 8
+  · have hEq : memReadU64 u1.mem (b1 + 112 + 4) = s1b.readU64 (b1 + 112 + 4) :=
+      CpiCommitAuto.memReadU64_eq_of_8bytes fun k hk => hOut1 _ fun hIn => by
+        unfold inSpanNat at hIn
+        have hKVal : (UInt64.ofNat k).toNat = k := by
+          rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+        have hX : (b1 + 112 + 4 + UInt64.ofNat k).toNat = b1.toNat + 116 + k := by
+          rw [hA116, u64_add_toNat_noWrap (by omega), hB1_116, hKVal]
+        rw [u64_add_0] at hIn
+        omega
+    rw [hEq]
+    exact readU64_writeU64_same' s1b3 (b1 + 112 + 4) AppliedProposal.size
 
 end Percolator.Incentives.Proofs

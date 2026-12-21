@@ -187,8 +187,7 @@ def msOp4 : List TxAccMeta :=
   [⟨incCfgKey, true⟩, ⟨incPropKey, false⟩, ⟨incAppliedKey, true⟩, ⟨incTargetKey, true⟩]
 
 def cOp5 : Chain := WitnessAuto.mkChain 105
-  [⟨incPayerKey, systemProgId, 5_000_000, ByteArray.empty, false⟩,
-   ⟨incAppliedKey, systemProgId, 0, ByteArray.empty, false⟩]
+  [⟨incPayerKey, systemProgId, 5_000_000, ByteArray.empty, false⟩]
 def msOp5 : List TxAccMeta :=
   [⟨incPayerKey, true⟩, ⟨incAppliedKey, true⟩, ⟨systemProgId, false⟩]
 def ixOp5Good : ByteArray := ixOp5 2 1_000_000 incCfgKey incPropKey
@@ -249,8 +248,13 @@ def msOp8 : List TxAccMeta := [⟨incCfgKey, true⟩, ⟨incPropKey, false⟩, �
     (cfgOf c' incCfgKey).pendingMintActivateEpoch == 2
 #guard (runIncEntry cOp4Veto msOp4 [] ⟨#[4]⟩).1 == IErr.notPassed
 
--- Op 5: positive System CPI (allocates AppliedProposal PDA) + bad kind reject
-#guard (runIncEntry cOp5 msOp5 [incPayerKey] ixOp5Good).1 == 0
+-- Op 5: positive funded System CPI (Transfer + Allocate + Assign AppliedProposal PDA) + unsigned + bad kind rejects
+#guard let (rc, c') := runIncEntry cOp5 msOp5 [incPayerKey] ixOp5Good
+  rc == 0 && (c'.acctOrEmpty incPayerKey).lamports == 4_000_000 &&
+    (c'.acctOrEmpty incAppliedKey).lamports == 1_000_000 &&
+    (c'.acctOrEmpty incAppliedKey).owner == incPid &&
+    (c'.acctOrEmpty incAppliedKey).data.size == AppliedProposal.size.toNat
+#guard (runIncEntry cOp5 msOp5 [] ixOp5Good).1 != 0
 #guard (runIncEntry cOp5 msOp5 [incPayerKey] ixOp5Bad).1 == IErr.badParams
 
 -- Op 6: positive drain + unsigned reject + chk=dest alias reject

@@ -741,4 +741,287 @@ theorem op7_closeAppliedProposal_proved : Op7CloseAppliedProposal := by
       omega
     exact hDup.1 (hPreMem.symm.trans hDestFF)
 
+private theorem veto_extra {input : Ptr} {s s' : SvmState}
+    (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleVetoPendingActivation input s = .ok () s') :
+    ∃ n cfg ix progId origProp target s1, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      AccountView.nextCursor cfg s = .ok origProp s ∧
+      AccountView.nextCursor origProp s = .ok target s ∧
+      SymExec.SymFrame (fun _ => False) s s1 ∧
+      s.readU64 (cfg + ABI.accDataLenOffset) = IncentiveConfig.size ∧
+      s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧
+      s.readU64 (origProp + ABI.accDataLenOffset) = GovProposal.size ∧
+      ((GovProposal.read s (AccountView.dataPtr origProp)).actionKind ≠ 2 →
+        s1.readU64 (target + ABI.accDataLenOffset) = IncentiveTarget.size ∧
+        s1.readU8 (target + ABI.accIsWritableOffset) ≠ 0 ∧
+        (SpanValid (AccountView.dataPtr cfg) IncentiveConfig.size →
+          SpanValid (AccountView.dataPtr target) IncentiveTarget.size →
+          tgtBound (IncentiveTarget.read s (AccountView.dataPtr target)) ≤
+            (IncentiveConfig.read s (AccountView.dataPtr cfg)).weightReserve.toNat ∧
+          (IncentiveConfig.read s (AccountView.dataPtr cfg)).weightReserve.toNat -
+            tgtBound (IncentiveTarget.read s (AccountView.dataPtr target)) +
+            (IncentiveTarget.read s (AccountView.dataPtr target)).activeWeight.toNat < 2 ^ 64)) := by
+  unfold handleVetoPendingActivation checkRec checkPdaKey at h
+  simp only [bind_assoc] at h
+  svm_symexec +split h
+  rotate_left 3
+  cases h
+  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
+      hreq_2, hreq_4, hreq_6, fun hne => absurd hc hne⟩
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
+      hreq_2, hreq_4, hreq_6, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
+    have hc2 : (IncentiveConfig.read s₂ (AccountView.dataPtr v.2.1)).weightReserve =
+        (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
+    have ht2 : IncentiveTarget.read s₂ (AccountView.dataPtr target) =
+        IncentiveTarget.read s (AccountView.dataPtr target) := by svm_struct_update
+    have hAW : s₂.readU64 (AccountView.dataPtr target + IncentiveTarget.activeWeightOff) =
+        (IncentiveTarget.read s (AccountView.dataPtr target)).activeWeight := congrArg IncentiveTarget.activeWeight ht2
+    have hPW : s₂.readU64 (AccountView.dataPtr target + IncentiveTarget.pendingWeightOff) =
+        (IncentiveTarget.read s (AccountView.dataPtr target)).pendingWeight :=
+        congrArg IncentiveTarget.pendingWeight ht2
+    have hPA : s₂.readU64 (AccountView.dataPtr target + IncentiveTarget.pendingActivateEpochOff) =
+        (IncentiveTarget.read s (AccountView.dataPtr target)).pendingActivateEpoch :=
+      congrArg IncentiveTarget.pendingActivateEpoch ht2
+    have hWR : s₂.readU64 (v.2.1.dataPtr + IncentiveConfig.weightReserveOff) =
+        (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := hc2
+    rw [hAW, hPW, hPA, hWR] at hsub_1 hadd
+    rw [MathAuto.toNat_sub_eq hsub_1] at hadd
+    exact ⟨hsub_1, hadd⟩
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
+      hreq_2, hreq_4, hreq_6, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
+    have hc1 : (IncentiveConfig.read s₁ (AccountView.dataPtr v.2.1)).weightReserve =
+        (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
+    have ht1 : IncentiveTarget.read s₁ (AccountView.dataPtr target) =
+        IncentiveTarget.read s (AccountView.dataPtr target) := by svm_struct_update
+    have hAW : s₁.readU64 (AccountView.dataPtr target + IncentiveTarget.activeWeightOff) =
+        (IncentiveTarget.read s (AccountView.dataPtr target)).activeWeight := congrArg IncentiveTarget.activeWeight ht1
+    have hPW : s₁.readU64 (AccountView.dataPtr target + IncentiveTarget.pendingWeightOff) =
+        (IncentiveTarget.read s (AccountView.dataPtr target)).pendingWeight :=
+        congrArg IncentiveTarget.pendingWeight ht1
+    have hPA : s₁.readU64 (AccountView.dataPtr target + IncentiveTarget.pendingActivateEpochOff) =
+        (IncentiveTarget.read s (AccountView.dataPtr target)).pendingActivateEpoch :=
+      congrArg IncentiveTarget.pendingActivateEpoch ht1
+    have hWR : s₁.readU64 (v.2.1.dataPtr + IncentiveConfig.weightReserveOff) =
+        (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := hc1
+    rw [hAW, hPW, hPA, hWR] at hsub hadd
+    rw [MathAuto.toNat_sub_eq hsub] at hadd
+    exact ⟨hsub, hadd⟩
+
+theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
+  constructor
+  · intro c pid cfg origProp target rest sg ix ms S hLive hLen hTag hOk
+    obtain ⟨post, hDisp⟩ := incOk_iff_ok.mp hOk
+    have hRun : handleVetoPendingActivation ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
+      (dispatch_eq_of_opcode (op := 8) (opcodeInput_of_bounds S.bounds 8 (by omega) hTag)).symm.trans hDisp
+    obtain ⟨_, _, _, _, _, _, _, hp1, hc1, hc2, hVP⟩ :=
+      incentives_vetoPendingActivation_spec ACC_MEM_LO (serializeTx c ms sg ix pid) post
+        (sp_ge 145 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, s1, hp2, hc1', hc2', hFs1, hCfgLen, hCfgWr, hPropLen, hTgtInfo⟩ :=
+      veto_extra (sp_ge 145 (by decide)) sp_le hRun
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
+    have hPr := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
+    subst hPr
+    have hTg := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2
+    subst hTg
+    obtain ⟨_, hCfg2, _, _⟩ := parse_eq_of_bounds S.bounds hp2
+    subst hCfg2
+    have hPr' := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1'
+    subst hPr'
+    have hTg' := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2'
+    subst hTg'
+    have hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208 := by
+      have h := slot_dataLen_toNat S (j := 0) (by simp [ms])
+      rw [hCfgLen] at h
+      exact h.symm
+    have hPropSz : (c.acctOrEmpty origProp.key).data.size = 144 := by
+      have h := slot_dataLen_toNat S (j := 1) (by simp [ms])
+      rw [hPropLen] at h
+      exact h.symm
+    have hCfgPre : IncentiveConfig.read (serializeTx c ms sg ix pid)
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)) = cfgOf c cfg.key :=
+      ((bytesMatch_pre S (j := 0) (by simp [ms])).cfg hCfgSz).symm
+    have hPropPre : GovProposal.read (serializeTx c ms sg ix pid)
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) = propOf c origProp.key :=
+      ((bytesMatch_pre S (j := 1) (by simp [ms])).prop hPropSz).symm
+    have hPostV := hVP.2.2.2.2.2.2.2.2.2
+      (slot_spanValid S (j := 0) (by simp [ms]) (le_size_add_pad (by decide)))
+      (slot_spanValid S (j := 2) (by simp [ms]) (le_size_add_pad (by decide)))
+      (slot_data_disjoint S (i := 2) (j := 0) (by simp [ms]) (by simp [ms]) (by decide)
+        (le_size_add_pad (by decide)) (le_size_add_pad (by decide)))
+    have hMem := mem_eq_of_data_writesOnly S hPostV.1
+      (DirtyKeys := fun k => k = cfg.key ∨ k = target.key)
+      (fun w hw => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+        rcases hw with rfl | rfl
+        · refine ⟨0, by simp [ms], Or.inl rfl, rfl, ?_⟩
+          dsimp only
+          exact le_size_add_pad (by decide)
+        · refine ⟨2, by simp [ms], Or.inr rfl, rfl, ?_⟩
+          dsimp only
+          exact le_size_add_pad (by decide))
+    have hCfgMetaWr := slot_writable_meta S (j := 0) (by simp [ms]) hCfgWr
+    have hPostCfgM := bytesMatch_post_of_hdr_kept S hLive (j := 0) (by simp [ms]) hCfgMetaWr
+      (by
+        dsimp only [ms, List.getElem_cons_zero]
+        omega)
+      (hMem.2 0 (by simp [ms])).1 (hMem.2 0 (by simp [ms])).2
+    have hCfgPost : cfgOf (commitTx c ms sg post) cfg.key =
+        IncentiveConfig.read post (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)) :=
+      hPostCfgM.2.cfg (by
+        dsimp only [ms, List.getElem_cons_zero] at hPostCfgM ⊢
+        omega)
+    have hIProp := serializeTx_slot_info c ms sg ix pid S.bounds (j := 1) (by simp [ms])
+      (nonDup_of_local S (j := 1) (by simp [ms]))
+    have hSlotEq : (serializeTx c ms sg ix pid).slot = c.slot := rfl
+    dsimp only [VetoPending] at hVP hPostV
+    rw [hCfgPre, hPropPre, hIProp.2.2.2.2.1, hSlotEq] at hVP
+    have hCurEq : (currentEpoch (serializeTx c ms sg ix pid) (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)).toNat =
+        (c.slot.toNat - (cfgOf c cfg.key).genesisSlot.toNat) / (cfgOf c cfg.key).epochLenSlots.toNat := by
+      unfold currentEpoch
+      rw [hCfgPre, hSlotEq, UInt64.toNat_div, MathAuto.toNat_sub_eq hVP.2.2.2.2.2.1]
+    have hFrozen : incFrozenEq (cfgOf c cfg.key)
+        (IncentiveConfig.read post (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))) := by
+      rcases hVP.2.2.2.2.2.2.1 with hk2 | hk0 | hk1
+      · have h := (hPostV.2.2.2.2.1 (hPropPre ▸ hk2)).2.2.1
+        rw [hCfgPre] at h
+        rw [h]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · have h := (hPostV.2.2.2.2.2.1 (hPropPre ▸ hk0)).2.2.2.2.1
+        rw [hCfgPre] at h
+        rw [h]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · have h := (hPostV.2.2.2.2.2.2 (hPropPre ▸ hk1)).2.2.1
+        rw [hCfgPre] at h
+        rw [h]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    rw [runInc_of_ok hDisp, hCfgPost]
+    refine ⟨hVP.1, hVP.2.1, hVP.2.2.1, hVP.2.2.2.1, hVP.2.2.2.2.1, hVP.2.2.2.2.2.1, hFrozen,
+      hVP.2.2.2.2.2.2.1, ?_, ?_, ?_,
+      fun k hk1 hk2 => commitTx_frame_full (DirtyKeys := fun k => k = cfg.key ∨ k = target.key)
+        S.bounds hLive hMem.1 (fun h => h.elim hk1 hk2)⟩
+    · intro hk2
+      have h := hPostV.2.2.2.2.1 (hPropPre ▸ hk2)
+      rw [hCfgPre, hPropPre, hCurEq] at h
+      refine ⟨h.1, h.2.1, by rw [h.2.2.1], by rw [h.2.2.1], by rw [h.2.2.1], by rw [h.2.2.1]⟩
+    · intro hk0
+      have hNe2 : (GovProposal.read (serializeTx c ms sg ix pid)
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))).actionKind ≠ 2 := by
+        rw [hPropPre, hk0]
+        decide
+      obtain ⟨hDL, hWr, hResFn⟩ := hTgtInfo hNe2
+      obtain ⟨hResLe, hAddNoOv⟩ := hResFn
+        (slot_spanValid S (j := 0) (by simp [ms]) (le_size_add_pad (by decide)))
+        (slot_spanValid S (j := 2) (by simp [ms]) (le_size_add_pad (by decide)))
+      obtain ⟨hTgtPre, hTgtPost⟩ := slot_target_rw_of_mem S hLive (j := 2) (by simp [ms])
+        (hdr_kept_of_frame S (j := 2) (by simp [ms]) hFs1) hDL hWr
+        (hMem.2 2 (by simp [ms])).1 (hMem.2 2 (by simp [ms])).2
+      simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hTgtPre hTgtPost
+      have h := hPostV.2.2.2.2.2.1 (hPropPre ▸ hk0)
+      rw [hCfgPre, hPropPre, hTgtPre, hCurEq] at h
+      rw [hCfgPre, hTgtPre] at hResLe hAddNoOv
+      rw [hTgtPost]
+      have hTB' : tgtBound (IncentiveTarget.read post
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))) = 0 := by
+        unfold tgtBound targetWeightBound
+        rw [h.2.2.2.2.2.1]
+        simp [h.2.2.1]
+      refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, by rw [h.2.2.2.2.1],
+        by rw [h.2.2.2.2.2.1], by rw [h.2.2.2.2.2.1], by rw [h.2.2.2.2.2.1], by rw [h.2.2.2.2.2.1],
+        hResLe, hTB', ?_⟩
+      rw [h.2.2.2.2.1, hTB']
+      unfold vetoWeightReserve
+      have hSub : (cfgOf c cfg.key).weightReserve -
+          targetWeightBound (tgtOf c target.key).activeWeight (tgtOf c target.key).pendingWeight
+            (tgtOf c target.key).pendingActivateEpoch + (tgtOf c target.key).activeWeight =
+          (cfgOf c cfg.key).weightReserve -
+          targetWeightBound (tgtOf c target.key).activeWeight (tgtOf c target.key).pendingWeight
+            (tgtOf c target.key).pendingActivateEpoch := by
+        rw [h.2.2.1, u64_add_0]
+      rw [hSub, MathAuto.toNat_sub_eq hResLe]
+      unfold tgtBound at hResLe ⊢
+      omega
+    · intro hk1
+      have hNe2 : (GovProposal.read (serializeTx c ms sg ix pid)
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))).actionKind ≠ 2 := by
+        rw [hPropPre, hk1]
+        decide
+      obtain ⟨hDL, hWr, hResFn⟩ := hTgtInfo hNe2
+      obtain ⟨hResLe, hAddNoOv⟩ := hResFn
+        (slot_spanValid S (j := 0) (by simp [ms]) (le_size_add_pad (by decide)))
+        (slot_spanValid S (j := 2) (by simp [ms]) (le_size_add_pad (by decide)))
+      obtain ⟨hTgtPre, hTgtPost⟩ := slot_target_rw_of_mem S hLive (j := 2) (by simp [ms])
+        (hdr_kept_of_frame S (j := 2) (by simp [ms]) hFs1) hDL hWr
+        (hMem.2 2 (by simp [ms])).1 (hMem.2 2 (by simp [ms])).2
+      simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hTgtPre hTgtPost
+      have h := hPostV.2.2.2.2.2.2 (hPropPre ▸ hk1)
+      rw [hCfgPre, hPropPre, hTgtPre, hCurEq] at h
+      rw [hCfgPre, hTgtPre] at hResLe hAddNoOv
+      rw [hTgtPost]
+      have hTB' : tgtBound (IncentiveTarget.read post
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))) =
+          (tgtOf c target.key).activeWeight.toNat := by
+        unfold tgtBound targetWeightBound
+        rw [h.2.2.2.1]
+        simp
+      refine ⟨h.1, h.2.1, by rw [h.2.2.2.1], by rw [h.2.2.2.1], by rw [h.2.2.2.1],
+        hResLe, hTB', ?_⟩
+      rw [h.2.2.1, hTB']
+      unfold vetoWeightReserve
+      have hSubEq : ((cfgOf c cfg.key).weightReserve -
+          targetWeightBound (tgtOf c target.key).activeWeight (tgtOf c target.key).pendingWeight
+            (tgtOf c target.key).pendingActivateEpoch).toNat =
+          (cfgOf c cfg.key).weightReserve.toNat - tgtBound (tgtOf c target.key) :=
+        MathAuto.toNat_sub_eq hResLe
+      rw [MathAuto.toNat_add_eq (by
+        rw [hSubEq]
+        exact hAddNoOv), hSubEq]
+      omega
+  · intro c pid cfg origProp target rest sg ix ms S hLen hTag c0 p0 hBad
+    apply incRejects_of_not_ok
+    intro post hDisp
+    have hRun : handleVetoPendingActivation ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
+      (dispatch_eq_of_opcode (op := 8) (opcodeInput_of_bounds S.bounds 8 (by omega) hTag)).symm.trans hDisp
+    obtain ⟨_, _, _, _, _, _, _, hp1, hc1, hc2, hVP⟩ :=
+      incentives_vetoPendingActivation_spec ACC_MEM_LO (serializeTx c ms sg ix pid) post
+        (sp_ge 145 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, _, hp2, hc1', _, _, hCfgLen, _, hPropLen, _⟩ :=
+      veto_extra (sp_ge 145 (by decide)) sp_le hRun
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
+    have hPr := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
+    subst hPr
+    have hTg := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2
+    subst hTg
+    obtain ⟨_, hCfg2, _, _⟩ := parse_eq_of_bounds S.bounds hp2
+    subst hCfg2
+    have hPr' := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1'
+    subst hPr'
+    have hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208 := by
+      have h := slot_dataLen_toNat S (j := 0) (by simp [ms])
+      rw [hCfgLen] at h
+      exact h.symm
+    have hPropSz : (c.acctOrEmpty origProp.key).data.size = 144 := by
+      have h := slot_dataLen_toNat S (j := 1) (by simp [ms])
+      rw [hPropLen] at h
+      exact h.symm
+    have hCfgPre : IncentiveConfig.read (serializeTx c ms sg ix pid)
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)) = cfgOf c cfg.key :=
+      ((bytesMatch_pre S (j := 0) (by simp [ms])).cfg hCfgSz).symm
+    have hPropPre : GovProposal.read (serializeTx c ms sg ix pid)
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) = propOf c origProp.key :=
+      ((bytesMatch_pre S (j := 1) (by simp [ms])).prop hPropSz).symm
+    have hPostV := hVP.2.2.2.2.2.2.2.2.2
+      (slot_spanValid S (j := 0) (by simp [ms]) (le_size_add_pad (by decide)))
+      (slot_spanValid S (j := 2) (by simp [ms]) (le_size_add_pad (by decide)))
+      (slot_data_disjoint S (i := 2) (j := 0) (by simp [ms]) (by simp [ms]) (by decide)
+        (le_size_add_pad (by decide)) (le_size_add_pad (by decide)))
+    rcases hBad with hNoVeto | ⟨hk2, _, hGen, hAct⟩
+    · dsimp only [VetoPending] at hVP
+      rw [hPropPre] at hVP
+      exact hNoVeto hVP.2.2.2.1
+    · have h := (hPostV.2.2.2.2.1 (hPropPre ▸ hk2)).1
+      unfold currentEpoch at h
+      have hSlotEq : (serializeTx c ms sg ix pid).slot = c.slot := rfl
+      rw [hCfgPre, hSlotEq, UInt64.toNat_div, MathAuto.toNat_sub_eq hGen] at h
+      exact Nat.not_lt.mpr hAct h
+
 end Percolator.Incentives.Proofs

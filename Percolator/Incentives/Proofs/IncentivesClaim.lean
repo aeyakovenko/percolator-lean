@@ -1,4 +1,4 @@
-import Percolator.Incentives.Proofs.IncentivesAdmin
+import Percolator.Incentives.Proofs.IncentivesOp5Custody
 import LeanSVM.Verify.SignedMint
 import LeanSVM.Verify.TokenCpiBridge
 
@@ -26,6 +26,46 @@ open Percolator.Verify.TypedCertifiedIncentivesModule
 
 /-! ### 1. Op 2 (`SubmitReceipt`) Universal Proof -/
 
+private theorem uncountedSlots_pos_lt {start epochStart prev now epochEnd req : UInt64}
+    (hPos : 0 < (uncountedSlots start epochStart prev now epochEnd req).toNat) :
+    prev.toNat < (maxU64 (minU64 now epochEnd) prev).toNat := by
+  unfold uncountedSlots at hPos
+  dsimp only at hPos
+  let effStart := maxU64 (maxU64 start epochStart) prev
+  let liveEnd := minU64 now epochEnd
+  let effEnd := if (req != 0 && decide (req < epochEnd)) = true then minU64 liveEnd req else liveEnd
+  change 0 < (if effEnd > effStart then effEnd - effStart else 0).toNat at hPos
+  by_cases hGt : effEnd > effStart
+  · have hGtN : effStart.toNat < effEnd.toNat := UInt64.lt_iff_toNat_lt.mp hGt
+    have hPrevLe : prev.toNat ≤ effStart.toNat := by
+      show prev.toNat ≤ (if maxU64 start epochStart ≥ prev then maxU64 start epochStart else prev).toNat
+      by_cases h1 : maxU64 start epochStart ≥ prev
+      · simp only [h1, ↓reduceIte]
+        exact UInt64.le_iff_toNat_le.mp h1
+      · simp only [h1, ↓reduceIte]
+        exact Nat.le_refl _
+    have hEndLe : effEnd.toNat ≤ liveEnd.toNat := by
+      show (if (req != 0 && decide (req < epochEnd)) = true then minU64 liveEnd req else liveEnd).toNat ≤
+        liveEnd.toNat
+      by_cases h2 : (req != 0 && decide (req < epochEnd)) = true
+      · simp only [h2, ↓reduceIte]
+        show (if liveEnd ≤ req then liveEnd else req).toNat ≤ liveEnd.toNat
+        by_cases h3 : liveEnd ≤ req
+        · simp only [h3, ↓reduceIte]
+          exact Nat.le_refl _
+        · simp only [h3, ↓reduceIte]
+          exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp (UInt64.not_le.mp h3))
+      · rw [ite_eq_right (fun h => absurd h h2)]
+        exact Nat.le_refl _
+    have hLt : prev.toNat < liveEnd.toNat := by omega
+    have hGe2 : liveEnd ≥ prev := UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt hLt)
+    show prev.toNat < (maxU64 liveEnd prev).toNat
+    unfold maxU64
+    simp only [hGe2, ↓reduceIte]
+    exact hLt
+  · simp only [hGt, ↓reduceIte] at hPos
+    exact absurd hPos (by decide)
+
 private theorem submit_extra {input : Ptr} {s s' : SvmState}
     (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleSubmitReceipt input s = .ok () s') :
@@ -40,6 +80,9 @@ private theorem submit_extra {input : Ptr} {s s' : SvmState}
       s.readU8 (pool + ABI.accIsWritableOffset) ≠ 0 ∧
       s.readU8 (chk + ABI.accIsWritableOffset) ≠ 0 ∧
       (IncentiveTarget.read s (AccountView.dataPtr target)).targetKind ≤ 2 ∧
+      ((ReceiptCheckpoint.read s (AccountView.dataPtr chk)).magic = 0 ∨
+        (ReceiptCheckpoint.read s (AccountView.dataPtr chk)).lastEpoch.toNat ≤
+          (EpochPool.read s (AccountView.dataPtr pool)).epoch.toNat) ∧
       (SpanValid (AccountView.dataPtr chk) ReceiptCheckpoint.size →
         SpanValid (AccountView.dataPtr pool) EpochPool.size →
         spansDisjoint (AccountView.dataPtr chk) ReceiptCheckpoint.size
@@ -50,8 +93,69 @@ private theorem submit_extra {input : Ptr} {s s' : SvmState}
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
-    hreq_2, hreq_5, hreq_8, hreq_12, hreq_13, hreq_10, hreq_15, fun validChk validPool hDisj => ?_⟩
-  exact ⟨by svm_struct_update, by svm_struct_update⟩
+    hreq_2, hreq_5, hreq_8, hreq_12, hreq_13, hreq_10, hreq_15, ?_, fun validChk validPool hDisj => ?_⟩
+  · rcases hreq_27 with hM0 | ⟨_, hLe⟩
+    · exact Or.inl hM0
+    · exact Or.inr (UInt64.le_iff_toNat_le.mp hLe)
+  · have hMag : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).magic = INC_CHK_MAGIC := by
+      svm_struct_update
+    have hCl : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).hasClaimed = 0 := by
+      svm_struct_update
+    exact ⟨hMag, hCl⟩
+
+private theorem submit_score_eq {input : Ptr} {s s' : SvmState}
+    (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleSubmitReceipt input s = .ok () s') :
+    ∃ n cfg ix progId target pool chk, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      AccountView.nextCursor cfg s = .ok target s ∧
+      AccountView.nextCursor target s = .ok pool s ∧
+      AccountView.nextCursor pool s = .ok chk s ∧
+      (SpanValid (AccountView.dataPtr chk) ReceiptCheckpoint.size →
+        SpanValid (AccountView.dataPtr pool) EpochPool.size →
+        spansDisjoint (AccountView.dataPtr chk) ReceiptCheckpoint.size
+          (AccountView.dataPtr pool) EpochPool.size →
+        (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).epochScore.toNat =
+          (if (ReceiptCheckpoint.read s (AccountView.dataPtr chk)).magic == 0 ||
+              (ReceiptCheckpoint.read s (AccountView.dataPtr chk)).lastEpoch <
+                (EpochPool.read s (AccountView.dataPtr pool)).epoch
+            then 0 else (ReceiptCheckpoint.read s (AccountView.dataPtr chk)).epochScore.toNat) +
+          ((EpochPool.read s' (AccountView.dataPtr pool)).totalScore.toNat -
+            (EpochPool.read s (AccountView.dataPtr pool)).totalScore.toNat)) := by
+  unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
+    fun validChk validPool hDisj => ?_⟩
+  simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hs₁₃
+  generalize scoreMark : (if s.readU32 _ = 0 ∨ s.readU64 _ < s.readU64 _ then (0 : UInt64) else s.readU64 _) =
+    previousScore at hs₁₃
+  clear hreq hreq_1 hreq_2 hreq_3 hreq_4 hreq_5 hreq_6 hreq_7 hreq_8 hreq_9 hreq_10 hreq_11 hreq_12 hreq_13 hreq_14
+  have hSc : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).epochScore = previousScore + delta := by
+    svm_struct_update
+  have hTot : (EpochPool.read s' (AccountView.dataPtr pool)).totalScore =
+      (EpochPool.read s (AccountView.dataPtr pool)).totalScore + delta := by
+    svm_struct_update
+  rw [hSc, hTot, ← scoreMark]
+  dsimp +instances only [ReceiptCheckpoint.read, EpochPool.read]
+  rw [MathAuto.toNat_add_eq hadd_3, MathAuto.toNat_add_eq hadd_4]
+  by_cases hR : ((s.readU32 (AccountView.dataPtr chk + ReceiptCheckpoint.magicOff) == 0 ||
+      decide (s.readU64 (AccountView.dataPtr chk + ReceiptCheckpoint.lastEpochOff) <
+        s.readU64 (AccountView.dataPtr pool + EpochPool.epochOff))) = true)
+  · have hR' : s.readU32 (AccountView.dataPtr chk + ReceiptCheckpoint.magicOff) = 0 ∨
+        s.readU64 (AccountView.dataPtr chk + ReceiptCheckpoint.lastEpochOff) <
+        s.readU64 (AccountView.dataPtr pool + EpochPool.epochOff) := by
+      simpa [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] using hR
+    simp only [hR, hR', ↓reduceIte]
+    have h0 : (0 : UInt64).toNat = 0 := rfl
+    omega
+  · have hR' : ¬ (s.readU32 (AccountView.dataPtr chk + ReceiptCheckpoint.magicOff) = 0 ∨
+        s.readU64 (AccountView.dataPtr chk + ReceiptCheckpoint.lastEpochOff) <
+        s.readU64 (AccountView.dataPtr pool + EpochPool.epochOff)) := by
+      intro hOr
+      apply hR
+      simpa [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] using hOr
+    simp only [hR, hR', Bool.false_eq_true, ↓reduceIte]
+    omega
 
 theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
   refine ⟨?_, ?_⟩
@@ -65,7 +169,7 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
       incentives_submitReceipt_readonly_and_anti_double_count ACC_MEM_LO (serializeTx c ms sg ix pid) post
         (sp_ge 265 (by decide)) sp_le hRun
     obtain ⟨_, _, _, _, _, _, _, hpEx, hc1Ex, hc2Ex, hc3Ex, hCfgLen, hTgtLen, hPoolLen, hChkLen,
-      hPoolWr, hChkWr, hTgtKindLe, hChkPost⟩ := submit_extra (sp_ge 265 (by decide)) sp_le hRun
+      hPoolWr, hChkWr, hTgtKindLe, hEpMono, hChkPost⟩ := submit_extra (sp_ge 265 (by decide)) sp_le hRun
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hpSg
     have hT := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Sg
     have hP := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) (hT ▸ hc2Sg)
@@ -120,6 +224,9 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     have hPoolPre : EpochPool.read (serializeTx c ms sg ix pid)
         (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)) = poolOf c pool.key :=
       ((bytesMatch_pre S (j := 2) (by simp [ms])).pool hPoolSz).symm
+    have hChkPre : ReceiptCheckpoint.read (serializeTx c ms sg ix pid)
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3)) = chkOf c chk.key :=
+      ((bytesMatch_pre S (j := 3) (by simp [ms])).chk hChkSz).symm
     have hSpanPool := slot_spanValid S (j := 2) (by simp [ms]) (sz := EpochPool.size)
       (le_size_add_pad (by decide))
     have hSpanChk := slot_spanValid S (j := 3) (by simp [ms]) (sz := ReceiptCheckpoint.size)
@@ -213,17 +320,87 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
           decide)
         simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at h
         exact hOwnKeyEq.trans h
+    have hRecSz136 : 136 ≤ (c.acctOrEmpty receipt.key).data.size := by
+      rw [hRecSz]
+      split
+      · decide
+      · decide
+    have hShEq : (serializeTx c ms sg ix pid).readU64
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) +
+          if (tgtOf c target.key).targetKind = 0 then 72 else 8) =
+        byteArrayReadU64 (c.acctOrEmpty receipt.key).data
+          (if ((tgtOf c target.key).targetKind == 0) = true then 72 else 8) := by
+      by_cases hK0 : (tgtOf c target.key).targetKind = 0
+      · simp only [hK0, beq_self_eq_true, ↓reduceIte]
+        have h := slot_readU64_eq S (j := 4) (by simp [ms]) (off := 72) (by
+          simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at h
+        exact h
+      · have hB : ((tgtOf c target.key).targetKind == 0) = false := beq_false_of_ne hK0
+        simp only [hK0, hB, Bool.false_eq_true, ↓reduceIte]
+        have h := slot_readU64_eq S (j := 4) (by simp [ms]) (off := 8) (by
+          simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at h
+        exact h
+    have hPendEq : (serializeTx c ms sg ix pid).readU64
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 88) =
+        byteArrayReadU64 (c.acctOrEmpty receipt.key).data 88 := by
+      have h := slot_readU64_eq S (j := 4) (by simp [ms]) (off := 88) (by
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+        omega)
+      simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at h
+      exact h
+    have hStartEq : (serializeTx c ms sg ix pid).readU64
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 104) =
+        byteArrayReadU64 (c.acctOrEmpty receipt.key).data 104 := by
+      have h := slot_readU64_eq S (j := 4) (by simp [ms]) (off := 104) (by
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+        omega)
+      simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at h
+      exact h
+    have hReqEq : (serializeTx c ms sg ix pid).readU64
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 112) =
+        byteArrayReadU64 (c.acctOrEmpty receipt.key).data 112 := by
+      have h := slot_readU64_eq S (j := 4) (by simp [ms]) (off := 112) (by
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+        omega)
+      simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at h
+      exact h
     have hCapPos := hSub.2.2.2.1
     have hEarly := hSub.2.2.2.2.1
     rw [hPoolPre] at hCapPos
     rw [hCfgPre, hPoolPre, hSlotEq] at hEarly
     have hChkLast := hPostSub.2.1
+    have hChkCnt := hPostSub.2.2.1
+    have hCntLe := hPostSub.2.2.2.1
     have hPoolScore := hPostSub.2.2.2.2.1
+    have hAntiDC := hPostSub.2.2.2.2.2.1.2
     have hChkTgt := hPostSub.2.2.2.2.2.2 hAboveT hDisjKT hDisjPT
-    rw [hPoolPre] at hChkLast hPoolScore
+    dsimp only [receiptScoreNat] at hChkCnt hPoolScore hAntiDC
+    rw [hPoolPre] at hChkLast
+    rw [hChkPre] at hCntLe
+    rw [hCfgPre, hTgtPre, hPoolPre, hChkPre, hSlotEq, hShEq, hPendEq, hStartEq, hReqEq] at hChkCnt hPoolScore hAntiDC
+    have hIsNewEq : ((chkOf c chk.key).magic == 0) = decide ((chkOf c chk.key).magic = 0) := by
+      by_cases h0 : (chkOf c chk.key).magic = 0
+      · simp [h0]
+      · simp [h0]
+    rw [hPoolPre, hChkPre] at hEpMono
+    obtain ⟨_, _, _, _, _, _, _, hpSc, hc1Sc, hc2Sc, hc3Sc, hScFn⟩ :=
+      submit_score_eq (sp_ge 265 (by decide)) sp_le hRun
+    obtain ⟨_, rfl, _, _⟩ := parse_eq_of_bounds S.bounds hpSc
+    have hTgtSc := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Sc
+    subst hTgtSc
+    have hPoolSc := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2Sc
+    subst hPoolSc
+    have hChkSc := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3Sc
+    subst hChkSc
+    have hScPost := hScFn hSpanChk hSpanPool hDisjKP
+    rw [hPoolPre, hChkPre] at hScPost
     rw [hITgt.2.2.2.1] at hChkTgt
     refine ⟨(slot_signer_iff S (j := 5) (by simp [ms])).mp hOwnSg, hRecOwn, hTgtKindLe,
-      hRecSz, hOwnEqRec, hEarly, hCapPos, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      hRecSz, hOwnEqRec, hEarly, hCapPos, ?_, ?_, ?_, ?_, hEpMono, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).magic = _
       rw [hChkPostM]
       exact hPostEx.1
@@ -236,10 +413,58 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).target = _
       rw [hChkPostM]
       exact hChkTgt
-    · change (poolOf c pool.key).totalScore.toNat ≤
-        (EpochPool.readBytes ((commitTx c ms sg post).acctOrEmpty pool.key).data).totalScore.toNat
+    · change (EpochPool.readBytes ((commitTx c ms sg post).acctOrEmpty pool.key).data).totalScore.toNat = _
       rw [hPoolPost, hPoolScore]
-      exact Nat.le_add_right ..
+      simp only [hIsNewEq, decide_eq_true_eq]
+    · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).epochScore.toNat = _
+      rw [hChkPostM, hScPost, hPoolScore]
+      simp only [hIsNewEq, decide_eq_true_eq, Nat.add_sub_cancel_left]
+    · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).lastCountedSlot = _
+      rw [hChkPostM, hChkCnt]
+      simp only [hIsNewEq, decide_eq_true_eq, gt_iff_lt]
+    · change (if ((chkOf c chk.key).magic == 0) = true then 0 else (chkOf c chk.key).lastCountedSlot).toNat ≤
+        (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).lastCountedSlot.toNat
+      rw [hChkPostM]
+      simpa only [hIsNewEq, decide_eq_true_eq] using hCntLe
+    · intro hDeltaPos
+      have hDeltaPos' : (activeShares (byteArrayReadU64 (c.acctOrEmpty receipt.key).data
+          (if ((tgtOf c target.key).targetKind == 0) = true then 72 else 8))
+          (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 88)).toNat *
+          (uncountedSlots (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 104)
+            ((cfgOf c cfg.key).genesisSlot + (poolOf c pool.key).epoch * (cfgOf c cfg.key).epochLenSlots)
+            (if (chkOf c chk.key).magic = 0 then 0 else (chkOf c chk.key).lastCountedSlot) c.slot
+            ((cfgOf c cfg.key).genesisSlot + (poolOf c pool.key).epoch * (cfgOf c cfg.key).epochLenSlots +
+              (cfgOf c cfg.key).epochLenSlots)
+            (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 112)).toNat /
+          (cfgOf c cfg.key).epochLenSlots.toNat > 0 := by
+        simpa only [hIsNewEq, decide_eq_true_eq] using hDeltaPos
+      have hDtPos : 0 < (uncountedSlots (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 104)
+            ((cfgOf c cfg.key).genesisSlot + (poolOf c pool.key).epoch * (cfgOf c cfg.key).epochLenSlots)
+            (if (chkOf c chk.key).magic = 0 then 0 else (chkOf c chk.key).lastCountedSlot) c.slot
+            ((cfgOf c cfg.key).genesisSlot + (poolOf c pool.key).epoch * (cfgOf c cfg.key).epochLenSlots +
+              (cfgOf c cfg.key).epochLenSlots)
+            (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 112)).toNat := by
+        exact Classical.byContradiction fun hLe => by
+          have hZ : (uncountedSlots (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 104)
+              ((cfgOf c cfg.key).genesisSlot + (poolOf c pool.key).epoch * (cfgOf c cfg.key).epochLenSlots)
+              (if (chkOf c chk.key).magic = 0 then 0 else (chkOf c chk.key).lastCountedSlot) c.slot
+              ((cfgOf c cfg.key).genesisSlot + (poolOf c pool.key).epoch * (cfgOf c cfg.key).epochLenSlots +
+                (cfgOf c cfg.key).epochLenSlots)
+              (byteArrayReadU64 (c.acctOrEmpty receipt.key).data 112)).toNat = 0 := by omega
+          rw [hZ, Nat.mul_zero, Nat.zero_div] at hDeltaPos'
+          exact Nat.lt_irrefl 0 hDeltaPos'
+      refine ⟨?_, ?_⟩
+      · change (if ((chkOf c chk.key).magic == 0) = true then 0 else (chkOf c chk.key).lastCountedSlot).toNat <
+          (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).lastCountedSlot.toNat
+        rw [hChkPostM, hChkCnt]
+        simp only [hDeltaPos', ↓reduceIte, hIsNewEq, decide_eq_true_eq]
+        exact uncountedSlots_pos_lt hDtPos
+      · intro start later req
+        change uncountedSlots start later
+          (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).lastCountedSlot
+          c.slot _ req = 0
+        rw [hChkPostM]
+        exact hAntiDC hDeltaPos' start later req
     · intro k hkP hkK
       exact commitTx_frame_full S.bounds hLive
         (DirtyKeys := fun k => k = pool.key ∨ k = chk.key)
@@ -263,7 +488,7 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     · obtain ⟨_, _, _, _, _, _, _, _, hpSub, hc1Sub, hc2Sub, _, _, hSub⟩ :=
         incentives_submitReceipt_readonly_and_anti_double_count ACC_MEM_LO (serializeTx c ms sg ix pid) post
           (sp_ge 265 (by decide)) sp_le hRun
-      obtain ⟨_, _, _, _, _, _, _, hpEx, hc1Ex, hc2Ex, _, hCfgLen, _, hPoolLen, _, _, _, _, _⟩ :=
+      obtain ⟨_, _, _, _, _, _, _, hpEx, hc1Ex, hc2Ex, _, hCfgLen, _, hPoolLen, _, _, _, _, _, _⟩ :=
         submit_extra (sp_ge 265 (by decide)) sp_le hRun
       obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hpSub
       have hT1 := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Sub
@@ -386,7 +611,8 @@ private theorem alloc_pos_core {c : Chain} {pid : Pubkey} {payer record sysProg 
 
 theorem op5_allocRecord_proved : Op5AllocRecord := by
   refine ⟨fun c pid payer record sysProg rest sg ix cpiH post S hLen hTag hOk =>
-      alloc_pos_core S hLen hTag hOk, ?_⟩
+      alloc_pos_core S hLen hTag hOk, ?_,
+    op5_default_custody_proved, op5_unsigned_funded_rejects_proved⟩
   intro c pid payer record sysProg rest sg ix cpiH ms S hLen hTag hBad
   apply not_succeeded_of_not_ok
   intro post hOk

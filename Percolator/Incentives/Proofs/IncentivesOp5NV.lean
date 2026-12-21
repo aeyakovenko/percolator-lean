@@ -5,9 +5,9 @@ import Percolator.Incentives.Proofs.IncentivesOp5Step1
 # Percolator.Incentives.Proofs.IncentivesOp5NV
 
 Constructive non-vacuity witness for Op 5 (`Op5AllocRecordNV`):
-composes `allocRecPrefix_spec` + `op5_step_alloc` (Step 1: `systemAllocateWithSeeds`)
-with Step 2 (`Token2022.systemAssignWithSeeds`) on `ixOp5Zero` (`kind = 2`, `lamports = 0`,
-`size = AppliedProposal.size = 80`).
+composes `allocRecPrefix_spec` + `op5_step_transfer` (Step 0: funded `CPI.systemTransfer`)
++ `op5_step_alloc` (Step 1: `systemAllocateWithSeeds`) + Step 2 (`systemAssignWithSeeds`)
+on `ixOp5Good` (`kind = 2`, `lamports = 1_000_000`, `size = AppliedProposal.size = 80`).
 -/
 namespace Percolator.Incentives.Proofs
 
@@ -22,11 +22,9 @@ open Percolator.Incentives.Audit Percolator.Incentives.Abi
 open Percolator.Verify.AbstractGovernanceSpecs
 open Percolator.Verify.AbstractIncentivesSpecs Percolator.Verify.TypedCertifiedIncentivesModule
 
-private def ixOp5Zero : ByteArray := ixOp5 2 0 incCfgKey incPropKey
-
 private theorem op5_prefix_eval :
     (match allocRecPrefix ACC_MEM_LO
-        (serializeTx cOp5 (op5Ms incPayerKey incAppliedKey) [incPayerKey] ixOp5Zero incPid) with
+        (serializeTx cOp5 (op5Ms incPayerKey incAppliedKey) [incPayerKey] ixOp5Good incPid) with
       | .ok _ _ => true | .err _ _ => false) = true := by decide +kernel
 
 private theorem pubkeyCopy_fields {dst src : Ptr} {s t : SvmState}
@@ -56,8 +54,8 @@ private theorem sc_step_pre2 {b2 sp buf progId : Ptr} {t1 s2a s2b : SvmState}
     h116 hPk
 
 private theorem b2_bounds {buf : Ptr} {t1 : SvmState}
-    (hBufNat : buf.toNat = STACK_MEM_HI.toNat - 104) (hT1Sp : t1.stackSp = buf - 144)
-    (hStackBig : 512 ≤ STACK_MEM_HI.toNat) :
+    (hBufNat : buf.toNat = STACK_MEM_HI.toNat - 104) (hT1Sp : t1.stackSp = buf - 200 - 144)
+    (hStackBig : 712 ≤ STACK_MEM_HI.toNat) :
     let b2 := t1.stackSp - 168
     b2.toNat + 168 < 2 ^ 64 ∧
     t1.stackSp.toNat ≤ buf.toNat ∧
@@ -77,15 +75,15 @@ private theorem b2_bounds {buf : Ptr} {t1 : SvmState}
     (b2 + 72).toNat + 8 ≤ STACK_MEM_HI.toNat := by
   let b2 := t1.stackSp - 168
   have hlt := STACK_MEM_HI.toNat_lt
+  have h200 : (200 : UInt64).toNat = 200 := rfl
   have h144 : (144 : UInt64).toNat = 144 := rfl
   have h168 : (168 : UInt64).toNat = 168 := rfl
   have h8Off : (8 : UInt64).toNat = 8 := rfl
   have hZ0 : (0 : UInt64).toNat = 0 := rfl
-  have hSub1 : (144 : UInt64).toNat ≤ buf.toNat := by
-    rw [h144, hBufNat]
-    omega
-  have hT1SpNat : t1.stackSp.toNat = buf.toNat - 144 := by
-    rw [hT1Sp, u64_sub_toNat_noWrap hSub1, h144]
+  have hB200 : (buf - 200).toNat = buf.toNat - 200 := by
+    rw [u64_sub_toNat_noWrap (by omega), h200]
+  have hT1SpNat : t1.stackSp.toNat = buf.toNat - 200 - 144 := by
+    rw [hT1Sp, u64_sub_toNat_noWrap (by omega), hB200, h144]
   have hSub2 : (168 : UInt64).toNat ≤ t1.stackSp.toNat := by
     rw [h168, hT1SpNat, hBufNat]
     omega
@@ -102,9 +100,7 @@ private theorem b2_bounds {buf : Ptr} {t1 : SvmState}
   have hb2Hi : b2.toNat + 168 < 2 ^ 64 := by
     rw [hb2Nat, hT1SpNat, hBufNat]
     omega
-  have hSpLeBuf : t1.stackSp.toNat ≤ buf.toNat := by
-    rw [hT1SpNat]
-    exact Nat.sub_le _ _
+  have hSpLeBuf : t1.stackSp.toNat ≤ buf.toNat := by omega
   have hSpLeStack : t1.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
     rw [hT1SpNat, hBufNat]
     omega
@@ -313,6 +309,10 @@ private theorem op5_cons_t1
     (hT1Orig : t1.callerSlotOrigDataLens =
       (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).callerSlotOrigDataLens)
     (hT1Acc : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
+      ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 0 +
+        ABI.accLamportsOffset) 8 x →
+      ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
+        ABI.accLamportsOffset) 8 x →
       ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
         ABI.accDataLenOffset) 8 x →
       ¬ inSpan (AccountView.dataPtr
@@ -325,223 +325,110 @@ private theorem op5_cons_t1
   let s0 := serializeTx c ms [payerKey] ixGood pid
   let payer := accPtr ACC_MEM_LO specs 0
   let record := accPtr ACC_MEM_LO specs 1
-  have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+  have h72Off : ABI.accLamportsOffset.toNat = 72 := rfl
   have h80Off : ABI.accDataLenOffset.toNat = 80 := rfl
-  have h80u : (80 : UInt64).toNat = 80 := rfl
   have h8Off : (8 : UInt64).toNat = 8 := rfl
-  have h32Off : (32 : UInt64).toNat = 32 := rfl
+  have h80u : (80 : UInt64).toNat = 80 := rfl
   have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
   have hv0 := hS1.bounds.valid_input pid
   have h0Lt : 0 < ms.length := by simp [ms, op5Ms]
   have h1Lt : 1 < ms.length := by simp [ms, op5Ms]
-  have hLen0 : 0 < specs.length := by
-    rw [txAccSpecs_length]
-    exact h0Lt
-  have hLen1 : 1 < specs.length := by
-    rw [txAccSpecs_length]
-    exact h1Lt
   have hI0 := serializeTx_slot_info c ms [payerKey] ixGood pid hS1.bounds (j := 0) h0Lt
     (nonDup_of_local hS1 (j := 0) h0Lt)
   have hI1 := serializeTx_slot_info c ms [payerKey] ixGood pid hS1.bounds (j := 1) h1Lt
     (nonDup_of_local hS1 (j := 1) h1Lt)
-  have h1_0 : ACC_MEM_LO.toNat ≤ payer.toNat := hI0.1
-  have h2_0 : payer.toNat + 88 + (c.acctOrEmpty payerKey).data.size +
+  have h0_1 : ACC_MEM_LO.toNat ≤ payer.toNat := hI0.1
+  have h0_2 : payer.toNat + 88 + (c.acctOrEmpty payerKey).data.size +
       ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hI0.2.1
   have h1_1 : ACC_MEM_LO.toNat ≤ record.toNat := hI1.1
-  have h2_1 : record.toNat + 88 + (c.acctOrEmpty recKey).data.size +
+  have h1_2 : record.toNat + 88 + (c.acctOrEmpty recKey).data.size +
       ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hI1.2.1
-  have hkp0 : (AccountView.keyPtr payer).toNat = payer.toNat + 8 :=
-    keyPtr_toNat_eq pid hS1.bounds (j := 0) h0Lt (nonDup_of_local hS1 (j := 0) h0Lt)
-  have hkp1 : (AccountView.keyPtr record).toNat = record.toNat + 8 :=
-    keyPtr_toNat_eq pid hS1.bounds (j := 1) h1Lt (nonDup_of_local hS1 (j := 1) h1Lt)
   have hdp1 : (AccountView.dataPtr record).toNat = record.toNat + 88 :=
     dataPtr_toNat_eq pid hS1.bounds (j := 1) h1Lt (nonDup_of_local hS1 (j := 1) h1Lt)
+  have hP72 : (payer + ABI.accLamportsOffset).toNat = payer.toNat + 72 := by
+    rw [u64_add_toNat_noWrap (by omega), h72Off]
+  have hR72 : (record + ABI.accLamportsOffset).toNat = record.toNat + 72 := by
+    rw [u64_add_toNat_noWrap (by omega), h72Off]
   have hR80 : (record + ABI.accDataLenOffset).toNat = record.toNat + 80 := by
     rw [u64_add_toNat_noWrap (by omega), h80Off]
+  have hDisj01 : payer.toNat + 88 ≤ record.toNat ∨ record.toNat + 88 + 80 ≤ payer.toNat := by
+    have hD := slot_disjoint_ne hS1 (i := 0) (j := 1) h0Lt h1Lt (by decide)
+    dsimp only [payer, record, specs, ms] at hD ⊢
+    rcases hD with hlt0 | hgt0
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
+  have hP0Ge : ACC_MEM_LO.toNat + 8 ≤ payer.toNat := by
+    have hA := hv0.accPtr_toNat (k := 0) (Nat.zero_le _)
+    change payer.toNat = ACC_MEM_LO.toNat + 8 + accOffsetNat specs 0 at hA
+    omega
+  have hRGe : ACC_MEM_LO.toNat + 8 ≤ record.toNat := by
+    have hL := txAccSpecs_length c ms [payerKey]
+    have hM : ms.length = 3 := rfl
+    have hA := hv0.accPtr_toNat (k := 1) (by
+      change 1 ≤ specs.length
+      dsimp only [specs]
+      omega)
+    change record.toNat = ACC_MEM_LO.toNat + 8 + accOffsetNat specs 1 at hA
+    omega
   have hT1Acc' : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
+      ¬ inSpan (payer + ABI.accLamportsOffset) 8 x →
+      ¬ inSpan (record + ABI.accLamportsOffset) 8 x →
       ¬ inSpan (record + ABI.accDataLenOffset) 8 x →
       ¬ inSpan (AccountView.dataPtr record) 80 x → t1.mem x = s0.mem x := hT1Acc
-  have hT1AccHdr : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → x.toNat < record.toNat + 80 →
-      t1.mem x = s0.mem x := by
-    intro x hx1 hx2
-    refine hT1Acc' x hx1
-      (fun hIn => by
-        unfold inSpan at hIn
+  exact op5_rec_cons hS1 hRecExec hT1Orig
+    (fun x hx1 hx2 => hT1Acc' x hx1
+      (fun h => by
+        unfold inSpan at h
         omega)
-      (fun hIn => by
-        unfold inSpan at hIn
+      (fun h => by
+        unfold inSpan at h
         omega)
-  have hT1Slot0 : ∀ x, inSlotFull payer (c.acctOrEmpty payerKey).data.size x →
-      t1.mem x = s0.mem x := by
-    intro x hx
-    have hDisj := inSlotFull_disjoint_of_ne c ms [payerKey] ixGood pid hS1.bounds
-      (i := 1) (j := 0) (x := x) h1Lt h0Lt (by decide)
-      (nonDup_of_local hS1 (j := 1) h1Lt) (nonDup_of_local hS1 (j := 0) h0Lt)
-    have hHx : payer.toNat ≤ x.toNat := hx.1
-    refine hT1Acc' x (Nat.le_trans h1_0 hHx)
-      (fun hIn => by
-        unfold inSpan at hIn
-        have hInR : inSlotFull record (c.acctOrEmpty (ms[1]'h1Lt).key).data.size x :=
-          ⟨by omega, by omega⟩
-        exact hDisj hx hInR)
-      (fun hIn => by
-        unfold inSpan at hIn
-        have hInR : inSlotFull record (c.acctOrEmpty (ms[1]'h1Lt).key).data.size x :=
-          ⟨by omega, by omega⟩
-        exact hDisj hx hInR)
-  have hNumEq : memReadU64 t1.mem ACC_MEM_LO = 3 := by
-    have hPtr1 := hv0.accPtr_toNat (k := 1) (Nat.le_of_lt hLen1)
-    have hEq := CpiCommitAuto.memReadU64_eq_of_8bytes (m1 := t1.mem) (m2 := s0.mem)
-      (p := ACC_MEM_LO) fun k hk => by
-        have hKVal : (UInt64.ofNat k).toNat = k := by
-          rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-        have hX : (ACC_MEM_LO + UInt64.ofNat k).toNat = ACC_MEM_LO.toNat + k := by
-          rw [u64_add_toNat_noWrap (by omega), hKVal]
-        exact hT1AccHdr _ (by omega) (by omega)
-    exact hEq.trans hv0.numAccsEq
-  have hP0Eq : ACC_MEM_LO + 8 = payer := by
-    unfold payer accPtr
-    have hZ : accOffsetNat specs 0 = 0 := by
-      cases specs with
-      | nil => rfl
-      | cons _ _ => rfl
-    rw [hZ, show UInt64.ofNat 0 = 0 from rfl, u64_add_0]
-  have hSlot0 := hv0.slotsValid 0 hLen0
-  unfold ValidAccSlot at hSlot0
-  rw [nonDup_of_local hS1 (j := 0) h0Lt] at hSlot0
-  simp only [Bool.false_eq_true, ↓reduceIte] at hSlot0
-  have hSlot1 := hv0.slotsValid 1 hLen1
-  unfold ValidAccSlot at hSlot1
-  rw [nonDup_of_local hS1 (j := 1) h1Lt] at hSlot1
-  simp only [Bool.false_eq_true, ↓reduceIte] at hSlot1
-  have hOrig0 : t1.callerSlotOrigDataLens payer =
-      some (UInt64.ofNat (c.acctOrEmpty payerKey).data.size) := by
-    rw [hT1Orig]
-    have hO := hv0.origDataLensOfSpecs_accPtr (k := 0) hLen0 (nonDup_of_local hS1 (j := 0) h0Lt)
-    change origDataLensOfSpecs ACC_MEM_LO specs payer = _
-    rw [hO]
-    rfl
-  have hNext0 : payer + ((UInt64.ofNat (c.acctOrEmpty payerKey).data.size +
-      ABI.accStrideRoundAdd) &&& ABI.align8Mask) = record := by
-    have hNC := hv0.nextCursor_at (k := 0) hLen0
-    unfold AccountView.nextCursor at hNC
-    simp only [bind_ok_iff, rawLoadU8_ok_iff] at hNC
-    obtain ⟨dup, _, ⟨hDup, rfl⟩, hIf⟩ := hNC
-    rw [hDup, hSlot0.1, beq_self_eq_true] at hIf
-    simp only [↓reduceIte, bind_ok_iff, rawLoadU64_ok_iff, pure_ok_iff] at hIf
-    obtain ⟨dl, _, ⟨hDl, rfl⟩, hRet, _⟩ := hIf
-    have hDlEq : dl = UInt64.ofNat (c.acctOrEmpty payerKey).data.size := by
-      have hL := slot_dataLen_toNat hS1 (j := 0) h0Lt
-      have hSz : (c.acctOrEmpty payerKey).data.size < 2 ^ 64 := by
-        have hB := hS1.bounds.2.1 ⟨payerKey, true⟩ (by simp [op5Ms])
-        omega
-      rw [hDl]
-      exact UInt64.toNat_inj.mp (by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hSz]
-        exact hL)
-    rw [← hDlEq]
-    exact hRet.symm
-  have hNe01 : payerKey ≠ recKey := by
-    have hNd := hS1.keys
-    simp only [op5Ms, List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
-    exact hNd.1.1
-  have hStepRec (m : Ptr → UInt8) (hm : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → m x = t1.mem x) :
-      (decodeCpiCallerSlots m t1.callerSlotOrigDataLens).find?
-        (fun cs => memEq32 m cs.info.keyPtr (AccountView.keyPtr record)) =
-      some ⟨⟨record + 64, AccountView.keyPtr record, record + ABI.accLamportsOffset,
-        memReadU64 t1.mem (record + ABI.accDataLenOffset), AccountView.dataPtr record,
-        AccountView.ownerPtr record,
-        t1.mem (record + ABI.accIsSignerOffset) != 0, t1.mem (record + ABI.accIsWritableOffset) != 0⟩,
-        t1.mem (record + ABI.accIsExecutableOffset) != 0⟩ := by
-    have hN : memReadU64 m ACC_MEM_LO = 3 := by
-      refine (CpiCommitAuto.memReadU64_eq_of_8bytes fun k hk => hm _ ?_).trans hNumEq
-      have hKVal : (UInt64.ofNat k).toNat = k := by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-      rw [u64_add_toNat_noWrap (by omega), hKVal]
-      omega
-    have hM0 : m payer = ABI.nonDupMarker :=
-      (hm payer (by omega)).trans ((hT1Slot0 payer ⟨Nat.le_refl _, by omega⟩).trans hSlot0.1)
-    have hM1 : m record = ABI.nonDupMarker :=
-      (hm record (by omega)).trans ((hT1AccHdr record (by omega) (by omega)).trans hSlot1.1)
-    have hK0 : memReadPubkey m (AccountView.keyPtr payer) = payerKey := by
-      have hNW0 : (AccountView.keyPtr payer).toNat + 32 ≤ 2 ^ 64 := by
-        rw [hkp0]
-        omega
-      have hEq : readPubkey { s0 with mem := m } (AccountView.keyPtr payer) =
-          readPubkey s0 (AccountView.keyPtr payer) :=
-        readPubkey_eq_of_memEqRange hNW0 fun x hx => by
-          unfold inSpan at hx
-          rw [hkp0] at hx
-          exact (hm x (by omega)).trans (hT1Slot0 x ⟨by omega, by omega⟩)
-      exact hEq.trans hI0.2.2.2.1
-    have hK1 : memReadPubkey m (AccountView.keyPtr record) = recKey := by
-      have hNW1 : (AccountView.keyPtr record).toNat + 32 ≤ 2 ^ 64 := by
-        rw [hkp1]
-        omega
-      have hEq : readPubkey { s0 with mem := m } (AccountView.keyPtr record) =
-          readPubkey s0 (AccountView.keyPtr record) :=
-        readPubkey_eq_of_memEqRange hNW1 fun x hx => by
-          unfold inSpan at hx
-          rw [hkp1] at hx
-          exact (hm x (by omega)).trans (hT1AccHdr x (by omega) (by omega))
-      exact hEq.trans hI1.2.2.2.1
-    have hKeyNe : memEq32 m (payer + ABI.accKeyOffset) (AccountView.keyPtr record) = false := by
-      cases hB : memEq32 m (payer + ABI.accKeyOffset) (AccountView.keyPtr record) with
-      | false => rfl
-      | true =>
-        have hEq := (memEq32_iff_memReadPubkey m (AccountView.keyPtr payer)
-          (AccountView.keyPtr record)).mp hB
-        rw [hK0, hK1] at hEq
-        exact False.elim (hNe01 hEq)
-    have hKeyEq : memEq32 m (record + ABI.accKeyOffset) (AccountView.keyPtr record) = true :=
-      memEq32_self m (AccountView.keyPtr record)
-    have hDlEqM : memReadU64 m (record + ABI.accDataLenOffset) =
-        memReadU64 t1.mem (record + ABI.accDataLenOffset) :=
-      CpiCommitAuto.memReadU64_eq_of_8bytes fun k hk => hm _ (by
-        have hKVal : (UInt64.ofNat k).toNat = k := by
-          rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-        rw [u64_add_toNat_noWrap (by omega), hR80, hKVal]
+      (fun h => by
+        unfold inSpan at h
         omega)
-    have h1Off : ABI.accIsSignerOffset.toNat = 1 := rfl
-    have h2Off : ABI.accIsWritableOffset.toNat = 2 := rfl
-    have h3Off : ABI.accIsExecutableOffset.toNat = 3 := rfl
-    have hSigEqM : m (record + ABI.accIsSignerOffset) = t1.mem (record + ABI.accIsSignerOffset) :=
-      hm _ (by
-        rw [u64_add_toNat_noWrap (by omega), h1Off]
-        omega)
-    have hWrtEqM : m (record + ABI.accIsWritableOffset) = t1.mem (record + ABI.accIsWritableOffset) :=
-      hm _ (by
-        rw [u64_add_toNat_noWrap (by omega), h2Off]
-        omega)
-    have hExeEqM : m (record + ABI.accIsExecutableOffset) =
-        t1.mem (record + ABI.accIsExecutableOffset) :=
-      hm _ (by
-        rw [u64_add_toNat_noWrap (by omega), h3Off]
-        omega)
-    unfold decodeCpiCallerSlots
-    rw [hN, hP0Eq]
-    simp only [show ((3 : UInt64) == 0) = false by decide,
-      show decide ((3 : UInt64) > 255) = false by decide, Bool.or_self,
-      Bool.false_eq_true, ↓reduceIte, show (3 : UInt64).toNat = 3 from rfl]
-    unfold decodeCpiCallerSlotsLoop
-    rw [hM0, beq_self_eq_true]
-    simp only [↓reduceIte, hOrig0, Option.getD_some, hNext0]
-    unfold decodeCpiCallerSlotsLoop
-    rw [hM1, beq_self_eq_true]
-    simp only [↓reduceIte, List.find?_cons]
-    rw [hKeyNe, hKeyEq, hDlEqM, hSigEqM, hWrtEqM, hExeEqM]
-    rfl
-  refine Or.inr ⟨_, hStepRec t1.mem (fun _ _ => rfl), ?_, rfl, rfl, hStepRec⟩
-  have hSpec1 := txAccSpecs_nonDup_fields c ms [payerKey] (j := 1) h1Lt
-    (nonDup_of_local hS1 (j := 1) h1Lt)
-  have h3 : ABI.accIsExecutableOffset.toNat = 3 := rfl
-  have hO3 : (record + ABI.accIsExecutableOffset).toNat = record.toNat + 3 := by
-    rw [u64_add_toNat_noWrap (by omega), h3]
-  have hE0 : t1.mem (record + ABI.accIsExecutableOffset) = 0 := by
-    refine (hT1AccHdr _ (by omega) (by omega)).trans (hSlot1.2.2.2.1.trans ?_)
-    rw [hSpec1.2.2.2.2.2.1]
-    simp [ms, op5Ms, hRecExec]
-  simp [hE0]
+      (fun h => by
+        unfold inSpan at h
+        omega))
+    (fun x hx => by
+      change inSpanNat payer 72 x at hx
+      unfold inSpanNat at hx
+      exact hT1Acc' x (by omega)
+        (fun h => by
+          unfold inSpan at h
+          omega)
+        (fun h => by
+          unfold inSpan at h
+          rcases hDisj01 with hlt0 | hgt0
+          · omega
+          · omega)
+        (fun h => by
+          unfold inSpan at h
+          rcases hDisj01 with hlt0 | hgt0
+          · omega
+          · omega)
+        (fun h => by
+          unfold inSpan at h
+          rcases hDisj01 with hlt0 | hgt0
+          · omega
+          · omega))
+    (fun x hx => by
+      change inSpanNat record 72 x at hx
+      unfold inSpanNat at hx
+      exact hT1Acc' x (by omega)
+        (fun h => by
+          unfold inSpan at h
+          rcases hDisj01 with hlt0 | hgt0
+          · omega
+          · omega)
+        (fun h => by
+          unfold inSpan at h
+          omega)
+        (fun h => by
+          unfold inSpan at h
+          omega)
+        (fun h => by
+          unfold inSpan at h
+          omega))
 
 private theorem op5_step2_setup
     {c : Chain} {pid payerKey recKey : Pubkey} {ixGood : ByteArray} {t1 : SvmState}
@@ -551,6 +438,10 @@ private theorem op5_step2_setup
     (hT1Priv : t1.callerSlotPrivileges =
       (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).callerSlotPrivileges)
     (hT1Acc : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
+      ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 0 +
+        ABI.accLamportsOffset) 8 x →
+      ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
+        ABI.accLamportsOffset) 8 x →
       ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
         ABI.accDataLenOffset) 8 x →
       ¬ inSpan (AccountView.dataPtr
@@ -580,16 +471,18 @@ private theorem op5_step2_setup
     readPubkey s0 (AccountView.keyPtr sysProg) = systemProgId ∧
     SplTokenSpecs.accCallerWritable t1 record = true ∧
     CallerAccount t1 record ∧
-    (∀ x, ACC_MEM_LO.toNat ≤ x.toNat → x.toNat < record.toNat + 80 → t1.mem x = s0.mem x) ∧
+    (∀ x, record.toNat ≤ x.toNat → x.toNat < record.toNat + 72 → t1.mem x = s0.mem x) ∧
     (∀ x, inSpan (AccountView.keyPtr sysProg) 32 x → t1.mem x = s0.mem x) ∧
     (∀ x, inSpanNat (afterAccsPtr ACC_MEM_LO specs + 8 + 10) 64 x → t1.mem x = s0.mem x) ∧
     CPI.checkSystemProg sysProg t1 = .ok () t1 := by
   let ms := op5Ms payerKey recKey
   let specs := txAccSpecs c ms [payerKey]
   let s0 := serializeTx c ms [payerKey] ixGood pid
+  let payer := accPtr ACC_MEM_LO specs 0
   let record := accPtr ACC_MEM_LO specs 1
   let sysProg := accPtr ACC_MEM_LO specs 2
   have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+  have h72Off : ABI.accLamportsOffset.toNat = 72 := rfl
   have h80Off : ABI.accDataLenOffset.toNat = 80 := rfl
   have h80u : (80 : UInt64).toNat = 80 := rfl
   have h40Off : ABI.accOwnerOffset.toNat = 40 := rfl
@@ -597,12 +490,18 @@ private theorem op5_step2_setup
   have h32Off : (32 : UInt64).toNat = 32 := rfl
   have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
   have hv0 := hS1.bounds.valid_input pid
+  have h0Lt : 0 < ms.length := by simp [ms, op5Ms]
   have h1Lt : 1 < ms.length := by simp [ms, op5Ms]
   have h2Lt : 2 < ms.length := by simp [ms, op5Ms]
+  have hI0 := serializeTx_slot_info c ms [payerKey] ixGood pid hS1.bounds (j := 0) h0Lt
+    (nonDup_of_local hS1 (j := 0) h0Lt)
   have hI1 := serializeTx_slot_info c ms [payerKey] ixGood pid hS1.bounds (j := 1) h1Lt
     (nonDup_of_local hS1 (j := 1) h1Lt)
   have hI2 := serializeTx_slot_info c ms [payerKey] ixGood pid hS1.bounds (j := 2) h2Lt
     (nonDup_of_local hS1 (j := 2) h2Lt)
+  have h0_1 : ACC_MEM_LO.toNat ≤ payer.toNat := hI0.1
+  have h0_2 : payer.toNat + 88 + (c.acctOrEmpty payerKey).data.size +
+      ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hI0.2.1
   have h1_1 : ACC_MEM_LO.toNat ≤ record.toNat := hI1.1
   have h2_1 : record.toNat + 88 + (c.acctOrEmpty recKey).data.size +
       ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hI1.2.1
@@ -615,10 +514,32 @@ private theorem op5_step2_setup
     keyPtr_toNat_eq pid hS1.bounds (j := 2) h2Lt (nonDup_of_local hS1 (j := 2) h2Lt)
   have hdp1 : (AccountView.dataPtr record).toNat = record.toNat + 88 :=
     dataPtr_toNat_eq pid hS1.bounds (j := 1) h1Lt (nonDup_of_local hS1 (j := 1) h1Lt)
+  have hP72 : (payer + ABI.accLamportsOffset).toNat = payer.toNat + 72 := by
+    rw [u64_add_toNat_noWrap (by omega), h72Off]
+  have hR72 : (record + ABI.accLamportsOffset).toNat = record.toNat + 72 := by
+    rw [u64_add_toNat_noWrap (by omega), h72Off]
   have hR80 : (record + ABI.accDataLenOffset).toNat = record.toNat + 80 := by
     rw [u64_add_toNat_noWrap (by omega), h80Off]
   have hR40 : (record + ABI.accOwnerOffset).toNat = record.toNat + 40 := by
     rw [u64_add_toNat_noWrap (by omega), h40Off]
+  have hDisj01 : payer.toNat + 88 ≤ record.toNat ∨ record.toNat + 88 + 80 ≤ payer.toNat := by
+    have hD := slot_disjoint_ne hS1 (i := 0) (j := 1) h0Lt h1Lt (by decide)
+    dsimp only [payer, record, specs, ms] at hD ⊢
+    rcases hD with hlt0 | hgt0
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
+  have hDisj02 : payer.toNat + 88 ≤ sysProg.toNat ∨ sysProg.toNat + 88 ≤ payer.toNat := by
+    have hD := slot_disjoint_ne hS1 (i := 0) (j := 2) h0Lt h2Lt (by decide)
+    dsimp only [payer, sysProg, specs, ms] at hD ⊢
+    rcases hD with hlt0 | hgt0
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
+  have hDisj12 : record.toNat + 88 + 80 ≤ sysProg.toNat ∨ sysProg.toNat + 88 ≤ record.toNat := by
+    have hD := slot_disjoint_ne hS1 (i := 1) (j := 2) h1Lt h2Lt (by decide)
+    dsimp only [record, sysProg, specs, ms] at hD ⊢
+    rcases hD with hlt0 | hgt0
+    · exact Or.inl (by omega)
+    · exact Or.inr (by omega)
   have hEnd : (afterAccsPtr ACC_MEM_LO specs).toNat =
       ACC_MEM_LO.toNat + 8 + accOffsetNat specs specs.length := hv0.accPtr_toNat (Nat.le_refl _)
   have hFits : (afterAccsPtr ACC_MEM_LO specs).toNat + 8 + ixGood.size + 32 < 2 ^ 64 := by
@@ -634,67 +555,85 @@ private theorem op5_step2_setup
       (afterAccsPtr ACC_MEM_LO specs).toNat + 18 := by
     rw [u64_add_assoc, show (8 : UInt64) + 10 = 18 from rfl, u64_add_toNat_noWrap (by omega), h18Off]
   have hT1Acc' : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
+      ¬ inSpan (payer + ABI.accLamportsOffset) 8 x →
+      ¬ inSpan (record + ABI.accLamportsOffset) 8 x →
       ¬ inSpan (record + ABI.accDataLenOffset) 8 x →
       ¬ inSpan (AccountView.dataPtr record) 80 x → t1.mem x = s0.mem x := hT1Acc
-  have hT1AccHdr : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat → x.toNat < record.toNat + 80 →
+  have hT1RecHdr : ∀ x, record.toNat ≤ x.toNat → x.toNat < record.toNat + 72 →
       t1.mem x = s0.mem x := by
     intro x hx1 hx2
-    refine hT1Acc' x hx1
-      (fun hIn => by
-        unfold inSpan at hIn
+    refine hT1Acc' x (by omega)
+      (fun h => by
+        unfold inSpan at h
+        rcases hDisj01 with hlt0 | hgt0
+        · omega
+        · omega)
+      (fun h => by
+        unfold inSpan at h
         omega)
-      (fun hIn => by
-        unfold inSpan at hIn
+      (fun h => by
+        unfold inSpan at h
+        omega)
+      (fun h => by
+        unfold inSpan at h
         omega)
   have hT1SysKey : ∀ x, inSpan (AccountView.keyPtr sysProg) 32 x → t1.mem x = s0.mem x := by
     intro x hx
     unfold inSpan at hx
-    have hDisj := inSlotFull_disjoint_of_ne c ms [payerKey] ixGood pid hS1.bounds
-      (i := 1) (j := 2) (x := x) h1Lt h2Lt (by decide)
-      (nonDup_of_local hS1 (j := 1) h1Lt) (nonDup_of_local hS1 (j := 2) h2Lt)
-    have hInSys : inSlotFull sysProg (c.acctOrEmpty (ms[2]'h2Lt).key).data.size x :=
-      ⟨by omega, by omega⟩
     refine hT1Acc' x (by omega)
-      (fun hIn => by
-        unfold inSpan at hIn
-        have hInR : inSlotFull record (c.acctOrEmpty (ms[1]'h1Lt).key).data.size x :=
-          ⟨by omega, by omega⟩
-        exact hDisj hInSys hInR)
-      (fun hIn => by
-        unfold inSpan at hIn
-        have hInR : inSlotFull record (c.acctOrEmpty (ms[1]'h1Lt).key).data.size x :=
-          ⟨by omega, by omega⟩
-        exact hDisj hInSys hInR)
+      (fun h => by
+        unfold inSpan at h
+        rcases hDisj02 with hlt0 | hgt0
+        · omega
+        · omega)
+      (fun h => by
+        unfold inSpan at h
+        rcases hDisj12 with hlt0 | hgt0
+        · omega
+        · omega)
+      (fun h => by
+        unfold inSpan at h
+        rcases hDisj12 with hlt0 | hgt0
+        · omega
+        · omega)
+      (fun h => by
+        unfold inSpan at h
+        rcases hDisj12 with hlt0 | hgt0
+        · omega
+        · omega)
   have hT1Ix : ∀ x, inSpanNat (afterAccsPtr ACC_MEM_LO specs + 8 + 10) 64 x →
       t1.mem x = s0.mem x := by
     intro x hx
     unfold inSpanNat at hx
-    have hLen1 : 1 < specs.length := by
-      rw [txAccSpecs_length]
-      exact h1Lt
-    have hP1 : record.toNat = ACC_MEM_LO.toNat + 8 + accOffsetNat specs 1 :=
-      hv0.accPtr_toNat (k := 1) (Nat.le_of_lt hLen1)
-    have hTot1 : accOffsetNat specs 1 + (specs[1]'hLen1).stride.toNat ≤
-        accOffsetNat specs specs.length := accOffsetNat_add_stride_le_total hLen1
-    have hSlot1 := hv0.slotsValid 1 hLen1
-    unfold ValidAccSlot at hSlot1
-    rw [nonDup_of_local hS1 (j := 1) h1Lt] at hSlot1
-    simp only [Bool.false_eq_true, ↓reduceIte] at hSlot1
-    have hStrBd := accStride_bounds (specs[1]'hLen1).dataLen hSlot1.2.2.2.2.2.2.2.2
-    have hStrEq : (specs[1]'hLen1).stride =
-        ((specs[1]'hLen1).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by
-      unfold SerializedAccSpec.stride
-      rw [nonDup_of_local hS1 (j := 1) h1Lt]
-      rfl
-    have hRecLtAfter : record.toNat + 88 + 80 ≤ (afterAccsPtr ACC_MEM_LO specs).toNat := by
-      rw [hStrEq] at hTot1
-      omega
+    have hD0 := serializeTx_nonDup_disj_progId c ms [payerKey] ixGood pid hS1.bounds (j := 0) h0Lt
+      (nonDup_of_local hS1 (j := 0) h0Lt)
+    have hD1 := serializeTx_nonDup_disj_progId c ms [payerKey] ixGood pid hS1.bounds (j := 1) h1Lt
+      (nonDup_of_local hS1 (j := 1) h1Lt)
+    have hIxN : (UInt64.ofNat ixGood.size).toNat = ixGood.size := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hA8 : (afterAccsPtr ACC_MEM_LO specs + 8).toNat = (afterAccsPtr ACC_MEM_LO specs).toNat + 8 := by
+      rw [u64_add_toNat_noWrap (by omega), h8Off]
+    have hP : (afterAccsPtr ACC_MEM_LO specs + 8 + UInt64.ofNat ixGood.size).toNat =
+        (afterAccsPtr ACC_MEM_LO specs).toNat + 8 + ixGood.size := by
+      rw [u64_add_toNat_noWrap (by omega), hA8, hIxN]
+    have hD0' : payer.toNat + 88 + (c.acctOrEmpty payerKey).data.size +
+        ABI.maxPermittedDataIncrease.toNat ≤
+        (afterAccsPtr ACC_MEM_LO specs + 8 + UInt64.ofNat ixGood.size).toNat := hD0.1
+    have hD1' : record.toNat + 88 + (c.acctOrEmpty recKey).data.size +
+        ABI.maxPermittedDataIncrease.toNat ≤
+        (afterAccsPtr ACC_MEM_LO specs + 8 + UInt64.ofNat ixGood.size).toNat := hD1.1
     refine hT1Acc' x (by omega)
-      (fun hIn => by
-        unfold inSpan at hIn
+      (fun h => by
+        unfold inSpan at h
         omega)
-      (fun hIn => by
-        unfold inSpan at hIn
+      (fun h => by
+        unfold inSpan at h
+        omega)
+      (fun h => by
+        unfold inSpan at h
+        omega)
+      (fun h => by
+        unfold inSpan at h
         omega)
   have hRecOwnS0 : readPubkey s0 (AccountView.ownerPtr record) = systemProgId := by
     have hO1 := hI1.2.2.2.2.1
@@ -733,7 +672,7 @@ private theorem op5_step2_setup
   have hIxLo : STACK_MEM_HI.toNat ≤ (afterAccsPtr ACC_MEM_LO specs + 8 + 10).toNat := by omega
   exact ⟨h1_1, hRec72NW, hRecKeyNW, hSysKeyNW, hRecOwnNW, hR80, hR40, hRecDPNW,
     hRecKeyLo, hSysKeyLo, hRecOwnLo, hRec80Lo, hRecDPLo, hIxLo,
-    hRecWin, hRecOwnS0, hSysKeyS0, hPrivT1, hCallerT1, hT1AccHdr, hT1SysKey, hT1Ix, hSysT1⟩
+    hRecWin, hRecOwnS0, hSysKeyS0, hPrivT1, hCallerT1, hT1RecHdr, hT1SysKey, hT1Ix, hSysT1⟩
 
 private theorem op5_step_assign
     {c : Chain} {pid payerKey recKey : Pubkey} {ixGood : ByteArray} {mid t1 : SvmState}
@@ -743,7 +682,7 @@ private theorem op5_step_assign
     (hRecOwn : (c.acctOrEmpty recKey).owner = systemProgId)
     (hRecExec : (c.acctOrEmpty recKey).executable = false)
     (hT1Sp : t1.stackSp =
-      (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).stackSp - 104 - 144)
+      (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).stackSp - 104 - 200 - 144)
     (hT1Cpi : t1.cpiHandler = defaultCpiHandler)
     (hT1CP : t1.callerProgramId =
       (serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).callerProgramId)
@@ -758,6 +697,10 @@ private theorem op5_step_assign
       ((serializeTx c (op5Ms payerKey recKey) [payerKey] ixGood pid).stackSp - 104) 72 x →
       t1.mem x = mid.mem x)
     (hT1Acc : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
+      ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 0 +
+        ABI.accLamportsOffset) 8 x →
+      ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
+        ABI.accLamportsOffset) 8 x →
       ¬ inSpan (accPtr ACC_MEM_LO (txAccSpecs c (op5Ms payerKey recKey) [payerKey]) 1 +
         ABI.accDataLenOffset) 8 x →
       ¬ inSpan (AccountView.dataPtr
@@ -804,7 +747,7 @@ private theorem op5_step_assign
   let progId := afterAccsPtr ACC_MEM_LO specs + 8 + UInt64.ofNat ixGood.size
   let buf := s0.stackSp - 104
   have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
-  have hStackBig : 512 ≤ STACK_MEM_HI.toNat := by decide
+  have hStackBig : 712 ≤ STACK_MEM_HI.toNat := by decide
   have hSp0 : s0.stackSp = STACK_MEM_HI := rfl
   have h104 : (104 : UInt64).toNat = 104 := rfl
   have hZ0 : (0 : UInt64).toNat = 0 := rfl
@@ -816,7 +759,7 @@ private theorem op5_step_assign
     op5_cons_t1 hS1 hRecExec hT1Orig hT1Acc
   obtain ⟨hRecLo, hRec72NW, hRecKeyNW, hSysKeyNW, hRecOwnNW, hR80, hR40, hRecDPNW,
     hRecKeyLo, hSysKeyLo, hRecOwnLo, hRec80Lo, hRecDPLo, hIxLo,
-    hRecWin, hRecOwnS0, hSysKeyS0, hPrivT1, hCallerT1, hT1AccHdr, hT1SysKey, hT1Ix, hSysT1⟩ :=
+    hRecWin, hRecOwnS0, hSysKeyS0, hPrivT1, hCallerT1, hT1RecHdr, hT1SysKey, hT1Ix, hSysT1⟩ :=
     op5_step2_setup hS1 hGSz hRecOwn hT1Priv hT1Acc
   have hRL8 : record + ABI.accLamportsOffset + 8 = record + ABI.accDataLenOffset := by
     rw [u64_add_assoc]
@@ -881,13 +824,13 @@ private theorem op5_step_assign
   obtain ⟨hPtr152, hCnt160, hOp1Raw⟩ := op5_step2_reads hb2Hi hS2bOut hOut2
   have hRecLo' : ACC_MEM_LO.toNat ≤ record.toNat := hRecLo
   have hRecKeyLo' : STACK_MEM_HI.toNat ≤ (AccountView.keyPtr record).toNat := hRecKeyLo
-  have hRecKeyHi : (AccountView.keyPtr record).toNat + 32 ≤ record.toNat + 80 := by
+  have hRecKeyHi : (AccountView.keyPtr record).toNat + 32 ≤ record.toNat + 72 := by
     have hkp1 : (AccountView.keyPtr record).toNat = record.toNat + 8 :=
       keyPtr_toNat_eq pid hS1.bounds (j := 1) (by simp [op5Ms]) (nonDup_of_local hS1 (j := 1) (by simp [op5Ms]))
     omega
   have hR40' : (record + ABI.accOwnerOffset).toNat = record.toNat + 40 := hR40
   have hR80' : (record + ABI.accDataLenOffset).toNat = record.toNat + 80 := hR80
-  have hRecOwnHi : (record + ABI.accOwnerOffset).toNat + 32 ≤ record.toNat + 80 := by omega
+  have hRecOwnHi : (record + ABI.accOwnerOffset).toNat + 32 ≤ record.toNat + 72 := by omega
   have hRec80NW : (record + ABI.accDataLenOffset).toNat + 8 ≤ 2 ^ 64 := by
     have hDP : (AccountView.dataPtr record).toNat = record.toNat + 88 :=
       dataPtr_toNat_eq pid hS1.bounds (j := 1) (by simp [op5Ms]) (nonDup_of_local hS1 (j := 1) (by simp [op5Ms]))
@@ -914,14 +857,14 @@ private theorem op5_step_assign
         memReadBytes s0.mem (AccountView.keyPtr record) 32 :=
       memReadBytes_eq_of_span _ 32 hRecKeyNW fun x hx =>
         have hxS : STACK_MEM_HI.toNat ≤ x.toNat := Nat.le_trans hRecKeyLo' hx.1
-        have hxAcc : ACC_MEM_LO.toNat ≤ x.toNat :=
-          Nat.le_trans hRecLo' (Nat.le_trans (by
+        have hxRec : record.toNat ≤ x.toNat :=
+          Nat.le_trans (by
             have hkp1 : (AccountView.keyPtr record).toNat = record.toNat + 8 :=
               keyPtr_toNat_eq pid hS1.bounds (j := 1) (by simp [op5Ms])
                 (nonDup_of_local hS1 (j := 1) (by simp [op5Ms]))
-            exact Nat.le_trans (Nat.le_add_right _ 8) (Nat.le_of_eq hkp1.symm)) hx.1)
+            exact Nat.le_trans (Nat.le_add_right _ 8) (Nat.le_of_eq hkp1.symm)) hx.1
         (hScU2.agreeAbove x (Nat.le_trans hSpLeStack hxS)).trans
-          (hT1AccHdr x hxAcc (Nat.lt_of_lt_of_le hx.2 hRecKeyHi))
+          (hT1RecHdr x hxRec (Nat.lt_of_lt_of_le hx.2 hRecKeyHi))
     refine cpiSignedBySeeds_of_decoded hGrpNz (by decide) hBuf8Nz hPL hPtr152 hCnt160 hDecU ?_ ?_
     · rw [hScU2.caller, hT1CP, hKeyU]
       exact hPdaDig
@@ -1009,11 +952,10 @@ private theorem op5_step_assign
         readPubkey s0 (AccountView.ownerPtr record) :=
       readPubkey_eq_of_memEqRange (Nat.le_of_lt hRecOwnNW) fun x hx =>
         have hxS : STACK_MEM_HI.toNat ≤ x.toNat := Nat.le_trans hRecOwnLo hx.1
-        have hxAcc : ACC_MEM_LO.toNat ≤ x.toNat :=
-          Nat.le_trans hRecLo' (Nat.le_trans (Nat.le_trans (Nat.le_add_right _ 40)
-            (Nat.le_of_eq hR40.symm)) hx.1)
+        have hxRec : record.toNat ≤ x.toNat :=
+          Nat.le_trans (Nat.le_trans (Nat.le_add_right _ 40) (Nat.le_of_eq hR40.symm)) hx.1
         (wire2.above x (Nat.le_trans hSpLeStack hxS)).trans
-          (hT1AccHdr x hxAcc (Nat.lt_of_lt_of_le hx.2 hRecOwnHi))
+          (hT1RecHdr x hxRec (Nat.lt_of_lt_of_le hx.2 hRecOwnHi))
     exact hEq.trans hRecOwnS0
   have hZeroU2 : memAllZero u2.mem info2.dataPtr info2.dataLen.toNat = true := by
     refine memAllZero_of_zero u2.mem _ _ fun k hk => ?_
@@ -1136,13 +1078,21 @@ private theorem op5_step_assign
   exact Nat.succ_pos _
 
 private theorem op5_nv_of_prefix
-    {c : Chain} {pid payerKey recKey : Pubkey} {ixGood ixBad : ByteArray}
+    {c : Chain} {pid payerKey recKey : Pubkey} {ixGood ixBad : ByteArray} {p0 : ChainAcct}
     (hS1 : LocalTxSetup c (op5Ms payerKey recKey) [payerKey] ixGood pid)
+    (hSNoSig : LocalTxSetup c (op5Ms payerKey recKey) [] ixGood pid)
     (hS2 : LocalTxSetup c (op5Ms payerKey recKey) [payerKey] ixBad pid)
+    (hLive : IncLive c (op5Ms payerKey recKey))
+    (hPaySome : c.accts payerKey = some p0)
     (hGSz : ixGood.size = 74) (hGOp : byteArrayRead ixGood 0 = 5)
-    (hGKind : byteArrayRead ixGood 1 = 2) (hGLam : byteArrayReadU64 ixGood 2 = 0)
+    (hGKind : byteArrayRead ixGood 1 = 2) (hGLam : byteArrayReadU64 ixGood 2 = 1_000_000)
     (hBSz : ixBad.size = 74) (hBOp : byteArrayRead ixBad 0 = 5)
     (hBKind : 3 < (byteArrayRead ixBad 1).toNat)
+    (hPayOwn : (c.acctOrEmpty payerKey).owner = systemProgId)
+    (hPayData : (c.acctOrEmpty payerKey).data = ByteArray.empty)
+    (hPayExec : (c.acctOrEmpty payerKey).executable = false)
+    (hPayBal : 1_000_000 < p0.lamports.toNat)
+    (hRecNoOv : (c.acctOrEmpty recKey).lamports.toNat + 1_000_000 < 2 ^ 64)
     (hRecOwn : (c.acctOrEmpty recKey).owner = systemProgId)
     (hRecData : (c.acctOrEmpty recKey).data = ByteArray.empty)
     (hRecExec : (c.acctOrEmpty recKey).executable = false)
@@ -1152,8 +1102,14 @@ private theorem op5_nv_of_prefix
     Op5AllocRecordNV := by
   let ms := op5Ms payerKey recKey
   let s0 := serializeTx c ms [payerKey] ixGood pid
+  have hLamPos : 0 < (byteArrayReadU64 ixGood 2).toNat := by
+    rw [hGLam]
+    decide
+  have hNoSig : incRejects c pid ms [] ixGood :=
+    op5_allocRecord_proved.2.2.2 c pid ⟨payerKey, true⟩ ⟨recKey, true⟩ ⟨systemProgId, false⟩ []
+      [] ixGood hSNoSig (by omega) hGOp hLamPos (by simp)
   have hBad : incRejects c pid ms [payerKey] ixBad := by
-    have hN := op5_allocRecord_proved.2 c pid ⟨payerKey, true⟩ ⟨recKey, true⟩
+    have hN := op5_allocRecord_proved.2.1 c pid ⟨payerKey, true⟩ ⟨recKey, true⟩
       ⟨systemProgId, false⟩ [] [payerKey] ixBad defaultCpiHandler hS2 (by omega) hBOp
       (Or.inl hBKind)
     exact incRejects_of_not_ok fun post hOk => hN (by
@@ -1170,10 +1126,21 @@ private theorem op5_nv_of_prefix
     obtain ⟨hArgsEq, hMidSp, hMidCfg, hMidCpi, hMidCP, hMidTx, hMidPriv, hMidOrig,
       _, _, hMidAbove, seeds, hPdaDig, hPdaOff, hSeedsDec⟩ :=
       allocRecPrefix_spec hS1 hGSz hGKind hGLam hPre
+    have hPayLamEq : (c.acctOrEmpty payerKey).lamports = p0.lamports := by
+      rw [Chain.acctOrEmpty, hPaySome]
+    have hBalLe : (1_000_000 : UInt64).toNat ≤ (c.acctOrEmpty payerKey).lamports.toNat := by
+      rw [hPayLamEq]
+      have h1M : (1_000_000 : UInt64).toNat = 1_000_000 := rfl
+      omega
+    have hNoOv' : (c.acctOrEmpty recKey).lamports.toNat + (1_000_000 : UInt64).toNat < 2 ^ 64 := hRecNoOv
+    obtain ⟨t0, hTransRun, hT0Sp, hT0Cpi, hT0CP, hT0Tx, hT0Priv, hT0Orig, hT0Base, hT0Link,
+      hT0Buf, hT0Above⟩ :=
+      op5_step_transfer hS1 hPayOwn hPayData hPayExec hRecData hRecExec hBalLe hNoOv'
+        hMidSp hMidCfg hMidCpi hMidCP hMidTx hMidPriv hMidOrig hMidAbove
     obtain ⟨t1, hAllocRun, hT1Sp, hT1Cpi, hT1CP, hT1Priv, hT1Orig, hT1Base, hT1Link,
       hT1TxLe, hT1Buf, hT1Acc, hT1LenLe, hT1Zero⟩ :=
-      op5_step_alloc hS1 hGSz hRecOwn hRecData hRecExec hMidSp hMidCfg hMidCpi hMidCP
-        hMidTx hMidPriv hMidOrig hMidAbove hPdaDig hPdaOff hSeedsDec
+      op5_step_alloc hS1 hGSz hRecOwn hRecData hRecExec hT0Sp hT0Base hT0Link hT0Cpi hT0CP
+        hT0Tx hT0Priv hT0Orig hT0Buf hT0Above hPdaDig hPdaOff hSeedsDec
     obtain ⟨t2, hAssignRun, hTrPos⟩ :=
       op5_step_assign hS1 hGSz hRecOwn hRecExec hT1Sp hT1Cpi hT1CP hT1Priv hT1Orig
         hT1Base hT1Link hT1TxLe hT1Buf hT1Acc hT1LenLe hT1Zero hPdaDig hPdaOff hSeedsDec
@@ -1190,21 +1157,60 @@ private theorem op5_nv_of_prefix
             allocTail a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2.1 a.2.2.2.2.2.1 a.2.2.2.2.2.2) s0 := rfl
       rw [hEq, bind_ok hPre, hArgsEq]
       unfold allocTail
-      simp only [show ¬ ((0 : UInt64) > 0) by decide, ↓reduceIte]
-      exact bind_unit_ok hAllocRun hAssignRun
+      simp only [show (1_000_000 : UInt64) > 0 by decide, ↓reduceIte]
+      exact bind_unit_ok hTransRun (bind_unit_ok hAllocRun hAssignRun)
     have hTraceSys := (op5_allocRecord_proved.1 c pid ⟨payerKey, true⟩ ⟨recKey, true⟩
       ⟨systemProgId, false⟩ [] [payerKey] ixGood defaultCpiHandler t2 hS1
       (by omega) hGOp hDisp).2.2
-    exact ⟨c, pid, payerKey, recKey, ixGood, ixBad, t2, hS1, hS2, hGSz, hGOp, hBSz, hBOp,
-      hBKind, hDisp, hTraceSys, hTrPos, hBad⟩
+    have hIncOk : incOk c pid ms [payerKey] ixGood = true := incOk_iff_ok.mpr ⟨t2, hDisp⟩
+    have hCust := op5_allocRecord_proved.2.2.1 c pid ⟨payerKey, true⟩ ⟨recKey, true⟩
+      ⟨systemProgId, false⟩ [] [payerKey] ixGood hS1 hLive (by omega) hGOp hIncOk
+    have hPayPostLam := hCust.2.2.2.1
+    have hRecPostLam := hCust.2.2.2.2.1
+    have hRecPostOwnSz := hCust.2.2.2.2.2.1 (by omega)
+    have hRecSzEq : (if byteArrayRead ixGood 1 = 0 then EpochPool.size
+        else if byteArrayRead ixGood 1 = 1 then ReceiptCheckpoint.size
+        else if byteArrayRead ixGood 1 = 2 then AppliedProposal.size
+        else IncentiveTarget.size) = AppliedProposal.size := by
+      rw [hGKind]
+      rfl
+    rw [hPayLamEq] at hPayPostLam
+    rw [hRecSzEq] at hRecPostOwnSz
+    cases hP' : (runInc c pid ms [payerKey] ixGood).accts payerKey with
+    | none =>
+      rw [Chain.acctOrEmpty, hP'] at hPayPostLam
+      have h0 : (0 : UInt64).toNat = 0 := rfl
+      dsimp only at hPayPostLam
+      have h1M : (byteArrayReadU64 ixGood 2).toNat = 1_000_000 := by
+        rw [hGLam]
+        rfl
+      omega
+    | some p' =>
+      cases hR' : (runInc c pid ms [payerKey] ixGood).accts recKey with
+      | none =>
+        rw [Chain.acctOrEmpty, hR'] at hRecPostLam
+        have h0 : (0 : UInt64).toNat = 0 := rfl
+        dsimp only at hRecPostLam
+        omega
+      | some r' =>
+        rw [Chain.acctOrEmpty, hP'] at hPayPostLam
+        rw [Chain.acctOrEmpty, hR'] at hRecPostLam hRecPostOwnSz
+        exact ⟨c, pid, payerKey, recKey, ixGood, ixBad, t2, p0, p', r',
+          hS1, hSNoSig, hS2, hLive, hGSz, hGOp, hLamPos, hBSz, hBOp, hBKind, hPaySome,
+          hDisp, hTraceSys, hTrPos, hIncOk, hP', hR', hPayPostLam, hRecPostLam,
+          hRecPostOwnSz.1, hRecPostOwnSz.2, hNoSig, hBad⟩
 
 theorem op5_nv_proved : Op5AllocRecordNV :=
   op5_nv_of_prefix
     (c := cOp5) (pid := incPid) (payerKey := incPayerKey) (recKey := incAppliedKey)
-    (ixGood := ixOp5Zero) (ixBad := ixOp5Bad)
+    (ixGood := ixOp5Good) (ixBad := ixOp5Bad)
+    (p0 := ⟨incPayerKey, systemProgId, 5_000_000, ByteArray.empty, false⟩)
     (mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide))
     (mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide))
+    (mk_localTxSetup (by decide +kernel) (by decide) (by decide) (by decide))
+    (live_of_mkChain _ _ _ (by decide)) rfl
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) op5_prefix_eval
 
 end Percolator.Incentives.Proofs
