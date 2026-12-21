@@ -232,7 +232,10 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
           · have hPreNP : ∀ a, c.accts k = some a → a.owner ≠ pid := by
               intro a hLk hOwn
               exact hPrePid ⟨a, hLk, hOwn⟩
-            exact absurd hOwn' (hNF hCpiNF hPreNP a' hLk')
+            exact absurd hOwn' (hNF (hCpiNF hIxPos (by
+              change op ≠ 0
+              rw [hOp1]
+              decide)) hPreNP a' hLk')
         have hPoolNotRec : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool pool.key = false :=
           isInsReceipt_false_of_ne_magic hP'Lk (by
             change (InsPoolView.readBytes p'.data).magic ≠ MAGIC_INS_RECPT
@@ -479,7 +482,10 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
           · have hPreNP : ∀ a, c.accts k = some a → a.owner ≠ pid := by
               intro a hLk hOwn
               exact hPrePid ⟨a, hLk, hOwn⟩
-            exact absurd hOwn' (hNF hCpiNF hPreNP a' hLk')
+            exact absurd hOwn' (hNF (hCpiNF hIxPos (by
+              change op ≠ 0
+              rw [hOp2]
+              decide)) hPreNP a' hLk')
         have hPoolNotRec : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool pool.key = false :=
           isInsReceipt_false_of_ne_magic hP'Lk (by
             change (InsPoolView.readBytes p'.data).magic ≠ MAGIC_INS_RECPT

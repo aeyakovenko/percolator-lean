@@ -465,7 +465,8 @@ def ShareLedgerGenesis : Prop :=
         ShareLedgerInv (runIns c pid ms sg ix) pid pool.key [])) ∧
   (∀ c pid targetPool keys ms sg ix cpi,
     LocalTxSetup c ms sg ix pid → InsLive c ms →
-    pid ≠ Pubkey.zero → CoreDistinctFromPid c pid → CpiNoForgePid pid cpi →
+    pid ≠ Pubkey.zero → CoreDistinctFromPid c pid →
+    (0 < ix.size → byteArrayRead ix 0 ≠ 0 → CpiNoForgePid pid cpi) →
     (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
     (∃ p, c.accts targetPool = some p ∧ p.owner = pid ∧ InsPoolOff.size.toNat ≤ p.data.size ∧
       (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL) →
@@ -568,17 +569,19 @@ def WithdrawRejectsInvalidCallNV : Prop :=
     insCpiOk c pid ms [owner] ix cpi = true
 
 /-- Positive `*NV` witness for `WithdrawLive`: directly inhabits `CoreAccepts` + paying instant
-    exit on `insCpiOk` while `mkt.insFronted > 0`. -/
+    (`delay = 0`) exit on `insCpiOk` while `mkt.insFronted > 0`. -/
 def WithdrawLiveNV : Prop :=
   ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi p' r',
     let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
     let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
     let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
+    let m0 := Market.readBytes (c.acctOrEmpty mkt).data
     let pay := insWithdrawPayout c pool receipt mkt burn
     LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
     PoolBound c pid pool core dex mkt mint ∧ RecBound c pid receipt pool owner ∧
-    0 < burn ∧ 0 < pay ∧ CoreAccepts core (poolWithdrawOp p0.kind) pay cpi ∧
+    p0.delay = 0 ∧ 0 < m0.insFronted ∧ 0 < burn ∧ 0 < pay ∧
+    CoreAccepts core (poolWithdrawOp p0.kind) pay cpi ∧
     insCpiOk c pid ms [owner] ix cpi = true ∧
     (runInsCpi c pid ms [owner] ix cpi).accts pool = some p' ∧
     (runInsCpi c pid ms [owner] ix cpi).accts receipt = some r' ∧
@@ -608,19 +611,26 @@ def DelayedExitLiveNV : Prop :=
     InsReceiptView.readBytes r'.data =
       withdrawnReceipt p0 reqShares (requestedReceipt c pool mkt reqShares r0)
 
-/-- Concrete `*NV` witness for `ShareLedgerGenesis`: exhibits BOTH an `Op 0 InitPool` Genesis
-    establishing `ShareLedgerInv c1 pid pool []` AND a passing `Op 1 Deposit` preserving
-    `ShareLedgerInv c2 pid pool2 keys'` under `CpiNoForgePid`. -/
+/-- Concrete `*NV` witness for `ShareLedgerGenesis`: exhibits (1) an `Op 0 InitPool` Genesis
+    establishing `ShareLedgerInv c1 pid pool []`, (2) an `Op 0 InitPool` preservation step
+    (`cpi = defaultCpiHandler`, initializing a second pool while an existing pool's `ShareLedgerInv`
+    remains valid), and (3) a passing `Op 2 Withdraw` preservation step under `CpiNoForgePid`. -/
 def ShareLedgerGenesisNV : Prop :=
   (∃ c pid ms sg ix pool rest,
     LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ insOk c pid ms sg ix = true ∧
     ms = pool :: rest ∧ (∀ k, isInsReceipt c pid pool.key k = false) ∧
     ShareLedgerInv (runIns c pid ms sg ix) pid pool.key []) ∧
+  (∃ c pid targetPool keys keys' ms sg ix,
+    LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
+    CoreDistinctFromPid c pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧
+    insCpiOk c pid ms sg ix defaultCpiHandler = true ∧
+    ShareLedgerInv c pid targetPool keys ∧
+    ShareLedgerInv (runInsCpi c pid ms sg ix defaultCpiHandler) pid targetPool keys') ∧
   (∃ c pid targetPool keys keys' ms sg ix cpi,
     LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
-    CoreDistinctFromPid c pid ∧ CpiNoForgePid pid cpi ∧
-    insCpiOk c pid ms sg ix cpi = true ∧
+    CoreDistinctFromPid c pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧
+    CpiNoForgePid pid cpi ∧ insCpiOk c pid ms sg ix cpi = true ∧
     ShareLedgerInv c pid targetPool keys ∧
     ShareLedgerInv (runInsCpi c pid ms sg ix cpi) pid targetPool keys')
 

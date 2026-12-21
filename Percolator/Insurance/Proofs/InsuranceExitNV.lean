@@ -332,6 +332,12 @@ theorem withdraw_live_nv : WithdrawLiveNV := by
     insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500,
     withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500, p', r',
     wdFixture_setup [insOwnerKey], wdFixture_live, wdFixture_poolBound, wdFixture_recBound,
+    by
+      rw [wd_pool_acct]
+      decide +kernel,
+    by
+      rw [wd_mkt_acct]
+      decide +kernel,
     by decide,
     by
       rw [wdFixture_payout]
@@ -614,8 +620,60 @@ private theorem wdFixture_coreDist : CoreDistinctFromPid cpiWithdrawFrontedChain
   · exact absurd hMag (by decide +kernel)
   all_goals exact absurd hOwn (by decide)
 
+private theorem txAccSpecsAux_congr {c1 c2 : Chain} {allMetas : List TxAccMeta}
+    {signers sRev : List Pubkey} :
+    ∀ {ms : List TxAccMeta}, (∀ m ∈ ms, c1.accts m.key = c2.accts m.key) →
+      txAccSpecsAux c1 allMetas signers sRev ms = txAccSpecsAux c2 allMetas signers sRev ms
+  | [], _ => rfl
+  | m :: rest, h => by
+    unfold txAccSpecsAux
+    have hA : c1.acctOrEmpty m.key = c2.acctOrEmpty m.key :=
+      acctOrEmpty_of_accts_eq (h m List.mem_cons_self)
+    rw [hA, txAccSpecsAux_congr (fun x hx => h x (List.mem_cons_of_mem _ hx))]
+
+private theorem readAccsMem_congr {c1 c2 : Chain} :
+    ∀ (rel : Nat) (pairs : List (TxAccMeta × SerializedAccSpec)),
+      (∀ p ∈ pairs, c1.accts p.1.key = c2.accts p.1.key) →
+      readAccsMem c1 rel pairs = readAccsMem c2 rel pairs
+  | _, [], _ => rfl
+  | rel, (m, spec) :: rest, h => by
+    unfold readAccsMem
+    have hA : c1.acctOrEmpty m.key = c2.acctOrEmpty m.key :=
+      acctOrEmpty_of_accts_eq (h (m, spec) List.mem_cons_self)
+    rw [hA, readAccsMem_congr _ rest (fun p hp => h p (List.mem_cons_of_mem _ hp))]
+
+private theorem serializeTx_congr_mkInsChain {slot : UInt64} {l1 l2 : List ChainAcct}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    (h : ∀ m ∈ ms, (mkInsChain slot l1).accts m.key = (mkInsChain slot l2).accts m.key) :
+    serializeTx (mkInsChain slot l1) ms sg ix pid =
+      serializeTx (mkInsChain slot l2) ms sg ix pid := by
+  have hSp : txAccSpecs (mkInsChain slot l1) ms sg = txAccSpecs (mkInsChain slot l2) ms sg :=
+    txAccSpecsAux_congr h
+  have hMem : serializeMem (mkInsChain slot l1) ms sg ix pid =
+      serializeMem (mkInsChain slot l2) ms sg ix pid := by
+    funext addr
+    unfold serializeMem
+    dsimp only
+    rw [hSp]
+    have hRead : ∀ r, readAccsMem (mkInsChain slot l1) r (ms.zip (txAccSpecs (mkInsChain slot l2) ms sg)) =
+        readAccsMem (mkInsChain slot l2) r (ms.zip (txAccSpecs (mkInsChain slot l2) ms sg)) :=
+      fun r => readAccsMem_congr r _ (fun p hp => h p.1 (List.of_mem_zip hp).1)
+    simp only [hRead]
+  unfold serializeTx
+  rw [hMem, hSp]
+  rfl
+
+private def existingPoolAcct : ChainAcct :=
+  mkCpiPoolAcct insInstantPoolKey insInstantBump 0 0 0 insMktId
+
+private def initPoolWithExistingAccts : List ChainAcct :=
+  initPoolPreFundedAccts ++ [existingPoolAcct]
+
+private def initPoolWithExistingChain : Chain :=
+  mkInsChain 10 initPoolWithExistingAccts
+
 theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
-  constructor
+  refine ⟨?_, ?_, ?_⟩
   · -- Part 1: Concrete `Op 0 InitPool` Genesis establishing `ShareLedgerInv c' pid pool []`
     let c := mkInsChain 10 initPoolPreFundedAccts
     let ms := initPoolMetas insPoolKey insPayerKey insMktKey insDexKey insMintKey insCoreProgKey
@@ -656,7 +714,91 @@ theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
       exact hNoRec
     exact ⟨c, insPid, ms, [insPayerKey], ix, pool, rest,
       hS, hL, by decide, by decide, by decide, initPool_genesis_ok, hMsEq, hNoRec', hGen hNoRec'⟩
-  · -- Part 2: Concrete passing `Op 2 Withdraw` preserving `ShareLedgerInv` under `CpiNoForgePid`
+  · -- Part 2: Concrete `Op 0 InitPool` preservation (`cpi = defaultCpiHandler`, initializing a 2nd pool)
+    let ms := initPoolMetas insPoolKey insPayerKey insMktKey insDexKey insMintKey insCoreProgKey
+    let ix := initPoolIx insPoolBump insPoolCooldown insPoolRent insPoolDelay 0
+    have hS : LocalTxSetup initPoolWithExistingChain ms [insPayerKey] ix insPid := by
+      refine LocalTxSetup.ofLookups ?_ (by decide) (by decide) (by decide)
+      intro m _ a ha
+      have hMem := mkInsChain_mem' ha
+      simp only [initPoolWithExistingAccts, initPoolPreFundedAccts, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hMem
+      rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · simp only [existingPoolAcct, mkCpiPoolAcct, size_patchFieldList]
+        decide
+    have hL : InsLive initPoolWithExistingChain ms := by
+      intro k _ a ha
+      have hMem := mkInsChain_mem' ha
+      simp only [initPoolWithExistingAccts, initPoolPreFundedAccts, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hMem
+      rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals simp [mkSysAcct, mkInsMktAcct, mkInsDexAcct, mkMintAcct, mkCoreProgAcct,
+        mkSysProgAcct, existingPoolAcct, mkCpiPoolAcct, insPoolRent]
+    have hCD : CoreDistinctFromPid initPoolWithExistingChain insPid := by
+      intro k a ha hOwn hSz hMag
+      have hMem := mkInsChain_mem' ha
+      simp only [initPoolWithExistingAccts, initPoolPreFundedAccts, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hMem
+      rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · decide +kernel
+    have hSerEq : serializeTx initPoolWithExistingChain ms [insPayerKey] ix insPid =
+        serializeTx (mkInsChain 10 initPoolPreFundedAccts) ms [insPayerKey] ix insPid := by
+      refine serializeTx_congr_mkInsChain fun m hm => ?_
+      simp only [ms, initPoolMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
+      rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals rfl
+    have hOk0 : insCpiOk initPoolWithExistingChain insPid ms [insPayerKey] ix defaultCpiHandler = true := by
+      have hEq : serializeTxWithCpi initPoolWithExistingChain ms [insPayerKey] ix insPid defaultCpiHandler =
+          serializeTx (mkInsChain 10 initPoolPreFundedAccts) ms [insPayerKey] ix insPid := by
+        unfold serializeTxWithCpi
+        rw [hSerEq]
+        rfl
+      unfold insCpiOk
+      rw [hEq]
+      exact initPool_genesis_ok
+    have hPoolPre : ∃ p, initPoolWithExistingChain.accts insInstantPoolKey = some p ∧
+        p.owner = insPid ∧ InsPoolOff.size.toNat ≤ p.data.size ∧
+        (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL := by
+      refine ⟨existingPoolAcct, rfl, rfl, ?_, by decide +kernel⟩
+      simp only [existingPoolAcct, mkCpiPoolAcct, size_patchFieldList]
+      decide
+    have hInvPre : ShareLedgerInv initPoolWithExistingChain insPid insInstantPoolKey [] := by
+      refine ⟨List.nodup_nil, ?_, Nat.zero_le _⟩
+      intro k hR
+      obtain ⟨a, hLk, hOwn, _, hMag, _⟩ := isInsReceipt_true_iff.mp hR
+      have hMem := mkInsChain_mem' hLk
+      simp only [initPoolWithExistingAccts, initPoolPreFundedAccts, List.cons_append,
+        List.nil_append, List.mem_cons, List.not_mem_nil, or_false] at hMem
+      rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hOwn (by decide)
+      · exact absurd hMag (by decide +kernel)
+    obtain ⟨keys', hInvPost⟩ :=
+      share_ledger_genesis.2 initPoolWithExistingChain insPid insInstantPoolKey []
+        ms [insPayerKey] ix defaultCpiHandler hS hL (by decide) hCD
+        (fun _ hNe => absurd (by decide) hNe) (fun _ _ => rfl) hPoolPre hInvPre
+    exact ⟨initPoolWithExistingChain, insPid, insInstantPoolKey, [], keys',
+      ms, [insPayerKey], ix, hS, hL, by decide, hCD, by decide, by decide, hOk0, hInvPre, hInvPost⟩
+  · -- Part 3: Concrete passing `Op 2 Withdraw` preserving `ShareLedgerInv` under `CpiNoForgePid`
     let cpi := withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500
     have hInvPre : ShareLedgerInv cpiWithdrawFrontedChain insPid insInstantPoolKey [insReceiptKey] := by
       refine ⟨by decide, ?_, ?_⟩
@@ -687,11 +829,12 @@ theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
       share_ledger_genesis.2 cpiWithdrawFrontedChain insPid insInstantPoolKey [insReceiptKey]
         wdMs [insOwnerKey] (withdrawIx 500) cpi
         (wdFixture_setup [insOwnerKey]) wdFixture_live (by decide) wdFixture_coreDist
-        (withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500)
+        (fun _ _ => withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500)
         (fun _ h0 => absurd h0 (by decide)) hPoolPre hInvPre
     exact ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, [insReceiptKey], keys',
       wdMs, [insOwnerKey], withdrawIx 500, cpi,
       wdFixture_setup [insOwnerKey], wdFixture_live, by decide, wdFixture_coreDist,
+      by decide, by decide,
       withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500,
       wdFixture_live_pass.1, hInvPre, hInvPost⟩
 
