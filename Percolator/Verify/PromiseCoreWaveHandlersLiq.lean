@@ -486,15 +486,13 @@ private theorem resolveLegMkt_pure_liq {lp freshCtx m : UInt64} {s s' : SvmState
                                    rfl)
 
 private theorem creditedLegPnl_step_liq {mData posPnl curSlot res : UInt64} {s s' : SvmState}
-    (hSp : StackRoom s 8) (h : creditedLegPnl mData posPnl curSlot s = .ok res s') :
+    (_hSp : StackRoom s 8) (h : creditedLegPnl mData posPnl curSlot s = .ok res s') :
     StepOK s s' 8 ∧ RtMeta s s' := by
   unfold creditedLegPnl at h
   svm_symexec +split h
   all_goals
     subst_vars
-    first
-    | exact ⟨StepOK.refl _ 8, ⟨rfl, rfl, rfl, rfl⟩⟩
-    | exact ⟨(mulDiv64_step hSp ‹_›).2.2, mulDiv64_rt ‹_›⟩
+    exact ⟨StepOK.refl _ 8, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 private theorem sumPortfolioEqLoop_step_liq (pflData freshCtx curSlot idx acc res : UInt64)
     (s s' : SvmState) (hSp : StackRoom s (8 * (8 - idx.toNat)))

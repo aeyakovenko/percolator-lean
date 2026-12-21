@@ -438,13 +438,13 @@ decreasing_by
   SolanaM.require ((← Market.get_magic (AccountView.dataPtr mFound)) == MAGIC_MARKET) PErr.invalidMagic
   return mFound
 
-/-- Compute the credited (realizable / backed) portion of a leg's `posPnl` against its live `Market` `mData`:
+/-- Compute the credited portion of a leg's `posPnl` against its live `Market` `mData`:
     - If `m.status == STATUS_ACTIVE` and oracle is fresh (`age <= m.maxStaleness`):
       full `posPnl` (immune to attacker `P+` inflation via unrefreshed self-trade losers, while any
       insolvent market can be flipped to `STATUS_WINDDOWN` via permissionless Mode 0 liquidation).
     - Otherwise (`STATUS_WINDDOWN`, `STATUS_RESOLVED`, or stale oracle):
-      strictly haircutted to the market's currently backed pro-rata share
-      `floor(min(posPnl, P+_m) * min(R_m, P+_m) / P+_m)` (`0` when `P+_m == 0`). -/
+      `0` (conservative: no stale-oracle credit, no wind-down credit, and no resolved-market
+      haircut divergence; resolved winners can claim into free `capital`). -/
 @[noinline] def creditedLegPnl (mData : Ptr) (posPnl curSlot : UInt64) : SolanaM UInt64 := do
   if posPnl == 0 then return 0
   let st ← Market.get_status mData
@@ -453,12 +453,7 @@ decreasing_by
   let age := if curSlot >= lastOrac then curSlot - lastOrac else 0
   if st == STATUS_ACTIVE && age <= maxStale then
     return posPnl
-  let rPool ← Market.get_realizedPool mData
-  let totPnl ← Market.get_totalPosPnl mData
-  if totPnl == 0 then return 0
-  let cappedPnl := if posPnl < totPnl then posPnl else totPnl
-  if rPool >= totPnl then return cappedPnl
-  mulDiv64 cappedPnl rPool totPnl
+  return 0
 
 /-- Sum `cachedMm` across all active non-flat legs in `pflData` (pure read-only, exact checked sum). -/
 def sumPortfolioMmLoop (pflData idx acc : UInt64) : SolanaM UInt64 := do

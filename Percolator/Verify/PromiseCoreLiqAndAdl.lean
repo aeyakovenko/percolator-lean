@@ -8,7 +8,9 @@ import LeanSVM.Verify.Hygiene
 
 Each theorem says whether it is a compiled fact (about the Core handlers or kernels) or generic arithmetic.
 
-1. **A healthy selected leg is immune to liquidation** (compiled `handleLiquidate`, the leg `findLegLoop` picks).
+1. **A portfolio with zero target-leg shortfall and portfolio-wide maintenance coverage**
+   (`capital + Σ_k (lockedMm_k + creditedLegPnl_k) ≥ totalMm`) **is immune to liquidation**
+   (compiled `handleLiquidate`, over the leg `findLegLoop` picks and all active sibling legs).
 2. **The waterfall conserves value** (generic arithmetic, plus compiled firewall and buffer kernels).
 3. **ADL is monotone and bounded** (arithmetic over the `TypedAdlSafety` model), with the dust-leg boundary.
 4. **Reduce-only never increases risk** (generic arithmetic, plus the compiled close kernel).

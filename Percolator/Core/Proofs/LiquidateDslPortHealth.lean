@@ -48,13 +48,8 @@ private theorem min_add_min_assoc (a b c m : Nat) :
     rw [Nat.min_eq_right (by omega : m ≤ m + c)]
     exact (Nat.min_eq_right (by omega : m ≤ a + (b + c))).symm
 
-private theorem mulDiv64_symFrame {a b d q : UInt64} {s s' : SvmState}
-    (hSp : 8 ≤ s.stackSp.toNat) (h : Math.mulDiv64 a b d s = .ok q s') : SymFrame (fun _ => False) s s' := by
-  svm_symexec h
-  exact hframe
-
 theorem creditedLegPnl_spec {mData posPnl curSlot res : UInt64} {s s' : SvmState}
-    (hSp : StackRoom s 8)
+    (_hSp : StackRoom s 8)
     (h : creditedLegPnl mData posPnl curSlot s = .ok res s') :
     res.toNat = liqCreditedPnlNat (Market.read s mData) posPnl curSlot ∧
       Percolator.Core.Kernels.Specs.StepOK s s' 8 ∧ RtMeta s s' ∧
@@ -109,58 +104,18 @@ theorem creditedLegPnl_spec {mData posPnl curSlot res : UInt64} {s s' : SvmState
         · exact Or.inl (beq_false_of_ne hS)
       simp only [show (if curSlot ≥ lastOrac then curSlot - lastOrac else 0) = age from rfl,
         hCond, Bool.false_eq_true, ↓reduceIte] at h
-      obtain ⟨rPool, s4, h4, h⟩ := (bind_ok_iff ..).mp h
-      obtain ⟨hRp, _⟩ := (loadU64_ok_iff ..).mp h4
-      subst s4
-      obtain ⟨totPnl, s5, h5, h⟩ := (bind_ok_iff ..).mp h
-      obtain ⟨hTp, _⟩ := (loadU64_ok_iff ..).mp h5
-      subst s5
-      have hRp' : rPool = (Market.read s mData).realizedPool := hRp
-      have hTp' : totPnl = (Market.read s mData).totalPosPnl := hTp
+      obtain ⟨hRes, hStEq⟩ := (pure_ok_iff ..).mp h
+      rw [hRes, hStEq]
+      refine ⟨?_, Percolator.Core.Kernels.Specs.StepOK.refl s 8, ⟨rfl, rfl, rfl, rfl⟩, SymFrame.refl _ _⟩
+      unfold liqCreditedPnlNat
       have hNotAct : ¬ ((Market.read s mData).status = STATUS_ACTIVE ∧
           (if (Market.read s mData).lastOracleSlot ≤ curSlot then
             curSlot.toNat - (Market.read s mData).lastOracleSlot.toNat
           else 0) ≤ (Market.read s mData).maxStaleness.toNat) := by
         rw [← hAgeNat, ← hSt', ← hMs']
         exact hAct
-      by_cases hTp0 : totPnl = 0
-      · simp only [hTp0, beq_self_eq_true, ↓reduceIte] at h
-        obtain ⟨hRes, hStEq⟩ := (pure_ok_iff ..).mp h
-        rw [hRes, hStEq]
-        refine ⟨?_, Percolator.Core.Kernels.Specs.StepOK.refl s 8, ⟨rfl, rfl, rfl, rfl⟩, SymFrame.refl _ _⟩
-        unfold liqCreditedPnlNat
-        simp only [hP0, hNotAct, ↓reduceIte, ← hTp', hTp0]
-        rfl
-      · have hTp0f : (totPnl == 0) = false := beq_false_of_ne hTp0
-        simp only [hTp0f, Bool.false_eq_true, ↓reduceIte] at h
-        let cappedPnl : UInt64 := if posPnl < totPnl then posPnl else totPnl
-        have hCapNat : cappedPnl.toNat = Nat.min posPnl.toNat (Market.read s mData).totalPosPnl.toNat := by
-          dsimp only [cappedPnl]
-          rw [← hTp']
-          change (if posPnl < totPnl then posPnl else totPnl).toNat = min posPnl.toNat totPnl.toNat
-          split
-          · rename_i hLt
-            exact (Nat.min_eq_left (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp hLt))).symm
-          · rename_i hGe
-            exact (Nat.min_eq_right (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hGe))).symm
-        have hTpNe : (Market.read s mData).totalPosPnl ≠ 0 := hTp' ▸ hTp0
-        by_cases hRpGe : totPnl ≤ rPool
-        · simp only [ge_iff_le, hRpGe, ↓reduceIte] at h
-          obtain ⟨hRes, hStEq⟩ := (pure_ok_iff ..).mp h
-          rw [hRes, hStEq]
-          refine ⟨?_, Percolator.Core.Kernels.Specs.StepOK.refl s 8, ⟨rfl, rfl, rfl, rfl⟩, SymFrame.refl _ _⟩
-          unfold liqCreditedPnlNat
-          have hRpGe' : (Market.read s mData).totalPosPnl ≤ (Market.read s mData).realizedPool := hTp' ▸ hRp' ▸ hRpGe
-          simp only [hP0, hNotAct, hTpNe, hRpGe', ↓reduceIte]
-          exact hCapNat
-        · simp only [ge_iff_le, hRpGe, ↓reduceIte] at h
-          obtain ⟨_, hQNat, hStep⟩ := Percolator.Core.Kernels.Specs.mulDiv64_step hSp h
-          refine ⟨?_, hStep, mulDiv64_rt h, mulDiv64_symFrame hSp.1 h⟩
-          unfold liqCreditedPnlNat
-          have hRpGe' : ¬ ((Market.read s mData).totalPosPnl ≤ (Market.read s mData).realizedPool) :=
-            hTp' ▸ hRp' ▸ hRpGe
-          simp only [hP0, hNotAct, hTpNe, hRpGe', ↓reduceIte]
-          rw [hQNat, hCapNat, ← hRp', ← hTp']
+      simp only [hP0, hNotAct, ↓reduceIte]
+      rfl
 
 theorem resolveLegMkt_pure {lp freshCtx m : UInt64} {s s' : SvmState}
     (hN1 : s.readU64 (freshCtx + 16) = 1)

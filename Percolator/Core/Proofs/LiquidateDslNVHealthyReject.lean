@@ -474,7 +474,7 @@ theorem liquidateRejectsHealthyOrStaleNV_proved : LiquidateRejectsHealthyOrStale
     liqOrac_setup.slots.hB, ?_, hCode1, hOk1, hAc1,
     liqStaleLeg_setup.slots.hB, ?_, ?_, hCode2, hOk2, hAc2,
     liqHlth_setup.slots.hB, hCode3, hOk3, hAc3,
-    liqCross_setup.slots.hB, ?_, ?_, ?_, ?_, hCode4, hOk4, hAc4⟩
+    liqCross_setup.slots.hB, ?_, ?_, ?_, ?_, ?_, ?_, hCode4, hOk4, hAc4⟩
   · have hM : liqOracChain.acctOrEmpty liqMktK = mkLiq1MktAcct := rfl
     rw [hM, hLast, hStale]
     decide
@@ -484,9 +484,11 @@ theorem liquidateRejectsHealthyOrStaleNV_proved : LiquidateRejectsHealthyOrStale
   · have hP : liqStaleLegChain.acctOrEmpty liqPflK = liqStaleLegPflAcct := rfl
     rw [hP, hSlot1]
     decide
-  · change (Market.readBytes liqMkt2Acct.data).status = STATUS_ACTIVE
+  · change (Market.readBytes liqCrossMkt2Acct.data).status = STATUS_ACTIVE
     decide +kernel
-  · change (Market.readBytes liqMkt2Acct.data).realizedPool = 0
+  · change (Market.readBytes liqCrossMkt2Acct.data).realizedPool = 0
+    decide +kernel
+  · change (Market.readBytes liqCrossMkt2Acct.data).totalPosPnl = (legAt liqCrossPflAcct.data 1).posPnl
     decide +kernel
   · change 0 < (legAt liqCrossPflAcct.data 1).posPnl
     decide +kernel
@@ -494,6 +496,35 @@ theorem liquidateRejectsHealthyOrStaleNV_proved : LiquidateRejectsHealthyOrStale
       (PortfolioHeader.readBytes liqCrossPflAcct.data) (legAt liqCrossPflAcct.data 0) <
       liqLegMmNat (Market.readBytes mkLiq1MktAcct.data) (legAt liqCrossPflAcct.data 0).side
         (legAt liqCrossPflAcct.data 0).rawBasis
+    decide +kernel
+  · have hPfl : liqCrossChain.acctOrEmpty liqPflK = liqCrossPflAcct := rfl
+    have hMkt : liqCrossChain.acctOrEmpty liqMktK = mkLiq1MktAcct := rfl
+    have hCred : liqOtherCredPnlSumNat liqCrossChain liqCrossPflAcct.data 0 =
+        liqCreditedPnlNat (Market.readBytes liqCrossMkt2Acct.data)
+          (legAt liqCrossPflAcct.data 1).posPnl 2 := by
+      have h1 : (legAt liqCrossPflAcct.data 1).active ≠ 0 ∧
+          ((legAt liqCrossPflAcct.data 1).side = SIDE_FLAT ∨
+            (legAt liqCrossPflAcct.data 1).bankruptMark = 0) := by decide +kernel
+      have hM : (legAt liqCrossPflAcct.data 1).market = liqMkt2K := by decide +kernel
+      have hInact : (legAt liqCrossPflAcct.data 2).active = 0 ∧
+          (legAt liqCrossPflAcct.data 3).active = 0 ∧
+          (legAt liqCrossPflAcct.data 4).active = 0 ∧
+          (legAt liqCrossPflAcct.data 5).active = 0 ∧
+          (legAt liqCrossPflAcct.data 6).active = 0 ∧
+          (legAt liqCrossPflAcct.data 7).active = 0 := by decide +kernel
+      have hM2 : liqCrossChain.acctOrEmpty liqMkt2K = liqCrossMkt2Acct := rfl
+      have hSl : liqCrossChain.slot = 2 := rfl
+      unfold liqOtherCredPnlSumNat
+      change List.foldl _ 0 [0, 1, 2, 3, 4, 5, 6, 7] = _
+      simp only [List.foldl_cons, List.foldl_nil, ↓reduceIte,
+        show (1 : Nat) ≠ 0 by decide, show (2 : Nat) ≠ 0 by decide,
+        show (3 : Nat) ≠ 0 by decide, show (4 : Nat) ≠ 0 by decide,
+        show (5 : Nat) ≠ 0 by decide, show (6 : Nat) ≠ 0 by decide,
+        show (7 : Nat) ≠ 0 by decide,
+        h1, hM, hM2, hSl, hInact.1, hInact.2.1, hInact.2.2.1,
+        hInact.2.2.2.1, hInact.2.2.2.2.1, hInact.2.2.2.2.2,
+        ne_eq, not_true_eq_false, not_false_eq_true, false_and, and_self, Nat.zero_add]
+    rw [hPfl, hMkt, hCred]
     decide +kernel
 
 end Percolator.Core.Proofs

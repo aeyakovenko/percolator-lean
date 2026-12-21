@@ -336,7 +336,7 @@ theorem liq_verify_leg0_fresh {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
       exact hLCIm)
     hVals
 
-theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcct}
+theorem liq1_to_settle_stage_gen {c : Chain} {ms : List TxAccMeta} {dAcct pAcct : ChainAcct}
     (S : LocalTxSetup c ms [liqTakOwnK] (liquidateIx 1 0) liqPid)
     (hLen : 9 ≤ ms.length)
     (hK0 : (ms[0]'(by omega)).key = liqDexK)
@@ -354,7 +354,12 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
     (hND2 : S.slots.nonDup ⟨2, by omega⟩ = true)
     (hSpecsLen : S.slots.specs.length = ms.length)
     (hSlot : c.slot = 2)
-    (hD0 : c.acctOrEmpty liqDexK = liq1DexAcct)
+    (hD0 : c.acctOrEmpty liqDexK = dAcct)
+    (hDOwn : dAcct.owner = liqPid)
+    (hSzD : dAcct.data.size = Dex.size.toNat)
+    (hDMag : (Dex.readBytes dAcct.data).magic = MAGIC_DEX)
+    (hDMint : (Dex.readBytes dAcct.data).quoteMint = liqMintK)
+    (hDVault : (Dex.readBytes dAcct.data).vaultPda = liqVaultK)
     (hM0 : c.acctOrEmpty liqMktK = mkLiq1MktAcct)
     (hP0 : c.acctOrEmpty liqPflK = pAcct)
     (hPOwn : pAcct.owner = liqPid)
@@ -374,6 +379,7 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
     let dData := b.dataPtr 0
     let mData := b.dataPtr 1
     let fData := b.dataPtr 2
+    let D0 := Dex.readBytes dAcct.data
     let H0 := PortfolioHeader.readBytes pAcct.data
     let L0 := legAt pAcct.data 0
     ∃ sClk sSet,
@@ -392,17 +398,16 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
       Leg.require_market (legPtrAt fData 0) (AccountView.keyPtr (b.slotPtr 1))
         PErr.marketMismatch sClk = .ok () sClk ∧
       settleAndRefreshLeg dData mData fData 0 2 false sClk = .ok 0 sSet ∧
-      Ctx b.sPre sClk dData mData fData (legPtrAt fData 0) liq1D0 liq1M0 H0 L0 ∧
-      Ctx b.sPre sSet dData mData fData (legPtrAt fData 0) liq1D0 liq1M0
+      Ctx b.sPre sClk dData mData fData (legPtrAt fData 0) D0 liq1M0 H0 L0 ∧
+      Ctx b.sPre sSet dData mData fData (legPtrAt fData 0) D0 liq1M0
         (refHdr H0 L0 liq1M0) (refLeg H0 L0 liq1M0 2) ∧
       (sSet.stackSp.toNat ≥ 600 ∧ sSet.stackSp.toNat ≤ STACK_MEM_HI.toNat) ∧
       (∀ j : Nat, 1 ≤ j → j < 8 →
         Leg.read sSet (legPtrAt fData (UInt64.ofNat j)) = legAt pAcct.data j) := by
   let b := S.slots
-  obtain ⟨hSzD, _, _, _, hDMag, hDMint, hDVault, _⟩ := liq1_data_props
   obtain ⟨hSzM, hMMag, hMDex, hMStat, hMId, _, hMLast, hMStale,
     _, _, _, _, _, hMKL, _, _⟩ := liq1_mkt_props
-  have hAc0 : b.acct ⟨0, by omega⟩ = liq1DexAcct := by
+  have hAc0 : b.acct ⟨0, by omega⟩ = dAcct := by
     have h0 : b.acct ⟨0, by omega⟩ = c.acctOrEmpty (ms[0]'(by omega)).key := by
       simp [TxSlotBundle.acct, TxSlotBundle.key, TxSlotBundle.accMeta]
     rw [h0, hK0]
@@ -419,7 +424,7 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
     exact hP0
   obtain ⟨hUnp, hNum, hMode, hReq, hStDsl, hCust⟩ :=
     liq_common_prefix_gen S (by omega) hK0 hK1 hK2 hK3 hK4 hK5 hK6 hW0 hW1 hW2 hND0 hND1 hND2
-      hD0 hM0 hP0 rfl rfl hPOwn hMintOwn hVaultOwn hSzD hSzM hSzP hDMag hDMint hDVault
+      hD0 hM0 hP0 hDOwn rfl hPOwn hMintOwn hVaultOwn hSzD hSzM hSzP hDMag hDMint hDVault
       hMMag hMDex hMStat hMId hPMag hPDex (by decide) (by decide) (by decide) hSpecsLen
   have hSzD0 : (b.acct ⟨0, by omega⟩).data.size = Dex.size.toNat := by
     rw [hAc0]
@@ -432,7 +437,7 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
     exact hSzP
   have hPf : PFrame (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) :=
     bundle_pframe b (by omega) hND0 hND1 hND2 hSzD0 hSzM1 hSzP2
-  have hRdD0 : Dex.read b.sPre (b.dataPtr 0) = liq1D0 := by
+  have hRdD0 : Dex.read b.sPre (b.dataPtr 0) = Dex.readBytes dAcct.data := by
     have h := (Dex.readBytes_eq_read_pre b hND0 (by
       rw [hSzD0]
       decide)).symm
@@ -457,7 +462,8 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
     rw [hAc2] at h
     exact h
   have hCtx0 : Ctx b.sPre b.sPre (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2)
-      (legPtrAt (b.dataPtr 2) 0) liq1D0 liq1M0 (PortfolioHeader.readBytes pAcct.data)
+      (legPtrAt (b.dataPtr 2) 0) (Dex.readBytes dAcct.data) liq1M0
+      (PortfolioHeader.readBytes pAcct.data)
       (legAt pAcct.data 0) := ⟨hRdD0, hRdM0, hRdH0, hRdL0 0 (by decide), MemStackOr.refl _ _⟩
   have hRoomPre : StackRoom b.sPre 256 := ⟨by change 256 ≤ STACK_MEM_HI.toNat
                                               decide, Nat.le_refl _⟩
@@ -592,6 +598,73 @@ theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcc
     exact (Leg.read_eq_of_memStackOr hVj hCtxSet.w hDisjLeg).trans (hRdL0 j hj8)
   exact ⟨sClk, sSet, hUnp, hNum, hMode, hReq, hStDsl, hCust, hClk, hOrac, hFind0, hReqMkt,
     hSettle, hCtxClk, hCtxSet, hSpSet, hOtherLegs⟩
+
+theorem liq1_to_settle_stage {c : Chain} {ms : List TxAccMeta} {pAcct : ChainAcct}
+    (S : LocalTxSetup c ms [liqTakOwnK] (liquidateIx 1 0) liqPid)
+    (hLen : 9 ≤ ms.length)
+    (hK0 : (ms[0]'(by omega)).key = liqDexK)
+    (hK1 : (ms[1]'(by omega)).key = liqMktK)
+    (hK2 : (ms[2]'(by omega)).key = liqPflK)
+    (hK3 : (ms[3]'(by omega)).key = liqDestK)
+    (hK4 : (ms[4]'(by omega)).key = liqMintK)
+    (hK5 : (ms[5]'(by omega)).key = liqVaultK)
+    (hK6 : (ms[6]'(by omega)).key = splTokenProgId)
+    (hW0 : (ms[0]'(by omega)).isWritable = true)
+    (hW1 : (ms[1]'(by omega)).isWritable = true)
+    (hW2 : (ms[2]'(by omega)).isWritable = true)
+    (hND0 : S.slots.nonDup ⟨0, by omega⟩ = true)
+    (hND1 : S.slots.nonDup ⟨1, by omega⟩ = true)
+    (hND2 : S.slots.nonDup ⟨2, by omega⟩ = true)
+    (hSpecsLen : S.slots.specs.length = ms.length)
+    (hSlot : c.slot = 2)
+    (hD0 : c.acctOrEmpty liqDexK = liq1DexAcct)
+    (hM0 : c.acctOrEmpty liqMktK = mkLiq1MktAcct)
+    (hP0 : c.acctOrEmpty liqPflK = pAcct)
+    (hPOwn : pAcct.owner = liqPid)
+    (hMintOwn : (c.acctOrEmpty liqMintK).owner = splTokenProgId)
+    (hVaultOwn : (c.acctOrEmpty liqVaultK).owner = splTokenProgId)
+    (hSzP : pAcct.data.size = PflOff.size.toNat)
+    (hPMag : (PortfolioHeader.readBytes pAcct.data).magic = MAGIC_PORTFOLIO)
+    (hPDex : (PortfolioHeader.readBytes pAcct.data).dex = liqDexK)
+    (hAct0 : (legAt pAcct.data 0).active = 1)
+    (hSide0 : (legAt pAcct.data 0).side = SIDE_LONG)
+    (hMid0 : (legAt pAcct.data 0).marketId = 0)
+    (hMkt0 : (legAt pAcct.data 0).market = liqMktK)
+    (hEk0 : (legAt pAcct.data 0).entryK = K_ZERO)
+    (hPnl0 : (legAt pAcct.data 0).posPnl = 0)
+    (hFit : SyncFits (legAt pAcct.data 0) liq1M0 (PortfolioHeader.readBytes pAcct.data)) :
+    let b := S.slots
+    let dData := b.dataPtr 0
+    let mData := b.dataPtr 1
+    let fData := b.dataPtr 2
+    let H0 := PortfolioHeader.readBytes pAcct.data
+    let L0 := legAt pAcct.data 0
+    ∃ sClk sSet,
+      unpackLiq7Flat ACC_MEM_LO b.sPre =
+        .ok (b.slotPtr 0, b.slotPtr 1, b.slotPtr 2, b.slotPtr 3, b.slotPtr 4, b.slotPtr 5,
+          b.slotPtr 6, TxBuilderAuto.ixSlice b, b.progIdPtr) b.sPre ∧
+      Input.numAccounts ACC_MEM_LO b.sPre = .ok (UInt64.ofNat ms.length) b.sPre ∧
+      loadOptU8 (TxBuilderAuto.ixSlice b).ptr (TxBuilderAuto.ixSlice b).len 1 b.sPre = .ok 1 b.sPre ∧
+      loadOptU64 (TxBuilderAuto.ixSlice b).ptr (TxBuilderAuto.ixSlice b).len 2 b.sPre = .ok 0 b.sPre ∧
+      checkLiqStateDsl (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2) b.progIdPtr b.sPre = .ok 0 b.sPre ∧
+      checkLiqCustodyDsl (b.slotPtr 0) (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 5) (b.slotPtr 6)
+        b.sPre = .ok () b.sPre ∧
+      Kernels.getClockSlot b.sPre = .ok 2 sClk ∧
+      checkOracleFresh mData 2 sClk = .ok () sClk ∧
+      findLegLoop fData 0 0 sClk = .ok 0 sClk ∧
+      Leg.require_market (legPtrAt fData 0) (AccountView.keyPtr (b.slotPtr 1))
+        PErr.marketMismatch sClk = .ok () sClk ∧
+      settleAndRefreshLeg dData mData fData 0 2 false sClk = .ok 0 sSet ∧
+      Ctx b.sPre sClk dData mData fData (legPtrAt fData 0) liq1D0 liq1M0 H0 L0 ∧
+      Ctx b.sPre sSet dData mData fData (legPtrAt fData 0) liq1D0 liq1M0
+        (refHdr H0 L0 liq1M0) (refLeg H0 L0 liq1M0 2) ∧
+      (sSet.stackSp.toNat ≥ 600 ∧ sSet.stackSp.toNat ≤ STACK_MEM_HI.toNat) ∧
+      (∀ j : Nat, 1 ≤ j → j < 8 →
+        Leg.read sSet (legPtrAt fData (UInt64.ofNat j)) = legAt pAcct.data j) :=
+  let ⟨hSzD, _, _, _, hDMag, hDMint, hDVault, _⟩ := liq1_data_props
+  liq1_to_settle_stage_gen S hLen hK0 hK1 hK2 hK3 hK4 hK5 hK6 hW0 hW1 hW2 hND0 hND1 hND2
+    hSpecsLen hSlot hD0 rfl hSzD hDMag hDMint hDVault hM0 hP0 hPOwn hMintOwn hVaultOwn
+    hSzP hPMag hPDex hAct0 hSide0 hMid0 hMkt0 hEk0 hPnl0 hFit
 
 end Percolator.Core.Proofs
 

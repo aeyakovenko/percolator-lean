@@ -290,16 +290,13 @@ private theorem resolveLegMkt_state_eq_bs {lp fc m : UInt64} {s t : SvmState}
                                    rfl)
 
 private theorem creditedLegPnl_frame_bs {mData posPnl slot res : UInt64} {s t : SvmState}
-    (hSp : StackRoom s 8) (h : creditedLegPnl mData posPnl slot s = .ok res t) :
+    (_hSp : StackRoom s 8) (h : creditedLegPnl mData posPnl slot s = .ok res t) :
     MemStackOr s t (fun _ => False) ∧ StackStep s t 8 := by
   unfold creditedLegPnl at h
   svm_symexec +split h
   all_goals
     subst_vars
-    first
-    | exact ⟨MemStackOr.refl _ _, StackStep.refl _ _⟩
-    | (have hOk := (mulDiv64_step hSp ‹_›).2.2
-       exact ⟨hOk.2.1, hOk.1⟩)
+    exact ⟨MemStackOr.refl _ _, StackStep.refl _ _⟩
 
 private theorem mmLoop_ge_acc {p idx acc totMm : UInt64} {s : SvmState}
     (h : sumPortfolioMmLoop p idx acc s = .ok totMm s) :

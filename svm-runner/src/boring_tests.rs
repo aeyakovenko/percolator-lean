@@ -21358,6 +21358,9 @@ mod tests {
 
     #[test]
     fn boring_101_issue265_cross_portfolio_liquidation_health() {
+        use solana_instruction_error::InstructionError;
+        use solana_transaction_error::TransactionError;
+
         let mut e = BoringEnv::new(&load_elf("percolator.so"));
         // Exact devnet A/B parameters from issue #265:
         // IM 500 bps / MM 250 bps / liqFee 50 bps / tradeFee 0 / maxFront 5000 bps.

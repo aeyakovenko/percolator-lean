@@ -91,19 +91,14 @@ def liqOtherLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
       let l := legAt pData k
       if l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.bankruptMark = 0 then acc + l.lockedMm.toNat else acc) 0
 
-/-- Credited (realizable / backed) portion of `posPnl` against market `m` at `slot`, matching
-    `Kernels.creditedLegPnl`: full `posPnl` on `STATUS_ACTIVE` with fresh oracle, else pro-rata
-    backed share `⌊min(posPnl, P+) · min(R, P+) / P+⌋` (`0` if `P+ = 0`). -/
+/-- Credited portion of `posPnl` against market `m` at `slot`, matching `Kernels.creditedLegPnl`:
+    full `posPnl` on `STATUS_ACTIVE` with fresh oracle (`age ≤ m.maxStaleness`), else `0`. -/
 def liqCreditedPnlNat (m : Market) (posPnl : UInt64) (slot : UInt64) : Nat :=
   if posPnl = 0 then 0
   else
     let age := if m.lastOracleSlot ≤ slot then slot.toNat - m.lastOracleSlot.toNat else 0
     if m.status = STATUS_ACTIVE ∧ age ≤ m.maxStaleness.toNat then posPnl.toNat
-    else if m.totalPosPnl = 0 then 0
-    else
-      let capped := Nat.min posPnl.toNat m.totalPosPnl.toNat
-      if m.totalPosPnl ≤ m.realizedPool then capped
-      else capped * m.realizedPool.toNat / m.totalPosPnl.toNat
+    else 0
 
 /-- Sum of `liqCreditedPnlNat` over all active sibling legs `k ≠ j` (open non-bankrupt OR flat
     with `posPnl > 0`) resolved against `c` at `c.slot`. -/
@@ -425,13 +420,18 @@ def LiquidateRejectsHealthyOrStaleNV : Prop :=
     (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cHlth ms [liqOwner] ix pid)).1 = PErr.positionHealthy ∧
     coreOk cHlth pid ms [liqOwner] ix = false ∧ (runCore cHlth pid ms [liqOwner] ix).accts = cHlth.accts ∧
     AgaveTxBounds cCross msCross [liqOwner] ix ∧
+    let p0CData := (cCross.acctOrEmpty pfl).data
     let m0C := Market.readBytes (cCross.acctOrEmpty mkt).data
     let m1C := Market.readBytes (cCross.acctOrEmpty mkt2).data
-    let p0C := PortfolioHeader.readBytes (cCross.acctOrEmpty pfl).data
-    let l0C := legAt (cCross.acctOrEmpty pfl).data 0
-    let l1C := legAt (cCross.acctOrEmpty pfl).data 1
-    m1C.status = STATUS_ACTIVE ∧ m1C.realizedPool = 0 ∧ 0 < l1C.posPnl ∧
+    let p0C := PortfolioHeader.readBytes p0CData
+    let l0C := legAt p0CData 0
+    let l1C := legAt p0CData 1
+    m1C.status = STATUS_ACTIVE ∧ m1C.realizedPool = 0 ∧
+    m1C.totalPosPnl = l1C.posPnl ∧ 0 < l1C.posPnl ∧
     liqSettledEquityMinNat m0C p0C l0C < liqLegMmNat m0C l0C.side l0C.rawBasis ∧
+    liqLegMmNat m0C l0C.side l0C.rawBasis + liqOtherMmSumNat p0CData 0 ≤
+      liqSettledEquityMinNat m0C p0C l0C +
+        liqOtherLockSumNat p0CData 0 + liqOtherCredPnlSumNat cCross p0CData 0 ∧
     (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cCross msCross [liqOwner] ix pid)).1 = PErr.positionHealthy ∧
     coreOk cCross pid msCross [liqOwner] ix = false ∧ (runCore cCross pid msCross [liqOwner] ix).accts = cCross.accts
 

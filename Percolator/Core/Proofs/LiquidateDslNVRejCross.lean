@@ -44,9 +44,48 @@ def liqCrossPflAcct : ChainAcct :=
     u64ToLeBytes 250_000 ++ u64ToLeBytes 500_000 ++ u64ToLeBytes 2 ++
     u64ToLeBytes 250_000 ++ List.replicate 624 0⟩⟩, false⟩
 
+def liqCrossDexAcct : ChainAcct := Core.Abi.mkDexAcct 6_150_000 6_150_000
+def liqCrossVaultAcct : ChainAcct := Core.Abi.mkTokAcct liqVaultK liqVaultK 6_150_000
+
+def liqCrossMkt2Acct : ChainAcct :=
+  ⟨liqMkt2K, liqPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64ToLeBytes 1 ++
+    pubkeyToBytes liqDexK ++ List.replicate 32 0 ++
+    u64ToLeBytes 10_000_000 ++ u64ToLeBytes 1 ++ List.replicate 16 0 ++
+    u64ToLeBytes 10 ++ List.replicate 8 0 ++
+    u64ToLeBytes 1000 ++ u64ToLeBytes 500 ++ u64ToLeBytes 0 ++ List.replicate 32 0 ++
+    u64ToLeBytes 0 ++ u64ToLeBytes 200_000 ++ List.replicate 8 0 ++
+    u64ToLeBytes 2_000_000 ++ u64ToLeBytes 2_000_000 ++
+    u64ToLeBytes 2_000_000 ++ u64ToLeBytes 2_000_000 ++
+    u64ToLeBytes ADL_ONE ++ u64ToLeBytes ADL_ONE ++
+    u64ToLeBytes K_ZERO ++ u64ToLeBytes K_ZERO ++ List.replicate 16 0 ++
+    u64ToLeBytes 1 ++ u64ToLeBytes 100 ++ List.replicate 96 0 ++
+    u64ToLeBytes 0 ++ List.replicate 56 0⟩⟩, false⟩
+
+private theorem liqCrossDex_props :
+    liqCrossDexAcct.data.size = Dex.size.toNat ∧
+    (Dex.readBytes liqCrossDexAcct.data).magic = MAGIC_DEX ∧
+    (Dex.readBytes liqCrossDexAcct.data).quoteMint = liqMintK ∧
+    (Dex.readBytes liqCrossDexAcct.data).vaultPda = liqVaultK := by
+  decide +kernel
+
+private theorem liqCrossMkt2_props :
+    liqCrossMkt2Acct.data.size = Market.size.toNat ∧
+    (Market.readBytes liqCrossMkt2Acct.data).magic = MAGIC_MARKET ∧
+    (Market.readBytes liqCrossMkt2Acct.data).markPrice = 10_000_000 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).lastOracleSlot = 1 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).imBps = 1000 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).mmBps = 500 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).minMm = 100 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).oiLong = 2_000_000 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).rawBasisLong = 2_000_000 ∧
+    (Market.readBytes liqCrossMkt2Acct.data).kLong = K_ZERO ∧
+    (Market.readBytes liqCrossMkt2Acct.data).status = STATUS_ACTIVE ∧
+    (Market.readBytes liqCrossMkt2Acct.data).maxStaleness = 10 := by
+  decide +kernel
+
 def liqCrossAccts : List ChainAcct :=
-  [liq1DexAcct, mkLiq1MktAcct, liqCrossPflAcct, liq0DestAcct, Core.Abi.abiMintAcct,
-   liq1VaultAcct, liqTakPflAcct, liqTakOwnAcct, liqMkt2Acct]
+  [liqCrossDexAcct, mkLiq1MktAcct, liqCrossPflAcct, liq0DestAcct, Core.Abi.abiMintAcct,
+   liqCrossVaultAcct, liqTakPflAcct, liqTakOwnAcct, liqCrossMkt2Acct]
 
 def liqCrossChain : Chain := WitnessAuto.mkChain 2 liqCrossAccts
 
@@ -181,11 +220,12 @@ theorem liqCross_err :
   let dData := b.dataPtr 0
   let mData := b.dataPtr 1
   let fData := b.dataPtr 2
-  obtain ⟨hSzD, hSzM, _, _, _, _, _, _, _, _⟩ := liq1_data_props
+  obtain ⟨_, hSzM, _, _, _, _, _, _, _, _⟩ := liq1_data_props
+  obtain ⟨hSzD, hDMag, hDMint, hDVault⟩ := liqCrossDex_props
   obtain ⟨_, hMMag, _, _, _, hMark, hMLast, _, hMImB, hMMmB, _, hMOiL, hMRawL, hMKL, _, hMMinMm⟩ :=
     liq1_mkt_props
-  obtain ⟨hM2Sz, hM2Mag, _, _, hM2Mark, hM2Last, hM2ImB, hM2MmB, hM2MinMm,
-    hM2OiL, hM2RawL, hM2KL⟩ := liqMkt2_props
+  obtain ⟨hM2Sz, hM2Mag, hM2Mark, hM2Last, hM2ImB, hM2MmB, hM2MinMm,
+    hM2OiL, hM2RawL, hM2KL, hM2St, hM2Stale⟩ := liqCrossMkt2_props
   obtain ⟨hSzP, hPMag, hPDex, hAct0, hSide0, hMid0, hMkt0, hRaw0, hEk0, hPnl0,
     hCap1, hL0Act1, hL0Bk1, hLk1, hMm1, hIm1,
     hL1Act, hL1Side, hL1Mkt, hL1Raw, hL1Ek, hL1Bk, hL1Pnl, hL1Mm, hL1Lk, hL1Sl,
@@ -194,8 +234,9 @@ theorem liqCross_err :
     bundle_pframe b (by decide) rfl rfl rfl hSzD hSzM hSzP
   obtain ⟨sClk, sSet, hUnp, hNum, hMode, hReq, hStDsl, hCust, hClk, hOrac, hFind0, hReqMkt,
     hSettle, hCtxClk, hCtxSet, hSpSet, hOther⟩ :=
-    liq1_to_settle_stage S (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl rfl rfl rfl rfl hSzP hPMag hPDex hAct0 hSide0 hMid0 hMkt0 hEk0 hPnl0 liqCross_sf0
+    liq1_to_settle_stage_gen S (by decide) rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      rfl rfl rfl hSzD hDMag hDMint hDVault rfl rfl rfl rfl rfl hSzP hPMag hPDex
+      hAct0 hSide0 hMid0 hMkt0 hEk0 hPnl0 liqCross_sf0
   let mktArr := sSet.stackSp - 8
   let fc := mktArr - 40
   obtain ⟨s1, sFc, hAl1, hStMkt, hAl2, hBindFc, _, hMsoS1, hMsoFc, _, hFcNe0, _,
@@ -215,34 +256,34 @@ theorem liqCross_err :
   have hK9 := wall_slot_key_owner_len S (by decide) rfl rfl rfl hSzD hSzM hSzP hCtxFc.w
     ⟨9, by decide⟩ rfl
   have hPid := wall_progId_agree S (by decide) rfl rfl rfl hSzD hSzM hSzP hCtxFc.w
-  have hM2Rd : Market.read sFc (b.dataPtr 9) = Market.readBytes liqMkt2Acct.data := by
+  have hM2Rd : Market.read sFc (b.dataPtr 9) = Market.readBytes liqCrossMkt2Acct.data := by
     have hSz9 : (b.acct ⟨9, by decide⟩).data.size = Market.size.toNat := hM2Sz
-    have hPre : Market.read b.sPre (b.dataPtr 9) = Market.readBytes liqMkt2Acct.data :=
+    have hPre : Market.read b.sPre (b.dataPtr 9) = Market.readBytes liqCrossMkt2Acct.data :=
       (Market.readBytes_eq_read_pre b (rfl : b.nonDup ⟨9, by decide⟩ = true)
         (Nat.le_of_eq hSz9.symm)).symm
     rw [← hPre]
     have hVm9 : SpanValid (b.dataPtr 9) Market.size :=
       (S.facts 9 (by decide)).spanValid (w := Market.size) (by
-        change Market.size.toNat ≤ liqMkt2Acct.data.size
+        change Market.size.toNat ≤ liqCrossMkt2Acct.data.size
         rw [hM2Sz]
         exact Nat.le_refl _)
     have hDisj09 := b.lift_disj_data (i := ⟨0, by decide⟩) (j := ⟨9, by decide⟩) (by decide)
       rfl rfl (szI := Dex.size) (szJ := Market.size)
-      (by change Dex.size.toNat ≤ liq1DexAcct.data.size
+      (by change Dex.size.toNat ≤ liqCrossDexAcct.data.size
           omega)
-      (by change Market.size.toNat ≤ liqMkt2Acct.data.size
+      (by change Market.size.toNat ≤ liqCrossMkt2Acct.data.size
           omega)
     have hDisj19 := b.lift_disj_data (i := ⟨1, by decide⟩) (j := ⟨9, by decide⟩) (by decide)
       rfl rfl (szI := Market.size) (szJ := Market.size)
       (by change Market.size.toNat ≤ mkLiq1MktAcct.data.size
           omega)
-      (by change Market.size.toNat ≤ liqMkt2Acct.data.size
+      (by change Market.size.toNat ≤ liqCrossMkt2Acct.data.size
           omega)
     have hDisj29 := b.lift_disj_data (i := ⟨2, by decide⟩) (j := ⟨9, by decide⟩) (by decide)
       rfl rfl (szI := PflOff.size) (szJ := Market.size)
       (by change PflOff.size.toNat ≤ liqCrossPflAcct.data.size
           omega)
-      (by change Market.size.toNat ≤ liqMkt2Acct.data.size
+      (by change Market.size.toNat ≤ liqCrossMkt2Acct.data.size
           omega)
     exact Market.read_eq_of_mem_agree hVm9 fun x hx => (hCtxFc.w x fun hW => hW.elim
       (fun hSt => by
@@ -284,7 +325,7 @@ theorem liqCross_err :
       (by rw [hK9.2.2.1, hPid]
           exact (S.facts 9 (by decide)).owned rfl)
       (by rw [hK9.2.2.2, (S.facts 9 (by decide)).dataLen]
-          change UInt64.ofNat liqMkt2Acct.data.size = Market.size
+          change UInt64.ofNat liqCrossMkt2Acct.data.size = Market.size
           rw [hM2Sz]
           rfl)
       (by change (Market.read sFc (b.dataPtr 9)).magic = _
@@ -384,14 +425,12 @@ theorem liqCross_err :
       (by rw [hK9.2.2.1, hPid]
           exact (S.facts 9 (by decide)).owned rfl)
       (by rw [hK9.2.2.2, (S.facts 9 (by decide)).dataLen]
-          change UInt64.ofNat liqMkt2Acct.data.size = Market.size
+          change UInt64.ofNat liqCrossMkt2Acct.data.size = Market.size
           rw [hM2Sz]
           rfl)
       (by change (Market.read sFc (b.dataPtr 9)).magic = _
           rw [hM2Rd]
           exact hM2Mag)
-  have hM2St : (Market.readBytes liqMkt2Acct.data).status = STATUS_ACTIVE := by decide +kernel
-  have hM2Stale : (Market.readBytes liqMkt2Acct.data).maxStaleness = 10 := by decide +kernel
   have hCred1 : creditedLegPnl (AccountView.dataPtr (b.slotPtr 9)) 200_000 2 sFc = .ok 200_000 sFc :=
     creditedLegPnl_active_fresh_fwd (by decide)
       (by change (Market.read sFc (b.dataPtr 9)).status = STATUS_ACTIVE

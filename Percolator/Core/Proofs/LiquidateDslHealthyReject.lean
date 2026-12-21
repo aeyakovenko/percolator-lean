@@ -9,8 +9,8 @@ guard arms directly over compiled `Percolator.Core.dispatch`:
 - error `106` (`PErr.oracleStale`): `m0.lastOracleSlot + m0.maxStaleness < c.slot`,
 - error `122` (`PErr.stalePortfolioLeg`): active non-flat leg on another market with
   `lastRefreshSlot ≠ c.slot`,
-- error `116` (`PErr.positionHealthy`): healthy settled victim (`entryK ≤ kSide` and
-  `liqLegMmNat ≤ capital + lockedMm + posPnl`).
+- error `116` (`PErr.positionHealthy`): non-bankrupt settled victim with portfolio-wide
+  maintenance coverage (`capital + Σ_k (lockedMm_k + creditedLegPnl_k) ≥ totalMm`).
 -/
 namespace Percolator.Core.Proofs
 

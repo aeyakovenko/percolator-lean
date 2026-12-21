@@ -15,7 +15,7 @@ This audit guide documents the formally verified promises for **`Percolator.Core
   - [`Percolator/Core/Impl/LiquidateDsl.lean`](Impl/LiquidateDsl.lean) — Op 12 (`handleLiquidateDsl`) wiring live DSL prefix/check/CPI helpers (`unpackLiq7Flat`, `checkLiqStateDsl`, `checkLiqCustodyDsl`, `runLiqFeeCpi`); 18 pure spec/plan helpers (`computeLiqPlan`, `computeMode0Market`, `liqPflLegsTable`, `liqFeeSplCall`, `liquidateDslEntry`, etc.) remain informational `DEAD IMPL` specs not yet lowered through `LowerTrace`
 - **Compiled Program Wiring & Shared Kernels (0 imperative top-level ops remaining):**
   - [`Percolator/Core/Dispatch.lean`](Dispatch.lean), [`Percolator/Core/SimpleOps.lean`](SimpleOps.lean), [`Percolator/Core/VaultOps.lean`](VaultOps.lean), [`Percolator/Core/TradeAndLiqOps.lean`](TradeAndLiqOps.lean), [`Percolator/Core/Kernels.lean`](Kernels.lean)
-- **Audit Promises & Paired Non-Vacuity Witnesses (READ THIS — 46/46 promises, 21/21 live Core ops + C13/C14 ledgers):**
+- **Audit Promises & Paired Non-Vacuity Witnesses (READ THIS — 47/47 promises, 21/21 live Core ops + C13/C14 ledgers):**
   - [`Percolator/Core/Audit/Core.lean`](Audit/Core.lean) — Ops 14, 22 (`RefinesEv` direct refinement to `Impl` + permissionlessness/owner-auth) + master `AllPromises` bundle
   - [`Percolator/Core/Audit/Withdraw.lean`](Audit/Withdraw.lean) — Shared vault audit combinators (`VaultTransferPromise`, `VaultRejectPromise`, `VaultBookNV`, `VaultRejectNV`, `RefinesEv`) + Op 7 (`WithdrawCollateral`)
   - [`Percolator/Core/Audit/Cash.lean`](Audit/Cash.lean) — Ops 6, 8 (`DepositCollateral`, `DepositInsurance`)
@@ -54,16 +54,16 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@81e160f0`:
 
-| Metric | Before (`461d829e`) | After (`cdsl-payouts-34`, 21/21 DSL) | Delta | Notes |
+| Metric | Before (`461d829e`) | After (`iss-265`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
-| `Impl` (DSL specs) | `377` | `1,730` | `+1,353L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl` — 0 dead `LiquidateDsl` impls) |
-| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,325`** | **`-824L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean` |
-| `Audit` (statements + `*NV`) | `1,254` | `1,992` | `+738L` | Full 21/21 live Core ops + Op 12 `#259` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 cross-op ledgers (`47/47` promises + paired `*NV`) |
+| `Impl` (DSL specs) | `377` | `1,731` | `+1,354L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
+| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,423`** | **`-726L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
+| `Audit` (statements + `*NV`) | `1,254` | `2,044` | `+790L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 cross-op ledgers (`47/47` promises + paired `*NV`) |
 | `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.65x`** | `+0.15x` | `(Impl + Audit) / Impl = 1.65x` |
 | `SvmAud` (reached SDK) | `2,471` | `3,335` | `+864L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `42,243` | `+27,319L` | Full DSL proofs & `*NV` witnesses (`5,180` Proofs + `99` Audit theorems) |
+| `Proofs` | `14,924` | `44,976` | `+30,052L` | Full DSL proofs & `*NV` witnesses (`5,461` Proofs + `100` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
-| `promises` | `41/41` | **`47/47`** | **`+6`** | **21/21 live Core ops + Op 12 `#259` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
+| `promises` | `41/41` | **`47/47`** | **`+6`** | **21/21 live Core ops + Op 12 `#259`/`#265` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
 ---
 
@@ -71,12 +71,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@81e160f0`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`128,592` bytes** (`16,032` sBPF v3 instructions, `83` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `633` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `69f85b9304e37be0ffdb12c5187263ad057c1b34b2e7d05390709c90f3e726f3` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
-- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`364` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
-- **LiteSVM Execution Evidence:** `100/100` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
+- **Binary:** `build/percolator.so` — **`130,528` bytes** (`16,274` sBPF v3 instructions, `87` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `639` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `a162bb5c38723c24538f550ecce09cf834479f6240da403945945229c587a8a9` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`373` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
+- **LiteSVM Execution Evidence:** `102/102` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `128,592 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `130,528 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
