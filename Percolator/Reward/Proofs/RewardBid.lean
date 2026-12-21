@@ -638,7 +638,7 @@ private theorem submitBid_post_cpi_spec {c : Chain} {pid : Pubkey} {ms : List Tx
 
 /-! ### 2. Shared Prefix Peel for `handleSubmitBid` on `LocalTxSetup` -/
 
-private theorem submitBid_peel_prefix {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem submitBid_peel_prefix {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} (S : LocalTxSetup c ms sg ix pid)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 2) {sPost : SvmState}
     (hDisp : dispatch ACC_MEM_LO S.slots.sPre = .ok () sPost) :

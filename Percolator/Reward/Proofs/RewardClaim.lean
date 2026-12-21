@@ -15,7 +15,7 @@ open LeanSVM.Verify.CheckedDispatch (bind_ok)
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open Percolator Percolator.RewardModule Percolator.Reward.Audit Percolator.Reward.Abi
 
-private theorem claimQuote_tail_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem claimQuote_tail_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} (S : LocalTxSetup c ms sg ix pid)
     (hLive : RewardSplLive c ms) (hLen9 : 9 ≤ ms.length)
     {sEff sPost : SvmState} {epId bidAmt pay : UInt64}
@@ -470,7 +470,7 @@ private theorem claimQuote_tail_spec {c : Chain} {pid : Pubkey} {ms : List TxAcc
         · exact Or.inr (Or.inr (Or.inl h))
         · exact Or.inr (Or.inr (Or.inr (Or.inl h))), hNd, hIn⟩
 
-private theorem claimQuote_hdr_unchanged {c : Chain} {pid : Pubkey}
+theorem claimQuote_hdr_unchanged {c : Chain} {pid : Pubkey}
     {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     (S : LocalTxSetup c ms sg ix pid) (hLen : 9 ≤ ms.length)
     (hSz0 : (S.slots.acct ⟨0, by omega⟩).data.size = 408)

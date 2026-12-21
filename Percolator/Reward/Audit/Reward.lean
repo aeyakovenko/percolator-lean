@@ -1,12 +1,16 @@
 import Percolator.Reward.Audit.RewardBase
 import Percolator.Reward.Audit.RewardInitBid
+import Percolator.Reward.Audit.RewardLiveness
 
 /-!
 # Percolator.Reward.Audit.Reward
 
 Master user-facing audit contract for all 5 opcodes (`Op 0`–`Op 4`) directly over REAL compiled
-`Percolator.RewardModule.dispatch` (`executeChainTxn c pid dispatch ms sg ix`), bundling all 10
-universal promises paired 1-to-1 with 10 concrete outer-existential (`∃`) non-vacuity witnesses.
+`Percolator.RewardModule.dispatch` (`executeChainTxn c pid dispatch ms sg ix`), bundling all 13
+universal promises (10 per-op conservation/auth promises + 3 Issue `#254` bidder exit liveness &
+reachable-state ledger promises) paired 1-to-1 with 13 concrete outer-existential (`∃`) non-vacuity
+witnesses. Zero `Percolator.Core` imports live in `Percolator/Reward/Audit/` (cross-program
+Core↔Reward fee-funded `StartEpoch` lives in `Percolator/Reward/CrossAudit.lean`).
 
 Scope note: `runReward` / `rewardOk` execute `Percolator.RewardModule.dispatch` under
 `defaultCpiHandler` (classic SPL Token v1 CPI semantics — Token-2022 CPI coverage tracks `#250`).
@@ -316,7 +320,7 @@ def ClaimQuoteRejectsUnauthorizedOrUnsettledNV : Prop :=
     (runReward c pid ms [] claimQuoteIx).accts = c.accts ∧
     rewardOk c pid ms [bidder] claimQuoteIx = true
 
-/-! ### Master Audit Bundle (All 5 Opcodes: Op 0–Op 4, 10 Promises + 10 Paired NV Witnesses) -/
+/-! ### Master Audit Bundle (All 5 Opcodes: Op 0–Op 4, 13 Promises + 13 Paired NV Witnesses) -/
 
 def RewardPromises : Prop :=
   InitRewardBindsConfigAndPda ∧ InitRewardRejectsBadAuthPdaOrReinit ∧
@@ -328,6 +332,7 @@ def RewardPromises : Prop :=
   StartEpochConservesPotAndClearsTerminalNV ∧ StartEpochRejectsActiveEpochNV ∧
   SubmitBidTransfersEscrowAndCreditsReceiptNV ∧ SubmitBidRejectsBadAuthClosedOrAliasedNV ∧
   SettleEpochClearingAndConservationNV ∧ SettleEpochRejectsEarlyOrSettledNV ∧
-  ClaimQuotePayoutAndReceiptCloseNV ∧ ClaimQuoteRejectsUnauthorizedOrUnsettledNV
+  ClaimQuotePayoutAndReceiptCloseNV ∧ ClaimQuoteRejectsUnauthorizedOrUnsettledNV ∧
+  RewardLivenessPromises
 
 end Percolator.Reward.Audit

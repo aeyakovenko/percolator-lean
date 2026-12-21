@@ -225,7 +225,7 @@ private theorem cpiClaimReward_fails_default (percProg : AccountView) (accs7Ptr 
   exact hNe rfl
 
 
-private theorem startEpochTail_memStackOr (cfg ep : AccountView) (mktTerminal : Bool)
+theorem startEpochTail_memStackOr (cfg ep : AccountView) (mktTerminal : Bool)
     (pulled : UInt64) {s0 s' : SvmState}
     (hSp : StackRoom s0 64)
     (hC : (dataPtr cfg).toNat + 408 < 2 ^ 64)
@@ -323,7 +323,7 @@ private theorem startEpochTail_memStackOr (cfg ep : AccountView) (mktTerminal : 
       exact hZ.trans_same hRest
     exact (hPre.weaken fun _ hf => False.elim hf).trans_same hBody
 
-private theorem startEpochTail_nat_sum (cfg ep : AccountView) (mktTerminal : Bool)
+theorem startEpochTail_nat_sum (cfg ep : AccountView) (mktTerminal : Bool)
     (pulled : UInt64) {s0 s' : SvmState}
     (hC : (dataPtr cfg).toNat + 408 < 2 ^ 64)
     (h : startEpochTail cfg ep mktTerminal pulled s0 = .ok () s') :
@@ -520,7 +520,7 @@ private theorem startEpoch_availMkt_zero {c : Chain} {pid : Pubkey} {ms : List T
     · rw [ite_eq_right (fun hT => hc2 (Bool.and_eq_true .. |>.mp hT).2)]
   · rw [ite_eq_right (fun hT => hc1 (Bool.and_eq_true .. |>.mp hT).1)]
 
-private theorem slot_hdr_unchanged_of_two_data {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem slot_hdr_unchanged_of_two_data {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} (S : LocalTxSetup c ms sg ix pid)
     {sPost : SvmState} {i a b : Fin ms.length} {wa wb : UInt64}
     (hFr : MemStackOr S.slots.sPre sPost
@@ -706,7 +706,7 @@ private theorem startEpoch_mktTerm_eq {c : Chain} {pid : Pubkey} {ms : List TxAc
       rfl
     · rw [f3.readU64 304 hM304, hAc3]
 
-private theorem startEpoch_extract_slots {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem startEpoch_extract_slots {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} (S : LocalTxSetup c ms sg ix pid) {sPost : SvmState}
     (hRun : handleStartEpoch ACC_MEM_LO S.slots.sPre = .ok () sPost) :
     10 ≤ ms.length ∧
