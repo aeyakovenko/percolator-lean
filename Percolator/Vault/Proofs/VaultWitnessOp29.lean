@@ -4,6 +4,7 @@ import Percolator.Vault.Proofs.VaultCpi
 import Percolator.Vault.Proofs.VaultWitness248
 import Percolator.Vault.Proofs.VaultWitnessMatured
 import Percolator.Vault.Proofs.VaultWitnessOpen
+import Percolator.Vault.Proofs.VaultSpotEquityNV
 import Percolator.Vault.Abi.Vault
 
 /-!
@@ -23,6 +24,7 @@ open Percolator.Verify.PromiseDelayedExitFwdKit
 open Percolator Percolator.PercolatorVault
 open Percolator.Vault.Audit Percolator.Vault.Abi
 open Percolator.Vault.Proofs.Cpi Percolator.Vault.Proofs.Witness248
+open Percolator.Vault.Proofs.SpotEquityNV
 
 /-! ### 4. Paired Op 3 / Op 9 / Op 2 Non-Vacuity Witnesses & Half 2a Bundle -/
 
@@ -222,7 +224,8 @@ theorem withdrawVaultSafetyAndExitGateNV_proved : WithdrawVaultSafetyAndExitGate
 private theorem witSettle_ok :
     ∃ post, vaultDispatchWith (settleMaturedChain 42) pvPid flatWMetas []
       settleMaturedIx acceptMatcherCpi = .ok () post :=
-  Witness248.step_ok_of_succeeded (by decide +kernel)
+  let ⟨post, hOk, _⟩ := witOp9_ok
+  ⟨post, hOk⟩
 
 private theorem witSettleSetup (slot : UInt64) (hSlot : slot = 41 ∨ slot = 42) :
     LocalTxSetup (settleMaturedChain slot) flatWMetas [] settleMaturedIx pvPid := by
@@ -262,7 +265,7 @@ theorem settleMaturedWithdrawRejectsPrematureOrSpoofedNV_proved :
 private theorem witDeposit_ok :
     ∃ post, vaultDispatchWith depositHappyChain pvPid depTestMetas [pvOwnerKey]
       (depositVaultIx 200_000) acceptMatcherCpi = .ok () post :=
-  Witness248.step_ok_of_succeeded (by decide +kernel)
+  witOp2_ok
 
 private theorem witDepositSetup (sg : List Pubkey) :
     LocalTxSetup depositHappyChain depTestMetas sg (depositVaultIx 200_000) pvPid :=
@@ -309,10 +312,10 @@ theorem vaultCpi2a_complete : VaultCpi2aPromises :=
    withdrawVaultFullBurnPayZeroNV_proved,
    withdrawVaultPartialPayZeroNV_proved⟩
 
-/-- Combined Half 1 + Half 2a `PercolatorVault` master bundle (`Ops 2, 3, 5, 6, 7, 8, 9` +
-    complete `#248` closure). -/
+/-- Combined Half 1 + Half 2a + `#200` Story S03 `PercolatorVault` master bundle
+    (`Ops 2, 3, 5, 6, 7, 8, 9` + complete `#248` closure + spot equity cap & NAV non-dilution). -/
 theorem vault_all_complete : VaultAllPromises :=
-  ⟨vault_complete, vaultCpi2a_complete⟩
+  ⟨vault_complete, vaultCpi2a_complete, vaultSpotEquity_complete⟩
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from
