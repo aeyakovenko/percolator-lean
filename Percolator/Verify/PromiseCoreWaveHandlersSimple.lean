@@ -352,7 +352,7 @@ theorem closeAndCommit (b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c 
     (size : closeSize = PflOff.size ∨ closeSize = Market.size)
     (hRun : closeProgram b.tx 0 b.destCanon closeSize b.tx.sPre = .ok () t) :
     StepBoth (DexBucketsRel (opDexOk ix .closeAccount)) InsRel w F .closeAccount c (commitTx c metas signers t) := by
-  have fit4 : 4 ≤ closeSize.toNat := size.elim (· ▸ by decide) (· ▸ by decide)
+  have fit8 : 8 ≤ closeSize.toNat := size.elim (· ▸ by decide) (· ▸ by decide)
   have ni := b.acc_nonDup
   have nj := b.dest_canon_nonDup
   have info := AgaveAuto.readAccDataLen_of_dataFrame (b := b.tx) (i := 0) (dirty := [])
@@ -365,7 +365,7 @@ theorem closeAndCommit (b : Percolator.Core.SimpleOps.CloseAccountAccs.Bundle c 
     AbstractVaultSpecs.present_of_data_size_pos (show 0 < (b.tx.acct 0).data.size by omega)
   obtain ⟨closed, _, hFr0, hLam, -⟩ := closeTail b.tx ni nj
     (fun eq => ne ((congrArg b.tx.key eq).trans b.dest_canon_key)) hWrt wj hSzVal (Nat.le_of_eq hs.symm)
-    fit4 b.dest_canon_key hRun
+    fit8 b.dest_canon_key hRun
   have hCase := size.imp (fun pf => hs.trans (congrArg UInt64.toNat pf)) (fun pf => hs.trans (congrArg UInt64.toNat pf))
   have src : (b.tx.acct 0).lamports ≠ 0 := ctx.funded.slot hWrt hold
   have pos : 0 < (b.tx.acct 0).lamports.toNat :=
@@ -562,62 +562,338 @@ theorem mktGlobalInv_resolved {m' m : Market} {a d : UInt64} (h : MktGlobalInv m
     with exact `BufResolvedSweepM` routing and `insurance` not lowered while an insurance authority is set. -/
 def ResolveRel (M M' : Market) : Prop :=
   InsRel M M' ∨ (BufResolvedSweepM M M' ∧ (M.insuranceAuth ≠ Pubkey.zero → M.insurance.toNat ≤ M'.insurance.toNat))
+private theorem resolveDustSweepPure_eq_spec (d : Dex) (m : Market) :
+    resolveDustSweepPure d m = dustSweepSpec (decide (m.insuranceAuth ≠ Pubkey.zero))
+      (decide (m.bufferAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m := rfl
+private theorem resolveDustSweep_pres (d : Dex) (m : Market) :
+    let r := resolveDustSweepPure d m
+    r.1.magic = d.magic ∧ r.1.quoteMint = d.quoteMint ∧ r.1.vaultPda = d.vaultPda ∧
+    r.1.vaultBalance = d.vaultBalance ∧
+    r.2.magic = m.magic ∧ r.2.dex = m.dex ∧ mktFrozenFields r.2 = mktFrozenFields m ∧
+    keptOf true true false r.2 = keptOf true true false m ∧ r.2.bufferAuth = m.bufferAuth ∧
+    r.2.status = m.status ∧ r.2.insFronted = 0 ∧ r.2.totalPosPnl = m.totalPosPnl ∧
+    r.2.adlLong = m.adlLong ∧ r.2.adlShort = m.adlShort ∧ r.2.maxFrontBps = m.maxFrontBps ∧
+    r.2.resolvedNum = m.resolvedNum ∧ r.2.resolvedDen = m.resolvedDen := by
+  have h1 : ∀ (hi hr : Bool) (d0 : Dex) (m0 : Market),
+      let r := stageResidual hi hr d0 m0
+      r.1.magic = d0.magic ∧ r.1.quoteMint = d0.quoteMint ∧ r.1.vaultPda = d0.vaultPda ∧
+      r.1.vaultBalance = d0.vaultBalance ∧ r.2.magic = m0.magic ∧ r.2.dex = m0.dex ∧
+      mktFrozenFields r.2 = mktFrozenFields m0 ∧
+      keptOf true true false r.2 = keptOf true true false m0 ∧
+      r.2.bufferAuth = m0.bufferAuth ∧ r.2.status = m0.status ∧ r.2.totalPosPnl = m0.totalPosPnl ∧
+      r.2.adlLong = m0.adlLong ∧ r.2.adlShort = m0.adlShort ∧ r.2.maxFrontBps = m0.maxFrontBps ∧
+      r.2.resolvedNum = m0.resolvedNum ∧ r.2.resolvedDen = m0.resolvedDen := by
+    intro hi hr d0 m0
+    dsimp only
+    unfold stageResidual
+    by_cases hRp : m0.realizedPool > 0
+    · cases hi
+      all_goals cases hr
+      all_goals simp only [hRp, Bool.false_eq_true, ↓reduceIte, true_and, and_true, and_self]
+      all_goals exact ⟨rfl, rfl⟩
+    · simp only [hRp, ↓reduceIte, and_self]
+  have h2 : ∀ (hi hr : Bool) (d0 : Dex) (m0 : Market),
+      let r := stageOrphanIns hi hr d0 m0
+      r.1.magic = d0.magic ∧ r.1.quoteMint = d0.quoteMint ∧ r.1.vaultPda = d0.vaultPda ∧
+      r.1.vaultBalance = d0.vaultBalance ∧ r.2.magic = m0.magic ∧ r.2.dex = m0.dex ∧
+      mktFrozenFields r.2 = mktFrozenFields m0 ∧
+      keptOf true true false r.2 = keptOf true true false m0 ∧
+      r.2.bufferAuth = m0.bufferAuth ∧ r.2.status = m0.status ∧ r.2.insFronted = 0 ∧
+      r.2.totalPosPnl = m0.totalPosPnl ∧ r.2.adlLong = m0.adlLong ∧ r.2.adlShort = m0.adlShort ∧
+      r.2.maxFrontBps = m0.maxFrontBps ∧ r.2.resolvedNum = m0.resolvedNum ∧ r.2.resolvedDen = m0.resolvedDen := by
+    intro hi hr d0 m0
+    dsimp only
+    unfold stageOrphanIns
+    cases hi
+    · cases hr
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      · by_cases hI : m0.insurance > 0
+        all_goals simp only [hI, Bool.not_false, Bool.true_and, ↓reduceIte, true_and, and_true, and_self]
+        all_goals exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  have h3 : ∀ (hi hb hr : Bool) (d0 : Dex) (m0 : Market),
+      let r := stageOrphanBuf hi hb hr d0 m0
+      r.1.magic = d0.magic ∧ r.1.quoteMint = d0.quoteMint ∧ r.1.vaultPda = d0.vaultPda ∧
+      r.1.vaultBalance = d0.vaultBalance ∧ r.2.magic = m0.magic ∧ r.2.dex = m0.dex ∧
+      mktFrozenFields r.2 = mktFrozenFields m0 ∧
+      keptOf true true false r.2 = keptOf true true false m0 ∧
+      r.2.bufferAuth = m0.bufferAuth ∧ r.2.status = m0.status ∧ r.2.insFronted = m0.insFronted ∧
+      r.2.totalPosPnl = m0.totalPosPnl ∧ r.2.adlLong = m0.adlLong ∧ r.2.adlShort = m0.adlShort ∧
+      r.2.maxFrontBps = m0.maxFrontBps ∧ r.2.resolvedNum = m0.resolvedNum ∧ r.2.resolvedDen = m0.resolvedDen := by
+    intro hi hb hr d0 m0
+    dsimp only
+    unfold stageOrphanBuf
+    by_cases hB : m0.buffer > 0
+    · cases hi
+      all_goals cases hb
+      all_goals cases hr
+      all_goals simp only [hB, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+        Bool.false_eq_true, decide_true, ↓reduceIte, true_and, and_true, and_self]
+      all_goals exact ⟨rfl, rfl⟩
+    · simp only [hB, decide_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte, and_self]
+  rw [resolveDustSweepPure_eq_spec]
+  unfold dustSweepSpec
+  dsimp only
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩ :=
+    h1 (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17⟩ :=
+    h2 (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero))
+      (stageResidual (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m).1
+      (stageResidual (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m).2
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17⟩ :=
+    h3 (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.bufferAuth ≠ Pubkey.zero))
+      (decide (m.rewardRecipient ≠ Pubkey.zero))
+      (stageOrphanIns (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero))
+        (stageResidual (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m).1
+        (stageResidual (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m).2).1
+      (stageOrphanIns (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero))
+        (stageResidual (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m).1
+        (stageResidual (decide (m.insuranceAuth ≠ Pubkey.zero)) (decide (m.rewardRecipient ≠ Pubkey.zero)) d m).2).2
+  exact ⟨c1.trans (b1.trans a1), c2.trans (b2.trans a2), c3.trans (b3.trans a3), c4.trans (b4.trans a4),
+    c5.trans (b5.trans a5), c6.trans (b6.trans a6), c7.trans (b7.trans a7), c8.trans (b8.trans a8),
+    c9.trans (b9.trans a9), c10.trans (b10.trans a10), c11.trans b11, c12.trans (b12.trans a11),
+    c13.trans (b13.trans a12), c14.trans (b14.trans a13), c15.trans (b15.trans a14),
+    c16.trans (b16.trans a15), c17.trans (b17.trans a16)⟩
+private theorem resolveDustSweep_trace {ix : ByteArray} {d0 : Dex} {m0 : Market}
+    (hB : ResolveSweepBounds d0 m0) :
+    let mMid : Market := { m0 with
+      status := STATUS_RESOLVED, insFronted := 0,
+      resolvedNum := min m0.realizedPool 0, resolvedDen := 0 }
+    DexTrace (opDexOk ix .resolveMarket) d0 (resolveDustSweepPure d0 mMid).1 := by
+  have hOk : opDexOk ix .resolveMarket .sweep := by
+    simp [opDexOk]
+  have hStep : ∀ {a b : Dex}, DexStep .sweep a b → DexTrace (opDexOk ix .resolveMarket) a b :=
+    fun s => .snoc (.refl _) ⟨.sweep, hOk, s⟩
+  have hTrans : ∀ {a b c : Dex}, DexTrace (opDexOk ix .resolveMarket) a b →
+      DexTrace (opDexOk ix .resolveMarket) b c → DexTrace (opDexOk ix .resolveMarket) a c := by
+    intro a b c h1 h2
+    induction h2 with
+    | refl => exact h1
+    | snoc _ s ih => exact .snoc ih s
+  obtain ⟨h1, h3, h5, h6, h8, h9, h11, h13⟩ := hB
+  dsimp only
+  let mMid : Market := { m0 with
+    status := STATUS_RESOLVED, insFronted := 0,
+    resolvedNum := min m0.realizedPool 0, resolvedDen := 0 }
+  change DexTrace _ _ (resolveDustSweepPure d0 mMid).1
+  rw [resolveDustSweepPure_eq_spec]
+  unfold dustSweepSpec
+  change DexTrace _ _ (stageOrphanBuf (decide (m0.insuranceAuth ≠ Pubkey.zero))
+    (decide (m0.bufferAuth ≠ Pubkey.zero)) (decide (m0.rewardRecipient ≠ Pubkey.zero)) _ _).1
+  generalize decide (m0.insuranceAuth ≠ Pubkey.zero) = hi at h3 h5 h6 h8 h9 h11 h13 ⊢
+  generalize decide (m0.bufferAuth ≠ Pubkey.zero) = hb at h9 h11 h13 ⊢
+  generalize decide (m0.rewardRecipient ≠ Pubkey.zero) = hr at h3 h5 h6 h8 h9 h11 h13 ⊢
+  have hS1 : DexTrace (opDexOk ix .resolveMarket) d0 (stageResidual hi hr d0 mMid).1 := by
+    unfold stageResidual
+    by_cases hRp : mMid.realizedPool > 0
+    · have hRp' : 0 < m0.realizedPool.toNat := UInt64.lt_iff_toNat_lt.mp hRp
+      cases hi
+      all_goals cases hr
+      all_goals simp only [hRp, ↓reduceIte, Bool.true_or, Bool.false_or, Bool.not_true,
+        Bool.not_false, Bool.true_and, Bool.false_and] at h3 h5 ⊢
+      · exact hStep (.sweepDustToIns _ hRp' h1 h3)
+      · exact hStep (.sweepDustToFee _ hRp' h1 h5)
+      · exact hStep (.sweepDustToIns _ hRp' h1 h3)
+      · exact hStep (.sweepDustToIns _ hRp' h1 h3)
+    · simp only [hRp, ↓reduceIte]
+      exact .refl _
+  let r1 := stageResidual hi hr d0 mMid
+  have hS2 : DexTrace (opDexOk ix .resolveMarket) r1.1 (stageOrphanIns hi hr r1.1 r1.2).1 := by
+    unfold stageOrphanIns
+    cases hi
+    · cases hr
+      · simp
+        exact .refl _
+      · have hR1Ins : r1.2.insurance = m0.insurance := by
+          dsimp only [r1, stageResidual]
+          by_cases hRp : mMid.realizedPool > 0
+          all_goals simp [hRp, mMid]
+        have hR1tIns : r1.1.totalInsurance = d0.totalInsurance := by
+          dsimp only [r1, stageResidual]
+          by_cases hRp : mMid.realizedPool > 0
+          all_goals simp [hRp]
+        have hR1tRew : r1.1.totalRewards = d0.totalRewards + m0.realizedPool := by
+          dsimp only [r1, stageResidual]
+          by_cases hRp : mMid.realizedPool > 0
+          · simp [hRp, mMid]
+          · have hZ : m0.realizedPool = 0 := UInt64.toNat_inj.mp (by
+              have h0 : ¬ (0 < m0.realizedPool.toNat) := fun hp => hRp (UInt64.lt_iff_toNat_lt.mpr hp)
+              have hz : (0 : UInt64).toNat = 0 := rfl
+              omega)
+            simp [hRp, hZ]
+        simp only [Bool.not_false, Bool.true_and, Bool.false_or, Bool.not_true,
+          Bool.false_eq_true, ↓reduceIte, UInt64.add_zero] at h6 h8 ⊢
+        by_cases hMi : r1.2.insurance > 0
+        · simp only [hMi, ↓reduceIte]
+          rw [hR1Ins] at hMi ⊢
+          exact hStep (.sweepOrphanIns _ (UInt64.lt_iff_toNat_lt.mp hMi) (hR1tIns ▸ h6) (hR1tRew ▸ h8))
+        · simp only [hMi, ↓reduceIte]
+          exact .refl _
+    · simp
+      exact .refl _
+  let r2 := stageOrphanIns hi hr r1.1 r1.2
+  have hS3 : DexTrace (opDexOk ix .resolveMarket) r2.1 (stageOrphanBuf hi hb hr r2.1 r2.2).1 := by
+    have hBufEq : r2.2.buffer = m0.buffer := by
+      dsimp only [r2, stageOrphanIns, r1, stageResidual]
+      cases hi
+      all_goals cases hr
+      all_goals by_cases hRp : mMid.realizedPool > 0
+      all_goals simp only [hRp, mMid, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte]
+      all_goals try split
+      all_goals rfl
+    have hTBufEq : r2.1.totalBuffer = d0.totalBuffer := by
+      dsimp only [r2, stageOrphanIns, r1, stageResidual]
+      cases hi
+      all_goals cases hr
+      all_goals by_cases hRp : mMid.realizedPool > 0
+      all_goals simp only [hRp, mMid, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+        Bool.false_eq_true, ↓reduceIte]
+      all_goals try split
+      all_goals rfl
+    have hTInsRew : r2.1.totalInsurance =
+          d0.totalInsurance + (if (hi || !hr) = true then m0.realizedPool else 0) -
+          (if (!hi && hr) = true then m0.insurance + (if (hi || !hr) = true then m0.realizedPool else 0) else 0) ∧
+        r2.1.totalRewards =
+          d0.totalRewards + (if (!hi && hr) = true then m0.realizedPool else 0) +
+          (if (!hi && hr) = true then m0.insurance + (if (hi || !hr) = true then m0.realizedPool else 0) else 0) := by
+      have hZ : ∀ u : UInt64, ¬ (u > 0) → u = 0 := fun u hu => UInt64.toNat_inj.mp (by
+        have h0 : ¬ (0 < u.toNat) := fun hp => hu (UInt64.lt_iff_toNat_lt.mpr hp)
+        have hz : (0 : UInt64).toNat = 0 := rfl
+        omega)
+      dsimp only [r2, stageOrphanIns, r1, stageResidual]
+      cases hi
+      · cases hr
+        · by_cases hRp : mMid.realizedPool > 0
+          · simp only [hRp, mMid, Bool.not_false, Bool.true_and, Bool.false_or,
+              Bool.false_eq_true, ↓reduceIte, UInt64.add_zero, UInt64.sub_zero, and_self]
+          · have hRp0 : m0.realizedPool = 0 := hZ _ hRp
+            simp only [hRp, mMid, Bool.not_false, Bool.true_and, Bool.false_or,
+              Bool.false_eq_true, ↓reduceIte, UInt64.add_zero, UInt64.sub_zero]
+            rw [hRp0]
+            simp only [UInt64.add_zero, and_self]
+        · by_cases hRp : mMid.realizedPool > 0
+          all_goals by_cases hMi : m0.insurance > 0
+          all_goals simp only [hRp, hMi, mMid, Bool.not_true, Bool.not_false, Bool.true_and,
+            Bool.false_or, Bool.false_eq_true, ↓reduceIte, UInt64.add_zero, and_self]
+          · have hMi0 : m0.insurance = 0 := hZ _ hMi
+            rw [hMi0]
+            simp only [UInt64.add_zero, UInt64.sub_zero, and_self]
+          · have hRp0 : m0.realizedPool = 0 := hZ _ hRp
+            rw [hRp0]
+            simp only [UInt64.add_zero, and_self]
+          · have hRp0 : m0.realizedPool = 0 := hZ _ hRp
+            have hMi0 : m0.insurance = 0 := hZ _ hMi
+            rw [hRp0, hMi0]
+            simp only [UInt64.add_zero, UInt64.sub_zero, and_self]
+      · cases hr
+        all_goals by_cases hRp : mMid.realizedPool > 0
+        all_goals simp only [hRp, mMid, Bool.not_true, Bool.not_false, Bool.false_and,
+          Bool.true_or, Bool.false_eq_true, ↓reduceIte, UInt64.add_zero, UInt64.sub_zero, and_self]
+        · have hRp0 : m0.realizedPool = 0 := hZ _ hRp
+          rw [hRp0]
+          simp only [UInt64.add_zero, and_self]
+        · have hRp0 : m0.realizedPool = 0 := hZ _ hRp
+          rw [hRp0]
+          simp only [UInt64.add_zero, and_self]
+    unfold stageOrphanBuf
+    cases hb
+    · by_cases hBufP : r2.2.buffer > 0
+      · have hBufM : m0.buffer > 0 := hBufEq ▸ hBufP
+        have hBufP' : 0 < m0.buffer.toNat := UInt64.lt_iff_toNat_lt.mp hBufM
+        cases hr
+        · cases hi
+          · simp
+            exact .refl _
+          · simp only [Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+              Bool.or_true, Bool.false_eq_true, ↓reduceIte] at h9 h13 hTInsRew ⊢
+            simp only [hBufEq, hBufM, decide_true, ↓reduceIte]
+            exact hStep (.sweepOrphanBufToIns _ hBufP' (hTBufEq ▸ h9) (hTInsRew.1 ▸ h13))
+        · simp only [Bool.not_false, Bool.true_and, Bool.true_or, ↓reduceIte] at h9 h11 ⊢
+          simp only [hBufEq, hBufM, decide_true, ↓reduceIte]
+          exact hStep (.sweepOrphanBufToFee _ hBufP' (hTBufEq ▸ h9) (hTInsRew.2 ▸ h11))
+      · simp [hBufP]
+        exact .refl _
+    · simp
+      exact .refl _
+  exact hTrans (hTrans hS1 hS2) hS3
 theorem resolveMarket_both (w : TypedWorld) : HandlerBoth ResolveRel w .resolveMarket :=
   pres_of_cpiFree (fun _ => by cpi_free) fun _ _ _ _ t ctx hRun => by
-    obtain ⟨b, d, m, _, hd, hm, hDl, hMkt, ⟨-, wdBase⟩, pf, hFr, dexPre, rf4, run⟩ :=
+    obtain ⟨b, d, m, hd, hm, hDl, hMkt, ⟨-, wdBase⟩, hMem, hEq, hBuckets, hIns, hBufLe, hBounds⟩ :=
       (resolveMarket_effect ctx.bounds ctx.funded hRun).2
-    have above {i : Fin 2} (nd : b.tx.nonDup i = true) : STACK_MEM_HI.toNat + 4096 ≤ (b.tx.dataPtr i.val).toNat :=
-      Nat.le_trans (by decide) (Nat.le_trans (b.tx.slot_info nd).1
-        (FrameAuto.slot_data_span (w := 0) nd (Nat.zero_le _)).1)
-    obtain ⟨D', M', cS, kS⟩ := sweep_keeps (pf.leg (i := 0) (by decide)) Ctx.init run
-    rw [rf4, dexPre] at kS
-    have dm := kS.dm rfl
-    obtain ⟨e1, e2, e3, e4⟩ : _ ∧ _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using dm.dex
-    obtain ⟨k1, k2, k3, k4⟩ : _ ∧ _ ∧ _ ∧ _ := by simpa only [Prod.mk.injEq] using dm.mkt
-    have stRes : M'.status = STATUS_RESOLVED := congrArg (fun x => x.2.2.2.1) kS.mkt
-    have dexF : DexPresFields (Dex.read t b.dexData) (dexOf d) := cS.rd ▸ ⟨e1, e2, e3, e4, dm.buckets⟩
-    have mktK : MktKeep (keptOf true true false) (Market.read t b.mktData) (mktOf m) :=
-      cS.rm ▸ ⟨k2, k3, k1, fun h => dm.mktInv (mktGlobalInv_resolved h rfl rfl rfl rfl rfl rfl), k4⟩
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hMk, -⟩ := id ctx.inv
-    have hMem : MemStackOr b.tx.sPre t (fun x => inSpan b.dexData Dex.size x ∨ inSpan b.mktData Market.size x) :=
-      (hFr.weaken fun _ => Or.inr).trans_same (sweep_frame pf.vd pf.vm pf.dm (above (i := 0) (b.allNonDup 0))
-        (above (i := 1) (b.allNonDup 1)) run)
     let base := mktOf m
     let midM : Market := { base with
       status := STATUS_RESOLVED, insFronted := 0,
       resolvedNum := min base.realizedPool base.totalPosPnl, resolvedDen := base.totalPosPnl }
-    have hSwM := PromiseCoreWaveHandlersTrade.sweep_dust_spec (pf.leg (i := 0) (by decide))
-      (Ctx.init (s := _) (d := b.dexData) (m := b.mktData) (p := STACK_MEM_HI) (lp := legPtrAt STACK_MEM_HI 0))
-      (congrArg Market.status rf4) run
-    rw [rf4] at hSwM
-    have hTot : (Market.read t b.mktData).totalPosPnl = base.totalPosPnl := by
-      rw [hSwM]
-      split
-      · exact (PromiseCoreWaveHandlersTrade.dustSweepSpec_props _ _ _ _ _).1
-      · rfl
-    have hBufLe : (Market.read t b.mktData).buffer.toNat ≤ base.buffer.toNat := by
-      rw [hSwM]
-      split
-      · exact (PromiseCoreWaveHandlersTrade.dustSweepSpec_props _ _ _ _ _).2
-      · exact Nat.le_refl _
+    have hD1 : Dex.read t b.dexData =
+        (if base.totalPosPnl == 0 then resolveDustSweepPure (dexOf d) midM else (dexOf d, midM)).1 :=
+      congrArg Prod.fst hEq
+    have hM1 : Market.read t b.mktData =
+        (if base.totalPosPnl == 0 then resolveDustSweepPure (dexOf d) midM else (dexOf d, midM)).2 :=
+      congrArg Prod.snd hEq
+    have hP := resolveDustSweep_pres (dexOf d) midM
+    have hPres : (Dex.read t b.dexData).magic = (dexOf d).magic ∧
+        (Dex.read t b.dexData).quoteMint = (dexOf d).quoteMint ∧
+        (Dex.read t b.dexData).vaultPda = (dexOf d).vaultPda ∧
+        (Dex.read t b.dexData).vaultBalance = (dexOf d).vaultBalance ∧
+        (Market.read t b.mktData).magic = base.magic ∧ (Market.read t b.mktData).dex = base.dex ∧
+        mktFrozenFields (Market.read t b.mktData) = mktFrozenFields base ∧
+        keptOf true true false (Market.read t b.mktData) = keptOf true true false base ∧
+        (Market.read t b.mktData).bufferAuth = base.bufferAuth ∧
+        (Market.read t b.mktData).status = STATUS_RESOLVED ∧ (Market.read t b.mktData).insFronted = 0 ∧
+        (Market.read t b.mktData).totalPosPnl = base.totalPosPnl ∧
+        (Market.read t b.mktData).adlLong = base.adlLong ∧ (Market.read t b.mktData).adlShort = base.adlShort ∧
+        (Market.read t b.mktData).maxFrontBps = base.maxFrontBps ∧
+        (Market.read t b.mktData).resolvedNum = min base.realizedPool base.totalPosPnl ∧
+        (Market.read t b.mktData).resolvedDen = base.totalPosPnl := by
+      rw [hD1, hM1]
+      by_cases h0 : (base.totalPosPnl == 0) = true
+      · simp only [h0, ↓reduceIte]
+        exact hP
+      · simp only [h0]
+        exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    obtain ⟨e1, e2, e3, e4, m1, m2, m3, m4, m5, stRes, front0, hTot, m6, m7, m8, m9, m10⟩ := hPres
+    have dexF : DexPresFields (Dex.read t b.dexData) (dexOf d) :=
+      ⟨e1, e2, e3, e4, fun hC => by
+        unfold DexBucketsConserved at hC ⊢
+        rw [hBuckets, e4]
+        exact hC⟩
+    have hTrace : DexTrace (opDexOk ix .resolveMarket) (dexOf d) (Dex.read t b.dexData) := by
+      rw [hD1]
+      by_cases h0 : base.totalPosPnl = 0
+      · simp only [h0, BEq.rfl, ↓reduceIte]
+        have hMid0 : midM = { base with
+          status := STATUS_RESOLVED, insFronted := 0,
+          resolvedNum := min base.realizedPool 0, resolvedDen := 0 } := by
+          simp [midM, h0]
+        rw [hMid0]
+        exact resolveDustSweep_trace (hBounds h0)
+      · simp only [beq_false_of_ne h0, Bool.false_eq_true, ↓reduceIte]
+        exact .refl _
+    have mktK : MktKeep (keptOf true true false) (Market.read t b.mktData) base :=
+      ⟨m2, m3, m1, fun h => mktGlobalInv_resolved h m6 m7 m8 front0 m9 m10, m4⟩
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, hMk, -⟩ := id ctx.inv
     have hSweep : BufResolvedSweepM base (Market.read t b.mktData) := by
-      refine ⟨.inl wdBase, cS.rm ▸ stRes, fun _ => cS.rm ▸ kS.front rfl, hBufLe, hTot ▸ Nat.le_refl _, ?_⟩
+      refine ⟨.inl wdBase, stRes, fun _ => by simp [front0], hBufLe, hTot ▸ Nat.le_refl _, ?_⟩
       have hPre : bufPreSweepM base (Market.read t b.mktData) = midM := by
         dsimp only [bufPreSweepM]
         rw [ite_eq_left wdBase]
       rw [hPre]
       change _ = if midM.totalPosPnl = 0 then _ else midM
-      rw [hSwM]
-      split
-      · exact PromiseCoreWaveHandlersTrade.dustSweepSpec_indep _ _ _ _ _ _
-      · rfl
+      rw [hM1]
+      by_cases h0 : base.totalPosPnl = 0
+      · have h0' : midM.totalPosPnl = 0 := h0
+        simp only [h0, h0', BEq.rfl, ↓reduceIte, resolveDustSweepPure_eq_spec]
+        exact PromiseCoreWaveHandlersTrade.dustSweepSpec_indep _ _ _ _ _ _
+      · have h0' : midM.totalPosPnl ≠ 0 := h0
+        simp only [beq_false_of_ne h0, Bool.false_eq_true, h0', ↓reduceIte]
     refine stepFacts_dexMkt ctx (b.allNonDup 0) (b.allNonDup 1) b.dex_writable b.mkt_writable hd hm hDl hMkt.2.1
-      hMem (fun _ => .ofEq rfl) (fun _ => ⟨dexF, cS.rd ▸ .ofTrace dm.dexStep⟩)
+      hMem (fun _ => .ofEq rfl) (fun _ => ⟨dexF, .ofTrace hTrace⟩)
       (fun _ hm' hO hS hR => dirtyOK_market hm hm' hO hS hMkt (hR ▸ mktK) (hMk _ _ hm hMkt))
       (fun _ => .inl .refl)
-      (fun _ => .inr ⟨hSweep, cS.rm ▸ kS.ins⟩)
-      fun _ => ⟨fun h => absurd wdBase (h ▸ by decide), .inr ⟨wdBase, cS.rm ▸ stRes⟩,
-        cS.rm ▸ kS.bufAuth, fun h => absurd (cS.rm ▸ stRes) h, fun _ => .inr hSweep⟩
+      (fun _ => .inr ⟨hSweep, hIns⟩)
+      fun _ => ⟨fun h => absurd wdBase (h ▸ by decide), .inr ⟨wdBase, stRes⟩,
+        m5, fun h => absurd stRes h, fun _ => .inr hSweep⟩
 section
 variable {c : AccountDb} {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {p : Pubkey}
 theorem oracle_keep {m : Ptr} {s t : SvmState} (hv : SpanValid m Market.size)
@@ -816,7 +1092,7 @@ theorem simple_auth_spec (w : TypedWorld) (o : LiveOp) (ho : isSimpleOp o = true
   case resolveMarket =>
     have hD := to_default (by cpi_free : CpiHandlerFree (handleResolveMarket ACC_MEM_LO)) hRun
     obtain ⟨b₁, d₁, m₁, hd₁, hm₁, hDex, hWd, hOl, hOs, -, -, hLegs, -⟩ := (resolveMarket_effect hB funded hD).1
-    obtain ⟨b₂, d₂, m₂, _, hd₂, hm₂, hIsD, hIsM, -⟩ := (resolveMarket_effect hB funded hD).2
+    obtain ⟨b₂, d₂, m₂, hd₂, hm₂, hIsD, hIsM, -⟩ := (resolveMarket_effect hB funded hD).2
     have e0 : b₁.dexKey = b₂.dexKey := (slotKey_eq b₁.tx (i := 0)).symm.trans (slotKey_eq b₂.tx (i := 0))
     have e1 : b₁.mktKey = b₂.mktKey := (slotKey_eq b₁.tx (i := 1)).symm.trans (slotKey_eq b₂.tx (i := 1))
     cases Option.some.inj (hd₁.symm.trans (e0 ▸ hd₂))
