@@ -19383,9 +19383,10 @@ pub fn test_91_reward_issue98_regressions(elf: &[u8], reward_elf: &[u8]) {
     println!("  [t91] Issue #98 (resolved/closed terminal drain + minBatch=1 + dust sweep) PASSED!");
 }
 
-/// 92. End-to-end KYC Token-2022 stablecoin collateral (`DefaultAccountState::Frozen` +
-///     `FreezeAuthority` + `PermanentDelegate` + `MetadataPointer`) across Core,
-///     `PercolatorVault`, `InsuranceModule`, and `RewardModule` with zero ABI changes.
+/// 93. End-to-end KYC Token-2022 stablecoin collateral (`DefaultAccountState::Frozen` +
+///     `FreezeAuthority` + `MetadataPointer`, unconditionally rejecting `PermanentDelegate`)
+///     plus real 170-byte `ImmutableOwner` Token-2022 user ATAs across Core,
+///     `PercolatorVault`, `InsuranceModule`, and `RewardModule` with zero ABI changes (`#250`).
 pub fn test_93_token2022_kyc_stable_collateral(
     elf: &[u8],
     pv_elf: &[u8],
@@ -19469,20 +19470,18 @@ pub fn test_93_token2022_kyc_stable_collateral(
         }
     };
 
-    // 1. Create a real Token-2022 KYC stablecoin mint with:
-    //    DefaultAccountState::Frozen (5B) + PermanentDelegate (36B) + MetadataPointer (68B)
-    //    => 166 + 5 + 36 + 68 = 275 bytes (!= 355), plus FreezeAuthority!
-    let kyc_mint_kp = Keypair::new();
-    let kyc_mint = kyc_mint_kp.pubkey();
-    let mut ix_def_state = vec![28u8, 0u8, 2u8]; // DefaultAccountState::Initialize(Frozen = 2)
-    let _ = &mut ix_def_state;
+    // 1. Create a 275-byte Token-2022 mint carrying `PermanentDelegate` (`ty = 12`) alongside
+    //    `DefaultAccountState::Frozen` + `MetadataPointer` + `FreezeAuthority` and verify `InitDex`
+    //    UNCONDITIONALLY rejects it under BOTH `allowFreeze = 0` and `allowFreeze = 1` (`#250`)!
+    let perm_mint_kp = Keypair::new();
+    let perm_mint = perm_mint_kp.pubkey();
     let mut ix_perm_del = Vec::with_capacity(33);
     ix_perm_del.push(35u8); // InitializePermanentDelegate
     ix_perm_del.extend_from_slice(perm_delegate.pubkey().as_ref());
-    let mut ix_meta_ptr = Vec::with_capacity(66);
-    ix_meta_ptr.extend_from_slice(&[39u8, 0u8]); // MetadataPointer::Initialize
-    ix_meta_ptr.extend_from_slice(admin.pubkey().as_ref());
-    ix_meta_ptr.extend_from_slice(kyc_mint.as_ref());
+    let mut ix_perm_meta = Vec::with_capacity(66);
+    ix_perm_meta.extend_from_slice(&[39u8, 0u8]); // MetadataPointer::Initialize
+    ix_perm_meta.extend_from_slice(admin.pubkey().as_ref());
+    ix_perm_meta.extend_from_slice(perm_mint.as_ref());
     let mut ix_init_mint2 = Vec::with_capacity(67);
     ix_init_mint2.extend_from_slice(&[20u8, 6u8]); // InitializeMint2(decimals = 6)
     ix_init_mint2.extend_from_slice(admin.pubkey().as_ref());
@@ -19490,16 +19489,67 @@ pub fn test_93_token2022_kyc_stable_collateral(
     ix_init_mint2.extend_from_slice(freeze_auth.pubkey().as_ref());
 
     for ix in [
-        ix_sys_create(payer.pubkey(), kyc_mint, 10_000_000, 275, TOKEN_2022_PROGRAM_ID),
+        ix_sys_create(payer.pubkey(), perm_mint, 10_000_000, 275, TOKEN_2022_PROGRAM_ID),
         Instruction {
             program_id: TOKEN_2022_PROGRAM_ID,
-            accounts: vec![AccountMeta::new(kyc_mint, false)],
-            data: ix_def_state,
+            accounts: vec![AccountMeta::new(perm_mint, false)],
+            data: vec![28u8, 0u8, 2u8], // DefaultAccountState::Initialize(Frozen = 2)
         },
         Instruction {
             program_id: TOKEN_2022_PROGRAM_ID,
-            accounts: vec![AccountMeta::new(kyc_mint, false)],
+            accounts: vec![AccountMeta::new(perm_mint, false)],
             data: ix_perm_del,
+        },
+        Instruction {
+            program_id: TOKEN_2022_PROGRAM_ID,
+            accounts: vec![AccountMeta::new(perm_mint, false)],
+            data: ix_perm_meta,
+        },
+        Instruction {
+            program_id: TOKEN_2022_PROGRAM_ID,
+            accounts: vec![AccountMeta::new(perm_mint, false)],
+            data: ix_init_mint2.clone(),
+        },
+    ] {
+        let signers: Vec<&Keypair> = if ix.accounts.iter().any(|a| a.pubkey == perm_mint && a.is_signer) {
+            vec![&payer, &perm_mint_kp]
+        } else {
+            vec![&payer]
+        };
+        send_ok(&mut svm, ix, &payer, &signers);
+    }
+
+    for allow_freeze in [0u8, 1u8] {
+        let dex_perm = create_prog_acc(&mut svm, &prog_id, DEX_SIZE);
+        let (vault_perm, bump_perm) = derive_dex_vault(&prog_id, &dex_perm);
+        send_err(
+            &mut svm,
+            ix_init_dex(
+                prog_id, dex_perm, admin.pubkey(), perm_mint, vault_perm,
+                TOKEN_2022_PROGRAM_ID, SYSTEM_PROGRAM_ID, bump_perm, 6, allow_freeze, SPL_TOKEN_RENT_MIN,
+            ),
+            &payer,
+            &[&payer, &admin],
+            "InitDex must unconditionally reject PermanentDelegate Token-2022 mint under both allowFreeze modes",
+        );
+    }
+
+    // 1b. Create a SAFE 239-byte Token-2022 KYC stablecoin mint with:
+    //     DefaultAccountState::Frozen (5B) + MetadataPointer (68B) + FreezeAuthority (NO PermanentDelegate!)
+    //     => 166 + 5 + 68 = 239 bytes (!= 355).
+    let kyc_mint_kp = Keypair::new();
+    let kyc_mint = kyc_mint_kp.pubkey();
+    let mut ix_meta_ptr = Vec::with_capacity(66);
+    ix_meta_ptr.extend_from_slice(&[39u8, 0u8]); // MetadataPointer::Initialize
+    ix_meta_ptr.extend_from_slice(admin.pubkey().as_ref());
+    ix_meta_ptr.extend_from_slice(kyc_mint.as_ref());
+
+    for ix in [
+        ix_sys_create(payer.pubkey(), kyc_mint, 10_000_000, 239, TOKEN_2022_PROGRAM_ID),
+        Instruction {
+            program_id: TOKEN_2022_PROGRAM_ID,
+            accounts: vec![AccountMeta::new(kyc_mint, false)],
+            data: vec![28u8, 0u8, 2u8], // DefaultAccountState::Initialize(Frozen = 2)
         },
         Instruction {
             program_id: TOKEN_2022_PROGRAM_ID,
@@ -19689,6 +19739,85 @@ pub fn test_93_token2022_kyc_stable_collateral(
         &payer,
         &[&payer, &lp],
     );
+
+    // 5b. Real 170-byte `ImmutableOwner` (`ty = 7`) Token-2022 user ATA succeeds on BOTH
+    //     `DepositCollateral` and `WithdrawCollateral`, preserving TLV bytes `165..169` (`#250`)!
+    let ata170_user = Keypair::new();
+    svm.airdrop(&ata170_user.pubkey(), 10_000_000_000).unwrap();
+    let ata170_kp = Keypair::new();
+    let ata170_tok = ata170_kp.pubkey();
+    send_ok(
+        &mut svm,
+        ix_sys_create(payer.pubkey(), ata170_tok, 10_000_000, 170, TOKEN_2022_PROGRAM_ID),
+        &payer,
+        &[&payer, &ata170_kp],
+    );
+    send_ok(
+        &mut svm,
+        Instruction {
+            program_id: TOKEN_2022_PROGRAM_ID,
+            accounts: vec![AccountMeta::new(ata170_tok, false)],
+            data: vec![22u8], // InitializeImmutableOwner
+        },
+        &payer,
+        &[&payer],
+    );
+    send_ok(&mut svm, ix_t22_init_acc3(ata170_tok, kyc_mint, ata170_user.pubkey()), &payer, &[&payer]);
+    send_ok(&mut svm, ix_t22_thaw(ata170_tok, kyc_mint, freeze_auth.pubkey()), &payer, &[&payer, &freeze_auth]);
+    send_ok(
+        &mut svm,
+        ix_t22_mint_to(kyc_mint, ata170_tok, admin.pubkey(), 200 * POS_SCALE),
+        &payer,
+        &[&payer, &admin],
+    );
+    let ata170_pre_acc = svm.get_account(&ata170_tok).unwrap();
+    assert_eq!(ata170_pre_acc.data.len(), 170, "real mainnet Token-2022 ATA must be 170 bytes");
+    assert_eq!(&ata170_pre_acc.data[165..170], &[2u8, 7u8, 0u8, 0u8, 0u8], "AccountType=2 + ImmutableOwner(7,0)");
+
+    let ata170_pfl = create_prog_acc(&mut svm, &prog_id, PFL_SIZE);
+    send_ok(&mut svm, ix_init_portfolio(prog_id, dex, ata170_pfl, ata170_user.pubkey()), &payer, &[&payer, &ata170_user]);
+    let dv_before_170 = token_amount(&svm, &dex_vault);
+    send_ok(
+        &mut svm,
+        ix_deposit_collateral(
+            prog_id, dex, ata170_pfl, ata170_user.pubkey(), ata170_tok, kyc_mint, dex_vault, TOKEN_2022_PROGRAM_ID,
+            100 * POS_SCALE,
+        ),
+        &payer,
+        &[&payer, &ata170_user],
+    );
+    assert_eq!(token_amount(&svm, &ata170_tok), 100 * POS_SCALE, "170B ATA deposit exact debit");
+    assert_eq!(token_amount(&svm, &dex_vault) - dv_before_170, 100 * POS_SCALE, "170B ATA deposit exact vault credit");
+    assert_eq!(pfl_total_capital(&svm, &ata170_pfl), 100 * POS_SCALE);
+    assert_eq!(&svm.get_account(&ata170_tok).unwrap().data[165..170], &[2u8, 7u8, 0u8, 0u8, 0u8]);
+
+    send_ok(
+        &mut svm,
+        ix_withdraw_collateral(
+            prog_id, dex, ata170_pfl, ata170_user.pubkey(), ata170_tok, kyc_mint, dex_vault, TOKEN_2022_PROGRAM_ID,
+            40 * POS_SCALE,
+        ),
+        &payer,
+        &[&payer, &ata170_user],
+    );
+    assert_eq!(token_amount(&svm, &ata170_tok), 140 * POS_SCALE, "170B ATA partial withdraw exact credit");
+    assert_eq!(token_amount(&svm, &dex_vault) - dv_before_170, 60 * POS_SCALE, "170B ATA partial withdraw exact debit");
+    assert_eq!(pfl_total_capital(&svm, &ata170_pfl), 60 * POS_SCALE);
+    send_ok(
+        &mut svm,
+        ix_withdraw_collateral(
+            prog_id, dex, ata170_pfl, ata170_user.pubkey(), ata170_tok, kyc_mint, dex_vault, TOKEN_2022_PROGRAM_ID,
+            60 * POS_SCALE,
+        ),
+        &payer,
+        &[&payer, &ata170_user],
+    );
+    assert_eq!(token_amount(&svm, &ata170_tok), 200 * POS_SCALE, "170B ATA full withdraw exact credit");
+    assert_eq!(token_amount(&svm, &dex_vault), dv_before_170, "170B ATA full withdraw exact vault debit");
+    assert_eq!(pfl_total_capital(&svm, &ata170_pfl), 0);
+    let ata170_post_acc = svm.get_account(&ata170_tok).unwrap();
+    assert_eq!(ata170_post_acc.data.len(), 170, "170B ATA length preserved after deposit+withdraw");
+    assert_eq!(&ata170_post_acc.data[165..170], &[2u8, 7u8, 0u8, 0u8, 0u8], "170B ATA ImmutableOwner TLV preserved");
 
     // Create market wired with BOTH InsuranceModule (`ins_pool`) and RewardModule (`rew_pda`).
     let mkt = create_prog_acc(&mut svm, &prog_id, MKT_SIZE);
