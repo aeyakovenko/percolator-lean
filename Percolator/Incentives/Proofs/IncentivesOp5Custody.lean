@@ -286,8 +286,11 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
     post.readU64 (rAcc + ABI.accLamportsOffset) = s0.readU64 (rAcc + ABI.accLamportsOffset) + lamports ∧
     post.readU64 (rAcc + ABI.accDataLenOffset) = recSize ∧
     readPubkey post (AccountView.ownerPtr rAcc) = pid ∧
+    (0 < lamports.toNat → s0.readU64 (pAcc + ABI.accDataLenOffset) = 0) ∧
+    s0.readU64 (rAcc + ABI.accDataLenOffset) = 0 ∧
+    (∀ x, inSpanNat (AccountView.dataPtr rAcc) recSize.toNat x → post.mem x = 0) ∧
     MemStackOr s0 post (fun x =>
-      inSpan (pAcc + ABI.accLamportsOffset) 8 x ∨
+      (0 < lamports.toNat ∧ inSpan (pAcc + ABI.accLamportsOffset) 8 x) ∨
       inSpan (rAcc + ABI.accLamportsOffset) 8 x ∨
       inSpan (rAcc + ABI.accDataLenOffset) 8 x ∨
       inSpanNat (AccountView.dataPtr rAcc) recSize.toNat x ∨
@@ -466,13 +469,15 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
       sTop.cpiHandler = defaultCpiHandler ∧ sTop.callerProgramId = pubkeyToBytes pid ∧
       sTop.callerSlotPrivileges = s0.callerSlotPrivileges ∧
       sTop.callerSlotOrigDataLens = s0.callerSlotOrigDataLens ∧
-      (0 < lamports.toNat → payer.key ∈ sg ∧ metaIsWritable ms payer.key = true) ∧
+      (0 < lamports.toNat → payer.key ∈ sg ∧ metaIsWritable ms payer.key = true ∧
+        s0.readU64 (pAcc + ABI.accDataLenOffset) = 0) ∧
       lamports.toNat ≤ (s0.readU64 (pAcc + ABI.accLamportsOffset)).toNat ∧
       (s0.readU64 (rAcc + ABI.accLamportsOffset)).toNat + lamports.toNat < 2 ^ 64 ∧
       sTop.readU64 (pAcc + ABI.accLamportsOffset) = s0.readU64 (pAcc + ABI.accLamportsOffset) - lamports ∧
       sTop.readU64 (rAcc + ABI.accLamportsOffset) = s0.readU64 (rAcc + ABI.accLamportsOffset) + lamports ∧
       MemStackOr s0 sTop (fun x =>
-        inSpan (pAcc + ABI.accLamportsOffset) 8 x ∨ inSpan (rAcc + ABI.accLamportsOffset) 8 x) := by
+        (0 < lamports.toNat ∧ inSpan (pAcc + ABI.accLamportsOffset) 8 x) ∨
+        inSpan (rAcc + ABI.accLamportsOffset) 8 x) := by
     have hMLamP : sMid.readU64 (pAcc + ABI.accLamportsOffset) = s0.readU64 (pAcc + ABI.accLamportsOffset) :=
       readU64_eq_of_memEqRange (by
         have h72 : ABI.accLamportsOffset.toNat = 72 := rfl
@@ -503,9 +508,22 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
           hKeyEq sMid 1 (by simp [ms]) (fun x hx => hMemM x (fun h => h.elim (fun hlt => hx (Or.inl hlt)) id))]
         exact hPayRecNe
       have hStackBig : 512 ≤ STACK_MEM_HI.toNat := by decide
-      obtain ⟨hSpT, hHandT, hCidT, -, hSgP, hWrP, -, hBal, hNoOv, hPayL, hRecL, hMemT, -⟩ :=
+      obtain ⟨hSpT, hHandT, hCidT, -, hSgP, hWrP, -, hBal, hNoOv, hPayL, hRecL, hMemT, hPayDL0⟩ :=
         systemTransfer_ok (defaultCpi_policy pid) hHandM (by omega) hSpMHi
           hISys.1 (by omega) hSysM hIPay.1 (by omega) hIRec.1 (by omega) hDisj01 hDistM hTop
+      have hPayDL0' : s0.readU64 (pAcc + ABI.accDataLenOffset) = 0 := by
+        have hEq : sMid.readU64 (pAcc + ABI.accDataLenOffset) =
+            s0.readU64 (pAcc + ABI.accDataLenOffset) :=
+          readU64_eq_of_memEqRange (by
+            have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+            rw [u64_add_toNat_noWrap (by omega), h80]
+            omega) (fun x hx => hMemM x (fun h => h.elim (by
+              unfold inSpan at hx
+              have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+              have hP0 : (pAcc + ABI.accDataLenOffset).toNat = pAcc.toNat + 80 := by
+                rw [u64_add_toNat_noWrap (by omega), h80]
+              omega) id))
+        exact hEq.symm.trans hPayDL0
       have hPrivT := systemTransfer_privs hTop
       have hPaySg : payer.key ∈ sg := by
         have h := (SplTokenSpecs.accCallerSigner_iff_mem_signers c ms sg ix pid S.bounds hPrivM
@@ -526,8 +544,13 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
           rw [hSpT, hSpSub]
           omega,
         hHandT.trans hHandM, hCidT.trans hCidM, hPrivT.1.trans hPrivM, hPrivT.2.trans hOrigM,
-        fun _ => ⟨hPaySg, hPayWr⟩, hBal, hNoOv, hPayL, hRecL, fun x hx =>
-          (hMemT x hx).trans (hMemM x (fun h => h.elim (fun hlt => hx (Or.inl hlt)) id))⟩
+        fun _ => ⟨hPaySg, hPayWr, hPayDL0'⟩, hBal, hNoOv, hPayL, hRecL, fun x hx =>
+          (hMemT x (by
+            rintro (hSt | hL0 | hL1)
+            · exact hx (Or.inl hSt)
+            · exact hx (Or.inr (Or.inl ⟨UInt64.lt_iff_toNat_lt.mp hPos, hL0⟩))
+            · exact hx (Or.inr (Or.inr hL1)))).trans
+          (hMemM x (fun h => h.elim (fun hlt => hx (Or.inl hlt)) id))⟩
     · rw [ite_eq_right hPos] at hTop
       have hEq : sTop = sMid := ((pure_ok_iff ..).mp hTop).2
       subst hEq
@@ -551,22 +574,48 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
   have hStackBig : 616 ≤ STACK_MEM_HI.toNat := by decide
   have hSysT : accKey sTop (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2) = systemProgId :=
     (hKeyEq sTop 2 (by simp [ms]) (fun x hx => hMemT x (by
-      rintro (h1 | h2 | h3)
+      rintro (h1 | ⟨_, h2⟩ | h3)
       · exact hx (Or.inl h1)
       · exact hx (Or.inr (Or.inl h2))
       · exact hx (Or.inr (Or.inr (Or.inl h3)))))).trans hSysKey
-  obtain ⟨hSpAl, hHandAl, hCidAl, hPrivAl, hOrigAl, hRecWrT, hDataLenAl, hMemAl⟩ :=
+  obtain ⟨hSpAl, hHandAl, hCidAl, hPrivAl, hOrigAl, hRecWrT, hDataLenAl, hRecPreLen0, hRecZeroAl,
+      hMemAl⟩ :=
     sysAllocWithSeeds_default_ok hHandT (by omega) hSpTHi
       hISys.1 (by omega) hSysT hIRec.1 (by
         have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
         omega) hRecSizeLe hAlloc
+  have hRecPreLen0' : s0.readU64 (rAcc + ABI.accDataLenOffset) = 0 := by
+    have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+    have h72 : ABI.accLamportsOffset.toNat = 72 := rfl
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have hP1D : (rAcc + ABI.accDataLenOffset).toNat = rAcc.toNat + 80 := by
+      rw [u64_add_toNat_noWrap (by omega), h80]
+    have hP1L : (rAcc + ABI.accLamportsOffset).toNat = rAcc.toNat + 72 := by
+      rw [u64_add_toNat_noWrap (by omega), h72]
+    have hP0L : (pAcc + ABI.accLamportsOffset).toNat = pAcc.toNat + 72 := by
+      rw [u64_add_toNat_noWrap (by omega), h72]
+    have hEq : sTop.readU64 (rAcc + ABI.accDataLenOffset) =
+        s0.readU64 (rAcc + ABI.accDataLenOffset) :=
+      readU64_eq_of_memEqRange (by omega) fun x hx => hMemT x (by
+        unfold inSpan at hx
+        rintro (hSt | ⟨_, hL0⟩ | hL1)
+        · omega
+        · unfold inSpan at hL0
+          rcases hP01Disj with hlt | hgt
+          · omega
+          · omega
+        · unfold inSpan at hL1
+          omega)
+    exact hEq.symm.trans hRecPreLen0
   have hRecWrS0 : metaIsWritable ms record.key = true := by
     have h := (SplTokenSpecs.accCallerWritable_iff_metaIsWritable c ms sg ix pid S.bounds hPrivT
       (j := 1) (by simp [ms]) (nonDup_of_local S (j := 1) (by simp))).mp hRecWrT
     simpa [ms] using h
   have hMem0Al : MemStackOr s0 sAlloc (fun x =>
-      inSpan (pAcc + ABI.accLamportsOffset) 8 x ∨ inSpan (rAcc + ABI.accLamportsOffset) 8 x ∨
-      inSpan (rAcc + ABI.accDataLenOffset) 8 x ∨ inSpanNat (AccountView.dataPtr rAcc) recSize.toNat x) := by
+      (0 < lamports.toNat ∧ inSpan (pAcc + ABI.accLamportsOffset) 8 x) ∨
+      inSpan (rAcc + ABI.accLamportsOffset) 8 x ∨
+      inSpan (rAcc + ABI.accDataLenOffset) 8 x ∨
+      inSpanNat (AccountView.dataPtr rAcc) recSize.toNat x) := by
     intro x hx
     exact (hMemAl x (fun h => h.elim (fun h1 => hx (Or.inl h1)) (fun h2 =>
       h2.elim (fun h3 => hx (Or.inr (Or.inr (Or.inr (Or.inl h3)))))
@@ -575,7 +624,13 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
         h2.elim (fun h3 => hx (Or.inr (Or.inl h3)))
           (fun h4 => hx (Or.inr (Or.inr (Or.inl h4)))))))
   have hSysAl : accKey sAlloc (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2) = systemProgId :=
-    (hKeyEq sAlloc 2 (by simp [ms]) hMem0Al).trans hSysKey
+    (hKeyEq sAlloc 2 (by simp [ms]) (fun x hx => hMem0Al x (by
+      rintro (h1 | ⟨_, h2⟩ | h3 | h4 | h5)
+      · exact hx (Or.inl h1)
+      · exact hx (Or.inr (Or.inl h2))
+      · exact hx (Or.inr (Or.inr (Or.inl h3)))
+      · exact hx (Or.inr (Or.inr (Or.inr (Or.inl h4))))
+      · exact hx (Or.inr (Or.inr (Or.inr (Or.inr h5))))))).trans hSysKey
   have hPidDisj0 := serializeTx_nonDup_disj_progId c ms sg ix pid S.bounds (j := 0) (by simp [ms])
     (nonDup_of_local S (j := 0) (by simp))
   have hPidDisj1 := serializeTx_nonDup_disj_progId c ms sg ix pid S.bounds (j := 1) (by simp [ms])
@@ -602,7 +657,7 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
     sysAssignWithSeeds_default_ok hHandAl hSpAlLo hSpAlHi hISys.1 (by omega) hSysAl
       hIRec.1 (by omega) (by omega) (by omega) hAssign
   have hMemAll : MemStackOr s0 post (fun x =>
-      inSpan (pAcc + ABI.accLamportsOffset) 8 x ∨
+      (0 < lamports.toNat ∧ inSpan (pAcc + ABI.accLamportsOffset) 8 x) ∨
       inSpan (rAcc + ABI.accLamportsOffset) 8 x ∨
       inSpan (rAcc + ABI.accDataLenOffset) 8 x ∨
       inSpanNat (AccountView.dataPtr rAcc) recSize.toNat x ∨
@@ -769,8 +824,26 @@ theorem op5_default_custody_core {c : Chain} {pid : Pubkey} {payer record sysPro
           rw [hOP1] at hO
           omega)
     exact hEq.trans hDataLenAl
-  exact ⟨hKindLe, hSysKey, hPayAuth, hRecWrS0, hBal, hNoOv, hPayLPost, hRecLPost,
-    hDataLenPost, hOwnPost.trans hOwnPid, hMemAll⟩
+  have hRecZeroPost : ∀ x, inSpanNat (AccountView.dataPtr rAcc) recSize.toNat x → post.mem x = 0 := by
+    intro x hx
+    have h40 : ABI.accOwnerOffset.toNat = 40 := rfl
+    have hDP1 : (AccountView.dataPtr rAcc).toNat = rAcc.toNat + 88 :=
+      dataPtr_toNat_eq pid S.bounds (j := 1) (by simp)
+        (nonDup_of_local S (j := 1) (by simp))
+    have hOP1 : (AccountView.ownerPtr rAcc).toNat = rAcc.toNat + 40 := by
+      unfold AccountView.ownerPtr
+      rw [u64_add_toNat_noWrap (by omega), h40]
+    refine (hMemAs x (by
+      have hx1 := hx.1
+      rw [hDP1] at hx1
+      rintro (hSt | hO)
+      · omega
+      · have hO2 := hO.2
+        rw [hOP1] at hO2
+        omega)).trans (hRecZeroAl x hx)
+  exact ⟨hKindLe, hSysKey, fun h => ⟨(hPayAuth h).1, (hPayAuth h).2.1⟩, hRecWrS0, hBal, hNoOv,
+    hPayLPost, hRecLPost, hDataLenPost, hOwnPost.trans hOwnPid,
+    fun h => (hPayAuth h).2.2, hRecPreLen0', hRecZeroPost, hMemAll⟩
 
 /-! ### 5. Lift to `Chain` (`commitTx`) -/
 
@@ -804,8 +877,8 @@ theorem op5_default_custody_proved :
   obtain ⟨post, hDisp⟩ := incOk_iff_ok.mp hOk
   have hRun : handleAllocRecord ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
     (dispatch_eq_of_opcode (op := 5) (opcodeInput_of_bounds S.bounds 5 (by omega) hTag)).symm.trans hDisp
-  obtain ⟨hKindLe, hSysKey, hPayAuth, hRecWr, hBal, hNoOv, hPayL, hRecL, hRecDL, hRecOwn, hMemAll⟩ :=
-    op5_default_custody_core S hLen hRun
+  obtain ⟨hKindLe, hSysKey, hPayAuth, hRecWr, hBal, hNoOv, hPayL, hRecL, hRecDL, hRecOwn,
+    _, _, _, hMemAll⟩ := op5_default_custody_core S hLen hRun
   have hRecSizeLe : recSize.toNat ≤ 160 := by
     dsimp only [recSize]
     split
@@ -856,7 +929,7 @@ theorem op5_default_custody_proved :
       unfold AccountView.ownerPtr
       rw [u64_add_toNat_noWrap (by omega), h40]
     dsimp only [ms, recSize, kind] at hRecSizeLe hNot0 hNot1 hP0Lo hP0Hi hP1Lo hP1Hi hDP1 hOP1 ⊢
-    rintro (hSt | hL0 | hL1 | hD1 | hDa1 | hO1)
+    rintro (hSt | ⟨_, hL0⟩ | hL1 | hD1 | hDa1 | hO1)
     · omega
     · apply hNot0
       unfold inSlotFull inSpanNat
@@ -948,5 +1021,178 @@ theorem op5_unsigned_funded_rejects_proved :
     (dispatch_eq_of_opcode (op := 5) (opcodeInput_of_bounds S.bounds 5 (by omega) hTag)).symm.trans hDisp
   obtain ⟨_, _, hPayAuth, _⟩ := op5_default_custody_core S hLen hRun
   exact hNoSg (hPayAuth hPos).1
+
+theorem op5_epoch_inv_facts {c : Chain} {pid : Pubkey} {payer record sysProg : TxAccMeta}
+    {rest : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (S : LocalTxSetup c (payer :: record :: sysProg :: rest) sg ix pid)
+    (hLive : IncLive c (payer :: record :: sysProg :: rest))
+    (hLen : 74 ≤ ix.size) (hTag : byteArrayRead ix 0 = 5)
+    (hOk : incOk c pid (payer :: record :: sysProg :: rest) sg ix = true) :
+    let ms := payer :: record :: sysProg :: rest
+    let c' := runInc c pid ms sg ix
+    let lamports := byteArrayReadU64 ix 2
+    (0 < lamports.toNat → (c.acctOrEmpty payer.key).data.size = 0) ∧
+    (lamports = 0 → c'.accts payer.key = c.accts payer.key) ∧
+    (c.acctOrEmpty record.key).data.size = 0 ∧
+    byteArrayReadU32 (c'.acctOrEmpty record.key).data 0 = 0 ∧
+    (∀ k, k ≠ payer.key → k ≠ record.key → c'.accts k = c.accts k) := by
+  let ms := payer :: record :: sysProg :: rest
+  have hCust := op5_default_custody_proved c pid payer record sysProg rest sg ix S hLive hLen hTag hOk
+  obtain ⟨post, hDisp⟩ := incOk_iff_ok.mp hOk
+  have hRun : handleAllocRecord ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post :=
+    (dispatch_eq_of_opcode (op := 5) (opcodeInput_of_bounds S.bounds 5 (by omega) hTag)).symm.trans hDisp
+  obtain ⟨_, _, _, hRecWr, _, _, _, _, hRecDL, _, hPayDL0, hRecDL0, hRecZero, hMemAll⟩ :=
+    op5_default_custody_core S hLen hRun
+  have hS0Len0 := slot_dataLen_toNat S (j := 0) (by simp)
+  have hS0Len1 := slot_dataLen_toNat S (j := 1) (by simp)
+  have hRunEq : runInc c pid ms sg ix = commitTx c ms sg post := by
+    unfold runInc executeChainTxn
+    change (match Percolator.IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
+      | .ok () post' => commitTx c ms sg post'
+      | .err _ _ => c) = commitTx c ms sg post
+    rw [hDisp]
+  refine ⟨fun hPos => ?_, fun hZ => ?_, ?_, ?_, hCust.2.2.2.2.2.2⟩
+  · have h := congrArg UInt64.toNat (hPayDL0 hPos)
+    dsimp only [ms, List.getElem_cons_zero] at hS0Len0
+    rw [hS0Len0] at h
+    exact h
+  · change (runInc c pid ms sg ix).accts payer.key = c.accts payer.key
+    rw [hRunEq]
+    have hPayNeRec : payer.key ≠ record.key := by
+      have hNd := S.keys
+      simp only [List.map_cons, List.nodup_cons, List.mem_cons] at hNd
+      exact fun hEq => hNd.1 (Or.inl hEq)
+    have hMemFrame0 : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
+        (∀ (i : Nat) (hi : i < ms.length),
+          ((txAccSpecs c ms sg)[i]'(txAccSpecs_length c ms sg ▸ hi)).isDup = false →
+          (ms[i]'hi).key = record.key →
+          ¬ inSlotFull (accPtr ACC_MEM_LO (txAccSpecs c ms sg) i)
+              (c.acctOrEmpty (ms[i]'hi).key).data.size x) →
+        post.mem x = (serializeTx c ms sg ix pid).mem x := by
+      intro x hx hNotIn
+      have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+      have hIRec := serializeTx_slot_info c ms sg ix pid S.bounds (j := 1) (by simp [ms])
+        (nonDup_of_local S (j := 1) (by simp))
+      have hP1Lo := hIRec.1
+      have hP1Hi := hIRec.2.1
+      have hNot1 := hNotIn 1 (by simp [ms]) (nonDup_of_local S (j := 1) (by simp)) rfl
+      simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hNot1 hP1Hi
+      have h72 : ABI.accLamportsOffset.toNat = 72 := rfl
+      have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+      have h40 : ABI.accOwnerOffset.toNat = 40 := rfl
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+      have hDP1 : (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1).toNat + 88 :=
+        dataPtr_toNat_eq pid S.bounds (j := 1) (by simp)
+          (nonDup_of_local S (j := 1) (by simp))
+      have hOP1 : (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1).toNat + 40 := by
+        unfold AccountView.ownerPtr
+        rw [u64_add_toNat_noWrap (by omega), h40]
+      have hRecSizeLe : (if byteArrayRead ix 1 = 0 then EpochPool.size
+          else if byteArrayRead ix 1 = 1 then ReceiptCheckpoint.size
+          else if byteArrayRead ix 1 = 2 then AppliedProposal.size
+          else IncentiveTarget.size).toNat ≤ 160 := by
+        split
+        · decide
+        · split
+          · decide
+          · split
+            · decide
+            · decide
+      apply hMemAll x
+      dsimp only [ms] at hNot1 hP1Lo hP1Hi hDP1 hOP1
+      rintro (hSt | ⟨hPosL, _⟩ | hL1 | hD1 | hDa1 | hO1)
+      · omega
+      · rw [hZ] at hPosL
+        exact Nat.lt_irrefl 0 hPosL
+      · unfold inSpan at hL1
+        have hP1L : (accPtr ACC_MEM_LO (txAccSpecs c (payer :: record :: sysProg :: rest) sg) 1 +
+            ABI.accLamportsOffset).toNat =
+            (accPtr ACC_MEM_LO (txAccSpecs c (payer :: record :: sysProg :: rest) sg) 1).toNat + 72 := by
+          rw [u64_add_toNat_noWrap (by omega), h72]
+        exact hNot1 ⟨by omega, by omega⟩
+      · unfold inSpan at hD1
+        have hP1D : (accPtr ACC_MEM_LO (txAccSpecs c (payer :: record :: sysProg :: rest) sg) 1 +
+            ABI.accDataLenOffset).toNat =
+            (accPtr ACC_MEM_LO (txAccSpecs c (payer :: record :: sysProg :: rest) sg) 1).toNat + 80 := by
+          rw [u64_add_toNat_noWrap (by omega), h80]
+        exact hNot1 ⟨by omega, by omega⟩
+      · have h1 := hDa1.1
+        have h2 := hDa1.2
+        exact hNot1 ⟨by omega, by omega⟩
+      · have h1 := hO1.1
+        have h2 := hO1.2
+        exact hNot1 ⟨by omega, by omega⟩
+    exact commitTx_frame_full (DirtyKeys := fun k => k = record.key)
+      S.bounds hLive hMemFrame0 hPayNeRec
+  · have h := congrArg UInt64.toNat hRecDL0
+    dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hS0Len1
+    rw [hS0Len1] at h
+    exact h
+  · change byteArrayReadU32 ((runInc c pid ms sg ix).acctOrEmpty record.key).data 0 = 0
+    rw [hRunEq]
+    by_cases hAlive : post.readU64
+        (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1 + ABI.accLamportsOffset) = 0
+    · have hDead := commitTx_slot_reaped c ms sg post hRecWr (j := 1) (by simp [ms]) rfl
+        (nonDup_of_local S (j := 1) (by simp)) hAlive
+      unfold Chain.acctOrEmpty
+      rw [hDead]
+      change byteArrayReadU32 ByteArray.empty 0 = 0
+      decide
+    · have hL := commitTx_slot_live c ms sg post hRecWr (j := 1) (by simp [ms]) rfl
+        (nonDup_of_local S (j := 1) (by simp)) hAlive
+      unfold Chain.acctOrEmpty
+      rw [hL]
+      simp only [readChainAcctFromSlot]
+      have hRecDL' : post.readU64
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1 + ABI.accDataLenOffset) =
+          if byteArrayRead ix 1 = 0 then EpochPool.size
+          else if byteArrayRead ix 1 = 1 then ReceiptCheckpoint.size
+          else if byteArrayRead ix 1 = 2 then AppliedProposal.size
+          else IncentiveTarget.size := hRecDL
+      rw [hRecDL']
+      have hRecSizeGe4 : 4 ≤ (if byteArrayRead ix 1 = 0 then EpochPool.size
+          else if byteArrayRead ix 1 = 1 then ReceiptCheckpoint.size
+          else if byteArrayRead ix 1 = 2 then AppliedProposal.size
+          else IncentiveTarget.size).toNat := by
+        split
+        · decide
+        · split
+          · decide
+          · split
+            · decide
+            · decide
+      have hI1 := serializeTx_slot_info c ms sg ix pid S.bounds (j := 1) (by simp [ms])
+        (nonDup_of_local S (j := 1) (by simp))
+      have h1_1 := hI1.1
+      have h2_1 := hI1.2.1
+      have hDP1 : (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1).toNat + 88 :=
+        dataPtr_toNat_eq pid S.bounds (j := 1) (by simp)
+          (nonDup_of_local S (j := 1) (by simp))
+      have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+      have hByte0 (k : Nat) (hk : k < 4) :
+          byteArrayRead (readByteArray post
+            (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))
+            (if byteArrayRead ix 1 = 0 then EpochPool.size
+             else if byteArrayRead ix 1 = 1 then ReceiptCheckpoint.size
+             else if byteArrayRead ix 1 = 2 then AppliedProposal.size
+             else IncentiveTarget.size).toNat) k = 0 := by
+        rw [byteArrayRead_readByteArray _ _ _ _ (by omega)]
+        apply hRecZero
+        unfold inSpanNat
+        have hK : (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) +
+            UInt64.ofNat k).toNat =
+            (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)).toNat + k := by
+          rw [u64_add_toNat_noWrap (by
+            rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+            omega), UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+        dsimp only [ms] at h1_1 h2_1 hDP1 hK ⊢
+        omega
+      unfold byteArrayReadU32
+      rw [hByte0 0 (by decide), hByte0 1 (by decide), hByte0 2 (by decide), hByte0 3 (by decide)]
+      rfl
 
 end Percolator.Incentives.Proofs

@@ -5,7 +5,7 @@ SPL reward-minting and governance-parameterized emissions companion program -- s
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
 `38680` bytes, SHA-256 `4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5`).
 
-- **Audit Statements (READ THIS -- 597L, zero proof/verify/core imports):**
+- **Audit Statements (READ THIS -- 820L < 932L Impl, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)
 - **Executable ABI Suite (24 real-entrypoint `#guard`s, all opcodes `0..8` + rejects):**
   [`Percolator/Incentives/Abi/Incentives.lean`](Abi/Incentives.lean)
@@ -15,18 +15,28 @@ SPL reward-minting and governance-parameterized emissions companion program -- s
   - [`IncentivesAdmin.lean`](Proofs/IncentivesAdmin.lean) -- Ops `0, 1, 4` + Unknown
   - [`IncentivesClose.lean`](Proofs/IncentivesClose.lean) -- Ops `6, 7, 8` (drain, alias, veto)
   - [`IncentivesLiveCap.lean`](Proofs/IncentivesLiveCap.lean) -- live-chain `GlobalIssuanceCap` + 2-target `*NV`
+  - [`IncentivesAdminArmsNV.lean`](Proofs/IncentivesAdminArmsNV.lean) -- Op 4 Kind-1 + Op 8 Kind-0/1 `*NV`s
   - [`IncentivesAdminNV.lean`](Proofs/IncentivesAdminNV.lean) -- Half 1 `*NV`s + `incentives_admin_complete`
   - [`IncentivesOp5SysCpi.lean`](Proofs/IncentivesOp5SysCpi.lean) -- System Allocate/Assign CPI kit
   - [`IncentivesOp5Custody.lean`](Proofs/IncentivesOp5Custody.lean) -- Op `5` custody, signer, frame
   - [`IncentivesClaim.lean`](Proofs/IncentivesClaim.lean) -- Ops `2, 5` universal proofs
   - [`IncentivesClaimOp3.lean`](Proofs/IncentivesClaimOp3.lean) -- Op `3` SPL MintTo CPI
+  - [`IncentivesClaimFwdPrefix.lean`](Proofs/IncentivesClaimFwdPrefix.lean) -- Op `3` pre-CPI forward walk
+  - [`IncentivesClaimFwd.lean`](Proofs/IncentivesClaimFwd.lean) -- `Op3ClaimEpochForward` + `*NV`
   - [`IncentivesCpiFwdHelpers.lean`](Proofs/IncentivesCpiFwdHelpers.lean) -- CPI forward kit
   - [`IncentivesOp2NV.lean`](Proofs/IncentivesOp2NV.lean) -- Op `2` `*NV` witness
   - [`IncentivesOp3NV.lean`](Proofs/IncentivesOp3NV.lean) -- Op `3` SPL MintTo `*NV` witness
   - [`IncentivesOp5Alloc.lean`](Proofs/IncentivesOp5Alloc.lean) -- Op `5` PDA prefix unpack
+  - [`IncentivesOp5Step0.lean`](Proofs/IncentivesOp5Step0.lean) -- Op `5` System Transfer CPI
   - [`IncentivesOp5Step1.lean`](Proofs/IncentivesOp5Step1.lean) -- Op `5` System Allocate CPI
   - [`IncentivesOp5NV.lean`](Proofs/IncentivesOp5NV.lean) -- Op `5` funded Transfer+Assign `*NV`
   - [`IncentivesClaimNV.lean`](Proofs/IncentivesClaimNV.lean) -- Half 2 `*NV` aggregator
+  - [`IncentivesEpochInvOps.lean`](Proofs/IncentivesEpochInvOps.lean) -- `EpochCapSumInv` math + Op 0 (both paths)
+  - [`IncentivesEpochInvStepOps.lean`](Proofs/IncentivesEpochInvStepOps.lean) -- `EpochCapSumInv` Ops `1, 2, 3`
+  - [`IncentivesEpochInvOp4.lean`](Proofs/IncentivesEpochInvOp4.lean) -- `EpochCapSumInv` Ops `4, 5`
+  - [`IncentivesEpochInvOp68.lean`](Proofs/IncentivesEpochInvOp68.lean) -- `EpochCapSumInv` Ops `6, 7, 8`
+  - [`IncentivesEpochInvSteps.lean`](Proofs/IncentivesEpochInvSteps.lean) -- `EpochCapSumInv` Op 1 & Op 4 steps
+  - [`IncentivesEpochInv.lean`](Proofs/IncentivesEpochInv.lean) -- inductive `EpochCapSumInv` over Ops `0..8`
   - [`Incentives.lean`](Proofs/Incentives.lean) -- master `incentives_all_complete` + audit
 
 ---
@@ -92,39 +102,47 @@ lake build --wfail \
    submitting transactions within the relevant slot windows.
 3. **Counterparty Risk:** `IncentivesModule` trusts pinned `govProgram`/`govRealm` proposal flags, per-target
    `receiptProgram` account fields (`shares`, `pendingShares`, `startSlot`, `reqSlot`), and the SPL `mint`. Even if
-   external governance schedules max weights or a receipt program inflates shares, `GlobalIssuanceCap` proves over
-   live chain accounts of any `(cfgKey, epoch)` (`cfg` and pairs `(tp.1, tp.2) ∈ pools` with distinct target keys
-   `(pools.map Prod.fst).Nodup`, live on `c`, owned by `pid`, at canonical `["inct", cfgKey, t.targetKey]` /
+   external governance schedules max weights or cuts weights in later epochs or a receipt program inflates shares,
+   **`EpochCapSumInv`** proves inductively over real `Percolator.IncentivesModule.dispatch` from Genesis (`Op 0`, both
+   `ix.size = 113` and multi-target `ix.size > 113`, for `pid ≠ systemProgId` with no pre-existing targets or pools of
+   `cfg`), across monotonic slot advances (`c.slot ≤ slot'`) and ALL dispatch opcodes `0..8` plus unknown/empty
+   opcodes, that `EpochCapState c pid cfgKey epoch targets pools` is preserved (monotonically extending `pools`) and
+   unconditionally implies `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint` and
+   `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint` — even after folded weight cuts in subsequent epochs (`cur > epoch`)
+   because pool caps are immutable once opened by `Op 1`. Complementarily, **`GlobalIssuanceCap`** proves the direct
+   live-chain snapshot bound for any `(c, pid, cfgKey, epoch, pools)` (`cfg` and distinct pairs `(tp.1, tp.2) ∈ pools`
+   with `(pools.map Prod.fst).Nodup`, live on `c`, owned by `pid`, at canonical `["inct", cfgKey, t.targetKey]` /
    `["incp", tp.1, epoch]` PDAs, with `t.cfg = cfgKey`, `p.cfg = cfgKey`, `p.epoch = epoch`, `p.target = tp.1`,
-   lifecycle cap `p.epochMintCap ≤ base * tgtBound t / 10_000` established by Op 1 and immune to subsequent Op 4 `bps`
-   updates, `p.totalMinted ≤ p.epochMintCap` maintained by Op 3, and `Σ tgtBound ≤ cfg.weightReserve ≤ BPS_DEN`
-   established at birth by Op 0 and conserved by Ops 4 & 8) that unconditionally
-   `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint` and `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`; whenever
-   `bps ≤ BPS_DEN` (`10_000`) and each pool's stored cap also satisfies the current-schedule opening snapshot
-   `p.epochMintCap ≤ budget * effW / 10_000`, both sums are tightly bounded by `budget := base * bps / 10_000 ≤ base`. Paired with live 2-target PDA witness `GlobalIssuanceCapNV`;
-   `Op 3` enforces single-claim per checkpoint.
+   `p.epochMintCap ≤ base * tgtBound t / 10_000`, `p.totalMinted ≤ p.epochMintCap`, and
+   `Σ tgtBound ≤ cfg.weightReserve ≤ BPS_DEN`) giving `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint`,
+   `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`, and whenever `bps ≤ BPS_DEN` (`10_000`) and
+   `p.epochMintCap ≤ budget * effW / 10_000`, the tighter bound `budget := base * bps / 10_000 ≤ base` (paired with live
+   2-target PDA witness `GlobalIssuanceCapNV`). `Op 3` enforces single-claim per checkpoint and `Op3ClaimEpochForward`
+   proves forward liveness for valid settled claims.
 
 ---
 
 ## Formally Verified Promises (`Audit/Incentives.lean`, `incentives_all_complete`)
 
-Every live opcode `0..8`, live-chain `GlobalIssuanceCap`, and unknown/empty opcodes have a universal promise paired
-with concrete `*NV` witnesses (12 `*NV` witnesses across all 11 rows, including dedicated Kind-2 + Kind-0 Op 4 `*NV`s,
-with `isCanonicalIncPda` binding both `tryFindPda` canonicality and exact SHA-256 `pdaDerive`):
+Every live opcode `0..8`, Op 3 forward claim liveness, live-chain `GlobalIssuanceCap`, inductive dispatch-invariant
+`EpochCapSumInv`, and unknown/empty opcodes have universal promises paired with 16 concrete `*NV` witnesses (including
+Op 4 Kind-0/1/2, Op 8 Kind-0/1/2, and Op 3 forward `*NV`s, with `isCanonicalIncPda` verified by `tryFindPda`):
 
 | # | Op | Promise | NV | Proved Guarantee Over Real `IncentivesModule.dispatch` |
 |---|---|---|---|---|
 | 1 | Op 0 | `Op0InitIncentives` | `*NV` | Bwd: signer, `["incm",cfg]` PDA mint auth, `reserve=0`, frame. Fwd reject. |
 | 2 | Op 1 | `Op1InitEpochPool` | `*NV` | Bwd: `t0.cfg`, `["incp"]` PDA, `p'.cfg/ep/tgt`, `cap≤base*bnd/1e4`. Fwd. |
-| 3 | Op 2 | `Op2SubmitReceipt` | `*NV` | Bwd: `t0/p0` cfg/tgt, `["inct"]/["incc"]` PDAs, `k'.cfg/rcpt`, `delta`. |
-| 4 | Op 3 | `Op3ClaimEpoch` | `*NV` | Bwd: exact payout, SPL supply+dest custody, frame. Fwd `∀cpiH` reject. |
-| 5 | Op 4 | `Op4ApplyGovProposal` | `2*NV` | Bwd: `["inca"]` PDA, K0 `["inct"]` PDA & `t'` fields, reserve (K2+K0). |
-| 6 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
-| 7 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
-| 8 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
-| 9 | Op 8 | `Op8VetoPendingActivation` | `*NV` | Bwd: zeroes pending, conserves reserve & `tgt`, frame. Fwd reject. |
-| 10 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c,pid,cfg,ep,pools)`: lifecycle `≤base≤term` + snap `≤budget`. |
-| 11 | `≥9,∅` | `UnknownOpcodeRejects` | `*NV` | Fwd (`AgaveTxBounds`): empty `ix` or `op ≥ 9` rejects unchanged. |
+| 3 | Op 2 | `Op2SubmitReceipt` | `*NV` | Bwd: `t0/p0` cfg/tgt, `["inct"]/["incc"]`, `k'.cfg/rcpt/owner`, `delta`. |
+| 4 | Op 3 | `Op3ClaimEpoch` | `*NV` | Bwd: `owner=pid`, `["incm"]` PDA, payout, SPL custody, frame. Fwd reject. |
+| 5 | Op 3 | `Op3ClaimEpochForward` | `*NV` | Fwd: settled unclaimed valid claim succeeds, mints `payout`, frames. |
+| 6 | Op 4 | `Op4ApplyGovProposal` | `3*NV` | Bwd: `owner=pid`, `["inca"]`, K0 `["inct"]`/fields, K1 `t0.cfg`, res. |
+| 7 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
+| 8 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
+| 9 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
+| 10 | Op 8 | `Op8VetoPendingActivation` | `3*NV` | Bwd: `owner=pid`, K0 `["inct"]`, K1 `t0.cfg`, reserve. Fwd reject. |
+| 11 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c,pid,cfg,ep,pools)`: `≤base≤term` + snapshot `≤budget`. |
+| 12 | All | `EpochCapSumInv` | -- | Inductive Op 0 (both paths) + slot + ALL ops `0..8`: `Σ cap,minted≤base`. |
+| 13 | `≥9,∅` | `UnknownOpcodeRejects` | `*NV` | Fwd (`AgaveTxBounds`): empty `ix` or `op ≥ 9` rejects unchanged. |
 
 ---
 
@@ -139,16 +157,18 @@ SHA-256/Ed25519 off-curve PDAs (`incAuthKey` bump 254, target/pool/chk/applied b
 
 ## Honest Trust Assumptions & Scope Boundaries
 
-1. **Backward vs Forward Scope:** Positive state transitions are **backward** (`incOk → post`), proving that every
-   succeeding execution satisfies all safety, custody, conservation, and frame invariants. Explicit negative clauses
-   (unsigned, wrong epoch, expired, replay, bad kind, alias, unknown op) are **forward** (`Bad → incRejects`), and
-   paired `*NV` concrete witnesses rule out vacuous `False → P` on every opcode.
+1. **Backward vs Forward Scope:** Most positive state transitions are **backward** (`incOk → post`), proving that every
+   succeeding execution satisfies all safety, custody, conservation, and frame invariants. **`Op3ClaimEpochForward`**
+   additionally proves **forward liveness** for valid settled claims (paired with `Op3ClaimEpochForwardNV`). Explicit
+   negative clauses (unsigned, wrong epoch, expired, replay, bad kind, alias, unknown op) are **forward**
+   (`Bad → incRejects`), and 16 paired `*NV` concrete witnesses rule out vacuous `False → P` on every opcode.
 2. **`ClockSysvar`:** Agave's Clock sysvar faithfully reports `c.slot`.
-3. **Classic SPL Token v1 & System Program (`defaultCpiHandler`):** Op 3 SPL custody and Op 5 Transfer/Allocate/Assign
-   custody & frame hold under `defaultCpiHandler`. Op 3 pre-CPI rejections and Op 5 System-only CPI targets hold
-   universally for **every** `cpiH : VerifyCpiHandler`.
-4. **Account Distinctness (`LocalTxSetup` vs `AgaveTxBounds`):** Positive ops assume distinct keys (`LocalTxSetup`).
-   Alias-reject (`Op 6`, `Op 7`) and `UnknownOpcodeRejects` use weaker `AgaveTxBounds` (allowing duplicate keys).
-5. **Op 0 Genesis-Target Loop:** `Op0InitIncentives` covers the `ix.size = 113` (`weightReserve = 0`) base path.
-   Multi-target genesis loops (`ix.size > 113`) are outside `Op0InitIncentives` and share `handleInitIncentives`.
+3. **Classic SPL Token v1 & System Program (`defaultCpiHandler`):** Op 3 SPL custody/liveness and Op 5
+   Transfer/Allocate/Assign custody & frame hold under `defaultCpiHandler`. Op 3 pre-CPI rejections and Op 5
+   System-only CPI targets hold universally for **every** `cpiH : VerifyCpiHandler`.
+4. **Account Distinctness (`LocalTxSetup` vs `AgaveTxBounds`):** Positive ops and `EpochCapSumInv` assume distinct
+   keys (`LocalTxSetup`). Alias-reject (`Op 6`, `Op 7`) and `UnknownOpcodeRejects` use weaker `AgaveTxBounds` (allowing
+   duplicate keys).
+5. **Op 0 Genesis-Target Loop:** `Op0InitIncentives` covers the `ix.size = 113` (`weightReserve = 0`) base path, while
+   `EpochCapSumInv` proves genesis preservation across **both** `ix.size = 113` and multi-target `ix.size > 113`.
 6. **Compiler & Runtime TCB:** Lean-to-sBPF lowering, Agave runtime syscalls, and consensus lie outside `LeanSVM`.

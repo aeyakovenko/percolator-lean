@@ -310,6 +310,92 @@ def GlobalIssuanceCap : Prop :=
       budget ≤ base ∧
       (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ budget)
 
+/-- Dispatch-invariant live-chain state for one `(pid, cfgKey, epoch)`:
+    tracks every live `IncentiveTarget` (`targets`) and every live `EpochPool` of `(cfgKey, epoch)`
+    (`pools`) owned by `pid ≠ systemProgId`, proving `Σ_{tp ∈ pools} p.epochMintCap ≤ base` (and
+    `Σ_{tp ∈ pools} p.totalMinted ≤ base ≤ cfg.terminalEpochMint`) across ALL opcodes `0..8`, even
+    after folded weight cuts in subsequent epochs (`cur > epoch`). -/
+def EpochCapState (c : Chain) (pid cfgKey : Pubkey) (epoch : UInt64)
+    (targets : List Pubkey) (pools : List (Pubkey × Pubkey)) : Prop :=
+  let cfg := cfgOf c cfgKey
+  let base := incBaseMint cfg.initEpochMint.toNat cfg.rampStep.toNat
+    cfg.terminalEpochMint.toNat epoch.toNat
+  pid ≠ systemProgId ∧
+  (c.accts cfgKey).isSome ∧ (c.acctOrEmpty cfgKey).owner = pid ∧
+  (c.acctOrEmpty cfgKey).data.size = IncentiveConfig.size.toNat ∧
+  cfg.magic = INC_CFG_MAGIC ∧ 0 < cfg.epochLenSlots.toNat ∧
+  cfg.initEpochMint.toNat ≤ cfg.terminalEpochMint.toNat ∧
+  cfg.weightReserve.toNat ≤ BPS_DEN.toNat ∧
+  targets.Nodup ∧
+  (∀ tk ∈ targets,
+    (c.accts tk).isSome ∧ (c.acctOrEmpty tk).owner = pid ∧
+    (c.acctOrEmpty tk).data.size = IncentiveTarget.size.toNat ∧
+    (tgtOf c tk).magic = INC_TARGET_MAGIC ∧ (tgtOf c tk).cfg = cfgKey) ∧
+  (∀ tk, (c.acctOrEmpty tk).owner = pid → (c.acctOrEmpty tk).data.size = IncentiveTarget.size.toNat →
+    (tgtOf c tk).magic = INC_TARGET_MAGIC → (tgtOf c tk).cfg = cfgKey → tk ∈ targets) ∧
+  (targets.map fun tk => tgtBound (tgtOf c tk)).sum ≤ cfg.weightReserve.toNat ∧
+  (pools.map Prod.fst).Nodup ∧ (pools.map Prod.snd).Nodup ∧
+  (∀ tp ∈ pools,
+    (c.accts tp.2).isSome ∧ (c.acctOrEmpty tp.2).owner = pid ∧
+    (c.acctOrEmpty tp.2).data.size = EpochPool.size.toNat ∧
+    (poolOf c tp.2).magic = INC_POOL_MAGIC ∧
+    (poolOf c tp.2).cfg = cfgKey ∧ (poolOf c tp.2).epoch = epoch ∧
+    (poolOf c tp.2).target = tp.1 ∧
+    isCanonicalIncPda TAG_INC_POOL tp.1 (u64ToLeBytes epoch) pid tp.2 ∧
+    (poolOf c tp.2).totalMinted.toNat ≤ (poolOf c tp.2).epochMintCap.toNat) ∧
+  (∀ pk, (c.acctOrEmpty pk).owner = pid → (c.acctOrEmpty pk).data.size = EpochPool.size.toNat →
+    (poolOf c pk).magic = INC_POOL_MAGIC → (poolOf c pk).cfg = cfgKey →
+    (poolOf c pk).epoch = epoch → ((poolOf c pk).target, pk) ∈ pools) ∧
+  (c.slot.toNat < cfg.genesisSlot.toNat ∨
+    (c.slot.toNat - cfg.genesisSlot.toNat) / cfg.epochLenSlots.toNat < epoch.toNat →
+    pools = []) ∧
+  (cfg.genesisSlot.toNat ≤ c.slot.toNat →
+    (c.slot.toNat - cfg.genesisSlot.toNat) / cfg.epochLenSlots.toNat = epoch.toNat →
+    ∀ tp ∈ pools,
+      let t := tgtOf c tp.1
+      (0 < (poolOf c tp.2).epochMintCap.toNat → tp.1 ∈ targets) ∧
+      (poolOf c tp.2).epochMintCap.toNat ≤
+        base * (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat / 10_000) ∧
+  (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ base
+
+/-- Dispatch-invariant global epoch issuance cap (`EpochCapSumInv`):
+    1. Genesis (`Op 0`, both `ix.size = 113` and multi-target `ix.size > 113`) establishes `EpochCapState`
+       with `pools = []` for every `epoch` whenever `pid ≠ systemProgId` and `cfg` has no pre-existing
+       targets or pools.
+    2. Monotonic slot advance preserves `EpochCapState`.
+    3. Every `Percolator.IncentivesModule.dispatch` transaction (ALL opcodes `0..8` and unknown/empty)
+       preserves `EpochCapState` (monotonically extending `pools`).
+    4. Soundness: every `EpochCapState` implies `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint`
+       and `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`. -/
+def EpochCapSumInv : Prop :=
+  (∀ c pid cfg mint tokProg rest sg ix epoch,
+    let ms := cfg :: mint :: tokProg :: rest
+    pid ≠ systemProgId → LocalTxSetup c ms sg ix pid → IncLive c ms →
+    113 ≤ ix.size → byteArrayRead ix 0 = 0 → incOk c pid ms sg ix = true →
+    (∀ tk, (c.acctOrEmpty tk).owner = pid → (c.acctOrEmpty tk).data.size = IncentiveTarget.size.toNat →
+      (tgtOf c tk).magic = INC_TARGET_MAGIC → (tgtOf c tk).cfg ≠ cfg.key) →
+    (∀ pk, (c.acctOrEmpty pk).owner = pid → (c.acctOrEmpty pk).data.size = EpochPool.size.toNat →
+      (poolOf c pk).magic = INC_POOL_MAGIC → (poolOf c pk).cfg ≠ cfg.key) →
+    ∃ targets, EpochCapState (runInc c pid ms sg ix) pid cfg.key epoch targets []) ∧
+  (∀ c pid cfgKey epoch targets pools slot',
+    EpochCapState c pid cfgKey epoch targets pools → c.slot.toNat ≤ slot'.toNat →
+    EpochCapState { c with slot := slot' } pid cfgKey epoch targets pools) ∧
+  (∀ c pid cfgKey epoch targets pools ms sg ix,
+    EpochCapState c pid cfgKey epoch targets pools →
+    LocalTxSetup c ms sg ix pid → IncLive c ms →
+    ∃ targets' pools',
+      EpochCapState (runInc c pid ms sg ix) pid cfgKey epoch targets' pools' ∧
+      (∀ tp ∈ pools, tp ∈ pools')) ∧
+  (∀ c pid cfgKey epoch targets pools,
+    EpochCapState c pid cfgKey epoch targets pools →
+    let cfg := cfgOf c cfgKey
+    let base := incBaseMint cfg.initEpochMint.toNat cfg.rampStep.toNat
+      cfg.terminalEpochMint.toNat epoch.toNat
+    (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ base ∧
+    base ≤ cfg.terminalEpochMint.toNat ∧
+    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ base ∧
+    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ cfg.terminalEpochMint.toNat)
+
 /-- Unknown opcodes (`ix.size = 0 ∨ 9 ≤ op`) unconditionally reject under `AgaveTxBounds`. -/
 def UnknownOpcodeRejects : Prop :=
   ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix → (ix.size = 0 ∨ 9 ≤ (byteArrayRead ix 0).toNat) →
@@ -408,6 +494,55 @@ def Op3ClaimEpoch : Prop :=
     (owner.key ∉ sg ∨ k0.owner ≠ owner.key ∨ k0.hasClaimed ≠ 0 ∨ k0.epochScore = 0 ∨
       c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat) →
     ¬ Contract.succeeded (incDispatchWith c pid ms sg ix cpiH))
+
+/-- Op 3 Forward Liveness (`Op3ClaimEpochForward`): for a settled epoch and valid unclaimed
+    checkpoint + classic SPL mint/dest + PDA mint authority, `Op 3` unconditionally SUCCEEDS under
+    real `Percolator.IncentivesModule.dispatch` + `defaultCpiHandler`, minting exact `payout` to
+    `destTok`, setting `hasClaimed = 1`, updating `totalMinted`, and framing all other accounts. -/
+def Op3ClaimEpochForward : Prop :=
+  ∀ c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix,
+    let ms := cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest
+    let c0 := cfgOf c cfg.key
+    let p0 := poolOf c pool.key
+    let k0 := chkOf c chk.key
+    let m0 := c.acctOrEmpty mint.key
+    let d0 := c.acctOrEmpty destTok.key
+    let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
+    (c.acctOrEmpty cfg.key).owner = pid → (c.acctOrEmpty cfg.key).data.size = 208 →
+    c0.magic = INC_CFG_MAGIC →
+    (c.acctOrEmpty pool.key).owner = pid → (c.acctOrEmpty pool.key).data.size = 104 →
+    p0.magic = INC_POOL_MAGIC → metaIsWritable ms pool.key = true →
+    (c.acctOrEmpty chk.key).owner = pid → (c.acctOrEmpty chk.key).data.size = 160 →
+    k0.magic = INC_CHK_MAGIC → metaIsWritable ms chk.key = true →
+    owner.key ∈ sg → tokProg.key = splTokenProgId →
+    p0.cfg = cfg.key → p0.target = k0.target → k0.cfg = cfg.key →
+    k0.owner = owner.key → c0.mint = mint.key →
+    p0.epoch.toNat * c0.epochLenSlots.toNat < 2 ^ 64 →
+    c0.genesisSlot.toNat + p0.epoch.toNat * c0.epochLenSlots.toNat +
+      c0.epochLenSlots.toNat + c0.epochLenSlots.toNat / 2 < 2 ^ 64 →
+    incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ≤ c.slot.toNat →
+    k0.lastEpoch = p0.epoch → k0.hasClaimed = 0 →
+    0 < k0.epochScore.toNat → 0 < p0.totalScore.toNat → 0 < p0.epochMintCap.toNat →
+    p0.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat →
+    payout < 2 ^ 64 → p0.totalMinted.toNat + payout ≤ p0.epochMintCap.toNat →
+    metaIsWritable ms mint.key = true → metaIsWritable ms destTok.key = true →
+    m0.owner = splTokenProgId → m0.data.size = 82 → m0.executable = false →
+    d0.owner = splTokenProgId → d0.data.size = 165 → d0.executable = false →
+    splMintInit m0 = 1 → splMintAuthOpt m0 = 1 → splMintAuth m0 = incAuth.key →
+    byteArrayRead d0.data 108 = 1 → byteArrayReadPubkey d0.data 0 = mint.key →
+    pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg.key c0.pdaBump) (pubkeyToBytes pid) =
+      pubkeyToBytes incAuth.key →
+    Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true →
+    (splMintSupply m0).toNat + payout < 2 ^ 64 →
+    d0.splAmount.toNat + payout < 2 ^ 64 →
+    let c' := runInc c pid ms sg ix
+    incOk c pid ms sg ix = true ∧
+    (chkOf c' chk.key).hasClaimed = 1 ∧
+    (poolOf c' pool.key).totalMinted.toNat = p0.totalMinted.toNat + payout ∧
+    (splMintSupply (c'.acctOrEmpty mint.key)).toNat = (splMintSupply m0).toNat + payout ∧
+    (c'.acctOrEmpty destTok.key).splAmount.toNat = d0.splAmount.toNat + payout ∧
+    (∀ k, k ≠ pool.key → k ≠ chk.key → k ≠ mint.key → k ≠ destTok.key → c'.accts k = c.accts k)
 
 /-- Op 5 (`AllocRecord`, System CPI): System-only CPI targets (`∀ cpiH`), pre-CPI reject (`∀ cpiH`),
     plus under `defaultCpiHandler`: funded-payer signer authorization, exact lamport conservation,
@@ -619,6 +754,37 @@ def Op3ClaimEpochNV : Prop :=
     (EpochPool.readBytes p0.data).totalMinted.toNat < (EpochPool.readBytes p'.data).totalMinted.toNat ∧
     (splMintSupply m0).toNat < (splMintSupply m').toNat ∧
     d0.splAmount.toNat < d'.splAmount.toNat ∧ incRejects c pid ms [] ix
+def Op3ClaimEpochForwardNV : Prop :=
+  ∃ c pid cfg pool chk owner mint destTok incAuth p0 m0 d0,
+    let ms := [⟨cfg, false⟩, ⟨pool, true⟩, ⟨chk, true⟩, ⟨owner, false⟩,
+      ⟨mint, true⟩, ⟨destTok, true⟩, ⟨incAuth, false⟩, ⟨splTokenProgId, false⟩]
+    let ix : ByteArray := ⟨#[3]⟩
+    let c0 := cfgOf c cfg
+    let p := poolOf c pool
+    let k := chkOf c chk
+    let payout := k.epochScore.toNat * p.epochMintCap.toNat / p.totalScore.toNat
+    LocalTxSetup c ms [owner] ix pid ∧ IncLive c ms ∧
+    c.accts pool = some p0 ∧ c.accts mint = some m0 ∧ c.accts destTok = some d0 ∧
+    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty cfg).data.size = 208 ∧
+    c0.magic = INC_CFG_MAGIC ∧
+    (c.acctOrEmpty pool).owner = pid ∧ (c.acctOrEmpty pool).data.size = 104 ∧
+    p.magic = INC_POOL_MAGIC ∧
+    (c.acctOrEmpty chk).owner = pid ∧ (c.acctOrEmpty chk).data.size = 160 ∧
+    k.magic = INC_CHK_MAGIC ∧
+    p.cfg = cfg ∧ p.target = k.target ∧ k.cfg = cfg ∧ k.owner = owner ∧ c0.mint = mint ∧
+    incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p.epoch.toNat ≤ c.slot.toNat ∧
+    k.lastEpoch = p.epoch ∧ k.hasClaimed = 0 ∧ 0 < payout ∧
+    p.totalMinted.toNat + payout ≤ p.epochMintCap.toNat ∧
+    p.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat ∧
+    pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg c0.pdaBump) (pubkeyToBytes pid) =
+      pubkeyToBytes incAuth ∧
+    Ed25519.isOffCurveBytes (pubkeyToBytes incAuth) = true ∧
+    incOk c pid ms [owner] ix = true ∧
+    (chkOf (runInc c pid ms [owner] ix) chk).hasClaimed = 1 ∧
+    (poolOf (runInc c pid ms [owner] ix) pool).totalMinted.toNat = p.totalMinted.toNat + payout ∧
+    (splMintSupply ((runInc c pid ms [owner] ix).acctOrEmpty mint)).toNat =
+      (splMintSupply m0).toNat + payout ∧
+    ((runInc c pid ms [owner] ix).acctOrEmpty destTok).splAmount.toNat = d0.splAmount.toNat + payout
 def Op5AllocRecordNV : Prop :=
   ∃ c pid payer record ixGood ixBad post p0 p' r',
     let ms := [⟨payer, true⟩, ⟨record, true⟩, ⟨systemProgId, false⟩]
@@ -647,7 +813,8 @@ def Op5AllocRecordNV : Prop :=
   GlobalIssuanceCap ∧ GlobalIssuanceCapNV ∧ UnknownOpcodeRejects ∧ UnknownOpcodeRejectsNV
 @[irreducible] def IncentivesClaimPromises : Prop :=
   Op2SubmitReceipt ∧ Op2SubmitReceiptNV ∧ Op3ClaimEpoch ∧ Op3ClaimEpochNV ∧
-  Op5AllocRecord ∧ Op5AllocRecordNV
-@[irreducible] def IncentivesAllPromises : Prop := IncentivesAdminPromises ∧ IncentivesClaimPromises
+  Op3ClaimEpochForward ∧ Op3ClaimEpochForwardNV ∧ Op5AllocRecord ∧ Op5AllocRecordNV
+@[irreducible] def IncentivesAllPromises : Prop :=
+  IncentivesAdminPromises ∧ IncentivesClaimPromises ∧ EpochCapSumInv
 
 end Percolator.Incentives.Audit

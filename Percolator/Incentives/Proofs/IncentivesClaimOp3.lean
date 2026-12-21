@@ -90,7 +90,7 @@ private theorem op3_mid_header_mem {c : Chain} {pid : Pubkey}
         (Ne.symm hEq1) (nonDup_of_local S (j := 1) (by simp)) (nonDup_of_local S hj)
         ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
 
-private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
+theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
     {cfg pool chk owner mint destTok incAuth tokProg : TxAccMeta} {rest : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {mid post : SvmState} {payout : UInt64} {bump : UInt8}
     (S : LocalTxSetup c (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest)

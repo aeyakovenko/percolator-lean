@@ -246,6 +246,8 @@ theorem sysAllocWithSeeds_default_ok {sysProg rec : AccountView} {space seeds se
     s'.callerSlotOrigDataLens = s.callerSlotOrigDataLens ∧
     SplTokenSpecs.accCallerWritable s rec = true ∧
     s'.readU64 (rec + ABI.accDataLenOffset) = space ∧
+    s.readU64 (rec + ABI.accDataLenOffset) = 0 ∧
+    (∀ x, inSpanNat (AccountView.dataPtr rec) space.toNat x → s'.mem x = 0) ∧
     MemStackOr s s' (fun x =>
       inSpan (rec + ABI.accDataLenOffset) 8 x ∨ inSpanNat (AccountView.dataPtr rec) space.toNat x) := by
   unfold Token2022.systemAllocateWithSeeds Token2022.writeSignerGroup at hRun
@@ -366,7 +368,7 @@ theorem sysAllocWithSeeds_default_ok {sysProg rec : AccountView} {space seeds se
   have hLam8 : rec + ABI.accLamportsOffset + 8 = rec + ABI.accDataLenOffset := by
     rw [u64_add_assoc]
     rfl
-  obtain ⟨_, hCalleeWr, _, hOwnZero, _, _, _, hFr⟩ :=
+  obtain ⟨_, hCalleeWr, hPreLen0, hOwnZero, _, _, hZeroData, hFr⟩ :=
     defaultCpiHandler_systemAllocate_frame_ok s₈.mem propMem inv _ [] hProgSys
       (by
         rw [hInvDL]
@@ -467,6 +469,88 @@ theorem sysAllocWithSeeds_default_ok {sysProg rec : AccountView} {space seeds se
     exact (readU64_eq_of_memEqRange (s1 := s') (s2 := { s₈ with mem := propMem })
       (by svm_frame_arith) hInMem).trans
       ((memReadU64_eq_readU64 { s₈ with mem := propMem } (rec + ABI.accDataLenOffset)).symm.trans hLenProp)
+  have hInfoLenProp : memReadU64 propMem (buf + 56 + 16) = space := by
+    have hSysB : ((memReadU64 s₈.mem inv.progKeyPtr ||| memReadU64 s₈.mem (inv.progKeyPtr + 8) |||
+        memReadU64 s₈.mem (inv.progKeyPtr + 16) ||| memReadU64 s₈.mem (inv.progKeyPtr + 24)) == 0) = true := hProgSys
+    unfold defaultCpiHandler at hDef
+    simp only [hSysB, hInvDL, hInvDP, hOp8, hInvRes, hSpace, Bool.false_eq_true, ↓reduceIte,
+      show ¬ ((12 : UInt64) < 4) by decide, show ¬ ((12 : UInt64) < 12) by decide,
+      show ((8 : UInt32) == 2) = false by decide, show ((8 : UInt32) == 8) = true by decide] at hDef
+    split at hDef
+    · cases hDef
+    · cases hDef
+      dsimp only [expectedCpiInfo]
+      rw [hLam8]
+      have hDisjD : ∀ x, inSpan (buf + 56 + 16) 8 x →
+          ¬ inSpanNat (AccountView.dataPtr rec) space.toNat x := by
+        intro x hx hd
+        unfold inSpan at hx
+        unfold inSpanNat at hd
+        svm_frame_arith
+      have hDisjL : ∀ x, inSpan (buf + 56 + 16) 8 x →
+          ¬ inSpan (rec + ABI.accDataLenOffset) 8 x := by
+        intro x hx hd
+        unfold inSpan at hx hd
+        svm_frame_arith
+      let m0 := memWriteU64 s₈.mem (buf + 56 + 16) space
+      let m1 := memWriteU64 m0 (rec + ABI.accDataLenOffset) space
+      let sZMem : SvmState := { s₈ with mem := memZeroBytes m1 (AccountView.dataPtr rec) space.toNat }
+      have hEq1 : sZMem.readU64 (buf + 56 + 16) = ({ s₈ with mem := m0 } : SvmState).readU64 (buf + 56 + 16) := by
+        apply readU64_eq_of_memEqRange (by svm_frame_arith)
+        intro x hx
+        exact (memZeroBytes_outside m1 (AccountView.dataPtr rec) x space.toNat
+          (by svm_frame_arith) (hDisjD x hx)).trans
+          (memWriteU64_outside m0 (rec + ABI.accDataLenOffset) x space
+            (by svm_frame_arith) (hDisjL x hx))
+      have hM0 : ({ s₈ with mem := m0 } : SvmState).mem = (s₈.writeU64 (buf + 56 + 16) space).mem :=
+        memWriteU64_eq_writeU64_fun s₈ (buf + 56 + 16) space
+      have hEq2 : ({ s₈ with mem := m0 } : SvmState).readU64 (buf + 56 + 16) =
+          (s₈.writeU64 (buf + 56 + 16) space).readU64 (buf + 56 + 16) :=
+        readU64_eq_of_memEqRange (by svm_frame_arith) (fun x _ => congrFun hM0 x)
+      rw [memReadU64_eq_readU64 (s := sZMem), hEq1, hEq2]
+      exact SvmState.readU64_writeU64_same s₈ (buf + 56 + 16) space
+  have hDataZeroOut : ∀ x, inSpanNat (AccountView.dataPtr rec) space.toNat x → s'.mem x = 0 := by
+    intro x hx
+    rw [hMemOut x]
+    have hAct : expectedCpiInfo s (buf + 56) rec ∈ cpiActiveInfos s₈.mem inv :=
+      mem_cpiActiveInfos_of_writable_head s₈.mem inv _ [] hInvInfos hPrivValid hWrInfo
+    have hSub : x - AccountView.dataPtr rec < space := by
+      unfold inSpanNat at hx
+      rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hx.1)]
+      omega
+    have hWbLen : cpiWritebackDataLen (s.readU64 (rec + ABI.accDataLenOffset))
+        (memReadU64 propMem (buf + 56 + 16)) = space := by
+      have h0 : s.readU64 (rec + ABI.accDataLenOffset) = 0 := hPreLen0
+      rw [h0, hInfoLenProp]
+      unfold cpiWritebackDataLen cpiCappedDataLen
+      have hLe1 : space ≤ MAX_PERMITTED_DATA_INCREASE := UInt64.le_iff_toNat_le.mpr (by
+        have hM : MAX_PERMITTED_DATA_INCREASE.toNat = 10240 := rfl
+        omega)
+      have hLe2 : space ≤ MAX_ACCOUNT_DATA_LEN := UInt64.le_iff_toNat_le.mpr (by
+        have hM : MAX_ACCOUNT_DATA_LEN.toNat = 10 * 1024 * 1024 := rfl
+        omega)
+      have h0Le : (0 : UInt64) ≤ MAX_ACCOUNT_DATA_LEN := by decide
+      by_cases hPos : (0 : UInt64) < space
+      · simp [hPos, hLe1, hLe2]
+      · have hZ : space = 0 := UInt64.toNat_inj.mp (by
+          have h := UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hPos)
+          have h0n : (0 : UInt64).toNat = 0 := rfl
+          omega)
+        simp [h0Le, hZ]
+    have hAny : cpiAddrWritable s₈.mem propMem inv x (cpiModeOf s₈ inv) = true := by
+      unfold cpiAddrWritable
+      refine List.any_eq_true.mpr ⟨expectedCpiInfo s (buf + 56) rec, hAct, ?_⟩
+      unfold cpiAccountWritable cpiWriteWindowOf
+      rw [hWrInfo]
+      dsimp only [CpiWriteWindow.contains]
+      rw [hOwned]
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_or, Bool.true_and,
+        expectedCpiInfo, hWbLen, decide_eq_true hSub, Bool.or_true]
+    rw [hAny]
+    have hZero' : ∀ y, inSpanNat (AccountView.dataPtr rec) space.toNat y → propMem y = 0 := by
+      rw [hInvDP, hSpace] at hZeroData
+      exact hZeroData
+    exact hZero' x hx
   have hRecWr : SplTokenSpecs.accCallerWritable s rec = true := by
     have hW := SplTokenSpecs.writable_nz_of_cpi hCalleeWr
     change (cpiCallerPrivileges s₈.callerSlotPrivileges s₈.mem (expectedCpiInfo s (buf + 56) rec)).2 = true at hW
@@ -474,7 +558,8 @@ theorem sysAllocWithSeeds_default_ok {sysProg rec : AccountView} {space seeds se
     exact SplTokenSpecs.accCallerWritable_of_cpi rfl rfl hRecLo (by omega)
       (fun x hx => hMemPre x (fun h => h.elim (by omega) False.elim)) hW
   exact ⟨hSpOut.trans hSp8, hHandOut.trans hHand8, hCidOut.trans hCid8,
-    hCpiPriv.1.trans hPriv8, hCpiPriv.2.trans hOrig8, hRecWr, hDataLenOut, hMem⟩
+    hCpiPriv.1.trans hPriv8, hCpiPriv.2.trans hOrig8, hRecWr, hDataLenOut, hPreLen0,
+    hDataZeroOut, hMem⟩
 
 /-! ### 3. `Token2022.systemAssignWithSeeds` Under `defaultCpiHandler` -/
 
