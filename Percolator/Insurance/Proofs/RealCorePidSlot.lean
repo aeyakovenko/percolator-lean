@@ -74,36 +74,6 @@ private theorem memWriteU64_inside' (m : UInt64 → UInt8) (p : UInt64) (v : UIn
   · simp only [show UInt64.ofNat 7 = 7 from rfl, beq_self_eq_true, ↓reduceIte]
     rfl
 
-private theorem nested_rejects_tok22' {pid core : Pubkey} (hCore22 : core ≠ splToken2022ProgId)
-    (mem : UInt64 → UInt8) (inv : CpiInvocation)
-    (hProg22 : memReadPubkey mem inv.progKeyPtr = splToken2022ProgId) :
-    (depthCpiFullHandler (realCoreRegistry core) 1 (fun m i => (defaultCpiHandler m i, none))
-      [core, pid] [pubkeyToBytes core] mem inv).1.1 ≠ 0 := by
-  unfold depthCpiFullHandler
-  dsimp only
-  split
-  · intro h0
-    cases h0
-  · have hNone : realCoreRegistry core (memReadPubkey mem inv.progKeyPtr) = none := by
-      rw [hProg22]
-      simp [realCoreRegistry, hCore22.symm]
-    rw [hNone]
-    dsimp only
-    unfold defaultCpiHandler
-    dsimp only
-    split
-    · intro h0
-      cases h0
-    · have hw : memReadU64 mem inv.progKeyPtr = splToken2022ProgId.w0 ∧
-          memReadU64 mem (inv.progKeyPtr + 8) = splToken2022ProgId.w1 ∧
-          memReadU64 mem (inv.progKeyPtr + 16) = splToken2022ProgId.w2 ∧
-          memReadU64 mem (inv.progKeyPtr + 24) = splToken2022ProgId.w3 :=
-        ⟨congrArg Pubkey.w0 hProg22, congrArg Pubkey.w1 hProg22,
-         congrArg Pubkey.w2 hProg22, congrArg Pubkey.w3 hProg22⟩
-      rw [hw.1, hw.2.1, hw.2.2.1, hw.2.2.2]
-      intro h0
-      cases h0
-
 private theorem slot_byte_outside_other_and_spl {c : Chain} {metas : List TxAccMeta}
     {signers : List Pubkey} {ix : ByteArray} {pid : Pubkey} (b : Slots c metas signers ix pid)
     (nd : ∀ i, b.nonDup i = true) {src dst : Fin 7}
@@ -235,7 +205,6 @@ private theorem core_vault4_pid_slot_bytes {pid core : Pubkey} {mem proposed : U
       (resolved[j]'hj).dataLen.toNat) :
     cs'.mem x = cs.mem x := by
   have hMarshal := hRun.marshal
-  have hHand := hRun.handler
   have hSpecOf : cpiCalleeAccSpecs mem inv = cpiCalleeAccSpecsOf mem inv resolved := by
     simp [cpiCalleeAccSpecs, hRes]
   obtain ⟨hBounds, hRestore⟩ := LinkedCpiAuto.marshalCpiCalleeStateWith_view hMarshal
@@ -245,54 +214,7 @@ private theorem core_vault4_pid_slot_bytes {pid core : Pubkey} {mem proposed : U
   have hBaseMem : (withFrame cs (serializeTxWithCpi (calleeViewChain mem inv) (calleeViewMetas mem inv)
       (calleeViewSigners mem inv) (calleeViewIx mem inv) core cs.cpiHandler)).mem = cs.mem :=
     congrArg SvmState.mem hRestore'
-  rw [← hRestore'] at hHand
-  have hCan := LinkedCpiAuto.calleeView_canon hRes
-  have hPtrEq : accPtr ACC_MEM_LO (cpiCalleeAccSpecsOf mem inv resolved) j =
-      accPtr ACC_MEM_LO (txAccSpecs (calleeViewChain mem inv) (calleeViewMetas mem inv)
-        (calleeViewSigners mem inv)) j := by
-    rw [← hSpecOf, ← canonSpec_accPtr, ← hCan, canonSpec_accPtr]
-  have hjTx : j < (txAccSpecs (calleeViewChain mem inv) (calleeViewMetas mem inv)
-      (calleeViewSigners mem inv)).length := by
-    have hL := congrArg List.length hCan
-    simp only [List.length_map, cpiCalleeAccSpecs_length hRes] at hL
-    omega
-  have hNdTx : ((txAccSpecs (calleeViewChain mem inv) (calleeViewMetas mem inv)
-      (calleeViewSigners mem inv))[j]'hjTx).isDup = false := by
-    have hE := congrArg (fun l => l[j]?) hCan
-    simp only [List.getElem?_map, List.getElem?_eq_getElem (cpiCalleeAccSpecs_length hRes ▸ hj),
-      List.getElem?_eq_getElem hjTx, Option.map_some, Option.some.injEq] at hE
-    have hCanonDup (s : SerializedAccSpec) : (canonSpec s).isDup = s.isDup := by
-      cases s with
-      | mk isDup dupIdx isSig isWr isEx key own lam dl =>
-        cases isDup
-        · rfl
-        · rfl
-    have hNd' : ((cpiCalleeAccSpecs mem inv)[j]'(cpiCalleeAccSpecs_length hRes ▸ hj)).isDup = false := by
-      simpa only [hSpecOf] using hNdJ
-    rw [← hCanonDup, hE, hCanonDup]
-    exact hNd'
-  have hPolCs : CpiPolicyAgave core cs.cpiHandler := by
-    have hm := hMarshal
-    unfold marshalCpiCalleeStateWith at hm
-    split at hm
-    · cases hm
-      exact CpiSlotEffect.stack_policy 0 [pubkeyToBytes core]
-        (fun k hk => by
-          have hNe : k ≠ core := fun e => hk (e ▸ List.mem_cons_self)
-          simp [realCoreRegistry, hNe])
-        (by simp [hCoreSpl.symm, hPidSpl.symm])
-        (by simp [hCoreSys.symm, hPidSys.symm])
-        (defaultCpiHandler_satisfies_cpiPolicyAgave core)
-    · contradiction
-  have hHandlerEq : cs.cpiHandler =
-      (fun m i => (depthCpiFullHandler (realCoreRegistry core) 1
-        (fun m i => (defaultCpiHandler m i, none)) [core, pid] [pubkeyToBytes core] m i).1) := by
-    have hm := hMarshal
-    unfold marshalCpiCalleeStateWith at hm
-    split at hm
-    · cases hm
-      rfl
-    · contradiction
+  obtain ⟨hPtrEq, hjTx, hNdTx⟩ := callee_view_slot hRes hj hNdJ
   have hv := marshalCpiCalleeState_valid_input hMarshal
   have hj' : j < (cpiCalleeAccSpecs mem inv).length := cpiCalleeAccSpecs_length hRes ▸ hj
   have hNdJ' : ((cpiCalleeAccSpecs mem inv)[j]'hj').isDup = false := by
@@ -349,151 +271,13 @@ private theorem core_vault4_pid_slot_bytes {pid core : Pubkey} {mem proposed : U
       rw [hPtrK, ← hOwnCs]
       exact congrArg (fun m => memReadPubkey m _) hMemEq
     exact hKNe (hOwnK.symm.trans hOwnEq)
-  have hDepositBranch :
-      ∀ {stOff dexOff : UInt64} (hStFit : stOff.toNat + 8 ≤ Market.size.toNat)
-        (hDexFit : dexOff.toNat + 8 ≤ Dex.size.toNat)
-        (b : Slots (calleeViewChain mem inv) (calleeViewMetas mem inv)
-          (calleeViewSigners mem inv) (calleeViewIx mem inv) core)
-        (s0 s1 s2 sMid : SvmState) (nd : ∀ i, b.nonDup i = true)
-        (hD0 : (b.acct 0).data.size = Dex.size.toNat) (hD0Own : (b.acct 0).owner = core)
-        (hM1 : (b.acct 1).data.size = Market.size.toNat) (hM1Own : (b.acct 1).owner = core)
-        (auth : Authorization b vaultSlots) {amt : UInt64} {dec : UInt8} {v1 v2 v3 : UInt64}
-        (hs0 : s0 = withFrame cs (b.sPreCpi cs.cpiHandler))
-        (hSt1 : storeU64 (b.dataPtr 1) stOff v1 s0 = .ok () s1)
-        (hSt2 : storeU64 (b.dataPtr 0) dexOff v2 s1 = .ok () s2)
-        (hSt3 : storeU64 (b.dataPtr 0) Dex.vaultBalanceOff v3 s2 = .ok () sMid)
-        (hCpiS : sMid.cpiHandler = cs.cpiHandler)
-        (hCalS : sMid.callerProgramId = pubkeyToBytes core)
-        (hPrivS : sMid.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
-        (hSpLo : 376 ≤ sMid.stackSp.toNat) (hSpHi : sMid.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-        (hXfer : CPI.tokenTransferChecked (b.slotPtr 6) (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 5)
-          (b.slotPtr 2) amt dec sMid = .ok () cs'),
-      cs'.mem x = cs.mem x := by
-    intro stOff dexOff hStFit hDexFit b s0 s1 s2 sMid nd hD0 hD0Own hM1 hM1Own auth amt dec v1 v2 v3
-      hs0 hSt1 hSt2 hSt3 hCpiS hCalS hPrivS hSpLo hSpHi hXfer
-    have hNe0 : j ≠ 0 := hNeSlot b nd 0 (fun h => hCorePid (hD0Own.symm.trans h))
-    have hNe1 : j ≠ 1 := hNeSlot b nd 1 (fun h => hCorePid (hM1Own.symm.trans h))
-    have hS0Pre : MemStackOr b.sPre s0 (TxCommitFrame.dirtyData b [1, 0]) := fun y _ =>
-      hs0 ▸ congrFun (b.sPreCpi_mem cs.cpiHandler) y
-    have hPreMid : MemStackOr b.sPre sMid (TxCommitFrame.dirtyData b [1, 0]) :=
-      ((hS0Pre.trans_same (storeU64_dirtyData b nd (idx := 1) (by decide) (hM1.symm ▸ hStFit) hSt1)).trans_same
-        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ hDexFit) hSt2)).trans_same
-        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ by decide) hSt3)
-    rcases auth.tokenProgram with hTokV1 | hTok22
-    · have e := transfer_effect_user_post b nd hTokV1 hPolCs hPreMid
-        (by decide) (by decide) hCpiS hCalS hPrivS ⟨hSpLo, hSpHi⟩ hXfer
-      have hNe3 : j ≠ 3 := hNeSlot b nd 3 (fun h => hPidSpl (h.symm.trans e.srcOwner))
-      have hNe5 : j ≠ 5 := hNeSlot b nd 5 (fun h => hPidSpl (h.symm.trans e.dstOwner))
-      obtain ⟨hLo, hOutD, hOutSpl⟩ := slot_byte_outside_other_and_spl b nd e.srcSize e.dstSize
-        hjTx hNdTx hNe0 hNe1 hNe3 hNe5 (hPtrEq ▸ hxLo) hXHiTx
-      have h1 := e.spl.frame x hLo hOutSpl
-      have hStLeAcc : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
-      have h2 := hPreMid x (fun h => h.elim (fun hLt => by omega) hOutD)
-      have h3 : b.sPre.mem x = cs.mem x := by
-        rw [← hBaseMem]
-        exact (congrFun (b.sPreCpi_mem cs.cpiHandler) x).symm
-      exact h1.trans (h2.trans h3)
-    · exfalso
-      obtain ⟨a, sA, _, hALo, hAHi, hAH, hAC, hAPriv, hASp, hAbvA, r0, r1, r2, r3, hExec⟩ :=
-        Token2022Transfer.unsigned_prep_sA (token := (6 : Fin 7)) (src := 3) (dst := 5) (mint := 4) (auth := 2)
-          b hSpLo hSpHi hXfer
-      have hKey6 : accKey sMid (b.slotPtr 6) = splToken2022ProgId :=
-        ((b.slot_hdr_info_of_unchanged (nd 6) (b.hdr_unchanged_of_inDirtyDataSlots hPreMid (nd 6))).1).trans hTok22
-      have p := Token2022Transfer.mirrorExecTransferChecked_prep (token := (6 : Fin 7)) (src := 3) (dst := 5)
-        (mint := 4) (auth := 2) b nd hCpiS hAH hAC hAPriv
-        hASp hALo hAHi hAbvA r0 r1 r2 r3 hKey6 hExec
-      have hZero : (cs.cpiHandler p.sPrep.mem p.inv).1 = 0 := congrArg Prod.fst p.hHandCall
-      exact nested_rejects_tok22' hCore22 p.sPrep.mem p.inv
-        ((isProgInv_iff_readPubkey splToken2022ProgId { SvmState.empty with mem := p.sPrep.mem } p.inv).mp p.h22)
-        ((congrArg (fun f => (f p.sPrep.mem p.inv).1) hHandlerEq).symm.trans hZero)
-  have hWithdrawBranch :
-      ∀ {stOff dexOff : UInt64} (hStFit : stOff.toNat + 8 ≤ Market.size.toNat)
-        (hDexFit : dexOff.toNat + 8 ≤ Dex.size.toNat)
-        (b : Slots (calleeViewChain mem inv) (calleeViewMetas mem inv)
-          (calleeViewSigners mem inv) (calleeViewIx mem inv) core)
-        (s0 s1 s2 sMid : SvmState) (nd : ∀ i, b.nonDup i = true)
-        (hD0 : (b.acct 0).data.size = Dex.size.toNat) (hD0Own : (b.acct 0).owner = core)
-        (hM1 : (b.acct 1).data.size = Market.size.toNat) (hM1Own : (b.acct 1).owner = core)
-        (auth : Authorization b vaultSlots) {amt : UInt64} {dec bump : UInt8} {v1 v2 v3 : UInt64}
-        (hs0 : s0 = withFrame cs (b.sPreCpi cs.cpiHandler))
-        (hSt1 : storeU64 (b.dataPtr 1) stOff v1 s0 = .ok () s1)
-        (hSt2 : storeU64 (b.dataPtr 0) dexOff v2 s1 = .ok () s2)
-        (hSt3 : storeU64 (b.dataPtr 0) Dex.vaultBalanceOff v3 s2 = .ok () sMid)
-        (hCpiS : sMid.cpiHandler = cs.cpiHandler)
-        (hCalS : sMid.callerProgramId = pubkeyToBytes core)
-        (hPrivS : sMid.callerSlotPrivileges = b.sPre.callerSlotPrivileges)
-        (hOrigS : sMid.callerSlotOrigDataLens = b.sPre.callerSlotOrigDataLens)
-        (hSpLo : 449 ≤ sMid.stackSp.toNat) (hSpHi : sMid.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-        (hXfer : CPI.tokenTransferCheckedSigned (b.slotPtr 6) (b.slotPtr 5) (b.slotPtr 4) (b.slotPtr 3)
-          (b.slotPtr 5) amt dec TAG_DEX_VAULT (AccountView.keyPtr (b.slotPtr 0)) bump sMid = .ok () cs'),
-      cs'.mem x = cs.mem x := by
-    intro stOff dexOff hStFit hDexFit b s0 s1 s2 sMid nd hD0 hD0Own hM1 hM1Own auth amt dec bump v1 v2 v3
-      hs0 hSt1 hSt2 hSt3 hCpiS hCalS hPrivS hOrigS hSpLo hSpHi hXfer
-    have hNe0 : j ≠ 0 := hNeSlot b nd 0 (fun h => hCorePid (hD0Own.symm.trans h))
-    have hNe1 : j ≠ 1 := hNeSlot b nd 1 (fun h => hCorePid (hM1Own.symm.trans h))
-    have hS0Pre : MemStackOr b.sPre s0 (TxCommitFrame.dirtyData b [1, 0]) := fun y _ =>
-      hs0 ▸ congrFun (b.sPreCpi_mem cs.cpiHandler) y
-    have hPreMid : MemStackOr b.sPre sMid (TxCommitFrame.dirtyData b [1, 0]) :=
-      ((hS0Pre.trans_same (storeU64_dirtyData b nd (idx := 1) (by decide) (hM1.symm ▸ hStFit) hSt1)).trans_same
-        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ hDexFit) hSt2)).trans_same
-        (storeU64_dirtyData b nd (idx := 0) (by decide) (hD0.symm ▸ by decide) hSt3)
-    rcases auth.tokenProgram with hTokV1 | hTok22
-    · have e := (transfer_effect_signed b nd (src := 5) (dst := 3) (mint := 4)
-        (auth := 5) (by decide) hTokV1 hPreMid (by decide) (by decide)
-        ⟨hPolCs, hCpiS, hCalS, hPrivS, hOrigS, by omega, hSpHi⟩ hXfer).1
-      have hNe5 : j ≠ 5 := hNeSlot b nd 5 (fun h => hPidSpl (h.symm.trans e.srcOwner))
-      have hNe3 : j ≠ 3 := hNeSlot b nd 3 (fun h => hPidSpl (h.symm.trans e.dstOwner))
-      obtain ⟨hLo, hOutD, hOutSpl⟩ := slot_byte_outside_other_and_spl b nd e.srcSize e.dstSize
-        hjTx hNdTx hNe0 hNe1 hNe5 hNe3 (hPtrEq ▸ hxLo) hXHiTx
-      have h1 := e.spl.frame x hLo hOutSpl
-      have hStLeAcc : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
-      have h2 := hPreMid x (fun h => h.elim (fun hLt => by omega) hOutD)
-      have h3 : b.sPre.mem x = cs.mem x := by
-        rw [← hBaseMem]
-        exact (congrFun (b.sPreCpi_mem cs.cpiHandler) x).symm
-      exact h1.trans (h2.trans h3)
-    · exfalso
-      obtain ⟨a, sA, _, hALo, hAHi, hAH, hAC, hAPriv, _, hASp, hAbvA, r0, r1, r2, r3, _, hExec⟩ :=
-        Token2022Transfer.signed_prep_sA (token := (6 : Fin 7)) (src := 5) (dst := 3) (mint := 4) (auth := 5)
-          b hSpLo hSpHi hXfer
-      have hKey6 : accKey sMid (b.slotPtr 6) = splToken2022ProgId :=
-        ((b.slot_hdr_info_of_unchanged (nd 6) (b.hdr_unchanged_of_inDirtyDataSlots hPreMid (nd 6))).1).trans hTok22
-      have p := Token2022Transfer.mirrorExecTransferChecked_prep (token := (6 : Fin 7)) (src := 5) (dst := 3)
-        (mint := 4) (auth := 5) b nd hCpiS hAH hAC hAPriv
-        hASp hALo hAHi hAbvA r0 r1 r2 r3 hKey6 hExec
-      have hZero : (cs.cpiHandler p.sPrep.mem p.inv).1 = 0 := congrArg Prod.fst p.hHandCall
-      exact nested_rejects_tok22' hCore22 p.sPrep.mem p.inv
-        ((isProgInv_iff_readPubkey splToken2022ProgId { SvmState.empty with mem := p.sPrep.mem } p.inv).mp p.h22)
-        ((congrArg (fun f => (f p.sPrep.mem p.inv).1) hHandlerEq).symm.trans hZero)
-  rcases hOp with rfl | rfl | rfl | rfl
-  · unfold LiveOp.handler Percolator.Core.VaultOps.handleDepositInsurance Core.Impl.depositInsuranceHandler at hHand
-    obtain ⟨b, s0, s1, s2, sMid, nd, _, _, fd, _, fa, auth, _, _, _, _, _, _,
-      hs0, hSt1, hSt2, hSt3, hCpiS, hCalS, hPrivS, hSpLo, hSpHi, hXfer⟩ :=
-      peel_depositHandler hBounds Market.size MAGIC_MARKET Market.dexOff Market.insuranceOff
-        Dex.totalInsuranceOff true (by decide) (by decide) (by decide) (by decide) (fun _ => by decide) hHand
-    exact hDepositBranch (by decide) (by decide) b s0 s1 s2 sMid nd fd.1 fd.2.1 fa.1 fa.2.1 auth
-      hs0 hSt1 hSt2 hSt3 hCpiS hCalS hPrivS hSpLo hSpHi hXfer
-  · unfold LiveOp.handler Percolator.Core.VaultOps.handleWithdrawInsurance Core.Impl.withdrawInsuranceHandler at hHand
-    obtain ⟨b, s0, s1, s2, sMid, nd, _, _, fd, _, fa, auth, _, _, _, _, _, _, _,
-      hs0, hSt1, hSt2, hSt3, hCpiS, hCalS, hPrivS, hOrigS, hSpLo, hSpHi, hXfer⟩ :=
-      peel_payoutHandler hBounds Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff
-        false false (by decide) (by decide) (by decide) hHand
-    exact hWithdrawBranch (by decide) (by decide) b s0 s1 s2 sMid nd fd.1 fd.2.1 fa.1 fa.2.1 auth
-      hs0 hSt1 hSt2 hSt3 hCpiS hCalS hPrivS hOrigS hSpLo hSpHi hXfer
-  · unfold LiveOp.handler Percolator.Core.VaultOps.handleDepositBuffer Core.Impl.depositBufferHandler at hHand
-    obtain ⟨b, s0, s1, s2, sMid, nd, _, _, fd, _, fa, auth, _, _, _, _, _, _,
-      hs0, hSt1, hSt2, hSt3, hCpiS, hCalS, hPrivS, hSpLo, hSpHi, hXfer⟩ :=
-      peel_depositHandler hBounds Market.size MAGIC_MARKET Market.dexOff Market.bufferOff
-        Dex.totalBufferOff true (by decide) (by decide) (by decide) (by decide) (fun _ => by decide) hHand
-    exact hDepositBranch (by decide) (by decide) b s0 s1 s2 sMid nd fd.1 fd.2.1 fa.1 fa.2.1 auth
-      hs0 hSt1 hSt2 hSt3 hCpiS hCalS hPrivS hSpLo hSpHi hXfer
-  · unfold LiveOp.handler Percolator.Core.VaultOps.handleWithdrawBuffer Core.Impl.withdrawBufferHandler at hHand
-    obtain ⟨b, s0, s1, s2, sMid, nd, _, _, fd, _, fa, auth, _, _, _, _, _, _, _,
-      hs0, hSt1, hSt2, hSt3, hCpiS, hCalS, hPrivS, hOrigS, hSpLo, hSpHi, hXfer⟩ :=
-      peel_payoutHandler hBounds Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff
-        false false (by decide) (by decide) (by decide) hHand
-    exact hWithdrawBranch (by decide) (by decide) b s0 s1 s2 sMid nd fd.1 fd.2.1 fa.1 fa.2.1 auth
-      hs0 hSt1 hSt2 hSt3 hCpiS hCalS hPrivS hOrigS hSpLo hSpHi hXfer
+  refine core_vault4_frame hCoreSpl hCore22 hCoreSys hPidSpl hPidSys hRun hOp ?_
+  intro b nd _ hD0Own hM1Own src dst hSrcSz hDstSz hSrcOwn hDstOwn
+  exact slot_byte_outside_other_and_spl b nd hSrcSz hDstSz hjTx hNdTx
+    (hNeSlot b nd 0 (fun h => hCorePid (hD0Own.symm.trans h)))
+    (hNeSlot b nd 1 (fun h => hCorePid (hM1Own.symm.trans h)))
+    (hNeSlot b nd src (fun h => hPidSpl (h.symm.trans hSrcOwn)))
+    (hNeSlot b nd dst (fun h => hPidSpl (h.symm.trans hDstOwn))) (hPtrEq ▸ hxLo) hXHiTx
 
 private theorem commitOne_preserves_acc_mem {origMem curMem : UInt64 → UInt8} {inv : CpiInvocation}
     {cs cs' : SvmState} {slotPtr : Ptr} {info : CpiAccountInfo} {x : Ptr}
