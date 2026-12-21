@@ -65,11 +65,11 @@ theorem owner_only_receipt_frame : OwnerOnlyReceiptFrame := by
       · exact ⟨rec, (hFrame rKey hNe0 hk1).trans hRLk, hROwn, rfl⟩
     · -- Op 1 (`Deposit`)
       obtain ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, _, _, _, _,
-        hMsEq, _, _, hOwnSg, hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _, _, _, _, _, _, _, _,
-        _, _, _, hRecExist, _, _, _, _, _, _⟩ :=
+        hMsEq, _, _, hOwnSg, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _⟩,
+        _, _, _, _, _, _, _, _, _, _, hRecExist, _, _, _, _, _, _⟩ :=
         deposit_zero_dilution_and_books c pid ms sg ix cpi S hLive hIxPos hOp1 hOk
       obtain ⟨pool2, receipt2, owner2, dex2, mkt2, srcTok2, mint2, vault2, tok2, core2, rest2,
-        _, _, hMs2, _, _, _, _, _, _, _, _, _, _, hOtherFr⟩ :=
+        _, _, hMs2, _, _, _, _, _, _, _, _, _, _, _, hOtherFr⟩ :=
         op1_slot_frame S hLive hPidNz hIxPos hOp1 hOk
       have hMsEq2 := hMsEq.symm.trans hMs2
       simp only [List.cons.injEq] at hMsEq2

@@ -1011,8 +1011,9 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
     rw [hRunEq]
     simpa [hMsEq] using hr'Lk
   exact ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh, p', r',
-    hMsEq, hIxSz, hAmtPos, hOwnerSg, hPoolOwn, hPoolSz, hPoolMag, hPoolCore, hPoolDex,
-    hPoolMkt, hPoolMint, hTok, hMktOwn, hMktSz, hMktMag, hMktId, hMktSt, hFr0,
+    hMsEq, hIxSz, hAmtPos, hOwnerSg,
+    ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, hPoolDex, hPoolMkt, hPoolMint⟩,
+    hTok, hMktOwn, hMktSz, hMktMag, hMktId, hMktSt, hFr0,
     hRecOwn, hRecSz, hRec0, hRecNe, hMinCheck, hPricing,
     hp'Lk', hr'Lk', hp'Tot, hr'Sh⟩
 

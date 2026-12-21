@@ -133,6 +133,11 @@ theorem direct_cpi_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
       AccMemUnchanged s t (S.slots.dataPtr i.val) lenI ∧
       s.readU64 (spI + ABI.accLamportsOffset) ≤ t.readU64 (spI + ABI.accLamportsOffset)) ∧
     (CpiNoForgePid pid s.cpiHandler →
+      memReadU64 s.mem (ixPtr + 32) = 9 →
+      (let dp := memReadU64 s.mem (ixPtr + 24)
+       s.mem dp = IxOp.depositInsurance ∨ s.mem dp = IxOp.withdrawInsurance ∨
+       s.mem dp = IxOp.depositBuffer ∨ s.mem dp = IxOp.withdrawBuffer) →
+      CpiInfosClean s.mem (decodeCpiInfos s.mem infosPtr infosLen.toNat) →
       memReadPubkey s.mem (spI + ABI.accOwnerOffset) ≠ pid →
       memReadPubkey t.mem (spI + ABI.accOwnerOffset) ≠ pid) := by
   intro spI lenI
@@ -155,7 +160,13 @@ theorem direct_cpi_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
       · let prop := (s.cpiHandler s.mem inv).2
         split at hRun
         · cases hRun
-        · split at hRun
+        · rename_i hRcOk
+          have hRc0 : (s.cpiHandler s.mem inv).1 = 0 := by
+            cases hEq : ((s.cpiHandler s.mem inv).1 != 0) with
+            | true => exact absurd hEq hRcOk
+            | false =>
+              simpa only [bne_eq_false_iff_eq] using hEq
+          split at hRun
           · cases hRun
           · split at hRun
             · cases hRun
@@ -468,7 +479,7 @@ theorem direct_cpi_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
                           omega)]
                       rw [hEqLam]
                       exact UInt64.le_refl _
-                · intro hNoForge hNotPid
+                · intro hNoForge hLen9 hOpLiq hClean hNotPid
                   by_cases hOwnedInfo : ∃ info ∈ cpiActiveInfos s.mem inv,
                       cpiMetaAllowsWrite s.mem inv info = true ∧
                       info.lamportsPtr = spI + ABI.accLamportsOffset ∧
@@ -502,8 +513,12 @@ theorem direct_cpi_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
                           rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega), h32]
                           exact hk))
                       simp [hTrue]
+                    have hProgEq : memReadPubkey s.mem info.ownerPtr = memReadPubkey s.mem inv.progKeyPtr :=
+                      (memEq32_iff_memReadPubkey' s.mem info.ownerPtr inv.progKeyPtr).mp hOwnEq
+                    have hProgNe : memReadPubkey s.mem inv.progKeyPtr ≠ pid :=
+                      hProgEq ▸ (hOwnPtr.symm ▸ hNotPid)
                     rw [hPkEq]
-                    exact hNoForge s.mem inv info hi (hOwnPtr.symm ▸ hNotPid)
+                    exact hNoForge s.mem inv info hProgNe hLen9 hOpLiq hClean hRc0 hi (hOwnPtr.symm ▸ hNotPid)
                   · have hPkEq : memReadPubkey t.mem (spI + ABI.accOwnerOffset) =
                         memReadPubkey s.mem (spI + ABI.accOwnerOffset) := by
                       refine memReadPubkey_eq_of_bytes fun k hk => ?_

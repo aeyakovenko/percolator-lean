@@ -374,16 +374,19 @@ structure SlotFrameInv {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
   dataLens : ∀ j : Fin ms.length,
     s.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
       UInt64.ofNat (S.slots.acct j).data.size
+  markers : ∀ j : Fin ms.length, s.mem (S.slots.slotPtr j.val) = ABI.nonDupMarker
   post : SlotPostInv (cpi := cpi) S calleeKey i s
 
 theorem slotFrameInv_init {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {cpi : VerifyCpiHandler}
     (S : LocalTxSetup c ms sg ix pid) (calleeKey : Pubkey) (i : Fin ms.length) :
     SlotFrameInv (cpi := cpi) S calleeKey i (serializeTxWithCpi c ms sg ix pid cpi) := by
-  refine ⟨rfl, rfl, rfl, ?_, ⟨?_, ?_⟩⟩
+  refine ⟨rfl, rfl, rfl, ?_, ?_, ⟨?_, ?_⟩⟩
   · intro j
     have hF := (S.facts j.val j.isLt).dataLen
     exact hF
+  · intro j
+    exact (S.facts j.val j.isLt).marker
   · intro _ _
     exact ⟨fun _ _ => rfl, fun _ _ => rfl, fun _ _ => rfl, UInt64.le_refl _⟩
   · intro _ hNot
@@ -448,10 +451,12 @@ theorem slotFrameInv_of_memDisj {c : Chain} {ms : List TxAccMeta} {sg : List Pub
     have hK := u64_add_toNat_noWrap (a := S.slots.slotPtr j.val + off) (b := UInt64.ofNat k)
       (by omega)
     exact hHeaders j _ (by omega) (by omega)
-  refine ⟨hDirect.trans hInv.direct, hCpi.trans hInv.cpiEq, hPriv.trans hInv.priv, ?_, ⟨?_, ?_⟩⟩
+  refine ⟨hDirect.trans hInv.direct, hCpi.trans hInv.cpiEq, hPriv.trans hInv.priv, ?_, ?_, ⟨?_, ?_⟩⟩
   · intro j
     rw [hU64Hdr j ABI.accDataLenOffset (by decide)]
     exact hInv.dataLens j
+  · intro j
+    exact (hHeaders j _ (Nat.le_refl _) (by omega)).trans (hInv.markers j)
   · intro hOwn hNe
     obtain ⟨h1, h2, h3, h4⟩ := hInv.post.foreign hOwn hNe
     have h32 : (32 : UInt64).toNat = 32 := rfl
@@ -498,7 +503,12 @@ theorem slotFrameInv_of_cpi {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     (hInv : SlotFrameInv (cpi := cpi) S calleeKey i s)
     (hRun : sysInvokeSignedC ixPtr infosPtr infosLen seedsPtr seedsLen s = .ok 0 t)
     (hInfosStack : infosPtr.toNat + 56 * infosLen.toNat ≤ STACK_MEM_HI.toNat)
-    (hCallee : memReadPubkey s.mem (memReadU64 s.mem ixPtr) = calleeKey) :
+    (hCallee : memReadPubkey s.mem (memReadU64 s.mem ixPtr) = calleeKey)
+    (hLen9 : memReadU64 s.mem (ixPtr + 32) = 9)
+    (hOpLiq : let dp := memReadU64 s.mem (ixPtr + 24)
+      s.mem dp = IxOp.depositInsurance ∨ s.mem dp = IxOp.withdrawInsurance ∨
+      s.mem dp = IxOp.depositBuffer ∨ s.mem dp = IxOp.withdrawBuffer)
+    (hClean : CpiInfosClean s.mem (decodeCpiInfos s.mem infosPtr infosLen.toNat)) :
     SlotPostInv (cpi := cpi) S calleeKey i t := by
   have hFrame := direct_cpi_slot_frame S hRun hInv.direct hInv.priv hInfosStack hInv.dataLens i
   refine ⟨?_, ?_⟩
@@ -534,7 +544,7 @@ theorem slotFrameInv_of_cpi {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       fun x hx => (h3 x hx).trans (f3 x hx),
       UInt64.le_trans h4 f4⟩
   · intro hNF hNot
-    exact hFrame.2 (hInv.cpiEq.symm ▸ hNF) (hInv.post.noForge hNF hNot)
+    exact hFrame.2 (hInv.cpiEq.symm ▸ hNF) hLen9 hOpLiq hClean (hInv.post.noForge hNF hNot)
 
 theorem slotPostInv_of_memEq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {cpi : VerifyCpiHandler}

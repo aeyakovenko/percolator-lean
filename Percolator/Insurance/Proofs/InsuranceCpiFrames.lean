@@ -33,6 +33,7 @@ theorem op1_slot_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       (runInsCpi c pid ms sg ix cpi).accts receipt.key = some r' ∧
       p'.owner = pid ∧ p'.data.size = (c.acctOrEmpty pool.key).data.size ∧
       (InsPoolView.readBytes p'.data).magic = MAGIC_INS_POOL ∧
+      (InsPoolView.readBytes p'.data).core = core.key ∧
       r'.owner = pid ∧ r'.data.size = InsRecOff.size.toNat ∧
       (InsReceiptView.readBytes r'.data).magic = MAGIC_INS_RECPT ∧
       (InsReceiptView.readBytes r'.data).pool = pool.key ∧
@@ -45,8 +46,8 @@ theorem op1_slot_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         (CpiNoForgePid pid cpi → (∀ a, c.accts k = some a → a.owner ≠ pid) →
           ∀ a', (runInsCpi c pid ms sg ix cpi).accts k = some a' → a'.owner ≠ pid)) := by
   obtain ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh,
-    p', r', hMsEq, _, _, _, hPoolOwn, hPoolSz, hPoolMag, _, _, _, _, _, _, _, _, _, _, _,
-    hRecOwn, hRecSz, _, hExistRec, _, _, hP'Eq, hR'Eq, _, hR'Sh⟩ :=
+    p', r', hMsEq, _, _, _, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _⟩,
+    _, _, _, _, _, _, _, hRecOwn, hRecSz, _, hExistRec, _, _, hP'Eq, hR'Eq, _, hR'Sh⟩ :=
     deposit_zero_dilution_and_books c pid ms sg ix cpi S hLive hIx hOp hOk
   have h10 : 10 ≤ ms.length := by
     rw [hMsEq]
@@ -694,6 +695,59 @@ theorem op1_slot_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         · dsimp only at hR
           omega
     exact (hPost32.trans hEq32).trans hPre32
+  have hP'Core : (InsPoolView.readBytes p'.data).core = core.key := by
+    rw [← hPoolCore]
+    have hLo0 := (S.slots.slot_info (S.nonDup ⟨0, by omega⟩)).1
+    dsimp only at hLo0
+    have hA0' : S.slots.acct ⟨0, by omega⟩ = c.acctOrEmpty pool.key := congrArg c.acctOrEmpty hK0
+    have hByteEq : ∀ k, k < 32 → byteArrayRead p'.data (24 + k) =
+        byteArrayRead (c.acctOrEmpty pool.key).data (24 + k) := by
+      intro k hk
+      have hB := hP'Bytes (24 + k) (by omega)
+      have hKNat : (UInt64.ofNat (24 + k)).toNat = 24 + k := by
+        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+      have hAdd := u64_add_toNat_noWrap (a := S.slots.dataPtr 0) (b := UInt64.ofNat (24 + k)) (by omega)
+      have hPres : sA7.mem (S.slots.dataPtr 0 + UInt64.ofNat (24 + k)) =
+          s0.mem (S.slots.dataPtr 0 + UInt64.ofNat (24 + k)) := by
+        refine (hMPostRec.memOut _ ?_).trans (hMRec.memOut _ ?_)
+        · rintro (hStk | ⟨_, h02⟩ | ⟨h11, h12⟩ | ⟨h11, h12⟩)
+          · omega
+          · omega
+          · rcases hDisj01 with hL | hR
+            · dsimp only at hL
+              omega
+            · dsimp only at hR
+              omega
+          · rcases hDisj01 with hL | hR
+            · dsimp only at hL
+              omega
+            · dsimp only at hR
+              omega
+        · rintro ⟨h11, h12⟩
+          rcases hDisj01 with hL | hR
+          · dsimp only at hL
+            omega
+          · dsimp only at hR
+            omega
+      have hPre : s0.mem (S.slots.dataPtr 0 + UInt64.ofNat (24 + k)) =
+          byteArrayRead (c.acctOrEmpty pool.key).data (24 + k) := by
+        have hR := (S.facts 0 (by omega)).readU8 (UInt64.ofNat (24 + k)) (by
+          rw [hA0', hKNat]
+          omega)
+        rw [hA0', hKNat] at hR
+        exact hR
+      exact hB.trans (hPres.trans hPre)
+    change byteArrayReadPubkey p'.data 24 = byteArrayReadPubkey (c.acctOrEmpty pool.key).data 24
+    have hW (o : Nat) (ho : o + 8 ≤ 32) :
+        byteArrayReadU64 p'.data (24 + o) = byteArrayReadU64 (c.acctOrEmpty pool.key).data (24 + o) := by
+      unfold byteArrayReadU64 byteArrayReadU32
+      simp only [Nat.add_assoc]
+      rw [hByteEq o (by omega), hByteEq (o + 1) (by omega), hByteEq (o + 2) (by omega),
+        hByteEq (o + 3) (by omega), hByteEq (o + 4) (by omega), hByteEq (o + (4 + 1)) (by omega),
+        hByteEq (o + (4 + 2)) (by omega), hByteEq (o + (4 + 3)) (by omega)]
+    unfold byteArrayReadPubkey
+    rw [show (24 : Nat) = 24 + 0 from rfl, hW 0 (by decide), hW 8 (by decide),
+      hW 16 (by decide), hW 24 (by decide)]
   have hR'Mag : (InsReceiptView.readBytes r'.data).magic = MAGIC_INS_RECPT := by
     rw [← hRecMag]
     have hLo1 := (S.slots.slot_info (S.nonDup ⟨1, by omega⟩)).1
@@ -840,15 +894,36 @@ theorem op1_slot_frame {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     exact hAddNoWrap
   -- Package `op1_slot_frame`!
   refine ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, p', r',
-    hMsEq, hP'Eq, hR'Eq, hP'Own.trans hPoolOwn, hP'Sz, hP'Mag, hR'Own.trans hRecOwn,
+    hMsEq, hP'Eq, hR'Eq, hP'Own.trans hPoolOwn, hP'Sz, hP'Mag, hP'Core, hR'Own.trans hRecOwn,
     hR'Sz.trans hRecSz, hR'Mag, hR'Pool, hR'NoWrap, ?_⟩
   intro hPidNeCore k hk0 hk1
+  have hAccs7R := accs7_reads (p := sW5.stackSp - 56) (by
+    rw [hSp96]
+    omega) hA1 hA2 hA3 hA4 hA5 hA6 hA7
+  have hNdDep : ([⟨3, by omega⟩, ⟨4, by omega⟩, ⟨2, by omega⟩, ⟨5, by omega⟩,
+      ⟨6, by omega⟩, ⟨7, by omega⟩, ⟨8, by omega⟩] : List (Fin ms.length)).Nodup := by
+    simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or,
+      List.nodup_nil, and_true, Fin.mk.injEq]
+    decide
+  have hOpDep : (if (kind == 0) = true then IxOp.depositInsurance else IxOp.depositBuffer) =
+      IxOp.depositInsurance ∨
+      (if (kind == 0) = true then IxOp.depositInsurance else IxOp.depositBuffer) =
+      IxOp.withdrawInsurance ∨
+      (if (kind == 0) = true then IxOp.depositInsurance else IxOp.depositBuffer) =
+      IxOp.depositBuffer ∨
+      (if (kind == 0) = true then IxOp.depositInsurance else IxOp.depositBuffer) =
+      IxOp.withdrawBuffer := by
+    by_cases hk : (kind == 0) = true
+    · rw [ite_eq_left hk]
+      exact Or.inl rfl
+    · rw [ite_eq_right hk]
+      exact Or.inr (Or.inr (Or.inl rfl))
   have hPostAll : ∀ i : Fin ms.length, 2 ≤ i.val →
       SlotPostInv (cpi := cpi) S (ms[9]'(by omega)).key i sPost := by
     intro i hi2
     have hInvA7 := slotFrameInv_of_stkOr01 (cpi := cpi) (calleeKey := (ms[9]'(by omega)).key)
       (by omega) hi2 (slotFrameInv_init S _ i) hMPre
-    have hPostCpi := cpiDeposit_slot_post S h10 hSpA7 hCoreA7 hCpi hInvA7
+    have hPostCpi := cpiDeposit_slot_post S h10 hNdDep hAccs7R hOpDep hSpA7 hCoreA7 hCpi hInvA7
     exact slotPostInv_of_memEq hPostCpi hPostMem
   obtain ⟨hLiveFr, hNF⟩ := lift_non01_frame S (by omega) hPostAll
     (by

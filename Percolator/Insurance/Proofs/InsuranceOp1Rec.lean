@@ -2,7 +2,7 @@
   Percolator.Insurance.Proofs.InsuranceOp1Rec
   Op 1 (`Deposit`) helper proofs: `cpiDeposit_slot_post` and `op1_rec_branch_post`.
 -/
-import Percolator.Insurance.Proofs.InsuranceFrameKit
+import Percolator.Insurance.Proofs.InsuranceCpiClean
 import Percolator.Insurance.Proofs.InsuranceDeposit
 
 set_option autoImplicit false
@@ -18,6 +18,17 @@ theorem cpiDeposit_slot_post {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
     {ix : ByteArray} {pid : Pubkey} {cpi : VerifyCpiHandler}
     (S : LocalTxSetup c ms sg ix pid) (h10 : 10 ≤ ms.length)
     {s s' : SvmState} {accs7 amount : UInt64} {op : UInt8}
+    {j0 j1 j2 j3 j4 j5 j6 : Fin ms.length}
+    (hNd : ([j0, j1, j2, j3, j4, j5, j6] : List (Fin ms.length)).Nodup)
+    (hAccs : s.readU64 (accs7 + 0) = S.slots.slotPtr j0.val ∧
+      s.readU64 (accs7 + 8) = S.slots.slotPtr j1.val ∧
+      s.readU64 (accs7 + 16) = S.slots.slotPtr j2.val ∧
+      s.readU64 (accs7 + 24) = S.slots.slotPtr j3.val ∧
+      s.readU64 (accs7 + 32) = S.slots.slotPtr j4.val ∧
+      s.readU64 (accs7 + 40) = S.slots.slotPtr j5.val ∧
+      s.readU64 (accs7 + 48) = S.slots.slotPtr j6.val)
+    (hOpLiq : op = IxOp.depositInsurance ∨ op = IxOp.withdrawInsurance ∨
+      op = IxOp.depositBuffer ∨ op = IxOp.withdrawBuffer)
     (hSp : s.stackSp = STACK_MEM_HI - 96)
     (hCoreKey : memReadPubkey s.mem (AccountView.keyPtr (S.slots.slotPtr 9)) =
       (ms[9]'(by omega)).key)
@@ -28,13 +39,22 @@ theorem cpiDeposit_slot_post {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
   have hSub656 : (STACK_MEM_HI - 96 - 560).toNat = 0x2FFFFFD70 := rfl
   have hBuf560 : 0x2FFFFFD70 + 560 ≤ STACK_MEM_HI.toNat := by omega
   unfold cpiDepositInsurance at hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
-  obtain ⟨_, _, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a0, hL0, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a1, hL1, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a2, hL2, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a3, hL3, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a4, hL4, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a5, hL5, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨a6, hL6, hRun⟩ := ro_peel (ro_loadU64 _ _) hRun
+  obtain ⟨hR0, hR1, hR2, hR3, hR4, hR5, hR6⟩ := hAccs
+  have ha0 : a0 = S.slots.slotPtr j0.val := ((SvmStep.ok.inj hL0).1.symm).trans hR0
+  have ha1 : a1 = S.slots.slotPtr j1.val := ((SvmStep.ok.inj hL1).1.symm).trans hR1
+  have ha2 : a2 = S.slots.slotPtr j2.val := ((SvmStep.ok.inj hL2).1.symm).trans hR2
+  have ha3 : a3 = S.slots.slotPtr j3.val := ((SvmStep.ok.inj hL3).1.symm).trans hR3
+  have ha4 : a4 = S.slots.slotPtr j4.val := ((SvmStep.ok.inj hL4).1.symm).trans hR4
+  have ha5 : a5 = S.slots.slotPtr j5.val := ((SvmStep.ok.inj hL5).1.symm).trans hR5
+  have ha6 : a6 = S.slots.slotPtr j6.val := ((SvmStep.ok.inj hL6).1.symm).trans hR6
+  subst ha0 ha1 ha2 ha3 ha4 ha5 ha6
   obtain ⟨buf, sAl, hAl, hRun⟩ := (bind_ok_iff ..).mp hRun
   obtain ⟨rfl, rfl⟩ := SvmStep.ok.inj hAl
   have hAl560 : ((560 : UInt64) + 7 &&& 18446744073709551608) = 560 := by decide
@@ -180,7 +200,110 @@ theorem cpiDeposit_slot_post {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
     have : (152 : UInt64).toNat = 152 := rfl
     have : (7 : UInt64).toNat = 7 := rfl
     omega
-  exact slotFrameInv_of_cpi hInvIx hInvRun hInfosStk hCallee
+  obtain ⟨hBufDp, hBufDl⟩ := moi_writeInstruction_dp_dl hIx (by
+    rw [hBufEq]
+    omega)
+  have hBuf544Nat : (s.stackSp - 560 + 544).toNat = 0x2FFFFFD70 + 544 := by
+    have h := hBufAdd 544 (by decide)
+    have : (544 : UInt64).toNat = 544 := rfl
+    omega
+  have hOpD0 : sD0.mem (s.stackSp - 560 + 544) = op := by
+    obtain ⟨_, rfl⟩ := SvmStep.ok.inj hD0
+    simp only [SvmState.writeU8, UInt64.add_zero, beq_self_eq_true, ↓reduceIte]
+  have hNot544 : MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) sD0 sIx := by
+    have hD1Out : MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) sD0 sD1 :=
+      moi_storeU64_span hD1 (by
+        rw [UInt64.add_assoc, show (544 : UInt64) + 1 = 545 from by decide, hBufAdd 545 (by decide)]
+        have : (545 : UInt64).toNat = 545 := rfl
+        omega) (fun x hx1 _ => by
+        rw [UInt64.add_assoc, show (544 : UInt64) + 1 = 545 from by decide, hBufAdd 545 (by decide)] at hx1
+        have : (545 : UInt64).toNat = 545 := rfl
+        omega)
+    have hMOut (o : UInt64) (on : Nat) (hOn : o.toNat = on) (ho : on + 16 ≤ 112)
+        {u v : SvmState} {a : AccountView} {w sg0 : UInt8}
+        (h : writeMeta (s.stackSp - 560 + 40 + o) a w sg0 u = .ok () v) :
+        MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) u v := by
+      have hA40 := hBufAdd 40 (by decide)
+      have : (40 : UInt64).toNat = 40 := rfl
+      have hAo : (s.stackSp - 560 + 40 + o).toNat = 0x2FFFFFD70 + 40 + on := by
+        rw [u64_add_toNat_noWrap (by omega), hA40, hOn]
+        omega
+      exact moi_mono (moi_writeMeta h (by omega)) fun x hx => by omega
+    have hIOut (o : UInt64) (on : Nat) (hOn : o.toNat = on) (ho : on + 56 ≤ 392)
+        {u v : SvmState} {a : AccountView}
+        (h : writeAccountInfo (s.stackSp - 560 + 152 + o) a u = .ok () v) :
+        MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) u v := by
+      have hA152 := hBufAdd 152 (by decide)
+      have : (152 : UInt64).toNat = 152 := rfl
+      have hAo : (s.stackSp - 560 + 152 + o).toNat = 0x2FFFFFD70 + 152 + on := by
+        rw [u64_add_toNat_noWrap (by omega), hA152, hOn]
+        omega
+      exact moi_mono (moi_writeAccountInfo h (by omega)) fun x hx => by omega
+    have hM0Out : MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) sD1 sM0 := by
+      have hA40 := hBufAdd 40 (by decide)
+      have : (40 : UInt64).toNat = 40 := rfl
+      exact moi_mono (moi_writeMeta hM0 (by omega)) fun x hx => by omega
+    have hI0Out : MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) sM6 sI0 := by
+      have hA152 := hBufAdd 152 (by decide)
+      have : (152 : UInt64).toNat = 152 := rfl
+      exact moi_mono (moi_writeAccountInfo hI0 (by omega)) fun x hx => by omega
+    have hIxOut : MemOnlyIn (fun x => x.toNat ≠ 0x2FFFFFD70 + 544) sI6 sIx :=
+      moi_mono hMIx fun x hx => by
+        rw [hBufEq, hSub656] at hx
+        omega
+    exact moi_trans hD1Out (moi_trans hM0Out
+      (moi_trans (hMOut 16 16 rfl (by omega) hM1)
+      (moi_trans (hMOut 32 32 rfl (by omega) hM2)
+      (moi_trans (hMOut 48 48 rfl (by omega) hM3)
+      (moi_trans (hMOut 64 64 rfl (by omega) hM4)
+      (moi_trans (hMOut 80 80 rfl (by omega) hM5)
+      (moi_trans (hMOut 96 96 rfl (by omega) hM6)
+      (moi_trans hI0Out
+      (moi_trans (hIOut 56 56 rfl (by omega) hI1)
+      (moi_trans (hIOut 112 112 rfl (by omega) hI2)
+      (moi_trans (hIOut 168 168 rfl (by omega) hI3)
+      (moi_trans (hIOut 224 224 rfl (by omega) hI4)
+      (moi_trans (hIOut 280 280 rfl (by omega) hI5)
+      (moi_trans (hIOut 336 336 rfl (by omega) hI6) hIxOut))))))))))))))
+  have hOpByte : sIx.mem (memReadU64 sIx.mem (s.stackSp - 560 + 24)) = op := by
+    rw [hBufDp]
+    exact (hNot544.memOut _ (by omega)).trans hOpD0
+  have hMPreI : MemOnlyIn (fun x => x.toNat < STACK_MEM_HI.toNat) s sM6 :=
+    moi_trans hMAl (moi_trans hMD0 (moi_trans hMD1
+      (moi_trans hMeta0 (moi_trans (hMeta 16 (by decide) hM1)
+      (moi_trans (hMeta 32 (by decide) hM2) (moi_trans (hMeta 48 (by decide) hM3)
+      (moi_trans (hMeta 64 (by decide) hM4) (moi_trans (hMeta 80 (by decide) hM5)
+        (hMeta 96 (by decide) hM6)))))))))
+  have hLensM6 : ∀ j : Fin ms.length,
+      sM6.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
+        UInt64.ofNat (S.slots.acct j).data.size := by
+    intro j
+    rw [← hInv.dataLens j]
+    have hLo := (S.slots.slot_info (S.nonDup j)).1
+    have hInf := (S.slots.slot_info (S.nonDup j)).2.1
+    have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+    have hNW : (S.slots.slotPtr j.val + ABI.accDataLenOffset).toNat =
+        (S.slots.slotPtr j.val).toNat + 80 := u64_add_toNat_noWrap (by omega)
+    refine readU64_eq_of_mem_eq fun m hm => ?_
+    have hMNat : (UInt64.ofNat m).toNat = m := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hAdd := u64_add_toNat_noWrap (a := S.slots.slotPtr j.val + ABI.accDataLenOffset)
+      (b := UInt64.ofNat m) (by omega)
+    exact hMPreI.memOut _ (by omega)
+  have hClean : CpiInfosClean sIx.mem (decodeCpiInfos sIx.mem (s.stackSp - 560 + 152) 7) :=
+    (cpi7_infos_clean S (buf := s.stackSp - 560) (by
+      rw [hBufEq, hSub656]
+      omega) hNd hI0 hI1 hI2 hI3 hI4 hI5 hI6
+      (fun x hx1 _ => hMIx.memOut x (by
+        rw [hBufEq, hSub656] at hx1 ⊢
+        omega))
+      hLensM6 hInvIx.markers).1
+  exact slotFrameInv_of_cpi hInvIx hInvRun hInfosStk hCallee hBufDl
+    (by
+      dsimp only
+      rw [hOpByte]
+      exact hOpLiq)
+    hClean
 
 
 /-! ### Op 1 Receipt Branch Frame & Post-State -/

@@ -697,6 +697,39 @@ theorem moi_writeInstruction {p pk mp nm dp dl : Ptr} {s t : SvmState}
   refine ⟨moi_trans hM1 (moi_mono hM25 fun _ hx => by omega), ?_⟩
   rw [memReadU64_eq_readU64, hPkT, hPk1]
 
+theorem moi_writeInstruction_dp_dl {p pk mp nm dp dl : Ptr} {s t : SvmState}
+    (hRun : writeInstruction p pk mp nm dp dl s = .ok () t)
+    (hHi : p.toNat + 40 ≤ STACK_MEM_HI.toNat) :
+    memReadU64 t.mem (p + 24) = dp ∧ memReadU64 t.mem (p + 32) = dl := by
+  have hLt : STACK_MEM_HI.toNat < 2 ^ 64 := STACK_MEM_HI.toNat_lt
+  unfold writeInstruction at hRun
+  obtain ⟨_, _, _, hRun⟩ := (bind_ok_iff ..).mp hRun
+  obtain ⟨_, _, _, hRun⟩ := (bind_ok_iff ..).mp hRun
+  obtain ⟨_, _, _, hRun⟩ := (bind_ok_iff ..).mp hRun
+  obtain ⟨_, s4, h4, h5⟩ := (bind_ok_iff ..).mp hRun
+  have h24 : (p + 24).toNat = p.toNat + 24 := u64_add_toNat_noWrap (by
+    have : (24 : UInt64).toNat = 24 := rfl
+    omega)
+  have h32 : (p + 32).toNat = p.toNat + 32 := u64_add_toNat_noWrap (by
+    have : (32 : UInt64).toNat = 32 := rfl
+    omega)
+  have hDl : t.readU64 (p + 32) = dl := by
+    obtain ⟨_, rfl⟩ := SvmStep.ok.inj h5
+    exact readU64_writeU64_same' s4 (p + 32) dl
+  have hDp4 : s4.readU64 (p + 24) = dp := by
+    obtain ⟨_, rfl⟩ := SvmStep.ok.inj h4
+    exact readU64_writeU64_same' _ (p + 24) dp
+  have hM5 : MemOnlyIn (fun x => p.toNat + 32 ≤ x.toNat ∧ x.toNat < p.toNat + 40) s4 t :=
+    moi_storeU64_span h5 (by omega) (fun x hx1 hx2 => by omega)
+  have hDpT : t.readU64 (p + 24) = s4.readU64 (p + 24) := by
+    refine readU64_eq_of_mem_eq fun k hk => ?_
+    have hKNat : (UInt64.ofNat k).toNat = k := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hA := u64_add_toNat_noWrap (a := p + 24) (b := UInt64.ofNat k) (by omega)
+    exact hM5.memOut _ (by omega)
+  rw [memReadU64_eq_readU64, memReadU64_eq_readU64, hDpT, hDp4, hDl]
+  exact ⟨rfl, rfl⟩
+
 theorem moi_writeInsPoolPdaSeedsD {sbuf mk cd dl tag : Ptr} {bump : UInt8} {s t : SvmState}
     (hRun : writeInsPoolPdaSeedsD sbuf mk cd dl bump tag s = .ok () t)
     (hHi : sbuf.toNat + 176 ≤ STACK_MEM_HI.toNat) :

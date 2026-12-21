@@ -180,11 +180,11 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
         | true => exact Nat.le_of_eq (hRecPres k hR').2
       · -- Op 1 (`Deposit`)
         obtain ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh,
-          p', r', hMsEq, _, hAmtPos, _, hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _, _, _, _, _, _,
-          _, _, hRecOwn, hRecSz, _, hRecExist, _, hPricing, hP'Lk, hR'Lk, hP'Tot, hR'Sh⟩ :=
+          p', r', hMsEq, _, hAmtPos, _, ⟨hPoolOwn, hPoolSz, hPoolMag, hPoolCore, _, _, _⟩,
+          _, _, _, _, _, _, _, hRecOwn, hRecSz, _, hRecExist, _, hPricing, hP'Lk, hR'Lk, hP'Tot, hR'Sh⟩ :=
           deposit_zero_dilution_and_books c pid ms sg ix cpi S hLive hIxPos hOp1 hOk
         obtain ⟨pool2, receipt2, owner2, dex2, mkt2, srcTok2, mint2, vault2, tok2, core2, rest2,
-          p'2, r'2, hMs2, hP'Lk2, hR'Lk2, hP'Own, hP'Sz, hP'Mag, hR'Own, hR'Sz, hR'Mag, hR'Pool,
+          p'2, r'2, hMs2, hP'Lk2, hR'Lk2, hP'Own, hP'Sz, hP'Mag, _, hR'Own, hR'Sz, hR'Mag, hR'Pool,
           hR'NoWrap, hOtherFr⟩ :=
           op1_slot_frame S hLive hPidNz hIxPos hOp1 hOk
         have hMsEq2 := hMsEq.symm.trans hMs2
