@@ -62,7 +62,6 @@ theorem zeroWords_bind_eq (p : Ptr) (done : SolanaM Unit) :
       (← Query.byte i (base + Leg.sideOff)) == SIDE_FLAT) PErr.nonzeroState
     checkLegsFlatQuery i n
 abbrev maxLegsNat : Nat := 8
-theorem maxLegsNat_eq : maxLegsNat = MAX_LEGS.toNat := rfl
 @[inline] def condQuery {ι α : Type} {l : Nat} (c : Bool) (qT qF : Query ι l α) : Query ι l α :=
   ⟨fun p => if c then qT.run p else qF.run p, fun x => if c then qT.eval x else qF.eval x,
    fun x => if c then qT.bounded x else qF.bounded x, fun h b => by

@@ -1,4 +1,5 @@
 import Percolator.Core.Impl.Core
+import Percolator.Core.Impl.SimpleOpsDsl
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Impl.Cash
 import Percolator.Core.Impl.VaultPayoutsDsl

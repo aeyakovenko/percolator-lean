@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Impl.SimpleOpsDsl
 
 /-!
 # Percolator.Core.Audit.WindDown
@@ -124,6 +125,7 @@ def pflMarginExact (data : ByteArray) : Prop :=
 /-! ### Op 16 (`ResolveMarket`), Op 13 (`ClearDeadLeg`), Op 17 (`ClaimResolved`) -/
 
 def ResolveMarketTransitions : Prop :=
+  RefinesNEv IxOp.resolveMarket resolveMarketHandler ∧
   ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.resolveMarket → coreOk c pid ms sg ix = true →
     ∃ dex mkt rest d' m', ms = dex :: mkt :: rest ∧

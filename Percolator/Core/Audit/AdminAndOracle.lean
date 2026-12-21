@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Impl.SimpleOpsDsl
 
 /-!
 # Percolator.Core.Audit.AdminAndOracle
@@ -92,20 +93,17 @@ def InitDexRejectsAlreadyInitOrUnsigned : Prop :=
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 def InitPortfolioFreshAndZeroLegs : Prop :=
+  RefinesEv IxOp.initPortfolio initPortfolioHandler ∧
   ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.initPortfolio → coreOk c pid ms sg ix = true →
     ∃ dex pfl owner rest p0 p', ms = dex :: pfl :: owner :: rest ∧
       owner.key ∈ sg ∧ c.accts pfl.key = some p0 ∧ p0.data.size = PflOff.size.toNat ∧
       byteArrayReadU32 p0.data 0 = 0 ∧ (runCore c pid ms sg ix).accts pfl.key = some p' ∧
       p'.owner = pid ∧ p'.data.size = PflOff.size.toNat ∧
-      (PortfolioHeader.readBytes p'.data).magic = MAGIC_PORTFOLIO ∧
-      (PortfolioHeader.readBytes p'.data).dex = dex.key ∧
-      (PortfolioHeader.readBytes p'.data).owner = owner.key ∧
-      (PortfolioHeader.readBytes p'.data).legCount = 0 ∧ (PortfolioHeader.readBytes p'.data).capital = 0 ∧
-      (PortfolioHeader.readBytes p'.data).totalLockedMm = 0 ∧ (PortfolioHeader.readBytes p'.data).totalMm = 0 ∧
-      (PortfolioHeader.readBytes p'.data).totalIm = 0 ∧ (PortfolioHeader.readBytes p'.data).matcherCtx = Pubkey.zero ∧
-      (∀ j : Nat, j < MAX_LEGS.toNat → (legAt p'.data j).active = 0 ∧ (legAt p'.data j).side = SIDE_FLAT ∧
-        (legAt p'.data j).rawBasis = 0 ∧ (legAt p'.data j).posPnl = 0 ∧ (legAt p'.data j).lockedMm = 0) ∧
+      let z := ByteArray.empty
+      PortfolioHeader.readBytes p'.data =
+        { PortfolioHeader.readBytes z with magic := MAGIC_PORTFOLIO, dex := dex.key, owner := owner.key } ∧
+      (∀ j : Nat, j < MAX_LEGS.toNat → legAt p'.data j = Leg.readBytes z) ∧
       (∀ k, k ≠ pfl.key → (c.accts k = none → metaIsWritable ms k = false) →
         (runCore c pid ms sg ix).accts k = c.accts k)
 
@@ -167,19 +165,19 @@ def CreateMarketRejectsBadParams : Prop :=
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 def CloseAccountAuthAndRentReturn : Prop :=
+  RefinesClose IxOp.closeAccount closeAccountHandler ∧
   ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.closeAccount → coreOk c pid ms sg ix = true →
     ∃ acc authority dest rest, ms = acc :: authority :: dest :: rest ∧ authority.key ∈ sg ∧ acc.key ≠ dest.key ∧
-      let oldData := (c.acctOrEmpty acc.key).data
-      let p0 := PortfolioHeader.readBytes oldData
-      let m0 := Market.readBytes oldData
+      let old := (c.acctOrEmpty acc.key).data
+      let p0 := PortfolioHeader.readBytes old
+      let m0 := Market.readBytes old
       ((p0.magic = MAGIC_PORTFOLIO ∧ p0.owner = authority.key ∧
           p0.capital = 0 ∧ p0.totalLockedMm = 0 ∧ p0.totalMm = 0 ∧ p0.totalIm = 0 ∧
-          ∀ j : Nat, j < MAX_LEGS.toNat → (legAt oldData j).active = 0 ∧ (legAt oldData j).side = SIDE_FLAT) ∨
-        (m0.magic = MAGIC_MARKET ∧ m0.status = STATUS_RESOLVED ∧
-          m0.oiLong = 0 ∧ m0.oiShort = 0 ∧ m0.rawBasisLong = 0 ∧ m0.rawBasisShort = 0 ∧
-          m0.insurance = 0 ∧ m0.insFronted = 0 ∧ m0.buffer = 0 ∧ m0.realizedPool = 0 ∧
-          m0.rewardAccrued = 0 ∧ m0.activeLegs = 0 ∧ m0.totalPosPnl = 0)) ∧
+          ∀ j : Nat, j < MAX_LEGS.toNat → (legAt old j).active = 0 ∧ (legAt old j).side = SIDE_FLAT) ∨
+        (m0.magic = MAGIC_MARKET ∧ m0.status = STATUS_RESOLVED ∧ m0.oiLong = 0 ∧ m0.oiShort = 0 ∧
+          m0.rawBasisLong = 0 ∧ m0.rawBasisShort = 0 ∧ m0.insurance = 0 ∧ m0.insFronted = 0 ∧
+          m0.buffer = 0 ∧ m0.realizedPool = 0 ∧ m0.rewardAccrued = 0 ∧ m0.activeLegs = 0 ∧ m0.totalPosPnl = 0)) ∧
       (runCore c pid ms sg ix).accts acc.key = none ∧
       ((runCore c pid ms sg ix).acctOrEmpty dest.key).lamports.toNat =
         (c.acctOrEmpty acc.key).lamports.toNat + (c.acctOrEmpty dest.key).lamports.toNat ∧

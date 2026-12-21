@@ -41,14 +41,22 @@ abbrev splV1AuthOk (src : ChainAcct) (auth : Pubkey) (amt : UInt64) : Prop :=
 abbrev vault7Metas (dex st auth tokA mint vault : Pubkey) (tokProg : Pubkey := splTokenProgId) : List TxAccMeta :=
   [⟨dex, true⟩, ⟨st, true⟩, ⟨auth, false⟩, ⟨tokA, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨tokProg, false⟩]
 
-/-- Direct refinement of REAL compiled `Core.dispatch` to a declarative `VerifiedHandlerEv` model. -/
-abbrev RefinesEv {n : Nat} {len : UInt64} {α β : Type}
-    (op : UInt8) (h : VerifiedHandlerEv (Fin n) len α β)
+/-- Direct refinement of REAL compiled `Core.dispatch` to a declarative `Contract` model. -/
+abbrev RefinesModel {n : Nat} (op : UInt8) (model : Query.Inputs (Fin n) → UInt64 → Contract)
     (slotOf : Chain → UInt64 := fun _ => 0) (lenOk : Nat → Prop := fun m => n ≤ m) : Prop :=
   ∀ c pid ms sg ix (hLen : n ≤ ms.length), lenOk ms.length →
     LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = op →
-    (h.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex n hLen)) (slotOf c)).Outcome
+    (model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex n hLen)) (slotOf c)).Outcome
       (fun _ _ => False) ⟨pid, ms, sg⟩ c (coreOk c pid ms sg ix) (runCore c pid ms sg ix).accts
+abbrev RefinesEv {n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
+    (h : VerifiedHandlerEv (Fin n) len α β) (slotOf : Chain → UInt64 := fun _ => 0)
+    (lenOk : Nat → Prop := fun m => n ≤ m) : Prop := RefinesModel op h.model slotOf lenOk
+abbrev RefinesNEv {k n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
+    (h : DslMultiWrite.VerifiedHandlerNEv k (Fin n) len α β) (slotOf : Chain → UInt64 := fun _ => 0)
+    (lenOk : Nat → Prop := fun m => n ≤ m) : Prop := RefinesModel op h.model slotOf lenOk
+abbrev RefinesClose {n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
+    (h : DslLifecycle.CloseWithTombstone (Fin n) len α β) (slotOf : Chain → UInt64 := fun _ => 0)
+    (lenOk : Nat → Prop := fun m => n ≤ m) : Prop := RefinesModel op h.model slotOf lenOk
 
 /-- Pinned DEX vault/mint custody guard shared across all SPL vault ops. -/
 abbrev vaultCustody (c : Chain) (d0 : Dex) (mint vault tok : Pubkey) : Prop :=

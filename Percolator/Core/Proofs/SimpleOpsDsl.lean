@@ -1,0 +1,372 @@
+import Percolator.Core.Audit.AdminAndOracle
+import Percolator.Core.Audit.WindDown
+import Percolator.Verify.TypedChainComposition
+import LeanSVM.Verify.ConstructiveExitAuto
+
+/-!
+# Percolator.Core.Proofs.SimpleOpsDsl
+
+Kernel-pure `#128` DSL safety, boundedness, and direct `Contract.Outcome` refinement proofs
+for real compiled `Percolator.Core.dispatch` on Ops 5 (`initPortfolioHandler`), 16
+(`resolveMarketHandler`), and 19 (`closeAccountHandler`).
+-/
+namespace Percolator.Core.Proofs
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslEvent LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslLifecycle
+open LeanSVM.Verify.DslBranch LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward
+open LeanSVM.Verify.HandlerContract LeanSVM.Verify.CheckedDispatch
+open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
+open Percolator.Verify.TypedChainComposition
+
+private theorem dispatch_route {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c metas signers ix pid) (len : 0 < ix.size) :
+    Core.dispatch ACC_MEM_LO S.slots.sPre = route (byteArrayRead ix 0) ACC_MEM_LO S.slots.sPre := by
+  have byte := S.ixByte 0 len
+  rw [u64_add_0] at byte
+  rw [dispatch_eq_route (fwd_parseIxOnly S.slots).run (S.ixLen ▸ len), byte]
+  rfl
+
+/-! ### 1. Word-List & Zero-Writes Fit Helpers -/
+
+theorem zeroWordList_fits {sz : Nat} : ∀ (n : Nat) (off : UInt64),
+    off.toNat + n * 8 ≤ sz → sz < 2 ^ 64 → Contract.Fits sz (zeroWordList n off)
+  | 0, _, _, _, _, hm => nomatch hm
+  | n + 1, off, hFit, hSz, f, hm => by
+    simp only [zeroWordList, List.mem_cons] at hm
+    rcases hm with rfl | hm
+    · dsimp only
+      omega
+    · have hOff : (off + 8).toNat = off.toNat + 8 := by
+        have h8 : (8 : UInt64).toNat = 8 := rfl
+        rw [UInt64.toNat_add, h8, Nat.mod_eq_of_lt (by omega)]
+      exact zeroWordList_fits n (off + 8) (by omega) hSz f hm
+
+theorem zeroWrites_fits {sz n : Nat} {hn : n < UInt64.size} {next : LeanSVM.Writes}
+    (hZero : n * 8 ≤ sz) (hSz : sz < 2 ^ 64) (hNext : Contract.Fits sz next.words) :
+    Contract.Fits sz (zeroWrites n hn next).words := by
+  intro f hf
+  simp only [zeroWrites, List.mem_append] at hf
+  rcases hf with hf | hf
+  · exact zeroWordList_fits n 0 (by simpa using hZero) hSz f hf
+  · exact hNext f hf
+
+private theorem checkLegsFlatQuery_bounded {ι : Type} {l : Nat} {i : ι} {x : Inputs ι}
+    (hSz : PflOff.size.toNat ≤ (UInt64.ofNat (x.acct i).data.size).toNat) :
+    ∀ n : Nat, n ≤ 8 → (checkLegsFlatQuery (l := l) i n).bounded x
+  | 0, _ => trivial
+  | n + 1, hn => by
+    have hU : UInt64.size = 2 ^ 64 := rfl
+    have hFits : ∀ off : UInt64, off.toNat + 1 ≤ 104 →
+        Query.Fits x i (PortfolioHeader.size + UInt64.ofNat n * Leg.size + off) 1 := by
+      intro off ho
+      have hMul : (UInt64.ofNat n * Leg.size).toNat = n * 104 := by
+        have h104 : Leg.size.toNat = 104 := rfl
+        rw [UInt64.toNat_mul, h104, UInt64.toNat_ofNat_of_lt' (by omega), Nat.mod_eq_of_lt (by omega)]
+      have hBase : (PortfolioHeader.size + UInt64.ofNat n * Leg.size).toNat = 144 + n * 104 := by
+        have h144 : PortfolioHeader.size.toNat = 144 := rfl
+        rw [UInt64.toNat_add, h144, hMul, Nat.mod_eq_of_lt (by omega)]
+      have hAdd : (PortfolioHeader.size + UInt64.ofNat n * Leg.size + off).toNat = 144 + n * 104 + off.toNat := by
+        rw [UInt64.toNat_add, hBase, Nat.mod_eq_of_lt (by omega)]
+      have hPfl : PflOff.size.toNat = 976 := rfl
+      change (PortfolioHeader.size + UInt64.ofNat n * Leg.size + off).toNat + 1 ≤
+        (UInt64.ofNat (x.acct i).data.size).toNat
+      rw [hAdd]
+      omega
+    refine ⟨hFits Leg.activeOff (by decide), fun _ _ => ⟨hFits Leg.sideOff (by decide), fun _ _ =>
+      ⟨trivial, fun _ _ => checkLegsFlatQuery_bounded hSz n (by omega)⟩⟩⟩
+
+private theorem readFieldKey_bounded {ι : Type} {l : Nat} {i : ι} {x : Inputs ι} {off : UInt64}
+    (h0 : Query.Fits x i off 8) (h1 : Query.Fits x i (off + 8) 8)
+    (h2 : Query.Fits x i (off + 16) 8) (h3 : Query.Fits x i (off + 24) 8) :
+    (readFieldKey (l := l) i off).bounded x :=
+  ⟨h0, fun _ _ => ⟨h1, fun _ _ => ⟨h2, fun _ _ => ⟨h3, fun _ _ => trivial⟩⟩⟩⟩
+
+/-! ### 2. Op 5 (`initPortfolioHandler`) Bounded, Safe & `RefinesEv` -/
+
+theorem initPortfolio_bounded : initPortfolioHandler.toUpdateEv.Bounded :=
+  initPortfolioHandler.bounded
+    (fun p hp => by
+      simp only [initPortfolioHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl
+      all_goals decide)
+    (fun _ _ _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
+      ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩⟩⟩⟩⟩)
+
+theorem initPortfolio_safe : initPortfolioHandler.toUpdateEv.Safe :=
+  initPortfolioHandler.safe (specT := freshPflSpec) (by simp [initPortfolioHandler]) rfl rfl
+    (fun _ _ _ _ _ _ _ _ _ => zeroWrites_fits (hn := by decide) (by decide) (by decide) fun f hf => by
+      simp only [putPubkey, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+        List.mem_cons, List.not_mem_nil, or_false] at hf
+      rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals
+        dsimp only
+        decide)
+
+theorem initPortfolio_refines_dispatch : RefinesEv IxOp.initPortfolio initPortfolioHandler := by
+  intro c pid ms sg ix hLen _ S hIx hOp
+  refine Contract.refines (prog := Core.dispatch) (ix := ix)
+    (initPortfolioHandler.toUpdateEv.verifySlots initPortfolio_safe initPortfolio_bounded S.slots
+      (prefixIndex 3 hLen) (fun j => S.nonDup _) STACK_MEM_HI 0 (fwd_pure _ 0) ?_).valid
+  have hUnp := TxForward.fwd_unpack3 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)
+  refine (dispatch_route S hIx).trans ((congrArg (route · ACC_MEM_LO S.slots.sPre) hOp).trans ?_)
+  change Core.SimpleOps.handleInitPortfolio ACC_MEM_LO S.slots.sPre = _
+  unfold Core.SimpleOps.handleInitPortfolio
+  rw [CheckedDispatch.bind_ok hUnp.run]
+  dsimp only
+  refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
+  have hCur : (⟨slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
+      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+      Query.slotCursor S.slots (prefixIndex 3 hLen) := by
+    congr 1
+    funext j
+    match j with
+    | ⟨0, _⟩ => rfl
+    | ⟨1, _⟩ => rfl
+    | ⟨2, _⟩ => rfl
+  rw [hCur]
+  rfl
+
+/-! ### 3. Op 16 (`resolveMarketHandler`) Bounded, Safe & `RefinesNEv` -/
+
+theorem resolveMarket_bounded : resolveMarketHandler.toUpdateNEv.Bounded :=
+  resolveMarketHandler.bounded
+    (fun p hp => by
+      simp only [resolveMarketHandler, VerifiedHandlerNEv.mk2, List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl
+      all_goals decide)
+    (fun x _ hSat _ => by
+      have hD := hSat (0, dexSpec true) (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
+      have hM := hSat (1, marketSpec) (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
+      simp only [resolveMarketHandler, VerifiedHandlerNEv.mk2]
+      refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
+        ⟨⟨hM.fits (by decide) (by decide), trivial⟩, fun _ _ => ⟨trivial, fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨trivial, fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨hM.fits (by decide) (by decide), fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨hM.fits (by decide) (by decide), fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨trivial, fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨hM.fits (by decide) (by decide), fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨hM.fits (by decide) (by decide), fun _ _ =>
+        ⟨hM.fits (by decide) (by decide), fun _ _ => ⟨hM.fits (by decide) (by decide), fun _ _ =>
+        ⟨hD.fits (by decide) (by decide), fun _ _ => ⟨hD.fits (by decide) (by decide), fun _ _ =>
+        ⟨hD.fits (by decide) (by decide), fun _ _ => ⟨hD.fits (by decide) (by decide), fun _ _ =>
+        ⟨readFieldKey_bounded (hM.fits (by decide) (by decide)) (hM.fits (by decide) (by decide))
+            (hM.fits (by decide) (by decide)) (hM.fits (by decide) (by decide)), fun _ _ =>
+        ⟨readFieldKey_bounded (hM.fits (by decide) (by decide)) (hM.fits (by decide) (by decide))
+            (hM.fits (by decide) (by decide)) (hM.fits (by decide) (by decide)), fun _ _ =>
+        ⟨readFieldKey_bounded (hM.fits (by decide) (by decide)) (hM.fits (by decide) (by decide))
+            (hM.fits (by decide) (by decide)) (hM.fits (by decide) (by decide)), fun _ _ =>
+          trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩)
+
+theorem resolveMarket_safe : resolveMarketHandler.toUpdateNEv.Safe :=
+  resolveMarketHandler.safe (tSpecs := fun i => match i.val with | 0 => dexSpec true | _ => marketSpec)
+    (fun i j hij => by
+      match i, j with
+      | ⟨0, _⟩, ⟨0, _⟩ => exact absurd rfl hij
+      | ⟨0, _⟩, ⟨1, _⟩ => exact Or.inl (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
+      | ⟨1, _⟩, ⟨0, _⟩ => exact Or.inr (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
+      | ⟨1, _⟩, ⟨1, _⟩ => exact absurd rfl hij)
+    (fun i => by match i with | ⟨0, _⟩ => simp [resolveMarketHandler, VerifiedHandlerNEv.mk2]
+                              | ⟨1, _⟩ => simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
+    (fun i => by match i with | ⟨0, _⟩ => rfl | ⟨1, _⟩ => rfl)
+    (fun i => by match i with | ⟨0, _⟩ => rfl | ⟨1, _⟩ => rfl)
+    (fun _ _ _ _ _ _ _ _ _ i f hf => by
+      match i with
+      | ⟨0, _⟩ =>
+        simp only [resolveMarketHandler, VerifiedHandlerNEv.mk2, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+          List.mem_cons, List.not_mem_nil, or_false] at hf
+        rcases hf with rfl | rfl | rfl | rfl
+        all_goals
+          dsimp only
+          decide
+      | ⟨1, _⟩ =>
+        simp only [resolveMarketHandler, VerifiedHandlerNEv.mk2, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+          List.mem_cons, List.not_mem_nil, or_false] at hf
+        rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        all_goals
+          dsimp only
+          decide)
+
+theorem resolveMarket_refines_dispatch : RefinesNEv IxOp.resolveMarket resolveMarketHandler := by
+  intro c pid ms sg ix hLen _ S hIx hOp
+  refine Contract.refines (prog := Core.dispatch) (ix := ix)
+    (resolveMarketHandler.toUpdateNEv.verifySlots resolveMarket_safe resolveMarket_bounded S.slots
+      (prefixIndex 2 hLen) (fun j => S.nonDup _) STACK_MEM_HI 0 (fwd_pure _ 0) ?_).valid
+  have hUnp := TxForward.fwd_unpack2 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)
+  refine (dispatch_route S hIx).trans ((congrArg (route · ACC_MEM_LO S.slots.sPre) hOp).trans ?_)
+  change Core.SimpleOps.handleResolveMarket ACC_MEM_LO S.slots.sPre = _
+  unfold Core.SimpleOps.handleResolveMarket
+  rw [CheckedDispatch.bind_ok hUnp.run]
+  dsimp only
+  refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
+  have hCur : (⟨slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
+      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+      Query.slotCursor S.slots (prefixIndex 2 hLen) := by
+    congr 1
+    funext j
+    match j with
+    | ⟨0, _⟩ => rfl
+    | ⟨1, _⟩ => rfl
+  rw [hCur]
+  rfl
+
+/-! ### 4. Op 19 (`closeAccountHandler`) Bounded, Safe & `RefinesClose` -/
+
+theorem closeAccount_bounded : closeAccountHandler.toCloseHandler.toClose.Bounded :=
+  closeAccountHandler.toCloseHandler.bounded
+    (fun p hp => by
+      simp only [closeAccountHandler, CloseWithTombstone.toCloseHandler,
+        List.mem_cons, List.not_mem_nil, or_false] at hp
+      rcases hp with rfl | rfl | rfl
+      all_goals decide)
+    (fun x _ hSat _ => by
+      have h0 := hSat (0, { writable := true, owner := .program, minSize := Market.size })
+        (by simp [closeAccountHandler, CloseWithTombstone.toCloseHandler])
+      simp only [closeAccountHandler, CloseWithTombstone.toCloseHandler]
+      refine ⟨trivial, fun dlen hdlen => ⟨trivial, fun _ _ =>
+        ⟨h0.fits (by decide) (by decide), fun magic _ => ?_⟩⟩⟩
+      dsimp only [condQuery]
+      by_cases hP : (magic == MAGIC_PORTFOLIO) = true
+      · simp only [hP]
+        refine ⟨trivial, fun _ hSzEq => ?_⟩
+        have hPflSz : PflOff.size.toNat ≤ (UInt64.ofNat (x.acct 0).data.size).toNat := by
+          have hd : dlen = UInt64.ofNat (x.acct 0).data.size := by
+            simpa [Query.size] using hdlen.symm
+          have heq : (dlen == PflOff.size) = true := by
+            simp only [Query.check] at hSzEq
+            split at hSzEq
+            · assumption
+            · cases hSzEq
+          have hVal := beq_iff_eq.mp heq
+          rw [hd] at hVal
+          exact Nat.le_of_eq (congrArg UInt64.toNat hVal).symm
+        have hFitP : ∀ (off : UInt64) (w : Nat), off.toNat + w ≤ PflOff.size.toNat → Query.Fits x 0 off w :=
+          fun _ _ h => Nat.le_trans h hPflSz
+        refine ⟨⟨hFitP PortfolioHeader.ownerOff 32 (by decide), trivial⟩, fun _ _ =>
+          ⟨trivial, fun _ _ => ⟨hFitP PortfolioHeader.capitalOff 8 (by decide), fun _ _ =>
+          ⟨hFitP PortfolioHeader.totalLockedMmOff 8 (by decide), fun _ _ =>
+          ⟨hFitP PortfolioHeader.totalMmOff 8 (by decide), fun _ _ =>
+          ⟨hFitP PortfolioHeader.totalImOff 8 (by decide), fun _ _ =>
+          ⟨trivial, fun _ _ => ⟨checkLegsFlatQuery_bounded hPflSz maxLegsNat (by decide),
+            fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩⟩
+      · simp only [hP]
+        by_cases hM : (magic == MAGIC_MARKET) = true
+        · simp only [hM]
+          refine ⟨trivial, fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨trivial, fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
+            ⟨trivial, fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
+        · simp only [hM]
+          exact ⟨trivial, fun _ _ => trivial⟩)
+
+private theorem closeAccount_read_pfl_size {x : Inputs (Fin 3)}
+    (hReadOk : closeAccountHandler.read.eval x = .ok true) :
+    PflOff.size.toNat ≤ (x.acct 0).data.size := by
+  have hMod := Nat.mod_le (x.acct 0).data.size UInt64.size
+  unfold closeAccountHandler at hReadOk
+  dsimp only [Bind.bind, Query.bind, Query.size, Query.check, Query.tag, condQuery,
+    Pure.pure, Query.pure, Except.bind] at hReadOk
+  by_cases hSz : (UInt64.ofNat (x.acct 0).data.size == PflOff.size ||
+      UInt64.ofNat (x.acct 0).data.size == Market.size) = true
+  · simp only [hSz, ↓reduceIte] at hReadOk
+    by_cases hP : (byteArrayReadU32 (x.acct 0).data PortfolioHeader.magicOff.toNat == MAGIC_PORTFOLIO) = true
+    · simp only [hP, ↓reduceIte] at hReadOk
+      by_cases hEqP : (UInt64.ofNat (x.acct 0).data.size == PflOff.size) = true
+      · have hN := congrArg UInt64.toNat (beq_iff_eq.mp hEqP)
+        rw [UInt64.toNat_ofNat'] at hN
+        omega
+      · simp only [hEqP, Bool.false_eq_true, ↓reduceIte] at hReadOk
+        cases hReadOk
+    · simp only [hP, Bool.false_eq_true, ↓reduceIte] at hReadOk
+      by_cases hM : (byteArrayReadU32 (x.acct 0).data PortfolioHeader.magicOff.toNat == MAGIC_MARKET) = true
+      · simp only [hM, ↓reduceIte, Query.byte, Query.word] at hReadOk
+        split at hReadOk
+        · cases hReadOk
+        · split at hReadOk
+          · cases hReadOk
+          · split at hReadOk
+            · cases hReadOk
+            · cases hReadOk
+      · simp only [hM, Bool.false_eq_true, ↓reduceIte] at hReadOk
+        cases hReadOk
+  · simp only [hSz, Bool.false_eq_true, ↓reduceIte] at hReadOk
+    cases hReadOk
+
+theorem closeAccount_safe : closeAccountHandler.toCloseHandler.toClose.Safe := by
+  intro x slot fs hOk
+  obtain ⟨hIx, _, isPfl, hFull, _, _, rfl⟩ := (Query.Close.eval_ok ..).mp hOk
+  obtain ⟨hSatAll, hDistAll, hReadOk⟩ :=
+    (guardedRead_eval_ok_iff _ _ _ _ x isPfl).mp hFull
+  have hSat0 := hSatAll (0, { writable := true, owner := .program, minSize := Market.size })
+    (by simp [closeAccountHandler, CloseWithTombstone.toCloseHandler])
+  have hSat2 := hSatAll (2, { writable := true })
+    (by simp [closeAccountHandler, CloseWithTombstone.toCloseHandler])
+  refine ⟨hDistAll (0, 2) (by simp [closeAccountHandler, CloseWithTombstone.toCloseHandler]),
+    hSat0.writable rfl, hSat2.writable rfl, by
+      change (x.acct 0).owner = x.pid
+      simpa using hSat0.owner, ?_⟩
+  intro f hf
+  change f ∈ (condWrites isPfl
+    (zeroWrites (PflOff.size.toNat / 8) (by decide) Writes.nil)
+    (zeroWrites (Market.size.toNat / 8) (by decide) Writes.nil)).words ++
+    [(PortfolioHeader.magicOff, MAGIC_CLOSED.toUInt64)] at hf
+  rcases List.mem_append.mp hf with hf | hf
+  · cases isPfl with
+    | false =>
+      exact hSat0.fitsWords (zeroWrites_fits (sz := Market.size.toNat) (hn := by decide)
+        (by decide) (by decide) (fun _ hm => by cases hm)) f hf
+    | true =>
+      have hP := closeAccount_read_pfl_size hReadOk
+      exact Nat.le_trans (zeroWrites_fits (sz := PflOff.size.toNat) (hn := by decide)
+        (by decide) (by decide) (fun _ hm => by cases hm) f hf) hP
+  · rcases List.mem_singleton.mp hf with rfl
+    exact hSat0.fitsWords (fun g hg => by
+      rcases List.mem_singleton.mp hg with rfl
+      decide) (PortfolioHeader.magicOff, MAGIC_CLOSED.toUInt64) (List.mem_singleton.mpr rfl)
+
+private theorem closeAccountAccs_unpack_fwd {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 3 ≤ ms.length) :
+    Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO S.slots.sPre =
+      .ok (S.slots.slotPtr 0, S.slots.slotPtr 1, S.slots.slotPtr 2,
+        TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr) S.slots.sPre := by
+  have hp := TxForward.fwd_parse3 S.slots hLen
+  have hNd : ∀ (j : Fin ms.length), rawLoadU8 (S.slots.slotPtr j.val) S.slots.sPre =
+      .ok ABI.nonDupMarker S.slots.sPre := fun j => by
+    have hi := S.slots.slot_info (S.nonDup j)
+    exact (fwd_rawLoadU8 (S.slots.slotPtr j.val) S.slots.sPre).run.trans
+      (congrArg (fun v => SvmStep.ok v S.slots.sPre) hi.2.2.1)
+  unfold Core.SimpleOps.CloseAccountAccs.unpack
+  rw [CheckedDispatch.bind_ok hp.run]
+  dsimp only [requireNonDup, AccountView.requireNonDup, AccountView.resolveDup]
+  simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, SolanaM.require,
+    hNd ⟨0, by omega⟩, hNd ⟨1, by omega⟩, hNd ⟨2, by omega⟩, BEq.rfl, ↓reduceIte]
+
+theorem closeAccount_refines_dispatch : RefinesClose IxOp.closeAccount closeAccountHandler := by
+  intro c pid ms sg ix hLen _ S hIx hOp
+  refine Contract.refines (prog := Core.dispatch) (ix := ix)
+    (closeAccountHandler.toCloseHandler.toClose.verifySlots closeAccount_safe closeAccount_bounded S.slots
+      (prefixIndex 3 hLen) (fun j => S.nonDup _) STACK_MEM_HI 0 (fwd_pure _ 0) ?_).valid
+  have hUnp := closeAccountAccs_unpack_fwd S hLen
+  refine (dispatch_route S hIx).trans ((congrArg (route · ACC_MEM_LO S.slots.sPre) hOp).trans ?_)
+  change Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre = _
+  unfold Core.SimpleOps.handleCloseAccount
+  rw [CheckedDispatch.bind_ok hUnp]
+  dsimp only
+  refine (congrFun (LeanSVM.Verify.DslEvent.verifiedBody_eq _ _) S.slots.sPre).trans ?_
+  have hCur : (⟨slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
+      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) =
+      Query.slotCursor S.slots (prefixIndex 3 hLen) := by
+    congr 1
+    funext j
+    match j with
+    | ⟨0, _⟩ => rfl
+    | ⟨1, _⟩ => rfl
+    | ⟨2, _⟩ => rfl
+  rw [hCur]
+  rfl
+
+end Percolator.Core.Proofs
