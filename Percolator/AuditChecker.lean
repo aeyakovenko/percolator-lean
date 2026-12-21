@@ -139,6 +139,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.Simd0460
   , `LeanSVM.Verify.Simd0460Bridge
   , `LeanSVM.Verify.Specs
+  , `LeanSVM.Verify.Token2022Cpi
   , `LeanSVM.Verify.TypedAccounts
   , `LeanSVM.Verify.TypedArray
   , `LeanSVM.Verify.TypedArrayAuto

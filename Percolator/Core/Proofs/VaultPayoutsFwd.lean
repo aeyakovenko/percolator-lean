@@ -598,86 +598,59 @@ theorem claimReward_splV1_iff :
       Dex.totalRewardsOff true true (by decide) (by decide) (by decide) (fun _ => rfl)
       hLen S hPos hOp (Or.inl rfl) hPda (fun v res fs₁ fs₂ hEv => payoutV1Pre_to_splChainPre (hPre v res fs₁ fs₂ hEv))
 
+private theorem payout2022Pre_to_splChainPre {allowKyc : Bool} {x : Query.Inputs VaultSlot}
+    {v : PayoutRead} {pid : Pubkey} (h : Payout2022Pre allowKyc x v pid) :
+    SplChainPre2022SelfAuth payoutSplCall allowKyc x v pid :=
+  { tokKey := h.tokKey, srcOwn := h.srcOwn, dstOwn := h.dstOwn, mintOwn := h.mintOwn
+    srcLayout := h.srcLayout, dstLayout := h.dstLayout
+    mintSz := h.mintSz, mintInit := h.mintInit, mintDec := h.mintDec
+    mintAuthOpt := h.mintAuthOpt, mintFrzOpt := h.mintFrzOpt
+    srcState := h.srcState, dstState := h.dstState
+    srcNotNative := h.srcNotNative, dstNotNative := h.dstNotNative
+    srcDelOpt := h.srcDelOpt, srcNotDelAuth := h.srcNotDelAuth, dstDelOpt := h.dstDelOpt
+    srcCloseOpt := h.srcCloseOpt, dstCloseOpt := h.dstCloseOpt
+    srcMint := h.srcMint, dstMint := h.dstMint
+    srcSelfAuth := h.srcSelfAuth, srcNonExec := h.srcNonExec, dstNonExec := h.dstNonExec
+    pdaOk := h.pdaOk }
+
+private theorem payoutDynPre_to_splChainPre {allowKyc : Bool} {x : Query.Inputs VaultSlot}
+    {v : PayoutRead} {pid : Pubkey} (h : PayoutDynPre allowKyc x v pid) :
+    SplChainPreDynSelfAuth payoutSplCall allowKyc x v pid :=
+  h.elim (fun ⟨hV1, hFrz⟩ => Or.inl ⟨payoutV1Pre_to_splChainPre hV1, hFrz⟩)
+    (fun h22 => Or.inr (payout2022Pre_to_splChainPre h22))
+
 /-- Op 9 (`WithdrawInsurance`): exact dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA
     forward + backward (`iff`) settlement over REAL `Percolator.Core.dispatch` under `token2022CpiHandler`. -/
-theorem withdrawInsurance_splDyn2022_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (allowKyc : Bool) (hLen : 7 ≤ ms.length)
-    (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = IxOp.withdrawInsurance) {pda : Pubkey → Pubkey → Prop}
-    (hPda : ∀ a k, payoutSplCall.auth.pdaPred
-      (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) a pid k → pda pid k)
-    (hChain : ∀ v res fs₁ fs₂,
-      (payoutEffHandler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false allowKyc).eval
-        (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) 0 = .ok (v, res, fs₁, fs₂) →
-      SplChainPreDynSelfAuth payoutSplCall allowKyc
-        (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) v pid) :
-    let idx := payoutSlotIdx false hLen
-    let x := Query.inputs c ms sg ix pid idx
-    let h := payoutEffHandler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false allowKyc
-    let s : Scope := ⟨pid, ms, sg⟩
-    let r := Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid token2022CpiHandler)
-    let P := SplModelPred h.toCpiHandler payoutSplCall x 0 s pda
-    (Contract.succeeded r = true ↔ P) ∧
-    (Contract.succeeded r = false ↔ ¬ P) ∧
-    (¬ P → (commitStep c s r).accts = c.accts) ∧
-    (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
-  payout_splDyn2022_selfAuth_iff IxOp.withdrawInsurance Market.insuranceAuthOff Market.insuranceOff
+theorem withdrawInsurance_splDyn2022_iff :
+    PayoutSplDyn2022Iff IxOp.withdrawInsurance Market.insuranceAuthOff Market.insuranceOff
+      Dex.totalInsuranceOff false false := by
+  intro allowKyc c pid ms sg ix hLen pda S hPos hOp idx x h hPda hPre
+  exact payout_splDyn2022_selfAuth_iff IxOp.withdrawInsurance Market.insuranceAuthOff Market.insuranceOff
     Dex.totalInsuranceOff false allowKyc false (by decide) (by decide) (by decide)
-    (fun _ => rfl) hLen S hPos hOp hPda hChain
+    (fun _ => rfl) hLen S hPos hOp hPda
+    (fun v res fs₁ fs₂ hEv => payoutDynPre_to_splChainPre (hPre v res fs₁ fs₂ hEv))
 
 /-- Op 25 (`WithdrawBuffer`): exact dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA
     forward + backward (`iff`) settlement over REAL `Percolator.Core.dispatch` under `token2022CpiHandler`. -/
-theorem withdrawBuffer_splDyn2022_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (allowKyc : Bool) (hLen : 7 ≤ ms.length)
-    (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = IxOp.withdrawBuffer) {pda : Pubkey → Pubkey → Prop}
-    (hPda : ∀ a k, payoutSplCall.auth.pdaPred
-      (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) a pid k → pda pid k)
-    (hChain : ∀ v res fs₁ fs₂,
-      (payoutEffHandler Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff false allowKyc).eval
-        (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) 0 = .ok (v, res, fs₁, fs₂) →
-      SplChainPreDynSelfAuth payoutSplCall allowKyc
-        (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) v pid) :
-    let idx := payoutSlotIdx false hLen
-    let x := Query.inputs c ms sg ix pid idx
-    let h := payoutEffHandler Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff false allowKyc
-    let s : Scope := ⟨pid, ms, sg⟩
-    let r := Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid token2022CpiHandler)
-    let P := SplModelPred h.toCpiHandler payoutSplCall x 0 s pda
-    (Contract.succeeded r = true ↔ P) ∧
-    (Contract.succeeded r = false ↔ ¬ P) ∧
-    (¬ P → (commitStep c s r).accts = c.accts) ∧
-    (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
-  payout_splDyn2022_selfAuth_iff IxOp.withdrawBuffer Market.bufferAuthOff Market.bufferOff
+theorem withdrawBuffer_splDyn2022_iff :
+    PayoutSplDyn2022Iff IxOp.withdrawBuffer Market.bufferAuthOff Market.bufferOff
+      Dex.totalBufferOff false false := by
+  intro allowKyc c pid ms sg ix hLen pda S hPos hOp idx x h hPda hPre
+  exact payout_splDyn2022_selfAuth_iff IxOp.withdrawBuffer Market.bufferAuthOff Market.bufferOff
     Dex.totalBufferOff false allowKyc false (by decide) (by decide) (by decide)
-    (fun _ => rfl) hLen S hPos hOp hPda hChain
+    (fun _ => rfl) hLen S hPos hOp hPda
+    (fun v res fs₁ fs₂ hEv => payoutDynPre_to_splChainPre (hPre v res fs₁ fs₂ hEv))
 
 /-- Op 21 (`ClaimReward`): exact dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA
     forward + backward (`iff`) settlement over REAL `Percolator.Core.dispatch` under `token2022CpiHandler`. -/
-theorem claimReward_splDyn2022_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (allowKyc : Bool) (hLen : 7 ≤ ms.length)
-    (S : LocalTxSetup c ms sg ix pid) (hPos : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = IxOp.claimReward) {pda : Pubkey → Pubkey → Prop}
-    (hPda : ∀ a k, payoutSplCall.auth.pdaPred
-      (Query.inputs c ms sg ix pid (payoutSlotIdx true hLen)) a pid k → pda pid k)
-    (hChain : ∀ v res fs₁ fs₂,
-      (payoutEffHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true allowKyc).eval
-        (Query.inputs c ms sg ix pid (payoutSlotIdx true hLen)) 0 = .ok (v, res, fs₁, fs₂) →
-      SplChainPreDynSelfAuth payoutSplCall allowKyc
-        (Query.inputs c ms sg ix pid (payoutSlotIdx true hLen)) v pid) :
-    let idx := payoutSlotIdx true hLen
-    let x := Query.inputs c ms sg ix pid idx
-    let h := payoutEffHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true allowKyc
-    let s : Scope := ⟨pid, ms, sg⟩
-    let r := Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid token2022CpiHandler)
-    let P := SplModelPred h.toCpiHandler payoutSplCall x 0 s pda
-    (Contract.succeeded r = true ↔ P) ∧
-    (Contract.succeeded r = false ↔ ¬ P) ∧
-    (¬ P → (commitStep c s r).accts = c.accts) ∧
-    (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
-  payout_splDyn2022_selfAuth_iff IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
+theorem claimReward_splDyn2022_iff :
+    PayoutSplDyn2022Iff IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
+      Dex.totalRewardsOff true true := by
+  intro allowKyc c pid ms sg ix hLen pda S hPos hOp idx x h hPda hPre
+  exact payout_splDyn2022_selfAuth_iff IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
     Dex.totalRewardsOff true allowKyc true (by decide) (by decide) (by decide)
-    (fun _ => rfl) hLen S hPos hOp hPda hChain
+    (fun _ => rfl) hLen S hPos hOp hPda
+    (fun v res fs₁ fs₂ hEv => payoutDynPre_to_splChainPre (hPre v res fs₁ fs₂ hEv))
 
 /-- Op 9 (`WithdrawInsurance`): pure Token-2022 165B / 170B `ImmutableOwner` ATA `iff` corollary. -/
 theorem withdrawInsurance_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -689,8 +662,7 @@ theorem withdrawInsurance_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {
     (hChain : ∀ v res fs₁ fs₂,
       (payoutEffHandler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false allowKyc).eval
         (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) 0 = .ok (v, res, fs₁, fs₂) →
-      SplChainPre2022SelfAuth payoutSplCall allowKyc
-        (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) v pid) :
+      Payout2022Pre allowKyc (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) v pid) :
     let idx := payoutSlotIdx false hLen
     let x := Query.inputs c ms sg ix pid idx
     let h := payoutEffHandler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false allowKyc
@@ -701,7 +673,7 @@ theorem withdrawInsurance_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {
     (Contract.succeeded r = false ↔ ¬ P) ∧
     (¬ P → (commitStep c s r).accts = c.accts) ∧
     (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
-  withdrawInsurance_splDyn2022_iff allowKyc hLen S hPos hOp hPda
+  withdrawInsurance_splDyn2022_iff allowKyc c pid ms sg ix hLen pda S hPos hOp hPda
     (fun v res fs₁ fs₂ hEv => Or.inr (hChain v res fs₁ fs₂ hEv))
 
 /-- Op 25 (`WithdrawBuffer`): pure Token-2022 165B / 170B `ImmutableOwner` ATA `iff` corollary. -/
@@ -714,8 +686,7 @@ theorem withdrawBuffer_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {sg 
     (hChain : ∀ v res fs₁ fs₂,
       (payoutEffHandler Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff false allowKyc).eval
         (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) 0 = .ok (v, res, fs₁, fs₂) →
-      SplChainPre2022SelfAuth payoutSplCall allowKyc
-        (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) v pid) :
+      Payout2022Pre allowKyc (Query.inputs c ms sg ix pid (payoutSlotIdx false hLen)) v pid) :
     let idx := payoutSlotIdx false hLen
     let x := Query.inputs c ms sg ix pid idx
     let h := payoutEffHandler Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff false allowKyc
@@ -726,7 +697,7 @@ theorem withdrawBuffer_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {sg 
     (Contract.succeeded r = false ↔ ¬ P) ∧
     (¬ P → (commitStep c s r).accts = c.accts) ∧
     (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
-  withdrawBuffer_splDyn2022_iff allowKyc hLen S hPos hOp hPda
+  withdrawBuffer_splDyn2022_iff allowKyc c pid ms sg ix hLen pda S hPos hOp hPda
     (fun v res fs₁ fs₂ hEv => Or.inr (hChain v res fs₁ fs₂ hEv))
 
 /-- Op 21 (`ClaimReward`): pure Token-2022 165B / 170B `ImmutableOwner` ATA `iff` corollary. -/
@@ -739,8 +710,7 @@ theorem claimReward_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {sg : L
     (hChain : ∀ v res fs₁ fs₂,
       (payoutEffHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true allowKyc).eval
         (Query.inputs c ms sg ix pid (payoutSlotIdx true hLen)) 0 = .ok (v, res, fs₁, fs₂) →
-      SplChainPre2022SelfAuth payoutSplCall allowKyc
-        (Query.inputs c ms sg ix pid (payoutSlotIdx true hLen)) v pid) :
+      Payout2022Pre allowKyc (Query.inputs c ms sg ix pid (payoutSlotIdx true hLen)) v pid) :
     let idx := payoutSlotIdx true hLen
     let x := Query.inputs c ms sg ix pid idx
     let h := payoutEffHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true allowKyc
@@ -751,7 +721,7 @@ theorem claimReward_spl2022_ata170_iff {c : Chain} {ms : List TxAccMeta} {sg : L
     (Contract.succeeded r = false ↔ ¬ P) ∧
     (¬ P → (commitStep c s r).accts = c.accts) ∧
     (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
-  claimReward_splDyn2022_iff allowKyc hLen S hPos hOp hPda
+  claimReward_splDyn2022_iff allowKyc c pid ms sg ix hLen pda S hPos hOp hPda
     (fun v res fs₁ fs₂ hEv => Or.inr (hChain v res fs₁ fs₂ hEv))
 
 end Percolator.Core.Proofs

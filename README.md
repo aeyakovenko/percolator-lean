@@ -23,7 +23,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `128,592` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`46/46` promises, `Audit/Impl = 0.54x`) | Core DEX, markets, portfolios, collateral vault |
+| **Core** | `percolator.so` | `128,592` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`46/46` promises, `Audit/Impl = 0.57x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `72,992` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
 | **InsuranceModule** | `insurance_module.so` | `28,672` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 2/3/4 on `Query` / DSL | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `38,768` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Real `dispatch` + `Abi/` | Auction epochs, bid receipts, quote pot, target escrow |
