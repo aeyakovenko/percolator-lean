@@ -52,16 +52,16 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@81e160f0`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@2db81bbf`:
 
-| Metric | Before (`461d829e`) | After (`iss-265`, 21/21 DSL) | Delta | Notes |
+| Metric | Before (`461d829e`) | After (`iss-229-reach`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
 | `Impl` (DSL specs) | `377` | `1,731` | `+1,354L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl`) |
 | `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,423`** | **`-726L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean`; includes `#265` portfolio-health Op 12 guard in `Kernels.lean` |
-| `Audit` (statements + `*NV`) | `1,254` | `1,947` | `+693L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`47/47` promises + paired `*NV`) |
-| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.62x`** | `+0.12x` | `(Impl + Audit) / Impl = 1.62x` |
+| `Audit` (statements + `*NV`) | `1,254` | `2,045` | `+791L` | Full 21/21 live Core ops + Op 12 `#259`/`#265` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 Audit-reachable ledgers (`47/47` promises + paired `*NV`) |
+| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.65x`** | `+0.15x` | `(Impl + Audit) / Impl = 1.65x` |
 | `SvmAud` (reached SDK) | `2,471` | `3,365` | `+864L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `44,983` | `+30,059L` | Full DSL proofs & `*NV` witnesses (`5,463` Proofs + `54` Audit theorems) |
+| `Proofs` | `14,924` | `45,275` | `+30,351L` | Full DSL proofs & `*NV` witnesses (`5,476` Proofs + `55` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`47/47`** | **`+6`** | **21/21 live Core ops + Op 12 `#259`/`#265` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -143,11 +143,11 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ## Trusted Base, Axioms & Hygiene
 
-- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`54` theorems) and `Percolator.Core.Proofs.` (`5,463` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
+- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`55` theorems) and `Percolator.Core.Proofs.` (`5,476` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
 - **Named Runtime / Chain Assumptions:**
   - `AgaveTxBounds` — Agave transaction wire layout & non-wrap bounds (`LocalTxSetup`).
   - `VaultLive` / `auditLedgerFunds` / `CpiPolicyAgave` / `defaultCpiHandler` — Classic SPL Token v1 transfer semantics (`auditLedgerFunds` is assumed once at Genesis and carried inductively by `CoreAuditReachable` with zero per-step `VaultLive` re-assumption; Token-2022 accounting is proven separately in `AbstractToken2022VaultCpi` + `PromiseToken2022Trace` under `CpiPolicyAgaveToken2022` and `Token2022NoOwnerEscalation`).
-  - **Op 23 (`TradeWithMatcher`) CPI disjunction (`MatcherCtxZeroAtExit` Agave caveat):** Both `CoreAuditReachable.coreStep` and `CorePostGenesisTrace.core` accept Op 23 whenever **either** (1) pre-state `matcherCtx` (slot 5) has at least one nonzero data byte — pure Agave `assign` rule under `CpiPolicyAgave` alone, with zero extra CPI hypothesis — **or** (2) `MatcherCtxZeroAtExit` (`matcherCtxZeroAtExit`) holds for an all-zero pre-state `matcherCtx`. **Agave note:** Real Agave `assign` rejects accounts with any nonzero data byte and prevents the old owner from writing after `assign`, but does **not** guarantee zero data at CPI exit if a callee reassigns a zeroed account and then CPIs the new owner to write nonzero bytes before returning. Hence `MatcherCtxZeroAtExit` is explicitly an extra non-Agave matcher-CPI assumption beyond `CpiPolicyAgave`, needed only when pre-state `matcherCtx` is all-zero.
+  - **Op 23 (`TradeWithMatcher`) CPI disjunction (`MatcherCtxZeroAtExit` Agave caveat):** Both `CoreAuditReachable.coreStep` and `CorePostGenesisTrace.core` accept Op 23 whenever **either** (1) pre-state `matcherCtx` (slot 5) has at least one nonzero data byte — under the `CpiPolicyAgave` model alone, with zero extra CPI hypothesis — **or** (2) `MatcherCtxZeroAtExit` (`matcherCtxZeroAtExit`) holds for an all-zero pre-state `matcherCtx`. **Model note:** the first disjunct holds under the pinned `CpiPolicyAgave` model (`ChainExt.lean:684` checks `memAllZero` against CPI-entry memory), whereas real Agave checks zeroed data at `assign` time after deserialization (a callee could zero the data, then `assign`), so it is a model-level guarantee, not an unconditional real-Agave runtime rule. **Agave note:** Real Agave also does **not** guarantee zero data at CPI exit if a callee reassigns a zeroed account and then CPIs the new owner to write nonzero bytes before returning. Hence `MatcherCtxZeroAtExit` is explicitly an extra non-Agave matcher-CPI assumption beyond `CpiPolicyAgave`, needed only when pre-state `matcherCtx` is all-zero.
   - **External SPL steps (`TransferChecked` only):** `CorePostGenesisTrace.externalSplTransfer` covers non-native owner-signed classic SPL **`TransferChecked` only** (`splIsNative = 0`, discharged via `SplTokenSpecs`). Raw SPL `Transfer`, wrapped-SOL native SPL transfers, and arbitrary non-`TransferChecked` external SPL instructions are not discharged by `externalSplTransfer` and remain explicitly on raw `LedgerTrace.external` with its `token` survival premise.
   - `ExtendedSignerOk` — Agave CPI signer privilege propagation.
   - `CheckedArtifact` & `CheckedCursorRuntimeObligations` — Per-input compiler-to-ELF admissibility obligations for lifting source theorems to the certified sBPF ELF (see [`AUDIT_CORE.md`](../../AUDIT_CORE.md#certification--tcb-boundary) and [`PROOFS.md`](../../PROOFS.md)).

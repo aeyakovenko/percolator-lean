@@ -972,7 +972,7 @@ for the 21-opcode field frames (§6.4) and `HandlerRel` for `MktInsStepLaw` and 
 | `trade` | 10, 17 | [`refreshLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L751), [`claimResolved_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1256) | [`PromiseCoreWaveHandlersTrade`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean) |
 | `trade` | 13 | [`clearDeadLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1541) | same |
 | `trade` | 11 (`Trade`, modes 0 to 4) | [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L930) | [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) |
-| `trade` | 23 (`TradeWithMatcher`) | [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L1387) | [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) |
+| `trade` | 23 (`TradeWithMatcher`) | [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L1392) | [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) |
 | `trade` | 12 (`Liquidate`, mode 0 with zero fee and mode 1 with zero or positive fee, SPL Token v1 or Token-2022) | [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1313) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) on [`PromiseCoreWaveHandlersLiqFee`](Percolator/Verify/PromiseCoreWaveHandlersLiqFee.lean) |
 | all | 21 of 21 | [`core_handler_kept`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1356), [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1360) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) |
 
@@ -1993,8 +1993,8 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   `tokenTransferCheckedSigned_tok22_frame` + `ForeignLamLe` lamport preservation with zero `NonNativeSplLedger`
   premise);
   [`tradeWithMatcher_accounting`](Percolator/Verify/LedgerTraceOpAccounting.lean#L389) discharges Op 23 under
-  `CpiPolicyAgave` whenever **either** pre-state `matcherCtx` (slot 5) has at least one nonzero byte (pure Agave
-  `assign` rule, zero extra CPI hypothesis) **or** extra non-Agave hypothesis
+  `CpiPolicyAgave` whenever **either** pre-state `matcherCtx` (slot 5) has at least one nonzero byte (`CpiPolicyAgave`
+  model rule, zero extra CPI hypothesis; the first disjunct holds under the pinned `CpiPolicyAgave` model (`ChainExt.lean:684` checks `memAllZero` against CPI-entry memory), whereas real Agave checks zeroed data at `assign` time after deserialization (a callee could zero the data, then `assign`), so it is a model-level guarantee, not an unconditional real-Agave runtime rule.) **or** extra non-Agave hypothesis
   [`MatcherCtxZeroAtExit`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L553) holds (deriving a
   nonzero post-CPI byte from `MAGIC_MRET`, hence `a'.owner = mc.owner ≠ splTokenProgId` and `¬ NativeAccount a'`;
   Agave alone does not guarantee zero data at CPI exit if a callee reassigns a zeroed account and then CPIs the new
@@ -2016,15 +2016,15 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   (`splIsNative = 0`). Raw SPL `Transfer`, wrapped-SOL native SPL transfers, and arbitrary non-`TransferChecked`
   external SPL transactions remain explicitly on raw `LedgerTrace.external` with its `token` premise.
 * **Unified multi-step C13 Genesis-to-trace & Audit C13/C14/P6 lift:**
-  In `Percolator/Core/Audit/`, [`CoreAuditReachable`](Percolator/Core/Audit/Ledger.lean#L146) defines the multi-step
+  In `Percolator/Core/Audit/`, [`CoreAuditReachable`](Percolator/Core/Audit/Ledger.lean#L149) defines the multi-step
   Audit reachability inductive from Genesis `InitDex` carrying `auditLedgerFunds` with zero per-step `VaultLive`,
-  [`CoreBucketVaultLedger`](Percolator/Core/Audit/Ledger.lean#L201) and
-  [`PflMarginHeaderLedger`](Percolator/Core/Audit/Ledger.lean#L294) cover both single steps and all
+  [`CoreBucketVaultLedger`](Percolator/Core/Audit/Ledger.lean#L204) and
+  [`PflMarginHeaderLedger`](Percolator/Core/Audit/Ledger.lean#L297) cover both single steps and all
   `CoreAuditReachable` chains (proved by [`core_step_preserves_ledger_withCpi`](Percolator/Core/Proofs/LedgerC13.lean#L176)
   and [`coreAuditReachable_inv`](Percolator/Core/Proofs/LedgerC13.lean#L362)),
-  [`WithdrawCollateralIMAtCurrentMarks`](Percolator/Core/Audit/Withdraw.lean#L193) exports `pAcct` owner/size/magic/dex
-  facts alongside C14 [`pflTotalsExact`](Percolator/Core/Audit/Withdraw.lean#L166), and
-  [`WithdrawCollateralIMReachable`](Percolator/Core/Audit/Ledger.lean#L364) (proved by
+  [`WithdrawCollateralIMAtCurrentMarks`](Percolator/Core/Audit/Withdraw.lean#L205) exports `pAcct` owner/size/magic/dex
+  facts alongside C14 [`pflTotalsExact`](Percolator/Core/Audit/Withdraw.lean#L178), and
+  [`WithdrawCollateralIMReachable`](Percolator/Core/Audit/Ledger.lean#L367) (proved by
   [`withdrawCollateralIMReachable_proved`](Percolator/Core/Proofs/LedgerC14.lean#L152)) composes C14 directly into
   Op 7 unconditionally on `CoreAuditReachable` states.
   In `Percolator/Verify/`, [`CorePostGenesisTrace`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L142) merges

@@ -21,7 +21,7 @@ Unified multi-step trace layer merging `NonNativeLedgerTrace` into `CorePostGene
      Token-2022 `TokenOp`s with zero `NonNativeSplLedger`, Op 0 `InitDex`, Op 12 `Liquidate`
      unconditionally across all modes & both token programs, and Op 23 `TradeWithMatcher` under the
      disjunction matching `invokeMatcher_owner_kept`: EITHER pre-state `matcherCtx` (slot 5) has a
-     nonzero byte (pure Agave `assign` rule) OR `MatcherCtxZeroAtExit` holds).
+     nonzero byte (`CpiPolicyAgave` model rule) OR `MatcherCtxZeroAtExit` holds).
 3. **`CorePostGenesisTrace.safety`, `CorePostGenesisTrace.safety_nonNative`, and
    `coreGenesisTrace_safety`:** End-to-end safety theorems from either any invariant funded state
    `c1` or from pre-Genesis `c0` via `InitDex` (`CoreGenesisInit`).

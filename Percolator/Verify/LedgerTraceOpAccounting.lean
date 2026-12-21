@@ -12,7 +12,7 @@ chain-wide `NonNativeSplLedger` premise on Token-2022 paths:
   mode 1 classic SPL via `ReserveKept.readback`, and mode 1 Token-2022 via `ForeignLamLe` +
   `keep_of_mem_lam` with zero `NonNativeSplLedger` premise).
 * `tradeWithMatcher_accounting`: Op 23 (`TradeWithMatcher`) under any `CpiPolicyAgave` whenever
-  EITHER pre-state `matcherCtx` (slot 5) has at least one nonzero byte (pure Agave `assign` rule)
+  EITHER pre-state `matcherCtx` (slot 5) has at least one nonzero byte (`CpiPolicyAgave` model rule)
   OR `MatcherCtxZeroAtExit` holds (deriving `a'.owner = mc.owner ≠ splTokenProgId` from the
   post-CPI `MAGIC_MRET` check).
 * `postGen_tok22_accounting` & `token2022_vaultOps_accounting`: unified unconditional Token-2022
@@ -382,10 +382,10 @@ private theorem mem_ne_zero_of_readU32_eq_mret {s : SvmState} {p : Ptr}
   simp [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, MAGIC_MRET] at hBit
 
 /-- **Op 23 (`TradeWithMatcher`) native accounting** under any `CpiPolicyAgave` whenever EITHER
-    (a) pre-state `matcherCtx` (slot 5) has at least one nonzero data byte (pure Agave `assign`
-    rule, no extra CPI hypothesis), OR (b) `MatcherCtxZeroAtExit` holds (for zero-initialized
-    `matcherCtx`, deriving `a'.owner = mc.owner ≠ splTokenProgId` from the post-CPI `MAGIC_MRET`
-    check `0x5445524d`). All other touched accounts have Core sizes `≠ 165`. -/
+    (a) pre-state `matcherCtx` (slot 5) has a nonzero data byte, OR (b) `MatcherCtxZeroAtExit`
+    holds (post-CPI `MAGIC_MRET` `0x5445524d` gives `a'.owner = mc.owner ≠ splTokenProgId`). Model
+    note: (a) rests on pinned `CpiPolicyAgave` (`ChainExt.lean:684`, `memAllZero` on CPI-entry
+    memory); real Agave checks zeroed data at `assign` time. Other touched sizes `≠ 165`. -/
 theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler} {post : SvmState}
     (hB : AgaveTxBounds c ms sg ix) (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi)
@@ -787,7 +787,7 @@ theorem coreLiveOp_nativeAccounting (w : TypedWorld) {o : LiveOp}
     * Op 12 (`Liquidate`): unconditional across all modes and both classic SPL and Token-2022
       (`liquidate_accounting`).
     * Op 23 (`TradeWithMatcher`): disjunction matching `invokeMatcher_owner_kept` — EITHER pre-state
-      `matcherCtx` (slot 5) has a nonzero byte (pure Agave `assign` rule) OR `MatcherCtxZeroAtExit`
+      `matcherCtx` (slot 5) has a nonzero byte (`CpiPolicyAgave` model rule) OR `MatcherCtxZeroAtExit`
       holds (`tradeWithMatcher_accounting`). -/
 theorem ledgerTrace_handler_extended {w : TypedWorld} {log start c ms sg ix h post} {o : LiveOp}
     (tr : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)

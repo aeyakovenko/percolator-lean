@@ -589,9 +589,9 @@ theorem matcherCtxZeroAtExit_default (progId : Pubkey) :
 
 open LeanSVM.Verify.CpiInvokeAuto in
 /-- **Matcher CPI preserves `ctx.ownerPtr`** under `CpiPolicyAgave` whenever EITHER (a) pre-state
-    `ctx` has at least one nonzero data byte (pure Agave `assign` rule — no extra CPI hypothesis
-    needed), OR (b) `MatcherCtxZeroAtExit` holds and post-CPI `ctx` has at least one nonzero data
-    byte (such as `MAGIC_MRET` checked by `validateMatcherHeaderDsl`). -/
+    `ctx` has a nonzero data byte, OR (b) `MatcherCtxZeroAtExit` holds and post-CPI `ctx` has one
+    (e.g. `MAGIC_MRET`). Model note: (a) rests on pinned `CpiPolicyAgave` (`ChainExt.lean:684`,
+    `memAllZero` on CPI-entry memory); real Agave checks zeroed data at `assign` time. -/
 theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
     {reserve : UInt64} {prog ctx : AccountView} {roAccs : List AccountView} {req len : UInt64} {u t : SvmState}
     (hHdl : u.cpiHandler = hCpi) (hSetup : MatcherCpiSetup u reserve ctx roAccs)

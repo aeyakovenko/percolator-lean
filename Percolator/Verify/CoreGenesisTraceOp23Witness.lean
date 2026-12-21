@@ -7,10 +7,10 @@ import Percolator.Core.Proofs.TradeMatcherNV
 
 Split out of `CoreGenesisTraceExtraWitness` so every Verify witness leaf stays under 650 LOC:
 proves `CpiPolicyAgave (wk 1) twmStub`, `Token2022NoOwnerEscalation (wk 1) twmStub`, and
-non-vacuous `MatcherCtxZeroAtExit (wk 1) twmStub`, then executes live Op 23 (`TradeWithMatcher`)
-under `twmStub` via the **pure-Agave first disjunct** (nonzero pre-state byte `31` on
-`twmCtxAcct`, ZERO `MatcherCtxZeroAtExit` needed in the step), instantiating
-`CorePostGenesisTrace.safety`.
+`MatcherCtxZeroAtExit (wk 1) twmStub`, then executes live Op 23 (`TradeWithMatcher`) under
+`twmStub` and instantiates `CorePostGenesisTrace.safety`. The step genuinely exercises the
+**first disjunct** (`Or.inl hPreNz`: nonzero pre-state byte `31` on `twmCtxAcct`, a
+`CpiPolicyAgave` model-level rule); it does not exercise `MatcherCtxZeroAtExit` by owner mutation.
 -/
 
 set_option autoImplicit false
@@ -347,8 +347,8 @@ private theorem twmTrace_inv : twmTrackedWorld.Inv twmTraceChain := by
 
 /-- **Non-Vacuous Op 23 (`TradeWithMatcher`) Trace Witness (`percolator-lean#229`):**
     Executes live Op 23 (`TradeWithMatcher`) on REAL `Percolator.Core.dispatch` under the
-    non-vacuous `CpiPolicyAgave`-compliant matcher handler `twmStub`, entering the **pure-Agave
-    first disjunct** (pre-state nonzero byte `31 = 1` on `twmCtxAcct`, ZERO `MatcherCtxZeroAtExit`
+    non-vacuous `CpiPolicyAgave`-compliant matcher handler `twmStub`, entering the model-level
+    first disjunct (pre-state nonzero byte `31 = 1` on `twmCtxAcct`, ZERO `MatcherCtxZeroAtExit`
     assumption needed in the trace step) and instantiating `CorePostGenesisTrace.safety`. -/
 theorem corePostGenesisTrace_op23_matcher_witness :
     ∃ c1 : Chain,
