@@ -119,6 +119,8 @@ def CoreAccepts (c : Chain) (pid pool dex mkt dest mint vault core : Pubkey)
     memReadPubkey mem inv.progKeyPtr = core → inv.dataLen = 9 →
     mem inv.dataPtr = poolWithdrawOp kind → memReadU64 mem (inv.dataPtr + 1) = payout →
     cpiPrivilegesValid mem inv = true → cpiDataLensValid mem mem inv (cpiActiveInfos mem inv) = true →
+    inv.txDataAllocated ≤ MAX_TX_DATA_ALLOC →
+    ([iDex, iMkt, iDest, iVault].all (cpiMetaAllowsWrite mem inv) = true ∧ cpiCalleeIsSigner mem inv 2 iPool = true) →
     CpiInfoMatches mem iDex dex (c.acctOrEmpty dex) → CpiInfoMatches mem iMkt mkt (c.acctOrEmpty mkt) →
     (memReadPubkey mem iPool.keyPtr = pool ∧ memReadPubkey mem iPool.ownerPtr = pid ∧
       iPool.dataLen ≤ MAX_ACCOUNT_DATA_LEN ∧ memReadU64 mem (iPool.infoPtr + 16) = iPool.dataLen ∧
@@ -391,12 +393,12 @@ def InsOwnedTyped (c : Chain) (pid : Pubkey) : Prop :=
 /-- Ownership-respecting CPI callee premise for 9-byte Core liquidity CPIs (`Ops 8/9/24/25`),
     satisfied by REAL `Percolator.Core.dispatch` (`CrossAudit.RealCoreNoForgePid`)! -/
 def CpiNoForgePid (pid : Pubkey) (cpi : VerifyCpiHandler) : Prop :=
-  ∀ mem inv info,
-    memReadPubkey mem inv.progKeyPtr ≠ pid → inv.dataLen = 9 →
+  ∀ mem inv info, memReadPubkey mem inv.progKeyPtr ≠ pid → inv.dataLen = 9 →
     (mem inv.dataPtr = IxOp.depositInsurance ∨ mem inv.dataPtr = IxOp.withdrawInsurance ∨
      mem inv.dataPtr = IxOp.depositBuffer ∨ mem inv.dataPtr = IxOp.withdrawBuffer) →
-    CpiInfosClean mem inv.infos → (cpi mem inv).1 = 0 → info ∈ cpiActiveInfos mem inv →
-    memReadPubkey mem info.ownerPtr ≠ pid → memReadPubkey (cpi mem inv).2 info.ownerPtr ≠ pid
+    CpiInfosClean mem inv.infos → cpiPrivilegesValid mem inv = true → (cpi mem inv).1 = 0 →
+    info ∈ cpiActiveInfos mem inv → memReadPubkey mem info.ownerPtr ≠ pid →
+    memReadPubkey (cpi mem inv).2 info.ownerPtr ≠ pid
 
 def InsOwnedTypedGenesis : Prop :=
   (∀ c pid, (∀ k a, c.accts k = some a → a.owner ≠ pid) → InsOwnedTyped c pid) ∧

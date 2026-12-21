@@ -518,7 +518,7 @@ theorem direct_cpi_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
                     have hProgNe : memReadPubkey s.mem inv.progKeyPtr ≠ pid :=
                       hProgEq ▸ (hOwnPtr.symm ▸ hNotPid)
                     rw [hPkEq]
-                    exact hNoForge s.mem inv info hProgNe hLen9 hOpLiq hClean hRc0 hi (hOwnPtr.symm ▸ hNotPid)
+                    exact hNoForge s.mem inv info hProgNe hLen9 hOpLiq hClean hValid.1 hRc0 hi (hOwnPtr.symm ▸ hNotPid)
                   · have hPkEq : memReadPubkey t.mem (spI + ABI.accOwnerOffset) =
                         memReadPubkey s.mem (spI + ABI.accOwnerOffset) := by
                       refine memReadPubkey_eq_of_bytes fun k hk => ?_

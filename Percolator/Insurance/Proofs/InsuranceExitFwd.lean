@@ -266,6 +266,28 @@ private theorem wd_withdrawPayout_eq (c : Chain) (pool receipt mkt : Pubkey) (ix
 
 /-! ### `WithdrawLive` (`WdLive`): Paying & Zero-Payout LP Exit Liveness Under `CoreAccepts` -/
 
+private theorem cpiStep_txDataAllocated_le {call : CpiCallArgs} {u t : SvmState}
+    (h : CpiStep call 0 u t) : u.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
+  unfold CpiStep sysInvokeSignedC at h
+  split at h
+  · cases h
+  · dsimp only at h
+    split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h
+        · cases h
+        · split at h
+          · cases h
+          · split at h
+            · cases h
+            · split at h
+              · cases h
+              · rename_i hNotBad
+                simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hNotBad
+                exact UInt64.le_trans (UInt64.not_lt.mp hNotBad.1) (UInt64.not_lt.mp hNotBad.2)
+
 private theorem wd_after_ok_abstract
     {c : Chain} {pid pool receipt owner dex mkt dest mint vault tok core : Pubkey}
     {ms : List TxAccMeta} {ix : ByteArray} {cpi : VerifyCpiHandler} {linked : List (List UInt8)} {burn : UInt64}
@@ -582,7 +604,18 @@ private theorem wd_after_ok_abstract
       exact hRdBump
     let L := withdrawLayout v.stackSp (S.slots.slotPtr 3) (S.slots.slotPtr 4) (S.slots.slotPtr 0)
       (S.slots.slotPtr 5) (S.slots.slotPtr 6) (S.slots.slotPtr 7) (S.slots.slotPtr 8)
-    have hCallCore := fun u (wire : CpiInvokeSpec v u L.call (S.slots.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩
+    have hTx0 : v.txDataAllocated = 0 := by
+      have hWtx (p : Ptr) (st : SvmState) (fs : Contract.Words) :
+          (Contract.writeWords p st fs).txDataAllocated = st.txDataAllocated := by
+        induction fs generalizing st with
+        | nil => rfl
+        | cons _ _ ih => exact ih _
+      rw [hVTx]
+      dsimp only [mid]
+      rw [hWtx, hWtx]
+      exact hClkAlloc
+    have hCallCore := fun u (hUAlloc : u.txDataAllocated ≤ MAX_TX_DATA_ALLOC)
+        (wire : CpiInvokeSpec v u L.call (S.slots.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩
         L.entries L.views)
         (bytes : memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp k] ++ u64ToLeBytes pay)
         (priv : cpiPrivilegesValid u.mem (L.call.inv u) = true) => by
@@ -610,26 +643,19 @@ private theorem wd_after_ok_abstract
         · exact ⟨(hSlotOk ⟨8, by omega⟩).1, (hSlotOk ⟨8, by omega⟩).2.1⟩
       exact wd_cpi_core_accepts_call S hMs hPool hRec hPayPos hCorePre hCoreAcc hVRoom.2 hFrameSV wire
         hProgKey hOpByte hAmtWord priv hSelfLens hInfoSelf
-        (fun j => ⟨(hSlotOk j).1, (hSlotOk j).2.1⟩)
+        (fun j => ⟨(hSlotOk j).1, (hSlotOk j).2.1⟩) hSlots hUAlloc
     have hAdmitted : ∀ u, u.txDataAllocated = v.txDataAllocated →
         CpiInvokeSpec v u L.call (S.slots.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩ L.entries L.views →
         memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp k] ++ u64ToLeBytes pay →
         Admitted v u L.call := by
-      intro u _ wire bytes
+      intro u hUAlloc wire bytes
       unfold Admitted
       intro inv priv
-      obtain ⟨hRc0, hLens, hComOk, hInc, -, -, -, -, -⟩ := hCallCore u wire bytes priv
+      have hULe : u.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
+        rw [hUAlloc, hTx0]
+        decide
+      obtain ⟨hRc0, hLens, hComOk, hInc, -, -, -, -, -⟩ := hCallCore u hULe wire bytes priv
       have hCpiEq : v.cpiHandler = cpi := hTxInv.cfg.handler
-      have hTx0 : v.txDataAllocated = 0 := by
-        have hWtx (p : Ptr) (st : SvmState) (fs : Contract.Words) :
-            (Contract.writeWords p st fs).txDataAllocated = st.txDataAllocated := by
-          induction fs generalizing st with
-          | nil => rfl
-          | cons _ _ ih => exact ih _
-        rw [hVTx]
-        dsimp only [mid]
-        rw [hWtx, hWtx]
-        exact hClkAlloc
       refine ⟨(cpi u.mem inv).2, hLens, ?_, ?_, ?_⟩
       · rw [hCpiEq]
         exact Prod.ext hRc0 rfl
@@ -667,8 +693,9 @@ private theorem wd_after_ok_abstract
         rfl)
       hPdaV (hPoolKeyV.symm ▸ hOffCurve) (hTxInv.cfg.untracked rfl) hAdmitted
     obtain ⟨post, hLog, hPostMem⟩ := Contract.logged EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins t
+    have hUAllocLe : u.txDataAllocated ≤ MAX_TX_DATA_ALLOC := cpiStep_txDataAllocated_le hSpec.ok.run
     obtain ⟨-, -, -, -, hBalDst, hBalV, hBalMkt, hBalDex, hDexVault⟩ :=
-      hCallCore u hSpec.wire hBytes hSpec.ok.privileges
+      hCallCore u hUAllocLe hSpec.wire hBytes hSpec.ok.privileges
     have hPropEq : proposal L.call u = (cpi u.mem (L.call.inv u)).2 := by
       have h1 := hSpec.ok.success
       rw [hSpec.wire.handler, hTxInv.cfg.handler] at h1

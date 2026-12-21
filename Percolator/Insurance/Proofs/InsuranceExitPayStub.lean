@@ -240,7 +240,7 @@ theorem withdrawCorePayCpi_coreAccepts (c : Chain) (pid pool dex mkt dest mint v
   unfold CoreAccepts
   dsimp only
   intro _ hCorePre mem inv iDex iMkt iPool iDest iMint iVault iTok
-    hInfos hMetas _ hClean hProg hDLen hOp hAmt _ hSelfLens hM3 hM4 hPoolInfo hM5 hMintInfo hM7 hTokInfo _
+    hInfos hMetas _ hClean hProg hDLen hOp hAmt _ hSelfLens _ _ hM3 hM4 hPoolInfo hM5 hMintInfo hM7 hTokInfo _
   let op := poolWithdrawOp kind
   have hOpCond : (op == IxOp.withdrawInsurance) = (kind == 0) := by
     unfold op poolWithdrawOp
@@ -565,7 +565,7 @@ theorem withdrawCorePayCpi_coreAccepts (c : Chain) (pid pool dex mkt dest mint v
 /-- `withdrawCoreCheckCpi` never modifies memory, hence trivially satisfies `CpiNoForgePid`. -/
 theorem withdrawCoreCheckCpi_noForge (pid core : Pubkey) (op : UInt8) (pay : UInt64) :
     CpiNoForgePid pid (withdrawCoreCheckCpi core op pay) := by
-  intro mem inv info _ _ _ _ _ _ hNe
+  intro mem inv info _ _ _ _ _ _ _ hNe
   unfold withdrawCoreCheckCpi
   split
   · exact hNe
