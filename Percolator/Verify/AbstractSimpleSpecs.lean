@@ -728,9 +728,11 @@ theorem initPortfolio_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
     omega
   obtain ⟨w2, rd2⟩ := writePubkey_structMemWrites (b.tx.dataPtr 1) PortfolioHeader.dexOff b.dexKey s1 s2 hNwDex rfl
   obtain ⟨w3, rd3⟩ := writePubkey_structMemWrites (b.tx.dataPtr 1) PortfolioHeader.ownerOff b.ownerKey s2 s3 hNwOwn rfl
-  have m2 : PortfolioHeader.read s2 (b.tx.dataPtr 1) = { PortfolioHeader.read s1 (b.tx.dataPtr 1) with dex := b.dexKey } := by
+  have m2 : PortfolioHeader.read s2 (b.tx.dataPtr 1) =
+      { PortfolioHeader.read s1 (b.tx.dataPtr 1) with dex := b.dexKey } := by
     svm_struct_congr using [w2, rd2, hh]
-  have m3 : PortfolioHeader.read s3 (b.tx.dataPtr 1) = { PortfolioHeader.read s2 (b.tx.dataPtr 1) with owner := b.ownerKey } := by
+  have m3 : PortfolioHeader.read s3 (b.tx.dataPtr 1) =
+      { PortfolioHeader.read s2 (b.tx.dataPtr 1) with owner := b.ownerKey } := by
     svm_struct_congr using [w3, rd3, hh]
   rw [m2, m1, hzHdr] at m3
   have hTRead : PortfolioHeader.read t (b.tx.dataPtr 1) = PortfolioHeader.read s3 (b.tx.dataPtr 1) :=
@@ -1287,7 +1289,8 @@ private theorem resolveDustSweep_stage3 (hi hr hb : Bool) (d : Dex) (m : Market)
     (if !hb && m.buffer > 0 then
       if hr then ({ d with totalBuffer := d.totalBuffer - m.buffer, totalRewards := d.totalRewards + m.buffer },
         { m with buffer := 0, rewardAccrued := m.rewardAccrued + m.buffer })
-      else if hi then ({ d with totalBuffer := d.totalBuffer - m.buffer, totalInsurance := d.totalInsurance + m.buffer },
+      else if hi then
+        ({ d with totalBuffer := d.totalBuffer - m.buffer, totalInsurance := d.totalInsurance + m.buffer },
         { m with buffer := 0, insurance := m.insurance + m.buffer })
       else (d, m)
     else (d, m)) =
@@ -1603,14 +1606,18 @@ private theorem resolveMarket_compute_spec {d0 : Dex} {m0 : Market} {w0 : UInt64
       all_goals simp
     have hB3 : (if (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero) = true
         then (if ((m0.totalPosPnl == 0) && !!DslArith.pubkeyEq4 m0.bufferAuth Pubkey.zero &&
-          (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero || !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)) = true
+          (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero ||
+            !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)) = true
           then m0.buffer else 0) else 0).toNat +
-      (if (!!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero && !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero) = true
+      (if (!!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero &&
+          !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero) = true
         then (if ((m0.totalPosPnl == 0) && !!DslArith.pubkeyEq4 m0.bufferAuth Pubkey.zero &&
-          (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero || !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)) = true
+          (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero ||
+            !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)) = true
           then m0.buffer else 0) else 0).toNat =
       (if ((m0.totalPosPnl == 0) && !!DslArith.pubkeyEq4 m0.bufferAuth Pubkey.zero &&
-        (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero || !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)) = true
+        (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero ||
+          !DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)) = true
         then m0.buffer else 0).toNat := by
       cases (!DslArith.pubkeyEq4 m0.rewardRecipient Pubkey.zero)
       all_goals cases (!DslArith.pubkeyEq4 m0.insuranceAuth Pubkey.zero)
@@ -1859,7 +1866,8 @@ theorem resolveMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
       have dp : Dex.readBytes (tx.acct (idx 0)).data = Dex.read b.tx.sPre b.dexData :=
         accountEq b.tx (i := ⟨0, by decide⟩) hd ▸ Dex.readBytes_eq_read_pre b.tx (b.allNonDup 0) (acctFit b.tx hd hDsz)
       have mp : Market.readBytes (tx.acct (idx 1)).data = Market.read b.tx.sPre b.mktData :=
-        accountEq b.tx (i := ⟨1, by decide⟩) hm ▸ Market.readBytes_eq_read_pre b.tx (b.allNonDup 1) (acctFit b.tx hm hMsz)
+        accountEq b.tx (i := ⟨1, by decide⟩) hm ▸
+          Market.readBytes_eq_read_pre b.tx (b.allNonDup 1) (acctFit b.tx hm hMsz)
       have hMemEq : t.mem = (Contract.writeWords b.mktData
           (Contract.writeWords b.dexData b.tx.sPre
             [(Dex.totalResidualOff, out.2.2.2.1), (Dex.totalInsuranceOff, out.2.2.2.2.1),
@@ -2287,7 +2295,7 @@ theorem closeAccount_bounded_aux : Core.Impl.closeAccountHandler.toCloseHandler.
           n ≤ 8 → (Core.Impl.checkLegsFlatQuery (l := 1) 0 n).bounded x := by
         intro hSz n
         induction n with
-        | zero => intro _; exact trivial
+        | zero => exact fun _ => trivial
         | succ n ih =>
           intro hn
           have hU : UInt64.size = 2 ^ 64 := rfl
@@ -2419,7 +2427,8 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
     have hS2 := hSatAll (2, { writable := true })
       (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
     have hNe02 : b.accKey ≠ b.destKey := by
-      have h := hDistAll (0, 2) (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
+      have h := hDistAll (0, 2)
+        (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
       change b.accKey ≠ b.tx.key b.destCanon at h
       rwa [b.dest_canon_key] at h
     have hSig : b.authorityKey ∈ signers := by

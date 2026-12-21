@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.WindDown
 import Percolator.Core.Abi.WindDown
+import Percolator.Core.Proofs.SimpleOpsDsl
 import Percolator.Verify.AbstractSimpleSpecs
 import Percolator.Verify.AbstractTradeAndLiqSpecs
 import Percolator.Verify.PromiseCoreWindDownFwd
@@ -296,6 +297,7 @@ private theorem sweep_dust_pair_spec {d m p lp : Ptr} (f : Frame d m p lp) {s0 s
 /-! ### 1. Op 16 (`ResolveMarket`): Promises & Non-Vacuity Witnesses -/
 
 theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
+  refine ⟨resolveMarket_refines_dispatch, ?_⟩
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_iff_ok.mp hOk
   have hH : handleResolveMarket ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post := by
@@ -303,7 +305,7 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
     exact hRun
   have hEff := resolveMarket_effect S.bounds hLive hH
   obtain ⟨b1, d1, m1, hd1, hm1, hDex1, hWd1, hOiL, hOiS, hRawL, hRawS, hAct, hNz⟩ := hEff.1
-  obtain ⟨b, d, m, mid, hd, hm, hIsD, hIsM, _, pf, hFr, hDexPre, hMktMid, hSweep⟩ := hEff.2
+  obtain ⟨b, d, m, hd, hm, hIsD, hIsM, _, hMem, hEqPost, hBuckets, _, _, _⟩ := hEff.2
   have hLen : 2 ≤ ms.length := b.tx.hLen
   rcases ms with _ | ⟨dex, _ | ⟨mkt, rest⟩⟩
   · simp at hLen
@@ -311,17 +313,6 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
   have hdEq : d1 = d := Option.some.inj (hd1.symm.trans hd)
   have hmEq : m1 = m := Option.some.inj (hm1.symm.trans hm)
   subst d1 m1
-  have above {i : Fin 2} (nd : b.tx.nonDup i = true) :
-      STACK_MEM_HI.toNat + 4096 ≤ (b.tx.dataPtr i.val).toNat :=
-    Nat.le_trans (by decide) (Nat.le_trans (b.tx.slot_info nd).1
-      (FrameAuto.slot_data_span (w := 0) nd (Nat.zero_le _)).1)
-  obtain ⟨D', M', cS, kS⟩ := sweep_keeps (pf.leg (i := 0) (by decide)) Ctx.init hSweep
-  rw [hMktMid, hDexPre] at kS
-  have hMem : MemStackOr b.tx.sPre post
-      (fun x => inSpan b.dexData Dex.size x ∨ inSpan b.mktData Market.size x) :=
-    (hFr.weaken fun _ => Or.inr).trans_same
-      (sweep_frame pf.vd pf.vm pf.dm (above (i := 0) (b.allNonDup 0))
-        (above (i := 1) (b.allNonDup 1)) hSweep)
   have hDirty : MemStackOr b.tx.sPre post (b.tx.inDirtyDataSlots [0, 1]) :=
     hMem.weaken fun x hx => by
       rcases hx with hxD | hxM
@@ -334,18 +325,95 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
   have hExec : runCore c pid (dex :: mkt :: rest) sg ix =
       commitTx c (dex :: mkt :: rest) sg post := by
     simp [runCore, executeChainTxn, hRun]
-  have hD1 : Dex.readBytes d'.data = D' := dRead.trans cS.rd
-  have hM1 : Market.readBytes m'.data = M' := mRead.trans cS.rm
   have hdC : c.accts dex.key = some d := hd
   have hmC : c.accts mkt.key = some m := hm
   have hD0 : c.acctOrEmpty dex.key = d := by simp [Chain.acctOrEmpty, hdC]
   have hM0 : c.acctOrEmpty mkt.key = m := by simp [Chain.acctOrEmpty, hmC]
-  obtain ⟨_, hMktDex, hMktFr, hSt, _, _, hResN, hResD, _⟩ :
-      _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ := by
-    simpa only [Prod.mk.injEq] using kS.mkt
-  have hVaultEq : D'.vaultBalance = (dexOf d).vaultBalance := congrArg (fun x => x.2.2.2) kS.dex
-  have hFront0 : M'.insFronted = 0 := UInt64.toNat_inj.mp (kS.front rfl)
-  have hMinLe : M'.resolvedNum ≤ M'.resolvedDen := by
+  let mMid : Market := { mktOf m with
+    status := STATUS_RESOLVED, insFronted := 0,
+    resolvedNum := min (mktOf m).realizedPool (mktOf m).totalPosPnl, resolvedDen := (mktOf m).totalPosPnl }
+  have hPair : (Dex.readBytes d'.data, Market.readBytes m'.data) =
+      if (mktOf m).totalPosPnl == 0 then resolvedDustSweep (dexOf d) mMid else (dexOf d, mMid) := by
+    rw [dRead, mRead]
+    exact hEqPost
+  have hSweepKeep : ∀ (d0 : Dex) (m0 : Market),
+      let r := resolvedDustSweep d0 m0
+      r.1.vaultBalance = d0.vaultBalance ∧ r.2.status = m0.status ∧
+      r.2.resolvedNum = m0.resolvedNum ∧ r.2.resolvedDen = m0.resolvedDen ∧
+      r.2.insFronted = 0 ∧ marketFrozenRules r.2 = marketFrozenRules m0 := by
+    intro d0 m0
+    have hs1 : ∀ (hi hr : Bool) (d1 : Dex) (m1 : Market),
+        let r := stageResidual hi hr d1 m1
+        r.1.vaultBalance = d1.vaultBalance ∧ r.2.status = m1.status ∧
+        r.2.resolvedNum = m1.resolvedNum ∧ r.2.resolvedDen = m1.resolvedDen ∧
+        marketFrozenRules r.2 = marketFrozenRules m1 := by
+      intro hi hr d1 m1
+      dsimp only [stageResidual, marketFrozenRules]
+      by_cases h : m1.realizedPool > 0
+      · cases hi
+        all_goals cases hr
+        all_goals simp only [h, Bool.false_eq_true, ↓reduceIte, and_self]
+      · simp only [h, ↓reduceIte, and_self]
+    have hs2 : ∀ (hi hr : Bool) (d1 : Dex) (m1 : Market),
+        let r := stageOrphanIns hi hr d1 m1
+        r.1.vaultBalance = d1.vaultBalance ∧ r.2.status = m1.status ∧
+        r.2.resolvedNum = m1.resolvedNum ∧ r.2.resolvedDen = m1.resolvedDen ∧
+        r.2.insFronted = 0 ∧ marketFrozenRules r.2 = marketFrozenRules m1 := by
+      intro hi hr d1 m1
+      dsimp only [stageOrphanIns, marketFrozenRules]
+      cases hi
+      · cases hr
+        · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+        · by_cases h : m1.insurance > 0
+          all_goals simp only [h, Bool.not_false, Bool.true_and, ↓reduceIte, and_self]
+      · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have hs3 : ∀ (hi hb hr : Bool) (d1 : Dex) (m1 : Market),
+        let r := stageOrphanBuf hi hb hr d1 m1
+        r.1.vaultBalance = d1.vaultBalance ∧ r.2.status = m1.status ∧
+        r.2.resolvedNum = m1.resolvedNum ∧ r.2.resolvedDen = m1.resolvedDen ∧
+        r.2.insFronted = m1.insFronted ∧ marketFrozenRules r.2 = marketFrozenRules m1 := by
+      intro hi hb hr d1 m1
+      dsimp only [stageOrphanBuf, marketFrozenRules]
+      by_cases h : m1.buffer > 0
+      · cases hi
+        all_goals cases hb
+        all_goals cases hr
+        all_goals simp only [h, Bool.not_true, Bool.not_false, Bool.true_and, Bool.false_and,
+          Bool.false_eq_true, decide_true, ↓reduceIte, and_self]
+      · simp only [h, decide_false, Bool.and_false, Bool.false_eq_true, ↓reduceIte, and_self]
+    have hEq : resolvedDustSweep d0 m0 = dustSweepSpec (decide (m0.insuranceAuth ≠ Pubkey.zero))
+        (decide (m0.bufferAuth ≠ Pubkey.zero)) (decide (m0.rewardRecipient ≠ Pubkey.zero)) d0 m0 := rfl
+    rw [hEq]
+    dsimp only [dustSweepSpec]
+    let r1 := stageResidual (decide (m0.insuranceAuth ≠ Pubkey.zero))
+      (decide (m0.rewardRecipient ≠ Pubkey.zero)) d0 m0
+    let r2 := stageOrphanIns (decide (m0.insuranceAuth ≠ Pubkey.zero))
+      (decide (m0.rewardRecipient ≠ Pubkey.zero)) r1.1 r1.2
+    have a1 := hs1 (decide (m0.insuranceAuth ≠ Pubkey.zero)) (decide (m0.rewardRecipient ≠ Pubkey.zero)) d0 m0
+    have a2 := hs2 (decide (m0.insuranceAuth ≠ Pubkey.zero)) (decide (m0.rewardRecipient ≠ Pubkey.zero)) r1.1 r1.2
+    have a3 := hs3 (decide (m0.insuranceAuth ≠ Pubkey.zero)) (decide (m0.bufferAuth ≠ Pubkey.zero))
+      (decide (m0.rewardRecipient ≠ Pubkey.zero)) r2.1 r2.2
+    exact ⟨a3.1.trans (a2.1.trans a1.1), a3.2.1.trans (a2.2.1.trans a1.2.1),
+      a3.2.2.1.trans (a2.2.2.1.trans a1.2.2.1), a3.2.2.2.1.trans (a2.2.2.2.1.trans a1.2.2.2.1),
+      a3.2.2.2.2.1.trans a2.2.2.2.2.1, a3.2.2.2.2.2.trans (a2.2.2.2.2.2.trans a1.2.2.2.2)⟩
+  have hKeep : (Dex.readBytes d'.data).vaultBalance = (dexOf d).vaultBalance ∧
+      (Market.readBytes m'.data).status = STATUS_RESOLVED ∧
+      (Market.readBytes m'.data).resolvedNum = min (mktOf m).realizedPool (mktOf m).totalPosPnl ∧
+      (Market.readBytes m'.data).resolvedDen = (mktOf m).totalPosPnl ∧
+      (Market.readBytes m'.data).insFronted = 0 ∧
+      marketFrozenRules (Market.readBytes m'.data) = marketFrozenRules (mktOf m) := by
+    have hF : Dex.readBytes d'.data = (if (mktOf m).totalPosPnl == 0
+        then resolvedDustSweep (dexOf d) mMid else (dexOf d, mMid)).1 := congrArg Prod.fst hPair
+    have hS : Market.readBytes m'.data = (if (mktOf m).totalPosPnl == 0
+        then resolvedDustSweep (dexOf d) mMid else (dexOf d, mMid)).2 := congrArg Prod.snd hPair
+    rw [hF, hS]
+    by_cases hP : ((mktOf m).totalPosPnl == 0) = true
+    · simp only [hP, ↓reduceIte]
+      exact hSweepKeep (dexOf d) mMid
+    · simp only [hP, Bool.false_eq_true, ↓reduceIte]
+      exact ⟨trivial, rfl, rfl, rfl, rfl, rfl⟩
+  obtain ⟨hVaultEq, hSt, hResN, hResD, hFront0, hFrz⟩ := hKeep
+  have hMinLe : (Market.readBytes m'.data).resolvedNum ≤ (Market.readBytes m'.data).resolvedDen := by
     rw [hResN, hResD]
     exact UInt64.le_iff_toNat_le.mpr (by
       rw [UInt64ArithAuto.toNat_min]
@@ -361,24 +429,20 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
   · simpa only [hM0] using hAct
   · exact hExec ▸ hd'
   · exact hExec ▸ hm'
-  · rw [hM1]
-    exact hSt
-  · rw [hM1, hM0]
+  · exact hSt
+  · rw [hM0]
     exact hResN
-  · rw [hM1, hM0]
+  · rw [hM0]
     exact hResD
-  · rw [hM1]
-    exact hMinLe
-  · rw [hM1]
-    exact hFront0
-  · rw [hM1, hM0]
-    exact marketFrozenRules_eq_of_frozen hMktDex hMktFr
-  · rw [hD1, hD0]
+  · exact hMinLe
+  · exact hFront0
+  · rw [hM0]
+    exact hFrz
+  · rw [hD0]
     exact hVaultEq
   · intro hSol
-    rw [hD1]
     rw [hD0] at hSol
-    exact dexSolvent_of_sum_eq kS.sum hVaultEq hSol
+    exact dexSolvent_of_sum_eq (dRead ▸ hBuckets) hVaultEq hSol
   · intro hPnl
     rw [hM0] at hPnl
     obtain ⟨d2, m2, hd2, hm2, hd2Eq, hm2Eq⟩ := hNz hPnl
@@ -388,31 +452,12 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
     exact ⟨hD0 ▸ hd2Eq, hM0 ▸ hm2Eq⟩
   · intro hPnl0
     rw [hM0] at hPnl0
-    have hPair := sweep_dust_pair_spec (pf.leg (i := 0) (by decide)) Ctx.init
-      (by rw [hMktMid]) hSweep
-    rw [hDexPre, hMktMid] at hPair
-    have hMidPnl0 : ({ mktOf m with
-        status := STATUS_RESOLVED
-        insFronted := 0
-        resolvedNum := min (mktOf m).realizedPool (mktOf m).totalPosPnl
-        resolvedDen := (mktOf m).totalPosPnl } : Market).totalPosPnl = 0 := hPnl0
-    rw [ite_eq_left hMidPnl0] at hPair
-    have hOut : (Dex.readBytes d'.data, Market.readBytes m'.data) =
-        resolvedDustSweep (dexOf d) { mktOf m with
-          status := STATUS_RESOLVED
-          resolvedNum := min (mktOf m).realizedPool (mktOf m).totalPosPnl
-          resolvedDen := (mktOf m).totalPosPnl
-          insFronted := 0 } := by
-      rw [hD1, hM1, ← cS.rd, ← cS.rm]
-      exact hPair
+    have hOut : (Dex.readBytes d'.data, Market.readBytes m'.data) = resolvedDustSweep (dexOf d) mMid := by
+      have hB : ((mktOf m).totalPosPnl == 0) = true := beq_iff_eq.mpr hPnl0
+      simpa only [hB, ↓reduceIte] using hPair
     have hPool0 : (Market.readBytes m'.data).realizedPool = 0 := by
-      have hmEq : Market.readBytes m'.data =
-          (resolvedDustSweep (dexOf d) { mktOf m with
-            status := STATUS_RESOLVED
-            resolvedNum := min (mktOf m).realizedPool (mktOf m).totalPosPnl
-            resolvedDen := (mktOf m).totalPosPnl
-            insFronted := 0 }).2 := congrArg Prod.snd hOut
-      rw [hmEq]
+      have hM : Market.readBytes m'.data = (resolvedDustSweep (dexOf d) mMid).2 := congrArg Prod.snd hOut
+      rw [hM]
       exact (resolvedDustSweep_realizedPool_insFronted _ _).1
     exact ⟨hPool0, by
       rw [hD0, hM0]
@@ -434,32 +479,41 @@ theorem resolveMarketTransitions_proved : ResolveMarketTransitions := by
 theorem resolveMarketRejectsInvalid_proved : ResolveMarketRejectsInvalid := by
   intro c pid dex mkt rest sg ix ms m0 S hPos hOp hBad
   refine coreFail_of_no_ok fun post hRun => ?_
-  have hH : handleResolveMarket ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () post := by
-    rw [dispatch_route_op S hPos hOp] at hRun
-    exact hRun
-  unfold handleResolveMarket at hH
-  obtain ⟨⟨_, _, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl, rfl⟩, hH⟩ :=
-    via hH (Lifecycle.ResolveMarketAccs.unpack_sound S.bounds)
-  have ⟨ni, nj⟩ := (⟨b.allNonDup 0, b.allNonDup 1⟩ : _ ∧ _)
-  obtain ⟨⟨⟩, _, ⟨rfl, _, _, _, _, _, _⟩, hH⟩ := via hH (b.tx.lift_checkOwnedMagic ni (by decide))
-  obtain ⟨⟨⟩, _, ⟨rfl, m, hm, _, sm, _, _⟩, hH⟩ := via hH (b.tx.lift_checkOwnedMagic nj (by decide))
-  have mp : Market.readBytes m.data = Market.read b.tx.sPre b.mktData :=
-    accountEq b.tx (i := ⟨1, by decide⟩) hm ▸ Market.readBytes_eq_read_pre b.tx nj (acctFit b.tx hm sm)
-  obtain ⟨⟨⟩, _, ⟨_, rfl⟩, hH⟩ := via hH (Market.require_dex_ok_iff _ _ _ _ _).mp
-  iterate 4 svm_peel_step hH
-  obtain ⟨⟨⟨⟨hl, hs⟩, hrl⟩, hrs⟩, hal⟩ := ‹(((b.tx.sPre.readU64 (AccountView.dataPtr (b.tx.slotPtr 1) +
-    Market.oiLongOff) = 0 ∧ _) ∧ _) ∧ _) ∧ _›
-  have hmC : c.accts mkt.key = some m := hm
-  have hm0 : m0 = Market.readBytes m.data := by
-    simp only [m0, Chain.acctOrEmpty, hmC]
-  rw [hm0, mp] at hBad
-  rcases hBad with hSt | hL | hS | hRL | hRS | hA
-  · exact hSt ‹(Market.read b.tx.sPre b.mktData).status = STATUS_WINDDOWN›
-  · exact hL hl
-  · exact hS hs
-  · exact hRL hrl
-  · exact hRS hrs
-  · exact hA hal
+  have hRef := resolveMarket_refines_dispatch c pid ms sg ix (by simp [ms]) (by simp [ms]) S hPos hOp
+  let idx : Fin 2 → Fin ms.length := VerifiedHandler.prefixIndex 2 (by simp [ms])
+  let x := Query.inputs c ms sg ix pid idx
+  have hEn : (resolveMarketHandler.toUpdateNEv.model x 0).Enabled
+      (fun _ _ => False) ⟨pid, ms, sg⟩ c.acctOrEmpty := hRef.1.mp (coreOk_iff_ok.mpr ⟨post, hRun⟩)
+  cases hEv : resolveMarketHandler.toUpdateNEv.eval x 0 with
+  | error e =>
+    simp [DslMultiWrite.UpdateNEv.model, DslMultiWrite.UpdateNEv.evalWords,
+      hEv, DslMultiWrite.UpdateN.contract, Contract.Enabled] at hEn
+  | ok p =>
+    obtain ⟨_, rv, hRd, _⟩ := (resolveMarketHandler.toUpdateNEv.eval_ok_iff ..).mp hEv
+    obtain ⟨_, _, hReadOk⟩ := (VerifiedHandler.guardedRead_eval_ok_iff _ _ _ _ _ _).mp hRd
+    have hEx : ∀ {β : Type} {c : Bool} {e : UInt64} {k : Unit → Except UInt64 β} {r : β},
+        Except.bind (if c = true then Except.ok () else Except.error e) k = .ok r → c = true ∧ k () = .ok r := by
+      intro β c e k r h
+      cases c
+      · cases h
+      · exact ⟨rfl, h⟩
+    unfold resolveMarketHandler DslMultiWrite.VerifiedHandlerNEv.mk2 at hReadOk
+    dsimp only [Bind.bind, Query.bind, Query.size, Query.check, Query.same, Query.Key.get, Query.byte,
+      Query.word, readFieldKey, Pure.pure, Query.pure] at hReadOk
+    obtain ⟨_, hReadOk⟩ := hEx hReadOk
+    obtain ⟨_, hReadOk⟩ := hEx hReadOk
+    dsimp only [Except.bind] at hReadOk
+    obtain ⟨_, hReadOk⟩ := hEx hReadOk
+    obtain ⟨hSt, hReadOk⟩ := hEx hReadOk
+    obtain ⟨hZ, _⟩ := hEx hReadOk
+    simp only [Bool.and_eq_true, beq_iff_eq] at hZ
+    rcases hBad with hBadSt | hL | hS | hRL | hRS | hA
+    · exact hBadSt (beq_iff_eq.mp hSt)
+    · exact hL hZ.1.1.1.1
+    · exact hS hZ.1.1.1.2
+    · exact hRL hZ.1.1.2
+    · exact hRS hZ.1.2
+    · exact hA hZ.2
 
 private theorem wdResolveGood_setup :
     LocalTxSetup (wdResolveChain STATUS_WINDDOWN 0) (Audit.resolveMetas wdDexKey wdMktKey) []
@@ -517,7 +571,7 @@ theorem resolveMarketTransitionsNV_proved : ResolveMarketTransitionsNV := by
   have hOk : coreOk (wdResolveChain STATUS_WINDDOWN 0) wdPid (Audit.resolveMetas wdDexKey wdMktKey) []
       (opIx IxOp.resolveMarket) = true := coreOk_iff_ok.mpr ⟨t, hRun⟩
   obtain ⟨_, _, _, d', m'', hMs, _, _, _, _, _, _, _, hd', hm'', _, _, _, _, _, _, _, hSol, _, _, _⟩ :=
-    resolveMarketTransitions_proved _ _ _ _ _ wdResolveGood_setup wdResolveGood_live (by decide) rfl hOk
+    resolveMarketTransitions_proved.2 _ _ _ _ _ wdResolveGood_setup wdResolveGood_live (by decide) rfl hOk
   simp only [Audit.resolveMetas, List.cons.injEq, List.nil_eq] at hMs
   obtain ⟨rfl, rfl, rfl⟩ := hMs
   have hExec : runCore (wdResolveChain STATUS_WINDDOWN 0) wdPid (Audit.resolveMetas wdDexKey wdMktKey) []

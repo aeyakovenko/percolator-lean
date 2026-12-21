@@ -98,6 +98,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.MessageLayer
   , `LeanSVM.Verify.Query
   , `LeanSVM.Verify.QueryByte
+  , `LeanSVM.Verify.QueryClose
   , `LeanSVM.Verify.QueryCpiUpdate
   , `LeanSVM.Verify.QueryDecode
   , `LeanSVM.Verify.QueryUpdate
@@ -378,13 +379,13 @@ def collectAuditReport (pfx : Name) : CommandElabM (List String × Array Name ×
   unless isAuditOrigin env pfx allName do
     errs := errs ++ [s!"REACH RULE [{pfx}]: {allName} must originate in {pfx}.Audit.*"]
   let roots := allName :: auditConsts
-  let (_, badReach) := walkReach env pfx roots true
+  let (reachAll, badReach) := walkReach env pfx roots true
   for (a, b) in badReach do
     errs := errs ++ [s!"REACH RULE [{pfx}]: {a} reaches forbidden constant {b}"]
   let (reachStmt, _) := walkReach env pfx roots false
   -- (3) `audit_complete` existence, type equality to `AllPromises`, and axiom whitelist
   let completeName := pfx ++ `Proofs ++ `audit_complete
-  let deadImpl := collectDeadDecls env pfx "Impl" reachStmt
+  let deadImpl := collectDeadDecls env pfx "Impl" reachAll
   let deadProofs :=
     if env.contains completeName then
       let proofReach := walkProofReach env pfx [completeName]

@@ -595,7 +595,8 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
   have hAdd0 : ∀ a : UInt64, (Query.Scalar.add a 0).eval = .ok a := fun a => by
     simp [Query.Scalar.add, a.toNat_lt, UInt64.add_zero]
   let out0 : Core.Impl.ResolveOut :=
-    ((r0.1 &&& ~~~((0xFF : UInt64) <<< (Market.statusOff * 8))) ||| (STATUS_RESOLVED.toUInt64 <<< (Market.statusOff * 8)),
+    ((r0.1 &&& ~~~((0xFF : UInt64) <<< (Market.statusOff * 8))) |||
+      (STATUS_RESOLVED.toUInt64 <<< (Market.statusOff * 8)),
      if (Market.readBytes m.data).realizedPool < (Market.readBytes m.data).totalPosPnl
      then (Market.readBytes m.data).realizedPool else (Market.readBytes m.data).totalPosPnl,
      ((Market.readBytes m.data).realizedPool, (Market.readBytes m.data).insurance,
@@ -719,7 +720,8 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       exact DslMultiWrite.writeWords_mem_congr (congrFun hDexNoop a)
     have vm := f₁.spanValid (Nat.le_of_eq s₁.symm)
     have hWriteSpan : ∀ (st : SvmState) (ws : Contract.Words),
-        Contract.Fits Market.size.toNat ws → MemStackOr st (Contract.writeWords (md S) st ws) (inSpan (md S) Market.size) := by
+        Contract.Fits Market.size.toNat ws →
+        MemStackOr st (Contract.writeWords (md S) st ws) (inSpan (md S) Market.size) := by
       intro st ws hFits
       induction ws generalizing st with
       | nil => exact MemStackOr.refl _ _

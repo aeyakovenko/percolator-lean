@@ -204,7 +204,7 @@ bounded updates can still cause large cumulative trading losses.
 [Core authority and price clamp](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) ·
 [Adapter pin](Percolator/Verify/TypedOracleAdapterSpecs.lean#L84) ·
 [Frozen limits (Model)](Percolator/Verify/PromiseCoreConservation.lean#L208).
-[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L761)
+[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1037)
 bounds the funding magnitude encoded in a successful Core update using the previous market configuration.
 
 ### 6. EWMA/terminal oracle — `ewma_oracle.so`
@@ -376,7 +376,7 @@ opening-spread, fee and margin-formula theorems are not in this stack.
 newer slot, by at most `mark · eff / 10000` on a nonempty market. Consecutive slots halve the limit above one
 basis point. Price movement and funding share that budget. The absolute funding amount also obeys the
 eight-hour cap prorated over at most ten windows. Empty markets may reset the price with zero funding.
-[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L761) ·
+[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1037) ·
 [Oracle authority and clamp](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) ·
 [Conditional funding rounding bound (Arithmetic)](Percolator/Verify/AbstractCensorshipBounds.lean#L276)
 
@@ -647,7 +647,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   committed records. The `totalPosPnl = 0` branch of `ResolveMarket`, the two-byte `RefreshLeg`, a `ClearDeadLeg` with
   open interest left, the last claim (`posPnl = totalPosPnl`) and the composed sequence are not proved.
   [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L83) ·
-  [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L262) ·
+  [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L458) ·
   [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53) ·
   [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L488) ·
   [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) ·
