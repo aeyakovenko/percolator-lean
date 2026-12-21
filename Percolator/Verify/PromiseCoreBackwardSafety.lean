@@ -231,7 +231,7 @@ theorem handleLiquidate_partial_second_errors_of_post {input : Ptr} {post : SvmS
     (summary : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
       (parsed pre : SvmState) (i slot : UInt64),
       LiquidateBaseAccs.unpack input post = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed →
-      Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre → Selected mkt victim pre i →
+      Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre → Selected mkt victim parsed pre i →
       SettledHealthy dex.dataPtr mkt.dataPtr victim.dataPtr i pre)
     (post2 : SvmState) : handleLiquidate input post ≠ .ok () post2 :=
   healthy_position_immune_to_liquidation (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hParse hClock hSel hSettle => by

@@ -32,11 +32,12 @@ private def notionalValue (n : Matcher.Notional) : Nat := n.hi.toNat * 2 ^ 64 + 
 theorem notional_compare (a b : Matcher.Notional) : a.le b = true ↔ notionalValue a ≤ notionalValue b := by
   unfold Matcher.Notional.le notionalValue
   svm_u64_arith
+private theorem matcher_mulHi64_eq (a b : UInt64) : Matcher.mulHi64 a b = Core.Kernels.mulHi64 a b := rfl
 private theorem notional_scale (a : Matcher.Notional) (factor : UInt64) (fits : notionalValue a * factor.toNat < 2 ^
     128) : notionalValue (a.scale factor) = notionalValue a * factor.toNat := by
   unfold Matcher.Notional.scale notionalValue at *
   rw [Nat.add_mul, Nat.mul_right_comm] at fits ⊢
-  simp only [UInt64.toNat_add, UInt64.toNat_mul, Core.Kernels.Specs.mulHi64_spec]
+  simp only [UInt64.toNat_add, UInt64.toNat_mul, matcher_mulHi64_eq, Core.Kernels.Specs.mulHi64_spec]
   have := Nat.div_add_mod (a.lo.toNat * factor.toNat) (2^64)
   omega
 private theorem searchDiscount_correct (side numerator : Matcher.Notional) (limit : UInt64) (q : Nat) (limitBound :

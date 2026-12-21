@@ -42,9 +42,9 @@ private theorem guardNat {sf a b c mm : UInt64} (h1 : a.toNat + b.toNat < 2 ^ 64
   · exact Or.inl (UInt64.lt_iff_toNat_lt.mp hs)
   · exact Or.inr (e1 ▸ e2 ▸ UInt64.lt_iff_toNat_lt.mp hlt)
 
-/-- The leg slot `handleLiquidate` selects: `findLegLoop` on the market's id from slot `0`, found (`< MAX_LEGS`). -/
-def Selected (mkt victim : AccountView) (pre : SvmState) (i : UInt64) : Prop :=
-  findLegLoop (AccountView.dataPtr victim) (pre.readU64 (AccountView.dataPtr mkt + Market.marketIdOff)) 0 pre =
+/-- The leg slot `handleLiquidate` selects: `findLegLoop` on the market's id (read at `parsed`) from slot `0`, found (`< MAX_LEGS`). -/
+def Selected (mkt victim : AccountView) (parsed pre : SvmState) (i : UInt64) : Prop :=
+  findLegLoop (AccountView.dataPtr victim) (parsed.readU64 (AccountView.dataPtr mkt + Market.marketIdOff)) 0 pre =
     .ok i pre ∧ i < MAX_LEGS
 
 /-- **Compiled.** Every successful `handleLiquidate` settles the leg its own `findLegLoop` SELECTED (`Selected`)
@@ -55,7 +55,7 @@ theorem compiled_liquidate_passes_guard {input : Ptr} {s post : SvmState}
     ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
       (parsed pre settled : SvmState) (i slot shortfall : UInt64),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed ∧
-      Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre ∧ Selected mkt victim pre i ∧
+      Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre ∧ Selected mkt victim parsed pre i ∧
       settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
         i slot ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) pre = .ok shortfall settled ∧
       LiqGuard shortfall (PortfolioHeader.read settled (AccountView.dataPtr victim))
@@ -79,7 +79,7 @@ theorem healthy_position_immune_to_liquidation {input : Ptr} {s : SvmState}
     (healthy : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
       (parsed pre settled : SvmState) (i slot shortfall : UInt64),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed →
-      Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre → Selected mkt victim pre i →
+      Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre → Selected mkt victim parsed pre i →
       settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
         i slot ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) pre = .ok shortfall settled →
       shortfall.toNat = 0 ∧ (legAt settled (AccountView.dataPtr victim) i).cachedMm.toNat ≤
