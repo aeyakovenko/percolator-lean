@@ -18,7 +18,9 @@
   - 4 of 6 `NamedFrontendTcb` fields (`monoTrackable`, `srcBumpReady`, `extraSyscalls`,
     `errNonZero`) discharged unconditionally in the kernel — leaving ONLY the minimal 2-field
     `MatcherFrontendTcb` (`sourceCorrespondence` + `boundaryAddrs`) as conditional hypotheses
-    for `ChainRefines`.
+    for `ChainRefines`. Both remain unproved (`percolator-lean#339`).
+  - Three concrete `RawOutcome` witnesses (one accept, two rejects) do not use that premise: the
+    kernel runs the certified instruction array, and `assemble_sound` carries the run to `.text`.
 
   Documented upstream limitations observed on real `Percolator.Matcher` (`lean-svm@2db81bbf`):
   1. `DataLenBoundsVC` (`lean-svm#136`, `LeanSVM/Compiler/DataLenBoundsVC.lean`):
@@ -37,7 +39,7 @@
      without weakening soundness (and is fixed upstream in `lean-svm@5734faf`).
 -/
 import Percolator.Matcher
-import Percolator.Matchers.Proofs.CertBytes.FullCert
+import Percolator.Matchers.Proofs.CertBytes.RawRun
 import LeanSVM.Compiler.SourceSimKit
 import LeanSVM.Verify.Hygiene
 
@@ -48,6 +50,7 @@ namespace Percolator.Verify.TypedCertifiedMatcherBytes
 open LeanSVM SBPF Verify Compiler LowerSource LowerSemantics LowerCertificate LowerProgramReplay
 open LowerObservation LowerReachEndToEnd ExecutionContract ProgramRefinement Proofs
 open EntrypointSemantics StrictElfDischargeCursor SourceSimKit CertificateSHA256 LeanSVM.Svm
+open LeanSVM.Compiler.ProgramMachine
 open Percolator Percolator.Matcher Percolator.Matchers.Proofs.CertBytes
 
 /-! ## 1. Pinned ELF Identity & Alloc-Free / Zero-Extern Certificate Facts -/
@@ -589,42 +592,6 @@ private def quoteOp2Ix : ByteArray :=
 
 private def quoteMetas : List TxAccMeta := [{ key := wCtxKey, isWritable := true }]
 
-private theorem dispatch_ok_of_entry_zero {s : SvmState}
-    (hRc : (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = 0) :
-    Percolator.Matcher.dispatch ACC_MEM_LO s =
-      .ok () (Percolator.Matcher.entrypoint ACC_MEM_LO s).2 := by
-  unfold Percolator.Matcher.entrypoint SolanaM.runEntry at hRc ⊢
-  cases hD : Percolator.Matcher.dispatch ACC_MEM_LO s with
-  | ok u post =>
-    cases u
-    rfl
-  | err e post =>
-    have hNz := matcher_dispatch_err_nonZero ACC_MEM_LO s e post hD
-    rw [hD] at hRc
-    dsimp only at hRc
-    have hBeq : (e == 0) = false := beq_false_of_ne hNz
-    rw [hBeq] at hRc
-    exact (hNz hRc).elim
-
-private theorem dispatch_err_of_entry_code {s : SvmState} {code : UInt64} (hCode : code ≠ 0)
-    (hRc : (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = code) :
-    Percolator.Matcher.dispatch ACC_MEM_LO s =
-      .err code (Percolator.Matcher.entrypoint ACC_MEM_LO s).2 := by
-  unfold Percolator.Matcher.entrypoint SolanaM.runEntry at hRc ⊢
-  cases hD : Percolator.Matcher.dispatch ACC_MEM_LO s with
-  | ok u post =>
-    rw [hD] at hRc
-    exact (hCode hRc.symm).elim
-  | err e post =>
-    have hNz := matcher_dispatch_err_nonZero ACC_MEM_LO s e post hD
-    rw [hD] at hRc
-    dsimp only at hRc
-    have hBeq : (e == 0) = false := beq_false_of_ne hNz
-    rw [hBeq] at hRc
-    simp only [Bool.false_eq_true, ↓reduceIte] at hRc
-    dsimp only
-    rw [hRc]
-
 private theorem mkCtxData_size (paused : UInt8) : (mkCtxData paused).size = 272 := by
   simp only [mkCtxData, ByteArray.size, Array.size, List.length_append,
     List.length_replicate, List.length_cons, List.length_nil, le32, le64, pkBytes]
@@ -658,19 +625,85 @@ private theorem ctxChain_nw (paused : UInt8) :
     Bool.false_eq_true, ↓reduceIte]
   decide +kernel
 
-/-- **SUCCEEDING** concrete Op 2 `PropAmmQuote` raw outcome (`RawOutcome ... 0 post`) on the
-    literal 11,840-byte `.text` bytes of real `Percolator.Matcher` (`build/matcher.so`,
-    12,176 B, SHA-256 `70b2b05b...`), derived via certified refinement `matcher_elf_refines hTcb`:
-    quotes a 1-leg Buy offer (`mid = 7`, `markP = 1_000_000`, `halfSp = 50 bps`, `maxQty = 300`,
-    `reqSeq = 42`), exposing pre/post Account 0 mutations
-    (`seq: 0 → 42`, `execPrice: 0 → 1_005_000`, `fillQty: 0 → 300`, `magic = MAGIC_MRET`). -/
-theorem matcher_elf_quote_op2_raw_succeeds (hTcb : MatcherFrontendTcb) :
+private theorem matcher_asm_bridge : fullCert.checkAsmBridge = true := by
+  decide +kernel
+
+private abbrev quoteState : SvmState :=
+  serializeTxWithRodata 0 ByteArray.empty (mkCtxChain 0) quoteMetas [] quoteOp2Ix wPid
+    defaultCpiHandler sbpfInitStackSp
+
+private abbrev quoteInput : Input :=
+  Input.ofSvmState ACC_MEM_LO quoteState quoteState.stackSp 0 (fun _ => False)
+
+/-- Pre-state with only the 144-byte return/quote window taken from the Lean entrypoint result. -/
+private abbrev quotePost : SvmState :=
+  withWindow quoteState (ACC_MEM_LO + 96).toNat 144
+    (Percolator.Matcher.entrypoint ACC_MEM_LO quoteState).2.mem
+
+private theorem quoteRun_halted : (machineRun fullCert.machineReplay.whole fullCert.optReplay.optProg.rodata 420
+      (initState quoteInput)).status =
+      .halted := by
+  decide +kernel
+
+private theorem quoteRun_r0 : (machineRun fullCert.machineReplay.whole fullCert.optReplay.optProg.rodata 420
+      (initState quoteInput)).regs Reg.r0 =
+      0 := by
+  decide +kernel
+
+private theorem quoteRun_stays :
+    runStaysIn (ACC_MEM_LO + 96).toNat ((ACC_MEM_LO + 96).toNat + 144) fullCert.machineReplay.whole
+      fullCert.optReplay.optProg.rodata 420 (initState quoteInput) = true := by
+  decide +kernel
+
+private theorem quoteRun_window :
+    (List.range 144).all (fun i => (machineRun fullCert.machineReplay.whole fullCert.optReplay.optProg.rodata 420
+      (initState quoteInput)).mem
+      (ACC_MEM_LO + 96 + UInt64.ofNat i) ==
+      (Percolator.Matcher.entrypoint ACC_MEM_LO quoteState).2.mem (ACC_MEM_LO + 96 + UInt64.ofNat i)) =
+      true := by
+  decide +kernel
+
+private theorem quote_rawOutcome :
+    LeanSVM.Svm.RawOutcome fullCert.elfReplay.textChunk.bytes fullCert.optReplay.optProg.rodata
+      quoteInput 0 quotePost := by
+  have hOut := RuntimeInputContract.of_serializeTxWithRodata 0 ByteArray.empty (mkCtxChain 0)
+    quoteMetas [] quoteOp2Ix wPid defaultCpiHandler sbpfInitStackSp (fun _ => False)
+    (by decide) sbpfInitStackSp_geometry (by simp [quoteMetas]) (ctxChain_small 0) (ctxChain_nw 0)
+    (fun _ h => h.elim)
+  exact rawOutcome_of_window_run (x := quoteInput) (rc := 0) (n := 420) (lo := ACC_MEM_LO + 96)
+    (len := 144) (s := quoteState)
+    (t := (Percolator.Matcher.entrypoint ACC_MEM_LO quoteState).2.mem) rfl matcher_asm_bridge rfl
+    hOut.2 quoteRun_halted quoteRun_r0 (by decide) quoteRun_stays quoteRun_window
+
+private theorem quote_pre_readback :
+    quoteState.readU64 (ACC_MEM_LO + 104) = 0 ∧ quoteState.readU64 (ACC_MEM_LO + 112) = 0 ∧
+      quoteState.readU64 (ACC_MEM_LO + 120) = 0 := by
+  decide +kernel
+
+private theorem quote_post_readback :
+    (Percolator.Matcher.entrypoint ACC_MEM_LO quoteState).1 = 0 ∧
+      quotePost.readU64 (ACC_MEM_LO + 104) = 42 ∧
+      quotePost.readU64 (ACC_MEM_LO + 112) = 1_005_000 ∧
+      quotePost.readU64 (ACC_MEM_LO + 120) = 300 ∧
+      quotePost.readU32 (ACC_MEM_LO + 96) = MAGIC_MRET ∧
+      quotePost.readU32 (ACC_MEM_LO + 100) = 0 := by
+  decide +kernel
+
+/-- **SUCCEEDING** concrete Op 2 `PropAmmQuote` raw outcome on the literal 11,840-byte `.text` of
+    `build/matcher.so` (SHA-256 `70b2b05b...`), with no frontend premise: the certified instruction
+    array is run in the kernel and carried to the bytes by `assemble_sound`. The bytes return `0`, change account memory only inside the
+    144-byte window at `ACC_MEM_LO + 96`, and leave there exactly what `Matcher.entrypoint` computes
+    for a 1-leg Buy (`mid = 7`, `markP = 1_000_000`, `halfSp = 50 bps`, `maxQty = 300`):
+    `seq: 0 → 42`, `execPrice: 0 → 1_005_000`, `fillQty: 0 → 300`, `magic = MAGIC_MRET`. -/
+theorem matcher_elf_quote_op2_raw_succeeds :
     let chain := mkCtxChain 0
     let s := serializeTxWithRodata 0 ByteArray.empty chain quoteMetas [] quoteOp2Ix wPid
       defaultCpiHandler sbpfInitStackSp
     let x := Input.ofSvmState ACC_MEM_LO s s.stackSp 0 (fun _ => False)
-    let post := (Percolator.Matcher.entrypoint ACC_MEM_LO s).2
+    let post := withWindow s (ACC_MEM_LO + 96).toNat 144
+      (Percolator.Matcher.entrypoint ACC_MEM_LO s).2.mem
     LeanSVM.Svm.RawOutcome fullCert.elfReplay.textChunk.bytes ByteArray.empty x 0 post ∧
+      (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = 0 ∧
       s.readU64 (ACC_MEM_LO + 104) = 0 ∧
       s.readU64 (ACC_MEM_LO + 112) = 0 ∧
       s.readU64 (ACC_MEM_LO + 120) = 0 ∧
@@ -680,53 +713,42 @@ theorem matcher_elf_quote_op2_raw_succeeds (hTcb : MatcherFrontendTcb) :
       post.readU32 (ACC_MEM_LO + 96) = MAGIC_MRET ∧
       post.readU32 (ACC_MEM_LO + 100) = 0 := by
   intro chain s x post
-  have hOut := RuntimeInputContract.of_serializeTxWithRodata 0 ByteArray.empty chain quoteMetas []
-    quoteOp2Ix wPid defaultCpiHandler sbpfInitStackSp (fun _ => False)
-    (by decide) sbpfInitStackSp_geometry (by simp [quoteMetas]) (ctxChain_small 0) (ctxChain_nw 0)
-    (fun _ h => h.elim)
-  have hRc : (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = 0 := by decide +kernel
-  have hDisp : Percolator.Matcher.dispatch ACC_MEM_LO s = .ok () post :=
-    dispatch_ok_of_entry_zero hRc
-  refine ⟨(matcher_elf_refines hTcb).okRefines s x post
-      ⟨chain, wPid, quoteMetas, [], quoteOp2Ix, defaultCpiHandler, rfl, hOut.1, rfl, rfl,
-       hOut.2, rfl⟩ hDisp,
-    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  have hPost := quote_post_readback
+  have hPre := quote_pre_readback
+  exact ⟨quote_rawOutcome, hPost.1, hPre.1, hPre.2.1, hPre.2.2, hPost.2⟩
 
-/-- **REJECTING** concrete Op 2 `PropAmmQuote` raw outcome (`RawOutcome ... MErr.paused post`) on a
-    paused PropAMM context (`paused = 1`) over the literal 11,840-byte `.text` bytes of
-    `build/matcher.so`, derived via certified refinement `matcher_elf_refines hTcb`. -/
-theorem matcher_elf_paused_op2_raw_rejects (hTcb : MatcherFrontendTcb) :
+/-- **REJECTING** concrete Op 2 `PropAmmQuote` on a paused PropAMM context (`paused = 1`): the
+    literal `.text` bytes return `MErr.paused` (as `Matcher.entrypoint` does) and leave all account
+    memory at its pre-state `s`. No frontend premise. -/
+theorem matcher_elf_paused_op2_raw_rejects :
     let chain := mkCtxChain 1
     let s := serializeTxWithRodata 0 ByteArray.empty chain quoteMetas [] quoteOp2Ix wPid
       defaultCpiHandler sbpfInitStackSp
     let x := Input.ofSvmState ACC_MEM_LO s s.stackSp 0 (fun _ => False)
-    let post := (Percolator.Matcher.entrypoint ACC_MEM_LO s).2
-    LeanSVM.Svm.RawOutcome fullCert.elfReplay.textChunk.bytes ByteArray.empty x MErr.paused post := by
-  intro chain s x post
+    LeanSVM.Svm.RawOutcome fullCert.elfReplay.textChunk.bytes ByteArray.empty x MErr.paused s ∧
+      (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = MErr.paused := by
+  intro chain s x
   have hOut := RuntimeInputContract.of_serializeTxWithRodata 0 ByteArray.empty chain quoteMetas []
     quoteOp2Ix wPid defaultCpiHandler sbpfInitStackSp (fun _ => False)
     (by decide) sbpfInitStackSp_geometry (by simp [quoteMetas]) (ctxChain_small 1) (ctxChain_nw 1)
     (fun _ h => h.elim)
-  have hRc : (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = MErr.paused := by decide +kernel
-  have hDisp : Percolator.Matcher.dispatch ACC_MEM_LO s = .err MErr.paused post :=
-    dispatch_err_of_entry_code (by decide) hRc
-  exact (matcher_elf_refines hTcb).errRefines s x MErr.paused post
-    ⟨chain, wPid, quoteMetas, [], quoteOp2Ix, defaultCpiHandler, rfl, hOut.1, rfl, rfl,
-     hOut.2, rfl⟩ hDisp
+  refine ⟨rawOutcome_of_run 170 matcher_asm_bridge rfl hOut.2 (by decide +kernel)
+    (by decide +kernel) fun addr hAcc => ?_, by decide +kernel⟩
+  exact machineRun_mem_of_runStaysIn (lo := 0) (hi := 0) hAcc (by omega) 170 (initState x)
+    (by decide +kernel)
 
-/-- **REJECTING** concrete 0-account, 0-byte empty instruction-data raw outcome
-    (`RawOutcome ... Err.invalidInstructionData post`) over the literal 11,840-byte `.text` bytes
-    of `build/matcher.so`, derived via certified refinement `matcher_elf_refines hTcb`. -/
-theorem matcher_elf_empty_ix_raw_rejects (hTcb : MatcherFrontendTcb) :
+/-- **REJECTING** concrete 0-account, empty instruction data: the literal `.text` bytes return
+    `Err.invalidInstructionData` (as `Matcher.entrypoint` does) and leave all account memory at its
+    pre-state `s`. No frontend premise. -/
+theorem matcher_elf_empty_ix_raw_rejects :
     let emptyChain : Chain := { accts := fun _ => none }
     let s := serializeTxWithRodata 0 ByteArray.empty emptyChain [] [] ByteArray.empty wPid
       defaultCpiHandler sbpfInitStackSp
     let x := Input.ofSvmState ACC_MEM_LO s s.stackSp 0 (fun _ => False)
-    let post := (Percolator.Matcher.entrypoint ACC_MEM_LO s).2
     LeanSVM.Svm.RawOutcome fullCert.elfReplay.textChunk.bytes ByteArray.empty x
-      Err.invalidInstructionData post := by
-  intro emptyChain s x post
+        Err.invalidInstructionData s ∧
+      (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = Err.invalidInstructionData := by
+  intro emptyChain s x
   have hNW : ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs emptyChain [] []) + 8 +
       ByteArray.empty.size + 32 < 2 ^ 64 := by
     simp only [txAccSpecs, txAccSpecsAux, totalAccsBytes, accOffsetNat,
@@ -735,13 +757,10 @@ theorem matcher_elf_empty_ix_raw_rejects (hTcb : MatcherFrontendTcb) :
   have hOut := RuntimeInputContract.of_serializeTxWithRodata 0 ByteArray.empty emptyChain [] []
     ByteArray.empty wPid defaultCpiHandler sbpfInitStackSp (fun _ => False)
     (by decide) sbpfInitStackSp_geometry (by simp) (by simp) hNW (fun _ h => h.elim)
-  have hRc : (Percolator.Matcher.entrypoint ACC_MEM_LO s).1 = Err.invalidInstructionData := by
-    decide +kernel
-  have hDisp : Percolator.Matcher.dispatch ACC_MEM_LO s = .err Err.invalidInstructionData post :=
-    dispatch_err_of_entry_code (by decide) hRc
-  exact (matcher_elf_refines hTcb).errRefines s x Err.invalidInstructionData post
-    ⟨emptyChain, wPid, [], [], ByteArray.empty, defaultCpiHandler, rfl, hOut.1, rfl, rfl,
-     hOut.2, rfl⟩ hDisp
+  refine ⟨rawOutcome_of_run 40 matcher_asm_bridge rfl hOut.2 (by decide +kernel)
+    (by decide +kernel) fun addr hAcc => ?_, by decide +kernel⟩
+  exact machineRun_mem_of_runStaysIn (lo := 0) (hi := 0) hAcc (by omega) 40 (initState x)
+    (by decide +kernel)
 
 end Percolator.Verify.TypedCertifiedMatcherBytes
 
