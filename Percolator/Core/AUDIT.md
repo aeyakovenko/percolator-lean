@@ -56,12 +56,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@81e160f0`:
 
 | Metric | Before (`461d829e`) | After (`cdsl-payouts-34`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
-| `Impl` (DSL specs) | `377` | `1,733` | `+1,356L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl` — 0 dead `LiquidateDsl` impls) |
-| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,323`** | **`-826L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean` |
-| `Audit` (statements + `*NV`) | `1,254` | `1,899` | `+645L` | Full 21/21 live Core ops + Op 12 `#259` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 cross-op ledgers (`47/47` promises + paired `*NV`) |
-| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.62x`** | `+0.12x` | `(Impl + Audit) / Impl = 1.62x` |
-| `SvmAud` (reached SDK) | `2,471` | `3,274` | `+803L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `41,056` | `+26,132L` | Full DSL proofs & `*NV` witnesses (`5,063` Proofs + `31` Audit theorems) |
+| `Impl` (DSL specs) | `377` | `1,730` | `+1,353L` | All 21/21 Core ops now in `Impl/` (`Core`, `SimpleOpsDsl`, `AdminOpsDsl` `240L`, `InitOpsDsl` `245L`, `Cash`, `VaultPayoutsDsl`, `Withdraw`, `TradeDsl`, `TradeMatcherDsl`, `LiquidateDsl` — 0 dead `LiquidateDsl` impls) |
+| `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,325`** | **`-824L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean` |
+| `Audit` (statements + `*NV`) | `1,254` | `1,992` | `+738L` | Full 21/21 live Core ops + Op 12 `#259` + `#34` self-authority SPL v1 / Token-2022 170B ATA `iff` + C13/C14 cross-op ledgers (`47/47` promises + paired `*NV`) |
+| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.65x`** | `+0.15x` | `(Impl + Audit) / Impl = 1.65x` |
+| `SvmAud` (reached SDK) | `2,471` | `3,335` | `+864L` | Reached `DslEvent`, `DslCloseSilent`, `DslCpiEffect`, `DslSplForward`, `Token2022Cpi`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
+| `Proofs` | `14,924` | `42,243` | `+27,319L` | Full DSL proofs & `*NV` witnesses (`5,180` Proofs + `99` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`47/47`** | **`+6`** | **21/21 live Core ops + Op 12 `#259` + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -143,7 +143,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ## Trusted Base, Axioms & Hygiene
 
-- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` and `Percolator.Core.Proofs.` is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
+- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`99` theorems) and `Percolator.Core.Proofs.` (`5,180` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
 - **Named Runtime / Chain Assumptions:**
   - `AgaveTxBounds` — Agave transaction wire layout & non-wrap bounds (`LocalTxSetup`).
   - `VaultLive` / `CpiPolicyAgave` / `defaultCpiHandler` — Classic SPL Token v1 transfer semantics (with Token-2022 accounting proven separately in `AbstractToken2022VaultCpi` + `PromiseToken2022Trace` under `CpiPolicyAgaveToken2022` and `Token2022NoOwnerEscalation`).
@@ -155,7 +155,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 
 ## Honest Known Gaps
 
-1. **All 21/21 live Core ops are live in `#128` DSL (`ProgImpl = 1,323L` shared kernels + dispatcher wiring; `47/47` promises & paired `*NV`):** `Impl/LiquidateDsl.lean` has **0 `DEAD IMPL`** (`-161L` dead spec cleanup); for Op 23 (`Impl/TradeMatcherDsl.lean`), the live handler wires the DSL entry/check/CPI helpers while 4 informational pure spec helpers (`tradeMatcherRoles`, `tradeWithMatcherEntry_eq`, `tradeWithMatcherSingleIx`, `tradeWithMatcherSpec`) remain unlowered. All 29 declarations in `AdminOpsDsl.lean` + `InitOpsDsl.lean` have `0` dead impls.
+1. **All 21/21 live Core ops are live in `#128` DSL (`ProgImpl = 1,325L` shared kernels + dispatcher wiring; `47/47` promises & paired `*NV`):** `Impl/LiquidateDsl.lean` has **0 `DEAD IMPL`** (`-161L` dead spec cleanup); for Op 23 (`Impl/TradeMatcherDsl.lean`), the live handler wires the DSL entry/check/CPI helpers while 4 informational pure spec helpers (`tradeMatcherRoles`, `tradeWithMatcherEntry_eq`, `tradeWithMatcherSingleIx`, `tradeWithMatcherSpec`) remain unlowered. All 29 declarations in `AdminOpsDsl.lean` + `InitOpsDsl.lean` have `0` dead impls.
 2. **Op 22 `dsl_entry` elaboration budget:** Op 14 (`handleStartWindDown`) compiles directly via `dsl_entry`; Op 22 (`handleSetPortfolioMatcher`) stays on `unroll_handler` over `VerifiedHandlerEv` (`DeclEvent.silent`) because `dsl_entry` over 3-account `bindMatcherHandler` exceeds Lean's default 200k `whnf` heartbeat budget. Both get the full `-106 CU` win and exact `RefinesEv` refinement.
 3. **`Percolator/AuditChecker.lean` retirement:** `Core/Check.lean` uses repo-local `#core_audit_check` while `ProgImpl > 0`; retiring it onto upstream `LeanSVM.Svm.Checker` (`#audit_check`) awaits porting the remaining imperative ops.
 4. **Protocol-level gaps (`G1–G11`):** Full cross-opcode chain-level gaps (such as `Token2022HandlerPres` **G11**, `CheckedArtifact` external discharge **G6**, and abstract `CoreStep` refinement **G2**) remain tracked verbatim in [`PROOFS.md`](../../PROOFS.md) and [`AUDIT_CORE.md`](../../AUDIT_CORE.md).
