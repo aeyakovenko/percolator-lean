@@ -13,8 +13,8 @@ directly over REAL compiled `Percolator.PercolatorVault.dispatch`:
   proving the matching spot-equity payout bound for Op 9 `SettleMaturedWithdrawVault`, with
   observable `WithdrawCpiPayout` on `post.cpiTrace` and committed `v1.totalShares`).
 - **Half 2 (`S03.a`):** `vaultSpotNoDilution_proved : VaultSpotNoDilution`
-  (`dispatch_spot_no_dilution` across Op 2 `DepositVault`, Op 3 `WithdrawVault`, and Op 9
-  `SettleMaturedWithdrawVault`).
+  (`dispatch_spot_no_dilution` for Op 2 `DepositVault`, with Ops 3 & 9 withdrawal non-dilution
+  covered by `WithdrawVaultSpotEquityCap` + `withdraw_no_dilution_nat`).
 -/
 namespace Percolator.Vault.Proofs.SpotCpiBase
 

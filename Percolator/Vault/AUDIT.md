@@ -6,10 +6,10 @@ This audit guide documents the formally verified promises for **`Percolator.Perc
 
 To keep the standalone vault audit surface small and completely decoupled from `Percolator.Core` (`0` direct or transitive `Percolator.Core` imports, eliminating `+2,199` Core-only lines from `Vault/Audit/`), audit statements are cleanly split into two layers:
 
-- **Standalone Vault Audit Statements (`Percolator/Vault/Audit/` — `1,246 LOC`, `0.55×` of `PercolatorVault.lean`'s `2,247 LOC`, ZERO `Percolator.Core` / `Percolator.Verify` / `Proofs/` imports):**
+- **Standalone Vault Audit Statements (`Percolator/Vault/Audit/` — `1,249 LOC`, `0.56×` of `PercolatorVault.lean`'s `2,247 LOC`, ZERO `Percolator.Core` / `Percolator.Verify` / `Proofs/` imports):**
   - [`Percolator/Vault/Audit/Vault.lean`](Audit/Vault.lean) (`528 LOC`) — Half 1 (`Ops 5, 6, 7, 8`)
   - [`Percolator/Vault/Audit/VaultCpi.lean`](Audit/VaultCpi.lean) (`491 LOC`) — Half 2a (`Ops 2, 3, 9` universal pre-CPI safety, rejection, queue/cap postconditions, and zero-pay witnesses W4–W5)
-  - [`Percolator/Vault/Audit/VaultSpotEquity.lean`](Audit/VaultSpotEquity.lean) (`198 LOC`) — `#200` Story S03 (`WithdrawVaultSpotEquityCap` (`S03.b`), `VaultSpotNoDilution` (`S03.a`), concrete positive-payout / positive-deposit witnesses `WithdrawVaultSpotEquityCapNV` & `VaultSpotNoDilutionNV`, and `VaultSpotEquityPromises`)
+  - [`Percolator/Vault/Audit/VaultSpotEquity.lean`](Audit/VaultSpotEquity.lean) (`201 LOC`) — `#200` Story S03 (`WithdrawVaultSpotEquityCap` (`S03.b`), `VaultSpotNoDilution` (`S03.a`), concrete positive-payout / positive-deposit witnesses `WithdrawVaultSpotEquityCapNV` & `VaultSpotNoDilutionNV`, and `VaultSpotEquityPromises`)
   - [`Percolator/Vault/Audit/VaultAll.lean`](Audit/VaultAll.lean) (`29 LOC`) — Standalone master bundle (`VaultAllPromises := VaultPromises ∧ VaultCpi2aPromises ∧ VaultSpotEquityPromises`)
 - **Cross-Program Vault + Core + SPL Audit Statements (outside `Percolator/Vault/Audit/`):**
   - [`Percolator/Vault/CrossAudit.lean`](CrossAudit.lean) (`582 LOC`) — Universal forward exit liveness (`WithdrawVaultSettles` Op 3, `SettleMaturedWithdrawSettles` Op 9) over real `PercolatorVault.dispatch` linked to real `Percolator.Core.dispatch` + classic SPL Token (`coreSplCpiHandler`), plus concrete real-CPI witnesses W1–W3, W6, W7 and `VaultCrossAuditPromises`.
@@ -177,7 +177,7 @@ Every Vault proof module runs `#eval LeanSVM.Verify.Hygiene.auditNamespace` at b
 | `Percolator/Vault/Proofs/VaultSpotEquity.lean` | `Percolator.Vault.Proofs.SpotEquity.` | 265 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotSettle.lean` | `Percolator.Vault.Proofs.SpotSettle.` | 176 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSpotNoDilution.lean` | `Percolator.Vault.Proofs.SpotNoDilution.` | 144 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSpotEquityNV.lean` | `Percolator.Vault.Proofs.SpotEquityNV.` | 25 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSpotEquityNV.lean` | `Percolator.Vault.Proofs.SpotEquityNV.` | 27 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultExitFwd.lean` | `Percolator.Vault.Proofs.ExitFwd.` | 240 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSettleClock.lean` | `Percolator.Vault.Proofs.SettleClock.` | 175 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSettlePre.lean` | `Percolator.Vault.Proofs.SettlePre.` | 158 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |

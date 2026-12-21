@@ -139,9 +139,9 @@ def VaultSpotNoDilution : Prop :=
 /-! ### Paired Concrete Outer-Existential (`∃`) Non-Vacuity Witnesses -/
 
 /-- Paired concrete witness for `WithdrawVaultSpotEquityCap` (`S03.b`): exhibits BOTH a passing
-    Op 3 (`WithdrawVault`) AND a passing Op 9 (`SettleMaturedWithdrawVault`) on REAL
-    `Percolator.PercolatorVault.dispatch` with strictly positive payouts `0 < pay` satisfying
-    `pay ≤ ⌊burn · spotEquity / totalShares⌋`. -/
+    Op 3 (`WithdrawVault`, with live vault `lamports ≠ 0` and committed share burn) AND a passing
+    Op 9 (`SettleMaturedWithdrawVault`) on REAL `Percolator.PercolatorVault.dispatch` with strictly
+    positive payouts `0 < pay` satisfying `pay ≤ ⌊burn · spotEquity / totalShares⌋`. -/
 def WithdrawVaultSpotEquityCapNV : Prop :=
   ∃ c3 c9 pid vault receipt owner destTok dex pfl auth mint dexVault tokProg corePid
       burn3 cpiH post3 post9 pay3 pay9,
@@ -150,15 +150,18 @@ def WithdrawVaultSpotEquityCapNV : Prop :=
     let ix3 := withdrawVaultIx burn3
     let ix9 := settleMaturedIx
     let v3 := readVault (c3.acctOrEmpty vault).data
+    let c3' := runVaultWith c3 pid ms [owner] ix3 cpiH
+    let v3' := readVault (c3'.acctOrEmpty vault).data
     let eq3 := spotEquityOf (c3.acctOrEmpty pfl).data
     let v9 := readVault (c9.acctOrEmpty vault).data
     let r9 := readReceipt (c9.acctOrEmpty receipt).data
     let eq9 := spotEquityOf (c9.acctOrEmpty pfl).data
-    LocalTxSetup c3 ms [owner] ix3 pid ∧
+    LocalTxSetup c3 ms [owner] ix3 pid ∧ (c3.acctOrEmpty vault).lamports ≠ 0 ∧
     0 < ix3.size ∧ byteArrayRead ix3 0 = 3 ∧
     vaultDispatchWith c3 pid ms [owner] ix3 cpiH = .ok () post3 ∧
     WithdrawCpiPayout post3 corePid pay3 ∧
     0 < burn3 ∧ 0 < pay3 ∧
+    v3'.totalShares = v3.totalShares - burn3 ∧
     pay3.toNat ≤ burn3.toNat * eq3 / v3.totalShares.toNat ∧
     LocalTxSetup c9 ms [] ix9 pid ∧
     0 < ix9.size ∧ byteArrayRead ix9 0 = 9 ∧

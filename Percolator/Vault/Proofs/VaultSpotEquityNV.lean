@@ -79,6 +79,9 @@ private theorem witOp2_setup :
     LocalTxSetup depositHappyChain depTestMetas [pvOwnerKey] (depositVaultIx 200_000) pvPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
+private theorem witW_lamNz : ((settleMaturedChain 42).acctOrEmpty pvVaultKey).lamports ≠ 0 := by
+  decide +kernel
+
 private theorem witDep_lamNz : (depositHappyChain.acctOrEmpty pvVaultKey).lamports ≠ 0 := by
   decide +kernel
 
@@ -88,7 +91,7 @@ theorem withdrawVaultSpotEquityCapNV_proved : WithdrawVaultSpotEquityCapNV := by
   obtain ⟨post3, hOk3, hTr3⟩ := witOp3_ok
   obtain ⟨post9, hOk9, hTr9⟩ := witOp9_ok
   obtain ⟨v3, r3, o3, dt3, dx3, pf3, au3, mi3, dv3, tp3, pp3, rs3, pay3, hMs3,
-    hCpi3, hBurn3, _, _, _, hCap3, _, _⟩ :=
+    hCpi3, hBurn3, _, _, _, hCap3, _, hV3Fn⟩ :=
     withdrawVaultSpotEquityCap_proved (settleMaturedChain 42) pvPid flatWMetas [pvOwnerKey]
       (withdrawVaultIx 100_000) acceptMatcherCpi post3 witOp3_setup (by decide)
       (Or.inl (by decide)) hOk3
@@ -104,20 +107,21 @@ theorem withdrawVaultSpotEquityCapNV_proved : WithdrawVaultSpotEquityCapNV := by
   have hArg3 : byteArrayReadU64 (withdrawVaultIx 100_000) 1 = 100_000 := by decide
   have hTag9 : byteArrayRead settleMaturedIx 0 = 9 := rfl
   have hNe3 : byteArrayRead settleMaturedIx 0 ≠ 3 := by decide
-  rw [ite_eq_left hTag3, hArg3] at hBurn3 hCap3
+  rw [ite_eq_left hTag3, hArg3] at hBurn3 hCap3 hV3Fn
   rw [ite_eq_right hNe3] at hBurn9 hCap9
   have hKey (k : Pubkey) (w : Bool) : (TxAccMeta.mk k w).key = k := rfl
-  simp -zeta -proj -beta -iota -decide only [hKey] at hCpi3 hBurn3 hCap3 hCpi9 hBurn9 hCap9
+  simp -zeta -proj -beta -iota -decide only [hKey] at hCpi3 hBurn3 hCap3 hV3Fn hCpi9 hBurn9 hCap9
+  have hV3' := hV3Fn witW_lamNz
   have hWMs : flatWMetas =
       withdrawVaultMetas pvVaultKey pvRecKey pvOwnerKey pvDestTokKey pvDexKey pvPflKey
         pvAuthKey pvMintKey pvDexVaultKey splTokenProgId pvPercKey := rfl
   have hS3 := witOp3_setup
   have hS9 := witOp9_setup
-  rw [hWMs] at hS3 hS9 hOk3 hOk9
+  rw [hWMs] at hS3 hS9 hOk3 hOk9 hV3'
   exact ⟨settleMaturedChain 42, settleMaturedChain 42, pvPid, pvVaultKey, pvRecKey, pvOwnerKey,
     pvDestTokKey, pvDexKey, pvPflKey, pvAuthKey, pvMintKey, pvDexVaultKey, splTokenProgId,
     pvPercKey, 100_000, acceptMatcherCpi, post3, post9, pay3, pay9,
-    hS3, by decide, hTag3, hOk3, hCpi3, hBurn3, pay_pos_of_cpi hCpi3 hTr3, hCap3,
+    hS3, witW_lamNz, by decide, hTag3, hOk3, hCpi3, hBurn3, pay_pos_of_cpi hCpi3 hTr3, hV3', hCap3,
     hS9, by decide, hTag9, hOk9, hCpi9, hBurn9, pay_pos_of_cpi hCpi9 hTr9, hCap9⟩
 
 theorem vaultSpotNoDilutionNV_proved : VaultSpotNoDilutionNV := by
