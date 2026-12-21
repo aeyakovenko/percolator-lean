@@ -200,11 +200,21 @@ def SlotInvariants (d : Ptr) (s0 s1 : SvmState) : Prop :=
     (0 < s0.readU64 (p + OrdOff.remainingQty) →
       s1.readU64 (p + OrdOff.remainingQty) = 0 → s1.readU8 (p + OrdOff.active) = 0) ∧
     ((s0.readU8 (p + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0 →
-      (s1.readU8 (p + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0)
+      (s1.readU8 (p + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0) ∧
+    (s1.readU8 (p + OrdOff.flags) &&& 0x1F) = (s0.readU8 (p + OrdOff.flags) &&& 0x1F)
+
+private theorem u8_or_triggered_and_1f (b : UInt8) :
+    ((b ||| OrdFlag.triggered) &&& 0x1F) = (b &&& 0x1F) := by
+  apply UInt8.toBitVec_inj.mp
+  change ((b.toBitVec ||| (0x20 : BitVec 8)) &&& (0x1F : BitVec 8)) = (b.toBitVec &&& (0x1F : BitVec 8))
+  rw [BitVec.and_or_distrib_right]
+  have hZ : ((0x20 : BitVec 8) &&& (0x1F : BitVec 8)) = 0 := by decide
+  rw [hZ]
+  simp
 
 theorem SlotInvariants.refl (d : Ptr) (s : SvmState) : SlotInvariants d s s := by
   intro i _
-  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, Or.inl rfl, UInt64.le_refl _, id, ?_, id⟩
+  refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, Or.inl rfl, UInt64.le_refl _, id, ?_, id, rfl⟩
   intro hPos hZ
   rw [hZ] at hPos
   exact absurd hPos (by decide)
@@ -213,10 +223,11 @@ theorem SlotInvariants.trans {d : Ptr} {s0 s1 s2 : SvmState}
     (h1 : SlotInvariants d s0 s1) (h2 : SlotInvariants d s1 s2) :
     SlotInvariants d s0 s2 := by
   intro i hi
-  obtain ⟨a1, a2, a3, a4, a5, a6, a7, aOco, a8, a9, a10, a11⟩ := h1 i hi
-  obtain ⟨b1, b2, b3, b4, b5, b6, b7, bOco, b8, b9, b10, b11⟩ := h2 i hi
+  obtain ⟨a1, a2, a3, a4, a5, a6, a7, aOco, a8, a9, a10, a11, a12⟩ := h1 i hi
+  obtain ⟨b1, b2, b3, b4, b5, b6, b7, bOco, b8, b9, b10, b11, b12⟩ := h2 i hi
   refine ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6,
-    b7.trans a7, ?_, UInt64.le_trans b8 a8, fun h => b9 (a9 h), ?_, fun h => b11 (a11 h)⟩
+    b7.trans a7, ?_, UInt64.le_trans b8 a8, fun h => b9 (a9 h), ?_, fun h => b11 (a11 h),
+    b12.trans a12⟩
   · rcases bOco with hE | hN
     · rcases aOco with hE0 | hN0
       · exact Or.inl (hE.trans hE0)
@@ -261,7 +272,7 @@ theorem SlotInvariants.of_orders_eq {d : Ptr} {s0 s1 : SvmState}
   have hEx := (hSlotEq i hi OrdOff.expirySlot (by decide)).2
   have hPa := (hSlotEq i hi OrdOff.paramA (by decide)).2
   refine ⟨hO, hM, hId, hLp, hTp, hEx, hPa, Or.inl hOc, hRm ▸ UInt64.le_refl _, fun h => hA.trans h, ?_,
-    fun h => hF.symm ▸ h⟩
+    fun h => hF.symm ▸ h, by rw [hF]⟩
   intro hPos hZ
   rw [hRm] at hZ
   rw [hZ] at hPos
@@ -513,7 +524,7 @@ theorem slot_writeU8_oco_inv {d : Ptr} {s : SvmState} {k : Nat}
   refine ⟨fun i hi => ?_, fun i hi => (hPres i hi).2.2.2.2.2.2.2.1⟩
   obtain ⟨hA, hO, hM, hF, hId, hLp, hTp, hRm, hEx, hPa⟩ := hPres i hi
   refine ⟨hO, hM, hId, hLp, hTp, hEx, hPa, ?_, hRm ▸ UInt64.le_refl _, fun h => hA.trans h, ?_,
-    fun h => hF.symm ▸ h⟩
+    fun h => hF.symm ▸ h, by rw [hF]⟩
   · by_cases hEq : i = k
     · subst hEq
       exact Or.inr (readU8_writeU8_same ..)
@@ -585,7 +596,7 @@ theorem slot_writeU64_lastFill_inv {d : Ptr} {s : SvmState} {k : Nat} {v : UInt6
   refine ⟨fun i hi => ?_, fun i hi => (hPres i hi).2.2.2.2.2.2.2.2.1⟩
   obtain ⟨hA, hO, hM, hF, hOc, hId, hLp, hTp, hRm, hEx, hPa⟩ := hPres i hi
   refine ⟨hO, hM, hId, hLp, hTp, hEx, hPa, Or.inl hOc, hRm ▸ UInt64.le_refl _, fun h => hA.trans h, ?_,
-    fun h => hF.symm ▸ h⟩
+    fun h => hF.symm ▸ h, by rw [hF]⟩
   intro hPos hZ
   rw [hRm] at hZ
   rw [hZ] at hPos
@@ -659,7 +670,7 @@ theorem slot_writeU8_latch_inv {d : Ptr} {s : SvmState} {k : Nat}
       · subst hEq
         exact orderField_disj hd hi (by decide) (by decide) (Or.inl (by decide))
       · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
-    refine ⟨hO, hM, hId, hLp, hTp, hEx, hPa, Or.inl hOc, hRm ▸ UInt64.le_refl _, fun h => hA.trans h, ?_, ?_⟩
+    refine ⟨hO, hM, hId, hLp, hTp, hEx, hPa, Or.inl hOc, hRm ▸ UInt64.le_refl _, fun h => hA.trans h, ?_, ?_, ?_⟩
     · intro hPos hZ
       rw [hRm] at hZ
       rw [hZ] at hPos
@@ -674,6 +685,15 @@ theorem slot_writeU8_latch_inv {d : Ptr} {s : SvmState} {k : Nat}
           (orderSlot_disj hd hk hi (Ne.symm hEq) (oi := OrdOff.flags) (oj := OrdOff.flags)
             (wi := 1) (wj := 1) (by decide) (by decide))
         rwa [hF]
+    · by_cases hEq : i = k
+      · subst hEq
+        rw [readU8_writeU8_same]
+        exact u8_or_triggered_and_1f _
+      · have hF := readU8_writeU8_disj (s := s)
+          (v := s.readU8 (orderPtrAt d (UInt64.ofNat k) + OrdOff.flags) ||| OrdFlag.triggered)
+          (orderSlot_disj hd hk hi (Ne.symm hEq) (oi := OrdOff.flags) (oj := OrdOff.flags)
+            (wi := 1) (wj := 1) (by decide) (by decide))
+        rw [hF]
   · rw [readU8_writeU8_same]
     exact u8_or_triggered_ne_zero _
 
@@ -801,7 +821,8 @@ theorem slot_dec_rem_inv {d : Ptr} {s : SvmState} {k : Nat} {dec : UInt64}
       hU64Pres OrdOff.expirySlot (by decide) (Or.inr (by decide)) (by decide),
       hU64Pres OrdOff.paramA (by decide) (Or.inr (by decide)) (by decide),
       Or.inl (hU8Pres OrdOff.ocoLink (by decide) (by decide)),
-      ?_, ?_, ?_, fun h => (hU8Pres OrdOff.flags (by decide) (by decide)).symm ▸ h⟩
+      ?_, ?_, ?_, fun h => (hU8Pres OrdOff.flags (by decide) (by decide)).symm ▸ h,
+      by rw [hU8Pres OrdOff.flags (by decide) (by decide)]⟩
     · rw [hS2Rem i hi]
       by_cases hEq : i = k
       · subst hEq
@@ -868,5 +889,162 @@ theorem slot_dec_rem_inv {d : Ptr} {s : SvmState} {k : Nat} {dec : UInt64}
         s.readU64 (orderPtrAt d (UInt64.ofNat i) + OrdOff.remainingQty) :=
       readU64_writeU64_disj hPNW hQNW (orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide))
     rw [hEqR, Nat.sub_self]
+
+def NonMatchedPres (d : Ptr) (mSlot : Nat) (s0 s1 : SvmState) : Prop :=
+  ∀ i, i < 8 → i ≠ mSlot →
+    let p := orderPtrAt d (UInt64.ofNat i)
+    s1.readU8 (p + OrdOff.flags) = s0.readU8 (p + OrdOff.flags) ∧
+    s1.readU64 (p + OrdOff.lastFillSlot) = s0.readU64 (p + OrdOff.lastFillSlot)
+
+theorem NonMatchedPres.refl (d : Ptr) (mSlot : Nat) (s : SvmState) : NonMatchedPres d mSlot s s :=
+  fun _ _ _ => ⟨rfl, rfl⟩
+
+theorem NonMatchedPres.trans {d : Ptr} {mSlot : Nat} {s0 s1 s2 : SvmState}
+    (h1 : NonMatchedPres d mSlot s0 s1) (h2 : NonMatchedPres d mSlot s1 s2) :
+    NonMatchedPres d mSlot s0 s2 :=
+  fun i hi hne => ⟨(h2 i hi hne).1.trans (h1 i hi hne).1, (h2 i hi hne).2.trans (h1 i hi hne).2⟩
+
+theorem NonMatchedPres.of_orders_eq {d : Ptr} {mSlot : Nat} {s0 s1 : SvmState}
+    (hd : d.toNat + 896 < 2 ^ 64)
+    (hEq : ∀ x : Ptr, d.toNat + 256 ≤ x.toNat → x.toNat < d.toNat + 896 → s1.mem x = s0.mem x) :
+    NonMatchedPres d mSlot s0 s1 := by
+  intro i hi _
+  have hP := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat i) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hP
+  have hF : (orderPtrAt d (UInt64.ofNat i) + OrdOff.flags).toNat = d.toNat + 256 + i * 80 + 3 := by
+    have : OrdOff.flags.toNat = 3 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hP, this]
+  have hL : (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot).toNat = d.toNat + 256 + i * 80 + 56 := by
+    have : OrdOff.lastFillSlot.toNat = 56 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hP, this]
+  refine ⟨hEq _ (by omega) (by omega), ?_⟩
+  apply readU64_eq_of_mem_eq
+  intro k hk
+  have hX := u64_add_ofNat_toNat_noWrap (a := orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot) (k := k) (by omega)
+  exact hEq _ (by omega) (by omega)
+
+theorem slot_writeU8_oco_nonMatched {d : Ptr} {s : SvmState} {mSlot k : Nat}
+    (hd : d.toNat + 896 < 2 ^ 64) (hk : k < 8) :
+    NonMatchedPres d mSlot s (s.writeU8 (orderPtrAt d (UInt64.ofNat k) + OrdOff.ocoLink) OCO_NONE) := by
+  intro i hi _
+  have hPi := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat i) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hPi
+  have hLNW : (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot).toNat + 8 ≤ 2 ^ 64 := by
+    have : OrdOff.lastFillSlot.toNat = 56 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hPi]
+    omega
+  constructor
+  · apply readU8_writeU8_disj
+    by_cases hEq : i = k
+    · subst hEq
+      exact orderField_disj hd hi (by decide) (by decide) (Or.inr (by decide))
+    · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
+  · apply readU64_writeU8_disj hLNW
+    by_cases hEq : i = k
+    · subst hEq
+      exact orderField_disj hd hi (by decide) (by decide) (Or.inl (by decide))
+    · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
+
+theorem slot_writeU64_lastFill_nonMatched {d : Ptr} {s : SvmState} {k : Nat} {v : UInt64}
+    (hd : d.toNat + 896 < 2 ^ 64) (hk : k < 8) :
+    NonMatchedPres d k s (s.writeU64 (orderPtrAt d (UInt64.ofNat k) + OrdOff.lastFillSlot) v) := by
+  intro i hi hne
+  have hPk := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat k) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hPk
+  have hPi := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat i) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hPi
+  have hQNW : (orderPtrAt d (UInt64.ofNat k) + OrdOff.lastFillSlot).toNat + 8 ≤ 2 ^ 64 := by
+    have : OrdOff.lastFillSlot.toNat = 56 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hPk]
+    omega
+  have hPNW : (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot).toNat + 8 ≤ 2 ^ 64 := by
+    have : OrdOff.lastFillSlot.toNat = 56 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hPi]
+    omega
+  exact ⟨readU8_writeU64_disj hQNW (orderSlot_disj hd hk hi (Ne.symm hne) (by decide) (by decide)),
+    readU64_writeU64_disj hPNW hQNW (orderSlot_disj hd hk hi (Ne.symm hne) (by decide) (by decide))⟩
+
+theorem slot_writeU8_latch_nonMatched {d : Ptr} {s : SvmState} {k : Nat}
+    (hd : d.toNat + 896 < 2 ^ 64) (hk : k < 8) :
+    let q := orderPtrAt d (UInt64.ofNat k) + OrdOff.flags
+    NonMatchedPres d k s (s.writeU8 q (s.readU8 q ||| OrdFlag.triggered)) := by
+  dsimp only
+  intro i hi hne
+  have hPi := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat i) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hPi
+  have hLNW : (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot).toNat + 8 ≤ 2 ^ 64 := by
+    have : OrdOff.lastFillSlot.toNat = 56 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hPi]
+    omega
+  exact ⟨readU8_writeU8_disj (orderSlot_disj hd hk hi (Ne.symm hne) (by decide) (by decide)),
+    readU64_writeU8_disj hLNW (orderSlot_disj hd hk hi (Ne.symm hne) (by decide) (by decide))⟩
+
+theorem slot_dec_rem_nonMatched {d : Ptr} {s : SvmState} {mSlot k : Nat} {dec : UInt64}
+    (hd : d.toNat + 896 < 2 ^ 64) (hk : k < 8) :
+    let pk := orderPtrAt d (UInt64.ofNat k)
+    let rem' := s.readU64 (pk + OrdOff.remainingQty) - dec
+    let s1 := s.writeU64 (pk + OrdOff.remainingQty) rem'
+    let s2 := if rem' = 0 then s1.writeU8 (pk + OrdOff.active) 0 else s1
+    NonMatchedPres d mSlot s s2 := by
+  dsimp only
+  intro i hi _
+  have hPk := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat k) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hPk
+  have hPi := orderPtrAt_toNat hd (slotIdx := UInt64.ofNat i) (by
+    rw [u64_ofNat_small_toNat (by omega)]
+    omega)
+  rw [u64_ofNat_small_toNat (by omega)] at hPi
+  have hQNW : (orderPtrAt d (UInt64.ofNat k) + OrdOff.remainingQty).toNat + 8 ≤ 2 ^ 64 := by
+    have : OrdOff.remainingQty.toNat = 32 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hPk]
+    omega
+  have hLNW : (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot).toNat + 8 ≤ 2 ^ 64 := by
+    have : OrdOff.lastFillSlot.toNat = 56 := rfl
+    rw [u64_add_toNat_noWrap (by omega), hPi]
+    omega
+  have hF1 : (s.writeU64 (orderPtrAt d (UInt64.ofNat k) + OrdOff.remainingQty)
+      (s.readU64 (orderPtrAt d (UInt64.ofNat k) + OrdOff.remainingQty) - dec)).readU8
+      (orderPtrAt d (UInt64.ofNat i) + OrdOff.flags) =
+      s.readU8 (orderPtrAt d (UInt64.ofNat i) + OrdOff.flags) := by
+    apply readU8_writeU64_disj hQNW
+    by_cases hEq : i = k
+    · subst hEq
+      exact orderField_disj hd hi (by decide) (by decide) (Or.inr (by decide))
+    · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
+  have hL1 : (s.writeU64 (orderPtrAt d (UInt64.ofNat k) + OrdOff.remainingQty)
+      (s.readU64 (orderPtrAt d (UInt64.ofNat k) + OrdOff.remainingQty) - dec)).readU64
+      (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot) =
+      s.readU64 (orderPtrAt d (UInt64.ofNat i) + OrdOff.lastFillSlot) := by
+    apply readU64_writeU64_disj hLNW hQNW
+    by_cases hEq : i = k
+    · subst hEq
+      exact orderField_disj hd hi (by decide) (by decide) (Or.inl (by decide))
+    · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
+  dsimp only
+  split
+  · constructor
+    · refine (readU8_writeU8_disj ?_).trans hF1
+      by_cases hEq : i = k
+      · subst hEq
+        exact orderField_disj hd hi (by decide) (by decide) (Or.inl (by decide))
+      · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
+    · refine (readU64_writeU8_disj hLNW ?_).trans hL1
+      by_cases hEq : i = k
+      · subst hEq
+        exact orderField_disj hd hi (by decide) (by decide) (Or.inl (by decide))
+      · exact orderSlot_disj hd hk hi (Ne.symm hEq) (by decide) (by decide)
+  · exact ⟨hF1, hL1⟩
 
 end Percolator.Matchers.Proofs

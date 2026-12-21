@@ -47,8 +47,10 @@ def LimitInitPinsOwnerDexProgAndFrame : Prop :=
 
 /-- Any passing Op 1 (`PlaceOrder`) enforces `owner` signature matching pinned `ctx.owner`,
     valid slot (`< 8`), valid order type (`≤ 4`), positive `marketId`/`remainingQty`, bounded
-    `limitPrice ≤ MAX_PRICE`, writes slot `slotIdx` active with internal `triggered` bit
-    cleared (`flags &&& OrdFlag.triggered = 0`), preserves immutable book headers, and leaves
+    `limitPrice ≤ MAX_PRICE`, writes slot `slotIdx` active with `orderType`, normalized
+    `makerIsBuy`, masked `flags = ix[4] &&& 0x1F` (internal `triggered` bit cleared),
+    `marketId`, `limitPrice`, `triggerPrice`, `remainingQty`, `expirySlot`, and `paramA`
+    pinned directly to the signed instruction bytes, preserves immutable book headers, and leaves
     every account outside `{ctx}` untouched. -/
 def LimitPlaceOrderAuthValidationAndFrame : Prop :=
   ∀ c pid ms sg ix,
@@ -60,9 +62,14 @@ def LimitPlaceOrderAuthValidationAndFrame : Prop :=
       let c0 := readLimitBook (c.acctOrEmpty ctx.key).data
       let slotIdx := (byteArrayRead ix 1).toNat
       let otype := byteArrayRead ix 2
+      let mkBuy := byteArrayRead ix 3
+      let flgs := byteArrayRead ix 4
       let mid := byteArrayReadU64 ix 6
       let limP := byteArrayReadU64 ix 14
+      let trigP := byteArrayReadU64 ix 22
       let remQ := byteArrayReadU64 ix 30
+      let expSlot := byteArrayReadU64 ix 38
+      let paramA := byteArrayReadU64 ix 46
       owner.key ∈ sg ∧ owner.key = c0.owner ∧ metaIsWritable ms ctx.key = true ∧
       (c.acctOrEmpty ctx.key).owner = pid ∧ c0.ret.magic = MAGIC_MRET ∧
       54 ≤ ix.size ∧ slotIdx < MAX_ORDERS.toNat ∧ otype ≤ OrdType.twap ∧
@@ -72,8 +79,11 @@ def LimitPlaceOrderAuthValidationAndFrame : Prop :=
       let s' := readOrderSlot ctx'.data slotIdx
       c'.ret.magic = MAGIC_MRET ∧ c'.owner = c0.owner ∧
       c'.percolatorProg = c0.percolatorProg ∧ c'.dex = c0.dex ∧ c'.paused = c0.paused ∧
-      s'.active = 1 ∧ s'.orderType = otype ∧ (s'.flags &&& OrdFlag.triggered) = 0 ∧
-      s'.marketId = mid ∧ s'.limitPrice = limP ∧ s'.remainingQty = remQ ∧
+      s'.active = 1 ∧ s'.orderType = otype ∧
+      s'.makerIsBuy = (if mkBuy != 0 then 1 else 0) ∧
+      s'.flags = (flgs &&& 0x1F) ∧ (s'.flags &&& OrdFlag.triggered) = 0 ∧
+      s'.marketId = mid ∧ s'.limitPrice = limP ∧ s'.triggerPrice = trigP ∧
+      s'.remainingQty = remQ ∧ s'.expirySlot = expSlot ∧ s'.paramA = paramA ∧
       (∀ k, k ≠ ctx.key → (runLimitMatcher c pid ms sg ix).accts k = c.accts k)
 
 /-! ### Promise L3: `FillOrders` (Op 2) Caller Auth, Taker Limit/Fill Bounds, Return & Frame -/
@@ -155,23 +165,44 @@ def LimitFillBookInvariants (ctx0Data ctx'Data : ByteArray) (k : Nat) (slotOf : 
       (readOrderSlot ctx0Data m).ocoLink.toNat = i ∧
       (readOrderSlot ctx0Data m).marketId = (readOrderSlot ctx0Data i).marketId)
 
+/-- Trigger-fired condition enforced by `tryFillOrderSlot` for Stop-Loss, Take-Profit, and
+    Trailing-Stop orders (with trailing delta `⌈triggerPrice * paramA / BPS_DEN⌉`). -/
+def orderTriggerFired (s0 : OrderSlotView) (markP : UInt64) : Prop :=
+  (s0.orderType = OrdType.stopLoss →
+    if s0.makerIsBuy ≠ 0 then s0.triggerPrice ≤ markP else markP ≤ s0.triggerPrice) ∧
+  (s0.orderType = OrdType.takeProfit →
+    if s0.makerIsBuy ≠ 0 then markP ≤ s0.triggerPrice else s0.triggerPrice ≤ markP) ∧
+  (s0.orderType = OrdType.trailingStop →
+    let d := UInt64.ofNat
+      ((s0.triggerPrice.toNat * s0.paramA.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat)
+    if s0.makerIsBuy ≠ 0 then s0.triggerPrice + d ≤ markP
+    else d < s0.triggerPrice ∧ markP ≤ s0.triggerPrice - d)
+
 /-- Per-leg security guarantee on a passing `FillOrders` (Op 2) leg `j` attributed directly to
     matched maker slot `mSlot = slotOf j`: valid mode, positive bounded execution price, positive
-    fill capped by `maxQty`, strict respect for taker's `takerLim` when non-zero, AND maker-side
-    active slot `mSlot < 8` with matching market, opposite direction, `fillQ ≤ s0.remainingQty`,
-    maker `limitPrice` respected when non-zero, and `#97` stop-limit trigger latch
-    (`OrdFlag.triggered`) set on surviving partial fills of SL/TP/Trailing orders. -/
-def LimitFillLegBound (ctx0Data ctx'Data ix : ByteArray) (j mSlot : Nat) : Prop :=
+    fill capped by `maxQty`, strict respect for taker's `takerLim` when non-zero, `maxMove` band
+    when not `allowWide` (protecting `limitPrice = 0` market orders too), AND maker-side active
+    slot `mSlot < 8` with matching market, opposite direction, `fillQ ≤ s0.remainingQty`, expiry
+    gate (`expirySlot = 0 ∨ curSlot ≤ expirySlot`), valid order type, maker `limitPrice` respected
+    when non-zero (and positive for `limit`), order-flag gates (`reduceOnly`, `pauseOnRamp`,
+    `postOnly`/ALO, `fillOrKill`/FOK), SL/TP/Trailing trigger gate (`OrdFlag.triggered` latched
+    pre-tx or trigger fired on some fill leg `j' ≤ j` of `mSlot`), TWAP slice cap & interval
+    readiness, and `#97` stop-limit trigger latch on surviving partial fills. -/
+def LimitFillLegBound (ctx0Data ctx'Data ix : ByteArray) (slotOf : Nat → Nat) (j : Nat) : Prop :=
+  let curSlot := byteArrayReadU64 ix 16
   let o := 32 + j * 48
   let mode := byteArrayRead ix o
   let side := byteArrayRead ix (o + 1)
+  let rFlags := byteArrayRead ix (o + 2)
   let mid := byteArrayReadU64 ix (o + 8)
   let maxQty := byteArrayReadU64 ix (o + 16)
   let takerLim := byteArrayReadU64 ix (o + 24)
   let markP := byteArrayReadU64 ix (o + 32)
+  let maxMove := byteArrayReadU64 ix (o + 40)
   let execP := readQuotePrice ctx'Data j
   let fillQ := readQuoteQty ctx'Data j
   let takerIsBuying := (mode != 1 && side != 0) || (mode == 1 && side == 0)
+  let mSlot := slotOf j
   (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ 0 < maxQty ∧ 0 < markP ∧
   0 < execP ∧ execP ≤ MAX_PRICE ∧ 0 < fillQ ∧ fillQ ≤ maxQty ∧
   (takerLim ≠ 0 →
@@ -188,13 +219,36 @@ def LimitFillLegBound (ctx0Data ctx'Data ix : ByteArray) (j mSlot : Nat) : Prop 
     (s0.makerIsBuy = 0 → s0.limitPrice ≤ execP)) ∧
   ((s0.orderType = OrdType.stopLoss ∨ s0.orderType = OrdType.takeProfit ∨
     s0.orderType = OrdType.trailingStop) →
-    0 < s'.remainingQty → (s'.flags &&& OrdFlag.triggered) ≠ 0)
+    0 < s'.remainingQty → (s'.flags &&& OrdFlag.triggered) ≠ 0) ∧
+  (s0.expirySlot = 0 ∨ curSlot ≤ s0.expirySlot) ∧
+  (¬ ((mode = 1 ∨ mode = 4) ∧ takerLim ≠ 0) →
+    (if markP ≤ execP then execP.toNat - markP.toNat else markP.toNat - execP.toNat) ≤
+      markP.toNat * maxMove.toNat / BPS_DEN.toNat) ∧
+  ((s0.flags &&& OrdFlag.reduceOnly) ≠ 0 → mode = 1) ∧
+  ((s0.flags &&& OrdFlag.pauseOnRamp) ≠ 0 → (rFlags &&& 3) = 0) ∧
+  ((s0.flags &&& OrdFlag.postOnly) ≠ 0 →
+    s0.limitPrice ≠ 0 ∧
+    (s0.makerIsBuy ≠ 0 → s0.limitPrice ≤ markP) ∧
+    (s0.makerIsBuy = 0 → markP ≤ s0.limitPrice)) ∧
+  ((s0.flags &&& OrdFlag.fillOrKill) ≠ 0 →
+    s'.remainingQty = 0 ∨ (s0.orderType = OrdType.twap ∧ fillQ = s0.triggerPrice)) ∧
+  s0.orderType ≤ OrdType.twap ∧
+  (s0.orderType = OrdType.limit → s0.limitPrice ≠ 0) ∧
+  ((s0.orderType = OrdType.stopLoss ∨ s0.orderType = OrdType.takeProfit ∨
+    s0.orderType = OrdType.trailingStop) →
+    (s0.orderType = OrdType.trailingStop → s0.triggerPrice ≠ 0 ∧ s0.paramA ≠ 0) ∧
+    ((s0.flags &&& OrdFlag.triggered) ≠ 0 ∨
+      ∃ j', j' ≤ j ∧ slotOf j' = mSlot ∧
+        orderTriggerFired s0 (byteArrayReadU64 ix (32 + j' * 48 + 32)))) ∧
+  (s0.orderType = OrdType.twap →
+    s0.triggerPrice ≠ 0 ∧ fillQ ≤ s0.triggerPrice ∧
+    twapReadyU64 curSlot s0.lastFillSlot s0.paramA = true)
 
 /-- Any passing Op 2 (`FillOrders`) enforces unpaused `ctx`, full `lpPfl` ownership/DEX/binding
     authentication, canonical `Sysvar1nstructions` key and full `TradeWithMatcher` caller-auth
     payload (`SysvarCallerIsTradeWithMatcher`), exact `MatcherReturn` header
     `(MAGIC_MRET, 0, reqSeq)`, matched-slot attribution `slotOf` binding every leg `j < k` to
-    `LimitFillLegBound ... j (slotOf j)` and book-wide `LimitFillBookInvariants ... k slotOf`,
+    `LimitFillLegBound ... slotOf j` and book-wide `LimitFillBookInvariants ... k slotOf`,
     immutable book headers, and non-interference outside `{ctx}`. -/
 def LimitFillCallerAuthReturnAndFrame : Prop :=
   ∀ c pid ms sg ix,
@@ -219,7 +273,7 @@ def LimitFillCallerAuthReturnAndFrame : Prop :=
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
       let c' := readLimitBook ctx'.data
       c'.ret = ⟨MAGIC_MRET, 0, byteArrayReadU64 ix 24⟩ ∧
-      (∀ j, j < k → LimitFillLegBound (c.acctOrEmpty ctx.key).data ctx'.data ix j (slotOf j)) ∧
+      (∀ j, j < k → LimitFillLegBound (c.acctOrEmpty ctx.key).data ctx'.data ix slotOf j) ∧
       LimitFillBookInvariants (c.acctOrEmpty ctx.key).data ctx'.data k slotOf ∧
       c'.owner = c0.owner ∧ c'.percolatorProg = c0.percolatorProg ∧
       c'.dex = c0.dex ∧ c'.paused = c0.paused ∧

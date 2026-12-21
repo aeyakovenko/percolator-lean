@@ -15,6 +15,67 @@ open LeanSVM.Verify.UInt64ArithAuto LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open Percolator Percolator.LimitMatcher Percolator.Matchers.Impl Percolator.Matchers.Audit
 
+private theorem u8_and_mask_eq {a b m : UInt8} (h : (a &&& 0x1F) = (b &&& 0x1F))
+    (hm : (0x1F &&& m) = m) : (a &&& m) = (b &&& m) := by
+  have h1 : a &&& m = (a &&& 0x1F) &&& m := by
+    apply UInt8.toBitVec_inj.mp
+    have hm' : ((0x1F : BitVec 8) &&& m.toBitVec) = m.toBitVec := congrArg UInt8.toBitVec hm
+    calc a.toBitVec &&& m.toBitVec
+        = a.toBitVec &&& ((0x1F : BitVec 8) &&& m.toBitVec) := by rw [hm']
+      _ = (a.toBitVec &&& (0x1F : BitVec 8)) &&& m.toBitVec := (BitVec.and_assoc ..).symm
+  have h2 : b &&& m = (b &&& 0x1F) &&& m := by
+    apply UInt8.toBitVec_inj.mp
+    have hm' : ((0x1F : BitVec 8) &&& m.toBitVec) = m.toBitVec := congrArg UInt8.toBitVec hm
+    calc b.toBitVec &&& m.toBitVec
+        = b.toBitVec &&& ((0x1F : BitVec 8) &&& m.toBitVec) := by rw [hm']
+      _ = (b.toBitVec &&& (0x1F : BitVec 8)) &&& m.toBitVec := (BitVec.and_assoc ..).symm
+  rw [h1, h2, h]
+
+def BatchLegElig (d ixPtr curSlot i : Ptr) (slotOf : Nat → Nat) (j : UInt64)
+    (s post : SvmState) : Prop :=
+  let o := ixPtr + 32 + j * 48
+  let mode := s.readU8 o
+  let rFlags := s.readU8 (o + 2)
+  let takerLim := s.readU64 (o + 24)
+  let markP := s.readU64 (o + 32)
+  let maxMove := s.readU64 (o + 40)
+  let execP := post.readU64 (d + (BookOff.quotesBase + j * 16))
+  let fillQ := post.readU64 (d + ((BookOff.quotesBase + j * 16) + 8))
+  let mSlot := slotOf j.toNat
+  let op := orderPtrAt d (UInt64.ofNat mSlot)
+  let otype := s.readU8 (op + OrdOff.orderType)
+  let mkBuy := s.readU8 (op + OrdOff.makerIsBuy)
+  let flags := s.readU8 (op + OrdOff.flags)
+  let limP := s.readU64 (op + OrdOff.limitPrice)
+  let trigP := s.readU64 (op + OrdOff.triggerPrice)
+  let expSlot := s.readU64 (op + OrdOff.expirySlot)
+  let paramA := s.readU64 (op + OrdOff.paramA)
+  let lastSl := s.readU64 (op + OrdOff.lastFillSlot)
+  (expSlot = 0 ∨ curSlot ≤ expSlot) ∧
+  (¬ ((mode = 1 ∨ mode = 4) ∧ takerLim ≠ 0) →
+    (if markP ≤ execP then execP.toNat - markP.toNat else markP.toNat - execP.toNat) ≤
+      markP.toNat * maxMove.toNat / BPS_DEN.toNat) ∧
+  ((flags &&& OrdFlag.reduceOnly) ≠ 0 → mode = 1) ∧
+  ((flags &&& OrdFlag.pauseOnRamp) ≠ 0 → (rFlags &&& 3) = 0) ∧
+  ((flags &&& OrdFlag.postOnly) ≠ 0 →
+    limP ≠ 0 ∧ (mkBuy ≠ 0 → limP ≤ markP) ∧ (mkBuy = 0 → markP ≤ limP)) ∧
+  ((flags &&& OrdFlag.fillOrKill) ≠ 0 →
+    post.readU64 (op + OrdOff.remainingQty) = 0 ∨ (otype = OrdType.twap ∧ fillQ = trigP)) ∧
+  otype ≤ OrdType.twap ∧
+  (otype = OrdType.limit → limP ≠ 0) ∧
+  ((otype = OrdType.stopLoss ∨ otype = OrdType.takeProfit ∨ otype = OrdType.trailingStop) →
+    (otype = OrdType.trailingStop → trigP ≠ 0 ∧ paramA ≠ 0) ∧
+    ((flags &&& OrdFlag.triggered) ≠ 0 ∨
+      ∃ j', i.toNat ≤ j' ∧ j' ≤ j.toNat ∧ slotOf j' = mSlot ∧
+        let mP' := s.readU64 (ixPtr + 32 + UInt64.ofNat j' * 48 + 32)
+        (otype = OrdType.stopLoss → if mkBuy ≠ 0 then trigP ≤ mP' else mP' ≤ trigP) ∧
+        (otype = OrdType.takeProfit → if mkBuy ≠ 0 then mP' ≤ trigP else trigP ≤ mP') ∧
+        (otype = OrdType.trailingStop →
+          let td := UInt64.ofNat ((trigP.toNat * paramA.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat)
+          if mkBuy ≠ 0 then trigP + td ≤ mP' else td < trigP ∧ mP' ≤ trigP - td))) ∧
+  (otype = OrdType.twap →
+    trigP ≠ 0 ∧ fillQ ≤ trigP ∧ twapReadyU64 curSlot lastSl paramA = true)
+
 /-! ### 1. `scanAndFillSlotLoop_books` & `fillBatchOffersLoop_books` -/
 
 theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
@@ -46,7 +107,9 @@ theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
         s.readU8 (op + OrdOff.orderType) = OrdType.trailingStop) →
         0 < post.readU64 (op + OrdOff.remainingQty) →
         (post.readU8 (op + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0) ∧
-      SlotStepDrop d s post mSlot fillQ.toNat := by
+      SlotStepDrop d s post mSlot fillQ.toNat ∧
+      NonMatchedPres d mSlot s post ∧
+      TryLegElig d oPtr qOff (UInt64.ofNat mSlot) curSlot s post := by
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   intro slotIdx
   induction slotIdx using scanAndFillSlotLoop.induct with
@@ -61,13 +124,13 @@ theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
     | true =>
       simp only [↓reduceIte] at hRest
       obtain ⟨_, rfl⟩ := (pure_ok_iff ..).mp hRest
-      obtain ⟨hInv, hAct, hMid, hSide, hFLe, hML, hLat, hDrop⟩ := hTB.2 rfl
+      obtain ⟨hInv, hAct, hMid, hSide, hFLe, hML, hLat, hDrop, hNM, hElig⟩ := hTB.2 rfl
       have hIEq : UInt64.ofNat i.toNat = i := by
         apply UInt64.toNat_inj.mp
         exact u64_ofNat_small_toNat i.toNat_lt
       refine ⟨hInv, i.toNat, hi8, ?_⟩
       simpa only [hIEq] using And.intro hAct (And.intro hMid (And.intro hSide
-        (And.intro hFLe (And.intro hML (And.intro hLat hDrop)))))
+        (And.intro hFLe (And.intro hML (And.intro hLat (And.intro hDrop (And.intro hNM hElig)))))))
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte] at hRest
       have hGe := hTB.1 rfl
@@ -77,12 +140,14 @@ theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
         rw [u64_add_toNat_noWrap (by
           rw [h1]
           omega), h1]
-      obtain ⟨hInvM, mSlot, hm8, hActM, hMidM, hSideM, hFLeM, hMLM, hLatM, hDropM⟩ :=
+      obtain ⟨hInvM, mSlot, hm8, hActM, hMidM, hSideM, hFLeM, hMLM, hLatM, hDropM, hNMM, hEligM⟩ :=
         ih (by
           have := hSt.1
           omega) (Nat.le_trans hSt.2 hSpHi) hRest
       have hInv0 : SlotInvariants d s mid :=
         SlotInvariants.of_orders_eq hd fun x hx1 _ => hGe x (by omega)
+      have hNM0 : NonMatchedPres d mSlot s mid :=
+        NonMatchedPres.of_orders_eq hd fun x hx1 _ => hGe x (by omega)
       have hO0 : mid.readU8 oPtr = s.readU8 oPtr := hGe.readU8 (by omega)
       have hO1 : mid.readU8 (oPtr + 1) = s.readU8 (oPtr + 1) := by
         have h1n : (1 : UInt64).toNat = 1 := rfl
@@ -90,6 +155,13 @@ theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
           rw [u64_add_toNat_noWrap (by
             rw [h1n]
             omega), h1n]
+          omega)
+      have hO2 : mid.readU8 (oPtr + 2) = s.readU8 (oPtr + 2) := by
+        have h2n : (2 : UInt64).toNat = 2 := rfl
+        exact hGe.readU8 (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h2n]
+            omega), h2n]
           omega)
       have hO8 : mid.readU64 (oPtr + 8) = s.readU64 (oPtr + 8) := by
         have h8n : (8 : UInt64).toNat = 8 := rfl
@@ -101,6 +173,39 @@ theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
           rw [u64_add_toNat_noWrap (by
             rw [h8n]
             omega), h8n]
+          omega)
+      have hO24 : mid.readU64 (oPtr + 24) = s.readU64 (oPtr + 24) := by
+        have h24n : (24 : UInt64).toNat = 24 := rfl
+        exact hGe.readU64 (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h24n]
+            omega), h24n]
+          omega) (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h24n]
+            omega), h24n]
+          omega)
+      have hO32 : mid.readU64 (oPtr + 32) = s.readU64 (oPtr + 32) := by
+        have h32n : (32 : UInt64).toNat = 32 := rfl
+        exact hGe.readU64 (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h32n]
+            omega), h32n]
+          omega) (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h32n]
+            omega), h32n]
+          omega)
+      have hO40 : mid.readU64 (oPtr + 40) = s.readU64 (oPtr + 40) := by
+        have h40n : (40 : UInt64).toNat = 40 := rfl
+        exact hGe.readU64 (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h40n]
+            omega), h40n]
+          omega) (by
+          rw [u64_add_toNat_noWrap (by
+            rw [h40n]
+            omega), h40n]
           omega)
       have hAnySlot8 (k : Nat) (hk : k < 8) (o : UInt64) (ho : o.toNat + 1 ≤ 80) :
           mid.readU8 (orderPtrAt d (UInt64.ofNat k) + o) =
@@ -164,7 +269,19 @@ theorem scanAndFillSlotLoop_books {d oPtr : Ptr} {qOff curSlot : UInt64}
           exact ⟨hLt, hNe, hOco, hMidEq⟩
         · have h := hEq k hk
           rwa [hAnySlot64 k hk OrdOff.remainingQty (by decide)] at h
-      exact ⟨hInv0.trans hInvM, mSlot, hm8, hActM, hMidM, hSideM, hFLeM, hMLM, hLatM, hDropS⟩
+      unfold TryLegElig at hEligM ⊢
+      dsimp only at hEligM ⊢
+      rw [hO0, hO2, hO24, hO32, hO40,
+          hAnySlot8 mSlot hm8 OrdOff.orderType (by decide),
+          hAnySlot8 mSlot hm8 OrdOff.makerIsBuy (by decide),
+          hAnySlot8 mSlot hm8 OrdOff.flags (by decide),
+          hAnySlot64 mSlot hm8 OrdOff.limitPrice (by decide),
+          hAnySlot64 mSlot hm8 OrdOff.triggerPrice (by decide),
+          hAnySlot64 mSlot hm8 OrdOff.expirySlot (by decide),
+          hAnySlot64 mSlot hm8 OrdOff.paramA (by decide),
+          hAnySlot64 mSlot hm8 OrdOff.lastFillSlot (by decide)] at hEligM
+      exact ⟨hInv0.trans hInvM, mSlot, hm8, hActM, hMidM, hSideM, hFLeM, hMLM, hLatM, hDropS,
+        hNM0.trans hNMM, hEligM⟩
   | case2 i hi =>
     intro s post _ _ hRun
     rw [scanAndFillSlotLoop] at hRun
@@ -390,7 +507,8 @@ theorem fillBatchOffersLoop_books {d ixPtr : Ptr} {curSlot k : UInt64}
           s.readU8 (op + OrdOff.orderType) = OrdType.takeProfit ∨
           s.readU8 (op + OrdOff.orderType) = OrdType.trailingStop) →
           0 < post.readU64 (op + OrdOff.remainingQty) →
-          (post.readU8 (op + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0)) ∧
+          (post.readU8 (op + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0) ∧
+        BatchLegElig d ixPtr curSlot i slotOf j s post) ∧
       (∀ idx, idx < 8 →
         let p := orderPtrAt d (UInt64.ofNat idx)
         slotFillRange d post i.toNat (k.toNat - i.toNat) slotOf idx ≤
@@ -461,7 +579,7 @@ theorem fillBatchOffersLoop_books {d ixPtr : Ptr} {curSlot k : UInt64}
       have hLe : (i.toNat + 1) * 48 ≤ k.toNat * 48 := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hiK)
       rw [hOToNat]
       omega
-    obtain ⟨hInvS, mSlotI, hmI8, hActI, hMidI, hSideI, hFLeI, hMLI, hLatI, hDropS⟩ :=
+    obtain ⟨hInvS, mSlotI, hmI8, hActI, hMidI, hSideI, hFLeI, hMLI, hLatI, hDropS, hNMI, hEligI⟩ :=
       scanAndFillSlotLoop_books hd hAcc (by omega) (by omega) (by omega) hOFit
         (slotIdx := 0) (by
           change 24 * (8 - 0) ≤ _
@@ -582,62 +700,88 @@ theorem fillBatchOffersLoop_books {d ixPtr : Ptr} {curSlot k : UInt64}
       · subst hEq
         dsimp only [slotOf]
         simp only [↓reduceIte, hExecIEq, hFillIEq]
-        refine ⟨hmI8, hActI, hMidI, hSideI, hFLeI, hMLI, ?_⟩
-        intro hOt hPostPos
-        have hSlot := hInvT mSlotI hmI8
-        have hMidPos : 0 < mid.readU64 (orderPtrAt d (UInt64.ofNat mSlotI) + OrdOff.remainingQty) :=
-          UInt64.lt_of_lt_of_le hPostPos hSlot.2.2.2.2.2.2.2.2.1
-        exact hSlot.2.2.2.2.2.2.2.2.2.2.2 (hLatI hOt hMidPos)
+        refine ⟨hmI8, hActI, hMidI, hSideI, hFLeI, hMLI, ?_, ?_⟩
+        · intro hOt hPostPos
+          have hSlot := hInvT mSlotI hmI8
+          have hMidPos : 0 < mid.readU64 (orderPtrAt d (UInt64.ofNat mSlotI) + OrdOff.remainingQty) :=
+            UInt64.lt_of_lt_of_le hPostPos hSlot.2.2.2.2.2.2.2.2.1
+          exact hSlot.2.2.2.2.2.2.2.2.2.2.2.1 (hLatI hOt hMidPos)
+        · unfold BatchLegElig
+          dsimp only [slotOf]
+          simp only [↓reduceIte, hExecIEq, hFillIEq]
+          obtain ⟨e1, e2, e3, e4, e5, eFok, e7, e8, e9, e10⟩ := hEligI
+          refine ⟨e1, e2, e3, e4, e5, ?_, e7, e8, ?_, e10⟩
+          · intro hF
+            rcases eFok hF with hZ | hTw
+            · left
+              have hLe := UInt64.le_iff_toNat_le.mp (hInvT mSlotI hmI8).2.2.2.2.2.2.2.2.1
+              rw [hZ] at hLe
+              exact UInt64.toNat_inj.mp (by
+                have : (0 : UInt64).toNat = 0 := rfl
+                omega)
+            · exact Or.inr hTw
+          · intro hOt
+            obtain ⟨hTrNz, hTrig⟩ := e9 hOt
+            refine ⟨hTrNz, ?_⟩
+            rcases hTrig with hLat | hFire
+            · exact Or.inl hLat
+            · right
+              refine ⟨j.toNat, Nat.le_refl _, Nat.le_refl _, by simp, ?_⟩
+              simpa only [hIEq] using hFire
       · have hij' : i + 1 ≤ j := by
           have h1' := UInt64.le_iff_toNat_le.mp hij
           have hne : j.toNat ≠ i.toNat := fun e => hEq (UInt64.toNat_inj.mp e)
           exact UInt64.le_iff_toNat_le.mpr (by omega)
         have hJNe : j.toNat ≠ i.toNat := fun e => hEq (UInt64.toNat_inj.mp e)
-        obtain ⟨hmJ8, hActJ, hMidJ, hSideJ, hFLeJ, hMLJ, hLatJ⟩ := hLegsT j hij' hjk
+        obtain ⟨hmJ8, hActJ, hMidJ, hSideJ, hFLeJ, hMLJ, hLatJ, hEligJ⟩ := hLegsT j hij' hjk
         have hSlotS := hInvS (slotOfT j.toNat) hmJ8
-        have hIxPres : ∀ (off : UInt64), off.toNat + 8 ≤ 48 →
-            mid.readU8 (ixPtr + 32 + j * 48 + off) = s.readU8 (ixPtr + 32 + j * 48 + off) ∧
-            mid.readU64 (ixPtr + 32 + j * 48 + off) = s.readU64 (ixPtr + 32 + j * 48 + off) := by
-          intro off hoff
-          have hJn := UInt64.lt_iff_toNat_lt.mp hjk
-          have hMulJ : (j * 48).toNat = j.toNat * 48 := MathAuto.toNat_mul_eq (by
+        have hIxOut (x : Ptr) (hx : d.toNat + 896 ≤ x.toNat) : mid.mem x = s.mem x := by
+          apply hFrScan.mem
+          intro hBad
+          rcases hBad with hLt | hIn
+          · omega
+          · rcases hIn with hQ | hO
+            · have hD := u64_add_toNat_noWrap (a := d) (b := BookOff.quotesBase + i * 16) (by omega)
+              have ⟨h1', h2'⟩ := rec_imp_inSpanNat (by omega) hQ
+              omega
+            · have hD256 : (d + 256).toNat = d.toNat + 256 := u64_add_toNat_noWrap (by
+                have : (256 : UInt64).toNat = 256 := rfl
+                omega)
+              have ⟨h1', h2'⟩ := rec_imp_inSpanNat (by omega) hO
+              omega
+        have hIxPresAny : ∀ (l : UInt64), l < k → ∀ (off : UInt64), off.toNat + 8 ≤ 48 →
+            mid.readU8 (ixPtr + 32 + l * 48 + off) = s.readU8 (ixPtr + 32 + l * 48 + off) ∧
+            mid.readU64 (ixPtr + 32 + l * 48 + off) = s.readU64 (ixPtr + 32 + l * 48 + off) := by
+          intro l hlk off hoff
+          have hLn := UInt64.lt_iff_toNat_lt.mp hlk
+          have hMulL : (l * 48).toNat = l.toNat * 48 := MathAuto.toNat_mul_eq (by
             rw [h48]
             omega)
-          have hLeJ : (j.toNat + 1) * 48 ≤ k.toNat * 48 := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hJn)
-          have hBaseJ : (ixPtr + 32 + j * 48).toNat = ixPtr.toNat + 32 + j.toNat * 48 := by
+          have hLeL : (l.toNat + 1) * 48 ≤ k.toNat * 48 := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hLn)
+          have hBaseL : (ixPtr + 32 + l * 48).toNat = ixPtr.toNat + 32 + l.toNat * 48 := by
             rw [u64_add_toNat_noWrap (by
-              rw [hIx32, hMulJ]
-              omega), hIx32, hMulJ]
-          have hOffJ : (ixPtr + 32 + j * 48 + off).toNat = ixPtr.toNat + 32 + j.toNat * 48 + off.toNat := by
-            rw [u64_add_toNat_noWrap (by omega), hBaseJ]
-          have hOut (x : Ptr) (hx : d.toNat + 896 ≤ x.toNat) : mid.mem x = s.mem x := by
-            apply hFrScan.mem
-            intro hBad
-            rcases hBad with hLt | hIn
-            · omega
-            · rcases hIn with hQ | hO
-              · have hD := u64_add_toNat_noWrap (a := d) (b := BookOff.quotesBase + i * 16) (by omega)
-                have ⟨h1', h2'⟩ := rec_imp_inSpanNat (by omega) hQ
-                omega
-              · have hD256 : (d + 256).toNat = d.toNat + 256 := u64_add_toNat_noWrap (by
-                  have : (256 : UInt64).toNat = 256 := rfl
-                  omega)
-                have ⟨h1', h2'⟩ := rec_imp_inSpanNat (by omega) hO
-                omega
-          refine ⟨hOut _ (by omega), ?_⟩
+              rw [hIx32, hMulL]
+              omega), hIx32, hMulL]
+          have hOffL : (ixPtr + 32 + l * 48 + off).toNat = ixPtr.toNat + 32 + l.toNat * 48 + off.toNat := by
+            rw [u64_add_toNat_noWrap (by omega), hBaseL]
+          refine ⟨hIxOut _ (by omega), ?_⟩
           apply readU64_eq_of_mem_eq
           intro m hm
-          have hX := u64_add_ofNat_toNat_noWrap (a := ixPtr + 32 + j * 48 + off) (k := m) (by omega)
-          exact hOut _ (by omega)
+          have hX := u64_add_ofNat_toNat_noWrap (a := ixPtr + 32 + l * 48 + off) (k := m) (by omega)
+          exact hIxOut _ (by omega)
         have hIx0 : mid.readU8 (ixPtr + 32 + j * 48) = s.readU8 (ixPtr + 32 + j * 48) := by
-          simpa [UInt64.add_zero] using (hIxPres 0 (by decide)).1
-        have hIx1 := (hIxPres 1 (by decide)).1
-        have hIx8 := (hIxPres 8 (by decide)).2
+          simpa [UInt64.add_zero] using (hIxPresAny j hjk 0 (by decide)).1
+        have hIx1 := (hIxPresAny j hjk 1 (by decide)).1
+        have hIx2 := (hIxPresAny j hjk 2 (by decide)).1
+        have hIx8 := (hIxPresAny j hjk 8 (by decide)).2
+        have hIx24 := (hIxPresAny j hjk 24 (by decide)).2
+        have hIx32' := (hIxPresAny j hjk 32 (by decide)).2
+        have hIx40 := (hIxPresAny j hjk 40 (by decide)).2
         dsimp only [slotOf] at hMidJ hSideJ ⊢
         simp only [hJNe, ↓reduceIte]
         rw [hIx8] at hMidJ
         rw [hIx0, hIx1] at hSideJ
-        refine ⟨hmJ8, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        refine ⟨hmJ8, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
         · intro hA0
           exact hActJ (hSlotS.2.2.2.2.2.2.2.2.2.1 hA0)
         · exact hSlotS.2.2.1.symm.trans hMidJ
@@ -648,6 +792,53 @@ theorem fillBatchOffersLoop_books {d ixPtr : Ptr} {curSlot k : UInt64}
           exact hMLJ
         · rw [← hSlotS.1]
           exact hLatJ
+        · unfold BatchLegElig at hEligJ ⊢
+          dsimp only [slotOf] at hEligJ ⊢
+          simp only [hJNe, ↓reduceIte]
+          have hFlRo := u8_and_mask_eq (m := OrdFlag.reduceOnly) hSlotS.2.2.2.2.2.2.2.2.2.2.2.2 (by decide)
+          have hFlPR := u8_and_mask_eq (m := OrdFlag.pauseOnRamp) hSlotS.2.2.2.2.2.2.2.2.2.2.2.2 (by decide)
+          have hFlPO := u8_and_mask_eq (m := OrdFlag.postOnly) hSlotS.2.2.2.2.2.2.2.2.2.2.2.2 (by decide)
+          have hFlFok := u8_and_mask_eq (m := OrdFlag.fillOrKill) hSlotS.2.2.2.2.2.2.2.2.2.2.2.2 (by decide)
+          rw [hIx0, hIx2, hIx24, hIx32', hIx40, hSlotS.1, hSlotS.2.1, hSlotS.2.2.2.1,
+              hSlotS.2.2.2.2.1, hSlotS.2.2.2.2.2.1, hSlotS.2.2.2.2.2.2.1,
+              hFlRo, hFlPR, hFlPO, hFlFok] at hEligJ
+          obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10⟩ := hEligJ
+          refine ⟨e1, e2, e3, e4, e5, e6, e7, e8, ?_, ?_⟩
+          · intro hOt
+            obtain ⟨hTrNz, hTrig⟩ := e9 hOt
+            refine ⟨hTrNz, ?_⟩
+            by_cases hSameSlot : slotOfT j.toNat = mSlotI
+            · obtain ⟨_, _, _, _, _, _, _, _, hEligI9, _⟩ := hEligI
+              rw [← hSameSlot] at hEligI9
+              obtain ⟨_, hTrigI⟩ := hEligI9 hOt
+              rcases hTrigI with hLatI' | hFireI
+              · exact Or.inl hLatI'
+              · right
+                have hILeJ : i.toNat ≤ j.toNat := UInt64.le_iff_toNat_le.mp hij
+                refine ⟨i.toNat, Nat.le_refl _, hILeJ, by simp [hSameSlot], ?_⟩
+                simpa only [hIEq] using hFireI
+            · have hFlEq := (hNMI (slotOfT j.toNat) hmJ8 hSameSlot).1
+              rcases hTrig with hLatM | ⟨j', hjLo, hjHi, hjSl, hFireM⟩
+              · rw [hFlEq] at hLatM
+                exact Or.inl hLatM
+              · right
+                have hj'Ne : j' ≠ i.toNat := by omega
+                have hj'LtK : UInt64.ofNat j' < k := UInt64.lt_iff_toNat_lt.mpr (by
+                  have hJn := UInt64.lt_iff_toNat_lt.mp hjk
+                  rw [u64_ofNat_small_toNat (by omega)]
+                  omega)
+                have hMP' := (hIxPresAny (UInt64.ofNat j') hj'LtK 32 (by decide)).2
+                rw [hMP'] at hFireM
+                exact ⟨j', by omega, hjHi, by simp [hj'Ne, hjSl], hFireM⟩
+          · intro hTw
+            obtain ⟨hTpNz, hFqLe, hReadyM⟩ := e10 hTw
+            refine ⟨hTpNz, hFqLe, ?_⟩
+            by_cases hSameSlot : slotOfT j.toNat = mSlotI
+            · obtain ⟨_, _, _, _, _, _, _, _, _, hEligI10⟩ := hEligI
+              rw [← hSameSlot] at hEligI10
+              exact (hEligI10 hTw).2.2
+            · have hLsEq := (hNMI (slotOfT j.toNat) hmJ8 hSameSlot).2
+              rwa [hLsEq] at hReadyM
     · have hS1 : (List.range 8).foldl
           (fun acc idx => acc + slotFillRange d post i.toNat (k.toNat - i.toNat) slotOf idx) 0 =
           (List.range 8).foldl (fun acc idx =>
@@ -786,7 +977,8 @@ theorem fillOrders_books_svm
           s.readU8 (op + OrdOff.orderType) = OrdType.takeProfit ∨
           s.readU8 (op + OrdOff.orderType) = OrdType.trailingStop) →
           0 < post.readU64 (op + OrdOff.remainingQty) →
-          (post.readU8 (op + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0)) ∧
+          (post.readU8 (op + OrdOff.flags) &&& OrdFlag.triggered) ≠ 0) ∧
+        BatchLegElig d ix.ptr (s.readU64 (ix.ptr + 16)) 0 slotOf j s post) ∧
       (∀ idx, idx < 8 →
         let p := orderPtrAt d (UInt64.ofNat idx)
         slotFillRange d post 0 k.toNat slotOf idx ≤
@@ -943,16 +1135,20 @@ theorem fillOrders_books_svm
   refine ⟨hSL6, hCurLt, hCurB, hIx2, hNA8, hNA64, hAccFit, hP3, hP102, hP168, hPProg, hTopL, hTopOp,
     hInvL.trans hInvH, slotOf, ?_, ?_, ?_, ?_, ?_⟩
   · intro j hj
-    obtain ⟨hm8, hAct, hMid, hSide, hFLe, hML, hLat⟩ := hLegsL j UInt64.zero_le hj
+    obtain ⟨hm8, hAct, hMid, hSide, hFLe, hML, hLat, hElig⟩ := hLegsL j UInt64.zero_le hj
     have ⟨hEP, hFQ⟩ := hQPres j hj
     dsimp only at hEP hFQ ⊢
     rw [hEP, hFQ]
-    refine ⟨hm8, hAct, hMid, hSide, hFLe, hML, ?_⟩
-    intro hOt hPostPos
-    have hSlot := hInvH (slotOf j.toNat) hm8
-    have hQPos : 0 < q.readU64 (orderPtrAt d (UInt64.ofNat (slotOf j.toNat)) + OrdOff.remainingQty) :=
-      UInt64.lt_of_lt_of_le hPostPos hSlot.2.2.2.2.2.2.2.2.1
-    exact hSlot.2.2.2.2.2.2.2.2.2.2.2 (hLat hOt hQPos)
+    refine ⟨hm8, hAct, hMid, hSide, hFLe, hML, ?_, ?_⟩
+    · intro hOt hPostPos
+      have hSlot := hInvH (slotOf j.toNat) hm8
+      have hQPos : 0 < q.readU64 (orderPtrAt d (UInt64.ofNat (slotOf j.toNat)) + OrdOff.remainingQty) :=
+        UInt64.lt_of_lt_of_le hPostPos hSlot.2.2.2.2.2.2.2.2.1
+      exact hSlot.2.2.2.2.2.2.2.2.2.2.2.1 (hLat hOt hQPos)
+    · unfold BatchLegElig at hElig ⊢
+      dsimp only at hElig ⊢
+      rw [hEP, hFQ, hRemEqH (slotOf j.toNat) hm8]
+      exact hElig
   · intro idx hidx
     dsimp only
     rw [hSfrEq idx, hRemEqH idx hidx]
@@ -1217,9 +1413,14 @@ theorem limitFillBook_readback {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       s0.active = b.sPre.readU8 (op + OrdOff.active) ∧
       s0.orderType = b.sPre.readU8 (op + OrdOff.orderType) ∧
       s0.makerIsBuy = b.sPre.readU8 (op + OrdOff.makerIsBuy) ∧
+      s0.flags = b.sPre.readU8 (op + OrdOff.flags) ∧
       s0.marketId = b.sPre.readU64 (op + OrdOff.marketId) ∧
       s0.limitPrice = b.sPre.readU64 (op + OrdOff.limitPrice) ∧
+      s0.triggerPrice = b.sPre.readU64 (op + OrdOff.triggerPrice) ∧
       s0.remainingQty = b.sPre.readU64 (op + OrdOff.remainingQty) ∧
+      s0.expirySlot = b.sPre.readU64 (op + OrdOff.expirySlot) ∧
+      s0.paramA = b.sPre.readU64 (op + OrdOff.paramA) ∧
+      s0.lastFillSlot = b.sPre.readU64 (op + OrdOff.lastFillSlot) ∧
       s'.remainingQty = post.readU64 (op + OrdOff.remainingQty) ∧
       s'.flags = post.readU8 (op + OrdOff.flags)) := by
   have hB896 : BookOff.size.toNat = 896 := rfl
@@ -1249,7 +1450,9 @@ theorem limitFillBook_readback {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       (s0.expirySlot = b.sPre.readU64 (op + OrdOff.expirySlot) ∧
        s'.expirySlot = post.readU64 (op + OrdOff.expirySlot)) ∧
       (s0.paramA = b.sPre.readU64 (op + OrdOff.paramA) ∧
-       s'.paramA = post.readU64 (op + OrdOff.paramA)) := by
+       s'.paramA = post.readU64 (op + OrdOff.paramA)) ∧
+      (s0.lastFillSlot = b.sPre.readU64 (op + OrdOff.lastFillSlot) ∧
+       s'.lastFillSlot = post.readU64 (op + OrdOff.lastFillSlot)) := by
     intro i hi
     have hU8 (o : UInt64) (ho : o.toNat < 80) :
         byteArrayRead (b.acct ⟨0, h0⟩).data
@@ -1290,7 +1493,8 @@ theorem limitFillBook_readback {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       hU8 OrdOff.ocoLink (by decide),
       hU64 OrdOff.marketId (by decide), hU64 OrdOff.limitPrice (by decide),
       hU64 OrdOff.triggerPrice (by decide), hU64 OrdOff.remainingQty (by decide),
-      hU64 OrdOff.expirySlot (by decide), hU64 OrdOff.paramA (by decide)⟩
+      hU64 OrdOff.expirySlot (by decide), hU64 OrdOff.paramA (by decide),
+      hU64 OrdOff.lastFillSlot (by decide)⟩
   have hQRead : ∀ j, j < k →
       readQuoteQty ((commitTx c ms sg post).acctOrEmpty (b.key ⟨0, h0⟩)).data j =
         post.readU64 (b.dataPtr 0 + (BookOff.quotesBase + UInt64.ofNat j * 16 + 8)) := by
@@ -1358,8 +1562,8 @@ theorem limitFillBook_readback {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     rw [hRm.1, hRm.2, hSlotFillEq i]
   refine ⟨⟨fun i hi => ?_, hSumSlotEq, ?_, ?_, ?_⟩, fun i hi => ?_⟩
   · have hi8 : i < 8 := hi
-    obtain ⟨hA, hO, hM, hF, hOc, hId, hLp, hTp, hRm, hEx, hPa⟩ := hRB i hi8
-    obtain ⟨iO, iM, iId, iLp, iTp, iEx, iPa, iOc, iRm, iA0, iAZ, iFl⟩ := hInv i hi8
+    obtain ⟨hA, hO, hM, hF, hOc, hId, hLp, hTp, hRm, hEx, hPa, _⟩ := hRB i hi8
+    obtain ⟨iO, iM, iId, iLp, iTp, iEx, iPa, iOc, iRm, iA0, iAZ, iFl, _⟩ := hInv i hi8
     refine ⟨hO.2.trans (iO.trans hO.1.symm), hM.2.trans (iM.trans hM.1.symm),
       hId.2.trans (iId.trans hId.1.symm), hLp.2.trans (iLp.trans hLp.1.symm),
       hTp.2.trans (iTp.trans hTp.1.symm), hEx.2.trans (iEx.trans hEx.1.symm),
@@ -1411,7 +1615,7 @@ theorem limitFillBook_readback {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     · rwa [hOcM.1]
     · rw [hIdM.1, hIdI.1]
       exact hMidM
-  · obtain ⟨hA, hO, hM, hF, _, hId, hLp, _, hRm, _, _⟩ := hRB i hi
-    exact ⟨hA.1, hO.1, hM.1, hId.1, hLp.1, hRm.1, hRm.2, hF.2⟩
+  · obtain ⟨hA, hO, hM, hF, _, hId, hLp, hTp, hRm, hEx, hPa, hLs⟩ := hRB i hi
+    exact ⟨hA.1, hO.1, hM.1, hF.1, hId.1, hLp.1, hTp.1, hRm.1, hEx.1, hPa.1, hLs.1, hRm.2, hF.2⟩
 
 end Percolator.Matchers.Proofs
