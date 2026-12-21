@@ -409,25 +409,24 @@ def InsOwnedTypedGenesis : Prop :=
     (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
     InsOwnedTyped c pid → InsOwnedTyped (runInsCpi c pid ms sg ix cpi) pid)
 
+abbrev TargetPoolLive (c : Chain) (pid targetPool : Pubkey) : Prop :=
+  ∃ p, c.accts targetPool = some p ∧ p.owner = pid ∧ InsPoolOff.size.toNat ≤ p.data.size ∧
+    (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL
+
 def ShareLedgerGenesis : Prop :=
-  (∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
+  (∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
     0 < ix.size → byteArrayRead ix 0 = 0 → insOk c pid ms sg ix = true →
     ∃ pool rest, ms = pool :: rest ∧
       ((∀ k, isInsReceipt c pid pool.key k = false) → ShareLedgerInv (runIns c pid ms sg ix) pid pool.key [])) ∧
-  (∀ c pid targetPool keys ms sg ix cpi,
-    LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero → CoreDistinctFromPid c pid →
-    (0 < ix.size → byteArrayRead ix 0 ≠ 0 → CpiNoForgePid pid cpi) →
+  (∀ c pid targetPool keys ms sg ix cpi, LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
+    CoreDistinctFromPid c pid → (0 < ix.size → byteArrayRead ix 0 ≠ 0 → CpiNoForgePid pid cpi) →
     (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
-    (∃ p, c.accts targetPool = some p ∧ p.owner = pid ∧ InsPoolOff.size.toNat ≤ p.data.size ∧
-      (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL) →
-    ShareLedgerInv c pid targetPool keys →
+    TargetPoolLive c pid targetPool → ShareLedgerInv c pid targetPool keys →
     ∃ keys', ShareLedgerInv (runInsCpi c pid ms sg ix cpi) pid targetPool keys')
 
 def OwnerOnlyReceiptFrame : Prop :=
-  ∀ c pid rKey rec ms sg ix cpi,
-    LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero → CoreDistinctFromPid c pid →
-    (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
+  ∀ c pid rKey rec ms sg ix cpi, LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
+    CoreDistinctFromPid c pid → (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
     c.accts rKey = some rec → rec.owner = pid → rec.data.size = InsRecOff.size.toNat →
     (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT →
     rec.lamports ≠ 0 → (InsReceiptView.readBytes rec.data).owner ∉ sg →
@@ -524,10 +523,9 @@ def DelayedExitLiveNV : Prop :=
       vault pay (withdrawnPool req p0) (withdrawnReceipt p0 req (requestedReceipt c pool mkt req r0))
 
 def InsOwnedTypedGenesisNV : Prop :=
-  ∃ c pid ms sg ix, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ (∀ k a, c.accts k = some a → a.owner ≠ pid) ∧
-    insOk c pid ms sg ix = true ∧ InsOwnedTyped (runIns c pid ms sg ix) pid ∧
-    CoreDistinctFromPid (runIns c pid ms sg ix) pid
+  ∃ c pid ms sg ix, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧ 0 < ix.size ∧
+    byteArrayRead ix 0 = 0 ∧ (∀ k a, c.accts k = some a → a.owner ≠ pid) ∧ insOk c pid ms sg ix = true ∧
+    InsOwnedTyped (runIns c pid ms sg ix) pid ∧ CoreDistinctFromPid (runIns c pid ms sg ix) pid
 
 def ShareLedgerGenesisNV : Prop :=
   (∃ c pid ms sg ix pool rest, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
@@ -536,19 +534,20 @@ def ShareLedgerGenesisNV : Prop :=
     ShareLedgerInv (runIns c pid ms sg ix) pid pool.key []) ∧
   (∃ c pid targetPool keys keys' ms sg ix, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
     CoreDistinctFromPid c pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧
-    insCpiOk c pid ms sg ix defaultCpiHandler = true ∧ ShareLedgerInv c pid targetPool keys ∧
+    insCpiOk c pid ms sg ix defaultCpiHandler = true ∧ TargetPoolLive c pid targetPool ∧
+    ShareLedgerInv c pid targetPool keys ∧
     ShareLedgerInv (runInsCpi c pid ms sg ix defaultCpiHandler) pid targetPool keys') ∧
   (∃ c pid targetPool keys keys' ms sg ix cpi, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
     CoreDistinctFromPid c pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ CpiNoForgePid pid cpi ∧
-    insCpiOk c pid ms sg ix cpi = true ∧ ShareLedgerInv c pid targetPool keys ∧
+    insCpiOk c pid ms sg ix cpi = true ∧ TargetPoolLive c pid targetPool ∧ ShareLedgerInv c pid targetPool keys ∧
     ShareLedgerInv (runInsCpi c pid ms sg ix cpi) pid targetPool keys')
 
 def OwnerOnlyReceiptFrameNV : Prop :=
   ∃ c pid rKey rec rec' ms sg ix cpi, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
-    CoreDistinctFromPid c pid ∧ insCpiOk c pid ms sg ix cpi = true ∧ c.accts rKey = some rec ∧
-    rec.owner = pid ∧ rec.data.size = InsRecOff.size.toNat ∧
-    (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT ∧ rec.lamports ≠ 0 ∧
-    (InsReceiptView.readBytes rec.data).owner ∉ sg ∧
+    CoreDistinctFromPid c pid ∧ (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) ∧
+    insCpiOk c pid ms sg ix cpi = true ∧ c.accts rKey = some rec ∧ rec.owner = pid ∧
+    rec.data.size = InsRecOff.size.toNat ∧ (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT ∧
+    rec.lamports ≠ 0 ∧ (InsReceiptView.readBytes rec.data).owner ∉ sg ∧
     (runInsCpi c pid ms sg ix cpi).accts rKey = some rec' ∧ rec'.owner = pid ∧ rec'.data = rec.data
 
 def DispatchRejectsUnknownOpcodeNV : Prop :=
@@ -561,8 +560,8 @@ def DispatchRejectsUnknownOpcodeNV : Prop :=
   DepositZeroDilutionAndBooks ∧ DepositRejectsFrontedOrBadAuth ∧ WithdrawCashOnlyAndBounds ∧
   WithdrawRejectsInvalidCall ∧ WithdrawLive ∧ DelayedExitLive ∧ DispatchRejectsUnknownOpcode ∧
   InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧ DepositZeroDilutionAndBooksNV ∧
-  DepositRejectsFrontedOrBadAuthNV ∧ WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧
-  WithdrawLiveNV ∧ DelayedExitLiveNV ∧ DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧
-  ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
+  DepositRejectsFrontedOrBadAuthNV ∧ WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧ WithdrawLiveNV ∧
+  DelayedExitLiveNV ∧ DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧ ShareLedgerGenesisNV ∧
+  OwnerOnlyReceiptFrameNV
 
 end Percolator.Insurance.Audit

@@ -854,7 +854,7 @@ theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
         ms [insPayerKey] ix defaultCpiHandler hS hL (by decide) hCD
         (fun _ hNe => absurd (by decide) hNe) (fun _ _ => rfl) hPoolPre hInvPre
     exact ⟨initPoolWithExistingChain, insPid, insInstantPoolKey, [], keys',
-      ms, [insPayerKey], ix, hS, hL, by decide, hCD, by decide, by decide, hOk0, hInvPre, hInvPost⟩
+      ms, [insPayerKey], ix, hS, hL, by decide, hCD, by decide, by decide, hOk0, hPoolPre, hInvPre, hInvPost⟩
   · -- Part 3: Concrete passing `Op 2 Withdraw` preserving `ShareLedgerInv` under `CpiNoForgePid`
     let cpi := withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500
     have hInvPre : ShareLedgerInv cpiWithdrawFrontedChain insPid insInstantPoolKey [insReceiptKey] := by
@@ -893,7 +893,7 @@ theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
       wdFixture_setup [insOwnerKey], wdFixture_live, by decide, wdFixture_coreDist,
       by decide, by decide,
       withdrawCoreCheckCpi_noForge insPid insCoreProgKey IxOp.withdrawInsurance 2_500,
-      wdFixture_live_pass.1, hInvPre, hInvPost⟩
+      wdFixture_live_pass.1, hPoolPre, hInvPre, hInvPost⟩
 
 private abbrev insReceipt2Key : Pubkey := ⟨49, 50, 51, 52⟩
 
@@ -977,7 +977,7 @@ theorem owner_only_receipt_frame_nv : OwnerOnlyReceiptFrameNV := by
       (fun _ h0 => absurd h0 (by decide)) hRLk hROwn hRSz hRMag hRLam hNoSig
   exact ⟨cpiFrameChain, insPid, insReceipt2Key, cpiOtherReceiptAcct, rec',
     wdMs, [insOwnerKey], withdrawIx 500, cpi,
-    hS, hL, by decide, hCD, hOk, hRLk, hROwn, hRSz, hRMag, hRLam, hNoSig,
+    hS, hL, by decide, hCD, (fun _ h0 => absurd h0 (by decide)), hOk, hRLk, hROwn, hRSz, hRMag, hRLam, hNoSig,
     hPostLk, hPostOwn, hPostData⟩
 
 end Percolator.Insurance.Proofs
