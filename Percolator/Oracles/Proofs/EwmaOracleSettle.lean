@@ -1,5 +1,6 @@
 import Percolator.Oracles.Audit.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaOracleCrank
+import Percolator.Oracles.Proofs.EwmaPyth
 import Percolator.Oracles.Proofs.OraclesPyth
 
 /-!
@@ -32,27 +33,29 @@ private theorem settle_two_stores_ok {d : Ptr} {sPrice : UInt64} {stByte : UInt8
       storeU64 d EwoOff.settledPrice sPrice
       storeU8 d EwoOff.state stByte) s1 = .ok () post) :
     (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
-      ¬ inSpanNat d EwoOff.size.toNat x → post.mem x = s1.mem x) ∧
+      ¬ inSpanNat (d + EwoOff.settledPrice) 8 x → x ≠ d + EwoOff.state →
+      post.mem x = s1.mem x) ∧
     post.readU64 (d + EwoOff.settledPrice) = sPrice ∧
     post.readU8 (d + EwoOff.state) = stByte := by
   svm_symexec hOk
-  refine ⟨fun x hAcc hx => hframe.1 x fun hW => ?_, by svm_frame_close, by svm_frame_close⟩
+  refine ⟨fun x hAcc hNotSp hNeSt => hframe.1 x fun hW => ?_, by svm_frame_close, by svm_frame_close⟩
   have hNW : d.toNat + 376 ≤ 2 ^ 64 := by
     have h376 : EwoOff.size.toNat = 376 := rfl
     exact Nat.le_of_lt (h376 ▸ hValid.2)
-  have h376 : EwoOff.size.toNat = 376 := rfl
   rcases hW with hLt | hW
   · omega
   · rcases hW with hW1 | hW2
     · unfold WSpan at hW1
-      unfold inSpanNat at hx
+      apply hNotSp
+      unfold inSpanNat
       have h344 : (d + EwoOff.settledPrice).toNat = d.toNat + 344 := by
         have hO : EwoOff.settledPrice.toNat = 344 := rfl
         rw [UInt64.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
       have hxLt : x.toNat < 2 ^ 64 := x.toNat_lt
       omega
     · unfold WSpan at hW2
-      unfold inSpanNat at hx
+      apply hNeSt
+      apply UInt64.toNat_inj.mp
       have h4 : (d + EwoOff.state).toNat = d.toNat + 4 := by
         have hO : EwoOff.state.toNat = 4 := rfl
         rw [UInt64.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
@@ -81,8 +84,8 @@ private theorem triggerSettle_ok_facts
       settleFeed.key = e0.settleFeed ∧
       (c.acctOrEmpty settleFeed.key).owner = e0.settleFeedOwner ∧
       (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
-        ¬ inSpanNat (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))
-          (c.acctOrEmpty cfg.key).data.size x →
+        ¬ inSpanNat (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.settledPrice) 8 x →
+        x ≠ dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.state →
         post.mem x = (serializeTx c ms sg ix pid).mem x) ∧
       (post.readU8 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.state) =
           STATE_SETTLING ∨
@@ -525,8 +528,11 @@ private theorem triggerSettle_ok_facts
   -- Extract post-write frame and readback from the 2-store tail
   have hTail : (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
       ¬ inSpanNat (dataPtr (accPtr ACC_MEM_LO
-          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0))
-        (c.acctOrEmpty cfg.key).data.size x →
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+          EwoOff.settledPrice) 8 x →
+      x ≠ dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+          EwoOff.state →
       post.mem x = (serializeTx c (cfg :: mkt :: settleFeed :: percProg :: rest) sg ix pid).mem x) ∧
       post.readU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
@@ -541,10 +547,6 @@ private theorem triggerSettle_ok_facts
       have hSt : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
       have h376 : EwoOff.size.toNat = 376 := rfl
       exact ⟨by omega, by omega⟩
-    have hNW0 : (dataPtr (accPtr ACC_MEM_LO
-        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)).toNat + 376 ≤ 2 ^ 64 := by
-      have h376 : EwoOff.size.toNat = 376 := rfl
-      omega
     have hStSp : (if s1.readU64 (dataPtr (accPtr ACC_MEM_LO
           (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 1) +
           MktOff.markPrice) == sPrice
@@ -565,8 +567,7 @@ private theorem triggerSettle_ok_facts
       · rfl
     rw [hStSp] at hOk
     obtain ⟨hFr, hR1, hR2⟩ := settle_two_stores_ok hS1Sp hValid0 hOk
-    exact ⟨fun x hAcc hx => (hFr x hAcc (by rw [← hCfgSz]
-                                            exact hx)).trans (hS1Mem x hAcc), hR1, hR2⟩
+    exact ⟨fun x hAcc hNotSp hNeSt => (hFr x hAcc hNotSp hNeSt).trans (hS1Mem x hAcc), hR1, hR2⟩
   -- Extract settleFeed pinning, Custom branch, and Pyth V2 branch facts from `hPF`
   have hPFOrig := hPF
   unfold parseOracleFeed at hPF
@@ -935,7 +936,7 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
     rw [← hD']
     exact hDisp
   obtain ⟨cfg, mkt, settleFeed, percProg, rest, rfl, hWrt, hOwn, hSz, hMag, hMode, hSt,
-    hPerc, hMkt, hMktOwn, hMktStat, hExpLe, hSFPin, hSFOwnPin, hFrame, hStDisj,
+    hPerc, hMkt, hMktOwn, hMktStat, hExpLe, hSFPin, hSFOwnPin, hFrameExact, hStDisj,
     hGeMin, hLeMax, hCust, hPyth⟩ := triggerSettle_ok_facts hB hTS
   have hSpLen : (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg).length =
       (cfg :: mkt :: settleFeed :: percProg :: rest).length := txAccSpecs_length c _ sg
@@ -952,6 +953,32 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
   have hD0 := dataPtr_toNat_of_lt
     (a := accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)
     (by omega)
+  have hFrame : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
+      ¬ inSpanNat (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0))
+        (c.acctOrEmpty cfg.key).data.size x →
+      post.mem x = (serializeTx c (cfg :: mkt :: settleFeed :: percProg :: rest) sg ix pid).mem x := by
+    intro x hAcc hNotIn
+    have hD344 : (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.settledPrice).toNat =
+        (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)).toNat + 344 := by
+      have hO : EwoOff.settledPrice.toNat = 344 := rfl
+      rw [UInt64.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
+    have hD4 : (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.state).toNat =
+        (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)).toNat + 4 := by
+      have hO : EwoOff.state.toNat = 4 := rfl
+      rw [UInt64.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
+    exact hFrameExact x hAcc (fun hSp => hNotIn (by
+        unfold inSpanNat at hSp ⊢
+        omega)) (fun hEq => hNotIn (by
+        unfold inSpanNat
+        rw [hEq, hD4]
+        omega))
   have hHeaderUnch : ∀ (off len : Nat), off + len ≤ 88 →
       ∀ x : UInt64, inSpanNat (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0 + UInt64.ofNat off) len x →
@@ -1064,6 +1091,84 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
   have hCfg0Sz : cfg0.data.size = 376 := by
     rw [← hOrCfg]
     omega
+  have hByteEq : ∀ off, off < 376 → off ≠ 4 → (off < 344 ∨ 352 ≤ off) →
+      byteArrayRead a'.data off = byteArrayRead (c.acctOrEmpty cfg.key).data off := by
+    intro off hLt hNe4 hNotSp
+    have hD344 : (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.settledPrice).toNat =
+        (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)).toNat + 344 := by
+      have hO : EwoOff.settledPrice.toNat = 344 := rfl
+      rw [UInt64.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
+    have hD4 : (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.state).toNat =
+        (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)).toNat + 4 := by
+      have hO : EwoOff.state.toNat = 4 := rfl
+      rw [UInt64.toNat_add, hO, Nat.mod_eq_of_lt (by omega)]
+    have hDOff : (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        UInt64.ofNat off).toNat =
+        (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0)).toNat + off := by
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have h1 : byteArrayRead a'.data off = post.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + UInt64.ofNat off) :=
+      hRB8 off (by omega)
+    have h2 : post.readU8 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + UInt64.ofNat off) =
+        (serializeTx c (cfg :: mkt :: settleFeed :: percProg :: rest) sg ix pid).readU8
+          (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + UInt64.ofNat off) :=
+      hFrameExact _ (by omega) (fun hIn => by
+        unfold inSpanNat at hIn
+        omega) (fun hEq => by
+        have := congrArg UInt64.toNat hEq
+        omega)
+    have h3 := serializeTx_slot_readU8 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+      sg ix pid hB (j := 0) (by simp) hnd0 off (by
+        simp only [List.getElem_cons_zero]
+        omega)
+    simp only [List.getElem_cons_zero] at h3
+    exact (h1.trans h2).trans h3
+  have hImm : EwmaImmutableEq (readEwma a'.data) (readEwma (c.acctOrEmpty cfg.key).data) :=
+    ewmaImmutableEq_of_bytes
+      (fun off h => hByteEq off (by omega) (by omega) (Or.inl (by omega)))
+      (fun off h1 h2 => hByteEq off (by omega) (by omega) (Or.inl (by omega)))
+      (fun off h1 h2 => hByteEq off (by omega) (by omega) (Or.inr (by omega)))
+  have hU64Eq : ∀ off, off + 8 ≤ 376 → (off + 8 ≤ 344 ∨ 352 ≤ off) → 5 ≤ off →
+      byteArrayReadU64 a'.data off = byteArrayReadU64 (c.acctOrEmpty cfg.key).data off := by
+    intro off hFit hNotSp hGe5
+    have h32Eq : ∀ p, p + 4 ≤ 376 → (p + 4 ≤ 344 ∨ 352 ≤ p) → 5 ≤ p →
+        byteArrayReadU32 a'.data p = byteArrayReadU32 (c.acctOrEmpty cfg.key).data p := by
+      intro p hP hN h5
+      unfold byteArrayReadU32
+      have hb : ∀ k, k < 4 → byteArrayRead a'.data (p + k) =
+          byteArrayRead (c.acctOrEmpty cfg.key).data (p + k) := fun k hk =>
+        hByteEq (p + k) (by omega) (by omega) (by rcases hN with hL | hR
+                                                  · exact Or.inl (by omega)
+                                                  · exact Or.inr (by omega))
+      have h0 := hb 0 (by decide)
+      rw [Nat.add_zero] at h0
+      rw [h0, hb 1 (by decide), hb 2 (by decide), hb 3 (by decide)]
+    unfold byteArrayReadU64
+    rw [h32Eq off (by omega) (by rcases hNotSp with hL | hR
+                                 · exact Or.inl (by omega)
+                                 · exact Or.inr (by omega)) hGe5,
+        h32Eq (off + 4) (by omega) (by rcases hNotSp with hL | hR
+                                       · exact Or.inl (by omega)
+                                       · exact Or.inr (by omega)) (by omega)]
+  have hEwmaEq : (readEwma a'.data).ewmaPrice = (readEwma (c.acctOrEmpty cfg.key).data).ewmaPrice :=
+    hU64Eq 336 (by decide) (Or.inl (by decide)) (by decide)
+  have hCrankEq : (readEwma a'.data).lastCrankSlot =
+      (readEwma (c.acctOrEmpty cfg.key).data).lastCrankSlot :=
+    hU64Eq 352 (by decide) (Or.inr (by decide)) (by decide)
+  have hLiveEq : (readEwma a'.data).lastLivePrice =
+      (readEwma (c.acctOrEmpty cfg.key).data).lastLivePrice :=
+    hU64Eq 368 (by decide) (Or.inr (by decide)) (by decide)
   have hStRB : (readEwma a'.data).state = post.readU8 (dataPtr (accPtr ACC_MEM_LO
       (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.state) :=
     hRB8 4 (by omega)
@@ -1074,6 +1179,7 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
     hPerc, hMkt, hMktOwn, hMktStat, hExpLe, hSFPin, hSFOwnPin,
     by rw [hRunEq]
        exact hCommitCfg,
+    hImm, hEwmaEq, hCrankEq, hLiveEq,
     by rw [hStRB]
        exact hStDisj,
     by rw [hSpRB]

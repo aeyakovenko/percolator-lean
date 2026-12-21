@@ -266,9 +266,18 @@ theorem ewmaCrankSettlingNV_proved : EwmaCrankSettlingNV := by
           rw [hAc] at hEx
           dsimp only at hEx
           simp only [Bool.and_eq_true, beq_iff_eq] at hEx
+          obtain ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, inv', hMs, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, hPost⟩ :=
+            ewmaCrankGuardAndBounds_proved ewoSettlingChain ewoPid ewoCrankMetas [] ewoCrankIx
+              acceptOracleCpi post ewoSettlingBounds (by decide) rfl hD
+          simp only [ewoCrankMetas, crankEwmaMetas, List.cons.injEq] at hMs
+          obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
+          obtain ⟨a'', hAc', hImm, _⟩ := hPost ewoSettlingLive
+          rw [hAc] at hAc'
+          cases hAc'
           exact ⟨ewoSettlingChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPdaKey, ewoPercKey,
             acceptOracleCpi, post, inv, a', ewoSettlingBounds, ewoSettlingLive,
-            by decide +kernel, by decide +kernel, hD, hTr, hAc, hEx.1, hEx.2⟩
+            by decide +kernel, by decide +kernel, hD, hTr, hAc, hImm, hEx.1, hEx.2⟩
 
 private theorem ewoAfterHoursBounds :
     AgaveTxBounds ewoAfterHoursChain ewoCrankMetas [] ewoCrankIx := by
@@ -373,17 +382,18 @@ private theorem ewoSettlePyth_post :
 
 /-- Concrete `MODE_TERMINAL` Pyth V2 `expo = -8`, pinned `settleFeedId` `TriggerSettle` NV witness. -/
 theorem ewmaTriggerSettlePythNV_proved : EwmaTriggerSettlePythNV := by
+  obtain ⟨cfg, mkt, settleFeed, percProg, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    hAc, hImm, _, _, _, _, _, _, hCust, hPyth, _⟩ :=
+    ewmaTriggerSettleMonotonicAndFrame_proved ewoSettlePythChain ewoPid ewoSettleMetas []
+      ewoSettleIx ewoSettlePythBounds ewoSettlePythLive (by decide) rfl ewoSettlePyth_ok
+  simp only [ewoSettleMetas, triggerSettleMetas, List.cons.injEq] at hMs
+  obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := hMs
   have hP := ewoSettlePyth_post
-  cases hAc : (runEwma ewoSettlePythChain ewoPid ewoSettleMetas [] ewoSettleIx).accts ewoCfgKey with
-  | none =>
-    rw [hAc] at hP
-    cases hP
-  | some a' =>
-    rw [hAc] at hP
-    dsimp only at hP
-    exact ⟨ewoSettlePythChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
-      ewoSettlePythBounds, ewoSettlePythLive, by decide +kernel, by decide +kernel,
-      by decide +kernel, by decide +kernel, by decide +kernel,
-      ewoSettlePyth_ok, hAc, beq_iff_eq.mp hP⟩
+  rw [hAc] at hP
+  dsimp only at hP
+  exact ⟨ewoSettlePythChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
+    ewoSettlePythBounds, ewoSettlePythLive, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel,
+    ewoSettlePyth_ok, hAc, hImm, beq_iff_eq.mp hP⟩
 
 end Percolator.Oracles.Proofs

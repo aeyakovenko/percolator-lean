@@ -68,7 +68,7 @@ theorem ewmaImmutableEq_of_bytes {d1 d0 : ByteArray}
     (h1 : ∀ off, 5 ≤ off → off < 336 → byteArrayRead d1 off = byteArrayRead d0 off)
     (h2 : ∀ off, 360 ≤ off → off < 368 → byteArrayRead d1 off = byteArrayRead d0 off) :
     EwmaImmutableEq (readEwma d1) (readEwma d0) := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · exact ewo_ba_u32_eq fun k hk => h0 _ (by
       rw [show EwoOff.magic.toNat = 0 from rfl]
       omega)
@@ -103,6 +103,11 @@ theorem ewmaImmutableEq_of_bytes {d1 d0 : ByteArray}
       rw [show EwoOff.liveFeedOwner.toNat = 112 from rfl]
       omega)
   · exact ewo_ba_pk_eq fun k hk => h1 _ (by
+      rw [show EwoOff.liveFeedId.toNat = 144 from rfl]
+      omega) (by
+      rw [show EwoOff.liveFeedId.toNat = 144 from rfl]
+      omega)
+  · exact ewo_ba_pk_eq fun k hk => h1 _ (by
       rw [show EwoOff.settleFeed.toNat = 176 from rfl]
       omega) (by
       rw [show EwoOff.settleFeed.toNat = 176 from rfl]
@@ -111,6 +116,11 @@ theorem ewmaImmutableEq_of_bytes {d1 d0 : ByteArray}
       rw [show EwoOff.settleFeedOwner.toNat = 208 from rfl]
       omega) (by
       rw [show EwoOff.settleFeedOwner.toNat = 208 from rfl]
+      omega)
+  · exact ewo_ba_pk_eq fun k hk => h1 _ (by
+      rw [show EwoOff.settleFeedId.toNat = 240 from rfl]
+      omega) (by
+      rw [show EwoOff.settleFeedId.toNat = 240 from rfl]
       omega)
   · exact ewo_ba_u64_eq fun k hk => h1 _ (by
       rw [show EwoOff.maxFeedAge.toNat = 272 from rfl]

@@ -15,7 +15,7 @@ combined `oracles_all_complete`, and strict namespace hygiene/axiom verification
 -/
 namespace Percolator.Oracles.Proofs
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Svm.Decl
 open Percolator Percolator.OracleAdapter Percolator.EwmaOracle
 open Percolator.Oracles.Audit Percolator.Oracles.Abi
 
@@ -60,16 +60,56 @@ private theorem ewoInit_ok :
     ewmaOk ewoInitChain ewoPid ewoInitMetas [ewoCfgKey] ewoInitIxHappy = true := by
   decide +kernel
 
+private def ewoInitIxPinned : ByteArray :=
+  let fid1 : Pubkey := ⟨0xB1C2D3E4F5061728, 0x8877665544332211, 3, 4⟩
+  let fid2 : Pubkey := ⟨0x1122334455667788, 0xAABBCCDDEEFF0011, 5, 6⟩
+  patchFieldList 136
+    [ (0,   [0, ewoPdaBump, MODE_TERMINAL, FEED_CUSTOM, FEED_CUSTOM])
+    , (5,   Abi.u16ToLeBytes 500)
+    , (8,   u64ToLeBytes 100)
+    , (16,  u64ToLeBytes 500)
+    , (24,  u64ToLeBytes 100_000)
+    , (32,  u64ToLeBytes 500)
+    , (40,  u64ToLeBytes 10_000)
+    , (48,  u64ToLeBytes 500_000)
+    , (56,  u64ToLeBytes 100)
+    , (64,  u64ToLeBytes 500)
+    , (72,  pubkeyToBytes fid1)
+    , (104, pubkeyToBytes fid2) ]
+
+private theorem ewoInitBoundsSignedPinned :
+    AgaveTxBounds ewoInitChain ewoInitMetas [ewoCfgKey] ewoInitIxPinned := by
+  refine ⟨by decide, ?_, by decide +kernel⟩
+  intro m hm
+  simp only [ewoInitMetas, initEwmaMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
+  rcases hm with rfl | rfl | rfl | rfl | rfl
+  all_goals decide +kernel
+
+private theorem ewoInitPinned_ok :
+    ewmaOk ewoInitChain ewoPid ewoInitMetas [ewoCfgKey] ewoInitIxPinned = true := by
+  decide +kernel
+
 theorem ewmaInitAuthAndBudgetNV_proved : EwmaInitAuthAndBudgetNV := by
   obtain ⟨cfg, ewoPda, percProg, mkt, liveFeed, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, _, hAccts, hMag, hSt, _, _, _, _, _, _, hMkt, _⟩ :=
-    ewmaInitAuthAndBudget_proved ewoInitChain ewoPid ewoInitMetas [ewoCfgKey] ewoInitIxHappy
-      ewoInitBoundsSigned ewoInitLive (by decide) rfl ewoInit_ok
+    _, _, _, _, _, _, _, _, _, _, _, hAccts, hMag, hSt, _, _, _, _, hFl, _, _, hMkt, _, _, hLFid,
+    _, _, hSFid, _⟩ :=
+    ewmaInitAuthAndBudget_proved ewoInitChain ewoPid ewoInitMetas [ewoCfgKey] ewoInitIxPinned
+      ewoInitBoundsSignedPinned ewoInitLive (by decide +kernel) (by decide +kernel) ewoInitPinned_ok
   simp only [ewoInitMetas, initEwmaMetas, List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
+  have hFlEq : (readEwma a'.data).flags = (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID) := by
+    rw [hFl]
+    decide +kernel
+  have hLFidNe : (readEwma a'.data).liveFeedId ≠ Pubkey.zero := by
+    rw [hLFid]
+    decide +kernel
+  have hSFidNe : (readEwma a'.data).settleFeedId ≠ Pubkey.zero := by
+    rw [hSFid]
+    decide +kernel
   exact ⟨ewoInitChain, ewoPid, ewoCfgKey, ewoPdaKey, ewoPercKey, ewoMktKey, ewoLiveKey,
-    ewoInitIxHappy, a', ewoInitBoundsSigned, ewoInitLive, by decide, rfl,
-    by decide +kernel, ewoInit_ok, hAccts, hMag, hSt, hMkt⟩
+    ewoInitIxPinned, a', ewoInitBoundsSignedPinned, ewoInitLive, by decide +kernel,
+    by decide +kernel, by decide +kernel, ewoInitPinned_ok, hAccts, hMag, hSt, hMkt,
+    hFlEq, hLFidNe, hSFidNe⟩
 
 theorem ewmaInitRejectsBadAuthOrBudgetNV_proved : EwmaInitRejectsBadAuthOrBudgetNV := by
   have ⟨hFalse, hAccts⟩ := ewmaInitRejectsBadAuthOrBudget_proved ewoInitChain ewoPid
@@ -180,7 +220,7 @@ private theorem ewoSettleTerm_ok :
 
 theorem ewmaTriggerSettleMonotonicAndFrameNV_proved : EwmaTriggerSettleMonotonicAndFrameNV := by
   obtain ⟨cfg, mkt, settleFeed, percProg, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hAccts, _, _, _, hCust, _, _⟩ :=
+    hAccts, hImm, _, _, _, _, _, _, hCust, _, _⟩ :=
     ewmaTriggerSettleMonotonicAndFrame_proved ewoSettleTermChain ewoPid ewoSettleMetas []
       ewoSettleIx ewoSettleTermBounds ewoSettleTermLive (by decide) rfl ewoSettleTerm_ok
   simp only [ewoSettleMetas, triggerSettleMetas, List.cons.injEq] at hMs
@@ -192,7 +232,7 @@ theorem ewmaTriggerSettleMonotonicAndFrameNV_proved : EwmaTriggerSettleMonotonic
     decide +kernel
   exact ⟨ewoSettleTermChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
     ewoSettleTermBounds, ewoSettleTermLive, by decide, rfl,
-    by decide +kernel, by decide +kernel, ewoSettleTerm_ok, hAccts, hStSettling⟩
+    by decide +kernel, by decide +kernel, ewoSettleTerm_ok, hAccts, hImm, hStSettling⟩
 
 theorem ewmaTriggerSettleRejectsAfterHoursOrPrematureNV_proved :
     EwmaTriggerSettleRejectsAfterHoursOrPrematureNV := by

@@ -42,7 +42,7 @@ abbrev EwmaLive (c : Chain) (ms : List TxAccMeta) : Prop :=
 
 /-! ### Decoded View & Canonical Builders -/
 
-/-- Decoded core fields of an `EwmaOracleCfg` account (`EwoOff`, 376 bytes). -/
+/-- Decoded core fields of an `EwmaOracleCfg` account (`EwoOff`, 376 bytes, all 29 fields). -/
 structure EwmaView where
   magic            : UInt32
   state            : UInt8
@@ -56,8 +56,10 @@ structure EwmaView where
   market           : Pubkey
   liveFeed         : Pubkey
   liveFeedOwner    : Pubkey
+  liveFeedId       : Pubkey
   settleFeed       : Pubkey
   settleFeedOwner  : Pubkey
+  settleFeedId     : Pubkey
   maxFeedAge       : UInt64
   maxConfBps       : UInt64
   markHorizonSlots : UInt64
@@ -90,8 +92,10 @@ def readEwma (data : ByteArray) : EwmaView :=
   , market           := byteArrayReadPubkey data EwoOff.market.toNat
   , liveFeed         := byteArrayReadPubkey data EwoOff.liveFeed.toNat
   , liveFeedOwner    := byteArrayReadPubkey data EwoOff.liveFeedOwner.toNat
+  , liveFeedId       := byteArrayReadPubkey data EwoOff.liveFeedId.toNat
   , settleFeed       := byteArrayReadPubkey data EwoOff.settleFeed.toNat
   , settleFeedOwner  := byteArrayReadPubkey data EwoOff.settleFeedOwner.toNat
+  , settleFeedId     := byteArrayReadPubkey data EwoOff.settleFeedId.toNat
   , maxFeedAge       := byteArrayReadU64 data EwoOff.maxFeedAge.toNat
   , maxConfBps       := byteArrayReadU64 data EwoOff.maxConfBps.toNat
   , markHorizonSlots := byteArrayReadU64 data EwoOff.markHorizonSlots.toNat
@@ -106,13 +110,15 @@ def readEwma (data : ByteArray) : EwmaView :=
   , decaySlots       := byteArrayReadU64 data EwoOff.decaySlots.toNat
   , lastLivePrice    := byteArrayReadU64 data EwoOff.lastLivePrice.toNat }
 
-/-- All birth-immutable `EwmaOracleCfg` fields match between two views. -/
+/-- All 24 birth-immutable `EwmaOracleCfg` fields match between two views. -/
 def EwmaImmutableEq (v1 v0 : EwmaView) : Prop :=
   v1.magic = v0.magic ∧ v1.pdaBump = v0.pdaBump ∧ v1.feedKind = v0.feedKind ∧
   v1.settleFeedKind = v0.settleFeedKind ∧ v1.flags = v0.flags ∧ v1.mode = v0.mode ∧
   v1.ahBandBps = v0.ahBandBps ∧ v1.percProg = v0.percProg ∧ v1.market = v0.market ∧
   v1.liveFeed = v0.liveFeed ∧ v1.liveFeedOwner = v0.liveFeedOwner ∧
+  v1.liveFeedId = v0.liveFeedId ∧
   v1.settleFeed = v0.settleFeed ∧ v1.settleFeedOwner = v0.settleFeedOwner ∧
+  v1.settleFeedId = v0.settleFeedId ∧
   v1.maxFeedAge = v0.maxFeedAge ∧ v1.maxConfBps = v0.maxConfBps ∧
   v1.markHorizonSlots = v0.markHorizonSlots ∧ v1.expirySlot = v0.expirySlot ∧
   v1.minSettlePrice = v0.minSettlePrice ∧ v1.maxSettlePrice = v0.maxSettlePrice ∧
@@ -142,7 +148,7 @@ abbrev triggerSettleMetas (cfg mkt settleFeed percProg : Pubkey) : List TxAccMet
 /-! ### Universal Security Promises (7 Promises over Real `EwmaOracle.dispatch`) -/
 
 /-- **Promise 1 (`EwmaInitAuthAndBudget`):** Op 0 enforces signer, SHA-256 PDA, active market,
-    staleness/band/mode/horizon caps, `evBudgetOkU64`, commits all 26 `EwoOff` fields, and frame. -/
+    staleness/band/mode/horizon caps, `evBudgetOkU64`, commits all 29 `EwoOff` fields, and frame. -/
 def EwmaInitAuthAndBudget : Prop :=
   ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
     AgaveTxBounds c ms sg ix → EwmaLive c ms →
@@ -176,13 +182,19 @@ def EwmaInitAuthAndBudget : Prop :=
       (runEwma c pid ms sg ix).accts cfg.key = some a' ∧
       let e' := readEwma a'.data
       let sfKey := match rest with | sf :: _ => sf.key | [] => liveFeed.key
+      let pinLive : Bool := decide (104 ≤ ix.size) && (byteArrayReadPubkey ix 72 != Pubkey.zero)
+      let pinSettle : Bool := decide (136 ≤ ix.size) && (byteArrayReadPubkey ix 104 != Pubkey.zero)
       e'.magic = MAGIC_EWMA_ORACLE ∧ e'.state = STATE_LIVE ∧
       e'.pdaBump = byteArrayRead ix 1 ∧ e'.mode = byteArrayRead ix 2 ∧
       e'.feedKind = byteArrayRead ix 3 ∧ e'.settleFeedKind = byteArrayRead ix 4 ∧
+      e'.flags = ((if pinLive then FLAG_PIN_LIVE_FID else 0) |||
+        (if pinSettle then FLAG_PIN_SETTLE_FID else 0)) ∧
       e'.ahBandBps = byteArrayReadU16 ix 5 ∧
       e'.percProg = percProg.key ∧ e'.market = mkt.key ∧
       e'.liveFeed = liveFeed.key ∧ e'.liveFeedOwner = (c.acctOrEmpty liveFeed.key).owner ∧
+      e'.liveFeedId = (if pinLive then byteArrayReadPubkey ix 72 else Pubkey.zero) ∧
       e'.settleFeed = sfKey ∧ e'.settleFeedOwner = (c.acctOrEmpty sfKey).owner ∧
+      e'.settleFeedId = (if pinSettle then byteArrayReadPubkey ix 104 else Pubkey.zero) ∧
       e'.maxFeedAge = byteArrayReadU64 ix 8 ∧ e'.maxConfBps = byteArrayReadU64 ix 16 ∧
       e'.markHorizonSlots = byteArrayReadU64 ix 24 ∧ e'.expirySlot = byteArrayReadU64 ix 32 ∧
       e'.minSettlePrice = byteArrayReadU64 ix 40 ∧ e'.maxSettlePrice = byteArrayReadU64 ix 48 ∧
@@ -266,8 +278,7 @@ def EwmaCrankGuardAndBounds : Prop :=
         liveFeed.key = e0.liveFeed ∧
         (c.acctOrEmpty liveFeed.key).owner = e0.liveFeedOwner ∧
         (e0.feedKind = FEED_PYTH_V2 → (e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 →
-          (readPythV2 lData).feedId =
-            byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.liveFeedId.toNat) ∧
+          (readPythV2 lData).feedId = e0.liveFeedId) ∧
         ((e0.feedKind ≤ FEED_SWITCHBOARD ∧
           (isEmpty = true → BPS_DEN ≤ cpiNewP ∧ cpiNewP ≤ MAX_PRICE) ∧
           (isEmpty = false →
@@ -349,8 +360,7 @@ def EwmaCrankRejectsTerminatedOrSpoofed : Prop :=
            f0.price.toNat * e0.maxConfBps.toNat / BPS_DEN.toNat < f0.conf.toNat)) ∨
         (noDrift ∧ e0.feedKind = FEED_PYTH_V2 ∧
           (lData.size < PythOff.minSize.toNat ∨ p0.disc ≠ DISC_PYTH_V2 ∨ p0.verLevel ≠ 1 ∨
-           ((e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 ∧
-             p0.feedId ≠ byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.liveFeedId.toNat) ∨
+           ((e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 ∧ p0.feedId ≠ e0.liveFeedId) ∨
            p0.rawPrice = 0 ∨ (p0.rawPrice >>> 63) ≠ 0 ∨
            ¬ pythFreshOk p0 c.slot c.unixTimestamp e0.maxFeedAge ∨
            ∃ pE6 cE6, pythScaleOk p0.rawPrice p0.rawConf p0.rawExpo pE6 cE6 ∧
@@ -387,6 +397,10 @@ def EwmaTriggerSettleMonotonicAndFrame : Prop :=
       (c.acctOrEmpty settleFeed.key).owner = e0.settleFeedOwner ∧
       (runEwma c pid ms sg ix).accts cfg.key = some a' ∧
       let e1 := readEwma a'.data
+      EwmaImmutableEq e1 e0 ∧
+      e1.ewmaPrice = e0.ewmaPrice ∧
+      e1.lastCrankSlot = e0.lastCrankSlot ∧
+      e1.lastLivePrice = e0.lastLivePrice ∧
       (e1.state = STATE_SETTLING ∨ e1.state = STATE_TERMINATED) ∧
       e0.minSettlePrice ≤ e1.settledPrice ∧
       e1.settledPrice ≤ e0.maxSettlePrice ∧
@@ -399,8 +413,7 @@ def EwmaTriggerSettleMonotonicAndFrame : Prop :=
                     then STATE_TERMINATED else STATE_SETTLING)) ∧
       (e0.settleFeedKind = FEED_PYTH_V2 →
         let p0 := readPythV2 sData
-        ((e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 →
-          p0.feedId = byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.settleFeedId.toNat) ∧
+        ((e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 → p0.feedId = e0.settleFeedId) ∧
         e0.expirySlot ≤ p0.postedSlot ∧
         (c.unixTimestamp < p0.publishTime ∨
           c.unixTimestamp - p0.publishTime ≤ (c.slot - e0.expirySlot) / 3) ∧
@@ -438,8 +451,7 @@ def EwmaTriggerSettleRejectsAfterHoursOrPremature : Prop :=
      (e0.settleFeedKind = FEED_PYTH_V2 ∧
        let p0 := readPythV2 sData
        (sData.size < PythOff.minSize.toNat ∨ p0.disc ≠ DISC_PYTH_V2 ∨ p0.verLevel ≠ 1 ∨
-        ((e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 ∧
-          p0.feedId ≠ byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.settleFeedId.toNat) ∨
+        ((e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 ∧ p0.feedId ≠ e0.settleFeedId) ∨
         p0.rawPrice = 0 ∨ (p0.rawPrice >>> 63) ≠ 0 ∨
         ¬ pythFreshOk p0 c.slot c.unixTimestamp effMaxAge ∨
         p0.postedSlot < e0.expirySlot ∨
@@ -466,11 +478,14 @@ def EwmaUnknownOpRejects : Prop :=
 def EwmaInitAuthAndBudgetNV : Prop :=
   ∃ (c : Chain) (pid cfg ewoPda percProg mkt liveFeed : Pubkey) (ix : ByteArray) (a' : ChainAcct),
     let ms := initEwmaMetas cfg ewoPda percProg mkt liveFeed
-    AgaveTxBounds c ms [cfg] ix ∧ EwmaLive c ms ∧ 72 ≤ ix.size ∧ byteArrayRead ix 0 = 0 ∧
+    AgaveTxBounds c ms [cfg] ix ∧ EwmaLive c ms ∧ 136 ≤ ix.size ∧ byteArrayRead ix 0 = 0 ∧
     (readEwma (c.acctOrEmpty cfg).data).magic = 0 ∧ ewmaOk c pid ms [cfg] ix = true ∧
     (runEwma c pid ms [cfg] ix).accts cfg = some a' ∧
     (readEwma a'.data).magic = MAGIC_EWMA_ORACLE ∧
-    (readEwma a'.data).state = STATE_LIVE ∧ (readEwma a'.data).market = mkt
+    (readEwma a'.data).state = STATE_LIVE ∧ (readEwma a'.data).market = mkt ∧
+    (readEwma a'.data).flags = (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID) ∧
+    (readEwma a'.data).liveFeedId ≠ Pubkey.zero ∧
+    (readEwma a'.data).settleFeedId ≠ Pubkey.zero
 
 def EwmaInitRejectsBadAuthOrBudgetNV : Prop :=
   ∃ (c : Chain) (pid cfg ewoPda percProg mkt liveFeed : Pubkey) (ix : ByteArray),
@@ -510,6 +525,7 @@ def EwmaTriggerSettleMonotonicAndFrameNV : Prop :=
     (readEwma (c.acctOrEmpty cfg).data).mode = MODE_TERMINAL ∧
     (readEwma (c.acctOrEmpty cfg).data).state = STATE_LIVE ∧
     ewmaOk c pid ms [] ix = true ∧ (runEwma c pid ms [] ix).accts cfg = some a' ∧
+    EwmaImmutableEq (readEwma a'.data) (readEwma (c.acctOrEmpty cfg).data) ∧
     (readEwma a'.data).state = STATE_SETTLING
 
 def EwmaTriggerSettleRejectsAfterHoursOrPrematureNV : Prop :=
@@ -534,7 +550,7 @@ def EwmaCrankPythLoadedNV : Prop :=
     AgaveTxBounds c ms [] ix ∧ EwmaLive c ms ∧
     e0.state = STATE_LIVE ∧ e0.feedKind = FEED_PYTH_V2 ∧
     (e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 ∧
-    p0.feedId = byteArrayReadPubkey (c.acctOrEmpty cfg).data EwoOff.liveFeedId.toNat ∧
+    p0.feedId = e0.liveFeedId ∧
     p0.rawExpo = (0 - 8 : UInt32) ∧
     byteArrayReadU64 mData MktOff.oiLong.toNat ≠ 0 ∧
     ewmaDispatchWith c pid ms [] ix cpiH = .ok () post ∧
@@ -552,6 +568,7 @@ def EwmaCrankSettlingNV : Prop :=
     ewmaDispatchWith c pid ms [] ix cpiH = .ok () post ∧
     post.cpiTrace = [inv] ∧
     (commitTx c ms [] post).accts cfg = some a' ∧
+    EwmaImmutableEq (readEwma a'.data) (readEwma (c.acctOrEmpty cfg).data) ∧
     (readEwma a'.data).settledPrice = (readEwma (c.acctOrEmpty cfg).data).settledPrice ∧
     (readEwma a'.data).state = STATE_SETTLING
 
@@ -582,6 +599,7 @@ def EwmaTriggerSettlePythNV : Prop :=
     (e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 ∧ p0.rawExpo = (0 - 8 : UInt32) ∧
     ewmaOk c pid ms [] ix = true ∧
     (runEwma c pid ms [] ix).accts cfg = some a' ∧
+    EwmaImmutableEq (readEwma a'.data) e0 ∧
     (readEwma a'.data).state = STATE_SETTLING
 
 def EwmaUnknownOpRejectsNV : Prop :=
