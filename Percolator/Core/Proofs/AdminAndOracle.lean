@@ -193,6 +193,7 @@ private theorem initDex_tokProg_and_splAmount {c metas signers ix p t}
     (b : Lifecycle.InitDexAccs.Bundle c metas signers ix p) :
     b.tokProgKey = splTokenProgId ∧
     (b.mintKey ≠ nativeMintPubkey → splBalance t (b.tx.slotPtr 3) = 0) := by
+  rw [Percolator.Verify.InitDexDslSpec.handleInitDex_eq] at run
   obtain ⟨⟨_, _, _, _, _, _, _, _⟩, unpack, run⟩ := bind_pureM_ok
     (PureM.bind (PureM.parseStrict6 _ _) fun _ => PureM.pure _) run
   obtain ⟨_, b', rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ :=
@@ -202,13 +203,25 @@ private theorem initDex_tokProg_and_splAmount {c metas signers ix p t}
   have hSlot3Eq : b'.tx.slotPtr 3 = b.tx.slotPtr 3 := rfl
   rw [← hTokEq, ← hMintEq, ← hSlot3Eq]
   have nd := b'.allNonDup
-  obtain ⟨_, run⟩ := bind_checkSigner_ok (SvmPeel.bind_require_ok run).2
-  obtain ⟨_, run⟩ := bind_checkWritable_ok run
-  obtain ⟨⟨⟩, _, ⟨rfl, _, old, hOld, _, size, _, hv⟩, run⟩ :=
-    via (SvmPeel.bind_require_ok run).2 (freshChecked b'.tx (nd 0) (by decide))
-  obtain ⟨⟨⟩, _, ⟨hTokId, rfl⟩, run⟩ := via run (AbstractVaultSpecs.kernel_checkToken_iff ..).mp
-  obtain ⟨⟨⟩, _, ⟨hSysId, rfl⟩, run⟩ := via run (checkSystemProgWithErr_ok_iff _ PErr.invalidSysProg _ _).mp
-  svm_peel_body run
+  obtain ⟨⟨⟩, sChk, hChk, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨hSChk, _, _, hDexOwn, hDexSz, hDexMag, _, _, _, hTokId, hSysId, _, _⟩ :=
+    Percolator.Verify.InitDexDslSpec.initDexCheck_spec _ _ _ _ _ _ _ _ _ _ hChk
+  rw [hSChk] at run
+  rw [u64_add_0] at hDexMag
+  obtain ⟨old, hOld, _, size, _, hv⟩ := b'.tx.unpack_owned_magic_slot_of_agree
+    (s := b'.tx.sPre) (nd 0) (by decide) (fun _ _ => rfl) (hDexOwn.trans b'.tx.lift_progId) hDexSz hDexMag
+  obtain ⟨vb, _, hVb, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU8, rawLoadU8, SvmStep.ok.injEq] at hVb
+  rw [← hVb.1, ← hVb.2] at run
+  obtain ⟨dec, _, hDec, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU8, rawLoadU8, SvmStep.ok.injEq] at hDec
+  rw [← hDec.1, ← hDec.2] at run
+  obtain ⟨frz, _, hFrz, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU8, rawLoadU8, SvmStep.ok.injEq] at hFrz
+  rw [← hFrz.1, ← hFrz.2] at run
+  obtain ⟨rent, _, hRent, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU64, rawLoadU64, SvmStep.ok.injEq] at hRent
+  rw [← hRent.1, ← hRent.2] at run
   obtain ⟨⟨⟩, _, ⟨rfl, _⟩, run⟩ := via run Token2022Specs.requireCollateralMint_sound
   obtain ⟨_, _, ⟨_, rfl⟩, run⟩ := via run (rawLoadU64_ok_iff ..).mp
   obtain ⟨sTop, topup, run⟩ := KernelSpecs.do_if_jp_ok run
@@ -309,18 +322,7 @@ private theorem initDex_tokProg_and_splAmount {c metas signers ix p t}
   have fit : Dex.size.toNat ≤ (b'.tx.acct 0).data.size := by
     rw [acct_of_lookup hOld, size]
     exact Nat.le_refl _
-  have _ := spansDisjoint_sub_left hv (o1 := Dex.quoteMintOff) (w1 := 32) (by decide)
-    (dataKeyDisj b'.tx (by decide : (2 : Fin 6) ≠ 0) (nd 0) (nd 2) fit)
-  have _ := spansDisjoint_sub_left hv (o1 := Dex.vaultPdaOff) (w1 := 32) (by decide)
-    (dataKeyDisj b'.tx (by decide : (3 : Fin 6) ≠ 0) (nd 0) (nd 3) fit)
-  have _ := hv.subspan (off := Dex.quoteMintOff) (subSz := 32) (by decide)
-  have _ := hv.subspan (off := Dex.vaultPdaOff) (subSz := 32) (by decide)
-  have _ := b'.tx.keyPtr_spanValid (nd 2)
-  have _ := b'.tx.keyPtr_spanValid (nd 3)
-  dsimp only [zeroWordsRun, Dex.copy_quoteMint, Dex.copy_vaultPda] at run
-  svm_symexec run
-  have hTail : MemStackOr sGen t (inSpan (AccountView.dataPtr (b'.tx.slotPtr 0)) Dex.size) := by
-    svm_frame_close
+  obtain ⟨_, hTail⟩ := Percolator.Verify.InitDexDslSpec.initDexWrite_spec _ _ _ _ _ _ _ _ _ _ hv run
   have hDexSp := FrameAuto.slot_data_span (b := b'.tx) (i := 0) (nd 0) (Nat.le_add_right_of_le fit)
   have hVSp := FrameAuto.slot_subspan (b := b'.tx) (i := 3) (off := ABI.accOwnerOffset) (w := 213) (nd 3)
     (by simp [FrameAuto.slotSize, ABI.accOwnerOffset, pad])
@@ -774,10 +776,61 @@ theorem initPortfolioRejectsUnsignedNV_proved : InitPortfolioRejectsUnsignedNV :
 
 /-! ### 3. Op 4 (`IxOp.updateOracle`) Promises & Non-Vacuity Witnesses -/
 
+private theorem updateOracle_verified {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 2 ≤ ms.length)
+    (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.updateOracle) :
+    let idx := VerifiedHandler.prefixIndex 2 hLen
+    let x := Query.inputs c ms sg ix pid idx
+    Verified (updateOracleHandler.model x c.slot) (fun _ _ => False) ⟨pid, ms, sg⟩ c S.slots.sPre
+      (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, Nat.lt_of_lt_of_le (by decide) hLen⟩])
+      (updateOracleHandler.toUpdateEv.WrittenEv x c.slot (S.slots.dataPtr 0)
+        (Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot S.slots.sPre))) := by
+  have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
+    (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1
+  refine updateOracleHandler.toUpdateEv.verifySlots updateOracle_safe updateOracle_bounded S.slots
+    (VerifiedHandler.prefixIndex 2 hLen) (fun j => S.nonDup _) STACK_MEM_HI c.slot hClk ?_
+  have hUnp := (TxForward.fwd_unpack2 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)).run
+  have hDisp : Core.dispatch ACC_MEM_LO S.slots.sPre = handleUpdateOracle ACC_MEM_LO S.slots.sPre := by
+    change Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
+      handleUpdateOracle ACC_MEM_LO (serializeTx c ms sg ix pid)
+    rw [dispatch_op_eq S hTag.1, hTag.2]
+    rfl
+  have hDef : handleUpdateOracle ACC_MEM_LO S.slots.sPre =
+      (do
+        let (mkt, oracleAuth, ixSlice, pidPtr) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
+        updateOracleHandler.run Core.Kernels.getClockSlot
+          ⟨DslEvent.slot2 mkt oracleAuth, ixSlice, pidPtr⟩) S.slots.sPre := rfl
+  change Core.dispatch ACC_MEM_LO S.slots.sPre =
+    updateOracleHandler.toUpdateEv.run Core.Kernels.getClockSlot
+      (Query.slotCursor S.slots (VerifiedHandler.prefixIndex 2 hLen)) S.slots.sPre
+  rw [hDisp, hDef, bind_ok hUnp]
+  have hCurEq : (⟨DslEvent.slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
+      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+      Query.slotCursor S.slots (VerifiedHandler.prefixIndex 2 hLen) := by
+    congr 1
+    funext i
+    rcases i with ⟨iv, hiv⟩
+    have hcases : iv = 0 ∨ iv = 1 := by omega
+    rcases hcases with rfl | rfl
+    all_goals rfl
+  dsimp only
+  rw [hCurEq]
+  rfl
+
+/-- **Direct Refinement:** `updateOracleHandler.model` refines REAL compiled `Percolator.Core.dispatch`
+    on any valid serialized Op 4 transaction (`LocalTxSetup`). -/
+theorem updateOracle_refines_dispatch :
+    RefinesEv IxOp.updateOracle updateOracleHandler Chain.slot := by
+  intro c pid ms sg ix hLen _ S hIx hOp
+  exact Contract.refines (prog := Core.dispatch) (ix := ix)
+    (updateOracle_verified S hLen ⟨hIx, hOp⟩).valid
+
+open LeanSVM.Verify.Query in
 private theorem oracle_tail_readback {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
     {ix : ByteArray} {p : Pubkey} {t : SvmState} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleUpdateOracle ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t)
     (b : Lifecycle.UpdateOracleAccs.Bundle c metas signers ix p)
+    (hv : SpanValid b.mktData Market.size)
     {old : ChainAcct} (hOld : c.accts b.mktKey = some old) :
     (Market.read t b.mktData).markPrice = byteArrayReadU64 ix 1 ∧
     (Market.read t b.mktData).lastOracleSlot = c.slot ∧
@@ -789,253 +842,147 @@ private theorem oracle_tail_readback {c : Chain} {metas : List TxAccMeta} {signe
       byteArrayRead ix 9 = 0 ∧ byteArrayReadU64 ix 10 = 0) ∧
     ((Market.readBytes old.data).fundingCfg = 0 →
       byteArrayRead ix 9 = 0 ∧ byteArrayReadU64 ix 10 = 0) := by
-  obtain ⟨⟨_, _, _, _⟩, _, ⟨rfl, b', rfl, rfl, rfl, rfl⟩, run⟩ :=
-    via run (Lifecycle.UpdateOracleAccs.unpack_sound bounds)
-  have hKeyEq : b'.mktKey = b.mktKey := rfl
-  have hDataEq : b'.mktData = b.mktData := rfl
-  rw [← hDataEq]
-  rw [← hKeyEq] at hOld
-  obtain ⟨len, run⟩ := Verify.bind_require_ok run
-  obtain ⟨_, run⟩ := bind_checkSigner_ok run
-  obtain ⟨⟨⟩, _, ⟨_, rfl⟩, run⟩ := via run (b'.tx.lift_checkWritable (b'.allNonDup 0))
-  obtain ⟨⟨⟩, _, ⟨rfl, old', hOld', _, size, _, hv⟩, run⟩ :=
-    via run (b'.tx.lift_checkOwnedMagic (b'.allNonDup 0) (by decide))
-  cases Option.some.inj (hOld.symm.trans hOld')
-  obtain ⟨_, run⟩ := Verify.bind_require_ok run
-  have pre : Market.readBytes old.data = Market.read b'.tx.sPre (b'.tx.dataPtr 0) :=
-    accountEq b'.tx hOld ▸ Market.readBytes_eq_read_pre b'.tx (b'.allNonDup 0) (acctFit b'.tx hOld size)
-  obtain ⟨⟨⟩, _, ⟨_, rfl⟩, run⟩ := via run (Market.require_oracleAuth_ok_iff _ _ _ _ _).mp
-  obtain ⟨_, s, ⟨rfl, fr, hSpClk⟩, run⟩ :=
-    via run (clock (by decide : 41 ≤ STACK_MEM_HI.toNat) (Nat.le_refl _))
-  have hSpS : s.stackSp.toNat = (STACK_MEM_HI - 40).toNat := congrArg UInt64.toNat hSpClk
-  have same : Market.read s (b'.tx.dataPtr 0) = Market.read b'.tx.sPre (b'.tx.dataPtr 0) :=
-    Market.read_eq_of_memStackOr hv fr (fun _ _ h => h.elim)
-  have fit : 18 ≤ ix.size := by
-    have hl : 18 ≤ UInt64.ofNat ix.size := of_decide_eq_true len
-    exact Nat.le_trans (UInt64.le_iff_toNat_le.mp hl) (Nat.mod_le ..)
-  have agree := fr.accMemUnchanged b'.tx.ixSpanValid (fun _ _ h => h)
-  have hPrice : s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) = byteArrayReadU64 ix 1 :=
-    serializeTx_ix_readU64 bounds agree (off := 1) (by omega)
-  have hSign : s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) = byteArrayRead ix 9 :=
-    serializeTx_ix_readU8 bounds agree (off := 9) (by omega)
-  have hFund : s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) = byteArrayReadU64 ix 10 :=
-    serializeTx_ix_readU64 bounds agree (off := 10) fit
-  svm_peel_all run
-  have hAfterBranch : (∃ sA, (do
-      let maxOiCur : UInt64 :=
-        if s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) >
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff)
-        then s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff)
-        else s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff)
-      if maxOiCur > 0 then
-        let curNot ← Math.mulDiv64Ceil maxOiCur
-          (s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1)) POS_SCALE
-        SolanaM.require (curNot <= MAX_MKT_NOTIONAL) PErr.oiLimitExceeded
-      let diff :=
-        if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) ≥
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff)
-        then s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) -
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff)
-        else s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff) -
-          s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1)
-      let (netLong, netDelta) : Bool × UInt64 :=
-        if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) >
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff) then
-          if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) == 0 then (true, diff)
-          else if s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) != 0 then
-            (true, diff + s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else if diff >= s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) then
-            (true, diff - s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else (false, s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) - diff)
-        else if s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff) >
-          s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) then
-          if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) == 0 then (false, diff)
-          else if s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) == 0 then
-            (false, diff + s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else if diff >= s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) then
-            (false, diff - s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else (true, s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) - diff)
-        else
-          (s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) != 0,
-            s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-      if netDelta > 0 then
-        applySidePay (AccountView.dataPtr (b'.tx.slotPtr 0)) netLong netDelta
-      let cfg ← Market.get_fundingCfg (AccountView.dataPtr (b'.tx.slotPtr 0))
-      let premium ← Market.get_premiumEwma (AccountView.dataPtr (b'.tx.slotPtr 0))
-      Market.set_premiumEwma (AccountView.dataPtr (b'.tx.slotPtr 0))
-        (oraclePremium
-          (s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisLongOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisShortOff) == 0)
-          cfg (b'.tx.sPre.slot - s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.lastOracleSlotOff))
-          premium)
-      Market.set_markPrice (AccountView.dataPtr (b'.tx.slotPtr 0))
-        (s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1))
-      Market.set_lastOracleSlot (AccountView.dataPtr (b'.tx.slotPtr 0)) b'.tx.sPre.slot) sA = .ok () t) ∧
-      (((Market.readBytes old.data).oiLong = 0 ∧ (Market.readBytes old.data).oiShort = 0 ∧
-        (Market.readBytes old.data).rawBasisLong = 0 ∧ (Market.readBytes old.data).rawBasisShort = 0) →
-        byteArrayRead ix 9 = 0 ∧ byteArrayReadU64 ix 10 = 0) ∧
-      ((Market.readBytes old.data).fundingCfg = 0 →
-        byteArrayRead ix 9 = 0 ∧ byteArrayReadU64 ix 10 = 0) := by
-    rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨_, run⟩ | ⟨hNotEmp, run⟩
-    · svm_peel_step run
-      have hZero : byteArrayRead ix 9 = 0 ∧ byteArrayReadU64 ix 10 = 0 := by
-        rw [← hSign, ← hFund]
-        exact hg
-      exact ⟨⟨s, run⟩, fun _ => hZero, fun _ => hZero⟩
-    · have hNoEmp : ¬ ((Market.readBytes old.data).oiLong = 0 ∧ (Market.readBytes old.data).oiShort = 0 ∧
-          (Market.readBytes old.data).rawBasisLong = 0 ∧ (Market.readBytes old.data).rawBasisShort = 0) := by
-        intro hE
-        have h1 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) = 0 :=
-          (congrArg Market.oiLong same).trans ((congrArg Market.oiLong pre.symm).trans hE.1)
-        have h2 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff) = 0 :=
-          (congrArg Market.oiShort same).trans ((congrArg Market.oiShort pre.symm).trans hE.2.1)
-        have h3 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisLongOff) = 0 :=
-          (congrArg Market.rawBasisLong same).trans ((congrArg Market.rawBasisLong pre.symm).trans hE.2.2.1)
-        have h4 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisShortOff) = 0 :=
-          (congrArg Market.rawBasisShort same).trans ((congrArg Market.rawBasisShort pre.symm).trans hE.2.2.2)
-        rw [h1, h2, h3, h4] at hNotEmp
-        exact absurd rfl hNotEmp
-      svm_peel_all run
-      obtain ⟨_, u, hq, run⟩ := (bind_ok_iff ..).mp run
-      obtain ⟨_, _, _, _, _, hMemU, -⟩ := MathSpecs.mulDiv64_full_spec _ _ _ _ _ _
-        (by rw [MathSpecs.StackRoom, hSpS]
-            decide) hq
-      have hSameU : Market.read u (b'.tx.dataPtr 0) = Market.read s (b'.tx.dataPtr 0) :=
-        Market.read_eq_of_memStackOr hv
-          (fun x (hx : ¬ (x.toNat < STACK_MEM_HI.toNat ∨ False)) => hMemU x (fun h => hx (Or.inl h)))
-          (fun _ _ h => False.elim h)
-      svm_peel_all run
-      rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨_, run⟩ | ⟨hCfgNz, run⟩
-      · svm_peel_step run
-        have hZero : byteArrayRead ix 9 = 0 ∧ byteArrayReadU64 ix 10 = 0 := by
-          rw [← hSign, ← hFund]
-          exact hg
-        exact ⟨⟨u, run⟩, fun hE => absurd hE hNoEmp, fun _ => hZero⟩
-      · have hNoCfg0 : (Market.readBytes old.data).fundingCfg ≠ 0 := by
-          intro hC0
-          have hCU : u.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.fundingCfgOff) = 0 :=
-            (congrArg Market.fundingCfg hSameU).trans
-              ((congrArg Market.fundingCfg same).trans ((congrArg Market.fundingCfg pre.symm).trans hC0))
-          rw [hCU] at hCfgNz
-          exact absurd rfl hCfgNz
-        rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨_, run⟩ | ⟨_, run⟩
-        · dsimp only at run
-          svm_peel_step run
-          exact ⟨⟨u, run⟩, fun hE => absurd hE hNoEmp, fun hC => absurd hC hNoCfg0⟩
-        · obtain ⟨_, v, _, run⟩ := (bind_ok_iff ..).mp run
-          dsimp only at run
-          svm_peel_step run
-          exact ⟨⟨v, run⟩, fun hE => absurd hE hNoEmp, fun hC => absurd hC hNoCfg0⟩
-  obtain ⟨⟨sA, run⟩, hZeroEmp, hZeroCfg⟩ := hAfterBranch
-  have hAfterOi : ∃ sB, (do
-      let diff :=
-        if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) ≥
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff)
-        then s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) -
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff)
-        else s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff) -
-          s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1)
-      let (netLong, netDelta) : Bool × UInt64 :=
-        if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) >
-          s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff) then
-          if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) == 0 then (true, diff)
-          else if s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) != 0 then
-            (true, diff + s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else if diff >= s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) then
-            (true, diff - s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else (false, s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) - diff)
-        else if s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.markPriceOff) >
-          s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) then
-          if s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) == 0 then (false, diff)
-          else if s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) == 0 then
-            (false, diff + s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else if diff >= s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) then
-            (false, diff - s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-          else (true, s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10) - diff)
-        else
-          (s.readU8 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 9) != 0,
-            s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 10))
-      if netDelta > 0 then
-        applySidePay (AccountView.dataPtr (b'.tx.slotPtr 0)) netLong netDelta
-      let cfg ← Market.get_fundingCfg (AccountView.dataPtr (b'.tx.slotPtr 0))
-      let premium ← Market.get_premiumEwma (AccountView.dataPtr (b'.tx.slotPtr 0))
-      Market.set_premiumEwma (AccountView.dataPtr (b'.tx.slotPtr 0))
-        (oraclePremium
-          (s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisLongOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisShortOff) == 0)
-          cfg (b'.tx.sPre.slot - s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.lastOracleSlotOff))
-          premium)
-      Market.set_markPrice (AccountView.dataPtr (b'.tx.slotPtr 0))
-        (s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1))
-      Market.set_lastOracleSlot (AccountView.dataPtr (b'.tx.slotPtr 0)) b'.tx.sPre.slot) sB = .ok () t := by
-    dsimp only at run
-    rcases (DoStep.do_ite_ok_iff ..).mp run with ⟨_, run⟩ | ⟨_, run⟩
-    · obtain ⟨_, u, _, run⟩ := (bind_ok_iff ..).mp run
-      obtain ⟨_, run⟩ := Verify.bind_require_ok run
-      exact ⟨u, run⟩
-    · exact ⟨sA, run⟩
-  obtain ⟨sB, run⟩ := hAfterOi
-  dsimp only at run
-  obtain ⟨u3, _, run⟩ := KernelSpecs.do_if_jp_ok run
-  obtain ⟨cfg, uCfg, hCfg, run⟩ := (bind_ok_iff ..).mp run
-  have hCfgS : uCfg = u3 := by
-    unfold Market.get_fundingCfg loadU64 rawLoadU64 at hCfg
-    cases hCfg
-    rfl
-  rw [hCfgS] at run
-  obtain ⟨prem, uPrem, hPrem0, run⟩ := (bind_ok_iff ..).mp run
-  have hPremS : uPrem = u3 := by
-    unfold Market.get_premiumEwma loadU64 rawLoadU64 at hPrem0
-    cases hPrem0
-    rfl
-  rw [hPremS] at run
-  obtain ⟨⟨⟩, u4, ⟨rPrem, _⟩, run⟩ := via run (Market.read_after_set_premiumEwma _ _ _ _ hv)
-  obtain ⟨⟨⟩, u5, ⟨rPrice, _⟩, run⟩ := via run (Market.read_after_set_markPrice _ _ _ _ hv)
-  obtain ⟨rSlot, _⟩ := Market.read_after_set_lastOracleSlot _ _ _ _ hv run
-  have hSlot : b'.tx.sPre.slot = c.slot := rfl
-  have hMktPtr : b'.mktData = b'.tx.dataPtr ((0 : Fin 2).val) := rfl
-  have rPrice' : Market.read u5 (b'.tx.dataPtr ((0 : Fin 2).val)) =
-      { Market.read u4 (b'.tx.dataPtr ((0 : Fin 2).val)) with
-        markPrice := s.readU64 (afterAccsPtr ACC_MEM_LO b'.tx.specs + 8 + 1) } := rPrice
-  have rPrem' : Market.read u4 (b'.tx.dataPtr ((0 : Fin 2).val)) =
-      { Market.read u3 (b'.tx.dataPtr ((0 : Fin 2).val)) with
-        premiumEwma := oraclePremium
-          (s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisLongOff) == 0 &&
-            s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisShortOff) == 0)
-          cfg
-          (b'.tx.sPre.slot - s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.lastOracleSlotOff))
-          prem } := rPrem
-  rw [hMktPtr]
-  refine ⟨?_, ?_, ?_, hZeroEmp, hZeroCfg⟩
-  · rw [rSlot, rPrice']
-    exact hPrice
-  · rw [rSlot]
-    exact hSlot
-  · intro hEmp
-    rw [rSlot, rPrice', rPrem']
-    have hE : (s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) == 0 &&
-        s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff) == 0 &&
-        s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisLongOff) == 0 &&
-        s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisShortOff) == 0) = true := by
-      have h1 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiLongOff) = 0 :=
-        (congrArg Market.oiLong same).trans ((congrArg Market.oiLong pre.symm).trans hEmp.1)
-      have h2 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.oiShortOff) = 0 :=
-        (congrArg Market.oiShort same).trans ((congrArg Market.oiShort pre.symm).trans hEmp.2.1)
-      have h3 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisLongOff) = 0 :=
-        (congrArg Market.rawBasisLong same).trans ((congrArg Market.rawBasisLong pre.symm).trans hEmp.2.2.1)
-      have h4 : s.readU64 (AccountView.dataPtr (b'.tx.slotPtr 0) + Market.rawBasisShortOff) = 0 :=
-        (congrArg Market.rawBasisShort same).trans ((congrArg Market.rawBasisShort pre.symm).trans hEmp.2.2.2)
-      rw [h1, h2, h3, h4]
-      rfl
-    simp [oraclePremium, hE]
+  obtain ⟨b', hNd', w, _, _, hPost, _⟩ := updateOracle_backward bounds run
+  obtain ⟨_, _, _, hRest⟩ := hPost
+  cases hRd : updateOracleHandler.read.eval
+      (Query.inputs c metas signers ix p (VerifiedHandler.prefixIndex 2 b'.hLen)) with
+  | error _ => simp [hRd] at hRest
+  | ok r =>
+    rw [hRd] at hRest
+    dsimp only at hRest
+    cases hCmp : (oracleCompute r c.slot).eval with
+    | error e =>
+      have hCmp' : (updateOracleHandler.compute r c.slot).eval = .error e := hCmp
+      rw [hCmp'] at hRest
+      exact hRest.elim
+    | ok out =>
+      rcases out with ⟨kL', kS', prem'⟩
+      have hCmp' : (updateOracleHandler.compute r c.slot).eval = .ok (kL', kS', prem') := hCmp
+      rw [hCmp'] at hRest
+      have hMem : t.mem = (Contract.writeWords (b'.dataPtr 0) w
+          (updateOracleHandler.fields r c.slot (kL', kS', prem')).words).mem := hRest.1
+      have hAcctEq : (Query.inputs c metas signers ix p (VerifiedHandler.prefixIndex 2 b'.hLen)).acct 0 = old := by
+        have hKey0 : b'.key 0 = b.mktKey := rfl
+        change c.acctOrEmpty (b'.key 0) = old
+        rw [hKey0]
+        simp [Chain.acctOrEmpty, hOld]
+      have hDP : b'.dataPtr 0 = b.mktData := rfl
+      rw [hDP] at hMem
+      have hReadEq : Market.read t b.mktData =
+          Market.read (Contract.writeWords b.mktData w
+            (updateOracleHandler.fields r c.slot (kL', kS', prem')).words) b.mktData := by
+        simp [Market.read, SvmState.readU8, SvmState.readU16, SvmState.readU32, SvmState.readU64,
+          readPubkey, hMem]
+      svm_query_ok [updateOracleHandler, Query.pure] at hRd
+      obtain ⟨_, _, _, hRDef⟩ := hRd
+      subst hRDef
+      have hIxEq : (Query.inputs c metas signers ix p (VerifiedHandler.prefixIndex 2 b'.hLen)).ix = ix := rfl
+      have hFSign : ((byteArrayReadU64 ix 9 &&& 0xFF).toUInt8) = byteArrayRead ix 9 :=
+        byteArrayReadU64_and_ff ix 9
+      have hWUnfold : Contract.writeWords b.mktData w
+          (updateOracleHandler.fields
+            ((byteArrayReadU64 ix 1, byteArrayRead ix 9, byteArrayReadU64 ix 10),
+              (byteArrayReadU64 old.data Market.lastOracleSlotOff.toNat,
+                byteArrayReadU64 old.data Market.markPriceOff.toNat,
+                byteArrayReadU64 old.data Market.maxMoveBpsOff.toNat,
+                byteArrayReadU64 old.data Market.fundingCfgOff.toNat),
+              (byteArrayReadU64 old.data Market.oiLongOff.toNat,
+                byteArrayReadU64 old.data Market.oiShortOff.toNat,
+                byteArrayReadU64 old.data Market.rawBasisLongOff.toNat,
+                byteArrayReadU64 old.data Market.rawBasisShortOff.toNat),
+              (byteArrayReadU64 old.data Market.kLongOff.toNat,
+                byteArrayReadU64 old.data Market.kShortOff.toNat,
+                byteArrayReadU64 old.data Market.premiumEwmaOff.toNat))
+            c.slot (kL', kS', prem')).words =
+          ((((w.writeU64 (b.mktData + Market.lastOracleSlotOff) c.slot).writeU64
+            (b.mktData + Market.markPriceOff) (byteArrayReadU64 ix 1)).writeU64
+            (b.mktData + Market.premiumEwmaOff) prem').writeU64
+            (b.mktData + Market.kShortOff) kS').writeU64
+            (b.mktData + Market.kLongOff) kL' := by
+        simp only [updateOracleHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil, Contract.writeWords]
+      rw [hAcctEq, hIxEq] at hReadEq
+      simp only [show (1 : UInt64).toNat = 1 from rfl, show (9 : UInt64).toNat = 9 from rfl,
+        show (10 : UInt64).toNat = 10 from rfl, hFSign] at hReadEq
+      let w1 := w.writeU64 (b.mktData + Market.lastOracleSlotOff) c.slot
+      let w2 := w1.writeU64 (b.mktData + Market.markPriceOff) (byteArrayReadU64 ix 1)
+      let w3 := w2.writeU64 (b.mktData + Market.premiumEwmaOff) prem'
+      let w4 := w3.writeU64 (b.mktData + Market.kShortOff) kS'
+      let w5 := w4.writeU64 (b.mktData + Market.kLongOff) kL'
+      have rKL := (Market.read_after_set_kLong b.mktData kL' w4 w5 hv rfl).1
+      have rKS := (Market.read_after_set_kShort b.mktData kS' w3 w4 hv rfl).1
+      have rPrem := (Market.read_after_set_premiumEwma b.mktData prem' w2 w3 hv rfl).1
+      have rPrice := (Market.read_after_set_markPrice b.mktData (byteArrayReadU64 ix 1) w1 w2 hv rfl).1
+      have rSlot := (Market.read_after_set_lastOracleSlot b.mktData c.slot w w1 hv rfl).1
+      unfold oracleCompute at hCmp
+      rw [hAcctEq, hIxEq] at hCmp
+      simp only [show (1 : UInt64).toNat = 1 from rfl, show (9 : UInt64).toNat = 9 from rfl,
+        show (10 : UInt64).toNat = 10 from rfl, hFSign] at hCmp
+      have hBind : ∀ {α β : Type} {a : Query.Scalar α} {f : α → Query.Scalar β} {res : β},
+          (a >>= f).eval = .ok res → ∃ v, a.eval = .ok v ∧ (f v).eval = .ok res := by
+        intro α β a f res h
+        rw [Query.Scalar.eval_bind] at h
+        cases ha : a.eval with
+        | error e =>
+          rw [ha] at h
+          cases h
+        | ok v =>
+          rw [ha] at h
+          exact ⟨v, rfl, h⟩
+      have hReq : ∀ {q : Bool} {e : UInt64} {u : Unit},
+          (Query.Scalar.require q e).eval = .ok u → q = true := by
+        intro q e u h
+        change (if q = true then Except.ok () else Except.error e) = Except.ok u at h
+        cases hq : q with
+        | false => simp [hq] at h
+        | true => rfl
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, hS3, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      obtain ⟨_, _, hCmp⟩ := hBind hCmp
+      have hPremEq : prem' = oraclePremiumPure
+          (byteArrayReadU64 old.data Market.oiLongOff.toNat == 0 &&
+            byteArrayReadU64 old.data Market.oiShortOff.toNat == 0 &&
+            byteArrayReadU64 old.data Market.rawBasisLongOff.toNat == 0 &&
+            byteArrayReadU64 old.data Market.rawBasisShortOff.toNat == 0)
+          (byteArrayReadU64 old.data Market.fundingCfgOff.toNat)
+          (c.slot - byteArrayReadU64 old.data Market.lastOracleSlotOff.toNat)
+          (byteArrayReadU64 old.data Market.premiumEwmaOff.toNat) :=
+        ((Prod.mk.inj (Prod.mk.inj (Except.ok.inj hCmp)).2).2).symm
+      refine ⟨?_, ?_, ?_, ?_, ?_⟩
+      · rw [hReadEq, hWUnfold, rKL, rKS, rPrem, rPrice]
+      · rw [hReadEq, hWUnfold, rKL, rKS, rPrem, rPrice, rSlot]
+      · intro hEmp
+        rw [hReadEq, hWUnfold, rKL, rKS, rPrem, hPremEq]
+        simp only [Market.readBytes] at hEmp
+        simp [oraclePremiumPure, hEmp.1, hEmp.2.1, hEmp.2.2.1, hEmp.2.2.2]
+      · intro hEmp
+        simp only [Market.readBytes] at hEmp
+        simp only [DslBranch.condScalar, hEmp.1, hEmp.2.1, hEmp.2.2.1, hEmp.2.2.2,
+          beq_self_eq_true, Bool.and_true, ↓reduceIte] at hS3
+        have hZF := hReq hS3
+        simp only [Bool.and_eq_true, beq_iff_eq] at hZF
+        exact hZF
+      · intro hCfg
+        simp only [Market.readBytes] at hCfg
+        simp only [DslBranch.condScalar] at hS3
+        split at hS3
+        · have hZF := hReq hS3
+          simp only [Bool.and_eq_true, beq_iff_eq] at hZF
+          exact hZF
+        · obtain ⟨_, _, hS3⟩ := hBind hS3
+          obtain ⟨_, _, hS3⟩ := hBind hS3
+          simp only [hCfg, beq_self_eq_true, ↓reduceIte] at hS3
+          have hZF := hReq hS3
+          simp only [Bool.and_eq_true, beq_iff_eq] at hZF
+          exact hZF
 
 theorem updateOracleAuthAndBudget_proved : UpdateOracleAuthAndBudget := by
+  refine ⟨updateOracle_refines_dispatch, ?_⟩
   intro c pid ms sg ix S hLive hPos hOp hOk
   obtain ⟨t, hDisp⟩ := coreOk_true_iff.mp hOk
   have hRun : handleUpdateOracle ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
@@ -1044,7 +991,7 @@ theorem updateOracleAuthAndBudget_proved : UpdateOracleAuthAndBudget := by
   obtain ⟨⟨b, m0, hm0, hAuth, hSig, hAct, hSlotLt, clkS, _, hPPos, hPMax, hPEq, hBudget⟩, hExtra⟩ :=
     oracle_effect S.bounds hRun
   obtain ⟨hOwn, hSz, hMag, hWrt, hv, hWrites⟩ := hExtra b m0 hm0
-  obtain ⟨hMark, hSlot, hPrem, hZeroEmp, hZeroCfg⟩ := oracle_tail_readback S.bounds hRun b hm0
+  obtain ⟨hMark, hSlot, hPrem, hZeroEmp, hZeroCfg⟩ := oracle_tail_readback S.bounds hRun b hv hm0
   have hExactBudget : oracleUpdateBudget (Market.readBytes m0.data) c.slot ix := by
     unfold oracleUpdateBudget
     dsimp only
@@ -1135,343 +1082,6 @@ theorem updateOracleRejectsUnauthorizedOrSameSlot_proved : UpdateOracleRejectsUn
   · exact Nat.not_lt.mpr (UInt64.le_iff_toNat_le.mp hBadSlot) (UInt64.lt_iff_toNat_lt.mp hSlotLt)
   · exact hBadSt hAct
 
-private theorem oracle_applySidePay_ok (mData : Ptr) (s1 : SvmState)
-    (hOiL1 : s1.readU64 (mData + Market.oiLongOff) = 0)
-    (hOiS1 : s1.readU64 (mData + Market.oiShortOff) = 0)
-    (hRL1 : s1.readU64 (mData + Market.rawBasisLongOff) = 0)
-    (hRS1 : s1.readU64 (mData + Market.rawBasisShortOff) = 0)
-    (hKL1 : s1.readU64 (mData + Market.kLongOff) = K_ZERO)
-    (hKS_after : (s1.writeU64 (mData + Market.kLongOff)
-      (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)).readU64 (mData + Market.kShortOff) = K_ZERO) :
-    ∃ s2, applySidePay mData true (5_000_000 - 1_000_000) s1 = .ok () s2 := by
-  unfold applySidePay winnerGainK
-  have hDivOk : ((5_000_000 - 1_000_000 : UInt64) * K_SCALE / (5_000_000 - 1_000_000) == K_SCALE) = true := by
-    rw [beq_iff_eq]
-    apply UInt64.toNat_inj.mp
-    rw [UInt64.toNat_div, UInt64.toNat_mul]
-    have h1 : (5_000_000 - 1_000_000 : UInt64).toNat = 4_000_000 := rfl
-    have h2 : K_SCALE.toNat = 10_000 := rfl
-    rw [h1, h2]
-  have hMul : checkedMul64 (5_000_000 - 1_000_000) K_SCALE s1 =
-      .ok ((5_000_000 - 1_000_000) * K_SCALE) s1 := by
-    unfold checkedMul64
-    rw [ite_eq_right (by decide), bind_ok (req_ok hDivOk)]
-    rfl
-  have hDeltaNat : ((5_000_000 - 1_000_000 : UInt64) * K_SCALE).toNat = 40_000_000_000 := by
-    rw [UInt64.toNat_mul]
-    have h1 : (5_000_000 - 1_000_000 : UInt64).toNat = 4_000_000 := rfl
-    have h2 : K_SCALE.toNat = 10_000 := rfl
-    rw [h1, h2]
-  have hKZeroNat : K_ZERO.toNat = 4611686018427387904 := rfl
-  have hAdd : (Market.add_kLong mData ((5_000_000 - 1_000_000) * K_SCALE)) s1 =
-      .ok (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)
-        (s1.writeU64 (mData + Market.kLongOff) (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)) := by
-    unfold Market.add_kLong
-    rw [addU64AtErr_ok_iff]
-    refine ⟨?_, by rw [hKL1], ?_, rfl⟩
-    · rw [hKL1, hKZeroNat, hDeltaNat]
-      omega
-    · rw [UInt64.toNat_add, hKL1, hKZeroNat, hDeltaNat]
-  have hSubGe : decide (K_ZERO ≥ (5_000_000 - 1_000_000) * K_SCALE) = true := by
-    rw [decide_eq_true_eq]
-    change (5_000_000 - 1_000_000) * K_SCALE ≤ K_ZERO
-    rw [UInt64.le_iff_toNat_le, hKZeroNat, hDeltaNat]
-    omega
-  have hSub : (Market.sub_kShort mData ((5_000_000 - 1_000_000) * K_SCALE))
-      (s1.writeU64 (mData + Market.kLongOff) (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)) =
-      .ok (K_ZERO - (5_000_000 - 1_000_000) * K_SCALE)
-        ((s1.writeU64 (mData + Market.kLongOff)
-          (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)).writeU64
-            (mData + Market.kShortOff) (K_ZERO - (5_000_000 - 1_000_000) * K_SCALE)) := by
-    unfold Market.sub_kShort subU64At loadU64 storeU64 rawLoadU64 rawStoreU64
-      checkedSub64 SolanaM.require
-    simp only [Bind.bind, SolanaM.bind, pure, Pure.pure, SolanaM.pure, hKS_after, hSubGe, ↓reduceIte]
-  rw [ite_eq_right (by decide)]
-  simp only [ite_true]
-  rw [bind_ok (show Market.get_oiLong mData s1 = .ok 0 s1 from congrArg (fun v => SvmStep.ok v s1) hOiL1)]
-  rw [bind_ok (show Market.get_rawBasisLong mData s1 = .ok 0 s1 from congrArg (fun v => SvmStep.ok v s1) hRL1)]
-  rw [bind_ok (show Market.get_oiShort mData s1 = .ok 0 s1 from congrArg (fun v => SvmStep.ok v s1) hOiS1)]
-  rw [bind_ok (show Market.get_rawBasisShort mData s1 = .ok 0 s1 from congrArg (fun v => SvmStep.ok v s1) hRS1)]
-  rw [bind_ok hMul]
-  rw [ite_eq_left (by decide : (((0 : UInt64) == 0) || decide ((0 : UInt64) ≥ 0)) = true)]
-  rw [bind_ok (show (pure ((5_000_000 - 1_000_000) * K_SCALE) : SolanaM UInt64) s1 = .ok _ s1 from rfl)]
-  rw [bind_ok hAdd]
-  rw [ite_eq_left (by decide : ((0 : UInt64) == 0) = true)]
-  rw [bind_ok (show (pure ((5_000_000 - 1_000_000) * K_SCALE) : SolanaM UInt64) _ = .ok _ _ from rfl)]
-  rw [bind_ok hSub]
-  exact ⟨_, rfl⟩
-
-private theorem oracle_after_clk_ok (mData ixPtr : Ptr) (s1 : SvmState)
-    (hLast1 : s1.readU64 (mData + Market.lastOracleSlotOff) = 1)
-    (hP1 : s1.readU64 (ixPtr + 1) = 5_000_000)
-    (hS1 : s1.readU8 (ixPtr + 9) = 0)
-    (hF1 : s1.readU64 (ixPtr + 10) = 0)
-    (hOldP : s1.readU64 (mData + Market.markPriceOff) = 1_000_000)
-    (hOiL1 : s1.readU64 (mData + Market.oiLongOff) = 0)
-    (hOiS1 : s1.readU64 (mData + Market.oiShortOff) = 0)
-    (hRL1 : s1.readU64 (mData + Market.rawBasisLongOff) = 0)
-    (hRS1 : s1.readU64 (mData + Market.rawBasisShortOff) = 0)
-    (hKL1 : s1.readU64 (mData + Market.kLongOff) = K_ZERO)
-    (hKS_after : (s1.writeU64 (mData + Market.kLongOff)
-      (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)).readU64 (mData + Market.kShortOff) = K_ZERO) :
-    ∃ t, (do
-      let lastSlot ← Market.get_lastOracleSlot mData
-      SolanaM.require ((2 : UInt64) > lastSlot) PErr.oracleSameSlot
-      let newPrice ← loadU64 ixPtr 1
-      let fundSign ← loadU8 ixPtr 9
-      let fundE6 ← loadU64 ixPtr 10
-      SolanaM.require (newPrice > 0 && newPrice <= MAX_PRICE) PErr.invalidParams
-      let oldPrice ← Market.get_markPrice mData
-      let diff := if newPrice >= oldPrice then newPrice - oldPrice else oldPrice - newPrice
-      let oiL ← Market.get_oiLong mData
-      let oiS ← Market.get_oiShort mData
-      let rL ← Market.get_rawBasisLong mData
-      let rS ← Market.get_rawBasisShort mData
-      let isEmpty := oiL == 0 && oiS == 0 && rL == 0 && rS == 0
-      if isEmpty then
-        SolanaM.require (fundSign == 0 && fundE6 == 0) PErr.oracleClamp
-      else
-        let rawMaxMove ← Market.get_maxMoveBps mData
-        let effMaxMove := if (2 : UInt64) == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
-        let maxAllowed ← Math.mulDiv64 oldPrice effMaxMove BPS_DEN
-        SolanaM.require (diff <= maxAllowed) PErr.oracleClamp
-        let fundingCfg ← Market.get_fundingCfg mData
-        if fundingCfg == 0 then
-          SolanaM.require (fundSign == 0 && fundE6 == 0) PErr.oracleClamp
-        else
-          let maxFundE6 := ((fundingCfg >>> 32) &&& 0xFFFF) * 100
-          let remBudget := maxAllowed - diff
-          let dt := (2 : UInt64) - lastSlot
-          let dtCap := if dt < SLOTS_PER_8H * 10 then dt else SLOTS_PER_8H * 10
-          let maxFundDelta ←
-            if dtCap == 0 || remBudget == 0 then pure 0
-            else Math.mulDiv64 oldPrice (maxFundE6 * dtCap) (POS_SCALE * SLOTS_PER_8H)
-          let fundCap := if maxFundDelta < remBudget then maxFundDelta else remBudget
-          SolanaM.require (fundSign <= 1 && fundE6 <= fundCap) PErr.oracleClamp
-      let maxOiCur := if oiL > oiS then oiL else oiS
-      if maxOiCur > 0 then
-        let curNot ← Math.mulDiv64Ceil maxOiCur newPrice POS_SCALE
-        SolanaM.require (curNot <= MAX_MKT_NOTIONAL) PErr.oiLimitExceeded
-      let (netLong, netDelta) : Bool × UInt64 :=
-        if newPrice > oldPrice then
-          if fundE6 == 0 then (true, diff)
-          else if fundSign != 0 then (true, diff + fundE6)
-          else if diff >= fundE6 then (true, diff - fundE6)
-          else (false, fundE6 - diff)
-        else if oldPrice > newPrice then
-          if fundE6 == 0 then (false, diff)
-          else if fundSign == 0 then (false, diff + fundE6)
-          else if diff >= fundE6 then (false, diff - fundE6)
-          else (true, fundE6 - diff)
-        else
-          (fundSign != 0, fundE6)
-      if netDelta > 0 then
-        applySidePay mData netLong netDelta
-      let cfg ← Market.get_fundingCfg mData
-      let premium ← Market.get_premiumEwma mData
-      Market.set_premiumEwma mData (oraclePremium isEmpty cfg ((2 : UInt64) - lastSlot) premium)
-      Market.set_markPrice mData newPrice
-      Market.set_lastOracleSlot mData 2) s1 = .ok () t := by
-  obtain ⟨s2, hSideRun⟩ := oracle_applySidePay_ok mData s1 hOiL1 hOiS1 hRL1 hRS1 hKL1 hKS_after
-  rw [bind_ok (show Market.get_lastOracleSlot mData s1 = .ok 1 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hLast1)]
-  rw [bind_ok (req_ok (by decide : decide ((2 : UInt64) > 1) = true))]
-  rw [bind_ok (show loadU64 ixPtr 1 s1 = .ok 5_000_000 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hP1)]
-  rw [bind_ok (show loadU8 ixPtr 9 s1 = .ok 0 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hS1)]
-  rw [bind_ok (show loadU64 ixPtr 10 s1 = .ok 0 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hF1)]
-  rw [bind_ok (req_ok (by decide :
-    (decide ((5_000_000 : UInt64) > 0) && decide ((5_000_000 : UInt64) ≤ MAX_PRICE)) = true))]
-  rw [bind_ok (show Market.get_markPrice mData s1 = .ok 1_000_000 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hOldP)]
-  rw [bind_ok (show Market.get_oiLong mData s1 = .ok 0 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hOiL1)]
-  rw [bind_ok (show Market.get_oiShort mData s1 = .ok 0 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hOiS1)]
-  rw [bind_ok (show Market.get_rawBasisLong mData s1 = .ok 0 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hRL1)]
-  rw [bind_ok (show Market.get_rawBasisShort mData s1 = .ok 0 s1 from
-    congrArg (fun v => SvmStep.ok v s1) hRS1)]
-  rw [ite_eq_left (by decide :
-    ((0 : UInt64) == 0 && (0 : UInt64) == 0 && (0 : UInt64) == 0 && (0 : UInt64) == 0) = true)]
-  rw [bind_ok (req_ok (by decide : ((0 : UInt8) == 0 && (0 : UInt64) == 0) = true))]
-  rw [ite_eq_right (by decide : ¬ ((if (0 : UInt64) > 0 then (0 : UInt64) else 0) > 0))]
-  rw [ite_eq_left (by decide : (5_000_000 : UInt64) ≥ 1_000_000)]
-  rw [ite_eq_left (by decide : (5_000_000 : UInt64) > 1_000_000)]
-  rw [ite_eq_left (by decide : ((0 : UInt64) == 0) = true)]
-  dsimp -zeta only
-  rw [ite_eq_left (by decide : (5_000_000 - 1_000_000 : UInt64) > 0)]
-  dsimp only
-  rw [bind_ok hSideRun]
-  exact ⟨_, rfl⟩
-
-private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pubkey} {ix : ByteArray}
-    {m : ChainAcct}
-    (S : LocalTxSetup c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid)
-    (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.updateOracle)
-    (hIxSz : ix.size = 18)
-    (hIxP : byteArrayReadU64 ix 1 = 5_000_000)
-    (hIxS : byteArrayRead ix 9 = 0)
-    (hIxF : byteArrayReadU64 ix 10 = 0)
-    (hSlotC : c.slot = 2)
-    (hm : c.accts mkt = some m) (hmo : m.owner = pid) (hms : m.data.size = Market.size.toNat)
-    (hMag : (Market.readBytes m.data).magic = MAGIC_MARKET)
-    (hSt : (Market.readBytes m.data).status = STATUS_ACTIVE)
-    (hAuth : (Market.readBytes m.data).oracleAuth = oracleAuth)
-    (hMark : (Market.readBytes m.data).markPrice = 1_000_000)
-    (hLast : (Market.readBytes m.data).lastOracleSlot = 1)
-    (hOiL : (Market.readBytes m.data).oiLong = 0)
-    (hOiS : (Market.readBytes m.data).oiShort = 0)
-    (hRL : (Market.readBytes m.data).rawBasisLong = 0)
-    (hRS : (Market.readBytes m.data).rawBasisShort = 0)
-    (hKL : (Market.readBytes m.data).kLong = K_ZERO)
-    (hKS : (Market.readBytes m.data).kShort = K_ZERO) :
-    ∃ t, Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTx c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid) = .ok () t := by
-  have f₀ := S.facts 0 (by simp [updateOracleMetas])
-  have f₁ := S.facts 1 (by simp [updateOracleMetas])
-  have a₀ : S.slots.acct ⟨0, by simp [updateOracleMetas]⟩ = m := acct_of_lookup hm
-  have sz₀ : (S.slots.acct ⟨0, by simp [updateOracleMetas]⟩).data.size = Market.size.toNat := a₀ ▸ hms
-  have rd : Market.read S.slots.sPre (AccountView.dataPtr (S.slots.slotPtr 0)) =
-      Market.readBytes m.data := by
-    have hPre := Market.readBytes_eq_read_pre S.slots (S.nonDup ⟨0, by simp [updateOracleMetas]⟩)
-      (Nat.le_of_eq sz₀.symm)
-    rw [a₀] at hPre
-    exact hPre.symm
-  have sg₁ := f₁.signer_ne (List.mem_singleton_self _)
-  have w₀ := f₀.writable_ne (S.metaWritable ⟨0, by simp [updateOracleMetas]⟩ rfl)
-  have o₀ := f₀.owned (a₀ ▸ hmo)
-  have l₀ := f₀.dataLen.trans (by rw [sz₀, UInt64.ofNat_toNat])
-  have mag₀ : S.slots.sPre.readU32 (AccountView.dataPtr (S.slots.slotPtr 0)) = MAGIC_MARKET := by
-    have h := (congrArg Market.magic rd).trans hMag
-    dsimp only [Market.read] at h
-    rwa [u64_add_0] at h
-  have st₀ : S.slots.sPre.readU8 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.statusOff) = STATUS_ACTIVE := by
-    have h := (congrArg Market.status rd).trans hSt
-    dsimp only [Market.read] at h
-    exact h
-  have hLenOk : decide (UInt64.ofNat ix.size ≥ 18) = true := by
-    rw [hIxSz]
-    rfl
-  have hUnp := TxForward.fwd_unpack2 S.slots PErr.aliasedAccounts (Nat.le_refl 2) (fun _ _ => rfl)
-  obtain ⟨s1, hClkCert⟩ : ∃ s1, TxExecState (fun _ => False) Kernels.getClockSlot S.slots.sPre
-      S.slots.sPre.slot s1 :=
-    ⟨_, ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
-      (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1⟩
-  have hSameM := Market.read_eq_of_memStackOr (f₀.spanValid (w := Market.size) (Nat.le_of_eq sz₀.symm))
-    hClkCert.mem (fun _ _ h => h.elim)
-  have hRd1 := hSameM.trans rd
-  have hAgree := hClkCert.mem.accMemUnchanged S.slots.ixSpanValid (fun _ _ h => h)
-  have hP1 : s1.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 1) = 5_000_000 :=
-    (serializeTx_ix_readU64 S.bounds hAgree (off := 1) (by omega)).trans hIxP
-  have hS1 : s1.readU8 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 9) = 0 :=
-    (serializeTx_ix_readU8 S.bounds hAgree (off := 9) (by omega)).trans hIxS
-  have hF1 : s1.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 10) = 0 :=
-    (serializeTx_ix_readU64 S.bounds hAgree (off := 10) (by omega)).trans hIxF
-  have hLast1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.lastOracleSlotOff) = 1 := by
-    have h := (congrArg Market.lastOracleSlot hRd1).trans hLast
-    dsimp only [Market.read] at h
-    exact h
-  have hOldP : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.markPriceOff) = 1_000_000 := by
-    have h := (congrArg Market.markPrice hRd1).trans hMark
-    dsimp only [Market.read] at h
-    exact h
-  have hOiL1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.oiLongOff) = 0 := by
-    have h := (congrArg Market.oiLong hRd1).trans hOiL
-    dsimp only [Market.read] at h
-    exact h
-  have hOiS1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.oiShortOff) = 0 := by
-    have h := (congrArg Market.oiShort hRd1).trans hOiS
-    dsimp only [Market.read] at h
-    exact h
-  have hRL1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.rawBasisLongOff) = 0 := by
-    have h := (congrArg Market.rawBasisLong hRd1).trans hRL
-    dsimp only [Market.read] at h
-    exact h
-  have hRS1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.rawBasisShortOff) = 0 := by
-    have h := (congrArg Market.rawBasisShort hRd1).trans hRS
-    dsimp only [Market.read] at h
-    exact h
-  have hKL1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.kLongOff) = K_ZERO := by
-    have h := (congrArg Market.kLong hRd1).trans hKL
-    dsimp only [Market.read] at h
-    exact h
-  have hKS1 : s1.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.kShortOff) = K_ZERO := by
-    have h := (congrArg Market.kShort hRd1).trans hKS
-    dsimp only [Market.read] at h
-    exact h
-  have hSpanM := f₀.spanValid (w := Market.size) (Nat.le_of_eq sz₀.symm)
-  have hKDisj : (AccountView.dataPtr (S.slots.slotPtr 0) + Market.kLongOff).toNat + 8 ≤
-      (AccountView.dataPtr (S.slots.slotPtr 0) + Market.kShortOff).toNat := by
-    have h1 := (hSpanM.field_noWrap (off := Market.kLongOff) (w := 8) (by decide)).1
-    have h2 := (hSpanM.field_noWrap (off := Market.kShortOff) (w := 8) (by decide)).1
-    have hKLOff : Market.kLongOff.toNat = 256 := rfl
-    have hKSOff : Market.kShortOff.toNat = 264 := rfl
-    rw [h1, h2, hKLOff, hKSOff]
-    omega
-  have hKS_after : (s1.writeU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Market.kLongOff)
-      (K_ZERO + (5_000_000 - 1_000_000) * K_SCALE)).readU64
-      (AccountView.dataPtr (S.slots.slotPtr 0) + Market.kShortOff) = K_ZERO := by
-    rw [readU64_writeU64_disjoint_span s1 _ _ _
-      (hSpanM.field_noWrap (off := Market.kLongOff) (w := 8) (by decide)).2.1
-      (hSpanM.field_noWrap (off := Market.kShortOff) (w := 8) (by decide)).2.1
-      (Or.inl hKDisj)]
-    exact hKS1
-  have hClkK : TxExecState (fun _ => False) Kernels.getClockSlot S.slots.sPre 2 s1 := by
-    have hSl : S.slots.sPre.slot = 2 := hSlotC
-    rw [hSl] at hClkCert
-    exact hClkCert
-  have hPre1 : SolanaM.require (decide (UInt64.ofNat ix.size ≥ 18)) Err.invalidInstructionData S.slots.sPre =
-      .ok () S.slots.sPre := (TxForward.fwd_require _ _ _ hLenOk).run
-  have hPre2 : (AccountView.requireSigner (S.slots.slotPtr 1)) S.slots.sPre = .ok () S.slots.sPre := by
-    unfold AccountView.requireSigner AccountView.isSigner SolanaM.require
-    simp only [Bind.bind, SolanaM.bind, pure, Pure.pure, SolanaM.pure,
-      rawLoadU8, bne_iff_ne, ne_eq, sg₁, not_false_eq_true, ↓reduceIte]
-  have hPre3 : (AccountView.requireWritable (S.slots.slotPtr 0)) S.slots.sPre = .ok () S.slots.sPre := by
-    unfold AccountView.requireWritable AccountView.isWritable SolanaM.require
-    simp only [Bind.bind, SolanaM.bind, pure, Pure.pure, SolanaM.pure,
-      rawLoadU8, bne_iff_ne, ne_eq, w₀, not_false_eq_true, ↓reduceIte]
-  have hPre4 : checkOwnedMagic (S.slots.slotPtr 0) S.slots.progIdPtr Market.size MAGIC_MARKET PErr.invalidMagic
-      S.slots.sPre = .ok () S.slots.sPre := by
-    unfold checkOwnedMagic
-    rw [bind_ok (by
-      unfold checkOwned
-      rw [bind_ok ((requireKeyEq_ok_iff _ _ _ _ _).mpr ⟨o₀, rfl⟩)]
-      unfold AccountView.dataLen SolanaM.require
-      simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-        rawLoadU64, l₀, beq_self_eq_true, ↓reduceIte]
-      rfl)]
-    unfold checkMagic AccountView.readDataU32 rawLoadU32 SolanaM.require
-    have hMag0' : S.slots.sPre.readU32 (S.slots.slotPtr 0 + ABI.accDataOffset) = MAGIC_MARKET := mag₀
-    simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-      u64_add_0, hMag0', beq_self_eq_true, ↓reduceIte]
-  have hPre5 : (do
-      let __st ← Market.get_status (AccountView.dataPtr (S.slots.slotPtr 0))
-      SolanaM.require (__st == STATUS_ACTIVE) PErr.invalidStatus) S.slots.sPre = .ok () S.slots.sPre := by
-    unfold Market.get_status loadU8 rawLoadU8 SolanaM.require
-    simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-      st₀, beq_self_eq_true, ↓reduceIte]
-  have hPre6 : Market.require_oracleAuth (AccountView.dataPtr (S.slots.slotPtr 0))
-      (AccountView.keyPtr (S.slots.slotPtr 1)) PErr.unauthorized S.slots.sPre = .ok () S.slots.sPre :=
-    (Market.require_oracleAuth_ok_iff _ _ _ _ _).mpr
-      ⟨(congrArg Market.oracleAuth rd).trans (hAuth.trans f₁.key.symm), rfl⟩
-  have hExec : ∃ t, handleUpdateOracle ACC_MEM_LO S.slots.sPre = .ok () t := by
-    unfold handleUpdateOracle Lifecycle.UpdateOracleAccs.unpack
-    rw [bind_ok (by
-      rw [bind_ok hUnp.run]
-      rfl)]
-    dsimp only [TxBuilderAuto.ixSlice]
-    rw [bind_ok hPre1, bind_ok hPre2, bind_ok hPre3, bind_ok hPre4]
-    obtain ⟨_, sA, hA1, hA2⟩ := (bind_ok_iff ..).mp hPre5
-    rw [bind_ok hA1, bind_ok hA2, bind_ok hPre6, bind_ok hClkK.run]
-    exact oracle_after_clk_ok _ _ _ hLast1 hP1 hS1 hF1 hOldP hOiL1 hOiS1 hRL1 hRS1 hKL1 hKS_after
-  obtain ⟨t, hT⟩ := hExec
-  refine ⟨t, ?_⟩
-  rw [dispatch_op_eq S hTag.1, hTag.2]
-  exact hT
-
 private abbrev oracleChain : Chain := WitnessAuto.mkChain 2 [emptyOracleMktAcct]
 private abbrev oracleMs : List TxAccMeta := updateOracleMetas abiWMktKey abiWOwnerKey
 private abbrev oracleIx : ByteArray := updateOracleIx 5_000_000 0 0
@@ -1504,6 +1114,120 @@ private theorem emptyOracleMkt_props :
     (Market.readBytes emptyOracleMktAcct.data).kShort = K_ZERO := by
   decide +kernel
 
+private theorem oracleCompute_empty_ok (a b c : UInt64) :
+    (oracleCompute ((5_000_000, 0, 0), (1, 1_000_000, a, b), (0, 0, 0, 0), (K_ZERO, K_ZERO, c)) 2).eval =
+      .ok (K_ZERO + 4_000_000 * K_SCALE, K_ZERO - 4_000_000 * K_SCALE, PREM_ZERO) := by
+  simp only [oracleCompute, oraclePremiumPure, Query.Scalar.eval_bind, Query.Scalar.require,
+    Query.Scalar.add, Query.Scalar.sub, Query.Scalar.pure, DslBranch.condScalar,
+    DslArith.checkedMul, DslArith.mulDivCeil, Pure.pure]
+  rfl
+
+private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pubkey} {ix : ByteArray}
+    {m : ChainAcct}
+    (S : LocalTxSetup c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid)
+    (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.updateOracle)
+    (hIxLen : 18 ≤ ix.size) (hP1 : byteArrayReadU64 ix 1 = 5_000_000)
+    (hP9 : byteArrayReadU64 ix 9 = 0) (hP10 : byteArrayReadU64 ix 10 = 0)
+    (hSlotC : c.slot = 2) (hAcc0 : c.acctOrEmpty mkt = m) (hOwn : m.owner = pid)
+    (hSzM : m.data.size = Market.size.toNat)
+    (hMagM : (Market.readBytes m.data).magic = MAGIC_MARKET)
+    (hStM : (Market.readBytes m.data).status = STATUS_ACTIVE)
+    (hAuthM : (Market.readBytes m.data).oracleAuth = oracleAuth)
+    (hMarkM : (Market.readBytes m.data).markPrice = 1_000_000)
+    (hSlotM : (Market.readBytes m.data).lastOracleSlot = 1)
+    (hOiLM : (Market.readBytes m.data).oiLong = 0)
+    (hOiSM : (Market.readBytes m.data).oiShort = 0)
+    (hRLM : (Market.readBytes m.data).rawBasisLong = 0)
+    (hRSM : (Market.readBytes m.data).rawBasisShort = 0)
+    (hKLM : (Market.readBytes m.data).kLong = K_ZERO)
+    (hKSM : (Market.readBytes m.data).kShort = K_ZERO) :
+    ∃ t, Percolator.Core.dispatch ACC_MEM_LO
+      (serializeTx c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid) = .ok () t := by
+  have hLen : 2 ≤ (updateOracleMetas mkt oracleAuth).length := by simp [updateOracleMetas]
+  have hRef := updateOracle_refines_dispatch c pid (updateOracleMetas mkt oracleAuth) [oracleAuth] ix
+    hLen hLen S hTag.1 hTag.2
+  have hEn : (updateOracleHandler.model
+      (Query.inputs c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid
+        (VerifiedHandler.prefixIndex 2 hLen)) c.slot).Enabled
+      (fun _ _ => False) ⟨pid, updateOracleMetas mkt oracleAuth, [oracleAuth]⟩ c.acctOrEmpty := by
+    refine (Percolator.Verify.WindDown.updateEv_enabled updateOracle_safe
+      (VerifiedHandler.prefixIndex 2 hLen) c.slot).mpr ?_
+    have hSzU : UInt64.ofNat m.data.size = Market.size := by
+      rw [hSzM]
+      rfl
+    have hRead : updateOracleHandler.read.eval
+        (Query.inputs c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid
+          (VerifiedHandler.prefixIndex 2 hLen)) =
+        .ok ((5_000_000, 0, 0),
+          (1, 1_000_000, byteArrayReadU64 m.data Market.maxMoveBpsOff.toNat,
+            byteArrayReadU64 m.data Market.fundingCfgOff.toNat),
+          (0, 0, 0, 0),
+          (K_ZERO, K_ZERO, byteArrayReadU64 m.data Market.premiumEwmaOff.toNat)) := by
+      dsimp only [updateOracleHandler, Bind.bind, Query.bind, Pure.pure, Query.pure,
+        Query.check, Query.size, Query.byte, Query.same, Query.arg, Query.word,
+        Query.Key.get, Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, Except.bind]
+      simp only [show (1 : UInt64).toNat = 1 from rfl, show (9 : UInt64).toNat = 9 from rfl,
+        show (10 : UInt64).toNat = 10 from rfl, Fin.val_zero, Fin.val_one,
+        List.getElem_cons_zero, List.getElem_cons_succ, hAcc0, hSzU]
+      simp only [Market.readBytes] at hStM hAuthM hMarkM hSlotM hOiLM hOiSM hRLM hRSM hKLM hKSM
+      simp only [hStM, hAuthM, hMarkM, hSlotM, hOiLM, hOiSM, hRLM, hRSM, hKLM, hKSM,
+        hP1, hP9, hP10, beq_self_eq_true, decide_true, ↓reduceIte]
+      rfl
+    have hCmp : (oracleCompute ((5_000_000, 0, 0),
+          (1, 1_000_000, byteArrayReadU64 m.data Market.maxMoveBpsOff.toNat,
+            byteArrayReadU64 m.data Market.fundingCfgOff.toNat),
+          (0, 0, 0, 0),
+          (K_ZERO, K_ZERO, byteArrayReadU64 m.data Market.premiumEwmaOff.toNat)) c.slot).eval =
+        .ok (K_ZERO + 4_000_000 * K_SCALE, K_ZERO - 4_000_000 * K_SCALE, PREM_ZERO) := by
+      rw [hSlotC]
+      exact oracleCompute_empty_ok _ _ _
+    have hGuarded : updateOracleHandler.toUpdateEv.read.eval
+        (Query.inputs c (updateOracleMetas mkt oracleAuth) [oracleAuth] ix pid
+          (VerifiedHandler.prefixIndex 2 hLen)) =
+        .ok ((5_000_000, 0, 0),
+          (1, 1_000_000, byteArrayReadU64 m.data Market.maxMoveBpsOff.toNat,
+            byteArrayReadU64 m.data Market.fundingCfgOff.toNat),
+          (0, 0, 0, 0),
+          (K_ZERO, K_ZERO, byteArrayReadU64 m.data Market.premiumEwmaOff.toNat)) := by
+      refine (VerifiedHandler.guardedRead_eval_ok_iff ..).mpr ⟨?_, ?_, hRead⟩
+      · intro q hq
+        simp only [updateOracleHandler, List.mem_cons, List.not_mem_nil, or_false] at hq
+        rcases hq with rfl | rfl
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+          · intro _
+            simp [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, metaIsWritable]
+          · intro hF
+            simp [marketSpec] at hF
+          · simpa [marketSpec, Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas,
+              hAcc0] using hOwn
+          · intro _
+            simp [marketSpec, Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas,
+              hAcc0, hSzU]
+          · intro _ _ hM
+            simp [marketSpec] at hM
+          · intro off val hT
+            simp only [marketSpec, Option.some.injEq, Prod.mk.injEq] at hT
+            rcases hT with ⟨rfl, rfl⟩
+            simpa [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, hAcc0,
+              Market.readBytes] using hMagM
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+          · intro hF
+            simp [signerSpec] at hF
+          · intro _
+            simp [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas]
+          · trivial
+          · intro hGt
+            simp [signerSpec] at hGt
+          · intro _ _ hM
+            simp [signerSpec] at hM
+          · intro _ _ hT
+            simp [signerSpec] at hT
+      · intro q hq
+        simp [updateOracleHandler] at hq
+    exact ⟨_, _, (updateOracleHandler.toUpdateEv.eval_ok_iff ..).mpr
+      ⟨hIxLen, _, hGuarded, _, hCmp, rfl, rfl⟩⟩
+  exact coreOk_true_iff.mp (hRef.1.mpr hEn)
+
 private theorem oracle_dispatch_ok :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx oracleChain oracleMs [abiWOwnerKey] oracleIx abiVaultPid) = .ok () t := by
@@ -1511,7 +1235,8 @@ private theorem oracle_dispatch_ok :
     emptyOracleMkt_props
   exact op4_updateOracle_empty_fwd (oracle_setup [abiWOwnerKey]) ⟨by decide, by decide⟩
     (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    rfl rfl hSzM hMagM hStM hAuthM hMarkM hSlotM hOiLM hOiSM hRLM hRSM hKLM hKSM
+    rfl (by decide +kernel)
+    hSzM hMagM hStM hAuthM hMarkM hSlotM hOiLM hOiSM hRLM hRSM hKLM hKSM
 
 theorem updateOracleAuthAndBudgetNV_proved : UpdateOracleAuthAndBudgetNV := by
   obtain ⟨t, hDisp⟩ := oracle_dispatch_ok
@@ -1519,7 +1244,7 @@ theorem updateOracleAuthAndBudgetNV_proved : UpdateOracleAuthAndBudgetNV := by
     coreOk_true_iff.mpr ⟨t, hDisp⟩
   obtain ⟨mkt, auth, rest, m0, m', hMs, hm0, _, _, _, _, _, _, _, hm',
     hMark, hSlot, hPrem, _⟩ :=
-    updateOracleAuthAndBudget_proved oracleChain abiVaultPid oracleMs [abiWOwnerKey] oracleIx
+    updateOracleAuthAndBudget_proved.2 oracleChain abiVaultPid oracleMs [abiWOwnerKey] oracleIx
       (oracle_setup [abiWOwnerKey]) oracle_live (by decide) (by decide) hOk
   simp only [oracleMs, updateOracleMetas, List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl⟩ := hMs
@@ -1571,16 +1296,21 @@ theorem createMarketInitAndDexId_proved : CreateMarketInitAndDexId := by
       { Dex.readBytes d0.data with nextMarketId := (Dex.readBytes d0.data).nextMarketId + 1 } :=
     hdRead.trans dexR
   have hMOwnPid : m0.owner = pid := by
-    unfold handleCreateMarket at hRun
+    rw [Percolator.Verify.CreateMarketDslSpec.handleCreateMarket_eq] at hRun
     obtain ⟨⟨_, _, _, _, _, _⟩, _, ⟨rfl, b2, rfl, rfl, rfl, rfl, rfl, rfl⟩, hRun2⟩ :=
       via hRun (Lifecycle.CreateMarketAccs.unpack_sound S.bounds)
     dsimp only at hRun2
-    svm_peel_step hRun2
-    obtain ⟨⟨⟩, _, ⟨_, rfl⟩, hRun2⟩ := via hRun2 (b2.tx.lift_checkWritable (b2.allNonDup 0))
-    obtain ⟨⟨⟩, _, ⟨rfl, _, _, _, _, _, _⟩, hRun2⟩ :=
-      via hRun2 (b2.tx.lift_checkOwnedMagic (b2.allNonDup 0) (by decide))
-    obtain ⟨⟨⟩, _, ⟨rfl, _, aM', hM', hMOwn, _, _, _⟩, _⟩ :=
-      via hRun2 (freshChecked (hCpi := defaultCpiHandler) b2.tx (b2.allNonDup 1) (by decide))
+    obtain ⟨⟨⟩, _, hVal, _⟩ := (bind_ok_iff ..).mp hRun2
+    have hSpPre : b2.tx.sPre.stackSp = STACK_MEM_HI := rfl
+    obtain ⟨_, _, _, _, _, _, hMktOwn, hMktSz, hMktMag, _⟩ :=
+      Percolator.Verify.CreateMarketDslSpec.createMarketValidate_spec (b2.tx.slotPtr 0) (b2.tx.slotPtr 1)
+        (b2.tx.slotPtr 2) (b2.tx.slotPtr 3) b2.tx.ixSlice b2.tx.progIdPtr b2.tx.sPre _
+        (hSpPre.symm ▸ by decide : 8 ≤ b2.tx.sPre.stackSp.toNat)
+        (hSpPre.symm ▸ Nat.le_refl _ : b2.tx.sPre.stackSp.toNat ≤ STACK_MEM_HI.toNat) hVal
+    rw [u64_add_0] at hMktMag
+    obtain ⟨aM', hM', hMOwn, _, _, _⟩ := b2.tx.unpack_owned_magic_slot_of_agree
+      (s := b2.tx.sPre) (b2.allNonDup 1) (by decide) (fun _ _ => rfl)
+      (hMktOwn.trans b2.tx.lift_progId) hMktSz hMktMag
     cases Option.some.inj (hm0.symm.trans hM')
     exact hMOwn
   have hLen : 4 ≤ ms.length := b.tx.hLen
@@ -1611,321 +1341,23 @@ theorem createMarketRejectsBadParams_proved : CreateMarketRejectsBadParams := by
     rw [dispatch_op_eq S hPos, hOp] at hDisp
     exact hDisp
   rcases hBad with hShort | hInit
-  · unfold handleCreateMarket at hRun
+  · rw [Percolator.Verify.CreateMarketDslSpec.handleCreateMarket_eq] at hRun
     obtain ⟨⟨_, _, _, _, _, _⟩, _, ⟨rfl, b, rfl, rfl, rfl, rfl, rfl, rfl⟩, hRun⟩ :=
       via hRun (Lifecycle.CreateMarketAccs.unpack_sound S.bounds)
-    obtain ⟨hLen, _⟩ := Verify.bind_require_ok hRun
-    have hGe : 81 ≤ ix.size := by
-      have hl : 81 ≤ UInt64.ofNat ix.size := of_decide_eq_true hLen
-      exact Nat.le_trans (UInt64.le_iff_toNat_le.mp hl) (Nat.mod_le ..)
+    dsimp only at hRun
+    obtain ⟨⟨⟩, _, hVal, _⟩ := (bind_ok_iff ..).mp hRun
+    have hSpPre : b.tx.sPre.stackSp = STACK_MEM_HI := rfl
+    obtain ⟨hLen, _⟩ :=
+      Percolator.Verify.CreateMarketDslSpec.createMarketValidate_spec (b.tx.slotPtr 0) (b.tx.slotPtr 1)
+        (b.tx.slotPtr 2) (b.tx.slotPtr 3) b.tx.ixSlice b.tx.progIdPtr b.tx.sPre _
+        (hSpPre.symm ▸ by decide : 8 ≤ b.tx.sPre.stackSp.toNat)
+        (hSpPre.symm ▸ Nat.le_refl _ : b.tx.sPre.stackSp.toNat ≤ STACK_MEM_HI.toNat) hVal
+    have hGe : 81 ≤ ix.size := Nat.le_trans (UInt64.le_iff_toNat_le.mp hLen) (Nat.mod_le ..)
     omega
   · obtain ⟨b, _, m0, _, hm0, _, _, hUninit, _⟩ := createMarket_effect S.bounds hRun
     have hAcc : c.acctOrEmpty mkt.key = m0 := AgaveAuto.acctOrEmpty_eq_of_lookup hm0
     rw [hAcc] at hInit
     exact hInit hUninit
-
-private theorem createMarket_tail_ok (dData mData dexKey authKey ixPtr : Ptr)
-    (ixLen : UInt64) (s : SvmState) (sZ : SvmState)
-    (hLen81 : ixLen = 81)
-    (hR1 : s.readU64 (ixPtr + 1) = 1_000_000)
-    (hR9 : s.readU64 (ixPtr + 9) = 2000)
-    (hR17 : s.readU64 (ixPtr + 17) = 1000)
-    (hR25 : s.readU64 (ixPtr + 25) = 100)
-    (hR33 : s.readU64 (ixPtr + 33) = 0)
-    (hR41 : s.readU64 (ixPtr + 41) = 100)
-    (hR49 : s.readU64 (ixPtr + 49) = 1_000_000)
-    (hR65 : s.readU64 (ixPtr + 65) = 100)
-    (hR73 : s.readU64 (ixPtr + 73) = 1000)
-    (hMid0 : s.readU64 (dData + Dex.nextMarketIdOff) = 0)
-    (hZeroOk : zeroWordsRun mData (Market.size >>> 3)
-      (s.writeU64 (dData + Dex.nextMarketIdOff) 1) = .ok () sZ)
-    (hZSp : sZ.stackSp = STACK_MEM_HI) :
-    ∃ t, (do
-      let initPrice ← loadU64 ixPtr 1
-      let imBps ← loadU64 ixPtr 9
-      let mmBps ← loadU64 ixPtr 17
-      let liqFeeBps ← loadU64 ixPtr 25
-      let tradeFeeBps ← loadU64 ixPtr 33
-      let maxMoveBps ← loadU64 ixPtr 41
-      let maxOi ← loadU64 ixPtr 49
-      let maxStaleness ← loadU64 ixPtr 65
-      let minMm ← loadU64 ixPtr 73
-      let fundingCfg ← if ixLen >= 121 then loadU64 ixPtr 113 else pure 0
-      let maxFrontBps ← if ixLen >= 123 then loadU16 ixPtr 121 else pure 0
-      SolanaM.require (minMm > 0) PErr.invalidParams
-      SolanaM.require (maxFrontBps.toUInt64 <= BPS_DEN) PErr.invalidParams
-      if tradeFeeBps > 0 then
-        SolanaM.require (ixLen >= 113) PErr.invalidParams
-        SolanaM.require (!(← Kernels.pubkeyIsZero (ixPtr + 81))) PErr.invalidParams
-      SolanaM.require (initPrice > 0 && initPrice <= MAX_PRICE) PErr.invalidParams
-      SolanaM.require (maxStaleness >= 1 && maxStaleness <= MAX_STALENESS) PErr.invalidParams
-      SolanaM.require (mmBps > 0 && mmBps < imBps && imBps <= BPS_DEN) PErr.invalidParams
-      SolanaM.require (liqFeeBps <= mmBps && maxMoveBps <= 1500) PErr.invalidParams
-      let k5MoveBps := 5 * maxMoveBps + (maxMoveBps * maxMoveBps * 12 + 9999) / 10000
-      let liqAtP5 := liqFeeBps + (liqFeeBps * k5MoveBps + 9999) / 10000
-      SolanaM.require ((← checkedAdd64 k5MoveBps liqAtP5) <= mmBps &&
-                       (← checkedAdd64 mmBps maxMoveBps) <= imBps) PErr.invalidParams
-      SolanaM.require (tradeFeeBps <= 1000 && maxOi > 0 && maxOi <= MAX_OI) PErr.invalidParams
-      checkFundingCfg fundingCfg
-      let initNot ← Math.mulDiv64Ceil maxOi initPrice POS_SCALE
-      SolanaM.require (initNot <= MAX_MKT_NOTIONAL) PErr.invalidParams
-      let mid ← Dex.get_nextMarketId dData
-      Dex.set_nextMarketId dData (← checkedAdd64 mid 1)
-      zeroWordsRun mData (Market.size >>> 3)
-      Market.set_magic mData MAGIC_MARKET
-      Market.set_status mData STATUS_ACTIVE
-      Market.set_maxFrontBps mData maxFrontBps
-      Market.set_marketId mData mid
-      Market.copy_dex mData dexKey
-      Market.copy_oracleAuth mData authKey
-      Market.set_markPrice mData initPrice
-      Market.set_lastOracleSlot mData (← Kernels.getClockSlot)
-      Market.set_maxStaleness mData maxStaleness
-      Market.set_imBps mData imBps
-      Market.set_mmBps mData mmBps
-      Market.set_liqFeeBps mData liqFeeBps
-      Market.set_tradeFeeBps mData tradeFeeBps
-      Market.set_maxMoveBps mData maxMoveBps
-      Market.set_maxOi mData maxOi
-      Market.set_adlLong mData ADL_ONE
-      Market.set_adlShort mData ADL_ONE
-      Market.set_kLong mData K_ZERO
-      Market.set_kShort mData K_ZERO
-      Market.set_minMm mData minMm
-      if ixLen >= 113 then
-        Market.copy_rewardRecipient mData (ixPtr + 81)
-      Market.set_fundingCfg mData fundingCfg
-      Market.set_premiumEwma mData PREM_ZERO
-      if ixLen >= 155 then
-        Market.copy_insuranceAuth mData (ixPtr + 123)
-      if ixLen >= 187 then
-        Market.copy_bufferAuth mData (ixPtr + 155)) s = .ok () t := by
-  subst hLen81
-  rw [bind_ok (show loadU64 ixPtr 1 s = .ok 1_000_000 s from congrArg (fun v => SvmStep.ok v s) hR1)]
-  rw [bind_ok (show loadU64 ixPtr 9 s = .ok 2000 s from congrArg (fun v => SvmStep.ok v s) hR9)]
-  rw [bind_ok (show loadU64 ixPtr 17 s = .ok 1000 s from congrArg (fun v => SvmStep.ok v s) hR17)]
-  rw [bind_ok (show loadU64 ixPtr 25 s = .ok 100 s from congrArg (fun v => SvmStep.ok v s) hR25)]
-  rw [bind_ok (show loadU64 ixPtr 33 s = .ok 0 s from congrArg (fun v => SvmStep.ok v s) hR33)]
-  rw [bind_ok (show loadU64 ixPtr 41 s = .ok 100 s from congrArg (fun v => SvmStep.ok v s) hR41)]
-  rw [bind_ok (show loadU64 ixPtr 49 s = .ok 1_000_000 s from congrArg (fun v => SvmStep.ok v s) hR49)]
-  rw [bind_ok (show loadU64 ixPtr 65 s = .ok 100 s from congrArg (fun v => SvmStep.ok v s) hR65)]
-  rw [bind_ok (show loadU64 ixPtr 73 s = .ok 1000 s from congrArg (fun v => SvmStep.ok v s) hR73)]
-  simp -zeta only [
-    ite_eq_right (by decide : ¬ ((81 : UInt64) ≥ 121)),
-    ite_eq_right (by decide : ¬ ((81 : UInt64) ≥ 123)),
-    ite_eq_right (by decide : ¬ ((0 : UInt64) > 0)),
-    ite_eq_right (by decide : ¬ ((81 : UInt64) ≥ 113)),
-    ite_eq_right (by decide : ¬ ((81 : UInt64) ≥ 155)),
-    ite_eq_right (by decide : ¬ ((81 : UInt64) ≥ 187))]
-  dsimp only
-  rw [bind_ok (show (pure (0 : UInt64) : SolanaM UInt64) s = .ok 0 s from rfl)]
-  rw [bind_ok (show (pure (0 : UInt16) : SolanaM UInt16) s = .ok 0 s from rfl)]
-  rw [bind_ok (req_ok (by decide : decide ((1000 : UInt64) > 0) = true))]
-  rw [bind_ok (req_ok (by decide : decide ((0 : UInt16).toUInt64 ≤ BPS_DEN) = true))]
-  rw [bind_ok (req_ok (by decide :
-    (decide ((1_000_000 : UInt64) > 0) && decide ((1_000_000 : UInt64) ≤ MAX_PRICE)) = true))]
-  rw [bind_ok (req_ok (by decide :
-    (decide ((100 : UInt64) ≥ 1) && decide ((100 : UInt64) ≤ MAX_STALENESS)) = true))]
-  rw [bind_ok (req_ok (by decide :
-    (decide ((1000 : UInt64) > 0) && decide ((1000 : UInt64) < 2000) &&
-     decide ((2000 : UInt64) ≤ BPS_DEN)) = true))]
-  rw [bind_ok (req_ok (by decide :
-    (decide ((100 : UInt64) ≤ 1000) && decide ((100 : UInt64) ≤ 1500)) = true))]
-  have hAdd1 : checkedAdd64 (5 * 100 + (100 * 100 * 12 + 9999) / 10000)
-      (100 + (100 * (5 * 100 + (100 * 100 * 12 + 9999) / 10000) + 9999) / 10000) s =
-      .ok ((5 * 100 + (100 * 100 * 12 + 9999) / 10000) +
-        (100 + (100 * (5 * 100 + (100 * 100 * 12 + 9999) / 10000) + 9999) / 10000)) s := by
-    unfold checkedAdd64
-    rw [bind_ok (req_ok (by decide))]
-    rfl
-  have hAdd2 : checkedAdd64 1000 100 s = .ok (1000 + 100) s := by
-    unfold checkedAdd64
-    rw [bind_ok (req_ok (by decide))]
-    rfl
-  rw [bind_ok hAdd1, bind_ok hAdd2]
-  rw [bind_ok (req_ok (by decide))]
-  rw [bind_ok (req_ok (by decide :
-    (decide ((0 : UInt64) ≤ 1000) && decide ((1_000_000 : UInt64) > 0) &&
-     decide ((1_000_000 : UInt64) ≤ MAX_OI)) = true))]
-  rw [bind_ok (show checkFundingCfg 0 s = .ok () s from rfl)]
-  have hMulPure : Math.mulDiv64Ceil 1_000_000 1_000_000 POS_SCALE s = .ok 1_000_000 s :=
-    mulDiv64Ceil_small 1_000_000 1_000_000 POS_SCALE 1_000_000 s (by decide) ⟨by decide, by decide⟩
-      (by decide) (by decide) (by decide)
-  rw [bind_ok hMulPure]
-  rw [bind_ok (req_ok (by decide : decide ((1_000_000 : UInt64) ≤ MAX_MKT_NOTIONAL) = true))]
-  rw [bind_ok (show Dex.get_nextMarketId dData s = .ok 0 s from congrArg (fun v => SvmStep.ok v s) hMid0)]
-  have hAdd3 : checkedAdd64 0 1 s = .ok 1 s := by
-    unfold checkedAdd64
-    rw [bind_ok (req_ok (by decide))]
-    rfl
-  rw [bind_ok hAdd3]
-  rw [bind_ok (show Dex.set_nextMarketId dData 1 s =
-    .ok () (s.writeU64 (dData + Dex.nextMarketIdOff) 1) from rfl)]
-  rw [bind_ok hZeroOk]
-  have hPre7 : ∃ sPreClk, (do
-      Market.set_magic mData MAGIC_MARKET
-      Market.set_status mData STATUS_ACTIVE
-      Market.set_maxFrontBps mData 0
-      Market.set_marketId mData 0
-      Market.copy_dex mData dexKey
-      Market.copy_oracleAuth mData authKey
-      Market.set_markPrice mData 1_000_000) sZ = .ok () sPreClk ∧
-      sPreClk.stackSp = STACK_MEM_HI := ⟨_, rfl, hZSp⟩
-  obtain ⟨sPreClk, hPre7Run, hPreClkSp⟩ := hPre7
-  obtain ⟨_, s1, h1, hr⟩ := (bind_ok_iff ..).mp hPre7Run
-  obtain ⟨_, s2, h2, hr⟩ := (bind_ok_iff ..).mp hr
-  obtain ⟨_, s3, h3, hr⟩ := (bind_ok_iff ..).mp hr
-  obtain ⟨_, s4, h4, hr⟩ := (bind_ok_iff ..).mp hr
-  obtain ⟨_, s5, h5, hr⟩ := (bind_ok_iff ..).mp hr
-  obtain ⟨_, s6, h6, h7⟩ := (bind_ok_iff ..).mp hr
-  rw [bind_ok h1, bind_ok h2, bind_ok h3, bind_ok h4, bind_ok h5, bind_ok h6, bind_ok h7]
-  have hRoom : MathSpecs.StackRoom sPreClk 41 := by
-    unfold MathSpecs.StackRoom
-    rw [hPreClkSp]
-    exact ⟨by decide, Nat.le_refl _⟩
-  have hAl : sPreClk.stackSp.toNat % 8 = 0 := by
-    rw [hPreClkSp]
-    decide
-  obtain ⟨sClk, hClkRun⟩ : ∃ sClk, Kernels.getClockSlot sPreClk = .ok sPreClk.slot sClk :=
-    ⟨_, ((fwd_clock_of Core.Kernels.getClockSlot) sPreClk hRoom hAl).1.run⟩
-  rw [bind_ok hClkRun]
-  exact ⟨_, rfl⟩
-
-private theorem op2_createMarket_fwd {c : Chain} {dex mkt mint oracleAuth pid : Pubkey}
-    {ix : ByteArray} {d m : ChainAcct}
-    (S : LocalTxSetup c (createMarketMetas dex mkt mint oracleAuth) [] ix pid)
-    (hTag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.createMarket)
-    (hIxSz : ix.size = 81)
-    (hIx1 : byteArrayReadU64 ix 1 = 1_000_000)
-    (hIx9 : byteArrayReadU64 ix 9 = 2000)
-    (hIx17 : byteArrayReadU64 ix 17 = 1000)
-    (hIx25 : byteArrayReadU64 ix 25 = 100)
-    (hIx33 : byteArrayReadU64 ix 33 = 0)
-    (hIx41 : byteArrayReadU64 ix 41 = 100)
-    (hIx49 : byteArrayReadU64 ix 49 = 1_000_000)
-    (hIx65 : byteArrayReadU64 ix 65 = 100)
-    (hIx73 : byteArrayReadU64 ix 73 = 1000)
-    (hd : c.accts dex = some d) (hdo : d.owner = pid) (hds : d.data.size = Dex.size.toNat)
-    (hdm : (Dex.readBytes d.data).magic = MAGIC_DEX)
-    (hdq : (Dex.readBytes d.data).quoteMint = mint)
-    (hMid : (Dex.readBytes d.data).nextMarketId = 0)
-    (hm : c.accts mkt = some m) (hmo : m.owner = pid) (hms : m.data.size = Market.size.toNat)
-    (hmm : byteArrayReadU32 m.data 0 = 0) :
-    ∃ t, Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTx c (createMarketMetas dex mkt mint oracleAuth) [] ix pid) = .ok () t := by
-  have f₀ := S.facts 0 (by simp [createMarketMetas])
-  have f₁ := S.facts 1 (by simp [createMarketMetas])
-  have f₂ := S.facts 2 (by simp [createMarketMetas])
-  have a₀ : S.slots.acct ⟨0, by simp [createMarketMetas]⟩ = d := acct_of_lookup hd
-  have a₁ : S.slots.acct ⟨1, by simp [createMarketMetas]⟩ = m := acct_of_lookup hm
-  have sz₀ : (S.slots.acct ⟨0, by simp [createMarketMetas]⟩).data.size = Dex.size.toNat := a₀ ▸ hds
-  have sz₁ : (S.slots.acct ⟨1, by simp [createMarketMetas]⟩).data.size = Market.size.toNat := a₁ ▸ hms
-  have rd₀ := (f₀.readStruct (svm_codec Dex) (Nat.le_of_eq sz₀.symm)).trans
-    (congrArg Dex.readBytes (congrArg ChainAcct.data a₀))
-  have w₀ := f₀.writable_ne (S.metaWritable ⟨0, by simp [createMarketMetas]⟩ rfl)
-  have w₁ := f₁.writable_ne (S.metaWritable ⟨1, by simp [createMarketMetas]⟩ rfl)
-  have o₀ := f₀.owned (a₀ ▸ hdo)
-  have o₁ := f₁.owned (a₁ ▸ hmo)
-  have l₀ := f₀.dataLen.trans (by rw [sz₀, UInt64.ofNat_toNat])
-  have l₁ := f₁.dataLen.trans (by rw [sz₁, UInt64.ofNat_toNat])
-  have mag₀ : S.slots.sPre.readU32 (AccountView.dataPtr (S.slots.slotPtr 0)) = MAGIC_DEX := by
-    rw [← u64_add_0 (AccountView.dataPtr (S.slots.slotPtr 0))]
-    exact (congrArg Dex.magic rd₀).trans hdm
-  have mag₁ : S.slots.sPre.readU32 (AccountView.dataPtr (S.slots.slotPtr 1)) = 0 := by
-    have h := f₁.readU32 0 (Nat.le_trans (by decide) (Nat.le_of_eq sz₁.symm))
-    rw [u64_add_0, a₁] at h
-    exact h.trans hmm
-  have hLen81 : UInt64.ofNat ix.size = 81 := by
-    rw [hIxSz]
-    rfl
-  have hLen81Ge : decide (UInt64.ofNat ix.size ≥ 81) = true := by
-    rw [hLen81]
-    rfl
-  have hUnp := TxForward.fwd_unpack4 S.slots PErr.aliasedAccounts (Nat.le_refl 4) (fun _ _ => rfl)
-  have hR1 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 1) = 1_000_000 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 1) (by omega)).trans hIx1
-  have hR9 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 9) = 2000 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 9) (by omega)).trans hIx9
-  have hR17 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 17) = 1000 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 17) (by omega)).trans hIx17
-  have hR25 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 25) = 100 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 25) (by omega)).trans hIx25
-  have hR33 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 33) = 0 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 33) (by omega)).trans hIx33
-  have hR41 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 41) = 100 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 41) (by omega)).trans hIx41
-  have hR49 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 49) = 1_000_000 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 49) (by omega)).trans hIx49
-  have hR65 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 65) = 100 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 65) (by omega)).trans hIx65
-  have hR73 : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 73) = 1000 :=
-    (serializeTx_ix_readU64 S.bounds (fun _ _ => rfl) (off := 73) (by omega)).trans hIx73
-  have hMid0 : S.slots.sPre.readU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Dex.nextMarketIdOff) = 0 :=
-    (congrArg Dex.nextMarketId rd₀).trans hMid
-  let sSet := S.slots.sPre.writeU64 (AccountView.dataPtr (S.slots.slotPtr 0) + Dex.nextMarketIdOff) 1
-  obtain ⟨⟨⟩, sZ, hZCert, hZSp⟩ := fwd_zeroWords (AccountView.dataPtr (S.slots.slotPtr 1)) 0
-    (Market.size >>> 3) sSet (f₁.spanValid (w := Market.size) (Nat.le_of_eq sz₁.symm)).2
-  have hStep1 : SolanaM.require (decide (UInt64.ofNat ix.size ≥ 81)) Err.invalidInstructionData S.slots.sPre =
-      .ok () S.slots.sPre := req_ok hLen81Ge
-  have hStep2 : (AccountView.requireWritable (S.slots.slotPtr 0)) S.slots.sPre = .ok () S.slots.sPre := by
-    unfold AccountView.requireWritable AccountView.isWritable SolanaM.require
-    simp only [Bind.bind, SolanaM.bind, pure, Pure.pure, SolanaM.pure,
-      rawLoadU8, bne_iff_ne, ne_eq, w₀, not_false_eq_true, ↓reduceIte]
-  have hStep3 : checkOwnedMagic (S.slots.slotPtr 0) S.slots.progIdPtr Dex.size MAGIC_DEX PErr.invalidMagic
-      S.slots.sPre = .ok () S.slots.sPre := by
-    unfold checkOwnedMagic
-    rw [bind_ok (by
-      unfold checkOwned
-      rw [bind_ok ((requireKeyEq_ok_iff _ _ _ _ _).mpr ⟨o₀, rfl⟩)]
-      unfold AccountView.dataLen SolanaM.require
-      simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-        rawLoadU64, l₀, beq_self_eq_true, ↓reduceIte]
-      rfl)]
-    unfold checkMagic AccountView.readDataU32 rawLoadU32 SolanaM.require
-    have hMag0' : S.slots.sPre.readU32 (S.slots.slotPtr 0 + ABI.accDataOffset) = MAGIC_DEX := mag₀
-    simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-      u64_add_0, hMag0', beq_self_eq_true, ↓reduceIte]
-  have hStep4 : (simplePrivate% checkFreshAccount) (S.slots.slotPtr 1) S.slots.progIdPtr Market.size
-      S.slots.sPre = .ok () S.slots.sPre := by
-    change (do
-      AccountView.requireWritable (S.slots.slotPtr 1)
-      checkOwned (S.slots.slotPtr 1) S.slots.progIdPtr Market.size
-      checkUninitErr (S.slots.slotPtr 1)) S.slots.sPre = .ok () S.slots.sPre
-    rw [bind_ok (by
-      unfold AccountView.requireWritable AccountView.isWritable SolanaM.require
-      simp only [Bind.bind, SolanaM.bind, pure, Pure.pure, SolanaM.pure,
-        rawLoadU8, bne_iff_ne, ne_eq, w₁, not_false_eq_true, ↓reduceIte]
-      rfl)]
-    rw [bind_ok (by
-      unfold checkOwned
-      rw [bind_ok ((requireKeyEq_ok_iff _ _ _ _ _).mpr ⟨o₁, rfl⟩)]
-      unfold AccountView.dataLen SolanaM.require
-      simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-        rawLoadU64, l₁, beq_self_eq_true, ↓reduceIte]
-      rfl)]
-    unfold checkUninitErr checkMagic AccountView.readDataU32 rawLoadU32 SolanaM.require
-    have hMag1' : S.slots.sPre.readU32 (S.slots.slotPtr 1 + ABI.accDataOffset) = 0 := mag₁
-    simp only [Bind.bind, SolanaM.bind, SolanaM.pure,
-      u64_add_0, hMag1', beq_self_eq_true, ↓reduceIte]
-  have hStep5 : Dex.require_quoteMint (AccountView.dataPtr (S.slots.slotPtr 0))
-      (AccountView.keyPtr (S.slots.slotPtr 2)) PErr.mintMismatch S.slots.sPre = .ok () S.slots.sPre :=
-    (Dex.require_quoteMint_ok_iff _ _ _ _ _).mpr ⟨(congrArg Dex.quoteMint rd₀).trans (hdq.trans f₂.key.symm), rfl⟩
-  have hExec : ∃ t, handleCreateMarket ACC_MEM_LO S.slots.sPre = .ok () t := by
-    unfold handleCreateMarket Lifecycle.CreateMarketAccs.unpack
-    rw [bind_ok (by
-      rw [bind_ok hUnp.run]
-      rfl)]
-    dsimp only [TxBuilderAuto.ixSlice]
-    rw [bind_ok hStep1, bind_ok hStep2, bind_ok hStep3, bind_ok hStep4, bind_ok hStep5]
-    exact createMarket_tail_ok (AccountView.dataPtr (S.slots.slotPtr 0))
-      (AccountView.dataPtr (S.slots.slotPtr 1)) (AccountView.keyPtr (S.slots.slotPtr 0))
-      (AccountView.keyPtr (S.slots.slotPtr 3)) (afterAccsPtr ACC_MEM_LO S.slots.specs + 8)
-      (UInt64.ofNat ix.size) S.slots.sPre sZ hLen81
-      hR1 hR9 hR17 hR25 hR33 hR41 hR49 hR65 hR73 hMid0 hZCert.run hZSp.1
-  obtain ⟨t, hT⟩ := hExec
-  refine ⟨t, ?_⟩
-  rw [dispatch_op_eq S hTag.1, hTag.2]
-  exact hT
 
 private abbrev cmAccts : List ChainAcct := [openDexAcct, freshMktAcct, abiMintAcct]
 private abbrev cmChain : Chain := WitnessAuto.mkChain 10 cmAccts
@@ -1950,21 +1382,31 @@ private theorem cm_live : Live cmChain cmMs := by
         decide
       · cases hA
 
-private theorem freshMkt_size : freshMktAcct.data.size = Market.size.toNat := by
-  simp [freshMktAcct, ByteArray.size, Array.size_replicate]
-
 private theorem freshMkt_magic0 : byteArrayReadU32 freshMktAcct.data 0 = 0 :=
   byteArrayReadU32_replicate_zero Market.size.toNat 0
 
+private theorem dispatch_createMarket_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = IxOp.createMarket) :
+    Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
+      handleCreateMarket ACC_MEM_LO (serializeTx c ms sg ix pid) := by
+  rw [dispatch_op_eq S hPos, hOp]
+  rfl
+
+private theorem cm_handle_ok :
+    Contract.succeeded (handleCreateMarket ACC_MEM_LO
+      (serializeTx cmChain cmMs [] validCreateMarketIx abiVaultPid)) = true := by
+  decide +kernel
+
 private theorem cm_dispatch_ok :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTx cmChain cmMs [] validCreateMarketIx abiVaultPid) = .ok () t :=
-  op2_createMarket_fwd (cm_setup validCreateMarketIx (by decide)) ⟨by decide, by decide⟩
-    (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by decide +kernel)
-    rfl rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    rfl rfl freshMkt_size freshMkt_magic0
+      (serializeTx cmChain cmMs [] validCreateMarketIx abiVaultPid) = .ok () t := by
+  have hOk : coreOk cmChain abiVaultPid cmMs [] validCreateMarketIx = true := by
+    have hEq := dispatch_createMarket_eq (cm_setup validCreateMarketIx (by decide)) (by decide) (by decide)
+    unfold coreOk
+    rw [hEq]
+    exact cm_handle_ok
+  exact coreOk_true_iff.mp hOk
 
 theorem createMarketInitAndDexIdNV_proved : CreateMarketInitAndDexIdNV := by
   obtain ⟨t, hDisp⟩ := cm_dispatch_ok

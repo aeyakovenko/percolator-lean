@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Impl.SimpleOpsDsl
+import Percolator.Core.Impl.AdminOpsDsl
 
 /-!
 # Percolator.Core.Audit.AdminAndOracle
@@ -113,6 +114,7 @@ def InitPortfolioRejectsUnsigned : Prop :=
     owner.key ∉ sg → coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 def UpdateOracleAuthAndBudget : Prop :=
+  RefinesEv IxOp.updateOracle updateOracleHandler Chain.slot ∧
   ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.updateOracle → coreOk c pid ms sg ix = true →
     ∃ mkt oracleAuth rest m0 m', ms = mkt :: oracleAuth :: rest ∧ c.accts mkt.key = some m0 ∧

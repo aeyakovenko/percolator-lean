@@ -16,6 +16,7 @@ import LeanSVM.Verify.TypedTrail
 import Percolator.TypedAccounts
 import Percolator.Core.Kernels
 import Percolator.Core.Impl.LiquidateDsl
+import Percolator.Core.Impl.AdminOpsDsl
 
 namespace Percolator.Core.TradeAndLiqOps
 
@@ -188,7 +189,7 @@ def handleLiquidate (input : Ptr) : SolanaM Unit :=
   Impl.handleLiquidateDsl input
 
 def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
-  let (dex, mkt, pfl, _, progId) ← DexMarketPortfolioAccs.unpack input
+  let (dex, mkt, pfl, ix, progId) ← DexMarketPortfolioAccs.unpack input
   checkDexMarketPortfolio dex mkt pfl progId
   let dData := AccountView.dataPtr dex
   let mData := AccountView.dataPtr mkt
@@ -223,51 +224,37 @@ def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
     storeU64 freshCtx 32 tc
     checkAllLegsFreshLoop fData freshCtx curSlot 0 false
 
-  if side == SIDE_LONG then
-    closeSingleLegSide mData Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawB (st == STATUS_WINDDOWN)
-  else
-    closeSingleLegSide mData Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawB (st == STATUS_WINDDOWN)
-
-  Leg.set_side lp SIDE_FLAT
-  Leg.set_rawBasis lp 0
-  let _ ← Market.sub_activeLegs mData 1
+  unroll_branch
+    [Impl.clearDeadLegCloseHandler, Impl.clearCloseCompute, Impl.matchLegAt2, Impl.findLegIdx2,
+      LeanSVM.Verify.DslLoop.findMapList, LeanSVM.Verify.DslLoop.queryFail,
+      LeanSVM.Verify.Query.branch,
+      LeanSVM.Verify.DslMultiWrite.VerifiedHandlerNEv.run,
+      LeanSVM.Verify.DslMultiWrite.VerifiedHandlerNEv.toUpdateNEv,
+      LeanSVM.Verify.DslMultiWrite.UpdateNEv.run,
+      LeanSVM.Verify.DslMultiWrite.wordStoresN]
+    (Impl.clearDeadLegCloseHandler.run (pure st.toUInt64)
+      ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩)
   syncLegMargins mData fData slotIdx curSlot
   freeLegIfEmpty fData slotIdx
 
 /-! ### Op 17 (`ClaimResolved`): Settle Resolved Market PnL into Portfolio Capital -/
 
 def handleClaimResolved (input : Ptr) : SolanaM Unit := do
-  let (dex, mkt, pfl, _, progId) ← DexMarketPortfolioAccs.unpack input
-  checkDexMarketPortfolio dex mkt pfl progId
-  let dData := AccountView.dataPtr dex
-  let mData := AccountView.dataPtr mkt
-  let fData := AccountView.dataPtr pfl
-  Market.require_dex mData (AccountView.keyPtr dex) PErr.dexMismatch
-  PortfolioHeader.require_dex fData (AccountView.keyPtr dex) PErr.dexMismatch
-
-  SolanaM.require ((← Market.get_status mData) == STATUS_RESOLVED) PErr.invalidStatus
-  let mid ← Market.get_marketId mData
-  let slotIdx ← findLegLoop fData mid 0
-  SolanaM.require (slotIdx < MAX_LEGS) PErr.legNotFound
-  let lp := legPtrAt fData slotIdx
-  Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
-  SolanaM.require ((← Leg.get_side lp) == SIDE_FLAT && (← Leg.get_rawBasis lp) == 0) PErr.nonzeroOi
-
-  let posPnl ← Leg.get_posPnl lp
-  let resNum ← Market.get_resolvedNum mData
-  let resDen ← Market.get_resolvedDen mData
-  let pay ← if resDen == 0 || posPnl == 0 then pure 0 else mulDiv64 posPnl resNum resDen
-  if pay > 0 then
-    let _ ← Market.sub_realizedPool mData pay
-    let _ ← Dex.sub_totalResidual dData pay
-    let _ ← PortfolioHeader.add_capital fData pay
-    let _ ← Dex.add_totalCapital dData pay
-  if posPnl > 0 then
-    let _ ← Market.sub_totalPosPnl mData posPnl
-
-  Leg.set_posPnl lp 0
-  freeLegIfEmpty fData slotIdx
-  sweepResolvedDust dData mData
+  let (dex, mkt, pfl, ix, progId) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
+  unroll_branch
+    [Impl.claimPayoutHandler, Impl.claimCompute, Impl.dexSpec, Impl.marketSpec,
+      Impl.portfolioSpec, Impl.matchLegAt, Impl.findLegIdx3,
+      LeanSVM.Verify.DslLoop.findMapList, LeanSVM.Verify.DslLoop.queryFail,
+      LeanSVM.Verify.Query.branch,
+      LeanSVM.Verify.DslMultiWrite.VerifiedHandlerNEv.run,
+      LeanSVM.Verify.DslMultiWrite.VerifiedHandlerNEv.toUpdateNEv,
+      LeanSVM.Verify.DslMultiWrite.UpdateNEv.run,
+      LeanSVM.Verify.DslMultiWrite.wordStoresN]
+    (Impl.claimPayoutHandler.run (pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩)
+  let mid ← Market.get_marketId (AccountView.dataPtr mkt)
+  let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
+  freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx
+  sweepResolvedDust (AccountView.dataPtr dex) (AccountView.dataPtr mkt)
 
 /-! ### Op 23 (`TradeWithMatcher`): 0-Signer CPI-Out PropAMM Multi-Market Trade -/
 

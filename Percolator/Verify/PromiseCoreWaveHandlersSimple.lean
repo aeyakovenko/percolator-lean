@@ -956,34 +956,43 @@ theorem createMarket_birth (input : Ptr) (s s' : SvmState)
         (Market.read s' (AccountView.dataPtr mkt)).adlShort = ADL_ONE ∧
         (Market.read s' (AccountView.dataPtr mkt)).insFronted = 0 ∧
         (Market.read s' (AccountView.dataPtr mkt)).maxFrontBps.toNat ≤ BPS_DEN.toNat) := by
+  rw [CreateMarketDslSpec.handleCreateMarket_eq] at h
   obtain ⟨⟨dex, mkt, mint, oracleAuth, ix, progId⟩, hU, h⟩ :=
     bind_pureM_ok (PureM.bind (PeelFrameAuto.instUnpack4 input _).pureM fun _ => PureM.pure _) h
   refine ⟨dex, mkt, mint, oracleAuth, ix, progId, hU, fun hv => ?_⟩
-  svm_symexec h using [simplePrivate% checkFreshAccount]
-  iterate 2 replace h := AbstractTradeAndLiqSpecs.conditionalRead h rfl rfl
-  svm_symexec h
-  replace h := tradeSplit (PureM.require _ _) (PeelFrameAuto.pureM_pubkeyIsZero _) (fun _ => PureM.require _ _) h
-  svm_symexec h
-  svm_symexec h using [clock_foot]
-  obtain ⟨_, _⟩ := pubkeyCopy_written hcopy
-  obtain ⟨_, _⟩ := pubkeyCopy_written hcopy_1
-  have born := (show Market.read s₂₄ mkt.dataPtr = _ from by svm_struct_update)
-  have tail : StructMemWrites mkt.dataPtr [⟨Market.rewardRecipientOff, 32⟩, ⟨Market.fundingCfgOff, 8⟩,
-      ⟨Market.premiumEwmaOff, 8⟩, ⟨Market.insuranceAuthOff, 32⟩, ⟨Market.bufferAuthOff, 32⟩] s₂₄ s' := by
-    have top := Nat.le_trans hstack.2 hHi
-    clear hframe hstack
-    svm_symexec +split h
-    all_goals
-      refine (hframe.to_memStackOr top).weaken fun x => ?_
-      repeat' refine fun h => Or.elim h ?_ ?_
-      all_goals exact fun hx => ⟨_, by repeat (first | exact .head _ | apply List.Mem.tail),
-        wspan_field hv (by decide) (by decide) hx⟩
-  refine ⟨(StructMemWrites.readU64_of_disj tail hv (by decide) (by decide) (by decide)).trans
-      (congrArg Market.adlShort born), (StructMemWrites.readU64_of_disj tail hv (by decide) (by decide)
-      (by decide)).trans (congrArg Market.insFronted born), ?_⟩
-  rw [show (Market.read s' mkt.dataPtr).maxFrontBps = _ from (StructMemWrites.readU16_of_disj tail hv (by decide)
-    (by decide) (by decide)).trans (congrArg Market.maxFrontBps born)]
-  simpa only [UInt64.le_iff_toNat_le, UInt16.toNat_toUInt64] using hreq_2
+  obtain ⟨⟨⟩, s1, hVal, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hSpLo, hSpHi⟩ :=
+    CreateMarketDslSpec.createMarketValidate_spec _ _ _ _ _ _ _ _ (by omega) hHi hVal
+  obtain ⟨⟨⟩, s2, hInit, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, _, _, hFrontBnd, _, hAdlS, _, hFronted, _⟩ :=
+    CreateMarketDslSpec.createMarketInit_spec _ _ _ _ _ _ _ _ hv (by omega) (Nat.le_trans hSpHi hHi) hInit
+  have optPres : ∀ {off src : Ptr} {c : Prop} [Decidable c] {st1 st2 : SvmState},
+      off.toNat + 32 ≤ Market.size.toNat →
+      (off = Market.rewardRecipientOff ∨ off = Market.insuranceAuthOff ∨ off = Market.bufferAuthOff) →
+      ((Market.read st1 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st1 mkt.dataPtr).insFronted = 0 ∧
+        (Market.read st1 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) →
+      (if c then pubkeyCopy (mkt.dataPtr + off) src else pure ()) st1 = .ok () st2 →
+      ((Market.read st2 mkt.dataPtr).adlShort = ADL_ONE ∧ (Market.read st2 mkt.dataPtr).insFronted = 0 ∧
+        (Market.read st2 mkt.dataPtr).maxFrontBps.toNat ≤ BPS_DEN.toNat) := by
+    intro off src c _ st1 st2 fit hb prev hOp
+    split at hOp
+    · have hTail : StructMemWrites mkt.dataPtr [⟨off, 32⟩] st1 st2 :=
+        (PeelFrameAuto.pubkeyCopy_memStackOr (hv.field_noWrap fit).2.1 hOp).weaken fun x hx =>
+          ⟨⟨off, 32⟩, List.Mem.head _, hx⟩
+      rcases hb with rfl | rfl | rfl
+      all_goals
+        refine ⟨(StructMemWrites.readU64_of_disj hTail hv (by decide) (by decide) (by decide)).trans prev.1,
+          (StructMemWrites.readU64_of_disj hTail hv (by decide) (by decide) (by decide)).trans prev.2.1, ?_⟩
+        rw [show (Market.read st2 mkt.dataPtr).maxFrontBps = (Market.read st1 mkt.dataPtr).maxFrontBps from
+          StructMemWrites.readU16_of_disj hTail hv (by decide) (by decide) (by decide)]
+        exact prev.2.2
+    · exact ((pure_ok_iff ..).mp hOp).2 ▸ prev
+  dsimp only [Market.copy_rewardRecipient, Market.copy_insuranceAuth, Market.copy_bufferAuth] at h
+  obtain ⟨u1, h1, h⟩ := KernelSpecs.do_if_jp_ok h
+  have p1 := optPres (by decide) (Or.inl rfl) ⟨hAdlS, hFronted, hFrontBnd⟩ h1
+  obtain ⟨u2, h2, h⟩ := KernelSpecs.do_if_jp_ok h
+  have p2 := optPres (by decide) (Or.inr (Or.inl rfl)) p1 h2
+  exact optPres (by decide) (Or.inr (Or.inr rfl)) p2 h
 theorem createMarket_both (w : TypedWorld) : HandlerBoth InsRel w .createMarket :=
   pres_of_cpiFree (fun _ => by cpi_free_loops) fun _ _ _ _ _ ctx run => by
     obtain ⟨b, _, _, hd, hm, isDex, size, magic, wd, wm, frame, dex, _, vm, born⟩ := createMarket_effect ctx.bounds run

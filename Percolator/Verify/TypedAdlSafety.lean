@@ -211,12 +211,13 @@ theorem effQtyCeil_core_refines (rawB oi raw r : UInt64) (s : SvmState) (hsp : 8
     · simp [hz, hge, SolanaM.pure, Pure.pure]
     · simp [hz, hge, this]
 theorem winnerGainK_core_refines (oiW rW dK r : UInt64) (s : SvmState) (hsp : 8 ≤ s.stackSp.toNat) :
-    (∃ s', Core.SimpleOps.winnerGainK oiW rW dK s = .ok r s') ↔ winnerGainK oiW rW dK = some r := by
-  unfold Core.SimpleOps.winnerGainK winnerGainK
+    (∃ s', (DslBranch.condScalar (rW == 0 || oiW >= rW) (Query.Scalar.pure dK)
+      (Query.Scalar.mulDiv oiW dK rW)).run s = .ok r s') ↔ winnerGainK oiW rW dK = some r := by
+  unfold winnerGainK
   by_cases hg : rW == 0 || oiW >= rW
-  · simp [hg, SolanaM.pure, Pure.pure]
-  · simpa [hg, mulDiv64, show rW ≠ 0 by grind, quot64_some] using
-      Verify.mulDiv64_exists_ok_iff oiW dK rW r s hsp
+  · simp [hg, DslBranch.condScalar, Query.Scalar.pure, SolanaM.pure, Pure.pure]
+  · simpa [hg, DslBranch.condScalar, Query.Scalar.mulDiv, mulDiv64,
+      show rW ≠ 0 by grind, quot64_some] using Verify.mulDiv64_exists_ok_iff oiW dK rW r s hsp
 theorem effQtyCeil_core_covers_true_notional (rawB oi raw r : UInt64) (s s' : SvmState)
     (hsp : 8 ≤ s.stackSp.toNat) (hraw : 0 < raw.toNat) (hoi : oi.toNat ≤ raw.toNat)
     (h : Core.Kernels.effQtyCeil rawB oi raw s = .ok r s') :

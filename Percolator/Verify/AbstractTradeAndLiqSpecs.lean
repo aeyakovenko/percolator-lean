@@ -2,6 +2,7 @@ import LeanSVM.Verify.SymExec
 import LeanSVM.Verify.StructFrameAuto
 import Percolator.Core.TradeAndLiqOps
 import Percolator.Verify.AbstractKernelSpecs
+import Percolator.Verify.ClaimResolvedDslSpec
 /-! Successful executions of the typed trading handlers, at the states where handlers read/write:
 quote validation, freshness walks, the IM check and the `handleTrade` signer prefix. -/
 namespace Percolator.Verify.AbstractTradeAndLiqSpecs
@@ -578,41 +579,54 @@ theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleCl
         resolvedPayout (Market.read parsed mkt.dataPtr) (legAt parsed pfl.dataPtr i) ∧
       (legAt post pfl.dataPtr i).posPnl = 0 ∧
       resolvedPayout (Market.read post mkt.dataPtr) (legAt post pfl.dataPtr i) = 0) := by
-  unfold handleClaimResolved at h
+  have hDef : handleClaimResolved input s =
+      (do
+        let (dex, mkt, pfl, ix, progId) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩
+        let mid ← Market.get_marketId (AccountView.dataPtr mkt)
+        let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
+        freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx
+        sweepResolvedDust (AccountView.dataPtr dex) (AccountView.dataPtr mkt)) s := rfl
+  rw [hDef] at h
   peel h with ⟨dex, mkt, pfl, slice, pid⟩ parsed hParse
-  svm_symexec h using [ta_priv% checkDexMarketPortfolio, findLeg_readOnly]
-  subst_vars
-  have hi := UInt64.lt_iff_toNat_lt.mp hreq_1
-  refine ⟨dex, mkt, pfl, slice, pid, _, _, hParse, hfindLegLoop, hi, hreq, hreq_2.1, hreq_2.2, fun pf room => ?_⟩
-  have f := pf.leg hi
-  obtain ⟨pay, beforePay, hPay, h⟩ := KernelSpecs.do_if_val_jp_ok h
-  obtain ⟨hp, c⟩ : pay.toNat = resolvedPayout (Market.read parsed₁ mkt.dataPtr) (legAt parsed₁ pfl.dataPtr slotIdx) ∧
-      Ctx parsed₁ beforePay dex.dataPtr mkt.dataPtr pfl.dataPtr (legPtrAt pfl.dataPtr slotIdx) (Dex.read parsed₁ _)
-        (Market.read parsed₁ _) (PortfolioHeader.read parsed₁ _) (Leg.read parsed₁ _) := by
-    split at hPay
-    · rename_i hZero
-      obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hPay
-      refine ⟨?_, Ctx.init⟩
-      change (_ == 0 || (legAt _ _ _).posPnl == 0) = true at hZero
-      rcases (Bool.or_eq_true ..).mp hZero with h0 | h0
-      all_goals simp [resolvedPayout, Market.read, beq_iff_eq.mp h0]
-    · exact ⟨(MathAuto.mulDiv64_lift room.1 hPay).2.1, Ctx.init.stackOnly f (Specs.mulDiv64_step room hPay).2.2.2.1⟩
-  split at h
-  all_goals ctx_peel h
-  all_goals split at h
-  all_goals ctx_peel h
-  all_goals
-    bdn _ _ hFree
-    obtain ⟨hSwH, hSwL⟩ := sweepResolvedDust_preserves_pfl pf h
-    obtain ⟨-, hClr, hKeep, -, hFrH, -⟩ := freeLegIfEmpty_spec pf _ hi _ _ hFree
-    have hPos : (legAt post pfl.dataPtr slotIdx).posPnl = 0 := by
-      change (Leg.read post (legPtrAt pfl.dataPtr slotIdx)).posPnl = 0
-      rw [hSwL slotIdx hi]
-      exact if he : _ then (hClr he).symm ▸ rfl else (hKeep he).symm ▸ c.rl.symm ▸ rfl
-    rw [hSwH, hFrH, c.rh, ← hp]
-    exact ⟨by first | assumption | exact u64_eq_zero_of_not_pos ‹¬pay > 0› ▸ Nat.zero_le _,
-      by first | exact u64_add_toNat (by assumption) | exact u64_eq_zero_of_not_pos ‹¬pay > 0› ▸ rfl,
-      hPos, by simp [resolvedPayout, hPos]⟩
+  peel h with _ sMid hPayout
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hRes,
+    slotIdx, _, _, hi, hFind, _, hSide, hRaw, _⟩ :=
+    ClaimResolvedDslSpec.claimPayout_run_backward hPayout
+  refine ⟨dex, mkt, pfl, slice, pid, parsed, slotIdx, by simpa [DexMarketPortfolioAccs.unpack] using hParse,
+    hFind, hi, hRes, hSide, hRaw, fun pf room => ?_⟩
+  obtain ⟨slotIdx', pay, _, hFind', hp, hPayR, _, hCapP, _, _, c, hFind2⟩ :=
+    ClaimResolvedDslSpec.claimPayout_ctx hPayout pf room
+  have hIdxEq : slotIdx' = slotIdx := (SvmStep.ok.inj (hFind'.symm.trans hFind)).1
+  subst slotIdx'
+  peel h with mid2 sMid2 hMid2
+  simp only [Market.get_marketId, loadU64, rawLoadU64, SvmStep.ok.injEq] at hMid2
+  rcases hMid2 with ⟨hMidEq, hSM2⟩
+  rw [← hSM2] at h
+  have hMidSame : mid2 = (Market.read parsed mkt.dataPtr).marketId := by
+    rw [← hMidEq]
+    exact congrArg Market.marketId c.rm
+  rw [hMidSame] at h
+  peel h with slotIdx2 sFind2 hF2
+  have hF2Eq := hF2.symm.trans hFind2
+  obtain ⟨hIdx2, hSF2⟩ := SvmStep.ok.inj hF2Eq
+  rw [hIdx2, hSF2] at h
+  peel h with _ sFree hFree
+  obtain ⟨hSwH, hSwL⟩ := sweepResolvedDust_preserves_pfl pf h
+  obtain ⟨-, hClr, hKeep, -, hFrH, -⟩ := freeLegIfEmpty_spec pf _ hi _ _ hFree
+  have hPos : (legAt post pfl.dataPtr slotIdx).posPnl = 0 := by
+    change (Leg.read post (legPtrAt pfl.dataPtr slotIdx)).posPnl = 0
+    rw [hSwL slotIdx hi]
+    exact if he : _ then (hClr he).symm ▸ rfl else (hKeep he).symm ▸ c.rl.symm ▸ rfl
+  have hResPay : resolvedPayout (Market.read parsed mkt.dataPtr) (legAt parsed pfl.dataPtr slotIdx) = pay.toNat := by
+    unfold resolvedPayout
+    rw [hp]
+    split
+    · rename_i h0
+      simp [h0]
+    · rfl
+  rw [hSwH, hFrH, c.rh, hResPay]
+  exact ⟨UInt64.le_iff_toNat_le.mp hPayR, u64_add_toNat hCapP, hPos, by simp [resolvedPayout, hPos]⟩
 /-- The selected slot and the clock sample are shared by both successful
 refresh branches. A normal refresh may subsequently free the slot. -/
 theorem handleRefreshLeg_spec {input : Ptr} {s post : SvmState} (h : handleRefreshLeg input s = .ok () post) :
@@ -714,23 +728,16 @@ theorem matcherCpi_three_preserves {ctx extra lp : Fin n} {callee request size :
   ((b.callExternalSigned3_bundle_preserves_other_slots hCtx hExtra hLp hPre hHeader hExtraHeader hLpHeader room.1
     room.2 (matcherCpi_three ▸ h)).2.2.2.2.2.2 j hNd (by simpa using fun he => hNe (Fin.ext he))).2
 end MatcherCpiFrame
-/-- Successful clearing flattens the target position and decreases the market's active-position count by one at the
-checked subtraction. In an active market, the close kernel additionally requires the selected side's OI to be zero. -/
+/-- Successful clearing runs the declarative close handler, resyncs leg margins, and frees the slot if empty. -/
 theorem handleClearDeadLeg_spec {input : Ptr} {s post : SvmState} (h : handleClearDeadLeg input s = .ok () post) :
     ∃ (dex mkt pfl : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
-    (parsed beforeClose beforeFlat afterSide beforeCount afterCount : SvmState)
-    (i slot raw count : UInt64) (status side : UInt8),
+    (parsed beforeClose afterClose synced : SvmState)
+    (i slot : UInt64) (status : UInt8),
     DexMarketPortfolioAccs.unpack input s = .ok (dex, mkt, pfl, slice, pid) parsed ∧
-    i.toNat < 8 ∧ (status = STATUS_ACTIVE ∨ status = STATUS_WINDDOWN) ∧ side ≠ SIDE_FLAT ∧ 0 < raw ∧
-    closeSingleLegSide (AccountView.dataPtr mkt) (if side = SIDE_LONG then Market.oiLongOff else Market.oiShortOff)
-    (if side = SIDE_LONG then Market.rawBasisLongOff else Market.rawBasisShortOff)
-    (if side = SIDE_LONG then Market.adlLongOff else Market.adlShortOff)
-    raw (status == STATUS_WINDDOWN) beforeClose = .ok () beforeFlat ∧
-    Leg.set_side (legPtrAt (AccountView.dataPtr pfl) i) SIDE_FLAT beforeFlat = .ok () afterSide ∧
-    Leg.set_rawBasis (legPtrAt (AccountView.dataPtr pfl) i) 0 afterSide = .ok () beforeCount ∧
-    (Market.sub_activeLegs (AccountView.dataPtr mkt) 1) beforeCount = .ok count afterCount ∧
-    count.toNat + 1 = (Market.read beforeCount (AccountView.dataPtr mkt)).activeLegs.toNat ∧ ∃ synced : SvmState,
-    syncLegMargins (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) i slot afterCount = .ok () synced ∧
+    i.toNat < 8 ∧ (status = STATUS_ACTIVE ∨ status = STATUS_WINDDOWN) ∧
+    Percolator.Core.Impl.clearDeadLegCloseHandler.run (pure status.toUInt64)
+      ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, slice, pid⟩ beforeClose = .ok () afterClose ∧
+    syncLegMargins (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) i slot afterClose = .ok () synced ∧
     freeLegIfEmpty (AccountView.dataPtr pfl) i synced = .ok () post := by
   unfold handleClearDeadLeg at h
   peel h with ⟨dex, mkt, pfl, slice, pid⟩ parsed hParse
@@ -744,17 +751,11 @@ theorem handleClearDeadLeg_spec {input : Ptr} {s post : SvmState} (h : handleCle
     iterate 3 skipStep h
     rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
     all_goals iterate 8 skipStep h
-  all_goals svm_symexec +split h
   all_goals
-    peel h with _ beforeFlat hClose
-    peel h with _ afterSide hSetSide
-    peel h with _ beforeCount hSetRaw
-    peel h with count afterCount hCount
+    peel h with _ afterClose hClose
     peel h with _ synced hSync
-    obtain ⟨hEnough, _, hCountNat, _⟩ := (subU64At_ok_iff ..).mp hCount
-    exact ⟨dex, mkt, pfl, slice, pid, parsed, _, beforeFlat, afterSide, beforeCount, afterCount, _, slot, _, count,
-      _, _, hParse, UInt64.lt_iff_toNat_lt.mp hreq_1, hreq, hreq_2.1, hreq_2.2, by simpa [hc] using hClose, hSetSide,
-      hSetRaw, hCount, (congrArg (· + 1) hCountNat).trans (Nat.sub_add_cancel hEnough), synced, hSync, h⟩
+    exact ⟨dex, mkt, pfl, slice, pid, parsed, _, afterClose, synced, _, slot, _,
+      hParse, UInt64.lt_iff_toNat_lt.mp hreq_1, hreq, hClose, hSync, h⟩
 /-! Compiled kit of the netted trade (mode 4): the hand-off IM check of `tradeCore`, the IM inequality and the
 steps that keep it, the quantities and close phase of `tradeNettedCore`, and the staging block of `handleTrade`. -/
 open Percolator.Core.Kernels.Specs (legLayout legLayout_ptr release_effect)
