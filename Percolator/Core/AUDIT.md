@@ -2,12 +2,13 @@
 
 This audit guide documents the formally verified promises for **`Percolator.Core`** — the core cross-margin perpetuals exchange program (`21` live opcodes + dead-opcode rejection) — stated directly over the **real compiled `Percolator.Core.dispatch`** and **`Percolator.Core.entrypoint`**.
 
-- **Declarative DSL Handlers (`handler = model`, READ THIS — 9 Live DSL Ops):**
+- **Declarative DSL Handlers (`handler = model`, READ THIS — 11 Live DSL Ops):**
   - [`Percolator/Core/Impl/Core.lean`](Impl/Core.lean) — Op 14 (`startWindDownHandler`) and Op 22 (`clearMatcherHandler`, `bindMatcherHandler`) on `VerifiedHandlerEv` (`DeclEvent.silent`, zero `sol_log_64` overhead)
   - [`Percolator/Core/Impl/Cash.lean`](Impl/Cash.lean) — Ops 6, 8, 24 (`depositCollateralHandler`, `depositInsuranceHandler`, `depositBufferHandler`) on shared `Query.CpiUpdate2` + `SplTransferCall` + `DslArith.pubkeyEq4`
   - [`Percolator/Core/Impl/VaultPayoutsDsl.lean`](Impl/VaultPayoutsDsl.lean) — Ops 9, 25, 21 (`withdrawInsuranceHandler`, `withdrawBufferHandler`, `claimRewardHandler`) on shared `Query.CpiUpdate2` `payoutHandler` + PDA `SplTransferCall` + `DslArith.pubkeyEq4`
   - [`Percolator/Core/Impl/Withdraw.lean`](Impl/Withdraw.lean) — Op 7 (`withdrawCollateralHandler`) on `VerifiedCpiHandler2` + `SplTransferCall` + pure margin/solvency specs
-- **Compiled Program Modules (remaining 12 live ops + dispatcher):**
+  - [`Percolator/Core/Impl/TradeDsl.lean`](Impl/TradeDsl.lean) — Op 10 (`handleRefreshLegDsl`) and Op 11 (`handleTradeDsl`) on `DslGenericEntry` + `DslLoop.SlotTable` + `DslArith` + `DslBranch` + `DslTrailAndMatcher` (`dup_of` role 5→3)
+- **Compiled Program Modules (remaining 10 live ops + dispatcher):**
   - [`Percolator/Core/Dispatch.lean`](Dispatch.lean), [`Percolator/Core/SimpleOps.lean`](SimpleOps.lean), [`Percolator/Core/VaultOps.lean`](VaultOps.lean), [`Percolator/Core/TradeAndLiqOps.lean`](TradeAndLiqOps.lean), [`Percolator/Core/Kernels.lean`](Kernels.lean)
 - **Audit Promises & Paired Non-Vacuity Witnesses (READ THIS — 41/41 promises):**
   - [`Percolator/Core/Audit/Core.lean`](Audit/Core.lean) — Ops 14, 22 (`RefinesEv` direct refinement to `Impl` + permissionlessness/owner-auth) + master `AllPromises` bundle
@@ -64,17 +65,20 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
 
 Compiled and certified with `lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`115,184` bytes** (`+48 B` vs `115,136 B` at `461d829e`), `14,356` sBPF v3 instructions (`81` helpers), `.rodata = 0 B`, `stack frame = 800 B` (`510` spills, down from `519`), **`heap alloc = 0 B` (zero-allocation)**.
-- **FIPS 180-4 SHA-256:** `72d6df2097ab6b8b134720c9de59e6582422aed08d75947fb74ab62d762d28fa` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
-- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`336` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
+- **Binary:** `build/percolator.so` — **`117,776` bytes** (`14,680` sBPF v3 instructions, `81` helpers, `.rodata = 0 B`, `stack frame = 800 B`, `531` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `63341efe6ff04d339da6168d0c1990e4c1a7453ac375d39deb01864746db3678` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`335` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `100/100` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Exact Per-Op CU Benchmark (9 Live DSL Ops, LiteSVM)
+### Exact Per-Op CU Benchmark (11 Live DSL Ops, LiteSVM)
 
-Measured on identical clean LiteSVM transactions comparing `461d829e` (`115,136 B`, `7175df5d...`) vs `core-dsl-cranks` (`115,184 B`, `72d6df20...`):
+Measured on identical clean LiteSVM transactions comparing pre-DSL vs `core-dsl-op11` (`117,776 B`, `63341efe...`):
 
-| Op | Instruction | DSL Implementation | Before (`461d829e`) | After (`core-dsl-cranks`) | Delta |
+| Op | Instruction | DSL Implementation | Before | After (`core-dsl-op11`) | Delta |
 |---:|---|---|---:|---:|---:|
+| **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `SlotTable`) | `1,263 CU` | **`1,320 CU`** | `+57 CU` (`+4.5%`) |
+| **11** | `Trade` mode=0 (Suite 3) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `dup_of` 5→3) | `4,071 CU` | **`4,088 CU`** | **`+17 CU`** (`+0.4%`) |
+| **11** | `Trade` mode=4 flip (Suite 15) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `dup_of` 5→3) | `6,682 CU` | **`6,699 CU`** | **`+17 CU`** (`+0.25%`) |
 | **9** | `WithdrawInsurance` | Shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,929 CU` | **`1,860 CU`** | **`-69 CU`** (`-3.6%`) |
 | **25** | `WithdrawBuffer` | Shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,942 CU` | **`1,873 CU`** | **`-69 CU`** (`-3.6%`) |
 | **21** | `ClaimReward` (partial) | Shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,941 CU` | **`1,872 CU`** | **`-69 CU`** (`-3.6%`) |

@@ -410,7 +410,7 @@ shown to succeed ([Start (forward)](Percolator/Verify/RefineWindDown.lean#L73) �
 [Resolve (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L271)). `ClearDeadLeg` on a side with zero open
 interest and `ClaimResolved` with `posPnl < totalPosPnl` succeed as single transactions too
 ([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) ·
-[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L551)). **No constructive compiled
+[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L553)). **No constructive compiled
 wind-down sequence is proved.** [Permissionless progress](Percolator/Verify/PromiseCoreOutageWindDown.lean#L159) ·
 [Bounded exit game](Percolator/Verify/PromiseCoreOutageWindDown.lean#L173) ·
 [Resolved with open legs is excluded](Percolator/Verify/PromiseCoreOutageWindDown.lean#L184) ·
@@ -632,7 +632,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53) ·
   [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L488) ·
   [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) ·
-  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L551)
+  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L553)
 - **Core flat withdrawal** *(Compiled, forward; `#200` G3)*. `WithdrawCollateral` from a portfolio with no active leg,
   on classic SPL Token, succeeds on compiled `Core.dispatch` over any chain: `capital`, `totalCapital` and
   `vaultBalance` drop by the amount and the vault token account pays exactly that amount. A portfolio with an active leg
@@ -658,7 +658,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   must close its leg in full** (`PayerOk`): an off-mark reduce whose payer keeps an open leg is not proved. Nor are
   ADL-reduced sides, unsettled legs, opening trades, the other modes and `TradeWithMatcher`.
   [`core_dispatch_bilateral_reduce_close_exists`](Percolator/Verify/PromiseCoreTradeFwd.lean#L402) ·
-  [`partial_witness`](Percolator/Verify/PromiseCoreTradeFwd.lean#L478)
+  [`partial_witness`](Percolator/Verify/PromiseCoreTradeFwd.lean#L480)
 - **Companion backward safety** *(Compiled)*. Insurance and buffer withdrawals enforce `minPayout`. A vault withdrawal
   pays the live pro-rata share of spot equity with zero delay. With delay it pays the smaller of that share
   and the prorated exit cap. The receipt values are read at the queue check. Both cases require entry stack room. Vault deposit, withdraw and cancel and
