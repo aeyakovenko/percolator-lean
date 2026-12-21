@@ -36,6 +36,7 @@ import Percolator.Verify.PromiseVaultPayFwd
 import Percolator.Verify.PureTradeCore
 import Percolator.Verify.Simd0460Safety
 import Percolator.Verify.TypedCertifiedElfNonVacuity
+import Percolator.Verify.TypedCertifiedMatcherBytes
 
 /-!
 # Audit entry points
