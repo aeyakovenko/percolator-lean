@@ -385,7 +385,8 @@ private theorem mem_ne_zero_of_readU32_eq_mret {s : SvmState} {p : Ptr}
     (a) pre-state `matcherCtx` (slot 5) has a nonzero data byte, OR (b) `MatcherCtxZeroAtExit`
     holds (post-CPI `MAGIC_MRET` `0x5445524d` gives `a'.owner = mc.owner ≠ splTokenProgId`). Model
     note: (a) rests on pinned `CpiPolicyAgave` (`ChainExt.lean:684`, `memAllZero` on CPI-entry
-    memory); real Agave checks zeroed data at `assign` time. Other touched sizes `≠ 165`. -/
+    memory). Real Agave checks zeroed data at `assign` time, so (a) is a model-level guarantee, not
+    an unconditional real-Agave runtime rule. Other touched sizes `≠ 165`. -/
 theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler} {post : SvmState}
     (hB : AgaveTxBounds c ms sg ix) (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi)

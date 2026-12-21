@@ -591,7 +591,8 @@ open LeanSVM.Verify.CpiInvokeAuto in
 /-- **Matcher CPI preserves `ctx.ownerPtr`** under `CpiPolicyAgave` whenever EITHER (a) pre-state
     `ctx` has a nonzero data byte, OR (b) `MatcherCtxZeroAtExit` holds and post-CPI `ctx` has one
     (e.g. `MAGIC_MRET`). Model note: (a) rests on pinned `CpiPolicyAgave` (`ChainExt.lean:684`,
-    `memAllZero` on CPI-entry memory); real Agave checks zeroed data at `assign` time. -/
+    `memAllZero` on CPI-entry memory). Real Agave checks zeroed data at `assign` time, so (a) is a
+    model-level guarantee, not an unconditional real-Agave runtime rule. -/
 theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
     {reserve : UInt64} {prog ctx : AccountView} {roAccs : List AccountView} {req len : UInt64} {u t : SvmState}
     (hHdl : u.cpiHandler = hCpi) (hSetup : MatcherCpiSetup u reserve ctx roAccs)
@@ -741,6 +742,7 @@ theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol 
       (hNz : u.mem (AccountView.dataPtr ctx + UInt64.ofNat j) ≠ 0) :
       proposal (callArgs (u.stackSp - reserve) (matcherMetas ctx roAccs)
         (matcherInfos ctx roAccs) 0 0) v x = v.mem x := by
+    -- Model-level step: uses the CPI-entry `memAllZero` clause (`ChainExt.lean:684`), not a real-Agave rule.
     refine (hPol.2 v.mem _ inv hNotSpl hNotSys hNotProg hCallOk).1 x
       (fun info hM hA _ => (hDisj info hM hA).1)
       (fun info hM hA => (hDisj info hM hA).2.1)

@@ -10,7 +10,7 @@ proves `CpiPolicyAgave (wk 1) twmStub`, `Token2022NoOwnerEscalation (wk 1) twmSt
 `MatcherCtxZeroAtExit (wk 1) twmStub`, then executes live Op 23 (`TradeWithMatcher`) under
 `twmStub` and instantiates `CorePostGenesisTrace.safety`. The step genuinely exercises the
 **first disjunct** (`Or.inl hPreNz`: nonzero pre-state byte `31` on `twmCtxAcct`, a
-`CpiPolicyAgave` model-level rule); it does not exercise `MatcherCtxZeroAtExit` by owner mutation.
+`CpiPolicyAgave` model-level rule). It does not exercise `MatcherCtxZeroAtExit` by owner mutation.
 -/
 
 set_option autoImplicit false

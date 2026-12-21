@@ -144,7 +144,7 @@ def matcherCtxZeroAtExit (pid : Pubkey) (h : VerifyCpiHandler) : Prop :=
       `defaultCpiHandler`, and Op 23 uses the disjunction matching `invokeMatcher_owner_kept`:
       either pre-state `matcherCtx` has a nonzero byte, or `matcherCtxZeroAtExit`). Model note: the
       first disjunct rests on the pinned `CpiPolicyAgave` (`ChainExt.lean:684`, `memAllZero` on
-      CPI-entry memory); real Agave checks zeroed data at `assign` time after deserialization, so
+      CPI-entry memory). Real Agave checks zeroed data at `assign` time after deserialization, so
       it is a model-level guarantee, not an unconditional real-Agave runtime rule. -/
 inductive CoreAuditReachable (pid dexKey vaultKey : Pubkey) (vaultBump : UInt8) (c0 : Chain) :
     Chain → Prop where
