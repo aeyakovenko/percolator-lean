@@ -914,7 +914,10 @@ theorem ewo_live_parseOracleFeed_facts
       f0.publishSlot ≤ c.slot ∧
       (c.slot - f0.publishSlot) ≤ e0.maxFeedAge ∧
       0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
-      rawP = f0.price ∧ rawC = f0.conf) := by
+      rawP = f0.price ∧ rawC = f0.conf) ∧
+    (rawP = 0 → e0.feedKind = FEED_CUSTOM →
+      let f0 := readCustomFeed (c.acctOrEmpty liveFeed.key).data
+      c.slot < f0.publishSlot ∨ e0.maxFeedAge < c.slot - f0.publishSlot) := by
   have hI0 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
     sg ix pid hB (j := 0) (by simp) hnd0
   have hI2 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
@@ -1028,7 +1031,7 @@ theorem ewo_live_parseOracleFeed_facts
         (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 2).toNat + 80 :=
       u64_add_toNat_noWrap (by omega)
     exact (hS1U64 _ (by omega) (by omega)).trans hI2.2.2.2.2.2.2.1
-  refine ⟨hLFPin, hLFOwnPin, ?_, ?_⟩
+  refine ⟨hLFPin, hLFOwnPin, ?_, ?_, ?_⟩
   · intro hPy hPin
     have hNeC : (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.feedKind) ==
@@ -1140,5 +1143,58 @@ theorem ewo_live_parseOracleFeed_facts
         hFPriceEq ▸ hreq_4.1, hFPriceEq ▸ hreq_4.2,
         (congrArg Prod.fst hret).trans hFPriceEq,
         (congrArg Prod.snd hret).trans hFConfEq⟩
+  · intro hRaw0 hCust
+    have hFkT : (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.feedKind) ==
+        FEED_CUSTOM) = true := by
+      rw [hFkEq, hCust]
+      rfl
+    simp only [hFkT, ↓reduceIte] at hPF
+    svm_symexec hPF
+    have hFSzGe : FeedOff.size.toNat ≤ (c.acctOrEmpty liveFeed.key).data.size := by
+      rw [hFLen] at hreq_2
+      have hT := UInt64.le_iff_toNat_le.mp hreq_2
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)] at hT
+      exact hT
+    have hFSz : FeedOff.size.toNat = 32 := rfl
+    have hFOff : (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 2) +
+        UInt64.ofNat 24).toNat =
+        (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 2).toNat +
+          88 + 24 := by
+      rw [UInt64.toNat_add, hD2, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have hFSlotEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 2) + FeedOff.publishSlot) =
+        (readCustomFeed (c.acctOrEmpty liveFeed.key).data).publishSlot := by
+      have hR := serializeTx_slot_readU64 c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+        sg ix pid hB (j := 2) (by simp) hnd2 24 (by
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hR
+      exact (hS1U64 _ (by rw [show FeedOff.publishSlot = UInt64.ofNat 24 from rfl, hFOff]
+                          omega)
+                      (by rw [show FeedOff.publishSlot = UInt64.ofNat 24 from rfl, hFOff]
+                          omega)).trans hR
+    split at hPF
+    · rename_i hStale
+      simp only [Bool.not_eq_true', Bool.and_eq_false_iff, decide_eq_false_iff_not,
+        ge_iff_le] at hStale
+      rw [hSlEq, hFSlotEq, hMAEq] at hStale
+      rcases hStale with h1 | h2
+      · left
+        exact UInt64.lt_iff_toNat_lt.mpr (by
+          have := mt UInt64.le_iff_toNat_le.mpr h1
+          omega)
+      · right
+        exact UInt64.lt_iff_toNat_lt.mpr (by
+          have := mt UInt64.le_iff_toNat_le.mpr h2
+          omega)
+    · svm_symexec hPF
+      have hPosEq : rawP = s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 2) + FeedOff.price) :=
+        congrArg Prod.fst hret
+      have hPos : 0 < rawP := hPosEq.symm ▸ hreq_4.1
+      exact absurd (hRaw0 ▸ hPos) (UInt64.lt_irrefl 0)
 
 end Percolator.Oracles.Proofs

@@ -112,7 +112,12 @@ private theorem ewo_crank_post_facts
             ∃ feedP feedC,
               pythValidQuote lData c.slot c.unixTimestamp e0.maxFeedAge e0.maxConfBps feedP feedC ∧
               ewmaLiveStepBound curMark.toNat maxAllowedNat feedP cpiNewP isEmpty)) ∨
-         (isEmpty = false ∧ cpiNewP ≠ curMark ∧
+         ((e0.feedKind = FEED_CUSTOM →
+            ¬ ∃ feedP feedC, customValidQuote lData c.slot e0.maxFeedAge e0.maxConfBps feedP feedC) ∧
+          (e0.feedKind = FEED_PYTH_V2 →
+            ¬ ∃ feedP feedC,
+              pythValidQuote lData c.slot c.unixTimestamp e0.maxFeedAge e0.maxConfBps feedP feedC) ∧
+          isEmpty = false ∧ cpiNewP ≠ curMark ∧
           let premBiased := byteArrayReadU64 mData MktOff.premiumEwma.toNat
           premBiased ≠ 0 ∧ premBiased ≠ PREM_ZERO ∧
           (BPS_DEN ≤ curMark → curMark ≤ MAX_PRICE → rawMaxMove ≤ BPS_DEN →
@@ -843,9 +848,9 @@ private theorem ewo_crank_post_facts
             rcases hDj01 with ha | hb
             · omega
             · omega)).trans ((hCfgR8 4 (by decide)).trans hL)))
-    obtain ⟨hLFPin, hLFOwnPin, hPythPin, hCustPF⟩ :=
+    obtain ⟨hLFPin, hLFOwnPin, hPythPin, hCustPF, hCustStale⟩ :=
       ewo_live_parseOracleFeed_facts hB hnd0 hnd2 hCfgSz hSlEq hS1Mem hPF
-    obtain ⟨hFkLe, hRawMax, hPythPF⟩ :=
+    obtain ⟨hFkLe, hRawMax, hPythPF, hPythStale⟩ :=
       ewo_live_parseOracleFeed_pyth_facts hB hnd0 hnd2 hCfgSz hSlEq hTsEq hS1Mem hPF
     have hMCEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.maxConfBps) =
@@ -1048,8 +1053,78 @@ private theorem ewo_crank_post_facts
         rw [hCurMarkEq] at hNeCur
         obtain ⟨hPb1, hPb2, hStepAh, hBandAh⟩ :=
           ewo_crank_afterhours_facts hPbEq hAhEq hLLPEq hNeCur hMaxLeCur hNM
-        refine ⟨hEmpOut, by rw [hPNP]
-                            exact hNeCur, hPb1, hPb2,
+        have hNoCustValid : (readEwma (c.acctOrEmpty cfg.key).data).feedKind = FEED_CUSTOM →
+            ¬ ∃ feedP feedC,
+              customValidQuote (c.acctOrEmpty liveFeed.key).data c.slot
+                (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+                (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps feedP feedC := by
+          intro hCust ⟨fp, fc, hV⟩
+          by_cases hPos : 0 < rawP
+          · have hLCF : liveConfOk = false := by
+              have hT : decide (rawP > 0) = true := decide_eq_true hPos
+              simp [hT] at hLiveF
+              exact hLiveF
+            simp only [hPos, ↓reduceIte] at hLC
+            obtain ⟨maxC, sM, hM, hP⟩ := step_bind hLC
+            cases hP
+            have hMS := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hM
+            have hGt : maxC < rawC := by
+              have hNLe := of_decide_eq_false hLCF
+              exact UInt64.lt_iff_toNat_lt.mpr (by
+                have := mt UInt64.le_iff_toNat_le.mpr hNLe
+                omega)
+            have hGtN := UInt64.lt_iff_toNat_lt.mp hGt
+            rw [hMS.2.1, hMCEq] at hGtN
+            obtain ⟨_, _, _, _, _, _, hRawEq, hConfEq⟩ := hCustPF hPos hCust
+            rw [hRawEq, hConfEq] at hGtN
+            have hCV := hV.2.2.2.2.2.2.1
+            omega
+          · have hZero : rawP = 0 := UInt64.toNat_inj.mp (by
+              have h0 : (0 : UInt64).toNat = 0 := rfl
+              have := mt UInt64.lt_iff_toNat_lt.mpr hPos
+              omega)
+            rcases hCustStale hZero hCust with hLt | hAge
+            · have hLe := hV.2.2.1
+              have := UInt64.lt_iff_toNat_lt.mp hLt
+              have := UInt64.le_iff_toNat_le.mp hLe
+              omega
+            · have hLe := hV.2.2.2.1
+              have := UInt64.lt_iff_toNat_lt.mp hAge
+              have := UInt64.le_iff_toNat_le.mp hLe
+              omega
+        have hNoPythValid : (readEwma (c.acctOrEmpty cfg.key).data).feedKind = FEED_PYTH_V2 →
+            ¬ ∃ feedP feedC,
+              pythValidQuote (c.acctOrEmpty liveFeed.key).data c.slot c.unixTimestamp
+                (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+                (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps feedP feedC := by
+          intro hPy ⟨fp, fc, hV⟩
+          by_cases hPos : 0 < rawP
+          · have hLCF : liveConfOk = false := by
+              have hT : decide (rawP > 0) = true := decide_eq_true hPos
+              simp [hT] at hLiveF
+              exact hLiveF
+            simp only [hPos, ↓reduceIte] at hLC
+            obtain ⟨maxC, sM, hM, hP⟩ := step_bind hLC
+            cases hP
+            have hMS := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hM
+            have hGt : maxC < rawC := by
+              have hNLe := of_decide_eq_false hLCF
+              exact UInt64.lt_iff_toNat_lt.mpr (by
+                have := mt UInt64.le_iff_toNat_le.mpr hNLe
+                omega)
+            have hGtN := UInt64.lt_iff_toNat_lt.mp hGt
+            rw [hMS.2.1, hMCEq] at hGtN
+            obtain ⟨_, _, _, _, _, _, hScale⟩ := hPythPF hPos hPy
+            obtain ⟨rfl, rfl⟩ := pythScaleOk_unique hScale hV.2.2.2.2.2.2.1
+            have hCV := hV.2.2.2.2.2.2.2
+            omega
+          · have hZero : rawP = 0 := UInt64.toNat_inj.mp (by
+              have h0 : (0 : UInt64).toNat = 0 := rfl
+              have := mt UInt64.lt_iff_toNat_lt.mpr hPos
+              omega)
+            exact hPythStale hZero hPy hV.2.2.2.2.2.1
+        refine ⟨hNoCustValid, hNoPythValid, hEmpOut, by rw [hPNP]
+                                                        exact hNeCur, hPb1, hPb2,
           fun h1 h2 h3 => by rw [hPNP, ← hMaxAllNat]
                              exact hStepAh h1 h2 h3,
           fun h1 h2 => by rw [hPNP]
@@ -1121,7 +1196,7 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
           rcases hLiveBad with hBadF | hBadFO | ⟨hND, hCust, hBadCF⟩ | ⟨hND, hPy, hBadPF⟩
           · exact hBadF hLF
           · exact hBadFO hLFO
-          · rcases hLiveOrAh with ⟨_, _, _, hCF, _⟩ | ⟨hNotEmp, _, hPb0, hPbZ, _⟩
+          · rcases hLiveOrAh with ⟨_, _, _, hCF, _⟩ | ⟨_, _, hNotEmp, _, hPb0, hPbZ, _⟩
             · obtain ⟨feedP, feedC, ⟨hFSz, hFM, hPub, hAge, hPPos, hPMax, hConf, _, _⟩, _⟩ := hCF hCust
               rcases hBadCF with hBadSz | hBadMag | hFut | hStale | hPZero | hPOver | hWide
               · omega
@@ -1136,7 +1211,7 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
                 exact Bool.noConfusion hNotEmp
               · exact hPb0 hP0
               · exact hPbZ hPZ
-          · rcases hLiveOrAh with ⟨_, _, _, _, hPF⟩ | ⟨hNotEmp, _, hPb0, hPbZ, _⟩
+          · rcases hLiveOrAh with ⟨_, _, _, _, hPF⟩ | ⟨_, _, hNotEmp, _, hPb0, hPbZ, _⟩
             · obtain ⟨feedP, feedC, ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, hConf⟩, _⟩ :=
                 hPF hPy
               rcases hBadPF with hBadSz | hBadDisc | hBadVl | ⟨hPin, hBadFid⟩ | hP0 | hNeg |
@@ -1349,9 +1424,9 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
           exfalso
           obtain ⟨hSlEq, _, hS1Mem⟩ := getClockSlotAndTs_ok_of_serializeTx hClk
           have hTsEq : curTs = c.unixTimestamp := getClockSlotAndTs_ts_of_serializeTx hClk
-          obtain ⟨hLF, hLFO, hPythFid, hCustPF⟩ :=
+          obtain ⟨hLF, hLFO, hPythFid, hCustPF, _⟩ :=
             ewo_live_parseOracleFeed_facts hB hnd0 hnd2 hCfgSz hSlEq hS1Mem hPF
-          obtain ⟨_, _, hPythPF⟩ :=
+          obtain ⟨_, _, hPythPF, _⟩ :=
             ewo_live_parseOracleFeed_pyth_facts hB hnd0 hnd2 hCfgSz hSlEq hTsEq hS1Mem hPF
           have hI0 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
             sg ix pid hB (j := 0) (by simp) hnd0

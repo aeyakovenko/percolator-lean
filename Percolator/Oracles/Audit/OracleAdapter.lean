@@ -190,8 +190,22 @@ def crankStepPriceU64 (oldP targetP maxAllowed : UInt64) (isEmpty : Bool) : UInt
     let s := if raw < maxAllowed then raw else maxAllowed
     if oldP > s then oldP - s else 1
 
-/-- Single-leg non-hybrid price binding: ties `cpiNewP` directly to scaled `feedP`
-    (pass-through exact clamp + direction, and EWMA convex blend + clamp). -/
+/-- Pure EWMA outlier-spike clamp matching `OracleAdapter.handleCrank`. -/
+def ewmaClampFeedU64 (prevEwma feedP maxDevBps : UInt64) : UInt64 :=
+  if maxDevBps > 0 && prevEwma > 0 then
+    let maxDev :=
+      UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat)
+    if feedP > prevEwma then
+      if feedP - prevEwma > maxDev then prevEwma + maxDev else feedP
+    else
+      if prevEwma - feedP > maxDev then
+        if prevEwma > maxDev then prevEwma - maxDev else 1
+      else feedP
+  else feedP
+
+/-- Single-leg non-hybrid price binding covering all 4 `(ewmaAlphaBps, ewmaPrice, ewmaMaxDevBps)`
+    configurations: pass-through (`alpha = 0`), initial EWMA seeding (`alpha > 0, prevEwma = 0`),
+    unclamped EWMA (`maxDevBps = 0`), and outlier-clamped EWMA (`maxDevBps > 0`). -/
 def AdapterSingleLegBound (a0 : AdapterView) (oldP effMaxMove feedP cpiNewP : UInt64)
     (isEmpty : Bool) : Prop :=
   let maxAllowed := UInt64.ofNat (oldP.toNat * effMaxMove.toNat / BPS_DEN.toNat)
@@ -200,14 +214,24 @@ def AdapterSingleLegBound (a0 : AdapterView) (oldP effMaxMove feedP cpiNewP : UI
     (1 ≤ oldP → oldP.toNat + oldP.toNat * effMaxMove.toNat / BPS_DEN.toNat < 2 ^ 64 →
       min oldP.toNat feedP.toNat ≤ cpiNewP.toNat ∧
       cpiNewP.toNat ≤ max oldP.toNat feedP.toNat)) ∧
-  (0 < a0.ewmaAlphaBps → a0.ewmaMaxDevBps = 0 → 0 < a0.ewmaPrice → a0.ewmaPrice ≤ MAX_PRICE →
-    let blended := ewmaBlendU64 a0.ewmaPrice feedP a0.ewmaAlphaBps
+  (0 < a0.ewmaAlphaBps →
+    let capped := ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps
+    let blended := ewmaBlendU64 a0.ewmaPrice capped a0.ewmaAlphaBps
     cpiNewP = crankStepPriceU64 oldP blended maxAllowed isEmpty ∧
-    min a0.ewmaPrice.toNat feedP.toNat ≤ blended.toNat ∧
-    blended.toNat ≤ max a0.ewmaPrice.toNat feedP.toNat ∧
-    (isEmpty = true →
-      min a0.ewmaPrice.toNat feedP.toNat ≤ cpiNewP.toNat ∧
-      cpiNewP.toNat ≤ max a0.ewmaPrice.toNat feedP.toNat))
+    (a0.ewmaPrice = 0 →
+      blended = feedP ∧
+      cpiNewP = crankStepPriceU64 oldP feedP maxAllowed isEmpty ∧
+      (1 ≤ oldP → oldP.toNat + oldP.toNat * effMaxMove.toNat / BPS_DEN.toNat < 2 ^ 64 →
+        min oldP.toNat feedP.toNat ≤ cpiNewP.toNat ∧
+        cpiNewP.toNat ≤ max oldP.toNat feedP.toNat)) ∧
+    (0 < a0.ewmaPrice → a0.ewmaPrice ≤ MAX_PRICE →
+      min a0.ewmaPrice.toNat feedP.toNat ≤ capped.toNat ∧
+      capped.toNat ≤ max a0.ewmaPrice.toNat feedP.toNat ∧
+      min a0.ewmaPrice.toNat capped.toNat ≤ blended.toNat ∧
+      blended.toNat ≤ max a0.ewmaPrice.toNat capped.toNat ∧
+      (isEmpty = true →
+        min a0.ewmaPrice.toNat feedP.toNat ≤ cpiNewP.toNat ∧
+        cpiNewP.toNat ≤ max a0.ewmaPrice.toNat feedP.toNat)))
 
 /-- CPI target (`percProg`), metas (`[mkt(W,¬S), pda(¬W,S)]`), PDA signer seeds
     (`[tagBytes, seedAcct, bump]`), and `UpdateOracle` opcode binding on `post`. -/

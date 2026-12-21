@@ -281,7 +281,12 @@ def EwmaCrankGuardAndBounds : Prop :=
             ∃ feedP feedC,
               pythValidQuote lData c.slot c.unixTimestamp e0.maxFeedAge e0.maxConfBps feedP feedC ∧
               ewmaLiveStepBound curMark.toNat maxAllowedNat feedP cpiNewP isEmpty)) ∨
-         (isEmpty = false ∧ cpiNewP ≠ curMark ∧
+         ((e0.feedKind = FEED_CUSTOM →
+            ¬ ∃ feedP feedC, customValidQuote lData c.slot e0.maxFeedAge e0.maxConfBps feedP feedC) ∧
+          (e0.feedKind = FEED_PYTH_V2 →
+            ¬ ∃ feedP feedC,
+              pythValidQuote lData c.slot c.unixTimestamp e0.maxFeedAge e0.maxConfBps feedP feedC) ∧
+          isEmpty = false ∧ cpiNewP ≠ curMark ∧
           let premBiased := byteArrayReadU64 mData MktOff.premiumEwma.toNat
           premBiased ≠ 0 ∧ premBiased ≠ PREM_ZERO ∧
           (BPS_DEN ≤ curMark → curMark ≤ MAX_PRICE → rawMaxMove ≤ BPS_DEN →

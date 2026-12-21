@@ -114,21 +114,72 @@ theorem byteArray_eq_of_reads {a b : ByteArray} (hSz : a.size = b.size)
         simp only [ByteArray.size, hia, hib] at h1
         exact h1
 
+theorem ewmaClampFeedU64_bounds (prevEwma feedP maxDevBps : UInt64) :
+    min prevEwma.toNat feedP.toNat ≤ (ewmaClampFeedU64 prevEwma feedP maxDevBps).toNat ∧
+    (ewmaClampFeedU64 prevEwma feedP maxDevBps).toNat ≤ max prevEwma.toNat feedP.toNat := by
+  unfold ewmaClampFeedU64
+  dsimp only
+  split
+  · split
+    · rename_i hGt
+      have hGtN : prevEwma.toNat < feedP.toNat := UInt64.lt_iff_toNat_lt.mp hGt
+      have hSub : (feedP - prevEwma).toNat = feedP.toNat - prevEwma.toNat :=
+        UInt64.toNat_sub_of_le feedP prevEwma (UInt64.le_iff_toNat_le.mpr (by omega))
+      split
+      · rename_i hD
+        have hDN : (UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat)).toNat < feedP.toNat - prevEwma.toNat := by
+          have := UInt64.lt_iff_toNat_lt.mp hD
+          omega
+        have hAdd : (prevEwma + UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat)).toNat =
+            prevEwma.toNat + (UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat)).toNat :=
+          u64_add_toNat_noWrap (by
+            have := feedP.toNat_lt
+            omega)
+        omega
+      · omega
+    · rename_i hNGt
+      have hLeN : feedP.toNat ≤ prevEwma.toNat := by
+        have := mt UInt64.lt_iff_toNat_lt.mpr hNGt
+        omega
+      have hSub : (prevEwma - feedP).toNat = prevEwma.toNat - feedP.toNat :=
+        UInt64.toNat_sub_of_le prevEwma feedP (UInt64.le_iff_toNat_le.mpr hLeN)
+      split
+      · rename_i hD
+        have hDN : (UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat)).toNat < prevEwma.toNat - feedP.toNat := by
+          have := UInt64.lt_iff_toNat_lt.mp hD
+          omega
+        have hPrevGt : prevEwma > UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat) := UInt64.lt_iff_toNat_lt.mpr (by omega)
+        simp only [hPrevGt, ↓reduceIte]
+        have hSub2 : (prevEwma - UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat)).toNat =
+            prevEwma.toNat - (UInt64.ofNat ((prevEwma.toNat * maxDevBps.toNat + BPS_DEN.toNat - 1) /
+            BPS_DEN.toNat)).toNat :=
+          UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))
+        omega
+      · omega
+  · omega
+
 theorem adapterSingleLegBound_of_step
     {a0 : AdapterView} {oldP feedPrice rawMaxMove rawFundBps mktFundCfg curSlot lastSlot
       newP fundE6 feedP : UInt64} {fundSign : UInt8} {isEmpty : Bool} {s s' : SvmState}
     (hStep : computeCrankStep oldP feedPrice rawMaxMove rawFundBps mktFundCfg
       curSlot lastSlot isEmpty s = .ok (newP, fundSign, fundE6) s')
     (hPass : a0.ewmaAlphaBps = 0 → feedPrice = feedP)
-    (hEwma : 0 < a0.ewmaAlphaBps → a0.ewmaMaxDevBps = 0 →
-      feedPrice = ewmaBlendU64 a0.ewmaPrice feedP a0.ewmaAlphaBps)
+    (hEwma : 0 < a0.ewmaAlphaBps →
+      feedPrice = ewmaBlendU64 a0.ewmaPrice
+        (ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps) a0.ewmaAlphaBps)
     (hFPos : 0 < feedP) (hFMax : feedP ≤ MAX_PRICE) :
     let effMaxMove :=
       if curSlot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
     AdapterSingleLegBound a0 oldP effMaxMove feedP newP isEmpty := by
   have hStepEq := (computeCrankStep_price_eq hStep).2
   dsimp only [AdapterSingleLegBound] at hStepEq ⊢
-  refine ⟨fun hAlpha0 => ?_, fun hAlphaPos hDev0 hPrevPos hPrevMax => ?_⟩
+  refine ⟨fun hAlpha0 => ?_, fun hAlphaPos => ?_⟩
   · have hEq : newP = crankStepPriceU64 oldP feedP
         (UInt64.ofNat (oldP.toNat *
           (if curSlot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove).toNat /
@@ -140,18 +191,47 @@ theorem adapterSingleLegBound_of_step
     exact crankStepPriceU64_bounds hOld1 hFPos (by
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
       exact hNW)
-  · have hBlEq := hEwma hAlphaPos hDev0
-    have hEq : newP = crankStepPriceU64 oldP (ewmaBlendU64 a0.ewmaPrice feedP a0.ewmaAlphaBps)
+  · have hBlEq := hEwma hAlphaPos
+    have hEq : newP = crankStepPriceU64 oldP
+        (ewmaBlendU64 a0.ewmaPrice (ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps)
+          a0.ewmaAlphaBps)
         (UInt64.ofNat (oldP.toNat *
           (if curSlot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove).toNat /
           BPS_DEN.toNat)) isEmpty := by
       rw [← hBlEq]
       exact hStepEq
-    have hBnd := ewmaBlendU64_bounds a0.ewmaPrice feedP a0.ewmaAlphaBps hPrevMax hFMax hPrevPos
-    refine ⟨hEq, hBnd.1, hBnd.2, fun hEmp => ?_⟩
-    rw [hEq, hEmp]
-    simp only [crankStepPriceU64, ↓reduceIte]
-    exact hBnd
+    refine ⟨hEq, fun hPrev0 => ?_, fun hPrevPos hPrevMax => ?_⟩
+    · have hCap0 : ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps = feedP := by
+        unfold ewmaClampFeedU64
+        simp [hPrev0]
+      have hB0 : ewmaBlendU64 a0.ewmaPrice
+          (ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps) a0.ewmaAlphaBps = feedP := by
+        rw [hCap0, hPrev0]
+        unfold ewmaBlendU64
+        simp
+      have hEq0 : newP = crankStepPriceU64 oldP feedP
+          (UInt64.ofNat (oldP.toNat *
+            (if curSlot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove).toNat /
+            BPS_DEN.toNat)) isEmpty := by
+        rw [hEq, hB0]
+      refine ⟨hB0, hEq0, fun hOld1 hNW => ?_⟩
+      rw [hEq0]
+      exact crankStepPriceU64_bounds hOld1 hFPos (by
+        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+        exact hNW)
+    · have hCapB := ewmaClampFeedU64_bounds a0.ewmaPrice feedP a0.ewmaMaxDevBps
+      have hCapMax : ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps ≤ MAX_PRICE :=
+        UInt64.le_iff_toNat_le.mpr (by
+          have h1 := UInt64.le_iff_toNat_le.mp hPrevMax
+          have h2 := UInt64.le_iff_toNat_le.mp hFMax
+          omega)
+      have hBnd := ewmaBlendU64_bounds a0.ewmaPrice
+        (ewmaClampFeedU64 a0.ewmaPrice feedP a0.ewmaMaxDevBps) a0.ewmaAlphaBps
+        hPrevMax hCapMax hPrevPos
+      refine ⟨hCapB.1, hCapB.2, hBnd.1, hBnd.2, fun hEmp => ?_⟩
+      rw [hEq, hEmp]
+      simp only [crankStepPriceU64, ↓reduceIte]
+      omega
 
 private theorem readU64_byteArray_of_mem {d : ByteArray} {p0 : AccountView} {post : SvmState}
     {off : Nat} (hOff : off + 8 ≤ d.size) (hP0 : p0.toNat + 88 + off + 8 ≤ 2 ^ 64)

@@ -182,6 +182,7 @@ private theorem oa_prepareHybridBase_ok_facts
 private theorem oa_baseP_ok_facts
     {adp : AccountView} {flags : UInt8} {alphaBps prevEwma rawBaseP newBaseId baseP : UInt64}
     {baseConfOk : Bool} {s s' : SvmState}
+    (hSpLo : 8 ≤ s.stackSp.toNat)
     (hSp : s.stackSp.toNat < ACC_MEM_LO.toNat)
     (hAdpNW : (dataPtr adp + AdpOff.ewmaPrice).toNat + 8 ≤ 2 ^ 64)
     (h : (let aData := dataPtr adp
@@ -218,8 +219,9 @@ private theorem oa_baseP_ok_facts
     ((flags &&& FLAG_HYBRID_AH) = 0 → 0 < rawBaseP ∧ baseConfOk = true) ∧
     ((flags &&& FLAG_HYBRID_AH) ≠ 0 → newBaseId = 0 → 0 < prevEwma) ∧
     ((flags &&& FLAG_HYBRID_AH) = 0 → 0 < alphaBps →
-      s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps) = 0 →
-      baseP = ewmaBlendU64 prevEwma rawBaseP alphaBps) ∧
+      baseP = ewmaBlendU64 prevEwma
+        (ewmaClampFeedU64 prevEwma rawBaseP (s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps)))
+        alphaBps) ∧
     ((flags &&& FLAG_HYBRID_AH) = 0 → alphaBps = 0 → baseP = rawBaseP ∧ s' = s) ∧
     (s.readU8 (adp + ABI.accIsWritableOffset) = 0 →
       s' = s ∧ ((flags &&& FLAG_HYBRID_AH) ≠ 0 → 0 < rawBaseP → baseConfOk = true → newBaseId = 0)) := by
@@ -246,7 +248,8 @@ private theorem oa_baseP_ok_facts
         obtain ⟨maxDevBps, _, hLD, h⟩ := step_bind h
         cases hLD
         have hClampStep : ∃ clampedBase : UInt64,
-            (s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps) = 0 → clampedBase = rawBaseP) ∧
+            clampedBase = ewmaClampFeedU64 prevEwma rawBaseP
+              (s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps)) ∧
             (do
               let nextEwma := ewmaBlendU64 prevEwma clampedBase alphaBps
               storeU64 (dataPtr adp) AdpOff.ewmaPrice nextEwma
@@ -254,8 +257,6 @@ private theorem oa_baseP_ok_facts
           by_cases hMD : (decide (s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps) > 0) &&
               decide (prevEwma > 0)) = true
           · rw [ite_eq_left_of_eq_true _ _ (eq_true hMD)] at h
-            have hPosD : 0 < s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps) :=
-              of_decide_eq_true (Bool.and_eq_true_iff.mp hMD).1
             obtain ⟨maxDev, sM, hMC, h⟩ := step_bind h
             have hSM : sM = s := by
               unfold mulDiv64Ceil at hMC
@@ -291,19 +292,35 @@ private theorem oa_baseP_ok_facts
                     · exact hCA hMC
               · cases hR0
             subst sM
+            have ⟨_, hCeilEq, _⟩ :=
+              LeanSVM.Math.mulDiv64Ceil_ok_spec prevEwma
+                (s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps)) BPS_DEN maxDev s s hSpLo hMC
+            have hMaxDevEq : maxDev = UInt64.ofNat
+                ((prevEwma.toNat * (s.readU64 (dataPtr adp + AdpOff.ewmaMaxDevBps)).toNat +
+                  BPS_DEN.toNat - 1) / BPS_DEN.toNat) := by
+              apply UInt64.toNat_inj.mp
+              rw [hCeilEq, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
+                rw [← hCeilEq]
+                exact maxDev.toNat_lt)]
             by_cases hGt : rawBaseP > prevEwma
             · rw [ite_eq_left_of_eq_true _ _ (eq_true hGt)] at h
               obtain ⟨cb, _, hP, h⟩ := step_bind h
               cases hP
-              exact ⟨_, fun h0 => absurd (h0 ▸ hPosD) (UInt64.lt_irrefl 0), h⟩
+              refine ⟨_, ?_, h⟩
+              unfold ewmaClampFeedU64
+              simp only [hMD, ↓reduceIte, hGt, ← hMaxDevEq]
             · rw [ite_eq_right_of_eq_false _ _ (eq_false hGt)] at h
               obtain ⟨cb, _, hP, h⟩ := step_bind h
               cases hP
-              exact ⟨_, fun h0 => absurd (h0 ▸ hPosD) (UInt64.lt_irrefl 0), h⟩
+              refine ⟨_, ?_, h⟩
+              unfold ewmaClampFeedU64
+              simp only [hMD, ↓reduceIte, hGt, ← hMaxDevEq]
           · rw [ite_eq_right_of_eq_false _ _ (eq_false hMD)] at h
             obtain ⟨cb, _, hP, h⟩ := step_bind h
             cases hP
-            exact ⟨rawBaseP, fun _ => rfl, h⟩
+            refine ⟨rawBaseP, ?_, h⟩
+            unfold ewmaClampFeedU64
+            simp only [Bool.eq_false_iff.mpr hMD, Bool.false_eq_true, ↓reduceIte]
         obtain ⟨clampedBase, hClEq, h⟩ := hClampStep
         obtain ⟨_, sSt, hSt, hRet⟩ := step_bind h
         cases hRet
@@ -325,7 +342,7 @@ private theorem oa_baseP_ok_facts
               omega)
         exact ⟨hStPr.1, hStPr.2.1, hStPr.2.2, fun _ => ⟨hPos, hBC⟩,
           fun hH h0 => (hNotCarry hH h0).elim,
-          fun _ _ hDev0 => by rw [hClEq hDev0],
+          fun _ _ => by rw [hClEq],
           fun hNH hA0 => False.elim (by simp [hNH, hA0] at hUse),
           fun hW0 => False.elim (hWrtNe0 hW0)⟩
       · cases hReqW
@@ -333,7 +350,7 @@ private theorem oa_baseP_ok_facts
       cases h
       exact ⟨rfl, rfl, fun _ _ _ => rfl, fun _ => ⟨hPos, hBC⟩,
         fun hH h0 => (hNotCarry hH h0).elim,
-        fun _ hAPos _ => False.elim (hUse (by simp [hAPos])),
+        fun _ hAPos => False.elim (hUse (by simp [hAPos])),
         fun _ _ => ⟨rfl, rfl⟩,
         fun _ => ⟨rfl, fun hH _ _ => False.elim (hUse (by simp [bne_iff_ne.mpr hH]))⟩⟩
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hLive)] at h
@@ -736,7 +753,8 @@ theorem adapterCrankGuardAndClamp_proved : AdapterCrankGuardAndClamp := by
     rw [UInt64.toNat_add, hD0, show AdpOff.ewmaPrice.toNat = 296 from rfl,
       Nat.mod_eq_of_lt (by omega)]
   obtain ⟨hS2Sp, hS2Tr, hS2Fr, hNoHybLive, hHybCarryPos, hBaseEwma, hBasePass, hBaseRO⟩ :=
-    oa_baseP_ok_facts hSpLt (by omega) hBaseP
+    oa_baseP_ok_facts (by rw [hUSp]
+                          decide) hSpLt (by omega) hBaseP
   -- Step 3: `feedPrice` (quote leg)
   obtain ⟨feedPrice, s3, hQuote, hPost⟩ := step_bind hPost2
   obtain ⟨hS3Eq, hNoQuoteEq⟩ := oa_quote_ok_facts hQuote
@@ -1198,7 +1216,10 @@ theorem adapterCrankGuardAndClamp_proved : AdapterCrankGuardAndClamp := by
             (a0 := readAdapter (c.acctOrEmpty adp.key).data)
             (feedP := rawBaseP) hStep
             (fun hA0 => (hNoQuoteEq hNQ).trans (hBasePass hNH hA0).1)
-            (fun hAPos hD0v => (hNoQuoteEq hNQ).trans (hBaseEwma hNH hAPos (hDevEq.trans hD0v)))
+            (fun hAPos => by
+              have hE := (hNoQuoteEq hNQ).trans (hBaseEwma hNH hAPos)
+              rw [hDevEq] at hE
+              exact hE)
             hRPos hRMax
           simpa only [hOldEq, hLastEq, hMMoveEq, hEmpEq] using hSL
         have hFeedR64 : ∀ off : Nat, off + 8 ≤ (c.acctOrEmpty feed.key).data.size →

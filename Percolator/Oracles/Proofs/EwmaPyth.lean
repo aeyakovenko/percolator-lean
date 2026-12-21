@@ -699,7 +699,9 @@ theorem ewo_live_parseOracleFeed_pyth_facts
       pv.disc = DISC_PYTH_V2 ∧ pv.verLevel = 1 ∧
       0 < pv.rawPrice ∧ (pv.rawPrice >>> 63) = 0 ∧
       pythFreshOk pv c.slot c.unixTimestamp e0.maxFeedAge ∧
-      pythScaleOk pv.rawPrice pv.rawConf pv.rawExpo rawP rawC) := by
+      pythScaleOk pv.rawPrice pv.rawConf pv.rawExpo rawP rawC) ∧
+    (rawP = 0 → e0.feedKind = FEED_PYTH_V2 →
+      ¬ pythFreshOk pv c.slot c.unixTimestamp e0.maxFeedAge) := by
   have hI0 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
     sg ix pid hB (j := 0) (by simp) hnd0
   simp only [List.getElem_cons_zero] at hI0
@@ -752,13 +754,20 @@ theorem ewo_live_parseOracleFeed_pyth_facts
       exact hR)
   obtain ⟨hFtLe, _, _, hMaxP⟩ := parseOracleFeed_type_size_max hPF
   rw [hFkEq] at hFtLe
-  refine ⟨hFtLe, hMaxP, fun hPos hPy => ?_⟩
-  rw [hFkEq, hPy, hMAEq, hSlEq, hTsEq] at hPF
-  obtain ⟨_, hSz, hDisc, hVl, _, hPrPos, hPrSign, hDisj⟩ :=
-    parseOracleFeed_pyth_slot_ok hB (j := 2) (by simp) hnd2 hS1Mem hPF
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hSz hDisc hVl hPrPos hPrSign hDisj
-  rcases hDisj with ⟨hP0, _, _, _⟩ | ⟨hFresh, hScale, _, _⟩
-  · exact absurd (hP0 ▸ hPos) (UInt64.lt_irrefl 0)
-  · exact ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale⟩
+  refine ⟨hFtLe, hMaxP, fun hPos hPy => ?_, fun hZero hPy => ?_⟩
+  · rw [hFkEq, hPy, hMAEq, hSlEq, hTsEq] at hPF
+    obtain ⟨_, hSz, hDisc, hVl, _, hPrPos, hPrSign, hDisj⟩ :=
+      parseOracleFeed_pyth_slot_ok hB (j := 2) (by simp) hnd2 hS1Mem hPF
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hSz hDisc hVl hPrPos hPrSign hDisj
+    rcases hDisj with ⟨hP0, _, _, _⟩ | ⟨hFresh, hScale, _, _⟩
+    · exact absurd (hP0 ▸ hPos) (UInt64.lt_irrefl 0)
+    · exact ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale⟩
+  · rw [hFkEq, hPy, hMAEq, hSlEq, hTsEq] at hPF
+    obtain ⟨_, _, _, _, _, _, _, hDisj⟩ :=
+      parseOracleFeed_pyth_slot_ok hB (j := 2) (by simp) hnd2 hS1Mem hPF
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hDisj
+    rcases hDisj with ⟨_, _, _, hNF⟩ | ⟨_, _, hPos, _⟩
+    · exact hNF
+    · exact absurd (hZero ▸ hPos) (UInt64.lt_irrefl 0)
 
 end Percolator.Oracles.Proofs
