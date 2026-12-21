@@ -243,7 +243,8 @@ private theorem withdraw_settled_to_nv
   have hPayGt0 : 0 < withdrawPayout c pool receipt mkt ix := by
     rw [hPayEq, hPayLive]
     exact hPayPos
-  have hWrPool : metaIsWritable ms pool = true := by simp [ms, Audit.withdrawMetas, metaIsWritable]
+  have hWrPool : metaIsWritable ms pool = true := by
+    simp [ms, Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
   have hWrRec : metaIsWritable ms receipt = true := hEn.wrRec
   have hWrMkt : metaIsWritable ms mkt = true := (hEn.posPayoutGates hPayGt0).2.1
   have hWrDex : metaIsWritable ms dex = true := (hEn.posPayoutGates hPayGt0).1

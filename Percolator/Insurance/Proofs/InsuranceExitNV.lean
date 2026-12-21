@@ -11,8 +11,11 @@
 -/
 import Percolator.Insurance.Abi.InsuranceCpi
 import Percolator.Insurance.Proofs.InsuranceOp0NV
+import Percolator.Insurance.Proofs.InsuranceOp2NVFix
+import Percolator.Insurance.Proofs.InsuranceExitPayStub
 import Percolator.Insurance.Proofs.InsuranceExitFwd
 import Percolator.Insurance.Proofs.InsuranceDelayedExitFwd
+import Percolator.Insurance.Proofs.InsuranceCoreDistinct
 import Percolator.Insurance.Proofs.InsuranceShareLedger
 import Percolator.Insurance.Proofs.InsuranceOwnerFrame
 
@@ -24,66 +27,6 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs
 open LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule
 open Percolator.Insurance.Audit Percolator.Insurance.Abi
-
-/-! ### Generic `withdrawCoreCheckCpi` Premise Lemmas -/
-
-private theorem memEq32Across_refl (mem : UInt64 → UInt8) (p : Ptr) :
-    memEq32Across mem mem p p = true := by
-  unfold memEq32Across
-  simp
-
-private theorem cpiCommittedWritebackOk_refl (mem : UInt64 → UInt8) (inv : CpiInvocation) :
-    cpiCommittedWritebackOk mem mem inv = true := by
-  unfold cpiCommittedWritebackOk
-  dsimp only
-  simp only [beq_self_eq_true, Bool.true_and]
-  rw [List.all_eq_true]
-  intro info _
-  rw [memEq32Across_refl]
-  simp
-
-private theorem cpiTotalDataIncrease_refl (mem : UInt64 → UInt8) (inv : CpiInvocation)
-    (infos : List CpiAccountInfo)
-    (hLen : ∀ info ∈ infos, memReadU64 mem (info.infoPtr + 16) = info.dataLen) :
-    cpiTotalDataIncrease mem mem inv infos = 0 := by
-  induction infos with
-  | nil => rfl
-  | cons info rest ih =>
-    unfold cpiTotalDataIncrease
-    have h1 := hLen info List.mem_cons_self
-    have hRest := ih (fun x hx => hLen x (List.mem_cons_of_mem _ hx))
-    rw [hRest, h1]
-    have hNotGt : ¬ (info.dataLen > info.dataLen) := Nat.lt_irrefl _
-    simp [hNotGt]
-
-/-- `withdrawCoreCheckCpi core op pay` inhabits `CoreAccepts core op pay`. -/
-theorem withdrawCoreCheckCpi_coreAccepts (core : Pubkey) (op : UInt8) (pay : UInt64) :
-    CoreAccepts core op pay (withdrawCoreCheckCpi core op pay) := by
-  intro mem inv hProg hLen hOp hAmt hInf hMet _ hDL hSelf
-  have hCond : (memReadPubkey mem inv.progKeyPtr == core && inv.dataLen == 9 &&
-      mem inv.dataPtr == op && memReadU64 mem (inv.dataPtr + 1) == pay &&
-      inv.infos.length == 7 && inv.metasLen == 7) = true := by
-    simp [hProg, hLen, hOp, hAmt, hInf, hMet]
-  have hRes : withdrawCoreCheckCpi core op pay mem inv = (0, mem) := by
-    unfold withdrawCoreCheckCpi
-    rw [ite_eq_left hCond]
-  dsimp only
-  rw [hRes]
-  refine ⟨rfl, hDL, cpiCommittedWritebackOk_refl mem inv, ?_⟩
-  have hInc0 : cpiTotalDataIncrease mem mem inv (cpiActiveInfos mem inv) = 0 :=
-    cpiTotalDataIncrease_refl mem inv (cpiActiveInfos mem inv)
-      (fun info hm => hSelf info (cpiActiveInfos_mem hm))
-  rw [hInc0]
-  decide
-
-/-- `withdrawCoreCheckCpi` never modifies memory, hence trivially satisfies `CpiNoForgePid`. -/
-theorem withdrawCoreCheckCpi_noForge (pid core : Pubkey) (op : UInt8) (pay : UInt64) :
-    CpiNoForgePid pid (withdrawCoreCheckCpi core op pay) := by
-  intro mem inv info _ hNe
-  unfold withdrawCoreCheckCpi
-  split
-  · exact hNe
-  · exact hNe
 
 /-! ### Shared Fixture Lookups & `LocalTxSetup` / `InsLive` -/
 
@@ -118,6 +61,8 @@ private theorem wd_mkt_acct : cpiWithdrawFrontedChain.acctOrEmpty insMktKey =
     mkCpiMktAcct insInstantPoolKey insMktId 10_000 2_000 := rfl
 private theorem wd_dest_acct : cpiWithdrawFrontedChain.acctOrEmpty insUserTokKey =
     mkSplTokAcct insUserTokKey insMintKey insOwnerKey 20_000 := rfl
+private theorem wd_mint_acct : cpiWithdrawFrontedChain.acctOrEmpty insMintKey =
+    mkSplMintAcct insMintKey 6 := rfl
 private theorem wd_vault_acct : cpiWithdrawFrontedChain.acctOrEmpty insVaultKey =
     mkSplTokAcct insVaultKey insMintKey insVaultKey 10_000 := rfl
 
@@ -212,13 +157,42 @@ private theorem wdFixture_pda :
   rw [wd_pool_acct]
   decide +kernel
 
-private theorem insInstantPoolKey_offCurve : ConcreteIsOffCurvePda insInstantPoolKey := by
+theorem insInstantPoolKey_offCurve : ConcreteIsOffCurvePda insInstantPoolKey := by
   unfold ConcreteIsOffCurvePda
   decide +kernel
 
-private theorem insPoolKey_offCurve : ConcreteIsOffCurvePda insPoolKey := by
+theorem insPoolKey_offCurve : ConcreteIsOffCurvePda insPoolKey := by
   unfold ConcreteIsOffCurvePda
   decide +kernel
+
+theorem insVaultKey_offCurve : ConcreteIsOffCurvePda insVaultKey := by
+  unfold ConcreteIsOffCurvePda
+  decide +kernel
+
+private theorem insVaultKey_pda :
+    pdaDerive (pda3SeedsBytes TAG_DEX_VAULT insDexKey (Dex.readBytes (mkCpiDexAcct 10_000 10_000).data).vaultBump)
+      (pubkeyToBytes insCoreProgKey) = pubkeyToBytes insVaultKey := by
+  decide +kernel
+
+private theorem fixture_splTransferFacts :
+    SplTransferFacts (mkSplTokAcct insVaultKey insMintKey insVaultKey 10_000)
+      (mkSplMintAcct insMintKey 6) (mkSplTokAcct insUserTokKey insMintKey insOwnerKey 20_000)
+      insMintKey insVaultKey 2_500 (Dex.readBytes (mkCpiDexAcct 10_000 10_000).data).decimals := by
+  refine ⟨rfl, rfl, rfl, by simp [mkSplTokAcct], by simp [mkSplMintAcct], by simp [mkSplTokAcct],
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, rfl, rfl⟩
+
+private theorem wdFixture_coreWithdrawPre :
+    CoreWithdrawPre cpiWithdrawFrontedChain insInstantPoolKey insDexKey insMktKey insUserTokKey
+      insMintKey insVaultKey insCoreProgKey 2_500 := by
+  unfold CoreWithdrawPre
+  rw [wd_pool_acct, wd_dex_acct, wd_mkt_acct, wd_dest_acct, wd_mint_acct, wd_vault_acct]
+  refine ⟨by decide, rfl, by simp only [mkCpiDexAcct, size_patchFieldList],
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    rfl, by simp only [mkCpiMktAcct, size_patchFieldList],
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    fixture_splTransferFacts, insVaultKey_pda, insVaultKey_offCurve⟩
 
 private theorem wdFixture_live_pass :
     insCpiOk cpiWithdrawFrontedChain insPid
@@ -244,39 +218,23 @@ private theorem wdFixture_live_pass :
       InsReceiptView.readBytes r'.data =
         withdrawnReceipt (InsPoolView.readBytes (cpiWithdrawFrontedChain.acctOrEmpty insInstantPoolKey).data) 500
           (InsReceiptView.readBytes (cpiWithdrawFrontedChain.acctOrEmpty insReceiptKey).data) := by
-  refine withdraw_live cpiWithdrawFrontedChain insPid insInstantPoolKey insReceiptKey insOwnerKey
-    insDexKey insMktKey insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey 500
-    (withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500)
-    (wdFixture_setup [insOwnerKey]) wdFixture_live wdFixture_poolBound wdFixture_recBound
-    (by decide)
-    (by
-      rw [wd_rec_acct]
-      decide +kernel)
-    (by
-      rw [wd_rec_acct, wd_pool_acct]
-      decide +kernel)
-    (fun h => absurd h (by
-      rw [wd_pool_acct]
-      decide +kernel))
-    (fun h => absurd h (by
-      rw [wd_pool_acct]
-      decide +kernel))
-    (fun _ => ⟨Or.inl rfl,
-      ⟨by
-        rw [wd_dex_acct]
-        rfl,
-       by
-        rw [wd_mkt_acct]
-        rfl,
-       by
-        rw [wd_dest_acct]
-        rfl,
-       by
-        rw [wd_vault_acct]
-        rfl⟩,
-      wdFixture_pda, insInstantPoolKey_offCurve, ?_⟩)
-  rw [wdFixture_op, wdFixture_payout]
-  exact withdrawCoreCheckCpi_coreAccepts insCoreProgKey IxOp.withdrawInsurance 2_500
+  refine ⟨wdFixture_check_ok, ?_⟩
+  obtain ⟨p1, r1, _, _, _, _, _, _, _, _, _, p', r', hMsEq, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+    hP', hR', hPV, hRV, _⟩ :=
+    withdraw_cash_only_and_bounds cpiWithdrawFrontedChain insPid _ [insOwnerKey] (withdrawIx 500)
+      (withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500)
+      (wdFixture_setup [insOwnerKey]) wdFixture_live (by decide) (by decide) wdFixture_check_ok
+  have hP1 : p1.key = insInstantPoolKey := by
+    have := congrArg (fun l => l[0]?.map TxAccMeta.key) hMsEq
+    simpa [withdrawMetas, depositMetas] using this.symm
+  have hR1 : r1.key = insReceiptKey := by
+    have := congrArg (fun l => l[1]?.map TxAccMeta.key) hMsEq
+    simpa [withdrawMetas, depositMetas] using this.symm
+  have hIx500 : byteArrayReadU64 (withdrawIx 500) 1 = 500 := (wd_ix_read 2 500).2.2
+  rw [hP1] at hP' hPV hRV
+  rw [hR1] at hR' hRV
+  rw [hIx500] at hPV hRV
+  exact ⟨p', r', hP', hR', hPV, hRV⟩
 
 /-! ### 1. `WithdrawCashOnlyAndBoundsNV`, `WithdrawRejectsInvalidCallNV`, `WithdrawLiveNV` -/
 
@@ -327,11 +285,54 @@ theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
     (insCpiOk_congr hCpi).trans hOk⟩
 
 theorem withdraw_live_nv : WithdrawLiveNV := by
-  obtain ⟨hOk, p', r', hP', hR', hPRd, hRRd⟩ := wdFixture_live_pass
-  refine ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey,
+  let cpi := withdrawCorePayCpi insCoreProgKey IxOp.withdrawInsurance 2_500
+  let linked := [pubkeyToBytes insCoreProgKey]
+  have hPayPre : WithdrawPayPre cpiWithdrawFrontedChain insPid insInstantPoolKey insDexKey insMktKey
+      insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey
+      (insWithdrawPayout cpiWithdrawFrontedChain insInstantPoolKey insReceiptKey insMktKey 500)
+      cpi linked := by
+    refine ⟨rfl,
+      ⟨by
+        rw [wd_dex_acct]
+        rfl,
+       by
+        rw [wd_mkt_acct]
+        rfl,
+       by
+        rw [wd_dest_acct]
+        rfl,
+       by
+        rw [wd_vault_acct]
+        rfl⟩,
+      wdFixture_pda, insInstantPoolKey_offCurve, List.mem_cons_self,
+      wdFixture_payout.symm ▸ wdFixture_coreWithdrawPre, ?_⟩
+    rw [wdFixture_payout]
+    have hAcc := withdrawCorePayCpi_coreAccepts cpiWithdrawFrontedChain insPid insInstantPoolKey
+      insDexKey insMktKey insUserTokKey insMintKey insVaultKey insCoreProgKey 2_500
+    dsimp only at hAcc
+    rw [wdFixture_op] at hAcc
+    exact hAcc
+  obtain ⟨hOk, hSettled⟩ := withdraw_live cpiWithdrawFrontedChain insPid insInstantPoolKey
+    insReceiptKey insOwnerKey insDexKey insMktKey insUserTokKey insMintKey insVaultKey
+    splTokenProgId insCoreProgKey 500 cpi linked
+    (wdFixture_setup [insOwnerKey]) wdFixture_live wdFixture_poolBound wdFixture_recBound
+    (by decide)
+    (by
+      rw [wd_rec_acct]
+      decide +kernel)
+    (by
+      rw [wd_rec_acct, wd_pool_acct]
+      decide +kernel)
+    (fun h => absurd h (by
+      rw [wd_pool_acct]
+      decide +kernel))
+    (fun h => absurd h (by
+      rw [wd_pool_acct]
+      decide +kernel))
+    (fun _ => hPayPre)
+  exact ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey,
     insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500,
-    withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500, p', r',
-    wdFixture_setup [insOwnerKey], wdFixture_live, wdFixture_poolBound, wdFixture_recBound,
+    cpi, linked, wdFixture_setup [insOwnerKey], wdFixture_live, wdFixture_poolBound, wdFixture_recBound,
     by
       rw [wd_pool_acct]
       decide +kernel,
@@ -342,13 +343,11 @@ theorem withdraw_live_nv : WithdrawLiveNV := by
     by
       rw [wdFixture_payout]
       decide,
-    ?_, hOk, hP', hR', hPRd, hRRd⟩
-  rw [wdFixture_op, wdFixture_payout]
-  exact withdrawCoreCheckCpi_coreAccepts insCoreProgKey IxOp.withdrawInsurance 2_500
+    hPayPre, hOk, hSettled⟩
 
 /-! ### 2. `DelayedExitLiveNV` (`Op 4 RequestWithdraw` → Tick Clock → Paying `Op 2 Withdraw`) -/
 
-private def cpiDelayedAccts : List ChainAcct :=
+def cpiDelayedAccts : List ChainAcct :=
   [ mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId
   , mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0
   , mkSysAcct insOwnerKey 500_000
@@ -360,26 +359,28 @@ private def cpiDelayedAccts : List ChainAcct :=
   , mkSplProgAcct
   , mkCoreProgAcct ]
 
-private def cpiDelayedChain : Chain := mkInsChain 80 cpiDelayedAccts
+def cpiDelayedChain : Chain := mkInsChain 80 cpiDelayedAccts
 
 private theorem del_pool_some : cpiDelayedChain.accts insPoolKey =
     some (mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId) := rfl
 private theorem del_rec_some : cpiDelayedChain.accts insReceiptKey =
     some (mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0) := rfl
-private theorem del_pool_acct : cpiDelayedChain.acctOrEmpty insPoolKey =
+theorem del_pool_acct : cpiDelayedChain.acctOrEmpty insPoolKey =
     mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId := rfl
-private theorem del_rec_acct : cpiDelayedChain.acctOrEmpty insReceiptKey =
+theorem del_rec_acct : cpiDelayedChain.acctOrEmpty insReceiptKey =
     mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0 := rfl
-private theorem del_dex_acct : cpiDelayedChain.acctOrEmpty insDexKey =
+theorem del_dex_acct : cpiDelayedChain.acctOrEmpty insDexKey =
     mkCpiDexAcct 10_000 10_000 := rfl
-private theorem del_mkt_acct : cpiDelayedChain.acctOrEmpty insMktKey =
+theorem del_mkt_acct : cpiDelayedChain.acctOrEmpty insMktKey =
     mkCpiMktAcct insPoolKey insMktId 10_000 2_000 := rfl
-private theorem del_dest_acct : cpiDelayedChain.acctOrEmpty insUserTokKey =
+theorem del_dest_acct : cpiDelayedChain.acctOrEmpty insUserTokKey =
     mkSplTokAcct insUserTokKey insMintKey insOwnerKey 20_000 := rfl
-private theorem del_vault_acct : cpiDelayedChain.acctOrEmpty insVaultKey =
+theorem del_mint_acct : cpiDelayedChain.acctOrEmpty insMintKey =
+    mkSplMintAcct insMintKey 6 := rfl
+theorem del_vault_acct : cpiDelayedChain.acctOrEmpty insVaultKey =
     mkSplTokAcct insVaultKey insMintKey insVaultKey 10_000 := rfl
 
-private theorem delayed_setup (ms : List TxAccMeta) (ix : ByteArray)
+theorem delayed_setup (ms : List TxAccMeta) (ix : ByteArray)
     (hMsLen : ms.length ≤ 10) (hIxLen : ix.size ≤ 64) (hNd : (ms.map TxAccMeta.key).Nodup) :
     LocalTxSetup cpiDelayedChain ms [insOwnerKey] ix insPid := by
   refine LocalTxSetup.ofLookups ?_ (Nat.le_trans hMsLen (by decide))
@@ -393,7 +394,7 @@ private theorem delayed_setup (ms : List TxAccMeta) (ix : ByteArray)
       mkSplTokAcct, mkSplMintAcct, mkSplProgAcct, mkCoreProgAcct, size_patchFieldList]
     decide
 
-private theorem delayed_live (ms : List TxAccMeta) : InsLive cpiDelayedChain ms := by
+theorem delayed_live (ms : List TxAccMeta) : InsLive cpiDelayedChain ms := by
   intro k _ a ha
   have hMem := mkInsChain_mem' ha
   simp only [cpiDelayedAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
@@ -401,7 +402,7 @@ private theorem delayed_live (ms : List TxAccMeta) : InsLive cpiDelayedChain ms 
   all_goals simp [mkCpiPoolAcct, mkCpiReceiptAcct, mkSysAcct, mkCpiDexAcct, mkCpiMktAcct,
     mkSplTokAcct, mkSplMintAcct, mkSplProgAcct, mkCoreProgAcct, insPoolRent]
 
-private theorem del_poolBound :
+theorem del_poolBound :
     PoolBound cpiDelayedChain insPid insPoolKey insCoreProgKey insDexKey insMktKey insMintKey := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [del_pool_acct]
@@ -420,7 +421,7 @@ private theorem del_poolBound :
   · rw [del_pool_acct]
     decide +kernel
 
-private theorem del_recBound :
+theorem del_recBound :
     RecBound cpiDelayedChain insPid insReceiptKey insPoolKey insOwnerKey := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · rw [del_rec_acct]
@@ -434,7 +435,7 @@ private theorem del_recBound :
   · rw [del_rec_acct]
     decide +kernel
 
-private theorem del_pda :
+theorem del_pda :
     pdaDerive (insPoolSeedBytes
       (InsPoolView.readBytes (cpiDelayedChain.acctOrEmpty insPoolKey).data).kind
       insMktKey
@@ -455,12 +456,11 @@ private theorem acctOrEmpty_of_some {c : Chain} {k : Pubkey} {a : ChainAcct}
   unfold Chain.acctOrEmpty
   rw [h]
 
-private theorem del_pay2 :
-    insWithdrawPayout
-      { runIns cpiDelayedChain insPid
-          (requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey)
-          [insOwnerKey] (requestWithdrawIx 500) with slot := 180 }
-      insPoolKey insReceiptKey insMktKey 500 = 2_500 := by
+theorem del_step1_frame :
+    let reqMs := requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey
+    let c2 := { runIns cpiDelayedChain insPid reqMs [insOwnerKey] (requestWithdrawIx 500) with slot := 180 }
+    insWithdrawPayout c2 insPoolKey insReceiptKey insMktKey 500 = 2_500 ∧
+    (∀ k, k ≠ insReceiptKey → c2.acctOrEmpty k = cpiDelayedChain.acctOrEmpty k) := by
   let reqMs := requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey
   let reqIx := requestWithdrawIx 500
   let c2 := { runIns cpiDelayedChain insPid reqMs [insOwnerKey] reqIx with slot := 180 }
@@ -485,22 +485,37 @@ private theorem del_pay2 :
         rw [del_pool_acct, del_mkt_acct]
         decide +kernel)
       (by decide +kernel)
-  have hPoolEq : c2.acctOrEmpty insPoolKey = cpiDelayedChain.acctOrEmpty insPoolKey :=
-    acctOrEmpty_of_accts_eq (hOther insPoolKey (by decide))
-  have hMktEq : c2.acctOrEmpty insMktKey = cpiDelayedChain.acctOrEmpty insMktKey :=
-    acctOrEmpty_of_accts_eq (hOther insMktKey (by decide))
-  have hRecEq : c2.acctOrEmpty insReceiptKey = recPost :=
-    acctOrEmpty_of_some hRecLk
+  have hOtherE : ∀ k, k ≠ insReceiptKey → c2.acctOrEmpty k = cpiDelayedChain.acctOrEmpty k :=
+    fun k hk => acctOrEmpty_of_accts_eq (hOther k hk)
+  refine ⟨?_, hOtherE⟩
+  have hRecEq : c2.acctOrEmpty insReceiptKey = recPost := acctOrEmpty_of_some hRecLk
   change insWithdrawPayout c2 insPoolKey insReceiptKey insMktKey 500 = 2_500
   unfold insWithdrawPayout insWithdrawCash
-  rw [hPoolEq, hMktEq, hRecEq, hRecRd]
+  rw [hOtherE insPoolKey (by decide), hOtherE insMktKey (by decide), hRecEq, hRecRd]
   unfold requestedReceipt insPoolNav
   rw [del_pool_acct, del_mkt_acct]
   decide +kernel
 
+theorem del_coreWithdrawPre :
+    let reqMs := requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey
+    let c2 := { runIns cpiDelayedChain insPid reqMs [insOwnerKey] (requestWithdrawIx 500) with slot := 180 }
+    CoreWithdrawPre c2 insPoolKey insDexKey insMktKey insUserTokKey insMintKey insVaultKey
+      insCoreProgKey 2_500 := by
+  intro reqMs c2
+  have hO := del_step1_frame.2
+  unfold CoreWithdrawPre
+  rw [hO insPoolKey (by decide), hO insDexKey (by decide), hO insMktKey (by decide),
+    hO insUserTokKey (by decide), hO insMintKey (by decide), hO insVaultKey (by decide),
+    del_pool_acct, del_dex_acct, del_mkt_acct, del_dest_acct, del_mint_acct, del_vault_acct]
+  refine ⟨by decide, rfl, by simp only [mkCpiDexAcct, size_patchFieldList],
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    rfl, by simp only [mkCpiMktAcct, size_patchFieldList],
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+    fixture_splTransferFacts, insVaultKey_pda, insVaultKey_offCurve⟩
+
 private theorem delayed_exit_live_nv_of
     (c : Chain) (pid pool receipt owner dex mkt dest mint vault core : Pubkey)
-    (reqShares slot2 : UInt64) (cpi : VerifyCpiHandler)
+    (reqShares slot2 : UInt64) (cpi : VerifyCpiHandler) (linked : List (List UInt8))
     (hSReq : LocalTxSetup c (requestWithdrawMetas pool receipt owner mkt) [owner]
       (requestWithdrawIx reqShares) pid)
     (hLReq : InsLive c (requestWithdrawMetas pool receipt owner mkt))
@@ -528,37 +543,63 @@ private theorem delayed_exit_live_nv_of
       { runIns c pid (requestWithdrawMetas pool receipt owner mkt) [owner]
           (requestWithdrawIx reqShares) with slot := slot2 }
       pool receipt mkt reqShares)
-    (hNonExec : NonExec4 c dex mkt dest vault)
-    (hPda : pdaDerive (insPoolSeedBytes
-      (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind mkt
-      (InsPoolView.readBytes (c.acctOrEmpty pool).data).cooldown
-      (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay
-      (InsPoolView.readBytes (c.acctOrEmpty pool).data).bump)
-      (pubkeyToBytes pid) = pubkeyToBytes pool)
-    (hOff : ConcreteIsOffCurvePda pool)
-    (hCoreAcc : CoreAccepts core
-      (poolWithdrawOp (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind)
+    (hPayPre : WithdrawPayPre
+      { runIns c pid (requestWithdrawMetas pool receipt owner mkt) [owner]
+          (requestWithdrawIx reqShares) with slot := slot2 }
+      pid pool dex mkt dest mint vault splTokenProgId core
       (insWithdrawPayout
         { runIns c pid (requestWithdrawMetas pool receipt owner mkt) [owner]
             (requestWithdrawIx reqShares) with slot := slot2 }
-        pool receipt mkt reqShares) cpi) :
+        pool receipt mkt reqShares) cpi linked) :
     DelayedExitLiveNV := by
-  obtain ⟨hReqOk, hWdOk, p', r', hP', hR', hPRd, hRRd⟩ :=
+  obtain ⟨hReqOk, hWdOk, hSettled⟩ :=
     delayed_exit_live c pid pool receipt owner dex mkt dest mint vault splTokenProgId core
-      reqShares slot2 cpi hSReq hLReq hSWd hLWd hPB hRB hDelPos hPend0 hReqPos hReqLe hShLe
-      hCapFit hSlotFit hSlot2Ge hCd (fun _ => ⟨Or.inl rfl, hNonExec, hPda, hOff, hCoreAcc⟩)
+      reqShares slot2 cpi linked hSReq hLReq hSWd hLWd hPB hRB hDelPos hPend0 hReqPos hReqLe hShLe
+      hCapFit hSlotFit hSlot2Ge hCd (fun _ => hPayPre)
   exact ⟨c, pid, pool, receipt, owner, dex, mkt, dest, mint, vault, core, reqShares, slot2,
-    cpi, p', r', hSReq, hLReq, hSWd, hLWd, hDelPos, hPend0, hReqPos, hSlot2Ge, hPayPos,
-    hCoreAcc, hReqOk, hWdOk, hP', hR', hPRd, hRRd⟩
+    cpi, linked, hSReq, hLReq, hSWd, hLWd, hDelPos, hPend0, hReqPos, hSlot2Ge, hPayPos,
+    hPayPre, hReqOk, hWdOk, hSettled⟩
 
 theorem delayed_exit_live_nv : DelayedExitLiveNV := by
-  have hOp : poolWithdrawOp (InsPoolView.readBytes
-      (cpiDelayedChain.acctOrEmpty insPoolKey).data).kind = IxOp.withdrawInsurance := by
-    rw [del_pool_acct]
+  let reqMs := requestWithdrawMetas insPoolKey insReceiptKey insOwnerKey insMktKey
+  let c2 := { runIns cpiDelayedChain insPid reqMs [insOwnerKey] (requestWithdrawIx 500) with slot := 180 }
+  let cpi := withdrawCorePayCpi insCoreProgKey IxOp.withdrawInsurance 2_500
+  let linked := [pubkeyToBytes insCoreProgKey]
+  have hO := del_step1_frame.2
+  have hPay2 : insWithdrawPayout c2 insPoolKey insReceiptKey insMktKey 500 = 2_500 := del_step1_frame.1
+  have hOp : poolWithdrawOp (InsPoolView.readBytes (c2.acctOrEmpty insPoolKey).data).kind =
+      IxOp.withdrawInsurance := by
+    rw [hO insPoolKey (by decide), del_pool_acct]
     decide +kernel
-  refine delayed_exit_live_nv_of cpiDelayedChain insPid insPoolKey insReceiptKey insOwnerKey
-    insDexKey insMktKey insUserTokKey insMintKey insVaultKey insCoreProgKey 500 180
-    (withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500)
+  have hPayPre : WithdrawPayPre c2 insPid insPoolKey insDexKey insMktKey insUserTokKey insMintKey
+      insVaultKey splTokenProgId insCoreProgKey
+      (insWithdrawPayout c2 insPoolKey insReceiptKey insMktKey 500) cpi linked := by
+    refine ⟨rfl,
+      ⟨by
+        rw [hO insDexKey (by decide), del_dex_acct]
+        rfl,
+       by
+        rw [hO insMktKey (by decide), del_mkt_acct]
+        rfl,
+       by
+        rw [hO insUserTokKey (by decide), del_dest_acct]
+        rfl,
+       by
+        rw [hO insVaultKey (by decide), del_vault_acct]
+        rfl⟩,
+      by
+        rw [hO insPoolKey (by decide)]
+        exact del_pda,
+      insPoolKey_offCurve, List.mem_cons_self,
+      hPay2.symm ▸ del_coreWithdrawPre, ?_⟩
+    rw [hPay2]
+    have hAcc := withdrawCorePayCpi_coreAccepts c2 insPid insPoolKey insDexKey insMktKey
+      insUserTokKey insMintKey insVaultKey insCoreProgKey 2_500
+    dsimp only at hAcc
+    rw [hOp] at hAcc
+    exact hAcc
+  exact delayed_exit_live_nv_of cpiDelayedChain insPid insPoolKey insReceiptKey insOwnerKey
+    insDexKey insMktKey insUserTokKey insMintKey insVaultKey insCoreProgKey 500 180 cpi linked
     (delayed_setup _ _ (by decide) (by decide) (by decide))
     (delayed_live _)
     (delayed_setup _ _ (by decide) (by decide) (by decide))
@@ -591,23 +632,9 @@ theorem delayed_exit_live_nv : DelayedExitLiveNV := by
       rw [del_rec_acct, del_pool_acct]
       decide +kernel)
     (by
-      rw [del_pay2]
+      rw [hPay2]
       decide)
-    ⟨by
-      rw [del_dex_acct]
-      rfl,
-     by
-      rw [del_mkt_acct]
-      rfl,
-     by
-      rw [del_dest_acct]
-      rfl,
-     by
-      rw [del_vault_acct]
-      rfl⟩
-    del_pda insPoolKey_offCurve ?_
-  rw [hOp, del_pay2]
-  exact withdrawCoreCheckCpi_coreAccepts insCoreProgKey IxOp.withdrawInsurance 2_500
+    hPayPre
 
 /-! ### 3. `ShareLedgerGenesisNV` & `OwnerOnlyReceiptFrameNV` -/
 
@@ -671,6 +698,36 @@ private def initPoolWithExistingAccts : List ChainAcct :=
 
 private def initPoolWithExistingChain : Chain :=
   mkInsChain 10 initPoolWithExistingAccts
+
+theorem ins_owned_typed_genesis_nv : InsOwnedTypedGenesisNV := by
+  let c := mkInsChain 10 initPoolPreFundedAccts
+  let ms := initPoolMetas insPoolKey insPayerKey insMktKey insDexKey insMintKey insCoreProgKey
+  let ix := initPoolIx insPoolBump insPoolCooldown insPoolRent insPoolDelay 0
+  have hS : LocalTxSetup c ms [insPayerKey] ix insPid := by
+    refine LocalTxSetup.ofLookups ?_ (by decide) (by decide) (by decide)
+    intro m _ a ha
+    have hMem := mkInsChain_mem' ha
+    simp only [initPoolPreFundedAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals decide +kernel
+  have hL : InsLive c ms := by
+    intro k _ a ha
+    have hMem := mkInsChain_mem' ha
+    simp only [initPoolPreFundedAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals decide
+  have hNoOwn : ∀ k a, c.accts k = some a → a.owner ≠ insPid := by
+    intro k a ha
+    have hMem := mkInsChain_mem' ha
+    simp only [initPoolPreFundedAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
+    rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals decide
+  have hTypedPre : InsOwnedTyped c insPid := ins_owned_typed_genesis.1 c insPid hNoOwn
+  have hTypedPost : InsOwnedTyped (runIns c insPid ms [insPayerKey] ix) insPid :=
+    ins_owned_typed_genesis.2.2 c insPid ms [insPayerKey] ix defaultCpiHandler hS hL
+      (by decide) (fun _ hNe => absurd (by decide) hNe) (fun _ _ => rfl) hTypedPre
+  exact ⟨c, insPid, ms, [insPayerKey], ix, hS, hL, by decide, by decide, by decide,
+    hNoOwn, initPool_genesis_ok, hTypedPost, ins_owned_typed_genesis.2.1 _ _ hTypedPost⟩
 
 theorem share_ledger_genesis_nv : ShareLedgerGenesisNV := by
   refine ⟨?_, ?_, ?_⟩
@@ -854,19 +911,6 @@ private def cpiOtherReceiptAcct : ChainAcct :=
 private def cpiFrameChain : Chain :=
   mkInsChain 80 (cpiLiquidityAccts 10_000 2_000 20_000 10_000 ++ [cpiOtherReceiptAcct])
 
-private theorem fr_pool_acct : cpiFrameChain.acctOrEmpty insInstantPoolKey =
-    mkCpiPoolAcct insInstantPoolKey insInstantBump 2_000 0 0 insMktId := rfl
-private theorem fr_rec_acct : cpiFrameChain.acctOrEmpty insReceiptKey =
-    mkCpiReceiptAcct insInstantPoolKey insOwnerKey 1_000 10 0 0 0 0 := rfl
-private theorem fr_dex_acct : cpiFrameChain.acctOrEmpty insDexKey =
-    mkCpiDexAcct 10_000 10_000 := rfl
-private theorem fr_mkt_acct : cpiFrameChain.acctOrEmpty insMktKey =
-    mkCpiMktAcct insInstantPoolKey insMktId 10_000 2_000 := rfl
-private theorem fr_dest_acct : cpiFrameChain.acctOrEmpty insUserTokKey =
-    mkSplTokAcct insUserTokKey insMintKey insOwnerKey 20_000 := rfl
-private theorem fr_vault_acct : cpiFrameChain.acctOrEmpty insVaultKey =
-    mkSplTokAcct insVaultKey insMintKey insVaultKey 10_000 := rfl
-
 theorem owner_only_receipt_frame_nv : OwnerOnlyReceiptFrameNV := by
   let cpi := withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500
   let wdMs := withdrawMetas insInstantPoolKey insReceiptKey insOwnerKey insDexKey insMktKey
@@ -908,79 +952,16 @@ theorem owner_only_receipt_frame_nv : OwnerOnlyReceiptFrameNV := by
     · exact absurd hOwn (by decide)
     · exact absurd hOwn (by decide)
     · exact absurd hMag (by decide +kernel)
-  have hPB : PoolBound cpiFrameChain insPid insInstantPoolKey insCoreProgKey
-      insDexKey insMktKey insMintKey := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · rw [fr_pool_acct]
-      rfl
-    · rw [fr_pool_acct]
-      simp only [mkCpiPoolAcct, size_patchFieldList]
-      decide
-    · rw [fr_pool_acct]
-      decide +kernel
-    · rw [fr_pool_acct]
-      decide +kernel
-    · rw [fr_pool_acct]
-      decide +kernel
-    · rw [fr_pool_acct]
-      decide +kernel
-    · rw [fr_pool_acct]
-      decide +kernel
-  have hRB : RecBound cpiFrameChain insPid insReceiptKey insInstantPoolKey insOwnerKey := by
-    refine ⟨?_, ?_, ?_, ?_, ?_⟩
-    · rw [fr_rec_acct]
-      rfl
-    · rw [fr_rec_acct]
-      simp only [mkCpiReceiptAcct, size_patchFieldList]
-    · rw [fr_rec_acct]
-      decide +kernel
-    · rw [fr_rec_acct]
-      decide +kernel
-    · rw [fr_rec_acct]
-      decide +kernel
-  have hPay : insWithdrawPayout cpiFrameChain insInstantPoolKey insReceiptKey insMktKey 500 = 2_500 := by
-    unfold insWithdrawPayout insWithdrawCash
-    rw [fr_pool_acct, fr_rec_acct, fr_mkt_acct]
-    decide +kernel
-  have hOp : poolWithdrawOp (InsPoolView.readBytes
-      (cpiFrameChain.acctOrEmpty insInstantPoolKey).data).kind = IxOp.withdrawInsurance := by
-    rw [fr_pool_acct]
-    decide +kernel
-  have hOk : insCpiOk cpiFrameChain insPid wdMs [insOwnerKey] (withdrawIx 500) cpi = true :=
-    (withdraw_live cpiFrameChain insPid insInstantPoolKey insReceiptKey insOwnerKey
-      insDexKey insMktKey insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey 500
-      cpi hS hL hPB hRB (by decide)
-      (by
-        rw [fr_rec_acct]
-        decide +kernel)
-      (by
-        rw [fr_rec_acct, fr_pool_acct]
-        decide +kernel)
-      (fun h => absurd h (by
-        rw [fr_pool_acct]
-        decide +kernel))
-      (fun h => absurd h (by
-        rw [fr_pool_acct]
-        decide +kernel))
-      (fun _ => ⟨Or.inl rfl,
-        ⟨by
-          rw [fr_dex_acct]
-          rfl,
-         by
-          rw [fr_mkt_acct]
-          rfl,
-         by
-          rw [fr_dest_acct]
-          rfl,
-         by
-          rw [fr_vault_acct]
-          rfl⟩,
-        by
-          rw [fr_pool_acct]
-          decide +kernel,
-        insInstantPoolKey_offCurve, by
-          rw [hOp, hPay]
-          exact withdrawCoreCheckCpi_coreAccepts insCoreProgKey IxOp.withdrawInsurance 2_500⟩)).1
+  have hSerEq : serializeTx cpiFrameChain wdMs [insOwnerKey] (withdrawIx 500) insPid =
+      serializeTx cpiWithdrawFrontedChain wdMs [insOwnerKey] (withdrawIx 500) insPid := by
+    refine serializeTx_congr_mkInsChain fun m hm => ?_
+    simp only [wdMs, withdrawMetas, depositMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals rfl
+  have hOk : insCpiOk cpiFrameChain insPid wdMs [insOwnerKey] (withdrawIx 500) cpi = true := by
+    unfold insCpiOk serializeTxWithCpi
+    rw [hSerEq]
+    exact wdFixture_check_ok
   have hRLk : cpiFrameChain.accts insReceipt2Key = some cpiOtherReceiptAcct := rfl
   have hROwn : cpiOtherReceiptAcct.owner = insPid := rfl
   have hRSz : cpiOtherReceiptAcct.data.size = InsRecOff.size.toNat := by
