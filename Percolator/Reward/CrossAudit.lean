@@ -86,12 +86,20 @@ def CoreClaimRewardCpi (c : Chain) (cpi : VerifyCpiHandler)
     isIndirectReentrancy inv [rewPid] corePid = false →
     memReadPubkey mem inv.progKeyPtr = corePid →
     inv.dataLen = 9 →
+    inv.dataPtr.toNat + 9 ≤ 2 ^ 64 →
     mem inv.dataPtr = IxOp.claimReward →
     memReadU64 mem (inv.dataPtr + 1) = amt →
     cpiPrivilegesValid mem inv = true →
     cpiAccountInfosValid mem inv = true →
     cpiMetasResolveOk mem inv = true →
     inv.infos = [i0, i1, i2, i3, i4, i5, i6] →
+    (∃ views, CpiCommitAuto.CpiSlotsGeom [i0, i1, i2, i3, i4, i5, i6] views) →
+    (∀ info ∈ inv.infos,
+      memReadU64 mem (info.infoPtr + 16) = info.dataLen ∧
+      info.dataLen = memReadU64 mem (info.lamportsPtr + 8) ∧
+      info.dataLen ≤ MAX_ACCOUNT_DATA_LEN) →
+    mem (i4.keyPtr - ABI.accKeyOffset + ABI.accIsExecutableOffset) = 0 →
+    mem (i5.keyPtr - ABI.accKeyOffset + ABI.accIsExecutableOffset) = 0 →
     inv.metasLen = 7 →
     memReadU64 mem inv.metasPtr = i0.keyPtr ∧
     mem (inv.metasPtr + 8) = 1 ∧ mem (inv.metasPtr + 9) = 0 →

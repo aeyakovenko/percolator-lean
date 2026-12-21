@@ -236,8 +236,8 @@ theorem feeFundedStartEpochViaCore_part2 :
   let s0 := { serializeTxWithCpi c ms [] startEpochIx rewPid cpi with
     linkedCalleeProgs := [pubkeyToBytes corePid] }
   have hPref := startEpoch_linked_prefix (s0 := s0) S hPre rfl
-  obtain ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hMktRew,
-    hDvSpl, hQvSpl, hRoom64, _, _⟩ :=
+  obtain ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hDexOut,
+    hMktRew, hDvSpl, hQvSpl, hRoom64, _, _⟩ :=
     startEpoch_pull_tail_linked (s0 := s0) S hPre hCoreCpi rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hDispOk : Percolator.RewardModule.dispatch ACC_MEM_LO s0 = .ok () sFinal :=
     hPref.trans hPullRun
@@ -246,7 +246,7 @@ theorem feeFundedStartEpochViaCore_part2 :
   have hC'Eq : c' = commitTx c ms [] sFinal := by
     simp [c', runRewardLinked, s0, hDispOk]
   obtain ⟨cfg', ep', dex', mkt', dv', qv', rb⟩ := startEpoch_linked_readback S hLive hPre hTailOk
-    hMemProp hOutProp hDexVb hDexTr hMktRew hDvSpl hQvSpl hRoom64
+    hMemProp hOutProp hDexVb hDexTr hDexOut hMktRew hDvSpl hQvSpl hRoom64
   rw [hC'Eq]
   exact ⟨hOkTrue,
     ⟨cfg', ep', dex', mkt', dv', qv',

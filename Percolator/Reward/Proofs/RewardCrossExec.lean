@@ -244,6 +244,10 @@ theorem startEpoch_pull_tail_linked {c : Chain} {rewPid corePid cfgKey epKey dex
         S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 2) + DexOff.vaultBalance) - avail ∧
       memReadU64 prop (dataPtr (S.slots.slotPtr 2) + DexOff.totalRewards) =
         S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 2) + DexOff.totalRewards) - avail ∧
+      (∀ x, inSpan (dataPtr (S.slots.slotPtr 2)) DexOff.size x →
+        ¬ inSpan (dataPtr (S.slots.slotPtr 2) + DexOff.vaultBalance) 8 x →
+        ¬ inSpan (dataPtr (S.slots.slotPtr 2) + DexOff.totalRewards) 8 x →
+        prop x = S.slots.sPre.mem x) ∧
       memReadU64 prop (dataPtr (S.slots.slotPtr 3) + MktOff.rewardAccrued) =
         S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 3) + MktOff.rewardAccrued) - avail ∧
       memReadU64 prop (dataPtr (S.slots.slotPtr 6) + 64) =
@@ -378,7 +382,7 @@ theorem startEpoch_pull_tail_linked {c : Chain} {rewPid corePid cfgKey epKey dex
       decide)
     rw [hA0] at h1
     exact h1
-  obtain ⟨sPostCpi, prop, hCpiOk, hMemProp, hOutProp, _, hDexVb, hDexTr, _, hMktRew, _, hDvSpl,
+  obtain ⟨sPostCpi, prop, hCpiOk, hMemProp, hOutProp, hDexOut, hDexVb, hDexTr, _, hMktRew, _, hDvSpl,
     _, hQvSpl, hSpPost, hSlotPost⟩ :=
     cpiClaimReward_fwd (s := sA7) S hPre' hCoreCpi hA7Rd0 hA7Rd1 hA7Rd2 hA7Rd3 hA7Rd4 hA7Rd5 hA7Rd6
       ⟨by omega, by omega⟩ hA7AbovePre (hA7Cpi.trans hCpi0) (hA7Link.trans hLink0)
@@ -616,7 +620,7 @@ theorem startEpoch_pull_tail_linked {c : Chain} {rewPid corePid cfgKey epKey dex
         congrArg (SvmStep.ok · sPostCpi) hPostQ),
       bind_ok hSubOk]
     exact hTailOk
-  exact ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hMktRew,
+  exact ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hDexOut, hMktRew,
     hDvSpl, hQvSpl, hRoom64, hAlPost, hSlotPost⟩
 
 end Percolator.Reward.Proofs

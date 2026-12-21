@@ -472,4 +472,110 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
       rw [hP5.1]
       exact hF5), hWr5⟩⟩
 
+theorem cpiWriteWindowOf_contains_data {origMem propMem : UInt64 → UInt8}
+    {inv : CpiInvocation} {info : CpiAccountInfo} {a : UInt64}
+    (hWr : cpiMetaAllowsWrite origMem inv info = true)
+    (hLenEq : memReadU64 propMem (info.infoPtr + 16) = info.dataLen)
+    (hCap : info.dataLen ≤ MAX_ACCOUNT_DATA_LEN)
+    (hIn : inSpan info.dataPtr info.dataLen a)
+    (hNoWrap : info.dataPtr.toNat + info.dataLen.toNat < 2 ^ 64) :
+    ∃ w, cpiWriteWindowOf origMem propMem inv info .committed = some w ∧ w.contains a = true := by
+  unfold cpiWriteWindowOf
+  simp only [hWr, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hLenEq]
+  refine ⟨_, rfl, ?_⟩
+  unfold CpiWriteWindow.contains cpiWritebackDataLen cpiCappedDataLen
+  have hSub : (a - info.dataPtr).toNat = a.toNat - info.dataPtr.toNat :=
+    u64_sub_toNat_noWrap hIn.1
+  have hLt : a - info.dataPtr < info.dataLen :=
+    UInt64.lt_iff_toNat_lt.mpr (by
+      rw [hSub]
+      have h1 := hIn.1
+      have h2 := hIn.2
+      omega)
+  have hNotGt : ¬ (info.dataLen > info.dataLen) := UInt64.lt_irrefl _
+  have hComm : (CpiWritebackMode.committed == CpiWritebackMode.committed) = true := rfl
+  simp only [hComm, Bool.true_or, Bool.or_true, ↓reduceIte, hNotGt, hCap, Bool.true_and,
+    Bool.or_eq_true, decide_eq_true_eq]
+  exact Or.inr (Or.inr hLt)
+
+theorem decodeCpiInfos_mem_dataLen (mem : UInt64 → UInt8) :
+    ∀ (p : Ptr) (n : Nat) (info : CpiAccountInfo),
+      info ∈ decodeCpiInfos mem p n → memReadU64 mem (info.infoPtr + 16) = info.dataLen
+  | _, 0, _, h => by cases h
+  | p, n + 1, info, h => by
+    unfold decodeCpiInfos at h
+    rcases List.mem_cons.mp h with rfl | hTl
+    · rfl
+    · exact decodeCpiInfos_mem_dataLen mem (p + 56) n info hTl
+
+theorem cpiCommittedWriteback_eq_prop_of_four {sBuf : SvmState} {prop : UInt64 → UInt8}
+    {inv : CpiInvocation} {i0 i1 i4 i5 : CpiAccountInfo}
+    (hMode : cpiModeOf sBuf inv = .committed)
+    (hAct0 : i0 ∈ cpiActiveInfos sBuf.mem inv) (hAct1 : i1 ∈ cpiActiveInfos sBuf.mem inv)
+    (hAct4 : i4 ∈ cpiActiveInfos sBuf.mem inv) (hAct5 : i5 ∈ cpiActiveInfos sBuf.mem inv)
+    (hWr0 : cpiMetaAllowsWrite sBuf.mem inv i0 = true)
+    (hWr1 : cpiMetaAllowsWrite sBuf.mem inv i1 = true)
+    (hWr4 : cpiMetaAllowsWrite sBuf.mem inv i4 = true)
+    (hWr5 : cpiMetaAllowsWrite sBuf.mem inv i5 = true)
+    (hLen0 : memReadU64 prop (i0.infoPtr + 16) = i0.dataLen)
+    (hLen1 : memReadU64 prop (i1.infoPtr + 16) = i1.dataLen)
+    (hLen4 : memReadU64 prop (i4.infoPtr + 16) = i4.dataLen)
+    (hLen5 : memReadU64 prop (i5.infoPtr + 16) = i5.dataLen)
+    (hDL0 : i0.dataLen = DexOff.size) (hDL1 : i1.dataLen = MktOff.size)
+    (hDL4 : i4.dataLen = 165) (hDL5 : i5.dataLen = 165)
+    (hSp0 : i0.dataPtr.toNat + DexOff.size.toNat < 2 ^ 64)
+    (hSp1 : i1.dataPtr.toNat + MktOff.size.toNat < 2 ^ 64)
+    (hSp4 : i4.dataPtr.toNat + 165 < 2 ^ 64)
+    (hSp5 : i5.dataPtr.toNat + 165 < 2 ^ 64)
+    (hOutProp : ∀ x,
+      ¬ inSpan i0.dataPtr DexOff.size x → ¬ inSpan i1.dataPtr MktOff.size x →
+      ¬ inSpan i4.dataPtr 165 x → ¬ inSpan i5.dataPtr 165 x →
+      prop x = sBuf.mem x) :
+    ∀ a, (if ((cpiActiveInfos sBuf.mem inv).filterMap
+        (cpiWriteWindowOf sBuf.mem prop inv · (cpiModeOf sBuf inv))).any (·.contains a)
+      then prop a else sBuf.mem a) = prop a := by
+  intro a
+  by_cases hIn :
+      inSpan i0.dataPtr DexOff.size a ∨ inSpan i1.dataPtr MktOff.size a ∨
+      inSpan i4.dataPtr 165 a ∨ inSpan i5.dataPtr 165 a
+  · have hAny : ((cpiActiveInfos sBuf.mem inv).filterMap
+        (cpiWriteWindowOf sBuf.mem prop inv · (cpiModeOf sBuf inv))).any (·.contains a) = true := by
+      rw [hMode, List.any_eq_true]
+      rcases hIn with h0 | h1 | h4 | h5
+      · obtain ⟨w, hw, hc⟩ := cpiWriteWindowOf_contains_data hWr0 hLen0
+          (by
+            rw [hDL0]
+            decide) (hDL0.symm ▸ h0) (by
+            rw [hDL0]
+            exact hSp0)
+        exact ⟨w, List.mem_filterMap.mpr ⟨i0, hAct0, hw⟩, hc⟩
+      · obtain ⟨w, hw, hc⟩ := cpiWriteWindowOf_contains_data hWr1 hLen1
+          (by
+            rw [hDL1]
+            decide) (hDL1.symm ▸ h1) (by
+            rw [hDL1]
+            exact hSp1)
+        exact ⟨w, List.mem_filterMap.mpr ⟨i1, hAct1, hw⟩, hc⟩
+      · obtain ⟨w, hw, hc⟩ := cpiWriteWindowOf_contains_data hWr4 hLen4
+          (by
+            rw [hDL4]
+            decide) (hDL4.symm ▸ h4) (by
+            rw [hDL4]
+            exact hSp4)
+        exact ⟨w, List.mem_filterMap.mpr ⟨i4, hAct4, hw⟩, hc⟩
+      · obtain ⟨w, hw, hc⟩ := cpiWriteWindowOf_contains_data hWr5 hLen5
+          (by
+            rw [hDL5]
+            decide) (hDL5.symm ▸ h5) (by
+            rw [hDL5]
+            exact hSp5)
+        exact ⟨w, List.mem_filterMap.mpr ⟨i5, hAct5, hw⟩, hc⟩
+    rw [ite_eq_left hAny]
+  · have hEq := hOutProp a
+      (fun h => hIn (Or.inl h)) (fun h => hIn (Or.inr (Or.inl h)))
+      (fun h => hIn (Or.inr (Or.inr (Or.inl h)))) (fun h => hIn (Or.inr (Or.inr (Or.inr h))))
+    split
+    · rfl
+    · exact hEq.symm
+
 end Percolator.Reward.Proofs

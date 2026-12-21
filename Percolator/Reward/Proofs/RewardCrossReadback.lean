@@ -94,6 +94,9 @@ structure StartLinkedReadback (c c' : Chain) (rewPid cfgKey epKey dex mkt dexVau
     (Dex.readBytes dex0.data).vaultBalance - (Market.readBytes mkt0.data).rewardAccrued
   hDexTr : (Dex.readBytes dex'.data).totalRewards =
     (Dex.readBytes dex0.data).totalRewards - (Market.readBytes mkt0.data).rewardAccrued
+  hDexCap : (Dex.readBytes dex'.data).totalCapital = (Dex.readBytes dex0.data).totalCapital
+  hDexIns : (Dex.readBytes dex'.data).totalInsurance = (Dex.readBytes dex0.data).totalInsurance
+  hDexBuf : (Dex.readBytes dex'.data).totalBuffer = (Dex.readBytes dex0.data).totalBuffer
   hMktRew : (Market.readBytes mkt'.data).rewardAccrued = 0
   hDvSpl : dv'.splAmount = dv0.splAmount - (Market.readBytes mkt0.data).rewardAccrued
   hQvSpl : qv'.splAmount = qv0.splAmount + (Market.readBytes mkt0.data).rewardAccrued
@@ -126,6 +129,10 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     (hDexTr : memReadU64 prop (dataPtr (S.slots.slotPtr 2) + DexOff.totalRewards) =
       S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 2) + DexOff.totalRewards) -
         (Market.readBytes mkt0.data).rewardAccrued)
+    (hDexOut : ∀ x, inSpan (dataPtr (S.slots.slotPtr 2)) DexOff.size x →
+      ¬ inSpan (dataPtr (S.slots.slotPtr 2) + DexOff.vaultBalance) 8 x →
+      ¬ inSpan (dataPtr (S.slots.slotPtr 2) + DexOff.totalRewards) 8 x →
+      prop x = S.slots.sPre.mem x)
     (hMktRew : memReadU64 prop (dataPtr (S.slots.slotPtr 3) + MktOff.rewardAccrued) =
       S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 3) + MktOff.rewardAccrued) -
         (Market.readBytes mkt0.data).rewardAccrued)
@@ -616,6 +623,41 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     have h0 := (S.facts 2 (by omega)).readU64 DexOff.totalRewards hFit
     rw [hA2] at h0
     rw [h0]
+  have hDexKeep (o : UInt64) (ho : o.toNat + 8 ≤ DexOff.size.toNat)
+      (hNoVb : o.toNat + 8 ≤ DexOff.vaultBalance.toNat ∨ DexOff.vaultBalance.toNat + 8 ≤ o.toNat)
+      (hNoTr : o.toNat + 8 ≤ DexOff.totalRewards.toNat ∨ DexOff.totalRewards.toNat + 8 ≤ o.toNat) :
+      byteArrayReadU64 dex'.data o.toNat = byteArrayReadU64 dex0.data o.toNat := by
+    have hFit : o.toNat + 8 ≤ (S.slots.acct ⟨2, by omega⟩).data.size := by
+      rw [hSz2]
+      exact ho
+    have h1 := slot_readU64_of_readback rb2 (off := o) hFit
+    rw [acctOrEmpty_some' hDexLk'] at h1
+    dsimp only [TxSlotBundle.dataPtr] at h1
+    rw [h1, hTailKeep 2 (by decide) (by decide) (by decide) o hFit]
+    have hI2 := hSlotSpan 2 (by decide)
+    rw [hSz2] at hI2
+    have hO := u64_add_toNat_noWrap (a := dataPtr (S.slots.slotPtr 2)) (b := o) (by omega)
+    have hEq : ({ mem := prop } : SvmState).readU64 (dataPtr (S.slots.slotPtr 2) + o) =
+        S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 2) + o) :=
+      readU64_eq_of_memEqRange (by omega) fun x hx => hDexOut x (by
+        unfold inSpan at hx ⊢
+        have : (8 : UInt64).toNat = 8 := rfl
+        omega) (fun hV => by
+        unfold inSpan at hx hV
+        have hVbOff : DexOff.vaultBalance.toNat = 88 := rfl
+        have hDxSz : DexOff.size.toNat = 136 := rfl
+        have := u64_add_toNat_noWrap (a := dataPtr (S.slots.slotPtr 2)) (b := DexOff.vaultBalance) (by omega)
+        have : (8 : UInt64).toNat = 8 := rfl
+        omega) (fun hT => by
+        unfold inSpan at hx hT
+        have hTrOff : DexOff.totalRewards.toNat = 120 := rfl
+        have hDxSz : DexOff.size.toNat = 136 := rfl
+        have := u64_add_toNat_noWrap (a := dataPtr (S.slots.slotPtr 2)) (b := DexOff.totalRewards) (by omega)
+        have : (8 : UInt64).toNat = 8 := rfl
+        omega)
+    have h0 := (S.facts 2 (by omega)).readU64 o hFit
+    rw [hA2] at h0
+    exact hEq.trans h0
   have hMktRew' : (Market.readBytes mkt'.data).rewardAccrued = 0 := by
     change byteArrayReadU64 mkt'.data MktOff.rewardAccrued.toNat = 0
     have hFit : MktOff.rewardAccrued.toNat + 8 ≤ (S.slots.acct ⟨3, by omega⟩).data.size := by
@@ -717,7 +759,11 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     (hRbE64 EpochOff.totalBids (by decide)).trans hEpTbP,
     (hRbE64 EpochOff.claimedBids (by decide)).trans hEpCbP,
     (hRbE64 EpochOff.claimedQuote (by decide)).trans hEpCqP,
-    hDexVb', hDexTr', hMktRew', hDvSpl', hQvSpl', hFrame6⟩⟩
+    hDexVb', hDexTr',
+    hDexKeep DexOff.totalCapital (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
+    hDexKeep DexOff.totalInsurance (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
+    hDexKeep DexOff.totalBuffer (by decide) (Or.inr (by decide)) (Or.inr (by decide)),
+    hMktRew', hDvSpl', hQvSpl', hFrame6⟩⟩
   · have h := rb0.owner_eq
     rw [acctOrEmpty_some' hCfgLk', hA0, hCfgOwn] at h
     exact h
