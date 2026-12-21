@@ -176,9 +176,44 @@ def cpiWithdrawDelayChain : Chain :=
 
 /-! ### Executable `#guard` Tests Directly Against REAL `Percolator.InsuranceModule.entrypoint` -/
 
+def mkCpiMktAcctMaxFront (poolKey : Pubkey) (mktId ins fronted : UInt64)
+    (maxFrontBps : UInt16) : ChainAcct :=
+  ⟨insMktKey, insCoreProgKey, 2_000_000,
+    patchFieldList MktOff.size.toNat
+      [ (MktOff.magic.toNat, u32ToLeBytes MAGIC_MARKET)
+      , (MktOff.maxFrontBps.toNat, u16ToLeBytes maxFrontBps)
+      , (MktOff.dex.toNat, pubkeyToBytes insDexKey)
+      , (MktOff.marketId.toNat, u64ToLeBytes mktId)
+      , (MktOff.insurance.toNat, u64ToLeBytes ins)
+      , (MktOff.insFronted.toNat, u64ToLeBytes fronted)
+      , (MktOff.insuranceAuth.toNat, pubkeyToBytes poolKey) ], false⟩
+
+def cpiDepositFrontedMaxBpsChain : Chain :=
+  mkInsChain 80
+    [ mkCpiPoolAcct insInstantPoolKey insInstantBump 2_000 0 0 insMktId
+    , mkCpiReceiptAcct insInstantPoolKey insOwnerKey 1_000 10 0 0 0 0
+    , mkSysAcct insOwnerKey 500_000
+    , mkCpiDexAcct 10_000 10_000
+    , mkCpiMktAcctMaxFront insInstantPoolKey insMktId 10_000 2_000 5_000
+    , mkSplTokAcct insUserTokKey insMintKey insOwnerKey 20_000
+    , mkSplMintAcct insMintKey 6
+    , mkSplTokAcct insVaultKey insMintKey insVaultKey 10_000
+    , mkSplProgAcct
+    , mkCoreProgAcct ]
+
 -- 1. Issue `#252`: `Op 1 Deposit` with `F = 2_000 > 0` REJECTS (`PErr.nonzeroState` = 119) & rolls back!
 #guard
   let (rc, c') := runEntry cpiDepositFrontedChain cpiDepMs [insOwnerKey] (depositIx 5_000)
+  match c'.accts insInstantPoolKey, c'.accts insMktKey, c'.accts insUserTokKey with
+  | some p, some m, some u =>
+    rc == PErr.nonzeroState && (InsPoolView.readBytes p.data).totalShares == 2_000 &&
+    (Market.readBytes m.data).insurance == 10_000 && u.splAmount == 20_000
+  | _, _, _ => false
+
+-- 1b. Issue `#252`: even with `maxFrontBps = 5000` (where `2000 / 12000 = 16.7% <= 50%` would pass
+--     the old cash-floor cap), `Op 1 Deposit` STILL rejects `PErr.nonzeroState` (119) & rolls back!
+#guard
+  let (rc, c') := runEntry cpiDepositFrontedMaxBpsChain cpiDepMs [insOwnerKey] (depositIx 5_000)
   match c'.accts insInstantPoolKey, c'.accts insMktKey, c'.accts insUserTokKey with
   | some p, some m, some u =>
     rc == PErr.nonzeroState && (InsPoolView.readBytes p.data).totalShares == 2_000 &&

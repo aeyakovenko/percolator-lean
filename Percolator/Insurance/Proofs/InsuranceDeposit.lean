@@ -1,4 +1,5 @@
 import Percolator.Insurance.Audit.InsuranceCpi
+import Percolator.Insurance.Proofs.InsuranceDepositCommit
 import Percolator.Verify.AbstractInsuranceSpecs
 import LeanSVM.Verify.SymExec
 import LeanSVM.Verify.Hygiene
@@ -286,8 +287,289 @@ private theorem list_ge10 {α : Type} : ∀ {l : List α}, 10 ≤ l.length →
   | [_, _, _, _, _, _, _, _], h => by simp at h
   | [_, _, _, _, _, _, _, _, _], h => by simp at h
 
-theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
-  intro c pid ms sg ix cpi S hIx hOp hOk
+private theorem dep_post_min_step {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
+    {pool receipt owner dex mkt srcTok mint vault tok core : TxAccMeta} {rest : List TxAccMeta}
+    {minSh amount minted newTotSh nav : UInt64} {kind : UInt8} {s' : SvmState}
+    (S : LocalTxSetup c ms sg ix pid)
+    (hMsEq : ms = pool :: receipt :: owner :: dex :: mkt :: srcTok :: mint :: vault :: tok :: core :: rest)
+    (h10 : 10 ≤ ms.length)
+    (hPoolSz : InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool.key).data.size)
+    (hRecSz : (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat)
+    (hMinEq : if UInt64.ofNat ix.size ≥ 17 then minSh = byteArrayReadU64 ix 9 else minSh = 0)
+    (hPM : (do
+      SolanaM.require (minted >= minSh) IErr.minSharesNotMet
+      let rMagic ← loadU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.magic
+      if rMagic == 0 then do
+        SolanaM.require
+          (← AccountView.isSigner (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))
+          Err.missingRequiredSignature
+        CPI.zeroWords (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) 0
+          (InsRecOff.size >>> 3)
+        storeU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))
+          InsRecOff.magic MAGIC_INS_RECPT
+        pubkeyCopy (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.pool)
+          (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))
+        pubkeyCopy (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.owner)
+          (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))
+      else do
+        SolanaM.require (rMagic == MAGIC_INS_RECPT) PErr.invalidMagic
+        SolanaM.require
+          (← pubkeyEq (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.pool)
+            (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))) IErr.poolMismatch
+        SolanaM.require
+          (← pubkeyEq (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.owner)
+            (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))) PErr.ownerMismatch
+      let oldRecSh ← loadU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.shares
+      let oldMin ← loadU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.minShares
+      let newRecSh ← checkedAdd64 oldRecSh minted
+      let curSlot ← InsuranceModule.getClockSlot
+      let curBucket := (curSlot >>> 4) &&& 0xFFFFFFFF
+      storeU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)) InsPoolOff.totalShares newTotSh
+      storeU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.shares newRecSh
+      storeU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))
+        InsRecOff.lastDepositBucket curBucket.toUInt32
+      storeU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.lastDepositSlot curSlot
+      storeU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.startSlot curSlot
+      let newMin := if oldRecSh == 0 then newRecSh else if oldMin <= newRecSh then oldMin else newRecSh
+      storeU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.minShares newMin
+      let accs7 ← stackAlloc 56
+      storeU64 accs7 0 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3)
+      storeU64 accs7 8 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4)
+      storeU64 accs7 16 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)
+      storeU64 accs7 24 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 5)
+      storeU64 accs7 32 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 6)
+      storeU64 accs7 40 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 7)
+      storeU64 accs7 48 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 8)
+      cpiDepositInsurance (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 9) accs7 amount (poolDepositOp kind)
+      log64 EVT_INS_DEPOSIT amount minted newTotSh nav) (serializeTxWithCpi c ms sg ix pid cpi) = .ok () s') :
+    (17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ minted) ∧
+    ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0 → receipt.key ∈ sg) ∧
+    ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic ≠ 0 →
+      (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = MAGIC_INS_RECPT ∧
+      (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).pool = pool.key ∧
+      (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).owner = owner.key) ∧
+    s'.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) = (c.acctOrEmpty pool.key).lamports ∧
+    s'.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) =
+      UInt64.ofNat (c.acctOrEmpty pool.key).data.size ∧
+    s'.readU64 (S.slots.dataPtr 0 + InsPoolOff.totalShares) = newTotSh ∧
+    s'.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) = (c.acctOrEmpty receipt.key).lamports ∧
+    s'.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) =
+      UInt64.ofNat (c.acctOrEmpty receipt.key).data.size ∧
+    s'.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+      (if (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+        then 0 else (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares) + minted := by
+  let s0 := serializeTxWithCpi c ms sg ix pid cpi
+  have hRdRMag := slot_readU32_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.magic) (by
+    have : InsRecOff.magic.toNat = 0 := rfl
+    have : InsRecOff.size.toNat = 136 := rfl
+    simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
+    omega)
+  have hRMagEq : s0.readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) +
+      InsRecOff.magic) = (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic := by
+    have hK1 : (ms[1]'(by omega)).key = receipt.key := by simp [hMsEq]
+    rw [hK1] at hRdRMag
+    exact hRdRMag
+  have hRdRSh := slot_readU64_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.shares) (by
+    have : InsRecOff.shares.toNat = 8 := rfl
+    have : InsRecOff.size.toNat = 136 := rfl
+    simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
+    omega)
+  have hRShEq : s0.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+      (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares := by
+    have hK1 : (ms[1]'(by omega)).key = receipt.key := by simp [hMsEq]
+    rw [hK1] at hRdRSh
+    exact hRdRSh
+  have hPoolSz' : InsPoolOff.size.toNat ≤ (S.slots.acct ⟨0, by omega⟩).data.size := by
+    change InsPoolOff.size.toNat ≤ (c.acctOrEmpty (ms[0]'(by omega)).key).data.size
+    simpa [hMsEq] using hPoolSz
+  have hRecSz' : (S.slots.acct ⟨1, by omega⟩).data.size = InsRecOff.size.toNat := by
+    change (c.acctOrEmpty (ms[1]'(by omega)).key).data.size = InsRecOff.size.toNat
+    simpa [hMsEq] using hRecSz
+  have hW1 := FrameAuto.slot_data_span (w := InsRecOff.size) (S.nonDup ⟨1, by omega⟩) (by
+    rw [hRecSz']
+    exact Nat.le_add_right _ _)
+  have hSpan1 : SpanValid (S.slots.dataPtr 1) InsRecOff.size :=
+    FrameAuto.slot_spanValid hW1 (S.nonDup ⟨1, by omega⟩)
+  obtain ⟨hMinOk, hPM⟩ := SvmPeel.bind_require_ok hPM
+  have hMinCheck : 17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ minted := by
+    intro h17Nat
+    have h17 : UInt64.ofNat ix.size ≥ 17 := by
+      rw [ge_iff_le, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (sWithCpi_ixLt64 S)]
+      exact h17Nat
+    rw [ite_eq_left h17] at hMinEq
+    rw [← hMinEq]
+    exact of_decide_eq_true hMinOk
+  obtain ⟨rMagic, sRM, hLrm, hPM⟩ := (bind_ok_iff ..).mp hPM
+  obtain ⟨hRmV, hSrm⟩ := (loadU32_ok_iff ..).mp hLrm
+  rw [hSrm, hRmV, hRMagEq] at hPM
+  have hBooksOf : ∀ (sRec : SvmState),
+      sRec.stackSp = STACK_MEM_HI →
+      (∀ x, ¬ inSpan (S.slots.dataPtr 1) InsRecOff.size x → sRec.mem x = s0.mem x) →
+      sRec.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+        (if (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+          then 0 else (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares) →
+      (do
+        let oldRecSh ← loadU64 (S.slots.dataPtr 1) InsRecOff.shares
+        let oldMin ← loadU64 (S.slots.dataPtr 1) InsRecOff.minShares
+        let newRecSh ← checkedAdd64 oldRecSh minted
+        let curSlot ← InsuranceModule.getClockSlot
+        let curBucket := (curSlot >>> 4) &&& 0xFFFFFFFF
+        storeU64 (S.slots.dataPtr 0) InsPoolOff.totalShares newTotSh
+        storeU64 (S.slots.dataPtr 1) InsRecOff.shares newRecSh
+        storeU32 (S.slots.dataPtr 1) InsRecOff.lastDepositBucket curBucket.toUInt32
+        storeU64 (S.slots.dataPtr 1) InsRecOff.lastDepositSlot curSlot
+        storeU64 (S.slots.dataPtr 1) InsRecOff.startSlot curSlot
+        let newMin := if oldRecSh == 0 then newRecSh else if oldMin <= newRecSh then oldMin else newRecSh
+        storeU64 (S.slots.dataPtr 1) InsRecOff.minShares newMin
+        let accs7 ← stackAlloc 56
+        storeU64 accs7 0 (S.slots.slotPtr 3)
+        storeU64 accs7 8 (S.slots.slotPtr 4)
+        storeU64 accs7 16 (S.slots.slotPtr 2)
+        storeU64 accs7 24 (S.slots.slotPtr 5)
+        storeU64 accs7 32 (S.slots.slotPtr 6)
+        storeU64 accs7 40 (S.slots.slotPtr 7)
+        storeU64 accs7 48 (S.slots.slotPtr 8)
+        cpiDepositInsurance (S.slots.slotPtr 9) accs7 amount (poolDepositOp kind)
+        log64 EVT_INS_DEPOSIT amount minted newTotSh nav) sRec = .ok () s' →
+      s'.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) = (c.acctOrEmpty pool.key).lamports ∧
+      s'.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty pool.key).data.size ∧
+      s'.readU64 (S.slots.dataPtr 0 + InsPoolOff.totalShares) = newTotSh ∧
+      s'.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) = (c.acctOrEmpty receipt.key).lamports ∧
+      s'.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty receipt.key).data.size ∧
+      s'.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+        (if (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+          then 0 else (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares) + minted := by
+    intro sRec hSpR hOutR hShR hTail
+    have hBooks := dep_post_rec_books (cpi := cpi) S h10 hPoolSz' hRecSz'
+      hSpR hOutR hShR hTail
+    refine ⟨?_, ?_, hBooks.2.2.1, ?_, ?_, hBooks.2.2.2.2.2⟩
+    · have h := hBooks.1
+      change s'.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) =
+        (c.acctOrEmpty (ms[0]'(by omega)).key).lamports at h
+      simpa [hMsEq] using h
+    · have h := hBooks.2.1
+      change s'.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty (ms[0]'(by omega)).key).data.size at h
+      simpa [hMsEq] using h
+    · have h := hBooks.2.2.2.1
+      change s'.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) =
+        (c.acctOrEmpty (ms[1]'(by omega)).key).lamports at h
+      simpa [hMsEq] using h
+    · have h := hBooks.2.2.2.2.1
+      change s'.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty (ms[1]'(by omega)).key).data.size at h
+      simpa [hMsEq] using h
+  by_cases hRm0 : (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+  · simp only [beq_iff_eq.mpr hRm0, ↓reduceIte] at hPM
+    obtain ⟨bSig, sSig, hIsSig, hPM⟩ := (bind_ok_iff ..).mp hPM
+    unfold AccountView.isSigner rawLoadU8 at hIsSig
+    simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure] at hIsSig
+    obtain ⟨hbEq, hsEq⟩ := SvmStep.ok.inj hIsSig
+    rw [← hsEq] at hPM
+    obtain ⟨hSigOk, hInit⟩ := SvmPeel.bind_require_ok hPM
+    have hSg : receipt.key ∈ sg := by
+      have h1 := (slot_signer_iff (cpi := cpi) S (k := 1) (by omega)).mp
+        (bne_iff_ne.mp (hbEq.trans hSigOk))
+      simpa [hMsEq] using h1
+    obtain ⟨sRec, hSpI, hOutI, hShI, hTail⟩ := dep_freshRec_init_frame hSpan1 hInit
+    have hShI' : sRec.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+        (if (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+          then 0 else (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares) := by
+      simpa only [hRm0, ↓reduceIte] using hShI
+    have hB := hBooksOf sRec hSpI hOutI hShI' hTail
+    exact ⟨hMinCheck, fun _ => hSg, fun hNe => absurd hRm0 hNe, hB⟩
+  · simp only [beq_eq_false_iff_ne.mpr hRm0, Bool.false_eq_true, ↓reduceIte] at hPM
+    obtain ⟨hEqMag, hPM⟩ := SvmPeel.bind_require_ok hPM
+    obtain ⟨_, sP1, hPkP, hPM⟩ := (bind_ok_iff ..).mp hPM
+    obtain ⟨hPBool, hPM⟩ := SvmPeel.bind_require_ok hPM
+    obtain ⟨hPEq, rfl⟩ := (pubkeyEq_ok_iff ..).mp (by rwa [hPBool] at hPkP)
+    obtain ⟨_, sP2, hPkO, hPM⟩ := (bind_ok_iff ..).mp hPM
+    obtain ⟨hOBool, hTail⟩ := SvmPeel.bind_require_ok hPM
+    obtain ⟨hOEq, rfl⟩ := (pubkeyEq_ok_iff ..).mp (by rwa [hOBool] at hPkO)
+    have hK0 := slot_key_eq (cpi := cpi) S (k := 0) (by omega)
+    have hK2 := slot_key_eq (cpi := cpi) S (k := 2) (by omega)
+    have hRP := slot_readPubkey_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.pool) (by
+      have : InsRecOff.pool.toNat = 16 := rfl
+      have : InsRecOff.size.toNat = 136 := rfl
+      simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
+      omega)
+    have hRO := slot_readPubkey_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.owner) (by
+      have : InsRecOff.owner.toNat = 48 := rfl
+      have : InsRecOff.size.toNat = 136 := rfl
+      simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
+      omega)
+    have hM0 : (ms[0]'(by omega)).key = pool.key := by simp [hMsEq]
+    have hM1 : (ms[1]'(by omega)).key = receipt.key := by simp [hMsEq]
+    have hM2 : (ms[2]'(by omega)).key = owner.key := by simp [hMsEq]
+    rw [hM0] at hK0
+    rw [hM2] at hK2
+    rw [hM1] at hRP hRO
+    rw [hRP, hK0] at hPEq
+    rw [hRO, hK2] at hOEq
+    have hShI' : s0.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+        (if (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+          then 0 else (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares) := by
+      simpa only [hRm0, ↓reduceIte] using hRShEq
+    have hB := hBooksOf s0 rfl (fun _ _ => rfl) hShI' hTail
+    exact ⟨hMinCheck, fun h => absurd h hRm0,
+      fun _ => ⟨beq_iff_eq.mp hEqMag, of_decide_eq_true hPEq.symm, of_decide_eq_true hOEq.symm⟩,
+      hB⟩
+
+private theorem deposit_zero_dilution_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
+    (S : LocalTxSetup c ms sg ix pid)
+    (hIx : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1)
+    (hOk : insCpiOk c pid ms sg ix cpi = true) :
+    ∃ pool receipt owner dex mkt srcTok mint vault tok core rest minted newTotSh s',
+      ms = pool :: receipt :: owner :: dex :: mkt :: srcTok :: mint :: vault :: tok :: core :: rest ∧
+      (ix.size = 9 ∨ 17 ≤ ix.size) ∧
+      let amount := byteArrayReadU64 ix 1
+      let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
+      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+      let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
+      let nav := if p0.kind = 0 then m0.insurance else m0.buffer
+      0 < amount ∧ owner.key ∈ sg ∧
+      (c.acctOrEmpty pool.key).owner = pid ∧
+      InsPoolOff.size.toNat ≤ (c.acctOrEmpty pool.key).data.size ∧
+      p0.magic = MAGIC_INS_POOL ∧ p0.core = core.key ∧ p0.dex = dex.key ∧
+      p0.market = mkt.key ∧ p0.quoteMint = mint.key ∧
+      (tok.key = splTokenProgId ∨ tok.key = splToken2022ProgId) ∧
+      (c.acctOrEmpty mkt.key).owner = core.key ∧
+      Market.size.toNat ≤ (c.acctOrEmpty mkt.key).data.size ∧
+      m0.magic = MAGIC_MARKET ∧ m0.marketId = p0.marketId ∧ m0.status = STATUS_ACTIVE ∧
+      (p0.kind = 0 → m0.insFronted = 0) ∧
+      (c.acctOrEmpty receipt.key).owner = pid ∧
+      (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
+      (r0.magic = 0 → receipt.key ∈ sg) ∧
+      (r0.magic ≠ 0 → r0.magic = MAGIC_INS_RECPT ∧ r0.pool = pool.key ∧ r0.owner = owner.key) ∧
+      (17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ minted) ∧
+      ((p0.totalShares = 0 ∧ DEAD_INS_SHARES < amount ∧
+          minted = amount - DEAD_INS_SHARES ∧
+          nav.toNat + amount.toNat < 2 ^ 64 ∧ newTotSh = nav + amount) ∨
+        (0 < p0.totalShares ∧ 0 < nav ∧ 0 < minted ∧
+          minted.toNat = floorMulDivNat amount.toNat p0.totalShares.toNat nav.toNat ∧
+          p0.totalShares.toNat + minted.toNat < 2 ^ 64 ∧ newTotSh = p0.totalShares + minted ∧
+          minted.toNat * nav.toNat ≤ amount.toNat * p0.totalShares.toNat ∧
+          (p0.kind = 0 →
+            let cashOut := floorMulDivNat minted.toNat (m0.insurance.toNat + amount.toNat) newTotSh.toNat
+            cashOut ≤ amount.toNat ∧
+            amount.toNat * newTotSh.toNat < (cashOut + 1) * newTotSh.toNat + m0.insurance.toNat ∧
+            (m0.insurance.toNat ≤ newTotSh.toNat → amount.toNat ≤ cashOut + 1)))) ∧
+      InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) = .ok () s' ∧
+      metaIsWritable ms pool.key = true ∧ metaIsWritable ms receipt.key = true ∧
+      s'.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) = (c.acctOrEmpty pool.key).lamports ∧
+      s'.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty pool.key).data.size ∧
+      s'.readU64 (S.slots.dataPtr 0 + InsPoolOff.totalShares) = newTotSh ∧
+      s'.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) = (c.acctOrEmpty receipt.key).lamports ∧
+      s'.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty receipt.key).data.size ∧
+      s'.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+        (if r0.magic = 0 then 0 else r0.shares) + minted := by
   let s0 := serializeTxWithCpi c ms sg ix pid cpi
   have hDisp : InsuranceModule.dispatch ACC_MEM_LO s0 = handleDeposit ACC_MEM_LO s0 :=
     dispatch_op1_eq S hIx hOp
@@ -299,6 +581,8 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
     cases hOk
   | ok u s' =>
     cases u
+    have hDispRun : InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) =
+        .ok () s' := hRun
     rw [hDisp] at hRun
     have hv := S.bounds.valid_input_withCpi pid cpi
     have hLenSpec : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
@@ -351,6 +635,14 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
     cases (hc 6 (by decide)).symm.trans hcursor_6
     cases (hc 7 (by decide)).symm.trans hcursor_7
     cases (hc 8 (by decide)).symm.trans hcursor_8
+    have hWPool : metaIsWritable ms pool.key = true := by
+      have h1 := (serializeTx_isWritable_iff c ms sg ix pid S.bounds (k := 0) (by omega)
+        (S.slots.hNonDup ⟨0, by omega⟩ (S.nonDup ⟨0, by omega⟩))).mp hreq_1
+      simpa [hMsEq] using h1
+    have hWRec : metaIsWritable ms receipt.key = true := by
+      have h1 := (serializeTx_isWritable_iff c ms sg ix pid S.bounds (k := 1) (by omega)
+        (S.slots.hNonDup ⟨1, by omega⟩ (S.nonDup ⟨1, by omega⟩))).mp hreq_2
+      simpa [hMsEq] using h1
     have hOwnerSg : owner.key ∈ sg := by
       have h := (slot_signer_iff (cpi := cpi) S (k := 2) (by omega)).mp hreq_3
       simpa [hMsEq] using h
@@ -585,105 +877,17 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
                 (cashOut + 1) * newTotSh.toNat +
                   (Market.readBytes (c.acctOrEmpty mkt.key).data).insurance.toNat ∧
               ((Market.readBytes (c.acctOrEmpty mkt.key).data).insurance.toNat ≤ newTotSh.toNat →
-                (byteArrayReadU64 ix 1).toNat ≤ cashOut + 1))) := by
-      have hRdRMag := slot_readU32_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.magic) (by
-        have : InsRecOff.magic.toNat = 0 := rfl
-        have : InsRecOff.size.toNat = 136 := rfl
-        simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
-        omega)
-      have hRMagEq : s0.readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) +
-          InsRecOff.magic) = (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic := by
-        have hK1 : (ms[1]'(by omega)).key = receipt.key := by simp [hMsEq]
-        rw [hK1] at hRdRMag
-        exact hRdRMag
-      have hPostMinOf : ∀ {minted : UInt64} {cont : Unit → SolanaM Unit},
-          (do
-            SolanaM.require (minted >= minSh) IErr.minSharesNotMet
-            let rMagic ← loadU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) InsRecOff.magic
-            if rMagic == 0 then do
-              SolanaM.require
-                (← AccountView.isSigner (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))
-                Err.missingRequiredSignature
-              CPI.zeroWords (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) 0
-                (InsRecOff.size >>> 3)
-              storeU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))
-                InsRecOff.magic MAGIC_INS_RECPT
-              pubkeyCopy (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.pool)
-                (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))
-              let u ← pubkeyCopy (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.owner)
-                (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))
-              cont u
-            else do
-              SolanaM.require (rMagic == MAGIC_INS_RECPT) PErr.invalidMagic
-              SolanaM.require
-                (← pubkeyEq (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.pool)
-                  (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))) IErr.poolMismatch
-              let u ← SolanaM.require
-                (← pubkeyEq (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + InsRecOff.owner)
-                  (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))) PErr.ownerMismatch
-              cont u) s0 = .ok () s' →
-          (17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ minted) ∧
-          ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0 → receipt.key ∈ sg) ∧
-          ((InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic ≠ 0 →
-            (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = MAGIC_INS_RECPT ∧
-            (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).pool = pool.key ∧
-            (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).owner = owner.key) := by
-        intro minted cont hPM
-        obtain ⟨hMinOk, hPM⟩ := SvmPeel.bind_require_ok hPM
-        have hMinCheck : 17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ minted := by
-          intro h17Nat
-          have h17 : UInt64.ofNat ix.size ≥ 17 := by
-            rw [ge_iff_le, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat',
-              Nat.mod_eq_of_lt (sWithCpi_ixLt64 S)]
-            exact h17Nat
-          rw [ite_eq_left h17] at hMinEq
-          rw [← hMinEq]
-          exact of_decide_eq_true hMinOk
-        simp only [Bind.bind, SolanaM.bind, loadU32, rawLoadU32] at hPM
-        rw [hRMagEq] at hPM
-        refine ⟨hMinCheck, ?_, ?_⟩
-        · intro hRm0
-          simp only [beq_iff_eq.mpr hRm0, ↓reduceIte] at hPM
-          obtain ⟨bSig, sSig, hIsSig, hPM⟩ := (bind_ok_iff ..).mp hPM
-          unfold AccountView.isSigner rawLoadU8 at hIsSig
-          simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure] at hIsSig
-          obtain ⟨hbEq, hsEq⟩ := SvmStep.ok.inj hIsSig
-          rw [← hsEq] at hPM
-          obtain ⟨hSigOk, _⟩ := SvmPeel.bind_require_ok hPM
-          have hSg := (slot_signer_iff (cpi := cpi) S (k := 1) (by omega)).mp
-            (bne_iff_ne.mp (hbEq.trans hSigOk))
-          have hK1 : (ms[1]'(by omega)).key = receipt.key := by simp [hMsEq]
-          rwa [hK1] at hSg
-        · intro hRmNe
-          simp only [beq_eq_false_iff_ne.mpr hRmNe, Bool.false_eq_true, ↓reduceIte] at hPM
-          obtain ⟨hEqMag, hPM⟩ := SvmPeel.bind_require_ok hPM
-          obtain ⟨_, sP1, hPkP, hPM⟩ := (bind_ok_iff ..).mp hPM
-          obtain ⟨hPBool, hPM⟩ := SvmPeel.bind_require_ok hPM
-          obtain ⟨hPEq, rfl⟩ := (pubkeyEq_ok_iff ..).mp (by rwa [hPBool] at hPkP)
-          obtain ⟨_, sP2, hPkO, hPM⟩ := (bind_ok_iff ..).mp hPM
-          obtain ⟨hOBool, _⟩ := SvmPeel.bind_require_ok hPM
-          obtain ⟨hOEq, _⟩ := (pubkeyEq_ok_iff ..).mp (by rwa [hOBool] at hPkO)
-          have hK0 := slot_key_eq (cpi := cpi) S (k := 0) (by omega)
-          have hK2 := slot_key_eq (cpi := cpi) S (k := 2) (by omega)
-          have hRP := slot_readPubkey_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.pool) (by
-            have : InsRecOff.pool.toNat = 16 := rfl
-            have : InsRecOff.size.toNat = 136 := rfl
-            simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
-            omega)
-          have hRO := slot_readPubkey_eq (cpi := cpi) S (k := 1) (by omega) (off := InsRecOff.owner) (by
-            have : InsRecOff.owner.toNat = 48 := rfl
-            have : InsRecOff.size.toNat = 136 := rfl
-            simp only [hMsEq, List.getElem_cons_succ, List.getElem_cons_zero]
-            omega)
-          have hM0 : (ms[0]'(by omega)).key = pool.key := by simp [hMsEq]
-          have hM1 : (ms[1]'(by omega)).key = receipt.key := by simp [hMsEq]
-          have hM2 : (ms[2]'(by omega)).key = owner.key := by simp [hMsEq]
-          rw [hM0] at hK0
-          rw [hM2] at hK2
-          rw [hM1] at hRP hRO
-          rw [hRP, hK0] at hPEq
-          rw [hRO, hK2] at hOEq
-          exact ⟨beq_iff_eq.mp hEqMag, of_decide_eq_true hPEq.symm, of_decide_eq_true hOEq.symm⟩
+                (byteArrayReadU64 ix 1).toNat ≤ cashOut + 1))) ∧
+          s'.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) = (c.acctOrEmpty pool.key).lamports ∧
+          s'.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) =
+            UInt64.ofNat (c.acctOrEmpty pool.key).data.size ∧
+          s'.readU64 (S.slots.dataPtr 0 + InsPoolOff.totalShares) = newTotSh ∧
+          s'.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) = (c.acctOrEmpty receipt.key).lamports ∧
+          s'.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) =
+            UInt64.ofNat (c.acctOrEmpty receipt.key).data.size ∧
+          s'.readU64 (S.slots.dataPtr 1 + InsRecOff.shares) =
+            (if (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).magic = 0
+              then 0 else (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).shares) + minted := by
       by_cases hT0 : (InsPoolView.readBytes (c.acctOrEmpty pool.key).data).totalShares = 0
       · simp only [beq_iff_eq.mpr hT0, ↓reduceIte] at hAfterNav
         obtain ⟨hDead, hAfterNav⟩ := SvmPeel.bind_require_ok hAfterNav
@@ -691,9 +895,11 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
         obtain ⟨hNoOv, rfl, _, hsA⟩ := (checkedAdd64_ok_iff ..).mp hAdd
         rw [hsA] at hAfterNav
         simp only [pure_bind] at hAfterNav
-        obtain ⟨hMinC, hR0, hRNe⟩ := hPostMinOf hAfterNav
+        obtain ⟨hMinC, hR0, hRNe, hB1, hB2, hB3, hB4, hB5, hB6⟩ :=
+          dep_post_min_step S hMsEq h10 hPoolSz hRecSz hMinEq hAfterNav
         exact ⟨byteArrayReadU64 ix 1 - DEAD_INS_SHARES, nav + byteArrayReadU64 ix 1,
-          hMinC, hR0, hRNe, Or.inl ⟨hT0, of_decide_eq_true hDead, rfl, hNoOv, rfl⟩⟩
+          hMinC, hR0, hRNe, Or.inl ⟨hT0, of_decide_eq_true hDead, rfl, hNoOv, rfl⟩,
+          hB1, hB2, hB3, hB4, hB5, hB6⟩
       · simp only [beq_eq_false_iff_ne.mpr hT0, Bool.false_eq_true, ↓reduceIte] at hAfterNav
         obtain ⟨hNavPos, hAfterNav⟩ := SvmPeel.bind_require_ok hAfterNav
         obtain ⟨m, sD, hMd, hAfterNav⟩ := (bind_ok_iff ..).mp hAfterNav
@@ -705,7 +911,8 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
         obtain ⟨hNoOv, rfl, _, hsA⟩ := (checkedAdd64_ok_iff ..).mp hAdd
         rw [hsA] at hAfterNav
         simp only [pure_bind] at hAfterNav
-        obtain ⟨hMinC, hR0, hRNe⟩ := hPostMinOf hAfterNav
+        obtain ⟨hMinC, hR0, hRNe, hB1, hB2, hB3, hB4, hB5, hB6⟩ :=
+          dep_post_min_step S hMsEq h10 hPoolSz hRecSz hMinEq hAfterNav
         have hTPos : 0 < (InsPoolView.readBytes (c.acctOrEmpty pool.key).data).totalShares :=
           UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun h => hT0 (UInt64.toNat_inj.mp h))
         have hNPos : 0 < nav := of_decide_eq_true hNavPos
@@ -720,7 +927,8 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
           rw [hMEq]
           exact Nat.div_mul_le_self _ _
         refine ⟨m, (InsPoolView.readBytes (c.acctOrEmpty pool.key).data).totalShares + m,
-          hMinC, hR0, hRNe, Or.inr ⟨hTPos, hNPos, hMOk, hFloor, hNoOv, rfl, hNonDil, fun hk0 => ?_⟩⟩
+          hMinC, hR0, hRNe, Or.inr ⟨hTPos, hNPos, hMOk, hFloor, hNoOv, rfl, hNonDil, fun hk0 => ?_⟩,
+          hB1, hB2, hB3, hB4, hB5, hB6⟩
         have hNavIns : nav = (Market.readBytes (c.acctOrEmpty mkt.key).data).insurance := by
           rw [hNavEq, ite_eq_left hk0]
         have hInsPos : 0 < (Market.readBytes (c.acctOrEmpty mkt.key).data).insurance.toNat := by
@@ -733,12 +941,80 @@ theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
           have := UInt64.lt_iff_toNat_lt.mp hMOk
           omega
         exact issue252_immediate_cashout_bound hInsPos (hNavIns ▸ hFloor) hSumNat hNewPos
-    obtain ⟨minted, newTotSh, hMinCheck, hRec0, hRecNe, hPricing⟩ := hMintAndPost
-    refine ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh,
+    obtain ⟨minted, newTotSh, hMinCheck, hRec0, hRecNe, hPricing,
+      hB1, hB2, hB3, hB4, hB5, hB6⟩ := hMintAndPost
+    refine ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh, s',
       hMsEq, hIxSz, hAmtPos, hOwnerSg, hPoolOwn, hPoolSz, hPoolMag, hPoolCore, hPoolDex,
       hPoolMkt, hPoolMint, hTok, hMktOwn, hMktSz, hMktMag, hMktId, hMktSt, hFr0,
-      hRecOwn, hRecSz, hRec0, hRecNe, hMinCheck, ?_⟩
+      hRecOwn, hRecSz, hRec0, hRecNe, hMinCheck, ?_,
+      rfl, hWPool, hWRec, hB1, hB2, hB3, hB4, hB5, hB6⟩
     simpa only [hNavEq] using hPricing
+
+theorem deposit_zero_dilution_and_books : DepositZeroDilutionAndBooks := by
+  intro c pid ms sg ix cpi S hLive hIx hOp hOk
+  obtain ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh, s',
+    hMsEq, hIxSz, hAmtPos, hOwnerSg, hPoolOwn, hPoolSz, hPoolMag, hPoolCore, hPoolDex,
+    hPoolMkt, hPoolMint, hTok, hMktOwn, hMktSz, hMktMag, hMktId, hMktSt, hFr0,
+    hRecOwn, hRecSz, hRec0, hRecNe, hMinCheck, hPricing,
+    hDispRun, hWPool, hWRec, hPLamp, hPDL, hPTot, hRLamp, hRDL, hRSh⟩ :=
+    deposit_zero_dilution_core S hIx hOp hOk
+  have h10 : 10 ≤ ms.length := by
+    rw [hMsEq]
+    simp
+  have hRunEq : runInsCpi c pid ms sg ix cpi = commitTx c ms sg s' := by
+    unfold runInsCpi executeChainTxnWithCpi
+    dsimp only
+    rw [hDispRun]
+  have hPLive : s'.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) ≠ 0 := by
+    rw [hPLamp]
+    cases hAc : c.accts pool.key with
+    | none =>
+      have : (c.acctOrEmpty pool.key).data.size = 0 := by simp [Chain.acctOrEmpty, hAc]
+      have : InsPoolOff.size.toNat = 168 := rfl
+      omega
+    | some a =>
+      have hL := hLive pool.key hWPool a hAc
+      simpa [Chain.acctOrEmpty, hAc] using hL
+  have hRLive : s'.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) ≠ 0 := by
+    rw [hRLamp]
+    cases hAc : c.accts receipt.key with
+    | none =>
+      have : (c.acctOrEmpty receipt.key).data.size = 0 := by simp [Chain.acctOrEmpty, hAc]
+      have : InsRecOff.size.toNat = 136 := rfl
+      omega
+    | some a =>
+      have hL := hLive receipt.key hWRec a hAc
+      simpa [Chain.acctOrEmpty, hAc] using hL
+  have hPFit : InsPoolOff.totalShares.toNat + 8 ≤
+      (s'.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset)).toNat := by
+    rw [hPDL, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
+      have hB := S.sizes pool (by simp [hMsEq])
+      have : MAX_PERMITTED_DATA_LENGTH < 2 ^ 64 := by decide
+      omega)]
+    have : InsPoolOff.totalShares.toNat = 16 := rfl
+    have : InsPoolOff.size.toNat = 168 := rfl
+    omega
+  have hRFit : InsRecOff.shares.toNat + 8 ≤
+      (s'.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset)).toNat := by
+    rw [hRDL, hRecSz]
+    decide
+  have hW0 : metaIsWritable ms (ms[0]'(by omega)).key = true := by simpa [hMsEq] using hWPool
+  have hW1 : metaIsWritable ms (ms[1]'(by omega)).key = true := by simpa [hMsEq] using hWRec
+  obtain ⟨p', hp'Lk, hp'Tot⟩ :=
+    dep_commit_slot_u64 S 0 (by omega) hW0 hPLive InsPoolOff.totalShares newTotSh hPFit hPTot
+  obtain ⟨r', hr'Lk, hr'Sh⟩ :=
+    dep_commit_slot_u64 S 1 (by omega) hW1 hRLive InsRecOff.shares _ hRFit hRSh
+  have hp'Lk' : (runInsCpi c pid ms sg ix cpi).accts pool.key = some p' := by
+    rw [hRunEq]
+    simpa [hMsEq] using hp'Lk
+  have hr'Lk' : (runInsCpi c pid ms sg ix cpi).accts receipt.key = some r' := by
+    rw [hRunEq]
+    simpa [hMsEq] using hr'Lk
+  exact ⟨pool, receipt, owner, dex, mkt, srcTok, mint, vault, tok, core, rest, minted, newTotSh, p', r',
+    hMsEq, hIxSz, hAmtPos, hOwnerSg, hPoolOwn, hPoolSz, hPoolMag, hPoolCore, hPoolDex,
+    hPoolMkt, hPoolMint, hTok, hMktOwn, hMktSz, hMktMag, hMktId, hMktSt, hFr0,
+    hRecOwn, hRecSz, hRec0, hRecNe, hMinCheck, hPricing,
+    hp'Lk', hr'Lk', hp'Tot, hr'Sh⟩
 
 theorem deposit_rejects_fronted_or_bad_auth : DepositRejectsFrontedOrBadAuth := by
   intro c pid pool receipt owner dex mkt srcTok mint vault tok core rest sg ix cpi
@@ -748,9 +1024,9 @@ theorem deposit_rejects_fronted_or_bad_auth : DepositRejectsFrontedOrBadAuth := 
   have hOk : insCpiOk c pid (pool :: receipt :: owner :: dex :: mkt :: srcTok :: mint :: vault ::
       tok :: core :: rest) sg ix cpi = true := by
     simp [insCpiOk, Contract.succeeded, hRun]
-  obtain ⟨p1, r1, o1, d1, m1, s1, mi1, v1, t1, co1, rs1, _, _, hMs, _, hAmtPos, hOwnSg,
-    _, _, _, _, _, _, _, _, _, _, _, _, hMktSt, hFr0, _, _, hRecSg, _, _, _⟩ :=
-    deposit_zero_dilution_and_books c pid _ sg ix cpi S hIx hOp hOk
+  obtain ⟨p1, r1, o1, d1, m1, s1, mi1, v1, t1, co1, rs1, _, _, _, hMs, _, hAmtPos, hOwnSg,
+    _, _, _, _, _, _, _, _, _, _, _, _, hMktSt, hFr0, _, _, hRecSg, _, _, _, _, _, _, _, _, _, _, _, _⟩ :=
+    deposit_zero_dilution_core S hIx hOp hOk
   cases hMs
   rcases hBad with hNoSg | ⟨_, hAmt0⟩ | ⟨hk0, hFrNe⟩ | hStNe | ⟨hMag0, hNoRecSg⟩
   · exact hNoSg hOwnSg

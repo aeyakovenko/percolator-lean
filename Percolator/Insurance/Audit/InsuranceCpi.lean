@@ -43,7 +43,15 @@ abbrev insCpiOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubk
 
 /-- Linked-callee `InsuranceModule.dispatch` runner parameterized by any `cpi : VerifyCpiHandler`
     (keeps `Percolator.Core.dispatch` out of the Insurance audit surface, while `Proofs/`
-    instantiates `cpi` with the real 2-level linked `Core.dispatch -> SPL Token v1` runtime). -/
+    instantiates `cpi` with the real 2-level linked `Core.dispatch -> SPL Token v1` runtime).
+    Note on runner alignment: `runInsCpi` / `insCpiOk` execute `InsuranceModule.dispatch` with
+    `linkedCalleeProgs := []` (unlinked single-program CPI mode, used for all universal promises
+    and `Op 1 Deposit` / unknown-op witnesses), while `runInsLinked` / `insLinkedOk` execute the
+    identical `InsuranceModule.dispatch` with `linkedCalleeProgs := [pubkeyToBytes corePid]` so
+    `Op 2 Withdraw` witnesses execute the live 2-level `InsuranceModule -> Core Op 9 -> SPL v1`
+    runtime. Because `InsuranceModule.dispatch` never inspects `linkedCalleeProgs` (only
+    `sysInvokeSignedC` uses it to route linked callee writeback), every pre-CPI check and share
+    formula is identical across both runners. -/
 abbrev runInsLinked (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
   let s0 := { serializeTxWithCpi c ms sg ix pid cpi with
@@ -162,13 +170,16 @@ def withdrawIxMin (burn minPayout : UInt64) : ByteArray :=
          insurance pools (`cashOut = floor(minted * (I + amount) / (S + minted))`):
          `cashOut ≤ amount` (no arbitrage) and
          `amount * (S + minted) < (cashOut + 1) * (S + minted) + I` (zero `insFronted` haircut,
-         yielding `amount ≤ cashOut + 1` whenever `I ≤ S + minted`). -/
+         yielding `amount ≤ cashOut + 1` whenever `I ≤ S + minted`).
+      5. Committed post-state books on `runInsCpi` (for ANY `cpi`, since `pool` and `receipt` are
+         outside the 7 accounts passed to Core CPI): `pool'.totalShares = newTotSh` and
+         `rec'.shares = (if r0.magic = 0 then 0 else r0.shares) + minted`. -/
 def DepositZeroDilutionAndBooks : Prop :=
   ∀ c pid ms sg ix cpi,
-    LocalTxSetup c ms sg ix pid →
+    LocalTxSetup c ms sg ix pid → InsLive c ms →
     0 < ix.size → byteArrayRead ix 0 = 1 →
     insCpiOk c pid ms sg ix cpi = true →
-    ∃ pool receipt owner dex mkt srcTok mint vault tok core rest minted newTotSh,
+    ∃ pool receipt owner dex mkt srcTok mint vault tok core rest minted newTotSh p' r',
       ms = pool :: receipt :: owner :: dex :: mkt :: srcTok :: mint :: vault :: tok :: core :: rest ∧
       (ix.size = 9 ∨ 17 ≤ ix.size) ∧
       let amount := byteArrayReadU64 ix 1
@@ -202,7 +213,12 @@ def DepositZeroDilutionAndBooks : Prop :=
             let cashOut := floorMulDivNat minted.toNat (m0.insurance.toNat + amount.toNat) newTotSh.toNat
             cashOut ≤ amount.toNat ∧
             amount.toNat * newTotSh.toNat < (cashOut + 1) * newTotSh.toNat + m0.insurance.toNat ∧
-            (m0.insurance.toNat ≤ newTotSh.toNat → amount.toNat ≤ cashOut + 1))))
+            (m0.insurance.toNat ≤ newTotSh.toNat → amount.toNat ≤ cashOut + 1)))) ∧
+      (runInsCpi c pid ms sg ix cpi).accts pool.key = some p' ∧
+      (runInsCpi c pid ms sg ix cpi).accts receipt.key = some r' ∧
+      (InsPoolView.readBytes p'.data).totalShares = newTotSh ∧
+      (InsReceiptView.readBytes r'.data).shares =
+        (if r0.magic = 0 then 0 else r0.shares) + minted
 
 /-- Op 1 (`Deposit`) unconditionally rejects and rolls back (for ANY `cpi`) whenever:
     - `owner` did not sign, OR
@@ -308,11 +324,14 @@ def DispatchRejectsUnknownOpcode : Prop :=
 
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Real 2-Level Core + SPL CPI!) -/
 
-/-- Positive `*NV` witness for `DepositZeroDilutionAndBooks`: executes real
-    `Percolator.InsuranceModule.dispatch` Op 1 (`Deposit`) with `insFronted = 0`, verifying the
-    exact `[core, Op 8, amount]` CPI packet via `depositCoreCheckCpi` and committing exact share
-    accounting across `pool` and `receipt` (cross-program `Core.dispatch` Op 8 settlement is
-    proved separately in `InsuranceCpiNVCore.depCore_settled`). -/
+/-- Positive `*NV` witness for `DepositZeroDilutionAndBooks`: part 1 of the two-part Core-decoupled
+    Deposit composition. Executes real `Percolator.InsuranceModule.dispatch` Op 1 (`Deposit`) with
+    `insFronted = 0`, verifying the exact `[core, Op 8, amount]` CPI packet via `depositCoreCheckCpi`
+    and committing exact share accounting across `pool` and `receipt`. Part 2
+    (`Percolator.Insurance.Proofs.depCore_settled` in `Proofs/InsuranceCpiNVCore.lean`) executes real
+    `Percolator.Core.dispatch` Op 8 + `defaultCpiHandler` SPL Token v1 on the exact same
+    `cpiDepositZeroChain` fixture, settling `mkt.insurance`, `dex.totalInsurance`, `dex.vaultBalance`,
+    `srcTok.splAmount`, and `vault.splAmount`. -/
 def DepositZeroDilutionAndBooksNV : Prop :=
   ∃ c pid pool receipt owner dex mkt srcTok mint vault core amount p' r',
     let ms := depositMetas pool receipt owner dex mkt srcTok mint vault splTokenProgId core
@@ -350,9 +369,12 @@ def DepositRejectsFrontedOrBadAuthNV : Prop :=
     insCpiOk cZero pid ms [owner] ix cpi = true
 
 /-- Positive `*NV` witness for `WithdrawCashOnlyAndBounds`: executes `Op 2 Withdraw` **WHILE
-    `mkt.insFronted > 0`** (proving zero lock-in!), mutating `pool`, `receipt`, `mkt`, `dex`,
-    `vault`, and `dest` (instantiated in `InsuranceCpiNVWdr` with the real 2-level linked
-    `Core.dispatch Op 9 -> SPL Token v1` handler). -/
+    `mkt.insFronted > 0`** (proving zero lock-in!) under `insLinkedOk` / `runInsLinked` (the
+    linked-callee `InsuranceModule.dispatch -> Core.dispatch Op 9 -> SPL Token v1` runner, which
+    shares identical dispatch logic with `insCpiOk` while enabling live 2-level Core + SPL
+    settlement), mutating `pool`, `receipt`, `mkt`, `dex`, `vault`, and `dest`. Note that the
+    reincarnated-market `payout = 0` path on `insCpiOk` (zero Core CPI) is also exercised directly
+    by executable `#guard` #4 in `Abi/InsuranceCpi.lean`. -/
 def WithdrawCashOnlyAndBoundsNV : Prop :=
   ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi
       p' r' m' d' v' dst',

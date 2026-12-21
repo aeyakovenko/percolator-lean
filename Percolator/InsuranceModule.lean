@@ -10,11 +10,12 @@
      `SHA-256("ins_pool" || mkt.key || cooldownSlots_le || bump || selfProg || "ProgramDerivedAddress")`,
      owned by this program, fresh (`magic == 0`), and bound to genuine Core `(dex, mkt, quoteMint)`
      with `mkt.insuranceAuth == pool.key`.
-  3. `Deposit` (Op 1): Permissionless LP deposit at ANY time — EVEN when `mkt.insFronted > 0`!
-     - Reads live combined NAV `I + F` (`mkt.insurance + mkt.insFronted`) BEFORE CPI.
-     - First deposit locks `DEAD_INS_SHARES = 1_000` (plus any pre-existing donated `I + F`),
+  3. `Deposit` (Op 1): Permissionless LP deposit with zero `insFronted` dilution (Issue `#252`):
+     - For insurance pools (`kind = 0`), requires `mkt.insFronted == 0` (`PErr.nonzeroState`) BEFORE
+       CPI and reads live liquid NAV `I` (`mkt.insurance`, or `mkt.buffer` for `kind = 1`).
+     - First deposit locks `DEAD_INS_SHARES = 1_000` (plus any pre-existing donated `nav`),
        defeating ERC-4626 donation inflation AND guaranteeing `pool.totalShares >= 1_000 > 0` forever.
-     - Subsequent deposits mint `floor(amount * totalShares / (I + F))` (zero dilution!).
+     - Subsequent deposits mint `floor(amount * totalShares / nav)` (zero dilution!).
      - CPIs into Core `Op 8 DepositInsurance(amount)` forwarding `owner` as signer.
   4. `Withdraw` (Op 2): Permissionless LP exit at ANY time — EVEN when `mkt.insFronted > 0`!
      - Enforces optional `cooldownSlots` (`curSlot >= (lastDepositBucket << 4) + cooldownSlots`).
@@ -507,8 +508,8 @@ def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
     loadU8 (AccountView.dataPtr pool) InsPoolOff.poolKind
   else pure 0
 
-/-- Op 1 (`Deposit`): Permissionless LP deposit at combined NAV `I + F`, working at ANY time
-    (even when `mkt.insFronted > 0`!).
+/-- Op 1 (`Deposit`): Permissionless LP deposit at liquid NAV (`I` for `kind = 0`, requiring
+    `mkt.insFronted == 0` per Issue `#252`, or `B` for `kind = 1`).
     Accounts (10):
       `0. pool (W)`, `1. receipt (W)`, `2. owner (S)`, `3. dex (W)`, `4. mkt (W)`,
       `5. srcTok (W)`, `6. mint`, `7. vaultPda (W)`, `8. tokProg`, `9. percProg`.
@@ -557,14 +558,14 @@ def handleDepositK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   requireMarketId pData mData
   SolanaM.require ((← loadU8 mData MktOff.status) == STATUS_ACTIVE) PErr.invalidStatus
 
-  -- Read live combined NAV `I + F` BEFORE CPI and enforce Core `maxFrontBps` cash-floor invariant!
+  -- Read live NAV BEFORE CPI (`kind = 0` enforces `mkt.insFronted == 0` per Issue `#252`).
   let nav ← depositNav kind mData
 
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
   SolanaM.require ((← AccountView.dataLen receipt) == InsRecOff.size) Err.invalidAccountData
   let rData := AccountView.dataPtr receipt
 
-  -- Mint shares at combined NAV `I + F`, permanently locking `DEAD_INS_SHARES` (and any
+  -- Mint shares at live liquid NAV (`I` with `F == 0`, or `B`), permanently locking `DEAD_INS_SHARES`
   -- pre-existing donated `nav`) on the first deposit! Computed (and slippage-checked) BEFORE any write.
   let totSh ← loadU64 pData InsPoolOff.totalShares
   let (minted, newTotSh) ←
