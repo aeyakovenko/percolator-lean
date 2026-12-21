@@ -118,8 +118,8 @@ def WithdrawVaultSpotEquityCap : Prop :=
       commits `v1.totalShares = v0.totalShares - burn` whenever
       `(c.acctOrEmpty vault.key).lamports ≠ 0`.
     Scope boundary: bounds the requested CPI amounts (`DepositCpiTransfer` / `WithdrawCpiPayout`)
-    against pre-state spot equity under arbitrary `cpiH` (post-CPI portfolio equity updates and
-    actual SPL token movements are proved under linked `coreSplCpiHandler` in
+    against pre-state spot equity under arbitrary `cpiH` (linked post-CPI withdrawal token
+    movements for Ops 3 & 9 only — not Op 2 deposits — are proved under `coreSplCpiHandler` in
     `Percolator/Vault/CrossAudit.lean`). -/
 def VaultSpotNoDilution : Prop :=
   (∀ c pid ms sg ix cpiH post,
