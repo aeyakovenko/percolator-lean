@@ -450,3 +450,9 @@ artifact for `percolator.so` is constructed in Lean. Non-vacuity is shown on toy
 
 **Outside the model:** the Agave loader, interpreter and JIT; that the deployed bytes are this ELF; that the
 upgrade authority has been removed; the quote mint's freeze and Token-2022 policy.
+
+### Multi-Step Ledger Trace Scope (`#229`, `#245`)
+
+- **Audit reachable-state inductive (`CoreAuditReachable`):** [`Percolator/Core/Audit/Ledger.lean`](Percolator/Core/Audit/Ledger.lean) defines `CoreAuditReachable` from Genesis `InitDex` carrying `auditLedgerFunds` inductively with **zero** per-step `VaultLive` re-assumption. C13 (`CoreBucketVaultLedger`), C14 (`PflMarginHeaderLedger`), and unconditional P6 (`WithdrawCollateralIMReachable`, composing C14 directly into Op 7) hold over every `CoreAuditReachable` state.
+- **Op 23 (`TradeWithMatcher`) trace disjunction & Agave semantics:** Both `CoreAuditReachable.coreStep` and `CorePostGenesisTrace.core` accept Op 23 under the disjunction matching `invokeMatcher_owner_kept`: **either** (a) pre-state `matcherCtx` (slot 5) has at least one nonzero byte (pure Agave `assign` rule under `CpiPolicyAgave` alone), **or** (b) `MatcherCtxZeroAtExit` (`matcherCtxZeroAtExit`) holds. **Agave note:** In real Agave, a matcher that `assign`s a zeroed context account to a new owner could subsequently CPI that new owner to write nonzero bytes before returning, so zero data at CPI exit is **not** an Agave rule — `MatcherCtxZeroAtExit` is honestly named as an extra non-Agave matcher-CPI assumption needed only for all-zero pre-state `matcherCtx`.
+- **External SPL scope (`TransferChecked` only):** `CorePostGenesisTrace.externalSplTransfer` covers non-native owner-signed classic SPL **`TransferChecked` only** (not raw SPL `Transfer`, wrapped-SOL native SPL transfers, or arbitrary external SPL instructions, which remain on raw `LedgerTrace.external` with its explicit `token` premise).

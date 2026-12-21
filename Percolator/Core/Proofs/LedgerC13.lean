@@ -2,6 +2,7 @@ import Percolator.Core.Audit.Ledger
 import Percolator.Core.Proofs.AdminAndOracle
 import Percolator.Core.Proofs.TradeAndLiq
 import Percolator.Verify.PromiseCoreWaveHandlersLiq
+import Percolator.Verify.LedgerTraceOpAccounting
 
 /-!
 # Percolator.Core.Proofs.LedgerC13
@@ -24,6 +25,9 @@ open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.PromiseCoreWaveHandlers
 open Percolator.Verify.PromiseCoreWaveHandlersLiq
 open Percolator.Verify.TypedToken2022Guard
+open Percolator.Verify.PromiseCoreCompiledBridge
+open Percolator.Verify.LedgerTraceInitDexAccounting
+open Percolator.Verify.LedgerTraceOpAccounting
 
 /-! ### 1. Exact Equivalence: `coreChainLedgerInv` ↔ `CustodyInv ChainAcct.isInitSplTokenV1` -/
 
@@ -248,73 +252,223 @@ theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {v
   core_step_preserves_ledger_withCpi hInv hSetup.bounds hLive
     (defaultCpiHandler_satisfies_cpiPolicyAgave pid) token2022CpiIsolated_default hNe22 hNoVaultSg hSc
 
-/-! ### 3. C13 Master Theorem (`CoreBucketVaultLedger`) -/
+/-! ### 3. C13 Master Theorem (`CoreBucketVaultLedger`) & `CoreAuditReachable` Invariant -/
 
-/-- **C13 Core Bucket↔Vault Solvency Ledger (Genesis + All-21-Op `runCoreWithCpi` Step Preservation).** -/
-theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger := by
-  refine ⟨?_, ?_⟩
-  · intro c pid ms sg ix S hLive hPos hOp hOk
-    obtain ⟨dex, admin, mint, vault, tokProg, sysProg, rest, d0, d', v',
-      hMs, _, _, _, _, _, _, _, hd', hDOwn, hDSz,
-      hMag, hQMin, hVp, _, _, hVb, hTc, hTi, hTr, hTf, hTb, _,
-      _, hv', hVOwn, hVSz, _, hVMint, hVSOwn, hVSt, hVDel, hVCls, _, hFrame⟩ :=
-      initDexGenesisAndVault_proved c pid ms sg ix S hLive hPos hOp hOk
-    have hSum0 : dexBucketSum (Dex.readBytes d'.data) = 0 := by
-      unfold dexBucketSum
-      rw [hTc, hTi, hTr, hTf, hTb]
-      rfl
-    have hVbNat : (Dex.readBytes d'.data).vaultBalance.toNat = 0 := by
-      rw [hVb]
-      rfl
-    have hSolv : dexBucketVaultSolvent (runCore c pid ms sg ix) pid dex.key vault.key :=
-      ⟨d', v', hd', hDOwn, hDSz, hMag, hVp, hSum0.trans hVbNat.symm,
-        hv', hVOwn, hVSz, hVSt, hVMint.trans hQMin.symm, hVSOwn, hVDel, hVCls,
-        hVbNat.symm ▸ Nat.zero_le _, hSum0.symm ▸ Nat.zero_le _⟩
-    refine ⟨dex, admin, mint, vault, tokProg, sysProg, rest, d', v', hMs,
-      hd', hv', hVb, hTc, hTi, hTr, hTf, hTb, hSum0, Nat.zero_le _, hSolv, ?_⟩
-    intro hNoPre hNoNew hAdm
-    refine ⟨hSolv, ?_, ?_⟩
-    · intro k a ha hOwn hSz hMMag hMDex
-      by_cases hkd : k = dex.key
-      · subst hkd
-        have haEq : a = d' := Option.some.inj (ha.symm.trans hd')
+theorem auditLedgerFunds_iff_ledgerFunds (c : Chain) :
+    auditLedgerFunds c ↔ LedgerFunds c :=
+  ⟨fun ⟨hL, hB⟩ => ⟨hL, fun k a ha ⟨hO, hS, hN⟩ => hB k a ha hO hS hN⟩,
+   fun ⟨hL, hB⟩ => ⟨hL, fun k a ha hO hS hN => hB k a ha ⟨hO, hS, hN⟩⟩⟩
+
+theorem vaultLive_of_auditLedgerFunds {c : Chain} (hF : auditLedgerFunds c) (ms : List TxAccMeta) :
+    VaultLive c ms :=
+  ⟨fun k _ a ha => hF.1 k a ha, fun k _ a ha hO hS hN => hF.2 k a ha hO hS hN⟩
+
+theorem coreAuditReachable_ne22 {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8} {c0 c : Chain}
+    (hReach : CoreAuditReachable pid dexKey vaultKey vaultBump c0 c) :
+    pid ≠ splToken2022ProgId := by
+  induction hReach with
+  | genesis _ hNe22 => exact hNe22
+  | idle _ _ ih => exact ih
+  | coreStep _ _ _ _ hNe22 => exact hNe22
+
+private theorem coreBucketVaultLedger_genesis :
+    ∀ c pid ms sg ix,
+      LocalTxSetup c ms sg ix pid → Live c ms →
+      0 < ix.size → byteArrayRead ix 0 = IxOp.initDex → coreOk c pid ms sg ix = true →
+      ∃ dex admin mint vault tokProg sysProg rest d' v',
+        ms = dex :: admin :: mint :: vault :: tokProg :: sysProg :: rest ∧
+        let c' := runCore c pid ms sg ix
+        c'.accts dex.key = some d' ∧ c'.accts vault.key = some v' ∧
+        let b1 := Dex.readBytes d'.data
+        b1.vaultBalance = 0 ∧ b1.totalCapital = 0 ∧ b1.totalInsurance = 0 ∧
+        b1.totalResidual = 0 ∧ b1.totalRewards = 0 ∧ b1.totalBuffer = 0 ∧
+        dexBucketSum b1 = 0 ∧ 0 ≤ v'.splAmount.toNat ∧
+        dexBucketVaultSolvent c' pid dex.key vault.key ∧
+        ((∀ k a, k ≠ dex.key → k ≠ admin.key → k ≠ vault.key → c.accts k = some a →
+            a.owner = pid →
+            ((a.data.size = Market.size.toNat ∧ (Market.readBytes a.data).magic = MAGIC_MARKET →
+                (Market.readBytes a.data).dex ≠ dex.key) ∧
+             (a.data.size = PflOff.size.toNat ∧ (PortfolioHeader.readBytes a.data).magic = MAGIC_PORTFOLIO →
+                (PortfolioHeader.readBytes a.data).dex ≠ dex.key))) →
+          (∀ k, k ≠ dex.key → k ≠ admin.key → k ≠ vault.key →
+            c.accts k = none → metaIsWritable ms k = false) →
+          (c'.accts admin.key = none ∨ ∀ aA, c'.accts admin.key = some aA → aA.owner ≠ pid) →
+          coreChainLedgerInv c' pid dex.key vault.key) := by
+  intro c pid ms sg ix S hLive hPos hOp hOk
+  obtain ⟨dex, admin, mint, vault, tokProg, sysProg, rest, d0, d', v',
+    hMs, _, _, _, _, _, _, _, hd', hDOwn, hDSz,
+    hMag, hQMin, hVp, _, _, hVb, hTc, hTi, hTr, hTf, hTb, _,
+    _, hv', hVOwn, hVSz, _, hVMint, hVSOwn, hVSt, hVDel, hVCls, _, hFrame⟩ :=
+    initDexGenesisAndVault_proved c pid ms sg ix S hLive hPos hOp hOk
+  have hSum0 : dexBucketSum (Dex.readBytes d'.data) = 0 := by
+    unfold dexBucketSum
+    rw [hTc, hTi, hTr, hTf, hTb]
+    rfl
+  have hVbNat : (Dex.readBytes d'.data).vaultBalance.toNat = 0 := by
+    rw [hVb]
+    rfl
+  have hSolv : dexBucketVaultSolvent (runCore c pid ms sg ix) pid dex.key vault.key :=
+    ⟨d', v', hd', hDOwn, hDSz, hMag, hVp, hSum0.trans hVbNat.symm,
+      hv', hVOwn, hVSz, hVSt, hVMint.trans hQMin.symm, hVSOwn, hVDel, hVCls,
+      hVbNat.symm ▸ Nat.zero_le _, hSum0.symm ▸ Nat.zero_le _⟩
+  refine ⟨dex, admin, mint, vault, tokProg, sysProg, rest, d', v', hMs,
+    hd', hv', hVb, hTc, hTi, hTr, hTf, hTb, hSum0, Nat.zero_le _, hSolv, ?_⟩
+  intro hNoPre hNoNew hAdm
+  refine ⟨hSolv, ?_, ?_⟩
+  · intro k a ha hOwn hSz hMMag hMDex
+    by_cases hkd : k = dex.key
+    · subst hkd
+      have haEq : a = d' := Option.some.inj (ha.symm.trans hd')
+      subst haEq
+      exact absurd (hSz.symm.trans hDSz) (by decide)
+    · by_cases hkv : k = vault.key
+      · subst hkv
+        have haEq : a = v' := Option.some.inj (ha.symm.trans hv')
         subst haEq
-        exact absurd (hSz.symm.trans hDSz) (by decide)
-      · by_cases hkv : k = vault.key
-        · subst hkv
-          have haEq : a = v' := Option.some.inj (ha.symm.trans hv')
-          subst haEq
-          exact absurd (hSz.symm.trans hVSz) (by decide)
-        · by_cases hka : k = admin.key
-          · subst hka
-            rcases hAdm with hNone | hNeOwn
-            · cases (ha.symm.trans hNone)
-            · exact absurd hOwn (hNeOwn a ha)
-          · have hEqPre : (runCore c pid ms sg ix).accts k = c.accts k :=
-              hFrame k hkd hka hkv (fun hNone => hNoNew k hkd hka hkv hNone)
-            have haPre : c.accts k = some a := hEqPre.symm.trans ha
-            exact absurd hMDex ((hNoPre k a hkd hka hkv haPre hOwn).1 ⟨hSz, hMMag⟩)
-    · intro k a ha hOwn hSz hPMag hPDex
-      by_cases hkd : k = dex.key
-      · subst hkd
-        have haEq : a = d' := Option.some.inj (ha.symm.trans hd')
+        exact absurd (hSz.symm.trans hVSz) (by decide)
+      · by_cases hka : k = admin.key
+        · subst hka
+          rcases hAdm with hNone | hNeOwn
+          · cases (ha.symm.trans hNone)
+          · exact absurd hOwn (hNeOwn a ha)
+        · have hEqPre : (runCore c pid ms sg ix).accts k = c.accts k :=
+            hFrame k hkd hka hkv (fun hNone => hNoNew k hkd hka hkv hNone)
+          have haPre : c.accts k = some a := hEqPre.symm.trans ha
+          exact absurd hMDex ((hNoPre k a hkd hka hkv haPre hOwn).1 ⟨hSz, hMMag⟩)
+  · intro k a ha hOwn hSz hPMag hPDex
+    by_cases hkd : k = dex.key
+    · subst hkd
+      have haEq : a = d' := Option.some.inj (ha.symm.trans hd')
+      subst haEq
+      exact absurd (hSz.symm.trans hDSz) (by decide)
+    · by_cases hkv : k = vault.key
+      · subst hkv
+        have haEq : a = v' := Option.some.inj (ha.symm.trans hv')
         subst haEq
-        exact absurd (hSz.symm.trans hDSz) (by decide)
-      · by_cases hkv : k = vault.key
-        · subst hkv
-          have haEq : a = v' := Option.some.inj (ha.symm.trans hv')
-          subst haEq
-          exact absurd (hSz.symm.trans hVSz) (by decide)
-        · by_cases hka : k = admin.key
-          · subst hka
-            rcases hAdm with hNone | hNeOwn
-            · cases (ha.symm.trans hNone)
-            · exact absurd hOwn (hNeOwn a ha)
-          · have hEqPre : (runCore c pid ms sg ix).accts k = c.accts k :=
-              hFrame k hkd hka hkv (fun hNone => hNoNew k hkd hka hkv hNone)
-            have haPre : c.accts k = some a := hEqPre.symm.trans ha
-            exact absurd hPDex ((hNoPre k a hkd hka hkv haPre hOwn).2 ⟨hSz, hPMag⟩)
-  · intro c pid dexKey vaultKey vaultBump ms sg ix hCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc
-    exact core_step_preserves_ledger_withCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc
+        exact absurd (hSz.symm.trans hVSz) (by decide)
+      · by_cases hka : k = admin.key
+        · subst hka
+          rcases hAdm with hNone | hNeOwn
+          · cases (ha.symm.trans hNone)
+          · exact absurd hOwn (hNeOwn a ha)
+        · have hEqPre : (runCore c pid ms sg ix).accts k = c.accts k :=
+            hFrame k hkd hka hkv (fun hNone => hNoNew k hkd hka hkv hNone)
+          have haPre : c.accts k = some a := hEqPre.symm.trans ha
+          exact absurd hPDex ((hNoPre k a hkd hka hkv haPre hOwn).2 ⟨hSz, hPMag⟩)
+
+/-- **Carried-reserve & full ledger invariant over ALL `CoreAuditReachable` chains (`#229`, `#245`):**
+    establishes `auditLedgerFunds c`, `coreChainLedgerInv c`, and `dexBucketVaultSolvent c`
+    inductively from Genesis with ZERO per-step `VaultLive` re-assumption. -/
+theorem coreAuditReachable_inv {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8} {c0 c : Chain}
+    (hReach : CoreAuditReachable pid dexKey vaultKey vaultBump c0 c) :
+    auditLedgerFunds c ∧ coreChainLedgerInv c pid dexKey vaultKey ∧
+    dexBucketVaultSolvent c pid dexKey vaultKey := by
+  induction hReach with
+  | @genesis ms sg ix dex admin mint vault tokProg sysProg rest
+      hFunds0 hNe22 hSetup hPos hOp hOk hMs hDex hVault hNonNatMint hNoPre hNoFresh hAdm =>
+    have hOk' := hOk
+    unfold coreOk LeanSVM.Verify.HandlerContract.Contract.succeeded at hOk'
+    cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c0 ms sg ix pid) with
+    | err _ _ =>
+      rw [hDisp] at hOk'
+      cases hOk'
+    | ok u t =>
+      cases u
+      have hRun : SimpleOps.handleInitDex ACC_MEM_LO (serializeTx c0 ms sg ix pid) = .ok () t := by
+        obtain ⟨o, hCode, hHand⟩ := routeOK hSetup.bounds hDisp
+        rw [hOp] at hCode
+        cases o
+        all_goals first | exact hHand | exact absurd hCode (by decide)
+      have hRc : runCore c0 pid ms sg ix = commitTx c0 ms sg t := by
+        unfold runCore executeChainTxn
+        change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTx c0 ms sg ix pid) with
+          | .ok () sPost => commitTx c0 ms sg sPost
+          | .err _ _ => c0) = commitTx c0 ms sg t
+        rw [hDisp]
+      have hL0 : LedgerFunds c0 := (auditLedgerFunds_iff_ledgerFunds c0).mp hFunds0
+      have hSlot2 : slotKey ms 2 = mint.key := by simp [slotKey, hMs]
+      have hAcc : NativeAccounting c0 (commitTx c0 ms sg t) :=
+        initDex_accounting_nonNative hSetup.bounds (hL0.transfer ms).existing hRun
+          (hSlot2.symm ▸ hNonNatMint)
+      have hFunds1 : auditLedgerFunds (runCore c0 pid ms sg ix) := by
+        rw [hRc]
+        exact (auditLedgerFunds_iff_ledgerFunds _).mpr (hL0.commit hAcc)
+      obtain ⟨dex', admin', mint', vault', tokProg', sysProg', rest', _, _, hMs',
+        _, _, _, _, _, _, _, _, _, _, _, hInvFn⟩ :=
+        coreBucketVaultLedger_genesis c0 pid ms sg ix hSetup (hL0.transfer ms).existing hPos hOp hOk
+      have hEqMs := hMs.symm.trans hMs'
+      injection hEqMs with hD0 hR1
+      injection hR1 with hA0 hR2
+      injection hR2 with hM0 hR3
+      injection hR3 with hV0 _
+      subst hD0
+      subst hA0
+      subst hM0
+      subst hV0
+      subst hDex
+      subst hVault
+      have hInv1 : coreChainLedgerInv (runCore c0 pid ms sg ix) pid dex.key vault.key :=
+        hInvFn hNoPre hNoFresh hAdm
+      exact ⟨hFunds1, hInv1, hInv1.1⟩
+  | @idle c1 c2 _ hSame ih =>
+    obtain ⟨⟨hL, hB⟩, ⟨⟨dA, vA, hD, hRestD⟩, hMkts, hPfls⟩, _⟩ := ih
+    have hFunds2 : auditLedgerFunds c2 :=
+      ⟨fun k a ha => hL k a (hSame ▸ ha),
+       fun k a ha hO hS hN => hB k a (hSame ▸ ha) hO hS hN⟩
+    have hSolv2 : dexBucketVaultSolvent c2 pid dexKey vaultKey := by
+      rcases hRestD with ⟨h1, h2, h3, h4, h5, hV, hRestV⟩
+      exact ⟨dA, vA, hSame.symm ▸ hD, h1, h2, h3, h4, h5, hSame.symm ▸ hV, hRestV⟩
+    have hInv2 : coreChainLedgerInv c2 pid dexKey vaultKey :=
+      ⟨hSolv2,
+       fun k a ha => hMkts k a (hSame ▸ ha),
+       fun k a ha => hPfls k a (hSame ▸ ha)⟩
+    exact ⟨hFunds2, hInv2, hSolv2⟩
+  | @coreStep c1 ms sg ix hCpi _ hB hPol h22 hNe22 hNoVaultSg hSc hElig ih =>
+    obtain ⟨hFunds1, hInv1, _⟩ := ih
+    have hLive1 : VaultLive c1 ms := vaultLive_of_auditLedgerFunds hFunds1 ms
+    have hStep := core_step_preserves_ledger_withCpi hInv1 hB hLive1 hPol h22 hNe22 hNoVaultSg hSc
+    cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c1 ms sg ix pid hCpi) with
+    | err _ _ =>
+      have hEq : runCoreWithCpi c1 pid ms sg ix hCpi = c1 := by
+        unfold runCoreWithCpi executeChainTxnWithCpi
+        change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c1 ms sg ix pid hCpi) with
+          | .ok () sPost => commitTx c1 ms sg sPost
+          | .err _ _ => c1) = c1
+        rw [hDisp]
+      rw [hEq]
+      exact ⟨hFunds1, hInv1, hInv1.1⟩
+    | ok u post =>
+      cases u
+      have hEq : runCoreWithCpi c1 pid ms sg ix hCpi = commitTx c1 ms sg post := by
+        unfold runCoreWithCpi executeChainTxnWithCpi
+        change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c1 ms sg ix pid hCpi) with
+          | .ok () sPost => commitTx c1 ms sg sPost
+          | .err _ _ => c1) = commitTx c1 ms sg post
+        rw [hDisp]
+      have hOkCpi : coreOkWithCpi c1 pid ms sg ix hCpi = true := by
+        unfold coreOkWithCpi LeanSVM.Verify.HandlerContract.Contract.succeeded
+        rw [hDisp]
+      obtain ⟨hEligInit, hEligTwm⟩ := hElig hOkCpi
+      obtain ⟨o, hCode, hHand⟩ := routeOK hB hDisp
+      let w := scopedTypedWorld pid dexKey vaultKey vaultBump ms hNe22 hSc
+      have hWInv : w.Inv c1 := (coreChainLedgerInv_iff_custodyInv c1 pid dexKey vaultKey).mp hInv1
+      have hL1 : LedgerFunds c1 := (auditLedgerFunds_iff_ledgerFunds c1).mp hFunds1
+      have hAcc : NativeAccounting c1 (commitTx c1 ms sg post) :=
+        coreLiveOp_nativeAccounting w hWInv hB hPol ((token2022CpiIsolated_iff pid hCpi).mp h22)
+          (extendedSignerOk_of_not_mem vaultKey hNoVaultSg)
+          (stepScope_of_scoped hNe22 hSc hLive1 o) hHand
+          (fun hO => hEligInit (hCode.trans (congrArg LiveOp.code hO)))
+          (fun hO => hEligTwm (hCode.trans (congrArg LiveOp.code hO)))
+      have hFunds2 : auditLedgerFunds (runCoreWithCpi c1 pid ms sg ix hCpi) := by
+        rw [hEq]
+        exact (auditLedgerFunds_iff_ledgerFunds _).mpr (hL1.commit hAcc)
+      exact ⟨hFunds2, hStep.1, hStep.2.1⟩
+
+/-- **C13 Core Bucket↔Vault Solvency Ledger (Genesis + Single-Step + `CoreAuditReachable` Multi-Step).** -/
+theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger :=
+  ⟨coreBucketVaultLedger_genesis,
+   fun _ _ _ _ _ _ _ _ _ hInv hB hLive hPol h22 hNe22 hNoSg hSc =>
+     core_step_preserves_ledger_withCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc,
+   fun _ _ _ _ _ _ hReach => coreAuditReachable_inv hReach⟩
 
 end Percolator.Core.Proofs

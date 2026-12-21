@@ -47,7 +47,7 @@ def twmLpPfl : ChainAcct :=
 def twmProgAcct : ChainAcct := ⟨wk 20, Pubkey.zero, 1, ByteArray.empty, true⟩
 
 def twmCtxAcct : ChainAcct :=
-  ⟨wk 21, wk 20, 1, Percolator.Verify.PromiseCoreWindDownCranksFwd.wb 32 [], false⟩
+  ⟨wk 21, wk 20, 1, Percolator.Verify.PromiseCoreWindDownCranksFwd.wb 32 [(31, 1)], false⟩
 
 def twmChain : Chain :=
   WitnessAuto.mkChain 1
@@ -66,14 +66,24 @@ def twmRetBytes : ByteArray :=
     [(0, 0x4D), (1, 0x52), (2, 0x45), (3, 0x54), (8, 1), (16, 200), (24, 1)]
 
 def twmStub : VerifyCpiHandler := fun mem inv =>
-  match inv.infos with
-  | info :: _ =>
-    let p := info.dataPtr
-    (0, fun a =>
-      if p.toNat ≤ a.toNat ∧ a.toNat < p.toNat + 32 then
-        byteArrayRead twmRetBytes (a.toNat - p.toNat)
-      else mem a)
-  | [] => (1, mem)
+  if memReadPubkey mem inv.progKeyPtr == splTokenProgId ||
+      memReadPubkey mem inv.progKeyPtr == Pubkey.zero then
+    defaultCpiHandler mem inv
+  else if memReadPubkey mem inv.progKeyPtr == wk 20 then
+    match inv.infos with
+    | [info] =>
+      if cpiMetaAllowsWrite mem inv info && memEq32 mem info.ownerPtr inv.progKeyPtr &&
+          decide (32 ≤ info.dataLen.toNat) &&
+          decide (info.ownerPtr.toNat + 32 ≤ info.dataPtr.toNat ∨
+            info.dataPtr.toNat + 32 ≤ info.ownerPtr.toNat) then
+        let p := info.dataPtr
+        (0, fun a =>
+          if p.toNat ≤ a.toNat ∧ a.toNat < p.toNat + 32 then
+            byteArrayRead twmRetBytes (a.toNat - p.toNat)
+          else mem a)
+      else (1, mem)
+    | _ => (1, mem)
+  else (1, mem)
 
 theorem twmSetup : LocalTxSetup twmChain twmMetas [wk 13] twmIx (wk 1) :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
@@ -424,10 +434,54 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
     if d5.toNat ≤ a.toNat ∧ a.toNat < d5.toNat + 32 then
       byteArrayRead twmRetBytes (a.toNat - d5.toNat)
     else sCall.mem a
+  have hProgKey20 : memReadPubkey sCall.mem inv.progKeyPtr = wk 20 := by
+    rw [congrArg CpiInvocation.progKeyPtr hDecInv]
+    have hK8 : (AccountView.keyPtr p4).toNat = p4.toNat + 8 := hP4Add 8 (by decide)
+    have hEqPre : readPubkey sCall (AccountView.keyPtr p4) = readPubkey S.slots.sPre (AccountView.keyPtr p4) :=
+      readPubkey_eq_of_memEqRange (by omega) fun x hx =>
+        hAgreeCall x (Nat.le_trans hTop (Nat.le_trans hp4Lo (by
+          have := hx.1
+          omega)))
+    exact hEqPre.trans (S.facts 4 (by decide)).key
+  have hInfo5Allow : cpiMetaAllowsWrite sCall.mem inv info5 = true := by
+    unfold cpiMetaAllowsWrite
+    have hML : inv.metasLen = 1 := congrArg CpiInvocation.metasLen hDecInv
+    have hMP : inv.metasPtr = buf + 40 := congrArg CpiInvocation.metasPtr hDecInv
+    have hCP : inv.callerSlotPrivileges = S.slots.sPre.callerSlotPrivileges :=
+      congrArg CpiInvocation.callerSlotPrivileges hDecInv
+    rw [hML, hMP, hCP]
+    have hPriv : cpiCallerPrivileges S.slots.sPre.callerSlotPrivileges sCall.mem info5 = (false, true) := by
+      unfold cpiCallerPrivileges
+      simp only [info5, hPriv5]
+    rw [hPriv]
+    have h1Nat : (1 : UInt64).toNat = 1 := rfl
+    have hB40 : (buf + 40 == 0) = false := by decide
+    rw [h1Nat, hMetas]
+    simp only [Bool.not_true, show ((1 : UInt64) == 0) = false from rfl, hB40,
+      Bool.or_self, Bool.false_eq_true, ↓reduceIte, List.any_cons, List.any_nil,
+      Bool.or_false, info5, hMemEqSelf, Bool.and_self]
+  have hInfo5Own : memEq32 sCall.mem info5.ownerPtr inv.progKeyPtr = true := by
+    rw [congrArg CpiInvocation.progKeyPtr hDecInv]
+    exact hOwnEq
+  have hInfo5Disj : info5.ownerPtr.toNat + 32 ≤ info5.dataPtr.toNat ∨
+      info5.dataPtr.toNat + 32 ≤ info5.ownerPtr.toNat := by
+    left
+    have hOwn40 : (AccountView.ownerPtr p5).toNat = p5.toNat + 40 := hP5Add 40 (by decide)
+    have hDat88 : (AccountView.dataPtr p5).toNat = p5.toNat + 88 := hP5Add 88 (by decide)
+    change (AccountView.ownerPtr p5).toNat + 32 ≤ (AccountView.dataPtr p5).toNat
+    omega
   have hCallStub : sCall.cpiHandler sCall.mem inv = (0, propMem) := by
     rw [hCallHdl]
     unfold twmStub
-    rw [show inv.infos = [info5] from congrArg CpiInvocation.infos hDecInv]
+    rw [hProgKey20, congrArg CpiInvocation.infos hDecInv]
+    simp only [show (wk 20 == splTokenProgId) = false from by decide,
+      show (wk 20 == Pubkey.zero) = false from by decide,
+      Bool.or_self, Bool.false_eq_true, ↓reduceIte, beq_self_eq_true,
+      hInfo5Allow, hInfo5Own, Bool.true_and,
+      show (32 : Nat) ≤ info5.dataLen.toNat from by
+        change 32 ≤ (32 : UInt64).toNat
+        decide,
+      decide_true, hInfo5Disj]
     rfl
   have hExec5F : cpiIsExecutableKey sCall.mem inv (AccountView.keyPtr p5) = false := by
     unfold cpiIsExecutableKey cpiCallerSlotLookup

@@ -762,6 +762,13 @@ private theorem mkt_with_rew (m : Market) (v : UInt64) : ({ m with rewardAccrued
 
 /-! ### 5. The 8 Non-Vacuity Witnesses & Master Theorem `bufferAndIns_complete` -/
 
+theorem op9_2022_dispatch_ok :
+    Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO
+      (serializeTxWithCpi bufIns2022Chain wIns2022Metas [abiWOwnerKey]
+        (withdrawInsuranceIx 40_000) abiVaultPid token2022CpiHandler)) = true :=
+  (op9_iff_and_t22_nv (op9_localSetup [abiWOwnerKey])
+    (coreOk_of_dispatch_ok op9_dispatch_ok.choose_spec)).2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
 theorem withdrawInsuranceBooksAndAuthNV_proved : WithdrawInsuranceBooksAndAuthNV := by
   have hS := op9_localSetup [abiWOwnerKey]
   have hOk := coreOk_of_dispatch_ok op9_dispatch_ok.choose_spec

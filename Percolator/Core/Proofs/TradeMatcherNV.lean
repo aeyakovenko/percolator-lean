@@ -1178,7 +1178,7 @@ private theorem twm_prefix_step :
     hClkMeta.2.2.2.2.2.1.trans hPriv0, hClkMeta.2.2.2.2.2.2.1.trans hOrig0,
     hClkMeta.2.2.2.2.2.2.2.1.trans hPid0, hClkMeta.2.2.2.2.2.2.2.2.trans hSlot0, hClkMso⟩
 
-private theorem twm_witness :
+theorem twm_witness :
     ∃ t,
       Percolator.Core.dispatch ACC_MEM_LO
         (serializeTxWithCpi twmChain twmMetas [wk 13] twmIx (wk 1) twmStub) = .ok () t ∧

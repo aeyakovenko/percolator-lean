@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.LedgerC13
+import Percolator.Core.Proofs.Withdraw
 import Percolator.Verify.AbstractSimpleSpecs
 
 /-!
@@ -59,9 +60,9 @@ private theorem sumActiveLegField_zero_of_all_inactive (f : Leg → UInt64) {d :
   unfold sumActiveLegField
   exact hAux (List.range MAX_LEGS.toNat) 0 (fun _ hj => List.mem_range.mp hj)
 
-/-- **C14 Portfolio Header Margin Ledger (Genesis + All-21-Op `runCoreWithCpi` Step Preservation).** -/
+/-- **C14 Portfolio Header Margin Ledger (Genesis + Single-Step + `CoreAuditReachable` Multi-Step).** -/
 theorem pflMarginHeaderLedger_proved : PflMarginHeaderLedger := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro c pid ms sg ix S hLive _ hOp hOk
     have hSuc : ∃ t, Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
       unfold coreOk Contract.succeeded at hOk
@@ -141,5 +142,24 @@ theorem pflMarginHeaderLedger_proved : PflMarginHeaderLedger := by
   · intro c pid dexKey vaultKey vaultBump ms sg ix hCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc
     have hPost := (core_step_preserves_ledger_withCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc).1
     exact hPost.2.2
+  · intro pid dexKey vaultKey vaultBump c0 c hReach
+    exact (coreAuditReachable_inv hReach).2.1.2.2
+
+/-- **P6 Reachable (`#245`): Unconditional `WithdrawCollateral` IM Safety on Audit-Reachable States.**
+    Composes C14 (`coreAuditReachable_inv`) directly into Op 7 (`withdrawCollateralIMAtCurrentMarks_proved`)
+    with ZERO `pflTotalsExact` premise and ZERO `VaultLive` premise. -/
+theorem withdrawCollateralIMReachable_proved : WithdrawCollateralIMReachable := by
+  intro pid dexKey vaultKey vaultBump c0 c ms sg ix hReach hSetup hPos hOp hOk hDex
+  obtain ⟨hFunds, hInv, _⟩ := coreAuditReachable_inv hReach
+  have hNe22 : pid ≠ splToken2022ProgId := coreAuditReachable_ne22 hReach
+  have hLive : VaultLive c ms := vaultLive_of_auditLedgerFunds hFunds ms
+  obtain ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, hMs, hpLookup,
+    hPOwn, hPSz, hPMag, hPDex, hEach, hImBound⟩ :=
+    withdrawCollateralIMAtCurrentMarks_proved c pid ms sg ix hSetup hLive hNe22 hPos hOp hOk
+  have hDexEq : dex.key = dexKey := hDex dex _ hMs
+  have hPDex' : (PortfolioHeader.readBytes pAcct.data).dex = dexKey := hPDex.trans hDexEq
+  have hExact : pflTotalsExact pAcct.data := hInv.2.2 pfl.key pAcct hpLookup hPOwn hPSz hPMag hPDex'
+  exact ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, hMs, hpLookup,
+    hPOwn, hPSz, hPMag, hPDex', hExact, hEach, hImBound hExact⟩
 
 end Percolator.Core.Proofs

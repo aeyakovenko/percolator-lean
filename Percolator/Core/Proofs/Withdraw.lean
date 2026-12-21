@@ -933,7 +933,7 @@ theorem withdrawCollateralIMAtCurrentMarks_proved : WithdrawCollateralIMAtCurren
       cases hRdStep'
       exact ⟨rfl, rfl⟩
   obtain ⟨hEvRd, rfl⟩ := hEvRd
-  obtain ⟨_, _, hW1, _, _, _, _, hSz1U, _, _, _, _, _, _, _, _, _, _, _⟩ :=
+  obtain ⟨_, _, hW1, _, _, _, hO1, hSz1U, hM1, hLink, _, _, _, _, _, _, _, _, _⟩ :=
     (withdrawAction_read_eval_ok_iff x r).mp hEvRd
   have hSz1 : (b.acct 1).data.size = portfolioLayout.totalSize.toNat := by
     have hFit : (b.acct 1).data.size < 2 ^ 64 := by
@@ -1046,10 +1046,25 @@ theorem withdrawCollateralIMAtCurrentMarks_proved : WithdrawCollateralIMAtCurren
         have h8 : MAX_LEGS.toNat = 8 := rfl
         rw [u64_ofNat_small j (by omega)]
         exact hj)) hOpen
-  refine ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, rfl, hOpenIm, fun hEx => ?_⟩
-  rw [sumOpenExpIm_eq_sumOpenCachedIm c (c.acctOrEmpty pfl.key).data hOpenIm,
+  have hSz1Pfl : (c.acctOrEmpty pfl.key).data.size = PflOff.size.toNat :=
+    hSz1.trans (congrArg UInt64.toNat portfolioLayout_totalSize.symm)
+  have hLookup : ∃ pAcct, c.accts pfl.key = some pAcct := by
+    cases hL : c.accts pfl.key with
+    | none =>
+      have hEmp : (c.acctOrEmpty pfl.key).data.size = 0 := by simp [Chain.acctOrEmpty, hL]
+      exact absurd (hEmp.symm.trans hSz1Pfl) (by decide)
+    | some pAcct => exact ⟨pAcct, rfl⟩
+  obtain ⟨pAcct, hpLookup⟩ := hLookup
+  have hEqAcct : c.acctOrEmpty pfl.key = pAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hpLookup
+  have hOpenImP : ∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pAcct.data j) = true →
+      (legAt pAcct.data j).cachedIm.toNat =
+        legExpIm (legAt pAcct.data j) (Market.readBytes (c.acctOrEmpty (legAt pAcct.data j).market).data) := by
+    simpa only [hEqAcct] using hOpenIm
+  refine ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, rfl, hpLookup,
+    hEqAcct ▸ hO1, hEqAcct ▸ hSz1Pfl, hEqAcct ▸ hM1, hEqAcct ▸ hLink, hOpenImP, fun hEx => ?_⟩
+  rw [sumOpenExpIm_eq_sumOpenCachedIm c pAcct.data hOpenImP,
     sumOpenCachedIm_eq_totalIm_of_pflTotalsExact hEx]
-  exact hMargNat
+  simpa only [hEqAcct] using hMargNat
 
 /-! ### 5. `#245` Reachable-State Margin Exactness & Unconditional Withdraw IM at Current Marks -/
 
@@ -1102,50 +1117,17 @@ theorem core_compiled_trace_withdraw_im_at_current_marks
         (legAt pAcct.data j).cachedIm.toNat =
           legExpIm (legAt pAcct.data j) (Market.readBytes (cN.acctOrEmpty (legAt pAcct.data j).market).data)) ∧
       sumOpenExpIm cN pAcct.data ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat := by
-  obtain ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, hMs, hEach, hImBound⟩ :=
+  obtain ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, hMs, hpLookup,
+    hPOwn, hPSz, hPMag, hPDex, hEach, hImBound⟩ :=
     withdrawCollateralIMAtCurrentMarks_proved cN w.progId ms sg ix hSetup hLive w.hProgNe2022 hPos hOp hOk
   subst hMs
-  have hSuc : ∃ post, Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTx cN (dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest) sg ix w.progId) =
-      .ok () post := by
-    unfold coreOk Contract.succeeded at hOk
-    cases hR : Percolator.Core.dispatch ACC_MEM_LO
-        (serializeTx cN (dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest) sg ix w.progId) with
-    | err _ _ =>
-      rw [hR] at hOk
-      cases hOk
-    | ok u post =>
-      cases u
-      exact ⟨post, rfl⟩
-  obtain ⟨post, hRun⟩ := hSuc
-  obtain ⟨_, r, _, _, hEvRd, _⟩ := withdraw_eval_of_ok hSetup hPos hOp hRun
-  obtain ⟨_, _, _, _, _, _, hO1, hSz1U, hM1, hLink, _, _, _, _, _, _, _, _, _⟩ :=
-    (withdrawAction_read_eval_ok_iff _ r).mp hEvRd
-  have hSz1 : (cN.acctOrEmpty pfl.key).data.size = portfolioLayout.totalSize.toNat := by
-    have h1 : (UInt64.ofNat (cN.acctOrEmpty pfl.key).data.size).toNat = PflOff.size.toNat :=
-      congrArg UInt64.toNat hSz1U
-    have hBound : (cN.acctOrEmpty pfl.key).data.size < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (hSetup.bounds.2.1 pfl (by simp))
-    rw [UInt64.toNat_ofNat_of_lt' hBound] at h1
-    exact h1.trans (congrArg UInt64.toNat portfolioLayout_totalSize)
-  have hLookup : ∃ pAcct, cN.accts pfl.key = some pAcct := by
-    cases hL : cN.accts pfl.key with
-    | none =>
-      have hEmp : (cN.acctOrEmpty pfl.key).data.size = 0 := by simp [Chain.acctOrEmpty, hL]
-      exact absurd (hEmp.symm.trans hSz1) (by decide)
-    | some pAcct => exact ⟨pAcct, rfl⟩
-  obtain ⟨pAcct, hpLookup⟩ := hLookup
-  have hEqAcct : cN.acctOrEmpty pfl.key = pAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hpLookup
-  have hIsPfl : IsPflAcct w.progId pAcct := ⟨hEqAcct ▸ hO1, hEqAcct ▸ hSz1, hEqAcct ▸ hM1⟩
-  have hPflDex : (pflOf pAcct).dex = w.dexKey := by
-    have h0 : (pflOf (cN.acctOrEmpty pfl.key)).dex = dex.key := hLink
-    rw [hEqAcct, hDex dex _ rfl] at h0
-    exact h0
+  have hIsPfl : IsPflAcct w.progId pAcct :=
+    ⟨hPOwn, hPSz.trans (congrArg UInt64.toNat portfolioLayout_totalSize), hPMag⟩
+  have hPflDex : (pflOf pAcct).dex = w.dexKey := hPDex.trans (hDex dex _ rfl)
   obtain ⟨hTotIm, hTotMm, hTotLk, hFlatZ⟩ :=
     Percolator.Verify.PromiseCoreWaveHandlersLiq.core_compiled_trace_pfl_margin_exact
       tr h0 pfl.key pAcct hpLookup hIsPfl hPflDex
-  have hExact : pflTotalsExact (cN.acctOrEmpty pfl.key).data := by
-    rw [hEqAcct]
+  have hExact : pflTotalsExact pAcct.data := by
     have hLegEq : ∀ f : Leg → UInt64, sumActiveLegField f pAcct.data = legSum f pAcct := fun f => by
       have hAux : ∀ (ls : List Nat) (acc : Nat),
           ls.foldl (fun s j =>
@@ -1175,8 +1157,6 @@ theorem core_compiled_trace_withdraw_im_at_current_marks
     obtain ⟨hm, hi, hl⟩ := hFlatZ j hj hf
     exact ⟨hl, hm, hi⟩
   exact ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, rfl, hpLookup,
-    hTotIm, hTotMm, hTotLk, hFlatZ,
-    fun j hj hO => by simpa only [hEqAcct] using hEach j hj (by simpa only [hEqAcct] using hO),
-    by simpa only [hEqAcct] using hImBound hExact⟩
+    hTotIm, hTotMm, hTotLk, hFlatZ, hEach, hImBound hExact⟩
 
 end Percolator.Core.Proofs

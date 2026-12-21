@@ -11,9 +11,10 @@ chain-wide `NonNativeSplLedger` premise on Token-2022 paths:
   `Token2022NoOwnerEscalation` covering ALL modes and token programs (mode 0, mode 1 zero-fee,
   mode 1 classic SPL via `ReserveKept.readback`, and mode 1 Token-2022 via `ForeignLamLe` +
   `keep_of_mem_lam` with zero `NonNativeSplLedger` premise).
-* `tradeWithMatcher_accounting`: Op 23 (`TradeWithMatcher`) under any `CpiPolicyAgave` and
-  `CpiAgaveAssignZeroPost` (zero pre-state nonzero byte required on `matcherCtx`, deriving
-  `a'.owner = mc.owner ≠ splTokenProgId` from the post-CPI `MAGIC_MRET` check).
+* `tradeWithMatcher_accounting`: Op 23 (`TradeWithMatcher`) under any `CpiPolicyAgave` whenever
+  EITHER pre-state `matcherCtx` (slot 5) has at least one nonzero byte (pure Agave `assign` rule)
+  OR `MatcherCtxZeroAtExit` holds (deriving `a'.owner = mc.owner ≠ splTokenProgId` from the
+  post-CPI `MAGIC_MRET` check).
 * `postGen_tok22_accounting` & `token2022_vaultOps_accounting`: unified unconditional Token-2022
   vault op discharge across all 7 `TokenOp`s under `CpiPolicyAgave` and `Token2022NoOwnerEscalation`
   via `PostGen.tok22OwnerEq` and `PostGen.tok22KeepLam` (zero `NonNativeSplLedger` premise).
@@ -37,7 +38,7 @@ open Percolator.Verify.PromiseCoreWaveHandlers (slotKey slotKey_eq TokenOp Direc
 open Percolator.Verify.PromiseCoreWaveHandlersLiq (liq_body liq_takeover core_wave_handlers)
 open Percolator.Verify.PromiseCoreWaveHandlersLiqFee (xfer_frame clean_region)
 open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
-  (twm_mid tail_rel fullB offered CpiAgaveAssignZeroPost cpiAgaveAssignZeroPost_default)
+  (twm_mid tail_rel fullB offered MatcherCtxZeroAtExit matcherCtxZeroAtExit_default)
 open Percolator.Verify.PromiseCoreCompiledBridge
 open Percolator.Verify.LedgerTraceNonNative
 open Percolator.Verify.LedgerTraceInitDexAccounting
@@ -380,15 +381,18 @@ private theorem mem_ne_zero_of_readU32_eq_mret {s : SvmState} {p : Ptr}
   rw [hz] at hBit
   simp [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, MAGIC_MRET] at hBit
 
-/-- **Op 23 (`TradeWithMatcher`) native accounting** under any `CpiPolicyAgave` and
-    `CpiAgaveAssignZeroPost` with **zero** post-commit assumption and **zero** pre-state nonzero
-    byte requirement on `matcherCtx` (slot 5). Derives `a'.owner = mc.owner ≠ splTokenProgId`,
-    hence `¬ NativeAccount a'`, directly from the post-CPI `MAGIC_MRET` check (`0x5445524d`).
-    All other touched accounts (`dex`, `taker`, `lp`, offered `markets`) have Core sizes `≠ 165`. -/
+/-- **Op 23 (`TradeWithMatcher`) native accounting** under any `CpiPolicyAgave` whenever EITHER
+    (a) pre-state `matcherCtx` (slot 5) has at least one nonzero data byte (pure Agave `assign`
+    rule, no extra CPI hypothesis), OR (b) `MatcherCtxZeroAtExit` holds (for zero-initialized
+    `matcherCtx`, deriving `a'.owner = mc.owner ≠ splTokenProgId` from the post-CPI `MAGIC_MRET`
+    check `0x5445524d`). All other touched accounts have Core sizes `≠ 165`. -/
 theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler} {post : SvmState}
     (hB : AgaveTxBounds c ms sg ix) (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi)
-    (hAssign : CpiAgaveAssignZeroPost w.progId hCpi)
+    (hCtxKeep :
+      (∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
+        byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0) ∨
+      MatcherCtxZeroAtExit w.progId hCpi)
     (funded : ExistingFunded c ms)
     (run : Percolator.Core.Impl.tradeWithMatcherEntry ACC_MEM_LO
       (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () post) :
@@ -504,9 +508,11 @@ theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAc
     exact NativeAccount.exclude (rb x).lookup (hSz ▸ hNe)
   rintro p (rfl | rfl | rfl | rfl | ⟨j, hLt, hj, rfl⟩)
   · intro z hz hNat
-    have hPostNz : sC.mem (b.dataPtr 5 + UInt64.ofNat 0) ≠ 0 :=
-      mem_ne_zero_of_readU32_eq_mret magic
-    have hOwnEqC := M.ctxOwnerEq (Or.inr ⟨hAssign, 0, Nat.lt_of_lt_of_le (by decide) M.sz5, hPostNz⟩)
+    have hKey5 : slotKey ms 5 = b.key ⟨5, by omega⟩ := slotKey_eq b (i := ⟨5, by omega⟩)
+    have hOwnEqC := M.ctxOwnerEq (hCtxKeep.elim
+      (fun ⟨j, hj, hNz⟩ => Or.inl ⟨j, hKey5 ▸ hj, hKey5 ▸ hNz⟩)
+      (fun hZeroExit => Or.inr ⟨hZeroExit, 0, Nat.lt_of_lt_of_le (by decide) M.sz5,
+        mem_ne_zero_of_readU32_eq_mret magic⟩))
     have hSlot5 := b.slot_info (i := ⟨5, by omega⟩) M.nd5
     dsimp only at hSlot5
     have hOwn40 : (AccountView.ownerPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 40 :=
@@ -681,6 +687,91 @@ theorem token2022_vaultOps_accounting (w : TypedWorld) {o : LiveOp}
     exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
 
+/-- Every passing `TokenOp` vault handler validates that slot 6 is either classic SPL Token v1 or
+    Token-2022 (`PostGen.tokProg`). -/
+theorem tokenOp_slot6_valid (w : TypedWorld) {o : LiveOp}
+    {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {hCpi : VerifyCpiHandler} {post : SvmState}
+    (hTok : TokenOp o) (hB : AgaveTxBounds c ms sg ix) (hPol : CpiPolicyAgave w.progId hCpi)
+    (funds : TransferFunds c ms)
+    (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () post) :
+    slotKey ms 6 = splTokenProgId ∨ slotKey ms 6 = splToken2022ProgId := by
+  unfold TokenOp at hTok
+  cases o
+  all_goals first
+    | exact absurd hTok (by decide)
+    | skip
+  case depositCollateral =>
+    obtain ⟨b, -, -, -, -, _, ⟨Post, _⟩, -⟩ :=
+      handleDepositCollateral_complete_noWrap hB hPol w.hProgNe2022 funds hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+  case withdrawCollateral =>
+    obtain ⟨b, -, -, -, -, -, _, ⟨Post, _⟩, -⟩ :=
+      handleWithdrawCollateral_complete hB hPol w.hProgNe2022 funds .empty hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+  case depositInsurance =>
+    obtain ⟨b, -, -, -, -, -, _, Post, -⟩ :=
+      handleDepositInsurance_gen_noWrap hB hPol w.hProgNe2022 funds hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+  case withdrawInsurance =>
+    obtain ⟨b, -, -, -, -, -, -, -, -, _, Post⟩ :=
+      handleWithdrawInsurance_gen hB hPol w.hProgNe2022 funds hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+  case claimReward =>
+    obtain ⟨b, -, -, -, -, -, -, -, -, _, ⟨Post, _⟩⟩ :=
+      handleClaimReward_complete hB hPol w.hProgNe2022 funds hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+  case depositBuffer =>
+    obtain ⟨b, -, -, -, -, -, _, Post, -⟩ :=
+      handleDepositBuffer_gen_noWrap hB hPol w.hProgNe2022 funds hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+  case withdrawBuffer =>
+    obtain ⟨b, -, -, -, -, -, -, -, -, _, Post⟩ :=
+      handleWithdrawBuffer_gen hB hPol w.hProgNe2022 funds hRun
+    exact (slotKey_eq b (i := 6)) ▸ Post.tokProg
+
+/-- Unified single-step `NativeAccounting` discharge across ALL 21 live Core opcodes. -/
+theorem coreLiveOp_nativeAccounting (w : TypedWorld) {o : LiveOp}
+    {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {hCpi : VerifyCpiHandler} {post : SvmState}
+    (hInv : w.Inv c) (hB : AgaveTxBounds c ms sg ix) (hPol : CpiPolicyAgave w.progId hCpi)
+    (h22 : Token2022NoOwnerEscalation w.progId hCpi)
+    (hSg : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas sg)
+    (hScope : w.StepScope o c ms)
+    (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () post)
+    (hInit : o = .initDex → hCpi = defaultCpiHandler ∧
+      (slotKey ms 2 ≠ nativeMintPubkey ∨
+        (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64)))
+    (hTwm : o = .tradeWithMatcher →
+      (∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
+        byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0) ∨
+      MatcherCtxZeroAtExit w.progId hCpi) :
+    NativeAccounting c (commitTx c ms sg post) := by
+  by_cases hDir : DirectOp o
+  · exact (Percolator.Verify.PromiseCoreWaveHandlersLiq.nonVault_handlerBoth w o hDir.1).accounting
+      hDir c ms sg ix hCpi post hB hInv hPol h22 hSg hRun hScope
+  · by_cases hTok : TokenOp o
+    · rcases tokenOp_slot6_valid w hTok hB hPol hScope.funds hRun with hV1 | hV22
+      · exact PromiseCoreWaveHandlersVault.vaultOps_accounting w o hTok c ms sg ix hCpi post
+          hB hInv hPol h22 hSg hRun hScope hV1
+      · exact token2022_vaultOps_accounting w hTok hB hPol h22 hScope.funds hV22 hRun
+    · cases o
+      case initDex =>
+        obtain ⟨rfl, hMR⟩ := hInit rfl
+        exact initDex_accounting_default hB hScope.funds.existing hRun hMR
+      case liquidate =>
+        exact liquidate_accounting w hB hInv hPol h22 hScope hRun
+      case tradeWithMatcher =>
+        exact tradeWithMatcher_accounting w hB hInv hPol (hTwm rfl) hScope.funds.existing hRun
+      all_goals
+        first
+        | exact absurd (by
+            unfold DirectOp
+            decide) hDir
+        | exact absurd (by
+            unfold TokenOp
+            decide) hTok
+
 /-! ## 4. Unified 21-opcode classic-SPL / direct / liquidation / InitDex / matcher / Token-2022 builder -/
 
 /-- Append any of the 21 Core `LiveOp`s onto `LedgerTrace` with **zero** post-state
@@ -695,8 +786,9 @@ theorem token2022_vaultOps_accounting (w : TypedWorld) {o : LiveOp}
       or positive rent-exempt minimum (`initDex_accounting_default`).
     * Op 12 (`Liquidate`): unconditional across all modes and both classic SPL and Token-2022
       (`liquidate_accounting`).
-    * Op 23 (`TradeWithMatcher`): under `CpiAgaveAssignZeroPost w.progId h`
-      (`tradeWithMatcher_accounting`, zero pre-state nonzero-byte requirement on `matcherCtx`). -/
+    * Op 23 (`TradeWithMatcher`): disjunction matching `invokeMatcher_owner_kept` — EITHER pre-state
+      `matcherCtx` (slot 5) has a nonzero byte (pure Agave `assign` rule) OR `MatcherCtxZeroAtExit`
+      holds (`tradeWithMatcher_accounting`). -/
 theorem ledgerTrace_handler_extended {w : TypedWorld} {log start c ms sg ix h post} {o : LiveOp}
     (tr : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)
     (bounds : AgaveTxBounds c ms sg ix) (policy : CpiPolicyAgave w.progId h)
@@ -711,12 +803,15 @@ theorem ledgerTrace_handler_extended {w : TypedWorld} {log start c ms sg ix h po
         (slotKey ms 2 ≠ nativeMintPubkey ∨
           (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64))) ∨
       o = .liquidate ∨
-      (o = .tradeWithMatcher ∧ CpiAgaveAssignZeroPost w.progId h)) :
+      (o = .tradeWithMatcher ∧
+        ((∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
+            byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0) ∨
+          MatcherCtxZeroAtExit w.progId h))) :
     LedgerTrace w start (log ++ [⟨.live o, c, commitTx c ms sg post⟩]) (commitTx c ms sg post) := by
   obtain ⟨funded, prefixTrace⟩ := tr.typed initial
   have current := (typedChainTrace_preserves_globalInv (core_wave_handlers w) prefixTrace inv).1
   have scope : w.StepScope o c ms := ⟨funded.transfer ms, seed⟩
-  rcases hOp with direct | ⟨vault, tok | tok22⟩ | ⟨rfl, rfl, hMintOrRent⟩ | rfl | ⟨rfl, hAssign⟩
+  rcases hOp with direct | ⟨vault, tok | tok22⟩ | ⟨rfl, rfl, hMintOrRent⟩ | rfl | ⟨rfl, hCtxKeep⟩
   · exact tr.handler initial inv (Or.inl direct) bounds policy guard signed run seed
   · exact tr.handler initial inv (Or.inr ⟨vault, tok⟩) bounds policy guard signed run seed
   · exact LedgerTrace.core o tr bounds policy guard signed run seed
@@ -726,7 +821,7 @@ theorem ledgerTrace_handler_extended {w : TypedWorld} {log start c ms sg ix h po
   · exact LedgerTrace.core .liquidate tr bounds policy guard signed run seed
       (liquidate_accounting w bounds current policy guard scope run)
   · exact LedgerTrace.core .tradeWithMatcher tr bounds policy guard signed run seed
-      (tradeWithMatcher_accounting w bounds current policy hAssign (funded.transfer ms).existing run)
+      (tradeWithMatcher_accounting w bounds current policy hCtxKeep (funded.transfer ms).existing run)
 
 end Percolator.Verify.LedgerTraceOpAccounting
 

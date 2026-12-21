@@ -206,16 +206,18 @@ def WithdrawCollateralIMAtCurrentMarks : Prop :=
   ∀ c pid ms sg ix,
     LocalTxSetup c ms sg ix pid → VaultLive c ms → pid ≠ splToken2022ProgId →
     0 < ix.size → byteArrayRead ix 0 = IxOp.withdrawCollateral → coreOk c pid ms sg ix = true →
-    ∃ dex pfl owner destTok mint vault tok rest,
+    ∃ dex pfl owner destTok mint vault tok rest pAcct,
       ms = stdVaultMs dex pfl owner destTok mint vault tok rest ∧
+      c.accts pfl.key = some pAcct ∧ pAcct.owner = pid ∧ pAcct.data.size = PflOff.size.toNat ∧
+      (PortfolioHeader.readBytes pAcct.data).magic = MAGIC_PORTFOLIO ∧
+      (PortfolioHeader.readBytes pAcct.data).dex = dex.key ∧
       let amt := byteArrayReadU64 ix 1
-      let pData := (c.acctOrEmpty pfl.key).data
-      let p0 := PortfolioHeader.readBytes pData
-      (∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pData j) = true →
-        (legAt pData j).cachedIm.toNat =
-          legExpIm (legAt pData j) (Market.readBytes (c.acctOrEmpty (legAt pData j).market).data)) ∧
-      (pflTotalsExact pData →
-        sumOpenExpIm c pData ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat)
+      let p0 := PortfolioHeader.readBytes pAcct.data
+      (∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pAcct.data j) = true →
+        (legAt pAcct.data j).cachedIm.toNat =
+          legExpIm (legAt pAcct.data j) (Market.readBytes (c.acctOrEmpty (legAt pAcct.data j).market).data)) ∧
+      (pflTotalsExact pAcct.data →
+        sumOpenExpIm c pAcct.data ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat)
 
 def WithdrawCollateralRejectsUnsigned : Prop :=
   VaultRejectPromise IxOp.withdrawCollateral stdVaultMs fun owner pData ix sg =>

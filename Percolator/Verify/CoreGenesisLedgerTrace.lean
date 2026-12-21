@@ -19,8 +19,9 @@ Unified multi-step trace layer merging `NonNativeLedgerTrace` into `CorePostGene
      premise for arbitrary non-`TransferChecked` or native-SOL external SPL transactions), and
    * `.core` / `.coreDispatch`: all 21 live Core ops (11 `DirectOp`s, all 7 classic-SPL and
      Token-2022 `TokenOp`s with zero `NonNativeSplLedger`, Op 0 `InitDex`, Op 12 `Liquidate`
-     unconditionally across all modes & both token programs, and Op 23 `TradeWithMatcher` under
-     `CpiAgaveAssignZeroPost` with zero pre-state nonzero-byte requirement on `matcherCtx`).
+     unconditionally across all modes & both token programs, and Op 23 `TradeWithMatcher` under the
+     disjunction matching `invokeMatcher_owner_kept`: EITHER pre-state `matcherCtx` (slot 5) has a
+     nonzero byte (pure Agave `assign` rule) OR `MatcherCtxZeroAtExit` holds).
 3. **`CorePostGenesisTrace.safety`, `CorePostGenesisTrace.safety_nonNative`, and
    `coreGenesisTrace_safety`:** End-to-end safety theorems from either any invariant funded state
    `c1` or from pre-Genesis `c0` via `InitDex` (`CoreGenesisInit`).
@@ -36,7 +37,7 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit Perco
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
 open Percolator.Verify.PromiseCoreWaveHandlers (slotKey TokenOp DirectOp)
 open Percolator.Verify.PromiseCoreWaveHandlersLiq (core_wave_handlers)
-open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher (CpiAgaveAssignZeroPost)
+open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher (MatcherCtxZeroAtExit)
 open Percolator.Verify.PromiseCoreCompiledBridge
 open Percolator.Verify.LedgerTraceNonNative
 open Percolator.Verify.LedgerTraceInitDexAccounting
@@ -136,7 +137,8 @@ theorem coreGenesisInit_establishes {w : TypedWorld} {c0 c1 : Chain}
       remain on raw `LedgerTrace.external` with its explicit `token` premise).
     * `core`: any of the 21 live Core ops (`DirectOp`, classic-SPL or Token-2022 `TokenOp`,
       `InitDex` with non-native mint / positive rent, `Liquidate` across all modes and both token
-      programs, or `TradeWithMatcher` under `CpiAgaveAssignZeroPost`). -/
+      programs, or `TradeWithMatcher` when EITHER pre-state `matcherCtx` has a nonzero byte (pure
+      Agave `assign` rule) OR `MatcherCtxZeroAtExit` holds). -/
 inductive CorePostGenesisTrace (w : TypedWorld) (c1 : Chain) : List StepRec → Chain → Prop where
   | start : CorePostGenesisTrace w c1 [] c1
   | idle {log c next} (tr : CorePostGenesisTrace w c1 log c) (same : next.accts = c.accts) :
@@ -171,7 +173,10 @@ inductive CorePostGenesisTrace (w : TypedWorld) (c1 : Chain) : List StepRec → 
           (slotKey ms 2 ≠ nativeMintPubkey ∨
             (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64))) ∨
         o = .liquidate ∨
-        (o = .tradeWithMatcher ∧ CpiAgaveAssignZeroPost w.progId h)) :
+        (o = .tradeWithMatcher ∧
+          ((∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
+              byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0) ∨
+            MatcherCtxZeroAtExit w.progId h))) :
       CorePostGenesisTrace w c1 (log ++ [⟨.live o, c, commitTx c ms sg post⟩]) (commitTx c ms sg post)
 
 /-- **Unrestricted rollback lifting lemma:** any failing or dead-opcode `runCoreWithCpi`
@@ -214,7 +219,10 @@ theorem CorePostGenesisTrace.coreDispatch {w : TypedWorld} {c1 c : Chain} {log :
           (slotKey ms 2 ≠ nativeMintPubkey ∨
             (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64))) ∨
         o = .liquidate ∨
-        (o = .tradeWithMatcher ∧ CpiAgaveAssignZeroPost w.progId h))) :
+        (o = .tradeWithMatcher ∧
+          ((∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
+              byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0) ∨
+            MatcherCtxZeroAtExit w.progId h)))) :
     ∃ tag, CorePostGenesisTrace w c1 (log ++ [⟨tag, c, runCoreWithCpi c w.progId ms sg ix h⟩])
       (runCoreWithCpi c w.progId ms sg ix h) := by
   cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId h) with

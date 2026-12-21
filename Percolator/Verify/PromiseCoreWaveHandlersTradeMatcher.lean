@@ -540,12 +540,17 @@ private theorem memReadU32_ne_of_lowByte {mem : UInt64 → UInt8} {p : UInt64} (
       exact absurd hBit (by decide)⟩
 
 open LeanSVM.Verify.CpiInvokeAuto in
-/-- Real Solana Agave post-`assign` zero-data invariant on CPI exit: if a foreign callee
+/-- Non-Agave matcher-CPI hypothesis (`MatcherCtxZeroAtExit`): if a foreign callee
     (`¬ isSplTokenV1Inv`, `¬ isSystemProgInv`, `¬ isProgInv progId`) mutates a writable
-    callee-owned account's owner, then the account's data must remain all-zero on CPI exit
-    (since after `assign`, the old owner can no longer write data to it). Automatically satisfied
-    by `defaultCpiHandler`. -/
-def CpiAgaveAssignZeroPost (progId : Pubkey) (h : VerifyCpiHandler) : Prop :=
+    callee-owned account's owner, then the account's data is still all-zero at CPI exit.
+    **Agave note:** Real Agave `assign` rejects accounts with any nonzero data byte and prevents
+    the old owner from writing post-`assign`, but does NOT rule out a callee reassigning a zeroed
+    account and then CPI-ing the new owner to write nonzero bytes before returning. Hence
+    `MatcherCtxZeroAtExit` is an extra matcher-CPI assumption beyond `CpiPolicyAgave` (needed only
+    when pre-state `matcherCtx` is all-zero, whereas when pre-state `matcherCtx` has at least one
+    nonzero byte, `CpiPolicyAgave` alone suffices under Agave). Vacuously satisfied by
+    `defaultCpiHandler`. -/
+def MatcherCtxZeroAtExit (progId : Pubkey) (h : VerifyCpiHandler) : Prop :=
   ∀ mem mem' inv,
     ¬ isSplTokenV1Inv mem inv → ¬ isSystemProgInv mem inv → ¬ isProgInv progId mem inv →
     h mem inv = (0, mem') →
@@ -554,9 +559,9 @@ def CpiAgaveAssignZeroPost (progId : Pubkey) (h : VerifyCpiHandler) : Prop :=
       (∃ x, inSpan info.ownerPtr 32 x ∧ mem' x ≠ mem x) →
       ∀ j, j < info.dataLen.toNat → mem' (info.dataPtr + UInt64.ofNat j) = 0
 
-/-- `defaultCpiHandler` satisfies `CpiAgaveAssignZeroPost` vacuously (it rejects non-SPL/non-System). -/
-theorem cpiAgaveAssignZeroPost_default (progId : Pubkey) :
-    CpiAgaveAssignZeroPost progId defaultCpiHandler := by
+/-- `defaultCpiHandler` satisfies `MatcherCtxZeroAtExit` vacuously (it rejects non-SPL/non-System). -/
+theorem matcherCtxZeroAtExit_default (progId : Pubkey) :
+    MatcherCtxZeroAtExit progId defaultCpiHandler := by
   intro mem mem' inv hNotSpl hNotSys _ hOk
   unfold defaultCpiHandler at hOk
   split at hOk
@@ -583,10 +588,10 @@ theorem cpiAgaveAssignZeroPost_default (progId : Pubkey) :
     cases hOk
 
 open LeanSVM.Verify.CpiInvokeAuto in
-/-- **Matcher CPI preserves `ctx.ownerPtr`** under `CpiPolicyAgave` whenever EITHER pre-state
-    `ctx` has at least one nonzero data byte OR `CpiAgaveAssignZeroPost` holds and post-CPI `ctx`
-    has at least one nonzero data byte (such as `MAGIC_MRET` checked by `validateMatcherHeaderDsl`,
-    requiring **zero** pre-state nonzero byte on `matcherCtx`). -/
+/-- **Matcher CPI preserves `ctx.ownerPtr`** under `CpiPolicyAgave` whenever EITHER (a) pre-state
+    `ctx` has at least one nonzero data byte (pure Agave `assign` rule — no extra CPI hypothesis
+    needed), OR (b) `MatcherCtxZeroAtExit` holds and post-CPI `ctx` has at least one nonzero data
+    byte (such as `MAGIC_MRET` checked by `validateMatcherHeaderDsl`). -/
 theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
     {reserve : UInt64} {prog ctx : AccountView} {roAccs : List AccountView} {req len : UInt64} {u t : SvmState}
     (hHdl : u.cpiHandler = hCpi) (hSetup : MatcherCpiSetup u reserve ctx roAccs)
@@ -597,7 +602,7 @@ theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol 
     (hKeepOwn :
       (∃ j, j < (u.readU64 (ctx + ABI.accDataLenOffset)).toNat ∧
         u.mem (AccountView.dataPtr ctx + UInt64.ofNat j) ≠ 0) ∨
-      (CpiAgaveAssignZeroPost pid hCpi ∧
+      (MatcherCtxZeroAtExit pid hCpi ∧
         ∃ j, j < (u.readU64 (ctx + ABI.accDataLenOffset)).toNat ∧
           t.mem (AccountView.dataPtr ctx + UInt64.ofNat j) ≠ 0))
     (run : invokeMatcher reserve prog ctx roAccs ⟨req, len⟩ u = .ok () t) :
@@ -1019,7 +1024,7 @@ structure Mid (w : TypedWorld) (hB : AgaveTxBounds c metas sg ix) {hCpi : Verify
   ctxOwnerEq :
     ((∃ j, j < (c.acctOrEmpty ((fullB hB w.progId).key ⟨5, by omega⟩)).data.size ∧
         byteArrayRead (c.acctOrEmpty ((fullB hB w.progId).key ⟨5, by omega⟩)).data j ≠ 0) ∨
-      (CpiAgaveAssignZeroPost w.progId hCpi ∧
+      (MatcherCtxZeroAtExit w.progId hCpi ∧
         ∃ j, j < (c.acctOrEmpty ((fullB hB w.progId).key ⟨5, by omega⟩)).data.size ∧
           sC.mem ((fullB hB w.progId).dataPtr 5 + UInt64.ofNat j) ≠ 0)) →
     AccMemUnchanged (fullB hB w.progId).sPre sC (AccountView.ownerPtr ((fullB hB w.progId).slotPtr 5)) 32
@@ -1232,7 +1237,7 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       60000 ≤ sC.stackSp.toNat ∧ sC.stackSp.toNat ≤ ctxBuf.toNat ∧
       readPubkey sP (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 4)) ≠ splTokenProgId ∧
       (((∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ byteArrayRead (b.acct ⟨5, by omega⟩).data j ≠ 0) ∨
-        (CpiAgaveAssignZeroPost w.progId hCpi ∧
+        (MatcherCtxZeroAtExit w.progId hCpi ∧
           ∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ sC.mem (b.dataPtr 5 + UInt64.ofNat j) ≠ 0)) →
         AccMemUnchanged sP sC (AccountView.ownerPtr (b.slotPtr 5)) 32) ∧
       twmTail (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 3) (b.dataPtr 5) seq pidPtr ixPtr after trail
@@ -1271,7 +1276,7 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       have nspl := invokeMatcher_not_spl hPol hdl hSetup.1 hSetup.2.1 hSetup.2.2.1 hSetup.2.2.2.1
         (by omega) tag hReqLenPos kLo kNw hCall
       have ctxOwnC : ((∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ byteArrayRead (b.acct ⟨5, by omega⟩).data j ≠ 0) ∨
-          (CpiAgaveAssignZeroPost w.progId hCpi ∧
+          (MatcherCtxZeroAtExit w.progId hCpi ∧
             ∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ sC.mem (b.dataPtr 5 + UInt64.ofNat j) ≠ 0)) →
           AccMemUnchanged sP sC (AccountView.ownerPtr (b.slotPtr 5)) 32 := fun hKeep =>
         invokeMatcher_owner_kept hPol hdl hSetup (by omega) tag hReqLenPos
@@ -1296,7 +1301,7 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       have nspl := invokeMatcher_not_spl hPol hdl hSetup.1 hSetup.2.1 hSetup.2.2.1 hSetup.2.2.2.1
         (by omega) tag hReqLenPos kLo kNw hCall
       have ctxOwnC : ((∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ byteArrayRead (b.acct ⟨5, by omega⟩).data j ≠ 0) ∨
-          (CpiAgaveAssignZeroPost w.progId hCpi ∧
+          (MatcherCtxZeroAtExit w.progId hCpi ∧
             ∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ sC.mem (b.dataPtr 5 + UInt64.ofNat j) ≠ 0)) →
           AccMemUnchanged sP sC (AccountView.ownerPtr (b.slotPtr 5)) 32 := fun hKeep =>
         invokeMatcher_owner_kept hPol hdl hSetup (by omega) tag hReqLenPos
