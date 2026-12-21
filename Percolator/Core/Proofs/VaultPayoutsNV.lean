@@ -6,7 +6,7 @@ import Percolator.Core.Abi.BufferAndIns
 
 Concrete non-vacuity (`*NV`) witnesses for Core Ops 9 (`WithdrawInsurance`), 25 (`WithdrawBuffer`),
 and 21 (`ClaimReward`) exercising:
-1. Classic SPL Token v1 `PayoutSplV1Iff` premises (`PayoutV1Pre`) + `SplModelPred` + exact model
+1. Classic SPL Token v1 `PayoutSplV1Iff` premises (`SplChainPreV1SelfAuth payoutSplCall`) + `SplModelPred` + exact model
    commit on REAL `Percolator.Core.dispatch` (`bufInsChain`).
 2. Concrete **Token-2022 170-byte `ImmutableOwner` ATA** (`openUserAta170Acct`, `data.size = 170`,
    `AccountType::Account = 2`, `ExtensionType::ImmutableOwner = 7`) settlement over REAL
@@ -134,7 +134,7 @@ private theorem bufIns_payoutV1Pre {c : Chain} {ms : List TxAccMeta} {sg : List 
     let x := Query.inputs c ms sg ix abiVaultPid (payoutSlotIdx isReward hLen)
     ∀ v res fs₁ fs₂,
       (payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll).eval x 0 = .ok (v, res, fs₁, fs₂) →
-      PayoutV1Pre x v abiVaultPid := by
+      SplChainPreV1SelfAuth payoutSplCall x v abiVaultPid := by
   intro x v res fs₁ fs₂ hEv
   have hEv' : (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).eval x 0 =
       .ok (v, res, fs₁, fs₂) := hEv
@@ -161,6 +161,7 @@ private theorem bufIns_payoutV1Pre {c : Chain} {ms : List TxAccMeta} {sg : List 
       mintSz := hAcctMint ▸ hM.2.1
       mintInit := hAcctMint ▸ hM.2.2.1
       mintDec := by
+        dsimp only [payoutSplCall]
         rw [hAcctMint, hDec]
         exact hM.2.2.2.1
       srcState := hAcctVault ▸ hV.2.2.1
@@ -168,15 +169,19 @@ private theorem bufIns_payoutV1Pre {c : Chain} {ms : List TxAccMeta} {sg : List 
       srcNotNative := hAcctVault ▸ hV.2.2.2.1
       dstNotNative := hAcctDst ▸ hD.2.2.2.1
       srcMint := by
+        dsimp only [payoutSplCall]
         rw [hAcctVault, hKeyMint]
         exact hV.2.2.2.2.1
       dstMint := by
+        dsimp only [payoutSplCall]
         rw [hAcctDst, hKeyMint]
         exact hD.2.2.2.2.1
       srcSelfAuth := by
+        dsimp only [payoutSplCall]
         rw [hAcctVault, hKeyVault]
         exact hV.2.2.2.2.2.1
       srcNotDelAuth := fun hDel => by
+        dsimp only [payoutSplCall] at hDel ⊢
         rw [hAcctVault] at hDel
         have h0 := hV.2.2.2.2.2.2.1
         rw [h0] at hDel
@@ -184,6 +189,7 @@ private theorem bufIns_payoutV1Pre {c : Chain} {ms : List TxAccMeta} {sg : List 
       srcNonExec := hAcctVault ▸ hV.2.2.2.2.2.2.2.1
       dstNonExec := hAcctDst ▸ hD.2.2.2.2.2.1
       pdaOk := by
+        dsimp only [payoutSplCall]
         rw [hKeyDex, hKeyVault, hBump]
         exact bufIns_pda_offCurve }
 
@@ -209,7 +215,7 @@ private theorem bufIns_payout2022Pre {ms : List TxAccMeta} {sg : List Pubkey} {i
     let x := Query.inputs bufIns2022Chain ms sg ix abiVaultPid (payoutSlotIdx isReward hLen)
     ∀ v res fs₁ fs₂,
       (payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll false).eval x 0 = .ok (v, res, fs₁, fs₂) →
-      Payout2022Pre false x v abiVaultPid := by
+      SplChainPre2022SelfAuth payoutSplCall false x v abiVaultPid := by
   intro x v res fs₁ fs₂ hEv
   have hEv' : (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).eval x 0 =
       .ok (v, res, fs₁, fs₂) := hEv
@@ -237,6 +243,7 @@ private theorem bufIns_payout2022Pre {ms : List TxAccMeta} {sg : List Pubkey} {i
       mintSz := hAcctMint ▸ hM.2.1
       mintInit := hAcctMint ▸ hM.2.2.1
       mintDec := by
+        dsimp only [payoutSplCall]
         rw [hAcctMint, hDec]
         exact hM.2.2.2.1
       mintAuthOpt := Or.inl (hAcctMint ▸ hM.2.2.2.2.1)
@@ -247,6 +254,7 @@ private theorem bufIns_payout2022Pre {ms : List TxAccMeta} {sg : List Pubkey} {i
       dstNotNative := hAcctDst ▸ hD.2.2.2.2.2.2.1
       srcDelOpt := Or.inl (hAcctVault ▸ hV.2.2.2.2.2.2.1)
       srcNotDelAuth := fun hDel => by
+        dsimp only [payoutSplCall] at hDel ⊢
         rw [hAcctVault] at hDel
         have h0 : byteArrayReadU32 openVault2022Acct.data 72 = 0 := hV.2.2.2.2.2.2.1
         rw [h0] at hDel
@@ -255,17 +263,21 @@ private theorem bufIns_payout2022Pre {ms : List TxAccMeta} {sg : List Pubkey} {i
       srcCloseOpt := Or.inl (hAcctVault ▸ hV.2.2.2.2.2.2.2.2.2)
       dstCloseOpt := Or.inl (hAcctDst ▸ hD.2.2.2.2.2.2.2.2.1)
       srcMint := by
+        dsimp only [payoutSplCall]
         rw [hAcctVault, hKeyMint]
         exact hV.2.2.2.2.1
       dstMint := by
+        dsimp only [payoutSplCall]
         rw [hAcctDst, hKeyMint]
         exact hD.2.2.2.2.2.2.2.2.2.1
       srcSelfAuth := by
+        dsimp only [payoutSplCall]
         rw [hAcctVault, hKeyVault]
         exact hV.2.2.2.2.2.1
       srcNonExec := hAcctVault ▸ hV.2.2.2.2.2.2.2.1
       dstNonExec := hAcctDst ▸ hD.2.2.2.2.2.2.2.2.2.2.1
       pdaOk := by
+        dsimp only [payoutSplCall]
         rw [hKeyDex, hKeyVault, hBump]
         exact bufIns_pda_offCurve }
 
@@ -375,7 +387,7 @@ theorem op9_iff_and_t22_nv
     let pda22 := payoutVaultPda abiDexKey
     let r22 := Percolator.Core.dispatch ACC_MEM_LO
       (serializeTxWithCpi bufIns2022Chain ms22 [abiWOwnerKey] ix22 abiVaultPid token2022CpiHandler)
-    (∀ v res fs₁ fs₂, h1.eval x1 0 = .ok (v, res, fs₁, fs₂) → PayoutV1Pre x1 v abiVaultPid) ∧
+    (∀ v res fs₁ fs₂, h1.eval x1 0 = .ok (v, res, fs₁, fs₂) → SplChainPreV1SelfAuth payoutSplCall x1 v abiVaultPid) ∧
     SplModelPred h1 payoutSplCall x1 0 s1 pda1 ∧
     (runCore c1 abiVaultPid ms1 [abiWOwnerKey] ix1).accts =
       (h1.splModel payoutSplCall x1 0 c1.acctOrEmpty).commit s1 c1 ∧
@@ -384,7 +396,8 @@ theorem op9_iff_and_t22_nv
     bufIns2022Chain.accts abiVaultKey = some openVault2022Acct ∧
     bufIns2022Chain.accts abiWDestKey = some openUserAta170Acct ∧
     openUserAta170Acct.owner = splToken2022ProgId ∧ openUserAta170Acct.data.size = 170 ∧
-    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) → Payout2022Pre false x22 v abiVaultPid) ∧
+    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPre2022SelfAuth payoutSplCall false x22 v abiVaultPid) ∧
     SplModelPred h22.toCpiHandler payoutSplCall x22 0 s22 pda22 ∧
     Contract.succeeded r22 = true ∧
     (commitStep bufIns2022Chain s22 r22).accts =
@@ -456,7 +469,7 @@ theorem op25_iff_and_t22_nv
     let pda22 := payoutVaultPda abiDexKey
     let r22 := Percolator.Core.dispatch ACC_MEM_LO
       (serializeTxWithCpi bufIns2022Chain ms22 [abiWOwnerKey] ix22 abiVaultPid token2022CpiHandler)
-    (∀ v res fs₁ fs₂, h1.eval x1 0 = .ok (v, res, fs₁, fs₂) → PayoutV1Pre x1 v abiVaultPid) ∧
+    (∀ v res fs₁ fs₂, h1.eval x1 0 = .ok (v, res, fs₁, fs₂) → SplChainPreV1SelfAuth payoutSplCall x1 v abiVaultPid) ∧
     SplModelPred h1 payoutSplCall x1 0 s1 pda1 ∧
     (runCore c1 abiVaultPid ms1 [abiWOwnerKey] ix1).accts =
       (h1.splModel payoutSplCall x1 0 c1.acctOrEmpty).commit s1 c1 ∧
@@ -465,7 +478,8 @@ theorem op25_iff_and_t22_nv
     bufIns2022Chain.accts abiVaultKey = some openVault2022Acct ∧
     bufIns2022Chain.accts abiWDestKey = some openUserAta170Acct ∧
     openUserAta170Acct.owner = splToken2022ProgId ∧ openUserAta170Acct.data.size = 170 ∧
-    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) → Payout2022Pre false x22 v abiVaultPid) ∧
+    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPre2022SelfAuth payoutSplCall false x22 v abiVaultPid) ∧
     SplModelPred h22.toCpiHandler payoutSplCall x22 0 s22 pda22 ∧
     Contract.succeeded r22 = true ∧
     (commitStep bufIns2022Chain s22 r22).accts =
@@ -537,7 +551,7 @@ theorem op21_iff_and_t22_nv
     let pda22 := payoutVaultPda abiDexKey
     let r22 := Percolator.Core.dispatch ACC_MEM_LO
       (serializeTxWithCpi bufIns2022Chain ms22 [abiWOwnerKey] ix22 abiVaultPid token2022CpiHandler)
-    (∀ v res fs₁ fs₂, h1.eval x1 0 = .ok (v, res, fs₁, fs₂) → PayoutV1Pre x1 v abiVaultPid) ∧
+    (∀ v res fs₁ fs₂, h1.eval x1 0 = .ok (v, res, fs₁, fs₂) → SplChainPreV1SelfAuth payoutSplCall x1 v abiVaultPid) ∧
     SplModelPred h1 payoutSplCall x1 0 s1 pda1 ∧
     (runCore c1 abiVaultPid ms1 [abiWOwnerKey] ix1).accts =
       (h1.splModel payoutSplCall x1 0 c1.acctOrEmpty).commit s1 c1 ∧
@@ -546,7 +560,8 @@ theorem op21_iff_and_t22_nv
     bufIns2022Chain.accts abiVaultKey = some openVault2022Acct ∧
     bufIns2022Chain.accts abiWDestKey = some openUserAta170Acct ∧
     openUserAta170Acct.owner = splToken2022ProgId ∧ openUserAta170Acct.data.size = 170 ∧
-    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) → Payout2022Pre false x22 v abiVaultPid) ∧
+    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPre2022SelfAuth payoutSplCall false x22 v abiVaultPid) ∧
     SplModelPred h22.toCpiHandler payoutSplCall x22 0 s22 pda22 ∧
     Contract.succeeded r22 = true ∧
     (commitStep bufIns2022Chain s22 r22).accts =

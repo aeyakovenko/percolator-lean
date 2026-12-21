@@ -210,7 +210,7 @@ theorem resolveMarket_refines_dispatch : RefinesNEv IxOp.resolveMarket resolveMa
   rw [hCur]
   rfl
 
-/-! ### 4. Op 19 (`closeAccountHandler`) Bounded, Safe & `RefinesCloseSilent` -/
+/-! ### 4. Op 19 (`closeAccountHandler`) Bounded, Safe & `RefinesModel` -/
 
 theorem closeAccount_bounded : closeAccountHandler.Bounded :=
   closeAccountHandler.bounded
@@ -346,7 +346,7 @@ private theorem closeAccountAccs_unpack_fwd {c : Chain} {ms : List TxAccMeta} {s
   simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, SolanaM.require,
     hNd ⟨0, by omega⟩, hNd ⟨1, by omega⟩, hNd ⟨2, by omega⟩, BEq.rfl, ↓reduceIte]
 
-theorem closeAccount_refines_dispatch : RefinesCloseSilent IxOp.closeAccount closeAccountHandler := by
+theorem closeAccount_refines_dispatch : RefinesModel IxOp.closeAccount closeAccountHandler.model := by
   intro c pid ms sg ix hLen _ S hIx hOp
   refine Contract.refines (prog := Core.dispatch) (ix := ix)
     (closeAccountHandler.verify_close_silent closeAccount_safe closeAccount_bounded S.slots

@@ -781,22 +781,28 @@ theorem withdrawInsuranceBooksAndAuthNV_proved : WithdrawInsuranceBooksAndAuthNV
   have hAmtRead : byteArrayReadU64 (withdrawInsuranceIx 40_000) 1 = 40_000 := by decide +kernel
   have hTail := op9_iff_and_t22_nv hS hOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+  exact ⟨⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
     abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
     hS, bufIns_vaultLive wInsMetas, by decide +kernel, by decide, by decide, by decide,
     bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
     bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_ti ..).1, hDexEq, hAmtRead],
-    by rw [congrArg Dex.totalInsurance hdRead, (dex_with_vb_ti ..).2, hDexEq, hAmtRead],
     by
-      dsimp only
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_ti ..).1, hDexEq, hAmtRead],
+    by
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [congrArg Dex.totalInsurance hdRead, (dex_with_vb_ti ..).2, hDexEq, hAmtRead],
+    by
+      simp only [Bool.false_eq_true, ↓reduceIte]
       rw [congrArg Market.insurance hmRead, mkt_with_ins, hMktEq, hAmtRead],
     by rw [hvAmt, hVaultEq, hAmtRead],
     by rw [hdstAmt, hDestEq, hAmtRead],
-    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent),
-    hTail⟩
+    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
+    ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, 40_000,
+    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
+    hS, by decide, by decide, by decide, hOk, hTail⟩⟩
 
 theorem withdrawInsuranceRejectsUnauthorizedNV_proved : WithdrawInsuranceRejectsUnauthorizedNV := by
   have S := op9_localSetup []
@@ -888,22 +894,28 @@ theorem withdrawBufferBooksAndAuthNV_proved : WithdrawBufferBooksAndAuthNV := by
   have hAmtRead : byteArrayReadU64 (withdrawBufferIx 40_000) 1 = 40_000 := by decide +kernel
   have hTail := op25_iff_and_t22_nv hS hOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+  exact ⟨⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
     abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
     hS, bufIns_vaultLive wBufMetas, by decide +kernel, by decide, by decide, by decide,
     bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
     bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
-    by rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
     by
-      dsimp only
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tb ..).1, hDexEq, hAmtRead],
+    by
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [congrArg Dex.totalBuffer hdRead, (dex_with_vb_tb ..).2, hDexEq, hAmtRead],
+    by
+      simp only [Bool.false_eq_true, ↓reduceIte]
       rw [congrArg Market.buffer hmRead, mkt_with_buf, hMktEq, hAmtRead],
     by rw [hvAmt, hVaultEq, hAmtRead],
     by rw [hdstAmt, hDestEq, hAmtRead],
-    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent),
-    hTail⟩
+    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
+    ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, 40_000,
+    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
+    hS, by decide, by decide, by decide, hOk, hTail⟩⟩
 
 theorem withdrawBufferRejectsUnauthorizedNV_proved : WithdrawBufferRejectsUnauthorizedNV := by
   have S := op25_localSetup []
@@ -942,22 +954,28 @@ theorem claimRewardBooksAndAuthNV_proved : ClaimRewardBooksAndAuthNV := by
     rfl
   have hTail := op21_iff_and_t22_nv hS hOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+  exact ⟨⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
     abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
     hS, bufIns_vaultLive cRewMetas, by decide +kernel, by decide, by decide, by decide,
     bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
     bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
-    by rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tr ..).1, hClaimEq, hDexEq],
-    by rw [congrArg Dex.totalRewards hdRead, (dex_with_vb_tr ..).2, hClaimEq, hDexEq],
     by
-      dsimp only
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [congrArg Dex.vaultBalance hdRead, (dex_with_vb_tr ..).1, hClaimEq, hDexEq],
+    by
+      simp only [Bool.false_eq_true, ↓reduceIte]
+      rw [congrArg Dex.totalRewards hdRead, (dex_with_vb_tr ..).2, hClaimEq, hDexEq],
+    by
+      simp only [Bool.false_eq_true, ↓reduceIte]
       rw [congrArg Market.rewardAccrued hmRead, mkt_with_rew, hClaimEq, hMktEq],
     by rw [hvAmt, hClaimEq, hVaultEq],
     by rw [hdstAmt, hClaimEq, hDestEq],
-    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent),
-    hTail⟩
+    hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
+    ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, 40_000,
+    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
+    hS, by decide, by decide, by decide, hOk, hTail⟩⟩
 
 theorem claimRewardRejectsUnauthorizedNV_proved : ClaimRewardRejectsUnauthorizedNV := by
   have S := op21_localSetup []

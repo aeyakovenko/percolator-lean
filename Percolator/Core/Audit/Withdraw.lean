@@ -54,9 +54,6 @@ abbrev RefinesEv {n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
 abbrev RefinesNEv {k n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
     (h : DslMultiWrite.VerifiedHandlerNEv k (Fin n) len α β) (slotOf : Chain → UInt64 := fun _ => 0)
     (lenOk : Nat → Prop := fun m => n ≤ m) : Prop := RefinesModel op h.model slotOf lenOk
-abbrev RefinesClose {n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
-    (h : DslLifecycle.CloseWithTombstone (Fin n) len α β) (slotOf : Chain → UInt64 := fun _ => 0)
-    (lenOk : Nat → Prop := fun m => n ≤ m) : Prop := RefinesModel op h.model slotOf lenOk
 
 /-- Pinned DEX vault/mint custody guard shared across all SPL vault ops. -/
 abbrev vaultCustody (c : Chain) (d0 : Dex) (mint vault tok : Pubkey) : Prop :=

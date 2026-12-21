@@ -166,13 +166,8 @@ def CreateMarketRejectsBadParams : Prop :=
     (ix.size < 81 ∨ byteArrayReadU32 (c.acctOrEmpty mkt.key).data 0 ≠ 0) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-abbrev RefinesCloseSilent {n : Nat} {len : UInt64} {α β : Type} (op : UInt8)
-    (h : LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent (Fin n) len α β)
-    (slotOf : Chain → UInt64 := fun _ => 0) (lenOk : Nat → Prop := fun m => n ≤ m) : Prop :=
-  RefinesModel op h.model slotOf lenOk
-
 def CloseAccountAuthAndRentReturn : Prop :=
-  RefinesCloseSilent IxOp.closeAccount closeAccountHandler ∧
+  RefinesModel IxOp.closeAccount closeAccountHandler.model ∧
   ∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.closeAccount → coreOk c pid ms sg ix = true →
     ∃ acc authority dest rest, ms = acc :: authority :: dest :: rest ∧ authority.key ∈ sg ∧ acc.key ≠ dest.key ∧

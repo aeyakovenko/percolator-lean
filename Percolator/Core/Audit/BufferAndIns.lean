@@ -57,82 +57,6 @@ def payoutEffHandler (authOff stateBucketOff dexBucketOff : UInt64)
   fields₂  := (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).fields₂
   effect   := .splTransfer2022 payoutSplCall allowKyc
 
-/-- Classic SPL Token v1 self-authority (`auth = vault`) token-account & PDA preconditions
-    matching `SplChainPreV1SelfAuth payoutSplCall` (zero proof-only imports). -/
-structure PayoutV1Pre (x : Query.Inputs VaultSlot) (v : PayoutRead) (pid : Pubkey) : Prop where
-  tokKey        : x.key .tokProg = splTokenProgId
-  srcOwn        : (x.acct .vault).owner = splTokenProgId
-  dstOwn        : (x.acct .tok).owner = splTokenProgId
-  mintOwn       : (x.acct .mint).owner = splTokenProgId
-  srcSz         : (x.acct .vault).data.size = 165
-  dstSz         : (x.acct .tok).data.size = 165
-  mintSz        : (x.acct .mint).data.size = 82
-  mintInit      : byteArrayRead (x.acct .mint).data 45 = 1
-  mintDec       : byteArrayRead (x.acct .mint).data 44 = v.decimals
-  srcState      : byteArrayRead (x.acct .vault).data 108 = 1
-  dstState      : byteArrayRead (x.acct .tok).data 108 = 1
-  srcNotNative  : byteArrayReadU32 (x.acct .vault).data 109 = 0
-  dstNotNative  : byteArrayReadU32 (x.acct .tok).data 109 = 0
-  srcMint       : byteArrayReadPubkey (x.acct .vault).data 0 = x.key .mint
-  dstMint       : byteArrayReadPubkey (x.acct .tok).data 0 = x.key .mint
-  srcSelfAuth   : byteArrayReadPubkey (x.acct .vault).data 32 = x.key .vault
-  srcNotDelAuth : byteArrayReadU32 (x.acct .vault).data 72 = 1 →
-    byteArrayReadPubkey (x.acct .vault).data 76 ≠ x.key .vault
-  srcNonExec    : (x.acct .vault).executable = false
-  dstNonExec    : (x.acct .tok).executable = false
-  pdaOk         :
-    pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (x.key .dex) v.bump) (pubkeyToBytes pid) =
-      pubkeyToBytes (x.key .vault) ∧
-    ed25519IsOffCurve (x.key .vault) = true
-
-/-- Token-2022 165B / 170B `ImmutableOwner` ATA self-authority (`auth = vault`) preconditions
-    matching `SplChainPre2022SelfAuth payoutSplCall`. -/
-structure Payout2022Pre (allowKyc : Bool) (x : Query.Inputs VaultSlot) (v : PayoutRead)
-    (pid : Pubkey) : Prop where
-  tokKey        : x.key .tokProg = splToken2022ProgId
-  srcOwn        : (x.acct .vault).owner = splToken2022ProgId
-  dstOwn        : (x.acct .tok).owner = splToken2022ProgId
-  mintOwn       : (x.acct .mint).owner = splToken2022ProgId
-  srcLayout     : DslSplForward.ChainAcct2022Layout (x.acct .vault)
-  dstLayout     : DslSplForward.ChainAcct2022Layout (x.acct .tok)
-  mintSz        : (x.acct .mint).data.size = 82
-  mintInit      : byteArrayRead (x.acct .mint).data 45 = 1
-  mintDec       : byteArrayRead (x.acct .mint).data 44 = v.decimals
-  mintAuthOpt   : byteArrayReadU32 (x.acct .mint).data 0 = 0 ∨
-    byteArrayReadU32 (x.acct .mint).data 0 = 1
-  mintFrzOpt    : byteArrayReadU32 (x.acct .mint).data 46 = 0 ∨
-    (allowKyc = true ∧ byteArrayReadU32 (x.acct .mint).data 46 = 1)
-  srcState      : byteArrayRead (x.acct .vault).data 108 = 1
-  dstState      : byteArrayRead (x.acct .tok).data 108 = 1
-  srcNotNative  : byteArrayReadU32 (x.acct .vault).data 109 = 0
-  dstNotNative  : byteArrayReadU32 (x.acct .tok).data 109 = 0
-  srcDelOpt     : byteArrayReadU32 (x.acct .vault).data 72 = 0 ∨
-    byteArrayReadU32 (x.acct .vault).data 72 = 1
-  srcNotDelAuth : byteArrayReadU32 (x.acct .vault).data 72 = 1 →
-    byteArrayReadPubkey (x.acct .vault).data 76 ≠ x.key .vault
-  dstDelOpt     : byteArrayReadU32 (x.acct .tok).data 72 = 0 ∨
-    byteArrayReadU32 (x.acct .tok).data 72 = 1
-  srcCloseOpt   : byteArrayReadU32 (x.acct .vault).data 129 = 0 ∨
-    byteArrayReadU32 (x.acct .vault).data 129 = 1
-  dstCloseOpt   : byteArrayReadU32 (x.acct .tok).data 129 = 0 ∨
-    byteArrayReadU32 (x.acct .tok).data 129 = 1
-  srcMint       : byteArrayReadPubkey (x.acct .vault).data 0 = x.key .mint
-  dstMint       : byteArrayReadPubkey (x.acct .tok).data 0 = x.key .mint
-  srcSelfAuth   : byteArrayReadPubkey (x.acct .vault).data 32 = x.key .vault
-  srcNonExec    : (x.acct .vault).executable = false
-  dstNonExec    : (x.acct .tok).executable = false
-  pdaOk         :
-    pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (x.key .dex) v.bump) (pubkeyToBytes pid) =
-      pubkeyToBytes (x.key .vault) ∧
-    ed25519IsOffCurve (x.key .vault) = true
-
-/-- Dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA precondition. -/
-def PayoutDynPre (allowKyc : Bool) (x : Query.Inputs VaultSlot) (v : PayoutRead)
-    (pid : Pubkey) : Prop :=
-  (PayoutV1Pre x v pid ∧
-    (allowKyc = true ∨ byteArrayReadU32 (x.acct .mint).data 46 = 0)) ∨
-  Payout2022Pre allowKyc x v pid
-
 /-- Exact `#34` self-authority (`auth = vault`) forward + backward (`iff`) SPL Token v1
     settlement promise over REAL compiled `Percolator.Core.dispatch`. -/
 def PayoutSplV1Iff (op : UInt8) (authOff stateBucketOff dexBucketOff : UInt64)
@@ -144,7 +68,8 @@ def PayoutSplV1Iff (op : UInt8) (authOff stateBucketOff dexBucketOff : UInt64)
     let x := Query.inputs c ms sg ix pid idx
     let h := payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll
     (∀ a k, payoutSplCall.auth.pdaPred x a pid k → pda pid k) →
-    (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) → PayoutV1Pre x v pid) →
+    (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPreV1SelfAuth payoutSplCall x v pid) →
     let s : Scope := ⟨pid, ms, sg⟩
     let P := SplModelPred h payoutSplCall x 0 s pda
     (coreOk c pid ms sg ix = true ↔ P) ∧
@@ -164,7 +89,8 @@ def PayoutSplDyn2022Iff (op : UInt8) (authOff stateBucketOff dexBucketOff : UInt
     let x := Query.inputs c ms sg ix pid idx
     let h := payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll allowKyc
     (∀ a k, payoutSplCall.auth.pdaPred x a pid k → pda pid k) →
-    (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) → PayoutDynPre allowKyc x v pid) →
+    (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPreDynSelfAuth payoutSplCall allowKyc x v pid) →
     let s : Scope := ⟨pid, ms, sg⟩
     let r := Percolator.Core.dispatch ACC_MEM_LO
       (serializeTxWithCpi c ms sg ix pid token2022CpiHandler)
@@ -293,48 +219,37 @@ abbrev PayoutBookAndIffNV (op : UInt8) (authOff stateBucketOff dexBucketOff : UI
     (mkMs : Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → List TxAccMeta)
     (dexBucket : Dex → UInt64) (stBucket : ByteArray → UInt64)
     (mkIx : UInt64 → ByteArray := amountIx op) : Prop :=
-  ∃ c pid dex st auth tokA mint vault d0 s0 v0 dst0 d' s' v' dst' amt
+  VaultBookNV op false (fun d m a dst mt v => mkMs d m a dst mt v splTokenProgId)
+    dexBucket stBucket mkIx ∧
+  ∃ c pid dex st auth tokA mint vault amt
     c22 pid22 dex22 st22 auth22 tok22 mint22 vault22 v22 dst22 amt22,
     ∃ (hLen1 : 7 ≤ (mkMs dex st auth tokA mint vault splTokenProgId).length)
       (hLen22 : 7 ≤ (mkMs dex22 st22 auth22 tok22 mint22 vault22 splToken2022ProgId).length),
     let ms := mkMs dex st auth tokA mint vault splTokenProgId
     let ix := mkIx amt
-    let idx := payoutSlotIdx isReward hLen1
-    let x := Query.inputs c ms [auth] ix pid idx
+    let x := Query.inputs c ms [auth] ix pid (payoutSlotIdx isReward hLen1)
     let h := payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll
     let s : Scope := ⟨pid, ms, [auth]⟩
-    let pda := payoutVaultPda dex
     let ms22 := mkMs dex22 st22 auth22 tok22 mint22 vault22 splToken2022ProgId
     let ix22 := mkIx amt22
-    let idx22 := payoutSlotIdx isReward hLen22
-    let x22 := Query.inputs c22 ms22 [auth22] ix22 pid22 idx22
+    let x22 := Query.inputs c22 ms22 [auth22] ix22 pid22 (payoutSlotIdx isReward hLen22)
     let h22 := payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll false
     let s22 : Scope := ⟨pid22, ms22, [auth22]⟩
-    let pda22 := payoutVaultPda dex22
     let r22 := Percolator.Core.dispatch ACC_MEM_LO
       (serializeTxWithCpi c22 ms22 [auth22] ix22 pid22 token2022CpiHandler)
-    -- (A) SPL v1 books + solvency + PayoutSplV1Iff premises & model commit
-    LocalTxSetup c ms [auth] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = op ∧ 0 < amt ∧
-    c.accts dex = some d0 ∧ c.accts st = some s0 ∧ c.accts vault = some v0 ∧ c.accts tokA = some dst0 ∧
-    dexSolvent (Dex.readBytes d0.data) ∧ coreOk c pid ms [auth] ix = true ∧
-    (runCore c pid ms [auth] ix).accts dex = some d' ∧ (runCore c pid ms [auth] ix).accts st = some s' ∧
-    (runCore c pid ms [auth] ix).accts vault = some v' ∧ (runCore c pid ms [auth] ix).accts tokA = some dst' ∧
-    (Dex.readBytes d'.data).vaultBalance = (Dex.readBytes d0.data).vaultBalance - amt ∧
-    dexBucket (Dex.readBytes d'.data) = dexBucket (Dex.readBytes d0.data) - amt ∧
-    stBucket s'.data = stBucket s0.data - amt ∧
-    v'.splAmount = v0.splAmount - amt ∧ dst'.splAmount = dst0.splAmount + amt ∧
-    dexSolvent (Dex.readBytes d'.data) ∧
-    (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) → PayoutV1Pre x v pid) ∧
-    SplModelPred h payoutSplCall x 0 s pda ∧
+    LocalTxSetup c ms [auth] ix pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = op ∧ 0 < amt ∧
+    coreOk c pid ms [auth] ix = true ∧
+    (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPreV1SelfAuth payoutSplCall x v pid) ∧
+    SplModelPred h payoutSplCall x 0 s (payoutVaultPda dex) ∧
     (runCore c pid ms [auth] ix).accts = (h.splModel payoutSplCall x 0 c.acctOrEmpty).commit s c ∧
-    -- (B) Concrete Token-2022 170B ImmutableOwner ATA settlement witness
     LocalTxSetup c22 ms22 [auth22] ix22 pid22 ∧
     0 < ix22.size ∧ byteArrayRead ix22 0 = op ∧ 0 < amt22 ∧
     c22.accts vault22 = some v22 ∧ c22.accts tok22 = some dst22 ∧
     dst22.owner = splToken2022ProgId ∧ dst22.data.size = 170 ∧
-    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) → Payout2022Pre false x22 v pid22) ∧
-    SplModelPred h22.toCpiHandler payoutSplCall x22 0 s22 pda22 ∧
+    (∀ v res fs₁ fs₂, h22.eval x22 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPre2022SelfAuth payoutSplCall false x22 v pid22) ∧
+    SplModelPred h22.toCpiHandler payoutSplCall x22 0 s22 (payoutVaultPda dex22) ∧
     Contract.succeeded r22 = true ∧
     (commitStep c22 s22 r22).accts = (h22.model x22 0 c22.acctOrEmpty).commit s22 c22
 
