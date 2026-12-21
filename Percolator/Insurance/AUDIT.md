@@ -18,8 +18,8 @@ This directory contains the standalone, human-auditable formal specification, re
 | --- | --- | ---: | ---: | :---: | :---: |
 | **Implementation** | [`../InsuranceModule.lean`](../InsuranceModule.lean) | **825** | 1,055 | No | Reference impl |
 | **Audit Spec (Half 1)** | [`Audit/Insurance.lean`](./Audit/Insurance.lean) | **351** | 477 | **No** | **YES** |
-| **Audit Spec (Half 2)** | [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) | **446** | 658 | **No** | **YES** |
-| **Total Audit Spec** | `Percolator/Insurance/Audit/*.lean` | **797** | 1,135 | **No (`0` imports)** | **YES (`797 < 825`)** |
+| **Audit Spec (Half 2)** | [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) | **446** | 660 | **No** | **YES** |
+| **Total Audit Spec** | `Percolator/Insurance/Audit/*.lean` | **797** | 1,137 | **No (`0` imports)** | **YES (`797 < 825`)** |
 | **ABI `#guard`s** | [`Abi/Insurance.lean`](./Abi/Insurance.lean), [`Abi/InsuranceCpi.lean`](./Abi/InsuranceCpi.lean) | — | 597 | No | **YES** (29 `#guard`s) |
 | **Proofs** | `Percolator/Insurance/Proofs/*.lean` | — | — | Only `InsuranceCpiNVCore` / `InsuranceCpiNVWdr` | **No** (Lean kernel) |
 

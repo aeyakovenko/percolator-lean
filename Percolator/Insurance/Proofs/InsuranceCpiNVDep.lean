@@ -4,6 +4,7 @@ import Percolator.Insurance.Proofs.InsuranceDeposit
 import Percolator.Insurance.Proofs.InsuranceWithdraw
 import Percolator.Insurance.Proofs.InsuranceCpiNVWdr
 import Percolator.Insurance.Proofs.InsuranceCpiNVDepBase
+import Percolator.Insurance.Proofs.InsuranceExitNV
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -965,17 +966,20 @@ theorem deposit_rejects_fronted_or_bad_auth_nv : DepositRejectsFrontedOrBadAuthN
     hSF, hSZ, by decide, by decide, by decide, hKind0, hFPos, hZFr,
     hRej.1, hRej.2, hZeroOk⟩
 
-/-- Master Half-2 audit bundle: all 5 universal theorems + all 5 paired 1-to-1 concrete `*NV`
-    non-vacuity witnesses for `Op 1 Deposit` (`#252`), `Op 2 Withdraw` (`F > 0`), and unknown
-    opcode rejection over real compiled `Percolator.InsuranceModule.dispatch`. -/
+/-- Master Half-2 audit bundle: all 9 universal theorems + all 9 paired 1-to-1 concrete `*NV`
+    non-vacuity witnesses (`Op 1 Deposit #252`, `Op 2 Withdraw F > 0`, `WithdrawLive`,
+    `DelayedExitLive`, `ShareLedgerGenesis`, `OwnerOnlyReceiptFrame`, and unknown opcode `≥ 6`)
+    over real compiled `Percolator.InsuranceModule.dispatch`. -/
 theorem insurance_cpi_complete : InsuranceCpiPromises := by
   unfold InsuranceCpiPromises
   exact ⟨deposit_zero_dilution_and_books, deposit_rejects_fronted_or_bad_auth,
     withdraw_cash_only_and_bounds, withdraw_rejects_invalid_call,
-    dispatch_rejects_unknown_opcode,
+    withdraw_live, delayed_exit_live,
+    dispatch_rejects_unknown_opcode, share_ledger_genesis, owner_only_receipt_frame,
     deposit_zero_dilution_and_books_nv, deposit_rejects_fronted_or_bad_auth_nv,
     withdraw_cash_only_and_bounds_nv, withdraw_rejects_invalid_call_nv,
-    dispatch_rejects_unknown_opcode_nv⟩
+    withdraw_live_nv, delayed_exit_live_nv,
+    dispatch_rejects_unknown_opcode_nv, share_ledger_genesis_nv, owner_only_receipt_frame_nv⟩
 
 end Percolator.Insurance.Proofs
 
