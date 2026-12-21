@@ -519,7 +519,9 @@ theorem op10_refreshLeg_with_rest
         Leg.read t (legPtrAt (dat S 2) j) = Leg.read S.slots.sPre (legPtrAt (dat S 2) j)) by
     obtain ⟨⟨⟩, t, run, nM, nI, hM, hI, q, hOther⟩ := h
     have e := q.exit S funded (wPolicy_signed signers) hi wd (tag.1 ▸ Nat.one_pos)
-      ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans run)
+      ((congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2).trans
+        ((Percolator.Verify.TypedRefreshDslBridge.handleRefreshLegDsl_iff_old
+          S.bounds (tag.1 ▸ Nat.le_refl 1) rfl rfl).mpr run))
     have hOk : coreOk ch pid (crankMetas dex mkt pfl) signers ix = true := by
       change Contract.succeeded (Core.dispatch ACC_MEM_LO S.slots.sPre) = true
       rw [e.1.run]

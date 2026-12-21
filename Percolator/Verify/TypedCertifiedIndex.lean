@@ -64,7 +64,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 117776
+  | .core => 118344
   | .percolatorVault => 72992
   | .insuranceModule => 28672
   | .rewardModule => 38720
@@ -79,7 +79,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "63341efe6ff04d339da6168d0c1990e4c1a7453ac375d39deb01864746db3678"
+  | .core => "a505c80150f9dc4bfe93cdbd1e57f720400f7a6a79194325162feedbf8c6a9c4"
   | .percolatorVault => "0030eca588058c91b90a9953419ef5edc357d18eb82305f53b78b2786809c258"
   | .insuranceModule => "c4d66534a0303abb6754e9301a6c1e9afc644b56afa72249c32220b971fa1329"
   | .rewardModule => "db6e906df5170f7b76895d4758ac4bb90e2178b864040d182523b560360cd5b5"

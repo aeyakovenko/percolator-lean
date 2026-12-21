@@ -90,9 +90,13 @@ private theorem coreBodySpec_of_run (w : TypedWorld) (o : LiveOp) {c : AccountDb
   have hb := (nonVault_handlerBoth w o ho c ms sg ix hCpi t hB hInv hPol h22 hSig hRun hScope).2.2.2.1
   have hAuth : opAuth w o c ms sg ix := by
     cases o
-    case trade => exact trade_auth_spec w hB hInv hScope.funds.existing hRun
+    case trade =>
+      exact trade_auth_spec w hB hInv hScope.funds.existing
+        (TypedTradeDslBridge.handleTradeDsl_ok_imp_old hB (by rfl) hRun)
     case tradeWithMatcher => exact tradeWithMatcher_auth_spec hB hRun
-    case refreshLeg => exact refreshLeg_auth_spec w hB hInv hScope.funds.existing hRun
+    case refreshLeg =>
+      exact refreshLeg_auth_spec w hB hInv hScope.funds.existing
+        (TypedRefreshDslBridge.handleRefreshLegDsl_ok_imp_old hB (by rfl) (by rfl) hRun)
     case clearDeadLeg => exact clearDeadLeg_auth_spec w hB hInv hScope.funds.existing hRun
     case claimResolved => exact (claimResolved_dex_auth_spec w hB hInv hScope.funds.existing hRun).2
     case resolveMarket => exact simple_auth_spec w _ (.inr rfl) hB hScope.funds.existing hPol h22 hRun

@@ -6,7 +6,7 @@ import Percolator.Core.Impl.Withdraw
 Declarative `#128` DSL specification and zero-allocation certified lowering of Op 12
 (`IxOp.liquidate`), exercising:
 - `DslGenericEntry` (`withPrefixFlat 7` + `unroll_entry_flat`),
-- `DslLoop` (`SlotTable` 8-leg portfolio table `pflLegsTable`),
+- `DslLoop` (`SlotTable` 8-leg portfolio table `liqPflLegsTable`),
 - `DslArith` (`Scalar` checked arith, `mulDivFloor`, `mulDivCeil`, `bpsFloor`, `pubkeyEq4`),
 - `DslBranch` (`condScalar`, `whenWrites`, `appendWrites`),
 - `DslMultiWrite` (`LeanSVM.Writes` batches `feeDexWrites`, `feePflWrites`, `mode0MarketWrites`),
@@ -35,7 +35,7 @@ abbrev LIQ_VAULT   : LiqSlot := ⟨5, by decide⟩
 abbrev LIQ_TOKPROG : LiqSlot := ⟨6, by decide⟩
 
 /-- Fixed-stride 8-leg sub-record table inside victim `Portfolio` (`LIQ_PFL`). -/
-@[inline] def pflLegsTable : SlotTable LiqSlot :=
+@[inline] def liqPflLegsTable : SlotTable LiqSlot :=
   ⟨LIQ_PFL, ⟨PortfolioHeader.size.toNat, Leg.size.toNat, 8, by decide, by decide⟩⟩
 
 /-! ### 2. Pure `DslArith` (`Scalar`) & `DslBranch` Economic Specifications -/
@@ -231,7 +231,7 @@ structure LiqFeeCtx where
     (whenWrites (feeFree > 0) (LeanSVM.Writes.nil.put PortfolioHeader.capitalOff (freeCap - feeFree)))
     (whenWrites (feeLock > 0)
       (appendWrites
-        (pflLegsTable.writeSlotAt slotIdx [(Leg.lockedMmOff.toNat, legLock - feeLock)])
+        (liqPflLegsTable.writeSlotAt slotIdx [(Leg.lockedMmOff.toNat, legLock - feeLock)])
         (LeanSVM.Writes.nil.put PortfolioHeader.totalLockedMmOff (totLocked - feeLock))))
 
 /-- Declarative `(dex, mkt, pfl)` state & linkage `Query` for Op 12 (`IxOp.liquidate`). -/

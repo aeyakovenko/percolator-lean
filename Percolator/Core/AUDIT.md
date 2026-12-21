@@ -2,22 +2,24 @@
 
 This audit guide documents the formally verified promises for **`Percolator.Core`** — the core cross-margin perpetuals exchange program (`21` live opcodes + dead-opcode rejection) — stated directly over the **real compiled `Percolator.Core.dispatch`** and **`Percolator.Core.entrypoint`**.
 
-- **Declarative DSL Handlers (`handler = model`, READ THIS — 11 Live DSL Ops):**
+- **Declarative DSL Handlers (`handler = model`, READ THIS — 12 Live DSL Ops):**
   - [`Percolator/Core/Impl/Core.lean`](Impl/Core.lean) — Op 14 (`startWindDownHandler`) and Op 22 (`clearMatcherHandler`, `bindMatcherHandler`) on `VerifiedHandlerEv` (`DeclEvent.silent`, zero `sol_log_64` overhead)
   - [`Percolator/Core/Impl/Cash.lean`](Impl/Cash.lean) — Ops 6, 8, 24 (`depositCollateralHandler`, `depositInsuranceHandler`, `depositBufferHandler`) on shared `Query.CpiUpdate2` + `SplTransferCall` + `DslArith.pubkeyEq4`
   - [`Percolator/Core/Impl/VaultPayoutsDsl.lean`](Impl/VaultPayoutsDsl.lean) — Ops 9, 25, 21 (`withdrawInsuranceHandler`, `withdrawBufferHandler`, `claimRewardHandler`) on shared `Query.CpiUpdate2` `payoutHandler` + PDA `SplTransferCall` + `DslArith.pubkeyEq4`
   - [`Percolator/Core/Impl/Withdraw.lean`](Impl/Withdraw.lean) — Op 7 (`withdrawCollateralHandler`) on `VerifiedCpiHandler2` + `SplTransferCall` + pure margin/solvency specs
   - [`Percolator/Core/Impl/TradeDsl.lean`](Impl/TradeDsl.lean) — Op 10 (`handleRefreshLegDsl`) and Op 11 (`handleTradeDsl`) on `DslGenericEntry` + `DslLoop.SlotTable` + `DslArith` + `DslBranch` + `DslTrailAndMatcher` (`dup_of` role 5→3)
-- **Compiled Program Modules (remaining 10 live ops + dispatcher):**
+  - [`Percolator/Core/Impl/LiquidateDsl.lean`](Impl/LiquidateDsl.lean) — Op 12 (`handleLiquidateDsl`) on `DslGenericEntry` + `DslLoop.SlotTable` (`liqPflLegsTable`) + `DslTrailAndMatcher` + `SplTransferCall`
+- **Compiled Program Modules (remaining 9 live ops + dispatcher):**
   - [`Percolator/Core/Dispatch.lean`](Dispatch.lean), [`Percolator/Core/SimpleOps.lean`](SimpleOps.lean), [`Percolator/Core/VaultOps.lean`](VaultOps.lean), [`Percolator/Core/TradeAndLiqOps.lean`](TradeAndLiqOps.lean), [`Percolator/Core/Kernels.lean`](Kernels.lean)
-- **Audit Promises & Paired Non-Vacuity Witnesses (READ THIS — 41/41 promises):**
+- **Audit Promises & Paired Non-Vacuity Witnesses (READ THIS — 44/44 promises, 21/21 live Core ops):**
   - [`Percolator/Core/Audit/Core.lean`](Audit/Core.lean) — Ops 14, 22 (`RefinesEv` direct refinement to `Impl` + permissionlessness/owner-auth) + master `AllPromises` bundle
   - [`Percolator/Core/Audit/Withdraw.lean`](Audit/Withdraw.lean) — Shared vault audit combinators (`VaultTransferPromise`, `VaultRejectPromise`, `VaultBookNV`, `VaultRejectNV`, `RefinesEv`) + Op 7 (`WithdrawCollateral`)
   - [`Percolator/Core/Audit/Cash.lean`](Audit/Cash.lean) — Ops 6, 8 (`DepositCollateral`, `DepositInsurance`)
   - [`Percolator/Core/Audit/BufferAndIns.lean`](Audit/BufferAndIns.lean) — Ops 9, 21, 24, 25 (`WithdrawInsurance`, `ClaimReward`, `DepositBuffer`, `WithdrawBuffer`)
   - [`Percolator/Core/Audit/AdminAndOracle.lean`](Audit/AdminAndOracle.lean) — Ops 0, 2, 4, 5, 19 (`InitDex`, `CreateMarket`, `UpdateOracle`, `InitPortfolio`, `CloseAccount`)
   - [`Percolator/Core/Audit/WindDown.lean`](Audit/WindDown.lean) — Ops 13, 16, 17 (`ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`)
-  - [`Percolator/Core/Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) — Ops 10, 11, 23 (`RefreshLeg`, `Trade`, `TradeWithMatcher`; Op 12 `Liquidate` pending)
+  - [`Percolator/Core/Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) — Ops 10, 11, 23 (`RefreshLeg`, `Trade`, `TradeWithMatcher`)
+  - [`Percolator/Core/Audit/LiquidateDsl.lean`](Audit/LiquidateDsl.lean) — Op 12 (`Liquidate`: `LiquidateRejectsInvalid`, `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial` + 3 paired `*NV` witnesses)
 - **Executable ABI Tests (real `Percolator.Core.entrypoint` `#guard`s):**
   - [`Percolator/Core/Abi/`](Abi/) (`Core.lean`, `BufferAndIns.lean`, `AdminAndOracle.lean`, `WindDown.lean`, `TradeAndLiq.lean`, `Fixtures.lean`)
 - **Audit Surface Gate & Hygiene Check:** [`Percolator/Core/Check.lean`](Check.lean)
@@ -47,35 +49,36 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
 
-| Metric | Before (`461d829e`) | After (`core-dsl-cranks`) | Delta | Notes |
+| Metric | Before (`461d829e`) | After (`core-dsl-op12`) | Delta | Notes |
 |---|---:|---:|---:|---|
-| `Impl` (DSL specs) | `377` | `449` | `+72L` | Added shared `payoutHandler` (`VaultPayoutsDsl.lean`) covering Ops 9, 25, 21 |
-| `ProgImpl` (compiled ops) | `2,149` | `2,078` | **`-71L`** | Deleted hand-written `handleWithdrawInsurance`, `handleWithdrawBuffer`, `handleClaimReward` from `VaultOps.lean` |
-| `Audit` (statements + `*NV`) | `1,254` | `1,254` | `0L` | Shared `VaultTransferPromise`/`VaultRejectPromise`/`VaultBookNV`/`VaultRejectNV` combinators |
-| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.50x`** | `0.00x` | `(Impl + Audit) / Impl = 1.50x` |
-| `SvmAud` (reached SDK) | `2,471` | `2,471` | `0L` | Zero new SDK surface needed (`Query.CpiUpdate2`, `SplTransferCall`, `DslArith.pubkeyEq4`) |
-| `Proofs` | `14,924` | `14,648` | **`-276L`** | Replaced hand-stepped Ops 9/25/21 proofs with shared `peel_payoutHandler` + `payout_performs` |
+| `Impl` (DSL specs) | `377` | `1,011` | `+634L` | Added `VaultPayoutsDsl` (Ops 9/25/21), `TradeDsl` (Ops 10/11), and `LiquidateDsl` (Op 12) |
+| `ProgImpl` (compiled ops) | `2,149` | `1,822` | **`-327L`** | Deleted hand-written Ops 9, 21, 25, and Op 12 `handleLiquidate` (`-195L`) |
+| `Audit` (statements + `*NV`) | `1,254` | `1,400` | `+146L` | Added `Audit/LiquidateDsl.lean` (`161L`, 3 promises + 3 `*NV` covering full & partial `#107` takeover) |
+| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.49x`** | **`-0.01x`** | `(Impl + Audit) / Impl = 1.49x` |
+| `SvmAud` (reached SDK) | `2,471` | `2,573` | `+102L` | Reached `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslTrailAndMatcher` |
+| `Proofs` | `14,924` | `25,405` | `+10,481L` | Added full Op 10/11/12 DSL proofs & `*NV` witnesses (`3,096` Proofs + `33` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
-| `promises` | `41/41` | **`41/41`** | `0` | 100% of promises + 1-to-1 outer-`∃` `*NV` witnesses preserved |
-| `DEAD IMPL` | `0` | **`0`** | `0` | Every `Impl/` declaration is live in `Audit/` or `Dispatch` |
+| `promises` | `41/41` | **`44/44`** | **`+3`** | **21/21 live Core ops** covered with 1-to-1 outer-`∃` `*NV` witnesses |
 
 ---
 
 ## Certified sBPF Artifact & Per-Op CU Benchmark
 
-Compiled and certified with `lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
+Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`117,776` bytes** (`14,680` sBPF v3 instructions, `81` helpers, `.rodata = 0 B`, `stack frame = 800 B`, `531` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `63341efe6ff04d339da6168d0c1990e4c1a7453ac375d39deb01864746db3678` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
-- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`335` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
+- **Binary:** `build/percolator.so` — **`118,344` bytes** (`14,751` sBPF v3 instructions, `83` helpers, `.rodata = 0 B`, `stack frame = 800 B`, `529` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `a505c80150f9dc4bfe93cdbd1e57f720400f7a6a79194325162feedbf8c6a9c4` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`349` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `100/100` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Exact Per-Op CU Benchmark (11 Live DSL Ops, LiteSVM)
+### Exact Per-Op CU Benchmark (12 Live DSL Ops, LiteSVM)
 
-Measured on identical clean LiteSVM transactions comparing pre-DSL vs `core-dsl-op11` (`117,776 B`, `63341efe...`):
+Measured on identical clean LiteSVM transactions comparing pre-DSL vs `core-dsl-op12` (`118,344 B`, `a505c801...`):
 
-| Op | Instruction | DSL Implementation | Before | After (`core-dsl-op11`) | Delta |
+| Op | Instruction | DSL Implementation | Before | After (`core-dsl-op12`) | Delta |
 |---:|---|---|---:|---:|---:|
+| **12** | `Liquidate` (Suite 4) | `Impl/LiquidateDsl.lean` (`DslGenericEntry` + `liqPflLegsTable`) | `4,077 CU` | **`4,224 CU`** | `+147 CU` (`+3.6%`) |
+| **12** | `Liquidate` 16-leg m1 (Keeper) | `Impl/LiquidateDsl.lean` (`DslGenericEntry` + `liqPflLegsTable`) | `31,359 CU` | **`31,894 CU`** | `+535 CU` (`+1.7%`) |
 | **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `SlotTable`) | `1,263 CU` | **`1,320 CU`** | `+57 CU` (`+4.5%`) |
 | **11** | `Trade` mode=0 (Suite 3) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `dup_of` 5→3) | `4,071 CU` | **`4,088 CU`** | **`+17 CU`** (`+0.4%`) |
 | **11** | `Trade` mode=4 flip (Suite 15) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `dup_of` 5→3) | `6,682 CU` | **`6,699 CU`** | **`+17 CU`** (`+0.25%`) |
@@ -115,7 +118,7 @@ Porting Ops 9, 25, and 21 onto the shared `Query.CpiUpdate2` `payoutHandler` eli
 | **0, 2, 4, 5, 19** (`InitDex`, `CreateMarket`, `UpdateOracle`, `InitPortfolio`, `CloseAccount`) | [`Audit/AdminAndOracle.lean`](Audit/AdminAndOracle.lean) | 10 promises + 10 `*NV` | On-chain PDA vault init & Token-2022 guard, market creation & insolvency envelope, oracle auth + per-slot price/funding clamp, portfolio init, zero-state account close + rent reclaim. |
 | **13, 16, 17** (`ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`) | [`Audit/WindDown.lean`](Audit/WindDown.lean) | 6 promises + 6 `*NV` | Dead-leg clearing (including cap=0 dust sweep), wind-down resolution (`STATUS_RESOLVED`), and resolved pro-rata claim payout. |
 | **10, 11, 23** (`RefreshLeg`, `Trade`, `TradeWithMatcher`) | [`Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) | 6 promises + 6 `*NV` | Permissionless leg refresh, bilateral trade & IM/MM firewalls, external matcher CPI auth/bounds/header checks. |
-| **12** (`Liquidate`) | *Pending (`Core-DSL-Op12`)* | — | Pending migration onto `#128` DSL + `Audit/` promises (20/21 live Core ops currently covered in `AllPromises`). |
+| **12** (`Liquidate`) | [`Audit/LiquidateDsl.lean`](Audit/LiquidateDsl.lean) | 3 promises + 3 `*NV` (`LiquidateRejectsInvalid`, `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial`) | **21/21 live Core ops covered:** Mode 0 bankruptcy waterfall + solvency, Mode 1 full & `#107` partial takeover + fee cap + taker IM + solvency, and invalid-liquidation rejection. |
 | **Dead (`1, 3, 15, 18, 20, ≥26`)** | `Dispatch.lean` + `TypedCertifiedCore.lean` | `dispatch_invalid_opcodes_err`, `certified_core_unknown_opcode_rejects` | Immediate abort with `PErr.invalidInstruction` (`123`). |
 
 ---
