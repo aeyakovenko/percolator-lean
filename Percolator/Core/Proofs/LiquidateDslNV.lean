@@ -27,7 +27,7 @@ open Percolator.Core.Proofs.LiqHelpers
 private theorem handleLiquidateDsl_mode1_full_fwd
     {input dex mkt pfl liqTok mint vault tokProg pid liqPfl liqOwner mktArr fc : Ptr}
     {ix : LeanSVM.ByteSlice}
-    {sPre sClk sSet sFc1 sFc sAlloc sTSet sCr sDeb sPost : SvmState}
+    {sPre sClk sSet sFc1 sFc sF1 sF2 sF3 sF4 sFee sAlloc sTSet sCr sDeb sPost : SvmState}
     (hUnp : unpackLiq7Flat input sPre = .ok (dex, mkt, pfl, liqTok, mint, vault, tokProg, ix, pid) sPre)
     (hNum : Input.numAccounts input sPre = .ok 9 sPre)
     (hMode : loadOptU8 ix.ptr ix.len 1 sPre = .ok 1 sPre)
@@ -69,24 +69,35 @@ private theorem handleLiquidateDsl_mode1_full_fwd
     (gMarkF : Market.get_markPrice (AccountView.dataPtr mkt) sFc = .ok 10_000_000 sFc)
     (gEffF : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG 2_000_000 sFc = .ok 2_000_000 sFc)
     (gNotF : Math.mulDiv64Ceil 2_000_000 10_000_000 POS_SCALE sFc = .ok 20_000_000 sFc)
-    (gFeeF : Market.get_liqFeeBps (AccountView.dataPtr mkt) sFc = .ok 0 sFc)
-    (gMaxF : Math.mulDiv64 20_000_000 0 BPS_DEN sFc = .ok 0 sFc)
-    (gOiF : Market.get_oiLong (AccountView.dataPtr mkt) sFc = .ok 2_000_000 sFc)
-    (hNext6Fc : AccountView.nextCursor tokProg sFc = .ok liqPfl sFc)
-    (hNext7Fc : AccountView.nextCursor liqPfl sFc = .ok liqOwner sFc)
-    (hNd7 : AccountView.requireNonDup liqPfl PErr.aliasedAccounts sFc = .ok () sFc)
-    (hNd8 : AccountView.requireNonDup liqOwner PErr.aliasedAccounts sFc = .ok () sFc)
-    (hSig8 : (AccountView.requireSigner liqOwner) sFc = .ok () sFc)
-    (hWr7 : (AccountView.requireWritable liqPfl) sFc = .ok () sFc)
+    (gFeeF : Market.get_liqFeeBps (AccountView.dataPtr mkt) sFc = .ok 100 sFc)
+    (gMaxF : Math.mulDiv64 20_000_000 100 BPS_DEN sFc = .ok 200_000 sFc)
+    (hF1 : Leg.set_lockedMm (legPtrAt (AccountView.dataPtr pfl) 0) (900_000 - 200_000) sFc =
+      .ok () sF1)
+    (hF2 : (PortfolioHeader.sub_totalLockedMm (AccountView.dataPtr pfl) 200_000) sF1 =
+      .ok (900_000 - 200_000) sF2)
+    (hF3 : (Dex.sub_totalCapital (AccountView.dataPtr dex) 200_000) sF2 =
+      .ok (5_900_000 - 200_000) sF3)
+    (hF4 : (Dex.sub_vaultBalance (AccountView.dataPtr dex) 200_000) sF3 =
+      .ok (5_900_000 - 200_000) sF4)
+    (hDecF4 : Dex.get_decimals (AccountView.dataPtr dex) sF4 = .ok 6 sF4)
+    (hBumpF4 : Dex.get_vaultBump (AccountView.dataPtr dex) sF4 = .ok 255 sF4)
+    (hCpiRun : runLiqFeeCpi dex liqTok mint vault tokProg 6 255 200_000 sF4 = .ok () sFee)
+    (hNext6Fee : AccountView.nextCursor tokProg sFee = .ok liqPfl sFee)
+    (hNext7Fee : AccountView.nextCursor liqPfl sFee = .ok liqOwner sFee)
+    (hNd7 : AccountView.requireNonDup liqPfl PErr.aliasedAccounts sFee = .ok () sFee)
+    (hNd8 : AccountView.requireNonDup liqOwner PErr.aliasedAccounts sFee = .ok () sFee)
+    (hSig8 : (AccountView.requireSigner liqOwner) sFee = .ok () sFee)
+    (hWr7 : (AccountView.requireWritable liqPfl) sFee = .ok () sFee)
     (hNe27 : requireKeyNe (AccountView.keyPtr pfl) (AccountView.keyPtr liqPfl)
-      PErr.aliasedAccounts sFc = .ok () sFc)
-    (hOwnMag7 : checkOwnedMagic liqPfl pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic sFc =
-      .ok () sFc)
+      PErr.aliasedAccounts sFee = .ok () sFee)
+    (hOwnMag7 : checkOwnedMagic liqPfl pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic sFee =
+      .ok () sFee)
     (hTDex : PortfolioHeader.require_dex (AccountView.dataPtr liqPfl) (AccountView.keyPtr dex)
-      PErr.dexMismatch sFc = .ok () sFc)
+      PErr.dexMismatch sFee = .ok () sFee)
     (hTOwn : PortfolioHeader.require_owner (AccountView.dataPtr liqPfl) (AccountView.keyPtr liqOwner)
-      PErr.ownerMismatch sFc = .ok () sFc)
-    (hAlloc : findOrAllocLegSlot (AccountView.dataPtr liqPfl) (AccountView.keyPtr mkt) 0 sFc =
+      PErr.ownerMismatch sFee = .ok () sFee)
+    (gOiFee : Market.get_oiLong (AccountView.dataPtr mkt) sFee = .ok 2_000_000 sFee)
+    (hAlloc : findOrAllocLegSlot (AccountView.dataPtr liqPfl) (AccountView.keyPtr mkt) 0 sFee =
       .ok 0 sAlloc)
     (gTSide : Leg.get_side (legPtrAt (AccountView.dataPtr liqPfl) 0) sAlloc = .ok SIDE_FLAT sAlloc)
     (hTSet : settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt)
@@ -150,12 +161,37 @@ private theorem handleLiquidateDsl_mode1_full_fwd
   apply step_ok gFeeF
   apply step_ok gMaxF
   apply if_neg_ok (by decide)
+  apply if_pos_ok (by decide)
   apply if_neg_ok (by decide)
+  apply if_pos_ok (by decide)
+  have hFeeV : (if (200000 : UInt64) < 900000 then (200000 : UInt64) else 900000) = 200_000 := by
+    decide
+  have hFLk : (if (200000 : UInt64) < 900000 then (200000 : UInt64) else 900000) -
+      (if (if (200000 : UInt64) < 900000 then (200000 : UInt64) else 900000) < 0 then
+        (if (200000 : UInt64) < 900000 then (200000 : UInt64) else 900000) else 0) = 200_000 := by
+    decide
+  have hF1' : Leg.set_lockedMm (legPtrAt (AccountView.dataPtr pfl) 0) (900_000 - _) sFc = .ok () sF1 :=
+    hFLk.symm ▸ hF1
+  have hF2' : (PortfolioHeader.sub_totalLockedMm (AccountView.dataPtr pfl) _) sF1 =
+      .ok (900_000 - 200_000) sF2 := hFLk.symm ▸ hF2
+  have hF3' : (Dex.sub_totalCapital (AccountView.dataPtr dex) _) sF2 =
+      .ok (5_900_000 - 200_000) sF3 := hFeeV.symm ▸ hF3
+  have hF4' : (Dex.sub_vaultBalance (AccountView.dataPtr dex) _) sF3 =
+      .ok (5_900_000 - 200_000) sF4 := hFeeV.symm ▸ hF4
+  have hCpi' : runLiqFeeCpi dex liqTok mint vault tokProg 6 255 _ sF4 = .ok () sFee :=
+    hFeeV.symm ▸ hCpiRun
+  apply step_ok hF1'
+  apply step_ok hF2'
+  apply step_ok hF3'
+  apply step_ok hF4'
+  apply step_ok hDecF4
+  apply step_ok hBumpF4
+  apply step_ok hCpi'
   apply if_true_ok (by decide)
-  apply step_ok (require_succeeds _ _ sFc (by decide))
-  apply step_ok (require_succeeds _ _ sFc (by decide))
-  apply step_ok hNext6Fc
-  apply step_ok hNext7Fc
+  apply step_ok (require_succeeds _ _ sFee (by decide))
+  apply step_ok (require_succeeds _ _ sFee (by decide))
+  apply step_ok hNext6Fee
+  apply step_ok hNext7Fee
   apply step_ok hNd7
   apply step_ok hNd8
   apply step_ok hSig8
@@ -165,8 +201,8 @@ private theorem handleLiquidateDsl_mode1_full_fwd
   apply step_ok hTDex
   apply step_ok hTOwn
   apply if_true_ok (by decide)
-  apply step_ok gOiF
-  apply step_ok (require_succeeds _ _ sFc (by decide))
+  apply step_ok gOiFee
+  apply step_ok (require_succeeds _ _ sFee (by decide))
   apply step_ok hAlloc
   apply step_ok gTSide
   apply step_ok (require_succeeds _ _ sAlloc (by decide))
@@ -183,7 +219,7 @@ private theorem handleLiquidateDsl_mode1_full_fwd
 private theorem handleLiquidateDsl_mode1_part_fwd
     {input dex mkt pfl liqTok mint vault tokProg pid liqPfl liqOwner mktArr fc : Ptr}
     {ix : LeanSVM.ByteSlice}
-    {sPre sClk sSet sFc1 sFc sAlloc sTSet sCr sDeb sPost : SvmState}
+    {sPre sClk sSet sFc1 sFc sF1 sF2 sF3 sF4 sFee sAlloc sTSet sCr sDeb sPost : SvmState}
     (hUnp : unpackLiq7Flat input sPre = .ok (dex, mkt, pfl, liqTok, mint, vault, tokProg, ix, pid) sPre)
     (hNum : Input.numAccounts input sPre = .ok 9 sPre)
     (hMode : loadOptU8 ix.ptr ix.len 1 sPre = .ok 1 sPre)
@@ -222,14 +258,14 @@ private theorem handleLiquidateDsl_mode1_part_fwd
     (hFresh : checkAllLegsFreshLoop (AccountView.dataPtr pfl) fc 2 0 false sFc = .ok () sFc)
     (hAdd1 : checkedAdd64 0 900_000 sFc = .ok 900_000 sFc)
     (hAdd2 : checkedAdd64 900_000 0 sFc = .ok 900_000 sFc)
+    (hAddPost : checkedAdd64 850_000 0 sFc = .ok 850_000 sFc)
     (gMarkF : Market.get_markPrice (AccountView.dataPtr mkt) sFc = .ok 10_000_000 sFc)
     (gEffF : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG 500_000 sFc = .ok 500_000 sFc)
     (gNotF : Math.mulDiv64Ceil 500_000 10_000_000 POS_SCALE sFc = .ok 5_000_000 sFc)
-    (gFeeF : Market.get_liqFeeBps (AccountView.dataPtr mkt) sFc = .ok 0 sFc)
-    (gMaxF : Math.mulDiv64 5_000_000 0 BPS_DEN sFc = .ok 0 sFc)
+    (gFeeF : Market.get_liqFeeBps (AccountView.dataPtr mkt) sFc = .ok 100 sFc)
+    (gMaxF : Math.mulDiv64 5_000_000 100 BPS_DEN sFc = .ok 50_000 sFc)
     (gMinF : Market.get_minMm (AccountView.dataPtr mkt) sFc = .ok 100 sFc)
     (gMmBF : Market.get_mmBps (AccountView.dataPtr mkt) sFc = .ok 500 sFc)
-    (gOiF : Market.get_oiLong (AccountView.dataPtr mkt) sFc = .ok 2_000_000 sFc)
     (gOiLoadF : loadU64 (AccountView.dataPtr mkt)
       (if (SIDE_LONG == SIDE_LONG) = true then Market.oiLongOff else Market.oiShortOff) sFc =
       .ok 2_000_000 sFc)
@@ -240,21 +276,33 @@ private theorem handleLiquidateDsl_mode1_part_fwd
     (gRemCap : legCloseCap 1_500_000 2_000_000 2_000_000 sFc = .ok 1_500_000 sFc)
     (gRemMm : computeMarginWithAdlFloor 1_500_000 2_000_000 2_000_000 10_000_000 500 100 sFc =
       .ok 750_000 sFc)
-    (hNext6Fc : AccountView.nextCursor tokProg sFc = .ok liqPfl sFc)
-    (hNext7Fc : AccountView.nextCursor liqPfl sFc = .ok liqOwner sFc)
-    (hNd7 : AccountView.requireNonDup liqPfl PErr.aliasedAccounts sFc = .ok () sFc)
-    (hNd8 : AccountView.requireNonDup liqOwner PErr.aliasedAccounts sFc = .ok () sFc)
-    (hSig8 : (AccountView.requireSigner liqOwner) sFc = .ok () sFc)
-    (hWr7 : (AccountView.requireWritable liqPfl) sFc = .ok () sFc)
+    (hF1 : Leg.set_lockedMm (legPtrAt (AccountView.dataPtr pfl) 0) (900_000 - 50_000) sFc =
+      .ok () sF1)
+    (hF2 : (PortfolioHeader.sub_totalLockedMm (AccountView.dataPtr pfl) 50_000) sF1 =
+      .ok (900_000 - 50_000) sF2)
+    (hF3 : (Dex.sub_totalCapital (AccountView.dataPtr dex) 50_000) sF2 =
+      .ok (5_900_000 - 50_000) sF3)
+    (hF4 : (Dex.sub_vaultBalance (AccountView.dataPtr dex) 50_000) sF3 =
+      .ok (5_900_000 - 50_000) sF4)
+    (hDecF4 : Dex.get_decimals (AccountView.dataPtr dex) sF4 = .ok 6 sF4)
+    (hBumpF4 : Dex.get_vaultBump (AccountView.dataPtr dex) sF4 = .ok 255 sF4)
+    (hCpiRun : runLiqFeeCpi dex liqTok mint vault tokProg 6 255 50_000 sF4 = .ok () sFee)
+    (hNext6Fee : AccountView.nextCursor tokProg sFee = .ok liqPfl sFee)
+    (hNext7Fee : AccountView.nextCursor liqPfl sFee = .ok liqOwner sFee)
+    (hNd7 : AccountView.requireNonDup liqPfl PErr.aliasedAccounts sFee = .ok () sFee)
+    (hNd8 : AccountView.requireNonDup liqOwner PErr.aliasedAccounts sFee = .ok () sFee)
+    (hSig8 : (AccountView.requireSigner liqOwner) sFee = .ok () sFee)
+    (hWr7 : (AccountView.requireWritable liqPfl) sFee = .ok () sFee)
     (hNe27 : requireKeyNe (AccountView.keyPtr pfl) (AccountView.keyPtr liqPfl)
-      PErr.aliasedAccounts sFc = .ok () sFc)
-    (hOwnMag7 : checkOwnedMagic liqPfl pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic sFc =
-      .ok () sFc)
+      PErr.aliasedAccounts sFee = .ok () sFee)
+    (hOwnMag7 : checkOwnedMagic liqPfl pid PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic sFee =
+      .ok () sFee)
     (hTDex : PortfolioHeader.require_dex (AccountView.dataPtr liqPfl) (AccountView.keyPtr dex)
-      PErr.dexMismatch sFc = .ok () sFc)
+      PErr.dexMismatch sFee = .ok () sFee)
     (hTOwn : PortfolioHeader.require_owner (AccountView.dataPtr liqPfl) (AccountView.keyPtr liqOwner)
-      PErr.ownerMismatch sFc = .ok () sFc)
-    (hAlloc : findOrAllocLegSlot (AccountView.dataPtr liqPfl) (AccountView.keyPtr mkt) 0 sFc =
+      PErr.ownerMismatch sFee = .ok () sFee)
+    (gOiFee : Market.get_oiLong (AccountView.dataPtr mkt) sFee = .ok 2_000_000 sFee)
+    (hAlloc : findOrAllocLegSlot (AccountView.dataPtr liqPfl) (AccountView.keyPtr mkt) 0 sFee =
       .ok 0 sAlloc)
     (gTSide : Leg.get_side (legPtrAt (AccountView.dataPtr liqPfl) 0) sAlloc = .ok SIDE_FLAT sAlloc)
     (hTSet : settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt)
@@ -315,8 +363,8 @@ private theorem handleLiquidateDsl_mode1_part_fwd
       ((0 : UInt64) == 0 && (900000 : UInt64) == 0) || (500000 : UInt64) == 0 ||
       decide ((500000 : UInt64) ≥ 2000000)) = true then (2000000 : UInt64) else 500000) =
       1_500_000 := by decide
-  have hPA : (900_000 : UInt64) - (if (0 : UInt64) < 900_000 then 0 else 900_000) = 900_000 := by
-    decide
+  have hPA : (900_000 : UInt64) - (if (50_000 : UInt64) < 900_000 then 50_000 else 900_000) =
+      850_000 := by decide
   have gEffF' : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG _ sFc = .ok 500_000 sFc :=
     hRc.symm ▸ gEffF
   apply step_ok gEffF'
@@ -330,18 +378,43 @@ private theorem handleLiquidateDsl_mode1_part_fwd
   apply step_ok gRawLoadF
   have gRemEff' : effQtyCeil _ 2_000_000 2_000_000 sFc = .ok 1_500_000 sFc := hRem.symm ▸ gRemEff
   have gRemCap' : legCloseCap _ 2_000_000 2_000_000 sFc = .ok 1_500_000 sFc := hRem.symm ▸ gRemCap
-  have hAdd2' : checkedAdd64 _ 0 sFc = .ok 900_000 sFc := hPA.symm ▸ hAdd2
+  have hAddPost' : checkedAdd64 _ 0 sFc = .ok 850_000 sFc := hPA.symm ▸ hAddPost
   apply step_ok gRemEff'
   apply step_ok gRemCap'
   apply step_ok gRemMm
-  apply step_ok hAdd2'
+  apply step_ok hAddPost'
   apply step_ok (require_succeeds _ _ sFc (by decide))
+  apply if_pos_ok (by decide)
   apply if_neg_ok (by decide)
+  apply if_pos_ok (by decide)
+  have hFeeV : (if (50000 : UInt64) < 900000 then (50000 : UInt64) else 900000) = 50_000 := by
+    decide
+  have hFLk : (if (50000 : UInt64) < 900000 then (50000 : UInt64) else 900000) -
+      (if (if (50000 : UInt64) < 900000 then (50000 : UInt64) else 900000) < 0 then
+        (if (50000 : UInt64) < 900000 then (50000 : UInt64) else 900000) else 0) = 50_000 := by
+    decide
+  have hF1' : Leg.set_lockedMm (legPtrAt (AccountView.dataPtr pfl) 0) (900_000 - _) sFc = .ok () sF1 :=
+    hFLk.symm ▸ hF1
+  have hF2' : (PortfolioHeader.sub_totalLockedMm (AccountView.dataPtr pfl) _) sF1 =
+      .ok (900_000 - 50_000) sF2 := hFLk.symm ▸ hF2
+  have hF3' : (Dex.sub_totalCapital (AccountView.dataPtr dex) _) sF2 =
+      .ok (5_900_000 - 50_000) sF3 := hFeeV.symm ▸ hF3
+  have hF4' : (Dex.sub_vaultBalance (AccountView.dataPtr dex) _) sF3 =
+      .ok (5_900_000 - 50_000) sF4 := hFeeV.symm ▸ hF4
+  have hCpi' : runLiqFeeCpi dex liqTok mint vault tokProg 6 255 _ sF4 = .ok () sFee :=
+    hFeeV.symm ▸ hCpiRun
+  apply step_ok hF1'
+  apply step_ok hF2'
+  apply step_ok hF3'
+  apply step_ok hF4'
+  apply step_ok hDecF4
+  apply step_ok hBumpF4
+  apply step_ok hCpi'
   apply if_true_ok (by decide)
-  apply step_ok (require_succeeds _ _ sFc (by decide))
-  apply step_ok (require_succeeds _ _ sFc (by decide))
-  apply step_ok hNext6Fc
-  apply step_ok hNext7Fc
+  apply step_ok (require_succeeds _ _ sFee (by decide))
+  apply step_ok (require_succeeds _ _ sFee (by decide))
+  apply step_ok hNext6Fee
+  apply step_ok hNext7Fee
   apply step_ok hNd7
   apply step_ok hNd8
   apply step_ok hSig8
@@ -351,8 +424,8 @@ private theorem handleLiquidateDsl_mode1_part_fwd
   apply step_ok hTDex
   apply step_ok hTOwn
   apply if_true_ok (by decide)
-  apply step_ok gOiF
-  apply step_ok (require_succeeds _ _ sFc (by decide))
+  apply step_ok gOiFee
+  apply step_ok (require_succeeds _ _ sFee (by decide))
   apply step_ok hAlloc
   apply step_ok gTSide
   apply step_ok (require_succeeds _ _ sAlloc (by decide))
@@ -373,23 +446,26 @@ private theorem liq1_stage3_close (reqQty q : UInt64)
     (hCtxVicCr :
       let b := S.slots
       Ctx sCr sCr (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (legPtrAt (b.dataPtr 2) 0)
-        (Dex.readBytes liq1DexAcct.data) liq1M1 liq1H1 liq1L1)
+        (liq1DFee q) liq1M1 (liq1HFee q) (liq1LFee q))
     (hRoomCr : StackRoom sCr 350)
-    (hCrMso0127 : MemStackOr S.slots.sPre sCr (S.slots.inDirtyDataSlots [0, 1, 2, 7]))
+    (hCrMso : MemStackOr S.slots.sPre sCr
+      (fun x => S.slots.inDirtyDataSlots [0, 1, 2, 7] x ∨ S.slots.inDirtySlots [5, 3] x))
     (hTakRawCr : (Leg.read sCr (legPtrAt (S.slots.dataPtr 7) 0)).rawBasis = q) :
     let b := S.slots
+    let dData := b.dataPtr 0
     let mData := b.dataPtr 1
     let fData := b.dataPtr 2
     let lData := b.dataPtr 7
     ∃ sDeb sPost,
       debitLegRaw mData fData 0 q 2 sCr = .ok () sDeb ∧
       freeLegIfEmpty fData 0 sDeb = .ok () sPost ∧
-      MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2, 7]) ∧
+      MemStackOr b.sPre sPost
+        (fun x => b.inDirtyDataSlots [0, 1, 2, 7] x ∨ b.inDirtySlots [5, 3] x) ∧
+      (Dex.read sPost dData).vaultBalance = 5_900_000 - liq1Fee q ∧
       (Leg.read sPost (legPtrAt fData 0)).rawBasis = 2_000_000 - q ∧
       (Leg.read sPost (legPtrAt lData 0)).rawBasis = q := by
   let b := S.slots
-  obtain ⟨_, hSzM, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hActL, _⟩ :=
-    liq0_data_props
+  obtain ⟨hSzM, _, _, _, _, _, _, _, _, _, _, _, _, _, hActL, _⟩ := liq1_mkt_props
   obtain ⟨hSzD, _, hSzP, hSzL, _⟩ := liq1_data_props
   have hQCase : q = 2_000_000 ∨ q = 500_000 := hCase.elim (fun h => .inl h.2) (fun h => .inr h.2)
   obtain ⟨_, _, _, hFit3, _, _, hDebRaw⟩ := liq1_sync_fits q hQCase
@@ -411,7 +487,7 @@ private theorem liq1_stage3_close (reqQty q : UInt64)
           omega)
   have hDisjML : spansDisjoint mData Market.size lData PflOff.size :=
     b.lift_disj_data (i := ⟨1, by decide⟩) (j := ⟨7, by decide⟩) (by decide) rfl rfl
-      (by change Market.size.toNat ≤ mkLiqMktAcct.data.size
+      (by change Market.size.toNat ≤ mkLiq1MktAcct.data.size
           omega)
       (by change PflOff.size.toNat ≤ liqTakPflAcct.data.size
           omega)
@@ -429,10 +505,23 @@ private theorem liq1_stage3_close (reqQty q : UInt64)
   obtain ⟨sDeb, hDeb, _, hCtxDeb⟩ := debitLegRaw_fwd hPf (i := 0) (by decide) 2 q hCtxVicCr
     (hRoomCr.mono (by decide))
     (fun _ => by
+      have hActL' : liq1M0.activeLegs = 1 := hActL
       change 1 ≤ (liq1M0.activeLegs + 1).toNat
-      rw [hActL]
+      rw [hActL']
       decide) hFit3
   obtain ⟨sPost, hFree, hRel⟩ := freeLegIfEmpty_fwd hPf 0 (by decide) sDeb
+  have hDexVbPost : (Dex.read sPost dData).vaultBalance = 5_900_000 - liq1Fee q := by
+    have hEqD : Dex.read sPost dData = Dex.read sDeb dData :=
+      Dex.read_eq_of_mem_agree hPf.vd fun x hx =>
+        (hRel.memory x fun hInF =>
+          not_inSpan_of_spansDisjoint hPf.dp (leg_in_pfl hPf (by decide) hInF) hx).symm
+    rw [hEqD, hCtxDeb.rd]
+    have hV : (liq1DFee q).vaultBalance = liq1D0.vaultBalance - liq1Fee q := by
+      unfold liq1DFee
+      generalize liq1D0 = D
+      rfl
+    have hD0Vb : liq1D0.vaultBalance = 5_900_000 := liq1_dex_fee_props.2.1
+    rw [hV, hD0Vb]
   have hVicRawPost : (Leg.read sPost (legPtrAt fData 0)).rawBasis = 2_000_000 - q := by
     by_cases hr : Kernels.Specs.releasable (Leg.read sDeb (legPtrAt fData 0))
     · rw [hRel.clear hr]
@@ -441,22 +530,25 @@ private theorem liq1_stage3_close (reqQty q : UInt64)
       exact hZero.symm
     · rw [hRel.keep hr, hCtxDeb.rl]
       exact hDebRaw
-  have hPostMso : MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2, 7]) := by
-    have hDebW : MemStackOr sCr sDeb (b.inDirtyDataSlots [0, 1, 2, 7]) :=
-      hCtxDeb.w.weaken fun _ hx => by
+  have hPostMso : MemStackOr b.sPre sPost
+      (fun x => b.inDirtyDataSlots [0, 1, 2, 7] x ∨ b.inDirtySlots [5, 3] x) := by
+    have hDebW : MemStackOr sCr sDeb
+        (fun x => b.inDirtyDataSlots [0, 1, 2, 7] x ∨ b.inDirtySlots [5, 3] x) :=
+      hCtxDeb.w.weaken fun _ hx => Or.inl (by
         obtain ⟨j, hj, hNd, hIn⟩ := hWallSub012 _ hx
         exact ⟨j, by simp only [List.mem_cons, List.not_mem_nil, or_false] at hj ⊢
-                     omega, hNd, hIn⟩
-    have hRelW : MemStackOr sDeb sPost (b.inDirtyDataSlots [0, 1, 2, 7]) := fun x hx =>
-      hRel.memory x fun hInL => hx (.inr ⟨⟨2, by decide⟩, by simp, rfl, by
+                     omega, hNd, hIn⟩)
+    have hRelW : MemStackOr sDeb sPost
+        (fun x => b.inDirtyDataSlots [0, 1, 2, 7] x ∨ b.inDirtySlots [5, 3] x) := fun x hx =>
+      hRel.memory x fun hInL => hx (.inr (.inl ⟨⟨2, by decide⟩, by simp, rfl, by
         have hInP := leg_in_pfl hPf (by decide) hInL
         unfold inSpan at hInP
         unfold inSpanNat
         change (b.dataPtr 2).toNat ≤ x.toNat ∧
           x.toNat < (b.dataPtr 2).toNat + (liq1PflAcct.data.size + ABI.maxPermittedDataIncrease.toNat)
         rw [hSzP]
-        omega⟩)
-    exact (hCrMso0127.trans_same hDebW).trans_same hRelW
+        omega⟩))
+    exact (hCrMso.trans_same hDebW).trans_same hRelW
   have hTakRawPost : (Leg.read sPost (legPtrAt lData 0)).rawBasis = q := by
     have hSpL0 := legSpanValid hVl (by decide : (0 : UInt64) < MAX_LEGS)
     have hEq1 : Leg.read sDeb (legPtrAt lData 0) = Leg.read sCr (legPtrAt lData 0) :=
@@ -478,7 +570,7 @@ private theorem liq1_stage3_close (reqQty q : UInt64)
           not_inSpan_of_spansDisjoint hDisjPL (leg_in_pfl hPfL (by decide) hx)
             (leg_in_pfl hPf (by decide) hInF)).symm
     rw [hEq2, hEq1, hTakRawCr]
-  exact ⟨sDeb, sPost, hDeb, hFree, hPostMso, hVicRawPost, hTakRawPost⟩
+  exact ⟨sDeb, sPost, hDeb, hFree, hPostMso, hDexVbPost, hVicRawPost, hTakRawPost⟩
 
 private theorem liq1_exec (reqQty q : UInt64)
     (hCase : (reqQty = 0 ∧ q = 2_000_000) ∨ (reqQty = 500_000 ∧ q = 500_000))
@@ -486,29 +578,35 @@ private theorem liq1_exec (reqQty q : UInt64)
     let b := S.slots
     ∃ sPost,
       Percolator.Core.dispatch ACC_MEM_LO b.sPre = .ok () sPost ∧
-      MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2, 7]) ∧
+      MemStackOr b.sPre sPost
+        (fun x => b.inDirtyDataSlots [0, 1, 2, 7] x ∨ b.inDirtySlots [5, 3] x) ∧
+      (Dex.read sPost (b.dataPtr 0)).vaultBalance = 5_900_000 - liq1Fee q ∧
       (Leg.read sPost (legPtrAt (b.dataPtr 2) 0)).rawBasis = 2_000_000 - q ∧
       (Leg.read sPost (legPtrAt (b.dataPtr 7) 0)).rawBasis = q := by
   let b := S.slots
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, hMark, _, _, _, hMmB, hFeeB, hOiL, _, hRawL, _, _, _,
-    _, _, _, hMinMm, _, _⟩ := liq0_data_props
+  obtain ⟨_, _, _, _, _, hMark, _, _, _, hMmB, hFeeB, hOiL, hRawL, _, _, hMinMm⟩ := liq1_mkt_props
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hLSide, _, _, _, hLRaw, _⟩ := liq1_data_props
   obtain ⟨_, _, _, _, hL1Mm, _, _, hL1Lock, hL1Pnl, _, hH1Cap⟩ := liq1_vic_props
   let dData := b.dataPtr 0
   let mData := b.dataPtr 1
   let fData := b.dataPtr 2
-  obtain ⟨sClk, sSet, hStDsl, hCust, hClk, hOrac, hFind0, hReqMkt, hSet, hCtxClk, hCtxSet, hSpSet⟩ :=
-    liq1_stage1_settle reqQty q hCase S
+  obtain ⟨sClk, sSet, hStDsl, hCust, hClk, hOrac, hFind0, hReqMkt, hSet, hCtxClk, hCtxSet,
+    hSpSet, hPlainSet⟩ := liq1_stage1_settle reqQty q hCase S
   obtain ⟨sFc1, sFc, hAlloc8, hStoreMkt, hNext6, hNext7, hAlloc40, hStore5,
-    hFreshVic, hCtxFc, hSpFc, hFcNe, hFc0, hFc1, hFc2, hArr0, hFcMso0127,
-    hNext6Fc, hNext7Fc, hNd7, hNd8, hSig8, hWr7, hNe27, hOwnMag7, hTDex, hTOwn⟩ :=
-    liq1_stage2a_fresh reqQty (hCase.elim (fun h => .inl h.1) (fun h => .inr h.1)) S hCtxSet hSpSet
-  obtain ⟨sAlloc, sTSet, sCr, hAlloc, gTSide, hTSet, hCr, hImTak, hCtxVicCr, hRoomCr,
-    hCrMso0127, hTakRawCr⟩ :=
-    liq1_stage2b_taker reqQty q hCase S hSpSet hCtxFc hSpFc hFcNe hFc0 hFc1 hFc2 hArr0 hFcMso0127
-  obtain ⟨sDeb, sPost, hDeb, hFree, hPostMso, hVicRawPost, hTakRawPost⟩ :=
-    liq1_stage3_close reqQty q hCase S hCtxVicCr hRoomCr hCrMso0127 hTakRawCr
-  refine ⟨sPost, ?_, hPostMso, hVicRawPost, hTakRawPost⟩
+    hFreshVic, hCtxFc, hPlainFc, hSpFc, hFcNe, hFc0, hFc1, hFc2, hArr0, hFcMso0127⟩ :=
+    liq1_stage2a_fresh reqQty (hCase.elim (fun h => .inl h.1) (fun h => .inr h.1)) S
+      hCtxSet hSpSet hPlainSet
+  obtain ⟨sF1, sF2, sF3, sF4, sFee, hF1, hF2, hF3, hF4, hDecF4, hBumpF4, hCpiRun,
+    hDexFee, hMktFee, hPflFee, hLegFee, hHTFee, hLTFee, hTakZeroFee, hSpFee,
+    hFc0Fee, hFc1Fee, hFc2Fee, hArr0Fee, hFeeMso⟩ :=
+    liq1_stage_fee reqQty q hCase S hSpSet hCtxFc hPlainFc hSpFc hFc0 hFc1 hFc2 hArr0 hFcMso0127
+  obtain ⟨sAlloc, sTSet, sCr, hNext6Fee, hNext7Fee, hNd7, hNd8, hSig8, hWr7, hNe27, hOwnMag7,
+    hTDex, hTOwn, hAlloc, gTSide, hTSet, hCr, hImTak, hCtxVicCr, hRoomCr, hCrMso, hTakRawCr⟩ :=
+    liq1_stage2b_taker reqQty q hCase S hSpSet hDexFee hMktFee hPflFee hLegFee hHTFee hLTFee
+      hTakZeroFee hSpFee hFcNe hFc0Fee hFc1Fee hFc2Fee hArr0Fee hFeeMso
+  obtain ⟨sDeb, sPost, hDeb, hFree, hPostMso, hDexVbPost, hVicRawPost, hTakRawPost⟩ :=
+    liq1_stage3_close reqQty q hCase S hCtxVicCr hRoomCr hCrMso hTakRawCr
+  refine ⟨sPost, ?_, hPostMso, hDexVbPost, hVicRawPost, hTakRawPost⟩
   have hIxSz : (liquidateIx 1 reqQty).size = 10 := by
     rcases hCase with ⟨rfl, _⟩ | ⟨rfl, _⟩
     all_goals decide
@@ -534,42 +632,58 @@ private theorem liq1_exec (reqQty q : UInt64)
     rwa [hReadIx] at hL
   have gSide0 : Leg.get_side (legPtrAt fData 0) sClk = .ok SIDE_LONG sClk := by
     change SvmStep.ok (Leg.read sClk (legPtrAt fData 0)).side sClk = _
-    rw [hCtxClk.rl, hLSide]
+    rw [hCtxClk.rl]
+    exact congrArg (SvmStep.ok · sClk) hLSide
   have gRaw0 : Leg.get_rawBasis (legPtrAt fData 0) sClk = .ok 2_000_000 sClk := by
     change SvmStep.ok (Leg.read sClk (legPtrAt fData 0)).rawBasis sClk = _
-    rw [hCtxClk.rl, hLRaw]
+    rw [hCtxClk.rl]
+    exact congrArg (SvmStep.ok · sClk) hLRaw
   have gOi0 : loadU64 mData
       (if (SIDE_LONG == SIDE_LONG) = true then Market.oiLongOff else Market.oiShortOff) sClk =
       .ok 2_000_000 sClk := by
     rw [ite_eq_left (by decide)]
     change SvmStep.ok (Market.read sClk mData).oiLong sClk = _
-    rw [hCtxClk.rm, hOiL]
+    rw [hCtxClk.rm]
+    exact congrArg (SvmStep.ok · sClk) hOiL
   have hSet' : settleAndRefreshLeg dData mData fData 0 2 ((1 : UInt8) == 0) sClk = .ok 0 sSet := hSet
   have gCapS : PortfolioHeader.get_capital fData sSet = .ok 0 sSet := by
     change SvmStep.ok (PortfolioHeader.read sSet fData).capital sSet = _
-    rw [hCtxSet.rh, hH1Cap]
+    rw [hCtxSet.rh]
+    exact congrArg (SvmStep.ok · sSet) hH1Cap.1
   have gLkS : Leg.get_lockedMm (legPtrAt fData 0) sSet = .ok 900_000 sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).lockedMm sSet = _
-    rw [hCtxSet.rl, hL1Lock]
+    rw [hCtxSet.rl]
+    exact congrArg (SvmStep.ok · sSet) hL1Lock
   have gMmS : Leg.get_cachedMm (legPtrAt fData 0) sSet = .ok 1_000_000 sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).cachedMm sSet = _
-    rw [hCtxSet.rl, hL1Mm]
+    rw [hCtxSet.rl]
+    exact congrArg (SvmStep.ok · sSet) hL1Mm
   have gPnlS : Leg.get_posPnl (legPtrAt fData 0) sSet = .ok 0 sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).posPnl sSet = _
-    rw [hCtxSet.rl, hL1Pnl]
+    rw [hCtxSet.rl]
+    exact congrArg (SvmStep.ok · sSet) hL1Pnl
   have hAdd1 : checkedAdd64 0 900_000 sFc = .ok 900_000 sFc :=
     checkedAdd64_succeeds 0 900_000 sFc (by decide)
   have hAdd2 : checkedAdd64 900_000 0 sFc = .ok 900_000 sFc :=
     checkedAdd64_succeeds 900_000 0 sFc (by decide)
+  have hAddPost : checkedAdd64 850_000 0 sFc = .ok 850_000 sFc :=
+    checkedAdd64_succeeds 850_000 0 sFc (by decide)
   have gMarkF : Market.get_markPrice mData sFc = .ok 10_000_000 sFc := by
     change SvmStep.ok (Market.read sFc mData).markPrice sFc = _
-    rw [hCtxFc.rm, hMark]
-  have gFeeF : Market.get_liqFeeBps mData sFc = .ok 0 sFc := by
+    rw [hCtxFc.rm]
+    exact congrArg (SvmStep.ok · sFc) hMark
+  have gFeeF : Market.get_liqFeeBps mData sFc = .ok 100 sFc := by
     change SvmStep.ok (Market.read sFc mData).liqFeeBps sFc = _
-    rw [hCtxFc.rm, hFeeB]
+    rw [hCtxFc.rm]
+    exact congrArg (SvmStep.ok · sFc) hFeeB
   have gOiF : Market.get_oiLong mData sFc = .ok 2_000_000 sFc := by
     change SvmStep.ok (Market.read sFc mData).oiLong sFc = _
-    rw [hCtxFc.rm, hOiL]
+    rw [hCtxFc.rm]
+    exact congrArg (SvmStep.ok · sFc) hOiL
+  have gOiFee : Market.get_oiLong mData sFee = .ok 2_000_000 sFee := by
+    change SvmStep.ok (Market.read sFee mData).oiLong sFee = _
+    rw [hMktFee]
+    exact congrArg (SvmStep.ok · sFee) hOiL
   have gOiLoadF : loadU64 mData
       (if (SIDE_LONG == SIDE_LONG) = true then Market.oiLongOff else Market.oiShortOff) sFc =
       .ok 2_000_000 sFc := by
@@ -580,19 +694,23 @@ private theorem liq1_exec (reqQty q : UInt64)
       .ok 2_000_000 sFc := by
     rw [ite_eq_left (by decide)]
     change SvmStep.ok (Market.read sFc mData).rawBasisLong sFc = _
-    rw [hCtxFc.rm, hRawL]
+    rw [hCtxFc.rm]
+    exact congrArg (SvmStep.ok · sFc) hRawL
   have gMinF : Market.get_minMm mData sFc = .ok 100 sFc := by
     change SvmStep.ok (Market.read sFc mData).minMm sFc = _
-    rw [hCtxFc.rm, hMinMm]
+    rw [hCtxFc.rm]
+    exact congrArg (SvmStep.ok · sFc) hMinMm
   have gMmBF : Market.get_mmBps mData sFc = .ok 500 sFc := by
     change SvmStep.ok (Market.read sFc mData).mmBps sFc = _
-    rw [hCtxFc.rm, hMmB]
+    rw [hCtxFc.rm]
+    exact congrArg (SvmStep.ok · sFc) hMmB
   have gEffF : sideEffQty mData SIDE_LONG q sFc = .ok q sFc := by
     unfold sideEffQty
     have gOi : loadU64 mData Market.oiLongOff sFc = .ok 2_000_000 sFc := gOiF
     have gR : loadU64 mData Market.rawBasisLongOff sFc = .ok 2_000_000 sFc := by
       change SvmStep.ok (Market.read sFc mData).rawBasisLong sFc = _
-      rw [hCtxFc.rm, hRawL]
+      rw [hCtxFc.rm]
+      exact congrArg (SvmStep.ok · sFc) hRawL
     rw [ite_eq_left (by decide), bind_ok gOi, ite_eq_left (by decide), bind_ok gR]
     rcases hCase with ⟨_, rfl⟩ | ⟨_, rfl⟩
     all_goals rfl
@@ -611,8 +729,8 @@ private theorem liq1_exec (reqQty q : UInt64)
       rw [bind_ok (require_succeeds _ _ sFc (by decide)), ite_eq_right (by decide),
         bind_ok hMd, ite_eq_left (by decide), ite_eq_left (by decide)]
       rfl
-  have gMaxF : Math.mulDiv64 (if q == 2_000_000 then 20_000_000 else 5_000_000) 0 BPS_DEN sFc =
-      .ok 0 sFc := by
+  have gMaxF : Math.mulDiv64 (if q == 2_000_000 then 20_000_000 else 5_000_000) 100 BPS_DEN sFc =
+      .ok (liq1Fee q) sFc := by
     rcases hCase with ⟨_, rfl⟩ | ⟨_, rfl⟩
     · exact (Math.mulDiv64_ok_iff ..).mpr ⟨by decide, by decide, rfl⟩
     · exact (Math.mulDiv64_ok_iff ..).mpr ⟨by decide, by decide, rfl⟩
@@ -653,13 +771,15 @@ private theorem liq1_exec (reqQty q : UInt64)
   rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · exact handleLiquidateDsl_mode1_full_fwd hUnp hNum hMode hReqQ hStDsl hCust hClk hOrac hFind0
       hReqMkt gSide0 gRaw0 gOi0 hSet' gCapS gLkS gMmS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hAlloc40
-      hStore5 hFreshVic hAdd1 hAdd2 gMarkF gEffF gNotF gFeeF gMaxF gOiF hNext6Fc hNext7Fc hNd7 hNd8
-      hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn hAlloc gTSide hTSet hCr hImTak hDeb hFree
+      hStore5 hFreshVic hAdd1 hAdd2 gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4 hDecF4 hBumpF4
+      hCpiRun hNext6Fee hNext7Fee hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn gOiFee
+      hAlloc gTSide hTSet hCr hImTak hDeb hFree
   · exact handleLiquidateDsl_mode1_part_fwd hUnp hNum hMode hReqQ hStDsl hCust hClk hOrac hFind0
       hReqMkt gSide0 gRaw0 gOi0 hSet' gCapS gLkS gMmS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hAlloc40
-      hStore5 hFreshVic hAdd1 hAdd2 gMarkF gEffF gNotF gFeeF gMaxF gMinF gMmBF gOiF gOiLoadF
-      gRawLoadF gRemEff gRemCap gRemMm hNext6Fc hNext7Fc hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex
-      hTOwn hAlloc gTSide hTSet hCr hImTak hDeb hFree
+      hStore5 hFreshVic hAdd1 hAdd2 hAddPost gMarkF gEffF gNotF gFeeF gMaxF gMinF gMmBF gOiLoadF
+      gRawLoadF gRemEff gRemCap gRemMm hF1 hF2 hF3 hF4 hDecF4 hBumpF4 hCpiRun hNext6Fee hNext7Fee
+      hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn gOiFee hAlloc gTSide hTSet hCr hImTak
+      hDeb hFree
 
 private theorem liq1_run_fwd (reqQty q : UInt64)
     (hCase : (reqQty = 0 ∧ q = 2_000_000) ∨ (reqQty = 500_000 ∧ q = 500_000))
@@ -669,21 +789,22 @@ private theorem liq1_run_fwd (reqQty q : UInt64)
       (runCore liq1Chain liqPid liq1Metas [liqTakOwnK] (liquidateIx 1 reqQty)).accts liqDexK = some d' ∧
       (runCore liq1Chain liqPid liq1Metas [liqTakOwnK] (liquidateIx 1 reqQty)).accts liqPflK = some p' ∧
       (runCore liq1Chain liqPid liq1Metas [liqTakOwnK] (liquidateIx 1 reqQty)).accts liqTakPflK = some lp' ∧
+      (Dex.readBytes d'.data).vaultBalance = 5_900_000 - liq1Fee q ∧
       (legAt p'.data 0).rawBasis = 2_000_000 - q ∧
       (legAt lp'.data 0).rawBasis = q := by
   let b := S.slots
   let fData := b.dataPtr 2
   let lData := b.dataPtr 7
   obtain ⟨hSzD, _, hSzP, hSzL, _⟩ := liq1_data_props
-  obtain ⟨sPost, hRun, hMso, hVicRawPost, hTakRawPost⟩ := liq1_exec reqQty q hCase S
+  obtain ⟨sPost, hRun, hMso, hDexVbPost, hVicRawPost, hTakRawPost⟩ := liq1_exec reqQty q hCase S
   have hFr : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
       ¬ b.inDirtyDataSlots [0, 1, 2, 7] x → ¬ b.inDirtySlots [5, 3] x → sPost.mem x = b.sPre.mem x :=
-    fun x hLo hN _ => hMso x fun hW => hW.elim
+    fun x hLo hN1 hN2 => hMso x fun hW => hW.elim
       (fun hSt => by
         have : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
         omega)
-      hN
-  obtain ⟨d', hD'Acc, _, _, _, _, _, _⟩ :=
+      (fun hDir => hDir.elim hN1 hN2)
+  obtain ⟨d', hD'Acc, _, _, _, _, hD'8, _⟩ :=
     commit_slot_readback b (j := ⟨0, by decide⟩) rfl (by decide) (S.metaWritable ⟨0, by decide⟩ rfl)
       liq1_vaultLive.1 (by change 0 < liq1DexAcct.data.size
                            rw [hSzD]
@@ -708,6 +829,16 @@ private theorem liq1_run_fwd (reqQty q : UInt64)
     unfold runCore executeChainTxn
     dsimp only
     rw [hRun']
+  have hDexOut : (Dex.readBytes d'.data).vaultBalance = 5_900_000 - liq1Fee q := by
+    have hEq : (Dex.readBytes d'.data).vaultBalance =
+        byteArrayReadU64 d'.data Dex.vaultBalanceOff.toNat := rfl
+    rw [hEq, hD'8 Dex.vaultBalanceOff.toNat (by
+      change Dex.vaultBalanceOff.toNat + 8 ≤ liq1DexAcct.data.size
+      rw [hSzD]
+      decide)]
+    have hOffEq : UInt64.ofNat Dex.vaultBalanceOff.toNat = Dex.vaultBalanceOff := rfl
+    rw [hOffEq]
+    exact hDexVbPost
   have hVicOut : (legAt p'.data 0).rawBasis = 2_000_000 - q := by
     rw [legAt0_rawBasis_eq, hP'8 192 (by change 192 + 8 ≤ liq1PflAcct.data.size
                                          rw [hSzP]
@@ -728,27 +859,41 @@ private theorem liq1_run_fwd (reqQty q : UInt64)
       rfl
     rw [hPtr]
     exact hTakRawPost
-  exact ⟨d', p', lp', hOk, hCommit ▸ hD'Acc, hCommit ▸ hP'Acc, hCommit ▸ hLP'Acc, hVicOut, hTakOut⟩
+  exact ⟨d', p', lp', hOk, hCommit ▸ hD'Acc, hCommit ▸ hP'Acc, hCommit ▸ hLP'Acc,
+    hDexOut, hVicOut, hTakOut⟩
 
 theorem liquidateMode1TakeoverAndPartialNV_proved : LiquidateMode1TakeoverAndPartialNV := by
+  have hD0Acc : liq1Chain.accts liqDexK = some liq1DexAcct := rfl
+  have hM0Acc : liq1Chain.accts liqMktK = some mkLiq1MktAcct := rfl
   have hP0Acc : liq1Chain.accts liqPflK = some liq1PflAcct := rfl
+  have hFeeBpsPos : 0 < (Market.readBytes mkLiq1MktAcct.data).liqFeeBps := by
+    rw [liq1_mkt_props.2.2.2.2.2.2.2.2.2.2.1]
+    decide
+  have hD0Vb : (Dex.readBytes liq1DexAcct.data).vaultBalance = 5_900_000 :=
+    liq1_dex_fee_props.2.1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hLRaw, _⟩ := liq1_data_props
-  obtain ⟨dFull, pFull, lpFull, hOkFull, hDFull, hPFull, hLPFull, hVicFull, hTakFull⟩ :=
+  obtain ⟨dFull, pFull, lpFull, hOkFull, hDFull, hPFull, hLPFull, hVbFull, hVicFull, hTakFull⟩ :=
     liq1_run_fwd 0 2_000_000 (.inl ⟨rfl, rfl⟩) liq1_setup_full
-  obtain ⟨_, pPart, lpPart, hOkPart, _, hPPart, hLPPart, hVicPart, hTakPart⟩ :=
+  obtain ⟨dPart, pPart, lpPart, hOkPart, hDPart, hPPart, hLPPart, hVbPart, hVicPart, hTakPart⟩ :=
     liq1_run_fwd 500_000 500_000 (.inr ⟨rfl, rfl⟩) liq1_setup_part
   have hMEq : liquidateMetas liqDexK liqMktK liqPflK liqDestK liqMintK liqVaultK splTokenProgId
       (some (liqTakPflK, liqTakOwnK)) = liq1Metas := rfl
   refine ⟨liq1Chain, liq1Chain, liqPid, liqDexK, liqMktK, liqPflK, liqDestK, liqMintK, liqVaultK,
-    liqTakPflK, liqTakOwnK, dFull, pFull, lpFull, liq1PflAcct, pPart, lpPart, ?_⟩
+    liqTakPflK, liqTakOwnK, liq1DexAcct, mkLiq1MktAcct, dFull, pFull, lpFull, liq1PflAcct,
+    dPart, pPart, lpPart, ?_⟩
   dsimp only
   rw [hMEq]
   exact ⟨liq1_setup_full, liq1_vaultLive, by decide,
+    hD0Acc, hM0Acc, hFeeBpsPos,
     hOkFull, hDFull, hPFull, hLPFull,
+    by rw [hVbFull, hD0Vb]
+       decide,
     hVicFull, by rw [hTakFull]
                  decide,
     liq1_setup_part, liq1_vaultLive, hP0Acc,
-    hOkPart, hPPart, hLPPart,
+    hOkPart, hDPart, hPPart, hLPPart,
+    by rw [hVbPart, hD0Vb]
+       decide,
     by rw [hVicPart]
        decide,
     by rw [hVicPart, hLRaw],

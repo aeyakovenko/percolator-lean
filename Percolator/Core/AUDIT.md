@@ -8,7 +8,7 @@ This audit guide documents the formally verified promises for **`Percolator.Core
   - [`Percolator/Core/Impl/VaultPayoutsDsl.lean`](Impl/VaultPayoutsDsl.lean) — Ops 9, 25, 21 (`withdrawInsuranceHandler`, `withdrawBufferHandler`, `claimRewardHandler`) on shared `Query.CpiUpdate2` `payoutHandler` + PDA `SplTransferCall` + `DslArith.pubkeyEq4`
   - [`Percolator/Core/Impl/Withdraw.lean`](Impl/Withdraw.lean) — Op 7 (`withdrawCollateralHandler`) on `VerifiedCpiHandler2` + `SplTransferCall` + pure margin/solvency specs
   - [`Percolator/Core/Impl/TradeDsl.lean`](Impl/TradeDsl.lean) — Op 10 (`handleRefreshLegDsl`) and Op 11 (`handleTradeDsl`) on `DslGenericEntry` + `DslLoop.SlotTable` + `DslArith` + `DslBranch` + `DslTrailAndMatcher` (`dup_of` role 5→3)
-  - [`Percolator/Core/Impl/LiquidateDsl.lean`](Impl/LiquidateDsl.lean) — Op 12 (`handleLiquidateDsl`) on `DslGenericEntry` + `DslLoop.SlotTable` (`liqPflLegsTable`) + `DslTrailAndMatcher` + `SplTransferCall`
+  - [`Percolator/Core/Impl/LiquidateDsl.lean`](Impl/LiquidateDsl.lean) — Op 12 (`handleLiquidateDsl`) wiring live DSL prefix/check/CPI helpers (`unpackLiq7Flat`, `checkLiqStateDsl`, `checkLiqCustodyDsl`, `runLiqFeeCpi`); 18 pure spec/plan helpers (`computeLiqPlan`, `computeMode0Market`, `liqPflLegsTable`, `liqFeeSplCall`, `liquidateDslEntry`, etc.) remain informational `DEAD IMPL` specs not yet lowered through `LowerTrace`
 - **Compiled Program Modules (remaining 9 live ops + dispatcher):**
   - [`Percolator/Core/Dispatch.lean`](Dispatch.lean), [`Percolator/Core/SimpleOps.lean`](SimpleOps.lean), [`Percolator/Core/VaultOps.lean`](VaultOps.lean), [`Percolator/Core/TradeAndLiqOps.lean`](TradeAndLiqOps.lean), [`Percolator/Core/Kernels.lean`](Kernels.lean)
 - **Audit Promises & Paired Non-Vacuity Witnesses (READ THIS — 44/44 promises, 21/21 live Core ops):**
@@ -53,10 +53,10 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
 |---|---:|---:|---:|---|
 | `Impl` (DSL specs) | `377` | `1,011` | `+634L` | Added `VaultPayoutsDsl` (Ops 9/25/21), `TradeDsl` (Ops 10/11), and `LiquidateDsl` (Op 12) |
 | `ProgImpl` (compiled ops) | `2,149` | `1,822` | **`-327L`** | Deleted hand-written Ops 9, 21, 25, and Op 12 `handleLiquidate` (`-195L`) |
-| `Audit` (statements + `*NV`) | `1,254` | `1,400` | `+146L` | Added `Audit/LiquidateDsl.lean` (`161L`, 3 promises + 3 `*NV` covering full & partial `#107` takeover) |
-| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.49x`** | **`-0.01x`** | `(Impl + Audit) / Impl = 1.49x` |
+| `Audit` (statements + `*NV`) | `1,254` | `1,438` | `+184L` | Added `Audit/LiquidateDsl.lean` (`207L`, 3 promises + 3 `*NV`: Mode 0 safety, Mode 1 full/partial `#107` takeover + fee cap + positive-fee `*NV`, `AgaveTxBounds` unsigned/aliased reject) |
+| `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.51x`** | `+0.01x` | `(Impl + Audit) / Impl = 1.51x` |
 | `SvmAud` (reached SDK) | `2,471` | `2,573` | `+102L` | Reached `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslTrailAndMatcher` |
-| `Proofs` | `14,924` | `25,405` | `+10,481L` | Added full Op 10/11/12 DSL proofs & `*NV` witnesses (`3,096` Proofs + `33` Audit theorems) |
+| `Proofs` | `14,924` | `28,645` | `+13,721L` | Added full Op 10/11/12 DSL proofs & `*NV` witnesses (`3,450` Proofs + `33` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`44/44`** | **`+3`** | **21/21 live Core ops** covered with 1-to-1 outer-`∃` `*NV` witnesses |
 
@@ -118,14 +118,14 @@ Porting Ops 9, 25, and 21 onto the shared `Query.CpiUpdate2` `payoutHandler` eli
 | **0, 2, 4, 5, 19** (`InitDex`, `CreateMarket`, `UpdateOracle`, `InitPortfolio`, `CloseAccount`) | [`Audit/AdminAndOracle.lean`](Audit/AdminAndOracle.lean) | 10 promises + 10 `*NV` | On-chain PDA vault init & Token-2022 guard, market creation & insolvency envelope, oracle auth + per-slot price/funding clamp, portfolio init, zero-state account close + rent reclaim. |
 | **13, 16, 17** (`ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`) | [`Audit/WindDown.lean`](Audit/WindDown.lean) | 6 promises + 6 `*NV` | Dead-leg clearing (including cap=0 dust sweep), wind-down resolution (`STATUS_RESOLVED`), and resolved pro-rata claim payout. |
 | **10, 11, 23** (`RefreshLeg`, `Trade`, `TradeWithMatcher`) | [`Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) | 6 promises + 6 `*NV` | Permissionless leg refresh, bilateral trade & IM/MM firewalls, external matcher CPI auth/bounds/header checks. |
-| **12** (`Liquidate`) | [`Audit/LiquidateDsl.lean`](Audit/LiquidateDsl.lean) | 3 promises + 3 `*NV` (`LiquidateRejectsInvalid`, `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial`) | **21/21 live Core ops covered:** Mode 0 bankruptcy waterfall + solvency, Mode 1 full & `#107` partial takeover + fee cap + taker IM + solvency, and invalid-liquidation rejection. |
+| **12** (`Liquidate`) | [`Audit/LiquidateDsl.lean`](Audit/LiquidateDsl.lean) | 3 promises + 3 `*NV` (`LiquidateRejectsInvalid`, `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial`) | **21/21 live Core ops covered:** Mode 0 (`ACTIVE`/`WINDDOWN` status, `oi ≤ rawBasis`, frozen rules, `DslLedger` solvency, non-increasing `vaultBalance`, 5-account frame), Mode 1 (full & `#107` partial remainder closeability/backing, victim debit & taker raw-basis credit, capped fee `min(liqMaxFeeNat, postAvail + fee)`, positive-fee `*NV`, taker IM, `DslLedger` solvency, 6-account frame), and `AgaveTxBounds` invalid-liquidation rejection (bad mode, non-active market, `liqTok = vault` alias, unsigned Mode 1 + unsigned/aliased `*NV`). |
 | **Dead (`1, 3, 15, 18, 20, ≥26`)** | `Dispatch.lean` + `TypedCertifiedCore.lean` | `dispatch_invalid_opcodes_err`, `certified_core_unknown_opcode_rejects` | Immediate abort with `PErr.invalidInstruction` (`123`). |
 
 ---
 
 ## Trusted Base, Axioms & Hygiene
 
-- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`32` theorems) and `Percolator.Core.Proofs.` (`1,835` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
+- **Pure-Kernel Axioms Only:** Every theorem in `Percolator.Core.Audit.` (`33` theorems) and `Percolator.Core.Proofs.` (`3,450` theorems) is verified by `LeanSVM.Verify.Hygiene.auditNamespace` in [`Percolator/Core/Check.lean`](Check.lean) to depend **strictly** on `[propext, Classical.choice, Quot.sound]`, with **0** `sorry`, **0** `admit`, **0** `native_decide`, **0** `bv_decide`, **0** `maxHeartbeats`, and **0** unconstrained existentials.
 - **Named Runtime / Chain Assumptions:**
   - `AgaveTxBounds` — Agave transaction wire layout & non-wrap bounds (`LocalTxSetup`).
   - `VaultLive` / `CpiPolicyAgave` / `defaultCpiHandler` — Classic SPL Token v1 transfer semantics (with Token-2022 accounting proven separately in `AbstractToken2022VaultCpi` + `PromiseToken2022Trace` under `CpiPolicyAgaveToken2022` and `Token2022NoOwnerEscalation`).
@@ -137,7 +137,7 @@ Porting Ops 9, 25, and 21 onto the shared `Query.CpiUpdate2` `payoutHandler` eli
 
 ## Honest Known Gaps
 
-1. **12 of 21 Core ops are still imperative (`ProgImpl = 2,078L`) and Op 12 (`Liquidate`) awaits `Audit/` wiring:** Ops `0, 2, 4, 5, 10, 11, 13, 16, 17, 19, 23` have full `Audit/` promises + `*NV` witnesses over real `Core.dispatch` (`20/21` live Core ops promised; Op 12 `Liquidate` is tracked in `Core-DSL-Op12`), but have not yet been migrated onto declarative `Impl/` DSL handlers. All 7 `VaultOps.lean` ops (`6, 7, 8, 9, 21, 24, 25`) are now 100% live `#128` DSL handlers.
+1. **9 of 21 Core ops are still imperative (`ProgImpl = 1,822L`); `21/21` live Core ops are promised (`44/44` promises & paired `*NV`):** Ops `0, 2, 4, 5, 13, 16, 17, 19, 23` have full `Audit/` promises + `*NV` witnesses over real `Core.dispatch` (`21/21` live Core ops covered), while all 7 `VaultOps.lean` ops (`6, 7, 8, 9, 21, 24, 25`), `SimpleOps` Ops `14, 22`, and `TradeDsl`/`LiquidateDsl` Ops `10, 11, 12` live in `Impl/`. For Op 12 (`Impl/LiquidateDsl.lean`), the live handler `handleLiquidateDsl` wires the DSL entry/check/CPI helpers (`unpackLiq7Flat`, `checkLiqStateDsl`, `checkLiqCustodyDsl`, `runLiqFeeCpi`), whereas the 18 pure spec/plan definitions (`computeLiqPlan`, `computeMode0Market`, `liqPflLegsTable`, `liqFeeSplCall`, `liquidateDslEntry`, etc.) remain informational `DEAD IMPL` specs not yet lowered through `LowerTrace`.
 2. **Op 22 `dsl_entry` elaboration budget:** Op 14 (`handleStartWindDown`) compiles directly via `dsl_entry`; Op 22 (`handleSetPortfolioMatcher`) stays on `unroll_handler` over `VerifiedHandlerEv` (`DeclEvent.silent`) because `dsl_entry` over 3-account `bindMatcherHandler` exceeds Lean's default 200k `whnf` heartbeat budget. Both get the full `-106 CU` win and exact `RefinesEv` refinement.
 3. **`Percolator/AuditChecker.lean` retirement:** `Core/Check.lean` uses repo-local `#core_audit_check` while `ProgImpl > 0`; retiring it onto upstream `LeanSVM.Svm.Checker` (`#audit_check`) awaits porting the remaining imperative ops.
 4. **Protocol-level gaps (`G1–G11`):** Full cross-opcode chain-level gaps (such as `Token2022HandlerPres` **G11**, `CheckedArtifact` external discharge **G6**, and abstract `CoreStep` refinement **G2**) remain tracked verbatim in [`PROOFS.md`](../../PROOFS.md) and [`AUDIT_CORE.md`](../../AUDIT_CORE.md).

@@ -88,15 +88,30 @@ def liq0Chain : Chain := WitnessAuto.mkChain 2 liq0Accts
 def liq0Metas : List TxAccMeta :=
   liquidateMetas liqDexK liqMktK liqPflK liqDestK liqMintK liqVaultK
 
+def mkLiq1MktAcct : ChainAcct :=
+  ⟨liqMktK, liqPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50] ++ List.replicate 12 0 ++
+    pubkeyToBytes liqDexK ++ List.replicate 32 0 ++
+    u64ToLeBytes 10_000_000 ++ u64ToLeBytes 1 ++ List.replicate 16 0 ++
+    u64ToLeBytes 10 ++ List.replicate 8 0 ++
+    u64ToLeBytes 1000 ++ u64ToLeBytes 500 ++ u64ToLeBytes 100 ++ List.replicate 56 0 ++
+    u64ToLeBytes 2_000_000 ++ u64ToLeBytes 2_000_000 ++
+    u64ToLeBytes 2_000_000 ++ u64ToLeBytes 2_000_000 ++
+    u64ToLeBytes ADL_ONE ++ u64ToLeBytes ADL_ONE ++
+    u64ToLeBytes K_ZERO ++ u64ToLeBytes K_ZERO ++ List.replicate 16 0 ++
+    u64ToLeBytes 1 ++ u64ToLeBytes 100 ++ List.replicate 160 0⟩⟩, false⟩
+
 def liq1DexAcct : ChainAcct := Core.Abi.mkDexAcct 5_900_000 5_900_000
 def liq1VaultAcct : ChainAcct := Core.Abi.mkTokAcct liqVaultK liqVaultK 5_900_000
 def liq1PflAcct : ChainAcct := mkLiqVicPflAcct 900_000 K_ZERO
 def liq1Accts : List ChainAcct :=
-  [liq1DexAcct, mkLiqMktAcct, liq1PflAcct, liq0DestAcct, Core.Abi.abiMintAcct,
+  [liq1DexAcct, mkLiq1MktAcct, liq1PflAcct, liq0DestAcct, Core.Abi.abiMintAcct,
    liq1VaultAcct, liqTakPflAcct, liqTakOwnAcct]
 def liq1Chain : Chain := WitnessAuto.mkChain 2 liq1Accts
 def liq1Metas : List TxAccMeta :=
   liquidateMetas liqDexK liqMktK liqPflK liqDestK liqMintK liqVaultK splTokenProgId
+    (some (liqTakPflK, liqTakOwnK))
+def liq1AliasMetas : List TxAccMeta :=
+  liquidateMetas liqDexK liqMktK liqPflK liqVaultK liqMintK liqVaultK splTokenProgId
     (some (liqTakPflK, liqTakOwnK))
 
 theorem liq0_setup :
@@ -114,6 +129,10 @@ theorem liq1_setup_part :
 theorem liq1_setup_rej :
     LocalTxSetup liq1Chain liq1Metas [] (liquidateIx 1 0) liqPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
+
+theorem liq1_bounds_alias :
+    AgaveTxBounds liq1Chain liq1AliasMetas [liqTakOwnK] (liquidateIx 1 0) :=
+  ⟨by decide, by decide +kernel, by decide +kernel⟩
 
 theorem liq0_vaultLive : VaultLive liq0Chain liq0Metas := by
   refine ⟨?_, ?_⟩
@@ -156,14 +175,21 @@ theorem liq1_vaultLive : VaultLive liq1Chain liq1Metas := by
 /-! ### 2. Guard Rejection Non-Vacuity (`LiquidateRejectsInvalidNV`) -/
 
 theorem liquidateRejectsInvalidNV_proved : LiquidateRejectsInvalidNV := by
-  refine ⟨liq1Chain, liqPid, liqDexK, liqMktK, liqPflK, liqDestK, liqMintK, liqVaultK,
-    liqTakPflK, liqTakOwnK, liq1_setup_rej, ?_⟩
-  exact liquidateRejectsInvalid_proved liq1Chain liqPid
+  have hUnsig := liquidateRejectsInvalid_proved liq1Chain liqPid
     ⟨liqDexK, true⟩ ⟨liqMktK, true⟩ ⟨liqPflK, true⟩ ⟨liqDestK, true⟩
     ⟨liqMintK, false⟩ ⟨liqVaultK, true⟩ ⟨splTokenProgId, false⟩
     [⟨liqTakPflK, true⟩, ⟨liqTakOwnK, false⟩] [] (liquidateIx 1 0)
-    liq1_setup_rej (by decide) (by decide)
+    liq1_setup_rej.bounds (by decide) (by decide)
     (.inr (.inr (.inr ⟨by decide, by decide, .inr (fun _ _ _ _ => by simp)⟩)))
+  have hAlias := liquidateRejectsInvalid_proved liq1Chain liqPid
+    ⟨liqDexK, true⟩ ⟨liqMktK, true⟩ ⟨liqPflK, true⟩ ⟨liqVaultK, true⟩
+    ⟨liqMintK, false⟩ ⟨liqVaultK, true⟩ ⟨splTokenProgId, false⟩
+    [⟨liqTakPflK, true⟩, ⟨liqTakOwnK, false⟩] [liqTakOwnK] (liquidateIx 1 0)
+    liq1_bounds_alias (by decide) (by decide)
+    (.inr (.inr (.inl rfl)))
+  exact ⟨liq1Chain, liqPid, liqDexK, liqMktK, liqPflK, liqDestK, liqMintK, liqVaultK,
+    liqTakPflK, liqTakOwnK, liq1_setup_rej.bounds, hUnsig.1, hUnsig.2,
+    liq1_bounds_alias, hAlias.1, hAlias.2⟩
 
 /-! ### 3. Shared Forward Execution Helpers -/
 

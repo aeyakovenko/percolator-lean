@@ -394,24 +394,69 @@ theorem mode1_nextCursor_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     exact h1.2
   exact hEq
 
+private theorem slot_ge_not_dirty {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {n : Nat}
+    (b : TxSlotBundle c ms sg ix pid n) {k : Nat} (hn : n ≤ k) (hk : k < ms.length)
+    (l : List Nat) {x : Ptr} (hx : (b.slotPtr k).toNat ≤ x.toNat) :
+    ACC_MEM_LO.toNat ≤ x.toNat ∧ ¬ b.inDirtySlots l x := by
+  have hl : b.specs.length = ms.length := txAccSpecs_length ..
+  have pk := b.validInput.accPtr_toNat (k := k) (by omega)
+  unfold TxSlotBundle.slotPtr at pk hx
+  refine ⟨by omega, ?_⟩
+  rintro ⟨i, -, hnd, hIn⟩
+  have hi : i.val < b.specs.length := by omega
+  have hSlot := b.validInput.slotsValid i.val hi
+  have info := b.slot_info hnd
+  have hNd : (b.specs[i.val]'hi).isDup = false := b.hNonDup i hnd
+  unfold ValidAccSlot at hSlot
+  simp only [hNd, Bool.false_eq_true, ↓reduceIte] at hSlot
+  have hlen : (b.specs[i.val]'hi).dataLen.toNat = (b.acct i).data.size := by
+    rw [hSlot.2.2.2.2.2.2.2.1.symm.trans info.2.2.2.2.2.2.1, UInt64.toNat_ofNat',
+      Nat.mod_eq_of_lt (by omega)]
+  have bound := accStride_bounds _ hSlot.2.2.2.2.2.2.2.2
+  have hStride : 88 + (b.acct i).data.size + ABI.maxPermittedDataIncrease.toNat ≤
+      (b.specs[i.val]'hi).stride.toNat := by
+    unfold SerializedAccSpec.stride
+    simp only [hNd, Bool.false_eq_true, ↓reduceIte]
+    dsimp only at bound
+    omega
+  have := b.validInput.accPtr_toNat (Nat.le_of_lt hi)
+  have mono := accOffsetNat_mono (accs := b.specs) (i := i.val + 1) (j := k) (by omega) (by omega)
+  rw [accOffsetNat_succ hi] at mono
+  unfold inSlotFull inSpanNat TxSlotBundle.slotPtr at hIn
+  omega
+
+private theorem nonDup_of_marker_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {n : Nat}
+    (b : TxSlotBundle c ms sg ix pid n) {k : Nat} (hk : k < b.specs.length)
+    (hMark : b.sPre.mem (b.slotPtr k) = ABI.nonDupMarker) :
+    (b.specs[k]'hk).isDup = false := by
+  have hSlot := b.validInput.slotsValid k hk
+  unfold ValidAccSlot at hSlot
+  cases hD : (b.specs[k]'hk).isDup with
+  | false => rfl
+  | true =>
+    simp only [hD, ↓reduceIte] at hSlot
+    exact absurd (hSlot.1.symm.trans hMark) hSlot.2
+
 theorem liquidateRejectsInvalid_proved : LiquidateRejectsInvalid := by
-  intro c pid dex mkt pfl liqTok mint vault tok rest sg ix ms S hPos hOp hBad
+  intro c pid dex mkt pfl liqTok mint vault tok rest sg ix ms hB hPos hOp hBad
   apply coreFail_of_no_ok_op12
   intro sPost hRun
-  have hH := dispatch_op12 S.bounds hOp hRun
+  have hH := dispatch_op12 hB hOp hRun
   rcases hBad with ⟨_, hBadMode⟩ | hNotAct | hAlias | ⟨_, hMode1, hM1Bad⟩
-  · obtain ⟨P, _⟩ := peel_liq_prefix S.bounds hH
+  · obtain ⟨P, _⟩ := peel_liq_prefix hB hH
     have hLe := P.hModeLe
     have : 1 < (byteArrayRead ix 1).toNat := UInt8.lt_iff_toNat_lt.mp hBadMode
     have : (byteArrayRead ix 1).toNat ≤ 1 := UInt8.le_iff_toNat_le.mp hLe
     omega
-  · obtain ⟨P, _⟩ := peel_liq_prefix S.bounds hH
+  · obtain ⟨P, _⟩ := peel_liq_prefix hB hH
     have hEq := P.hMs
     change dex :: mkt :: pfl :: liqTok :: mint :: vault :: tok :: rest = _ at hEq
     injection hEq with _ hEq
     injection hEq with hm _
     exact hNotAct (hm ▸ P.hLink.2.2.1)
-  · obtain ⟨P, _⟩ := peel_liq_prefix S.bounds hH
+  · obtain ⟨P, _⟩ := peel_liq_prefix hB hH
     have hEq := P.hMs
     change dex :: mkt :: pfl :: liqTok :: mint :: vault :: tok :: rest = _ at hEq
     injection hEq with _ hEq
@@ -421,14 +466,14 @@ theorem liquidateRejectsInvalid_proved : LiquidateRejectsInvalid := by
     injection hEq with _ hEq
     injection hEq with hv _
     exact P.hLink.2.2.2.2.2.1 (hl ▸ hv ▸ hAlias)
-  · obtain ⟨M⟩ := peel_to_mode S.bounds hH
+  · obtain ⟨M⟩ := peel_to_mode hB hH
     have hTail := M.hTail
     unfold liqModeTail at hTail
     simp only [hMode1, beq_self_eq_true, ↓reduceIte] at hTail
     obtain ⟨_, hTail⟩ := bind_require_ok hTail
     obtain ⟨hGe9, hTail⟩ := bind_require_ok hTail
     have hLenGe9 : 9 ≤ ms.length := by
-      have hBnd : ms.length ≤ MAX_TX_ACCOUNTS := S.count
+      have hBnd : ms.length ≤ MAX_TX_ACCOUNTS := hB.1
       have hN : (UInt64.ofNat ms.length).toNat = ms.length :=
         UInt64.toNat_ofNat_of_lt' (by
           have : MAX_TX_ACCOUNTS < UInt64.size := by decide
@@ -442,42 +487,144 @@ theorem liquidateRejectsInvalid_proved : LiquidateRejectsInvalid := by
     · rcases hM1Bad with hLt2 | hNoSig
       · exact absurd hLt2 (by simp)
       · have hNotIn : liqOwner.key ∉ sg := hNoSig liqPfl liqOwner tail rfl
-        have hN6 := mode1_nextCursor_eq M S.keys hLenGe9 ⟨6, by decide⟩ (by decide) (by decide)
-        have hN7 := mode1_nextCursor_eq M S.keys hLenGe9 ⟨7, by decide⟩ (by decide) (by decide)
+        let b := M.P.b
+        have hFrameSlots : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
+            ¬ b.inDirtySlots [0, 1, 2, 5, 3] x → M.sM.mem x = b.sPre.mem x := fun x hLo hN =>
+          M.hFrame x hLo
+            (fun hD => hN (b.inDirtyDataSlots_sub_inDirtySlots (by
+              obtain ⟨i, hi, hNd, hIn⟩ := hD
+              exact ⟨i, by simp only [List.mem_cons, List.not_mem_nil, or_false] at hi ⊢
+                           omega, hNd, hIn⟩)))
+            (fun ⟨i, hi, hNd, hIn⟩ => hN ⟨i, by simp only [List.mem_cons, List.not_mem_nil, or_false] at hi ⊢
+                                                omega, hNd, hIn⟩)
+        have hUnch6 : ∀ x, inSpanNat (b.slotPtr 6) 88 x → M.sM.mem x = b.sPre.mem x := fun x hx =>
+          slot_hdr_unchanged b (j := 6) (M.P.nd 6) (by decide) M.hFrame hx
+        have hInfo6 := b.slot_info (M.P.nd 6)
+        have hPre6 := b.validInput.nextCursor_at (k := 6) (by
+          rw [TxSlotBundle.specs, txAccSpecs_length]
+          omega)
+        have hN6 : AccountView.nextCursor (b.slotPtr 6) M.sM = .ok (b.slotPtr 7) M.sM := by
+          have hA8 : M.sM.readU8 (b.slotPtr 6) = b.sPre.readU8 (b.slotPtr 6) :=
+            hUnch6 (b.slotPtr 6) (by
+              unfold inSpanNat
+              omega)
+          have hA64 : M.sM.readU64 (b.slotPtr 6 + ABI.accDataLenOffset) =
+              b.sPre.readU64 (b.slotPtr 6 + ABI.accDataLenOffset) := by
+            have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+            have h6Lo : (b.slotPtr 6).toNat + 88 + (b.acct 6).data.size +
+                ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hInfo6.2.1
+            have hAdd : (b.slotPtr 6 + ABI.accDataLenOffset).toNat = (b.slotPtr 6).toNat + 80 :=
+              u64_add_toNat_noWrap (by omega)
+            exact readU64_eq_of_mem_agree (by omega) fun x hx =>
+              hUnch6 x (by
+                unfold inSpanNat at hx ⊢
+                omega)
+          have h1 := (nextCursor_ok_iff (b.slotPtr 6) (b.slotPtr 7) b.sPre b.sPre).mp hPre6
+          refine (nextCursor_ok_iff (b.slotPtr 6) (b.slotPtr 7) M.sM M.sM).mpr ⟨rfl, ?_⟩
+          rw [hA8, hA64]
+          exact h1.2
         obtain ⟨liqPflV, sN1, hC1, hTail⟩ := (bind_ok_iff ..).mp hTail
         have hEq1 := hC1.symm.trans hN6
         injection hEq1 with hP7 hS1
         subst hP7
         subst sN1
         obtain ⟨liqOwnV, sN2, hC2, hTail⟩ := (bind_ok_iff ..).mp hTail
-        have hEq2 := hC2.symm.trans hN7
-        injection hEq2 with hP8 hS2
-        subst hP8
+        have hS2 : sN2 = M.sM := ((nextCursor_ok_iff ..).mp hC2).1
         subst sN2
         obtain ⟨_, sND1, hND1, hTail⟩ := (bind_ok_iff ..).mp hTail
-        obtain ⟨_, hS3⟩ := (requireNonDup_ok_iff ..).mp hND1
+        obtain ⟨hMark7M, hS3⟩ := (requireNonDup_ok_iff ..).mp hND1
         subst sND1
         obtain ⟨_, sND2, hND2, hTail⟩ := (bind_ok_iff ..).mp hTail
-        obtain ⟨_, hS4⟩ := (requireNonDup_ok_iff ..).mp hND2
+        obtain ⟨hMark8M, hS4⟩ := (requireNonDup_ok_iff ..).mp hND2
         subst sND2
         obtain ⟨_, sSg, hSg, _⟩ := (bind_ok_iff ..).mp hTail
         obtain ⟨hSig8Raw, _⟩ := (requireSigner_ok_iff ..).mp hSg
+        have hGe7Unch : ∀ x, (b.slotPtr 7).toNat ≤ x.toNat → M.sM.mem x = b.sPre.mem x := fun x hx => by
+          obtain ⟨hLo, hND⟩ := slot_ge_not_dirty b (by decide : 7 ≤ 7) (by omega) [0, 1, 2, 5, 3] hx
+          exact hFrameSlots x hLo hND
+        have hSpLen : b.specs.length = ms.length := txAccSpecs_length ..
+        have hMark7Pre : b.sPre.mem (b.slotPtr 7) = ABI.nonDupMarker :=
+          (hGe7Unch (b.slotPtr 7) (Nat.le_refl _)).symm.trans hMark7M
+        have hNd7 : (b.specs[7]'(by omega)).isDup = false :=
+          nonDup_of_marker_eq b (by omega) hMark7Pre
+        have hN7 : AccountView.nextCursor (b.slotPtr 7) M.sM = .ok (b.slotPtr 8) M.sM := by
+          have hPre7 := b.validInput.nextCursor_at (k := 7) (by omega)
+          have hSlot7 := b.validInput.slotsValid 7 (by omega)
+          unfold ValidAccSlot at hSlot7
+          simp only [hNd7, Bool.false_eq_true, ↓reduceIte] at hSlot7
+          have hP7Nat := b.validInput.accPtr_toNat (k := 7) (by omega)
+          have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+          have hLen7NW : (b.slotPtr 7).toNat + 88 < 2 ^ 64 := by
+            let b8 : TxSlotBundle c ms sg ix pid 8 :=
+              mkStrictBundle hB (by omega : 8 ≤ ms.length) fun i => by
+                rcases Nat.lt_or_ge i.val 7 with hLt7 | hGe7
+                · exact b.hNonDup ⟨i.val, hLt7⟩ (M.P.nd ⟨i.val, hLt7⟩)
+                · cases i with
+                  | mk v hv =>
+                    dsimp only at hGe7
+                    have h7 : v = 7 := by omega
+                    subst h7
+                    exact hNd7
+            have hI7 : (b.slotPtr 7).toNat + 88 + (b8.acct ⟨7, by decide⟩).data.size +
+                ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 :=
+              (b8.slot_info (i := ⟨7, by decide⟩) rfl).2.1
+            omega
+          have hAdd80 : (b.slotPtr 7 + ABI.accDataLenOffset).toNat = (b.slotPtr 7).toNat + 80 :=
+            u64_add_toNat_noWrap (by omega)
+          have hA8 : M.sM.readU8 (b.slotPtr 7) = b.sPre.readU8 (b.slotPtr 7) :=
+            hGe7Unch (b.slotPtr 7) (Nat.le_refl _)
+          have hA64 : M.sM.readU64 (b.slotPtr 7 + ABI.accDataLenOffset) =
+              b.sPre.readU64 (b.slotPtr 7 + ABI.accDataLenOffset) :=
+            readU64_eq_of_mem_agree (by omega) fun x hx =>
+              hGe7Unch x (by
+                unfold inSpanNat at hx
+                omega)
+          have h1 := (nextCursor_ok_iff (b.slotPtr 7) (b.slotPtr 8) b.sPre b.sPre).mp hPre7
+          refine (nextCursor_ok_iff (b.slotPtr 7) (b.slotPtr 8) M.sM M.sM).mpr ⟨rfl, ?_⟩
+          rw [hA8, hA64]
+          exact h1.2
+        have hEq2 := hC2.symm.trans hN7
+        injection hEq2 with hP8 _
+        subst hP8
+        have hP7Le8 : (b.slotPtr 7).toNat ≤ (b.slotPtr 8).toNat := by
+          have h7 := b.validInput.accPtr_toNat (k := 7) (by omega)
+          have h8 := b.validInput.accPtr_toNat (k := 8) (by omega)
+          have hM := accOffsetNat_mono (accs := b.specs) (i := 7) (j := 8) (by decide) (by omega)
+          unfold TxSlotBundle.slotPtr at h7 h8 ⊢
+          omega
+        have hMark8Pre : b.sPre.mem (b.slotPtr 8) = ABI.nonDupMarker :=
+          (hGe7Unch (b.slotPtr 8) hP7Le8).symm.trans hMark8M
+        have hNd8 : (b.specs[8]'(by omega)).isDup = false :=
+          nonDup_of_marker_eq b (by omega) hMark8Pre
         let b9 : TxSlotBundle c ms sg ix pid 9 :=
-          mkStrictBundle M.P.b.hB hLenGe9 (fun i => nodup_isDup_false S.keys (Nat.lt_of_lt_of_le i.isLt hLenGe9))
+          mkStrictBundle hB hLenGe9 fun i => by
+            rcases Nat.lt_or_ge i.val 7 with hLt7 | hGe7
+            · exact b.hNonDup ⟨i.val, hLt7⟩ (M.P.nd ⟨i.val, hLt7⟩)
+            · have h78 : i.val = 7 ∨ i.val = 8 := by omega
+              rcases h78 with h7 | h8
+              · cases i with
+                | mk v hv =>
+                  dsimp only at h7
+                  subst h7
+                  exact hNd7
+              · cases i with
+                | mk v hv =>
+                  dsimp only at h8
+                  subst h8
+                  exact hNd8
         have hInfo8 := b9.slot_info (i := ⟨8, by decide⟩) rfl
         have h8Lo : (b9.slotPtr 8).toNat + 88 + (b9.acct ⟨8, by decide⟩).data.size +
             ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 := hInfo8.2.1
         have h1 : ABI.accIsSignerOffset.toNat = 1 := rfl
-        have hAdd : (b9.slotPtr 8 + ABI.accIsSignerOffset).toNat = (b9.slotPtr 8).toNat + 1 :=
-          u64_add_toNat_noWrap (by omega)
-        have hUnch8 : ∀ x, inSlotFull (b9.slotPtr 8) (b9.acct ⟨8, by decide⟩).data.size x →
-            M.sM.mem x = b9.sPre.mem x := mode1_slot_unch M S.keys hLenGe9 ⟨8, by decide⟩ (by decide)
-        have hSigEq := hUnch8 (b9.slotPtr 8 + ABI.accIsSignerOffset) (by
-            unfold inSlotFull inSpanNat
-            exact ⟨by omega, by omega⟩)
-        have hSigPre : b9.sPre.readU8 (b9.slotPtr 8 + ABI.accIsSignerOffset) ≠ 0 := by
+        have hP8Eq : b9.slotPtr 8 = b.slotPtr 8 := rfl
+        have hAdd : (b9.slotPtr 8 + ABI.accIsSignerOffset).toNat = (b.slotPtr 8).toNat + 1 := by
+          rw [← hP8Eq]
+          exact u64_add_toNat_noWrap (by omega)
+        have hSigEq : M.sM.mem (b9.slotPtr 8 + ABI.accIsSignerOffset) =
+            b9.sPre.mem (b9.slotPtr 8 + ABI.accIsSignerOffset) :=
+          hGe7Unch (b9.slotPtr 8 + ABI.accIsSignerOffset) (by omega)
+        have hSigPre : b9.sPre.mem (b9.slotPtr 8 + ABI.accIsSignerOffset) ≠ 0 := by
           change M.sM.mem (b9.slotPtr 8 + ABI.accIsSignerOffset) ≠ 0 at hSig8Raw
-          change b9.sPre.mem (b9.slotPtr 8 + ABI.accIsSignerOffset) ≠ 0
           rwa [← hSigEq]
         have hInSg := hInfo8.2.2.2.2.2.2.2.1.mp hSigPre
         exact hNotIn hInSg

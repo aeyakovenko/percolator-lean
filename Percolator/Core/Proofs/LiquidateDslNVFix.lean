@@ -104,9 +104,45 @@ theorem liq0_sync_fits :
     all_goals decide +kernel
 
 
+theorem liq1_mkt_props :
+    mkLiq1MktAcct.data.size = Market.size.toNat ∧
+    (Market.readBytes mkLiq1MktAcct.data).magic = MAGIC_MARKET ∧
+    (Market.readBytes mkLiq1MktAcct.data).dex = liqDexK ∧
+    (Market.readBytes mkLiq1MktAcct.data).status = STATUS_ACTIVE ∧
+    (Market.readBytes mkLiq1MktAcct.data).marketId = 0 ∧
+    (Market.readBytes mkLiq1MktAcct.data).markPrice = 10_000_000 ∧
+    (Market.readBytes mkLiq1MktAcct.data).lastOracleSlot = 1 ∧
+    (Market.readBytes mkLiq1MktAcct.data).maxStaleness = 10 ∧
+    (Market.readBytes mkLiq1MktAcct.data).imBps = 1000 ∧
+    (Market.readBytes mkLiq1MktAcct.data).mmBps = 500 ∧
+    (Market.readBytes mkLiq1MktAcct.data).liqFeeBps = 100 ∧
+    (Market.readBytes mkLiq1MktAcct.data).oiLong = 2_000_000 ∧
+    (Market.readBytes mkLiq1MktAcct.data).rawBasisLong = 2_000_000 ∧
+    (Market.readBytes mkLiq1MktAcct.data).kLong = K_ZERO ∧
+    (Market.readBytes mkLiq1MktAcct.data).activeLegs = 1 ∧
+    (Market.readBytes mkLiq1MktAcct.data).minMm = 100 := by
+  decide +kernel
+
+theorem liq1_dex_fee_props :
+    (Dex.readBytes liq1DexAcct.data).totalCapital = 5_900_000 ∧
+    (Dex.readBytes liq1DexAcct.data).vaultBalance = 5_900_000 ∧
+    (Dex.readBytes liq1DexAcct.data).decimals = 6 ∧
+    (Dex.readBytes liq1DexAcct.data).vaultBump = 255 := by
+  decide +kernel
+
+theorem liq1_spl_facts_full :
+    SplTransferFacts liq1VaultAcct Core.Abi.abiMintAcct liq0DestAcct liqMintK liqVaultK 200_000 6 := by
+  constructor
+  all_goals decide +kernel
+
+theorem liq1_spl_facts_part :
+    SplTransferFacts liq1VaultAcct Core.Abi.abiMintAcct liq0DestAcct liqMintK liqVaultK 50_000 6 := by
+  constructor
+  all_goals decide +kernel
+
 theorem liq1_data_props :
     liq1DexAcct.data.size = Dex.size.toNat ∧
-    mkLiqMktAcct.data.size = Market.size.toNat ∧
+    mkLiq1MktAcct.data.size = Market.size.toNat ∧
     liq1PflAcct.data.size = PflOff.size.toNat ∧
     liqTakPflAcct.data.size = PflOff.size.toNat ∧
     (Dex.readBytes liq1DexAcct.data).magic = MAGIC_DEX ∧
@@ -138,12 +174,13 @@ theorem liq1_data_props :
     (∀ j : Fin 8, (legAt liqTakPflAcct.data j.val).active = 0) := by
   decide +kernel
 
-abbrev liq1M0 : Market := Market.readBytes mkLiqMktAcct.data
-abbrev liq1H0 : PortfolioHeader := PortfolioHeader.readBytes liq1PflAcct.data
-abbrev liq1L0 : Leg := legAt liq1PflAcct.data 0
-abbrev liq1HT0 : PortfolioHeader := PortfolioHeader.readBytes liqTakPflAcct.data
-abbrev liq1LT0 : Leg := legAt liqTakPflAcct.data 0
-abbrev liq1LT1 : Leg :=
+def liq1D0 : Dex := Dex.readBytes liq1DexAcct.data
+def liq1M0 : Market := Market.readBytes mkLiq1MktAcct.data
+def liq1H0 : PortfolioHeader := PortfolioHeader.readBytes liq1PflAcct.data
+def liq1L0 : Leg := legAt liq1PflAcct.data 0
+def liq1HT0 : PortfolioHeader := PortfolioHeader.readBytes liqTakPflAcct.data
+def liq1LT0 : Leg := legAt liqTakPflAcct.data 0
+def liq1LT1 : Leg :=
   { liq1LT0 with
     active := 1
     side := SIDE_FLAT
@@ -156,15 +193,24 @@ abbrev liq1LT1 : Leg :=
     cachedIm := 0
     lastRefreshSlot := 0
     lockedMm := 0 }
-abbrev liq1H1 : PortfolioHeader := refHdr liq1H0 liq1L0 liq1M0
-abbrev liq1L1 : Leg := refLeg liq1H0 liq1L0 liq1M0 2
-abbrev liq1HT1 : PortfolioHeader := refHdr liq1HT0 liq1LT1 liq1M0
-abbrev liq1LT2 : Leg := refLeg liq1HT0 liq1LT1 liq1M0 2
-abbrev liq1M1 : Market := { liq1M0 with activeLegs := liq1M0.activeLegs + 1 }
-abbrev liq1LT3 (q : UInt64) : Leg :=
+def liq1H1 : PortfolioHeader := refHdr liq1H0 liq1L0 liq1M0
+def liq1L1 : Leg := refLeg liq1H0 liq1L0 liq1M0 2
+def liq1Fee (q : UInt64) : UInt64 := if q = 2_000_000 then 200_000 else 50_000
+def liq1DFee (q : UInt64) : Dex :=
+  { liq1D0 with
+    totalCapital := liq1D0.totalCapital - liq1Fee q
+    vaultBalance := liq1D0.vaultBalance - liq1Fee q }
+def liq1HFee (q : UInt64) : PortfolioHeader :=
+  { liq1H1 with totalLockedMm := liq1H1.totalLockedMm - liq1Fee q }
+def liq1LFee (q : UInt64) : Leg :=
+  { liq1L1 with lockedMm := liq1L1.lockedMm - liq1Fee q }
+def liq1HT1 : PortfolioHeader := refHdr liq1HT0 liq1LT1 liq1M0
+def liq1LT2 : Leg := refLeg liq1HT0 liq1LT1 liq1M0 2
+def liq1M1 : Market := { liq1M0 with activeLegs := liq1M0.activeLegs + 1 }
+def liq1LT3 (q : UInt64) : Leg :=
   { liq1LT2 with side := SIDE_LONG, entryK := liq1M0.kLong, rawBasis := q }
-abbrev liq1HT2 (q : UInt64) : PortfolioHeader := refHdr liq1HT1 (liq1LT3 q) liq1M1
-abbrev liq1LT4 (q : UInt64) : Leg := refLeg liq1HT1 (liq1LT3 q) liq1M1 2
+def liq1HT2 (q : UInt64) : PortfolioHeader := refHdr liq1HT1 (liq1LT3 q) liq1M1
+def liq1LT4 (q : UInt64) : Leg := refLeg liq1HT1 (liq1LT3 q) liq1M1 2
 
 theorem liq1_sf0 : SyncFits liq1L0 liq1M0 liq1H0 := by
   refine ⟨by decide +kernel, ?_, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
@@ -182,7 +228,7 @@ theorem liq1_vic_props :
     liq1L1.side = SIDE_LONG ∧ liq1L1.rawBasis = 2_000_000 ∧ liq1L1.entryK = K_ZERO ∧
     liq1L1.bankruptMark = 0 ∧ liq1L1.cachedMm = 1_000_000 ∧ liq1L1.cachedIm = 2_000_000 ∧
     liq1L1.lastRefreshSlot = 2 ∧ liq1L1.lockedMm = 900_000 ∧ liq1L1.posPnl = 0 ∧
-    liq1L1.market = liqMktK ∧ liq1H1.capital = 0 := by
+    liq1L1.market = liqMktK ∧ liq1H1.capital = 0 ∧ liq1H1.totalLockedMm = 900_000 := by
   decide +kernel
 
 theorem liq1_sf2_full : SyncFits (liq1LT3 2_000_000) liq1M1 liq1HT1 := by
@@ -191,7 +237,7 @@ theorem liq1_sf2_full : SyncFits (liq1LT3 2_000_000) liq1M1 liq1HT1 := by
   rcases h with rfl | rfl
   all_goals decide +kernel
 
-theorem liq1_sf3_full : SyncFits (debitLeg liq1L1 2_000_000) liq1M1 liq1H1 := by
+theorem liq1_sf3_full : SyncFits (debitLeg (liq1LFee 2_000_000) 2_000_000) liq1M1 (liq1HFee 2_000_000) := by
   refine ⟨by decide +kernel, ?_, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
   intro bps h
   rcases h with rfl | rfl
@@ -215,7 +261,8 @@ theorem liq1_tak_full_props :
     by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel)⟩
 
 theorem liq1_deb_full_raw :
-    (refLeg liq1H1 (debitLeg liq1L1 2_000_000) liq1M1 2).rawBasis = 2_000_000 - 2_000_000 := by
+    (refLeg (liq1HFee 2_000_000) (debitLeg (liq1LFee 2_000_000) 2_000_000) liq1M1 2).rawBasis =
+      2_000_000 - 2_000_000 := by
   decide +kernel
 
 theorem liq1_sf2_part : SyncFits (liq1LT3 500_000) liq1M1 liq1HT1 := by
@@ -224,7 +271,7 @@ theorem liq1_sf2_part : SyncFits (liq1LT3 500_000) liq1M1 liq1HT1 := by
   rcases h with rfl | rfl
   all_goals decide +kernel
 
-theorem liq1_sf3_part : SyncFits (debitLeg liq1L1 500_000) liq1M1 liq1H1 := by
+theorem liq1_sf3_part : SyncFits (debitLeg (liq1LFee 500_000) 500_000) liq1M1 (liq1HFee 500_000) := by
   refine ⟨by decide +kernel, ?_, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
   intro bps h
   rcases h with rfl | rfl
@@ -248,18 +295,19 @@ theorem liq1_tak_part_props :
     by decide +kernel, by decide +kernel, by decide +kernel, Or.inr (by decide +kernel)⟩
 
 theorem liq1_deb_part_raw :
-    (refLeg liq1H1 (debitLeg liq1L1 500_000) liq1M1 2).rawBasis = 2_000_000 - 500_000 := by
+    (refLeg (liq1HFee 500_000) (debitLeg (liq1LFee 500_000) 500_000) liq1M1 2).rawBasis =
+      2_000_000 - 500_000 := by
   decide +kernel
 
 theorem liq1_sync_fits (q : UInt64) (hq : q = 2_000_000 ∨ q = 500_000) :
     SyncFits liq1L0 liq1M0 liq1H0 ∧
     SyncFits liq1LT1 liq1M0 liq1HT0 ∧
     SyncFits (liq1LT3 q) liq1M1 liq1HT1 ∧
-    SyncFits (debitLeg liq1L1 q) liq1M1 liq1H1 ∧
+    SyncFits (debitLeg (liq1LFee q) q) liq1M1 (liq1HFee q) ∧
     (liq1L1.side = SIDE_LONG ∧ liq1L1.rawBasis = 2_000_000 ∧ liq1L1.entryK = K_ZERO ∧
      liq1L1.bankruptMark = 0 ∧ liq1L1.cachedMm = 1_000_000 ∧ liq1L1.cachedIm = 2_000_000 ∧
      liq1L1.lastRefreshSlot = 2 ∧ liq1L1.lockedMm = 900_000 ∧ liq1L1.posPnl = 0 ∧
-     liq1L1.market = liqMktK ∧ liq1H1.capital = 0) ∧
+     liq1L1.market = liqMktK ∧ liq1H1.capital = 0 ∧ liq1H1.totalLockedMm = 900_000) ∧
     (liq1LT2.side = SIDE_FLAT ∧ liq1LT2.rawBasis = 0 ∧
      (liq1LT4 q).side = SIDE_LONG ∧ (liq1LT4 q).rawBasis = q ∧ (liq1LT4 q).entryK = K_ZERO ∧
      (liq1LT4 q).bankruptMark = 0 ∧ (liq1LT4 q).lastRefreshSlot = 2 ∧ (liq1LT4 q).market = liqMktK ∧
@@ -271,7 +319,7 @@ theorem liq1_sync_fits (q : UInt64) (hq : q = 2_000_000 ∨ q = 500_000) :
        (liq1LT4 q).cachedIm = 2_000_000) ∨
       ((liq1LT4 q).rawBasis = 500_000 ∧ (liq1LT4 q).cachedMm = 250_000 ∧
        (liq1LT4 q).cachedIm = 500_000))) ∧
-    (refLeg liq1H1 (debitLeg liq1L1 q) liq1M1 2).rawBasis = 2_000_000 - q := by
+    (refLeg (liq1HFee q) (debitLeg (liq1LFee q) q) liq1M1 2).rawBasis = 2_000_000 - q := by
   rcases hq with rfl | rfl
   · exact ⟨liq1_sf0, liq1_sf1, liq1_sf2_full, liq1_sf3_full, liq1_vic_props,
       liq1_tak_full_props, liq1_deb_full_raw⟩

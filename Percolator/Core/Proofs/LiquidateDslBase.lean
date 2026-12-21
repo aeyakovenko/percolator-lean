@@ -386,9 +386,39 @@ structure PreModeOut (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
     mM.oiLong = m0.oiLong ∧ mM.oiShort = m0.oiShort ∧
     mM.rawBasisLong = m0.rawBasisLong ∧ mM.rawBasisShort = m0.rawBasisShort ∧
     mM.adlLong = m0.adlLong ∧ mM.adlShort = m0.adlShort
+  hMarkM : (Market.read sM (P.b.dataPtr 1)).markPrice = (Market.read P.b.sPre (P.b.dataPtr 1)).markPrice
   hLegM :
     sM.readU64 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.rawBasisOff) = rawB ∧
     sM.readU8 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.sideOff) = side
+  hRawCloseBounds : 0 < rawClose ∧ rawClose ≤ rawB
+  liqFee : UInt64
+  availCap : UInt64
+  posPnl : UInt64
+  hFeePost :
+    let d0 := Dex.read P.b.sPre (P.b.dataPtr 0)
+    let dM := Dex.read sM (P.b.dataPtr 0)
+    let m0 := Market.read P.b.sPre (P.b.dataPtr 1)
+    let fData := P.b.dataPtr 2
+    dM.vaultBalance = d0.vaultBalance - liqFee ∧
+    liqFee ≤ d0.vaultBalance ∧
+    liqFee.toNat = Nat.min (liqMaxFeeNat m0 side rawClose) availCap.toNat ∧
+    (PortfolioHeader.read sM fData).capital.toNat +
+      (Leg.read sM (legPtrAt fData slotIdx)).lockedMm.toNat = availCap.toNat - liqFee.toNat ∧
+    (Leg.read sM (legPtrAt fData slotIdx)).posPnl = posPnl
+  hRemGuard :
+    let m0 := Market.read P.b.sPre (P.b.dataPtr 1)
+    let oiSide := if side = SIDE_LONG then m0.oiLong else m0.oiShort
+    let rawSide := if side = SIDE_LONG then m0.rawBasisLong else m0.rawBasisShort
+    0 < rawB - rawClose →
+      0 < liqLegCloseCapNat m0 side (rawB - rawClose) ∧
+      0 < liqEffQtyCeilNat m0 side (rawB - rawClose) ∧
+      0 < availCap.toNat - liqFee.toNat ∧
+      ∃ remEff remMm : UInt64,
+        remEff.toNat = liqEffQtyCeilNat m0 side (rawB - rawClose) ∧
+        remMm.toNat ≤ (availCap.toNat - liqFee.toNat) + posPnl.toNat ∧
+        m0.minMm ≤ remMm ∧
+        remMm.toNat = Percolator.Core.Kernels.Specs.marginAdlFloorNat
+          remEff.toNat oiSide.toNat rawSide.toNat m0.markPrice.toNat m0.mmBps.toNat m0.minMm.toNat
   hRawCloseEq : 10 ≤ ix.size → 0 < byteArrayReadU64 ix 2 → rawClose ≠ rawB →
     rawClose = byteArrayReadU64 ix 2
   hTail :
@@ -434,6 +464,9 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     (hi : slotIdx < MAX_LEGS)
     (hPre : MemStackOr P.b.sPre s0 (P.b.inDirtyDataSlots [0, 1, 2]))
     (hRt : RtMeta P.b.sPre s0) (hRoom : StackRoom s0 1200)
+    (hCap0 : (PortfolioHeader.read s0 (P.b.dataPtr 2)).capital = freeCap)
+    (hLock0 : (Leg.read s0 (legPtrAt (P.b.dataPtr 2) slotIdx)).lockedMm = legLock)
+    (hFeeLe : liqFee.toNat ≤ freeCap.toNat + legLock.toNat)
     (hFee :
       (do
         if liqFee > 0 then
@@ -455,14 +488,20 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       StackRoom sM 700 ∧
       (∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
         ¬ P.b.inDirtyDataSlots [0, 1, 2] x → ¬ P.b.inDirtySlots [5, 3] x → sM.mem x = P.b.sPre.mem x) ∧
-      (Dex.read sM (P.b.dataPtr 0)).vaultBalance ≤ (Dex.read s0 (P.b.dataPtr 0)).vaultBalance ∧
+      (Dex.read sM (P.b.dataPtr 0)).vaultBalance = (Dex.read s0 (P.b.dataPtr 0)).vaultBalance - liqFee ∧
+      liqFee ≤ (Dex.read s0 (P.b.dataPtr 0)).vaultBalance ∧
       (dexSolvent (Dex.read s0 (P.b.dataPtr 0)) →
         dexBucketSum (Dex.read sM (P.b.dataPtr 0)) ≤ (Dex.read sM (P.b.dataPtr 0)).vaultBalance.toNat) ∧
       Market.read sM (P.b.dataPtr 1) = Market.read s0 (P.b.dataPtr 1) ∧
       sM.readU64 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.rawBasisOff) =
         s0.readU64 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.rawBasisOff) ∧
       sM.readU8 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.sideOff) =
-        s0.readU8 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.sideOff) := by
+        s0.readU8 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.sideOff) ∧
+      (PortfolioHeader.read sM (P.b.dataPtr 2)).capital.toNat +
+        (Leg.read sM (legPtrAt (P.b.dataPtr 2) slotIdx)).lockedMm.toNat =
+        freeCap.toNat + legLock.toNat - liqFee.toNat ∧
+      (Leg.read sM (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl =
+        (Leg.read s0 (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl := by
   let b := P.b
   let dData := b.dataPtr 0
   let mData := b.dataPtr 1
@@ -473,6 +512,69 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
   split at hFee
   · rename_i hPos
     -- Fee > 0 path: update pfl (optional) + dex (sub capital & vaultBalance) + SPL fee CPI
+    have hSpCapP : SpanValid (fData + PortfolioHeader.capitalOff) 8 := sub_span_valid pf.vp (by decide)
+    have hSpTotL : SpanValid (fData + PortfolioHeader.totalLockedMmOff) 8 := sub_span_valid pf.vp (by decide)
+    have hSpLegLk : SpanValid (legPtrAt fData slotIdx + Leg.lockedMmOff) 8 := sub_span_valid hVl (by decide)
+    have hSpLegPnl : SpanValid (legPtrAt fData slotIdx + Leg.posPnlOff) 8 := sub_span_valid hVl (by decide)
+    have hLpNat : (legPtrAt fData slotIdx).toNat = fData.toNat + 144 + slotIdx.toNat * 104 :=
+      legPtrAt_toNat pf.vp hi
+    have hHi8 : slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hi
+    have hPf2 : fData.toNat + 976 < 2 ^ 64 := by
+      have h1 : fData.toNat + PflOff.size.toNat < 2 ^ 64 := pf.vp.2
+      have hPfl : PflOff.size.toNat = 976 := by decide
+      omega
+    have hLeg2 : (legPtrAt fData slotIdx).toNat + 104 < 2 ^ 64 := by
+      have h1 : (legPtrAt fData slotIdx).toNat + Leg.size.toNat < 2 ^ 64 := hVl.2
+      have hLeg : Leg.size.toNat = 104 := by decide
+      omega
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have hCapDisjLk : spansDisjoint (fData + PortfolioHeader.capitalOff) 8
+        (legPtrAt fData slotIdx + Leg.lockedMmOff) 8 := by
+      have h96 : Leg.lockedMmOff.toNat = 96 := rfl
+      have h88 : PortfolioHeader.capitalOff.toNat = 88 := rfl
+      have hA1 : (fData + PortfolioHeader.capitalOff).toNat = fData.toNat + 88 :=
+        u64_add_toNat_noWrap (by omega)
+      have hA2 : (legPtrAt fData slotIdx + Leg.lockedMmOff).toNat = (legPtrAt fData slotIdx).toNat + 96 :=
+        u64_add_toNat_noWrap (by omega)
+      left
+      omega
+    have hCapDisjTot : spansDisjoint (fData + PortfolioHeader.capitalOff) 8
+        (fData + PortfolioHeader.totalLockedMmOff) 8 :=
+      off_disj PortfolioHeader.capitalOff 8 PortfolioHeader.totalLockedMmOff 8 pf.vp
+        (by decide) (by decide) (by decide)
+    have hLkDisjTot : spansDisjoint (legPtrAt fData slotIdx + Leg.lockedMmOff) 8
+        (fData + PortfolioHeader.totalLockedMmOff) 8 := by
+      have h96 : Leg.lockedMmOff.toNat = 96 := rfl
+      have h16 : PortfolioHeader.totalLockedMmOff.toNat = 16 := rfl
+      have hA1 : (fData + PortfolioHeader.totalLockedMmOff).toNat = fData.toNat + 16 :=
+        u64_add_toNat_noWrap (by omega)
+      have hA2 : (legPtrAt fData slotIdx + Leg.lockedMmOff).toNat = (legPtrAt fData slotIdx).toNat + 96 :=
+        u64_add_toNat_noWrap (by omega)
+      right
+      omega
+    have hPnlDisjCap : spansDisjoint (legPtrAt fData slotIdx + Leg.posPnlOff) 8
+        (fData + PortfolioHeader.capitalOff) 8 := by
+      have h64 : Leg.posPnlOff.toNat = 64 := rfl
+      have h88 : PortfolioHeader.capitalOff.toNat = 88 := rfl
+      have hA1 : (fData + PortfolioHeader.capitalOff).toNat = fData.toNat + 88 :=
+        u64_add_toNat_noWrap (by omega)
+      have hA2 : (legPtrAt fData slotIdx + Leg.posPnlOff).toNat = (legPtrAt fData slotIdx).toNat + 64 :=
+        u64_add_toNat_noWrap (by omega)
+      right
+      omega
+    have hPnlDisjLk : spansDisjoint (legPtrAt fData slotIdx + Leg.posPnlOff) 8
+        (legPtrAt fData slotIdx + Leg.lockedMmOff) 8 :=
+      off_disj Leg.posPnlOff 8 Leg.lockedMmOff 8 hVl (by decide) (by decide) (by decide)
+    have hPnlDisjTot : spansDisjoint (legPtrAt fData slotIdx + Leg.posPnlOff) 8
+        (fData + PortfolioHeader.totalLockedMmOff) 8 := by
+      have h64 : Leg.posPnlOff.toNat = 64 := rfl
+      have h16 : PortfolioHeader.totalLockedMmOff.toNat = 16 := rfl
+      have hA1 : (fData + PortfolioHeader.totalLockedMmOff).toNat = fData.toNat + 16 :=
+        u64_add_toNat_noWrap (by omega)
+      have hA2 : (legPtrAt fData slotIdx + Leg.posPnlOff).toNat = (legPtrAt fData slotIdx).toNat + 64 :=
+        u64_add_toNat_noWrap (by omega)
+      right
+      omega
     have hStepPfl : ∃ sP,
         (do
           let _ ← Dex.sub_totalCapital dData liqFee
@@ -484,7 +586,11 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
           k ()) sP = .ok () sPost ∧
         MemStackOr s0 sP (NoLegSRP fData slotIdx) ∧
         sP.stackSp = s0.stackSp ∧
-        RtMeta b.sPre sP := by
+        RtMeta b.sPre sP ∧
+        (PortfolioHeader.read sP fData).capital = freeCap - (if liqFee < freeCap then liqFee else freeCap) ∧
+        (Leg.read sP (legPtrAt fData slotIdx)).lockedMm =
+          legLock - (liqFee - (if liqFee < freeCap then liqFee else freeCap)) ∧
+        (Leg.read sP (legPtrAt fData slotIdx)).posPnl = (Leg.read s0 (legPtrAt fData slotIdx)).posPnl := by
       let feeFree := if liqFee < freeCap then liqFee else freeCap
       let feeLock := liqFee - feeFree
       have hSub (sB : SvmState)
@@ -507,7 +613,11 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
               dec bump liqFee
             k ())) sB = .ok () sPost)
           (hM : MemStackOr s0 sB (NoLegSRP fData slotIdx))
-          (hSp : sB.stackSp = s0.stackSp) (hRtB : RtMeta b.sPre sB) :
+          (hSp : sB.stackSp = s0.stackSp) (hRtB : RtMeta b.sPre sB)
+          (hCapB : (PortfolioHeader.read sB fData).capital = freeCap - feeFree)
+          (hLockB : (Leg.read sB (legPtrAt fData slotIdx)).lockedMm = legLock)
+          (hPnlB : (Leg.read sB (legPtrAt fData slotIdx)).posPnl =
+            (Leg.read s0 (legPtrAt fData slotIdx)).posPnl) :
           ∃ sP,
             (do
               let _ ← Dex.sub_totalCapital dData liqFee
@@ -519,7 +629,11 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
               k ()) sP = .ok () sPost ∧
             MemStackOr s0 sP (NoLegSRP fData slotIdx) ∧
             sP.stackSp = s0.stackSp ∧
-            RtMeta b.sPre sP := by
+            RtMeta b.sPre sP ∧
+            (PortfolioHeader.read sP fData).capital = freeCap - feeFree ∧
+            (Leg.read sP (legPtrAt fData slotIdx)).lockedMm = legLock - feeLock ∧
+            (Leg.read sP (legPtrAt fData slotIdx)).posPnl =
+              (Leg.read s0 (legPtrAt fData slotIdx)).posPnl := by
         by_cases hFL : feeLock > 0
         · simp only [hFL, ↓reduceIte] at h1
           obtain ⟨_, s1, hL1, h1'⟩ := (bind_ok_iff ..).mp h1
@@ -541,11 +655,37 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
           have hSpB : sB.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
             rw [hSp]
             exact hRoom.2
+          have hCap2 : (PortfolioHeader.read s2 fData).capital = freeCap - feeFree := by
+            change s2.readU64 (fData + PortfolioHeader.capitalOff) = _
+            rw [hS2, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpTotL.2)
+              (Nat.le_of_lt hSpCapP.2) hCapDisjTot.symm]
+            rw [hS1, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpLegLk.2)
+              (Nat.le_of_lt hSpCapP.2) hCapDisjLk.symm]
+            exact hCapB
+          have hLk2 : (Leg.read s2 (legPtrAt fData slotIdx)).lockedMm = legLock - feeLock := by
+            change s2.readU64 (legPtrAt fData slotIdx + Leg.lockedMmOff) = _
+            rw [hS2, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpTotL.2)
+              (Nat.le_of_lt hSpLegLk.2) hLkDisjTot.symm]
+            rw [hS1, readU64_writeU64_same']
+          have hPnl2 : (Leg.read s2 (legPtrAt fData slotIdx)).posPnl =
+              (Leg.read s0 (legPtrAt fData slotIdx)).posPnl := by
+            change s2.readU64 (legPtrAt fData slotIdx + Leg.posPnlOff) = _
+            rw [hS2, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpTotL.2)
+              (Nat.le_of_lt hSpLegPnl.2) hPnlDisjTot.symm]
+            rw [hS1, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpLegLk.2)
+              (Nat.le_of_lt hSpLegPnl.2) hPnlDisjLk.symm]
+            exact hPnlB
           exact ⟨s2, h2', hM.trans_same (hF12.mem.to_memStackOr hSpB),
             (by rw [hS2, hS1]
-                exact hSp), hRt2⟩
+                exact hSp), hRt2, hCap2, hLk2, hPnl2⟩
         · simp only [hFL, ↓reduceIte] at h1
-          exact ⟨sB, h1, hM, hSp, hRtB⟩
+          have hFL0 : feeLock = 0 := UInt64.toNat_inj.mp (by
+            have hNot : ¬ (0 < feeLock.toNat) := fun h => hFL (UInt64.lt_iff_toNat_lt.mpr h)
+            have : (0 : UInt64).toNat = 0 := rfl
+            omega)
+          refine ⟨sB, h1, hM, hSp, hRtB, hCapB, ?_, hPnlB⟩
+          rw [hFL0, UInt64.sub_zero]
+          exact hLockB
       by_cases hFF : feeFree > 0
       · simp only [feeFree, hFF, ↓reduceIte] at hFee
         obtain ⟨_, s1, hC1, hFee'⟩ := (bind_ok_iff ..).mp hFee
@@ -558,10 +698,30 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
           exact SymFrame.weaken hW (by
             open Percolator.Verify.PromiseCoreKernelFootprints in
             foot_sub [NoLegSRP])
-        exact hSub s1 hFee' (hF1.mem.to_memStackOr hRoom.2) (hS1 ▸ rfl) hRt1
+        have hCap1 : (PortfolioHeader.read s1 fData).capital = freeCap - feeFree := by
+          change s1.readU64 (fData + PortfolioHeader.capitalOff) = _
+          rw [hS1, readU64_writeU64_same']
+        have hLk1 : (Leg.read s1 (legPtrAt fData slotIdx)).lockedMm = legLock := by
+          change s1.readU64 (legPtrAt fData slotIdx + Leg.lockedMmOff) = _
+          rw [hS1, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpCapP.2)
+            (Nat.le_of_lt hSpLegLk.2) hCapDisjLk]
+          exact hLock0
+        have hPnl1 : (Leg.read s1 (legPtrAt fData slotIdx)).posPnl =
+            (Leg.read s0 (legPtrAt fData slotIdx)).posPnl := by
+          change s1.readU64 (legPtrAt fData slotIdx + Leg.posPnlOff) = _
+          rw [hS1, readU64_writeU64_disjoint_span _ _ _ _ (Nat.le_of_lt hSpCapP.2)
+            (Nat.le_of_lt hSpLegPnl.2) hPnlDisjCap.symm]
+          rfl
+        exact hSub s1 hFee' (hF1.mem.to_memStackOr hRoom.2) (hS1 ▸ rfl) hRt1 hCap1 hLk1 hPnl1
       · simp only [feeFree, hFF, ↓reduceIte] at hFee
+        have hFF0 : feeFree = 0 := UInt64.toNat_inj.mp (by
+          have hNot : ¬ (0 < feeFree.toNat) := fun h => hFF (UInt64.lt_iff_toNat_lt.mpr h)
+          have : (0 : UInt64).toNat = 0 := rfl
+          omega)
         exact hSub s0 hFee (MemStackOr.refl _ _) rfl hRt
-    obtain ⟨sP, hDexSteps, hMsoP, hSpP, hRtP⟩ := hStepPfl
+          (by rw [hFF0, UInt64.sub_zero]
+              exact hCap0) hLock0 rfl
+    obtain ⟨sP, hDexSteps, hMsoP, hSpP, hRtP, hCapP, hLkP, hPnlP⟩ := hStepPfl
     obtain ⟨_, sD1, hSubC, hDexSteps⟩ := (bind_ok_iff ..).mp hDexSteps
     obtain ⟨hCapLe, _, _, hSD1⟩ := (subU64At_ok_iff ..).mp hSubC
     have hRtD1 := hRtP.trans (sub_totalCapital_rt hSubC)
@@ -799,12 +959,107 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         have hLeg1 := (wspan_leg (p := fData) (i := slotIdx) (c := Leg.sideOff) (k := 1) hi (by decide)).mp hW1
         simp only [NoLegSRP] at hP
         exact hP.2.1 ⟨hLeg1.2.1, hLeg1.2.2⟩
-    refine ⟨sM, hK, hRoomM, hFrameM, ?_, ?_, hMktEqM.trans hMktEq0, hRawM, hSideM⟩
-    · change (Dex.read sM dData).vaultBalance ≤ (Dex.read s0 dData).vaultBalance
-      rw [hDexEqM, hD2Vb]
-      exact UInt64.le_iff_toNat_le.mpr (by
-        rw [UInt64.toNat_sub_of_le _ _ hVbLe']
-        omega)
+    have hPflEqMD2 : ∀ x, inSpanNat fData (b.acct 2).data.size x → sM.mem x = sP.mem x := fun x hx => by
+      have h1 := hSlotEq 2 (by decide) hx
+      have hInP : inSpan fData PflOff.size x := by
+        rw [P.hSz2] at hx
+        exact hx
+      have hNotD (y : Ptr) (hy : inSpan dData Dex.size y) : y ≠ x := fun hEq =>
+        not_inSpan_of_spansDisjoint pf.dp hInP (hEq ▸ hy)
+      have hD2P : sD2.mem x = sP.mem x := by
+        have hInCap : ¬ inSpanNat (dData + Dex.totalCapitalOff) 8 x := fun hC =>
+          hNotD x (by
+            have h2 : dData.toNat + Dex.size.toNat < 2 ^ 64 := pf.vd.2
+            have hFit : Dex.totalCapitalOff.toNat + 8 ≤ Dex.size.toNat := by decide
+            have hA : (dData + Dex.totalCapitalOff).toNat = dData.toNat + Dex.totalCapitalOff.toNat :=
+              u64_add_toNat_noWrap (by omega)
+            unfold inSpanNat at hC
+            unfold inSpan
+            omega) rfl
+        have hInVb : ¬ inSpanNat (dData + Dex.vaultBalanceOff) 8 x := fun hV =>
+          hNotD x (by
+            have h2 : dData.toNat + Dex.size.toNat < 2 ^ 64 := pf.vd.2
+            have hFit : Dex.vaultBalanceOff.toNat + 8 ≤ Dex.size.toNat := by decide
+            have hA : (dData + Dex.vaultBalanceOff).toNat = dData.toNat + Dex.vaultBalanceOff.toNat :=
+              u64_add_toNat_noWrap (by omega)
+            unfold inSpanNat at hV
+            unfold inSpan
+            omega) rfl
+        change sD2.readU8 x = sP.readU8 x
+        rw [hSD2, readU8_writeU64_disj sD1 (dData + Dex.vaultBalanceOff) x _ (Nat.le_of_lt hSpVb.2) (by
+          unfold inSpanNat at hInVb
+          omega)]
+        rw [hSD1, readU8_writeU64_disj sP (dData + Dex.totalCapitalOff) x _ (Nat.le_of_lt hSpCap.2) (by
+          unfold inSpanNat at hInCap
+          omega)]
+      exact h1.trans hD2P
+    have hCapM : (PortfolioHeader.read sM fData).capital =
+        freeCap - (if liqFee < freeCap then liqFee else freeCap) := by
+      rw [← hCapP]
+      exact readU64_eq_of_mem_agree (Nat.le_of_lt hSpCapP.2) fun x hx =>
+        hPflEqMD2 x (by
+          have h2 := pf.vp.2
+          have h88 : PortfolioHeader.capitalOff.toNat = 88 := rfl
+          have hA : (fData + PortfolioHeader.capitalOff).toNat = fData.toNat + 88 :=
+            u64_add_toNat_noWrap (by omega)
+          rw [P.hSz2]
+          unfold inSpanNat at hx ⊢
+          have : PflOff.size.toNat = 976 := by decide
+          omega)
+    have hLkM : (Leg.read sM (legPtrAt fData slotIdx)).lockedMm =
+        legLock - (liqFee - (if liqFee < freeCap then liqFee else freeCap)) := by
+      rw [← hLkP]
+      exact readU64_eq_of_mem_agree (Nat.le_of_lt hSpLegLk.2) fun x hx =>
+        hPflEqMD2 x (by
+          have h2 := pf.vp.2
+          have h96 : Leg.lockedMmOff.toNat = 96 := rfl
+          have hA : (legPtrAt fData slotIdx + Leg.lockedMmOff).toNat = (legPtrAt fData slotIdx).toNat + 96 :=
+            u64_add_toNat_noWrap (by
+              have := hVl.2
+              have : Leg.size.toNat = 104 := by decide
+              omega)
+          rw [P.hSz2]
+          unfold inSpanNat at hx ⊢
+          have : PflOff.size.toNat = 976 := by decide
+          omega)
+    have hPnlM : (Leg.read sM (legPtrAt fData slotIdx)).posPnl =
+        (Leg.read s0 (legPtrAt fData slotIdx)).posPnl := by
+      rw [← hPnlP]
+      exact readU64_eq_of_mem_agree (Nat.le_of_lt hSpLegPnl.2) fun x hx =>
+        hPflEqMD2 x (by
+          have h2 := pf.vp.2
+          have h64 : Leg.posPnlOff.toNat = 64 := rfl
+          have hA : (legPtrAt fData slotIdx + Leg.posPnlOff).toNat = (legPtrAt fData slotIdx).toNat + 64 :=
+            u64_add_toNat_noWrap (by
+              have := hVl.2
+              have : Leg.size.toNat = 104 := by decide
+              omega)
+          rw [P.hSz2]
+          unfold inSpanNat at hx ⊢
+          have : PflOff.size.toNat = 976 := by decide
+          omega)
+    have hPostAvailM : (PortfolioHeader.read sM fData).capital.toNat +
+        (Leg.read sM (legPtrAt fData slotIdx)).lockedMm.toNat =
+        freeCap.toNat + legLock.toNat - liqFee.toNat := by
+      rw [hCapM, hLkM]
+      by_cases hLt : liqFee < freeCap
+      · simp only [hLt, ↓reduceIte, UInt64.sub_self, UInt64.sub_zero]
+        have hLtN : liqFee.toNat < freeCap.toNat := UInt64.lt_iff_toNat_lt.mp hLt
+        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt hLtN))]
+        omega
+      · simp only [hLt, ↓reduceIte, UInt64.sub_self]
+        have hGeN : freeCap.toNat ≤ liqFee.toNat := by
+          have := UInt64.not_lt.mp hLt
+          exact UInt64.le_iff_toNat_le.mp this
+        have hSub1 : (liqFee - freeCap).toNat = liqFee.toNat - freeCap.toNat :=
+          UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr hGeN)
+        have hSub2 : (legLock - (liqFee - freeCap)).toNat = legLock.toNat - (liqFee - freeCap).toNat :=
+          UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))
+        have h0 : (0 : UInt64).toNat = 0 := rfl
+        omega
+    refine ⟨sM, hK, hRoomM, hFrameM, ?_, hVbLe', ?_, hMktEqM.trans hMktEq0, hRawM, hSideM,
+      hPostAvailM, hPnlM⟩
+    · rw [hDexEqM, hD2Vb]
     · intro hSol
       change dexBucketSum (Dex.read sM dData) ≤ (Dex.read sM dData).vaultBalance.toNat
       change dexSolvent (Dex.read s0 dData) at hSol
@@ -825,7 +1080,20 @@ theorem step_fee_block {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       have hV' := UInt64.le_iff_toNat_le.mp hVbLe'
       omega
   · -- Fee == 0 path: zero state mutation
-    refine ⟨s0, hFee, hRoom.mono (by decide), ?_, UInt64.le_refl _, fun hSol => hSol, rfl, rfl, rfl⟩
+    rename_i hNotPos
+    have hFee0 : liqFee = 0 := UInt64.toNat_inj.mp (by
+      have hN : ¬ (0 < liqFee.toNat) := fun h => hNotPos (UInt64.lt_iff_toNat_lt.mpr h)
+      have : (0 : UInt64).toNat = 0 := rfl
+      omega)
+    refine ⟨s0, hFee, hRoom.mono (by decide), ?_,
+      by rw [hFee0, UInt64.sub_zero],
+      by rw [hFee0]
+         exact UInt64.zero_le,
+      fun hSol => hSol, rfl, rfl, rfl,
+      by rw [hCap0, hLock0, hFee0]
+         have : (0 : UInt64).toNat = 0 := rfl
+         omega,
+      rfl⟩
     intro x hLo hN012 _
     exact hPre x fun hW => hW.elim
       (fun hLt => by
