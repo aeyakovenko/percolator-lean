@@ -1420,9 +1420,34 @@ theorem delayedExitOpenLegWithRefreshNV_proved : DelayedExitOpenLegWithRefreshNV
       rw [Chain.acctOrEmpty, hLk]
       exact hLedgerFunds2.1 wRecPk a hLk
   obtain ⟨hOkW2, hEffW2⟩ := withdrawPayEffects_of_settled (owner := wOwnPk)
-    rfl rfl rfl rfl rfl rfl (by decide) (by decide) (by decide) (by decide)
+    rfl rfl rfl rfl rfl rfl (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    hRecLive2 (by decide) hLedgerFunds2 hSettled2
+    hRecLive2 (by decide) hLedgerFunds2
+    (by
+      have hSz := (hShape2 wVaultPk).2.2
+      have hSz1 : (c1.acctOrEmpty wVaultPk).data.size = PvOff.size.toNat := by
+        rw [show c1.acctOrEmpty wVaultPk = cReq.acctOrEmpty wVaultPk by
+          unfold Chain.acctOrEmpty
+          rw [hC1V], (hShapeReq' wVaultPk).2.2, open0_A0]
+        exact mkBytes_size ..
+      exact hSz.trans hSz1)
+    (by
+      have hSz := (hShape2 wRecPk).2.2
+      have hSz1 : (c1.acctOrEmpty wRecPk).data.size = PvRecOff.size.toNat := by
+        rw [show c1.acctOrEmpty wRecPk = cReq.acctOrEmpty wRecPk by
+          unfold Chain.acctOrEmpty
+          rw [hC1R], (hShapeReq' wRecPk).2.2, open0_A1]
+        exact mkBytes_size ..
+      exact hSz.trans hSz1)
+    (by
+      rw [hReqW]
+      decide)
+    (by
+      rw [hReqW]
+      change (100000 : UInt64) ≠ (recOf c2 wRecPk).shares
+      rw [hR2_shares]
+      decide)
+    hSettled2
   rw [hReqW] at hEffW2
   have hDelay0 : (readVault (openChain0.acctOrEmpty wVaultPk).data).withdrawDelaySlots = 10 := by
     rw [open0_A0]

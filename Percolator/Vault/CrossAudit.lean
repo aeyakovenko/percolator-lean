@@ -10,8 +10,9 @@ over REAL compiled `Percolator.PercolatorVault.dispatch` linked to REAL
 pre-state chain facts (Issue `#253` & `#247` Core-leak separation):
 
 - Kept intentionally OUTSIDE `Percolator/Vault/Audit/` so `Percolator/Vault/Audit/` has
-  **ZERO** direct or transitive import of `Percolator.Core` (`0.34×` standalone Vault audit
-  surface ratio instead of pulling `+2,199` Core-only lines into Vault's own audit surface!).
+  **ZERO** direct or transitive import of `Percolator.Core` (`0.46×` standalone Vault audit
+  surface ratio, `1,044 / 2,247` LOC, instead of pulling `+2,199` Core-only lines into Vault's
+  own audit surface!).
 - ZERO imports from `Verify/`, `Proofs/`, `CPI`, or `QueryByte`.
 
 ## Universal Forward Exit-Liveness Promises (`#253`)

@@ -1140,9 +1140,26 @@ theorem maturedQueuedExitFlatNV_proved : MaturedQueuedExitFlatNV := by
       rw [Chain.acctOrEmpty, hLk]
       exact hLedgerFunds1.1 wRecPk a hLk
   obtain ⟨hOkW, hEffW⟩ := withdrawPayEffects_of_settled (owner := wOwnPk)
-    rfl rfl rfl rfl rfl rfl (by decide) (by decide) (by decide) (by decide)
+    rfl rfl rfl rfl rfl rfl (by decide) (by decide) (by decide) (by decide) (by decide)
     (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-    hRecLive1 (by decide) hLedgerFunds1 hSettled
+    hRecLive1 (by decide) hLedgerFunds1
+    (by
+      have hSz := (hShape1 wVaultPk).2.2
+      rw [flat_A0, mkBytes_size] at hSz
+      exact hSz)
+    (by
+      have hSz := (hShape1 wRecPk).2.2
+      rw [flat_A1, mkBytes_size] at hSz
+      exact hSz)
+    (by
+      rw [hReqW]
+      decide)
+    (by
+      rw [hReqW]
+      change (100000 : UInt64) ≠ (recOf c1 wRecPk).shares
+      rw [hR1_shares]
+      decide)
+    hSettled
   rw [hReqW] at hEffW
   exact ⟨c0, c1, wPid, wCorePid, wVaultPk, wRecPk, wOwnPk, wDestPk, wDexPk, wPflPk, wAuthPk,
     wMintPk, wDexVaultPk, splTokenProgId, 100000, 100000, 100000,

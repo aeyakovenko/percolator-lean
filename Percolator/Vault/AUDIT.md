@@ -6,12 +6,12 @@ This audit guide documents the formally verified promises for **`Percolator.Perc
 
 To keep the standalone vault audit surface small and completely decoupled from `Percolator.Core` (`0` direct or transitive `Percolator.Core` imports, eliminating `+2,199` Core-only lines from `Vault/Audit/`), audit statements are cleanly split into two layers:
 
-- **Standalone Vault Audit Statements (`Percolator/Vault/Audit/` — `1,009 LOC`, `0.45×` of `PercolatorVault.lean`'s `2,247 LOC`, ZERO `Percolator.Core` / `Verify/` / `Proofs/` imports):**
+- **Standalone Vault Audit Statements (`Percolator/Vault/Audit/` — `1,044 LOC`, `0.46×` of `PercolatorVault.lean`'s `2,247 LOC`, ZERO `Percolator.Core` / `Verify/` / `Proofs/` imports):**
   - [`Percolator/Vault/Audit/Vault.lean`](Audit/Vault.lean) (`528 LOC`) — Half 1 (`Ops 5, 6, 7, 8`)
-  - [`Percolator/Vault/Audit/VaultCpi.lean`](Audit/VaultCpi.lean) (`456 LOC`) — Half 2a (`Ops 2, 3, 9` universal pre-CPI safety, rejection, and zero-pay witnesses W4–W5)
+  - [`Percolator/Vault/Audit/VaultCpi.lean`](Audit/VaultCpi.lean) (`491 LOC`) — Half 2a (`Ops 2, 3, 9` universal pre-CPI safety, rejection, queue/cap postconditions, and zero-pay witnesses W4–W5)
   - [`Percolator/Vault/Audit/VaultAll.lean`](Audit/VaultAll.lean) (`25 LOC`) — Standalone master bundle (`VaultAllPromises`)
 - **Cross-Program Vault + Core + SPL Audit Statements (outside `Percolator/Vault/Audit/`):**
-  - [`Percolator/Vault/CrossAudit.lean`](CrossAudit.lean) (`581 LOC`) — Universal forward exit liveness (`WithdrawVaultSettles` Op 3, `SettleMaturedWithdrawSettles` Op 9) over real `PercolatorVault.dispatch` linked to real `Percolator.Core.dispatch` + classic SPL Token (`coreSplCpiHandler`), plus concrete real-CPI witnesses W1–W3, W6, W7 and `VaultCrossAuditPromises`.
+  - [`Percolator/Vault/CrossAudit.lean`](CrossAudit.lean) (`582 LOC`) — Universal forward exit liveness (`WithdrawVaultSettles` Op 3, `SettleMaturedWithdrawSettles` Op 9) over real `PercolatorVault.dispatch` linked to real `Percolator.Core.dispatch` + classic SPL Token (`coreSplCpiHandler`), plus concrete real-CPI witnesses W1–W3, W6, W7 and `VaultCrossAuditPromises`.
 - **Executable ABI Tests (34 real entrypoint `#guard`s):** [`Percolator/Vault/Abi/Vault.lean`](Abi/Vault.lean) (`729 LOC`)
 - **Kernel-Checked Proofs (machine-verified, no human read needed):**
   - [`Percolator/Vault/Proofs/Vault.lean`](Proofs/Vault.lean) — Half 1 proofs (`vault_complete`)
@@ -91,10 +91,10 @@ Both universal (`∀`) forward exit promises quantify over **all** chain states 
 
 | # | Opcode | Universal Promise (`CrossAudit.lean`) | Paired Witnesses | Plain-English Guarantee |
 |---|---|---|---|---|
-| 15 | Op 3 `WithdrawVault` | `WithdrawVaultSettles` (`withdrawVaultSettles_proved`) | W1, W2, W3, W4, W5, W6 | **Universal (`∀`) Op 3 Forward Exit Liveness:** From pure pre-state facts (owner signature, `AuditVaultExitPre`, matured queue or `delay == 0`, `AuditPortfolioFresh` covering flat OR open legs with fresh oracle + refreshed legs, and `AuditCoreSplFacts` when `pay > 0`), real `PercolatorVault.dispatch` linked to real `Core.dispatch` + classic SPL **SUCCEEDS** (`vaultCoreSplOk = true`), pays **EXACTLY** `auditWithdrawPayout` (pro-rata / `exitCap` / `#59` gate), reaps `receipt` with full rent refund on full burn (`burn == shares`), and preserves every untouched account bit-for-bit (`WithdrawPayEffects` / `WithdrawZeroEffects`). |
-| 16 | Op 9 `SettleMaturedWithdrawVault` | `SettleMaturedWithdrawSettles` (`settleMaturedWithdrawSettles_proved`) | W7 | **Universal (`∀`) Op 9 Permissionless Forward Exit Liveness:** With **ZERO signers** (`sg = []`), from pure pre-state facts (matured `pendingWithdrawShares > 0`, Issue `#194` recipient pinning `destTok.splOwner == receipt.owner ∧ destTok.splMint == dex.quoteMint`, `AuditPortfolioFresh` for flat OR open legs, and `AuditCoreSplFacts` when `pay > 0`), real `PercolatorVault.dispatch` linked to real `Core.dispatch` + classic SPL **SUCCEEDS** (`vaultCoreSplOk = true`), burns `pendingWithdrawShares`, pays **EXACTLY** `auditSettleMaturedPayout` (`min(live, exitCap)`), reaps `receipt` on full burn, and preserves every untouched account bit-for-bit. |
+| 15 | Op 3 `WithdrawVault` | `WithdrawVaultSettles` (`withdrawVaultSettles_proved`) | W1, W2, W3, W4, W5, W6 | **Universal (`∀`) Op 3 Forward Exit Liveness:** From pure pre-state facts (owner signature, `AuditVaultExitPre`, matured queue or `delay == 0`, `AuditPortfolioFresh` covering flat OR open legs with fresh oracle + refreshed legs, and `AuditCoreSplFacts` when `pay > 0`), real `PercolatorVault.dispatch` linked to real `Core.dispatch` + classic SPL **SUCCEEDS** (`vaultCoreSplOk = true`), pays **EXACTLY** `auditWithdrawPayout` (pro-rata / `exitCap` / `#59` gate), updates `vault.totalPendingShares` and receipt queue/cap fields (or reaps `receipt` with full rent refund on full burn), and preserves every untouched account bit-for-bit (`WithdrawPayEffects` / `WithdrawZeroEffects`). |
+| 16 | Op 9 `SettleMaturedWithdrawVault` | `SettleMaturedWithdrawSettles` (`settleMaturedWithdrawSettles_proved`) | W7 | **Universal (`∀`) Op 9 Permissionless Forward Exit Liveness:** With **ZERO signers** (`sg = []`), from pure pre-state facts (matured `pendingWithdrawShares > 0`, Issue `#194` recipient pinning `destTok.splOwner == receipt.owner ∧ destTok.splMint == dex.quoteMint`, `AuditPortfolioFresh` for flat OR open legs, and `AuditCoreSplFacts` when `pay > 0`), real `PercolatorVault.dispatch` linked to real `Core.dispatch` + classic SPL **SUCCEEDS** (`vaultCoreSplOk = true`), burns `pendingWithdrawShares`, decrements `vault.totalPendingShares`, clears the receipt queue on partial burn (or reaps `receipt` on full burn), pays **EXACTLY** `auditSettleMaturedPayout` (`min(live, exitCap)`), and preserves every untouched account bit-for-bit (`WithdrawPayEffects` / `WithdrawZeroEffects`). |
 
-In addition, `Percolator/Verify/PromiseVaultPayFwd.lean`'s `delayed_settlement_of_ledger` and `delayed_full_settlement_of_ledger` now include an explicit Core Op 10 `RefreshLeg` step between `RequestWithdrawVault` and `WithdrawVault`, eliminating the `#253` open-leg vacuity where `L.lastRefreshSlot` was frozen at `slot0 < slot1`.
+In addition, `Percolator/Verify/PromiseVaultPayFwd.lean`'s `delayed_settlement_of_ledger` and `delayed_full_settlement_of_ledger` connect `next → cRef` via an explicit `CoreRefreshTrace P receipt next cRef` of zero (flat) or more (open-leg) real `Percolator.Core.dispatch` Op 10 (`RefreshLeg`) transactions (`ExitStep P corePid Core.dispatch ...`), deriving `cRef.slot = next.slot` and `recOf cRef receipt = ticket` directly from the trace and eliminating the `#253` open-leg vacuity where `L.lastRefreshSlot` was frozen at `slot0 < slot1`.
 
 ### Paired Concrete Real-CPI & Zero-Pay Witnesses (W1–W7 + `_checked`)
 
@@ -115,13 +115,13 @@ In addition, `Percolator/Verify/PromiseVaultPayFwd.lean`'s `delayed_settlement_o
 
 Every audited opcode in `Percolator/PercolatorVault.lean` (`2,247 LOC`) enforces the following on-chain checks (all verified by the theorems above):
 
-- [x] **Magic, version & account size:** Vault (`PV_MAGIC`, `PvOff.size = 160`), Receipt (`PV_REC_MAGIC`, `PvRecOff.size = 128`), DEX (`DexOff.size`), Portfolio (`PflOff.size`), and SPL Token accounts (`>= 165`, `state = 1`).
+- [x] **Magic, version & account size:** Vault (`MAGIC_PVAULT`, `PvOff.size = 304`), Receipt (`MAGIC_PVREC`, `PvRecOff.size = 152`), DEX (`DexOff.size`), Portfolio (`PflOff.size`), and SPL Token accounts (`>= 165`, `state = 1`).
 - [x] **Owner & writable checks:** Vault and receipt owned by `pid`; writable flags checked on mutated accounts before state mutation or CPI; distinct-key checks on `vault`, `receipt`, `owner`.
-- [x] **Signer authorization:** Owner signature required on Ops 2, 3, 5, 6; fresh receipt (`magic == 0`) requires receipt signature on Op 2; Op 9 explicitly requires **no** signers (`sg = []`).
-- [x] **PDA derivation & off-curve check:** `vaultAuthPda` derived via `createProgramAddress` with `["pv_auth", vault.key, bump]` and verified off-curve (`offCurve`).
+- [x] **Signer authorization:** Owner signature required on Ops 2, 3, 5, 6; fresh receipt (`magic == 0`) requires receipt signature on Op 2; Op 9 is permissionless and permits zero signers (`sg = []`).
+- [x] **PDA derivation & off-curve check:** `vaultAuthPda` derived via `createProgramAddress` with `["pvlt", vault.key, bump]` and verified off-curve (`offCurve`).
 - [x] **Cross-account pinning:** `receipt.vault == vault.key`, `receipt.owner == owner.key`, `vault.dex == dex.key`, `vault.percProg == percProg.key`, `vault.vaultPortfolio == vaultPfl.key`, `vault.allowedMatcherProg == matcherProg.key`.
 - [x] **Dead-shares floor (`DEAD_PV_SHARES`):** Ops 3, 5, 9 preserve `totalShares - burn >= DEAD_PV_SHARES`, preventing zero-supply share inflation.
-- [x] **Delayed-exit queue & `#59` exit gate:** Op 5 snapshots `exitCapPayout` and enforces `pendingWithdrawShares == 0`; Ops 3 & 9 enforce lockup elapsed, matured `withdrawUnlockSlot <= c.slot`, and `pay <= exitCap` / `#59` cap gate.
+- [x] **Delayed-exit queue & `#59` exit gate:** Op 5 snapshots `exitCapPayout` and enforces `pendingWithdrawShares == 0`; delayed Op 3 (`withdrawDelaySlots > 0`) and Op 9 enforce lockup elapsed, matured `withdrawUnlockSlot <= c.slot`, and `pay <= exitCap` / `#59` cap gate (while instant Op 3 with `withdrawDelaySlots == 0` pays `livePayout` directly, bypassing the delayed cap). Both Ops 3 & 9 decrement `vault.totalPendingShares` and clear or proportionally reduce residual receipt queue/cap fields on partial burn.
 - [x] **AMM exit control & `#189` cancel guard:** Op 7 requires `AmmExitLiquidityShortfall` before CPI; Op 8 rejects whenever `vault.totalPendingShares != 0`.
 - [x] **Issue `#194` permissionless recipient pinning (Op 9):** `destTok` must be an initialized SPL/Token-2022 account with `destTok.splOwner == receipt.owner` and `destTok.splMint == dex.quoteMint`.
 - [x] **Full-burn receipt reaping:** On `burn == receipt.shares`, Ops 3 & 9 zero receipt bytes, transfer full rent lamports to `owner`, and reap the receipt (`accts' receipt = none`).
@@ -155,11 +155,11 @@ Every Vault proof module runs `#eval LeanSVM.Verify.Hygiene.auditNamespace` at b
 | Proof Module | Audited Namespace | Theorems Audited | Result |
 |---|---|---|---|
 | `Percolator/Vault/Proofs/Vault.lean` | `Percolator.Vault.Proofs.` | 393 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultExitFwd.lean` | `Percolator.Vault.Proofs.ExitFwd.` | 224 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultExitFwd.lean` | `Percolator.Vault.Proofs.ExitFwd.` | 240 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultSettleClock.lean` | `Percolator.Vault.Proofs.SettleClock.` | 175 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSettlePre.lean` | `Percolator.Vault.Proofs.SettlePre.` | 154 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultSettleFwd.lean` | `Percolator.Vault.Proofs.SettleFwd.` | 164 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
-| `Percolator/Vault/Proofs/VaultWitnessOp29.lean` | `Percolator.Vault.Proofs.` (incl. `VaultCpiWithdraw`, `VaultCpiDepSettle`, `VaultWitness248`, `VaultWitnessMatured`, `VaultWitnessOpen`, `VaultWitnessOp29`) | 961 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSettlePre.lean` | `Percolator.Vault.Proofs.SettlePre.` | 158 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultSettleFwd.lean` | `Percolator.Vault.Proofs.SettleFwd.` | 163 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
+| `Percolator/Vault/Proofs/VaultWitnessOp29.lean` | `Percolator.Vault.Proofs.` (incl. `VaultCpiWithdraw`, `VaultCpiDepSettle`, `VaultExitFwd`, `VaultWitness248`, `VaultWitnessMatured`, `VaultWitnessOpen`, `VaultWitnessOp29`) | 1201 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 | `Percolator/Vault/Proofs/VaultExitFwdNV.lean` | `Percolator.Vault.Proofs.ExitFwdNV.` | 86 | `PASSED` (`0` unconstrained `∃`, standard axioms only) |
 
 ---

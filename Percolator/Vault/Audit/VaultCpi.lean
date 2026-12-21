@@ -102,11 +102,25 @@ def depositVaultMetas (vault receipt depositor depTok dex vaultPfl mint dexVault
 
 /-! ### Promise 9: `WithdrawVault` Settlement Summary (Partial, Full-Burn, Pay=0) -/
 
-/-- Observable post-state effects of a paying `WithdrawVault` (Op 3) settlement on REAL
-    `Percolator.PercolatorVault.dispatch`: vault shares debited, receipt shares debited &
-    `owner` untouched on partial burn (or receipt closed & rent refunded to `owner` on full
-    burn), Core DEX & portfolio capital debited by `pay`, SPL tokens transferred
-    `dexVault -> destTok` by `pay`, and all third-party non-target accounts untouched. -/
+/-- Exact decrement applied to `vault.totalPendingShares` when burning `burn` shares against a
+    receipt with `pending` queued withdrawal shares (`min(burn, pending)`). -/
+def withdrawPendDec (pending burn : UInt64) : UInt64 :=
+  if burn ≥ pending then pending else burn
+
+/-- Proportional exit-cap consumption for a partial burn consuming part of a queued withdrawal
+    (`0 < pending && burn < pending`). -/
+def withdrawUsedCap (pending burn exitCap : UInt64) : UInt64 :=
+  if 0 < pending && burn < pending then
+    UInt64.ofNat (burn.toNat * exitCap.toNat / pending.toNat)
+  else 0
+
+/-- Observable post-state effects of a paying `WithdrawVault` (Op 3) or `SettleMaturedWithdrawVault`
+    (Op 9) settlement on REAL `Percolator.PercolatorVault.dispatch`: vault `totalShares` &
+    `totalPendingShares` debited, receipt shares & queue/cap fields updated (clearing queue when
+    drained or subtracting residual pending shares & proportional `exitCapPayout`) with `owner`
+    untouched on partial burn (or receipt closed & rent refunded to `owner` on full burn), Core
+    DEX & portfolio capital debited by `pay`, SPL tokens transferred `dexVault -> destTok` by
+    `pay`, and all third-party non-target accounts untouched. -/
 def WithdrawPayEffects (c c' : Chain) (vault receipt owner destTok dex pfl dexVault : Pubkey)
     (burn pay : UInt64) (isFull : Bool) : Prop :=
   let v0 := readVault (c.acctOrEmpty vault).data
@@ -118,12 +132,22 @@ def WithdrawPayEffects (c c' : Chain) (vault receipt owner destTok dex pfl dexVa
   let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl).data
   let p1 := PortfolioHeader.readBytes (c'.acctOrEmpty pfl).data
   v1.totalShares = v0.totalShares - burn ∧
+  v1.totalPendingShares = v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares burn ∧
   (if isFull then
     c'.accts receipt = none ∧
     (c'.acctOrEmpty owner).lamports =
       (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports
   else
     r1.shares = r0.shares - burn ∧
+    r1.pendingWithdrawShares =
+      (if burn ≥ r0.pendingWithdrawShares then 0 else r0.pendingWithdrawShares - burn) ∧
+    r1.withdrawRequestSlot =
+      pvQueueSlotAfter r0.pendingWithdrawShares burn r0.withdrawRequestSlot ∧
+    r1.withdrawUnlockSlot =
+      pvQueueSlotAfter r0.pendingWithdrawShares burn r0.withdrawUnlockSlot ∧
+    r1.exitCapPayout =
+      pvQueueCapAfter r0.pendingWithdrawShares burn r0.exitCapPayout
+        (withdrawUsedCap r0.pendingWithdrawShares burn r0.exitCapPayout) ∧
     (c'.acctOrEmpty receipt).lamports = (c.acctOrEmpty receipt).lamports ∧
     c'.accts owner = c.accts owner) ∧
   d1.totalCapital = d0.totalCapital - pay ∧
@@ -134,10 +158,11 @@ def WithdrawPayEffects (c c' : Chain) (vault receipt owner destTok dex pfl dexVa
   (∀ k, k ≠ vault → k ≠ receipt → k ≠ owner → k ≠ destTok →
     k ≠ dex → k ≠ pfl → k ≠ dexVault → c'.accts k = c.accts k)
 
-/-- Observable post-state effects of a zero-payout (`pay = 0`) `WithdrawVault` (Op 3) on REAL
-    `Percolator.PercolatorVault.dispatch` (ZERO CPI invoked!): vault shares debited, receipt
-    either decremented with `owner` untouched (partial) or closed/reaped with lamport refund
-    to `owner` (full burn), and every other account on chain bit-for-bit unchanged. -/
+/-- Observable post-state effects of a zero-payout (`pay = 0`) `WithdrawVault` (Op 3) or
+    `SettleMaturedWithdrawVault` (Op 9) on REAL `Percolator.PercolatorVault.dispatch` (ZERO CPI
+    invoked!): vault `totalShares` & `totalPendingShares` debited, receipt shares & queue/cap
+    fields updated with `owner` untouched (partial) or closed/reaped with lamport refund to
+    `owner` (full burn), and every other account on chain bit-for-bit unchanged. -/
 def WithdrawZeroEffects (c c' : Chain) (vault receipt owner : Pubkey)
     (burn : UInt64) (isFull : Bool) : Prop :=
   let v0 := readVault (c.acctOrEmpty vault).data
@@ -145,12 +170,22 @@ def WithdrawZeroEffects (c c' : Chain) (vault receipt owner : Pubkey)
   let r0 := readReceipt (c.acctOrEmpty receipt).data
   let r1 := readReceipt (c'.acctOrEmpty receipt).data
   v1.totalShares = v0.totalShares - burn ∧
+  v1.totalPendingShares = v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares burn ∧
   (if isFull then
     c'.accts receipt = none ∧
     (c'.acctOrEmpty owner).lamports =
       (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports
   else
     r1.shares = r0.shares - burn ∧
+    r1.pendingWithdrawShares =
+      (if burn ≥ r0.pendingWithdrawShares then 0 else r0.pendingWithdrawShares - burn) ∧
+    r1.withdrawRequestSlot =
+      pvQueueSlotAfter r0.pendingWithdrawShares burn r0.withdrawRequestSlot ∧
+    r1.withdrawUnlockSlot =
+      pvQueueSlotAfter r0.pendingWithdrawShares burn r0.withdrawUnlockSlot ∧
+    r1.exitCapPayout =
+      pvQueueCapAfter r0.pendingWithdrawShares burn r0.exitCapPayout
+        (withdrawUsedCap r0.pendingWithdrawShares burn r0.exitCapPayout) ∧
     c'.accts owner = c.accts owner) ∧
   (∀ k, k ≠ vault → k ≠ receipt → k ≠ owner → c'.accts k = c.accts k)
 

@@ -753,16 +753,18 @@ private theorem op9_full_burn
     rw [accPtr_eq_of_rel hRelCl ACC_MEM_LO j,
       (closeChain_meta (c := c) hNeRO (wm[j]'hj).key).2.2.2] at hE
     exact hE
+  have hVReadsCl := settleVaultWords_reads c.acctOrEmpty vault v0 burn hPre.vaultSize
   have hTotVCl : byteArrayReadU64 (aClose.apply cClose.acctOrEmpty vault).data PvOff.totalShares.toNat =
       v0.totalShares - burn := by
     rw [hAppClV]
-    dsimp only [settleVaultWords, Contract.words, Contract.apply]
-    rw [ite_eq_left rfl, ite_eq_left rfl]
-    have hSzP (ba : ByteArray) (off : Nat) (w : UInt64) : (patch ba off (u64ToLeBytes w)).size = ba.size :=
-      patch_size ..
-    exact Contract.byteArrayReadU64_patch_u64 (by
-      rw [hSzP, hPre.vaultSize]
-      decide)
+    exact hVReadsCl.1
+  have hPendVCl : byteArrayReadU64 (aClose.apply cClose.acctOrEmpty vault).data
+      PvOff.totalPendingShares.toNat = v0.totalPendingShares - burn := by
+    rw [hAppClV]
+    exact hVReadsCl.2
+  have hPendDecCl : withdrawPendDec burn burn = burn := by
+    unfold withdrawPendDec
+    exact ite_eq_left (UInt64.le_refl burn)
   have hRecLam0Cl : (aClose.apply cClose.acctOrEmpty receipt).lamports = 0 := by
     dsimp only [aClose, settleCloseDataLocal, Contract.apply]
     rw [Contract.words_lamports, Contract.words_lamports, closeChain_acctOrEmpty hNeRO, ite_eq_left rfl]
@@ -952,6 +954,10 @@ private theorem op9_full_burn
       change byteArrayReadU64 _ PvOff.totalShares.toNat = _
       rw [hPostV]
       exact hTotVCl,
+      by
+      change byteArrayReadU64 _ PvOff.totalPendingShares.toNat = _
+      rw [hPostV, hPendDecCl]
+      exact hPendVCl,
       ⟨hRecNone, hOwnLam⟩, hCoreEff.1, hCoreEff.2.2.1, hCoreEff.2.2.2.2.1,
       hCoreEff.2.2.2.2.2.2.1, hCoreEff.2.2.2.2.2.2.2.2.1,
       fun k hV hR hO hDT hD hP' hDV => ?_⟩
@@ -1027,6 +1033,10 @@ private theorem op9_full_burn
         change byteArrayReadU64 _ PvOff.totalShares.toNat = _
         rw [hPostV]
         exact hTotVCl,
+        by
+        change byteArrayReadU64 _ PvOff.totalPendingShares.toNat = _
+        rw [hPostV, hPendDecCl]
+        exact hPendVCl,
         ⟨hRecNone, hOwnLam⟩, fun k hV hR hO => ?_⟩
       rw [congrFun hAccts k]
       by_cases hW : metaIsWritable wm k = true
@@ -1048,59 +1058,6 @@ private theorem op9_full_burn
         rfl⟩
 
 /-! ### 3. Partial-Burn Branch (`burn < r0.shares`) -/
-
-private theorem settlePartialLocal_effects (c : Chain) (vault receipt : Pubkey)
-    (v0 : VaultView) (r0 : ReceiptView) (slot burn : UInt64)
-    (hNeVR : vault ≠ receipt)
-    (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
-    (hRSz : (c.acctOrEmpty receipt).data.size = PvRecOff.size.toNat) :
-    let aPart := settlePartialLocal vault receipt v0 r0 slot burn
-    (∀ k, k ≠ vault → k ≠ receipt → aPart.apply c.acctOrEmpty k = c.acctOrEmpty k) ∧
-    (∀ k, (aPart.apply c.acctOrEmpty k).lamports = (c.acctOrEmpty k).lamports) ∧
-    aPart.apply c.acctOrEmpty vault = (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault ∧
-    byteArrayReadU64 (aPart.apply c.acctOrEmpty vault).data PvOff.totalShares.toNat = v0.totalShares - burn ∧
-    byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data PvRecOff.shares.toNat = r0.shares - burn := by
-  intro aPart
-  have hOther (k : Pubkey) (hV : k ≠ vault) (hR : k ≠ receipt) :
-      aPart.apply c.acctOrEmpty k = c.acctOrEmpty k := by
-    dsimp only [aPart, settlePartialLocal, Contract.apply]
-    rw [words_apply_other k receipt _ _ hR, words_apply_other k vault _ _ hV]
-  have hLam (k : Pubkey) : (aPart.apply c.acctOrEmpty k).lamports = (c.acctOrEmpty k).lamports := by
-    dsimp only [aPart, settlePartialLocal, Contract.apply]
-    rw [Contract.words_lamports, Contract.words_lamports]
-  have hAppV : aPart.apply c.acctOrEmpty vault =
-      (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault := by
-    dsimp only [aPart, settlePartialLocal, Contract.apply]
-    exact words_apply_other vault receipt _ _ hNeVR
-  have hSzP (ba : ByteArray) (off : Nat) (w : UInt64) : (patch ba off (u64ToLeBytes w)).size = ba.size :=
-    patch_size ..
-  have hTotV : byteArrayReadU64 (aPart.apply c.acctOrEmpty vault).data PvOff.totalShares.toNat =
-      v0.totalShares - burn := by
-    rw [hAppV]
-    dsimp only [settleVaultWords, Contract.words, Contract.apply]
-    rw [ite_eq_left rfl, ite_eq_left rfl]
-    exact Contract.byteArrayReadU64_patch_u64 (by
-      rw [hSzP, hVSz]
-      decide)
-  have hRecSh : byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data PvRecOff.shares.toNat =
-      r0.shares - burn := by
-    dsimp only [aPart, settlePartialLocal, Contract.apply]
-    have hSkipV : (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty receipt =
-        c.acctOrEmpty receipt := words_apply_other receipt vault _ _ hNeVR.symm
-    dsimp only [settlePartialRecWords, Contract.words, Contract.apply]
-    rw [ite_eq_left rfl, ite_eq_left rfl, ite_eq_left rfl, ite_eq_left rfl,
-      ite_eq_left rfl, ite_eq_left rfl, ite_eq_left rfl, ite_eq_left rfl, hSkipV]
-    have hFitR (ba : ByteArray) (hB : ba.size = PvRecOff.size.toNat) : PvRecOff.shares.toNat + 8 ≤ ba.size := by
-      rw [hB]
-      decide
-    iterate 5 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
-      (hFitR _ (by
-        simp only [hSzP]
-        exact hRSz)) (by decide)]
-    exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by
-      simp only [hSzP]
-      exact hRSz))
-  exact ⟨hOther, hLam, hAppV, hTotV, hRecSh⟩
 
 private theorem op9_partial_burn
     {c : Chain} {pid corePid vault receipt owner destTok dex pfl auth mint dexVault : Pubkey}
@@ -1217,8 +1174,25 @@ private theorem op9_partial_burn
   let aPart := settlePartialLocal vault receipt v0 r0 c.slot burn
   obtain ⟨tMid, hApplyPart, hMidEnc, hRoomMid, hAllocMid, hSlotMid, hCfgMid, hMidFrame⟩ :=
     op9_partial_mid hLenM hPre S wClk w0 sTot hP hFull
-  obtain ⟨hAppPartOther, hPartLam, hAppPartV, hTotVPart, hRecShPart⟩ :=
+  obtain ⟨hAppPartOther, hPartLam, hAppPartV, hTotVPart, hPendVPart, hRecShPart,
+    hRecPendPart, hRecReqPart, hRecUnlPart, hRecCapPart⟩ :=
     settlePartialLocal_effects c vault receipt v0 r0 c.slot burn hNeVR hPre.vaultSize hPre.recSize
+  have hPendDecP : withdrawPendDec burn burn = burn := by
+    unfold withdrawPendDec
+    exact ite_eq_left (UInt64.le_refl burn)
+  have hRecPendZero : (if burn ≥ burn then (0 : UInt64) else burn - burn) = 0 :=
+    ite_eq_left (UInt64.le_refl burn)
+  have hSlotZero (val : UInt64) : pvQueueSlotAfter burn burn val = 0 := by
+    unfold pvQueueSlotAfter
+    have hPosB : decide (burn > 0) = true := decide_eq_true hPre.burnPos
+    have hGeB : decide (burn ≥ burn) = true := decide_eq_true (UInt64.le_refl burn)
+    simp only [hPosB, hGeB, Bool.and_self, ↓reduceIte]
+  have hCapZero (cap u : UInt64) : pvQueueCapAfter burn burn cap u = 0 := by
+    unfold pvQueueCapAfter
+    have hNe0 : (burn == 0) = false := beq_false_of_ne fun h =>
+      absurd (show (0 : UInt64) < 0 from h ▸ hPre.burnPos) (by decide)
+    simp only [hNe0, Bool.false_eq_true, ↓reduceIte]
+    exact ite_eq_left (UInt64.le_refl burn)
   let mktStart : UInt64 := if UInt64.ofNat wm.length > 11 then S.slots.slotPtr 11 else 0
   by_cases hPos : 0 < pay
   · simp only [hPos, ↓reduceIte]
@@ -1315,10 +1289,30 @@ private theorem op9_partial_burn
       change byteArrayReadU64 _ PvOff.totalShares.toNat = _
       rw [hPostV]
       exact hTotVPart,
+      by
+      change byteArrayReadU64 _ PvOff.totalPendingShares.toNat = _
+      rw [hPostV, hPendDecP]
+      exact hPendVPart,
       ⟨by
         change byteArrayReadU64 _ PvRecOff.shares.toNat = _
         rw [hPostR]
         exact hRecShPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.pendingWithdrawShares.toNat = _
+        rw [hPostR, hRecPendZero]
+        exact hRecPendPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.withdrawRequestSlot.toNat = _
+        rw [hPostR, hSlotZero]
+        exact hRecReqPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.withdrawUnlockSlot.toNat = _
+        rw [hPostR, hSlotZero]
+        exact hRecUnlPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.exitCapPayout.toNat = _
+        rw [hPostR, hCapZero]
+        exact hRecCapPart,
        by
         rw [hPostR, hPartLam receipt],
        hPostSame owner ((hBodySkip owner
@@ -1361,10 +1355,30 @@ private theorem op9_partial_burn
       change byteArrayReadU64 _ PvOff.totalShares.toNat = _
       rw [hPostV]
       exact hTotVPart,
+      by
+      change byteArrayReadU64 _ PvOff.totalPendingShares.toNat = _
+      rw [hPostV, hPendDecP]
+      exact hPendVPart,
       ⟨by
         change byteArrayReadU64 _ PvRecOff.shares.toNat = _
         rw [hPostR]
         exact hRecShPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.pendingWithdrawShares.toNat = _
+        rw [hPostR, hRecPendZero]
+        exact hRecPendPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.withdrawRequestSlot.toNat = _
+        rw [hPostR, hSlotZero]
+        exact hRecReqPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.withdrawUnlockSlot.toNat = _
+        rw [hPostR, hSlotZero]
+        exact hRecUnlPart,
+       by
+        change byteArrayReadU64 _ PvRecOff.exitCapPayout.toNat = _
+        rw [hPostR, hCapZero]
+        exact hRecCapPart,
        commit_same hPre.ledgerFunds hAccts owner (hAppPartOther owner hNeVO.symm hNeRO.symm)⟩,
       fun k hV hR _ => commit_same hPre.ledgerFunds hAccts k (hAppPartOther k hV hR)⟩
 

@@ -1284,6 +1284,116 @@ theorem settleVaultWords_bump (db : AccountDb) (vault : Pubkey) (v0 : VaultView)
     rw [dite_eq_left hLt1]
   exact hEq1.trans hB1
 
+/-- Reading `totalShares` and `totalPendingShares` after applying `settleVaultWords`. -/
+theorem settleVaultWords_reads (db : AccountDb) (vault : Pubkey) (v0 : VaultView) (burn : UInt64)
+    (hSz : (db vault).data.size = PvOff.size.toNat) :
+    byteArrayReadU64 ((Contract.words vault (settleVaultWords v0 burn)).apply db vault).data
+        PvOff.totalShares.toNat = v0.totalShares - burn ∧
+      byteArrayReadU64 ((Contract.words vault (settleVaultWords v0 burn)).apply db vault).data
+        PvOff.totalPendingShares.toNat = v0.totalPendingShares - burn := by
+  dsimp only [settleVaultWords, Contract.words, Contract.apply]
+  rw [ite_eq_left rfl, ite_eq_left rfl]
+  have hFitV (off : UInt64) (ho : off.toNat + 8 ≤ PvOff.size.toNat) (ba : ByteArray)
+      (hB : ba.size = PvOff.size.toNat) : off.toNat + 8 ≤ ba.size := hB ▸ ho
+  refine ⟨Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ ((patch_size ..).trans hSz)), ?_⟩
+  rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+    (hFitV _ (by decide) _ ((patch_size ..).trans hSz)) (by decide)]
+  exact Contract.byteArrayReadU64_patch_u64 (hFitV _ (by decide) _ hSz)
+
+private theorem words_apply_other_pre (k k0 : Pubkey) (fs : Contract.Words) (db : AccountDb)
+    (hNe : k ≠ k0) : (Contract.words k0 fs).apply db k = db k := by
+  induction fs generalizing db with
+  | nil => rfl
+  | cons hd tl ih =>
+    dsimp only [Contract.words, Contract.apply]
+    rw [ih, ite_eq_right hNe]
+
+private theorem words_apply_eq_at (k : Pubkey) (fs : Contract.Words) (db1 db2 : AccountDb)
+    (hEq : db1 k = db2 k) : (Contract.words k fs).apply db1 k = (Contract.words k fs).apply db2 k := by
+  induction fs generalizing db1 db2 with
+  | nil => exact hEq
+  | cons hd tl ih =>
+    dsimp only [Contract.words, Contract.apply]
+    apply ih
+    rw [ite_eq_left rfl, ite_eq_left rfl, hEq]
+
+/-- Word-level post-state effects of `settlePartialLocal` (vault shares/pending & receipt
+    shares/queue clearing). -/
+theorem settlePartialLocal_effects (c : Chain) (vault receipt : Pubkey)
+    (v0 : VaultView) (r0 : ReceiptView) (slot burn : UInt64)
+    (hNeVR : vault ≠ receipt)
+    (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
+    (hRSz : (c.acctOrEmpty receipt).data.size = PvRecOff.size.toNat) :
+    let aPart := settlePartialLocal vault receipt v0 r0 slot burn
+    (∀ k, k ≠ vault → k ≠ receipt → aPart.apply c.acctOrEmpty k = c.acctOrEmpty k) ∧
+    (∀ k, (aPart.apply c.acctOrEmpty k).lamports = (c.acctOrEmpty k).lamports) ∧
+    aPart.apply c.acctOrEmpty vault =
+      (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty vault).data PvOff.totalShares.toNat =
+      v0.totalShares - burn ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty vault).data PvOff.totalPendingShares.toNat =
+      v0.totalPendingShares - burn ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data PvRecOff.shares.toNat =
+      r0.shares - burn ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data
+      PvRecOff.pendingWithdrawShares.toNat = 0 ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data
+      PvRecOff.withdrawRequestSlot.toNat = 0 ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data
+      PvRecOff.withdrawUnlockSlot.toNat = 0 ∧
+    byteArrayReadU64 (aPart.apply c.acctOrEmpty receipt).data
+      PvRecOff.exitCapPayout.toNat = 0 := by
+  intro aPart
+  have hOther (k : Pubkey) (hV : k ≠ vault) (hR : k ≠ receipt) :
+      aPart.apply c.acctOrEmpty k = c.acctOrEmpty k := by
+    dsimp only [aPart, settlePartialLocal, Contract.apply]
+    rw [words_apply_other_pre k receipt _ _ hR, words_apply_other_pre k vault _ _ hV]
+  have hLam (k : Pubkey) : (aPart.apply c.acctOrEmpty k).lamports = (c.acctOrEmpty k).lamports := by
+    dsimp only [aPart, settlePartialLocal, Contract.apply]
+    rw [Contract.words_lamports, Contract.words_lamports]
+  have hAppV : aPart.apply c.acctOrEmpty vault =
+      (Contract.words vault (settleVaultWords v0 burn)).apply c.acctOrEmpty vault := by
+    dsimp only [aPart, settlePartialLocal, Contract.apply]
+    exact words_apply_other_pre vault receipt _ _ hNeVR
+  have hVReads := settleVaultWords_reads c.acctOrEmpty vault v0 burn hVSz
+  have hSzP (ba : ByteArray) (off : Nat) (w : UInt64) : (patch ba off (u64ToLeBytes w)).size = ba.size :=
+    patch_size ..
+  have hRecEq : (aPart.apply c.acctOrEmpty receipt).data =
+      ((Contract.words receipt (settlePartialRecWords r0 slot burn)).apply c.acctOrEmpty receipt).data :=
+    congrArg ChainAcct.data (words_apply_eq_at receipt _ _ _
+      (words_apply_other_pre receipt vault _ _ hNeVR.symm))
+  have hFitR (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat) (ba : ByteArray)
+      (hB : ba.size = PvRecOff.size.toNat) : off.toNat + 8 ≤ ba.size := hB ▸ ho
+  refine ⟨hOther, hLam, hAppV, hAppV ▸ hVReads.1, hAppV ▸ hVReads.2, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [hRecEq]
+    dsimp only [settlePartialRecWords, Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    iterate 5 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))
+  · rw [hRecEq]
+    dsimp only [settlePartialRecWords, Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    iterate 3 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))
+  · rw [hRecEq]
+    dsimp only [settlePartialRecWords, Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    iterate 2 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))
+  · rw [hRecEq]
+    dsimp only [settlePartialRecWords, Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))
+  · rw [hRecEq]
+    dsimp only [settlePartialRecWords, Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))
+
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Vault.Proofs.SettlePre."
 
 end Percolator.Vault.Proofs.SettlePre

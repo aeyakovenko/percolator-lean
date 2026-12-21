@@ -401,6 +401,299 @@ private theorem localContract_apply_other (k1 k2 k : Pubkey)
 
 /-! ### 2. `WithdrawPayEffects` / `WithdrawZeroEffects` Extractors -/
 
+private theorem withdrawAction_eval_extract
+    {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {hLen : 11 ≤ wm.length} {rd : WithdrawRead} {plan : WithdrawPlan} {fs1 fs2 : Contract.Words}
+    (hEv : (withdrawAction (UInt64.ofNat wm.length)).eval
+      (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot = .ok (rd, plan, fs1, fs2)) :
+    let vault := (wm[0]'(by omega)).key
+    let receipt := (wm[1]'(by omega)).key
+    let v0 := readVault (c.acctOrEmpty vault).data
+    let r0 := readReceipt (c.acctOrEmpty receipt).data
+    fs1 = [(PvOff.totalPendingShares, plan.newVaultPend), (PvOff.totalShares, plan.newTotSh)] ∧
+    fs2 = [(PvRecOff.cumShareSlots, plan.newCum), (PvRecOff.lastAccrualSlot, c.slot),
+      (PvRecOff.shares, plan.newRecSh), (PvRecOff.minShares, plan.newMin),
+      (PvRecOff.pendingWithdrawShares, plan.newRecPend),
+      (PvRecOff.withdrawRequestSlot, plan.newReqSlot),
+      (PvRecOff.withdrawUnlockSlot, plan.newUnlock),
+      (PvRecOff.exitCapPayout, plan.newExitCap)] ∧
+    plan.newVaultPend = v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares (ixReq ix) ∧
+    plan.newRecPend =
+      (if ixReq ix ≥ r0.pendingWithdrawShares then 0 else r0.pendingWithdrawShares - ixReq ix) ∧
+    plan.newReqSlot = pvQueueSlotAfter r0.pendingWithdrawShares (ixReq ix) r0.withdrawRequestSlot ∧
+    plan.newUnlock = pvQueueSlotAfter r0.pendingWithdrawShares (ixReq ix) r0.withdrawUnlockSlot ∧
+    (ixReq ix ≠ r0.shares →
+      plan.newExitCap = pvQueueCapAfter r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout
+        (withdrawUsedCap r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout)) := by
+  intro vault receipt v0 r0
+  obtain ⟨_, hQ, hC, hFs1, hFs2⟩ := (Query.CpiUpdate2.eval_ok ..).mp hEv
+  svm_query_ok [withdrawAction, withdrawQuery, pvCheckTokenProg] at hQ
+  obtain ⟨_, _, _, _, _, _, ⟨_, _, _⟩, _, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ := hQ
+  dsimp only [withdrawAction, withdrawCompute, withdrawComputeSpec] at hC
+  simp only [Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure, Query.exists_unit] at hC
+  obtain ⟨_, _, _, _, newVaultPend, hSubPend, _, _, _, _, _, _, _, _, usedCap, hUsedCap, rfl⟩ := hC
+  have hPendSubEq : newVaultPend =
+      v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares (ixReq ix) := by
+    change (if withdrawPendDec r0.pendingWithdrawShares (ixReq ix) ≤ v0.totalPendingShares then
+      Except.ok (v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares (ixReq ix))
+      else Except.error Err.arithmeticOverflow) = Except.ok newVaultPend at hSubPend
+    split at hSubPend
+    · exact (Except.ok.inj hSubPend).symm
+    · cases hSubPend
+  refine ⟨hFs1.symm, hFs2.symm, hPendSubEq, rfl, rfl, rfl, fun hPartial => ?_⟩
+  change pvQueueCapAfter r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout usedCap =
+    pvQueueCapAfter r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout
+      (withdrawUsedCap r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout)
+  unfold pvQueueCapAfter
+  by_cases hP0 : (r0.pendingWithdrawShares == 0) = true
+  · simp only [hP0, ↓reduceIte]
+  · simp only [hP0, Bool.false_eq_true, ↓reduceIte]
+    by_cases hGe : ixReq ix ≥ r0.pendingWithdrawShares
+    · simp only [hGe, ↓reduceIte]
+    · simp only [hGe, ↓reduceIte]
+      have hPendPos : 0 < r0.pendingWithdrawShares := by
+        have hNe0 : r0.pendingWithdrawShares ≠ 0 := fun h => hP0 (beq_iff_eq.mpr h)
+        exact UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun h => hNe0 (UInt64.toNat_inj.mp h))
+      have hBurnLt : ixReq ix < r0.pendingWithdrawShares :=
+        UInt64.lt_iff_toNat_lt.mpr (Nat.lt_of_not_ge (fun h => hGe (UInt64.le_iff_toNat_le.mpr h)))
+      have hNeed1 : pvNeedCap v0.withdrawDelaySlots r0.shares (ixReq ix) r0.pendingWithdrawShares = 1 := by
+        unfold pvNeedCap
+        by_cases hD : v0.withdrawDelaySlots > 0
+        · simp only [hD, ↓reduceIte]
+        · simp only [hD, ↓reduceIte]
+          have hNeSh : (r0.shares != ixReq ix) = true := bne_iff_ne.mpr hPartial.symm
+          have hPosB : decide (r0.pendingWithdrawShares > 0) = true := decide_eq_true hPendPos
+          have hLtB : decide (ixReq ix < r0.pendingWithdrawShares) = true := decide_eq_true hBurnLt
+          simp only [hNeSh, hPosB, hLtB, Bool.and_self, ↓reduceIte]
+      have hUsedEq : usedCap = withdrawUsedCap r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout := by
+        let nc := pvNeedCap v0.withdrawDelaySlots r0.shares (ixReq ix) r0.pendingWithdrawShares
+        have hNeedNz : (nc != 0) = true := by
+          change (pvNeedCap v0.withdrawDelaySlots r0.shares (ixReq ix)
+            r0.pendingWithdrawShares != 0) = true
+          rw [hNeed1]
+          decide
+        change (Query.Scalar.mulDiv (if nc != 0 then ixReq ix else 0) r0.exitCapPayout
+          (if nc != 0 then r0.pendingWithdrawShares else 1)).eval = Except.ok usedCap at hUsedCap
+        rw [hNeedNz] at hUsedCap
+        simp only [↓reduceIte, Query.Scalar.mulDiv] at hUsedCap
+        split at hUsedCap
+        · have hOk := (Except.ok.inj hUsedCap).symm
+          unfold withdrawUsedCap
+          have hPosB : decide (0 < r0.pendingWithdrawShares) = true := decide_eq_true hPendPos
+          have hLtB : decide (ixReq ix < r0.pendingWithdrawShares) = true := decide_eq_true hBurnLt
+          simp only [hPosB, hLtB, Bool.and_self, ↓reduceIte]
+          exact hOk
+        · cases hUsedCap
+      rw [hUsedEq]
+
+private theorem words_apply_eq_of_at (k : Pubkey) (fs : Contract.Words)
+    (db1 db2 : HandlerContract.AccountDb) (hEq : db1 k = db2 k) :
+    (Contract.words k fs).apply db1 k = (Contract.words k fs).apply db2 k := by
+  induction fs generalizing db1 db2 with
+  | nil => exact hEq
+  | cons hd tl ih =>
+    dsimp only [Contract.words, Contract.apply]
+    apply ih
+    rw [ite_eq_left rfl, ite_eq_left rfl, hEq]
+
+/-- Extract exact `vault.totalPendingShares` decrement and (on partial burn) all 4 receipt
+    queue/cap fields from `vaultWithdrawLocal` whenever `eval` succeeds (`#253`). -/
+theorem withdrawLocal_queue_effects_of_eval
+    {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {hLen : 11 ≤ wm.length} {vault receipt : Pubkey}
+    (hK0 : (wm[0]'(by omega)).key = vault) (hK1 : (wm[1]'(by omega)).key = receipt)
+    (hNeVR : vault ≠ receipt)
+    (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
+    (hRSz : (c.acctOrEmpty receipt).data.size = PvRecOff.size.toNat)
+    (hEvEx : ∃ p, (withdrawAction (UInt64.ofNat wm.length)).eval
+      (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot = .ok p) :
+    let v0 := readVault (c.acctOrEmpty vault).data
+    let r0 := readReceipt (c.acctOrEmpty receipt).data
+    let dV := ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty vault).data
+    let dR := ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty receipt).data
+    byteArrayReadU64 dV PvOff.totalPendingShares.toNat =
+      v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares (ixReq ix) ∧
+    byteArrayReadU64 dR PvRecOff.pendingWithdrawShares.toNat =
+      (if ixReq ix ≥ r0.pendingWithdrawShares then 0 else r0.pendingWithdrawShares - ixReq ix) ∧
+    byteArrayReadU64 dR PvRecOff.withdrawRequestSlot.toNat =
+      pvQueueSlotAfter r0.pendingWithdrawShares (ixReq ix) r0.withdrawRequestSlot ∧
+    byteArrayReadU64 dR PvRecOff.withdrawUnlockSlot.toNat =
+      pvQueueSlotAfter r0.pendingWithdrawShares (ixReq ix) r0.withdrawUnlockSlot ∧
+    (ixReq ix ≠ r0.shares →
+      byteArrayReadU64 dR PvRecOff.exitCapPayout.toNat =
+        pvQueueCapAfter r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout
+          (withdrawUsedCap r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout)) := by
+  intro v0 r0 dV dR
+  obtain ⟨⟨rd, plan, fs1, fs2⟩, hEv⟩ := hEvEx
+  obtain ⟨hFs1, hFs2, hVPend, hRPend, hRReq, hRUnl, hRCap⟩ := withdrawAction_eval_extract hEv
+  rw [hK0] at hVPend
+  rw [hK1] at hVPend hRPend hRReq hRUnl hRCap
+  have hSzP (ba : ByteArray) (off : Nat) (w : UInt64) : (patch ba off (u64ToLeBytes w)).size = ba.size :=
+    patch_size ..
+  have hIn0 : (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)).key
+      (withdrawAction (UInt64.ofNat wm.length)).first = vault := hK0
+  have hIn1 : (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)).key
+      (withdrawAction (UInt64.ofNat wm.length)).second = receipt := hK1
+  have hDV : dV = ((Contract.words vault fs1).apply c.acctOrEmpty vault).data := by
+    dsimp only [dV, vaultWithdrawLocal, Query.CpiUpdate2.localModel]
+    rw [hEv, hIn0, hIn1]
+    dsimp only [Query.CpiUpdate2.localContract, Contract.apply]
+    rw [hFs2]
+    dsimp only [Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_right hNeVR]
+  have hDR : dR = ((Contract.words receipt fs2).apply c.acctOrEmpty receipt).data := by
+    dsimp only [dR, vaultWithdrawLocal, Query.CpiUpdate2.localModel]
+    rw [hEv, hIn0, hIn1]
+    dsimp only [Query.CpiUpdate2.localContract, Contract.apply]
+    have hSkipV : (Contract.words vault fs1).apply c.acctOrEmpty receipt = c.acctOrEmpty receipt := by
+      rw [hFs1]
+      dsimp only [Contract.words, Contract.apply]
+      rw [ite_eq_right hNeVR.symm, ite_eq_right hNeVR.symm]
+    exact congrArg ChainAcct.data (words_apply_eq_of_at receipt fs2 _ _ hSkipV)
+  have hFitR (off : UInt64) (ho : off.toNat + 8 ≤ PvRecOff.size.toNat) (ba : ByteArray)
+      (hB : ba.size = PvRecOff.size.toNat) : off.toNat + 8 ≤ ba.size := hB ▸ ho
+  refine ⟨?_, ?_, ?_, ?_, fun hPartial => ?_⟩
+  · rw [hDV, hFs1]
+    dsimp only [Contract.words, Contract.apply]
+    rw [ite_eq_left rfl, ite_eq_left rfl]
+    rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by
+      rw [hSzP, hVSz]
+      decide) (by decide)]
+    rw [Contract.byteArrayReadU64_patch_u64 (by
+      rw [hVSz]
+      decide)]
+    exact hVPend
+  · rw [hDR, hFs2]
+    dsimp only [Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    iterate 3 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    rw [Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))]
+    exact hRPend
+  · rw [hDR, hFs2]
+    dsimp only [Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    iterate 2 rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    rw [Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))]
+    exact hRReq
+  · rw [hDR, hFs2]
+    dsimp only [Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    rw [HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+      (hFitR _ (by decide) _ (by simp only [hSzP, hRSz])) (by decide)]
+    rw [Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))]
+    exact hRUnl
+  · rw [hDR, hFs2]
+    dsimp only [Contract.words, Contract.apply]
+    iterate 8 rw [ite_eq_left rfl]
+    rw [Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzP, hRSz]))]
+    exact hRCap hPartial
+
+/-- Extract exact `vault.totalPendingShares` decrement and (on partial burn) all 4 receipt
+    queue/cap fields from `vaultWithdrawLocal` whenever it is enabled (`#253`). -/
+theorem withdrawLocal_queue_effects
+    {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {hLen : 11 ≤ wm.length} {vault receipt : Pubkey}
+    (hK0 : (wm[0]'(by omega)).key = vault) (hK1 : (wm[1]'(by omega)).key = receipt)
+    (hNeVR : vault ≠ receipt)
+    (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
+    (hRSz : (c.acctOrEmpty receipt).data.size = PvRecOff.size.toNat)
+    (hEn : (vaultWithdrawLocal c wm sg ix pid hLen).Enabled (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty) :
+    let v0 := readVault (c.acctOrEmpty vault).data
+    let r0 := readReceipt (c.acctOrEmpty receipt).data
+    let dV := ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty vault).data
+    let dR := ((vaultWithdrawLocal c wm sg ix pid hLen).apply c.acctOrEmpty receipt).data
+    byteArrayReadU64 dV PvOff.totalPendingShares.toNat =
+      v0.totalPendingShares - withdrawPendDec r0.pendingWithdrawShares (ixReq ix) ∧
+    byteArrayReadU64 dR PvRecOff.pendingWithdrawShares.toNat =
+      (if ixReq ix ≥ r0.pendingWithdrawShares then 0 else r0.pendingWithdrawShares - ixReq ix) ∧
+    byteArrayReadU64 dR PvRecOff.withdrawRequestSlot.toNat =
+      pvQueueSlotAfter r0.pendingWithdrawShares (ixReq ix) r0.withdrawRequestSlot ∧
+    byteArrayReadU64 dR PvRecOff.withdrawUnlockSlot.toNat =
+      pvQueueSlotAfter r0.pendingWithdrawShares (ixReq ix) r0.withdrawUnlockSlot ∧
+    (ixReq ix ≠ r0.shares →
+      byteArrayReadU64 dR PvRecOff.exitCapPayout.toNat =
+        pvQueueCapAfter r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout
+          (withdrawUsedCap r0.pendingWithdrawShares (ixReq ix) r0.exitCapPayout)) :=
+  withdrawLocal_queue_effects_of_eval hK0 hK1 hNeVR hVSz hRSz (by
+    unfold vaultWithdrawLocal Query.CpiUpdate2.localModel at hEn
+    cases hE : (withdrawAction (UInt64.ofNat wm.length)).eval
+        (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot with
+    | error e =>
+      rw [hE] at hEn
+      cases hEn
+    | ok p => exact ⟨p, rfl⟩)
+
+/-- Derive successful `withdrawAction.eval` from a partial `WithdrawSettled` when `ixReq ix ≠ 0`. -/
+theorem withdrawLocal_eval_of_settled
+    {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {m : Nat} {hLenM : 11 + m ≤ wm.length}
+    {runtime : VerifyCpiHandler} {linked : List (List UInt8)} {pay : UInt64}
+    {receipt destTok dex pfl dexVault : Pubkey}
+    (hK1 : (wm[1]'(by omega)).key = receipt) (hK3 : (wm[3]'(by omega)).key = destTok)
+    (hK4 : (wm[4]'(by omega)).key = dex) (hK5 : (wm[5]'(by omega)).key = pfl)
+    (hK8 : (wm[8]'(by omega)).key = dexVault)
+    (hNeRD : receipt ≠ destTok) (hNeRDex : receipt ≠ dex)
+    (hNeRP : receipt ≠ pfl) (hNeRDV : receipt ≠ dexVault)
+    (hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0)
+    (hWrR : metaIsWritable wm receipt = true)
+    (hBurnNe : ixReq ix ≠ 0)
+    (hSet : WithdrawSettled c wm sg ix pid hLenM runtime linked pay) :
+    ∃ p, (withdrawAction (UInt64.ofNat wm.length)).eval
+      (Query.inputs c wm sg ix pid (withdrawVaultIndex (Nat.le_trans (Nat.le_add_right 11 m) hLenM)))
+      c.slot = .ok p := by
+  obtain ⟨_, hAccts, _, _, hRecSh, _⟩ := hSet
+  let hLen : 11 ≤ wm.length := Nat.le_trans (Nat.le_add_right 11 m) hLenM
+  cases hE : (withdrawAction (UInt64.ofNat wm.length)).eval
+      (Query.inputs c wm sg ix pid (withdrawVaultIndex hLen)) c.slot with
+  | ok p => exact ⟨p, rfl⟩
+  | error e =>
+    exfalso
+    have hApp : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty receipt =
+        c.acctOrEmpty receipt := by
+      dsimp only [vaultWithdrawFull, coreCollatContract, Contract.splTransfer, Contract.words,
+        Contract.apply]
+      rw [hK3, hK4, hK5, hK8]
+      simp only [hNeRDex, hNeRP, hNeRDV, hNeRD, ↓reduceIte]
+      unfold vaultWithdrawLocal Query.CpiUpdate2.localModel
+      rw [hE]
+      rfl
+    have hCommitR : (runVaultFull c pid wm sg ix runtime linked).accts receipt =
+        (vaultWithdrawFull c wm sg ix pid hLenM pay).commit ⟨pid, wm, sg⟩ c receipt :=
+      congrFun hAccts receipt
+    have hPostR : (runVaultFull c pid wm sg ix runtime linked).acctOrEmpty receipt =
+        c.acctOrEmpty receipt := by
+      unfold Chain.acctOrEmpty
+      rw [hCommitR]
+      unfold Contract.commit
+      have hF : ((c.acctOrEmpty receipt).lamports == 0) = false :=
+        Bool.eq_false_iff.mpr fun h => hRecLive (beq_iff_eq.mp h)
+      rw [hApp]
+      simp only [hWrR, ↓reduceIte, hF, Bool.false_eq_true]
+      rfl
+    have hRecSh' : (recOf (runVaultFull c pid wm sg ix runtime linked) receipt).shares =
+        (recOf c receipt).shares - ixReq ix := hK1 ▸ hRecSh
+    unfold recOf at hRecSh'
+    rw [hPostR] at hRecSh'
+    have hEq0 : byteArrayReadU64 (c.acctOrEmpty receipt).data PvRecOff.shares.toNat - ixReq ix =
+        byteArrayReadU64 (c.acctOrEmpty receipt).data PvRecOff.shares.toNat := hRecSh'.symm
+    have hZ : ixReq ix = 0 := by
+      have hAdd : byteArrayReadU64 (c.acctOrEmpty receipt).data PvRecOff.shares.toNat - ixReq ix +
+          ixReq ix = byteArrayReadU64 (c.acctOrEmpty receipt).data PvRecOff.shares.toNat + ixReq ix :=
+        congrArg (· + ixReq ix) hEq0
+      rw [UInt64.sub_add_cancel] at hAdd
+      have hToNat := congrArg UInt64.toNat hAdd
+      rw [UInt64.toNat_add] at hToNat
+      have h0 : (0 : UInt64).toNat = 0 := rfl
+      have hLtA : (byteArrayReadU64 (c.acctOrEmpty receipt).data PvRecOff.shares.toNat).toNat < 2 ^ 64 :=
+        UInt64.toNat_lt _
+      have hLtB : (ixReq ix).toNat < 2 ^ 64 := UInt64.toNat_lt _
+      exact UInt64.toNat_inj.mp (by
+        rw [h0]
+        omega)
+    exact hBurnNe hZ
+
 private theorem payEffects_of_partialSettled
     {c : Chain} {wm : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {m : Nat} {hLenM : 11 + m ≤ wm.length}
@@ -409,6 +702,7 @@ private theorem payEffects_of_partialSettled
     (hK0 : (wm[0]'(by omega)).key = vault) (hK1 : (wm[1]'(by omega)).key = receipt)
     (hK3 : (wm[3]'(by omega)).key = destTok) (hK4 : (wm[4]'(by omega)).key = dex)
     (hK5 : (wm[5]'(by omega)).key = pfl) (hK8 : (wm[8]'(by omega)).key = dexVault)
+    (hNeVR : vault ≠ receipt)
     (hNeRD : receipt ≠ destTok) (hNeRDex : receipt ≠ dex)
     (hNeRP : receipt ≠ pfl) (hNeRDV : receipt ≠ dexVault)
     (hNeOV : owner ≠ vault) (hNeOR : owner ≠ receipt)
@@ -416,11 +710,16 @@ private theorem payEffects_of_partialSettled
     (hNeOP : owner ≠ pfl) (hNeODV : owner ≠ dexVault)
     (hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0)
     (hWrR : metaIsWritable wm receipt = true) (hFunded : LedgerFunds c)
+    (hVSz : (c.acctOrEmpty vault).data.size = PvOff.size.toNat)
+    (hRSz : (c.acctOrEmpty receipt).data.size = PvRecOff.size.toNat)
+    (hPartial : ixReq ix ≠ (readReceipt (c.acctOrEmpty receipt).data).shares)
+    (hEn : (vaultWithdrawLocal c wm sg ix pid (Nat.le_trans (Nat.le_add_right 11 m) hLenM)).Enabled
+      (fun _ _ => False) ⟨pid, wm, sg⟩ c.acctOrEmpty)
     (hSet : WithdrawSettled c wm sg ix pid hLenM runtime linked pay) :
     vaultFullOk c pid wm sg ix runtime linked = true ∧
     WithdrawPayEffects c (runVaultFull c pid wm sg ix runtime linked)
       vault receipt owner destTok dex pfl dexVault (ixReq ix) pay false := by
-  obtain ⟨hSucc, hAccts, hTotSh, _, hRecSh, _, _, _, hDexCap, _, hDexBal, _, hPflCap, _,
+  obtain ⟨hSucc, hAccts, hTotSh, hTotPend, hRecSh, hRecPend, _, _, hDexCap, _, hDexBal, _, hPflCap, _,
     hDvAmt, _, hDstAmt, _, _, _, _⟩ := hSet
   have hOther (k : Pubkey) (hV : k ≠ vault) (hR : k ≠ receipt) (hD : k ≠ destTok)
       (hDex : k ≠ dex) (hP : k ≠ pfl) (hDV : k ≠ dexVault) :
@@ -453,17 +752,18 @@ private theorem payEffects_of_partialSettled
         rw [hLk]
         simp only [hF, Bool.false_eq_true, ↓reduceIte]
     · simp only [hW, Bool.false_eq_true, ↓reduceIte]
-  have hRLam : ((runVaultFull c pid wm sg ix runtime linked).acctOrEmpty receipt).lamports =
-      (c.acctOrEmpty receipt).lamports := by
-    have hApp : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty receipt =
-        (vaultWithdrawLocal c wm sg ix pid (Nat.le_trans (Nat.le_add_right 11 m) hLenM)).apply
-          c.acctOrEmpty receipt := by
-      dsimp only [vaultWithdrawFull, coreCollatContract, Contract.splTransfer, Contract.words,
-        Contract.apply]
-      rw [hK3, hK4, hK5, hK8]
-      simp only [hNeRDex, hNeRP, hNeRDV, hNeRD, ↓reduceIte]
+  have hAppR : (vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty receipt =
+      (vaultWithdrawLocal c wm sg ix pid (Nat.le_trans (Nat.le_add_right 11 m) hLenM)).apply
+        c.acctOrEmpty receipt := by
+    dsimp only [vaultWithdrawFull, coreCollatContract, Contract.splTransfer, Contract.words,
+      Contract.apply]
+    rw [hK3, hK4, hK5, hK8]
+    simp only [hNeRDex, hNeRP, hNeRDV, hNeRD, ↓reduceIte]
+  have hPostR : (runVaultFull c pid wm sg ix runtime linked).acctOrEmpty receipt =
+      (vaultWithdrawLocal c wm sg ix pid (Nat.le_trans (Nat.le_add_right 11 m) hLenM)).apply
+        c.acctOrEmpty receipt := by
     have hAppLam : ((vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty receipt).lamports =
-        (c.acctOrEmpty receipt).lamports := hApp ▸ localContract_apply_lamports ..
+        (c.acctOrEmpty receipt).lamports := hAppR ▸ localContract_apply_lamports ..
     have hCommitR : (runVaultFull c pid wm sg ix runtime linked).accts receipt =
         (vaultWithdrawFull c wm sg ix pid hLenM pay).commit ⟨pid, wm, sg⟩ c receipt :=
       congrFun hAccts receipt
@@ -473,17 +773,34 @@ private theorem payEffects_of_partialSettled
     have hF : (((vaultWithdrawFull c wm sg ix pid hLenM pay).apply c.acctOrEmpty receipt).lamports == 0) =
         false := Bool.eq_false_iff.mpr fun h => hRecLive (hAppLam ▸ beq_iff_eq.mp h)
     simp only [hWrR, ↓reduceIte, hF, Bool.false_eq_true]
-    exact hAppLam
+    exact hAppR
+  have hRLam : ((runVaultFull c pid wm sg ix runtime linked).acctOrEmpty receipt).lamports =
+      (c.acctOrEmpty receipt).lamports := hPostR ▸ localContract_apply_lamports ..
+  obtain ⟨_, _, hRReq, hRUnl, hRCap⟩ := withdrawLocal_queue_effects hK0 hK1 hNeVR hVSz hRSz hEn
   refine ⟨hSucc, ?_⟩
   unfold WithdrawPayEffects
   dsimp only
-  rw [hK0] at hTotSh
-  rw [hK1] at hRecSh
+  rw [hK0] at hTotSh hTotPend
+  rw [hK1] at hTotPend hRecSh hRecPend
   rw [hK4] at hDexCap hDexBal
   rw [hK5] at hPflCap
   rw [hK8] at hDvAmt
   rw [hK3] at hDstAmt
-  exact ⟨hTotSh, ⟨hRecSh, hRLam, hOther owner hNeOV hNeOR hNeOD hNeODex hNeOP hNeODV⟩,
+  exact ⟨hTotSh, hTotPend,
+    ⟨hRecSh, hRecPend,
+     by
+       change byteArrayReadU64 _ PvRecOff.withdrawRequestSlot.toNat = _
+       rw [hPostR]
+       exact hRReq,
+     by
+       change byteArrayReadU64 _ PvRecOff.withdrawUnlockSlot.toNat = _
+       rw [hPostR]
+       exact hRUnl,
+     by
+       change byteArrayReadU64 _ PvRecOff.exitCapPayout.toNat = _
+       rw [hPostR]
+       exact hRCap hPartial,
+     hRLam, hOther owner hNeOV hNeOR hNeOD hNeODex hNeOP hNeODV⟩,
     hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt,
     fun k hV hR _ hD hDex hP hDV => hOther k hV hR hD hDex hP hDV⟩
 
@@ -500,19 +817,19 @@ private theorem payEffects_of_fullSettled
     vaultFullOk c pid wm sg ix runtime linked = true ∧
     WithdrawPayEffects c (runVaultFull c pid wm sg ix runtime linked)
       vault receipt owner destTok dex pfl dexVault (ixReq ix) pay true := by
-  obtain ⟨hSucc, hAccts, hTotSh, _, hRecNone, _, _, hOwnLam, _, hDexCap, _, hDexBal, _, hPflCap, _,
+  obtain ⟨hSucc, hAccts, hTotSh, hTotPend, hRecNone, _, _, hOwnLam, _, hDexCap, _, hDexBal, _, hPflCap, _,
     hDvAmt, _, hDstAmt, _, _, _, _⟩ := hSet
   refine ⟨hSucc, ?_⟩
   unfold WithdrawPayEffects
   dsimp only
-  rw [hK0] at hTotSh
-  rw [hK1] at hRecNone hOwnLam
+  rw [hK0] at hTotSh hTotPend
+  rw [hK1] at hTotPend hRecNone hOwnLam
   rw [hK2] at hOwnLam
   rw [hK4] at hDexCap hDexBal
   rw [hK5] at hPflCap
   rw [hK8] at hDvAmt
   rw [hK3] at hDstAmt
-  refine ⟨hTotSh, ⟨hRecNone, hOwnLam⟩, hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt,
+  refine ⟨hTotSh, hTotPend, ⟨hRecNone, hOwnLam⟩, hDexCap, hDexBal, hPflCap, hDvAmt, hDstAmt,
     fun k hV hR hO hD hDex hP hDV => ?_⟩
   have hCk : (runVaultFull c pid wm sg ix runtime linked).accts k =
       (vaultWithdrawFullBurn c wm sg ix pid hLenM pay).commit ⟨pid, wm, sg⟩ c k := congrFun hAccts k
@@ -1300,10 +1617,15 @@ private theorem op3_zero_swapCpi
         (c.acctOrEmpty owner).lamports + (c.acctOrEmpty receipt).lamports := by
       rw [hCommitLive _ hAccts owner hWrO (hAppO ▸ hSumPos)]
       exact hAppO
+    obtain ⟨hVPend, _, _, _, _⟩ := withdrawLocal_queue_effects rfl rfl hNeVR hSzV hSzR hEn
     refine ⟨by
         change byteArrayReadU64 _ PvOff.totalShares.toNat = _
         rw [hPostV, hAppV]
         exact hLocTotV,
+      by
+        change byteArrayReadU64 _ PvOff.totalPendingShares.toNat = _
+        rw [hPostV, hAppV]
+        exact hVPend,
       ⟨hRecNone, hOwnLam⟩, fun k hV hR hO => hCommitSame _ hAccts k (by
         dsimp only [vaultWithdrawFullZero, pvCloseReceiptContract, Contract.apply]
         have hNeR : k ≠ (wm[1]'(by omega)).key := hR
@@ -1371,6 +1693,7 @@ private theorem op3_zero_swapCpi
       rw [localContract_apply_lamports]
       exact hRLive)
     obtain ⟨_, _, _, hFs1, hFs2⟩ := (Query.CpiUpdate2.eval_ok ..).mp hEv
+    obtain ⟨hVPend, hRPend, hRReq, hRUnl, hRCap⟩ := withdrawLocal_queue_effects rfl rfl hNeVR hSzV hSzR hEn
     refine ⟨by
       unfold vaultFullOk vaultDispatchFull Contract.succeeded
       have hDisp' : PercolatorVault.dispatch ACC_MEM_LO
@@ -1383,7 +1706,28 @@ private theorem op3_zero_swapCpi
         change byteArrayReadU64 _ PvOff.totalShares.toNat = _
         rw [hPostV]
         exact hLocTotV,
-      ⟨?_, hCommitK owner hNeOV hNeOR⟩, fun k hV hR _ => hCommitK k hV hR⟩
+      by
+        change byteArrayReadU64 _ PvOff.totalPendingShares.toNat = _
+        rw [hPostV]
+        exact hVPend,
+      ⟨?_,
+       by
+        change byteArrayReadU64 _ PvRecOff.pendingWithdrawShares.toNat = _
+        rw [hPostR]
+        exact hRPend,
+       by
+        change byteArrayReadU64 _ PvRecOff.withdrawRequestSlot.toNat = _
+        rw [hPostR]
+        exact hRReq,
+       by
+        change byteArrayReadU64 _ PvRecOff.withdrawUnlockSlot.toNat = _
+        rw [hPostR]
+        exact hRUnl,
+       by
+        change byteArrayReadU64 _ PvRecOff.exitCapPayout.toNat = _
+        rw [hPostR]
+        exact hRCap hFull,
+       hCommitK owner hNeOV hNeOR⟩, fun k hV hR _ => hCommitK k hV hR⟩
     change byteArrayReadU64 ((runVaultFull c pid wm sg ix runtime linked).acctOrEmpty receipt).data
         PvRecOff.shares.toNat = (recOf c receipt).shares - ixReq ix
     rw [hPostR]
@@ -1550,6 +1894,7 @@ theorem withdrawVaultSettles_proved : WithdrawVaultSettles := by
       have hNe (i j : Nat) (hi : i < 11 + m) (hj : j < 11 + m) (hne : i ≠ j) :=
         prefix_key_ne hPref hLenM hi hj hne
       obtain ⟨hOk, hEff⟩ := payEffects_of_partialSettled hK0 hK1 hK3 hK4 hK5 hK8
+        (hNe 0 1 (by omega) (by omega) (by decide))
         (hNe 1 3 (by omega) (by omega) (by decide)) (hNe 1 4 (by omega) (by omega) (by decide))
         (hNe 1 5 (by omega) (by omega) (by decide)) (hNe 1 8 (by omega) (by omega) (by decide))
         (hNe 2 0 (by omega) (by omega) (by decide)) (hNe 2 1 (by omega) (by omega) (by decide))
@@ -1558,7 +1903,7 @@ theorem withdrawVaultSettles_proved : WithdrawVaultSettles := by
         (live_of_size_pos hPre.ledgerFunds (by
           rw [hPre.recSize]
           decide))
-        hWr.2.1 hPre.ledgerFunds hSet
+        hWr.2.1 hPre.ledgerFunds hPre.vaultSize hPre.recSize (hReq.symm ▸ hFull) hEn hSet
       rw [hReq] at hEff
       exact ⟨hOk, hEff⟩
   · simp only [hPayPos, ↓reduceIte]

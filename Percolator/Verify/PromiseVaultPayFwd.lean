@@ -6186,14 +6186,55 @@ theorem vaultWithdrawLocal_enabled_of_base
       rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hPendDenPos, base.capQuotFit⟩)]
       rfl
 
+/-- Account metas for a real `Percolator.Core.dispatch` Op 10 (`RefreshLeg`) crank transaction. -/
+def refreshMetas (dex mkt pfl : Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨mkt, true⟩, ⟨pfl, true⟩]
+
+/-- Zero or more real `Percolator.Core.dispatch` Op 10 (`RefreshLeg`) transactions executed on
+    `refreshMetas dex mkt pfl` without touching `receipt` (`0` steps for flat vaults, `≥ 1` steps
+    for open-leg vaults to stamp `L.lastRefreshSlot := next.slot` after `advanceSlot`, `#253`). -/
+inductive CoreRefreshTrace (P : AgavePolicy) (receipt : Pubkey) : Chain → Chain → Prop where
+  | refl (c : Chain) : CoreRefreshTrace P receipt c c
+  | step {c cEnd : Chain} {corePid dex mkt pfl : Pubkey} {sg : List Pubkey} {ix : ByteArray}
+      (S : LocalTxSetup c (refreshMetas dex mkt pfl) sg ix corePid) {t : SvmState}
+      (hLen : ix.size = 1) (hTag : byteArrayRead ix 0 = IxOp.refreshLeg)
+      (hStep : ExitStep P corePid Percolator.Core.dispatch S
+        [⟨0, Nat.zero_lt_succ 2⟩, ⟨1, Nat.succ_lt_succ (Nat.zero_lt_succ 1)⟩,
+         ⟨2, Nat.lt_succ_self 2⟩] t)
+      (hNeDex : receipt ≠ dex) (hNeMkt : receipt ≠ mkt) (hNePfl : receipt ≠ pfl)
+      (rest : CoreRefreshTrace P receipt
+        (commitTx c (refreshMetas dex mkt pfl) sg t) cEnd) :
+      CoreRefreshTrace P receipt c cEnd
+
+theorem CoreRefreshTrace.slot_eq {P : AgavePolicy} {receipt : Pubkey} {c0 c1 : Chain}
+    (h : CoreRefreshTrace P receipt c0 c1) : c1.slot = c0.slot := by
+  induction h with
+  | refl _ => rfl
+  | step _ _ _ _ _ _ _ _ ih => exact ih
+
+theorem CoreRefreshTrace.accts_receipt {P : AgavePolicy} {receipt : Pubkey} {c0 c1 : Chain}
+    (h : CoreRefreshTrace P receipt c0 c1) : c1.accts receipt = c0.accts receipt := by
+  induction h with
+  | refl _ => rfl
+  | @step _ _ _ dex mkt pfl _ _ _ _ _ _ hStep hNeDex hNeMkt hNePfl _ ih =>
+    have hNotMem : receipt ∉ (refreshMetas dex mkt pfl).map TxAccMeta.key := by
+      simp [refreshMetas, hNeDex, hNeMkt, hNePfl]
+    exact ih.trans (hStep.lookup hNotMem)
+
+theorem CoreRefreshTrace.recOf_eq {P : AgavePolicy} {receipt : Pubkey} {c0 c1 : Chain}
+    (h : CoreRefreshTrace P receipt c0 c1) :
+    recOf c1 receipt = recOf c0 receipt := by
+  unfold recOf Chain.acctOrEmpty
+  rw [h.accts_receipt]
+
 /-- End-to-end delayed vault settlement from pre-state ledger facts (`#230`, `#253`):
     composes Op 5 (`RequestWithdrawVault`, via `vault_request_matures_after_delay`), monotonic
-    cooldown wait (`advanceSlot`), ANY post-cooldown oracle/Core `RefreshLeg` transition to a
-    refreshed chain `cRef` (`next.slot ≤ cRef.slot`, `recOf cRef receipt = ticket`, covering BOTH
-    flat vaults with `cRef = next` AND open-leg vaults after Core Op 10 `RefreshLeg`), and matured
-    positive-payout partial Op 3 (`WithdrawVault`, via `withdrawVault_cpi_settled`), deriving the
-    receipt's pending shares, unlock slot, and share cover directly from the committed request
-    ticket with zero `Admitted`, `CalleeFunds`, post-call `ExitGate`, or `CoreRely` premises. -/
+    cooldown wait (`advanceSlot`), an explicit `CoreRefreshTrace` of zero (flat) or more
+    (open-leg) real `Percolator.Core.dispatch` Op 10 (`RefreshLeg`) transactions (`next → cRef`),
+    and matured positive-payout partial Op 3 (`WithdrawVault`, via `withdrawVault_cpi_settled`),
+    deriving `cRef.slot = next.slot`, `recOf cRef receipt = ticket`, pending shares, unlock slot,
+    and share cover directly from the committed request ticket and refresh trace with zero
+    `Admitted`, `CalleeFunds`, post-call `ExitGate`, or `CoreRely` premises. -/
 theorem delayed_settlement_of_ledger
     {P : AgavePolicy} {c : Chain} {vault receipt owner pfl perc : Pubkey} {mkts : List TxAccMeta}
     {ixReq0 : ByteArray} {pid : Pubkey}
@@ -6226,8 +6267,7 @@ theorem delayed_settlement_of_ledger
         (S2 : Prefix (11 + m) cRef wm sg ixW pid) (hLenM : 11 + m ≤ wm.length),
         let core := (wm[10]'(by omega)).key
         let pay := vaultWithdrawPayout cRef vault receipt pfl ixW
-        next.slot ≤ cRef.slot →
-        recOf cRef receipt = ticket →
+        CoreRefreshTrace P receipt next cRef →
         (wm[0]'(by omega)).key = vault →
         (wm[1]'(by omega)).key = receipt →
         (wm[2]'(by omega)).key = owner →
@@ -6249,15 +6289,17 @@ theorem delayed_settlement_of_ledger
     vault_request_matures_after_delay S signed fundedReq R N F navFit tagReq lenReq posReq leReq totReq
       deadReq idle due fitPend
   refine ⟨t, next, step, wait, later, stored, hPendPos, hMature, ?_⟩
-  intro cRef m wm sg ixW S2 hLenM core pay hSlotGe hRecRef hV hR hO hP tagW base hBurnLeReq
+  intro cRef m wm sg ixW S2 hLenM core pay hRef hV hR hO hP tagW base hBurnLeReq
     hPartial hPayPos funded ledger cfg member clkReady hPidTok
+  have hRecEq : recOf cRef receipt = recOf next receipt := hRef.recOf_eq
+  have hRecRef : recOf cRef receipt = ticket := hRecEq.trans stored
   have hPendEq : (recOf cRef receipt).pending = ixReq ixReq0 := by
     rw [hRecRef]
     rfl
-  have hRecEq : recOf cRef receipt = recOf next receipt := hRecRef.trans stored.symm
   have hPendPosRef : 0 < (recOf cRef receipt).pending := hRecEq ▸ hPendPos
-  have hMatureRef : (recOf cRef receipt).unlock ≤ cRef.slot :=
-    UInt64.le_trans (hRecEq ▸ hMature) hSlotGe
+  have hMatureRef : (recOf cRef receipt).unlock ≤ cRef.slot := by
+    rw [hRecEq, hRef.slot_eq]
+    exact hMature
   have hBurnLePend : ixReq ixW ≤ (recOf cRef (wm[1]'(by omega)).key).pending := by
     rw [hR, hPendEq]
     exact hBurnLeReq
@@ -8785,12 +8827,11 @@ theorem withdrawVault_full_cpi_checked
 
 /-- End-to-end delayed full-burn vault settlement (`burn = receipt.shares`, Issues `#242`, `#253`):
     composes Op 5 (`RequestWithdrawVault`, via `vault_request_matures_after_delay`), monotonic
-    cooldown wait (`advanceSlot`), ANY post-cooldown oracle/Core `RefreshLeg` transition to a
-    refreshed chain `cRef` (`next.slot ≤ cRef.slot`, `recOf cRef receipt = ticket`, covering BOTH
-    flat vaults with `cRef = next` AND open-leg vaults after Core Op 10 `RefreshLeg`), and matured
-    full-burn positive-payout Op 3 (`WithdrawVault`, via `withdrawVault_full_cpi_settled`),
-    closing & reaping `receipt` and refunding all rent lamports to `owner` alongside all 7 `#200`
-    settlement effects. -/
+    cooldown wait (`advanceSlot`), an explicit `CoreRefreshTrace` of zero (flat) or more
+    (open-leg) real `Percolator.Core.dispatch` Op 10 (`RefreshLeg`) transactions (`next → cRef`),
+    and matured full-burn positive-payout Op 3 (`WithdrawVault`, via
+    `withdrawVault_full_cpi_settled`), closing & reaping `receipt` and refunding all rent lamports
+    to `owner` alongside all 7 `#200` settlement effects. -/
 theorem delayed_full_settlement_of_ledger
     {P : AgavePolicy} {c : Chain} {vault receipt owner pfl perc : Pubkey} {mkts : List TxAccMeta}
     {ixReq0 : ByteArray} {pid : Pubkey}
@@ -8823,8 +8864,7 @@ theorem delayed_full_settlement_of_ledger
         (S2 : Prefix (11 + m) cRef wm sg ixW pid) (hLenM : 11 + m ≤ wm.length),
         let core := (wm[10]'(by omega)).key
         let pay := vaultWithdrawPayout cRef vault receipt pfl ixW
-        next.slot ≤ cRef.slot →
-        recOf cRef receipt = ticket →
+        CoreRefreshTrace P receipt next cRef →
         (wm[0]'(by omega)).key = vault →
         (wm[1]'(by omega)).key = receipt →
         (wm[2]'(by omega)).key = owner →
@@ -8847,15 +8887,17 @@ theorem delayed_full_settlement_of_ledger
     vault_request_matures_after_delay S signed fundedReq R N F navFit tagReq lenReq posReq leReq totReq
       deadReq idle due fitPend
   refine ⟨t, next, step, wait, later, stored, hPendPos, hMature, ?_⟩
-  intro cRef m wm sg ixW S2 hLenM core pay hSlotGe hRecRef hV hR hO hP tagW base hBurnLeReq
+  intro cRef m wm sg ixW S2 hLenM core pay hRef hV hR hO hP tagW base hBurnLeReq
     hFull hLamFit hPayPos funded ledger cfg member clkReady hPidTok
+  have hRecEq : recOf cRef receipt = recOf next receipt := hRef.recOf_eq
+  have hRecRef : recOf cRef receipt = ticket := hRecEq.trans stored
   have hPendEq : (recOf cRef receipt).pending = ixReq ixReq0 := by
     rw [hRecRef]
     rfl
-  have hRecEq : recOf cRef receipt = recOf next receipt := hRecRef.trans stored.symm
   have hPendPosRef : 0 < (recOf cRef receipt).pending := hRecEq ▸ hPendPos
-  have hMatureRef : (recOf cRef receipt).unlock ≤ cRef.slot :=
-    UInt64.le_trans (hRecEq ▸ hMature) hSlotGe
+  have hMatureRef : (recOf cRef receipt).unlock ≤ cRef.slot := by
+    rw [hRecEq, hRef.slot_eq]
+    exact hMature
   have hBurnLePend : ixReq ixW ≤ (recOf cRef (wm[1]'(by omega)).key).pending := by
     rw [hR, hPendEq]
     exact hBurnLeReq
