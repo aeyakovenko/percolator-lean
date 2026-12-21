@@ -3,6 +3,7 @@ import Percolator.Oracles.Proofs.OracleAdapterNV
 import Percolator.Oracles.Proofs.EwmaOracleInit
 import Percolator.Oracles.Proofs.EwmaOracleCrankPost
 import Percolator.Oracles.Proofs.EwmaOracleSettle
+import Percolator.Oracles.Proofs.EwmaPythNV
 import Percolator.Oracles.Abi.EwmaOracle
 
 /-!
@@ -179,7 +180,7 @@ private theorem ewoSettleTerm_ok :
 
 theorem ewmaTriggerSettleMonotonicAndFrameNV_proved : EwmaTriggerSettleMonotonicAndFrameNV := by
   obtain ⟨cfg, mkt, settleFeed, percProg, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    hAccts, _, _, _, hCust, _⟩ :=
+    hAccts, _, _, _, hCust, _, _⟩ :=
     ewmaTriggerSettleMonotonicAndFrame_proved ewoSettleTermChain ewoPid ewoSettleMetas []
       ewoSettleIx ewoSettleTermBounds ewoSettleTermLive (by decide) rfl ewoSettleTerm_ok
   simp only [ewoSettleMetas, triggerSettleMetas, List.cons.injEq] at hMs
@@ -187,7 +188,7 @@ theorem ewmaTriggerSettleMonotonicAndFrameNV_proved : EwmaTriggerSettleMonotonic
   have hCustK : (readEwma (ewoSettleTermChain.acctOrEmpty ewoCfgKey).data).settleFeedKind =
       FEED_CUSTOM := by decide +kernel
   have hStSettling : (readEwma a'.data).state = STATE_SETTLING := by
-    rw [(hCust hCustK).2.2.2.2.2]
+    rw [(hCust hCustK).2.2.2]
     decide +kernel
   exact ⟨ewoSettleTermChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
     ewoSettleTermBounds, ewoSettleTermLive, by decide, rfl,
@@ -219,7 +220,7 @@ theorem ewmaUnknownOpRejectsNV_proved : EwmaUnknownOpRejectsNV := by
     ewoCrankLiveBounds ewoCrankIx (by decide), by decide, by decide,
     hErr, hTr, hFalse, hAccts, hGood⟩
 
-/-- Complete Half 2 `EwmaOracle` master bundle: all 7 universal promises + all 7 paired `*NV` witnesses. -/
+/-- Complete Half 2 `EwmaOracle` master bundle: all 7 universal promises + 11 `*NV` witnesses. -/
 theorem ewmaOracle_complete : EwmaOraclePromises := by
   unfold EwmaOraclePromises
   exact ⟨ewmaInitAuthAndBudget_proved,
@@ -233,7 +234,11 @@ theorem ewmaOracle_complete : EwmaOraclePromises := by
     ewmaInitRejectsBadAuthOrBudgetNV_proved,
     ewmaCrankGuardAndBoundsNV_proved,
     ewmaCrankRejectsTerminatedOrSpoofedNV_proved,
+    ewmaCrankPythLoadedNV_proved,
+    ewmaCrankSettlingNV_proved,
+    ewmaCrankAfterHoursNV_proved,
     ewmaTriggerSettleMonotonicAndFrameNV_proved,
+    ewmaTriggerSettlePythNV_proved,
     ewmaTriggerSettleRejectsAfterHoursOrPrematureNV_proved,
     ewmaUnknownOpRejectsNV_proved⟩
 

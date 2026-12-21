@@ -1,5 +1,6 @@
 import Percolator.Oracles.Audit.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaOracleCrank
+import Percolator.Oracles.Proofs.OraclesPyth
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleSettle
@@ -92,19 +93,36 @@ private theorem triggerSettle_ok_facts
       post.readU64 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.settledPrice) ≤
         e0.maxSettlePrice ∧
       (e0.settleFeedKind = FEED_CUSTOM →
-        let f0 := readCustomFeed (c.acctOrEmpty settleFeed.key).data
+        let sData := (c.acctOrEmpty settleFeed.key).data
+        let f0 := readCustomFeed sData
         let effMaxAge :=
           if e0.settleFeedKind != e0.feedKind || e0.settleMaxAge < e0.maxFeedAge
           then e0.settleMaxAge else e0.maxFeedAge
         e0.expirySlot ≤ f0.publishSlot ∧
-        f0.publishSlot ≤ c.slot ∧
-        (c.slot - f0.publishSlot) ≤ effMaxAge ∧
-        f0.conf.toNat ≤ f0.price.toNat * e0.settleMaxConfBps.toNat / BPS_DEN.toNat ∧
+        customValidQuote sData c.slot effMaxAge e0.settleMaxConfBps f0.price f0.conf ∧
         post.readU64 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.settledPrice) =
           f0.price ∧
         post.readU8 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.state) =
           (if byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat == f0.price
-           then STATE_TERMINATED else STATE_SETTLING)) := by
+           then STATE_TERMINATED else STATE_SETTLING)) ∧
+      (e0.settleFeedKind = FEED_PYTH_V2 →
+        let sData := (c.acctOrEmpty settleFeed.key).data
+        let p0 := readPythV2 sData
+        let effMaxAge :=
+          if e0.settleFeedKind != e0.feedKind || e0.settleMaxAge < e0.maxFeedAge
+          then e0.settleMaxAge else e0.maxFeedAge
+        ((e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 →
+          p0.feedId = byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.settleFeedId.toNat) ∧
+        e0.expirySlot ≤ p0.postedSlot ∧
+        (c.unixTimestamp < p0.publishTime ∨
+          c.unixTimestamp - p0.publishTime ≤ (c.slot - e0.expirySlot) / 3) ∧
+        ∃ feedP feedC,
+          pythValidQuote sData c.slot c.unixTimestamp effMaxAge e0.settleMaxConfBps feedP feedC ∧
+          post.readU64 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.settledPrice) =
+            feedP ∧
+          post.readU8 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.state) =
+            (if byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat == feedP
+             then STATE_TERMINATED else STATE_SETTLING)) := by
   have hv := hB.valid_input pid
   have hSpLen : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
   unfold handleTriggerSettle at hOk
@@ -213,6 +231,7 @@ private theorem triggerSettle_ok_facts
         cpiHandler := defaultCpiHandler } = .ok (curSlot, curTs) s1 := by
     simpa [serializeTx] using hClk
   obtain ⟨hSlEq, _, hS1Mem⟩ := getClockSlotAndTs_ok_of_serializeTx hClk'
+  have hTsEq : curTs = c.unixTimestamp := getClockSlotAndTs_ts_of_serializeTx hClk'
   have hS1U8 : ∀ p : Ptr, ACC_MEM_LO.toNat ≤ p.toNat →
       s1.readU8 p = (serializeTx c (cfg :: mkt :: settleFeed :: percProg :: rest)
         sg ix pid).readU8 p := fun p hp => hS1Mem p hp
@@ -315,6 +334,21 @@ private theorem triggerSettle_ok_facts
        pubSlot = s1.readU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
         FeedOff.publishSlot)) ∧
+      (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.settleFeedKind) = FEED_PYTH_V2 →
+       pubSlot = s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
+        PythOff.postedSlot) ∧
+       (curTs < s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
+          PythOff.publishTime) ∨
+        curTs - s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
+          PythOff.publishTime) ≤
+        (curSlot - s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+          EwoOff.expirySlot)) / 3)) ∧
       s1.readU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
         EwoOff.expirySlot) ≤ pubSlot ∧
@@ -358,17 +392,19 @@ private theorem triggerSettle_ok_facts
       · cases hReq
     split at hOk
     · rename_i hIsC
+      have hIsCEq : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+          EwoOff.settleFeedKind) = FEED_CUSTOM := beq_iff_eq.mp hIsC
       have hNotP : (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
           (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
           EwoOff.settleFeedKind) == FEED_PYTH_V2) = false := by
-        simp only [beq_iff_eq] at hIsC
-        rw [hIsC]
+        rw [hIsCEq]
         decide
       obtain ⟨ps, _, hL, hOk⟩ := step_bind hOk
       cases hL
       obtain ⟨hGe, hT⟩ := hPeelReq hOk
       simp only [hNotP, Bool.false_eq_true, ↓reduceIte] at hT
-      exact ⟨_, fun _ => rfl, hGe, hT⟩
+      exact ⟨_, fun _ => rfl, fun hp => absurd (hIsCEq.symm.trans hp) (by decide), hGe, hT⟩
     · rename_i hNotCust
       have hNeC : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
           (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
@@ -382,13 +418,15 @@ private theorem triggerSettle_ok_facts
         obtain ⟨_, _, hPtReq, hT⟩ := step_bind hT
         unfold SolanaM.require at hPtReq
         split at hPtReq
-        · cases hPtReq
-          exact ⟨_, fun hc => absurd hc hNeC, hGe, hT⟩
+        · rename_i hPtOk
+          cases hPtReq
+          simp only [Bool.or_eq_true, decide_eq_true_eq, gt_iff_lt] at hPtOk
+          exact ⟨_, fun hc => absurd hc hNeC, fun _ => ⟨rfl, hPtOk⟩, hGe, hT⟩
         · cases hPtReq
       · rename_i hNotP0
-        have hNotP : (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+        have hNeP : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
             (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
-            EwoOff.settleFeedKind) == FEED_PYTH_V2) = false := Bool.eq_false_iff.mpr hNotP0
+            EwoOff.settleFeedKind) ≠ FEED_PYTH_V2 := fun h => hNotP0 (by simp [h])
         split at hOk
         · obtain ⟨_, _, h1, hOk⟩ := step_bind hOk
           cases h1
@@ -397,12 +435,12 @@ private theorem triggerSettle_ok_facts
           obtain ⟨ps, _, h3, hOk⟩ := step_bind hOk
           cases h3
           obtain ⟨hGe, hT⟩ := hPeelReq hOk
-          exact ⟨_, fun hc => absurd hc hNeC, hGe, hT⟩
+          exact ⟨_, fun hc => absurd hc hNeC, fun hp => absurd hp hNeP, hGe, hT⟩
         · obtain ⟨ps, _, hL, hOk⟩ := step_bind hOk
           cases hL
           obtain ⟨hGe, hT⟩ := hPeelReq hOk
-          exact ⟨_, fun hc => absurd hc hNeC, hGe, hT⟩
-  obtain ⟨pubSlot, hPubCust, hPubGeExp, hOk⟩ := hPubAndTail
+          exact ⟨_, fun hc => absurd hc hNeC, fun hp => absurd hp hNeP, hGe, hT⟩
+  obtain ⟨pubSlot, hPubCust, hPubPyth, hPubGeExp, hOk⟩ := hPubAndTail
   obtain ⟨maxSC, s6, hMul, hOk⟩ := step_bind hOk
   have hM := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hMul
   have hS6Eq : s6 = s1 := hM.2.2
@@ -529,7 +567,8 @@ private theorem triggerSettle_ok_facts
     obtain ⟨hFr, hR1, hR2⟩ := settle_two_stores_ok hS1Sp hValid0 hOk
     exact ⟨fun x hAcc hx => (hFr x hAcc (by rw [← hCfgSz]
                                             exact hx)).trans (hS1Mem x hAcc), hR1, hR2⟩
-  -- Extract settleFeed pinning and Custom branch facts from `hPF`
+  -- Extract settleFeed pinning, Custom branch, and Pyth V2 branch facts from `hPF`
+  have hPFOrig := hPF
   unfold parseOracleFeed at hPF
   svm_symexec hPF
   have hSFPin : settleFeed.key = (readEwma (c.acctOrEmpty cfg.key).data).settleFeed := by
@@ -579,85 +618,6 @@ private theorem triggerSettle_ok_facts
       rfl
     · left
       rfl
-  refine ⟨cfg, mkt, settleFeed, percProg, rest, rfl, hCfgWrt, hCfgOwn, hCfgSz,
-    hCfgMag, hCfgMode, hCfgState, hPercPin, hMktPin, hMktOwn, hMktStat, hExpLe,
-    hSFPin, hSFOwnPin, hTail.1, hStateDisj,
-    hTail.2.1.symm ▸ hSPriceGeMin, hTail.2.1.symm ▸ hSPriceLeMax, ?_⟩
-  intro hCust
-  have hSFKTrue : (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
-      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
-      EwoOff.settleFeedKind) == FEED_CUSTOM) = true := by
-    rw [hSFKindEq, hCust]
-    rfl
-  simp only [hSFKTrue, ↓reduceIte] at hPF
-  svm_symexec hPF
-  have hFeedLen : s1.readU64 (accPtr ACC_MEM_LO
-      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2 + ABI.accDataLenOffset) =
-      UInt64.ofNat (c.acctOrEmpty settleFeed.key).data.size := by
-    have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
-    have hP80 : (accPtr ACC_MEM_LO
-        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2 +
-        ABI.accDataLenOffset).toNat =
-        (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2).toNat +
-          80 := u64_add_toNat_noWrap (by omega)
-    exact (hS1U64 _ (by omega) (by omega)).trans hI2.2.2.2.2.2.2.1
-  have hFeedSzGe : FeedOff.size.toNat ≤ (c.acctOrEmpty settleFeed.key).data.size := by
-    rw [hFeedLen] at hreq_17
-    have hT := UInt64.le_iff_toNat_le.mp hreq_17
-    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := hI2.2.1
-                                                  omega)] at hT
-    exact hT
-  have hFSz : FeedOff.size.toNat = 32 := rfl
-  have hFOff : ∀ (off : Nat), off + 8 ≤ 32 →
-      (dataPtr (accPtr ACC_MEM_LO
-        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
-        UInt64.ofNat off).toNat =
-      (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2).toNat +
-        88 + off := by
-    intro off hOff
-    rw [UInt64.toNat_add, hD2, UInt64.toNat_ofNat',
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have hFPriceEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.price) =
-      (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price := by
-    have h1 := hS1U64 _
-      (by rw [hFOff 8 (by decide)]
-          omega)
-      (by rw [hFOff 8 (by decide)]
-          omega)
-    have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
-      sg ix pid hB (j := 2) (by simp) hnd2 8 (by
-        simp only [List.getElem_cons_succ, List.getElem_cons_zero]
-        omega)
-    simpa [readCustomFeed, FeedOff.price] using h1.trans h2
-  have hFConfEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.conf) =
-      (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf := by
-    have h1 := hS1U64 _
-      (by rw [hFOff 16 (by decide)]
-          omega)
-      (by rw [hFOff 16 (by decide)]
-          omega)
-    have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
-      sg ix pid hB (j := 2) (by simp) hnd2 16 (by
-        simp only [List.getElem_cons_succ, List.getElem_cons_zero]
-        omega)
-    simpa [readCustomFeed, FeedOff.conf] using h1.trans h2
-  have hFSlotEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.publishSlot) =
-      (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot := by
-    have h1 := hS1U64 _
-      (by rw [hFOff 24 (by decide)]
-          omega)
-      (by rw [hFOff 24 (by decide)]
-          omega)
-    have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
-      sg ix pid hB (j := 2) (by simp) hnd2 24 (by
-        simp only [List.getElem_cons_succ, List.getElem_cons_zero]
-        omega)
-    simpa [readCustomFeed, FeedOff.publishSlot] using h1.trans h2
-  have hPubEq : pubSlot = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot :=
-    (hPubCust (hSFKindEq.trans hCust)).trans hFSlotEq
   have hFKindEq : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
       (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.feedKind) =
       (readEwma (c.acctOrEmpty cfg.key).data).feedKind := by
@@ -668,6 +628,16 @@ private theorem triggerSettle_ok_facts
         simp only [List.getElem_cons_zero, hCfgSz]
         decide)
     simpa [readEwma, EwoOff.feedKind] using h1.trans h2
+  have hFlEq : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.flags) =
+      (readEwma (c.acctOrEmpty cfg.key).data).flags := by
+    have h1 := hS1U8 _ (by rw [hCfgOffNat 8 (by decide)]
+                           omega)
+    have h2 := serializeTx_slot_readU8 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+      sg ix pid hB (j := 0) (by simp) hnd0 8 (by
+        simp only [List.getElem_cons_zero, hCfgSz]
+        decide)
+    simpa [readEwma, EwoOff.flags] using h1.trans h2
   have hMFAgeEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
       (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.maxFeedAge) =
       (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge := by
@@ -694,25 +664,185 @@ private theorem triggerSettle_ok_facts
         simp only [List.getElem_cons_zero, hCfgSz]
         decide)
     simpa [readEwma, EwoOff.settleMaxAge] using h1.trans h2
-  have hCustomOk :
-      (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot ≤ c.slot ∧
-      (c.slot - (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot) ≤
-        (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
-            (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
-            (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
-            (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
-         then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
-         else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) ∧
-      sPrice = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price ∧
-      sConf = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf := by
-    let isFresh : Bool :=
-      decide (curSlot ≥ s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+  refine ⟨cfg, mkt, settleFeed, percProg, rest, rfl, hCfgWrt, hCfgOwn, hCfgSz,
+    hCfgMag, hCfgMode, hCfgState, hPercPin, hMktPin, hMktOwn, hMktStat, hExpLe,
+    hSFPin, hSFOwnPin, hTail.1, hStateDisj,
+    hTail.2.1.symm ▸ hSPriceGeMin, hTail.2.1.symm ▸ hSPriceLeMax, ?_, ?_⟩
+  · intro hCust
+    have hSFKTrue : (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.settleFeedKind) == FEED_CUSTOM) = true := by
+      rw [hSFKindEq, hCust]
+      rfl
+    simp only [hSFKTrue, ↓reduceIte] at hPF
+    svm_symexec hPF
+    have hFeedLen : s1.readU64 (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2 + ABI.accDataLenOffset) =
+        UInt64.ofNat (c.acctOrEmpty settleFeed.key).data.size := by
+      have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+      have hP80 : (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2 +
+          ABI.accDataLenOffset).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2).toNat +
+            80 := u64_add_toNat_noWrap (by omega)
+      exact (hS1U64 _ (by omega) (by omega)).trans hI2.2.2.2.2.2.2.1
+    have hFeedSzGe : FeedOff.size.toNat ≤ (c.acctOrEmpty settleFeed.key).data.size := by
+      rw [hFeedLen] at hreq_17
+      have hT := UInt64.le_iff_toNat_le.mp hreq_17
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by have := hI2.2.1
+                                                    omega)] at hT
+      exact hT
+    have hFSz : FeedOff.size.toNat = 32 := rfl
+    have hFOff : ∀ (off : Nat), off + 8 ≤ 32 →
+        (dataPtr (accPtr ACC_MEM_LO
           (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
-          FeedOff.publishSlot)) &&
-      decide (curSlot - s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
-          FeedOff.publishSlot) ≤
-        if (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+          UInt64.ofNat off).toNat =
+        (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2).toNat +
+          88 + off := by
+      intro off hOff
+      rw [UInt64.toNat_add, hD2, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have hFMag : (readCustomFeed (c.acctOrEmpty settleFeed.key).data).magic = MAGIC_FEED := by
+      have h1 : s1.readU32 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.magic) =
+          (serializeTx c (cfg :: mkt :: settleFeed :: percProg :: rest) sg ix pid).readU32
+            (dataPtr (accPtr ACC_MEM_LO
+              (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.magic) :=
+        readU32_eq_of_inSpanNat (by
+          rw [show FeedOff.magic = UInt64.ofNat 0 from rfl, hFOff 0 (by decide)]
+          omega) fun x hx => by
+          unfold inSpanNat at hx
+          rw [show FeedOff.magic = UInt64.ofNat 0 from rfl, hFOff 0 (by decide)] at hx
+          exact hS1Mem x (by omega)
+      have h2 := serializeTx_slot_readU32 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+        sg ix pid hB (j := 2) (by simp) hnd2 0 (by
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+      simpa [readCustomFeed, FeedOff.magic] using (h1.trans h2).symm.trans hreq_18
+    have hFPriceEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.price) =
+        (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price := by
+      have h1 := hS1U64 _
+        (by rw [hFOff 8 (by decide)]
+            omega)
+        (by rw [hFOff 8 (by decide)]
+            omega)
+      have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+        sg ix pid hB (j := 2) (by simp) hnd2 8 (by
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+      simpa [readCustomFeed, FeedOff.price] using h1.trans h2
+    have hFConfEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.conf) =
+        (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf := by
+      have h1 := hS1U64 _
+        (by rw [hFOff 16 (by decide)]
+            omega)
+        (by rw [hFOff 16 (by decide)]
+            omega)
+      have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+        sg ix pid hB (j := 2) (by simp) hnd2 16 (by
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+      simpa [readCustomFeed, FeedOff.conf] using h1.trans h2
+    have hFSlotEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + FeedOff.publishSlot) =
+        (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot := by
+      have h1 := hS1U64 _
+        (by rw [hFOff 24 (by decide)]
+            omega)
+        (by rw [hFOff 24 (by decide)]
+            omega)
+      have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+        sg ix pid hB (j := 2) (by simp) hnd2 24 (by
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+      simpa [readCustomFeed, FeedOff.publishSlot] using h1.trans h2
+    have hPubEq : pubSlot = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot :=
+      (hPubCust (hSFKindEq.trans hCust)).trans hFSlotEq
+    have hCustomOk :
+        (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot ≤ c.slot ∧
+        (c.slot - (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot) ≤
+          (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
+              (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
+              (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
+              (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+           then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
+           else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) ∧
+        0 < (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price ∧
+        (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price ≤ MAX_PRICE ∧
+        sPrice = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price ∧
+        sConf = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf := by
+      let isFresh : Bool :=
+        decide (curSlot ≥ s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
+            FeedOff.publishSlot)) &&
+        decide (curSlot - s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
+            FeedOff.publishSlot) ≤
+          if (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+              (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+              EwoOff.settleFeedKind) !=
+            s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+              (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+              EwoOff.feedKind) ||
+            decide (s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+              (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+              EwoOff.settleMaxAge) <
+              s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+                (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+                EwoOff.maxFeedAge))) = true
+          then s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+            EwoOff.settleMaxAge)
+          else s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+            EwoOff.maxFeedAge))
+      change (if (!isFresh) = true then (_ : SolanaM (UInt64 × UInt64)) else _) s1 = _ at hPF
+      cases hFr : isFresh
+      · simp only [hFr, Bool.not_false, ↓reduceIte, Bool.false_eq_true,
+          SolanaM.fail, Bind.bind, SolanaM.bind] at hPF
+        cases hPF
+      · have hFrPair := hFr
+        simp only [isFresh, Bool.and_eq_true] at hFrPair
+        have hPubLeSlot :
+            (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot ≤ c.slot := by
+          simpa [hSlEq, hFSlotEq, ge_iff_le] using of_decide_eq_true hFrPair.1
+        have hAgeLe :
+            (c.slot - (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot) ≤
+              (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
+                  (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
+                  (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
+                  (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+               then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
+               else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) := by
+          simpa [hSlEq, hFSlotEq, hSFKindEq, hFKindEq, hSMAgeEq, hMFAgeEq] using
+            of_decide_eq_true hFrPair.2
+        simp only [hFr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPF
+        svm_symexec hPF
+        exact ⟨hPubLeSlot, hAgeLe, hFPriceEq ▸ hreq_19.1, hFPriceEq ▸ hreq_19.2,
+          by rw [← hFPriceEq]
+             exact congrArg Prod.fst hret,
+          by rw [← hFConfEq]
+             exact congrArg Prod.snd hret⟩
+    have hConfBound : (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf.toNat ≤
+        (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price.toNat *
+          (readEwma (c.acctOrEmpty cfg.key).data).settleMaxConfBps.toNat / BPS_DEN.toNat := by
+      have hL := UInt64.le_iff_toNat_le.mp hConfLe
+      rw [hCustomOk.2.2.2.2.2, hM.2.1, hCustomOk.2.2.2.2.1, hSConfEq] at hL
+      exact hL
+    refine ⟨by rw [← hExpEq, ← hPubEq]
+               exact hPubGeExp, ?_, hTail.2.1.trans hCustomOk.2.2.2.2.1,
+      hTail.2.2.trans (by rw [hCustomOk.2.2.2.2.1])⟩
+    exact ⟨hFeedSzGe, hFMag, hCustomOk.1, hCustomOk.2.1, hCustomOk.2.2.1,
+      hCustomOk.2.2.2.1, hConfBound, rfl, rfl⟩
+  · intro hPy
+    have hSFKEqP : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+        EwoOff.settleFeedKind) = FEED_PYTH_V2 := hSFKindEq.trans hPy
+    have hEffEq :
+        (if (s1.readU8 (dataPtr (accPtr ACC_MEM_LO
             (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
             EwoOff.settleFeedKind) !=
           s1.readU8 (dataPtr (accPtr ACC_MEM_LO
@@ -724,48 +854,72 @@ private theorem triggerSettle_ok_facts
             s1.readU64 (dataPtr (accPtr ACC_MEM_LO
               (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
               EwoOff.maxFeedAge))) = true
-        then s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
-          EwoOff.settleMaxAge)
-        else s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
-          EwoOff.maxFeedAge))
-    change (if (!isFresh) = true then (_ : SolanaM (UInt64 × UInt64)) else _) s1 = _ at hPF
-    cases hFr : isFresh
-    · simp only [hFr, Bool.not_false, ↓reduceIte, Bool.false_eq_true,
-        SolanaM.fail, Bind.bind, SolanaM.bind] at hPF
-      cases hPF
-    · have hFrPair := hFr
-      simp only [isFresh, Bool.and_eq_true] at hFrPair
-      have hPubLeSlot :
-          (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot ≤ c.slot := by
-        simpa [hSlEq, hFSlotEq, ge_iff_le] using of_decide_eq_true hFrPair.1
-      have hAgeLe :
-          (c.slot - (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot) ≤
-            (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
-                (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
-                (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
-                (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
-             then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
-             else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) := by
-        simpa [hSlEq, hFSlotEq, hSFKindEq, hFKindEq, hSMAgeEq, hMFAgeEq] using
-          of_decide_eq_true hFrPair.2
-      simp only [hFr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPF
-      svm_symexec hPF
-      exact ⟨hPubLeSlot, hAgeLe, by rw [← hFPriceEq]
-                                    exact congrArg Prod.fst hret,
-        by rw [← hFConfEq]
-           exact congrArg Prod.snd hret⟩
-  have hConfBound : (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf.toNat ≤
-      (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price.toNat *
-        (readEwma (c.acctOrEmpty cfg.key).data).settleMaxConfBps.toNat / BPS_DEN.toNat := by
-    have hL := UInt64.le_iff_toNat_le.mp hConfLe
-    rw [hCustomOk.2.2.2, hM.2.1, hCustomOk.2.2.1, hSConfEq] at hL
-    exact hL
-  refine ⟨by rw [← hExpEq, ← hPubEq]
-             exact hPubGeExp,
-    hCustomOk.1, hCustomOk.2.1, hConfBound, hTail.2.1.trans hCustomOk.2.2.1,
-    hTail.2.2.trans (by rw [hCustomOk.2.2.1])⟩
+         then s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+           (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+           EwoOff.settleMaxAge)
+         else s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+           (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) +
+           EwoOff.maxFeedAge)) =
+        (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
+            (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
+            (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
+            (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+         then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
+         else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) := by
+      rw [hSFKindEq, hFKindEq, hSMAgeEq, hMFAgeEq]
+    rw [hEffEq, hSFKEqP, hFlEq, hSlEq, hTsEq] at hPFOrig
+    obtain ⟨_, hSz, hDisc, hVl, hFid1, hPrPos, hPrSign, hDisj⟩ :=
+      parseOracleFeed_pyth_slot_ok hB (j := 2) (by simp) hnd2 hS1Mem hPFOrig
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hSz hDisc hVl hFid1 hPrPos hPrSign hDisj
+    rcases hDisj with ⟨_, _, hFalse, _⟩ | ⟨hFresh, hScale, _, _⟩
+    · cases hFalse
+    · have h133 : PythOff.minSize.toNat = 133 := rfl
+      have hFR64 : ∀ off : Nat, off + 8 ≤ 133 →
+          s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + UInt64.ofNat off) =
+          byteArrayReadU64 (c.acctOrEmpty settleFeed.key).data off := fun off ho => by
+        have hPO : (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + UInt64.ofNat off).toNat =
+            (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2).toNat +
+              88 + off := by
+          rw [UInt64.toNat_add, hD2, UInt64.toNat_ofNat',
+            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+          sg ix pid hB (j := 2) (by simp) hnd2 off (by
+            simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+            omega)
+        simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+        exact (hS1U64 _ (by omega) (by omega)).trans h2
+      have hPsEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + PythOff.postedSlot) =
+          (readPythV2 (c.acctOrEmpty settleFeed.key).data).postedSlot := hFR64 125 (by decide)
+      have hPtEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) + PythOff.publishTime) =
+          (readPythV2 (c.acctOrEmpty settleFeed.key).data).publishTime := hFR64 93 (by decide)
+      obtain ⟨hPubEqP, hPtBnd⟩ := hPubPyth hSFKEqP
+      rw [hTsEq, hSlEq, hPtEq, hExpEq] at hPtBnd
+      have hConfBound : sConf.toNat ≤ sPrice.toNat *
+          (readEwma (c.acctOrEmpty cfg.key).data).settleMaxConfBps.toNat / BPS_DEN.toNat := by
+        have hL := UInt64.le_iff_toNat_le.mp hConfLe
+        rw [hM.2.1, hSConfEq] at hL
+        exact hL
+      refine ⟨fun hPin => ?_, by
+          rw [← hExpEq, ← hPsEq, ← hPubEqP]
+          exact hPubGeExp, hPtBnd, sPrice, sConf, ?_, hTail.2.1, hTail.2.2⟩
+      · have hFid := hFid1 (bne_iff_ne.mpr hPin)
+        have h2 := hS1Pk _
+          (by rw [hCfgOffNat 240 (by decide)]
+              omega)
+          (by rw [hCfgOffNat 240 (by decide)]
+              omega)
+        have hR := serializeTx_slot_readPubkey c (cfg :: mkt :: settleFeed :: percProg :: rest)
+          sg ix pid hB (j := 0) (by simp) hnd0 240 (by
+            simp only [List.getElem_cons_zero, hCfgSz]
+            decide)
+        simp only [List.getElem_cons_zero] at hR
+        rw [show EwoOff.settleFeedId = UInt64.ofNat 240 from rfl, h2, hR] at hFid
+        exact hFid
+      · exact ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, hConfBound⟩
 
 /-- **Promise 5 (`EwmaTriggerSettleMonotonicAndFrame`).** -/
 theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAndFrame := by
@@ -782,7 +936,7 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
     exact hDisp
   obtain ⟨cfg, mkt, settleFeed, percProg, rest, rfl, hWrt, hOwn, hSz, hMag, hMode, hSt,
     hPerc, hMkt, hMktOwn, hMktStat, hExpLe, hSFPin, hSFOwnPin, hFrame, hStDisj,
-    hGeMin, hLeMax, hCust⟩ := triggerSettle_ok_facts hB hTS
+    hGeMin, hLeMax, hCust, hPyth⟩ := triggerSettle_ok_facts hB hTS
   have hSpLen : (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg).length =
       (cfg :: mkt :: settleFeed :: percProg :: rest).length := txAccSpecs_length c _ sg
   have hnd0 : ((txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg)[0]'(by
@@ -926,9 +1080,11 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
        exact hGeMin,
     by rw [hSpRB]
        exact hLeMax,
-    fun hC => ?_, hOtherPres⟩
-  obtain ⟨h1, h2, h2b, h3, h4, h5⟩ := hCust hC
-  exact ⟨h1, h2, h2b, h3, hSpRB.trans h4, hStRB.trans h5⟩
+    fun hC => ?_, fun hP => ?_, hOtherPres⟩
+  · obtain ⟨h1, h2, h3, h4⟩ := hCust hC
+    exact ⟨h1, h2, hSpRB.trans h3, hStRB.trans h4⟩
+  · obtain ⟨h1, h2, h3, feedP, feedC, hQ, hSp, hStP⟩ := hPyth hP
+    exact ⟨h1, h2, h3, feedP, feedC, hQ, hSpRB.trans hSp, hStRB.trans hStP⟩
 
 /-- **Promise 6 (`EwmaTriggerSettleRejectsAfterHoursOrPremature`).** -/
 theorem ewmaTriggerSettleRejectsAfterHoursOrPremature_proved :
@@ -953,19 +1109,40 @@ theorem ewmaTriggerSettleRejectsAfterHoursOrPremature_proved :
       rw [← hD']
       exact hStep
     obtain ⟨cfg', _, settleFeed', _, _, hMs, _, _, _, _, hMode, hSt, _, _, _, _,
-      hExpLe, _, _, _, _, hGeMin, hLeMax, hCust⟩ := triggerSettle_ok_facts hB hTS
+      hExpLe, _, _, _, _, hGeMin, hLeMax, hCust, hPyth⟩ := triggerSettle_ok_facts hB hTS
     simp only [List.cons.injEq] at hMs
     obtain ⟨rfl, _, rfl, _, _⟩ := hMs
-    rcases hBad with hBadM | hBadS | hBadSl | ⟨hC, hBadF⟩
+    rcases hBad with hBadM | hBadS | hBadSl | ⟨hC, hBadF⟩ | ⟨hP, hBadP⟩
     · exact hBadM hMode
     · exact hBadS hSt
     · exact absurd (UInt64.lt_of_lt_of_le hBadSl hExpLe) (UInt64.lt_irrefl _)
-    · obtain ⟨hPubGe, _, _, _, hSpEq, _⟩ := hCust hC
+    · obtain ⟨hPubGe, _, hSpEq, _⟩ := hCust hC
       rcases hBadF with hPre | hLo | hHi
       · exact absurd (UInt64.lt_of_lt_of_le hPre hPubGe) (UInt64.lt_irrefl _)
       · rw [hSpEq] at hGeMin
         exact absurd (UInt64.lt_of_lt_of_le hLo hGeMin) (UInt64.lt_irrefl _)
       · rw [hSpEq] at hLeMax
         exact absurd (UInt64.lt_of_lt_of_le hHi hLeMax) (UInt64.lt_irrefl _)
+    · obtain ⟨hFid, hPsGe, hPtBnd, feedP, feedC,
+        ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, _⟩, hSpEq, _⟩ := hPyth hP
+      rcases hBadP with hBadSz | hBadDisc | hBadVl | ⟨hPin, hBadFid⟩ | hP0 | hNeg |
+          hStale | hPreSlot | ⟨hPtLe, hPreTs⟩ | ⟨pE6, cE6, hSc2, hOut⟩
+      · omega
+      · exact hBadDisc hDisc
+      · exact hBadVl hVl
+      · exact hBadFid (hFid hPin)
+      · exact absurd (hP0 ▸ hPrPos) (UInt64.lt_irrefl _)
+      · exact hNeg hPrSign
+      · exact hStale hFresh
+      · exact absurd (UInt64.lt_of_lt_of_le hPreSlot hPsGe) (UInt64.lt_irrefl _)
+      · rcases hPtBnd with hFut | hLe3
+        · exact absurd (UInt64.lt_of_lt_of_le hFut hPtLe) (UInt64.lt_irrefl _)
+        · exact absurd (UInt64.lt_of_lt_of_le hPreTs hLe3) (UInt64.lt_irrefl _)
+      · obtain ⟨rfl, rfl⟩ := pythScaleOk_unique hScale hSc2
+        rcases hOut with hLo | hHi
+        · rw [hSpEq] at hGeMin
+          exact absurd (UInt64.lt_of_lt_of_le hLo hGeMin) (UInt64.lt_irrefl _)
+        · rw [hSpEq] at hLeMax
+          exact absurd (UInt64.lt_of_lt_of_le hHi hLeMax) (UInt64.lt_irrefl _)
 
 end Percolator.Oracles.Proofs

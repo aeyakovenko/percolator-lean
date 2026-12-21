@@ -1,5 +1,6 @@
 import Percolator.Oracles.Proofs.OracleAdapterInit
 import Percolator.Oracles.Proofs.OracleAdapterCrankPost
+import Percolator.Oracles.Proofs.OraclesPythNV
 import Percolator.Oracles.Abi.OracleAdapter
 
 /-!
@@ -125,7 +126,7 @@ theorem adapterCrankRejectsStaleOrBadFeedNV_proved : AdapterCrankRejectsStaleOrB
     adapterCrankRejectsStaleOrBadFeed_proved oaCrankStaleChain oaPid
       ⟨oaAdpKey, true⟩ ⟨oaMktKey, true⟩ ⟨oaFeedKey, false⟩ ⟨oaOracPda, false⟩ ⟨oaPercKey, false⟩
       [] [] crankAdapterIx acceptOracleCpi oaCrankStaleBounds (by decide) rfl
-      (Or.inr (Or.inr (Or.inr (Or.inr ⟨hBad.1, hBad.2, Or.inr (Or.inl hStale)⟩))))
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨hBad.1, hBad.2, Or.inr (Or.inl hStale)⟩)))))
   exact ⟨oaCrankStaleChain, oaCrankGoodChain, oaPid, oaAdpKey, oaMktKey, oaFeedKey, oaOracPda,
     oaPercKey, acceptOracleCpi, e, t, post, oaCrankStaleBounds,
     oaCrankGoodBounds crankAdapterIx (by decide), by decide, rfl,
@@ -154,6 +155,8 @@ theorem oracleAdapter_complete : OracleAdapterPromises := by
     adapterInitRejectsBadAuthOrParamsNV_proved,
     adapterCrankGuardAndClampNV_proved,
     adapterCrankRejectsStaleOrBadFeedNV_proved,
+    adapterCrankPythLoadedNV_proved,
+    adapterCrankHybridNV_proved,
     adapterUnknownOpRejectsNV_proved⟩
 
 open Lean Elab Command in

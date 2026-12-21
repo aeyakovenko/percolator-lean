@@ -1,4 +1,5 @@
 import Percolator.Oracles.Proofs.EwmaOracleCrankAh
+import Percolator.Oracles.Proofs.EwmaPyth
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleCrankPost
@@ -49,6 +50,10 @@ private theorem ewo_crank_post_facts
     (hnd3 : ((txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg)[3]'(by
       rw [txAccSpecs_length]
       simp)).isDup = false)
+    (hnd4 : ((txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg)[4]'(by
+      rw [txAccSpecs_length]
+      simp)).isDup = false)
+    (hWrt : metaIsWritable (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) cfg.key = true)
     (hCfgSz : (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat)
     (hMktSz : (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat)
     (hPost : ewoCrankPost
@@ -60,8 +65,10 @@ private theorem ewo_crank_post_facts
        (readEwma (c.acctOrEmpty cfg.key).data).state)
       { serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid with
         cpiHandler := cpiH } = .ok () post) :
+    let ms := cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest
     let e0 := readEwma (c.acctOrEmpty cfg.key).data
     let mData := (c.acctOrEmpty mkt.key).data
+    let lData := (c.acctOrEmpty liveFeed.key).data
     let curMark := byteArrayReadU64 mData MktOff.markPrice.toNat
     let lastSlot := byteArrayReadU64 mData MktOff.lastOracleSlot.toNat
     let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
@@ -74,8 +81,8 @@ private theorem ewo_crank_post_facts
       if c.slot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
     let maxAllowedNat := curMark.toNat * effMaxMove.toNat / BPS_DEN.toNat
     ∃ inv,
-      post.cpiTrace = [inv] ∧ inv.dataLen = 18 ∧ inv.metasLen = 2 ∧
-      post.readU8 inv.dataPtr = IxOp.updateOracle ∧
+      UpdateOracleCpiBound post inv percProg.key mkt.key ewoPda.key cfg.key
+        [0x65, 0x77, 0x6F] e0.pdaBump ∧
       post.readU8 (inv.dataPtr + 9) = 0 ∧
       post.readU64 (inv.dataPtr + 10) = 0 ∧
       let cpiNewP := post.readU64 (inv.dataPtr + 1)
@@ -90,23 +97,21 @@ private theorem ewo_crank_post_facts
         liveFeed.key = e0.liveFeed ∧
         (c.acctOrEmpty liveFeed.key).owner = e0.liveFeedOwner ∧
         (e0.feedKind = FEED_PYTH_V2 → (e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 →
-          byteArrayReadPubkey (c.acctOrEmpty liveFeed.key).data PythOff.feedId.toNat =
+          (readPythV2 lData).feedId =
             byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.liveFeedId.toNat) ∧
-        (((isEmpty = false →
+        ((e0.feedKind ≤ FEED_SWITCHBOARD ∧
+          (isEmpty = true → BPS_DEN ≤ cpiNewP ∧ cpiNewP ≤ MAX_PRICE) ∧
+          (isEmpty = false →
             (if curMark ≤ cpiNewP then cpiNewP.toNat - curMark.toNat ≤ maxAllowedNat
              else curMark.toNat - cpiNewP.toNat ≤ maxAllowedNat)) ∧
           (e0.feedKind = FEED_CUSTOM →
-            let f0 := readCustomFeed (c.acctOrEmpty liveFeed.key).data
-            FeedOff.size.toNat ≤ (c.acctOrEmpty liveFeed.key).data.size ∧
-            f0.magic = MAGIC_FEED ∧ f0.publishSlot ≤ c.slot ∧
-            (c.slot - f0.publishSlot) ≤ e0.maxFeedAge ∧
-            0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
-            f0.conf.toNat ≤ f0.price.toNat * e0.maxConfBps.toNat / BPS_DEN.toNat ∧
-            let flooredP := if f0.price < BPS_DEN then BPS_DEN else f0.price
-            (isEmpty = true → cpiNewP = flooredP) ∧
-            (isEmpty = false →
-              min curMark.toNat flooredP.toNat ≤ cpiNewP.toNat ∧
-              cpiNewP.toNat ≤ max curMark.toNat flooredP.toNat))) ∨
+            ∃ feedP feedC,
+              customValidQuote lData c.slot e0.maxFeedAge e0.maxConfBps feedP feedC ∧
+              ewmaLiveStepBound curMark.toNat maxAllowedNat feedP cpiNewP isEmpty) ∧
+          (e0.feedKind = FEED_PYTH_V2 →
+            ∃ feedP feedC,
+              pythValidQuote lData c.slot c.unixTimestamp e0.maxFeedAge e0.maxConfBps feedP feedC ∧
+              ewmaLiveStepBound curMark.toNat maxAllowedNat feedP cpiNewP isEmpty)) ∨
          (isEmpty = false ∧ cpiNewP ≠ curMark ∧
           let premBiased := byteArrayReadU64 mData MktOff.premiumEwma.toNat
           premBiased ≠ 0 ∧ premBiased ≠ PREM_ZERO ∧
@@ -121,14 +126,36 @@ private theorem ewo_crank_post_facts
             let bandHi := if e0.lastLivePrice ≤ MAX_PRICE - bandDelta
                           then e0.lastLivePrice + bandDelta else MAX_PRICE
             (PREM_ZERO < premBiased → curMark < bandHi ∧ cpiNewP ≤ bandHi) ∧
-            (premBiased < PREM_ZERO → bandLo < curMark ∧ bandLo ≤ cpiNewP))))) := by
+            (premBiased < PREM_ZERO → bandLo < curMark ∧ bandLo ≤ cpiNewP))))) ∧
+      (EwmaLive c ms →
+        ∃ a', (commitTx c ms sg post).accts cfg.key = some a' ∧
+          let e1 := readEwma a'.data
+          EwmaImmutableEq e1 e0 ∧
+          e1.ewmaPrice = cpiNewP ∧ e1.lastCrankSlot = c.slot ∧
+          (e0.state = STATE_SETTLING →
+            e1.settledPrice = e0.settledPrice ∧ e1.lastLivePrice = e0.lastLivePrice ∧
+            e1.state = (if cpiNewP == e0.settledPrice then STATE_TERMINATED else STATE_SETTLING)) ∧
+          (e0.state = STATE_LIVE → e1.state = STATE_LIVE ∧ e1.settledPrice = e0.settledPrice) ∧
+          (∀ k, k ≠ cfg.key → k ≠ mkt.key → (commitTx c ms sg post).accts k = c.accts k)) := by
   have hI0 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
     sg ix pid hB (j := 0) (by simp) hnd0
   have hI1 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
     sg ix pid hB (j := 1) (by simp) hnd1
   have hI3 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
     sg ix pid hB (j := 3) (by simp) hnd3
-  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hI0 hI1 hI3
+  have hI4 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+    sg ix pid hB (j := 4) (by simp) hnd4
+  have hDj01 := serializeTx_nonDup_disj_slots c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+    sg ix pid hB (by simp) (by simp) (by decide) hnd0 hnd1
+  have hDj03 := serializeTx_nonDup_disj_slots c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+    sg ix pid hB (by simp) (by simp) (by decide) hnd0 hnd3
+  have hDj04 := serializeTx_nonDup_disj_slots c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+    sg ix pid hB (by simp) (by simp) (by decide) hnd0 hnd4
+  have hDj13 := serializeTx_nonDup_disj_slots c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+    sg ix pid hB (by simp) (by simp) (by decide) hnd1 hnd3
+  have hDj14 := serializeTx_nonDup_disj_slots c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+    sg ix pid hB (by simp) (by simp) (by decide) hnd1 hnd4
+  simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hI0 hI1 hI3 hI4 hDj01 hDj03 hDj04 hDj13 hDj14
   have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
   have hPad2 : MAX_PERMITTED_DATA_INCREASE.toNat = 10240 := rfl
   have h376 : EwoOff.size.toNat = 376 := rfl
@@ -141,6 +168,7 @@ private theorem ewo_crank_post_facts
   dsimp only at hPost
   obtain ⟨⟨curSlot, curTs⟩, s1, hClk, hPost⟩ := step_bind hPost
   obtain ⟨hSlEq, hS1Tr, hS1Mem⟩ := getClockSlotAndTs_ok_of_serializeTx hClk
+  have hTsEq : curTs = c.unixTimestamp := getClockSlotAndTs_ts_of_serializeTx hClk
   have hS1Sp : s1.stackSp = STACK_MEM_HI - 40 := getClockSlotAndTs_stackSp_of_serializeTx hClk
   have hS1U64 : ∀ p : Ptr, ACC_MEM_LO.toNat ≤ p.toNat → p.toNat + 8 ≤ 2 ^ 64 →
       s1.readU64 p = (serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
@@ -307,30 +335,110 @@ private theorem ewo_crank_post_facts
   have hSpHi : s1.stackSp.toNat ≤ STACK_MEM_HI.toNat := by
     rw [hS1Sp]
     decide
+  have hS1Key0 : readPubkey s1 (keyPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0)) = cfg.key := by
+    have hK := keyPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) (by omega)
+    exact (readPubkey_eq_of_inSpanNat (by omega) fun x hx => by
+      unfold inSpanNat at hx
+      exact hS1Mem x (by omega)).trans hI0.2.2.2.1
+  have hS1Key1 : readPubkey s1 (keyPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1)) = mkt.key := by
+    have hK := keyPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1) (by omega)
+    exact (readPubkey_eq_of_inSpanNat (by omega) fun x hx => by
+      unfold inSpanNat at hx
+      exact hS1Mem x (by omega)).trans hI1.2.2.2.1
+  have hS1Key3 : readPubkey s1 (keyPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 3)) = ewoPda.key := by
+    have hK := keyPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 3) (by omega)
+    exact (readPubkey_eq_of_inSpanNat (by omega) fun x hx => by
+      unfold inSpanNat at hx
+      exact hS1Mem x (by omega)).trans hI3.2.2.2.1
+  have hS1Key4 : readPubkey s1 (keyPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 4)) = percProg.key := by
+    have hK := keyPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 4) (by omega)
+    exact (readPubkey_eq_of_inSpanNat (by omega) fun x hx => by
+      unfold inSpanNat at hx
+      exact hS1Mem x (by omega)).trans hI4.2.2.2.1
+  have hBumpEq : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.pdaBump) =
+      (readEwma (c.acctOrEmpty cfg.key).data).pdaBump := hCfgR8 5 (by decide)
+  have hKeysOutCfgData : ∀ {sA sB : SvmState},
+      (∀ x : UInt64,
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 376) →
+        sB.mem x = sA.mem x) →
+      ∀ x : UInt64,
+        (((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1).toNat + 8 ≤ x.toNat ∧
+          x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1).toNat + 40) ∨
+         ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 4).toNat + 8 ≤ x.toNat ∧
+          x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 4).toNat + 40) ∨
+         ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 3).toNat + 8 ≤ x.toNat ∧
+          x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 3).toNat + 40) ∨
+         ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 8 ≤ x.toNat ∧
+          x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 40)) →
+        sB.mem x = sA.mem x := by
+    intro sA sB hOut x hx
+    apply hOut x
+    rcases hx with ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
+    · rcases hDj01 with ha | hb
+      · omega
+      · omega
+    · rcases hDj04 with ha | hb
+      · omega
+      · omega
+    · rcases hDj03 with ha | hb
+      · omega
+      · omega
+    · omega
   by_cases hIsSettle : (readEwma (c.acctOrEmpty cfg.key).data).state = STATE_SETTLING
   · simp only [hIsSettle, beq_self_eq_true, ↓reduceIte] at hPost
     obtain ⟨target, _, hLTgt, hPost⟩ := step_bind hPost
     cases hLTgt
     obtain ⟨_, sCpi, hCpi, hTail⟩ := step_bind hPost
-    obtain ⟨inv, hTr, hMl, hDl, hDp, hBufHi, hOp, hNP, hFS, hFE⟩ :=
-      ewo_cpiUpdateOracle_ok_payload hSpLo hSpHi hS1Tr (by omega) (by rw [hMktDLN]
-                                                                      omega)
-        (by omega) (by rw [hPdaDLN]
-                       omega) hCpi
-    have hInvHi : inv.dataPtr.toNat + 18 ≤ ACC_MEM_LO.toNat := by
-      have hB184 : ((s1.stackSp - 280) + 184).toNat = (s1.stackSp - 280).toNat + 184 :=
-        u64_add_toNat_noWrap (by have : (184 : UInt64).toNat = 184 := rfl
-                                 have hA : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
-                                 omega)
-      rw [hDp, hB184]
-      omega
-    obtain ⟨hPTr, hPOp, hPNP, hPFS, hPFE⟩ := ewo_tail_preserves_cpi
-      (by rw [hD0]
-          omega) (by rw [hD0]
-                     omega) hTr hInvHi hOp hNP hFS hFE fun _ _ =>
-        ewo_crank_tail_settle_pres (by rw [hD0]
-                                       omega) (by rw [hD0]
-                                                  omega) hTail
+    obtain ⟨inv, hCpiPostFn, _, _, hCpiAcc⟩ :=
+      ewo_cpiUpdateOracle_bound hSpLo hSpHi hS1Tr (by omega) (by
+        rw [hMktDLN]
+        omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+        (fun x h1 h2 hIn1 => by
+          rw [hMktDLN] at hIn1
+          rcases hDj14 with ha | hb
+          · omega
+          · omega)
+        (fun x h1 h2 hIn1 => by
+          rw [hMktDLN] at hIn1
+          rcases hDj13 with ha | hb
+          · omega
+          · omega)
+        (fun x h1 h2 hIn1 => by
+          rw [hMktDLN] at hIn1
+          rcases hDj01 with ha | hb
+          · omega
+          · omega)
+        (by
+          rw [hS1Key3, hS1Key1]
+          exact txAccSpecs_nonDup_keys_ne_31 hnd3) hCpi
+    obtain ⟨hPTr, hPStack, hPOut, hPEwma, hPLast, hPState⟩ :=
+      ewo_postCpi_settling_stores (by omega) (by omega) hTail
+    obtain ⟨hCpiB0, hPNP, hPFS, hPFE⟩ := hCpiPostFn post hPTr hPStack
+      (hKeysOutCfgData fun x hx => hPOut x (by omega) (by omega) (by omega))
+    have hCpiBound : UpdateOracleCpiBound post inv percProg.key mkt.key ewoPda.key cfg.key
+        [0x65, 0x77, 0x6F] (readEwma (c.acctOrEmpty cfg.key).data).pdaBump := by
+      rw [← hBumpEq, ← hS1Key4, ← hS1Key1, ← hS1Key3, ← hS1Key0]
+      exact hCpiB0
     have hTgtEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) +
         EwoOff.settledPrice) =
@@ -342,10 +450,89 @@ private theorem ewo_crank_post_facts
        byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiShort.toNat == 0 &&
        byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisLong.toNat == 0 &&
        byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisShort.toNat == 0)
+    have hPostOutSet : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
+        x.toNat ≠ (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 4 →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 336 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 344) →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 352 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 360) →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 368 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 376) →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1).toNat + 40 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1).toNat + 88 +
+             (c.acctOrEmpty mkt.key).data.size + MAX_PERMITTED_DATA_INCREASE.toNat) →
+        post.mem x = (serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid).mem x := by
+      intro x hAcc h4 h336 h352 _ hN1
+      exact (hPOut x (by omega) (by omega) (by omega)).trans
+        ((hCpiAcc x hAcc (by
+          rw [hMktDLN]
+          exact hN1)).trans (hS1Mem x hAcc))
+    have hStCpi : sCpi.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.state) =
+        STATE_SETTLING := by
+      have h4O : (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.state).toNat =
+          (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 4 := by
+        rw [u64_add_toNat_noWrap (by
+          rw [hD0, show EwoOff.state.toNat = 4 from rfl]
+          omega), hD0, show EwoOff.state.toNat = 4 from rfl]
+      have h1 : sCpi.mem (dataPtr (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.state) =
+          s1.mem (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.state) :=
+        hCpiAcc _ (by omega) (by
+          rw [hMktDLN]
+          rcases hDj01 with ha | hb
+          · omega
+          · omega)
+      exact h1.trans ((hCfgR8 4 (by decide)).trans hIsSettle)
+    have hSetPost : post.readU8 (dataPtr (accPtr ACC_MEM_LO
+        (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.state) =
+        (if post.readU64 (inv.dataPtr + 1) == (readEwma (c.acctOrEmpty cfg.key).data).settledPrice
+         then STATE_TERMINATED else STATE_SETTLING) ∧
+        ∀ off, 368 ≤ off → off < 376 →
+          post.mem (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + UInt64.ofNat off) =
+          (serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid).mem
+            (dataPtr (accPtr ACC_MEM_LO
+              (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + UInt64.ofNat off) := by
+      refine ⟨?_, fun off h1 h2 => ?_⟩
+      · rw [hPState, hStCpi, hPNP, hTgtEq]
+      · have hO : (UInt64.ofNat off).toNat = off := by
+          rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+        have hPO : (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + UInt64.ofNat off).toNat =
+            (accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat +
+              88 + off := by
+          rw [u64_add_toNat_noWrap (by
+            rw [hD0, hO]
+            omega), hD0, hO]
+        exact (hPOut _ (by omega) (by omega) (by omega)).trans
+          ((hCpiAcc _ (by omega) (by
+            rw [hMktDLN]
+            rcases hDj01 with ha | hb
+            · omega
+            · omega)).trans (hS1Mem _ (by omega)))
+    have hFrameSet := fun hLive => ewmaCrank_slot0_post_and_frame hB hLive hWrt hnd0 hnd1 hCfgSz
+      hPostOutSet (hPEwma.trans hPNP.symm) (hPLast.trans hSlEq)
+      (fun _ => hSetPost)
+      (fun hL => by
+        rw [hIsSettle] at hL
+        exact absurd hL (by decide))
     rw [hCurMarkEq, hTgtEq, hOiLEq, hOiSEq, hRLEq, hRSEq] at hPNP
-    refine ⟨inv, hPTr, hDl, hMl, hPOp, hPFS, hPFE, ?_, fun hL => by
+    refine ⟨inv, hCpiBound, hPFS, hPFE, ?_, fun hL => by
       rw [hIsSettle] at hL
-      exact absurd hL (by decide)⟩
+      exact absurd hL (by decide), hFrameSet⟩
     intro _
     rw [hPNP, ← hMaxAllNat]
     exact hBnd
@@ -583,31 +770,87 @@ private theorem ewo_crank_post_facts
         exact ⟨fun h => absurd h hNotCond, hPost⟩
     obtain ⟨hReqND, hPost⟩ := hReqAndPost
     obtain ⟨_, sCpi, hCpi, hTail⟩ := step_bind hPost
-    obtain ⟨inv, hTr, hMl, hDl, hDp, hBufHi, hOp, hNP, hFS, hFE⟩ :=
-      ewo_cpiUpdateOracle_ok_payload hSpLo hSpHi hS1Tr (by omega) (by rw [hMktDLN]
-                                                                      omega)
-        (by omega) (by rw [hPdaDLN]
-                       omega) hCpi
-    have hInvHi : inv.dataPtr.toNat + 18 ≤ ACC_MEM_LO.toNat := by
-      have hB184 : ((s1.stackSp - 280) + 184).toNat = (s1.stackSp - 280).toNat + 184 :=
-        u64_add_toNat_noWrap (by have : (184 : UInt64).toNat = 184 := rfl
-                                 have hA : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
-                                 omega)
-      rw [hDp, hB184]
-      omega
-    obtain ⟨hPTr, hPOp, hPNP, hPFS, hPFE⟩ := ewo_tail_preserves_cpi
-      (by rw [hD0]
-          omega) (by rw [hD0]
-                     omega) hTr hInvHi hOp hNP hFS hFE fun _ _ =>
-        ewo_crank_tail_live_pres (by rw [hD0]
-                                     omega) (by rw [hD0]
-                                                omega) hTail
+    obtain ⟨inv, hCpiPostFn, _, _, hCpiAcc⟩ :=
+      ewo_cpiUpdateOracle_bound hSpLo hSpHi hS1Tr (by omega) (by
+        rw [hMktDLN]
+        omega) (by omega) (by omega) (by omega) (by omega) (by omega) (by omega)
+        (fun x h1 h2 hIn1 => by
+          rw [hMktDLN] at hIn1
+          rcases hDj14 with ha | hb
+          · omega
+          · omega)
+        (fun x h1 h2 hIn1 => by
+          rw [hMktDLN] at hIn1
+          rcases hDj13 with ha | hb
+          · omega
+          · omega)
+        (fun x h1 h2 hIn1 => by
+          rw [hMktDLN] at hIn1
+          rcases hDj01 with ha | hb
+          · omega
+          · omega)
+        (by
+          rw [hS1Key3, hS1Key1]
+          exact txAccSpecs_nonDup_keys_ne_31 hnd3) hCpi
+    obtain ⟨hPTr, hPStack, hPOut, hPEwma, hPLast⟩ :=
+      ewo_postCpi_live_stores (by omega) (by omega) hTail
+    obtain ⟨hCpiB0, hPNP, hPFS, hPFE⟩ := hCpiPostFn post hPTr hPStack
+      (hKeysOutCfgData fun x hx => hPOut x (by omega) (by omega) (by omega))
+    have hCpiBound : UpdateOracleCpiBound post inv percProg.key mkt.key ewoPda.key cfg.key
+        [0x65, 0x77, 0x6F] (readEwma (c.acctOrEmpty cfg.key).data).pdaBump := by
+      rw [← hBumpEq, ← hS1Key4, ← hS1Key1, ← hS1Key3, ← hS1Key0]
+      exact hCpiB0
+    have hPostOutLive : ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
+        x.toNat ≠ (accPtr ACC_MEM_LO
+          (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 4 →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 336 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 344) →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 352 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 360) →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 368 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 376) →
+        ¬ ((accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1).toNat + 40 ≤ x.toNat ∧
+           x.toNat < (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1).toNat + 88 +
+             (c.acctOrEmpty mkt.key).data.size + MAX_PERMITTED_DATA_INCREASE.toNat) →
+        post.mem x = (serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid).mem x := by
+      intro x hAcc _ h336 h352 h368 hN1
+      exact (hPOut x (by omega) (by omega) (by omega)).trans
+        ((hCpiAcc x hAcc (by
+          rw [hMktDLN]
+          exact hN1)).trans (hS1Mem x hAcc))
+    have hFrameLive := fun hLive => ewmaCrank_slot0_post_and_frame hB hLive hWrt hnd0 hnd1 hCfgSz
+      hPostOutLive (hPEwma.trans hPNP.symm) (hPLast.trans hSlEq)
+      (fun hS => absurd hS hIsSettle)
+      (fun hL => by
+        have h4O : (dataPtr (accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.state).toNat =
+            (accPtr ACC_MEM_LO
+              (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0).toNat + 88 + 4 := by
+          rw [u64_add_toNat_noWrap (by
+            rw [hD0, show EwoOff.state.toNat = 4 from rfl]
+            omega), hD0, show EwoOff.state.toNat = 4 from rfl]
+        exact (hPOut _ (by omega) (by omega) (by omega)).trans
+          ((hCpiAcc _ (by omega) (by
+            rw [hMktDLN]
+            rcases hDj01 with ha | hb
+            · omega
+            · omega)).trans ((hCfgR8 4 (by decide)).trans hL)))
     obtain ⟨hLFPin, hLFOwnPin, hPythPin, hCustPF⟩ :=
       ewo_live_parseOracleFeed_facts hB hnd0 hnd2 hCfgSz hSlEq hS1Mem hPF
+    obtain ⟨hFkLe, hRawMax, hPythPF⟩ :=
+      ewo_live_parseOracleFeed_pyth_facts hB hnd0 hnd2 hCfgSz hSlEq hTsEq hS1Mem hPF
     have hMCEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
         (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) + EwoOff.maxConfBps) =
         (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps := hCfgR64 280 (by decide)
-    refine ⟨inv, hPTr, hDl, hMl, hPOp, hPFS, hPFE, fun hS => absurd hS hIsSettle, fun _ => ?_⟩
+    refine ⟨inv, hCpiBound, hPFS, hPFE, fun hS => absurd hS hIsSettle, fun _ => ?_, hFrameLive⟩
     refine ⟨hLFPin, hLFOwnPin, hPythPin, ?_⟩
     by_cases hLiveOk : (decide (rawP > 0) && liveConfOk) = true
     · left
@@ -615,6 +858,7 @@ private theorem ewo_crank_post_facts
       cases hNM
       have hPosRaw : 0 < rawP := of_decide_eq_true (Bool.and_eq_true_iff.mp hLiveOk).1
       have hLCT : liveConfOk = true := (Bool.and_eq_true_iff.mp hLiveOk).2
+      have hRawMaxP : rawP ≤ MAX_PRICE := hRawMax hPosRaw
       have hFlBnd := computeSettleStepU64_bounds
         (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat)
         (if rawP < BPS_DEN then BPS_DEN else rawP) maxAllowed
@@ -623,8 +867,39 @@ private theorem ewo_crank_post_facts
          byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisLong.toNat == 0 &&
          byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisShort.toNat == 0)
       rw [hCurMarkEq, hOiLEq, hOiSEq, hRLEq, hRSEq] at hPNP
-      constructor
-      · intro hNE
+      have hConfRaw : rawC.toNat ≤ rawP.toNat *
+          (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps.toNat / BPS_DEN.toNat := by
+        simp only [hPosRaw, ↓reduceIte] at hLC
+        obtain ⟨maxC, sM, hM, hP⟩ := step_bind hLC
+        cases hP
+        have hMS := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hM
+        have hLeN := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLCT)
+        rw [hMS.2.1, hMCEq] at hLeN
+        exact hLeN
+      have hStepNE :
+          (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiLong.toNat == 0 &&
+           byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiShort.toNat == 0 &&
+           byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisLong.toNat == 0 &&
+           byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisShort.toNat == 0) = false →
+          (if byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat ≤
+              post.readU64 (inv.dataPtr + 1)
+           then (post.readU64 (inv.dataPtr + 1)).toNat -
+             (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat ≤
+             (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat *
+               (if c.slot == byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.lastOracleSlot.toNat + 1 &&
+                   byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat > 1
+                then byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat >>> 1
+                else byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat).toNat /
+               BPS_DEN.toNat
+           else (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat -
+             (post.readU64 (inv.dataPtr + 1)).toNat ≤
+             (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat *
+               (if c.slot == byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.lastOracleSlot.toNat + 1 &&
+                   byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat > 1
+                then byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat >>> 1
+                else byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat).toNat /
+               BPS_DEN.toNat) := by
+        intro hNE
         have h3 := (hFlBnd.2 hNE).2.2
         have hMin := (hFlBnd.2 hNE).1
         have hMax := (hFlBnd.2 hNE).2.1
@@ -660,26 +935,49 @@ private theorem ewo_crank_post_facts
             omega
           · simp only [hCN, ↓reduceIte]
             exact h3
-      · intro hCust
-        obtain ⟨hFSzGe, hFMag, hPubLe, hAgeLe, hPrPos, hPrMax, hRawEq, hConfEq⟩ :=
+      have hLiveStepBnd :
+          ewmaLiveStepBound (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat
+            ((byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat *
+              (if c.slot == byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.lastOracleSlot.toNat + 1 &&
+                  byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat > 1
+               then byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat >>> 1
+               else byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.maxMoveBps.toNat).toNat /
+              BPS_DEN.toNat)
+            rawP (post.readU64 (inv.dataPtr + 1))
+            (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiLong.toNat == 0 &&
+             byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiShort.toNat == 0 &&
+             byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisLong.toNat == 0 &&
+             byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisShort.toNat == 0) := by
+        refine ⟨fun hE => hPNP.trans (hFlBnd.1 hE), fun hNE => ⟨by
+          rw [hPNP]
+          exact (hFlBnd.2 hNE).1, by
+          rw [hPNP]
+          exact (hFlBnd.2 hNE).2.1, ?_⟩⟩
+        have hS := hStepNE hNE
+        by_cases hLe : (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat).toNat ≤
+            (post.readU64 (inv.dataPtr + 1)).toNat
+        · have hU : byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat ≤
+              post.readU64 (inv.dataPtr + 1) := UInt64.le_iff_toNat_le.mpr hLe
+          simpa only [hLe, hU, ↓reduceIte] using hS
+        · have hU : ¬ (byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat ≤
+              post.readU64 (inv.dataPtr + 1)) := fun h => hLe (UInt64.le_iff_toNat_le.mp h)
+          simpa only [hLe, hU, ↓reduceIte] using hS
+      refine ⟨hFkLe, fun hE => ?_, hStepNE, fun hCust => ?_, fun hPy => ?_⟩
+      · rw [hPNP.trans (hFlBnd.1 hE)]
+        split
+        · exact ⟨UInt64.le_refl _, by decide⟩
+        · rename_i hNotLt
+          exact ⟨UInt64.le_iff_toNat_le.mpr (by
+            have := mt UInt64.lt_iff_toNat_lt.mpr hNotLt
+            omega), hRawMaxP⟩
+      · obtain ⟨hFSzGe, hFMag, hPubLe, hAgeLe, hPrPos, hPrMax, hRawEq, hConfEq⟩ :=
           hCustPF hPosRaw hCust
-        have hConfB : (readCustomFeed (c.acctOrEmpty liveFeed.key).data).conf.toNat ≤
-            (readCustomFeed (c.acctOrEmpty liveFeed.key).data).price.toNat *
-              (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps.toNat / BPS_DEN.toNat := by
-          simp only [hPosRaw, ↓reduceIte] at hLC
-          obtain ⟨maxC, sM, hM, hP⟩ := step_bind hLC
-          cases hP
-          have hMS := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hM
-          have hLeN := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLCT)
-          rw [hConfEq, hMS.2.1, hRawEq, hMCEq] at hLeN
-          exact hLeN
-        rw [hRawEq] at hFlBnd hPNP
-        exact ⟨hFSzGe, hFMag, hPubLe, hAgeLe, hPrPos, hPrMax, hConfB,
-          fun hE => hPNP.trans (hFlBnd.1 hE),
-          fun hNE => ⟨by rw [hPNP]
-                         exact (hFlBnd.2 hNE).1,
-                      by rw [hPNP]
-                         exact (hFlBnd.2 hNE).2.1⟩⟩
+        refine ⟨rawP, rawC, ?_, hLiveStepBnd⟩
+        exact ⟨hFSzGe, hFMag, hPubLe, hAgeLe, hPrPos, hPrMax,
+          hConfEq ▸ hRawEq ▸ hConfRaw, hRawEq, hConfEq⟩
+      · obtain ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale⟩ := hPythPF hPosRaw hPy
+        refine ⟨rawP, rawC, ?_, hLiveStepBnd⟩
+        exact ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, hConfRaw⟩
     · right
       have hLiveF : (decide (rawP > 0) && liveConfOk) = false := Bool.eq_false_iff.mpr hLiveOk
       simp only [hLiveF, Bool.false_eq_true, ↓reduceIte] at hNM
@@ -765,12 +1063,12 @@ theorem ewmaCrankGuardAndBounds_proved : EwmaCrankGuardAndBounds := by
   unfold ewmaDispatchWith at hOk
   rw [hD, ewo_handleCrank_eq_pre_bind_post] at hOk
   obtain ⟨r, u, hPre, hPost⟩ := step_bind hOk
-  obtain ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, hMs, hU, hR, hnd0, hnd1, hnd2, hnd3,
+  obtain ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, hMs, hU, hR, hnd0, hnd1, hnd2, hnd3, hnd4,
     hWrt, hOwn, hCfgSz, hMag, hSt, hPerc, hMkt, hMktOwn, hMktSz, hMktMag⟩ :=
     ewoCrankPre_ok_facts hB hPre
   subst hMs
   rw [hU, hR] at hPost
-  obtain ⟨inv, hInv⟩ := ewo_crank_post_facts hB hnd0 hnd1 hnd2 hnd3 hCfgSz hMktSz hPost
+  obtain ⟨inv, hInv⟩ := ewo_crank_post_facts hB hnd0 hnd1 hnd2 hnd3 hnd4 hWrt hCfgSz hMktSz hPost
   exact ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, inv, rfl, hWrt, hOwn, hCfgSz, hMag, hSt,
     hPerc, hMkt, hMktOwn, hMktSz, hMktMag, hInv⟩
 
@@ -793,8 +1091,9 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
       exact ⟨e, t, by simp [Bind.bind, SolanaM.bind, hPre],
         (cpiFree_ewoCrankPre ACC_MEM_LO _).2 e t hPre⟩
     | ok r u =>
-      obtain ⟨cfg', mkt', liveFeed', ewoPda', percProg', rest', hMs, hU, hR, hnd0, hnd1, hnd2, hnd3,
-        _, _, hCfgSz, _, hSt, hPerc, hMkt, _, hMktSz, _⟩ := ewoCrankPre_ok_facts hB hPre
+      obtain ⟨cfg', mkt', liveFeed', ewoPda', percProg', rest', hMs, hU, hR,
+        hnd0, hnd1, hnd2, hnd3, hnd4,
+        hWrt, _, hCfgSz, _, hSt, hPerc, hMkt, _, hMktSz, _⟩ := ewoCrankPre_ok_facts hB hPre
       simp only [List.cons.injEq] at hMs
       obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
       rcases hBad with ⟨hNeL, hNeS⟩ | hBadP | hBadM | ⟨hLiveSt, hLiveBad⟩
@@ -816,14 +1115,14 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
               cpiHandler := hC } with
         | ok _ post =>
           exfalso
-          obtain ⟨inv, _, _, _, _, _, _, _, hLiveFacts⟩ :=
-            ewo_crank_post_facts hB hnd0 hnd1 hnd2 hnd3 hCfgSz hMktSz hPost
-          obtain ⟨hLF, hLFO, _, hLiveOrAh⟩ := hLiveFacts hLiveSt
-          rcases hLiveBad with hBadF | hBadFO | ⟨hEmp, hCust, hBadCF⟩
+          obtain ⟨inv, _, _, _, _, hLiveFacts, _⟩ :=
+            ewo_crank_post_facts hB hnd0 hnd1 hnd2 hnd3 hnd4 hWrt hCfgSz hMktSz hPost
+          obtain ⟨hLF, hLFO, hPythFid, hLiveOrAh⟩ := hLiveFacts hLiveSt
+          rcases hLiveBad with hBadF | hBadFO | ⟨hND, hCust, hBadCF⟩ | ⟨hND, hPy, hBadPF⟩
           · exact hBadF hLF
           · exact hBadFO hLFO
-          · rcases hLiveOrAh with ⟨_, hCF⟩ | ⟨hNotEmp, _⟩
-            · obtain ⟨hFSz, hFM, hPub, hAge, hPPos, hPMax, hConf, _⟩ := hCF hCust
+          · rcases hLiveOrAh with ⟨_, _, _, hCF, _⟩ | ⟨hNotEmp, _, hPb0, hPbZ, _⟩
+            · obtain ⟨feedP, feedC, ⟨hFSz, hFM, hPub, hAge, hPPos, hPMax, hConf, _, _⟩, _⟩ := hCF hCust
               rcases hBadCF with hBadSz | hBadMag | hFut | hStale | hPZero | hPOver | hWide
               · omega
               · exact hBadMag hFM
@@ -832,8 +1131,30 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
               · exact absurd (hPZero ▸ hPPos) (UInt64.lt_irrefl _)
               · exact absurd (UInt64.lt_of_lt_of_le hPOver hPMax) (UInt64.lt_irrefl _)
               · omega
-            · rw [hEmp] at hNotEmp
-              exact Bool.noConfusion hNotEmp
+            · rcases hND with hEmp | hP0 | hPZ
+              · rw [hEmp] at hNotEmp
+                exact Bool.noConfusion hNotEmp
+              · exact hPb0 hP0
+              · exact hPbZ hPZ
+          · rcases hLiveOrAh with ⟨_, _, _, _, hPF⟩ | ⟨hNotEmp, _, hPb0, hPbZ, _⟩
+            · obtain ⟨feedP, feedC, ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, hConf⟩, _⟩ :=
+                hPF hPy
+              rcases hBadPF with hBadSz | hBadDisc | hBadVl | ⟨hPin, hBadFid⟩ | hP0 | hNeg |
+                  hStale | ⟨pE6, cE6, hSc2, hWide⟩
+              · omega
+              · exact hBadDisc hDisc
+              · exact hBadVl hVl
+              · exact hBadFid (hPythFid hPy hPin)
+              · exact absurd (hP0 ▸ hPrPos) (UInt64.lt_irrefl _)
+              · exact hNeg hPrSign
+              · exact hStale hFresh
+              · obtain ⟨rfl, rfl⟩ := pythScaleOk_unique hScale hSc2
+                omega
+            · rcases hND with hEmp | hP0 | hPZ
+              · rw [hEmp] at hNotEmp
+                exact Bool.noConfusion hNotEmp
+              · exact hPb0 hP0
+              · exact hPbZ hPZ
         | err e t =>
           refine ⟨e, t, rfl, ?_⟩
           unfold ewoCrankPost at hPost
@@ -1013,58 +1334,127 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
                      (CpiFree.bind (CpiFree.loadU64 _ _) fun _ =>
                       CpiFree.bind (CpiFree.mulDiv64 _ _ _) fun _ => CpiFree.pure _))))
           refine hCFPre _ hCFNM _ _ hT1 hPost fun nm sN hNM hTN hPost => ?_
+          have hStepReq : (∀ hReqND : ((!(decide (rp > 0) && lc) && !isEmp) = true → nm ≠ curM),
+              t.cpiTrace = []) → t.cpiTrace = [] := fun hk => by
+            by_cases hCnd : (!(decide (rp > 0) && lc) && !isEmp) = true
+            · rw [ite_eq_left_of_eq_true _ _ (eq_true hCnd)] at hPost
+              refine hCFPre _ (CpiFree.require _ _) _ _ hTN hPost fun _ _ hReq _ _ => hk fun _ => ?_
+              unfold SolanaM.require at hReq
+              split at hReq
+              · rename_i hNe
+                exact bne_iff_ne.mp hNe
+              · cases hReq
+            · exact hk fun h => absurd h hCnd
+          refine hStepReq fun hReqND => ?_
           exfalso
           obtain ⟨hSlEq, _, hS1Mem⟩ := getClockSlotAndTs_ok_of_serializeTx hClk
-          obtain ⟨hLF, hLFO, _, hCustPF⟩ :=
+          have hTsEq : curTs = c.unixTimestamp := getClockSlotAndTs_ts_of_serializeTx hClk
+          obtain ⟨hLF, hLFO, hPythFid, hCustPF⟩ :=
             ewo_live_parseOracleFeed_facts hB hnd0 hnd2 hCfgSz hSlEq hS1Mem hPF
-          rcases hLiveBad with hBadF | hBadFO | ⟨hEmp, hCust, hBadCF⟩
+          obtain ⟨_, _, hPythPF⟩ :=
+            ewo_live_parseOracleFeed_pyth_facts hB hnd0 hnd2 hCfgSz hSlEq hTsEq hS1Mem hPF
+          have hI0 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+            sg ix pid hB (j := 0) (by simp) hnd0
+          have hI1 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+            sg ix pid hB (j := 1) (by simp) hnd1
+          simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hI0 hI1
+          have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+          have h376 : EwoOff.size.toNat = 376 := rfl
+          have h464 : MktOff.size.toNat = 464 := rfl
+          have hD0 := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) (by omega)
+          have hD1 := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
+            (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1) (by omega)
+          have hS1U64 : ∀ p : Ptr, ACC_MEM_LO.toNat ≤ p.toNat → p.toNat + 8 ≤ 2 ^ 64 →
+              s1.readU64 p = (serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+                sg ix pid).readU64 p := fun p hp hnw =>
+            readU64_eq_of_inSpanNat hnw fun x hx => hS1Mem x (by
+              unfold inSpanNat at hx
+              omega)
+          have hMktR64 : ∀ off : Nat, off + 8 ≤ 464 →
+              s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+                (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1) +
+                UInt64.ofNat off) = byteArrayReadU64 (c.acctOrEmpty mkt.key).data off := fun off ho =>
+            (hS1U64 _ (by
+                rw [UInt64.toNat_add, hD1, UInt64.toNat_ofNat',
+                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+                omega)
+              (by
+                rw [UInt64.toNat_add, hD1, UInt64.toNat_ofNat',
+                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+                omega)).trans (by
+              have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
+                sg ix pid hB (j := 1) (by simp) hnd1 off (by
+                  simp only [List.getElem_cons_succ, List.getElem_cons_zero, hMktSz]
+                  omega)
+              simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
+              exact h2)
+          have hLiveOfND :
+              ((byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiLong.toNat == 0 &&
+                byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.oiShort.toNat == 0 &&
+                byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisLong.toNat == 0 &&
+                byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.rawBasisShort.toNat == 0) = true ∨
+               byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.premiumEwma.toNat = 0 ∨
+               byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.premiumEwma.toNat = PREM_ZERO) →
+              (decide (rp > 0) && lc) = true := by
+            intro hND
+            cases h0 : (decide (rp > 0) && lc)
+            · rcases hND with hEmp | hP0 | hPZ
+              · have hEmp1 : isEmp = true := by
+                  dsimp only [isEmp, d1, a1]
+                  rw [show MktOff.oiLong = UInt64.ofNat 208 from rfl, hMktR64 208 (by decide),
+                    show MktOff.oiShort = UInt64.ofNat 216 from rfl, hMktR64 216 (by decide),
+                    show MktOff.rawBasisLong = UInt64.ofNat 224 from rfl, hMktR64 224 (by decide),
+                    show MktOff.rawBasisShort = UInt64.ofNat 232 from rfl, hMktR64 232 (by decide)]
+                  exact hEmp
+                simp only [h0, Bool.false_eq_true, ↓reduceIte, hEmp1, SolanaM.fail] at hNM
+                cases hNM
+              · cases hE : isEmp
+                · simp only [h0, Bool.false_eq_true, ↓reduceIte, hE] at hNM
+                  obtain ⟨pb, _, hLpb, hNM⟩ := step_bind hNM
+                  cases hLpb
+                  have hPbEq : s1.readU64 (d1 + MktOff.premiumEwma) = 0 :=
+                    (hMktR64 352 (by decide)).trans hP0
+                  rw [hPbEq] at hNM
+                  simp only [beq_self_eq_true, Bool.true_or, ↓reduceIte, Pure.pure, SolanaM.pure] at hNM
+                  cases hNM
+                  exact False.elim (hReqND (by simp [h0, hE]) rfl)
+                · simp only [h0, Bool.false_eq_true, ↓reduceIte, hE, SolanaM.fail] at hNM
+                  cases hNM
+              · cases hE : isEmp
+                · simp only [h0, Bool.false_eq_true, ↓reduceIte, hE] at hNM
+                  obtain ⟨pb, _, hLpb, hNM⟩ := step_bind hNM
+                  cases hLpb
+                  have hPbEq : s1.readU64 (d1 + MktOff.premiumEwma) = PREM_ZERO :=
+                    (hMktR64 352 (by decide)).trans hPZ
+                  rw [hPbEq] at hNM
+                  simp only [beq_self_eq_true, Bool.or_true, ↓reduceIte, Pure.pure, SolanaM.pure] at hNM
+                  cases hNM
+                  exact False.elim (hReqND (by simp [h0, hE]) rfl)
+                · simp only [h0, Bool.false_eq_true, ↓reduceIte, hE, SolanaM.fail] at hNM
+                  cases hNM
+            · rfl
+          have hMCEq : s1.readU64 (d0 + EwoOff.maxConfBps) =
+              (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps :=
+            (hS1U64 _ (by
+                rw [UInt64.toNat_add, hD0, show EwoOff.maxConfBps.toNat = 280 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]
+                omega)
+              (by
+                rw [UInt64.toNat_add, hD0, show EwoOff.maxConfBps.toNat = 280 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]
+                omega)).trans (by
+              have h2 := serializeTx_slot_readU64 c
+                (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid hB (j := 0)
+                (by simp) hnd0 280 (by
+                  simp only [List.getElem_cons_zero, hCfgSz]
+                  decide)
+              simp only [List.getElem_cons_zero] at h2
+              simpa [readEwma, EwoOff.maxConfBps] using h2)
+          rcases hLiveBad with hBadF | hBadFO | ⟨hND, hCust, hBadCF⟩ | ⟨hND, hPy, hBadPF⟩
           · exact hBadF hLF
           · exact hBadFO hLFO
-          · have hI0 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
-              sg ix pid hB (j := 0) (by simp) hnd0
-            have hI1 := serializeTx_slot_info c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
-              sg ix pid hB (j := 1) (by simp) hnd1
-            simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hI0 hI1
-            have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
-            have h376 : EwoOff.size.toNat = 376 := rfl
-            have h464 : MktOff.size.toNat = 464 := rfl
-            have hD0 := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
-              (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 0) (by omega)
-            have hD1 := dataPtr_toNat_of_lt (a := accPtr ACC_MEM_LO
-              (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1) (by omega)
-            have hS1U64 : ∀ p : Ptr, ACC_MEM_LO.toNat ≤ p.toNat → p.toNat + 8 ≤ 2 ^ 64 →
-                s1.readU64 p = (serializeTx c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
-                  sg ix pid).readU64 p := fun p hp hnw =>
-              readU64_eq_of_inSpanNat hnw fun x hx => hS1Mem x (by unfold inSpanNat at hx
-                                                                   omega)
-            have hMktR64 : ∀ off : Nat, off + 8 ≤ 464 →
-                s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-                  (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 1) +
-                  UInt64.ofNat off) = byteArrayReadU64 (c.acctOrEmpty mkt.key).data off := fun off ho =>
-              (hS1U64 _ (by rw [UInt64.toNat_add, hD1, UInt64.toNat_ofNat',
-                                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                            omega)
-                        (by rw [UInt64.toNat_add, hD1, UInt64.toNat_ofNat',
-                                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                            omega)).trans (by
-                have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest)
-                  sg ix pid hB (j := 1) (by simp) hnd1 off (by
-                    simp only [List.getElem_cons_succ, List.getElem_cons_zero, hMktSz]
-                    omega)
-                simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h2
-                exact h2)
-            have hEmp1 : isEmp = true := by
-              dsimp only [isEmp, d1, a1]
-              rw [show MktOff.oiLong = UInt64.ofNat 208 from rfl, hMktR64 208 (by decide),
-                show MktOff.oiShort = UInt64.ofNat 216 from rfl, hMktR64 216 (by decide),
-                show MktOff.rawBasisLong = UInt64.ofNat 224 from rfl, hMktR64 224 (by decide),
-                show MktOff.rawBasisShort = UInt64.ofNat 232 from rfl, hMktR64 232 (by decide)]
-              exact hEmp
-            have hLiveT : (decide (rp > 0) && lc) = true := by
-              cases h0 : (decide (rp > 0) && lc)
-              · simp only [h0, Bool.false_eq_true, ↓reduceIte, hEmp1, SolanaM.fail] at hNM
-                cases hNM
-              · rfl
+          · have hLiveT := hLiveOfND hND
             have hPosRp : 0 < rp := of_decide_eq_true (Bool.and_eq_true_iff.mp hLiveT).1
             have hLcT : lc = true := (Bool.and_eq_true_iff.mp hLiveT).2
             obtain ⟨hFSz, hFM, hPubLe, hAgeLe, hPPos, hPMax, hRawEq, hConfEq⟩ := hCustPF hPosRp hCust
@@ -1080,22 +1470,28 @@ theorem ewmaCrankRejectsTerminatedOrSpoofed_proved : EwmaCrankRejectsTerminatedO
               cases hP
               have hMS := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hM
               have hLeN := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLcT)
-              have hMCEq : s1.readU64 (d0 + EwoOff.maxConfBps) =
-                  (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps :=
-                (hS1U64 _ (by rw [UInt64.toNat_add, hD0, show EwoOff.maxConfBps.toNat = 280 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              omega)
-                          (by rw [UInt64.toNat_add, hD0, show EwoOff.maxConfBps.toNat = 280 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              omega)).trans (by
-                  have h2 := serializeTx_slot_readU64 c
-                    (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid hB (j := 0)
-                    (by simp) hnd0 280 (by
-                      simp only [List.getElem_cons_zero, hCfgSz]
-                      decide)
-                  simp only [List.getElem_cons_zero] at h2
-                  simpa [readEwma, EwoOff.maxConfBps] using h2)
               rw [hConfEq, hMS.2.1, hRawEq, hMCEq] at hLeN
+              omega
+          · have hLiveT := hLiveOfND hND
+            have hPosRp : 0 < rp := of_decide_eq_true (Bool.and_eq_true_iff.mp hLiveT).1
+            have hLcT : lc = true := (Bool.and_eq_true_iff.mp hLiveT).2
+            obtain ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale⟩ := hPythPF hPosRp hPy
+            rcases hBadPF with hBadSz | hBadDisc | hBadVl | ⟨hPin, hBadFid⟩ | hP0 | hNeg |
+                hStale | ⟨pE6, cE6, hSc2, hWide⟩
+            · omega
+            · exact hBadDisc hDisc
+            · exact hBadVl hVl
+            · exact hBadFid (hPythFid hPy hPin)
+            · exact absurd (hP0 ▸ hPrPos) (UInt64.lt_irrefl _)
+            · exact hNeg hPrSign
+            · exact hStale hFresh
+            · obtain ⟨rfl, rfl⟩ := pythScaleOk_unique hScale hSc2
+              simp only [hPosRp, ↓reduceIte] at hLC
+              obtain ⟨maxC, sM, hM, hP⟩ := step_bind hLC
+              cases hP
+              have hMS := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hM
+              have hLeN := UInt64.le_iff_toNat_le.mp (of_decide_eq_true hLcT)
+              rw [hMS.2.1, hMCEq] at hLeN
               omega
   obtain ⟨e, t, hErr, hTr⟩ := hForCpi cpiH
   obtain ⟨eD, tD, hErrD, _⟩ := hForCpi defaultCpiHandler

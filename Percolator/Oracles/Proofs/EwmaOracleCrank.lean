@@ -551,6 +551,8 @@ theorem ewoCrankPre_ok_facts
                                    simp)).isDup = false ∧
       ((txAccSpecs c ms sg)[3]'(by rw [txAccSpecs_length, hMs]
                                    simp)).isDup = false ∧
+      ((txAccSpecs c ms sg)[4]'(by rw [txAccSpecs_length, hMs]
+                                   simp)).isDup = false ∧
       metaIsWritable ms cfg.key = true ∧
       (c.acctOrEmpty cfg.key).owner = pid ∧
       (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat ∧
@@ -742,7 +744,7 @@ theorem ewoCrankPre_ok_facts
       accPtr ACC_MEM_LO (txAccSpecs c (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg) 4,
       (readEwma (c.acctOrEmpty cfg.key).data).state) := by
     rw [hret, hStVal]
-  exact ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, rfl, hUEq, hREq, hnd0, hnd1, hnd2, hnd3,
+  exact ⟨cfg, mkt, liveFeed, ewoPda, percProg, rest, rfl, hUEq, hREq, hnd0, hnd1, hnd2, hnd3, hnd4,
     hCfgWrt, hCfgOwn, hCfgSz, hCfgMag, hCfgSt, hPercPin, hMktPin, hMktOwn, hMktSz, hMktMag⟩
 
 theorem ewo_tail_preserves_cpi {d : Ptr} {nextMark : UInt64} {inv : CpiInvocation}

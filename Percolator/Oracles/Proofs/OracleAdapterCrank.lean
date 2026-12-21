@@ -1,4 +1,4 @@
-import Percolator.Oracles.Proofs.OraclesCpiHelper
+import Percolator.Oracles.Proofs.OraclesPyth
 
 /-!
 # Percolator.Oracles.Proofs.OracleAdapterCrank
@@ -332,8 +332,21 @@ theorem crankCorePre_ok_facts
       mkt.key = a0.market ∧
       feed.key = a0.feedAccount ∧
       (c.acctOrEmpty feed.key).owner = a0.feedOwner ∧
+      (a0.feedType ≤ FEED_SWITCHBOARD ∧
+       (a0.feedType = FEED_CHAINLINK → 248 ≤ (c.acctOrEmpty feed.key).data.size) ∧
+       (a0.feedType = FEED_SWITCHBOARD →
+         SwitchboardOff.minSize.toNat ≤ (c.acctOrEmpty feed.key).data.size)) ∧
       (a0.feedType = FEED_PYTH_V2 → (a0.flags &&& FLAG_PIN_FID) ≠ 0 →
         byteArrayReadPubkey (c.acctOrEmpty feed.key).data PythOff.feedId.toNat = a0.feedId) ∧
+      (a0.feedType = FEED_PYTH_V2 → ((a0.flags &&& FLAG_HYBRID_AH) = 0 ∨ 0 < rawBaseP) →
+        let fd := (c.acctOrEmpty feed.key).data
+        let pv := readPythV2 fd
+        PythOff.minSize.toNat ≤ fd.size ∧ pv.disc = DISC_PYTH_V2 ∧ pv.verLevel = 1 ∧
+        0 < pv.rawPrice ∧ (pv.rawPrice >>> 63) = 0 ∧
+        pythFreshOk pv c.slot c.unixTimestamp a0.maxFeedAge ∧
+        pythScaleOk pv.rawPrice pv.rawConf pv.rawExpo rawBaseP baseC ∧
+        (baseConfOk = true ↔
+          baseC.toNat ≤ rawBaseP.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat)) ∧
       (a0.feedType = FEED_CUSTOM → ((a0.flags &&& FLAG_HYBRID_AH) = 0 ∨ 0 < rawBaseP) →
         let f0 := readCustomFeed (c.acctOrEmpty feed.key).data
         FeedOff.size.toNat ≤ (c.acctOrEmpty feed.key).data.size ∧
@@ -438,6 +451,7 @@ theorem crankCorePre_ok_facts
     exact hreq_6
   obtain ⟨⟨curSlot, curTs⟩, s1, hClk, hOk⟩ := step_bind hOk
   obtain ⟨hSlEq, _, hMemS1⟩ := getClockSlotAndTs_ok_of_serializeTx hClk
+  have hTsEq : curTs = c.unixTimestamp := getClockSlotAndTs_ts_of_serializeTx hClk
   have hS1Sp : s1.stackSp = STACK_MEM_HI - 40 := getClockSlotAndTs_stackSp_of_serializeTx hClk
   have hS1Tr : s1.cpiTrace = [] := (cpiFree_getClockSlotAndTs _).1 _ _ hClk
   have hD0 := dataPtr_toNat_of_lt (a :=
@@ -603,6 +617,7 @@ theorem crankCorePre_ok_facts
       simp only [List.getElem_cons_zero]
       omega)
     simpa [readAdapter, AdpOff.flags] using h1.trans h2
+  have hPFOrig := hPF
   unfold parseOracleFeed at hPF
   svm_symexec hPF
   have hK2 := keyPtr_toNat_of_lt (a :=
@@ -658,48 +673,45 @@ theorem crankCorePre_ok_facts
     ⟨hnd0, hnd1, hnd2, hnd3, hnd4⟩, hUEq ▸ hS1Sp, hUEq ▸ hS1Tr,
     fun x hx => hUEq ▸ hMemS1 x hx,
     by rw [hREq, hSlEq, hMaxAgeEq, hMaxConfEq, hFtEq, hFlEq, hAlphaEq, hEwmaEq],
-    hAdpOwn, hAdpVSz, hAdpMag, hPercPin, hMktPin, hFeedPin, hFeedOwnPin, ?_, ?_⟩
+    hAdpOwn, hAdpVSz, hAdpMag, hPercPin, hMktPin, hFeedPin, hFeedOwnPin, ?_, ?_, ?_, ?_⟩
+  · obtain ⟨hFtLe, hClSz, hSbSz, _⟩ := parseOracleFeed_type_size_max hPFOrig
+    rw [hFtEq] at hFtLe
+    rw [hFtEq, hFeedLen, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
+      have := hI2.2.1
+      omega)] at hClSz hSbSz
+    exact ⟨hFtLe, hClSz, hSbSz⟩
   · intro hPyth hPin
-    rw [hFtEq, hPyth, hFlEq, (bne_iff_ne).mpr hPin] at hPF
-    simp only [show (FEED_PYTH_V2 == FEED_CUSTOM) = false by decide,
-      beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at hPF
-    svm_symexec hPF
-    have hFeedSzGe : PythOff.minSize.toNat ≤ (c.acctOrEmpty feed.key).data.size := by
-      rw [hFeedLen] at hreq_9
-      have hT := UInt64.le_iff_toNat_le.mp hreq_9
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
-          have := hI2.2.1
-          omega)] at hT
-      exact hT
-    have h41 : PythOff.feedId.toNat = 41 := rfl
-    have hFidOff : (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c
-        (adp :: mkt :: feed :: oracPda :: percProg :: rest) sg) 2) + PythOff.feedId).toNat =
-        (accPtr ACC_MEM_LO (txAccSpecs c (adp :: mkt :: feed :: oracPda :: percProg :: rest) sg) 2).toNat + 88 +
-            41 := by
-      rw [UInt64.toNat_add, hD2, h41, Nat.mod_eq_of_lt (by omega)]
-    have h1 := hS1Pk _ (by
-        rw [hFidOff]
-        omega) (by
-        rw [hFidOff]
-        omega)
+    rw [hFtEq, hPyth, hFlEq, (bne_iff_ne).mpr hPin, hSlEq, hTsEq] at hPFOrig
+    obtain ⟨_, _, _, _, hFid1, _, _, _⟩ :=
+      parseOracleFeed_pyth_slot_ok hB (j := 2) (by simp) hnd2 hMemS1 hPFOrig
     have h2 := hS1Pk _ (by
-        rw [hAdpOffNat 160 (by decide)]
-        omega) (by
-        rw [hAdpOffNat 160 (by decide)]
+      rw [hAdpOffNat 160 (by decide)]
+      omega) (by
+      rw [hAdpOffNat 160 (by decide)]
+      omega)
+    have hRA := serializeTx_slot_readPubkey c (adp :: mkt :: feed :: oracPda :: percProg :: rest) sg ix pid hB
+      (j := 0) (by simp) hnd0 160 (by
+        simp only [List.getElem_cons_zero]
         omega)
-    have hMin : PythOff.minSize.toNat = 133 := rfl
-    have hRF := serializeTx_slot_readPubkey c (adp :: mkt :: feed :: oracPda :: percProg :: rest) sg ix pid hB (j :=
-        2) (by simp) hnd2 41 (by
-      simp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      omega)
-    have hRA := serializeTx_slot_readPubkey c (adp :: mkt :: feed :: oracPda :: percProg :: rest) sg ix pid hB (j :=
-        0) (by simp) hnd0 160 (by
-      simp only [List.getElem_cons_zero]
-      omega)
-    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hRF hRA
-    rw [h1, show PythOff.feedId = UInt64.ofNat 41 from rfl,
-      show AdpOff.feedId = UInt64.ofNat 160 from rfl, h2, hRF, hRA] at hreq_12
-    exact hreq_12
+    simp only [List.getElem_cons_zero, List.getElem_cons_succ, readPythV2] at hFid1 hRA
+    rw [show AdpOff.feedId = UInt64.ofNat 160 from rfl, h2, hRA] at hFid1
+    exact hFid1 trivial
+  · intro hPyth hNoHybOrPos
+    rw [hFtEq, hPyth, hFlEq, hMaxAgeEq, hSlEq, hTsEq] at hPFOrig
+    obtain ⟨_, hSz, hDisc, hVl, _, hPrPos, hPrSign, hDisj⟩ :=
+      parseOracleFeed_pyth_slot_ok hB (j := 2) (by simp) hnd2 hMemS1 hPFOrig
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hSz hDisc hVl hPrPos hPrSign hDisj
+    rcases hDisj with ⟨hP0, _, hAllowT, _⟩ | ⟨hFresh, hScale, hPPos, _⟩
+    · rcases hNoHybOrPos with hNoHyb | hPosRaw
+      · rw [hNoHyb] at hAllowT
+        exact False.elim (by cases hAllowT)
+      · rw [hP0] at hPosRaw
+        exact False.elim (UInt64.lt_irrefl 0 hPosRaw)
+    · obtain ⟨maxBaseC, s4, hMul, hBCR⟩ := hBCIffRaw hPPos
+      have hM := (LeanSVM.Math.mulDiv64_ok_iff ..).mp hMul
+      rw [hMaxConfEq] at hM
+      refine ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, ?_⟩
+      rw [hBCR, UInt64.le_iff_toNat_le, hM.2.1]
   · intro hCust hNoHybOrPos
     rw [hFtEq, hCust] at hPF
     simp only [beq_self_eq_true, ↓reduceIte] at hPF
@@ -815,7 +827,9 @@ private theorem crank_fails_before_cpi
     (hPos : 0 < ix.size) (hOp1 : byteArrayRead ix 0 = 1)
     (hBad :
       let a0 := readAdapter (c.acctOrEmpty adp.key).data
-      let f0 := readCustomFeed (c.acctOrEmpty feed.key).data
+      let fd := (c.acctOrEmpty feed.key).data
+      let f0 := readCustomFeed fd
+      let p0 := readPythV2 fd
       percProg.key ≠ a0.percProg ∨
       mkt.key ≠ a0.market ∨
       feed.key ≠ a0.feedAccount ∨
@@ -823,7 +837,16 @@ private theorem crank_fails_before_cpi
       (a0.feedType = FEED_CUSTOM ∧ (a0.flags &&& FLAG_HYBRID_AH) = 0 ∧
         (c.slot < f0.publishSlot ∨
          a0.maxFeedAge < c.slot - f0.publishSlot ∨
-         f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat < f0.conf.toNat))) :
+         f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat < f0.conf.toNat)) ∨
+      (a0.feedType = FEED_PYTH_V2 ∧ (a0.flags &&& FLAG_HYBRID_AH) = 0 ∧
+        (fd.size < PythOff.minSize.toNat ∨
+         p0.disc ≠ DISC_PYTH_V2 ∨
+         p0.verLevel ≠ 1 ∨
+         ((a0.flags &&& FLAG_PIN_FID) ≠ 0 ∧ p0.feedId ≠ a0.feedId) ∨
+         p0.rawPrice = 0 ∨ (p0.rawPrice >>> 63) ≠ 0 ∨
+         ¬ pythFreshOk p0 c.slot c.unixTimestamp a0.maxFeedAge ∨
+         ∃ feedP feedC, pythScaleOk p0.rawPrice p0.rawConf p0.rawExpo feedP feedC ∧
+           feedP.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat < feedC.toNat))) :
     ∃ e t, adapterDispatchWith c pid (adp :: mkt :: feed :: oracPda :: percProg :: rest)
       sg ix cpiH = .err e t ∧ t.cpiTrace = [] := by
   let ms := adp :: mkt :: feed :: oracPda :: percProg :: rest
@@ -842,10 +865,10 @@ private theorem crank_fails_before_cpi
     have huTr : u.cpiTrace = [] := (cpiFree_crankCorePre ACC_MEM_LO _).1 r u hPre
     obtain ⟨adp', mkt', feed', _, percProg', _, curTs, rawBaseP, baseC, baseConfOk, hMs,
       _, _, _, _, hREq, _, _, _,
-      hPerc, hMkt, hFeed, hFeedOwn, _, hCust⟩ := crankCorePre_ok_facts hB hPre
+      hPerc, hMkt, hFeed, hFeedOwn, _, hPythFid, hPythFull, hCust⟩ := crankCorePre_ok_facts hB hPre
     simp only [List.cons.injEq] at hMs
     obtain ⟨rfl, rfl, rfl, _, rfl, _⟩ := hMs
-    rcases hBad with hBadP | hBadM | hBadF | hBadO | ⟨hC, hNH, hBadCF⟩
+    rcases hBad with hBadP | hBadM | hBadF | hBadO | ⟨hC, hNH, hBadCF⟩ | ⟨hP, hNH, hBadPF⟩
     · exact False.elim (hBadP hPerc)
     · exact False.elim (hBadM hMkt)
     · exact False.elim (hBadF hFeed)
@@ -855,6 +878,32 @@ private theorem crank_fails_before_cpi
       · exact False.elim (absurd (UInt64.lt_of_lt_of_le hBadSl hPub) (UInt64.lt_irrefl _))
       · exact False.elim (absurd (UInt64.lt_of_lt_of_le hBadAge hAge) (UInt64.lt_irrefl _))
       · have hBCF : baseConfOk = false := by
+          cases hB0 : baseConfOk
+          · rfl
+          · have hLe := hBCIff.mp hB0
+            omega
+        have hHybF : (((readAdapter (c.acctOrEmpty adp.key).data).flags &&& FLAG_HYBRID_AH) != 0) = false := by
+          rw [hNH]
+          rfl
+        refine ⟨OErr.feedWideConf, u, ?_, huTr⟩
+        simp only [Bind.bind, SolanaM.bind, hPre, hREq]
+        unfold crankCorePost
+        dsimp only
+        simp only [hHybF, hBCF, Bool.and_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte,
+          SolanaM.fail, Pure.pure, SolanaM.pure, Bind.bind, SolanaM.bind]
+    · obtain ⟨hSz, hDisc, hVl, hPrPos, hPrSign, hFresh, hScale, hBCIff⟩ := hPythFull hP (Or.inl hNH)
+      rcases hBadPF with hBadSz | hBadDisc | hBadVl | ⟨hPin, hBadFid⟩ | hPr0 | hPrS | hNotFr |
+          ⟨fp, fc, hSc2, hBadC⟩
+      · omega
+      · exact False.elim (hBadDisc hDisc)
+      · exact False.elim (hBadVl hVl)
+      · exact False.elim (hBadFid (hPythFid hP hPin))
+      · rw [hPr0] at hPrPos
+        exact False.elim (UInt64.lt_irrefl 0 hPrPos)
+      · exact False.elim (hPrS hPrSign)
+      · exact False.elim (hNotFr hFresh)
+      · obtain ⟨rfl, rfl⟩ := pythScaleOk_unique hScale hSc2
+        have hBCF : baseConfOk = false := by
           cases hB0 : baseConfOk
           · rfl
           · have hLe := hBCIff.mp hB0

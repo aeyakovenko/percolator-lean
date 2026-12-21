@@ -21,13 +21,13 @@ def WritesStackSpan (lo hi : Nat) {α : Type} (m : SolanaM α) : Prop :=
     u.cpiTrace = s.cpiTrace ∧
     ∀ x : UInt64, (x.toNat < lo ∨ hi ≤ x.toNat) → u.mem x = s.mem x
 
-private theorem WritesStackSpan.pure {lo hi : Nat} {α : Type} (a : α) :
+theorem WritesStackSpan.pure {lo hi : Nat} {α : Type} (a : α) :
     WritesStackSpan lo hi (Pure.pure a : SolanaM α) :=
   fun _ _ _ h => by
     cases h
     exact ⟨rfl, fun _ _ => rfl⟩
 
-private theorem WritesStackSpan.bind {lo hi : Nat} {α β : Type}
+theorem WritesStackSpan.bind {lo hi : Nat} {α β : Type}
     {m : SolanaM α} {k : α → SolanaM β}
     (hm : WritesStackSpan lo hi m) (hk : ∀ a, WritesStackSpan lo hi (k a)) :
     WritesStackSpan lo hi (m >>= k) := by
@@ -37,7 +37,7 @@ private theorem WritesStackSpan.bind {lo hi : Nat} {α β : Type}
   obtain ⟨ht2, hm2⟩ := hk a s1 b u h2
   exact ⟨ht2.trans ht1, fun x hx => (hm2 x hx).trans (hm1 x hx)⟩
 
-private theorem WritesStackSpan.of_pure {lo hi : Nat} {α : Type} {m : SolanaM α}
+theorem WritesStackSpan.of_pure {lo hi : Nat} {α : Type} {m : SolanaM α}
     (h : ∀ s, ∃ a, m s = .ok a s) : WritesStackSpan lo hi m := by
   intro s a u hOk
   obtain ⟨a0, h0⟩ := h s
@@ -45,7 +45,7 @@ private theorem WritesStackSpan.of_pure {lo hi : Nat} {α : Type} {m : SolanaM �
   cases hOk
   exact ⟨rfl, fun _ _ => rfl⟩
 
-private theorem WritesStackSpan.st8 {lo hi : Nat} {p o : Ptr} (v : UInt8)
+theorem WritesStackSpan.st8 {lo hi : Nat} {p o : Ptr} (v : UInt8)
     (hP : lo ≤ p.toNat) (hFit : p.toNat + o.toNat + 1 ≤ hi) (hHi : hi ≤ 2 ^ 64) :
     WritesStackSpan lo hi (LeanSVM.storeU8 p o v) := by
   intro s _ u h
@@ -61,7 +61,7 @@ private theorem WritesStackSpan.st8 {lo hi : Nat} {p o : Ptr} (v : UInt8)
     omega
   simp [hNe]
 
-private theorem WritesStackSpan.st32 {lo hi : Nat} {p o : Ptr} (v : UInt32)
+theorem WritesStackSpan.st32 {lo hi : Nat} {p o : Ptr} (v : UInt32)
     (hP : lo ≤ p.toNat) (hFit : p.toNat + o.toNat + 4 ≤ hi) (hHi : hi ≤ 2 ^ 64) :
     WritesStackSpan lo hi (LeanSVM.storeU32 p o v) := by
   intro s _ u h
@@ -97,7 +97,7 @@ private theorem WritesStackSpan.st32 {lo hi : Nat} {p o : Ptr} (v : UInt32)
       omega)
   exact (hW16 _ _ _ x (by omega) (by omega) hx).trans (hW16 _ _ _ x (by omega) (by omega) hx)
 
-private theorem WritesStackSpan.st64 {lo hi : Nat} {p o : Ptr} (v : UInt64)
+theorem WritesStackSpan.st64 {lo hi : Nat} {p o : Ptr} (v : UInt64)
     (hP : lo ≤ p.toNat) (hFit : p.toNat + o.toNat + 8 ≤ hi) (hHi : hi ≤ 2 ^ 64) :
     WritesStackSpan lo hi (LeanSVM.storeU64 p o v) := by
   intro s _ u h
@@ -119,7 +119,28 @@ private theorem WritesStackSpan.st64 {lo hi : Nat} {p o : Ptr} (v : UInt64)
       omega)
   exact (hW32 _ _ _ x (by omega) (by omega) hx).trans (hW32 _ _ _ x (by omega) (by omega) hx)
 
-private theorem writeMeta_writes_span {p : Ptr} {acc : AccountView} {w sg : UInt8}
+theorem writeMeta_ok_and_span {p : Ptr} {acc : AccountView} {w sg : UInt8}
+    {s u : SvmState} (hP : p.toNat + 16 ≤ ACC_MEM_LO.toNat)
+    (hOk : CPI.writeMeta p acc w sg s = .ok () u) :
+    u.cpiTrace = s.cpiTrace ∧
+    (∀ x : UInt64, (x.toNat < p.toNat ∨ p.toNat + 16 ≤ x.toNat) → u.mem x = s.mem x) ∧
+    u.readU64 p = keyPtr acc ∧ u.readU8 (p + 8) = w ∧ u.readU8 (p + 9) = sg := by
+  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
+  have hSpan : WritesStackSpan p.toNat (p.toNat + 16) (CPI.writeMeta p acc w sg) := by
+    unfold CPI.writeMeta
+    have h0 : (0 : UInt64).toNat = 0 := rfl
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have h9 : (9 : UInt64).toNat = 9 := rfl
+    exact WritesStackSpan.bind (WritesStackSpan.st64 _ (by omega) (by omega) (by omega)) fun _ =>
+      WritesStackSpan.bind (WritesStackSpan.st8 _ (by omega) (by omega) (by omega)) fun _ =>
+      WritesStackSpan.st8 _ (by omega) (by omega) (by omega)
+  obtain ⟨hTr, hFr⟩ := hSpan s () u hOk
+  unfold CPI.writeMeta at hOk
+  svm_symexec hOk
+  exact ⟨hTr, hFr, by simpa [UInt64.add_zero] using (by svm_frame_close : u.readU64 (p + 0) = keyPtr acc),
+    by svm_frame_close, by svm_frame_close⟩
+
+theorem writeMeta_writes_span {p : Ptr} {acc : AccountView} {w sg : UInt8}
     {lo hi : Nat} (hLo : lo ≤ p.toNat) (hHi : p.toNat + 16 ≤ hi) (hHi2 : hi ≤ 2 ^ 64) :
     WritesStackSpan lo hi (CPI.writeMeta p acc w sg) := by
   unfold CPI.writeMeta
@@ -130,7 +151,16 @@ private theorem writeMeta_writes_span {p : Ptr} {acc : AccountView} {w sg : UInt
     WritesStackSpan.bind (WritesStackSpan.st8 _ hLo (by omega) hHi2) fun _ =>
     WritesStackSpan.st8 _ hLo (by omega) hHi2
 
-private theorem writeAccountInfo_ok_and_span {p : Ptr} {acc : AccountView} {s u : SvmState}
+theorem writeAccountInfo_keyPtr {p : Ptr} {acc : AccountView} {s u : SvmState}
+    (hPAcc : p.toNat + 56 ≤ ACC_MEM_LO.toNat)
+    (hOk : CPI.writeAccountInfo p acc s = .ok () u) :
+    u.readU64 p = keyPtr acc := by
+  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
+  unfold CPI.writeAccountInfo at hOk
+  svm_symexec hOk
+  simpa [UInt64.add_zero] using (by svm_frame_close : u.readU64 (p + 0) = keyPtr acc)
+
+theorem writeAccountInfo_ok_and_span {p : Ptr} {acc : AccountView} {s u : SvmState}
     (hPAcc : p.toNat + 56 ≤ ACC_MEM_LO.toNat)
     (hOk : CPI.writeAccountInfo p acc s = .ok () u) :
     u.cpiTrace = s.cpiTrace ∧
@@ -169,7 +199,17 @@ private theorem writeAccountInfo_ok_and_span {p : Ptr} {acc : AccountView} {s u 
   svm_symexec hOk
   exact ⟨hTr, hFr, by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
 
-private theorem writeInstruction_ok_and_span {buf key metas data : Ptr} {mLen dLen : UInt64}
+theorem writeInstruction_key_and_metas {buf key metas data : Ptr} {mLen dLen : UInt64}
+    {s u : SvmState} (hBuf : buf.toNat + 40 ≤ ACC_MEM_LO.toNat)
+    (hOk : CPI.writeInstruction buf key metas mLen data dLen s = .ok () u) :
+    u.readU64 buf = key ∧ u.readU64 (buf + 8) = metas := by
+  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
+  unfold CPI.writeInstruction at hOk
+  svm_symexec hOk
+  exact ⟨by simpa [UInt64.add_zero] using (by svm_frame_close : u.readU64 (buf + 0) = key),
+    by svm_frame_close⟩
+
+theorem writeInstruction_ok_and_span {buf key metas data : Ptr} {mLen dLen : UInt64}
     {s u : SvmState} (hBuf : buf.toNat + 40 ≤ ACC_MEM_LO.toNat)
     (hOk : CPI.writeInstruction buf key metas mLen data dLen s = .ok () u) :
     u.cpiTrace = s.cpiTrace ∧
@@ -196,7 +236,7 @@ private theorem writeInstruction_ok_and_span {buf key metas data : Ptr} {mLen dL
   svm_symexec hOk
   exact ⟨hTr, hFr, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
 
-private theorem payload4_ok_and_span {data : Ptr} {op fundSign : UInt8} {newP fundE6 : UInt64}
+theorem payload4_ok_and_span {data : Ptr} {op fundSign : UInt8} {newP fundE6 : UInt64}
     {s u : SvmState} (hData : data.toNat + 18 ≤ ACC_MEM_LO.toNat)
     (hOk : (do
       storeU8 data 0 op
