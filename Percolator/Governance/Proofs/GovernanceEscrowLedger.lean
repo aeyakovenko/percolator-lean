@@ -455,7 +455,8 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
             have hNotSigM : escAuthM.key ∉ sg := hAuthEq ▸ hNotSig
             have hDer := F.pdaCheck hNotSigM
             rw [hAuthEq] at hDer
-            exact hNoColl realm.key (GovRealm.readBytes (c.acctOrEmpty realm.key).data).escAuthBump hSameR hDer
+            exact hNoColl realm List.mem_cons_self hSameR F.realmOwn F.realmSz F.realmMagic
+              (GovRealm.readBytes (c.acctOrEmpty realm.key).data).escAuthBump hDer
           have hVaultPost : ∃ v',
               (runGov c pid (realm :: escrow :: owner :: ownerTok :: mint :: vault :: escAuthM :: tok :: rest)
                 sg ix).accts vaultKey = some v' ∧ v'.owner = splTokenProgId ∧ v'.data.size = 165 ∧

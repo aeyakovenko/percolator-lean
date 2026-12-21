@@ -690,12 +690,13 @@ private theorem unlock_forward_ix
 
 theorem unlockVoteCoinsForward_proved : UnlockVoteCoinsForward := by
   intro c pid realm escrow owner ownerTok mint vault escAuth sg amount dec
-    _ _ _ _ _ _ r0 _
+    _ _ _ _ _ _
     S hOwnerSg hROwn hRSz hRMag hRMint hRVault
     hEOwn hESz hELam hEMag hERealm hEOwner hPos hLe hDue hVLam hTLam hSpl hPda hOff
   have R : UnlockReadyPartial pid realm owner mint vault escAuth
       (c.acctOrEmpty realm) (c.acctOrEmpty escrow) (c.acctOrEmpty vault)
-      (c.acctOrEmpty mint) (c.acctOrEmpty ownerTok) amount dec r0.escAuthBump :=
+      (c.acctOrEmpty mint) (c.acctOrEmpty ownerTok) amount dec
+      (GovRealm.readBytes (c.acctOrEmpty realm).data).escAuthBump :=
     ⟨hROwn, hRSz, hRMag, rfl, hRMint, hRVault, hEOwn, hESz, hEMag, hERealm, hEOwner,
       hLe, hPos, hSpl, hPda, hOff⟩
   exact unlock_forward_ix S R hOwnerSg (unlockVoteIx_tag amount)

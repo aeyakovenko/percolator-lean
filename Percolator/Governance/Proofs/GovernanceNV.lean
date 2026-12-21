@@ -268,34 +268,26 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
        unfold LedgerSpec.Solvent KeyedLedger.total escrowLedger sumKeys
        dsimp only
        decide +kernel⟩
-  have hFr5 := finalize_step_frame finPass_bounds (by decide) (by decide) finPass_ok
-  have hSolvFinPost : RealmEscrowSolvent abiGovPid abiRealmKey abiVaultKey abiEscAuthKey
-      (runGov finalizePassChain abiGovPid finMs [] finalizeProposalIx).accts := by
-    refine realmEscrowSolvent_of_nonIncreasing hSolvFin
-      ⟨mkRealmAcct 50 abiEscBump 1,
-        acct_eq_of_frame (hFr5.2 abiRealmKey (by decide)) rfl (by decide),
-        rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide⟩
-      ⟨mkSplTokAcct abiVaultKey abiEscAuthKey 500,
-        acct_eq_of_frame (hFr5.2 abiVaultKey (by decide)) rfl (by decide),
-        rfl, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-        by decide +kernel, by decide, by decide +kernel⟩
-      (fun k => ?_)
-    by_cases hk : k = abiPropKey
-    · subst hk
-      cases hAt : (runGov finalizePassChain abiGovPid finMs [] finalizeProposalIx).accts abiPropKey with
-      | none => exact Nat.zero_le _
-      | some p' =>
-        have hSzP := hFr5.1 p' hAt
-        have hNe : p'.data.size ≠ VoteEscrow.size.toNat := by
-          rw [hSzP]
-          decide
-        rw [escrowContrib_of_size_ne hNe]
-        exact Nat.zero_le _
-    · exact escrowContrib_le_of_frame (hFr5.2 k hk)
+  have hNoCollFin : NoEscrowPdaCollision finalizePassChain abiGovPid abiRealmKey abiEscAuthKey finMs := by
+    intro m hm hNe a hOwn hSz _ _ _
+    simp only [finMs, finalizeProposalMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl
+    · have hS : (finalizePassChain.acctOrEmpty abiPropKey).data.size = 144 := by decide +kernel
+      change (finalizePassChain.acctOrEmpty abiPropKey).data.size = GovRealm.size.toNat at hSz
+      rw [hS] at hSz
+      exact absurd hSz (by decide)
+    · exact absurd rfl hNe
+    · have hO : (finalizePassChain.acctOrEmpty abiMintKey).owner = splTokenProgId := rfl
+      change (finalizePassChain.acctOrEmpty abiMintKey).owner = abiGovPid at hOwn
+      rw [hO] at hOwn
+      exact absurd hOwn (by decide)
+  have hSolvFinPost := escrowGenesisAndPreservation_proved.2 finalizePassChain abiGovPid
+    abiRealmKey abiVaultKey abiEscAuthKey finMs [] finalizeProposalIx
+    finPass_bounds (by simp) hNoCollFin hSolvFin
   exact ⟨initRealmChain, finalizePassChain, abiGovPid, abiRealmKey, abiMintKey, abiVaultKey,
     abiEscAuthKey, abiPropKey,
-    initRealm_bounds, initRealm_ok, hGenRaw,
-    finPass_bounds, finPass_ok, hSolvFin, hSolvFinPost⟩
+    initRealm_bounds, initRealm_ok, by decide, by decide, by decide +kernel, hSplOwn, hZeroInit, hGenRaw,
+    finPass_bounds, finPass_ok, by simp, hNoCollFin, hSolvFin, hSolvFinPost⟩
 
 theorem unlockVoteCoinsRejectsUnsignedOrLockedNV_proved :
     UnlockVoteCoinsRejectsUnsignedOrLockedNV := by
