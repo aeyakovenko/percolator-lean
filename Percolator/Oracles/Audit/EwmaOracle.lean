@@ -1,0 +1,465 @@
+import Percolator.EwmaOracle
+import Percolator.Oracles.Audit.OracleAdapter
+
+/-!
+# Percolator.Oracles.Audit.EwmaOracle
+
+User-facing audit promises stated directly over REAL compiled
+`Percolator.EwmaOracle.dispatch` under `AgaveTxBounds`, paired 1-to-1 with
+concrete outer-existential non-vacuity witnesses (`*NV`):
+- Op 0 (`handleInitEwmaOracle`): signer auth, non-signer SHA-256 PDA binding,
+  active market and `oracleAuth` pinning, staleness/band/mode bounds, EV<=0
+  fee-budget enforcement (`evBudgetOkU64`), committed config fields, and exact
+  state-frame preservation on all non-config accounts.
+- Op 1 (`handleCrank`): program/market pinning, `STATE_LIVE`/`STATE_SETTLING`
+  gate, pure monotonic settlement-step (`computeSettleStepU64`) and after-hours
+  band-clamp (`clampAfterHoursBandU64`) bounds, plus pre-CPI rejection on
+  `STATE_TERMINATED` or spoofed program/market accounts.
+- Op 2 (`handleTriggerSettle`): `MODE_TERMINAL` + `STATE_LIVE` + active-market
+  + `expirySlot ≤ c.slot` gates, Custom settle-feed freshness/post-expiry/bounds
+  checks, irreversible latch of `settledPrice` and `STATE_SETTLING`/`STATE_TERMINATED`,
+  exact non-config frame preservation, and rejection on after-hours/premature/re-settle.
+- Dispatch surface: unknown (`op ≥ 3`) or empty instruction opcodes reject pre-CPI.
+
+## Named Trust Assumptions
+- **`ClockSysvar`:** The Solana runtime Clock sysvar supplies `c.slot` and `unixTimestamp`.
+- **`CoreOracleCpi`:** Op 1 (`handleCrank`) invokes `percolator::UpdateOracle` via PDA
+  `["ewo", cfg, bump]` after all oracle guards pass. Op 1 promises quantify over an
+  arbitrary `cpiH : VerifyCpiHandler`.
+-/
+namespace Percolator.Oracles.Audit
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
+open Percolator Percolator.OracleAdapter Percolator.EwmaOracle
+
+/-! ### Direct Execution Wrappers on REAL `Percolator.EwmaOracle.dispatch` -/
+
+abbrev runEwma (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
+    (sg : List Pubkey) (ix : ByteArray) : Chain :=
+  executeChainTxn c pid Percolator.EwmaOracle.dispatch ms sg ix
+
+abbrev ewmaOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
+    (sg : List Pubkey) (ix : ByteArray) : Bool :=
+  Contract.succeeded (Percolator.EwmaOracle.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid))
+
+abbrev ewmaDispatchWith (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
+    (sg : List Pubkey) (ix : ByteArray) (cpiH : VerifyCpiHandler) : SvmStep Unit :=
+  Percolator.EwmaOracle.dispatch ACC_MEM_LO
+    { serializeTx c ms sg ix pid with cpiHandler := cpiH }
+
+abbrev EwmaLive (c : Chain) (ms : List TxAccMeta) : Prop :=
+  ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
+
+/-! ### Decoded View & Canonical Builders -/
+
+/-- Decoded core fields of an `EwmaOracleCfg` account (`EwoOff`, 376 bytes). -/
+structure EwmaView where
+  magic            : UInt32
+  state            : UInt8
+  pdaBump          : UInt8
+  feedKind         : UInt8
+  settleFeedKind   : UInt8
+  flags            : UInt8
+  mode             : UInt8
+  ahBandBps        : UInt16
+  percProg         : Pubkey
+  market           : Pubkey
+  liveFeed         : Pubkey
+  liveFeedOwner    : Pubkey
+  settleFeed       : Pubkey
+  settleFeedOwner  : Pubkey
+  maxFeedAge       : UInt64
+  maxConfBps       : UInt64
+  markHorizonSlots : UInt64
+  expirySlot       : UInt64
+  minSettlePrice   : UInt64
+  maxSettlePrice   : UInt64
+  settleMaxAge     : UInt64
+  settleMaxConfBps : UInt64
+  ewmaPrice        : UInt64
+  settledPrice     : UInt64
+  lastCrankSlot    : UInt64
+  decaySlots       : UInt64
+  lastLivePrice    : UInt64
+  deriving DecidableEq, Repr
+
+/-- Little-endian `UInt16` read from a `ByteArray`. -/
+def byteArrayReadU16 (data : ByteArray) (off : Nat) : UInt16 :=
+  (byteArrayRead data off).toUInt16 ||| ((byteArrayRead data (off + 1)).toUInt16 <<< 8)
+
+def readEwma (data : ByteArray) : EwmaView :=
+  { magic            := byteArrayReadU32 data EwoOff.magic.toNat
+  , state            := byteArrayRead data EwoOff.state.toNat
+  , pdaBump          := byteArrayRead data EwoOff.pdaBump.toNat
+  , feedKind         := byteArrayRead data EwoOff.feedKind.toNat
+  , settleFeedKind   := byteArrayRead data EwoOff.settleFeedKind.toNat
+  , flags            := byteArrayRead data EwoOff.flags.toNat
+  , mode             := byteArrayRead data EwoOff.mode.toNat
+  , ahBandBps        := byteArrayReadU16 data EwoOff.ahBandBps.toNat
+  , percProg         := byteArrayReadPubkey data EwoOff.percProg.toNat
+  , market           := byteArrayReadPubkey data EwoOff.market.toNat
+  , liveFeed         := byteArrayReadPubkey data EwoOff.liveFeed.toNat
+  , liveFeedOwner    := byteArrayReadPubkey data EwoOff.liveFeedOwner.toNat
+  , settleFeed       := byteArrayReadPubkey data EwoOff.settleFeed.toNat
+  , settleFeedOwner  := byteArrayReadPubkey data EwoOff.settleFeedOwner.toNat
+  , maxFeedAge       := byteArrayReadU64 data EwoOff.maxFeedAge.toNat
+  , maxConfBps       := byteArrayReadU64 data EwoOff.maxConfBps.toNat
+  , markHorizonSlots := byteArrayReadU64 data EwoOff.markHorizonSlots.toNat
+  , expirySlot       := byteArrayReadU64 data EwoOff.expirySlot.toNat
+  , minSettlePrice   := byteArrayReadU64 data EwoOff.minSettlePrice.toNat
+  , maxSettlePrice   := byteArrayReadU64 data EwoOff.maxSettlePrice.toNat
+  , settleMaxAge     := byteArrayReadU64 data EwoOff.settleMaxAge.toNat
+  , settleMaxConfBps := byteArrayReadU64 data EwoOff.settleMaxConfBps.toNat
+  , ewmaPrice        := byteArrayReadU64 data EwoOff.ewmaPrice.toNat
+  , settledPrice     := byteArrayReadU64 data EwoOff.settledPrice.toNat
+  , lastCrankSlot    := byteArrayReadU64 data EwoOff.lastCrankSlot.toNat
+  , decaySlots       := byteArrayReadU64 data EwoOff.decaySlots.toNat
+  , lastLivePrice    := byteArrayReadU64 data EwoOff.lastLivePrice.toNat }
+
+abbrev initEwmaMetas (cfg ewoPda percProg mkt liveFeed : Pubkey) : List TxAccMeta :=
+  [ ⟨cfg, true⟩, ⟨ewoPda, false⟩, ⟨percProg, false⟩, ⟨mkt, false⟩, ⟨liveFeed, false⟩ ]
+
+abbrev crankEwmaMetas (cfg mkt liveFeed ewoPda percProg : Pubkey) : List TxAccMeta :=
+  [ ⟨cfg, true⟩, ⟨mkt, true⟩, ⟨liveFeed, false⟩, ⟨ewoPda, false⟩, ⟨percProg, false⟩ ]
+
+abbrev triggerSettleMetas (cfg mkt settleFeed percProg : Pubkey) : List TxAccMeta :=
+  [ ⟨cfg, true⟩, ⟨mkt, false⟩, ⟨settleFeed, false⟩, ⟨percProg, false⟩ ]
+
+/-! ### Universal Security Promises (7 Promises over Real `EwmaOracle.dispatch`) -/
+
+/-- **Promise 1 (`EwmaInitAuthAndBudget`):** Any successful Op 0 (`handleInitEwmaOracle`)
+    enforces `cfg` signer + writable + program-owned + fresh (`magic = 0`), executable
+    `percProg ≠ pid`, non-signer `ewoPda`, active `mkt` with `oracleAuth = ewoPda`,
+    age/band/mode/horizon caps, and the EV<=0 fee-budget check `evBudgetOkU64`, commits
+    pinned fields (`magic = MAGIC_EWMA_ORACLE`, `state = STATE_LIVE`, `settledPrice = 0`,
+    `ewmaPrice = lastLivePrice = initMark`, `lastCrankSlot = c.slot`), and leaves every
+    account `k ≠ cfg.key` bit-for-bit unchanged. -/
+def EwmaInitAuthAndBudget : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    AgaveTxBounds c ms sg ix →
+    EwmaLive c ms →
+    0 < ix.size →
+    byteArrayRead ix 0 = 0 →
+    ewmaOk c pid ms sg ix = true →
+    ∃ cfg ewoPda percProg mkt liveFeed rest a',
+      ms = cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest ∧
+      72 ≤ ix.size ∧
+      cfg.key ∈ sg ∧
+      metaIsWritable ms cfg.key = true ∧
+      (c.acctOrEmpty cfg.key).owner = pid ∧
+      (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat ∧
+      (readEwma (c.acctOrEmpty cfg.key).data).magic = 0 ∧
+      (c.acctOrEmpty percProg.key).executable = true ∧
+      percProg.key ≠ pid ∧
+      ewoPda.key ∉ sg ∧
+      (c.acctOrEmpty mkt.key).owner = percProg.key ∧
+      byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET ∧
+      byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat = STATUS_ACTIVE ∧
+      byteArrayReadPubkey (c.acctOrEmpty mkt.key).data MktOff.oracleAuth.toNat = ewoPda.key ∧
+      (byteArrayRead ix 2 = MODE_AFTER_HOURS ∨ byteArrayRead ix 2 = MODE_TERMINAL) ∧
+      byteArrayRead ix 3 ≤ FEED_SWITCHBOARD ∧
+      (byteArrayReadU16 ix 5).toUInt64 ≤ BPS_DEN ∧
+      1 ≤ byteArrayReadU64 ix 8 ∧ byteArrayReadU64 ix 8 ≤ 9000 ∧
+      byteArrayReadU64 ix 56 ≤ 9000 ∧
+      1 ≤ byteArrayReadU64 ix 24 ∧ byteArrayReadU64 ix 24 ≤ MAX_MARK_HORIZON_SLOTS ∧
+      let mData := (c.acctOrEmpty mkt.key).data
+      let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
+      let tradeFeeBps := byteArrayReadU64 mData MktOff.tradeFeeBps.toNat
+      let fCfg := byteArrayReadU64 mData MktOff.fundingCfg.toNat
+      let maxFundBps := (fCfg >>> 32) &&& 0xFFFF
+      let decaySlots := (fCfg >>> 48) &&& 0xFFFF
+      evBudgetOkU64 rawMaxMove maxFundBps decaySlots tradeFeeBps (byteArrayReadU64 ix 24) = true ∧
+      (runEwma c pid ms sg ix).accts cfg.key = some a' ∧
+      (readEwma a'.data).magic = MAGIC_EWMA_ORACLE ∧
+      (readEwma a'.data).state = STATE_LIVE ∧
+      (readEwma a'.data).mode = byteArrayRead ix 2 ∧
+      (readEwma a'.data).percProg = percProg.key ∧
+      (readEwma a'.data).market = mkt.key ∧
+      (readEwma a'.data).liveFeed = liveFeed.key ∧
+      (readEwma a'.data).settledPrice = 0 ∧
+      (readEwma a'.data).ewmaPrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
+      (readEwma a'.data).lastLivePrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
+      (readEwma a'.data).lastCrankSlot = c.slot ∧
+      (∀ k, k ≠ cfg.key → (runEwma c pid ms sg ix).accts k = c.accts k)
+
+/-- **Promise 2 (`EwmaInitRejectsBadAuthOrBudget`):** Op 0 unconditionally rejects with zero
+    state mutation whenever `cfg` is unsigned, already initialized, `maxFeedAge > 9000`,
+    `mode ≥ 2`, or the EV<=0 fee-budget check `evBudgetOkU64` fails. -/
+def EwmaInitRejectsBadAuthOrBudget : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (cfg ewoPda percProg mkt liveFeed : TxAccMeta)
+    (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    let ms := cfg :: ewoPda :: percProg :: mkt :: liveFeed :: rest
+    AgaveTxBounds c ms sg ix →
+    72 ≤ ix.size →
+    byteArrayRead ix 0 = 0 →
+    (cfg.key ∉ sg ∨
+     (readEwma (c.acctOrEmpty cfg.key).data).magic ≠ 0 ∨
+     9000 < byteArrayReadU64 ix 8 ∨
+     (byteArrayRead ix 2 ≠ MODE_AFTER_HOURS ∧ byteArrayRead ix 2 ≠ MODE_TERMINAL) ∨
+     let mData := (c.acctOrEmpty mkt.key).data
+     let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
+     let tradeFeeBps := byteArrayReadU64 mData MktOff.tradeFeeBps.toNat
+     let fCfg := byteArrayReadU64 mData MktOff.fundingCfg.toNat
+     evBudgetOkU64 rawMaxMove ((fCfg >>> 32) &&& 0xFFFF) ((fCfg >>> 48) &&& 0xFFFF)
+       tradeFeeBps (byteArrayReadU64 ix 24) = false) →
+    ewmaOk c pid ms sg ix = false ∧
+    (runEwma c pid ms sg ix).accts = c.accts
+
+/-- **Promise 3 (`EwmaCrankGuardAndBounds`):**
+    1. Any successful Op 1 (`handleCrank`) over arbitrary `cpiH` enforces writable,
+       program-owned `EwoOff.size` config with `MAGIC_EWMA_ORACLE`, `state ∈ {LIVE, SETTLING}`,
+       and exact `percProg`/`mkt` pinning (`mkt.owner = percProg.key`, `MAGIC_MARKET`).
+    2. Pure monotonic settlement step (`computeSettleStepU64`) stays within
+       `[min cur target, max cur target]` and steps by at most `maxStep` when non-empty
+       (or snaps directly to `target` when empty).
+    3. Pure after-hours band clamp (`clampAfterHoursBandU64`) stays inside `[bandLo, bandHi]`
+       or stalls at `curMark` when already at/past the band boundary. -/
+def EwmaCrankGuardAndBounds : Prop :=
+  (∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+     (ix : ByteArray) (cpiH : VerifyCpiHandler) (post : SvmState),
+    AgaveTxBounds c ms sg ix →
+    0 < ix.size →
+    byteArrayRead ix 0 = 1 →
+    ewmaDispatchWith c pid ms sg ix cpiH = .ok () post →
+    ∃ cfg mkt liveFeed ewoPda percProg rest,
+      ms = cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest ∧
+      metaIsWritable ms cfg.key = true ∧
+      (c.acctOrEmpty cfg.key).owner = pid ∧
+      (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat ∧
+      let e0 := readEwma (c.acctOrEmpty cfg.key).data
+      e0.magic = MAGIC_EWMA_ORACLE ∧
+      (e0.state = STATE_LIVE ∨ e0.state = STATE_SETTLING) ∧
+      percProg.key = e0.percProg ∧
+      mkt.key = e0.market ∧
+      (c.acctOrEmpty mkt.key).owner = percProg.key ∧
+      (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat ∧
+      byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET) ∧
+  (∀ cur target maxStep : UInt64, ∀ isEmpty : Bool,
+    let nxt := computeSettleStepU64 cur target maxStep isEmpty
+    (isEmpty = true → nxt = target) ∧
+    (isEmpty = false →
+      min cur.toNat target.toNat ≤ nxt.toNat ∧
+      nxt.toNat ≤ max cur.toNat target.toNat ∧
+      (if cur ≤ target then nxt.toNat - cur.toNat ≤ maxStep.toNat
+       else cur.toNat - nxt.toNat ≤ maxStep.toNat))) ∧
+  (∀ cur cand lastLive bandDelta : UInt64, ∀ ahBandBps : UInt16, ∀ premUp : Bool,
+    ahBandBps ≠ 0 → lastLive ≠ 0 →
+    let bandLo := if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN
+    let bandHi := if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE
+    let res := clampAfterHoursBandU64 cur cand lastLive bandDelta ahBandBps premUp
+    (premUp = true → (bandHi ≤ cur → res = cur) ∧ (cur < bandHi → res ≤ bandHi)) ∧
+    (premUp = false → (cur ≤ bandLo → res = cur) ∧ (bandLo < cur → bandLo ≤ res)))
+
+/-- **Promise 4 (`EwmaCrankRejectsTerminatedOrSpoofed`):** Op 1 fails BEFORE any CPI
+    (`t.cpiTrace = []`) over arbitrary `cpiH` whenever `state == STATE_TERMINATED`
+    (or any state `∉ {STATE_LIVE, STATE_SETTLING}`), or `percProg`/`mkt` does not match
+    the birth-pinned config keys. -/
+def EwmaCrankRejectsTerminatedOrSpoofed : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (cfg mkt liveFeed ewoPda percProg : TxAccMeta)
+    (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (cpiH : VerifyCpiHandler),
+    let ms := cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest
+    AgaveTxBounds c ms sg ix →
+    0 < ix.size →
+    byteArrayRead ix 0 = 1 →
+    (let e0 := readEwma (c.acctOrEmpty cfg.key).data
+     (e0.state ≠ STATE_LIVE ∧ e0.state ≠ STATE_SETTLING) ∨
+     percProg.key ≠ e0.percProg ∨
+     mkt.key ≠ e0.market) →
+    (∃ e t, ewmaDispatchWith c pid ms sg ix cpiH = .err e t ∧ t.cpiTrace = []) ∧
+    ewmaOk c pid ms sg ix = false ∧
+    (runEwma c pid ms sg ix).accts = c.accts
+
+/-- **Promise 5 (`EwmaTriggerSettleMonotonicAndFrame`):** Any successful Op 2
+    (`handleTriggerSettle`, non-CPI) enforces `MODE_TERMINAL`, `STATE_LIVE`, active
+    pinned market, `expirySlot ≤ c.slot`, pinned `settleFeed`/`settleFeedOwner`, and
+    (for Custom settle feeds) `expirySlot ≤ publishSlot ≤ c.slot`, bounded confidence,
+    and `minSettlePrice ≤ price ≤ maxSettlePrice`, latches `settledPrice := price` and
+    irreversible `state ∈ {STATE_SETTLING, STATE_TERMINATED}`, and leaves every account
+    `k ≠ cfg.key` bit-for-bit unchanged. -/
+def EwmaTriggerSettleMonotonicAndFrame : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    AgaveTxBounds c ms sg ix →
+    EwmaLive c ms →
+    0 < ix.size →
+    byteArrayRead ix 0 = 2 →
+    ewmaOk c pid ms sg ix = true →
+    ∃ cfg mkt settleFeed percProg rest a',
+      ms = cfg :: mkt :: settleFeed :: percProg :: rest ∧
+      metaIsWritable ms cfg.key = true ∧
+      (c.acctOrEmpty cfg.key).owner = pid ∧
+      (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat ∧
+      let e0 := readEwma (c.acctOrEmpty cfg.key).data
+      e0.magic = MAGIC_EWMA_ORACLE ∧
+      e0.mode = MODE_TERMINAL ∧
+      e0.state = STATE_LIVE ∧
+      percProg.key = e0.percProg ∧
+      mkt.key = e0.market ∧
+      (c.acctOrEmpty mkt.key).owner = percProg.key ∧
+      byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat = STATUS_ACTIVE ∧
+      e0.expirySlot ≤ c.slot ∧
+      settleFeed.key = e0.settleFeed ∧
+      (c.acctOrEmpty settleFeed.key).owner = e0.settleFeedOwner ∧
+      (runEwma c pid ms sg ix).accts cfg.key = some a' ∧
+      let e1 := readEwma a'.data
+      (e1.state = STATE_SETTLING ∨ e1.state = STATE_TERMINATED) ∧
+      e0.minSettlePrice ≤ e1.settledPrice ∧
+      e1.settledPrice ≤ e0.maxSettlePrice ∧
+      (e0.settleFeedKind = FEED_CUSTOM →
+        let f0 := readCustomFeed (c.acctOrEmpty settleFeed.key).data
+        e0.expirySlot ≤ f0.publishSlot ∧
+        f0.publishSlot ≤ c.slot ∧
+        f0.conf.toNat ≤ f0.price.toNat * e0.settleMaxConfBps.toNat / BPS_DEN.toNat ∧
+        e1.settledPrice = f0.price ∧
+        e1.state = (if byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat == f0.price
+                    then STATE_TERMINATED else STATE_SETTLING)) ∧
+      (∀ k, k ≠ cfg.key → (runEwma c pid ms sg ix).accts k = c.accts k)
+
+/-- **Promise 6 (`EwmaTriggerSettleRejectsAfterHoursOrPremature`):** Op 2 unconditionally
+    rejects with zero state change whenever `mode ≠ MODE_TERMINAL`, `state ≠ STATE_LIVE`,
+    `c.slot < expirySlot`, or a Custom settle feed has `publishSlot < expirySlot` or price
+    outside `[minSettlePrice, maxSettlePrice]`. -/
+def EwmaTriggerSettleRejectsAfterHoursOrPremature : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (cfg mkt settleFeed percProg : TxAccMeta)
+    (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    let ms := cfg :: mkt :: settleFeed :: percProg :: rest
+    AgaveTxBounds c ms sg ix →
+    0 < ix.size →
+    byteArrayRead ix 0 = 2 →
+    (let e0 := readEwma (c.acctOrEmpty cfg.key).data
+     e0.mode ≠ MODE_TERMINAL ∨
+     e0.state ≠ STATE_LIVE ∨
+     c.slot < e0.expirySlot ∨
+     (e0.settleFeedKind = FEED_CUSTOM ∧
+       let f0 := readCustomFeed (c.acctOrEmpty settleFeed.key).data
+       (f0.publishSlot < e0.expirySlot ∨
+        f0.price < e0.minSettlePrice ∨
+        e0.maxSettlePrice < f0.price))) →
+    ewmaOk c pid ms sg ix = false ∧
+    (runEwma c pid ms sg ix).accts = c.accts
+
+/-- **Promise 7 (`EwmaUnknownOpRejects`):** Empty instruction data or any opcode `≥ 3`
+    fails pre-CPI with zero account state change. -/
+def EwmaUnknownOpRejects : Prop :=
+  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpiH : VerifyCpiHandler),
+    AgaveTxBounds c ms sg ix →
+    (ix.size = 0 ∨ 3 ≤ byteArrayRead ix 0) →
+    (∃ e t, ewmaDispatchWith c pid ms sg ix cpiH = .err e t ∧ t.cpiTrace = []) ∧
+    ewmaOk c pid ms sg ix = false ∧
+    (runEwma c pid ms sg ix).accts = c.accts
+
+/-! ### 1-to-1 Concrete Non-Vacuity Witnesses (`*NV`) -/
+
+def EwmaInitAuthAndBudgetNV : Prop :=
+  ∃ (c : Chain) (pid cfg ewoPda percProg mkt liveFeed : Pubkey) (ix : ByteArray) (a' : ChainAcct),
+    let ms := initEwmaMetas cfg ewoPda percProg mkt liveFeed
+    AgaveTxBounds c ms [cfg] ix ∧
+    EwmaLive c ms ∧
+    72 ≤ ix.size ∧
+    byteArrayRead ix 0 = 0 ∧
+    (readEwma (c.acctOrEmpty cfg).data).magic = 0 ∧
+    ewmaOk c pid ms [cfg] ix = true ∧
+    (runEwma c pid ms [cfg] ix).accts cfg = some a' ∧
+    (readEwma a'.data).magic = MAGIC_EWMA_ORACLE ∧
+    (readEwma a'.data).state = STATE_LIVE ∧
+    (readEwma a'.data).market = mkt
+
+def EwmaInitRejectsBadAuthOrBudgetNV : Prop :=
+  ∃ (c : Chain) (pid cfg ewoPda percProg mkt liveFeed : Pubkey) (ix : ByteArray),
+    let ms := initEwmaMetas cfg ewoPda percProg mkt liveFeed
+    AgaveTxBounds c ms [] ix ∧
+    AgaveTxBounds c ms [cfg] ix ∧
+    72 ≤ ix.size ∧
+    byteArrayRead ix 0 = 0 ∧
+    ewmaOk c pid ms [] ix = false ∧
+    (runEwma c pid ms [] ix).accts = c.accts ∧
+    ewmaOk c pid ms [cfg] ix = true
+
+def EwmaCrankGuardAndBoundsNV : Prop :=
+  ∃ (c : Chain) (pid cfg mkt liveFeed ewoPda percProg : Pubkey)
+    (cpiH : VerifyCpiHandler) (post : SvmState),
+    let ms := crankEwmaMetas cfg mkt liveFeed ewoPda percProg
+    let ix : ByteArray := ⟨#[1]⟩
+    AgaveTxBounds c ms [] ix ∧
+    0 < ix.size ∧
+    byteArrayRead ix 0 = 1 ∧
+    (readEwma (c.acctOrEmpty cfg).data).state = STATE_LIVE ∧
+    ewmaDispatchWith c pid ms [] ix cpiH = .ok () post
+
+def EwmaCrankRejectsTerminatedOrSpoofedNV : Prop :=
+  ∃ (cTerm cLive : Chain) (pid cfg mkt liveFeed ewoPda percProg : Pubkey)
+    (cpiH : VerifyCpiHandler) (e : UInt64) (t post : SvmState),
+    let ms := crankEwmaMetas cfg mkt liveFeed ewoPda percProg
+    let ix : ByteArray := ⟨#[1]⟩
+    AgaveTxBounds cTerm ms [] ix ∧
+    AgaveTxBounds cLive ms [] ix ∧
+    0 < ix.size ∧
+    byteArrayRead ix 0 = 1 ∧
+    (readEwma (cTerm.acctOrEmpty cfg).data).state = STATE_TERMINATED ∧
+    (readEwma (cLive.acctOrEmpty cfg).data).state = STATE_LIVE ∧
+    ewmaDispatchWith cTerm pid ms [] ix cpiH = .err e t ∧
+    t.cpiTrace = [] ∧
+    ewmaOk cTerm pid ms [] ix = false ∧
+    (runEwma cTerm pid ms [] ix).accts = cTerm.accts ∧
+    ewmaDispatchWith cLive pid ms [] ix cpiH = .ok () post
+
+def EwmaTriggerSettleMonotonicAndFrameNV : Prop :=
+  ∃ (c : Chain) (pid cfg mkt settleFeed percProg : Pubkey) (a' : ChainAcct),
+    let ms := triggerSettleMetas cfg mkt settleFeed percProg
+    let ix : ByteArray := ⟨#[2]⟩
+    AgaveTxBounds c ms [] ix ∧
+    EwmaLive c ms ∧
+    0 < ix.size ∧
+    byteArrayRead ix 0 = 2 ∧
+    (readEwma (c.acctOrEmpty cfg).data).mode = MODE_TERMINAL ∧
+    (readEwma (c.acctOrEmpty cfg).data).state = STATE_LIVE ∧
+    ewmaOk c pid ms [] ix = true ∧
+    (runEwma c pid ms [] ix).accts cfg = some a' ∧
+    (readEwma a'.data).state = STATE_SETTLING
+
+def EwmaTriggerSettleRejectsAfterHoursOrPrematureNV : Prop :=
+  ∃ (cAh cTerm : Chain) (pid cfg mkt settleFeed percProg : Pubkey),
+    let ms := triggerSettleMetas cfg mkt settleFeed percProg
+    let ix : ByteArray := ⟨#[2]⟩
+    AgaveTxBounds cAh ms [] ix ∧
+    AgaveTxBounds cTerm ms [] ix ∧
+    0 < ix.size ∧
+    byteArrayRead ix 0 = 2 ∧
+    (readEwma (cAh.acctOrEmpty cfg).data).mode = MODE_AFTER_HOURS ∧
+    (readEwma (cTerm.acctOrEmpty cfg).data).mode = MODE_TERMINAL ∧
+    ewmaOk cAh pid ms [] ix = false ∧
+    (runEwma cAh pid ms [] ix).accts = cAh.accts ∧
+    ewmaOk cTerm pid ms [] ix = true
+
+def EwmaUnknownOpRejectsNV : Prop :=
+  ∃ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (ixBad ixGood : ByteArray)
+    (cpiH : VerifyCpiHandler) (e : UInt64) (t post : SvmState),
+    AgaveTxBounds c ms [] ixBad ∧
+    AgaveTxBounds c ms [] ixGood ∧
+    3 ≤ byteArrayRead ixBad 0 ∧
+    0 < ixGood.size ∧
+    ewmaDispatchWith c pid ms [] ixBad cpiH = .err e t ∧
+    t.cpiTrace = [] ∧
+    ewmaOk c pid ms [] ixBad = false ∧
+    (runEwma c pid ms [] ixBad).accts = c.accts ∧
+    ewmaDispatchWith c pid ms [] ixGood cpiH = .ok () post
+
+/-! ### Master `EwmaOracle` Audit Promise Bundle -/
+
+@[irreducible] def EwmaOraclePromises : Prop :=
+  EwmaInitAuthAndBudget ∧
+  EwmaInitRejectsBadAuthOrBudget ∧
+  EwmaCrankGuardAndBounds ∧
+  EwmaCrankRejectsTerminatedOrSpoofed ∧
+  EwmaTriggerSettleMonotonicAndFrame ∧
+  EwmaTriggerSettleRejectsAfterHoursOrPremature ∧
+  EwmaUnknownOpRejects ∧
+  EwmaInitAuthAndBudgetNV ∧
+  EwmaInitRejectsBadAuthOrBudgetNV ∧
+  EwmaCrankGuardAndBoundsNV ∧
+  EwmaCrankRejectsTerminatedOrSpoofedNV ∧
+  EwmaTriggerSettleMonotonicAndFrameNV ∧
+  EwmaTriggerSettleRejectsAfterHoursOrPrematureNV ∧
+  EwmaUnknownOpRejectsNV
+
+end Percolator.Oracles.Audit
