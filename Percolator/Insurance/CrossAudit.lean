@@ -127,8 +127,18 @@ def DelayedExitLiveRealCoreNV : Prop :=
     WithdrawSettled c2 (runInsCpiL c2 pid wdMs [owner] (withdrawIx req) cpi linked) pool receipt dex mkt dest
       vault pay (withdrawnPool req p0) (withdrawnReceipt p0 req (requestedReceipt c pool mkt req r0))
 
+/-- Linked (`runInsCpiL`) preservation of `InsOwnedTyped` (and hence `CoreDistinctFromPid`)
+    across ALL `InsuranceModule` ops `0..5` and unknown `≥ 6` with REAL `Percolator.Core.dispatch`. -/
+def RealCoreInsOwnedTypedPreserved : Prop :=
+  ∀ c pid core ms sg ix,
+    core ≠ pid → core ≠ splTokenProgId → core ≠ splToken2022ProgId → core ≠ systemProgId →
+    pid ≠ Pubkey.zero → pid ≠ splTokenProgId → pid ≠ systemProgId →
+    LocalTxSetup c ms sg ix pid → InsLive c ms →
+    InsOwnedTyped c pid →
+    InsOwnedTyped (runInsCpiL c pid ms sg ix (realCoreCpi pid core) [pubkeyToBytes core]) pid
+
 @[irreducible] def RealCoreExitPromises : Prop :=
-  RealCoreSatisfiesWithdrawContract ∧ RealCoreNoForgePid ∧
+  RealCoreSatisfiesWithdrawContract ∧ RealCoreNoForgePid ∧ RealCoreInsOwnedTypedPreserved ∧
   RealCoreWithdrawLive ∧ RealCoreDelayedExitLive ∧ DelayedExitLiveRealCoreNV
 
 end Percolator.Insurance.CrossAudit

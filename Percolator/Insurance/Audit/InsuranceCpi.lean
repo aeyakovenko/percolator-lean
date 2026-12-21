@@ -388,7 +388,8 @@ def InsOwnedTyped (c : Chain) (pid : Pubkey) : Prop :=
   ∀ k a, c.accts k = some a → a.owner = pid →
     (InsPoolOff.size.toNat ≤ a.data.size ∧ (InsPoolView.readBytes a.data).magic = MAGIC_INS_POOL ∧
       (InsPoolView.readBytes a.data).core ≠ pid) ∨
-    (a.data.size = InsRecOff.size.toNat ∧ (InsReceiptView.readBytes a.data).magic = MAGIC_INS_RECPT)
+    (a.data.size = InsRecOff.size.toNat ∧
+      ((InsReceiptView.readBytes a.data).magic = 0 ∨ (InsReceiptView.readBytes a.data).magic = MAGIC_INS_RECPT))
 
 /-- Ownership-respecting CPI callee premise for 9-byte Core liquidity CPIs (`Ops 8/9/24/25`),
     satisfied by REAL `Percolator.Core.dispatch` (`CrossAudit.RealCoreNoForgePid`)! -/
@@ -403,8 +404,7 @@ def CpiNoForgePid (pid : Pubkey) (cpi : VerifyCpiHandler) : Prop :=
 def InsOwnedTypedGenesis : Prop :=
   (∀ c pid, (∀ k a, c.accts k = some a → a.owner ≠ pid) → InsOwnedTyped c pid) ∧
   (∀ c pid, InsOwnedTyped c pid → CoreDistinctFromPid c pid) ∧
-  (∀ c pid ms sg ix cpi,
-    LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
+  (∀ c pid ms sg ix cpi, LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
     (0 < ix.size → byteArrayRead ix 0 ≠ 0 → CpiNoForgePid pid cpi) →
     (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
     InsOwnedTyped c pid → InsOwnedTyped (runInsCpi c pid ms sg ix cpi) pid)
@@ -560,9 +560,9 @@ def DispatchRejectsUnknownOpcodeNV : Prop :=
 @[irreducible] def InsuranceCpiPromises : Prop :=
   DepositZeroDilutionAndBooks ∧ DepositRejectsFrontedOrBadAuth ∧ WithdrawCashOnlyAndBounds ∧
   WithdrawRejectsInvalidCall ∧ WithdrawLive ∧ DelayedExitLive ∧ DispatchRejectsUnknownOpcode ∧
-  InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧
-  DepositZeroDilutionAndBooksNV ∧ DepositRejectsFrontedOrBadAuthNV ∧ WithdrawCashOnlyAndBoundsNV ∧
-  WithdrawRejectsInvalidCallNV ∧ WithdrawLiveNV ∧ DelayedExitLiveNV ∧ DispatchRejectsUnknownOpcodeNV ∧
-  InsOwnedTypedGenesisNV ∧ ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
+  InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧ DepositZeroDilutionAndBooksNV ∧
+  DepositRejectsFrontedOrBadAuthNV ∧ WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧
+  WithdrawLiveNV ∧ DelayedExitLiveNV ∧ DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧
+  ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
 
 end Percolator.Insurance.Audit

@@ -28,15 +28,19 @@ private theorem words_apply_data_size (k : Pubkey) (ws : List (UInt64 × UInt64)
 
 private theorem magic_mkt_ne_pool : MAGIC_MARKET ≠ MAGIC_INS_POOL := by decide
 private theorem magic_mkt_ne_recpt : MAGIC_MARKET ≠ MAGIC_INS_RECPT := by decide
+private theorem magic_mkt_ne_zero : MAGIC_MARKET ≠ 0 := by decide
+private theorem magic_pool_ne_zero : MAGIC_INS_POOL ≠ 0 := by decide
 
 private theorem insOwnedTyped_of_data_eq {a b : ChainAcct} {pid : Pubkey}
     (hData : b.data = a.data)
     (h : (InsPoolOff.size.toNat ≤ a.data.size ∧ (InsPoolView.readBytes a.data).magic = MAGIC_INS_POOL ∧
         (InsPoolView.readBytes a.data).core ≠ pid) ∨
-      (a.data.size = InsRecOff.size.toNat ∧ (InsReceiptView.readBytes a.data).magic = MAGIC_INS_RECPT)) :
+      (a.data.size = InsRecOff.size.toNat ∧
+        ((InsReceiptView.readBytes a.data).magic = 0 ∨ (InsReceiptView.readBytes a.data).magic = MAGIC_INS_RECPT))) :
     (InsPoolOff.size.toNat ≤ b.data.size ∧ (InsPoolView.readBytes b.data).magic = MAGIC_INS_POOL ∧
       (InsPoolView.readBytes b.data).core ≠ pid) ∨
-    (b.data.size = InsRecOff.size.toNat ∧ (InsReceiptView.readBytes b.data).magic = MAGIC_INS_RECPT) := by
+    (b.data.size = InsRecOff.size.toNat ∧
+      ((InsReceiptView.readBytes b.data).magic = 0 ∨ (InsReceiptView.readBytes b.data).magic = MAGIC_INS_RECPT)) := by
   rw [hData]
   exact h
 
@@ -58,15 +62,17 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
     exact absurd hOwn (hEmpty k a hLk)
   · -- Part 2: `InsOwnedTyped → CoreDistinctFromPid`
     intro c pid hTyped k a hLk hOwn _ hMag
-    rcases hTyped k a hLk hOwn with ⟨_, _, hCoreNe⟩ | ⟨_, hRMag⟩
+    rcases hTyped k a hLk hOwn with ⟨_, _, hCoreNe⟩ | ⟨_, hZ | hR⟩
     · exact hCoreNe
-    · exact absurd (hMag.symm.trans hRMag) magic_pool_ne_recpt
+    · exact absurd (hMag.symm.trans hZ) magic_pool_ne_zero
+    · exact absurd (hMag.symm.trans hR) magic_pool_ne_recpt
   · -- Part 3: Preservation across ALL ops `0..5` + unknown `≥ 6`
     intro c pid ms sg ix cpi S hLive hPidNz hCpiNF hOp0Cpi hTyped
     have hCoreDist : CoreDistinctFromPid c pid := fun k a hLk hOwn _ hMag => by
-      rcases hTyped k a hLk hOwn with ⟨_, _, hCoreNe⟩ | ⟨_, hRMag⟩
+      rcases hTyped k a hLk hOwn with ⟨_, _, hCoreNe⟩ | ⟨_, hZ | hR⟩
       · exact hCoreNe
-      · exact absurd (hMag.symm.trans hRMag) magic_pool_ne_recpt
+      · exact absurd (hMag.symm.trans hZ) magic_pool_ne_zero
+      · exact absurd (hMag.symm.trans hR) magic_pool_ne_recpt
     by_cases hOk : insCpiOk c pid ms sg ix cpi = true
     · have hIxPos : 0 < ix.size := Classical.byContradiction fun h0 => by
         have hEq0 : ix.size = 0 := Nat.eq_zero_of_not_pos h0
@@ -111,9 +117,10 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
           rw [hEq] at hMktOwn
           obtain ⟨m0a, hM0Lk, hM0Eq⟩ := acct_some_of_owner_ne_zero hPidNz hMktOwn
           rw [hM0Eq] at hMktOwn hMktMag
-          rcases hTyped mkt.key m0a hM0Lk hMktOwn with ⟨_, hPMag, _⟩ | ⟨_, hRMag⟩
+          rcases hTyped mkt.key m0a hM0Lk hMktOwn with ⟨_, hPMag, _⟩ | ⟨_, hZ | hR⟩
           · exact magic_mkt_ne_pool (hMktMag.symm.trans hPMag)
-          · exact magic_mkt_ne_recpt (hMktMag.symm.trans hRMag)
+          · exact magic_mkt_ne_zero (hMktMag.symm.trans hZ)
+          · exact magic_mkt_ne_recpt (hMktMag.symm.trans hR)
         intro k a' hLk' hOwn'
         by_cases hk0 : k = pool.key
         · subst hk0
@@ -175,7 +182,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
           · subst hk1
             rw [hR'Lk] at hLk'
             obtain rfl := Option.some.inj hLk'
-            exact Or.inr ⟨hR'Sz, hR'Mag⟩
+            exact Or.inr ⟨hR'Sz, Or.inr hR'Mag⟩
           · obtain ⟨hLiveFr, hNF⟩ := hOtherFr hCoreNePid.symm k hk0 hk1
             by_cases hPrePid : ∃ a, c.accts k = some a ∧ a.owner = pid
             · obtain ⟨a, hLk, hOwn⟩ := hPrePid
@@ -233,7 +240,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
             rw [hR'Lk] at hLk'
             obtain rfl := Option.some.inj hLk'
             right
-            refine ⟨hR'Sz, ?_⟩
+            refine ⟨hR'Sz, Or.inr ?_⟩
             rw [hR'Rd]
             exact hRecMag
           · obtain ⟨hLiveFr, hNF⟩ := hOtherFr k hk0 hk1
@@ -325,7 +332,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
           rw [hR'Lk] at hLk'
           obtain rfl := Option.some.inj hLk'
           right
-          refine ⟨hR'Sz, ?_⟩
+          refine ⟨hR'Sz, Or.inr ?_⟩
           rw [hR'Rd]
           exact hRMag4
         · rw [hFrame k hk1] at hLk'
@@ -365,7 +372,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
           rw [hR'Lk] at hLk'
           obtain rfl := Option.some.inj hLk'
           right
-          refine ⟨hR'Sz, ?_⟩
+          refine ⟨hR'Sz, Or.inr ?_⟩
           rw [hR'Rd]
           exact hRMag5
         · rw [hFrame k hk1] at hLk'

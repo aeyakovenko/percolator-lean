@@ -1,5 +1,6 @@
 import Percolator.Insurance.CrossAudit
 import Percolator.Insurance.Proofs.RealCoreNoForge
+import Percolator.Insurance.Proofs.RealCoreTyped
 import Percolator.Insurance.Proofs.InsuranceExitFwd
 import Percolator.Insurance.Proofs.InsuranceDelayedExitFwd
 import Percolator.Insurance.Proofs.InsuranceExitNV
@@ -14,6 +15,8 @@ import LeanSVM.Verify.Hygiene
 Closes `percolator-lean#263` cross-program Audit promises over REAL compiled
 `Percolator.Core.dispatch` (`CrossAudit.realCoreCpi`):
 - `real_core_satisfies_withdraw_contract : RealCoreSatisfiesWithdrawContract`
+- `real_core_no_forge_pid : RealCoreNoForgePid`
+- `real_core_ins_owned_typed_preserved : RealCoreInsOwnedTypedPreserved`
 - `real_core_withdraw_live : RealCoreWithdrawLive`
 - `real_core_delayed_exit_live : RealCoreDelayedExitLive`
 - `delayed_exit_live_real_core_nv : DelayedExitLiveRealCoreNV`
@@ -748,11 +751,12 @@ theorem delayed_exit_live_real_core_nv : DelayedExitLiveRealCoreNV := by
     hSReq, hLReq, hSWd, hLWd,
     hDelPos, hPend0, by decide, hSl2, hPayPos, hFrPos, hRes.1, hRes.2.1, hRes.2.2⟩
 
-/-- Master bundle proving all 5 `CrossAudit.RealCoreExitPromises`. -/
+/-- Master bundle proving all 6 `CrossAudit.RealCoreExitPromises`. -/
 theorem real_core_exit_complete : RealCoreExitPromises := by
   unfold RealCoreExitPromises
   exact ⟨real_core_satisfies_withdraw_contract, real_core_no_forge_pid,
-    real_core_withdraw_live, real_core_delayed_exit_live, delayed_exit_live_real_core_nv⟩
+    real_core_ins_owned_typed_preserved, real_core_withdraw_live,
+    real_core_delayed_exit_live, delayed_exit_live_real_core_nv⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs."
 

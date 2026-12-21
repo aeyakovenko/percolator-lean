@@ -226,15 +226,15 @@ private theorem sw_op5 (input : Ptr) : SwapCpiFree (handleCancelWithdraw input) 
   exact sw_wordStores _ _ (sw_log64 _ _ _ _ _)
 
 /-- Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), and 5 (`CancelWithdraw`) make ZERO CPI calls:
-    `insCpiOk` and `runInsCpi` agree identically with `insOk` and `runIns` for ANY `cpi`. -/
-theorem ops345_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
+    `insCpiOkL` and `runInsCpiL` agree identically with `insOk` and `runIns` for ANY `cpi`/`linked`. -/
+theorem ops345_linked_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
     (S : LocalTxSetup c ms sg ix pid) (hIx : 0 < ix.size)
     (hOp : byteArrayRead ix 0 = 3 ∨ byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5) :
-    insCpiOk c pid ms sg ix cpi = insOk c pid ms sg ix ∧
-    (runInsCpi c pid ms sg ix cpi).accts = (runIns c pid ms sg ix).accts := by
-  have hSwS0 : swapCpi cpi [] (serializeTx c ms sg ix pid) =
-      serializeTxWithCpi c ms sg ix pid cpi := rfl
+    insCpiOkL c pid ms sg ix cpi linked = insOk c pid ms sg ix ∧
+    (runInsCpiL c pid ms sg ix cpi linked).accts = (runIns c pid ms sg ix).accts := by
+  let sL : SvmState := { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := linked }
+  have hSwS0 : swapCpi cpi linked (serializeTx c ms sg ix pid) = sL := rfl
   have hDisp (s : SvmState)
       (hv : ValidSerializedInput s ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size))
       (op : UInt8) (hByte : s.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = op) :
@@ -270,32 +270,38 @@ theorem ops345_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 := by
     have hB := S.ixByte 0 hIx
     simpa only [TxBuilderAuto.ixSlice, TxSlotBundle.specs, TxSlotBundle.sPre, UInt64.toNat_zero] using hB
-  have hOpC : (serializeTxWithCpi c ms sg ix pid cpi).readU8
+  have hOpC : sL.readU8
       (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 := hOp0
   have hSw : ∀ (m : SolanaM Unit), SwapCpiFree m →
-      InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) =
-        m (serializeTxWithCpi c ms sg ix pid cpi) →
+      InsuranceModule.dispatch ACC_MEM_LO sL = m sL →
       InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
         m (serializeTx c ms sg ix pid) →
-      insCpiOk c pid ms sg ix cpi = insOk c pid ms sg ix ∧
-      (runInsCpi c pid ms sg ix cpi).accts = (runIns c pid ms sg ix).accts := by
+      insCpiOkL c pid ms sg ix cpi linked = insOk c pid ms sg ix ∧
+      (runInsCpiL c pid ms sg ix cpi linked).accts = (runIns c pid ms sg ix).accts := by
     intro m hm hDC hD0
-    unfold insCpiOk insOk runInsCpi runIns executeChainTxnWithCpi executeChainTxn
+    unfold insCpiOkL insOk runInsCpiL runIns executeChainTxn
     dsimp only
+    change Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO sL) = _ ∧
+      (match InsuranceModule.dispatch ACC_MEM_LO sL with
+        | .ok () sPost => commitTx c ms sg sPost
+        | .err _ _ => c).accts = _
     rw [hDC, hD0]
     cases hRes : m (serializeTx c ms sg ix pid) with
     | err e s' =>
-      have hC := hm.err cpi [] hRes
+      have hC := hm.err cpi linked hRes
       rw [hSwS0] at hC
       rw [hC]
       exact ⟨rfl, rfl⟩
     | ok u s' =>
-      have hC := hm.ok cpi [] hRes
+      have hC := hm.ok cpi linked hRes
       rw [hSwS0] at hC
       rw [hC]
       refine ⟨rfl, ?_⟩
-      exact congrArg Chain.accts (commitTx_eq_of_mem_eq c ms sg (s1 := swapCpi cpi [] s') (s2 := s') rfl)
-  have hC0 := hDisp _ (S.bounds.valid_input_withCpi pid cpi) _ hOpC
+      exact congrArg Chain.accts (commitTx_eq_of_mem_eq c ms sg (s1 := swapCpi cpi linked s') (s2 := s') rfl)
+  have hValidL : ValidSerializedInput sL ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
+    validSerializedInput_of_mem_eq (s1 := serializeTx c ms sg ix pid) (s2 := sL) rfl
+      (S.bounds.valid_input pid)
+  have hC0 := hDisp sL hValidL _ hOpC
   have hD0 := hDisp _ (S.bounds.valid_input pid) _ hOp0
   rcases hOp with h3 | h4 | h5
   · rw [h3] at hC0 hD0
@@ -304,6 +310,21 @@ theorem ops345_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     exact hSw (handleRequestWithdraw ACC_MEM_LO) (sw_op4 ACC_MEM_LO) hC0 hD0
   · rw [h5] at hC0 hD0
     exact hSw (handleCancelWithdraw ACC_MEM_LO) (sw_op5 ACC_MEM_LO) hC0 hD0
+
+/-- Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), and 5 (`CancelWithdraw`) make ZERO CPI calls:
+    `insCpiOk` and `runInsCpi` agree identically with `insOk` and `runIns` for ANY `cpi`. -/
+theorem ops345_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
+    (S : LocalTxSetup c ms sg ix pid) (hIx : 0 < ix.size)
+    (hOp : byteArrayRead ix 0 = 3 ∨ byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5) :
+    insCpiOk c pid ms sg ix cpi = insOk c pid ms sg ix ∧
+    (runInsCpi c pid ms sg ix cpi).accts = (runIns c pid ms sg ix).accts := by
+  have h := ops345_linked_cpi_agnostic (cpi := cpi) (linked := []) S hIx hOp
+  have hEq : { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := [] } =
+      serializeTxWithCpi c ms sg ix pid cpi := rfl
+  unfold insCpiOkL runInsCpiL at h
+  rw [hEq] at h
+  exact h
 
 /-! ### Part 2: Reusable Direct-Mode CPI Slot Frame Invariant -/
 
