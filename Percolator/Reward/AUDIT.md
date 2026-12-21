@@ -12,8 +12,10 @@ An auditor only needs to read **the small Audit/ABI surface** (zero `Percolator.
 1. **`Percolator/Reward/Audit/Reward.lean`** (with shared readers in
    **`Percolator/Reward/Audit/RewardBase.lean`**, Op 0 / Op 2 specs in
    **`Percolator/Reward/Audit/RewardInitBid.lean`**, and forward liveness + reachable-state
-   `Genesis` ledger specs in **`Percolator/Reward/Audit/RewardLiveness.lean`**) — all **13 formal
-   promises + 13 paired non-vacuity witnesses** stated directly over the REAL compiled
+   `Genesis` ledger specs in **`Percolator/Reward/Audit/RewardLiveness.lean`**) — all **14 formal
+   promises + 13 paired non-vacuity witnesses** (with `RewardLedgerReachableNV` witnessing both
+   `RewardLedgerReachable` and `ReachableClaimQuoteForwardLiveness` on a connected 5-step
+   Genesis-to-Claim lifecycle) stated directly over the REAL compiled
    `Percolator.RewardModule.dispatch` covering **all 5 opcodes (`Op 0`–`Op 4`)** with **zero
    `Percolator.Core` imports**.
 2. **`Percolator/Reward/CrossAudit.lean`** (kept strictly outside `Percolator/Reward/Audit/` and
@@ -21,12 +23,13 @@ An auditor only needs to read **the small Audit/ABI surface** (zero `Percolator.
    contract (`FeeFundedStartEpochViaCore` + `FeeFundedStartEpochViaCoreNV`) composing
    `RewardModule` Op 1 (`StartEpoch`) and `RewardLedger` with `Percolator.Core`'s Audit contract
    (`ClaimRewardBooksAndAuth`, Op 21 `ClaimReward`), including a concrete 2-level linked CPI
-   witness (`RewardModule.dispatch` -> `Percolator.Core.dispatch` -> SPL Token v1 `TransferChecked`).
+   witness (`RewardModule.dispatch` -> `Percolator.Core.dispatch` -> SPL Token v1 `TransferChecked`)
+   that also satisfies `RewardFundedStartStep`.
 3. **`Percolator/Reward/Abi/Reward.lean`** — concrete canonical accounts and 16 real
    `Percolator.RewardModule.entrypoint` `#guard` checks covering all 5 opcodes (`Op 0`–`Op 4`).
-4. **This file (`Percolator/Reward/AUDIT.md`)** — plain-English map of all 13 local promises,
-   the Core <-> Reward cross-program promise, all 14 paired witnesses, trust assumptions, and
-   what is explicitly NOT audited.
+4. **This file (`Percolator/Reward/AUDIT.md`)** — plain-English map of all 14 local promises,
+   the Core <-> Reward cross-program promise, all 14 witnesses, trust assumptions, and what is
+   explicitly NOT audited.
 
 ---
 
@@ -69,7 +72,7 @@ lake build --wfail Percolator.Reward.Audit.Reward \
 
 ## Audited Promises (`Percolator/Reward/Audit/{Reward,RewardInitBid,RewardLiveness}.lean`)
 
-All **13 local promises** and **13 paired non-vacuity witnesses** across **all 5 opcodes
+All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5 opcodes
 (`Op 0`–`Op 4`)** are bundled into the single top-level contract `RewardPromises` and proved by
 `Percolator.Reward.Proofs.reward_complete` (with zero `Percolator.Core` imports in
 `Percolator/Reward/Audit/`).
@@ -241,7 +244,7 @@ All **13 local promises** and **13 paired non-vacuity witnesses** across **all 5
 - **What it guarantees:** Universal (`∀`) forward liveness over REAL compiled
   `Percolator.RewardModule.dispatch` + `defaultCpiHandler` at `c.slot ≥ endSlot` for **both**
   `burnMode = 0` (Burn) and `burnMode = 1` (Sink): from pre-state facts (`LocalTxSetup`,
-  `RewardSplLive`, `SettlePreReady`, valid off-curve `rewAuthPda`, initialized classic SPL v1
+  `RewardLive`, `SettlePreReady`, valid off-curve `rewAuthPda`, initialized classic SPL v1
   `targetEscrow`/`targetMint` and `burnSinkTok`, and sufficient escrow/supply or sink headroom),
   `SettleEpoch` **succeeds** (`rewardOk = true`), settles the epoch with exact `quotePaid =
   epochQuotePaidNat`, updates `rolloverQuote` / `pendingClaims` / `activeQuote = 0`, executes the
@@ -254,28 +257,55 @@ All **13 local promises** and **13 paired non-vacuity witnesses** across **all 5
 - **Witness:** `ClaimQuoteForwardLivenessNV` (`claimQuoteForwardLivenessNV_proved`)
 - **What it guarantees:** Universal (`∀`) forward liveness over REAL compiled
   `Percolator.RewardModule.dispatch` + `defaultCpiHandler`: given a settled epoch, a matching
-  live receipt, bidder signature, classic SPL v1 `quoteVault`/`bidderQuoteTok`/`quoteMint`, and
-  the ledger headroom (`SPL(quoteVault) ≥ active + rollover + pending`, `claimedQuote + pay ≤
-  quotePaid`, `quotePaid - claimedQuote ≤ pendingClaims`, overflow-free rent refund and
-  `dstTok` credit), `ClaimQuote` **succeeds** (`rewardOk = true`), pays **exactly**
-  `batchPayoutNat` from `quoteVault` to `bidderQuoteTok`, updates `claimedBids`/`claimedQuote`/
-  `pendingClaims`/`rolloverQuote`, reaps the receipt (`accts rec = none`) with 100% rent refund,
-  and preserves an exact 6-account frame. The paired witness exercises a concrete `pay > 0` claim.
+  live receipt, bidder signature, `LocalTxSetup`, `RewardLive`, classic SPL v1
+  `quoteVault`/`bidderQuoteTok`/`quoteMint` (when `pay > 0`), and the exact ledger and overflow
+  headroom (`SPL(quoteVault) ≥ active + rollover + pending`, `claimedBids + bidAmount ≤ totalBids`,
+  `claimedQuote + pay ≤ quotePaid`, `quotePaid - claimedQuote ≤ pendingClaims`,
+  `totalBids + virtBids < 2^64`, `rolloverQuote + dust < 2^64`, `bidder.lamports + rec.lamports <
+  2^64`, and `dstTok.splAmount + pay < 2^64` when `pay > 0`), `ClaimQuote` **succeeds**
+  (`rewardOk = true`), pays **exactly** `batchPayoutNat` from `quoteVault` to `bidderQuoteTok`,
+  updates `claimedBids`/`claimedQuote`/`pendingClaims`/`rolloverQuote`, reaps the receipt
+  (`accts rec = none`) with 100% rent refund, and preserves an exact 6-account frame. The paired
+  witness exercises a concrete `pay > 0` claim.
 
 ### 13. `RewardLedgerReachable` (`Genesis` from `InitReward` Across All Ops)
 - **Theorem:** `Percolator.Reward.Proofs.rewardLedgerReachable_proved`
 - **Witness:** `RewardLedgerReachableNV` (`rewardLedgerReachableNV_proved`)
-- **What it guarantees:** Starting from any passing `InitReward` (Op 0) genesis transaction on a
-  clean chain (`FreshRewardReceipts`) and across any finite sequence of passing `StartEpoch`,
-  `SubmitBid`, `SettleEpoch`, and `ClaimQuote` transactions (`RewardReachable`), the global
-  `RewardLedger` invariant holds:
+- **What it guarantees:** `RewardReachable pid cfgKey` is inductively closed under all 4 lifecycle
+  transitions:
+  1. `genesis`: any passing `InitReward` (Op 0) transaction on a clean chain (`FreshRewardReceipts`),
+  2. `advanceSlot`: monotonic slot advancement `{ c with slot := s' }` (`c.slot ≤ s'`),
+  3. `startEpochFunded`: any passing fee-funded Op 1 (`StartEpoch`) CPI step (`RewardFundedStartStep`,
+     discharged concretely by real 2-level linked Core Op 21 -> SPL `TransferChecked` in
+     `FeeFundedStartEpochViaCoreNV`), and
+  4. `step`: any passing `defaultCpiHandler` `RewardModule` Op 1–Op 4 transaction (`RewardOpStep`).
+  Every reachable state satisfies the global `RewardLedger` invariant:
   - `SPL(quoteVault) ≥ activeQuote + rolloverQuote + pendingClaims`,
   - `Σ live receipts = totalBids - claimedBids` for every tracked epoch,
   - `claimedQuote ≤ quotePaid` and `claimedQuote + Σ live payouts ≤ quotePaid` for every settled
     epoch,
   - `Σ_{settled} (quotePaid - claimedQuote) ≤ pendingClaims` and closed-world receipt coverage.
   Furthermore, any settled tracked epoch + live receipt in a `RewardLedger` state directly
-  discharges the budget and vault-solvency premises of `ClaimQuoteForwardLiveness`.
+  discharges the budget, denominator-overflow, and vault-solvency premises of
+  `ClaimQuoteForwardLiveness`.
+
+### 14. `ReachableClaimQuoteForwardLiveness` (Composed Reachable Bidder Exit Liveness)
+- **Theorem:** `Percolator.Reward.Proofs.reachableClaimQuoteForwardLiveness_proved`
+- **Witness:** `RewardLedgerReachableNV` (`rewardLedgerReachableNV_proved`)
+- **What it guarantees:** Composes `RewardLedgerReachable` with `ClaimQuoteForwardLiveness`: from
+  `RewardReachable pid cfg c` (which automatically supplies `RewardLedger`, vault solvency,
+  claimed-bid/claimed-quote/pending headroom, and `totalBids + virtBids < 2^64`) plus local
+  tx/SPL/PDA setup and overflow headroom (`rolloverQuote + dust < 2^64`, `bidder.lamports +
+  rec.lamports < 2^64`, and `dstTok.splAmount + pay < 2^64` when `pay > 0`), `ClaimQuote`
+  **succeeds** (`ClaimQuotePostOk`) with exact `batchPayoutNat` payout, receipt reap, 100% rent
+  refund, and exact 6-account frame.
+- **Connected 5-Step Genesis-to-Claim Witness (`RewardLedgerReachableNV`):** Exercises REAL compiled
+  `Percolator.RewardModule.dispatch` in one connected chain trace from `InitReward` genesis (`c1`,
+  `activeQuote = 0`) -> fee-funded `StartEpoch` (`c2`, `activeQuote = 40_000`, `virtBids = 40_000`,
+  `endSlot = 101`) -> `SubmitBid` (`c3`, `bid = 500 > 0`) -> `advanceSlot 101` (`c4`) ->
+  `SettleEpoch` (`c5`, `totBids = 500 > 0`, `settled = 1`, `quotePaid = 493 > 0`, SPL Burn) ->
+  `ClaimQuote` (`c6`, via `reachableClaimQuoteForwardLiveness_proved`, `pay = 493 > 0`, receipt
+  reaped, 100% rent refund, exact SPL debit/credit, `RewardReachable`, and `RewardLedger`).
 
 ---
 
@@ -284,29 +314,36 @@ All **13 local promises** and **13 paired non-vacuity witnesses** across **all 5
 Kept strictly outside `Percolator/Reward/Audit/` (so `Percolator/Reward/Audit/` retains **zero
 `Percolator.Core` imports**) and proved by `Percolator.Reward.Proofs.rewardCross_complete`:
 
-### 14. `FeeFundedStartEpochViaCore` (Core Op 21 `ClaimReward` <-> Reward Op 1 `StartEpoch`)
+### 15. `FeeFundedStartEpochViaCore` (Core Op 21 `ClaimReward` <-> Reward Op 1 `StartEpoch`)
 - **Theorem:** `Percolator.Reward.Proofs.feeFundedStartEpochViaCore_proved`
 - **Witness:** `FeeFundedStartEpochViaCoreNV` (`feeFundedStartEpochViaCoreNV_proved`)
-- **What it guarantees:**
-  - **Part 1 (Core Audit Contract Preserves & Funds `RewardLedger`):** Composing directly with
-    `Percolator.Core.Audit.ClaimRewardBooksAndAuth`, any passing Core Op 21 (`ClaimReward`) into
-    `cfg.quoteVault` debits `mkt.rewardAccrued`, `dex.totalRewards`, `dex.vaultBalance`, and
-    `dexVault.splAmount` by `amt > 0`, credits `quoteVault.splAmount` by `amt` (overflow-free),
-    preserves `dexSolvent` and `RewardLedger`, and strictly increases `quoteVault` solvency
-    headroom by `amt`.
-  - **Part 2 (Atomic Fee-Funded `StartEpoch` Forward Liveness & Ledger Preservation):** Under any
-    CPI handler satisfying `CoreClaimRewardCpi`, REAL compiled `Percolator.RewardModule.dispatch`
-    Op 1 (`StartEpoch`) succeeds from pre-state facts, pulls `avail = mkt.rewardAccrued > 0` from
-    Core, opens the new epoch (`activeQuote' + rolloverQuote' = rolloverQuote + avail`,
-    `ep'.quotePot = activeQuote' > 0`), reflects Core's debits and SPL credit, and preserves
-    `RewardLedger`.
-  - **Paired 2-Level Linked CPI Witness (`FeeFundedStartEpochViaCoreNV`):** Concrete chain with
-    `rolloverQuote = 0`, `quoteVault.splAmount = 0`, and `mkt.rewardAccrued = 40_000 > 0`,
-    proving **both** standalone real `Percolator.Core.dispatch` Op 21 (`coreOk = true`) **and**
-    real 2-level linked CPI `RewardModule.dispatch` Op 1 (`StartEpoch`) -> `Percolator.Core.dispatch`
-    Op 21 (`ClaimReward`) -> `defaultCpiHandler` SPL Token v1 `TransferChecked`
-    (`rewardLinkedOk = true`), funding `activeQuote' = ep'.quotePot = quoteVault'.splAmount =
-    40_000` purely from Core fees while preserving `RewardLedger` and `dexSolvent`.
+- **What it guarantees (exact scope of each part):**
+  - **Part 1 (Universal Core Op 21 Books/Auth -> `RewardLedger` Funding & Preservation):** Composing
+    directly with `Percolator.Core.Audit.ClaimRewardBooksAndAuth` (`claimRewardBooksAndAuth_proved`),
+    any passing standalone Core Op 21 (`ClaimReward`) into `cfg.quoteVault` — under explicit account
+    separation (`qv, dex, mkt, dexVault ≠ cfgKey`, `dex, mkt, dexVault` disjoint from tracked epochs
+    and live receipts) and post-state non-receipt exclusions (neither `{dex, mkt, dexVault}` nor
+    `qv` becomes a `pid`-owned `MAGIC_BID` receipt for `cfgKey`) — debits `mkt.rewardAccrued`,
+    `dex.totalRewards`, `dex.vaultBalance`, and `dexVault.splAmount` by `amt > 0`, credits
+    `quoteVault.splAmount` by `amt` (overflow-free), preserves `dexSolvent` and `RewardLedger`, and
+    strictly increases `quoteVault` solvency headroom by `amt`.
+  - **Part 2 (Universal Conditional Linked Op 1 Forward Liveness & Ledger Preservation):**
+    Parameterized by any CPI handler `cpi` realizing `CoreClaimRewardCpi`, REAL compiled
+    `Percolator.RewardModule.dispatch` Op 1 (`StartEpoch`) succeeds from `FeeFundedStartPreReady`,
+    pulls `avail = mkt.rewardAccrued > 0` from Core, opens the new epoch (`activeQuote' +
+    rolloverQuote' = rolloverQuote + avail`, `ep'.quotePot = activeQuote' > 0`), reflects Core's
+    debits and SPL credit, and preserves `RewardLedger` (when `epKey, dex, mkt, dexVault` are
+    disjoint from tracked epochs and live receipts).
+  - **Concrete Real 2-Level Linked CPI Discharge (`FeeFundedStartEpochViaCoreNV`, No Stub):**
+    Discharges `CoreClaimRewardCpi` concretely against the real 2-level linked CPI handler
+    `rewardCoreLinkedCpi` (`Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch`
+    Op 21 -> `defaultCpiHandler` SPL Token v1 `TransferChecked`, no stub!) on a chain with
+    `rolloverQuote = 0`, `quoteVault.splAmount = 0`, and `mkt.rewardAccrued = 40_000 > 0`, proving
+    **both** standalone real `Percolator.Core.dispatch` Op 21 (`coreOk = true`) **and** real 2-level
+    linked CPI (`rewardLinkedOk = true`), satisfying `RewardFundedStartStep rewPid cfgKey c c'`
+    (directly feeding `RewardReachable.startEpochFunded`), and funding `activeQuote' = ep'.quotePot
+    = quoteVault'.splAmount = 40_000` purely from Core fees while preserving `RewardLedger` and
+    `dexSolvent`.
 
 ---
 

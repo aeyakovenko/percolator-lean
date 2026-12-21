@@ -10,12 +10,13 @@ import Percolator.Reward.Proofs.RewardSettleFwdNV
 import Percolator.Reward.Proofs.RewardClaimLiveness
 import Percolator.Reward.Proofs.RewardClaimLivenessNV
 import Percolator.Reward.Proofs.RewardLedger
+import Percolator.Reward.Proofs.RewardGenesisLifecycleNV
 
 /-!
 # Percolator.Reward.Proofs.Reward
 
 Thin aggregator exporting `reward_complete : Percolator.Reward.Audit.RewardPromises` (all 5
-opcodes `Op 0`–`Op 4`, 13 universal promises + 13 paired non-vacuity witnesses) and running
+opcodes `Op 0`–`Op 4`, 14 universal promises + 13 paired non-vacuity witnesses) and running
 the kernel-pure hygiene audit over the entire `Percolator.Reward.Proofs.` namespace.
 -/
 namespace Percolator.Reward.Proofs
@@ -44,6 +45,7 @@ theorem reward_complete : Percolator.Reward.Audit.RewardPromises :=
    settleEpochForwardLiveness_proved,
    claimQuoteForwardLiveness_proved,
    rewardLedgerReachable_proved,
+   reachableClaimQuoteForwardLiveness_proved,
    settleEpochForwardLivenessNV_proved,
    claimQuoteForwardLivenessNV_proved,
    rewardLedgerReachableNV_proved⟩

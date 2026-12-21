@@ -1,19 +1,20 @@
 import Percolator.Reward.Audit.RewardLiveness
-import Percolator.Reward.Abi.Reward
 import Percolator.Reward.Proofs.RewardLedgerSteps
 import Percolator.Reward.Proofs.RewardLedgerClaim
+import Percolator.Reward.Proofs.RewardLedgerStartFunded
+import Percolator.Reward.Proofs.RewardClaimLiveness
 
 /-!
 # Percolator.Reward.Proofs.RewardLedger
 
 Op 4 (`ClaimQuote`) preservation, reachable-state ledger induction (`RewardLedgerReachable`),
-and concrete Genesis non-vacuity witness (`RewardLedgerReachableNV`) directly over REAL
-compiled `Percolator.RewardModule.dispatch`.
+and composed reachable-state bidder exit liveness (`ReachableClaimQuoteForwardLiveness`) directly
+over REAL compiled `Percolator.RewardModule.dispatch`. ZERO `Percolator.Core` imports!
 -/
 namespace Percolator.Reward.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Audit Percolator.Reward.Abi
+open Percolator Percolator.RewardModule Percolator.Reward.Audit
 
 private theorem ledgerStrong_step_claim {c c' : Chain} {pid cfgKey : Pubkey}
     {tracked : List TrackedEpoch} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
@@ -545,6 +546,10 @@ private theorem rewardReachable_ledgerStrong {pid cfgKey : Pubkey} {c : Chain}
         rw [hFrame' k hkNeCfg] at hLk
         exact absurd hRCfg (hFresh k r0 hLk hOwn hSz hRMag))⟩,
       ⟨cfg', hCfgLk', hCfgNeQV', hQVSz'⟩⟩⟩
+  | advanceSlot _ _ _ ih => exact ih
+  | startEpochFunded _ hStep ih =>
+    obtain ⟨tracked, hInv⟩ := ih
+    exact ledgerStrong_step_startFunded hInv hStep
   | step _ hStep ih =>
     obtain ⟨tracked, hInv⟩ := ih
     rcases hStep with ⟨ms, sg, ix, S, hLive, hNe2022, hPos, hHead, hOps, hOp2, hOp3, hOk, hC'⟩
@@ -598,42 +603,39 @@ theorem rewardLedgerReachable_proved : RewardLedgerReachable := by
     rw [hPendAtTe] at hPendLe
     exact ⟨hSolv, by omega, by omega, by omega, hTbVb⟩
 
-/-! ### Concrete Genesis Non-Vacuity Witness (`RewardLedgerReachableNV`) -/
+/-! ### Composed Reachable-State Forward `ClaimQuote` Liveness -/
 
-private def ledgerGenesisChain : Chain := WitnessAuto.mkChain 1 initRewardAccts
-private def ledgerGenesisIx : ByteArray := initRewardIx rewBump 0 100 1_000 1_000_000
-
-private theorem ledgerGenesis_bounds :
-    AgaveTxBounds ledgerGenesisChain initRewardMetasAbi [rewCfgKey] ledgerGenesisIx := by
-  refine ⟨by decide, ?_, by decide +kernel⟩
-  intro m hm
-  simp only [initRewardMetasAbi, List.mem_cons, List.not_mem_nil, or_false] at hm
-  rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals decide +kernel
-
-private theorem ledgerGenesis_live : RewardLive ledgerGenesisChain initRewardMetasAbi :=
-  rewardLive_of_mkChain (by decide)
-
-private theorem ledgerGenesis_ok :
-    rewardOk ledgerGenesisChain rewPid initRewardMetasAbi [rewCfgKey] ledgerGenesisIx = true := by
-  decide +kernel
-
-private theorem ledgerGenesis_fresh : FreshRewardReceipts ledgerGenesisChain rewPid rewCfgKey := by
-  intro k r0 hLk _ hSz _ _
-  unfold ledgerGenesisChain WitnessAuto.mkChain at hLk
-  dsimp only at hLk
-  have hMem : r0 ∈ initRewardAccts := List.mem_of_find?_eq_some hLk
-  simp only [initRewardAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals exact absurd hSz (by decide +kernel)
-
-theorem rewardLedgerReachableNV_proved : RewardLedgerReachableNV := by
-  have hReach : RewardReachable rewPid rewCfgKey
-      (runReward ledgerGenesisChain rewPid initRewardMetasAbi [rewCfgKey] ledgerGenesisIx) :=
-    RewardReachable.genesis ledgerGenesisChain initRewardMetasAbi [rewCfgKey] ledgerGenesisIx
-      ledgerGenesis_bounds ledgerGenesis_live (by decide) (by decide) rfl
-      ledgerGenesis_fresh ledgerGenesis_ok
-  obtain ⟨tracked, hLed⟩ := rewardLedgerReachable_proved.1 rewPid rewCfgKey _ hReach
-  exact ⟨rewPid, rewCfgKey, _, tracked, hReach, hLed⟩
+theorem reachableClaimQuoteForwardLiveness_proved : ReachableClaimQuoteForwardLiveness := by
+  intro c pid cfg ep rec bidder auth qVault dstTok qMint cfg0 ep0 rec0 bid0 v0 dst0 m0
+  intro ms pay dust hReach S hLive hAc hPre hHeadroom hPosPre
+  rcases hAc with ⟨hCfg0, hEp0, hRec0, hBid0, hV0, hDst0, hM0⟩
+  rcases hPre with ⟨hCfgLam, hEpLam, hBidLam, hRecOwn, hRecSz, hRMag, hRCfg, hREp, hRBid,
+    hSet1, hQV, hQM, hM0Own, hV0Own⟩
+  obtain ⟨tracked, hLed⟩ := rewardLedgerReachable_proved.1 pid cfg c hReach
+  rcases hLed with ⟨cfg0', hCfg0', hCfgOwn, hCfgSz, hMag0, hBm0, hMin0, hRLo, hRHi, hQVNeTE,
+    hSolv0, hNdEp, hCfgNotEp, hQVNotEp, hNotRec, hEpOk, hActEx, hPendSum, hCov⟩
+  cases hCfg0.symm.trans hCfg0'
+  obtain ⟨te, hTeIn, hTeEp, hRecIn⟩ := hCov rec rec0 hRec0 hRecOwn hRecSz hRMag hRCfg
+  have hTeEpEq : te.epKey = ep := hTeEp.trans hREp
+  obtain ⟨ep0', hEp0', hEpOwn, hEpSz, hEpMag, hEpCfg, _, _, _, _, hRecs, _⟩ := hEpOk te hTeIn
+  have hEp0Te : c.accts te.epKey = some ep0 := hTeEpEq.symm ▸ hEp0
+  cases hEp0'.symm.trans hEp0Te
+  obtain ⟨rec0', hRec0', _, _, _, _, _, hRId⟩ := hRecs rec hRecIn
+  cases hRec0'.symm.trans hRec0
+  have hLedFull : RewardLedger c pid cfg tracked :=
+    ⟨cfg0, hCfg0, hCfgOwn, hCfgSz, hMag0, hBm0, hMin0, hRLo, hRHi, hQVNeTE,
+      hSolv0, hNdEp, hCfgNotEp, hQVNotEp, hNotRec, hEpOk, hActEx, hPendSum, hCov⟩
+  obtain ⟨hSolv, hCbLe, hCqLe, hPendGe, hTbVb⟩ :=
+    rewardLedgerReachable_proved.2 pid cfg c tracked te rec cfg0 ep0 rec0
+      hLedFull hTeIn hRecIn hCfg0 hEp0Te hRec0 hSet1
+  rw [← hQV, acctOrEmpty_of_some hV0] at hSolv
+  exact claimQuoteForwardLiveness_proved c pid cfg ep rec bidder auth qVault dstTok qMint
+    cfg0 ep0 rec0 bid0 v0 dst0 m0 S hLive
+    ⟨hCfg0, hEp0, hRec0, hBid0, hV0, hDst0, hM0⟩
+    ⟨hCfgOwn, hCfgSz, hCfgLam, hEpOwn, hEpSz, hEpLam, hRecOwn, hRecSz, hBidLam⟩
+    ⟨hMag0, hEpMag, hEpCfg, hSet1, hRMag, hRCfg, hREp, hRBid, hRId, hQV, hQM⟩
+    ⟨hM0Own, hV0Own⟩
+    ⟨hSolv, hCbLe, hCqLe, hPendGe, hHeadroom.1, hHeadroom.2, hTbVb⟩
+    hPosPre
 
 end Percolator.Reward.Proofs

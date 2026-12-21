@@ -15,26 +15,30 @@ Kept strictly outside `Percolator/Reward/Audit/` (and NEVER imported by
 
 ## Promises & Witnesses
 1. **`FeeFundedStartEpochViaCore`:**
-   - **Part 1 (Core-Audit Fee Claim Preserves & Funds `RewardLedger`):** Composing directly with
-     `Percolator.Core.Audit.ClaimRewardBooksAndAuth`, any passing Core Op 21 (`ClaimReward`) into
-     `cfg.quoteVault` debits `mkt.rewardAccrued`, `dex.totalRewards`, `dex.vaultBalance`, and
-     `dexVault.splAmount` by `amt > 0`, credits `quoteVault.splAmount` by `amt` (overflow-free),
+   - **Part 1 (Universal Core Op 21 Books/Auth -> `RewardLedger` Funding & Preservation):** Composing
+     directly with `Percolator.Core.Audit.ClaimRewardBooksAndAuth` (`claimRewardBooksAndAuth_proved`),
+     any passing standalone Core Op 21 (`ClaimReward`) into `cfg.quoteVault` (under explicit account
+     separation from `cfgKey`/tracked epochs/tracked receipts and post-state non-receipt exclusions on
+     `{dex, mkt, dexVault, qv}`) debits `mkt.rewardAccrued`, `dex.totalRewards`, `dex.vaultBalance`,
+     and `dexVault.splAmount` by `amt > 0`, credits `quoteVault.splAmount` by `amt` (overflow-free),
      preserves `dexSolvent` and `RewardLedger`, and strictly increases `quoteVault` solvency
      headroom by `amt`.
-   - **Part 2 (Atomic Fee-Funded `StartEpoch` Forward Liveness & Ledger Preservation):** Under any
-     CPI handler realizing Core's `ClaimRewardBooksAndAuth` contract (`CoreClaimRewardCpi`), real
-     compiled `Percolator.RewardModule.dispatch` Op 1 (`StartEpoch`) succeeds from pre-state facts,
-     pulls `pulled = availMkt > 0` from Core, opens the epoch (`activeQuote' + rolloverQuote' =
+   - **Part 2 (Universal Conditional Linked Op 1 Forward Liveness & Ledger Preservation):**
+     Parameterized by any CPI handler `cpi` realizing `CoreClaimRewardCpi`, real compiled
+     `Percolator.RewardModule.dispatch` Op 1 (`StartEpoch`) succeeds from `FeeFundedStartPreReady`,
+     pulls `pulled = availMkt > 0`, opens the epoch (`activeQuote' + rolloverQuote' =
      rolloverQuote + availMkt`, `ep'.quotePot = activeQuote'`, `0 < activeQuote'`), reflects Core's
      post-state (`mkt'.rewardAccrued = 0`, `dex`, `dexVault`, `quoteVault`), and preserves
-     `RewardLedger`.
-2. **`FeeFundedStartEpochViaCoreNV`:** Concrete outer-existential (`∃`) witness over a chain with
-   `rolloverQuote = 0`, `quoteVault.splAmount = 0`, and `mkt.rewardAccrued > 0`, proving BOTH
-   standalone real `Percolator.Core.dispatch` Op 21 (`coreOk = true`) AND real 2-level linked CPI
-   `RewardModule.dispatch` Op 1 (`StartEpoch`) -> `Percolator.Core.dispatch` Op 21 (`ClaimReward`)
-   -> `defaultCpiHandler` SPL Token v1 `TransferChecked` (`rewardLinkedOk = true`), funding
-   `activeQuote' = ep'.quotePot = quoteVault'.splAmount > 0` purely from Core fees while preserving
-   `RewardLedger` and `dexSolvent`.
+     `RewardLedger` (assuming `epKey, dex, mkt, dexVault` are distinct from tracked epochs/receipts).
+2. **`FeeFundedStartEpochViaCoreNV` (Real 2-Level Linked CPI Discharge, No Stub):** Concrete
+   outer-existential (`∃`) witness over a chain with `rolloverQuote = 0`, `quoteVault.splAmount = 0`,
+   and `mkt.rewardAccrued > 0`, concretely discharging `CoreClaimRewardCpi` against the real 2-level
+   linked CPI handler `rewardCoreLinkedCpi` (`Percolator.RewardModule.dispatch` Op 1 ->
+   `Percolator.Core.dispatch` Op 21 -> `defaultCpiHandler` SPL Token v1 `TransferChecked`, no stub!),
+   witnessing BOTH standalone Core Op 21 (`coreOk = true`) AND linked Op 1 (`rewardLinkedOk = true`),
+   satisfying `RewardFundedStartStep rewPid cfgKey c c'` (feeding `RewardReachable.startEpochFunded`),
+   and funding `activeQuote' = ep'.quotePot = quoteVault'.splAmount > 0` purely from Core fees while
+   preserving `RewardLedger` and `dexSolvent`.
 -/
 namespace Percolator.Reward.CrossAudit
 
@@ -225,14 +229,17 @@ def FeeFundedStartPreReady (c : Chain) (rewPid corePid cfgKey epKey dex mkt rewA
 /-! ### Cross-Program Promises & Non-Vacuity Witness -/
 
 /-- Universal Core <-> Reward fee-funded `StartEpoch` composition promise:
-    1. **Core-Audit Fee Claim -> `RewardLedger` Funding & Preservation:** Composing directly with
-       `Percolator.Core.Audit.ClaimRewardBooksAndAuth`, any passing Core Op 21 (`ClaimReward`) into
-       `cfg.quoteVault` debits `mkt.rewardAccrued`, `dex.totalRewards`, `dex.vaultBalance`, and
-       `dexVault.splAmount` by `amt > 0`, credits `quoteVault.splAmount` by `amt` (no overflow),
-       preserves `dexSolvent` and `RewardLedger`, and strictly increases `quoteVault` solvency
-       headroom by `amt`.
-    2. **Atomic Fee-Funded `StartEpoch` Forward Liveness & Ledger Preservation:** Under any
-       `cpi` realizing `CoreClaimRewardCpi`, real compiled `Percolator.RewardModule.dispatch` Op 1
+    1. **Universal Core Op 21 Books/Auth -> `RewardLedger` Funding & Preservation:** Composing
+       directly with `Percolator.Core.Audit.ClaimRewardBooksAndAuth`, any passing standalone Core
+       Op 21 (`ClaimReward`) into `cfg.quoteVault` (under account separation from `cfgKey`/tracked
+       epochs/receipts and post-state non-receipt exclusions on `{dex, mkt, dexVault, qv}`) debits
+       `mkt.rewardAccrued`, `dex.totalRewards`, `dex.vaultBalance`, and `dexVault.splAmount` by
+       `amt > 0`, credits `quoteVault.splAmount` by `amt` (no overflow), preserves `dexSolvent`
+       and `RewardLedger`, and strictly increases `quoteVault` solvency headroom by `amt`.
+    2. **Universal Conditional Linked Op 1 Forward Liveness & Ledger Preservation:** Parameterized
+       by any `cpi` realizing `CoreClaimRewardCpi` (concretely discharged against real 2-level
+       linked `Percolator.Core.dispatch` Op 21 -> SPL `TransferChecked` in
+       `FeeFundedStartEpochViaCoreNV`), real compiled `Percolator.RewardModule.dispatch` Op 1
        (`StartEpoch`) succeeds from `FeeFundedStartPreReady`, pulls `pulled = availMkt > 0`, opens
        the epoch (`0 < activeQuote'`, `activeQuote' + rolloverQuote' = rolloverQuote + availMkt`,
        `ep'.quotePot = activeQuote'`, `ep'.settled = 0`), reflects Core's post-state on `dex`,
@@ -355,6 +362,7 @@ def FeeFundedStartEpochViaCoreNV : Prop :=
     dexSolvent (Dex.readBytes dex'.data) ∧
     dv'.splAmount = dv0.splAmount - avail ∧
     qv'.splAmount = avail ∧
+    RewardFundedStartStep rewPid cfgKey c c' ∧
     RewardLedger c' rewPid cfgKey [⟨epKey, []⟩]
 
 /-- Master cross-program Core <-> Reward promise bundle. -/

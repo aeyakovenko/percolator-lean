@@ -247,7 +247,11 @@ theorem settleEpoch_ledger_step {c : Chain} {pid cfgKey : Pubkey} {ms : List TxA
       (∀ k a', k ≠ cfgKey → k ≠ epKey →
         (runReward c pid ms sg ix).accts k = some a' →
         a'.data.size ≠ 82 → a'.data.size ≠ 165 →
-        (runReward c pid ms sg ix).accts k = c.accts k) := by
+        (runReward c pid ms sg ix).accts k = c.accts k) ∧
+      (cfg'.lamports = cfg0.lamports ∧ ep'.lamports = (c.acctOrEmpty epKey).lamports ∧
+        rewPdaBump cfg'.data = rewPdaBump cfg0.data ∧
+        rewQuoteDecimals cfg'.data = rewQuoteDecimals cfg0.data ∧
+        rewQuoteMint cfg'.data = rewQuoteMint cfg0.data) := by
   obtain ⟨sPost, hDisp⟩ := rewardOk_iff_ok.mp hOk
   have hCommitEq := runReward_of_ok hDisp
   obtain ⟨hLen6, hSz0, hSz1, hWr0, hWr1, hEscK, sMid, qp, hSpMid, hZeroFr, hMode0Fr, hMode1Fr, hTail⟩ :=
@@ -860,7 +864,64 @@ theorem settleEpoch_ledger_step {c : Chain} {pid cfgKey : Pubkey} {ms : List TxA
     hCommitEq ▸ hFrameAll.1,
     fun k hk0 hk1 hs => hCommitEq ▸ hFrameAll.2.1 k hk0 hk1 hs,
     fun k a' hk0 hk1 hLk h82 h165 =>
-      hCommitEq ▸ hFrameAll.2.2 k a' hk0 hk1 (hCommitEq ▸ hLk) h82 h165⟩
+      hCommitEq ▸ hFrameAll.2.2 k a' hk0 hk1 (hCommitEq ▸ hLk) h82 h165,
+    ⟨by
+       have hL0 := rb0.lamports_eq_read
+       have hI0 := S.slots.slot_info (S.nonDup ⟨0, by omega⟩)
+       dsimp only at hI0
+       have hO72 : (S.slots.slotPtr 0 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 0).toNat + 72 :=
+         u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+       have hEq : sPost.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) =
+           S.slots.sPre.readU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) :=
+         readU64_eq_of_memEqRange (by omega) fun x hx =>
+           (hHdr01 ⟨0, by omega⟩ (Or.inl rfl) x (by
+             unfold inSpan at hx ⊢
+             dsimp only
+             have : (8 : UInt64).toNat = 8 := rfl
+             have : (88 : UInt64).toNat = 88 := rfl
+             omega)).symm
+       rw [hCfgEq', ← hK0, hL0, hEq, (S.facts 0 (by omega)).lamports, hA0],
+     by
+       have hL1 := rb1.lamports_eq_read
+       have hI1 := S.slots.slot_info (S.nonDup ⟨1, by omega⟩)
+       dsimp only at hI1
+       have hO72 : (S.slots.slotPtr 1 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 1).toNat + 72 :=
+         u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+       have hEq : sPost.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) =
+           S.slots.sPre.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) :=
+         readU64_eq_of_memEqRange (by omega) fun x hx =>
+           (hHdr01 ⟨1, by omega⟩ (Or.inr rfl) x (by
+             unfold inSpan at hx ⊢
+             dsimp only
+             have : (8 : UInt64).toNat = 8 := rfl
+             have : (88 : UInt64).toNat = 88 := rfl
+             omega)).symm
+       rw [hEpEq', ← hK1, hL1, hEq, (S.facts 1 (by omega)).lamports]
+       rfl,
+     by
+       have hRb : rewPdaBump cfg'.data = sPost.readU8 (dataPtr (S.slots.slotPtr 0) + RewOff.pdaBump) := by
+         rw [hCfgEq', ← hK0]
+         exact slot_readU8_of_readback rb0 (by
+           rw [hSz0]
+           decide)
+       have hPre := (S.facts 0 (by omega)).readU8 RewOff.pdaBump (by
+         rw [hSz0]
+         decide)
+       rw [hA0] at hPre
+       exact hRb.trans ((hCfgKeepByte 4 (by decide)).trans hPre),
+     by
+       have hRb : rewQuoteDecimals cfg'.data =
+           sPost.readU8 (dataPtr (S.slots.slotPtr 0) + RewOff.quoteDecimals) := by
+         rw [hCfgEq', ← hK0]
+         exact slot_readU8_of_readback rb0 (by
+           rw [hSz0]
+           decide)
+       have hPre := (S.facts 0 (by omega)).readU8 RewOff.quoteDecimals (by
+         rw [hSz0]
+         decide)
+       rw [hA0] at hPre
+       exact hRb.trans ((hCfgKeepByte 6 (by decide)).trans hPre),
+     hCfgKeepPk RewOff.quoteMint (by decide)⟩⟩
   · have hRb : rewMagic cfg'.data = sPost.readU32 (dataPtr (S.slots.slotPtr 0) + RewOff.magic) := by
       rw [hCfgEq', ← hK0]
       exact slot_readU32_of_readback rb0 (by

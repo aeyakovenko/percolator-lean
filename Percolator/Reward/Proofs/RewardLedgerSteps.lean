@@ -327,7 +327,7 @@ theorem ledgerStrong_step_bid {c c' : Chain} {pid cfgKey : Pubkey} {tracked : Li
     hActPos, hEpKeyEq, hEpSet0, hSrcSz0, hEscSz0, hRecPre, hRecOwnPre, hRecSzPre,
     hEpLk', hRecLk', hEpOwn', hEpSz', hEpMag', hEpCfg', hEpSet', hEpId', hEpQp', hEpVb',
     hEpCb', hEpCq', hEpTb', hTbVbLt', hRecOwn', hRecSz', hRMag', hRCfg', hREp', hRId', hRAmt', hRANW,
-    hSrcPost165, hEscPost165, hFrame⟩ :=
+    hSrcPost165, hEscPost165, hFrame, _⟩ :=
     submitBid_ledger_step S hLive hNe2022 hPos hOp hHead hSrcNeQV hOk
   rw [acctOrEmpty_of_some hCfg0] at hSrcNeQV' hEscEq hActPos hEpKeyEq
   have hCfgUnch : (runReward c pid ms sg ix).accts cfgKey = some cfg0 :=
@@ -651,7 +651,7 @@ theorem ledgerStrong_step_settle {c c' : Chain} {pid cfgKey : Pubkey} {tracked :
   obtain ⟨epKey, cfg', ep', hNeCfgEp, hEpKeyEq, hActPos, hSet0, hCfgLk', hEpLk',
     hCfgOwn', hCfgSz', hMag', hBm', hMin', hQV', hTE', hAct0', hRLo', hRHi',
     hQpEq, hQpLe, hRollEq, hPendEq, hEpOwn', hEpSz', hEpMag', hEpCfg', hEpSet', hEpId',
-    hEpQp', hEpVb', hEpTb', hEpCb', hEpCq', hQVUnch, hFramePre, hFramePost⟩ :=
+    hEpQp', hEpVb', hEpTb', hEpCb', hEpCq', hQVUnch, hFramePre, hFramePost, _⟩ :=
     settleEpoch_ledger_step S hLive hNe2022 hPos hOp hHead hNe4 hNe6 hOk hCfg0 hCfgOwn hCfgSz
       hRLo hRHi hQVNeTE hCfgNeQV hActEpNeQV
   obtain ⟨teAct, hTeActIn, hTeActKey, _⟩ := hActEx hActPos

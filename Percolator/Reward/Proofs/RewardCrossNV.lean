@@ -416,6 +416,39 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
     have h1 := UInt64.le_iff_toNat_le.mp hTrGe
     have h2 := UInt64.le_iff_toNat_le.mp hVbGe
     omega
+  have hFundedStep : RewardFundedStartStep rewPid rewCfgKey c
+      (runRewardLinked c rewPid abiVaultPid ms [] startEpochIx cpi) := by
+    obtain ⟨_, _, _, hDexLk0, hMktLk0, hDvLk0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      hDexO, _, _, hMktO, _, _, _, _, _, _, _, _, _, hDvO, _⟩ := hPre
+    refine ⟨ms, startEpochIx, cpi, [pubkeyToBytes abiVaultPid], by decide, S, hLive,
+      by decide, by decide, rfl, rfl, ?_, ⟨qv', hC'Eq ▸ rb.hQvLk, rb.hQvSz⟩, hOkTrue, rfl⟩
+    have hDexLk' := hC'Eq ▸ rb.hDexLk
+    have hMktLk' := hC'Eq ▸ rb.hMktLk
+    have hDvLk' := hC'Eq ▸ rb.hDvLk
+    intro i hi hLt
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
+    rcases hi with rfl | rfl | rfl
+    · have hK : ms[2].key = abiDexKey := rfl
+      rw [hK, Chain.acctOrEmpty, hDexLk0, Chain.acctOrEmpty, hDexLk']
+      exact ⟨by
+        rw [hDexO]
+        decide, by
+        rw [rb.hDexOwn, hDexO]
+        decide⟩
+    · have hK : ms[3].key = abiWMktKey := rfl
+      rw [hK, Chain.acctOrEmpty, hMktLk0, Chain.acctOrEmpty, hMktLk']
+      exact ⟨by
+        rw [hMktO]
+        decide, by
+        rw [rb.hMktOwn, hMktO]
+        decide⟩
+    · have hK : ms[6].key = abiVaultKey := rfl
+      rw [hK, Chain.acctOrEmpty, hDvLk0, Chain.acctOrEmpty, hDvLk']
+      exact ⟨by
+        rw [hDvO]
+        decide, by
+        rw [rb.hDvOwn, hDvO]
+        decide⟩
   refine ⟨c, rewPid, abiVaultPid, rewCfgKey, rewEpochKey, abiDexKey, abiWMktKey, rewAuthKey,
     abiWMintKey, abiVaultKey, rewQuoteVaultKey, cfg0, ep0, dex0, mkt0,
     dv0, qv0, cfg', ep', dex', mkt', dv', qv',
@@ -431,6 +464,7 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
     rb.hMktRew, rb.hDexTr, rb.hDexVb, hSolv', rb.hDvSpl,
     rb.hQvSpl.trans (by
       rw [hQv0, UInt64.zero_add]),
+    hFundedStep,
     hC'Eq ▸ hLed'⟩
 
 /-- Master concrete non-vacuity witness for `FeeFundedStartEpochViaCore`. -/

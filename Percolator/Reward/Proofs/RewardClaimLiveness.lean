@@ -440,7 +440,7 @@ theorem claimQuoteForwardLiveness_proved : ClaimQuoteForwardLiveness := by
       have h1 := hBounds.1
       have h2 := hBounds.2.2.1
       have h3 := hBounds.2.2.2.1
-      dsimp only [pay, qPot, bidAmt, totBids, virtBids] at h2 ⊢
+      dsimp only [claimPayU64, pay, qPot, bidAmt, totBids, virtBids] at h2 ⊢
       omega)
     have hEffI := claim_eff_transport S hA5 hA6 hA7 hSrcR hMintR hDstR hDebit hCredit hEqEff hMemEff
     have hRoomEff : StackRoom sEff 449 :=
@@ -912,6 +912,7 @@ theorem claimQuoteForwardLiveness_proved : ClaimQuoteForwardLiveness := by
         · exact fun hEq => h3 hEq.symm
         · exact fun hEq => h5 hEq.symm
         · exact fun hEq => h6 hEq.symm
+    dsimp only [ClaimQuotePostOk, claimPayU64, claimDustU64]
     rw [hRunC]
     exact ⟨hOk, hCommon.1, hCommon.2, fun _ => ⟨v', dst', hVC, hDstC, hVBal, hDstBal, hFrame⟩,
       fun h0 => absurd (show (0 : UInt64) < 0 from by
@@ -974,6 +975,7 @@ theorem claimQuoteForwardLiveness_proved : ClaimQuoteForwardLiveness := by
         · exact fun hEq => h1 hEq.symm
         · exact fun hEq => h2 hEq.symm
         · exact fun hEq => h3 hEq.symm
+    dsimp only [ClaimQuotePostOk, claimPayU64, claimDustU64]
     rw [hRunC]
     exact ⟨hOk, hCommon.1, hCommon.2, fun hGt => absurd hGt hPos, fun _ => hFrame⟩
 

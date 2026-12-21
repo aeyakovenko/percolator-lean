@@ -6,7 +6,7 @@ import Percolator.Reward.Proofs.RewardCrossPrep
 Discharges all Agave CPI privilege, info-pinning, meta-resolution, and active-info guards
 (`cpiPrivilegesValid`, `cpiAccountInfosValid`, `cpiMetasResolveOk`, `cpiActiveInfos`,
 `cpiMetaAllowsWrite`) for the 7-account `RewardModule.cpiClaimReward` stack frame built by
-`cpiClaimReward_build_prefix`.
+`cpiClaimReward_build_prefix`. ZERO `Percolator.Core` imports!
 -/
 namespace Percolator.Reward.Proofs
 
@@ -16,7 +16,6 @@ open LeanSVM.Verify.ConstructiveCpiFwd LeanSVM.Verify.TxForward LeanSVM.Verify.M
 open LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.HandlerContract
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open Percolator Percolator.RewardModule Percolator.Reward.Audit
-open Percolator.Reward.CrossAudit
 
 private theorem ptr_ne_zero' {p : Ptr} (h : 0 < p.toNat) : p ≠ 0 := by
   rintro rfl
@@ -36,14 +35,17 @@ private theorem memEq32_of_keys {s : SvmState} {p q : Ptr} :
 
 /-- Discharged CPI guard bundle for the 7-account `cpiClaimReward` invocation. -/
 theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt rewAuth qMint
-    dexVault qVault : Pubkey} {cfg0 ep0 dex0 mkt0 dv0 qv0 : ChainAcct}
+    dexVault qVault : Pubkey} {dex0 mkt0 dv0 qv0 : ChainAcct} {bump : UInt8}
     {sBuf : SvmState} {buf : Ptr} {inv : CpiInvocation}
     {i0 i1 i2 i3 i4 i5 i6 : CpiAccountInfo}
     (S : LocalTxSetup c
       (startEpochMetas cfgKey epKey dex mkt rewAuth qMint dexVault qVault splTokenProgId corePid)
       [] startEpochIx rewPid)
-    (hPre : FeeFundedStartPreReady c rewPid corePid cfgKey epKey dex mkt rewAuth qMint dexVault qVault
-      cfg0 ep0 dex0 mkt0 dv0 qv0)
+    (hLkDex : c.accts dex = some dex0) (hLkMkt : c.accts mkt = some mkt0)
+    (hLkDv : c.accts dexVault = some dv0) (hLkQv : c.accts qVault = some qv0)
+    (hDexEx : dex0.executable = false) (hMktEx : mkt0.executable = false)
+    (hDvEx : dv0.executable = false) (hQvEx : qv0.executable = false)
+    (hPdaReady : RewPdaReady cfgKey rewAuth rewPid bump)
     (hBufPos : 0 < buf.toNat) (hBufHi : buf.toNat + 632 ≤ STACK_MEM_HI.toNat)
     (hAboveBuf : ∀ x, STACK_MEM_HI.toNat ≤ x.toNat → sBuf.mem x = S.slots.sPre.mem x)
     (hBufCaller : sBuf.callerProgramId = pubkeyToBytes rewPid)
@@ -84,7 +86,7 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
     (hP6 : i6.keyPtr = keyPtr (S.slots.slotPtr 8) ∧ i6.lamportsPtr = S.slots.slotPtr 8 + ABI.accLamportsOffset ∧
       i6.dataPtr = dataPtr (S.slots.slotPtr 8) ∧ i6.ownerPtr = ownerPtr (S.slots.slotPtr 8))
     (hTag : sBuf.readU32 (buf + 560) = TAG_REW_AUTH)
-    (hBump : sBuf.mem (buf + 560 + 4) = rewPdaBump cfg0.data)
+    (hBump : sBuf.mem (buf + 560 + 4) = bump)
     (hSe0 : sBuf.readU64 (buf + 560 + 8 + 0) = buf + 560)
     (hSe1 : sBuf.readU64 (buf + 560 + 8 + 8) = 4)
     (hSe2 : sBuf.readU64 (buf + 560 + 8 + 16) = keyPtr (S.slots.slotPtr 0))
@@ -134,11 +136,6 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
     have h1 := hOff1 a aN hA (by omega)
     have h2 := u64_add_toNat_noWrap (a := buf + a) (b := b) (by omega)
     omega
-  rcases hPre with ⟨_, _, _, hLkDex, hLkMkt, hLkDv, hLkQv,
-    _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, hDexEx, _, _, hMktEx,
-    _, _, _, _, _, _, _, _, _, hDvEx, _, _, hQvEx,
-    _, _, _, _, hPdaReady⟩
   have hA2 : S.slots.acct ⟨2, by simp [startEpochMetas]⟩ = dex0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkDex
   have hA3 : S.slots.acct ⟨3, by simp [startEpochMetas]⟩ = mkt0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkMkt
   have hA6 : S.slots.acct ⟨6, by simp [startEpochMetas]⟩ = dv0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkDv
@@ -154,12 +151,12 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
       rw [hK4]
       exact hPdaReady.2
     have hDer : pdaDerive (pda3SeedsBytes TAG_REW_AUTH
-        (readPubkey S.slots.sPre (keyPtr (S.slots.slotPtr 0))) (rewPdaBump cfg0.data))
+        (readPubkey S.slots.sPre (keyPtr (S.slots.slotPtr 0))) bump)
         S.slots.sPre.callerProgramId =
         pubkeyToBytes (accKey S.slots.sPre (S.slots.slotPtr 4)) := by
       unfold accKey
       rw [hK0, hK4]
-      change pdaDerive (pda3SeedsBytes TAG_REW_AUTH cfgKey (rewPdaBump cfg0.data))
+      change pdaDerive (pda3SeedsBytes TAG_REW_AUTH cfgKey bump)
         (pubkeyToBytes rewPid) = pubkeyToBytes rewAuth
       rw [hPdaReady.1]
       unfold pdaDerive pda3SeedsBytes expectedRewAuthPda
@@ -186,7 +183,7 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
     have hCallerLen : S.slots.sPre.callerProgramId.length = 32 := rfl
     rw [hInvCaller, hInvSP, hInvSL, ← hSigEq]
     refine pda3_signedBySeeds_ok S.slots.sPre sBuf sBuf
-      (keyPtr (S.slots.slotPtr 0)) (S.slots.slotPtr 4) TAG_REW_AUTH (rewPdaBump cfg0.data) (buf + 528)
+      (keyPtr (S.slots.slotPtr 0)) (S.slots.slotPtr 4) TAG_REW_AUTH bump (buf + 528)
       hCallerLen hCallerPre (by omega) (by omega)
       (by omega) (by omega) (by omega) (by omega) (fun _ _ => rfl) hAboveBuf
       (by

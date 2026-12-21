@@ -53,6 +53,10 @@ abbrev RewSplMintReady (m : ChainAcct) (dec : UInt8) : Prop :=
   m.owner = splTokenProgId ∧ m.data.size = 82 ∧ m.lamports ≠ 0 ∧ m.executable = false ∧
   splMintInit m.data = 1 ∧ splMintDecimals m.data = dec
 
+abbrev settleQpU64 (ep0 : ChainAcct) : UInt64 :=
+  UInt64.ofNat (epochQuotePaidNat (epQuotePot ep0.data).toNat
+    (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat)
+
 /-- Valid active unsettled `(cfg0, ep0)` pair ready for `SettleEpoch` at `c.slot ≥ endSlot`. -/
 abbrev SettlePreReady (c : Chain) (pid cfg ep tEscrow tMint : Pubkey)
     (cfg0 ep0 : ChainAcct) : Prop :=
@@ -61,31 +65,23 @@ abbrev SettlePreReady (c : Chain) (pid cfg ep tEscrow tMint : Pubkey)
   ep0.owner = pid ∧ ep0.data.size = EpochOff.size.toNat ∧ ep0.lamports ≠ 0 ∧
   rewMagic cfg0.data = MAGIC_REWARD ∧ epMagic ep0.data = MAGIC_EPOCH ∧
   epCfg ep0.data = cfg ∧ 0 < rewActiveQuote cfg0.data ∧
-  ep = rewActiveEpochAcc cfg0.data ∧ epSettled ep0.data = 0 ∧
-  epEndSlot ep0.data ≤ c.slot ∧
+  ep = rewActiveEpochAcc cfg0.data ∧ epSettled ep0.data = 0 ∧ epEndSlot ep0.data ≤ c.slot ∧
   tEscrow = rewTargetEscrow cfg0.data ∧ tMint = rewTargetMint cfg0.data ∧
   splTokenProgId = rewTargetTokProg cfg0.data ∧
-  let qPot := epQuotePot ep0.data
-  let totBids := epTotalBids ep0.data
-  let virtBids := epVirtBids ep0.data
-  let qp : UInt64 := UInt64.ofNat (epochQuotePaidNat qPot.toNat totBids.toNat virtBids.toNat)
-  totBids.toNat + virtBids.toNat < 2 ^ 64 ∧
-  (rewRolloverQuote cfg0.data).toNat + (qPot.toNat - qp.toNat) < 2 ^ 64 ∧
-  (rewPendingClaims cfg0.data).toNat + qp.toNat < 2 ^ 64
+  (epTotalBids ep0.data).toNat + (epVirtBids ep0.data).toNat < 2 ^ 64 ∧
+  (rewRolloverQuote cfg0.data).toNat + ((epQuotePot ep0.data).toNat - (settleQpU64 ep0).toNat) < 2 ^ 64 ∧
+  (rewPendingClaims cfg0.data).toNat + (settleQpU64 ep0).toNat < 2 ^ 64
 
 /-- Common post-state accounting checks guaranteed by forward `SettleEpoch`. -/
 abbrev SettlePostBook (c' : Chain) (cfg ep : Pubkey) (cfg0 ep0 : ChainAcct) : Prop :=
-  let qPot := epQuotePot ep0.data
-  let totBids := epTotalBids ep0.data
-  let virtBids := epVirtBids ep0.data
-  let qp : UInt64 := UInt64.ofNat (epochQuotePaidNat qPot.toNat totBids.toNat virtBids.toNat)
+  let qp := settleQpU64 ep0
   ∃ cfg' ep',
     c'.accts cfg = some cfg' ∧ c'.accts ep = some ep' ∧
-    epSettled ep'.data = 1 ∧
-    epQuotePaid ep'.data = qp ∧
-    (epQuotePaid ep'.data).toNat = epochQuotePaidNat qPot.toNat totBids.toNat virtBids.toNat ∧
+    epSettled ep'.data = 1 ∧ epQuotePaid ep'.data = qp ∧
+    (epQuotePaid ep'.data).toNat = epochQuotePaidNat (epQuotePot ep0.data).toNat
+      (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat ∧
     rewActiveQuote cfg'.data = 0 ∧
-    rewRolloverQuote cfg'.data = rewRolloverQuote cfg0.data + (qPot - qp) ∧
+    rewRolloverQuote cfg'.data = rewRolloverQuote cfg0.data + (epQuotePot ep0.data - qp) ∧
     rewPendingClaims cfg'.data = rewPendingClaims cfg0.data + qp
 
 /-! ### Promise 11: Universal Forward `SettleEpoch` Liveness (`burnMode = 0` Burn & `burnMode = 1` Sink) -/
@@ -146,34 +142,52 @@ def SettleEpochForwardLiveness : Prop :=
 
 /-! ### Promise 12: Universal Forward `ClaimQuote` Bidder Exit Liveness -/
 
-/-- Given a settled epoch, a matching `BidReceipt`, and the ledger invariants
-    (`SPL(quoteVault) ≥ active + rollover + pending`, `claimedQuote + pay ≤ quotePaid`,
-    `quotePaid - claimedQuote ≤ pendingClaims`, `claimedBids + bidAmt ≤ totalBids`),
-    `ClaimQuote` succeeds over REAL `Percolator.RewardModule.dispatch` + `defaultCpiHandler`,
-    paying exact `batchPayoutNat`, permanently closing and reaping the receipt with 100% rent
-    refund to `bidder`, updating `claimedBids` / `claimedQuote` / `pendingClaims` /
-    `rolloverQuote` (including final-claim dust sweep), and preserving all other accounts. -/
+abbrev claimPayU64 (ep0 rec0 : ChainAcct) : UInt64 :=
+  UInt64.ofNat (batchPayoutNat (epQuotePot ep0.data).toNat (bidAmount rec0.data).toNat
+    (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat)
+
+abbrev claimDustU64 (ep0 rec0 : ChainAcct) : UInt64 :=
+  let pay := claimPayU64 ep0 rec0
+  if 0 < epTotalBids ep0.data ∧ epClaimedBids ep0.data + bidAmount rec0.data = epTotalBids ep0.data
+  then epQuotePaid ep0.data - (epClaimedQuote ep0.data + pay) else 0
+
+/-- Common post-state guarantees of forward `ClaimQuote` (`Op 4`). -/
+abbrev ClaimQuotePostOk (c : Chain) (pid cfg ep rec bidder auth qVault dstTok qMint : Pubkey)
+    (cfg0 ep0 rec0 bid0 v0 dst0 : ChainAcct) : Prop :=
+  let ms := claimQuoteMetas cfg ep rec bidder auth qVault dstTok qMint splTokenProgId
+  let pay := claimPayU64 ep0 rec0
+  let dust := claimDustU64 ep0 rec0
+  let c' := runReward c pid ms [bidder] claimQuoteIx
+  rewardOk c pid ms [bidder] claimQuoteIx = true ∧ c'.accts rec = none ∧
+  (∃ cfg' ep' bid',
+    c'.accts cfg = some cfg' ∧ c'.accts ep = some ep' ∧ c'.accts bidder = some bid' ∧
+    bid'.lamports = bid0.lamports + rec0.lamports ∧
+    epClaimedBids ep'.data = epClaimedBids ep0.data + bidAmount rec0.data ∧
+    epClaimedQuote ep'.data = epClaimedQuote ep0.data + pay + dust ∧
+    rewPendingClaims cfg'.data = rewPendingClaims cfg0.data - pay - dust ∧
+    rewRolloverQuote cfg'.data = rewRolloverQuote cfg0.data + dust) ∧
+  (0 < pay → ∃ v' dst',
+    c'.accts qVault = some v' ∧ c'.accts dstTok = some dst' ∧
+    v'.splAmount = v0.splAmount - pay ∧ dst'.splAmount = dst0.splAmount + pay ∧
+    (∀ k, k ≠ cfg → k ≠ ep → k ≠ rec → k ≠ bidder → k ≠ qVault → k ≠ dstTok →
+      c'.accts k = c.accts k)) ∧
+  (pay = 0 → ∀ k, k ≠ cfg → k ≠ ep → k ≠ rec → k ≠ bidder → c'.accts k = c.accts k)
+
+/-- Universal forward `ClaimQuote` liveness over REAL `Percolator.RewardModule.dispatch` +
+    `defaultCpiHandler`: pays exact `batchPayoutNat`, reaps the receipt with 100% rent refund,
+    updates accounting & dust rollover, and preserves all untouched accounts. -/
 def ClaimQuoteForwardLiveness : Prop :=
   ∀ c pid cfg ep rec bidder auth qVault dstTok qMint cfg0 ep0 rec0 bid0 v0 dst0 m0,
     let ms := claimQuoteMetas cfg ep rec bidder auth qVault dstTok qMint splTokenProgId
-    let qPot := epQuotePot ep0.data
-    let virtBids := epVirtBids ep0.data
-    let totBids := epTotalBids ep0.data
-    let bidAmt := bidAmount rec0.data
-    let pay : UInt64 := UInt64.ofNat
-      (batchPayoutNat qPot.toNat bidAmt.toNat totBids.toNat virtBids.toNat)
-    let dust : UInt64 :=
-      if 0 < totBids ∧ epClaimedBids ep0.data + bidAmt = totBids then
-        epQuotePaid ep0.data - (epClaimedQuote ep0.data + pay)
-      else 0
+    let pay := claimPayU64 ep0 rec0
+    let dust := claimDustU64 ep0 rec0
     LocalTxSetup c ms [bidder] claimQuoteIx pid → RewardLive c ms →
     c.accts cfg = some cfg0 ∧ c.accts ep = some ep0 ∧ c.accts rec = some rec0 ∧
     c.accts bidder = some bid0 ∧ c.accts qVault = some v0 ∧ c.accts dstTok = some dst0 ∧
     c.accts qMint = some m0 →
     cfg0.owner = pid ∧ cfg0.data.size = RewOff.size.toNat ∧ cfg0.lamports ≠ 0 ∧
     ep0.owner = pid ∧ ep0.data.size = EpochOff.size.toNat ∧ ep0.lamports ≠ 0 ∧
-    rec0.owner = pid ∧ rec0.data.size = BidOff.size.toNat ∧
-    bid0.lamports ≠ 0 →
+    rec0.owner = pid ∧ rec0.data.size = BidOff.size.toNat ∧ bid0.lamports ≠ 0 →
     rewMagic cfg0.data = MAGIC_REWARD ∧ epMagic ep0.data = MAGIC_EPOCH ∧
     epCfg ep0.data = cfg ∧ epSettled ep0.data = 1 ∧
     bidMagic rec0.data = MAGIC_BID ∧ bidCfg rec0.data = cfg ∧
@@ -181,41 +195,19 @@ def ClaimQuoteForwardLiveness : Prop :=
     bidEpochId rec0.data = epEpochId ep0.data ∧
     qVault = rewQuoteVault cfg0.data ∧ qMint = rewQuoteMint cfg0.data →
     m0.owner = splTokenProgId ∧ v0.owner = splTokenProgId →
-    -- Ledger & arithmetic bounds
     (rewActiveQuote cfg0.data).toNat + (rewRolloverQuote cfg0.data).toNat +
       (rewPendingClaims cfg0.data).toNat ≤ v0.splAmount.toNat ∧
-    (epClaimedBids ep0.data).toNat + bidAmt.toNat ≤ totBids.toNat ∧
+    (epClaimedBids ep0.data).toNat + (bidAmount rec0.data).toNat ≤ (epTotalBids ep0.data).toNat ∧
     (epClaimedQuote ep0.data).toNat + pay.toNat ≤ (epQuotePaid ep0.data).toNat ∧
-    (epQuotePaid ep0.data).toNat - (epClaimedQuote ep0.data).toNat ≤
-      (rewPendingClaims cfg0.data).toNat ∧
+    (epQuotePaid ep0.data).toNat - (epClaimedQuote ep0.data).toNat ≤ (rewPendingClaims cfg0.data).toNat ∧
     (rewRolloverQuote cfg0.data).toNat + dust.toNat < 2 ^ 64 ∧
     bid0.lamports.toNat + rec0.lamports.toNat < 2 ^ 64 ∧
-    totBids.toNat + virtBids.toNat < 2 ^ 64 →
+    (epTotalBids ep0.data).toNat + (epVirtBids ep0.data).toNat < 2 ^ 64 →
     (0 < pay →
-      RewPdaReady cfg auth pid (rewPdaBump cfg0.data) ∧
-      RewSplSrcReady v0 qMint auth ∧
-      RewSplMintReady m0 (rewQuoteDecimals cfg0.data) ∧
-      RewSplDstReady dst0 qMint ∧
+      RewPdaReady cfg auth pid (rewPdaBump cfg0.data) ∧ RewSplSrcReady v0 qMint auth ∧
+      RewSplMintReady m0 (rewQuoteDecimals cfg0.data) ∧ RewSplDstReady dst0 qMint ∧
       dst0.splAmount.toNat + pay.toNat < 2 ^ 64) →
-    let c' := runReward c pid ms [bidder] claimQuoteIx
-    rewardOk c pid ms [bidder] claimQuoteIx = true ∧
-    c'.accts rec = none ∧
-    (∃ cfg' ep' bid',
-      c'.accts cfg = some cfg' ∧ c'.accts ep = some ep' ∧ c'.accts bidder = some bid' ∧
-      bid'.lamports = bid0.lamports + rec0.lamports ∧
-      epClaimedBids ep'.data = epClaimedBids ep0.data + bidAmt ∧
-      epClaimedQuote ep'.data = epClaimedQuote ep0.data + pay + dust ∧
-      rewPendingClaims cfg'.data = rewPendingClaims cfg0.data - pay - dust ∧
-      rewRolloverQuote cfg'.data = rewRolloverQuote cfg0.data + dust) ∧
-    (0 < pay →
-      ∃ v' dst',
-        c'.accts qVault = some v' ∧ c'.accts dstTok = some dst' ∧
-        v'.splAmount = v0.splAmount - pay ∧
-        dst'.splAmount = dst0.splAmount + pay ∧
-        (∀ k, k ≠ cfg → k ≠ ep → k ≠ rec → k ≠ bidder → k ≠ qVault → k ≠ dstTok →
-          c'.accts k = c.accts k)) ∧
-    (pay = 0 →
-      ∀ k, k ≠ cfg → k ≠ ep → k ≠ rec → k ≠ bidder → c'.accts k = c.accts k)
+    ClaimQuotePostOk c pid cfg ep rec bidder auth qVault dstTok qMint cfg0 ep0 rec0 bid0 v0 dst0
 
 /-! ### Promise 13: Reachable-State Ledger (`Genesis` from `InitReward` Across All Ops) -/
 
@@ -304,8 +296,40 @@ def RewardOpStep (pid cfgKey : Pubkey) (c c' : Chain) : Prop :=
     rewardOk c pid ms sg ix = true ∧
     c' = runReward c pid ms sg ix
 
-/-- Reachable chains starting from any passing `InitReward` (Op 0) genesis state and executing
-    zero or more passing `RewardModule` ops (`Op 1`–`Op 4`). -/
+/-- Execute REAL compiled `Percolator.RewardModule.dispatch` under a custom CPI handler `cpi`
+    and linked-callee list `linked`, committing on `.ok ()`. -/
+abbrev runRewardWithCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpi : VerifyCpiHandler) (linked : List (List UInt8)) : Chain :=
+  match Percolator.RewardModule.dispatch ACC_MEM_LO
+      { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := linked } with
+  | .ok () s' => commitTx c ms sg s'
+  | .err _ _ => c
+
+abbrev rewardWithCpiOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpi : VerifyCpiHandler) (linked : List (List UInt8)) : Bool :=
+  Contract.succeeded (Percolator.RewardModule.dispatch ACC_MEM_LO
+    { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := linked })
+
+/-- One passing fee-funded Op 1 (`StartEpoch`) step targeting `cfgKey` under any CPI handler `cpi`
+    (discharged by real 2-level linked `Percolator.Core.dispatch` Op 21 -> SPL `TransferChecked`
+    in `Percolator.Reward.CrossAudit`): Agave's `sysInvokeSignedC` write-window isolation protects
+    `cfg`, `epochAcc`, and all other `pid`-owned accounts, while callee slots `{2, 3, 6}` remain
+    non-`pid`-owned and `quoteVault` (`slot 7`) remains live (`165B`, writable). -/
+def RewardFundedStartStep (pid cfgKey : Pubkey) (c c' : Chain) : Prop :=
+  ∃ ms ix cpi linked, ∃ hLen : 10 ≤ ms.length,
+    LocalTxSetup c ms [] ix pid ∧ RewardLive c ms ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧
+    (ms.head?.map TxAccMeta.key) = some cfgKey ∧
+    (ms[7]'(by omega)).isWritable = true ∧
+    (∀ i ∈ [2, 3, 6], ∀ h : i < ms.length,
+      (c.acctOrEmpty (ms[i]'h).key).owner ≠ pid ∧
+      (c'.acctOrEmpty (ms[i]'h).key).owner ≠ pid) ∧
+    (∃ qv', c'.accts (ms[7]'(by omega)).key = some qv' ∧ qv'.data.size = 165) ∧
+    rewardWithCpiOk c pid ms [] ix cpi linked = true ∧
+    c' = runRewardWithCpi c pid ms [] ix cpi linked
+
+/-- Reachable chains starting from any passing `InitReward` (Op 0) genesis state across monotonic
+    slot advancement, fee-funded `StartEpoch` CPI steps, and `defaultCpiHandler` ops (`Op 1`–`Op 4`). -/
 inductive RewardReachable (pid cfgKey : Pubkey) : Chain → Prop
   | genesis (c0 : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
       AgaveTxBounds c0 ms sg ix → RewardLive c0 ms →
@@ -314,6 +338,12 @@ inductive RewardReachable (pid cfgKey : Pubkey) : Chain → Prop
       FreshRewardReceipts c0 pid cfgKey →
       rewardOk c0 pid ms sg ix = true →
       RewardReachable pid cfgKey (runReward c0 pid ms sg ix)
+  | advanceSlot {c : Chain} (s' : UInt64) :
+      RewardReachable pid cfgKey c → c.slot ≤ s' →
+      RewardReachable pid cfgKey { c with slot := s' }
+  | startEpochFunded {c c' : Chain} :
+      RewardReachable pid cfgKey c → RewardFundedStartStep pid cfgKey c c' →
+      RewardReachable pid cfgKey c'
   | step {c c' : Chain} :
       RewardReachable pid cfgKey c → RewardOpStep pid cfgKey c c' →
       RewardReachable pid cfgKey c'
@@ -340,6 +370,32 @@ def RewardLedgerReachable : Prop :=
       (rewPendingClaims cfg0.data).toNat ∧
     (epTotalBids ep0.data).toNat + (epVirtBids ep0.data).toNat < 2 ^ 64)
 
+/-- Composed reachable-state bidder exit liveness (`#254`): `RewardReachable pid cfg c` supplies
+    the `RewardLedger` solvency & budget invariants automatically, and given local tx/SPL/PDA setup
+    and overflow headroom (`rollover + dust`, rent refund, `dstTok + pay`), `ClaimQuote` succeeds. -/
+def ReachableClaimQuoteForwardLiveness : Prop :=
+  ∀ c pid cfg ep rec bidder auth qVault dstTok qMint cfg0 ep0 rec0 bid0 v0 dst0 m0,
+    let ms := claimQuoteMetas cfg ep rec bidder auth qVault dstTok qMint splTokenProgId
+    let pay := claimPayU64 ep0 rec0
+    let dust := claimDustU64 ep0 rec0
+    RewardReachable pid cfg c → LocalTxSetup c ms [bidder] claimQuoteIx pid → RewardLive c ms →
+    c.accts cfg = some cfg0 ∧ c.accts ep = some ep0 ∧ c.accts rec = some rec0 ∧
+    c.accts bidder = some bid0 ∧ c.accts qVault = some v0 ∧ c.accts dstTok = some dst0 ∧
+    c.accts qMint = some m0 →
+    cfg0.lamports ≠ 0 ∧ ep0.lamports ≠ 0 ∧ bid0.lamports ≠ 0 ∧
+    rec0.owner = pid ∧ rec0.data.size = BidOff.size.toNat ∧
+    bidMagic rec0.data = MAGIC_BID ∧ bidCfg rec0.data = cfg ∧
+    bidEpochAcc rec0.data = ep ∧ bidBidder rec0.data = bidder ∧ epSettled ep0.data = 1 ∧
+    qVault = rewQuoteVault cfg0.data ∧ qMint = rewQuoteMint cfg0.data ∧
+    m0.owner = splTokenProgId ∧ v0.owner = splTokenProgId →
+    (rewRolloverQuote cfg0.data).toNat + dust.toNat < 2 ^ 64 ∧
+    bid0.lamports.toNat + rec0.lamports.toNat < 2 ^ 64 →
+    (0 < pay →
+      RewPdaReady cfg auth pid (rewPdaBump cfg0.data) ∧ RewSplSrcReady v0 qMint auth ∧
+      RewSplMintReady m0 (rewQuoteDecimals cfg0.data) ∧ RewSplDstReady dst0 qMint ∧
+      dst0.splAmount.toNat + pay.toNat < 2 ^ 64) →
+    ClaimQuotePostOk c pid cfg ep rec bidder auth qVault dstTok qMint cfg0 ep0 rec0 bid0 v0 dst0
+
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (1 per new promise) -/
 
 /-- Non-vacuity witness for `SettleEpochForwardLiveness` with `totBids > 0` in BOTH
@@ -348,58 +404,65 @@ def SettleEpochForwardLivenessNV : Prop :=
   (∃ c pid cfg ep auth tEscrow tMint cfg0 ep0 esc0 mint0 esc' mint',
     let ms := settleEpochMetas cfg ep auth tEscrow tMint splTokenProgId
     let c' := runReward c pid ms [] settleEpochIx
-    LocalTxSetup c ms [] settleEpochIx pid ∧
-    SettlePreReady c pid cfg ep tEscrow tMint cfg0 ep0 ∧
+    LocalTxSetup c ms [] settleEpochIx pid ∧ SettlePreReady c pid cfg ep tEscrow tMint cfg0 ep0 ∧
     rewBurnMode cfg0.data = 0 ∧ 0 < epTotalBids ep0.data ∧
     c.accts tEscrow = some esc0 ∧ c.accts tMint = some mint0 ∧
-    rewardOk c pid ms [] settleEpochIx = true ∧
-    SettlePostBook c' cfg ep cfg0 ep0 ∧
+    rewardOk c pid ms [] settleEpochIx = true ∧ SettlePostBook c' cfg ep cfg0 ep0 ∧
     c'.accts tEscrow = some esc' ∧ c'.accts tMint = some mint' ∧
     esc'.splAmount = esc0.splAmount - epTotalBids ep0.data ∧
     splMintSupply mint'.data = splMintSupply mint0.data - epTotalBids ep0.data) ∧
   (∃ c pid cfg ep auth tEscrow tMint sink cfg0 ep0 esc0 mint0 sink0 esc' sink',
     let ms := settleEpochSinkMetas cfg ep auth tEscrow tMint splTokenProgId sink
     let c' := runReward c pid ms [] settleEpochIx
-    LocalTxSetup c ms [] settleEpochIx pid ∧
-    SettlePreReady c pid cfg ep tEscrow tMint cfg0 ep0 ∧
-    rewBurnMode cfg0.data = 1 ∧ sink = rewBurnSinkTok cfg0.data ∧
-    0 < epTotalBids ep0.data ∧
+    LocalTxSetup c ms [] settleEpochIx pid ∧ SettlePreReady c pid cfg ep tEscrow tMint cfg0 ep0 ∧
+    rewBurnMode cfg0.data = 1 ∧ sink = rewBurnSinkTok cfg0.data ∧ 0 < epTotalBids ep0.data ∧
     c.accts tEscrow = some esc0 ∧ c.accts tMint = some mint0 ∧ c.accts sink = some sink0 ∧
-    rewardOk c pid ms [] settleEpochIx = true ∧
-    SettlePostBook c' cfg ep cfg0 ep0 ∧
+    rewardOk c pid ms [] settleEpochIx = true ∧ SettlePostBook c' cfg ep cfg0 ep0 ∧
     c'.accts tEscrow = some esc' ∧ c'.accts sink = some sink' ∧
     esc'.splAmount = esc0.splAmount - epTotalBids ep0.data ∧
     sink'.splAmount = sink0.splAmount + epTotalBids ep0.data)
 
-/-- Non-vacuity witness for `ClaimQuoteForwardLiveness` with positive payout (`pay > 0`),
-    receipt auto-close, rent refund, and exact SPL vault debit / bidder credit. -/
+/-- Non-vacuity witness for `ClaimQuoteForwardLiveness` with `pay > 0`. -/
 def ClaimQuoteForwardLivenessNV : Prop :=
   ∃ c pid cfg ep rec bidder auth qVault dstTok qMint cfg0 ep0 rec0 bid0 v0 dst0 m0
       cfg' ep' bid' v' dst',
     let ms := claimQuoteMetas cfg ep rec bidder auth qVault dstTok qMint splTokenProgId
     let c' := runReward c pid ms [bidder] claimQuoteIx
-    let pay : UInt64 := UInt64.ofNat
-      (batchPayoutNat (epQuotePot ep0.data).toNat (bidAmount rec0.data).toNat
-        (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat)
+    let pay := claimPayU64 ep0 rec0
     LocalTxSetup c ms [bidder] claimQuoteIx pid ∧
     c.accts cfg = some cfg0 ∧ c.accts ep = some ep0 ∧ c.accts rec = some rec0 ∧
     c.accts bidder = some bid0 ∧ c.accts qVault = some v0 ∧ c.accts dstTok = some dst0 ∧
-    c.accts qMint = some m0 ∧ 0 < pay ∧
-    rewardOk c pid ms [bidder] claimQuoteIx = true ∧
+    c.accts qMint = some m0 ∧ 0 < pay ∧ rewardOk c pid ms [bidder] claimQuoteIx = true ∧
     c'.accts rec = none ∧ c'.accts cfg = some cfg' ∧ c'.accts ep = some ep' ∧
     c'.accts bidder = some bid' ∧ c'.accts qVault = some v' ∧ c'.accts dstTok = some dst' ∧
     bid'.lamports = bid0.lamports + rec0.lamports ∧
     v'.splAmount = v0.splAmount - pay ∧ dst'.splAmount = dst0.splAmount + pay
 
-/-- Non-vacuity witness for `RewardLedgerReachable`: a concrete `InitReward` genesis state
-    satisfying `RewardReachable` and `RewardLedger`. -/
+/-- Connected 5-step Genesis-to-Claim NV witness for `RewardLedgerReachable` &
+    `ReachableClaimQuoteForwardLiveness`: `InitReward` genesis (`c1`) -> fee-funded `StartEpoch`
+    (`c2`) -> `SubmitBid` (`c3`) -> `advanceSlot` (`c4`) -> `SettleEpoch` (`c5`, `totBids > 0`) ->
+    `ClaimQuote` (`c6`, `pay > 0`, receipt reaped, 100% rent refund, exact SPL debit/credit). -/
 def RewardLedgerReachableNV : Prop :=
-  ∃ pid cfgKey c tracked,
-    RewardReachable pid cfgKey c ∧ RewardLedger c pid cfgKey tracked
+  ∃ pid cfg ep rec bidder auth qVault dstTok qMint
+      c1 c2 c3 c4 c5 cfg5 ep5 rec5 bid5 v5 dst5 m5 tracked5 tracked6,
+    let msClaim := claimQuoteMetas cfg ep rec bidder auth qVault dstTok qMint splTokenProgId
+    let c6 := runReward c5 pid msClaim [bidder] claimQuoteIx
+    RewardReachable pid cfg c1 ∧ rewActiveQuote (c1.acctOrEmpty cfg).data = 0 ∧
+    RewardFundedStartStep pid cfg c1 c2 ∧ 0 < rewActiveQuote (c2.acctOrEmpty cfg).data ∧
+    RewardOpStep pid cfg c2 c3 ∧ 0 < epTotalBids (c3.acctOrEmpty ep).data ∧
+    c3.slot ≤ c4.slot ∧ c4 = { c3 with slot := c4.slot } ∧
+    RewardOpStep pid cfg c4 c5 ∧ RewardReachable pid cfg c5 ∧ RewardLedger c5 pid cfg tracked5 ∧
+    c5.accts cfg = some cfg5 ∧ c5.accts ep = some ep5 ∧ c5.accts rec = some rec5 ∧
+    c5.accts bidder = some bid5 ∧ c5.accts qVault = some v5 ∧ c5.accts dstTok = some dst5 ∧
+    c5.accts qMint = some m5 ∧ epSettled ep5.data = 1 ∧ 0 < epTotalBids ep5.data ∧
+    0 < claimPayU64 ep5 rec5 ∧
+    ClaimQuotePostOk c5 pid cfg ep rec bidder auth qVault dstTok qMint cfg5 ep5 rec5 bid5 v5 dst5 ∧
+    RewardReachable pid cfg c6 ∧ RewardLedger c6 pid cfg tracked6
 
 /-- Bundle of Issue #254 liveness & ledger promises paired 1-to-1 with NV witnesses. -/
 def RewardLivenessPromises : Prop :=
-  SettleEpochForwardLiveness ∧ ClaimQuoteForwardLiveness ∧ RewardLedgerReachable ∧
+  SettleEpochForwardLiveness ∧ ClaimQuoteForwardLiveness ∧
+  RewardLedgerReachable ∧ ReachableClaimQuoteForwardLiveness ∧
   SettleEpochForwardLivenessNV ∧ ClaimQuoteForwardLivenessNV ∧ RewardLedgerReachableNV
 
 end Percolator.Reward.Audit

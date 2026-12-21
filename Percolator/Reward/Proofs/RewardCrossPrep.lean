@@ -1,4 +1,4 @@
-import Percolator.Reward.CrossAudit
+import Percolator.Reward.Audit.Reward
 import Percolator.Reward.Proofs.RewardBurnPrep
 import Percolator.Reward.Proofs.RewardFwdUtil
 import Percolator.Reward.Proofs.RewardStart
@@ -28,7 +28,6 @@ open LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr)
 open Percolator Percolator.RewardModule Percolator.Reward.Audit
-open Percolator.Reward.CrossAudit Percolator.Core Percolator.Core.Audit
 open Percolator.Verify.TypedRewardModuleSpecs
 
 /-! ### 1. Generic Stack-Buffer Helpers for `cpiClaimReward` (632B Frame) -/

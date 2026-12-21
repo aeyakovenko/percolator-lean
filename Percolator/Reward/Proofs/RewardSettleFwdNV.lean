@@ -195,9 +195,11 @@ private theorem settleBurn_pre :
     decide
   · rw [hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
     decide
-  · rw [hC.2.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
+  · unfold settleQpU64
+    rw [hC.2.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
     decide
-  · rw [hC.2.2.2.2.2.2.2.2.2.2.2.2, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
+  · unfold settleQpU64
+    rw [hC.2.2.2.2.2.2.2.2.2.2.2.2, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
     decide
 
 private theorem settleSink_pre :
@@ -212,9 +214,11 @@ private theorem settleSink_pre :
     decide
   · rw [hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
     decide
-  · rw [hC.2.2.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
+  · unfold settleQpU64
+    rw [hC.2.2.2.2.2.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
     decide
-  · rw [hC.2.2.2.2.2.2.2.2.2.2.2.2.2, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
+  · unfold settleQpU64
+    rw [hC.2.2.2.2.2.2.2.2.2.2.2.2.2, hE.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2]
     decide
 
 theorem settleEpochForwardLivenessNV_proved : SettleEpochForwardLivenessNV := by

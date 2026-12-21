@@ -270,7 +270,16 @@ theorem submitBid_ledger_step {c : Chain} {pid cfgKey : Pubkey} {ms : List TxAcc
       (∀ src', (runReward c pid ms sg ix).accts srcKey = some src' → src'.data.size = 165) ∧
       (∀ esc', (runReward c pid ms sg ix).accts escKey = some esc' → esc'.data.size = 165) ∧
       (∀ k, k ≠ epKey → k ≠ recKey → k ≠ srcKey → k ≠ escKey →
-        (runReward c pid ms sg ix).accts k = c.accts k) := by
+        (runReward c pid ms sg ix).accts k = c.accts k) ∧
+      (ep'.lamports = (c.acctOrEmpty epKey).lamports ∧
+       rec'.lamports = (c.acctOrEmpty recKey).lamports ∧
+       epEndSlot ep'.data = epEndSlot e0 ∧
+       ∀ esc', (runReward c pid ms sg ix).accts escKey = some esc' →
+         esc'.owner = (c.acctOrEmpty escKey).owner ∧
+         esc'.lamports ≠ 0 ∧
+         esc'.executable = (c.acctOrEmpty escKey).executable ∧
+         ∀ off, off < 165 → (off < 64 ∨ 72 ≤ off) →
+           byteArrayRead esc'.data off = byteArrayRead (c.acctOrEmpty escKey).data off) := by
   obtain ⟨sPost, hDisp⟩ := rewardOk_iff_ok.mp hOk
   obtain ⟨hLen8, sRec, _, hAmtPos, _, hSz0, hSz1, hSz2, hWr1, hWr2, hNe45,
     _, _, _, hActPos, hActEp, hSet0, _, hEscK, _, _,
@@ -812,7 +821,7 @@ theorem submitBid_ledger_step {c : Chain} {pid cfgKey : Pubkey} {ms : List TxAcc
     by
       rw [hCommitEq, ← hK5]
       exact hPostSize165 ⟨5, by omega⟩ (Or.inr rfl) hWr5 hDL5Post,
-    hFrame⟩
+    hFrame, ?_, ?_, ?_, ?_⟩
   · have hRb : epMagic ep'.data = sPost.readU32 (dataPtr (S.slots.slotPtr 1) + EpochOff.magic) := by
       rw [hEpEq, ← hK1]
       exact slot_readU32_of_readback rb1 (by
@@ -880,5 +889,147 @@ theorem submitBid_ledger_step {c : Chain} {pid cfgKey : Pubkey} {ms : List TxAcc
       decide)
     rw [hA1] at hPre
     exact hRb.trans ((hEpKeepByte 4 (by decide) (Or.inl (by decide))).trans hPre)
+  · have hO72 : (S.slots.slotPtr 1 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 1).toNat + 72 :=
+      u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+    have hEq : sPost.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) =
+        S.slots.sPre.readU64 (S.slots.slotPtr 1 + ABI.accLamportsOffset) :=
+      readU64_eq_of_memEqRange (by omega) fun x hx =>
+        (hHdr1 x (by
+          unfold inSpan at hx ⊢
+          omega)).symm
+    rw [hEpEq, ← hK1]
+    exact rb1.lamports_eq_read.trans (hEq.trans ((S.facts 1 (by omega)).lamports.trans (by rw [hA1, hK1])))
+  · have hO72 : (S.slots.slotPtr 2 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 2).toNat + 72 :=
+      u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+    have hEq : sPost.readU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset) =
+        S.slots.sPre.readU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset) :=
+      readU64_eq_of_memEqRange (by omega) fun x hx =>
+        (hHdr2 x (by
+          unfold inSpan at hx ⊢
+          omega)).symm
+    rw [hRecEq, ← hK2]
+    exact rb2.lamports_eq_read.trans (hEq.trans ((S.facts 2 (by omega)).lamports.trans (by rw [hA2, hK2])))
+  · exact hEpKeepU64 EpochOff.endSlot (by decide) (Or.inr (by decide))
+  · intro esc' hEscLk
+    rw [hCommitEq, ← hK5] at hEscLk
+    by_cases hLam : sPost.readU64 (S.slots.slotPtr 5 + ABI.accLamportsOffset) = 0
+    · rw [commitTx_slot_reaped c ms sg sPost hWr5 (by omega) rfl
+        (S.slots.hNonDup ⟨5, by omega⟩ (S.nonDup ⟨5, by omega⟩)) hLam] at hEscLk
+      cases hEscLk
+    · have hLive5 := commitTx_slot_live c ms sg sPost hWr5 (by omega) rfl
+        (S.slots.hNonDup ⟨5, by omega⟩ (S.nonDup ⟨5, by omega⟩)) hLam
+      rw [hLive5] at hEscLk
+      cases hEscLk
+      have hEscMem (x : Ptr) (hx : inSlotFull (S.slots.slotPtr 5) 165 x)
+          (hNotAmt : ¬ inSpan (dataPtr (S.slots.slotPtr 5) + 64) 8 x)
+          (hNotLam : ¬ inSpan (S.slots.slotPtr 5 + ABI.accLamportsOffset) 8 x) :
+          sPost.mem x = S.slots.sPre.mem x := by
+        have hxF : inSlotFull (S.slots.slotPtr 5) (S.slots.acct ⟨5, by omega⟩).data.size x := hSz5.symm ▸ hx
+        have hLo : ACC_MEM_LO.toNat ≤ x.toNat := by
+          unfold inSlotFull inSpanNat at hx
+          omega
+        have hNot1 : ¬ inSpan (dataPtr (S.slots.slotPtr 1) + EpochOff.totalBids) 8 x := fun hi =>
+          slot_inSlotFull_disjoint S (i := 5) (j := 1) (by omega) (by omega) (by decide) (x := x) hxF (by
+            unfold inSpan at hi
+            unfold inSlotFull inSpanNat
+            rw [hSz1]
+            omega)
+        have hNot2 : ¬ inSpan (dataPtr (S.slots.slotPtr 2) + BidOff.amount) 8 x := fun hi =>
+          slot_inSlotFull_disjoint S (i := 5) (j := 2) (by omega) (by omega) (by decide) (x := x) hxF (by
+            unfold inSpan at hi
+            unfold inSlotFull inSpanNat
+            rw [hSz2]
+            omega)
+        rw [hLogMem,
+          mem_writeU64_outside_span _ _ _ _ (by
+            rw [hSz2] at hI2
+            omega) hNot2,
+          mem_writeU64_outside_span _ _ _ _ (by
+            rw [hSz1] at hI1
+            omega) hNot1]
+        have hC5 : sCpi.mem x = sRec.mem x := hCpiFr x hLo fun hFoot => by
+          rcases hFoot with h4 | h5 | h4b | h5b
+          · exact slot_inSlotFull_disjoint S (i := 5) (j := 4) (by omega) (by omega) (by decide) (x := x) hxF (by
+              have hA : (dataPtr (S.slots.slotPtr 4) + 64).toNat = (dataPtr (S.slots.slotPtr 4)).toNat + 64 :=
+                u64_add_ofNat_toNat_noWrap (k := 64) (by
+                  rw [hSz4] at hI4
+                  omega)
+              unfold inSpan at h4
+              unfold inSlotFull inSpanNat
+              rw [hSz4]
+              omega)
+          · exact hNotAmt h5
+          · exact slot_inSlotFull_disjoint S (i := 5) (j := 4) (by omega) (by omega) (by decide) (x := x) hxF (by
+              have hA : (S.slots.slotPtr 4 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 4).toNat + 72 :=
+                u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+              unfold inSpan at h4b
+              unfold inSlotFull inSpanNat
+              rw [hSz4]
+              omega)
+          · exact hNotLam h5b
+        exact hC5.trans (hRecEqSlot0 (j := 5) (by omega) (by decide) x hxF)
+      have hO72 : (S.slots.slotPtr 5 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 5).toNat + 72 :=
+        u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+      have hO64 : (dataPtr (S.slots.slotPtr 5) + 64).toNat = (dataPtr (S.slots.slotPtr 5)).toNat + 64 :=
+        u64_add_ofNat_toNat_noWrap (k := 64) (by
+          rw [hSz5] at hI5
+          omega)
+      have hDL5 : sPost.readU64 (S.slots.slotPtr 5 + ABI.accDataLenOffset) = 165 := by
+        have hO80 : (S.slots.slotPtr 5 + ABI.accDataLenOffset).toNat = (S.slots.slotPtr 5).toNat + 80 :=
+          u64_add_ofNat_toNat_noWrap (k := 80) (by omega)
+        have hEq : sPost.readU64 (S.slots.slotPtr 5 + ABI.accDataLenOffset) =
+            S.slots.sPre.readU64 (S.slots.slotPtr 5 + ABI.accDataLenOffset) :=
+          readU64_eq_of_memEqRange (by omega) fun x hx => hEscMem x (by
+            unfold inSpan at hx
+            unfold inSlotFull inSpanNat
+            omega) (fun hIn => by
+            unfold inSpan at hx hIn
+            omega) (fun hIn => by
+            unfold inSpan at hx hIn
+            omega)
+        rw [hEq, (S.facts 5 (by omega)).dataLen, hSz5]
+        rfl
+      refine ⟨?_, hLam, by
+        rw [← hK5]
+        rfl, ?_⟩
+      · change readPubkey sPost (ownerPtr (S.slots.slotPtr 5)) = _
+        have hO40 : (ownerPtr (S.slots.slotPtr 5)).toNat = (S.slots.slotPtr 5).toNat + 40 :=
+          u64_add_ofNat_toNat_noWrap (k := 40) (by omega)
+        have hEq : readPubkey sPost (ownerPtr (S.slots.slotPtr 5)) =
+            readPubkey S.slots.sPre (ownerPtr (S.slots.slotPtr 5)) :=
+          readPubkey_eq_of_memEqRange (a := ownerPtr (S.slots.slotPtr 5)) (by omega) fun x hx => hEscMem x (by
+            unfold inSpan at hx
+            have : (32 : UInt64).toNat = 32 := rfl
+            unfold inSlotFull inSpanNat
+            omega) (fun hIn => by
+            unfold inSpan at hx hIn
+            have : (32 : UInt64).toNat = 32 := rfl
+            omega) (fun hIn => by
+            unfold inSpan at hx hIn
+            have : (32 : UInt64).toNat = 32 := rfl
+            omega)
+        exact hEq.trans ((S.facts 5 (by omega)).owner.trans (by rw [hA5]))
+      · intro off hOff hNot
+        change byteArrayRead (readByteArray sPost (dataPtr (S.slots.slotPtr 5))
+          (sPost.readU64 (S.slots.slotPtr 5 + ABI.accDataLenOffset)).toNat) off = _
+        rw [hDL5]
+        have h165 : (165 : UInt64).toNat = 165 := rfl
+        rw [h165, byteArrayRead_readByteArray sPost (dataPtr (S.slots.slotPtr 5)) 165 off hOff]
+        have hO := u64_add_ofNat_toNat_noWrap (a := dataPtr (S.slots.slotPtr 5)) (k := off) (by
+          rw [hSz5] at hI5
+          omega)
+        have hM : sPost.mem (dataPtr (S.slots.slotPtr 5) + UInt64.ofNat off) =
+            S.slots.sPre.mem (dataPtr (S.slots.slotPtr 5) + UInt64.ofNat off) := hEscMem _ (by
+          unfold inSlotFull inSpanNat
+          omega) (fun hIn => by
+          unfold inSpan at hIn
+          omega) (fun hIn => by
+          unfold inSpan at hIn
+          omega)
+        have hPre := (S.facts 5 (by omega)).readU8 (UInt64.ofNat off) (by
+          rw [hSz5, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+          exact hOff)
+        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega), hA5] at hPre
+        exact hM.trans hPre
 
 end Percolator.Reward.Proofs

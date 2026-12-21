@@ -72,6 +72,9 @@ structure StartLinkedReadback (c c' : Chain) (rewPid cfgKey epKey dex mkt dexVau
   hMktSz : mkt'.data.size = MktOff.size.toNat
   hDvSz : dv'.data.size = 165
   hQvSz : qv'.data.size = 165
+  hDexOwn : dex'.owner = dex0.owner
+  hMktOwn : mkt'.owner = mkt0.owner
+  hDvOwn : dv'.owner = dv0.owner
   hActPos : 0 < rewActiveQuote cfg'.data
   hActFull : rewReserveRate cfg0.data = POS_SCALE →
     (rewRolloverQuote cfg0.data + (Market.readBytes mkt0.data).rewardAccrued).toNat ≤ 4_611_686_018_427_000_000 →
@@ -762,6 +765,7 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     hOwnOf rb1 hEpLk' hA1 hEpOwn, hSzOf rb1 hEpLk' hA1 hEpSz,
     hSzOf rb2 hDexLk' hA2 hDexSz, hSzOf rb3 hMktLk' hA3 hMktSz,
     hSzOf rb6 hDvLk' hA6 hDvSz, hSzOf rb7 hQvLk' hA7 hQvSz,
+    hOwnOf rb2 hDexLk' hA2 rfl, hOwnOf rb3 hMktLk' hA3 rfl, hOwnOf rb6 hDvLk' hA6 rfl,
     by
       change 0 < byteArrayReadU64 cfg'.data RewOff.activeQuote.toNat
       rw [hRbC64 RewOff.activeQuote (by decide)]

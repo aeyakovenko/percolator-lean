@@ -157,6 +157,7 @@ theorem claimQuoteForwardLivenessNV_proved : ClaimQuoteForwardLivenessNV := by
           clv_props_ep.2.2.2.2.2.2.2.2.2.1]
         decide,
       by
+        unfold claimPayU64
         rw [hPayVal, clv_props_ep.2.2.2.2.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.2.2.2.2.1]
         decide,
       by
@@ -164,6 +165,7 @@ theorem claimQuoteForwardLivenessNV_proved : ClaimQuoteForwardLivenessNV := by
           clv_props_cfg.2.2.2.2.2.2.2.2.1]
         decide,
       by
+        unfold claimDustU64 claimPayU64
         rw [hPayVal, clv_props_cfg.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.2.2.2.1,
           clv_props_ep.2.2.2.2.2.2.2.2.2.2.2.2, clv_props_rec.2.2.2.2.2.2.2.2,
           clv_props_ep.2.2.2.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.2.2.2.2.2.1]
@@ -195,6 +197,7 @@ theorem claimQuoteForwardLivenessNV_proved : ClaimQuoteForwardLivenessNV := by
           clv_props_spl.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
           clv_props_spl.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1⟩,
         by
+          unfold claimPayU64
           rw [hPayVal, clv_props_spl.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
           decide⟩)
   obtain ⟨hOk, hNone, ⟨cfg', ep', bid', hCfg', hEp', hBid', hLam', _⟩, hPosOut, _⟩ := hMain

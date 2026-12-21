@@ -1,3 +1,4 @@
+import Percolator.Reward.CrossAudit
 import Percolator.Reward.Proofs.RewardCrossGuards
 
 /-!
@@ -220,9 +221,9 @@ theorem cpiClaimReward_fwd {c : Chain} {rewPid corePid cfgKey epKey dex mkt rewA
   have hPreSave := hPre
   rcases hPre with ⟨hNePid, _, _, hLkDex, hLkMkt, hLkDv, hLkQv,
     _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, hDexOwn, hDexSz, _, hMktOwn, hMktSz, _,
+    _, _, _, hDexOwn, hDexSz, hDexEx, hMktOwn, hMktSz, hMktEx,
     _, _, _, _, _, hMintOwn, hMintSz, hDvOwn, hDvSz, hDvExec, hQvOwn, hQvSz, hQvExec,
-    _, _, _, _, _⟩
+    _, _, _, _, hPdaReady⟩
   have hA2 : S.slots.acct ⟨2, by simp [startEpochMetas]⟩ = dex0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkDex
   have hA3' : S.slots.acct ⟨3, by simp [startEpochMetas]⟩ = mkt0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkMkt
   have hA6' : S.slots.acct ⟨6, by simp [startEpochMetas]⟩ = dv0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkDv
@@ -270,7 +271,8 @@ theorem cpiClaimReward_fwd {c : Chain} {rewPid corePid cfgKey epKey dex mkt rewA
     show decodeCpiInfos sBuf.mem (buf + 152) (7 : UInt64).toNat = _
     exact hDecInfos
   obtain ⟨hPrivValid, hInfosValid, hMetasRes, ⟨hAct0, hWr0⟩, ⟨hAct1, hWr1⟩, ⟨hAct4, hWr4⟩, ⟨hAct5, hWr5⟩, hSg2⟩ :=
-    cpiClaimReward_guards S hPreSave hBufPos hBufHi hAboveBuf hBufCaller hBufPriv hBufOrigLens
+    cpiClaimReward_guards S hLkDex hLkMkt hLkDv hLkQv hDexEx hMktEx hDvExec hQvExec hPdaReady
+      hBufPos hBufHi hAboveBuf hBufCaller hBufPriv hBufOrigLens
       hInvMp hInvMl rfl rfl rfl rfl rfl hInvInfos
       hM0 hM1 hM2 hM3 hM4 hM5 hM6
       ⟨rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl, rfl, rfl⟩
