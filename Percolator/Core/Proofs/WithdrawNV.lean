@@ -806,7 +806,7 @@ private theorem mk_books_nv {c : Chain} {pid dex pfl owner destTok mint vault : 
   rw [hMsEq] at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst', hdstFound, _, hdstAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq : c.acctOrEmpty dex = d0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hPflEq : c.acctOrEmpty pfl = p0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLp
   have hVaultEq : c.acctOrEmpty vault = v0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLv

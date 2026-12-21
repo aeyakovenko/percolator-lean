@@ -27,15 +27,11 @@ def liqBaseLinked (c : Chain) (dex mkt pfl liqTok mint vault tok : TxAccMeta) : 
   mint.key = d0.quoteMint ∧ vault.key = d0.vaultPda ∧ liqTok.key ≠ vault.key ∧
   (tok.key = splTokenProgId ∨ tok.key = splToken2022ProgId)
 
-/-- Pure ceiling division (`0` when numerator or denominator is `0`), matching `mulDiv64Ceil`. -/
-def liqCeilDivNat (num den : Nat) : Nat :=
-  if num = 0 ∨ den = 0 then 0 else (num + den - 1) / den
-
 /-- Closed-form ADL-adjusted effective quantity (`effQtyCeil`) for `rawB` on `side` of `m`. -/
 def liqEffQtyCeilNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
   let oi := if side = SIDE_LONG then m.oiLong.toNat else m.oiShort.toNat
   let raw := if side = SIDE_LONG then m.rawBasisLong.toNat else m.rawBasisShort.toNat
-  if raw = 0 then 0 else if oi ≥ raw then rawB.toNat else liqCeilDivNat (rawB.toNat * oi) raw
+  if raw = 0 then 0 else if oi ≥ raw then rawB.toNat else ceilDiv (rawB.toNat * oi) raw
 
 /-- Closed-form floor closeable quantity (`legCloseCap`) for `rawB` on `side` of `m`. -/
 def liqLegCloseCapNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
@@ -46,7 +42,7 @@ def liqLegCloseCapNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
 /-- Closed-form liquidation fee cap (`⌊ceil(closeEff · markPrice / POS_SCALE) · liqFeeBps / BPS_DEN⌋`). -/
 def liqMaxFeeNat (m : Market) (side : UInt8) (closeQty : UInt64) : Nat :=
   let closeEff := liqEffQtyCeilNat m side closeQty
-  let notional := liqCeilDivNat (closeEff * m.markPrice.toNat) POS_SCALE.toNat
+  let notional := ceilDiv (closeEff * m.markPrice.toNat) POS_SCALE.toNat
   notional * m.liqFeeBps.toNat / BPS_DEN.toNat
 
 /-- Closed-form maintenance margin (`syncLegMargins` `newMm`) for an active leg `(side, rawB)` on `m`. -/
@@ -57,23 +53,25 @@ def liqLegMmNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
   let base :=
     if eff = 0 then 0
     else
-      let notional := liqCeilDivNat (eff * m.markPrice.toNat) POS_SCALE.toNat
-      let req := liqCeilDivNat (notional * m.mmBps.toNat) BPS_DEN.toNat
+      let notional := ceilDiv (eff * m.markPrice.toNat) POS_SCALE.toNat
+      let req := ceilDiv (notional * m.mmBps.toNat) BPS_DEN.toNat
       let dust := if raw = 0 ∨ oi ≥ raw then 0 else (eff - 1) / 2_000_000 + 1
       Nat.max (req + dust) m.minMm.toNat
   if side ≠ SIDE_FLAT ∧ 0 < rawB.toNat then Nat.max base m.minMm.toNat else base
 
+/-- Active side funding index (`kLong` or `kShort`) for leg `l` on market `m`. -/
+abbrev liqKSide (m : Market) (l : Leg) : UInt64 :=
+  if l.side = SIDE_LONG then m.kLong else m.kShort
+
+/-- Pure ceiling raw funding loss for leg `l` against market `m`. -/
+abbrev liqRawLossNat (m : Market) (l : Leg) : Nat :=
+  ceilDiv (l.rawBasis.toNat * (l.entryK - liqKSide m l).toNat) (POS_SCALE.toNat * K_SCALE.toNat)
+
 /-- Pre-state settled-equity lower bound after `settleAndRefreshLeg` with `shortfall = 0`
     (exact on loss and flat, and `≤` settled equity on gain). -/
 def liqSettledEquityMinNat (m0 : Market) (p0 : PortfolioHeader) (l0 : Leg) : Nat :=
-  let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
   let base := p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat
-  if kSide < l0.entryK then
-    let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
-      (POS_SCALE.toNat * K_SCALE.toNat)
-    base - Nat.min rawLoss (2 ^ 64 - 1)
-  else
-    base
+  if liqKSide m0 l0 < l0.entryK then base - Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) else base
 
 /-- Sum of `cachedMm` over all active non-flat sibling legs `k ≠ j` in portfolio bytes `pData`. -/
 def liqOtherMmSumNat (pData : ByteArray) (j : Nat) : Nat :=
@@ -92,13 +90,10 @@ def liqOtherLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
       if l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.bankruptMark = 0 then acc + l.lockedMm.toNat else acc) 0
 
 /-- Credited portion of `posPnl` against market `m` at `slot`, matching `Kernels.creditedLegPnl`:
-    full `posPnl` on `STATUS_ACTIVE` with fresh oracle (`age ≤ m.maxStaleness`), else `0`. -/
+    full `posPnl` on `STATUS_ACTIVE` with fresh oracle (`mktOracleFresh`), else `0`. -/
 def liqCreditedPnlNat (m : Market) (posPnl : UInt64) (slot : UInt64) : Nat :=
   if posPnl = 0 then 0
-  else
-    let age := if m.lastOracleSlot ≤ slot then slot.toNat - m.lastOracleSlot.toNat else 0
-    if m.status = STATUS_ACTIVE ∧ age ≤ m.maxStaleness.toNat then posPnl.toNat
-    else 0
+  else if m.status = STATUS_ACTIVE ∧ mktOracleFresh m slot then posPnl.toNat else 0
 
 /-- Sum of `liqCreditedPnlNat` over all active sibling legs `k ≠ j` (open non-bankrupt OR flat
     with `posPnl > 0`) resolved against `c` at `c.slot`. -/
@@ -118,15 +113,13 @@ def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
     let l := legAt pData k
     l.active ≠ 0 → l.side ≠ SIDE_FLAT → l.lastRefreshSlot = slot
 
+/-- Every portfolio leg slot other than `idx` is bit-for-bit preserved from `d0` to `d1`. -/
+abbrev legsFramedExcept (d0 d1 : ByteArray) (idx : Nat) : Prop :=
+  ∀ k < MAX_LEGS.toNat, k ≠ idx → legAt d1 k = legAt d0 k
+
 /-- Exact SPL token custody flow (`vault → liqTok`) for Op 12 liquidation fee payout. -/
 def liqSplFlow (c c' : Chain) (vault liqTok : Pubkey) (fee : UInt64) : Prop :=
-  (0 < fee →
-    (∃ v', c'.accts vault = some v' ∧
-      fee.toNat ≤ (c.acctOrEmpty vault).splAmount.toNat ∧
-      v'.splAmount = (c.acctOrEmpty vault).splAmount - fee) ∧
-    (∃ l', c'.accts liqTok = some l' ∧
-      (c.acctOrEmpty liqTok).splAmount.toNat + fee.toNat < 2 ^ 64 ∧
-      l'.splAmount = (c.acctOrEmpty liqTok).splAmount + fee)) ∧
+  (0 < fee → splXfer c c' vault liqTok fee) ∧
   (fee = 0 →
     (∀ v0, c.accts vault = some v0 → c'.accts vault = some v0) ∧
     (∀ l0, c.accts liqTok = some l0 → c'.accts liqTok = some l0) ∧
@@ -148,7 +141,7 @@ def LiquidateMode0BankruptcySafety : Prop :=
       let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
       let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
       let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
-      c.slot.toNat - m0.lastOracleSlot.toNat ≤ m0.maxStaleness.toNat ∧
+      mktOracleFresh m0 c.slot ∧
       c'.accts dex.key = some d' ∧
       let d1 := Dex.readBytes d'.data
       d1.vaultBalance = d0.vaultBalance ∧
@@ -168,22 +161,18 @@ def LiquidateMode0BankruptcySafety : Prop :=
         let p1 := PortfolioHeader.readBytes p'.data
         let l0 := legAt (c.acctOrEmpty pfl.key).data j
         let l1 := legAt p'.data j
-        let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
-        let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
-          (POS_SCALE.toNat * K_SCALE.toNat)
-        let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
+        let sfNat := Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) -
           (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
         let fee := d0.vaultBalance - d1.vaultBalance
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧ l0.side ≠ SIDE_FLAT ∧ 0 < l0.rawBasis ∧
-        kSide < l0.entryK ∧
+        liqKSide m0 l0 < l0.entryK ∧
         0 < sfNat ∧
         m1.buffer.toNat = m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
         m0.insurance ≤ m1.insurance ∧
         (m0.insFronted = 0 → m1.insurance = m0.insurance) ∧
         fee.toNat ≤ liqMaxFeeNat m0 l0.side l0.rawBasis ∧
         p1.capital = 0 ∧ l1.rawBasis = 0 ∧ l1.active = 0 ∧ l1.side = SIDE_FLAT ∧
-        (∀ k < MAX_LEGS.toNat, k ≠ j →
-          legAt p'.data k = legAt (c.acctOrEmpty pfl.key).data k)) ∧
+        legsFramedExcept (c.acctOrEmpty pfl.key).data p'.data j) ∧
       (∀ k a, k ≠ dex.key → k ≠ mkt.key → k ≠ pfl.key → k ≠ liqTok.key → k ≠ vault.key →
         c.accts k = some a →
         ∃ a', c'.accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data)
@@ -205,7 +194,7 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
       let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
       let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
       let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
-      c.slot.toNat - m0.lastOracleSlot.toNat ≤ m0.maxStaleness.toNat ∧
+      mktOracleFresh m0 c.slot ∧
       c'.accts dex.key = some d' ∧
       let d1 := Dex.readBytes d'.data
       d1.vaultBalance ≤ d0.vaultBalance ∧
@@ -238,10 +227,8 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
         postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) +
           liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j < totMm ∧
         l1.rawBasis = l0.rawBasis - closeQty ∧
-        (∀ k < MAX_LEGS.toNat, k ≠ j →
-          legAt p'.data k = legAt (c.acctOrEmpty pfl.key).data k) ∧
-        (∀ k < MAX_LEGS.toNat, k ≠ tSlot →
-          legAt lp'.data k = legAt (c.acctOrEmpty liqPfl.key).data k) ∧
+        legsFramedExcept (c.acctOrEmpty pfl.key).data p'.data j ∧
+        legsFramedExcept (c.acctOrEmpty liqPfl.key).data lp'.data tSlot ∧
         tl1.active ≠ 0 ∧ tl1.side = l0.side ∧
         tl1.rawBasis.toNat = (if tl0.active = 0 then 0 else tl0.rawBasis.toNat) + closeQty.toNat ∧
         fee.toNat = Nat.min (liqMaxFeeNat m0 l0.side closeQty) (postAvail + fee.toNat) ∧
@@ -282,7 +269,7 @@ def LiquidateRejectsHealthyOrStale : Prop :=
     let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
     AgaveTxBounds c ms sg ix →
     0 < ix.size → byteArrayRead ix 0 = IxOp.liquidate →
-    (m0.lastOracleSlot.toNat + m0.maxStaleness.toNat < c.slot.toNat ∨
+    (¬ mktOracleFresh m0 c.slot ∨
       (∃ k < MAX_LEGS.toNat,
         let lk := legAt (c.acctOrEmpty pfl.key).data k
         lk.active ≠ 0 ∧ lk.side ≠ SIDE_FLAT ∧ lk.marketId ≠ m0.marketId ∧
@@ -290,11 +277,7 @@ def LiquidateRejectsHealthyOrStale : Prop :=
       (∀ j < MAX_LEGS.toNat,
         let p0Data := (c.acctOrEmpty pfl.key).data
         let l0 := legAt p0Data j
-        let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
-        let loss := if kSide < l0.entryK then
-          Nat.min (liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
-            (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1)
-          else 0
+        let loss := if liqKSide m0 l0 < l0.entryK then Nat.min (liqRawLossNat m0 l0) (2 ^ 64 - 1) else 0
         l0.active ≠ 0 → l0.marketId = m0.marketId → l0.side ≠ SIDE_FLAT → 0 < l0.rawBasis →
         loss ≤ p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ∧
         liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
@@ -407,8 +390,7 @@ def LiquidateRejectsHealthyOrStaleNV : Prop :=
     let msCross := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId (some (liqPfl, liqOwner)) [mkt2]
     let ix := liquidateIx 1 0
     AgaveTxBounds cOrac ms [liqOwner] ix ∧
-    (Market.readBytes (cOrac.acctOrEmpty mkt).data).lastOracleSlot.toNat +
-      (Market.readBytes (cOrac.acctOrEmpty mkt).data).maxStaleness.toNat < cOrac.slot.toNat ∧
+    ¬ mktOracleFresh (Market.readBytes (cOrac.acctOrEmpty mkt).data) cOrac.slot ∧
     (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cOrac ms [liqOwner] ix pid)).1 = PErr.oracleStale ∧
     coreOk cOrac pid ms [liqOwner] ix = false ∧ (runCore cOrac pid ms [liqOwner] ix).accts = cOrac.accts ∧
     AgaveTxBounds cLeg ms [liqOwner] ix ∧

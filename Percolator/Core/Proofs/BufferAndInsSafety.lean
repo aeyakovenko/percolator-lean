@@ -297,7 +297,7 @@ theorem withdrawInsuranceBooksAndAuth_proved : WithdrawInsuranceBooksAndAuth := 
       have hS := hPost.spl hTok
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvLe, hvAmt, _, _⟩ := hS.srcCommit
       obtain ⟨dst', hdstFound, _, _, _, _, _, _, hdstOv, hdstAmt, _, _⟩ := hS.dstCommit
-      refine ⟨trivial, ⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩,
+      refine ⟨trivial, ⟨⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩⟩,
         fun k a h0 h1 hv hd hk => ?_⟩
       exact (other_slots b (vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hv hd).1 a hk⟩
 
@@ -355,7 +355,7 @@ theorem depositBufferBooksAndSolvency_proved : DepositBufferBooksAndSolvency := 
       have hS := hPost.spl hTok
       obtain ⟨src', hsrcFound, _, _, _, _, _, _, hsrcLe, hsrcAmt, _, _⟩ := hS.srcCommit
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvOv, hvAmt, _, _⟩ := hS.dstCommit
-      refine ⟨hTightAuth hTok, ⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩,
+      refine ⟨hTightAuth hTok, ⟨⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩⟩,
         fun k a h0 h1 hs hv hk => ?_⟩
       exact (other_slots b (vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hs hv).1 a hk⟩
 
@@ -413,7 +413,7 @@ theorem withdrawBufferBooksAndAuth_proved : WithdrawBufferBooksAndAuth := by
       have hS := hPost.spl hTok
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvLe, hvAmt, _, _⟩ := hS.srcCommit
       obtain ⟨dst', hdstFound, _, _, _, _, _, _, hdstOv, hdstAmt, _, _⟩ := hS.dstCommit
-      refine ⟨trivial, ⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩,
+      refine ⟨trivial, ⟨⟨v', hvFound, hvLe, hvAmt⟩, ⟨dst', hdstFound, hdstOv, hdstAmt⟩⟩,
         fun k a h0 h1 hv hd hk => ?_⟩
       exact (other_slots b (vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hv hd).1 a hk⟩
 
@@ -497,7 +497,7 @@ theorem claimRewardBooksAndAuth_proved : ClaimRewardBooksAndAuth := by
     fun hTok => by
       rw [hExec]
       have hV := hSplPost hTok
-      exact ⟨trivial, hRdM.symm ▸ hV.debit, hRdM.symm ▸ hV.credit, hV.untouched⟩⟩
+      exact ⟨trivial, ⟨hRdM.symm ▸ hV.debit, hRdM.symm ▸ hV.credit⟩, hV.untouched⟩⟩
 
 theorem claimRewardRejectsUnauthorized_proved : ClaimRewardRejectsUnauthorized := by
   intro c pid dex mkt rewAuth destTok mint vault tok rest sg ix ms S hPos hOp hBad

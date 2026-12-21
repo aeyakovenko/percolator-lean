@@ -89,7 +89,7 @@ def pflBookOk (b0 b1 : ByteArray) : Prop :=
 def tradeOpenGuards (slot : UInt64) (m0 : Market) (execPrice : UInt64) (pL1 pS1 : PortfolioHeader) :
     Prop :=
   m0.status = STATUS_ACTIVE ∧
-  slot.toNat - m0.lastOracleSlot.toNat ≤ m0.maxStaleness.toNat ∧
+  mktOracleFresh m0 slot ∧
   (execPrice = 0 ∨
     (let diff := if execPrice > m0.markPrice then execPrice - m0.markPrice else m0.markPrice - execPrice
      diff.toNat ≤ m0.markPrice.toNat * (m0.imBps - m0.mmBps).toNat / BPS_DEN.toNat)) ∧

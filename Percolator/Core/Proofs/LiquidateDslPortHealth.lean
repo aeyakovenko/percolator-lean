@@ -95,8 +95,20 @@ theorem creditedLegPnl_spec {mData posPnl curSlot res : UInt64} {s s' : SvmState
       obtain ⟨hRes, hStEq⟩ := (pure_ok_iff ..).mp h
       rw [hRes, hStEq]
       refine ⟨?_, Percolator.Core.Kernels.Specs.StepOK.refl s 8, ⟨rfl, rfl, rfl, rfl⟩, SymFrame.refl _ _⟩
+      have hFreshEq : mktOracleFresh (Market.read s mData) curSlot ↔ age.toNat ≤ maxStale.toNat := by
+        unfold mktOracleFresh
+        rw [hAgeNat, ← hMs']
+        by_cases hGe : (Market.read s mData).lastOracleSlot ≤ curSlot
+        · rw [ite_eq_left hGe]
+          exact ⟨fun h => Nat.sub_le_iff_le_add.mpr (by omega), fun h => by omega⟩
+        · rw [ite_eq_right hGe]
+          exact ⟨fun _ => Nat.zero_le _, fun _ => by
+            have hLt : curSlot.toNat < (Market.read s mData).lastOracleSlot.toNat :=
+              Nat.lt_of_not_le fun h => hGe (UInt64.le_iff_toNat_le.mpr h)
+            omega⟩
+      rw [← hFreshEq] at hAct
       unfold liqCreditedPnlNat
-      simp only [hP0, ↓reduceIte, ← hAgeNat, ← hSt', ← hMs', hAct.1, hAct.2, and_self]
+      simp only [hP0, ↓reduceIte, ← hSt', hAct.1, hAct.2, and_self]
     · have hCond : ((st == STATUS_ACTIVE) && decide (age ≤ maxStale)) = false := by
         rw [Bool.and_eq_false_iff]
         by_cases hS : st = STATUS_ACTIVE
@@ -109,11 +121,14 @@ theorem creditedLegPnl_spec {mData posPnl curSlot res : UInt64} {s s' : SvmState
       refine ⟨?_, Percolator.Core.Kernels.Specs.StepOK.refl s 8, ⟨rfl, rfl, rfl, rfl⟩, SymFrame.refl _ _⟩
       unfold liqCreditedPnlNat
       have hNotAct : ¬ ((Market.read s mData).status = STATUS_ACTIVE ∧
-          (if (Market.read s mData).lastOracleSlot ≤ curSlot then
-            curSlot.toNat - (Market.read s mData).lastOracleSlot.toNat
-          else 0) ≤ (Market.read s mData).maxStaleness.toNat) := by
-        rw [← hAgeNat, ← hSt', ← hMs']
-        exact hAct
+          mktOracleFresh (Market.read s mData) curSlot) := by
+        intro ⟨hS, hF⟩
+        apply hAct ⟨hSt'.symm ▸ hS, ?_⟩
+        unfold mktOracleFresh at hF
+        rw [hAgeNat, hMs']
+        split
+        · exact Nat.sub_le_iff_le_add.mpr (by omega)
+        · exact Nat.zero_le _
       simp only [hP0, hNotAct, ↓reduceIte]
       rfl
 

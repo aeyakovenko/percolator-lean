@@ -36,7 +36,7 @@ def StartWindDownPermissionless : Prop :=
     LocalTxSetup c ms [] ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.startWindDown →
     c.accts mktKey = some a → a.owner = pid → a.lamports ≠ 0 → a.data.size = Market.size.toNat →
     (Market.readBytes a.data).magic = MAGIC_MARKET → (Market.readBytes a.data).status = STATUS_ACTIVE →
-    (Market.readBytes a.data).lastOracleSlot.toNat + (Market.readBytes a.data).maxStaleness.toNat < c.slot.toNat →
+    ¬ mktOracleFresh (Market.readBytes a.data) c.slot →
     coreOk c pid ms [] ix = true ∧
     (∃ a', (runCore c pid ms [] ix).accts mktKey = some a' ∧
       Market.readBytes a'.data = { Market.readBytes a.data with status := STATUS_WINDDOWN }) ∧
@@ -46,7 +46,7 @@ def StartWindDownRejectsFresh : Prop :=
   ∀ c pid mkt rest sg ix, let ms := mkt :: rest
     let m := Market.readBytes (c.acctOrEmpty mkt.key).data
     LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.startWindDown →
-    (m.status ≠ STATUS_ACTIVE ∨ c.slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat) →
+    (m.status ≠ STATUS_ACTIVE ∨ mktOracleFresh m c.slot) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 def SetMatcherOwnerOnly : Prop :=
@@ -92,7 +92,7 @@ def StartWindDownRejectsFreshNV : Prop :=
   ∃ c pid mktKey ix a, let ms := windDownMetas mktKey
     LocalTxSetup c ms [] ix pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.startWindDown ∧
     c.accts mktKey = some a ∧ (Market.readBytes a.data).status = STATUS_ACTIVE ∧
-    c.slot.toNat ≤ (Market.readBytes a.data).lastOracleSlot.toNat + (Market.readBytes a.data).maxStaleness.toNat ∧
+    mktOracleFresh (Market.readBytes a.data) c.slot ∧
     coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
 
 def SetMatcherOwnerOnlyNV : Prop :=

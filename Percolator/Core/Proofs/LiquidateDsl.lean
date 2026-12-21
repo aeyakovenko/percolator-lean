@@ -30,9 +30,9 @@ open Percolator.Verify.PromiseCoreWaveHandlersLiqFee
    effQtyCeil_rt legCloseCap_rt computeMarginWithAdlFloor_rt mulDiv64_rt mulDiv64Ceil_rt)
 open Percolator.Core.Proofs.LiqHelpers
 
-private theorem liqCeilDivNat_eq_div {num den : Nat} (hd : 0 < den) :
-    liqCeilDivNat num den = (num + den - 1) / den := by
-  unfold liqCeilDivNat
+private theorem ceilDiv_eq_div {num den : Nat} (hd : 0 < den) :
+    ceilDiv num den = (num + den - 1) / den := by
+  unfold ceilDiv
   by_cases h0 : num = 0
   · subst h0
     simp only [true_or, ↓reduceIte, Nat.zero_add]
@@ -139,7 +139,7 @@ private theorem peel_rem_body {mData : Ptr} {side : UInt8}
         · have hGeN : ¬ ((Market.read s0 mData).oiLong.toNat ≥ (Market.read s0 mData).rawBasisLong.toNat) :=
             fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
           simp only [hGe, hGeN, ↓reduceIte]
-          exact (liqCeilDivNat_eq_div (Nat.pos_of_ne_zero hR0N)).symm
+          exact (ceilDiv_eq_div (Nat.pos_of_ne_zero hR0N)).symm
     · simp only [hL, ↓reduceIte]
       by_cases hR0 : (Market.read s0 mData).rawBasisShort = 0
       · simp [hR0]
@@ -153,7 +153,7 @@ private theorem peel_rem_body {mData : Ptr} {side : UInt8}
         · have hGeN : ¬ ((Market.read s0 mData).oiShort.toNat ≥ (Market.read s0 mData).rawBasisShort.toNat) :=
             fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
           simp only [hGe, hGeN, ↓reduceIte]
-          exact (liqCeilDivNat_eq_div (Nat.pos_of_ne_zero hR0N)).symm
+          exact (ceilDiv_eq_div (Nat.pos_of_ne_zero hR0N)).symm
   have hCapNat : remCap.toNat = liqLegCloseCapNat (Market.read s0 mData) side remRaw := by
     unfold liqLegCloseCapNat
     rw [hCapVal, hOiM, hRawM]
@@ -668,12 +668,9 @@ private theorem peel_fresh_to_fee {c : Chain} {ms : List TxAccMeta} {sg : List P
         rw [← hMktPre]
         by_cases hP0 : (Leg.read sSet (legPtrAt fData slotIdx)).posPnl = 0
         · simp [hP0]
-        · have hAgeLe : (if (Market.read b.sPre (b.dataPtr 1)).lastOracleSlot ≤ c.slot then
-              c.slot.toNat - (Market.read b.sPre (b.dataPtr 1)).lastOracleSlot.toNat else 0) ≤
-              (Market.read b.sPre (b.dataPtr 1)).maxStaleness.toNat := by
-            split
-            · exact hM1Fresh
-            · omega
+        · have hAgeLe : mktOracleFresh (Market.read b.sPre (b.dataPtr 1)) c.slot := by
+            unfold mktOracleFresh
+            omega
           simp [hP0, hM1Act, hAgeLe]
       have hMmSplit := mmSumFrom_eq_split hi8 hActJ hSideJ hOthLegAt
       have hEqSplit := eqSumFrom_eq_split hi8 hActJ hSideJ hBkJ hCredJ hOthLegAt
@@ -748,7 +745,7 @@ private theorem peel_fresh_to_fee {c : Chain} {ms : List TxAccMeta} {sg : List P
           · have hGeN : ¬ ((Market.read sEq mData).oiLong.toNat ≥ (Market.read sEq mData).rawBasisLong.toNat) :=
               fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
             simp only [hGe, hGeN, ↓reduceIte]
-            exact (liqCeilDivNat_eq_div (Nat.pos_of_ne_zero hR0N)).symm
+            exact (ceilDiv_eq_div (Nat.pos_of_ne_zero hR0N)).symm
       · simp only [hL, ↓reduceIte]
         by_cases hR0 : (Market.read sEq mData).rawBasisShort = 0
         · simp [hR0]
@@ -761,7 +758,7 @@ private theorem peel_fresh_to_fee {c : Chain} {ms : List TxAccMeta} {sg : List P
           · have hGeN : ¬ ((Market.read sEq mData).oiShort.toNat ≥ (Market.read sEq mData).rawBasisShort.toNat) :=
               fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
             simp only [hGe, hGeN, ↓reduceIte]
-            exact (liqCeilDivNat_eq_div (Nat.pos_of_ne_zero hR0N)).symm
+            exact (ceilDiv_eq_div (Nat.pos_of_ne_zero hR0N)).symm
     exact ⟨hE2.2.1, ⟨by
         have := hE2.1.1
         have := hEqRoom.1
@@ -789,7 +786,7 @@ private theorem peel_fresh_to_fee {c : Chain} {ms : List TxAccMeta} {sg : List P
   have hMaxFeeFormula : maxFee.toNat = liqMaxFeeNat (Market.read sA7 mData) side rawClose := by
     rw [hMktFrA7]
     unfold liqMaxFeeNat
-    rw [hMaxFeeNat, hNotNat, hA4Step.2.2.2, ← liqCeilDivNat_eq_div hPosScalePos]
+    rw [hMaxFeeNat, hNotNat, hA4Step.2.2.2, ← ceilDiv_eq_div hPosScalePos]
     have hBpsFr : liqFeeBps = (Market.read sEq mData).liqFeeBps := by
       have h1 : (Market.read sA5 mData).liqFeeBps = (Market.read sEq mData).liqFeeBps :=
         congrArg Market.liqFeeBps hMktFrA5
@@ -1016,7 +1013,7 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
        let p0 := PortfolioHeader.read P.b.sPre (P.b.dataPtr 2)
        let l0 := Leg.read P.b.sPre (legPtrAt (P.b.dataPtr 2) slotIdx)
        let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
-       let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+       let rawLoss := ceilDiv (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
          (POS_SCALE.toNat * K_SCALE.toNat)
        let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
          (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
@@ -1470,7 +1467,7 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         let p0 := PortfolioHeader.read b.sPre fData
         let l0 := Leg.read b.sPre (legPtrAt fData slotIdx)
         let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
-        let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+        let rawLoss := ceilDiv (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
           (POS_SCALE.toNat * K_SCALE.toNat)
         let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
           (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)

@@ -435,19 +435,20 @@ theorem resolveLegMkt_credited_eq {c : Chain} {ms : List TxAccMeta} {sg : List P
         omega
     have hLegKey : (Leg.read st lp).market = b.key 1 := hKeyEq.symm.trans hKey1St
     have hMktPre := read_mkt_pre b hNd1 hSz1
-    have hAgeFresh : (if (Market.read b.sPre (b.dataPtr 1)).lastOracleSlot ≤ c.slot then
-        c.slot.toNat - (Market.read b.sPre (b.dataPtr 1)).lastOracleSlot.toNat else 0) ≤
-        (Market.read b.sPre (b.dataPtr 1)).maxStaleness.toNat := by
-      split
-      · exact hM1Fresh
-      · omega
+    have hAgeFresh : mktOracleFresh (Market.read b.sPre (b.dataPtr 1)) c.slot := by
+      unfold mktOracleFresh
+      omega
     have hLhs : liqCreditedPnlNat (Market.read st (AccountView.dataPtr (b.slotPtr 1))) posPnl curSlot =
         posPnl.toNat := by
       unfold liqCreditedPnlNat
       have hD1 : AccountView.dataPtr (b.slotPtr 1) = b.dataPtr 1 := rfl
-      rw [hD1, hCurSlot, hM1StEq.1, hM1StEq.2.1, hM1StEq.2.2]
+      rw [hD1, hCurSlot]
+      have hFreshL : mktOracleFresh (Market.read st (b.dataPtr 1)) c.slot := by
+        unfold mktOracleFresh
+        rw [hM1StEq.2.1, hM1StEq.2.2]
+        exact hAgeFresh
       rw [ite_eq_right_iff.mpr (fun h => False.elim (hPnlNe0 h)),
-        ite_eq_left_iff.mpr (fun hn => absurd ⟨rfl, hAgeFresh⟩ hn)]
+        ite_eq_left_iff.mpr (fun hn => absurd ⟨hM1StEq.1, hFreshL⟩ hn)]
     have hRhs : liqCreditedPnlNat (Market.readBytes (c.acctOrEmpty (Leg.read st lp).market).data)
         posPnl c.slot = posPnl.toNat := by
       rw [hLegKey, ← hMktPre]

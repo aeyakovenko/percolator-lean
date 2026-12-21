@@ -482,7 +482,7 @@ theorem depositCollateralBooksAndOwner_proved : DepositCollateralBooksAndOwner :
       obtain ⟨src', hsrcFound, _, _, _, _, _, _, hsrcLe, hsrcAmt, _, _⟩ := hS.srcCommit
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvOv, hvAmt, _, _⟩ := hS.dstCommit
       refine ⟨cash_spl_auth_of_xfer nd' hTok hFw hCpiS hSpLo hSpHi hXfer,
-        ⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩,
+        ⟨⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩⟩,
         fun k a h0 h1 hs hv hk => ?_⟩
       exact (other_slots b (cash_vaultLive_to_transferFunds hLive).existing hRes.1.frameSlots h0 h1 hs hv).1 a hk⟩
 
@@ -555,7 +555,7 @@ theorem depositInsuranceBooksAndSolvency_proved : DepositInsuranceBooksAndSolven
       obtain ⟨src', hsrcFound, _, _, _, _, _, _, hsrcLe, hsrcAmt, _, _⟩ := hS.srcCommit
       obtain ⟨v', hvFound, _, _, _, _, _, _, hvOv, hvAmt, _, _⟩ := hS.dstCommit
       refine ⟨cash_spl_auth_of_xfer nd' hTok hFw hCpiS hSpLo hSpHi hXfer,
-        ⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩,
+        ⟨⟨src', hsrcFound, hsrcLe, hsrcAmt⟩, ⟨v', hvFound, hvOv, hvAmt⟩⟩,
         fun k a h0 h1 hs hv hk => ?_⟩
       exact (other_slots b (cash_vaultLive_to_transferFunds hLive).existing hPost.frameSlots h0 h1 hs hv).1 a hk⟩
 
@@ -1052,7 +1052,7 @@ theorem depositCollateralBooksAndOwnerNV_proved : DepositCollateralBooksAndOwner
   rw [hMsEq] at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨src', hSrcFound, _, hSrcAmt⟩, ⟨v', hVFound, _, hVAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨src', hSrcFound, _, hSrcAmt⟩, ⟨v', hVFound, _, hVAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq : depColChain.acctOrEmpty abiDexKey = depDexAcct :=
     AgaveAuto.acctOrEmpty_eq_of_lookup depCol_lookups.1
   have hPflEq : depColChain.acctOrEmpty abiWPflKey = depPflAcct :=
@@ -1116,7 +1116,7 @@ theorem depositInsuranceBooksAndSolvencyNV_proved : DepositInsuranceBooksAndSolv
   rw [hMsEq] at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨src', hSrcFound, _, hSrcAmt⟩, ⟨v', hVFound, _, hVAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨src', hSrcFound, _, hSrcAmt⟩, ⟨v', hVFound, _, hVAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq : depInsChain.acctOrEmpty abiDexKey = depDexAcct :=
     AgaveAuto.acctOrEmpty_eq_of_lookup depIns_lookups.1
   have hMktEq : depInsChain.acctOrEmpty abiWMktKey = depMktAcct :=

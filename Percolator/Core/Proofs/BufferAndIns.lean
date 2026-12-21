@@ -773,7 +773,7 @@ theorem withdrawInsuranceBooksAndAuthNV_proved : WithdrawInsuranceBooksAndAuthNV
   unfold wInsMetas withdrawInsuranceMetas vault7Metas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.1
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.1
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.1
@@ -836,7 +836,7 @@ private theorem mk_dBuf_nv {c : Chain} {pid dex mkt depositor srcTok mint vault 
   unfold depositBufferMetas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨src'', hsrcFound, _, hsrcAmt⟩, ⟨v', hvFound, _, hvAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨src'', hsrcFound, _, hsrcAmt⟩, ⟨v', hvFound, _, hvAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLd
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLm
   have hSrcEq := AgaveAuto.acctOrEmpty_eq_of_lookup hLsrc
@@ -884,7 +884,7 @@ theorem withdrawBufferBooksAndAuthNV_proved : WithdrawBufferBooksAndAuthNV := by
   unfold wBufMetas withdrawBufferMetas vault7Metas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.1
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.1
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.1
@@ -937,7 +937,7 @@ theorem claimRewardBooksAndAuthNV_proved : ClaimRewardBooksAndAuthNV := by
   unfold cRewMetas claimRewardMetas at hMs
   simp only [List.cons.injEq] at hMs
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs
-  obtain ⟨_, ⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩, _⟩ := hSpl rfl
+  obtain ⟨_, ⟨⟨v', hvFound, _, hvAmt⟩, ⟨dst'', hdstFound, _, hdstAmt⟩⟩, _⟩ := hSpl rfl
   have hDexEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.1
   have hMktEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.1
   have hVaultEq := AgaveAuto.acctOrEmpty_eq_of_lookup bufIns_lookups.2.2.1

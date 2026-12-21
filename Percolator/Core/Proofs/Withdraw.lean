@@ -218,7 +218,7 @@ theorem withdrawCollateralBooksAndOwner_proved : WithdrawCollateralBooksAndOwner
     fun hTok => by
       rw [hExec]
       have hVp := hRes.2 hTok
-      exact ⟨trivial, hVp.debit, hVp.credit, hVp.untouched⟩⟩
+      exact ⟨trivial, ⟨hVp.debit, hVp.credit⟩, hVp.untouched⟩⟩
 
 theorem withdrawCollateralRejectsUnsigned_proved : WithdrawCollateralRejectsUnsigned := by
   intro c pid dex pfl owner destTok mint vault tok rest sg ix ms S hPos hOp hBad

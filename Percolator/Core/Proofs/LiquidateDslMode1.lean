@@ -1468,7 +1468,7 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
         d', m', p', lp', hMs9, M.P.hLink, hNe72, hKey7 ▸ hWrt7, hInSg, hLiqDexEq, hLiqOwnEq,
         ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · rw [← hKey1, ← hM0Read]
-        exact M.hOracleFresh
+        exact Nat.le_trans (Nat.sub_le_iff_le_add.mp M.hOracleFresh) (Nat.le_of_eq (Nat.add_comm _ _))
       · rw [hRunCommit]
         exact hD'AccKey
       · rw [hD'Read, hDexVbPost', ← hKey0, ← hD0Read]
@@ -1701,7 +1701,7 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
                 rw [h0] at hRemPos
                 exact absurd hRemPos (by decide)
               have hSideM : (Leg.read M.sM (legPtrAt fData M.slotIdx)).side = M.side := M.hLegM.2
-              unfold effNat liqEffQtyCeilNat liqCeilDivNat
+              unfold effNat liqEffQtyCeilNat ceilDiv
               dsimp only
               rw [hSideM, hOiLM0, hOiSM0, hRbLM0, hRbSM0]
               have hNotOr : ¬ (M.side = SIDE_FLAT ∨ M.rawB - M.rawClose = 0) :=

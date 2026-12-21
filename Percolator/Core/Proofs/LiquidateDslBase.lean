@@ -425,7 +425,7 @@ structure PreModeOut (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
     let p0 := PortfolioHeader.read P.b.sPre (P.b.dataPtr 2)
     let l0 := Leg.read P.b.sPre (legPtrAt (P.b.dataPtr 2) slotIdx)
     let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
-    let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+    let rawLoss := ceilDiv (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
       (POS_SCALE.toNat * K_SCALE.toNat)
     let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
       (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)

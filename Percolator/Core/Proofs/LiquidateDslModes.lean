@@ -1637,7 +1637,7 @@ theorem liquidateMode0BankruptcySafety_proved : LiquidateMode0BankruptcySafety :
   refine ⟨M.P.dex, M.P.mkt, M.P.pfl, M.P.liqTok, M.P.mint, M.P.vault, M.P.tok, M.P.rest, d', m', p',
     M.P.hMs, M.P.hLink, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← hKey1, ← hM0Read]
-    exact M.hOracleFresh
+    exact Nat.le_trans (Nat.sub_le_iff_le_add.mp M.hOracleFresh) (Nat.le_of_eq (Nat.add_comm _ _))
   · rw [hRunCommit]
     exact hD'AccKey
   · rw [hD'Read, hDexUnch, ← hKey0, ← hD0Read, M.hFeePost.1, hFee0M, UInt64.sub_zero]

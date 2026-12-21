@@ -2017,8 +2017,8 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   [`PflMarginHeaderLedger`](Percolator/Core/Audit/Ledger.lean#L212) now directly cover `runCoreWithCpi` +
   `CpiPolicyAgave` + [`token2022CpiIsolated`](Percolator/Core/Audit/Ledger.lean#L94) (proved by
   [`core_step_preserves_ledger_withCpi`](Percolator/Core/Proofs/LedgerC13.lean#L173)), and
-  [`WithdrawCollateralIMAtCurrentMarks`](Percolator/Core/Audit/Withdraw.lean#L197) directly takes C14
-  [`pflTotalsExact`](Percolator/Core/Audit/Withdraw.lean#L170) (discharged via
+  [`WithdrawCollateralIMAtCurrentMarks`](Percolator/Core/Audit/Withdraw.lean#L205) directly takes C14
+  [`pflTotalsExact`](Percolator/Core/Audit/Withdraw.lean#L178) (discharged via
   [`sumOpenCachedIm_eq_totalIm_of_pflTotalsExact`](Percolator/Core/Proofs/Withdraw.lean#L807)).
   In `Percolator/Verify/`, [`CorePostGenesisTrace`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L140) merges
   non-native and post-Genesis traces with zero per-step `VaultLive`, `NativeAccounting`, `NonNativeSplLedger`, or

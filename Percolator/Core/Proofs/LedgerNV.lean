@@ -672,7 +672,7 @@ private theorem nv_step2_run {c1 c2 : Chain} {d1 v1 p2 : ChainAcct}
       hS2 hL2 hNe22 (by decide) (by decide) hOk2
   simp only [nvMs2, vault7Metas, stdVaultMs, List.cons.injEq] at hMs2
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs2
-  obtain ⟨_, ⟨u3, hu3, _, hU3Amt⟩, ⟨v3, hv3, _, hV3Amt⟩, hSplFr2⟩ := hSpl2Post rfl
+  obtain ⟨_, ⟨⟨u3, hu3, _, hU3Amt⟩, ⟨v3, hv3, _, hV3Amt⟩⟩, hSplFr2⟩ := hSpl2Post rfl
   simp only [↓reduceIte] at hu3 hU3Amt hv3 hV3Amt hSplFr2
   have hAmt2 : byteArrayReadU64 nvIx2 1 = 100_000 := by decide +kernel
   have hVb1 : (Dex.readBytes d1.data).vaultBalance = 0 := congrArg Dex.vaultBalance st0.hD1Struct
@@ -919,7 +919,7 @@ private theorem nv_step3_run {c1 c2 c3 : Chain} {d1 v1 p2 d3 p3 u3 v3 : ChainAcc
       hS3 hL3 hNe22 (by decide) (by decide) hOk3
   simp only [nvMs2, vault7Metas, stdVaultMs, List.cons.injEq] at hMs3
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs3
-  obtain ⟨_, ⟨v4, hv4, _, _⟩, _, _⟩ := hSpl3Post rfl
+  obtain ⟨_, ⟨⟨v4, hv4, _, _⟩, _⟩, _⟩ := hSpl3Post rfl
   have hAmt3 : byteArrayReadU64 nvIx3 1 = 40_000 := by decide +kernel
   have hD4Eq : Dex.readBytes d4.data =
       { Dex.readBytes d1.data with vaultBalance := 60_000, totalCapital := 60_000 } := by

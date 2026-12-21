@@ -476,6 +476,7 @@ theorem liquidateRejectsHealthyOrStaleNV_proved : LiquidateRejectsHealthyOrStale
     liqHlth_setup.slots.hB, hCode3, hOk3, hAc3,
     liqCross_setup.slots.hB, ?_, ?_, ?_, ?_, ?_, ?_, hCode4, hOk4, hAc4⟩
   · have hM : liqOracChain.acctOrEmpty liqMktK = mkLiq1MktAcct := rfl
+    unfold mktOracleFresh
     rw [hM, hLast, hStale]
     decide
   · have hP : liqStaleLegChain.acctOrEmpty liqPflK = liqStaleLegPflAcct := rfl

@@ -324,16 +324,18 @@ theorem tradeCore_mode_qty_openGuards {d m pL pS args : Ptr} {s sPost : SvmState
       hMktPresClk Market.lastOracleSlotOff (by decide) (by decide)
     have hMaxEq : sClk.readU64 (m + Market.maxStalenessOff) = s.readU64 (m + Market.maxStalenessOff) :=
       hMktPresClk Market.maxStalenessOff (by decide) (by decide)
-    have hFreshOk : s.slot.toNat - (Market.read s m).lastOracleSlot.toNat ≤
-        (Market.read s m).maxStaleness.toNat := by
+    have hFreshOk : mktOracleFresh (Market.read s m) s.slot := by
       have hAgeLe := UInt64.le_iff_toNat_le.mp hreq_1
       rw [hSlotRes, hLastEq, hMaxEq] at hAgeLe
       by_cases hGe : s.slot ≥ s.readU64 (m + Market.lastOracleSlotOff)
       · rw [ite_eq_left hGe, UInt64.toNat_sub_of_le _ _ hGe] at hAgeLe
-        exact hAgeLe
+        change s.slot.toNat ≤ (s.readU64 (m + Market.lastOracleSlotOff)).toNat +
+          (s.readU64 (m + Market.maxStalenessOff)).toNat
+        omega
       · have hNotLe : ¬ (s.readU64 (m + Market.lastOracleSlotOff) ≤ s.slot) := hGe
         rw [UInt64.le_iff_toNat_le] at hNotLe
-        change s.slot.toNat - (s.readU64 (m + Market.lastOracleSlotOff)).toNat ≤ _
+        change s.slot.toNat ≤ (s.readU64 (m + Market.lastOracleSlotOff)).toNat +
+          (s.readU64 (m + Market.maxStalenessOff)).toNat
         omega
     peel h with slotL sA1 hA1
     obtain ⟨hLtL, hA1F, hA1S⟩ := findOrAllocLegSlot_foot hA1

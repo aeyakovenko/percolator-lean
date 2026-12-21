@@ -552,12 +552,8 @@ theorem liquidateMode0BankruptcySafetyNV_proved : LiquidateMode0BankruptcySafety
     apply UInt64.lt_iff_toNat_lt.mpr
     rw [hBufA]
     have hVal : (Market.readBytes liqMktA.data).buffer.toNat -
-        Nat.min (Nat.min (liqCeilDivNat
-          ((legAt liqPflA.data 0).rawBasis.toNat *
-            ((legAt liqPflA.data 0).entryK -
-              if (legAt liqPflA.data 0).side = SIDE_LONG then (Market.readBytes liqMktA.data).kLong
-              else (Market.readBytes liqMktA.data).kShort).toNat)
-          (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) -
+        Nat.min (Nat.min (liqRawLossNat (Market.readBytes liqMktA.data) (legAt liqPflA.data 0))
+          (2 ^ 64 - 1) -
           ((PortfolioHeader.readBytes liqPflA.data).capital.toNat +
             (legAt liqPflA.data 0).lockedMm.toNat + (legAt liqPflA.data 0).posPnl.toNat))
         (Market.readBytes liqMktA.data).buffer.toNat < (Market.readBytes liqMktA.data).buffer.toNat := by
@@ -611,12 +607,8 @@ theorem liquidateMode0BankruptcySafetyNV_proved : LiquidateMode0BankruptcySafety
     apply UInt64.lt_iff_toNat_lt.mpr
     rw [hBufF]
     have hVal : (Market.readBytes liqMktF4.data).buffer.toNat -
-        Nat.min (Nat.min (liqCeilDivNat
-          ((legAt liqPflF4.data 0).rawBasis.toNat *
-            ((legAt liqPflF4.data 0).entryK -
-              if (legAt liqPflF4.data 0).side = SIDE_LONG then (Market.readBytes liqMktF4.data).kLong
-              else (Market.readBytes liqMktF4.data).kShort).toNat)
-          (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) -
+        Nat.min (Nat.min (liqRawLossNat (Market.readBytes liqMktF4.data) (legAt liqPflF4.data 0))
+          (2 ^ 64 - 1) -
           ((PortfolioHeader.readBytes liqPflF4.data).capital.toNat +
             (legAt liqPflF4.data 0).lockedMm.toNat + (legAt liqPflF4.data 0).posPnl.toNat))
         (Market.readBytes liqMktF4.data).buffer.toNat = 350_000 := by decide +kernel

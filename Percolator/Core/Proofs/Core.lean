@@ -122,7 +122,8 @@ theorem startWindDownPermissionless_proved : StartWindDownPermissionless := by
     rw [hk, acctOrEmpty_of_lookup ha]
     exact hLam
   obtain ⟨t, a', hRun, _, hFound, hRead⟩ :=
-    op14_startWindDown_constructive (P := trivPolicy) S hFund ⟨hIx, hOp⟩ ha hOwn hSz hMag hAct hStale
+    op14_startWindDown_constructive (P := trivPolicy) S hFund ⟨hIx, hOp⟩ ha hOwn hSz hMag hAct
+      (Nat.lt_of_not_le hStale)
   have hRun' : Core.dispatch ACC_MEM_LO (serializeTx c ms [] ix pid) = .ok () t := hRun
   have hFound' : (commitTx c ms [] t).accts mktKey = some a' := hFound
   have hOk : coreOk c pid ms [] ix = true := by
@@ -519,6 +520,7 @@ theorem startWindDownPermissionlessNV_proved : StartWindDownPermissionlessNV := 
     witStaleChain witPid witMktKey ⟨#[IxOp.startWindDown]⟩ witMktAcct
     hS (by decide) rfl ha rfl (by decide) hSz hMag hAct
     (by
+      unfold mktOracleFresh
       rw [hLast, hMax]
       decide)
   exact ⟨witStaleChain, witPid, witMktKey, ⟨#[IxOp.startWindDown]⟩, witMktAcct, a',

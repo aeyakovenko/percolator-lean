@@ -33,7 +33,7 @@ theorem effNat_eq_liqEffQtyCeilNat (L : Leg) (M : Market)
     effNat L M = liqEffQtyCeilNat M L.side L.rawBasis := by
   have hNe0 : L.rawBasis ≠ 0 := UInt64.pos_iff_ne_zero.mp hRaw
   have hNotOr : ¬ (L.side = SIDE_FLAT ∨ L.rawBasis = 0) := fun h => h.elim hSide hNe0
-  unfold effNat liqEffQtyCeilNat liqCeilDivNat
+  unfold effNat liqEffQtyCeilNat ceilDiv
   simp only [hNotOr, ↓reduceIte]
   by_cases hL : L.side = SIDE_LONG
   · simp only [hL, ↓reduceIte]
@@ -234,7 +234,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
     let H0 := PortfolioHeader.read s p
     let L0 := Leg.read s (legPtrAt p slotIdx)
     let kSide := if L0.side = SIDE_LONG then M0.kLong else M0.kShort
-    let rawLoss := liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kSide).toNat)
+    let rawLoss := ceilDiv (L0.rawBasis.toNat * (L0.entryK - kSide).toNat)
       (POS_SCALE.toNat * K_SCALE.toNat)
     let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
       (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat)
@@ -468,7 +468,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
         dsimp only [H0, L0] at hSum hPpGe
         omega⟩,
       fun _ => by
-        unfold liqSettledEquityMinNat
+        unfold liqSettledEquityMinNat liqRawLossNat liqKSide
         have hNotLt : ¬ ((if (Leg.read s (legPtrAt p slotIdx)).side = SIDE_LONG then
             (Market.read s m).kLong else (Market.read s m).kShort) <
             (Leg.read s (legPtrAt p slotIdx)).entryK) :=
@@ -564,9 +564,9 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
         ⟨by rw [hL1Eq], by rw [hL1Eq]⟩ ⟨hM21, hM22, hM23⟩ hSpA hTail
       have hDenEq : (POS_SCALE * K_SCALE).toNat = POS_SCALE.toNat * K_SCALE.toNat := by decide
       have hLossMinEq : loss.toNat =
-          Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
+          Nat.min (ceilDiv (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
             (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) := by
-        rw [hLossNat, hDenEq, ← liqCeilDivNat_eq_div_pos (by decide : 0 < POS_SCALE.toNat * K_SCALE.toNat)]
+        rw [hLossNat, hDenEq, ← ceilDiv_eq_div_pos (by decide : 0 < POS_SCALE.toNat * K_SCALE.toNat)]
         exact Nat.min_comm _ _
       refine ⟨hOth, hMm, fun hPos => ?_,
         fun hLe => absurd hLoss (UInt64.not_lt.mpr (hKsEq ▸ hLe)),
@@ -591,7 +591,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
           simp [hNotLt]
         obtain ⟨hCapT, hLkT, hPnlT, hBufT, hInsT⟩ := hZ ⟨hH1Z, hL1Z, hPp1Z⟩
         have hBufPostNat : (Market.read t m).buffer.toNat =
-            M0.buffer.toNat - Nat.min (Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
+            M0.buffer.toNat - Nat.min (Nat.min (ceilDiv (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
               (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) -
               (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat)) M0.buffer.toNat := by
           rw [hBufT, hM2Buf, hBufIns1.1]
@@ -609,7 +609,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
             · rename_i hNLt
               exact (Nat.min_eq_right (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hNLt))).symm
           rw [hMinEq, hSf1NatEq, hLossMinEq]
-        have hSfNatPos : 0 < Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
+        have hSfNatPos : 0 < Nat.min (ceilDiv (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
             (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) -
             (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat) := by
           rw [← hLossMinEq]
@@ -631,7 +631,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
           rw [hH1Cap, hL1Lk, hPp1Eq]
           unfold minU at hSf1ZNat ⊢
           grind
-        unfold liqSettledEquityMinNat
+        unfold liqSettledEquityMinNat liqRawLossNat liqKSide
         have hLtK : (if (Leg.read s (legPtrAt p slotIdx)).side = SIDE_LONG then
             (Market.read s m).kLong else (Market.read s m).kShort) <
             (Leg.read s (legPtrAt p slotIdx)).entryK := hKsEq ▸ hLoss
@@ -648,7 +648,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       exact ⟨hOth, hMm, fun hPos => absurd (hSf0 ▸ hPos) (by decide),
         fun _ => ⟨hSf0, Nat.le_of_eq hSum.symm⟩,
         fun _ => by
-          unfold liqSettledEquityMinNat
+          unfold liqSettledEquityMinNat liqRawLossNat liqKSide
           have hNotLt : ¬ ((if (Leg.read s (legPtrAt p slotIdx)).side = SIDE_LONG then
               (Market.read s m).kLong else (Market.read s m).kShort) <
               (Leg.read s (legPtrAt p slotIdx)).entryK) :=

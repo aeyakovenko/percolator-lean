@@ -68,12 +68,20 @@ abbrev vaultFrame4 (c c' : Chain) (k1 k2 k3 k4 : Pubkey) : Prop :=
   (∀ k, k ≠ k1 → k ≠ k2 → k ≠ k3 → k ≠ k4 → c.accts k = none →
     ∀ a', c'.accts k = some a' → a'.owner = Pubkey.zero ∧ a'.data.size = 0)
 
-/-- Classic SPL Token v1 exact transfer debit/credit + full non-target account frame. -/
-abbrev splV1Flow (c c' : Chain) (src dst k1 k2 : Pubkey) (amt : UInt64) : Prop :=
+/-- Market oracle freshness at `slot`: `slot ≤ m.lastOracleSlot + m.maxStaleness`. -/
+abbrev mktOracleFresh (m : Market) (slot : UInt64) : Prop :=
+  slot.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
+
+/-- Exact SPL token debit/credit transfer between `src` and `dst`. -/
+abbrev splXfer (c c' : Chain) (src dst : Pubkey) (amt : UInt64) : Prop :=
   (∃ s', c'.accts src = some s' ∧ amt.toNat ≤ (c.acctOrEmpty src).splAmount.toNat ∧
     s'.splAmount = (c.acctOrEmpty src).splAmount - amt) ∧
   (∃ d', c'.accts dst = some d' ∧ (c.acctOrEmpty dst).splAmount.toNat + amt.toNat < 2 ^ 64 ∧
-    d'.splAmount = (c.acctOrEmpty dst).splAmount + amt) ∧
+    d'.splAmount = (c.acctOrEmpty dst).splAmount + amt)
+
+/-- Classic SPL Token v1 exact transfer debit/credit + full non-target account frame. -/
+abbrev splV1Flow (c c' : Chain) (src dst k1 k2 : Pubkey) (amt : UInt64) : Prop :=
+  splXfer c c' src dst amt ∧
   (∀ k a, k ≠ k1 → k ≠ k2 → k ≠ src → k ≠ dst → c.accts k = some a → c'.accts k = some a)
 
 /-- Unified backward books, auth, custody, solvency, frame & SPL v1 transfer promise for all 7 vault ops. -/

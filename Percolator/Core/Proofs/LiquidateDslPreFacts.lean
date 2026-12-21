@@ -56,9 +56,9 @@ theorem checkOracleFresh_nat {mData curSlot : UInt64} {s t : SvmState}
       omega
     omega
 
-theorem liqCeilDivNat_eq_div_pos {num den : Nat} (hd : 0 < den) :
-    liqCeilDivNat num den = (num + den - 1) / den := by
-  unfold liqCeilDivNat
+theorem ceilDiv_eq_div_pos {num den : Nat} (hd : 0 < den) :
+    ceilDiv num den = (num + den - 1) / den := by
+  unfold ceilDiv
   by_cases h0 : num = 0
   · subst h0
     simp only [true_or, ↓reduceIte, Nat.zero_add]
@@ -92,7 +92,7 @@ theorem liqLegMmNat_eq_marginAdlFloor (m : Market) (side : UInt8) (rawB : UInt64
     simp only [hE0, ↓reduceIte]
     have hPs : 0 < POS_SCALE.toNat := by decide
     have hBd : 0 < BPS_DEN.toNat := by decide
-    rw [liqCeilDivNat_eq_div_pos hPs, liqCeilDivNat_eq_div_pos hBd]
+    rw [ceilDiv_eq_div_pos hPs, ceilDiv_eq_div_pos hBd]
     have hDust : (if raw = 0 ∨ oi ≥ raw then 0 else (eff - 1) / 2_000_000 + 1) =
         (if raw = 0 ∨ raw ≤ oi ∨ False then 0 else (eff - 1) / 2_000_000 + 1) := by
       simp [ge_iff_le]
