@@ -174,13 +174,29 @@ def unlockPassChain : Chain :=
 
 def unlockLockedChain : Chain := { unlockPassChain with slot := 99 }
 
-/-! ### Executable Real-Entrypoint `#guard` Suite (18 Guards) -/
+def lockPassChain : Chain :=
+  mkChain
+    [ (abiRealmKey, mkRealmAcct 50 abiEscBump 1)
+    , (abiEscrowKey, mkEscrowAcct abiOwnerKey 500 100)
+    , (abiOwnerKey, abiOwnerAcct)
+    , (abiOwnTokKey, mkSplTokAcct abiOwnTokKey abiOwnerKey 250)
+    , (abiMintKey, mkMintAcct 1000)
+    , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 500)
+    , (splTokenProgId, abiSplProgAcct) ]
+    100
+
+/-! ### Executable Real-Entrypoint `#guard` Suite -/
 
 def finMs : List TxAccMeta := finalizeProposalMetas abiPropKey abiRealmKey abiMintKey
 def vetoMs : List TxAccMeta := vetoProposalMetas abiVetoKey abiPropKey abiRealmKey abiMintKey
 def unlockMs : List TxAccMeta :=
   unlockVoteMetas abiRealmKey abiEscrowKey abiOwnerKey abiOwnTokKey abiMintKey
     abiVaultKey abiEscAuthKey
+def unlockWrongOwnerMs : List TxAccMeta :=
+  unlockVoteMetas abiRealmKey abiEscrowKey abiOtherKey abiOwnTokKey abiMintKey
+    abiVaultKey abiEscAuthKey
+def lockMs : List TxAccMeta :=
+  lockVoteMetas abiRealmKey abiEscrowKey abiOwnerKey abiOwnTokKey abiMintKey abiVaultKey
 
 -- Op 5 (`FinalizeProposal`): happy path + 3 distinct rejection paths
 #guard runGovEntry finalizePassChain finMs [] finalizeProposalIx == 0
@@ -193,12 +209,23 @@ def unlockMs : List TxAccMeta :=
 #guard runGovEntry vetoLowVotesChain vetoMs [] vetoProposalIx == GErr.noMajority
 #guard runGovEntry vetoUnpassedOrigChain vetoMs [] vetoProposalIx == GErr.badParams
 
--- Op 2 (`UnlockVoteCoins`): real off-curve PDA SPL TransferChecked happy path + 4 rejections
+-- Op 2 (`UnlockVoteCoins`): real off-curve PDA SPL TransferChecked happy path + 5 rejections
 #guard runGovEntry unlockPassChain unlockMs [abiOwnerKey] (unlockVoteIx 200) == 0
 #guard runGovEntry unlockPassChain unlockMs [] (unlockVoteIx 200) == Err.missingRequiredSignature
+#guard runGovEntry unlockPassChain unlockWrongOwnerMs [abiOtherKey] (unlockVoteIx 200) == GErr.notOwner
 #guard runGovEntry unlockLockedChain unlockMs [abiOwnerKey] (unlockVoteIx 200) == GErr.stillLocked
 #guard runGovEntry unlockPassChain unlockMs [abiOwnerKey] (unlockVoteIx 0) == GErr.badParams
 #guard runGovEntry unlockPassChain unlockMs [abiOwnerKey] (unlockVoteIx 501) == GErr.insufficient
+
+-- Op 1 (`LockVoteCoins`): happy path + exact escrow credit & SPL vault transfer
+#guard runGovEntry lockPassChain lockMs [abiOwnerKey] (lockVoteIx 100) == 0
+#guard (VoteEscrow.readBytes
+  ((runGov lockPassChain abiGovPid lockMs [abiOwnerKey]
+    (lockVoteIx 100)).acctOrEmpty abiEscrowKey).data).amount == 600
+#guard ((runGov lockPassChain abiGovPid lockMs [abiOwnerKey]
+  (lockVoteIx 100)).acctOrEmpty abiOwnTokKey).splAmount == 150
+#guard ((runGov lockPassChain abiGovPid lockMs [abiOwnerKey]
+  (lockVoteIx 100)).acctOrEmpty abiVaultKey).splAmount == 600
 
 -- Unknown opcode & empty instruction rejection
 #guard runGovEntry finalizePassChain finMs [] (ByteArray.mk #[11]) == GErr.badOp
