@@ -691,7 +691,8 @@ private theorem quote_post_readback :
 
 /-- **SUCCEEDING** concrete Op 2 `PropAmmQuote` raw outcome on the literal 11,840-byte `.text` of
     `build/matcher.so` (SHA-256 `70b2b05b...`), with no frontend premise: the certified instruction
-    array is run in the kernel and carried to the bytes by `assemble_sound`. The bytes return `0`, change account memory only inside the
+    array is run in the kernel and carried to the bytes by `assemble_sound`. The bytes return `0`,
+    change account memory only inside the
     144-byte window at `ACC_MEM_LO + 96`, and leave there exactly what `Matcher.entrypoint` computes
     for a 1-leg Buy (`mid = 7`, `markP = 1_000_000`, `halfSp = 50 bps`, `maxQty = 300`):
     `seq: 0 → 42`, `execPrice: 0 → 1_005_000`, `fillQty: 0 → 300`, `magic = MAGIC_MRET`. -/
