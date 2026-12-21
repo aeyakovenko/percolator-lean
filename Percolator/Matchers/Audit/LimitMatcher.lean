@@ -231,7 +231,8 @@ def LimitFillLegBound (ctx0Data ctx'Data ix : ByteArray) (slotOf : Nat → Nat) 
     (s0.makerIsBuy ≠ 0 → s0.limitPrice ≤ markP) ∧
     (s0.makerIsBuy = 0 → markP ≤ s0.limitPrice)) ∧
   ((s0.flags &&& OrdFlag.fillOrKill) ≠ 0 →
-    s'.remainingQty = 0 ∨ (s0.orderType = OrdType.twap ∧ fillQ = s0.triggerPrice)) ∧
+    (s0.orderType ≠ OrdType.twap → s'.remainingQty = 0 ∧ ∀ j', j' < j → slotOf j' ≠ mSlot) ∧
+    (s0.orderType = OrdType.twap → s'.remainingQty = 0 ∨ fillQ = s0.triggerPrice)) ∧
   s0.orderType ≤ OrdType.twap ∧
   (s0.orderType = OrdType.limit → s0.limitPrice ≠ 0) ∧
   ((s0.orderType = OrdType.stopLoss ∨ s0.orderType = OrdType.takeProfit ∨
@@ -242,7 +243,8 @@ def LimitFillLegBound (ctx0Data ctx'Data ix : ByteArray) (slotOf : Nat → Nat) 
         orderTriggerFired s0 (byteArrayReadU64 ix (32 + j' * 48 + 32)))) ∧
   (s0.orderType = OrdType.twap →
     s0.triggerPrice ≠ 0 ∧ fillQ ≤ s0.triggerPrice ∧
-    twapReadyU64 curSlot s0.lastFillSlot s0.paramA = true)
+    twapReadyU64 curSlot s0.lastFillSlot s0.paramA = true ∧
+    (0 < s0.paramA → curSlot ≠ 0 → ∀ j', j' < j → slotOf j' ≠ mSlot))
 
 /-- Any passing Op 2 (`FillOrders`) enforces unpaused `ctx`, full `lpPfl` ownership/DEX/binding
     authentication, canonical `Sysvar1nstructions` key and full `TradeWithMatcher` caller-auth

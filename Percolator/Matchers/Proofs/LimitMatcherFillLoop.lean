@@ -1,4 +1,4 @@
-import Percolator.Matchers.Proofs.LimitMatcherFillBooks
+import Percolator.Matchers.Proofs.LimitMatcherFokTwap
 
 /-!
 # Percolator.Matchers.Proofs.LimitMatcherFillLoop
@@ -62,7 +62,8 @@ def TryLegElig (d oPtr qOff slotIdx curSlot : Ptr) (s0 post : SvmState) : Prop :
   ((flags &&& OrdFlag.postOnly) ≠ 0 →
     limP ≠ 0 ∧ (mkBuy ≠ 0 → limP ≤ markP) ∧ (mkBuy = 0 → markP ≤ limP)) ∧
   ((flags &&& OrdFlag.fillOrKill) ≠ 0 →
-    post.readU64 (op + OrdOff.remainingQty) = 0 ∨ (otype = OrdType.twap ∧ fillQ = trigP)) ∧
+    (otype ≠ OrdType.twap → post.readU64 (op + OrdOff.remainingQty) = 0) ∧
+    (otype = OrdType.twap → post.readU64 (op + OrdOff.remainingQty) = 0 ∨ fillQ = trigP)) ∧
   otype ≤ OrdType.twap ∧
   (otype = OrdType.limit → limP ≠ 0) ∧
   ((otype = OrdType.stopLoss ∨ otype = OrdType.takeProfit ∨ otype = OrdType.trailingStop) →
@@ -74,7 +75,9 @@ def TryLegElig (d oPtr qOff slotIdx curSlot : Ptr) (s0 post : SvmState) : Prop :
         let td := UInt64.ofNat ((trigP.toNat * paramA.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat)
         if mkBuy ≠ 0 then trigP + td ≤ markP else td < trigP ∧ markP ≤ trigP - td))) ∧
   (otype = OrdType.twap →
-    trigP ≠ 0 ∧ fillQ ≤ trigP ∧ twapReadyU64 curSlot lastSl paramA = true)
+    trigP ≠ 0 ∧ fillQ ≤ trigP ∧ twapReadyU64 curSlot lastSl paramA = true ∧
+    post.readU64 (op + OrdOff.lastFillSlot) = curSlot) ∧
+  0 < fillQ
 
 private def PreElig (d oPtr slotIdx curSlot execP fillQty : Ptr) (s0 : SvmState) : Prop :=
   let op := orderPtrAt d slotIdx
@@ -112,7 +115,8 @@ private def PreElig (d oPtr slotIdx curSlot execP fillQty : Ptr) (s0 : SvmState)
         let td := UInt64.ofNat ((trigP.toNat * paramA.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat)
         if mkBuy ≠ 0 then trigP + td ≤ markP else td < trigP ∧ markP ≤ trigP - td))) ∧
   (otype = OrdType.twap →
-    trigP ≠ 0 ∧ fillQty ≤ trigP ∧ twapReadyU64 curSlot lastSl paramA = true)
+    trigP ≠ 0 ∧ fillQty ≤ trigP ∧ twapReadyU64 curSlot lastSl paramA = true) ∧
+  0 < fillQty
 
 def TryBooksGoal (d oPtr qOff slotIdx curSlot : Ptr) (s0 post : SvmState) (matched : Bool) : Prop :=
   (matched = false → MemGeEq s0 post) ∧
@@ -244,6 +248,8 @@ private theorem phase5_quote_commit
       (s0.readU8 (orderPtrAt d slotIdx + OrdOff.makerIsBuy) = 0 →
         s0.readU64 (orderPtrAt d slotIdx + OrdOff.limitPrice) ≤ execP))
     (hElig : PreElig d oPtr slotIdx curSlot execP fillQty s0)
+    (hLastSl : s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+      s.readU64 (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot)
     (hPD : PostDecInv d slotIdx fillQty s0 s)
     (hRun : (do
       storeU64 d qOff execP
@@ -272,6 +278,18 @@ private theorem phase5_quote_commit
     rw [h1, SvmState.readU64_writeU64_same]
   have hFillEq : ((s.writeU64 (d + qOff) execP).writeU64 (d + (qOff + 8)) fillQty).readU64 (d + (qOff + 8)) = fillQty :=
     SvmState.readU64_writeU64_same ..
+  have hOpEq : orderPtrAt d (UInt64.ofNat slotIdx.toNat) = orderPtrAt d slotIdx := by
+    rw [u64_ofNat_toNat_eq]
+  have hLastSl' : s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+      ((s.writeU64 (d + qOff) execP).writeU64 (d + (qOff + 8)) fillQty).readU64
+        (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot := by
+    intro hTw
+    have hP2 := quote_write_pres_lastFill (d := d) (qOff := qOff + 8) (v := fillQty)
+      (mSlot := slotIdx.toNat) (s := s.writeU64 (d + qOff) execP) hd hs8 (by omega) (by omega)
+    have hP1 := quote_write_pres_lastFill (d := d) (qOff := qOff) (v := execP)
+      (mSlot := slotIdx.toNat) (s := s) hd hs8 hQlo (by omega)
+    rw [hOpEq] at hP2 hP1
+    exact (hP2.trans hP1).trans (hLastSl hTw)
   refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
   dsimp only
   rw [hExecEq, hFillEq]
@@ -279,13 +297,11 @@ private theorem phase5_quote_commit
   unfold TryLegElig
   dsimp only
   rw [hExecEq, hFillEq]
-  obtain ⟨e1, e2, e3, e4, e5, eFok, e7, e8, e9, e10⟩ := hElig
-  refine ⟨e1, e2, e3, e4, e5, ?_, e7, e8, e9, e10⟩
-  intro hF
-  rcases eFok hF with hFull | hTw
-  · left
-    have hOpEq : orderPtrAt d (UInt64.ofNat slotIdx.toNat) = orderPtrAt d slotIdx := by
-      rw [u64_ofNat_toNat_eq]
+  obtain ⟨e1, e2, e3, e4, e5, eFok, e7, e8, e9, e10, eFillPos⟩ := hElig
+  have hFullRemZ : fillQty = s0.readU64 (orderPtrAt d slotIdx + OrdOff.remainingQty) →
+      ((s.writeU64 (d + qOff) execP).writeU64 (d + (qOff + 8)) fillQty).readU64
+        (orderPtrAt d slotIdx + OrdOff.remainingQty) = 0 := by
+    intro hFull
     have hDrop := hPD'.2.1.2.2 slotIdx.toNat hs8
     dsimp only at hDrop
     rw [hOpEq] at hDrop
@@ -301,7 +317,20 @@ private theorem phase5_quote_commit
       · omega
       · omega
     exact UInt64.toNat_inj.mp hZ
-  · exact Or.inr hTw
+  refine ⟨e1, e2, e3, e4, e5, ?_, e7, e8, e9, ?_, eFillPos⟩
+  · intro hF
+    constructor
+    · intro hNeTw
+      rcases eFok hF with hFull | ⟨hTw, _⟩
+      · exact hFullRemZ hFull
+      · exact absurd hTw hNeTw
+    · intro _
+      rcases eFok hF with hFull | ⟨_, hEqT⟩
+      · exact Or.inl (hFullRemZ hFull)
+      · exact Or.inr hEqT
+  · intro hTw
+    obtain ⟨t1, t2, t3⟩ := e10 hTw
+    exact ⟨t1, t2, t3, hLastSl' hTw⟩
 
 private abbrev commitTailProg (d qOff slotIdx curSlot mid execP fillQty : UInt64)
     (rem : UInt64) (flags otype : UInt8) : SolanaM Bool := do
@@ -346,7 +375,12 @@ private theorem phase4_oco_step {d oPtr qOff slotIdx curSlot fillQty mid rem' : 
       (s0.readU64 (p + OrdOff.remainingQty)).toNat - (s.readU64 (p + OrdOff.remainingQty)).toNat =
         if i = slotIdx.toNat then fillQty.toNat else 0)
     (hPD : PostDecInv d slotIdx fillQty s0 s)
-    (hk : ∀ t, PostDecInv d slotIdx fillQty s0 t → k () t = .ok b post →
+    (hLastSl : s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+      s.readU64 (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot)
+    (hk : ∀ t, PostDecInv d slotIdx fillQty s0 t →
+      (s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+        t.readU64 (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot) →
+      k () t = .ok b post →
       TryBooksGoal d oPtr qOff slotIdx curSlot s0 post b)
     (hRun :
       (if (decide (oco8.toUInt64 < MAX_ORDERS) && oco8.toUInt64 != slotIdx) = true then
@@ -470,6 +504,14 @@ private theorem phase4_oco_step {d oPtr qOff slotIdx curSlot fillQty mid rem' : 
           have hPos1 : 0 < s.readU64 (orderPtrAt d slotIdx + OrdOff.remainingQty) :=
             UInt64.lt_of_lt_of_le hPos hSlot.2.2.2.2.2.2.2.2.1
           exact hSlot.2.2.2.2.2.2.2.2.2.2.2.1 (hPD.2.2.1 hOt hPos1)
+      have hLastDec : s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+          sDec.readU64 (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot := by
+        intro hTw
+        have hP := slot_dec_rem_pres_lastFill (d := d) (s := s) (mSlot := slotIdx.toNat)
+          (k := oco8.toUInt64.toNat) (dec := ocoDec) hd hs8 hOcoLt
+        dsimp only at hP
+        rw [hOpEq, hOcoEq] at hP
+        exact hP.trans (hLastSl hTw)
       by_cases hOZ : (ocoRem' == 0) = true
       · rw [ite_eq_left hOZ] at hRun
         have hOZ' : ocoRem' = 0 := beq_iff_eq.mp hOZ
@@ -478,6 +520,12 @@ private theorem phase4_oco_step {d oPtr qOff slotIdx curSlot fillQty mid rem' : 
               (orderPtrAt d oco8.toUInt64 + OrdOff.active) 0) := by
           dsimp only [sDec] at hPDDec
           rwa [ite_eq_left hOZ'] at hPDDec
+        have hLastDec' : s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+            ((s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem').writeU8
+              (orderPtrAt d oco8.toUInt64 + OrdOff.active) 0).readU64
+              (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot := by
+          dsimp only [sDec] at hLastDec
+          rwa [ite_eq_left hOZ'] at hLastDec
         obtain ⟨_, s5, h5, hRun⟩ := step_bind hRun
         cases h5
         obtain ⟨_, s6, h6, hRun⟩ := step_bind hRun
@@ -502,14 +550,29 @@ private theorem phase4_oco_step {d oPtr qOff slotIdx curSlot fillQty mid rem' : 
             (orderPtrAt d oco8.toUInt64 + OrdOff.active) 0).writeU8
             (orderPtrAt d oco8.toUInt64 + OrdOff.ocoLink) OCO_NONE) hd hs8
         rw [hOpEq] at hNM2
+        have hL1 := slot_writeU8_oco_pres_lastFill (d := d) (mSlot := slotIdx.toNat) (k := oco8.toUInt64.toNat)
+          (s := (s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem').writeU8
+            (orderPtrAt d oco8.toUInt64 + OrdOff.active) 0) hd hs8 hOcoLt
+        rw [hOpEq, hOcoEq] at hL1
+        have hL2 := slot_writeU8_oco_pres_lastFill (d := d) (mSlot := slotIdx.toNat) (k := slotIdx.toNat)
+          (s := ((s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem').writeU8
+            (orderPtrAt d oco8.toUInt64 + OrdOff.active) 0).writeU8
+            (orderPtrAt d oco8.toUInt64 + OrdOff.ocoLink) OCO_NONE) hd hs8 hs8
+        rw [hOpEq] at hL2
         exact hk _ (hPDDec'.step_remEq hs8 (hI1.trans hI2) (hNM1.trans hNM2)
-          fun i hi => (hR2 i hi).trans (hR1 i hi)) hRun
+          fun i hi => (hR2 i hi).trans (hR1 i hi))
+          (fun hTw => (hL2.trans hL1).trans (hLastDec' hTw)) hRun
       · rw [ite_eq_right hOZ] at hRun
         have hONZ' : ocoRem' ≠ 0 := fun e => hOZ (beq_iff_eq.mpr e)
         have hPDDec' : PostDecInv d slotIdx fillQty s0
             (s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem') := by
           dsimp only [sDec] at hPDDec
           rwa [ite_eq_right hONZ'] at hPDDec
+        have hLastDec' : s0.readU8 (orderPtrAt d slotIdx + OrdOff.orderType) = OrdType.twap →
+            (s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem').readU64
+              (orderPtrAt d slotIdx + OrdOff.lastFillSlot) = curSlot := by
+          dsimp only [sDec] at hLastDec
+          rwa [ite_eq_right hONZ'] at hLastDec
         by_cases hRZ : (rem' == 0) = true
         · rw [ite_eq_left hRZ] at hRun
           obtain ⟨_, s5, h5, hRun⟩ := step_bind hRun
@@ -522,13 +585,17 @@ private theorem phase4_oco_step {d oPtr qOff slotIdx curSlot fillQty mid rem' : 
             (s := s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem')
             hd hOcoLt
           rw [hOcoEq] at hNM1
-          exact hk _ (hPDDec'.step_remEq hs8 hI1 hNM1 hR1) hRun
+          have hL1 := slot_writeU8_oco_pres_lastFill (d := d) (mSlot := slotIdx.toNat) (k := oco8.toUInt64.toNat)
+            (s := s.writeU64 (orderPtrAt d oco8.toUInt64 + OrdOff.remainingQty) ocoRem')
+            hd hs8 hOcoLt
+          rw [hOpEq, hOcoEq] at hL1
+          exact hk _ (hPDDec'.step_remEq hs8 hI1 hNM1 hR1) (fun hTw => hL1.trans (hLastDec' hTw)) hRun
         · rw [ite_eq_right hRZ] at hRun
-          exact hk _ hPDDec' hRun
+          exact hk _ hPDDec' hLastDec' hRun
     · rw [ite_eq_right hM] at hRun
-      exact hk _ hPD hRun
+      exact hk _ hPD hLastSl hRun
   · rw [ite_eq_right hOco] at hRun
-    exact hk _ hPD hRun
+    exact hk _ hPD hLastSl hRun
 
 private theorem commit_full_tail
     {d oPtr qOff slotIdx curSlot execP fillQty : UInt64} {s0 s post : SvmState} {b : Bool}
@@ -687,12 +754,14 @@ private theorem commit_full_tail
             rw [hRC i hi]
             exact hNoOcoB i hi)
           (hPDB.step_remEq hs8 hIC hNMC hRC)
-          (fun t hPDt hT =>
-            phase5_quote_commit hd hs8 hQlo hQhi hAct hMid hSide hFillLe hMakerLim hElig hPDt hT) hB
+          (fun _ => SvmState.readU64_writeU64_same ..)
+          (fun t hPDt hLSt hT =>
+            phase5_quote_commit hd hs8 hQlo hQhi hAct hMid hSide hFillLe hMakerLim hElig hLSt hPDt hT) hB
       · rw [ite_eq_right hTw] at hB
         exact phase4_oco_step (k := qTail) hd hs8 hOcoA hMid hNoOcoB hPDB
-          (fun t hPDt hT =>
-            phase5_quote_commit hd hs8 hQlo hQhi hAct hMid hSide hFillLe hMakerLim hElig hPDt hT) hB
+          (fun hEq => absurd (beq_iff_eq.mpr hEq) hTw)
+          (fun t hPDt hLSt hT =>
+            phase5_quote_commit hd hs8 hQlo hQhi hAct hMid hSide hFillLe hMakerLim hElig hLSt hPDt hT) hB
     have ⟨hIB, hDB, hRB⟩ := slot_dec_rem_inv (d := d) (s := sA) (k := slotIdx.toNat)
       (dec := fillQty) hd hs8 (by rwa [hOpEq, hRemA])
     rw [hOpEq, hRemA] at hIB hDB hRB
@@ -1099,8 +1168,12 @@ private theorem tryFill_post_tail
           apply BooksPost.ite
           · intro _
             exact BooksPost.pure_false
-          · intro _
+          · intro hFillNotZero
             intro s post b hGe _ _ hRun
+            have hFillPos : 0 < (if maxQty < capQty then maxQty else capQty) := by
+              have hNe : (if maxQty < capQty then maxQty else capQty) ≠ 0 :=
+                fun e => hFillNotZero (beq_iff_eq.mpr e)
+              exact UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero (fun h => hNe (UInt64.toNat_inj.mp h)))
             have hFillLeCap : (if maxQty < capQty then maxQty else capQty) ≤ capQty := by
               split
               · rename_i h
@@ -1124,7 +1197,7 @@ private theorem tryFill_post_tail
                 (if maxQty < capQty then maxQty else capQty) s0 :=
               ⟨hExp, hBand, hRo, hPR, hPO, hFok, hOtLe, hLimNz, hTrigOk, fun hTw =>
                 let ⟨h1, h2, h3⟩ := hTwOk hTw
-                ⟨h1, UInt64.le_trans hFillLeCap h2, h3⟩⟩
+                ⟨h1, UInt64.le_trans hFillLeCap h2, h3⟩, hFillPos⟩
             exact commit_full_tail hd hAcc hs8 hQlo hQhi hGe hAct hMid hSide
               (UInt64.le_trans hFillLeCap hCapLe) (hML hENe0) hElig hRun
       apply BooksPost.ite

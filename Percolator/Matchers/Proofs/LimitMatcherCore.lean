@@ -994,61 +994,74 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
             ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 32) (by omega),
             ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 40) (by omega)] at hMElig
         obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10⟩ := hMElig
-        refine ⟨e1, e2, e3, e4, e5, e6, e7, e8, ?_, e10⟩
-        intro hOt
-        obtain ⟨hTrNz, hTrig⟩ := e9 hOt
-        refine ⟨hTrNz, ?_⟩
-        rcases hTrig with hLat0 | ⟨j', _, hj'Le, hj'Sl, hFire⟩
-        · exact Or.inl hLat0
-        · right
-          refine ⟨j', hj'Le, hj'Sl, ?_⟩
-          have hj'Lt : j' < (byteArrayRead ixData 1).toNat := Nat.lt_of_le_of_lt hj'Le hj
-          have hO' : 32 + j' * 48 + 48 ≤ ixData.size := by
-            have h1 := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hj'Lt)
-            rw [Nat.succ_mul] at h1
-            omega
-          have hMarkPtr :
-              afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
-                32 + UInt64.ofNat j' * 48 + 32 =
-              afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
-                UInt64.ofNat (32 + j' * 48 + 32) := by
-            apply UInt64.toNat_inj.mp
-            have h48 : (48 : UInt64).toNat = 48 := rfl
-            have h32n : (32 : UInt64).toNat = 32 := rfl
-            have hMul : (UInt64.ofNat j' * 48).toNat = j' * 48 := by
-              rw [MathAuto.toNat_mul_eq (by
-                rw [u64_ofNat_small_toNat (by omega), h48]
-                omega),
-                  u64_ofNat_small_toNat (by omega)]
-              rfl
-            have h32 : (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 + 32).toNat =
-                (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat + 32 := by
-              rw [u64_add_toNat_noWrap (by
-                rw [h32n]
-                omega), h32n]
-            have hBase : (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
-                32 + UInt64.ofNat j' * 48).toNat =
-                (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat +
-                  (32 + j' * 48) := by
-              rw [u64_add_toNat_noWrap (by
-                rw [h32, hMul]
-                omega), h32, hMul]
+        refine ⟨e1, e2, e3, e4, e5, ?_, e7, e8, ?_, ?_⟩
+        · intro hF
+          obtain ⟨hNonTw, hTw⟩ := e6 hF
+          refine ⟨fun hNe => ?_, hTw⟩
+          obtain ⟨hZ, hU⟩ := hNonTw hNe
+          exact ⟨hZ, fun j' hj' => hU j' (Nat.zero_le _) hj'⟩
+        · intro hOt
+          obtain ⟨hTrNz, hTrig⟩ := e9 hOt
+          refine ⟨hTrNz, ?_⟩
+          rcases hTrig with hLat0 | ⟨j', _, hj'Le, hj'Sl, hFire⟩
+          · exact Or.inl hLat0
+          · right
+            refine ⟨j', hj'Le, hj'Sl, ?_⟩
+            have hj'Lt : j' < (byteArrayRead ixData 1).toNat := Nat.lt_of_le_of_lt hj'Le hj
+            have hO' : 32 + j' * 48 + 48 ≤ ixData.size := by
+              have h1 := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hj'Lt)
+              rw [Nat.succ_mul] at h1
               omega
-            rw [u64_add_toNat_noWrap (by
-              rw [hBase, h32n]
-              omega), hBase, h32n, u64_add_ofNat_toNat_noWrap (by omega)]
-            omega
-          have hMP' :
-              (serializeTx c (ctx :: sysvarIx :: lpPfl :: rest) sg ixData pid).readU64
-                (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
-                  32 + UInt64.ofNat j' * 48 + 32) =
-              byteArrayReadU64 ixData (32 + j' * 48 + 32) := by
-            rw [hMarkPtr]
-            exact ixU64_of_bounds hB (pid := pid) (off := 32 + j' * 48 + 32) (by omega)
-          rw [hMP'] at hFire
-          unfold orderTriggerFired
-          dsimp only
-          rw [sO, sM, sTp, sPa]
-          exact hFire
+            have hMarkPtr :
+                afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
+                  32 + UInt64.ofNat j' * 48 + 32 =
+                afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
+                  UInt64.ofNat (32 + j' * 48 + 32) := by
+              apply UInt64.toNat_inj.mp
+              have h48 : (48 : UInt64).toNat = 48 := rfl
+              have h32n : (32 : UInt64).toNat = 32 := rfl
+              have hMul : (UInt64.ofNat j' * 48).toNat = j' * 48 := by
+                rw [MathAuto.toNat_mul_eq (by
+                  rw [u64_ofNat_small_toNat (by omega), h48]
+                  omega),
+                    u64_ofNat_small_toNat (by omega)]
+                rfl
+              have h32 :
+                  (afterAccsPtr ACC_MEM_LO
+                    (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 + 32).toNat =
+                  (afterAccsPtr ACC_MEM_LO
+                    (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat + 32 := by
+                rw [u64_add_toNat_noWrap (by
+                  rw [h32n]
+                  omega), h32n]
+              have hBase : (afterAccsPtr ACC_MEM_LO
+                  (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
+                  32 + UInt64.ofNat j' * 48).toNat =
+                  (afterAccsPtr ACC_MEM_LO
+                    (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat +
+                    (32 + j' * 48) := by
+                rw [u64_add_toNat_noWrap (by
+                  rw [h32, hMul]
+                  omega), h32, hMul]
+                omega
+              rw [u64_add_toNat_noWrap (by
+                rw [hBase, h32n]
+                omega), hBase, h32n, u64_add_ofNat_toNat_noWrap (by omega)]
+              omega
+            have hMP' :
+                (serializeTx c (ctx :: sysvarIx :: lpPfl :: rest) sg ixData pid).readU64
+                  (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
+                    32 + UInt64.ofNat j' * 48 + 32) =
+                byteArrayReadU64 ixData (32 + j' * 48 + 32) := by
+              rw [hMarkPtr]
+              exact ixU64_of_bounds hB (pid := pid) (off := 32 + j' * 48 + 32) (by omega)
+            rw [hMP'] at hFire
+            unfold orderTriggerFired
+            dsimp only
+            rw [sO, sM, sTp, sPa]
+            exact hFire
+        · intro hTw
+          obtain ⟨t1, t2, t3, t4⟩ := e10 hTw
+          exact ⟨t1, t2, t3, fun hInt hCur j' hj' => t4 hInt hCur j' (Nat.zero_le _) hj'⟩
 
 end Percolator.Matchers.Proofs
