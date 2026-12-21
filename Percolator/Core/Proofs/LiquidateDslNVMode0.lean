@@ -1173,12 +1173,4 @@ private theorem liq0_run_fwd
     exact hRawPost
   exact ⟨d', m', p', hOk, hCommit ▸ hD'Acc, hCommit ▸ hM'Acc, hCommit ▸ hP'Acc, hOiLt, hLeg0Zero⟩
 
-theorem liquidateMode0BankruptcySafetyNV_proved : LiquidateMode0BankruptcySafetyNV := by
-  obtain ⟨d', m', p', hOk, hD', hM', hP', hOiLt, hLeg0Zero⟩ := liq0_run_fwd liq0_setup
-  exact ⟨liq0Chain, liqPid, liqDexK, liqMktK, liqPflK, liqDestK, liqMintK, liqVaultK,
-    liq0DexAcct, mkLiqMktAcct, d', m', p',
-    liq0_setup, liq0_vaultLive, by decide, rfl, rfl, liq0_sol0,
-    hOk, hD', hM', hP', hOiLt, hLeg0Zero⟩
-
-
 end Percolator.Core.Proofs

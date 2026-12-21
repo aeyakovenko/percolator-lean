@@ -287,7 +287,7 @@ def LiquidateMode0BankruptcySafetyNV : Prop :=
 def LiquidateMode1TakeoverAndPartialNV : Prop :=
   ∃ cF cP cCap cEq pid dex mkt mkt2 pfl liqTok mint vault liqPfl liqOwner
       d0 m0 v0 lt0 p0F d' pF' lpF' vF' ltF' p0 dP' pP' lpP' vP' ltP'
-      dCap' pCap' vCap' ltCap' lpEq',
+      p0Cap dCap' pCap' vCap' ltCap' lpEq',
     let msF := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId (some (liqPfl, liqOwner)) [mkt2]
     let ms := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId (some (liqPfl, liqOwner))
     let ixF := liquidateIx 1 0
@@ -320,11 +320,12 @@ def LiquidateMode1TakeoverAndPartialNV : Prop :=
     (legAt pP'.data 0).rawBasis = (legAt p0.data 0).rawBasis - 500_000 ∧
     (legAt lpP'.data 0).rawBasis = 500_000 ∧
     LocalTxSetup cCap ms [liqOwner] ixF pid ∧ VaultLive cCap ms ∧
-    cCap.accts dex = some d0 ∧ cCap.accts vault = some v0 ∧ cCap.accts liqTok = some lt0 ∧
+    cCap.accts dex = some d0 ∧ cCap.accts pfl = some p0Cap ∧
+    cCap.accts vault = some v0 ∧ cCap.accts liqTok = some lt0 ∧
     coreOk cCap pid ms [liqOwner] ixF = true ∧
     cCap'.accts dex = some dCap' ∧ cCap'.accts pfl = some pCap' ∧
     cCap'.accts vault = some vCap' ∧ cCap'.accts liqTok = some ltCap' ∧
-    0 < feeCap ∧ feeCap.toNat < liqMaxFeeNat (Market.readBytes m0.data) SIDE_LONG 1_000_000 ∧
+    0 < feeCap ∧ feeCap.toNat < liqMaxFeeNat (Market.readBytes m0.data) SIDE_LONG (legAt p0Cap.data 0).rawBasis ∧
     (PortfolioHeader.readBytes pCap'.data).capital = 0 ∧
     vCap'.splAmount = v0.splAmount - feeCap ∧ ltCap'.splAmount = lt0.splAmount + feeCap ∧
     LocalTxSetup cEq ms [liqOwner] ixF pid ∧ VaultLive cEq ms ∧

@@ -1,4 +1,8 @@
 import Percolator.Core.Proofs.LiquidateDslNVMode1Pre
+import Percolator.Core.Proofs.LiquidateDslNVHealthyReject
+import Percolator.Core.Proofs.LiquidateDslNVMode0Arms
+import Percolator.Core.Proofs.LiquidateDslNVMode1Run
+import Percolator.Core.Proofs.LiquidateDslHealthyReject
 
 namespace Percolator.Core.Proofs
 
@@ -863,41 +867,77 @@ private theorem liq1_run_fwd (reqQty q : UInt64)
     hDexOut, hVicOut, hTakOut⟩
 
 theorem liquidateMode1TakeoverAndPartialNV_proved : LiquidateMode1TakeoverAndPartialNV := by
-  have hD0Acc : liq1Chain.accts liqDexK = some liq1DexAcct := rfl
-  have hM0Acc : liq1Chain.accts liqMktK = some mkLiq1MktAcct := rfl
-  have hP0Acc : liq1Chain.accts liqPflK = some liq1PflAcct := rfl
   have hFeeBpsPos : 0 < (Market.readBytes mkLiq1MktAcct.data).liqFeeBps := by
     rw [liq1_mkt_props.2.2.2.2.2.2.2.2.2.2.1]
     decide
   have hD0Vb : (Dex.readBytes liq1DexAcct.data).vaultBalance = 5_900_000 :=
     liq1_dex_fee_props.2.1
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hLRaw, _⟩ := liq1_data_props
-  obtain ⟨dFull, pFull, lpFull, hOkFull, hDFull, hPFull, hLPFull, hVbFull, hVicFull, hTakFull⟩ :=
-    liq1_run_fwd 0 2_000_000 (.inl ⟨rfl, rfl⟩) liq1_setup_full
-  obtain ⟨dPart, pPart, lpPart, hOkPart, hDPart, hPPart, hLPPart, hVbPart, hVicPart, hTakPart⟩ :=
+  obtain ⟨dF', pF', lpF', vF', ltF', hOkF, hDF', hPF', hLPF', hVF', hLTF',
+    hVbF, hVF'Amt, hLTF'Amt, hVicF, hLeg1F, hTakF⟩ := liq1F_run_fwd liq1F_setup
+  obtain ⟨dP', pP', lpP', hOkP, hDP', hPP', hLPP', hVbP, hVicP, hTakP⟩ :=
     liq1_run_fwd 500_000 500_000 (.inr ⟨rfl, rfl⟩) liq1_setup_part
+  obtain ⟨dCap', pCap', vCap', ltCap', hOkCap, hDCap', hPCap', hVCap', hLTCap',
+    hVbCap, hCapFeeLt, hCapZero, hVCap'Amt, hLTCap'Amt⟩ := liq1Cap_run_fwd liq1Cap_setup
+  obtain ⟨lpEq', hOkEq, hLPEq', hEqIm⟩ := liq1Eq_run_fwd liq1Eq_setup
+  have hFeeFPos : 0 < (Dex.readBytes liq1DexAcct.data).vaultBalance -
+      (Dex.readBytes dF'.data).vaultBalance := by
+    rw [hD0Vb, hVbF]
+    decide
+  have hFeePPos : 0 < (Dex.readBytes liq1DexAcct.data).vaultBalance -
+      (Dex.readBytes dP'.data).vaultBalance := by
+    rw [hD0Vb, hVbP]
+    decide
+  have hFeeCapPos : 0 < (Dex.readBytes liq1DexAcct.data).vaultBalance -
+      (Dex.readBytes dCap'.data).vaultBalance := by
+    rw [hD0Vb, hVbCap]
+    decide
+  have hUniP := liquidateMode1TakeoverAndPartial_proved liq1Chain liqPid liq1Metas [liqTakOwnK]
+    (liquidateIx 1 500_000) liq1_setup_part liq1_vaultLive (by decide) (by decide) rfl rfl hOkP
+  rcases hUniP with ⟨dexP, _, _, liqTokP, _, vaultP, _, _, _, _,
+    dP2, _, _, _, hMsP, _, _, _, _, _, _, _, hDP2, _, hSplP, _⟩
+  have hEqKeysP : dexP.key = liqDexK ∧ liqTokP.key = liqDestK ∧ vaultP.key = liqVaultK := by
+    simp only [liq1Metas, liquidateMetas] at hMsP
+    obtain ⟨rfl, _, _, rfl, _, rfl, _⟩ := hMsP
+    exact ⟨rfl, rfl, rfl⟩
+  obtain ⟨hKP0, hKP3, hKP5⟩ := hEqKeysP
+  rw [hKP0] at hDP2 hSplP
+  rw [hKP3, hKP5] at hSplP
+  have hdP : dP' = dP2 := Option.some.inj (hDP'.symm.trans hDP2)
+  rcases hdP with rfl
+  have hV0P : liq1Chain.acctOrEmpty liqVaultK = liq1VaultAcct := rfl
+  have hLT0P : liq1Chain.acctOrEmpty liqDestK = liq0DestAcct := rfl
+  have hD0P : liq1Chain.acctOrEmpty liqDexK = liq1DexAcct := rfl
+  rw [hD0P] at hSplP
+  obtain ⟨⟨vP', hVP', _, hVP'Amt⟩, ⟨ltP', hLTP', _, hLTP'Amt⟩⟩ := hSplP.1 hFeePPos
+  rw [hV0P] at hVP'Amt
+  rw [hLT0P] at hLTP'Amt
+  have hMEqF : liquidateMetas liqDexK liqMktK liqPflK liqDestK liqMintK liqVaultK splTokenProgId
+      (some (liqTakPflK, liqTakOwnK)) [liqMkt2K] = liq1MetasF := rfl
   have hMEq : liquidateMetas liqDexK liqMktK liqPflK liqDestK liqMintK liqVaultK splTokenProgId
       (some (liqTakPflK, liqTakOwnK)) = liq1Metas := rfl
-  refine ⟨liq1Chain, liq1Chain, liqPid, liqDexK, liqMktK, liqPflK, liqDestK, liqMintK, liqVaultK,
-    liqTakPflK, liqTakOwnK, liq1DexAcct, mkLiq1MktAcct, dFull, pFull, lpFull, liq1PflAcct,
-    dPart, pPart, lpPart, ?_⟩
+  refine ⟨liq1ChainF, liq1Chain, liq1ChainCap, liq1ChainEq, liqPid, liqDexK, liqMktK, liqMkt2K,
+    liqPflK, liqDestK, liqMintK, liqVaultK, liqTakPflK, liqTakOwnK,
+    liq1DexAcct, mkLiq1MktAcct, liq1VaultAcct, liq0DestAcct, liq1Pfl2LegAcct,
+    dF', pF', lpF', vF', ltF', liq1PflAcct, dP', pP', lpP', vP', ltP',
+    liq1CapPflAcct, dCap', pCap', vCap', ltCap', lpEq', ?_⟩
   dsimp only
-  rw [hMEq]
-  exact ⟨liq1_setup_full, liq1_vaultLive, by decide,
-    hD0Acc, hM0Acc, hFeeBpsPos,
-    hOkFull, hDFull, hPFull, hLPFull,
-    by rw [hVbFull, hD0Vb]
+  rw [hMEqF, hMEq]
+  exact ⟨liq1F_setup, liq1F_vaultLive, by decide,
+    rfl, rfl, rfl, rfl, rfl, hFeeBpsPos,
+    by rw [liq1F_props.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
        decide,
-    hVicFull, by rw [hTakFull]
-                 decide,
-    liq1_setup_part, liq1_vaultLive, hP0Acc,
-    hOkPart, hDPart, hPPart, hLPPart,
-    by rw [hVbPart, hD0Vb]
+    hOkF, hDF', hPF', hLPF', hVF', hLTF', hFeeFPos, hVF'Amt, hLTF'Amt,
+    hVicF, hLeg1F, by rw [hTakF]
+                      decide,
+    liq1_setup_part, liq1_vaultLive, rfl, rfl, rfl,
+    hOkP, hDP', hPP', hLPP', hVP', hLTP', hFeePPos, hVP'Amt, hLTP'Amt,
+    by rw [hVicP]
        decide,
-    by rw [hVicPart]
-       decide,
-    by rw [hVicPart, hLRaw],
-    hTakPart⟩
+    by rw [hVicP, hLRaw], hTakP,
+    liq1Cap_setup, liq1Cap_vaultLive, rfl, rfl, rfl, rfl,
+    hOkCap, hDCap', hPCap', hVCap', hLTCap', hFeeCapPos, hCapFeeLt, hCapZero, hVCap'Amt, hLTCap'Amt,
+    liq1Eq_setup, liq1Eq_vaultLive, hOkEq, hLPEq', hEqIm⟩
 
 /-! ### 6. Complete Op 12 Promise + Non-Vacuity Bundle -/
 
@@ -905,9 +945,11 @@ theorem liquidateDsl_complete : LiquidateDslPromises :=
   ⟨liquidateMode0BankruptcySafety_proved,
    liquidateMode1TakeoverAndPartial_proved,
    liquidateRejectsInvalid_proved,
+   liquidateRejectsHealthyOrStale_proved,
    liquidateMode0BankruptcySafetyNV_proved,
    liquidateMode1TakeoverAndPartialNV_proved,
-   liquidateRejectsInvalidNV_proved⟩
+   liquidateRejectsInvalidNV_proved,
+   liquidateRejectsHealthyOrStaleNV_proved⟩
 
 end Percolator.Core.Proofs
 
