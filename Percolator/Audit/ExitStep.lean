@@ -301,19 +301,27 @@ theorem resolvedSlotIdx_key {n : Nat} (roles : Fin n → DupRole) (ms : List TxA
       · rfl
     · rfl
 
-/-- Alias-violation predicate for `roles : Fin n → DupRole`: some `.distinct` slot `j` duplicates
-    an earlier prefix slot `i < j` (so `parsePrefixStrict` and `parsePrefixWithDup` reject). -/
+/-- Alias-violation predicate for `roles : Fin n → DupRole`: either a `.distinct` slot `j`
+    duplicates an earlier prefix slot `i < j`, or a `.dupOf prev` slot `j` duplicates an earlier
+    slot `i < j` while differing from its declared target `prev` (so `parsePrefixStrict` and
+    `parsePrefixWithDup` reject). -/
 def DupViolates {n : Nat} (roles : Fin n → DupRole) (ms : List TxAccMeta) : Prop :=
   ∃ (hLen : n ≤ ms.length) (i j : Fin n),
-    i.val < j.val ∧ roles j = .distinct ∧
+    i.val < j.val ∧
     (ms[i.val]'(Nat.lt_of_lt_of_le i.isLt hLen)).key =
-    (ms[j.val]'(Nat.lt_of_lt_of_le j.isLt hLen)).key
+      (ms[j.val]'(Nat.lt_of_lt_of_le j.isLt hLen)).key ∧
+    match roles j with
+    | .distinct => True
+    | .dupOf prev =>
+      ∃ (hp : prev < j.val),
+        (ms[prev]'(Nat.lt_of_lt_of_le (Nat.lt_trans hp j.isLt) hLen)).key ≠
+        (ms[j.val]'(Nat.lt_of_lt_of_le j.isLt hLen)).key
 
 /-- When `roles = fun _ => .distinct`, `DupViolates` reduces to `n ≤ ms.length ∧ StrictInput.Aliased n ms`. -/
 theorem dupViolates_iff_aliased_distinct {n : Nat} {ms : List TxAccMeta} :
     DupViolates (fun _ : Fin n => .distinct) ms ↔ n ≤ ms.length ∧ StrictInput.Aliased n ms := by
   constructor
-  · rintro ⟨hLen, i, j, hlt, _, hEq⟩
+  · rintro ⟨hLen, i, j, hlt, hEq, _⟩
     refine ⟨hLen, fun hNd => ?_⟩
     have hNe := List.pairwise_iff_getElem.mp hNd i.val j.val
       (by simp only [List.length_map, List.length_take]
@@ -330,19 +338,86 @@ theorem dupViolates_iff_aliased_distinct {n : Nat} {ms : List TxAccMeta} :
     simp only [List.length_map, List.length_take] at hi hj
     rw [List.getElem_map, List.getElem_map, List.getElem_take, List.getElem_take]
     intro hEq
-    exact hNo ⟨⟨i, by omega⟩, ⟨j, by omega⟩, hlt, rfl, hEq⟩
+    exact hNo ⟨⟨i, by omega⟩, ⟨j, by omega⟩, hlt, hEq, trivial⟩
 
-/-- Under `DupViolates roles ms`, the violating `.distinct` slot `j` has `isDup = true`
-    in `txAccSpecs c ms sg`. -/
+/-- Exhaustiveness for well-formed `roles`: every `ms` of length `≥ n` is either accepted by
+    `RolesAccept roles ms hLen` or rejected by `DupViolates roles ms`. -/
+theorem rolesAccept_or_dupViolates {n : Nat} {roles : Fin n → DupRole}
+    (hwf : DupRole.WellFormed roles) {ms : List TxAccMeta} (hLen : n ≤ ms.length) :
+    RolesAccept roles ms hLen ∨ DupViolates roles ms := by
+  by_cases hAcc : RolesAccept roles ms hLen
+  · exact Or.inl hAcc
+  · right
+    refine ⟨hLen, ?_⟩
+    refine Classical.byContradiction fun hNo => hAcc fun j => ?_
+    have hwfj := hwf j
+    cases hrj : roles j with
+    | distinct =>
+      intro i hij hEq
+      exact hNo ⟨i, j, hij, hEq, by simp [hrj]⟩
+    | dupOf prev =>
+      rw [hrj] at hwfj
+      rcases hwfj with ⟨hp, _⟩
+      refine ⟨hp, fun i hij hEq => Classical.byContradiction fun hNe => ?_⟩
+      exact hNo ⟨i, j, hij, hEq, by
+        simp only [hrj]
+        exact ⟨hp, hNe⟩⟩
+
+/-- Under `DupViolates roles ms`, the violating slot `j` has `isDup = true` in `txAccSpecs c ms sg`,
+    and if `roles j = .dupOf prev` then `(ms[prev]).key ≠ (ms[j]).key`. -/
 theorem dupViolates_isDup {n : Nat} {roles : Fin n → DupRole} {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} (hV : DupViolates roles ms) :
     ∃ (hLen : n ≤ ms.length) (j : Fin n),
-      roles j = .distinct ∧
       ((txAccSpecs c ms sg)[j.val]'(txAccSpecs_length c ms sg ▸
-        Nat.lt_of_lt_of_le j.isLt hLen)).isDup = true := by
-  obtain ⟨hLen, i, j, hlt, hDist, hEq⟩ := hV
-  exact ⟨hLen, j, hDist,
-    txAccSpecs_isDup_of_earlier_eq hlt (Nat.lt_of_lt_of_le j.isLt hLen) hEq⟩
+        Nat.lt_of_lt_of_le j.isLt hLen)).isDup = true ∧
+      match roles j with
+      | .distinct => True
+      | .dupOf prev =>
+        ∃ (hp : prev < j.val),
+          (ms[prev]'(Nat.lt_of_lt_of_le (Nat.lt_trans hp j.isLt) hLen)).key ≠
+          (ms[j.val]'(Nat.lt_of_lt_of_le j.isLt hLen)).key := by
+  obtain ⟨hLen, i, j, hlt, hEq, hRole⟩ := hV
+  exact ⟨hLen, j,
+    txAccSpecs_isDup_of_earlier_eq hlt (Nat.lt_of_lt_of_le j.isLt hLen) hEq, hRole⟩
+
+/-- Minimal resolved-slot distinctness required by SPL self-authority theorems (`#330` B1). -/
+def SplPinnedDistinct {n m : Nat} (idx : Fin n → Fin m) (first second : Fin n)
+    (splAccts cleanAccts : List (Fin n)) : Prop :=
+  idx first ≠ idx second ∧
+  (splAccts.map idx).Nodup ∧
+  ∀ a ∈ cleanAccts, idx a ≠ idx first ∧ idx a ≠ idx second
+
+private theorem resolvedSlotIdx_val_eq {n : Nat} {roles : Fin n → DupRole}
+    {ms : List TxAccMeta} (hLen : n ≤ ms.length) (a : Fin n) :
+    (resolvedSlotIdx roles ms hLen a).val = a.val ∨
+    ∃ prev, roles a = .dupOf prev ∧ (resolvedSlotIdx roles ms hLen a).val = prev := by
+  cases hra : roles a with
+  | distinct => exact Or.inl (by simp [resolvedSlotIdx, hra])
+  | dupOf prev =>
+    simp only [resolvedSlotIdx, hra]
+    split
+    · split
+      · exact Or.inr ⟨prev, rfl, rfl⟩
+      · exact Or.inl rfl
+    · exact Or.inl rfl
+
+/-- Pairwise distinctness of `resolvedSlotIdx` from static role separation (allows unrelated
+    `.dupOf` aliases elsewhere in `roles`). -/
+theorem resolvedSlotIdx_ne_of_roles {n : Nat} {roles : Fin n → DupRole}
+    {ms : List TxAccMeta} (hLen : n ≤ ms.length) {a b : Fin n} (hNe : a ≠ b)
+    (ha : ∀ prev, roles a = .dupOf prev → prev ≠ b.val)
+    (hb : ∀ prev, roles b = .dupOf prev → prev ≠ a.val)
+    (hab : ∀ pa pb, roles a = .dupOf pa → roles b = .dupOf pb → pa ≠ pb) :
+    resolvedSlotIdx roles ms hLen a ≠ resolvedSlotIdx roles ms hLen b := by
+  intro hEq
+  have hVal := congrArg Fin.val hEq
+  rcases resolvedSlotIdx_val_eq hLen a with hA | ⟨pa, hra, hPa⟩
+  · rcases resolvedSlotIdx_val_eq hLen b with hB | ⟨pb, hrb, hPb⟩
+    · exact hNe (Fin.ext (hA.symm.trans (hVal.trans hB)))
+    · exact hb pb hrb (hPb.symm.trans (hVal.symm.trans hA))
+  · rcases resolvedSlotIdx_val_eq hLen b with hB | ⟨pb, hrb, hPb⟩
+    · exact ha pa hra (hPa.symm.trans (hVal.trans hB))
+    · exact hab pa pb hra hrb (hPa.symm.trans (hVal.trans hPb))
 
 /-! ### 2. `SplEffectSpec`, `SplPre`, and `ExitStepIff` -/
 
@@ -424,5 +499,27 @@ def ExitStepIff {n : Nat} (P : ProgramDispatch) (op : UInt8) (roles : Fin n → 
     0 < ix.size → byteArrayRead ix 0 = op →
     DupViolates roles ms →
     P.ok c pid ms sg ix = false ∧ (P.run c pid ms sg ix).accts = c.accts)
+
+/-- Standard `World.chainTrace_preserves` external-tx preservation predicate for `Inv : Chain → Prop`. -/
+abbrev ExternalChainPreserves (pid : Pubkey) (isOffCurve : IsOffCurvePda)
+    (isProgPda allowedSigners : Pubkey → Prop) (Inv : Chain → Prop) : Prop :=
+  ∀ c c', Inv c →
+    (∀ k a, c.accts k = some a → a.owner = pid →
+      ∃ lam', a.lamports.toNat ≤ lam'.toNat ∧ c'.accts k = some { a with lamports := lam' }) →
+    (∀ k a', c.accts k = none → c'.accts k = some a' → a'.owner = pid →
+      ∀ i, i < a'.data.size → byteArrayRead a'.data i = 0) →
+    (∀ k a, c.accts k = some a →
+      a.isInitSplTokenV1 →
+      ExternalCannotSign isOffCurve isProgPda allowedSigners a.splOwner →
+      (a.splDelegateOpt = 0 ∨ ExternalCannotSign isOffCurve isProgPda allowedSigners a.splDelegate) →
+      (a.splCloseAuthOpt = 0 ∨ ExternalCannotSign isOffCurve isProgPda allowedSigners a.splCloseAuth) →
+      ∃ a', c'.accts k = some a' ∧
+        a'.isInitSplTokenV1 ∧
+        a'.splMint = a.splMint ∧ a'.splOwner = a.splOwner ∧
+        a'.splDelegateOpt = a.splDelegateOpt ∧ a'.splDelegate = a.splDelegate ∧
+        a'.splCloseAuthOpt = a.splCloseAuthOpt ∧ a'.splCloseAuth = a.splCloseAuth ∧
+        a.splAmount.toNat ≤ a'.splAmount.toNat) →
+    c.slot.toNat ≤ c'.slot.toNat →
+    Inv c'
 
 end Percolator.Audit
