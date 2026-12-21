@@ -130,18 +130,17 @@ theorem hdrSpan {n k : Nat} {hk : k < n} {b : TxSlotBundle c ms sg ix pid n} (f 
   omega
 /-- The trailing-market cursor `RequestWithdrawVault` takes after its clock read: the slot after `percProg` when
     markets follow (`k > 0`), else `0`. -/
-theorem fwd_mktStart (S : LocalTxSetup c ms sg ix pid) {i : Nat} (hi : i < ms.length) {w : SvmState}
-    (acc : MemStackOr (σ S) w (fun _ => False)) (k : UInt64) :
-    TxForward.TxExecState (fun _ => False) (if k > 0 then AccountView.nextCursor (sp S i) else pure 0) w
-      (if k > 0 then sp S (i + 1) else 0) w := by
-  have f := S.facts i hi
-  have run := S.slots.nextCursor_at hi
-  have e1 := u64_add_0 (sp S i) ▸ acc.readU8_outside (hdrSpan f) (off := 0) (by decide) (fun h => h)
+theorem fwd_mktStart_of (b : TxSlotBundle c ms sg ix pid ms.length) {i : Nat} (hi : i < ms.length)
+    (f : SlotFacts b i hi) {w : SvmState} (acc : MemStackOr b.sPre w (fun _ => False)) (k : UInt64) :
+    TxForward.TxExecState (fun _ => False) (if k > 0 then AccountView.nextCursor (b.slotPtr i) else pure 0) w
+      (if k > 0 then b.slotPtr (i + 1) else 0) w := by
+  have run := b.nextCursor_at hi
+  have e1 := u64_add_0 (b.slotPtr i) ▸ acc.readU8_outside (hdrSpan f) (off := 0) (by decide) (fun h => h)
   have e2 := acc.readU64_outside (hdrSpan f) (off := ABI.accDataLenOffset) (by decide) (fun _ _ h => h)
   split
   · apply TxForward.fwd_of_eq
     unfold AccountView.nextCursor at run ⊢
-    by_cases hm : ((σ S).readU8 (sp S i) == ABI.nonDupMarker) = true
+    by_cases hm : (b.sPre.readU8 (b.slotPtr i) == ABI.nonDupMarker) = true
     · simp only [Bind.bind, SolanaM.bind, rawLoadU8, e1, hm, ↓reduceIte, rawLoadU64, e2] at run ⊢
       injection run with h1
       exact h1 ▸ rfl
@@ -149,6 +148,12 @@ theorem fwd_mktStart (S : LocalTxSetup c ms sg ix pid) {i : Nat} (hi : i < ms.le
       injection run with h1
       exact h1 ▸ rfl
   · exact TxForward.fwd_pure w 0
+theorem fwd_mktStart (S : LocalTxSetup c ms sg ix pid) {i : Nat} (hi : i < ms.length) {w : SvmState}
+    (acc : MemStackOr (σ S) w (fun _ => False)) (k : UInt64) :
+    TxForward.TxExecState (fun _ => False) (if k > 0 then AccountView.nextCursor (sp S i) else pure 0) w
+      (if k > 0 then sp S (i + 1) else 0) w :=
+  fwd_mktStart_of S.slots hi (S.facts i hi) acc k
+
 /-- The handlers' 24-byte stack market context `[mktStart, percProg key pointer, nMkts]`, at state `t`. -/
 def CtxAt (t : SvmState) (m start key k : UInt64) : Prop :=
   t.readU64 (m + 0) = start ∧ t.readU64 (m + 8) = key ∧ t.readU64 (m + 16) = k
@@ -156,10 +161,16 @@ def CtxAt (t : SvmState) (m start key k : UInt64) : Prop :=
     portfolio in slot `ip` (freshness `mode`, market context `[start, key, k]` at the stack top) passes from every
     state that differs from the serialized one on the stack only, returns the unclaimed PnL `pnl`, and leaves the
     stack word the payout division needs. `fresh_of_idle` discharges it when no leg is active. -/
-def Fresh (S : LocalTxSetup c ms sg ix pid) (ip : Nat) (mode : UInt8) (start key k pnl : UInt64) : Prop :=
-  ∀ (t : SvmState) (m : Ptr), MemStackOr (σ S) t (fun _ => False) → t.stackSp = m → CtxAt t m start key k →
-    StackRoom t 200 → TxForward.TxExecution (fun _ => False) (scanPvPflPosPnlLoop (pd S ip) m c.slot 0 0 mode) t
+def FreshOn (b : TxSlotBundle c ms sg ix pid ms.length) (ip : Nat) (mode : UInt8)
+    (start key k pnl : UInt64) : Prop :=
+  ∀ (t : SvmState) (m : Ptr), MemStackOr b.sPre t (fun _ => False) → t.stackSp = m → CtxAt t m start key k →
+    StackRoom t 200 → TxForward.TxExecution (fun _ => False)
+      (scanPvPflPosPnlLoop (AccountView.dataPtr (b.slotPtr ip)) m c.slot 0 0 mode) t
       fun r u => r = pnl ∧ StackRoom u 8
+
+/-- `FreshOn` at the slots of a local setup. -/
+abbrev Fresh (S : LocalTxSetup c ms sg ix pid) (ip : Nat) (mode : UInt8) (start key k pnl : UInt64) : Prop :=
+  FreshOn S.slots ip mode start key k pnl
 /-- The `active` byte of leg `i` of a portfolio account (`PflOff`, `LegOff`). -/
 def legActive (i : Nat) : UInt64 := PflOff.headerSize + UInt64.ofNat i * PflOff.legStride + LegOff.active
 /-- A portfolio with no active leg scans to its accumulator, at any state. -/
@@ -188,52 +199,60 @@ theorem scan_idle {f m slot : UInt64} {mode : UInt8} {t : SvmState}
     simp only [Bind.bind, SolanaM.bind, loadU8, rawLoadU8, idle i lt]
     exact ih (i + 1) acc next
 /-- **A leg-free portfolio is fresh**, in every mode and under any market context, with no unclaimed PnL. -/
-theorem fresh_of_idle (S : LocalTxSetup c ms sg ix pid) {ip : Nat} (hp : ip < ms.length)
-    (size : (S.slots.acct ⟨ip, hp⟩).data.size = PflOff.size.toNat)
-    (idle : ∀ i : Fin MAX_LEGS.toNat, byteArrayRead (S.slots.acct ⟨ip, hp⟩).data (legActive i).toNat = 0)
-    (mode : UInt8) (start key k : UInt64) : Fresh S ip mode start key k 0 := by
+theorem fresh_of_idle_on (b : TxSlotBundle c ms sg ix pid ms.length) {ip : Nat} (hp : ip < ms.length)
+    (fp : SlotFacts b ip hp) (size : (b.acct ⟨ip, hp⟩).data.size = PflOff.size.toNat)
+    (idle : ∀ i : Fin MAX_LEGS.toNat, byteArrayRead (b.acct ⟨ip, hp⟩).data (legActive i).toNat = 0)
+    (mode : UInt8) (start key k : UInt64) : FreshOn b ip mode start key k 0 := by
   intro t m acc _ _ room
-  have fp := S.facts ip hp
   have span := fp.spanValid (w := PflOff.size) (Nat.le_of_eq size.symm)
   refine ⟨0, t, TxForward.fwd_of_eq (scan_idle (fun i lt => ?_) 8 0 0 rfl), rfl, room.mono (by decide)⟩
   have hlt := UInt64.lt_iff_toNat_lt.mp lt
   have e := idle ⟨i.toNat, hlt⟩
-  have b := (by decide : ∀ j : Fin MAX_LEGS.toNat, (legActive j).toNat + 1 ≤ PflOff.size.toNat) ⟨i.toNat, hlt⟩
-  simp only [legActive, UInt64.ofNat_toNat] at e b
-  rw [show pd S ip + PflOff.headerSize + i * PflOff.legStride + LegOff.active =
-    pd S ip + (PflOff.headerSize + i * PflOff.legStride + LegOff.active) from by simp only [UInt64.add_assoc],
-    acc.readU8_outside span b (fun h => h), fp.readU8 _ (size ▸ b)]
+  have hb := (by decide : ∀ j : Fin MAX_LEGS.toNat, (legActive j).toNat + 1 ≤ PflOff.size.toNat) ⟨i.toNat, hlt⟩
+  simp only [legActive, UInt64.ofNat_toNat] at e hb
+  rw [show AccountView.dataPtr (b.slotPtr ip) + PflOff.headerSize + i * PflOff.legStride + LegOff.active =
+    AccountView.dataPtr (b.slotPtr ip) + (PflOff.headerSize + i * PflOff.legStride + LegOff.active) from by
+      simp only [UInt64.add_assoc],
+    acc.readU8_outside span hb (fun h => h), fp.readU8 _ (size ▸ hb)]
   exact e
+
+theorem fresh_of_idle (S : LocalTxSetup c ms sg ix pid) {ip : Nat} (hp : ip < ms.length)
+    (size : (S.slots.acct ⟨ip, hp⟩).data.size = PflOff.size.toNat)
+    (idle : ∀ i : Fin MAX_LEGS.toNat, byteArrayRead (S.slots.acct ⟨ip, hp⟩).data (legActive i).toNat = 0)
+    (mode : UInt8) (start key k : UInt64) : Fresh S ip mode start key k 0 :=
+  fresh_of_idle_on S.slots hp (S.facts ip hp) size idle mode start key k
+
 /-- **Fresh NAV**: where the vault still pins the portfolio and its legs are `Fresh`, `loadFreshPvNav` returns the
     realized equity `capital + totalLockedMm` (and the NAV with the unclaimed PnL), touching only the stack. -/
-theorem fwd_nav {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) {iv ip iq : Nat} (hv : iv < ms.length)
-    (hp : ip < ms.length) (hq : iq < ms.length) (kv : S.slots.key ⟨iv, hv⟩ = vault)
-    (kp : S.slots.key ⟨ip, hp⟩ = pfl) (kq : S.slots.key ⟨iq, hq⟩ = perc) (N : Pinned vault pfl perc c)
+theorem fwd_nav_on {ms : List TxAccMeta} (b : TxSlotBundle c ms sg ix pid ms.length) {iv ip iq : Nat}
+    (hv : iv < ms.length) (hp : ip < ms.length) (hq : iq < ms.length) (fv : SlotFacts b iv hv)
+    (fp : SlotFacts b ip hp) (fq : SlotFacts b iq hq)
+    (ha : ∀ i, b.acct i = c.acctOrEmpty (b.key i)) (kv : b.key ⟨iv, hv⟩ = vault)
+    (kp : b.key ⟨ip, hp⟩ = pfl) (kq : b.key ⟨iq, hq⟩ = perc) (N : Pinned vault pfl perc c)
     (vfit : PvVault.size.toNat ≤ (c.acctOrEmpty vault).data.size) {mode : UInt8} {start key k pnl : UInt64}
-    (F : Fresh S ip mode start key k pnl) (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
-    {t : SvmState} {m : Ptr} (acc : MemStackOr (σ S) t (fun _ => False)) (top : t.stackSp = m)
+    (F : FreshOn b ip mode start key k pnl) (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
+    {t : SvmState} {m : Ptr} (acc : MemStackOr b.sPre t (fun _ => False)) (top : t.stackSp = m)
     (ctx : CtxAt t m start key k) (room : StackRoom t 200) :
-    TxForward.TxExecution (fun _ => False) (loadFreshPvNav (pd S iv) (sp S ip) (sp S iq) m c.slot mode) t
+    TxForward.TxExecution (fun _ => False) (loadFreshPvNav (AccountView.dataPtr (b.slotPtr iv)) (b.slotPtr ip) (b.slotPtr iq) m c.slot mode) t
       fun r u => r = (equity (pflOf c pfl), equity (pflOf c pfl) + pnl) ∧ StackRoom u 8 := by
   subst kv kp kq
-  have ⟨fv, fp, fq⟩ : _ ∧ _ ∧ _ := ⟨S.facts iv hv, S.facts ip hp, S.facts iq hq⟩
-  have pfit : PortfolioHeader.size.toNat ≤ (S.slots.acct ⟨ip, hp⟩).data.size :=
+  have pfit : PortfolioHeader.size.toNat ≤ (b.acct ⟨ip, hp⟩).data.size :=
     Nat.le_trans (by decide) (Nat.le_of_eq N.size.symm)
-  have eV := pre_view S ⟨iv, hv⟩ _ (svm_codec PvVault) vfit
-  have eP := pre_view S ⟨ip, hp⟩ _ (svm_codec PortfolioHeader) pfit
+  have eV := (fv.readStruct (svm_codec PvVault) vfit).trans (by rw [ha])
+  have eP := (fp.readStruct (svm_codec PortfolioHeader) pfit).trans (by rw [ha])
   have pSpan := fp.spanValid pfit
-  have keyT : decide (readPubkey t (AccountView.keyPtr (sp S ip)) = readPubkey t (pd S iv + PvOff.vaultPortfolio)) =
+  have keyT : decide (readPubkey t (AccountView.keyPtr (b.slotPtr ip)) = readPubkey t (AccountView.dataPtr (b.slotPtr iv) + PvOff.vaultPortfolio)) =
       true := decide_eq_true (((acc.readPubkey_outside (hdrSpan fp) (off := ABI.accKeyOffset) (by decide)
     fun _ _ h => h).trans fp.key).trans (((acc.readPubkey_outside (fv.spanValid vfit) (off := PvOff.vaultPortfolio)
     (by decide) fun _ _ h => h).trans ((congrArg PvVault.portfolio eV).trans N.pflKey)).symm))
-  have ownT : decide (readPubkey t (AccountView.ownerPtr (sp S ip)) = readPubkey t (AccountView.keyPtr (sp S iq))) =
+  have ownT : decide (readPubkey t (AccountView.ownerPtr (b.slotPtr ip)) = readPubkey t (AccountView.keyPtr (b.slotPtr iq))) =
       true := decide_eq_true (((acc.readPubkey_outside (hdrSpan fp) (off := ABI.accOwnerOffset) (by decide)
     fun _ _ h => h).trans (fp.owner.trans N.owner)).trans ((acc.readPubkey_outside (hdrSpan fq)
     (off := ABI.accKeyOffset) (by decide) fun _ _ h => h).trans fq.key).symm)
-  have lenT : (t.readU64 (sp S ip + ABI.accDataLenOffset) == PflOff.size) = true := beq_iff_eq.mpr
+  have lenT : (t.readU64 (b.slotPtr ip + ABI.accDataLenOffset) == PflOff.size) = true := beq_iff_eq.mpr
     ((acc.readU64_outside (hdrSpan fp) (off := ABI.accDataLenOffset) (by decide) (fun _ _ h => h)).trans
       (fp.dataLen.trans (congrArg UInt64.ofNat N.size)))
-  have magT : (t.readU32 (pd S ip + PflOff.magic) == MAGIC_PORTFOLIO) = true := beq_iff_eq.mpr
+  have magT : (t.readU32 (AccountView.dataPtr (b.slotPtr ip) + PflOff.magic) == MAGIC_PORTFOLIO) = true := beq_iff_eq.mpr
     ((acc.readU32_outside pSpan (off := PflOff.magic) (by decide) (fun _ _ h => h)).trans
       ((congrArg PortfolioHeader.magic eP).trans N.magic))
   unfold loadFreshPvNav
@@ -247,12 +266,26 @@ theorem fwd_nav {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) {iv ip i
     (congrArg PortfolioHeader.capital eP)
   have lockU := (accU.readU64_outside pSpan (off := PflOff.totalLockedMm) (by decide) (fun _ _ h => h)).trans
     (congrArg PortfolioHeader.totalLockedMm eP)
-  have ⟨sum, nav⟩ : (u.readU64 (pd S ip + PflOff.capital)).toNat + (u.readU64 (pd S ip + PflOff.totalLockedMm)).toNat <
-      2 ^ 64 ∧ (u.readU64 (pd S ip + PflOff.capital) + u.readU64 (pd S ip + PflOff.totalLockedMm)).toNat +
+  have ⟨sum, nav⟩ : (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.capital)).toNat + (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.totalLockedMm)).toNat <
+      2 ^ 64 ∧ (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.capital) + u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.totalLockedMm)).toNat +
       pnl'.toNat < 2 ^ 64 := ⟨capU ▸ lockU ▸ N.fits, capU ▸ lockU ▸ navFit⟩
   show TxForward.TxExecution _ _ _ _
   iterate 4 svm_fwd_step
   exact ⟨_, u, TxForward.fwd_pure u _, by rw [capU, lockU, equity], room8⟩
+
+theorem fwd_nav {ms : List TxAccMeta} (S : LocalTxSetup c ms sg ix pid) {iv ip iq : Nat} (hv : iv < ms.length)
+    (hp : ip < ms.length) (hq : iq < ms.length) (kv : S.slots.key ⟨iv, hv⟩ = vault)
+    (kp : S.slots.key ⟨ip, hp⟩ = pfl) (kq : S.slots.key ⟨iq, hq⟩ = perc) (N : Pinned vault pfl perc c)
+    (vfit : PvVault.size.toNat ≤ (c.acctOrEmpty vault).data.size) {mode : UInt8} {start key k pnl : UInt64}
+    (F : Fresh S ip mode start key k pnl) (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
+    {t : SvmState} {m : Ptr} (acc : MemStackOr (σ S) t (fun _ => False)) (top : t.stackSp = m)
+    (ctx : CtxAt t m start key k) (room : StackRoom t 200) :
+    TxForward.TxExecution (fun _ => False) (loadFreshPvNav (pd S iv) (sp S ip) (sp S iq) m c.slot mode) t
+      fun r u => r = (equity (pflOf c pfl), equity (pflOf c pfl) + pnl) ∧ StackRoom u 8 :=
+  fwd_nav_on S.slots hv hp hq (S.facts iv hv) (S.facts ip hp) (S.facts iq hq)
+    (fun _ => rfl) kv kp kq N vfit F navFit
+    acc top ctx room
+
 /-- `Fresh` as `RequestWithdrawVault` runs the scan: portfolio in slot 3, active-market-strict mode, and the
     market context of the accounts trailing Core (slot 4). -/
 abbrev ReqFresh (S : LocalTxSetup c ms sg ix pid) (pnl : UInt64) : Prop :=

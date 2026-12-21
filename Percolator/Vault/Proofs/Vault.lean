@@ -301,7 +301,7 @@ private theorem nav_metaPres (v : Ptr) (pfl perc : AccountView) (mCtx : Ptr) (cu
   unfold loadFreshPvNav
   repeat' with_reducible first | exact scan_metaPres _ _ _ _ _ _ | meta_step
 
-private theorem requestClock_step_ok {s₀ sClk wClk : SvmState} {n : UInt64}
+theorem requestClock_step_ok {s₀ sClk wClk : SvmState} {n : UInt64}
     {v p q : AccountView} {mktStart slot : UInt64}
     (hSp0 : s₀.stackSp = STACK_MEM_HI) (hRoom : 320 ≤ STACK_MEM_HI.toNat)
     (hCk : TxExecState (fun _ => False) PercolatorVault.getClockSlot s₀ s₀.slot sClk)

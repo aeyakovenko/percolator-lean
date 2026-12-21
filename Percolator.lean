@@ -51,4 +51,5 @@ import Percolator.Audit.CrossProgramCustody
 import Percolator.Audit.ExitStep
 import Percolator.Audit.ExitStepProofs
 import Percolator.Audit.ExitStepInstances
+import Percolator.Audit.ExitStepQueueInstances
 import Percolator.Verify.HygieneCheck
