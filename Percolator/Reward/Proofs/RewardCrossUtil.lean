@@ -9,9 +9,10 @@ Helper lemmas for `RewardCrossExec`: memory-only transfer of `Input.parseIxOnly`
 -/
 namespace Percolator.Reward.Proofs
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DoStep
 open LeanSVM.Verify.TxForward LeanSVM.Verify.MathSpecs
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
+open LeanSVM.AccountView (dataPtr keyPtr)
 open Percolator Percolator.RewardModule
 
 theorem nextCursor_mem_eq {p q : Ptr} {s1 s2 : SvmState} (hMem : s1.mem = s2.mem)
@@ -251,5 +252,115 @@ theorem store_accs7_spec (p2 p3 p4 p5 p6 p7 p8 : Ptr) (s0 : SvmState)
       mem_writeU64_outside_span _ _ _ _ (hFitLe 16 (by decide)) (hN 16 (by decide)),
       mem_writeU64_outside_span _ _ _ _ (hFitLe 8 (by decide)) (hN 8 (by decide)),
       mem_writeU64_outside_span _ _ _ _ (hFitLe 0 (by decide)) (hN 0 (by decide))]
+
+theorem startEpochTail_full_rate_eq (cfg ep : AccountView) (pulled : UInt64)
+    {s0 s' : SvmState}
+    (hC : (dataPtr cfg).toNat + 408 < 2 ^ 64)
+    (hRate : s0.readU64 (dataPtr cfg + RewOff.reserveRateE6) = POS_SCALE)
+    (hSmall : (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled).toNat ≤ 4_611_686_018_427_000_000)
+    (h : startEpochTail cfg ep false pulled s0 = .ok () s') :
+    s'.readU64 (dataPtr cfg + RewOff.activeQuote) =
+      s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled := by
+  unfold startEpochTail at h
+  rcases (bind_ok_iff ..).mp h with ⟨roll, _, hLdRoll, h⟩
+  cases hLdRoll
+  rcases (bind_ok_iff ..).mp h with ⟨totalPot, _, hAddTot, h⟩
+  obtain ⟨_, hTotEq, -, hSTot⟩ := (checkedAdd64_ok_iff ..).mp hAddTot
+  subst hTotEq
+  rw [hSTot] at h
+  rcases (bind_ok_iff ..).mp h with ⟨minBatch, _, hLdMin, h⟩
+  cases hLdMin
+  rcases (bind_ok_iff ..).mp h with ⟨resRate, _, hLdRate, h⟩
+  cases hLdRate
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, hReqMin, h⟩
+  rw [(SplTokenSpecs.require_ok_elim hReqMin).2] at h
+  rcases (bind_ok_iff ..).mp h with ⟨maxPot, sMax, hMulDiv, h⟩
+  rw [hRate] at hMulDiv
+  have hPotLeMax : s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled ≤ maxPot := by
+    unfold maxEpochPotU64 at hMulDiv
+    have hZ : (POS_SCALE == 0) = false := by decide
+    have hGt : ¬ (MAX_VIRT_BIDS / POS_SCALE > (0xFFFFFFFFFFFFFFFF : UInt64) / POS_SCALE) := by decide
+    simp only [hZ, Bool.false_eq_true, ↓reduceIte, hGt] at hMulDiv
+    rcases (bind_ok_iff ..).mp hMulDiv with ⟨frac, _, _, hAddM⟩
+    obtain ⟨hNoOv, hMaxEq, _, _⟩ := (checkedAdd64_ok_iff ..).mp hAddM
+    have hBase : (MAX_VIRT_BIDS / POS_SCALE * POS_SCALE).toNat = 4_611_686_018_427_000_000 := by decide
+    have hMaxNat : maxPot.toNat = (MAX_VIRT_BIDS / POS_SCALE * POS_SCALE).toNat + frac.toNat := by
+      rw [hMaxEq]
+      exact u64_add_toNat_noWrap hNoOv
+    exact UInt64.le_iff_toNat_le.mpr (by omega)
+  have hLe : decide ((s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled) ≤ maxPot) = true :=
+    decide_eq_true hPotLeMax
+  simp only [Bool.false_and, Bool.false_or, hLe, ↓reduceIte] at h
+  have hAfterVb : ∀ (virtBids : UInt64) (sVb : SvmState),
+      (do
+        let epSlots ← loadU64 (dataPtr cfg) RewOff.epochSlots
+        let curSlot ← getSlot
+        let endSlot ← LeanSVM.checkedAdd64 curSlot epSlots
+        let newId ← LeanSVM.checkedAdd64 (← loadU64 (dataPtr cfg) RewOff.activeEpochId) 1
+        let eData := dataPtr ep
+        CPI.zeroWords eData 0 (EpochOff.size >>> 3)
+        storeU32 eData EpochOff.magic MAGIC_EPOCH
+        storeU8 eData EpochOff.settled 0
+        pubkeyCopy (eData + EpochOff.cfg) (keyPtr cfg)
+        storeU64 eData EpochOff.epochId newId
+        storeU64 eData EpochOff.quotePot (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled)
+        storeU64 eData EpochOff.virtBids virtBids
+        storeU64 eData EpochOff.startSlot curSlot
+        storeU64 eData EpochOff.endSlot endSlot
+        pubkeyCopy (dataPtr cfg + RewOff.activeEpochAcc) (keyPtr ep)
+        storeU64 (dataPtr cfg) RewOff.activeEpochId newId
+        storeU64 (dataPtr cfg) RewOff.activeQuote (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled)
+        storeU64 (dataPtr cfg) RewOff.rolloverQuote
+          ((s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled) -
+            (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled))
+        log64 EVT_EPOCH_START newId (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled)
+          virtBids endSlot) sVb = .ok () s' →
+      s'.readU64 (dataPtr cfg + RewOff.activeQuote) =
+        s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled := by
+    intro virtBids sVb h
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, sAq, hStAq, h⟩
+    rcases (bind_ok_iff ..).mp h with ⟨_, sRl, hStRl, h⟩
+    have hAqEq : sAq.readU64 (dataPtr cfg + RewOff.activeQuote) =
+        s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled := by
+      cases hStAq
+      exact readU64_writeU64_same' _ _ _
+    have hLogMem : s'.mem = sRl.mem := by
+      cases h
+      rfl
+    have hO1 : RewOff.rolloverQuote.toNat = 368 := rfl
+    have hO2 : RewOff.activeQuote.toNat = 360 := rfl
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have h1 := u64_add_toNat_noWrap (a := dataPtr cfg) (b := RewOff.rolloverQuote) (by omega)
+    have h2 := u64_add_toNat_noWrap (a := dataPtr cfg) (b := RewOff.activeQuote) (by omega)
+    have hRlEq : sRl.readU64 (dataPtr cfg + RewOff.activeQuote) =
+        sAq.readU64 (dataPtr cfg + RewOff.activeQuote) := by
+      cases hStRl
+      exact readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) (Or.inr (by omega))
+    have hLogRd : s'.readU64 (dataPtr cfg + RewOff.activeQuote) =
+        sRl.readU64 (dataPtr cfg + RewOff.activeQuote) := by
+      unfold SvmState.readU64 SvmState.readU32
+      rw [hLogMem]
+    exact hLogRd.trans (hRlEq.trans hAqEq)
+  rcases (do_ite_ok_iff ..).mp h with ⟨_, h1⟩ | ⟨_, h1⟩
+  · rcases (bind_ok_iff ..).mp h1 with ⟨vb, sVb, _, h2⟩
+    exact hAfterVb vb sVb h2
+  · rcases (bind_ok_iff ..).mp h1 with ⟨vb, sVb, _, h2⟩
+    exact hAfterVb vb sVb h2
 
 end Percolator.Reward.Proofs

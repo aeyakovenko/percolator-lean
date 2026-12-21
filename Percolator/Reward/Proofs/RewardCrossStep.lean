@@ -269,7 +269,7 @@ theorem cpiClaimReward_fwd {c : Chain} {rewPid corePid cfgKey epKey dex mkt rewA
   have hInvInfos : inv.infos = [i0, i1, i2, i3, i4, i5, i6] := by
     show decodeCpiInfos sBuf.mem (buf + 152) (7 : UInt64).toNat = _
     exact hDecInfos
-  obtain ⟨hPrivValid, hInfosValid, hMetasRes, ⟨hAct0, hWr0⟩, ⟨hAct1, hWr1⟩, ⟨hAct4, hWr4⟩, ⟨hAct5, hWr5⟩⟩ :=
+  obtain ⟨hPrivValid, hInfosValid, hMetasRes, ⟨hAct0, hWr0⟩, ⟨hAct1, hWr1⟩, ⟨hAct4, hWr4⟩, ⟨hAct5, hWr5⟩, hSg2⟩ :=
     cpiClaimReward_guards S hPreSave hBufPos hBufHi hAboveBuf hBufCaller hBufPriv hBufOrigLens
       hInvMp hInvMl rfl rfl rfl rfl rfl hInvInfos
       hM0 hM1 hM2 hM3 hM4 hM5 hM6
@@ -517,6 +517,7 @@ theorem cpiClaimReward_fwd {c : Chain} {rewPid corePid cfgKey epKey dex mkt rewA
       (hExec0 7 (by decide) (by
         rw [hA7']
         exact hQvExec))
+      hWr0 hWr1 hWr4 hWr5 hSg2
       hInvMl
       ⟨by
         rw [hInvMp]

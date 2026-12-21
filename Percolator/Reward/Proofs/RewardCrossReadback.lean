@@ -73,6 +73,9 @@ structure StartLinkedReadback (c c' : Chain) (rewPid cfgKey epKey dex mkt dexVau
   hDvSz : dv'.data.size = 165
   hQvSz : qv'.data.size = 165
   hActPos : 0 < rewActiveQuote cfg'.data
+  hActFull : rewReserveRate cfg0.data = POS_SCALE →
+    (rewRolloverQuote cfg0.data + (Market.readBytes mkt0.data).rewardAccrued).toNat ≤ 4_611_686_018_427_000_000 →
+    rewActiveQuote cfg'.data = rewRolloverQuote cfg0.data + (Market.readBytes mkt0.data).rewardAccrued
   hSumEq : (rewActiveQuote cfg'.data).toNat + (rewRolloverQuote cfg'.data).toNat =
     (rewRolloverQuote cfg0.data).toNat + (Market.readBytes mkt0.data).rewardAccrued.toNat
   hCfgMag : rewMagic cfg'.data = rewMagic cfg0.data
@@ -96,6 +99,7 @@ structure StartLinkedReadback (c c' : Chain) (rewPid cfgKey epKey dex mkt dexVau
     (Dex.readBytes dex0.data).totalRewards - (Market.readBytes mkt0.data).rewardAccrued
   hDexCap : (Dex.readBytes dex'.data).totalCapital = (Dex.readBytes dex0.data).totalCapital
   hDexIns : (Dex.readBytes dex'.data).totalInsurance = (Dex.readBytes dex0.data).totalInsurance
+  hDexRes : (Dex.readBytes dex'.data).totalResidual = (Dex.readBytes dex0.data).totalResidual
   hDexBuf : (Dex.readBytes dex'.data).totalBuffer = (Dex.readBytes dex0.data).totalBuffer
   hMktRew : (Market.readBytes mkt'.data).rewardAccrued = 0
   hDvSpl : dv'.splAmount = dv0.splAmount - (Market.readBytes mkt0.data).rewardAccrued
@@ -740,13 +744,35 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
       · exact hk3.symm
       · exact hk6.symm
       · exact hk7.symm
-  refine ⟨cfg', ep', dex', mkt', dv', qv',
+  have hOwnOf {i : Fin 10} {a a' : ChainAcct} {pid : Pubkey} (rb : SlotReadback S.slots sFinal i)
+      (hLk : (commitTx c ms [] sFinal).accts (S.slots.key i) = some a')
+      (hAi : S.slots.acct i = a) (hO : a.owner = pid) : a'.owner = pid := by
+    have h := rb.owner_eq
+    rw [acctOrEmpty_some' hLk, hAi, hO] at h
+    exact h
+  have hSzOf {i : Fin 10} {a a' : ChainAcct} {n : Nat} (rb : SlotReadback S.slots sFinal i)
+      (hLk : (commitTx c ms [] sFinal).accts (S.slots.key i) = some a')
+      (hAi : S.slots.acct i = a) (hS : a.data.size = n) : a'.data.size = n := by
+    have h := rb.data_size_eq
+    rw [acctOrEmpty_some' hLk, hAi, hS] at h
+    exact h
+  exact ⟨cfg', ep', dex', mkt', dv', qv',
     ⟨hCfgLk', hEpLk', hDexLk', hMktLk', hDvLk', hQvLk',
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    hOwnOf rb0 hCfgLk' hA0 hCfgOwn, hSzOf rb0 hCfgLk' hA0 hCfgSz,
+    hOwnOf rb1 hEpLk' hA1 hEpOwn, hSzOf rb1 hEpLk' hA1 hEpSz,
+    hSzOf rb2 hDexLk' hA2 hDexSz, hSzOf rb3 hMktLk' hA3 hMktSz,
+    hSzOf rb6 hDvLk' hA6 hDvSz, hSzOf rb7 hQvLk' hA7 hQvSz,
     by
       change 0 < byteArrayReadU64 cfg'.data RewOff.activeQuote.toNat
       rw [hRbC64 RewOff.activeQuote (by decide)]
       exact hActPosP,
+    fun hFull hSmall => (hRbC64 RewOff.activeQuote (by decide)).trans
+      ((startEpochTail_full_rate_eq (S.slots.slotPtr 0) (S.slots.slotPtr 1) avail hSpC.2.1
+        ((hCfgPostRd RewOff.reserveRateE6 (by decide)).trans hFull)
+        (by
+          rw [hCfgPostRd RewOff.rolloverQuote (by decide)]
+          exact hSmall) hTailOk).trans
+        (congrArg (· + avail) (hCfgPostRd RewOff.rolloverQuote (by decide)))),
     hSumEq,
     hCfgMag', hCfgBm',
     hCfgKeepU64 RewOff.minBatchQuote (by decide) ⟨Or.inr (by decide), Or.inl (by decide)⟩,
@@ -762,31 +788,8 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     hDexVb', hDexTr',
     hDexKeep DexOff.totalCapital (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
     hDexKeep DexOff.totalInsurance (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
+    hDexKeep DexOff.totalResidual (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
     hDexKeep DexOff.totalBuffer (by decide) (Or.inr (by decide)) (Or.inr (by decide)),
     hMktRew', hDvSpl', hQvSpl', hFrame6⟩⟩
-  · have h := rb0.owner_eq
-    rw [acctOrEmpty_some' hCfgLk', hA0, hCfgOwn] at h
-    exact h
-  · have h := rb0.data_size_eq
-    rw [acctOrEmpty_some' hCfgLk', hA0, hCfgSz] at h
-    exact h
-  · have h := rb1.owner_eq
-    rw [acctOrEmpty_some' hEpLk', hA1, hEpOwn] at h
-    exact h
-  · have h := rb1.data_size_eq
-    rw [acctOrEmpty_some' hEpLk', hA1, hEpSz] at h
-    exact h
-  · have h := rb2.data_size_eq
-    rw [acctOrEmpty_some' hDexLk', hA2, hDexSz] at h
-    exact h
-  · have h := rb3.data_size_eq
-    rw [acctOrEmpty_some' hMktLk', hA3, hMktSz] at h
-    exact h
-  · have h := rb6.data_size_eq
-    rw [acctOrEmpty_some' hDvLk', hA6, hDvSz] at h
-    exact h
-  · have h := rb7.data_size_eq
-    rw [acctOrEmpty_some' hQvLk', hA7, hQvSz] at h
-    exact h
 
 end Percolator.Reward.Proofs

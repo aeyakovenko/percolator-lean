@@ -99,7 +99,8 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
     (i0 ∈ cpiActiveInfos sBuf.mem inv ∧ cpiMetaAllowsWrite sBuf.mem inv i0 = true) ∧
     (i1 ∈ cpiActiveInfos sBuf.mem inv ∧ cpiMetaAllowsWrite sBuf.mem inv i1 = true) ∧
     (i4 ∈ cpiActiveInfos sBuf.mem inv ∧ cpiMetaAllowsWrite sBuf.mem inv i4 = true) ∧
-    (i5 ∈ cpiActiveInfos sBuf.mem inv ∧ cpiMetaAllowsWrite sBuf.mem inv i5 = true) := by
+    (i5 ∈ cpiActiveInfos sBuf.mem inv ∧ cpiMetaAllowsWrite sBuf.mem inv i5 = true) ∧
+    cpiMetaAllowsSign sBuf.mem inv i2 = true := by
   have hStLt64 : STACK_MEM_HI.toNat < 2 ^ 64 := by decide
   have hStAcc : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   have hBufLim : buf.toNat + 632 < 2 ^ 64 := Nat.lt_of_le_of_lt hBufHi hStLt64
@@ -460,6 +461,11 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
   have hWr1 := hWrAllow 3 (by decide) i1 hP1.1 hW3 (Or.inr (Or.inl rfl))
   have hWr4 := hWrAllow 6 (by decide) i4 hP4.1 hW6 (Or.inr (Or.inr (Or.inl rfl)))
   have hWr5 := hWrAllow 7 (by decide) i5 hP5.1 hW7 (Or.inr (Or.inr (Or.inr rfl)))
+  have hSg2 : cpiMetaAllowsSign sBuf.mem inv i2 = true := by
+    unfold cpiMetaAllowsSign
+    rw [hInvMp, hInvMl]
+    simp [hMpNe0, show (7 : UInt64).toNat = 7 from rfl, hDecMetasBuf, hP2.1, hSigned,
+      hEqKey 4 4 (by decide) (by decide)]
   exact ⟨hPrivValid, hInfosValid, hPrivValid,
     ⟨mem_cpiActiveInfos_of_writable_head sBuf.mem inv i0 [i1, i2, i3, i4, i5, i6] hInvInfos hPrivValid hWr0, hWr0⟩,
     ⟨mem_cpiActiveInfos_of_writable_find? sBuf.mem inv i1 hPrivValid hWr1 (by
@@ -470,7 +476,8 @@ theorem cpiClaimReward_guards {c : Chain} {rewPid corePid cfgKey epKey dex mkt r
       exact hF4), hWr4⟩,
     ⟨mem_cpiActiveInfos_of_writable_find? sBuf.mem inv i5 hPrivValid hWr5 (by
       rw [hP5.1]
-      exact hF5), hWr5⟩⟩
+      exact hF5), hWr5⟩,
+    hSg2⟩
 
 theorem cpiWriteWindowOf_contains_data {origMem propMem : UInt64 → UInt8}
     {inv : CpiInvocation} {info : CpiAccountInfo} {a : UInt64}

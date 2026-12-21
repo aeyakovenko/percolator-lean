@@ -310,6 +310,101 @@ theorem claimReward_dispatch_paid
       exact room)
     caller hTokCpi (h.ownedLedger id) (claimStaged_plain s specs) (claimReward_reaches_transfer h)
 
+theorem ClaimChecks.staged_deltas (h : ClaimChecks s specs) :
+    let stg := claimStaged s specs
+    stg.readU64 (dexData + Dex.vaultBalanceOff) = s.readU64 (dexData + Dex.vaultBalanceOff) - amount ∧
+    stg.readU64 (dexData + Dex.totalRewardsOff) = s.readU64 (dexData + Dex.totalRewardsOff) - amount ∧
+    stg.readU64 (marketData + Market.rewardAccruedOff) =
+      s.readU64 (marketData + Market.rewardAccruedOff) - amount := by
+  have hS0 := slot_bounds h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 0 (by decide))
+  have hS1 := slot_bounds h.valid (Nat.lt_of_lt_of_le (by decide) h.len) (h.nd 1 (by decide))
+  have hD0P : (dataPtr (slot 0)).toNat = (slot 0).toNat + 88 :=
+    u64_add_ofNat_toNat_noWrap (a := slot 0) (k := 88) (by
+      have := hS0.1.2
+      omega)
+  have hD1P : (dataPtr (slot 1)).toNat = (slot 1).toNat + 88 :=
+    u64_add_ofNat_toNat_noWrap (a := slot 1) (k := 88) (by
+      have := hS1.1.2
+      omega)
+  have h0B : (dataPtr (slot 0)).toNat + Dex.size.toNat < 2 ^ 64 := by
+    have := hS0.1.2
+    rw [h.dexSize] at this
+    omega
+  have h1B : (dataPtr (slot 1)).toNat + Market.size.toNat < 2 ^ 64 := by
+    have := hS1.1.2
+    rw [h.marketSize] at this
+    omega
+  have h8 : (8 : UInt64).toNat = 8 := rfl
+  have hOff1 : Dex.vaultBalanceOff.toNat + 8 ≤ Dex.size.toNat := by decide
+  have hOff2 : Dex.totalRewardsOff.toNat + 8 ≤ Dex.size.toNat := by decide
+  have hOff3 : Market.rewardAccruedOff.toNat + 8 ≤ Market.size.toNat := by decide
+  have hOff4 : Dex.vaultBalanceOff.toNat + 8 ≤ Dex.totalRewardsOff.toNat := by decide
+  have hVbN : (dataPtr (slot 0) + Dex.vaultBalanceOff).toNat = (dataPtr (slot 0)).toNat + Dex.vaultBalanceOff.toNat :=
+    u64_add_toNat_noWrap (by omega)
+  have hTrN : (dataPtr (slot 0) + Dex.totalRewardsOff).toNat = (dataPtr (slot 0)).toNat + Dex.totalRewardsOff.toNat :=
+    u64_add_toNat_noWrap (by omega)
+  have hMkN : (dataPtr (slot 1) + Market.rewardAccruedOff).toNat =
+      (dataPtr (slot 1)).toNat + Market.rewardAccruedOff.toNat :=
+    u64_add_toNat_noWrap (by omega)
+  have hD01 := h.valid.slots_disjoint (Nat.lt_of_lt_of_le (by decide) h.len)
+    (Nat.lt_of_lt_of_le (by decide) h.len) (by decide : (0 : Nat) ≠ 1)
+  have h0s : 88 + Dex.size.toNat ≤ (specs[0]'(Nat.lt_of_lt_of_le (by decide) h.len)).stride.toNat := by
+    have := hS0.2
+    rwa [h.dexSize] at this
+  have h1s : 88 + Market.size.toNat ≤ (specs[1]'(Nat.lt_of_lt_of_le (by decide) h.len)).stride.toNat := by
+    have := hS1.2
+    rwa [h.marketSize] at this
+  have hDisjTrVb : spansDisjoint (dexData + Dex.totalRewardsOff) 8 (dexData + Dex.vaultBalanceOff) 8 := by
+    unfold spansDisjoint
+    right
+    omega
+  have hDisjVbTr : spansDisjoint (dexData + Dex.vaultBalanceOff) 8 (dexData + Dex.totalRewardsOff) 8 := by
+    unfold spansDisjoint
+    left
+    omega
+  have hDisjMVb : spansDisjoint (marketData + Market.rewardAccruedOff) 8 (dexData + Dex.vaultBalanceOff) 8 := by
+    unfold spansDisjoint at hD01 ⊢
+    omega
+  have hDisjMTr : spansDisjoint (marketData + Market.rewardAccruedOff) 8 (dexData + Dex.totalRewardsOff) 8 := by
+    unfold spansDisjoint at hD01 ⊢
+    omega
+  have hDisjVbM : spansDisjoint (dexData + Dex.vaultBalanceOff) 8 (marketData + Market.rewardAccruedOff) 8 := by
+    unfold spansDisjoint at hD01 ⊢
+    omega
+  have hDisjTrM : spansDisjoint (dexData + Dex.totalRewardsOff) 8 (marketData + Market.rewardAccruedOff) 8 := by
+    unfold spansDisjoint at hD01 ⊢
+    omega
+  refine ⟨?_, ?_, ?_⟩
+  · unfold claimStaged subtract
+    rw [readU64_writeU64_same',
+      readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) hDisjTrVb,
+      readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) hDisjMVb]
+  · unfold claimStaged subtract
+    rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) hDisjVbTr,
+      readU64_writeU64_same',
+      readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) hDisjMTr]
+  · unfold claimStaged subtract
+    rw [readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) hDisjVbM,
+      readU64_writeU64_disjoint_span _ _ _ _ (by omega) (by omega) hDisjTrM,
+      readU64_writeU64_same']
+
+theorem claimReward_tx_ok_abs {stg : SvmState} {amt : UInt64} {dec bump : UInt8}
+    (h : ClaimChecks s specs)
+    (hAmt : amount = amt) (hDec : decimals = dec) (hBump : vaultBump = bump)
+    (hStg : stg = claimStaged s specs)
+    (hJ : TransferInputsGeneral stg (slot 6) (slot 4) (slot 3) (slot 5) (slot 4) amt dec)
+    (hRoom : StackRoom stg 449) (hKeySpan : inAccMem (keyPtr (slot 0)) 32)
+    (hCallerLen : stg.callerProgramId.length = 32)
+    (hDer : pdaDerive (pda3SeedsBytes TAG_DEX_VAULT (readPubkey stg (keyPtr (slot 0))) bump)
+      stg.callerProgramId = pubkeyToBytes (accKey stg (slot 4)))
+    (hOff : ConcreteIsOffCurvePda (accKey stg (slot 4))) :
+    ∃ u, Percolator.Core.dispatch ACC_MEM_LO s = .ok () u := by
+  have hReach := claimReward_reaches_transfer h
+  rw [hAmt, hDec, hBump, ← hStg] at hReach
+  obtain ⟨⟨⟩, u, hCpiRun, _, _⟩ := tokenTransferCheckedSigned_succeeds_general
+    (tag := TAG_DEX_VAULT) (bump := bump) hJ hRoom hKeySpan hCallerLen hDer hOff
+  exact ⟨u, hReach.trans hCpiRun.run⟩
+
 end ClaimFwd
 
 end Percolator.Reward.Proofs

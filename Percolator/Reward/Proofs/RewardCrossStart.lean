@@ -19,7 +19,7 @@ private theorem acctOrEmpty_some' {c : Chain} {k : Pubkey} {a : ChainAcct}
     (h : c.accts k = some a) : c.acctOrEmpty k = a := by
   simp [Chain.acctOrEmpty, h]
 
-private theorem startEpoch_linked_ledger {c c' : Chain} {rewPid corePid cfgKey epKey dex mkt
+theorem startEpoch_linked_ledger {c c' : Chain} {rewPid corePid cfgKey epKey dex mkt
     rewAuth qMint dexVault qVault : Pubkey} {cfg0 ep0 dex0 mkt0 dv0 qv0 cfg' ep' dex' mkt' dv' qv' : ChainAcct}
     (S : LocalTxSetup c
       (startEpochMetas cfgKey epKey dex mkt rewAuth qMint dexVault qVault splTokenProgId corePid)

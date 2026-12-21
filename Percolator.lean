@@ -20,6 +20,8 @@ import Percolator.Vault.Proofs.VaultExitFwdNV
 import Percolator.Reward.Audit.Reward
 import Percolator.Reward.Abi.Reward
 import Percolator.Reward.Proofs.Reward
+import Percolator.Reward.CrossAudit
+import Percolator.Reward.Proofs.RewardCross
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Abi.Governance
 import Percolator.Governance.Proofs.GovernanceNV

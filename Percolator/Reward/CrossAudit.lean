@@ -100,6 +100,11 @@ def CoreClaimRewardCpi (c : Chain) (cpi : VerifyCpiHandler)
       info.dataLen ≤ MAX_ACCOUNT_DATA_LEN) →
     mem (i4.keyPtr - ABI.accKeyOffset + ABI.accIsExecutableOffset) = 0 →
     mem (i5.keyPtr - ABI.accKeyOffset + ABI.accIsExecutableOffset) = 0 →
+    cpiMetaAllowsWrite mem inv i0 = true →
+    cpiMetaAllowsWrite mem inv i1 = true →
+    cpiMetaAllowsWrite mem inv i4 = true →
+    cpiMetaAllowsWrite mem inv i5 = true →
+    cpiMetaAllowsSign mem inv i2 = true →
     inv.metasLen = 7 →
     memReadU64 mem inv.metasPtr = i0.keyPtr ∧
     mem (inv.metasPtr + 8) = 1 ∧ mem (inv.metasPtr + 9) = 0 →
