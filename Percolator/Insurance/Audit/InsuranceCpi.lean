@@ -435,6 +435,81 @@ def DispatchRejectsUnknownOpcode : Prop :=
     (ix.size = 0 ∨ 6 ≤ byteArrayRead ix 0) →
     insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts
 
+/-! ### Share-Sum Ledger (`Genesis` + All-Op Preservation) & Cross-Op Owner-Only Frame -/
+
+/-- True iff `k` is a live `pid`-owned `InsReceipt` bound to `poolKey`. -/
+def isInsReceipt (c : Chain) (pid poolKey k : Pubkey) : Bool :=
+  match c.accts k with
+  | none => false
+  | some a =>
+    a.owner == pid && a.data.size == InsRecOff.size.toNat &&
+    (InsReceiptView.readBytes a.data).magic == MAGIC_INS_RECPT &&
+    (InsReceiptView.readBytes a.data).pool == poolKey
+
+/-- Live share balance of receipt `k` for `poolKey` (`0` if `k` is not a live receipt for it). -/
+def receiptSharesOf (c : Chain) (pid poolKey k : Pubkey) : Nat :=
+  if isInsReceipt c pid poolKey k then
+    (InsReceiptView.readBytes (c.acctOrEmpty k).data).shares.toNat
+  else 0
+
+/-- Sum of live receipt shares across a nodup key list `keys`. -/
+def liveReceiptSum (c : Chain) (pid poolKey : Pubkey) (keys : List Pubkey) : Nat :=
+  keys.foldl (fun acc k => acc + receiptSharesOf c pid poolKey k) 0
+
+/-- Global share-accounting invariant: every live `pid`-owned receipt for `poolKey` is tracked in
+    `keys` and the sum of all live receipt shares never exceeds `pool.totalShares`. -/
+def ShareLedgerInv (c : Chain) (pid poolKey : Pubkey) (keys : List Pubkey) : Prop :=
+  keys.Nodup ∧ (∀ k, isInsReceipt c pid poolKey k = true → k ∈ keys) ∧
+  liveReceiptSum c pid poolKey keys ≤ (InsPoolView.readBytes (c.acctOrEmpty poolKey).data).totalShares.toNat
+
+/-- Every `pid`-owned `InsPool` on `c` targets a `core` program distinct from `pid`. -/
+def CoreDistinctFromPid (c : Chain) (pid : Pubkey) : Prop :=
+  ∀ k a, c.accts k = some a → a.owner = pid → InsPoolOff.size.toNat ≤ a.data.size →
+    (InsPoolView.readBytes a.data).magic = MAGIC_INS_POOL →
+    (InsPoolView.readBytes a.data).core ≠ pid
+
+/-- Ownership-respecting CPI callee premise: the callee never assigns a non-`pid` account's owner
+    to `pid` (satisfied by `Percolator.Core`, SPL Token, `defaultCpiHandler` transfers, and check CPIs). -/
+def CpiNoForgePid (pid : Pubkey) (cpi : VerifyCpiHandler) : Prop :=
+  ∀ mem inv info, info ∈ cpiActiveInfos mem inv →
+    memReadPubkey mem info.ownerPtr ≠ pid → memReadPubkey (cpi mem inv).2 info.ownerPtr ≠ pid
+
+/-- **Share-Sum Ledger (`Genesis` + All-Op Preservation):**
+    1. *Genesis (`Op 0 InitPool`)*: initializing a fresh pool establishes `ShareLedgerInv c' pid pool []`
+       with `totalShares = 0` from any pre-state with no receipts for `pool`.
+    2. *Preservation (ALL `InsuranceModule` ops `0..5` + unknown `≥ 6`)*: any step `runInsCpi`
+       (using `defaultCpiHandler` on `Op 0` and any `CpiNoForgePid` callee on `Op ≥ 1`) preserves
+       `∃ keys', ShareLedgerInv c' pid targetPool keys'`. -/
+def ShareLedgerGenesis : Prop :=
+  (∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → InsLive c ms → pid ≠ Pubkey.zero →
+    0 < ix.size → byteArrayRead ix 0 = 0 → insOk c pid ms sg ix = true →
+    ∃ pool rest, ms = pool :: rest ∧
+      ((∀ k, isInsReceipt c pid pool.key k = false) →
+        ShareLedgerInv (runIns c pid ms sg ix) pid pool.key [])) ∧
+  (∀ c pid targetPool keys ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid → InsLive c ms →
+    pid ≠ Pubkey.zero → CoreDistinctFromPid c pid → CpiNoForgePid pid cpi →
+    (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
+    (∃ p, c.accts targetPool = some p ∧ p.owner = pid ∧ InsPoolOff.size.toNat ≤ p.data.size ∧
+      (InsPoolView.readBytes p.data).magic = MAGIC_INS_POOL) →
+    ShareLedgerInv c pid targetPool keys →
+    ∃ keys', ShareLedgerInv (runInsCpi c pid ms sg ix cpi) pid targetPool keys')
+
+/-- **Cross-Op Owner-Only Receipt Frame:** across ALL `InsuranceModule` ops (`0..5` and unknown
+    `≥ 6`, using `defaultCpiHandler` on `Op 0` and ANY `cpi` on `Op ≥ 1`), any live `pid`-owned
+    `InsReceipt` whose `owner` did not sign keeps its `pid` ownership and exact byte array. -/
+def OwnerOnlyReceiptFrame : Prop :=
+  ∀ c pid rKey rec ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid → InsLive c ms →
+    pid ≠ Pubkey.zero → CoreDistinctFromPid c pid →
+    (0 < ix.size → byteArrayRead ix 0 = 0 → cpi = defaultCpiHandler) →
+    c.accts rKey = some rec → rec.owner = pid → rec.data.size = InsRecOff.size.toNat →
+    (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT →
+    rec.lamports ≠ 0 → (InsReceiptView.readBytes rec.data).owner ∉ sg →
+    ∃ rec', (runInsCpi c pid ms sg ix cpi).accts rKey = some rec' ∧
+      rec'.owner = pid ∧ rec'.data = rec.data
+
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (Real 2-Level Core + SPL CPI!) -/
 
 /-- Positive `*NV` witness for `DepositZeroDilutionAndBooks`: part 1 of the two-part Core-decoupled
