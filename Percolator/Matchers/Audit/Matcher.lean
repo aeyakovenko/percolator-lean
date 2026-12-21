@@ -1,4 +1,4 @@
-import Percolator.Matchers.Impl.Common
+import Percolator.Matchers.Audit.Common
 
 /-!
 # Percolator.Matchers.Audit.Matcher
@@ -97,7 +97,7 @@ def PropQuoteLegBound (ctx0Data ctx'Data ix : ByteArray) (j : Nat) : Prop :=
   let execP := readQuotePrice ctx'Data j
   let fillQ := readQuoteQty ctx'Data j
   (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ (rFlags &&& 1) = 0 ∧
-  0 < maxQty ∧ 0 < markP ∧ markP ≤ MAX_PRICE ∧
+  0 < maxQty ∧ 0 < markP ∧ markP ≤ MAX_PRICE ∧ 0 < execP ∧
   (∃ a, a < c0.allowedCount.toNat ∧ readPropAllowed ctx0Data a = mid) ∧
   fillQ = cappedFill maxQty c0.maxFillQty ∧
   fillQ ≤ maxQty ∧ fillQ ≤ c0.maxFillQty ∧
@@ -106,7 +106,10 @@ def PropQuoteLegBound (ctx0Data ctx'Data ix : ByteArray) (j : Nat) : Prop :=
      execP.toNat - markP.toNat ≤ markP.toNat * maxMove.toNat / BPS_DEN.toNat
    else
      execP.toNat ≤ markP.toNat ∧
-     markP.toNat - execP.toNat ≤ markP.toNat * maxMove.toNat / BPS_DEN.toNat)
+     markP.toNat - execP.toNat ≤ markP.toNat * maxMove.toNat / BPS_DEN.toNat) ∧
+  (offerIsBuying mode side = false ∨
+   markP.toNat + markP.toNat * maxMove.toNat / BPS_DEN.toNat ≤ MAX_PRICE.toNat →
+   execP ≤ MAX_PRICE)
 
 /-- Any passing Op 2 (`PropAmmQuote`) verifies writable active unpaused `ctx`, writes exact
     `MatcherReturn` header `(MAGIC_MRET, 0, reqSeq)`, enforces `PropQuoteLegBound` on all
@@ -168,9 +171,12 @@ def MatcherUpdateAuthAndImmutableAllowlistNV : Prop :=
     0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧ matcherOk c pid ms sg ix = true
 
 def MatcherQuoteBoundsReturnAndFrameNV : Prop :=
-  ∃ c pid ms sg ix,
+  ∃ c pid ms sg ix ctx rest preSeq,
+    ms = ctx :: rest ∧
     AgaveTxBounds c ms sg ix ∧ Live c ms ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ matcherOk c pid ms sg ix = true
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ matcherOk c pid ms sg ix = true ∧
+    MatcherReturnOk c (runMatcher c pid ms sg ix) ctx.key ix preSeq ∧
+    0 < readQuoteQty ((runMatcher c pid ms sg ix).acctOrEmpty ctx.key).data 0
 
 def MatcherRejectsBadAuthOrPausedOrUnknownNV : Prop :=
   ∃ c pid ctx owner rest sg ixBad ixGood,

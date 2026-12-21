@@ -721,6 +721,10 @@ theorem limitRejectsBadAuthOrPausedOrUnknown_proved : LimitRejectsBadAuthOrPause
 
 /-! ### 7. Master `Percolator.LimitMatcher` Bundle -/
 
+theorem limitFillCallerAuthReturnAndFrameNV_proved :
+    LimitFillCallerAuthReturnAndFrameNV :=
+  limitFillCallerAuthReturnAndFrameNV_of_l3 limitFillCallerAuthReturnAndFrame_proved
+
 theorem limitRejectsBadAuthOrPausedOrUnknownNV_proved :
     LimitRejectsBadAuthOrPausedOrUnknownNV :=
   limitRejectsBadAuthOrPausedOrUnknownNV_of_reject limitRejectsBadAuthOrPausedOrUnknown_proved

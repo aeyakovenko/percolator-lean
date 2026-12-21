@@ -1,5 +1,6 @@
 import Percolator.Matchers.Proofs.OracleAmmMatcherInitSvm
 import Percolator.Matchers.Proofs.OracleAmmMatcherQuoteSvm
+import Percolator.Matchers.Proofs.OracleAmmQuoteTx
 
 /-!
 # Percolator.Matchers.Proofs.OracleAmmMatcherInitQuote
@@ -646,7 +647,7 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
             omega), h40]
         obtain ⟨mSlot, hIx80, hWr, hOwn, hLen, hMag, hK1, hMode, hQtyPos, hMarkPos,
           hNAGe1, hNALe8, hMSlotNat, hMidEq, hLpOwn, hLpLen, hLpMag, hLpDex, hLpCtx, hLpKey,
-          hFK, hFO, hPMag, hPStat, hPSeq, hPPos, hPMax, hFQty, hFMax, hMidPres, hFrame⟩ :=
+          hFK, hFO, hPMag, hPStat, hPSeq, hPPos, hPMax, hFQty, hFMax, hMidPres, hFrame, hBody⟩ :=
           quoteOracleAmm_svm hParse hDisp (by
             rw [hA0]
             omega) (by
@@ -707,6 +708,16 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
           exact ixByte_u64 hB (off := 32) (by
             change 32 < _
             omega)
+        have hIx33 : b.sPre.readU8 (ixS.ptr + 32 + 1) = byteArrayRead ixData 33 := by
+          rw [hIxPtrEq, UInt64.add_assoc]
+          exact ixByte_u64 hB (off := 33) (by
+            change 33 < _
+            omega)
+        have hIx34 : b.sPre.readU8 (ixS.ptr + 32 + 2) = byteArrayRead ixData 34 := by
+          rw [hIxPtrEq, UInt64.add_assoc]
+          exact ixByte_u64 hB (off := 34) (by
+            change 34 < _
+            omega)
         have hIx40 : b.sPre.readU64 (ixS.ptr + 32 + 8) = byteArrayReadU64 ixData 40 := by
           rw [hIxPtrEq, UInt64.add_assoc]
           exact ixU64_u64 hB (off := 40) (by
@@ -722,13 +733,18 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
           exact ixU64_u64 hB (off := 64) (by
             change 64 + 8 ≤ _
             omega)
+        have hIx72 : b.sPre.readU64 (ixS.ptr + 32 + 40) = byteArrayReadU64 ixData 72 := by
+          rw [hIxPtrEq, UInt64.add_assoc]
+          exact ixU64_u64 hB (off := 72) (by
+            change 72 + 8 ≤ _
+            omega)
         -- Pre-state slot0 & slot2 readbacks
         rw [hA0] at hWr hOwn hMag hNAGe1 hNALe8 hMSlotNat hMidEq hLpOwn hLpDex hLpCtx hLpKey
-        rw [hA0] at hFK hFO hPMag hPStat hPSeq hPPos hPMax hFQty hFMax hMidPres hFrame
+        rw [hA0] at hFK hFO hPMag hPStat hPSeq hPPos hPMax hFQty hFMax hMidPres hFrame hBody
         have hDpEq : dataPtr (b.slotPtr 0) = b.dataPtr 0 := rfl
         rw [hDpEq] at hMidPres
-        rw [hA1] at hFK hFO
-        rw [hA2] at hLpOwn hLpMag hLpDex hLpCtx hLpKey
+        rw [hA1] at hFK hFO hBody
+        rw [hA2] at hLpOwn hLpMag hLpDex hLpCtx hLpKey hBody
         rw [hPidEq] at hOwn
         have hC0Allow : b.sPre.readU8 (b.dataPtr 0 + AmmOff.allowedCount) =
             (readAmmCtx (c.acctOrEmpty ctx.key).data).allowedCount :=
@@ -884,7 +900,7 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
           hInfo2.2.2.2.1.symm.trans (hLpKey.trans hC0LpPfl),
           hInfo2.2.2.2.2.1.symm.trans (hLpOwn.trans hC0Perc),
           hSz2, hP0Mag, hP0Dex, hP0Ctx, hFeedKey, hFeedOwn, hCtxEq,
-          ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFrameAll⟩
+          ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hFrameAll⟩
         · -- c'.ret = ⟨MAGIC_MRET, 0, reqSeq⟩
           have h1 : byteArrayReadU32 ctx'.data AmmOff.magic.toNat = MAGIC_MRET := by
             rw [slotReadback_readU32_u64 hrb (by
@@ -926,6 +942,26 @@ theorem oracleAmmQuoteAuthRiskReturnAndFrame_proved :
             rw [hSz0F]
             decide)]
           exact hMaxFillS ▸ hFMax
+        · have hBody' : oracleAmmQuoteBody (b.dataPtr 0)
+              (b.dataPtr 0 + AmmOff.slotsBase + mSlot * AmmOff.slotStride)
+              (b.dataPtr 2) (b.slotPtr 1) (byteArrayReadU64 ixData 24)
+              (byteArrayReadU64 ixData 40) (byteArrayReadU64 ixData 48)
+              (byteArrayReadU64 ixData 64) (byteArrayReadU64 ixData 72) mSlot
+              (b.sPre.readU8 (b.dataPtr 0 + AmmOff.allowedCount)).toUInt64
+              (byteArrayRead ixData 32) (byteArrayRead ixData 33) (byteArrayRead ixData 34)
+              b.sPre = .ok () post := by
+            change oracleAmmQuoteBody (b.dataPtr 0)
+              (b.dataPtr 0 + AmmOff.slotsBase + mSlot * AmmOff.slotStride)
+              (b.dataPtr 2) (b.slotPtr 1) (b.sPre.readU64 (ixS.ptr + 24))
+              (b.sPre.readU64 (ixS.ptr + 32 + 8)) (b.sPre.readU64 (ixS.ptr + 32 + 16))
+              (b.sPre.readU64 (ixS.ptr + 32 + 32)) (b.sPre.readU64 (ixS.ptr + 32 + 40)) mSlot
+              (b.sPre.readU8 (b.dataPtr 0 + AmmOff.allowedCount)).toUInt64
+              (b.sPre.readU8 (ixS.ptr + 32)) (b.sPre.readU8 (ixS.ptr + 32 + 1))
+              (b.sPre.readU8 (ixS.ptr + 32 + 2)) b.sPre = .ok () post at hBody
+            rw [hIx24, hIx32, hIx33, hIx34, hIx40, hIx48, hIx64, hIx72] at hBody
+            exact hBody
+          exact oracleAmmQuoteContent_of_tx b hNd0 hNd1 hNd2 hSz0B hSz2 hMSlot8
+            (hIx64 ▸ hMarkPos) hBody' hrb
         · exact amm_pres_pubkey b hNd0 hSz0 hrb (off := AmmOff.lpPfl) (by decide) (by omega)
             (fun x h1 h2 => hMidPres x (by
               change (b.dataPtr 0).toNat + 80 ≤ _ at h1

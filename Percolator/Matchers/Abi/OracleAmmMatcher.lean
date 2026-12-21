@@ -84,6 +84,19 @@ def mkAmmPflAcct (cap : UInt64 := 10_000_000) : ChainAcct :=
   let b5 := patchBytes b4 PflOff.matcherCtx.toNat (pubkeyToBytes aCtxKey)
   ⟨aPflKey, aPercKey, 1, ⟨⟨b5⟩⟩, false⟩
 
+def mkAmmPflAcctWithLeg (cap : UInt64 := 10_000_000) (side : UInt8 := SIDE_LONG)
+    (mid : UInt64 := 1) (rawBasis : UInt64 := 50_000) (refreshSlot : UInt64 := 10) : ChainAcct :=
+  let b0 := (mkAmmPflAcct cap).data.data.toList
+  let base := PflOff.headerSize.toNat
+  let b1 := patchBytes b0 (base + LegOff.active.toNat) [1]
+  let b2 := patchBytes b1 (base + LegOff.side.toNat) [side]
+  let b3 := patchBytes b2 (base + LegOff.bankruptMark.toNat) [0]
+  let b4 := patchBytes b3 (base + LegOff.postOracle.toNat) [1]
+  let b5 := patchBytes b4 (base + LegOff.marketId.toNat) (u64ToLeBytes mid)
+  let b6 := patchBytes b5 (base + LegOff.rawBasis.toNat) (u64ToLeBytes rawBasis)
+  let b7 := patchBytes b6 (base + LegOff.lastRefreshSlot.toNat) (u64ToLeBytes refreshSlot)
+  ⟨aPflKey, aPercKey, 1, ⟨⟨b7⟩⟩, false⟩
+
 def mkAmmPercProgAcct : ChainAcct :=
   ⟨aPercKey, ⟨0, 0, 0, 0⟩, 1, ⟨⟨[1]⟩⟩, true⟩
 
@@ -182,6 +195,22 @@ private def runAEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
     let v := readAmmCtx a.data
     rc == 0 && v.ret == ⟨MAGIC_MRET, 0, 99⟩ &&
       readQuotePrice a.data 0 >= 1_000_000 && readQuoteQty a.data 0 == 100_000
+  | none => false
+
+-- Op 2 happy (reducing / non-flat): reducing AMM long leg (50_000) with mode=1, paused=1,
+-- maxQty=100_000 caps fillQty strictly at ammInv=50_000 and writes exact MatcherReturn header.
+#guard
+  let c := WitnessAuto.mkChain 10
+    [mkInitAmmCtx 1 50 0 0, mkAmmFeedAcct 1_000_000 0 10,
+     mkAmmPflAcctWithLeg 10_000_000 SIDE_LONG 1 50_000 10]
+  let ix := quoteAmmIx1 100 1 0 0 1 100_000 0 1_000_000 500
+  let (rc, c') := runAEntry c aQuoteMetas [] ix
+  match c'.accts aCtxKey with
+  | some a =>
+    let v := readAmmCtx a.data
+    rc == 0 && v.ret == ⟨MAGIC_MRET, 0, 100⟩ &&
+      0 < readQuotePrice a.data 0 && readQuotePrice a.data 0 <= MAX_PRICE &&
+      readQuoteQty a.data 0 == 50_000
   | none => false
 
 -- Op 2 rejects k != 1.

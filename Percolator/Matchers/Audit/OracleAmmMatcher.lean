@@ -1,4 +1,4 @@
-import Percolator.Matchers.Impl.Common
+import Percolator.Matchers.Audit.Common
 
 /-!
 # Percolator.Matchers.Audit.OracleAmmMatcher
@@ -58,16 +58,72 @@ def OracleAmmInitPinsPortfolioMarketsAndFrame : Prop :=
       c'.startSlot = c.slot ∧ c'.exitRequestSlot = 0 ∧ c'.exitUnlockSlot = 0 ∧
       (∀ k, k ≠ ctx.key → (runOracleAmm c pid ms sg ix).accts k = c.accts k)
 
-/-! ### Promise A2: `OracleAmmQuote` (Op 2) Pinning, Allowlist, Bounds, Return Format & Frame -/
+/-! ### Promise A2: `OracleAmmQuote` (Op 2) Pinning, Allowlist, Risk, Pricing, Return & Frame -/
+
+/-- Full EV+ GLFT quote risk & pricing content for `OracleAmmMatcher` Op 2 (`OracleAmmQuote`):
+    live-leg freshness (Issue #56 #2), pinned oracle feed freshness (`FeedFreshOk`) + confidence
+    bound, exact `fillQ = min(maxQty, maxFill)` (capped at `ammInv` when reducing), `mode ≠ 1`
+    mark band (`markLo ≤ execP ≤ markHi`), reducing vs increasing gating (`paused = 0`, exit
+    cooldown open, `maxInv`, split `maxUtil`, Issue #59 10% IM entry cap), and LP-favorable
+    execution side vs `max/min(markP, feedP) ± confPad`. -/
+def OracleAmmQuoteContent (c : Chain) (ctxData feedData lpData : ByteArray) (mSlot : Nat)
+    (mode takerIsLong isRamping : UInt8) (mid maxQty markP maxMove execP fillQ : UInt64) : Prop :=
+  let c0 := readAmmCtx ctxData
+  let s0 := readAmmSlot ctxData mSlot
+  let p0 := PortfolioHeader.readBytes lpData
+  let ammSlot := findPflLegIdx lpData mid
+  let leg := readPflLeg lpData ammSlot
+  let ammSide := if ammSlot < MAX_LEGS.toNat then leg.side else SIDE_FLAT
+  let ammInv := if ammSlot < MAX_LEGS.toNat then leg.rawBasis else 0
+  let isBuying := (mode != 1 && takerIsLong != 0) || (mode == 1 && takerIsLong == 0)
+  let isReducing :=
+    (isBuying && ammSide == SIDE_LONG && ammInv > 0) ||
+    (!isBuying && ammSide == SIDE_SHORT && ammInv > 0)
+  let rawFill := if maxQty < s0.maxFillQty then maxQty else s0.maxFillQty
+  let maxMoveDelta := markP.toNat * maxMove.toNat / BPS_DEN.toNat
+  let markLo := if markP.toNat > maxMoveDelta then markP.toNat - maxMoveDelta else 1
+  let markHi := markP.toNat + maxMoveDelta
+  let equity := p0.capital.toNat + p0.totalLockedMm.toNat
+  (ammSlot < MAX_LEGS.toNat → ammSide ≠ SIDE_FLAT →
+    leg.bankruptMark = 0 ∧ leg.lastRefreshSlot = c.slot ∧
+    ((isRamping &&& 4) = 0 ∨ leg.postOracle = 1)) ∧
+  ∃ feedP feedC : UInt64,
+    decodeFeedQuote feedData s0.feedType = some (feedP, feedC) ∧
+    FeedFreshOk feedData s0.feedType ((s0.flags &&& 1) != 0) s0.feedId s0.maxFeedAge
+      c.slot c.unixTimestamp ∧
+    0 < feedP ∧ feedP ≤ MAX_PRICE ∧
+    feedC.toNat ≤ feedP.toNat * s0.maxConfBps.toNat / BPS_DEN.toNat ∧
+    let confPad :=
+      if 0 < feedC.toNat ∧ 0 < c0.confMultBps.toNat then
+        (feedC.toNat * c0.confMultBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat
+      else 0
+    let refHi := max markP.toNat feedP.toNat
+    let refLo := min markP.toNat feedP.toNat
+    fillQ = (if isReducing && rawFill > ammInv then ammInv else rawFill) ∧
+    (mode ≠ 1 → markLo ≤ execP.toNat ∧ execP.toNat ≤ markHi) ∧
+    if isReducing = true then
+      (mode = 1 ∨ mode = 4) ∧ (mode = 1 ∨ (isRamping &&& 2) = 0) ∧
+      0 < fillQ ∧ fillQ.toNat = min rawFill.toNat ammInv.toNat ∧ fillQ ≤ ammInv
+    else
+      (c0.exitRequestSlot ≠ 0 → c.slot < c0.exitUnlockSlot) ∧
+      c0.paused = 0 ∧ fillQ = rawFill ∧
+      ammInv.toNat + fillQ.toNat ≤ s0.maxInvQty.toNat ∧
+      (0 < c0.maxUtilBps →
+        ((ammInv.toNat + fillQ.toNat) * refHi + POS_SCALE.toNat - 1) / POS_SCALE.toNat ≤
+          (equity * c0.maxUtilBps.toNat / BPS_DEN.toNat) / c0.allowedCount.toNat) ∧
+      (let fillNot := (fillQ.toNat * refHi + POS_SCALE.toNat - 1) / POS_SCALE.toNat
+       let linIm := (fillNot * s0.imBps.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat
+       p0.totalIm.toNat + max linIm s0.minMm.toNat ≤ equity / 10) ∧
+      if isBuying = true then
+        refHi + confPad ≤ execP.toNat
+      else
+        confPad < refLo ∧ execP.toNat ≤ refLo - confPad
 
 /-- Any passing Op 2 (`OracleAmmQuote`) enforces single-leg `k = 1`, valid mode (`0/1/4`),
-    allowlisted market `mSlot < allowedCount`, pinned `lpPfl` (matching `ctx.lpPfl`,
-    `ctx.percolatorProg`, `ctx.dex`, `MAGIC_PORTFOLIO`, `matcherCtx = ctx`), pinned oracle
-    feed (`feedAcc.key = slot.feedAccount ∧ feedAcc.owner = slot.feedOwner`), writes exact
-    `MatcherReturn` header `(MAGIC_MRET, 0, reqSeq)`, bounded execution price
-    (`0 < execPrice ≤ MAX_PRICE`) and fill (`fillQty ≤ maxQty ∧ fillQty ≤ slot.maxFillQty`),
-    preserves all immutable AMM config/allowlist fields, and leaves every account outside
-    `{ctx}` untouched. -/
+    allowlisted market `mSlot < allowedCount`, pinned `lpPfl` and oracle feed, full EV+ risk
+    and pricing content (`OracleAmmQuoteContent`), valid `MatcherReturn` header `(MAGIC_MRET,
+    0, reqSeq)`, bounded execution price (`0 < execPrice ≤ MAX_PRICE`) and fill, preserves all
+    immutable AMM config/allowlist fields, and leaves every account outside `{ctx}` untouched. -/
 def OracleAmmQuoteAuthRiskReturnAndFrame : Prop :=
   ∀ c pid ms sg ix,
     AgaveTxBounds c ms sg ix → Live c ms →
@@ -78,9 +134,12 @@ def OracleAmmQuoteAuthRiskReturnAndFrame : Prop :=
       let c0 := readAmmCtx (c.acctOrEmpty ctx.key).data
       let p0 := PortfolioHeader.readBytes (c.acctOrEmpty lpPfl.key).data
       let mode := byteArrayRead ix 32
+      let takerIsLong := byteArrayRead ix 33
+      let isRamping := byteArrayRead ix 34
       let mid := byteArrayReadU64 ix 40
       let maxQty := byteArrayReadU64 ix 48
       let markP := byteArrayReadU64 ix 64
+      let maxMove := byteArrayReadU64 ix 72
       metaIsWritable ms ctx.key = true ∧ (c.acctOrEmpty ctx.key).owner = pid ∧
       c0.ret.magic = MAGIC_MRET ∧ 80 ≤ ix.size ∧ byteArrayRead ix 1 = 1 ∧
       (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ 0 < maxQty ∧ 0 < markP ∧
@@ -98,6 +157,9 @@ def OracleAmmQuoteAuthRiskReturnAndFrame : Prop :=
       c'.ret = ⟨MAGIC_MRET, 0, byteArrayReadU64 ix 24⟩ ∧
       0 < execP ∧ execP ≤ MAX_PRICE ∧
       fillQ ≤ maxQty ∧ fillQ ≤ readAmmSlotMaxFill (c.acctOrEmpty ctx.key).data mSlot ∧
+      OracleAmmQuoteContent c (c.acctOrEmpty ctx.key).data (c.acctOrEmpty feedAcc.key).data
+        (c.acctOrEmpty lpPfl.key).data mSlot mode takerIsLong isRamping
+        mid maxQty markP maxMove execP fillQ ∧
       c'.lpPfl = c0.lpPfl ∧ c'.dex = c0.dex ∧ c'.percolatorProg = c0.percolatorProg ∧
       c'.baseSpreadBps = c0.baseSpreadBps ∧ c'.reduceSpreadBps = c0.reduceSpreadBps ∧
       c'.maxSkewBps = c0.maxSkewBps ∧ c'.paused = c0.paused ∧
@@ -181,9 +243,21 @@ def OracleAmmInitPinsPortfolioMarketsAndFrameNV : Prop :=
     0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ oracleAmmOk c pid ms sg ix = true
 
 def OracleAmmQuoteAuthRiskReturnAndFrameNV : Prop :=
-  ∃ c pid ms sg ix,
+  ∃ c cR pid ms sg ix ixR ctx feedAcc lpPfl rest preSeq preSeqR,
+    ms = ctx :: feedAcc :: lpPfl :: rest ∧
     AgaveTxBounds c ms sg ix ∧ Live c ms ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ oracleAmmOk c pid ms sg ix = true
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ oracleAmmOk c pid ms sg ix = true ∧
+    MatcherReturnOk c (runOracleAmm c pid ms sg ix) ctx.key ix preSeq ∧
+    0 < readQuoteQty ((runOracleAmm c pid ms sg ix).acctOrEmpty ctx.key).data 0 ∧
+    AgaveTxBounds cR ms sg ixR ∧ Live cR ms ∧
+    0 < ixR.size ∧ byteArrayRead ixR 0 = 2 ∧ oracleAmmOk cR pid ms sg ixR = true ∧
+    let legIdx := findPflLegIdx (cR.acctOrEmpty lpPfl.key).data (byteArrayReadU64 ixR 40)
+    let leg := readPflLeg (cR.acctOrEmpty lpPfl.key).data legIdx
+    legIdx < MAX_LEGS.toNat ∧ leg.side = SIDE_LONG ∧
+    0 < leg.rawBasis ∧ leg.rawBasis < byteArrayReadU64 ixR 48 ∧
+    (readAmmCtx (cR.acctOrEmpty ctx.key).data).paused = 1 ∧
+    MatcherReturnOk cR (runOracleAmm cR pid ms sg ixR) ctx.key ixR preSeqR ∧
+    readQuoteQty ((runOracleAmm cR pid ms sg ixR).acctOrEmpty ctx.key).data 0 = leg.rawBasis
 
 def OracleAmmExitControlAuthCooldownAndFrameNV : Prop :=
   ∃ c3 c4 pid ms sg ix3 ix4,

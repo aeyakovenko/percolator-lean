@@ -187,28 +187,6 @@ theorem oracleAmmInitPinsPortfolioMarketsAndFrameNV_proved :
     exact exists_ok_of_stepIsOk aInitFastOk
   exact ⟨aInitChainNV, aPid, aInitMetas, [aCtxKey], aInitIxNV, hB, hL, hPos, hOp, hOk⟩
 
-theorem oracleAmmQuoteAuthRiskReturnAndFrameNV_proved :
-    OracleAmmQuoteAuthRiskReturnAndFrameNV := by
-  let accts := [mkInitAmmCtx 0 50 0 0, mkAmmFeedAcct 1_000_000 0 10, mkAmmPflAcct 10_000_000]
-  let c := WitnessAuto.mkChain 10 accts
-  let ix := quoteAmmIx1 99 0 1 0 1 100_000 0 1_000_000 500
-  refine ⟨c, aPid, aQuoteMetas, [], ix, ?_, ?_, by decide, by decide, ?_⟩
-  · refine mkABounds (by decide) ?_ (by decide +kernel)
-    intro m hm
-    simp only [aQuoteMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl
-    · decide +kernel
-    · decide +kernel
-    · decide +kernel
-  · refine live_of_lamports_pos ?_
-    intro a ha
-    simp only [accts, List.mem_cons, List.not_mem_nil, or_false] at ha
-    rcases ha with rfl | rfl | rfl
-    · decide
-    · decide
-    · decide
-  · decide +kernel
-
 theorem oracleAmmExitControlAuthCooldownAndFrameNV_proved :
     OracleAmmExitControlAuthCooldownAndFrameNV := by
   let c3 := WitnessAuto.mkChain 10 [mkInitAmmCtx 0 50 0 0, mkAmmPflAcct]

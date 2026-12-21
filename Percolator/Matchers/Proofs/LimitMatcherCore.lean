@@ -1,4 +1,4 @@
-import Percolator.Matchers.Proofs.LimitMatcherSvm
+import Percolator.Matchers.Proofs.LimitMatcherFillL3
 import Percolator.Matchers.Proofs.LimitMatcherNV
 
 /-!
@@ -527,6 +527,42 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
           omega)]
         exact (congrArg post.readU64 (hPtrOp OrdOff.remainingQty (by decide))).trans hPRem
 
+private theorem slot_dataPtr_noWrap {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {n : Nat}
+    (b : TxSlotBundle c ms sg ix pid n) {k : Fin n} (hNd : b.nonDup k = true) :
+    (b.dataPtr k.val).toNat + (b.acct k).data.size < 2 ^ 64 := by
+  have hk : k.val < b.specs.length := by
+    rw [TxSlotBundle.specs, txAccSpecs_length]
+    exact Nat.lt_of_lt_of_le k.isLt b.hLen
+  have hNdS : (b.specs[k.val]'hk).isDup = false := b.hNonDup k hNd
+  have hSlot := b.validInput.slotsValid k.val hk
+  unfold ValidAccSlot at hSlot
+  simp only [hNdS, Bool.false_eq_true, ↓reduceIte] at hSlot
+  have hB1 := (accStride_bounds (b.specs[k.val]'hk).dataLen hSlot.2.2.2.2.2.2.2.2).1
+  have hStr : (b.specs[k.val]'hk).stride =
+      ((b.specs[k.val]'hk).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by
+    simp [SerializedAccSpec.stride, hNdS]
+  have hP := b.validInput.accPtr_toNat (Nat.le_of_lt hk)
+  have hTot := accOffsetNat_add_stride_le_total hk
+  have hNW := b.validInput.noWrap
+  have hInfo := b.slot_info hNd
+  have hDL : (b.specs[k.val]'hk).dataLen.toNat = (b.acct k).data.size := by
+    have hEq := congrArg UInt64.toNat (hSlot.2.2.2.2.2.2.2.1.symm.trans hInfo.2.2.2.2.2.2.1)
+    have hSm := b.hB.2.1 (ms[k.val]'(Nat.lt_of_lt_of_le k.isLt b.hLen)) (List.getElem_mem ..)
+    change _ = (UInt64.ofNat (b.acct k).data.size).toNat at hEq
+    rw [u64_ofNat_small_toNat (by omega)] at hEq
+    exact hEq
+  have hStrN : (b.specs[k.val]'hk).stride.toNat =
+      (((b.specs[k.val]'hk).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask).toNat :=
+    congrArg UInt64.toNat hStr
+  have h88 : (88 : UInt64).toNat = 88 := rfl
+  have hD : (b.dataPtr k.val).toNat = (accPtr ACC_MEM_LO b.specs k.val).toNat + 88 := by
+    change (accPtr ACC_MEM_LO b.specs k.val + 88).toNat = _
+    rw [u64_add_toNat_noWrap (by
+      rw [hP, h88]
+      omega), h88]
+  omega
+
 /-! ### 3. Promise L3: `FillOrders` (Op 2) -/
 
 theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndFrame := by
@@ -593,6 +629,20 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
         have hSpLo : 1536 ≤ (serializeTx c (ctx :: sysvarIx :: lpPfl :: rest) sg ixData pid).stackSp.toNat := by
           show 1536 ≤ STACK_MEM_HI.toNat
           decide
+        have hBooks := fillOrders_books_svm hParse hDisp (by
+            rw [hA0]
+            omega) (by
+            rw [hA0]
+            exact hInfo0.1)
+            (by
+              rw [hIxEq]
+              exact hIxSpan.1)
+            (by
+              rw [hIxEq]
+              dsimp only
+              rw [ixLen_toNat_of_bounds hB]
+              omega)
+            hIxDisj hSpLo (Nat.le_refl _)
         obtain ⟨hWr0, hOwnP, _, hMag0, hPau0, hLpOwn, hLpLen, hLpMag, hLpDex, hLpOwner, hLpCtx, hSysKey,
           hK1, hK8, hKFits, hPMag, hPSt, hPSeq, hLegs, hPres144, hFrame896⟩ :=
           fillOrders_svm hParse hDisp (by
@@ -652,7 +702,32 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
             omega), h88]
         have hHdr := slot0_book_hdr_pres b (by decide) hNd0 hSz00 rb hD88 hPres144
         have hKeq : (byteArrayRead ixData 1).toUInt64.toNat = (byteArrayRead ixData 1).toNat := rfl
-        refine ⟨ctx, sysvarIx, lpPfl, rest, ctx', rfl,
+        simp only [hA0, hA1, hA2, hIxEq] at hBooks
+        obtain ⟨hB1', hB2', hB3', hB4', hB5', hB6', hB7', hB8', hB9', hB10', hB11', hB12', hB13',
+          hSlotInv, slotOf, hLegMakers, hFillLe, hSumEq, hOcoLe, hProv⟩ := hBooks
+        rw [hB1] at hLegMakers hFillLe hSumEq hOcoLe hProv
+        have hSysAuth := sysvarCaller_of_svm b (by decide) (by decide) (by decide) hNd0 hNd1 hNd2 hSz00
+          (by
+            have hS1 : (b.acct ⟨1, by decide⟩).data.size = (c.acctOrEmpty sysvarIx.key).data.size := rfl
+            have := hB.2.1 sysvarIx (by simp)
+            omega)
+          (slot_dataPtr_noWrap b (k := ⟨1, by decide⟩) hNd1)
+          ⟨hB1', hB2', hB3', hB4', hB5', hB6', hB7', hB8', hB9', hB10', hB11', hB12', hB13'⟩
+        have ⟨hBookInv, hSlotRB⟩ := limitFillBook_readback b (by decide) hNd0 hSz00
+          (by omega) rb (k := (byteArrayRead ixData 1).toNat) (by omega) slotOf hSlotInv
+          (by
+            rw [hKeq] at hFillLe
+            exact hFillLe)
+          (by
+            rw [hKeq] at hSumEq
+            exact hSumEq)
+          (by
+            rw [hKeq] at hOcoLe
+            exact hOcoLe)
+          (by
+            rw [hKeq] at hProv
+            exact hProv)
+        refine ⟨ctx, sysvarIx, lpPfl, rest, ctx', slotOf, rfl,
           hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0,
           hInfo0.2.2.2.2.1.symm.trans (hOwnP.trans b.lift_progId),
           (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
@@ -686,6 +761,7 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
             decide)).symm.trans
             (hLpCtx.trans hInfo0.2.2.2.1),
           hInfo1.2.2.2.1.symm.trans hSysKey,
+          hSysAuth,
           by omega, by
             have : MAX_LEGS.toNat = 8 := rfl
             omega, by omega, hLook,
@@ -707,7 +783,7 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
             change post.readU32 (b.dataPtr 0 + BookOff.status) = _ at hPSt
             change post.readU64 (b.dataPtr 0 + BookOff.seq) = _ at hPSeq
             rw [hPMag, hPSt, hPSeq],
-          ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2,
+          ?_, hBookInv, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2,
           fun k hNe => by
             rw [runLimitMatcher, hChain]
             exact commitTx_eq_of_slot0_data b (by decide) hLive hNd0 hFrame hNe⟩
@@ -812,17 +888,36 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
             rw [hA]
             omega), hA, u64_add_ofNat_toNat_noWrap (by omega)]
           omega
+        have hMaker := hLegMakers (UInt64.ofNat j) (UInt64.lt_iff_toNat_lt.mpr (by
+          rw [u64_ofNat_small_toNat (by omega), hKeq]
+          exact hj))
         unfold LimitFillLegBound
-        dsimp only at hLeg ⊢
+        dsimp only at hLeg hMaker ⊢
         rw [hIxOff, hIxStep 1 (by decide), hIxStep 16 (by decide),
             hIxStep 24 (by decide), hIxStep 32 (by decide)] at hLeg
-        dsimp only [UInt64.reduceToNat] at hLeg
+        rw [hIxOff, hIxStep 1 (by decide), hIxStep 8 (by decide)] at hMaker
+        dsimp only [UInt64.reduceToNat] at hLeg hMaker
         simp only [ixByte_of_bounds hB (pid := pid) (off := 32 + j * 48) (by omega),
             ixByte_of_bounds hB (pid := pid) (off := 32 + j * 48 + 1) (by omega),
             ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 16) (by omega),
             ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 24) (by omega),
             ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 32) (by omega)] at hLeg
+        simp only [ixByte_of_bounds hB (pid := pid) (off := 32 + j * 48) (by omega),
+            ixByte_of_bounds hB (pid := pid) (off := 32 + j * 48 + 1) (by omega),
+            ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 8) (by omega)] at hMaker
         rw [hExecEq, hFillEq]
-        exact hLeg
+        obtain ⟨l1, l2, l3, l4, l5, l6, l7, l8⟩ := hLeg
+        obtain ⟨hm8, hMAct, hMMid, hMSide, hMFLe, hMML, hMLat⟩ := hMaker
+        have hJNat : (UInt64.ofNat j).toNat = j := u64_ofNat_small_toNat (by omega)
+        rw [hJNat] at hm8 hMAct hMMid hMSide hMFLe hMML hMLat
+        obtain ⟨sA, sO, sM, sId, sLp, sRm0, sRm', sFl'⟩ := hSlotRB (slotOf j) hm8
+        have hA0Eq : b.acct ⟨0, by decide⟩ = c.acctOrEmpty ctx.key := rfl
+        have hCtxEq : (commitTx c (ctx :: sysvarIx :: lpPfl :: rest) sg post).acctOrEmpty
+            (b.key ⟨0, by decide⟩) = ctx' := rfl
+        rw [hA0Eq] at sA sO sM sId sLp sRm0
+        rw [hCtxEq] at sRm' sFl'
+        refine ⟨l1, l2, l3, l4, l5, l6, l7, l8, hm8, ?_⟩
+        rw [sA, sO, sM, sId, sLp, sRm0, sRm', sFl']
+        exact ⟨hMAct, hMMid, hMSide, hMFLe, hMML, hMLat⟩
 
 end Percolator.Matchers.Proofs

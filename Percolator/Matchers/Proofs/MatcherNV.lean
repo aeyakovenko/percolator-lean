@@ -56,21 +56,53 @@ theorem matcherUpdateAuthAndImmutableAllowlistNV_proved :
     decide
   · decide +kernel
 
-theorem matcherQuoteBoundsReturnAndFrameNV_proved : MatcherQuoteBoundsReturnAndFrameNV := by
+theorem matcherQuoteBoundsReturnAndFrameNV_of_m3
+    (hM3 : MatcherQuoteBoundsReturnAndFrame) : MatcherQuoteBoundsReturnAndFrameNV := by
   let c := WitnessAuto.mkChain 10 [mkInitPropCtx 0 50 0 500 7]
   let ix := quotePropIx1 42 0 1 0 7 300 0 1_000_000 500
-  refine ⟨c, mPid, mQuoteMetas, [], ix, ?_, ?_, by decide, by decide, ?_⟩
-  · refine mkBounds (by decide) ?_ (by decide +kernel)
+  have hB : AgaveTxBounds c mQuoteMetas [] ix := by
+    refine mkBounds (by decide) ?_ (by decide +kernel)
     intro m hm
     simp only [mQuoteMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl
     decide +kernel
-  · refine live_of_lamports_pos ?_
+  have hL : Live c mQuoteMetas := by
+    refine live_of_lamports_pos ?_
     intro a ha
     simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
     rcases ha with rfl
     decide
-  · decide +kernel
+  have hPos : 0 < ix.size := by decide
+  have hOp : byteArrayRead ix 0 = 2 := by decide
+  have hOk : matcherOk c mPid mQuoteMetas [] ix = true := by decide +kernel
+  obtain ⟨ctx, rest, ctx', hMs, _, _, _, _, hK1, hK8, hFits, _, _, hLook, hRet, hLegs, _, _, _, _, _, _,
+    _, hFrame⟩ := hM3 c mPid mQuoteMetas [] ix hB hL hPos hOp hOk
+  have hCtxEq : ctx = ⟨mCtxKey, true⟩ := by
+    cases hMs
+    rfl
+  have hSeq : byteArrayReadU64 ix 24 = (41 : UInt64) + 1 := by decide
+  have hRetOk : MatcherReturnOk c (runMatcher c mPid mQuoteMetas [] ix) ctx.key ix 41 := by
+    refine ⟨ctx', hLook, hK1, hK8, hFits, ?_, ?_, hFrame⟩
+    · rw [← hSeq]
+      exact hRet
+    · intro j hj
+      have hj0 : j = 0 := by
+        have hK : (byteArrayRead ix 1).toNat = 1 := by decide
+        omega
+      subst hj0
+      have hL0 := hLegs 0 hj
+      unfold PropQuoteLegBound at hL0
+      obtain ⟨_, _, _, _, _, hPPos, _, _, hFLe, _, _, hPMax⟩ := hL0
+      refine ⟨hPPos, hPMax (Or.inr (by decide)), hFLe⟩
+  have hQtyPos : 0 < readQuoteQty ((runMatcher c mPid mQuoteMetas [] ix).acctOrEmpty ctx.key).data 0 := by
+    have hL0 := hLegs 0 (by decide)
+    unfold PropQuoteLegBound at hL0
+    have hFillEq := hL0.2.2.2.2.2.2.2.1
+    have hAcEq : ((runMatcher c mPid mQuoteMetas [] ix).acctOrEmpty ctx.key).data = ctx'.data := by
+      simp [Chain.acctOrEmpty, hLook]
+    rw [hAcEq, hFillEq, hCtxEq]
+    decide +kernel
+  exact ⟨c, mPid, mQuoteMetas, [], ix, ctx, rest, 41, hMs, hB, hL, hPos, hOp, hOk, hRetOk, hQtyPos⟩
 
 theorem matcherRejectsBadAuthOrPausedOrUnknownNV_of_reject
     (hRej : MatcherRejectsBadAuthOrPausedOrUnknown) :

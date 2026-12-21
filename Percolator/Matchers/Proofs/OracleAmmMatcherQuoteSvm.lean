@@ -765,7 +765,10 @@ theorem quoteOracleAmm_svm
       post.readU64 (d + (AmmOff.quotesBase + 8)) ≤ maxQty ∧
       post.readU64 (d + (AmmOff.quotesBase + 8)) ≤ s.readU64 (sPtr + AmmSlotOff.maxFillQty) ∧
       (∀ x : Ptr, d.toNat + 32 ≤ x.toNat → x.toNat < d.toNat + 336 → post.mem x = s.mem x) ∧
-      MemStackOr s post (inSpanNat d 1856) := by
+      MemStackOr s post (inSpanNat d 1856) ∧
+      oracleAmmQuoteBody d sPtr (dataPtr lpPfl) feedAcc (s.readU64 (ix.ptr + 24)) mid maxQty markP
+        (s.readU64 (oPtr + 40)) mSlot (s.readU8 (d + AmmOff.allowedCount)).toUInt64
+        mode (s.readU8 (oPtr + 1)) (s.readU8 (oPtr + 2)) s = .ok () post := by
   dsimp only
   let d := dataPtr ctx
   have h88 : (88 : UInt64).toNat = 88 := rfl
@@ -1010,8 +1013,10 @@ theorem quoteOracleAmm_svm
     · cases hR15
   obtain ⟨hFK, hFO, hPMag, hPStat, hPSeq, hPPos, hPMax, hFQty, hFMax, hMidPres, hFrame⟩ :=
     oracleAmmQuoteBody_svm hMSlot8 (by omega) (by omega) hFeedKLo hFeedKNW hFeedOLo hFeedONW hLo hHi hOk
+  have hZ0 : ix.ptr + 32 + 0 = ix.ptr + 32 := UInt64.add_zero _
+  rw [hZ0] at hOk
   exact ⟨mSlot, hIx80, hWr, hOwn, hLen, hMag, hK1, hMode, hQtyPos, hMarkPos,
     hNAGe1, hNALe8, hMSlotNat, hMidEq, hLpOwn, hLpLen, hLpMag, hLpDex, hLpCtx, hLpKey,
-    hFK, hFO, hPMag, hPStat, hPSeq, hPPos, hPMax, hFQty, hFMax, hMidPres, hFrame⟩
+    hFK, hFO, hPMag, hPStat, hPSeq, hPPos, hPMax, hFQty, hFMax, hMidPres, hFrame, hOk⟩
 
 end Percolator.Matchers.Proofs

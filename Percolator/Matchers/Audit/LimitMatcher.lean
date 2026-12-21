@@ -1,4 +1,4 @@
-import Percolator.Matchers.Impl.Common
+import Percolator.Matchers.Audit.Common
 
 /-!
 # Percolator.Matchers.Audit.LimitMatcher
@@ -78,13 +78,94 @@ def LimitPlaceOrderAuthValidationAndFrame : Prop :=
 
 /-! ### Promise L3: `FillOrders` (Op 2) Caller Auth, Taker Limit/Fill Bounds, Return & Frame -/
 
-/-- Per-leg security guarantee on a passing `FillOrders` (Op 2) leg `j`: valid mode, positive
-    bounded execution price, positive fill capped by `maxQty`, and strict respect for taker's
-    `takerLim` when non-zero. -/
-def LimitFillLegBound (ctx'Data ix : ByteArray) (j : Nat) : Prop :=
+/-- Decoded `Sysvar1nstructions` caller-authentication guarantee enforced by
+    `checkCallerIsPercolatorTradeWithMatcher` in `FillOrders` (Op 2): the active top-level
+    instruction is `Percolator::TradeWithMatcher` (`op = IxOp.tradeWithMatcher = 23`),
+    invoking `percProgKey` with `dexKey` at account 0, `lpPflKey` at account 3, and
+    `ctxKey` at account 5. -/
+def SysvarCallerIsTradeWithMatcher (sysData : ByteArray)
+    (dexKey lpPflKey ctxKey percProgKey : Pubkey) : Prop :=
+  6 ≤ sysData.size ∧
+  let numIxs := (byteArrayReadU16 sysData 0).toNat
+  let curIdx := (byteArrayReadU16 sysData (sysData.size - 2)).toNat
+  curIdx < numIxs ∧ 2 + curIdx * 2 + 2 ≤ sysData.size ∧
+  let ixStart := (byteArrayReadU16 sysData (2 + curIdx * 2)).toNat
+  ixStart + 2 ≤ sysData.size ∧
+  let numAccs := (byteArrayReadU16 sysData ixStart).toNat
+  8 ≤ numAccs ∧ numAccs ≤ 64 ∧
+  let accBytes := numAccs * 33
+  ixStart + 37 + accBytes ≤ sysData.size ∧
+  byteArrayReadPubkey sysData (ixStart + 3) = dexKey ∧
+  byteArrayReadPubkey sysData (ixStart + 102) = lpPflKey ∧
+  byteArrayReadPubkey sysData (ixStart + 168) = ctxKey ∧
+  byteArrayReadPubkey sysData (ixStart + 2 + accBytes) = percProgKey ∧
+  20 ≤ (byteArrayReadU16 sysData (ixStart + 34 + accBytes)).toNat ∧
+  byteArrayRead sysData (ixStart + 36 + accBytes) = IxOp.tradeWithMatcher
+
+/-- Total executed fill quantity attributed to order slot `i` across `k` legs via `slotOf`. -/
+def slotFillSum (ctx'Data : ByteArray) (k : Nat) (slotOf : Nat → Nat) (i : Nat) : Nat :=
+  (List.range k).foldl
+    (fun acc j => if slotOf j = i then acc + (readQuoteQty ctx'Data j).toNat else acc) 0
+
+/-- Remaining-quantity decrement on slot `i` attributable to OCO partner cancellation
+    (total remaining-qty drop on slot `i` minus direct executed fills attributed to slot `i`). -/
+def slotOcoCancel (ctx0Data ctx'Data : ByteArray) (k : Nat) (slotOf : Nat → Nat) (i : Nat) : Nat :=
+  ((readOrderSlot ctx0Data i).remainingQty.toNat -
+   (readOrderSlot ctx'Data i).remainingQty.toNat) - slotFillSum ctx'Data k slotOf i
+
+/-- Book-wide 8-slot orderbook invariants across all `k` legs of `FillOrders` (Op 2) with
+    explicit per-leg matched-slot attribution `slotOf`:
+    - immutable order fields preserved, `ocoLink` unchanged or cleared to `OCO_NONE`,
+    - `remainingQty` monotonically non-increasing, zero remainder deactivates active slots,
+    - `OrdFlag.triggered` (`#97` stop-limit latch) is monotone,
+    - per-slot exact accounting: `s'.remainingQty + slotFillSum i + slotOcoCancel i = s0.remainingQty`,
+    - exact fill attribution: `∑_{i < 8} slotFillSum i = sumLegFills`,
+    - exact OCO-inclusive conservation: `remAfter + sumLegFills + sumOcoCancels = remBefore`
+      with `sumOcoCancels ≤ sumLegFills` (and `sumOcoCancels = 0` when no OCO partner fires),
+    - OCO-cancel provenance: any slot `i` with `0 < slotOcoCancel i` is the pre-tx `ocoLink`
+      partner of a distinct filled slot `m ≠ i` on the same `marketId`. -/
+def LimitFillBookInvariants (ctx0Data ctx'Data : ByteArray) (k : Nat) (slotOf : Nat → Nat) : Prop :=
+  (∀ i, i < MAX_ORDERS.toNat →
+    let s0 := readOrderSlot ctx0Data i
+    let s' := readOrderSlot ctx'Data i
+    s'.orderType = s0.orderType ∧ s'.makerIsBuy = s0.makerIsBuy ∧
+    s'.marketId = s0.marketId ∧ s'.limitPrice = s0.limitPrice ∧
+    s'.triggerPrice = s0.triggerPrice ∧ s'.expirySlot = s0.expirySlot ∧
+    s'.paramA = s0.paramA ∧
+    (s'.ocoLink = s0.ocoLink ∨ s'.ocoLink = OCO_NONE) ∧
+    s'.remainingQty ≤ s0.remainingQty ∧
+    (s0.active = 0 → s'.active = 0) ∧
+    (0 < s0.remainingQty → s'.remainingQty = 0 → s'.active = 0) ∧
+    ((s0.flags &&& OrdFlag.triggered) ≠ 0 → (s'.flags &&& OrdFlag.triggered) ≠ 0) ∧
+    slotFillSum ctx'Data k slotOf i ≤ s0.remainingQty.toNat - s'.remainingQty.toNat) ∧
+  let remBefore := (List.range MAX_ORDERS.toNat).foldl
+    (fun acc i => acc + (readOrderSlot ctx0Data i).remainingQty.toNat) 0
+  let remAfter := (List.range MAX_ORDERS.toNat).foldl
+    (fun acc i => acc + (readOrderSlot ctx'Data i).remainingQty.toNat) 0
+  let sumFills := (List.range k).foldl (fun acc j => acc + (readQuoteQty ctx'Data j).toNat) 0
+  let sumSlotFills := (List.range MAX_ORDERS.toNat).foldl
+    (fun acc i => acc + slotFillSum ctx'Data k slotOf i) 0
+  let sumOco := (List.range MAX_ORDERS.toNat).foldl
+    (fun acc i => acc + slotOcoCancel ctx0Data ctx'Data k slotOf i) 0
+  sumSlotFills = sumFills ∧
+  remAfter + sumFills + sumOco = remBefore ∧
+  sumOco ≤ sumFills ∧
+  (∀ i, i < MAX_ORDERS.toNat → 0 < slotOcoCancel ctx0Data ctx'Data k slotOf i →
+    ∃ m, m < MAX_ORDERS.toNat ∧ m ≠ i ∧ 0 < slotFillSum ctx'Data k slotOf m ∧
+      (readOrderSlot ctx0Data m).ocoLink.toNat = i ∧
+      (readOrderSlot ctx0Data m).marketId = (readOrderSlot ctx0Data i).marketId)
+
+/-- Per-leg security guarantee on a passing `FillOrders` (Op 2) leg `j` attributed directly to
+    matched maker slot `mSlot = slotOf j`: valid mode, positive bounded execution price, positive
+    fill capped by `maxQty`, strict respect for taker's `takerLim` when non-zero, AND maker-side
+    active slot `mSlot < 8` with matching market, opposite direction, `fillQ ≤ s0.remainingQty`,
+    maker `limitPrice` respected when non-zero, and `#97` stop-limit trigger latch
+    (`OrdFlag.triggered`) set on surviving partial fills of SL/TP/Trailing orders. -/
+def LimitFillLegBound (ctx0Data ctx'Data ix : ByteArray) (j mSlot : Nat) : Prop :=
   let o := 32 + j * 48
   let mode := byteArrayRead ix o
   let side := byteArrayRead ix (o + 1)
+  let mid := byteArrayReadU64 ix (o + 8)
   let maxQty := byteArrayReadU64 ix (o + 16)
   let takerLim := byteArrayReadU64 ix (o + 24)
   let markP := byteArrayReadU64 ix (o + 32)
@@ -95,18 +176,32 @@ def LimitFillLegBound (ctx'Data ix : ByteArray) (j : Nat) : Prop :=
   0 < execP ∧ execP ≤ MAX_PRICE ∧ 0 < fillQ ∧ fillQ ≤ maxQty ∧
   (takerLim ≠ 0 →
     (takerIsBuying = true → execP ≤ takerLim) ∧
-    (takerIsBuying = false → takerLim ≤ execP))
+    (takerIsBuying = false → takerLim ≤ execP)) ∧
+  mSlot < MAX_ORDERS.toNat ∧
+  let s0 := readOrderSlot ctx0Data mSlot
+  let s' := readOrderSlot ctx'Data mSlot
+  s0.active ≠ 0 ∧ s0.marketId = mid ∧
+  ((s0.makerIsBuy != 0) = !takerIsBuying) ∧
+  fillQ ≤ s0.remainingQty ∧
+  (s0.limitPrice ≠ 0 →
+    (s0.makerIsBuy ≠ 0 → execP ≤ s0.limitPrice) ∧
+    (s0.makerIsBuy = 0 → s0.limitPrice ≤ execP)) ∧
+  ((s0.orderType = OrdType.stopLoss ∨ s0.orderType = OrdType.takeProfit ∨
+    s0.orderType = OrdType.trailingStop) →
+    0 < s'.remainingQty → (s'.flags &&& OrdFlag.triggered) ≠ 0)
 
 /-- Any passing Op 2 (`FillOrders`) enforces unpaused `ctx`, full `lpPfl` ownership/DEX/binding
-    authentication, canonical `Sysvar1nstructions` key (`sysvarIx.key = sysvarIxPubkey`),
-    exact `MatcherReturn` header `(MAGIC_MRET, 0, reqSeq)`, `LimitFillLegBound` on every leg
-    `j < k`, immutable book headers, and non-interference outside `{ctx}`. -/
+    authentication, canonical `Sysvar1nstructions` key and full `TradeWithMatcher` caller-auth
+    payload (`SysvarCallerIsTradeWithMatcher`), exact `MatcherReturn` header
+    `(MAGIC_MRET, 0, reqSeq)`, matched-slot attribution `slotOf` binding every leg `j < k` to
+    `LimitFillLegBound ... j (slotOf j)` and book-wide `LimitFillBookInvariants ... k slotOf`,
+    immutable book headers, and non-interference outside `{ctx}`. -/
 def LimitFillCallerAuthReturnAndFrame : Prop :=
   ∀ c pid ms sg ix,
     AgaveTxBounds c ms sg ix → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = 2 →
     limitMatcherOk c pid ms sg ix = true →
-    ∃ ctx sysvarIx lpPfl rest ctx',
+    ∃ ctx sysvarIx lpPfl rest ctx' slotOf,
       ms = ctx :: sysvarIx :: lpPfl :: rest ∧
       let c0 := readLimitBook (c.acctOrEmpty ctx.key).data
       let p0 := PortfolioHeader.readBytes (c.acctOrEmpty lpPfl.key).data
@@ -118,11 +213,14 @@ def LimitFillCallerAuthReturnAndFrame : Prop :=
       p0.magic = MAGIC_PORTFOLIO ∧ p0.dex = c0.dex ∧
       p0.owner = c0.owner ∧ p0.matcherCtx = ctx.key ∧
       sysvarIx.key = sysvarIxPubkey ∧
+      SysvarCallerIsTradeWithMatcher (c.acctOrEmpty sysvarIx.key).data
+        c0.dex lpPfl.key ctx.key c0.percolatorProg ∧
       1 ≤ k ∧ k ≤ MAX_LEGS.toNat ∧ 32 + k * 48 ≤ ix.size ∧
       (runLimitMatcher c pid ms sg ix).accts ctx.key = some ctx' ∧
       let c' := readLimitBook ctx'.data
       c'.ret = ⟨MAGIC_MRET, 0, byteArrayReadU64 ix 24⟩ ∧
-      (∀ j, j < k → LimitFillLegBound ctx'.data ix j) ∧
+      (∀ j, j < k → LimitFillLegBound (c.acctOrEmpty ctx.key).data ctx'.data ix j (slotOf j)) ∧
+      LimitFillBookInvariants (c.acctOrEmpty ctx.key).data ctx'.data k slotOf ∧
       c'.owner = c0.owner ∧ c'.percolatorProg = c0.percolatorProg ∧
       c'.dex = c0.dex ∧ c'.paused = c0.paused ∧
       (∀ kAcc, kAcc ≠ ctx.key → (runLimitMatcher c pid ms sg ix).accts kAcc = c.accts kAcc)
@@ -222,9 +320,12 @@ def LimitPlaceOrderAuthValidationAndFrameNV : Prop :=
     0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧ limitMatcherOk c pid ms sg ix = true
 
 def LimitFillCallerAuthReturnAndFrameNV : Prop :=
-  ∃ c pid ms sg ix,
+  ∃ c pid ms sg ix ctx sysvarIx lpPfl rest preSeq,
+    ms = ctx :: sysvarIx :: lpPfl :: rest ∧
     AgaveTxBounds c ms sg ix ∧ Live c ms ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ limitMatcherOk c pid ms sg ix = true
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ limitMatcherOk c pid ms sg ix = true ∧
+    MatcherReturnOk c (runLimitMatcher c pid ms sg ix) ctx.key ix preSeq ∧
+    0 < readQuoteQty ((runLimitMatcher c pid ms sg ix).acctOrEmpty ctx.key).data 0
 
 def LimitCancelAuthClearsAndFrameNV : Prop :=
   ∃ c pid ms sg ix3 ix4,

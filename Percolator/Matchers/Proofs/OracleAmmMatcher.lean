@@ -1,5 +1,6 @@
 import Percolator.Matchers.Proofs.OracleAmmMatcherInitQuote
 import Percolator.Matchers.Proofs.OracleAmmMatcherNV
+import Percolator.Matchers.Proofs.OracleAmmQuoteNV
 
 /-!
 # Percolator.Matchers.Proofs.OracleAmmMatcher
@@ -690,6 +691,10 @@ theorem oracleAmmRejectsBadAuthOrInvalidOp_proved :
     exact exec_err_result hRun
 
 /-- Master bundle proof for `Percolator.OracleAmmMatcher` (4 universal promises + 4 `*NV`). -/
+theorem oracleAmmQuoteAuthRiskReturnAndFrameNV_proved :
+    OracleAmmQuoteAuthRiskReturnAndFrameNV :=
+  oracleAmmQuoteAuthRiskReturnAndFrameNV_of_a2 oracleAmmQuoteAuthRiskReturnAndFrame_proved
+
 theorem oracleAmm_complete : OracleAmmPromises :=
   ⟨oracleAmmInitPinsPortfolioMarketsAndFrame_proved,
    oracleAmmInitPinsPortfolioMarketsAndFrameNV_proved,

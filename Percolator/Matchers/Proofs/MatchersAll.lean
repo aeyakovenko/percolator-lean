@@ -3,6 +3,7 @@ import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Proofs.Matcher
 import Percolator.Matchers.Proofs.LimitMatcher
 import Percolator.Matchers.Proofs.OracleAmmMatcher
+import Percolator.Matchers.Proofs.MatcherCalleeContract
 
 /-!
 # Percolator.Matchers.Proofs.MatchersAll

@@ -165,7 +165,7 @@ private theorem quoteBatchOffersLoop_spec {d ix buy sell maxFill count i k : UIn
       let execP := t.readU64 (d + (PropOff.quotesBase + j * 16))
       let fillQ := t.readU64 (d + ((PropOff.quotesBase + j * 16) + 8))
       (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ (rFlags &&& 1) = 0 ∧
-      0 < maxQty ∧ 0 < markP ∧ markP ≤ MAX_PRICE ∧
+      0 < maxQty ∧ 0 < markP ∧ markP ≤ MAX_PRICE ∧ 0 < execP ∧
       (∃ a : UInt64, a < count ∧ origin.readU64 (d + (PropOff.allowedMarkets + a * 8)) = mid) ∧
       fillQ = cappedFill maxQty maxFill ∧
       fillQ ≤ maxQty ∧ fillQ ≤ maxFill ∧
@@ -223,13 +223,22 @@ private theorem quoteBatchOffersLoop_spec {d ix buy sell maxFill count i k : UIn
         dsimp only
         rw [modeEq, sideEq, flagEq, midEq, qtyEq, markEq, moveEq, fillEq, priceEq,
             hs₃, readU64_writeU64_same']
-        refine ⟨by simpa [or_assoc] using modes, hreq, qtyPos, markPos, markLe,
+        refine ⟨by simpa [or_assoc] using modes, hreq, qtyPos, markPos, markLe, ?_,
           ⟨a, haLt, haOrig.trans haMid⟩, rfl, hCapLe.1, hCapLe.2, ?_⟩
-        first
-          | rw [ite_eq_left hc_1, MathAuto.toNat_add_eq hadd_1]
-            exact ⟨by omega, by omega⟩
-          | rw [ite_eq_right hc_1, subOrOne_toNat]
-            exact ⟨by omega, by omega⟩
+        · first
+            | exact UInt64.lt_iff_toNat_lt.mpr (by
+                change 0 < _
+                rw [MathAuto.toNat_add_eq hadd_1]
+                omega)
+            | exact UInt64.lt_iff_toNat_lt.mpr (by
+                change 0 < _
+                rw [subOrOne_toNat]
+                omega)
+        · first
+            | rw [ite_eq_left hc_1, MathAuto.toNat_add_eq hadd_1]
+              exact ⟨by omega, by omega⟩
+            | rw [ite_eq_right hc_1, subOrOne_toNat]
+              exact ⟨by omega, by omega⟩
       · have hle := UInt64.le_iff_toNat_le.mp hij
         have hne : j.toNat ≠ i.toNat := fun e => hj (UInt64.toNat_inj.mp e)
         exact ihL j (UInt64.le_iff_toNat_le.mpr (by omega)) hjk
@@ -610,7 +619,7 @@ theorem quotePropAmm_svm
       let execP := post.readU64 (dataPtr ctx + (PropOff.quotesBase + j * 16))
       let fillQ := post.readU64 (dataPtr ctx + ((PropOff.quotesBase + j * 16) + 8))
       (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ (rFlags &&& 1) = 0 ∧
-      0 < maxQty ∧ 0 < markP ∧ markP ≤ MAX_PRICE ∧
+      0 < maxQty ∧ 0 < markP ∧ markP ≤ MAX_PRICE ∧ 0 < execP ∧
       (∃ a : UInt64, a < (s.readU8 (dataPtr ctx + PropOff.allowedCount)).toUInt64 ∧
         s.readU64 (dataPtr ctx + (PropOff.allowedMarkets + a * 8)) = mid) ∧
       fillQ = cappedFill maxQty maxFill ∧ fillQ ≤ maxQty ∧ fillQ ≤ maxFill ∧

@@ -729,36 +729,49 @@ theorem matcherQuoteBoundsReturnAndFrame_proved : MatcherQuoteBoundsReturnAndFra
           ixU64_of_bounds hB (pid := pid) (off := 32 + j * 48 + 40) (by omega),
           hMaxF] at hLeg
       rw [hExecEq, hFillEq]
-      obtain ⟨h1, h2, h3, h4, h5, ⟨a, haLt, haEq⟩, h7, h8, h9, h10⟩ := hLeg
-      refine ⟨h1, h2, h3, h4, h5, ?_, h7, h8, h9, h10⟩
-      refine ⟨a.toNat, ?_, ?_⟩
-      · have hLt := UInt64.lt_iff_toNat_lt.mp haLt
-        change a.toNat < (b.sPre.readU8 (b.dataPtr 0 + PropOff.allowedCount)).toUInt64.toNat at hLt
-        rw [hAlc0] at hLt
-        exact hLt
-      · have ha8 : a.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp haLt) hA8
-        have hPtrA : b.dataPtr 0 + (PropOff.allowedMarkets + a * 8) =
-            b.dataPtr 0 + UInt64.ofNat (208 + a.toNat * 8) := by
-          apply UInt64.toNat_inj.mp
-          have h8 : (8 : UInt64).toNat = 8 := rfl
-          have hMul : (a * 8).toNat = a.toNat * 8 := MathAuto.toNat_mul_eq (by
-            rw [h8]
-            omega)
-          have hP : (PropOff.allowedMarkets + a * 8).toNat = 208 + a.toNat * 8 := by
-            have h208 : PropOff.allowedMarkets.toNat = 208 := rfl
+      obtain ⟨h1, h2, h3, h4, h5, hPosExec, ⟨a, haLt, haEq⟩, h7, h8, h9, h10⟩ := hLeg
+      refine ⟨h1, h2, h3, h4, h5, hPosExec, ?_, h7, h8, h9, h10, ?_⟩
+      · refine ⟨a.toNat, ?_, ?_⟩
+        · have hLt := UInt64.lt_iff_toNat_lt.mp haLt
+          change a.toNat < (b.sPre.readU8 (b.dataPtr 0 + PropOff.allowedCount)).toUInt64.toNat at hLt
+          rw [hAlc0] at hLt
+          exact hLt
+        · have ha8 : a.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp haLt) hA8
+          have hPtrA : b.dataPtr 0 + (PropOff.allowedMarkets + a * 8) =
+              b.dataPtr 0 + UInt64.ofNat (208 + a.toNat * 8) := by
+            apply UInt64.toNat_inj.mp
+            have h8 : (8 : UInt64).toNat = 8 := rfl
+            have hMul : (a * 8).toNat = a.toNat * 8 := MathAuto.toNat_mul_eq (by
+              rw [h8]
+              omega)
+            have hP : (PropOff.allowedMarkets + a * 8).toNat = 208 + a.toNat * 8 := by
+              have h208 : PropOff.allowedMarkets.toNat = 208 := rfl
+              rw [u64_add_toNat_noWrap (by
+                rw [h208, hMul]
+                omega), h208, hMul]
             rw [u64_add_toNat_noWrap (by
-              rw [h208, hMul]
-              omega), h208, hMul]
-          rw [u64_add_toNat_noWrap (by
-            rw [hP]
-            omega), hP, u64_add_ofNat_toNat_noWrap (by omega)]
-        change b.sPre.readU64 (b.dataPtr 0 + (PropOff.allowedMarkets + a * 8)) = _ at haEq
-        have hOffA : 208 + a.toNat * 8 + 8 ≤ (b.acct 0).data.size := by
-          rw [hSz0']
-          have : PropOff.size.toNat = 272 := rfl
+              rw [hP]
+              omega), hP, u64_add_ofNat_toNat_noWrap (by omega)]
+          change b.sPre.readU64 (b.dataPtr 0 + (PropOff.allowedMarkets + a * 8)) = _ at haEq
+          have hOffA : 208 + a.toNat * 8 + 8 ≤ (b.acct 0).data.size := by
+            rw [hSz0']
+            have : PropOff.size.toNat = 272 := rfl
+            omega
+          rw [hPtrA] at haEq
+          exact (sPre_readU64_data b hNd0 hOffA).symm.trans haEq
+      · intro hCap
+        apply UInt64.le_iff_toNat_le.mpr
+        have hMLe := UInt64.le_iff_toNat_le.mp h5
+        cases hSide : offerIsBuying (byteArrayRead ixData (32 + j * 48))
+            (byteArrayRead ixData (32 + j * 48 + 1)) with
+        | false =>
+          rw [hSide] at h10
+          simp only [Bool.false_eq_true, ↓reduceIte] at h10
           omega
-        rw [hPtrA] at haEq
-        exact (sPre_readU64_data b hNd0 hOffA).symm.trans haEq
+        | true =>
+          rw [hSide] at h10 hCap
+          simp only [↓reduceIte, Bool.true_eq_false, false_or] at h10 hCap
+          omega
     · intro i hi
       have hMaxL : MAX_LEGS.toNat = 8 := rfl
       have h208 : PropOff.allowedMarkets.toNat = 208 := rfl
@@ -911,6 +924,10 @@ theorem matcherRejectsBadAuthOrPausedOrUnknown_proved : MatcherRejectsBadAuthOrP
       cases hDisp
 
 /-! ### 4. Master `Percolator.Matcher` Bundle -/
+
+theorem matcherQuoteBoundsReturnAndFrameNV_proved :
+    MatcherQuoteBoundsReturnAndFrameNV :=
+  matcherQuoteBoundsReturnAndFrameNV_of_m3 matcherQuoteBoundsReturnAndFrame_proved
 
 theorem matcherRejectsBadAuthOrPausedOrUnknownNV_proved :
     MatcherRejectsBadAuthOrPausedOrUnknownNV :=
