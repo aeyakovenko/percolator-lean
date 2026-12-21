@@ -257,16 +257,18 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
 - **Witness:** `ClaimQuoteForwardLivenessNV` (`claimQuoteForwardLivenessNV_proved`)
 - **What it guarantees:** Universal (`∀`) forward liveness over REAL compiled
   `Percolator.RewardModule.dispatch` + `defaultCpiHandler`: given a settled epoch, a matching
-  live receipt, bidder signature, `LocalTxSetup`, `RewardLive`, classic SPL v1
-  `quoteVault`/`bidderQuoteTok`/`quoteMint` (when `pay > 0`), and the exact ledger and overflow
-  headroom (`SPL(quoteVault) ≥ active + rollover + pending`, `claimedBids + bidAmount ≤ totalBids`,
+  live receipt, bidder signature, `LocalTxSetup`, `RewardLive`, unconditional classic SPL Token v1
+  ownership of `quoteMint` and `quoteVault` (`m0.owner = splTokenProgId ∧ v0.owner = splTokenProgId`),
+  and — when `pay > 0` — valid off-curve `rewAuth` PDA readiness (`RewPdaReady`: `isOffCurveBytes` +
+  `pdaDerive`) plus initialized classic SPL v1 `quoteVault`/`bidderQuoteTok`/`quoteMint` and
+  `dstTok.splAmount + pay < 2^64`, together with the exact ledger and overflow headroom
+  (`SPL(quoteVault) ≥ active + rollover + pending`, `claimedBids + bidAmount ≤ totalBids`,
   `claimedQuote + pay ≤ quotePaid`, `quotePaid - claimedQuote ≤ pendingClaims`,
-  `totalBids + virtBids < 2^64`, `rolloverQuote + dust < 2^64`, `bidder.lamports + rec.lamports <
-  2^64`, and `dstTok.splAmount + pay < 2^64` when `pay > 0`), `ClaimQuote` **succeeds**
-  (`rewardOk = true`), pays **exactly** `batchPayoutNat` from `quoteVault` to `bidderQuoteTok`,
-  updates `claimedBids`/`claimedQuote`/`pendingClaims`/`rolloverQuote`, reaps the receipt
-  (`accts rec = none`) with 100% rent refund, and preserves an exact 6-account frame. The paired
-  witness exercises a concrete `pay > 0` claim.
+  `totalBids + virtBids < 2^64`, `rolloverQuote + dust < 2^64`, and `bidder.lamports + rec.lamports
+  < 2^64`), `ClaimQuote` **succeeds** (`rewardOk = true`), pays **exactly** `batchPayoutNat` from
+  `quoteVault` to `bidderQuoteTok`, updates `claimedBids`/`claimedQuote`/`pendingClaims`/
+  `rolloverQuote`, reaps the receipt (`accts rec = none`) with 100% rent refund, and preserves an
+  exact 6-account frame. The paired witness exercises a concrete `pay > 0` claim.
 
 ### 13. `RewardLedgerReachable` (`Genesis` from `InitReward` Across All Ops)
 - **Theorem:** `Percolator.Reward.Proofs.rewardLedgerReachable_proved`
@@ -277,8 +279,11 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
   2. `advanceSlot`: monotonic slot advancement `{ c with slot := s' }` (`c.slot ≤ s'`),
   3. `startEpochFunded`: any passing fee-funded Op 1 (`StartEpoch`) CPI step (`RewardFundedStartStep`,
      discharged concretely by real 2-level linked Core Op 21 -> SPL `TransferChecked` in
-     `FeeFundedStartEpochViaCoreNV`), and
-  4. `step`: any passing `defaultCpiHandler` `RewardModule` Op 1–Op 4 transaction (`RewardOpStep`).
+     `FeeFundedStartEpochViaCoreNV` and `FeeFundedLifecycleViaCoreNV`), and
+  4. `step`: any passing `defaultCpiHandler` `RewardModule` Op 1–Op 4 transaction (`RewardOpStep`,
+     requiring `pid ≠ splToken2022ProgId`, `RewardSplLive`, head account `cfgKey`, and account
+     separation from `cfg.quoteVault`: in Op 2 `ms[4]` bidder source ≠ `quoteVault`; in Op 3
+     `ms[4]` `targetMint` ≠ `quoteVault` and `ms[6]` optional `burnSink` ≠ `quoteVault`).
   Every reachable state satisfies the global `RewardLedger` invariant:
   - `SPL(quoteVault) ≥ activeQuote + rolloverQuote + pendingClaims`,
   - `Σ live receipts = totalBids - claimedBids` for every tracked epoch,
@@ -291,7 +296,8 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
 
 ### 14. `ReachableClaimQuoteForwardLiveness` (Composed Reachable Bidder Exit Liveness)
 - **Theorem:** `Percolator.Reward.Proofs.reachableClaimQuoteForwardLiveness_proved`
-- **Witness:** `RewardLedgerReachableNV` (`rewardLedgerReachableNV_proved`)
+- **Witness:** `RewardLedgerReachableNV` (`rewardLedgerReachableNV_proved`, Core-free) paired with
+  `FeeFundedLifecycleViaCoreNV` (`feeFundedLifecycleViaCoreNV_proved`, real Core 2-level linked CPI)
 - **What it guarantees:** Composes `RewardLedgerReachable` with `ClaimQuoteForwardLiveness`: from
   `RewardReachable pid cfg c` (which automatically supplies `RewardLedger`, vault solvency,
   claimed-bid/claimed-quote/pending headroom, and `totalBids + virtBids < 2^64`) plus local
@@ -299,13 +305,16 @@ All **14 local promises** and **13 paired non-vacuity witnesses** across **all 5
   rec.lamports < 2^64`, and `dstTok.splAmount + pay < 2^64` when `pay > 0`), `ClaimQuote`
   **succeeds** (`ClaimQuotePostOk`) with exact `batchPayoutNat` payout, receipt reap, 100% rent
   refund, and exact 6-account frame.
-- **Connected 5-Step Genesis-to-Claim Witness (`RewardLedgerReachableNV`):** Exercises REAL compiled
-  `Percolator.RewardModule.dispatch` in one connected chain trace from `InitReward` genesis (`c1`,
-  `activeQuote = 0`) -> fee-funded `StartEpoch` (`c2`, `activeQuote = 40_000`, `virtBids = 40_000`,
-  `endSlot = 101`) -> `SubmitBid` (`c3`, `bid = 500 > 0`) -> `advanceSlot 101` (`c4`) ->
-  `SettleEpoch` (`c5`, `totBids = 500 > 0`, `settled = 1`, `quotePaid = 493 > 0`, SPL Burn) ->
-  `ClaimQuote` (`c6`, via `reachableClaimQuoteForwardLiveness_proved`, `pay = 493 > 0`, receipt
-  reaped, 100% rent refund, exact SPL debit/credit, `RewardReachable`, and `RewardLedger`).
+- **Core-Free Connected 5-Step Witness (`RewardLedgerReachableNV`):** Keeps `Percolator/Reward/Audit/`
+  strictly 0-Core-import by funding Step 2 (`c1 -> c2`) via the abstract vault-credit CPI handler
+  `fundedCreditCpi 40_000` (discharging `RewardFundedStartStep`), then stepping REAL compiled
+  `Percolator.RewardModule.dispatch` from `InitReward` genesis (`c1`, `activeQuote = 0`) ->
+  `StartEpoch` (`c2`, `activeQuote = 40_000`, `virtBids = 40_000`, `endSlot = 101`) -> `SubmitBid`
+  (`c3`, `bid = 500 > 0`) -> `advanceSlot 101` (`c4`) -> `SettleEpoch` (`c5`, `totBids = 500 > 0`,
+  `settled = 1`, `quotePaid = 493 > 0`, SPL Burn) -> `ClaimQuote` (`c6`, via
+  `reachableClaimQuoteForwardLiveness_proved`, `pay = 493 > 0`, receipt reaped, 100% rent refund,
+  exact SPL debit/credit, `RewardReachable`, and `RewardLedger`). The real-Core 2-level linked CPI
+  version (zero synthetic credit stub) is proved end-to-end in `FeeFundedLifecycleViaCoreNV` below.
 
 ---
 
@@ -344,6 +353,18 @@ Kept strictly outside `Percolator/Reward/Audit/` (so `Percolator/Reward/Audit/` 
     (directly feeding `RewardReachable.startEpochFunded`), and funding `activeQuote' = ep'.quotePot
     = quoteVault'.splAmount = 40_000` purely from Core fees while preserving `RewardLedger` and
     `dexSolvent`.
+  - **Connected Real Core-Funded 5-Step Genesis-to-Claim Lifecycle (`FeeFundedLifecycleViaCoreNV`,
+    `feeFundedLifecycleViaCoreNV_proved`, Zero Stub):** Executes one connected chain trace starting
+    from passing `InitReward` genesis (`c1`, `activeQuote = 0`, `rolloverQuote = 0`,
+    `quoteVault.splAmount = 0`, `mkt.rewardAccrued = 40_000`, `dexSolvent`), stepping through the
+    REAL 2-level linked `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21
+    -> SPL `TransferChecked` (`rewardCoreLinkedCpi`, genuinely debiting Core DEX vault by `40_000`,
+    zeroing `mkt.rewardAccrued`, preserving `dexSolvent`, crediting Reward quote vault to `40_000`,
+    and discharging `RewardFundedStartStep` -> `RewardReachable.startEpochFunded`), followed by
+    `SubmitBid` (`c3`, `bid = 500 > 0`) -> `advanceSlot 150` (`c4`) -> `SettleEpoch` (`c5`,
+    `totBids = 500 > 0`, `settled = 1`, `quotePaid = 493 > 0`, SPL Burn) -> `ClaimQuote` (`c6`,
+    instantiating `reachableClaimQuoteForwardLiveness_proved` on the real Core-funded chain with
+    `pay = 493 > 0`, receipt reaped, 100% rent refund, `RewardReachable`, and `RewardLedger`).
 
 ---
 

@@ -1,4 +1,5 @@
 import Percolator.Reward.Proofs.RewardCrossExec
+import Percolator.Reward.Proofs.RewardStartTailSpec
 
 /-!
 # Percolator.Reward.Proofs.RewardCrossReadback
@@ -10,11 +11,169 @@ namespace Percolator.Reward.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.TxForward LeanSVM.Verify.TxCommitFrame LeanSVM.Verify.MathSpecs
-open LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.HandlerContract LeanSVM.Verify.DoStep
 open LeanSVM.AccountView (dataPtr keyPtr ownerPtr nextCursor)
 open Percolator Percolator.RewardModule Percolator.Reward.Audit
 open Percolator.Reward.CrossAudit Percolator.Core Percolator.Core.Audit Percolator.Core.Impl
 open Percolator.Verify.TypedRewardModuleSpecs
+
+private theorem startEpochTail_full_rate_vb (cfg ep : AccountView) (pulled : UInt64)
+    {s0 s' : SvmState}
+    (hSp : StackRoom s0 64)
+    (hC : (dataPtr cfg).toNat + 408 < 2 ^ 64)
+    (hE : (dataPtr ep).toNat + 112 < 2 ^ 64)
+    (hDisj : spansDisjoint (dataPtr cfg) 408 (dataPtr ep) 112)
+    (hRate : s0.readU64 (dataPtr cfg + RewOff.reserveRateE6) = POS_SCALE)
+    (hSmall : (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled).toNat ≤ 4_611_686_018_427_000_000)
+    (h : startEpochTail cfg ep false pulled s0 = .ok () s') :
+    s'.readU64 (dataPtr ep + EpochOff.virtBids) =
+      s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled := by
+  unfold startEpochTail at h
+  rcases (bind_ok_iff ..).mp h with ⟨roll, _, hLdRoll, h⟩
+  cases hLdRoll
+  rcases (bind_ok_iff ..).mp h with ⟨totalPot, _, hAddTot, h⟩
+  obtain ⟨_, hTotEq, -, hSTot⟩ := (checkedAdd64_ok_iff ..).mp hAddTot
+  subst hTotEq
+  rw [hSTot] at h
+  rcases (bind_ok_iff ..).mp h with ⟨minBatch, _, hLdMin, h⟩
+  cases hLdMin
+  rcases (bind_ok_iff ..).mp h with ⟨resRate, _, hLdRate, h⟩
+  cases hLdRate
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, hReqMin, h⟩
+  rw [(SplTokenSpecs.require_ok_elim hReqMin).2] at h
+  rcases (bind_ok_iff ..).mp h with ⟨maxPot, sMax, hMulDiv, h⟩
+  rw [hRate] at hMulDiv
+  have hPotLeMaxAndSp : s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled ≤ maxPot ∧
+      StackRoom sMax 64 := by
+    unfold maxEpochPotU64 at hMulDiv
+    have hZ : (POS_SCALE == 0) = false := by decide
+    have hGt : ¬ (MAX_VIRT_BIDS / POS_SCALE > (0xFFFFFFFFFFFFFFFF : UInt64) / POS_SCALE) := by decide
+    simp only [hZ, Bool.false_eq_true, ↓reduceIte, hGt] at hMulDiv
+    rcases (bind_ok_iff ..).mp hMulDiv with ⟨frac, sF, hF, hAddM⟩
+    obtain ⟨hNoOv, hMaxEq, _, hSMax⟩ := (checkedAdd64_ok_iff ..).mp hAddM
+    have hSF : sF = s0 := ((LeanSVM.Math.mulDiv64_ok_iff ..).mp hF).2.2
+    have hBase : (MAX_VIRT_BIDS / POS_SCALE * POS_SCALE).toNat = 4_611_686_018_427_000_000 := by decide
+    have hMaxNat : maxPot.toNat = (MAX_VIRT_BIDS / POS_SCALE * POS_SCALE).toNat + frac.toNat := by
+      rw [hMaxEq]
+      exact u64_add_toNat_noWrap hNoOv
+    exact ⟨UInt64.le_iff_toNat_le.mpr (by omega), hSMax.symm ▸ hSF.symm ▸ hSp⟩
+  have hLe : decide ((s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled) ≤ maxPot) = true :=
+    decide_eq_true hPotLeMaxAndSp.1
+  simp only [Bool.false_and, Bool.false_or, hLe, ↓reduceIte] at h
+  rcases (bind_ok_iff ..).mp h with ⟨virtBids, sVb, hVbOk, h⟩
+  rw [hRate] at hVbOk
+  have hVbEq : virtBids = s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled := by
+    unfold computeVirtBidsU64 at hVbOk
+    simp only [show ¬ (POS_SCALE > POS_SCALE) from by decide, ↓reduceIte] at hVbOk
+    rcases (bind_ok_iff ..).mp hVbOk with ⟨v, s1, hCeil, hVbTail⟩
+    rcases (bind_ok_iff ..).mp hVbTail with ⟨_, _, hReq1, hPure⟩
+    cases hPure
+    have hSpec := (Math.mulDiv64Ceil_ok_spec _ POS_SCALE POS_SCALE virtBids sMax s1
+      (by
+        have := hPotLeMaxAndSp.2.1
+        omega) hCeil).2.1
+    have hP : POS_SCALE.toNat = 1_000_000 := rfl
+    have hDiv : ((s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled).toNat * 1_000_000 +
+        1_000_000 - 1) / 1_000_000 =
+        (s0.readU64 (dataPtr cfg + RewOff.rolloverQuote) + pulled).toNat := by omega
+    rw [hP, hDiv] at hSpec
+    exact UInt64.toNat_inj.mp hSpec
+  subst hVbEq
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, _, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sQ, _, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sV, hStV, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sSt, hStSt, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sEn, hStEn, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sPk, hStPk, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sId, hStId, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sAq, hStAq, h⟩
+  rcases (bind_ok_iff ..).mp h with ⟨_, sRq, hStRq, hLog⟩
+  have hV0 := storeU64_ok_elim hStV
+  have hSt0 := storeU64_ok_elim hStSt
+  have hEn0 := storeU64_ok_elim hStEn
+  have hId0 := storeU64_ok_elim hStId
+  have hAq0 := storeU64_ok_elim hStAq
+  have hRq0 := storeU64_ok_elim hStRq
+  have hLogM : s'.mem = sRq.mem := by
+    unfold log64 at hLog
+    cases hLog
+    rfl
+  have hRdF : s'.readU64 (dataPtr ep + EpochOff.virtBids) =
+      sRq.readU64 (dataPtr ep + EpochOff.virtBids) := by
+    change memReadU64 s'.mem _ = memReadU64 sRq.mem _
+    rw [hLogM]
+  have hO56 : (dataPtr ep + EpochOff.virtBids).toNat = (dataPtr ep).toNat + 56 := by
+    have : EpochOff.virtBids.toNat = 56 := rfl
+    have := u64_add_toNat_noWrap (a := dataPtr ep) (b := EpochOff.virtBids) (by omega)
+    omega
+  have hCfgDisjE (sA sB : SvmState) (co : UInt64) (hCo : co.toNat + 8 ≤ 408) (v : UInt64)
+      (hW : sB = sA.writeU64 (dataPtr cfg + co) v) :
+      sB.readU64 (dataPtr ep + EpochOff.virtBids) = sA.readU64 (dataPtr ep + EpochOff.virtBids) := by
+    rw [hW]
+    have hO1 := u64_add_toNat_noWrap (a := dataPtr cfg) (b := co) (by omega)
+    exact readU64_writeU64_disjoint_span sA _ _ v (by omega) (by omega) (by
+      unfold spansDisjoint at hDisj ⊢
+      have : (8 : UInt64).toNat = 8 := rfl
+      have : (408 : UInt64).toNat = 408 := rfl
+      have : (112 : UInt64).toNat = 112 := rfl
+      omega)
+  have hEpDisj (sA sB : SvmState) (eo : UInt64) (hEo : eo.toNat + 8 ≤ 112)
+      (hSep : eo.toNat + 8 ≤ 56 ∨ 64 ≤ eo.toNat) (v : UInt64)
+      (hW : sB = sA.writeU64 (dataPtr ep + eo) v) :
+      sB.readU64 (dataPtr ep + EpochOff.virtBids) = sA.readU64 (dataPtr ep + EpochOff.virtBids) := by
+    rw [hW]
+    have hO1 := u64_add_toNat_noWrap (a := dataPtr ep) (b := eo) (by omega)
+    exact readU64_writeU64_disjoint_span sA _ _ v (by omega) (by omega) (by
+      unfold spansDisjoint
+      have : (8 : UInt64).toNat = 8 := rfl
+      omega)
+  have hPkDisj : sPk.readU64 (dataPtr ep + EpochOff.virtBids) =
+      sEn.readU64 (dataPtr ep + EpochOff.virtBids) := by
+    have h296 : RewOff.activeEpochAcc.toNat = 296 := rfl
+    have hCA := u64_add_toNat_noWrap (a := dataPtr cfg) (b := RewOff.activeEpochAcc) (by omega)
+    unfold pubkeyCopy at hStPk
+    rcases (bind_ok_iff ..).mp hStPk with ⟨w0, _, h0, hStPk⟩
+    cases h0
+    rcases (bind_ok_iff ..).mp hStPk with ⟨_, s1, h1, hStPk⟩
+    rcases (bind_ok_iff ..).mp hStPk with ⟨w1, _, h2, hStPk⟩
+    cases h2
+    rcases (bind_ok_iff ..).mp hStPk with ⟨_, s2, h3, hStPk⟩
+    rcases (bind_ok_iff ..).mp hStPk with ⟨w2, _, h4, hStPk⟩
+    cases h4
+    rcases (bind_ok_iff ..).mp hStPk with ⟨_, s3, h5, hStPk⟩
+    rcases (bind_ok_iff ..).mp hStPk with ⟨w3, _, h6, h7⟩
+    cases h6
+    have e1 := storeU64_ok_elim h1
+    have e3 := storeU64_ok_elim h3
+    have e5 := storeU64_ok_elim h5
+    have e7 := storeU64_ok_elim h7
+    have hW (k : UInt64) (hk : k.toNat ≤ 24) (sX : SvmState) (v : UInt64) :
+        (sX.writeU64 (dataPtr cfg + RewOff.activeEpochAcc + k) v).readU64
+          (dataPtr ep + EpochOff.virtBids) = sX.readU64 (dataPtr ep + EpochOff.virtBids) := by
+      have hK := u64_add_toNat_noWrap (a := dataPtr cfg + RewOff.activeEpochAcc) (b := k) (by omega)
+      exact readU64_writeU64_disjoint_span sX _ _ v (by omega) (by omega) (by
+        unfold spansDisjoint at hDisj ⊢
+        have : (408 : UInt64).toNat = 408 := rfl
+        have : (112 : UInt64).toNat = 112 := rfl
+        have : (8 : UInt64).toNat = 8 := rfl
+        omega)
+    rw [e7, hW 24 (by decide), e5, hW 16 (by decide), e3, hW 8 (by decide), e1]
+    simpa only [UInt64.add_zero] using hW 0 (by decide) sEn (sEn.readU64 (keyPtr ep))
+  rw [hRdF, hCfgDisjE _ _ RewOff.rolloverQuote (by decide) _ hRq0,
+    hCfgDisjE _ _ RewOff.activeQuote (by decide) _ hAq0,
+    hCfgDisjE _ _ RewOff.activeEpochId (by decide) _ hId0,
+    hPkDisj, hEpDisj _ _ EpochOff.endSlot (by decide) (Or.inr (by decide)) _ hEn0,
+    hEpDisj _ _ EpochOff.startSlot (by decide) (Or.inr (by decide)) _ hSt0,
+    hV0, readU64_writeU64_same']
 
 private theorem acctOrEmpty_some' {c : Chain} {k : Pubkey} {a : ChainAcct}
     (h : c.accts k = some a) : c.acctOrEmpty k = a := by
@@ -109,6 +268,22 @@ structure StartLinkedReadback (c c' : Chain) (rewPid cfgKey epKey dex mkt dexVau
   hQvSpl : qv'.splAmount = qv0.splAmount + (Market.readBytes mkt0.data).rewardAccrued
   hFrame6 : ∀ k, k ≠ cfgKey → k ≠ epKey → k ≠ dex → k ≠ mkt → k ≠ dexVault → k ≠ qVault →
     c'.accts k = c.accts k
+  hCfgLam : cfg'.lamports = cfg0.lamports
+  hEpLam : ep'.lamports = (c.acctOrEmpty epKey).lamports
+  hCfgBump : rewPdaBump cfg'.data = rewPdaBump cfg0.data
+  hCfgQDec : rewQuoteDecimals cfg'.data = rewQuoteDecimals cfg0.data
+  hCfgTDec : rewTargetDecimals cfg'.data = rewTargetDecimals cfg0.data
+  hCfgQMint : rewQuoteMint cfg'.data = rewQuoteMint cfg0.data
+  hCfgTMint : rewTargetMint cfg'.data = rewTargetMint cfg0.data
+  hCfgTProg : rewTargetTokProg cfg'.data = rewTargetTokProg cfg0.data
+  hEpEnd : epEndSlot ep'.data = c.slot + rewEpochSlots cfg0.data
+  hEpVbFull : rewReserveRate cfg0.data = POS_SCALE →
+    (rewRolloverQuote cfg0.data + (Market.readBytes mkt0.data).rewardAccrued).toNat ≤ 4_611_686_018_427_000_000 →
+    epVirtBids ep'.data = rewRolloverQuote cfg0.data + (Market.readBytes mkt0.data).rewardAccrued
+  hQvOwn : qv'.owner = qv0.owner
+  hQvLam : qv'.lamports = qv0.lamports
+  hQvEx : qv'.executable = qv0.executable
+  hQvBytes : ∀ j < 165, (j < 64 ∨ 72 ≤ j) → byteArrayRead qv'.data j = byteArrayRead qv0.data j
 
 theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex mkt
     rewAuth qMint dexVault qVault : Pubkey} {cfg0 ep0 dex0 mkt0 dv0 qv0 : ChainAcct}
@@ -146,10 +321,14 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     (hDvSpl : memReadU64 prop (dataPtr (S.slots.slotPtr 6) + 64) =
       S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 6) + 64) -
         (Market.readBytes mkt0.data).rewardAccrued)
+    (hQvOut : ∀ x, inSpan (dataPtr (S.slots.slotPtr 7)) 165 x →
+      ¬ inSpan (dataPtr (S.slots.slotPtr 7) + 64) 8 x →
+      prop x = S.slots.sPre.mem x)
     (hQvSpl : memReadU64 prop (dataPtr (S.slots.slotPtr 7) + 64) =
       S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 7) + 64) +
         (Market.readBytes mkt0.data).rewardAccrued)
-    (hRoom64 : StackRoom sPostCpi 64) :
+    (hRoom64 : StackRoom sPostCpi 64)
+    (hSlotPost : sPostCpi.slot = c.slot) :
     ∃ cfg' ep' dex' mkt' dv' qv',
       StartLinkedReadback c
         (commitTx c
@@ -584,26 +763,24 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
       decide)
     rw [hA0] at hF
     exact hR.trans (hEq.trans hF)
-  have hCfgBm' : rewBurnMode cfg'.data = rewBurnMode cfg0.data := by
-    have hR := slot_readU8_of_readback rb0 (off := RewOff.burnMode) (by
+  have hCfgKeepU8 (o : UInt64) (ho : o.toNat < 296) :
+      byteArrayRead cfg'.data o.toNat = byteArrayRead cfg0.data o.toNat := by
+    have hR := slot_readU8_of_readback rb0 (off := o) (by
       rw [hSz0]
-      decide)
+      omega)
     rw [acctOrEmpty_some' hCfgLk'] at hR
-    have hO := u64_add_toNat_noWrap (a := dataPtr (S.slots.slotPtr 0)) (b := RewOff.burnMode) (by
-      have : RewOff.burnMode.toNat = 5 := rfl
-      omega)
-    have hEq := hCfgMemKeep (dataPtr (S.slots.slotPtr 0) + RewOff.burnMode) (by
+    have hO := u64_add_toNat_noWrap (a := dataPtr (S.slots.slotPtr 0)) (b := o) (by omega)
+    have hEq := hCfgMemKeep (dataPtr (S.slots.slotPtr 0) + o) (by
       unfold inSpan
-      have : RewOff.burnMode.toNat = 5 := rfl
       have : (408 : UInt64).toNat = 408 := rfl
-      omega) (by
-      have : RewOff.burnMode.toNat = 5 := rfl
-      omega)
-    have hF := (S.facts 0 (by omega)).readU8 RewOff.burnMode (by
+      omega) (by omega)
+    have hF := (S.facts 0 (by omega)).readU8 o (by
       rw [hSz0]
-      decide)
+      omega)
     rw [hA0] at hF
     exact hR.trans (hEq.trans hF)
+  have hCfgBm' : rewBurnMode cfg'.data = rewBurnMode cfg0.data :=
+    hCfgKeepU8 RewOff.burnMode (by decide)
   have hDexVb' : (Dex.readBytes dex'.data).vaultBalance = (Dex.readBytes dex0.data).vaultBalance - avail := by
     change byteArrayReadU64 dex'.data DexOff.vaultBalance.toNat =
       byteArrayReadU64 dex0.data DexOff.vaultBalance.toNat - avail
@@ -759,6 +936,104 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     have h := rb.data_size_eq
     rw [acctOrEmpty_some' hLk, hAi, hS] at h
     exact h
+  have hLamOf {i : Fin 10} {a a' : ChainAcct} (rb : SlotReadback S.slots sFinal i)
+      (hLk : (commitTx c ms [] sFinal).accts (S.slots.key i) = some a')
+      (hAi : S.slots.acct i = a) : a'.lamports = a.lamports := by
+    have h := rb.lamports_eq_read
+    rw [acctOrEmpty_some' hLk] at h
+    have hSi := hSlotSpan i.val i.isLt
+    have hOLam := u64_add_toNat_noWrap (a := S.slots.slotPtr i.val) (b := ABI.accLamportsOffset) (by
+      have : ABI.accLamportsOffset.toNat = 72 := rfl
+      omega)
+    have hEq := readU64_eq_of_memEqRange (s1 := sFinal) (s2 := S.slots.sPre)
+      (a := S.slots.slotPtr i.val + ABI.accLamportsOffset) (by
+        have : ABI.accLamportsOffset.toNat = 72 := rfl
+        omega) fun x hx =>
+      (hHdrUnch i.val i.isLt x (by
+        unfold inSpan at hx ⊢
+        have : ABI.accLamportsOffset.toNat = 72 := rfl
+        have : (8 : UInt64).toNat = 8 := rfl
+        have : (88 : UInt64).toNat = 88 := rfl
+        omega)).symm
+    have hF : S.slots.sPre.readU64 (S.slots.slotPtr i.val + ABI.accLamportsOffset) =
+        (S.slots.acct i).lamports := (S.facts i.val i.isLt).lamports
+    rw [hAi] at hF
+    exact h.trans (hEq.trans hF)
+  have hQvEx' : qv'.executable = qv0.executable := by
+    have h := rb7.executable_eq
+    rw [acctOrEmpty_some' hQvLk', hA7] at h
+    exact h
+  have hQvBytes' : ∀ j < 165, (j < 64 ∨ 72 ≤ j) →
+      byteArrayRead qv'.data j = byteArrayRead qv0.data j := by
+    intro j hj hOut
+    have hJ : (UInt64.ofNat j).toNat = j := Nat.mod_eq_of_lt (by omega)
+    have hR := slot_readU8_of_readback rb7 (off := UInt64.ofNat j) (by
+      rw [hSz7, hJ]
+      exact hj)
+    rw [acctOrEmpty_some' hQvLk', hJ] at hR
+    have hSp7 := hSlotSpan 7 (by decide)
+    rw [hSz7] at hSp7
+    have hOj := u64_add_ofNat_toNat_noWrap (a := dataPtr (S.slots.slotPtr 7)) (k := j) (by omega)
+    have hIn7 : inSpan (dataPtr (S.slots.slotPtr 7)) 165
+        (dataPtr (S.slots.slotPtr 7) + UInt64.ofNat j) := by
+      unfold inSpan
+      have : (165 : UInt64).toNat = 165 := rfl
+      omega
+    have hNot01 : ¬ inSpan (dataPtr (S.slots.slotPtr 0)) 408
+        (dataPtr (S.slots.slotPtr 7) + UInt64.ofNat j) ∧
+      ¬ inSpan (dataPtr (S.slots.slotPtr 1)) 112
+        (dataPtr (S.slots.slotPtr 7) + UInt64.ofNat j) := by
+      constructor
+      · intro h0
+        exact slot_inSlotFull_disjoint S (i := 7) (j := 0) (by omega) (by omega) (by decide)
+          (hInFullOfData 7 (by decide) 165 hSz7.symm _ hIn7)
+          (hInFullOfData 0 (by decide) 408 hSz0.symm _ h0)
+      · intro h1
+        exact slot_inSlotFull_disjoint S (i := 7) (j := 1) (by omega) (by omega) (by decide)
+          (hInFullOfData 7 (by decide) 165 hSz7.symm _ hIn7)
+          (hInFullOfData 1 (by decide) 112 hSz1.symm _ h1)
+    have hMem7 : sFinal.mem (dataPtr (S.slots.slotPtr 7) + UInt64.ofNat j) =
+        S.slots.sPre.mem (dataPtr (S.slots.slotPtr 7) + UInt64.ofNat j) := by
+      rw [hTailFr _ (by
+        rintro (hSt | h0 | h1)
+        · omega
+        · exact hNot01.1 h0
+        · exact hNot01.2 h1), hMemProp]
+      exact hQvOut _ hIn7 (by
+        unfold inSpan
+        have hO64 := u64_add_toNat_noWrap (a := dataPtr (S.slots.slotPtr 7)) (b := 64) (by
+          have : (64 : UInt64).toNat = 64 := rfl
+          omega)
+        have : (64 : UInt64).toNat = 64 := rfl
+        have : (8 : UInt64).toNat = 8 := rfl
+        omega)
+    have hF := (S.facts 7 (by omega)).readU8 (UInt64.ofNat j) (by
+      rw [hSz7, hJ]
+      exact hj)
+    rw [hA7, hJ] at hF
+    exact hR.trans (hMem7.trans hF)
+  have hDisj01 : spansDisjoint (dataPtr (S.slots.slotPtr 0)) 408 (dataPtr (S.slots.slotPtr 1)) 112 := by
+    unfold spansDisjoint
+    have : (408 : UInt64).toNat = 408 := rfl
+    have : (112 : UInt64).toNat = 112 := rfl
+    omega
+  have hEpEnd' : epEndSlot ep'.data = c.slot + rewEpochSlots cfg0.data := by
+    have hIdEnd := startEpochTail_id_end (S.slots.slotPtr 0) (S.slots.slotPtr 1) avail
+      hRoom64 hSpC.1 hSpC.2.1 hSpE.2.1 hDisj01 hTailOk
+    have h1 := (hRbE64 EpochOff.endSlot (by decide)).trans hIdEnd.2.1
+    rw [hSlotPost, hCfgPostRd RewOff.epochSlots (by decide)] at h1
+    exact h1
+  have hEpVbFull' : rewReserveRate cfg0.data = POS_SCALE →
+      (rewRolloverQuote cfg0.data + avail).toNat ≤ 4_611_686_018_427_000_000 →
+      epVirtBids ep'.data = rewRolloverQuote cfg0.data + avail := by
+    intro hFull hSmall
+    exact (hRbE64 EpochOff.virtBids (by decide)).trans
+      ((startEpochTail_full_rate_vb (S.slots.slotPtr 0) (S.slots.slotPtr 1) avail hRoom64 hSpC.2.1
+        hSpE.2.1 hDisj01 ((hCfgPostRd RewOff.reserveRateE6 (by decide)).trans hFull)
+        (by
+          rw [hCfgPostRd RewOff.rolloverQuote (by decide)]
+          exact hSmall) hTailOk).trans
+        (congrArg (· + avail) (hCfgPostRd RewOff.rolloverQuote (by decide))))
   exact ⟨cfg', ep', dex', mkt', dv', qv',
     ⟨hCfgLk', hEpLk', hDexLk', hMktLk', hDvLk', hQvLk',
     hOwnOf rb0 hCfgLk' hA0 hCfgOwn, hSzOf rb0 hCfgLk' hA0 hCfgSz,
@@ -794,6 +1069,16 @@ theorem startEpoch_linked_readback {c : Chain} {rewPid corePid cfgKey epKey dex 
     hDexKeep DexOff.totalInsurance (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
     hDexKeep DexOff.totalResidual (by decide) (Or.inr (by decide)) (Or.inl (by decide)),
     hDexKeep DexOff.totalBuffer (by decide) (Or.inr (by decide)) (Or.inr (by decide)),
-    hMktRew', hDvSpl', hQvSpl', hFrame6⟩⟩
+    hMktRew', hDvSpl', hQvSpl', hFrame6,
+    hLamOf rb0 hCfgLk' hA0,
+    (hLamOf rb1 hEpLk' hA1).trans (congrArg ChainAcct.lamports (acctOrEmpty_some' hLkEp).symm),
+    hCfgKeepU8 RewOff.pdaBump (by decide),
+    hCfgKeepU8 RewOff.quoteDecimals (by decide),
+    hCfgKeepU8 RewOff.targetDecimals (by decide),
+    hCfgKeepPk RewOff.quoteMint (by decide),
+    hCfgKeepPk RewOff.targetMint (by decide),
+    hCfgKeepPk RewOff.targetTokProg (by decide),
+    hEpEnd', hEpVbFull',
+    hOwnOf rb7 hQvLk' hA7 rfl, hLamOf rb7 hQvLk' hA7, hQvEx', hQvBytes'⟩⟩
 
 end Percolator.Reward.Proofs

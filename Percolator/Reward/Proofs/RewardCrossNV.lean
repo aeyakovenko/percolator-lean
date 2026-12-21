@@ -376,7 +376,7 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
     linkedCalleeProgs := [pubkeyToBytes abiVaultPid] }
   have hPref := startEpoch_linked_prefix (s0 := s0) S hPre rfl
   obtain ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hDexOut,
-    hMktRew, hDvSpl, hQvSpl, hRoom64, _, _⟩ :=
+    hMktRew, hDvSpl, hQvOut, hQvSpl, hRoom64, _, hSlotPost⟩ :=
     startEpoch_pull_tail_linked (s0 := s0) S hPre hCoreCpi
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hDispOk : Percolator.RewardModule.dispatch ACC_MEM_LO s0 = .ok () sFinal :=
@@ -387,7 +387,7 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
       commitTx c ms [] sFinal := by
     simp [runRewardLinked, s0, hDispOk]
   obtain ⟨cfg', ep', dex', mkt', dv', qv', rb⟩ := startEpoch_linked_readback S hLive
-    hPre hTailOk hMemProp hOutProp hDexVb hDexTr hDexOut hMktRew hDvSpl hQvSpl hRoom64
+    hPre hTailOk hMemProp hOutProp hDexVb hDexTr hDexOut hMktRew hDvSpl hQvOut hQvSpl hRoom64 hSlotPost
   have hLed' := startEpoch_linked_ledger S hPre rb hLed0
     (by simp) (by simp) (by simp) (by simp) (fun _ h => by cases h)
   have hActExact : rewActiveQuote cfg'.data = (Market.readBytes mkt0.data).rewardAccrued := by

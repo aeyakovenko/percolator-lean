@@ -39,6 +39,15 @@ Kept strictly outside `Percolator/Reward/Audit/` (and NEVER imported by
    satisfying `RewardFundedStartStep rewPid cfgKey c c'` (feeding `RewardReachable.startEpochFunded`),
    and funding `activeQuote' = ep'.quotePot = quoteVault'.splAmount > 0` purely from Core fees while
    preserving `RewardLedger` and `dexSolvent`.
+3. **`FeeFundedLifecycleViaCoreNV` (End-to-End Real Core-Funded Genesis-to-Claim Lifecycle, No Stub):**
+   Connected 5-step trace starting from `InitReward` genesis (`c1`, `activeQuote = 0`,
+   `rolloverQuote = 0`, `quoteVault.splAmount = 0`, `mkt.rewardAccrued > 0`), executing the REAL
+   2-level linked `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21 ->
+   SPL `TransferChecked` (`rewardCoreLinkedCpi`, genuinely debiting Core DEX vault and crediting
+   Reward quote vault, discharging `RewardFundedStartStep`), followed by `SubmitBid` (`bid > 0`) ->
+   `advanceSlot` -> `SettleEpoch` (`totBids > 0`, `quotePaid > 0`) -> `ClaimQuote` (`pay > 0`,
+   receipt reaped, 100% rent refund, instantiating `ReachableClaimQuoteForwardLiveness` on the real
+   Core-funded chain with `RewardReachable` and `RewardLedger`).
 -/
 namespace Percolator.Reward.CrossAudit
 
@@ -365,8 +374,55 @@ def FeeFundedStartEpochViaCoreNV : Prop :=
     RewardFundedStartStep rewPid cfgKey c c' ∧
     RewardLedger c' rewPid cfgKey [⟨epKey, []⟩]
 
+/-- Connected 5-step Genesis-to-Claim non-vacuity witness funded by the REAL 2-level linked
+    `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21 -> SPL
+    `TransferChecked` CPI handler (`rewardCoreLinkedCpi`, zero synthetic credit stub):
+    `InitReward` genesis (`c1`) -> real Core-funded `StartEpoch` (`c2`, debiting Core DEX vault and
+    crediting Reward quote vault, discharging `RewardFundedStartStep`) -> `SubmitBid` (`c3`,
+    `bid > 0`) -> `advanceSlot` (`c4`) -> `SettleEpoch` (`c5`, `totBids > 0`, `quotePaid > 0`) ->
+    `ClaimQuote` (`c6`, `pay > 0`, receipt reaped, 100% rent refund, `RewardReachable`, and
+    `RewardLedger`). -/
+def FeeFundedLifecycleViaCoreNV : Prop :=
+  ∃ rewPid corePid cfgKey epKey recKey bidderKey rewAuth qMint dex mkt dexVault qVault dstTok
+      c1 c2 c3 c4 c5 cfg1 dex1 mkt1 dv1 qv1 dex2 mkt2 dv2 qv2
+      cfg5 ep5 rec5 bid5 v5 dst5 m5 tracked5 tracked6,
+    let msStart := startEpochMetas cfgKey epKey dex mkt rewAuth qMint dexVault qVault
+      splTokenProgId corePid
+    let msClaim := claimQuoteMetas cfgKey epKey recKey bidderKey rewAuth qVault dstTok qMint
+      splTokenProgId
+    let avail := (Market.readBytes mkt1.data).rewardAccrued
+    let cpi := rewardCoreLinkedCpi rewPid corePid
+    let c6 := runReward c5 rewPid msClaim [bidderKey] claimQuoteIx
+    RewardReachable rewPid cfgKey c1 ∧
+    c1.accts cfgKey = some cfg1 ∧ c1.accts dex = some dex1 ∧ c1.accts mkt = some mkt1 ∧
+    c1.accts dexVault = some dv1 ∧ c1.accts qVault = some qv1 ∧
+    rewActiveQuote cfg1.data = 0 ∧ rewRolloverQuote cfg1.data = 0 ∧ qv1.splAmount = 0 ∧
+    0 < avail ∧ dexSolvent (Dex.readBytes dex1.data) ∧
+    rewardLinkedOk c1 rewPid corePid msStart [] startEpochIx cpi = true ∧
+    c2 = runRewardLinked c1 rewPid corePid msStart [] startEpochIx cpi ∧
+    RewardFundedStartStep rewPid cfgKey c1 c2 ∧
+    0 < rewActiveQuote (c2.acctOrEmpty cfgKey).data ∧
+    c2.accts dex = some dex2 ∧ c2.accts mkt = some mkt2 ∧
+    c2.accts dexVault = some dv2 ∧ c2.accts qVault = some qv2 ∧
+    (Market.readBytes mkt2.data).rewardAccrued = 0 ∧
+    (Dex.readBytes dex2.data).totalRewards = (Dex.readBytes dex1.data).totalRewards - avail ∧
+    (Dex.readBytes dex2.data).vaultBalance = (Dex.readBytes dex1.data).vaultBalance - avail ∧
+    dexSolvent (Dex.readBytes dex2.data) ∧
+    dv2.splAmount = dv1.splAmount - avail ∧ qv2.splAmount = avail ∧
+    RewardOpStep rewPid cfgKey c2 c3 ∧ 0 < epTotalBids (c3.acctOrEmpty epKey).data ∧
+    c3.slot ≤ c4.slot ∧ c4 = { c3 with slot := c4.slot } ∧
+    RewardOpStep rewPid cfgKey c4 c5 ∧ RewardReachable rewPid cfgKey c5 ∧
+    RewardLedger c5 rewPid cfgKey tracked5 ∧
+    c5.accts cfgKey = some cfg5 ∧ c5.accts epKey = some ep5 ∧ c5.accts recKey = some rec5 ∧
+    c5.accts bidderKey = some bid5 ∧ c5.accts qVault = some v5 ∧ c5.accts dstTok = some dst5 ∧
+    c5.accts qMint = some m5 ∧ epSettled ep5.data = 1 ∧ 0 < epTotalBids ep5.data ∧
+    0 < claimPayU64 ep5 rec5 ∧
+    ClaimQuotePostOk c5 rewPid cfgKey epKey recKey bidderKey rewAuth qVault dstTok qMint
+      cfg5 ep5 rec5 bid5 v5 dst5 ∧
+    RewardReachable rewPid cfgKey c6 ∧ RewardLedger c6 rewPid cfgKey tracked6
+
 /-- Master cross-program Core <-> Reward promise bundle. -/
 def RewardCrossPromises : Prop :=
-  FeeFundedStartEpochViaCore ∧ FeeFundedStartEpochViaCoreNV
+  FeeFundedStartEpochViaCore ∧ FeeFundedStartEpochViaCoreNV ∧ FeeFundedLifecycleViaCoreNV
 
 end Percolator.Reward.CrossAudit
