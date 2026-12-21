@@ -77,8 +77,8 @@ Measured on identical clean LiteSVM transactions comparing pre-DSL vs `core-dsl-
 
 | Op | Instruction | DSL Implementation | Before | After (`core-dsl-op12`) | Delta |
 |---:|---|---|---:|---:|---:|
-| **12** | `Liquidate` (Suite 4) | `Impl/LiquidateDsl.lean` (`DslGenericEntry` + `liqPflLegsTable`) | `4,077 CU` | **`4,224 CU`** | `+147 CU` (`+3.6%`) |
-| **12** | `Liquidate` 16-leg m1 (Keeper) | `Impl/LiquidateDsl.lean` (`DslGenericEntry` + `liqPflLegsTable`) | `31,359 CU` | **`31,894 CU`** | `+535 CU` (`+1.7%`) |
+| **12** | `Liquidate` (Suite 4) | `Impl/LiquidateDsl.lean` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,077 CU` | **`4,224 CU`** | `+147 CU` (`+3.6%`) |
+| **12** | `Liquidate` 16-leg m1 (Keeper) | `Impl/LiquidateDsl.lean` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `31,359 CU` | **`31,894 CU`** | `+535 CU` (`+1.7%`) |
 | **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `SlotTable`) | `1,263 CU` | **`1,320 CU`** | `+57 CU` (`+4.5%`) |
 | **11** | `Trade` mode=0 (Suite 3) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `dup_of` 5→3) | `4,071 CU` | **`4,088 CU`** | **`+17 CU`** (`+0.4%`) |
 | **11** | `Trade` mode=4 flip (Suite 15) | `Impl/TradeDsl.lean` (`DslGenericEntry` + `dup_of` 5→3) | `6,682 CU` | **`6,699 CU`** | **`+17 CU`** (`+0.25%`) |
