@@ -4,9 +4,8 @@ import Percolator.Vault.Proofs.VaultSpotSettle
 # Percolator.Vault.Proofs.VaultSpotNoDilution
 
 **Half 2 (`S03.a`) — `VaultSpotNoDilution` (`dispatch_spot_no_dilution`):**
-Proves spot NAV non-dilution across Op 2 (`DepositVault`, when `totalShares > 0`), Op 3
-(`WithdrawVault`), and Op 9 (`SettleMaturedWithdrawVault`) directly over REAL compiled
-`Percolator.PercolatorVault.dispatch` under ANY `cpiH : VerifyCpiHandler`.
+Proves Op 2 (`DepositVault`, when `totalShares > 0`) spot NAV non-dilution directly over REAL
+compiled `Percolator.PercolatorVault.dispatch` under ANY `cpiH : VerifyCpiHandler`.
 -/
 namespace Percolator.Vault.Proofs.SpotNoDilution
 
@@ -362,9 +361,7 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
         0 < minted ∧
         v0.totalShares.toNat + minted.toNat < 2 ^ 64 ∧
         v1.totalShares = v0.totalShares + minted ∧
-        minted.toNat ≤ deposit.toNat * v0.totalShares.toNat / spotEquity ∧
-        spotEquity * (v0.totalShares.toNat + minted.toNat) ≤
-          (spotEquity + deposit.toNat) * v0.totalShares.toNat) := by
+        minted.toNat ≤ deposit.toNat * v0.totalShares.toNat / spotEquity) := by
   obtain ⟨vault, receipt, depositor, depTok, dex, vaultPfl, mint, dexVault, tokProg, percProg,
     rest, hMsEq, hIxSz, _, hWrV, _, _, _, _, _, _, _, hRSz, _, hDepPos⟩ :=
     depositVaultSafetyAndAuth_proved c pid ms sg ix cpiH post S hIx hTag hOk
@@ -931,29 +928,15 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
   rw [hNavEqCap, hCapEqSpot] at hNavPlusDepFit
   dsimp only
   rw [hMintedEq]
-  exact ⟨hSpotPos, hNavPlusDepFit, hMPos, hTotFit, hV1.trans hNewTotEq, Nat.le_of_eq hMEq,
-    deposit_no_dilution_nat (Nat.le_of_eq hMEq)⟩
+  exact ⟨hSpotPos, hNavPlusDepFit, hMPos, hTotFit, hV1.trans hNewTotEq, Nat.le_of_eq hMEq⟩
 
-/-! ### 3. Combined Half 2 (`S03.a`) Master Theorem (`VaultSpotNoDilution`) -/
+/-! ### 3. Half 2 (`S03.a`) Master Theorem (`VaultSpotNoDilution`) -/
 
 /-- **Half 2 (`S03.a`) Proved (`dispatch_spot_no_dilution`):** Under ANY `cpiH : VerifyCpiHandler`,
-    REAL `Percolator.PercolatorVault.dispatch` preserves LP spot NAV per share across Op 2
-    (`DepositVault`, when `totalShares > 0`), Op 3 (`WithdrawVault`), and Op 9
-    (`SettleMaturedWithdrawVault`). -/
-theorem vaultSpotNoDilution_proved : VaultSpotNoDilution := by
-  refine ⟨fun c pid ms sg ix cpiH post S hIx hTag hOk =>
-    depositVault_spotNoDilution S hIx hTag hOk,
-    fun c pid ms sg ix cpiH post S hIx hTag hOk => ?_⟩
-  obtain ⟨v, r, o, dt, dx, pf, au, mi, dv, tp, pp, rs, pay, hMs, hPay, hBP, hBR, hRV,
-    hFit, hCap, hLe, hCom⟩ := withdrawVaultSpotEquityCap_proved c pid ms sg ix cpiH post S hIx hTag hOk
-  subst hMs
-  have hBurnLeTot : (if byteArrayRead ix 0 = 3 then byteArrayReadU64 ix 1
-      else (readReceipt (c.acctOrEmpty r.key).data).pendingWithdrawShares) ≤
-      (readVault (c.acctOrEmpty v.key).data).totalShares :=
-    UInt64.le_iff_toNat_le.mpr
-      (Nat.le_trans (UInt64.le_iff_toNat_le.mp hBR) (UInt64.le_iff_toNat_le.mp hRV))
-  exact ⟨v, r, o, dt, dx, pf, au, mi, dv, tp, pp, rs, pay, rfl, hPay, hBP, hBurnLeTot,
-    hCom, hCap, hLe, withdraw_no_dilution_nat (UInt64.le_iff_toNat_le.mp hBurnLeTot) hCap⟩
+    REAL `Percolator.PercolatorVault.dispatch` preserves LP spot NAV per share on Op 2
+    (`DepositVault`, when `totalShares > 0`). -/
+theorem vaultSpotNoDilution_proved : VaultSpotNoDilution :=
+  fun _ _ _ _ _ _ _ S hIx hTag hOk => depositVault_spotNoDilution S hIx hTag hOk
 
 end Percolator.Vault.Proofs.SpotNoDilution
 

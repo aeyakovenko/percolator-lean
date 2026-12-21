@@ -12,7 +12,7 @@ Standalone user-facing audit surface for `PercolatorVault` (ZERO `Percolator.Cor
   `SettleMaturedWithdrawVault`) + 6 paired NV witnesses + standalone `#248` zero-CPI
   witnesses (`WithdrawVaultFullBurnPayZeroNV`, `WithdrawVaultPartialPayZeroNV`).
 - Story S03 (`VaultSpotEquityPromises`): `WithdrawVaultSpotEquityCap` (Ops 3 & 9 payout bounded
-  by pro-rata spot equity) + `VaultSpotNoDilution` (Ops 2, 3, 9 NAV non-dilution) + paired NV
+  by pro-rata spot equity) + `VaultSpotNoDilution` (Op 2 deposit share-minting cap) + paired NV
   witnesses (`WithdrawVaultSpotEquityCapNV`, `VaultSpotNoDilutionNV`).
 
 Cross-program (`PercolatorVault × PercolatorCore × SPL Token`) forward exit-liveness theorems
