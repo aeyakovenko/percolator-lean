@@ -433,6 +433,13 @@ theorem core_dispatch_foreign_kept
   · exact commitTx_readonly_kept pid k wr
 end Frame
 
+/-- Bundled transaction bounds, global invariant, and existing-account funding for Core wave handlers. -/
+structure CoreTxCtx (w : TypedWorld) (c : AccountDb) (metas : List TxAccMeta)
+    (signers : List Pubkey) (ix : ByteArray) : Prop where
+  bounds : AgaveTxBounds c metas signers ix
+  inv : w.Inv c
+  funded : ExitViewAuto.ExistingFunded c metas
+
 /-- Slot key at index `j` of transaction account metas (or `Pubkey.zero` when out of bounds). -/
 def slotKey (ms : List TxAccMeta) (j : Nat) : Pubkey :=
   (ms[j]?).map TxAccMeta.key |>.getD Pubkey.zero

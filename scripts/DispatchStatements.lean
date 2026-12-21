@@ -16,6 +16,18 @@ private def auditType (ty : Expr) : MetaM Expr := do
       return .visit body
     return .continue)
 
+private def hasFoldedPin (e : Expr) : Bool :=
+  let wrappers := [``Dispatches, ``CursorReplayChainCommit, ``RejectsFrom, ``CursorChainCommit,
+    ``isDeadOp, ``route, ``liveOps]
+  let pins := ["rows", "expectedElfSize", "expectedSha256Hex"]
+  (e.find? fun sub =>
+    match sub.getAppFn.constName? with
+    | some n =>
+      match n with
+      | .str ns label => n ∈ wrappers || ns == `Percolator.IxOp || (ns.getPrefix == `Percolator.Verify && label ∈ pins)
+      | _ => false
+    | none => false).isSome
+
 run_meta do
   let mut rows := #[]
   let mut core := #[]
@@ -32,7 +44,11 @@ run_meta do
     unless found == expected do throwError "Expected {expected} declarations of {head}, found {found}"
   unless core.size == 14 do throwError "Expected 14 Core declarations, found {core.size}"
   let some body := (← getConstInfo ``Percolator.Core.dispatch).value? | throwError "Missing Core dispatcher"
-  logInfo m!"Core routing {← auditType body}"
+  let expandedCore ← auditType body
+  if hasFoldedPin expandedCore then throwError "Core routing retained folded pin or opcode wrapper"
+  logInfo m!"Core routing {expandedCore}"
   for name in (rows.map Prod.fst ++ core).qsort (fun a b => a.toString < b.toString) do
     let ty := (← getConstInfo name).type
-    logInfo m!"{name} : {ty}\nExpanded {name} : {← auditType ty}"
+    let expanded ← auditType ty
+    if hasFoldedPin expanded then throwError "Expanded {name} retained folded pin or dispatch wrapper"
+    logInfo m!"{name} : {ty}\nExpanded {name} : {expanded}"

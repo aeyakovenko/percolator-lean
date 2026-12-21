@@ -313,7 +313,7 @@ theorem deposit_postWrite_unified {α : Type} (codec : TypedStructCodec α)
       finalizeGen codec b nd d a funds hTok eff (by decide) (by decide) frameAll
         (fun _ _ => rfl) (fun _ _ => rfl) (postD.trans hd) (postA.trans ha) hCon,
       eff_frame_slots nd eff⟩
-  · obtain ⟨frSlots, hFr, hRes⟩ := deposit_tok22_postWrite codec b nd funds.existing d a hTok22 hPol hNe22
+  · obtain ⟨frSlots, hFr, hRes⟩ := deposit_tok22_postWrite ⟨nd, funds.existing, d, a, hTok22, hNe22⟩ hPol
       fw hCpiS hCaller hSp.1 hSp.2 hXfer hd ha hCon
     exact ⟨frSlots, fun hSpl => absurd (hSpl.symm.trans hTok22) (by decide), hRes, hFr⟩
 
@@ -831,8 +831,8 @@ theorem deposit_unified {fr : SvmState} {α : Type} (codec : TypedStructCodec α
       unfold accKey
       rw [frameKey]
       exact (keyAt b 6 (nd 6)).trans hTok22
-    obtain ⟨frSlots, hFr, preD, preA, hRes⟩ := deposit_tok22_common codec b nd funds.existing d a (du := du) (au := au)
-      (s := withFrame fr (b.sPreCpi hCpi)) hTok22 hPol hNe22 rfl rfl rfl rfl
+    obtain ⟨frSlots, hFr, preD, preA, hRes⟩ := deposit_tok22_common (du := du) (au := au)
+      (s := withFrame fr (b.sPreCpi hCpi)) ⟨nd, funds.existing, d, a, hTok22, hNe22⟩ hPol rfl rfl rfl rfl
       tk hXfer tail sub hd ha hCon
     exact ⟨frSlots, fun hSpl => absurd (hSpl.symm.trans hTok22) (by decide), preD, preA, hRes,
       fun hsz => legs_of_slots_transfer (s := b.sPre) (t := t) (src := 3) (dst := 5) nd
@@ -1025,7 +1025,7 @@ private theorem payout_finish {sl : TransferSlots}
       (withdraw_frame b eff fw (by decide)) (fun _ _ => rfl) (fun _ _ => rfl)
       (postD.trans (hRdDMid.trans (congrArg dNew hMidD))) (postM.trans hRdMMid) hCon⟩
   · rw [← hDecMid, ← hBumpMid] at hXfer
-    exact marketWithdraw_tok22_res (sl := sl) b nd funds.existing d a hTok22 hPol hNe22 hvN hcN
+    exact marketWithdraw_tok22_res (sl := sl) ⟨nd, funds.existing, d, a, hTok22, hNe22⟩ hPol hvN hcN
       signer fw hMidD hMidM hRdDMid hM1 hCon hXfer
 
 variable (hB : AgaveTxBounds c metas signers ix) {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
@@ -1813,7 +1813,7 @@ theorem handleWithdrawCollateral_complete (ctx : SvmState)
             (funds.existing _ a.writable _ a.present)) fit fun j hj =>
             (legs_of_slots_transfer nd fit (eff_frame_slots nd eff) (by decide) (by decide) j hj).trans
               (hLegsPre j hj)⟩
-      · exact withdrawCollateral_tok22_res b nd funds.existing d a hTok22 hPol hNe22 signer fw
+      · exact withdrawCollateral_tok22_res ⟨nd, funds.existing, d, a, hTok22, hNe22⟩ hPol signer fw
           preD preP (by
             rw [midP, hpPost, preP, hRdP]
             rfl) (by
