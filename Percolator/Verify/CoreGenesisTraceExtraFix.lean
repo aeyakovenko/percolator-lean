@@ -118,6 +118,79 @@ def t22TrackedWorld : TypedWorld where
       exact absurd hKey (by simpa using checked.2)
   hProgNe2022 := by decide
 
+/-! ## 3. Chain-Congruence Helpers for Trace Witnesses -/
+
+private theorem readAccsMem_congr {c1 c2 : Chain} :
+    ∀ (pairs : List (TxAccMeta × SerializedAccSpec)) (off : Nat),
+      (∀ p ∈ pairs, c1.accts p.1.key = c2.accts p.1.key) →
+      readAccsMem c1 off pairs = readAccsMem c2 off pairs
+  | [], _, _ => rfl
+  | (m, spec) :: rest, off, h => by
+    unfold readAccsMem
+    have hK : c1.acctOrEmpty m.key = c2.acctOrEmpty m.key := by
+      unfold Chain.acctOrEmpty
+      rw [h (m, spec) (List.mem_cons_self ..)]
+    split
+    · rw [hK]
+    · exact readAccsMem_congr rest _ (fun p hp => h p (List.mem_cons_of_mem _ hp))
+
+private theorem txAccSpecs_congr {c1 c2 : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    (hAcc : ∀ m ∈ ms, c1.accts m.key = c2.accts m.key) :
+    txAccSpecs c1 ms sg = txAccSpecs c2 ms sg := by
+  unfold txAccSpecs
+  have go : ∀ (seen : List Pubkey) (cur : List TxAccMeta),
+      (∀ m ∈ cur, c1.accts m.key = c2.accts m.key) →
+      txAccSpecsAux c1 ms sg seen cur = txAccSpecsAux c2 ms sg seen cur := by
+    intro seen cur
+    induction cur generalizing seen with
+    | nil =>
+      intro _
+      rfl
+    | cons m rest ih =>
+      intro h
+      unfold txAccSpecsAux
+      have hK : c1.acctOrEmpty m.key = c2.acctOrEmpty m.key := by
+        unfold Chain.acctOrEmpty
+        rw [h m (List.mem_cons_self ..)]
+      rw [hK, ih _ (fun x hx => h x (List.mem_cons_of_mem m hx))]
+  exact go [] ms hAcc
+
+theorem agaveTxBounds_congr {c1 c2 : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} (hB : AgaveTxBounds c2 ms sg ix)
+    (hAcc : ∀ m ∈ ms, c1.accts m.key = c2.accts m.key) :
+    AgaveTxBounds c1 ms sg ix :=
+  ⟨hB.1, fun m hm => by
+    have hK : c1.acctOrEmpty m.key = c2.acctOrEmpty m.key := by
+      unfold Chain.acctOrEmpty
+      rw [hAcc m hm]
+    rw [hK]
+    exact hB.2.1 m hm,
+   (txAccSpecs_congr hAcc).symm ▸ hB.2.2⟩
+
+theorem serializeTxWithCpi_congr {c1 c2 : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {hCpi : VerifyCpiHandler}
+    (hSlot : c1.slot = c2.slot) (hEs : c1.epochStartTimestamp = c2.epochStartTimestamp)
+    (hEp : c1.epoch = c2.epoch) (hLse : c1.leaderScheduleEpoch = c2.leaderScheduleEpoch)
+    (hUt : c1.unixTimestamp = c2.unixTimestamp) (hRent : c1.rent = c2.rent)
+    (hAcc : ∀ m ∈ ms, c1.accts m.key = c2.accts m.key) :
+    serializeTxWithCpi c1 ms sg ix pid hCpi = serializeTxWithCpi c2 ms sg ix pid hCpi := by
+  have hSpecs : txAccSpecs c1 ms sg = txAccSpecs c2 ms sg := txAccSpecs_congr hAcc
+  have hMem : serializeMem c1 ms sg ix pid = serializeMem c2 ms sg ix pid := by
+    funext addr
+    unfold serializeMem
+    rw [hSpecs]
+    dsimp only
+    split
+    · rfl
+    · split
+      · rfl
+      · split
+        · exact readAccsMem_congr (ms.zip (txAccSpecs c2 ms sg)) _ fun p hp =>
+            hAcc p.1 (List.of_mem_zip hp).1
+        · rfl
+  unfold serializeTxWithCpi serializeTx
+  rw [hMem, hSpecs, hSlot, hEs, hEp, hLse, hUt, hRent]
+
 end Percolator.Verify.CoreGenesisTraceExtraFix
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.CoreGenesisTraceExtraFix."

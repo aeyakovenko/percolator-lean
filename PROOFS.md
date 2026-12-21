@@ -102,7 +102,7 @@ The module graph is acyclic. The following cross-layer dependencies merit attent
 [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) so its certified Core step theorems
 supply `core_wave_handlers` directly with no `WaveHandlers` premise (`#219` Cut 2). The single entry point
 for an auditor is [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean), which imports every promise file and proves
-[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L82) (three of the model layers are
+[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L84) (three of the model layers are
 inhabited at once).
 
 ### 3.1 Layer 0 file list (`32` files)
@@ -2043,10 +2043,10 @@ remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs
   [`coreGenesisTrace_5step_witness`](Percolator/Verify/CoreGenesisTraceWitness.lean#L394),
   [`corePostGenesisTrace_active_leg_witness`](Percolator/Verify/CoreGenesisTraceWitness.lean#L686),
   [`corePostGenesisTrace_splTransfer_concrete_witness`](Percolator/Verify/LedgerTraceSplTransferWitness.lean#L299),
-  [`coreGenesisTrace_externalNonSpl_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L188),
-  [`corePostGenesisTrace_op12_liquidate_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L364),
-  [`corePostGenesisTrace_op23_matcher_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L796), and
-  [`corePostGenesisTrace_token2022_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L977).
+  [`coreGenesisTrace_externalNonSpl_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L179),
+  [`corePostGenesisTrace_op12_liquidate_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L355),
+  [`corePostGenesisTrace_op23_matcher_witness`](Percolator/Verify/CoreGenesisTraceOp23Witness.lean#L353), and
+  [`corePostGenesisTrace_token2022_witness`](Percolator/Verify/CoreGenesisTraceExtraWitness.lean#L514).
 Wrapped-SOL native SPL external transfers and arbitrary non-`TransferChecked` external SPL instructions still take
 the explicit `NativeAccounting` / `token` premises on raw `LedgerTrace`.
 [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92) proves a successful serialized Op 19 removes the source
