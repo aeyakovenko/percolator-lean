@@ -1,15 +1,18 @@
 import Percolator.Audit.ExitStepQueueInstances
 import Percolator.Reward.Proofs.RewardHelpers
+import Percolator.Audit.ExitStepRewardSettle
 import Percolator.Verify.TypedCertifiedRewardModule
 
 /-!
 # Percolator.Audit.ExitStepRewardInstances
 
-Partial `percolator-lean#330` B1 results over the real dispatchers.
+`percolator-lean#330` B1 results over the real dispatchers.
 
-* Reward Ops 2 (`SubmitBid`), 3 (`SettleEpoch`), 4 (`ClaimQuote`): the alias-reject conjunct of `ExitStepIff`
-  (second conjunct, distinct roles, classic CPI runtime). The `ok ↔ Enabled` conjunct is **not** proved here,
-  so these are not `ExitStepIff` instances.
+* `rwSettleZero_exitStepIff`: a full `ExitStepIff` (`eff := none`) for Reward Op 3 `SettleEpoch` on an epoch with
+  no bids (`Pre`: `totalBids = 0`), where the handler makes no token CPI.
+* Reward Ops 2 (`SubmitBid`), 3 and 4 (`ClaimQuote`): the alias-reject conjunct of `ExitStepIff` (distinct
+  roles, classic CPI runtime). The `ok ↔ Enabled` conjunct of the token-moving arms (`SubmitBid`, `SettleEpoch`
+  with bids, `ClaimQuote`) is **not** proved, so those are not `ExitStepIff` instances.
 * `B1.queue-ledger`: an `ExitStepIff.ledgerVC` corollary of `insCancel_exitStep`.
 -/
 
@@ -174,7 +177,27 @@ theorem rwClaim_aliasReject (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg
 
 end Reward
 
-/-! ### 2. Insurance queued-shares ledger (`B1.queue-ledger`) -/
+/-! ### 2. `SettleEpoch` with no bids: full `ExitStepIff` -/
+
+section SettleZero
+open Percolator.RewardModule Percolator.Reward.Audit
+
+/-- **Reward Op 3** `SettleEpoch` on an epoch with no bids, as a full `ExitStepIff` over the real dispatcher:
+    success iff `RwSettleZeroEnabled`, the exact commit on success, rollback otherwise, and alias rejection.
+    No token CPI runs on this arm (`eff := none`). The arm with bids is not covered. -/
+theorem rwSettleZero_exitStepIff :
+    ExitStepIff rwDispatch 3 (fun _ : Fin 6 => .distinct) (fun x _ => epTotalBids (x.acct 1).data = 0)
+      RwSettleZeroEnabled none (fun x s c => (rwSettleZeroContract x).commit s c) := by
+  refine exitStep_of_queue _ _ _ _ _ (fun c pid ms sg ix S hLen hPos hOp => ?_)
+    (fun c pid ms sg ix hB hPos hOp hLen hAl => ?_)
+  · exact rw_settle_zero_run S hLen hPos hOp
+  · have out := (rwSettle_aliasReject c pid ms sg ix hB hPos hOp
+      (dupViolates_iff_aliased_distinct.mpr ⟨hLen, hAl⟩)).1
+    simpa only [ProgramDispatch.ok, ProgramDispatch.exec, rwDispatch, serializeTxWithCpi_default] using out
+
+end SettleZero
+
+/-! ### 3. Insurance queued-shares ledger (`B1.queue-ledger`) -/
 
 section Ledger
 open Percolator.InsuranceModule Percolator.Verify.PromiseInsBufDelayedExitFwd
