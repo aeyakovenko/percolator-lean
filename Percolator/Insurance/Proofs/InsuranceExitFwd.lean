@@ -1,5 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceCpi
 import Percolator.Insurance.Proofs.InsuranceWithdraw
+import Percolator.Insurance.Proofs.InsuranceExitFwdKit
 import Percolator.Verify.AbstractInsuranceSpecsModel
 import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.TypedInsCpiForward
@@ -22,7 +23,9 @@ namespace Percolator.Insurance.Proofs
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs LeanSVM.Verify.TxForward
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
-open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.TxCpiFrameAuto
+open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.TxCpiFrameAuto LeanSVM.Verify.CpiCommitted
+open LeanSVM.Verify.LinkedCpiAuto
+open LeanSVM.Verify.HandlerCpiWriteback (byteArrayReadU64_patch_disjoint)
 open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem inAccMem_sub stackOnly_of_memEqOutside
   Avoids readU64_outside_writes readU8_outside_writes)
 open LeanSVM.Verify.CpiCallerTransport
@@ -115,7 +118,7 @@ theorem wd_matching_eq (c : Chain) (pool mkt : Pubkey) :
   rw [h1, h2, hSzEq]
 
 private theorem wd_dispatch_to_action {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
+    {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
     (S : LocalTxSetup c ms sg ix pid) (h10 : 10 ≤ ms.length)
     (hIx : 0 < ix.size) (hTag : byteArrayRead ix 0 = 2)
     (hPoolSz : InsPoolOff.size.toNat ≤ (c.acctOrEmpty (ms[0]'(by omega)).key).data.size)
@@ -124,12 +127,12 @@ private theorem wd_dispatch_to_action {c : Chain} {pid : Pubkey} {ms : List TxAc
       idx .owner = ⟨2, by omega⟩ ∧ idx .dex = ⟨3, by omega⟩ ∧ idx .mkt = ⟨4, by omega⟩ ∧
       idx .dest = ⟨5, by omega⟩ ∧ idx .mint = ⟨6, by omega⟩ ∧ idx .vault = ⟨7, by omega⟩ ∧
       idx .token = ⟨8, by omega⟩ ∧ idx .core = ⟨9, by omega⟩) :
-    let s0 := serializeTxWithCpi c ms sg ix pid cpi
+    let s0 := serializeTxWithLinkedCpi c ms sg ix pid cpi linked
     InsuranceModule.dispatch ACC_MEM_LO s0 =
       (withdrawAction (poolOf c (ms[0]'(by omega)).key).kind).run InsuranceModule.getClockSlot
         (Query.slotCursor S.slots idx) s0 := by
   intro s0
-  have hv := S.bounds.valid_input_withCpi pid cpi
+  have hv := serializeTxWithLinkedCpi_valid_input_of_bounds c ms sg ix pid cpi linked S.bounds
   have hLenSpec : (txAccSpecs c ms sg).length = ms.length := txAccSpecs_length c ms sg
   have hIxLt64 : ix.size < 2 ^ 64 := by
     have := S.bounds.2.2
@@ -176,14 +179,14 @@ private theorem wd_dispatch_to_action {c : Chain} {pid : Pubkey} {ms : List TxAc
       have : InsPoolOff.poolKind.toNat = 5 := rfl
       have : InsPoolOff.size.toNat = 168 := rfl
       omega
-    have hGt : (serializeTxWithCpi c ms sg ix pid cpi).readU64
+    have hGt : (serializeTxWithLinkedCpi c ms sg ix pid cpi linked).readU64
         (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0 + ABI.accDataLenOffset) >
         InsPoolOff.poolKind := by
       rw [gt_iff_lt, UInt64.lt_iff_toNat_lt]
       exact hDL.symm ▸ hFit5
     simp only [decide_eq_true hGe1, decide_eq_true hGt, Bool.and_self, ↓reduceIte,
       loadU8, rawLoadU8]
-    have hRd : (serializeTxWithCpi c ms sg ix pid cpi).readU8
+    have hRd : (serializeTxWithLinkedCpi c ms sg ix pid cpi linked).readU8
         (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) +
         InsPoolOff.poolKind) =
         byteArrayRead (c.acctOrEmpty (ms[0]'(by omega)).key).data InsPoolOff.poolKind.toNat :=
@@ -261,225 +264,18 @@ private theorem wd_withdrawPayout_eq (c : Chain) (pool receipt mkt : Pubkey) (ix
   simp only [wd_withdrawCash_eq, wd_floorMulDiv_eq', ixReq]
   rfl
 
-private theorem decodeCpiInfos_self_len (m : UInt64 → UInt8) :
-    ∀ (n : Nat) (p : Ptr) (info : CpiAccountInfo),
-      info ∈ decodeCpiInfos m p n → memReadU64 m (info.infoPtr + 16) = info.dataLen
-  | 0, _, _, hm => by cases hm
-  | n + 1, p, info, hm => by
-    unfold decodeCpiInfos at hm
-    rcases List.mem_cons.mp hm with rfl | hm'
-    · rfl
-    · exact decodeCpiInfos_self_len m n (p + 56) info hm'
-
-private theorem readU64_eq_of_bytes (s1 s2 : SvmState) (p : Ptr)
-    (hB : ∀ k : Nat, k < 8 → s1.mem (p + UInt64.ofNat k) = s2.mem (p + UInt64.ofNat k)) :
-    s1.readU64 p = s2.readU64 p := by
-  unfold SvmState.readU64 SvmState.readU32
-  have h0 : s1.mem p = s2.mem p := by
-    simpa only [show UInt64.ofNat 0 = 0 from rfl, UInt64.add_zero] using hB 0 (by decide)
-  have h1 : s1.mem (p + 1) = s2.mem (p + 1) := hB 1 (by decide)
-  have h2 : s1.mem (p + 2) = s2.mem (p + 2) := hB 2 (by decide)
-  have h3 : s1.mem (p + 3) = s2.mem (p + 3) := hB 3 (by decide)
-  have h4 : s1.mem (p + 4) = s2.mem (p + 4) := hB 4 (by decide)
-  have h41 : p + 4 + 1 = p + UInt64.ofNat 5 := by
-    rw [UInt64.add_assoc]
-    rfl
-  have h42 : p + 4 + 2 = p + UInt64.ofNat 6 := by
-    rw [UInt64.add_assoc]
-    rfl
-  have h43 : p + 4 + 3 = p + UInt64.ofNat 7 := by
-    rw [UInt64.add_assoc]
-    rfl
-  have h5 : s1.mem (p + 4 + 1) = s2.mem (p + 4 + 1) := by
-    rw [h41]
-    exact hB 5 (by decide)
-  have h6 : s1.mem (p + 4 + 2) = s2.mem (p + 4 + 2) := by
-    rw [h42]
-    exact hB 6 (by decide)
-  have h7 : s1.mem (p + 4 + 3) = s2.mem (p + 4 + 3) := by
-    rw [h43]
-    exact hB 7 (by decide)
-  rw [h0, h1, h2, h3, h4, h5, h6, h7]
-
-private theorem wd_slot_dataLen_ok {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    (v u : SvmState) (hLen : 2 ≤ ms.length)
-    (hRecSz1 : (S.slots.acct ⟨1, by omega⟩).data.size = 136)
-    (hPoolSz0 : InsPoolOff.size.toNat ≤ (S.slots.acct ⟨0, by omega⟩).data.size)
-    (hVHi : v.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    (hAbove : ∀ p : Ptr, v.stackSp.toNat ≤ p.toNat → u.mem p = v.mem p)
-    (hFrameSV : memEqOutside v.mem S.slots.sPre.mem
-      (fun x => x.toNat < STACK_MEM_HI.toNat ∨
-        (inSpan (S.slots.dataPtr 1) InsRecOff.size x ∨
-          inSpan (S.slots.dataPtr 0 + InsPoolOff.totalShares) 8 x)))
-    (j : Fin ms.length) :
-    memReadU64 u.mem (S.slots.slotPtr j.val + ABI.accLamportsOffset + 8) =
-      v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) ∧
-    v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN := by
-  have hInfJ := (S.slots.slot_info (S.nonDup j)).2.1
-  have hLoJ := (S.slots.slot_info (S.nonDup j)).1
-  have hStkAcc : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
-  have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
-  have h88 : ABI.accDataOffset.toNat = 88 := rfl
-  have hLam8 : S.slots.slotPtr j.val + ABI.accLamportsOffset + 8 =
-      S.slots.slotPtr j.val + ABI.accDataLenOffset := by
-    rw [UInt64.add_assoc]
-    rfl
-  have h80NW : (S.slots.slotPtr j.val + ABI.accDataLenOffset).toNat =
-      (S.slots.slotPtr j.val).toNat + 80 := by
-    rw [UInt64.toNat_add, h80, Nat.mod_eq_of_lt (by omega)]
-  have hUV : memReadU64 u.mem (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
-      v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) := by
-    rw [memReadU64_eq_readU64 (s := u)]
-    refine readU64_eq_of_bytes u v _ fun k hk => hAbove _ ?_
-    have hKN : (UInt64.ofNat k).toNat = k := by
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    have hAdd : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat =
-        (S.slots.slotPtr j.val).toNat + 80 + k := by
-      rw [UInt64.toNat_add, h80NW, hKN, Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hVLen : v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
-      S.slots.sPre.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) := by
-    refine readU64_eq_of_bytes v S.slots.sPre _ fun k hk => ?_
-    have hKN : (UInt64.ofNat k).toNat = k := by
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
-    have hAdd : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat =
-        (S.slots.slotPtr j.val).toNat + 80 + k := by
-      rw [UInt64.toNat_add, h80NW, hKN, Nat.mod_eq_of_lt (by omega)]
-    refine hFrameSV _ fun bad => ?_
-    rcases bad with low | hit
-    · omega
-    · rcases hit with rec | pl
-      · have hInf1 := (S.slots.slot_info (S.nonDup ⟨1, by omega⟩)).2.1
-        dsimp only at hInf1
-        have hD1 : (S.slots.dataPtr 1).toNat = (S.slots.slotPtr 1).toNat + 88 := by
-          change (S.slots.slotPtr 1 + ABI.accDataOffset).toNat = _
-          rw [UInt64.toNat_add, h88, Nat.mod_eq_of_lt (by omega)]
-        have hR1 : (S.slots.dataPtr 1).toNat ≤
-            (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat := rec.1
-        have hR2 : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat <
-            (S.slots.dataPtr 1).toNat + InsRecOff.size.toNat := rec.2
-        have hRec136 : InsRecOff.size.toNat = 136 := rfl
-        by_cases hj1 : j.val = 1
-        · rw [hj1] at hAdd hR1
-          omega
-        · have hDisj := TxCommitFrame.slotDisjoint (Fin.ne_of_val_ne hj1)
-            (S.nonDup j) (S.nonDup ⟨1, by omega⟩)
-          have hSz1 : (S.slots.acct ⟨1, by omega⟩).data.size = 136 := hRecSz1
-          rcases hDisj with hL | hR
-          · dsimp only at hL
-            omega
-          · dsimp only at hR
-            omega
-      · have hInf0 := (S.slots.slot_info (S.nonDup ⟨0, by omega⟩)).2.1
-        dsimp only at hInf0
-        have hSz168 : InsPoolOff.size.toNat = 168 := rfl
-        have hSz0 : 168 ≤ (S.slots.acct ⟨0, by omega⟩).data.size := by omega
-        have hD0 : (S.slots.dataPtr 0).toNat = (S.slots.slotPtr 0).toNat + 88 := by
-          change (S.slots.slotPtr 0 + ABI.accDataOffset).toNat = _
-          rw [UInt64.toNat_add, h88, Nat.mod_eq_of_lt (by omega)]
-        have hP16 : (S.slots.dataPtr 0 + InsPoolOff.totalShares).toNat =
-            (S.slots.slotPtr 0).toNat + 88 + 16 := by
-          have h16 : InsPoolOff.totalShares.toNat = 16 := rfl
-          rw [UInt64.toNat_add, hD0, h16, Nat.mod_eq_of_lt (by omega)]
-        have hP1 : (S.slots.dataPtr 0 + InsPoolOff.totalShares).toNat ≤
-            (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat := pl.1
-        have hP2 : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat <
-            (S.slots.dataPtr 0 + InsPoolOff.totalShares).toNat + (8 : UInt64).toNat := pl.2
-        have h8 : (8 : UInt64).toNat = 8 := rfl
-        by_cases hj0 : j.val = 0
-        · rw [hj0] at hAdd hP1
-          omega
-        · have hDisj := TxCommitFrame.slotDisjoint (Fin.ne_of_val_ne hj0)
-            (S.nonDup j) (S.nonDup ⟨0, by omega⟩)
-          rcases hDisj with hL | hR
-          · dsimp only at hL
-            omega
-          · dsimp only at hR
-            omega
-  have hPreLen : S.slots.sPre.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
-      UInt64.ofNat (S.slots.acct j).data.size := (S.facts j.val j.isLt).dataLen
-  have hSzLe : (S.slots.acct j).data.size ≤ MAX_PERMITTED_DATA_LENGTH :=
-    S.sizes (ms[j.val]'j.isLt) (List.getElem_mem j.isLt)
-  refine ⟨?_, ?_⟩
-  · rw [hLam8]
-    exact hUV
-  · rw [hVLen, hPreLen]
-    exact UInt64.le_iff_toNat_le.mpr (by
-      have hMax : MAX_ACCOUNT_DATA_LEN.toNat = MAX_PERMITTED_DATA_LENGTH := rfl
-      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega), hMax]
-      exact hSzLe)
-
-private theorem expectedCpiInfosList_mem (v : SvmState) :
-    ∀ (ps : List Ptr) (infosPtr : Ptr) (info : CpiAccountInfo),
-      info ∈ expectedCpiInfosList v infosPtr ps →
-      ∃ p ∈ ps, ∃ q, info = expectedCpiInfo v q p
-  | [], _, _, h => by cases h
-  | p :: ps, infosPtr, info, h => by
-    unfold expectedCpiInfosList at h
-    rcases List.mem_cons.mp h with rfl | h'
-    · exact ⟨p, List.mem_cons_self .., infosPtr, rfl⟩
-    · obtain ⟨p', hp', q, rfl⟩ := expectedCpiInfosList_mem v ps (infosPtr + 56) info h'
-      exact ⟨p', List.mem_cons_of_mem p hp', q, rfl⟩
-
-private theorem wd_self_dataLensValid (u v : SvmState) (inv : CpiInvocation) (infosPtr : Ptr)
-    (ps : List Ptr)
-    (hInfos : inv.infos = expectedCpiInfosList v infosPtr ps)
-    (hInfoSelf : ∀ info ∈ inv.infos, memReadU64 u.mem (info.infoPtr + 16) = info.dataLen)
-    (hOk : ∀ p ∈ ps,
-      memReadU64 u.mem (p + ABI.accLamportsOffset + 8) = v.readU64 (p + ABI.accDataLenOffset) ∧
-      v.readU64 (p + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN) :
-    cpiDataLensValid u.mem u.mem inv (cpiActiveInfos u.mem inv) = true := by
-  refine cpiDataLensValid_active u.mem u.mem inv ?_
-  have hCheckOne : ∀ info ∈ inv.infos,
-      memReadU64 u.mem (info.lamportsPtr + 8) = info.dataLen ∧
-      info.dataLen ≤ MAX_ACCOUNT_DATA_LEN := by
-    intro info hMem
-    rw [hInfos] at hMem
-    obtain ⟨p, hp, _, rfl⟩ := expectedCpiInfosList_mem v ps infosPtr info hMem
-    exact hOk p hp
-  unfold cpiDataLensValid
-  rw [List.all_eq_true]
-  intro info hMem
-  by_cases hSkip : (!cpiMetaAllowsWrite u.mem inv info || !memEq32 u.mem info.ownerPtr inv.progKeyPtr) = true
-  · rw [ite_eq_left hSkip]
-  · rw [ite_eq_right hSkip]
-    obtain ⟨hLamLen, hLeMax⟩ := hCheckOne info hMem
-    have hInfSelf := hInfoSelf info hMem
-    have h1 : (info.dataLen == memReadU64 u.mem (info.lamportsPtr + 8)) = true :=
-      beq_iff_eq.mpr hLamLen.symm
-    have h2 : decide (info.dataLen ≤ MAX_ACCOUNT_DATA_LEN) = true := decide_eq_true hLeMax
-    have h3 : (memReadU64 u.mem (info.infoPtr + 16) == memReadU64 u.mem (info.lamportsPtr + 8)) = true :=
-      beq_iff_eq.mpr (hInfSelf.trans hLamLen.symm)
-    have h4 : decide ((memReadU64 u.mem (info.infoPtr + 16)).toNat ≤
-        info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat) = true := by
-      rw [hInfSelf]
-      exact decide_eq_true (Nat.le_add_right _ _)
-    have h5 : decide (memReadU64 u.mem (info.infoPtr + 16) ≤ MAX_ACCOUNT_DATA_LEN) = true := by
-      rw [hInfSelf]
-      exact h2
-    simp only [h1, h2, h3, h4, h5, Bool.and_self]
-
 /-! ### `WithdrawLive` (`WdLive`): Paying & Zero-Payout LP Exit Liveness Under `CoreAccepts` -/
 
 private theorem wd_after_ok_abstract
     {c : Chain} {pid pool receipt owner dex mkt dest mint vault tok core : Pubkey}
-    {ms : List TxAccMeta} {ix : ByteArray} {cpi : VerifyCpiHandler} {burn : UInt64}
-    (S : LocalTxSetup c ms [owner] ix pid)
+    {ms : List TxAccMeta} {ix : ByteArray} {cpi : VerifyCpiHandler} {linked : List (List UInt8)} {burn : UInt64}
+    (S : LocalTxSetup c ms [owner] ix pid) (hLive : InsLive c ms)
     (hMs : ms = Audit.withdrawMetas pool receipt owner dex mkt dest mint vault tok core)
     (hPool : PoolBound c pid pool core dex mkt mint)
     (hRec : RecBound c pid receipt pool owner)
     (hPosHyp : 0 < insWithdrawPayout c pool receipt mkt burn →
-      (tok = splTokenProgId ∨ tok = splToken2022ProgId) ∧
-      NonExec4 c dex mkt dest vault ∧
-      pdaDerive (insPoolSeedBytes (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind mkt
-          (InsPoolView.readBytes (c.acctOrEmpty pool).data).cooldown
-          (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay
-          (InsPoolView.readBytes (c.acctOrEmpty pool).data).bump) (pubkeyToBytes pid) =
-        pubkeyToBytes pool ∧
-      ConcreteIsOffCurvePda pool ∧
-      CoreAccepts core (poolWithdrawOp (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind)
-        (insWithdrawPayout c pool receipt mkt burn) cpi)
+      WithdrawPayPre c pid pool dex mkt dest mint vault tok core
+        (insWithdrawPayout c pool receipt mkt burn) cpi linked)
     (idx : WithdrawPos → Fin ms.length)
     (hMsLen : ms.length = 10)
     (hIdx : idx .pool = ⟨0, by omega⟩ ∧ idx .receipt = ⟨1, by omega⟩ ∧
@@ -491,8 +287,8 @@ private theorem wd_after_ok_abstract
     (hSpClk : sClk.stackSp = STACK_MEM_HI - 40)
     (hClkAlloc : sClk.txDataAllocated = 0)
     (hClkAbove : ∀ x : Ptr, STACK_MEM_HI.toNat ≤ x.toNat →
-      sClk.mem x = (serializeTxWithCpi c ms [owner] ix pid cpi).mem x)
-    (hClkCfg : CfgEq (serializeTxWithCpi c ms [owner] ix pid cpi) sClk)
+      sClk.mem x = (serializeTxWithLinkedCpi c ms [owner] ix pid cpi linked).mem x)
+    (hClkCfg : CfgEq (serializeTxWithLinkedCpi c ms [owner] ix pid cpi linked) sClk)
     (rd : WithdrawRead) (plan : WithdrawPlan)
     (hPlanPay : plan.payout = insWithdrawPayout c pool receipt mkt burn)
     (hRdBump : rd.bump = byteArrayRead (c.acctOrEmpty pool).data InsPoolOff.bump.toNat)
@@ -500,12 +296,29 @@ private theorem wd_after_ok_abstract
     let mid := Contract.writeWords (S.slots.dataPtr 1)
       (Contract.writeWords (S.slots.dataPtr 0) sClk (withdrawPoolWrites rd c.slot plan).words)
       (withdrawReceiptWrites rd c.slot plan).words
+    let kind := (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind
+    let cashOff := if kind == 0 then MktOff.insurance else MktOff.buffer
+    let totOff := if kind == 0 then DexOff.totalInsurance else DexOff.totalBuffer
+    let pay := insWithdrawPayout c pool receipt mkt burn
     ∃ post, withdrawAfter (poolOf c pool).kind rd c.slot plan (Query.slotCursor S.slots idx) mid =
-      .ok () post := by
-  intro mid
-  let s0 := serializeTxWithCpi c ms [owner] ix pid cpi
+      .ok () post ∧
+      (∀ x : Ptr, (S.slots.slotPtr 0).toNat ≤ x.toNat →
+        x.toNat < (S.slots.slotPtr 0).toNat + 88 + (c.acctOrEmpty pool).data.size → post.mem x = mid.mem x) ∧
+      (∀ x : Ptr, (S.slots.slotPtr 1).toNat ≤ x.toNat →
+        x.toNat < (S.slots.slotPtr 1).toNat + 88 + (c.acctOrEmpty receipt).data.size → post.mem x = mid.mem x) ∧
+      (0 < pay →
+        ∃ m' d' v' dst', (commitTx c ms [owner] post).accts mkt = some m' ∧
+          (commitTx c ms [owner] post).accts dex = some d' ∧
+          (commitTx c ms [owner] post).accts vault = some v' ∧
+          (commitTx c ms [owner] post).accts dest = some dst' ∧
+          dst'.splAmount = (c.acctOrEmpty dest).splAmount + pay ∧
+          v'.splAmount = (c.acctOrEmpty vault).splAmount - pay ∧
+          byteArrayReadU64 m'.data cashOff.toNat = byteArrayReadU64 (c.acctOrEmpty mkt).data cashOff.toNat - pay ∧
+          byteArrayReadU64 d'.data totOff.toNat = byteArrayReadU64 (c.acctOrEmpty dex).data totOff.toNat - pay ∧
+          (Dex.readBytes d'.data).vaultBalance = (Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance - pay) := by
+  intro mid kind cashOff totOff pay
+  let s0 := serializeTxWithLinkedCpi c ms [owner] ix pid cpi linked
   let k := (poolOf c pool).kind
-  let pay := insWithdrawPayout c pool receipt mkt burn
   have hKeys : (ms[0]'(by omega)).key = pool ∧ (ms[1]'(by omega)).key = receipt ∧
       (ms[2]'(by omega)).key = owner ∧ (ms[3]'(by omega)).key = dex ∧
       (ms[4]'(by omega)).key = mkt ∧ (ms[5]'(by omega)).key = dest ∧
@@ -514,7 +327,8 @@ private theorem wd_after_ok_abstract
     subst hMs
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   by_cases hPayPos : pay > 0
-  · obtain ⟨hTok, hNonExec, hPda, hOffCurve, hCoreAcc⟩ := hPosHyp hPayPos
+  · obtain ⟨hTok, hNonExec, hPda, hOffCurve, hInLinked, hCorePre, hCoreAcc⟩ := hPosHyp hPayPos
+    subst hTok
     have hMidSp : mid.stackSp = STACK_MEM_HI - 40 := by
       dsimp only [mid]
       have hWsp (p : Ptr) (st : SvmState) (fs : Contract.Words) :
@@ -617,15 +431,17 @@ private theorem wd_after_ok_abstract
     let b10 : TxSlotBundle c ms [owner] ix pid 10 :=
       ⟨S.bounds, by omega, fun _ => true, fun j _ => S.slots.hNonDup ⟨j.val, by omega⟩ (S.nonDup ⟨j.val, by omega⟩)⟩
     have hValidSt : ValidSerializedInput s0 ACC_MEM_LO (txAccSpecs c ms [owner]) (UInt64.ofNat ix.size) :=
-      S.bounds.valid_input_withCpi pid cpi
+      serializeTxWithLinkedCpi_valid_input_of_bounds c ms [owner] ix pid cpi linked S.bounds
     have h10 : 10 ≤ (txAccSpecs c ms [owner]).length := by
       rw [txAccSpecs_length]
       omega
     have hNd10 : ∀ j (hj : j < 10), ((txAccSpecs c ms [owner])[j]'(by omega)).isDup = false :=
       fun j hj => S.slots.hNonDup ⟨j, by omega⟩ (S.nonDup ⟨j, by omega⟩)
+    have hS0Rd64 : ∀ p : Ptr, s0.readU64 p = S.slots.sPre.readU64 p := fun _ => rfl
     have hPoolLenSt : InsPoolOff.size ≤ s0.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) := by
       have h1 : s0.readU64 (S.slots.slotPtr 0 + ABI.accDataLenOffset) =
-          UInt64.ofNat (S.slots.acct ⟨0, by omega⟩).data.size := (S.facts 0 (by omega)).dataLen
+          UInt64.ofNat (S.slots.acct ⟨0, by omega⟩).data.size :=
+        (hS0Rd64 _).trans (S.facts 0 (by omega)).dataLen
       have hLt : (S.slots.acct ⟨0, by omega⟩).data.size < 2 ^ 64 := by
         have hSz := S.sizes (ms[0]'(by omega)) (List.getElem_mem (by omega))
         change (S.slots.acct ⟨0, by omega⟩).data.size ≤ MAX_PERMITTED_DATA_LENGTH at hSz
@@ -635,14 +451,15 @@ private theorem wd_after_ok_abstract
       exact hPoolSz0
     have hRecLenSt : s0.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) = InsRecOff.size := by
       have h1 : s0.readU64 (S.slots.slotPtr 1 + ABI.accDataLenOffset) =
-          UInt64.ofNat (S.slots.acct ⟨1, by omega⟩).data.size := (S.facts 1 (by omega)).dataLen
+          UInt64.ofNat (S.slots.acct ⟨1, by omega⟩).data.size :=
+        (hS0Rd64 _).trans (S.facts 1 (by omega)).dataLen
       rw [h1, hRecSz1]
       rfl
     have hPoolReg := CpiSlotEffect.record hValidSt (Nat.lt_of_lt_of_le (by decide : 0 < 10) h10)
       (hNd10 0 (by decide)) hPoolLenSt
     have hRecReg := CpiSlotEffect.record hValidSt (Nat.lt_of_lt_of_le (by decide : 1 < 10) h10)
       (hNd10 1 (by decide)) (UInt64.le_of_eq hRecLenSt.symm)
-    have hTxInv : TxInv c ms [owner] ix pid cpi [] v := by
+    have hTxInv : TxInv c ms [owner] ix pid cpi linked v := by
       refine ⟨S.bounds, hVRoom.2, hCfgSV, ?_⟩
       intro q hdr
       refine hFrameSV q fun bad => ?_
@@ -765,37 +582,18 @@ private theorem wd_after_ok_abstract
       exact hRdBump
     let L := withdrawLayout v.stackSp (S.slots.slotPtr 3) (S.slots.slotPtr 4) (S.slots.slotPtr 0)
       (S.slots.slotPtr 5) (S.slots.slotPtr 6) (S.slots.slotPtr 7) (S.slots.slotPtr 8)
-    have hAdmitted : ∀ u, u.txDataAllocated = v.txDataAllocated →
-        CpiInvokeSpec v u L.call (S.slots.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩ L.entries L.views →
-        memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp k] ++ u64ToLeBytes pay →
-        Admitted v u L.call := by
-      intro u _ wire bytes
-      unfold Admitted
-      intro inv priv
+    have hCallCore := fun u (wire : CpiInvokeSpec v u L.call (S.slots.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩
+        L.entries L.views)
+        (bytes : memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp k] ++ u64ToLeBytes pay)
+        (priv : cpiPrivilegesValid u.mem (L.call.inv u) = true) => by
+      let inv := L.call.inv u
       have hProgKey : memReadPubkey u.mem inv.progKeyPtr = core :=
         (wire.programKey_inAccMem (hHeaders 9 (by decide)) hVRoom.2).trans hCoreKeyV
       obtain ⟨hOpByte, hAmtWord⟩ := amount_packet bytes
-      have hInfLen : inv.infos.length = 7 := by
-        rw [wire.infos]
-        rfl
-      have hDecLen : ∀ (m : UInt64 → UInt8) (p : Ptr) (n : Nat),
-          (decodeCpiMetas m p n).length = n := by
-        intro m p n
-        induction n generalizing p with
-        | zero => rfl
-        | succ n ih =>
-          unfold decodeCpiMetas
-          simp [ih]
-      have hMetLen : inv.metasLen = 7 := by
-        have hL := congrArg List.length wire.metas
-        rw [hDecLen] at hL
-        have hExp : (expectedCpiMetasList L.entries).length = 7 := rfl
-        rw [hExp] at hL
-        exact UInt64.toNat_inj.mp hL
       have hInfoSelf : ∀ info ∈ inv.infos, memReadU64 u.mem (info.infoPtr + 16) = info.dataLen :=
-        decodeCpiInfos_self_len u.mem L.call.infosLen.toNat L.call.infosPtr
+        wd_decodeCpiInfos_self_len u.mem L.call.infosLen.toNat L.call.infosPtr
+      have hSlotOk := wd_slot_dataLen_ok S v u (by omega) hRecSz1 hPoolSz0 hVRoom.2 wire.above hFrameSV
       have hSelfLens : cpiDataLensValid u.mem u.mem inv (cpiActiveInfos u.mem inv) = true := by
-        have hSlotOk := wd_slot_dataLen_ok S v u (by omega) hRecSz1 hPoolSz0 hVRoom.2 wire.above hFrameSV
         refine wd_self_dataLensValid u v inv L.call.infosPtr
           [S.slots.slotPtr 3, S.slots.slotPtr 4, S.slots.slotPtr 0,
            S.slots.slotPtr 5, S.slots.slotPtr 6, S.slots.slotPtr 7, S.slots.slotPtr 8]
@@ -803,15 +601,24 @@ private theorem wd_after_ok_abstract
         intro p hp
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
         rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        · exact hSlotOk ⟨3, by omega⟩
-        · exact hSlotOk ⟨4, by omega⟩
-        · exact hSlotOk ⟨0, by omega⟩
-        · exact hSlotOk ⟨5, by omega⟩
-        · exact hSlotOk ⟨6, by omega⟩
-        · exact hSlotOk ⟨7, by omega⟩
-        · exact hSlotOk ⟨8, by omega⟩
-      obtain ⟨hRc0, hLens, hComOk, hInc⟩ := hCoreAcc u.mem inv hProgKey wire.dataLen hOpByte hAmtWord
-        hInfLen hMetLen priv hSelfLens hInfoSelf
+        · exact ⟨(hSlotOk ⟨3, by omega⟩).1, (hSlotOk ⟨3, by omega⟩).2.1⟩
+        · exact ⟨(hSlotOk ⟨4, by omega⟩).1, (hSlotOk ⟨4, by omega⟩).2.1⟩
+        · exact ⟨(hSlotOk ⟨0, by omega⟩).1, (hSlotOk ⟨0, by omega⟩).2.1⟩
+        · exact ⟨(hSlotOk ⟨5, by omega⟩).1, (hSlotOk ⟨5, by omega⟩).2.1⟩
+        · exact ⟨(hSlotOk ⟨6, by omega⟩).1, (hSlotOk ⟨6, by omega⟩).2.1⟩
+        · exact ⟨(hSlotOk ⟨7, by omega⟩).1, (hSlotOk ⟨7, by omega⟩).2.1⟩
+        · exact ⟨(hSlotOk ⟨8, by omega⟩).1, (hSlotOk ⟨8, by omega⟩).2.1⟩
+      exact wd_cpi_core_accepts_call S hMs hPool hRec hPayPos hCorePre hCoreAcc hVRoom.2 hFrameSV wire
+        hProgKey hOpByte hAmtWord priv hSelfLens hInfoSelf
+        (fun j => ⟨(hSlotOk j).1, (hSlotOk j).2.1⟩)
+    have hAdmitted : ∀ u, u.txDataAllocated = v.txDataAllocated →
+        CpiInvokeSpec v u L.call (S.slots.slotPtr 9) ⟨v.stackSp - 736 + 544, 9⟩ L.entries L.views →
+        memReadBytes u.mem (L.call.inv u).dataPtr 9 = [poolWithdrawOp k] ++ u64ToLeBytes pay →
+        Admitted v u L.call := by
+      intro u _ wire bytes
+      unfold Admitted
+      intro inv priv
+      obtain ⟨hRc0, hLens, hComOk, hInc, -, -, -, -, -⟩ := hCallCore u wire bytes priv
       have hCpiEq : v.cpiHandler = cpi := hTxInv.cfg.handler
       have hTx0 : v.txDataAllocated = 0 := by
         have hWtx (p : Ptr) (st : SvmState) (fs : Contract.Words) :
@@ -834,20 +641,20 @@ private theorem wd_after_ok_abstract
     have hWr3 : metaIsWritable ms (b10.key 3) = true := by
       change metaIsWritable ms (ms[3]'(by omega)).key = true
       rw [hKeys.2.2.2.1, hMs]
-      simp [Audit.withdrawMetas, metaIsWritable]
+      simp [Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
     have hWr4 : metaIsWritable ms (b10.key 4) = true := by
       change metaIsWritable ms (ms[4]'(by omega)).key = true
       rw [hKeys.2.2.2.2.1, hMs]
-      simp [Audit.withdrawMetas, metaIsWritable]
+      simp [Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
     have hWr5 : metaIsWritable ms (b10.key 5) = true := by
       change metaIsWritable ms (ms[5]'(by omega)).key = true
       rw [hKeys.2.2.2.2.2.1, hMs]
-      simp [Audit.withdrawMetas, metaIsWritable]
+      simp [Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
     have hWr7 : metaIsWritable ms (b10.key 7) = true := by
       change metaIsWritable ms (ms[7]'(by omega)).key = true
       rw [hKeys.2.2.2.2.2.2.2.1, hMs]
-      simp [Audit.withdrawMetas, metaIsWritable]
-    obtain ⟨u, t, hCpiOk, -, -, -⟩ := cpiWithdrawInsurance_exists
+      simp [Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
+    obtain ⟨u, t, hCpiOk, hSpec, hBytes, hULinked⟩ := cpiWithdrawInsurance_exists
       (percProg := S.slots.slotPtr 9) (amount := pay) (op := poolWithdrawOp k)
       hVTab (hVRoom.mono (by decide)) (UInt64.lt_iff_toNat_lt.mpr hVRoom.1)
       hMems hCaller hDistinct
@@ -859,27 +666,146 @@ private theorem wd_after_ok_abstract
         rw [hTxInv.cfg.caller]
         rfl)
       hPdaV (hPoolKeyV.symm ▸ hOffCurve) (hTxInv.cfg.untracked rfl) hAdmitted
-    obtain ⟨post, hLog, -⟩ := Contract.logged EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins t
-    refine ⟨post, ?_⟩
-    unfold withdrawAfter
-    rw [hPlanPay, ite_eq_left hPayPos]
-    have hSlotEq : ∀ q, (Query.slotCursor S.slots idx).slot q = S.slots.slotPtr (idx q).val := fun _ => rfl
-    simp only [hSlotEq, congrArg Fin.val hIdx.1, congrArg Fin.val hIdx.2.2.2.1,
-      congrArg Fin.val hIdx.2.2.2.2.1, congrArg Fin.val hIdx.2.2.2.2.2.1,
-      congrArg Fin.val hIdx.2.2.2.2.2.2.1, congrArg Fin.val hIdx.2.2.2.2.2.2.2.1,
-      congrArg Fin.val hIdx.2.2.2.2.2.2.2.2.1, congrArg Fin.val hIdx.2.2.2.2.2.2.2.2.2]
-    unfold wdStage at hStage
-    refine (hStage _).trans ?_
-    change (do
-      cpiWithdrawInsurance (S.slots.slotPtr 9) v.stackSp pay (keyPtr (S.slots.slotPtr 4))
-        (S.slots.dataPtr 0 + InsPoolOff.cooldownSlots)
-        (S.slots.dataPtr 0 + InsPoolOff.withdrawDelaySlots)
-        rd.bump (poolWithdrawOp k) (poolTag k)
-      log64 EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins) v = _
-    rw [hBumpEq]
-    exact (bind_ok hCpiOk).trans hLog.run
-  · obtain ⟨post, hLog, -⟩ := Contract.logged EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins mid
-    refine ⟨post, ?_⟩
+    obtain ⟨post, hLog, hPostMem⟩ := Contract.logged EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins t
+    obtain ⟨-, -, -, -, hBalDst, hBalV, hBalMkt, hBalDex, hDexVault⟩ :=
+      hCallCore u hSpec.wire hBytes hSpec.ok.privileges
+    have hPropEq : proposal L.call u = (cpi u.mem (L.call.inv u)).2 := by
+      have h1 := hSpec.ok.success
+      rw [hSpec.wire.handler, hTxInv.cfg.handler] at h1
+      exact (congrArg Prod.snd h1).symm
+    have hProgKeyU : memReadPubkey u.mem (L.call.inv u).progKeyPtr = core :=
+      (hSpec.wire.programKey_inAccMem (hHeaders 9 (by decide)) hVRoom.2).trans hCoreKeyV
+    have hUL : pubkeyToBytes core ∈ u.linkedCalleeProgs := by
+      rw [hULinked, hTxInv.cfg.linked]
+      exact hInLinked
+    have hCom : cpiModeOf u (L.call.inv u) = .committed := by
+      simp [cpiModeOf, (memReadBytes_32_eq_pubkeyToBytes_mem ..).trans (congrArg pubkeyToBytes hProgKeyU), hUL]
+    have hKeysV : ∀ j : Fin ms.length, accKey v (S.slots.slotPtr j.val) = (ms[j.val]'j.isLt).key := fun j =>
+      CpiFunding.callerKey b10 hTxInv (i := ⟨j.val, by omega⟩) rfl
+    have hSlotOkU := wd_slot_dataLen_ok S v u (by omega) hRecSz1 hPoolSz0 hVRoom.2 hSpec.wire.above hFrameSV
+    have hLensV : ∀ j : Fin ms.length,
+        v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) = UInt64.ofNat (S.slots.acct j).data.size :=
+      fun j => (hSlotOkU j).2.2
+    have hPres01 := wd_cpi_preserve_01_mem S hMs hVRoom.2 hMems
+      (fun x hx => hVStack x fun h => h.elim (fun h1 => Nat.not_lt_of_ge hx h1) False.elim)
+      hPostMem hSpec hKeysV hLensV
+    have hResKeys :
+        resolveKey (cpiInfoKey v.mem) (expectedCpiInfosList v L.call.infosPtr L.views)
+          (accKey v (S.slots.slotPtr 3)) = some (expectedCpiInfo v L.call.infosPtr (S.slots.slotPtr 3)) ∧
+        resolveKey (cpiInfoKey v.mem) (expectedCpiInfosList v L.call.infosPtr L.views)
+          (accKey v (S.slots.slotPtr 4)) = some (expectedCpiInfo v (L.call.infosPtr + 56) (S.slots.slotPtr 4)) ∧
+        resolveKey (cpiInfoKey v.mem) (expectedCpiInfosList v L.call.infosPtr L.views)
+          (accKey v (S.slots.slotPtr 5)) =
+          some (expectedCpiInfo v (L.call.infosPtr + 56 + 56 + 56) (S.slots.slotPtr 5)) ∧
+        resolveKey (cpiInfoKey v.mem) (expectedCpiInfosList v L.call.infosPtr L.views)
+          (accKey v (S.slots.slotPtr 7)) =
+          some (expectedCpiInfo v (L.call.infosPtr + 56 + 56 + 56 + 56 + 56) (S.slots.slotPtr 7)) := by
+      have hNd := hDistinct
+      simp only [views7, List.map_cons, List.map_nil, List.nodup_cons, List.mem_cons,
+        List.not_mem_nil, or_false, not_or] at hNd
+      obtain ⟨⟨h34, h30, h35, _, h37, _⟩, ⟨_, h45, _, h47, _⟩, ⟨h05, _, h07, _⟩,
+        ⟨_, h57, _⟩, ⟨h67, _⟩, _⟩ := hNd
+      have hBne (a b : Pubkey) (h : a ≠ b) :
+          (@BEq.beq Pubkey instBEqOfDecidableEq a b) = false :=
+        @beq_false_of_ne Pubkey instBEqOfDecidableEq _ _ _ h
+      have hBself (a : Pubkey) :
+          (@BEq.beq Pubkey instBEqOfDecidableEq a a) = true :=
+        @beq_self_eq_true Pubkey instBEqOfDecidableEq _ _
+      have hInfoK (p : Ptr) (a : AccountView) : cpiInfoKey v.mem (expectedCpiInfo v p a) = accKey v a := rfl
+      refine ⟨?_, ?_, ?_, ?_⟩
+      · simp only [resolveKey, expectedCpiInfosList, L, withdrawLayout, metasFirstLayout,
+          List.find?, hInfoK, hBself]
+      · simp only [resolveKey, expectedCpiInfosList, L, withdrawLayout, metasFirstLayout,
+          List.find?, hInfoK, hBne _ _ h34, hBself]
+      · simp only [resolveKey, expectedCpiInfosList, L, withdrawLayout, metasFirstLayout,
+          List.find?, hInfoK, hBne _ _ h35, hBne _ _ h45, hBne _ _ h05, hBself]
+      · simp only [resolveKey, expectedCpiInfosList, L, withdrawLayout, metasFirstLayout,
+          List.find?, hInfoK, hBne _ _ h37, hBne _ _ h47, hBne _ _ h07, hBne _ _ h57, hBne _ _ h67, hBself]
+    have hSzEqOf (j : Fin ms.length) (k : Pubkey) (sz : UInt64) (hKj : (ms[j.val]'j.isLt).key = k)
+        (hSz : (c.acctOrEmpty k).data.size = sz.toNat) :
+        v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) = sz := by
+      rw [hLensV j]
+      change UInt64.ofNat (c.acctOrEmpty (ms[j.val]'j.isLt).key).data.size = sz
+      rw [hKj, hSz, UInt64.ofNat_toNat]
+    obtain ⟨_, _, hDexSz, _, _, _, _, _, _, hMktSz, _, _, _, _, hSpl, _, _⟩ := hCorePre
+    have hDstSz : (c.acctOrEmpty dest).data.size = (165 : UInt64).toNat := hSpl.dstSize
+    have hVSz : (c.acctOrEmpty vault).data.size = (165 : UInt64).toNat := hSpl.srcSize
+    have hDstCommit := wd_cpi_committed_bal_commit S ⟨5, by omega⟩ hSpec hCom hPostMem hVRoom.2 hMems
+      (by simp [withdrawLayout, metasFirstLayout]) (i := 3) (w := 1) (sg8 := 0) rfl
+      hResKeys.2.2.1 (by decide) hWr5 (hWrSlot 5 hWr5)
+      (hSzEqOf ⟨5, by omega⟩ dest 165 hKeys.2.2.2.2.2.1 hDstSz)
+      (by decide) (hPropEq.symm ▸ hBalDst)
+      (wd_acct_lam_nz hLive (hKeys.2.2.2.2.2.1 ▸ hWr5) (by
+        rw [hDstSz]
+        decide)) (by decide)
+    have hVCommit := wd_cpi_committed_bal_commit S ⟨7, by omega⟩ hSpec hCom hPostMem hVRoom.2 hMems
+      (by simp [withdrawLayout, metasFirstLayout]) (i := 5) (w := 1) (sg8 := 0) rfl
+      hResKeys.2.2.2 (by decide) hWr7 (hWrSlot 7 hWr7)
+      (hSzEqOf ⟨7, by omega⟩ vault 165 hKeys.2.2.2.2.2.2.2.1 hVSz)
+      (by decide) (hPropEq.symm ▸ hBalV)
+      (wd_acct_lam_nz hLive (hKeys.2.2.2.2.2.2.2.1 ▸ hWr7) (by
+        rw [hVSz]
+        decide)) (by decide)
+    have hMktOffFit : cashOff.toNat + 8 ≤ Market.size.toNat := by
+      dsimp only [cashOff]
+      cases (kind == 0)
+      · decide
+      · decide
+    have hMktCommit := wd_cpi_committed_bal_commit S ⟨4, by omega⟩ hSpec hCom hPostMem hVRoom.2 hMems
+      (by simp [withdrawLayout, metasFirstLayout]) (i := 1) (w := 1) (sg8 := 0) rfl
+      hResKeys.2.1 (by decide) hWr4 (hWrSlot 4 hWr4)
+      (hSzEqOf ⟨4, by omega⟩ mkt Market.size hKeys.2.2.2.2.1 hMktSz)
+      (by decide) (hPropEq.symm ▸ hBalMkt)
+      (wd_acct_lam_nz hLive (hKeys.2.2.2.2.1 ▸ hWr4) (by
+        rw [hMktSz]
+        decide)) hMktOffFit
+    have hDexOffFit : totOff.toNat + 8 ≤ Dex.size.toNat := by
+      dsimp only [totOff]
+      cases (kind == 0)
+      · decide
+      · decide
+    have hDexCommit := wd_cpi_committed_bal_commit S ⟨3, by omega⟩ hSpec hCom hPostMem hVRoom.2 hMems
+      (by simp [withdrawLayout, metasFirstLayout]) (i := 0) (w := 1) (sg8 := 0) rfl
+      hResKeys.1 (by decide) hWr3 (hWrSlot 3 hWr3)
+      (hSzEqOf ⟨3, by omega⟩ dex Dex.size hKeys.2.2.2.1 hDexSz)
+      (by decide) (hPropEq.symm ▸ hBalDex)
+      (wd_acct_lam_nz hLive (hKeys.2.2.2.1 ▸ hWr3) (by
+        rw [hDexSz]
+        decide)) hDexOffFit
+    refine ⟨post, ?_, hPres01.1, hPres01.2, ?_⟩
+    · unfold withdrawAfter
+      rw [hPlanPay, ite_eq_left hPayPos]
+      have hSlotEq : ∀ q, (Query.slotCursor S.slots idx).slot q = S.slots.slotPtr (idx q).val := fun _ => rfl
+      simp only [hSlotEq, congrArg Fin.val hIdx.1, congrArg Fin.val hIdx.2.2.2.1,
+        congrArg Fin.val hIdx.2.2.2.2.1, congrArg Fin.val hIdx.2.2.2.2.2.1,
+        congrArg Fin.val hIdx.2.2.2.2.2.2.1, congrArg Fin.val hIdx.2.2.2.2.2.2.2.1,
+        congrArg Fin.val hIdx.2.2.2.2.2.2.2.2.1, congrArg Fin.val hIdx.2.2.2.2.2.2.2.2.2]
+      unfold wdStage at hStage
+      refine (hStage _).trans ?_
+      change (do
+        cpiWithdrawInsurance (S.slots.slotPtr 9) v.stackSp pay (keyPtr (S.slots.slotPtr 4))
+          (S.slots.dataPtr 0 + InsPoolOff.cooldownSlots)
+          (S.slots.dataPtr 0 + InsPoolOff.withdrawDelaySlots)
+          rd.bump (poolWithdrawOp k) (poolTag k)
+        log64 EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins) v = _
+      rw [hBumpEq]
+      exact (bind_ok hCpiOk).trans hLog.run
+    · intro _
+      obtain ⟨dst', hDstEq, _, hDstAmt, _⟩ := hDstCommit
+      obtain ⟨v', hVEq, _, hVAmt, _⟩ := hVCommit
+      obtain ⟨m', hMEq, _, hMCash, _⟩ := hMktCommit
+      obtain ⟨d', hDEq, _, hDTot, hDAll⟩ := hDexCommit
+      rw [hKeys.2.2.2.2.2.1] at hDstEq
+      rw [hKeys.2.2.2.2.2.2.2.1] at hVEq
+      rw [hKeys.2.2.2.2.1] at hMEq
+      rw [hKeys.2.2.2.1] at hDEq
+      refine ⟨m', d', v', dst', hMEq, hDEq, hVEq, hDstEq, hDstAmt, hVAmt, hMCash, hDTot, ?_⟩
+      refine hDAll DexOff.vaultBalance ((Dex.readBytes (c.acctOrEmpty dex).data).vaultBalance - pay)
+        (by decide) ?_
+      exact (congrArg (fun m => memReadU64 m (S.slots.dataPtr 3 + DexOff.vaultBalance)) hPropEq).trans hDexVault
+  · obtain ⟨post, hLog, hPostMem⟩ := Contract.logged EVT_INS_WITHDRAW rd.burn pay plan.newTotSh rd.ins mid
+    refine ⟨post, ?_, fun x _ _ => congrFun hPostMem x, fun x _ _ => congrFun hPostMem x,
+      fun h => absurd h hPayPos⟩
     unfold withdrawAfter
     rw [hPlanPay, ite_eq_right hPayPos]
     exact hLog.run
@@ -904,7 +830,7 @@ private theorem wd_clock_cfg {s s' : SvmState} {slot : UInt64}
       exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem withdraw_live : WithdrawLive := by
-  intro c pid pool receipt owner dex mkt dest mint vault tok core burn cpi
+  intro c pid pool receipt owner dex mkt dest mint vault tok core burn cpi linked
   dsimp only
   intro S hLive hPool hRec hBurnPos hBurnLe hShLe hCd hDel hPosHyp
   let ms := Audit.withdrawMetas pool receipt owner dex mkt dest mint vault tok core
@@ -919,7 +845,7 @@ theorem withdraw_live : WithdrawLive := by
     StrictInput.Prefix.ofLocal 10 S
   have hPoolNeRec : pool ≠ receipt := by
     have hNd := S.keys
-    simp only [Audit.withdrawMetas, List.map_cons, List.nodup_cons, List.mem_cons] at hNd
+    simp only [Audit.withdrawMetas, Audit.depositMetas, List.map_cons, List.nodup_cons, List.mem_cons] at hNd
     exact fun h => hNd.1 (.inl h)
   have hTotPos : 0 < (poolOf c pool).totalShares := by
     have h1 := UInt64.lt_iff_toNat_lt.mp hBurnPos
@@ -938,8 +864,8 @@ theorem withdraw_live : WithdrawLive := by
       ?_, hShLe, hTotPos, hCd, ?_⟩,
       hPoolNeRec, ?_, ?_, ?_⟩
     · omega
-    · simp [ms, Audit.withdrawMetas, metaIsWritable]
-    · simp [ms, Audit.withdrawMetas, metaIsWritable]
+    · simp [ms, Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
+    · simp [ms, Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
     · simp
     · change 0 < byteArrayReadU64 ix 1
       rw [hIxBurn]
@@ -958,10 +884,10 @@ theorem withdraw_live : WithdrawLive := by
       exact hB
     · intro hP
       have hP' : 0 < insWithdrawPayout c pool receipt mkt burn := hPayEq ▸ hP
-      obtain ⟨hTok, -, -, -, -⟩ := hPosHyp hP'
-      refine ⟨?_, ?_, ?_, ?_, hTok⟩
-      all_goals simp [ms, Audit.withdrawMetas, metaIsWritable]
-  let s0 := serializeTxWithCpi c ms [owner] ix pid cpi
+      obtain ⟨hTok, -, -, -, -, -, -⟩ := hPosHyp hP'
+      refine ⟨?_, ?_, ?_, ?_, Or.inl hTok⟩
+      all_goals simp [ms, Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
+  let s0 := serializeTxWithLinkedCpi c ms [owner] ix pid cpi linked
   let k := (poolOf c pool).kind
   have hMsLen : ms.length = 10 := rfl
   have hIdxProps : withdrawIndex {} .pool = ⟨0, by omega⟩ ∧
@@ -975,7 +901,7 @@ theorem withdraw_live : WithdrawLive := by
       withdrawIndex {} .token = ⟨8, by omega⟩ ∧
       withdrawIndex {} .core = ⟨9, by omega⟩ :=
     ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  have hDisp := wd_dispatch_to_action (ms := ms) (cpi := cpi) S (by omega)
+  have hDisp := wd_dispatch_to_action (ms := ms) (cpi := cpi) (linked := linked) S (by omega)
     (hIxSz.symm ▸ (by decide : 0 < 9)) hTag
     hPool.2.1 (withdrawIndex {}) hIdxProps
   have hClk := (fwd_clock_of InsuranceModule.getClockSlot) s0
@@ -991,41 +917,77 @@ theorem withdraw_live : WithdrawLive := by
     fun q => S10.full (withdrawIndex {} q) (by
       cases q
       all_goals simp [withdrawIndex])
-  obtain ⟨hToMid, _⟩ := (withdrawAction k).run_to_mid_state
+  obtain ⟨hToMid, hMidEnc⟩ := (withdrawAction k).run_to_mid_state
     (withdraw_layout k) (withdraw_bounded k) S10.slots (withdrawIndex {})
     hFull10 (st := s0) rfl c.slot hTime hEv
   have hSafe := (withdraw_layout k) (Query.inputs c ms [owner] ix pid (withdrawIndex {}))
     c.slot rd plan _ _ hEv
   have hClkFr := dep_getClockSlot_frame (s := s0) rfl hTime.run
   have hClkCfg := wd_clock_cfg hTime.run
-  have hOk : insCpiOk c pid ms [owner] ix cpi = true := by
-    obtain ⟨post, hAfter⟩ := wd_after_ok_abstract S rfl hPool hRec hPosHyp
-      (withdrawIndex {}) hMsLen hIdxProps hClkFr.1 hClkCfg.2 hClkFr.2 hClkCfg.1 rd plan hPayEq rfl
-      (fun kv hM => by
-        have h := hSafe.2.2.2.2.2.2 kv hM
-        change kv.1.toNat + 8 ≤ (c.acctOrEmpty receipt).data.size at h
-        rw [hRec.2.1] at h
-        exact h)
-    have hRun : InsuranceModule.dispatch ACC_MEM_LO s0 = .ok () post :=
-      (hDisp.trans hToMid).trans hAfter
-    unfold insCpiOk Contract.succeeded
-    rw [show InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms [owner] ix pid cpi) =
-      .ok () post from hRun]
-  refine ⟨hOk, ?_⟩
-  obtain ⟨p1, r1, o1, d1, m1, ds1, mi1, v1, t1, co1, rs1, p', r', hMsEq', _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, hPoolPost, hRecPost, hPoolV, hRecV, _⟩ :=
-    withdraw_cash_only_and_bounds c pid ms [owner] ix cpi S hLive
-      (hIxSz.symm ▸ (by decide : 0 < 9)) hTag hOk
-  have hP1 : p1 = ⟨pool, true⟩ := by
-    have := congrArg (fun l => l[0]?) hMsEq'
-    simpa [ms, Audit.withdrawMetas] using this.symm
-  have hR1 : r1 = ⟨receipt, true⟩ := by
-    have := congrArg (fun l => l[1]?) hMsEq'
-    simpa [ms, Audit.withdrawMetas] using this.symm
-  subst hP1
-  subst hR1
-  rw [hIxBurn] at hPoolV hRecV
-  exact ⟨p', r', hPoolPost, hRecPost, hPoolV, hRecV⟩
+  obtain ⟨post, hAfter, hPres0, hPres1, hSettle4⟩ := wd_after_ok_abstract S hLive rfl hPool hRec hPosHyp
+    (withdrawIndex {}) hMsLen hIdxProps hClkFr.1 hClkCfg.2 hClkFr.2 hClkCfg.1 rd plan hPayEq rfl
+    (fun kv hM => by
+      have h := hSafe.2.2.2.2.2.2 kv hM
+      change kv.1.toNat + 8 ≤ (c.acctOrEmpty receipt).data.size at h
+      rw [hRec.2.1] at h
+      exact h)
+  have hRun : InsuranceModule.dispatch ACC_MEM_LO s0 = .ok () post :=
+    (hDisp.trans hToMid).trans hAfter
+  have hOk : insCpiOkL c pid ms [owner] ix cpi linked = true := by
+    unfold insCpiOkL Contract.succeeded
+    change Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO s0) = true
+    rw [hRun]
+    rfl
+  have hPostChain : (runInsCpiL c pid ms [owner] ix cpi linked).accts = (commitTx c ms [owner] post).accts := by
+    unfold runInsCpiL
+    dsimp only
+    rw [show InsuranceModule.dispatch ACC_MEM_LO
+      { serializeTxWithCpi c ms [owner] ix pid cpi with linkedCalleeProgs := linked } = .ok () post from hRun]
+  have hTotEq : plan.newTotSh =
+      (withdrawnPool burn (InsPoolView.readBytes (c.acctOrEmpty pool).data)).totalShares := by
+    dsimp only [plan, withdrawPlanOf, mkWithdrawPlan, withdrawReadOf, withdrawnPool]
+    change (poolOf c pool).totalShares - byteArrayReadU64 ix 1 = _
+    rw [hIxBurn]
+    rfl
+  have hRecEq :
+      { InsReceiptView.readBytes (c.acctOrEmpty receipt).data with
+        shares := plan.newRecSh, minShares := plan.newMin, pending := plan.newPending,
+        requestSlot := plan.newReqSlot, unlock := plan.newUnlock, exitCap := plan.newCap } =
+      withdrawnReceipt (InsPoolView.readBytes (c.acctOrEmpty pool).data) burn
+        (InsReceiptView.readBytes (c.acctOrEmpty receipt).data) := by
+    by_cases hd : (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay > 0
+    · simp only [plan, withdrawPlanOf, mkWithdrawPlan, withdrawReadOf, withdrawCapLimit,
+        withdrawnReceipt, wd_floorMulDiv_eq', ixReq, UInt64.reduceToNat]
+      have hd' : (poolOf c pool).delay > 0 := hd
+      simp only [hd, hd', hIxBurn, ↓reduceIte]
+      rfl
+    · simp only [plan, withdrawPlanOf, mkWithdrawPlan, withdrawReadOf, withdrawCapLimit,
+        withdrawnReceipt, wd_floorMulDiv_eq', ixReq, UInt64.reduceToNat]
+      have hd' : ¬ ((poolOf c pool).delay > 0) := hd
+      simp only [hd, hd', hIxBurn, ↓reduceIte]
+      rfl
+  have hMidEnc' : Contract.Encodes c ⟨pid, ms, [owner]⟩
+      (((Contract.words pool (withdrawPoolWrites rd c.slot plan).words).seq
+        (Contract.words receipt (withdrawReceiptWrites rd c.slot plan).words)).apply c.acctOrEmpty)
+      (Contract.writeWords (S.slots.dataPtr 1)
+        (Contract.writeWords (S.slots.dataPtr 0)
+          (LeanSVM.Compiler.SourceSimulation.stepState (InsuranceModule.getClockSlot s0))
+          (withdrawPoolWrites rd c.slot plan).words)
+        (withdrawReceiptWrites rd c.slot plan).words) := by
+    unfold Query.CpiUpdate2.localModel at hMidEnc
+    rw [hEv] at hMidEnc
+    exact hMidEnc
+  have hSlot01 := wd_commit_slot01_of_mid S hLive (by
+      rw [hMsLen]
+      decide) rfl rfl
+    (by simp [Audit.withdrawMetas, Audit.depositMetas, metaIsWritable])
+    (by simp [Audit.withdrawMetas, Audit.depositMetas, metaIsWritable])
+    hPoolNeRec hPool.2.1 hRec.2.1 hTotEq hRecEq hMidEnc' hPres0 hPres1
+  refine ⟨hOk, ?_, ?_⟩
+  · rw [hPostChain]
+    exact hSlot01
+  · rw [hPostChain]
+    exact hSettle4
 
 end Percolator.Insurance.Proofs
 

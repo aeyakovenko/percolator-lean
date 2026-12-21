@@ -94,7 +94,7 @@ private theorem wd_patch4_recView {bs : ByteArray} {nPend nReq nUnl nCap : UInt6
     kernel never unfolds `runIns` while checking `withdraw_live` on `{ c1 with slot := slot2 }`. -/
 private theorem delayed_exit_step2
     {c c1 : Chain} {pid pool receipt owner dex mkt dest mint vault tok core : Pubkey}
-    {reqShares slot2 : UInt64} {cpi : VerifyCpiHandler}
+    {reqShares slot2 : UInt64} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
     (SWd : LocalTxSetup c (Audit.withdrawMetas pool receipt owner dex mkt dest mint vault tok core)
       [owner] (Audit.withdrawIx reqShares) pid)
     (hLiveWd : InsLive c (Audit.withdrawMetas pool receipt owner dex mkt dest mint vault tok core))
@@ -116,28 +116,17 @@ private theorem delayed_exit_step2
     (hRec1View : InsReceiptView.readBytes (c1.acctOrEmpty receipt).data =
       requestedReceipt c pool mkt reqShares (InsReceiptView.readBytes (c.acctOrEmpty receipt).data))
     (hPosHyp : 0 < insWithdrawPayout { c1 with slot := slot2 } pool receipt mkt reqShares →
-      (tok = splTokenProgId ∨ tok = splToken2022ProgId) ∧
-      NonExec4 c dex mkt dest vault ∧
-      pdaDerive (insPoolSeedBytes (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind mkt
-          (InsPoolView.readBytes (c.acctOrEmpty pool).data).cooldown
-          (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay
-          (InsPoolView.readBytes (c.acctOrEmpty pool).data).bump) (pubkeyToBytes pid) =
-        pubkeyToBytes pool ∧
-      ConcreteIsOffCurvePda pool ∧
-      CoreAccepts core (poolWithdrawOp (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind)
-        (insWithdrawPayout { c1 with slot := slot2 } pool receipt mkt reqShares) cpi) :
+      WithdrawPayPre { c1 with slot := slot2 } pid pool dex mkt dest mint vault tok core
+        (insWithdrawPayout { c1 with slot := slot2 } pool receipt mkt reqShares) cpi linked) :
     let wdMs := Audit.withdrawMetas pool receipt owner dex mkt dest mint vault tok core
     let wdIx := Audit.withdrawIx reqShares
     let c2 := { c1 with slot := slot2 }
-    insCpiOk c2 pid wdMs [owner] wdIx cpi = true ∧
-    ∃ p' r',
-      (runInsCpi c2 pid wdMs [owner] wdIx cpi).accts pool = some p' ∧
-      (runInsCpi c2 pid wdMs [owner] wdIx cpi).accts receipt = some r' ∧
-      InsPoolView.readBytes p'.data =
-        withdrawnPool reqShares (InsPoolView.readBytes (c.acctOrEmpty pool).data) ∧
-      InsReceiptView.readBytes r'.data =
-        withdrawnReceipt (InsPoolView.readBytes (c.acctOrEmpty pool).data) reqShares
-          (requestedReceipt c pool mkt reqShares (InsReceiptView.readBytes (c.acctOrEmpty receipt).data)) := by
+    insCpiOkL c2 pid wdMs [owner] wdIx cpi linked = true ∧
+    WithdrawSettled c2 (runInsCpiL c2 pid wdMs [owner] wdIx cpi linked) pool receipt dex mkt dest vault
+      (insWithdrawPayout c2 pool receipt mkt reqShares)
+      (withdrawnPool reqShares (InsPoolView.readBytes (c.acctOrEmpty pool).data))
+      (withdrawnReceipt (InsPoolView.readBytes (c.acctOrEmpty pool).data) reqShares
+        (requestedReceipt c pool mkt reqShares (InsReceiptView.readBytes (c.acctOrEmpty receipt).data))) := by
   intro wdMs wdIx c2
   have hC2Other (k : Pubkey) (hk : k ≠ receipt) : c2.acctOrEmpty k = c.acctOrEmpty k := by
     simp [c2, Chain.acctOrEmpty, hC1Other k hk]
@@ -166,7 +155,7 @@ private theorem delayed_exit_step2
   have hNeRec (k : Pubkey) (hk : k ∈ [pool, owner, dex, mkt, dest, mint, vault, tok, core]) :
       k ≠ receipt := by
     have hNd := SWd.keys
-    simp only [Audit.withdrawMetas, List.map_cons, List.nodup_cons, List.mem_cons] at hNd
+    simp only [Audit.withdrawMetas, Audit.depositMetas, List.map_cons, List.nodup_cons, List.mem_cons] at hNd
     intro hEq
     subst hEq
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
@@ -188,7 +177,7 @@ private theorem delayed_exit_step2
   have hPoolEq2 : InsPoolView.readBytes (c2.acctOrEmpty pool).data =
       InsPoolView.readBytes (c.acctOrEmpty pool).data := by
     rw [hC2Other pool (hNeRec pool (by simp))]
-  have hWd2 := withdraw_live c2 pid pool receipt owner dex mkt dest mint vault tok core reqShares cpi
+  have hWd2 := withdraw_live c2 pid pool receipt owner dex mkt dest mint vault tok core reqShares cpi linked
     hSWd2 hLive2 hPool2 hRec2 hReqPos
     (by
       rw [hRec2View]
@@ -203,30 +192,14 @@ private theorem delayed_exit_step2
       intro _
       rw [hRec2View]
       refine ⟨hReqPos, UInt64.le_refl _, hSlot2Ge⟩)
-    (by
-      intro hPayPos
-      obtain ⟨hTok, hNE, hPda, hOff, hAcc⟩ := hPosHyp hPayPos
-      refine ⟨hTok, ?_, ?_, hOff, ?_⟩
-      · refine ⟨?_, ?_, ?_, ?_⟩
-        · rw [hC2Other dex (hNeRec dex (by simp))]
-          exact hNE.1
-        · rw [hC2Other mkt (hNeRec mkt (by simp))]
-          exact hNE.2.1
-        · rw [hC2Other dest (hNeRec dest (by simp))]
-          exact hNE.2.2.1
-        · rw [hC2Other vault (hNeRec vault (by simp))]
-          exact hNE.2.2.2
-      · rw [hPoolEq2]
-        exact hPda
-      · rw [hPoolEq2]
-        exact hAcc)
-  obtain ⟨hWdOk, p', r', hP', hR', hPV, hRV⟩ := hWd2
+    hPosHyp
+  obtain ⟨hWdOk, ⟨p', r', hP', hR', hPV, hRV⟩, hSettle4⟩ := hWd2
   rw [hPoolEq2] at hPV hRV
   rw [hRec2View] at hRV
-  exact ⟨hWdOk, p', r', hP', hR', hPV, hRV⟩
+  exact ⟨hWdOk, ⟨p', r', hP', hR', hPV, hRV⟩, hSettle4⟩
 
 theorem delayed_exit_live : DelayedExitLive := by
-  intro c pid pool receipt owner dex mkt dest mint vault tok core reqShares slot2 cpi
+  intro c pid pool receipt owner dex mkt dest mint vault tok core reqShares slot2 cpi linked
   dsimp only
   intro SReq hLiveReq SWd hLiveWd hPool hRec hDelayPos hPend0 hReqPos hReqLe hShLe
     hCapFit hSlotFit hSlot2Ge hCd2 hPosHyp

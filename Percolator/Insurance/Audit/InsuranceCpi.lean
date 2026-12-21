@@ -65,9 +65,9 @@ def CpiInfosClean (mem : UInt64 → UInt8) (infos : List CpiAccountInfo) : Prop 
     (infos[i].infoPtr.toNat + 56 ≤ infos[j].infoPtr.toNat ∨
      infos[j].infoPtr.toNat + 56 ≤ infos[i].infoPtr.toNat)
 
-/-- `info` in caller memory `mem` faithfully represents `ChainAcct` `a`. -/
-def CpiInfoMatches (mem : UInt64 → UInt8) (info : CpiAccountInfo) (a : ChainAcct) : Prop :=
-  memReadPubkey mem info.keyPtr = a.key ∧ memReadPubkey mem info.ownerPtr = a.owner ∧
+/-- `info` in caller memory `mem` faithfully represents `ChainAcct` `a` at `key`. -/
+def CpiInfoMatches (mem : UInt64 → UInt8) (info : CpiAccountInfo) (key : Pubkey) (a : ChainAcct) : Prop :=
+  memReadPubkey mem info.keyPtr = key ∧ memReadPubkey mem info.ownerPtr = a.owner ∧
   mem (info.keyPtr - 8 + 3) = (if a.executable then 1 else 0) ∧
   memReadU64 mem info.lamportsPtr = a.lamports ∧ info.dataLen = UInt64.ofNat a.data.size ∧
   memReadU64 mem (info.infoPtr + 16) = info.dataLen ∧ memReadU64 mem (info.lamportsPtr + 8) = info.dataLen ∧
@@ -97,7 +97,8 @@ abbrev CoreWithdrawMetasOk (mem : UInt64 → UInt8) (inv : CpiInvocation)
      (mint, false, false), (vault, true, false), (splTokenProgId, false, false)]
 
 abbrev CpiBalOk (mem : UInt64 → UInt8) (i : CpiAccountInfo) (off sz lam bal : UInt64) : Prop :=
-  memReadU64 mem (i.dataPtr + off) = bal ∧ memReadU64 mem (i.infoPtr + 16) = sz ∧ memReadU64 mem i.lamportsPtr = lam
+  memReadU64 mem (i.dataPtr + off) = bal ∧ memReadU64 mem (i.infoPtr + 16) = sz ∧
+  memReadU64 mem (i.lamportsPtr + 8) = sz ∧ memReadU64 mem i.lamportsPtr = lam
 
 /-- Conditional Core payout callee contract (`CoreAccepts`): given any valid 7-account Core Op 9 /
     Op 25 invocation on a chain `c` satisfying `CoreWithdrawPre` with `0 < payout` and clean Agave
@@ -118,13 +119,13 @@ def CoreAccepts (c : Chain) (pid pool dex mkt dest mint vault core : Pubkey)
     memReadPubkey mem inv.progKeyPtr = core → inv.dataLen = 9 →
     mem inv.dataPtr = poolWithdrawOp kind → memReadU64 mem (inv.dataPtr + 1) = payout →
     cpiPrivilegesValid mem inv = true → cpiDataLensValid mem mem inv (cpiActiveInfos mem inv) = true →
-    CpiInfoMatches mem iDex (c.acctOrEmpty dex) → CpiInfoMatches mem iMkt (c.acctOrEmpty mkt) →
+    CpiInfoMatches mem iDex dex (c.acctOrEmpty dex) → CpiInfoMatches mem iMkt mkt (c.acctOrEmpty mkt) →
     (memReadPubkey mem iPool.keyPtr = pool ∧ memReadPubkey mem iPool.ownerPtr = pid ∧
       iPool.dataLen ≤ MAX_ACCOUNT_DATA_LEN ∧ memReadU64 mem (iPool.infoPtr + 16) = iPool.dataLen ∧
       memReadU64 mem (iPool.lamportsPtr + 8) = iPool.dataLen) →
-    CpiInfoMatches mem iDest (c.acctOrEmpty dest) → CpiInfoMatches mem iMint (c.acctOrEmpty mint) →
-    CpiInfoMatches mem iVault (c.acctOrEmpty vault) →
-    CpiInfoMatches mem iTok (c.acctOrEmpty splTokenProgId) → iTok.dataLen ≤ MAX_ACCOUNT_DATA_LEN →
+    CpiInfoMatches mem iDest dest (c.acctOrEmpty dest) → CpiInfoMatches mem iMint mint (c.acctOrEmpty mint) →
+    CpiInfoMatches mem iVault vault (c.acctOrEmpty vault) →
+    CpiInfoMatches mem iTok splTokenProgId (c.acctOrEmpty splTokenProgId) → iTok.dataLen ≤ MAX_ACCOUNT_DATA_LEN →
     let res := cpi mem inv
     res.1 = 0 ∧ cpiDataLensValid mem res.2 inv (cpiActiveInfos mem inv) = true ∧
     cpiCommittedWritebackOk mem res.2 inv = true ∧
