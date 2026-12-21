@@ -5,7 +5,7 @@ SPL reward-minting and governance-parameterized emissions companion program -- s
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
 `38680` bytes, SHA-256 `4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5`).
 
-- **Audit Statements (READ THIS -- 820L < 932L Impl, zero proof/verify/core imports):**
+- **Audit Statements (READ THIS -- 897L < 932L Impl, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)
 - **Executable ABI Suite (24 real-entrypoint `#guard`s, all opcodes `0..8` + rejects):**
   [`Percolator/Incentives/Abi/Incentives.lean`](Abi/Incentives.lean)
@@ -37,6 +37,7 @@ SPL reward-minting and governance-parameterized emissions companion program -- s
   - [`IncentivesEpochInvOp68.lean`](Proofs/IncentivesEpochInvOp68.lean) -- `EpochCapSumInv` Ops `6, 7, 8`
   - [`IncentivesEpochInvSteps.lean`](Proofs/IncentivesEpochInvSteps.lean) -- `EpochCapSumInv` Op 1 & Op 4 steps
   - [`IncentivesEpochInv.lean`](Proofs/IncentivesEpochInv.lean) -- inductive `EpochCapSumInv` over Ops `0..8`
+  - [`IncentivesScoreLedger.lean`](Proofs/IncentivesScoreLedger.lean) -- inductive `PoolScoreLedger` + zero-cap Op 3 fwd
   - [`Incentives.lean`](Proofs/Incentives.lean) -- master `incentives_all_complete` + audit
 
 ---
@@ -117,32 +118,39 @@ lake build --wfail \
    `Σ tgtBound ≤ cfg.weightReserve ≤ BPS_DEN`) giving `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint`,
    `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`, and whenever `bps ≤ BPS_DEN` (`10_000`) and
    `p.epochMintCap ≤ budget * effW / 10_000`, the tighter bound `budget := base * bps / 10_000 ≤ base` (paired with live
-   2-target PDA witness `GlobalIssuanceCapNV`). `Op 3` enforces single-claim per checkpoint and `Op3ClaimEpochForward`
-   proves forward liveness for valid settled claims.
+   2-target PDA witness `GlobalIssuanceCapNV`). `Op 3` enforces single-claim per checkpoint; standalone
+   `Op3ClaimEpochForward` proves forward liveness given SPL/overflow/remaining-cap premises
+   (`totalMinted + payout ≤ epochMintCap`, `payout < 2^64`), while **`PoolScoreLedger`** proves inductively from
+   `Op 1` (`chks = []`) across monotonic slot advances and ALL ops `0..8` + unknown/empty that
+   `totalMinted * totalScore + (∑ k.epochScore) * epochMintCap ≤ totalScore * epochMintCap`, discharging the
+   remaining-cap (and `payout < 2^64`) premises automatically in **`Op3ClaimEpochForwardFromLedger`**.
 
 ---
 
 ## Formally Verified Promises (`Audit/Incentives.lean`, `incentives_all_complete`)
 
-Every live opcode `0..8`, Op 3 forward claim liveness, live-chain `GlobalIssuanceCap`, inductive dispatch-invariant
-`EpochCapSumInv`, and unknown/empty opcodes have universal promises paired with 16 concrete `*NV` witnesses (including
-Op 4 Kind-0/1/2, Op 8 Kind-0/1/2, and Op 3 forward `*NV`s, with `isCanonicalIncPda` verified by `tryFindPda`):
+Every live opcode `0..8`, Op 3 forward claim liveness (standalone + ledger-discharged), live-chain `GlobalIssuanceCap`,
+inductive `EpochCapSumInv` and `PoolScoreLedger`, and unknown/empty opcodes have universal promises (15 total) paired
+with 16 concrete `*NV` witnesses (including Op 4 Kind-0/1/2, Op 8 Kind-0/1/2, and Op 3 forward `*NV`s, with
+`isCanonicalIncPda` verified by `tryFindPda`):
 
 | # | Op | Promise | NV | Proved Guarantee Over Real `IncentivesModule.dispatch` |
 |---|---|---|---|---|
 | 1 | Op 0 | `Op0InitIncentives` | `*NV` | Bwd: signer, `["incm",cfg]` PDA mint auth, `reserve=0`, frame. Fwd reject. |
 | 2 | Op 1 | `Op1InitEpochPool` | `*NV` | Bwd: `t0.cfg`, `["incp"]` PDA, `p'.cfg/ep/tgt`, `cap≤base*bnd/1e4`. Fwd. |
 | 3 | Op 2 | `Op2SubmitReceipt` | `*NV` | Bwd: `t0/p0` cfg/tgt, `["inct"]/["incc"]`, `k'.cfg/rcpt/owner`, `delta`. |
-| 4 | Op 3 | `Op3ClaimEpoch` | `*NV` | Bwd: `owner=pid`, `["incm"]` PDA, payout, SPL custody, frame. Fwd reject. |
-| 5 | Op 3 | `Op3ClaimEpochForward` | `*NV` | Fwd: settled unclaimed valid claim succeeds, mints `payout`, frames. |
-| 6 | Op 4 | `Op4ApplyGovProposal` | `3*NV` | Bwd: `owner=pid`, `["inca"]`, K0 `["inct"]`/fields, K1 `t0.cfg`, res. |
-| 7 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
-| 8 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
-| 9 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
-| 10 | Op 8 | `Op8VetoPendingActivation` | `3*NV` | Bwd: `owner=pid`, K0 `["inct"]`, K1 `t0.cfg`, reserve. Fwd reject. |
-| 11 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c,pid,cfg,ep,pools)`: `≤base≤term` + snapshot `≤budget`. |
-| 12 | All | `EpochCapSumInv` | -- | Inductive Op 0 (both paths) + slot + ALL ops `0..8`: `Σ cap,minted≤base`. |
-| 13 | `≥9,∅` | `UnknownOpcodeRejects` | `*NV` | Fwd (`AgaveTxBounds`): empty `ix` or `op ≥ 9` rejects unchanged. |
+| 4 | Op 3 | `Op3ClaimEpoch` | `*NV` | Bwd: `owner=pid`, `["incm"]` PDA (if `∉sg`), SPL custody, frame. Fwd rej. |
+| 5 | Op 3 | `Op3ClaimEpochForward` | `*NV` | Fwd: settled valid claim (SPL/overflow/cap premises) mints `payout`. |
+| 6 | Op 3 | `Op3ClaimEpochForwardFromLedger` | -- | Fwd: discharges cap & `payout<2^64` via `PoolScoreState`. |
+| 7 | Op 4 | `Op4ApplyGovProposal` | `3*NV` | Bwd: `owner=pid`, `["inca"]`, K0 `["inct"]`/fields, K1 `t0.cfg`, res. |
+| 8 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
+| 9 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
+| 10 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
+| 11 | Op 8 | `Op8VetoPendingActivation` | `3*NV` | Bwd: `owner=pid`, K0 `["inct"]`, K1 `t0.cfg`, reserve. Fwd reject. |
+| 12 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c,pid,cfg,ep,pools)`: `≤base≤term` + snapshot `≤budget`. |
+| 13 | All | `EpochCapSumInv` | -- | Inductive Op 0 (both paths) + slot + ALL ops `0..8`: `Σ cap,minted≤base`. |
+| 14 | All | `PoolScoreLedger` | -- | Inductive Op 1 + slot + ALL ops `0..8`: `M*S + U*C ≤ S*C` (`M+pay≤C`). |
+| 15 | `≥9,∅` | `UnknownOpcodeRejects` | `*NV` | Fwd (`AgaveTxBounds`): empty `ix` or `op ≥ 9` rejects unchanged. |
 
 ---
 
@@ -159,16 +167,25 @@ SHA-256/Ed25519 off-curve PDAs (`incAuthKey` bump 254, target/pool/chk/applied b
 
 1. **Backward vs Forward Scope:** Most positive state transitions are **backward** (`incOk → post`), proving that every
    succeeding execution satisfies all safety, custody, conservation, and frame invariants. **`Op3ClaimEpochForward`**
-   additionally proves **forward liveness** for valid settled claims (paired with `Op3ClaimEpochForwardNV`). Explicit
-   negative clauses (unsigned, wrong epoch, expired, replay, bad kind, alias, unknown op) are **forward**
-   (`Bad → incRejects`), and 16 paired `*NV` concrete witnesses rule out vacuous `False → P` on every opcode.
-2. **`ClockSysvar`:** Agave's Clock sysvar faithfully reports `c.slot`.
-3. **Classic SPL Token v1 & System Program (`defaultCpiHandler`):** Op 3 SPL custody/liveness and Op 5
+   additionally proves **forward liveness** for valid settled claims (given SPL/overflow/remaining-cap premises, paired
+   with `Op3ClaimEpochForwardNV`), and **`Op3ClaimEpochForwardFromLedger`** discharges the remaining-cap (and
+   `payout < 2^64`) premises via inductive **`PoolScoreLedger`**. Explicit negative clauses (unsigned, wrong epoch,
+   expired, replay, bad kind, alias, unknown op) are **forward** (`Bad → incRejects`), and 16 paired `*NV` concrete
+   witnesses rule out vacuous `False → P` on every opcode.
+2. **Op 3 PDA Mint Authority (`incAuth.key ∉ sg`):** `Op3ClaimEpoch` proves `incAuth` equals the off-curve SHA-256 PDA
+   `["incm", cfg, pdaBump]` under `incAuth.key ∉ sg` (if `incAuth` were already a top-level tx signer, SPL `MintTo`
+   would accept without PDA-seed verification). At Genesis (`Op 0`), `Op0InitIncentives` pins `splMintAuth` to an
+   off-curve Ed25519 PDA (`Ed25519.isOffCurveBytes = true`), which Solana's signature verifier guarantees can never
+   appear in `sg`.
+3. **`ClockSysvar`:** Agave's Clock sysvar faithfully reports `c.slot`.
+4. **Classic SPL Token v1 & System Program (`defaultCpiHandler`):** Op 3 SPL custody/liveness and Op 5
    Transfer/Allocate/Assign custody & frame hold under `defaultCpiHandler`. Op 3 pre-CPI rejections and Op 5
    System-only CPI targets hold universally for **every** `cpiH : VerifyCpiHandler`.
-4. **Account Distinctness (`LocalTxSetup` vs `AgaveTxBounds`):** Positive ops and `EpochCapSumInv` assume distinct
-   keys (`LocalTxSetup`). Alias-reject (`Op 6`, `Op 7`) and `UnknownOpcodeRejects` use weaker `AgaveTxBounds` (allowing
-   duplicate keys).
-5. **Op 0 Genesis-Target Loop:** `Op0InitIncentives` covers the `ix.size = 113` (`weightReserve = 0`) base path, while
+5. **Account Distinctness & Liveness (`LocalTxSetup`, `IncLive`, `AgaveTxBounds`):** Positive ops, `EpochCapSumInv`,
+   and `PoolScoreLedger` assume distinct account keys (`LocalTxSetup`) and `IncLive c ms` (every existing writable
+   account in `ms` has non-zero lamports: `c.accts k = some a → a.lamports ≠ 0`, matching Solana's runtime reaping of
+   zero-lamport accounts). Alias-reject (`Op 6`, `Op 7`) and `UnknownOpcodeRejects` use weaker `AgaveTxBounds`
+   (allowing duplicate keys).
+6. **Op 0 Genesis-Target Loop:** `Op0InitIncentives` covers the `ix.size = 113` (`weightReserve = 0`) base path, while
    `EpochCapSumInv` proves genesis preservation across **both** `ix.size = 113` and multi-target `ix.size > 113`.
-6. **Compiler & Runtime TCB:** Lean-to-sBPF lowering, Agave runtime syscalls, and consensus lie outside `LeanSVM`.
+7. **Compiler & Runtime TCB:** Lean-to-sBPF lowering, Agave runtime syscalls, and consensus lie outside `LeanSVM`.

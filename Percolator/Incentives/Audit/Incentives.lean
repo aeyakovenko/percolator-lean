@@ -396,6 +396,66 @@ def EpochCapSumInv : Prop :=
     (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ base ∧
     (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ cfg.terminalEpochMint.toNat)
 
+/-- Per-pool score/mint ledger for `(pid, cfgKey, targetKey, epoch, poolKey)`: tracks all live unclaimed
+    checkpoints `chks`, preserving `totalMinted * totalScore + (∑ score) * cap ≤ totalScore * cap`. -/
+def PoolScoreState (c : Chain) (pid cfgKey targetKey : Pubkey) (epoch : UInt64)
+    (poolKey : Pubkey) (chks : List Pubkey) : Prop :=
+  let c0 := cfgOf c cfgKey
+  let p0 := poolOf c poolKey
+  pid ≠ systemProgId ∧ (c.accts cfgKey).isSome ∧ (c.acctOrEmpty cfgKey).owner = pid ∧
+  (c.acctOrEmpty cfgKey).data.size = IncentiveConfig.size.toNat ∧ c0.magic = INC_CFG_MAGIC ∧
+  (c.accts poolKey).isSome ∧ (c.acctOrEmpty poolKey).owner = pid ∧
+  (c.acctOrEmpty poolKey).data.size = EpochPool.size.toNat ∧ p0.magic = INC_POOL_MAGIC ∧
+  p0.cfg = cfgKey ∧ p0.target = targetKey ∧ p0.epoch = epoch ∧
+  isCanonicalIncPda TAG_INC_POOL targetKey (u64ToLeBytes epoch) pid poolKey ∧
+  (∀ pk, (c.acctOrEmpty pk).owner = pid → (c.acctOrEmpty pk).data.size = EpochPool.size.toNat →
+    (poolOf c pk).magic = INC_POOL_MAGIC → (poolOf c pk).cfg = cfgKey →
+    (poolOf c pk).target = targetKey → (poolOf c pk).epoch = epoch → pk = poolKey) ∧
+  chks.Nodup ∧
+  (∀ k ∈ chks, (c.accts k).isSome ∧ (c.acctOrEmpty k).owner = pid ∧
+    (c.acctOrEmpty k).data.size = ReceiptCheckpoint.size.toNat ∧ (chkOf c k).magic = INC_CHK_MAGIC ∧
+    (chkOf c k).cfg = cfgKey ∧ (chkOf c k).target = targetKey ∧
+    (chkOf c k).lastEpoch = epoch ∧ (chkOf c k).hasClaimed = 0) ∧
+  (∀ k, (c.acctOrEmpty k).owner = pid → (c.acctOrEmpty k).data.size = ReceiptCheckpoint.size.toNat →
+    (chkOf c k).magic = INC_CHK_MAGIC → (chkOf c k).cfg = cfgKey → (chkOf c k).target = targetKey →
+    (chkOf c k).lastEpoch = epoch → (chkOf c k).hasClaimed = 0 → k ∈ chks) ∧
+  (c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat epoch.toNat →
+    p0.totalMinted = 0) ∧
+  (chks.map fun k => (chkOf c k).epochScore.toNat).sum ≤ p0.totalScore.toNat ∧
+  p0.totalMinted.toNat * p0.totalScore.toNat +
+    (chks.map fun k => (chkOf c k).epochScore.toNat).sum * p0.epochMintCap.toNat ≤
+    p0.totalScore.toNat * p0.epochMintCap.toNat
+
+/-- Inductive `PoolScoreLedger`: Op 1 init (`chks = []`), monotonic slot, ALL dispatch ops `0..8` +
+    unknown/empty, and soundness discharging `totalMinted + payout ≤ epochMintCap` for any unclaimed chk. -/
+def PoolScoreLedger : Prop :=
+  (∀ c pid cfg target pool rest sg ix,
+    let ms := cfg :: target :: pool :: rest
+    pid ≠ systemProgId → LocalTxSetup c ms sg ix pid → IncLive c ms →
+    9 ≤ ix.size → byteArrayRead ix 0 = 1 → incOk c pid ms sg ix = true →
+    let ep := byteArrayReadU64 ix 1
+    (∀ pk, (c.acctOrEmpty pk).owner = pid → (c.acctOrEmpty pk).data.size = EpochPool.size.toNat →
+      (poolOf c pk).magic = INC_POOL_MAGIC → (poolOf c pk).cfg = cfg.key →
+      (poolOf c pk).target = target.key → (poolOf c pk).epoch ≠ ep) →
+    (∀ k, (c.acctOrEmpty k).owner = pid → (c.acctOrEmpty k).data.size = ReceiptCheckpoint.size.toNat →
+      (chkOf c k).magic = INC_CHK_MAGIC → (chkOf c k).cfg = cfg.key →
+      (chkOf c k).target = target.key → (chkOf c k).lastEpoch = ep → (chkOf c k).hasClaimed ≠ 0) →
+    PoolScoreState (runInc c pid ms sg ix) pid cfg.key target.key ep pool.key []) ∧
+  (∀ c pid cfgKey targetKey epoch poolKey chks slot',
+    PoolScoreState c pid cfgKey targetKey epoch poolKey chks → c.slot.toNat ≤ slot'.toNat →
+    PoolScoreState { c with slot := slot' } pid cfgKey targetKey epoch poolKey chks) ∧
+  (∀ c pid cfgKey targetKey epoch poolKey chks ms sg ix,
+    PoolScoreState c pid cfgKey targetKey epoch poolKey chks → LocalTxSetup c ms sg ix pid → IncLive c ms →
+    ∃ chks', PoolScoreState (runInc c pid ms sg ix) pid cfgKey targetKey epoch poolKey chks') ∧
+  (∀ c pid cfgKey targetKey epoch poolKey chks chkKey,
+    PoolScoreState c pid cfgKey targetKey epoch poolKey chks → (c.acctOrEmpty chkKey).owner = pid →
+    (c.acctOrEmpty chkKey).data.size = ReceiptCheckpoint.size.toNat → (chkOf c chkKey).magic = INC_CHK_MAGIC →
+    (chkOf c chkKey).cfg = cfgKey → (chkOf c chkKey).target = targetKey → (chkOf c chkKey).lastEpoch = epoch →
+    (chkOf c chkKey).hasClaimed = 0 → 0 < (poolOf c poolKey).totalScore.toNat →
+    (poolOf c poolKey).totalMinted.toNat +
+      (chkOf c chkKey).epochScore.toNat * (poolOf c poolKey).epochMintCap.toNat /
+        (poolOf c poolKey).totalScore.toNat ≤ (poolOf c poolKey).epochMintCap.toNat)
+
 /-- Unknown opcodes (`ix.size = 0 ∨ 9 ≤ op`) unconditionally reject under `AgaveTxBounds`. -/
 def UnknownOpcodeRejects : Prop :=
   ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix → (ix.size = 0 ∨ 9 ≤ (byteArrayRead ix 0).toNat) →
@@ -495,10 +555,22 @@ def Op3ClaimEpoch : Prop :=
       c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat) →
     ¬ Contract.succeeded (incDispatchWith c pid ms sg ix cpiH))
 
+/-- Shared postcondition for forward Op 3 claim proofs (`Op3ClaimEpochForward` / `FromLedger`). -/
+abbrev Op3ClaimPost (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (pool chk mint destTok : Pubkey) : Prop :=
+  let p0 := poolOf c pool
+  let k0 := chkOf c chk
+  let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
+  let c' := runInc c pid ms sg ix
+  incOk c pid ms sg ix = true ∧ (chkOf c' chk).hasClaimed = 1 ∧
+  (poolOf c' pool).totalMinted.toNat = p0.totalMinted.toNat + payout ∧
+  (splMintSupply (c'.acctOrEmpty mint)).toNat = (splMintSupply (c.acctOrEmpty mint)).toNat + payout ∧
+  (c'.acctOrEmpty destTok).splAmount.toNat = (c.acctOrEmpty destTok).splAmount.toNat + payout ∧
+  (∀ k, k ≠ pool → k ≠ chk → k ≠ mint → k ≠ destTok → c'.accts k = c.accts k)
+
 /-- Op 3 Forward Liveness (`Op3ClaimEpochForward`): for a settled epoch and valid unclaimed
     checkpoint + classic SPL mint/dest + PDA mint authority, `Op 3` unconditionally SUCCEEDS under
-    real `Percolator.IncentivesModule.dispatch` + `defaultCpiHandler`, minting exact `payout` to
-    `destTok`, setting `hasClaimed = 1`, updating `totalMinted`, and framing all other accounts. -/
+    real `Percolator.IncentivesModule.dispatch` + `defaultCpiHandler`. -/
 def Op3ClaimEpochForward : Prop :=
   ∀ c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix,
     let ms := cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest
@@ -509,22 +581,18 @@ def Op3ClaimEpochForward : Prop :=
     let d0 := c.acctOrEmpty destTok.key
     let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
     LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
-    (c.acctOrEmpty cfg.key).owner = pid → (c.acctOrEmpty cfg.key).data.size = 208 →
-    c0.magic = INC_CFG_MAGIC →
+    (c.acctOrEmpty cfg.key).owner = pid → (c.acctOrEmpty cfg.key).data.size = 208 → c0.magic = INC_CFG_MAGIC →
     (c.acctOrEmpty pool.key).owner = pid → (c.acctOrEmpty pool.key).data.size = 104 →
     p0.magic = INC_POOL_MAGIC → metaIsWritable ms pool.key = true →
     (c.acctOrEmpty chk.key).owner = pid → (c.acctOrEmpty chk.key).data.size = 160 →
-    k0.magic = INC_CHK_MAGIC → metaIsWritable ms chk.key = true →
-    owner.key ∈ sg → tokProg.key = splTokenProgId →
-    p0.cfg = cfg.key → p0.target = k0.target → k0.cfg = cfg.key →
-    k0.owner = owner.key → c0.mint = mint.key →
+    k0.magic = INC_CHK_MAGIC → metaIsWritable ms chk.key = true → owner.key ∈ sg → tokProg.key = splTokenProgId →
+    p0.cfg = cfg.key → p0.target = k0.target → k0.cfg = cfg.key → k0.owner = owner.key → c0.mint = mint.key →
     p0.epoch.toNat * c0.epochLenSlots.toNat < 2 ^ 64 →
     c0.genesisSlot.toNat + p0.epoch.toNat * c0.epochLenSlots.toNat +
       c0.epochLenSlots.toNat + c0.epochLenSlots.toNat / 2 < 2 ^ 64 →
     incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ≤ c.slot.toNat →
-    k0.lastEpoch = p0.epoch → k0.hasClaimed = 0 →
-    0 < k0.epochScore.toNat → 0 < p0.totalScore.toNat → 0 < p0.epochMintCap.toNat →
-    p0.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat →
+    k0.lastEpoch = p0.epoch → k0.hasClaimed = 0 → 0 < k0.epochScore.toNat → 0 < p0.totalScore.toNat →
+    0 < p0.epochMintCap.toNat → p0.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat →
     payout < 2 ^ 64 → p0.totalMinted.toNat + payout ≤ p0.epochMintCap.toNat →
     metaIsWritable ms mint.key = true → metaIsWritable ms destTok.key = true →
     m0.owner = splTokenProgId → m0.data.size = 82 → m0.executable = false →
@@ -532,17 +600,43 @@ def Op3ClaimEpochForward : Prop :=
     splMintInit m0 = 1 → splMintAuthOpt m0 = 1 → splMintAuth m0 = incAuth.key →
     byteArrayRead d0.data 108 = 1 → byteArrayReadPubkey d0.data 0 = mint.key →
     pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg.key c0.pdaBump) (pubkeyToBytes pid) =
-      pubkeyToBytes incAuth.key →
-    Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true →
-    (splMintSupply m0).toNat + payout < 2 ^ 64 →
-    d0.splAmount.toNat + payout < 2 ^ 64 →
-    let c' := runInc c pid ms sg ix
-    incOk c pid ms sg ix = true ∧
-    (chkOf c' chk.key).hasClaimed = 1 ∧
-    (poolOf c' pool.key).totalMinted.toNat = p0.totalMinted.toNat + payout ∧
-    (splMintSupply (c'.acctOrEmpty mint.key)).toNat = (splMintSupply m0).toNat + payout ∧
-    (c'.acctOrEmpty destTok.key).splAmount.toNat = d0.splAmount.toNat + payout ∧
-    (∀ k, k ≠ pool.key → k ≠ chk.key → k ≠ mint.key → k ≠ destTok.key → c'.accts k = c.accts k)
+      pubkeyToBytes incAuth.key → Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true →
+    (splMintSupply m0).toNat + payout < 2 ^ 64 → d0.splAmount.toNat + payout < 2 ^ 64 →
+    Op3ClaimPost c pid ms sg ix pool.key chk.key mint.key destTok.key
+
+/-- Zero-capacity-premise Op 3 forward claim corollary: discharges `totalMinted + payout ≤ epochMintCap`
+    (and `payout < 2^64`) directly from `PoolScoreState`. -/
+def Op3ClaimEpochForwardFromLedger : Prop :=
+  ∀ c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix chks,
+    let ms := cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest
+    let c0 := cfgOf c cfg.key
+    let p0 := poolOf c pool.key
+    let k0 := chkOf c chk.key
+    let m0 := c.acctOrEmpty mint.key
+    let d0 := c.acctOrEmpty destTok.key
+    let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
+    PoolScoreState c pid cfg.key k0.target p0.epoch pool.key chks →
+    LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
+    metaIsWritable ms pool.key = true → metaIsWritable ms chk.key = true →
+    (c.acctOrEmpty chk.key).owner = pid → (c.acctOrEmpty chk.key).data.size = 160 →
+    k0.magic = INC_CHK_MAGIC → owner.key ∈ sg → tokProg.key = splTokenProgId →
+    k0.cfg = cfg.key → k0.owner = owner.key → c0.mint = mint.key →
+    p0.epoch.toNat * c0.epochLenSlots.toNat < 2 ^ 64 →
+    c0.genesisSlot.toNat + p0.epoch.toNat * c0.epochLenSlots.toNat +
+      c0.epochLenSlots.toNat + c0.epochLenSlots.toNat / 2 < 2 ^ 64 →
+    incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ≤ c.slot.toNat →
+    k0.lastEpoch = p0.epoch → k0.hasClaimed = 0 → 0 < k0.epochScore.toNat →
+    0 < p0.totalScore.toNat → 0 < p0.epochMintCap.toNat →
+    p0.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat →
+    metaIsWritable ms mint.key = true → metaIsWritable ms destTok.key = true →
+    m0.owner = splTokenProgId → m0.data.size = 82 → m0.executable = false →
+    d0.owner = splTokenProgId → d0.data.size = 165 → d0.executable = false →
+    splMintInit m0 = 1 → splMintAuthOpt m0 = 1 → splMintAuth m0 = incAuth.key →
+    byteArrayRead d0.data 108 = 1 → byteArrayReadPubkey d0.data 0 = mint.key →
+    pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg.key c0.pdaBump) (pubkeyToBytes pid) =
+      pubkeyToBytes incAuth.key → Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true →
+    (splMintSupply m0).toNat + payout < 2 ^ 64 → d0.splAmount.toNat + payout < 2 ^ 64 →
+    Op3ClaimPost c pid ms sg ix pool.key chk.key mint.key destTok.key
 
 /-- Op 5 (`AllocRecord`, System CPI): System-only CPI targets (`∀ cpiH`), pre-CPI reject (`∀ cpiH`),
     plus under `defaultCpiHandler`: funded-payer signer authorization, exact lamport conservation,
@@ -618,10 +712,8 @@ def Op4ApplyGovProposalKind0NV : Prop :=
     let ms := [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩]
     let ix : ByteArray := ⟨#[4]⟩
     LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c prop).actionKind = 0 ∧
-    incOk c pid ms [] ix = true ∧
-    (runInc c pid ms [] ix).accts applied = some a' ∧
-    (runInc c pid ms [] ix).accts target = some t' ∧
-    (AppliedProposal.readBytes a'.data).applied = 1 ∧
+    incOk c pid ms [] ix = true ∧ (runInc c pid ms [] ix).accts applied = some a' ∧
+    (runInc c pid ms [] ix).accts target = some t' ∧ (AppliedProposal.readBytes a'.data).applied = 1 ∧
     isCanonicalIncPda TAG_INC_APPLIED cfg (pubkeyToBytes prop) pid applied ∧
     isCanonicalIncPda TAG_INC_TARGET cfg (pubkeyToBytes (propOf c prop).targetKey) pid target ∧
     (IncentiveTarget.readBytes t'.data).cfg = cfg ∧
@@ -635,10 +727,8 @@ def Op4ApplyGovProposalKind1NV : Prop :=
     let ix : ByteArray := ⟨#[4]⟩
     LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c prop).actionKind = 1 ∧
     (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty target).owner = pid ∧
-    (tgtOf c target).cfg = cfg ∧ target = (propOf c prop).targetKey ∧
-    incOk c pid ms [] ix = true ∧
-    (runInc c pid ms [] ix).accts applied = some a' ∧
-    (runInc c pid ms [] ix).accts target = some t' ∧
+    (tgtOf c target).cfg = cfg ∧ target = (propOf c prop).targetKey ∧ incOk c pid ms [] ix = true ∧
+    (runInc c pid ms [] ix).accts applied = some a' ∧ (runInc c pid ms [] ix).accts target = some t' ∧
     (AppliedProposal.readBytes a'.data).applied = 1 ∧
     isCanonicalIncPda TAG_INC_APPLIED cfg (pubkeyToBytes prop) pid applied ∧
     (IncentiveTarget.readBytes t'.data).pendingWeight = (propOf c prop).newValue ∧
@@ -682,14 +772,12 @@ def Op8VetoPendingKind0NV : Prop :=
     let ms := [⟨cfg, true⟩, ⟨origProp, false⟩, ⟨target, true⟩]
     let ix : ByteArray := ⟨#[8]⟩
     LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c origProp).actionKind = 0 ∧
-    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty target).owner = pid ∧
-    (tgtOf c target).cfg = cfg ∧
+    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty target).owner = pid ∧ (tgtOf c target).cfg = cfg ∧
     isCanonicalIncPda TAG_INC_TARGET cfg (pubkeyToBytes (propOf c origProp).targetKey) pid target ∧
     0 < (tgtOf c target).pendingActivateEpoch.toNat ∧ incOk c pid ms [] ix = true ∧
     (runInc c pid ms [] ix).accts cfg = some c' ∧ (runInc c pid ms [] ix).accts target = some t' ∧
     (IncentiveConfig.readBytes c'.data).targetCount = (cfgOf c cfg).targetCount - 1 ∧
-    (IncentiveTarget.readBytes t'.data).magic = 0 ∧
-    (IncentiveTarget.readBytes t'.data).pendingActivateEpoch = 0
+    (IncentiveTarget.readBytes t'.data).magic = 0 ∧ (IncentiveTarget.readBytes t'.data).pendingActivateEpoch = 0
 def Op8VetoPendingKind1NV : Prop :=
   ∃ c pid cfg origProp target c' t',
     let ms := [⟨cfg, true⟩, ⟨origProp, false⟩, ⟨target, true⟩]
@@ -706,8 +794,7 @@ def Op8VetoPendingKind1NV : Prop :=
 def GlobalIssuanceCapNV : Prop :=
   ∃ (c : Chain) (pid cfgKey : Pubkey) (epoch : UInt64) (pools : List (Pubkey × Pubkey)),
     let cfg := cfgOf c cfgKey
-    let base := incBaseMint cfg.initEpochMint.toNat cfg.rampStep.toNat
-      cfg.terminalEpochMint.toNat epoch.toNat
+    let base := incBaseMint cfg.initEpochMint.toNat cfg.rampStep.toNat cfg.terminalEpochMint.toNat epoch.toNat
     let bps := effValue cfg.activeMintBps cfg.pendingMintBps cfg.pendingMintActivateEpoch epoch
     let budget := base * bps.toNat / 10_000
     2 ≤ pools.length ∧ (pools.map Prod.fst).Nodup ∧ (pools.map Prod.snd).Nodup ∧
@@ -727,8 +814,7 @@ def GlobalIssuanceCapNV : Prop :=
         budget * (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat / 10_000 ∧
       p.totalMinted.toNat ≤ p.epochMintCap.toNat) ∧
     0 < (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ∧
-    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ budget ∧
-    budget ≤ cfg.terminalEpochMint.toNat
+    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ budget ∧ budget ≤ cfg.terminalEpochMint.toNat
 def UnknownOpcodeRejectsNV : Prop :=
   ∃ c pid ms, AgaveTxBounds c ms [] ⟨#[9]⟩ ∧ AgaveTxBounds c ms [] ⟨#[]⟩ ∧
     incRejects c pid ms [] ⟨#[9]⟩ ∧ incRejects c pid ms [] ⟨#[]⟩
@@ -763,27 +849,19 @@ def Op3ClaimEpochForwardNV : Prop :=
     let p := poolOf c pool
     let k := chkOf c chk
     let payout := k.epochScore.toNat * p.epochMintCap.toNat / p.totalScore.toNat
-    LocalTxSetup c ms [owner] ix pid ∧ IncLive c ms ∧
-    c.accts pool = some p0 ∧ c.accts mint = some m0 ∧ c.accts destTok = some d0 ∧
-    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty cfg).data.size = 208 ∧
-    c0.magic = INC_CFG_MAGIC ∧
-    (c.acctOrEmpty pool).owner = pid ∧ (c.acctOrEmpty pool).data.size = 104 ∧
-    p.magic = INC_POOL_MAGIC ∧
-    (c.acctOrEmpty chk).owner = pid ∧ (c.acctOrEmpty chk).data.size = 160 ∧
-    k.magic = INC_CHK_MAGIC ∧
-    p.cfg = cfg ∧ p.target = k.target ∧ k.cfg = cfg ∧ k.owner = owner ∧ c0.mint = mint ∧
-    incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p.epoch.toNat ≤ c.slot.toNat ∧
+    LocalTxSetup c ms [owner] ix pid ∧ IncLive c ms ∧ c.accts pool = some p0 ∧ c.accts mint = some m0 ∧
+    c.accts destTok = some d0 ∧ (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty cfg).data.size = 208 ∧
+    c0.magic = INC_CFG_MAGIC ∧ (c.acctOrEmpty pool).owner = pid ∧ (c.acctOrEmpty pool).data.size = 104 ∧
+    p.magic = INC_POOL_MAGIC ∧ (c.acctOrEmpty chk).owner = pid ∧ (c.acctOrEmpty chk).data.size = 160 ∧
+    k.magic = INC_CHK_MAGIC ∧ p.cfg = cfg ∧ p.target = k.target ∧ k.cfg = cfg ∧ k.owner = owner ∧
+    c0.mint = mint ∧ incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p.epoch.toNat ≤ c.slot.toNat ∧
     k.lastEpoch = p.epoch ∧ k.hasClaimed = 0 ∧ 0 < payout ∧
-    p.totalMinted.toNat + payout ≤ p.epochMintCap.toNat ∧
-    p.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat ∧
-    pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg c0.pdaBump) (pubkeyToBytes pid) =
-      pubkeyToBytes incAuth ∧
-    Ed25519.isOffCurveBytes (pubkeyToBytes incAuth) = true ∧
-    incOk c pid ms [owner] ix = true ∧
+    p.totalMinted.toNat + payout ≤ p.epochMintCap.toNat ∧ p.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat ∧
+    pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg c0.pdaBump) (pubkeyToBytes pid) = pubkeyToBytes incAuth ∧
+    Ed25519.isOffCurveBytes (pubkeyToBytes incAuth) = true ∧ incOk c pid ms [owner] ix = true ∧
     (chkOf (runInc c pid ms [owner] ix) chk).hasClaimed = 1 ∧
     (poolOf (runInc c pid ms [owner] ix) pool).totalMinted.toNat = p.totalMinted.toNat + payout ∧
-    (splMintSupply ((runInc c pid ms [owner] ix).acctOrEmpty mint)).toNat =
-      (splMintSupply m0).toNat + payout ∧
+    (splMintSupply ((runInc c pid ms [owner] ix).acctOrEmpty mint)).toNat = (splMintSupply m0).toNat + payout ∧
     ((runInc c pid ms [owner] ix).acctOrEmpty destTok).splAmount.toNat = d0.splAmount.toNat + payout
 def Op5AllocRecordNV : Prop :=
   ∃ c pid payer record ixGood ixBad post p0 p' r',
@@ -792,12 +870,10 @@ def Op5AllocRecordNV : Prop :=
     LocalTxSetup c ms [payer] ixGood pid ∧ LocalTxSetup c ms [] ixGood pid ∧
     LocalTxSetup c ms [payer] ixBad pid ∧ IncLive c ms ∧
     ixGood.size = 74 ∧ byteArrayRead ixGood 0 = 5 ∧ 0 < lamports.toNat ∧
-    ixBad.size = 74 ∧ byteArrayRead ixBad 0 = 5 ∧ 3 < (byteArrayRead ixBad 1).toNat ∧
-    c.accts payer = some p0 ∧
+    ixBad.size = 74 ∧ byteArrayRead ixBad 0 = 5 ∧ 3 < (byteArrayRead ixBad 1).toNat ∧ c.accts payer = some p0 ∧
     incDispatchWith c pid ms [payer] ixGood defaultCpiHandler = .ok () post ∧
     (∀ inv ∈ post.cpiTrace, readPubkey (serializeTx c ms [payer] ixGood pid) inv.progKeyPtr = systemProgId) ∧
-    0 < post.cpiTrace.length ∧
-    incOk c pid ms [payer] ixGood = true ∧
+    0 < post.cpiTrace.length ∧ incOk c pid ms [payer] ixGood = true ∧
     (runInc c pid ms [payer] ixGood).accts payer = some p' ∧
     (runInc c pid ms [payer] ixGood).accts record = some r' ∧
     p'.lamports.toNat + lamports.toNat = p0.lamports.toNat ∧
@@ -815,6 +891,7 @@ def Op5AllocRecordNV : Prop :=
   Op2SubmitReceipt ∧ Op2SubmitReceiptNV ∧ Op3ClaimEpoch ∧ Op3ClaimEpochNV ∧
   Op3ClaimEpochForward ∧ Op3ClaimEpochForwardNV ∧ Op5AllocRecord ∧ Op5AllocRecordNV
 @[irreducible] def IncentivesAllPromises : Prop :=
-  IncentivesAdminPromises ∧ IncentivesClaimPromises ∧ EpochCapSumInv
+  IncentivesAdminPromises ∧ IncentivesClaimPromises ∧ EpochCapSumInv ∧
+  PoolScoreLedger ∧ Op3ClaimEpochForwardFromLedger
 
 end Percolator.Incentives.Audit
