@@ -147,7 +147,7 @@ def Prog.dispatch : Prog → SvmProgram
   | .incentives => IncentivesModule.dispatch
   | .governance => GovernanceModule.dispatch
   | .reward => RewardModule.dispatch
-/-- The five programs that perform CPIs and have no compiled footprint yet. -/
+/-- The five programs in `Prog` that contain CPI-bearing ops (covered non-CPI ops discharge `CoreRely` via `Promise6ProgCompanionCpi`). -/
 def Prog.cpiBearing : Prog → Bool
   | .insurance | .vault | .incentives | .governance | .reward => true
   | _ => false

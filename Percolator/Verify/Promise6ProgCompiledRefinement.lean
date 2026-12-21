@@ -8,14 +8,17 @@ import Percolator.Verify.PromiseInsBufDelayedExitFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
 /-
   Percolator.Verify.Promise6ProgCompiledRefinement — 6-program compiled refinement via `OpContractAuto`
-  (#176 / #206 G2 / #220 Stage 1). Proves (`[propext, Classical.choice, Quot.sound]`, 0 `WaveHandlers`, ZERO
-  `coreRebalance`, ZERO `lowerVNav`): `CoreOpSpec`, `coreOpContract` (21/21 opcodes), `CoreOpStep`,
+  (#176 / #206 G2 / #220 Stage 1 & Stage 2). Proves (`[propext, Classical.choice, Quot.sound]`,
+  0 `WaveHandlers`, ZERO `coreRebalance`, ZERO `lowerVNav`, ZERO `CoreRely` in `progAdm`, arbitrary
+  `0 ≤ s.vNav ≤ s.userCash`): `CoreOpSpec`, `coreOpContract` (21/21 opcodes), `CoreOpStep`,
   `core_committed_opStep`, `core_compiled_refines_opStep`, `core_txTrace_refines_star`, `core_compiled_refines_star`,
   `percolator6_compiled_trace_safe`, `percolator6_multiProg_*`, and `compiled_6prog_refinement_witness`.
-  Boundary (`#220` Stage 2): CPI companions assume `CoreRely`, `s.vNav = 0`, `s.iReserved = 0`. -/
+  Remaining honest boundary: `s.iReserved = 0` matches on-chain `InsuranceModule`'s cap-only queue (`c = 0`). -/
 import LeanSVM.Verify.OpContractAuto
 import Percolator.Verify.PromiseCrossProgram6
 import Percolator.Verify.Promise6ProgRg
+import Percolator.Verify.Promise6ProgCompanionCpi
+import Percolator.Verify.Promise6ProgLinkedCpi
 import Percolator.Verify.PromiseCoreWaveHandlersLiq
 import Percolator.Verify.PromiseCoreMktInsLaw
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
@@ -159,23 +162,28 @@ inductive SweepStep : W → W → Prop
       SweepStep s { s with buffer := s.buffer - a, insurance := s.insurance + a }
 /-- Finite trace of resolved-dust sweep steps (`SweepStep`). -/
 abbrev SweepTrace := LeanSVM.Verify.Star SweepStep
-/-- Single `CoreStep` (or `front` + `settlePayout` for `.pnl`) indexed by `DexOp`. -/
+/-- Single `CoreStep` (or `front` + `settlePayout` for `.pnl`, or optional `vaultTradePnl` before
+    `userCash` debits) indexed by `DexOp`. -/
 inductive CoreDexStep : DexOp → W → W → Prop
-  | chargeFee {s : W} (a : Nat) : 0 < a → a + s.vNav ≤ s.userCash →
-      CoreDexStep .fee s { s with userCash := s.userCash - a, fee := s.fee + a }
+  | chargeFee {s : W} (a : Nat) : 0 < a → a ≤ s.userCash →
+      CoreDexStep .fee s
+        { s with userCash := s.userCash - a, fee := s.fee + a, vNav := min s.vNav (s.userCash - a) }
   | frontAndSettle {s : W} (f t : Nat) : 0 < f → f + s.iReserved ≤ s.insurance → f ≤ t → t ≤ s.payout + f →
       CoreDexStep .pnl s { s with insurance := s.insurance - f, payout := s.payout + f - t,
                                   insFronted := s.insFronted + f, userCash := s.userCash + t }
   | settlePayout {s : W} (a : Nat) : 0 < a → a ≤ s.payout →
       CoreDexStep .pnl s { s with payout := s.payout - a, userCash := s.userCash + a }
-  | settleLoser {s : W} (r t : Nat) : 0 < r + t → r + t + s.vNav ≤ s.userCash →
-      CoreDexStep .loser s { s with userCash := s.userCash - (r + t), insurance := s.insurance + r,
-                                    payout := s.payout + t, insFronted := s.insFronted - min r s.insFronted }
+  | settleLoser {s : W} (r t : Nat) : 0 < r + t → r + t ≤ s.userCash →
+      CoreDexStep .loser s
+        { s with userCash := s.userCash - (r + t), insurance := s.insurance + r,
+                 payout := s.payout + t, insFronted := s.insFronted - min r s.insFronted,
+                 vNav := min s.vNav (s.userCash - (r + t)) }
   | badDebtCover {s : W} (r t : Nat) : 0 < r + t → r + t ≤ s.buffer →
       CoreDexStep .badDebt s { s with buffer := s.buffer - (r + t), insurance := s.insurance + r,
                                       payout := s.payout + t, insFronted := s.insFronted - min r s.insFronted }
-  | liqFee {s : W} (a : Nat) : 0 < a → a + s.vNav ≤ s.userCash → a ≤ s.coreVault →
-      CoreDexStep .liqFee s { s with coreVault := s.coreVault - a, userCash := s.userCash - a }
+  | liqFee {s : W} (a : Nat) : 0 < a → a ≤ s.userCash → a ≤ s.coreVault →
+      CoreDexStep .liqFee s
+        { s with coreVault := s.coreVault - a, userCash := s.userCash - a, vNav := min s.vNav (s.userCash - a) }
   | sweep {s s' : W} : SweepStep s s' → CoreDexStep .sweep s s'
 /-- Finite trace of `CoreDexStep`s permitted by `ok : DexOp → Prop`. -/
 abbrev CoreOpTrace (ok : DexOp → Prop) (s s' : W) : Prop :=
@@ -198,7 +206,9 @@ def CoreOpStep (w : TypedWorld) (op : UInt8) (c : Chain) (ms : List TxAccMeta) (
   match o with
   | .depositCollateral => vDep w ms s s' a { s with coreVault := s.coreVault + a, userCash := s.userCash + a }
   | .withdrawCollateral =>
-      vWdr w ms s s' a s.vNav s.userCash { s with coreVault := s.coreVault - a, userCash := s.userCash - a }
+      vWdr w ms s s' a 0 s.userCash
+        { s with coreVault := s.coreVault - a, userCash := s.userCash - a,
+                 vNav := min s.vNav (s.userCash - a) }
   | .depositInsurance => vDep w ms s s' a { s with coreVault := s.coreVault + a, insurance := s.insurance + a }
   | .withdrawInsurance =>
       vWdr w ms s s' a s.iReserved s.insurance { s with coreVault := s.coreVault - a, insurance := s.insurance - a }
@@ -222,14 +232,32 @@ theorem SweepStep.toCore {s s' : W} : SweepStep s s' → CoreStep s s'
   | .sweepOrphanBufToIns _ h1 h2 => .sweepOrphanBufToIns _ h1 h2
 theorem SweepTrace.toStar {cap : Nat} {s s' : W} : SweepTrace s s' → LeanSVM.Verify.Star (stepOf cap 0) s s'
   | .refl _ => .refl _ | .snoc h' st => .snoc (SweepTrace.toStar h') st.toCore
+private theorem withNavAdjust {cap : Nat} {s s' : W} (a : Nat) (hla : a ≤ s.userCash)
+    (hStep : ∀ sm : W, sm = { s with vNav := min s.vNav (s.userCash - a) } →
+      a + sm.vNav ≤ sm.userCash → CoreStep sm s') :
+    LeanSVM.Verify.Star (stepOf cap 0) s s' := by
+  let nav := min s.vNav (s.userCash - a)
+  let sm : W := { s with vNav := nav }
+  have hLe : a + sm.vNav ≤ sm.userCash := by
+    change a + min s.vNav (s.userCash - a) ≤ s.userCash
+    omega
+  by_cases hEq : nav = s.vNav
+  · have hSm : sm = s := by
+      cases s
+      simp only [sm, hEq]
+    exact .snoc (.refl _) (hSm ▸ hStep sm rfl hLe)
+  · exact .snoc (.snoc (.refl _) (.vaultTradePnl nav hEq (by omega))) (hStep sm rfl hLe)
 theorem CoreDexStep.toStar {cap : Nat} : ∀ {k s s'}, CoreDexStep k s s' → LeanSVM.Verify.Star (stepOf cap 0) s s'
-  | _, _, _, .chargeFee a h1 h2 => .snoc (.refl _) (.chargeFee a h1 h2)
+  | _, _, _, .chargeFee a h1 h2 =>
+      withNavAdjust a h2 fun _ hSm hLe => hSm ▸ .chargeFee a h1 (hSm ▸ hLe)
   | _, _, _, .frontAndSettle f t h1 h2 h3 h4 =>
       .snoc (.snoc (.refl _) (.front f h1 h2)) (.settlePayout t (Nat.lt_of_lt_of_le h1 h3) h4)
   | _, _, _, .settlePayout a h1 h2 => .snoc (.refl _) (.settlePayout a h1 h2)
-  | _, _, _, .settleLoser r t h1 h2 => .snoc (.refl _) (.settleLoser r t h1 h2)
+  | _, _, _, .settleLoser r t h1 h2 =>
+      withNavAdjust (r + t) h2 fun _ hSm hLe => hSm ▸ .settleLoser r t h1 (hSm ▸ hLe)
   | _, _, _, .badDebtCover r t h1 h2 => .snoc (.refl _) (.badDebtCover r t h1 h2)
-  | _, _, _, .liqFee a h1 h2 h3 => .snoc (.refl _) (.liqFee a h1 h2 h3)
+  | _, _, _, .liqFee a h1 h2 h3 =>
+      withNavAdjust a h2 fun _ hSm hLe => hSm ▸ .liqFee a h1 (hSm ▸ hLe) h3
   | _, _, _, .sweep hs => .snoc (.refl _) hs.toCore
 theorem CoreOpTrace.toStar {cap : Nat} {ok : DexOp → Prop} {s s' : W} :
     CoreOpTrace ok s s' → LeanSVM.Verify.Star (stepOf cap 0) s s'
@@ -248,7 +276,9 @@ theorem CoreOpStep.toStar {w : TypedWorld} {op : UInt8} {c : Chain} {ms : List T
       LeanSVM.Verify.Star (stepOf cap 0) s s' := hb.elim (·.2 ▸ .refl _) fun ⟨_, hp⟩ => .snoc (.refl _) (f hp)
   cases o
   case depositCollateral => exact el (fun ⟨hp, e⟩ => e ▸ .userDeposit _ hp) hBody
-  case withdrawCollateral => exact el (fun ⟨hp, hl, hv, e⟩ => e ▸ .userWithdraw _ hp hl hv) hBody
+  case withdrawCollateral =>
+    exact hBody.elim (·.2 ▸ .refl _) fun ⟨_, hp, hl, hv, e⟩ =>
+      e ▸ withNavAdjust _ (by omega) fun _ hSm hLe => hSm ▸ .userWithdraw _ hp (hSm ▸ hLe) hv
   case depositInsurance => exact el (fun ⟨hp, e⟩ => e ▸ .insDeposit _ hp) hBody
   case withdrawInsurance => exact el (fun ⟨hp, hl, hv, e⟩ => e ▸ .insWithdraw _ hp hl hv) hBody
   case depositBuffer => exact el (fun ⟨hp, e⟩ => e ▸ .depositBuffer _ hp) hBody
@@ -257,7 +287,9 @@ theorem CoreOpStep.toStar {w : TypedWorld} {op : UInt8} {c : Chain} {ms : List T
   case resolveMarket | claimResolved | refreshLeg | clearDeadLeg | trade | tradeWithMatcher | liquidate =>
     exact hBody.toStar
   all_goals exact hBody ▸ .refl _
-/-- Representation of the Core buckets. Companion NAV and reserves are still restricted here. -/
+/-- Representation of the Core buckets. `vNav` is unconstrained up to `s.userCash`
+    (adjusted via `CoreStep.vaultTradePnl` when `userCash` debits cross `vNav`), while `reservedZero`
+    matches on-chain `InsuranceModule`'s cap-only queue (`c = 0`). -/
 structure DexMatch (d : Dex) (s : W) : Prop where
   coreVaultEq : s.coreVault = d.vaultBalance.toNat
   userCashEq : s.userCash = d.totalCapital.toNat
@@ -266,7 +298,7 @@ structure DexMatch (d : Dex) (s : W) : Prop where
   payoutEq : s.payout = d.totalResidual.toNat
   feeEq : s.fee = d.totalRewards.toNat
   reservedZero : s.iReserved = 0
-  vNavZero : s.vNav = 0
+  vNavLe : s.vNav ≤ s.userCash
 structure Percolator6ChainRel (w : TypedWorld) (c : AccountDb) (s : W) : Prop
     extends DexMatch (dexOf (c.acctOrEmpty w.dexKey)) s where
   inv : w.Inv c
@@ -288,8 +320,8 @@ private theorem dexStep_coreDexStep {k : DexOp} {d d' : Dex} {s : W} {slot : Nat
     (hM : DexMatch d s) (hStep : DexStep k d d') : ∃ s', CoreDexStep k s s' ∧ DexMatch d' s' ∧ s'.slot = slot := by
   obtain ⟨hV, hU, hI, hB, hP, hF, hRes, hNav⟩ := id hM
   cases hStep with
-  | chargeFee f hp hl hnw => exact ⟨_, .chargeFee f.toNat hp (hNav.symm ▸ hU.symm ▸ leN hl),
-      ⟨hV, subR hU hl, hI, hB, hP, addR hF hnw, hRes, hNav⟩, hSlot⟩
+  | chargeFee f hp hl hnw => exact ⟨_, .chargeFee f.toNat hp (hU.symm ▸ leN hl),
+      ⟨hV, subR hU hl, hI, hB, hP, addR hF hnw, hRes, Nat.min_le_right _ _⟩, hSlot⟩
   | realizePnl fromR fromIns hp hr hi hnw =>
     have hLr := leN hr
     have hLi := leN hi
@@ -302,21 +334,21 @@ private theorem dexStep_coreDexStep {k : DexOp} {d d' : Dex} {s : W} {slot : Nat
         ⟨hV, by rw [hUC, hU], subR hI hi, hB, by
           dsimp only
           rw [subN hr, hP]
-          omega, hF, hRes, hNav⟩, hSlot⟩
+          omega, hF, hRes, Nat.le_trans hNav (Nat.le_add_right _ _)⟩, hSlot⟩
     · exact ⟨_, .settlePayout fromR.toNat (by omega) (by omega), ⟨hV, by rw [hUC, hU, (by omega : fromIns.toNat = 0),
         Nat.add_zero], by rw [subN hi, hI, (by omega : fromIns.toNat = 0), Nat.sub_zero], hB,
-        subR hP hr, hF, hRes, hNav⟩, hSlot⟩
+        subR hP hr, hF, hRes, Nat.le_trans hNav (Nat.le_add_right _ _)⟩, hSlot⟩
   | settleLoser rep toR hp hl hIn hRn =>
     have hS' : (rep + toR).toNat = rep.toNat + toR.toNat := addN (Nat.lt_of_le_of_lt hl d.totalCapital.toNat_lt)
     exact ⟨_, .settleLoser rep.toNat toR.toNat hp (by omega),
       ⟨hV, by rw [hU, subN (UInt64.le_iff_toNat_le.mpr (hS'.symm ▸ hl)), hS'],
-      addR hI hIn, hB, addR hP hRn, hF, hRes, hNav⟩, hSlot⟩
+      addR hI hIn, hB, addR hP hRn, hF, hRes, Nat.min_le_right _ _⟩, hSlot⟩
   | badDebtCover rep toR hp hl hIn hRn =>
     have hS' : (rep + toR).toNat = rep.toNat + toR.toNat := addN (Nat.lt_of_le_of_lt hl d.totalBuffer.toNat_lt)
     exact ⟨_, .badDebtCover rep.toNat toR.toNat hp (hB ▸ hl), ⟨hV, hU, addR hI hIn,
       by rw [hB, subN (UInt64.le_iff_toNat_le.mpr (hS'.symm ▸ hl)), hS'], addR hP hRn, hF, hRes, hNav⟩, hSlot⟩
-  | liqFee f hp hc hv => exact ⟨_, .liqFee f.toNat hp (hNav.symm ▸ hU.symm ▸ leN hc) (hV ▸ leN hv),
-      ⟨subR hV hv, subR hU hc, hI, hB, hP, hF, hRes, hNav⟩, hSlot⟩
+  | liqFee f hp hc hv => exact ⟨_, .liqFee f.toNat hp (hU.symm ▸ leN hc) (hV ▸ leN hv),
+      ⟨subR hV hv, subR hU hc, hI, hB, hP, hF, hRes, Nat.min_le_right _ _⟩, hSlot⟩
   | sweepDustToIns a hp hr hi => exact ⟨_, .sweep (.sweepDustToIns _ hp (hP ▸ leN hr)),
       ⟨hV, hU, addR hI hi, hB, subR hP hr, hF, hRes, hNav⟩, hSlot⟩
   | sweepDustToFee a hp hr hf => exact ⟨_, .sweep (.sweepDustToFee _ hp (hP ▸ leN hr)),
@@ -330,7 +362,7 @@ private theorem dexStep_coreDexStep {k : DexOp} {d d' : Dex} {s : W} {slot : Nat
 private theorem dexMatch_eq {d dm : Dex} {s : W} (hEq : DexBucketsEq d dm) (hM : DexMatch d s) : DexMatch dm s := by
   obtain ⟨eV, eU, eI, eB, eP, eF⟩ : _ ∧ _ ∧ _ ∧ _ ∧ _ ∧ _ := by simpa only [DexBucketsEq, Prod.mk.injEq] using hEq
   exact ⟨eV ▸ hM.coreVaultEq, eU ▸ hM.userCashEq, eI ▸ hM.insuranceEq, eB ▸ hM.bufferEq,
-    eP ▸ hM.payoutEq, eF ▸ hM.feeEq, hM.reservedZero, hM.vNavZero⟩
+    eP ▸ hM.payoutEq, eF ▸ hM.feeEq, hM.reservedZero, hM.vNavLe⟩
 private theorem dexTrace_opTrace {ok : DexOp → Prop} {d d' : Dex} {s : W} {slot : Nat} (hSlot : s.slot = slot)
     (hM : DexMatch d s) : DexTrace ok d d' → ∃ s', CoreOpTrace ok s s' ∧ DexMatch d' s' ∧ s'.slot = slot
   | .refl _ => ⟨s, .refl s, hM, hSlot⟩
@@ -350,7 +382,7 @@ private theorem claimResolved_coreStep {d d' : Dex} {s : W} {slot : Nat} (hSlot 
     let sm : W := { s with payout := s.payout - pay.toNat, userCash := s.userCash + pay.toNat }
     have hMm : DexMatch { dm with totalCapital := dm.totalCapital + pay, totalResidual := dm.totalResidual - pay } sm :=
       ⟨hM0.coreVaultEq, addR hM0.userCashEq hc, hM0.insuranceEq, hM0.bufferEq, subR hM0.payoutEq hr,
-        hM0.feeEq, hM0.reservedZero, hM0.vNavZero⟩
+        hM0.feeEq, hM0.reservedZero, Nat.le_trans hM0.vNavLe (Nat.le_add_right _ _)⟩
     obtain ⟨s', hTr, hM', hSl⟩ := dexTrace_opTrace (s := sm) hSlot hMm tr
     exact ⟨s', ⟨sm, .inr ⟨pay.toNat, hp, hM0.payoutEq ▸ leN hr, rfl⟩, coreOpTrace_sweep hTr⟩, hM', hSl⟩
 /-- Real per-opcode simulation of committed `Core.dispatch` runs by opcode-indexed `CoreOpStep` (ZERO `coreRebalance`,
@@ -394,11 +426,19 @@ theorem core_committed_opStep (w : TypedWorld) (x : Chain) (ms : List TxAccMeta)
         mk (fun ⟨b1, b2⟩ => hp b1 b2) hSlN
     cases o
     all_goals first | exact absurd ho (by decide) | dsimp only [VaultOpSpec] at hBody
-    case depositCollateral | depositInsurance | depositBuffer =>
+    case depositCollateral =>
+      refine vStep hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
+        fun hnw => ⟨⟨hBody.2.1, rfl⟩,
+          ⟨addR hV hnw, addR hU (by omega), hI, hB, hP, hF, hRes, Nat.le_trans hNav (Nat.le_add_right _ _)⟩⟩
+    case depositInsurance | depositBuffer =>
       refine vStep hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
         fun hnw => ⟨⟨hBody.2.1, rfl⟩, ⟨addR hV hnw, ?_, ?_, ?_, hP, hF, hRes, hNav⟩⟩
       all_goals first | assumption | exact addR (by assumption) (by omega)
-    case withdrawCollateral | withdrawInsurance | withdrawBuffer =>
+    case withdrawCollateral =>
+      refine vW hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
+        fun hv hl => ⟨⟨hBody.2.1, by omega, by omega, rfl⟩,
+          ⟨subRN hV hv, subRN hU hl, hI, hB, hP, hF, hRes, Nat.min_le_right _ _⟩⟩
+    case withdrawInsurance | withdrawBuffer =>
       refine vW hBody.2.2 (fun hb => ⟨_, hCode, ⟨hBody.1, hBody.2.1⟩, hb⟩)
         fun hv hl => ⟨⟨hBody.2.1, by omega, by omega, rfl⟩, ⟨subRN hV hv, ?_, ?_, ?_, hP, hF, hRes, hNav⟩⟩
       all_goals first | assumption | exact subRN (by assumption) hl
@@ -515,27 +555,58 @@ theorem percolator6_compiled_trace_safe {w : TypedWorld} {rules₀ auth₀ cap :
   exact ⟨sₙ, hRₙ, hSafeₙ, hSafeₙ.bucketsConserved, hRₙ.coreVault_le_splBal⟩
 /-- Program ID assignment across the eight compiled programs (`core` fixed at `w.progId`). -/
 def progIdOf (w : TypedWorld) (extId : Prog → Pubkey) : Prog → Pubkey | .core => w.progId | p => extId p
-/-- Admissibility for `OpContractAuto.MultiProgTxStep` (`#220` Stage 2 keeps `CoreRely` on CPI companions). -/
+/-- Admissibility for `OpContractAuto.MultiProgTxStep` (**100% pure pre-state — ZERO `CoreRely`, ZERO post-state
+    existential decomposition!**):
+    - `.core`: `CoreAdm w` (compiled 21/21 Core opcodes),
+    - `.limitMatcher` / `.oracleAmm`: distinct program ID + funded accounts (unconditional footprint discharge),
+    - `.insurance`: EITHER a compiled non-Core-CPI op (`CompanionNonCpiOp .insurance`, Ops 3/4/5 + empty/invalid)
+      OR a real 2-level linked Core-CPI `Withdraw` (`LinkedInsWithdrawPre`, `InsuranceModule` Op 2 → `Core` Op 9/25
+      → SPL v1 via `linkedCore`),
+    - `.vault` / `.reward` / `.governance` / `.incentives`: compiled non-Core-CPI ops (`CompanionNonCpiOp`,
+      discharging `CoreRely` directly from compiled handler footprints via `companion_nonCpi_coreRely`). -/
 def progAdm (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) : TxPred := match p with
   | .core => CoreAdm w
   | .limitMatcher | .oracleAmm =>
       fun c ms _ _ _ linked => extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
         ExitViewAuto.ExistingFunded c ms ∧ linked = []
-  | _ => fun c ms sg ix hCpi linked =>
-      CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi) ∧ linked = []
+  | .insurance => fun c ms sg ix hCpi linked =>
+      (extId .insurance ≠ w.progId ∧ extId .insurance ≠ Pubkey.zero ∧ extId .insurance ≠ splTokenProgId ∧
+        ExitViewAuto.ExistingFunded c ms ∧
+        Promise6ProgCompanionCpi.CompanionNonCpiOp .insurance ix ∧ linked = []) ∨
+      Promise6ProgLinkedCpi.LinkedInsWithdrawPre w (extId .insurance) c ms sg ix hCpi linked
+  | _ => fun c ms _ ix _ linked =>
+      extId p ≠ w.progId ∧ extId p ≠ Pubkey.zero ∧ extId p ≠ splTokenProgId ∧
+      ExitViewAuto.ExistingFunded c ms ∧
+      Promise6ProgCompanionCpi.CompanionNonCpiOp p ix ∧ linked = []
 private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog) (op : UInt8) :
     OpContract (progIdOf w extId p) p.dispatch op where
   Enabled := progAdm w extId p
   Spec := fun c ms sg ix hCpi linked c' =>
-    p ≠ .core → progAdm w extId p c ms sg ix hCpi linked → c'.slot = c.slot ∧ CoreRely w c c'
+    p ≠ .core → progAdm w extId p c ms sg ix hCpi linked →
+      (c'.slot = c.slot ∧ CoreRely w c c') ∨
+      (w.Inv c →
+        let d0 := dexOf (c.acctOrEmpty w.dexKey)
+        let d1 := dexOf (c'.acctOrEmpty w.dexKey)
+        w.Inv c' ∧ c'.slot = c.slot ∧
+        ∃ pay : UInt64, 0 < pay.toNat ∧ pay.toNat ≤ d0.vaultBalance.toNat ∧
+          d1.vaultBalance.toNat = d0.vaultBalance.toNat - pay.toNat ∧
+          d1.totalCapital = d0.totalCapital ∧
+          d1.totalResidual = d0.totalResidual ∧
+          d1.totalRewards = d0.totalRewards ∧
+          ((pay.toNat ≤ d0.totalInsurance.toNat ∧
+            d1.totalInsurance.toNat = d0.totalInsurance.toNat - pay.toNat ∧
+            d1.totalBuffer = d0.totalBuffer) ∨
+           (pay.toNat ≤ d0.totalBuffer.toNat ∧
+            d1.totalBuffer.toNat = d0.totalBuffer.toNat - pay.toNat ∧
+            d1.totalInsurance = d0.totalInsurance)))
   Foot := fun ms k => metaIsWritable ms k = true
   sound {c ms sg ix hCpi linked t} hB _ hRun hp hAdm := by
+    have hpId : progIdOf w extId p = extId p := match p, hp with
+      | .core, h => absurd rfl h | .limitMatcher, _ | .oracleAmm, _ | .vault, _
+      | .insurance, _ | .reward, _ | .governance, _ | .incentives, _ => rfl
     have go (hL : linked = []) (hR : CoreRely w c (executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi)) :
         (commitTx c ms sg t).slot = c.slot ∧ CoreRely w c (commitTx c ms sg t) := by
       subst hL
-      have hpId : progIdOf w extId p = extId p := match p, hp with
-        | .core, h => absurd rfl h | .limitMatcher, _ | .oracleAmm, _ | .vault, _
-        | .insurance, _ | .reward, _ | .governance, _ | .incentives, _ => rfl
       have hEq : executeChainTxnWithCpi c (extId p) p.dispatch ms sg ix hCpi = commitTx c ms sg t := by
         rw [LinkedCpiAuto.serializeTxWithLinkedCpi_nil, hpId] at hRun
         unfold executeChainTxnWithCpi
@@ -545,12 +616,21 @@ private def nonCoreContract (w : TypedWorld) (extId : Prog → Pubkey) (p : Prog
     cases p
     case core => exact absurd rfl hp
     case limitMatcher =>
-      exact go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
-        (limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _))
+      exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
+        (limitMatcher_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
     case oracleAmm =>
-      exact go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
-        (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _))
-    all_goals exact go hAdm.2 hAdm.1
+      exact Or.inl (go hAdm.2.2.2.2 (coreRely_of_external hAdm.1
+        (oracleAmm_external hAdm.2.1 hAdm.2.2.1 hB hAdm.2.2.2.1 _ _ _)))
+    case insurance =>
+      rcases hAdm with ⟨hNe, hSys, hSpl, live, hOp, hL⟩ | hLink
+      · exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
+          (extId := extId) hp hNe hSys hSpl hB live hOp))
+      · rw [hpId] at hRun
+        exact Or.inr fun hInv => Promise6ProgLinkedCpi.linkedInsWithdraw_preserves_inv_and_buckets hLink hRun hInv
+    all_goals
+      obtain ⟨hNe, hSys, hSpl, live, hOp, hL⟩ := hAdm
+      exact Or.inl (go hL (Promise6ProgCompanionCpi.companion_nonCpi_coreRely
+        (extId := extId) hp hNe hSys hSpl hB live hOp))
   frame {c ms sg ix hCpi linked t} _ _ _ k hClean _ := by
     simp only [Chain.acctOrEmpty, commitTx_not_writable_eq c ms sg t ((Bool.not_eq_true _).mp hClean)]
 /-- Unified `OpContract` family over all eight compiled programs. -/
@@ -569,8 +649,46 @@ private theorem multiProg_sim (w : TypedWorld) (extId : Prog → Pubkey) (rules�
     obtain ⟨a', rel', seg⟩ := core_committed_sim w cap x ms sg ix hCpi linked y a adm rel sp
     exact ⟨a', rel', starToMulti seg⟩
   all_goals
-    obtain ⟨hSl, hRely⟩ := sp (by decide) adm
-    exact ⟨a, rely_preserves_rel rel hSl hRely, .refl a⟩
+    rcases sp (by decide) adm with ⟨hSl, hRely⟩ | hLink
+    · exact ⟨a, rely_preserves_rel rel hSl hRely, .refl a⟩
+    · obtain ⟨hInv', hSl', pay, hPos, hPayBal, hBal', hCap', hRes', hRew', hBkt⟩ := hLink rel.inv
+      rcases hBkt with ⟨hPayI, hIns', hBuf'⟩ | ⟨hPayB, hBuf', hIns'⟩
+      · let a' : W := { a with coreVault := a.coreVault - pay.toNat, insurance := a.insurance - pay.toNat }
+        have hSt : CoreStep a a' :=
+          .insWithdraw pay.toNat hPos
+            (by
+              rw [rel.reservedZero, Nat.add_zero, rel.insuranceEq]
+              exact hPayI)
+            (rel.coreVaultEq ▸ hPayBal)
+        exact ⟨a', ⟨⟨by
+            dsimp only [a']
+            rw [hBal', rel.coreVaultEq],
+          hCap'.symm ▸ rel.userCashEq,
+          by
+            dsimp only [a']
+            rw [hIns', rel.insuranceEq],
+          hBuf'.symm ▸ rel.bufferEq,
+          hRes'.symm ▸ rel.payoutEq, hRew'.symm ▸ rel.feeEq,
+          rel.reservedZero, rel.vNavLe⟩, hInv', by
+            dsimp only [a']
+            rw [hSl', rel.slotEq]⟩,
+          starToMulti (.snoc (.refl a) hSt)⟩
+      · let a' : W := { a with coreVault := a.coreVault - pay.toNat, buffer := a.buffer - pay.toNat }
+        have hSt : CoreStep a a' :=
+          .withdrawBuffer pay.toNat hPos (rel.bufferEq ▸ hPayB) (rel.coreVaultEq ▸ hPayBal)
+        exact ⟨a', ⟨⟨by
+            dsimp only [a']
+            rw [hBal', rel.coreVaultEq],
+          hCap'.symm ▸ rel.userCashEq,
+          hIns'.symm ▸ rel.insuranceEq,
+          by
+            dsimp only [a']
+            rw [hBuf', rel.bufferEq],
+          hRes'.symm ▸ rel.payoutEq, hRew'.symm ▸ rel.feeEq,
+          rel.reservedZero, rel.vNavLe⟩, hInv', by
+            dsimp only [a']
+            rw [hSl', rel.slotEq]⟩,
+          starToMulti (.snoc (.refl a) hSt)⟩
 /-- Multi-program trace refinement via `OpContractAuto.multiProg_refines_star` (ZERO `coreRebalance`). -/
 theorem percolator6_multiProg_refines_star (w : TypedWorld) (extId : Prog → Pubkey) {rules₀ auth₀ cap : Nat}
     {c c' : Chain} {s : W}
@@ -631,7 +749,7 @@ theorem compiled_6prog_refinement_witness :
       concreteTypedWorld.progId := ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
   have hR₀ : Percolator6ChainRel concreteTypedWorld wChain witS₀ :=
     ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, rfl, rfl⟩, witChain_inv, rfl⟩
+      by decide +kernel, rfl, by decide⟩, witChain_inv, rfl⟩
   have hNe : (⟨7, 7, 7, 7⟩ : Pubkey) ≠ concreteTypedWorld.vaultKey := by decide
   have hPol := defaultCpiHandler_satisfies_cpiPolicyAgave concreteTypedWorld.progId
   have h22 := defaultCpiHandler_token2022NoOwnerEscalation concreteTypedWorld.progId
@@ -677,7 +795,12 @@ theorem compiled_6prog_refinement_witness :
     all_goals first | rfl | exact absurd hCode (by decide)
   subst hOc
   obtain ⟨-, hp, hlo, hv, hEq⟩ := hBody.resolve_left fun hNot => hNot.1 (rfl : isTrackedDex concreteTypedWorld witMetas)
-  have hCore₁ : CoreStep witS₀ s₁' := hEq ▸ .userWithdraw _ hp hlo hv
+  have hCore₁ : CoreStep witS₀ s₁' := by
+    have hEq' : s₁' = { witS₀ with
+        coreVault := witS₀.coreVault - (byteArrayReadU64 witIx 1).toNat,
+        userCash := witS₀.userCash - (byteArrayReadU64 witIx 1).toNat } := by
+      simpa [witS₀] using hEq
+    exact hEq' ▸ .userWithdraw _ hp (by simpa [witS₀] using hlo) hv
   obtain ⟨sₙ, hRₙ, hSafeₙ, hSumₙ, hSplₙ⟩ := percolator6_compiled_trace_safe hR₀
     (⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩ : GlobalSafe 7 9 2000 witS₀)
     (.step (.step (.refl wChain) ⟨.core, .core wChain witMetas [⟨7, 7, 7, 7⟩] witIx defaultCpiHandler

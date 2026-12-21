@@ -3,7 +3,15 @@ import Percolator.Verify.LedgerTraceInitDexAccounting
 import Percolator.Verify.LedgerTraceNonNative
 import Percolator.Verify.LedgerTraceOpAccounting
 import Percolator.Verify.LedgerTraceSplTransferWitness
+import Percolator.Verify.Promise6ProgCompanionKit
+import Percolator.Verify.Promise6ProgCompanionSteps
+import Percolator.Verify.Promise6ProgGovIncSteps
+import Percolator.Verify.Promise6ProgGovIncExtra
+import Percolator.Verify.Promise6ProgCompanionCpi
+import Percolator.Verify.Promise6ProgLinkedCpi
 import Percolator.Verify.Promise6ProgCompiledRefinement
+import Percolator.Verify.PromiseCrossProgramAudit
+import Percolator.Verify.Promise6ProgLinkedWitness
 import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.PromiseCompBackwardSafety
 import Percolator.Verify.PromiseCoreBackwardSafety
@@ -46,9 +54,15 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
   7-effect Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdrawVault_cpi_settled`).
   `PromiseIncentiveClaim` and `PromiseRewardClaimFwd` prove mint and transfer under SPL checks.
   See `PromiseLpExitGame` for model strategies.
-* `Promise6ProgCompiledRefinement` maps Core operations to ledger changes. Its general relation still
-  fixes vault NAV and insurance reserves at zero. The separate vault cancel lemma reads queue shares
-  from the committed account. Other CPI calls may still require `Promise6ProgRg.CoreRely`.
+* `Promise6ProgCompiledRefinement` maps Core operations to ledger changes with arbitrary
+  `0 ≤ s.vNav ≤ s.userCash` (via `CoreStep.vaultTradePnl`), discharging `CoreRely` directly from
+  compiled handler footprints on covered non-Core-CPI companion ops (`Promise6ProgCompanionCpi`)
+  and lifting real 2-level linked `InsuranceModule` Op 2 → `Core.dispatch` → SPL v1 steps from
+  purely pre-state `LinkedInsWithdrawPre` (`Promise6ProgLinkedCpi`, ZERO `CoreRely` and ZERO
+  existential post-state decomposition). Insurance reserves remain pinned at `s.iReserved = 0`
+  matching the on-chain cap-only queue. `PromiseCrossProgramAudit` proves the cross-program
+  `Percolator.Audit.CrossProgramCustody` C13 + depositor-claim promise, its concrete numerical
+  witness, and the concrete linked `MultiProgTxStep` witness `insurance_linked_multiProg_witness`.
 * `PromiseCertifiedForward` transfers successful runs to machine executions under certificate and
   runtime hypotheses. The witness below concerns model histories only.
 -/
