@@ -180,47 +180,55 @@ structure CollateralPostGen (tokenProg : Pubkey) (b : Slots c metas signers ix p
   frame : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
     ¬ (b.inDirtyDataSlots [0, 1] x ∨ CollateralTransferFootprint tokenProg (b.slotPtr src.val) (b.slotPtr dst.val) x) →
     post.mem x = b.sPre.mem x
-  srcSize : (b.acct src).data.size = 165
-  dstSize : (b.acct dst).data.size = 165
+  srcSize : 165 ≤ (b.acct src).data.size ∧ (b.acct src).data.size < 178
+  dstSize : 165 ≤ (b.acct dst).data.size ∧ (b.acct dst).data.size < 178
   srcOwner : (b.acct src).owner = tokenProg
   dstOwner : (b.acct dst).owner = tokenProg
   srcMintPre : (b.acct src).splMint = b.key mint
   dstMintPre : (b.acct dst).splMint = b.key mint
   srcCommit : ∃ a', (commitTx c metas signers post).accts (b.key src) = some a' ∧
-    a'.owner = (b.acct src).owner ∧ a'.data.size = 165 ∧ a'.splMint = b.key mint ∧
+    a'.owner = (b.acct src).owner ∧ a'.data.size = (b.acct src).data.size ∧ a'.splMint = b.key mint ∧
     a'.splOwner = (b.acct src).splOwner ∧ a'.splState = 1 ∧ ((b.acct src).splDelegateOpt = 0 → a'.splDelegateOpt = 0) ∧
     amount.toNat ≤ (b.acct src).splAmount.toNat ∧ a'.splAmount = (b.acct src).splAmount - amount ∧
-    byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct src).data 0
+    byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct src).data 0 ∧
+    a'.splCloseAuthOpt = (b.acct src).splCloseAuthOpt ∧
+    (∀ k : Nat, 165 ≤ k → k < (b.acct src).data.size → byteArrayRead a'.data k = byteArrayRead (b.acct src).data k)
   dstCommit : ∃ a', (commitTx c metas signers post).accts (b.key dst) = some a' ∧
-    a'.owner = (b.acct dst).owner ∧ a'.data.size = 165 ∧ a'.splMint = b.key mint ∧
+    a'.owner = (b.acct dst).owner ∧ a'.data.size = (b.acct dst).data.size ∧ a'.splMint = b.key mint ∧
     a'.splOwner = (b.acct dst).splOwner ∧ a'.splState = 1 ∧ a'.splDelegateOpt = (b.acct dst).splDelegateOpt ∧
     (b.acct dst).splAmount.toNat + amount.toNat < 2 ^ 64 ∧ a'.splAmount = (b.acct dst).splAmount + amount ∧
-    byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct dst).data 0
+    byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct dst).data 0 ∧
+    a'.splCloseAuthOpt = (b.acct dst).splCloseAuthOpt ∧
+    (∀ k : Nat, 165 ≤ k → k < (b.acct dst).data.size → byteArrayRead a'.data k = byteArrayRead (b.acct dst).data k)
 /-- The classic exact transfer theorem embeds without changing its public interface. -/
 theorem SplPostGen.toCollateralPostGen
     {b : Slots c metas signers ix pid} {src dst mint : Fin 7} {amount : UInt64} {post : SvmState}
     (h : SplPostGen b src dst mint amount post) :
     CollateralPostGen splTokenProgId b src dst mint amount post :=
+  have hs := h.srcSize
+  have hd := h.dstSize
   ⟨by simpa only [CollateralTransferFootprint, ite_eq_right (by decide : splTokenProgId ≠ splToken2022ProgId)]
-    using h.frame, h.srcSize, h.dstSize, h.srcOwner, h.dstOwner, h.srcMintPre, h.dstMintPre,
-    let ⟨a, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, _⟩ := h.srcCommit
-    ⟨a, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩,
-    let ⟨a, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, _⟩ := h.dstCommit
-    ⟨a, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9⟩⟩
-/-- Caller readback for a token account. The balance is read from the callee snapshot,
-    without assuming a debit or credit equation. -/
+    using h.frame, ⟨by omega, by omega⟩, ⟨by omega, by omega⟩, h.srcOwner, h.dstOwner, h.srcMintPre, h.dstMintPre,
+    let ⟨a, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.srcCommit
+    ⟨a, h0, h1, h2.trans hs.symm, h3, h4, h5, h6, h7, h8, h9, h10, fun _ _ _ => by omega⟩,
+    let ⟨a, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := h.dstCommit
+    ⟨a, h0, h1, h2.trans hd.symm, h3, h4, h5, h6, h7, h8, h9, h10, fun _ _ _ => by omega⟩⟩
+/-- Caller readback for a Token-2022 account (165B base OR 170B `ImmutableOwner` ATA, `< 178` bytes).
+    The balance is read from the callee snapshot, without assuming a debit or credit equation. -/
 structure Token2022AccountReadback (b : Slots c metas signers ix pid) (i mint : Fin 7)
     (mem mem' : UInt64 → UInt8) (info : CpiAccountInfo) (post : SvmState) : Prop where
-  size : (b.acct i).data.size = 165
+  size : 165 ≤ (b.acct i).data.size ∧ (b.acct i).data.size < 178
   owner : (b.acct i).owner = splToken2022ProgId
   mintPre : (b.acct i).splMint = b.key mint
   amountPre : memReadU64 mem (info.dataPtr + 64) = (b.acct i).splAmount
   committed : ∃ a', (commitTx c metas signers post).accts (b.key i) = some a' ∧
-    a'.owner = (b.acct i).owner ∧ a'.data.size = 165 ∧ a'.splMint = b.key mint ∧
+    a'.owner = (b.acct i).owner ∧ a'.data.size = (b.acct i).data.size ∧ a'.splMint = b.key mint ∧
     a'.splOwner = (b.acct i).splOwner ∧ a'.splState = 1 ∧
     ((b.acct i).splDelegateOpt = 0 → a'.splDelegateOpt = 0) ∧
     a'.splAmount = memReadU64 mem' (info.dataPtr + 64) ∧
-    byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct i).data 0
+    byteArrayReadU32 a'.data 0 = byteArrayReadU32 (b.acct i).data 0 ∧
+    a'.splCloseAuthOpt = (b.acct i).splCloseAuthOpt ∧
+    (∀ k : Nat, 165 ≤ k → k < (b.acct i).data.size → byteArrayRead a'.data k = byteArrayRead (b.acct i).data k)
 /-- An actual CPI syscall and its decoded Token-2022 call, parameterized by the pre-transfer dirty slot set. -/
 structure Token2022TransferRunDirty (dirty : List (Fin 7)) (b : Slots c metas signers ix pid)
     (src dst mint : Fin 7) (amount : UInt64) (h : VerifyCpiHandler) (post : SvmState) where
@@ -251,7 +259,7 @@ structure Token2022TransferRunDirty (dirty : List (Fin 7)) (b : Slots c metas si
   source : Token2022AccountReadback b src mint before.mem propMem srcInfo post
   destination : Token2022AccountReadback b dst mint before.mem propMem dstInfo post
   distinct : Token2022Cpi.selfTransfer before.mem srcInfo dstInfo = false
-  dstDataLen : dstInfo.dataLen = 165
+  dstDataLen : dstInfo.dataLen.toNat < 178
   destinationDelegate : ∀ a', (commitTx c metas signers post).accts (b.key dst) = some a' →
     a'.splDelegateOpt = (b.acct dst).splDelegateOpt
   frame : ∀ x, ACC_MEM_LO.toNat ≤ x.toNat →
@@ -283,23 +291,29 @@ theorem Token2022TransferRun.frame {b : Slots c metas signers ix pid} {src dst m
         CollateralTransferFootprint splToken2022ProgId (b.slotPtr src.val) (b.slotPtr dst.val) x) →
       post.mem x = b.sPre.mem x :=
   Token2022TransferRunDirty.frame run
-theorem transferFeeAmountOffOpt_none_of_len165 (mem : UInt64 → UInt8) {dst : CpiAccountInfo}
-    (hLen : dst.dataLen = 165) : Token2022Cpi.transferFeeAmountOffOpt mem dst = none := by
+/-- Any Token-2022 destination account shorter than 178 bytes (including 165B base accounts and
+    170B mainnet `ImmutableOwner` ATAs) cannot hold an 8-byte `TransferFeeAmount` extension. -/
+theorem transferFeeAmountOffOpt_none_of_len_lt_178 (mem : UInt64 → UInt8) {dst : CpiAccountInfo}
+    (hLen : dst.dataLen.toNat < 178) : Token2022Cpi.transferFeeAmountOffOpt mem dst = none := by
   unfold Token2022Cpi.transferFeeAmountOffOpt
   cases LeanSVM.Token2022.findExtensionOffset dst.dataPtr dst.dataLen
       LeanSVM.Token2022.ExtensionType.TransferFeeAmount { mem := mem } with
   | err _ _ => rfl
   | ok off _ =>
     dsimp only
-    rw [hLen]
     split
     next hC =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hC
       have h170 : (170 : UInt64).toNat = 170 := rfl
-      have h165 : (165 : UInt64).toNat = 165 := rfl
       have hle := UInt64.le_iff_toNat_le.mp hC.1.2
       omega
     next => rfl
+theorem transferFeeAmountOffOpt_none_of_len165 (mem : UInt64 → UInt8) {dst : CpiAccountInfo}
+    (hLen : dst.dataLen = 165) : Token2022Cpi.transferFeeAmountOffOpt mem dst = none :=
+  transferFeeAmountOffOpt_none_of_len_lt_178 mem (hLen ▸ by decide)
+theorem transferFeeAmountOffOpt_none_of_len170 (mem : UInt64 → UInt8) {dst : CpiAccountInfo}
+    (hLen : dst.dataLen = 170) : Token2022Cpi.transferFeeAmountOffOpt mem dst = none :=
+  transferFeeAmountOffOpt_none_of_len_lt_178 mem (hLen ▸ by decide)
 private theorem transferFee_zero_of_checks {mem : UInt64 → UInt8} {inv : CpiInvocation}
     {src mint dst auth : CpiAccountInfo}
     (hChk : Token2022Cpi.transferChecks mem inv src mint dst auth = true)
@@ -324,32 +338,32 @@ private theorem transferFee_zero_of_checks {mem : UInt64 → UInt8} {inv : CpiIn
     · rw [hZ] at hFeeDst
       cases hFeeDst
     · exact beq_iff_eq.mp hZ
-/-- Exact committed accounting follows from the Token-2022 policy and callee semantics.
-    The run's caller readbacks contain no assumed balance change. -/
+/-- Exact committed accounting follows from the Token-2022 policy and `token2022_transferChecked_exact_delta`,
+    covering BOTH 165B base accounts and 170B mainnet `ImmutableOwner` ATAs (preserving TLV bytes `165..len-1`). -/
 theorem transferChecked_token2022_commit
     {hCpi : VerifyCpiHandler} (hp : CpiPolicyAgaveToken2022 pid hCpi)
     (b : Slots c metas signers ix pid) (src dst mint : Fin 7) (amount : UInt64) (post : SvmState)
     (run : Token2022TransferRun b src dst mint amount hCpi post) :
     CollateralPostGen splToken2022ProgId b src dst mint amount post := by
-  obtain ⟨source, mintInfo, dest, auth, infos, checks, _, funded, balIf, _, _, _⟩ :=
-    token2022_transferChecked_effect run.token2022 run.opcode
-      (cpiPolicyAgaveToken2022_agree hp _ _ _ run.token2022 run.call)
+  have hOk := cpiPolicyAgaveToken2022_agree hp _ _ _ run.token2022 run.call
+  obtain ⟨source, mintInfo, dest, auth, infos, checks, _, _, _, _, _, _⟩ :=
+    token2022_transferChecked_effect run.token2022 run.opcode hOk
   cases run.infos.symm.trans infos
-  have hNoDst := transferFeeAmountOffOpt_none_of_len165 run.before.mem run.dstDataLen
+  have hNoDst := transferFeeAmountOffOpt_none_of_len_lt_178 run.before.mem run.dstDataLen
   have hFee0 := transferFee_zero_of_checks checks run.distinct hNoDst
-  simp only [run.distinct, Bool.false_eq_true, ↓reduceIte, hFee0, UInt64.sub_zero] at balIf
-  obtain ⟨room, debit, credit⟩ := balIf
+  obtain ⟨_, _, funded, room, debit, credit, _, _, _⟩ :=
+    token2022_transferChecked_exact_delta run.token2022 run.opcode run.infos run.distinct hFee0 hOk
   rw [run.amountEncoded, run.source.amountPre] at funded debit
   rw [run.amountEncoded, run.destination.amountPre] at room credit
-  obtain ⟨a, foundA, ownerA, sizeA, mintA, walletA, stateA, delegateA, balanceA, magicA⟩ :=
+  obtain ⟨a, foundA, ownerA, sizeA, mintA, walletA, stateA, delegateA, balanceA, magicA, closeA, tlvA⟩ :=
     run.source.committed
-  obtain ⟨d, foundD, ownerD, sizeD, mintD, walletD, stateD, _, balanceD, magicD⟩ :=
+  obtain ⟨d, foundD, ownerD, sizeD, mintD, walletD, stateD, _, balanceD, magicD, closeD, tlvD⟩ :=
     run.destination.committed
   exact ⟨run.frame, run.source.size, run.destination.size, run.source.owner, run.destination.owner,
     run.source.mintPre, run.destination.mintPre,
     ⟨a, foundA, ownerA, sizeA, mintA, walletA, stateA, delegateA, funded, UInt64.toNat_inj.mp (by
-      rw [balanceA, debit, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr funded)]), magicA⟩,
+      rw [balanceA, debit, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr funded)]), magicA, closeA, tlvA⟩,
     ⟨d, foundD, ownerD, sizeD, mintD, walletD, stateD, run.destinationDelegate d foundD,
-      room, UInt64.toNat_inj.mp (by rw [balanceD, credit, u64_add_toNat_noWrap room]), magicD⟩⟩
+      room, UInt64.toNat_inj.mp (by rw [balanceD, credit, u64_add_toNat_noWrap room]), magicD, closeD, tlvD⟩⟩
 end Percolator.Verify.AbstractToken2022VaultCpi
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.AbstractToken2022VaultCpi."

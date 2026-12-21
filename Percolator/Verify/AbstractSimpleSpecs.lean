@@ -3095,9 +3095,28 @@ theorem handleInitDex_rejects_accounting_extensions
   obtain ⟨b, _, _, _, _, _, _, _, _, _, _, _, _, run⟩ := peelInitDex_ok bounds unpackAt run
   obtain ⟨hLong, ty, hTy, payload, hExt⟩ := hBadMint b
   obtain ⟨_, _, ⟨⟩, _⟩ := via run (Token2022Specs.requireCollateralMint_rejects_accounting_extensions hLong hTy hExt)
-/-- With `allowFreeze = 1`, `requireCollateralMint` accepts a Token-2022 mint carrying one KYC/metadata extension,
-    and every succeeding `handleInitDex` under `Token2022NoOwnerEscalation` writes `quoteMint`, `vaultPda` and a
-    165-byte-bounded vault account. -/
+/-- `handleInitDex` unconditionally rejects any extended mint (`dataLen ≠ 82`) carrying
+    `PermanentDelegate` (`ty = 12`) under BOTH `allowFreeze = 0` and `allowFreeze = 1` (`#250`). -/
+theorem handleInitDex_rejects_permanentDelegate
+    {c metas signers ix p t hCpi} (bounds : AgaveTxBounds c metas signers ix)
+    (unpackAt : ∀ {v}, Lifecycle.InitDexAccs.unpack ACC_MEM_LO (serializeTxWithCpi c metas signers ix p hCpi) =
+      .ok v (serializeTxWithCpi c metas signers ix p hCpi) →
+      Lifecycle.InitDexAccs.unpack ACC_MEM_LO (serializeTx c metas signers ix p) =
+        .ok v (serializeTx c metas signers ix p))
+    (hBadMint : ∀ b : Lifecycle.InitDexAccs.Bundle c metas signers ix p,
+      (b.tx.sPreCpi hCpi).readU64 (b.tx.slotPtr 2 + ABI.accDataLenOffset) ≠ Token2022.BASE_MINT_SIZE ∧
+      ∃ payload, Token2022Specs.ExtensionAt (b.tx.sPreCpi hCpi) (AccountView.dataPtr (b.tx.slotPtr 2))
+        Token2022.ExtensionType.PermanentDelegate
+        ((b.tx.sPreCpi hCpi).readU64 (b.tx.slotPtr 2 + ABI.accDataLenOffset) - Token2022.TLV_START_OFF)
+        Token2022.TLV_START_OFF payload) :
+    handleInitDex ACC_MEM_LO (serializeTxWithCpi c metas signers ix p hCpi) ≠ .ok () t := by
+  intro run
+  peelInitDex _ _ _ _ _ _ _ _ _ _
+  obtain ⟨hLong, payload, hExt⟩ := hBadMint b
+  obtain ⟨_, _, ⟨⟩, _⟩ := via run (Token2022Specs.requireCollateralMint_rejects_permanentDelegate hLong hExt)
+/-- With `allowFreeze = 1`, `requireCollateralMint` accepts a Token-2022 mint carrying one KYC/metadata extension
+    (excluding `PermanentDelegate`, which is unconditionally rejected), and every succeeding `handleInitDex` under
+    `Token2022NoOwnerEscalation` writes `quoteMint`, `vaultPda` and a 165-byte-bounded vault account. -/
 theorem handleInitDex_accepts_kyc_extension
     {c metas signers ix p hCpi} (bounds : AgaveTxBounds c metas signers ix)
     (b : Lifecycle.InitDexAccs.Bundle c metas signers ix p)
@@ -3113,7 +3132,7 @@ theorem handleInitDex_accepts_kyc_extension
       Token2022.ACCT_TYPE_MINT)
     (hInit : (b.tx.sPreCpi hCpi).readU8 (AccountView.dataPtr b.mintPtr + 45) = 1)
     (hDec : (b.tx.sPreCpi hCpi).readU8 (AccountView.dataPtr b.mintPtr + 44) = decimals)
-    (hTy : ty ∈ [Token2022.ExtensionType.DefaultAccountState, Token2022.ExtensionType.PermanentDelegate,
+    (hTy : ty ∈ [Token2022.ExtensionType.DefaultAccountState,
       Token2022.ExtensionType.MetadataPointer, Token2022.ExtensionType.TokenMetadata])
     (hTag : (b.tx.sPreCpi hCpi).readU16 (AccountView.dataPtr b.mintPtr + Token2022.TLV_START_OFF) = ty)
     (hTlvLen : (b.tx.sPreCpi hCpi).readU16
@@ -3137,35 +3156,48 @@ theorem handleInitDex_accepts_kyc_extension
     hOwner hTok22 hLen hNe355 hPtr hAcctTy hInit hDec hTy hTag hTlvLen, fun t pol h22 unpackAt run =>
     let ⟨b', _, _, rec, _, s4, _, _, _, _, _, _, hLen165, _⟩ := initDex_effect bounds pol (Or.inr h22) unpackAt run
     ⟨b', rec, s4, hLen165⟩⟩
-/-- The serialized test-92 mint: base mint, mint discriminator, and three KYC TLVs. -/
-def test92KycMint : ByteArray := ⟨Array.ofFn fun k : Fin 275 => Token2022Cpi.fixtureMintByte false k.val⟩
-/-- Check the complete concrete payload, including frozen default and both authority pointers. -/
-theorem test92KycMint_layout : test92KycMint.size = 275 ∧ byteArrayRead test92KycMint 45 = 1 ∧
+/-- The serialized safe test-92 KYC mint: base mint, mint discriminator, `DefaultAccountState(Frozen)` and
+    `MetadataPointer` (239 bytes, NO `PermanentDelegate`). -/
+def test92KycMint : ByteArray := Token2022InitFixture.mintBytes
+/-- Check the complete concrete payload of the safe KYC mint (without `PermanentDelegate`). -/
+theorem test92KycMint_layout : test92KycMint.size = 239 ∧ byteArrayRead test92KycMint 45 = 1 ∧
     byteArrayRead test92KycMint 165 = Token2022.ACCT_TYPE_MINT ∧
     byteArrayReadU16 test92KycMint 166 = Token2022.ExtensionType.DefaultAccountState ∧
     byteArrayReadU16 test92KycMint 168 = 1 ∧ byteArrayRead test92KycMint 170 = 2 ∧
-    byteArrayReadU16 test92KycMint 171 = Token2022.ExtensionType.PermanentDelegate ∧
-    byteArrayReadU16 test92KycMint 173 = 32 ∧ byteArrayReadU16 test92KycMint 207 =
-    Token2022.ExtensionType.MetadataPointer ∧ byteArrayReadU16 test92KycMint 209 = 64 := by decide +kernel
-/-- The three-extension image passes the actual collateral mint guard. -/
-theorem test92KycMint_accepted : (match Token2022.requireCollateralMint ((Token2022Cpi.fixtureInfo 1).lamportsPtr - 72)
-    (256 - 8) 6 true 1 1 1 1 { mem := Token2022Cpi.fixtureMem true } with | .ok _ _ => true | .err _ _ => false) =
+    byteArrayReadU16 test92KycMint 171 = Token2022.ExtensionType.MetadataPointer ∧
+    byteArrayReadU16 test92KycMint 173 = 64 := by decide +kernel
+/-- The 275-byte `PermanentDelegate` fixture mint is REJECTED by `requireCollateralMint` even with `allowKyc = true`. -/
+theorem test92PermDelMint_rejected :
+    (match Token2022.requireCollateralMint ((Token2022Cpi.fixtureInfo 1).lamportsPtr - 72)
+      (256 - 8) 6 true 1 1 1 1 { mem := Token2022Cpi.fixtureMem true } with | .ok _ _ => false | .err _ _ => true) =
     true := by decide +kernel
-/-- Real SolInstruction and SolAccountInfo descriptors for the frozen-default KYC fixture. -/
+/-- Memory with slot 1 carrying the safe 239-byte KYC mint (no `PermanentDelegate`). -/
+def test92SafeFixtureMem (init : Bool) : UInt64 → UInt8 := fun p =>
+  let x := p.toNat
+  let base1 := (ACC_MEM_LO + 4096).toNat
+  if base1 + 80 ≤ x && x < base1 + 88 then Token2022Cpi.wordByte 239 (x - (base1 + 80))
+  else if base1 + 88 ≤ x && x < base1 + 88 + 239 then Token2022InitFixture.safeKycMintByte (x - (base1 + 88))
+  else (Token2022Cpi.fixtureMem init) p
+/-- The safe two-extension KYC image passes the actual collateral mint guard. -/
+theorem test92KycMint_accepted :
+    (match Token2022.requireCollateralMint ((Token2022Cpi.fixtureInfo 1 239).lamportsPtr - 72)
+      (256 - 8) 6 true 1 1 1 1 { mem := test92SafeFixtureMem true } with | .ok _ _ => true | .err _ _ => false) =
+    true := by decide +kernel
+/-- Real SolInstruction and SolAccountInfo descriptors for the frozen-default safe KYC fixture. -/
 def test92InitMemory : UInt64 → UInt8 := fun p => let x := p.toNat
   if 2048 ≤ x && x < 2088 then Token2022Cpi.wordByte ([256, 512, 2, 768, 33].getD ((x - 2048) / 8) 0) ((x - 2048) % 8)
   else if 1024 ≤ x && x < 1136 then let (n, k, info) := ((x - 1024) / 56, (x - 1024) % 56,
-    Token2022Cpi.fixtureInfo ((x - 1024) / 56))
+    Token2022Cpi.fixtureInfo ((x - 1024) / 56) 239)
     if k < 40 then Token2022Cpi.wordByte ([info.keyPtr, info.lamportsPtr, info.dataLen, info.dataPtr,
       info.ownerPtr].getD (k / 8) 0) (k % 8) else if k = 49 && n = 0 then 1 else 0
-  else (Token2022Cpi.fixtureMem true) p
+  else (test92SafeFixtureMem true) p
 def test92InitState : SvmState := { mem := test92InitMemory, cpiHandler := token2022CpiHandler }
 def test92InitInvocation : CpiInvocation := decodeCpiInvocation test92InitState.mem 2048 1024 2 0 0
   test92InitState.callerProgramId test92InitState.txDataAllocated test92InitState.callerSlotPrivileges
   test92InitState.slot test92InitState.epochStartTimestamp test92InitState.epoch test92InitState.leaderScheduleEpoch
   test92InitState.unixTimestamp test92InitState.rent test92InitState.callerSlotOrigDataLens
 def test92InitPre : Init22Pre test92InitState.mem test92InitInvocation := ⟨⟨rfl, rfl, rfl, rfl⟩, by decide +kernel,
-  Token2022Cpi.fixtureInfo 0, Token2022Cpi.fixtureInfo 1, 2, rfl, by decide +kernel, by decide +kernel,
+  Token2022Cpi.fixtureInfo 0 239, Token2022Cpi.fixtureInfo 1 239, 2, rfl, by decide +kernel, by decide +kernel,
   by decide +kernel⟩
 /-- Construct the successful syscall on the concrete mint, without an assumed callee execution. -/
 theorem test92_initializeAccount3_syscall_exists : ∃ t, sysInvokeSignedC 2048 1024 2 0 0 test92InitState = .ok 0 t := by

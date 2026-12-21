@@ -27,6 +27,9 @@ def handleInitDex (input : Ptr) : SolanaM Unit := do
   let decimals     ← loadU8  ix.ptr 2
   let allowFreeze  ← loadU8  ix.ptr 3
   let rentLamports ← loadU64 ix.ptr 4
+  -- Validate SPL / Token-2022 `quoteMint`: owned by `tokProg`, 82B base Mint or
+  -- KYC-safe extended Token-2022 Mint (`allowFreeze == 1`), matching `decimals` (byte 44),
+  -- unconditionally rejecting `PermanentDelegate` (`ty = 12`) and all accounting/ABI-breaking extensions.
   LeanSVM.Token2022.requireCollateralMint mint tokProg decimals (allowFreeze == 1)
     Err.illegalOwner Err.invalidAccountData Err.uninitializedAccount PErr.invalidParams
   let curLam ← AccountView.lamports vaultPda
