@@ -460,8 +460,7 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
             rcases hDi with hEqP | hEqK
             · exact hNd.2.1.2.2.1 hEqP.symm
             · exact hNd.2.2.1.2.1 hEqK.symm
-          exact inSlotFull_disjoint_of_ne c (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest)
-            sg ix pid S.bounds (i := 4) (by simp) hi hNe.symm
+          exact inSlotFull_disjoint_of_ne c _ sg ix pid S.bounds (i := 4) (by simp) hi hNe.symm
             (nonDup_of_local S (j := 4) (by simp)) hndi hIn ⟨by omega, by omega⟩))
     have h2 := slot_readU64_eq S (j := 4) (by simp) (off := 36) (by
       simp only [List.getElem_cons_succ, List.getElem_cons_zero]
@@ -486,8 +485,7 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
             rcases hDi with hEqP | hEqK
             · exact hNd.2.1.2.2.2.1 hEqP.symm
             · exact hNd.2.2.1.2.2.1 hEqK.symm
-          exact inSlotFull_disjoint_of_ne c (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest)
-            sg ix pid S.bounds (i := 5) (by simp) hi hNe.symm
+          exact inSlotFull_disjoint_of_ne c _ sg ix pid S.bounds (i := 5) (by simp) hi hNe.symm
             (nonDup_of_local S (j := 5) (by simp)) hndi hIn ⟨by omega, by omega⟩))
     have h2 := slot_readU64_eq S (j := 5) (by simp) (off := 64) (by
       simp only [List.getElem_cons_succ, List.getElem_cons_zero]

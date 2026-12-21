@@ -29,4 +29,7 @@ import Percolator.Insurance.Proofs.Insurance
 import Percolator.Insurance.Proofs.InsuranceCpiNVDep
 import Percolator.Insurance.Proofs.InsuranceCpiNVWdr
 import Percolator.Insurance.Proofs.InsuranceCpiNVCore
+import Percolator.Incentives.Audit.Incentives
+import Percolator.Incentives.Abi.Incentives
+import Percolator.Incentives.Proofs.Incentives
 import Percolator.Verify.HygieneCheck
