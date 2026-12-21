@@ -154,6 +154,25 @@ abbrev VaultRejectNV (op : UInt8)
     coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts ∧
     coreOk c pid ms [auth] ix = true
 
+/-- Sum of a leg field across all active leg slots `0..7` of raw portfolio bytes `d`. -/
+def sumActiveLegField (f : Leg → UInt64) (d : ByteArray) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl
+    (fun acc j =>
+      let l := legAt d j
+      if l.active = 0 then acc else acc + (f l).toNat) 0
+
+/-- Exact synchronization of portfolio header margin totals with its 8 leg slots,
+    plus zero cached/locked margins on inactive or flat leg slots (C14 invariant). -/
+def pflTotalsExact (d : ByteArray) : Prop :=
+  let h := PortfolioHeader.readBytes d
+  h.totalLockedMm.toNat = sumActiveLegField Leg.lockedMm d ∧
+  h.totalMm.toNat = sumActiveLegField Leg.cachedMm d ∧
+  h.totalIm.toNat = sumActiveLegField Leg.cachedIm d ∧
+  ∀ j, j < MAX_LEGS.toNat →
+    let l := legAt d j
+    (l.active = 0 ∨ l.side = SIDE_FLAT) →
+      l.lockedMm = 0 ∧ l.cachedMm = 0 ∧ l.cachedIm = 0
+
 abbrev stdVaultMs (dex st auth tokA mint vlt tok : TxAccMeta) (rest : List TxAccMeta) : List TxAccMeta :=
   dex :: st :: auth :: tokA :: mint :: vlt :: tok :: rest
 
@@ -183,7 +202,7 @@ def WithdrawCollateralIMAtCurrentMarks : Prop :=
       (∀ j : Nat, j < MAX_LEGS.toNat → isOpenLeg (legAt pData j) = true →
         (legAt pData j).cachedIm.toNat =
           legExpIm (legAt pData j) (Market.readBytes (c.acctOrEmpty (legAt pData j).market).data)) ∧
-      (sumOpenCachedIm pData ≤ p0.totalIm.toNat →
+      (pflTotalsExact pData →
         sumOpenExpIm c pData ≤ (p0.capital - amt).toNat + p0.totalLockedMm.toNat)
 
 def WithdrawCollateralRejectsUnsigned : Prop :=
@@ -206,7 +225,7 @@ def WithdrawCollateralIMAtCurrentMarksNV : Prop :=
     c.accts dex = some d0 ∧ c.accts pfl = some p0 ∧ c.accts mkt = some m0 ∧
     2800 ≤ (Market.readBytes m0.data).mmBps.toNat ∧
     isOpenLeg (legAt p0.data 0) = true ∧ (legAt p0.data 0).market = mkt ∧
-    0 < sumOpenExpIm c p0.data ∧ sumOpenCachedIm p0.data ≤ (PortfolioHeader.readBytes p0.data).totalIm.toNat ∧
+    0 < sumOpenExpIm c p0.data ∧ pflTotalsExact p0.data ∧
     coreOk c pid ms [owner] ix = true ∧ (runCore c pid ms [owner] ix).accts pfl = some p' ∧
     sumOpenExpIm c p0.data ≤
       (PortfolioHeader.readBytes p'.data).capital.toNat + (PortfolioHeader.readBytes p0.data).totalLockedMm.toNat

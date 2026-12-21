@@ -790,6 +790,55 @@ private theorem sumOpenExpIm_eq_sumOpenCachedIm (c : Chain) (d : ByteArray)
     (fun j => (legAt d j).cachedIm.toNat) 0
     fun j hj hO => (h j (List.mem_range.mp hj) hO).symm
 
+private theorem foldl_ite_add_eq_map_sum (l : List Nat) (p : Nat → Bool) (f : Nat → Nat) (acc : Nat) :
+    l.foldl (fun a j => if p j then a + f j else a) acc =
+      acc + (l.map fun j => if p j then f j else 0).sum := by
+  induction l generalizing acc with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+    cases p x
+    all_goals
+      simp only [Bool.false_eq_true, ↓reduceIte, ih]
+      omega
+
+/-- Direct bridge from C14 `pflTotalsExact d` to `sumOpenCachedIm d = totalIm.toNat` (exact
+    equality, because `pflTotalsExact` guarantees inactive/flat legs have `cachedIm = 0`). -/
+theorem sumOpenCachedIm_eq_totalIm_of_pflTotalsExact {d : ByteArray} (hEx : pflTotalsExact d) :
+    sumOpenCachedIm d = (PortfolioHeader.readBytes d).totalIm.toNat := by
+  obtain ⟨_, _, hIm, hFlat⟩ := hEx
+  rw [hIm]
+  unfold sumOpenCachedIm sumActiveLegField
+  rw [foldl_ite_add_eq_map_sum, Nat.zero_add]
+  have hAux : ∀ (ls : List Nat) (acc : Nat),
+      ls.foldl (fun s j =>
+        let l := legAt d j
+        if l.active = 0 then s else s + l.cachedIm.toNat) acc =
+      acc + (ls.map fun j =>
+        if (legAt d j).active = 0 then 0 else (legAt d j).cachedIm.toNat).sum := by
+    intro ls
+    induction ls with
+    | nil =>
+      intro acc
+      simp
+    | cons j rest ih =>
+      intro acc
+      simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+      rw [ih]
+      by_cases ha : (legAt d j).active = 0
+      · simp [ha]
+      · simp [ha]
+        omega
+  rw [hAux, Nat.zero_add]
+  refine congrArg List.sum (List.map_congr_left fun j hj => ?_)
+  have hj' : j < MAX_LEGS.toNat := List.mem_range.mp hj
+  by_cases ha : (legAt d j).active = 0
+  · simp [isOpenLeg, ha]
+  · by_cases hs : (legAt d j).side = SIDE_FLAT
+    · have h0 := (hFlat j hj' (.inr hs)).2.2
+      simp [isOpenLeg, ha, hs, h0]
+    · simp [isOpenLeg, ha, hs]
+
 private theorem legAt_eq_read_pre {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c ms sg ix pid 7)
     (hNd1 : b.nonDup 1 = true) (hFit : PflOff.size.toNat ≤ (b.acct 1).data.size)
@@ -997,23 +1046,12 @@ theorem withdrawCollateralIMAtCurrentMarks_proved : WithdrawCollateralIMAtCurren
         have h8 : MAX_LEGS.toNat = 8 := rfl
         rw [u64_ofNat_small j (by omega)]
         exact hj)) hOpen
-  refine ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, rfl, hOpenIm, fun hSumLe => ?_⟩
-  rw [sumOpenExpIm_eq_sumOpenCachedIm c (c.acctOrEmpty pfl.key).data hOpenIm]
-  exact Nat.le_trans hSumLe hMargNat
+  refine ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, rfl, hOpenIm, fun hEx => ?_⟩
+  rw [sumOpenExpIm_eq_sumOpenCachedIm c (c.acctOrEmpty pfl.key).data hOpenIm,
+    sumOpenCachedIm_eq_totalIm_of_pflTotalsExact hEx]
+  exact hMargNat
 
 /-! ### 5. `#245` Reachable-State Margin Exactness & Unconditional Withdraw IM at Current Marks -/
-
-private theorem foldl_ite_add_eq_map_sum (l : List Nat) (p : Nat → Bool) (f : Nat → Nat) (acc : Nat) :
-    l.foldl (fun a j => if p j then a + f j else a) acc =
-      acc + (l.map fun j => if p j then f j else 0).sum := by
-  induction l generalizing acc with
-  | nil => simp
-  | cons x xs ih =>
-    simp only [List.foldl_cons, List.map_cons, List.sum_cons]
-    cases p x
-    all_goals
-      simp only [Bool.false_eq_true, ↓reduceIte, ih]
-      omega
 
 /-- From `PflMarginExact a`, `sumOpenCachedIm a.data` equals `(pflOf a).totalIm.toNat` (exact equality,
     because `PflFlatZero a` guarantees every active flat leg has `cachedIm = 0`). -/
@@ -1106,13 +1144,39 @@ theorem core_compiled_trace_withdraw_im_at_current_marks
   obtain ⟨hTotIm, hTotMm, hTotLk, hFlatZ⟩ :=
     Percolator.Verify.PromiseCoreWaveHandlersLiq.core_compiled_trace_pfl_margin_exact
       tr h0 pfl.key pAcct hpLookup hIsPfl hPflDex
-  have hSumLe : sumOpenCachedIm (cN.acctOrEmpty pfl.key).data ≤
-      (PortfolioHeader.readBytes (cN.acctOrEmpty pfl.key).data).totalIm.toNat := by
+  have hExact : pflTotalsExact (cN.acctOrEmpty pfl.key).data := by
     rw [hEqAcct]
-    exact Nat.le_of_eq (sumOpenCachedIm_eq_totalIm_of_pflMarginExact ⟨hTotMm, hTotIm, hFlatZ⟩)
+    have hLegEq : ∀ f : Leg → UInt64, sumActiveLegField f pAcct.data = legSum f pAcct := fun f => by
+      have hAux : ∀ (ls : List Nat) (acc : Nat),
+          ls.foldl (fun s j =>
+            let l := legAt pAcct.data j
+            if l.active = 0 then s else s + (f l).toNat) acc =
+          acc + (ls.map fun j =>
+            if (legOf pAcct j).active = 0 then 0 else (f (legOf pAcct j)).toNat).sum := by
+        intro ls
+        induction ls with
+        | nil =>
+          intro acc
+          simp
+        | cons j rest ih =>
+          intro acc
+          simp only [List.foldl_cons, List.map_cons, List.sum_cons]
+          rw [ih]
+          change (if (legOf pAcct j).active = 0 then acc else acc + (f (legOf pAcct j)).toNat) + _ =
+            acc + ((if (legOf pAcct j).active = 0 then 0 else (f (legOf pAcct j)).toNat) + _)
+          by_cases ha : (legOf pAcct j).active = 0
+          · simp [ha]
+          · simp [ha]
+            omega
+      unfold sumActiveLegField legSum
+      rw [hAux, Nat.zero_add]
+    refine ⟨hTotLk.trans (hLegEq Leg.lockedMm).symm, hTotMm.trans (hLegEq Leg.cachedMm).symm,
+      hTotIm.trans (hLegEq Leg.cachedIm).symm, fun j hj hf => ?_⟩
+    obtain ⟨hm, hi, hl⟩ := hFlatZ j hj hf
+    exact ⟨hl, hm, hi⟩
   exact ⟨dex, pfl, owner, destTok, mint, vault, tok, rest, pAcct, rfl, hpLookup,
     hTotIm, hTotMm, hTotLk, hFlatZ,
     fun j hj hO => by simpa only [hEqAcct] using hEach j hj (by simpa only [hEqAcct] using hO),
-    by simpa only [hEqAcct] using hImBound hSumLe⟩
+    by simpa only [hEqAcct] using hImBound hExact⟩
 
 end Percolator.Core.Proofs

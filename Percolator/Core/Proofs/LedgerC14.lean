@@ -1,5 +1,4 @@
 import Percolator.Core.Proofs.LedgerC13
-import Percolator.Core.Proofs.TradeMatcher
 import Percolator.Verify.AbstractSimpleSpecs
 
 /-!
@@ -9,9 +8,8 @@ Kernel-pure proofs for **C14 (`PflMarginHeaderLedger`)** over REAL compiled `Per
 1. **Genesis (`InitPortfolio`, Op 5):** `initPortfolio_effect` guarantees all 8 leg slots equal
    `zeroLeg` and the header has `legCount = 0`, `totalLockedMm = 0`, `totalMm = 0`, `totalIm = 0`,
    hence `activeLegCount = 0` and `pflTotalsExact`.
-2. **All-21-Op Step Preservation:** Direct projection of `core_step_preserves_ledger` (`LedgerC13.lean`).
-3. **Op 23 External Matcher CPI Preservation:** Direct projection of
-   `tradeWithMatcherAuthSolvencyAndFrame_proved` (`TradeMatcher.lean`).
+2. **All-21-Op `runCoreWithCpi` Step Preservation (including Op 23 `TradeWithMatcher`):** Direct
+   projection of `core_step_preserves_ledger_withCpi` (`LedgerC13.lean`).
 -/
 namespace Percolator.Core.Proofs
 
@@ -61,9 +59,9 @@ private theorem sumActiveLegField_zero_of_all_inactive (f : Leg → UInt64) {d :
   unfold sumActiveLegField
   exact hAux (List.range MAX_LEGS.toNat) 0 (fun _ hj => List.mem_range.mp hj)
 
-/-- **C14 Portfolio Header Margin Ledger (Genesis + All-21-Op Step + Op 23 Arbitrary-`hCpi` Preservation).** -/
+/-- **C14 Portfolio Header Margin Ledger (Genesis + All-21-Op `runCoreWithCpi` Step Preservation).** -/
 theorem pflMarginHeaderLedger_proved : PflMarginHeaderLedger := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · intro c pid ms sg ix S hLive _ hOp hOk
     have hSuc : ∃ t, Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () t := by
       unfold coreOk Contract.succeeded at hOk
@@ -140,15 +138,8 @@ theorem pflMarginHeaderLedger_proved : PflMarginHeaderLedger := by
       refine ⟨dex, pfl, owner, rest, p', rfl, hRc.symm ▸ hp',
         hMag, hDex, hLc0, activeLegCount_zero_of_all_inactive hActZero,
         hLk0, hMm0, hIm0, hAllZero, hExact⟩
-  · intro c pid dexKey vaultKey vaultBump ms sg ix hInv hSetup hLive hNe22 hNoSg hSc
-    have hPost := (core_step_preserves_ledger hInv hSetup hLive hNe22 hNoSg hSc).1
+  · intro c pid dexKey vaultKey vaultBump ms sg ix hCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc
+    have hPost := (core_step_preserves_ledger_withCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc).1
     exact hPost.2.2
-  · intro c pid ms sg ix hCpi hB hLive hPos hOp hOk
-    obtain ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d', pT', pL',
-      hMs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hpT', hpL',
-      _, _, _, _, _, _, _, _, _, hTExact, hLExact, _, _⟩ :=
-      tradeWithMatcherAuthSolvencyAndFrame_proved c pid ms sg ix hCpi hB hLive hPos hOp hOk
-    exact ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, pT', pL',
-      hMs, hpT', hpL', hTExact, hLExact⟩
 
 end Percolator.Core.Proofs

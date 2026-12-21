@@ -566,7 +566,7 @@ theorem finalizeGen {α : Type} (codec : TypedStructCodec α)
         noOverflow, hda.trans credit, hdmg, hx.trans ((kept _ (.inr rfl)).trans (congrArg (·.closeOpt) eff.dstRead))⟩,
       creditWord, ?_⟩,
     fun h22 => absurd (htok.symm.trans h22) (by decide), fun h22 => absurd (htok.symm.trans h22) (by decide),
-    fun h22 => absurd (htok.symm.trans h22) (by decide),
+    fun h22 => absurd (htok.symm.trans h22) (by decide), fun h22 => absurd (htok.symm.trans h22) (by decide),
     fun k old h0 h1 hs hd hk => ⟨old, (other_slots b funds.existing frSlots h0 h1 hs hd).1 old hk, rfl, rfl⟩,
     fun k h0 h1 hs ht => (other_slots b funds.existing frSlots h0 h1 hs ht).2⟩
   intro dexSize stateSize

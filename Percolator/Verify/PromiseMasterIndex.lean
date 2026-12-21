@@ -1,4 +1,5 @@
 import Percolator.Verify.CoreGenesisLedgerTrace
+import Percolator.Verify.CoreGenesisTraceWitness
 import Percolator.Verify.LedgerTraceInitDexAccounting
 import Percolator.Verify.LedgerTraceNonNative
 import Percolator.Verify.LedgerTraceOpAccounting

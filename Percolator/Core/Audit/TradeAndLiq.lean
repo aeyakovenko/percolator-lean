@@ -43,25 +43,6 @@ def mktRulesFrozen (m0 m1 : Market) : Prop :=
   m1.fundingCfg = m0.fundingCfg ∧ m1.maxStaleness = m0.maxStaleness ∧
   m1.maxFrontBps = m0.maxFrontBps
 
-/-- Sum of a leg field across all active leg slots `0..7` of raw portfolio bytes `d`. -/
-def sumActiveLegField (f : Leg → UInt64) (d : ByteArray) : Nat :=
-  (List.range MAX_LEGS.toNat).foldl
-    (fun acc j =>
-      let l := legAt d j
-      if l.active = 0 then acc else acc + (f l).toNat) 0
-
-/-- Exact synchronization of portfolio header margin totals with its 8 leg slots,
-    plus zero cached/locked margins on inactive or flat leg slots. -/
-def pflTotalsExact (d : ByteArray) : Prop :=
-  let h := PortfolioHeader.readBytes d
-  h.totalLockedMm.toNat = sumActiveLegField Leg.lockedMm d ∧
-  h.totalMm.toNat = sumActiveLegField Leg.cachedMm d ∧
-  h.totalIm.toNat = sumActiveLegField Leg.cachedIm d ∧
-  ∀ j, j < MAX_LEGS.toNat →
-    let l := legAt d j
-    (l.active = 0 ∨ l.side = SIDE_FLAT) →
-      l.lockedMm = 0 ∧ l.cachedMm = 0 ∧ l.cachedIm = 0
-
 /-- Canonical 3-account metadata list for Op 10 (`RefreshLeg`). -/
 def refreshLegMetas (dex mkt pfl : Pubkey) : List TxAccMeta :=
   [⟨dex, true⟩, ⟨mkt, true⟩, ⟨pfl, true⟩]

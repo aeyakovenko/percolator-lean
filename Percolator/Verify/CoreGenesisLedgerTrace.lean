@@ -1,24 +1,29 @@
 import Percolator.Verify.LedgerTraceOpAccounting
 import Percolator.Core.Proofs.LedgerC13
-import Percolator.Core.Proofs.Withdraw
 
 /-!
-# C13 Multi-Step Genesis-to-Trace Theorem & C14 IM Bridge (`percolator-lean#229`, `#247`)
+# C13 Multi-Step Genesis-to-Trace Theorem (`percolator-lean#229`, `#247`)
 
-1. **`core_step_preserves_ledger_withCpi`:** Upgrades C13 single-step preservation to
-   `runCoreWithCpi` under arbitrary `CpiPolicyAgave pid hCpi` and `Token2022NoOwnerEscalation pid hCpi`,
-   so all 21 live Core opcodes including Op 23 (`TradeWithMatcher`) preserve full `coreChainLedgerInv`
-   (`dexBucketVaultSolvent` + market risk invariant + C14 `pflTotalsExact`).
-2. **`CoreGenesisTrace` & `coreGenesisTrace_safety`:** Restates C13 as a multi-step trace theorem
-   starting from **Genesis (`InitDex`, Op 0)** + initial `LedgerFunds c0` (classic SPL scope,
-   non-native collateral mint `mint.key ≠ nativeMintPubkey`), interleaving compiled Core steps
-   (including failing/rollback txs and policy-compliant matcher CPIs), clock ticks, arbitrary
-   foreign-program `AgaveExternalIxStep` steps, and non-native external SPL `TransferChecked` steps
-   (`SplTokenSpecs`), with **zero** per-step re-assumption of `VaultLive`, `TransferFunds`,
-   `NativeAccounting`, or external SPL lamport survival.
-3. **`pflTotalsExact_implies_sumOpenCachedIm_le_totalIm`:** Direct bridge from C14 `pflTotalsExact`
-   to `sumOpenCachedIm a.data ≤ (PortfolioHeader.readBytes a.data).totalIm.toNat`, discharging the
-   antecedent of `WithdrawCollateralIMAtCurrentMarks`.
+Unified multi-step trace layer merging `NonNativeLedgerTrace` into `CorePostGenesisTrace`:
+1. **`CoreGenesisInit` & `coreGenesisInit_establishes`:** Establishes `LedgerFunds c1`,
+   `w.Inv c1`, and `coreChainLedgerInv c1` directly from a passing non-native Genesis `InitDex`
+   (`c0 → c1`) and initial `LedgerFunds c0`.
+2. **`CorePostGenesisTrace`:** Multi-step trace with **zero** per-step `VaultLive` /
+   `TransferFunds` / `NativeAccounting` / `NonNativeSplLedger` / post-commit-owner premises,
+   interleaving:
+   * `.idle`: clock ticks preserving `accts` (plus `.coreDispatchRollback` for any failing/dead
+     `runCoreWithCpi` transaction),
+   * `.externalNonSpl`: any non-Core, non-SPL external `AgaveExternalIxStep`,
+   * `.externalSplTransfer`: non-native owner-signed classic SPL `TransferChecked` (discharging
+     `token` directly via `SplTokenSpecs` — raw `LedgerTrace.external` carries an explicit `token`
+     premise for arbitrary non-`TransferChecked` or native-SOL external SPL transactions), and
+   * `.core` / `.coreDispatch`: all 21 live Core ops (11 `DirectOp`s, all 7 classic-SPL and
+     Token-2022 `TokenOp`s with zero `NonNativeSplLedger`, Op 0 `InitDex`, Op 12 `Liquidate`
+     unconditionally across all modes & both token programs, and Op 23 `TradeWithMatcher` under
+     `CpiAgaveAssignZeroPost` with zero pre-state nonzero-byte requirement on `matcherCtx`).
+3. **`CorePostGenesisTrace.safety`, `CorePostGenesisTrace.safety_nonNative`, and
+   `coreGenesisTrace_safety`:** End-to-end safety theorems from either any invariant funded state
+   `c1` or from pre-Genesis `c0` via `InitDex` (`CoreGenesisInit`).
 -/
 
 set_option autoImplicit false
@@ -31,123 +36,13 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit Perco
 open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
 open Percolator.Verify.PromiseCoreWaveHandlers (slotKey TokenOp DirectOp)
 open Percolator.Verify.PromiseCoreWaveHandlersLiq (core_wave_handlers)
+open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher (CpiAgaveAssignZeroPost)
 open Percolator.Verify.PromiseCoreCompiledBridge
 open Percolator.Verify.LedgerTraceNonNative
 open Percolator.Verify.LedgerTraceInitDexAccounting
 open Percolator.Verify.LedgerTraceOpAccounting
 
-/-! ## 1. Upgraded C13 preservation over `runCoreWithCpi` (covers Op 23 `TradeWithMatcher`) -/
-
-private def worldOfScoped (pid dexKey vaultKey : Pubkey) (vaultBump : UInt8)
-    (ms : List TxAccMeta) (hNe22 : pid ≠ splToken2022ProgId)
-    (hSc : vaultPdaScoped pid dexKey vaultKey vaultBump ms) : TypedWorld where
-  progId := pid
-  dexKey := dexKey
-  vaultKey := vaultKey
-  vaultBump := vaultBump
-  allowedSigners := fun k => k ≠ vaultKey
-  allowedInboundPdas := fun k => k ≠ vaultKey
-  hVaultOff := (concreteIsOffCurvePda_iff_isOffCurveBytes vaultKey).mpr hSc.1
-  hVaultNotInbound := fun h => h rfl
-  hVaultDerived := hSc.2.1
-  vaultSeedDomain := fun seeds =>
-    (∃ b : UInt8, seeds = dexVaultSeeds dexKey b) ∨
-    (∃ m b, ms[0]? = some m ∧ seeds = dexVaultSeeds m.key b)
-  hVaultInDomain := Or.inl ⟨vaultBump, rfl⟩
-  hVaultUnique := by
-    intro otherSeeds hDom hDer
-    rcases hDom with ⟨b, rfl⟩ | ⟨m, b, hm, rfl⟩
-    · exact congrArg (dexVaultSeeds dexKey) (hSc.2.2.1 b hDer)
-    · obtain ⟨hEqK, hEqB⟩ := hSc.2.2.2 m b hm hDer
-      rw [hEqK, hEqB]
-      rfl
-  hProgNe2022 := hNe22
-
-private theorem extSignerOk_of_not_mem (vaultKey : Pubkey) {sg : List Pubkey}
-    (hNot : vaultKey ∉ sg) :
-    ExtendedSignerOk ConcreteIsOffCurvePda (fun k => k ≠ vaultKey) (fun k => k ≠ vaultKey) sg := by
-  intro k hk
-  have hNe : k ≠ vaultKey := fun h => hNot (h ▸ hk)
-  by_cases hOff : ConcreteIsOffCurvePda k
-  · exact Or.inr ⟨hNe, hOff⟩
-  · exact Or.inl ⟨hNe, hOff⟩
-
-private theorem liveOp_isOutflow_false_of_not {o : LiveOp}
-    (hNot : ¬ isCoreOutflowOp o.code) : o.isOutflow = false := by
-  cases o
-  all_goals first
-    | rfl
-    | exact absurd (by
-        unfold isCoreOutflowOp LiveOp.code
-        decide) hNot
-
-/-- **Upgraded C13 Clause 2 over `runCoreWithCpi` (`#247`):**
-    Starting from any `coreChainLedgerInv` state, EVERY `runCoreWithCpi` transaction under
-    `CpiPolicyAgave pid hCpi` and `Token2022NoOwnerEscalation pid hCpi` — covering all 21 live Core
-    opcodes **including Op 23 (`TradeWithMatcher`)** plus dead/failing opcodes — preserves full
-    `coreChainLedgerInv` (`dexBucketVaultSolvent` + market risk invariant + C14 `pflTotalsExact`),
-    the vault-flow inequality, and SPL vault non-decrease outside the 5 outflow opcodes. -/
-theorem core_step_preserves_ledger_withCpi {c : Chain} {pid dexKey vaultKey : Pubkey}
-    {vaultBump : UInt8} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    {hCpi : VerifyCpiHandler}
-    (hInv : coreChainLedgerInv c pid dexKey vaultKey)
-    (hB : AgaveTxBounds c ms sg ix) (hLive : VaultLive c ms)
-    (hPol : CpiPolicyAgave pid hCpi) (h22 : Token2022NoOwnerEscalation pid hCpi)
-    (hNe22 : pid ≠ splToken2022ProgId) (hNoVaultSg : vaultKey ∉ sg)
-    (hSc : vaultPdaScoped pid dexKey vaultKey vaultBump ms) :
-    let c' := runCoreWithCpi c pid ms sg ix hCpi
-    coreChainLedgerInv c' pid dexKey vaultKey ∧
-    dexBucketVaultSolvent c' pid dexKey vaultKey ∧
-    (c.acctOrEmpty vaultKey).splAmount.toNat +
-      (Dex.readBytes (c'.acctOrEmpty dexKey).data).vaultBalance.toNat ≤
-    (c'.acctOrEmpty vaultKey).splAmount.toNat +
-      (Dex.readBytes (c.acctOrEmpty dexKey).data).vaultBalance.toNat ∧
-    ((ix.size = 0 ∨ ¬ isCoreOutflowOp (byteArrayRead ix 0)) →
-      (c.acctOrEmpty vaultKey).splAmount.toNat ≤ (c'.acctOrEmpty vaultKey).splAmount.toNat) := by
-  let w := worldOfScoped pid dexKey vaultKey vaultBump ms hNe22 hSc
-  cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) with
-  | err e sPost =>
-    have hEq : runCoreWithCpi c pid ms sg ix hCpi = c := by
-      unfold runCoreWithCpi executeChainTxnWithCpi
-      change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) with
-        | .ok () sPost => commitTx c ms sg sPost
-        | .err _ _ => c) = c
-      rw [hDisp]
-    dsimp only
-    rw [hEq]
-    exact ⟨hInv, hInv.1, Nat.le_refl _, fun _ => Nat.le_refl _⟩
-  | ok u post =>
-    cases u
-    have hEq : runCoreWithCpi c pid ms sg ix hCpi = commitTx c ms sg post := by
-      unfold runCoreWithCpi executeChainTxnWithCpi
-      change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) with
-        | .ok () sPost => commitTx c ms sg sPost
-        | .err _ _ => c) = commitTx c ms sg post
-      rw [hDisp]
-    obtain ⟨o, hCode, hHand⟩ := routeOK hB hDisp
-    have hWInv : w.Inv c := (coreChainLedgerInv_iff_custodyInv c pid dexKey vaultKey).mp hInv
-    have hScope : w.StepScope o c ms :=
-      ⟨⟨hLive.1, hLive.2⟩, fun _ hi bump => Or.inr ⟨ms[0]'hi, bump, by simp [hi], rfl⟩⟩
-    have hFacts := (core_wave_handlers w).get o c ms sg ix hCpi post
-      hB hWInv hPol h22 (extSignerOk_of_not_mem vaultKey hNoVaultSg) hHand hScope
-    have hInv' : coreChainLedgerInv (commitTx c ms sg post) pid dexKey vaultKey :=
-      (coreChainLedgerInv_iff_custodyInv (commitTx c ms sg post) pid dexKey vaultKey).mpr hFacts.1
-    dsimp only
-    rw [hEq]
-    refine ⟨hInv', hInv'.1, hFacts.2.2.1, fun hNonOut => ?_⟩
-    have hNotOutOp : ¬ isCoreOutflowOp o.code := by
-      rcases hNonOut with hZero | hNot
-      · have hB0 : byteArrayRead ix 0 = 0 := by
-          unfold byteArrayRead
-          simp [hZero]
-        rw [← hCode, hB0]
-        unfold isCoreOutflowOp
-        decide
-      · rw [← hCode]
-        exact hNot
-    exact hFacts.2.2.2 (liveOp_isOutflow_false_of_not hNotOutOp)
-
-/-! ## 2. C13 Multi-Step Genesis-to-Trace Theorem (zero per-step reserve re-assumption) -/
+/-! ## 1. Genesis `InitDex` Certificate -/
 
 /-- Pre-state Genesis `InitDex` certificate establishing `w.Inv c1` and `LedgerFunds c1` from a
     pre-genesis chain `c0` with `LedgerFunds c0` (classic SPL, non-native collateral mint). -/
@@ -228,16 +123,20 @@ theorem coreGenesisInit_establishes {w : TypedWorld} {c0 c1 : Chain}
       simpa [hS1] using gen.adminNotCore
   exact ⟨hFunded1, (coreChainLedgerInv_iff_custodyInv c1 w.progId w.dexKey w.vaultKey).mp hCoreInv1, hCoreInv1⟩
 
-/-- Multi-step post-Genesis trace for classic SPL Core (`#229` item (c) + `#247` items 1 & 2) with
-    **zero** per-step `VaultLive` / `TransferFunds` / `NativeAccounting` / external SPL survival
-    premises:
-    * `start`: begins at the post-Genesis chain `c1`.
+/-! ## 2. Unified Multi-Step Trace (`CorePostGenesisTrace`) -/
+
+/-- Unified multi-step trace for classic SPL Core (`#229`, `#247`) with **zero** per-step
+    `VaultLive` / `TransferFunds` / `NativeAccounting` / `NonNativeSplLedger` / external SPL
+    survival premises:
+    * `start`: begins at `c1`.
     * `idle`: clock ticks preserving `accts`.
     * `externalNonSpl`: any non-Core, non-SPL external `AgaveExternalIxStep`.
-    * `externalSplTransfer`: non-native external SPL Token v1 `TransferChecked` via `SplTokenSpecs`.
-    * `core`: any live Core transaction (`DirectOp`, classic-SPL `TokenOp`, `InitDex` with non-native
-      mint / positive rent, `Liquidate` mode 0 / zero-fee / classic-SPL fee, or `TradeWithMatcher`
-      with non-native matcher ctx). -/
+    * `externalSplTransfer`: non-native owner-signed classic SPL `TransferChecked` via
+      `SplTokenSpecs` (arbitrary non-`TransferChecked` or native-SOL external SPL transactions
+      remain on raw `LedgerTrace.external` with its explicit `token` premise).
+    * `core`: any of the 21 live Core ops (`DirectOp`, classic-SPL or Token-2022 `TokenOp`,
+      `InitDex` with non-native mint / positive rent, `Liquidate` across all modes and both token
+      programs, or `TradeWithMatcher` under `CpiAgaveAssignZeroPost`). -/
 inductive CorePostGenesisTrace (w : TypedWorld) (c1 : Chain) : List StepRec → Chain → Prop where
   | start : CorePostGenesisTrace w c1 [] c1
   | idle {log c next} (tr : CorePostGenesisTrace w c1 log c) (same : next.accts = c.accts) :
@@ -267,18 +166,15 @@ inductive CorePostGenesisTrace (w : TypedWorld) (c1 : Chain) : List StepRec → 
       (seed : w.VaultSeedScope o ms)
       (hOp :
         DirectOp o ∨
-        (TokenOp o ∧ slotKey ms 6 = splTokenProgId) ∨
-        (TokenOp o ∧ slotKey ms 6 = splToken2022ProgId ∧ NonNativeSplLedger c) ∨
+        (TokenOp o ∧ (slotKey ms 6 = splTokenProgId ∨ slotKey ms 6 = splToken2022ProgId)) ∨
         (o = .initDex ∧ h = defaultCpiHandler ∧
           (slotKey ms 2 ≠ nativeMintPubkey ∨
             (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64))) ∨
-        (o = .liquidate ∧ (byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId)) ∨
-        (o = .tradeWithMatcher ∧
-          ∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
-            byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0)) :
+        o = .liquidate ∨
+        (o = .tradeWithMatcher ∧ CpiAgaveAssignZeroPost w.progId h)) :
       CorePostGenesisTrace w c1 (log ++ [⟨.live o, c, commitTx c ms sg post⟩]) (commitTx c ms sg post)
 
-/-- **Unrestricted rollback lifting lemma (`P2.1`):** any failing or dead-opcode `runCoreWithCpi`
+/-- **Unrestricted rollback lifting lemma:** any failing or dead-opcode `runCoreWithCpi`
     transaction rolls back to `c` and appends directly onto `CorePostGenesisTrace` via `.idle`
     with **zero** eligibility or CPI-policy premises. -/
 theorem CorePostGenesisTrace.coreDispatchRollback {w : TypedWorld} {c1 c : Chain} {log : List StepRec}
@@ -297,10 +193,10 @@ theorem CorePostGenesisTrace.coreDispatchRollback {w : TypedWorld} {c1 c : Chain
   rw [hEq]
   exact CorePostGenesisTrace.idle tr rfl
 
-/-- **Dispatch lifting lemma (`P2.1`):** lifts a `runCoreWithCpi` transaction onto
-    `CorePostGenesisTrace` — unconditionally on rollback (`.err` → `.idle`), and on successful
-    dispatch (`.ok () post` → `.core o`) subject only to the dispatched opcode's (`o.code =
-    byteArrayRead ix 0`) vault seed scope and accounting eligibility. -/
+/-- **Dispatch lifting lemma:** lifts a `runCoreWithCpi` transaction onto `CorePostGenesisTrace` —
+    unconditionally on rollback (`.err` → `.idle`), and on successful dispatch (`.ok () post` →
+    `.core o`) subject only to the dispatched opcode's (`o.code = byteArrayRead ix 0`) vault seed
+    scope and accounting eligibility. -/
 theorem CorePostGenesisTrace.coreDispatch {w : TypedWorld} {c1 c : Chain} {log : List StepRec}
     {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {h : VerifyCpiHandler}
     (tr : CorePostGenesisTrace w c1 log c)
@@ -313,15 +209,12 @@ theorem CorePostGenesisTrace.coreDispatch {w : TypedWorld} {c1 c : Chain} {log :
       o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId h) = .ok () post →
       w.VaultSeedScope o ms ∧
       (DirectOp o ∨
-        (TokenOp o ∧ slotKey ms 6 = splTokenProgId) ∨
-        (TokenOp o ∧ slotKey ms 6 = splToken2022ProgId ∧ NonNativeSplLedger c) ∨
+        (TokenOp o ∧ (slotKey ms 6 = splTokenProgId ∨ slotKey ms 6 = splToken2022ProgId)) ∨
         (o = .initDex ∧ h = defaultCpiHandler ∧
           (slotKey ms 2 ≠ nativeMintPubkey ∨
             (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64))) ∨
-        (o = .liquidate ∧ (byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId)) ∨
-        (o = .tradeWithMatcher ∧
-          ∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
-            byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0))) :
+        o = .liquidate ∨
+        (o = .tradeWithMatcher ∧ CpiAgaveAssignZeroPost w.progId h))) :
     ∃ tag, CorePostGenesisTrace w c1 (log ++ [⟨tag, c, runCoreWithCpi c w.progId ms sg ix h⟩])
       (runCoreWithCpi c w.progId ms sg ix h) := by
   cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId h) with
@@ -356,11 +249,49 @@ theorem CorePostGenesisTrace.toLedgerTrace {w : TypedWorld} {c1 next : Chain} {l
   | core o _ bounds policy guard signed run seed hOp ih =>
     exact ledgerTrace_handler_extended ih funded1 inv1 bounds policy guard signed run seed hOp
 
+/-! ## 3. End-to-End Safety Theorems -/
+
+/-- **Post-Genesis trace safety** from ANY invariant funded state `c1` (`LedgerFunds c1` and
+    `w.Inv c1`), with zero per-step reserve or post-commit owner premises. -/
+theorem CorePostGenesisTrace.safety {w : TypedWorld} {c1 cN : Chain} {log : List StepRec}
+    (hist : CorePostGenesisTrace w c1 log cN) (funded1 : LedgerFunds c1) (inv1 : w.Inv c1) :
+    let lt := hist.toLedgerTrace funded1 inv1
+    let tr := (lt.typed funded1).2
+    LedgerFunds cN ∧
+    coreChainLedgerInv cN w.progId w.dexKey w.vaultKey ∧
+    dexBucketVaultSolvent cN w.progId w.dexKey w.vaultKey ∧
+    type_of% (reaped_trace_safety tr inv1) ∧
+    type_of% (typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr inv1) ∧
+    type_of% (typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr inv1) := by
+  intro lt tr
+  have hTyped := lt.typed funded1
+  have hSafe := lt.safety funded1 inv1
+  have hCoreInvN : coreChainLedgerInv cN w.progId w.dexKey w.vaultKey :=
+    (coreChainLedgerInv_iff_custodyInv cN w.progId w.dexKey w.vaultKey).mpr hSafe.1.1
+  exact ⟨hTyped.1, hCoreInvN, hCoreInvN.1, hSafe.1, hSafe.2.1, hSafe.2.2⟩
+
+/-- **Non-native ledger trace safety** (`LiveLedger c1`, `NonNativeSplLedger c1`, `w.Inv c1`)
+    directly over `CorePostGenesisTrace` (supersedes standalone `NonNativeLedgerTrace.safety`). -/
+theorem CorePostGenesisTrace.safety_nonNative {w : TypedWorld} {c1 cN : Chain} {log : List StepRec}
+    (hist : CorePostGenesisTrace w c1 log cN)
+    (live : LiveLedger c1) (nonNative : NonNativeSplLedger c1) (inv1 : w.Inv c1) :
+    let lt := hist.toLedgerTrace (ledgerFunds_of_nonNative live nonNative) inv1
+    let tr := (lt.typed (ledgerFunds_of_nonNative live nonNative)).2
+    NonNativeVault w c1 ∧
+    LedgerFunds cN ∧
+    coreChainLedgerInv cN w.progId w.dexKey w.vaultKey ∧
+    type_of% (reaped_trace_safety tr inv1) ∧
+    type_of% (typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr inv1) ∧
+    type_of% (typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr inv1) := by
+  intro lt tr
+  have hS := hist.safety (ledgerFunds_of_nonNative live nonNative) inv1
+  exact ⟨nonNativeVault_of_ledger nonNative inv1, hS.1, hS.2.1, hS.2.2.2.1, hS.2.2.2.2.1, hS.2.2.2.2.2⟩
+
 /-- **C13 Multi-Step Genesis-to-Trace Safety Theorem (`percolator-lean#229`, `#247`):**
     From ANY pre-genesis chain `c0` with `LedgerFunds c0` (classic SPL scope, zero per-step
-    reserve or `NativeAccounting` re-assumption!), a passing non-native Genesis `InitDex`
+    reserve or `NativeAccounting` re-assumption), a passing non-native Genesis `InitDex`
     (`c0 → c1`), and any multi-step `CorePostGenesisTrace` (`c1 →* cN`, interleaving Core ops,
-    clock ticks, foreign external programs, and non-native external SPL `TransferChecked`):
+    rollbacks, clock ticks, foreign external programs, and non-native SPL `TransferChecked`):
     1. `LedgerFunds cN` holds at the final chain,
     2. `coreChainLedgerInv cN w.progId w.dexKey w.vaultKey` and `dexBucketVaultSolvent` hold
        (`SPL(vault) ≥ C + I + R + F + B` in exact `Nat`, no wrap, plus market risk invariant and
@@ -382,23 +313,7 @@ theorem coreGenesisTrace_safety {w : TypedWorld} {c0 c1 cN : Chain} {log : List 
     type_of% (typedChainTrace_vault_never_insolvent (core_wave_handlers w) tr hGen.2.1) ∧
     type_of% (typedChainTrace_bounty_not_claimable (core_wave_handlers w) tr hGen.2.1) := by
   intro hGen lt tr
-  have hTyped := lt.typed hGen.1
-  have hSafe := lt.safety hGen.1 hGen.2.1
-  have hCoreInvN : coreChainLedgerInv cN w.progId w.dexKey w.vaultKey :=
-    (coreChainLedgerInv_iff_custodyInv cN w.progId w.dexKey w.vaultKey).mpr hSafe.1.1
-  exact ⟨hTyped.1, hCoreInvN, hCoreInvN.1, hSafe.1, hSafe.2.1, hSafe.2.2⟩
-
-/-! ## 3. C14 Bridge: `pflTotalsExact` → `sumOpenCachedIm ≤ totalIm` (`#247`) -/
-
-/-- **C14 → `WithdrawCollateralIMAtCurrentMarks` antecedent bridge:**
-    `pflTotalsExact a.data` implies `sumOpenCachedIm a.data = (PortfolioHeader.readBytes a.data).totalIm.toNat`
-    and hence `sumOpenCachedIm a.data ≤ (PortfolioHeader.readBytes a.data).totalIm.toNat`, directly
-    discharging the antecedent of `WithdrawCollateralIMAtCurrentMarks`. -/
-theorem pflTotalsExact_implies_sumOpenCachedIm_le_totalIm (a : ChainAcct)
-    (hExact : pflTotalsExact a.data) :
-    sumOpenCachedIm a.data ≤ (PortfolioHeader.readBytes a.data).totalIm.toNat := by
-  have hM : PflMarginExact a := ((pflTotalsExact_iff_mmMargin a).mp hExact).2
-  exact Nat.le_of_eq (sumOpenCachedIm_eq_totalIm_of_pflMarginExact hM)
+  exact hist.safety hGen.1 hGen.2.1
 
 end Percolator.Verify.CoreGenesisLedgerTrace
 

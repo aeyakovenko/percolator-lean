@@ -187,8 +187,10 @@ private theorem pflMarginHeaderLedgerNV_of_open {cAct : Chain}
       exact hPflSz
     exact ⟨hpOwn.trans hPreOwn, hpSz.trans hPreSz⟩
   have hPostExact : pflTotalsExact pPost.data :=
-    pflMarginHeaderLedger_proved.2.1 cAct abiVaultPid abiDexKey abiVaultKey 255
-      msAct [abiWOwnerKey] ixAct hInvAct hSAct hLAct hNe22 hNoSg hScAct
+    pflMarginHeaderLedger_proved.2 cAct abiVaultPid abiDexKey abiVaultKey 255
+      msAct [abiWOwnerKey] ixAct defaultCpiHandler hInvAct hSAct.bounds hLAct
+      (defaultCpiHandler_satisfies_cpiPolicyAgave abiVaultPid) token2022CpiIsolated_default
+      hNe22 hNoSg hScAct
       abiWPflKey pPost hpPost hPostOwnSz.1 hPostOwnSz.2 (hMagEq.trans hPflMag) (hDexEq.trans hPflDex)
   exact ⟨cInit, pid0, dex0, pfl0, owner0, p0',
     cAct, abiVaultPid, abiDexKey, abiVaultKey, 255, abiWPflKey, abiWOwnerKey, abiWDestKey,

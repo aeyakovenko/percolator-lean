@@ -149,17 +149,35 @@ private theorem liveOp_isOutflow_eq_false_of_not {o : LiveOp}
         unfold isCoreOutflowOp LiveOp.code
         decide) hNot
 
-/-- **Universal 21-Opcode + Dead/Failing-Tx Core Ledger Step Preservation:**
-    Every `runCore` step on REAL `Percolator.Core.dispatch` preserves `coreChainLedgerInv`
-    (C13 bucket↔vault solvency + market risk invariant + C14 `pflTotalsExact` on all portfolios),
+/-- Exact equivalence between pure-SDK `token2022CpiIsolated` and `Token2022NoOwnerEscalation`. -/
+theorem token2022CpiIsolated_iff (pid : Pubkey) (h : VerifyCpiHandler) :
+    token2022CpiIsolated h ↔ Token2022NoOwnerEscalation pid h :=
+  ⟨fun hIso mem mem' inv h22 hOk =>
+    let ⟨hM, hD⟩ := hIso mem mem' inv h22 hOk
+    ⟨hM, hD⟩,
+   fun hEsc mem mem' inv h22 hOk =>
+    let f := hEsc mem mem' inv h22 hOk
+    ⟨f.metadata, f.dataOnly⟩⟩
+
+/-- `defaultCpiHandler` vacuously satisfies `token2022CpiIsolated` (it rejects Token-2022). -/
+theorem token2022CpiIsolated_default : token2022CpiIsolated defaultCpiHandler :=
+  (token2022CpiIsolated_iff Pubkey.zero defaultCpiHandler).mpr
+    (defaultCpiHandler_token2022NoOwnerEscalation Pubkey.zero)
+
+/-- **Universal 21-Opcode + Op 23 + Dead/Failing-Tx Core Ledger Step Preservation (`runCoreWithCpi`):**
+    Every `runCoreWithCpi` step on REAL `Percolator.Core.dispatch` under ANY `CpiPolicyAgave` and
+    `token2022CpiIsolated` handler — covering all 21 live Core opcodes **including Op 23
+    (`TradeWithMatcher`)** plus dead/failing opcodes — preserves `coreChainLedgerInv` (C13
+    bucket↔vault solvency + market risk invariant + C14 `pflTotalsExact` on all portfolios),
     the vault-flow inequality, and SPL vault non-decrease for non-outflow opcodes. -/
-theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8}
-    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+theorem core_step_preserves_ledger_withCpi {c : Chain} {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     (hInv : coreChainLedgerInv c pid dexKey vaultKey)
-    (hSetup : LocalTxSetup c ms sg ix pid) (hLive : VaultLive c ms)
+    (hB : AgaveTxBounds c ms sg ix) (hLive : VaultLive c ms)
+    (hPol : CpiPolicyAgave pid hCpi) (h22 : token2022CpiIsolated hCpi)
     (hNe22 : pid ≠ splToken2022ProgId) (hNoVaultSg : vaultKey ∉ sg)
     (hSc : vaultPdaScoped pid dexKey vaultKey vaultBump ms) :
-    let c' := runCore c pid ms sg ix
+    let c' := runCoreWithCpi c pid ms sg ix hCpi
     coreChainLedgerInv c' pid dexKey vaultKey ∧
     dexBucketVaultSolvent c' pid dexKey vaultKey ∧
     (c.acctOrEmpty vaultKey).splAmount.toNat +
@@ -169,11 +187,11 @@ theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {v
     ((ix.size = 0 ∨ ¬ isCoreOutflowOp (byteArrayRead ix 0)) →
       (c.acctOrEmpty vaultKey).splAmount.toNat ≤ (c'.acctOrEmpty vaultKey).splAmount.toNat) := by
   let w := scopedTypedWorld pid dexKey vaultKey vaultBump ms hNe22 hSc
-  cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
+  cases hDisp : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) with
   | err e sPost =>
-    have hEq : runCore c pid ms sg ix = c := by
-      unfold runCore executeChainTxn
-      change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
+    have hEq : runCoreWithCpi c pid ms sg ix hCpi = c := by
+      unfold runCoreWithCpi executeChainTxnWithCpi
+      change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) with
         | .ok () sPost => commitTx c ms sg sPost
         | .err _ _ => c) = c
       rw [hDisp]
@@ -182,19 +200,16 @@ theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {v
     exact ⟨hInv, hInv.1, Nat.le_refl _, fun _ => Nat.le_refl _⟩
   | ok u post =>
     cases u
-    have hEq : runCore c pid ms sg ix = commitTx c ms sg post := by
-      unfold runCore executeChainTxn
-      change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
+    have hEq : runCoreWithCpi c pid ms sg ix hCpi = commitTx c ms sg post := by
+      unfold runCoreWithCpi executeChainTxnWithCpi
+      change (match Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi) with
         | .ok () sPost => commitTx c ms sg sPost
         | .err _ _ => c) = commitTx c ms sg post
       rw [hDisp]
-    have hDispCpi : Percolator.Core.dispatch ACC_MEM_LO
-        (serializeTxWithCpi c ms sg ix w.progId defaultCpiHandler) = .ok () post := hDisp
-    obtain ⟨o, hCode, hHand⟩ := routeOK hSetup.bounds hDispCpi
+    obtain ⟨o, hCode, hHand⟩ := routeOK hB hDisp
     have hWInv : w.Inv c := (coreChainLedgerInv_iff_custodyInv c pid dexKey vaultKey).mp hInv
-    have hFacts := (core_wave_handlers w).get o c ms sg ix defaultCpiHandler post
-      hSetup.bounds hWInv (defaultCpiHandler_satisfies_cpiPolicyAgave pid)
-      (defaultCpiHandler_token2022NoOwnerEscalation pid)
+    have hFacts := (core_wave_handlers w).get o c ms sg ix hCpi post
+      hB hWInv hPol ((token2022CpiIsolated_iff pid hCpi).mp h22)
       (extendedSignerOk_of_not_mem vaultKey hNoVaultSg) hHand
       (stepScope_of_scoped hNe22 hSc hLive o)
     have hInv' : coreChainLedgerInv (commitTx c ms sg post) pid dexKey vaultKey :=
@@ -214,11 +229,30 @@ theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {v
         exact hNot
     exact hFacts.2.2.2 (liveOp_isOutflow_eq_false_of_not hNotOutOp)
 
+/-- Specialization of `core_step_preserves_ledger_withCpi` to `defaultCpiHandler` (`runCore`). -/
+theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {vaultBump : UInt8}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (hInv : coreChainLedgerInv c pid dexKey vaultKey)
+    (hSetup : LocalTxSetup c ms sg ix pid) (hLive : VaultLive c ms)
+    (hNe22 : pid ≠ splToken2022ProgId) (hNoVaultSg : vaultKey ∉ sg)
+    (hSc : vaultPdaScoped pid dexKey vaultKey vaultBump ms) :
+    let c' := runCore c pid ms sg ix
+    coreChainLedgerInv c' pid dexKey vaultKey ∧
+    dexBucketVaultSolvent c' pid dexKey vaultKey ∧
+    (c.acctOrEmpty vaultKey).splAmount.toNat +
+      (Dex.readBytes (c'.acctOrEmpty dexKey).data).vaultBalance.toNat ≤
+    (c'.acctOrEmpty vaultKey).splAmount.toNat +
+      (Dex.readBytes (c.acctOrEmpty dexKey).data).vaultBalance.toNat ∧
+    ((ix.size = 0 ∨ ¬ isCoreOutflowOp (byteArrayRead ix 0)) →
+      (c.acctOrEmpty vaultKey).splAmount.toNat ≤ (c'.acctOrEmpty vaultKey).splAmount.toNat) :=
+  core_step_preserves_ledger_withCpi hInv hSetup.bounds hLive
+    (defaultCpiHandler_satisfies_cpiPolicyAgave pid) token2022CpiIsolated_default hNe22 hNoVaultSg hSc
+
 /-! ### 3. C13 Master Theorem (`CoreBucketVaultLedger`) -/
 
-/-- **C13 Core Bucket↔Vault Solvency Ledger (Genesis + All-21-Op Step Preservation).** -/
+/-- **C13 Core Bucket↔Vault Solvency Ledger (Genesis + All-21-Op `runCoreWithCpi` Step Preservation).** -/
 theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_⟩
   · intro c pid ms sg ix S hLive hPos hOp hOk
     obtain ⟨dex, admin, mint, vault, tokProg, sysProg, rest, d0, d', v',
       hMs, _, _, _, _, _, _, _, hd', hDOwn, hDSz,
@@ -280,37 +314,7 @@ theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger := by
               hFrame k hkd hka hkv (fun hNone => hNoNew k hkd hka hkv hNone)
             have haPre : c.accts k = some a := hEqPre.symm.trans ha
             exact absurd hPDex ((hNoPre k a hkd hka hkv haPre hOwn).2 ⟨hSz, hPMag⟩)
-  · intro c pid dexKey vaultKey vaultBump ms sg ix hInv hSetup hLive hNe22 hNoSg hSc
-    exact core_step_preserves_ledger hInv hSetup hLive hNe22 hNoSg hSc
-  · intro c pid vaultKey ms sg ix hCpi hB hLive hPos hOp hOk
-    obtain ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d', _, _,
-      hMs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hd', _, _,
-      _, _, hIdFr, hSumEqL, hSolvPres, _, _, _, _, _, _, _, hFrame⟩ :=
-      tradeWithMatcherAuthSolvencyAndFrame_proved c pid ms sg ix hCpi hB hLive hPos hOp hOk
-    have hSumEq : dexBucketSum (Dex.readBytes d'.data) =
-        dexBucketSum (Dex.readBytes (c.acctOrEmpty dex.key).data) := by
-      have hL := hSumEqL
-      simp only [LeanSVM.Verify.DslLedger.KeyedLedger.total,
-        LeanSVM.Verify.DslLedger.sumKeys, dexBucketLedger, Nat.add_zero, hd'] at hL
-      unfold dexBucketSum Chain.acctOrEmpty
-      cases hPre : c.accts dex.key with
-      | none =>
-        rw [hPre] at hL
-        dsimp only at hL ⊢
-        exact hL.trans (by decide)
-      | some a0 =>
-        rw [hPre] at hL
-        exact hL
-    refine ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d',
-      hMs, hd', hIdFr, hSumEq, hSolvPres, ?_⟩
-    intro hNeDex hNeT hNeL hNeCtx hNeMkts
-    have hVUnch : (runCoreWithCpi c pid ms sg ix hCpi).accts vaultKey = c.accts vaultKey :=
-      hFrame vaultKey hNeDex hNeT hNeL hNeCtx hNeMkts
-    refine ⟨hVUnch, fun hLe => ?_⟩
-    have hAcctEq : (runCoreWithCpi c pid ms sg ix hCpi).acctOrEmpty vaultKey = c.acctOrEmpty vaultKey := by
-      unfold Chain.acctOrEmpty
-      rw [hVUnch]
-    rw [hSumEq, hAcctEq]
-    exact hLe
+  · intro c pid dexKey vaultKey vaultBump ms sg ix hCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc
+    exact core_step_preserves_ledger_withCpi hInv hB hLive hPol h22 hNe22 hNoSg hSc
 
 end Percolator.Core.Proofs

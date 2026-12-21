@@ -695,7 +695,7 @@ private theorem mk_im_nv {c : Chain} {pid dex pfl owner destTok mint vault mkt :
     (hOpen0 : isOpenLeg (legAt p0.data 0) = true)
     (hMkt0 : (legAt p0.data 0).market = mkt)
     (hSumPos : 0 < sumOpenExpIm c p0.data)
-    (hSumLe : sumOpenCachedIm p0.data ≤ (PortfolioHeader.readBytes p0.data).totalIm.toNat)
+    (hExact : pflTotalsExact p0.data)
     (hFinalPre : sumOpenExpIm c p0.data ≤
       ((PortfolioHeader.readBytes p0.data).capital - amt).toNat +
       (PortfolioHeader.readBytes p0.data).totalLockedMm.toNat)
@@ -726,7 +726,19 @@ private theorem mk_im_nv {c : Chain} {pid dex pfl owner destTok mint vault mkt :
     exact hFinalPre
   exact ⟨c, pid, dex, pfl, owner, destTok, mint, vault, mkt, d0, p0, m0, p', amt,
     hS, hLive, hNe22, hPos, hOp, hAmtPos, hLd, hLp, hLm, hMmGe, hOpen0, hMkt0,
-    hSumPos, hSumLe, hOk, hpFound, hFinal⟩
+    hSumPos, hExact, hOk, hpFound, hFinal⟩
+
+private theorem openPflAcct_pflTotalsExact : pflTotalsExact openPflAcct.data := by
+  refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, fun j hj => ?_⟩
+  dsimp only
+  have h8 : MAX_LEGS.toNat = 8 := rfl
+  have hCases : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+  rcases hCases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · intro hf
+    exact absurd hf (by decide +kernel)
+  all_goals
+    intro _
+    decide +kernel
 
 theorem withdrawCollateralIMAtCurrentMarksNV_proved : WithdrawCollateralIMAtCurrentMarksNV :=
   mk_im_nv open_localSetup open_vaultLive (by decide +kernel) (by decide) (by decide) (by decide)
@@ -739,9 +751,7 @@ theorem withdrawCollateralIMAtCurrentMarksNV_proved : WithdrawCollateralIMAtCurr
     (by
       rw [open_im_props.2]
       decide)
-    (by
-      rw [open_im_props.1, open_data_props.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-      decide)
+    openPflAcct_pflTotalsExact
     (by
       rw [open_im_props.2, open_data_props.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
         open_data_props.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]

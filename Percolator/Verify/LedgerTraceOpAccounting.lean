@@ -5,16 +5,18 @@ import Percolator.Verify.LedgerTraceInitDexAccounting
 # Native accounting for Op 12 (`Liquidate`), Op 23 (`TradeWithMatcher`), and Token-2022 vault ops
 
 Discharges `NativeAccounting c (commitTx c ms sg post)` for the remaining Core op classes
-(`percolator-lean#229`) with **zero** post-commit owner or native-accounting premises:
-* `liquidate_accounting_classic`: Op 12 (`Liquidate`) under any `CpiPolicyAgave` whenever
-  `byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId` (`ReserveKept.readback`).
-* `tradeWithMatcher_accounting`: Op 23 (`TradeWithMatcher`) under any `CpiPolicyAgave`
-  whenever pre-state `matcherCtx` (slot 5) has at least one nonzero data byte (deriving
-  `a'.owner = mc.owner ≠ splTokenProgId`, hence `¬ NativeAccount a'`).
-* `postGen_tok22_accounting_of_nonNative` & `token2022_vaultOps_accounting_of_nonNative`:
-  unified Token-2022 vault op discharge across all 7 `TokenOp`s under ledger-wide
-  `NonNativeSplLedger c` and `Token2022NoOwnerEscalation` (deriving `a'.owner = splToken2022ProgId`
-  from `PostGen.tok22OwnerEq`, preserving non-interference on a classic-SPL tracked DEX).
+(`percolator-lean#229`) with **zero** post-commit owner or native-accounting premises and **zero**
+chain-wide `NonNativeSplLedger` premise on Token-2022 paths:
+* `liquidate_accounting`: Op 12 (`Liquidate`) under any `CpiPolicyAgave` and
+  `Token2022NoOwnerEscalation` covering ALL modes and token programs (mode 0, mode 1 zero-fee,
+  mode 1 classic SPL via `ReserveKept.readback`, and mode 1 Token-2022 via `ForeignLamLe` +
+  `keep_of_mem_lam` with zero `NonNativeSplLedger` premise).
+* `tradeWithMatcher_accounting`: Op 23 (`TradeWithMatcher`) under any `CpiPolicyAgave` and
+  `CpiAgaveAssignZeroPost` (zero pre-state nonzero byte required on `matcherCtx`, deriving
+  `a'.owner = mc.owner ≠ splTokenProgId` from the post-CPI `MAGIC_MRET` check).
+* `postGen_tok22_accounting` & `token2022_vaultOps_accounting`: unified unconditional Token-2022
+  vault op discharge across all 7 `TokenOp`s under `CpiPolicyAgave` and `Token2022NoOwnerEscalation`
+  via `PostGen.tok22OwnerEq` and `PostGen.tok22KeepLam` (zero `NonNativeSplLedger` premise).
 * `ledgerTrace_handler_extended`: appends any of the 21 Core `LiveOp`s onto `LedgerTrace` with
   zero post-state `NativeAccounting` or post-commit owner premise.
 -/
@@ -33,22 +35,24 @@ open Percolator.Verify.AbstractSimpleSpecs Percolator.Verify.AbstractVaultSpecs
 open Percolator.Verify.AbstractToken2022VaultCpi
 open Percolator.Verify.PromiseCoreWaveHandlers (slotKey slotKey_eq TokenOp DirectOp)
 open Percolator.Verify.PromiseCoreWaveHandlersLiq (liq_body liq_takeover core_wave_handlers)
-open Percolator.Verify.PromiseCoreWaveHandlersLiqFee (xfer_frame)
-open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher (twm_mid tail_rel fullB offered)
+open Percolator.Verify.PromiseCoreWaveHandlersLiqFee (xfer_frame clean_region)
+open Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher
+  (twm_mid tail_rel fullB offered CpiAgaveAssignZeroPost cpiAgaveAssignZeroPost_default)
 open Percolator.Verify.PromiseCoreCompiledBridge
 open Percolator.Verify.LedgerTraceNonNative
 open Percolator.Verify.LedgerTraceInitDexAccounting
 
-/-! ## 1. Op 12 (`Liquidate`) native accounting (mode 0, zero-fee, classic-SPL fee) -/
+/-! ## 1. Op 12 (`Liquidate`) native accounting (all modes, classic SPL and Token-2022) -/
 
-/-- **Op 12 (`Liquidate`) native accounting** under any `CpiPolicyAgave` for mode 0, mode 1
-    zero-fee takeover, and mode 1 classic-SPL fee transfer (`slotKey ms 6 = splTokenProgId`). -/
-theorem liquidate_accounting_classic (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
+/-- **Op 12 (`Liquidate`) native accounting** under any `CpiPolicyAgave` and
+    `Token2022NoOwnerEscalation`, covering mode 0, mode 1 zero-fee takeover, mode 1 classic-SPL
+    fee transfer, and mode 1 Token-2022 fee transfer (zero `NonNativeSplLedger` premise). -/
+theorem liquidate_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler} {sPost : SvmState}
     (hB : AgaveTxBounds c ms sg ix) (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi)
+    (h22 : Token2022NoOwnerEscalation w.progId hCpi)
     (hScope : w.StepScope .liquidate c ms)
-    (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () sPost)
-    (hClassic : byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId) :
+    (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () sPost) :
     NativeAccounting c (commitTx c ms sg sPost) := by
   obtain ⟨b, nd, En, out⟩ := liq_body hB hInv hScope.funds.existing run
   obtain ⟨d, hd, isD⟩ := En.dex
@@ -124,10 +128,7 @@ theorem liquidate_accounting_classic (w : TypedWorld) {c : Chain} {ms : List TxA
           (isP.2.1 ▸ by decide) (Or.inr hFr)
       · exact coreNotNative (T.nd 7 (Or.inr rfl)) (wr9 T.writable 7 (Or.inr rfl)) T.acct
           (T.isPfl.2.1 ▸ by decide) (Or.inr hFr)
-  · have hm1Eq : byteArrayRead ix 1 = 1 := beq_iff_eq.mp R.isMode1
-    have hTok1 : b.key 6 = splTokenProgId :=
-      (slotKey_eq b (i := 6)).symm.trans (hClassic.resolve_left (fun h => h hm1Eq))
-    have hi := R.leg
+  · have hi := R.leg
     have pre : MemStackOr b.sPre sF (b.inDirtyDataSlots [0, 1, 2]) := R.ctx.w.weaken fun _ hx => dirty hi (.inl hx)
     have signer : VaultSigner hCpi w.progId b.sPre.callerSlotPrivileges b.sPre.callerSlotOrigDataLens sF :=
       ⟨hPol, R.rt.1, R.rt.2.1.trans (serializeTx_resets_runtime c ms sg ix w.progId).2.2.2.2, R.rt.2.2.1,
@@ -162,25 +163,10 @@ theorem liquidate_accounting_classic (w : TypedWorld) {c : Chain} {ms : List TxA
       have upData {x : Ptr} (hx : b.inDirtyDataSlots [0, 1, 2] x) : b9.inDirtyDataSlots [0, 1, 2] x :=
         let ⟨j, hj, _, hit⟩ := hx
         ⟨Fin.castLE (by decide : 7 ≤ 9) j, hj, T.nd _ (Or.inl j.isLt), hit⟩
-      obtain ⟨eff, _⟩ := transfer_effect_signed b nd (src := 5) (dst := 3) (mint := 4) (auth := 5)
-        (dirty := [0, 1, 2]) (by decide) hTok1 pre (by decide) (by decide) signer R.xfer
       have tokClean (j : Fin 7) (hj : j = 5 ∨ j = 3) : j.val ∉ [0, 1, 2, 7] := by
         have : j.val = 5 ∨ j.val = 3 := hj.imp (congrArg Fin.val) (congrArg Fin.val)
         simp only [List.mem_cons, List.not_mem_nil, or_false]
         omega
-      have same (j : Fin 7) (hj : j = 5 ∨ j = 3) : AccMemUnchanged sPost sC (b.slotPtr j.val) 253 :=
-        fun x hx => (PromiseCoreWaveHandlersLiqFee.clean_of_slots (PromiseCoreWaveHandlersLiqFee.slots_of_data T.frame)
-          (SlotFrameAuto.slotPrefix (i := Fin.castLE (by decide : 7 ≤ 9) j)
-            (T.nd _ (Or.inl j.isLt)) (by decide)) (T.nd _ (Or.inl j.isLt)) (tokClean j hj) x hx).symm
-      obtain ⟨srcLive, dstLive⟩ := eff.funding hScope.funds
-      obtain ⟨s', hsc, _, _, _, _, _, _, _, hsa, _, ns, ls⟩ :=
-        tok_commit b (nd 5) eff.srcSize eff.srcWritable srcLive
-        eff.spl.srcLen (eff.spl.srcOwner.trans eff.srcOwner.symm) (eff.spl.srcMint.trans eff.mintKey) eff.srcMintPre
-        (eff.spl.srcOwnerKept.trans (congrArg VaultTokenFields.wallet eff.srcRead)) eff.spl.srcState (same 5 (.inl rfl))
-      obtain ⟨d2, hdc, _, _, _, _, _, _, _, hda, _, nt, lt⟩ :=
-        tok_commit b (nd 3) eff.dstSize eff.dstWritable dstLive
-        eff.spl.dstLen (eff.spl.dstOwner.trans eff.dstOwner.symm) (eff.spl.dstMint.trans eff.mintKey) eff.dstMintPre
-        (eff.spl.dstOwnerKept.trans (congrArg VaultTokenFields.wallet eff.dstRead)) eff.spl.dstState (same 3 (.inr rfl))
       have hAccFr : ∀ x : Ptr, ACC_MEM_LO.toNat ≤ x.toNat →
           ¬ b9.inDirtySlots [0, 1, 2, 7, 5, 3] x → sPost.mem x = b9.sPre.mem x := by
         intro x hLo hNot
@@ -244,73 +230,168 @@ theorem liquidate_accounting_classic (w : TypedWorld) {c : Chain} {ms : List TxA
         have hSz : ((commitTx c ms sg sPost).acctOrEmpty (b9.key j)).data.size = a.data.size :=
           rb.data_size_eq.trans (congrArg (·.data.size) (acctOrEmpty_eq_of_lookup hPre))
         exact NativeAccount.exclude rb.lookup (hSz ▸ hSzNe)
-      apply NativeAccounting.of_transfers
-      intro k z hz native
-      obtain ⟨srcFlow, dstFlow⟩ := eff.spl.reserves eff.distinct
-      by_cases hs : k = b.key 5
-      · subst hs
-        obtain rfl := Option.some.inj (hz.symm.trans hsc)
-        exact ⟨_, token_slot_present eff.srcSize, srcFlow.readback eff.srcOwner eff.srcSize
-          (congrArg VaultTokenFields.nativeOpt eff.srcRead) (congrArg VaultTokenFields.amount eff.srcRead)
-          eff.srcLam ns hsa ls native⟩
-      · by_cases ht : k = b.key 3
-        · subst ht
-          obtain rfl := Option.some.inj (hz.symm.trans hdc)
-          exact ⟨_, token_slot_present eff.dstSize, dstFlow.readback eff.dstOwner eff.dstSize
-            (congrArg VaultTokenFields.nativeOpt eff.dstRead) (congrArg VaultTokenFields.amount eff.dstRead)
-            eff.dstLam nt hda lt native⟩
-        · have hNotDirty : ∀ j : Fin 9, j.val ∈ [0, 1, 2, 7, 5, 3] → k ≠ b9.key j := by
-            intro j hj eq
-            subst eq
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
-            rcases hj with e0 | e1 | e2 | e7 | e5 | e3
-            · exact hNotCore 0 (by decide) hd (isD.2.1 ▸ by decide) z ((Fin.ext e0 : j = 0) ▸ hz) native
-            · exact hNotCore 1 (by decide) hm (isM.2.1 ▸ by decide) z ((Fin.ext e1 : j = 1) ▸ hz) native
-            · exact hNotCore 2 (by decide) hp (isP.2.1 ▸ by decide) z ((Fin.ext e2 : j = 2) ▸ hz) native
-            · exact hNotCore 7 (by decide) T.acct (T.isPfl.2.1 ▸ by decide) z ((Fin.ext e7 : j = 7) ▸ hz) native
-            · exact hs (congrArg b9.key (Fin.ext e5 : j = 5))
-            · exact ht (congrArg b9.key (Fin.ext e3 : j = 3))
-          let D9 : Pubkey → Prop := fun p => ∃ j : Fin 9, j.val ∈ [0, 1, 2, 7, 5, 3] ∧ p = b9.key j
-          have hNotD9 : ¬ D9 k := fun ⟨j, hj, he⟩ => hNotDirty j hj he
-          have hAvoid9 := SlotsAvoid.of_dirtySlots (b := b9) (dirty := D9) (slots := [0, 1, 2, 7, 5, 3])
-            (fun i hi => ⟨i, hi, rfl⟩)
-          cases old : c.accts k with
-          | none =>
-            have hEmpty := commitTx_preserves_universal_acct_pred
-              (fun p a => c.accts p = none → ¬ D9 p → a.owner = Pubkey.zero ∧ a.data.size = 0)
-              (fun _ _ _ h => h) (fun _ _ _ _ => ⟨rfl, rfl⟩) c ms sg ix w.progId defaultCpiHandler sPost
-              (b9.inDirtySlots [0, 1, 2, 7, 5, 3]) hB
-              (fun _ _ h e => nomatch h.symm.trans e) hAccFr
-              (fun _ j hj hk ndj _ ⟨x, hx, hw⟩ _ hND => (hAvoid9 j hj ndj (hk ▸ hND) x (hk ▸ hx) hw).elim)
-              k z hz old hNotD9
-            exact absurd (hEmpty.2.symm.trans native.2.1) (by decide)
-          | some a =>
-            have hSame := commitTx_untouched_of_not_in_dirtySlots_full c ms sg ix w.progId sPost
-              [0, 1, 2, 7, 5, 3] hB
-              (fun x hlo h => hAccFr x hlo fun ⟨i, hi, hn, hx⟩ =>
-                h _ (Nat.lt_of_lt_of_le i.isLt b9.hLen) (b9.hNonDup i hn) hi hx)
-              (fun j hj _ hk hm => hNotDirty ⟨j, by
-                simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-                omega⟩ hm hk.symm)
-              (fun no => nomatch old.symm.trans no) (hScope.funds.existing k)
-            obtain rfl := Option.some.inj (hz.symm.trans (hSame.trans old))
-            exact ⟨_, rfl, native, rfl⟩
+      have hOther : ∀ k z, (commitTx c ms sg sPost).accts k = some z → NativeAccount z →
+          k ≠ b.key 5 → k ≠ b.key 3 → c.accts k = some z := by
+        intro k z hz native hs ht
+        have hNotDirty : ∀ j : Fin 9, j.val ∈ [0, 1, 2, 7, 5, 3] → k ≠ b9.key j := by
+          intro j hj eq
+          subst eq
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+          rcases hj with e0 | e1 | e2 | e7 | e5 | e3
+          · exact hNotCore 0 (by decide) hd (isD.2.1 ▸ by decide) z ((Fin.ext e0 : j = 0) ▸ hz) native
+          · exact hNotCore 1 (by decide) hm (isM.2.1 ▸ by decide) z ((Fin.ext e1 : j = 1) ▸ hz) native
+          · exact hNotCore 2 (by decide) hp (isP.2.1 ▸ by decide) z ((Fin.ext e2 : j = 2) ▸ hz) native
+          · exact hNotCore 7 (by decide) T.acct (T.isPfl.2.1 ▸ by decide) z ((Fin.ext e7 : j = 7) ▸ hz) native
+          · exact hs (congrArg b9.key (Fin.ext e5 : j = 5))
+          · exact ht (congrArg b9.key (Fin.ext e3 : j = 3))
+        let D9 : Pubkey → Prop := fun p => ∃ j : Fin 9, j.val ∈ [0, 1, 2, 7, 5, 3] ∧ p = b9.key j
+        have hNotD9 : ¬ D9 k := fun ⟨j, hj, he⟩ => hNotDirty j hj he
+        have hAvoid9 := SlotsAvoid.of_dirtySlots (b := b9) (dirty := D9) (slots := [0, 1, 2, 7, 5, 3])
+          (fun i hi => ⟨i, hi, rfl⟩)
+        cases old : c.accts k with
+        | none =>
+          have hEmpty := commitTx_preserves_universal_acct_pred
+            (fun p a => c.accts p = none → ¬ D9 p → a.owner = Pubkey.zero ∧ a.data.size = 0)
+            (fun _ _ _ h => h) (fun _ _ _ _ => ⟨rfl, rfl⟩) c ms sg ix w.progId defaultCpiHandler sPost
+            (b9.inDirtySlots [0, 1, 2, 7, 5, 3]) hB
+            (fun _ _ h e => nomatch h.symm.trans e) hAccFr
+            (fun _ j hj hk ndj _ ⟨x, hx, hw⟩ _ hND => (hAvoid9 j hj ndj (hk ▸ hND) x (hk ▸ hx) hw).elim)
+            k z hz old hNotD9
+          exact absurd (hEmpty.2.symm.trans native.2.1) (by decide)
+        | some a =>
+          have hSame := commitTx_untouched_of_not_in_dirtySlots_full c ms sg ix w.progId sPost
+            [0, 1, 2, 7, 5, 3] hB
+            (fun x hlo h => hAccFr x hlo fun ⟨i, hi, hn, hx⟩ =>
+              h _ (Nat.lt_of_lt_of_le i.isLt b9.hLen) (b9.hNonDup i hn) hi hx)
+            (fun j hj _ hk hm => hNotDirty ⟨j, by
+              simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+              omega⟩ hm hk.symm)
+            (fun no => nomatch old.symm.trans no) (hScope.funds.existing k)
+          obtain rfl := Option.some.inj (hz.symm.trans (hSame.trans old))
+          rfl
+      rcases En.tokProg with hTok1 | hTok22
+      · obtain ⟨eff, _⟩ := transfer_effect_signed b nd (src := 5) (dst := 3) (mint := 4) (auth := 5)
+          (dirty := [0, 1, 2]) (by decide) hTok1 pre (by decide) (by decide) signer R.xfer
+        have same (j : Fin 7) (hj : j = 5 ∨ j = 3) : AccMemUnchanged sPost sC (b.slotPtr j.val) 253 := fun x hx =>
+          (PromiseCoreWaveHandlersLiqFee.clean_of_slots (PromiseCoreWaveHandlersLiqFee.slots_of_data T.frame)
+            (SlotFrameAuto.slotPrefix (i := Fin.castLE (by decide : 7 ≤ 9) j)
+              (T.nd _ (Or.inl j.isLt)) (by decide)) (T.nd _ (Or.inl j.isLt)) (tokClean j hj) x hx).symm
+        obtain ⟨srcLive, dstLive⟩ := eff.funding hScope.funds
+        obtain ⟨s', hsc, _, _, _, _, _, _, _, hsa, _, ns, ls⟩ :=
+          tok_commit b (nd 5) eff.srcSize eff.srcWritable srcLive eff.spl.srcLen
+            (eff.spl.srcOwner.trans eff.srcOwner.symm) (eff.spl.srcMint.trans eff.mintKey) eff.srcMintPre
+            (eff.spl.srcOwnerKept.trans (congrArg VaultTokenFields.wallet eff.srcRead))
+            eff.spl.srcState (same 5 (.inl rfl))
+        obtain ⟨d2, hdc, _, _, _, _, _, _, _, hda, _, nt, lt⟩ :=
+          tok_commit b (nd 3) eff.dstSize eff.dstWritable dstLive eff.spl.dstLen
+            (eff.spl.dstOwner.trans eff.dstOwner.symm) (eff.spl.dstMint.trans eff.mintKey) eff.dstMintPre
+            (eff.spl.dstOwnerKept.trans (congrArg VaultTokenFields.wallet eff.dstRead))
+            eff.spl.dstState (same 3 (.inr rfl))
+        apply NativeAccounting.of_transfers
+        intro k z hz native
+        obtain ⟨srcFlow, dstFlow⟩ := eff.spl.reserves eff.distinct
+        by_cases hs : k = b.key 5
+        · subst hs
+          obtain rfl := Option.some.inj (hz.symm.trans hsc)
+          exact ⟨_, token_slot_present eff.srcSize, srcFlow.readback eff.srcOwner eff.srcSize
+            (congrArg VaultTokenFields.nativeOpt eff.srcRead) (congrArg VaultTokenFields.amount eff.srcRead)
+            eff.srcLam ns hsa ls native⟩
+        · by_cases ht : k = b.key 3
+          · subst ht
+            obtain rfl := Option.some.inj (hz.symm.trans hdc)
+            exact ⟨_, token_slot_present eff.dstSize, dstFlow.readback eff.dstOwner eff.dstSize
+              (congrArg VaultTokenFields.nativeOpt eff.dstRead) (congrArg VaultTokenFields.amount eff.dstRead)
+              eff.dstLam nt hda lt native⟩
+          · exact ⟨z, hOther k z hz native hs ht, native, rfl⟩
+      · obtain ⟨pol, hCpiS, hCalS, hPrivS, hLensS, hSpLo, hSpHi⟩ := signer
+        have hdrF (j : Fin 7) := b.slot_hdr_info_of_unchanged (nd j) (b.hdr_unchanged_of_inDirtyDataSlots pre (nd j))
+        have info0 : ACC_MEM_LO.toNat ≤ (b.slotPtr 0).toNat ∧
+            (b.slotPtr 0).toNat + 88 + (b.acct 0).data.size + ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 :=
+          ⟨(b.slot_info (nd 0)).1, (b.slot_info (nd 0)).2.1⟩
+        have hKey0 := keyPtr_toNat_of_lt (a := b.slotPtr 0) (by omega)
+        obtain ⟨_, _, _, _, hKeep, foreign, hGuard, _⟩ := tokenTransferCheckedSigned_tok22_frame b nd (src := 5)
+          (dst := 3) (mint := 4) (auth := 5) (dirty := [0, 1, 2]) pol w.hProgNe2022 pre hCpiS hCalS hPrivS hLensS
+          hSpLo hSpHi (by omega) (by omega) ((hdrF 6).1.trans hTok22) R.xfer
+        have tok22Slot (j : Fin 7) (hj : j = 5 ∨ j = 3) (z : ChainAcct)
+            (hz : (commitTx c ms sg sPost).accts (b.key j) = some z) (native : NativeAccount z) :
+            ∃ a, c.accts (b.key j) = some a ∧ NativeAccount a ∧
+              z.splAmount.toNat + a.lamports.toNat ≤ a.splAmount.toNat + z.lamports.toNat := by
+          have ndj9 : b9.nonDup (Fin.castLE (by decide : 7 ≤ 9) j) = true := T.nd _ (Or.inl j.isLt)
+          by_cases hOwn22 : (b.acct j).owner = splToken2022ProgId
+          · have hOwnEq : z.owner = splToken2022ProgId := by
+              rcases hw : metaIsWritable ms (b.key j) with _ | _
+              · rw [commitTx_readOnly_eq c ms sg sPost hw] at hz
+                exact (acctOrEmpty_eq_of_lookup hz).symm ▸ hOwn22
+              · have hInfo : ACC_MEM_LO.toNat ≤ (b.slotPtr j.val).toNat ∧
+                    (b.slotPtr j.val).toNat + 88 + (b.acct j).data.size +
+                      ABI.maxPermittedDataIncrease.toNat < 2 ^ 64 :=
+                  ⟨(b.slot_info (nd j)).1, (b.slot_info (nd j)).2.1⟩
+                have ho := ownerPtr_toNat_of_lt (a := b.slotPtr j.val) (by omega)
+                have ho9 : (AccountView.ownerPtr (b9.slotPtr (Fin.castLE (by decide : 7 ≤ 9) j).val)).toNat + 32 ≤
+                    2 ^ 64 := by
+                  change (AccountView.ownerPtr (b.slotPtr j.val)).toNat + 32 ≤ 2 ^ 64
+                  omega
+                rw [(commitTx_writable_at_slot_some c ms sg sPost hw
+                  (Nat.lt_of_lt_of_le j.isLt b.hLen) rfl (b.hNonDup j (nd j)) hz).2, readChainAcctFromSlot_owner]
+                exact (readPubkey_eq_of_memEqRange ho9 fun x hx =>
+                  clean_region ndj9 T.frame (tokClean j hj) x (Or.inl hx)).trans
+                    (hGuard h22 j hj ((hdrF j).2.1.trans hOwn22))
+            exact absurd (native.1.symm.trans hOwnEq) (by decide)
+          · have hMemEq : ∀ x, inSpan (AccountView.ownerPtr (b.slotPtr j.val)) 32 x ∨
+                inSpanNat (b.slotPtr j.val + ABI.accDataLenOffset) (8 + (b.acct j).data.size) x →
+                sPost.mem x = b.sPre.mem x := fun x hx =>
+              (clean_region ndj9 T.frame (tokClean j hj) x hx).trans
+                ((hKeep j ((hdrF j).2.1 ▸ hOwn22) x hx).trans
+                  (clean_region (nd j) pre (hj.elim (· ▸ by decide) (· ▸ by decide)) x hx))
+            have hNone := (keep_of_mem (nd j)
+              (foreign.live hScope.funds.existing j hOwn22 T.frame ndj9) hMemEq).2
+            have hSome := keep_of_mem_lam (nd j) hScope.funds.existing
+              (foreign.le j hOwn22 T.frame ndj9) hMemEq
+            cases hPre : c.accts (b.key j) with
+            | none => exact absurd ((hNone hPre z hz).2.symm.trans native.2.1) (by decide)
+            | some a =>
+              obtain ⟨z', hz', hOwn, hData, hLam⟩ := hSome a hPre
+              cases Option.some.inj (hz'.symm.trans hz)
+              have hAmt : z.splAmount = a.splAmount := by
+                unfold ChainAcct.splAmount
+                rw [hData]
+              exact ⟨a, rfl, ⟨hOwn ▸ native.1, hData ▸ native.2.1, by
+                unfold NativeAccount ChainAcct.splIsNative at native
+                unfold ChainAcct.splIsNative
+                rw [← hData]
+                exact native.2.2⟩, hAmt ▸ Nat.add_le_add_left hLam a.splAmount.toNat⟩
+        intro k z hz native
+        by_cases hs : k = b.key 5
+        · subst hs
+          exact Or.inl (tok22Slot 5 (.inl rfl) z hz native)
+        · by_cases ht : k = b.key 3
+          · subst ht
+            exact Or.inl (tok22Slot 3 (.inr rfl) z hz native)
+          · exact Or.inl ⟨z, hOther k z hz native hs ht, native, Nat.le_refl _⟩
 
 /-! ## 2. Op 23 (`TradeWithMatcher`) native accounting -/
 
-/-- **Op 23 (`TradeWithMatcher`) native accounting** under any `CpiPolicyAgave` with **zero
-    post-commit assumption**, whenever pre-state `matcherCtx` (slot 5) has at least one nonzero
-    data byte (disallowing Agave `assign`). Derives `a'.owner = mc.owner ≠ splTokenProgId`, hence
-    `¬ NativeAccount a'`. All other touched accounts (`dex`, `taker`, `lp`, offered `markets`)
-    have Core sizes `≠ 165`. -/
+private theorem mem_ne_zero_of_readU32_eq_mret {s : SvmState} {p : Ptr}
+    (h : s.readU32 p = MAGIC_MRET) : s.mem p ≠ 0 := by
+  intro hz
+  have hBit : (s.readU32 p).toBitVec.getLsbD 0 = MAGIC_MRET.toBitVec.getLsbD 0 :=
+    congrArg (fun v : UInt32 => v.toBitVec.getLsbD 0) h
+  unfold SvmState.readU32 at hBit
+  rw [hz] at hBit
+  simp [UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, MAGIC_MRET] at hBit
+
+/-- **Op 23 (`TradeWithMatcher`) native accounting** under any `CpiPolicyAgave` and
+    `CpiAgaveAssignZeroPost` with **zero** post-commit assumption and **zero** pre-state nonzero
+    byte requirement on `matcherCtx` (slot 5). Derives `a'.owner = mc.owner ≠ splTokenProgId`,
+    hence `¬ NativeAccount a'`, directly from the post-CPI `MAGIC_MRET` check (`0x5445524d`).
+    All other touched accounts (`dex`, `taker`, `lp`, offered `markets`) have Core sizes `≠ 165`. -/
 theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler} {post : SvmState}
     (hB : AgaveTxBounds c ms sg ix) (hInv : w.Inv c) (hPol : CpiPolicyAgave w.progId hCpi)
+    (hAssign : CpiAgaveAssignZeroPost w.progId hCpi)
     (funded : ExistingFunded c ms)
     (run : Percolator.Core.Impl.tradeWithMatcherEntry ACC_MEM_LO
-      (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () post)
-    (hCtxPreNonZero : ∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
-      byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0) :
+      (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () post) :
     NativeAccounting c (commitTx c ms sg post) := by
   obtain ⟨k, mktArr, ctxBuf, sP, sC, M⟩ := twm_mid w hB hInv hPol run
   obtain ⟨seq, pidPtr, ixPtr, after, trail, tail⟩ := M.run
@@ -340,7 +421,7 @@ theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAc
     obtain ⟨_, o', -⟩ := M.mkt j' hj'
     have d := o.disj o' fun e => ne (by rw [show 6 + j.toNat = 6 + j'.toNat from congrArg Fin.val e])
     exact d
-  obtain ⟨_, _, fr, _⟩ := tail_rel qf sep g0 g1 g2 g3 M.hk (fun j hj => by
+  obtain ⟨_, _, fr, magic⟩ := tail_rel qf sep g0 g1 g2 g3 M.hk (fun j hj => by
     obtain ⟨_, -, cell⟩ := M.mkt j hj
     have j8 : j.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp hj) k8
     have h8 : (8 : UInt64).toNat = 8 := rfl
@@ -423,11 +504,9 @@ theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAc
     exact NativeAccount.exclude (rb x).lookup (hSz ▸ hNe)
   rintro p (rfl | rfl | rfl | rfl | ⟨j, hLt, hj, rfl⟩)
   · intro z hz hNat
-    have hNz5 : ∃ j, j < (c.acctOrEmpty (b.key ⟨5, by omega⟩)).data.size ∧
-        byteArrayRead (c.acctOrEmpty (b.key ⟨5, by omega⟩)).data j ≠ 0 := by
-      rw [← slotKey_eq b (i := ⟨5, by omega⟩)]
-      exact hCtxPreNonZero
-    have hOwnEqC := M.ctxOwnerEq hNz5
+    have hPostNz : sC.mem (b.dataPtr 5 + UInt64.ofNat 0) ≠ 0 :=
+      mem_ne_zero_of_readU32_eq_mret magic
+    have hOwnEqC := M.ctxOwnerEq (Or.inr ⟨hAssign, 0, Nat.lt_of_lt_of_le (by decide) M.sz5, hPostNz⟩)
     have hSlot5 := b.slot_info (i := ⟨5, by omega⟩) M.nd5
     dsimp only at hSlot5
     have hOwn40 : (AccountView.ownerPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 40 :=
@@ -472,19 +551,20 @@ theorem tradeWithMatcher_accounting (w : TypedWorld) {c : Chain} {ms : List TxAc
   · obtain ⟨_, o, -⟩ := M.mkt j hj
     exact notNatOwned o (by decide)
 
-/-! ## 3. Token-2022 vault ops native accounting (all 7 `TokenOp`s) -/
+/-! ## 3. Token-2022 vault ops native accounting (all 7 `TokenOp`s, zero `NonNativeSplLedger`) -/
 
-/-- Unified `NativeAccounting` discharge for any Token-2022 vault op (`PostGen` with
-    `b.key 6 = splToken2022ProgId`) under `NonNativeSplLedger c` and `Token2022NoOwnerEscalation`,
-    deriving `a'.owner = splToken2022ProgId ≠ splTokenProgId` directly from `PostGen.tok22OwnerEq`
-    with **zero** post-commit owner assumption. Note: for a classic-SPL tracked DEX, Token-2022
-    vault ops preserve non-interference on the ledger rather than mutating the classic-SPL vault. -/
-theorem postGen_tok22_accounting_of_nonNative {α : Type} {codec : TypedStructCodec α}
+/-- Unified unconditional `NativeAccounting` discharge for any Token-2022 vault op (`PostGen` with
+    `b.key 6 = splToken2022ProgId`) under `Token2022NoOwnerEscalation`: derives
+    `a'.owner = splToken2022ProgId ≠ splTokenProgId` via `PostGen.tok22OwnerEq` on Token-2022
+    accounts and preserves owner, data, and non-decreasing lamports via `PostGen.tok22KeepLam` on
+    all non-Token-2022 accounts (including any native wSOL account on the chain) with **zero**
+    post-commit owner assumption and **zero** chain-wide `NonNativeSplLedger` premise. -/
+theorem postGen_tok22_accounting {α : Type} {codec : TypedStructCodec α}
     {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {hCpi : VerifyCpiHandler} {post : SvmState} {b : Slots c ms sg ix pid}
     {stSz : UInt64} {stMagic : UInt32} {src dst mint : Fin 7} {amount : UInt64}
     {du : Dex → Dex} {au : α → α}
-    (funded : ExistingFunded c ms) (nonNative : NonNativeSplLedger c)
+    (funded : ExistingFunded c ms)
     (hTok22 : b.key 6 = splToken2022ProgId) (h22 : Token2022NoOwnerEscalation pid hCpi)
     (hStSz : stSz.toNat ≠ 165)
     (pre : PreGen codec b stSz stMagic) (pg : PostGen codec b src dst mint amount du au hCpi post) :
@@ -505,33 +585,41 @@ theorem postGen_tok22_accounting_of_nonNative {α : Type} {codec : TypedStructCo
         by_cases hOwn22 : (b.acct src).owner = splToken2022ProgId
         · exact absurd (hNat.1.symm.trans (pg.tok22OwnerEq hTok22 h22 src (Or.inl rfl) hOwn22 z hz))
             (by decide)
-        · obtain ⟨hSome, hNone⟩ := pg.tok22Keep hTok22 src (Or.inl rfl) hOwn22
+        · have hNone := (pg.tok22Keep hTok22 src (Or.inl rfl) hOwn22).2
+          have hSome := pg.tok22KeepLam hTok22 src (Or.inl rfl) hOwn22
           cases hPre : c.accts (b.key src) with
           | none => exact absurd ((hNone hPre z hz).2.symm.trans hNat.2.1) (by decide)
           | some a =>
-            obtain ⟨z', hz', hOwn, hData⟩ := hSome a hPre
+            obtain ⟨z', hz', hOwn, hData, hLam⟩ := hSome a hPre
             cases Option.some.inj (hz'.symm.trans hz)
-            exact absurd (⟨hOwn ▸ hNat.1, hData ▸ hNat.2.1, by
+            have hAmt : z.splAmount = a.splAmount := by
+              unfold ChainAcct.splAmount
+              rw [hData]
+            exact Or.inl ⟨a, rfl, ⟨hOwn ▸ hNat.1, hData ▸ hNat.2.1, by
               unfold NativeAccount ChainAcct.splIsNative at hNat
               unfold ChainAcct.splIsNative
               rw [← hData]
-              exact hNat.2.2⟩ : NativeAccount a) (nonNative _ _ hPre)
+              exact hNat.2.2⟩, hAmt ▸ Nat.add_le_add_left hLam a.splAmount.toNat⟩
       · by_cases ht : k = b.key dst
         · subst ht
           by_cases hOwn22 : (b.acct dst).owner = splToken2022ProgId
           · exact absurd (hNat.1.symm.trans (pg.tok22OwnerEq hTok22 h22 dst (Or.inr rfl) hOwn22 z hz))
               (by decide)
-          · obtain ⟨hSome, hNone⟩ := pg.tok22Keep hTok22 dst (Or.inr rfl) hOwn22
+          · have hNone := (pg.tok22Keep hTok22 dst (Or.inr rfl) hOwn22).2
+            have hSome := pg.tok22KeepLam hTok22 dst (Or.inr rfl) hOwn22
             cases hPre : c.accts (b.key dst) with
             | none => exact absurd ((hNone hPre z hz).2.symm.trans hNat.2.1) (by decide)
             | some a =>
-              obtain ⟨z', hz', hOwn, hData⟩ := hSome a hPre
+              obtain ⟨z', hz', hOwn, hData, hLam⟩ := hSome a hPre
               cases Option.some.inj (hz'.symm.trans hz)
-              exact absurd (⟨hOwn ▸ hNat.1, hData ▸ hNat.2.1, by
+              have hAmt : z.splAmount = a.splAmount := by
+                unfold ChainAcct.splAmount
+                rw [hData]
+              exact Or.inl ⟨a, rfl, ⟨hOwn ▸ hNat.1, hData ▸ hNat.2.1, by
                 unfold NativeAccount ChainAcct.splIsNative at hNat
                 unfold ChainAcct.splIsNative
                 rw [← hData]
-                exact hNat.2.2⟩ : NativeAccount a) (nonNative _ _ hPre)
+                exact hNat.2.2⟩, hAmt ▸ Nat.add_le_add_left hLam a.splAmount.toNat⟩
         · have hOth := other_slots b funded pg.frameSlots h0 h1 hs ht
           cases hPre : c.accts k with
           | none => exact absurd ((hOth.2 hPre z hz).2.symm.trans hNat.2.1) (by decide)
@@ -539,15 +627,16 @@ theorem postGen_tok22_accounting_of_nonNative {α : Type} {codec : TypedStructCo
             cases Option.some.inj ((hOth.1 a hPre).symm.trans hz)
             exact Or.inl ⟨z, rfl, hNat, Nat.le_refl _⟩
 
-/-- All 7 Token-2022 `TokenOp` vault handlers discharge `NativeAccounting` under
-    `NonNativeSplLedger c` and `Token2022NoOwnerEscalation w.progId hCpi` with **zero**
-    post-commit owner assumption (preserving non-interference on a classic-SPL tracked DEX). -/
-theorem token2022_vaultOps_accounting_of_nonNative (w : TypedWorld) {o : LiveOp}
+/-- All 7 Token-2022 `TokenOp` vault handlers unconditionally discharge `NativeAccounting` under
+    `CpiPolicyAgave` and `Token2022NoOwnerEscalation w.progId hCpi` with **zero** post-commit
+    owner assumption and **zero** chain-wide `NonNativeSplLedger` premise (preserving
+    non-interference on a classic-SPL tracked DEX). -/
+theorem token2022_vaultOps_accounting (w : TypedWorld) {o : LiveOp}
     {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {hCpi : VerifyCpiHandler} {post : SvmState}
     (hTok : TokenOp o) (hB : AgaveTxBounds c ms sg ix) (hPol : CpiPolicyAgave w.progId hCpi)
     (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (funds : TransferFunds c ms) (nonNative : NonNativeSplLedger c)
+    (funds : TransferFunds c ms)
     (hTok22 : slotKey ms 6 = splToken2022ProgId)
     (hRun : o.handler ACC_MEM_LO (serializeTxWithCpi c ms sg ix w.progId hCpi) = .ok () post) :
     NativeAccounting c (commitTx c ms sg post) := by
@@ -559,55 +648,55 @@ theorem token2022_vaultOps_accounting_of_nonNative (w : TypedWorld) {o : LiveOp}
   case depositCollateral =>
     obtain ⟨b, -, -, -, -, Pre, ⟨Post, _⟩, -⟩ :=
       handleDepositCollateral_complete_noWrap hB hPol w.hProgNe2022 funds hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
   case withdrawCollateral =>
     obtain ⟨b, -, -, -, -, -, Pre, ⟨Post, _⟩, -⟩ :=
       handleWithdrawCollateral_complete hB hPol w.hProgNe2022 funds .empty hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
   case depositInsurance =>
     obtain ⟨b, -, -, -, -, -, Pre, Post, -⟩ :=
       handleDepositInsurance_gen_noWrap hB hPol w.hProgNe2022 funds hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
   case withdrawInsurance =>
     obtain ⟨b, -, -, -, -, -, -, -, -, Pre, Post⟩ :=
       handleWithdrawInsurance_gen hB hPol w.hProgNe2022 funds hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
   case claimReward =>
     obtain ⟨b, -, -, -, -, -, -, -, -, Pre, ⟨Post, _⟩⟩ :=
       handleClaimReward_complete hB hPol w.hProgNe2022 funds hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
   case depositBuffer =>
     obtain ⟨b, -, -, -, -, -, Pre, Post, -⟩ :=
       handleDepositBuffer_gen_noWrap hB hPol w.hProgNe2022 funds hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
   case withdrawBuffer =>
     obtain ⟨b, -, -, -, -, -, -, -, -, Pre, Post⟩ :=
       handleWithdrawBuffer_gen hB hPol w.hProgNe2022 funds hRun
-    exact postGen_tok22_accounting_of_nonNative funds.existing nonNative
+    exact postGen_tok22_accounting funds.existing
       ((slotKey_eq b (i := 6)).symm.trans hTok22) h22 (by decide) Pre Post
 
 /-! ## 4. Unified 21-opcode classic-SPL / direct / liquidation / InitDex / matcher / Token-2022 builder -/
 
 /-- Append any of the 21 Core `LiveOp`s onto `LedgerTrace` with **zero** post-state
-    `NativeAccounting` or post-commit owner premise on classic SPL / direct / non-native /
-    Token-2022 paths:
+    `NativeAccounting` premise, **zero** post-commit owner premise, **zero** chain-wide
+    `NonNativeSplLedger` premise, and **zero** pre-state nonzero-byte requirement on Op 23
+    `matcherCtx`:
     * 11 `DirectOp`s: unconditional (`nonVault_handlerBoth`).
     * 7 classic-SPL `TokenOp`s (`slotKey ms 6 = splTokenProgId`): unconditional (`vaultOps_accounting`).
-    * 7 Token-2022 `TokenOp`s (`slotKey ms 6 = splToken2022ProgId`): under `NonNativeSplLedger c`
-      and `guard : Token2022NoOwnerEscalation` (`token2022_vaultOps_accounting_of_nonNative`,
-      preserving non-interference on a classic-SPL tracked DEX).
+    * 7 Token-2022 `TokenOp`s (`slotKey ms 6 = splToken2022ProgId`): unconditional under
+      `guard : Token2022NoOwnerEscalation` (`token2022_vaultOps_accounting`).
     * Op 0 (`InitDex`) under `defaultCpiHandler`: non-native mint (`slotKey ms 2 ≠ nativeMintPubkey`)
       or positive rent-exempt minimum (`initDex_accounting_default`).
-    * Op 12 (`Liquidate`): `byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId`
-      (`liquidate_accounting_classic`).
-    * Op 23 (`TradeWithMatcher`): pre-state `matcherCtx` (slot 5) has a nonzero data byte
-      (`tradeWithMatcher_accounting`, zero post-commit assumption). -/
+    * Op 12 (`Liquidate`): unconditional across all modes and both classic SPL and Token-2022
+      (`liquidate_accounting`).
+    * Op 23 (`TradeWithMatcher`): under `CpiAgaveAssignZeroPost w.progId h`
+      (`tradeWithMatcher_accounting`, zero pre-state nonzero-byte requirement on `matcherCtx`). -/
 theorem ledgerTrace_handler_extended {w : TypedWorld} {log start c ms sg ix h post} {o : LiveOp}
     (tr : LedgerTrace w start log c) (initial : LedgerFunds start) (inv : w.Inv start)
     (bounds : AgaveTxBounds c ms sg ix) (policy : CpiPolicyAgave w.progId h)
@@ -617,32 +706,27 @@ theorem ledgerTrace_handler_extended {w : TypedWorld} {log start c ms sg ix h po
     (seed : w.VaultSeedScope o ms)
     (hOp :
       DirectOp o ∨
-      (TokenOp o ∧ slotKey ms 6 = splTokenProgId) ∨
-      (TokenOp o ∧ slotKey ms 6 = splToken2022ProgId ∧ NonNativeSplLedger c) ∨
+      (TokenOp o ∧ (slotKey ms 6 = splTokenProgId ∨ slotKey ms 6 = splToken2022ProgId)) ∨
       (o = .initDex ∧ h = defaultCpiHandler ∧
         (slotKey ms 2 ≠ nativeMintPubkey ∨
           (0 < rentExemptMinBalance c.rent 165 ∧ rentExemptMinBalance c.rent 165 < 2 ^ 64))) ∨
-      (o = .liquidate ∧ (byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId)) ∨
-      (o = .tradeWithMatcher ∧
-        ∃ j, j < (c.acctOrEmpty (slotKey ms 5)).data.size ∧
-          byteArrayRead (c.acctOrEmpty (slotKey ms 5)).data j ≠ 0)) :
+      o = .liquidate ∨
+      (o = .tradeWithMatcher ∧ CpiAgaveAssignZeroPost w.progId h)) :
     LedgerTrace w start (log ++ [⟨.live o, c, commitTx c ms sg post⟩]) (commitTx c ms sg post) := by
   obtain ⟨funded, prefixTrace⟩ := tr.typed initial
   have current := (typedChainTrace_preserves_globalInv (core_wave_handlers w) prefixTrace inv).1
   have scope : w.StepScope o c ms := ⟨funded.transfer ms, seed⟩
-  rcases hOp with direct | ⟨vault, tok⟩ | ⟨vault, tok22, nonNat⟩ | ⟨rfl, rfl, hMintOrRent⟩ |
-    ⟨rfl, hLiq⟩ | ⟨rfl, hCtxNz⟩
+  rcases hOp with direct | ⟨vault, tok | tok22⟩ | ⟨rfl, rfl, hMintOrRent⟩ | rfl | ⟨rfl, hAssign⟩
   · exact tr.handler initial inv (Or.inl direct) bounds policy guard signed run seed
   · exact tr.handler initial inv (Or.inr ⟨vault, tok⟩) bounds policy guard signed run seed
   · exact LedgerTrace.core o tr bounds policy guard signed run seed
-      (token2022_vaultOps_accounting_of_nonNative w vault bounds policy guard (funded.transfer ms)
-        nonNat tok22 run)
+      (token2022_vaultOps_accounting w vault bounds policy guard (funded.transfer ms) tok22 run)
   · exact LedgerTrace.core .initDex tr bounds policy guard signed run seed
       (initDex_accounting_default bounds (funded.transfer ms).existing run hMintOrRent)
   · exact LedgerTrace.core .liquidate tr bounds policy guard signed run seed
-      (liquidate_accounting_classic w bounds current policy scope run hLiq)
+      (liquidate_accounting w bounds current policy guard scope run)
   · exact LedgerTrace.core .tradeWithMatcher tr bounds policy guard signed run seed
-      (tradeWithMatcher_accounting w bounds current policy (funded.transfer ms).existing run hCtxNz)
+      (tradeWithMatcher_accounting w bounds current policy hAssign (funded.transfer ms).existing run)
 
 end Percolator.Verify.LedgerTraceOpAccounting
 

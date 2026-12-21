@@ -1,14 +1,14 @@
-import Percolator.Verify.LedgerTraceNonNative
+import Percolator.Verify.CoreGenesisLedgerTrace
 
 /-!
-# Concrete positive-amount `externalSplTransfer` witness for `NonNativeLedgerTrace`
+# Concrete positive-amount `externalSplTransfer` witness for `CorePostGenesisTrace`
 
 Closes `percolator-lean#229` non-vacuity requirement: constructs a concrete funded non-native
 chain `c0` on `concreteTypedWorld` (DEX + SPL vault + initialized mint + distinct funded source
 and destination token accounts + signer authority), runs a real positive-amount (`75`, 6 decimals)
 `CPI.tokenTransferChecked` via `ConstructiveAuto.tokenTransferChecked_exec_ok`, applies
-`NonNativeLedgerTrace.externalSplTransfer`, proves committed balance changes (`500 → 425` and
-`100 → 175`), and instantiates `NonNativeLedgerTrace.safety`.
+`CorePostGenesisTrace.externalSplTransfer`, proves committed balance changes (`500 → 425` and
+`100 → 175`), and instantiates `CorePostGenesisTrace.safety_nonNative`.
 -/
 
 set_option autoImplicit false
@@ -21,6 +21,7 @@ open Percolator Percolator.TypedAccounts
 open Percolator.Verify.TypedChainComposition
 open Percolator.Verify.PromiseCoreCompiledBridge
 open Percolator.Verify.LedgerTraceNonNative
+open Percolator.Verify.CoreGenesisLedgerTrace
 
 private def wMintKey : Pubkey := ⟨0x1111, 0x2222, 0x3333, 0x4444⟩
 private def wSrcKey : Pubkey := ⟨0x5555, 0x6666, 0x7777, 0x8888⟩
@@ -292,10 +293,10 @@ private theorem wSplFacts : SplTransferFacts wSrcAcct wMintAcct wDstAcct wMintKe
     rfl, rfl⟩
 
 /-- **Concrete positive-amount `externalSplTransfer` witness (`percolator-lean#229`):**
-    Exercises `NonNativeLedgerTrace.externalSplTransfer` with a real passing `amount = 75`,
+    Exercises `CorePostGenesisTrace.externalSplTransfer` with a real passing `amount = 75`,
     `decimals = 6` `CPI.tokenTransferChecked` between distinct funded non-native accounts
-    (`500 → 425` and `100 → 175`) and instantiates `NonNativeLedgerTrace.safety`. -/
-theorem nonNativeLedgerTrace_splTransfer_concrete_witness :
+    (`500 → 425` and `100 → 175`) and instantiates `CorePostGenesisTrace.safety_nonNative`. -/
+theorem corePostGenesisTrace_splTransfer_concrete_witness :
     ∃ (c1 : Chain) (sPost : SvmState),
       c1 = commitTx wChain0 wMetas wSigners sPost ∧
       CPI.tokenTransferChecked
@@ -305,7 +306,7 @@ theorem nonNativeLedgerTrace_splTransfer_concrete_witness :
         (accPtr ACC_MEM_LO (txAccSpecs wChain0 wMetas wSigners) 3)
         (accPtr ACC_MEM_LO (txAccSpecs wChain0 wMetas wSigners) 4)
         75 6 (serializeTx wChain0 wMetas wSigners ByteArray.empty splTokenProgId) = .ok () sPost ∧
-      NonNativeLedgerTrace concreteTypedWorld wChain0 [⟨.idle, wChain0, c1⟩] c1 ∧
+      CorePostGenesisTrace concreteTypedWorld wChain0 [⟨.idle, wChain0, c1⟩] c1 ∧
       (c1.acctOrEmpty wSrcKey).splAmount = 425 ∧
       (c1.acctOrEmpty wDstKey).splAmount = 175 ∧
       LiveLedger wChain0 ∧ NonNativeSplLedger wChain0 ∧ concreteTypedWorld.Inv wChain0 ∧
@@ -374,12 +375,12 @@ theorem nonNativeLedgerTrace_splTransfer_concrete_witness :
       hAgreeTok := fun _ _ => rfl, hAgreeSrc := fun _ _ => rfl,
       hAgreeMint := fun _ _ => rfl, hAgreeDst := fun _ _ => rfl,
       hAgreeAuth := fun _ _ => rfl, hPriv := rfl }
-  have hTr : NonNativeLedgerTrace concreteTypedWorld wChain0
+  have hTr : CorePostGenesisTrace concreteTypedWorld wChain0
       [⟨.idle, wChain0, commitTx wChain0 wMetas wSigners sPost⟩]
       (commitTx wChain0 wMetas wSigners sPost) :=
-    NonNativeLedgerTrace.externalSplTransfer NonNativeLedgerTrace.start
+    CorePostGenesisTrace.externalSplTransfer CorePostGenesisTrace.start
       (by decide +kernel) hB hSigValid S hOk
-  have hSafe := NonNativeLedgerTrace.safety hTr wChain0_live wChain0_nonNative wChain0_inv
+  have hSafe := CorePostGenesisTrace.safety_nonNative hTr wChain0_live wChain0_nonNative wChain0_inv
   have hCommit := commitTx_tokenTransferChecked_ok hB
     (defaultCpiHandler_satisfies_cpiPolicyAgave splTokenProgId) S
     (show wSrcAcct.lamports ≠ 0 by decide) (show wDstAcct.lamports ≠ 0 by decide)
@@ -401,7 +402,7 @@ theorem nonNativeLedgerTrace_splTransfer_concrete_witness :
     rw [hd', hAdd, wDst_ok.2.2.2.2]
     decide
   exact ⟨commitTx wChain0 wMetas wSigners sPost, sPost, rfl, hOk, hTr, hSrcBal, hDstBal,
-    wChain0_live, wChain0_nonNative, wChain0_inv, hSafe.1, hSafe.2.1.1⟩
+    wChain0_live, wChain0_nonNative, wChain0_inv, hSafe.1, hSafe.2.2.2.1.1⟩
 
 end Percolator.Verify.LedgerTraceSplTransferWitness
 

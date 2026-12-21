@@ -609,7 +609,7 @@ theorem writeU64_plain_nv {s t : SvmState} {p v : UInt64} (h : t = s.writeU64 p 
   rfl
 
 /-- Forward existence of Op 6 (`DepositCollateral 100_000`) from clean 0-balance DEX + portfolio + vault. -/
-theorem nv_depositCol_fwd {c : Chain} {dA pA vA : ChainAcct}
+theorem nv_depositCol_fwd {c : Chain} {dA pA vA : ChainAcct} {nextId : UInt64}
     (S : LocalTxSetup c nvMs2 [abiWOwnerKey] nvIx2 abiVaultPid)
     (hD : c.accts abiDexKey = some dA) (hP : c.accts abiWPflKey = some pA)
     (hV : c.accts abiVaultKey = some vA) (hU : c.accts abiWDestKey = some openUserTokAcct)
@@ -617,7 +617,7 @@ theorem nv_depositCol_fwd {c : Chain} {dA pA vA : ChainAcct}
     (hDOwn : dA.owner = abiVaultPid) (hDSz : dA.data.size = Dex.size.toNat)
     (hDRead : Dex.readBytes dA.data = { Dex.readBytes ByteArray.empty with
       magic := MAGIC_DEX, vaultBump := 255, decimals := 6,
-      nextMarketId := 1, quoteMint := abiWMintKey, vaultPda := abiVaultKey })
+      nextMarketId := nextId, quoteMint := abiWMintKey, vaultPda := abiVaultKey })
     (hPOwn : pA.owner = abiVaultPid) (hPSz : pA.data.size = PflOff.size.toNat)
     (hPMag : (PortfolioHeader.readBytes pA.data).magic = MAGIC_PORTFOLIO)
     (hPDex : (PortfolioHeader.readBytes pA.data).dex = abiDexKey)
