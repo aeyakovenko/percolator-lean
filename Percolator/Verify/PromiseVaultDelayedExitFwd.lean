@@ -233,7 +233,8 @@ theorem fwd_nav_on {ms : List TxAccMeta} (b : TxSlotBundle c ms sg ix pid ms.len
     (F : FreshOn b ip mode start key k pnl) (navFit : (equity (pflOf c pfl)).toNat + pnl.toNat < 2 ^ 64)
     {t : SvmState} {m : Ptr} (acc : MemStackOr b.sPre t (fun _ => False)) (top : t.stackSp = m)
     (ctx : CtxAt t m start key k) (room : StackRoom t 200) :
-    TxForward.TxExecution (fun _ => False) (loadFreshPvNav (AccountView.dataPtr (b.slotPtr iv)) (b.slotPtr ip) (b.slotPtr iq) m c.slot mode) t
+    TxForward.TxExecution (fun _ => False)
+      (loadFreshPvNav (AccountView.dataPtr (b.slotPtr iv)) (b.slotPtr ip) (b.slotPtr iq) m c.slot mode) t
       fun r u => r = (equity (pflOf c pfl), equity (pflOf c pfl) + pnl) ∧ StackRoom u 8 := by
   subst kv kp kq
   have pfit : PortfolioHeader.size.toNat ≤ (b.acct ⟨ip, hp⟩).data.size :=
@@ -241,20 +242,23 @@ theorem fwd_nav_on {ms : List TxAccMeta} (b : TxSlotBundle c ms sg ix pid ms.len
   have eV := (fv.readStruct (svm_codec PvVault) vfit).trans (by rw [ha])
   have eP := (fp.readStruct (svm_codec PortfolioHeader) pfit).trans (by rw [ha])
   have pSpan := fp.spanValid pfit
-  have keyT : decide (readPubkey t (AccountView.keyPtr (b.slotPtr ip)) = readPubkey t (AccountView.dataPtr (b.slotPtr iv) + PvOff.vaultPortfolio)) =
+  have keyT : decide (readPubkey t (AccountView.keyPtr (b.slotPtr ip)) =
+      readPubkey t (AccountView.dataPtr (b.slotPtr iv) + PvOff.vaultPortfolio)) =
       true := decide_eq_true (((acc.readPubkey_outside (hdrSpan fp) (off := ABI.accKeyOffset) (by decide)
     fun _ _ h => h).trans fp.key).trans (((acc.readPubkey_outside (fv.spanValid vfit) (off := PvOff.vaultPortfolio)
     (by decide) fun _ _ h => h).trans ((congrArg PvVault.portfolio eV).trans N.pflKey)).symm))
-  have ownT : decide (readPubkey t (AccountView.ownerPtr (b.slotPtr ip)) = readPubkey t (AccountView.keyPtr (b.slotPtr iq))) =
+  have ownT : decide (readPubkey t (AccountView.ownerPtr (b.slotPtr ip)) =
+      readPubkey t (AccountView.keyPtr (b.slotPtr iq))) =
       true := decide_eq_true (((acc.readPubkey_outside (hdrSpan fp) (off := ABI.accOwnerOffset) (by decide)
     fun _ _ h => h).trans (fp.owner.trans N.owner)).trans ((acc.readPubkey_outside (hdrSpan fq)
     (off := ABI.accKeyOffset) (by decide) fun _ _ h => h).trans fq.key).symm)
   have lenT : (t.readU64 (b.slotPtr ip + ABI.accDataLenOffset) == PflOff.size) = true := beq_iff_eq.mpr
     ((acc.readU64_outside (hdrSpan fp) (off := ABI.accDataLenOffset) (by decide) (fun _ _ h => h)).trans
       (fp.dataLen.trans (congrArg UInt64.ofNat N.size)))
-  have magT : (t.readU32 (AccountView.dataPtr (b.slotPtr ip) + PflOff.magic) == MAGIC_PORTFOLIO) = true := beq_iff_eq.mpr
-    ((acc.readU32_outside pSpan (off := PflOff.magic) (by decide) (fun _ _ h => h)).trans
-      ((congrArg PortfolioHeader.magic eP).trans N.magic))
+  have magT : (t.readU32 (AccountView.dataPtr (b.slotPtr ip) + PflOff.magic) == MAGIC_PORTFOLIO) = true :=
+    beq_iff_eq.mpr
+      ((acc.readU32_outside pSpan (off := PflOff.magic) (by decide) (fun _ _ h => h)).trans
+        ((congrArg PortfolioHeader.magic eP).trans N.magic))
   unfold loadFreshPvNav
   show TxForward.TxExecution _ _ _ _
   repeat svm_fwd_step
@@ -266,8 +270,11 @@ theorem fwd_nav_on {ms : List TxAccMeta} (b : TxSlotBundle c ms sg ix pid ms.len
     (congrArg PortfolioHeader.capital eP)
   have lockU := (accU.readU64_outside pSpan (off := PflOff.totalLockedMm) (by decide) (fun _ _ h => h)).trans
     (congrArg PortfolioHeader.totalLockedMm eP)
-  have ⟨sum, nav⟩ : (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.capital)).toNat + (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.totalLockedMm)).toNat <
-      2 ^ 64 ∧ (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.capital) + u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.totalLockedMm)).toNat +
+  have ⟨sum, nav⟩ :
+      (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.capital)).toNat +
+        (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.totalLockedMm)).toNat < 2 ^ 64 ∧
+      (u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.capital) +
+        u.readU64 (AccountView.dataPtr (b.slotPtr ip) + PflOff.totalLockedMm)).toNat +
       pnl'.toNat < 2 ^ 64 := ⟨capU ▸ lockU ▸ N.fits, capU ▸ lockU ▸ navFit⟩
   show TxForward.TxExecution _ _ _ _
   iterate 4 svm_fwd_step
