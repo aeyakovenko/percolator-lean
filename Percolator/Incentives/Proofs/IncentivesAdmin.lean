@@ -843,6 +843,8 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       applyGov_target_hdr (sp_ge 249 (by decide)) sp_le hRun
     obtain ⟨_, _, _, _, _, _, _, hpK0, hc1K0, hc2K0, hc3K0, hK0FieldsFn⟩ :=
       applyGov_kind0_cfg_targetKey (sp_ge 249 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, _, hpOwn, hc1Own, hc2Own, hc3Own, hCfgOwn0, hOwnK1Fn⟩ :=
+      applyGov_owners_kind1 (sp_ge 249 (by decide)) sp_le hRun
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
     have hPr := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
     subst hPr
@@ -882,6 +884,15 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
     subst hApK0
     have hTgK0 := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3K0
     subst hTgK0
+    obtain ⟨_, hCfgOwn, _, hPidOwn⟩ := parse_eq_of_bounds S.bounds hpOwn
+    subst hCfgOwn
+    subst hPidOwn
+    have hPrOwn := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Own
+    subst hPrOwn
+    have hApOwn := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2Own
+    subst hApOwn
+    have hTgOwn := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3Own
+    subst hTgOwn
     have hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208 := by
       have h := slot_dataLen_toNat S (j := 0) (by simp [ms])
       rw [hCfgLen] at h
@@ -1045,10 +1056,87 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       rw [hIApp.2.2.2.1] at hCan
       exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hIProp.2.2.2.1
         (serializeTx_progId_eq c ms sg ix pid S.bounds)
+    have hCfgOwner : (c.acctOrEmpty cfg.key).owner = pid := by
+      rw [hICfg.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hCfgOwn0
+      exact hCfgOwn0
+    have hTgtOwnAbove : AboveStack (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3)) 32 := by
+      have h1 := hITgt.1
+      have h2 := hITgt.2.1
+      have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+      have h40 : ABI.accOwnerOffset.toNat = 40 := rfl
+      have hO : (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3)).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3).toNat + 40 := MathAuto.toNat_add_eq (by omega)
+      exact ⟨by omega, by omega⟩
+    have hDisjAppTgtOwn : spansDisjoint
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)) AppliedProposal.size
+        (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3)) 32 := by
+      have h2 := hITgt.2.1
+      have h40 : ABI.accOwnerOffset.toNat = 40 := rfl
+      have hO : (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3)).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3).toNat + 40 := MathAuto.toNat_add_eq (by omega)
+      have hdp2 := dataPtr_toNat_eq pid S.bounds (j := 2) (by simp [ms])
+        (nonDup_of_local S (j := 2) (by simp [ms]))
+      have h80 : AppliedProposal.size.toNat = 80 := rfl
+      have h32 : (32 : UInt64).toNat = 32 := rfl
+      have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+      unfold spansDisjoint
+      rcases slot_disjoint_ne S (i := 2) (j := 3) (by simp [ms]) (by simp [ms]) (by decide) with hlt | hgt
+      · exact Or.inl (by omega)
+      · exact Or.inr (by omega)
+    have hDisjAppPid : spansDisjoint
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)) AppliedProposal.size
+        (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size) 32 := by
+      have hv := serializeTx_valid_input_of_bounds c ms sg ix pid S.bounds
+      have hno := S.bounds.2.2
+      have hAft : (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg)).toNat =
+          ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs c ms sg) := by
+        unfold afterAccsPtr
+        exact hv.accPtr_toNat (Nat.le_refl _)
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have hIx8 : (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8).toNat =
+          ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs c ms sg) + 8 := by
+        rw [MathAuto.toNat_add_eq (by omega), hAft, h8]
+      have hP : (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size).toNat =
+          ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs c ms sg) + 8 + ix.size := by
+        have hSz : (UInt64.ofNat ix.size).toNat = ix.size := Nat.mod_eq_of_lt (by omega)
+        rw [MathAuto.toNat_add_eq (by omega), hIx8, hSz]
+      have hdp2 := dataPtr_toNat_eq pid S.bounds (j := 2) (by simp [ms])
+        (nonDup_of_local S (j := 2) (by simp [ms]))
+      have h2Lt : 2 < (txAccSpecs c ms sg).length := by
+        rw [txAccSpecs_length]
+        simp [ms]
+      have hnd2 := nonDup_of_local S (j := 2) (by simp [ms])
+      have hStr := hv.slotsValid 2 h2Lt
+      unfold ValidAccSlot at hStr
+      simp only [hnd2, Bool.false_eq_true, ↓reduceIte] at hStr
+      have hStrideB := accStride_bounds ((txAccSpecs c ms sg)[2]'h2Lt).dataLen
+        hStr.2.2.2.2.2.2.2.2
+      have hStrEq : ((txAccSpecs c ms sg)[2]'h2Lt).stride =
+          (((txAccSpecs c ms sg)[2]'h2Lt).dataLen + ABI.accStrideRoundAdd) &&& ABI.align8Mask := by
+        unfold SerializedAccSpec.stride
+        simp [hnd2]
+      rw [← hStrEq] at hStrideB
+      have hTot := accOffsetNat_add_stride_le_total h2Lt
+      have hAcc2 : (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2).toNat =
+          ACC_MEM_LO.toNat + 8 + accOffsetNat (txAccSpecs c ms sg) 2 := hv.accPtr_toNat (Nat.le_of_lt h2Lt)
+      have h80 : AppliedProposal.size.toNat = 80 := rfl
+      have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+      unfold spansDisjoint
+      exact Or.inl (by omega)
+    obtain ⟨hOwnK0Fn, hOwnK1Fn'⟩ := hOwnK1Fn hGeom
+    have hAppSz2 : AppliedProposal.size.toNat ≤ (c.acctOrEmpty (ms[2]'(by simp [ms])).key).data.size := by
+      dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+      have h80 : AppliedProposal.size.toNat = 80 := rfl
+      omega
+    have hSpanProp := slot_spanValid S (j := 1) (by simp [ms]) (sz := GovProposal.size)
+      (le_size_add_pad (by decide))
+    have hDisjAP := slot_data_disjoint S (i := 2) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
+      (sz1 := AppliedProposal.size) (sz2 := GovProposal.size)
+      (le_size_add_pad (by decide)) (le_size_add_pad (by decide))
     rw [runInc_of_ok hDisp, hCfgPost, hAppPost]
     dsimp only [Applied] at hApp
     rw [hCfgPre, hPropPre, hAppPre, hIProp.2.2.2.2.1, hSlotEq] at hApp
-    refine ⟨hApp.1, hApp.2.1, hApp.2.2.1, hApp.2.2.2.1, hApp.2.2.2.2.1, hApp.2.2.2.2.2.1,
+    refine ⟨hCfgOwner, hApp.1, hApp.2.1, hApp.2.2.1, hApp.2.2.2.1, hApp.2.2.2.2.1, hApp.2.2.2.2.2.1,
       hEL, hGen, hApp.2.2.2.2.2.2.1, hApp.2.2.2.2.2.2.2.2.2.1, hAppPda, hPostA.1,
       hPropPre ▸ hAppId, hFrozen, ?_, hKinds, ?_, ?_, ?_, ?_⟩
     · have hTc := hPostA.2.2.1.2.1
@@ -1056,6 +1144,10 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       exact hTc
     · intro hk0
       obtain ⟨hDL, hWr, hResLe⟩ := hTgt0 (hPropPre ▸ hk0)
+      have hTgtOwner : (c.acctOrEmpty target.key).owner = pid := by
+        have h := hOwnK0Fn (hPropPre ▸ hk0) hTgtOwnAbove hDisjAppTgtOwn (progId_aboveStack S) hDisjAppPid
+        rw [hITgt.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at h
+        exact h
       obtain ⟨_, hTgtPost⟩ := slot_target_rw_of_mem S hLive (j := 3) (by simp [ms])
         (fun _ _ => rfl) hDL hWr (hMem.2 3 (by simp [ms])).1 (hMem.2 3 (by simp [ms])).2
       simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hTgtPost
@@ -1075,13 +1167,8 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
           rfl
         exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hK2
           (serializeTx_progId_eq c ms sg ix pid S.bounds)
-      have hSpanProp := slot_spanValid S (j := 1) (by simp [ms]) (sz := GovProposal.size)
-        (le_size_add_pad (by decide))
       have hDisjCP := slot_data_disjoint S (i := 0) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
         (sz1 := IncentiveConfig.size) (sz2 := GovProposal.size)
-        (le_size_add_pad (by decide)) (le_size_add_pad (by decide))
-      have hDisjAP := slot_data_disjoint S (i := 2) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
-        (sz1 := AppliedProposal.size) (sz2 := GovProposal.size)
         (le_size_add_pad (by decide)) (le_size_add_pad (by decide))
       have hDisjTP := slot_data_disjoint S (i := 3) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
         (sz1 := IncentiveTarget.size) (sz2 := GovProposal.size)
@@ -1097,10 +1184,6 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
         have h := slot_dataLen_toNat S (j := 3) (by simp [ms])
         rw [hDL] at h
         have h144 : IncentiveTarget.size.toNat = 144 := rfl
-        omega
-      have hAppSz2 : AppliedProposal.size.toNat ≤ (c.acctOrEmpty (ms[2]'(by simp [ms])).key).data.size := by
-        dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
-        have h80 : AppliedProposal.size.toNat = 80 := rfl
         omega
       have hTgtCfg : (IncentiveTarget.read post
           (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).cfg = cfg.key := by
@@ -1148,7 +1231,8 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
         rw [hTgtPost]
         have hTgtPid := hTgtPidFn (Or.inl (hPropPre ▸ hk0))
         rw [hPropPre] at hTgtPid
-        refine ⟨hTgtPda, hTgtCfg, hTgtTk, hTgtRP, hAW, hPW, by rw [hPA, hActToNat], hTgtPid, by rw [hEq], hBnd, ?_, ?_⟩
+        refine ⟨hTgtOwner, hTgtPda, hTgtCfg, hTgtTk, hTgtRP, hAW, hPW, by rw [hPA, hActToNat],
+          hTgtPid, by rw [hEq], hBnd, ?_, ?_⟩
         · rw [hEq, hBnd]
           exact MathAuto.toNat_add_eq hAddNoOv
         · rw [hEq, MathAuto.toNat_add_eq hAddNoOv]
@@ -1159,6 +1243,16 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       obtain ⟨hTgtPre, hTgtPost⟩ := slot_target_rw_of_mem S hLive (j := 3) (by simp [ms])
         (fun _ _ => rfl) hDL hWr (hMem.2 3 (by simp [ms])).1 (hMem.2 3 (by simp [ms])).2
       simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hTgtPre hTgtPost
+      obtain ⟨hTgtOwn1, hTgtCfg1, hTgtKey1⟩ := hOwnK1Fn' (hPropPre ▸ hk1) hTgtOwnAbove hDisjAppTgtOwn
+        (progId_aboveStack S) hDisjAppPid
+        (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_data_disjoint_key S (i := 2) (j := 0) (by simp [ms]) (by simp [ms]) (by decide) hAppSz2)
+        (slot_key_aboveStack S (j := 3) (by simp [ms]))
+        (slot_data_disjoint_key S (i := 2) (j := 3) (by simp [ms]) (by simp [ms]) (by decide) hAppSz2)
+        hSpanProp hDisjAP
+      rw [hITgt.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hTgtOwn1
+      rw [hTgtPre, hICfg.2.2.2.1] at hTgtCfg1
+      rw [hITgt.2.2.2.1, hPropPre] at hTgtKey1
       have hW := hPostA.2.2.2.2.1 (hPropPre ▸ hk1)
       rw [hCfgPre, hPropPre, hTgtPre] at hW
       have hAW : (IncentiveTarget.read post
@@ -1202,7 +1296,8 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
         rw [hTgtPost]
         have hTgtPid := hTgtPidFn (Or.inr (hPropPre ▸ hk1))
         rw [hPropPre] at hTgtPid
-        refine ⟨by rw [hAW, hCurU64], hPW, by rw [hPA, hActToNat], hTgtPid, hOldLe', ?_, hLe⟩
+        refine ⟨hTgtOwn1, hTgtCfg1, hTgtKey1, by rw [hAW, hCurU64], hPW, by rw [hPA, hActToNat],
+          hTgtPid, hOldLe', ?_, hLe⟩
         rw [hResEq, hOld, hNew, hBnd]
         unfold tgtBound at hOldLe' ⊢
         omega

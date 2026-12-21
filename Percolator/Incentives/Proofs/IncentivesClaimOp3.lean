@@ -1,4 +1,4 @@
-import Percolator.Incentives.Proofs.IncentivesClaim
+import Percolator.Incentives.Proofs.IncentivesCpiFwdHelpers
 
 /-!
 # Percolator.Incentives.Proofs.IncentivesClaimOp3
@@ -100,6 +100,7 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
       (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest) sg ix pid).cpiHandler)
     (hMidPriv : mid.callerSlotPrivileges = (serializeTx c
       (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest) sg ix pid).callerSlotPrivileges)
+    (hMidProgId : mid.callerProgramId = pubkeyToBytes pid)
     (hTokKey : accKey (serializeTx c
       (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest) sg ix pid)
       (accPtr ACC_MEM_LO (txAccSpecs c
@@ -130,6 +131,12 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
     (c.acctOrEmpty destTok.key).data.size = 165 ∧
     metaIsWritable ms mint.key = true ∧
     metaIsWritable ms destTok.key = true ∧
+    splMintAuthOpt (c.acctOrEmpty mint.key) = 1 ∧
+    splMintAuth (c.acctOrEmpty mint.key) = incAuth.key ∧
+    (incAuth.key ∉ sg →
+      pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg.key bump) (pubkeyToBytes pid) =
+        pubkeyToBytes incAuth.key ∧
+      Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true) ∧
     (splMintSupply (c.acctOrEmpty mint.key)).toNat + payout.toNat < 2 ^ 64 ∧
     (c.acctOrEmpty destTok.key).splAmount.toNat + payout.toNat < 2 ^ 64 ∧
     post.readU64 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 36) =
@@ -162,7 +169,8 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
     · exact hInAcc 6 (by simp [ms])
   let b := mid.stackSp - 96
   let L := SignedMint.layout q b
-  obtain ⟨u, wire, hBytes, hStageEq⟩ := SignedMint.stage (q := q) mid hMidRoom hViewsMem
+  obtain ⟨u, wire, _, _, _, _, hUProgId, hPdaBuf, _, _, hBytes, hStageEq⟩ :=
+    stage_mint_full (q := q) mid hMidRoom hViewsMem
   have hInvOk : SignedMint.invoke L.call u = .ok () post := by
     dsimp only [SignedMint.run, q] at hStageEq
     exact hStageEq.symm.trans hMint
@@ -326,6 +334,7 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
       simp only [hNone] at hDefOk
       cases hDefOk
   have hChecks := splV1_mintTo_checks hSplInv (hDataLen9.symm ▸ UInt64.le_refl 9) hOp7 hResDef hDefOk
+  have hAuthChecks := splV1_mintTo_auth_checks hSplInv (hDataLen9.symm ▸ UInt64.le_refl 9) hOp7 hResDef hDefOk
   have hIMint := serializeTx_slot_info c ms sg ix pid S.bounds (j := 4) (by simp [ms])
     (nonDup_of_local S (j := 4) (by simp))
   have hIDest := serializeTx_slot_info c ms sg ix pid S.bounds (j := 5) (by simp [ms])
@@ -494,7 +503,175 @@ private theorem op3_mint_cpi_effect {c : Chain} {pid : Pubkey}
     exact h1.trans h2
   rw [hUSupPre] at hSupNoOv hPostSup
   rw [hUBalPre] at hBalNoOv hPostBal
-  refine ⟨hMintSz, hDestSz, hMintWrM, hDestWrM, hSupNoOv, hBalNoOv, hPostSup, hPostBal, ?_⟩
+  have hMintDataKept : ∀ x : Ptr,
+      (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4)).toNat ≤ x.toNat →
+      x.toNat < (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4)).toNat + 82 →
+      u.mem x = (serializeTx c ms sg ix pid).mem x := fun x hx1 hx2 => by
+    dsimp only [ms] at hx1 hx2
+    exact (hUMemAbove x (by omega)).trans (hMidMem.1 x (by omega) (fun i hi hndi hDi hIn => by
+      have hNe : i ≠ 4 := by
+        intro hEq
+        subst hEq
+        have hNd := S.keys
+        simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
+        rcases hDi with hEqP | hEqK
+        · exact hNd.2.1.2.2.1 hEqP.symm
+        · exact hNd.2.2.1.2.1 hEqK.symm
+      exact inSlotFull_disjoint_of_ne c _ sg ix pid S.bounds (i := 4) (by simp) hi hNe.symm
+        (nonDup_of_local S (j := 4) (by simp)) hndi hIn ⟨by omega, by omega⟩))
+  have hAuthOpt1 : splMintAuthOpt (c.acctOrEmpty mint.key) = 1 := by
+    have h0 : memReadU32 u.mem mInfo.dataPtr =
+        (serializeTx c ms sg ix pid).readU32
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 0) := by
+      have h4 : (4 : UInt64).toNat = 4 := rfl
+      rw [u64_add_0]
+      change u.readU32 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4)) = _
+      refine readU32_eq_of_mem_eq_outside (W := fun y =>
+          ¬ inSpan (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4)) 4 y)
+        (by
+          dsimp only [ms]
+          omega)
+        (fun y hy => hMintDataKept y (by
+          have := Classical.not_not.mp hy
+          exact this.1) (by
+          have := Classical.not_not.mp hy
+          have := this.2
+          omega))
+        (fun y hin hnot => hnot hin)
+    have h1 : (serializeTx c ms sg ix pid).readU32
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 0) =
+        splMintAuthOpt (c.acctOrEmpty mint.key) := by
+      have h := slot_readU32_eq S (j := 4) (by simp) (off := 0) (by
+        simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+        omega)
+      simp only [List.getElem_cons_succ, List.getElem_cons_zero] at h
+      exact h
+    exact h1.symm.trans (h0.symm.trans hAuthChecks.2.1)
+  have hIAuth := serializeTx_slot_info c ms sg ix pid S.bounds (j := 6) (by simp [ms])
+    (nonDup_of_local S (j := 6) (by simp))
+  have hkp6 := keyPtr_toNat_eq pid S.bounds (j := 6) (by simp)
+    (nonDup_of_local S (j := 6) (by simp))
+  have hAuthKeyU : readPubkey u aInfo.keyPtr = incAuth.key := by
+    have h1 := hIAuth.1
+    have h2 := hIAuth.2.1
+    dsimp only [ms] at h1 h2
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    refine (readPubkey_eq_of_memEqRange (by
+      change (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 6)).toNat + 32 ≤ 2 ^ 64
+      rw [hkp6]
+      omega) fun x hx => ?_).trans hIAuth.2.2.2.1
+    unfold inSpan at hx
+    change (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 6)).toNat ≤ x.toNat ∧
+      x.toNat < (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 6)).toNat + 32 at hx
+    rw [hkp6] at hx
+    exact (hUMemAbove x (by omega)).trans (op3_mid_header_mem S hMidWrites (j := 6) (by simp)
+      x (by omega) (by omega))
+  have hMintAuthEq : splMintAuth (c.acctOrEmpty mint.key) = incAuth.key := by
+    have hEqU : readPubkey u (mInfo.dataPtr + 4) = readPubkey u aInfo.keyPtr :=
+      (memEq32_iff_readPubkey u (mInfo.dataPtr + 4) aInfo.keyPtr).mp hAuthChecks.2.2
+    have h4N : (4 : UInt64).toNat = 4 := rfl
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    have hM4 : (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 4).toNat =
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4)).toNat + 4 :=
+      MathAuto.toNat_add_eq (by
+        dsimp only [ms]
+        omega)
+    have hPreEq : readPubkey u (mInfo.dataPtr + 4) =
+        readPubkey (serializeTx c ms sg ix pid)
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) + 4) :=
+      readPubkey_eq_of_memEqRange (by
+        rw [hMDataPtr, hM4]
+        dsimp only [ms]
+        omega) fun x hx => by
+        unfold inSpan at hx
+        rw [hMDataPtr, hM4] at hx
+        dsimp only [ms] at hx
+        exact hMintDataKept x (by
+          dsimp only [ms]
+          omega) (by
+          dsimp only [ms]
+          omega)
+    have hSlot := slot_readPubkey_eq S (j := 4) (by simp) (off := 4) (by
+      simp only [List.getElem_cons_succ, List.getElem_cons_zero]
+      omega)
+    simp only [List.getElem_cons_succ, List.getElem_cons_zero] at hSlot
+    exact hSlot.symm.trans (hPreEq.symm.trans (hEqU.trans hAuthKeyU))
+  have hAuthPda : incAuth.key ∉ sg →
+      pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg.key bump) (pubkeyToBytes pid) =
+        pubkeyToBytes incAuth.key ∧
+      Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true := by
+    intro hNotSg
+    have hCallerF : (cpiCallerPrivileges u.callerSlotPrivileges u.mem aInfo).1 = false := by
+      have h1 := hIAuth.1
+      have h2 := hIAuth.2.1
+      dsimp only [ms] at h1 h2
+      have hEqPriv := SplTokenSpecs.cpiCallerPrivileges_eq_accCaller_hi (s0 := u) (sPrep := u)
+        (info := aInfo) (acc := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 6) rfl rfl (by omega) (by omega)
+        (fun _ _ => rfl)
+      rw [hEqPriv]
+      cases hC : SplTokenSpecs.accCallerSigner u
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 6) with
+      | false => rfl
+      | true =>
+        have hIn := (SplTokenSpecs.accCallerSigner_iff_mem_signers c ms sg ix pid S.bounds hUPriv
+          (j := 6) (by simp [ms]) (nonDup_of_local S (j := 6) (by simp))).mp hC
+        exact absurd hIn hNotSg
+    have hSeedsTrue : cpiSignedBySeeds u.mem u.callerProgramId aInfo.keyPtr
+        (L.call.inv u).seedsPtr (L.call.inv u).seedsLen = true := by
+      have hCal := hAuthChecks.1
+      unfold cpiCalleeIsSigner at hCal
+      split at hCal
+      · cases hCal
+      · dsimp only at hCal
+        split at hCal
+        · simp only [Bool.and_eq_true, Bool.or_eq_true] at hCal
+          rcases hCal.1.2 with hC | hS
+          · change (cpiCallerPrivileges u.callerSlotPrivileges u.mem aInfo).1 = true at hC
+            rw [hCallerF] at hC
+            cases hC
+          · exact hS
+        · cases hCal
+    have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
+      (nonDup_of_local S (j := 0) (by simp))
+    have hkp0 := keyPtr_toNat_eq pid S.bounds (j := 0) (by simp)
+      (nonDup_of_local S (j := 0) (by simp))
+    have hCfgKeyU : readPubkey u (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)) =
+        cfg.key := by
+      have h1 := hICfg.1
+      have h2 := hICfg.2.1
+      dsimp only [ms] at h1 h2
+      have h32 : (32 : UInt64).toNat = 32 := rfl
+      refine (readPubkey_eq_of_memEqRange (by
+        rw [hkp0]
+        omega) fun x hx => ?_).trans hICfg.2.2.2.1
+      unfold inSpan at hx
+      rw [hkp0] at hx
+      exact (hUMemAbove x (by omega)).trans (op3_mid_header_mem S hMidWrites (j := 0) (by simp)
+        x (by omega) (by omega))
+    have hSeedNe : AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) ≠ 0 := fun h => by
+      have h1 := hICfg.1
+      have h0 := congrArg UInt64.toNat h
+      rw [hkp0] at h0
+      have hAccPos : 0 < ACC_MEM_LO.toNat := by decide
+      dsimp only [ms] at h1
+      change _ = 0 at h0
+      omega
+    have h24 : (24 : UInt64).toNat = 24 := rfl
+    have hb24 : (b + 24).toNat = b.toNat + 24 := u64_add_toNat_noWrap (by omega)
+    have hDec := pda3_decode_seedGroup (u := u) (sbuf := b + 24)
+      (keySeedPtr := AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0))
+      (tag := TAG_INC_MINT) (bump := bump) (by omega) (by omega) hSeedNe hPdaBuf
+    have hSeedsPtrEq : (L.call.inv u).seedsPtr = b + 24 + 56 := by
+      change b + 80 = b + 24 + 56
+      rw [u64_add_assoc]
+      rfl
+    have hSeedsLenEq : (L.call.inv u).seedsLen = 1 := rfl
+    rw [hSeedsPtrEq, hSeedsLenEq, hUProgId, hMidProgId] at hSeedsTrue
+    have hSpec := cpiSignedBySeeds_len1_spec hDec.1 hDec.2 hSeedsTrue
+    rw [hCfgKeyU, memReadBytes_32_eq_pubkeyToBytes, hAuthKeyU] at hSpec
+    exact hSpec
+  refine ⟨hMintSz, hDestSz, hMintWrM, hDestWrM, hAuthOpt1, hMintAuthEq, hAuthPda,
+    hSupNoOv, hBalNoOv, hPostSup, hPostBal, ?_⟩
   intro x hxLo hNM hND
   rw [hSigned.writeback x, hPropFrame x hNM hND, ite_self]
   exact hUMemAbove x hxLo
@@ -513,6 +690,9 @@ theorem op3_claimEpoch_proved : Op3ClaimEpoch := by
       hArgsEq, hCfgLen, hPoolLen, hChkLen, hPoolWr, hChkWr, hTokKey, hCfgMint,
       hScorePos, hTotPos, hMidCpi, hMidPriv, hMidSpHi, hMidSpLo, hMidWO⟩ :=
       claimPrefix_extra (sp_ge 49 (by decide)) sp_le hPre
+    obtain ⟨_, _, _, _, _, _, hpOwn, hc1Own, hc2Own, hCfgOwn0, hPoolOwn0, hChkOwn0⟩ :=
+      claimPrefix_owners (sp_ge 49 (by decide)) sp_le hPre
+    obtain ⟨_, hMidProgId0, _, _, _, _⟩ := claimPrefix_cfg (sp_ge 49 (by decide)) sp_le hPre
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hpEx
     have hP := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
     have hK := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) (hP ▸ hc2)
@@ -536,6 +716,13 @@ theorem op3_claimEpoch_proved : Op3ClaimEpoch := by
     subst hP1
     subst hK1
     subst hO1
+    obtain ⟨_, hCfgOwn, _, hPidOwn⟩ := parse_eq_of_bounds S.bounds hpOwn
+    subst hCfgOwn
+    subst hPidOwn
+    have hPOwn := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Own
+    have hKOwn := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) (hPOwn ▸ hc2Own)
+    subst hPOwn
+    subst hKOwn
     have hClmEq := hPre.symm.trans hPreClm
     obtain ⟨hArgsClm, hMidClm⟩ := SvmStep.ok.inj hClmEq
     subst hMidClm
@@ -574,8 +761,10 @@ theorem op3_claimEpoch_proved : Op3ClaimEpoch := by
     have hMidPost := hClaimed.2.2.2.2.2.2.2.2.2.2.2.2 hSpanPool hSpanChk hDisjKP
     have hSpGe417 : 417 ≤ (serializeTx c ms sg ix pid).stackSp.toNat := sp_ge 417 (by decide)
     have hMidRoom : StackRoom mid 369 := ⟨by omega, hMidSpHi⟩
-    obtain ⟨hMintSz, hDestSz, hMintWrM, hDestWrM, hSupNoOv, hBalNoOv, hPostSup, hPostBal, hCpiFr⟩ :=
-      op3_mint_cpi_effect S hMidRoom hMidCpi hMidPriv hTokKey hMidWrites hMint
+    have hMidProgId : mid.callerProgramId = pubkeyToBytes pid := hMidProgId0
+    obtain ⟨hMintSz, hDestSz, hMintWrM, hDestWrM, hMintAuthOpt, hMintAuthEq, hAuthPda,
+      hSupNoOv, hBalNoOv, hPostSup, hPostBal, hCpiFr⟩ :=
+      op3_mint_cpi_effect S hMidRoom hMidCpi hMidPriv hMidProgId hTokKey hMidWrites hMint
     have hMidMem := mem_eq_of_data_writesOnly S hMidWrites
       (DirtyKeys := fun k => k = pool.key ∨ k = chk.key)
       (fun w hw => by
@@ -773,7 +962,22 @@ theorem op3_claimEpoch_proved : Op3ClaimEpoch := by
     unfold accKey at hCfgMint hTokKey
     rw [hCfgPre, hIMint.2.2.2.1] at hCfgMint
     have hTokEq : tokProg.key = splTokenProgId := hITok.2.2.2.1.symm.trans hTokKey
-    refine ⟨hOwnSg, hChkOwn, hChkCfg, hPoolCfg, hTgtEq, hLastEp, hNotClm, hCfgMint.symm, hTokEq,
+    have hIPool := serializeTx_slot_info c ms sg ix pid S.bounds (j := 1) (by simp [ms])
+      (nonDup_of_local S (j := 1) (by simp [ms]))
+    have hIChk := serializeTx_slot_info c ms sg ix pid S.bounds (j := 2) (by simp [ms])
+      (nonDup_of_local S (j := 2) (by simp [ms]))
+    have hCfgOwner : (c.acctOrEmpty cfg.key).owner = pid := by
+      rw [hICfg.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hCfgOwn0
+      exact hCfgOwn0
+    have hPoolOwner : (c.acctOrEmpty pool.key).owner = pid := by
+      rw [hIPool.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hPoolOwn0
+      exact hPoolOwn0
+    have hChkOwner : (c.acctOrEmpty chk.key).owner = pid := by
+      rw [hIChk.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hChkOwn0
+      exact hChkOwn0
+    rw [hCfgPre] at hAuthPda
+    refine ⟨hOwnSg, hCfgOwner, hPoolOwner, hChkOwner, hChkOwn, hChkCfg, hPoolCfg, hTgtEq, hLastEp,
+      hNotClm, hCfgMint.symm, hTokEq, hMintAuthOpt, hMintAuthEq, hAuthPda,
       hDue, hScorePos, hTotPos, hCapSum, hCapTerm, ?_, ?_, ?_, ?_, ?_⟩
     · have hChkPost := hChkBM.2.chk (by
         simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hChkBM ⊢

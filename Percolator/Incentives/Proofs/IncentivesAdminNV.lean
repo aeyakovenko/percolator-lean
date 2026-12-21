@@ -1,5 +1,6 @@
 import Percolator.Incentives.Proofs.IncentivesClose
 import Percolator.Incentives.Proofs.IncentivesLiveCap
+import Percolator.Incentives.Proofs.IncentivesAdminArmsNV
 import Percolator.Incentives.Abi.Incentives
 
 /-!
@@ -246,10 +247,10 @@ theorem unknown_nv_proved : UnknownOpcodeRejectsNV := by
 theorem incentives_admin_complete : IncentivesAdminPromises := by
   unfold IncentivesAdminPromises
   exact ⟨op0_initIncentives_proved, op0_nv_proved, op1_initEpochPool_proved, op1_nv_proved,
-    op4_applyGovProposal_proved, op4_nv_proved, op4_kind0_nv_proved,
+    op4_applyGovProposal_proved, op4_nv_proved, op4_kind0_nv_proved, op4_kind1_nv_proved,
     op6_closeReceiptCheckpoint_proved, op6_nv_proved,
     op7_closeAppliedProposal_proved, op7_nv_proved,
-    op8_vetoPendingActivation_proved, op8_nv_proved,
+    op8_vetoPendingActivation_proved, op8_nv_proved, op8_kind0_nv_proved, op8_kind1_nv_proved,
     globalIssuanceCap_proved, globalIssuanceCap_nv_proved,
     unknownOpcodeRejects_proved, unknown_nv_proved⟩
 

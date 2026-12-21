@@ -391,7 +391,7 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     rw [hPoolPre, hChkPre] at hEpMono
     obtain ⟨_, _, _, _, _, _, _, hpSc, hc1Sc, hc2Sc, hc3Sc, hScFn⟩ :=
       submit_score_eq (sp_ge 265 (by decide)) sp_le hRun
-    obtain ⟨_, _, _, _, _, _, _, _, hpB, hc1B, hc2B, hc3B, hc4B, hChkBindFn⟩ :=
+    obtain ⟨_, _, _, _, _, _, _, _, _, hpB, hc1B, hc2B, hc3B, hc4B, hc5B, hChkBindFn⟩ :=
       submit_cfg_receiptKey (sp_ge 265 (by decide)) sp_le hRun
     obtain ⟨_, rfl, _, _⟩ := parse_eq_of_bounds S.bounds hpSc
     have hTgtSc := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Sc
@@ -410,6 +410,8 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     subst hChkB
     have hRecB := nextCursor_eq_of_bounds S.bounds (j := 3) (by simp [ms]) hc4B
     subst hRecB
+    have hOwnB := nextCursor_eq_of_bounds S.bounds (j := 4) (by simp [ms]) hc5B
+    subst hOwnB
     have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
       (nonDup_of_local S (j := 0) (by simp [ms]))
     have hIChk := serializeTx_slot_info c ms sg ix pid S.bounds (j := 3) (by simp [ms])
@@ -475,16 +477,25 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
       exact h
     have hChkRecKey : (ReceiptCheckpoint.read post
         (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).receiptKey = receipt.key := by
-      have h := hChkBPost.2 (slot_key_aboveStack S (j := 4) (by simp [ms]))
+      have h := hChkBPost.2.1 (slot_key_aboveStack S (j := 4) (by simp [ms]))
         (slot_data_disjoint_key S (i := 3) (j := 4) (by simp [ms]) (by simp [ms]) (by decide) hChkSz3)
       rw [hIRec.2.2.2.1] at h
+      exact h
+    have hChkOwn : (ReceiptCheckpoint.read post
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).owner = owner.key := by
+      have h := hChkBPost.2.2
+        (slot_spanValid S (j := 4) (by simp [ms]) (sz := 136) (le_size_add_pad (by decide)))
+        (slot_data_disjoint S (i := 3) (j := 4) (by simp [ms]) (by simp [ms]) (by decide)
+          (sz1 := ReceiptCheckpoint.size) (sz2 := 136)
+          (le_size_add_pad (by decide)) (le_size_add_pad (by decide)))
+      rw [hIOwn.2.2.2.1] at h
       exact h
     have hScPost := hScFn hSpanChk hSpanPool hDisjKP
     rw [hPoolPre, hChkPre] at hScPost
     rw [hITgt.2.2.2.1] at hChkTgt
     refine ⟨(slot_signer_iff S (j := 5) (by simp [ms])).mp hOwnSg, hTgtCfg, hPoolCfg, hPoolTgt,
       hRecOwn, hTgtKindLe, hRecSz, hRecTgtKey, hOwnEqRec, hTgtPda, hChkPda, hEarly, hCapPos,
-      ?_, ?_, ?_, ?_, ?_, ?_, hEpMono, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_, ?_, ?_, ?_, hEpMono, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).magic = _
       rw [hChkPostM]
       exact hPostEx.1
@@ -497,6 +508,9 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).receiptKey = _
       rw [hChkPostM]
       exact hChkRecKey
+    · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).owner = _
+      rw [hChkPostM]
+      exact hChkOwn
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).lastEpoch = _
       rw [hChkPostM]
       exact hChkLast

@@ -79,10 +79,8 @@ theorem isCanonicalIncPda_of_tryFind {tag : UInt32} {k1 : Pubkey} {k2 : List UIn
     {pid addr : Pubkey} {bump : UInt8}
     (h : tryFindPda (u32ToLeBytes tag ++ pubkeyToBytes k1 ++ k2) (pubkeyToBytes pid) =
       some (pubkeyToBytes addr, bump)) :
-    isCanonicalIncPda tag k1 k2 pid addr := by
-  have hSpec := tryFindPda_some_spec (u32ToLeBytes tag ++ pubkeyToBytes k1 ++ k2) (pubkeyToBytes pid) h
-  refine ⟨bump, h, ?_⟩
-  simpa only [pdaDerive, List.append_assoc] using hSpec.2.2.1
+    isCanonicalIncPda tag k1 k2 pid addr :=
+  ⟨bump, h⟩
 
 theorem canonicalPda_len0_to_incPda {s : SvmState} {tag : UInt32} {k1 k2 pidPtr : Ptr}
     {pk1 pid addr : Pubkey}
@@ -146,11 +144,12 @@ theorem initPool_cfg_epoch {input : Ptr} {s s' : SvmState}
 theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
     (hLo : 265 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleSubmitReceipt input s = .ok () s') :
-    ∃ n cfg ix progId target pool chk receipt, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+    ∃ n cfg ix progId target pool chk receipt owner, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
       AccountView.nextCursor cfg s = .ok target s ∧
       AccountView.nextCursor target s = .ok pool s ∧
       AccountView.nextCursor pool s = .ok chk s ∧
       AccountView.nextCursor chk s = .ok receipt s ∧
+      AccountView.nextCursor receipt s = .ok owner s ∧
       (SpanValid (AccountView.dataPtr chk) ReceiptCheckpoint.size →
         SpanValid (AccountView.dataPtr pool) EpochPool.size →
         spansDisjoint (AccountView.dataPtr chk) ReceiptCheckpoint.size
@@ -161,12 +160,17 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
         (AboveStack (AccountView.keyPtr receipt) 32 →
           spansDisjoint (AccountView.dataPtr chk) ReceiptCheckpoint.size (AccountView.keyPtr receipt) 32 →
           (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).receiptKey =
-            readPubkey s (AccountView.keyPtr receipt))) := by
+            readPubkey s (AccountView.keyPtr receipt)) ∧
+        (SpanValid (AccountView.dataPtr receipt) 136 →
+          spansDisjoint (AccountView.dataPtr chk) ReceiptCheckpoint.size (AccountView.dataPtr receipt) 136 →
+          (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
+            readPubkey s (AccountView.keyPtr owner))) := by
   unfold handleSubmitReceipt claimOpenSlot checkRec checkSized checkPdaKey at h
   simp only [bind_assoc] at h
   svm_symexec h
-  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt,
-    hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, fun validChk validPool hDisj => ⟨?_, ?_⟩⟩
+  refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, receipt, owner,
+    hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4,
+    fun validChk validPool hDisj => ⟨?_, ?_, ?_⟩⟩
   · intro aboveCfg djCfg
     have validCfgKey : SpanValid (AccountView.keyPtr v.2.1) 32 := ⟨aboveCfg.1, aboveCfg.2⟩
     have hC := (copyPubkeyAt_spec validChk (by decide)
@@ -179,6 +183,26 @@ theorem submit_cfg_receiptKey {input : Ptr} {s s' : SvmState}
       (spansDisjoint_sub_left validChk (by decide) djRec) (Nat.le_of_lt aboveRec.2) hcopy_2).1
     exact (by svm_struct_update : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).receiptKey =
       (ReceiptCheckpoint.read _ (AccountView.dataPtr chk)).receiptKey).trans (hC.trans (by svm_struct_update))
+  · intro validRec djRec
+    by_cases hIsV : s.readU8 (AccountView.dataPtr target + IncentiveTarget.targetKindOff) = 0
+    · simp only [hIsV, ↓reduceIte] at hcopy_3 hreq_22
+      have hC := (copyPubkeyAt_spec validChk (by decide)
+        (spansDisjoint_sub_left validRec (by decide)
+          (spansDisjoint_sub_left validChk (by decide) djRec).symm).symm
+        (validRec.field_noWrap (off := 40) (w := 32) (by decide)).2.1 hcopy_3).1
+      exact (by svm_struct_update : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
+        (ReceiptCheckpoint.read _ (AccountView.dataPtr chk)).owner).trans
+        (hC.trans ((by svm_struct_update : readPubkey _ (AccountView.dataPtr receipt + 40) =
+          readPubkey s (AccountView.dataPtr receipt + 40)).trans hreq_22.symm))
+    · simp only [hIsV, ↓reduceIte] at hcopy_3 hreq_22
+      have hC := (copyPubkeyAt_spec validChk (by decide)
+        (spansDisjoint_sub_left validRec (by decide)
+          (spansDisjoint_sub_left validChk (by decide) djRec).symm).symm
+        (validRec.field_noWrap (off := 48) (w := 32) (by decide)).2.1 hcopy_3).1
+      exact (by svm_struct_update : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).owner =
+        (ReceiptCheckpoint.read _ (AccountView.dataPtr chk)).owner).trans
+        (hC.trans ((by svm_struct_update : readPubkey _ (AccountView.dataPtr receipt + 48) =
+          readPubkey s (AccountView.dataPtr receipt + 48)).trans hreq_22.symm))
 
 theorem applyGov_kind0_cfg_targetKey {input : Ptr} {s s' : SvmState}
     (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -225,5 +249,187 @@ theorem applyGov_kind0_cfg_targetKey {input : Ptr} {s s' : SvmState}
       fun _ h0 => absurd h0 hc⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       fun _ h0 => absurd h0 hc⟩
+
+/-! ### 3. Owner & Target Identity Helpers (Ops 3, 4, 8) -/
+
+theorem applyGov_owners_kind1 {input : Ptr} {s s' : SvmState}
+    (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleApplyGovProposal input s = .ok () s') :
+    ∃ n cfg ix progId prop applied target, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      AccountView.nextCursor cfg s = .ok prop s ∧
+      AccountView.nextCursor prop s = .ok applied s ∧
+      AccountView.nextCursor applied s = .ok target s ∧
+      readPubkey s (AccountView.ownerPtr cfg) = readPubkey s progId ∧
+      (ApplyGeometry cfg applied target →
+        ((GovProposal.read s (AccountView.dataPtr prop)).actionKind = 0 →
+          AboveStack (AccountView.ownerPtr target) 32 →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size
+            (AccountView.ownerPtr target) 32 →
+          AboveStack progId 32 →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size progId 32 →
+          readPubkey s (AccountView.ownerPtr target) = readPubkey s progId) ∧
+        ((GovProposal.read s (AccountView.dataPtr prop)).actionKind = 1 →
+          AboveStack (AccountView.ownerPtr target) 32 →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size
+            (AccountView.ownerPtr target) 32 →
+          AboveStack progId 32 →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size progId 32 →
+          AboveStack (AccountView.keyPtr cfg) 32 →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size
+            (AccountView.keyPtr cfg) 32 →
+          AboveStack (AccountView.keyPtr target) 32 →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size
+            (AccountView.keyPtr target) 32 →
+          SpanValid (AccountView.dataPtr prop) GovProposal.size →
+          spansDisjoint (AccountView.dataPtr applied) AppliedProposal.size
+            (AccountView.dataPtr prop) GovProposal.size →
+          readPubkey s (AccountView.ownerPtr target) = readPubkey s progId ∧
+          (IncentiveTarget.read s (AccountView.dataPtr target)).cfg =
+            readPubkey s (AccountView.keyPtr cfg) ∧
+          readPubkey s (AccountView.keyPtr target) =
+            (GovProposal.read s (AccountView.dataPtr prop)).targetKey)) := by
+  run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
+    promotable, checkRec, checkSized, checkPdaKey]
+  rotate_left 3
+  cases h
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
+      hreq_1, fun ⟨_, validApplied, _, _, _, _⟩ => ⟨?_, fun h1 => absurd (hc.symm.trans h1) (by decide)⟩⟩
+    intro _ abOwn djOwn abPid djPid
+    have validOwn : SpanValid (AccountView.ownerPtr target) 32 := ⟨abOwn.1, abOwn.2⟩
+    have validPid : SpanValid v.2.2.2 32 := ⟨abPid.1, abPid.2⟩
+    have hO : readPubkey s₈ (AccountView.ownerPtr target) = readPubkey s (AccountView.ownerPtr target) := by
+      svm_struct_update
+    have hP : readPubkey s₈ v.2.2.2 = readPubkey s v.2.2.2 := by svm_struct_update
+    rw [← hO, ← hP]
+    exact hreq_20
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
+      hreq_1, fun ⟨_, validApplied, validTarget, _, djAT, _⟩ =>
+        ⟨fun h0 => absurd (hc_1.symm.trans h0) (by decide), ?_⟩⟩
+    intro _ abOwn djOwn abPid djPid abCfg djCfg abTk djTk validProp djAP
+    have validOwn : SpanValid (AccountView.ownerPtr target) 32 := ⟨abOwn.1, abOwn.2⟩
+    have validPid : SpanValid v.2.2.2 32 := ⟨abPid.1, abPid.2⟩
+    have validCfgK : SpanValid (AccountView.keyPtr v.2.1) 32 := ⟨abCfg.1, abCfg.2⟩
+    have validTk : SpanValid (AccountView.keyPtr target) 32 := ⟨abTk.1, abTk.2⟩
+    have hO : readPubkey s₇ (AccountView.ownerPtr target) = readPubkey s (AccountView.ownerPtr target) := by
+      svm_struct_update
+    have hP : readPubkey s₇ v.2.2.2 = readPubkey s v.2.2.2 := by svm_struct_update
+    have hT : IncentiveTarget.read s₇ (AccountView.dataPtr target) =
+        IncentiveTarget.read s (AccountView.dataPtr target) := by svm_struct_update
+    have hCK : readPubkey s₇ (AccountView.keyPtr v.2.1) = readPubkey s (AccountView.keyPtr v.2.1) := by
+      svm_struct_update
+    have hTK : readPubkey s₇ (AccountView.keyPtr target) = readPubkey s (AccountView.keyPtr target) := by
+      svm_struct_update
+    have hPr : GovProposal.read s₇ (AccountView.dataPtr prop) =
+        GovProposal.read s (AccountView.dataPtr prop) := by svm_struct_update
+    refine ⟨?_, ?_, ?_⟩
+    · rw [← hO, ← hP]
+      exact hreq_18
+    · rw [← hT, ← hCK]
+      exact hkey
+    · rw [← hTK, ← hPr]
+      exact hreq_22
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
+      hreq_1, fun _ => ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1⟩⟩
+
+theorem veto_owners_cfg {input : Ptr} {s s' : SvmState}
+    (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : handleVetoPendingActivation input s = .ok () s') :
+    ∃ n cfg ix progId origProp target, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      AccountView.nextCursor cfg s = .ok origProp s ∧
+      AccountView.nextCursor origProp s = .ok target s ∧
+      readPubkey s (AccountView.ownerPtr cfg) = readPubkey s progId ∧
+      ((GovProposal.read s (AccountView.dataPtr origProp)).actionKind ≠ 2 →
+        AboveStack (AccountView.ownerPtr target) 32 →
+        AboveStack progId 32 →
+        AboveStack (AccountView.keyPtr cfg) 32 →
+        SpanValid (AccountView.dataPtr target) IncentiveTarget.size →
+        readPubkey s (AccountView.ownerPtr target) = readPubkey s progId ∧
+        (IncentiveTarget.read s (AccountView.dataPtr target)).cfg =
+          readPubkey s (AccountView.keyPtr cfg)) := by
+  run_unfolded +split h [handleVetoPendingActivation, checkRec, checkPdaKey]
+  rotate_left 3
+  cases h
+  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, hparse, hcursor, hcursor_1, hreq_1,
+      fun hne => absurd hc hne⟩
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, hparse, hcursor, hcursor_1, hreq_1,
+      fun _ abOwn abPid abCfg validTarget => ?_⟩
+    have hO := input_pubkey_kept hF₁ hHi abOwn
+    have hP := input_pubkey_kept hF₁ hHi abPid
+    have hCK := input_pubkey_kept hF₁ hHi abCfg
+    have hT := IncentiveTarget.read_congr validTarget fun x hx =>
+      input_mem_kept hF₁ hHi x (Nat.not_lt_of_ge (Nat.le_trans validTarget.1 hx.1))
+    rw [← hO, ← hP, ← hT, ← hCK]
+    exact ⟨hreq_11, hkey⟩
+  · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, hparse, hcursor, hcursor_1, hreq_1,
+      fun _ abOwn abPid abCfg validTarget => ?_⟩
+    have hO := input_pubkey_kept hF₁ hHi abOwn
+    have hP := input_pubkey_kept hF₁ hHi abPid
+    have hCK := input_pubkey_kept hF₁ hHi abCfg
+    have hT := IncentiveTarget.read_congr validTarget fun x hx =>
+      input_mem_kept hF₁ hHi x (Nat.not_lt_of_ge (Nat.le_trans validTarget.1 hx.1))
+    rw [← hO, ← hP, ← hT, ← hCK]
+    exact ⟨hreq_11, hkey⟩
+
+theorem claimPrefix_owners {input : Ptr} {s mid : SvmState}
+    {args : AccountView × AccountView × AccountView × AccountView × UInt64 × Ptr × UInt8}
+    (hLo : 49 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (h : claimPrefix input s = .ok args mid) :
+    ∃ n cfg ix progId pool chk, parseIxOnly input s = .ok (n, cfg, ix, progId) s ∧
+      AccountView.nextCursor cfg s = .ok pool s ∧
+      AccountView.nextCursor pool s = .ok chk s ∧
+      readPubkey s (AccountView.ownerPtr cfg) = readPubkey s progId ∧
+      readPubkey s (AccountView.ownerPtr pool) = readPubkey s progId ∧
+      readPubkey s (AccountView.ownerPtr chk) = readPubkey s progId := by
+  unfold claimPrefix claimOpenSlot checkRec checkTokenProg at h
+  simp only [bind_assoc] at h
+  svm_symexec h
+  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, hparse, hcursor, hcursor_1, hreq_1, hreq_4, hreq_7⟩
+
+theorem splV1_mintTo_auth_checks {mem mem' : UInt64 → UInt8} {inv : CpiInvocation}
+    {mint tok auth : CpiAccountInfo} {rest : List CpiAccountInfo}
+    (hProg : isSplTokenV1Inv mem inv) (hLen : inv.dataLen ≥ 9) (hOp : mem inv.dataPtr = 7)
+    (hResolved : resolveDefaultCpiInfos mem inv = some (mint :: tok :: auth :: rest))
+    (hOk : defaultCpiHandler mem inv = (0, mem')) :
+    cpiCalleeIsSigner mem inv 2 auth = true ∧
+    memReadU32 mem mint.dataPtr = 1 ∧
+    memEq32 mem (mint.dataPtr + 4) auth.keyPtr = true := by
+  obtain ⟨hNotSys, hIsTok⟩ := isSplTokenV1Inv_flags hProg
+  have hL1 : ¬ inv.dataLen < 1 := UInt64.not_lt.mpr (UInt64.le_trans (by decide) hLen)
+  have hL9 : ¬ inv.dataLen < 9 := UInt64.not_lt.mpr hLen
+  unfold defaultCpiHandler at hOk
+  simp only [hNotSys, hIsTok, hL1, hL9, hOp, hResolved, Bool.false_eq_true, ↓reduceIte,
+    show ((7 : UInt8) == 3) = false by decide, show ((7 : UInt8) == 12) = false by decide,
+    show ((7 : UInt8) == 7) = true by decide] at hOk
+  split at hOk
+  · cases hOk
+  next hChk =>
+    have hChkF : (!cpiCalleeIsWritable mem inv 0 mint || !cpiCalleeIsWritable mem inv 1 tok ||
+        !cpiCalleeIsSigner mem inv 2 auth || !memEq32 mem mint.ownerPtr inv.progKeyPtr ||
+        !memEq32 mem tok.ownerPtr inv.progKeyPtr || !(mint.dataLen == 82) || !(tok.dataLen == 165) ||
+        mem (mint.dataPtr + 45) != 1 || memReadU32 mem mint.dataPtr != 1 ||
+        !memEq32 mem (mint.dataPtr + 4) auth.keyPtr || mem (tok.dataPtr + 108) != 1 ||
+        !memEq32 mem tok.dataPtr mint.keyPtr) = false := Bool.eq_false_iff.mpr hChk
+    simp only [Bool.or_eq_false_iff, Bool.not_eq_false', bne_eq_false_iff_eq, beq_iff_eq] at hChkF
+    exact ⟨hChkF.1.1.1.1.1.1.1.1.1.2, hChkF.1.1.1.2, hChkF.1.1.2⟩
+
+theorem cpiSignedBySeeds_len1_spec {mem : UInt64 → UInt8} {progId seeds : List UInt8}
+    {keyPtr seedsPtr : Ptr} (hPtr : seedsPtr ≠ 0)
+    (hDec : decodeSignerSeedGroup mem (memReadU64 mem seedsPtr) (memReadU64 mem (seedsPtr + 8)).toNat =
+      some seeds)
+    (hSig : cpiSignedBySeeds mem progId keyPtr seedsPtr 1 = true) :
+    pdaDerive seeds progId = memReadBytes mem keyPtr 32 ∧
+    Ed25519.isOffCurveBytes (memReadBytes mem keyPtr 32) = true := by
+  unfold cpiSignedBySeeds at hSig
+  simp only [show ((1 : UInt64) == 0) = false by decide,
+    show ((1 : UInt64) > MAX_CPI_SIGNERS) = false by decide,
+    beq_false_of_ne hPtr, Bool.or_false, Bool.false_eq_true,
+    show (1 : UInt64).toNat = 1 from rfl, cpiSignedBySeedsLoop] at hSig
+  split at hSig
+  · cases hSig
+  · split at hSig
+    · cases hSig
+    · simp only [hDec, Bool.and_eq_true, beq_iff_eq] at hSig
+      have hEq : pdaDerive seeds progId = memReadBytes mem keyPtr 32 := hSig.1
+      exact ⟨hEq, hEq ▸ hSig.2⟩
 
 end Percolator.Incentives.Proofs

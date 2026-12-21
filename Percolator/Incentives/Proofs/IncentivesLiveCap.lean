@@ -163,8 +163,8 @@ private theorem op4_kind0_of_ok {c : Chain} {pid cfg prop applied target : Pubke
       exact ⟨rfl, hRun⟩
   have hSpec := op4_applyGovProposal_proved.1 c pid ⟨cfg, true⟩ ⟨prop, false⟩
     ⟨applied, true⟩ ⟨target, true⟩ [] [] ⟨#[4]⟩ hS hLive (by decide) rfl hOkPair.1
-  obtain ⟨_, _, _, _, _, hDel, _, _, _, _, hAppPda, hApp1, _, _, _, _, hK0Fn, _, _, _⟩ := hSpec
-  obtain ⟨hTgtPda, hTgtCfg, hTgtTk, hTgtRP, _, hTgtPW, hTgtAct, _⟩ := hK0Fn hK0
+  obtain ⟨_, _, _, _, _, _, hDel, _, _, _, _, hAppPda, hApp1, _, _, _, _, hK0Fn, _, _, _⟩ := hSpec
+  obtain ⟨_, hTgtPda, hTgtCfg, hTgtTk, hTgtRP, _, hTgtPW, hTgtAct, _⟩ := hK0Fn hK0
   have hCheck := hOkPair.2
   cases ha : (runInc c pid ms [] ⟨#[4]⟩).accts applied with
   | none => simp [ha] at hCheck

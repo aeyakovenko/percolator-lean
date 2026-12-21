@@ -1201,10 +1201,8 @@ private theorem op3_nv_of_prefix
     have hUni := op3_claimEpoch_proved.1 c pid ⟨cfg, false⟩ ⟨pool, true⟩ ⟨chk, true⟩ ⟨owner, false⟩
       ⟨mint, true⟩ ⟨destTok, true⟩ ⟨incAuth, false⟩ ⟨splTokenProgId, false⟩ [] [owner] ix
       hS1 hLive (by decide) (by decide) hOk
-    have hClaimed := hUni.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hMintInc := hUni.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hSupInc := hUni.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-    have hBalInc := hUni.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
+      hClaimed, hMintInc, hSupInc, hBalInc, _⟩ := hUni
     dsimp only at hClaimed hMintInc hSupInc hBalInc
     change (chkOf (runInc c pid ms [owner] ix) chk).hasClaimed = 1 at hClaimed
     change (poolOf (runInc c pid ms [owner] ix) pool).totalMinted.toNat = _ at hMintInc

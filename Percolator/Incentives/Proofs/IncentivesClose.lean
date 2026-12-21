@@ -821,6 +821,8 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
         (sp_ge 145 (by decide)) sp_le hRun
     obtain ⟨_, _, _, _, _, _, s1, hp2, hc1', hc2', hFs1, hCfgLen, hCfgWr, hPropLen, hWO2Fn, hTgtInfo⟩ :=
       veto_extra (sp_ge 145 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, hpOwn, hc1Own, hc2Own, hCfgOwn0, hTgtOwnCfgFn⟩ :=
+      veto_owners_cfg (sp_ge 145 (by decide)) sp_le hRun
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
     have hPr := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
     subst hPr
@@ -832,6 +834,13 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
     subst hPr'
     have hTg' := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2'
     subst hTg'
+    obtain ⟨_, hCfgOwn, _, hPidOwn⟩ := parse_eq_of_bounds S.bounds hpOwn
+    subst hCfgOwn
+    subst hPidOwn
+    have hPrOwn := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Own
+    subst hPrOwn
+    have hTgOwn := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2Own
+    subst hTgOwn
     have hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208 := by
       have h := slot_dataLen_toNat S (j := 0) (by simp [ms])
       rw [hCfgLen] at h
@@ -897,8 +906,23 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
         rw [hCfgPre] at h
         rw [h]
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
+      (nonDup_of_local S (j := 0) (by simp [ms]))
+    have hITgt := serializeTx_slot_info c ms sg ix pid S.bounds (j := 2) (by simp [ms])
+      (nonDup_of_local S (j := 2) (by simp [ms]))
+    have hCfgOwner : (c.acctOrEmpty cfg.key).owner = pid := by
+      rw [hICfg.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hCfgOwn0
+      exact hCfgOwn0
+    have hTgtOwnAbove : AboveStack (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)) 32 := by
+      have h1 := hITgt.1
+      have h2 := hITgt.2.1
+      have hStackLo : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
+      have h40 : ABI.accOwnerOffset.toNat = 40 := rfl
+      have hO : (AccountView.ownerPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)).toNat =
+          (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2).toNat + 40 := MathAuto.toNat_add_eq (by omega)
+      exact ⟨by omega, by omega⟩
     rw [runInc_of_ok hDisp, hCfgPost]
-    refine ⟨hVP.1, hVP.2.1, hVP.2.2.1, hVP.2.2.2.1, hVP.2.2.2.2.1, hVP.2.2.2.2.2.1, hFrozen,
+    refine ⟨hCfgOwner, hVP.1, hVP.2.1, hVP.2.2.1, hVP.2.2.2.1, hVP.2.2.2.2.1, hVP.2.2.2.2.2.1, hFrozen,
       hVP.2.2.2.2.2.2.1, ?_, ?_, ?_,
       fun k hk1 hk2 => commitTx_frame_full (DirtyKeys := fun k => k = cfg.key ∨ k = target.key)
         S.bounds hLive hMem.1 (fun h => h.elim hk1 hk2)⟩
@@ -948,7 +972,28 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
         unfold tgtBound targetWeightBound
         rw [h.2.2.2.2.2.1]
         simp [h.2.2.1]
-      refine ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, by rw [h.2.2.2.2.1],
+      obtain ⟨hTgtOwn0, hTgtCfg0⟩ := hTgtOwnCfgFn hNe2 hTgtOwnAbove (progId_aboveStack S)
+        (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_spanValid S (j := 2) (by simp [ms]) (le_size_add_pad (by decide)))
+      rw [hITgt.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hTgtOwn0
+      rw [hTgtPre, hICfg.2.2.2.1] at hTgtCfg0
+      have hTgtPda : isCanonicalIncPda TAG_INC_TARGET cfg.key
+          (pubkeyToBytes (propOf c origProp.key).targetKey) pid target.key := by
+        have hCan := hVP.2.2.2.2.2.2.2.1 hk0 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+          (slot_data_off_aboveStack S (j := 1) (by simp [ms]) (off := GovProposal.targetKeyOff) (n := 32) (by
+            dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+            have hOff : GovProposal.targetKeyOff.toNat = 48 := rfl
+            omega))
+          (progId_aboveStack S) (slot_key_aboveStack S (j := 2) (by simp [ms]))
+        rw [hITgt.2.2.2.1] at hCan
+        have hK2 : readPubkey (serializeTx c ms sg ix pid)
+            (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + GovProposal.targetKeyOff) =
+            (propOf c origProp.key).targetKey := by
+          rw [← hPropPre]
+          rfl
+        exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hK2
+          (serializeTx_progId_eq c ms sg ix pid S.bounds)
+      refine ⟨hTgtOwn0, hTgtCfg0, hTgtPda, h.1, h.2.1, h.2.2.1, h.2.2.2.1, by rw [h.2.2.2.2.1],
         by rw [h.2.2.2.2.2.1], by rw [h.2.2.2.2.2.1], by rw [h.2.2.2.2.2.1], by rw [h.2.2.2.2.2.1],
         hResLe, hTB', ?_⟩
       rw [h.2.2.2.2.1, hTB']
@@ -986,7 +1031,20 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
         unfold tgtBound targetWeightBound
         rw [h.2.2.2.1]
         simp
-      refine ⟨h.1, h.2.1, by rw [h.2.2.2.1], by rw [h.2.2.2.1], by rw [h.2.2.2.1],
+      obtain ⟨hTgtOwn1, hTgtCfg1⟩ := hTgtOwnCfgFn hNe2 hTgtOwnAbove (progId_aboveStack S)
+        (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_spanValid S (j := 2) (by simp [ms]) (le_size_add_pad (by decide)))
+      rw [hITgt.2.2.2.2.1, serializeTx_progId_eq c ms sg ix pid S.bounds] at hTgtOwn1
+      rw [hTgtPre, hICfg.2.2.2.1] at hTgtCfg1
+      have hTgtKey1 : target.key = (propOf c origProp.key).targetKey := by
+        have hK := hVP.2.2.2.2.2.2.2.2.1 hk1 (slot_key_aboveStack S (j := 2) (by simp [ms]))
+          (slot_data_off_aboveStack S (j := 1) (by simp [ms]) (off := GovProposal.targetKeyOff) (n := 32) (by
+            dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+            have hOff : GovProposal.targetKeyOff.toNat = 48 := rfl
+            omega))
+        rw [hITgt.2.2.2.1] at hK
+        exact hK
+      refine ⟨hTgtOwn1, hTgtCfg1, hTgtKey1, h.1, h.2.1, by rw [h.2.2.2.1], by rw [h.2.2.2.1], by rw [h.2.2.2.1],
         hResLe, hTB', ?_⟩
       rw [h.2.2.1, hTB']
       unfold vetoWeightReserve

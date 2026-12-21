@@ -79,6 +79,82 @@ theorem claimPrefix_cfg {input : Ptr} {s mid : SvmState}
   rw [hs₄, hs₃, hMd]
   exact hClk
 
+theorem pda3_decode_seedGroup {u : SvmState} {sbuf keySeedPtr : Ptr}
+    {tag : UInt32} {bump : UInt8}
+    (hPos : 0 < sbuf.toNat) (hNW : sbuf.toNat + 72 < 2 ^ 64) (hSeedNe : keySeedPtr ≠ 0)
+    (hBuf : SplTokenSpecs.Pda3BufAt u sbuf tag keySeedPtr bump) :
+    sbuf + 56 ≠ 0 ∧
+    decodeSignerSeedGroup u.mem (memReadU64 u.mem (sbuf + 56))
+      (memReadU64 u.mem (sbuf + 56 + 8)).toNat =
+      some (pda3SeedsBytes tag (readPubkey u keySeedPtr) bump) := by
+  rcases hBuf with ⟨hTag, hBump, hA0, hL0, hA1, hL1, hA2, hL2, hS0, hSL⟩
+  have hNe : ∀ c : UInt64, c.toNat ≤ 64 → sbuf + c ≠ 0 := fun c hc h => by
+    have h0 := congrArg UInt64.toNat h
+    rw [u64_add_toNat_noWrap (by omega)] at h0
+    change _ = 0 at h0
+    omega
+  have hSbufNe : sbuf ≠ 0 := fun h => by
+    have h0 := congrArg UInt64.toNat h
+    change sbuf.toNat = 0 at h0
+    omega
+  have hS0' : memReadU64 u.mem (sbuf + 56) = sbuf + 8 := hS0
+  have hSL' : memReadU64 u.mem (sbuf + 56 + 8) = 3 := by
+    rw [u64_add_assoc, show (56 : UInt64) + 8 = 64 from rfl]
+    exact hSL
+  have hA0' : memReadU64 u.mem (sbuf + 8) = sbuf := hA0
+  have hL0' : memReadU64 u.mem (sbuf + 8 + 8) = 4 := by
+    rw [u64_add_assoc, show (8 : UInt64) + 8 = 16 from rfl]
+    exact hL0
+  have hA1' : memReadU64 u.mem (sbuf + 8 + 16) = keySeedPtr := by
+    rw [u64_add_assoc, show (8 : UInt64) + 16 = 24 from rfl]
+    exact hA1
+  have hL1' : memReadU64 u.mem (sbuf + 8 + 16 + 8) = 32 := by
+    rw [u64_add_assoc, u64_add_assoc, show (8 : UInt64) + (16 + 8) = 32 from rfl]
+    exact hL1
+  have hA2' : memReadU64 u.mem (sbuf + 8 + 16 + 16) = sbuf + 4 := by
+    rw [u64_add_assoc, u64_add_assoc, show (8 : UInt64) + (16 + 16) = 40 from rfl]
+    exact hA2
+  have hL2' : memReadU64 u.mem (sbuf + 8 + 16 + 16 + 8) = 1 := by
+    rw [u64_add_assoc, u64_add_assoc, u64_add_assoc,
+      show (8 : UInt64) + (16 + (16 + 8)) = 48 from rfl]
+    exact hL2
+  have hDec0 : decodeSignerSeedGroup u.mem (sbuf + 8 + 16 + 16 + 16) 0 = some [] := rfl
+  have hDec1 : decodeSignerSeedGroup u.mem (sbuf + 8 + 16 + 16) 1 =
+      some (memReadBytes u.mem (sbuf + 4) 1) := by
+    unfold decodeSignerSeedGroup
+    dsimp only
+    rw [hA2', hL2', hDec0]
+    simp only [show decide ((1 : UInt64) > MAX_PDA_SEED_LEN) = false by decide,
+      show ((1 : UInt64) != 0) = true by decide, beq_false_of_ne (hNe 4 (by decide)),
+      Bool.true_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
+      show (1 : UInt64).toNat = 1 from rfl, List.append_nil]
+  have hDec2 : decodeSignerSeedGroup u.mem (sbuf + 8 + 16) 2 =
+      some (memReadBytes u.mem keySeedPtr 32 ++ memReadBytes u.mem (sbuf + 4) 1) := by
+    unfold decodeSignerSeedGroup
+    dsimp only
+    rw [hA1', hL1', hDec1]
+    simp only [show decide ((32 : UInt64) > MAX_PDA_SEED_LEN) = false by decide,
+      show ((32 : UInt64) != 0) = true by decide, beq_false_of_ne hSeedNe,
+      Bool.true_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
+      show (32 : UInt64).toNat = 32 from rfl]
+  refine ⟨hNe 56 (by decide), ?_⟩
+  rw [hS0', hSL', show (3 : UInt64).toNat = 3 from rfl]
+  have hD : decodeSignerSeedGroup u.mem (sbuf + 8) 3 =
+      some (memReadBytes u.mem sbuf 4 ++
+        (memReadBytes u.mem keySeedPtr 32 ++ memReadBytes u.mem (sbuf + 4) 1)) := by
+    unfold decodeSignerSeedGroup
+    dsimp only
+    rw [hA0', hL0', hDec2]
+    simp only [show decide ((4 : UInt64) > MAX_PDA_SEED_LEN) = false by decide,
+      show ((4 : UInt64) != 0) = true by decide, beq_false_of_ne hSbufNe,
+      Bool.true_and, Bool.false_or, Bool.false_eq_true, ↓reduceIte,
+      show (4 : UInt64).toNat = 4 from rfl]
+  rw [hD, memReadBytes_4_eq_u32ToLeBytes, memReadBytes_32_eq_pubkeyToBytes,
+    show memReadU32 u.mem sbuf = u.readU32 sbuf from rfl, hTag]
+  simp only [memReadBytes, hBump]
+  unfold pda3SeedsBytes
+  simp only [List.append_assoc]
+
 theorem pda3_signedBySeeds {u : SvmState} {sbuf keySeedPtr keyPtr : Ptr}
     {tag : UInt32} {bump : UInt8}
     (hPos : 0 < sbuf.toNat) (hNW : sbuf.toNat + 72 < 2 ^ 64) (hSeedNe : keySeedPtr ≠ 0)

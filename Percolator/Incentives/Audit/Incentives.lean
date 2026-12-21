@@ -50,8 +50,7 @@ def splMintInit (a : ChainAcct) : UInt8 := byteArrayRead a.data 45
 def splMintFreezeOpt (a : ChainAcct) : UInt32 := byteArrayReadU32 a.data 46
 def isCanonicalIncPda (tag : UInt32) (k1 : Pubkey) (k2 : List UInt8) (pid addr : Pubkey) : Prop :=
   ∃ bump, tryFindPda (u32ToLeBytes tag ++ pubkeyToBytes k1 ++ k2) (pubkeyToBytes pid) =
-      some (pubkeyToBytes addr, bump) ∧
-    pubkeyToBytes addr = pdaDerive (u32ToLeBytes tag ++ pubkeyToBytes k1 ++ k2 ++ [bump]) (pubkeyToBytes pid)
+    some (pubkeyToBytes addr, bump)
 
 /-! ### Half 1 Universal Promises (Ops 0, 1, 4, 6, 7, 8 & Unknown) -/
 
@@ -125,7 +124,8 @@ def Op4ApplyGovProposal : Prop :=
     let a' := appOf (runInc c pid ms sg ix) applied.key
     let cur := (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat
     let act := cur + c0.activationDelayEpochs.toNat
-    (c.acctOrEmpty prop.key).owner = c0.govProgram ∧ p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
+    (c.acctOrEmpty cfg.key).owner = pid ∧ (c.acctOrEmpty prop.key).owner = c0.govProgram ∧
+    p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
     p0.passed = 1 ∧ (appOf c applied.key).applied = 0 ∧ 1 ≤ c0.activationDelayEpochs.toNat ∧
     0 < c0.epochLenSlots.toNat ∧ c0.genesisSlot.toNat ≤ c.slot.toNat ∧ p0.newValue.toNat ≤ BPS_DEN.toNat ∧
     c.slot.toNat < incApplyDeadline p0.votingEndSlot.toNat c0.activationDelayEpochs.toNat c0.epochLenSlots.toNat ∧
@@ -134,6 +134,7 @@ def Op4ApplyGovProposal : Prop :=
     (c0.targetCount.toNat ≤ c0.maxTargets.toNat → c'.targetCount.toNat ≤ c'.maxTargets.toNat) ∧
     (p0.actionKind = 0 ∨ p0.actionKind = 1 ∨ p0.actionKind = 2) ∧
     (p0.actionKind = 0 →
+      (c.acctOrEmpty target.key).owner = pid ∧
       isCanonicalIncPda TAG_INC_TARGET cfg.key (pubkeyToBytes p0.targetKey) pid target.key ∧
       t'.cfg = cfg.key ∧ t'.targetKey = p0.targetKey ∧ t'.receiptProgram = p0.receiptProgram ∧
       t'.activeWeight = 0 ∧ t'.pendingWeight = p0.newValue ∧ t'.pendingActivateEpoch.toNat = act ∧
@@ -141,6 +142,7 @@ def Op4ApplyGovProposal : Prop :=
       tgtBound t' = p0.newValue.toNat ∧ c'.weightReserve.toNat = c0.weightReserve.toNat + tgtBound t' ∧
       c'.weightReserve.toNat ≤ BPS_DEN.toNat) ∧
     (p0.actionKind = 1 →
+      (c.acctOrEmpty target.key).owner = pid ∧ t0.cfg = cfg.key ∧ target.key = p0.targetKey ∧
       t'.activeWeight = effValue t0.activeWeight t0.pendingWeight t0.pendingActivateEpoch (UInt64.ofNat cur) ∧
       t'.pendingWeight = p0.newValue ∧ t'.pendingActivateEpoch.toNat = act ∧
       t'.pendingPropId = p0.proposalId ∧ tgtBound t0 ≤ c0.weightReserve.toNat ∧
@@ -232,19 +234,25 @@ def Op8VetoPendingActivation : Prop :=
     let c' := cfgOf (runInc c pid ms sg ix) cfg.key
     let t' := tgtOf (runInc c pid ms sg ix) target.key
     let cur := (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat
-    (c.acctOrEmpty origProp.key).owner = c0.govProgram ∧ p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
+    (c.acctOrEmpty cfg.key).owner = pid ∧ (c.acctOrEmpty origProp.key).owner = c0.govProgram ∧
+    p0.magic = GOV_PROP_MAGIC ∧ p0.realm = c0.govRealm ∧
     p0.passed = 2 ∧ 0 < c0.epochLenSlots.toNat ∧ c0.genesisSlot.toNat ≤ c.slot.toNat ∧ incFrozenEq c0 c' ∧
     (p0.actionKind = 2 ∨ p0.actionKind = 0 ∨ p0.actionKind = 1) ∧
     (p0.actionKind = 2 → cur < c0.pendingMintActivateEpoch.toNat ∧ c0.pendingMintPropId = p0.proposalId ∧
       c'.pendingMintBps = 0 ∧ c'.pendingMintActivateEpoch = 0 ∧ c'.pendingMintPropId = 0 ∧
       c'.weightReserve = c0.weightReserve ∧
       (runInc c pid ms sg ix).accts target.key = c.accts target.key ∧ tgtBound t' = tgtBound t0) ∧
-    (p0.actionKind = 0 → cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
+    (p0.actionKind = 0 →
+      (c.acctOrEmpty target.key).owner = pid ∧ t0.cfg = cfg.key ∧
+      isCanonicalIncPda TAG_INC_TARGET cfg.key (pubkeyToBytes p0.targetKey) pid target.key ∧
+      cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
       t0.activeWeight = 0 ∧ 0 < c0.targetCount.toNat ∧ c'.targetCount = c0.targetCount - 1 ∧
       t'.magic = 0 ∧ t'.pendingWeight = 0 ∧ t'.pendingActivateEpoch = 0 ∧ t'.pendingPropId = 0 ∧
       tgtBound t0 ≤ c0.weightReserve.toNat ∧ tgtBound t' = 0 ∧
       c'.weightReserve.toNat + tgtBound t0 = c0.weightReserve.toNat + tgtBound t') ∧
-    (p0.actionKind = 1 → cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
+    (p0.actionKind = 1 →
+      (c.acctOrEmpty target.key).owner = pid ∧ t0.cfg = cfg.key ∧ target.key = p0.targetKey ∧
+      cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
       t'.pendingWeight = 0 ∧ t'.pendingActivateEpoch = 0 ∧ t'.pendingPropId = 0 ∧
       tgtBound t0 ≤ c0.weightReserve.toNat ∧ tgtBound t' = t0.activeWeight.toNat ∧
       c'.weightReserve.toNat + tgtBound t0 = c0.weightReserve.toNat + tgtBound t') ∧
@@ -344,7 +352,8 @@ def Op2SubmitReceipt : Prop :=
     isCanonicalIncPda TAG_INC_CHK cfg.key (pubkeyToBytes receipt.key) pid chk.key ∧
     c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ∧
     0 < p0.epochMintCap.toNat ∧ k'.magic = INC_CHK_MAGIC ∧ k'.hasClaimed = 0 ∧
-    k'.cfg = cfg.key ∧ k'.receiptKey = receipt.key ∧ k'.lastEpoch = p0.epoch ∧ k'.target = target.key ∧
+    k'.cfg = cfg.key ∧ k'.receiptKey = receipt.key ∧ k'.owner = owner.key ∧
+    k'.lastEpoch = p0.epoch ∧ k'.target = target.key ∧
     (k0.magic = 0 ∨ k0.lastEpoch.toNat ≤ p0.epoch.toNat) ∧
     p'.totalScore.toNat = p0.totalScore.toNat + delta ∧
     k'.epochScore.toNat = (if rolls then 0 else k0.epochScore.toNat) + delta ∧
@@ -374,8 +383,15 @@ def Op3ClaimEpoch : Prop :=
     let k0 := chkOf c chk.key
     let c' := runInc c pid ms sg ix
     let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
-    owner.key ∈ sg ∧ k0.owner = owner.key ∧ k0.cfg = cfg.key ∧ p0.cfg = cfg.key ∧ p0.target = k0.target ∧
+    owner.key ∈ sg ∧ (c.acctOrEmpty cfg.key).owner = pid ∧ (c.acctOrEmpty pool.key).owner = pid ∧
+    (c.acctOrEmpty chk.key).owner = pid ∧
+    k0.owner = owner.key ∧ k0.cfg = cfg.key ∧ p0.cfg = cfg.key ∧ p0.target = k0.target ∧
     k0.lastEpoch = p0.epoch ∧ k0.hasClaimed = 0 ∧ mint.key = c0.mint ∧ tokProg.key = splTokenProgId ∧
+    splMintAuthOpt (c.acctOrEmpty mint.key) = 1 ∧ splMintAuth (c.acctOrEmpty mint.key) = incAuth.key ∧
+    (incAuth.key ∉ sg →
+      pdaDerive (pda3SeedsBytes TAG_INC_MINT cfg.key c0.pdaBump) (pubkeyToBytes pid) =
+        pubkeyToBytes incAuth.key ∧
+      Ed25519.isOffCurveBytes (pubkeyToBytes incAuth.key) = true) ∧
     incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ≤ c.slot.toNat ∧
     0 < k0.epochScore.toNat ∧ 0 < p0.totalScore.toNat ∧
     p0.totalMinted.toNat + payout ≤ p0.epochMintCap.toNat ∧ p0.epochMintCap.toNat ≤ c0.terminalEpochMint.toNat ∧
@@ -478,6 +494,20 @@ def Op4ApplyGovProposalKind0NV : Prop :=
     (IncentiveTarget.readBytes t'.data).receiptProgram = (propOf c prop).receiptProgram ∧
     (IncentiveTarget.readBytes t'.data).pendingWeight = (propOf c prop).newValue ∧
     0 < (IncentiveTarget.readBytes t'.data).pendingActivateEpoch.toNat
+def Op4ApplyGovProposalKind1NV : Prop :=
+  ∃ c pid cfg prop applied target a' t',
+    let ms := [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩]
+    let ix : ByteArray := ⟨#[4]⟩
+    LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c prop).actionKind = 1 ∧
+    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty target).owner = pid ∧
+    (tgtOf c target).cfg = cfg ∧ target = (propOf c prop).targetKey ∧
+    incOk c pid ms [] ix = true ∧
+    (runInc c pid ms [] ix).accts applied = some a' ∧
+    (runInc c pid ms [] ix).accts target = some t' ∧
+    (AppliedProposal.readBytes a'.data).applied = 1 ∧
+    isCanonicalIncPda TAG_INC_APPLIED cfg (pubkeyToBytes prop) pid applied ∧
+    (IncentiveTarget.readBytes t'.data).pendingWeight = (propOf c prop).newValue ∧
+    0 < (IncentiveTarget.readBytes t'.data).pendingActivateEpoch.toNat
 def Op6CloseReceiptCheckpointNV : Prop :=
   ∃ c pid cfg chk owner dest k0 d0 d',
     let ms := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
@@ -512,6 +542,32 @@ def Op8VetoPendingActivationNV : Prop :=
     (IncentiveConfig.readBytes c'.data).pendingMintActivateEpoch = 0 ∧
     (IncentiveConfig.readBytes c'.data).pendingMintBps = 0 ∧
     (propOf cBad origProp).passed ≠ 2 ∧ incRejects cBad pid ms [] ix
+def Op8VetoPendingKind0NV : Prop :=
+  ∃ c pid cfg origProp target c' t',
+    let ms := [⟨cfg, true⟩, ⟨origProp, false⟩, ⟨target, true⟩]
+    let ix : ByteArray := ⟨#[8]⟩
+    LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c origProp).actionKind = 0 ∧
+    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty target).owner = pid ∧
+    (tgtOf c target).cfg = cfg ∧
+    isCanonicalIncPda TAG_INC_TARGET cfg (pubkeyToBytes (propOf c origProp).targetKey) pid target ∧
+    0 < (tgtOf c target).pendingActivateEpoch.toNat ∧ incOk c pid ms [] ix = true ∧
+    (runInc c pid ms [] ix).accts cfg = some c' ∧ (runInc c pid ms [] ix).accts target = some t' ∧
+    (IncentiveConfig.readBytes c'.data).targetCount = (cfgOf c cfg).targetCount - 1 ∧
+    (IncentiveTarget.readBytes t'.data).magic = 0 ∧
+    (IncentiveTarget.readBytes t'.data).pendingActivateEpoch = 0
+def Op8VetoPendingKind1NV : Prop :=
+  ∃ c pid cfg origProp target c' t',
+    let ms := [⟨cfg, true⟩, ⟨origProp, false⟩, ⟨target, true⟩]
+    let ix : ByteArray := ⟨#[8]⟩
+    LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c origProp).actionKind = 1 ∧
+    (c.acctOrEmpty cfg).owner = pid ∧ (c.acctOrEmpty target).owner = pid ∧
+    (tgtOf c target).cfg = cfg ∧ target = (propOf c origProp).targetKey ∧
+    0 < (tgtOf c target).pendingActivateEpoch.toNat ∧ incOk c pid ms [] ix = true ∧
+    (runInc c pid ms [] ix).accts cfg = some c' ∧ (runInc c pid ms [] ix).accts target = some t' ∧
+    (IncentiveTarget.readBytes t'.data).pendingWeight = 0 ∧
+    (IncentiveTarget.readBytes t'.data).pendingActivateEpoch = 0 ∧
+    (IncentiveConfig.readBytes c'.data).weightReserve.toNat + tgtBound (tgtOf c target) =
+      (cfgOf c cfg).weightReserve.toNat + (tgtOf c target).activeWeight.toNat
 def GlobalIssuanceCapNV : Prop :=
   ∃ (c : Chain) (pid cfgKey : Pubkey) (epoch : UInt64) (pools : List (Pubkey × Pubkey)),
     let cfg := cfgOf c cfgKey
@@ -584,10 +640,10 @@ def Op5AllocRecordNV : Prop :=
     incRejects c pid ms [] ixGood ∧ incRejects c pid ms [payer] ixBad
 @[irreducible] def IncentivesAdminPromises : Prop :=
   Op0InitIncentives ∧ Op0InitIncentivesNV ∧ Op1InitEpochPool ∧ Op1InitEpochPoolNV ∧
-  Op4ApplyGovProposal ∧ Op4ApplyGovProposalNV ∧ Op4ApplyGovProposalKind0NV ∧
+  Op4ApplyGovProposal ∧ Op4ApplyGovProposalNV ∧ Op4ApplyGovProposalKind0NV ∧ Op4ApplyGovProposalKind1NV ∧
   Op6CloseReceiptCheckpoint ∧ Op6CloseReceiptCheckpointNV ∧
   Op7CloseAppliedProposal ∧ Op7CloseAppliedProposalNV ∧
-  Op8VetoPendingActivation ∧ Op8VetoPendingActivationNV ∧
+  Op8VetoPendingActivation ∧ Op8VetoPendingActivationNV ∧ Op8VetoPendingKind0NV ∧ Op8VetoPendingKind1NV ∧
   GlobalIssuanceCap ∧ GlobalIssuanceCapNV ∧ UnknownOpcodeRejects ∧ UnknownOpcodeRejectsNV
 @[irreducible] def IncentivesClaimPromises : Prop :=
   Op2SubmitReceipt ∧ Op2SubmitReceiptNV ∧ Op3ClaimEpoch ∧ Op3ClaimEpochNV ∧
