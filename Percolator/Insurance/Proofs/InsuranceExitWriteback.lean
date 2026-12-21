@@ -5,7 +5,6 @@
 -/
 import LeanSVM.Verify.CpiCommitted
 import LeanSVM.Verify.CalleeGrant
-import LeanSVM.Verify.ByteArrayReadbackTactic
 import Percolator.Insurance.Proofs.InsuranceCpiClean
 import Percolator.Verify.TypedInsCpiForward
 
@@ -17,6 +16,17 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.
 open LeanSVM.Verify.WireAuto.CpiBufAuto (inAccMem)
 open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
 open Percolator.Verify.TypedInsCpiForward
+
+private theorem readByteArray_congr_mem {s1 s2 : SvmState} {base : Ptr} {n : Nat}
+    (h : ∀ k < n, s1.mem (base + UInt64.ofNat k) = s2.mem (base + UInt64.ofNat k)) :
+    readByteArray s1 base n = readByteArray s2 base n := by
+  unfold readByteArray
+  congr 1
+  apply Array.ext
+  · simp [Array.size_ofFn]
+  · intro i hi1 _
+    simp only [Array.getElem_ofFn]
+    exact h i (by simpa [Array.size_ofFn] using hi1)
 
 private theorem acct_some_of_size_pos' {c : Chain} {k : Pubkey}
     (h : 0 < (c.acctOrEmpty k).data.size) :
@@ -427,7 +437,7 @@ theorem wd_commit_slot01_of_pres {c : Chain} {ms : List TxAccMeta} {sg : List Pu
       have h88 : ABI.accDataOffset.toNat = 88 := rfl
       have hDJ : (S.slots.dataPtr j.val).toNat = (S.slots.slotPtr j.val).toNat + 88 :=
         u64_add_toNat_noWrap (by omega)
-      refine ByteArrayReadbackTactic.readByteArray_congr_mem fun k hk => ?_
+      refine readByteArray_congr_mem fun k hk => ?_
       have hKNat : (UInt64.ofNat k).toNat = k := by
         rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
       have hAdd := u64_add_toNat_noWrap (a := S.slots.dataPtr j.val) (b := UInt64.ofNat k) (by omega)
