@@ -287,8 +287,8 @@ theorem compiled_6prog_trace_facts {w : TypedWorld} {log : List StepLog} {c0 cN 
 
 /-- **Compiled rely-guarantee, invariant**: along ANY interleaving of compiled transactions of the eight
     programs, Core's global invariant holds at the end and Core's authorities and rules stay frozen.
-    No `WaveHandlers` hypothesis (`core_wave_handlers` supplies it). Inside the trace, `CoreRely` is a premise of
-    each step of a CPI-bearing companion. -/
+    No `WaveHandlers` hypothesis (`core_wave_handlers` supplies it). Non-CPI companion steps use
+    `AgaveNoCoreCpi` (`companionNonCpi`), while `companion` retains a general `CoreRely` compatibility path. -/
 theorem compiled_6prog_trace_preserves_core_inv {w : TypedWorld} {log : List StepLog} {c0 cN : AccountDb}
     (tr : CompiledPercolator6Trace w log c0 cN) (h0 : w.Inv c0) :
     w.Inv cN ∧ TypedChainGlobalInv cN w.dexKey ∧ w.FrozenAlong StepLog.post log c0 cN :=
@@ -354,7 +354,7 @@ theorem nil_bounds (c : AccountDb) : AgaveTxBounds c [] [] ByteArray.empty :=
   ⟨by decide, fun _ hm => absurd hm List.not_mem_nil,
     show ACC_MEM_LO.toNat + 8 + 0 + 8 + 0 + 32 < 2 ^ 64 by decide⟩
 /-- **Every program has a step**: the account-free transaction of `p` is a compiled step, through the `core`,
-    `limitMatcher`, `oracleAmm` or `companion` constructor according to `p`. -/
+    `limitMatcher`, `oracleAmm` or `companionNonCpi` constructor according to `p`. -/
 theorem witness_step (p : Prog) (c : AccountDb) : CompiledPercolator6Step concreteTypedWorld p c (nilTx p c) := by
   cases p
   case core =>

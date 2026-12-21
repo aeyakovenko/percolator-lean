@@ -325,8 +325,8 @@ inductive DexOp where
   deriving DecidableEq
 
 /-- Bucket-conserving DEX transitions emitted by Core trade/settlement/sweep/liqFee kernels
-    (step amounts are existential at the Dex-only level, exact kernel formulas for `realizePnl`
-    and `liqFee` live in `AbstractKernelSpecs.realizeFrontedPnl_spec` and `AbstractTradeAndLiqSpecs`). -/
+    (existential amounts at the Dex-only level: exact fronted-PnL split lives in `realizeFrontedPnl_spec`,
+    while liquidation fee-cap coverage relative to existential `maxFee` lives in `AbstractTradeAndLiqSpecs`). -/
 inductive DexStep : DexOp → Dex → Dex → Prop
   | chargeFee {D : Dex} (f : UInt64) : 0 < f.toNat → f ≤ D.totalCapital →
       D.totalRewards.toNat + f.toNat < 2 ^ 64 →
