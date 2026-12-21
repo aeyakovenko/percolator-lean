@@ -63,6 +63,18 @@ def liqLegMmNat (m : Market) (side : UInt8) (rawB : UInt64) : Nat :=
       Nat.max (req + dust) m.minMm.toNat
   if side ≠ SIDE_FLAT ∧ 0 < rawB.toNat then Nat.max base m.minMm.toNat else base
 
+/-- Pre-state settled-equity lower bound after `settleAndRefreshLeg` with `shortfall = 0`
+    (exact on loss and flat, and `≤` settled equity on gain). -/
+def liqSettledEquityMinNat (m0 : Market) (p0 : PortfolioHeader) (l0 : Leg) : Nat :=
+  let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
+  let base := p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat
+  if kSide < l0.entryK then
+    let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+      (POS_SCALE.toNat * K_SCALE.toNat)
+    base - Nat.min rawLoss (2 ^ 64 - 1)
+  else
+    base
+
 /-- Every active non-flat leg in portfolio bytes `pData` was refreshed at `slot`. -/
 def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
   ∀ k < MAX_LEGS.toNat,
@@ -127,7 +139,7 @@ def LiquidateMode0BankruptcySafety : Prop :=
         let fee := d0.vaultBalance - d1.vaultBalance
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧ l0.side ≠ SIDE_FLAT ∧ 0 < l0.rawBasis ∧
         kSide < l0.entryK ∧
-        p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat < rawLoss ∧
+        0 < sfNat ∧
         m1.buffer.toNat = m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
         m0.insurance ≤ m1.insurance ∧
         (m0.insFronted = 0 → m1.insurance = m0.insurance) ∧
@@ -178,16 +190,13 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
         let l1 := legAt p'.data j
         let tl0 := legAt (c.acctOrEmpty liqPfl.key).data tSlot
         let tl1 := legAt lp'.data tSlot
-        let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
         let fee := d0.vaultBalance - d1.vaultBalance
         let postAvail := p1.capital.toNat + l1.lockedMm.toNat
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧
         0 < closeQty ∧ closeQty ≤ l0.rawBasis ∧
+        liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 l0.side l0.rawBasis ∧
         postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) <
           liqLegMmNat m0 l0.side l0.rawBasis ∧
-        (l0.entryK ≤ kSide →
-          p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat <
-            liqLegMmNat m0 l0.side l0.rawBasis) ∧
         l1.rawBasis = l0.rawBasis - closeQty ∧
         (∀ k < MAX_LEGS.toNat, k ≠ j →
           legAt p'.data k = legAt (c.acctOrEmpty pfl.key).data k) ∧
@@ -311,7 +320,7 @@ def LiquidateMode1TakeoverAndPartialNV : Prop :=
     (legAt pF'.data 0).rawBasis = 0 ∧ legAt pF'.data 1 = legAt p0F.data 1 ∧
     0 < (legAt lpF'.data 0).rawBasis ∧
     LocalTxSetup cP ms [liqOwner] ixP pid ∧ VaultLive cP ms ∧
-    cP.accts pfl = some p0 ∧ cP.accts vault = some v0 ∧ cP.accts liqTok = some lt0 ∧
+    cP.accts dex = some d0 ∧ cP.accts pfl = some p0 ∧ cP.accts vault = some v0 ∧ cP.accts liqTok = some lt0 ∧
     coreOk cP pid ms [liqOwner] ixP = true ∧
     cP'.accts dex = some dP' ∧ cP'.accts pfl = some pP' ∧ cP'.accts liqPfl = some lpP' ∧
     cP'.accts vault = some vP' ∧ cP'.accts liqTok = some ltP' ∧
@@ -320,7 +329,7 @@ def LiquidateMode1TakeoverAndPartialNV : Prop :=
     (legAt pP'.data 0).rawBasis = (legAt p0.data 0).rawBasis - 500_000 ∧
     (legAt lpP'.data 0).rawBasis = 500_000 ∧
     LocalTxSetup cCap ms [liqOwner] ixF pid ∧ VaultLive cCap ms ∧
-    cCap.accts dex = some d0 ∧ cCap.accts pfl = some p0Cap ∧
+    cCap.accts dex = some d0 ∧ cCap.accts mkt = some m0 ∧ cCap.accts pfl = some p0Cap ∧
     cCap.accts vault = some v0 ∧ cCap.accts liqTok = some lt0 ∧
     coreOk cCap pid ms [liqOwner] ixF = true ∧
     cCap'.accts dex = some dCap' ∧ cCap'.accts pfl = some pCap' ∧

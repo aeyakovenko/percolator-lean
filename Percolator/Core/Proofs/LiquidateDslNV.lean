@@ -930,12 +930,12 @@ theorem liquidateMode1TakeoverAndPartialNV_proved : LiquidateMode1TakeoverAndPar
     hOkF, hDF', hPF', hLPF', hVF', hLTF', hFeeFPos, hVF'Amt, hLTF'Amt,
     hVicF, hLeg1F, by rw [hTakF]
                       decide,
-    liq1_setup_part, liq1_vaultLive, rfl, rfl, rfl,
+    liq1_setup_part, liq1_vaultLive, rfl, rfl, rfl, rfl,
     hOkP, hDP', hPP', hLPP', hVP', hLTP', hFeePPos, hVP'Amt, hLTP'Amt,
     by rw [hVicP]
        decide,
     by rw [hVicP, hLRaw], hTakP,
-    liq1Cap_setup, liq1Cap_vaultLive, rfl, rfl, rfl, rfl,
+    liq1Cap_setup, liq1Cap_vaultLive, rfl, rfl, rfl, rfl, rfl,
     hOkCap, hDCap', hPCap', hVCap', hLTCap', hFeeCapPos, hCapFeeLt, hCapZero, hVCap'Amt, hLTCap'Amt,
     liq1Eq_setup, liq1Eq_vaultLive, hOkEq, hLPEq', hEqIm⟩
 

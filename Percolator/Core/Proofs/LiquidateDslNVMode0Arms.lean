@@ -236,58 +236,11 @@ private theorem liqF4_exec
       · exact hL5
       · exact hL6
       · exact hL7
-    have hTailRun : ∀ k : Nat, k ≤ 7 →
-        checkAllLegsFreshLoop fData fc 2 (UInt64.ofNat (8 - k)) false sFc = .ok () sFc := by
-      intro k
-      induction k with
-      | zero =>
-        intro _
-        rw [checkAllLegsFreshLoop, dite_eq_left (by decide)]
-        rfl
-      | succ k' ih =>
-        intro hk
-        have hNotGe : ¬ (UInt64.ofNat (8 - (k' + 1)) ≥ MAX_LEGS) := by
-          intro h
-          have := UInt64.le_iff_toNat_le.mp h
-          rw [u64_ofNat_small _ (by omega)] at this
-          have : MAX_LEGS.toNat = 8 := rfl
-          omega
-        rw [checkAllLegsFreshLoop, dite_eq_right hNotGe]
-        have hG : Leg.get_active (legPtrAt fData (UInt64.ofNat (8 - (k' + 1)))) sFc = .ok 0 sFc := by
-          change SvmStep.ok (Leg.read sFc (legPtrAt fData _)).active sFc = _
-          rw [hTail _ (UInt64.le_iff_toNat_le.mpr (by
-            rw [u64_ofNat_small _ (by omega)]
-            have : (1 : UInt64).toNat = 1 := rfl
-            omega)) (by
-            rw [u64_ofNat_small _ (by omega)]
-            omega)]
-        rw [bind_ok hG, ite_eq_right (by decide)]
-        have hNx : UInt64.ofNat (8 - (k' + 1)) + 1 = UInt64.ofNat (8 - k') := by
-          apply UInt64.toNat_inj.mp
-          rw [u64_add_toNat_noWrap (by
-            rw [u64_ofNat_small _ (by omega)]
-            change _ + 1 < 2 ^ 64
-            omega), u64_ofNat_small _ (by omega), u64_ofNat_small _ (by omega)]
-          change 8 - (k' + 1) + 1 = 8 - k'
-          omega
-        rw [hNx]
-        exact ih (by omega)
-    rw [checkAllLegsFreshLoop, dite_eq_right (by decide)]
-    have gA : Leg.get_active (legPtrAt fData 0) sFc = .ok 1 sFc := by
-      change SvmStep.ok (Leg.read sFc (legPtrAt fData 0)).active sFc = _
-      rw [hCtxFc.rl]
-      exact congrArg (SvmStep.ok · sFc) (by decide +kernel : liqF4L1.active = 1)
-    have gS : Leg.get_side (legPtrAt fData 0) sFc = .ok SIDE_LONG sFc := by
-      change SvmStep.ok (Leg.read sFc (legPtrAt fData 0)).side sFc = _
-      rw [hCtxFc.rl, hL1Sd]
-    have gSl : Leg.get_lastRefreshSlot (legPtrAt fData 0) sFc = .ok 2 sFc := by
-      change SvmStep.ok (Leg.read sFc (legPtrAt fData 0)).lastRefreshSlot sFc = _
-      rw [hCtxFc.rl, hL1Sl1]
-    rw [bind_ok gA, ite_eq_left (by decide), bind_ok gS, ite_eq_left (by decide),
-      bind_ok gSl, bind_ok (require_succeeds _ _ sFc (by decide)), ite_eq_right (by decide)]
-    dsimp only
-    rw [ite_eq_left (bne_iff_ne.mpr hFcNe0), bind_ok hL0Ver]
-    exact hTailRun 7 (Nat.le_refl 7)
+    exact freshLoop_one_fresh_fwd hFcNe0
+      (by rw [hCtxFc.rl]
+          exact hL1Sl1)
+      (fun h => absurd h (by decide))
+      hL0Ver hTail
   let sWd := sFc.writeU8 (mData + Market.statusOff) STATUS_WINDDOWN
   have hWdRd := Market.read_after_set_status mData STATUS_WINDDOWN sFc sWd
     (hPf.leg (i := 0) (by decide)).vm rfl

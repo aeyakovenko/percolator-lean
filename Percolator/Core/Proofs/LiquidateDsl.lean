@@ -738,7 +738,7 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
          (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
        (0 < shortfall →
          kSide < l0.entryK ∧
-         p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat < rawLoss ∧
+         0 < sfNat ∧
          (Market.read sSet (P.b.dataPtr 1)).buffer.toNat =
            m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
          m0.insurance ≤ (Market.read sSet (P.b.dataPtr 1)).insurance ∧
@@ -749,6 +749,11 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
        (l0.entryK ≤ kSide →
          shortfall = 0 ∧
          p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ≤
+           (PortfolioHeader.read sSet (P.b.dataPtr 2)).capital.toNat +
+           (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).lockedMm.toNat +
+           (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl.toNat) ∧
+       (shortfall = 0 →
+         liqSettledEquityMinNat m0 p0 l0 ≤
            (PortfolioHeader.read sSet (P.b.dataPtr 2)).capital.toNat +
            (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).lockedMm.toNat +
            (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl.toNat)) := by
@@ -825,7 +830,7 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
   have hRawClk : 0 < (Leg.read sClk (legPtrAt fData slotIdx)).rawBasis := by
     rw [hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi), hSum.1.2.2.1]
     exact hRawBPos
-  obtain ⟨hSetOth, hSetMm, hSetBk, hSetOk⟩ :=
+  obtain ⟨hSetOth, hSetMm, hSetBk, hSetOk, hSetEq⟩ :=
     settleAndRefreshLeg_liq_facts pf hi hSideClk hRawClk (hClkRoom.mono (by decide)) hSet
   have hSetOthPre : ∀ k : UInt64, k.toNat < 8 → k ≠ slotIdx →
       Leg.read sSet (legPtrAt fData k) = Leg.read b.sPre (legPtrAt fData k) := fun k hk hNe =>
@@ -834,11 +839,11 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
       liqLegMmNat (Market.read b.sPre mData) side rawB := by
     rw [hSetMm, hMktClkPre, hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi),
       hSum.1.2.2.2, hSum.1.2.2.1]
-  rw [hMktClkPre, hPflClkPre, hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi)] at hSetBk hSetOk
+  rw [hMktClkPre, hPflClkPre, hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi)] at hSetBk hSetOk hSetEq
   exact ⟨curSlot, slotIdx, side, rawB, shortfall, sSet, hH, hi, hSideNe, hRawBPos,
     hSum.1, hSum.2.1, hSum.2.2.1, hSum.2.2.2.1, hSum.2.2.2.2.1, hSum.2.2.2.2.2.1,
     hSum.2.2.2.2.2.2.1, hSum.2.2.2.2.2.2.2.1, hSum.2.2.2.2.2.2.2.2,
-    hCurSlotEq, hOracFreshPre, hSetOthPre, hSetMmPre, hSetBk, hSetOk⟩
+    hCurSlotEq, hOracFreshPre, hSetOthPre, hSetMmPre, hSetBk, hSetOk, hSetEq⟩
 
 private theorem peel_settle_to_trail {fData mktSlot : Ptr} {slotIdx : UInt64}
     {sPre sSet sPost : SvmState}
@@ -920,7 +925,7 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     bundle_pframe b (by decide) (P.nd 0) (P.nd 1) (P.nd 2) P.hSz0 P.hSz1 P.hSz2
   obtain ⟨curSlot, slotIdx, side, rawB, shortfall, sSet, hH, hi, hSideNe, hRawBPos,
     hLegPre0, hSetVb, hSetSol, hSetMkt, hSetRaw, hSetSide, hSetPre, hRtSet, hSetRoom,
-    hCurSlotEq, hOracFreshPre, hSetOthPre, hSetMmPre, hSetBk, hSetOk⟩ :=
+    hCurSlotEq, hOracFreshPre, hSetOthPre, hSetMmPre, hSetBk, _, hSetEq⟩ :=
     peel_clk_to_settle P pf hH
   obtain ⟨freeCap, legLock, legMm, posPnl, mktArr, sArr2, hH, hArrMso, hArrSp, hArrRt,
     hCapSet, hLockSet, hMmSet, hPnlSet⟩ := peel_settle_to_trail hSetRoom hRtSet hH
@@ -1123,7 +1128,7 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         (byteArrayRead ix 1 = 0 → 0 < shortfall) ∧
         (0 < shortfall →
           kSide < l0.entryK ∧
-          p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat < rawLoss ∧
+          0 < sfNat ∧
           (Market.read sM mData).buffer.toNat =
             m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
           m0.insurance ≤ (Market.read sM mData).insurance ∧
@@ -1135,9 +1140,7 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
           rawClose = rawB) ∧
         (shortfall = 0 →
           availCap.toNat + posPnl.toNat < liqLegMmNat m0 side rawB ∧
-          (l0.entryK ≤ kSide →
-            p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat <
-              liqLegMmNat m0 side rawB)) := by
+          liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 side rawB) := by
       refine ⟨hMode0Sf, fun hSfPos => ?_, fun hSf0 => ?_⟩
       · obtain ⟨hKLt, hBkLt, hBufSet, hInsGeSet, hInsEqSet, hCapS0, hLkS0, hPnlS0⟩ := hSetBk hSfPos
         have hFC0 : freeCap = 0 := hCapSet.trans hCapS0
@@ -1180,13 +1183,11 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
           rcases hHealthOr with hPos | hLt
           · exact absurd (hSf0 ▸ hPos) (by decide)
           · rwa [hMmSet, hSetMmPre] at hLt
-        refine ⟨hEqLtMm, fun hLe => ?_⟩
-        have hSumLe := (hSetOk hLe).2
+        refine ⟨hEqLtMm, ?_⟩
+        have hSumLe := hSetEq hSf0
         rw [← hCapSet, ← hLockSet, ← hPnlSet] at hSumLe
-        change (PortfolioHeader.read b.sPre fData).capital.toNat +
-            (Leg.read b.sPre (legPtrAt fData slotIdx)).lockedMm.toNat +
-            (Leg.read b.sPre (legPtrAt fData slotIdx)).posPnl.toNat ≤
-          freeCap.toNat + legLock.toNat + posPnl.toNat at hSumLe
+        change liqSettledEquityMinNat (Market.read b.sPre mData) (PortfolioHeader.read b.sPre fData)
+          (Leg.read b.sPre (legPtrAt fData slotIdx)) ≤ freeCap.toNat + legLock.toNat + posPnl.toNat at hSumLe
         omega
     exact ⟨⟨P, pf, slotIdx, hi, side, hSideNe, rawB, hRawBPos, shortfall, rawClose, curSlot,
       freshCtx, sM, hRoomM, hFrameM, hLegPre0, hDexM, hMktM, hMarkM,

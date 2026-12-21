@@ -432,7 +432,7 @@ structure PreModeOut (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
     (byteArrayRead ix 1 = 0 → 0 < shortfall) ∧
     (0 < shortfall →
       kSide < l0.entryK ∧
-      p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat < rawLoss ∧
+      0 < sfNat ∧
       (Market.read sM (P.b.dataPtr 1)).buffer.toNat =
         m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
       m0.insurance ≤ (Market.read sM (P.b.dataPtr 1)).insurance ∧
@@ -444,9 +444,7 @@ structure PreModeOut (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       rawClose = rawB) ∧
     (shortfall = 0 →
       availCap.toNat + posPnl.toNat < liqLegMmNat m0 side rawB ∧
-      (l0.entryK ≤ kSide →
-        p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat <
-          liqLegMmNat m0 side rawB))
+      liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 side rawB)
   hTail :
     liqModeTail (P.b.slotPtr 0) (P.b.slotPtr 1) (P.b.slotPtr 2) (P.b.slotPtr 6)
       P.b.progIdPtr freshCtx (byteArrayRead ix 1) side (UInt64.ofNat ms.length)

@@ -89,9 +89,16 @@ theorem liquidateRejectsHealthyOrStale_proved : LiquidateRejectsHealthyOrStale :
         obtain ⟨hEntLe, hMmLe⟩ := hJ M.hLegPre.1 M.hLegPre.2.1
           (M.hLegPre.2.2.2 ▸ M.hSideNe) (M.hLegPre.2.2.1 ▸ M.hRawBPos)
         by_cases hSf0 : M.shortfall = 0
-        · have hLt := (M.hHealth.2.2 hSf0).2 hEntLe
+        · have hLt := (M.hHealth.2.2 hSf0).2
+          unfold liqSettledEquityMinNat at hLt
+          dsimp only [b, mData, fData] at hMmLe hEntLe
+          have hNotLt : ¬ ((if (Leg.read M.P.b.sPre (legPtrAt (M.P.b.dataPtr 2) M.slotIdx)).side =
+              SIDE_LONG then (Market.read M.P.b.sPre (M.P.b.dataPtr 1)).kLong
+              else (Market.read M.P.b.sPre (M.P.b.dataPtr 1)).kShort) <
+              (Leg.read M.P.b.sPre (legPtrAt (M.P.b.dataPtr 2) M.slotIdx)).entryK) :=
+            UInt64.not_lt.mpr hEntLe
+          simp only [hNotLt, ↓reduceIte] at hLt
           rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hMmLe
-          dsimp only [b, mData, fData] at hMmLe
           omega
         · have hSfPos : 0 < M.shortfall := UInt64.lt_iff_toNat_lt.mpr (by
             have h0 : (0 : UInt64).toNat = 0 := rfl

@@ -30,16 +30,6 @@ theorem nStepOk {α β : Type} {m : SolanaM α} {k : α → SolanaM β} {a : α}
   rw [h1]
   exact h2
 
-theorem nIfTrue {α : Type} {c : Bool} {t e : SolanaM α} {a : α} {s s' : SvmState}
-    (hc : c = true) (ht : t s = .ok a s') : (if c then t else e) s = .ok a s' := by
-  rw [hc]
-  exact ht
-
-theorem nIfFalse {α : Type} {c : Bool} {t e : SolanaM α} {a : α} {s s' : SvmState}
-    (hc : c = false) (he : e s = .ok a s') : (if c then t else e) s = .ok a s' := by
-  rw [hc]
-  exact he
-
 theorem nStepErr {α β : Type} {m : SolanaM α} {k : α → SolanaM β}
     {a : α} {e : UInt64} {s s1 s2 : SvmState}
     (h1 : m s = .ok a s1) (h2 : k a s1 = .err e s2) : (m >>= k) s = .err e s2 := by

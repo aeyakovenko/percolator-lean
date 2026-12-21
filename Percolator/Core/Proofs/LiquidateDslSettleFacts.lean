@@ -239,7 +239,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
     (Leg.read t (legPtrAt p slotIdx)).cachedMm.toNat = liqLegMmNat M0 L0.side L0.rawBasis ∧
     (0 < sf →
       kSide < L0.entryK ∧
-      H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat < rawLoss ∧
+      0 < sfNat ∧
       (Market.read t m).buffer.toNat = M0.buffer.toNat - Nat.min sfNat M0.buffer.toNat ∧
       M0.insurance ≤ (Market.read t m).insurance ∧
       (M0.insFronted = 0 → (Market.read t m).insurance = M0.insurance) ∧
@@ -249,6 +249,11 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
     (L0.entryK ≤ kSide →
       sf = 0 ∧
       H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat ≤
+        (PortfolioHeader.read t p).capital.toNat +
+        (Leg.read t (legPtrAt p slotIdx)).lockedMm.toNat +
+        (Leg.read t (legPtrAt p slotIdx)).posPnl.toNat) ∧
+    (sf = 0 →
+      liqSettledEquityMinNat M0 H0 L0 ≤
         (PortfolioHeader.read t p).capital.toNat +
         (Leg.read t (legPtrAt p slotIdx)).lockedMm.toNat +
         (Leg.read t (legPtrAt p slotIdx)).posPnl.toNat) := by
@@ -441,7 +446,16 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
     exact ⟨hOth, hMm, fun hPos => absurd (hSf0 ▸ hPos) (by decide),
       fun _ => ⟨hSf0, by
         dsimp only [H0, L0] at hSum hPpGe
-        omega⟩⟩
+        omega⟩,
+      fun _ => by
+        unfold liqSettledEquityMinNat
+        have hNotLt : ¬ ((if (Leg.read s (legPtrAt p slotIdx)).side = SIDE_LONG then
+            (Market.read s m).kLong else (Market.read s m).kShort) <
+            (Leg.read s (legPtrAt p slotIdx)).entryK) :=
+          UInt64.not_lt.mpr (UInt64.le_of_lt (hKsEq ▸ hGain))
+        simp only [hNotLt, ↓reduceIte]
+        dsimp only [H0, L0] at hSum hPpGe
+        omega⟩
   · simp only [hGain, ↓reduceIte] at hSet
     by_cases hLoss : L0.entryK > kS
     · simp only [hLoss, ↓reduceIte] at hSet
@@ -515,67 +529,98 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
         · simp only [hSfPos, ↓reduceIte] at hSet
           exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2, rfl, rfl, hSp2Room, hSet⟩
       obtain ⟨sA, M2, cA, hM21, hM22, hM23, hM2Buf, hM2Ins, hSpA, hTail⟩ := hAfterSt
-      obtain ⟨hSfEq, hOth, hMm, _, hZ⟩ := hFinishWith cA
+      obtain ⟨hSfEq, hOth, hMm, hSum, hZ⟩ := hFinishWith cA
         ⟨by rw [hL1Eq], by rw [hL1Eq]⟩ ⟨hM21, hM22, hM23⟩ hSpA hTail
-      refine ⟨hOth, hMm, fun hPos => ?_, fun hLe => absurd hLoss (UInt64.not_lt.mpr (hKsEq ▸ hLe))⟩
-      dsimp only at hPp1Eq hSf1Eq hSfZ
-      have hSf1Pos : (0 : UInt64) < sf1 := hSfEq ▸ hPos
-      have hSf1Ne : sf1 ≠ 0 := UInt64.pos_iff_ne_zero.mp hSf1Pos
-      obtain ⟨hH1Z, hL1Z⟩ := hSfZ hSf1Ne
-      have hLossGt : H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat < loss.toNat := by
-        have hPos1 : 0 < sf1.toNat := UInt64.lt_iff_toNat_lt.mp hSf1Pos
-        rw [hSf1Eq] at hPos1
-        unfold minU at hPos1
-        grind
-      have hSf1NatEq : sf1.toNat = loss.toNat - (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat) := by
-        rw [hSf1Eq]
-        unfold minU
-        grind
-      have hPp1Z : pp1 = 0 := by
-        rw [hPp1Eq]
-        unfold minU
-        have hNotLt : ¬ (loss < L0.posPnl) := UInt64.not_lt.mpr (UInt64.le_iff_toNat_le.mpr (by omega))
-        simp [hNotLt]
       have hDenEq : (POS_SCALE * K_SCALE).toNat = POS_SCALE.toNat * K_SCALE.toNat := by decide
       have hLossMinEq : loss.toNat =
           Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
             (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) := by
         rw [hLossNat, hDenEq, ← liqCeilDivNat_eq_div_pos (by decide : 0 < POS_SCALE.toNat * K_SCALE.toNat)]
         exact Nat.min_comm _ _
-      have hLossLe : loss.toNat ≤
-          liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
-            (POS_SCALE.toNat * K_SCALE.toNat) := by
-        rw [hLossMinEq]
-        exact Nat.min_le_left _ _
-      obtain ⟨hCapT, hLkT, hPnlT, hBufT, hInsT⟩ := hZ ⟨hH1Z, hL1Z, hPp1Z⟩
-      have hBufPostNat : (Market.read t m).buffer.toNat =
-          M0.buffer.toNat - Nat.min (Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
+      refine ⟨hOth, hMm, fun hPos => ?_,
+        fun hLe => absurd hLoss (UInt64.not_lt.mpr (hKsEq ▸ hLe)),
+        fun hSf0 => ?_⟩
+      · dsimp only at hPp1Eq hSf1Eq hSfZ
+        have hSf1Pos : (0 : UInt64) < sf1 := hSfEq ▸ hPos
+        have hSf1Ne : sf1 ≠ 0 := UInt64.pos_iff_ne_zero.mp hSf1Pos
+        obtain ⟨hH1Z, hL1Z⟩ := hSfZ hSf1Ne
+        have hLossGt : H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat < loss.toNat := by
+          have hPos1 : 0 < sf1.toNat := UInt64.lt_iff_toNat_lt.mp hSf1Pos
+          rw [hSf1Eq] at hPos1
+          unfold minU at hPos1
+          grind
+        have hSf1NatEq : sf1.toNat = loss.toNat - (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat) := by
+          rw [hSf1Eq]
+          unfold minU
+          grind
+        have hPp1Z : pp1 = 0 := by
+          rw [hPp1Eq]
+          unfold minU
+          have hNotLt : ¬ (loss < L0.posPnl) := UInt64.not_lt.mpr (UInt64.le_iff_toNat_le.mpr (by omega))
+          simp [hNotLt]
+        obtain ⟨hCapT, hLkT, hPnlT, hBufT, hInsT⟩ := hZ ⟨hH1Z, hL1Z, hPp1Z⟩
+        have hBufPostNat : (Market.read t m).buffer.toNat =
+            M0.buffer.toNat - Nat.min (Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
+              (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) -
+              (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat)) M0.buffer.toNat := by
+          rw [hBufT, hM2Buf, hBufIns1.1]
+          have hLe : minU sf1 M0.buffer ≤ M0.buffer := by
+            unfold minU
+            split
+            · exact UInt64.le_of_lt ‹_›
+            · exact UInt64.le_refl _
+          rw [UInt64.toNat_sub_of_le _ _ hLe]
+          have hMinEq : (minU sf1 M0.buffer).toNat = Nat.min sf1.toNat M0.buffer.toNat := by
+            unfold minU
+            split
+            · rename_i hLt
+              exact (Nat.min_eq_left (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp hLt))).symm
+            · rename_i hNLt
+              exact (Nat.min_eq_right (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hNLt))).symm
+          rw [hMinEq, hSf1NatEq, hLossMinEq]
+        have hSfNatPos : 0 < Nat.min (liqCeilDivNat (L0.rawBasis.toNat * (L0.entryK - kS).toNat)
             (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1) -
-            (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat)) M0.buffer.toNat := by
-        rw [hBufT, hM2Buf, hBufIns1.1]
-        have hLe : minU sf1 M0.buffer ≤ M0.buffer := by
-          unfold minU
-          split
-          · exact UInt64.le_of_lt ‹_›
-          · exact UInt64.le_refl _
-        rw [UInt64.toNat_sub_of_le _ _ hLe]
-        have hMinEq : (minU sf1 M0.buffer).toNat = Nat.min sf1.toNat M0.buffer.toNat := by
-          unfold minU
-          split
-          · rename_i hLt
-            exact (Nat.min_eq_left (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp hLt))).symm
-          · rename_i hNLt
-            exact (Nat.min_eq_right (UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp hNLt))).symm
-        rw [hMinEq, hSf1NatEq, hLossMinEq]
-      exact ⟨hKsEq ▸ hLoss, Nat.lt_of_lt_of_le hLossGt (hKsEq ▸ hLossLe),
-        hKsEq ▸ hBufPostNat, hInsT.symm ▸ hM2Ins.symm ▸ hBufIns1.2.1,
-        fun hF0 => (hInsT.trans hM2Ins).trans (hBufIns1.2.2 hF0), hCapT, hLkT, hPnlT⟩
+            (H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat) := by
+          rw [← hLossMinEq]
+          omega
+        exact ⟨hKsEq ▸ hLoss, hKsEq ▸ hSfNatPos,
+          hKsEq ▸ hBufPostNat, hInsT.symm ▸ hM2Ins.symm ▸ hBufIns1.2.1,
+          fun hF0 => (hInsT.trans hM2Ins).trans (hBufIns1.2.2 hF0), hCapT, hLkT, hPnlT⟩
+      · dsimp only at hPp1Eq hSf1Eq
+        have hSf1Zero : sf1 = 0 := hSfEq ▸ hSf0
+        have hSumLoss : H1.capital.toNat + L1.lockedMm.toNat + pp1.toNat =
+            H0.capital.toNat + L0.lockedMm.toNat + L0.posPnl.toNat - loss.toNat := by
+          have hH1Cap := congrArg PortfolioHeader.capital hH1Eq
+          have hL1Lk := congrArg Leg.lockedMm hL1Eq
+          dsimp only at hH1Cap hL1Lk
+          have hSf1ZNat : sf1.toNat = 0 := by
+            rw [hSf1Zero]
+            rfl
+          rw [hSf1Eq] at hSf1ZNat
+          rw [hH1Cap, hL1Lk, hPp1Eq]
+          unfold minU at hSf1ZNat ⊢
+          grind
+        unfold liqSettledEquityMinNat
+        have hLtK : (if (Leg.read s (legPtrAt p slotIdx)).side = SIDE_LONG then
+            (Market.read s m).kLong else (Market.read s m).kShort) <
+            (Leg.read s (legPtrAt p slotIdx)).entryK := hKsEq ▸ hLoss
+        simp only [hLtK, ↓reduceIte]
+        rw [hSum, hSumLoss, ← hKsEq, hLossMinEq]
+        exact Nat.le_refl _
     · simp only [hLoss, ↓reduceIte] at hSet
       have c0 : Ctx s s d m p (legPtrAt p slotIdx) D0 M0 H0 L0 := Ctx.init
       obtain ⟨hSf0, hOth, hMm, hSum, _⟩ := hFinishWith c0 ⟨rfl, rfl⟩
         ⟨rfl, rfl, rfl⟩ (hSp.mono (by omega)) hSet
       exact ⟨hOth, hMm, fun hPos => absurd (hSf0 ▸ hPos) (by decide),
-        fun _ => ⟨hSf0, Nat.le_of_eq hSum.symm⟩⟩
+        fun _ => ⟨hSf0, Nat.le_of_eq hSum.symm⟩,
+        fun _ => by
+          unfold liqSettledEquityMinNat
+          have hNotLt : ¬ ((if (Leg.read s (legPtrAt p slotIdx)).side = SIDE_LONG then
+              (Market.read s m).kLong else (Market.read s m).kShort) <
+              (Leg.read s (legPtrAt p slotIdx)).entryK) :=
+            hKsEq ▸ hLoss
+          simp only [hNotLt, ↓reduceIte]
+          exact Nat.le_of_eq hSum.symm⟩
 
 end Percolator.Core.Proofs
 
