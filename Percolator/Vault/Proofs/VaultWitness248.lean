@@ -27,7 +27,8 @@ open LeanSVM.Verify.ExitViewAuto LeanSVM.Verify.TxForward LeanSVM.Verify.TxCommi
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Verify.TxCpiFrameAuto LeanSVM.Verify.SvmPeel
 open LeanSVM.Verify.LinkedCpiAuto LeanSVM.Verify.Token2022Cpi LeanSVM.Verify.CalleeLinkDepth
 open LeanSVM.Verify.HandlerContract.StrictInput
-open Percolator Percolator.PercolatorVault Percolator.Core Percolator.Vault.Audit Percolator.Vault.Abi
+open Percolator Percolator.PercolatorVault Percolator.Core Percolator.Vault.Audit
+open Percolator.Vault.CrossAudit Percolator.Vault.Abi
 open Percolator.Vault.Proofs.Cpi
 open Percolator.Verify Percolator.Verify.PromiseVaultPayFwd
 open Percolator.Verify.PromiseCoreDebitFwd

@@ -289,10 +289,10 @@ theorem depositVaultRejectsUnsignedOrZeroNV_proved : DepositVaultRejectsUnsigned
 
 /-! ### 3. Master Half 2a & Combined Bundles + Full Namespace Hygiene/Axiom Audit -/
 
-/-- Complete Half 2a `PercolatorVault` bundle: Ops 2, 3, 9 universal promises + 6 paired NV
-    witnesses + all 5 `#248` concrete real-CPI witnesses (full-burn pay>0, full-burn pay=0,
-    partial pay=0, matured queued flat exit, and 4-step open-leg delayed exit with real Core
-    Op 10 `RefreshLeg`). -/
+/-- Complete standalone Half 2a `PercolatorVault` bundle: Ops 2, 3, 9 universal promises +
+    6 paired NV witnesses + standalone `#248` zero-CPI witnesses (full-burn pay=0, partial pay=0).
+    Cross-program Core-linked witnesses & universal forward exit-liveness promises are bundled in
+    `Percolator.Vault.Proofs.ExitFwdNV.vaultCrossAudit_complete : VaultCrossAuditPromises`. -/
 theorem vaultCpi2a_complete : VaultCpi2aPromises :=
   ⟨withdrawVaultSafetyAndExitGate_proved,
    withdrawVaultRejectsUnauthorizedOrUnmatured_proved,
@@ -306,9 +306,6 @@ theorem vaultCpi2a_complete : VaultCpi2aPromises :=
    settleMaturedWithdrawRejectsPrematureOrSpoofedNV_proved,
    depositVaultSafetyAndAuthNV_proved,
    depositVaultRejectsUnsignedOrZeroNV_proved,
-   delayedExitOpenLegWithRefreshNV_proved,
-   maturedQueuedExitFlatNV_proved,
-   withdrawVaultFullBurnPayPosNV_proved,
    withdrawVaultFullBurnPayZeroNV_proved,
    withdrawVaultPartialPayZeroNV_proved⟩
 

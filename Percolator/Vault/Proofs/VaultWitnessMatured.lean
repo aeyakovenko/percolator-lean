@@ -27,7 +27,7 @@ open LeanSVM.Verify.ExitViewAuto (Funded)
 open scoped LeanSVM.Verify.ExitViewAuto
 open Percolator Percolator.PercolatorVault Percolator.Core.Kernels Percolator.Core.Kernels.Specs
 open Percolator.Core.TradeAndLiqOps
-open Percolator.Vault.Audit Percolator.Vault.Proofs.Witness248
+open Percolator.Vault.Audit Percolator.Vault.CrossAudit Percolator.Vault.Proofs.Witness248
 open Percolator.Verify
 open Percolator.Verify.PromiseVaultPayFwd
 open Percolator.Verify.PromiseVaultDelayedExitFwd

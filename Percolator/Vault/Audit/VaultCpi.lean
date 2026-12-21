@@ -1,25 +1,26 @@
 import Percolator.Vault.Audit.Vault
-import Percolator.Core.Dispatch
 
 /-!
 # Percolator.Vault.Audit.VaultCpi
 
-User-facing audit promises stated directly over the REAL compiled
-`Percolator.PercolatorVault.dispatch` (and REAL `Percolator.Core.dispatch` for the
-`#248` open-leg `RefreshLeg` crank) for the Half 2 CPI opcodes (`Op 2 DepositVault`,
-`Op 3 WithdrawVault`, `Op 9 SettleMaturedWithdrawVault`, plus `#248` full-burn / pay=0 /
-matured queued / open-leg delayed exit closure), paired 1-to-1 with concrete
-outer-existential (`∃`) non-vacuity witnesses.
+Standalone user-facing audit promises stated directly over the REAL compiled
+`Percolator.PercolatorVault.dispatch` for the Half 2 CPI opcodes (`Op 2 DepositVault`,
+`Op 3 WithdrawVault`, `Op 9 SettleMaturedWithdrawVault`, plus standalone zero-CPI `#248`
+full-burn & partial `pay = 0` witnesses), paired 1-to-1 with concrete outer-existential (`∃`)
+non-vacuity witnesses.
 
-ZERO imports from `Verify/`, `Proofs/`, `CPI`, or `QueryByte`.
+Cross-program (`PercolatorVault × PercolatorCore × SPL Token`) forward exit-liveness theorems
+and multi-program witnesses live in `Percolator/Vault/CrossAudit.lean` so `Percolator/Vault/Audit/`
+has **ZERO** direct or transitive import of `Percolator.Core` (Issue `#247` / `#253`).
+
+ZERO imports from `Verify/`, `Proofs/`, `CPI`, `QueryByte`, or `Percolator.Core`.
 
 ## Named Trust Assumptions
 - **`ClockSysvar`:** The Solana runtime Clock sysvar supplies the transaction slot `c.slot`.
-- **`CoreAndSplCpi`:** Ops 2, 3, 9 invoke Core (`Percolator.Core.dispatch`) and SPL Token
-  via Agave CPI. Backward pre-CPI isolation/rejection promises quantify over ANY
-  `cpiH : VerifyCpiHandler`, while forward `#248` settlement witnesses instantiate the concrete
-  linked `Percolator.Core.dispatch` + classic SPL Token (`defaultCpiHandler`) CPI handler
-  (`coreSplCpiHandler`).
+- **`CoreAndSplCpi`:** Ops 2, 3, 9 invoke Core and SPL Token via Agave CPI. Backward pre-CPI
+  isolation/rejection promises here quantify over ANY `cpiH : VerifyCpiHandler`, while concrete linked
+  `Percolator.Core.dispatch` + classic SPL Token forward settlement promises & witnesses are
+  audited in `Percolator/Vault/CrossAudit.lean`.
 -/
 namespace Percolator.Vault.Audit
 
@@ -27,10 +28,10 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract
 open Percolator Percolator.PercolatorVault
 
-/-! ### Direct Execution Wrappers (REAL `PercolatorVault.dispatch` & `Core.dispatch`) -/
+/-! ### Direct Execution Wrappers (REAL `PercolatorVault.dispatch`) -/
 
 /-- Execute REAL `Percolator.PercolatorVault.dispatch` with an explicit CPI handler
-    and linked-callee allowlist (used for real Core + SPL Token CPI settlement). -/
+    and linked-callee allowlist. -/
 abbrev vaultDispatchFull (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
     (sg : List Pubkey) (ix : ByteArray) (cpiH : VerifyCpiHandler)
     (linked : List (List UInt8)) : SvmStep Unit :=
@@ -52,37 +53,6 @@ abbrev vaultFullOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
     (sg : List Pubkey) (ix : ByteArray) (cpiH : VerifyCpiHandler)
     (linked : List (List UInt8)) : Bool :=
   Contract.succeeded (vaultDispatchFull c pid ms sg ix cpiH linked)
-
-/-- Concrete Agave multi-program CPI handler linking `corePid` directly to the REAL compiled
-    `Percolator.Core.dispatch` (depth budget 2: Vault -> Core -> SPL Token) with
-    `defaultCpiHandler` for classic SPL Token v1 & System Program CPIs and caller `pid` on
-    the Agave instruction stack. -/
-abbrev coreSplCpiHandler (corePid pid : Pubkey) : VerifyCpiHandler :=
-  CalleeLinkDepth.depthCpiHandler
-    (fun k => if k == corePid then some Percolator.Core.dispatch else none)
-    2 defaultCpiHandler [pid] [pubkeyToBytes corePid]
-
-/-- Post-transaction `Chain` under REAL `Percolator.PercolatorVault.dispatch` linked directly
-    to REAL `Percolator.Core.dispatch` + classic SPL Token (`defaultCpiHandler`). -/
-abbrev runVaultCoreSpl (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta)
-    (sg : List Pubkey) (ix : ByteArray) : Chain :=
-  runVaultFull c pid ms sg ix (coreSplCpiHandler corePid pid) [pubkeyToBytes corePid]
-
-/-- Whether REAL `Percolator.PercolatorVault.dispatch` succeeded when linked directly to REAL
-    `Percolator.Core.dispatch` + classic SPL Token (`defaultCpiHandler`). -/
-abbrev vaultCoreSplOk (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta)
-    (sg : List Pubkey) (ix : ByteArray) : Bool :=
-  vaultFullOk c pid ms sg ix (coreSplCpiHandler corePid pid) [pubkeyToBytes corePid]
-
-/-- Execute REAL `Percolator.Core.dispatch` on a serialized Solana transaction. -/
-abbrev runCore (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta)
-    (sg : List Pubkey) (ix : ByteArray) : Chain :=
-  executeChainTxn c corePid Percolator.Core.dispatch ms sg ix
-
-/-- Whether REAL `Percolator.Core.dispatch` succeeded on a serialized Solana transaction. -/
-abbrev coreOk (c : Chain) (corePid : Pubkey) (ms : List TxAccMeta)
-    (sg : List Pubkey) (ix : ByteArray) : Bool :=
-  Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix corePid))
 
 /-! ### Additional Byte-Decoded Views (`Vault` config, `SPL Token`, `Leg`) -/
 
@@ -249,100 +219,7 @@ def WithdrawVaultRejectsUnauthorizedOrUnmatured : Prop :=
     (∃ e t, vaultDispatchWith c pid ms sg ix cpiH = .err e t ∧ t.cpiTrace = []) ∧
     vaultOk c pid ms sg ix = false ∧ (runVault c pid ms sg ix).accts = c.accts
 
-/-! ### Promise 10 (`#248`): Full-Burn (pay>0 & pay=0), Partial Pay=0, Matured & Open-Leg Delayed Exits -/
-
-/-- **Issue #248(a) & #248(b) — End-to-End Delayed Exit with Open Leg & Core `RefreshLeg` Crank:**
-    On a concrete open-leg vault (`L.active = 1`, `L.side ≠ SIDE_FLAT`, `totalIm > 0`, live expo `-8`
-    pinned Pyth V2 feed) with `withdrawDelaySlots > 0`:
-    1. Op 5 (`RequestWithdrawVault`) succeeds at `slot0`, queuing `reqShares` with
-       `unlockSlot = slot0 + delay > slot0`.
-    2. After advancing the slot to `slot1 = slot0 + delay` (updating ONLY the market oracle at
-       `slot1`, leaving every non-market account unchanged),
-    3. REAL Core `Op 10 RefreshLeg` (`Percolator.Core.dispatch`) refreshes `L0.lastRefreshSlot := slot1`
-       while preserving legs `1..7` and every account outside `{dex, mkt, pfl}`.
-    4. REAL `Percolator.PercolatorVault.dispatch` Op 3 (`WithdrawVault`), linked directly to REAL
-       `Percolator.Core.dispatch` + classic SPL Token (`coreSplCpiHandler`), settles the matured
-       queued exit (`Or.inr` branch: `0 < pending`, `burn ≤ pending`, `unlockSlot ≤ slot1`) with
-       `pay > 0`, satisfying `WithdrawPayEffects`. -/
-def DelayedExitOpenLegWithRefreshNV : Prop :=
-  ∃ c0 c1 c2 pid corePid vault receipt owner destTok dex pfl auth mint dexVault tokProg
-      mkt ammCtx feed reqShares burn pay,
-    let reqMs := requestWithdrawMetas vault receipt owner pfl corePid [mkt]
-    let reqIx := requestWithdrawIx reqShares
-    let refMs := coreRefreshLegMetas dex mkt pfl
-    let wMs := withdrawVaultMetas vault receipt owner destTok dex pfl auth mint dexVault
-      tokProg corePid [mkt, ammCtx, feed]
-    let wIx := withdrawVaultIx burn
-    let v0 := readVault (c0.acctOrEmpty vault).data
-    let L0 := readLegAt (c0.acctOrEmpty pfl).data 0
-    -- Open leg & nonzero withdrawal delay
-    0 < v0.withdrawDelaySlots ∧
-    L0.active ≠ 0 ∧ L0.side ≠ SIDE_FLAT ∧ 0 < L0.rawBasis ∧
-    0 < (PortfolioHeader.readBytes (c0.acctOrEmpty pfl).data).totalIm ∧
-    -- Step 1: Op 5 RequestWithdrawVault at slot0
-    vaultOk c0 pid reqMs [owner] reqIx = true ∧
-    let cReq := runVault c0 pid reqMs [owner] reqIx
-    (readReceipt (cReq.acctOrEmpty receipt).data).pendingWithdrawShares = reqShares ∧
-    (readReceipt (cReq.acctOrEmpty receipt).data).withdrawUnlockSlot = c0.slot + v0.withdrawDelaySlots ∧
-    -- Step 2: Slot advances to unlockSlot (updating only market oracle), all other accounts unchanged
-    c1.slot = c0.slot + v0.withdrawDelaySlots ∧
-    c0.slot < c1.slot ∧
-    (∀ k, k ≠ mkt → c1.accts k = cReq.accts k) ∧
-    -- Step 3: REAL Core Op 10 RefreshLeg at c1.slot refreshes L0.lastRefreshSlot := c1.slot,
-    --         preserving legs 1..7 and every account outside {dex, mkt, pfl}
-    coreOk c1 corePid refMs [] coreRefreshLegIx = true ∧
-    c2 = runCore c1 corePid refMs [] coreRefreshLegIx ∧
-    (readLegAt (c2.acctOrEmpty pfl).data 0).lastRefreshSlot = c1.slot ∧
-    (∀ j, 1 ≤ j → j < MAX_LEGS.toNat →
-      readLegAt (c2.acctOrEmpty pfl).data j = readLegAt (c1.acctOrEmpty pfl).data j) ∧
-    (∀ k, k ≠ dex → k ≠ mkt → k ≠ pfl → c2.accts k = c1.accts k) ∧
-    -- Step 4: REAL Op 3 WithdrawVault linked to REAL Core.dispatch + SPL Token settles with pay > 0
-    0 < pay ∧
-    vaultCoreSplOk c2 pid corePid wMs [owner] wIx = true ∧
-    WithdrawPayEffects c2 (runVaultCoreSpl c2 pid corePid wMs [owner] wIx)
-      vault receipt owner destTok dex pfl dexVault burn pay false
-
-/-- **Issue #248(b) — Matured Queued Exit (`delay > 0`, `Or.inr` branch) on Flat Vault NV:**
-    Instantiates Op 5 (`RequestWithdrawVault`, `delay > 0`) -> slot advance -> matured `Or.inr`
-    Op 3 (`WithdrawVault`) settling `pay > 0` on REAL `PercolatorVault.dispatch` linked directly
-    to REAL `Percolator.Core.dispatch` + classic SPL Token (`coreSplCpiHandler`). -/
-def MaturedQueuedExitFlatNV : Prop :=
-  ∃ c0 c1 pid corePid vault receipt owner destTok dex pfl auth mint dexVault tokProg
-      reqShares burn pay,
-    let reqMs := requestWithdrawMetas vault receipt owner pfl corePid
-    let reqIx := requestWithdrawIx reqShares
-    let wMs := withdrawVaultMetas vault receipt owner destTok dex pfl auth mint dexVault
-      tokProg corePid
-    let wIx := withdrawVaultIx burn
-    let v0 := readVault (c0.acctOrEmpty vault).data
-    0 < v0.withdrawDelaySlots ∧
-    vaultOk c0 pid reqMs [owner] reqIx = true ∧
-    let cReq := runVault c0 pid reqMs [owner] reqIx
-    c1 = { cReq with slot := c0.slot + v0.withdrawDelaySlots } ∧
-    c0.slot < c1.slot ∧
-    0 < (readReceipt (c1.acctOrEmpty receipt).data).pendingWithdrawShares ∧
-    (readReceipt (c1.acctOrEmpty receipt).data).withdrawUnlockSlot ≤ c1.slot ∧
-    0 < pay ∧
-    vaultCoreSplOk c1 pid corePid wMs [owner] wIx = true ∧
-    WithdrawPayEffects c1 (runVaultCoreSpl c1 pid corePid wMs [owner] wIx)
-      vault receipt owner destTok dex pfl dexVault burn pay false
-
-/-- **Issue #248(b) — Full-Burn Positive-Payout Settlement (`burn = shares`, `pay > 0`) NV:**
-    Instantiates full-burn Op 3 (`burn = receipt.shares`, `pay > 0`) on REAL
-    `PercolatorVault.dispatch` linked directly to REAL `Percolator.Core.dispatch` + classic SPL
-    Token (`coreSplCpiHandler`): closes & reaps `receipt`, refunds rent to `owner`, debits
-    vault/Core/dexVault, credits `destTok`, and preserves all non-target accounts. -/
-def WithdrawVaultFullBurnPayPosNV : Prop :=
-  ∃ c pid corePid vault receipt owner destTok dex pfl auth mint dexVault tokProg burn pay,
-    let wMs := withdrawVaultMetas vault receipt owner destTok dex pfl auth mint dexVault
-      tokProg corePid
-    let wIx := withdrawVaultIx burn
-    burn = (readReceipt (c.acctOrEmpty receipt).data).shares ∧
-    0 < burn ∧ 0 < pay ∧
-    0 < (c.acctOrEmpty receipt).lamports ∧
-    vaultCoreSplOk c pid corePid wMs [owner] wIx = true ∧
-    WithdrawPayEffects c (runVaultCoreSpl c pid corePid wMs [owner] wIx)
-      vault receipt owner destTok dex pfl dexVault burn pay true
+/-! ### Promise 10 (`#248`): Standalone Zero-CPI Settlement Witnesses (`pay = 0`, Full & Partial Burn) -/
 
 /-- **Issue #248(b) — Full-Burn Zero-Payout Settlement (`burn = shares`, `pay = 0`) NV:**
     Instantiates full-burn Op 3 (`burn = receipt.shares`, `pay = 0`) directly on REAL
@@ -565,7 +442,7 @@ def DepositVaultRejectsUnsignedOrZeroNV : Prop :=
     vaultOk c pid ms [] ix = false ∧ (runVault c pid ms [] ix).accts = c.accts ∧
     vaultDispatchWith c pid ms [depositor] ix cpiH = .ok () post
 
-/-! ### Half 2a Bundle (Ops 2, 3, 9 + Complete `#248` Closure) -/
+/-! ### Standalone Half 2a Bundle (Ops 2, 3, 9 + Standalone `#248` Zero-CPI Witnesses) -/
 
 def VaultCpi2aPromises : Prop :=
   WithdrawVaultSafetyAndExitGate ∧ WithdrawVaultRejectsUnauthorizedOrUnmatured ∧
@@ -574,8 +451,6 @@ def VaultCpi2aPromises : Prop :=
   WithdrawVaultSafetyAndExitGateNV ∧ WithdrawVaultRejectsUnauthorizedOrUnmaturedNV ∧
   SettleMaturedWithdrawGuardNV ∧ SettleMaturedWithdrawRejectsPrematureOrSpoofedNV ∧
   DepositVaultSafetyAndAuthNV ∧ DepositVaultRejectsUnsignedOrZeroNV ∧
-  DelayedExitOpenLegWithRefreshNV ∧ MaturedQueuedExitFlatNV ∧
-  WithdrawVaultFullBurnPayPosNV ∧ WithdrawVaultFullBurnPayZeroNV ∧
-  WithdrawVaultPartialPayZeroNV
+  WithdrawVaultFullBurnPayZeroNV ∧ WithdrawVaultPartialPayZeroNV
 
 end Percolator.Vault.Audit

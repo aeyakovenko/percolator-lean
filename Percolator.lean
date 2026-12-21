@@ -13,8 +13,10 @@ import Percolator.GovernanceModule
 import Percolator.IncentivesModule
 import Percolator.Core.Check
 import Percolator.Vault.Audit.VaultAll
+import Percolator.Vault.CrossAudit
 import Percolator.Vault.Abi.Vault
 import Percolator.Vault.Proofs.VaultWitnessOp29
+import Percolator.Vault.Proofs.VaultExitFwdNV
 import Percolator.Reward.Audit.Reward
 import Percolator.Reward.Abi.Reward
 import Percolator.Reward.Proofs.Reward

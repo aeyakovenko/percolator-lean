@@ -4,16 +4,17 @@ import Percolator.Vault.Audit.VaultCpi
 /-!
 # Percolator.Vault.Audit.VaultAll
 
-Combined user-facing audit surface for `PercolatorVault`:
+Standalone user-facing audit surface for `PercolatorVault` (ZERO `Percolator.Core` imports):
 - Half 1 (`VaultPromises`): Ops 5, 6, 7, 8 (`RequestWithdrawVault`, `CancelWithdrawVault`,
   `RequestVaultAmmExit`, `CancelVaultAmmExit`) + 8 paired NV witnesses.
 - Half 2a (`VaultCpi2aPromises`): Ops 2, 3, 9 (`DepositVault`, `WithdrawVault`,
-  `SettleMaturedWithdrawVault`) + 6 paired NV witnesses + complete `#248` closure
-  (`DelayedExitOpenLegWithRefreshNV`, `MaturedQueuedExitFlatNV`,
-   `WithdrawVaultFullBurnPayPosNV`, `WithdrawVaultFullBurnPayZeroNV`,
-   `WithdrawVaultPartialPayZeroNV`).
+  `SettleMaturedWithdrawVault`) + 6 paired NV witnesses + standalone `#248` zero-CPI
+  witnesses (`WithdrawVaultFullBurnPayZeroNV`, `WithdrawVaultPartialPayZeroNV`).
 
-ZERO imports from `Verify/`, `Proofs/`, `CPI`, or `QueryByte`.
+Cross-program (`PercolatorVault × PercolatorCore × SPL Token`) forward exit-liveness theorems
+and linked-Core witnesses live separately in `Percolator/Vault/CrossAudit.lean`.
+
+ZERO imports from `Verify/`, `Proofs/`, `CPI`, `QueryByte`, or `Percolator.Core`.
 -/
 namespace Percolator.Vault.Audit
 

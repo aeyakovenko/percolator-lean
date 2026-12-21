@@ -1,4 +1,4 @@
-import Percolator.Vault.Audit.VaultCpi
+import Percolator.Vault.CrossAudit
 import LeanSVM.Verify.WitnessAuto
 
 /-!
