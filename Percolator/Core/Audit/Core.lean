@@ -6,6 +6,7 @@ import Percolator.Core.Audit.AdminAndOracle
 import Percolator.Core.Audit.WindDown
 import Percolator.Core.Audit.TradeAndLiq
 import Percolator.Core.Audit.LiquidateDsl
+import Percolator.Core.Audit.Ledger
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -59,7 +60,8 @@ def SetMatcherOwnerOnly : Prop :=
     coreOk c pid ms [ownerKey] ix = true ∧
     (∃ a', (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
       PortfolioHeader.readBytes a'.data = { PortfolioHeader.readBytes a.data with matcherCtx := matcherKey } ∧
-      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data)) ∧
+      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) ∧
+    (∀ k, k ≠ pflKey → (runCore c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
   (∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher → coreOk c pid ms sg ix = true →
     ∃ pfl owner a', ms[0]? = some pfl ∧ ms[1]? = some owner ∧
@@ -68,7 +70,9 @@ def SetMatcherOwnerOnly : Prop :=
       PortfolioHeader.readBytes a'.data =
         { PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data with
           matcherCtx := (ms[2]?.map TxAccMeta.key).getD Pubkey.zero } ∧
-      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data)
+      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data ∧
+      (∀ k, k ≠ pfl.key → (c.accts k = none → metaIsWritable ms k = false) →
+        (runCore c pid ms sg ix).accts k = c.accts k))
 
 def SetMatcherRejectsUnsigned : Prop :=
   ∀ c pid pfl owner rest sg ix, let ms := pfl :: owner :: rest
@@ -127,6 +131,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   TradeAuthSolvencyAndFrame ∧ TradeRejectsUnsignedOrAliased ∧
   TradeWithMatcherAuthSolvencyAndFrame ∧ TradeWithMatcherRejectsUnsignedOrBadMatcher ∧
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧ LiquidateRejectsInvalid ∧
+  CoreBucketVaultLedger ∧ PflMarginHeaderLedger ∧
   StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositCollateralBooksAndOwnerNV ∧ DepositCollateralRejectsUnsignedNV ∧
@@ -146,6 +151,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   RefreshLegSafetyAndFrameNV ∧ RefreshLegRejectsResolvedNV ∧
   TradeAuthSolvencyAndFrameNV ∧ TradeRejectsUnsignedOrAliasedNV ∧
   TradeWithMatcherAuthSolvencyAndFrameNV ∧ TradeWithMatcherRejectsUnsignedOrBadMatcherNV ∧
-  LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧ LiquidateRejectsInvalidNV
+  LiquidateMode0BankruptcySafetyNV ∧ LiquidateMode1TakeoverAndPartialNV ∧ LiquidateRejectsInvalidNV ∧
+  CoreBucketVaultLedgerNV ∧ PflMarginHeaderLedgerNV
 
 end Percolator.Core.Audit

@@ -947,5 +947,20 @@ theorem core_compiled_trace_withdraw_im_concrete_witness :
     TypedChainTrace.refl (w := concreteTypedWorld) openChain, openChain_inv, open_localSetup, open_vaultLive,
     by decide, by decide, hOk, hMs, hLk, by decide +kernel, hIm, hMm, hLkMm, hFz, hEach, hBound⟩
 
+/-- Public concrete active-1-leg Op 7 witness bundle reused by C14 `PflMarginHeaderLedgerNV`. -/
+theorem openWithdraw_ledger_facts :
+    let c := WitnessAuto.mkChain 1 Core.Abi.openWithdrawAccts
+    let ms := Impl.withdrawMetas witDex7 witPfl7 witOwner7 witDest7 witMint7 witVault7 splTokenProgId [witMkt7]
+    let ix := withdrawIx 40_000
+    concreteTypedWorld.Inv c ∧
+    LocalTxSetup c ms [witOwner7] ix witPid7 ∧
+    VaultLive c ms ∧
+    coreOk c witPid7 ms [witOwner7] ix = true ∧
+    c.accts witPfl7 = some Core.Abi.openPflAcct := by
+  refine ⟨openChain_inv, open_localSetup, open_vaultLive, ?_, open_lookups.2.1⟩
+  obtain ⟨t, hEq⟩ := open_dispatch_ok
+  change coreOk openChain witPid7 openMetas [witOwner7] (withdrawIx 40_000) = true
+  unfold coreOk Contract.succeeded
+  rw [hEq]
 
 end Percolator.Core.Proofs

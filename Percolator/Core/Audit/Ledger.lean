@@ -16,8 +16,8 @@ Canonical chain-level Core audit ledgers directly over REAL compiled `Percolator
   with `activeLegCount = 0` and `legCount = 0`, and preserved across ALL 21 live Core opcodes (plus
   Op 23 `TradeWithMatcher` under arbitrary external matcher CPI handler `hCpi`).
 
-Note on `PortfolioHeader.legCount`: `InitPortfolio` zeroes `legCount` (`0`) alongside `activeLegCount = 0`;
-live leg operations scan the 8 fixed slots directly via `leg.active` without mutating `legCount`.
+Note on `PortfolioHeader.legCount`: `InitPortfolio` zeroes `legCount` (`0`) alongside `activeLegCount = 0`.
+Live leg operations scan the 8 fixed slots directly via `leg.active` without mutating `legCount`.
 
 ## Named Trust Assumptions
 - **`VaultPdaScoped`:** The DEX vault key is an off-curve PDA derived from `(TAG_DEX_VAULT, dexKey,
@@ -37,7 +37,7 @@ def dexVaultSeeds (dexKey : Pubkey) (bump : UInt8) : List UInt8 :=
 
 /-- Scoped off-curve PDA derivation and single-tx slot-0 non-collision for a DEX vault. -/
 def vaultPdaScoped (pid dexKey vaultKey : Pubkey) (vaultBump : UInt8) (ms : List TxAccMeta) : Prop :=
-  ed25519IsOffCurve vaultKey = true ∧
+  LeanSVM.Ed25519.isOffCurveBytes (pubkeyToBytes vaultKey) = true ∧
   pdaDerive (dexVaultSeeds dexKey vaultBump) (pubkeyToBytes pid) = pubkeyToBytes vaultKey ∧
   (∀ b : UInt8, pdaDerive (dexVaultSeeds dexKey b) (pubkeyToBytes pid) = pubkeyToBytes vaultKey →
     b = vaultBump) ∧

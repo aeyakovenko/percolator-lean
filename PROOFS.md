@@ -1390,8 +1390,8 @@ instantiated internally).
 collateral mint has no freeze authority and is either a base 82-byte mint or carries none of the 13 denied
 extensions; KYC mode permits a freeze authority and certain extensions and is outside this theorem
 ([`collateral_mint_custody_safe`](Percolator/Verify/PromiseToken2022Trace.lean#L79)). The two `TransferChecked` helpers
-commit the exact debit, credit and sum for distinct non-duplicate source/destination slots (`src ≠ dst`, from which
-`b.key src ≠ b.key dst` is derived via `nd`)
+commit the exact debit, credit and sum for distinct non-duplicate source/destination slots (`src ≠ dst`, with
+`hSrcDst : b.key src ≠ b.key dst` derived automatically from `nd + src ≠ dst`)
 ([`tokenTransferChecked_token2022_exact_delta`](Percolator/Verify/PromiseToken2022Trace.lean#L128),
 [`tokenTransferCheckedSigned_token2022_exact_delta`](Percolator/Verify/PromiseToken2022Trace.lean#L134)).
 [`Token2022Trace`](Percolator/Verify/PromiseToken2022Trace.lean#L173) embeds in the compiled `ProgramAgaveTrace`

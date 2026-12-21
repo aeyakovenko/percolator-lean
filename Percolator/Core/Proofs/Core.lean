@@ -8,6 +8,7 @@ import Percolator.Core.Proofs.AdminAndOracle
 import Percolator.Core.Proofs.WindDown
 import Percolator.Core.Proofs.TradeAndLiq
 import Percolator.Core.Proofs.LiquidateDslNV
+import Percolator.Core.Proofs.Ledger
 import Percolator.Verify.RefineWindDown
 import Percolator.Verify.AbstractSimpleSpecs
 import LeanSVM.Verify.WitnessAuto
@@ -385,7 +386,9 @@ theorem setMatcher_backward_proved :
         PortfolioHeader.readBytes a'.data =
           { PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data with
             matcherCtx := (ms[2]?.map TxAccMeta.key).getD Pubkey.zero } ∧
-        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data := by
+        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data ∧
+        (∀ k, k ≠ pfl.key → (c.accts k = none → metaIsWritable ms k = false) →
+          (runCore c pid ms sg ix).accts k = c.accts k) := by
   intro c pid ms sg ix S hLive hIx hOp hOk
   cases hRun : Core.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
   | err e t =>
@@ -395,7 +398,7 @@ theorem setMatcher_backward_proved :
     have hRunH : Core.SimpleOps.handleSetPortfolioMatcher ACC_MEM_LO S.slots.sPre = .ok () t :=
       (dispatch_op22 S hIx hOp).symm.trans hRun
     have hFund : ExistingFunded c ms := fun k hw a ha => hLive k hw a ha
-    obtain ⟨b, old, hOld, hOwn, hSig, a', hFound, _, _, hHdr, hSlots, _⟩ :=
+    obtain ⟨b, old, hOld, hOwn, hSig, a', hFound, _, _, hHdr, hSlots, hFr⟩ :=
       (Percolator.Verify.AbstractSimpleSpecs.setPortfolioMatcher_effect S.bounds hFund hRunH).1
     have hLen : 2 ≤ ms.length := b.tx.hLen
     have hk0 : (ms[0]'(by omega)).key = b.pflKey := rfl
@@ -404,13 +407,16 @@ theorem setMatcher_backward_proved :
       simp [runCore, executeChainTxn, hRun]
     refine ⟨ms[0]'(by omega), ms[1]'(by omega), a',
       List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-      ?_, hSig, hExec ▸ hk0 ▸ hFound, ?_, ?_⟩
+      ?_, hSig, hExec ▸ hk0 ▸ hFound, ?_, ?_, ?_⟩
     · rw [hk0, hk1, acctOrEmpty_of_lookup hOld]
       exact hOwn
     · rw [hk0, acctOrEmpty_of_lookup hOld]
       exact hHdr
     · rw [hk0, acctOrEmpty_of_lookup hOld]
       exact hSlots
+    · intro k hne hNone
+      rw [hExec]
+      exact hFr k (hk0 ▸ hne) hNone
 
 /-- Forward execution of Op 22 (`handleSetPortfolioMatcher`) on 3 accounts `[pfl, owner, matcher]`. -/
 theorem setMatcher_forward_proved :
@@ -426,7 +432,8 @@ theorem setMatcher_forward_proved :
       (∃ a', (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
         PortfolioHeader.readBytes a'.data =
           { PortfolioHeader.readBytes a.data with matcherCtx := matcherKey } ∧
-        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) := by
+        portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) ∧
+      (∀ k, k ≠ pflKey → (runCore c pid ms [ownerKey] ix).accts k = c.accts k) := by
   intro c pid pflKey ownerKey matcherKey ix a ms S hIx hOp ha hOwn hLam hSz hMag hPflOwn
   have hLen3 : 3 ≤ ms.length := by simp [ms, bindMatcherMetas]
   have hRef := setMatcher_bind_handler_refines_dispatch S hLen3 ⟨hIx, hOp⟩
@@ -458,14 +465,17 @@ theorem setMatcher_forward_proved :
     subst hEqK
     cases ha.symm.trans hak
     exact hLam
-  obtain ⟨pfl, owner, a', hp0, _, _, _, hFound, hHdr, hSlots⟩ :=
+  obtain ⟨pfl, owner, a', hp0, _, _, _, hFound, hHdr, hSlots, hFr⟩ :=
     setMatcher_backward_proved c pid ms [ownerKey] ix S hLive hIx hOp hOk
   have hpKey : pfl.key = pflKey := by
     simp [ms, bindMatcherMetas] at hp0
     rw [← hp0]
-  rw [hpKey] at hFound hHdr hSlots
+  rw [hpKey] at hFound hHdr hSlots hFr
   rw [hLook] at hHdr hSlots
-  exact ⟨hOk, ⟨a', hFound, by simpa [ms, bindMatcherMetas] using hHdr, hSlots⟩⟩
+  refine ⟨hOk, ⟨a', hFound, by simpa [ms, bindMatcherMetas] using hHdr, hSlots⟩, ?_⟩
+  intro k hne
+  exact hFr k hne fun _ => by
+    simp [ms, bindMatcherMetas, metaIsWritable, Ne.symm hne]
 
 theorem setMatcherOwnerOnly_proved : SetMatcherOwnerOnly :=
   ⟨fun _ _ _ _ _ hLen _ S hIx hOp => setMatcher_bind_handler_refines_dispatch S hLen ⟨hIx, hOp⟩,
@@ -553,7 +563,7 @@ theorem setMatcherOwnerOnlyNV_proved : SetMatcherOwnerOnlyNV := by
   obtain ⟨hSz, hMag, hOwn, hNe⟩ := witPfl_props
   have hS := witPfl_localSetup [witOwnerKey]
   have ha := witPfl_lookup
-  obtain ⟨hOk, ⟨a', hFound, hRead, _⟩⟩ := setMatcher_forward_proved
+  obtain ⟨hOk, ⟨a', hFound, hRead, _⟩, _⟩ := setMatcher_forward_proved
     witPflChain witPid witPflKey witOwnerKey witMatcherKey ⟨#[IxOp.setPortfolioMatcher]⟩ witPflAcct
     hS (by decide) rfl ha rfl (by decide) hSz hMag hOwn
   exact ⟨witPflChain, witPid, witPflKey, witOwnerKey, witMatcherKey,
@@ -598,6 +608,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    p16, p16r, p13, p13r, p17, p17r,
    p10, p10r, p11, p11r, p23, p23r,
    p12_0, p12_1, p12r,
+   coreBucketVaultLedger_proved, pflMarginHeaderLedger_proved,
    startWindDownPermissionlessNV_proved,
    startWindDownRejectsFreshNV_proved,
    setMatcherOwnerOnlyNV_proved,
@@ -613,6 +624,7 @@ theorem audit_complete : Percolator.Core.Audit.AllPromises := by
    nv0, nv0r, nv5, nv5r, nv4, nv4r, nv2, nv2r, nv19, nv19r,
    nv16, nv16r, nv13, nv13r, nv17, nv17r,
    nv10, nv10r, nv11, nv11r, nv23, nv23r,
-   nv12_0, nv12_1, nv12r⟩
+   nv12_0, nv12_1, nv12r,
+   coreBucketVaultLedgerNV_proved, pflMarginHeaderLedgerNV_proved⟩
 
 end Percolator.Core.Proofs

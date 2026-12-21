@@ -104,7 +104,7 @@ private def scopedTypedWorld (pid dexKey vaultKey : Pubkey) (vaultBump : UInt8)
   vaultBump := vaultBump
   allowedSigners := fun k => k ≠ vaultKey
   allowedInboundPdas := fun k => k ≠ vaultKey
-  hVaultOff := hSc.1
+  hVaultOff := (concreteIsOffCurvePda_iff_isOffCurveBytes vaultKey).mpr hSc.1
   hVaultNotInbound := fun h => h rfl
   hVaultDerived := hSc.2.1
   vaultSeedDomain := fun seeds =>
