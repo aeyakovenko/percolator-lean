@@ -49,35 +49,10 @@ private theorem activeLegCount_pos_of_leg0 {d : ByteArray} (h : (legAt d 0).acti
 
 private theorem hdr_fields_of_cap_update {h1 h2 : PortfolioHeader} {c : UInt64}
     (h : h2 = { h1 with capital := c }) :
+    h2.magic = h1.magic ∧ h2.dex = h1.dex ∧
     h2.totalLockedMm = h1.totalLockedMm ∧ h2.totalMm = h1.totalMm ∧ h2.totalIm = h1.totalIm := by
   subst h
-  exact ⟨rfl, rfl, rfl⟩
-
-private theorem pflTotalsExact_of_same_legs {d1 d2 : ByteArray}
-    (h1 : pflTotalsExact d1)
-    (hLk : (PortfolioHeader.readBytes d2).totalLockedMm = (PortfolioHeader.readBytes d1).totalLockedMm)
-    (hMm : (PortfolioHeader.readBytes d2).totalMm = (PortfolioHeader.readBytes d1).totalMm)
-    (hIm : (PortfolioHeader.readBytes d2).totalIm = (PortfolioHeader.readBytes d1).totalIm)
-    (hLegs : ∀ j, j < MAX_LEGS.toNat → legAt d2 j = legAt d1 j) :
-    pflTotalsExact d2 := by
-  have hSumEq : ∀ f : Leg → UInt64, sumActiveLegField f d2 = sumActiveLegField f d1 := by
-    intro f
-    unfold sumActiveLegField
-    have hR : List.range MAX_LEGS.toNat = [0, 1, 2, 3, 4, 5, 6, 7] := rfl
-    rw [hR]
-    dsimp only [List.foldl]
-    rw [hLegs 0 (by decide), hLegs 1 (by decide), hLegs 2 (by decide), hLegs 3 (by decide),
-      hLegs 4 (by decide), hLegs 5 (by decide), hLegs 6 (by decide), hLegs 7 (by decide)]
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [hLk, hSumEq Leg.lockedMm]
-    exact h1.1
-  · rw [hMm, hSumEq Leg.cachedMm]
-    exact h1.2.1
-  · rw [hIm, hSumEq Leg.cachedIm]
-    exact h1.2.2.1
-  · intro j hj
-    rw [hLegs j hj]
-    exact h1.2.2.2 j hj
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem dex_readBytes_readByteArray (s : SvmState) (base : Ptr)
     (hNW : base.toNat + Dex.size.toNat < UInt64.size) :
@@ -177,7 +152,7 @@ private theorem pflMarginHeaderLedgerNV_of_open {cAct : Chain}
     dsimp only at hHdrPost
     rw [hEqPre] at hHdrPost
     exact hHdrPost
-  obtain ⟨hLkEq, hMmEq, hImEq⟩ := hdr_fields_of_cap_update hHdrP
+  obtain ⟨hMagEq, hDexEq, hLkEq, hMmEq, hImEq⟩ := hdr_fields_of_cap_update hHdrP
   have hPostIm : 0 < (PortfolioHeader.readBytes pPost.data).totalIm.toNat := by
     rw [hImEq, hPflIm]
     decide
@@ -189,8 +164,32 @@ private theorem pflMarginHeaderLedgerNV_of_open {cAct : Chain}
     decide
   have hPreExact : pflTotalsExact openPflAcct.data :=
     hInvAct.2.2 abiWPflKey openPflAcct hpPre rfl hPflSz hPflMag hPflDex
+  have hPostOwnSz : pPost.owner = abiVaultPid ∧ pPost.data.size = PflOff.size.toNat := by
+    obtain ⟨tAct, hDispAct⟩ := coreOk_eq_true_elim hOkAct
+    have hHAct : handleWithdrawCollateral ACC_MEM_LO
+        (LeanSVM.Verify.CpiReadback.withFrame .empty
+          (serializeTxWithCpi cAct msAct [abiWOwnerKey] ixAct abiVaultPid defaultCpiHandler)) =
+        .ok () tAct :=
+      (Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route hSAct (by decide)).symm.trans hDispAct
+    obtain ⟨b', _, _, _, _, _, _, hRes, _, _, _, _, _⟩ :=
+      Percolator.Verify.AbstractVaultSpecs.handleWithdrawCollateral_complete hSAct.bounds
+        (defaultCpiHandler_satisfies_cpiPolicyAgave abiVaultPid) hNe22 ⟨hLAct.1, hLAct.2⟩ .empty hHAct
+    obtain ⟨p', hpFound, hpOwn, hpSz, _⟩ := hRes.1.stateCommit
+    have hEqP : p' = pPost := Option.some.inj (hpFound.symm.trans ((runCore_of_dispatch_ok hDispAct).symm ▸ hpPost))
+    subst hEqP
+    have hPreOwn : (b'.acct 1).owner = abiVaultPid := by
+      change (cAct.acctOrEmpty abiWPflKey).owner = abiVaultPid
+      rw [hEqPre]
+      rfl
+    have hPreSz : (b'.acct 1).data.size = PflOff.size.toNat := by
+      change (cAct.acctOrEmpty abiWPflKey).data.size = PflOff.size.toNat
+      rw [hEqPre]
+      exact hPflSz
+    exact ⟨hpOwn.trans hPreOwn, hpSz.trans hPreSz⟩
   have hPostExact : pflTotalsExact pPost.data :=
-    pflTotalsExact_of_same_legs hPreExact hLkEq hMmEq hImEq (fun j hj => hEqPre ▸ hLegsPost j hj)
+    pflMarginHeaderLedger_proved.2.1 cAct abiVaultPid abiDexKey abiVaultKey 255
+      msAct [abiWOwnerKey] ixAct hInvAct hSAct hLAct hNe22 hNoSg hScAct
+      abiWPflKey pPost hpPost hPostOwnSz.1 hPostOwnSz.2 (hMagEq.trans hPflMag) (hDexEq.trans hPflDex)
   exact ⟨cInit, pid0, dex0, pfl0, owner0, p0',
     cAct, abiVaultPid, abiDexKey, abiVaultKey, 255, abiWPflKey, abiWOwnerKey, abiWDestKey,
     abiWMintKey, abiWMktKey, 40_000, openPflAcct, pPost,

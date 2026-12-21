@@ -96,12 +96,19 @@ def isCoreOutflowOp (op : UInt8) : Prop :=
 /-- **C13 Core Bucket↔Vault Solvency Ledger:**
     1. **Genesis (`InitDex`, Op 0):** Every passing `InitDex` initializes all 5 buckets and
        `vaultBalance` to `0` and establishes `dexBucketVaultSolvent` (and full `coreChainLedgerInv`
-       when no pre-existing initialized markets/portfolios point to `dex.key`).
-    2. **All-Op Step Preservation (all 21 live Core ops + dead/failing ops):** Starting from any
-       `coreChainLedgerInv` state, EVERY `runCore` transaction on REAL `Percolator.Core.dispatch`
-       preserves `coreChainLedgerInv` (hence `dexBucketVaultSolvent` and
-       `SPL(vault) ≥ C + I + R + F + B`), obeys `spl_pre + vaultBal_post ≤ spl_post + vaultBal_pre`,
-       and never decreases `SPL(vault)` outside the 5 outflow opcodes `{7, 9, 12, 21, 25}`. -/
+       under the three Genesis isolation premises: no pre-existing initialized markets/portfolios
+       pointing to `dex.key`, no newly created writable absent accounts outside `{dex, admin, vault}`,
+       and `admin` absent or not `pid`-owned post-init).
+    2. **All-Op Step Preservation (`defaultCpiHandler`, covering all 20 native/SPL live ops + Op 23
+       rollback + dead/failing ops):** Starting from any `coreChainLedgerInv` state, EVERY `runCore`
+       transaction on REAL `Percolator.Core.dispatch` preserves `coreChainLedgerInv` (hence
+       `dexBucketVaultSolvent` and `SPL(vault) ≥ C + I + R + F + B`), obeys
+       `spl_pre + vaultBal_post ≤ spl_post + vaultBal_pre`, and never decreases `SPL(vault)` outside
+       the 5 outflow opcodes `{7, 9, 12, 21, 25}`.
+    3. **External Matcher CPI Preservation (Op 23 `TradeWithMatcher` under ANY `hCpi`):** Every
+       passing Op 23 transaction preserves `dexIdentFrozen`, exact `dexBucketSum` conservation,
+       `dexSolvent`, and leaves any non-target `vaultKey` (and hence `dexBucketSum ≤ SPL(vault)`)
+       unchanged. -/
 def CoreBucketVaultLedger : Prop :=
   (∀ c pid ms sg ix,
     LocalTxSetup c ms sg ix pid → Live c ms →
@@ -138,7 +145,26 @@ def CoreBucketVaultLedger : Prop :=
     (c'.acctOrEmpty vaultKey).splAmount.toNat +
       (Dex.readBytes (c.acctOrEmpty dexKey).data).vaultBalance.toNat ∧
     ((ix.size = 0 ∨ ¬ isCoreOutflowOp (byteArrayRead ix 0)) →
-      (c.acctOrEmpty vaultKey).splAmount.toNat ≤ (c'.acctOrEmpty vaultKey).splAmount.toNat))
+      (c.acctOrEmpty vaultKey).splAmount.toNat ≤ (c'.acctOrEmpty vaultKey).splAmount.toNat)) ∧
+  (∀ c pid vaultKey ms sg ix hCpi,
+    AgaveTxBounds c ms sg ix → Live c ms →
+    0 < ix.size → byteArrayRead ix 0 = IxOp.tradeWithMatcher →
+    coreOkWithCpi c pid ms sg ix hCpi = true →
+    ∃ dex takerPfl takerOwner lpPfl matcherProg matcherCtx rest d',
+      ms = dex :: takerPfl :: takerOwner :: lpPfl :: matcherProg :: matcherCtx :: rest ∧
+      let c' := runCoreWithCpi c pid ms sg ix hCpi
+      let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
+      let k := (byteArrayRead ix 1).toNat
+      c'.accts dex.key = some d' ∧
+      dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
+      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
+      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
+      (vaultKey ≠ dex.key → vaultKey ≠ takerPfl.key → vaultKey ≠ lpPfl.key →
+        vaultKey ≠ matcherCtx.key →
+        (∀ j, j < k → ∀ mkt, rest[j]? = some mkt → vaultKey ≠ mkt.key) →
+        c'.accts vaultKey = c.accts vaultKey ∧
+        (dexBucketSum d0 ≤ (c.acctOrEmpty vaultKey).splAmount.toNat →
+          dexBucketSum (Dex.readBytes d'.data) ≤ (c'.acctOrEmpty vaultKey).splAmount.toNat)))
 
 /-- Concrete 4-step live chain witness (`InitDex` → `InitPortfolio` → `DepositCollateral` →
     `WithdrawCollateral`) on REAL `Percolator.Core.dispatch` establishing Genesis `0`-bucket
@@ -189,8 +215,7 @@ def CoreBucketVaultLedgerNV : Prop :=
        `coreChainLedgerInv` state, EVERY `runCore` transaction on REAL `Percolator.Core.dispatch`
        preserves `pflTotalsExact` on every initialized portfolio belonging to `dexKey`.
     3. **External Matcher CPI Preservation (Op 23 `TradeWithMatcher` under ANY `hCpi`):** Every
-       passing Op 23 transaction preserves `pflTotalsExact` on both `takerPfl` and `lpPfl` and
-       leaves all other portfolios' bytes unchanged. -/
+       passing Op 23 transaction preserves `pflTotalsExact` on both `takerPfl` and `lpPfl`. -/
 def PflMarginHeaderLedger : Prop :=
   (∀ c pid ms sg ix,
     LocalTxSetup c ms sg ix pid → Live c ms →
@@ -227,10 +252,11 @@ def PflMarginHeaderLedger : Prop :=
       (pflTotalsExact (c.acctOrEmpty takerPfl.key).data → pflTotalsExact pT'.data) ∧
       (pflTotalsExact (c.acctOrEmpty lpPfl.key).data → pflTotalsExact pL'.data))
 
-/-- Concrete outer-existential witness for C14: pairs a live `InitPortfolio` Genesis tx
-    (`activeLegCount = 0`, `pflTotalsExact`) with a live active-leg step on REAL
-    `Percolator.Core.dispatch` preserving `pflTotalsExact` with an open leg and strictly positive
-    `totalIm`, `totalMm`, and `totalLockedMm`. -/
+/-- Concrete outer-existential witness for C14: instantiates both (a) `PflMarginHeaderLedger.1`
+    on a live `InitPortfolio` Genesis tx (`activeLegCount = 0`, `legCount = 0`, `pflTotalsExact`)
+    and (b) `PflMarginHeaderLedger.2.1` directly on a live active-1-leg `WithdrawCollateral` step
+    over REAL `Percolator.Core.dispatch` preserving `pflTotalsExact` with an open leg and strictly
+    positive `totalIm`, `totalMm`, and `totalLockedMm`. -/
 def PflMarginHeaderLedgerNV : Prop :=
   ∃ cInit pid0 dex0 pfl0 owner0 p0'
       cAct pid dex vault vaultBump pfl owner destTok mint mkt amt pPre pPost,

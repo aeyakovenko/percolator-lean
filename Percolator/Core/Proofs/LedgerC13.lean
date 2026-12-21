@@ -1,6 +1,6 @@
 import Percolator.Core.Audit.Ledger
 import Percolator.Core.Proofs.AdminAndOracle
-import Percolator.Core.Proofs.TradeAndLiqHelpers
+import Percolator.Core.Proofs.TradeAndLiq
 import Percolator.Verify.PromiseCoreWaveHandlersLiq
 
 /-!
@@ -218,7 +218,7 @@ theorem core_step_preserves_ledger {c : Chain} {pid dexKey vaultKey : Pubkey} {v
 
 /-- **C13 Core Bucket↔Vault Solvency Ledger (Genesis + All-21-Op Step Preservation).** -/
 theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, ?_⟩
   · intro c pid ms sg ix S hLive hPos hOp hOk
     obtain ⟨dex, admin, mint, vault, tokProg, sysProg, rest, d0, d', v',
       hMs, _, _, _, _, _, _, _, hd', hDOwn, hDSz,
@@ -282,5 +282,21 @@ theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger := by
             exact absurd hPDex ((hNoPre k a hkd hka hkv haPre hOwn).2 ⟨hSz, hPMag⟩)
   · intro c pid dexKey vaultKey vaultBump ms sg ix hInv hSetup hLive hNe22 hNoSg hSc
     exact core_step_preserves_ledger hInv hSetup hLive hNe22 hNoSg hSc
+  · intro c pid vaultKey ms sg ix hCpi hB hLive hPos hOp hOk
+    obtain ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d', _, _,
+      hMs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hd', _, _,
+      hIdFr, hSumEq, hSolvPres, _, _, _, _, _, _, _, hFrame⟩ :=
+      tradeWithMatcherAuthSolvencyAndFrame_proved c pid ms sg ix hCpi hB hLive hPos hOp hOk
+    refine ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d',
+      hMs, hd', hIdFr, hSumEq, hSolvPres, ?_⟩
+    intro hNeDex hNeT hNeL hNeCtx hNeMkts
+    have hVUnch : (runCoreWithCpi c pid ms sg ix hCpi).accts vaultKey = c.accts vaultKey :=
+      hFrame vaultKey hNeDex hNeT hNeL hNeCtx hNeMkts
+    refine ⟨hVUnch, fun hLe => ?_⟩
+    have hAcctEq : (runCoreWithCpi c pid ms sg ix hCpi).acctOrEmpty vaultKey = c.acctOrEmpty vaultKey := by
+      unfold Chain.acctOrEmpty
+      rw [hVUnch]
+    rw [hSumEq, hAcctEq]
+    exact hLe
 
 end Percolator.Core.Proofs
