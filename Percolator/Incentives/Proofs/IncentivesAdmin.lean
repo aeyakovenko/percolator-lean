@@ -1,4 +1,4 @@
-import Percolator.Incentives.Proofs.IncentivesHelpers
+import Percolator.Incentives.Proofs.IncentivesPdaBind
 
 /-!
 # Percolator.Incentives.Proofs.IncentivesAdmin
@@ -471,8 +471,9 @@ theorem op0_initIncentives_proved : Op0InitIncentives := by
     obtain ⟨_, _, _, _, hp2, hCfgLen, _, hCfgSg, hCfgWr, _, _, _, _, _, _, hPost0⟩ :=
       init_extra (sp_ge 145 (by decide)) sp_le hInit
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp0
-    obtain ⟨_, hCfg1, _, _⟩ := parse_eq_of_bounds S.bounds hp1
+    obtain ⟨_, hCfg1, _, hPid1⟩ := parse_eq_of_bounds S.bounds hp1
     subst hCfg1
+    subst hPid1
     obtain ⟨_, hCfg2, _, _⟩ := parse_eq_of_bounds S.bounds hp2
     subst hCfg2
     have hMintA := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
@@ -533,9 +534,28 @@ theorem op0_initIncentives_proved : Op0InitIncentives := by
         (slot_key_aboveStack S (j := 1) (by simp [ms]))
       rw [hIMint.2.2.2.1] at h
       exact h
+    have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
+      (nonDup_of_local S (j := 0) (by simp [ms]))
+    have hMintAuthPda : isCanonicalIncPda TAG_INC_MINT cfg.key [] pid
+        (splMintAuth (c.acctOrEmpty mint.key)) := by
+      have hCan := hMint.2.2.2.2.2.2.1 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (progId_aboveStack S)
+        (slot_data_off_aboveStack S (j := 1) (by simp [ms]) (off := 4) (n := 32) (by
+          dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          have h4 : (4 : UInt64).toNat = 4 := rfl
+          omega))
+      have hAuthEq : readPubkey (serializeTx c ms sg ix pid)
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + 4) =
+          splMintAuth (c.acctOrEmpty mint.key) := by
+        have h := slot_readPubkey_eq S (j := 1) (by simp [ms]) (off := 4) (by
+          dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+        exact h
+      rw [hAuthEq] at hCan
+      exact canonicalPda_len0_to_incPda hCan hICfg.2.2.2.1 (serializeTx_progId_eq c ms sg ix pid S.bounds)
     rw [runInc_of_ok hDisp, hCfgPost]
     refine ⟨(slot_signer_iff S (j := 0) (by simp [ms])).mp hCfgSg, hTokKey, hMintOwn, hMintSz,
-      ?_, ?_, ?_, hPost0'.2, hCfgMintEq, hBornCfg.1, hBornCfg.2.1, hBornCfg.2.2.1,
+      ?_, ?_, hMintAuthPda, ?_, hPost0'.2, hCfgMintEq, hBornCfg.1, hBornCfg.2.1, hBornCfg.2.2.1,
       hBornCfg.2.2.2.1, hBornCfg.2.2.2.2.2.1, hBornCfg.2.2.2.2.1, hBornCfg.2.2.2.2.2.2.2.1,
       hBornCfg.2.2.2.2.2.2.1, hBornCfg.2.2.2.2.2.2.2.2,
       fun k hk => commitTx_frame_full (DirtyKeys := fun k => k = cfg.key) S.bounds hLive hMem.1 hk⟩
@@ -623,6 +643,8 @@ theorem op1_initEpochPool_proved : Op1InitEpochPool := by
       ACC_MEM_LO (serializeTx c ms sg ix pid) post (sp_ge 161 (by decide)) sp_le hRun
     obtain ⟨_, _, _, _, _, _, hp2, hc1', hc2', hCfgLen, hTgtLen, hPoolLen, hPoolWr, _, hELPos, hGenLe,
       hPost1⟩ := initPool_extra (sp_ge 161 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, hp3, hc1'', hc2'', hTgtCfg0, hPoolBind⟩ :=
+      initPool_cfg_epoch (sp_ge 161 (by decide)) sp_le hRun
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
     have hT := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
     subst hT
@@ -634,6 +656,13 @@ theorem op1_initEpochPool_proved : Op1InitEpochPool := by
     subst hT'
     have hP' := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2'
     subst hP'
+    obtain ⟨_, hCfg3, hIx3, _⟩ := parse_eq_of_bounds S.bounds hp3
+    subst hCfg3
+    subst hIx3
+    have hT'' := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1''
+    subst hT''
+    have hP'' := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2''
+    subst hP''
     have hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208 := by
       have h := slot_dataLen_toNat S (j := 0) (by simp [ms])
       rw [hCfgLen] at h
@@ -677,8 +706,37 @@ theorem op1_initEpochPool_proved : Op1InitEpochPool := by
       hPostMatch.2.pool (by
         dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hPostMatch ⊢
         omega)
+    have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
+      (nonDup_of_local S (j := 0) (by simp [ms]))
     have hITgt := serializeTx_slot_info c ms sg ix pid S.bounds (j := 1) (by simp [ms])
       (nonDup_of_local S (j := 1) (by simp [ms]))
+    have hIPool := serializeTx_slot_info c ms sg ix pid S.bounds (j := 2) (by simp [ms])
+      (nonDup_of_local S (j := 2) (by simp [ms]))
+    have hTgtCfg : (tgtOf c target.key).cfg = cfg.key := by
+      rw [hTgtPre, hICfg.2.2.2.1] at hTgtCfg0
+      exact hTgtCfg0
+    have hPoolPda : isCanonicalIncPda TAG_INC_POOL target.key
+        (u64ToLeBytes (byteArrayReadU64 ix 1)) pid pool.key := by
+      have hCan := hPO.2.2.2.1 (slot_key_aboveStack S (j := 1) (by simp [ms]))
+        (ix_off_aboveStack S (off := 1) (n := 8) (by omega))
+        (progId_aboveStack S) (slot_key_aboveStack S (j := 2) (by simp [ms]))
+      rw [hIPool.2.2.2.1] at hCan
+      exact canonicalPda_len8_to_incPda hCan hITgt.2.2.2.1 hIx1
+        (serializeTx_progId_eq c ms sg ix pid S.bounds)
+    have hPoolB := hPoolBind hSpanPool
+    have hPoolEp : (EpochPool.read post
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))).epoch =
+        byteArrayReadU64 ix 1 := hPoolB.1.trans hIx1
+    have hPoolCfg : (EpochPool.read post
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))).cfg = cfg.key := by
+      have h := hPoolB.2 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_data_disjoint_key S (i := 2) (j := 0) (by simp [ms]) (by simp [ms])
+          (by decide) (by
+            dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+            have h104 : EpochPool.size.toNat = 104 := rfl
+            omega))
+      rw [hICfg.2.2.2.1] at h
+      exact h
     have hPOData := hPO.2.2.2.2 hSpanPool
     have hPoolTgt : (EpochPool.read post
         (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))).target = target.key := by
@@ -708,7 +766,8 @@ theorem op1_initEpochPool_proved : Op1InitEpochPool := by
     dsimp only [PoolOpened] at hPO hPOData
     rw [hIx1, hCfgPre, hTgtPre] at hPO hPOData
     refine ⟨hPO.1, hPO.2.1, hEL, hGen,
-      incentives_effective_weight_le_reservation _ _ _ _, hEpEq, hPost1'.2, hPOData.1, hPoolTgt,
+      incentives_effective_weight_le_reservation _ _ _ _, hTgtCfg, hPoolPda, hEpEq, hPost1'.2,
+      hPoolCfg, hPoolEp, hPOData.1, hPoolTgt,
       hPOData.2.1, hPOData.2.2.1,
       fun k hk => commitTx_frame_full (DirtyKeys := fun k => k = pool.key) S.bounds hLive hMem.1 hk⟩
   · intro c pid cfg target pool rest sg ix ms S hLen hTag c0 hBad

@@ -1,4 +1,5 @@
 import Percolator.Incentives.Proofs.IncentivesOp5Custody
+import Percolator.Incentives.Proofs.IncentivesPdaBind
 import LeanSVM.Verify.SignedMint
 import LeanSVM.Verify.TokenCpiBridge
 
@@ -181,8 +182,9 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     subst hK
     subst hR
     subst hO
-    obtain ⟨_, hCfgSub, _, _⟩ := parse_eq_of_bounds S.bounds hpSub
+    obtain ⟨_, hCfgSub, _, hPidSub⟩ := parse_eq_of_bounds S.bounds hpSub
     subst hCfgSub
+    subst hPidSub
     have hT1 := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Sub
     have hP1 := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) (hT1 ▸ hc2Sub)
     have hK1 := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) (hP1 ▸ hc3Sub)
@@ -389,6 +391,8 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     rw [hPoolPre, hChkPre] at hEpMono
     obtain ⟨_, _, _, _, _, _, _, hpSc, hc1Sc, hc2Sc, hc3Sc, hScFn⟩ :=
       submit_score_eq (sp_ge 265 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, _, _, hpB, hc1B, hc2B, hc3B, hc4B, hChkBindFn⟩ :=
+      submit_cfg_receiptKey (sp_ge 265 (by decide)) sp_le hRun
     obtain ⟨_, rfl, _, _⟩ := parse_eq_of_bounds S.bounds hpSc
     have hTgtSc := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1Sc
     subst hTgtSc
@@ -396,17 +400,103 @@ theorem op2_submitReceipt_proved : Op2SubmitReceipt := by
     subst hPoolSc
     have hChkSc := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3Sc
     subst hChkSc
+    obtain ⟨_, hCfgB, _, _⟩ := parse_eq_of_bounds S.bounds hpB
+    subst hCfgB
+    have hTgtB := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1B
+    subst hTgtB
+    have hPoolB := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2B
+    subst hPoolB
+    have hChkB := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3B
+    subst hChkB
+    have hRecB := nextCursor_eq_of_bounds S.bounds (j := 3) (by simp [ms]) hc4B
+    subst hRecB
+    have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
+      (nonDup_of_local S (j := 0) (by simp [ms]))
+    have hIChk := serializeTx_slot_info c ms sg ix pid S.bounds (j := 3) (by simp [ms])
+      (nonDup_of_local S (j := 3) (by simp [ms]))
+    have hTgtCfg : (tgtOf c target.key).cfg = cfg.key := by
+      have h := hSub.1.2.2.1
+      rw [hTgtPre, hICfg.2.2.2.1] at h
+      exact h
+    have hPoolCfg : (poolOf c pool.key).cfg = cfg.key := by
+      have h := hSub.2.1
+      rw [hPoolPre, hICfg.2.2.2.1] at h
+      exact h
+    have hPoolTgt : (poolOf c pool.key).target = target.key := by
+      have h := hSub.2.2.1
+      rw [hPoolPre, hITgt.2.2.2.1] at h
+      exact h
+    have hRecTgtKey : byteArrayReadPubkey (c.acctOrEmpty receipt.key).data
+        (if (tgtOf c target.key).targetKind = 0 then 8 else 16) = (tgtOf c target.key).targetKey := by
+      have h := hSub.1.2.2.2.2.2.2.2
+      rw [hTgtPre] at h
+      by_cases hK0 : (tgtOf c target.key).targetKind = 0
+      · simp only [hK0, ↓reduceIte] at h ⊢
+        have hr := slot_readPubkey_eq S (j := 4) (by simp [ms]) (off := 8) (by
+          simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hr
+        exact hr.symm.trans h
+      · simp only [hK0, ↓reduceIte] at h ⊢
+        have hr := slot_readPubkey_eq S (j := 4) (by simp [ms]) (off := 16) (by
+          simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          omega)
+        simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hr
+        exact hr.symm.trans h
+    have hTgtPda : isCanonicalIncPda TAG_INC_TARGET cfg.key
+        (pubkeyToBytes (tgtOf c target.key).targetKey) pid target.key := by
+      have hCan := hSub.1.2.2.2.1 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_data_off_aboveStack S (j := 1) (by simp [ms]) (off := IncentiveTarget.targetKeyOff) (n := 32) (by
+          dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+          have hOff : IncentiveTarget.targetKeyOff.toNat = 40 := rfl
+          omega))
+        (progId_aboveStack S) (slot_key_aboveStack S (j := 1) (by simp [ms]))
+      rw [hITgt.2.2.2.1] at hCan
+      have hK2 : readPubkey (serializeTx c ms sg ix pid)
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + IncentiveTarget.targetKeyOff) =
+          (tgtOf c target.key).targetKey := by
+        rw [← hTgtPre]
+        rfl
+      exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hK2
+        (serializeTx_progId_eq c ms sg ix pid S.bounds)
+    have hChkPda : isCanonicalIncPda TAG_INC_CHK cfg.key (pubkeyToBytes receipt.key) pid chk.key := by
+      have hCan := hSub.2.2.2.2.2.1 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_key_aboveStack S (j := 4) (by simp [ms]))
+        (progId_aboveStack S) (slot_key_aboveStack S (j := 3) (by simp [ms]))
+      rw [hIChk.2.2.2.1] at hCan
+      exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hIRec.2.2.2.1
+        (serializeTx_progId_eq c ms sg ix pid S.bounds)
+    have hChkBPost := hChkBindFn hSpanChk hSpanPool hDisjKP
+    have hChkCfg : (ReceiptCheckpoint.read post
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).cfg = cfg.key := by
+      have h := hChkBPost.1 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_data_disjoint_key S (i := 3) (j := 0) (by simp [ms]) (by simp [ms]) (by decide) hChkSz3)
+      rw [hICfg.2.2.2.1] at h
+      exact h
+    have hChkRecKey : (ReceiptCheckpoint.read post
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).receiptKey = receipt.key := by
+      have h := hChkBPost.2 (slot_key_aboveStack S (j := 4) (by simp [ms]))
+        (slot_data_disjoint_key S (i := 3) (j := 4) (by simp [ms]) (by simp [ms]) (by decide) hChkSz3)
+      rw [hIRec.2.2.2.1] at h
+      exact h
     have hScPost := hScFn hSpanChk hSpanPool hDisjKP
     rw [hPoolPre, hChkPre] at hScPost
     rw [hITgt.2.2.2.1] at hChkTgt
-    refine ⟨(slot_signer_iff S (j := 5) (by simp [ms])).mp hOwnSg, hRecOwn, hTgtKindLe,
-      hRecSz, hOwnEqRec, hEarly, hCapPos, ?_, ?_, ?_, ?_, hEpMono, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨(slot_signer_iff S (j := 5) (by simp [ms])).mp hOwnSg, hTgtCfg, hPoolCfg, hPoolTgt,
+      hRecOwn, hTgtKindLe, hRecSz, hRecTgtKey, hOwnEqRec, hTgtPda, hChkPda, hEarly, hCapPos,
+      ?_, ?_, ?_, ?_, ?_, ?_, hEpMono, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).magic = _
       rw [hChkPostM]
       exact hPostEx.1
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).hasClaimed = _
       rw [hChkPostM]
       exact hPostEx.2
+    · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).cfg = _
+      rw [hChkPostM]
+      exact hChkCfg
+    · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).receiptKey = _
+      rw [hChkPostM]
+      exact hChkRecKey
     · change (ReceiptCheckpoint.readBytes ((commitTx c ms sg post).acctOrEmpty chk.key).data).lastEpoch = _
       rw [hChkPostM]
       exact hChkLast

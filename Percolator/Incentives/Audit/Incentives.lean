@@ -45,8 +45,13 @@ def incFrozenEq (c c' : IncentiveConfig) : Prop :=
   c'.activationDelayEpochs = c.activationDelayEpochs ∧ c'.maxTargets = c.maxTargets
 def splMintSupply (a : ChainAcct) : UInt64 := byteArrayReadU64 a.data 36
 def splMintAuthOpt (a : ChainAcct) : UInt32 := byteArrayReadU32 a.data 0
+def splMintAuth (a : ChainAcct) : Pubkey := byteArrayReadPubkey a.data 4
 def splMintInit (a : ChainAcct) : UInt8 := byteArrayRead a.data 45
 def splMintFreezeOpt (a : ChainAcct) : UInt32 := byteArrayReadU32 a.data 46
+def isCanonicalIncPda (tag : UInt32) (k1 : Pubkey) (k2 : List UInt8) (pid addr : Pubkey) : Prop :=
+  ∃ bump, tryFindPda (u32ToLeBytes tag ++ pubkeyToBytes k1 ++ k2) (pubkeyToBytes pid) =
+      some (pubkeyToBytes addr, bump) ∧
+    pubkeyToBytes addr = pdaDerive (u32ToLeBytes tag ++ pubkeyToBytes k1 ++ k2 ++ [bump]) (pubkeyToBytes pid)
 
 /-! ### Half 1 Universal Promises (Ops 0, 1, 4, 6, 7, 8 & Unknown) -/
 
@@ -59,7 +64,8 @@ def Op0InitIncentives : Prop :=
     let m0 := c.acctOrEmpty mint.key
     let cfg' := cfgOf (runInc c pid ms sg ix) cfg.key
     cfg.key ∈ sg ∧ tokProg.key = splTokenProgId ∧ m0.owner = splTokenProgId ∧ m0.data.size = 82 ∧
-    splMintInit m0 = 1 ∧ splMintAuthOpt m0 = 1 ∧ splMintFreezeOpt m0 = 0 ∧
+    splMintInit m0 = 1 ∧ splMintAuthOpt m0 = 1 ∧
+    isCanonicalIncPda TAG_INC_MINT cfg.key [] pid (splMintAuth m0) ∧ splMintFreezeOpt m0 = 0 ∧
     cfg'.magic = INC_CFG_MAGIC ∧ cfg'.mint = mint.key ∧ cfg'.targetCount = 0 ∧
     1 ≤ cfg'.maxTargets.toNat ∧ cfg'.maxTargets.toNat ≤ MAX_TARGETS.toNat ∧
     1 ≤ cfg'.activationDelayEpochs.toNat ∧ 2 ≤ cfg'.epochLenSlots.toNat ∧
@@ -87,9 +93,11 @@ def Op1InitEpochPool : Prop :=
     let base := incBaseMint c0.initEpochMint.toNat c0.rampStep.toNat c0.terminalEpochMint.toNat epoch.toNat
     let p' := poolOf (runInc c pid ms sg ix) pool.key
     bps.toNat ≤ BPS_DEN.toNat ∧ base ≤ c0.terminalEpochMint.toNat ∧ 0 < c0.epochLenSlots.toNat ∧
-    c0.genesisSlot.toNat ≤ c.slot.toNat ∧ w.toNat ≤ tgtBound t0 ∧
+    c0.genesisSlot.toNat ≤ c.slot.toNat ∧ w.toNat ≤ tgtBound t0 ∧ t0.cfg = cfg.key ∧
+    isCanonicalIncPda TAG_INC_POOL target.key (u64ToLeBytes epoch) pid pool.key ∧
     epoch.toNat = (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat ∧
-    p'.magic = INC_POOL_MAGIC ∧ p'.totalMinted = 0 ∧ p'.target = target.key ∧
+    p'.magic = INC_POOL_MAGIC ∧ p'.cfg = cfg.key ∧ p'.epoch = epoch ∧
+    p'.totalMinted = 0 ∧ p'.target = target.key ∧
     p'.epochMintCap.toNat = base * bps.toNat / 10_000 * w.toNat / 10_000 ∧ p'.epochMintCap.toNat ≤ base ∧
     (∀ k, k ≠ pool.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
   (∀ c pid cfg target pool rest sg ix,
@@ -299,12 +307,16 @@ def Op2SubmitReceipt : Prop :=
     let epochEnd := epochStart + c0.epochLenSlots
     let dt := uncountedSlots startSlot epochStart prevCounted c.slot epochEnd reqSlot
     let delta := (activeShares shares pendingShares).toNat * dt.toNat / c0.epochLenSlots.toNat
-    owner.key ∈ sg ∧ rA.owner = t0.receiptProgram ∧ t0.targetKind ≤ 2 ∧
+    owner.key ∈ sg ∧ t0.cfg = cfg.key ∧ p0.cfg = cfg.key ∧ p0.target = target.key ∧
+    rA.owner = t0.receiptProgram ∧ t0.targetKind ≤ 2 ∧
     rA.data.size = (if t0.targetKind = 0 then 152 else 136) ∧
+    byteArrayReadPubkey rA.data (if t0.targetKind = 0 then 8 else 16) = t0.targetKey ∧
     owner.key = byteArrayReadPubkey rA.data (if t0.targetKind = 0 then 40 else 48) ∧
+    isCanonicalIncPda TAG_INC_TARGET cfg.key (pubkeyToBytes t0.targetKey) pid target.key ∧
+    isCanonicalIncPda TAG_INC_CHK cfg.key (pubkeyToBytes receipt.key) pid chk.key ∧
     c.slot.toNat < incClaimOpenSlot c0.genesisSlot.toNat c0.epochLenSlots.toNat p0.epoch.toNat ∧
     0 < p0.epochMintCap.toNat ∧ k'.magic = INC_CHK_MAGIC ∧ k'.hasClaimed = 0 ∧
-    k'.lastEpoch = p0.epoch ∧ k'.target = target.key ∧
+    k'.cfg = cfg.key ∧ k'.receiptKey = receipt.key ∧ k'.lastEpoch = p0.epoch ∧ k'.target = target.key ∧
     (k0.magic = 0 ∨ k0.lastEpoch.toNat ≤ p0.epoch.toNat) ∧
     p'.totalScore.toNat = p0.totalScore.toNat + delta ∧
     k'.epochScore.toNat = (if rolls then 0 else k0.epochScore.toNat) + delta ∧
