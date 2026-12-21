@@ -1,7 +1,7 @@
 import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Proofs.OracleAdapterNV
 import Percolator.Oracles.Proofs.EwmaOracleInit
-import Percolator.Oracles.Proofs.EwmaOracleCrank
+import Percolator.Oracles.Proofs.EwmaOracleCrankPost
 import Percolator.Oracles.Proofs.EwmaOracleSettle
 import Percolator.Oracles.Abi.EwmaOracle
 
@@ -61,7 +61,7 @@ private theorem ewoInit_ok :
 
 theorem ewmaInitAuthAndBudgetNV_proved : EwmaInitAuthAndBudgetNV := by
   obtain ⟨cfg, ewoPda, percProg, mkt, liveFeed, rest, a', hMs, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, _, _, _, _, hAccts, hMag, hSt, _, _, hMkt, _⟩ :=
+    _, _, _, _, _, _, _, _, _, _, _, hAccts, hMag, hSt, _, _, _, _, _, _, hMkt, _⟩ :=
     ewmaInitAuthAndBudget_proved ewoInitChain ewoPid ewoInitMetas [ewoCfgKey] ewoInitIxHappy
       ewoInitBoundsSigned ewoInitLive (by decide) rfl ewoInit_ok
   simp only [ewoInitMetas, initEwmaMetas, List.cons.injEq] at hMs
@@ -187,7 +187,7 @@ theorem ewmaTriggerSettleMonotonicAndFrameNV_proved : EwmaTriggerSettleMonotonic
   have hCustK : (readEwma (ewoSettleTermChain.acctOrEmpty ewoCfgKey).data).settleFeedKind =
       FEED_CUSTOM := by decide +kernel
   have hStSettling : (readEwma a'.data).state = STATE_SETTLING := by
-    rw [(hCust hCustK).2.2.2.2]
+    rw [(hCust hCustK).2.2.2.2.2]
     decide +kernel
   exact ⟨ewoSettleTermChain, ewoPid, ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey, a',
     ewoSettleTermBounds, ewoSettleTermLive, by decide, rfl,

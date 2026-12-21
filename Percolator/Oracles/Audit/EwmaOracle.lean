@@ -152,6 +152,8 @@ def EwmaInitAuthAndBudget : Prop :=
       (c.acctOrEmpty percProg.key).executable = true ∧
       percProg.key ≠ pid ∧
       ewoPda.key ∉ sg ∧
+      Sha256.hash ([0x65, 0x77, 0x6F] ++ pubkeyToBytes cfg.key ++ [byteArrayRead ix 1] ++
+        pubkeyToBytes pid ++ pdaMarkerBytes) = pubkeyToBytes ewoPda.key ∧
       (c.acctOrEmpty mkt.key).owner = percProg.key ∧
       byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET ∧
       byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat = STATUS_ACTIVE ∧
@@ -170,16 +172,23 @@ def EwmaInitAuthAndBudget : Prop :=
       let decaySlots := (fCfg >>> 48) &&& 0xFFFF
       evBudgetOkU64 rawMaxMove maxFundBps decaySlots tradeFeeBps (byteArrayReadU64 ix 24) = true ∧
       (runEwma c pid ms sg ix).accts cfg.key = some a' ∧
-      (readEwma a'.data).magic = MAGIC_EWMA_ORACLE ∧
-      (readEwma a'.data).state = STATE_LIVE ∧
-      (readEwma a'.data).mode = byteArrayRead ix 2 ∧
-      (readEwma a'.data).percProg = percProg.key ∧
-      (readEwma a'.data).market = mkt.key ∧
-      (readEwma a'.data).liveFeed = liveFeed.key ∧
-      (readEwma a'.data).settledPrice = 0 ∧
-      (readEwma a'.data).ewmaPrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
-      (readEwma a'.data).lastLivePrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
-      (readEwma a'.data).lastCrankSlot = c.slot ∧
+      let e' := readEwma a'.data
+      let sfKey := match rest with | sf :: _ => sf.key | [] => liveFeed.key
+      e'.magic = MAGIC_EWMA_ORACLE ∧ e'.state = STATE_LIVE ∧
+      e'.pdaBump = byteArrayRead ix 1 ∧ e'.mode = byteArrayRead ix 2 ∧
+      e'.feedKind = byteArrayRead ix 3 ∧ e'.settleFeedKind = byteArrayRead ix 4 ∧
+      e'.ahBandBps = byteArrayReadU16 ix 5 ∧
+      e'.percProg = percProg.key ∧ e'.market = mkt.key ∧
+      e'.liveFeed = liveFeed.key ∧ e'.liveFeedOwner = (c.acctOrEmpty liveFeed.key).owner ∧
+      e'.settleFeed = sfKey ∧ e'.settleFeedOwner = (c.acctOrEmpty sfKey).owner ∧
+      e'.maxFeedAge = byteArrayReadU64 ix 8 ∧ e'.maxConfBps = byteArrayReadU64 ix 16 ∧
+      e'.markHorizonSlots = byteArrayReadU64 ix 24 ∧ e'.expirySlot = byteArrayReadU64 ix 32 ∧
+      e'.minSettlePrice = byteArrayReadU64 ix 40 ∧ e'.maxSettlePrice = byteArrayReadU64 ix 48 ∧
+      e'.settleMaxAge = byteArrayReadU64 ix 56 ∧ e'.settleMaxConfBps = byteArrayReadU64 ix 64 ∧
+      e'.settledPrice = 0 ∧
+      e'.ewmaPrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
+      e'.lastLivePrice = byteArrayReadU64 mData MktOff.markPrice.toNat ∧
+      e'.lastCrankSlot = c.slot ∧ e'.decaySlots = decaySlots ∧
       (∀ k, k ≠ cfg.key → (runEwma c pid ms sg ix).accts k = c.accts k)
 
 /-- **Promise 2 (`EwmaInitRejectsBadAuthOrBudget`):** Op 0 unconditionally rejects with zero
@@ -206,54 +215,102 @@ def EwmaInitRejectsBadAuthOrBudget : Prop :=
     (runEwma c pid ms sg ix).accts = c.accts
 
 /-- **Promise 3 (`EwmaCrankGuardAndBounds`):**
-    1. Any successful Op 1 (`handleCrank`) over arbitrary `cpiH` enforces writable,
-       program-owned `EwoOff.size` config with `MAGIC_EWMA_ORACLE`, `state ∈ {LIVE, SETTLING}`,
-       and exact `percProg`/`mkt` pinning (`mkt.owner = percProg.key`, `MAGIC_MARKET`).
-    2. Pure monotonic settlement step (`computeSettleStepU64`) stays within
-       `[min cur target, max cur target]` and steps by at most `maxStep` when non-empty
-       (or snaps directly to `target` when empty).
-    3. Pure after-hours band clamp (`clampAfterHoursBandU64`) stays inside `[bandLo, bandHi]`
-       or stalls at `curMark` when already at/past the band boundary. -/
+    Any successful Op 1 (`handleCrank`) over arbitrary `cpiH` enforces writable,
+    program-owned `EwoOff.size` config with `MAGIC_EWMA_ORACLE`, `state ∈ {LIVE, SETTLING}`,
+    pinned `percProg`/`mkt`, emits exactly one `UpdateOracle` CPI payload `(cpiNewP, 0, 0)`
+    directly tied to the execution trace `post.cpiTrace = [inv]`, and guarantees:
+    - In `STATE_SETTLING`: `cpiNewP` snaps to `settledPrice` (empty market) or steps
+      monotonically inside `[min curMark settledPrice, max curMark settledPrice]` by at most
+      `maxAllowedNat`.
+    - In `STATE_LIVE`: enforces pinned `liveFeed`, `liveFeedOwner`, and Pyth `liveFeedId`,
+      bounds non-empty steps by `maxAllowedNat`, and either validates a fresh tight-conf live
+      feed (Custom bounds + monotonic step toward `max BPS_DEN price`) OR takes an authorized
+      non-empty, non-zero-drift after-hours EWMA fallback respecting `[bandLo, bandHi]`. -/
 def EwmaCrankGuardAndBounds : Prop :=
-  (∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-     (ix : ByteArray) (cpiH : VerifyCpiHandler) (post : SvmState),
+  ∀ (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
+    (ix : ByteArray) (cpiH : VerifyCpiHandler) (post : SvmState),
     AgaveTxBounds c ms sg ix →
     0 < ix.size →
     byteArrayRead ix 0 = 1 →
     ewmaDispatchWith c pid ms sg ix cpiH = .ok () post →
-    ∃ cfg mkt liveFeed ewoPda percProg rest,
+    ∃ cfg mkt liveFeed ewoPda percProg rest inv,
       ms = cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest ∧
       metaIsWritable ms cfg.key = true ∧
       (c.acctOrEmpty cfg.key).owner = pid ∧
       (c.acctOrEmpty cfg.key).data.size = EwoOff.size.toNat ∧
       let e0 := readEwma (c.acctOrEmpty cfg.key).data
+      let mData := (c.acctOrEmpty mkt.key).data
+      let curMark := byteArrayReadU64 mData MktOff.markPrice.toNat
+      let lastSlot := byteArrayReadU64 mData MktOff.lastOracleSlot.toNat
+      let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
+      let isEmpty :=
+        byteArrayReadU64 mData MktOff.oiLong.toNat == 0 &&
+        byteArrayReadU64 mData MktOff.oiShort.toNat == 0 &&
+        byteArrayReadU64 mData MktOff.rawBasisLong.toNat == 0 &&
+        byteArrayReadU64 mData MktOff.rawBasisShort.toNat == 0
+      let effMaxMove :=
+        if c.slot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
+      let maxAllowedNat := curMark.toNat * effMaxMove.toNat / BPS_DEN.toNat
       e0.magic = MAGIC_EWMA_ORACLE ∧
       (e0.state = STATE_LIVE ∨ e0.state = STATE_SETTLING) ∧
       percProg.key = e0.percProg ∧
       mkt.key = e0.market ∧
       (c.acctOrEmpty mkt.key).owner = percProg.key ∧
-      (c.acctOrEmpty mkt.key).data.size = MktOff.size.toNat ∧
-      byteArrayReadU32 (c.acctOrEmpty mkt.key).data MktOff.magic.toNat = MAGIC_MARKET) ∧
-  (∀ cur target maxStep : UInt64, ∀ isEmpty : Bool,
-    let nxt := computeSettleStepU64 cur target maxStep isEmpty
-    (isEmpty = true → nxt = target) ∧
-    (isEmpty = false →
-      min cur.toNat target.toNat ≤ nxt.toNat ∧
-      nxt.toNat ≤ max cur.toNat target.toNat ∧
-      (if cur ≤ target then nxt.toNat - cur.toNat ≤ maxStep.toNat
-       else cur.toNat - nxt.toNat ≤ maxStep.toNat))) ∧
-  (∀ cur cand lastLive bandDelta : UInt64, ∀ ahBandBps : UInt16, ∀ premUp : Bool,
-    ahBandBps ≠ 0 → lastLive ≠ 0 →
-    let bandLo := if lastLive > bandDelta + BPS_DEN then lastLive - bandDelta else BPS_DEN
-    let bandHi := if lastLive ≤ MAX_PRICE - bandDelta then lastLive + bandDelta else MAX_PRICE
-    let res := clampAfterHoursBandU64 cur cand lastLive bandDelta ahBandBps premUp
-    (premUp = true → (bandHi ≤ cur → res = cur) ∧ (cur < bandHi → res ≤ bandHi)) ∧
-    (premUp = false → (cur ≤ bandLo → res = cur) ∧ (bandLo < cur → bandLo ≤ res)))
+      mData.size = MktOff.size.toNat ∧
+      byteArrayReadU32 mData MktOff.magic.toNat = MAGIC_MARKET ∧
+      post.cpiTrace = [inv] ∧ inv.dataLen = 18 ∧ inv.metasLen = 2 ∧
+      post.readU8 inv.dataPtr = IxOp.updateOracle ∧
+      post.readU8 (inv.dataPtr + 9) = 0 ∧
+      post.readU64 (inv.dataPtr + 10) = 0 ∧
+      let cpiNewP := post.readU64 (inv.dataPtr + 1)
+      (e0.state = STATE_SETTLING →
+        (isEmpty = true → cpiNewP = e0.settledPrice) ∧
+        (isEmpty = false →
+          min curMark.toNat e0.settledPrice.toNat ≤ cpiNewP.toNat ∧
+          cpiNewP.toNat ≤ max curMark.toNat e0.settledPrice.toNat ∧
+          (if curMark ≤ e0.settledPrice then cpiNewP.toNat - curMark.toNat ≤ maxAllowedNat
+           else curMark.toNat - cpiNewP.toNat ≤ maxAllowedNat))) ∧
+      (e0.state = STATE_LIVE →
+        liveFeed.key = e0.liveFeed ∧
+        (c.acctOrEmpty liveFeed.key).owner = e0.liveFeedOwner ∧
+        (e0.feedKind = FEED_PYTH_V2 → (e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 →
+          byteArrayReadPubkey (c.acctOrEmpty liveFeed.key).data PythOff.feedId.toNat =
+            byteArrayReadPubkey (c.acctOrEmpty cfg.key).data EwoOff.liveFeedId.toNat) ∧
+        (((isEmpty = false →
+            (if curMark ≤ cpiNewP then cpiNewP.toNat - curMark.toNat ≤ maxAllowedNat
+             else curMark.toNat - cpiNewP.toNat ≤ maxAllowedNat)) ∧
+          (e0.feedKind = FEED_CUSTOM →
+            let f0 := readCustomFeed (c.acctOrEmpty liveFeed.key).data
+            FeedOff.size.toNat ≤ (c.acctOrEmpty liveFeed.key).data.size ∧
+            f0.magic = MAGIC_FEED ∧ f0.publishSlot ≤ c.slot ∧
+            (c.slot - f0.publishSlot) ≤ e0.maxFeedAge ∧
+            0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
+            f0.conf.toNat ≤ f0.price.toNat * e0.maxConfBps.toNat / BPS_DEN.toNat ∧
+            let flooredP := if f0.price < BPS_DEN then BPS_DEN else f0.price
+            (isEmpty = true → cpiNewP = flooredP) ∧
+            (isEmpty = false →
+              min curMark.toNat flooredP.toNat ≤ cpiNewP.toNat ∧
+              cpiNewP.toNat ≤ max curMark.toNat flooredP.toNat))) ∨
+         (isEmpty = false ∧ cpiNewP ≠ curMark ∧
+          let premBiased := byteArrayReadU64 mData MktOff.premiumEwma.toNat
+          premBiased ≠ 0 ∧ premBiased ≠ PREM_ZERO ∧
+          (BPS_DEN ≤ curMark → curMark ≤ MAX_PRICE → rawMaxMove ≤ BPS_DEN →
+            (if curMark ≤ cpiNewP then cpiNewP.toNat - curMark.toNat ≤ maxAllowedNat
+             else curMark.toNat - cpiNewP.toNat ≤ maxAllowedNat)) ∧
+          (e0.ahBandBps ≠ 0 → e0.lastLivePrice ≠ 0 →
+            let bandDelta :=
+              UInt64.ofNat (e0.lastLivePrice.toNat * e0.ahBandBps.toNat / BPS_DEN.toNat)
+            let bandLo := if e0.lastLivePrice > bandDelta + BPS_DEN
+                          then e0.lastLivePrice - bandDelta else BPS_DEN
+            let bandHi := if e0.lastLivePrice ≤ MAX_PRICE - bandDelta
+                          then e0.lastLivePrice + bandDelta else MAX_PRICE
+            (PREM_ZERO < premBiased → curMark < bandHi ∧ cpiNewP ≤ bandHi) ∧
+            (premBiased < PREM_ZERO → bandLo < curMark ∧ bandLo ≤ cpiNewP)))))
 
 /-- **Promise 4 (`EwmaCrankRejectsTerminatedOrSpoofed`):** Op 1 fails BEFORE any CPI
-    (`t.cpiTrace = []`) over arbitrary `cpiH` whenever `state == STATE_TERMINATED`
-    (or any state `∉ {STATE_LIVE, STATE_SETTLING}`), or `percProg`/`mkt` does not match
-    the birth-pinned config keys. -/
+    (`t.cpiTrace = []`) over arbitrary `cpiH` whenever `state ∉ {STATE_LIVE, STATE_SETTLING}`,
+    `percProg`/`mkt` mismatches config, OR in `STATE_LIVE` when `liveFeed`/`liveFeedOwner`
+    mismatches config or an empty market hits a stale/wide-conf Custom feed. -/
 def EwmaCrankRejectsTerminatedOrSpoofed : Prop :=
   ∀ (c : Chain) (pid : Pubkey) (cfg mkt liveFeed ewoPda percProg : TxAccMeta)
     (rest : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (cpiH : VerifyCpiHandler),
@@ -262,9 +319,23 @@ def EwmaCrankRejectsTerminatedOrSpoofed : Prop :=
     0 < ix.size →
     byteArrayRead ix 0 = 1 →
     (let e0 := readEwma (c.acctOrEmpty cfg.key).data
+     let mData := (c.acctOrEmpty mkt.key).data
+     let isEmpty :=
+       byteArrayReadU64 mData MktOff.oiLong.toNat == 0 &&
+       byteArrayReadU64 mData MktOff.oiShort.toNat == 0 &&
+       byteArrayReadU64 mData MktOff.rawBasisLong.toNat == 0 &&
+       byteArrayReadU64 mData MktOff.rawBasisShort.toNat == 0
+     let f0 := readCustomFeed (c.acctOrEmpty liveFeed.key).data
      (e0.state ≠ STATE_LIVE ∧ e0.state ≠ STATE_SETTLING) ∨
      percProg.key ≠ e0.percProg ∨
-     mkt.key ≠ e0.market) →
+     mkt.key ≠ e0.market ∨
+     (e0.state = STATE_LIVE ∧
+       (liveFeed.key ≠ e0.liveFeed ∨
+        (c.acctOrEmpty liveFeed.key).owner ≠ e0.liveFeedOwner ∨
+        (isEmpty = true ∧ e0.feedKind = FEED_CUSTOM ∧
+          (c.slot < f0.publishSlot ∨
+           e0.maxFeedAge < c.slot - f0.publishSlot ∨
+           f0.price.toNat * e0.maxConfBps.toNat / BPS_DEN.toNat < f0.conf.toNat))))) →
     (∃ e t, ewmaDispatchWith c pid ms sg ix cpiH = .err e t ∧ t.cpiTrace = []) ∧
     ewmaOk c pid ms sg ix = false ∧
     (runEwma c pid ms sg ix).accts = c.accts
@@ -306,8 +377,12 @@ def EwmaTriggerSettleMonotonicAndFrame : Prop :=
       e1.settledPrice ≤ e0.maxSettlePrice ∧
       (e0.settleFeedKind = FEED_CUSTOM →
         let f0 := readCustomFeed (c.acctOrEmpty settleFeed.key).data
+        let effMaxAge :=
+          if e0.settleFeedKind != e0.feedKind || e0.settleMaxAge < e0.maxFeedAge
+          then e0.settleMaxAge else e0.maxFeedAge
         e0.expirySlot ≤ f0.publishSlot ∧
         f0.publishSlot ≤ c.slot ∧
+        (c.slot - f0.publishSlot) ≤ effMaxAge ∧
         f0.conf.toNat ≤ f0.price.toNat * e0.settleMaxConfBps.toNat / BPS_DEN.toNat ∧
         e1.settledPrice = f0.price ∧
         e1.state = (if byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.markPrice.toNat == f0.price

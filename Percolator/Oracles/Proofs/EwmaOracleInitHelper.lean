@@ -1,5 +1,4 @@
-import Percolator.Oracles.Audit.EwmaOracle
-import Percolator.Oracles.Proofs.EwmaOracleCrank
+import Percolator.Oracles.Proofs.EwmaOracleInitPda
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleInit
@@ -178,242 +177,234 @@ private theorem EwoReachFin.ite {base : Ptr} {len : Nat} {fin : UInt8 → Solana
   · exact ht
   · exact hf
 
-/-! ### `verifyEwoPda` and `getClockSlotAndTs` Stack-Only Framing -/
+private theorem readU16_eq_of_inSpanNat {s1 s2 : SvmState} {p : Ptr}
+    (hNW : p.toNat + 2 ≤ 2 ^ 64)
+    (hEq : ∀ x : UInt64, inSpanNat p 2 x → s1.mem x = s2.mem x) :
+    s1.readU16 p = s2.readU16 p := by
+  have h0 : s1.mem p = s2.mem p := hEq p (by
+    unfold inSpanNat
+    omega)
+  have h1 : s1.mem (p + 1) = s2.mem (p + 1) := hEq (p + 1) (by
+    unfold inSpanNat
+    have hp1 : (p + 1).toNat = p.toNat + 1 := by
+      have hOne : (1 : UInt64).toNat = 1 := rfl
+      rw [UInt64.toNat_add, hOne, Nat.mod_eq_of_lt (by omega)]
+    omega)
+  unfold SvmState.readU16
+  rw [h0, h1]
 
-@[irreducible] private def StackOnly {α : Type} (m : SolanaM α) : Prop :=
-  ∀ s a u, s.stackSp.toNat < ACC_MEM_LO.toNat → m s = .ok a u →
-    u.stackSp = s.stackSp ∧ u.slot = s.slot ∧
-    ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → u.mem x = s.mem x
+/-! ### Op 0 Tail Writes & Readback (Modular Chunks) -/
 
-private theorem StackOnly.bind {α β : Type} {m : SolanaM α} {k : α → SolanaM β}
-    (hm : StackOnly m) (hk : ∀ a, StackOnly (k a)) : StackOnly (m >>= k) := by
-  unfold StackOnly at hm hk ⊢
-  intro s b u hSp h
-  obtain ⟨a, s1, h1, h2⟩ := step_bind h
-  obtain ⟨hSp1, hSl1, hM1⟩ := hm s a s1 hSp h1
-  obtain ⟨hSp2, hSl2, hM2⟩ := hk a s1 b u (hSp1 ▸ hSp) h2
-  exact ⟨hSp2.trans hSp1, hSl2.trans hSl1, fun x hx => (hM2 x hx).trans (hM1 x hx)⟩
+private theorem ewo_finA1_reads {d : Ptr} {pdaBump feedKind settleFeedKind fl mode : UInt8}
+    {ahBandBps : UInt16} {u v0 : SvmState}
+    (hValidD : SpanValid d EwoOff.size)
+    (hFinA1 : (do
+      storeU32 d EwoOff.magic            MAGIC_EWMA_ORACLE
+      storeU8  d EwoOff.state            STATE_LIVE
+      storeU8  d EwoOff.pdaBump          pdaBump
+      storeU8  d EwoOff.feedKind         feedKind
+      storeU8  d EwoOff.settleFeedKind   settleFeedKind
+      storeU8  d EwoOff.flags            fl
+      storeU8  d EwoOff.mode             mode
+      storeU16 d EwoOff.ahBandBps        ahBandBps) u = .ok () v0) :
+    v0.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧
+    v0.readU8 (d + EwoOff.state) = STATE_LIVE ∧
+    v0.readU8 (d + EwoOff.pdaBump) = pdaBump ∧
+    v0.readU8 (d + EwoOff.mode) = mode ∧
+    v0.readU8 (d + EwoOff.feedKind) = feedKind ∧
+    v0.readU8 (d + EwoOff.settleFeedKind) = settleFeedKind ∧
+    v0.readU16 (d + EwoOff.ahBandBps) = ahBandBps := by
+  svm_symexec hFinA1
+  exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close,
+    by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
 
-private theorem StackOnly.require (c : Bool) (e : UInt64) : StackOnly (SolanaM.require c e) := by
-  unfold StackOnly
-  intro _ _ _ _ h
-  cases c
-  · cases h
-  · cases h
-    exact ⟨rfl, rfl, fun _ _ => rfl⟩
-
-private theorem StackOnly.pubkeyEq (a b : Ptr) : StackOnly (pubkeyEq a b) := by
-  unfold StackOnly
-  intro s r u _ h
-  unfold LeanSVM.pubkeyEq at h
-  simp only [Bind.bind, SolanaM.bind, rawLoadU64, Pure.pure] at h
-  split at h
-  · cases h
-    exact ⟨rfl, rfl, fun _ _ => rfl⟩
-  · simp only [SolanaM.bind, rawLoadU64] at h
-    split at h
-    · cases h
-      exact ⟨rfl, rfl, fun _ _ => rfl⟩
-    · simp only [SolanaM.bind, rawLoadU64] at h
-      split at h
-      · cases h
-        exact ⟨rfl, rfl, fun _ _ => rfl⟩
-      · simp only [SolanaM.bind, rawLoadU64, SolanaM.pure] at h
-        cases h
-        exact ⟨rfl, rfl, fun _ _ => rfl⟩
-
-private theorem StackOnly.storeU8 {p o : Ptr} (v : UInt8)
-    (hLt : (p + o).toNat + 1 ≤ ACC_MEM_LO.toNat) : StackOnly (LeanSVM.storeU8 p o v) := by
-  unfold StackOnly
-  intro s _ u _ h
-  unfold LeanSVM.storeU8 LeanSVM.rawStoreU8 at h
-  cases h
-  refine ⟨rfl, rfl, fun x hx => ?_⟩
-  simp only [SvmState.writeU8, ite_eq_right_iff, beq_iff_eq]
-  intro hEq
-  subst hEq
-  omega
-
-private theorem StackOnly.storeU32 {p o : Ptr} (v : UInt32)
-    (hLt : (p + o).toNat + 4 ≤ ACC_MEM_LO.toNat) : StackOnly (LeanSVM.storeU32 p o v) := by
-  unfold StackOnly
-  intro s _ u hSp h
-  have hSl : u.slot = s.slot := by
-    unfold LeanSVM.storeU32 LeanSVM.rawStoreU32 at h
-    cases h
-    rfl
-  svm_symexec h
-  refine ⟨UInt64.toNat_inj.mp (by
-    have := hstack.1
-    have := hstack.2
-    omega), hSl, fun x hx => hframe.1 x fun hW => ?_⟩
-  rcases hW with h1 | h2
-  · omega
-  · unfold WSpan at h2
-    have hxLt : x.toNat < 2 ^ 64 := x.toNat_lt
-    omega
-
-private theorem StackOnly.storeU64 {p o : Ptr} (v : UInt64)
-    (hLt : (p + o).toNat + 8 ≤ ACC_MEM_LO.toNat) : StackOnly (LeanSVM.storeU64 p o v) := by
-  unfold StackOnly
-  intro s _ u hSp h
-  have hSl : u.slot = s.slot := by
-    unfold LeanSVM.storeU64 LeanSVM.rawStoreU64 at h
-    cases h
-    rfl
-  svm_symexec h
-  refine ⟨UInt64.toNat_inj.mp (by
-    have := hstack.1
-    have := hstack.2
-    omega), hSl, fun x hx => hframe.1 x fun hW => ?_⟩
-  rcases hW with h1 | h2
-  · omega
-  · unfold WSpan at h2
-    have hxLt : x.toNat < 2 ^ 64 := x.toNat_lt
-    omega
-
-private theorem StackOnly.sysSha256 (vp vl rp : UInt64)
-    (hRpNz : rp ≠ 0) (hVp : vp ≠ 0 ∧ vp.toNat % 8 = 0) (hVl : vl ≤ 20000)
-    (hLt : rp.toNat + 32 ≤ ACC_MEM_LO.toNat) : StackOnly (LeanSVM.sysSha256 vp vl rp) := by
-  unfold StackOnly
-  intro s rc u _ h
-  have hNW : rp.toNat + 32 ≤ 2 ^ 64 := by
-    have hA : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
-    omega
-  obtain ⟨u', hSha', _, hMem'⟩ :=
-    (sysSha256_spec vp vl rp s).2 hRpNz (Or.inr hVp) hVl hNW
-  rw [hSha'] at h
-  cases h
-  have hSpSl : u.stackSp = s.stackSp ∧ u.slot = s.slot := by
-    unfold LeanSVM.sysSha256 at hSha'
-    split at hSha'
-    · cases hSha'
-    · cases hSha'
-      exact ⟨rfl, rfl⟩
-  exact ⟨hSpSl.1, hSpSl.2, fun x hx => hMem' x (Or.inr (by omega))⟩
-
-theorem verifyEwoPda_ok_facts {cfg ewoPda : AccountView} {pdaBump : UInt8}
-    {progId : Ptr} {s u : SvmState} (hSp : s.stackSp = STACK_MEM_HI)
-    (h : verifyEwoPda cfg ewoPda pdaBump progId s = .ok () u) :
-    s.mem (ewoPda + ABI.accIsSignerOffset) = 0 ∧
-    u.stackSp = STACK_MEM_HI - 144 ∧
-    u.slot = s.slot ∧
-    (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → u.mem x = s.mem x) := by
-  unfold verifyEwoPda at h
-  obtain ⟨b, s1, hSg, h⟩ := step_bind h
-  unfold AccountView.isSigner rawLoadU8 at hSg
-  cases hSg
-  obtain ⟨_, s2, hReqSg, h⟩ := step_bind h
-  unfold SolanaM.require at hReqSg
-  split at hReqSg
-  · rename_i hNotSg
-    cases hReqSg
-    have hSg0 : s.mem (ewoPda + ABI.accIsSignerOffset) = 0 := by
-      simp only [Bool.not_eq_true', bne_eq_false_iff_eq] at hNotSg
-      exact hNotSg
-    obtain ⟨buf, s3, hAlloc, h⟩ := step_bind h
-    have hAllocEq : buf = STACK_MEM_HI - 144 ∧ s3 = withStackSp s (STACK_MEM_HI - 144) := by
-      unfold stackAlloc rawStackAlloc at hAlloc
-      rw [hSp] at hAlloc
-      cases hAlloc
-      exact ⟨rfl, rfl⟩
-    obtain ⟨rfl, rfl⟩ := hAllocEq
-    have hBody : StackOnly (do
-        storeU8  (STACK_MEM_HI - 144) 0  0x65
-        storeU8  (STACK_MEM_HI - 144) 1  0x77
-        storeU8  (STACK_MEM_HI - 144) 2  0x6F
-        storeU8  (STACK_MEM_HI - 144) 4  pdaBump
-        storeU64 (STACK_MEM_HI - 144) 8  0x446d6172676f7250
-        storeU64 (STACK_MEM_HI - 144) 16 0x6441646576697265
-        storeU32 (STACK_MEM_HI - 144) 24 0x73657264
-        storeU8  (STACK_MEM_HI - 144) 28 0x73
-        let vec := (STACK_MEM_HI - 144) + 32
-        storeU64 vec 0  (STACK_MEM_HI - 144)
-        storeU64 vec 8  3
-        storeU64 vec 16 (AccountView.keyPtr cfg)
-        storeU64 vec 24 32
-        storeU64 vec 32 ((STACK_MEM_HI - 144) + 4)
-        storeU64 vec 40 1
-        storeU64 vec 48 progId
-        storeU64 vec 56 32
-        storeU64 vec 64 ((STACK_MEM_HI - 144) + 8)
-        storeU64 vec 72 21
-        let outPtr := (STACK_MEM_HI - 144) + 112
-        let rc ← sysSha256 vec 5 outPtr
-        SolanaM.require (rc == 0) Err.invalidAccountData
-        SolanaM.require (← pubkeyEq outPtr (AccountView.keyPtr ewoPda)) EErr.badPda) :=
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU32 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU8 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.storeU64 _ (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.sysSha256 _ _ _ (by decide) ⟨by decide, by decide⟩
-        (by decide) (by decide)) fun _ =>
-      StackOnly.bind (StackOnly.require _ _) fun _ =>
-      StackOnly.bind (StackOnly.pubkeyEq _ _) fun _ =>
-      StackOnly.require _ _
-    unfold StackOnly at hBody
-    obtain ⟨hSpU, hSlU, hMemU⟩ := hBody (withStackSp s (STACK_MEM_HI - 144)) () u
-      (by simp only [withStackSp_stackSp]
-          decide) h
-    exact ⟨hSg0, hSpU.trans (withStackSp_stackSp s _), hSlU.trans (withStackSp_slot s _),
-      fun x hx => hMemU x hx⟩
-  · cases hReqSg
-
-theorem getClockSlotAndTs_ok_of_stack {s s1 : SvmState} {sl ts : UInt64}
-    (hSp : s.stackSp = STACK_MEM_HI - 144)
-    (hClk : getClockSlotAndTs s = .ok (sl, ts) s1) :
-    sl = s.slot ∧
-    s1.stackSp.toNat < ACC_MEM_LO.toNat ∧
-    (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → s1.mem x = s.mem x) := by
-  have hSpLo : 40 ≤ s.stackSp.toNat := by
-    rw [hSp]
-    decide
-  unfold getClockSlotAndTs at hClk
-  svm_symexec hClk
-  have hBufEq : buf = STACK_MEM_HI - 144 - 40 := by
-    rw [← hSp]
-    exact hbuf
-  have hBufNe : buf ≠ 0 := by
-    rw [hBufEq]
-    decide
-  rcases hclock_1 with ⟨h0, _⟩ | ⟨_, _, _, _, hSl, _⟩
-  · exact False.elim (hBufNe h0)
-  · refine ⟨?_, ?_, ?_⟩
-    · have hSl0 : sl = s1.readU64 (buf + 0) := congrArg Prod.fst hret
-      rw [hSl0, UInt64.add_zero, hSl, hs₁, withStackSp_slot]
-    · have hHiLt : (STACK_MEM_HI - 144 : UInt64).toNat < ACC_MEM_LO.toNat := by decide
-      have hLe := hstack.2
-      rw [hSp] at hLe
+private theorem ewo_pubkeyCopy_step {d off : Ptr} {src : Ptr} {s u : SvmState}
+    (hSp : s.stackSp.toNat < ACC_MEM_LO.toNat)
+    (hAccD : ACC_MEM_LO.toNat ≤ d.toNat)
+    (hNW : d.toNat + EwoOff.size.toNat < 2 ^ 64)
+    (hFit : off.toNat + 32 ≤ EwoOff.size.toNat)
+    (hSrcAcc : ACC_MEM_LO.toNat ≤ src.toNat ∧ src.toNat + 32 < 2 ^ 64)
+    (hDisj : spansDisjoint d EwoOff.size src 32)
+    (h : LeanSVM.pubkeyCopy (d + off) src s = .ok () u) :
+    u.stackSp = s.stackSp ∧
+    readPubkey u (d + off) = readPubkey s src ∧
+    ∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → ¬ inSpanNat (d + off) 32 x → u.mem x = s.mem x := by
+  have hDOff : (d + off).toNat = d.toNat + off.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  have h32 : (32 : UInt64).toNat = 32 := rfl
+  have h376 : EwoOff.size.toNat = 376 := rfl
+  have hDisjOff : spansDisjoint (d + off) 32 src 32 := by
+    unfold spansDisjoint at hDisj ⊢
+    rw [hDOff]
+    rcases hDisj with h1 | h2
+    · left
       omega
-    · intro x hx
-      apply hframe.1 x
-      intro hW
-      have hHiLt : (STACK_MEM_HI - 144 : UInt64).toNat < ACC_MEM_LO.toNat := by decide
-      have hBufLt : buf.toNat + 40 < ACC_MEM_LO.toNat := by
-        rw [hBufEq]
-        decide
-      rcases hW with h1 | h2
-      · rw [hSp] at h1
-        omega
-      · unfold WSpan at h2
+    · right
+      omega
+  have hOffNW : (d + off).toNat + 32 ≤ 2 ^ 64 := by omega
+  have hStLt : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+  have hVOff : SpanValid (d + off) 32 := ⟨by omega, by omega⟩
+  have hVSrc : SpanValid src 32 := ⟨by omega, by omega⟩
+  svm_symexec h
+  refine ⟨UInt64.toNat_inj.mp (by
+      have := hstack.1
+      have := hstack.2
+      omega), by svm_frame_close, fun x hAcc hx => hframe.1 x fun hW => ?_⟩
+  · rcases hW with h1 | hW
+    · omega
+    · exact hx (by
+        unfold WSpan at hW
+        unfold inSpanNat
         have hxLt : x.toNat < 2 ^ 64 := x.toNat_lt
-        omega
+        omega)
 
-/-! ### Op 0 Tail Writes & Readback -/
+private theorem ewo_finA2_reads {d : Ptr} {percProg mkt liveFeed settleFeed : AccountView}
+    {v0 v : SvmState}
+    (hSp : v0.stackSp.toNat < ACC_MEM_LO.toNat)
+    (hAccD : ACC_MEM_LO.toNat ≤ d.toNat)
+    (hValidD : SpanValid d EwoOff.size)
+    (hDP : spansDisjoint d EwoOff.size (keyPtr percProg) 32)
+    (hDM : spansDisjoint d EwoOff.size (keyPtr mkt) 32)
+    (hDL : spansDisjoint d EwoOff.size (keyPtr liveFeed) 32)
+    (hDLO : spansDisjoint d EwoOff.size (ownerPtr liveFeed) 32)
+    (hDS : spansDisjoint d EwoOff.size (keyPtr settleFeed) 32)
+    (hDSO : spansDisjoint d EwoOff.size (ownerPtr settleFeed) 32)
+    (hKP : ACC_MEM_LO.toNat ≤ (keyPtr percProg).toNat ∧ (keyPtr percProg).toNat + 32 < 2 ^ 64)
+    (hKM : ACC_MEM_LO.toNat ≤ (keyPtr mkt).toNat ∧ (keyPtr mkt).toNat + 32 < 2 ^ 64)
+    (hKL : ACC_MEM_LO.toNat ≤ (keyPtr liveFeed).toNat ∧ (keyPtr liveFeed).toNat + 32 < 2 ^ 64)
+    (hKLO : ACC_MEM_LO.toNat ≤ (ownerPtr liveFeed).toNat ∧ (ownerPtr liveFeed).toNat + 32 < 2 ^ 64)
+    (hKS : ACC_MEM_LO.toNat ≤ (keyPtr settleFeed).toNat ∧ (keyPtr settleFeed).toNat + 32 < 2 ^ 64)
+    (hKSO : ACC_MEM_LO.toNat ≤ (ownerPtr settleFeed).toNat ∧ (ownerPtr settleFeed).toNat + 32 < 2 ^ 64)
+    (hFinA2 : (do
+      pubkeyCopy (d + EwoOff.percProg)        (AccountView.keyPtr percProg)
+      pubkeyCopy (d + EwoOff.market)          (AccountView.keyPtr mkt)
+      pubkeyCopy (d + EwoOff.liveFeed)        (AccountView.keyPtr liveFeed)
+      pubkeyCopy (d + EwoOff.liveFeedOwner)   (AccountView.ownerPtr liveFeed)
+      pubkeyCopy (d + EwoOff.settleFeed)      (AccountView.keyPtr settleFeed)
+      pubkeyCopy (d + EwoOff.settleFeedOwner) (AccountView.ownerPtr settleFeed)) v0 = .ok () v) :
+    readPubkey v (d + EwoOff.percProg) = readPubkey v0 (keyPtr percProg) ∧
+    readPubkey v (d + EwoOff.market) = readPubkey v0 (keyPtr mkt) ∧
+    readPubkey v (d + EwoOff.liveFeed) = readPubkey v0 (keyPtr liveFeed) ∧
+    readPubkey v (d + EwoOff.liveFeedOwner) = readPubkey v0 (ownerPtr liveFeed) ∧
+    readPubkey v (d + EwoOff.settleFeed) = readPubkey v0 (keyPtr settleFeed) ∧
+    readPubkey v (d + EwoOff.settleFeedOwner) = readPubkey v0 (ownerPtr settleFeed) := by
+  have hNW : d.toNat + EwoOff.size.toNat < 2 ^ 64 := hValidD.2
+  have h376 : EwoOff.size.toNat = 376 := rfl
+  have h32 : (32 : UInt64).toNat = 32 := rfl
+  obtain ⟨_, s1, h1, hFinA2⟩ := step_bind hFinA2
+  obtain ⟨_, s2, h2, hFinA2⟩ := step_bind hFinA2
+  obtain ⟨_, s3, h3, hFinA2⟩ := step_bind hFinA2
+  obtain ⟨_, s4, h4, hFinA2⟩ := step_bind hFinA2
+  obtain ⟨_, s5, h5, h6⟩ := step_bind hFinA2
+  obtain ⟨hSp1, hR1, hF1⟩ := ewo_pubkeyCopy_step hSp hAccD hNW (by decide) hKP hDP h1
+  obtain ⟨hSp2, hR2, hF2⟩ := ewo_pubkeyCopy_step (hSp1 ▸ hSp) hAccD hNW (by decide) hKM hDM h2
+  obtain ⟨hSp3, hR3, hF3⟩ := ewo_pubkeyCopy_step (hSp2 ▸ hSp1 ▸ hSp) hAccD hNW (by decide) hKL hDL h3
+  obtain ⟨hSp4, hR4, hF4⟩ := ewo_pubkeyCopy_step (hSp3 ▸ hSp2 ▸ hSp1 ▸ hSp) hAccD hNW (by decide) hKLO hDLO h4
+  obtain ⟨hSp5, hR5, hF5⟩ := ewo_pubkeyCopy_step (hSp4 ▸ hSp3 ▸ hSp2 ▸ hSp1 ▸ hSp) hAccD hNW (by decide) hKS hDS h5
+  obtain ⟨_, hR6, hF6⟩ := ewo_pubkeyCopy_step (hSp5 ▸ hSp4 ▸ hSp3 ▸ hSp2 ▸ hSp1 ▸ hSp)
+    hAccD hNW (by decide) hKSO hDSO h6
+  have hPkDisj : ∀ {sa sb : SvmState} {off1 off2 : UInt64},
+      off1.toNat + 32 ≤ 376 → off2.toNat + 32 ≤ 376 →
+      (off1.toNat + 32 ≤ off2.toNat ∨ off2.toNat + 32 ≤ off1.toNat) →
+      (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → ¬ inSpanNat (d + off2) 32 x → sb.mem x = sa.mem x) →
+      readPubkey sb (d + off1) = readPubkey sa (d + off1) := by
+    intro sa sb off1 off2 ho1 ho2 hSep hFr
+    have hO1 : (d + off1).toNat = d.toNat + off1.toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    have hO2 : (d + off2).toNat = d.toNat + off2.toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    exact readPubkey_eq_of_inSpanNat (by omega) fun x hx =>
+      hFr x (by unfold inSpanNat at hx
+                omega) fun hi => by
+        unfold inSpanNat at hx hi
+        omega
+  have hSrcPres : ∀ {sa sb : SvmState} {src : Ptr} {off2 : UInt64},
+      off2.toNat + 32 ≤ 376 →
+      (ACC_MEM_LO.toNat ≤ src.toNat ∧ src.toNat + 32 < 2 ^ 64) →
+      spansDisjoint d EwoOff.size src 32 →
+      (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → ¬ inSpanNat (d + off2) 32 x → sb.mem x = sa.mem x) →
+      readPubkey sb src = readPubkey sa src := by
+    intro sa sb src off2 ho2 hSA hDj hFr
+    have hO2 : (d + off2).toNat = d.toNat + off2.toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    exact readPubkey_eq_of_inSpanNat (Nat.le_of_lt hSA.2) fun x hx =>
+      hFr x (by unfold inSpanNat at hx
+                omega) fun hi => by
+        unfold spansDisjoint at hDj
+        unfold inSpanNat at hx hi
+        omega
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · exact (hPkDisj (by decide) (by decide) (by decide) hF6).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF5).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF4).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF3).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF2).trans hR1))))
+  · exact (hPkDisj (by decide) (by decide) (by decide) hF6).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF5).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF4).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF3).trans
+      (hR2.trans (hSrcPres (by decide) hKM hDM hF1)))))
+  · exact (hPkDisj (by decide) (by decide) (by decide) hF6).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF5).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF4).trans
+      (hR3.trans ((hSrcPres (by decide) hKL hDL hF2).trans (hSrcPres (by decide) hKL hDL hF1)))))
+  · exact (hPkDisj (by decide) (by decide) (by decide) hF6).trans
+      ((hPkDisj (by decide) (by decide) (by decide) hF5).trans
+      (hR4.trans ((hSrcPres (by decide) hKLO hDLO hF3).trans
+      ((hSrcPres (by decide) hKLO hDLO hF2).trans (hSrcPres (by decide) hKLO hDLO hF1)))))
+  · exact (hPkDisj (by decide) (by decide) (by decide) hF6).trans
+      (hR5.trans ((hSrcPres (by decide) hKS hDS hF4).trans
+      ((hSrcPres (by decide) hKS hDS hF3).trans
+      ((hSrcPres (by decide) hKS hDS hF2).trans (hSrcPres (by decide) hKS hDS hF1)))))
+  · exact hR6.trans ((hSrcPres (by decide) hKSO hDSO hF5).trans
+      ((hSrcPres (by decide) hKSO hDSO hF4).trans
+      ((hSrcPres (by decide) hKSO hDSO hF3).trans
+      ((hSrcPres (by decide) hKSO hDSO hF2).trans (hSrcPres (by decide) hKSO hDSO hF1)))))
+
+private theorem ewo_finB1a_reads {d maxFeedAge maxConfBps markHorizonSlots expirySlot : UInt64}
+    {v w1 : SvmState} (hValidD : SpanValid d EwoOff.size)
+    (hB1a : (do
+      storeU64 d EwoOff.maxFeedAge       maxFeedAge
+      storeU64 d EwoOff.maxConfBps       maxConfBps
+      storeU64 d EwoOff.markHorizonSlots markHorizonSlots
+      storeU64 d EwoOff.expirySlot       expirySlot) v = .ok () w1) :
+    w1.readU64 (d + EwoOff.maxFeedAge) = maxFeedAge ∧
+    w1.readU64 (d + EwoOff.maxConfBps) = maxConfBps ∧
+    w1.readU64 (d + EwoOff.markHorizonSlots) = markHorizonSlots ∧
+    w1.readU64 (d + EwoOff.expirySlot) = expirySlot := by
+  svm_symexec hB1a
+  exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
+
+private theorem ewo_finB1b_reads {d minSettlePrice maxSettlePrice settleMaxAge settleMaxConfBps : UInt64}
+    {w1 w : SvmState} (hValidD : SpanValid d EwoOff.size)
+    (hB1b : (do
+      storeU64 d EwoOff.minSettlePrice   minSettlePrice
+      storeU64 d EwoOff.maxSettlePrice   maxSettlePrice
+      storeU64 d EwoOff.settleMaxAge     settleMaxAge
+      storeU64 d EwoOff.settleMaxConfBps settleMaxConfBps) w1 = .ok () w) :
+    w.readU64 (d + EwoOff.minSettlePrice) = minSettlePrice ∧
+    w.readU64 (d + EwoOff.maxSettlePrice) = maxSettlePrice ∧
+    w.readU64 (d + EwoOff.settleMaxAge) = settleMaxAge ∧
+    w.readU64 (d + EwoOff.settleMaxConfBps) = settleMaxConfBps := by
+  svm_symexec hB1b
+  exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
+
+private theorem ewo_finB2_reads {d initMark curSlot decaySlots : UInt64} {w s' : SvmState}
+    (hValidD : SpanValid d EwoOff.size)
+    (hFinB2 : (do
+      storeU64 d EwoOff.ewmaPrice        initMark
+      storeU64 d EwoOff.settledPrice     0
+      storeU64 d EwoOff.lastCrankSlot    curSlot
+      storeU64 d EwoOff.decaySlots       decaySlots
+      storeU64 d EwoOff.lastLivePrice    initMark) w = .ok () s') :
+    s'.readU64 (d + EwoOff.settledPrice) = 0 ∧
+    s'.readU64 (d + EwoOff.ewmaPrice) = initMark ∧
+    s'.readU64 (d + EwoOff.lastLivePrice) = initMark ∧
+    s'.readU64 (d + EwoOff.lastCrankSlot) = curSlot ∧
+    s'.readU64 (d + EwoOff.decaySlots) = decaySlots := by
+  svm_symexec hFinB2
+  exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close,
+    by svm_frame_close⟩
 
 theorem initEwma_writes_and_post
     {d : Ptr} {pdaBump mode feedKind settleFeedKind : UInt8} {ahBandBps : UInt16}
@@ -426,12 +417,15 @@ theorem initEwma_writes_and_post
     (hDP : spansDisjoint d EwoOff.size (keyPtr percProg) 32)
     (hDM : spansDisjoint d EwoOff.size (keyPtr mkt) 32)
     (hDL : spansDisjoint d EwoOff.size (keyPtr liveFeed) 32)
-    (hKPAcc : ACC_MEM_LO.toNat ≤ (keyPtr percProg).toNat)
-    (hKMAcc : ACC_MEM_LO.toNat ≤ (keyPtr mkt).toNat)
-    (hKLAcc : ACC_MEM_LO.toNat ≤ (keyPtr liveFeed).toNat)
-    (hNP : (keyPtr percProg).toNat + 32 ≤ 2 ^ 64)
-    (hNM : (keyPtr mkt).toNat + 32 ≤ 2 ^ 64)
-    (hNL : (keyPtr liveFeed).toNat + 32 ≤ 2 ^ 64)
+    (hDLO : spansDisjoint d EwoOff.size (ownerPtr liveFeed) 32)
+    (hDS : spansDisjoint d EwoOff.size (keyPtr settleFeed) 32)
+    (hDSO : spansDisjoint d EwoOff.size (ownerPtr settleFeed) 32)
+    (hKPAcc : ACC_MEM_LO.toNat ≤ (keyPtr percProg).toNat ∧ (keyPtr percProg).toNat + 32 < 2 ^ 64)
+    (hKMAcc : ACC_MEM_LO.toNat ≤ (keyPtr mkt).toNat ∧ (keyPtr mkt).toNat + 32 < 2 ^ 64)
+    (hKLAcc : ACC_MEM_LO.toNat ≤ (keyPtr liveFeed).toNat ∧ (keyPtr liveFeed).toNat + 32 < 2 ^ 64)
+    (hKLOAcc : ACC_MEM_LO.toNat ≤ (ownerPtr liveFeed).toNat ∧ (ownerPtr liveFeed).toNat + 32 < 2 ^ 64)
+    (hKSAcc : ACC_MEM_LO.toNat ≤ (keyPtr settleFeed).toNat ∧ (keyPtr settleFeed).toNat + 32 < 2 ^ 64)
+    (hKSOAcc : ACC_MEM_LO.toNat ≤ (ownerPtr settleFeed).toNat ∧ (ownerPtr settleFeed).toNat + 32 < 2 ^ 64)
     (h : (do
       CPI.zeroWords d 0 (EwoOff.size >>> 3)
       let mut flags : UInt8 := 0
@@ -480,16 +474,32 @@ theorem initEwma_writes_and_post
       storeU64 d EwoOff.lastLivePrice    initMark) s = .ok () s') :
     (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat →
       ¬ inSpanNat d EwoOff.size.toNat x → s'.mem x = s.mem x) ∧
-    s'.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧
-    s'.readU8 (d + EwoOff.state) = STATE_LIVE ∧
-    s'.readU8 (d + EwoOff.mode) = mode ∧
-    readPubkey s' (d + EwoOff.percProg) = readPubkey s (keyPtr percProg) ∧
-    readPubkey s' (d + EwoOff.market) = readPubkey s (keyPtr mkt) ∧
-    readPubkey s' (d + EwoOff.liveFeed) = readPubkey s (keyPtr liveFeed) ∧
-    s'.readU64 (d + EwoOff.settledPrice) = 0 ∧
-    s'.readU64 (d + EwoOff.ewmaPrice) = initMark ∧
-    s'.readU64 (d + EwoOff.lastLivePrice) = initMark ∧
-    s'.readU64 (d + EwoOff.lastCrankSlot) = curSlot := by
+    (s'.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧
+     s'.readU8 (d + EwoOff.state) = STATE_LIVE ∧
+     s'.readU8 (d + EwoOff.pdaBump) = pdaBump ∧
+     s'.readU8 (d + EwoOff.mode) = mode ∧
+     s'.readU8 (d + EwoOff.feedKind) = feedKind ∧
+     s'.readU8 (d + EwoOff.settleFeedKind) = settleFeedKind ∧
+     s'.readU16 (d + EwoOff.ahBandBps) = ahBandBps) ∧
+    (readPubkey s' (d + EwoOff.percProg) = readPubkey s (keyPtr percProg) ∧
+     readPubkey s' (d + EwoOff.market) = readPubkey s (keyPtr mkt) ∧
+     readPubkey s' (d + EwoOff.liveFeed) = readPubkey s (keyPtr liveFeed) ∧
+     readPubkey s' (d + EwoOff.liveFeedOwner) = readPubkey s (ownerPtr liveFeed) ∧
+     readPubkey s' (d + EwoOff.settleFeed) = readPubkey s (keyPtr settleFeed) ∧
+     readPubkey s' (d + EwoOff.settleFeedOwner) = readPubkey s (ownerPtr settleFeed)) ∧
+    (s'.readU64 (d + EwoOff.maxFeedAge) = maxFeedAge ∧
+     s'.readU64 (d + EwoOff.maxConfBps) = maxConfBps ∧
+     s'.readU64 (d + EwoOff.markHorizonSlots) = markHorizonSlots ∧
+     s'.readU64 (d + EwoOff.expirySlot) = expirySlot ∧
+     s'.readU64 (d + EwoOff.minSettlePrice) = minSettlePrice ∧
+     s'.readU64 (d + EwoOff.maxSettlePrice) = maxSettlePrice ∧
+     s'.readU64 (d + EwoOff.settleMaxAge) = settleMaxAge ∧
+     s'.readU64 (d + EwoOff.settleMaxConfBps) = settleMaxConfBps) ∧
+    (s'.readU64 (d + EwoOff.settledPrice) = 0 ∧
+     s'.readU64 (d + EwoOff.ewmaPrice) = initMark ∧
+     s'.readU64 (d + EwoOff.lastLivePrice) = initMark ∧
+     s'.readU64 (d + EwoOff.lastCrankSlot) = curSlot ∧
+     s'.readU64 (d + EwoOff.decaySlots) = decaySlots) := by
   have hNW : d.toNat + EwoOff.size.toNat ≤ 2 ^ 64 := Nat.le_of_lt hValidD.2
   have hWords : (EwoOff.size >>> 3).toNat * 8 ≤ EwoOff.size.toNat := by decide
   let fin (fl : UInt8) : SolanaM Unit := do
@@ -630,30 +640,23 @@ theorem initEwma_writes_and_post
   obtain ⟨fl, u, hSpU, hFramePre, hFin⟩ := hReach s s' hSp h
   obtain ⟨_, hFrameFin⟩ := hFinW fl u () s' hSpU hFin
   have h32 : (32 : UInt64).toNat = 32 := rfl
-  have hOut : readPubkey u (keyPtr percProg) = readPubkey s (keyPtr percProg) ∧
-      readPubkey u (keyPtr mkt) = readPubkey s (keyPtr mkt) ∧
-      readPubkey u (keyPtr liveFeed) = readPubkey s (keyPtr liveFeed) := by
-    refine ⟨?_, ?_, ?_⟩
-    · exact readPubkey_eq_of_inSpanNat hNP fun x hx =>
-        hFramePre x (by unfold inSpanNat at hx
-                        omega) fun hi => by
-          unfold spansDisjoint at hDP
-          unfold inSpanNat at hi hx
-          omega
-    · exact readPubkey_eq_of_inSpanNat hNM fun x hx =>
-        hFramePre x (by unfold inSpanNat at hx
-                        omega) fun hi => by
-          unfold spansDisjoint at hDM
-          unfold inSpanNat at hi hx
-          omega
-    · exact readPubkey_eq_of_inSpanNat hNL fun x hx =>
-        hFramePre x (by unfold inSpanNat at hx
-                        omega) fun hi => by
-          unfold spansDisjoint at hDL
-          unfold inSpanNat at hi hx
-          omega
-  -- Split `fin fl` into two small chunks (`finA` = header + pubkeys, `finB` = u64 config/state)
-  let finA : SolanaM Unit := do
+  have hPkPre : ∀ (p : Ptr), spansDisjoint d EwoOff.size p 32 →
+      ACC_MEM_LO.toNat ≤ p.toNat ∧ p.toNat + 32 < 2 ^ 64 →
+      readPubkey u p = readPubkey s p := fun p hDj hP =>
+    readPubkey_eq_of_inSpanNat (Nat.le_of_lt hP.2) fun x hx =>
+      hFramePre x (by unfold inSpanNat at hx
+                      omega) fun hi => by
+        unfold spansDisjoint at hDj
+        unfold inSpanNat at hi hx
+        omega
+  have hOut1 := hPkPre (keyPtr percProg) hDP hKPAcc
+  have hOut2 := hPkPre (keyPtr mkt) hDM hKMAcc
+  have hOut3 := hPkPre (keyPtr liveFeed) hDL hKLAcc
+  have hOut4 := hPkPre (ownerPtr liveFeed) hDLO hKLOAcc
+  have hOut5 := hPkPre (keyPtr settleFeed) hDS hKSAcc
+  have hOut6 := hPkPre (ownerPtr settleFeed) hDSO hKSOAcc
+  -- Split `fin fl` into four small chunks (`finA1` header, `finA2` pubkeys, `finB1` 8 cfg u64s, `finB2` 5 state u64s)
+  let finA1 : SolanaM Unit := do
     storeU32 d EwoOff.magic            MAGIC_EWMA_ORACLE
     storeU8  d EwoOff.state            STATE_LIVE
     storeU8  d EwoOff.pdaBump          pdaBump
@@ -662,13 +665,14 @@ theorem initEwma_writes_and_post
     storeU8  d EwoOff.flags            fl
     storeU8  d EwoOff.mode             mode
     storeU16 d EwoOff.ahBandBps        ahBandBps
+  let finA2 : SolanaM Unit := do
     pubkeyCopy (d + EwoOff.percProg)        (AccountView.keyPtr percProg)
     pubkeyCopy (d + EwoOff.market)          (AccountView.keyPtr mkt)
     pubkeyCopy (d + EwoOff.liveFeed)        (AccountView.keyPtr liveFeed)
     pubkeyCopy (d + EwoOff.liveFeedOwner)   (AccountView.ownerPtr liveFeed)
     pubkeyCopy (d + EwoOff.settleFeed)      (AccountView.keyPtr settleFeed)
     pubkeyCopy (d + EwoOff.settleFeedOwner) (AccountView.ownerPtr settleFeed)
-  let finB : SolanaM Unit := do
+  let finB1 : SolanaM Unit := do
     storeU64 d EwoOff.maxFeedAge       maxFeedAge
     storeU64 d EwoOff.maxConfBps       maxConfBps
     storeU64 d EwoOff.markHorizonSlots markHorizonSlots
@@ -677,12 +681,13 @@ theorem initEwma_writes_and_post
     storeU64 d EwoOff.maxSettlePrice   maxSettlePrice
     storeU64 d EwoOff.settleMaxAge     settleMaxAge
     storeU64 d EwoOff.settleMaxConfBps settleMaxConfBps
+  let finB2 : SolanaM Unit := do
     storeU64 d EwoOff.ewmaPrice        initMark
     storeU64 d EwoOff.settledPrice     0
     storeU64 d EwoOff.lastCrankSlot    curSlot
     storeU64 d EwoOff.decaySlots       decaySlots
     storeU64 d EwoOff.lastLivePrice    initMark
-  have hFinSplit : (finA >>= fun _ => finB) u = .ok () s' := by
+  have hFinSplit : (((finA1 >>= fun _ => finA2) >>= fun _ => finB1) >>= fun _ => finB2) u = .ok () s' := by
     have hAssoc : ∀ {α β γ : Type} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
         ((m >>= f) >>= g) = (m >>= fun a => f a >>= g) := by
       intro _ _ _ m f g
@@ -690,40 +695,57 @@ theorem initEwma_writes_and_post
       cases hM : m st with
       | ok a s1 => simp [Bind.bind, SolanaM.bind, hM]
       | err e s1 => simp [Bind.bind, SolanaM.bind, hM]
-    have hEq : (finA >>= fun _ => finB) = fin fl := by
-      dsimp only [finA, finB, fin]
+    have hEq : (((finA1 >>= fun _ => finA2) >>= fun _ => finB1) >>= fun _ => finB2) = fin fl := by
+      dsimp only [finA1, finA2, finB1, finB2, fin]
       simp only [hAssoc]
     rw [hEq]
     exact hFin
-  obtain ⟨_, v, hFinA, hFinB⟩ := step_bind hFinSplit
-  have hMid : v.stackSp.toNat < ACC_MEM_LO.toNat ∧
-      v.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧
-      v.readU8 (d + EwoOff.state) = STATE_LIVE ∧
-      v.readU8 (d + EwoOff.mode) = mode ∧
-      readPubkey v (d + EwoOff.percProg) = readPubkey s (keyPtr percProg) ∧
-      readPubkey v (d + EwoOff.market) = readPubkey s (keyPtr mkt) ∧
-      readPubkey v (d + EwoOff.liveFeed) = readPubkey s (keyPtr liveFeed) := by
-    dsimp only [finA] at hFinA
-    svm_symexec hFinA
-    exact ⟨by have := hstack.2
-              omega,
-      by svm_frame_close, by svm_frame_close, by svm_frame_close,
-      (by svm_frame_close : readPubkey v (d + EwoOff.percProg) = readPubkey u (keyPtr percProg)).trans hOut.1,
-      (by svm_frame_close : readPubkey v (d + EwoOff.market) = readPubkey u (keyPtr mkt)).trans hOut.2.1,
-      (by svm_frame_close : readPubkey v (d + EwoOff.liveFeed) = readPubkey u (keyPtr liveFeed)).trans hOut.2.2⟩
-  have hFinBPres : ∀ (off w : Nat), off + w ≤ 272 →
-      ∀ x : UInt64, inSpanNat (d + UInt64.ofNat off) w x → s'.mem x = v.mem x := by
-    have h376 : EwoOff.size.toNat = 376 := rfl
-    have hD272 : (d + 272).toNat = d.toNat + 272 := by
-      have h272 : (272 : UInt64).toNat = 272 := rfl
-      rw [UInt64.toNat_add, h272, Nat.mod_eq_of_lt (by omega)]
-    have hNW272 : (d + 272).toNat + 104 ≤ 2 ^ 64 := by omega
-    have hS64 : ∀ (off : UInt64) (val : UInt64), 272 ≤ off.toNat → off.toNat + 8 ≤ 376 →
-        EwoWritesInSpan (d + 272) 104 (storeU64 d off val) := by
-      intro off val hLo hHi
-      have hOffEq : d + off = (d + 272) + UInt64.ofNat (off.toNat - 272) := by
+  obtain ⟨_, w, hFinAB1, hFinB2⟩ := step_bind hFinSplit
+  obtain ⟨_, v, hFinA, hFinB1⟩ := step_bind hFinAB1
+  obtain ⟨_, v0, hFinA1, hFinA2⟩ := step_bind hFinA
+  have h376 : EwoOff.size.toNat = 376 := rfl
+  have hMidA1 : v0.stackSp.toNat < ACC_MEM_LO.toNat ∧
+      (v0.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧
+       v0.readU8 (d + EwoOff.state) = STATE_LIVE ∧
+       v0.readU8 (d + EwoOff.pdaBump) = pdaBump ∧
+       v0.readU8 (d + EwoOff.mode) = mode ∧
+       v0.readU8 (d + EwoOff.feedKind) = feedKind ∧
+       v0.readU8 (d + EwoOff.settleFeedKind) = settleFeedKind ∧
+       v0.readU16 (d + EwoOff.ahBandBps) = ahBandBps) ∧
+      (∀ x : UInt64, ACC_MEM_LO.toNat ≤ x.toNat → ¬ inSpanNat d 16 x → v0.mem x = u.mem x) := by
+    have hA1Span : EwoWritesInSpan d 16 finA1 := by
+      have hNW16 : d.toNat + 16 ≤ 2 ^ 64 := by omega
+      dsimp only [finA1]
+      exact EwoWritesInSpan.bind (EwoWritesInSpan.storeU32 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.bind (EwoWritesInSpan.storeU8 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.bind (EwoWritesInSpan.storeU8 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.bind (EwoWritesInSpan.storeU8 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.bind (EwoWritesInSpan.storeU8 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.bind (EwoWritesInSpan.storeU8 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.bind (EwoWritesInSpan.storeU8 hNW16 _ (by decide)) fun _ =>
+        EwoWritesInSpan.storeU16 hNW16 _ (by decide)
+    obtain ⟨hSpV0, hFrV0⟩ := hA1Span u () v0 hSpU hFinA1
+    exact ⟨hSpV0 ▸ hSpU, ewo_finA1_reads hValidD hFinA1, hFrV0⟩
+  have hPkV0 : ∀ (p : Ptr), spansDisjoint d EwoOff.size p 32 →
+      ACC_MEM_LO.toNat ≤ p.toNat ∧ p.toNat + 32 < 2 ^ 64 →
+      readPubkey v0 p = readPubkey u p := fun p hDj hP =>
+    readPubkey_eq_of_inSpanNat (Nat.le_of_lt hP.2) fun x hx =>
+      hMidA1.2.2 x (by unfold inSpanNat at hx
+                       omega) fun hi => by
+        unfold spansDisjoint at hDj
+        unfold inSpanNat at hi hx
+        omega
+  have hA2Span : EwoWritesInSpan (d + 16) 224 finA2 := by
+    have hD16 : (d + 16).toNat = d.toNat + 16 := by
+      have h16 : (16 : UInt64).toNat = 16 := rfl
+      rw [UInt64.toNat_add, h16, Nat.mod_eq_of_lt (by omega)]
+    have hNW224 : (d + 16).toNat + 224 ≤ 2 ^ 64 := by omega
+    have hMkPk : ∀ (off : UInt64) (src : Ptr), 16 ≤ off.toNat → off.toNat + 32 ≤ 240 →
+        EwoWritesInSpan (d + 16) 224 (LeanSVM.pubkeyCopy (d + off) src) := by
+      intro off src hLo hHi
+      have hOffEq : d + off = (d + 16) + UInt64.ofNat (off.toNat - 16) := by
         apply UInt64.toNat_inj.mp
-        rw [UInt64.toNat_add, UInt64.toNat_add, hD272, UInt64.toNat_ofNat',
+        rw [UInt64.toNat_add, UInt64.toNat_add, hD16, UInt64.toNat_ofNat',
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
         omega
       intro st _ st' hSp0 hSt
@@ -735,71 +757,271 @@ theorem initEwma_writes_and_post
       rcases hW with hLt | hW
       · omega
       · rw [hOffEq] at hW
-        exact hx (ewo_wspan_to_inSpanNat hNW272 (off := off.toNat - 272) (w := 8) (by omega) hW)
-    have hW : EwoWritesInSpan (d + 272) 104 finB := by
-      dsimp only [finB]
-      refine EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        EwoWritesInSpan.bind (hS64 _ _ (by decide) (by decide)) fun _ =>
-        hS64 _ _ (by decide) (by decide)
-    intro off w hFit x hx
+        exact hx (ewo_wspan_to_inSpanNat hNW224 (off := off.toNat - 16) (w := 32) (by omega) hW)
+    dsimp only [finA2]
+    exact EwoWritesInSpan.bind (hMkPk _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkPk _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkPk _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkPk _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkPk _ _ (by decide) (by decide)) fun _ =>
+      hMkPk _ _ (by decide) (by decide)
+  obtain ⟨hSpV, hFrA2⟩ := hA2Span v0 () v hMidA1.1 hFinA2
+  have hD16 : (d + 16).toNat = d.toNat + 16 := by
+    have h16 : (16 : UInt64).toNat = 16 := rfl
+    rw [UInt64.toNat_add, h16, Nat.mod_eq_of_lt (by omega)]
+  have hA2Pres : ∀ (off wlen : Nat), off + wlen ≤ 16 →
+      ∀ x : UInt64, inSpanNat (d + UInt64.ofNat off) wlen x → v.mem x = v0.mem x := by
+    intro off wlen hFit x hx
     have hDOff : (d + UInt64.ofNat off).toNat = d.toNat + off := by
       rw [UInt64.toNat_add, UInt64.toNat_ofNat',
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     unfold inSpanNat at hx
     rw [hDOff] at hx
-    exact (hW v () s' hMid.1 hFinB).2 x (by omega) (fun hIn => by
+    exact hFrA2 x (by omega) fun hIn => by
+      unfold inSpanNat at hIn
+      rw [hD16] at hIn
+      omega
+  have hMidA2 :
+      readPubkey v (d + EwoOff.percProg) = readPubkey s (keyPtr percProg) ∧
+      readPubkey v (d + EwoOff.market) = readPubkey s (keyPtr mkt) ∧
+      readPubkey v (d + EwoOff.liveFeed) = readPubkey s (keyPtr liveFeed) ∧
+      readPubkey v (d + EwoOff.liveFeedOwner) = readPubkey s (ownerPtr liveFeed) ∧
+      readPubkey v (d + EwoOff.settleFeed) = readPubkey s (keyPtr settleFeed) ∧
+      readPubkey v (d + EwoOff.settleFeedOwner) = readPubkey s (ownerPtr settleFeed) := by
+    obtain ⟨h1, h2, h3, h4, h5, h6⟩ :=
+      ewo_finA2_reads hMidA1.1 hAccD hValidD hDP hDM hDL hDLO hDS hDSO
+        hKPAcc hKMAcc hKLAcc hKLOAcc hKSAcc hKSOAcc hFinA2
+    exact ⟨(h1.trans (hPkV0 _ hDP hKPAcc)).trans hOut1,
+      (h2.trans (hPkV0 _ hDM hKMAcc)).trans hOut2,
+      (h3.trans (hPkV0 _ hDL hKLAcc)).trans hOut3,
+      (h4.trans (hPkV0 _ hDLO hKLOAcc)).trans hOut4,
+      (h5.trans (hPkV0 _ hDS hKSAcc)).trans hOut5,
+      (h6.trans (hPkV0 _ hDSO hKSOAcc)).trans hOut6⟩
+  have hMid : v.stackSp.toNat < ACC_MEM_LO.toNat ∧
+      (v.readU32 (d + EwoOff.magic) = MAGIC_EWMA_ORACLE ∧
+       v.readU8 (d + EwoOff.state) = STATE_LIVE ∧
+       v.readU8 (d + EwoOff.pdaBump) = pdaBump ∧
+       v.readU8 (d + EwoOff.mode) = mode ∧
+       v.readU8 (d + EwoOff.feedKind) = feedKind ∧
+       v.readU8 (d + EwoOff.settleFeedKind) = settleFeedKind ∧
+       v.readU16 (d + EwoOff.ahBandBps) = ahBandBps) ∧
+      (readPubkey v (d + EwoOff.percProg) = readPubkey s (keyPtr percProg) ∧
+       readPubkey v (d + EwoOff.market) = readPubkey s (keyPtr mkt) ∧
+       readPubkey v (d + EwoOff.liveFeed) = readPubkey s (keyPtr liveFeed) ∧
+       readPubkey v (d + EwoOff.liveFeedOwner) = readPubkey s (ownerPtr liveFeed) ∧
+       readPubkey v (d + EwoOff.settleFeed) = readPubkey s (keyPtr settleFeed) ∧
+       readPubkey v (d + EwoOff.settleFeedOwner) = readPubkey s (ownerPtr settleFeed)) := by
+    have hD16N : ∀ (off : Nat), off + 4 ≤ 16 → (d + UInt64.ofNat off).toNat = d.toNat + off := by
+      intro off hOff
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have hV8 : ∀ (off : Nat), off + 1 ≤ 16 → v.readU8 (d + UInt64.ofNat off) = v0.readU8 (d + UInt64.ofNat off) :=
+      fun off hOff => hA2Pres off 1 hOff (d + UInt64.ofNat off) (by
+        unfold inSpanNat
+        omega)
+    exact ⟨hSpV ▸ hMidA1.1,
+      ⟨(readU32_eq_of_inSpanNat (by
+          rw [hD16N 0 (by decide)]
+          omega) (hA2Pres 0 4 (by decide))).trans hMidA1.2.1.1,
+       (hV8 4 (by decide)).trans hMidA1.2.1.2.1,
+       (hV8 5 (by decide)).trans hMidA1.2.1.2.2.1,
+       (hV8 9 (by decide)).trans hMidA1.2.1.2.2.2.1,
+       (hV8 6 (by decide)).trans hMidA1.2.1.2.2.2.2.1,
+       (hV8 7 (by decide)).trans hMidA1.2.1.2.2.2.2.2.1,
+       (readU16_eq_of_inSpanNat (by
+          rw [hD16N 10 (by decide)]
+          omega) (hA2Pres 10 2 (by decide))).trans
+         hMidA1.2.1.2.2.2.2.2.2⟩, hMidA2⟩
+  have hMkS64 : ∀ (baseOff spanLen : Nat), baseOff + spanLen ≤ 376 →
+      ∀ (off val : UInt64), baseOff ≤ off.toNat → off.toNat + 8 ≤ baseOff + spanLen →
+      EwoWritesInSpan (d + UInt64.ofNat baseOff) spanLen (storeU64 d off val) := by
+    intro baseOff spanLen hFit off val hLo hHi
+    have hDB : (d + UInt64.ofNat baseOff).toNat = d.toNat + baseOff := by
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have hNWB : (d + UInt64.ofNat baseOff).toNat + spanLen ≤ 2 ^ 64 := by omega
+    have hOffEq : d + off = (d + UInt64.ofNat baseOff) + UInt64.ofNat (off.toNat - baseOff) := by
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_add, UInt64.toNat_add, hDB, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      omega
+    intro st _ st' hSp0 hSt
+    svm_symexec hSt
+    refine ⟨UInt64.toNat_inj.mp (by
+      have := hstack.1
+      have := hstack.2
+      omega), fun x hAcc hx => hframe.1 x fun hW => ?_⟩
+    rcases hW with hLt | hW
+    · omega
+    · rw [hOffEq] at hW
+      exact hx (ewo_wspan_to_inSpanNat hNWB (off := off.toNat - baseOff) (w := 8) (by omega) hW)
+  have hB1Span : EwoWritesInSpan (d + 272) 64 finB1 := by
+    dsimp only [finB1]
+    exact EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 272 64 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      hMkS64 272 64 (by decide) _ _ (by decide) (by decide)
+  have hB2Span : EwoWritesInSpan (d + 336) 40 finB2 := by
+    dsimp only [finB2]
+    exact EwoWritesInSpan.bind (hMkS64 336 40 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 336 40 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 336 40 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      EwoWritesInSpan.bind (hMkS64 336 40 (by decide) _ _ (by decide) (by decide)) fun _ =>
+      hMkS64 336 40 (by decide) _ _ (by decide) (by decide)
+  obtain ⟨hSpW, hB1Fr⟩ := hB1Span v () w hMid.1 hFinB1
+  obtain ⟨_, hB2Fr⟩ := hB2Span w () s' (hSpW ▸ hMid.1) hFinB2
+  have hD272 : (d + 272).toNat = d.toNat + 272 := by
+    have h272 : (272 : UInt64).toNat = 272 := rfl
+    rw [UInt64.toNat_add, h272, Nat.mod_eq_of_lt (by omega)]
+  have hD336 : (d + 336).toNat = d.toNat + 336 := by
+    have h336 : (336 : UInt64).toNat = 336 := rfl
+    rw [UInt64.toNat_add, h336, Nat.mod_eq_of_lt (by omega)]
+  have hFinB2Pres : ∀ (off wlen : Nat), off + wlen ≤ 336 →
+      ∀ x : UInt64, inSpanNat (d + UInt64.ofNat off) wlen x → s'.mem x = w.mem x := by
+    intro off wlen hFit x hx
+    have hDOff : (d + UInt64.ofNat off).toNat = d.toNat + off := by
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    unfold inSpanNat at hx
+    rw [hDOff] at hx
+    exact hB2Fr x (by omega) fun hIn => by
+      unfold inSpanNat at hIn
+      rw [hD336] at hIn
+      omega
+  have hFinBPres : ∀ (off wlen : Nat), off + wlen ≤ 272 →
+      ∀ x : UInt64, inSpanNat (d + UInt64.ofNat off) wlen x → s'.mem x = v.mem x := by
+    intro off wlen hFit x hx
+    have hDOff : (d + UInt64.ofNat off).toNat = d.toNat + off := by
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have h1 := hFinB2Pres off wlen (by omega) x hx
+    unfold inSpanNat at hx
+    rw [hDOff] at hx
+    exact h1.trans (hB1Fr x (by omega) fun hIn => by
       unfold inSpanNat at hIn
       rw [hD272] at hIn
       omega)
-  have hPost64 :
-      s'.readU64 (d + EwoOff.settledPrice) = 0 ∧
-      s'.readU64 (d + EwoOff.ewmaPrice) = initMark ∧
-      s'.readU64 (d + EwoOff.lastLivePrice) = initMark ∧
-      s'.readU64 (d + EwoOff.lastCrankSlot) = curSlot := by
-    dsimp only [finB] at hFinB
-    obtain ⟨_, _, h0, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h1, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h2, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h3, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h4, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h5, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h6, hFinB⟩ := step_bind hFinB
-    obtain ⟨_, _, h7, hFinB⟩ := step_bind hFinB
-    svm_symexec hFinB
-    exact ⟨by svm_frame_close, by svm_frame_close, by svm_frame_close, by svm_frame_close⟩
-  have h376 : EwoOff.size.toNat = 376 := rfl
-  have hDOffN : ∀ (off : Nat), off + 32 ≤ 272 → (d + UInt64.ofNat off).toNat = d.toNat + off := by
+  have hMidB1 :
+      w.readU64 (d + EwoOff.maxFeedAge) = maxFeedAge ∧
+      w.readU64 (d + EwoOff.maxConfBps) = maxConfBps ∧
+      w.readU64 (d + EwoOff.markHorizonSlots) = markHorizonSlots ∧
+      w.readU64 (d + EwoOff.expirySlot) = expirySlot ∧
+      w.readU64 (d + EwoOff.minSettlePrice) = minSettlePrice ∧
+      w.readU64 (d + EwoOff.maxSettlePrice) = maxSettlePrice ∧
+      w.readU64 (d + EwoOff.settleMaxAge) = settleMaxAge ∧
+      w.readU64 (d + EwoOff.settleMaxConfBps) = settleMaxConfBps := by
+    let finB1a : SolanaM Unit := do
+      storeU64 d EwoOff.maxFeedAge       maxFeedAge
+      storeU64 d EwoOff.maxConfBps       maxConfBps
+      storeU64 d EwoOff.markHorizonSlots markHorizonSlots
+      storeU64 d EwoOff.expirySlot       expirySlot
+    let finB1b : SolanaM Unit := do
+      storeU64 d EwoOff.minSettlePrice   minSettlePrice
+      storeU64 d EwoOff.maxSettlePrice   maxSettlePrice
+      storeU64 d EwoOff.settleMaxAge     settleMaxAge
+      storeU64 d EwoOff.settleMaxConfBps settleMaxConfBps
+    have hSplitB1 : (finB1a >>= fun _ => finB1b) v = .ok () w := by
+      have hAssoc : ∀ {α β γ : Type} (m : SolanaM α) (f : α → SolanaM β) (g : β → SolanaM γ),
+          ((m >>= f) >>= g) = (m >>= fun a => f a >>= g) := by
+        intro _ _ _ m f g
+        funext st
+        cases hM : m st with
+        | ok a s1 => simp [Bind.bind, SolanaM.bind, hM]
+        | err e s1 => simp [Bind.bind, SolanaM.bind, hM]
+      have hEq : (finB1a >>= fun _ => finB1b) = finB1 := by
+        dsimp only [finB1a, finB1b, finB1]
+        simp only [hAssoc]
+      rw [hEq]
+      exact hFinB1
+    obtain ⟨_, w1, hB1a, hB1b⟩ := step_bind hSplitB1
+    have hB1aSpan : EwoWritesInSpan (d + 272) 32 finB1a := by
+      dsimp only [finB1a]
+      exact EwoWritesInSpan.bind (hMkS64 272 32 (by decide) _ _ (by decide) (by decide)) fun _ =>
+        EwoWritesInSpan.bind (hMkS64 272 32 (by decide) _ _ (by decide) (by decide)) fun _ =>
+        EwoWritesInSpan.bind (hMkS64 272 32 (by decide) _ _ (by decide) (by decide)) fun _ =>
+        hMkS64 272 32 (by decide) _ _ (by decide) (by decide)
+    have hB1bSpan : EwoWritesInSpan (d + 304) 32 finB1b := by
+      dsimp only [finB1b]
+      exact EwoWritesInSpan.bind (hMkS64 304 32 (by decide) _ _ (by decide) (by decide)) fun _ =>
+        EwoWritesInSpan.bind (hMkS64 304 32 (by decide) _ _ (by decide) (by decide)) fun _ =>
+        EwoWritesInSpan.bind (hMkS64 304 32 (by decide) _ _ (by decide) (by decide)) fun _ =>
+        hMkS64 304 32 (by decide) _ _ (by decide) (by decide)
+    obtain ⟨hSpW1, _⟩ := hB1aSpan v () w1 hMid.1 hB1a
+    obtain ⟨_, hFrB1b⟩ := hB1bSpan w1 () w (hSpW1 ▸ hMid.1) hB1b
+    have hD304 : (d + 304).toNat = d.toNat + 304 := by
+      have h304 : (304 : UInt64).toNat = 304 := rfl
+      rw [UInt64.toNat_add, h304, Nat.mod_eq_of_lt (by omega)]
+    have hPresA : ∀ (off : Nat), off + 8 ≤ 304 →
+        w.readU64 (d + UInt64.ofNat off) = w1.readU64 (d + UInt64.ofNat off) := by
+      intro off hOff
+      have hDOff : (d + UInt64.ofNat off).toNat = d.toNat + off := by
+        rw [UInt64.toNat_add, UInt64.toNat_ofNat',
+          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      exact readU64_eq_of_inSpanNat (by omega) fun x hx => by
+        unfold inSpanNat at hx
+        rw [hDOff] at hx
+        exact hFrB1b x (by omega) fun hIn => by
+          unfold inSpanNat at hIn
+          rw [hD304] at hIn
+          omega
+    have hRA := ewo_finB1a_reads hValidD hB1a
+    have hRB := ewo_finB1b_reads hValidD hB1b
+    exact ⟨(hPresA 272 (by decide)).trans hRA.1,
+      (hPresA 280 (by decide)).trans hRA.2.1,
+      (hPresA 288 (by decide)).trans hRA.2.2.1,
+      (hPresA 296 (by decide)).trans hRA.2.2.2,
+      hRB.1, hRB.2.1, hRB.2.2.1, hRB.2.2.2⟩
+  have hPostB2 := ewo_finB2_reads hValidD hFinB2
+  have hDOffN : ∀ (off : Nat), off + 32 ≤ 368 → (d + UInt64.ofNat off).toNat = d.toNat + off := by
     intro off hOff
     rw [UInt64.toNat_add, UInt64.toNat_ofNat',
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+  have hR8 : ∀ (off : Nat), off + 1 ≤ 272 → s'.readU8 (d + UInt64.ofNat off) = v.readU8 (d + UInt64.ofNat off) :=
+    fun off hOff => hFinBPres off 1 hOff (d + UInt64.ofNat off) (by
+      unfold inSpanNat
+      omega)
+  have hR16 : ∀ (off : Nat), off + 2 ≤ 272 → s'.readU16 (d + UInt64.ofNat off) = v.readU16 (d + UInt64.ofNat off) :=
+    fun off hOff => readU16_eq_of_inSpanNat (by
+      rw [hDOffN off (by omega)]
+      omega) (hFinBPres off 2 hOff)
+  have hRPk : ∀ (off : Nat), off + 32 ≤ 272 →
+      readPubkey s' (d + UInt64.ofNat off) = readPubkey v (d + UInt64.ofNat off) :=
+    fun off hOff => readPubkey_eq_of_inSpanNat (by
+      rw [hDOffN off (by omega)]
+      omega) (hFinBPres off 32 hOff)
+  have hRB1 : ∀ (off : Nat), off + 8 ≤ 336 → s'.readU64 (d + UInt64.ofNat off) = w.readU64 (d + UInt64.ofNat off) :=
+    fun off hOff => readU64_eq_of_inSpanNat (by
+      rw [hDOffN off (by omega)]
+      omega) (hFinB2Pres off 8 hOff)
   exact ⟨fun x hAcc hx => (hFrameFin x hAcc hx).trans (hFramePre x hAcc hx),
-    (readU32_eq_of_inSpanNat (by rw [hDOffN 0 (by decide)]
-                                 omega) (hFinBPres 0 4 (by decide))).trans hMid.2.1,
-    (hFinBPres 4 1 (by decide) (d + 4) (by
-      unfold inSpanNat
-      rw [show (4 : UInt64) = UInt64.ofNat 4 from rfl]
-      omega)).trans hMid.2.2.1,
-    (hFinBPres 9 1 (by decide) (d + 9) (by
-      unfold inSpanNat
-      rw [show (9 : UInt64) = UInt64.ofNat 9 from rfl]
-      omega)).trans hMid.2.2.2.1,
-    (readPubkey_eq_of_inSpanNat (by rw [hDOffN 16 (by decide)]
-                                    omega) (hFinBPres 16 32 (by decide))).trans hMid.2.2.2.2.1,
-    (readPubkey_eq_of_inSpanNat (by rw [hDOffN 48 (by decide)]
-                                    omega) (hFinBPres 48 32 (by decide))).trans hMid.2.2.2.2.2.1,
-    (readPubkey_eq_of_inSpanNat (by rw [hDOffN 80 (by decide)]
-                                    omega) (hFinBPres 80 32 (by decide))).trans hMid.2.2.2.2.2.2,
-    hPost64.1, hPost64.2.1, hPost64.2.2.1, hPost64.2.2.2⟩
+    ⟨(readU32_eq_of_inSpanNat (by
+        rw [hDOffN 0 (by decide)]
+        omega) (hFinBPres 0 4 (by decide))).trans hMid.2.1.1,
+     (hR8 4 (by decide)).trans hMid.2.1.2.1,
+     (hR8 5 (by decide)).trans hMid.2.1.2.2.1,
+     (hR8 9 (by decide)).trans hMid.2.1.2.2.2.1,
+     (hR8 6 (by decide)).trans hMid.2.1.2.2.2.2.1,
+     (hR8 7 (by decide)).trans hMid.2.1.2.2.2.2.2.1,
+     (hR16 10 (by decide)).trans hMid.2.1.2.2.2.2.2.2⟩,
+    ⟨(hRPk 16 (by decide)).trans hMid.2.2.1,
+     (hRPk 48 (by decide)).trans hMid.2.2.2.1,
+     (hRPk 80 (by decide)).trans hMid.2.2.2.2.1,
+     (hRPk 112 (by decide)).trans hMid.2.2.2.2.2.1,
+     (hRPk 176 (by decide)).trans hMid.2.2.2.2.2.2.1,
+     (hRPk 208 (by decide)).trans hMid.2.2.2.2.2.2.2⟩,
+    ⟨(hRB1 272 (by decide)).trans hMidB1.1,
+     (hRB1 280 (by decide)).trans hMidB1.2.1,
+     (hRB1 288 (by decide)).trans hMidB1.2.2.1,
+     (hRB1 296 (by decide)).trans hMidB1.2.2.2.1,
+     (hRB1 304 (by decide)).trans hMidB1.2.2.2.2.1,
+     (hRB1 312 (by decide)).trans hMidB1.2.2.2.2.2.1,
+     (hRB1 320 (by decide)).trans hMidB1.2.2.2.2.2.2.1,
+     (hRB1 328 (by decide)).trans hMidB1.2.2.2.2.2.2.2⟩,
+    hPostB2⟩
 
 /-! ### Op 0 (`handleInitEwmaOracle`) Extraction & Promises 1–2 -/
 

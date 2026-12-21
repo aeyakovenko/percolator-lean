@@ -1,5 +1,5 @@
 import Percolator.Oracles.Proofs.OracleAdapterInit
-import Percolator.Oracles.Proofs.OracleAdapterCrank
+import Percolator.Oracles.Proofs.OracleAdapterCrankPost
 import Percolator.Oracles.Abi.OracleAdapter
 
 /-!
@@ -129,7 +129,7 @@ theorem adapterCrankRejectsStaleOrBadFeedNV_proved : AdapterCrankRejectsStaleOrB
   exact ⟨oaCrankStaleChain, oaCrankGoodChain, oaPid, oaAdpKey, oaMktKey, oaFeedKey, oaOracPda,
     oaPercKey, acceptOracleCpi, e, t, post, oaCrankStaleBounds,
     oaCrankGoodBounds crankAdapterIx (by decide), by decide, rfl,
-    hStale, hFresh, hErr, hTr, hFalse, hAccts, hGood⟩
+    hBad.1, hBad.2, hStale, hFresh, hErr, hTr, hFalse, hAccts, hGood⟩
 
 theorem adapterUnknownOpRejectsNV_proved : AdapterUnknownOpRejectsNV := by
   obtain ⟨post, hGood⟩ := oaCrankGood_ok

@@ -663,4 +663,360 @@ theorem readPubkey_eq_of_inSpanNat {s1 s2 : SvmState} {p : Ptr}
   have h24 : s1.readU64 (p + 24) = s2.readU64 (p + 24) := hAt 24 (by decide)
   rw [h0, h8, h16, h24]
 
+private theorem u64_sub_ge_of_lo_hi {a p w : UInt64}
+    (ha : a.toNat < ACC_MEM_LO.toNat) (hp : ACC_MEM_LO.toNat ≤ p.toNat)
+    (hNW : p.toNat + w.toNat ≤ 2 ^ 64) : ¬ (a - p < w) := by
+  intro hlt
+  have hltN := UInt64.lt_iff_toNat_lt.mp hlt
+  have haLt := a.toNat_lt
+  have hpLt := p.toNat_lt
+  have hsub : (a - p).toNat = 2 ^ 64 + a.toNat - p.toNat := by
+    rw [UInt64.toNat_sub]
+    have hmod : (2 ^ 64 - p.toNat + a.toNat) % 2 ^ 64 = 2 ^ 64 - p.toNat + a.toNat :=
+      Nat.mod_eq_of_lt (by omega)
+    omega
+  omega
+
+private theorem cpiAccountWritable_false_of_payload_bounds
+    {origMem proposedMem : UInt64 → UInt8} {inv : CpiInvocation}
+    {info : CpiAccountInfo} {a : UInt64} {mode : CpiWritebackMode}
+    (haAcc : a.toNat < ACC_MEM_LO.toNat)
+    (haInfo : info.infoPtr.toNat + 24 ≤ a.toNat)
+    (hInfoNW : info.infoPtr.toNat + 24 ≤ 2 ^ 64)
+    (hLamAcc : ACC_MEM_LO.toNat ≤ info.lamportsPtr.toNat)
+    (hLamNW : info.lamportsPtr.toNat + 16 ≤ 2 ^ 64)
+    (hOwnAcc : ACC_MEM_LO.toNat ≤ info.ownerPtr.toNat)
+    (hOwnNW : info.ownerPtr.toNat + 32 ≤ 2 ^ 64)
+    (hDatAcc : ACC_MEM_LO.toNat ≤ info.dataPtr.toNat)
+    (hDatInc : info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64)
+    (hDatNW : info.dataPtr.toNat + info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat ≤ 2 ^ 64) :
+    cpiAccountWritable origMem proposedMem inv info a mode = false := by
+  unfold cpiAccountWritable cpiWriteWindowOf
+  cases hAllow : cpiMetaAllowsWrite origMem inv info
+  · rfl
+  · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have h1 : decide (a - info.lamportsPtr < 8) = false :=
+      decide_eq_false (u64_sub_ge_of_lo_hi haAcc hLamAcc (by
+        have h8 : (8 : UInt64).toNat = 8 := rfl
+        omega))
+    have h2 : decide (a - info.ownerPtr < 32) = false :=
+      decide_eq_false (u64_sub_ge_of_lo_hi haAcc hOwnAcc hOwnNW)
+    have h3 : decide (a - (info.infoPtr + 16) < 8) = false := by
+      apply decide_eq_false
+      intro hlt
+      have hltN := UInt64.lt_iff_toNat_lt.mp hlt
+      have h16 : (16 : UInt64).toNat = 16 := rfl
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have hP16 : (info.infoPtr + 16).toNat = info.infoPtr.toNat + 16 :=
+        u64_add_toNat_noWrap (by omega)
+      have hsub : (a - (info.infoPtr + 16)).toNat = a.toNat - (info.infoPtr.toNat + 16) := by
+        rw [UInt64.toNat_sub, hP16]
+        have hltA : a.toNat < 2 ^ 64 := a.toNat_lt
+        have hEq : 2 ^ 64 - (info.infoPtr.toNat + 16) + a.toNat =
+            2 ^ 64 + (a.toNat - (info.infoPtr.toNat + 16)) := by omega
+        rw [hEq, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+      omega
+    have h4 : decide (a - (info.lamportsPtr + 8) < 8) = false := by
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have hL8 : (info.lamportsPtr + 8).toNat = info.lamportsPtr.toNat + 8 :=
+        u64_add_toNat_noWrap (by omega)
+      exact decide_eq_false (u64_sub_ge_of_lo_hi haAcc (by omega) (by omega))
+    have h5 : decide (a - info.dataPtr <
+        (if (mode == .committed || memEq32 origMem info.ownerPtr inv.progKeyPtr) = true then
+          cpiWritebackDataLen info.dataLen (memReadU64 proposedMem (info.infoPtr + 16))
+        else 0)) = false := by
+      apply decide_eq_false
+      split
+      · have hNW : info.dataLen ≤ info.dataLen + MAX_PERMITTED_DATA_INCREASE := by
+          rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt hDatInc]
+          omega
+        have hLe := UInt64.le_iff_toNat_le.mp
+          (cpiWritebackDataLen_le (origLen := info.dataLen)
+            (newLen := memReadU64 proposedMem (info.infoPtr + 16)) hNW)
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt hDatInc] at hLe
+        exact u64_sub_ge_of_lo_hi haAcc hDatAcc (by omega)
+      · exact u64_sub_ge_of_lo_hi haAcc hDatAcc (by
+          have h0 : (0 : UInt64).toNat = 0 := rfl
+          have hDLt := info.dataPtr.toNat_lt
+          omega)
+    simp only [CpiWriteWindow.contains, h1, h2, h3, h4, h5, Bool.and_false, Bool.or_false]
+
+/-- Shared CPI payload extraction & stack-buffer preservation for 2-account
+    `UpdateOracle(mkt[W], authPda[S])` CPI calls (`OracleAdapter.invokeOracleUpdate` and
+    `EwmaOracle.cpiUpdateOracle`), valid for ANY `cpiH : VerifyCpiHandler`! -/
+theorem sysInvokeSignedC_updateOracle_ok
+    {buf infos signersArr rc newP fundE6 : UInt64} {fundSign : UInt8} {s s' : SvmState}
+    (hBufHi : buf.toNat + 280 ≤ ACC_MEM_LO.toNat)
+    (hInfos : infos = buf + 72)
+    (hTr0 : s.cpiTrace = [])
+    (hMlen : s.readU64 (buf + 16) = 2)
+    (hDptr : s.readU64 (buf + 24) = buf + 184)
+    (hDlen : s.readU64 (buf + 32) = 18)
+    (hOp : s.readU8 (buf + 184) = IxOp.updateOracle)
+    (hNewP : s.readU64 (buf + 184 + 1) = newP)
+    (hFSign : s.readU8 (buf + 184 + 9) = fundSign)
+    (hFE6 : s.readU64 (buf + 184 + 10) = fundE6)
+    (hInfo0 : ACC_MEM_LO.toNat ≤ (s.readU64 (buf + 72 + 8)).toNat ∧
+      (s.readU64 (buf + 72 + 8)).toNat + 16 ≤ 2 ^ 64 ∧
+      ACC_MEM_LO.toNat ≤ (s.readU64 (buf + 72 + 32)).toNat ∧
+      (s.readU64 (buf + 72 + 32)).toNat + 32 ≤ 2 ^ 64 ∧
+      ACC_MEM_LO.toNat ≤ (s.readU64 (buf + 72 + 24)).toNat ∧
+      (s.readU64 (buf + 72 + 16)).toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 ∧
+      (s.readU64 (buf + 72 + 24)).toNat + (s.readU64 (buf + 72 + 16)).toNat +
+        MAX_PERMITTED_DATA_INCREASE.toNat ≤ 2 ^ 64)
+    (hInfo1 : ACC_MEM_LO.toNat ≤ (s.readU64 (buf + 128 + 8)).toNat ∧
+      (s.readU64 (buf + 128 + 8)).toNat + 16 ≤ 2 ^ 64 ∧
+      ACC_MEM_LO.toNat ≤ (s.readU64 (buf + 128 + 32)).toNat ∧
+      (s.readU64 (buf + 128 + 32)).toNat + 32 ≤ 2 ^ 64 ∧
+      ACC_MEM_LO.toNat ≤ (s.readU64 (buf + 128 + 24)).toNat ∧
+      (s.readU64 (buf + 128 + 16)).toNat + MAX_PERMITTED_DATA_INCREASE.toNat < 2 ^ 64 ∧
+      (s.readU64 (buf + 128 + 24)).toNat + (s.readU64 (buf + 128 + 16)).toNat +
+        MAX_PERMITTED_DATA_INCREASE.toNat ≤ 2 ^ 64)
+    (hCall : sysInvokeSignedC buf infos 2 signersArr 1 s = .ok rc s')
+    (hRc0 : rc = 0) :
+    ∃ inv,
+      s'.cpiTrace = [inv] ∧
+      inv.metasLen = 2 ∧
+      inv.dataLen = 18 ∧
+      inv.dataPtr = buf + 184 ∧
+      s'.readU8 inv.dataPtr = IxOp.updateOracle ∧
+      s'.readU64 (inv.dataPtr + 1) = newP ∧
+      s'.readU8 (inv.dataPtr + 9) = fundSign ∧
+      s'.readU64 (inv.dataPtr + 10) = fundE6 ∧
+      (∀ x : UInt64, buf.toNat + 184 ≤ x.toNat → x.toNat < buf.toNat + 202 →
+        s'.mem x = s.mem x) := by
+  subst infos
+  have hAccBound : ACC_MEM_LO.toNat ≤ 2 ^ 64 := by decide
+  have hTr := (sysInvokeSignedC_cpiTrace_spec buf (buf + 72) 2 signersArr 1 s s' rc hCall).1 hRc0
+  have hPres := (sysInvokeSignedC_preserves_non_writable buf (buf + 72) 2 signersArr 1 s s' rc hCall).2
+  let inv := decodeCpiInvocation s.mem buf (buf + 72) 2 signersArr 1
+    s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent
+    s.callerSlotOrigDataLens
+  have hInvDef : inv = decodeCpiInvocation s.mem buf (buf + 72) 2 signersArr 1
+    s.callerProgramId s.txDataAllocated s.callerSlotPrivileges
+    s.slot s.epochStartTimestamp s.epoch s.leaderScheduleEpoch s.unixTimestamp s.rent
+    s.callerSlotOrigDataLens := rfl
+  have hMemEq : ∀ x : UInt64, buf.toNat + 184 ≤ x.toNat → x.toNat < buf.toNat + 202 →
+      s'.mem x = s.mem x := by
+    intro x hxLo hxHi
+    apply hPres x
+    unfold cpiAddrWritable cpiActiveInfos
+    have hInfosEq : inv.infos = [
+        { infoPtr := buf + 72
+          keyPtr := memReadU64 s.mem (buf + 72)
+          lamportsPtr := memReadU64 s.mem (buf + 72 + 8)
+          dataLen := memReadU64 s.mem (buf + 72 + 16)
+          dataPtr := memReadU64 s.mem (buf + 72 + 24)
+          ownerPtr := memReadU64 s.mem (buf + 72 + 32)
+          isSigner := s.mem (buf + 72 + 48) != 0
+          isWritable := s.mem (buf + 72 + 49) != 0 },
+        { infoPtr := buf + 128
+          keyPtr := memReadU64 s.mem (buf + 128)
+          lamportsPtr := memReadU64 s.mem (buf + 128 + 8)
+          dataLen := memReadU64 s.mem (buf + 128 + 16)
+          dataPtr := memReadU64 s.mem (buf + 128 + 24)
+          ownerPtr := memReadU64 s.mem (buf + 128 + 32)
+          isSigner := s.mem (buf + 128 + 48) != 0
+          isWritable := s.mem (buf + 128 + 49) != 0 }] := by
+      have hB128 : buf + 72 + 56 = buf + 128 := by
+        apply UInt64.toNat_inj.mp
+        have h72 : (72 : UInt64).toNat = 72 := rfl
+        have h56 : (56 : UInt64).toNat = 56 := rfl
+        have h128 : (128 : UInt64).toNat = 128 := rfl
+        rw [UInt64.toNat_add, UInt64.toNat_add, UInt64.toNat_add, h72, h56, h128,
+          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      simp only [hInvDef, decodeCpiInvocation, decodeCpiInfos, show (2 : UInt64).toNat = 2 from rfl,
+        hB128]
+    rw [hInfosEq]
+    have h72 : (buf + 72).toNat = buf.toNat + 72 :=
+      u64_add_toNat_noWrap (by
+        have : (72 : UInt64).toNat = 72 := rfl
+        omega)
+    have h128 : (buf + 128).toNat = buf.toNat + 128 :=
+      u64_add_toNat_noWrap (by
+        have : (128 : UInt64).toNat = 128 := rfl
+        omega)
+    have hW0 : cpiAccountWritable s.mem (s.cpiHandler s.mem inv).2 inv
+        { infoPtr := buf + 72
+          keyPtr := memReadU64 s.mem (buf + 72)
+          lamportsPtr := memReadU64 s.mem (buf + 72 + 8)
+          dataLen := memReadU64 s.mem (buf + 72 + 16)
+          dataPtr := memReadU64 s.mem (buf + 72 + 24)
+          ownerPtr := memReadU64 s.mem (buf + 72 + 32)
+          isSigner := s.mem (buf + 72 + 48) != 0
+          isWritable := s.mem (buf + 72 + 49) != 0 } x (cpiModeOf s inv) = false :=
+      cpiAccountWritable_false_of_payload_bounds (by omega)
+        (by rw [h72]
+            omega)
+        (by rw [h72]
+            omega)
+        hInfo0.1 hInfo0.2.1 hInfo0.2.2.1 hInfo0.2.2.2.1 hInfo0.2.2.2.2.1
+        hInfo0.2.2.2.2.2.1 hInfo0.2.2.2.2.2.2
+    have hW1 : cpiAccountWritable s.mem (s.cpiHandler s.mem inv).2 inv
+        { infoPtr := buf + 128
+          keyPtr := memReadU64 s.mem (buf + 128)
+          lamportsPtr := memReadU64 s.mem (buf + 128 + 8)
+          dataLen := memReadU64 s.mem (buf + 128 + 16)
+          dataPtr := memReadU64 s.mem (buf + 128 + 24)
+          ownerPtr := memReadU64 s.mem (buf + 128 + 32)
+          isSigner := s.mem (buf + 128 + 48) != 0
+          isWritable := s.mem (buf + 128 + 49) != 0 } x (cpiModeOf s inv) = false :=
+      cpiAccountWritable_false_of_payload_bounds (by omega)
+        (by rw [h128]
+            omega)
+        (by rw [h128]
+            omega)
+        hInfo1.1 hInfo1.2.1 hInfo1.2.2.1 hInfo1.2.2.2.1 hInfo1.2.2.2.2.1
+        hInfo1.2.2.2.2.2.1 hInfo1.2.2.2.2.2.2
+    rw [List.any_eq_false]
+    intro info hMem
+    rw [List.mem_filterMap] at hMem
+    obtain ⟨⟨info', idx⟩, hZip, hOpt⟩ := hMem
+    dsimp only at hOpt
+    split at hOpt
+    · cases hOpt
+      simp only [List.zipIdx_cons, List.zipIdx_nil, List.mem_cons, List.not_mem_nil, or_false,
+        Prod.mk.injEq] at hZip
+      rcases hZip with ⟨rfl, _⟩ | ⟨rfl, _⟩
+      · exact Bool.eq_false_iff.mp hW0
+      · exact Bool.eq_false_iff.mp hW1
+    · cases hOpt
+  have hB184 : (buf + 184).toNat = buf.toNat + 184 :=
+    u64_add_toNat_noWrap (by
+      have : (184 : UInt64).toNat = 184 := rfl
+      omega)
+  have hB185 : (buf + 184 + 1).toNat = buf.toNat + 185 := by
+    rw [u64_add_toNat_noWrap (by
+      have : (1 : UInt64).toNat = 1 := rfl
+      omega), hB184]
+    rfl
+  have hB193 : (buf + 184 + 9).toNat = buf.toNat + 193 := by
+    rw [u64_add_toNat_noWrap (by
+      have : (9 : UInt64).toNat = 9 := rfl
+      omega), hB184]
+    rfl
+  have hB194 : (buf + 184 + 10).toNat = buf.toNat + 194 := by
+    rw [u64_add_toNat_noWrap (by
+      have : (10 : UInt64).toNat = 10 := rfl
+      omega), hB184]
+    rfl
+  have hRd64Eq : ∀ p, memReadU64 s.mem p = s.readU64 p := fun _ => rfl
+  have hInvDptr : inv.dataPtr = buf + 184 := by
+    simpa [hInvDef, decodeCpiInvocation, hRd64Eq] using hDptr
+  refine ⟨inv, by simpa [hTr0] using hTr,
+    by simpa [hInvDef, decodeCpiInvocation, hRd64Eq] using hMlen,
+    by simpa [hInvDef, decodeCpiInvocation, hRd64Eq] using hDlen,
+    hInvDptr, ?_, ?_, ?_, ?_, hMemEq⟩
+  · rw [hInvDptr]
+    exact (hMemEq (buf + 184) (by omega) (by omega)).trans hOp
+  · rw [hInvDptr]
+    exact (readU64_eq_of_inSpanNat (by omega) fun x hx => by
+      unfold inSpanNat at hx
+      exact hMemEq x (by omega) (by omega)).trans hNewP
+  · rw [hInvDptr]
+    exact (hMemEq (buf + 184 + 9) (by omega) (by omega)).trans hFSign
+  · rw [hInvDptr]
+    exact (readU64_eq_of_inSpanNat (by omega) fun x hx => by
+      unfold inSpanNat at hx
+      exact hMemEq x (by omega) (by omega)).trans hFE6
+
+theorem getClockSlotAndTs_stackSp_of_serializeTx
+    {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    {pid : Pubkey} {cpiH : VerifyCpiHandler} {sl ts : UInt64} {s1 : SvmState}
+    (hClk : getClockSlotAndTs { serializeTx c ms sg ix pid with cpiHandler := cpiH } = .ok (sl, ts) s1) :
+    s1.stackSp = STACK_MEM_HI - 40 := by
+  unfold getClockSlotAndTs at hClk
+  obtain ⟨buf, sA, hA, hClk⟩ := step_bind hClk
+  have hASp : sA.stackSp = STACK_MEM_HI - 40 := by
+    unfold stackAlloc rawStackAlloc at hA
+    have hSp : ({ serializeTx c ms sg ix pid with cpiHandler := cpiH }).stackSp = STACK_MEM_HI := rfl
+    rw [hSp] at hA
+    cases hA
+    rfl
+  obtain ⟨rc, sC, hC, hClk⟩ := step_bind hClk
+  have hCSp : sC.stackSp = STACK_MEM_HI - 40 := by
+    unfold sysGetClock at hC
+    split at hC
+    · cases hC
+      exact hASp
+    · split at hC
+      · cases hC
+      · cases hC
+        simpa using hASp
+  obtain ⟨_, sR, hR, hClk⟩ := step_bind hClk
+  unfold SolanaM.require at hR
+  split at hR
+  · cases hR
+    obtain ⟨_, sL1, hL1, hClk⟩ := step_bind hClk
+    cases hL1
+    obtain ⟨_, sL2, hL2, hClk⟩ := step_bind hClk
+    cases hL2
+    cases hClk
+    exact hCSp
+  · cases hR
+
+theorem storeU8_preserves_stack_and_cpiTrace {d off : Ptr} {v : UInt8} {s u : SvmState}
+    (hAcc : ACC_MEM_LO.toNat ≤ (d + off).toNat)
+    (hSt : storeU8 d off v s = .ok () u) :
+    u.cpiTrace = s.cpiTrace ∧
+    ∀ x : UInt64, x.toNat < ACC_MEM_LO.toNat → u.mem x = s.mem x := by
+  unfold storeU8 rawStoreU8 at hSt
+  cases hSt
+  refine ⟨rfl, fun x hx => ?_⟩
+  unfold SvmState.writeU8
+  have hNe : (x == d + off) = false := by
+    simp only [beq_eq_false_iff_ne]
+    intro h
+    subst h
+    omega
+  simp [hNe]
+
+theorem storeU64_preserves_stack_and_cpiTrace {d off v : UInt64} {s u : SvmState}
+    (hAcc : ACC_MEM_LO.toNat ≤ (d + off).toNat)
+    (hNW : (d + off).toNat + 8 ≤ 2 ^ 64)
+    (hSt : storeU64 d off v s = .ok () u) :
+    u.cpiTrace = s.cpiTrace ∧
+    ∀ x : UInt64, x.toNat < ACC_MEM_LO.toNat → u.mem x = s.mem x := by
+  unfold storeU64 rawStoreU64 at hSt
+  cases hSt
+  have hW8 : ∀ (st : SvmState) (p : Ptr) (b : UInt8) (x : UInt64),
+      ACC_MEM_LO.toNat ≤ p.toNat → x.toNat < ACC_MEM_LO.toNat →
+      (st.writeU8 p b).mem x = st.mem x := by
+    intro st p b x hp hx
+    unfold SvmState.writeU8
+    have hNe : (x == p) = false := by
+      simp only [beq_eq_false_iff_ne]
+      intro h
+      subst h
+      omega
+    simp [hNe]
+  have hW16 : ∀ (st : SvmState) (p : Ptr) (w : UInt16) (x : UInt64),
+      ACC_MEM_LO.toNat ≤ p.toNat → p.toNat + 2 ≤ 2 ^ 64 → x.toNat < ACC_MEM_LO.toNat →
+      (st.writeU16 p w).mem x = st.mem x := by
+    intro st p w x hp hnw hx
+    unfold SvmState.writeU16
+    have hP1 : (p + 1).toNat = p.toNat + 1 :=
+      u64_add_toNat_noWrap (by
+        have : (1 : UInt64).toNat = 1 := rfl
+        omega)
+    exact (hW8 _ _ _ x (by omega) hx).trans (hW8 _ _ _ x hp hx)
+  have hW32 : ∀ (st : SvmState) (p : Ptr) (w : UInt32) (x : UInt64),
+      ACC_MEM_LO.toNat ≤ p.toNat → p.toNat + 4 ≤ 2 ^ 64 → x.toNat < ACC_MEM_LO.toNat →
+      (st.writeU32 p w).mem x = st.mem x := by
+    intro st p w x hp hnw hx
+    unfold SvmState.writeU32
+    have hP2 : (p + 2).toNat = p.toNat + 2 :=
+      u64_add_toNat_noWrap (by
+        have : (2 : UInt64).toNat = 2 := rfl
+        omega)
+    exact (hW16 _ _ _ x (by omega) (by omega) hx).trans (hW16 _ _ _ x hp (by omega) hx)
+  refine ⟨rfl, fun x hx => ?_⟩
+  unfold SvmState.writeU64
+  have hP4 : ((d + off) + 4).toNat = (d + off).toNat + 4 :=
+    u64_add_toNat_noWrap (by
+      have : (4 : UInt64).toNat = 4 := rfl
+      omega)
+  exact (hW32 _ _ _ x (by omega) (by omega) hx).trans (hW32 _ _ _ x hAcc (by omega) hx)
+
 end Percolator.Oracles.Proofs

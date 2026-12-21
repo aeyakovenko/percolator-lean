@@ -21,234 +21,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.SymExec LeanSVM.Math LeanSVM.AccountView
 open Percolator Percolator.OracleAdapter Percolator.EwmaOracle Percolator.Oracles.Audit
 
-/-! ### State-Preservation Helpers (`parseOracleFeed`, `mulDiv64`) -/
-
-@[irreducible] private def StateEq {α : Type} (m : SolanaM α) : Prop :=
-  ∀ s a u, m s = .ok a u → u = s
-
-private theorem StateEq.pure {α : Type} (a : α) : StateEq (Pure.pure a : SolanaM α) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-  rfl
-
-private theorem StateEq.fail {α : Type} (e : UInt64) : StateEq (SolanaM.fail e : SolanaM α) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-
-private theorem StateEq.require (c : Bool) (e : UInt64) : StateEq (SolanaM.require c e) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases c
-  · cases h
-  · cases h
-    rfl
-
-private theorem StateEq.bind {α β : Type} {m : SolanaM α} {k : α → SolanaM β}
-    (hm : StateEq m) (hk : ∀ a, StateEq (k a)) : StateEq (m >>= k) := by
-  unfold StateEq at hm hk ⊢
-  intro s b u h
-  obtain ⟨a, s1, h1, h2⟩ := step_bind h
-  exact (hk a s1 b u h2).trans (hm s a s1 h1)
-
-private theorem StateEq.ite {α : Type} {p : Prop} [Decidable p] {t f : SolanaM α}
-    (ht : StateEq t) (hf : StateEq f) : StateEq (if p then t else f) := by
-  split
-  · exact ht
-  · exact hf
-
-private theorem StateEq.loadU8 (p o : Ptr) : StateEq (loadU8 p o) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-  rfl
-
-private theorem StateEq.loadU32 (p o : Ptr) : StateEq (loadU32 p o) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-  rfl
-
-private theorem StateEq.loadU64 (p o : Ptr) : StateEq (loadU64 p o) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-  rfl
-
-private theorem StateEq.dataLen (v : AccountView) : StateEq (AccountView.dataLen v) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-  rfl
-
-private theorem StateEq.rawLoadU64 (p : Ptr) : StateEq (rawLoadU64 p) := by
-  unfold StateEq
-  intro _ _ _ h
-  cases h
-  rfl
-
-private theorem StateEq.elim {α : Type} {m : SolanaM α} (hm : StateEq m)
-    {s u : SvmState} {a : α} (h : m s = .ok a u) : u = s := by
-  unfold StateEq at hm
-  exact hm s a u h
-
-private theorem StateEq.pubkeyEq (a b : Ptr) : StateEq (pubkeyEq a b) := by
-  unfold LeanSVM.pubkeyEq
-  refine StateEq.bind (StateEq.rawLoadU64 _) fun _ => StateEq.bind (StateEq.rawLoadU64 _) fun _ =>
-    StateEq.ite (StateEq.pure _)
-      (StateEq.bind (StateEq.rawLoadU64 _) fun _ => StateEq.bind (StateEq.rawLoadU64 _) fun _ =>
-        StateEq.ite (StateEq.pure _)
-          (StateEq.bind (StateEq.rawLoadU64 _) fun _ => StateEq.bind (StateEq.rawLoadU64 _) fun _ =>
-            StateEq.ite (StateEq.pure _)
-              (StateEq.bind (StateEq.rawLoadU64 _) fun _ => StateEq.bind (StateEq.rawLoadU64 _) fun _ =>
-                StateEq.pure _)))
-
-private theorem stateEq_divU128By64 (hi lo d : UInt64) :
-    StateEq (OracleAdapter.divU128By64 hi lo d) := by
-  unfold OracleAdapter.divU128By64
-  refine StateEq.bind (StateEq.require _ _) fun _ => StateEq.ite (StateEq.pure _) ?_
-  exact StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _
-
-private theorem stateEq_divU128By64Ceil (hi lo d : UInt64) :
-    StateEq (OracleAdapter.divU128By64Ceil hi lo d) := by
-  unfold OracleAdapter.divU128By64Ceil
-  refine StateEq.bind (stateEq_divU128By64 _ _ _) fun _ => StateEq.ite (StateEq.pure _) ?_
-  exact StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _
-
-private theorem stateEq_scaleU64ToE6 (val negExp : UInt64) :
-    StateEq (OracleAdapter.scaleU64ToE6 val negExp) := by
-  unfold OracleAdapter.scaleU64ToE6
-  refine StateEq.bind (StateEq.require _ _) fun _ => StateEq.ite (StateEq.pure _) ?_
-  refine StateEq.ite (StateEq.pure _) ?_
-  exact StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _
-
-private theorem stateEq_scaleU64ToE6Ceil (val negExp : UInt64) :
-    StateEq (OracleAdapter.scaleU64ToE6Ceil val negExp) := by
-  unfold OracleAdapter.scaleU64ToE6Ceil
-  refine StateEq.bind (StateEq.require _ _) fun _ => StateEq.ite (StateEq.pure _) ?_
-  exact stateEq_scaleU64ToE6 _ _
-
-private theorem stateEq_scaleU128ToE6 (hi lo dec : UInt64) :
-    StateEq (OracleAdapter.scaleU128ToE6 hi lo dec) := by
-  unfold OracleAdapter.scaleU128ToE6
-  refine StateEq.bind (StateEq.require _ _) fun _ => StateEq.ite ?_ ?_
-  · refine StateEq.ite ?_ (stateEq_divU128By64 _ _ _)
-    exact StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _
-  · exact StateEq.bind (StateEq.require _ _) fun _ => stateEq_scaleU64ToE6 _ _
-
-private theorem parseOracleFeed_state_eq
-    (feed : AccountView) (kP oP fP : Ptr) (ft : UInt8) (pin allowStale : Bool)
-    (maxAge curSlot curTs : UInt64) :
-    StateEq (OracleAdapter.parseOracleFeed feed kP oP fP ft pin allowStale maxAge curSlot curTs) := by
-  unfold OracleAdapter.parseOracleFeed
-  dsimp only
-  refine StateEq.bind (StateEq.pubkeyEq _ _) fun _ =>
-    StateEq.bind (StateEq.require _ _) fun _ =>
-    StateEq.bind (StateEq.pubkeyEq _ _) fun _ =>
-    StateEq.bind (StateEq.require _ _) fun _ =>
-    StateEq.bind (StateEq.dataLen _) fun _ => ?_
-  split
-  · refine StateEq.bind (StateEq.require _ _) fun _ =>
-      StateEq.bind (StateEq.loadU32 _ _) fun _ =>
-      StateEq.bind (StateEq.require _ _) fun _ =>
-      StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-      StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-      StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-      StateEq.ite (StateEq.ite (StateEq.pure _) (StateEq.fail _))
-        (StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _)
-  · split
-    · refine StateEq.bind (StateEq.require _ _) fun _ =>
-        StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-        StateEq.bind (StateEq.require _ _) fun _ =>
-        StateEq.bind (StateEq.loadU8 _ _) fun _ =>
-        StateEq.bind (StateEq.require _ _) fun _ => ?_
-      have hRest : StateEq (do
-          let rawPrice ← loadU64 (dataPtr feed) PythOff.price
-          let rawConf  ← loadU64 (dataPtr feed) PythOff.conf
-          let rawExpo  ← loadU32 (dataPtr feed) PythOff.expo
-          let pubTime  ← loadU64 (dataPtr feed) PythOff.publishTime
-          let postSlot ← loadU64 (dataPtr feed) PythOff.postedSlot
-          SolanaM.require (rawPrice > 0 && (rawPrice >>> 63) == 0) OErr.badFeedFormat
-          let fresh := (pubTime >>> 63) == 0 && (curTs >>> 63) == 0 &&
-                       ((curTs >= pubTime && (curTs - pubTime) <= maxAge) ||
-                        (pubTime > curTs && (pubTime - curTs) <= 30)) &&
-                       postSlot <= curSlot
-          if !fresh then
-            if allowStale then return (0, 0)
-            else SolanaM.fail OErr.feedStale
-          if (rawExpo &&& 0x80000000) != 0 then
-            let negExp := (0 - rawExpo).toUInt64
-            let pE6 ← scaleU64ToE6 rawPrice negExp
-            let cE6 ← scaleU64ToE6Ceil rawConf negExp
-            SolanaM.require (pE6 > 0 && pE6 <= MAX_PRICE) PErr.invalidParams
-            return (pE6, cE6)
-          else
-            let posExp := rawExpo.toUInt64
-            SolanaM.require (posExp <= 6) OErr.badFeedFormat
-            let mult := pow10Loop 1 (posExp + 6)
-            let pE6 := rawPrice * mult
-            let cE6 := rawConf  * mult
-            SolanaM.require (pE6 / mult == rawPrice && pE6 > 0 && pE6 <= MAX_PRICE) PErr.invalidParams
-            SolanaM.require (rawConf == 0 || cE6 / mult == rawConf) Err.arithmeticOverflow
-            return (pE6, cE6)) :=
-        StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-        StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-        StateEq.bind (StateEq.loadU32 _ _) fun _ =>
-        StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-        StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-        StateEq.bind (StateEq.require _ _) fun _ =>
-        StateEq.ite
-          (StateEq.ite (StateEq.pure _) (StateEq.fail _))
-          (StateEq.ite
-            (StateEq.bind (stateEq_scaleU64ToE6 _ _) fun _ =>
-              StateEq.bind (stateEq_scaleU64ToE6Ceil _ _) fun _ =>
-              StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _)
-            (StateEq.bind (StateEq.require _ _) fun _ =>
-              StateEq.bind (StateEq.require _ _) fun _ =>
-              StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _))
-      split
-      · exact StateEq.bind (StateEq.pubkeyEq _ _) fun _ =>
-          StateEq.bind (StateEq.require _ _) fun _ => hRest
-      · exact hRest
-    · split
-      · refine StateEq.bind (StateEq.require _ _) fun _ =>
-          StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-          StateEq.bind (StateEq.require _ _) fun _ =>
-          StateEq.bind (StateEq.loadU8 _ _) fun _ =>
-          StateEq.bind (StateEq.require _ _) fun _ =>
-          StateEq.bind (StateEq.loadU8 _ _) fun _ =>
-          StateEq.bind (StateEq.loadU32 _ _) fun _ =>
-          StateEq.bind (StateEq.loadU32 _ _) fun _ =>
-          StateEq.bind (StateEq.loadU32 _ _) fun _ =>
-          StateEq.bind (StateEq.require _ _) fun _ =>
-          StateEq.bind (StateEq.require _ _) fun _ =>
-          StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-          StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-          StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-          StateEq.bind (StateEq.require _ _) fun _ =>
-          StateEq.ite (StateEq.ite (StateEq.pure _) (StateEq.fail _))
-            (StateEq.bind (stateEq_scaleU128ToE6 _ _ _) fun _ =>
-              StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _)
-      · split
-        · refine StateEq.bind (StateEq.require _ _) fun _ =>
-            StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-            StateEq.bind (StateEq.require _ _) fun _ =>
-            StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-            StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-            StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-            StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-            StateEq.bind (StateEq.loadU8 _ _) fun _ =>
-            StateEq.bind (StateEq.loadU64 _ _) fun _ =>
-            StateEq.bind (StateEq.require _ _) fun _ =>
-            StateEq.bind (StateEq.require _ _) fun _ =>
-            StateEq.bind (StateEq.require _ _) fun _ =>
-            StateEq.ite (StateEq.ite (StateEq.pure _) (StateEq.fail _))
-              (StateEq.bind (stateEq_divU128By64 _ _ _) fun _ =>
-                StateEq.bind (stateEq_divU128By64Ceil _ _ _) fun _ =>
-                StateEq.bind (StateEq.require _ _) fun _ => StateEq.pure _)
-        · exact StateEq.fail _
-
 /-! ### Op 2 (`handleTriggerSettle`) Core Extraction & Proofs of Promises 5–6 -/
 
 private theorem settle_two_stores_ok {d : Ptr} {sPrice : UInt64} {stByte : UInt8}
@@ -321,8 +93,12 @@ private theorem triggerSettle_ok_facts
         e0.maxSettlePrice ∧
       (e0.settleFeedKind = FEED_CUSTOM →
         let f0 := readCustomFeed (c.acctOrEmpty settleFeed.key).data
+        let effMaxAge :=
+          if e0.settleFeedKind != e0.feedKind || e0.settleMaxAge < e0.maxFeedAge
+          then e0.settleMaxAge else e0.maxFeedAge
         e0.expirySlot ≤ f0.publishSlot ∧
         f0.publishSlot ≤ c.slot ∧
+        (c.slot - f0.publishSlot) ≤ effMaxAge ∧
         f0.conf.toNat ≤ f0.price.toNat * e0.settleMaxConfBps.toNat / BPS_DEN.toNat ∧
         post.readU64 (dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) + EwoOff.settledPrice) =
           f0.price ∧
@@ -882,8 +658,51 @@ private theorem triggerSettle_ok_facts
     simpa [readCustomFeed, FeedOff.publishSlot] using h1.trans h2
   have hPubEq : pubSlot = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot :=
     (hPubCust (hSFKindEq.trans hCust)).trans hFSlotEq
+  have hFKindEq : s1.readU8 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.feedKind) =
+      (readEwma (c.acctOrEmpty cfg.key).data).feedKind := by
+    have h1 := hS1U8 _ (by rw [hCfgOffNat 6 (by decide)]
+                           omega)
+    have h2 := serializeTx_slot_readU8 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+      sg ix pid hB (j := 0) (by simp) hnd0 6 (by
+        simp only [List.getElem_cons_zero, hCfgSz]
+        decide)
+    simpa [readEwma, EwoOff.feedKind] using h1.trans h2
+  have hMFAgeEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.maxFeedAge) =
+      (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge := by
+    have h1 := hS1U64 _
+      (by rw [hCfgOffNat 272 (by decide)]
+          omega)
+      (by rw [hCfgOffNat 272 (by decide)]
+          omega)
+    have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+      sg ix pid hB (j := 0) (by simp) hnd0 272 (by
+        simp only [List.getElem_cons_zero, hCfgSz]
+        decide)
+    simpa [readEwma, EwoOff.maxFeedAge] using h1.trans h2
+  have hSMAgeEq : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
+      (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 0) + EwoOff.settleMaxAge) =
+      (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge := by
+    have h1 := hS1U64 _
+      (by rw [hCfgOffNat 320 (by decide)]
+          omega)
+      (by rw [hCfgOffNat 320 (by decide)]
+          omega)
+    have h2 := serializeTx_slot_readU64 c (cfg :: mkt :: settleFeed :: percProg :: rest)
+      sg ix pid hB (j := 0) (by simp) hnd0 320 (by
+        simp only [List.getElem_cons_zero, hCfgSz]
+        decide)
+    simpa [readEwma, EwoOff.settleMaxAge] using h1.trans h2
   have hCustomOk :
       (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot ≤ c.slot ∧
+      (c.slot - (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot) ≤
+        (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
+            (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
+            (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
+            (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+         then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
+         else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) ∧
       sPrice = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price ∧
       sConf = (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf := by
     let isFresh : Bool :=
@@ -916,30 +735,37 @@ private theorem triggerSettle_ok_facts
     · simp only [hFr, Bool.not_false, ↓reduceIte, Bool.false_eq_true,
         SolanaM.fail, Bind.bind, SolanaM.bind] at hPF
       cases hPF
-    · have hGePub : s1.readU64 (dataPtr (accPtr ACC_MEM_LO
-          (txAccSpecs c (cfg :: mkt :: settleFeed :: percProg :: rest) sg) 2) +
-          FeedOff.publishSlot) ≤ curSlot := by
-        simp only [isFresh, Bool.and_eq_true] at hFr
-        simpa [ge_iff_le] using of_decide_eq_true hFr.1
+    · have hFrPair := hFr
+      simp only [isFresh, Bool.and_eq_true] at hFrPair
       have hPubLeSlot :
           (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot ≤ c.slot := by
-        simpa [hSlEq, hFSlotEq] using hGePub
+        simpa [hSlEq, hFSlotEq, ge_iff_le] using of_decide_eq_true hFrPair.1
+      have hAgeLe :
+          (c.slot - (readCustomFeed (c.acctOrEmpty settleFeed.key).data).publishSlot) ≤
+            (if (readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind !=
+                (readEwma (c.acctOrEmpty cfg.key).data).feedKind ||
+                (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge <
+                (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge
+             then (readEwma (c.acctOrEmpty cfg.key).data).settleMaxAge
+             else (readEwma (c.acctOrEmpty cfg.key).data).maxFeedAge) := by
+        simpa [hSlEq, hFSlotEq, hSFKindEq, hFKindEq, hSMAgeEq, hMFAgeEq] using
+          of_decide_eq_true hFrPair.2
       simp only [hFr, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hPF
       svm_symexec hPF
-      exact ⟨hPubLeSlot, by rw [← hFPriceEq]
-                            exact congrArg Prod.fst hret,
+      exact ⟨hPubLeSlot, hAgeLe, by rw [← hFPriceEq]
+                                    exact congrArg Prod.fst hret,
         by rw [← hFConfEq]
            exact congrArg Prod.snd hret⟩
   have hConfBound : (readCustomFeed (c.acctOrEmpty settleFeed.key).data).conf.toNat ≤
       (readCustomFeed (c.acctOrEmpty settleFeed.key).data).price.toNat *
         (readEwma (c.acctOrEmpty cfg.key).data).settleMaxConfBps.toNat / BPS_DEN.toNat := by
     have hL := UInt64.le_iff_toNat_le.mp hConfLe
-    rw [hCustomOk.2.2, hM.2.1, hCustomOk.2.1, hSConfEq] at hL
+    rw [hCustomOk.2.2.2, hM.2.1, hCustomOk.2.2.1, hSConfEq] at hL
     exact hL
   refine ⟨by rw [← hExpEq, ← hPubEq]
              exact hPubGeExp,
-    hCustomOk.1, hConfBound, hTail.2.1.trans hCustomOk.2.1,
-    hTail.2.2.trans (by rw [hCustomOk.2.1])⟩
+    hCustomOk.1, hCustomOk.2.1, hConfBound, hTail.2.1.trans hCustomOk.2.2.1,
+    hTail.2.2.trans (by rw [hCustomOk.2.2.1])⟩
 
 /-- **Promise 5 (`EwmaTriggerSettleMonotonicAndFrame`).** -/
 theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAndFrame := by
@@ -1101,8 +927,8 @@ theorem ewmaTriggerSettleMonotonicAndFrame_proved : EwmaTriggerSettleMonotonicAn
     by rw [hSpRB]
        exact hLeMax,
     fun hC => ?_, hOtherPres⟩
-  obtain ⟨h1, h2, h3, h4, h5⟩ := hCust hC
-  exact ⟨h1, h2, h3, hSpRB.trans h4, hStRB.trans h5⟩
+  obtain ⟨h1, h2, h2b, h3, h4, h5⟩ := hCust hC
+  exact ⟨h1, h2, h2b, h3, hSpRB.trans h4, hStRB.trans h5⟩
 
 /-- **Promise 6 (`EwmaTriggerSettleRejectsAfterHoursOrPremature`).** -/
 theorem ewmaTriggerSettleRejectsAfterHoursOrPremature_proved :
@@ -1134,7 +960,7 @@ theorem ewmaTriggerSettleRejectsAfterHoursOrPremature_proved :
     · exact hBadM hMode
     · exact hBadS hSt
     · exact absurd (UInt64.lt_of_lt_of_le hBadSl hExpLe) (UInt64.lt_irrefl _)
-    · obtain ⟨hPubGe, _, _, hSpEq, _⟩ := hCust hC
+    · obtain ⟨hPubGe, _, _, _, hSpEq, _⟩ := hCust hC
       rcases hBadF with hPre | hLo | hHi
       · exact absurd (UInt64.lt_of_lt_of_le hPre hPubGe) (UInt64.lt_irrefl _)
       · rw [hSpEq] at hGeMin

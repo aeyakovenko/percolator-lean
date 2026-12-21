@@ -65,6 +65,8 @@ structure AdapterView where
   ewmaAlphaBps      : UInt64
   ewmaPrice         : UInt64
   ewmaMaxDevBps     : UInt64
+  lastValidBaseSlot : UInt64
+  lastBaseId        : UInt64
   deriving DecidableEq, Repr
 
 def readAdapter (b : ByteArray) : AdapterView where
@@ -84,6 +86,8 @@ def readAdapter (b : ByteArray) : AdapterView where
   ewmaAlphaBps      := byteArrayReadU64 b AdpOff.ewmaAlphaBps.toNat
   ewmaPrice         := byteArrayReadU64 b AdpOff.ewmaPrice.toNat
   ewmaMaxDevBps     := byteArrayReadU64 b AdpOff.ewmaMaxDevBps.toNat
+  lastValidBaseSlot := byteArrayReadU64 b AdpOff.lastValidBaseSlot.toNat
+  lastBaseId        := byteArrayReadU64 b AdpOff.lastBaseId.toNat
 
 /-- Decoded `FEED` custom oracle record (`FeedOff`, 32 bytes). -/
 structure CustomFeedView where
@@ -176,19 +180,25 @@ def AdapterInitRejectsBadAuthOrParams : Prop :=
      FEED_SWITCHBOARD < byteArrayRead ix 2) →
     adapterOk c pid ms sg ix = false ∧ (runAdapter c pid ms sg ix).accts = c.accts
 
-/-- Promise 3 (Op 1 `Crank` Feed/Auth Guards, EWMA Convexity & Clamp Safety):
+/-- Promise 3 (Op 1 `Crank` Feed/Auth/Hybrid Guards & Actual CPI Clamp/EWMA Safety):
     For any `cpiH`, any passing Op 1 under `AgaveTxBounds` verified program-owned
     initialized adapter, pinned `percProg`/`market`/`feed`/`feedOwner` (and PythV2
-    `feedId` when `FLAG_PIN_FID` is set), valid Custom feed freshness/price/confidence
-    when non-hybrid, AND pure EWMA convexity plus crank-step clamp safety hold universally. -/
+    `feedId` when `FLAG_PIN_FID` is set), valid `MAGIC_MARKET` market owned by `percProg`,
+    valid Custom feed freshness/price/confidence when non-hybrid, Hybrid After-Hours
+    328B publication-monotonicity or `maxStaleness` carry-horizon enforcement when
+    `FLAG_HYBRID_AH` is set, AND emits a single `UpdateOracle` CPI payload `(cpiNewP, cpiFundE6)`
+    that directly satisfies the loaded-market step+funding clamp, empty-market zero-funding
+    snap, and single-leg Custom EWMA convexity! -/
 def AdapterCrankGuardAndClamp : Prop :=
-  (∀ c pid ms sg ix cpiH post,
+  ∀ c pid ms sg ix cpiH post,
     AgaveTxBounds c ms sg ix →
     0 < ix.size → byteArrayRead ix 0 = 1 →
     adapterDispatchWith c pid ms sg ix cpiH = .ok () post →
-    ∃ adp mkt feed oracPda percProg rest,
+    ∃ adp mkt feed oracPda percProg rest inv,
       ms = adp :: mkt :: feed :: oracPda :: percProg :: rest ∧
       let a0 := readAdapter (c.acctOrEmpty adp.key).data
+      let mData := (c.acctOrEmpty mkt.key).data
+      let f0 := readCustomFeed (c.acctOrEmpty feed.key).data
       (c.acctOrEmpty adp.key).owner = pid ∧
       validAdapterSize (c.acctOrEmpty adp.key).data.size.toUInt64 = true ∧
       a0.magic = MAGIC_ADAPTER ∧
@@ -196,27 +206,56 @@ def AdapterCrankGuardAndClamp : Prop :=
       mkt.key = a0.market ∧
       feed.key = a0.feedAccount ∧
       (c.acctOrEmpty feed.key).owner = a0.feedOwner ∧
+      (c.acctOrEmpty mkt.key).owner = percProg.key ∧
+      mData.size = MktOff.size.toNat ∧
+      byteArrayReadU32 mData MktOff.magic.toNat = MAGIC_MARKET ∧
       (a0.feedType = FEED_PYTH_V2 → (a0.flags &&& FLAG_PIN_FID) ≠ 0 →
         byteArrayReadPubkey (c.acctOrEmpty feed.key).data PythOff.feedId.toNat = a0.feedId) ∧
       (a0.feedType = FEED_CUSTOM → (a0.flags &&& FLAG_HYBRID_AH) = 0 →
-        let f0 := readCustomFeed (c.acctOrEmpty feed.key).data
         FeedOff.size.toNat ≤ (c.acctOrEmpty feed.key).data.size ∧
         f0.magic = MAGIC_FEED ∧
         f0.publishSlot ≤ c.slot ∧
         (c.slot - f0.publishSlot) ≤ a0.maxFeedAge ∧
         0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
-        f0.conf.toNat ≤ f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat)) ∧
-  (∀ prev spot alphaBps : UInt64,
-    prev ≤ MAX_PRICE → spot ≤ MAX_PRICE →
-    0 < prev →
-    let res := ewmaBlendU64 prev spot alphaBps
-    min prev.toNat spot.toNat ≤ res.toNat ∧ res.toNat ≤ max prev.toNat spot.toNat) ∧
-  (∀ oldP targetP maxMoveBps fundBps : Nat,
-    1 ≤ oldP →
-    let (newP, step) := clampedStepNat oldP targetP maxMoveBps
-    let fundE6 := clampedFundingNat oldP step maxMoveBps fundBps
-    let diff := if newP ≥ oldP then newP - oldP else oldP - newP
-    diff + fundE6 ≤ oldP * maxMoveBps / 10_000)
+        f0.conf.toNat ≤ f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat) ∧
+      ((a0.flags &&& FLAG_HYBRID_AH) ≠ 0 →
+        (c.acctOrEmpty adp.key).data.size = AdpOff.hybridSize.toNat ∧
+        ((∃ pubId : UInt64, pubId ≠ 0xffffffffffffffff ∧ a0.lastBaseId < pubId + 1 ∧
+            (a0.feedType = FEED_CUSTOM →
+              FeedOff.size.toNat ≤ (c.acctOrEmpty feed.key).data.size ∧
+              f0.magic = MAGIC_FEED ∧ f0.publishSlot = pubId ∧
+              f0.publishSlot ≤ c.slot ∧ (c.slot - f0.publishSlot) ≤ a0.maxFeedAge ∧
+              0 < f0.price ∧ f0.price ≤ MAX_PRICE ∧
+              f0.conf.toNat ≤ f0.price.toNat * a0.maxConfBps.toNat / BPS_DEN.toNat)) ∨
+          (a0.lastBaseId ≠ 0 ∧ a0.lastValidBaseSlot ≤ c.slot ∧
+           c.slot - a0.lastValidBaseSlot ≤ byteArrayReadU64 mData MktOff.maxStaleness.toNat ∧
+           0 < a0.ewmaPrice))) ∧
+      post.cpiTrace = [inv] ∧
+      inv.dataLen = 18 ∧ inv.metasLen = 2 ∧
+      post.readU8 inv.dataPtr = IxOp.updateOracle ∧
+      let cpiNewP := post.readU64 (inv.dataPtr + 1)
+      let cpiFundE6 := post.readU64 (inv.dataPtr + 10)
+      let oldP := byteArrayReadU64 mData MktOff.markPrice.toNat
+      let lastSlot := byteArrayReadU64 mData MktOff.lastOracleSlot.toNat
+      let rawMaxMove := byteArrayReadU64 mData MktOff.maxMoveBps.toNat
+      let effMaxMove :=
+        if c.slot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
+      let isEmpty :=
+        byteArrayReadU64 mData MktOff.oiLong.toNat == 0 &&
+        byteArrayReadU64 mData MktOff.oiShort.toNat == 0 &&
+        byteArrayReadU64 mData MktOff.rawBasisLong.toNat == 0 &&
+        byteArrayReadU64 mData MktOff.rawBasisShort.toNat == 0
+      (isEmpty = true → cpiFundE6 = 0) ∧
+      (isEmpty = false → 1 ≤ oldP →
+        oldP.toNat + oldP.toNat * effMaxMove.toNat / BPS_DEN.toNat < 2 ^ 64 →
+        let diff := if cpiNewP ≥ oldP then cpiNewP.toNat - oldP.toNat else oldP.toNat - cpiNewP.toNat
+        diff + cpiFundE6.toNat ≤ oldP.toNat * effMaxMove.toNat / BPS_DEN.toNat) ∧
+      (isEmpty = true → a0.feedType = FEED_CUSTOM →
+        (a0.flags &&& FLAG_HYBRID_AH) = 0 → (a0.flags &&& FLAG_HAS_QUOTE) = 0 →
+        0 < a0.ewmaAlphaBps → a0.ewmaMaxDevBps = 0 →
+        0 < a0.ewmaPrice → a0.ewmaPrice ≤ MAX_PRICE →
+        min a0.ewmaPrice.toNat f0.price.toNat ≤ cpiNewP.toNat ∧
+        cpiNewP.toNat ≤ max a0.ewmaPrice.toNat f0.price.toNat)
 
 /-- Promise 4 (Op 1 `Crank` Pre-CPI Rejection on Bad Auth/Feed/Stale/WideConf):
     For any `cpiH`, Op 1 rejects BEFORE any CPI (leaving state and chain untouched)
@@ -291,6 +330,8 @@ def AdapterCrankRejectsStaleOrBadFeedNV : Prop :=
     let ix := crankAdapterIx
     AgaveTxBounds cBad ms [] ix ∧ AgaveTxBounds cGood ms [] ix ∧
     0 < ix.size ∧ byteArrayRead ix 0 = 1 ∧
+    (readAdapter (cBad.acctOrEmpty adpKey).data).feedType = FEED_CUSTOM ∧
+    ((readAdapter (cBad.acctOrEmpty adpKey).data).flags &&& FLAG_HYBRID_AH) = 0 ∧
     (readAdapter (cBad.acctOrEmpty adpKey).data).maxFeedAge <
       cBad.slot - (readCustomFeed (cBad.acctOrEmpty feedKey).data).publishSlot ∧
     cGood.slot - (readCustomFeed (cGood.acctOrEmpty feedKey).data).publishSlot ≤
