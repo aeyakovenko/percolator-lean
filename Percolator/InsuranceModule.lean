@@ -784,7 +784,8 @@ open WithdrawPos LeanSVM.Verify.Query in
   check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
   let burn ← arg 1
   let ixL ← ixLen
-  let minPayout ← branch (ixL == 17) (argAt 9) (Pure.pure 0)
+  check (ixL == 9 || ixL >= 17) Err.invalidInstructionData
+  let minPayout ← branch (ixL >= 17) (argAt 9) (Pure.pure 0)
   check (burn > 0) PErr.invalidParams
   let curSh ← word receipt InsRecOff.shares
   let totSh ← word pool InsPoolOff.totalShares
@@ -857,7 +858,7 @@ open WithdrawPos LeanSVM.Verify.Query in
     Accounts (10):
       `0. pool (W)`, `1. receipt (W)`, `2. owner (S)`, `3. dex (W)`, `4. mkt (W)`,
       `5. destTok (W)`, `6. mint`, `7. vaultPda (W)`, `8. tokProg`, `9. percProg`.
-    Ix data (9 bytes): `[2, burnShares:u64]` (or 17 bytes with optional `minPayout:u64`).
+    Ix data (9 bytes): `[2, burnShares:u64]`, optionally `[2, burnShares:u64, minPayout:u64]` (≥ 17 bytes).
     When `pool.withdrawDelaySlots > 0` the burn must be covered by a matured `RequestWithdraw`. -/
 def handleWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
   let (n, pool, ix, progId) ← parseIxOnly input

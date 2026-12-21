@@ -297,6 +297,7 @@ theorem ro_withdrawQuery (kind : UInt8) (cur : Query.Cursor WithdrawPos) :
     ro_qBind (ro_require _ _) fun _ =>
     ro_qBind (ro_loadU64 _ _) fun _ =>
     ro_qBind (ro_pure _) fun _ =>
+    ro_qBind (ro_require _ _) fun _ =>
     ro_qBind (ro_cond _ (fun _ => ro_loadU64 _ _) (fun _ => ro_pure _)) fun _ =>
     ro_qBind (ro_require _ _) fun _ =>
     ro_qBind (ro_loadU64 _ _) fun _ =>

@@ -1645,8 +1645,8 @@ with all market reads guarded inside `withdrawQuery` (`u.read`); on the positive
 proves pool/receipt distinctness, ownership, writability, and write bounds,
 [`WithdrawBase`](Percolator/Verify/InsuranceContract.lean#L804) /
 [`WithdrawEnabled`](Percolator/Verify/InsuranceContract.lean#L831) /
-[`withdraw_eval_ok_iff`](Percolator/Verify/InsuranceContract.lean#L1046) /
-[`withdraw_enabled`](Percolator/Verify/InsuranceContract.lean#L1088) give the exact named enabledness iff for both
+[`withdraw_eval_ok_iff`](Percolator/Verify/InsuranceContract.lean#L1052) /
+[`withdraw_enabled`](Percolator/Verify/InsuranceContract.lean#L1095) give the exact named enabledness iff for both
 instant (`delay = 0`, with [`withdraw_payout_instant`](Percolator/Verify/InsuranceContract.lean#L777) showing no exit-cap
 haircut or queued request) and delayed (`delay > 0`) pools, and
 [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L591) exhibits an unconditional `#235`

@@ -74,12 +74,12 @@ private theorem runInsCpi_accts_congr {c : Chain} {pid : Pubkey} {ms : List TxAc
     {sg : List Pubkey} {ix : ByteArray} {cpi1 cpi2 : VerifyCpiHandler} (h : cpi1 = cpi2) :
     (runInsCpi c pid ms sg ix cpi1).accts = (runInsCpi c pid ms sg ix cpi2).accts := h ▸ rfl
 
-private theorem wdFixture_setup (sg : List Pubkey) :
+private theorem wdFixture_setup_ix (sg : List Pubkey) (ix : ByteArray) (hIx : ix.size ≤ PACKET_DATA_SIZE) :
     LocalTxSetup cpiWithdrawFrontedChain
       (withdrawMetas insInstantPoolKey insReceiptKey insOwnerKey insDexKey insMktKey
         insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey)
-      sg (withdrawIx 500) insPid := by
-  refine LocalTxSetup.ofLookups ?_ (by decide) (by decide) (by decide)
+      sg ix insPid := by
+  refine LocalTxSetup.ofLookups ?_ (by decide) hIx (by decide)
   intro m _ a ha
   have hMem := mkInsChain_mem' ha
   simp only [cpiLiquidityAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
@@ -88,6 +88,13 @@ private theorem wdFixture_setup (sg : List Pubkey) :
     simp only [mkCpiPoolAcct, mkCpiReceiptAcct, mkSysAcct, mkCpiDexAcct, mkCpiMktAcct,
       mkSplTokAcct, mkSplMintAcct, mkSplProgAcct, mkCoreProgAcct, size_patchFieldList]
     decide
+
+private theorem wdFixture_setup (sg : List Pubkey) :
+    LocalTxSetup cpiWithdrawFrontedChain
+      (withdrawMetas insInstantPoolKey insReceiptKey insOwnerKey insDexKey insMktKey
+        insUserTokKey insMintKey insVaultKey splTokenProgId insCoreProgKey)
+      sg (withdrawIx 500) insPid :=
+  wdFixture_setup_ix sg (withdrawIx 500) (by decide)
 
 private theorem wdFixture_live :
     InsLive cpiWithdrawFrontedChain
@@ -262,26 +269,44 @@ theorem withdraw_cash_only_and_bounds_nv : WithdrawCashOnlyAndBoundsNV := by
 
 theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
   let cpi := withdrawCoreCheckCpi insCoreProgKey IxOp.withdrawInsurance 2_500
+  let ixPad := withdrawIxMinPad 500 2_501
   have hCpi : withdrawCoreCheckCpi insCoreProgKey
       (poolWithdrawOp (InsPoolView.readBytes
         (cpiWithdrawFrontedChain.acctOrEmpty insInstantPoolKey).data).kind)
       (insWithdrawPayout cpiWithdrawFrontedChain insInstantPoolKey insReceiptKey insMktKey 500) =
       cpi := by
     rw [wdFixture_op, wdFixture_payout]
+  have hPadSetup := wdFixture_setup_ix [insOwnerKey] ixPad (by decide)
+  have hPadBurn : byteArrayReadU64 ixPad 1 = 500 := by decide
+  have hPadMin : byteArrayReadU64 ixPad 9 = 2_501 := by decide
   have hRej := withdraw_rejects_invalid_call cpiWithdrawFrontedChain insPid
     ⟨insInstantPoolKey, true⟩ ⟨insReceiptKey, true⟩ ⟨insOwnerKey, false⟩ ⟨insDexKey, true⟩
     ⟨insMktKey, true⟩ ⟨insUserTokKey, true⟩ ⟨insMintKey, false⟩ ⟨insVaultKey, true⟩
     ⟨splTokenProgId, false⟩ ⟨insCoreProgKey, false⟩ [] [] (withdrawIx 500) cpi
     (wdFixture_setup []) (by decide) (by decide) (Or.inl (by simp))
+  have hRejPad := withdraw_rejects_invalid_call cpiWithdrawFrontedChain insPid
+    ⟨insInstantPoolKey, true⟩ ⟨insReceiptKey, true⟩ ⟨insOwnerKey, false⟩ ⟨insDexKey, true⟩
+    ⟨insMktKey, true⟩ ⟨insUserTokKey, true⟩ ⟨insMintKey, false⟩ ⟨insVaultKey, true⟩
+    ⟨splTokenProgId, false⟩ ⟨insCoreProgKey, false⟩ [] [insOwnerKey] ixPad cpi
+    hPadSetup (by decide) (by decide)
+    (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl ⟨by decide, by
+      rw [hPadBurn, hPadMin, wdFixture_payout]
+      decide⟩))))))
   have hOk := wdFixture_live_pass.1
   refine ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey,
-    insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500,
-    wdFixture_setup [], wdFixture_setup [insOwnerKey], by decide, by decide, by decide,
+    insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500, 2_501,
+    wdFixture_setup [], wdFixture_setup [insOwnerKey], hPadSetup,
+    by decide, by decide, by decide, by decide, by decide,
+    by
+      rw [wdFixture_payout]
+      decide,
     by
       rw [wdFixture_payout]
       decide,
     (insCpiOk_congr hCpi).trans hRej.1,
     (runInsCpi_accts_congr hCpi).trans hRej.2,
+    (insCpiOk_congr hCpi).trans hRejPad.1,
+    (runInsCpi_accts_congr hCpi).trans hRejPad.2,
     (insCpiOk_congr hCpi).trans hOk⟩
 
 theorem withdraw_live_nv : WithdrawLiveNV := by

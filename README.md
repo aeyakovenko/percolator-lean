@@ -25,7 +25,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 |---|---|---:|---|---|---|
 | **Core** | `percolator.so` | `128,592` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`47/47` promises, `Audit/Impl = 0.65x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `72,992` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
-| **InsuranceModule** | `insurance_module.so` | `28,672` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 2/3/4 on `Query` / DSL | Pool/receipt state & bound market insurance/buffer |
+| **InsuranceModule** | `insurance_module.so` | `28,744` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 2/3/4 on `Query` / DSL | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `38,768` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Real `dispatch` + `Abi/` | Auction epochs, bid receipts, quote pot, target escrow |
 | **GovernanceModule** | `governance_module.so` | `26,704` | [`Governance/AUDIT.md`](Percolator/Governance/AUDIT.md) | Ops 5, 10 on `#128` DSL (`#255` closed, `Audit/Impl = 0.99x`) | Realms, proposals, vote records, voting-token escrow |
 | **IncentivesModule** | `incentives_module.so` | `38,680` | [`Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | Real `dispatch` + `Abi/` (`#260` closed) | Emission targets, epoch pools, incentive mint PDA |

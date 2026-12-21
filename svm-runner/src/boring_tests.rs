@@ -21265,4 +21265,94 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn boring_100_issue266_ins_withdraw_padded_min_payout() {
+        use solana_instruction_error::InstructionError;
+        use solana_transaction_error::TransactionError;
+
+        let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        let ins_prog = Keypair::new().pubkey();
+        e.svm.add_program(ins_prog, &load_elf("insurance_module.so")).unwrap();
+        let (mkt, pool) = e.create_market_with_ins_module(
+            ins_prog, 0, 100 * POS_SCALE, 10, 1000, 500, 100, 50, 400, None,
+        );
+        let lp = Keypair::new();
+        e.svm.airdrop(&lp.pubkey(), 10_000_000_000).unwrap();
+        let tok = create_tok_acc(&mut e.svm, &e.mint, &lp.pubkey(), 100 * POS_SCALE);
+        let rec = create_prog_acc_10m_kp(&mut e.svm, &ins_prog, INS_REC_SIZE);
+        send_ok(
+            &mut e.svm,
+            ix_ins_deposit_signed(
+                ins_prog, pool, rec.pubkey(), lp.pubkey(), e.dex, mkt, tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 100 * POS_SCALE,
+            ),
+            &e.payer,
+            &[&e.payer, &rec, &lp],
+        );
+
+        let before_rec = e.svm.get_account(&rec.pubkey()).unwrap();
+        let before_pool = e.svm.get_account(&pool).unwrap();
+        let before_tok = token_amount(&e.svm, &tok);
+        let before_cash = read_u64(&e.svm, &mkt, MKT_INSURANCE);
+
+        // Issue #266 devnet repro: 17-byte WithdrawInsurance with minPayout = 2^63 fails 515,
+        // AND exact same bytes + trailing padding (18B, 25B) ALSO fail 515 (never silently pay out!).
+        let huge_min: u64 = 1u64 << 63;
+        for pad in [vec![], vec![0u8], vec![0x42u8; 8]] {
+            let mut ix = ix_ins_withdraw(
+                ins_prog, pool, rec.pubkey(), lp.pubkey(), e.dex, mkt, tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE,
+            );
+            ix.data.extend_from_slice(&huge_min.to_le_bytes());
+            ix.data.extend_from_slice(&pad);
+            assert_eq!(ix.data.len(), 17 + pad.len());
+            send_err_custom(
+                &mut e.svm, ix, &e.payer, &[&e.payer, &lp], 515,
+                &format!("issue #266: {}B WithdrawInsurance below minPayout must fail 515", 17 + pad.len()),
+            );
+            assert_eq!(e.svm.get_account(&rec.pubkey()).unwrap(), before_rec);
+            assert_eq!(e.svm.get_account(&pool).unwrap(), before_pool);
+            assert_eq!(token_amount(&e.svm, &tok), before_tok);
+            assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), before_cash);
+        }
+
+        // Intermediate truncated lengths (10B, 16B) must reject InvalidInstructionData (never drop minPayout).
+        for trunc in [1usize, 7] {
+            let mut ix = ix_ins_withdraw(
+                ins_prog, pool, rec.pubkey(), lp.pubkey(), e.dex, mkt, tok,
+                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE,
+            );
+            ix.data.extend_from_slice(&vec![0xFFu8; trunc]);
+            assert_eq!(ix.data.len(), 9 + trunc);
+            e.svm.expire_blockhash();
+            let tx = Transaction::new_signed_with_payer(
+                &[ix], Some(&e.payer.pubkey()), &[&e.payer, &lp], e.svm.latest_blockhash(),
+            );
+            let err = e.svm.send_transaction(tx).expect_err("truncated WithdrawInsurance must fail");
+            assert_eq!(
+                err.err,
+                TransactionError::InstructionError(0, InstructionError::InvalidInstructionData),
+                "issue #266: {}B truncated WithdrawInsurance rejected",
+                9 + trunc
+            );
+            assert_eq!(e.svm.get_account(&rec.pubkey()).unwrap(), before_rec);
+            assert_eq!(e.svm.get_account(&pool).unwrap(), before_pool);
+            assert_eq!(token_amount(&e.svm, &tok), before_tok);
+            assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), before_cash);
+        }
+
+        // 18-byte padded ix with satisfied minPayout == POS_SCALE succeeds and pays exact POS_SCALE.
+        let mut ix_ok = ix_ins_withdraw(
+            ins_prog, pool, rec.pubkey(), lp.pubkey(), e.dex, mkt, tok,
+            e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE,
+        );
+        ix_ok.data.extend_from_slice(&POS_SCALE.to_le_bytes());
+        ix_ok.data.push(0u8);
+        assert_eq!(ix_ok.data.len(), 18);
+        let shares = read_u64(&e.svm, &rec.pubkey(), INS_REC_SHARES);
+        send_ok(&mut e.svm, ix_ok, &e.payer, &[&e.payer, &lp]);
+        assert_eq!(read_u64(&e.svm, &rec.pubkey(), INS_REC_SHARES), shares - POS_SCALE);
+        assert_eq!(token_amount(&e.svm, &tok), before_tok + POS_SCALE);
+    }
 }

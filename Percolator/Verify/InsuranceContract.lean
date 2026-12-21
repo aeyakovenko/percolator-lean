@@ -769,9 +769,9 @@ def withdrawPayout (c : Chain) (pool receipt mkt : Pubkey) (ix : ByteArray) : UI
     withdrawLivePayout c pool mkt ix
   else withdrawCapLimit c pool receipt ix
 
-/-- Optional slippage floor (`ix[9..17]` when `ix.size = 17`, otherwise `0`). -/
+/-- Optional slippage floor (`ix[9..17]` when `17 ≤ ix.size`, otherwise `0`). -/
 def withdrawMinPayout (ix : ByteArray) : UInt64 :=
-  if ix.size = 17 then byteArrayReadU64 ix 9 else 0
+  if 17 ≤ ix.size then byteArrayReadU64 ix 9 else 0
 
 /-- On an instant pool (`delay = 0`), there is no exit-cap haircut: payout equals `withdrawLivePayout`. -/
 theorem withdraw_payout_instant (h0 : (poolOf c pool).delay = 0) (receipt mkt : Pubkey) (ix : ByteArray) :
@@ -803,7 +803,7 @@ def withdrawPlanOf (c : Chain) (pool receipt dex mkt dest vault token : Pubkey)
     and `delayed_settlement_of_ledger` without weakening `poolNeRec`, `reqLeShares`, or `delayOk`. -/
 structure WithdrawBase (c : Chain) (wm : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
     (pid pool receipt owner dex mkt dest mint vault token core : Pubkey) : Prop where
-  ixLen : 9 ≤ ix.size
+  ixLen : ix.size = 9 ∨ 17 ≤ ix.size
   wrPool : metaIsWritable wm pool = true
   wrRec : metaIsWritable wm receipt = true
   ownerSigned : owner ∈ sg
@@ -860,7 +860,7 @@ private theorem withdraw_query_eval_iff (S : StrictInput.Prefix 10 c wm sg ix pi
       mint = poolMint c pool ∧
       (c.acctOrEmpty receipt).owner = pid ∧ (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧
       (recOf c receipt).magic = MAGIC_INS_RECPT ∧ (recOf c receipt).pool = pool ∧
-      (recOf c receipt).owner = owner ∧
+      (recOf c receipt).owner = owner ∧ (ix.size = 9 ∨ 17 ≤ ix.size) ∧
       0 < ixReq ix ∧ (recOf c receipt).shares ≤ (poolOf c pool).totalShares ∧
       ixReq ix ≤ (recOf c receipt).shares ∧ 0 < (poolOf c pool).totalShares ∧
       rd = withdrawReadOf c pool receipt dex mkt dest vault token ix wm := by
@@ -891,7 +891,7 @@ private theorem withdraw_query_eval_iff (S : StrictInput.Prefix 10 c wm sg ix pi
       decide (Market.size.toNat ≤ (c.acctOrEmpty mkt).data.size) := by
     apply Bool.eq_iff_iff.mpr
     rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le, ofNat_u64_toNat_of_lt ltMkt]
-  have hIx17 : (UInt64.ofNat ix.size == 17) = decide (ix.size = 17) := by
+  have hIx9 : (UInt64.ofNat ix.size == 9) = decide (ix.size = 9) := by
     apply Bool.eq_iff_iff.mpr
     rw [beq_iff_eq, decide_eq_true_eq]
     constructor
@@ -901,10 +901,17 @@ private theorem withdraw_query_eval_iff (S : StrictInput.Prefix 10 c wm sg ix pi
     · intro h
       rw [h]
       rfl
-  have hMinEval : (Query.branch (l := 9) (UInt64.ofNat ix.size == 17) (Query.argAt 9) (Pure.pure 0)).eval wargs =
-      .ok (withdrawMinPayout ix) := by
-    simp only [Query.branch, hIx17, withdrawMinPayout]
-    by_cases h17 : ix.size = 17
+  have hIxGe17 : decide (UInt64.ofNat ix.size ≥ 17) = decide (17 ≤ ix.size) := by
+    apply Bool.eq_iff_iff.mpr
+    rw [decide_eq_true_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le, ofNat_u64_toNat_of_lt ltIx]
+    rfl
+  have hIxValid : ((UInt64.ofNat ix.size == 9) || decide (UInt64.ofNat ix.size ≥ 17)) = true ↔
+      (ix.size = 9 ∨ 17 ≤ ix.size) := by
+    rw [hIx9, hIxGe17, Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+  have hMinEval : (Query.branch (l := 9) (decide (UInt64.ofNat ix.size ≥ 17)) (Query.argAt 9)
+      (Pure.pure 0)).eval wargs = .ok (withdrawMinPayout ix) := by
+    simp only [Query.branch, hIxGe17, withdrawMinPayout]
+    by_cases h17 : 17 ≤ ix.size
     · simp only [h17, decide_true, ↓reduceIte]
       rfl
     · simp only [h17, decide_false, Bool.false_eq_true, ↓reduceIte]
@@ -937,7 +944,7 @@ private theorem withdraw_query_eval_iff (S : StrictInput.Prefix 10 c wm sg ix pi
   · intro hq
     svm_query_ok [withdrawQuery, queryIsTokenProg] at hq
     obtain ⟨ne, wrP, wrR, auth, ⟨ownP, szP, magP⟩, hCore, hDex, hMkt, hMint,
-      ownR, szR, magR, hRPool, hROwn, mp, hMp, hBurnPos, hShLe, hBurnLe, hTotPos, cash, hCash, hEq⟩ := hq
+      ownR, szR, magR, hRPool, hROwn, hIxOk, mp, hMp, hBurnPos, hShLe, hBurnLe, hTotPos, cash, hCash, hEq⟩ := hq
     have ne' : pool ≠ receipt :=
       fun h => Bool.noConfusion ((congrArg (!·) (decide_eq_true h)).symm.trans ne)
     have hCore' : core = (poolOf c pool).core := of_decide_eq_true hCore
@@ -946,17 +953,17 @@ private theorem withdraw_query_eval_iff (S : StrictInput.Prefix 10 c wm sg ix pi
     refine ⟨ne', wrP, wrR, of_decide_eq_true auth, of_decide_eq_true ownP, hPoolSz.mp szP, magP,
       hCore', of_decide_eq_true hDex, of_decide_eq_true hMkt, of_decide_eq_true hMint,
       of_decide_eq_true ownR, hRecSz.mp szR, magR, of_decide_eq_true hRPool, of_decide_eq_true hROwn,
-      hBurnPos, hShLe, hBurnLe, hTotPos, ?_⟩
+      hIxValid.mp hIxOk, hBurnPos, hShLe, hBurnLe, hTotPos, ?_⟩
     rw [← hEq, hMpEq, hCashEq]
     rfl
   · rintro ⟨ne, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
-      ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩
+      ownR, szR, magR, hRPool, hROwn, hIxOk, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩
     svm_query_ok [withdrawQuery, queryIsTokenProg]
     have ne' : (!decide (pool = receipt)) = true := congrArg (!·) (decide_eq_false ne)
     exact ⟨ne', wrP, wrR, decide_eq_true auth, ⟨decide_eq_true ownP, hPoolSz.mpr szP, magP⟩,
       decide_eq_true hCore, decide_eq_true hDex, decide_eq_true hMkt, decide_eq_true hMint,
       decide_eq_true ownR, hRecSz.mpr szR, magR, decide_eq_true hRPool, decide_eq_true hROwn,
-      withdrawMinPayout ix, hMinEval, hBurnPos, hShLe, hBurnLe, hTotPos,
+      hIxValid.mpr hIxOk, withdrawMinPayout ix, hMinEval, hBurnPos, hShLe, hBurnLe, hTotPos,
       withdrawCash c pool mkt, hCashEval hCore, rfl⟩
 
 private theorem withdraw_compute_eval_iff {rd : WithdrawRead} (hTot : 0 < rd.totSh)
@@ -1055,13 +1062,13 @@ theorem withdraw_eval_ok_iff (S : StrictInput.Prefix 10 c wm sg ix pid)
   obtain ⟨rd, plan, fs₁, fs₂⟩ := r
   rw [Query.CpiUpdate2.eval_ok]
   constructor
-  · rintro ⟨hLen, hQ, hC, hF1, hF2⟩
+  · rintro ⟨_, hQ, hC, hF1, hF2⟩
     obtain ⟨ne, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
-      ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩ :=
+      ownR, szR, magR, hRPool, hROwn, hIxOk, hBurnPos, hShLe, hBurnLe, hTotPos, rfl⟩ :=
       (withdraw_query_eval_iff S rd).mp hQ
     obtain ⟨hCd, hDel, hMin, hPos, rfl⟩ :=
       (withdraw_compute_eval_iff (c := c) hTotPos (UInt64.le_trans hBurnLe hShLe) plan).mp hC
-    refine ⟨⟨⟨hLen, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
+    refine ⟨⟨⟨hIxOk, wrP, wrR, auth, ownP, szP, magP, hCore, hDex, hMkt, hMint,
       ownR, szR, magR, hRPool, hROwn, hBurnPos, hShLe, hTotPos, hCd, hMin⟩,
       ne, hBurnLe, hDel, ?_⟩, ?_⟩
     · intro hPay
@@ -1072,10 +1079,11 @@ theorem withdraw_eval_ok_iff (S : StrictInput.Prefix 10 c wm sg ix pid)
       rfl
   · rintro ⟨en, hEq⟩
     cases hEq
-    refine ⟨en.ixLen, (withdraw_query_eval_iff S _).mpr ⟨en.poolNeRec, en.wrPool, en.wrRec, en.ownerSigned,
-      en.poolOwner, en.poolSize, en.poolMagic, en.poolCore, en.poolDexEq, en.poolMkt, en.poolMintEq,
-      en.recOwner, en.recSize, en.recMagic, en.recPool, en.recAuth, en.reqPos, en.sharesLeTotal,
-      en.reqLeShares, en.totalPos, rfl⟩,
+    refine ⟨en.ixLen.elim (fun h => h ▸ Nat.le_refl 9) (fun h => Nat.le_trans (by decide) h),
+      (withdraw_query_eval_iff S _).mpr ⟨en.poolNeRec, en.wrPool, en.wrRec, en.ownerSigned,
+        en.poolOwner, en.poolSize, en.poolMagic, en.poolCore, en.poolDexEq, en.poolMkt, en.poolMintEq,
+        en.recOwner, en.recSize, en.recMagic, en.recPool, en.recAuth, en.ixLen, en.reqPos, en.sharesLeTotal,
+        en.reqLeShares, en.totalPos, rfl⟩,
       (withdraw_compute_eval_iff (c := c) en.totalPos (UInt64.le_trans en.reqLeShares en.sharesLeTotal) _).mpr
         ⟨en.cooldownOk, en.delayOk, en.minPayoutOk, fun hPay => ?_, rfl⟩, rfl, rfl⟩
     obtain ⟨wD, wM, wDst, wV, hTok⟩ := en.posPayoutGates hPay

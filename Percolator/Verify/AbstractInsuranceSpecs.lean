@@ -760,7 +760,7 @@ structure Kit.WithdrawReadFacts (k : UInt8)
   burnLe : a.burn ≤ a.curSh
   totPos : 0 < a.totSh
   burnEq : a.burn = s.readU64 (ix.ptr + 1)
-  minEq : a.minPayout = if ix.len == 17 then s.readU64 (ix.ptr + 9) else 0
+  minEq : a.minPayout = if ix.len >= 17 then s.readU64 (ix.ptr + 9) else 0
   curEq : a.curSh = s.readU64 (AccountView.dataPtr receipt + InsRecOff.shares)
   totEq : a.totSh = s.readU64 (AccountView.dataPtr pool + InsPoolOff.totalShares)
   cdEq : a.cd = s.readU64 (AccountView.dataPtr pool + InsPoolOff.cooldownSlots)
@@ -904,7 +904,7 @@ theorem Kit.withdrawKPeel {k : UInt8} {input : Ptr} {s s' : SvmState}
           ix progId s a := by
         svm_query_ok [withdrawQuery, queryIsTokenProg] at hQEv
         obtain ⟨hNe, hWP, hWR, hAuth, ⟨hPOwn, hPLen, hPMag⟩, hCore, hDex, hMkt, hMint,
-          hROwn, hRLen, hRMag, hRPool, hROwn', mp, hMp, hBPos, hCLe, hBLe, hTPos, cash, hCash, hEq⟩ := hQEv
+          hROwn, hRLen, hRMag, hRPool, hROwn', _, mp, hMp, hBPos, hCLe, hBLe, hTPos, cash, hCash, hEq⟩ := hQEv
         dsimp only [x, rawInputs, cur, Query.Key.get] at *
         have hPLen' : InsPoolOff.size ≤ s.readU64 (pool + ABI.accDataLenOffset) := by
           simpa [rawMem_size, UInt64.ofNat_toNat] using hPLen
@@ -936,15 +936,15 @@ theorem Kit.withdrawKPeel {k : UInt8} {input : Ptr} {s s' : SvmState}
           omega)] at hRMag
         simp only [ix64 1 (by decide), r64 InsRecOff.shares (by decide),
           p64 InsPoolOff.totalShares (by decide)] at hBPos hCLe hBLe hTPos hEq
-        have hMpEq : mp = if ix.len == 17 then s.readU64 (ix.ptr + 9) else 0 := by
+        have hMpEq : mp = if ix.len >= 17 then s.readU64 (ix.ptr + 9) else 0 := by
           dsimp only [Query.branch] at hMp
           simp only [rawMem_size, UInt64.ofNat_toNat] at hMp
-          by_cases h17 : ix.len == 17
-          · rw [ite_eq_left h17] at hMp ⊢
-            have h17' : ix.len.toNat = 17 := congrArg UInt64.toNat (beq_iff_eq.mp h17)
+          by_cases h17 : ix.len >= 17
+          · simp only [h17, decide_true, ↓reduceIte] at hMp ⊢
+            have h17' : 17 ≤ ix.len.toNat := UInt64.le_iff_toNat_le.mp h17
             have h9 : (9 : UInt64).toNat = 9 := rfl
             exact (Except.ok.inj hMp).symm.trans (rawU64 s ix.ptr ix.len.toNat 9 (by omega))
-          · rw [ite_eq_right h17] at hMp ⊢
+          · simp only [h17, decide_false, Bool.false_eq_true, ↓reduceIte] at hMp ⊢
             exact (Except.ok.inj hMp).symm
         have hCashEq : cash =
             if (decide (accOwner s mkt = accKey s percProg) &&

@@ -724,7 +724,7 @@ theorem withdraw_cash_only_and_bounds : WithdrawCashOnlyAndBounds := by
     unfold withdrawLivePayout
     simp only [hCashEq, ← wd_floorMulDiv_eq]
     exact hLiveU64ToNat
-  have hMinPay : ix.size = 17 →
+  have hMinPay : 17 ≤ ix.size →
       byteArrayReadU64 ix 9 ≤ insWithdrawPayout c pool.key receipt.key mkt.key (byteArrayReadU64 ix 1) := by
     intro h17
     have hM := hEn.minPayoutOk
@@ -883,16 +883,22 @@ theorem withdraw_rejects_invalid_call : WithdrawRejectsInvalidCall := by
     have := UInt64.le_iff_toNat_le.mp hLe
     have := UInt64.lt_iff_toNat_lt.mp hGt
     omega
-  rcases hBad with hNoSg | hOwnNe | hShGt | ⟨_, hB0 | hBGt⟩ | ⟨hCdPos, hCdLt⟩ |
-      ⟨hDPos, hP0 | ⟨_, hBGtP⟩ | hUnlLt⟩
+  rcases hBad with hNoSg | hOwnNe | hShGt | ⟨hNe9, hLt17⟩ | ⟨_, hB0 | hBGt⟩ | ⟨hGe17, hPayLtMin⟩ |
+      ⟨hCdPos, hCdLt⟩ | ⟨hDPos, hP0 | ⟨_, hBGtP⟩ | hUnlLt⟩
   · exact hNoSg hEn.ownerSigned
   · exact hOwnNe hEn.recAuth
   · exact hU64NotLe hEn.sharesLeTotal hShGt
+  · rcases hEn.ixLen with h9 | h17
+    · exact hNe9 h9
+    · omega
   · have hPos := hEn.reqPos
     change 0 < byteArrayReadU64 ix 1 at hPos
     rw [hB0] at hPos
     exact absurd hPos (by decide)
   · exact hU64NotLe hEn.reqLeShares hBGt
+  · have hM := hEn.minPayoutOk
+    rw [withdrawMinPayout, ite_eq_left hGe17, wd_payout_eq] at hM
+    exact hU64NotLe hM hPayLtMin
   · have hOkCd := hEn.cooldownOk hCdPos
     change (InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data).depositSlot.toNat +
       (InsPoolView.readBytes (c.acctOrEmpty pool.key).data).cooldown.toNat ≤ c.slot.toNat at hOkCd

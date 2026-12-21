@@ -209,7 +209,7 @@ theorem insuranceWithdrawLinkedCoreCpi_full
   have hIxReq : ixReq ix = req := byteArrayReadU64_withdrawIxMin_req req minOut
   have hIxMin : withdrawMinPayout ix = minOut := by
     unfold withdrawMinPayout
-    rw [ite_eq_left hIxSz]
+    rw [ite_eq_left (hIxSz ▸ Nat.le_refl 17)]
     exact byteArrayReadU64_withdrawIxMin_min req minOut
   have hPayEq : withdrawPayout c pool receipt mkt ix = pay :=
     (withdrawPayout_eq_insWithdrawPayout c pool receipt mkt req minOut).trans hPre.payVal.1.symm

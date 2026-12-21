@@ -81,6 +81,7 @@ private theorem sw_withdrawQuery (kind : UInt8) (cur : Query.Cursor WithdrawPos)
     sw_qBind (SwapCpiFree.require _ _) fun _ =>
     sw_qBind (SwapCpiFree.loadU64 _ _) fun _ =>
     sw_qBind (SwapCpiFree.pure _) fun _ =>
+    sw_qBind (SwapCpiFree.require _ _) fun _ =>
     sw_qBind (SwapCpiFree.cond _ (fun _ => SwapCpiFree.loadU64 _ _) (fun _ => SwapCpiFree.pure _)) fun _ =>
     sw_qBind (SwapCpiFree.require _ _) fun _ =>
     sw_qBind (SwapCpiFree.loadU64 _ _) fun _ =>

@@ -890,7 +890,7 @@ theorem withdraw_live : WithdrawLive := by
       hRec.1, hRec.2.1, hRec.2.2.1, hRec.2.2.2.1, hRec.2.2.2.2,
       ?_, hShLe, hTotPos, hCd, ?_⟩,
       hPoolNeRec, ?_, ?_, ?_⟩
-    · omega
+    · exact Or.inl hIxSz
     · simp [ms, Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
     · simp [ms, Audit.withdrawMetas, Audit.depositMetas, metaIsWritable]
     · simp

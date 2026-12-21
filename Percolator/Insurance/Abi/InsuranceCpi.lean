@@ -251,6 +251,17 @@ def cpiDepositFrontedMaxBpsChain : Chain :=
 #guard
   (runEntry cpiWithdrawFrontedChain cpiWdMs [] (withdrawIx 500)).1 == Err.missingRequiredSignature
 
+-- 7b. `Op 2 Withdraw` enforces `minPayout` on 17-byte ix, 18-byte padded ix (#266), and rejects 10-byte ix
+#guard
+  (runEntry cpiWithdrawFrontedChain cpiWdMs [insOwnerKey] (withdrawIxMin 500 2_501)).1 ==
+    IErr.minPayoutNotMet
+#guard
+  (runEntry cpiWithdrawFrontedChain cpiWdMs [insOwnerKey] (withdrawIxMinPad 500 2_501)).1 ==
+    IErr.minPayoutNotMet
+#guard
+  (runEntry cpiWithdrawFrontedChain cpiWdMs [insOwnerKey]
+    ⟨⟨[2] ++ u64ToLeBytes 500 ++ [0]⟩⟩).1 == Err.invalidInstructionData
+
 -- 8. Unknown opcode `6` rejects `PErr.invalidInstruction` (123)
 #guard
   (runEntry cpiDepositZeroChain cpiDepMs [insOwnerKey] ⟨#[6]⟩).1 == PErr.invalidInstruction

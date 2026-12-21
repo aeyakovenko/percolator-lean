@@ -200,6 +200,7 @@ def withdrawMetas (pool receipt owner dex mkt dest mint vault tok core : Pubkey)
   depositMetas pool receipt owner dex mkt dest mint vault tok core
 def withdrawIx (burn : UInt64) : ByteArray := ⟨⟨[2] ++ u64ToLeBytes burn⟩⟩
 def withdrawIxMin (b m : UInt64) : ByteArray := ⟨⟨[2] ++ u64ToLeBytes b ++ u64ToLeBytes m⟩⟩
+def withdrawIxMinPad (b m : UInt64) : ByteArray := ⟨⟨[2] ++ u64ToLeBytes b ++ u64ToLeBytes m ++ [0]⟩⟩
 
 /-! ### Op 1 (`Deposit`): `#252` Zero-Dilution & Pricing Promises -/
 
@@ -259,7 +260,7 @@ def WithdrawCashOnlyAndBounds : Prop :=
     0 < ix.size → byteArrayRead ix 0 = 2 → insCpiOk c pid ms sg ix cpi = true →
     ∃ pool receipt owner dex mkt dest mint vault tok core rest p' r',
       ms = pool :: receipt :: owner :: dex :: mkt :: dest :: mint :: vault :: tok :: core :: rest ∧
-      9 ≤ ix.size ∧
+      (ix.size = 9 ∨ 17 ≤ ix.size) ∧
       let burn := byteArrayReadU64 ix 1
       let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
       let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
@@ -272,7 +273,7 @@ def WithdrawCashOnlyAndBounds : Prop :=
       (0 < p0.delay → 0 < r0.pending ∧ burn ≤ r0.pending ∧ r0.unlock ≤ c.slot) ∧
       payout.toNat ≤ floorMulDivNat burn.toNat cash.toNat p0.totalShares.toNat ∧ payout ≤ cash ∧
       (p0.delay = 0 → payout.toNat = floorMulDivNat burn.toNat cash.toNat p0.totalShares.toNat) ∧
-      (ix.size = 17 → byteArrayReadU64 ix 9 ≤ payout) ∧
+      (17 ≤ ix.size → byteArrayReadU64 ix 9 ≤ payout) ∧
       cash.toNat * (p0.totalShares.toNat - burn.toNat) ≤ (cash.toNat - payout.toNat) * p0.totalShares.toNat ∧
       (runInsCpi c pid ms sg ix cpi).accts pool.key = some p' ∧
       (runInsCpi c pid ms sg ix cpi).accts receipt.key = some r' ∧
@@ -347,12 +348,13 @@ def WithdrawRejectsInvalidCall : Prop :=
     let ms := pool :: receipt :: owner :: dex :: mkt :: dest :: mint :: vault :: tok :: core :: rest
     let p0 := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
     let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+    let burn := byteArrayReadU64 ix 1
     LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = 2 →
-    (owner.key ∉ sg ∨ r0.owner ≠ owner.key ∨ p0.totalShares < r0.shares ∨
-      (9 ≤ ix.size ∧ (byteArrayReadU64 ix 1 = 0 ∨ r0.shares < byteArrayReadU64 ix 1)) ∨
+    (owner.key ∉ sg ∨ r0.owner ≠ owner.key ∨ p0.totalShares < r0.shares ∨ (ix.size ≠ 9 ∧ ix.size < 17) ∨
+      (9 ≤ ix.size ∧ (burn = 0 ∨ r0.shares < burn)) ∨
+      (17 ≤ ix.size ∧ insWithdrawPayout c pool.key receipt.key mkt.key burn < byteArrayReadU64 ix 9) ∨
       (0 < p0.cooldown ∧ c.slot.toNat < r0.depositSlot.toNat + p0.cooldown.toNat) ∨
-      (0 < p0.delay ∧ (r0.pending = 0 ∨
-        (9 ≤ ix.size ∧ r0.pending < byteArrayReadU64 ix 1) ∨ c.slot < r0.unlock))) →
+      (0 < p0.delay ∧ (r0.pending = 0 ∨ (9 ≤ ix.size ∧ r0.pending < burn) ∨ c.slot < r0.unlock))) →
     insCpiOk c pid ms sg ix cpi = false ∧ (runInsCpi c pid ms sg ix cpi).accts = c.accts
 
 def DispatchRejectsUnknownOpcode : Prop :=
@@ -472,23 +474,24 @@ def WithdrawCashOnlyAndBoundsNV : Prop :=
     let pay := insWithdrawPayout c pool receipt mkt burn
     let cpi := withdrawCoreCheckCpi core (poolWithdrawOp p0.kind) pay
     LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧
-    0 < pay ∧ 0 < (Market.readBytes (c.acctOrEmpty mkt).data).insFronted ∧
-    insCpiOk c pid ms [owner] ix cpi = true ∧
+    0 < pay ∧ 0 < (Market.readBytes (c.acctOrEmpty mkt).data).insFronted ∧ insCpiOk c pid ms [owner] ix cpi = true ∧
     (runInsCpi c pid ms [owner] ix cpi).accts pool = some p' ∧
     (runInsCpi c pid ms [owner] ix cpi).accts receipt = some r' ∧
     InsPoolView.readBytes p'.data = withdrawnPool burn p0 ∧
-    InsReceiptView.readBytes r'.data =
-      withdrawnReceipt p0 burn (InsReceiptView.readBytes (c.acctOrEmpty receipt).data)
+    InsReceiptView.readBytes r'.data = withdrawnReceipt p0 burn (InsReceiptView.readBytes (c.acctOrEmpty receipt).data)
 
 def WithdrawRejectsInvalidCallNV : Prop :=
-  ∃ c pid pool receipt owner dex mkt dest mint vault core burn,
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn minPay,
     let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
+    let ixPad := withdrawIxMinPad burn minPay
     let pay := insWithdrawPayout c pool receipt mkt burn
     let cpi := withdrawCoreCheckCpi core (poolWithdrawOp (InsPoolView.readBytes (c.acctOrEmpty pool).data).kind) pay
-    LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧
+    LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧ LocalTxSetup c ms [owner] ixPad pid ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ ixPad.size = 18 ∧ byteArrayRead ixPad 0 = 2 ∧
+    0 < burn ∧ 0 < pay ∧ pay < minPay ∧
     insCpiOk c pid ms [] ix cpi = false ∧ (runInsCpi c pid ms [] ix cpi).accts = c.accts ∧
+    insCpiOk c pid ms [owner] ixPad cpi = false ∧ (runInsCpi c pid ms [owner] ixPad cpi).accts = c.accts ∧
     insCpiOk c pid ms [owner] ix cpi = true
 
 def WithdrawLiveNV : Prop :=
@@ -528,10 +531,9 @@ def InsOwnedTypedGenesisNV : Prop :=
     InsOwnedTyped (runIns c pid ms sg ix) pid ∧ CoreDistinctFromPid (runIns c pid ms sg ix) pid
 
 def ShareLedgerGenesisNV : Prop :=
-  (∃ c pid ms sg ix pool rest, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ insOk c pid ms sg ix = true ∧
-    ms = pool :: rest ∧ (∀ k, isInsReceipt c pid pool.key k = false) ∧
-    ShareLedgerInv (runIns c pid ms sg ix) pid pool.key []) ∧
+  (∃ c pid ms sg ix pool rest, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧ 0 < ix.size ∧
+    byteArrayRead ix 0 = 0 ∧ insOk c pid ms sg ix = true ∧ ms = pool :: rest ∧
+    (∀ k, isInsReceipt c pid pool.key k = false) ∧ ShareLedgerInv (runIns c pid ms sg ix) pid pool.key []) ∧
   (∃ c pid targetPool keys keys' ms sg ix, LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
     CoreDistinctFromPid c pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧
     insCpiOk c pid ms sg ix defaultCpiHandler = true ∧ TargetPoolLive c pid targetPool ∧

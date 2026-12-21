@@ -615,7 +615,7 @@ theorem withdraw_reaped_zero (reaped : c.accts mkt = none) (v : WithdrawRead) (r
     res.payout = 0 := by
   obtain ⟨_, hRead, hComp, _, _⟩ := (Query.CpiUpdate2.eval_ok ..).mp ok
   svm_query_ok [withdrawAction, withdrawQuery, queryIsTokenProg] at hRead
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ins, hins, hEq⟩ := hRead
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ins, hins, hEq⟩ := hRead
   have hIns0 : ins = 0 := by
     have hSz : ((wargs).acct .mkt).data.size = 0 := by
       simp [withdrawInput, Query.inputs, withdrawMetas, withdrawIndex, Chain.acctOrEmpty, reaped]
