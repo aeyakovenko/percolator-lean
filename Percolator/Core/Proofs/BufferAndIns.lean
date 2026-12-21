@@ -29,7 +29,8 @@ open LeanSVM.Verify.ConstructivePdaTransferAuto LeanSVM.Verify.SplExitAuto LeanS
 open LeanSVM.Verify.ConstructiveAuto
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
 open Percolator Percolator.Core Percolator.Core.Audit
-open Percolator.Core.Impl (dexSolvent amountIx depositBufferHandler depositHandler VaultSlot)
+open Percolator.Core.Impl (dexSolvent amountIx depositBufferHandler depositHandler VaultSlot
+  payoutHandler withdrawInsuranceHandler withdrawBufferHandler claimRewardHandler PayoutRead)
 open Percolator.Core.Kernels Percolator.Core.VaultOps Percolator.Core.Abi
 open Percolator.Verify.AbstractVaultSpecs Percolator.Verify.AbstractToken2022VaultCpi
 open Percolator.Verify.TypedChainComposition
@@ -134,24 +135,6 @@ private theorem bufIns_withdraw_splFacts :
   constructor
   all_goals decide +kernel
 
-private theorem bufIns_sub_ok {s : SvmState} {p off amt : UInt64}
-    (hLe : amt ≤ s.readU64 (p + off)) :
-    subU64At p off amt Err.arithmeticOverflow s = .ok (s.readU64 (p + off) - amt)
-      (s.writeU64 (p + off) (s.readU64 (p + off) - amt)) := by
-  unfold subU64At checkedSub64
-  simp only [bind_assoc, pure_bind]
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  have hGe : decide (s.readU64 (p + off) ≥ amt) = true := decide_eq_true hLe
-  refine (bind_ok (require_succeeds _ _ _ hGe)).trans ?_
-  refine (bind_ok ((storeU64_ok_iff (u := ()) ..).mpr rfl)).trans ?_
-  rfl
-
-private theorem bufIns_sub_val_ok {s : SvmState} {p off amt cur : UInt64}
-    (hRd : s.readU64 (p + off) = cur) (hLe : amt ≤ cur) :
-    subU64At p off amt Err.arithmeticOverflow s = .ok (cur - amt) (s.writeU64 (p + off) (cur - amt)) := by
-  rw [← hRd] at hLe ⊢
-  exact bufIns_sub_ok hLe
-
 private theorem writeU64_3_eq_mk (s : SvmState) (p1 v1 p2 v2 p3 v3 : UInt64) :
     let t := ((s.writeU64 p1 v1).writeU64 p2 v2).writeU64 p3 v3
     t = { s with mem := t.mem, stackSp := s.stackSp } := by
@@ -164,36 +147,50 @@ private theorem stackRoom_of_same_sp {s t : SvmState} {n : Nat}
   rw [h]
   exact hr
 
-private theorem bufIns_custody_ok {s : SvmState} {dData mint vault tok : Ptr}
-    (hM4 : s.mem mint = ABI.nonDupMarker) (hM5 : s.mem vault = ABI.nonDupMarker)
-    (hM6 : s.mem tok = ABI.nonDupMarker) (hTok : accKey s tok = splTokenProgId)
-    (hMint : accKey s mint = readPubkey s (Dex.ptr_quoteMint dData))
-    (hVault : accKey s vault = readPubkey s (Dex.ptr_vaultPda dData))
-    (hMintOwn : accOwner s mint = splTokenProgId)
-    (hVaultOwn : accOwner s vault = splTokenProgId) :
-    checkDexVaultAndMint dData mint vault tok s = .ok () s := by
-  unfold checkDexVaultAndMint
-  refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨hM6, rfl⟩)).trans ?_
-  refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨hM4, rfl⟩)).trans ?_
-  refine (bind_ok ((AccountView.requireNonDup_ok_iff ..).mpr ⟨hM5, rfl⟩)).trans ?_
-  have hTk : checkTokenProg tok s = .ok () s :=
-    (Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mpr ⟨rfl, .inl hTok⟩
-  refine (bind_ok hTk).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ hMint).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ hVault).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (hMintOwn.trans hTok.symm)).run).trans ?_
-  exact (fwd_requireKeyEq _ _ _ _ (hVaultOwn.trans hTok.symm)).run
+private theorem payout_performs {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 7 ≤ ms.length)
+    (authOff stateBucketOff dexBucketOff : UInt64) (allowZeroAll isReward : Bool)
+    (hAuthFit : authOff.toNat + 32 ≤ Market.size.toNat)
+    (hStFit : stateBucketOff.toNat + 8 ≤ Market.size.toNat)
+    (hDexBFit : dexBucketOff.toNat + 8 ≤ Dex.size.toNat)
+    {r : PayoutRead} {res : UInt64 × UInt64 × UInt64} {fs₁ fs₂ : Contract.Words}
+    (hEv : (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).eval
+      (Query.inputs c ms sg ix pid (if isReward then rewardIndex hLen else vaultIndex hLen)) 0 =
+      .ok (r, res, fs₁, fs₂)) :
+    let idx := if isReward then rewardIndex hLen else vaultIndex hLen
+    let cur : Query.Cursor VaultSlot := Query.slotCursor S.slots idx
+    (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).run (pure 0) cur S.slots.sPre =
+      wordStores (cur.slot .state).dataPtr fs₁
+        (wordStores (cur.slot .dex).dataPtr fs₂
+          ((payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).after r 0 res cur))
+        S.slots.sPre := by
+  intro idx cur
+  let x := Query.inputs c ms sg ix pid idx
+  have hIxFit : ix.size < 2 ^ 64 := by
+    have := S.bounds.2.2
+    omega
+  have hPacket : cur.ix.len.toNat = x.ix.size := by
+    change (UInt64.ofNat ix.size).toNat = ix.size
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hIxFit]
+  have hReads : 9 ≤ x.ix.size → Query.Decodes 9 x cur S.slots.sPre := fun h9 =>
+    Query.decodeSlots S.slots idx (fun i => S.nonDup (idx i)) (fun _ _ => rfl) h9
+  have hBound := payoutHandler_bounded authOff stateBucketOff dexBucketOff allowZeroAll
+    hAuthFit hStFit hDexBFit
+  have hP := (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll).performs
+    hBound hPacket hReads (rfl : (pure (0 : UInt64) : SolanaM UInt64) S.slots.sPre = .ok 0 S.slots.sPre)
+  dsimp only [x] at hP
+  rw [hEv] at hP
+  exact hP
 
-/-- Unified constructive forward execution for Op 9 (`k = 0`) and Op 25 (`k = 1`) via direct linear peel. -/
+/-- Unified constructive forward execution for Op 9 (`k = 0`) and Op 25 (`k = 1`) via DSL `payoutHandler`. -/
 private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArray}
     (hMs : ms = wInsMetas) (hIx : ix = amountIx (Percolator.InsuranceModule.poolWithdrawOp k) 40_000)
     (S : LocalTxSetup bufInsChain ms [abiWOwnerKey] ix abiVaultPid)
     (hTag : S.slots.sPre.readU8 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8) =
-      Percolator.InsuranceModule.poolWithdrawOp k)
-    (hIxWord : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 1) = 40_000) :
+      Percolator.InsuranceModule.poolWithdrawOp k) :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO (serializeTx bufInsChain ms [abiWOwnerKey] ix abiVaultPid) =
       .ok () t := by
-  subst hMs
+  subst hMs hIx
   have hL := bufIns_lookups
   have hP := bufIns_data_props
   have hA0 : S.slots.acct ⟨0, by decide⟩ = bufInsDexAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.1
@@ -202,120 +199,19 @@ private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArr
   have hA4 : S.slots.acct ⟨4, by decide⟩ = abiMintAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.2.2
   have hA5 : S.slots.acct ⟨5, by decide⟩ = openVaultAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.1
   have f0 := S.facts 0 (by decide)
-  have f1 := S.facts 1 (by decide)
-  have f2 := S.facts 2 (by decide)
-  have f3 := S.facts 3 (by decide)
-  have f4 := S.facts 4 (by decide)
-  have f5 := S.facts 5 (by decide)
-  have f6 := S.facts 6 (by decide)
   have hSz0 : (S.slots.acct ⟨0, by decide⟩).data.size = Dex.size.toNat := hA0 ▸ hP.dexSz
   have hSz1 : (S.slots.acct ⟨1, by decide⟩).data.size = Market.size.toNat := hA1 ▸ hP.mktSz
-  have hRdD : Dex.read S.slots.sPre (S.slots.dataPtr 0) = Dex.readBytes bufInsDexAcct.data := by
-    rw [← hA0]
-    exact f0.readStruct (svm_codec Dex) (Nat.le_of_eq hSz0.symm)
-  have hRdM : Market.read S.slots.sPre (S.slots.dataPtr 1) = Market.readBytes bufInsMktAcct.data := by
-    rw [← hA1]
-    exact f1.readStruct (svm_codec Market) (Nat.le_of_eq hSz1.symm)
-  have hIxSz9 : ix.size = 9 := by
-    rw [hIx]
-    rfl
-  have hValid9 : ValidSerializedInput S.slots.sPre ACC_MEM_LO S.slots.specs 9 := by
-    have hV := S.slots.validInput
-    rw [hIxSz9] at hV
-    exact hV
+  have hValid9 : ValidSerializedInput S.slots.sPre ACC_MEM_LO S.slots.specs 9 := S.slots.validInput
   let bk := Percolator.Verify.PromiseCoreDebitFwd.bucket k
   have hDisp := Percolator.Verify.PromiseCoreDebitFwd.dispatch_draw hValid9 hTag
-  have hAuthKey : readPubkey S.slots.sPre (S.slots.dataPtr 1 + bk.authority) = abiWOwnerKey := by
+  have hAuthFit : bk.authority.toNat + 32 ≤ Market.size.toNat := by
     dsimp only [bk, Percolator.Verify.PromiseCoreDebitFwd.bucket]
     split
-    · exact (congrArg Market.insuranceAuth hRdM).trans hP.insAuth
-    · exact (congrArg Market.bufferAuth hRdM).trans hP.bufAuth
-  have hCashPre : S.slots.sPre.readU64 (S.slots.dataPtr 1 + bk.cash) = 200_000 := by
-    dsimp only [bk, Percolator.Verify.PromiseCoreDebitFwd.bucket]
-    split
-    · exact (congrArg Market.insurance hRdM).trans hP.ins
-    · exact (congrArg Market.buffer hRdM).trans hP.buf
-  have hTotPre : S.slots.sPre.readU64 (S.slots.dataPtr 0 + bk.total) = 200_000 := by
-    dsimp only [bk, Percolator.Verify.PromiseCoreDebitFwd.bucket]
-    split
-    · exact (congrArg Dex.totalInsurance hRdD).trans hP.totIns
-    · exact (congrArg Dex.totalBuffer hRdD).trans hP.totBuf
-  have hVbPre : S.slots.sPre.readU64 (S.slots.dataPtr 0 + Dex.vaultBalanceOff) = 1_000_000 :=
-    (congrArg Dex.vaultBalance hRdD).trans hP.vaultBal
-  have hDecPre : S.slots.sPre.readU8 (S.slots.dataPtr 0 + Dex.decimalsOff) = 6 := by
-    have h1 := f0.readU8 Dex.decimalsOff (by
-      rw [hA0, hP.dexSz]
-      decide)
-    rw [hA0] at h1
-    exact h1.trans (by decide +kernel)
-  have hBumpPre : S.slots.sPre.readU8 (S.slots.dataPtr 0 + Dex.vaultBumpOff) = 255 := by
-    have h1 := f0.readU8 Dex.vaultBumpOff (by
-      rw [hA0, hP.dexSz]
-      decide)
-    rw [hA0] at h1
-    exact h1.trans (by decide +kernel)
-  have hWD := FrameAuto.slot_data_subspan (off := 0) (w := Dex.size)
-    (S.nonDup ⟨0, by decide⟩) (by
-      rw [hSz0]
-      exact Nat.le_add_right _ _)
-  have hWM := FrameAuto.slot_data_subspan (off := 0) (w := Market.size)
-    (S.nonDup ⟨1, by decide⟩) (by
-      rw [hSz1]
-      exact Nat.le_add_right _ _)
-  have hSpanD : SpanValid (S.slots.dataPtr 0) Dex.size := by
-    simpa only [u64_add_0] using FrameAuto.slot_spanValid hWD (S.nonDup _)
-  have hSpanM : SpanValid (S.slots.dataPtr 1) Market.size := by
-    simpa only [u64_add_0] using FrameAuto.slot_spanValid hWM (S.nonDup _)
-  have hWMcash := FrameAuto.slot_data_subspan (off := bk.cash) (w := 8)
-    (S.nonDup ⟨1, by decide⟩) (by
-      rw [hSz1]
-      exact Nat.le_trans bk.cashFits (Nat.le_add_right _ _))
-  have hWDtot := FrameAuto.slot_data_subspan (off := bk.total) (w := 8)
-    (S.nonDup ⟨0, by decide⟩) (by
-      rw [hSz0]
-      exact Nat.le_trans bk.totalFits (Nat.le_add_right _ _))
-  have hWDvb := FrameAuto.slot_data_subspan (off := Dex.vaultBalanceOff) (w := 8)
-    (S.nonDup ⟨0, by decide⟩) (by
-      rw [hSz0]
-      exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
+    · decide
+    · decide
   let s1 := S.slots.sPre.writeU64 (S.slots.dataPtr 1 + bk.cash) (200_000 - 40_000)
-  have hF1 : MemStackOr S.slots.sPre s1 (inSpan (S.slots.dataPtr 1 + bk.cash) 8) :=
-    memStackOr_writeU64 _ (Nat.le_of_lt (inAccMem_sub hSpanM (off := bk.cash) bk.cashFits).2)
-  have hTot1 : s1.readU64 (S.slots.dataPtr 0 + bk.total) = 200_000 :=
-    (readU64_outside_writes hF1 (FrameAuto.slot_spanValid hWDtot (S.nonDup _))
-      (Avoids.span (FrameAuto.slots_disjoint hWDtot hWMcash (by decide) (S.nonDup _) (S.nonDup _)))).trans hTotPre
   let s2 := s1.writeU64 (S.slots.dataPtr 0 + bk.total) (200_000 - 40_000)
-  have hF2 : MemStackOr s1 s2 (inSpan (S.slots.dataPtr 0 + bk.total) 8) :=
-    memStackOr_writeU64 _ (Nat.le_of_lt (inAccMem_sub hSpanD (off := bk.total) bk.totalFits).2)
-  have hVb2 : s2.readU64 (S.slots.dataPtr 0 + Dex.vaultBalanceOff) = 1_000_000 :=
-    (readU64_outside_writes (hF1.trans hF2) (FrameAuto.slot_spanValid hWDvb (S.nonDup _))
-      (Avoids.spans₂ (FrameAuto.slots_disjoint hWDvb hWMcash (by decide) (S.nonDup _) (S.nonDup _))
-        (FrameAuto.fields_disjoint hSpanD (by decide) bk.totalFits (.inl bk.afterVault)))).trans hVbPre
   let stg := s2.writeU64 (S.slots.dataPtr 0 + Dex.vaultBalanceOff) (1_000_000 - 40_000)
-  have hF3 : MemStackOr s2 stg (inSpan (S.slots.dataPtr 0 + Dex.vaultBalanceOff) 8) :=
-    memStackOr_writeU64 _ (Nat.le_of_lt (inAccMem_sub hSpanD (off := Dex.vaultBalanceOff) (by decide)).2)
-  have hDecStg : stg.readU8 (S.slots.dataPtr 0 + Dex.decimalsOff) = 6 := by
-    have hD := FrameAuto.slot_data_subspan (off := Dex.decimalsOff) (w := 1)
-      (S.nonDup ⟨0, by decide⟩) (by
-        rw [hSz0]
-        exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-    have hEq := readU8_outside_writes (hF1.trans (hF2.trans hF3)) (FrameAuto.slot_spanValid hD (S.nonDup _))
-      (Avoids.spans₃ (FrameAuto.slots_disjoint hD hWMcash (by decide) (S.nonDup _) (S.nonDup _))
-        (FrameAuto.fields_disjoint hSpanD (by decide) bk.totalFits
-          (.inl (Nat.le_trans (by decide) bk.afterVault)))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide))))
-    exact hEq.trans hDecPre
-  have hBumpStg : stg.readU8 (S.slots.dataPtr 0 + Dex.vaultBumpOff) = 255 := by
-    have hB := FrameAuto.slot_data_subspan (off := Dex.vaultBumpOff) (w := 1)
-      (S.nonDup ⟨0, by decide⟩) (by
-        rw [hSz0]
-        exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-    have hEq := readU8_outside_writes (hF1.trans (hF2.trans hF3)) (FrameAuto.slot_spanValid hB (S.nonDup _))
-      (Avoids.spans₃ (FrameAuto.slots_disjoint hB hWMcash (by decide) (S.nonDup _) (S.nonDup _))
-        (FrameAuto.fields_disjoint hSpanD (by decide) bk.totalFits
-          (.inl (Nat.le_trans (by decide) bk.afterVault)))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide))))
-    exact hEq.trans hBumpPre
   have own (j : Nat) (hj : j < wInsMetas.length)
       (hd : (⟨j, hj⟩ : Fin wInsMetas.length) ∈ [⟨0, by decide⟩, ⟨1, by decide⟩])
       (off : UInt64) (fit : off.toNat + 8 ≤ (S.slots.acct ⟨j, hj⟩).data.size) (v : UInt64) {u : SvmState}
@@ -358,7 +254,8 @@ private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArr
     key_after S hStagedFrame (i := ⟨5, by decide⟩) (by simp)
   have hCaller : stg.callerProgramId = pubkeyToBytes abiVaultPid :=
     (congrArg SvmState.callerProgramId hStagedEq).trans
-      (serializeTx_resets_runtime bufInsChain wInsMetas [abiWOwnerKey] ix abiVaultPid).2.2.2.2
+      (serializeTx_resets_runtime bufInsChain wInsMetas [abiWOwnerKey]
+        (amountIx (Percolator.InsuranceModule.poolWithdrawOp k) 40_000) abiVaultPid).2.2.2.2
   obtain ⟨⟨⟩, u, hCpiRun, _, _⟩ := tokenTransferCheckedSigned_succeeds_general
     (tag := TAG_DEX_VAULT) (bump := 255) hJ (stackRoom_of_same_sp hStagedEq (S.room (by decide)))
     (inAccMem_iff_spanValid.mpr f0.keySpan) (hCaller ▸ (rfl : (pubkeyToBytes abiVaultPid).length = 32))
@@ -366,76 +263,84 @@ private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArr
       rw [hSeed, hCaller, hAuth]
       exact concreteTypedWorld.hVaultDerived)
     (hAuth.symm ▸ concreteTypedWorld.hVaultOff)
-  have hLen9 : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 9) = true :=
-    decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ hIxSz9 ▸ (by decide : 9 ≤ 9)))
-  have hNotZero : Core.Kernels.pubkeyIsZero (S.slots.dataPtr 1 + bk.authority) S.slots.sPre =
-      .ok false S.slots.sPre :=
-    (PeelFrameAuto.pubkeyIsZero_ok_iff ..).mpr ⟨by
-      rw [hAuthKey]
-      decide, rfl⟩
+  let idx : VaultSlot → Fin wInsMetas.length := vaultIndex (Nat.le_refl 7)
+  let x := Query.inputs bufInsChain wInsMetas [abiWOwnerKey]
+    (amountIx (Percolator.InsuranceModule.poolWithdrawOp k) 40_000) abiVaultPid idx
+  let cur : Query.Cursor VaultSlot := Query.slotCursor S.slots idx
+  have hEv : (payoutHandler bk.authority bk.cash bk.total false).eval x 0 =
+      .ok (⟨40_000, 200_000, 200_000, 1_000_000, 6, 255⟩, (160_000, 160_000, 960_000),
+        [(bk.cash, 160_000)],
+        [(bk.total, 160_000), (Dex.vaultBalanceOff, 960_000)]) := by
+    rw [payoutHandler_eval_ok_iff]
+    have hADex : x.acct .dex = bufInsDexAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.1
+    have hASt : x.acct .state = bufInsMktAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.1
+    have hAVault : x.acct .vault = openVaultAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.1
+    have hAMint : x.acct .mint = abiMintAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.2.2
+    rw [hADex, hASt, hAVault, hAMint]
+    have hAmtIx : byteArrayReadU64 (amountIx (Percolator.InsuranceModule.poolWithdrawOp k) 40_000) 1 = 40_000 := by
+      dsimp only [Percolator.InsuranceModule.poolWithdrawOp]
+      split
+      · decide +kernel
+      · decide +kernel
+    have hAuthW : byteArrayReadPubkey bufInsMktAcct.data bk.authority.toNat = abiWOwnerKey := by
+      dsimp only [bk, Percolator.Verify.PromiseCoreDebitFwd.bucket]
+      split
+      · exact hP.insAuth
+      · exact hP.bufAuth
+    have hCashW : byteArrayReadU64 bufInsMktAcct.data bk.cash.toNat = 200_000 := by
+      dsimp only [bk, Percolator.Verify.PromiseCoreDebitFwd.bucket]
+      split
+      · exact hP.ins
+      · exact hP.buf
+    have hTotW : byteArrayReadU64 bufInsDexAcct.data bk.total.toNat = 200_000 := by
+      dsimp only [bk, Percolator.Verify.PromiseCoreDebitFwd.bucket]
+      split
+      · exact hP.totIns
+      · exact hP.totBuf
+    have hVbW : byteArrayReadU64 bufInsDexAcct.data Dex.vaultBalanceOff.toNat = 1_000_000 := hP.vaultBal
+    have hDecB : byteArrayRead bufInsDexAcct.data Dex.decimalsOff.toNat = 6 := by decide +kernel
+    have hBumpB : byteArrayRead bufInsDexAcct.data Dex.vaultBumpOff.toNat = 255 := by decide +kernel
+    dsimp only [x, Query.inputs, idx, vaultIndex, vaultSlotFin]
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte, hAmtIx, hAuthW, hCashW, hTotW, hVbW, hDecB, hBumpB]
+    exact ⟨by simp [amountIx, ByteArray.size], by decide, rfl, rfl, rfl, rfl, rfl, hP.dexSz ▸ rfl, hP.dexMagic,
+      rfl, hP.mktSz ▸ rfl, hP.mktMagic, hP.mktDex, by decide, rfl, Or.inl rfl,
+      hP.quoteMint, hP.vaultPda, rfl, rfl, by decide, by decide, by decide, trivial,
+      by decide, by decide, rfl, trivial, trivial⟩
+  have hPerf := payout_performs S (Nat.le_refl 7) bk.authority bk.cash bk.total false false
+    hAuthFit bk.cashFits bk.totalFits hEv
+  simp only [Bool.false_eq_true, ↓reduceIte] at hPerf
   refine ⟨u, ?_⟩
   change Percolator.Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () u
   rw [hDisp]
-  unfold Percolator.Verify.PromiseCoreDebitFwd.draw
+  unfold Percolator.Verify.PromiseCoreDebitFwd.draw runVault7
   simp only [VaultTransferAccs.unpack, unpack7, bind_assoc, pure_bind]
   refine (bind_ok (fwd_parseStrict7 S.slots PErr.aliasedAccounts (Nat.le_refl 7) fun j _ => S.nonDup j).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ hLen9)).trans ?_
-  refine (bind_ok (fwd_checkSigner _ _ _ (f2.signer_ne (List.mem_singleton_self _))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f0.writable_ne (S.metaWritable ⟨0, by decide⟩ rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f1.writable_ne (S.metaWritable ⟨1, by decide⟩ rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f3.writable_ne (S.metaWritable ⟨3, by decide⟩ rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f5.writable_ne (S.metaWritable ⟨5, by decide⟩ rfl))).run).trans ?_
-  unfold checkOwnedMagic
-  simp only [bind_assoc]
-  refine (bind_ok (fwd_checkOwned _ _ _ _ (f0.owned (by
-      rw [hA0]
-      rfl))
-    (f0.dataLen.trans (by
-      rw [hSz0]
-      rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkMagic _ _ _ _ ((congrArg _ (u64_add_0 _)).symm.trans
-    ((congrArg Dex.magic hRdD).trans hP.dexMagic))).run).trans ?_
-  refine (bind_ok (fwd_checkOwned _ _ _ _ (f1.owned (by
-      rw [hA1]
-      rfl))
-    (f1.dataLen.trans (by
-      rw [hSz1]
-      rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkMagic _ _ _ _ ((congrArg _ (u64_add_0 _)).symm.trans
-    ((congrArg Market.magic hRdM).trans hP.mktMagic))).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (f0.key.trans
-    ((congrArg Market.dex hRdM).trans hP.mktDex).symm)).run).trans ?_
-  refine (bind_ok hNotZero).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (f2.key.trans hAuthKey.symm)).run).trans ?_
-  refine (bind_ok (bufIns_custody_ok f4.marker f5.marker f6.marker f6.key
-    (f4.key.trans ((congrArg Dex.quoteMint hRdD).trans hP.quoteMint).symm)
-    (f5.key.trans ((congrArg Dex.vaultPda hRdD).trans hP.vaultPda).symm)
-    (f4.owner.trans (by
-      rw [hA4]
-      rfl))
-    (f5.owner.trans (by
-      rw [hA5]
-      rfl)))).trans ?_
-  refine (bind_ok (fwd_requireKeyNe _ _ _ _ (fun h =>
-    S.key_ne (i := ⟨3, by decide⟩) (j := ⟨5, by decide⟩) (by decide)
-      ((f3.key.symm.trans h).trans f5.key))).run).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  have hIxWord' : S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1) = 40_000 := hIxWord
-  rw [hIxWord']
-  refine (bind_ok (require_succeeds _ _ _ (by decide))).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (by
-    rw [show S.slots.sPre.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + bk.cash) = 200_000 from hCashPre]
-    decide))).trans ?_
-  unfold Dex.sub_vaultBalance
-  refine (bind_ok (bufIns_sub_val_ok hCashPre (by decide))).trans ?_
-  refine (bind_ok (bufIns_sub_val_ok hTot1 (by decide))).trans ?_
-  refine (bind_ok (bufIns_sub_val_ok hVb2 (by decide))).trans ?_
-  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  rw [show stg.readU8 (AccountView.dataPtr (S.slots.slotPtr 0) + Dex.decimalsOff) = 6 from hDecStg,
-      show stg.readU8 (AccountView.dataPtr (S.slots.slotPtr 0) + Dex.vaultBumpOff) = 255 from hBumpStg]
+  dsimp only
+  have hFun :
+      (fun i : VaultSlot => match i with
+          | .dex => S.slots.slotPtr 0 | .state => S.slots.slotPtr 1 | .auth => S.slots.slotPtr 2
+          | .tok => S.slots.slotPtr 3 | .mint => S.slots.slotPtr 4 | .vault => S.slots.slotPtr 5
+          | .tokProg => S.slots.slotPtr 6) = cur.slot := by
+    funext i
+    cases i
+    all_goals rfl
+  have hRunEq :
+      (payoutHandler bk.authority bk.cash bk.total false).run (pure 0)
+        ⟨(fun i : VaultSlot => match i with
+            | .dex => S.slots.slotPtr 0 | .state => S.slots.slotPtr 1 | .auth => S.slots.slotPtr 2
+            | .tok => S.slots.slotPtr 3 | .mint => S.slots.slotPtr 4 | .vault => S.slots.slotPtr 5
+            | .tokProg => S.slots.slotPtr 6),
+          TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+      (payoutHandler bk.authority bk.cash bk.total false).run (pure 0) cur S.slots.sPre := by
+    rw [hFun]
+    rfl
+  refine hRunEq.trans ?_
+  rw [hPerf]
+  dsimp only [payoutHandler, LeanSVM.Verify.VerifiedCpiHandler.splAfter,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after, Percolator.Core.Impl.payoutSplCall,
+    cur, Query.slotCursor, idx, vaultIndex, vaultSlotFin]
+  rw [wordStores_cons, wordStores_nil, wordStores_cons, wordStores_cons, wordStores_nil]
+  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run]
   exact hCpiRun.run
 
 private theorem op9_localSetup (sg : List Pubkey) :
@@ -463,9 +368,7 @@ private theorem op9_dispatch_ok :
     have h0 := S.ixByte 0 (by decide)
     rw [u64_add_0] at h0
     exact h0.trans (by decide)
-  have hWord : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 1) = 40_000 :=
-    (S.ixWord 1 (by decide)).trans (by decide +kernel)
-  exact draw_dispatch_ok 0 rfl rfl S hTag hWord
+  exact draw_dispatch_ok 0 rfl rfl S hTag
 
 private theorem op25_dispatch_ok :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO
@@ -476,9 +379,7 @@ private theorem op25_dispatch_ok :
     have h0 := S.ixByte 0 (by decide)
     rw [u64_add_0] at h0
     exact h0.trans (by decide)
-  have hWord : S.slots.sPre.readU64 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8 + 1) = 40_000 :=
-    (S.ixWord 1 (by decide)).trans (by decide +kernel)
-  exact draw_dispatch_ok 1 rfl rfl S hTag hWord
+  exact draw_dispatch_ok 1 rfl rfl S hTag
 
 private theorem depositBuffer_performs {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid) (hLen : 7 ≤ ms.length)
@@ -717,98 +618,11 @@ private theorem op21_dispatch_ok_of
   have hA4 : S.slots.acct ⟨4, by decide⟩ = openVaultAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.1
   have hA5 : S.slots.acct ⟨5, by decide⟩ = openUserTokAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.2.1
   have f0 := S.facts 0 (by decide)
-  have f1 := S.facts 1 (by decide)
-  have f2 := S.facts 2 (by decide)
-  have f3 := S.facts 3 (by decide)
-  have f4 := S.facts 4 (by decide)
-  have f5 := S.facts 5 (by decide)
-  have f6 := S.facts 6 (by decide)
   have hSz0 : (S.slots.acct ⟨0, by decide⟩).data.size = Dex.size.toNat := hA0 ▸ hP.dexSz
   have hSz1 : (S.slots.acct ⟨1, by decide⟩).data.size = Market.size.toNat := hA1 ▸ hP.mktSz
-  have hRdD : Dex.read S.slots.sPre (S.slots.dataPtr 0) = Dex.readBytes bufInsDexAcct.data := by
-    rw [← hA0]
-    exact f0.readStruct (svm_codec Dex) (Nat.le_of_eq hSz0.symm)
-  have hRdM : Market.read S.slots.sPre (S.slots.dataPtr 1) = Market.readBytes bufInsMktAcct.data := by
-    rw [← hA1]
-    exact f1.readStruct (svm_codec Market) (Nat.le_of_eq hSz1.symm)
-  have hRewPre : S.slots.sPre.readU64 (S.slots.dataPtr 1 + Market.rewardAccruedOff) = 200_000 :=
-    (congrArg Market.rewardAccrued hRdM).trans hP.rewAcc
-  have hTrPre : S.slots.sPre.readU64 (S.slots.dataPtr 0 + Dex.totalRewardsOff) = 200_000 :=
-    (congrArg Dex.totalRewards hRdD).trans hP.totRew
-  have hVbPre : S.slots.sPre.readU64 (S.slots.dataPtr 0 + Dex.vaultBalanceOff) = 1_000_000 :=
-    (congrArg Dex.vaultBalance hRdD).trans hP.vaultBal
-  have hDecPre : S.slots.sPre.readU8 (S.slots.dataPtr 0 + Dex.decimalsOff) = 6 := by
-    have h1 := f0.readU8 Dex.decimalsOff (by
-      rw [hA0, hP.dexSz]
-      decide)
-    rw [hA0] at h1
-    exact h1.trans (by decide +kernel)
-  have hBumpPre : S.slots.sPre.readU8 (S.slots.dataPtr 0 + Dex.vaultBumpOff) = 255 := by
-    have h1 := f0.readU8 Dex.vaultBumpOff (by
-      rw [hA0, hP.dexSz]
-      decide)
-    rw [hA0] at h1
-    exact h1.trans (by decide +kernel)
-  have hWD := FrameAuto.slot_data_subspan (off := 0) (w := Dex.size)
-    (S.nonDup ⟨0, by decide⟩) (by
-      rw [hSz0]
-      exact Nat.le_add_right _ _)
-  have hWM := FrameAuto.slot_data_subspan (off := 0) (w := Market.size)
-    (S.nonDup ⟨1, by decide⟩) (by
-      rw [hSz1]
-      exact Nat.le_add_right _ _)
-  have hSpanD : SpanValid (S.slots.dataPtr 0) Dex.size := by
-    simpa only [u64_add_0] using FrameAuto.slot_spanValid hWD (S.nonDup _)
-  have hSpanM : SpanValid (S.slots.dataPtr 1) Market.size := by
-    simpa only [u64_add_0] using FrameAuto.slot_spanValid hWM (S.nonDup _)
-  have hWMrew := FrameAuto.slot_data_subspan (off := Market.rewardAccruedOff) (w := 8)
-    (S.nonDup ⟨1, by decide⟩) (by
-      rw [hSz1]
-      exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-  have hWDtr := FrameAuto.slot_data_subspan (off := Dex.totalRewardsOff) (w := 8)
-    (S.nonDup ⟨0, by decide⟩) (by
-      rw [hSz0]
-      exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-  have hWDvb := FrameAuto.slot_data_subspan (off := Dex.vaultBalanceOff) (w := 8)
-    (S.nonDup ⟨0, by decide⟩) (by
-      rw [hSz0]
-      exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
   let s1 := S.slots.sPre.writeU64 (S.slots.dataPtr 1 + Market.rewardAccruedOff) (200_000 - 40_000)
-  have hF1 : MemStackOr S.slots.sPre s1 (inSpan (S.slots.dataPtr 1 + Market.rewardAccruedOff) 8) :=
-    memStackOr_writeU64 _ (Nat.le_of_lt (inAccMem_sub hSpanM (off := Market.rewardAccruedOff) (by decide)).2)
-  have hTr1 : s1.readU64 (S.slots.dataPtr 0 + Dex.totalRewardsOff) = 200_000 :=
-    (readU64_outside_writes hF1 (FrameAuto.slot_spanValid hWDtr (S.nonDup _))
-      (Avoids.span (FrameAuto.slots_disjoint hWDtr hWMrew (by decide) (S.nonDup _) (S.nonDup _)))).trans hTrPre
   let s2 := s1.writeU64 (S.slots.dataPtr 0 + Dex.totalRewardsOff) (200_000 - 40_000)
-  have hF2 : MemStackOr s1 s2 (inSpan (S.slots.dataPtr 0 + Dex.totalRewardsOff) 8) :=
-    memStackOr_writeU64 _ (Nat.le_of_lt (inAccMem_sub hSpanD (off := Dex.totalRewardsOff) (by decide)).2)
-  have hVb2 : s2.readU64 (S.slots.dataPtr 0 + Dex.vaultBalanceOff) = 1_000_000 :=
-    (readU64_outside_writes (hF1.trans hF2) (FrameAuto.slot_spanValid hWDvb (S.nonDup _))
-      (Avoids.spans₂ (FrameAuto.slots_disjoint hWDvb hWMrew (by decide) (S.nonDup _) (S.nonDup _))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide))))).trans hVbPre
   let stg := s2.writeU64 (S.slots.dataPtr 0 + Dex.vaultBalanceOff) (1_000_000 - 40_000)
-  have hF3 : MemStackOr s2 stg (inSpan (S.slots.dataPtr 0 + Dex.vaultBalanceOff) 8) :=
-    memStackOr_writeU64 _ (Nat.le_of_lt (inAccMem_sub hSpanD (off := Dex.vaultBalanceOff) (by decide)).2)
-  have hDecStg : stg.readU8 (S.slots.dataPtr 0 + Dex.decimalsOff) = 6 := by
-    have hD := FrameAuto.slot_data_subspan (off := Dex.decimalsOff) (w := 1)
-      (S.nonDup ⟨0, by decide⟩) (by
-        rw [hSz0]
-        exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-    have hEq := readU8_outside_writes (hF1.trans (hF2.trans hF3)) (FrameAuto.slot_spanValid hD (S.nonDup _))
-      (Avoids.spans₃ (FrameAuto.slots_disjoint hD hWMrew (by decide) (S.nonDup _) (S.nonDup _))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide)))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide))))
-    exact hEq.trans hDecPre
-  have hBumpStg : stg.readU8 (S.slots.dataPtr 0 + Dex.vaultBumpOff) = 255 := by
-    have hB := FrameAuto.slot_data_subspan (off := Dex.vaultBumpOff) (w := 1)
-      (S.nonDup ⟨0, by decide⟩) (by
-        rw [hSz0]
-        exact Nat.le_trans (by decide) (Nat.le_add_right _ _))
-    have hEq := readU8_outside_writes (hF1.trans (hF2.trans hF3)) (FrameAuto.slot_spanValid hB (S.nonDup _))
-      (Avoids.spans₃ (FrameAuto.slots_disjoint hB hWMrew (by decide) (S.nonDup _) (S.nonDup _))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide)))
-        (FrameAuto.fields_disjoint hSpanD (by decide) (by decide) (.inl (by decide))))
-    exact hEq.trans hBumpPre
   have own (j : Nat) (hj : j < cRewMetas.length)
       (hd : (⟨j, hj⟩ : Fin cRewMetas.length) ∈ [⟨0, by decide⟩, ⟨1, by decide⟩])
       (off : UInt64) (fit : off.toNat + 8 ≤ (S.slots.acct ⟨j, hj⟩).data.size) (v : UInt64) {u : SvmState}
@@ -859,82 +673,67 @@ private theorem op21_dispatch_ok_of
       rw [hSeed, hCaller, hAuth]
       exact concreteTypedWorld.hVaultDerived)
     (hAuth.symm ▸ concreteTypedWorld.hVaultOff)
-  have hLen9 : decide ((TxBuilderAuto.ixSlice S.slots).len ≥ 9) = true :=
-    decide_eq_true (UInt64.le_iff_toNat_le.mpr (S.ixLen ▸ (by decide : 9 ≤ (claimRewardIx 40_000).size)))
-  have hIxWord : S.slots.sPre.readU64 ((TxBuilderAuto.ixSlice S.slots).ptr + 1) = 40_000 :=
-    (S.ixWord 1 (by decide)).trans (by decide +kernel)
-  have hRewRec : readPubkey S.slots.sPre (Market.ptr_rewardRecipient (S.slots.dataPtr 1)) = abiWOwnerKey :=
-    (congrArg Market.rewardRecipient hRdM).trans hP.rewRec
-  have hNotZero : Core.Kernels.pubkeyIsZero (Market.ptr_rewardRecipient (S.slots.dataPtr 1)) S.slots.sPre =
-      .ok false S.slots.sPre :=
-    (PeelFrameAuto.pubkeyIsZero_ok_iff ..).mpr ⟨by
-      rw [hRewRec]
-      decide, rfl⟩
+  let idx : VaultSlot → Fin cRewMetas.length := rewardIndex (Nat.le_refl 7)
+  let x := Query.inputs bufInsChain cRewMetas [abiWOwnerKey] (claimRewardIx 40_000) abiVaultPid idx
+  let cur : Query.Cursor VaultSlot := Query.slotCursor S.slots idx
+  have hEv : claimRewardHandler.eval x 0 =
+      .ok (⟨40_000, 200_000, 200_000, 1_000_000, 6, 255⟩, (160_000, 160_000, 960_000),
+        [(Market.rewardAccruedOff, 160_000)],
+        [(Dex.totalRewardsOff, 160_000), (Dex.vaultBalanceOff, 960_000)]) := by
+    unfold claimRewardHandler
+    rw [payoutHandler_eval_ok_iff]
+    have hADex : x.acct .dex = bufInsDexAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.1
+    have hASt : x.acct .state = bufInsMktAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.1
+    have hAVault : x.acct .vault = openVaultAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.1
+    have hAMint : x.acct .mint = abiMintAcct := AgaveAuto.acctOrEmpty_eq_of_lookup hL.2.2.2.2
+    rw [hADex, hASt, hAVault, hAMint]
+    have hAmtIx : byteArrayReadU64 (claimRewardIx 40_000) 1 = 40_000 := by decide +kernel
+    have hDecB : byteArrayRead bufInsDexAcct.data Dex.decimalsOff.toNat = 6 := by decide +kernel
+    have hBumpB : byteArrayRead bufInsDexAcct.data Dex.vaultBumpOff.toNat = 255 := by decide +kernel
+    have hRewW : byteArrayReadU64 bufInsMktAcct.data Market.rewardAccruedOff.toNat = 200_000 := hP.rewAcc
+    have hTotRewW : byteArrayReadU64 bufInsDexAcct.data Dex.totalRewardsOff.toNat = 200_000 := hP.totRew
+    have hVbW : byteArrayReadU64 bufInsDexAcct.data Dex.vaultBalanceOff.toNat = 1_000_000 := hP.vaultBal
+    dsimp only [x, Query.inputs, idx, rewardIndex, rewardSlotFin]
+    simp only [Bool.true_and, hAmtIx, hRewW, hTotRewW, hVbW, hDecB, hBumpB]
+    exact ⟨by decide, by decide, rfl, rfl, rfl, rfl, rfl, hP.dexSz ▸ rfl, hP.dexMagic,
+      rfl, hP.mktSz ▸ rfl, hP.mktMagic, hP.mktDex, by decide, hP.rewRec, Or.inl rfl,
+      hP.quoteMint, hP.vaultPda, rfl, rfl, by decide, by decide, by decide, rfl,
+      by decide, by decide, rfl, trivial, trivial⟩
+  have hPerf := payout_performs S (Nat.le_refl 7) Market.rewardRecipientOff Market.rewardAccruedOff
+    Dex.totalRewardsOff true true (by decide) (by decide) (by decide) hEv
+  simp only [↓reduceIte] at hPerf
   refine ⟨u, ?_⟩
   rw [hDisp]
-  unfold handleClaimReward
+  unfold handleClaimReward runReward7 claimRewardHandler
   simp only [RewardTransferAccs.unpack, unpack7, bind_assoc, pure_bind]
   refine (bind_ok (fwd_parseStrict7 S.slots PErr.aliasedAccounts (Nat.le_refl 7) fun j _ => S.nonDup j).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ hLen9)).trans ?_
-  refine (bind_ok (fwd_checkSigner _ _ _ (f2.signer_ne (List.mem_singleton_self _))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f0.writable_ne (S.metaWritable ⟨0, by decide⟩ rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f1.writable_ne (S.metaWritable ⟨1, by decide⟩ rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f4.writable_ne (S.metaWritable ⟨4, by decide⟩ rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkWritable _ _ _ (f5.writable_ne (S.metaWritable ⟨5, by decide⟩ rfl))).run).trans ?_
-  unfold checkOwnedMagic
-  simp only [bind_assoc]
-  refine (bind_ok (fwd_checkOwned _ _ _ _ (f0.owned (by
-      rw [hA0]
-      rfl))
-    (f0.dataLen.trans (by
-      rw [hSz0]
-      rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkMagic _ _ _ _ ((congrArg _ (u64_add_0 _)).symm.trans
-    ((congrArg Dex.magic hRdD).trans hP.dexMagic))).run).trans ?_
-  refine (bind_ok (fwd_checkOwned _ _ _ _ (f1.owned (by
-      rw [hA1]
-      rfl))
-    (f1.dataLen.trans (by
-      rw [hSz1]
-      rfl))).run).trans ?_
-  refine (bind_ok (fwd_checkMagic _ _ _ _ ((congrArg _ (u64_add_0 _)).symm.trans
-    ((congrArg Market.magic hRdM).trans hP.mktMagic))).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (f0.key.trans
-    ((congrArg Market.dex hRdM).trans hP.mktDex).symm)).run).trans ?_
-  refine (bind_ok (bufIns_custody_ok f3.marker f4.marker f6.marker f6.key
-    (f3.key.trans ((congrArg Dex.quoteMint hRdD).trans hP.quoteMint).symm)
-    (f4.key.trans ((congrArg Dex.vaultPda hRdD).trans hP.vaultPda).symm)
-    (f3.owner.trans (by
-      rw [hA3]
-      rfl))
-    (f4.owner.trans (by
-      rw [hA4]
-      rfl)))).trans ?_
-  refine (bind_ok (fwd_requireKeyNe _ _ _ _ (fun h =>
-    S.key_ne (i := ⟨5, by decide⟩) (j := ⟨4, by decide⟩) (by decide)
-      ((f5.key.symm.trans h).trans ((congrArg Dex.vaultPda hRdD).trans hP.vaultPda)))).run).trans ?_
-  refine (bind_ok hNotZero).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ (f2.key.trans hRewRec.symm)).run).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  have hRewPre' : S.slots.sPre.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + Market.rewardAccruedOff) =
-      200_000 := hRewPre
-  have hIf40 : (if ((40_000 : UInt64) == 0) = true then
-      S.slots.sPre.readU64 (AccountView.dataPtr (S.slots.slotPtr 1) + Market.rewardAccruedOff)
-    else 40_000) = 40_000 := rfl
-  rw [hIxWord, hIf40]
-  refine (bind_ok (require_succeeds _ _ _ (by
-    rw [hRewPre']
-    decide))).trans ?_
-  unfold Market.sub_rewardAccrued Dex.sub_totalRewards Dex.sub_vaultBalance
-  refine (bind_ok (bufIns_sub_val_ok hRewPre (by decide))).trans ?_
-  refine (bind_ok (bufIns_sub_val_ok hTr1 (by decide))).trans ?_
-  refine (bind_ok (bufIns_sub_val_ok hVb2 (by decide))).trans ?_
-  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  rw [show stg.readU8 (AccountView.dataPtr (S.slots.slotPtr 0) + Dex.decimalsOff) = 6 from hDecStg,
-      show stg.readU8 (AccountView.dataPtr (S.slots.slotPtr 0) + Dex.vaultBumpOff) = 255 from hBumpStg]
+  dsimp only
+  have hFun :
+      (fun i : VaultSlot => match i with
+          | .dex => S.slots.slotPtr 0 | .state => S.slots.slotPtr 1 | .auth => S.slots.slotPtr 2
+          | .mint => S.slots.slotPtr 3 | .vault => S.slots.slotPtr 4 | .tok => S.slots.slotPtr 5
+          | .tokProg => S.slots.slotPtr 6) = cur.slot := by
+    funext i
+    cases i
+    all_goals rfl
+  have hRunEq :
+      (payoutHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true).run (pure 0)
+        ⟨(fun i : VaultSlot => match i with
+            | .dex => S.slots.slotPtr 0 | .state => S.slots.slotPtr 1 | .auth => S.slots.slotPtr 2
+            | .mint => S.slots.slotPtr 3 | .vault => S.slots.slotPtr 4 | .tok => S.slots.slotPtr 5
+            | .tokProg => S.slots.slotPtr 6),
+          TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+      (payoutHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true).run
+        (pure 0) cur S.slots.sPre := by
+    rw [hFun]
+    rfl
+  refine hRunEq.trans ?_
+  rw [hPerf]
+  dsimp only [payoutHandler, LeanSVM.Verify.VerifiedCpiHandler.splAfter,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after, Percolator.Core.Impl.payoutSplCall,
+    cur, Query.slotCursor, idx, rewardIndex, rewardSlotFin]
+  rw [wordStores_cons, wordStores_nil, wordStores_cons, wordStores_cons, wordStores_nil]
+  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run]
   exact hCpiRun.run
 
 private theorem op21_dispatch_ok :

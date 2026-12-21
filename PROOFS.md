@@ -228,10 +228,10 @@ successful run of the named Lean handler and derives guards and effects.
 | 2 | `handleCreateMarket` | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1505) |
 | 4 | `handleUpdateOracle` | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1078), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
 | 5 | `handleInitPortfolio` | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L517) |
-| 6 | `handleDepositCollateral` | [`handleDepositCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1001) |
-| 7 | `handleWithdrawCollateral` | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1301) |
-| 8 | `handleDepositInsurance` | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L871) |
-| 9 | `handleWithdrawInsurance` | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L875) |
+| 6 | `handleDepositCollateral` | [`handleDepositCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1523) |
+| 7 | `handleWithdrawCollateral` | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1823) |
+| 8 | `handleDepositInsurance` | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1393) |
+| 9 | `handleWithdrawInsurance` | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1397) |
 | 10 | `handleRefreshLeg` | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L410) |
 | 11 | `handleTrade` | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L184) |
 | 12 | `handleLiquidate` | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L300) |
@@ -240,11 +240,11 @@ successful run of the named Lean handler and derives guards and effects.
 | 16 | `handleResolveMarket` | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L898) |
 | 17 | `handleClaimResolved` | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L361) |
 | 19 | `handleCloseAccount` | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1191) |
-| 21 | `handleClaimReward` | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L894) |
+| 21 | `handleClaimReward` | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1416) |
 | 22 | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L821) |
 | 23 | `handleTradeWithMatcher` | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L729), [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L789) |
-| 24 | `handleDepositBuffer` | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L882) |
-| 25 | `handleWithdrawBuffer` | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L891) |
+| 24 | `handleDepositBuffer` | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1404) |
+| 25 | `handleWithdrawBuffer` | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1413) |
 
 Dispatcher structure: [`dispatch_cases`](Percolator/Verify/TypedChainComposition.lean#L137) splits a successful
 `Core.dispatch` into the 21 opcode/handler pairs,
@@ -1088,12 +1088,12 @@ steps). For `CompiledInsStep`, `w.Inv c` is still assumed per step because its t
 
 ### 6.9 Linked insurance and buffer debits
 
-[`insurance_draw`](Percolator/Verify/PromiseCoreDebitFwd.lean#L71) and [`buffer_draw`](Percolator/Verify/PromiseCoreDebitFwd.lean#L72) check by definitional equality that
-Core opcodes 9 and 25 share the same computation. [`reaches_transfer`](Percolator/Verify/PromiseCoreDebitFwd.lean#L207) checks the
+[`insurance_draw`](Percolator/Verify/PromiseCoreDebitFwd.lean#L46) and [`buffer_draw`](Percolator/Verify/PromiseCoreDebitFwd.lean#L47) check by definitional equality that
+Core opcodes 9 and 25 share the same computation. [`reaches_transfer`](Percolator/Verify/PromiseCoreDebitFwd.lean#L285) checks the
 signer, accounts, authorities and positive amount. All three debit guards are on the Core entry state.
 The proof shows that each earlier write preserves the later reads, the mint decimals and the vault bump.
-[`dispatch_paid`](Percolator/Verify/PromiseCoreDebitFwd.lean#L323) runs the [signed classic SPL transfer](https://github.com/aeyakovenko/lean-svm/blob/66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b/LeanSVM/Verify/ConstructiveAuto.lean)
-with the vault PDA as both source and authority. [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L468) proves that the caller
+[`dispatch_paid`](Percolator/Verify/PromiseCoreDebitFwd.lean#L434) runs the [signed classic SPL transfer](https://github.com/aeyakovenko/lean-svm/blob/66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b/LeanSVM/Verify/ConstructiveAuto.lean)
+with the vault PDA as both source and authority. [`invoke`](Percolator/Verify/PromiseCoreDebitFwd.lean#L579) proves that the caller
 gets success, valid writeback and zero additional data allocation. The [SDK frame proof](https://github.com/aeyakovenko/lean-svm/blob/66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b/LeanSVM/Verify/CpiSlotEffect.lean)
 uses the refreshed memory after the transfer for the final direct-write check.
 The [callee layout](https://github.com/aeyakovenko/lean-svm/blob/66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b/LeanSVM/Verify/CalleeEntry.lean) comes from the actual nested invocation. The SDK
@@ -1621,14 +1621,14 @@ instant (`delay = 0`, with [`withdraw_payout_instant`](Percolator/Verify/Insuran
 haircut or queued request) and delayed (`delay > 0`) pools, and
 [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L591) exhibits an unconditional `#235`
 negative witness showing that removing the `size .mkt >= MktOff.size` branch violates `CpiUpdate2.Bounded`.
-In Core debit forward execution, [`linked_paid_exact`](Percolator/Verify/PromiseCoreDebitFwd.lean#L384) exposes the
-exact pre-SPL debit state [`debitStaged`](Percolator/Verify/PromiseCoreDebitFwd.lean#L375) and `(vault, dest)` SPL
-balance write footprint, while [`coreDebitContract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L512),
-[`coreDebitContract_enabled_iff_splTransfer`](Percolator/Verify/PromiseCoreDebitFwd.lean#L545),
-[`coreDebitContract_apply_effects`](Percolator/Verify/PromiseCoreDebitFwd.lean#L644), and
-[`linked_core_debit_realizes_contract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L824) express Core Op 9
+In Core debit forward execution, [`linked_paid_exact`](Percolator/Verify/PromiseCoreDebitFwd.lean#L495) exposes the
+exact pre-SPL debit state [`debitStaged`](Percolator/Verify/PromiseCoreDebitFwd.lean#L486) and `(vault, dest)` SPL
+balance write footprint, while [`coreDebitContract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L623),
+[`coreDebitContract_enabled_iff_splTransfer`](Percolator/Verify/PromiseCoreDebitFwd.lean#L656),
+[`coreDebitContract_apply_effects`](Percolator/Verify/PromiseCoreDebitFwd.lean#L755), and
+[`linked_core_debit_realizes_contract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L935) express Core Op 9
 (`WithdrawInsurance`) and Op 25 (`WithdrawBuffer`) directly as a `#232` `Contract` (over the canonical
-[`coreDebitScope`](Percolator/Verify/PromiseCoreDebitFwd.lean#L506) and actual callee mint slot 4, reused directly
+[`coreDebitScope`](Percolator/Verify/PromiseCoreDebitFwd.lean#L617) and actual callee mint slot 4, reused directly
 in `withdrawFullContract`) realized byte-for-byte by `Core.dispatch` (with full frame preservation for untouched callee
 slots and accounts) and linked to `CPI.splTokenTransferV1` via `Contract.splTokenTransferV1_ok_iff_splTransfer` with
 zero `CoreRely`.

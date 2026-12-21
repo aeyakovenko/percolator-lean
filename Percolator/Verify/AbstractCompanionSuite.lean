@@ -1073,6 +1073,141 @@ private theorem withdraw_collateral_signer {input : Ptr} {s t : SvmState}
   exact ⟨dex, subject, auth, dest, mint, vault, tok, trail, count, ix, prog, hp, hAuthSg', hOwnEq, hVEq, hPos',
     ⟨_, _, _, h⟩⟩
 
+private theorem payout_read_ok {authOff cashOff dexOff : UInt64} {allowZeroAll : Bool}
+    {dex subject auth dest mint vault tok : AccountView}
+    {ix : LeanSVM.ByteSlice} {prog : Ptr} {s wRd : SvmState} {rRead : Percolator.Core.Impl.PayoutRead}
+    (hRd : (Percolator.Core.Impl.payoutHandler authOff cashOff dexOff allowZeroAll).read.run
+      ⟨fun i => match i with
+        | .dex => dex | .state => subject | .auth => auth | .tok => dest
+        | .mint => mint | .vault => vault | .tokProg => tok, ix, prog⟩ s = .ok rRead wRd) :
+    s.readU8 (auth + ABI.accIsSignerOffset) ≠ 0 ∧
+    accKey s auth = readPubkey s (subject.dataPtr + authOff) ∧
+    accKey s vault = readPubkey s (Dex.ptr_vaultPda dex.dataPtr) ∧
+    let reqAmt := s.readU64 (ix.ptr + 1)
+    let avail := s.readU64 (subject.dataPtr + cashOff)
+    let amt := if allowZeroAll && reqAmt == 0 then avail else reqAmt
+    0 < amt ∧ amt ≤ avail ∧ rRead.amt = amt ∧ wRd = s := by
+  have hQBind : ∀ {α β}
+      (q : LeanSVM.Verify.Query Percolator.Core.Impl.VaultSlot 9 α)
+      (f : α → LeanSVM.Verify.Query Percolator.Core.Impl.VaultSlot 9 β) p,
+      (q >>= f).run p = (q.run p >>= fun a => (f a).run p) :=
+    fun _ _ _ => rfl
+  have hQPure : ∀ {α} (a : α) p,
+      (Pure.pure a : LeanSVM.Verify.Query Percolator.Core.Impl.VaultSlot 9 α).run p = Pure.pure a :=
+    fun _ _ => rfl
+  dsimp only [Percolator.Core.Impl.payoutHandler, Percolator.Core.Impl.checkOwnedMagicQuery,
+    Percolator.Core.Impl.checkDexVaultAndMintQuery, Percolator.Core.Impl.readKey] at hRd
+  simp only [hQBind, hQPure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer,
+    LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
+    LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.arg, LeanSVM.Verify.Query.word,
+    LeanSVM.Verify.Query.byte, LeanSVM.Verify.Query.Key.ptr, bind_assoc] at hRd
+  have hWrSt : ∀ {a : AccountView} {b : Bool} {s0 s' : SvmState},
+      AccountView.isWritable a s0 = .ok b s' → s' = s0 := by
+    intro a b s0 s' hw
+    unfold AccountView.isWritable at hw
+    obtain ⟨_, _, hR0, hP⟩ := (bind_ok_iff ..).mp hw
+    obtain ⟨_, rfl⟩ := (rawLoadU8_ok_iff ..).mp hR0
+    exact (pure_ok_iff ..).mp hP |>.2
+  obtain ⟨bSg, sSg, hSg, hRd⟩ := (bind_ok_iff ..).mp hRd
+  obtain ⟨hSgT, hRd⟩ := SvmPeel.bind_require_ok hRd
+  have hAuthSg : s.readU8 (auth + ABI.accIsSignerOffset) ≠ 0 ∧ sSg = s := by
+    unfold AccountView.isSigner at hSg
+    obtain ⟨b0, _, hR0, hP⟩ := (bind_ok_iff ..).mp hSg
+    obtain ⟨rfl, rfl⟩ := (rawLoadU8_ok_iff ..).mp hR0
+    obtain ⟨rfl, rfl⟩ := (pure_ok_iff ..).mp hP
+    exact ⟨by simpa using hSgT, rfl⟩
+  rw [hAuthSg.2] at hRd
+  iterate 4
+    obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [hWrSt hEq] at hRd
+    obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  iterate 2
+    obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [((pubkeyEq_ok_iff ..).mp hEq).2] at hRd
+    obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+    obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [((rawLoadU64_ok_iff ..).mp hEq).2] at hRd
+    obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+    obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [((loadU32_ok_iff ..).mp hEq).2] at hRd
+    obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+  rw [((pubkeyEq_ok_iff ..).mp hEq).2] at hRd
+  obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+  rw [((loadPubkeyAt_ok_iff ..).mp hEq).2] at hRd
+  obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨bAuth, _, hAuthP, hRd⟩ := (bind_ok_iff ..).mp hRd
+  obtain ⟨hAuthEqB, hAuthSt⟩ := (pubkeyEq_ok_iff ..).mp hAuthP
+  rw [hAuthSt] at hRd
+  obtain ⟨hAuthT, hRd⟩ := SvmPeel.bind_require_ok hRd
+  have hAuthEq : accKey s auth = readPubkey s (subject.dataPtr + authOff) :=
+    (of_decide_eq_true (hAuthEqB.symm.trans hAuthT)).symm
+  obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+  rw [((loadPubkeyAt_ok_iff ..).mp hEq).2] at hRd
+  obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+  rw [((pubkeyEq_ok_iff ..).mp hEq).2] at hRd
+  obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨bV, _, hVP, hRd⟩ := (bind_ok_iff ..).mp hRd
+  obtain ⟨hVEqB, hVSt⟩ := (pubkeyEq_ok_iff ..).mp hVP
+  rw [hVSt] at hRd
+  obtain ⟨hVT, hRd⟩ := SvmPeel.bind_require_ok hRd
+  have hVEq : accKey s vault = readPubkey s (Dex.ptr_vaultPda dex.dataPtr) :=
+    (of_decide_eq_true (hVEqB.symm.trans hVT)).symm
+  iterate 3
+    obtain ⟨_, _, hEq, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [((pubkeyEq_ok_iff ..).mp hEq).2] at hRd
+    obtain ⟨_, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨reqAmt, _, hReq, hRd⟩ := (bind_ok_iff ..).mp hRd
+  obtain ⟨hReqEq, hReqSt⟩ := (loadU64_ok_iff ..).mp hReq
+  rw [hReqSt] at hRd
+  obtain ⟨avail, _, hAv, hRd⟩ := (bind_ok_iff ..).mp hRd
+  obtain ⟨hAvEq, hAvSt⟩ := (loadU64_ok_iff ..).mp hAv
+  rw [hAvSt] at hRd
+  obtain ⟨hPos, hRd⟩ := SvmPeel.bind_require_ok hRd
+  obtain ⟨hLe, hRd⟩ := SvmPeel.bind_require_ok hRd
+  subst hReqEq hAvEq
+  iterate 2
+    obtain ⟨_, _, hR1, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [((loadU64_ok_iff ..).mp hR1).2] at hRd
+  iterate 2
+    obtain ⟨_, _, hR2, hRd⟩ := (bind_ok_iff ..).mp hRd
+    rw [((loadU8_ok_iff ..).mp hR2).2] at hRd
+  obtain ⟨hReadEq, hRdSt⟩ := (pure_ok_iff ..).mp hRd
+  exact ⟨hAuthSg.1, hAuthEq, hVEq, of_decide_eq_true hPos, of_decide_eq_true hLe,
+    by rw [hReadEq], hRdSt⟩
+
+private theorem payout_run_ok {authOff cashOff dexOff : UInt64} {allowZeroAll : Bool}
+    {dex subject auth dest mint vault tok : AccountView}
+    {ix : LeanSVM.ByteSlice} {prog : Ptr} {s t : SvmState}
+    (h : (Percolator.Core.Impl.payoutHandler authOff cashOff dexOff allowZeroAll).run (pure 0)
+      ⟨fun i => match i with
+        | .dex => dex | .state => subject | .auth => auth | .tok => dest
+        | .mint => mint | .vault => vault | .tokProg => tok, ix, prog⟩ s = .ok () t) :
+    s.readU8 (auth + ABI.accIsSignerOffset) ≠ 0 ∧
+    accKey s auth = readPubkey s (subject.dataPtr + authOff) ∧
+    accKey s vault = readPubkey s (Dex.ptr_vaultPda dex.dataPtr) ∧
+    let reqAmt := s.readU64 (ix.ptr + 1)
+    let avail := s.readU64 (subject.dataPtr + cashOff)
+    let amt := if allowZeroAll && reqAmt == 0 then avail else reqAmt
+    0 < amt ∧ amt ≤ avail ∧ SignedVaultTransfer dex vault mint dest tok amt t := by
+  unfold LeanSVM.Verify.Query.CpiUpdate2.run at h
+  obtain ⟨_, h⟩ := SvmPeel.bind_require_ok h
+  obtain ⟨rRead, wRd, hRd, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨hSg, hAuth, hV, hPos, hLe, hAmt, hRdSt⟩ := payout_read_ok hRd
+  rw [hRdSt] at h
+  obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  dsimp only [Percolator.Core.Impl.payoutHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+    LeanSVM.Writes.emit, LeanSVM.Verify.VerifiedCpiHandler.splAfter,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.payoutSplCall] at h
+  iterate 3
+    obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  rw [hAmt] at h
+  exact ⟨hSg, hAuth, hV, hPos, hLe, _, _, _, h⟩
+
 theorem core_outflow_ops_exhaustive {input : Ptr} {s t : SvmState} :
     (∀ {w : TypedWorld} (_handlers : WaveHandlers w) {log : List StepRec} {c c' : AccountDb},
       TypedChainTrace w log c c' → w.Inv c →
@@ -1093,18 +1228,50 @@ theorem core_outflow_ops_exhaustive {input : Ptr} {s t : SvmState} :
   refine ⟨o, n, firstAcc, ix, prog, hp, hop, hRun, fun e => ?_, fun e => ?_, fun e => ?_, fun e => ?_⟩
   · exact withdraw_collateral_signer (run _ e)
   · have h : handleWithdrawInsurance input s = .ok () t := run _ e
-    unfold handleWithdrawInsurance Market.get_insurance at h
-    peel_core 3 ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog⟩ hp h
-    exact ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog, hp, ‹_›, ‹_›, vaultKeys ‹_›, ‹_›, ‹_›, signedTail h⟩
+    unfold handleWithdrawInsurance runVault7 Percolator.Core.Impl.withdrawInsuranceHandler at h
+    obtain ⟨⟨dex, subject, auth, dest, mint, vault, tok, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
+    obtain ⟨hSg, hAuth, hV, hPos, hLe, hXfer⟩ := payout_run_ok h
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hPos hLe hXfer
+    exact ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog, hp, hSg, hAuth, hV, hPos, hLe, hXfer⟩
   · have h : handleClaimReward input s = .ok () t := run _ e
-    unfold handleClaimReward Market.get_rewardAccrued at h
-    peel_core 3 ⟨dex, subject, auth, mint, vault, dest, tok, ix, prog⟩ hp h
-    exact ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog, hp, ‹_›, ‹_›, vaultKeys ‹_›,
-      by simpa [beq_iff_eq] using hg.1, by simpa [beq_iff_eq] using hg.2, signedTail h⟩
+    unfold handleClaimReward runReward7 Percolator.Core.Impl.claimRewardHandler at h
+    obtain ⟨⟨dex, subject, auth, mint, vault, dest, tok, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
+    dsimp only at h
+    have hSlotEq :
+        (fun i : Percolator.Core.Impl.VaultSlot => match i with
+          | .dex => dex | .state => subject | .auth => auth | .mint => mint
+          | .vault => vault | .tok => dest | .tokProg => tok) =
+        (fun i : Percolator.Core.Impl.VaultSlot => match i with
+          | .dex => dex | .state => subject | .auth => auth | .tok => dest
+          | .mint => mint | .vault => vault | .tokProg => tok) := by
+      funext i
+      cases i
+      all_goals rfl
+    have hCur :
+        (⟨(fun i : Percolator.Core.Impl.VaultSlot => match i with
+            | .dex => dex | .state => subject | .auth => auth | .mint => mint
+            | .vault => vault | .tok => dest | .tokProg => tok), ix, prog⟩ :
+          LeanSVM.Verify.Query.Cursor Percolator.Core.Impl.VaultSlot) =
+        ⟨(fun i : Percolator.Core.Impl.VaultSlot => match i with
+            | .dex => dex | .state => subject | .auth => auth | .tok => dest
+            | .mint => mint | .vault => vault | .tokProg => tok), ix, prog⟩ :=
+      congrArg (fun f => LeanSVM.Verify.Query.Cursor.mk f ix prog) hSlotEq
+    have h' : (Percolator.Core.Impl.payoutHandler Market.rewardRecipientOff Market.rewardAccruedOff
+          Dex.totalRewardsOff true).run (pure 0)
+        ⟨(fun i : Percolator.Core.Impl.VaultSlot => match i with
+            | .dex => dex | .state => subject | .auth => auth | .tok => dest
+            | .mint => mint | .vault => vault | .tokProg => tok), ix, prog⟩ s = .ok () t :=
+      (congrArg (fun cur => (Percolator.Core.Impl.payoutHandler Market.rewardRecipientOff
+          Market.rewardAccruedOff Dex.totalRewardsOff true).run (pure 0) cur s) hCur).symm.trans h
+    obtain ⟨hSg, hAuth, hV, hPos, hLe, hXfer⟩ := payout_run_ok h'
+    simp only [Bool.true_and] at hPos hLe hXfer
+    exact ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog, hp, hSg, hAuth, hV, hPos, hLe, hXfer⟩
   · have h : handleWithdrawBuffer input s = .ok () t := run _ e
-    unfold handleWithdrawBuffer Market.get_buffer at h
-    peel_core 3 ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog⟩ hp h
-    exact ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog, hp, ‹_›, ‹_›, vaultKeys ‹_›, ‹_›, ‹_›, signedTail h⟩
+    unfold handleWithdrawBuffer runVault7 Percolator.Core.Impl.withdrawBufferHandler at h
+    obtain ⟨⟨dex, subject, auth, dest, mint, vault, tok, ix, prog⟩, hp, h⟩ := bind_pureM_ok h
+    obtain ⟨hSg, hAuth, hV, hPos, hLe, hXfer⟩ := payout_run_ok h
+    simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hPos hLe hXfer
+    exact ⟨dex, subject, auth, dest, mint, vault, tok, ix, prog, hp, hSg, hAuth, hV, hPos, hLe, hXfer⟩
 
 end Core
 

@@ -4,8 +4,9 @@ import Percolator.Core.Audit.Withdraw
 # Percolator.Core.Audit.BufferAndIns
 
 Concise user-facing promises + `*NV` witnesses over REAL compiled `Percolator.Core.dispatch` for
-Ops 9 (`withdrawInsurance`), 24 (`depositBuffer` — DSL `depositBufferHandler`), 25 (`withdrawBuffer`),
-and 21 (`claimReward`), expressed via the unified vault combinators in `Audit.Withdraw`.
+the 4 live `#128` DSL market vault ops — Op 9 (`withdrawInsuranceHandler`), Op 24
+(`depositBufferHandler`), Op 25 (`withdrawBufferHandler`), and Op 21 (`claimRewardHandler`) —
+expressed via the unified vault combinators in `Audit.Withdraw`.
 -/
 namespace Percolator.Core.Audit
 

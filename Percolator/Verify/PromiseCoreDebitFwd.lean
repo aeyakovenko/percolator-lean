@@ -40,33 +40,8 @@ def insurance : Bucket := ⟨Market.insuranceAuthOff, Market.insuranceOff, Dex.t
 def buffer : Bucket := ⟨Market.bufferAuthOff, Market.bufferOff, Dex.totalBufferOff,
   by decide, by decide, by decide⟩
 
-def draw (b : Bucket) (i : Ptr) : SolanaM Unit := do
-  let (dex, mkt, auth, dst, mint, vault, tok, ix, pid) ← VaultTransferAccs.unpack i
-  SolanaM.require (ix.len >= 9) Err.invalidInstructionData
-  AccountView.requireSigner auth
-  AccountView.requireWritable dex
-  AccountView.requireWritable mkt
-  AccountView.requireWritable dst
-  AccountView.requireWritable vault
-  checkOwnedMagic dex pid Dex.size MAGIC_DEX PErr.invalidMagic
-  checkOwnedMagic mkt pid Market.size MAGIC_MARKET PErr.invalidMagic
-  let d := dataPtr dex
-  let m := dataPtr mkt
-  requireKeyEq (keyPtr dex) (Market.ptr_dex m) PErr.dexMismatch
-  SolanaM.require (!(← Core.Kernels.pubkeyIsZero (m + b.authority))) PErr.unauthorized
-  requireKeyEq (keyPtr auth) (m + b.authority) PErr.unauthorized
-  checkDexVaultAndMint d mint vault tok
-  requireKeyNe (keyPtr dst) (keyPtr vault) PErr.aliasedAccounts
-  let amount ← loadU64 ix.ptr 1
-  SolanaM.require (amount > 0) PErr.invalidParams
-  let cash ← loadU64 m b.cash
-  SolanaM.require (amount <= cash) PErr.insufficientFunds
-  let _ ← subU64At m b.cash amount
-  let _ ← subU64At d b.total amount
-  let _ ← Dex.sub_vaultBalance d amount
-  let dec ← Dex.get_decimals d
-  let bump ← Dex.get_vaultBump d
-  CPI.tokenTransferCheckedSigned tok vault mint dst vault amount dec TAG_DEX_VAULT (keyPtr dex) bump
+def draw (b : Bucket) (i : Ptr) : SolanaM Unit :=
+  runVault7 (Percolator.Core.Impl.payoutHandler b.authority b.cash b.total false) i
 
 theorem insurance_draw : handleWithdrawInsurance = draw insurance := rfl
 theorem buffer_draw : handleWithdrawBuffer = draw buffer := rfl
@@ -204,37 +179,173 @@ private theorem Checks.prefix (h : Checks s specs b) {off : UInt64}
       (.inl (Nat.le_trans early (Nat.le_trans (Nat.le_add_right ..) b.afterVault))))
     (FrameAuto.fields_disjoint h.dexRegion.span fit (by decide) (.inl early)))
 
+private theorem Checks.payout_read_ok (h : Checks s specs b) :
+    let cur : LeanSVM.Verify.Query.Cursor Percolator.Core.Impl.VaultSlot :=
+      ⟨fun i => match i with
+        | .dex => slot 0 | .state => slot 1 | .auth => slot 2 | .tok => slot 3
+        | .mint => slot 4 | .vault => slot 5 | .tokProg => slot 6,
+       ⟨packet, 9⟩, packet + 9⟩
+    (Percolator.Core.Impl.payoutHandler b.authority b.cash b.total false).read.run cur s =
+      .ok ⟨amount, s.readU64 (marketData + b.cash), s.readU64 (dexData + b.total),
+           s.readU64 (dexData + Dex.vaultBalanceOff), decimals, vaultBump⟩ s := by
+  have hSg : AccountView.isSigner (slot 2) s = .ok true s := by
+    unfold AccountView.isSigner
+    refine (bind_ok ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+    simp [Pure.pure, SolanaM.pure, h.signer]
+  have hWr (j : Nat) (hj : j ∈ [0, 1, 3, 5]) : AccountView.isWritable (slot j) s = .ok true s := by
+    unfold AccountView.isWritable
+    refine (bind_ok ((rawLoadU8_ok_iff ..).mpr ⟨rfl, rfl⟩)).trans ?_
+    simp [Pure.pure, SolanaM.pure, h.writable j hj]
+  have hEq (p q : Ptr) (heq : readPubkey s p = readPubkey s q) : pubkeyEq p q s = .ok true s :=
+    (pubkeyEq_ok_iff ..).mpr ⟨by simp [heq], rfl⟩
+  have hNe (p q : Ptr) (hne : readPubkey s p ≠ readPubkey s q) : pubkeyEq p q s = .ok false s :=
+    (pubkeyEq_ok_iff ..).mpr ⟨by simp [hne], rfl⟩
+  have hLenD : AccountView.dataLen (slot 0) s = .ok Dex.size s :=
+    (rawLoadU64_ok_iff ..).mpr ⟨h.dexSize.symm, rfl⟩
+  have hLenM : AccountView.dataLen (slot 1) s = .ok Market.size s :=
+    (rawLoadU64_ok_iff ..).mpr ⟨h.marketSize.symm, rfl⟩
+  have hMgD : loadU32 dexData 0 s = .ok MAGIC_DEX s :=
+    (loadU32_ok_iff ..).mpr ⟨by simpa [u64_add_0] using h.dexMagic.symm, rfl⟩
+  have hMgM : loadU32 marketData 0 s = .ok MAGIC_MARKET s :=
+    (loadU32_ok_iff ..).mpr ⟨by simpa [u64_add_0] using h.marketMagic.symm, rfl⟩
+  have hAuthKey : loadPubkeyAt (keyPtr (slot 2)) 0 s = .ok (accKey s (slot 2)) s :=
+    (loadPubkeyAt_ok_iff ..).mpr ⟨by simp [accKey], rfl⟩
+  have hAuthNz : (!DslArith.pubkeyEq4 (accKey s (slot 2)) Pubkey.zero) = true := by
+    rw [Bool.not_eq_true']
+    cases hZ : DslArith.pubkeyEq4 (accKey s (slot 2)) Pubkey.zero
+    · rfl
+    · exact absurd ((DslArith.pubkeyEq4_eq_true_iff ..).mp hZ) (h.authority.symm ▸ h.authorized)
+  have hTokKey : loadPubkeyAt (keyPtr (slot 6)) 0 s = .ok splTokenProgId s :=
+    (loadPubkeyAt_ok_iff ..).mpr ⟨by simp [← h.token, accKey], rfl⟩
+  have hTokOk : (DslArith.pubkeyEq4 splTokenProgId splTokenProgId ||
+      DslArith.pubkeyEq4 splTokenProgId splToken2022ProgId) = true := by decide
+  have hQBind : ∀ {α β} (q : LeanSVM.Verify.Query Percolator.Core.Impl.VaultSlot 9 α)
+      (f : α → LeanSVM.Verify.Query Percolator.Core.Impl.VaultSlot 9 β) p,
+      (q >>= f).run p = (q.run p >>= fun a => (f a).run p) := fun _ _ _ => rfl
+  have hQPure : ∀ {α} (a : α) p,
+      (Pure.pure a : LeanSVM.Verify.Query Percolator.Core.Impl.VaultSlot 9 α).run p = Pure.pure a :=
+    fun _ _ => rfl
+  dsimp only [Percolator.Core.Impl.payoutHandler, Percolator.Core.Impl.checkOwnedMagicQuery,
+    Percolator.Core.Impl.checkDexVaultAndMintQuery, Percolator.Core.Impl.readKey]
+  simp only [hQBind, hQPure,
+    LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.writable,
+    LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size, LeanSVM.Verify.Query.tag,
+    LeanSVM.Verify.Query.arg, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.byte,
+    LeanSVM.Verify.Query.Key.ptr, Bool.false_and, Bool.false_eq_true, ↓reduceIte, bind_assoc]
+  refine (bind_ok hSg).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hWr 0 (by decide))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hWr 1 (by decide))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hWr 3 (by decide))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hWr 5 (by decide))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.owned 0 (by decide)))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hLenD).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hMgD).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.owned 1 (by decide)))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hLenM).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hMgM).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ h.dex.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hAuthKey).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ hAuthNz)).trans ?_
+  refine (bind_ok (hEq _ _ h.authority.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok hTokKey).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ hTokOk)).trans ?_
+  refine (bind_ok (hEq _ _ h.mint.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ h.vault.symm)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.mintOwner.trans h.token.symm))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hEq _ _ (h.vaultOwner.trans h.token.symm))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (hNe _ _ h.distinct)).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
+  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
+  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.positive))).trans ?_
+  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.cash))).trans ?_
+  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
+  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
+  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
+  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
+  rfl
+
 theorem reaches_transfer (h : Checks s specs b) :
     draw b ACC_MEM_LO s = CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3)
       (slot 5) amount decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump staged := by
-  unfold draw
+  have hSub1 : checkedSub64 (s.readU64 (marketData + b.cash)) amount Err.arithmeticOverflow s =
+      .ok (s.readU64 (marketData + b.cash) - amount) s :=
+    (checkedSub64_ok_iff ..).mpr ⟨UInt64.le_iff_toNat_le.mp h.cash, rfl,
+      u64_sub_toNat_noWrap (UInt64.le_iff_toNat_le.mp h.cash), rfl⟩
+  have hSub2 : checkedSub64 (s.readU64 (dexData + b.total)) amount Err.arithmeticOverflow s =
+      .ok (s.readU64 (dexData + b.total) - amount) s :=
+    (checkedSub64_ok_iff ..).mpr ⟨UInt64.le_iff_toNat_le.mp h.total, rfl,
+      u64_sub_toNat_noWrap (UInt64.le_iff_toNat_le.mp h.total), rfl⟩
+  have hSub3 : checkedSub64 (s.readU64 (dexData + Dex.vaultBalanceOff)) amount Err.arithmeticOverflow s =
+      .ok (s.readU64 (dexData + Dex.vaultBalanceOff) - amount) s :=
+    (checkedSub64_ok_iff ..).mpr ⟨UInt64.le_iff_toNat_le.mp h.balance, rfl,
+      u64_sub_toNat_noWrap (UInt64.le_iff_toNat_le.mp h.balance), rfl⟩
+  have hC1 : (firstDebit).readU64 (dexData + b.total) = s.readU64 (dexData + b.total) := by
+    have cash := h.marketRegion.field (n := 8) b.cashFits
+    have total := h.dexRegion.field (n := 8) b.totalFits
+    exact readU64_outside_writes (wordFrame s amount cash.span) total.span
+      (Avoids.span (total.disjoint cash h.valid (by decide)))
+  have hC2 : (secondDebit).readU64 (dexData + Dex.vaultBalanceOff) = s.readU64 (dexData + Dex.vaultBalanceOff) := by
+    have cash := h.marketRegion.field (n := 8) b.cashFits
+    have total := h.dexRegion.field (n := 8) b.totalFits
+    have vault := h.dexRegion.field (off := Dex.vaultBalanceOff) (n := 8) (by decide)
+    have two := (wordFrame s amount cash.span).trans (wordFrame firstDebit amount total.span)
+    exact readU64_outside_writes two vault.span (Avoids.spans₂ (vault.disjoint cash h.valid (by decide))
+      (FrameAuto.fields_disjoint h.dexRegion.span (by decide) b.totalFits (.inl b.afterVault)))
+  have hStgEq :
+      (((s.writeU64 (marketData + b.cash) (s.readU64 (marketData + b.cash) - amount)).writeU64
+        (dexData + b.total) (s.readU64 (dexData + b.total) - amount)).writeU64
+        (dexData + Dex.vaultBalanceOff) (s.readU64 (dexData + Dex.vaultBalanceOff) - amount)) = staged := by
+    change (((subtract s (marketData + b.cash) amount).writeU64
+        (dexData + b.total) (s.readU64 (dexData + b.total) - amount)).writeU64
+        (dexData + Dex.vaultBalanceOff) (s.readU64 (dexData + Dex.vaultBalanceOff) - amount)) =
+      subtract (subtract firstDebit (dexData + b.total) amount) (dexData + Dex.vaultBalanceOff) amount
+    rw [← hC1]
+    change ((secondDebit).writeU64 (dexData + Dex.vaultBalanceOff)
+        (s.readU64 (dexData + Dex.vaultBalanceOff) - amount)) =
+      subtract secondDebit (dexData + Dex.vaultBalanceOff) amount
+    rw [← hC2]
+    rfl
+  have hSBind : ∀ {α β} (q : LeanSVM.Verify.Query.Scalar α) (f : α → LeanSVM.Verify.Query.Scalar β),
+      (q >>= f).run = (q.run >>= fun a => (f a).run) := fun _ _ => rfl
+  have hSPure : ∀ {α} (a : α),
+      (Pure.pure a : LeanSVM.Verify.Query.Scalar α).run = Pure.pure a := fun _ => rfl
+  unfold draw runVault7
   simp only [VaultTransferAccs.unpack, unpack7, bind_assoc, pure_bind]
   refine (bind_ok (strict7_of_valid h.valid PErr.aliasedAccounts h.len h.marker)).trans ?_
+  unfold LeanSVM.Verify.Query.CpiUpdate2.run
   refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
-  refine (bind_ok (fwd_checkSigner _ _ _ h.signer).run).trans ?_
-  iterate 4 refine (bind_ok (fwd_checkWritable _ _ _ (h.writable _ (by decide))).run).trans ?_
-  unfold checkOwnedMagic
-  simp only [bind_assoc]
-  refine (bind_ok (fwd_checkOwned _ _ _ _ (h.owned 0 (by decide)) h.dexSize).run).trans ?_
-  refine (bind_ok (fwd_checkMagic _ _ _ _ h.dexMagic).run).trans ?_
-  refine (bind_ok (fwd_checkOwned _ _ _ _ (h.owned 1 (by decide)) h.marketSize).run).trans ?_
-  refine (bind_ok (fwd_checkMagic _ _ _ _ h.marketMagic).run).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.dex).run).trans ?_
-  refine (bind_ok (fwd_pubkeyIsZero_false _ _ h.authorized).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ rfl)).trans ?_
-  refine (bind_ok (fwd_requireKeyEq _ _ _ _ h.authority).run).trans ?_
-  refine (bind_ok h.custody).trans ?_
-  refine (bind_ok (fwd_requireKeyNe _ _ _ _ h.distinct).run).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.positive))).trans ?_
-  refine (bind_ok (fwd_loadU64 _ _ _).run).trans ?_
-  refine (bind_ok (require_succeeds _ _ _ (decide_eq_true h.cash))).trans ?_
-  refine (bind_ok (sub h.cash)).trans ?_
-  refine (bind_ok (sub h.guards.1)).trans ?_
-  refine (bind_ok (sub h.guards.2)).trans ?_
-  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  refine (bind_ok (fwd_loadU8 _ _ _).run).trans ?_
-  rw [h.prefix (off := Dex.decimalsOff) (by decide), h.prefix (off := Dex.vaultBumpOff) (by decide)]
+  refine (bind_ok h.payout_read_ok).trans ?_
+  refine (bind_ok (rfl : (Pure.pure (0 : UInt64) : SolanaM UInt64) s = .ok 0 s)).trans ?_
+  dsimp only [Percolator.Core.Impl.payoutHandler, Percolator.Core.Impl.payoutSplCall,
+    LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run,
+    LeanSVM.Writes.put, LeanSVM.Writes.nil, LeanSVM.Writes.emit]
+  simp only [hSBind, hSPure, LeanSVM.Verify.Query.Scalar.sub, bind_assoc, pure_bind]
+  refine (bind_ok hSub1).trans ?_
+  refine (bind_ok hSub2).trans ?_
+  refine (bind_ok hSub3).trans ?_
+  refine (bind_ok (rfl : storeU64 marketData b.cash _ s = .ok () _)).trans ?_
+  refine (bind_ok (rfl : storeU64 dexData b.total _ _ = .ok () _)).trans ?_
+  refine (bind_ok (rfl : storeU64 dexData Dex.vaultBalanceOff _ _ = .ok () _)).trans ?_
+  rw [hStgEq]
 
 open LeanSVM.Verify.WireAuto.CpiBufAuto Percolator.Verify.TypedChainComposition
 open Percolator.InsuranceModule

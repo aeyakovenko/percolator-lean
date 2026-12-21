@@ -28,7 +28,8 @@ open LeanSVM.Verify.ConstructivePdaTransferAuto LeanSVM.Verify.SplExitAuto LeanS
 open LeanSVM.Verify.ConstructiveAuto
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
 open Percolator Percolator.Core Percolator.Core.Audit
-open Percolator.Core.Impl (dexSolvent amountIx depositBufferHandler depositHandler VaultSlot)
+open Percolator.Core.Impl (dexSolvent amountIx depositBufferHandler depositHandler VaultSlot
+  withdrawInsuranceHandler withdrawBufferHandler claimRewardHandler payoutHandler)
 open Percolator.Core.Kernels Percolator.Core.VaultOps Percolator.Core.Abi
 open Percolator.Verify.AbstractVaultSpecs Percolator.Verify.AbstractToken2022VaultCpi
 open Percolator.Verify.TypedChainComposition
@@ -171,40 +172,15 @@ private theorem op9_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
       let m0 := Market.readBytes (b.acct 1).data
       b.key 2 ∈ sg ∧ m0.insuranceAuth ≠ Pubkey.zero ∧ m0.insuranceAuth = b.key 2 ∧
       0 < amt ∧ amt ≤ m0.insurance ∧ amt ≤ d0.totalInsurance := by
-  have hH : handleWithdrawInsurance ACC_MEM_LO
+  have hH : runVault7 withdrawInsuranceHandler ACC_MEM_LO
       (withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler)) = .ok () post := by
-    rw [withFrame_empty_eq, ← dispatch_op9_eq S hPos hOp]
+    rw [withFrame_empty_eq, ← handleWithdrawInsurance, ← dispatch_op9_eq S hPos hOp]
     exact hRun
-  simp only [handleWithdrawInsurance, VaultTransferAccs.unpack, unpack7, bind_assoc, pure_bind] at hH
-  obtain ⟨b, nd, hH⟩ := peel_vault_prefix S.bounds hH
-  obtain ⟨len, hH⟩ := SvmPeel.bind_require_ok hH
-  obtain ⟨sig, wd, wa, hH⟩ := vaultFlags b nd hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_checkWritable_ok hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_checkWritable_ok hH
-  obtain ⟨d, fd, hH⟩ := checkedStateSlot (nd 0) wd (by decide) hH
-  obtain ⟨a, fa, hH⟩ := checkedStateSlot (nd 1) wa (by decide) hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_requireKeyEq_ok hH
-  obtain ⟨hNon, hAuth, hH⟩ := checkedAuthority hH
-  rw [frameKey, b.sPreCpi_readPubkey] at hNon
-  simp only [frameKey] at hAuth
-  obtain ⟨_, hH⟩ := checkedTransfer nd vaultSlots sig (by decide) hH
-  obtain ⟨hPosAmt, hH⟩ := checkedAmount b (of_decide_eq_true len) hH
-  svm_step_one hH
-  obtain ⟨hFund, hH⟩ := SvmPeel.bind_require_ok hH
-  rw [frameMarket, readCpi Market.read b] at hFund
-  obtain ⟨_, _, _, _, fm, _, _, hH⟩ := fieldStep (nd 1) a hH
-    (fun v t => Market.read_after_sub_insurance (b.dataPtr 1) _ _ v _ t a.span)
-  obtain ⟨_, _, _, leD, _, _, _, _⟩ := fieldStep (nd 0) d hH
-    (fun v t => Dex.read_after_sub_totalInsurance (b.dataPtr 0) _ _ v _ t d.span)
-  have midD : Dex.read _ (b.dataPtr 0) = Dex.read b.sPre (b.dataPtr 0) :=
-    (d.keep (svm_codec Dex) (nd 0) fm (by decide)).trans ((frameDex ..).trans (readCpi Dex.read b _))
-  have hPre := pre_gen (svm_codec Market) nd d a fd fa
-  have hRdM : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := hPre.stRead
-  have hRdD : Dex.readBytes (b.acct 0).data = Dex.read b.sPre (b.dataPtr 0) := hPre.dexRead
-  exact ⟨b, sig, hRdM.symm ▸ hNon,
-    hRdM.symm ▸ linkKey Market.read Market.insuranceAuth (j := 1) (nd 2) hAuth,
-    hPosAmt, hRdM.symm ▸ of_decide_eq_true hFund,
-    UInt64.le_iff_toNat_le.mpr (hRdD ▸ midD ▸ leD)⟩
+  obtain ⟨b, _, _, _, _, _, _, _, _, _, _, auth, _, hNon, hAuth, hPosAmt, hFund, hLeD, _⟩ :=
+    peel_payoutHandler S.bounds Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff
+      false false (by decide) (by decide) (by decide) hH
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hPosAmt hFund hLeD
+  exact ⟨b, auth.signer, hNon, hAuth, hPosAmt, hFund, UInt64.le_iff_toNat_le.mpr hLeD⟩
 
 private theorem op25_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {post : SvmState}
@@ -217,40 +193,15 @@ private theorem op25_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
       let m0 := Market.readBytes (b.acct 1).data
       b.key 2 ∈ sg ∧ m0.bufferAuth ≠ Pubkey.zero ∧ m0.bufferAuth = b.key 2 ∧
       0 < amt ∧ amt ≤ m0.buffer ∧ amt ≤ d0.totalBuffer := by
-  have hH : handleWithdrawBuffer ACC_MEM_LO
+  have hH : runVault7 withdrawBufferHandler ACC_MEM_LO
       (withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler)) = .ok () post := by
-    rw [withFrame_empty_eq, ← dispatch_op25_eq S hPos hOp]
+    rw [withFrame_empty_eq, ← handleWithdrawBuffer, ← dispatch_op25_eq S hPos hOp]
     exact hRun
-  simp only [handleWithdrawBuffer, VaultTransferAccs.unpack, unpack7, bind_assoc, pure_bind] at hH
-  obtain ⟨b, nd, hH⟩ := peel_vault_prefix S.bounds hH
-  obtain ⟨len, hH⟩ := SvmPeel.bind_require_ok hH
-  obtain ⟨sig, wd, wa, hH⟩ := vaultFlags b nd hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_checkWritable_ok hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_checkWritable_ok hH
-  obtain ⟨d, fd, hH⟩ := checkedStateSlot (nd 0) wd (by decide) hH
-  obtain ⟨a, fa, hH⟩ := checkedStateSlot (nd 1) wa (by decide) hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_requireKeyEq_ok hH
-  obtain ⟨hNon, hAuth, hH⟩ := checkedAuthority hH
-  rw [frameKey, b.sPreCpi_readPubkey] at hNon
-  simp only [frameKey] at hAuth
-  obtain ⟨_, hH⟩ := checkedTransfer nd vaultSlots sig (by decide) hH
-  obtain ⟨hPosAmt, hH⟩ := checkedAmount b (of_decide_eq_true len) hH
-  svm_step_one hH
-  obtain ⟨hFund, hH⟩ := SvmPeel.bind_require_ok hH
-  rw [frameMarket, readCpi Market.read b] at hFund
-  obtain ⟨_, _, _, _, fm, _, _, hH⟩ := fieldStep (nd 1) a hH
-    (fun v t => Market.read_after_sub_buffer (b.dataPtr 1) _ _ v _ t a.span)
-  obtain ⟨_, _, _, leD, _, _, _, _⟩ := fieldStep (nd 0) d hH
-    (fun v t => Dex.read_after_sub_totalBuffer (b.dataPtr 0) _ _ v _ t d.span)
-  have midD : Dex.read _ (b.dataPtr 0) = Dex.read b.sPre (b.dataPtr 0) :=
-    (d.keep (svm_codec Dex) (nd 0) fm (by decide)).trans ((frameDex ..).trans (readCpi Dex.read b _))
-  have hPre := pre_gen (svm_codec Market) nd d a fd fa
-  have hRdM : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := hPre.stRead
-  have hRdD : Dex.readBytes (b.acct 0).data = Dex.read b.sPre (b.dataPtr 0) := hPre.dexRead
-  exact ⟨b, sig, hRdM.symm ▸ hNon,
-    hRdM.symm ▸ linkKey Market.read Market.bufferAuth (j := 1) (nd 2) hAuth,
-    hPosAmt, hRdM.symm ▸ of_decide_eq_true hFund,
-    UInt64.le_iff_toNat_le.mpr (hRdD ▸ midD ▸ leD)⟩
+  obtain ⟨b, _, _, _, _, _, _, _, _, _, _, auth, _, hNon, hAuth, hPosAmt, hFund, hLeD, _⟩ :=
+    peel_payoutHandler S.bounds Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff
+      false false (by decide) (by decide) (by decide) hH
+  simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hPosAmt hFund hLeD
+  exact ⟨b, auth.signer, hNon, hAuth, hPosAmt, hFund, UInt64.le_iff_toNat_le.mpr hLeD⟩
 
 private theorem op21_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {post : SvmState}
@@ -263,43 +214,15 @@ private theorem op21_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
       let amt := if byteArrayReadU64 ix 1 == 0 then m0.rewardAccrued else byteArrayReadU64 ix 1
       b.key 2 ∈ sg ∧ m0.rewardRecipient ≠ Pubkey.zero ∧ m0.rewardRecipient = b.key 2 ∧
       0 < amt ∧ amt ≤ m0.rewardAccrued ∧ amt ≤ d0.totalRewards := by
-  have hH : handleClaimReward ACC_MEM_LO
+  have hH : runReward7 claimRewardHandler ACC_MEM_LO
       (withFrame .empty (serializeTxWithCpi c ms sg ix pid defaultCpiHandler)) = .ok () post := by
-    rw [withFrame_empty_eq, ← dispatch_op21_eq S hPos hOp]
+    rw [withFrame_empty_eq, ← handleClaimReward, ← dispatch_op21_eq S hPos hOp]
     exact hRun
-  simp only [handleClaimReward, RewardTransferAccs.unpack, unpack7, bind_assoc, pure_bind] at hH
-  obtain ⟨b, nd, hH⟩ := peel_vault_prefix S.bounds hH
-  obtain ⟨len, hH⟩ := SvmPeel.bind_require_ok hH
-  obtain ⟨sig, wd, wa, hH⟩ := vaultFlags b nd hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_checkWritable_ok hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_checkWritable_ok hH
-  obtain ⟨d, fd, hH⟩ := checkedStateSlot (nd 0) wd (by decide) hH
-  obtain ⟨a, fa, hH⟩ := checkedStateSlot (nd 1) wa (by decide) hH
-  obtain ⟨_, hH⟩ := PeelFrameAuto.bind_requireKeyEq_ok hH
-  obtain ⟨_, hH⟩ := checkedTransfer nd rewardSlots sig (by decide) hH
-  obtain ⟨hNon, hAuth, hH⟩ := checkedAuthority hH
-  rw [frameKey, b.sPreCpi_readPubkey] at hNon
-  simp only [frameKey] at hAuth
-  replace hH := SvmPeel.bind_loadU64_ok hH
-  rw [frameWord, amount_read b (of_decide_eq_true len)] at hH
-  svm_step_one hH
-  obtain ⟨hb, hH⟩ := SvmPeel.bind_require_ok hH
-  obtain ⟨hPosB, hFundB⟩ := Bool.and_eq_true_iff.mp hb
-  have hP1 : AccountView.dataPtr (b.slotPtr 1) = b.dataPtr 1 := rfl
-  simp only [hP1, frameMarket, readCpi Market.read b] at hPosB hFundB hH
-  obtain ⟨_, _, _, _, fm, _, _, hH⟩ := fieldStep (nd 1) a hH
-    (fun v t => Market.read_after_sub_rewardAccrued (b.dataPtr 1) _ _ v _ t a.span)
-  obtain ⟨_, _, _, leD, _, _, _, _⟩ := fieldStep (nd 0) d hH
-    (fun v t => Dex.read_after_sub_totalRewards (b.dataPtr 0) _ _ v _ t d.span)
-  have midD : Dex.read _ (b.dataPtr 0) = Dex.read b.sPre (b.dataPtr 0) :=
-    (d.keep (svm_codec Dex) (nd 0) fm (by decide)).trans ((frameDex ..).trans (readCpi Dex.read b _))
-  have hPre := pre_gen (svm_codec Market) nd d a fd fa
-  have hRdM : Market.readBytes (b.acct 1).data = Market.read b.sPre (b.dataPtr 1) := hPre.stRead
-  have hRdD : Dex.readBytes (b.acct 0).data = Dex.read b.sPre (b.dataPtr 0) := hPre.dexRead
-  exact ⟨b, sig, hRdM.symm ▸ hNon,
-    hRdM.symm ▸ linkKey Market.read Market.rewardRecipient (j := 1) (nd 2) hAuth,
-    hRdM.symm ▸ of_decide_eq_true hPosB, hRdM.symm ▸ of_decide_eq_true hFundB,
-    UInt64.le_iff_toNat_le.mpr (hRdD ▸ hRdM.symm ▸ midD ▸ leD)⟩
+  obtain ⟨b, _, _, _, _, _, _, _, _, _, _, auth, _, hNon, hAuth, hPosAmt, hFund, hLeD, _⟩ :=
+    peel_payoutHandler S.bounds Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff
+      true true (by decide) (by decide) (by decide) hH
+  simp only [Bool.true_and] at hPosAmt hFund hLeD
+  exact ⟨b, auth.signer, hNon, hAuth, hPosAmt, hFund, UInt64.le_iff_toNat_le.mpr hLeD⟩
 
 private theorem op24_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {post : SvmState}
