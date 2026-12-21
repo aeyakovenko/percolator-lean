@@ -1591,10 +1591,14 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
           exact Nat.min_le_right _ _
         have hRawPreEq : (Leg.read b9.sPre (legPtrAt fData M.slotIdx)).rawBasis = M.rawB := M.hLegPre.2.2.1
         have hSidePreEq : (Leg.read b9.sPre (legPtrAt fData M.slotIdx)).side = M.side := M.hLegPre.2.2.2
+        have hP0Key : PortfolioHeader.readBytes (c.acctOrEmpty M.P.pfl.key).data =
+            PortfolioHeader.read b9.sPre fData := by
+          rw [← hKey2]
+          exact hP0Read.symm
         obtain ⟨hHealthM1, hHealthPre⟩ := M.hHealth.2.2 hSf0
         refine ⟨M.hLegPre.1, M.hLegPre.2.1, M.hRawCloseBounds.1, hRawPreEq ▸ M.hRawCloseBounds.2,
           ?_, ?_, hRawPreEq ▸ hRawPost, ?_, ?_, hTl1Act, hSidePreEq ▸ hTl1Side, hTl1Raw, ?_, ?_, ?_⟩
-        · rw [← hKey2, ← hP0Read, hSidePreEq, hRawPreEq]
+        · rw [hP0Key, hSidePreEq, hRawPreEq]
           exact hHealthPre
         · rw [hFeeEq, hPostAvailEq, hSidePreEq, hRawPreEq]
           have hSum : M.availCap.toNat - M.liqFee.toNat + M.liqFee.toNat = M.availCap.toNat := by omega
@@ -1606,9 +1610,8 @@ theorem liquidateMode1TakeoverAndPartial_proved : LiquidateMode1TakeoverAndParti
             rw [hPnlEq]
             exact hHealthM1
           · simp only [hPosL1, ↓reduceIte, Nat.add_zero]
-            have hM1' : M.availCap.toNat + M.posPnl.toNat <
-                liqLegMmNat (Market.read b9.sPre mData) M.side M.rawB := hHealthM1
-            omega
+            exact Nat.lt_of_le_of_lt
+              (Nat.add_le_add_right (Nat.add_le_add_right (Nat.le_add_right _ _) _) _) hHealthM1
         · intro k hk hNeK
           have hMl : MAX_LEGS.toNat = 8 := by decide
           rw [hLegPostRead k (by omega), hLegPreRead k (by omega)]

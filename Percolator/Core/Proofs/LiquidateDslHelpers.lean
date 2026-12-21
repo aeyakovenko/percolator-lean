@@ -320,7 +320,6 @@ theorem peel_liq_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
          let shortfall ← settleAndRefreshLeg dData mData fData slotIdx curSlot (mode == 0)
          let freeCap ← PortfolioHeader.get_capital fData
          let legLock ← Leg.get_lockedMm lp
-         let legMm ← Leg.get_cachedMm lp
          let posPnl ← Leg.get_posPnl lp
          let rawClose :=
            if shortfall > 0 || (freeCap == 0 && legLock == 0) || reqQty == 0 || reqQty >= rawB then rawB
@@ -347,8 +346,10 @@ theorem peel_liq_prefix {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
          storeU64 freshCtx 32 trailCnt
          checkAllLegsFreshLoop fData freshCtx curSlot 0 false
          let availCap ← checkedAdd64 freeCap legLock
-         let eq ← checkedAdd64 availCap posPnl
-         SolanaM.require (shortfall > 0 || eq < legMm) PErr.positionHealthy
+         if shortfall == 0 then
+           let totMm ← sumPortfolioMmLoop fData 0 0
+           let portEq ← sumPortfolioEqLoop fData freshCtx curSlot 0 freeCap
+           SolanaM.require (portEq < totMm) PErr.positionHealthy
          SolanaM.require (mode == 1 || shortfall > 0) PErr.invalidParams
          let markP ← Market.get_markPrice mData
          let closeEff ← sideEffQty mData side rawClose

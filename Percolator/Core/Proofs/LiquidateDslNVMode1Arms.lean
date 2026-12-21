@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.LiquidateDslNVMode1ExecGen
+import Percolator.Core.Proofs.LiquidateDslNVPortFwd
 
 namespace Percolator.Core.Proofs
 
@@ -31,10 +32,13 @@ private theorem liq1FL1_extra :
     liq1FL1.rawBasis = 2_000_000 ∧ liq1FL1.entryK = K_ZERO ∧ liq1FL1.bankruptMark = 0 ∧
     liq1FL1.lastRefreshSlot = 2 ∧ liq1FL1.posPnl = 0 ∧
     (legAt liq1Pfl2LegAcct.data 1).bankruptMark = 0 ∧
+    (legAt liq1Pfl2LegAcct.data 1).lockedMm = 250_000 ∧
+    (legAt liq1Pfl2LegAcct.data 1).posPnl = 0 ∧
     (debitLeg ({ liq1FL1 with lockedMm := 900_000 - 200_000 } : Leg) 2_000_000).rawBasis = 0 := by
   decide +kernel
 
 private theorem liq1CapL1_extra :
+    liq1CapL1.active = 1 ∧
     liq1CapL1.side = SIDE_LONG ∧ liq1CapL1.market = liqMktK ∧
     liq1CapL1.rawBasis = 2_000_000 ∧ liq1CapL1.entryK = K_ZERO ∧ liq1CapL1.bankruptMark = 0 ∧
     liq1CapL1.lastRefreshSlot = 2 ∧ liq1CapL1.posPnl = 0 ∧
@@ -90,8 +94,8 @@ theorem liq1F_exec (S : LocalTxSetup liq1ChainF liq1MetasF [liqTakOwnK] (liquida
   obtain ⟨hSzP, hPMag, hPDex, hAct0, hSide0, hMid0, hMkt0, hRaw0, hEk0, hPnl0,
     hH1Cap, hH1TotLk, hL1Lk, hL1Mm, hL1Im, hL1Act, hL1Side, hL1Mkt, hL1Raw, hL1Ek, hL1Mm1, _,
     hL1Sl, hA2, hA3, hA4, hA5, hA6, hA7⟩ := liq1F_props
-  obtain ⟨hFL1Act, hFL1Side, hFL1Mkt, hFL1Raw, hFL1Ek, hFL1Bk, hFL1Sl, hFL1Pnl, hL1Bk, hDeb0⟩ :=
-    liq1FL1_extra
+  obtain ⟨hFL1Act, hFL1Side, hFL1Mkt, hFL1Raw, hFL1Ek, hFL1Bk, hFL1Sl, hFL1Pnl, hL1Bk,
+    hL1Lk1, hL1Pnl1, hDeb0⟩ := liq1FL1_extra
   obtain ⟨hSzD, hSzM, _, hSzT, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     _, hTMag, hTDex, hTOwn, _, hTZero⟩ := liq1_data_props
   obtain ⟨_, hMMag, _, _, _, hMark, hMLast, _, hMImB, hMMmB, _, hMOiL, hMRawL, hMKL, _, hMMinMm⟩ :=
@@ -110,7 +114,11 @@ theorem liq1F_exec (S : LocalTxSetup liq1ChainF liq1MetasF [liqTakOwnK] (liquida
       sFc.readU64 (fc + FreshCtx.trailStartOff) = b.slotPtr 9 →
       sFc.readU64 (fc + FreshCtx.trailCntOff) = 1 →
       sFc.readU64 (fc + 40) = b.slotPtr 1 →
-      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc := by
+      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc ∧
+      ∃ totMm portEq,
+        sumPortfolioMmLoop (b.dataPtr 2) 0 0 sFc = .ok totMm sFc ∧
+        sumPortfolioEqLoop (b.dataPtr 2) fc 2 0 0 sFc = .ok portEq sFc ∧
+        portEq < totMm := by
     intro sFc fc hCtxFc hFcNe hFc0 hFc1 hFc2 hFc3 hFc4 hArr0
     have hK1 := wall_slot_key_owner_len S (by decide) rfl rfl rfl hSzD hSzM hSzP hCtxFc.w
       ⟨1, by decide⟩ rfl
@@ -240,42 +248,81 @@ theorem liq1F_exec (S : LocalTxSetup liq1ChainF liq1MetasF [liqTakOwnK] (liquida
           rw [e] at *
           omega)
         hVerA
-    exact freshLoop_two_fresh_fwd hFcNe
+    have hInact2 : ∀ j : UInt64, (2 : UInt64) ≤ j → j.toNat < 8 →
+        (Leg.read sFc (legPtrAt (b.dataPtr 2) j)).active = 0 := fun j hj2 hj8 => by
+      rw [hLegNe0 j (by
+        have : (2 : UInt64).toNat = 2 := rfl
+        have := UInt64.le_iff_toNat_le.mp hj2
+        omega) hj8]
+      have hCases : j.toNat = 2 ∨ j.toNat = 3 ∨ j.toNat = 4 ∨ j.toNat = 5 ∨
+          j.toNat = 6 ∨ j.toNat = 7 := by
+        have : (2 : UInt64).toNat = 2 := rfl
+        have := UInt64.le_iff_toNat_le.mp hj2
+        omega
+      rcases hCases with h | h | h | h | h | h
+      · rw [h]
+        exact hA2
+      · rw [h]
+        exact hA3
+      · rw [h]
+        exact hA4
+      · rw [h]
+        exact hA5
+      · rw [h]
+        exact hA6
+      · rw [h]
+        exact hA7
+    have h1N : (1 : UInt64).toNat = 1 := rfl
+    refine ⟨freshLoop_two_fresh_fwd hFcNe
       (by rw [hCtxFc.rl]
           exact hFL1Act)
       (by rw [hCtxFc.rl]
           exact hFL1Side)
       (by rw [hCtxFc.rl]
           exact hFL1Sl) hVer0
-      (by rw [hLegNe0 1 (by decide) (by decide)]
+      (by rw [hLegNe0 1 (by decide) (by decide), h1N]
           exact hL1Act)
-      (by rw [hLegNe0 1 (by decide) (by decide)]
+      (by rw [hLegNe0 1 (by decide) (by decide), h1N]
           exact hL1Side)
-      (by rw [hLegNe0 1 (by decide) (by decide)]
-          exact hL1Sl) hVer1
-      (fun j hj2 hj8 => by
-        rw [hLegNe0 j (by
-          have : (2 : UInt64).toNat = 2 := rfl
-          have := UInt64.le_iff_toNat_le.mp hj2
-          omega) hj8]
-        have hCases : j.toNat = 2 ∨ j.toNat = 3 ∨ j.toNat = 4 ∨ j.toNat = 5 ∨
-            j.toNat = 6 ∨ j.toNat = 7 := by
-          have : (2 : UInt64).toNat = 2 := rfl
-          have := UInt64.le_iff_toNat_le.mp hj2
-          omega
-        rcases hCases with h | h | h | h | h | h
-        · rw [h]
-          exact hA2
-        · rw [h]
-          exact hA3
-        · rw [h]
-          exact hA4
-        · rw [h]
-          exact hA5
-        · rw [h]
-          exact hA6
-        · rw [h]
-          exact hA7)
+      (by rw [hLegNe0 1 (by decide) (by decide), h1N]
+          exact hL1Sl) hVer1 hInact2,
+      1_000_000 + 250_000, Kernels.satAdd64 (Kernels.satAdd64 0 900_000) 250_000,
+      sumPortfolioMmLoop_two_fwd
+        (by rw [hCtxFc.rl, hFL1Act]
+            decide)
+        (by rw [hCtxFc.rl, hFL1Side]
+            decide)
+        (by rw [hCtxFc.rl]
+            exact hL1Mm)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N, hL1Act]
+            decide)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N, hL1Side]
+            decide)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N]
+            exact hL1Mm1)
+        (by decide) hInact2,
+      sumPortfolioEqLoop_two_zeroPnl_fwd
+        (by rw [hCtxFc.rl, hFL1Act]
+            decide)
+        (by rw [hCtxFc.rl, hFL1Side]
+            decide)
+        (by rw [hCtxFc.rl]
+            exact hFL1Bk)
+        (by rw [hCtxFc.rl]
+            exact hL1Lk)
+        (by rw [hCtxFc.rl]
+            exact hFL1Pnl)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N, hL1Act]
+            decide)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N, hL1Side]
+            decide)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N]
+            exact hL1Bk)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N]
+            exact hL1Lk1)
+        (by rw [hLegNe0 1 (by decide) (by decide), h1N]
+            exact hL1Pnl1) hInact2,
+      by decide⟩
   have hNdF : ∀ i : Fin liq1MetasF.length, i.val < 9 → S.slots.nonDup i = true := by
     intro i hi
     have hCases : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 ∨ i.val = 3 ∨ i.val = 4 ∨
@@ -317,7 +364,7 @@ theorem liq1Cap_exec (S : LocalTxSetup liq1ChainCap liq1Metas [liqTakOwnK] (liqu
   let b := S.slots
   obtain ⟨hSzP, hPMag, hPDex, hAct0, hSide0, hMid0, hMkt0, hRaw0, hEk0, hPnl0,
     hH1Cap, hH1TotLk, hL1Lk, hL1Mm, hL1Im, hA1, hA2, hA3, hA4, hA5, hA6, hA7, _⟩ := liq1Cap_props
-  obtain ⟨hCL1Side, hCL1Mkt, hCL1Raw, hCL1Ek, hCL1Bk, hCL1Sl, hCL1Pnl, hDeb0⟩ := liq1CapL1_extra
+  obtain ⟨hCL1Act, hCL1Side, hCL1Mkt, hCL1Raw, hCL1Ek, hCL1Bk, hCL1Sl, hCL1Pnl, hDeb0⟩ := liq1CapL1_extra
   obtain ⟨hSzD, hSzM, _, hSzT, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     _, hTMag, hTDex, hTOwn, _, hTZero⟩ := liq1_data_props
   obtain ⟨_, hMMag, _, _, _, hMark, hMLast, _, hMImB, hMMmB, _, hMOiL, hMRawL, hMKL, _, hMMinMm⟩ :=
@@ -334,38 +381,64 @@ theorem liq1Cap_exec (S : LocalTxSetup liq1ChainCap liq1Metas [liqTakOwnK] (liqu
       sFc.readU64 (fc + FreshCtx.trailStartOff) = 0 →
       sFc.readU64 (fc + FreshCtx.trailCntOff) = 0 →
       sFc.readU64 (fc + 40) = b.slotPtr 1 →
-      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc := by
+      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc ∧
+      ∃ totMm portEq,
+        sumPortfolioMmLoop (b.dataPtr 2) 0 0 sFc = .ok totMm sFc ∧
+        sumPortfolioEqLoop (b.dataPtr 2) fc 2 0 0 sFc = .ok portEq sFc ∧
+        portEq < totMm := by
     intro sFc fc hCtxFc hFcNe hFc0 hFc1 hFc2 _ _ hArr0
     have hVer0 := liq_verify_leg0_fresh S (by decide) rfl rfl rfl rfl rfl hSzD hSzM hSzP hCtxFc
       hFc0 hFc1 hFc2 hArr0 hMMag hMark hMLast hMImB hMMmB hMMinMm hMOiL hMRawL hMKL
       hCL1Side hCL1Mkt hCL1Raw hCL1Ek hCL1Bk hL1Mm hL1Im (Or.inl ⟨rfl, rfl, rfl⟩)
-    exact freshLoop_one_fresh_fwd hFcNe
+    have hInact1 : ∀ j : UInt64, (1 : UInt64) ≤ j → j.toNat < 8 →
+        (Leg.read sFc (legPtrAt (b.dataPtr 2) j)).active = 0 := fun j hj1 hj8 => by
+      have hEq := wall_leg_ne0_eq hPf hPf.vp.1 hCtxFc.w j (UInt64.le_iff_toNat_le.mp hj1) hj8
+      have hRd := (legAt_eq_read_pre_gen b (i := ⟨2, by decide⟩) rfl hPf.vp hSzP hj8).symm
+      have hJ : UInt64.ofNat j.toNat = j := UInt64.ofNat_toNat
+      rw [hJ] at hRd
+      rw [hEq, hRd]
+      have h1 : 1 ≤ j.toNat := UInt64.le_iff_toNat_le.mp hj1
+      have hCases : j.toNat = 1 ∨ j.toNat = 2 ∨ j.toNat = 3 ∨ j.toNat = 4 ∨ j.toNat = 5 ∨
+          j.toNat = 6 ∨ j.toNat = 7 := by omega
+      rcases hCases with h | h | h | h | h | h | h
+      · rw [h]
+        exact hA1
+      · rw [h]
+        exact hA2
+      · rw [h]
+        exact hA3
+      · rw [h]
+        exact hA4
+      · rw [h]
+        exact hA5
+      · rw [h]
+        exact hA6
+      · rw [h]
+        exact hA7
+    refine ⟨freshLoop_one_fresh_fwd hFcNe
       (by rw [hCtxFc.rl]
           exact hCL1Sl)
-      (fun h => absurd h (by decide)) hVer0 (fun j hj1 hj8 => by
-        have hEq := wall_leg_ne0_eq hPf hPf.vp.1 hCtxFc.w j (UInt64.le_iff_toNat_le.mp hj1) hj8
-        have hRd := (legAt_eq_read_pre_gen b (i := ⟨2, by decide⟩) rfl hPf.vp hSzP hj8).symm
-        have hJ : UInt64.ofNat j.toNat = j := UInt64.ofNat_toNat
-        rw [hJ] at hRd
-        rw [hEq, hRd]
-        have h1 : 1 ≤ j.toNat := UInt64.le_iff_toNat_le.mp hj1
-        have hCases : j.toNat = 1 ∨ j.toNat = 2 ∨ j.toNat = 3 ∨ j.toNat = 4 ∨ j.toNat = 5 ∨
-            j.toNat = 6 ∨ j.toNat = 7 := by omega
-        rcases hCases with h | h | h | h | h | h | h
-        · rw [h]
-          exact hA1
-        · rw [h]
-          exact hA2
-        · rw [h]
-          exact hA3
-        · rw [h]
-          exact hA4
-        · rw [h]
-          exact hA5
-        · rw [h]
-          exact hA6
-        · rw [h]
-          exact hA7)
+      (fun h => absurd h (by decide)) hVer0 hInact1,
+      1_000_000, Kernels.satAdd64 0 100_000,
+      sumPortfolioMmLoop_one_fwd
+        (by rw [hCtxFc.rl, hCL1Act]
+            decide)
+        (by rw [hCtxFc.rl, hCL1Side]
+            decide)
+        (by rw [hCtxFc.rl]
+            exact hL1Mm) hInact1,
+      sumPortfolioEqLoop_one_zeroPnl_fwd
+        (by rw [hCtxFc.rl, hCL1Act]
+            decide)
+        (by rw [hCtxFc.rl, hCL1Side]
+            decide)
+        (by rw [hCtxFc.rl]
+            exact hCL1Bk)
+        (by rw [hCtxFc.rl]
+            exact hL1Lk)
+        (by rw [hCtxFc.rl]
+            exact hCL1Pnl) hInact1,
+      by decide⟩
   have hNdC : ∀ i : Fin liq1Metas.length, i.val < 9 → S.slots.nonDup i = true := by
     intro i _
     have hCases : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 ∨ i.val = 3 ∨ i.val = 4 ∨
@@ -436,24 +509,51 @@ theorem liq1Eq_exec (S : LocalTxSetup liq1ChainEq liq1Metas [liqTakOwnK] (liquid
       sFc.readU64 (fc + FreshCtx.trailStartOff) = 0 →
       sFc.readU64 (fc + FreshCtx.trailCntOff) = 0 →
       sFc.readU64 (fc + 40) = b.slotPtr 1 →
-      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc := by
+      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc ∧
+      ∃ totMm portEq,
+        sumPortfolioMmLoop (b.dataPtr 2) 0 0 sFc = .ok totMm sFc ∧
+        sumPortfolioEqLoop (b.dataPtr 2) fc 2 0 0 sFc = .ok portEq sFc ∧
+        portEq < totMm := by
     intro sFc fc hCtxFc hFcNe hFc0 hFc1 hFc2 _ _ hArr0
     have hVer0 := liq_verify_leg0_fresh S (by decide) rfl rfl rfl rfl rfl hSzD hSzM hSzP hCtxFc
       hFc0 hFc1 hFc2 hArr0 hMMag hMark hMLast hMImB hMMmB hMMinMm hMOiL hMRawL hMKL
       hL1Side hL1Mkt hL1Raw hL1Ek hL1Bk hL1Mm hL1Im (Or.inl ⟨rfl, rfl, rfl⟩)
-    exact freshLoop_one_fresh_fwd hFcNe
+    have hInact1 : ∀ j : UInt64, (1 : UInt64) ≤ j → j.toNat < 8 →
+        (Leg.read sFc (legPtrAt (b.dataPtr 2) j)).active = 0 := fun j hj1 hj8 => by
+      have hEq := wall_leg_ne0_eq hPf hPf.vp.1 hCtxFc.w j (UInt64.le_iff_toNat_le.mp hj1) hj8
+      have hRd := (legAt_eq_read_pre_gen b (i := ⟨2, by decide⟩) rfl hPf.vp hSzP hj8).symm
+      have hJ : UInt64.ofNat j.toNat = j := UInt64.ofNat_toNat
+      rw [hJ] at hRd
+      rw [hEq, hRd]
+      have h1 : 1 ≤ j.toNat := UInt64.le_iff_toNat_le.mp hj1
+      have hSub : j.toNat - 1 + 1 = j.toNat := by omega
+      rw [← hSub]
+      exact hVicTail ⟨j.toNat - 1, by omega⟩
+    have hL1Act : liq1L1.active = 1 := by decide +kernel
+    refine ⟨freshLoop_one_fresh_fwd hFcNe
       (by rw [hCtxFc.rl]
           exact hL1Sl)
-      (fun h => absurd h (by decide)) hVer0 (fun j hj1 hj8 => by
-        have hEq := wall_leg_ne0_eq hPf hPf.vp.1 hCtxFc.w j (UInt64.le_iff_toNat_le.mp hj1) hj8
-        have hRd := (legAt_eq_read_pre_gen b (i := ⟨2, by decide⟩) rfl hPf.vp hSzP hj8).symm
-        have hJ : UInt64.ofNat j.toNat = j := UInt64.ofNat_toNat
-        rw [hJ] at hRd
-        rw [hEq, hRd]
-        have h1 : 1 ≤ j.toNat := UInt64.le_iff_toNat_le.mp hj1
-        have hSub : j.toNat - 1 + 1 = j.toNat := by omega
-        rw [← hSub]
-        exact hVicTail ⟨j.toNat - 1, by omega⟩)
+      (fun h => absurd h (by decide)) hVer0 hInact1,
+      1_000_000, Kernels.satAdd64 0 900_000,
+      sumPortfolioMmLoop_one_fwd
+        (by rw [hCtxFc.rl, hL1Act]
+            decide)
+        (by rw [hCtxFc.rl, hL1Side]
+            decide)
+        (by rw [hCtxFc.rl]
+            exact hL1Mm) hInact1,
+      sumPortfolioEqLoop_one_zeroPnl_fwd
+        (by rw [hCtxFc.rl, hL1Act]
+            decide)
+        (by rw [hCtxFc.rl, hL1Side]
+            decide)
+        (by rw [hCtxFc.rl]
+            exact hL1Bk)
+        (by rw [hCtxFc.rl]
+            exact hL1Lk)
+        (by rw [hCtxFc.rl]
+            exact hL1Pnl) hInact1,
+      by decide⟩
   have hNdE : ∀ i : Fin liq1Metas.length, i.val < 9 → S.slots.nonDup i = true := by
     intro i _
     have hCases : i.val = 0 ∨ i.val = 1 ∨ i.val = 2 ∨ i.val = 3 ∨ i.val = 4 ∨

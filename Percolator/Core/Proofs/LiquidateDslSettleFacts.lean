@@ -113,6 +113,8 @@ private theorem settle_tail_facts {d m p : Ptr} (pf : PFrame d m p) {slotIdx cur
       Ctx s t d m p (legPtrAt p slotIdx) D' M' H' L' ∧
       M'.oiLong = M.oiLong ∧ M'.oiShort = M.oiShort ∧
       M'.rawBasisLong = M.rawBasisLong ∧ M'.rawBasisShort = M.rawBasisShort ∧
+      M'.status = M.status ∧ M'.lastOracleSlot = M.lastOracleSlot ∧ M'.maxStaleness = M.maxStaleness ∧
+      L'.active = L.active ∧ L'.market = L.market ∧ L'.bankruptMark = 0 ∧
       H'.capital.toNat + L'.lockedMm.toNat + L'.posPnl.toNat =
         H.capital.toNat + L.lockedMm.toNat + pp.toNat ∧
       L'.cachedMm.toNat = liqLegMmNat M L.side L.rawBasis ∧
@@ -133,15 +135,16 @@ private theorem settle_tail_facts {d m p : Ptr} (pf : PFrame d m p) {slotIdx cur
       M1.oiLong = M.oiLong ∧ M1.oiShort = M.oiShort ∧
       M1.rawBasisLong = M.rawBasisLong ∧ M1.rawBasisShort = M.rawBasisShort ∧
       M1.markPrice = M.markPrice ∧ M1.mmBps = M.mmBps ∧ M1.minMm = M.minMm ∧
+      M1.status = M.status ∧ M1.lastOracleSlot = M.lastOracleSlot ∧ M1.maxStaleness = M.maxStaleness ∧
       (H.capital = 0 ∧ pp = 0 → H1.capital = 0 ∧ pp' = 0) := by
     rcases hWin with ⟨rfl, c1⟩ | ⟨rfl, _, D1, M1, H1, c1, hCap1, _, _, _, hM1⟩
-    · exact ⟨D, M, H, c1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h0 => h0⟩
+    · exact ⟨D, M, H, c1, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h0 => h0⟩
     · rcases hM1 with ⟨_, _, rfl, _⟩ | ⟨_, rfl, _, _⟩
       · exact ⟨D1, _, H1, c1,
           by
             have h0 : (0 : UInt64).toNat = 0 := rfl
             omega,
-          rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun ⟨hC, hP⟩ =>
+          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun ⟨hC, hP⟩ =>
           ⟨UInt64.toNat_inj.mp (by
             rw [hCap1, hC, hP]
             rfl), rfl⟩⟩
@@ -149,11 +152,12 @@ private theorem settle_tail_facts {d m p : Ptr} (pf : PFrame d m p) {slotIdx cur
           by
             have h0 : (0 : UInt64).toNat = 0 := rfl
             omega,
-          rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun ⟨hC, hP⟩ =>
+          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun ⟨hC, hP⟩ =>
           ⟨UInt64.toNat_inj.mp (by
             rw [hCap1, hC, hP]
             rfl), rfl⟩⟩
-  obtain ⟨D1, M1, H1, c1, hCapPp, hOiL, hOiS, hRawL, hRawS, hMark, hMmBps, hMinMm, hZ1⟩ := hWinSum
+  obtain ⟨D1, M1, H1, c1, hCapPp, hOiL, hOiS, hRawL, hRawS, hMark, hMmBps, hMinMm,
+    hSt1, hSlot1, hStale1, hZ1⟩ := hWinSum
   have hWinBufIns : pp = 0 → M1.buffer = M.buffer ∧ M1.insurance = M.insurance := fun hP0 => by
     subst hP0
     have hEq : s1 = s := by
@@ -202,7 +206,7 @@ private theorem settle_tail_facts {d m p : Ptr} (pf : PFrame d m p) {slotIdx cur
       bankruptMark := 0, postOracle := (if (M1.lastOracleSlot == curSlot) = true then 1 else 0),
       lockedMm := (lockRebal L.lockedMm newMm H1.capital H1.totalLockedMm).1 },
     c2.trans c3,
-    hOiL, hOiS, hRawL, hRawS,
+    hOiL, hOiS, hRawL, hRawS, hSt1, hSlot1, hStale1, rfl, rfl, rfl,
     by
       dsimp only
       omega,
@@ -256,7 +260,13 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       liqSettledEquityMinNat M0 H0 L0 ≤
         (PortfolioHeader.read t p).capital.toNat +
         (Leg.read t (legPtrAt p slotIdx)).lockedMm.toNat +
-        (Leg.read t (legPtrAt p slotIdx)).posPnl.toNat) := by
+        (Leg.read t (legPtrAt p slotIdx)).posPnl.toNat ∧
+      (Market.read t m).status = M0.status ∧
+      (Market.read t m).lastOracleSlot = M0.lastOracleSlot ∧
+      (Market.read t m).maxStaleness = M0.maxStaleness ∧
+      (Leg.read t (legPtrAt p slotIdx)).active = L0.active ∧
+      (Leg.read t (legPtrAt p slotIdx)).market = L0.market ∧
+      (Leg.read t (legPtrAt p slotIdx)).bankruptMark = 0) := by
   have hi8 : slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hi
   have f := pf.leg hi8
   have hTOi :
@@ -373,7 +383,13 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
         (Leg.read t (legPtrAt p slotIdx)).lockedMm = 0 ∧
         (Leg.read t (legPtrAt p slotIdx)).posPnl = 0 ∧
         (Market.read t m).buffer = M1.buffer ∧
-        (Market.read t m).insurance = M1.insurance) := by
+        (Market.read t m).insurance = M1.insurance) ∧
+      ((Market.read t m).status = M1.status ∧
+       (Market.read t m).lastOracleSlot = M1.lastOracleSlot ∧
+       (Market.read t m).maxStaleness = M1.maxStaleness ∧
+       (Leg.read t (legPtrAt p slotIdx)).active = L1.active ∧
+       (Leg.read t (legPtrAt p slotIdx)).market = L1.market ∧
+       (Leg.read t (legPtrAt p slotIdx)).bankruptMark = 0) := by
     obtain ⟨_, sE, hSetE, hTail⟩ := (bind_ok_iff ..).mp hTail
     obtain ⟨rE, wE⟩ := Leg.read_after_set_entryK (legPtrAt p slotIdx) kS sA sE f.vl hSetE
     have cE : Ctx s sE d m p (legPtrAt p slotIdx) D1 M1 H1 { L1 with entryK := kS } :=
@@ -392,7 +408,8 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       obtain ⟨_, _, _, h3⟩ := (bind_ok_iff ..).mp h2
       exact ((pure_ok_iff ..).mp h3).1
     subst hSfEq
-    obtain ⟨D', M', H', L', cT, hOiLT, hOiST, hRawLT, hRawST, hSum, hMm, hZ⟩ :=
+    obtain ⟨D', M', H', L', cT, hOiLT, hOiST, hRawLT, hRawST,
+      hStT, hSlotT, hStaleT, hActT, hMktT, hBkT, hSum, hMm, hZ⟩ :=
       settle_tail_facts pf hi cE.rd cE.rm cE.rh cE.rl (hL1SR.1 ▸ hSide) (hL1SR.2 ▸ hRaw) hSpE hTail
     have cAll := cE.trans cT
     have hOiL1 : M1.oiLong = M0.oiLong := hOiLT.symm.trans ((congrArg Market.oiLong cAll.rm).symm.trans hTOi.1)
@@ -412,7 +429,10 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
         exact hSum,
       fun h0 => by
         rw [cAll.rh, cAll.rl, cAll.rm]
-        exact hZ h0⟩
+        exact hZ h0,
+      by
+        rw [cAll.rm, cAll.rl]
+        exact ⟨hStT, hSlotT, hStaleT, hActT, hMktT, hBkT⟩⟩
   by_cases hGain : kS > L0.entryK
   · simp only [hGain, ↓reduceIte] at hSet
     obtain ⟨rawG, sG1, hG1, hSet⟩ := (bind_ok_iff ..).mp hSet
@@ -430,7 +450,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       by
         rw [hSpG2]
         exact Nat.le_trans hStG1.1.2 hSp.2⟩
-    obtain ⟨hSf0, hOth, hMm, hSum, _⟩ := hFinishWith (cG1.trans cG2) ⟨rfl, rfl⟩ ⟨rfl, rfl, rfl⟩ hSpA hSet
+    obtain ⟨hSf0, hOth, hMm, hSum, _, hMeta⟩ := hFinishWith (cG1.trans cG2) ⟨rfl, rfl⟩ ⟨rfl, rfl, rfl⟩ hSpA hSet
     have hPpGe : L0.posPnl.toNat ≤ ppG.toNat := by
       rw [hPpG]
       have hLe : (satAddGain rawG L0.posPnl M0.totalPosPnl).toNat ≤ (0xFFFFFFFFFFFFFFFF - L0.posPnl).toNat := by
@@ -455,7 +475,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
           UInt64.not_lt.mpr (UInt64.le_of_lt (hKsEq ▸ hGain))
         simp only [hNotLt, ↓reduceIte]
         dsimp only [H0, L0] at hSum hPpGe
-        omega⟩
+        exact ⟨by omega, hMeta⟩⟩
   · simp only [hGain, ↓reduceIte] at hSet
     by_cases hLoss : L0.entryK > kS
     · simp only [hLoss, ↓reduceIte] at hSet
@@ -469,7 +489,9 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
       have hBufIns1 := settleFirewallLoss_buf_ins f hL2
       rw [cL1.rm, cL2.rm] at hBufIns1
       have hSpL2 : sL2.stackSp = sL1.stackSp := settleFirewallLoss_sp hL2
-      have hM1K : M1.markPrice = M0.markPrice ∧ M1.mmBps = M0.mmBps ∧ M1.minMm = M0.minMm := by
+      have hM1K : M1.markPrice = M0.markPrice ∧ M1.mmBps = M0.mmBps ∧ M1.minMm = M0.minMm ∧
+          M1.lastOracleSlot = M0.lastOracleSlot ∧ M1.maxStaleness = M0.maxStaleness ∧
+          (sf1 = 0 → M1.status = M0.status) := by
         have hRel := Percolator.Core.Kernels.Specs.settleFirewallLoss_mktRel f L0.posPnl loss ab
           sL1 sL2 (pp1, sf1) cL1.rd cL1.rm cL1.rh cL1.rl hL2
         rw [cL2.rm] at hRel
@@ -478,10 +500,15 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
           Percolator.Verify.TypedChainComposition.marketRules at hKeys
         exact ⟨congrArg (fun x => x.2.2.2.2.2.2.2.2.2.1) hKeys,
           congrArg (fun x => x.2.2.2.2.2.2.2.2.1.2.mmBps) hKeys,
-          congrArg (fun x => x.2.2.2.2.2.2.2.2.1.2.minMm) hKeys⟩
+          congrArg (fun x => x.2.2.2.2.2.2.2.2.1.2.minMm) hKeys,
+          congrArg (fun x => x.2.2.2.2.2.2.2.2.2.2.1) hKeys,
+          congrArg (fun x => x.2.2.2.2.2.2.2.2.1.2.maxStaleness) hKeys,
+          hRel.status⟩
       have hAfterSt : ∃ sA M2, Ctx s sA d m p (legPtrAt p slotIdx) D1 M2 H1 L1 ∧
           M2.markPrice = M0.markPrice ∧ M2.mmBps = M0.mmBps ∧ M2.minMm = M0.minMm ∧
           M2.buffer = M1.buffer ∧ M2.insurance = M1.insurance ∧
+          M2.lastOracleSlot = M0.lastOracleSlot ∧ M2.maxStaleness = M0.maxStaleness ∧
+          (sf1 = 0 → M2.status = M0.status) ∧
           StackRoom sA 64 ∧
           (do
             Leg.set_entryK (legPtrAt p slotIdx) kS
@@ -514,7 +541,8 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
               have cB3 := (cL1.trans cL2).wM f (by decide) (by decide) (by rw [rSt, cL2.rm]) wSt
               have hSp3 : sB3.stackSp = sL2.stackSp := storeU8_sp hB3
               exact ⟨sB3, { M1 with status := STATUS_WINDDOWN }, cB3,
-                hM1K.1, hM1K.2.1, hM1K.2.2, rfl, rfl,
+                hM1K.1, hM1K.2.1, hM1K.2.2.1, rfl, rfl, hM1K.2.2.2.1, hM1K.2.2.2.2.1,
+                fun h0 => absurd (h0 ▸ hSfPos) (by decide),
                 ⟨by
                   rw [hSp3]
                   exact hSp2Room.1,
@@ -523,13 +551,16 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
                   exact hSp2Room.2⟩,
                 hSet⟩
             · simp only [hBuf0] at hSet
-              exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2, rfl, rfl, hSp2Room, hSet⟩
+              exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2.1, rfl, rfl,
+                hM1K.2.2.2.1, hM1K.2.2.2.2.1, hM1K.2.2.2.2.2, hSp2Room, hSet⟩
           · simp only [hStAct, Bool.false_and] at hSet
-            exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2, rfl, rfl, hSp2Room, hSet⟩
+            exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2.1, rfl, rfl,
+              hM1K.2.2.2.1, hM1K.2.2.2.2.1, hM1K.2.2.2.2.2, hSp2Room, hSet⟩
         · simp only [hSfPos, ↓reduceIte] at hSet
-          exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2, rfl, rfl, hSp2Room, hSet⟩
-      obtain ⟨sA, M2, cA, hM21, hM22, hM23, hM2Buf, hM2Ins, hSpA, hTail⟩ := hAfterSt
-      obtain ⟨hSfEq, hOth, hMm, hSum, hZ⟩ := hFinishWith cA
+          exact ⟨sL2, M1, cL1.trans cL2, hM1K.1, hM1K.2.1, hM1K.2.2.1, rfl, rfl,
+            hM1K.2.2.2.1, hM1K.2.2.2.2.1, hM1K.2.2.2.2.2, hSp2Room, hSet⟩
+      obtain ⟨sA, M2, cA, hM21, hM22, hM23, hM2Buf, hM2Ins, hM2Slot, hM2Stale, hM2St, hSpA, hTail⟩ := hAfterSt
+      obtain ⟨hSfEq, hOth, hMm, hSum, hZ, hMeta⟩ := hFinishWith cA
         ⟨by rw [hL1Eq], by rw [hL1Eq]⟩ ⟨hM21, hM22, hM23⟩ hSpA hTail
       have hDenEq : (POS_SCALE * K_SCALE).toNat = POS_SCALE.toNat * K_SCALE.toNat := by decide
       have hLossMinEq : loss.toNat =
@@ -606,10 +637,13 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
             (Leg.read s (legPtrAt p slotIdx)).entryK := hKsEq ▸ hLoss
         simp only [hLtK, ↓reduceIte]
         rw [hSum, hSumLoss, ← hKsEq, hLossMinEq]
-        exact Nat.le_refl _
+        refine ⟨Nat.le_refl _, hMeta.1.trans (hM2St hSf1Zero), hMeta.2.1.trans hM2Slot,
+          hMeta.2.2.1.trans hM2Stale, ?_, ?_, hMeta.2.2.2.2.2⟩
+        · rw [hMeta.2.2.2.1, hL1Eq]
+        · rw [hMeta.2.2.2.2.1, hL1Eq]
     · simp only [hLoss, ↓reduceIte] at hSet
       have c0 : Ctx s s d m p (legPtrAt p slotIdx) D0 M0 H0 L0 := Ctx.init
-      obtain ⟨hSf0, hOth, hMm, hSum, _⟩ := hFinishWith c0 ⟨rfl, rfl⟩
+      obtain ⟨hSf0, hOth, hMm, hSum, _, hMeta⟩ := hFinishWith c0 ⟨rfl, rfl⟩
         ⟨rfl, rfl, rfl⟩ (hSp.mono (by omega)) hSet
       exact ⟨hOth, hMm, fun hPos => absurd (hSf0 ▸ hPos) (by decide),
         fun _ => ⟨hSf0, Nat.le_of_eq hSum.symm⟩,
@@ -620,7 +654,7 @@ theorem settleAndRefreshLeg_liq_facts {d m p : Ptr} (pf : PFrame d m p)
               (Leg.read s (legPtrAt p slotIdx)).entryK) :=
             hKsEq ▸ hLoss
           simp only [hNotLt, ↓reduceIte]
-          exact Nat.le_of_eq hSum.symm⟩
+          exact ⟨Nat.le_of_eq hSum.symm, hMeta⟩⟩
 
 end Percolator.Core.Proofs
 

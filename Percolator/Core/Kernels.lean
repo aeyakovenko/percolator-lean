@@ -415,6 +415,129 @@ decreasing_by
       UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
   omega
 
+/-- Saturating `UInt64` addition (clamps at `u64::MAX` on overflow). -/
+@[inline] def satAdd64 (a b : UInt64) : UInt64 :=
+  if a > 0xFFFFFFFFFFFFFFFF - b then 0xFFFFFFFFFFFFFFFF else a + b
+
+/-- Resolve and validate the live `Market` account matching `lp.market` from
+    `freshCtx = [progId, mktArr, nArr, trailStart, trailCnt]`. -/
+@[noinline] def resolveLegMkt (lp freshCtx : UInt64) : SolanaM UInt64 := do
+  let progId     ← FreshCtx.get_progId freshCtx
+  let mktArr     ← FreshCtx.get_mktArr freshCtx
+  let nArr       ← FreshCtx.get_nArr freshCtx
+  let trailStart ← FreshCtx.get_trailStart freshCtx
+  let trailCnt   ← FreshCtx.get_trailCnt freshCtx
+  let lpKey := lp + Leg.marketOff
+  let m1 ← if nArr > 0 then findMktInArrLoop mktArr lpKey 0 nArr else pure 0
+  let mFound ← if m1 != 0 then pure m1
+    else if trailCnt > 0 then findMktInTrailLoop trailStart lpKey trailCnt
+    else pure 0
+  SolanaM.require (mFound != 0) PErr.stalePortfolioLeg
+  requireKeyEq (AccountView.ownerPtr mFound) progId Err.illegalOwner
+  SolanaM.require ((← AccountView.dataLen mFound) == Market.size) Err.invalidAccountData
+  SolanaM.require ((← Market.get_magic (AccountView.dataPtr mFound)) == MAGIC_MARKET) PErr.invalidMagic
+  return mFound
+
+/-- Compute the credited (realizable / backed) portion of a leg's `posPnl` against its live `Market` `mData`:
+    - If `m.status == STATUS_ACTIVE` and oracle is fresh (`age <= m.maxStaleness`):
+      full `posPnl` (immune to attacker `P+` inflation via unrefreshed self-trade losers, while any
+      insolvent market can be flipped to `STATUS_WINDDOWN` via permissionless Mode 0 liquidation).
+    - Otherwise (`STATUS_WINDDOWN`, `STATUS_RESOLVED`, or stale oracle):
+      strictly haircutted to the market's currently backed pro-rata share
+      `floor(min(posPnl, P+_m) * min(R_m, P+_m) / P+_m)` (`0` when `P+_m == 0`). -/
+@[noinline] def creditedLegPnl (mData : Ptr) (posPnl curSlot : UInt64) : SolanaM UInt64 := do
+  if posPnl == 0 then return 0
+  let st ← Market.get_status mData
+  let lastOrac ← Market.get_lastOracleSlot mData
+  let maxStale ← Market.get_maxStaleness mData
+  let age := if curSlot >= lastOrac then curSlot - lastOrac else 0
+  if st == STATUS_ACTIVE && age <= maxStale then
+    return posPnl
+  let rPool ← Market.get_realizedPool mData
+  let totPnl ← Market.get_totalPosPnl mData
+  if totPnl == 0 then return 0
+  let cappedPnl := if posPnl < totPnl then posPnl else totPnl
+  if rPool >= totPnl then return cappedPnl
+  mulDiv64 cappedPnl rPool totPnl
+
+/-- Sum `cachedMm` across all active non-flat legs in `pflData` (pure read-only, exact checked sum). -/
+def sumPortfolioMmLoop (pflData idx acc : UInt64) : SolanaM UInt64 := do
+  if h : idx >= MAX_LEGS then
+    return acc
+  else
+    let lp := legPtrAt pflData idx
+    let act ← Leg.get_active lp
+    let acc' ←
+      if act != 0 then
+        let side ← Leg.get_side lp
+        if side != SIDE_FLAT then
+          checkedAdd64 acc (← Leg.get_cachedMm lp)
+        else pure acc
+      else pure acc
+    sumPortfolioMmLoop pflData (idx + 1) acc'
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by
+  have hlt : idx.toNat < MAX_LEGS.toNat := by
+    have : ¬ (idx >= MAX_LEGS) := h
+    exact Nat.lt_of_not_ge (fun hge => this (UInt64.le_iff_toNat_le.mpr hge))
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hmax : MAX_LEGS.toNat = 8 := rfl
+  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
+  change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
+  omega
+
+/-- Sum saturating portfolio equity starting from `acc` (`freeCap`), adding for each active leg:
+    - open non-bankrupt leg (`side != SIDE_FLAT ∧ bankruptMark == 0`): `lockedMm + creditedLegPnl`
+    - open bankrupt-probed leg (`side != SIDE_FLAT ∧ bankruptMark != 0`): `0`
+    - flat leg with pending gain (`side == SIDE_FLAT ∧ posPnl > 0`): `creditedLegPnl`. -/
+def sumPortfolioEqLoop (pflData freshCtx curSlot idx acc : UInt64) : SolanaM UInt64 := do
+  if h : idx >= MAX_LEGS then
+    return acc
+  else
+    let lp := legPtrAt pflData idx
+    let act ← Leg.get_active lp
+    let acc' ←
+      if act != 0 then
+        let side ← Leg.get_side lp
+        if side != SIDE_FLAT then
+          let bk ← Leg.get_bankruptMark lp
+          if bk == 0 then
+            let acc1 := satAdd64 acc (← Leg.get_lockedMm lp)
+            let pnl ← Leg.get_posPnl lp
+            if pnl > 0 then
+              let mFound ← resolveLegMkt lp freshCtx
+              let cPnl ← creditedLegPnl (AccountView.dataPtr mFound) pnl curSlot
+              pure (satAdd64 acc1 cPnl)
+            else pure acc1
+          else pure acc
+        else
+          let pnl ← Leg.get_posPnl lp
+          if pnl > 0 then
+            let mFound ← resolveLegMkt lp freshCtx
+            let cPnl ← creditedLegPnl (AccountView.dataPtr mFound) pnl curSlot
+            pure (satAdd64 acc cPnl)
+          else pure acc
+      else pure acc
+    sumPortfolioEqLoop pflData freshCtx curSlot (idx + 1) acc'
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by
+  have hlt : idx.toNat < MAX_LEGS.toNat := by
+    have : ¬ (idx >= MAX_LEGS) := h
+    exact Nat.lt_of_not_ge (fun hge => this (UInt64.le_iff_toNat_le.mpr hge))
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hmax : MAX_LEGS.toNat = 8 := rfl
+  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
+  change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
+  omega
+
 /-- Require all open legs to be fresh in `curSlot` (post-oracle verified via `freshCtx`),
     fully locked (`lockedMm >= cachedMm`), and total portfolio capital `>= totalIm`. -/
 def requirePortfolioIm (pflData freshCtx : Ptr) (curSlot : UInt64) : SolanaM Unit := do

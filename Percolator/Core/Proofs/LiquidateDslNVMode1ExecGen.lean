@@ -324,7 +324,7 @@ theorem liq1_full_arm_exec_gen {c : Chain} {ms : List TxAccMeta}
     (hH1Cap : (refHdr (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0).capital = 0)
     (hH1TotLk : (refHdr (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0).totalLockedMm = totLk0)
     (hL1Lk : (refLeg (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0 2).lockedMm = lk0)
-    (hL1Mm : (refLeg (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0 2).cachedMm = 1_000_000)
+    (_hL1Mm : (refLeg (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0 2).cachedMm = 1_000_000)
     (hL1Pnl : (refLeg (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0 2).posPnl = 0)
     (hFreshFn : ∀ {sFc : SvmState} {fc : Ptr},
       let b := S.slots
@@ -338,7 +338,11 @@ theorem liq1_full_arm_exec_gen {c : Chain} {ms : List TxAccMeta}
       sFc.readU64 (fc + FreshCtx.trailStartOff) = trailStart →
       sFc.readU64 (fc + FreshCtx.trailCntOff) = trailCnt →
       sFc.readU64 (fc + 40) = b.slotPtr 1 →
-      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc)
+      checkAllLegsFreshLoop (b.dataPtr 2) fc 2 0 false sFc = .ok () sFc ∧
+      ∃ totMm portEq,
+        sumPortfolioMmLoop (b.dataPtr 2) 0 0 sFc = .ok totMm sFc ∧
+        sumPortfolioEqLoop (b.dataPtr 2) fc 2 0 0 sFc = .ok portEq sFc ∧
+        portEq < totMm)
     (hFit3 : SyncFits (debitLeg
         { refLeg (PortfolioHeader.readBytes pAcct.data) (legAt pAcct.data 0) liq1M0 2 with
             lockedMm := lk0 - fee } 2_000_000) liq1M1
@@ -408,7 +412,8 @@ theorem liq1_full_arm_exec_gen {c : Chain} {ms : List TxAccMeta}
     liq1_pre_fresh_stage_gen pAcct S hLen hSpecsLen hSlot hNd hK0 hK1 hK2 hK3 hK4 hK5 hK6
       hW0 hW1 hW2 hD0 hM0 hP0 hA4 hA5 hPOwn hSzP hPMag hPDex hAct0 hSide0 hMid0 hMkt0 hRaw0
       hEk0 hPnl0 hNAccts hFit0
-  have hFreshVic := hFreshFn hCtxFc hFcNe hFc0 hFc1 hFc2 hFc3 hFc4 hArr0
+  obtain ⟨hFreshVic, totMm, portEq, hTotMm, hPortEq, hPortLt⟩ :=
+    hFreshFn hCtxFc hFcNe hFc0 hFc1 hFc2 hFc3 hFc4 hArr0
   obtain ⟨sF1, sF2, sF3, sF4, sFee, hF1, hF2, hF3, hF4, hDecF4, hBumpF4, hCpiRun,
     hDexFee, hMktFee, hPflFee, hLegFee, hHTFee, hLTFee, hTakLegs, hSpFee,
     hFc0Fee, hFc1Fee, hFc2Fee, _, _, hArr0Fee, hFeeMso⟩ :=
@@ -448,9 +453,6 @@ theorem liq1_full_arm_exec_gen {c : Chain} {ms : List TxAccMeta}
   have gLkS : Leg.get_lockedMm (legPtrAt fData 0) sSet = .ok lk0 sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).lockedMm sSet = _
     rw [hCtxSet.rl, hL1Lk]
-  have gMmS : Leg.get_cachedMm (legPtrAt fData 0) sSet = .ok 1_000_000 sSet := by
-    change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).cachedMm sSet = _
-    rw [hCtxSet.rl, hL1Mm]
   have gPnlS : Leg.get_posPnl (legPtrAt fData 0) sSet = .ok 0 sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).posPnl sSet = _
     rw [hCtxSet.rl, hL1Pnl]
@@ -492,15 +494,12 @@ theorem liq1_full_arm_exec_gen {c : Chain} {ms : List TxAccMeta}
   have hAdd1 : checkedAdd64 0 lk0 sFc = .ok lk0 sFc := by
     rcases hFeeCase with ⟨rfl, _⟩ | ⟨rfl, _⟩
     all_goals exact checkedAdd64_succeeds _ _ sFc (by decide)
-  have hAdd2 : checkedAdd64 lk0 0 sFc = .ok lk0 sFc := by
-    rcases hFeeCase with ⟨rfl, _⟩ | ⟨rfl, _⟩
-    all_goals exact checkedAdd64_succeeds _ _ sFc (by decide)
   exact handleLiquidateDsl_mode1_full_gen_fwd (hNAccts.imp (fun h => h) (fun h => ⟨h.1, h.2.2⟩))
     hFeeCase hUnp hNum hMode hReqQ hStDsl hCust hClk hOrac hFind0 hReqMkt gSide0 gRaw0 gOi0
-    hSet gCapS gLkS gMmS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hNext8 hAlloc40 hStore5 hFreshVic
-    hAdd1 hAdd2 gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4 hDecF4 hBumpF4 hCpiRun
-    hNext6Fee hNext7Fee hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn gOiFee hAlloc gTSide
-    hTSet hCr hImTak hDeb hFree
+    hSet gCapS gLkS gPnlS hAlloc8 hStoreMkt hNext6 hNext7 hNext8 hAlloc40 hStore5 hFreshVic
+    hAdd1 hTotMm hPortEq hPortLt gMarkF gEffF gNotF gFeeF gMaxF hF1 hF2 hF3 hF4 hDecF4 hBumpF4
+    hCpiRun hNext6Fee hNext7Fee hNd7 hNd8 hSig8 hWr7 hNe27 hOwnMag7 hTDex hTOwn gOiFee hAlloc
+    gTSide hTSet hCr hImTak hDeb hFree
 
 end Percolator.Core.Proofs
 

@@ -443,8 +443,12 @@ structure PreModeOut (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       (Leg.read sM (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl = 0 ∧
       rawClose = rawB) ∧
     (shortfall = 0 →
-      availCap.toNat + posPnl.toNat < liqLegMmNat m0 side rawB ∧
-      liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 side rawB)
+      let p0Data := (c.acctOrEmpty P.pfl.key).data
+      let totMm := liqLegMmNat m0 side rawB + liqOtherMmSumNat p0Data slotIdx.toNat
+      availCap.toNat + posPnl.toNat +
+        liqOtherLockSumNat p0Data slotIdx.toNat + liqOtherCredPnlSumNat c p0Data slotIdx.toNat < totMm ∧
+      liqSettledEquityMinNat m0 p0 l0 +
+        liqOtherLockSumNat p0Data slotIdx.toNat + liqOtherCredPnlSumNat c p0Data slotIdx.toNat < totMm)
   hTail :
     liqModeTail (P.b.slotPtr 0) (P.b.slotPtr 1) (P.b.slotPtr 2) (P.b.slotPtr 6)
       P.b.progIdPtr freshCtx (byteArrayRead ix 1) side (UInt64.ofNat ms.length)

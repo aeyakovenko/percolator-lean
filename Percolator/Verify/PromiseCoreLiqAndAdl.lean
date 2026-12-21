@@ -25,71 +25,98 @@ open Percolator.Verify.TypedAdlSafety (ceilDivN effQtyCeilNat marginReqN le_ceil
 
 /-! ## 1. Healthy positions are immune to liquidation (compiled `handleLiquidate`) -/
 
-/-- Equity of a leg as the liquidation handler computes it: free capital, the leg's own locked
-    margin, and its realized positive PnL. -/
+/-- Equity of a leg: free capital, the leg's own locked margin, and its positive PnL. -/
 def legEquity (h : PortfolioHeader) (l : Leg) : Nat := h.capital.toNat + l.lockedMm.toNat + l.posPnl.toNat
 
-/-- The guard of `handleLiquidate`: an uncovered shortfall, or equity below cached maintenance margin. -/
-def LiqGuard (shortfall : UInt64) (h : PortfolioHeader) (l : Leg) : Prop :=
-  0 < shortfall.toNat ∨ legEquity h l < l.cachedMm.toNat
+/-- The portfolio-level guard of `handleLiquidate`: an uncovered shortfall on the target leg, or
+    portfolio equity (`sumPortfolioEqLoop`) below total maintenance margin (`sumPortfolioMmLoop`). -/
+def LiqGuard (shortfall : UInt64) (pData fc slot : UInt64) (afterFresh : SvmState) (freeCap : UInt64) : Prop :=
+  0 < shortfall.toNat ∨
+    ∃ totMm portEq sEq,
+      sumPortfolioMmLoop pData 0 0 afterFresh = .ok totMm afterFresh ∧
+      sumPortfolioEqLoop pData fc slot 0 freeCap afterFresh = .ok portEq sEq ∧
+      portEq < totMm
 
-private theorem guardNat {sf a b c mm : UInt64} (h1 : a.toNat + b.toNat < 2 ^ 64)
-    (h2 : (a + b).toNat + c.toNat < 2 ^ 64) (g : sf > 0 ∨ a + b + c < mm) :
-    0 < sf.toNat ∨ a.toNat + b.toNat + c.toNat < mm.toNat := by
-  have e1 := (UInt64.toNat_add a b).trans (Nat.mod_eq_of_lt h1)
-  have e2 := (UInt64.toNat_add (a + b) c).trans (Nat.mod_eq_of_lt h2)
-  rcases g with hs | hlt
-  · exact Or.inl (UInt64.lt_iff_toNat_lt.mp hs)
-  · exact Or.inr (e1 ▸ e2 ▸ UInt64.lt_iff_toNat_lt.mp hlt)
-
-/-- The leg slot `handleLiquidate` selects: `findLegLoop` on the market's id (read at `parsed`) from slot `0`, found (`< MAX_LEGS`). -/
+/-- Leg slot selected by `handleLiquidate`: `findLegLoop` on the market id (read at `parsed`) from `0`, `< MAX_LEGS`. -/
 def Selected (mkt victim : AccountView) (parsed pre : SvmState) (i : UInt64) : Prop :=
   findLegLoop (AccountView.dataPtr victim) (parsed.readU64 (AccountView.dataPtr mkt + Market.marketIdOff)) 0 pre =
     .ok i pre ∧ i < MAX_LEGS
 
 /-- **Compiled.** Every successful `handleLiquidate` settles the leg its own `findLegLoop` SELECTED (`Selected`)
     on its own victim account at its own clock sample, with the bankruptcy flag `mode == 0` read from its own
-    instruction data, and then passes the guard on the settled state (read off `handleLiquidate_spec`). -/
+    instruction data, verifies freshness, and passes the portfolio-level guard (`LiqGuard`). -/
 theorem compiled_liquidate_passes_guard {input : Ptr} {s post : SvmState}
     (h : handleLiquidate input s = .ok () post) :
-    ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
-      (parsed pre settled : SvmState) (i slot shortfall : UInt64),
+    ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid trail : Ptr)
+      (parsed pre settled afterFresh : SvmState) (i slot shortfall trailCnt : UInt64),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed ∧
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre ∧ Selected mkt victim parsed pre i ∧
       settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
         i slot ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) pre = .ok shortfall settled ∧
-      LiqGuard shortfall (PortfolioHeader.read settled (AccountView.dataPtr victim))
-        (legAt settled (AccountView.dataPtr victim) i) := by
-  obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, pre, settled, _, slot, i, shortfall,
-    _, _, _, hParse, hClock, hFind, hLt, hSettle, _, _, hAdd, hAdd', hGuard, _⟩ := handleLiquidate_spec h
-  exact ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, pre, settled, i, slot, shortfall,
-    hParse, hClock, ⟨hFind, hLt⟩, hSettle, guardNat hAdd hAdd' hGuard⟩
+      liqTrail (parsed.readU64 input) (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) tokProg
+        (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) ∧
+      checkAllLegsFreshLoop (AccountView.dataPtr victim) (settled.stackSp - 8 - 40) slot 0 false
+        (liqFreshState settled mkt pid trail trailCnt) = .ok () afterFresh ∧
+      LiqGuard shortfall (AccountView.dataPtr victim) (settled.stackSp - 8 - 40) slot afterFresh
+        (PortfolioHeader.read settled (AccountView.dataPtr victim)).capital := by
+  obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, trail, parsed, pre, settled, afterFresh,
+    slot, i, shortfall, trailCnt, _, _, hParse, hClock, hFind, hLt, hSettle, hTrail, hFresh, _, hGuard, _⟩ :=
+    handleLiquidate_spec h
+  refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, trail, parsed, pre, settled, afterFresh,
+    i, slot, shortfall, trailCnt, hParse, hClock, ⟨hFind, hLt⟩, hSettle, hTrail, hFresh, ?_⟩
+  rcases hGuard with hSf | hPort
+  · exact Or.inl (UInt64.lt_iff_toNat_lt.mp hSf)
+  · exact Or.inr hPort
 
-/-- The guard is exactly the negation of health: no shortfall and equity covering maintenance. -/
-theorem liqGuard_iff_not_healthy (shortfall : UInt64) (h : PortfolioHeader) (l : Leg) :
-    LiqGuard shortfall h l ↔ ¬ (shortfall.toNat = 0 ∧ l.cachedMm.toNat ≤ legEquity h l) := by
+/-- The guard is violated whenever there is no shortfall and portfolio equity covers total maintenance margin. -/
+theorem liqGuard_iff_not_healthy (shortfall : UInt64) (pData fc slot : UInt64)
+    (afterFresh : SvmState) (freeCap : UInt64) :
+    LiqGuard shortfall pData fc slot afterFresh freeCap ↔
+      ¬ (shortfall.toNat = 0 ∧
+        ∀ totMm portEq sEq,
+          sumPortfolioMmLoop pData 0 0 afterFresh = .ok totMm afterFresh →
+          sumPortfolioEqLoop pData fc slot 0 freeCap afterFresh = .ok portEq sEq →
+          totMm ≤ portEq) := by
   unfold LiqGuard
-  omega
+  constructor
+  · rintro (hPos | ⟨totMm, portEq, sEq, hMm, hEq, hLt⟩) ⟨hSf0, hGe⟩
+    · omega
+    · exact UInt64.not_le.mpr hLt (hGe totMm portEq sEq hMm hEq)
+  · intro hNot
+    by_cases hSf0 : shortfall.toNat = 0
+    · right
+      exact Classical.byContradiction fun hNo =>
+        hNot ⟨hSf0, fun totMm portEq sEq hMm hEq =>
+          UInt64.not_lt.mp fun hLt => hNo ⟨totMm, portEq, sEq, hMm, hEq, hLt⟩⟩
+    · exact Or.inl (Nat.pos_of_ne_zero hSf0)
 
 /-- **Promise (compiled).** Take the accounts this very input parses to, the clock it samples, the ONE leg slot
     `i` its `findLegLoop` selects and the bankruptcy flag its instruction data encodes. If settling that leg
-    with that flag leaves it healthy (no shortfall and `equity ≥ mm`), `handleLiquidate` fails. Scope: only the
-    selected leg and flag are quantified, and "healthy" is the handler's per-leg post-settle test, nothing wider. -/
+    leaves no shortfall and portfolio equity (`sumPortfolioEqLoop`) covers total maintenance margin
+    (`sumPortfolioMmLoop`), `handleLiquidate` fails. -/
 theorem healthy_position_immune_to_liquidation {input : Ptr} {s : SvmState}
-    (healthy : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid : Ptr)
-      (parsed pre settled : SvmState) (i slot shortfall : UInt64),
+    (healthy : ∀ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice)
+      (pid trail : Ptr) (parsed pre settled afterFresh : SvmState) (i slot shortfall trailCnt : UInt64),
       LiquidateBaseAccs.unpack input s = .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed →
       Percolator.Core.Kernels.getClockSlot parsed = .ok slot pre → Selected mkt victim parsed pre i →
       settleAndRefreshLeg (AccountView.dataPtr dex) (AccountView.dataPtr mkt) (AccountView.dataPtr victim)
         i slot ((if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) == 0) pre = .ok shortfall settled →
-      shortfall.toNat = 0 ∧ (legAt settled (AccountView.dataPtr victim) i).cachedMm.toNat ≤
-        legEquity (PortfolioHeader.read settled (AccountView.dataPtr victim))
-          (legAt settled (AccountView.dataPtr victim) i))
+      liqTrail (parsed.readU64 input) (if slice.len > 1 then parsed.readU8 (slice.ptr + 1) else 0) tokProg
+        (liqArrState settled mkt) = .ok (trail, trailCnt) (liqArrState settled mkt) →
+      checkAllLegsFreshLoop (AccountView.dataPtr victim) (settled.stackSp - 8 - 40) slot 0 false
+        (liqFreshState settled mkt pid trail trailCnt) = .ok () afterFresh →
+      shortfall.toNat = 0 ∧
+      ∀ totMm portEq sEq,
+        sumPortfolioMmLoop (AccountView.dataPtr victim) 0 0 afterFresh = .ok totMm afterFresh →
+        sumPortfolioEqLoop (AccountView.dataPtr victim) (settled.stackSp - 8 - 40) slot 0
+          (PortfolioHeader.read settled (AccountView.dataPtr victim)).capital afterFresh = .ok portEq sEq →
+        totMm ≤ portEq)
     (post : SvmState) : handleLiquidate input s ≠ .ok () post := by
   intro run
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, hClock, hSel, hSettle, hGuard⟩ :=
-    compiled_liquidate_passes_guard run
-  exact (liqGuard_iff_not_healthy _ _ _).mp hGuard (healthy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hParse hClock hSel hSettle)
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, hClock, hSel, hSettle, hTrail,
+    hFresh, hGuard⟩ := compiled_liquidate_passes_guard run
+  exact (liqGuard_iff_not_healthy _ _ _ _ _ _).mp hGuard
+    (healthy _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hParse hClock hSel hSettle hTrail hFresh)
 
 /-! ## 2. The bad-debt waterfall conserves value -/
 

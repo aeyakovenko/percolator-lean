@@ -478,6 +478,87 @@ private theorem bind_swap_head {α β : Type} {m1 m2 : SolanaM α} {k : α → S
   obtain ⟨a, s1, h1, h2⟩ := (bind_ok_iff ..).mp h
   exact (bind_ok_iff ..).mpr ⟨a, s1, hSwap a s1 h1, h2⟩
 
+private theorem resolveLegMkt_pure_liq {lp freshCtx m : UInt64} {s s' : SvmState}
+    (h : resolveLegMkt lp freshCtx s = .ok m s') : s' = s := by
+  unfold resolveLegMkt at h
+  svm_symexec +split h using [findMktInArrLoop_pure, findMktInTrailLoop_readback]
+  all_goals first | exact hpost | (subst_vars
+                                   rfl)
+
+private theorem creditedLegPnl_step_liq {mData posPnl curSlot res : UInt64} {s s' : SvmState}
+    (hSp : StackRoom s 8) (h : creditedLegPnl mData posPnl curSlot s = .ok res s') :
+    StepOK s s' 8 ∧ RtMeta s s' := by
+  unfold creditedLegPnl at h
+  svm_symexec +split h
+  all_goals
+    subst_vars
+    first
+    | exact ⟨StepOK.refl _ 8, ⟨rfl, rfl, rfl, rfl⟩⟩
+    | exact ⟨(mulDiv64_step hSp ‹_›).2.2, mulDiv64_rt ‹_›⟩
+
+private theorem sumPortfolioEqLoop_step_liq (pflData freshCtx curSlot idx acc res : UInt64)
+    (s s' : SvmState) (hSp : StackRoom s (8 * (8 - idx.toNat)))
+    (h : sumPortfolioEqLoop pflData freshCtx curSlot idx acc s = .ok res s') :
+    StepOK s s' (8 * (8 - idx.toNat)) ∧ RtMeta s s' := by
+  unfold sumPortfolioEqLoop at h
+  by_cases hGe : idx ≥ MAX_LEGS
+  · rw [dite_eq_left hGe] at h
+    obtain ⟨_, hSt⟩ := (pure_ok_iff ..).mp h
+    rw [hSt]
+    exact ⟨StepOK.refl _ _, ⟨rfl, rfl, rfl, rfl⟩⟩
+  · rw [dite_eq_right hGe] at h
+    have hLt : idx.toNat < 8 := by
+      have h8 : MAX_LEGS.toNat = 8 := rfl
+      have : ¬ (MAX_LEGS.toNat ≤ idx.toNat) := fun hle => hGe (UInt64.le_iff_toNat_le.mpr hle)
+      omega
+    have hNext : (idx + 1).toNat = idx.toNat + 1 := by
+      have h1 : (1 : UInt64).toNat = 1 := rfl
+      rw [UInt64.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]
+    have hSp8 : StackRoom s 8 := hSp.mono (by omega)
+    svm_symexec +split h
+    · obtain ⟨mF, s2e, h2e, h⟩ := (bind_ok_iff ..).mp h
+      have hS2e := resolveLegMkt_pure_liq h2e
+      subst s2e
+      obtain ⟨cPnl, s2f, h2f, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨acc', s2g, h2g, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨_, hS2g⟩ := (pure_ok_iff ..).mp h2g
+      subst s2g
+      obtain ⟨hOkF, hRtF⟩ := creditedLegPnl_step_liq hSp8 h2f
+      have hSpNext : StackRoom s2f (8 * (8 - (idx + 1).toNat)) :=
+        ⟨by have := hOkF.1.1
+            have := hSp.1
+            omega, Nat.le_trans hOkF.1.2 hSp.2⟩
+      obtain ⟨hOkR, hRtR⟩ := sumPortfolioEqLoop_step_liq pflData freshCtx curSlot (idx + 1) _ res s2f s' hSpNext h
+      exact ⟨(hOkF.trans hOkR).mono (by omega), hRtF.trans hRtR⟩
+    · obtain ⟨hOkR, hRtR⟩ := sumPortfolioEqLoop_step_liq pflData freshCtx curSlot (idx + 1) _ res s s'
+        (hSp.mono (by omega)) h
+      exact ⟨hOkR.mono (by omega), hRtR⟩
+    · obtain ⟨hOkR, hRtR⟩ := sumPortfolioEqLoop_step_liq pflData freshCtx curSlot (idx + 1) _ res s s'
+        (hSp.mono (by omega)) h
+      exact ⟨hOkR.mono (by omega), hRtR⟩
+    · obtain ⟨mF, s2e, h2e, h⟩ := (bind_ok_iff ..).mp h
+      have hS2e := resolveLegMkt_pure_liq h2e
+      subst s2e
+      obtain ⟨cPnl, s2f, h2f, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨acc', s2g, h2g, h⟩ := (bind_ok_iff ..).mp h
+      obtain ⟨_, hS2g⟩ := (pure_ok_iff ..).mp h2g
+      subst s2g
+      obtain ⟨hOkF, hRtF⟩ := creditedLegPnl_step_liq hSp8 h2f
+      have hSpNext : StackRoom s2f (8 * (8 - (idx + 1).toNat)) :=
+        ⟨by have := hOkF.1.1
+            have := hSp.1
+            omega, Nat.le_trans hOkF.1.2 hSp.2⟩
+      obtain ⟨hOkR, hRtR⟩ := sumPortfolioEqLoop_step_liq pflData freshCtx curSlot (idx + 1) _ res s2f s' hSpNext h
+      exact ⟨(hOkF.trans hOkR).mono (by omega), hRtF.trans hRtR⟩
+    · obtain ⟨hOkR, hRtR⟩ := sumPortfolioEqLoop_step_liq pflData freshCtx curSlot (idx + 1) _ res s s'
+        (hSp.mono (by omega)) h
+      exact ⟨hOkR.mono (by omega), hRtR⟩
+    · obtain ⟨hOkR, hRtR⟩ := sumPortfolioEqLoop_step_liq pflData freshCtx curSlot (idx + 1) _ res s s'
+        (hSp.mono (by omega)) h
+      exact ⟨hOkR.mono (by omega), hRtR⟩
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by all_goals svm_u64_arith
+
 /-- **Opcode 12: the one symbolic execution, both modes.** A successful `handleLiquidate` gives the seven-slot
     bundle, `LiqEntry` and `LiqOut`: the typed state at the mode fork when the capped fee is zero, or at the fee
     transfer otherwise, each with what the mode fork does afterwards (`LiqTail`). -/
@@ -540,10 +621,9 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
   have s0 : STACK_MEM_HI.toNat - 40 ≤ clockPost.stackSp.toNat := cs.1
   have s3 : clockPost.stackSp.toNat ≤ STACK_MEM_HI.toNat := cs.2
   have up : settled.stackSp.toNat ≤ STACK_MEM_HI.toNat := by omega
-  svm_symexec run 5
+  svm_symexec run 4
   generalize hfc : settled.readU64 (pP + PortfolioHeader.capitalOff) = freeCap at run
   generalize hll : settled.readU64 (legPtrAt pP slotIdx + Leg.lockedMmOff) = lockV at run
-  generalize settled.readU64 (legPtrAt pP slotIdx + Leg.cachedMmOff) = legMm at run
   generalize settled.readU64 (legPtrAt pP slotIdx + Leg.posPnlOff) = posPnl at run
   generalize (if (decide (shortfall > 0) || freeCap == 0 && lockV == 0 || reqQty == 0 || decide (reqQty ≥ rawB)) =
     true then rawB else reqQty) = rawClose at run
@@ -566,10 +646,131 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
     have rt := (rt.trans rt8).trans (checkAllLegsFreshLoop_rt hLoop)
     have roomL : StackRoom sL 2000 := ⟨by omega, upL⟩
     clear hframe hstack
-    svm_symexec run 9 using [Percolator.Core.Kernels.sideEffQty]
+    obtain ⟨availCap, sAv, hAv, run⟩ := (bind_ok_iff ..).mp run
+    obtain ⟨hadd, hAvEq, _, hAvS⟩ := (checkedAdd64_ok_iff ..).mp hAv
+    subst sAv
+    subst hAvEq
+    have hPortStep : ∃ sH, StepOK sL sH 64 ∧ RtMeta sL sH ∧
+        (do
+          SolanaM.require (mode == 1 || decide (shortfall > 0)) PErr.invalidParams
+          let markP ← Market.get_markPrice mP
+          let closeEff ← sideEffQty mP side rawClose
+          let notional ← Math.mulDiv64Ceil closeEff markP POS_SCALE
+          let maxFee ← Math.mulDiv64 notional (← Market.get_liqFeeBps mP) BPS_DEN
+          let liqFee := if maxFee < freeCap + lockV then maxFee else freeCap + lockV
+          if rawB - rawClose > 0 then
+            let minMm ← Market.get_minMm mP
+            let mmBps ← Market.get_mmBps mP
+            let isLong := side == SIDE_LONG
+            let oiSide ← loadU64 mP (if isLong then Market.oiLongOff else Market.oiShortOff)
+            let rawSide ← loadU64 mP (if isLong then Market.rawBasisLongOff else Market.rawBasisShortOff)
+            let remEff ← effQtyCeil (rawB - rawClose) oiSide rawSide
+            let remCap ← legCloseCap (rawB - rawClose) oiSide rawSide
+            let remMm ← computeMarginWithAdlFloor remEff oiSide rawSide markP mmBps minMm
+            let postAvail := (freeCap + lockV) - liqFee
+            let postEq ← checkedAdd64 postAvail posPnl
+            SolanaM.require (remCap > 0 && remEff > 0 && postAvail > 0 && postEq >= remMm && remMm >= minMm)
+              PErr.invalidParams
+          if liqFee > 0 then
+            let feeFree := if liqFee < freeCap then liqFee else freeCap
+            let feeLock := liqFee - feeFree
+            if feeFree > 0 then PortfolioHeader.set_capital pP (freeCap - feeFree)
+            if feeLock > 0 then
+              Leg.set_lockedMm (legPtrAt pP slotIdx) (lockV - feeLock)
+              let _ ← PortfolioHeader.sub_totalLockedMm pP feeLock
+            let _ ← Dex.sub_totalCapital dP liqFee
+            let _ ← Dex.sub_vaultBalance dP liqFee
+            let dec ← Dex.get_decimals dP
+            let bump ← Dex.get_vaultBump dP
+            Percolator.Core.Impl.runLiqFeeCpi (b.slotPtr 0) (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 5)
+              (b.slotPtr 6) dec bump liqFee
+          if mode == 1 then
+            SolanaM.require (shortfall == 0) PErr.insufficientMargin
+            SolanaM.require (UInt64.ofNat metas.length >= 9) Err.notEnoughAccountKeys
+            let liqPfl ← AccountView.nextCursor (b.slotPtr 6)
+            let liqOwner ← AccountView.nextCursor liqPfl
+            AccountView.requireNonDup liqPfl PErr.aliasedAccounts
+            AccountView.requireNonDup liqOwner PErr.aliasedAccounts
+            AccountView.requireSigner liqOwner
+            AccountView.requireWritable liqPfl
+            requireKeyNe (AccountView.keyPtr (b.slotPtr 2)) (AccountView.keyPtr liqPfl) PErr.aliasedAccounts
+            checkOwnedMagic liqPfl b.progIdPtr PflOff.size MAGIC_PORTFOLIO PErr.invalidMagic
+            let lData := AccountView.dataPtr liqPfl
+            PortfolioHeader.require_dex lData (AccountView.keyPtr (b.slotPtr 0)) PErr.dexMismatch
+            PortfolioHeader.require_owner lData (AccountView.keyPtr liqOwner) PErr.ownerMismatch
+            let oiSide ← if side == SIDE_LONG then Market.get_oiLong mP else Market.get_oiShort mP
+            SolanaM.require (oiSide > 0) PErr.adlHaircutActive
+            let liqSlot ← findOrAllocLegSlot lData (AccountView.keyPtr (b.slotPtr 1)) mid
+            let liqSide ← Leg.get_side (legPtrAt lData liqSlot)
+            SolanaM.require (liqSide == SIDE_FLAT || liqSide == side) PErr.invalidSide
+            let _ ← settleAndRefreshLeg dP mP lData liqSlot slot false
+            creditLegRaw mP lData liqSlot side rawClose slot
+            requirePortfolioIm lData freshCtx slot
+          else
+            if (← Market.get_status mP) == STATUS_WINDDOWN then
+              if side == SIDE_LONG then
+                closeSingleLegSide mP Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
+              else
+                closeSingleLegSide mP Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true
+            else
+              let oiL ← Market.get_oiLong mP
+              let oiS ← Market.get_oiShort mP
+              let rL ← Market.get_rawBasisLong mP
+              let rS ← Market.get_rawBasisShort mP
+              let minOi := if oiL < oiS then oiL else oiS
+              let oiSide := if side == SIDE_LONG then oiL else oiS
+              let rawSide := if side == SIDE_LONG then rL else rS
+              let effProp ← proportionalOiForRawU64 rawClose oiSide rawSide
+              let eff := if effProp < minOi then effProp else minOi
+              let rL' ← checkedSub64 rL (if side == SIDE_LONG then rawClose else 0)
+              let rS' ← checkedSub64 rS (if side == SIDE_SHORT then rawClose else 0)
+              let remOi := minOi - eff
+              let sameSideRem := if side == SIDE_LONG then rL' else rS'
+              let belowFloor :=
+                (eff == minOi && sameSideRem > 0) ||
+                (eff < minOi &&
+                 ((rL' > 0 && (← deriveAdlU64 remOi rL') < ADL_MIN) ||
+                  (rS' > 0 && (← deriveAdlU64 remOi rS') < ADL_MIN)))
+              if belowFloor then
+                Market.set_status mP STATUS_WINDDOWN
+                if side == SIDE_LONG then
+                  closeSingleLegSide mP Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
+                else
+                  closeSingleLegSide mP Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true
+              else
+                let oiL' := oiL - eff
+                let oiS' := oiS - eff
+                SolanaM.require (oiL' <= rL' && oiS' <= rS') PErr.invalidParams
+                Market.set_oiLong mP oiL'
+                Market.set_oiShort mP oiS'
+                Market.set_rawBasisLong mP rL'
+                Market.set_rawBasisShort mP rS'
+                Market.set_adlLong mP (← deriveAdlU64 oiL' rL')
+                Market.set_adlShort mP (← deriveAdlU64 oiS' rS')
+          debitLegRaw mP pP slotIdx rawClose slot
+          freeLegIfEmpty pP slotIdx) sH = .ok () sPost := by
+      rcases ifRun run with ⟨_, run⟩ | ⟨_, run⟩
+      · peel run with totMm sMm hMm
+        have hSmm := sumPortfolioMmLoop_pure _ _ _ _ _ _ hMm
+        subst sMm
+        peel run with portEq sEq hEq
+        obtain ⟨hOkEq, hRtEq⟩ := sumPortfolioEqLoop_step_liq pP freshCtx slot 0 freeCap portEq sL sEq
+          (roomL.mono (by decide)) hEq
+        obtain ⟨_, run⟩ := bind_require_ok run
+        exact ⟨sEq, hOkEq, hRtEq, run⟩
+      · exact ⟨sL, StepOK.refl _ 64, ⟨rfl, rfl, rfl, rfl⟩, run⟩
+    obtain ⟨sH, k0, rt0, run⟩ := hPortStep
+    have c2 := c2.stackOnly f k0.2.1
+    have rt := rt.trans rt0
+    have upL : sH.stackSp.toNat ≤ STACK_MEM_HI.toNat := Nat.le_trans k0.1.2 upL
+    have roomL : StackRoom sH 1936 := ⟨by have := k0.1.1
+                                          have := roomL.1
+                                          omega, upL⟩
+    svm_symexec run 6 using [Percolator.Core.Kernels.sideEffQty]
     have hModeOrSf : mode = 1 ∨ shortfall > 0 := by assumption
     obtain ⟨closeEff, s1, hk, run⟩ := (bind_ok_iff ..).mp run
-    have k1 := (effQtyCeil_spec ⟨by omega, upL⟩ hk).2
+    have k1 := (effQtyCeil_spec ⟨by have := roomL.1
+                                    omega, upL⟩ hk).2
     have rt := rt.trans (effQtyCeil_rt hk)
     peel_step_rt notional, s2, k2, k1, roomL, rt, run, (fun r h => (mulDiv64Ceil_step r h).2.2), mulDiv64Ceil_rt
     svm_symexec run 1
@@ -644,7 +845,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
           have ⟨r3, r4⟩ := room
           exact fin c (dm0.trans (DM.ofRel relC rfl rfl (absurd · (by decide))
             fun _ hk => hk.imp_right (·.imp_right fun h => h.1))) ⟨by omega, by omega⟩ h
-    have hFee {sM : SvmState} (kM : StepOK sL sM 64) (rt : RtMeta (b.sPreCpi hCpi) sM)
+    have hFee {sM : SvmState} (kM : StepOK sH sM 64) (rt : RtMeta (b.sPreCpi hCpi) sM)
         (run : K () sM = .ok () sPost) : LiqOut b (mode == 1) hCpi sPost := by
       subst hK
       have c := c2.stackOnly f kM.2.1

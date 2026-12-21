@@ -314,16 +314,12 @@ private theorem liqF4_exec
     have gLkS : Leg.get_lockedMm (legPtrAt fData 0) sSet = .ok 0 sSet := by
       change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).lockedMm sSet = _
       rw [hCtxSet.rl, hL1Lk]
-    have gMmS : Leg.get_cachedMm (legPtrAt fData 0) sSet = .ok 750_000 sSet := by
-      change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).cachedMm sSet = _
-      rw [hCtxSet.rl, hL1CMm]
     have gPnlS : Leg.get_posPnl (legPtrAt fData 0) sSet = .ok 0 sSet := by
       change SvmStep.ok (Leg.read sSet (legPtrAt fData 0)).posPnl sSet = _
       rw [hCtxSet.rl]
       exact congrArg (SvmStep.ok · sSet) (by decide +kernel : liqF4L1.posPnl = 0)
     apply nStepOk gCapS
     apply nStepOk gLkS
-    apply nStepOk gMmS
     apply nStepOk gPnlS
     apply nStepOk hAlloc8
     apply nStepOk hStMkt
@@ -340,8 +336,7 @@ private theorem liqF4_exec
     rw [hW5]
     apply nStepOk hFresh
     apply nStepOk (checkedAdd64_succeeds 0 0 sFc (by decide))
-    apply nStepOk (checkedAdd64_succeeds 0 0 sFc (by decide))
-    apply nStepOk (require_succeeds _ _ sFc (by decide))
+    rw [ite_eq_right (by decide)]
     apply nStepOk (require_succeeds _ _ sFc (by decide))
     have hRC : decide ((150_000 : UInt64) > 0) = true := by decide
     simp only [hRC, Bool.true_or, ↓reduceIte]

@@ -363,7 +363,6 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
       (do
         let freeCap ← PortfolioHeader.get_capital victim.dataPtr
         let legLock ← Leg.get_lockedMm lp
-        let legMm ← Leg.get_cachedMm lp
         let posPnl ← Leg.get_posPnl lp
         let rawClose :=
           if shortfall > 0 || (freeCap == 0 && legLock == 0) || reqQty == 0 || reqQty >= rawB then rawB
@@ -390,8 +389,10 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
         storeU64 freshCtx 32 trailCnt
         checkAllLegsFreshLoop victim.dataPtr freshCtx slot 0 false
         let availCap ← checkedAdd64 freeCap legLock
-        let eq ← checkedAdd64 availCap posPnl
-        SolanaM.require (shortfall > 0 || eq < legMm) PErr.positionHealthy
+        if shortfall == 0 then
+          let totMm ← sumPortfolioMmLoop victim.dataPtr 0 0
+          let portEq ← sumPortfolioEqLoop victim.dataPtr freshCtx slot 0 freeCap
+          SolanaM.require (portEq < totMm) PErr.positionHealthy
         SolanaM.require (mode == 1 || shortfall > 0) PErr.invalidParams
         let markP ← Market.get_markPrice mkt.dataPtr
         let closeEff ← sideEffQty mkt.dataPtr side rawClose
@@ -507,6 +508,19 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
   exact ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, _, settled, slot, _, shortfall,
     hParse, hClock, hfindLegLoop, by assumption, hSettle, h⟩
 
+theorem sumPortfolioMmLoop_pure (pflData idx acc : UInt64) :
+    PureM (sumPortfolioMmLoop pflData idx acc) := by
+  intro s r t h
+  unfold sumPortfolioMmLoop at h
+  by_cases hGe : idx ≥ MAX_LEGS
+  · rw [dite_eq_left hGe] at h
+    exact (pure_ok_iff ..).mp h |>.2
+  · rw [dite_eq_right hGe] at h
+    svm_symexec +split h
+    all_goals exact sumPortfolioMmLoop_pure pflData (idx + 1) _ s r t h
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by all_goals svm_u64_arith
+
 theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquidate input s = .ok () post) :
     ∃ (dex mkt victim liqTok mint vault tokProg : AccountView) (slice : LeanSVM.ByteSlice) (pid trail : Ptr)
     (parsed clockPost settled afterFresh : SvmState) (slot i shortfall trailCnt maxFee fee : UInt64),
@@ -520,10 +534,13 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     checkAllLegsFreshLoop victim.dataPtr (settled.stackSp - 8 - 40) slot 0 false
       (liqFreshState settled mkt pid trail trailCnt) = .ok () afterFresh ∧
     (PortfolioHeader.read settled victim.dataPtr).capital.toNat + (legAt settled victim.dataPtr i).lockedMm.toNat <
-      2 ^ 64 ∧ ((PortfolioHeader.read settled victim.dataPtr).capital +
-      (legAt settled victim.dataPtr i).lockedMm).toNat + (legAt settled victim.dataPtr i).posPnl.toNat < 2 ^ 64 ∧
-    (shortfall > 0 ∨ (PortfolioHeader.read settled victim.dataPtr).capital + (legAt settled victim.dataPtr i).lockedMm +
-      (legAt settled victim.dataPtr i).posPnl < (legAt settled victim.dataPtr i).cachedMm) ∧
+      2 ^ 64 ∧
+    (shortfall > 0 ∨
+      ∃ totMm portEq sEq,
+        sumPortfolioMmLoop victim.dataPtr 0 0 afterFresh = .ok totMm afterFresh ∧
+        sumPortfolioEqLoop victim.dataPtr (settled.stackSp - 8 - 40) slot 0
+          (PortfolioHeader.read settled victim.dataPtr).capital afterFresh = .ok portEq sEq ∧
+        portEq < totMm) ∧
     fee.toNat = liquidationFee maxFee.toNat (PortfolioHeader.read settled victim.dataPtr).capital.toNat
       (legAt settled victim.dataPtr i).lockedMm.toNat ∧ LiquidationFeeTransfer dex liqTok mint vault tokProg fee := by
   obtain ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, parsed, clockPost, settled, slot, slotIdx,
@@ -534,32 +551,67 @@ theorem handleLiquidate_spec {input : Ptr} {s post : SvmState} (h : handleLiquid
     subst_vars
     simp only [ta_k, UInt64.add_zero] at *
     peel h with _ afterFresh hFresh
-    svm_symexec h using [Percolator.Core.Kernels.sideEffQty]
-    iterate 3 skipStep h
-    peel h with maxFee s3 hM
-    refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, clockPost, settled, afterFresh,
-      slot, slotIdx, shortfall, _, maxFee, _, hParse, hClock, hfindLegLoop, hSlotLt, hSettle, ?_, hFresh, hadd,
-      hadd_1, by assumption, ta_fee hadd, ?_⟩
-    · simp [liqTrail, liqArrState, Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, Pure.pure, *]
-    rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-    all_goals
-      first
-      | svm_symexec h
-        iterate 3 skipStep h
-        svm_symexec h
-      | skip
-    all_goals
-      rcases ifRun h with ⟨_, h⟩ | ⟨hz, -⟩
-      · rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-        case' inl => skipStep h
-        all_goals
-          rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
-          case' inl => iterate 2 skipStep h
+    svm_symexec h
+    rcases ifRun h with ⟨_, h⟩ | ⟨hSfNe, h⟩
+    · peel h with totMm sMm hMm
+      have hSmm := sumPortfolioMmLoop_pure _ _ _ _ _ _ hMm
+      subst sMm
+      peel h with portEq sEq hEq
+      obtain ⟨hLt, h⟩ := bind_require_ok h
+      svm_symexec h using [Percolator.Core.Kernels.sideEffQty]
+      iterate 3 skipStep h
+      peel h with maxFee s3 hM
+      refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, clockPost, settled, afterFresh,
+        slot, slotIdx, shortfall, _, maxFee, _, hParse, hClock, hfindLegLoop, hSlotLt, hSettle, ?_, hFresh, hadd,
+        Or.inr ⟨totMm, portEq, sEq, hMm, hEq, of_decide_eq_true hLt⟩, ta_fee hadd, ?_⟩
+      · simp [liqTrail, liqArrState, Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, Pure.pure, *]
+      rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+      all_goals
+        first
+        | svm_symexec h
+          iterate 3 skipStep h
+          svm_symexec h
+        | skip
+      all_goals
+        rcases ifRun h with ⟨_, h⟩ | ⟨hz, -⟩
+        · rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+          case' inl => skipStep h
           all_goals
-            iterate 4 skipStep h
-            obtain ⟨_, hX⟩ := ta_runFee h
-            exact Or.inr ⟨_, _, _, _, hX⟩
-      · exact Or.inl (Percolator.Core.Kernels.Specs.u64_eq_zero_of_not_pos hz)
+            rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+            case' inl => iterate 2 skipStep h
+            all_goals
+              iterate 4 skipStep h
+              obtain ⟨_, hX⟩ := ta_runFee h
+              exact Or.inr ⟨_, _, _, _, hX⟩
+        · exact Or.inl (Percolator.Core.Kernels.Specs.u64_eq_zero_of_not_pos hz)
+    · have hSfPos : shortfall > 0 := UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun hz =>
+        hSfNe (beq_iff_eq.mpr (UInt64.toNat_inj.mp hz)))
+      svm_symexec h using [Percolator.Core.Kernels.sideEffQty]
+      iterate 3 skipStep h
+      peel h with maxFee s3 hM
+      refine ⟨dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid, _, parsed, clockPost, settled, afterFresh,
+        slot, slotIdx, shortfall, _, maxFee, _, hParse, hClock, hfindLegLoop, hSlotLt, hSettle, ?_, hFresh, hadd,
+        Or.inl hSfPos, ta_fee hadd, ?_⟩
+      · simp [liqTrail, liqArrState, Bind.bind, SolanaM.bind, SolanaM.require, SolanaM.pure, Pure.pure, *]
+      rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+      all_goals
+        first
+        | svm_symexec h
+          iterate 3 skipStep h
+          svm_symexec h
+        | skip
+      all_goals
+        rcases ifRun h with ⟨_, h⟩ | ⟨hz, -⟩
+        · rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+          case' inl => skipStep h
+          all_goals
+            rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+            case' inl => iterate 2 skipStep h
+            all_goals
+              iterate 4 skipStep h
+              obtain ⟨_, hX⟩ := ta_runFee h
+              exact Or.inr ⟨_, _, _, _, hX⟩
+        · exact Or.inl (Percolator.Core.Kernels.Specs.u64_eq_zero_of_not_pos hz)
 def resolvedPayout (market : Market) (leg : Leg) : Nat :=
   leg.posPnl.toNat * market.resolvedNum.toNat / market.resolvedDen.toNat
 open Percolator.Core.Kernels.Specs (PFrame Ctx freeLegIfEmpty_spec u64_add_toNat u64_eq_zero_of_not_pos) in

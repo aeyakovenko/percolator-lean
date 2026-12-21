@@ -1,4 +1,6 @@
 import Percolator.Core.Proofs.LiquidateDslNVSettle
+import Percolator.Core.Proofs.LiquidateDslNVPortFwd
+import Percolator.Core.Proofs.LiquidateDslNVRejCross
 
 namespace Percolator.Core.Proofs
 
@@ -242,8 +244,10 @@ private theorem liq1_dispatch_to_fresh {c : Chain} {pAcct : ChainAcct}
       checkAllLegsFreshLoop (S.slots.dataPtr 2) fc 2 0 false sFc = .err e sFc ∨
       (checkAllLegsFreshLoop (S.slots.dataPtr 2) fc 2 0 false sFc = .ok () sFc ∧
         checkedAdd64 0 lk sFc = .ok lk sFc ∧
-        checkedAdd64 lk 0 sFc = .ok lk sFc ∧
-        SolanaM.require (0 > 0 || lk < 1_000_000) PErr.positionHealthy sFc = .err e sFc)) :
+        ∃ totMm portEq,
+          sumPortfolioMmLoop (S.slots.dataPtr 2) 0 0 sFc = .ok totMm sFc ∧
+          sumPortfolioEqLoop (S.slots.dataPtr 2) fc 2 0 0 sFc = .ok portEq sFc ∧
+          SolanaM.require (portEq < totMm) PErr.positionHealthy sFc = .err e sFc)) :
     ∃ s', Percolator.Core.dispatch ACC_MEM_LO
       (serializeTx c liq1Metas [liqTakOwnK] (liquidateIx 1 0) liqPid) = .err e s' := by
   let b := S.slots
@@ -289,9 +293,6 @@ private theorem liq1_dispatch_to_fresh {c : Chain} {pAcct : ChainAcct}
   have gLkSet : Leg.get_lockedMm (legPtrAt (b.dataPtr 2) 0) sSet = .ok lk sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt (b.dataPtr 2) 0)).lockedMm sSet = _
     rw [hCtxSet.rl, hLk1]
-  have gMmSet : Leg.get_cachedMm (legPtrAt (b.dataPtr 2) 0) sSet = .ok 1_000_000 sSet := by
-    change SvmStep.ok (Leg.read sSet (legPtrAt (b.dataPtr 2) 0)).cachedMm sSet = _
-    rw [hCtxSet.rl, hMm1]
   have gPnlSet : Leg.get_posPnl (legPtrAt (b.dataPtr 2) 0) sSet = .ok 0 sSet := by
     change SvmStep.ok (Leg.read sSet (legPtrAt (b.dataPtr 2) 0)).posPnl sSet = _
     rw [hCtxSet.rl, hL1Props.2.2.2.2.2]
@@ -319,7 +320,6 @@ private theorem liq1_dispatch_to_fresh {c : Chain} {pAcct : ChainAcct}
   apply nStepErr hSettle
   apply nStepErr gCapSet
   apply nStepErr gLkSet
-  apply nStepErr gMmSet
   apply nStepErr gPnlSet
   apply nStepErr hAl1
   apply nStepErr hStMkt
@@ -333,11 +333,13 @@ private theorem liq1_dispatch_to_fresh {c : Chain} {pAcct : ChainAcct}
   dsimp (config := { zeta := false }) only
   apply nStepErr hAl2
   rw [hBindFc]
-  rcases hTailErr with hFErr | ⟨hFOk, hA1, hA2, hReqErr⟩
+  rcases hTailErr with hFErr | ⟨hFOk, hA1, totMm, portEq, hMmOk, hEqOk, hReqErr⟩
   · exact nBindErrLeft hFErr
   · apply nStepErr hFOk
     apply nStepErr hA1
-    apply nStepErr hA2
+    rw [ite_eq_left (by decide)]
+    apply nStepErr hMmOk
+    apply nStepErr hEqOk
     exact nBindErrLeft hReqErr
 
 private theorem liqStaleLeg_err :
@@ -396,46 +398,83 @@ private theorem liqHlth_err :
     hAct0 hSide0 hMid0 hMkt0 hRaw0 hEk0 hPnl0 (by decide +kernel) liqHlth_sf0 hCap1 hLk1 hMm1 hIm1
     PErr.positionHealthy
   intro fc sFc hFcNe0 hCtxFc hVer0 hOtherFc
+  have hInact1 : ∀ j : UInt64, (1 : UInt64) ≤ j → j.toNat < 8 →
+      (Leg.read sFc (legPtrAt (liqHlth_setup.slots.dataPtr 2) j)).active = 0 := fun j hj1 hj8 => by
+    have hjEq : j = UInt64.ofNat j.toNat := UInt64.ofNat_toNat.symm
+    rw [hjEq, hOtherFc j.toNat (UInt64.le_iff_toNat_le.mp hj1) hj8]
+    match hN : j.toNat with
+    | 1 => exact hA1
+    | 2 => exact hA2
+    | 3 => exact hA3
+    | 4 => exact hA4
+    | 5 => exact hA5
+    | 6 => exact hA6
+    | 7 => exact hA7
+    | _ + 8 => omega
+    | 0 =>
+      have : (1 : UInt64).toNat = 1 := rfl
+      have := UInt64.le_iff_toNat_le.mp hj1
+      omega
   have hFreshOk : checkAllLegsFreshLoop (liqHlth_setup.slots.dataPtr 2) fc 2 0 false sFc =
       .ok () sFc :=
     freshLoop_one_fresh_fwd hFcNe0 (by
       rw [hCtxFc.rl]
-      rfl) (fun h => Bool.noConfusion h) hVer0
-      (by
-        intro j hj1 hj8
-        have hjEq : j = UInt64.ofNat j.toNat := UInt64.ofNat_toNat.symm
-        rw [hjEq, hOtherFc j.toNat (UInt64.le_iff_toNat_le.mp hj1) hj8]
-        match hN : j.toNat with
-        | 1 => exact hA1
-        | 2 => exact hA2
-        | 3 => exact hA3
-        | 4 => exact hA4
-        | 5 => exact hA5
-        | 6 => exact hA6
-        | 7 => exact hA7
-        | _ + 8 => omega
-        | 0 =>
-          have : (1 : UInt64).toNat = 1 := rfl
-          have := UInt64.le_iff_toNat_le.mp hj1
-          omega)
+      rfl) (fun h => Bool.noConfusion h) hVer0 hInact1
+  have hL0Act : (refLeg (PortfolioHeader.readBytes liqHlthPflAcct.data)
+      (legAt liqHlthPflAcct.data 0) liq1M0 2).active = 1 := by decide +kernel
+  have hL0Bk : (refLeg (PortfolioHeader.readBytes liqHlthPflAcct.data)
+      (legAt liqHlthPflAcct.data 0) liq1M0 2).bankruptMark = 0 := by decide +kernel
+  have hPflEq : liqHlthChain.acctOrEmpty liqPflK = liqHlthPflAcct := rfl
+  have hTotMm : sumPortfolioMmLoop (liqHlth_setup.slots.dataPtr 2) 0 0 sFc = .ok 1_000_000 sFc :=
+    sumPortfolioMmLoop_one_fwd
+      (by rw [hCtxFc.rl, hPflEq, hL0Act]
+          decide)
+      (by rw [hCtxFc.rl, hPflEq]
+          change (legAt liqHlthPflAcct.data 0).side ≠ SIDE_FLAT
+          rw [hSide0]
+          decide)
+      (by rw [hCtxFc.rl, hPflEq]
+          exact hMm1) hInact1
+  have hPortEq : sumPortfolioEqLoop (liqHlth_setup.slots.dataPtr 2) fc 2 0 0 sFc =
+      .ok 1_000_000 sFc := by
+    have hS := sumPortfolioEqLoop_one_zeroPnl_fwd
+      (p := liqHlth_setup.slots.dataPtr 2) (fc := fc) (curSlot := 2) (acc := 0) (lk0 := 1_000_000) (s := sFc)
+      (by rw [hCtxFc.rl, hPflEq, hL0Act]
+          decide)
+      (by rw [hCtxFc.rl, hPflEq]
+          change (legAt liqHlthPflAcct.data 0).side ≠ SIDE_FLAT
+          rw [hSide0]
+          decide)
+      (by rw [hCtxFc.rl, hPflEq]
+          exact hL0Bk)
+      (by rw [hCtxFc.rl, hPflEq]
+          exact hLk1)
+      (by rw [hCtxFc.rl, hPflEq]
+          exact hPnl0) hInact1
+    have hSat : Kernels.satAdd64 0 1_000_000 = 1_000_000 := by decide
+    rw [hSat] at hS
+    exact hS
   exact .inr ⟨hFreshOk,
     checkedAdd64_succeeds 0 1_000_000 sFc (by decide),
-    checkedAdd64_succeeds 1_000_000 0 sFc (by decide), rfl⟩
+    1_000_000, 1_000_000, hTotMm, hPortEq, rfl⟩
 
 theorem liquidateRejectsHealthyOrStaleNV_proved : LiquidateRejectsHealthyOrStaleNV := by
   obtain ⟨_, hE1⟩ := liqOrac_err
   obtain ⟨_, hE2⟩ := liqStaleLeg_err
   obtain ⟨_, hE3⟩ := liqHlth_err
+  obtain ⟨_, hE4⟩ := liqCross_err
   obtain ⟨hCode1, hOk1, hAc1⟩ := err_dispatch_props (by decide) hE1
   obtain ⟨hCode2, hOk2, hAc2⟩ := err_dispatch_props (by decide) hE2
   obtain ⟨hCode3, hOk3, hAc3⟩ := err_dispatch_props (by decide) hE3
+  obtain ⟨hCode4, hOk4, hAc4⟩ := err_dispatch_props (by decide) hE4
   obtain ⟨_, _, _, _, _, _, hLast, hStale, _⟩ := liq1_mkt_props
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, hAct1, _, hSlot1⟩ := liqStaleLeg_props
-  refine ⟨liqOracChain, liqStaleLegChain, liqHlthChain, liqPid, liqDexK, liqMktK, liqPflK,
-    liqDestK, liqMintK, liqVaultK, liqTakPflK, liqTakOwnK,
+  refine ⟨liqOracChain, liqStaleLegChain, liqHlthChain, liqCrossChain, liqPid, liqDexK, liqMktK,
+    liqMkt2K, liqPflK, liqDestK, liqMintK, liqVaultK, liqTakPflK, liqTakOwnK,
     liqOrac_setup.slots.hB, ?_, hCode1, hOk1, hAc1,
     liqStaleLeg_setup.slots.hB, ?_, ?_, hCode2, hOk2, hAc2,
-    liqHlth_setup.slots.hB, hCode3, hOk3, hAc3⟩
+    liqHlth_setup.slots.hB, hCode3, hOk3, hAc3,
+    liqCross_setup.slots.hB, ?_, ?_, ?_, ?_, hCode4, hOk4, hAc4⟩
   · have hM : liqOracChain.acctOrEmpty liqMktK = mkLiq1MktAcct := rfl
     rw [hM, hLast, hStale]
     decide
@@ -445,6 +484,17 @@ theorem liquidateRejectsHealthyOrStaleNV_proved : LiquidateRejectsHealthyOrStale
   · have hP : liqStaleLegChain.acctOrEmpty liqPflK = liqStaleLegPflAcct := rfl
     rw [hP, hSlot1]
     decide
+  · change (Market.readBytes liqMkt2Acct.data).status = STATUS_ACTIVE
+    decide +kernel
+  · change (Market.readBytes liqMkt2Acct.data).realizedPool = 0
+    decide +kernel
+  · change 0 < (legAt liqCrossPflAcct.data 1).posPnl
+    decide +kernel
+  · change liqSettledEquityMinNat (Market.readBytes mkLiq1MktAcct.data)
+      (PortfolioHeader.readBytes liqCrossPflAcct.data) (legAt liqCrossPflAcct.data 0) <
+      liqLegMmNat (Market.readBytes mkLiq1MktAcct.data) (legAt liqCrossPflAcct.data 0).side
+        (legAt liqCrossPflAcct.data 0).rawBasis
+    decide +kernel
 
 end Percolator.Core.Proofs
 

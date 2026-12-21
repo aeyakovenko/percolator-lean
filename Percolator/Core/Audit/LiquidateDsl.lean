@@ -75,6 +75,48 @@ def liqSettledEquityMinNat (m0 : Market) (p0 : PortfolioHeader) (l0 : Leg) : Nat
   else
     base
 
+/-- Sum of `cachedMm` over all active non-flat sibling legs `k ≠ j` in portfolio bytes `pData`. -/
+def liqOtherMmSumNat (pData : ByteArray) (j : Nat) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl (fun acc k =>
+    if k = j then acc
+    else
+      let l := legAt pData k
+      if l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT then acc + l.cachedMm.toNat else acc) 0
+
+/-- Sum of `lockedMm` over all active non-flat non-bankrupt sibling legs `k ≠ j` in `pData`. -/
+def liqOtherLockSumNat (pData : ByteArray) (j : Nat) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl (fun acc k =>
+    if k = j then acc
+    else
+      let l := legAt pData k
+      if l.active ≠ 0 ∧ l.side ≠ SIDE_FLAT ∧ l.bankruptMark = 0 then acc + l.lockedMm.toNat else acc) 0
+
+/-- Credited (realizable / backed) portion of `posPnl` against market `m` at `slot`, matching
+    `Kernels.creditedLegPnl`: full `posPnl` on `STATUS_ACTIVE` with fresh oracle, else pro-rata
+    backed share `⌊min(posPnl, P+) · min(R, P+) / P+⌋` (`0` if `P+ = 0`). -/
+def liqCreditedPnlNat (m : Market) (posPnl : UInt64) (slot : UInt64) : Nat :=
+  if posPnl = 0 then 0
+  else
+    let age := if m.lastOracleSlot ≤ slot then slot.toNat - m.lastOracleSlot.toNat else 0
+    if m.status = STATUS_ACTIVE ∧ age ≤ m.maxStaleness.toNat then posPnl.toNat
+    else if m.totalPosPnl = 0 then 0
+    else
+      let capped := Nat.min posPnl.toNat m.totalPosPnl.toNat
+      if m.totalPosPnl ≤ m.realizedPool then capped
+      else capped * m.realizedPool.toNat / m.totalPosPnl.toNat
+
+/-- Sum of `liqCreditedPnlNat` over all active sibling legs `k ≠ j` (open non-bankrupt OR flat
+    with `posPnl > 0`) resolved against `c` at `c.slot`. -/
+def liqOtherCredPnlSumNat (c : Chain) (pData : ByteArray) (j : Nat) : Nat :=
+  (List.range MAX_LEGS.toNat).foldl (fun acc k =>
+    if k = j then acc
+    else
+      let l := legAt pData k
+      if l.active ≠ 0 ∧ (l.side = SIDE_FLAT ∨ l.bankruptMark = 0) then
+        let mk := Market.readBytes (c.acctOrEmpty l.market).data
+        acc + liqCreditedPnlNat mk l.posPnl c.slot
+      else acc) 0
+
 /-- Every active non-flat leg in portfolio bytes `pData` was refreshed at `slot`. -/
 def liqLegsFreshAt (slot : UInt64) (pData : ByteArray) : Prop :=
   ∀ k < MAX_LEGS.toNat,
@@ -186,17 +228,20 @@ def LiquidateMode1TakeoverAndPartial : Prop :=
       let lp1 := PortfolioHeader.readBytes lp'.data
       lp1.totalIm.toNat ≤ lp1.capital.toNat + lp1.totalLockedMm.toNat ∧
       (∃ j < MAX_LEGS.toNat, ∃ tSlot < MAX_LEGS.toNat, ∃ closeQty,
-        let l0 := legAt (c.acctOrEmpty pfl.key).data j
+        let p0Data := (c.acctOrEmpty pfl.key).data
+        let l0 := legAt p0Data j
         let l1 := legAt p'.data j
         let tl0 := legAt (c.acctOrEmpty liqPfl.key).data tSlot
         let tl1 := legAt lp'.data tSlot
         let fee := d0.vaultBalance - d1.vaultBalance
         let postAvail := p1.capital.toNat + l1.lockedMm.toNat
+        let totMm := liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j
         l0.active ≠ 0 ∧ l0.marketId = m0.marketId ∧
         0 < closeQty ∧ closeQty ≤ l0.rawBasis ∧
-        liqSettledEquityMinNat m0 p0 l0 < liqLegMmNat m0 l0.side l0.rawBasis ∧
-        postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) <
-          liqLegMmNat m0 l0.side l0.rawBasis ∧
+        liqSettledEquityMinNat m0 p0 l0 + liqOtherLockSumNat p0Data j +
+          liqOtherCredPnlSumNat c p0Data j < totMm ∧
+        postAvail + fee.toNat + (if 0 < l1.rawBasis then l1.posPnl.toNat else 0) +
+          liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j < totMm ∧
         l1.rawBasis = l0.rawBasis - closeQty ∧
         (∀ k < MAX_LEGS.toNat, k ≠ j →
           legAt p'.data k = legAt (c.acctOrEmpty pfl.key).data k) ∧
@@ -248,12 +293,18 @@ def LiquidateRejectsHealthyOrStale : Prop :=
         lk.active ≠ 0 ∧ lk.side ≠ SIDE_FLAT ∧ lk.marketId ≠ m0.marketId ∧
         lk.lastRefreshSlot ≠ c.slot) ∨
       (∀ j < MAX_LEGS.toNat,
-        let l0 := legAt (c.acctOrEmpty pfl.key).data j
+        let p0Data := (c.acctOrEmpty pfl.key).data
+        let l0 := legAt p0Data j
         let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
+        let loss := if kSide < l0.entryK then
+          Nat.min (liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+            (POS_SCALE.toNat * K_SCALE.toNat)) (2 ^ 64 - 1)
+          else 0
         l0.active ≠ 0 → l0.marketId = m0.marketId → l0.side ≠ SIDE_FLAT → 0 < l0.rawBasis →
-        l0.entryK ≤ kSide ∧
-        liqLegMmNat m0 l0.side l0.rawBasis ≤
-          p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)) →
+        loss ≤ p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ∧
+        liqLegMmNat m0 l0.side l0.rawBasis + liqOtherMmSumNat p0Data j ≤
+          liqSettledEquityMinNat m0 p0 l0 +
+            liqOtherLockSumNat p0Data j + liqOtherCredPnlSumNat c p0Data j)) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (All Arms & Reject Codes) -/
@@ -356,8 +407,9 @@ def LiquidateRejectsInvalidNV : Prop :=
     (runCore c pid msAlias [liqOwner] ix).accts = c.accts
 
 def LiquidateRejectsHealthyOrStaleNV : Prop :=
-  ∃ cOrac cLeg cHlth pid dex mkt pfl liqTok mint vault liqPfl liqOwner,
+  ∃ cOrac cLeg cHlth cCross pid dex mkt mkt2 pfl liqTok mint vault liqPfl liqOwner,
     let ms := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId (some (liqPfl, liqOwner))
+    let msCross := liquidateMetas dex mkt pfl liqTok mint vault splTokenProgId (some (liqPfl, liqOwner)) [mkt2]
     let ix := liquidateIx 1 0
     AgaveTxBounds cOrac ms [liqOwner] ix ∧
     (Market.readBytes (cOrac.acctOrEmpty mkt).data).lastOracleSlot.toNat +
@@ -371,7 +423,17 @@ def LiquidateRejectsHealthyOrStaleNV : Prop :=
     coreOk cLeg pid ms [liqOwner] ix = false ∧ (runCore cLeg pid ms [liqOwner] ix).accts = cLeg.accts ∧
     AgaveTxBounds cHlth ms [liqOwner] ix ∧
     (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cHlth ms [liqOwner] ix pid)).1 = PErr.positionHealthy ∧
-    coreOk cHlth pid ms [liqOwner] ix = false ∧ (runCore cHlth pid ms [liqOwner] ix).accts = cHlth.accts
+    coreOk cHlth pid ms [liqOwner] ix = false ∧ (runCore cHlth pid ms [liqOwner] ix).accts = cHlth.accts ∧
+    AgaveTxBounds cCross msCross [liqOwner] ix ∧
+    let m0C := Market.readBytes (cCross.acctOrEmpty mkt).data
+    let m1C := Market.readBytes (cCross.acctOrEmpty mkt2).data
+    let p0C := PortfolioHeader.readBytes (cCross.acctOrEmpty pfl).data
+    let l0C := legAt (cCross.acctOrEmpty pfl).data 0
+    let l1C := legAt (cCross.acctOrEmpty pfl).data 1
+    m1C.status = STATUS_ACTIVE ∧ m1C.realizedPool = 0 ∧ 0 < l1C.posPnl ∧
+    liqSettledEquityMinNat m0C p0C l0C < liqLegMmNat m0C l0C.side l0C.rawBasis ∧
+    (Percolator.Core.entrypoint ACC_MEM_LO (serializeTx cCross msCross [liqOwner] ix pid)).1 = PErr.positionHealthy ∧
+    coreOk cCross pid msCross [liqOwner] ix = false ∧ (runCore cCross pid msCross [liqOwner] ix).accts = cCross.accts
 
 /-- Bundled Op 12 (`LiquidateDsl`) audit promises and 1-to-1 non-vacuity witnesses. -/
 def LiquidateDslPromises : Prop :=

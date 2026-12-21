@@ -21,7 +21,7 @@ open Percolator.Core.Proofs.LiqHelpers
 
 theorem handleLiquidateDsl_mode1_full_gen_fwd
     {input dex mkt pfl liqTok mint vault tokProg pid liqPfl liqOwner mktArr fc : Ptr}
-    {nAccts trailStart trailCnt lk0 totLk0 fee : UInt64}
+    {nAccts trailStart trailCnt lk0 totLk0 fee totMm portEq : UInt64}
     {ix : LeanSVM.ByteSlice}
     {sPre sClk sSet sFc1 sFc sF1 sF2 sF3 sF4 sFee sAlloc sTSet sCr sDeb sPost : SvmState}
     (hNAccts : (nAccts = 9 ∧ trailStart = 0 ∧ trailCnt = 0) ∨
@@ -47,7 +47,6 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
       (AccountView.dataPtr pfl) 0 2 ((1 : UInt8) == 0) sClk = .ok 0 sSet)
     (gCapS : PortfolioHeader.get_capital (AccountView.dataPtr pfl) sSet = .ok 0 sSet)
     (gLkS : Leg.get_lockedMm (legPtrAt (AccountView.dataPtr pfl) 0) sSet = .ok lk0 sSet)
-    (gMmS : Leg.get_cachedMm (legPtrAt (AccountView.dataPtr pfl) 0) sSet = .ok 1_000_000 sSet)
     (gPnlS : Leg.get_posPnl (legPtrAt (AccountView.dataPtr pfl) 0) sSet = .ok 0 sSet)
     (hAlloc8 : stackAlloc 8 sSet = .ok mktArr { sSet with stackSp := mktArr })
     (hStoreMkt : storeU64 mktArr 0 mkt { sSet with stackSp := mktArr } = .ok () sFc1)
@@ -65,7 +64,9 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
         k) { sFc1 with stackSp := fc } = k sFc)
     (hFresh : checkAllLegsFreshLoop (AccountView.dataPtr pfl) fc 2 0 false sFc = .ok () sFc)
     (hAdd1 : checkedAdd64 0 lk0 sFc = .ok lk0 sFc)
-    (hAdd2 : checkedAdd64 lk0 0 sFc = .ok lk0 sFc)
+    (hTotMm : sumPortfolioMmLoop (AccountView.dataPtr pfl) 0 0 sFc = .ok totMm sFc)
+    (hPortEq : sumPortfolioEqLoop (AccountView.dataPtr pfl) fc 2 0 0 sFc = .ok portEq sFc)
+    (hPortLt : portEq < totMm)
     (gMarkF : Market.get_markPrice (AccountView.dataPtr mkt) sFc = .ok 10_000_000 sFc)
     (gEffF : sideEffQty (AccountView.dataPtr mkt) SIDE_LONG 2_000_000 sFc = .ok 2_000_000 sFc)
     (gNotF : Math.mulDiv64Ceil 2_000_000 10_000_000 POS_SCALE sFc = .ok 20_000_000 sFc)
@@ -146,7 +147,6 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
   apply step_ok hSet
   apply step_ok gCapS
   apply step_ok gLkS
-  apply step_ok gMmS
   apply step_ok gPnlS
   apply step_ok hAlloc8
   apply step_ok hStoreMkt
@@ -160,11 +160,10 @@ theorem handleLiquidateDsl_mode1_full_gen_fwd
   refine (hStore5 _).trans ?_
   apply step_ok hFresh
   apply step_ok hAdd1
-  apply step_ok hAdd2
-  have hLkLtMm : decide (lk0 < 1_000_000) = true := by
-    rcases hFeeCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    all_goals decide
-  apply step_ok (require_succeeds _ _ sFc (by simp [hLkLtMm]))
+  apply if_true_ok (by decide)
+  apply step_ok hTotMm
+  apply step_ok hPortEq
+  apply step_ok (require_succeeds _ _ sFc (by simp [hPortLt]))
   apply step_ok (require_succeeds _ _ sFc (by decide))
   apply step_ok gMarkF
   have hRc : (if (decide ((0 : UInt64) > 0) || ((0 : UInt64) == 0 && (lk0 == 0)) ||

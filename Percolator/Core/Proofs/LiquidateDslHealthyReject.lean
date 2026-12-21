@@ -85,27 +85,25 @@ theorem liquidateRejectsHealthyOrStale_proved : LiquidateRejectsHealthyOrStale :
       · have hj8 : M.slotIdx.toNat < 8 := UInt64.lt_iff_toNat_lt.mp M.hi
         have hSlotEq : UInt64.ofNat M.slotIdx.toNat = M.slotIdx := UInt64.ofNat_toNat
         have hJ := hHealthy M.slotIdx.toNat (UInt64.lt_iff_toNat_lt.mp M.hi)
+        have hPflKey : M.P.pfl.key = pfl.key := by
+          have hMs := M.P.hMs
+          simp only [List.cons.injEq] at hMs
+          exact congrArg TxAccMeta.key hMs.2.2.1.symm
         rw [hLegPreRead M.slotIdx.toNat hj8, hSlotEq, ← hM0Read, ← hP0Read] at hJ
-        obtain ⟨hEntLe, hMmLe⟩ := hJ M.hLegPre.1 M.hLegPre.2.1
+        obtain ⟨hLossLe, hPortGe⟩ := hJ M.hLegPre.1 M.hLegPre.2.1
           (M.hLegPre.2.2.2 ▸ M.hSideNe) (M.hLegPre.2.2.1 ▸ M.hRawBPos)
         by_cases hSf0 : M.shortfall = 0
         · have hLt := (M.hHealth.2.2 hSf0).2
-          unfold liqSettledEquityMinNat at hLt
-          dsimp only [b, mData, fData] at hMmLe hEntLe
-          have hNotLt : ¬ ((if (Leg.read M.P.b.sPre (legPtrAt (M.P.b.dataPtr 2) M.slotIdx)).side =
-              SIDE_LONG then (Market.read M.P.b.sPre (M.P.b.dataPtr 1)).kLong
-              else (Market.read M.P.b.sPre (M.P.b.dataPtr 1)).kShort) <
-              (Leg.read M.P.b.sPre (legPtrAt (M.P.b.dataPtr 2) M.slotIdx)).entryK) :=
-            UInt64.not_lt.mpr hEntLe
-          simp only [hNotLt, ↓reduceIte] at hLt
-          rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hMmLe
-          omega
+          rw [hPflKey] at hLt
+          rw [M.hLegPre.2.2.1, M.hLegPre.2.2.2] at hPortGe
+          exact absurd hLt (Nat.not_lt_of_ge hPortGe)
         · have hSfPos : 0 < M.shortfall := UInt64.lt_iff_toNat_lt.mpr (by
             have h0 : (0 : UInt64).toNat = 0 := rfl
             have : M.shortfall.toNat ≠ 0 := fun e => hSf0 (UInt64.toNat_inj.mp e)
             omega)
-          have hKLt := (M.hHealth.2.1 hSfPos).1
-          exact absurd hKLt (UInt64.not_lt.mpr hEntLe)
+          obtain ⟨hKLt, hSfNatPos, _⟩ := M.hHealth.2.1 hSfPos
+          rw [ite_eq_left_iff.mpr (fun h => absurd hKLt h)] at hLossLe
+          exact absurd (Nat.lt_of_sub_pos hSfNatPos) (Nat.not_lt_of_ge hLossLe)
   refine ⟨hFalse, ?_⟩
   unfold runCore executeChainTxn
   unfold coreOk at hFalse

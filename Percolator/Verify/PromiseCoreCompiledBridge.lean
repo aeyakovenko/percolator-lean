@@ -264,7 +264,8 @@ end Vault
     outputs of the handler's own trailing-account block `liqTrail` on the instruction's account count and mode.
     The freshness loop succeeds on `fresh`, which is `settled` plus two stack frames, so (given the portfolio
     frame and stack room) every active non-flat leg of the victim was refreshed at `slot` before any fee or
-    takeover. Liquidatable: a shortfall, or the `UInt64` sum capital + lock + PnL is below the cached MM.
+    takeover. Liquidatable: a shortfall, or portfolio equity (`sumPortfolioEqLoop`) is below portfolio
+    maintenance margin (`sumPortfolioMmLoop`).
     NOT claimed: `post` is not described, and the fee cap of `handleLiquidate_spec` is left out because that
     spec pins neither `maxFee` nor the transfer states. -/
 theorem liquidate_summary {input : Ptr} {s post : SvmState} (run : handleLiquidate input s = .ok () post) :
@@ -284,11 +285,14 @@ theorem liquidate_summary {input : Ptr} {s post : SvmState} (run : handleLiquida
       (portfolioLayout.frame victim.dataPtr → StackRoom fresh 192 → ∀ j : UInt64, j.toNat < 8 →
         (legAt fresh victim.dataPtr j).active ≠ 0 → (legAt fresh victim.dataPtr j).side ≠ SIDE_FLAT →
         (legAt fresh victim.dataPtr j).lastRefreshSlot = slot) ∧
-      (0 < shortfall ∨ (PortfolioHeader.read settled victim.dataPtr).capital +
-        (legAt settled victim.dataPtr i).lockedMm + (legAt settled victim.dataPtr i).posPnl <
-        (legAt settled victim.dataPtr i).cachedMm) := by
+      (0 < shortfall ∨
+        ∃ totMm portEq sEq,
+          Core.Kernels.sumPortfolioMmLoop victim.dataPtr 0 0 afterFresh = .ok totMm afterFresh ∧
+          Core.Kernels.sumPortfolioEqLoop victim.dataPtr (settled.stackSp - 8 - 40) slot 0
+            (PortfolioHeader.read settled victim.dataPtr).capital afterFresh = .ok portEq sEq ∧
+          portEq < totMm) := by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, hClock, hFind, -, hSettle, hTrail, hFresh,
-    -, -, hGuard, -⟩ := handleLiquidate_spec run
+    -, hGuard, -⟩ := handleLiquidate_spec run
   exact ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hParse, hClock, hFind, hSettle, hTrail, rfl, hFresh,
     fun hl hr => checkAllLegsFreshLoop_snapshot (locked := false) hl hr hFresh, hGuard⟩
 

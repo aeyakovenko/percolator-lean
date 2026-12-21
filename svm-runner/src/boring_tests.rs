@@ -21355,4 +21355,123 @@ mod tests {
         assert_eq!(read_u64(&e.svm, &rec.pubkey(), INS_REC_SHARES), shares - POS_SCALE);
         assert_eq!(token_amount(&e.svm, &tok), before_tok + POS_SCALE);
     }
+
+    #[test]
+    fn boring_101_issue265_cross_portfolio_liquidation_health() {
+        let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        // Exact devnet A/B parameters from issue #265:
+        // IM 500 bps / MM 250 bps / liqFee 50 bps / tradeFee 0 / maxFront 5000 bps.
+        let mb = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+        let me = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+        let mj = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+
+        let lp = e.create_trader(20_000 * POS_SCALE, 20_000 * POS_SCALE);
+        let victim = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
+        let victim2 = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
+        let atk_win = e.create_trader(10_000 * POS_SCALE, 10_000 * POS_SCALE);
+        let atk_lose = e.create_trader(10_000 * POS_SCALE, 10_000 * POS_SCALE);
+        let liq = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+
+        // Victim: Long 2 MB + Short 2 ME at $100 with $25 capital (totalIm = $20, totalMm = $10).
+        e.trade(mb, &victim, &lp, 0, 2 * POS_SCALE);
+        e.trade(me, &lp, &victim, 0, 2 * POS_SCALE);
+        // Victim2: Long 2 MB + Short 2 MJ at $100 with $25 capital (for stale-oracle haircut check).
+        e.trade(mb, &victim2, &lp, 0, 2 * POS_SCALE);
+        e.trade(mj, &lp, &victim2, 0, 2 * POS_SCALE);
+        // Attacker self-trade on ME (Short 100 vs Long 100) to inflate P+_me without funding R_me.
+        e.trade(me, &atk_lose, &atk_win, 0, 100 * POS_SCALE);
+        // Attacker self-trade on MJ as well so MJ's posPnl stays unrealized (R_mj = 0).
+        e.trade(mj, &atk_lose, &atk_win, 0, 100 * POS_SCALE);
+
+        // Move MB, ME, and MJ down -9% ($100 -> $91), then refresh MB/ME oracle slots so both are fresh.
+        e.update_oracle(mb, 91 * POS_SCALE, 0, 0);
+        e.update_oracle(me, 91 * POS_SCALE, 0, 0);
+        e.update_oracle(mj, 91 * POS_SCALE, 0, 0);
+        e.touch_oracle(mb);
+        e.touch_oracle(me);
+
+        // Step 1 (Issue #265 devnet attack):
+        // Refresh ONLY attacker's ME winner -> inflates me.totalPosPnl while me.realizedPool == 0.
+        e.refresh(me, &atk_win);
+        assert_eq!(read_u64(&e.svm, &me, MKT_REALIZED_POOL), 0, "R_me must stay 0");
+        assert!(read_u64(&e.svm, &me, MKT_TOTAL_POS_PNL) > 500 * POS_SCALE, "P+_me inflated");
+
+        // Refresh victim's ME short leg: ME gain (~$18) stays UNREALIZED in leg.posPnl!
+        e.refresh(me, &victim);
+        let me_mid = read_u64(&e.svm, &me, 8);
+        let mut victim_me_pnl = 0u64;
+        for slot in 0..8usize {
+            let base = 144 + slot * 104;
+            if read_u8(&e.svm, &victim.pfl, base) != 0 && read_u64(&e.svm, &victim.pfl, base + 8) == me_mid {
+                victim_me_pnl = read_u64(&e.svm, &victim.pfl, base + 64);
+            }
+        }
+        assert!(victim_me_pnl >= 17 * POS_SCALE, "Victim ME posPnl must remain unrealized: {}", victim_me_pnl);
+
+        // Attempt Mode 1 liquidation on Victim's MB leg (MB per-leg equity ~$2.45 < $4.55 MB MM,
+        // but whole portfolio equity ~$25.00 >= $9.10 totalMm) -> MUST reject with Custom(116) PErr.positionHealthy!
+        let liq_ix = with_trailing_markets(
+            ix_liquidate_ext(
+                e.prog_id, e.dex, mb, victim.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                1, 0, Some((liq.pfl, liq.kp.pubkey())),
+            ),
+            &[me],
+        );
+        e.svm.expire_blockhash();
+        let tx = Transaction::new_signed_with_payer(
+            &[liq_ix],
+            Some(&e.payer.pubkey()),
+            &[&e.payer, &liq.kp],
+            e.svm.latest_blockhash(),
+        );
+        let err = e.svm.send_transaction(tx).expect_err("Issue #265: healthy cross-portfolio MUST NOT liquidate");
+        assert_eq!(
+            err.err,
+            TransactionError::InstructionError(0, InstructionError::Custom(116)),
+            "Issue #265: must fail with exact PErr.positionHealthy (116)"
+        );
+
+        // Step 2 (Zero zombie shielding from stale-oracle sibling market MJ):
+        // Refresh attacker's MJ winner + victim2's MJ winner so victim2 has ~$18 unrealized MJ posPnl (R_mj = 0).
+        e.refresh(mj, &atk_win);
+        e.refresh(mj, &victim2);
+        // Advance past MJ's maxStaleness (50 slots) while keeping MB (and ME) oracle fresh.
+        e.advance_slot(60);
+        e.touch_oracle(mb);
+        e.touch_oracle(me);
+        // Refresh victim2's MJ leg at the new slot (RefreshLeg allows stale oracle), leaving MJ oracle stale.
+        e.refresh(mj, &victim2);
+        // Victim2's unbacked MJ posPnl MUST be haircutted to 0 (stale oracle & R_mj == 0), so MB takeover SUCCEEDS!
+        let liq2_ix = with_trailing_markets(
+            ix_liquidate_ext(
+                e.prog_id, e.dex, mb, victim2.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                1, 0, Some((liq.pfl, liq.kp.pubkey())),
+            ),
+            &[mj],
+        );
+        send_ok(&mut e.svm, liq2_ix, &e.payer, &[&e.payer, &liq.kp]);
+        assert_eq!(find_leg(&e, victim2.pfl, mb).1, 0, "Victim2 MB leg must be closed via Mode 1 takeover");
+
+        // Step 3 (Genuinely underwater cross-portfolio IS still liquidatable):
+        let lp3 = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+        let victim3 = e.create_trader(10 * POS_SCALE, 10 * POS_SCALE);
+        e.touch_oracle(mb);
+        e.touch_oracle(me);
+        e.trade(mb, &victim3, &lp3, 0, POS_SCALE);
+        e.trade(me, &lp3, &victim3, 0, POS_SCALE);
+        // Drop MB from $91 -> $85 (-$6 loss, leaving $4.00 total equity < $4.40 totalMm; shortfall = 0).
+        e.update_oracle(mb, 85 * POS_SCALE, 0, 0);
+        e.touch_oracle(me);
+        e.refresh(me, &victim3);
+        let liq3_ix = with_trailing_markets(
+            ix_liquidate_ext(
+                e.prog_id, e.dex, mb, victim3.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                1, 0, Some((liq.pfl, liq.kp.pubkey())),
+            ),
+            &[me],
+        );
+        send_ok(&mut e.svm, liq3_ix, &e.payer, &[&e.payer, &liq.kp]);
+        assert_eq!(find_leg(&e, victim3.pfl, mb).1, 0, "Genuinely underwater cross-portfolio must liquidate");
+        e.check("boring-101-issue265-post");
+    }
 }
