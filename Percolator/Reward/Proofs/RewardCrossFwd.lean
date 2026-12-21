@@ -79,7 +79,7 @@ theorem feeFundedStartEpochViaCore_part1 :
     Percolator.Core.Proofs.claimRewardBooksAndAuth_proved.1 c corePid ms sg ix S hLive hNe22 hPos hOp hOk
   simp only [ms, claimRewardMetas, rewardVaultMs, List.cons.injEq] at hMsEq
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMsEq
-  obtain ⟨_, ⟨dv', hDvLk', _, hDvSpl'⟩, ⟨qv', hQvLk', hQvNw, hQvSpl'⟩, hFrExact⟩ := hV1 rfl
+  obtain ⟨⟨_, ⟨dv', hDvLk', _, hDvSpl'⟩, ⟨qv', hQvLk', hQvNw, hQvSpl'⟩⟩, hFrExact⟩ := hV1 rfl
   simp only [Bool.false_eq_true, ↓reduceIte] at hDvLk' hDvSpl' hQvLk' hQvNw hQvSpl' hFrExact
   rcases hLed with ⟨cfg0', hCfg0', hCfgOwn, hCfgSz, hMag, hBm, hMin, hRLo, hRHi, hQVNeTE, hSolv0,
     hNdEp, hCfgNotEp, hQVNotEp, hNotRec0, hEpOk, hActEx, hPendSum, hCov⟩

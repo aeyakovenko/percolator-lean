@@ -386,7 +386,7 @@ theorem depCore_settled :
   rcases hKeys with ⟨hDexK, hMktK, hSrcK, hVaultK, hTokK⟩
   rw [hDexK] at hd' hdRead
   rw [hMktK] at hm' hmRead
-  obtain ⟨_, ⟨src', hsrc', _, hsrcAmt⟩, ⟨v', hv', _, hvAmt⟩, _⟩ := hSpl hTokK
+  obtain ⟨⟨_, ⟨src', hsrc', _, hsrcAmt⟩, ⟨v', hv', _, hvAmt⟩⟩, _⟩ := hSpl hTokK
   simp only [ite_true] at hsrc' hv' hsrcAmt hvAmt
   rw [hSrcK] at hsrc' hsrcAmt
   rw [hVaultK] at hv' hvAmt
