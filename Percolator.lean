@@ -36,4 +36,9 @@ import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Abi.OracleAdapter
 import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaOracleNV
+import Percolator.Matchers.Audit.MatchersAll
+import Percolator.Matchers.Abi.Matcher
+import Percolator.Matchers.Abi.LimitMatcher
+import Percolator.Matchers.Abi.OracleAmmMatcher
+import Percolator.Matchers.Proofs.MatchersAll
 import Percolator.Verify.HygieneCheck

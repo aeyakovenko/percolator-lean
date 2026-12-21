@@ -54,7 +54,9 @@ theorem clearOrderSlot_spec {d slotIdx : Ptr} {s post : SvmState}
     memEqOutside post.mem s.mem (inSpanNat (d + 256) 640) := by
   have h256 : (256 : UInt64).toNat = 256 := rfl
   have hD256 : (d + 256).toNat = d.toNat + 256 := by
-    rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+    rw [u64_add_toNat_noWrap (by
+      rw [h256]
+      omega), h256]
   have hOp : (orderPtrAt d slotIdx).toNat = d.toNat + 256 + slotIdx.toNat * 80 :=
     orderPtrAt_toNat hd hs
   unfold clearOrderSlot at hRun
@@ -80,7 +82,9 @@ theorem clearOrderSlot_spec {d slotIdx : Ptr} {s post : SvmState}
           have hW : (orderPtrAt d (s.readU8 (orderPtrAt d slotIdx + OrdOff.ocoLink)).toUInt64 +
               OrdOff.ocoLink).toNat =
               d.toNat + 256 + (s.readU8 (orderPtrAt d slotIdx + OrdOff.ocoLink)).toUInt64.toNat * 80 + 4 := by
-            rw [u64_add_toNat_noWrap (by rw [hPP, h4]; omega), hPP, h4]
+            rw [u64_add_toNat_noWrap (by
+              rw [hPP, h4]
+              omega), hPP, h4]
           simp only [SolanaM.bind, rawStoreU8] at hRun
           refine ⟨s.writeU8 (orderPtrAt d (s.readU8 (orderPtrAt d slotIdx + OrdOff.ocoLink)).toUInt64 +
               OrdOff.ocoLink) OCO_NONE, rfl, ?_, ?_, hRun⟩
@@ -151,7 +155,9 @@ theorem clearAllOrdersLoop_spec {d : Ptr} (hd : d.toNat + 896 < 2 ^ 64) :
     obtain ⟨hSp2, hKeepPre, hActTail, hOut2⟩ := ih hRest
     have h1 : (1 : UInt64).toNat = 1 := rfl
     have hI1 : (i + 1).toNat = i.toNat + 1 := by
-      rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+      rw [u64_add_toNat_noWrap (by
+        rw [h1]
+        omega), h1]
     refine ⟨hSp2.trans hSp1, ?_, ?_, fun x hx => (hOut2 x hx).trans (hOut1 x hx)⟩
     · intro j hji hj8
       have hLt : j < i + 1 := UInt64.lt_iff_toNat_lt.mpr (by
@@ -271,19 +277,29 @@ private theorem initBook_tail_svm
   have hOff0 : (d + BookOff.magic).toNat = d.toNat + 0 := by simp [BookOff.magic]
   have hOff4 : (d + BookOff.status).toNat = d.toNat + 4 := by
     have : BookOff.status.toNat = 4 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff144 : (d + BookOff.owner).toNat = d.toNat + 144 := by
     have : BookOff.owner.toNat = 144 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff176 : (d + BookOff.percolatorProg).toNat = d.toNat + 176 := by
     have : BookOff.percolatorProg.toNat = 176 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff208 : (d + BookOff.dex).toNat = d.toNat + 208 := by
     have : BookOff.dex.toNat = 208 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff240 : (d + BookOff.paused).toNat = d.toNat + 240 := by
     have : BookOff.paused.toNat = 240 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hS3Out : ∀ x : Ptr, ¬ inSpanNat d 896 x → s₃.mem x = s.mem x := by
     intro x hx
     have h1 : s₃.mem x = s₂.mem x := by
@@ -417,7 +433,9 @@ theorem initBook_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : (dataPtr ctx).toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   exact ⟨hreq, hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8,
     initBook_tail_svm (by omega) hOwnFit hProgFit hDexFit hOwnDisj hProgDisj hDexDisj
       hzero hs₂ hs₃ hcopy hcopy_1 hcopy_2⟩
@@ -451,14 +469,18 @@ theorem placeOrder_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : d.toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   have h256 : (256 : UInt64).toNat = 256 := rfl
   have hD256 : (d + 256).toNat = d.toNat + 256 := by
-    rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+    rw [u64_add_toNat_noWrap (by
+      rw [h256]
+      omega), h256]
   unfold handlePlaceOrder at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
-  -- Peel the order-type validation and optional OCO check join points (both pure read-only!)
+-- Peel the order-type validation and optional OCO check join points (both pure read-only!)
   have hAfterOtype :
       (if (s.readU8 (ix.ptr + 5) != OCO_NONE) = true then
         do
@@ -578,7 +600,7 @@ theorem placeOrder_svm
   have hOp : (orderPtrAt d (s.readU8 (ix.ptr + 1)).toUInt64).toNat =
       d.toNat + 256 + (s.readU8 (ix.ptr + 1)).toUInt64.toNat * 80 :=
     orderPtrAt_toNat (by omega) hSlot8
-  -- Now 12 stores into `op` followed by optional `storeU8 (orderPtrAt d oco) ocoLink slotIdx`
+-- Now 12 stores into `op` followed by optional `storeU8 (orderPtrAt d oco) ocoLink slotIdx`
   simp only [Bind.bind, SolanaM.bind, storeU8, storeU64, rawStoreU8, rawStoreU64,
     Pure.pure] at hOk
   let op := orderPtrAt d (s.readU8 (ix.ptr + 1)).toUInt64
@@ -617,7 +639,9 @@ theorem placeOrder_svm
       have hOcoP := orderPtrAt_toNat (d := d) (by omega) hOco8
       have h4 : OrdOff.ocoLink.toNat = 4 := rfl
       have hW : (orderPtrAt d oco + OrdOff.ocoLink).toNat = d.toNat + 256 + oco.toNat * 80 + 4 := by
-        rw [u64_add_toNat_noWrap (by rw [hOcoP, h4]; omega), hOcoP, h4]
+        rw [u64_add_toNat_noWrap (by
+          rw [hOcoP, h4]
+          omega), hOcoP, h4]
       have hNeN : oco.toNat ≠ (s.readU8 (ix.ptr + 1)).toUInt64.toNat :=
         fun h => hOcoNe (UInt64.toNat_inj.mp h)
       have := congrArg UInt64.toNat heq
@@ -633,7 +657,7 @@ theorem placeOrder_svm
     have hW8 : ∀ (st : SvmState) (off : UInt64) (v : UInt8), off.toNat < 80 →
         (st.writeU8 (op + off) v).mem x = st.mem x := fun st off v hoff => by
       have := hOffEq off (by omega)
-      exact writeU8_mem_other (fun heq => by have := congrArg UInt64.toNat heq; omega)
+      exact writeU8_mem_other (fun heq => absurd (congrArg UInt64.toNat heq) (by omega))
     change _ = s3.mem x
     dsimp only [sMid]
     rw [hW64 _ OrdOff.lastFillSlot _ (by decide), hW64 _ OrdOff.paramA _ (by decide),
@@ -652,7 +676,9 @@ theorem placeOrder_svm
         have hOcoP := orderPtrAt_toNat (d := d) (by omega) hOco8
         have h4 : OrdOff.ocoLink.toNat = 4 := rfl
         have hW : (orderPtrAt d oco + OrdOff.ocoLink).toNat = d.toNat + 256 + oco.toNat * 80 + 4 := by
-          rw [u64_add_toNat_noWrap (by rw [hOcoP, h4]; omega), hOcoP, h4]
+          rw [u64_add_toNat_noWrap (by
+            rw [hOcoP, h4]
+            omega), hOcoP, h4]
         subst heq
         exact hx ⟨by omega, by omega⟩
     exact h1.trans ((hOutMid x hx).trans (hOutClr x hx))
@@ -791,7 +817,9 @@ theorem fillOrders_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : d.toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   unfold handleFillOrders at hOk
   svm_symexec hOk
@@ -807,8 +835,12 @@ theorem fillOrders_svm
     have h : (32 + k * 48).toNat ≤ ix.len.toNat := UInt64.le_iff_toNat_le.mp hreq_12.2
     have h48 : (48 : UInt64).toNat = 48 := rfl
     have h32 : (32 : UInt64).toNat = 32 := rfl
-    have hMul : (k * 48).toNat = k.toNat * 48 := MathAuto.toNat_mul_eq (by rw [h48]; omega)
-    rw [u64_add_toNat_noWrap (by rw [h32, hMul]; omega), h32, hMul] at h
+    have hMul : (k * 48).toNat = k.toNat * 48 := MathAuto.toNat_mul_eq (by
+      rw [h48]
+      omega)
+    rw [u64_add_toNat_noWrap (by
+      rw [h32, hMul]
+      omega), h32, hMul] at h
     exact h
   have hD88' : (dataPtr ctx).toNat = ctx.toNat + 88 := hD88
   have hKn' : (s.readU8 (ix.ptr + 1)).toUInt64.toNat ≤ 8 := hKn
@@ -824,15 +856,23 @@ theorem fillOrders_svm
   have hOff0 : (d + BookOff.magic).toNat = d.toNat := by simp [BookOff.magic]
   have hOff4 : (d + BookOff.status).toNat = d.toNat + 4 := by
     have : BookOff.status.toNat = 4 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff8 : (d + BookOff.seq).toNat = d.toNat + 8 := by
     have : BookOff.seq.toNat = 8 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have h16 : (16 : UInt64).toNat = 16 := rfl
   have h256 : (256 : UInt64).toNat = 256 := rfl
-  have hD16 : (d + 16).toNat = d.toNat + 16 := by rw [u64_add_toNat_noWrap (by rw [h16]; omega), h16]
+  have hD16 : (d + 16).toNat = d.toNat + 16 := by rw [u64_add_toNat_noWrap (by
+    rw [h16]
+    omega), h16]
   have hD16' : (dataPtr ctx + 16).toNat = (dataPtr ctx).toNat + 16 := hD16
-  have hD256 : (d + 256).toNat = d.toNat + 256 := by rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+  have hD256 : (d + 256).toNat = d.toNat + 256 := by rw [u64_add_toNat_noWrap (by
+    rw [h256]
+    omega), h256]
   have hD256' : (dataPtr ctx + 256).toNat = (dataPtr ctx).toNat + 256 := hD256
   have hPostOutHdr : ∀ x : Ptr, ¬ inSpanNat d 16 x → post'.mem x = q.mem x := by
     intro x hx
@@ -871,15 +911,25 @@ theorem fillOrders_svm
     have hj8 : j.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp hj) hKn
     have hQ : (BookOff.quotesBase + j * 16).toNat = 16 + j.toNat * 16 := by
       have hB : BookOff.quotesBase.toNat = 16 := rfl
-      have hM : (j * 16).toNat = j.toNat * 16 := MathAuto.toNat_mul_eq (by rw [h16]; omega)
-      rw [u64_add_toNat_noWrap (by rw [hB, hM]; omega), hB, hM]
+      have hM : (j * 16).toNat = j.toNat * 16 := MathAuto.toNat_mul_eq (by
+        rw [h16]
+        omega)
+      rw [u64_add_toNat_noWrap (by
+        rw [hB, hM]
+        omega), hB, hM]
     have hDQ : (d + (BookOff.quotesBase + j * 16)).toNat = d.toNat + (16 + j.toNat * 16) := by
-      rw [u64_add_toNat_noWrap (by rw [hQ]; omega), hQ]
+      rw [u64_add_toNat_noWrap (by
+        rw [hQ]
+        omega), hQ]
     have hQ8 : ((BookOff.quotesBase + j * 16) + 8).toNat = 16 + j.toNat * 16 + 8 := by
       have h8 : (8 : UInt64).toNat = 8 := rfl
-      rw [u64_add_toNat_noWrap (by rw [hQ, h8]; omega), hQ, h8]
+      rw [u64_add_toNat_noWrap (by
+        rw [hQ, h8]
+        omega), hQ, h8]
     have hDQ8 : (d + ((BookOff.quotesBase + j * 16) + 8)).toNat = d.toNat + (16 + j.toNat * 16) + 8 := by
-      rw [u64_add_toNat_noWrap (by rw [hQ8]; omega), hQ8]
+      rw [u64_add_toNat_noWrap (by
+        rw [hQ8]
+        omega), hQ8]
       omega
     have hE1 : post'.readU64 (d + (BookOff.quotesBase + j * 16)) =
         q.readU64 (d + (BookOff.quotesBase + j * 16)) := by
@@ -903,7 +953,7 @@ theorem fillOrders_svm
     rw [hE1, hE2]
     exact hLeg
   · intro x hxLo hxHi
-    rw [hPostOutHdr x (fun hIn => by unfold inSpanNat at hIn; omega)]
+    rw [hPostOutHdr x (fun ⟨h1, h2⟩ => by omega)]
     apply hFrLoop.mem x
     rintro (hSt | hQ | hO)
     · omega
@@ -916,7 +966,7 @@ theorem fillOrders_svm
   · intro x hx
     have hNotSt : ¬ x.toNat < STACK_MEM_HI.toNat := fun h => hx (Or.inl h)
     have hOut : ¬ inSpanNat d 896 x := fun h => hx (Or.inr h)
-    rw [hPostOutHdr x (fun hIn => hOut ⟨hIn.1, by have := hIn.2; omega⟩)]
+    rw [hPostOutHdr x (fun ⟨h1, h2⟩ => hOut ⟨h1, by omega⟩)]
     apply hFrLoop.mem x
     rintro (hSt | hQ | hO)
     · omega
@@ -945,7 +995,9 @@ theorem cancelOrder_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : (dataPtr ctx).toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   unfold handleCancelOrder at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
@@ -970,7 +1022,9 @@ theorem cancelAll_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : (dataPtr ctx).toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   unfold handleCancelAll at hOk
   svm_symexec hOk
   cases hParse.symm.trans hparse
@@ -1020,11 +1074,15 @@ theorem crankTrailing_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : d.toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   have hMktSz : 0 < MktOff.size.toNat := by decide
   have hMD : (dataPtr mkt).toNat = mkt.toNat + 88 := by
     change (mkt + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   unfold handleCrankTrailing at hOk
   svm_symexec hOk
@@ -1037,13 +1095,17 @@ theorem crankTrailing_svm
     intro hIn
     have h40 : (40 : UInt64).toNat = 40 := rfl
     have hSub : (s.stackSp - 40).toNat = s.stackSp.toNat - 40 := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h40]; omega)), h40]
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [h40]
+        omega)), h40]
     have ⟨_, hHiIn⟩ : (s.stackSp - 40).toNat ≤ x.toNat ∧ x.toNat < (s.stackSp - 40).toNat + 40 := hIn
     omega
   have hIx1Eq : s₁.readU8 (ix.ptr + 1) = s.readU8 (ix.ptr + 1) := by
     apply hClkAbove
     have h1 : (1 : UInt64).toNat = 1 := rfl
-    rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+    rw [u64_add_toNat_noWrap (by
+      rw [h1]
+      omega), h1]
     omega
   rw [hIx1Eq] at hreq_11 hreq_12 hreq_13 hreq_14 hOk
   have hSlot8 : (s.readU8 (ix.ptr + 1)).toUInt64.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hreq_11
@@ -1075,7 +1137,9 @@ theorem crankTrailing_svm
     omega
   have hTrigOff : (op + OrdOff.triggerPrice).toNat = op.toNat + 24 := by
     have : OrdOff.triggerPrice.toNat = 24 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   rw [hOp8Eq OrdOff.active (by decide), hOp8Eq OrdOff.orderType (by decide)] at hreq_12
   rw [hOp64Eq OrdOff.marketId (by decide), hMkt64Eq MktOff.marketId (by decide)] at hreq_13
   rw [hOp8Eq OrdOff.flags (by decide)] at hreq_14

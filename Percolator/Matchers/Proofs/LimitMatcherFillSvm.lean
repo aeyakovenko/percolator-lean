@@ -24,10 +24,16 @@ theorem orderPtrAt_toNat {d slotIdx : Ptr} (hd : d.toNat + 896 < 2 ^ 64) (hs : s
   have h256 : BookOff.ordersBase.toNat = 256 := rfl
   have h80 : BookOff.orderStride.toNat = 80 := rfl
   have hBase : (d + BookOff.ordersBase).toNat = d.toNat + 256 := by
-    rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+    rw [u64_add_toNat_noWrap (by
+      rw [h256]
+      omega), h256]
   have hMul : (slotIdx * BookOff.orderStride).toNat = slotIdx.toNat * 80 :=
-    MathAuto.toNat_mul_eq (by rw [h80]; omega)
-  rw [u64_add_toNat_noWrap (by rw [hBase, hMul]; omega), hBase, hMul]
+    MathAuto.toNat_mul_eq (by
+      rw [h80]
+      omega)
+  rw [u64_add_toNat_noWrap (by
+    rw [hBase, hMul]
+    omega), hBase, hMul]
 
 /-! ### 1. Structural Footprints via `FootKit` -/
 
@@ -40,14 +46,18 @@ private theorem orderPtr_in_orders {d i off x : Ptr} {k : Nat}
   have hi8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp hi
   have h80 : BookOff.orderStride.toNat = 80 := rfl
   have hMul : (i * BookOff.orderStride).toNat = i.toNat * 80 :=
-    MathAuto.toNat_mul_eq (by rw [h80]; omega)
+    MathAuto.toNat_mul_eq (by
+      rw [h80]
+      omega)
   have h1 : orderPtrAt d i + off = d + 256 + (i * BookOff.orderStride + off) := by
     unfold orderPtrAt
     change d + 256 + i * BookOff.orderStride + off = _
     rw [UInt64.add_assoc]
   rw [h1] at h
   exact off_rec (by
-    rw [u64_add_toNat_noWrap (by rw [hMul]; omega), hMul]
+    rw [u64_add_toNat_noWrap (by
+      rw [hMul]
+      omega), hMul]
     omega) h
 
 private theorem quote_in_fillSpan {d qOff x : Ptr} {k : Nat} (hk : k ≤ 16)
@@ -55,14 +65,18 @@ private theorem quote_in_fillSpan {d qOff x : Ptr} {k : Nat} (hk : k ≤ 16)
   left
   have h0 : d + qOff = d + qOff + 0 := by simp
   rw [h0] at h
-  exact off_rec (by simp; omega) h
+  exact off_rec (by
+    simp
+    omega) h
 
 private theorem quote8_in_fillSpan {d qOff x : Ptr} {k : Nat} (hk : 8 + k ≤ 16)
     (h : WSpan (d + (qOff + 8)) k x) : FillSpan d qOff x := by
   left
   have hA : d + (qOff + 8) = d + qOff + 8 := by rw [UInt64.add_assoc]
   rw [hA] at h
-  exact off_rec (by simp; omega) h
+  exact off_rec (by
+    simp
+    omega) h
 
 private theorem orderPtr_in_fillSpan {d qOff i off x : Ptr} {k : Nat}
     (hi : i < MAX_ORDERS) (hk : off.toNat + k ≤ 80)
@@ -113,12 +127,16 @@ private theorem fillSpan_to_batch {d qOff x : Ptr} (hQlo : 16 ≤ qOff.toNat) (h
   · left
     have h16 : (16 : UInt64).toNat = 16 := rfl
     have hSub : (qOff - 16).toNat = qOff.toNat - 16 := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h16]; omega)), h16]
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [h16]
+        omega)), h16]
     have hEq : d + qOff = d + 16 + (qOff - 16) := by
       rw [UInt64.add_assoc]
       congr 1
       apply UInt64.toNat_inj.mp
-      rw [u64_add_toNat_noWrap (by rw [h16, hSub]; omega), h16, hSub]
+      rw [u64_add_toNat_noWrap (by
+        rw [h16, hSub]
+        omega), h16, hSub]
       omega
     rw [hEq] at hQ
     exact off_rec (by omega) hQ
@@ -135,8 +153,12 @@ theorem fillBatch_Foot {d p c k : Ptr} (hk : k ≤ MAX_LEGS) (i : UInt64) :
     have h16 : (16 : UInt64).toNat = 16 := rfl
     have hQ : (BookOff.quotesBase + i * 16).toNat = 16 + i.toNat * 16 := by
       have hB : BookOff.quotesBase.toNat = 16 := rfl
-      have hM : (i * 16).toNat = i.toNat * 16 := MathAuto.toNat_mul_eq (by rw [h16]; omega)
-      rw [u64_add_toNat_noWrap (by rw [hB, hM]; omega), hB, hM]
+      have hM : (i * 16).toNat = i.toNat * 16 := MathAuto.toNat_mul_eq (by
+        rw [h16]
+        omega)
+      rw [u64_add_toNat_noWrap (by
+        rw [hB, hM]
+        omega), hB, hM]
     have hScan : ActFrame (fun x => Rec (d + 16) 128 x ∨ Rec (d + 256) 640 x) 192
         (scanAndFillSlotLoop d (p + 32 + i * 48) (BookOff.quotesBase + i * 16) c 0) :=
       ActFrame.mono (scan_Foot 0) (fun _ hx => fillSpan_to_batch (by omega) (by omega) hx) (Nat.le_refl _)
@@ -197,10 +219,14 @@ private theorem FillPost.commit_leaf {d qOff maxQty takerLim execP fillQty : UIn
   intro s t h
   have hQ8 : (qOff + 8).toNat = qOff.toNat + 8 := by
     have h8 : (8 : UInt64).toNat = 8 := rfl
-    rw [u64_add_toNat_noWrap (by rw [h8]; omega), h8]
+    rw [u64_add_toNat_noWrap (by
+      rw [h8]
+      omega), h8]
   have hDQ : (d + qOff).toNat = d.toNat + qOff.toNat := u64_add_toNat_noWrap (by omega)
   have hDQ8 : (d + (qOff + 8)).toNat = d.toNat + qOff.toNat + 8 := by
-    rw [u64_add_toNat_noWrap (by rw [hQ8]; omega), hQ8]
+    rw [u64_add_toNat_noWrap (by
+      rw [hQ8]
+      omega), hQ8]
     omega
   simp only [Bind.bind, SolanaM.bind, storeU64, rawStoreU64, Pure.pure, SolanaM.pure] at h
   cases h
@@ -283,7 +309,7 @@ theorem tryFillOrderSlot_bounds {d oPtr : Ptr} {qOff slotIdx curSlot : UInt64}
       ((s.readU8 (oPtr + 0) != 1 && s.readU8 (oPtr + 1) != 0) ||
        (s.readU8 (oPtr + 0) == 1 && s.readU8 (oPtr + 1) == 0)) _ by
     simpa using hFP _ _ hRun
-  -- Step 1: peel `mulDiv64` + `postOnly` join point + `5-otype` join point
+-- Step 1: peel `mulDiv64` + `postOnly` join point + `5-otype` join point
   with_reducible apply FillPost.bind
   intro maxDelta
   post_let
@@ -301,7 +327,7 @@ theorem tryFillOrderSlot_bounds {d oPtr : Ptr} {qOff slotIdx curSlot : UInt64}
         · intro _
           exact FillPost.pure_false
         · intro _
-          -- Inline the `takerLim` join point so `takerLim` guards stay in context!
+-- Inline the `takerLim` join point so `takerLim` guards stay in context!
           post_inline
           repeat' first
             | with_reducible exact FillPost.pure_false
@@ -319,7 +345,9 @@ theorem tryFillOrderSlot_bounds {d oPtr : Ptr} {qOff slotIdx curSlot : UInt64}
             | (show execP ≤ MAX_PRICE
                exact Classical.byContradiction fun hGt => hPBounds (by simp [UInt64.not_le.mp hGt]))
             | (show 0 < (if s.readU64 (oPtr + 16) < capQty then s.readU64 (oPtr + 16) else capQty)
-               have hFillNe0 : ¬ ((if s.readU64 (oPtr + 16) < capQty then s.readU64 (oPtr + 16) else capQty) == 0) = true := by
+               have hFillNe0 :
+                   ¬ ((if s.readU64 (oPtr + 16) < capQty then s.readU64 (oPtr + 16)
+                       else capQty) == 0) = true := by
                  assumption
                have hNe : (if s.readU64 (oPtr + 16) < capQty then s.readU64 (oPtr + 16) else capQty) ≠ 0 :=
                  fun h => hFillNe0 (by simp [h])
@@ -405,7 +433,9 @@ theorem scanAndFillSlotLoop_bounds {d oPtr : Ptr} {qOff curSlot : UInt64}
       have ⟨hFr, hSt⟩ := of_act (tryFill_Foot hi) (by omega) hTry
       have h1 : (1 : UInt64).toNat = 1 := rfl
       have hI1 : (i + 1).toNat = i.toNat + 1 := by
-        rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+        rw [u64_add_toNat_noWrap (by
+          rw [h1]
+          omega), h1]
       have hMidLo : 24 * (8 - (i + 1).toNat) ≤ mid.stackSp.toNat := by
         have := hSt.1
         omega
@@ -425,7 +455,9 @@ theorem scanAndFillSlotLoop_bounds {d oPtr : Ptr} {qOff curSlot : UInt64}
             omega
           · have h256 : (256 : UInt64).toNat = 256 := rfl
             have hD256 : (d + 256).toNat = d.toNat + 256 := by
-              rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+              rw [u64_add_toNat_noWrap (by
+                rw [h256]
+                omega), h256]
             have hIn := rec_imp_inSpanNat (by omega) hO
             unfold inSpanNat at hIn
             omega
@@ -440,7 +472,9 @@ theorem scanAndFillSlotLoop_bounds {d oPtr : Ptr} {qOff curSlot : UInt64}
           apply UInt64.toNat_inj.mp
           have h16 : (16 : UInt64).toNat = 16 := rfl
           have hA : (oPtr + 16).toNat = oPtr.toNat + 16 := by
-            rw [u64_add_toNat_noWrap (by rw [h16]; omega), h16]
+            rw [u64_add_toNat_noWrap (by
+              rw [h16]
+              omega), h16]
           rw [u64_add_ofNat_toNat_noWrap (by omega), hA, u64_add_ofNat_toNat_noWrap (by omega)]
           omega
         rw [hEq]
@@ -452,7 +486,9 @@ theorem scanAndFillSlotLoop_bounds {d oPtr : Ptr} {qOff curSlot : UInt64}
           apply UInt64.toNat_inj.mp
           have h24 : (24 : UInt64).toNat = 24 := rfl
           have hA : (oPtr + 24).toNat = oPtr.toNat + 24 := by
-            rw [u64_add_toNat_noWrap (by rw [h24]; omega), h24]
+            rw [u64_add_toNat_noWrap (by
+              rw [h24]
+              omega), h24]
           rw [u64_add_ofNat_toNat_noWrap (by omega), hA, u64_add_ofNat_toNat_noWrap (by omega)]
           omega
         rw [hEq]
@@ -501,11 +537,17 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
       have h32 : (32 : UInt64).toNat = 32 := rfl
       have h48 : (48 : UInt64).toNat = 48 := rfl
       have hA : (ixPtr + 32).toNat = ixPtr.toNat + 32 := by
-        rw [u64_add_toNat_noWrap (by rw [h32]; omega), h32]
-      have hM : (i * 48).toNat = i.toNat * 48 := MathAuto.toNat_mul_eq (by rw [h48]; omega)
+        rw [u64_add_toNat_noWrap (by
+          rw [h32]
+          omega), h32]
+      have hM : (i * 48).toNat = i.toNat * 48 := MathAuto.toNat_mul_eq (by
+        rw [h48]
+        omega)
       have hStep := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hiLt)
       rw [Nat.succ_mul] at hStep
-      rw [u64_add_toNat_noWrap (by rw [hA, hM]; omega), hA, hM]
+      rw [u64_add_toNat_noWrap (by
+        rw [hA, hM]
+        omega), hA, hM]
     have hOFit : (ixPtr + 32 + i * 48).toNat + 48 ≤ 2 ^ 64 := by
       have hStep := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hiLt)
       rw [Nat.succ_mul] at hStep
@@ -513,8 +555,12 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
     have hQ : (BookOff.quotesBase + i * 16).toNat = 16 + i.toNat * 16 := by
       have h16 : (16 : UInt64).toNat = 16 := rfl
       have hB : BookOff.quotesBase.toNat = 16 := rfl
-      have hM : (i * 16).toNat = i.toNat * 16 := MathAuto.toNat_mul_eq (by rw [h16]; omega)
-      rw [u64_add_toNat_noWrap (by rw [hB, hM]; omega), hB, hM]
+      have hM : (i * 16).toNat = i.toNat * 16 := MathAuto.toNat_mul_eq (by
+        rw [h16]
+        omega)
+      rw [u64_add_toNat_noWrap (by
+        rw [hB, hM]
+        omega), hB, hM]
     simp only [Bind.bind, SolanaM.bind, loadU8, loadU64, rawLoadU8, rawLoadU64,
       SolanaM.require] at hRun
     split at hRun
@@ -548,7 +594,9 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
       have ⟨hFrScan, hStScan⟩ := of_act (scan_Foot 0) (by omega) hScan
       have h1 : (1 : UInt64).toNat = 1 := rfl
       have hI1 : (i + 1).toNat = i.toNat + 1 := by
-        rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+        rw [u64_add_toNat_noWrap (by
+          rw [h1]
+          omega), h1]
       have hMidLo : 192 * (k.toNat - (i + 1).toNat) ≤ mid.stackSp.toNat := by
         have := hStScan.1
         omega
@@ -557,7 +605,9 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
       have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
       have h256 : (256 : UInt64).toNat = 256 := rfl
       have hD256 : (d + 256).toNat = d.toNat + 256 := by
-        rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+        rw [u64_add_toNat_noWrap (by
+          rw [h256]
+          omega), h256]
       intro j hij hjk
       by_cases hEq : j = i
       · subst hEq
@@ -589,17 +639,27 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
                   have hrLt : r.toNat < k.toNat := UInt64.lt_iff_toNat_lt.mp hr
                   have ⟨hFr1, hSt1⟩ := of_act (scan_Foot 0) (by omega) hSc
                   have hR1 : (r + 1).toNat = r.toNat + 1 := by
-                    rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+                    rw [u64_add_toNat_noWrap (by
+                      rw [h1]
+                      omega), h1]
                   have hjrN : j.toNat < r.toNat := UInt64.lt_iff_toNat_lt.mp hjr
                   have h16 : (16 : UInt64).toNat = 16 := rfl
                   have hB : BookOff.quotesBase.toNat = 16 := rfl
                   have hQr : (BookOff.quotesBase + r * 16).toNat = 16 + r.toNat * 16 := by
-                    have hM : (r * 16).toNat = r.toNat * 16 := MathAuto.toNat_mul_eq (by rw [h16]; omega)
-                    rw [u64_add_toNat_noWrap (by rw [hB, hM]; omega), hB, hM]
+                    have hM : (r * 16).toNat = r.toNat * 16 := MathAuto.toNat_mul_eq (by
+                      rw [h16]
+                      omega)
+                    rw [u64_add_toNat_noWrap (by
+                      rw [hB, hM]
+                      omega), hB, hM]
                   have hDQj : (d + (BookOff.quotesBase + j * 16)).toNat = d.toNat + (16 + j.toNat * 16) := by
-                    rw [u64_add_toNat_noWrap (by rw [hQ]; omega), hQ]
+                    rw [u64_add_toNat_noWrap (by
+                      rw [hQ]
+                      omega), hQ]
                   have hDQr : (d + (BookOff.quotesBase + r * 16)).toNat = d.toNat + (16 + r.toNat * 16) := by
-                    rw [u64_add_toNat_noWrap (by rw [hQr]; omega), hQr]
+                    rw [u64_add_toNat_noWrap (by
+                      rw [hQr]
+                      omega), hQr]
                   have hStep1 : m1.mem x = a.mem x := by
                     apply hFr1.mem x
                     rintro (hSt | hF)
@@ -627,12 +687,18 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
               rfl
           exact hNoTouch (UInt64.lt_iff_toNat_lt.mpr (by omega)) hMidLo hMidHi hRest
         have hDQj : (d + (BookOff.quotesBase + j * 16)).toNat = d.toNat + (16 + j.toNat * 16) := by
-          rw [u64_add_toNat_noWrap (by rw [hQ]; omega), hQ]
+          rw [u64_add_toNat_noWrap (by
+            rw [hQ]
+            omega), hQ]
         have hQ8 : ((BookOff.quotesBase + j * 16) + 8).toNat = 16 + j.toNat * 16 + 8 := by
           have h8 : (8 : UInt64).toNat = 8 := rfl
-          rw [u64_add_toNat_noWrap (by rw [hQ, h8]; omega), hQ, h8]
+          rw [u64_add_toNat_noWrap (by
+            rw [hQ, h8]
+            omega), hQ, h8]
         have hDQj8 : (d + ((BookOff.quotesBase + j * 16) + 8)).toNat = d.toNat + (16 + j.toNat * 16) + 8 := by
-          rw [u64_add_toNat_noWrap (by rw [hQ8]; omega), hQ8]
+          rw [u64_add_toNat_noWrap (by
+            rw [hQ8]
+            omega), hQ8]
           omega
         have hExecEq : post.readU64 (d + (BookOff.quotesBase + j * 16)) =
             mid.readU64 (d + (BookOff.quotesBase + j * 16)) := by
@@ -671,11 +737,17 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
           have h32 : (32 : UInt64).toNat = 32 := rfl
           have h48 : (48 : UInt64).toNat = 48 := rfl
           have hA : (ixPtr + 32).toNat = ixPtr.toNat + 32 := by
-            rw [u64_add_toNat_noWrap (by rw [h32]; omega), h32]
-          have hM : (j * 48).toNat = j.toNat * 48 := MathAuto.toNat_mul_eq (by rw [h48]; omega)
+            rw [u64_add_toNat_noWrap (by
+              rw [h32]
+              omega), h32]
+          have hM : (j * 48).toNat = j.toNat * 48 := MathAuto.toNat_mul_eq (by
+            rw [h48]
+            omega)
           have hStep := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hjLt)
           rw [Nat.succ_mul] at hStep
-          rw [u64_add_toNat_noWrap (by rw [hA, hM]; omega), hA, hM]
+          rw [u64_add_toNat_noWrap (by
+            rw [hA, hM]
+            omega), hA, hM]
         have hOjFit : (ixPtr + 32 + j * 48).toNat + 48 ≤ 2 ^ 64 := by
           have hStep := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hjLt)
           rw [Nat.succ_mul] at hStep
@@ -689,7 +761,9 @@ theorem fillBatchOffersLoop_bounds {d ixPtr : Ptr} {curSlot k : UInt64}
           · omega
           · rcases hF with hQ' | hO'
             · have hDQi : (d + (BookOff.quotesBase + i * 16)).toNat = d.toNat + (16 + i.toNat * 16) := by
-                rw [u64_add_toNat_noWrap (by rw [hQ]; omega), hQ]
+                rw [u64_add_toNat_noWrap (by
+                  rw [hQ]
+                  omega), hQ]
               have hIn := rec_imp_inSpanNat (by omega) hQ'
               unfold inSpanNat at hIn
               omega

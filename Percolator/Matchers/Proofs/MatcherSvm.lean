@@ -32,7 +32,9 @@ theorem matcher_dispatch_eq {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
   unfold Percolator.Matcher.dispatch
   have hParse := parseIxOnly_of_bounds hB (pid := pid)
   have hLe : (1 : UInt64) ≤ UInt64.ofNat ixData.size :=
-    UInt64.le_iff_toNat_le.mpr (by rw [ixLen_toNat_of_bounds hB]; exact hPos)
+    UInt64.le_iff_toNat_le.mpr (by
+      rw [ixLen_toNat_of_bounds hB]
+      exact hPos)
   have hOp : (serializeTx c ms sg ixData pid).readU8
       (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ixData 0 := by
     simpa [UInt64.add_zero] using ixByte_of_bounds hB (pid := pid) (off := 0) hPos
@@ -265,8 +267,16 @@ theorem writeU32_mem_outside {s : SvmState} {p x : Ptr} {v : UInt32}
     have h2 : (2 : UInt64).toNat = 2 := rfl
     have h1 : (1 : UInt64).toNat = 1 := rfl
     have h3 : (3 : UInt64).toNat = 3 := rfl
-    rw [u64_add_toNat_noWrap (by rw [u64_add_toNat_noWrap (by rw [h2]; omega), h2, h1]; omega),
-        u64_add_toNat_noWrap (by rw [h2]; omega), u64_add_toNat_noWrap (by rw [h3]; omega), h2, h1, h3]
+    rw [u64_add_toNat_noWrap (by
+      rw [u64_add_toNat_noWrap (by
+      rw [h2]
+      omega), h2, h1]
+      omega),
+        u64_add_toNat_noWrap (by
+          rw [h2]
+          omega), u64_add_toNat_noWrap (by
+          rw [h3]
+          omega), h2, h1, h3]
   have h0 : x ≠ p := by simpa using hNe 0 (by decide)
   have h1 : x ≠ p + 1 := hNe 1 (by decide)
   have h2 : x ≠ p + 2 := hNe 2 (by decide)
@@ -379,7 +389,9 @@ theorem initPropAmm_svm
         have h32 : (32 : UInt64).toNat = 32 := rfl
         omega
       have hSt : (dataPtr ctx + PropOff.status).toNat = (dataPtr ctx).toNat + 4 :=
-        u64_add_toNat_noWrap (by have : PropOff.status.toNat = 4 := rfl; omega)
+        u64_add_toNat_noWrap (by
+          have : PropOff.status.toNat = 4 := rfl
+          omega)
       have hM : (dataPtr ctx + PropOff.magic).toNat = (dataPtr ctx).toNat := by simp [PropOff.magic]
       have h32 : s₃.mem x = s₂.mem x := by
         rw [hs₃]
@@ -400,7 +412,9 @@ theorem initPropAmm_svm
             omega)
       exact h32.trans (h21.trans h10)
     rw [hEq, hEq2, hS4, readPubkey_writePubkey_same _ _ _ (by omega), hS3]
-  · have hEq : post.readU64 (dataPtr ctx + PropOff.halfSpreadBps) = s₉.readU64 (dataPtr ctx + PropOff.halfSpreadBps) := by
+  · have hEq :
+        post.readU64 (dataPtr ctx + PropOff.halfSpreadBps) =
+          s₉.readU64 (dataPtr ctx + PropOff.halfSpreadBps) := by
       svm_frame_close
     rw [hEq]
     svm_frame_close
@@ -411,11 +425,17 @@ theorem initPropAmm_svm
   · have hEq : post.readU64 (dataPtr ctx + PropOff.maxFillQty) = s₉.readU64 (dataPtr ctx + PropOff.maxFillQty) := by
       svm_frame_close
     have hMf : (dataPtr ctx + PropOff.maxFillQty).toNat = (dataPtr ctx).toNat + 192 :=
-      u64_add_toNat_noWrap (by have : PropOff.maxFillQty.toNat = 192 := rfl; omega)
+      u64_add_toNat_noWrap (by
+        have : PropOff.maxFillQty.toNat = 192 := rfl
+        omega)
     have hPa : (dataPtr ctx + PropOff.paused).toNat = (dataPtr ctx).toNat + 200 :=
-      u64_add_toNat_noWrap (by have : PropOff.paused.toNat = 200 := rfl; omega)
+      u64_add_toNat_noWrap (by
+        have : PropOff.paused.toNat = 200 := rfl
+        omega)
     have hAc : (dataPtr ctx + PropOff.allowedCount).toNat = (dataPtr ctx).toNat + 201 :=
-      u64_add_toNat_noWrap (by have : PropOff.allowedCount.toNat = 201 := rfl; omega)
+      u64_add_toNat_noWrap (by
+        have : PropOff.allowedCount.toNat = 201 := rfl
+        omega)
     rw [hEq, hs₉, readU64_writeU8_outside (by omega) (by omega),
         hs₈, readU64_writeU8_outside (by omega) (by omega), hs₇]
     exact SvmState.readU64_writeU64_same ..
@@ -426,7 +446,11 @@ theorem initPropAmm_svm
       have h1 := congrArg UInt64.toNat h
       have hp : PropOff.paused.toNat = 200 := rfl
       have ha : PropOff.allowedCount.toNat = 201 := rfl
-      rw [u64_add_toNat_noWrap (by rw [hp]; omega), u64_add_toNat_noWrap (by rw [ha]; omega), hp, ha] at h1
+      rw [u64_add_toNat_noWrap (by
+        rw [hp]
+        omega), u64_add_toNat_noWrap (by
+        rw [ha]
+        omega), hp, ha] at h1
       omega
     rw [hEq, hs₉, readU8_writeU8_other hNeP, hs₈]
     exact readU8_writeU8_same ..
@@ -461,7 +485,9 @@ theorem initPropAmm_svm
     intro j hj
     have hjn : j.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp hj) hCnt
     have h8 : (8 : UInt64).toNat = 8 := rfl
-    have hMul : (j * 8).toNat = j.toNat * 8 := MathAuto.toNat_mul_eq (by rw [h8]; omega)
+    have hMul : (j * 8).toNat = j.toNat * 8 := MathAuto.toNat_mul_eq (by
+      rw [h8]
+      omega)
     have hJ8 : 28 + j.toNat * 8 + 8 ≤ ix.len.toNat := by
       have h1 := Nat.mul_le_mul_right 8 (Nat.succ_le_of_lt (UInt64.lt_iff_toNat_lt.mp hj))
       rw [Nat.succ_mul] at h1
@@ -470,10 +496,14 @@ theorem initPropAmm_svm
       apply readU64_eq_of_mem_eq
       intro k hk
       have hBase : (ix.ptr + 28 + j * 8).toNat = ix.ptr.toNat + 28 + j.toNat * 8 := by
-        rw [u64_add_toNat_noWrap (by rw [hSrc, hMul]; omega), hSrc, hMul]
+        rw [u64_add_toNat_noWrap (by
+          rw [hSrc, hMul]
+          omega), hSrc, hMul]
       have hX : (ix.ptr + 28 + j * 8 + UInt64.ofNat k).toNat = ix.ptr.toNat + 28 + j.toNat * 8 + k := by
-        rw [u64_add_ofNat_toNat_noWrap (by rw [hBase]; omega), hBase]
-      exact hS9Out _ (by omega) (fun hIn => by unfold inSpanNat at hIn; omega)
+        rw [u64_add_ofNat_toNat_noWrap (by
+          rw [hBase]
+          omega), hBase]
+      exact hS9Out _ (by omega) (fun ⟨h1, h2⟩ => by omega)
     simpa [hSrcEq] using hLV j UInt64.zero_le hj
   · intro x hx
     have hNotSt : ¬ x.toNat < STACK_MEM_HI.toNat := fun h => hx (Or.inl h)
@@ -499,7 +529,9 @@ theorem initPropAmm_svm
         · exact hStep PropOff.maxFillQty 8 (by decide) h
         · exact hStep PropOff.paused 1 (by decide) h
         · exact hStep PropOff.allowedCount 1 (by decide) h)
-    exact (hLF x (by unfold inSpanNat at hOut; omega)).trans h9
+    exact (hLF x (by
+      unfold inSpanNat at hOut
+      omega)).trans h9
 
 theorem updatePropAmm_svm
     {input : Ptr} {s post : SvmState} {ctx owner : Ptr} {ix : LeanSVM.ByteSlice} {progId : Ptr}
@@ -536,7 +568,9 @@ theorem updatePropAmm_svm
     hs₄ ▸ SvmState.readU64_writeU64_same .., by svm_frame_close, ?_, fun x hx => by svm_frame_close⟩
   intro i hi
   have h8 : (8 : UInt64).toNat = 8 := rfl
-  have hMul : (i * 8).toNat = i.toNat * 8 := MathAuto.toNat_mul_eq (by rw [h8]; omega)
+  have hMul : (i * 8).toNat = i.toNat * 8 := MathAuto.toNat_mul_eq (by
+    rw [h8]
+    omega)
   svm_frame_close
 
 theorem quotePropAmm_svm
@@ -607,8 +641,12 @@ theorem quotePropAmm_svm
     have h : (32 + k * 48).toNat ≤ ix.len.toNat := UInt64.le_iff_toNat_le.mp hreq_6.2
     have h48 : (48 : UInt64).toNat = 48 := rfl
     have h32 : (32 : UInt64).toNat = 32 := rfl
-    have hMul : (k * 48).toNat = k.toNat * 48 := MathAuto.toNat_mul_eq (by rw [h48]; omega)
-    rw [u64_add_toNat_noWrap (by rw [h32, hMul]; omega), h32, hMul] at h
+    have hMul : (k * 48).toNat = k.toNat * 48 := MathAuto.toNat_mul_eq (by
+      rw [h48]
+      omega)
+    rw [u64_add_toNat_noWrap (by
+      rw [h32, hMul]
+      omega), h32, hMul] at h
     exact h
   have hD88 : d.toNat = ctx.toNat + 88 := u64_add_toNat_noWrap (show ctx.toNat + 88 < _ by omega)
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
@@ -625,14 +663,20 @@ theorem quotePropAmm_svm
       have h32 : (32 : UInt64).toNat = 32 := rfl
       have h48 : (48 : UInt64).toNat = 48 := rfl
       have hIx32 : (ix.ptr + 32).toNat = ix.ptr.toNat + 32 :=
-        u64_add_toNat_noWrap (by rw [h32]; omega)
-      have hMul48 : (j * 48).toNat = j.toNat * 48 := MathAuto.toNat_mul_eq (by rw [h48]; omega)
+        u64_add_toNat_noWrap (by
+          rw [h32]
+          omega)
+      have hMul48 : (j * 48).toNat = j.toNat * 48 := MathAuto.toNat_mul_eq (by
+        rw [h48]
+        omega)
       have hO : 32 + j.toNat * 48 + 48 ≤ ix.len.toNat := by
         have h1 := Nat.mul_le_mul_right 48 (Nat.succ_le_of_lt hjn)
         rw [Nat.succ_mul] at h1
         omega
       have hIxD' : d.toNat + 272 ≤ ix.ptr.toNat := hIxDisj
-      rw [u64_add_toNat_noWrap (by rw [hIx32, hMul48]; omega), hIx32, hMul48]
+      rw [u64_add_toNat_noWrap (by
+        rw [hIx32, hMul48]
+        omega), hIx32, hMul48]
       omega)
     (fun _ _ => rfl) hRun
   svm_symexec hTail
@@ -647,7 +691,9 @@ theorem quotePropAmm_svm
     have hLeg := hLegs j UInt64.zero_le hj
     have hjn : j.toNat < 8 := Nat.lt_of_lt_of_le (UInt64.lt_iff_toNat_lt.mp hj) hKn
     have h16 : (16 : UInt64).toNat = 16 := rfl
-    have hMul : (j * 16).toNat = j.toNat * 16 := MathAuto.toNat_mul_eq (by rw [h16]; omega)
+    have hMul : (j * 16).toNat = j.toNat * 16 := MathAuto.toNat_mul_eq (by
+      rw [h16]
+      omega)
     have hE1 : post.readU64 (d + (PropOff.quotesBase + j * 16)) =
         q.readU64 (d + (PropOff.quotesBase + j * 16)) := by svm_frame_close
     have hE2 : post.readU64 (d + ((PropOff.quotesBase + j * 16) + 8)) =
@@ -657,7 +703,9 @@ theorem quotePropAmm_svm
     exact hLeg
   · intro i hi
     have h8 : (8 : UInt64).toNat = 8 := rfl
-    have hMul : (i * 8).toNat = i.toNat * 8 := MathAuto.toNat_mul_eq (by rw [h8]; omega)
+    have hMul : (i * 8).toNat = i.toNat * 8 := MathAuto.toNat_mul_eq (by
+      rw [h8]
+      omega)
     svm_frame_close
   · intro x hx
     have hOut : ¬ inSpanNat d 272 x := fun h => hx (Or.inr h)

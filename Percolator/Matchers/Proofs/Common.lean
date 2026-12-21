@@ -30,12 +30,16 @@ theorem u64_ofNat_small_toNat {n : Nat} (hn : n < 2 ^ 64) : (UInt64.ofNat n).toN
 theorem ixLen_toNat_of_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} (hB : AgaveTxBounds c ms sg ix) :
     (UInt64.ofNat ix.size).toNat = ix.size :=
-  u64_ofNat_small_toNat (by have := hB.2.2; omega)
+  u64_ofNat_small_toNat (by
+    have := hB.2.2
+    omega)
 
 theorem msLen_toNat_of_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} (hB : AgaveTxBounds c ms sg ix) :
     (UInt64.ofNat ms.length).toNat = ms.length :=
-  u64_ofNat_small_toNat (by have := hB.1; omega)
+  u64_ofNat_small_toNat (by
+    have := hB.1
+    omega)
 
 theorem exec_ok_iff_dispatch {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {prog : Ptr → SolanaM Unit} :
@@ -89,15 +93,21 @@ theorem ixPtr_span_of_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
   have hTot := hB.2.2
   have h8 : (8 : UInt64).toNat = 8 := rfl
   have hLo8 : (ACC_MEM_LO + 8).toNat = ACC_MEM_LO.toNat + 8 :=
-    u64_add_toNat_noWrap (by rw [h8]; omega)
+    u64_add_toNat_noWrap (by
+      rw [h8]
+      omega)
   have hAfter : (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg)).toNat =
       ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs c ms sg) := by
     unfold afterAccsPtr accPtr
     change (ACC_MEM_LO + 8 + UInt64.ofNat (totalAccsBytes (txAccSpecs c ms sg))).toNat = _
-    rw [u64_add_ofNat_toNat_noWrap (by rw [hLo8]; omega), hLo8]
+    rw [u64_add_ofNat_toNat_noWrap (by
+      rw [hLo8]
+      omega), hLo8]
   have hIx : (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8).toNat =
       ACC_MEM_LO.toNat + 8 + totalAccsBytes (txAccSpecs c ms sg) + 8 := by
-    rw [u64_add_toNat_noWrap (by rw [hAfter, h8]; omega), hAfter, h8]
+    rw [u64_add_toNat_noWrap (by
+      rw [hAfter, h8]
+      omega), hAfter, h8]
   dsimp only
   rw [hIx]
   omega
@@ -113,7 +123,9 @@ theorem ixByte_of_bounds {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
 theorem ptr_add_ofNat_add {p : Ptr} {a b : Nat} (h : p.toNat + a + b < 2 ^ 64) :
     p + UInt64.ofNat a + UInt64.ofNat b = p + UInt64.ofNat (a + b) := by
   apply UInt64.toNat_inj.mp
-  rw [u64_add_ofNat_toNat_noWrap (by rw [u64_add_ofNat_toNat_noWrap (by omega)]; omega),
+  rw [u64_add_ofNat_toNat_noWrap (by
+    rw [u64_add_ofNat_toNat_noWrap (by omega)]
+    omega),
       u64_add_ofNat_toNat_noWrap (by omega), u64_add_ofNat_toNat_noWrap (by omega)]
   omega
 
@@ -451,7 +463,9 @@ theorem live_of_lamports_pos {accts : List ChainAcct} {slot : UInt64}
 
 def mkBundle1 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : 1 ≤ ms.length)
-    (h0 : ((txAccSpecs c ms sg)[0]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
+    (h0 : ((txAccSpecs c ms sg)[0]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
     TxSlotBundle c ms sg ix pid 1 :=
   { hB := hB
     hLen := hLen
@@ -461,8 +475,12 @@ def mkBundle1 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
 
 def mkBundle2 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : 2 ≤ ms.length)
-    (h0 : ((txAccSpecs c ms sg)[0]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h1 : ((txAccSpecs c ms sg)[1]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
+    (h0 : ((txAccSpecs c ms sg)[0]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
+    (h1 : ((txAccSpecs c ms sg)[1]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
     TxSlotBundle c ms sg ix pid 2 :=
   { hB := hB
     hLen := hLen
@@ -473,9 +491,15 @@ def mkBundle2 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
 
 def mkBundle3 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : 3 ≤ ms.length)
-    (h0 : ((txAccSpecs c ms sg)[0]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h1 : ((txAccSpecs c ms sg)[1]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h2 : ((txAccSpecs c ms sg)[2]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
+    (h0 : ((txAccSpecs c ms sg)[0]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
+    (h1 : ((txAccSpecs c ms sg)[1]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
+    (h2 : ((txAccSpecs c ms sg)[2]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
     TxSlotBundle c ms sg ix pid 3 :=
   { hB := hB
     hLen := hLen
@@ -487,10 +511,18 @@ def mkBundle3 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
 
 def mkBundle4 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : 4 ≤ ms.length)
-    (h0 : ((txAccSpecs c ms sg)[0]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h1 : ((txAccSpecs c ms sg)[1]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h2 : ((txAccSpecs c ms sg)[2]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
-    (h3 : ((txAccSpecs c ms sg)[3]'(by rw [txAccSpecs_length]; exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
+    (h0 : ((txAccSpecs c ms sg)[0]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
+    (h1 : ((txAccSpecs c ms sg)[1]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
+    (h2 : ((txAccSpecs c ms sg)[2]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false)
+    (h3 : ((txAccSpecs c ms sg)[3]'(by
+      rw [txAccSpecs_length]
+      exact Nat.lt_of_lt_of_le (by decide) hLen)).isDup = false) :
     TxSlotBundle c ms sg ix pid 4 :=
   { hB := hB
     hLen := hLen
@@ -512,7 +544,10 @@ theorem slot0_end_le_ixPtr {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
   have hSp0 := b.hNonDup ⟨0, hn⟩ hNd0
   have h8 : (8 : UInt64).toNat = 8 := rfl
   have hLo8 : (ACC_MEM_LO + 8).toNat = ACC_MEM_LO.toNat + 8 :=
-    u64_add_toNat_noWrap (by rw [h8]; have := b.hB.2.2; omega)
+    u64_add_toNat_noWrap (by
+      rw [h8]
+      have := b.hB.2.2
+      omega)
   have hOff0 : accOffsetNat b.specs 0 = 0 := by
     cases b.specs with
     | nil => rfl
@@ -520,11 +555,17 @@ theorem slot0_end_le_ixPtr {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
   have hP0 : (b.slotPtr 0).toNat = ACC_MEM_LO.toNat + 8 := by
     change (accPtr ACC_MEM_LO b.specs 0).toNat = _
     unfold accPtr
-    rw [hOff0, u64_add_ofNat_toNat_noWrap (by rw [hLo8]; have := b.hB.2.2; omega), hLo8, Nat.add_zero]
+    rw [hOff0, u64_add_ofNat_toNat_noWrap (by
+      rw [hLo8]
+      have := b.hB.2.2
+      omega), hLo8, Nat.add_zero]
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : (b.dataPtr 0).toNat = ACC_MEM_LO.toNat + 96 := by
     change (b.slotPtr 0 + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [hP0, h88]; have := b.hB.2.2; omega), hP0, h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [hP0, h88]
+      have := b.hB.2.2
+      omega), hP0, h88]
   have hTotB : ACC_MEM_LO.toNat + 8 + totalAccsBytes b.specs + 8 + ix.size + 32 < 2 ^ 64 := b.hB.2.2
   have hAfter : (afterAccsPtr ACC_MEM_LO b.specs + 8).toNat =
       ACC_MEM_LO.toNat + 8 + totalAccsBytes b.specs + 8 := by
@@ -532,10 +573,16 @@ theorem slot0_end_le_ixPtr {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         ACC_MEM_LO.toNat + 8 + totalAccsBytes b.specs := by
       unfold afterAccsPtr accPtr
       change (ACC_MEM_LO + 8 + UInt64.ofNat (totalAccsBytes b.specs)).toNat = _
-      rw [u64_add_ofNat_toNat_noWrap (by rw [hLo8]; omega), hLo8]
-    rw [u64_add_toNat_noWrap (by rw [hA, h8]; omega), hA, h8]
+      rw [u64_add_ofNat_toNat_noWrap (by
+        rw [hLo8]
+        omega), hLo8]
+    rw [u64_add_toNat_noWrap (by
+      rw [hA, h8]
+      omega), hA, h8]
   have hStrLe : 88 + (b.acct ⟨0, hn⟩).data.size ≤ totalAccsBytes b.specs := by
-    have hLenS : 0 < b.specs.length := by rw [TxSlotBundle.specs, txAccSpecs_length]; exact h0Lt
+    have hLenS : 0 < b.specs.length := by
+      rw [TxSlotBundle.specs, txAccSpecs_length]
+      exact h0Lt
     have hLe := accOffsetNat_add_stride_le_total hLenS
     have hS0 : (b.specs[0]'hLenS).isDup = false := hSp0
     have hData0 : (b.specs[0]'hLenS).dataLen = UInt64.ofNat (b.acct ⟨0, hn⟩).data.size :=
@@ -544,11 +591,15 @@ theorem slot0_end_le_ixPtr {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
       b.hB.2.1 (ms[0]'h0Lt) (List.getElem_mem h0Lt)
     have hDataNat : (b.specs[0]'hLenS).dataLen.toNat = (b.acct ⟨0, hn⟩).data.size := by
       rw [hData0]
-      exact u64_ofNat_small_toNat (by unfold ABI.accStrideRoundAdd at hSzLt; omega)
+      exact u64_ofNat_small_toNat (by
+        unfold ABI.accStrideRoundAdd at hSzLt
+        omega)
     have hStride : (b.specs[0]'hLenS).stride.toNat ≥ 88 + (b.acct ⟨0, hn⟩).data.size := by
       unfold SerializedAccSpec.stride
       simp only [hS0, Bool.false_eq_true, ↓reduceIte]
-      rw [align8Mask_toNat, u64_add_toNat_noWrap (by rw [hDataNat]; exact hSzLt), hDataNat]
+      rw [align8Mask_toNat, u64_add_toNat_noWrap (by
+        rw [hDataNat]
+        exact hSzLt), hDataNat]
       have hRound : ABI.accStrideRoundAdd.toNat = 10343 := rfl
       rw [hRound]
       omega

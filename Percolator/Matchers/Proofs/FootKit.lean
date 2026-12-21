@@ -171,8 +171,16 @@ theorem writeU32_mem_outside' {s : SvmState} {p x : Ptr} {v : UInt32}
     have h2 : (2 : UInt64).toNat = 2 := rfl
     have h1 : (1 : UInt64).toNat = 1 := rfl
     have h3 : (3 : UInt64).toNat = 3 := rfl
-    rw [u64_add_toNat_noWrap (by rw [u64_add_toNat_noWrap (by rw [h2]; omega), h2, h1]; omega),
-        u64_add_toNat_noWrap (by rw [h2]; omega), u64_add_toNat_noWrap (by rw [h3]; omega), h2, h1, h3]
+    rw [u64_add_toNat_noWrap (by
+      rw [u64_add_toNat_noWrap (by
+      rw [h2]
+      omega), h2, h1]
+      omega),
+        u64_add_toNat_noWrap (by
+          rw [h2]
+          omega), u64_add_toNat_noWrap (by
+          rw [h3]
+          omega), h2, h1, h3]
   have h0 : x ≠ p := by simpa using hNe 0 (by decide)
   have h1 : x ≠ p + 1 := hNe 1 (by decide)
   have h2 : x ≠ p + 2 := hNe 2 (by decide)
@@ -186,7 +194,9 @@ theorem writeU64_mem_outside {s : SvmState} {p x : Ptr} {v : UInt64}
     (s.writeU64 p v).mem x = s.mem x := by
   have h4 : (4 : UInt64).toNat = 4 := rfl
   have hP4 : (p + 4).toNat = p.toNat + 4 := by
-    rw [u64_add_toNat_noWrap (by rw [h4]; omega), h4]
+    rw [u64_add_toNat_noWrap (by
+      rw [h4]
+      omega), h4]
   unfold SvmState.writeU64
   dsimp only
   exact (writeU32_mem_outside' (by omega) (by omega)).trans
@@ -199,19 +209,33 @@ theorem writeU64_zero_mem_inside {s : SvmState} {p x : Ptr}
   have h2 : (2 : UInt64).toNat = 2 := rfl
   have h1 : (1 : UInt64).toNat = 1 := rfl
   have hP4 : (p + 4).toNat = p.toNat + 4 := by
-    rw [u64_add_toNat_noWrap (by rw [h4]; omega), h4]
+    rw [u64_add_toNat_noWrap (by
+      rw [h4]
+      omega), h4]
   have hP2 : (p + 2).toNat = p.toNat + 2 := by
-    rw [u64_add_toNat_noWrap (by rw [h2]; omega), h2]
+    rw [u64_add_toNat_noWrap (by
+      rw [h2]
+      omega), h2]
   have hP6 : (p + 4 + 2).toNat = p.toNat + 6 := by
-    rw [u64_add_toNat_noWrap (by rw [hP4, h2]; omega), hP4, h2]
+    rw [u64_add_toNat_noWrap (by
+      rw [hP4, h2]
+      omega), hP4, h2]
   have hP1 : (p + 1).toNat = p.toNat + 1 := by
-    rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+    rw [u64_add_toNat_noWrap (by
+      rw [h1]
+      omega), h1]
   have hP3 : (p + 2 + 1).toNat = p.toNat + 3 := by
-    rw [u64_add_toNat_noWrap (by rw [hP2, h1]; omega), hP2, h1]
+    rw [u64_add_toNat_noWrap (by
+      rw [hP2, h1]
+      omega), hP2, h1]
   have hP5 : (p + 4 + 1).toNat = p.toNat + 5 := by
-    rw [u64_add_toNat_noWrap (by rw [hP4, h1]; omega), hP4, h1]
+    rw [u64_add_toNat_noWrap (by
+      rw [hP4, h1]
+      omega), hP4, h1]
   have hP7 : (p + 4 + 2 + 1).toNat = p.toNat + 7 := by
-    rw [u64_add_toNat_noWrap (by rw [hP6, h1]; omega), hP6, h1]
+    rw [u64_add_toNat_noWrap (by
+      rw [hP6, h1]
+      omega), hP6, h1]
   unfold SvmState.writeU64 SvmState.writeU32 SvmState.writeU16 SvmState.writeU8
   dsimp only
   simp only [beq_iff_eq]
@@ -278,16 +302,24 @@ theorem zeroWords_mem_spec {base : Ptr} :
     simp only [hNz] at hRun
     have hnPos : 0 < nWords.toNat := Nat.pos_of_ne_zero fun h => by
       have h0 : nWords = 0 := UInt64.toNat_inj.mp h
-      exact hNz (by rw [h0]; rfl)
+      exact hNz (by
+        rw [h0]
+        rfl)
     have h8 : (8 : UInt64).toNat = 8 := rfl
     have h1 : (1 : UInt64).toNat = 1 := rfl
     have hOff8 : (off + 8).toNat = off.toNat + 8 := by
-      rw [u64_add_toNat_noWrap (by rw [h8]; omega), h8]
+      rw [u64_add_toNat_noWrap (by
+        rw [h8]
+        omega), h8]
     have hSub1 : (nWords - 1).toNat = nWords.toNat - 1 := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h1]; omega)), h1]
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [h1]
+        omega)), h1]
     have hBO : (base + off).toNat = base.toNat + off.toNat := u64_add_toNat_noWrap (by omega)
     have hBO8 : (base + (off + 8)).toNat = base.toNat + off.toNat + 8 := by
-      rw [u64_add_toNat_noWrap (by rw [hOff8]; omega), hOff8]
+      rw [u64_add_toNat_noWrap (by
+        rw [hOff8]
+        omega), hOff8]
       omega
     obtain ⟨_, s1, hStore, hRest⟩ := step_bind hRun
     simp only [storeU64, rawStoreU64] at hStore
@@ -317,9 +349,15 @@ theorem writePubkey_mem_outside {s : SvmState} {p x : Ptr} {pk : Pubkey}
   have h8 : (8 : UInt64).toNat = 8 := rfl
   have h16 : (16 : UInt64).toNat = 16 := rfl
   have h24 : (24 : UInt64).toNat = 24 := rfl
-  have hP8 : (p + 8).toNat = p.toNat + 8 := by rw [u64_add_toNat_noWrap (by rw [h8]; omega), h8]
-  have hP16 : (p + 16).toNat = p.toNat + 16 := by rw [u64_add_toNat_noWrap (by rw [h16]; omega), h16]
-  have hP24 : (p + 24).toNat = p.toNat + 24 := by rw [u64_add_toNat_noWrap (by rw [h24]; omega), h24]
+  have hP8 : (p + 8).toNat = p.toNat + 8 := by rw [u64_add_toNat_noWrap (by
+    rw [h8]
+    omega), h8]
+  have hP16 : (p + 16).toNat = p.toNat + 16 := by rw [u64_add_toNat_noWrap (by
+    rw [h16]
+    omega), h16]
+  have hP24 : (p + 24).toNat = p.toNat + 24 := by rw [u64_add_toNat_noWrap (by
+    rw [h24]
+    omega), h24]
   unfold writePubkey
   exact (writeU64_mem_outside (by omega) (by omega)).trans
     ((writeU64_mem_outside (by omega) (by omega)).trans

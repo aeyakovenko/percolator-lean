@@ -47,7 +47,9 @@ theorem writeU16_mem_outside' {s : SvmState} {p x : Ptr} {v : UInt16}
     (s.writeU16 p v).mem x = s.mem x := by
   have h1 : (p + 1).toNat = p.toNat + 1 := by
     have : (1 : UInt64).toNat = 1 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   unfold SvmState.writeU16 SvmState.writeU8
   simp only
   have hNe0 : x ≠ p := fun h => by
@@ -122,7 +124,9 @@ theorem findAmmMarketSlotLoop_spec {d mid count : UInt64} (hCnt : count.toNat �
       have hiLt : idx.toNat < count.toNat := UInt64.lt_iff_toNat_lt.mp hi
       have h1 : (1 : UInt64).toNat = 1 := rfl
       have hI1 : (idx + 1).toNat = idx.toNat + 1 := by
-        rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+        rw [u64_add_toNat_noWrap (by
+          rw [h1]
+          omega), h1]
       exact ⟨UInt64.le_iff_toNat_le.mpr (by
         have := UInt64.le_iff_toNat_le.mp hLe
         omega), hRd⟩
@@ -267,7 +271,9 @@ theorem clockTs_Foot {W : Ptr → Prop} : ActFrame W 40 getClockSlotAndTs := by
         show (s.stackSp - ((40 + 7) &&& (18446744073709551608 : UInt64))).toNat = s.stackSp.toNat - 40
         rw [hAlign]
         have h40 : (40 : UInt64).toNat = 40 := rfl
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h40]; omega)), h40]
+        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+          rw [h40]
+          omega)), h40]
       let sBase : SvmState := { s with stackSp := buf }
       let tPost : SvmState :=
         ((((sBase.writeU64 buf s.slot).writeU64 (buf + 8) s.epochStartTimestamp).writeU64
@@ -342,7 +348,9 @@ private theorem rewards_rec_amm {d c x : Ptr} {k : Nat}
     have h336 : (336 : UInt64).toNat = 336 := rfl
     have hSubN : (c - 336).toNat = c.toNat - 336 := by
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h336]
-    rw [u64_add_toNat_noWrap (by rw [h336, hSubN]; omega), h336, hSubN]
+    rw [u64_add_toNat_noWrap (by
+      rw [h336, hSubN]
+      omega), h336, hSubN]
     omega
   have hBound : (c - 336).toNat + k ≤ 48 := by
     have h336 : (336 : UInt64).toNat = 336 := rfl
@@ -466,7 +474,9 @@ theorem initMarketsLoop_Foot {d ixPtr pKey : Ptr} {nMkts : UInt64} (hn : nMkts �
     have hi8 : idx.toNat < 8 := Nat.lt_of_lt_of_le hiLt h8
     have h1 : (1 : UInt64).toNat = 1 := rfl
     have hI1 : (idx + 1).toNat = idx.toNat + 1 := by
-      rw [u64_add_toNat_noWrap (by rw [h1]; omega), h1]
+      rw [u64_add_toNat_noWrap (by
+        rw [h1]
+        omega), h1]
     rw [initAmmMarketsLoop]
     simp only [hi, ↓reduceDIte]
     apply ActFrame.start
@@ -537,7 +547,9 @@ theorem requestExit_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : d.toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   have hD88' : (dataPtr ctx).toNat = ctx.toNat + 88 := hD88
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   unfold handleRequestAmmExit at hOk
@@ -580,7 +592,9 @@ theorem requestExit_svm
     intro hIn
     have h40 : (40 : UInt64).toNat = 40 := rfl
     have hSub : (s.stackSp - 40).toNat = s.stackSp.toNat - 40 := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h40]; omega)), h40]
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [h40]
+        omega)), h40]
     have ⟨_, hHiIn⟩ : (s.stackSp - 40).toNat ≤ x.toNat ∧ x.toNat < (s.stackSp - 40).toNat + 40 := hIn
     omega
   have hD64Eq : ∀ off : UInt64, off.toNat + 8 ≤ 1856 → s₁.readU64 (d + off) = s.readU64 (d + off) := by
@@ -636,16 +650,24 @@ theorem requestExit_svm
   cases hOk
   have hOff320 : (d + AmmOff.exitRequestSlot).toNat = d.toNat + 320 := by
     have : AmmOff.exitRequestSlot.toNat = 320 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff328 : (d + AmmOff.exitUnlockSlot).toNat = d.toNat + 328 := by
     have : AmmOff.exitUnlockSlot.toNat = 328 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff360 : (d + AmmOff.cumActiveSlots).toNat = d.toNat + 360 := by
     have : AmmOff.cumActiveSlots.toNat = 360 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff368 : (d + AmmOff.lastRewardSlot).toNat = d.toNat + 368 := by
     have : AmmOff.lastRewardSlot.toNat = 368 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hAddNW : s.slot.toNat + (s.readU64 (d + AmmOff.cooldownSlots)).toNat < 2 ^ 64 := by
     rw [← hCdEq]
     exact hAddNW0
@@ -742,7 +764,9 @@ theorem cancelExit_svm
   have h88 : (88 : UInt64).toNat = 88 := rfl
   have hD88 : d.toNat = ctx.toNat + 88 := by
     change (ctx + 88).toNat = _
-    rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+    rw [u64_add_toNat_noWrap (by
+      rw [h88]
+      omega), h88]
   have hD88' : (dataPtr ctx).toNat = ctx.toNat + 88 := hD88
   have hStack : STACK_MEM_HI.toNat < ACC_MEM_LO.toNat := by decide
   unfold handleCancelAmmExit at hOk
@@ -776,7 +800,9 @@ theorem cancelExit_svm
     intro hIn
     have h40 : (40 : UInt64).toNat = 40 := rfl
     have hSub : (s.stackSp - 40).toNat = s.stackSp.toNat - 40 := by
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [h40]; omega)), h40]
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [h40]
+        omega)), h40]
     have ⟨_, hHiIn⟩ : (s.stackSp - 40).toNat ≤ x.toNat ∧ x.toNat < (s.stackSp - 40).toNat + 40 := hIn
     omega
   obtain ⟨_, s₂, hSt1, hOk⟩ := step_bind hOk
@@ -788,16 +814,24 @@ theorem cancelExit_svm
   cases hOk
   have hOff312 : (d + AmmOff.startSlot).toNat = d.toNat + 312 := by
     have : AmmOff.startSlot.toNat = 312 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff320 : (d + AmmOff.exitRequestSlot).toNat = d.toNat + 320 := by
     have : AmmOff.exitRequestSlot.toNat = 320 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff328 : (d + AmmOff.exitUnlockSlot).toNat = d.toNat + 328 := by
     have : AmmOff.exitUnlockSlot.toNat = 328 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   have hOff368 : (d + AmmOff.lastRewardSlot).toNat = d.toNat + 368 := by
     have : AmmOff.lastRewardSlot.toNat = 368 := rfl
-    rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+    rw [u64_add_toNat_noWrap (by
+      rw [this]
+      omega), this]
   let t1 := s₁.writeU64 (d + AmmOff.exitRequestSlot) 0
   let t2 := t1.writeU64 (d + AmmOff.exitUnlockSlot) 0
   let t3 := t2.writeU64 (d + AmmOff.startSlot) s.slot

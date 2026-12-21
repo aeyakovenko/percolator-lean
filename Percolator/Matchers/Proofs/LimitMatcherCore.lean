@@ -46,26 +46,46 @@ theorem slot0_book_hdr_pres {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
         x.toNat < (b.dataPtr 0 + off).toNat + 32 := hx
     exact hPres x (by omega) (by omega)
   refine ⟨
-    (slotReadback_readPubkey_u64 rb (off := BookOff.owner) (by rw [hSz]; decide)).trans
+    (slotReadback_readPubkey_u64 rb (off := BookOff.owner) (by
+      rw [hSz]
+      decide)).trans
       ((hPk BookOff.owner (by decide) (by decide)).trans
-        (sPre_readPubkey_u64 b hNd0 (off := BookOff.owner) (by rw [hSz]; decide))),
-    (slotReadback_readPubkey_u64 rb (off := BookOff.percolatorProg) (by rw [hSz]; decide)).trans
+        (sPre_readPubkey_u64 b hNd0 (off := BookOff.owner) (by
+          rw [hSz]
+          decide))),
+    (slotReadback_readPubkey_u64 rb (off := BookOff.percolatorProg) (by
+      rw [hSz]
+      decide)).trans
       ((hPk BookOff.percolatorProg (by decide) (by decide)).trans
-        (sPre_readPubkey_u64 b hNd0 (off := BookOff.percolatorProg) (by rw [hSz]; decide))),
-    (slotReadback_readPubkey_u64 rb (off := BookOff.dex) (by rw [hSz]; decide)).trans
+        (sPre_readPubkey_u64 b hNd0 (off := BookOff.percolatorProg) (by
+          rw [hSz]
+          decide))),
+    (slotReadback_readPubkey_u64 rb (off := BookOff.dex) (by
+      rw [hSz]
+      decide)).trans
       ((hPk BookOff.dex (by decide) (by decide)).trans
-        (sPre_readPubkey_u64 b hNd0 (off := BookOff.dex) (by rw [hSz]; decide))),
-    (slotReadback_readU8_u64 rb (off := BookOff.paused) (by rw [hSz]; decide)).trans
+        (sPre_readPubkey_u64 b hNd0 (off := BookOff.dex) (by
+          rw [hSz]
+          decide))),
+    (slotReadback_readU8_u64 rb (off := BookOff.paused) (by
+      rw [hSz]
+      decide)).trans
       ((hPres (b.dataPtr 0 + BookOff.paused)
         (by
           have : BookOff.paused.toNat = 240 := rfl
-          rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+          rw [u64_add_toNat_noWrap (by
+            rw [this]
+            omega), this]
           omega)
         (by
           have : BookOff.paused.toNat = 240 := rfl
-          rw [u64_add_toNat_noWrap (by rw [this]; omega), this]
+          rw [u64_add_toNat_noWrap (by
+            rw [this]
+            omega), this]
           omega)).trans
-        (sPre_readU8_u64 b hNd0 (off := BookOff.paused) (by rw [hSz]; decide)))⟩
+        (sPre_readU8_u64 b hNd0 (off := BookOff.paused) (by
+          rw [hSz]
+          decide)))⟩
 
 theorem orderSlot_readback_eq {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ixData : ByteArray} {n : Nat}
@@ -88,13 +108,19 @@ theorem orderSlot_readback_eq {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       byteArrayRead ((commitTx c ms sg post).acctOrEmpty (b.key ⟨0, h0⟩)).data (256 + j * 80 + off) =
         byteArrayRead (b.acct ⟨0, h0⟩).data (256 + j * 80 + off) := by
     intro off hoff
-    rw [slotReadback_readU8 rb (by rw [hSz]; omega)]
-    exact (hEq off hoff).trans (sPre_readU8_data b hNd0 (by rw [hSz]; omega))
+    rw [slotReadback_readU8 rb (by
+      rw [hSz]
+      omega)]
+    exact (hEq off hoff).trans (sPre_readU8_data b hNd0 (by
+      rw [hSz]
+      omega))
   have hU64 : ∀ off : Nat, off + 8 ≤ 80 →
       byteArrayReadU64 ((commitTx c ms sg post).acctOrEmpty (b.key ⟨0, h0⟩)).data (256 + j * 80 + off) =
         byteArrayReadU64 (b.acct ⟨0, h0⟩).data (256 + j * 80 + off) := by
     intro off hoff
-    rw [slotReadback_readU64 rb (by rw [hSz]; omega)]
+    rw [slotReadback_readU64 rb (by
+      rw [hSz]
+      omega)]
     have hR : post.readU64 (b.dataPtr 0 + UInt64.ofNat (256 + j * 80 + off)) =
         b.sPre.readU64 (b.dataPtr 0 + UInt64.ofNat (256 + j * 80 + off)) := by
       apply readU64_eq_of_mem_eq
@@ -103,7 +129,9 @@ theorem orderSlot_readback_eq {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
       have hAdd : 256 + j * 80 + off + m = 256 + j * 80 + (off + m) := by omega
       rw [hAdd]
       exact hEq (off + m) (by omega)
-    exact hR.trans (sPre_readU64_data b hNd0 (by rw [hSz]; omega))
+    exact hR.trans (sPre_readU64_data b hNd0 (by
+      rw [hSz]
+      omega))
   unfold readOrderSlot
   dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.active, OrdOff.orderType,
     OrdOff.makerIsBuy, OrdOff.flags, OrdOff.ocoLink, OrdOff.marketId, OrdOff.limitPrice,
@@ -166,7 +194,9 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
           have hD88 : (dataPtr ctxV).toNat = ctxV.toNat + 88 := by
             rw [hA0]
             change (b.slotPtr 0 + 88).toNat = _
-            rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+            rw [u64_add_toNat_noWrap (by
+              rw [h88]
+              omega), h88]
           have hSz0 : (c.acctOrEmpty ctx.key).data.size = BookOff.size.toNat := by
             unfold handleInitBook at hDisp
             svm_symexec hDisp
@@ -191,7 +221,9 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
             dsimp only [Fin.val_zero] at hDisj
             have hKJ : (keyPtr (b.slotPtr j)).toNat = (b.slotPtr j).toNat + 8 := by
               change (b.slotPtr j + 8).toNat = _
-              rw [u64_add_toNat_noWrap (by rw [h8]; omega), h8]
+              rw [u64_add_toNat_noWrap (by
+                rw [h8]
+                omega), h8]
             have hD0 : (dataPtr (b.slotPtr 0)).toNat = (b.slotPtr 0).toNat + 88 := by
               simpa [hA0] using hD88
             have h32 : (32 : UInt64).toNat = 32 := rfl
@@ -232,9 +264,13 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
           have hFrame : MemStackOr b.sPre post (inSpanNat (b.dataPtr 0) (b.acct 0).data.size) :=
             fun x hx => hOut x (fun hIn => hx (Or.inr (by rwa [hSz0'])))
           have rb := slot0_readback_of_frame b (by decide) hLive hNd0
-            (hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0) (by rw [hSz00]; decide) hFrame
+            (hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0) (by
+              rw [hSz00]
+              decide) hFrame
           let ctx' := (commitTx c (ctx :: owner :: percProg :: dex :: rest) sg post).acctOrEmpty (b.key ⟨0, by decide⟩)
-          have hLook : (runLimitMatcher c pid (ctx :: owner :: percProg :: dex :: rest) sg ixData).accts ctx.key = some ctx' := by
+          have hLook :
+              (runLimitMatcher c pid (ctx :: owner :: percProg :: dex :: rest) sg ixData).accts
+                ctx.key = some ctx' := by
             rw [runLimitMatcher, hChain]
             exact rb.lookup
           refine ⟨ctx, owner, percProg, dex, rest, ctx', rfl,
@@ -242,20 +278,36 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
             hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0,
             hInfo0.2.2.2.2.1.symm.trans (hOwnP.trans b.lift_progId),
             hSz0,
-            (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by rw [hSz0']; decide)).symm.trans hMag0,
+            (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
+              rw [hSz0']
+              decide)).symm.trans hMag0,
             hInfo3.2.2.2.2.1.symm.trans (hDexOwn.trans hInfo2.2.2.2.1),
             hDexSz,
-            (sPre_readU32_u64 b hNd3 (off := DexOff.magic) (by rw [hDexSz']; decide)).symm.trans hDexMag,
+            (sPre_readU32_u64 b hNd3 (off := DexOff.magic) (by
+              rw [hDexSz']
+              decide)).symm.trans hDexMag,
             hLook,
-            (slotReadback_readU32 rb (off := 0) (by rw [hSz00]; decide)).trans hPMag,
-            (slotReadback_readU32 rb (off := 4) (by rw [hSz00]; decide)).trans hPSt,
-            (slotReadback_readPubkey_u64 rb (off := BookOff.owner) (by rw [hSz00]; decide)).trans
+            (slotReadback_readU32 rb (off := 0) (by
+              rw [hSz00]
+              decide)).trans hPMag,
+            (slotReadback_readU32 rb (off := 4) (by
+              rw [hSz00]
+              decide)).trans hPSt,
+            (slotReadback_readPubkey_u64 rb (off := BookOff.owner) (by
+              rw [hSz00]
+              decide)).trans
               (hPOwn.trans hInfo1.2.2.2.1),
-            (slotReadback_readPubkey_u64 rb (off := BookOff.percolatorProg) (by rw [hSz00]; decide)).trans
+            (slotReadback_readPubkey_u64 rb (off := BookOff.percolatorProg) (by
+              rw [hSz00]
+              decide)).trans
               (hPProg.trans hInfo2.2.2.2.1),
-            (slotReadback_readPubkey_u64 rb (off := BookOff.dex) (by rw [hSz00]; decide)).trans
+            (slotReadback_readPubkey_u64 rb (off := BookOff.dex) (by
+              rw [hSz00]
+              decide)).trans
               (hPDex.trans hInfo3.2.2.2.1),
-            (slotReadback_readU8_u64 rb (off := BookOff.paused) (by rw [hSz00]; decide)).trans hPPau,
+            (slotReadback_readU8_u64 rb (off := BookOff.paused) (by
+              rw [hSz00]
+              decide)).trans hPPau,
             ?_, fun k hNe => by
               rw [runLimitMatcher, hChain]
               exact commitTx_eq_of_slot0_data b (by decide) hLive hNd0 hFrame hNe⟩
@@ -263,7 +315,9 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
           have hi8 : i < 8 := hi
           unfold readOrderSlot
           dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.active, UInt64.reduceToNat, Nat.add_zero]
-          rw [slotReadback_readU8 rb (by rw [hSz00]; omega)]
+          rw [slotReadback_readU8 rb (by
+            rw [hSz00]
+            omega)]
           have hD88' : (b.dataPtr 0).toNat = (b.slotPtr 0).toNat + 88 := by
             simpa [TxSlotBundle.dataPtr, ← hA0] using hD88
           have hD0 : (dataPtr (b.slotPtr 0)).toNat = (b.dataPtr 0).toNat := rfl
@@ -271,13 +325,17 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
               orderPtrAt (dataPtr (b.slotPtr 0)) (UInt64.ofNat i) + OrdOff.active := by
             apply UInt64.toNat_inj.mp
             have hOrd := orderPtrAt_toNat (d := dataPtr (b.slotPtr 0)) (slotIdx := UInt64.ofNat i)
-              (by omega) (by rw [u64_ofNat_small_toNat (by omega)]; exact hi8)
+              (by omega) (by
+                rw [u64_ofNat_small_toNat (by omega)]
+                exact hi8)
             have h0 : (orderPtrAt (dataPtr (b.slotPtr 0)) (UInt64.ofNat i) + OrdOff.active).toNat =
                 (orderPtrAt (dataPtr (b.slotPtr 0)) (UInt64.ofNat i)).toNat := by simp [OrdOff.active]
             rw [u64_add_ofNat_toNat_noWrap (by omega), h0, hOrd, u64_ofNat_small_toNat (by omega)]
             omega
           rw [hPtr]
-          exact hPAct (UInt64.ofNat i) (by rw [u64_ofNat_small_toNat (by omega)]; exact hi8)
+          exact hPAct (UInt64.ofNat i) (by
+            rw [u64_ofNat_small_toNat (by omega)]
+            exact hi8)
 
 /-! ### 2. Promise L2: `PlaceOrder` (Op 1) -/
 
@@ -331,15 +389,25 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
         exact hEq
       have hSz0' : (b.acct 0).data.size = BookOff.size.toNat := hSz0
       have hSz00 : (b.acct ⟨0, by decide⟩).data.size = BookOff.size.toNat := hSz0
-      have hB1 := ixByte_u64 hB (pid := pid) (off := 1) (by show 1 < _; omega)
+      have hB1 := ixByte_u64 hB (pid := pid) (off := 1) (by
+        show 1 < _
+        omega)
       change _ = byteArrayRead ixData 1 at hB1
-      have hB2 := ixByte_u64 hB (pid := pid) (off := 2) (by show 2 < _; omega)
+      have hB2 := ixByte_u64 hB (pid := pid) (off := 2) (by
+        show 2 < _
+        omega)
       change _ = byteArrayRead ixData 2 at hB2
-      have hU6 := ixU64_u64 hB (pid := pid) (off := 6) (by show 6 + 8 ≤ _; omega)
+      have hU6 := ixU64_u64 hB (pid := pid) (off := 6) (by
+        show 6 + 8 ≤ _
+        omega)
       change _ = byteArrayReadU64 ixData 6 at hU6
-      have hU14 := ixU64_u64 hB (pid := pid) (off := 14) (by show 14 + 8 ≤ _; omega)
+      have hU14 := ixU64_u64 hB (pid := pid) (off := 14) (by
+        show 14 + 8 ≤ _
+        omega)
       change _ = byteArrayReadU64 ixData 14 at hU14
-      have hU30 := ixU64_u64 hB (pid := pid) (off := 30) (by show 30 + 8 ≤ _; omega)
+      have hU30 := ixU64_u64 hB (pid := pid) (off := 30) (by
+        show 30 + 8 ≤ _
+        omega)
       change _ = byteArrayReadU64 ixData 30 at hU30
       rw [hB1] at hSlot8 hPAct hPOtype hPFlags hPMid hPLim hPRem
       rw [hB2] at hOtype hPOtype
@@ -349,27 +417,35 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
       have h88 : (88 : UInt64).toNat = 88 := rfl
       have hD88 : (b.dataPtr 0).toNat = (b.slotPtr 0).toNat + 88 := by
         change (b.slotPtr 0 + 88).toNat = _
-        rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+        rw [u64_add_toNat_noWrap (by
+          rw [h88]
+          omega), h88]
       have h256 : (256 : UInt64).toNat = 256 := rfl
       have hB896 : BookOff.size.toNat = 896 := rfl
       have hD0 : (dataPtr (b.slotPtr 0)).toNat = (b.dataPtr 0).toNat := rfl
       have hD256 : (dataPtr (b.slotPtr 0) + 256).toNat = (b.dataPtr 0).toNat + 256 := by
         change (b.dataPtr 0 + 256).toNat = _
-        rw [u64_add_toNat_noWrap (by rw [h256]; omega), h256]
+        rw [u64_add_toNat_noWrap (by
+          rw [h256]
+          omega), h256]
       have hFrame : MemStackOr b.sPre post (inSpanNat (b.dataPtr 0) (b.acct 0).data.size) := by
         intro x hx
         apply hOut x
         intro hIn
         unfold inSpanNat at hIn
-        exact hx (Or.inr ⟨by omega, by rw [hSz0']; omega⟩)
+        exact hx (Or.inr ⟨by omega, by
+          rw [hSz0']
+          omega⟩)
       have rb := slot0_readback_of_frame b (by decide) hLive hNd0
-        (hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0) (by rw [hSz00]; decide) hFrame
+        (hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0) (by
+          rw [hSz00]
+          decide) hFrame
       let ctx' := (commitTx c (ctx :: owner :: rest) sg post).acctOrEmpty (b.key ⟨0, by decide⟩)
       have hLook : (runLimitMatcher c pid (ctx :: owner :: rest) sg ixData).accts ctx.key = some ctx' := by
         rw [runLimitMatcher, hChain]
         exact rb.lookup
       have hPres256 : ∀ x : Ptr, x.toNat < (b.dataPtr 0).toNat + 256 → post.mem x = b.sPre.mem x :=
-        fun x hx => hOut x (fun hIn => by unfold inSpanNat at hIn; omega)
+        fun x hx => hOut x (fun ⟨h1, h2⟩ => by omega)
       have hHdr := slot0_book_hdr_pres b (by decide) hNd0 hSz00 rb hD88 (fun x _ hx => hPres256 x hx)
       have hSlotEq : (byteArrayRead ixData 1).toUInt64.toNat = (byteArrayRead ixData 1).toNat := rfl
       have hSlotNat : (byteArrayRead ixData 1).toNat < 8 := by rwa [← hSlotEq]
@@ -380,21 +456,29 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
         apply UInt64.toNat_inj.mp
         have hOrd := orderPtrAt_toNat (d := dataPtr (b.slotPtr 0)) (slotIdx := (byteArrayRead ixData 1).toUInt64)
           (by omega) hSlot8
-        rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_toNat_noWrap (by rw [hOrd]; omega), hOrd, hSlotEq]
+        rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_toNat_noWrap (by
+          rw [hOrd]
+          omega), hOrd, hSlotEq]
         omega
       refine ⟨ctx, owner, rest, ctx', rfl,
         hInfo1.2.2.2.2.2.2.2.1.mp hSig1,
-        hInfo1.2.2.2.1.symm.trans (hOwnM.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.owner) (by rw [hSz0']; decide))),
+        hInfo1.2.2.2.1.symm.trans (hOwnM.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.owner) (by
+          rw [hSz0']
+          decide))),
         hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0,
         hInfo0.2.2.2.2.1.symm.trans (hOwnP.trans b.lift_progId),
-        (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by rw [hSz0']; decide)).symm.trans hMag0,
+        (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
+          rw [hSz0']
+          decide)).symm.trans hMag0,
         hIx54, hSlotNat, hOtype, hMidPos, hRemPos, hLimLe, hLook,
         ?_, hHdr.1, hHdr.2.1, hHdr.2.2.1, hHdr.2.2.2,
         ?_, ?_, ?_, ?_, ?_, ?_,
         fun k hNe => by
           rw [runLimitMatcher, hChain]
           exact commitTx_eq_of_slot0_data b (by decide) hLive hNd0 hFrame hNe⟩
-      · rw [readLimitBook, readMatcherReturn, slotReadback_readU32 rb (off := 0) (by rw [hSz00]; decide)]
+      · rw [readLimitBook, readMatcherReturn, slotReadback_readU32 rb (off := 0) (by
+        rw [hSz00]
+        decide)]
         have hM : post.readU32 (b.dataPtr 0 + 0) = b.sPre.readU32 (b.dataPtr 0 + 0) := by
           apply readU32_eq_of_mem_eq
           intro k hk
@@ -405,30 +489,42 @@ theorem limitPlaceOrderAuthValidationAndFrame_proved : LimitPlaceOrderAuthValida
         exact hM.trans hMag0
       · unfold readOrderSlot
         dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.active, UInt64.reduceToNat, Nat.add_zero]
-        rw [slotReadback_readU8 rb (by rw [hSz00]; omega)]
+        rw [slotReadback_readU8 rb (by
+          rw [hSz00]
+          omega)]
         simpa [OrdOff.active] using (congrArg post.readU8 (hPtrOp OrdOff.active (by decide))).trans hPAct
       · unfold readOrderSlot
         dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.orderType, UInt64.reduceToNat]
-        rw [slotReadback_readU8 rb (by rw [hSz00]; omega)]
+        rw [slotReadback_readU8 rb (by
+          rw [hSz00]
+          omega)]
         exact (congrArg post.readU8 (hPtrOp OrdOff.orderType (by decide))).trans hPOtype
       · unfold readOrderSlot
         dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.flags, UInt64.reduceToNat]
-        rw [slotReadback_readU8 rb (by rw [hSz00]; omega)]
+        rw [slotReadback_readU8 rb (by
+          rw [hSz00]
+          omega)]
         have hP := hPtrOp OrdOff.flags (by decide)
         dsimp only [OrdOff.flags, UInt64.reduceToNat] at hP
         rw [hP]
         exact hPFlags
       · unfold readOrderSlot
         dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.marketId, UInt64.reduceToNat]
-        rw [slotReadback_readU64 rb (by rw [hSz00]; omega)]
+        rw [slotReadback_readU64 rb (by
+          rw [hSz00]
+          omega)]
         exact (congrArg post.readU64 (hPtrOp OrdOff.marketId (by decide))).trans hPMid
       · unfold readOrderSlot
         dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.limitPrice, UInt64.reduceToNat]
-        rw [slotReadback_readU64 rb (by rw [hSz00]; omega)]
+        rw [slotReadback_readU64 rb (by
+          rw [hSz00]
+          omega)]
         exact (congrArg post.readU64 (hPtrOp OrdOff.limitPrice (by decide))).trans hPLim
       · unfold readOrderSlot
         dsimp only [BookOff.ordersBase, BookOff.orderStride, OrdOff.remainingQty, UInt64.reduceToNat]
-        rw [slotReadback_readU64 rb (by rw [hSz00]; omega)]
+        rw [slotReadback_readU64 rb (by
+          rw [hSz00]
+          omega)]
         exact (congrArg post.readU64 (hPtrOp OrdOff.remainingQty (by decide))).trans hPRem
 
 /-! ### 3. Promise L3: `FillOrders` (Op 2) -/
@@ -499,9 +595,19 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
           decide
         obtain ⟨hWr0, hOwnP, _, hMag0, hPau0, hLpOwn, hLpLen, hLpMag, hLpDex, hLpOwner, hLpCtx, hSysKey,
           hK1, hK8, hKFits, hPMag, hPSt, hPSeq, hLegs, hPres144, hFrame896⟩ :=
-          fillOrders_svm hParse hDisp (by rw [hA0]; omega) (by rw [hA0]; exact hInfo0.1)
-            (by rw [hIxEq]; exact hIxSpan.1)
-            (by rw [hIxEq]; dsimp only; rw [ixLen_toNat_of_bounds hB]; omega)
+          fillOrders_svm hParse hDisp (by
+            rw [hA0]
+            omega) (by
+            rw [hA0]
+            exact hInfo0.1)
+            (by
+              rw [hIxEq]
+              exact hIxSpan.1)
+            (by
+              rw [hIxEq]
+              dsimp only
+              rw [ixLen_toNat_of_bounds hB]
+              omega)
             hIxDisj hSpLo (Nat.le_refl _)
         simp only [hA0, hA2, hProgEq] at hWr0 hOwnP hMag0 hPau0 hLpOwn hLpLen hLpMag
         simp only [hA0, hA1, hA2, hIxEq] at hLpDex hLpOwner hLpCtx hSysKey hK1 hK8 hKFits
@@ -516,48 +622,84 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
           rw [u64_ofNat_small_toNat hSm] at hEq
           exact hEq
         have hLpSz' : (b.acct 2).data.size = PflOff.size.toNat := hLpSz
-        have hB1 := ixByte_u64 hB (pid := pid) (off := 1) (by show 1 < _; omega)
+        have hB1 := ixByte_u64 hB (pid := pid) (off := 1) (by
+          show 1 < _
+          omega)
         change _ = byteArrayRead ixData 1 at hB1
         rw [hB1] at hK1 hK8 hKFits hLegs
-        have hU24 := ixU64_u64 hB (pid := pid) (off := 24) (by show 24 + 8 ≤ _; omega)
+        have hU24 := ixU64_u64 hB (pid := pid) (off := 24) (by
+          show 24 + 8 ≤ _
+          omega)
         change _ = byteArrayReadU64 ixData 24 at hU24
         rw [hU24] at hPSeq
         have hFrame : MemStackOr b.sPre post (inSpanNat (b.dataPtr 0) (b.acct 0).data.size) := by
           rw [hSz0']
           exact hFrame896
         have rb := slot0_readback_of_frame b (by decide) hLive hNd0
-          (hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0) (by rw [hSz00]; decide) hFrame
+          (hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0) (by
+            rw [hSz00]
+            decide) hFrame
         let ctx' := (commitTx c (ctx :: sysvarIx :: lpPfl :: rest) sg post).acctOrEmpty (b.key ⟨0, by decide⟩)
-        have hLook : (runLimitMatcher c pid (ctx :: sysvarIx :: lpPfl :: rest) sg ixData).accts ctx.key = some ctx' := by
+        have hLook :
+            (runLimitMatcher c pid (ctx :: sysvarIx :: lpPfl :: rest) sg ixData).accts ctx.key =
+              some ctx' := by
           rw [runLimitMatcher, hChain]
           exact rb.lookup
         have hD88 : (b.dataPtr 0).toNat = (b.slotPtr 0).toNat + 88 := by
           change (b.slotPtr 0 + 88).toNat = _
-          rw [u64_add_toNat_noWrap (by rw [h88]; omega), h88]
+          rw [u64_add_toNat_noWrap (by
+            rw [h88]
+            omega), h88]
         have hHdr := slot0_book_hdr_pres b (by decide) hNd0 hSz00 rb hD88 hPres144
         have hKeq : (byteArrayRead ixData 1).toUInt64.toNat = (byteArrayRead ixData 1).toNat := rfl
         refine ⟨ctx, sysvarIx, lpPfl, rest, ctx', rfl,
           hInfo0.2.2.2.2.2.2.2.2.1.mp hWr0,
           hInfo0.2.2.2.2.1.symm.trans (hOwnP.trans b.lift_progId),
-          (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by rw [hSz0']; decide)).symm.trans hMag0,
-          (sPre_readU8_u64 b hNd0 (off := BookOff.paused) (by rw [hSz0']; decide)).symm.trans hPau0,
+          (sPre_readU32_u64 b hNd0 (off := BookOff.magic) (by
+            rw [hSz0']
+            decide)).symm.trans hMag0,
+          (sPre_readU8_u64 b hNd0 (off := BookOff.paused) (by
+            rw [hSz0']
+            decide)).symm.trans hPau0,
           hInfo2.2.2.2.2.1.symm.trans
-            (hLpOwn.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.percolatorProg) (by rw [hSz0']; decide))),
+            (hLpOwn.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.percolatorProg) (by
+              rw [hSz0']
+              decide))),
           hLpSz,
-          (sPre_readU32_u64 b hNd2 (off := PflOff.magic) (by rw [hLpSz']; decide)).symm.trans hLpMag,
-          (sPre_readPubkey_u64 b hNd2 (off := PflOff.dex) (by rw [hLpSz']; decide)).symm.trans
-            (hLpDex.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.dex) (by rw [hSz0']; decide))),
-          (sPre_readPubkey_u64 b hNd2 (off := PflOff.owner) (by rw [hLpSz']; decide)).symm.trans
-            (hLpOwner.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.owner) (by rw [hSz0']; decide))),
-          (sPre_readPubkey_u64 b hNd2 (off := PflOff.matcherCtx) (by rw [hLpSz']; decide)).symm.trans
+          (sPre_readU32_u64 b hNd2 (off := PflOff.magic) (by
+            rw [hLpSz']
+            decide)).symm.trans hLpMag,
+          (sPre_readPubkey_u64 b hNd2 (off := PflOff.dex) (by
+            rw [hLpSz']
+            decide)).symm.trans
+            (hLpDex.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.dex) (by
+              rw [hSz0']
+              decide))),
+          (sPre_readPubkey_u64 b hNd2 (off := PflOff.owner) (by
+            rw [hLpSz']
+            decide)).symm.trans
+            (hLpOwner.trans (sPre_readPubkey_u64 b hNd0 (off := BookOff.owner) (by
+              rw [hSz0']
+              decide))),
+          (sPre_readPubkey_u64 b hNd2 (off := PflOff.matcherCtx) (by
+            rw [hLpSz']
+            decide)).symm.trans
             (hLpCtx.trans hInfo0.2.2.2.1),
           hInfo1.2.2.2.1.symm.trans hSysKey,
-          by omega, by have : MAX_LEGS.toNat = 8 := rfl; omega, by omega, hLook,
+          by omega, by
+            have : MAX_LEGS.toNat = 8 := rfl
+            omega, by omega, hLook,
           by
             dsimp only [readLimitBook, readMatcherReturn]
-            rw [slotReadback_readU32 rb (off := 0) (by rw [hSz00]; decide),
-                slotReadback_readU32 rb (off := 4) (by rw [hSz00]; decide),
-                slotReadback_readU64 rb (off := 8) (by rw [hSz00]; decide)]
+            rw [slotReadback_readU32 rb (off := 0) (by
+              rw [hSz00]
+              decide),
+                slotReadback_readU32 rb (off := 4) (by
+                  rw [hSz00]
+                  decide),
+                slotReadback_readU64 rb (off := 8) (by
+                  rw [hSz00]
+                  decide)]
             change MatcherReturnView.mk (post.readU32 (b.dataPtr 0 + BookOff.magic))
               (post.readU32 (b.dataPtr 0 + BookOff.status))
               (post.readU64 (b.dataPtr 0 + BookOff.seq)) = _
@@ -586,13 +728,19 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
           have h48 : (48 : UInt64).toNat = 48 := rfl
           have h32n : (32 : UInt64).toNat = 32 := rfl
           have hMul : (UInt64.ofNat j * 48).toNat = j * 48 := by
-            rw [MathAuto.toNat_mul_eq (by rw [u64_ofNat_small_toNat (by omega), h48]; omega),
+            rw [MathAuto.toNat_mul_eq (by
+              rw [u64_ofNat_small_toNat (by omega), h48]
+              omega),
                 u64_ofNat_small_toNat (by omega)]
             rfl
           have h32 : (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 + 32).toNat =
               (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat + 32 := by
-            rw [u64_add_toNat_noWrap (by rw [h32n]; omega), h32n]
-          rw [u64_add_toNat_noWrap (by rw [h32, hMul]; omega), h32, hMul,
+            rw [u64_add_toNat_noWrap (by
+              rw [h32n]
+              omega), h32n]
+          rw [u64_add_toNat_noWrap (by
+            rw [h32, hMul]
+            omega), h32, hMul,
               u64_add_ofNat_toNat_noWrap (by omega)]
           omega
         have hQ1 : b.dataPtr 0 + UInt64.ofNat (16 + j * 16) =
@@ -600,35 +748,53 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
           apply UInt64.toNat_inj.mp
           have h16 : (16 : UInt64).toNat = 16 := rfl
           have hMul : (UInt64.ofNat j * 16).toNat = j * 16 := by
-            rw [MathAuto.toNat_mul_eq (by rw [u64_ofNat_small_toNat (by omega), h16]; omega),
+            rw [MathAuto.toNat_mul_eq (by
+              rw [u64_ofNat_small_toNat (by omega), h16]
+              omega),
                 u64_ofNat_small_toNat (by omega)]
             rfl
           have hP : (BookOff.quotesBase + UInt64.ofNat j * 16).toNat = 16 + j * 16 := by
             have hB : BookOff.quotesBase.toNat = 16 := rfl
-            rw [u64_add_toNat_noWrap (by rw [hB, hMul]; omega), hB, hMul]
-          rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_toNat_noWrap (by rw [hP]; omega), hP]
+            rw [u64_add_toNat_noWrap (by
+              rw [hB, hMul]
+              omega), hB, hMul]
+          rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_toNat_noWrap (by
+            rw [hP]
+            omega), hP]
         have hQ2 : b.dataPtr 0 + UInt64.ofNat (16 + j * 16 + 8) =
             b.dataPtr 0 + ((BookOff.quotesBase + UInt64.ofNat j * 16) + 8) := by
           apply UInt64.toNat_inj.mp
           have h16 : (16 : UInt64).toNat = 16 := rfl
           have h8 : (8 : UInt64).toNat = 8 := rfl
           have hMul : (UInt64.ofNat j * 16).toNat = j * 16 := by
-            rw [MathAuto.toNat_mul_eq (by rw [u64_ofNat_small_toNat (by omega), h16]; omega),
+            rw [MathAuto.toNat_mul_eq (by
+              rw [u64_ofNat_small_toNat (by omega), h16]
+              omega),
                 u64_ofNat_small_toNat (by omega)]
             rfl
           have hP1 : (BookOff.quotesBase + UInt64.ofNat j * 16).toNat = 16 + j * 16 := by
             have hB : BookOff.quotesBase.toNat = 16 := rfl
-            rw [u64_add_toNat_noWrap (by rw [hB, hMul]; omega), hB, hMul]
+            rw [u64_add_toNat_noWrap (by
+              rw [hB, hMul]
+              omega), hB, hMul]
           have hP : ((BookOff.quotesBase + UInt64.ofNat j * 16) + 8).toNat = 16 + j * 16 + 8 := by
-            rw [u64_add_toNat_noWrap (by rw [hP1, h8]; omega), hP1, h8]
-          rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_toNat_noWrap (by rw [hP]; omega), hP]
+            rw [u64_add_toNat_noWrap (by
+              rw [hP1, h8]
+              omega), hP1, h8]
+          rw [u64_add_ofNat_toNat_noWrap (by omega), u64_add_toNat_noWrap (by
+            rw [hP]
+            omega), hP]
         have hExecEq : readQuotePrice ctx'.data j =
             post.readU64 (dataPtr (b.slotPtr 0) + (BookOff.quotesBase + UInt64.ofNat j * 16)) := by
-          rw [readQuotePrice, slotReadback_readU64 rb (by rw [hSz00]; omega), hQ1]
+          rw [readQuotePrice, slotReadback_readU64 rb (by
+            rw [hSz00]
+            omega), hQ1]
           rfl
         have hFillEq : readQuoteQty ctx'.data j =
             post.readU64 (dataPtr (b.slotPtr 0) + ((BookOff.quotesBase + UInt64.ofNat j * 16) + 8)) := by
-          rw [readQuoteQty, slotReadback_readU64 rb (by rw [hSz00]; omega), hQ2]
+          rw [readQuoteQty, slotReadback_readU64 rb (by
+            rw [hSz00]
+            omega), hQ2]
           rfl
         have hIxStep : ∀ (off : UInt64), off.toNat ≤ 40 →
             afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
@@ -639,9 +805,12 @@ theorem limitFillCallerAuthReturnAndFrame_proved : LimitFillCallerAuthReturnAndF
           apply UInt64.toNat_inj.mp
           have hA : (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8 +
               UInt64.ofNat (32 + j * 48)).toNat =
-              (afterAccsPtr ACC_MEM_LO (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat + (32 + j * 48) :=
+              (afterAccsPtr ACC_MEM_LO
+                (txAccSpecs c (ctx :: sysvarIx :: lpPfl :: rest) sg) + 8).toNat + (32 + j * 48) :=
             u64_add_ofNat_toNat_noWrap (by omega)
-          rw [u64_add_toNat_noWrap (by rw [hA]; omega), hA, u64_add_ofNat_toNat_noWrap (by omega)]
+          rw [u64_add_toNat_noWrap (by
+            rw [hA]
+            omega), hA, u64_add_ofNat_toNat_noWrap (by omega)]
           omega
         unfold LimitFillLegBound
         dsimp only at hLeg ⊢
