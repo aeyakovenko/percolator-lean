@@ -10,7 +10,7 @@ import LeanSVM.Verify.Hygiene
 `ExitStepIff … (eff := none)` instances (`percolator-lean#330` B1, queue ops) over the real dispatchers:
 Insurance Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), 5 (`CancelWithdraw`) and Vault Op 6
 (`CancelWithdrawVault`). Each takes only the distinct-prefix premise, with alias and short-account-list
-rejection. Vault Op 5 is in `Percolator.Audit.ExitStepVaultRequest`; the cancel then re-request chains are
+rejection. Vault Op 5 is in `Percolator.Audit.ExitStepVaultRequest`, the cancel then re-request chains are
 in `Percolator.Audit.ExitStepQueueChains`.
 -/
 

@@ -468,7 +468,7 @@ def SplEffectSpec.ofCall {n : Nat} {len : UInt64} {α β : Type}
     - `P : ProgramDispatch` (compiled entrypoint + `VerifyCpiHandler`),
     - `op : UInt8` (instruction opcode byte 0),
     - `roles : Fin n → DupRole` (per-op account-list duplicate policy),
-    - `Pre : Query.Inputs (Fin n) → Scope → Chain → Prop` (static/chain preconditions, e.g. SPL setup;
+    - `Pre : Query.Inputs (Fin n) → Scope → Chain → Prop` (static/chain preconditions, e.g. SPL setup,
       the `Scope` carries the trailing account metas),
     - `Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop` (local handler enabledness),
     - `eff : Option (SplEffectSpec n)` (`none` or SPL transfer preconditions),

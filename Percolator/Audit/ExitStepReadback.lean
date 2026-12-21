@@ -98,7 +98,7 @@ theorem insReq_rec (db : AccountDb) (r : Pubkey) (req slot delay cap : UInt64) (
     InsReceipt.requestSlotOff, InsReceipt.exitCapOff, InsReceipt.minSharesOff, patch_pk_disjoint,
     patch_u32_disjoint, HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
 
-/-- Op 5: the owner signs for their own receipt; the queue is cleared and `startSlot` reset. -/
+/-- Op 5: the owner signs for their own receipt, the queue is cleared and `startSlot` reset. -/
 theorem ins_cancel_effect {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 5)
     (hOk : insDispatch.ok c pid ms sg ix = true) :
@@ -177,7 +177,7 @@ theorem pvQueue_rec (db : AccountDb) (v r : Pubkey) (total cum slot : UInt64) (n
     Percolator.Verify.PromiseInsBufDelayedExitFwd.patch_u32_disjoint,
     HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
 
-/-- Op 6: the owner signs for their own receipt on this vault; the queue is cleared and `startSlot` reset. -/
+/-- Op 6: the owner signs for their own receipt on this vault, the queue is cleared and `startSlot` reset. -/
 theorem compiled_pv_cancelWithdraw_resets_start_slot {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size)
     (hOp : byteArrayRead ix 0 = 6) (hOk : pvDispatch.ok c pid ms sg ix = true) :

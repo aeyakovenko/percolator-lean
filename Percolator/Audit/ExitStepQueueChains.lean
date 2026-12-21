@@ -7,7 +7,7 @@ import Percolator.Audit.ExitStepReadback
 Cancel then re-request in one slot (`percolator-lean#345`), composed from the `ExitStepIff` instances:
 Insurance Op 5 → Op 4 and Vault Op 6 → Op 5. Both take `PrefixWithDup` setups. The exit cap of the new
 request is at least the old one when NAV has not fallen, and strictly larger when it rose enough.
-The Vault chain covers a flat portfolio from `PrefixWithDup` alone; open legs additionally need a
+The Vault chain covers a flat portfolio from `PrefixWithDup` alone, open legs additionally need a
 `LocalTxSetup` for the request, which Op 5's leg scan uses.
 -/
 

@@ -4,7 +4,7 @@ import Percolator.Audit.ExitStepCorollaries
 # Percolator.Audit.ExitStepChain
 
 Composition of two `ExitStepIff` instructions in one slot (`percolator-lean#345`). Success comes from the
-`Enabled → ok` direction of the two instances and the final state from their exact commits; no handler
+`Enabled → ok` direction of the two instances and the final state from their exact commits, no handler
 run is assumed. The caller shows the second instruction is enabled on any chain holding the first commit.
 -/
 
@@ -76,7 +76,7 @@ theorem bounds_of_sizes {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
 
 /-! ### 2. Composition -/
 
-/-- **Two `ExitStepIff` instructions in one slot** (`B1.queue-chain`). The first is enabled at `c`; `next`
+/-- **Two `ExitStepIff` instructions in one slot** (`B1.queue-chain`). The first is enabled at `c`, `next`
     shows the second is enabled on every chain `c₁` holding the first commit, and that its commit gives `Post`. -/
 theorem exitStep_compose {P : ProgramDispatch} {n m : Nat}
     {op₁ op₂ : UInt8} {Pre₁ En₁ : Query.Inputs (Fin n) → Scope → Chain → Prop}
