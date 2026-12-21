@@ -98,7 +98,7 @@ def LimitFillLegBound (ctx'Data ix : ByteArray) (j : Nat) : Prop :=
     (takerIsBuying = false → takerLim ≤ execP))
 
 /-- Any passing Op 2 (`FillOrders`) enforces unpaused `ctx`, full `lpPfl` ownership/DEX/binding
-    authentication, canonical `Sysvar1nstructions` top-level `TradeWithMatcher` caller check,
+    authentication, canonical `Sysvar1nstructions` key (`sysvarIx.key = sysvarIxPubkey`),
     exact `MatcherReturn` header `(MAGIC_MRET, 0, reqSeq)`, `LimitFillLegBound` on every leg
     `j < k`, immutable book headers, and non-interference outside `{ctx}`. -/
 def LimitFillCallerAuthReturnAndFrame : Prop :=
@@ -156,9 +156,9 @@ def LimitCancelAuthClearsAndFrame : Prop :=
 /-! ### Promise L5: `CrankTrailing` (Op 5) Fresh Active Market & Monotone Watermark -/
 
 /-- Any passing Op 5 (`CrankTrailing`) verifies a genuine ACTIVE fresh `Market` on `ctx.dex`,
-    an unlatched active trailing-stop slot on the same `marketId`, strictly monotone watermark
-    ratchet (`min` for Buy, `max` for Sell), preserves all other slots and immutable book
-    headers, and leaves every account outside `{ctx}` untouched. -/
+    an unlatched active trailing-stop slot on the same `marketId`, monotone watermark
+    inequalities (`≤` for Buy, `≥` for Sell vs prior watermark and `markPrice`), preserves all
+    other slots and immutable book headers, and leaves every account outside `{ctx}` untouched. -/
 def LimitCrankTrailingMonotoneAndFresh : Prop :=
   ∀ c pid ms sg ix,
     AgaveTxBounds c ms sg ix → Live c ms →
