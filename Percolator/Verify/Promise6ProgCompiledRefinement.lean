@@ -533,6 +533,8 @@ theorem noncore_compiled_refines_star (w : TypedWorld) (cap : Nat) {p : Prog} (h
   | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..)
       (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)), .refl s⟩
+  | companionNonCpi _ _ _ _ _ _ _ _ hOwn =>
+    exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..) (agaveOwnerCheck_implies_coreRely hOwn), .refl s⟩
   | companion _ _ _ _ _ _ _ _ rely => exact ⟨s, rely_preserves_rel hR (executeChainTxnWithCpi_slot ..) rely, .refl s⟩
 
 /-! ## 3. Global compiled safety via `OpContractAuto` & `percolator6_compiled_safety_star` -/
@@ -815,10 +817,12 @@ open ConstructiveChainAuto ConstructiveExitAuto TxCommitFrame PromiseVaultDelaye
 variable {c : Chain} {pid vault receipt owner : Pubkey} {P : AgavePolicy} {ix : ByteArray}
   {ow : Bool} {tail : List TxAccMeta} {t : SvmState}
 
-/-- A local companion whose writes are confined to its own records preserves Core's custody. -/
-theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} {w : TypedWorld}
+/-- A local companion whose writes are confined to its own records satisfies Agave's owner check
+    (`AgaveNoCoreCpi`), with zero `CoreRely` premise. -/
+theorem local_agaveNoCoreCpi {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} {w : TypedWorld}
     (post : LocalStepPost P pid prog S dirty t) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
-    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) : CoreRely w c (commitTx c ms sg t) := by
+    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) :
+    AgaveNoCoreCpi w pid c (commitTx c ms sg t) := by
   have keep {k a} (ha : c.accts k = some a) (ne : pid ≠ a.owner) : (commitTx c ms sg t).accts k = some a := by
     by_cases wr : metaIsWritable ms k = true
     case neg => exact (commitTx_readOnly_eq c ms sg t (Bool.eq_false_iff.mpr wr)).trans ha
@@ -830,23 +834,28 @@ theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg i
       (AgaveAuto.acctOrEmpty_eq_of_lookup ha)))
     rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb, AgaveAuto.acctOrEmpty_eq_of_lookup ha] at eq
     exact eq ▸ hb
-  refine ⟨fun _ a ha h => ⟨a.lamports, keep ha (h ▸ core)⟩, fun k b hb h mag => ?_,
-    fun a ha hi _ _ _ => ⟨a, keep ha (hi.1 ▸ token), hi, rfl, rfl, rfl, rfl, Nat.le_refl _⟩⟩
+  refine ⟨core, Nat.le_refl _, fun _ a ha ne => ⟨a.lamports, Nat.le_refl _, keep ha ne.symm⟩, ?_,
+    fun h => absurd h token⟩
+  intro q k b hq pre hb ownB i hi
   have owner := (post.shape k).owner
-  rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb, h] at owner
-  have eq := post.view k fun hk => core ((own k hk).symm.trans owner.symm)
+  rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb, ownB] at owner
+  have eq := post.view k fun hk => hq ((own k hk).symm.trans owner.symm).symm
   rw [AgaveAuto.acctOrEmpty_eq_of_lookup hb] at eq
-  unfold Chain.acctOrEmpty at eq
-  cases old : c.accts k with
-  | none =>
-    rw [old] at eq
-    exfalso
-    apply mag
-    rw [eq]
-    exact (by decide : byteArrayReadU32 ByteArray.empty 0 = 0)
-  | some a =>
-    rw [old] at eq
-    exact ⟨a, b.lamports, rfl, eq ▸ rfl⟩
+  rcases pre with hNone | ⟨a, ha, hNe⟩
+  · unfold Chain.acctOrEmpty at eq
+    rw [hNone] at eq
+    rw [eq] at hi
+    exact absurd hi (Nat.not_lt_zero _)
+  · exfalso
+    unfold Chain.acctOrEmpty at eq
+    rw [ha] at eq
+    exact hNe (ownB ▸ congrArg ChainAcct.owner eq).symm
+
+/-- A local companion whose writes are confined to its own records preserves Core's custody. -/
+theorem local_rely {prog : SvmProgram} {ms sg dirty} {S : LocalTxSetup c ms sg ix pid} {w : TypedWorld}
+    (post : LocalStepPost P pid prog S dirty t) (core : pid ≠ w.progId) (token : pid ≠ splTokenProgId)
+    (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid) : CoreRely w c (commitTx c ms sg t) :=
+  agaveOwnerCheck_implies_coreRely (local_agaveNoCoreCpi post core token own)
 
 /-- A local queue operation, its compiled step and the effect on the committed records. -/
 abbrev QueueResult (P : AgavePolicy) (w : TypedWorld) (p : Prog) {ms sg}
@@ -864,9 +873,9 @@ theorem queue_refines {w : TypedWorld} {p : Prog} (hp : p.cpiBearing = true)
     (own : ∀ k ∈ dirtyKeys S.slots dirty, (c.acctOrEmpty k).owner = pid)
     (view : effect (commitTx c ms sg t)) : QueueResult P w p S dirty effect := by
   refine ⟨t, step, ?_, view⟩
-  have frame := local_rely step.toLocalStepPost core token own
-  rw [← step.exec] at frame ⊢
-  exact .companion p pid c ms sg ix defaultCpiHandler hp frame
+  have hOwn := local_agaveNoCoreCpi step.toLocalStepPost core token own
+  rw [← step.exec] at hOwn ⊢
+  exact .companionNonCpi p pid c ms sg ix defaultCpiHandler hp hOwn
 
 private theorem vault_owned (R : Bound pid vault receipt owner c) :
     ∀ k ∈ [vault, receipt], (c.acctOrEmpty k).owner = pid := by
@@ -977,8 +986,12 @@ theorem local_step {a : HandlerContract.Contract} {s : HandlerContract.Scope} {p
     (core : s.program ≠ w.progId) (token : s.program ≠ splTokenProgId) (live : ExistingFunded c s.metas) :
     let next := executeChainTxn c s.program p.dispatch s.metas s.signers ix
     CompiledPercolator6Step w p c next ∧ (LedgerFunds c → LedgerFunds next) ∧ Appends w c next := by
-  have facts := contract_step p bearing run (localOnly _ core) (localOnly _ token) live
-  refine ⟨facts.1, facts.2, ?_⟩
+  have step6 : CompiledPercolator6Step w p c (executeChainTxn c s.program p.dispatch s.metas s.signers ix) := by
+    rw [← executeChainTxnWithCpi_default]
+    refine .companionNonCpi p _ _ _ _ _ _ bearing ?_
+    rw [executeChainTxnWithCpi_default]
+    exact ⟨core, run.external localOnly token (OwnerNiAuto.executeChainTxn_slot_eq ..) live⟩
+  refine ⟨step6, run.ledger (localOnly _ token), ?_⟩
   intro start log tr initial
   have here := (tr.typed initial).1
   have post := run.ledger (localOnly _ token) here
@@ -1202,6 +1215,10 @@ private theorem preserve (safe : Safe w pid pool keys rules auth₀ cap s c)
     Safe w pid pool keys rules auth₀ cap s y := by
   refine ⟨funds safe.funds, book, ?_, ?_⟩
   · cases step with
+    | companionNonCpi _ _ _ _ _ _ _ _ hOwn =>
+      have r := rely_preserves_rel safe.linked (executeChainTxnWithCpi_slot ..) (agaveOwnerCheck_implies_coreRely hOwn)
+      obtain ⟨a, b, i, d, p, f, z, v⟩ := r.toDexMatch
+      exact ⟨⟨a, b, i, d, p, f, z, v⟩, r.inv, r.slotEq⟩
     | companion _ _ _ _ _ _ _ _ rely =>
       have r := rely_preserves_rel safe.linked (executeChainTxnWithCpi_slot ..) rely
       obtain ⟨a, b, i, d, p, f, z, v⟩ := r.toDexMatch

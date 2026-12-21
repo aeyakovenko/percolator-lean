@@ -33,25 +33,7 @@ theorem typedWorld_inv_implies_c13 {w : TypedWorld} {c : Chain} (hInv : w.Inv c)
   exact ⟨dA, vA, hD, hDOwn, hDSz, hDMag, hVPda, hSum, hV, hVOwn, hVSz, hVSt,
     hVMint, hVSpOwn, hVDel, hVClose, hVLe, hSum ▸ hVLe⟩
 
-/-! ## 2. Linked 2-level Core CPI callee extraction (`Core.dispatch` via `CalleeLinkDepth`) -/
-
-/-- Any successful linked CPI into `w.progId` registered to compiled `Percolator.Core.dispatch`
-    produces a real `CoreCpiRun` and `CalleeTxView` on the marshalled callee state. -/
-theorem linked_core_callee_view {w : TypedWorld} {reg : ProgramRegistry} {d : Nat}
-    {fb : VerifyCpiFullHandler} {stack : List Pubkey} {linked : List (List UInt8)}
-    {mem prop : Ptr → UInt8} {inv : CpiInvocation}
-    (hReg : reg w.progId = some Percolator.Core.dispatch)
-    (hProg : isProgInv w.progId mem inv)
-    (hOk : linkedCore reg d fb stack linked mem inv = (0, prop)) :
-    isIndirectReentrancy inv stack w.progId = false ∧
-      ∃ cs cs' o,
-        CoreCpiRun w.progId (nested reg d fb stack linked w.progId inv) linked mem prop inv cs cs' o ∧
-        CalleeTxView w.progId cs (calleeViewChain mem inv) (calleeViewMetas mem inv)
-          (calleeViewSigners mem inv) (calleeViewIx mem inv) := by
-  obtain ⟨hNoR, cs, cs', o, hRun⟩ := linked_core_cpi_run hReg hProg hOk
-  exact ⟨hNoR, cs, cs', o, hRun, CalleeTxView.of_marshal hRun.marshal⟩
-
-/-! ## 3. Purely pre-state linked Core-CPI admission & compiled `InsuranceModule` Op 2 → `Core.dispatch` step -/
+/-! ## 2. Purely pre-state linked Core-CPI admission & compiled `InsuranceModule` Op 2 → `Core.dispatch` step -/
 
 /-- **Purely pre-state** linked Core-CPI admission for `InsuranceModule` Op 2 (`Withdraw`) invoking
     real compiled `Percolator.Core.dispatch` (Ops 9/25 `WithdrawInsurance`/`WithdrawBuffer`) →

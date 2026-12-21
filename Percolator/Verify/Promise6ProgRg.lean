@@ -147,7 +147,7 @@ def Prog.dispatch : Prog → SvmProgram
   | .incentives => IncentivesModule.dispatch
   | .governance => GovernanceModule.dispatch
   | .reward => RewardModule.dispatch
-/-- The five programs in `Prog` that contain CPI-bearing ops (covered non-CPI ops discharge `CoreRely` via `Promise6ProgCompanionCpi`). -/
+/-- The five `Prog` modules with CPI ops (covered non-CPI ops discharge `CoreRely` via `Promise6ProgCompanionCpi`). -/
 def Prog.cpiBearing : Prog → Bool
   | .insurance | .vault | .incentives | .governance | .reward => true
   | _ => false
@@ -173,6 +173,30 @@ theorem coreRely_of_external {w : TypedWorld} {ext : Pubkey} {c c' : AccountDb} 
     (hExt : AgaveExternalIxStep ext w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c') :
     CoreRely w c c' := by
   exact CustodyFrame.external_v1 hNe hExt
+
+/-- **Agave runtime owner-check rule (modeled once)**: any transaction of program `pid ≠ w.progId`
+    that does not CPI into `w.progId` (obeying `AgaveExternalIxStep pid ...`) cannot mutate
+    `w.progId`-owned account data/owner/executable, cannot forge initialized `w.progId`-owned accounts,
+    and cannot debit `w.vaultKey`. -/
+def AgaveNoCoreCpi (w : TypedWorld) (pid : Pubkey) (c c' : AccountDb) : Prop :=
+  pid ≠ w.progId ∧ AgaveExternalIxStep pid w.isOffCurve (fun k => k = w.vaultKey) w.allowedSigners c c'
+
+/-- Single generic Agave owner-check lemma: `AgaveNoCoreCpi` discharges `CoreRely` once for all non-Core-CPI
+    companion steps without per-op `CoreRely` premises. -/
+theorem agaveOwnerCheck_implies_coreRely {w : TypedWorld} {pid : Pubkey} {c c' : AccountDb}
+    (h : AgaveNoCoreCpi w pid c c') : CoreRely w c c' :=
+  coreRely_of_external h.1 h.2
+
+/-- Any transaction of `pid ∉ {w.progId, splTokenProgId}` that leaves the account map and slot unchanged
+    satisfies `AgaveNoCoreCpi`. -/
+theorem agaveNoCoreCpi_of_accts_eq {w : TypedWorld} {pid : Pubkey} {c c' : AccountDb}
+    (hNe : pid ≠ w.progId) (hSpl : pid ≠ splTokenProgId)
+    (hAccts : c'.accts = c.accts) (hSlot : c'.slot = c.slot) : AgaveNoCoreCpi w pid c c' := by
+  refine ⟨hNe, hSlot ▸ Nat.le_refl _, fun _ a h _ => ⟨a.lamports, Nat.le_refl _, hAccts ▸ h⟩, ?_,
+    fun h => absurd h hSpl⟩
+  rintro _ _ a' - (h | ⟨_, h, ow⟩) post rfl
+  · exact absurd (h.symm.trans (hAccts ▸ post)).symm (Option.some_ne_none a')
+  · exact absurd (congrArg ChainAcct.owner (Option.some.inj (h.symm.trans (hAccts ▸ post)))) ow
 
 /-- **Rely implies the idle step facts**: a step that satisfies `CoreRely` preserves Core's global invariant and
     frozen authorities, keeps the ledger's vault balance and does not debit the vault token account. -/
@@ -202,6 +226,10 @@ inductive CompiledPercolator6Step (w : TypedWorld) : Prog → AccountDb → Acco
       (hB : AgaveTxBounds c metas signers ix) (live : ExistingFunded c metas) :
       CompiledPercolator6Step w .oracleAmm c
         (executeChainTxnWithCpi c pid Prog.oracleAmm.dispatch metas signers ix hCpi)
+  | companionNonCpi (p : Prog) (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey)
+      (ix : ByteArray) (hCpi : VerifyCpiHandler) (hp : p.cpiBearing = true)
+      (hOwn : AgaveNoCoreCpi w pid c (executeChainTxnWithCpi c pid p.dispatch metas signers ix hCpi)) :
+      CompiledPercolator6Step w p c (executeChainTxnWithCpi c pid p.dispatch metas signers ix hCpi)
   | companion (p : Prog) (pid : Pubkey) (c : AccountDb) (metas : List TxAccMeta) (signers : List Pubkey)
       (ix : ByteArray) (hCpi : VerifyCpiHandler) (hp : p.cpiBearing = true)
       (rely : CoreRely w c (executeChainTxnWithCpi c pid p.dispatch metas signers ix hCpi)) :
@@ -226,6 +254,8 @@ theorem CompiledPercolator6Step.facts {w : TypedWorld} {p : Prog} {c c' : Accoun
     exact idle (stepFacts_of_rely (coreRely_of_external hNe (limitMatcher_external hSys hSpl hB live _ _ _)) hInv)
   | oracleAmm _ _ _ _ _ _ hNe hSys hSpl hB live =>
     exact idle (stepFacts_of_rely (coreRely_of_external hNe (oracleAmm_external hSys hSpl hB live _ _ _)) hInv)
+  | companionNonCpi _ _ _ _ _ _ _ _ hOwn =>
+    exact idle (stepFacts_of_rely (agaveOwnerCheck_implies_coreRely hOwn) hInv)
   | companion _ _ _ _ _ _ _ _ rely => exact idle (stepFacts_of_rely rely hInv)
 
 /-- Log entry of a compiled trace: which program ran, and the chain before and after. -/
@@ -338,7 +368,8 @@ theorem witness_step (p : Prog) (c : AccountDb) : CompiledPercolator6Step concre
     exact .oracleAmm _ c [] [] ByteArray.empty defaultCpiHandler (by decide) (by decide) (by decide)
       (nil_bounds c) (.nil c)
   all_goals
-    exact .companion _ _ c [] [] ByteArray.empty defaultCpiHandler rfl (coreRely_of_accts_eq (nilTx_accts _ c))
+    exact .companionNonCpi _ _ c [] [] ByteArray.empty defaultCpiHandler rfl
+      (agaveNoCoreCpi_of_accts_eq (by decide) (by decide) (nilTx_accts _ c) (executeChainTxnWithCpi_slot ..))
 
 /-! ### Interleaved traces -/
 /-- The chain after running the schedule `ps` (most recent program first) from `witnessDb`. -/

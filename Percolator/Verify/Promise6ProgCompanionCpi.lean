@@ -64,68 +64,6 @@ private theorem parseIx_op_eq {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
   simp only [SvmState.readU8, u64_add_0]
   exact ⟨hPos, hByte, trivial⟩
 
-/-- `OracleAdapter.dispatch` satisfies `CoreRely` on Op 0 (`InitAdapter`), empty `ix`, and invalid ops. -/
-theorem oracleAdapter_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
-    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
-    (hOp : ix.size = 0 ∨ byteArrayRead ix 0 ≠ 1) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.OracleAdapter.dispatch ms sg ix hCpi) := by
-  refine dispatch_coreRely_of_cases fun sPost hRun => ?_
-  unfold Percolator.OracleAdapter.dispatch at hRun
-  obtain ⟨⟨n, a, ixS, pp⟩, s1, hP, h1⟩ := (bind_ok_iff ..).mp hRun
-  obtain ⟨_, s2, hLen, h2⟩ := (bind_ok_iff ..).mp h1
-  obtain ⟨op, s3, hL, h3⟩ := (bind_ok_iff ..).mp h2
-  have hS3 : s3 = s2 := PureM.loadU8 _ _ _ _ _ hL
-  subst hS3
-  obtain ⟨hPos, hOpEq, hS2⟩ := parseIx_op_eq hB hP hLen hL
-  rw [hS2] at h3
-  by_cases h0 : op = 0
-  · subst h0
-    simp only [beq_self_eq_true, ↓reduceIte] at h3
-    exact ⟨hPos, _, h3, oracleAdapter_op0_coreRely hNe hSys hSpl hB live⟩
-  · have hNe1 : op ≠ 1 := by
-      rcases hOp with hz | hne
-      · omega
-      · rw [hOpEq]
-        exact hne
-    simp only [beq_false_of_ne h0, beq_false_of_ne hNe1, Bool.false_eq_true, ↓reduceIte, SolanaM.fail] at h3
-    cases h3
-
-/-- `EwmaOracle.dispatch` satisfies `CoreRely` on Ops 0, 2, empty `ix`, and invalid ops. -/
-theorem ewmaOracle_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
-    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
-    (hOp : ix.size = 0 ∨ byteArrayRead ix 0 ≠ 1) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.EwmaOracle.dispatch ms sg ix hCpi) := by
-  refine dispatch_coreRely_of_cases fun sPost hRun => ?_
-  unfold Percolator.EwmaOracle.dispatch at hRun
-  obtain ⟨⟨n, a, ixS, pp⟩, s1, hP, h1⟩ := (bind_ok_iff ..).mp hRun
-  obtain ⟨_, s2, hLen, h2⟩ := (bind_ok_iff ..).mp h1
-  obtain ⟨op, s3, hL, h3⟩ := (bind_ok_iff ..).mp h2
-  have hS3 : s3 = s2 := PureM.loadU8 _ _ _ _ _ hL
-  subst hS3
-  obtain ⟨hPos, hOpEq, hS2⟩ := parseIx_op_eq hB hP hLen hL
-  rw [hS2] at h3
-  by_cases h0 : op = 0
-  · subst h0
-    simp only [beq_self_eq_true, ↓reduceIte] at h3
-    exact ⟨hPos, _, h3, ewmaOracle_op0_coreRely hNe hSys hSpl hB live⟩
-  · have hNe1 : op ≠ 1 := by
-      rcases hOp with hz | hne
-      · omega
-      · rw [hOpEq]
-        exact hne
-    by_cases h2' : op = 2
-    · subst h2'
-      simp only [show ((2 : UInt8) == 0) = false from rfl, show ((2 : UInt8) == 1) = false from rfl,
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte] at h3
-      exact ⟨hPos, _, h3, ewmaOracle_op2_coreRely hNe hSys hSpl hB live⟩
-    · simp only [beq_false_of_ne h0, beq_false_of_ne hNe1, beq_false_of_ne h2',
-        Bool.false_eq_true, ↓reduceIte, SolanaM.fail] at h3
-      cases h3
-
 /-- `InsuranceModule.dispatch` satisfies `CoreRely` on Ops 3, 4, 5, empty `ix`, and invalid ops (`≥ 6`). -/
 theorem insurance_nonCpi_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain}
     {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}

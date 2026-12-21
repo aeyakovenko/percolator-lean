@@ -4,8 +4,6 @@
 -/
 import Percolator.Verify.Promise6ProgCompanionKit
 import Percolator.Verify.PromiseVaultWithdrawStack
-import Percolator.OracleAdapter
-import Percolator.EwmaOracle
 import Percolator.InsuranceModule
 import Percolator.PercolatorVault
 import Percolator.RewardModule
@@ -36,44 +34,6 @@ private theorem frame_of_act {W : Ptr → Prop} {k : Nat} {α : Type} {m : Solan
     SymFrame W s t ∧ StackStep s t k :=
   let p := hAct s r t hr run
   ⟨p.toSymFrame, p.stack⟩
-private theorem clockSlotAndTs_act {W : Ptr → Prop} :
-    ActFrame W 40 Percolator.OracleAdapter.getClockSlotAndTs := by
-  intro s r t hr e
-  unfold Percolator.OracleAdapter.getClockSlotAndTs at e
-  exact (ActFrame.clockWrap (W := W) (fun buf rc =>
-    PureM.bind (SvmPeel.PureOp.pureM (m := SolanaM.require (rc == 0) Err.invalidAccountData)) fun _ =>
-    PureM.bind (SvmPeel.PureOp.pureM (m := loadU64 buf 0)) fun _ =>
-    PureM.bind (SvmPeel.PureOp.pureM (m := loadU64 buf 32)) fun _ =>
-      SvmPeel.PureOp.pureM)) s r t hr (by simpa only [bind_assoc] using e)
-private theorem verifyEwoPda_act {W : Ptr → Prop} {cfg ewoPda : AccountView} {bump : UInt8} {pid : Ptr} :
-    ActFrame W 144 (Percolator.EwmaOracle.verifyEwoPda cfg ewoPda bump pid) := by
-  intro s r t hr h
-  unfold Percolator.EwmaOracle.verifyEwoPda at h
-  svm_symexec +split h
-  obtain ⟨rc, s', e₁, e₂⟩ := (bind_ok_iff _ _ _ _ _).mp h
-  have := s.stackSp.toNat_lt
-  have ⟨f, st⟩ := sha_frame (o := buf + 112) (by
-    simp only [UInt64.toNat_add, UInt64.toNat_ofNat]
-    omega) e₁
-  have hCfg : CfgEq s s' := by
-    unfold sysSha256 at e₁
-    split at e₁
-    · cases e₁
-    · cases e₁
-      apply CfgEq.trans _ (CfgEq.writeBytes _ _ _)
-      subst_vars
-      exact CfgEq.refl _
-  svm_symexec e₂
-  subst hpost
-  have st' := hstack.trans st
-  refine ⟨AccountFrameAuto.StepFrame.of_symexec ((hframe.trans f).weaken_below fun x hx => Or.inl ?_) st', hCfg⟩
-  have := x.toNat_lt
-  revert hx
-  repeat' with_reducible refine or_imp.mpr ⟨?_, ?_⟩
-  all_goals
-    intro hx
-    simp only [WSpan, UInt64.toNat_add, UInt64.toNat_ofNat] at hx
-    omega
 private theorem verifyRewAuthPda_act {W : Ptr → Prop} {cfg rewAuthPda : AccountView} {bump : UInt8} {pid : Ptr} :
     ActFrame W 144 (Percolator.RewardModule.verifyRewAuthPda cfg rewAuthPda bump pid) := by
   intro s r t hr h
@@ -200,83 +160,7 @@ private theorem own2_of_act {k j1 j2 sz1 sz2 : Nat} {m : SolanaM Unit} {s t : Sv
       (fun h1 => ⟨j1, hk1, nd1, own1, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h1) hle1⟩)
       (fun h2 => ⟨j2, hk2, nd2, own2, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h2) hle2⟩)
 
-/-! ## 2. `OracleAdapter` Op 0 (`handleInitAdapter`) -/
-theorem oracleAdapter_op0_foot : HandlerFoot 256 Percolator.OracleAdapter.handleInitAdapter := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.OracleAdapter.handleInitAdapter Percolator.OracleAdapter.validAdapterSize at h
-  svm_symexec h
-  obtain ⟨hk, e0, ep, nd⟩ := slotIx_ge hv hparse (by
-    have := UInt64.le_iff_toNat_le.mp hreq
-    have : (5 : UInt64).toNat = 5 := rfl
-    omega) hreq_2.1.1.1.1
-  subst e0 ep
-  rcases hreq_6 with hSz | hSz
-  · refine own_of_act (k := 0) (sz := Percolator.OracleAdapter.AdpOff.size.toNat) hk nd hreq_5
-      (hSz ▸ Nat.le_refl _) (Nat.zero_le _) (hSz ▸ h) ?_
-    apply ActFrame.start
-    case h => foot_go
-    case hk => decide
-  · refine own_of_act (k := 0) (sz := Percolator.OracleAdapter.AdpOff.hybridSize.toNat) hk nd hreq_5
-      (hSz ▸ Nat.le_refl _) (Nat.zero_le _) (hSz ▸ h) ?_
-    apply ActFrame.start
-    case h => foot_go
-    case hk => decide
-
-/-- `OracleAdapter` Op 0 (`InitAdapter`) satisfies `CoreRely` unconditionally. -/
-theorem oracleAdapter_op0_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.OracleAdapter.handleInitAdapter ms sg ix hCpi) :=
-  coreRely_of_foot oracleAdapter_op0_foot (by decide) hNe hSys hSpl hB live
-
-/-! ## 3. `EwmaOracle` Ops 0 & 2 (`handleInitEwmaOracle`, `handleTriggerSettle`) -/
-theorem ewmaOracle_op0_foot : HandlerFoot 256 Percolator.EwmaOracle.handleInitEwmaOracle := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.EwmaOracle.handleInitEwmaOracle at h
-  svm_symexec h
-  obtain ⟨hk, e0, ep, nd⟩ := slotIx_ge hv hparse (by
-    have := UInt64.le_iff_toNat_le.mp hreq
-    have : (5 : UInt64).toNat = 5 := rfl
-    omega) hreq_2.1.1.1.1
-  subst e0 ep
-  refine own_of_act (k := 184) (sz := Percolator.EwmaOracle.EwoOff.size.toNat) hk nd hreq_5
-    (hreq_6 ▸ Nat.le_refl _) (by omega) h ?_
-  apply ActFrame.start
-  case h => foot_go [verifyEwoPda_act, clockSlotAndTs_act]
-  case hk => decide
-theorem ewmaOracle_op2_foot : HandlerFoot 256 Percolator.EwmaOracle.handleTriggerSettle := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.EwmaOracle.handleTriggerSettle at h
-  svm_symexec h
-  obtain ⟨hk, e0, ep, nd⟩ := slotIx_ge hv hparse (by
-    have := UInt64.le_iff_toNat_le.mp hreq
-    have : (4 : UInt64).toNat = 4 := rfl
-    omega) hreq_1.1.1.1
-  subst e0 ep
-  refine own_of_act (k := 48) (sz := Percolator.EwmaOracle.EwoOff.size.toNat) hk nd hreq_3
-    (hreq_4 ▸ Nat.le_refl _) (by omega) h ?_
-  apply ActFrame.start
-  case h => foot_go [clockSlotAndTs_act, feed_Foot]
-  case hk => decide
-
-/-- `EwmaOracle` Op 0 (`InitEwmaOracle`) satisfies `CoreRely` unconditionally. -/
-theorem ewmaOracle_op0_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.EwmaOracle.handleInitEwmaOracle ms sg ix hCpi) :=
-  coreRely_of_foot ewmaOracle_op0_foot (by decide) hNe hSys hSpl hB live
-
-/-- `EwmaOracle` Op 2 (`TriggerSettle`) satisfies `CoreRely` unconditionally. -/
-theorem ewmaOracle_op2_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.EwmaOracle.handleTriggerSettle ms sg ix hCpi) :=
-  coreRely_of_foot ewmaOracle_op2_foot (by decide) hNe hSys hSpl hB live
-
-/-! ## 4. `InsuranceModule` Ops 4 & 5 (`handleRequestWithdraw`, `handleCancelWithdraw`) -/
+/-! ## 2. `InsuranceModule` Ops 4 & 5 (`handleRequestWithdraw`, `handleCancelWithdraw`) -/
 theorem insurance_op5_foot : HandlerFoot 64 Percolator.InsuranceModule.handleCancelWithdraw := by
   intro input accs ixLen s t hv hr h
   unfold Percolator.InsuranceModule.handleCancelWithdraw LeanSVM.RecordAction.runEntry
