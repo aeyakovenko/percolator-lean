@@ -1,4 +1,5 @@
 import Percolator.Incentives.Proofs.IncentivesClose
+import Percolator.Incentives.Proofs.IncentivesLiveCap
 import Percolator.Incentives.Abi.Incentives
 
 /-!
@@ -242,23 +243,6 @@ theorem unknown_nv_proved : UnknownOpcodeRejectsNV := by
     unknownOpcodeRejects_proved cOp0 incPid msOp0 [] ⟨#[9]⟩ hB9 (Or.inr (by decide)),
     unknownOpcodeRejects_proved cOp0 incPid msOp0 [] ⟨#[]⟩ hB0 (Or.inl rfl)⟩
 
-theorem globalIssuanceCap_proved : GlobalIssuanceCap := by
-  intro cfg targets epoch minted hSum hResLe base bps hBps budget cap hMint
-  have hBps10 : bps.toNat ≤ 10_000 := hBps
-  have hBaseLe : base ≤ cfg.terminalEpochMint.toNat := Nat.min_le_left _ _
-  have hBudLe : budget ≤ base := Kit.mul_bps_div_le hBps10
-  have hCapSum : (targets.map cap).sum ≤ budget := by
-    have hRes10 : (targets.map tgtBound).sum ≤ 10_000 := Nat.le_trans hSum hResLe
-    have h1 := incentives_global_epoch_cap_conserved cfg.initEpochMint.toNat cfg.rampStep.toNat
-      cfg.terminalEpochMint.toNat bps.toNat epoch.toNat
-      (targets.map fun t => (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat)
-      (Nat.le_trans (incentives_effective_weights_le_reserve targets epoch) hRes10) hBps10
-    simpa [List.map_map, Function.comp_def, targetEpochCapNat, effectiveEpochMintNat,
-      baseEpochMintNat, incBaseMint, budget, cap, base] using h1.1
-  have hMintLe : (targets.map minted).sum ≤ (targets.map cap).sum :=
-    Kit.sum_map_le targets hMint
-  exact ⟨hCapSum, hBudLe, hBaseLe, Nat.le_trans hMintLe (Nat.le_trans hCapSum (Nat.le_trans hBudLe hBaseLe))⟩
-
 theorem incentives_admin_complete : IncentivesAdminPromises := by
   unfold IncentivesAdminPromises
   exact ⟨op0_initIncentives_proved, op0_nv_proved, op1_initEpochPool_proved, op1_nv_proved,
@@ -266,6 +250,7 @@ theorem incentives_admin_complete : IncentivesAdminPromises := by
     op6_closeReceiptCheckpoint_proved, op6_nv_proved,
     op7_closeAppliedProposal_proved, op7_nv_proved,
     op8_vetoPendingActivation_proved, op8_nv_proved,
-    globalIssuanceCap_proved, unknownOpcodeRejects_proved, unknown_nv_proved⟩
+    globalIssuanceCap_proved, globalIssuanceCap_nv_proved,
+    unknownOpcodeRejects_proved, unknown_nv_proved⟩
 
 end Percolator.Incentives.Proofs

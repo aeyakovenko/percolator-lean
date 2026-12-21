@@ -5,15 +5,17 @@ SPL reward-minting and governance-parameterized emissions companion program -- s
 `Percolator.IncentivesModule.dispatch`** and **`Percolator.IncentivesModule.entrypoint`** (certified sBPF ELF:
 `38680` bytes, SHA-256 `4fc407a4b1f345e4b75f1a47e54785d0bbde15d1c88465f23157016cbc02b8e5`).
 
-- **Audit Statements (READ THIS -- 512L, zero proof/verify/core imports):**
+- **Audit Statements (READ THIS -- 561L, zero proof/verify/core imports):**
   [`Percolator/Incentives/Audit/Incentives.lean`](Audit/Incentives.lean) (`IncentivesAllPromises`)
 - **Executable ABI Suite (24 real-entrypoint `#guard`s, all opcodes `0..8` + rejects):**
   [`Percolator/Incentives/Abi/Incentives.lean`](Abi/Incentives.lean)
 - **Kernel-Checked Proofs (machine-verified, strictly `[propext, Classical.choice, Quot.sound]`):**
   - [`IncentivesHelpers.lean`](Proofs/IncentivesHelpers.lean) -- shared dispatch/frame kit
+  - [`IncentivesPdaBind.lean`](Proofs/IncentivesPdaBind.lean) -- canonical SHA-256 PDA & identity-field bridges
   - [`IncentivesAdmin.lean`](Proofs/IncentivesAdmin.lean) -- Ops `0, 1, 4` + Unknown
   - [`IncentivesClose.lean`](Proofs/IncentivesClose.lean) -- Ops `6, 7, 8` (drain, alias, veto)
-  - [`IncentivesAdminNV.lean`](Proofs/IncentivesAdminNV.lean) -- `GlobalIssuanceCap` + Half 1 `*NV`s
+  - [`IncentivesLiveCap.lean`](Proofs/IncentivesLiveCap.lean) -- live-chain `GlobalIssuanceCap` + 2-target `*NV`
+  - [`IncentivesAdminNV.lean`](Proofs/IncentivesAdminNV.lean) -- Half 1 `*NV`s + `incentives_admin_complete`
   - [`IncentivesOp5SysCpi.lean`](Proofs/IncentivesOp5SysCpi.lean) -- System Allocate/Assign CPI kit
   - [`IncentivesOp5Custody.lean`](Proofs/IncentivesOp5Custody.lean) -- Op `5` custody, signer, frame
   - [`IncentivesClaim.lean`](Proofs/IncentivesClaim.lean) -- Ops `2, 5` universal proofs
@@ -90,31 +92,34 @@ lake build --wfail \
    submitting transactions within the relevant slot windows.
 3. **Counterparty Risk:** `IncentivesModule` trusts pinned `govProgram`/`govRealm` proposal flags, per-target
    `receiptProgram` account fields (`shares`, `pendingShares`, `startSlot`, `reqSlot`), and the SPL `mint`. Even if
-   external governance schedules max weights or a receipt program inflates shares, `GlobalIssuanceCap` proves the
-   conditional bound `Σ tgtBound ≤ weightReserve ≤ 10_000 → Σ epochMintCap ≤ budget ≤ terminalEpochMint` (combined
-   with `Op 0` genesis `weightReserve = 0`, `Op 4`/`Op 8` per-step `weightReserve` and `tgtBound` preservation, and
-   non-target framing on all other ops), and `Op 3` enforces single-claim per checkpoint.
+   external governance schedules max weights or a receipt program inflates shares, `GlobalIssuanceCap` proves over
+   live chain pools of any `(cfgKey, epoch)` that whenever `t.cfg = cfgKey`, `p.cfg = cfgKey`, `p.epoch = epoch`,
+   `p.target = tp.1`, each pool cap matches Op 1, each pool's `totalMinted ≤ epochMintCap` (maintained by Op 3), and
+   `Σ tgtBound ≤ cfg.weightReserve ≤ 10_000` (established at birth by Op 0, conserved by Ops 4 & 8, and framed by all
+   other ops), `Σ p.epochMintCap ≤ budget ≤ base ≤ cfg.terminalEpochMint` and
+   `Σ p.totalMinted ≤ budget ≤ cfg.terminalEpochMint`, paired with a live 2-target PDA witness (`GlobalIssuanceCapNV`),
+   and `Op 3` enforces single-claim per checkpoint.
 
 ---
 
 ## Formally Verified Promises (`Audit/Incentives.lean`, `incentives_all_complete`)
 
-Every live opcode `0..8` and unknown/empty opcode has a universal promise (backward `incOk →` + forward reject) paired
-with a concrete `*NV` witness, plus the pure universal `GlobalIssuanceCap` ledger theorem (whose step premises are
-exercised across the Op 0, 1, 3, 4, 8 `*NV` witnesses):
+Every live opcode `0..8`, live-chain `GlobalIssuanceCap`, and unknown/empty opcodes have a universal promise paired
+1-to-1 with a concrete `*NV` witness (all 11 rows backed by kernel-checked `*NV` witnesses, with `isCanonicalIncPda`
+binding both `tryFindPda` canonicality and exact SHA-256 `pdaDerive`):
 
 | # | Op | Promise | NV | Proved Guarantee Over Real `IncentivesModule.dispatch` |
 |---|---|---|---|---|
-| 1 | Op 0 | `Op0InitIncentives` | `*NV` | Bwd: signer `cfg`, SPL mint/freeze, `weightReserve=0`, frame. Fwd reject. |
-| 2 | Op 1 | `Op1InitEpochPool` | `*NV` | Bwd: `w ≤ tgtBound`, exact `cap ≤ base`, `totalMinted=0`, frame. Fwd reject. |
-| 3 | Op 2 | `Op2SubmitReceipt` | `*NV` | Bwd: exact `delta` on pool+chk, strict watermark & `0` resubmit. Fwd reject. |
+| 1 | Op 0 | `Op0InitIncentives` | `*NV` | Bwd: signer, `["incm",cfg]` PDA mint auth, `reserve=0`, frame. Fwd reject. |
+| 2 | Op 1 | `Op1InitEpochPool` | `*NV` | Bwd: `t0.cfg`, `["incp"]` PDA, `p'.cfg/ep/tgt`, `cap≤base`, frame. Fwd. |
+| 3 | Op 2 | `Op2SubmitReceipt` | `*NV` | Bwd: `t0/p0` cfg/tgt, `["inct"]/["incc"]` PDAs, `k'.cfg/rcpt`, `delta`. |
 | 4 | Op 3 | `Op3ClaimEpoch` | `*NV` | Bwd: exact payout, SPL supply+dest custody, frame. Fwd `∀cpiH` reject. |
-| 5 | Op 4 | `Op4ApplyGovProposal` | `*NV` | Bwd: `act=cur+delay`, `pending=newVal`, `propId`, reserve & `tgt`. |
+| 5 | Op 4 | `Op4ApplyGovProposal` | `*NV` | Bwd: `["inca"]` PDA, `act`, Kind-0 `["inct"]` PDA & `t'` fields, reserve. |
 | 6 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
 | 7 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
 | 8 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
 | 9 | Op 8 | `Op8VetoPendingActivation` | `*NV` | Bwd: zeroes pending, conserves reserve & `tgt`, frame. Fwd reject. |
-| 10 | All | `GlobalIssuanceCap` | — | Conditional cap: `Σ tgtBound ≤ weightReserve ≤ 10_000 → Σ minted ≤ terminal`. |
+| 10 | All | `GlobalIssuanceCap` | `*NV` | Live-chain `(c, cfg, ep, pools)`: `Σ tgtBound≤res → Σ minted≤terminal`. |
 | 11 | `≥9,∅` | `UnknownOpcodeRejects` | `*NV` | Fwd (`AgaveTxBounds`): empty `ix` or `op ≥ 9` rejects unchanged. |
 
 ---

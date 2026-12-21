@@ -833,6 +833,8 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       applyGov_proposalId (sp_ge 249 (by decide)) sp_le hRun
     obtain ⟨_, _, _, _, _, _, _, hpTh, hc1Th, hc2Th, hc3Th, hTgtHdrFn⟩ :=
       applyGov_target_hdr (sp_ge 249 (by decide)) sp_le hRun
+    obtain ⟨_, _, _, _, _, _, _, hpK0, hc1K0, hc2K0, hc3K0, hK0FieldsFn⟩ :=
+      applyGov_kind0_cfg_targetKey (sp_ge 249 (by decide)) sp_le hRun
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
     have hPr := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
     subst hPr
@@ -864,6 +866,14 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
     subst hApTh
     have hTgTh := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3Th
     subst hTgTh
+    obtain ⟨_, hCfgK0, _, _⟩ := parse_eq_of_bounds S.bounds hpK0
+    subst hCfgK0
+    have hPrK0 := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1K0
+    subst hPrK0
+    have hApK0 := nextCursor_eq_of_bounds S.bounds (j := 1) (by simp [ms]) hc2K0
+    subst hApK0
+    have hTgK0 := nextCursor_eq_of_bounds S.bounds (j := 2) (by simp [ms]) hc3K0
+    subst hTgK0
     have hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208 := by
       have h := slot_dataLen_toNat S (j := 0) (by simp [ms])
       rw [hCfgLen] at h
@@ -1014,11 +1024,24 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       have h2 := hApp.2.2.2.2.2.1
       rw [hCfgPre] at h2
       omega
+    have hICfg := serializeTx_slot_info c ms sg ix pid S.bounds (j := 0) (by simp [ms])
+      (nonDup_of_local S (j := 0) (by simp [ms]))
+    have hIApp := serializeTx_slot_info c ms sg ix pid S.bounds (j := 2) (by simp [ms])
+      (nonDup_of_local S (j := 2) (by simp [ms]))
+    have hITgt := serializeTx_slot_info c ms sg ix pid S.bounds (j := 3) (by simp [ms])
+      (nonDup_of_local S (j := 3) (by simp [ms]))
+    have hAppPda : isCanonicalIncPda TAG_INC_APPLIED cfg.key (pubkeyToBytes prop.key) pid applied.key := by
+      have hCan := hApp.2.2.2.2.2.2.2.2.2.2.1 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+        (slot_key_aboveStack S (j := 1) (by simp [ms]))
+        (progId_aboveStack S) (slot_key_aboveStack S (j := 2) (by simp [ms]))
+      rw [hIApp.2.2.2.1] at hCan
+      exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hIProp.2.2.2.1
+        (serializeTx_progId_eq c ms sg ix pid S.bounds)
     rw [runInc_of_ok hDisp, hCfgPost, hAppPost]
     dsimp only [Applied] at hApp
     rw [hCfgPre, hPropPre, hAppPre, hIProp.2.2.2.2.1, hSlotEq] at hApp
     refine ⟨hApp.1, hApp.2.1, hApp.2.2.1, hApp.2.2.2.1, hApp.2.2.2.2.1, hApp.2.2.2.2.2.1,
-      hEL, hGen, hApp.2.2.2.2.2.2.1, hApp.2.2.2.2.2.2.2.2.2.1, hPostA.1,
+      hEL, hGen, hApp.2.2.2.2.2.2.1, hApp.2.2.2.2.2.2.2.2.2.1, hAppPda, hPostA.1,
       hPropPre ▸ hAppId, hFrozen, ?_, hKinds, ?_, ?_, ?_, ?_⟩
     · have hTc := hPostA.2.2.1.2.1
       rw [hCfgPre] at hTc
@@ -1028,6 +1051,62 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       obtain ⟨_, hTgtPost⟩ := slot_target_rw_of_mem S hLive (j := 3) (by simp [ms])
         (fun _ _ => rfl) hDL hWr (hMem.2 3 (by simp [ms])).1 (hMem.2 3 (by simp [ms])).2
       simp only [ms, List.getElem_cons_succ, List.getElem_cons_zero] at hTgtPost
+      have hTgtPda : isCanonicalIncPda TAG_INC_TARGET cfg.key
+          (pubkeyToBytes (propOf c prop.key).targetKey) pid target.key := by
+        have hCan := hApp.2.2.2.2.2.2.2.2.2.2.2.1 hk0 (slot_key_aboveStack S (j := 0) (by simp [ms]))
+          (slot_data_off_aboveStack S (j := 1) (by simp [ms]) (off := GovProposal.targetKeyOff) (n := 32) (by
+            dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+            have hOff : GovProposal.targetKeyOff.toNat = 48 := rfl
+            omega))
+          (progId_aboveStack S) (slot_key_aboveStack S (j := 3) (by simp [ms]))
+        rw [hITgt.2.2.2.1] at hCan
+        have hK2 : readPubkey (serializeTx c ms sg ix pid)
+            (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) + GovProposal.targetKeyOff) =
+            (propOf c prop.key).targetKey := by
+          rw [← hPropPre]
+          rfl
+        exact canonicalPda_len32_to_incPda hCan hICfg.2.2.2.1 hK2
+          (serializeTx_progId_eq c ms sg ix pid S.bounds)
+      have hSpanProp := slot_spanValid S (j := 1) (by simp [ms]) (sz := GovProposal.size)
+        (le_size_add_pad (by decide))
+      have hDisjCP := slot_data_disjoint S (i := 0) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
+        (sz1 := IncentiveConfig.size) (sz2 := GovProposal.size)
+        (le_size_add_pad (by decide)) (le_size_add_pad (by decide))
+      have hDisjAP := slot_data_disjoint S (i := 2) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
+        (sz1 := AppliedProposal.size) (sz2 := GovProposal.size)
+        (le_size_add_pad (by decide)) (le_size_add_pad (by decide))
+      have hDisjTP := slot_data_disjoint S (i := 3) (j := 1) (by simp [ms]) (by simp [ms]) (by decide)
+        (sz1 := IncentiveTarget.size) (sz2 := GovProposal.size)
+        (le_size_add_pad (by decide)) (le_size_add_pad (by decide))
+      have hTgtRP : (IncentiveTarget.read post
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).receiptProgram =
+          (propOf c prop.key).receiptProgram := by
+        have h := (hPostA.2.2.2.2.2.2.2.2.1 (hPropPre ▸ hk0)).2 hSpanProp hDisjCP hDisjAP hDisjTP
+        rw [hPropPre] at h
+        exact h
+      obtain ⟨hK0CfgFn, hK0TkFn⟩ := hK0FieldsFn hGeom (hPropPre ▸ hk0)
+      have hTgtSz3 : IncentiveTarget.size.toNat ≤ (c.acctOrEmpty (ms[3]'(by simp [ms])).key).data.size := by
+        have h := slot_dataLen_toNat S (j := 3) (by simp [ms])
+        rw [hDL] at h
+        have h144 : IncentiveTarget.size.toNat = 144 := rfl
+        omega
+      have hAppSz2 : AppliedProposal.size.toNat ≤ (c.acctOrEmpty (ms[2]'(by simp [ms])).key).data.size := by
+        dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
+        have h80 : AppliedProposal.size.toNat = 80 := rfl
+        omega
+      have hTgtCfg : (IncentiveTarget.read post
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).cfg = cfg.key := by
+        have h := hK0CfgFn (slot_key_aboveStack S (j := 0) (by simp [ms]))
+          (slot_data_disjoint_key S (i := 2) (j := 0) (by simp [ms]) (by simp [ms]) (by decide) hAppSz2)
+          (slot_data_disjoint_key S (i := 3) (j := 0) (by simp [ms]) (by simp [ms]) (by decide) hTgtSz3)
+        rw [hICfg.2.2.2.1] at h
+        exact h
+      have hTgtTk : (IncentiveTarget.read post
+          (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3))).targetKey =
+          (propOf c prop.key).targetKey := by
+        have h := hK0TkFn hSpanProp hDisjAP hDisjTP
+        rw [hPropPre] at h
+        exact h
       have hW := hPostA.2.2.2.1 (hPropPre ▸ hk0)
       rw [hCfgPre, hPropPre] at hW
       have hAW : (IncentiveTarget.read post
@@ -1061,7 +1140,7 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
         rw [hTgtPost]
         have hTgtPid := hTgtPidFn (Or.inl (hPropPre ▸ hk0))
         rw [hPropPre] at hTgtPid
-        refine ⟨hAW, hPW, by rw [hPA, hActToNat], hTgtPid, by rw [hEq], hBnd, ?_, ?_⟩
+        refine ⟨hTgtPda, hTgtCfg, hTgtTk, hTgtRP, hAW, hPW, by rw [hPA, hActToNat], hTgtPid, by rw [hEq], hBnd, ?_, ?_⟩
         · rw [hEq, hBnd]
           exact MathAuto.toNat_add_eq hAddNoOv
         · rw [hEq, MathAuto.toNat_add_eq hAddNoOv]
