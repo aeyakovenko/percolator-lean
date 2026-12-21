@@ -358,7 +358,7 @@ the portfolios. A matcher trade checked the taker's signature and the LP's deleg
 movement and funding limits and authority keys while the market remains live.
 [`reaped_trace_safety`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L108)
 tracks the market ID and terms until the first retirement or deletion in the log. A reused address can have new terms.
-The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b/LeanSVM/Verify/ExitViewAuto.lean)
+The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/8e28b4671153fa4c92146e0437f15823cca3f435/LeanSVM/Verify/ExitViewAuto.lean)
 require nonzero starting lamports on existing writable accounts and a positive reserve on native SPL
 token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
 shows that successful Op 19 deletes the source and credits its full balance to the recipient.
@@ -724,9 +724,10 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`certified_core_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCertifiedForward.lean#L350)
 - **Token-2022 custody along traces** *(Conditional)*. Relative to the undischarged per-handler interface
   `Token2022HandlerPres` and the issuer model `IssuerRule`.
-  [`token2022_trace_preserves_globalInv`](Percolator/Verify/PromiseToken2022Trace.lean#L205) ·
-  [`token2022_trace_custody`](Percolator/Verify/PromiseToken2022Trace.lean#L225) ·
-  [`collateral_mint_custody_safe`](Percolator/Verify/PromiseToken2022Trace.lean#L79)
+  [`token2022_trace_preserves_globalInv`](Percolator/Verify/PromiseToken2022Trace.lean#L294) ·
+  [`token2022_trace_custody`](Percolator/Verify/PromiseToken2022Trace.lean#L314) ·
+  [`collateral_mint_custody_safe`](Percolator/Verify/PromiseToken2022Trace.lean#L109) ·
+  [`collateral_mint_kyc_rejects_permanentDelegate`](Percolator/Verify/PromiseToken2022Trace.lean#L126)
 - **Linked CPI into Core** *(Compiled; `#176`)*. A successful linked CPI ran `Core.dispatch` and the handler the opcode
   names, with a frame outside writable infos. Given account geometry, distinct keys and the nested token
   policy, [`linked_core_cash`](Percolator/Verify/PromiseLinkedCoreCpi.lean#L291) proves the exact insurance or buffer
@@ -752,22 +753,29 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
 
 ## Token-2022 KYC stablecoin collateral
 
-Core accepts the covered Token-2022 KYC stablecoin configuration, including an issuer freeze authority,
-`DefaultAccountState::Frozen`, `PermanentDelegate` and `MetadataPointer`. Fee-on-transfer collateral is
-rejected; the accounting relies on exact transfer amounts.
+Core accepts the covered Token-2022 KYC stablecoin configuration (`DefaultAccountState::Frozen`,
+`MetadataPointer`, `TokenMetadata`, and an optional issuer freeze authority under `allowFreeze = 1`),
+and **unconditionally rejects `PermanentDelegate` (`ty = 12`)** alongside fee-on-transfer and other
+accounting-breaking mint extensions under both `allowFreeze = 0` and `allowFreeze = 1`.
+`TransferChecked` CPIs support both 165-byte base token accounts and real 170-byte `ImmutableOwner`
+Token-2022 ATAs (preserving TLV bytes `165..size-1`). Token accounts carrying `CpiGuard` (`ty = 11`) or
+`MemoTransfer` (`ty = 8`) are unsupported and revert safely.
 
-**Issuer powers remain real.** `allowFreeze = 1` opts into issuer-controlled freezing. A permanent delegate can
-seize or burn tokens. Nothing here proves withdrawal liveness while frozen or protection from issuer seizure. The
-Token-2022 chain-trace theorem [`token2022_trace_custody`](Percolator/Verify/PromiseToken2022Trace.lean#L225) is
-conditional on the undischarged per-handler interface `Token2022HandlerPres`.
+**Issuer freeze powers remain real.** `allowFreeze = 1` opts into issuer-controlled freezing; nothing
+here proves withdrawal liveness while frozen. The Token-2022 chain-trace theorem
+[`token2022_trace_custody`](Percolator/Verify/PromiseToken2022Trace.lean#L314) remains conditional on the
+undischarged per-handler interface `Token2022HandlerPres` (G11) and external `IssuerRule` model.
 
-- [Accounting-breaking extensions rejected](Percolator/Verify/AbstractSimpleSpecs.lean#L999)
-  and [KYC configuration accepted](Percolator/Verify/AbstractSimpleSpecs.lean#L1025) (Compiled).
+- [Accounting-breaking extensions rejected](Percolator/Verify/AbstractSimpleSpecs.lean#L3075),
+  [`handleInitDex_rejects_permanentDelegate`](Percolator/Verify/AbstractSimpleSpecs.lean#L3100) (unconditional `PermanentDelegate` rejection),
+  and [safe KYC configuration accepted](Percolator/Verify/AbstractSimpleSpecs.lean#L3120) (Compiled).
 - [Transfer syscall guard](Percolator/Verify/TypedToken2022Guard.lean#L126) and
   [Vault initialization step](Percolator/Verify/TypedToken2022Guard.lean#L369).
-- [Committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L845) and
-  [PDA-signed committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L859)
-  connect token effects to account bytes.
+- [Committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L983),
+  [PDA-signed committed transfer](Percolator/Verify/AbstractToken2022VaultCpi.lean#L997), and
+  [`ata170_deposit_cpi_witness`](Percolator/Verify/PromiseToken2022Trace.lean#L434) /
+  [`ata170_withdraw_cpi_witness`](Percolator/Verify/PromiseToken2022Trace.lean#L491) (170B `ImmutableOwner` ATA CPI witnesses)
+  connect token effects and TLV preservation to account bytes.
 - [One concrete InitDex fixture (Witness)](Percolator/Verify/TypedToken2022InitFixture.lean#L88).
 - [boring_93_token2022_kyc_stable_collateral](svm-runner/src/boring_tests.rs#L20409) exercises the KYC
   configuration in LiteSVM; [the scenario](svm-runner/src/boring_tests.rs#L19373) includes rejection of
@@ -883,12 +891,15 @@ vacuity check is a syntactic heuristic, not a semantic proof of non-vacuity.
 ## Quickstart: build, test and verify
 
 Use the Lean toolchain in [lean-toolchain](lean-toolchain) and Rust/Cargo for [svm-runner](svm-runner). Lake
-pins **`lean-svm` revision `66fe2cb798d32e1aab9da4ba9fe0a63c0b91363b`** in [lakefile.toml](lakefile.toml) and
+pins **`lean-svm` revision `8e28b4671153fa4c92146e0437f15823cca3f435`** in [lakefile.toml](lakefile.toml) and
 [lake-manifest.json](lake-manifest.json). Run commands from the repository root.
 
 ```bash
 # Build proofs and run the namespace hygiene audit.
 lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
+
+# Fresh kernel replay of Percolator.Core.Check via leanchecker (#130).
+./scripts/check-kernel.sh
 
 # Check module reachability, the certified index, and documentation anchors and pins.
 python3 -B scripts/check_orphans.py

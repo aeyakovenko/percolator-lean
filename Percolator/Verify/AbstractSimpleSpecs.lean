@@ -270,7 +270,7 @@ theorem startWindDown_checked {c metas signers ix p t} (bounds : AgaveTxBounds c
     exact ⟨by decide, Nat.le_refl _⟩
   have hClkFwd := (fwd_clock_of Core.Kernels.getClockSlot) tx.sPre hRoom
     (by decide : STACK_MEM_HI.toNat % 8 = 0)
-  let wClk := Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot tx.sPre)
+  let wClk := SvmStep.state (Core.Kernels.getClockSlot tx.sPre)
   have hPost := Core.Impl.startWindDownHandler.backward_ok Percolator.Verify.WindDown.bounded
     (x := x) (cur := Query.slotCursor tx idx)
     (s := tx.sPre) (w := wClk) (post := t) (slot := tx.sPre.slot)
@@ -2091,7 +2091,7 @@ theorem updateOracle_backward {c metas signers ix p t} (bounds : AgaveTxBounds c
     (by simp [MathSpecs.StackRoom, TxSlotBundle.sPre, serializeTx]
         decide) (by change STACK_MEM_HI.toNat % 8 = 0
                     decide)).1
-  let w := Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot tx.sPre)
+  let w := SvmStep.state (Core.Kernels.getClockSlot tx.sPre)
   have hClkEq : Core.Kernels.getClockSlot tx.sPre = .ok c.slot w := hClk.run
   have hFr : MemStackOr tx.sPre w (fun _ => False) := hClk.mem
   have hCurEq : (⟨DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1),
@@ -3111,7 +3111,7 @@ theorem handleInitDex_rejects_permanentDelegate
         Token2022.TLV_START_OFF payload) :
     handleInitDex ACC_MEM_LO (serializeTxWithCpi c metas signers ix p hCpi) ≠ .ok () t := by
   intro run
-  peelInitDex _ _ _ _ _ _ _ _ _ _
+  obtain ⟨b, _, _, _, _, _, _, _, _, _, _, _, _, run⟩ := peelInitDex_ok bounds unpackAt run
   obtain ⟨hLong, payload, hExt⟩ := hBadMint b
   obtain ⟨_, _, ⟨⟩, _⟩ := via run (Token2022Specs.requireCollateralMint_rejects_permanentDelegate hLong hExt)
 /-- With `allowFreeze = 1`, `requireCollateralMint` accepts a Token-2022 mint carrying one KYC/metadata extension

@@ -52,7 +52,7 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@8e28b467`:
 
 | Metric | Before (`461d829e`) | After (`core-dsl-admin`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
@@ -60,7 +60,7 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
 | `ProgImpl` (compiled ops + kernels) | `2,149` | **`1,325`** | **`-824L`** | Deleted all hand-written top-level handlers across `SimpleOps.lean`, `VaultOps.lean`, and `TradeAndLiqOps.lean` |
 | `Audit` (statements + `*NV`) | `1,254` | `1,637` | `+383L` | Full 21/21 live Core ops + C13/C14 cross-op ledgers (`46/46` promises + paired `*NV`) |
 | `Audit / (Impl + ProgImpl)` | `0.50x` | **`0.51x`** | `+0.01x` | `(Impl + Audit) / Impl = 1.51x` |
-| `SvmAud` (reached SDK) | `2,471` | `2,770` | `+299L` | Reached `DslEvent`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
+| `SvmAud` (reached SDK) | `2,471` | `2,774` | `+303L` | Reached `DslEvent`, `DslGenericEntry`, `DslLoop`, `DslBranch`, `DslMultiWrite`, `DslLifecycle`, `DslTrailAndMatcher` |
 | `Proofs` | `14,924` | `32,282` | `+17,358L` | Full DSL proofs & `*NV` witnesses (`4,125` Proofs + `31` Audit theorems) |
 | `Abi` (`#guard` suite) | `627` | `627` | `0L` | All real `Core.entrypoint` ABI tests passing |
 | `promises` | `41/41` | **`46/46`** | **`+5`** | **21/21 live Core ops + C13/C14 ledgers** with 1-to-1 outer-`∃` `*NV` witnesses |
@@ -71,12 +71,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`128,640` bytes** (`16,038` sBPF v3 instructions, `83` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `633` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `23910543050247607eb0901fcc1019658b7e583c06e06ad8a7995473e2248fa8` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **Binary:** `build/percolator.so` — **`128,688` bytes** (`16,044` sBPF v3 instructions, `83` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `633` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `d43c661b8439349c774ea20311c0904f45a2b2fa52c6262033003eeceac98391` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
 - **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`364` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `100/100` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `128,640 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `128,688 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|

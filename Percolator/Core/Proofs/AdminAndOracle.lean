@@ -784,7 +784,7 @@ private theorem updateOracle_verified {c : Chain} {ms : List TxAccMeta} {sg : Li
     Verified (updateOracleHandler.model x c.slot) (fun _ _ => False) ⟨pid, ms, sg⟩ c S.slots.sPre
       (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, Nat.lt_of_lt_of_le (by decide) hLen⟩])
       (updateOracleHandler.toUpdateEv.WrittenEv x c.slot (S.slots.dataPtr 0)
-        (Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot S.slots.sPre))) := by
+        (SvmStep.state (Core.Kernels.getClockSlot S.slots.sPre))) := by
   have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
     (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1
   refine updateOracleHandler.toUpdateEv.verifySlots updateOracle_safe updateOracle_bounded S.slots

@@ -43,7 +43,7 @@ theorem windDown_verified (S : LocalTxSetup c metas signers ix pid) (first : 0 <
       ⟨pid, metas, signers⟩ c S.slots.sPre
       (Core.dispatch ACC_MEM_LO) (dirtyData S.slots [⟨0, first⟩])
       (startWindDownHandler.toUpdateEv.WrittenEv (marketInput first) c.slot (dp₀ S)
-        (Compiler.SourceSimulation.stepState (Core.Kernels.getClockSlot S.slots.sPre))) := by
+        (SvmStep.state (Core.Kernels.getClockSlot S.slots.sPre))) := by
   have hClk := ((fwd_clock_of Core.Kernels.getClockSlot) S.slots.sPre (S.room (by decide))
     (show STACK_MEM_HI.toNat % 8 = 0 by decide)).1
   refine startWindDownHandler.toUpdateEv.verifySlots layout bounded S.slots (fun _ => ⟨0, first⟩)

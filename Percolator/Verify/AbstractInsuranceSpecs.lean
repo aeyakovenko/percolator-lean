@@ -721,6 +721,10 @@ private theorem rawDecodes {ι : Type} {l : Nat} (p : Query.Cursor ι) (s : SvmS
     fun i o hf => congrArg (SvmStep.ok · s) (rawU64 s _ _ o (hFits i o 8 hf)).symm,
     fun o ho => congrArg (SvmStep.ok · s) (rawU64 s _ _ o (Nat.le_trans ho hLen)).symm,
     by rw [show (rawInputs p s).ix.size = _ from rawMem_size .., UInt64.ofNat_toNat],
+    fun o ho => congrArg (SvmStep.ok · s) (rawU8 s _ _ o (by
+      dsimp only [rawInputs] at ho
+      rw [rawMem_size] at ho
+      omega)).symm,
     fun o ho => congrArg (SvmStep.ok · s) (rawU64 s _ _ o (by
       dsimp only [rawInputs] at ho
       rwa [rawMem_size] at ho)).symm⟩

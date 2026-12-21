@@ -63,6 +63,7 @@ private def auditedSdkReachMods : List Name :=
   [ `LeanSVM.Svm.Spec
   , `LeanSVM.Svm.Decl
   , `LeanSVM.Svm.Chain
+  , `LeanSVM.Svm.WitnessKit
   , `LeanSVM.CPI
   , `LeanSVM.Ed25519
   , `LeanSVM.Input
@@ -75,20 +76,40 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.AccountRegion
   , `LeanSVM.Verify.ChainExt
   , `LeanSVM.Verify.CommitLift
+  , `LeanSVM.Verify.ConstructiveChainAutoCore
   , `LeanSVM.Verify.ConstructiveChainAuto
   , `LeanSVM.Verify.Cpi
   , `LeanSVM.Verify.CpiInvokeAuto
   , `LeanSVM.Verify.DoStep
   , `LeanSVM.Verify.DslArith
   , `LeanSVM.Verify.DslBranch
+  , `LeanSVM.Verify.DslCpiBind
   , `LeanSVM.Verify.DslCpiEffect
+  , `LeanSVM.Verify.DslCpiEffectExt
+  , `LeanSVM.Verify.DslCpiTraceErr
   , `LeanSVM.Verify.DslEvent
+  , `LeanSVM.Verify.DslFeeds
+  , `LeanSVM.Verify.DslFeedsChainlink
   , `LeanSVM.Verify.DslGenericEntry
+  , `LeanSVM.Verify.DslIxOpt
+  , `LeanSVM.Verify.DslIxSysvar
   , `LeanSVM.Verify.DslLedger
+  , `LeanSVM.Verify.DslLedgerExt
   , `LeanSVM.Verify.DslLifecycle
+  , `LeanSVM.Verify.DslLiveness
   , `LeanSVM.Verify.DslLoop
   , `LeanSVM.Verify.DslMultiWrite
+  , `LeanSVM.Verify.DslPdaAndDelta
+  , `LeanSVM.Verify.DslPlanRefine
+  , `LeanSVM.Verify.DslPubkeyQuery
+  , `LeanSVM.Verify.DslSpecN
+  , `LeanSVM.Verify.DslSplForwardCore
+  , `LeanSVM.Verify.DslSplForwardBridge
+  , `LeanSVM.Verify.DslSplForwardCall
+  , `LeanSVM.Verify.DslSplForward
+  , `LeanSVM.Verify.DslSubWordAndSize
   , `LeanSVM.Verify.DslTrailAndMatcher
+  , `LeanSVM.Verify.DslTrailAndMatcherExt
   , `LeanSVM.Verify.HandlerContract
   , `LeanSVM.Verify.HandlerScaffolding
   , `LeanSVM.Verify.HandlerStore
@@ -101,12 +122,17 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.QueryClose
   , `LeanSVM.Verify.QueryCpiUpdate
   , `LeanSVM.Verify.QueryDecode
+  , `LeanSVM.Verify.QueryMultiUpdate
   , `LeanSVM.Verify.QueryUpdate
+  , `LeanSVM.Verify.Simd0460
+  , `LeanSVM.Verify.Simd0460Bridge
   , `LeanSVM.Verify.Specs
   , `LeanSVM.Verify.TypedAccounts
   , `LeanSVM.Verify.TypedArray
   , `LeanSVM.Verify.TypedArrayAuto
   , `LeanSVM.Verify.TypedArrayExt
+  , `LeanSVM.Verify.TypedCodec
+  , `LeanSVM.Verify.TypedProgramCore
   , `LeanSVM.Verify.TypedProgram
   , `LeanSVM.Verify.TypedStruct
   , `LeanSVM.Verify.TypedTrail
