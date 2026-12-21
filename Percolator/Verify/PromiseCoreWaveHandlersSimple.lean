@@ -31,12 +31,19 @@ theorem cpiFree_log64 (a b c d e : UInt64) : CpiHandlerFree (log64 a b c d e) :=
   unfold log64 at h ⊢
   cases h
   rfl
+theorem cpiFree_query_ite {ι α : Type} {l : Nat} (c : Bool) (qT qF : Query ι l α) (p : Query.Cursor ι)
+    (hT : CpiHandlerFree (qT.run p)) (hF : CpiHandlerFree (qF.run p)) :
+    CpiHandlerFree ((if c then qT else qF).run p) := by
+  cases c
+  · exact hF
+  · exact hT
 /-- `cpi_free`, descending by hand to the zeroing and leg-scan loops it has no rule for. -/
 macro "cpi_free_loops" : tactic => `(tactic| repeat' first
   | exact (LinkedCpiAuto.SwapCpiFree.zeroWords _ _ _).to_cpiHandlerFree
   | exact cpiFree_flat _ _
   | exact cpiFree_log64 _ _ _ _ _
   | cpi_free
+  | apply cpiFree_query_ite
   | apply cpiFree_bind | apply cpiFree_ite | apply cpiFree_dite | apply cpiFree_cond
   | (intro x
      cases x))

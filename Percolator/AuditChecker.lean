@@ -55,6 +55,7 @@ private def isCoreMod (m : Name) : Bool :=
 private def auditedSdkImportMods : List Name :=
   [ `LeanSVM.Svm.Spec
   , `LeanSVM.Svm.Decl
+  , `LeanSVM.Svm.DeclExt
   , `LeanSVM.Svm.Chain ]
 
 /-- Exact whitelist of audited LeanSVM runtime/spec modules reachable from `Impl/` or `Audit/`
@@ -62,6 +63,7 @@ private def auditedSdkImportMods : List Name :=
 private def auditedSdkReachMods : List Name :=
   [ `LeanSVM.Svm.Spec
   , `LeanSVM.Svm.Decl
+  , `LeanSVM.Svm.DeclExt
   , `LeanSVM.Svm.Chain
   , `LeanSVM.Svm.WitnessKit
   , `LeanSVM.CPI
@@ -80,12 +82,15 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.ConstructiveChainAuto
   , `LeanSVM.Verify.Cpi
   , `LeanSVM.Verify.CpiInvokeAuto
+  , `LeanSVM.Verify.CryptoPda
   , `LeanSVM.Verify.DoStep
   , `LeanSVM.Verify.DslArith
   , `LeanSVM.Verify.DslBranch
+  , `LeanSVM.Verify.DslCloseSilent
   , `LeanSVM.Verify.DslCpiBind
   , `LeanSVM.Verify.DslCpiEffect
   , `LeanSVM.Verify.DslCpiEffectExt
+  , `LeanSVM.Verify.DslCpiPostCheck
   , `LeanSVM.Verify.DslCpiTraceErr
   , `LeanSVM.Verify.DslEvent
   , `LeanSVM.Verify.DslFeeds
@@ -107,10 +112,17 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.DslSplForwardBridge
   , `LeanSVM.Verify.DslSplForwardCall
   , `LeanSVM.Verify.DslSplForward
+  , `LeanSVM.Verify.DslSplSelfAuthCore
+  , `LeanSVM.Verify.DslSplSelfAuthV1
+  , `LeanSVM.Verify.DslSplSelfAuth2022
+  , `LeanSVM.Verify.DslSplSelfAuthCall
+  , `LeanSVM.Verify.DslSplSelfAuthV1Iff
+  , `LeanSVM.Verify.DslSplSelfAuth
   , `LeanSVM.Verify.DslSubWordAndSize
   , `LeanSVM.Verify.DslTrailAndMatcher
   , `LeanSVM.Verify.DslTrailAndMatcherExt
   , `LeanSVM.Verify.HandlerContract
+  , `LeanSVM.Verify.HandlerCpiValidate
   , `LeanSVM.Verify.HandlerScaffolding
   , `LeanSVM.Verify.HandlerStore
   , `LeanSVM.Verify.Layout

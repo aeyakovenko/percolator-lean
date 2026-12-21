@@ -1,4 +1,5 @@
 import Percolator.Core.Impl.Core
+import LeanSVM.Svm.DeclExt
 
 /-!
 # Percolator.Core.Impl.SimpleOpsDsl
@@ -6,9 +7,9 @@ Declarative `#128` DSL specifications compiled directly into `Percolator.Core.Si
 `initPortfolioHandler` (Op 5), `resolveMarketHandler` (Op 16), `closeAccountHandler` (Op 19).
 -/
 namespace Percolator.Core.Impl
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM LeanSVM.Svm.DeclExt LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslEvent LeanSVM.Verify.DslMultiWrite
-open LeanSVM.Verify.DslBranch LeanSVM.Verify.DslLifecycle Percolator
+open LeanSVM.Verify.DslBranch Percolator
 
 /-- Word list & `zeroWrites` for zeroing `n` 8-byte words via `@[noinline] CPI.zeroWords`. -/
 def zeroWordList : Nat → UInt64 → Contract.Words
@@ -50,8 +51,6 @@ theorem zeroWords_bind_eq (p : Ptr) (done : SolanaM Unit) :
   ⟨zeroWordList n 0 ++ next.words,
    fun p done => LeanSVM.CPI.zeroWords p 0 (UInt64.ofNat n) >>= fun _ => next.emit p done,
    fun p done => by rw [next.valid, zeroWords_bind_eq p _ n 0 hn, wordStores_append]⟩
-@[inline] def putPubkey (off : UInt64) (k : Pubkey) (next : LeanSVM.Writes) : LeanSVM.Writes :=
-  next |>.put (off + 24) k.w3 |>.put (off + 16) k.w2 |>.put (off + 8) k.w1 |>.put off k.w0
 @[inline] def readFieldKey {ι : Type} {l : Nat} (i : ι) (off : UInt64) : Query ι l Pubkey := do
   return ⟨← Query.word i off, ← Query.word i (off + 8), ← Query.word i (off + 16), ← Query.word i (off + 24)⟩
 @[inline] def checkLegsFlatQuery {ι : Type} {l : Nat} (i : ι) : Nat → Query ι l Unit
@@ -62,6 +61,8 @@ theorem zeroWords_bind_eq (p : Ptr) (done : SolanaM Unit) :
       (← Query.byte i (base + Leg.sideOff)) == SIDE_FLAT) PErr.nonzeroState
     checkLegsFlatQuery i n
 abbrev maxLegsNat : Nat := 8
+/-- `rfl`-unrolling conditional `Query` combinator (`if` inside `Query.mk` so `unroll_handler`
+    eliminates `Query.Cursor` before sBPF lowering, unlike `DslCloseSilent.condQuery`). -/
 @[inline] def condQuery {ι α : Type} {l : Nat} (c : Bool) (qT qF : Query ι l α) : Query ι l α :=
   ⟨fun p => if c then qT.run p else qF.run p, fun x => if c then qT.eval x else qF.eval x,
    fun x => if c then qT.bounded x else qF.bounded x, fun h b => by
@@ -153,22 +154,20 @@ abbrev ResolveOut := UInt64 × UInt64 × Bucket4 × Bucket4
       |>.put Market.resolvedDenOff totPnl |>.put Market.resolvedNumOff resNum |>.put Market.magicOff w0')
     (errAlias := PErr.aliasedAccounts)
 
-/-- Op 19 (`IxOp.closeAccount`): tombstone empty portfolio/resolved market and drain lamports to `dest`. -/
-@[inline] def closeAccountHandler : CloseWithTombstone (Fin 3) 1 Bool Unit where
+/-- Op 19 (`IxOp.closeAccount`): silently tombstone empty portfolio/resolved market and drain
+    lamports to `dest` with ZERO `sol_log_64` syscalls (`#35` `VerifiedCloseHandlerSilent`). -/
+@[inline] def closeAccountHandler : VerifiedCloseHandlerSilent (Fin 3) 1 Bool Unit where
   target := 0
   dest := 2
   specs := [(0, { writable := true, owner := .program, minSize := Market.size }),
             (1, signerSpec), (2, { writable := true })]
   distinct := [(0, 2)]
   errAlias := PErr.aliasedAccounts
-  tombstoneOff := PortfolioHeader.magicOff
-  tombstone := MAGIC_CLOSED.toUInt64
-  tombstone_ne := by decide
   read := do
     let dlen ← Query.size 0
     Query.check (dlen == PflOff.size || dlen == Market.size) Err.invalidAccountData
     let magic ← Query.tag 0 PortfolioHeader.magicOff
-    condQuery (magic == MAGIC_PORTFOLIO) (do
+    Impl.condQuery (magic == MAGIC_PORTFOLIO) (do
       Query.check (dlen == PflOff.size) Err.invalidAccountData
       Query.check (← Query.same (.field 0 PortfolioHeader.ownerOff) (.account 1)) PErr.ownerMismatch
       Query.check ((← Query.word 0 PortfolioHeader.capitalOff) == 0 &&
@@ -176,7 +175,7 @@ abbrev ResolveOut := UInt64 × UInt64 × Bucket4 × Bucket4
         (← Query.word 0 PortfolioHeader.totalMmOff) == 0 &&
         (← Query.word 0 PortfolioHeader.totalImOff) == 0) PErr.nonzeroState
       checkLegsFlatQuery 0 maxLegsNat
-      return true) (condQuery (magic == MAGIC_MARKET) (do
+      return true) (Impl.condQuery (magic == MAGIC_MARKET) (do
       Query.check (dlen == Market.size) Err.invalidAccountData
       Query.check ((← Query.byte 0 Market.statusOff) == STATUS_RESOLVED) PErr.invalidStatus
       Query.check ((← Query.word 0 Market.oiLongOff) == 0 && (← Query.word 0 Market.oiShortOff) == 0 &&
@@ -189,9 +188,10 @@ abbrev ResolveOut := UInt64 × UInt64 × Bucket4 × Bucket4
       Query.check false PErr.invalidMagic
       return false))
   compute := fun _ _ => Pure.pure ()
-  clearFields := fun isPfl _ _ => condWrites isPfl
-    (zeroWrites (PflOff.size.toNat / 8) (by decide) Writes.nil)
-    (zeroWrites (Market.size.toNat / 8) (by decide) Writes.nil)
-  event := fun _ _ _ _ => ⟨0, 0, 0, 0, 0⟩
+  fields := fun isPfl _ _ => condWrites isPfl
+    (zeroWrites (PflOff.size.toNat / 8) (by decide)
+      (Writes.nil.put PortfolioHeader.magicOff MAGIC_CLOSED.toUInt64))
+    (zeroWrites (Market.size.toNat / 8) (by decide)
+      (Writes.nil.put PortfolioHeader.magicOff MAGIC_CLOSED.toUInt64))
 
 end Percolator.Core.Impl

@@ -141,14 +141,14 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     have hLam2 : AccountView.lamports (S.slots.slotPtr 2) S.slots.sPre = .ok (x.acct 2).lamports S.slots.sPre := by
       exact (TxForward.fwd_lamports (S.slots.slotPtr 2) S.slots.sPre).run.trans
         (congrArg (fun v => SvmStep.ok v S.slots.sPre) f₂.lamports)
-    have hPerf := Core.Impl.closeAccountHandler.toCloseHandler.toClose.performs
+    have hPerf := Core.Impl.closeAccountHandler.performs_silent
       AbstractSimpleSpecs.closeAccount_bounded_aux (x := x) (p := Query.slotCursor S.slots idx)
       (s := S.slots.sPre) (w := S.slots.sPre) (clock := Pure.pure 0) (slot := 0)
       S.slots.ixSlice_len_toNat (fun hIx => Query.decodeSlots S.slots idx hNd (MemStackOr.refl _ _) hIx)
       rfl hLam0 hLam2
     have hAcct0 : x.acct 0 = a := by simp [x, Query.inputs, idx, closeMetas, Chain.acctOrEmpty, ha]
     have hData : (x.acct 0).data = a.data := congrArg ChainAcct.data hAcct0
-    have hEvalOk : ∃ fs, Core.Impl.closeAccountHandler.toCloseHandler.toClose.eval x 0 = .ok fs ∧
+    have hEvalOk : ∃ fs, Core.Impl.closeAccountHandler.eval x 0 = .ok fs ∧
         Contract.Fits (x.acct 0).data.size fs := by
       have hDec0 := Query.decodeSlots S.slots idx hNd (MemStackOr.refl _ _) tag.1
       have hLegs : (Core.Impl.checkLegsFlatQuery (l := 1) 0 Core.Impl.maxLegsNat).eval x = .ok () := by
@@ -197,11 +197,10 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
               BEq.rfl, Bool.and_self, ↓reduceIte]
             exact ih (by omega)
         exact hGo 8 (Nat.le_refl _)
-      have hReadOk : Core.Impl.closeAccountHandler.toCloseHandler.toClose.read.eval x = .ok true := by
+      have hReadOk : Core.Impl.closeAccountHandler.toCloseModel.read.eval x = .ok true := by
         refine (VerifiedHandler.guardedRead_eval_ok_iff _ _ _ _ x true).mpr ⟨?_, ?_, ?_⟩
         · intro sp hSp
-          simp only [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler,
-            List.mem_cons, List.not_mem_nil, or_false] at hSp
+          simp only [Core.Impl.closeAccountHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
           rcases hSp with rfl | rfl | rfl
           · refine ⟨(fun _ => S.metaWritable ⟨0, slot!⟩ rfl), (fun h => by cases h), ?_, ?_,
               (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
@@ -214,8 +213,7 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           · exact ⟨(fun _ => S.metaWritable ⟨2, slot!⟩ rfl), (fun h => by cases h),
               trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
         · intro pair hPair
-          simp only [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler,
-            List.mem_cons, List.not_mem_nil, or_false] at hPair
+          simp only [Core.Impl.closeAccountHandler, List.mem_cons, List.not_mem_nil, or_false] at hPair
           rcases hPair with rfl
           exact S.key_ne (i := ⟨0, slot!⟩) (j := ⟨2, slot!⟩) (Fin.ne_of_val_ne (Nat.zero_ne_add_one 1))
         · have hSzU : UInt64.ofNat (x.acct 0).data.size = PflOff.size := by
@@ -239,7 +237,7 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           have hIm' : byteArrayReadU64 (x.acct 0).data PortfolioHeader.totalImOff.toNat = 0 := by
             rw [hData]
             exact im
-          unfold Core.Impl.closeAccountHandler DslLifecycle.CloseWithTombstone.toCloseHandler
+          unfold Core.Impl.closeAccountHandler
           dsimp only [Bind.bind, Query.bind, Query.size, Query.check, Query.tag, Core.Impl.condQuery,
             Query.same, Query.Key.get, Query.word, Pure.pure, Query.pure]
           simp only [hSzU, BEq.rfl, Bool.true_or, ↓reduceIte, Except.bind,
@@ -249,7 +247,7 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
         rw [hAcct0, h2]
         omega
       have hFits : Contract.Fits (x.acct 0).data.size
-          (Core.Impl.closeAccountHandler.toCloseHandler.toClose.fields true 0 ()).words := by
+          (Core.Impl.closeAccountHandler.toCloseModel.fields true 0 ()).words := by
         rw [hData, hs]
         intro f hf
         change f ∈ Core.Impl.zeroWordList (PflOff.size.toNat / 8) 0 ++
@@ -277,21 +275,12 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           exact hGo (PflOff.size.toNat / 8) 0 (by decide) f hf
         · rcases List.mem_singleton.mp hf with rfl
           decide
-      exact ⟨_, (Core.Impl.closeAccountHandler.toCloseHandler.toClose.eval_ok x 0 _).mpr
+      exact ⟨_, (Core.Impl.closeAccountHandler.toCloseModel.eval_ok x 0 _).mpr
         ⟨tag.1, hLam', true, hReadOk, (), rfl, rfl⟩, hFits⟩
-    obtain ⟨fs, hEv, hFits⟩ := hEvalOk
+    obtain ⟨fs, hEv, _⟩ := hEvalOk
     rw [hEv] at hPerf
-    obtain ⟨event, ok⟩ := hPerf
-    let t1 := Contract.writeWords (S.slots.dataPtr 0) S.slots.sPre fs
-    let t2 := t1.writeU64 (S.slots.slotPtr 2 + ABI.accLamportsOffset) ((x.acct 2).lamports + (x.acct 0).lamports)
-    obtain ⟨tPost, hLog, _⟩ := Contract.logged event.id event.a event.b event.c event.d
-      (t2.writeU64 (S.slots.slotPtr 0 + ABI.accLamportsOffset) 0)
-    have tailCert := fwd_bind (f := fun _ => AccountView.setLamports (S.slots.slotPtr 0) 0 >>= fun _ => event.emit)
-      (fwd_rawStoreU64 _ _ t1 (Contract.lamports_bound (s := ⟨pid, M₃, [owner]⟩) (b := S.slots) (hNd 2)).2)
-      (fwd_bind (f := fun _ => event.emit)
-        (fwd_rawStoreU64 _ 0 t2 (Contract.lamports_bound (s := ⟨pid, M₃, [owner]⟩) (b := S.slots) (hNd 0)).2) hLog)
-    have runAll := Contract.run_stores_then (b := S.slots) (i := ⟨0, slot!⟩) (hNd 0) hFits tailCert
-    refine ⟨tPost, ?_⟩
+    dsimp only [DslCloseSilent.VerifiedCloseHandlerSilent.PerformsSilent] at hPerf
+    rw [DslCloseSilent.VerifiedCloseHandlerSilent.wordStores_tailSilent_eq] at hPerf
     have hDef : Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre =
         (do
           let (acc, authority, dest, ixSlice, pid) ← Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO
@@ -300,7 +289,7 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     rw [hDef, CheckedDispatch.bind_ok hUnp]
     dsimp only
     rw [hCur]
-    exact ok.trans runAll.run
+    exact ⟨_, hPerf⟩
   obtain ⟨t, handler⟩ := exec
   have run : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S tag.1).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag.2)).trans handler

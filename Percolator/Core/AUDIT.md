@@ -52,7 +52,7 @@ You do **not** need to read `Proofs/*.lean` to audit what `Percolator.Core` guar
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@8e28b467`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@81e160f0`:
 
 | Metric | Before (`461d829e`) | After (`core-dsl-admin`, 21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
@@ -71,12 +71,12 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@8e28b467`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`128,688` bytes** (`16,044` sBPF v3 instructions, `83` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `633` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `d43c661b8439349c774ea20311c0904f45a2b2fa52c6262033003eeceac98391` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **Binary:** `build/percolator.so` — **`128,592` bytes** (`16,032` sBPF v3 instructions, `83` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `633` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `69f85b9304e37be0ffdb12c5187263ad057c1b34b2e7d05390709c90f3e726f3` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
 - **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`364` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `100/100` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `128,688 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `128,592 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
@@ -94,7 +94,7 @@ Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |
 | **16** | `ResolveMarket` (Suite 11) | `Impl/SimpleOpsDsl.lean`: `resolveMarketHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `474 CU` |
 | **17** | `ClaimResolved` | `Impl/AdminOpsDsl.lean`: `claimPayoutHandler` (`VerifiedHandlerNEv 3`, `DeclEvent.silent`) | Suite 4 / 12 PASS |
-| **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`CloseWithTombstone`) | `1,259 CU` |
+| **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `1,153 CU` |
 | **22** | `SetPortfolioMatcher` (clear / bind) | `Impl/Core.lean`: `clearMatcherHandler` / `bindMatcherHandler` | `186 / 218 CU` |
 | **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `handleTradeWithMatcherDsl` | `6,162 / 4,950 CU` |
 

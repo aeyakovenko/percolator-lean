@@ -622,7 +622,7 @@ theorem initPortfolio_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
          (PortfolioHeader.ownerOff, b.ownerKey.w0), (PortfolioHeader.ownerOff + 8, b.ownerKey.w1),
          (PortfolioHeader.ownerOff + 16, b.ownerKey.w2), (PortfolioHeader.ownerOff + 24, b.ownerKey.w3)])).mem := by
     rw [hRd] at hRest
-    dsimp only [Core.Impl.initPortfolioHandler, Core.Impl.zeroWrites, Core.Impl.putPubkey,
+    dsimp only [Core.Impl.initPortfolioHandler, Core.Impl.zeroWrites, DslPubkeyQuery.putPubkey,
       LeanSVM.Writes.put, LeanSVM.Writes.nil, Pure.pure, Query.Scalar.pure] at hRest
     exact hRest.1
   have hOld : c.accts b.pflKey = some (tx.acct (idx 1)) :=
@@ -2424,7 +2424,6 @@ def closeProgram (b : TxSlotBundle c metas sg ix p n) (i j : Fin n) (size : UInt
   rawStoreU64 (b.dataPtr i.val + PortfolioHeader.magicOff) MAGIC_CLOSED.toUInt64
   AccountView.setLamports (b.slotPtr j.val) total
   AccountView.setLamports (b.slotPtr i.val) 0
-  log64 0 0 0 0 0
 
 /-- Closing deletes the source and credits its full balance, including a zero refund. -/
 abbrev CloseCommit (c next : Chain) (src dst : Pubkey) : Prop :=
@@ -2466,18 +2465,12 @@ theorem closeTail {c metas sg ix p k} (b : TxSlotBundle c metas sg ix p k) {i j 
   obtain ⟨⟨⟩, s0, hzero, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨⟨⟩, s1, hmagic, run⟩ := (bind_ok_iff ..).mp run
   obtain ⟨⟨⟩, s2, hSetJ, run⟩ := (bind_ok_iff ..).mp run
-  obtain ⟨⟨⟩, s3, hSetI, run⟩ := (bind_ok_iff ..).mp run
-  have hLogMem : t.mem = s3.mem := by
-    obtain ⟨t', hLg, hMem⟩ := HandlerContract.Contract.logged 0 0 0 0 0 s3
-    rw [hLg.run] at run
-    cases run
-    exact hMem
   have hS1 : s1 = s0.writeU64 (b.dataPtr i.val + 0) MAGIC_CLOSED.toUInt64 := by
     simpa [rawStoreU64, PortfolioHeader.magicOff] using hmagic.symm
   have hS2 : s2 = s1.writeU64 (b.slotPtr j.val + ABI.accLamportsOffset) total := by
     simpa [AccountView.setLamports, rawStoreU64] using hSetJ.symm
-  have hS3 : s3 = s2.writeU64 (b.slotPtr i.val + ABI.accLamportsOffset) 0 := by
-    simpa [AccountView.setLamports, rawStoreU64] using hSetI.symm
+  have hS3 : t = s2.writeU64 (b.slotPtr i.val + ABI.accLamportsOffset) 0 := by
+    simpa [AccountView.setLamports, rawStoreU64] using run.symm
   have hDiv : (0 : UInt64).toNat + (UInt64.ofNat (size.toNat / 8)).toNat * 8 ≤ size.toNat := by
     have hLt : size.toNat / 8 < UInt64.size := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) size.toNat_lt_size
     rw [UInt64.toNat_zero, Nat.zero_add, UInt64.toNat_ofNat_of_lt' hLt]
@@ -2495,41 +2488,35 @@ theorem closeTail {c metas sg ix p k} (b : TxSlotBundle c metas sg ix p k) {i j 
       inSpan (b.slotPtr i.val + ABI.accLamportsOffset) 8 x) := by
     have wJ : MemStackOr s1 s2 (inSpan (b.slotPtr j.val + ABI.accLamportsOffset) 8) :=
       hS2 ▸ memStackOr_writeU64 total ((hSpan nj).field_noWrap (by decide)).2.1
-    have wI : MemStackOr s2 s3 (inSpan (b.slotPtr i.val + ABI.accLamportsOffset) 8) :=
+    have wI : MemStackOr s2 t (inSpan (b.slotPtr i.val + ABI.accLamportsOffset) 8) :=
       hS3 ▸ memStackOr_writeU64 0 ((hSpan ni).field_noWrap (by decide)).2.1
-    intro x hx
-    rw [congrFun hLogMem x]
-    exact ((wJ.weaken fun _ => Or.inl).trans_same (wI.weaken fun _ => Or.inr)) x hx
+    exact (wJ.weaken fun _ => Or.inl).trans_same (wI.weaken fun _ => Or.inr)
   have hMagic32 : s1.readU32 (b.dataPtr i.val) = MAGIC_CLOSED := by
     rw [hS1, u64_add_0, SvmState.readU32_eq_readU64_toUInt32, SvmState.readU64_writeU64_same]
     decide
   subst hkj
   have cleared : t.readU64 (b.slotPtr i.val + ABI.accLamportsOffset) = 0 := by
-    simp only [SvmState.readU64, SvmState.readU32, hLogMem, hS3]
+    rw [hS3]
     exact SvmState.readU64_writeU64_same _ _ _
   refine ⟨⟨commitTx_slot_reaped c metas sg t wi (Nat.lt_of_lt_of_le i.isLt b.hLen) rfl (b.hNonDup i ni) cleared,
     ?_⟩, s1, frame, hFrTail, hMagic32⟩
   rw [commitTx_acctOrEmpty_writable_lamports c metas sg t wj
     (Nat.lt_of_lt_of_le j.isLt b.hLen) rfl (b.hNonDup j nj)]
   change (t.readU64 (b.slotPtr j.val + ABI.accLamportsOffset)).toNat = _
-  have hReadT : t.readU64 (b.slotPtr j.val + ABI.accLamportsOffset) =
-      s3.readU64 (b.slotPtr j.val + ABI.accLamportsOffset) := by
-    simp only [SvmState.readU64, SvmState.readU32, hLogMem]
-  rw [hReadT, hS3, readU64_writeU64_disjoint_span s2 _ _ 0 ((hSpan ni).field_noWrap (by decide)).2.1
+  rw [hS3, readU64_writeU64_disjoint_span s2 _ _ 0 ((hSpan ni).field_noWrap (by decide)).2.1
     ((hSpan nj).field_noWrap (by decide)).2.1 (by svm_disj), hS2, SvmState.readU64_writeU64_same,
     hSumNat, hD, hF, readLam ni, readLam nj, Nat.add_comm]
   rfl
 
-theorem closeAccount_bounded_aux : Core.Impl.closeAccountHandler.toCloseHandler.toClose.Bounded :=
-  Core.Impl.closeAccountHandler.toCloseHandler.bounded
+theorem closeAccount_bounded_aux : Core.Impl.closeAccountHandler.Bounded :=
+  Core.Impl.closeAccountHandler.bounded
     (fun p hp => by
-      simp only [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler,
-        List.mem_cons, List.not_mem_nil, or_false] at hp
+      simp only [Core.Impl.closeAccountHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl | rfl
       all_goals decide)
     (fun x _ hSat _ => by
       have h0 := hSat (0, { writable := true, owner := .program, minSize := Market.size })
-        (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
+        (by simp [Core.Impl.closeAccountHandler])
       have hLegs : ∀ (hSz : PflOff.size.toNat ≤ (UInt64.ofNat (x.acct 0).data.size).toNat) (n : Nat),
           n ≤ 8 → (Core.Impl.checkLegsFlatQuery (l := 1) 0 n).bounded x := by
         intro hSz n
@@ -2556,12 +2543,12 @@ theorem closeAccount_bounded_aux : Core.Impl.closeAccountHandler.toCloseHandler.
             omega
           exact ⟨hFits Leg.activeOff (by decide), fun _ _ => ⟨hFits Leg.sideOff (by decide), fun _ _ =>
             ⟨trivial, fun _ _ => ih (by omega)⟩⟩⟩
-      simp only [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler]
+      simp only [Core.Impl.closeAccountHandler]
       refine ⟨trivial, fun dlen hdlen => ⟨trivial, fun _ _ =>
         ⟨h0.fits (by decide) (by decide), fun magic _ => ?_⟩⟩⟩
       dsimp only [Core.Impl.condQuery]
       by_cases hP : (magic == MAGIC_PORTFOLIO) = true
-      · simp only [hP]
+      · simp only [hP, ↓reduceIte]
         refine ⟨trivial, fun _ hSzEq => ?_⟩
         have hPflSz : PflOff.size.toNat ≤ (UInt64.ofNat (x.acct 0).data.size).toNat := by
           have hd : dlen = UInt64.ofNat (x.acct 0).data.size := by simpa [Query.size] using hdlen.symm
@@ -2581,9 +2568,9 @@ theorem closeAccount_bounded_aux : Core.Impl.closeAccountHandler.toCloseHandler.
           ⟨hFitP PortfolioHeader.totalImOff 8 (by decide), fun _ _ =>
           ⟨trivial, fun _ _ => ⟨hLegs hPflSz Core.Impl.maxLegsNat (by decide),
             fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩⟩
-      · simp only [hP]
+      · simp only [hP, Bool.false_eq_true, ↓reduceIte]
         by_cases hM : (magic == MAGIC_MARKET) = true
-        · simp only [hM]
+        · simp only [hM, ↓reduceIte]
           refine ⟨trivial, fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
             ⟨trivial, fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
             ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
@@ -2592,7 +2579,7 @@ theorem closeAccount_bounded_aux : Core.Impl.closeAccountHandler.toCloseHandler.
             ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
             ⟨h0.fits (by decide) (by decide), fun _ _ => ⟨h0.fits (by decide) (by decide), fun _ _ =>
             ⟨trivial, fun _ _ => trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-        · simp only [hM]
+        · simp only [hM, Bool.false_eq_true, ↓reduceIte]
           exact ⟨trivial, fun _ _ => trivial⟩)
 
 /-- Op 19 requires a signing authority and a distinct writable destination. -/
@@ -2636,21 +2623,22 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
     | ⟨0, _⟩ => rfl
     | ⟨1, _⟩ => rfl
     | ⟨2, _⟩ => rfl
-  have hRunClose : Core.Impl.closeAccountHandler.toCloseHandler.toClose.run (Pure.pure 0) cur tx.sPre = .ok () t := by
+  have hRunClose : Core.Impl.closeAccountHandler.run (Pure.pure 0) cur tx.sPre = .ok () t := by
     rw [← hCurEq]
     exact run
-  unfold Query.Close.run at hRunClose
+  unfold DslCloseSilent.VerifiedCloseHandlerSilent.run at hRunClose
   obtain ⟨hIx, hRunClose⟩ := Verify.bind_require_ok hRunClose
   have hIxLe : 1 ≤ ix.size := by
     have := UInt64.le_iff_toNat_le.mp (decide_eq_true_eq.mp hIx)
     change UInt64.toNat 1 ≤ tx.ixSlice.len.toNat at this
     rwa [tx.ixSlice_len_toNat] at this
   have hDec : Query.Decodes 1 x cur tx.sPre := Query.decodeSlots tx idx hNd (MemStackOr.refl _ _) hIxLe
-  have hBnd : Core.Impl.closeAccountHandler.toCloseHandler.toClose.read.bounded x :=
+  have hBnd : Core.Impl.closeAccountHandler.toCloseModel.read.bounded x :=
     closeAccount_bounded_aux x hIxLe
   obtain ⟨isPfl, s1, hRdRun, hRunClose⟩ := (bind_ok_iff ..).mp hRunClose
-  rw [Core.Impl.closeAccountHandler.toCloseHandler.toClose.read.valid hDec hBnd] at hRdRun
-  cases hRdEv : Core.Impl.closeAccountHandler.toCloseHandler.toClose.read.eval x with
+  change Core.Impl.closeAccountHandler.toCloseModel.read.run cur tx.sPre = .ok isPfl s1 at hRdRun
+  rw [Core.Impl.closeAccountHandler.toCloseModel.read.valid hDec hBnd] at hRdRun
+  cases hRdEv : Core.Impl.closeAccountHandler.toCloseModel.read.eval x with
   | error _ =>
     rw [hRdEv] at hRdRun
     cases hRdRun
@@ -2660,14 +2648,14 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
     cases hRdRun
     obtain ⟨hSatAll, hDistAll, hReadOk⟩ := (VerifiedHandler.guardedRead_eval_ok_iff _ _ _ _ x isPfl).mp hRdEv
     have hS0 := hSatAll (0, { writable := true, owner := .program, minSize := Market.size })
-      (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
+      (by simp [Core.Impl.closeAccountHandler])
     have hS1 := hSatAll (1, Core.Impl.signerSpec)
-      (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
+      (by simp [Core.Impl.closeAccountHandler])
     have hS2 := hSatAll (2, { writable := true })
-      (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
+      (by simp [Core.Impl.closeAccountHandler])
     have hNe02 : b.accKey ≠ b.destKey := by
       have h := hDistAll (0, 2)
-        (by simp [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler])
+        (by simp [Core.Impl.closeAccountHandler])
       change b.accKey ≠ b.tx.key b.destCanon at h
       rwa [b.dest_canon_key] at h
     have hSig : b.authorityKey ∈ signers := by
@@ -2688,7 +2676,7 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
       (isPfl = false ∧ (b.tx.acct 0).data.size = Market.size.toNat ∧
         (Market.readBytes (c.acctOrEmpty b.accKey).data).magic = MAGIC_MARKET ∧
         (Market.readBytes (c.acctOrEmpty b.accKey).data).status = STATUS_RESOLVED) := by
-      unfold Core.Impl.closeAccountHandler DslLifecycle.CloseWithTombstone.toCloseHandler at hReadOk
+      unfold Core.Impl.closeAccountHandler at hReadOk
       dsimp only [Bind.bind, Query.bind, Query.size, Query.check, Query.tag, Core.Impl.condQuery,
         Query.same, Core.Impl.readFieldKey, Query.Key.get, Query.byte, Query.word, Pure.pure, Query.pure] at hReadOk
       obtain ⟨_, hReadOk⟩ := except_bind_ite_ok hReadOk
@@ -2729,19 +2717,19 @@ theorem closeAccount_effect {c metas signers ix p t} (bounds : AgaveTxBounds c m
         hLen0.trans (UInt64.toNat_inj.mp (by rw [UInt64.toNat_ofNat_of_lt' hLt0, hSzN])),
         Nat.le_of_eq hSzN.symm, ?_⟩
       unfold closeProgram
-      dsimp only [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler,
-        DslLifecycle.writesSnoc, DslBranch.condWrites, Core.Impl.zeroWrites, LeanSVM.Writes.nil,
-        Query.Close.tail, Query.Event.emit, Pure.pure, Query.Scalar.pure, Bind.bind, SolanaM.bind,
-        SolanaM.pure, cur, Query.slotCursor, idx, slot3Idx, tx, storeU64] at hRunClose ⊢
+      dsimp only [Core.Impl.closeAccountHandler, DslCloseSilent.VerifiedCloseHandlerSilent.tailSilent,
+        DslBranch.condWrites, Core.Impl.zeroWrites, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+        Pure.pure, Query.Scalar.pure, Bind.bind, SolanaM.bind, SolanaM.pure,
+        cur, Query.slotCursor, idx, slot3Idx, tx, storeU64] at hRunClose ⊢
       exact hRunClose
     · refine ⟨b, hSig, hNe02, Or.inr ⟨hMag, hSt⟩, hWr0, hWr2, hOwn0, Market.size, Or.inr rfl,
         hLen0.trans (UInt64.toNat_inj.mp (by rw [UInt64.toNat_ofNat_of_lt' hLt0, hSzN])),
         Nat.le_of_eq hSzN.symm, ?_⟩
       unfold closeProgram
-      dsimp only [Core.Impl.closeAccountHandler, DslLifecycle.CloseWithTombstone.toCloseHandler,
-        DslLifecycle.writesSnoc, DslBranch.condWrites, Core.Impl.zeroWrites, LeanSVM.Writes.nil,
-        Query.Close.tail, Query.Event.emit, Pure.pure, Query.Scalar.pure, Bind.bind, SolanaM.bind,
-        SolanaM.pure, cur, Query.slotCursor, idx, slot3Idx, tx, storeU64] at hRunClose ⊢
+      dsimp only [Core.Impl.closeAccountHandler, DslCloseSilent.VerifiedCloseHandlerSilent.tailSilent,
+        DslBranch.condWrites, Core.Impl.zeroWrites, LeanSVM.Writes.put, LeanSVM.Writes.nil,
+        Pure.pure, Query.Scalar.pure, Bind.bind, SolanaM.bind, SolanaM.pure,
+        cur, Query.slotCursor, idx, slot3Idx, tx, storeU64] at hRunClose ⊢
       exact hRunClose
 theorem handleCloseAccount_spec {c metas signers ix p t} (bounds : AgaveTxBounds c metas signers ix)
     (run : handleCloseAccount ACC_MEM_LO (serializeTx c metas signers ix p) = .ok () t) :

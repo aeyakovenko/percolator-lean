@@ -777,7 +777,7 @@ private theorem mk_wIns_nv {c : Chain} {pid dex mkt insAuth destTok mint vault :
     WithdrawInsuranceBooksAndAuthNV := by
   obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
     _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
-    withdrawInsuranceBooksAndAuth_proved c pid (withdrawInsuranceMetas dex mkt insAuth destTok mint vault)
+    withdrawInsuranceBooksAndAuth_proved.1 c pid (withdrawInsuranceMetas dex mkt insAuth destTok mint vault)
       [insAuth] (withdrawInsuranceIx amt) hS hLive hNe22 hPos hOp hOk
   unfold withdrawInsuranceMetas at hMs
   simp only [List.cons.injEq] at hMs
@@ -893,7 +893,7 @@ private theorem mk_wBuf_nv {c : Chain} {pid dex mkt bufAuth destTok mint vault :
     WithdrawBufferBooksAndAuthNV := by
   obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
     _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
-    withdrawBufferBooksAndAuth_proved c pid (withdrawBufferMetas dex mkt bufAuth destTok mint vault)
+    withdrawBufferBooksAndAuth_proved.1 c pid (withdrawBufferMetas dex mkt bufAuth destTok mint vault)
       [bufAuth] (withdrawBufferIx amt) hS hLive hNe22 hPos hOp hOk
   unfold withdrawBufferMetas at hMs
   simp only [List.cons.injEq] at hMs
@@ -952,7 +952,7 @@ private theorem mk_cRew_nv {c : Chain} {pid dex mkt rewAuth mint vault destTok :
     ClaimRewardBooksAndAuthNV := by
   obtain ⟨dex', mkt', auth', dst', mint', vault', tok', rest', d', m', hMs,
     _, _, _, _, _, _, hdFound, hdRead, hSolKeep, hmFound, hmRead, _, hSpl⟩ :=
-    claimRewardBooksAndAuth_proved c pid (claimRewardMetas dex mkt rewAuth mint vault destTok)
+    claimRewardBooksAndAuth_proved.1 c pid (claimRewardMetas dex mkt rewAuth mint vault destTok)
       [rewAuth] (claimRewardIx amt) hS hLive hNe22 hPos hOp hOk
   unfold claimRewardMetas at hMs
   simp only [List.cons.injEq] at hMs

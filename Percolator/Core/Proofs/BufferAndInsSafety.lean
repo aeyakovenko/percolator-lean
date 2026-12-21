@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.BufferAndIns
 import Percolator.Core.Abi.BufferAndIns
 import Percolator.Core.Proofs.Cash
+import Percolator.Core.Proofs.VaultPayoutsFwd
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 import Percolator.Verify.PromiseCoreDebitFwd
@@ -257,6 +258,7 @@ private theorem op24_pre_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
 /-! ### 3. The 8 User-Facing Promises (Ops 9, 24, 25, 21) -/
 
 theorem withdrawInsuranceBooksAndAuth_proved : WithdrawInsuranceBooksAndAuth := by
+  refine ⟨?_, withdrawInsurance_splV1_iff⟩
   intro c pid ms sg ix S hLive hNe22 hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_exists_post hOk
   have hH : handleWithdrawInsurance ACC_MEM_LO
@@ -372,6 +374,7 @@ theorem depositBufferRejectsUnsigned_proved : DepositBufferRejectsUnsigned := by
     exact (by decide : ¬ (0 : UInt64) < 0) hPosAmt
 
 theorem withdrawBufferBooksAndAuth_proved : WithdrawBufferBooksAndAuth := by
+  refine ⟨?_, withdrawBuffer_splV1_iff⟩
   intro c pid ms sg ix S hLive hNe22 hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_exists_post hOk
   have hH : handleWithdrawBuffer ACC_MEM_LO
@@ -431,6 +434,7 @@ theorem withdrawBufferRejectsUnauthorized_proved : WithdrawBufferRejectsUnauthor
   · exact Nat.not_lt_of_ge (UInt64.le_iff_toNat_le.mp hFund) (UInt64.lt_iff_toNat_lt.mp hLt)
 
 theorem claimRewardBooksAndAuth_proved : ClaimRewardBooksAndAuth := by
+  refine ⟨?_, claimReward_splV1_iff⟩
   intro c pid ms sg ix S hLive hNe22 hPos hOp hOk
   obtain ⟨post, hRun⟩ := coreOk_exists_post hOk
   have hH : handleClaimReward ACC_MEM_LO

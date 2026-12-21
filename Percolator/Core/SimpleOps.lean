@@ -70,7 +70,8 @@ def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
 def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
   let (dex, pfl, owner, ix, pid) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
   unroll_handler [Impl.initPortfolioHandler, Impl.simpleDexSpec, Impl.freshPflSpec, Impl.signerSpec,
-      Impl.readKey, Impl.zeroWrites, Impl.putPubkey, Percolator.Dex.size, Percolator.PflOff.size]
+      Impl.readKey, Impl.zeroWrites, LeanSVM.Verify.DslPubkeyQuery.putPubkey,
+      Percolator.Dex.size, Percolator.PflOff.size]
     (Impl.initPortfolioHandler.run (Pure.pure 0) ⟨slot3 dex pfl owner, ix, pid⟩)
 
 /-- Start a permissionless wind-down when the market oracle is stale (op 14). -/
@@ -94,12 +95,9 @@ def handleCloseAccount (input : Ptr) : SolanaM Unit := do
   let (acc, authority, dest, ix, pid) ← CloseAccountAccs.unpack input
   unroll_handler [Impl.closeAccountHandler, Impl.signerSpec, Impl.checkLegsFlatQuery,
       Impl.condQuery, Impl.zeroWrites, Percolator.MAX_LEGS, Percolator.Market.size,
-      LeanSVM.Verify.DslLifecycle.CloseWithTombstone.run,
-      LeanSVM.Verify.DslLifecycle.CloseWithTombstone.toCloseHandler,
-      LeanSVM.Verify.VerifiedCpiHandler.VerifiedCloseHandler.run,
-      LeanSVM.Verify.VerifiedCpiHandler.VerifiedCloseHandler.toClose,
-      LeanSVM.Verify.Query.Close.run, LeanSVM.Verify.Query.Close.tail,
-      LeanSVM.Verify.DslLifecycle.writesSnoc, LeanSVM.Verify.DslBranch.condWrites]
+      LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.run,
+      LeanSVM.Verify.DslCloseSilent.VerifiedCloseHandlerSilent.tailSilent,
+      LeanSVM.Verify.DslBranch.condWrites]
     (Impl.closeAccountHandler.run (Pure.pure 0) ⟨slot3 acc authority dest, ix, pid⟩)
 
 /-- Bind or clear the portfolio matcher context (op 22). -/
