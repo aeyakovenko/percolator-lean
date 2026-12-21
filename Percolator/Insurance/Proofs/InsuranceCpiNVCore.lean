@@ -377,7 +377,7 @@ theorem depCore_settled :
     cpiDepositZeroChain insCoreProgKey depCoreMs [insOwnerKey] (coreDepositIx 5_000)
     depCore_localSetup depCore_vaultLive (by decide) (by decide) (by decide) hCoreOk
   obtain ⟨dex, mkt, depositor, srcTok, mint, vault, tok, rest, d', m', hMs,
-    _, _, _, _, _, _, _, _, _, hd', hdRead, _, hm', hmRead, hSpl⟩ := hBook
+    _, _, _, _, _, _, hd', hdRead, _, hm', hmRead, _, hSpl⟩ := hBook
   have hKeys : dex.key = insDexKey ∧ mkt.key = insMktKey ∧ srcTok.key = insUserTokKey ∧
       vault.key = insVaultKey ∧ tok.key = splTokenProgId := by
     simp only [depCoreMs, coreDepositMetas, List.cons.injEq] at hMs
@@ -387,10 +387,11 @@ theorem depCore_settled :
   rw [hDexK] at hd' hdRead
   rw [hMktK] at hm' hmRead
   obtain ⟨_, ⟨src', hsrc', _, hsrcAmt⟩, ⟨v', hv', _, hvAmt⟩, _⟩ := hSpl hTokK
+  simp only [ite_true] at hsrc' hv' hsrcAmt hvAmt
   rw [hSrcK] at hsrc' hsrcAmt
   rw [hVaultK] at hv' hvAmt
   have hAmt5 : byteArrayReadU64 (coreDepositIx 5_000) 1 = 5_000 := by decide +kernel
-  rw [hAmt5] at hdRead hmRead hsrcAmt hvAmt
+  simp only [hAmt5] at hdRead hmRead hsrcAmt hvAmt
   exact ⟨hCoreOk, m', d', src', v', hm', hd', hsrc', hv',
     mkt_ins_of_eq hmRead, dex_ti_of_eq hdRead, dex_vb_of_eq hdRead,
     hsrcAmt, hvAmt⟩
