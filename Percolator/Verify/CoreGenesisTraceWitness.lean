@@ -285,7 +285,7 @@ private theorem gw_step3_deposit {c1 c2 c3 : Chain} {log2 : List StepRec} {d2 v1
       hS3 hL3 hNe22 (by decide) (by decide) hOk3
   simp only [nvMs2, vault7Metas, stdVaultMs, List.cons.injEq] at hMs3
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs3
-  obtain ⟨⟨_, ⟨u4, hu4, _, hU4Amt⟩, ⟨v4, hv4, _, hV4Amt⟩⟩, hSplFr3⟩ := hSpl3Post rfl
+  obtain ⟨_, ⟨⟨u4, hu4, _, hU4Amt⟩, ⟨v4, hv4, _, hV4Amt⟩⟩, hSplFr3⟩ := hSpl3Post rfl
   simp only [↓reduceIte] at hu4 hU4Amt hv4 hV4Amt hSplFr3
   rw [hRc3] at hd4 hp4 hu4 hv4 hFr3 hSplFr3
   have hAmt : byteArrayReadU64 nvIx2 1 = 100_000 := by decide +kernel
@@ -591,7 +591,7 @@ theorem coreGenesisTrace_5step_witness :
       hS4 hL4 (by decide) (by decide) (by decide) hOk4
   simp only [nvMs2, vault7Metas, stdVaultMs, List.cons.injEq] at hMs4
   obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hMs4
-  obtain ⟨⟨_, ⟨v5, hv5, _, _⟩, _⟩, _⟩ := hSpl4 rfl
+  obtain ⟨_, ⟨⟨v5, hv5, _, _⟩, _⟩, _⟩ := hSpl4 rfl
   rw [hRc4] at hd5 hv5
   have hAmt4 : byteArrayReadU64 nvIx3 1 = 40_000 := by decide +kernel
   have hD5Eq : Dex.readBytes d5.data =
