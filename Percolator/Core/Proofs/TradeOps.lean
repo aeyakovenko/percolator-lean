@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeAndLiqHelpers
+import Percolator.Core.Proofs.TradeOpenGuards
 import Percolator.Verify.PromiseCoreCranksFwd
 import Percolator.Verify.PromiseCoreTradeFwd
 import Percolator.Verify.PromiseCoreWaveHandlersTradeCore
@@ -14,7 +15,7 @@ namespace Percolator.Core.Proofs
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.TxCommitFrame
-open LeanSVM.Verify.MathSpecs (StackStep)
+open LeanSVM.Verify.MathSpecs (StackStep StackRoom)
 open LeanSVM.Verify.SymExec (SymFrame WSpan)
 open LeanSVM.Verify.CheckedDispatch (bind_ok)
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit
@@ -23,10 +24,13 @@ open Percolator.Core.Kernels.Specs
   (PFrame Ctx DexOp DexTrace DexStep bucketSum legLayout legLayout_ptr
    findLegLoop_spec Wall FirstRes inFieldSpans_inSpan)
 open Percolator.Verify.TypedChainComposition
+open Percolator.Verify.TypedRefreshDslBridge (handleRefreshLegDsl_ok_imp_old)
+open Percolator.Verify.TypedTradeDslBridge (handleTradeDsl_ok_imp_old)
 open Percolator.Verify.AbstractSimpleSpecs (slotDirty)
 open Percolator.Verify.AbstractTradeAndLiqSpecs
 open Percolator.Verify.PromiseCoreWaveHandlersTrade
 open Percolator.Core.Proofs.TradeHelpers
+open Percolator.Core.Proofs.TradeOpenGuards
 open Percolator.Verify.PromiseCoreKernelFootprints
   (getClockSlot_foot tradeCore_foot tradeNettedCore_foot mulDiv64CeilSat_foot TradeW SolventW
    prep_mkt ctx_cells cell_toNat wspan_range)
@@ -67,7 +71,12 @@ private theorem refreshLeg_extract {c : Chain} {ms : List TxAccMeta} {sg : List 
       (PflExact (PortfolioHeader.read b.sPre (b.dataPtr 2))
           (fun j => Leg.read b.sPre (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))) →
         PflExact (PortfolioHeader.read sPost (b.dataPtr 2))
-          (fun j => Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j)))) := by
+          (fun j => Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j)))) ∧
+      (2 ≤ ix.size → byteArrayRead ix 1 = 2 →
+        MemStackOr b.sPre sPost (b.inDirtyDataSlots [2]) ∧
+        ∃ j, j < MAX_LEGS.toNat ∧
+          (Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))).bankruptMark = 1 ∧
+          (Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))).lastRefreshSlot = c.slot) := by
   have hv := serializeTxWithCpi_valid_input_of_bounds c ms sg ix pid defaultCpiHandler hB
   unfold handleRefreshLeg at hH
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind] at hH
@@ -228,8 +237,25 @@ private theorem refreshLeg_extract {c : Chain} {ms : List TxAccMeta} {sg : List 
              omega)]
            exact h2
          exact hc hLe)
+    have hNoProbe : 2 ≤ ix.size → byteArrayRead ix 1 = 2 →
+        MemStackOr b.sPre sPost (b.inDirtyDataSlots [2]) ∧
+        ∃ j, j < MAX_LEGS.toNat ∧
+          (Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))).bankruptMark = 1 ∧
+          (Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))).lastRefreshSlot = c.slot := by
+      intro h2 hEq2
+      exfalso
+      first
+      | exact absurd (((hIxByte1 h2).symm.trans (beq_iff_eq.mp hFlag0)).symm.trans hEq2) (by decide)
+      | (have hLe : (2 : UInt64) ≤ UInt64.ofNat ix.size := by
+           apply UInt64.le_iff_toNat_le.mpr
+           rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
+             have := hB.2.2
+             change ix.size < 2 ^ 64
+             omega)]
+           exact h2
+         exact hc hLe)
     exact ⟨b, d, m, p, nd, wr, vp, hd, sd, hm, sm, hp, sp, hMktDex, hPflDex, hStatus, hFlagCheck,
-      hFrame, hDmPost, hIdPost, hPflEx⟩
+      hFrame, hDmPost, hIdPost, hPflEx, hNoProbe⟩
   all_goals
     svm_symexec +split hH 14 using [mulDiv64CeilSat_foot]
   all_goals first
@@ -248,8 +274,29 @@ private theorem refreshLeg_extract {c : Chain} {ms : List TxAccMeta} {sg : List 
        have hFlagCheck : 2 ≤ ix.size → byteArrayRead ix 1 = 0 ∨ byteArrayRead ix 1 = 2 := by
          intro h2
          exact .inr ((hIxByte1 h2).symm.trans (beq_iff_eq.mp hFlag2))
+       have hSlotEq : slot = c.slot := (getClockSlot_slot_res hClock).1
+       have hProbeFrame : MemStackOr b.sPre sPost (b.inDirtyDataSlots [2]) :=
+         ((clock.weaken fun _ => False.elim).trans_same
+           ((hframe.to_memStackOr cs.2).weaken fun _ => False.elim)).trans_same
+           (writes.weaken fun _ hx =>
+             slotDirty b (nd 2) (by decide) (slotFit b hp sp)
+               (legLayout.elemSpan_sub_totalSpan vp hi ((legLayout_ptr _ _).symm ▸ hx)))
+       have hProbeOut : 2 ≤ ix.size → byteArrayRead ix 1 = 2 →
+           MemStackOr b.sPre sPost (b.inDirtyDataSlots [2]) ∧
+           ∃ j, j < MAX_LEGS.toNat ∧
+             (Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))).bankruptMark = 1 ∧
+             (Leg.read sPost (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))).lastRefreshSlot = c.slot := by
+         intro _ _
+         refine ⟨hProbeFrame, slotIdx.toNat, hi, ?_, ?_⟩
+         · rw [UInt64.ofNat_toNat]
+           change (Percolator.Verify.AbstractTradeAndLiqSpecs.legAt sPost (b.dataPtr 2) slotIdx).bankruptMark = 1
+           rw [legEq]
+         · rw [UInt64.ofNat_toNat]
+           change (Percolator.Verify.AbstractTradeAndLiqSpecs.legAt
+             sPost (b.dataPtr 2) slotIdx).lastRefreshSlot = c.slot
+           rw [legEq, hSlotEq]
        refine ⟨b, d, m, p, nd, wr, vp, hd, sd, hm, sm, hp, sp, hMktDex, hPflDex, hStatus, hFlagCheck,
-         hFrame, dexEq' ▸ mktEq' ▸ .refl, by rw [hdrEq.trans cP.rh], ?_⟩
+         hFrame, dexEq' ▸ mktEq' ▸ .refl, by rw [hdrEq.trans cP.rh], ?_, hProbeOut⟩
        rw [hdrEq.trans cP.rh]
        exact pflExact_move hi (fun j hj hne =>
          (othersEq _ (Percolator.Core.Kernels.Specs.ofNat_lt8 hj)
@@ -263,14 +310,14 @@ private theorem refreshLeg_extract {c : Chain} {ms : List TxAccMeta} {sg : List 
                (congrArg (fun l => (l.active, l.side, l.lockedMm, l.cachedMm, l.cachedIm)) cP.rl))))
 
 theorem refreshLegSafetyAndFrame_proved : RefreshLegSafetyAndFrame := by
-  intro c pid ms sg ix S hLive hPos hOp hOk
+  intro c pid ms sg ix hB hLive hPos hOp hOk
   obtain ⟨sPost, hRun⟩ := coreOk_true_iff.mp hOk
   have hH : handleRefreshLeg ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid defaultCpiHandler) = .ok () sPost := by
-    have hR := dispatch_route_op S hPos
+    have hR := dispatch_route_op_cpi (pid := pid) (hCpi := defaultCpiHandler) hB hPos
     rw [hOp] at hR
-    exact hR.symm.trans hRun
-  obtain ⟨b, d, m, p, nd, wr, vp, hd, sd, hm, sm, hp, sp, hMktDex, hPflDex, hStatus, _,
-    hFrame, hDm, hPflId, hPflEx⟩ := refreshLeg_extract S.bounds hH
+    exact handleRefreshLegDsl_ok_imp_old hB rfl rfl (hR.symm.trans hRun)
+  obtain ⟨b, d, m, p, nd, wr, vp, hd, sd, hm, sm, hp, sp, hMktDex, hPflDex, hStatus, hFlagCheck,
+    hFrame, hDm, hPflId, hPflEx, hProbe⟩ := refreshLeg_extract hB hH
   have hLen : 3 ≤ ms.length := b.hLen
   rcases ms with _ | ⟨dex, _ | ⟨mkt, _ | ⟨pfl, rest⟩⟩⟩
   all_goals first | (simp at hLen) | skip
@@ -316,40 +363,82 @@ theorem refreshLegSafetyAndFrame_proved : RefreshLegSafetyAndFrame := by
   have hPflId2 : (PortfolioHeader.readBytes p'.data).dex = (PortfolioHeader.readBytes p.data).dex := by
     rw [hPflPost, hPflPre]
     exact congrArg Prod.snd hPflId
-  refine ⟨dex, mkt, pfl, rest, d', m', p', rfl,
+  have hPflSync : pflTotalsExact (c.acctOrEmpty pfl.key).data → pflTotalsExact p'.data := by
+    intro hEx
+    rw [hP0, pflTotalsExact_iff_pflExact] at hEx
+    rw [pflTotalsExact_iff_pflExact]
+    have hPreEx : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 2))
+        (fun j => Leg.read b.sPre (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))) := by
+      rw [← hPflPre]
+      exact pflExact_congr (fun j hj => (readLegBytes_eq_read_pre b (nd 2) vp hp sp j hj).symm) hEx
+    have hPostEx := hPflEx hPreEx
+    rw [hPflPost]
+    exact pflExact_congr (fun j hj => readLegBytes_eq_read_post b rb2 hp sp j hj) hPostEx
+  have hProbePost : 2 ≤ ix.size → byteArrayRead ix 1 = 2 →
+      d'.data = (c.acctOrEmpty dex.key).data ∧ m'.data = (c.acctOrEmpty mkt.key).data ∧
+      ∃ j, j < MAX_LEGS.toNat ∧
+        (legAt p'.data j).bankruptMark = 1 ∧ (legAt p'.data j).lastRefreshSlot = c.slot := by
+    intro h2 hEq2
+    obtain ⟨hProbeFrame, j, hj, hBm, hLr⟩ := hProbe h2 hEq2
+    have hNe02 : dex.key ≠ pfl.key := fun hEq => by
+      have hdK : c.accts dex.key = some d := hd
+      have hpK : c.accts pfl.key = some p := hp
+      have hDp : d = p := Option.some.inj (hdK.symm.trans (hEq ▸ hpK))
+      have hSz := hDp ▸ sd
+      rw [sp] at hSz
+      exact absurd hSz (by decide)
+    have hNe12 : mkt.key ≠ pfl.key := fun hEq => by
+      have hmK : c.accts mkt.key = some m := hm
+      have hpK : c.accts pfl.key = some p := hp
+      have hMp : m = p := Option.some.inj (hmK.symm.trans (hEq ▸ hpK))
+      have hSz := hMp ▸ sm
+      rw [sp] at hSz
+      exact absurd hSz (by decide)
+    have hDPostEq : d' = d := Option.some.inj (rb0.lookup.symm.trans
+      ((commitTx_eq_of_inDirtyDataSlots b hLive hProbeFrame (key := dex.key) fun i _ hki => by
+        rcases i with ⟨_ | _ | _ | k, hk⟩
+        · simp
+        · simp
+        · exact absurd hki.symm hNe02
+        · omega).trans hd))
+    have hMPostEq : m' = m := Option.some.inj (rb1.lookup.symm.trans
+      ((commitTx_eq_of_inDirtyDataSlots b hLive hProbeFrame (key := mkt.key) fun i _ hki => by
+        rcases i with ⟨_ | _ | _ | k, hk⟩
+        · simp
+        · simp
+        · exact absurd hki.symm hNe12
+        · omega).trans hm))
+    have hKey2 : b.key 2 = pfl.key := rfl
+    refine ⟨by rw [hD0, hDPostEq], by rw [hM0, hMPostEq], j, hj, ?_, ?_⟩
+    · dsimp only [p']
+      rw [← hKey2, readLegBytes_eq_read_post b rb2 hp sp j hj]
+      exact hBm
+    · dsimp only [p']
+      rw [← hKey2, readLegBytes_eq_read_post b rb2 hp sp j hj]
+      exact hLr
+  exact ⟨dex, mkt, pfl, rest, d', m', p', rfl,
     wr 0, wr 1, wr 2,
-    hM0 ▸ hMktDex, hP0 ▸ hPflDex, hM0 ▸ hStatus,
+    hM0 ▸ hMktDex, hP0 ▸ hPflDex, hM0 ▸ hStatus, hFlagCheck,
     hExec ▸ rb0.lookup, hExec ▸ rb1.lookup, hExec ▸ rb2.lookup,
-    hD0 ▸ dm_to_dexIdentFrozen hDmBytes,
-    hD0 ▸ hSol.1, hD0 ▸ hSol.2,
-    hM0 ▸ dm_to_mktRulesFrozen hDmBytes,
-    hP0 ▸ hPflId1, hP0 ▸ hPflId2,
-    fun hEx => ?_,
+    ⟨hD0 ▸ dm_to_dexIdentFrozen hDmBytes, hD0 ▸ hSol.1, hD0 ▸ hSol.2, hM0 ▸ dm_to_mktRulesFrozen hDmBytes⟩,
+    ⟨hP0 ▸ hPflId1, hP0 ▸ hPflId2, hPflSync⟩,
+    hProbePost,
     fun k h0 h1 h2 => hExec ▸ commitTx_eq_of_inDirtyDataSlots b hLive hFrame fun i _ hki => by
       rcases i with ⟨_ | _ | _ | j, hj⟩
       · exact absurd hki.symm h0
       · exact absurd hki.symm h1
       · exact absurd hki.symm h2
       · omega⟩
-  rw [hP0, pflTotalsExact_iff_pflExact] at hEx
-  rw [pflTotalsExact_iff_pflExact]
-  have hPreEx : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 2))
-      (fun j => Leg.read b.sPre (legPtrAt (b.dataPtr 2) (UInt64.ofNat j))) := by
-    rw [← hPflPre]
-    exact pflExact_congr (fun j hj => (readLegBytes_eq_read_pre b (nd 2) vp hp sp j hj).symm) hEx
-  have hPostEx := hPflEx hPreEx
-  rw [hPflPost]
-  exact pflExact_congr (fun j hj => readLegBytes_eq_read_post b rb2 hp sp j hj) hPostEx
 
 theorem refreshLegRejectsResolved_proved : RefreshLegRejectsResolved := by
-  intro c pid dex mkt pfl rest sg ix ms S hPos hOp hBad
+  intro c pid dex mkt pfl rest sg ix ms hB hPos hOp hBad
   refine coreFail_of_no_ok fun sPost hRun => ?_
   have hH : handleRefreshLeg ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid defaultCpiHandler) = .ok () sPost := by
-    have hR := dispatch_route_op S hPos
+    have hR := dispatch_route_op_cpi (pid := pid) (hCpi := defaultCpiHandler) hB hPos
     rw [hOp] at hR
-    exact hR.symm.trans hRun
-  obtain ⟨b, _, m, _, _, _, _, _, _, hm, _, _, _, _, _, hSt, hFl, _, _, _, _⟩ :=
-    refreshLeg_extract S.bounds hH
+    exact handleRefreshLegDsl_ok_imp_old hB rfl rfl (hR.symm.trans hRun)
+  obtain ⟨b, _, m, _, _, _, _, _, _, hm, _, _, _, _, _, hSt, hFl, _, _, _, _, _⟩ :=
+    refreshLeg_extract hB hH
   have hM0 : c.acctOrEmpty mkt.key = m := AgaveAuto.acctOrEmpty_eq_of_lookup hm
   rcases hBad with hRes | ⟨h2, hNe0, hNe2⟩
   · rw [hM0] at hRes
@@ -422,6 +511,12 @@ private theorem trade_extract {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
       (PortfolioHeader.readBytes pS.data).dex = b.key 0 ∧
       (PortfolioHeader.readBytes pL.data).owner = b.key 3 ∧ b.key 3 ∈ sg ∧
       (PortfolioHeader.readBytes pS.data).owner = b.key 5 ∧ b.key 5 ∈ sg ∧
+      byteArrayRead ix 1 ≤ 4 ∧ 0 < byteArrayReadU64 ix 2 ∧
+      (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0) ≤ MAX_PRICE ∧
+      (byteArrayRead ix 1 = 0 →
+        tradeOpenGuards c.slot (Market.readBytes m.data)
+          (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0)
+          (PortfolioHeader.read sPost (b.dataPtr 2)) (PortfolioHeader.read sPost (b.dataPtr 4))) ∧
       MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2, 4]) ∧
       TR ⟨b.dataPtr 0, b.dataPtr 1, fun x => cond x (b.dataPtr 2) (b.dataPtr 4)⟩ b.sPre sPost := by
   have hv := serializeTxWithCpi_valid_input_of_bounds c ms sg ix pid defaultCpiHandler hB
@@ -533,22 +628,69 @@ private theorem trade_extract {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
   have sel (i : Fin 6) (hi : i.val ∈ [0, 1, 2, 4]) : i.val ≠ 3 ∧ i.val ≠ 5 := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hi
     omega
+  have hModeEq : (serializeTxWithCpi c ms sg ix pid defaultCpiHandler).readU8
+      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1) = byteArrayRead ix 1 :=
+    serializeTx_ix_byte c ms sg ix pid hB.2.2 (show (1 : Nat) < ix.size by omega)
+  have hQtyEq : (serializeTxWithCpi c ms sg ix pid defaultCpiHandler).readU64
+      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 2) = byteArrayReadU64 ix 2 :=
+    serializeTx_ix_u64 c ms sg ix pid hB (show (2 : Nat) + 8 ≤ ix.size by omega)
+  have hMktPreEq : Market.readBytes m.data = Market.read b.sPre (b.dataPtr 1) :=
+    AgaveAuto.acctOrEmpty_eq_of_lookup hm ▸ Market.readBytes_eq_read_pre b n1 (slotFit b hm sm)
+  have h18Iff : (18 : UInt64) ≤ UInt64.ofNat ix.size ↔ 18 ≤ ix.size := by
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by
+      have := hB.2.2
+      change ix.size < 2 ^ 64
+      omega)]
+    rfl
   have hi : STACK_MEM_HI.toNat = 0x300000000 := rfl
   generalize hS : serializeTxWithCpi c ms sg ix pid defaultCpiHandler = st0 at hH
   have sp0 : st0.stackSp.toNat = STACK_MEM_HI.toNat := hS ▸ rfl
+  have slot0 : st0.slot = c.slot := hS ▸ rfl
   have fin {sK : SvmState} {args : Ptr} (pre : ∀ x : Ptr, STACK_MEM_HI.toNat ≤ x.toNat → sK.mem x = st0.mem x)
       (le : sK.stackSp.toNat ≤ st0.stackSp.toNat) (room : 6400 ≤ sK.stackSp.toNat)
+      (slEq : sK.slot = c.slot)
+      (aMode : sK.readU8 (args + TradeArgs.modeOff) = byteArrayRead ix 1)
+      (aQty : sK.readU64 (args + TradeArgs.qtyOff) = byteArrayReadU64 ix 2)
+      (aEp : sK.readU64 (args + TradeArgs.execPriceOff) =
+        if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0)
       (run : tradeCore (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.dataPtr 4) args sK = .ok () sPost ∨
-        tradeNettedCore (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.dataPtr 4) args sK = .ok () sPost) :
+        (byteArrayRead ix 1 = 4 ∧
+          tradeNettedCore (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.dataPtr 4) args sK = .ok () sPost)) :
+      byteArrayRead ix 1 ≤ 4 ∧ 0 < byteArrayReadU64 ix 2 ∧
+      (byteArrayRead ix 1 = 0 →
+        tradeOpenGuards c.slot (Market.readBytes m.data)
+          (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0)
+          (PortfolioHeader.read sPost (b.dataPtr 2)) (PortfolioHeader.read sPost (b.dataPtr 4))) ∧
       MemStackOr b.sPre sPost (b.inDirtyDataSlots [0, 1, 2, 4]) ∧
         TR ⟨b.dataPtr 0, b.dataPtr 1, fun x => cond x (b.dataPtr 2) (b.dataPtr 4)⟩ b.sPre sPost := by
     have still : MemStackOr b.sPre sK fun _ => False := fun x hx =>
       (pre x (Nat.le_of_not_lt fun lt => hx (.inl lt))).trans (hS ▸ congrFun (b.sPreCpi_mem defaultCpiHandler) x)
-    obtain ⟨core, ft⟩ : TR ⟨b.dataPtr 0, b.dataPtr 1, fun x => cond x (b.dataPtr 2) (b.dataPtr 4)⟩ sK sPost ∧
+    have hMktK : Market.read sK (b.dataPtr 1) = Market.readBytes m.data :=
+      (Market.read_eq_of_memStackOr vm still fun _ _ h => h).trans hMktPreEq.symm
+    obtain ⟨hMdLe, hQtyP, hGuards, core, ft⟩ :
+        byteArrayRead ix 1 ≤ 4 ∧ 0 < byteArrayReadU64 ix 2 ∧
+        (byteArrayRead ix 1 = 0 →
+          tradeOpenGuards c.slot (Market.readBytes m.data)
+            (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0)
+            (PortfolioHeader.read sPost (b.dataPtr 2)) (PortfolioHeader.read sPost (b.dataPtr 4))) ∧
+        TR ⟨b.dataPtr 0, b.dataPtr 1, fun x => cond x (b.dataPtr 2) (b.dataPtr 4)⟩ sK sPost ∧
         SymFrame (TradeW SolventW (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 2) (b.dataPtr 4)) sK sPost :=
-      run.elim (fun r => ⟨tradeCore_pres qf true (by omega) (by omega) r, (tradeCore_foot (by omega) r).1⟩)
-        fun r => ⟨tradeNettedCore_pres qf (by omega) (by omega) r, (tradeNettedCore_foot (by omega) r).1⟩
-    refine ⟨fun x hx => (ft.mem x fun h => hx (h.elim (fun lt => .inl (by omega)) fun h => .inr (by
+      run.elim
+        (fun r => by
+          obtain ⟨hm4, hqP, hOg⟩ := tradeCore_mode_qty_openGuards qf (by omega) (by omega) r
+          rw [aMode] at hm4 hOg
+          rw [aQty] at hqP
+          rw [slEq, hMktK, aEp] at hOg
+          exact ⟨hm4, hqP, hOg, tradeCore_pres qf true (by omega) (by omega) r, (tradeCore_foot (by omega) r).1⟩)
+        (fun ⟨hm4, r⟩ => by
+          have hqP := tradeNettedCore_qty_pos r
+          rw [aQty] at hqP
+          exact ⟨by
+            rw [hm4]
+            decide, hqP, fun h0 => absurd (hm4.symm.trans h0) (by decide),
+            tradeNettedCore_pres qf (by omega) (by omega) r, (tradeNettedCore_foot (by omega) r).1⟩)
+    refine ⟨hMdLe, hQtyP, hGuards, fun x hx =>
+      (ft.mem x fun h => hx (h.elim (fun lt => .inl (by omega)) fun h => .inr (by
       simp only [TradeW, SolventW, TxCpiFrameAuto.Rec.iff_sub] at h
       rcases h with h | h | h | h
       · exact slotDirty b n0 (by decide) (slotFit b hd sd) (rec_span vd (by decide) h)
@@ -564,16 +706,72 @@ private theorem trade_extract {c : Chain} {ms : List TxAccMeta} {sg : List Pubke
     have a2 : freshCtx.toNat + 40 ≤ st0.stackSp.toNat := by svm_frame_arith
     have a3 : args.toNat + 40 ≤ st0.stackSp.toNat := by svm_frame_arith
     simp only [StackStep] at hstack
-    obtain ⟨hFr, hTr⟩ := fin (fun x hx => hframe.mem x fun h => absurd (h.elim (fun lt => by omega) (by
+    have hModeSt : st0.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1) = byteArrayRead ix 1 :=
+      hS ▸ hModeEq
+    have hQtySt : st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 2) = byteArrayReadU64 ix 2 :=
+      hS ▸ hQtyEq
+    have hArgsNoWrap : args.toNat + 40 ≤ 2 ^ 64 := by
+      have := st0.stackSp.toNat_lt
+      omega
+    have hSlot9 : st0₉.slot = c.slot := by
+      rw [hst0₉, hst0₈, hst0₇, hst0₆, hst0₅, hst0₄, hst0₃, hst0₂, hst0₁]
+      exact slot0
+    have hRb : st0₁₅.readU8 (args + TradeArgs.modeOff) =
+          st0.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1) ∧
+        st0₁₅.readU64 (args + TradeArgs.qtyOff) =
+          st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 2) ∧
+        st0₁₅.readU64 (args + TradeArgs.execPriceOff) =
+          (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0) ∧
+        st0₁₅.slot = c.slot := by
+      rw [hst0₁₅, hst0₁₄, hst0₁₃, hst0₁₂, hst0₁₁, hst0₁₀]
+      first
+      | (have h18 : 18 ≤ ix.size := h18Iff.mp hc
+         have hEpEq : st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 10) =
+             byteArrayReadU64 ix 10 := hS ▸ serializeTx_ix_u64 c ms sg ix pid hB (by omega)
+         have hA := args_block_readback st0₉ args
+           (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) freshCtx
+           (st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 2))
+           (st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 10))
+           (st0.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1)) hArgsNoWrap
+         simp only [h18, ↓reduceIte]
+         exact ⟨hA.1, hA.2.1, hA.2.2.1.trans hEpEq, hA.2.2.2.trans hSlot9⟩)
+      | (have hN18 : ¬ 18 ≤ ix.size := fun h => hc (h18Iff.mpr h)
+         have hA := args_block_readback st0₉ args
+           (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1)) freshCtx
+           (st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 2))
+           0 (st0.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1)) hArgsNoWrap
+         simp only [hN18, ↓reduceIte]
+         exact ⟨hA.1, hA.2.1, hA.2.2.1, hA.2.2.2.trans hSlot9⟩)
+    have hEpLe : (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0) ≤ MAX_PRICE := by
+      first
+      | (have h18 : 18 ≤ ix.size := h18Iff.mp hc
+         have hEpEq : st0.readU64 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 10) =
+             byteArrayReadU64 ix 10 := hS ▸ serializeTx_ix_u64 c ms sg ix pid hB (by omega)
+         simp only [h18, ↓reduceIte]
+         exact hEpEq ▸ hreq_1)
+      | (have hN18 : ¬ 18 ≤ ix.size := fun h => hc (h18Iff.mpr h)
+         simp only [hN18, ↓reduceIte]
+         decide)
+    obtain ⟨hMdLe, hQtyP, hGuards, hFr, hTr⟩ :=
+      fin (fun x hx => hframe.mem x fun h => absurd (h.elim (fun lt => by omega) (by
       intro h2
       revert x
       foot_sub [UInt64.toNat_sub _ mktArr, UInt64.toNat_sub _ freshCtx, UInt64.toNat_sub _ args]))
-      (Nat.not_lt.mpr hx)) hstack.2 (by omega) (by with_reducible first | exact .inl hH | exact .inr hH)
+      (Nat.not_lt.mpr hx)) hstack.2 (by omega) hRb.2.2.2
+      (hRb.1.trans hModeSt)
+      (hRb.2.1.trans hQtySt)
+      hRb.2.2.1
+      (by
+        with_reducible first
+        | exact .inl hH
+        | exact .inr ⟨hModeSt ▸ hc_2, hH⟩
+        | exact .inr ⟨hModeSt ▸ hc_1, hH⟩)
     exact ⟨b, d, m, pL, pS, hIx10, hNe24,
       fun i hi => nd i (sel i hi).1 (sel i hi).2,
       fun i hi => wr i (sel i hi).1 (sel i hi).2,
       vpL, vpS, hd, sd, hm, sm, hpL, spL, hpS, spS,
-      hMktDex, hPLDex, hPSDex, hPLOwn, hSigL, hPSAuth.1, hPSAuth.2, hFr, hTr⟩
+      hMktDex, hPLDex, hPSDex, hPLOwn, hSigL, hPSAuth.1, hPSAuth.2,
+      hMdLe, hQtyP, hEpLe, hGuards, hFr, hTr⟩
 
 theorem tradeAuthSolvencyAndFrame_proved : TradeAuthSolvencyAndFrame := by
   intro c pid ms sg ix S hLive hPos hOp hOk
@@ -581,9 +779,9 @@ theorem tradeAuthSolvencyAndFrame_proved : TradeAuthSolvencyAndFrame := by
   have hH : handleTrade ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid defaultCpiHandler) = .ok () sPost := by
     have hR := dispatch_route_op_cpi (pid := pid) (hCpi := defaultCpiHandler) S hPos
     rw [hOp] at hR
-    exact hR.symm.trans hRun
+    exact handleTradeDsl_ok_imp_old S rfl (hR.symm.trans hRun)
   obtain ⟨b, d, m, pL, pS, hIx10, hNe24, nd, wr, vpL, vpS, hd, sd, hm, sm, hpL, spL, hpS, spS,
-    hMDex, hPLDex, hPSDex, hPLOwn, hSigL, hPSOwn, hSigS, hFrame, hTr⟩ :=
+    hMDex, hPLDex, hPSDex, hPLOwn, hSigL, hPSOwn, hSigS, hMdLe, hQtyP, hEpLe, hGuards, hFrame, hTr⟩ :=
     trade_extract S hH
   have hLen : 6 ≤ ms.length := b.hLen
   rcases ms with _ | ⟨dex, _ | ⟨mkt, _ | ⟨pflL, _ | ⟨ownerL, _ | ⟨pflS, _ | ⟨ownerS, rest⟩⟩⟩⟩⟩⟩
@@ -648,15 +846,40 @@ theorem tradeAuthSolvencyAndFrame_proved : TradeAuthSolvencyAndFrame := by
   have hPSId2 : (PortfolioHeader.readBytes pS'.data).dex = (PortfolioHeader.readBytes pS.data).dex := by
     rw [hPSPost, hPSPre]
     exact congrArg Prod.snd hPpS.id
-  refine ⟨dex, mkt, pflL, ownerL, pflS, ownerS, rest, d', m', pL', pS', rfl,
+  have hPLSync : pflTotalsExact (c.acctOrEmpty pflL.key).data → pflTotalsExact pL'.data := by
+    intro hEx
+    rw [hPL0, pflTotalsExact_iff_pflExact] at hEx
+    rw [pflTotalsExact_iff_pflExact, hPLPost]
+    have hPreEx : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 2))
+        (legs b.sPre (b.dataPtr 2)) := by
+      rw [← hPLPre]
+      exact pflExact_congr (fun j hj => (readLegBytes_eq_read_pre b (nd 2 (by decide)) vpL hpL spL j hj).symm) hEx
+    exact pflExact_congr (fun j hj => readLegBytes_eq_read_post b rb2 hpL spL j hj) (hPpL.locks hPreEx)
+  have hPSSync : pflTotalsExact (c.acctOrEmpty pflS.key).data → pflTotalsExact pS'.data := by
+    intro hEx
+    rw [hPS0, pflTotalsExact_iff_pflExact] at hEx
+    rw [pflTotalsExact_iff_pflExact, hPSPost]
+    have hPreEx : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 4))
+        (legs b.sPre (b.dataPtr 4)) := by
+      rw [← hPSPre]
+      exact pflExact_congr (fun j hj => (readLegBytes_eq_read_pre b (nd 4 (by decide)) vpS hpS spS j hj).symm) hEx
+    exact pflExact_congr (fun j hj => readLegBytes_eq_read_post b rb4 hpS spS j hj) (hPpS.locks hPreEx)
+  have hGuardsPost : byteArrayRead ix 1 = 0 →
+      tradeOpenGuards c.slot (Market.readBytes (c.acctOrEmpty mkt.key).data)
+        (if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0)
+        (PortfolioHeader.readBytes pL'.data) (PortfolioHeader.readBytes pS'.data) := by
+    intro hm0
+    rw [hM0, hPLPost, hPSPost]
+    exact hGuards hm0
+  exact ⟨dex, mkt, pflL, ownerL, pflS, ownerS, rest, d', m', pL', pS', rfl,
     hIx10, hNe24, hM0 ▸ hMDex, hPL0 ▸ hPLDex, hPS0 ▸ hPSDex,
     hPL0 ▸ hPLOwn, hSigL, hPS0 ▸ hPSOwn, hSigS,
+    hMdLe, hQtyP, hEpLe,
     hExec ▸ rb0.lookup, hExec ▸ rb1.lookup, hExec ▸ rb2.lookup, hExec ▸ rb4.lookup,
-    hD0 ▸ dm_to_dexIdentFrozen hDmBytes,
-    hD0 ▸ hSol.1, hD0 ▸ hSol.2,
-    hM0 ▸ dm_to_mktRulesFrozen hDmBytes,
-    hPL0 ▸ hPLId1, hPL0 ▸ hPLId2, hPS0 ▸ hPSId1, hPS0 ▸ hPSId2,
-    fun hEx => ?_, fun hEx => ?_,
+    ⟨hD0 ▸ dm_to_dexIdentFrozen hDmBytes, hD0 ▸ hSol.1, hD0 ▸ hSol.2, hM0 ▸ dm_to_mktRulesFrozen hDmBytes⟩,
+    ⟨hPL0 ▸ hPLId1, hPL0 ▸ hPLId2, hPLSync⟩,
+    ⟨hPS0 ▸ hPSId1, hPS0 ▸ hPSId2, hPSSync⟩,
+    hGuardsPost,
     fun k h0 h1 h2 h4 => hExec ▸ commitTx_eq_of_inDirtyDataSlots b hLive hFrame fun i _ hki => by
       rcases i with ⟨_ | _ | _ | _ | _ | _ | j, hj⟩
       · exact absurd hki.symm h0
@@ -666,20 +889,6 @@ theorem tradeAuthSolvencyAndFrame_proved : TradeAuthSolvencyAndFrame := by
       · exact absurd hki.symm h4
       · simp
       · omega⟩
-  · rw [hPL0, pflTotalsExact_iff_pflExact] at hEx
-    rw [pflTotalsExact_iff_pflExact, hPLPost]
-    have hPreEx : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 2))
-        (legs b.sPre (b.dataPtr 2)) := by
-      rw [← hPLPre]
-      exact pflExact_congr (fun j hj => (readLegBytes_eq_read_pre b (nd 2 (by decide)) vpL hpL spL j hj).symm) hEx
-    exact pflExact_congr (fun j hj => readLegBytes_eq_read_post b rb2 hpL spL j hj) (hPpL.locks hPreEx)
-  · rw [hPS0, pflTotalsExact_iff_pflExact] at hEx
-    rw [pflTotalsExact_iff_pflExact, hPSPost]
-    have hPreEx : PflExact (PortfolioHeader.read b.sPre (b.dataPtr 4))
-        (legs b.sPre (b.dataPtr 4)) := by
-      rw [← hPSPre]
-      exact pflExact_congr (fun j hj => (readLegBytes_eq_read_pre b (nd 4 (by decide)) vpS hpS spS j hj).symm) hEx
-    exact pflExact_congr (fun j hj => readLegBytes_eq_read_post b rb4 hpS spS j hj) (hPpS.locks hPreEx)
 
 theorem tradeRejectsUnsignedOrAliased_proved : TradeRejectsUnsignedOrAliased := by
   intro c pid dex mkt pflL ownerL pflS ownerS rest sg ix ms S hPos hOp hBad
@@ -687,12 +896,20 @@ theorem tradeRejectsUnsignedOrAliased_proved : TradeRejectsUnsignedOrAliased := 
   have hH : handleTrade ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost := by
     have hR := dispatch_route_op_cpi (pid := pid) (hCpi := defaultCpiHandler) S hPos
     rw [hOp] at hR
-    exact hR.symm.trans hRun
-  obtain ⟨b, hSigL, hSigS, _, hNe⟩ := handleTrade_spec S hH
-  rcases hBad with hNoL | hNoS | hEq
-  · exact hNoL hSigL
-  · exact hNoS hSigS
-  · exact hNe hEq
+    exact handleTradeDsl_ok_imp_old S rfl (hR.symm.trans hRun)
+  rcases hBad with hNoL | hNoS | hEq | ⟨h18, hGt⟩
+  · obtain ⟨_, hSigL, _, _, _⟩ := handleTrade_spec S hH
+    exact hNoL hSigL
+  · obtain ⟨_, _, hSigS, _, _⟩ := handleTrade_spec S hH
+    exact hNoS hSigS
+  · obtain ⟨_, _, _, _, hNe⟩ := handleTrade_spec S hH
+    exact hNe hEq
+  · obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hEpLe, _, _, _⟩ :=
+      trade_extract S hH
+    simp only [h18, ↓reduceIte] at hEpLe
+    have h1 := UInt64.le_iff_toNat_le.mp hEpLe
+    have h2 := UInt64.lt_iff_toNat_lt.mp hGt
+    omega
 
 
 /-! ### 4. Concrete Outer-Existential Non-Vacuity Witnesses (Ops 10 & 11) -/
@@ -766,10 +983,9 @@ theorem refreshLegSafetyAndFrameNV_proved : RefreshLegSafetyAndFrameNV := by
     unfold runCore executeChainTxn
     dsimp only
     rw [hRun]
-  obtain ⟨_, _, _, _, d', m', p', hMs, _, _, _, _, _, _, hd', hm', hp', _, hSum, hSolImp, hFrz,
-      _, _, hPflImp, _⟩ :=
+  obtain ⟨_, _, _, _, d', m', p', hMs, _, _, _, _, _, _, _, hd', hm', hp', hBook, hPflBook, _, _⟩ :=
     refreshLegSafetyAndFrame_proved wLiveSolvent pid (refreshLegMetas dex mkt pfl) [] refreshLegIx
-      hS hLive (by decide) rfl hOk
+      hS.bounds hLive (by decide) rfl hOk
   simp only [refreshLegMetas, List.cons.injEq] at hMs
   rcases hMs with ⟨rfl, rfl, rfl, rfl⟩
   have hD0 : wLiveSolvent.accts dex = some wDexSolvent := rfl
@@ -797,17 +1013,15 @@ theorem refreshLegSafetyAndFrameNV_proved : RefreshLegSafetyAndFrameNV := by
   have hD0Empty : wLiveSolvent.acctOrEmpty dex = wDexSolvent := rfl
   have hM0Empty : wLiveSolvent.acctOrEmpty mkt = Percolator.Verify.PromiseCoreCranksFwd.wMkt 0 := rfl
   have hP0Empty : wLiveSolvent.acctOrEmpty pfl = Percolator.Verify.PromiseCoreCranksFwd.wPfl 1 1 0 := rfl
-  rw [hD0Empty] at hSum hSolImp
-  rw [hM0Empty] at hFrz
-  rw [hP0Empty] at hPflImp
+  rw [hD0Empty, hM0Empty] at hBook
+  rw [hP0Empty] at hPflBook
   exact ⟨wLiveSolvent, pid, dex, mkt, pfl,
     wDexSolvent,
     Percolator.Verify.PromiseCoreCranksFwd.wMkt 0,
     Percolator.Verify.PromiseCoreCranksFwd.wPfl 1 1 0,
-    d', m', p', hS, hLive, by decide, rfl, hD0, hM0, hP0,
+    d', m', p', hS.bounds, hLive, by decide, rfl, hD0, hM0, hP0,
     wLiveSolvent_dexSolvent, wLiveSolvent_pflTotalsExact, by decide +kernel,
-    hOk, hd', hm', hp', hSlot',
-    hSolImp wLiveSolvent_dexSolvent, hPflImp wLiveSolvent_pflTotalsExact, hSum, hFrz⟩
+    hOk, hd', hm', hp', hSlot', hBook, hPflBook.2.2 wLiveSolvent_pflTotalsExact⟩
 
 theorem refreshLegRejectsResolvedNV_proved : RefreshLegRejectsResolvedNV := by
   let dex : Pubkey := wk 10
@@ -818,7 +1032,7 @@ theorem refreshLegRejectsResolvedNV_proved : RefreshLegRejectsResolvedNV := by
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
   have hRej := refreshLegRejectsResolved_proved wLiveSolvent pid
     ⟨dex, true⟩ ⟨mkt, true⟩ ⟨pfl, true⟩ [] [] (refreshLegFlagIx 1)
-    hSBad (by decide) rfl (.inr ⟨by decide, by decide, by decide⟩)
+    hSBad.bounds (by decide) rfl (.inr ⟨by decide, by decide, by decide⟩)
   have hSGood : LocalTxSetup wLiveSolvent (refreshLegMetas dex mkt pfl) [] refreshLegIx pid :=
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
   have hFunded : ExitViewAuto.Funded wLiveSolvent (crankMetas dex mkt pfl) := by
@@ -832,7 +1046,7 @@ theorem refreshLegRejectsResolvedNV_proved : RefreshLegRejectsResolvedNV := by
   have hGood : coreOk wLiveSolvent pid (refreshLegMetas dex mkt pfl) [] refreshLegIx = true :=
     coreOk_true_iff.mpr ⟨t, hExit.run⟩
   exact ⟨wLiveSolvent, pid, dex, mkt, pfl, wDexSolvent, Percolator.Verify.PromiseCoreCranksFwd.wMkt 0,
-    hSBad, by decide, rfl, rfl, wLiveSolvent_dexSolvent, rfl, by decide +kernel, hRej.1, hRej.2, hGood⟩
+    hSBad.bounds, by decide, rfl, rfl, wLiveSolvent_dexSolvent, rfl, by decide +kernel, hRej.1, hRej.2, hGood⟩
 
 theorem tradeAuthSolvencyAndFrameNV_proved : TradeAuthSolvencyAndFrameNV := by
   let dex : Pubkey := wk 10
@@ -860,8 +1074,8 @@ theorem tradeAuthSolvencyAndFrameNV_proved : TradeAuthSolvencyAndFrameNV := by
     unfold runCore executeChainTxn
     dsimp only
     rw [hRun]
-  obtain ⟨_, _, _, _, _, _, _, d', m', pL', pS', hMs, _, _, _, _, _, _, _, _, _,
-    hd', hm', hpL', hpS', _, hSum, _, hFrz, _, _, _, _, _, _, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, _, d', m', pL', pS', hMs, _, _, _, _, _, _, _, _, _, _, _, _,
+    hd', hm', hpL', hpS', hBook, _, _, _, _⟩ :=
     tradeAuthSolvencyAndFrame_proved c pid (tradeMetas dex mkt pflL ownerL pflS ownerS) [ownerL, ownerS] ix
       hS.bounds hLive (by decide) rfl hOk
   simp only [tradeMetas, List.cons.injEq] at hMs
@@ -873,17 +1087,16 @@ theorem tradeAuthSolvencyAndFrameNV_proved : TradeAuthSolvencyAndFrameNV := by
   have hPS0 : c.accts pflS = some (Percolator.Verify.PromiseCoreKernelFwd.wPfl 14 15 2 1) := rfl
   have hD0Empty : c.acctOrEmpty dex = Percolator.Verify.PromiseCoreKernelFwd.wDex := rfl
   have hM0Empty : c.acctOrEmpty mkt = Percolator.Verify.PromiseCoreKernelFwd.wMkt := rfl
-  rw [hD0Empty] at hSum
-  rw [hM0Empty] at hFrz
+  rw [hD0Empty, hM0Empty] at hBook
   exact ⟨c, pid, dex, mkt, pflL, ownerL, pflS, ownerS, ix,
     Percolator.Verify.PromiseCoreKernelFwd.wDex,
     Percolator.Verify.PromiseCoreKernelFwd.wMkt,
     Percolator.Verify.PromiseCoreKernelFwd.wPfl 12 13 1 2,
     Percolator.Verify.PromiseCoreKernelFwd.wPfl 14 15 2 1,
     d', m', pL', pS',
-    hS, hLive, by decide, rfl, hD0, hM0, hPL0, hPS0,
+    hS.bounds, hLive, by decide, rfl, hD0, hM0, hPL0, hPS0,
     by decide +kernel, by decide +kernel,
-    hOk, hd', hm', hpL', hpS', hmEq ▸ hOi', hmEq ▸ hLegs', hSum, hFrz⟩
+    hOk, hd', hm', hpL', hpS', hmEq ▸ hOi', hmEq ▸ hLegs', hBook⟩
 
 theorem tradeRejectsUnsignedOrAliasedNV_proved : TradeRejectsUnsignedOrAliasedNV := by
   let dex : Pubkey := wk 10
@@ -906,7 +1119,7 @@ theorem tradeRejectsUnsignedOrAliasedNV_proved : TradeRejectsUnsignedOrAliasedNV
   have hGood : coreOk c pid (tradeMetas dex mkt pflL ownerL pflS ownerS) [ownerL, ownerS] ix = true :=
     coreOk_true_iff.mpr ⟨t, hRun⟩
   exact ⟨c, pid, dex, mkt, pflL, ownerL, pflS, ownerS, ix,
-    hSBad, by decide, rfl, hNotMem, hRej.1, hRej.2, hGood⟩
+    hSBad.bounds, by decide, rfl, hNotMem, hRej.1, hRej.2, hGood⟩
 
 
 end Percolator.Core.Proofs

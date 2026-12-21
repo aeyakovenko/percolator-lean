@@ -2,6 +2,7 @@ import Percolator.Core.Impl.Core
 import Percolator.Core.Impl.Withdraw
 import Percolator.Core.Impl.Cash
 import Percolator.Core.Impl.VaultPayoutsDsl
+import Percolator.Core.Impl.TradeDsl
 import Percolator.Core.Audit.Core
 import Percolator.Core.Audit.Withdraw
 import Percolator.Core.Audit.Cash

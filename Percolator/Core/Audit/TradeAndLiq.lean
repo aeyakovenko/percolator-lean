@@ -7,8 +7,8 @@ import Percolator.Layout
 
 User-facing promises directly over REAL compiled `Percolator.Core.dispatch`
 (`executeChainTxn c pid Percolator.Core.dispatch ms sg ix`) for:
-- Op 10 (`IxOp.refreshLeg`, `TradeAndLiqOps.handleRefreshLeg`),
-- Op 11 (`IxOp.trade`, `TradeAndLiqOps.handleTrade`),
+- Op 10 (`IxOp.refreshLeg`, `Impl.handleRefreshLegDsl`),
+- Op 11 (`IxOp.trade`, `Impl.handleTradeDsl`),
 - Op 23 (`IxOp.tradeWithMatcher`, `TradeAndLiqOps.handleTradeWithMatcher`),
 
 plus one strong concrete outer-existential (`∃`) non-vacuity witness per promise.
@@ -102,38 +102,62 @@ def tradeWithMatcherSingleIx (mode takerIsLong : UInt8) (maxQty limitPrice : UIn
   ⟨⟨[IxOp.tradeWithMatcher, 1, mode, takerIsLong] ++
     u64ToLeBytes maxQty ++ u64ToLeBytes limitPrice⟩⟩
 
-/-! ### Op 10 (`RefreshLeg`): Permissionless Single-Leg Refresh Safety, Margin Sync & Frame -/
+/-- Combined DEX + market accounting and rule preservation (`5`-bucket conservation,
+    `dexSolvent` preservation, frozen DEX identity/vault, and frozen market rules). -/
+def dexMktBookOk (d0 d1 : Dex) (m0 m1 : Market) : Prop :=
+  dexIdentFrozen d0 d1 ∧ dexBucketSum d1 = dexBucketSum d0 ∧
+  (dexSolvent d0 → dexSolvent d1) ∧ mktRulesFrozen m0 m1
+
+/-- Combined portfolio identity and exact 8-leg margin-total synchronization. -/
+def pflBookOk (b0 b1 : ByteArray) : Prop :=
+  let h0 := PortfolioHeader.readBytes b0
+  let h1 := PortfolioHeader.readBytes b1
+  h1.magic = h0.magic ∧ h1.dex = h0.dex ∧ (pflTotalsExact b0 → pflTotalsExact b1)
+
+/-- Mode-0 open/increase trade invariants: active market, fresh oracle, `execPrice` spread clamp
+    within `imBps - mmBps`, and post-trade initial-margin coverage on both counterparties. -/
+def tradeOpenGuards (slot : UInt64) (m0 : Market) (execPrice : UInt64) (pL1 pS1 : PortfolioHeader) :
+    Prop :=
+  m0.status = STATUS_ACTIVE ∧
+  slot.toNat - m0.lastOracleSlot.toNat ≤ m0.maxStaleness.toNat ∧
+  (execPrice = 0 ∨
+    (let diff := if execPrice > m0.markPrice then execPrice - m0.markPrice else m0.markPrice - execPrice
+     diff.toNat ≤ m0.markPrice.toNat * (m0.imBps - m0.mmBps).toNat / BPS_DEN.toNat)) ∧
+  pL1.totalIm.toNat ≤ pL1.capital.toNat + pL1.totalLockedMm.toNat ∧
+  pS1.totalIm.toNat ≤ pS1.capital.toNat + pS1.totalLockedMm.toNat
+
+/-! ### Op 10 (`RefreshLeg`): Permissionless Single-Leg Refresh, Bankrupt Probe & Frame -/
 
 /-- Any passing Op 10 (`IxOp.refreshLeg`) on REAL `Percolator.Core.dispatch` validates writable
-    `(dex, mkt, pfl)` linkage and non-resolved market status, preserves all 5 DEX accounting buckets
-    (hence `dexSolvent`), freezes DEX identity/vault balance and all market rules, keeps portfolio
-    header identity and exact leg-sum margin totals (`pflTotalsExact`), and leaves every account
-    outside `{dex, mkt, pfl}` untouched. -/
+    `(dex, mkt, pfl)` linkage and non-resolved market status, accepts only `optFlag ∈ {0, 2}`,
+    enforces exact DEX/market/portfolio books (`dexMktBookOk`, `pflBookOk`), keeps `(dex, mkt)`
+    bit-for-bit untouched while stamping `(bankruptMark = 1, lastRefreshSlot = c.slot)` on the
+    `optFlag = 2` (`probeBankrupt`) branch, and leaves every account outside `{dex, mkt, pfl}`
+    untouched. -/
 def RefreshLegSafetyAndFrame : Prop :=
   ∀ c pid ms sg ix,
-    LocalTxSetup c ms sg ix pid → Live c ms →
+    AgaveTxBounds c ms sg ix → Live c ms →
     0 < ix.size → byteArrayRead ix 0 = IxOp.refreshLeg →
     coreOk c pid ms sg ix = true →
     ∃ dex mkt pfl rest d' m' p',
       ms = dex :: mkt :: pfl :: rest ∧
-      metaIsWritable ms dex.key = true ∧
-      metaIsWritable ms mkt.key = true ∧
+      metaIsWritable ms dex.key = true ∧ metaIsWritable ms mkt.key = true ∧
       metaIsWritable ms pfl.key = true ∧
       let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
       let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
       let p0 := PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data
       m0.dex = dex.key ∧ p0.dex = dex.key ∧
       (m0.status = STATUS_ACTIVE ∨ m0.status = STATUS_WINDDOWN) ∧
+      (2 ≤ ix.size → byteArrayRead ix 1 = 0 ∨ byteArrayRead ix 1 = 2) ∧
       (runCore c pid ms sg ix).accts dex.key = some d' ∧
       (runCore c pid ms sg ix).accts mkt.key = some m' ∧
       (runCore c pid ms sg ix).accts pfl.key = some p' ∧
-      dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
-      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
-      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
-      mktRulesFrozen m0 (Market.readBytes m'.data) ∧
-      (PortfolioHeader.readBytes p'.data).magic = p0.magic ∧
-      (PortfolioHeader.readBytes p'.data).dex = p0.dex ∧
-      (pflTotalsExact (c.acctOrEmpty pfl.key).data → pflTotalsExact p'.data) ∧
+      dexMktBookOk d0 (Dex.readBytes d'.data) m0 (Market.readBytes m'.data) ∧
+      pflBookOk (c.acctOrEmpty pfl.key).data p'.data ∧
+      (2 ≤ ix.size → byteArrayRead ix 1 = 2 →
+        d'.data = (c.acctOrEmpty dex.key).data ∧ m'.data = (c.acctOrEmpty mkt.key).data ∧
+        ∃ j, j < MAX_LEGS.toNat ∧
+          (legAt p'.data j).bankruptMark = 1 ∧ (legAt p'.data j).lastRefreshSlot = c.slot) ∧
       (∀ k, k ≠ dex.key → k ≠ mkt.key → k ≠ pfl.key →
         (runCore c pid ms sg ix).accts k = c.accts k)
 
@@ -142,20 +166,20 @@ def RefreshLegSafetyAndFrame : Prop :=
 def RefreshLegRejectsResolved : Prop :=
   ∀ c pid dex mkt pfl rest sg ix,
     let ms := dex :: mkt :: pfl :: rest
-    LocalTxSetup c ms sg ix pid →
+    AgaveTxBounds c ms sg ix →
     0 < ix.size → byteArrayRead ix 0 = IxOp.refreshLeg →
     ((Market.readBytes (c.acctOrEmpty mkt.key).data).status = STATUS_RESOLVED ∨
       (2 ≤ ix.size ∧ byteArrayRead ix 1 ≠ 0 ∧ byteArrayRead ix 1 ≠ 2)) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-/-! ### Op 11 (`Trade`): Bilateral Owner Auth, Solvency, Frozen Rules & Frame -/
+/-! ### Op 11 (`Trade`): Bilateral Auth, Spread Clamp, Oracle Freshness, Post-Trade IM & Frame -/
 
 /-- Any passing Op 11 (`IxOp.trade`) on REAL `Percolator.Core.dispatch` enforces `10 ≤ ix.size`,
     distinct portfolios (`pflL.key ≠ pflS.key`), both owners signing (`ownerL ∈ sg ∧ ownerS ∈ sg`),
-    DEX linkage across `(mkt, pflL, pflS)`, 5-bucket conservation (`dexSolvent`), frozen DEX
-    identity/vault balance, frozen market rules, portfolio header identity and exact margin-total
-    synchronization on both counterparties, and exact non-interference outside
-    `{dex, mkt, pflL, pflS}`. -/
+    DEX linkage across `(mkt, pflL, pflS)`, `mode ≤ 4`, `0 < qty`, `execPrice ≤ MAX_PRICE`,
+    `tradeOpenGuards` on `mode = 0` (active market, oracle freshness, `execPrice` spread clamp,
+    post-trade IM on both portfolios), exact DEX/market/portfolio books (`dexMktBookOk`,
+    `pflBookOk`), and exact non-interference outside `{dex, mkt, pflL, pflS}`. -/
 def TradeAuthSolvencyAndFrame : Prop :=
   ∀ c pid ms sg ix,
     AgaveTxBounds c ms sg ix → Live c ms →
@@ -167,35 +191,34 @@ def TradeAuthSolvencyAndFrame : Prop :=
       let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
       let pL0 := PortfolioHeader.readBytes (c.acctOrEmpty pflL.key).data
       let pS0 := PortfolioHeader.readBytes (c.acctOrEmpty pflS.key).data
+      let execPrice := if 18 ≤ ix.size then byteArrayReadU64 ix 10 else 0
       10 ≤ ix.size ∧ pflL.key ≠ pflS.key ∧
       m0.dex = dex.key ∧ pL0.dex = dex.key ∧ pS0.dex = dex.key ∧
       pL0.owner = ownerL.key ∧ ownerL.key ∈ sg ∧
       pS0.owner = ownerS.key ∧ ownerS.key ∈ sg ∧
+      byteArrayRead ix 1 ≤ 4 ∧ 0 < byteArrayReadU64 ix 2 ∧ execPrice ≤ MAX_PRICE ∧
       (runCore c pid ms sg ix).accts dex.key = some d' ∧
       (runCore c pid ms sg ix).accts mkt.key = some m' ∧
       (runCore c pid ms sg ix).accts pflL.key = some pL' ∧
       (runCore c pid ms sg ix).accts pflS.key = some pS' ∧
-      dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
-      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
-      (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
-      mktRulesFrozen m0 (Market.readBytes m'.data) ∧
-      (PortfolioHeader.readBytes pL'.data).magic = pL0.magic ∧
-      (PortfolioHeader.readBytes pL'.data).dex = pL0.dex ∧
-      (PortfolioHeader.readBytes pS'.data).magic = pS0.magic ∧
-      (PortfolioHeader.readBytes pS'.data).dex = pS0.dex ∧
-      (pflTotalsExact (c.acctOrEmpty pflL.key).data → pflTotalsExact pL'.data) ∧
-      (pflTotalsExact (c.acctOrEmpty pflS.key).data → pflTotalsExact pS'.data) ∧
+      dexMktBookOk d0 (Dex.readBytes d'.data) m0 (Market.readBytes m'.data) ∧
+      pflBookOk (c.acctOrEmpty pflL.key).data pL'.data ∧
+      pflBookOk (c.acctOrEmpty pflS.key).data pS'.data ∧
+      (byteArrayRead ix 1 = 0 →
+        tradeOpenGuards c.slot m0 execPrice
+          (PortfolioHeader.readBytes pL'.data) (PortfolioHeader.readBytes pS'.data)) ∧
       (∀ k, k ≠ dex.key → k ≠ mkt.key → k ≠ pflL.key → k ≠ pflS.key →
         (runCore c pid ms sg ix).accts k = c.accts k)
 
-/-- Op 11 (`IxOp.trade`) rejects calls missing either counterparty signature or aliasing
-    `pflL.key = pflS.key` without mutating any chain account. -/
+/-- Op 11 (`IxOp.trade`) rejects calls missing either counterparty signature, aliasing
+    `pflL.key = pflS.key`, or passing `execPrice > MAX_PRICE`, without mutating any account. -/
 def TradeRejectsUnsignedOrAliased : Prop :=
   ∀ c pid dex mkt pflL ownerL pflS ownerS rest sg ix,
     let ms := dex :: mkt :: pflL :: ownerL :: pflS :: ownerS :: rest
     AgaveTxBounds c ms sg ix →
     0 < ix.size → byteArrayRead ix 0 = IxOp.trade →
-    (ownerL.key ∉ sg ∨ ownerS.key ∉ sg ∨ pflL.key = pflS.key) →
+    (ownerL.key ∉ sg ∨ ownerS.key ∉ sg ∨ pflL.key = pflS.key ∨
+      (18 ≤ ix.size ∧ MAX_PRICE < byteArrayReadU64 ix 10)) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
 /-! ### Op 23 (`TradeWithMatcher`): Taker Auth, Matcher Pinning, Solvency, Frozen Rules & Frame -/
@@ -273,27 +296,25 @@ def RefreshLegSafetyAndFrameNV : Prop :=
   ∃ c pid dex mkt pfl d0 m0 p0 d' m' p',
     let ms := refreshLegMetas dex mkt pfl
     let ix := refreshLegIx
-    LocalTxSetup c ms [] ix pid ∧ Live c ms ∧
+    AgaveTxBounds c ms [] ix ∧ Live c ms ∧
     0 < ix.size ∧ byteArrayRead ix 0 = IxOp.refreshLeg ∧
     c.accts dex = some d0 ∧ c.accts mkt = some m0 ∧ c.accts pfl = some p0 ∧
-    dexSolvent (Dex.readBytes d0.data) ∧
-    pflTotalsExact p0.data ∧
+    dexSolvent (Dex.readBytes d0.data) ∧ pflTotalsExact p0.data ∧
     (legAt p0.data 0).lastRefreshSlot ≠ c.slot ∧
     coreOk c pid ms [] ix = true ∧
     (runCore c pid ms [] ix).accts dex = some d' ∧
     (runCore c pid ms [] ix).accts mkt = some m' ∧
     (runCore c pid ms [] ix).accts pfl = some p' ∧
     (legAt p'.data 0).lastRefreshSlot = c.slot ∧
-    dexSolvent (Dex.readBytes d'.data) ∧
-    pflTotalsExact p'.data ∧
-    dexBucketSum (Dex.readBytes d'.data) = dexBucketSum (Dex.readBytes d0.data) ∧
-    mktRulesFrozen (Market.readBytes m0.data) (Market.readBytes m'.data)
+    dexMktBookOk (Dex.readBytes d0.data) (Dex.readBytes d'.data)
+      (Market.readBytes m0.data) (Market.readBytes m'.data) ∧
+    pflTotalsExact p'.data
 
 def RefreshLegRejectsResolvedNV : Prop :=
   ∃ c pid dex mkt pfl d0 m0,
     let ms := refreshLegMetas dex mkt pfl
     let ix := refreshLegFlagIx 1
-    LocalTxSetup c ms [] ix pid ∧
+    AgaveTxBounds c ms [] ix ∧
     0 < ix.size ∧ byteArrayRead ix 0 = IxOp.refreshLeg ∧
     c.accts dex = some d0 ∧ dexSolvent (Dex.readBytes d0.data) ∧
     c.accts mkt = some m0 ∧ (Market.readBytes m0.data).status = STATUS_ACTIVE ∧
@@ -304,26 +325,24 @@ def TradeAuthSolvencyAndFrameNV : Prop :=
   ∃ c pid dex mkt pflL ownerL pflS ownerS ix d0 m0 pL0 pS0 d' m' pL' pS',
     let ms := tradeMetas dex mkt pflL ownerL pflS ownerS
     let sg := [ownerL, ownerS]
-    LocalTxSetup c ms sg ix pid ∧ Live c ms ∧
+    AgaveTxBounds c ms sg ix ∧ Live c ms ∧
     0 < ix.size ∧ byteArrayRead ix 0 = IxOp.trade ∧
     c.accts dex = some d0 ∧ c.accts mkt = some m0 ∧
     c.accts pflL = some pL0 ∧ c.accts pflS = some pS0 ∧
-    (Market.readBytes m0.data).oiLong = 2 ∧
-    (Market.readBytes m0.data).activeLegs = 3 ∧
+    (Market.readBytes m0.data).oiLong = 2 ∧ (Market.readBytes m0.data).activeLegs = 3 ∧
     coreOk c pid ms sg ix = true ∧
     (runCore c pid ms sg ix).accts dex = some d' ∧
     (runCore c pid ms sg ix).accts mkt = some m' ∧
     (runCore c pid ms sg ix).accts pflL = some pL' ∧
     (runCore c pid ms sg ix).accts pflS = some pS' ∧
-    (Market.readBytes m'.data).oiLong = 1 ∧
-    (Market.readBytes m'.data).activeLegs = 2 ∧
-    dexBucketSum (Dex.readBytes d'.data) = dexBucketSum (Dex.readBytes d0.data) ∧
-    mktRulesFrozen (Market.readBytes m0.data) (Market.readBytes m'.data)
+    (Market.readBytes m'.data).oiLong = 1 ∧ (Market.readBytes m'.data).activeLegs = 2 ∧
+    dexMktBookOk (Dex.readBytes d0.data) (Dex.readBytes d'.data)
+      (Market.readBytes m0.data) (Market.readBytes m'.data)
 
 def TradeRejectsUnsignedOrAliasedNV : Prop :=
   ∃ c pid dex mkt pflL ownerL pflS ownerS ix,
     let ms := tradeMetas dex mkt pflL ownerL pflS ownerS
-    LocalTxSetup c ms [ownerL] ix pid ∧
+    AgaveTxBounds c ms [ownerL] ix ∧
     0 < ix.size ∧ byteArrayRead ix 0 = IxOp.trade ∧
     ownerS ∉ [ownerL] ∧
     coreOk c pid ms [ownerL] ix = false ∧ (runCore c pid ms [ownerL] ix).accts = c.accts ∧

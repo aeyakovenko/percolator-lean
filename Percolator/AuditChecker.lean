@@ -77,21 +77,23 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.CommitLift
   , `LeanSVM.Verify.ConstructiveChainAuto
   , `LeanSVM.Verify.Cpi
+  , `LeanSVM.Verify.CpiInvokeAuto
   , `LeanSVM.Verify.DoStep
   , `LeanSVM.Verify.DslArith
-  , `LeanSVM.Verify.DslEvent
-  , `LeanSVM.Verify.DslLoop
-  , `LeanSVM.Verify.DslMultiWrite
   , `LeanSVM.Verify.DslBranch
   , `LeanSVM.Verify.DslCpiEffect
-  , `LeanSVM.Verify.DslLifecycle
+  , `LeanSVM.Verify.DslEvent
   , `LeanSVM.Verify.DslGenericEntry
   , `LeanSVM.Verify.DslLedger
+  , `LeanSVM.Verify.DslLifecycle
+  , `LeanSVM.Verify.DslLoop
+  , `LeanSVM.Verify.DslMultiWrite
   , `LeanSVM.Verify.DslTrailAndMatcher
   , `LeanSVM.Verify.HandlerContract
   , `LeanSVM.Verify.HandlerScaffolding
   , `LeanSVM.Verify.HandlerStore
   , `LeanSVM.Verify.Layout
+  , `LeanSVM.Verify.MathAuto
   , `LeanSVM.Verify.Memory
   , `LeanSVM.Verify.MessageLayer
   , `LeanSVM.Verify.Query
@@ -102,6 +104,7 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.Specs
   , `LeanSVM.Verify.TypedAccounts
   , `LeanSVM.Verify.TypedArray
+  , `LeanSVM.Verify.TypedArrayAuto
   , `LeanSVM.Verify.TypedArrayExt
   , `LeanSVM.Verify.TypedProgram
   , `LeanSVM.Verify.TypedStruct
