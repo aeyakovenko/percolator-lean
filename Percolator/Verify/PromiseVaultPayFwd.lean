@@ -11,6 +11,8 @@ import Percolator.Verify.PromiseCoreDebitFwd
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 import Percolator.Verify.PromiseInsBufWithdrawFwd
 import Percolator.Verify.PromiseVaultDelayedExitFwd
+import Percolator.Oracles.Audit.OracleAdapter
+import Percolator.Vault.CrossAudit
 
 /-!
 Unified `Query.CpiUpdate2` verification for `PercolatorVault` Op 3 (`WithdrawVault`, `#200`, `#203`,
@@ -58,6 +60,8 @@ open Percolator.Verify.PromiseInsBufWithdrawFwd (proRata stage stage_forward Reg
 open Percolator.Verify.PromiseCoreDebitFwd (coreCollatContract coreSplScope collat_invoke
   collat_linked_paid_exact collatStaged collatStaged_mem_other collatStaged_mem_pfl collatStaged_mem_dex)
 open Percolator.Verify.PromiseLinkedCoreCpi
+open Percolator.Oracles.Audit (pythScaleOk)
+export Percolator.Oracles.Audit (pythScaleOk)
 open Percolator.Verify.PromiseVaultDelayedExitFwd
 open Percolator.Verify.PromiseDelayedExitFwdKit (live_of_data_pos bind_same_first)
 open Percolator.Verify.PromiseDelayedExitFwdKit
@@ -1363,96 +1367,21 @@ private theorem writeU64_readU64_disj {s : SvmState} {p q : Ptr} {v : UInt64}
       have := hx.2
       omega)
 
-/-- Pure E6 price/confidence scaling predicate matching `OracleAdapter.parseOracleFeed` for Pyth V2
-    across every accepted `i32` exponent (`-18 ≤ expo ≤ 6`, including live r16 `expo = -8` and
-    `expo = 0`) (`#246`). -/
-def pythScaleOk (rawPrice rawConf : UInt64) (rawExpo : UInt32) (feedP feedC : UInt64) : Prop :=
-  if (rawExpo &&& 0x80000000) != 0 then
-    let negExp := (0 - rawExpo).toUInt64
-    negExp ≤ 18 ∧
-    (if negExp == 6 then
-      feedP = rawPrice ∧ feedC = rawConf
-    else if negExp > 6 then
-      let div := OracleAdapter.pow10Loop 1 (negExp - 6)
-      feedP = rawPrice / div ∧
-      feedC = rawConf / div + (if rawConf % div != 0 then 1 else 0)
-    else
-      let mult := OracleAdapter.pow10Loop 1 (6 - negExp)
-      feedP = rawPrice * mult ∧ feedP / mult = rawPrice ∧
-      feedC = rawConf * mult ∧ feedC / mult = rawConf) ∧
-    0 < feedP ∧ feedP ≤ MAX_PRICE
-  else
-    let posExp := rawExpo.toUInt64
-    let mult := OracleAdapter.pow10Loop 1 (posExp + 6)
-    posExp ≤ 6 ∧
-    feedP = rawPrice * mult ∧ feedC = rawConf * mult ∧
-    feedP / mult = rawPrice ∧ 0 < feedP ∧ feedP ≤ MAX_PRICE ∧
-    (rawConf = 0 ∨ feedC / mult = rawConf)
-
 /-- Pre-state spot-alignment condition for trailing market `k` (`wm[11 + k]`) and its live feed
-    (`wm[12 + m + k]`) in an open `WithdrawVault` (`totalIm ≠ 0`, `wm.length = 12 + 2 * m`).
-    Covers winddown/resolved markets and live `STATUS_ACTIVE` markets aligned with any fresh
-    Pyth V2 feed (`-18 ≤ expo ≤ 6`, including live r16 `expo = -8` and `expo = 0`, with either
-    unpinned or feed-id-pinned `flags &&& 1 = 1`) within `maxConfBps` (`#244`, `#246`). -/
-def MarketSpotReady (c : Chain) (wm : List TxAccMeta) (m : Nat) (_hLenM : 11 + m ≤ wm.length)
+    (`wm[12 + m + k]`) in an open `WithdrawVault` (`totalIm ≠ 0`, `wm.length = 12 + 2 * m`),
+    extending canonical `AuditMarketSpotReady` with strict prefix-vs-feed key freshness (`#244`). -/
+def MarketSpotReady (c : Chain) (wm : List TxAccMeta) (m : Nat) (hLenM : 11 + m ≤ wm.length)
     (hLenEq : wm.length = 12 + 2 * m) (k : Fin m) : Prop :=
-  let vault := c.acctOrEmpty (wm[0]'(by omega)).key
-  let mkt := c.acctOrEmpty (wm[11 + k.val]'(by omega)).key
-  let M := Market.readBytes mkt.data
-  mkt.owner = (wm[10]'(by omega)).key ∧
-  mkt.data.size = MktOff.size.toNat ∧
-  M.magic = MAGIC_MARKET ∧
-  M.dex = byteArrayReadPubkey vault.data PvOff.dex.toNat ∧
-  (M.status = STATUS_WINDDOWN ∨ M.status = STATUS_RESOLVED ∨
-    (M.status = STATUS_ACTIVE ∧
-     (∀ j (hj : j < 12 + m + k.val), (wm[j]'(by
-       have := k.isLt
-       omega)).key ≠
-       (wm[12 + m + k.val]'(by
-         have := k.isLt
-         omega)).key) ∧
-     let amm := c.acctOrEmpty (wm[11 + m]'(by
-       have := k.isLt
-       omega)).key
-     let feed := c.acctOrEmpty (wm[12 + m + k.val]'(by
-       have := k.isLt
-       omega)).key
-     let nAllowed := (byteArrayRead amm.data OracleAmmMatcher.AmmOff.allowedCount.toNat).toUInt64
-     1 ≤ nAllowed ∧ nAllowed ≤ MAX_LEGS ∧
-     ∃ sIdx : Fin nAllowed.toNat,
-       byteArrayReadU64 amm.data (OracleAmmMatcher.AmmOff.allowedMarkets.toNat + sIdx.val * 8) = M.marketId ∧
-       (∀ j < sIdx.val,
-         byteArrayReadU64 amm.data (OracleAmmMatcher.AmmOff.allowedMarkets.toNat + j * 8) ≠ M.marketId) ∧
-       let sOff := OracleAmmMatcher.AmmOff.slotsBase.toNat + sIdx.val * OracleAmmMatcher.AmmOff.slotStride.toNat
-       let maxAge := byteArrayReadU64 amm.data (sOff + OracleAmmMatcher.AmmSlotOff.maxFeedAge.toNat)
-       let maxConfBps := byteArrayReadU64 amm.data (sOff + OracleAmmMatcher.AmmSlotOff.maxConfBps.toNat)
-       let rawPrice := byteArrayReadU64 feed.data OracleAdapter.PythOff.price.toNat
-       let rawConf := byteArrayReadU64 feed.data OracleAdapter.PythOff.conf.toNat
-       let rawExpo := byteArrayReadU32 feed.data OracleAdapter.PythOff.expo.toNat
-       let pubTime := byteArrayReadU64 feed.data OracleAdapter.PythOff.publishTime.toNat
-       let postSlot := byteArrayReadU64 feed.data OracleAdapter.PythOff.postedSlot.toNat
-       byteArrayRead amm.data (sOff + OracleAmmMatcher.AmmSlotOff.feedType.toNat) = OracleAdapter.FEED_PYTH_V2 ∧
-       ((byteArrayRead amm.data (sOff + OracleAmmMatcher.AmmSlotOff.flags.toNat) &&& 1) ≠ 0 →
-         byteArrayReadPubkey feed.data OracleAdapter.PythOff.feedId.toNat =
-           byteArrayReadPubkey amm.data (sOff + OracleAmmMatcher.AmmSlotOff.feedId.toNat)) ∧
-       (wm[12 + m + k.val]'(by
-         have := k.isLt
-         omega)).key =
-         byteArrayReadPubkey amm.data (sOff + OracleAmmMatcher.AmmSlotOff.feedAccount.toNat) ∧
-       feed.owner = byteArrayReadPubkey amm.data (sOff + OracleAmmMatcher.AmmSlotOff.feedOwner.toNat) ∧
-       OracleAdapter.PythOff.minSize.toNat ≤ feed.data.size ∧
-       byteArrayReadU64 feed.data 0 = OracleAdapter.DISC_PYTH_V2 ∧
-       byteArrayRead feed.data OracleAdapter.PythOff.verLevel.toNat = 1 ∧
-       0 < rawPrice ∧ rawPrice >>> 63 = 0 ∧
-       pubTime >>> 63 = 0 ∧ c.unixTimestamp >>> 63 = 0 ∧
-       ((c.unixTimestamp ≥ pubTime ∧ c.unixTimestamp - pubTime ≤ maxAge) ∨
-        (pubTime > c.unixTimestamp ∧ pubTime - c.unixTimestamp ≤ 30)) ∧
-       postSlot ≤ c.slot ∧
-       ∃ feedP feedC : UInt64,
-         pythScaleOk rawPrice rawConf rawExpo feedP feedC ∧
-         feedP.toNat * maxConfBps.toNat / BPS_DEN.toNat < 2 ^ 64 ∧
-         feedC.toNat ≤ feedP.toNat * maxConfBps.toNat / BPS_DEN.toNat ∧
-         M.markPrice = feedP))
+  Percolator.Vault.CrossAudit.AuditMarketSpotReady c wm (wm[0]'(by omega)).key
+    (wm[10]'(by omega)).key m hLenM hLenEq k ∧
+  ((Market.readBytes (c.acctOrEmpty (wm[11 + k.val]'(by omega)).key).data).status = STATUS_ACTIVE →
+    ∀ j (hj : j < 12 + m + k.val),
+      (wm[j]'(by
+        have := k.isLt
+        omega)).key ≠
+      (wm[12 + m + k.val]'(by
+        have := k.isLt
+        omega)).key)
 
 /-- Pure pre-state chain-data condition discharging `withdrawClock` (clock + `loadFreshPvNav` +
     `pvCheckDepositSpotAligned`) for BOTH idle (`totalIm = 0`, every active leg flat with pending
@@ -2646,7 +2575,7 @@ private theorem pvDepositPairAligned_ok {c : Chain} {wm : List TxAccMeta} {sg : 
   obtain ⟨_, hKey10, _, _, _, _⟩ := slot_info_mem S hMem (by omega) (hNd 10 (by omega))
   obtain ⟨hMarkM, _, hOwnM, hLenMkt, hSpanM0, hDataM⟩ :=
     slot_info_mem S hMem (by omega) (hNd (11 + k.val) (by omega))
-  obtain ⟨hMktOwn, hMktSz, hMktMag, hMktDex, hBranch⟩ := hSpot
+  obtain ⟨⟨hMktOwn, hMktSz, hMktMag, hMktDex, hBranch⟩, hFeedFreshOfAct⟩ := hSpot
   have hNonDupM : PercolatorVault.requireNonDup (S.slots.slotPtr (11 + k.val)) st = .ok () st := by
     unfold PercolatorVault.requireNonDup
     exact (bind_ok (rfl : rawLoadU8 _ st = _)).trans (require_succeeds _ _ _ (beq_iff_eq.mpr hMarkM))
@@ -2702,9 +2631,10 @@ private theorem pvDepositPairAligned_ok {c : Chain} {wm : List TxAccMeta} {sg : 
     rfl
   · rw [hRes]
     rfl
-  · obtain ⟨hStatAct, hFeedFresh, hNAlGe, hNAlLe, ⟨sIdx, hSIdxHit, hSIdxMiss, hFType, hPinFid, hFKey, hFOwn,
+  · obtain ⟨hStatAct, hNAlGe, hNAlLe, ⟨sIdx, hSIdxHit, hSIdxMiss, hFType, hPinFid, hFKey, hFOwn,
         hFMinSz, hFDisc, hFVer, hRpPos, hRpSign, hPtSign, hTsSign, hFreshTs, hPostSl,
         ⟨feedP, feedC, hScale, hMaxCFit, hFcLe, hMarkEq⟩⟩⟩ := hActBranch
+    have hFeedFresh := hFeedFreshOfAct hStatAct
     rw [hStatAct]
     have hNotWd : (STATUS_ACTIVE == STATUS_WINDDOWN || STATUS_ACTIVE == STATUS_RESOLVED) = false := by decide
     rw [ite_eq_right (by
@@ -9881,20 +9811,20 @@ private theorem open_spot : ∀ k : Fin 1, MarketSpotReady openChain openMetas 1
   subst hk0
   have hAmm := open_ammRead
   have hFd := open_feedRead
-  unfold MarketSpotReady
-  dsimp only
+  refine ⟨?_, fun _ j hj => by
+    have hFin : ∀ x : Fin 13,
+        (openMetas[x.val]'(Nat.lt_trans x.isLt (by decide))).key ≠ witnessPk 13 := by decide
+    exact hFin ⟨j, hj⟩⟩
+  dsimp only [Percolator.Vault.CrossAudit.AuditMarketSpotReady]
   rw [open_K0, open_K10, open_K11, open_K12, open_K13]
   refine ⟨by rw [open_A11], by
       rw [open_A11]
       exact witnessMktData_size, open_mktRead.1, by
       rw [open_A0]
       exact open_mktRead.2.2.1.trans open_vaultRead.2.2.2.2.2.2.1.symm, Or.inr (Or.inr ?_)⟩
-  refine ⟨open_mktRead.2.1, fun j hj => by
-    have hFin : ∀ x : Fin 13,
-        (openMetas[x.val]'(Nat.lt_trans x.isLt (by decide))).key ≠ witnessPk 13 := by decide
-    exact hFin ⟨j, hj⟩, ?_, ?_, ⟨⟨0, ?_⟩, ?_, fun j hj => by
-      change j < 0 at hj
-      omega, ?_⟩⟩
+  refine ⟨open_mktRead.2.1, ?_, ?_, ⟨⟨0, ?_⟩, ?_, fun j hj => by
+    change j < 0 at hj
+    omega, ?_⟩⟩
   · rw [hAmm.1]
     decide
   · rw [hAmm.1]

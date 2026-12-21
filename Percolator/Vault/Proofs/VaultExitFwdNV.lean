@@ -706,7 +706,7 @@ private theorem fo_mktSpot0 :
       rw [hAmm.2.2.2.2.2.2.1]
       decide, rfl⟩
   rw [hFd.2.2.2.1, hFd.2.2.2.2.1, hFd.2.2.2.2.2.1]
-  unfold auditPythScaleOk
+  unfold pythScaleOk
   have hNeg : ((((0 : UInt32) - 8) &&& 0x80000000) != 0) = true := by decide
   have hNe6 : ((0 - ((0 : UInt32) - 8)).toUInt64 == 6) = false := by decide
   have hGt6 : (0 - ((0 : UInt32) - 8)).toUInt64 > 6 := by decide

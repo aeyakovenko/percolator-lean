@@ -208,19 +208,13 @@ theorem auditMarketSpotReady_to_marketSpotReady
     (hNodup : (ms.map TxAccMeta.key).Nodup)
     (hK0 : (ms[0]'(by omega)).key = vault) (hK10 : (ms[10]'(by omega)).key = corePid)
     (k : Fin m) (h : AuditMarketSpotReady c ms vault corePid m hLenM hLenEq k) :
-    MarketSpotReady c ms m hLenM hLenEq k := by
-  obtain ⟨hOwn, hSz, hMag, hDex, hStat⟩ := h
-  refine ⟨hK10.symm ▸ hOwn, hSz, hMag, hK0.symm ▸ hDex, ?_⟩
-  rcases hStat with hW | hR | ⟨hAct, hRest⟩
-  · exact Or.inl hW
-  · exact Or.inr (Or.inl hR)
-  · refine Or.inr (Or.inr ⟨hAct, ?_, hRest⟩)
-    intro j hj
-    exact nodup_key_ne hNodup (by
+    MarketSpotReady c ms m hLenM hLenEq k :=
+  ⟨hK0.symm ▸ hK10.symm ▸ h, fun _ j hj =>
+    nodup_key_ne hNodup (by
       have := k.isLt
       omega) (by
       have := k.isLt
-      omega) hj
+      omega) hj⟩
 
 theorem auditPortfolioFresh_to_clockReady
     {c : Chain} {ms : List TxAccMeta} {vault pfl corePid : Pubkey} {m : Nat}

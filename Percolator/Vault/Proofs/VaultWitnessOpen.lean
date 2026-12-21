@@ -1246,8 +1246,11 @@ theorem delayedExitOpenLegWithRefreshNV_proved : DelayedExitOpenLegWithRefreshNV
       (hC2OrigAcct wAmmPk (by decide) (by decide) (by decide) (by decide) (by decide)).trans open0_A12
     have hA13 : c2.acctOrEmpty wFeedPk = openFeedA :=
       (hC2OrigAcct wFeedPk (by decide) (by decide) (by decide) (by decide) (by decide)).trans open0_A13
-    unfold MarketSpotReady
-    dsimp only
+    refine ⟨?_, fun _ j hj => by
+      have hFin : ∀ x : Fin 13,
+          (openWMetas0[x.val]'(Nat.lt_trans x.isLt (by decide))).key ≠ wFeedPk := by decide
+      exact hFin ⟨j, hj⟩⟩
+    dsimp only [AuditMarketSpotReady]
     rw [openW_K0, openW_K10, openW_K11, openW_K12, openW_K13]
     refine ⟨by rw [(hShape2 wMktPk).1, hC1Mkt],
       by
@@ -1265,10 +1268,6 @@ theorem delayedExitOpenLegWithRefreshNV_proved : DelayedExitOpenLegWithRefreshNV
         change (mktOf c2 wMktPk).status = STATUS_ACTIVE
         rw [hC2Mkt]
         exact hM42.2.1,
-      fun j hj => by
-        have hFin : ∀ x : Fin 13,
-            (openWMetas0[x.val]'(Nat.lt_trans x.isLt (by decide))).key ≠ wFeedPk := by decide
-        exact hFin ⟨j, hj⟩,
       by
         rw [hA12, hAmm.2.1]
         decide,

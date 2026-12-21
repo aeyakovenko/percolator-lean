@@ -1,5 +1,6 @@
 import Percolator.Vault.Audit.VaultAll
 import Percolator.Core.Dispatch
+import Percolator.Oracles.Audit.OracleAdapter
 
 /-!
 # Percolator.Vault.CrossAudit
@@ -32,6 +33,8 @@ namespace Percolator.Vault.CrossAudit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract
 open Percolator Percolator.PercolatorVault Percolator.Vault.Audit
+open Percolator.Oracles.Audit (pythScaleOk)
+export Percolator.Oracles.Audit (pythScaleOk)
 
 /-! ### Linked Cross-Program Execution Wrappers (REAL `PercolatorVault.dispatch` × `Core.dispatch`) -/
 
@@ -144,30 +147,6 @@ def auditNewMarginNat (L : Leg) (M : Market) (bps : UInt64) : Nat :=
   else auditMarginAdlFloorNat (auditEffNat L M) oi.toNat raw.toNat M.markPrice.toNat bps.toNat
     M.minMm.toNat
 
-/-- Pure Pyth V2 exponent scaling predicate (`-18 ≤ expo ≤ 6`, including live `expo = -8`). -/
-def auditPythScaleOk (rawPrice rawConf : UInt64) (rawExpo : UInt32) (feedP feedC : UInt64) : Prop :=
-  if (rawExpo &&& 0x80000000) != 0 then
-    let negExp := (0 - rawExpo).toUInt64
-    negExp ≤ 18 ∧
-    (if negExp == 6 then
-      feedP = rawPrice ∧ feedC = rawConf
-    else if negExp > 6 then
-      let div := OracleAdapter.pow10Loop 1 (negExp - 6)
-      feedP = rawPrice / div ∧
-      feedC = rawConf / div + (if rawConf % div != 0 then 1 else 0)
-    else
-      let mult := OracleAdapter.pow10Loop 1 (6 - negExp)
-      feedP = rawPrice * mult ∧ feedP / mult = rawPrice ∧
-      feedC = rawConf * mult ∧ feedC / mult = rawConf) ∧
-    0 < feedP ∧ feedP ≤ MAX_PRICE
-  else
-    let posExp := rawExpo.toUInt64
-    let mult := OracleAdapter.pow10Loop 1 (posExp + 6)
-    posExp ≤ 6 ∧
-    feedP = rawPrice * mult ∧ feedC = rawConf * mult ∧
-    feedP / mult = rawPrice ∧ 0 < feedP ∧ feedP ≤ MAX_PRICE ∧
-    (rawConf = 0 ∨ feedC / mult = rawConf)
-
 /-! ### Pure Pre-State Chain Structures for Universal Exit Liveness -/
 
 /-- Pure pre-state freshness for an active non-flat leg of `pfl` against a trailing Core market
@@ -239,7 +218,7 @@ def AuditMarketSpotReady (c : Chain) (ms : List TxAccMeta) (vault corePid : Pubk
           (pubTime > c.unixTimestamp ∧ pubTime - c.unixTimestamp ≤ 30)) ∧
         postSlot ≤ c.slot ∧
         ∃ feedP feedC : UInt64,
-          auditPythScaleOk rawPrice rawConf rawExpo feedP feedC ∧
+          pythScaleOk rawPrice rawConf rawExpo feedP feedC ∧
           feedP.toNat * maxConfBps.toNat / BPS_DEN.toNat < 2 ^ 64 ∧
           feedC.toNat ≤ feedP.toNat * maxConfBps.toNat / BPS_DEN.toNat ∧
           M.markPrice = feedP))

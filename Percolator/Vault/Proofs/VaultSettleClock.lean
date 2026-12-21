@@ -428,17 +428,19 @@ theorem pendChain_clockReady {c : Chain} {wm : List TxAccMeta} {m : Nat} {hLenM 
       have hDexEq : byteArrayReadPubkey (cP.acctOrEmpty vault).data PvOff.dex.toNat =
           byteArrayReadPubkey (c.acctOrEmpty vault).data PvOff.dex.toNat :=
         hVData PvOff.dex.toNat (by decide) (by decide)
-      obtain ⟨hOwn, hSz, hMag, hDex, hStat⟩ := hSpot k
-      refine ⟨hMktEq ▸ hOwn, hMktEq ▸ hSz, hMktEq ▸ hMag, ?_, ?_⟩
+      obtain ⟨⟨hOwn, hSz, hMag, hDex, hStat⟩, hNdF⟩ := hSpot k
+      refine ⟨⟨hMktEq ▸ hOwn, hMktEq ▸ hSz, hMktEq ▸ hMag, ?_, ?_⟩,
+        fun hAct => hNdF (hMktEq ▸ hAct)⟩
       · rw [hMktEq]
         change (Market.readBytes (c.acctOrEmpty (wm[11 + k.val]'(by omega)).key).data).dex =
-          byteArrayReadPubkey (cP.acctOrEmpty vault).data PvOff.dex.toNat
-        rw [hDexEq]
+          Percolator.Vault.Audit.readVaultDex (cP.acctOrEmpty vault).data
+        rw [show Percolator.Vault.Audit.readVaultDex (cP.acctOrEmpty vault).data =
+          byteArrayReadPubkey (cP.acctOrEmpty vault).data PvOff.dex.toNat from rfl, hDexEq]
         exact hDex
-      · rcases hStat with hW | hR | ⟨hAct, hNdF, hRest⟩
+      · rcases hStat with hW | hR | ⟨hAct, hRest⟩
         · exact Or.inl (hMktEq ▸ hW)
         · exact Or.inr (Or.inl (hMktEq ▸ hR))
-        · refine Or.inr (Or.inr ⟨hMktEq ▸ hAct, hNdF, ?_⟩)
+        · refine Or.inr (Or.inr ⟨hMktEq ▸ hAct, ?_⟩)
           have hRest' := hRest
           dsimp only at hRest' ⊢
           rw [hMktEq, hAmmEq, hFeedEq]
