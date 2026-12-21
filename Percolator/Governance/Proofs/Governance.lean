@@ -625,32 +625,9 @@ theorem vetoProposalIff_proved : VetoProposalIff := by
         refine commit_apply_nonTarget ?_ hOld hLam
         simp [Contract.apply, Contract.words, hNe0, hNe1]
 
-/-! ### 8. Universal Promise 5: `DslLedger` Escrow Solvency Across Local Governance Ops -/
+/-! ### 8. Shared Short-Prefix Helper -/
 
-private theorem escrowContrib_prop_zero {pid realmKey k : Pubkey} {a : ChainAcct}
-    (hSz : a.data.size = GovProposal.size.toNat) :
-    escrowContrib pid realmKey k (some a) = 0 := by
-  unfold escrowContrib
-  have hNe : a.data.size ≠ VoteEscrow.size.toNat := by
-    rw [hSz]
-    decide
-  simp [hNe]
-
-private theorem sumKeys_eq_of_pointwise {κ α : Type} {f : κ → α → Nat} {ks : List κ}
-    {db₁ db₂ : κ → α} (h : ∀ k ∈ ks, f k (db₁ k) = f k (db₂ k)) :
-    sumKeys f ks db₁ = sumKeys f ks db₂ := by
-  induction ks with
-  | nil => rfl
-  | cons k rest ih =>
-    simp only [sumKeys]
-    rw [h k (List.mem_cons_self ..), ih fun x hx => h x (List.mem_cons_of_mem k hx)]
-
-private theorem vaultSplBalance_eq_of_acct_eq {vaultKey : Pubkey}
-    {db₁ db₂ : Pubkey → Option ChainAcct} (h : db₁ vaultKey = db₂ vaultKey) :
-    vaultSplBalance db₁ vaultKey = vaultSplBalance db₂ vaultKey := by
-  simp [vaultSplBalance, h]
-
-private theorem short_prefix_rejects {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+theorem short_prefix_rejects {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
     (hLt : ms.length < n) (hn : n < 2 ^ 64) (dupErr : UInt64) :
     parsePrefixStrict n ACC_MEM_LO dupErr (canonical hB pid).sPre =
@@ -663,282 +640,6 @@ private theorem short_prefix_rejects {n : Nat} {c : Chain} {ms : List TxAccMeta}
     omega
   unfold parsePrefixStrict
   simp [Bind.bind, SolanaM.bind, hN, SolanaM.require, hFalse, SolanaM.fail]
-
-theorem escrowLedgerPreservedAcrossLocalOps_proved : EscrowLedgerPreservedAcrossLocalOps := by
-  intro c pid realmKey vaultKey ks hNd ms sg ix hB hLive hPos hOp hSolv
-  cases hOk : govOk c pid ms sg ix with
-  | false =>
-    have hKeep : (runGov c pid ms sg ix).accts = c.accts := by
-      dsimp only [runGov, executeChainTxn]
-      unfold govOk at hOk
-      cases hRun : GovernanceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
-      | ok _ _ =>
-        rw [hRun] at hOk
-        exact Bool.noConfusion hOk
-      | err _ _ => rfl
-    simpa [hKeep] using hSolv
-  | true =>
-    have hLiveV : ∀ a, c.accts vaultKey = some a → a.lamports ≠ 0 :=
-      fun a ha => hLive vaultKey (List.mem_cons_self ..) a ha
-    have hLiveK : ∀ k ∈ ks, ∀ a, c.accts k = some a → a.lamports ≠ 0 :=
-      fun k hk a ha => hLive k (List.mem_cons_of_mem _ hk) a ha
-    rcases hOp with hOp5 | hOp10
-    · match ms with
-      | [] | [_] | [_, _] =>
-        exfalso
-        have hRun := dispatch_eq_op5 (pid := pid) hB.1 hPos hOp5
-        unfold govOk at hOk
-        have hS : (canonical hB.1 pid).sPre = serializeTx c _ sg ix pid := rfl
-        rw [← hS, hRun] at hOk
-        unfold VerifiedHandlerEv.entry at hOk
-        have hShort := short_prefix_rejects (n := 3) (pid := pid) hB.1 (by simp) (by decide) GErr.aliased
-        simp only [Bind.bind, SolanaM.bind, hShort, Contract.succeeded] at hOk
-        exact Bool.noConfusion hOk
-      | prop :: realm :: mint :: rest =>
-        let ms3 := prop :: realm :: mint :: rest
-        have hLen : 3 ≤ ms3.length := by simp [ms3]
-        have hOut := finalize_outcome (pid := pid) hB hLen hPos hOp5
-        have hEn := hOut.1.mp hOk
-        unfold VerifiedHandlerEv.model UpdateEv.model UpdateEv.evalWords at hEn
-        cases hEv : finalizeProposalHandler.toUpdateEv.eval
-            (Query.inputs c ms3 sg ix pid (prefixIndex 3 hLen)) c.slot with
-        | error _ =>
-          rw [hEv] at hEn
-          exact Bool.noConfusion hEn
-        | ok res =>
-          rcases res with ⟨fs, ev⟩
-          obtain ⟨F, _, hFs⟩ := finalize_eval_extract hB hEv
-          have hMod := finalize_model_eq hEv
-          have hCommit : (runGov c pid ms3 sg ix).accts =
-              (Contract.words prop.key fs).commit ⟨pid, ms3, sg⟩ c := by
-            have hc := hOut.2
-            simp only [hOk, ↓reduceIte] at hc
-            rw [show finalizeProposalHandler.model (Query.inputs c (prop :: realm :: mint :: rest)
-                sg ix pid (prefixIndex 3 hLen)) c.slot = Contract.words prop.key fs from hMod] at hc
-            exact hc
-          have hUnch : ∀ k, k ≠ prop.key → (∀ acct, c.accts k = some acct → acct.lamports ≠ 0) →
-              (runGov c pid ms3 sg ix).accts k = c.accts k := by
-            intro k hNe hLk
-            rw [hCommit, hFs]
-            cases hOld : c.accts k with
-            | none =>
-              unfold Contract.commit
-              split
-              · simp [Contract.words, Contract.apply, hNe, Chain.acctOrEmpty, hOld]
-              · exact hOld
-            | some acct =>
-              refine commit_apply_nonTarget ?_ hOld (hLk acct hOld)
-              simp [Contract.words, Contract.apply, hNe]
-          have hPropSzPost : ∀ a', (runGov c pid ms3 sg ix).accts prop.key = some a' →
-              a'.data.size = GovProposal.size.toNat := by
-            intro a' hA'
-            rw [hCommit, hFs, commit_eq_of_apply (apply_words_single _ _ _)] at hA'
-            by_cases hWr : metaIsWritable ms3 prop.key = true
-            · simp only [hWr, ↓reduceIte] at hA'
-              by_cases hZ : ((c.acctOrEmpty prop.key).lamports == 0) = true
-              · simp [hZ] at hA'
-              · simp only [hZ, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hA'
-                rw [← hA']
-                exact (HandlerContract.patch_size _ 0 _).trans F.propSz
-            · simp only [hWr, Bool.false_eq_true, ↓reduceIte] at hA'
-              have hEq : c.acctOrEmpty prop.key = a' := by
-                unfold Chain.acctOrEmpty
-                rw [hA']
-              exact hEq ▸ F.propSz
-          have hTotEq : (escrowLedger pid realmKey ks hNd).total (runGov c pid ms3 sg ix).accts =
-              (escrowLedger pid realmKey ks hNd).total c.accts := by
-            unfold KeyedLedger.total
-            refine sumKeys_eq_of_pointwise fun k hk => ?_
-            by_cases hkp : k = prop.key
-            · subst hkp
-              have hPre0 : escrowContrib pid realmKey prop.key (c.accts prop.key) = 0 := by
-                cases hOld : c.accts prop.key with
-                | none => rfl
-                | some a0 =>
-                  have hEq : a0 = c.acctOrEmpty prop.key := by simp [Chain.acctOrEmpty, hOld]
-                  exact escrowContrib_prop_zero (hEq ▸ F.propSz)
-              have hPost0 : escrowContrib pid realmKey prop.key
-                  ((runGov c pid ms3 sg ix).accts prop.key) = 0 := by
-                cases hNew : (runGov c pid ms3 sg ix).accts prop.key with
-                | none => rfl
-                | some a' => exact escrowContrib_prop_zero (hPropSzPost a' hNew)
-              exact hPost0.trans hPre0.symm
-            · rw [hUnch k hkp (hLiveK k hk)]
-          have hVaultEq : vaultSplBalance (runGov c pid ms3 sg ix).accts vaultKey =
-              vaultSplBalance c.accts vaultKey := by
-            by_cases hvp : vaultKey = prop.key
-            · subst hvp
-              unfold vaultSplBalance
-              rw [hCommit, hFs, commit_eq_of_apply (apply_words_single _ _ _)]
-              by_cases hWr : metaIsWritable ms3 prop.key = true
-              · simp only [hWr, ↓reduceIte]
-                cases hOld : c.accts prop.key with
-                | none => simp [Chain.acctOrEmpty, hOld]
-                | some a0 =>
-                  have hLam := hLiveV a0 hOld
-                  have hEq : c.acctOrEmpty prop.key = a0 := by simp [Chain.acctOrEmpty, hOld]
-                  simp only [hEq, beq_iff_eq, hLam, ↓reduceIte]
-                  exact congrArg UInt64.toNat splAmount_patch_word0
-              · simp [hWr]
-            · exact vaultSplBalance_eq_of_acct_eq (hUnch vaultKey hvp hLiveV)
-          unfold LedgerSpec.Solvent at hSolv ⊢
-          rw [hTotEq, hVaultEq]
-          exact hSolv
-    · match ms with
-      | [] | [_] | [_, _] | [_, _, _] =>
-        exfalso
-        have hRun := dispatch_eq_op10 (pid := pid) hB.1 hPos hOp10
-        unfold govOk at hOk
-        have hS : (canonical hB.1 pid).sPre = serializeTx c _ sg ix pid := rfl
-        rw [← hS, hRun] at hOk
-        unfold VerifiedHandlerNEv.entry at hOk
-        have hShort := short_prefix_rejects (n := 4) (pid := pid) hB.1 (by simp) (by decide) GErr.aliased
-        simp only [Bind.bind, SolanaM.bind, hShort, Contract.succeeded] at hOk
-        exact Bool.noConfusion hOk
-      | vetoProp :: origProp :: realm :: mint :: rest =>
-        let ms4 := vetoProp :: origProp :: realm :: mint :: rest
-        have hLen : 4 ≤ ms4.length := by simp [ms4]
-        have hOut := veto_outcome (pid := pid) hB hLen hPos hOp10
-        have hEn := hOut.1.mp hOk
-        unfold VerifiedHandlerNEv.model UpdateNEv.model UpdateNEv.evalWords at hEn
-        cases hEv : vetoProposalHandler.toUpdateNEv.eval
-            (Query.inputs c ms4 sg ix pid (prefixIndex 4 hLen)) c.slot with
-        | error _ =>
-          rw [hEv] at hEn
-          exact Bool.noConfusion hEn
-        | ok res =>
-          rcases res with ⟨fs, ev⟩
-          obtain ⟨F, _, _, hFs0, hFs1⟩ := veto_eval_extract hB hEv
-          have hMod := veto_model_eq hEv
-          have hCommit : (runGov c pid ms4 sg ix).accts =
-              (Contract.seq (Contract.seq (.require true) (Contract.words vetoProp.key (fs 0)))
-                (Contract.words origProp.key (fs 1))).commit ⟨pid, ms4, sg⟩ c := by
-            have hc := hOut.2
-            simp only [hOk, ↓reduceIte] at hc
-            rw [show vetoProposalHandler.model (Query.inputs c (vetoProp :: origProp :: realm :: mint :: rest)
-                sg ix pid (prefixIndex 4 hLen)) c.slot =
-                Contract.seq (Contract.seq (.require true) (Contract.words vetoProp.key (fs 0)))
-                  (Contract.words origProp.key (fs 1)) from hMod] at hc
-            exact hc
-          have hUnch : ∀ k, k ≠ vetoProp.key → k ≠ origProp.key →
-              (∀ acct, c.accts k = some acct → acct.lamports ≠ 0) →
-              (runGov c pid ms4 sg ix).accts k = c.accts k := by
-            intro k hN0 hN1 hLk
-            rw [hCommit, hFs0, hFs1]
-            cases hOld : c.accts k with
-            | none =>
-              unfold Contract.commit
-              split
-              · simp [Contract.apply, Contract.words, hN0, hN1, Chain.acctOrEmpty, hOld]
-              · exact hOld
-            | some acct =>
-              refine commit_apply_nonTarget ?_ hOld (hLk acct hOld)
-              simp [Contract.apply, Contract.words, hN0, hN1]
-          have hSzPost : ∀ k, (k = vetoProp.key ∨ k = origProp.key) → ∀ a',
-              (runGov c pid ms4 sg ix).accts k = some a' → a'.data.size = GovProposal.size.toNat := by
-            intro k hk a' hA'
-            rcases hk with rfl | rfl
-            · rw [hCommit, hFs0, hFs1, commit_eq_of_apply (by
-                simp only [Contract.apply]
-                rw [apply_words_single_ne F.ne01, apply_words_single])] at hA'
-              by_cases hWr : metaIsWritable ms4 vetoProp.key = true
-              · simp only [hWr, ↓reduceIte] at hA'
-                by_cases hZ : ((c.acctOrEmpty vetoProp.key).lamports == 0) = true
-                · simp [hZ] at hA'
-                · simp only [hZ, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hA'
-                  rw [← hA']
-                  exact (HandlerContract.patch_size _ 0 _).trans F.vpSz
-              · simp only [hWr, Bool.false_eq_true, ↓reduceIte] at hA'
-                have hEq : c.acctOrEmpty vetoProp.key = a' := by
-                  unfold Chain.acctOrEmpty
-                  rw [hA']
-                exact hEq ▸ F.vpSz
-            · rw [hCommit, hFs0, hFs1, commit_eq_of_apply (by
-                simp only [Contract.apply]
-                rw [apply_words_single, apply_words_single_ne (Ne.symm F.ne01)])] at hA'
-              by_cases hWr : metaIsWritable ms4 origProp.key = true
-              · simp only [hWr, ↓reduceIte] at hA'
-                by_cases hZ : ((c.acctOrEmpty origProp.key).lamports == 0) = true
-                · simp [hZ] at hA'
-                · simp only [hZ, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at hA'
-                  rw [← hA']
-                  exact (HandlerContract.patch_size _ 0 _).trans F.opSz
-              · simp only [hWr, Bool.false_eq_true, ↓reduceIte] at hA'
-                have hEq : c.acctOrEmpty origProp.key = a' := by
-                  unfold Chain.acctOrEmpty
-                  rw [hA']
-                exact hEq ▸ F.opSz
-          have hTotEq : (escrowLedger pid realmKey ks hNd).total (runGov c pid ms4 sg ix).accts =
-              (escrowLedger pid realmKey ks hNd).total c.accts := by
-            unfold KeyedLedger.total
-            refine sumKeys_eq_of_pointwise fun k hk => ?_
-            by_cases h0 : k = vetoProp.key
-            · subst h0
-              have hPre : escrowContrib pid realmKey vetoProp.key (c.accts vetoProp.key) = 0 := by
-                cases hOld : c.accts vetoProp.key with
-                | none => rfl
-                | some a0 =>
-                  have hEq : a0 = c.acctOrEmpty vetoProp.key := by simp [Chain.acctOrEmpty, hOld]
-                  exact escrowContrib_prop_zero (hEq ▸ F.vpSz)
-              have hPost : escrowContrib pid realmKey vetoProp.key
-                  ((runGov c pid ms4 sg ix).accts vetoProp.key) = 0 := by
-                cases hNew : (runGov c pid ms4 sg ix).accts vetoProp.key with
-                | none => rfl
-                | some a' => exact escrowContrib_prop_zero (hSzPost _ (.inl rfl) a' hNew)
-              exact hPost.trans hPre.symm
-            · by_cases h1 : k = origProp.key
-              · subst h1
-                have hPre : escrowContrib pid realmKey origProp.key (c.accts origProp.key) = 0 := by
-                  cases hOld : c.accts origProp.key with
-                  | none => rfl
-                  | some a0 =>
-                    have hEq : a0 = c.acctOrEmpty origProp.key := by simp [Chain.acctOrEmpty, hOld]
-                    exact escrowContrib_prop_zero (hEq ▸ F.opSz)
-                have hPost : escrowContrib pid realmKey origProp.key
-                    ((runGov c pid ms4 sg ix).accts origProp.key) = 0 := by
-                  cases hNew : (runGov c pid ms4 sg ix).accts origProp.key with
-                  | none => rfl
-                  | some a' => exact escrowContrib_prop_zero (hSzPost _ (.inr rfl) a' hNew)
-                exact hPost.trans hPre.symm
-              · rw [hUnch k h0 h1 (hLiveK k hk)]
-          have hVaultEq : vaultSplBalance (runGov c pid ms4 sg ix).accts vaultKey =
-              vaultSplBalance c.accts vaultKey := by
-            by_cases h0 : vaultKey = vetoProp.key
-            · subst h0
-              unfold vaultSplBalance
-              rw [hCommit, hFs0, hFs1, commit_eq_of_apply (by
-                simp only [Contract.apply]
-                rw [apply_words_single_ne F.ne01, apply_words_single])]
-              by_cases hWr : metaIsWritable ms4 vetoProp.key = true
-              · simp only [hWr, ↓reduceIte]
-                cases hOld : c.accts vetoProp.key with
-                | none => simp [Chain.acctOrEmpty, hOld]
-                | some a0 =>
-                  have hLam := hLiveV a0 hOld
-                  have hEq : c.acctOrEmpty vetoProp.key = a0 := by simp [Chain.acctOrEmpty, hOld]
-                  simp only [hEq, beq_iff_eq, hLam, ↓reduceIte]
-                  exact congrArg UInt64.toNat splAmount_patch_word0
-              · simp [hWr]
-            · by_cases h1 : vaultKey = origProp.key
-              · subst h1
-                unfold vaultSplBalance
-                rw [hCommit, hFs0, hFs1, commit_eq_of_apply (by
-                  simp only [Contract.apply]
-                  rw [apply_words_single, apply_words_single_ne (Ne.symm F.ne01)])]
-                by_cases hWr : metaIsWritable ms4 origProp.key = true
-                · simp only [hWr, ↓reduceIte]
-                  cases hOld : c.accts origProp.key with
-                  | none => simp [Chain.acctOrEmpty, hOld]
-                  | some a0 =>
-                    have hLam := hLiveV a0 hOld
-                    have hEq : c.acctOrEmpty origProp.key = a0 := by simp [Chain.acctOrEmpty, hOld]
-                    simp only [hEq, beq_iff_eq, hLam, ↓reduceIte]
-                    exact congrArg UInt64.toNat splAmount_patch_word0
-                · simp [hWr]
-              · exact vaultSplBalance_eq_of_acct_eq (hUnch vaultKey h0 h1 hLiveV)
-          unfold LedgerSpec.Solvent at hSolv ⊢
-          rw [hTotEq, hVaultEq]
-          exact hSolv
 
 /-! ### 9. Universal Promise 6: Complete Dispatch Unknown-Opcode Rejection -/
 
@@ -1269,6 +970,125 @@ theorem unlockVoteCoinsRejectsUnsignedOrLocked_proved : UnlockVoteCoinsRejectsUn
   cases hRun : GovernanceModule.dispatch ACC_MEM_LO b.sPre with
   | ok _ post => exact absurd hRun (hNotOk post)
   | err _ _ => exact ⟨rfl, rfl⟩
+
+/-! ### 5. Full Non-Target Frame Lemmas for Ops 5 & 10 (`FinalizeProposal` / `VetoProposal`) -/
+
+private theorem commit_apply_nonTarget_frame {K : Contract} {tx}
+    {c : Chain} {k : Pubkey}
+    (hSame : K.apply c.acctOrEmpty k = c.acctOrEmpty k) :
+    K.commit tx c k = c.accts k ∨ (K.commit tx c k = none ∧ (c.acctOrEmpty k).lamports = 0) := by
+  unfold Contract.commit
+  dsimp only
+  split
+  · rw [hSame]
+    cases hOld : c.accts k with
+    | none =>
+      right
+      simp [Chain.acctOrEmpty, hOld]
+    | some a =>
+      by_cases hLam : a.lamports = 0
+      · right
+        simp [Chain.acctOrEmpty, hOld, hLam]
+      · left
+        simp [Chain.acctOrEmpty, hOld, beq_iff_eq, hLam]
+  · left
+    rfl
+
+theorem finalize_step_frame {c : Chain} {pid : Pubkey}
+    {prop realm mint : TxAccMeta} {rest : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (hB : GovTxBounds c (prop :: realm :: mint :: rest) sg ix)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 5)
+    (hOk : govOk c pid (prop :: realm :: mint :: rest) sg ix = true) :
+    let ms := prop :: realm :: mint :: rest
+    (∀ a', (runGov c pid ms sg ix).accts prop.key = some a' → a'.data.size = GovProposal.size.toNat) ∧
+    (∀ k, k ≠ prop.key →
+      (runGov c pid ms sg ix).accts k = c.accts k ∨
+        ((runGov c pid ms sg ix).accts k = none ∧ (c.acctOrEmpty k).lamports = 0)) := by
+  let ms := prop :: realm :: mint :: rest
+  change GovTxBounds c ms sg ix at hB
+  change govOk c pid ms sg ix = true at hOk
+  have hLen : 3 ≤ ms.length := by simp [ms]
+  have hOut := finalize_outcome (pid := pid) hB hLen hPos hOp
+  have hEn := hOut.1.mp hOk
+  unfold VerifiedHandlerEv.model UpdateEv.model UpdateEv.evalWords at hEn
+  cases hEv : finalizeProposalHandler.toUpdateEv.eval
+      (Query.inputs c ms sg ix pid (prefixIndex 3 hLen)) c.slot with
+  | error _ =>
+    rw [hEv] at hEn
+    exact Bool.noConfusion hEn
+  | ok res =>
+    rcases res with ⟨fs, ev⟩
+    obtain ⟨F, hWr, hFs⟩ := finalize_eval_extract hB hEv
+    have hMod := finalize_model_eq hEv
+    have hCommit : (runGov c pid ms sg ix).accts =
+        (Contract.words prop.key fs).commit ⟨pid, ms, sg⟩ c := by
+      have hc := hOut.2
+      simp only [hOk, ↓reduceIte, hMod] at hc
+      exact hc
+    refine ⟨fun a' hAt => ?_, fun k hNe => ?_⟩
+    · rw [hCommit, hFs, commit_eq_of_apply (apply_words_single _ _ _)] at hAt
+      simp only [ms, hWr, ↓reduceIte] at hAt
+      split at hAt
+      · cases hAt
+      · cases Option.some.inj hAt
+        exact (HandlerContract.patch_size _ _ _).trans F.propSz
+    · rw [hCommit, hFs]
+      exact commit_apply_nonTarget_frame (apply_words_single_ne hNe _ _)
+
+theorem veto_step_frame {c : Chain} {pid : Pubkey}
+    {vetoProp origProp realm mint : TxAccMeta} {rest : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (hB : GovTxBounds c (vetoProp :: origProp :: realm :: mint :: rest) sg ix)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 10)
+    (hOk : govOk c pid (vetoProp :: origProp :: realm :: mint :: rest) sg ix = true) :
+    let ms := vetoProp :: origProp :: realm :: mint :: rest
+    (∀ a', (runGov c pid ms sg ix).accts vetoProp.key = some a' → a'.data.size = GovProposal.size.toNat) ∧
+    (∀ a', (runGov c pid ms sg ix).accts origProp.key = some a' → a'.data.size = GovProposal.size.toNat) ∧
+    (∀ k, k ≠ vetoProp.key → k ≠ origProp.key →
+      (runGov c pid ms sg ix).accts k = c.accts k ∨
+        ((runGov c pid ms sg ix).accts k = none ∧ (c.acctOrEmpty k).lamports = 0)) := by
+  let ms := vetoProp :: origProp :: realm :: mint :: rest
+  change GovTxBounds c ms sg ix at hB
+  change govOk c pid ms sg ix = true at hOk
+  have hLen : 4 ≤ ms.length := by simp [ms]
+  have hOut := veto_outcome (pid := pid) hB hLen hPos hOp
+  have hEn := hOut.1.mp hOk
+  unfold VerifiedHandlerNEv.model UpdateNEv.model UpdateNEv.evalWords at hEn
+  cases hEv : vetoProposalHandler.toUpdateNEv.eval
+      (Query.inputs c ms sg ix pid (prefixIndex 4 hLen)) c.slot with
+  | error _ =>
+    rw [hEv] at hEn
+    exact Bool.noConfusion hEn
+  | ok res =>
+    rcases res with ⟨fs, ev⟩
+    obtain ⟨F, hWr0, hWr1, hFs0, hFs1⟩ := veto_eval_extract hB hEv
+    have hMod := veto_model_eq hEv
+    have hCommit : (runGov c pid ms sg ix).accts =
+        (Contract.seq (Contract.seq (.require true) (Contract.words vetoProp.key (fs 0)))
+          (Contract.words origProp.key (fs 1))).commit ⟨pid, ms, sg⟩ c := by
+      have hc := hOut.2
+      simp only [hOk, ↓reduceIte, hMod] at hc
+      exact hc
+    refine ⟨fun a' hAt => ?_, fun a' hAt => ?_, fun k hNe0 hNe1 => ?_⟩
+    · rw [hCommit, hFs0, hFs1, commit_eq_of_apply (by
+        simp only [Contract.apply]
+        rw [apply_words_single_ne F.ne01, apply_words_single])] at hAt
+      simp only [ms, hWr0, ↓reduceIte] at hAt
+      split at hAt
+      · cases hAt
+      · cases Option.some.inj hAt
+        exact (HandlerContract.patch_size _ _ _).trans F.vpSz
+    · rw [hCommit, hFs0, hFs1, commit_eq_of_apply (by
+        simp only [Contract.apply]
+        rw [apply_words_single, apply_words_single_ne (Ne.symm F.ne01)])] at hAt
+      simp only [ms, hWr1, ↓reduceIte] at hAt
+      split at hAt
+      · cases hAt
+      · cases Option.some.inj hAt
+        exact (HandlerContract.patch_size _ _ _).trans F.opSz
+    · rw [hCommit, hFs0, hFs1]
+      refine commit_apply_nonTarget_frame ?_
+      simp only [Contract.apply]
+      rw [apply_words_single_ne hNe1, apply_words_single_ne hNe0]
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."
 

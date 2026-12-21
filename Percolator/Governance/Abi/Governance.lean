@@ -38,6 +38,9 @@ abbrev abiEscBump    : UInt8 := 255
 
 /-! ### Fast `WitnessKit` Account Builders (`O(|fields|)`) -/
 
+def mkFreshRealmAcct : ChainAcct :=
+  ⟨abiRealmKey, abiGovPid, 1_000_000, mkZeroBytes GovRealm.size.toNat, false⟩
+
 def mkRealmAcct (period : UInt64) (bump : UInt8 := abiEscBump) (nextId : UInt64 := 0) :
     ChainAcct :=
   let data := patchFieldList GovRealm.size.toNat
@@ -174,6 +177,14 @@ def unlockPassChain : Chain :=
 
 def unlockLockedChain : Chain := { unlockPassChain with slot := 99 }
 
+def initRealmChain : Chain :=
+  mkChain
+    [ (abiRealmKey, mkFreshRealmAcct)
+    , (abiMintKey, mkMintAcct 1000)
+    , (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0)
+    , (splTokenProgId, abiSplProgAcct) ]
+    10
+
 def lockPassChain : Chain :=
   mkChain
     [ (abiRealmKey, mkRealmAcct 50 abiEscBump 1)
@@ -187,6 +198,10 @@ def lockPassChain : Chain :=
 
 /-! ### Executable Real-Entrypoint `#guard` Suite -/
 
+def initRealmMs : List TxAccMeta :=
+  [⟨abiRealmKey, true⟩, ⟨abiMintKey, false⟩, ⟨abiVaultKey, false⟩, ⟨splTokenProgId, false⟩]
+def initRealmIx50 : ByteArray :=
+  ByteArray.mk ((0 : UInt8) :: u64ToLeBytes 50).toArray
 def finMs : List TxAccMeta := finalizeProposalMetas abiPropKey abiRealmKey abiMintKey
 def vetoMs : List TxAccMeta := vetoProposalMetas abiVetoKey abiPropKey abiRealmKey abiMintKey
 def unlockMs : List TxAccMeta :=
@@ -197,6 +212,15 @@ def unlockWrongOwnerMs : List TxAccMeta :=
     abiVaultKey abiEscAuthKey
 def lockMs : List TxAccMeta :=
   lockVoteMetas abiRealmKey abiEscrowKey abiOwnerKey abiOwnTokKey abiMintKey abiVaultKey
+
+-- Op 0 (`InitGovRealm`): Genesis happy path establishes live realm pinned to escrowVault
+#guard runGovEntry initRealmChain initRealmMs [abiRealmKey] initRealmIx50 == 0
+#guard (GovRealm.readBytes
+  ((runGov initRealmChain abiGovPid initRealmMs [abiRealmKey]
+    initRealmIx50).acctOrEmpty abiRealmKey).data).magic == GOV_REALM_MAGIC
+#guard (GovRealm.readBytes
+  ((runGov initRealmChain abiGovPid initRealmMs [abiRealmKey]
+    initRealmIx50).acctOrEmpty abiRealmKey).data).escrowVault == abiVaultKey
 
 -- Op 5 (`FinalizeProposal`): happy path + 3 distinct rejection paths
 #guard runGovEntry finalizePassChain finMs [] finalizeProposalIx == 0

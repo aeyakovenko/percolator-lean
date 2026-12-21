@@ -268,6 +268,185 @@ theorem derivePda_ok {tag : UInt32} {k1 k2 k2Len progId : Ptr} {s s' : SvmState}
     grind [SymExec.WSpan])
   exact h1.trans h2
 
+/-- Extract all committed SPL Token v1 account fields (`owner`, `size = 165`, `splAmount`, `splOwner`,
+    `splDelegateOpt`, `splIsNative`, `splState`, `lamports ≠ 0`) from a live writable `WritableSlotCommit`. -/
+theorem commit_spl_slot_facts {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {sPost : SvmState} {j : Nat}
+    (hB : GovTxBounds c ms sg ix) (hj : j < ms.length)
+    (hF : SlotFacts (canonical hB.1 pid) j hj)
+    (hSzPre : (c.acctOrEmpty (ms[j]'hj).key).data.size = 165)
+    (hC : WritableSlotCommit c ms sg sPost j hj)
+    (hLamPost : sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accLamportsOffset) ≠ 0)
+    (hOwn : accOwner sPost ((canonical hB.1 pid).slotPtr j) = splTokenProgId)
+    (hLen : sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accDataLenOffset) = 165) :
+    ∃ a', (commitTx c ms sg sPost).accts (ms[j]'hj).key = some a' ∧
+      a'.owner = splTokenProgId ∧ a'.data.size = 165 ∧
+      a'.splAmount = splBalance sPost ((canonical hB.1 pid).slotPtr j) ∧
+      a'.splOwner = splOwner sPost ((canonical hB.1 pid).slotPtr j) ∧
+      a'.splDelegateOpt = sPost.readU32 (AccountView.dataPtr ((canonical hB.1 pid).slotPtr j) + 72) ∧
+      a'.splIsNative = sPost.readU32 (AccountView.dataPtr ((canonical hB.1 pid).slotPtr j) + 109) ∧
+      a'.splState = splState sPost ((canonical hB.1 pid).slotPtr j) ∧
+      a'.lamports ≠ 0 := by
+  have hLenNat : (sPost.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + ABI.accDataLenOffset)).toNat = 165 := by
+    change (sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accDataLenOffset)).toNat = 165
+    rw [hLen]
+    rfl
+  have hSv := (hF.spanValid (w := 165) (Nat.le_of_eq hSzPre.symm)).2
+  have h165 : (165 : UInt64).toNat = 165 := rfl
+  have hNW : (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j)).toNat +
+      (sPost.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) j + ABI.accDataLenOffset)).toNat < 2 ^ 64 := by
+    rw [hLenNat]
+    exact hSv
+  refine ⟨_, hC.lookup, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · have hO := hC.owner
+    rw [hC.acct] at hO
+    exact hO.trans hOwn
+  · have hSz := hC.size
+    rw [hC.acct] at hSz
+    exact hSz.trans hLenNat
+  · have hR := hC.readU64 64 (by omega) (by
+      change (AccountView.dataPtr ((canonical hB.1 pid).slotPtr j)).toNat + 64 + 8 ≤ 2 ^ 64
+      omega)
+    rw [hC.acct] at hR
+    exact hR
+  · have hR := hC.readPubkey 32 (by omega) hNW
+    rw [hC.acct] at hR
+    exact hR
+  · have hR := hC.readU32 72 (by omega) hNW
+    rw [hC.acct] at hR
+    exact hR
+  · have hR := hC.readU32 109 (by omega) hNW
+    rw [hC.acct] at hR
+    exact hR
+  · have hR := hC.readU8 108 (by omega)
+    rw [hC.acct] at hR
+    exact hR
+  · have hL := hC.lamports
+    rw [hC.acct] at hL
+    exact hL.symm ▸ hLamPost
+
+/-- For any key `k` whose serialized slot memory (from `+40` through end of data) is preserved
+    between `b.sPre` and `sPost`, `commitTx` either preserves `c.accts k` unchanged or reaps it
+    to `none` (only when `(c.acctOrEmpty k).lamports = 0`). -/
+theorem commit_slot_frame {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {sPost : SvmState} {k : Pubkey}
+    (hB : GovTxBounds c ms sg ix)
+    (hMem : ∀ (j : Nat) (hj : j < ms.length), (ms[j]'hj).key = k →
+      ∀ y : Ptr,
+        ((canonical hB.1 pid).slotPtr j).toNat + 40 ≤ y.toNat →
+        y.toNat < ((canonical hB.1 pid).slotPtr j).toNat + 88 + (c.acctOrEmpty k).data.size →
+        sPost.mem y = (canonical hB.1 pid).sPre.mem y) :
+    (commitTx c ms sg sPost).accts k = c.accts k ∨
+      ((commitTx c ms sg sPost).accts k = none ∧ (c.acctOrEmpty k).lamports = 0) := by
+  let b := canonical hB.1 pid
+  have hNd := slot_nonDup_all (pid := pid) hB
+  have hReapOfZero : (c.acctOrEmpty k).lamports = 0 → metaIsWritable ms k = true →
+      (commitTx c ms sg sPost).accts k = none := by
+    intro hLam0Pre hWr
+    unfold metaIsWritable at hWr
+    obtain ⟨m, hmMem, hmPred⟩ := List.any_eq_true.mp hWr
+    simp only [Bool.and_eq_true, beq_iff_eq] at hmPred
+    obtain ⟨j, hj, hMj⟩ := List.mem_iff_getElem.mp hmMem
+    have hk : (ms[j]'hj).key = k := hMj ▸ hmPred.1
+    have hFj := slotFacts b hj (hNd ⟨j, hj⟩)
+    have hLam0 : sPost.readU64 (b.slotPtr j + ABI.accLamportsOffset) = 0 := by
+      have hFits := hFj.fits
+      have hOff : ABI.accLamportsOffset.toNat = 72 := rfl
+      have hP : (b.slotPtr j + ABI.accLamportsOffset).toNat = (b.slotPtr j).toNat + 72 := by
+        rw [UInt64.toNat_add, hOff, Nat.mod_eq_of_lt (by omega)]
+      have hEq : sPost.readU64 (b.slotPtr j + ABI.accLamportsOffset) =
+          b.sPre.readU64 (b.slotPtr j + ABI.accLamportsOffset) :=
+        mem_eq_u64_span (by omega) fun y hy => by
+          unfold inSpan at hy
+          rw [hP] at hy
+          have h8 : (8 : UInt64).toNat = 8 := rfl
+          exact hMem j hj hk y (by change (b.slotPtr j).toNat + 40 ≤ y.toNat
+                                   omega) (by change y.toNat < (b.slotPtr j).toNat + 88 + (c.acctOrEmpty k).data.size
+                                              omega)
+      rw [hEq, hFj.lamports]
+      change (c.acctOrEmpty (ms[j]'hj).key).lamports = 0
+      rw [hk]
+      exact hLam0Pre
+    exact commitTx_slot_reaped c ms sg sPost (by
+      unfold metaIsWritable
+      exact List.any_eq_true.mpr ⟨m, hmMem, by simp [hmPred.1, hmPred.2]⟩)
+      hj hk (slot_isDup_false (pid := pid) hB hj) hLam0
+  cases hOld : c.accts k with
+  | none =>
+    have hZ : (c.acctOrEmpty k).lamports = 0 := by simp [Chain.acctOrEmpty, hOld]
+    by_cases hWr : metaIsWritable ms k = true
+    · exact .inr ⟨hReapOfZero hZ hWr, hZ⟩
+    · exact .inl ((commitTx_readOnly_eq c ms sg sPost (Bool.eq_false_iff.mpr hWr)).trans hOld)
+  | some a =>
+    by_cases hLam : a.lamports = 0
+    · have hZ : (c.acctOrEmpty k).lamports = 0 := by simp [Chain.acctOrEmpty, hOld, hLam]
+      by_cases hWr : metaIsWritable ms k = true
+      · exact .inr ⟨hReapOfZero hZ hWr, hZ⟩
+      · exact .inl ((commitTx_readOnly_eq c ms sg sPost (Bool.eq_false_iff.mpr hWr)).trans hOld)
+    · left
+      refine (commit_slot_kept (progId := pid) (hCpi := defaultCpiHandler) (linked := [])
+        hB.1 hOld (fun _ => hLam) ?_).1
+      intro j hj hk _ x y hy
+      have hFj := slotFacts b hj (hNd ⟨j, hj⟩)
+      have hFits := hFj.fits
+      have hEqA : (c.acctOrEmpty k).data.size = a.data.size := by
+        simp [Chain.acctOrEmpty, hOld]
+      have hP : (x + 40).toNat = (b.slotPtr j).toNat + 40 := by
+        change (b.slotPtr j + 40).toNat = _
+        have : (40 : UInt64).toNat = 40 := rfl
+        rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+        omega
+      unfold inSpanNat at hy
+      rw [hP] at hy
+      exact hMem j hj hk y (by change (b.slotPtr j).toNat + 40 ≤ y.toNat
+                               omega) (by change y.toNat < (b.slotPtr j).toNat + 88 + (c.acctOrEmpty k).data.size
+                                          omega)
+
+theorem commit_slot_kept_or_reaped {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {sPost : SvmState} {k : Pubkey}
+    (hB : GovTxBounds c ms sg ix)
+    (hMem : ∀ (j : Nat) (hj : j < ms.length), (ms[j]'hj).key = k →
+      ∀ y : Ptr,
+        ((canonical hB.1 pid).slotPtr j).toNat + 40 ≤ y.toNat →
+        y.toNat < ((canonical hB.1 pid).slotPtr j).toNat + 88 + (c.acctOrEmpty k).data.size →
+        sPost.mem y = (canonical hB.1 pid).sPre.mem y) :
+    (commitTx c ms sg sPost).accts k = c.accts k ∨ (commitTx c ms sg sPost).accts k = none :=
+  (commit_slot_frame hB hMem).imp_right And.left
+
+theorem acct_eq_of_frame {c c' : Chain} {k : Pubkey} {a : ChainAcct}
+    (hF : c'.accts k = c.accts k ∨ (c'.accts k = none ∧ (c.acctOrEmpty k).lamports = 0))
+    (hOld : c.accts k = some a) (hLam : a.lamports ≠ 0) :
+    c'.accts k = some a := by
+  rcases hF with hEq | ⟨_, hZ⟩
+  · exact hEq.trans hOld
+  · exfalso
+    simp [Chain.acctOrEmpty, hOld] at hZ
+    exact hLam hZ
+
+theorem commit_spl_post_size {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} {sPost : SvmState} {j : Nat}
+    (hB : GovTxBounds c ms sg ix) (hj : j < ms.length)
+    (hWr : metaIsWritable ms (ms[j]'hj).key = true)
+    (hLen : sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accDataLenOffset) = 165)
+    {a' : ChainAcct} (hAt : (commitTx c ms sg sPost).accts (ms[j]'hj).key = some a') :
+    a'.data.size = 165 := by
+  have hLamNz : sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accLamportsOffset) ≠ 0 := by
+    intro hZ
+    have hNone := commitTx_slot_reaped c ms sg sPost hWr hj rfl (slot_isDup_false (pid := pid) hB hj) hZ
+    rw [hNone] at hAt
+    cases hAt
+  have hC : WritableSlotCommit c ms sg sPost j hj :=
+    commit_writable_slot hj (slot_isDup_false (pid := pid) hB hj) hWr hLamNz
+  have hLk := hC.lookup
+  rw [hLk] at hAt
+  cases Option.some.inj hAt
+  have hSz := hC.size
+  rw [hC.acct] at hSz
+  rw [hSz]
+  change (sPost.readU64 ((canonical hB.1 pid).slotPtr j + ABI.accDataLenOffset)).toNat = 165
+  rw [hLen]
+  rfl
+
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Governance.Proofs."
 
 end Percolator.Governance.Proofs
