@@ -15,8 +15,8 @@ This audit guide documents the formally verified promises for **`Percolator.Core
   - [`Percolator/Core/Audit/Cash.lean`](Audit/Cash.lean) — Ops 6, 8 (`DepositCollateral`, `DepositInsurance`)
   - [`Percolator/Core/Audit/BufferAndIns.lean`](Audit/BufferAndIns.lean) — Ops 9, 21, 24, 25 (`WithdrawInsurance`, `ClaimReward`, `DepositBuffer`, `WithdrawBuffer`)
   - [`Percolator/Core/Audit/AdminAndOracle.lean`](Audit/AdminAndOracle.lean) — Ops 0, 2, 4, 5, 19 (`InitDex`, `CreateMarket`, `UpdateOracle`, `InitPortfolio`, `CloseAccount`)
-  - [`Percolator/Core/Audit/WindDown.lean`](Audit/WindDown.lean) — Ops 10, 13, 16, 17 (`RefreshLeg`, `ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`)
-  - [`Percolator/Core/Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) — Ops 11, 12, 23 (`Trade`, `Liquidate`, `TradeWithMatcher`)
+  - [`Percolator/Core/Audit/WindDown.lean`](Audit/WindDown.lean) — Ops 13, 16, 17 (`ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`)
+  - [`Percolator/Core/Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) — Ops 10, 11, 23 (`RefreshLeg`, `Trade`, `TradeWithMatcher`; Op 12 `Liquidate` pending)
 - **Executable ABI Tests (real `Percolator.Core.entrypoint` `#guard`s):**
   - [`Percolator/Core/Abi/`](Abi/) (`Core.lean`, `BufferAndIns.lean`, `AdminAndOracle.lean`, `WindDown.lean`, `TradeAndLiq.lean`, `Fixtures.lean`)
 - **Audit Surface Gate & Hygiene Check:** [`Percolator/Core/Check.lean`](Check.lean)
@@ -110,7 +110,7 @@ Porting Ops 9, 25, and 21 onto the shared `Query.CpiUpdate2` `payoutHandler` eli
 |---|---|---|---|
 | **0, 2, 4, 5, 19** (`InitDex`, `CreateMarket`, `UpdateOracle`, `InitPortfolio`, `CloseAccount`) | [`Audit/AdminAndOracle.lean`](Audit/AdminAndOracle.lean) | 10 promises + 10 `*NV` | On-chain PDA vault init & Token-2022 guard, market creation & insolvency envelope, oracle auth + per-slot price/funding clamp, portfolio init, zero-state account close + rent reclaim. |
 | **13, 16, 17** (`ClearDeadLeg`, `ResolveMarket`, `ClaimResolved`) | [`Audit/WindDown.lean`](Audit/WindDown.lean) | 6 promises + 6 `*NV` | Dead-leg clearing (including cap=0 dust sweep), wind-down resolution (`STATUS_RESOLVED`), and resolved pro-rata claim payout. |
-| **10, 11, 23** (`RefreshLeg`, `Trade`, `TradeWithMatcher`) | [`Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) | 7 promises + 7 `*NV` | Permissionless leg refresh, bilateral trade & IM/MM firewalls, external matcher CPI auth/bounds/header checks. |
+| **10, 11, 23** (`RefreshLeg`, `Trade`, `TradeWithMatcher`) | [`Audit/TradeAndLiq.lean`](Audit/TradeAndLiq.lean) | 6 promises + 6 `*NV` | Permissionless leg refresh, bilateral trade & IM/MM firewalls, external matcher CPI auth/bounds/header checks. |
 | **12** (`Liquidate`) | *Pending (`Core-DSL-Op12`)* | — | Pending migration onto `#128` DSL + `Audit/` promises (20/21 live Core ops currently covered in `AllPromises`). |
 | **Dead (`1, 3, 15, 18, 20, ≥26`)** | `Dispatch.lean` + `TypedCertifiedCore.lean` | `dispatch_invalid_opcodes_err`, `certified_core_unknown_opcode_rejects` | Immediate abort with `PErr.invalidInstruction` (`123`). |
 
