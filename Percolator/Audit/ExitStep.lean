@@ -468,8 +468,9 @@ def SplEffectSpec.ofCall {n : Nat} {len : UInt64} {α β : Type}
     - `P : ProgramDispatch` (compiled entrypoint + `VerifyCpiHandler`),
     - `op : UInt8` (instruction opcode byte 0),
     - `roles : Fin n → DupRole` (per-op account-list duplicate policy),
-    - `Pre : Query.Inputs (Fin n) → Chain → Prop` (static/chain preconditions, e.g. SPL setup),
-    - `Enabled : Query.Inputs (Fin n) → Chain → Prop` (local handler enabledness),
+    - `Pre : Query.Inputs (Fin n) → Scope → Chain → Prop` (static/chain preconditions, e.g. SPL setup;
+      the `Scope` carries the trailing account metas),
+    - `Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop` (local handler enabledness),
     - `eff : Option (SplEffectSpec n)` (`none` or SPL transfer preconditions),
     - `Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)`
       (exact committed accounts function).
@@ -479,10 +480,12 @@ def SplEffectSpec.ofCall {n : Nat} {len : UInt64} {α β : Type}
        `P.ok ↔ Enabled ∧ SplPre eff`, exact rollback on `¬ (Enabled ∧ SplPre eff)`,
        and exact committed accounts `(P.run ...).accts = Eff x s c` on success.
     2. For every tx satisfying `AgaveTxBounds` and `DupViolates roles ms`:
+       `P.ok = false` and exact rollback `(P.run ...).accts = c.accts`.
+    3. For every tx satisfying `AgaveTxBounds` with fewer than `n` accounts:
        `P.ok = false` and exact rollback `(P.run ...).accts = c.accts`. -/
 def ExitStepIff {n : Nat} (P : ProgramDispatch) (op : UInt8) (roles : Fin n → DupRole)
-    (Pre : Query.Inputs (Fin n) → Chain → Prop)
-    (Enabled : Query.Inputs (Fin n) → Chain → Prop)
+    (Pre : Query.Inputs (Fin n) → Scope → Chain → Prop)
+    (Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop)
     (eff : Option (SplEffectSpec n))
     (Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)) : Prop :=
   (∀ c pid ms sg ix (S : PrefixWithDup n roles c ms sg ix pid),
@@ -490,15 +493,35 @@ def ExitStepIff {n : Nat} (P : ProgramDispatch) (op : UInt8) (roles : Fin n → 
     let idx := resolvedSlotIdx roles ms S.lenLe
     let x := Query.inputs c ms sg ix pid idx
     let s : Scope := ⟨pid, ms, sg⟩
-    Pre x c →
-    (P.ok c pid ms sg ix = true ↔ Enabled x c ∧ SplPre eff x c) ∧
-    (P.ok c pid ms sg ix = false ↔ ¬ (Enabled x c ∧ SplPre eff x c)) ∧
-    (¬ (Enabled x c ∧ SplPre eff x c) → (P.run c pid ms sg ix).accts = c.accts) ∧
-    (Enabled x c ∧ SplPre eff x c → (P.run c pid ms sg ix).accts = Eff x s c)) ∧
+    Pre x s c →
+    (P.ok c pid ms sg ix = true ↔ Enabled x s c ∧ SplPre eff x c) ∧
+    (P.ok c pid ms sg ix = false ↔ ¬ (Enabled x s c ∧ SplPre eff x c)) ∧
+    (¬ (Enabled x s c ∧ SplPre eff x c) → (P.run c pid ms sg ix).accts = c.accts) ∧
+    (Enabled x s c ∧ SplPre eff x c → (P.run c pid ms sg ix).accts = Eff x s c)) ∧
   (∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
     0 < ix.size → byteArrayRead ix 0 = op →
     DupViolates roles ms →
+    P.ok c pid ms sg ix = false ∧ (P.run c pid ms sg ix).accts = c.accts) ∧
+  (∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
+    0 < ix.size → byteArrayRead ix 0 = op →
+    ms.length < n →
     P.ok c pid ms sg ix = false ∧ (P.run c pid ms sg ix).accts = c.accts)
+
+/-- A successful run of an `ExitStepIff` instruction has passed both rejection arms, so its accounts
+    satisfy `PrefixWithDup n roles`. -/
+theorem ExitStepIff.prefix_of_ok {n : Nat} {P : ProgramDispatch} {op : UInt8} {roles : Fin n → DupRole}
+    {Pre Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop} {eff : Option (SplEffectSpec n)}
+    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
+    (h : ExitStepIff P op roles Pre Enabled eff Eff) (hwf : DupRole.WellFormed roles)
+    {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
+    (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
+    (hOk : P.ok c pid ms sg ix = true) : PrefixWithDup n roles c ms sg ix pid := by
+  have hLen : n ≤ ms.length := Nat.le_of_not_lt fun short => by
+    rw [(h.2.2 c pid ms sg ix hB hPos hOp short).1] at hOk
+    cases hOk
+  refine ⟨hB, hLen, (rolesAccept_or_dupViolates hwf hLen).resolve_right fun dup => ?_⟩
+  rw [(h.2.1 c pid ms sg ix hB hPos hOp dup).1] at hOk
+  cases hOk
 
 /-- Standard `World.chainTrace_preserves` external-tx preservation predicate for `Inv : Chain → Prop`. -/
 abbrev ExternalChainPreserves (pid : Pubkey) (isOffCurve : IsOffCurvePda)

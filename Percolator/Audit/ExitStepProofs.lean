@@ -1,12 +1,10 @@
-import Percolator.Audit.ExitStep
+import Percolator.Audit.ExitStepShort
 
 /-!
 # Percolator.Audit.ExitStepProofs
 
-Generic handler-level soundness proofs (`exitStep_iff*`), liveness/ledger corollaries
-(`ExitStepIff.toStage`, `ExitStepIff.ledgerVC`, `ExitStepIff.ledgerEqVC`, `ExitStepIff.solventVC`),
-and `ChainTrace` solvency adapters (`ExitStepIff.solvent_targetStep`,
-`ExitStepIff.preserves_chainTrace_step`) for `Percolator.Audit.ExitStep`.
+Generic handler-level soundness proofs (`exitStep_iff*`) for `Percolator.Audit.ExitStep`. The
+liveness, ledger and `ChainTrace` corollaries are in `Percolator.Audit.ExitStepCorollaries`.
 -/
 
 set_option autoImplicit false
@@ -23,7 +21,7 @@ open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward
 
 /-! ### 3. Generic Handler-Level Theorems (`exitStep_iff_*`) -/
 
-private theorem serializeTxWithCpi_stackSp (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
+theorem serializeTxWithCpi_stackSp (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray) (pid : Pubkey) (hCpi : VerifyCpiHandler) :
     { serializeTxWithCpi c ms sg ix pid hCpi with stackSp := STACK_MEM_HI } =
       serializeTxWithCpi c ms sg ix pid hCpi := by
@@ -102,17 +100,17 @@ theorem exitStep_iff_nonCpi {k n : Nat} {len : UInt64} {α β : Type}
     (P : ProgramDispatch) (op : UInt8) (dupErr : UInt64)
     (h : VerifiedHandlerN k (Fin n) len α β)
     (safe : h.toUpdateN.Safe) (bound : h.toUpdateN.Bounded)
-    (hNoCpi : P.cpiHandler = defaultCpiHandler)
+    (hNoCpi : P.cpiHandler = defaultCpiHandler) (hn : n < 2 ^ 64)
     (hRoute : ∀ c pid ms sg ix,
-      AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = op → n ≤ ms.length →
+      AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = op →
       P.exec c pid ms sg ix =
         h.entry (pure c.slot) dupErr ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid P.cpiHandler)) :
     ExitStepIff P op (fun _ : Fin n => .distinct)
-      (fun _ _ => True)
-      (fun x c => (h.toUpdateN.eval x c.slot).isOk = true)
+      (fun _ _ _ => True)
+      (fun x _ c => (h.toUpdateN.eval x c.slot).isOk = true)
       none
       (fun x s c => (h.model x c.slot).commit s c) := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, fun c pid ms sg ix hB hPos hOp short => ?_⟩
   · intro c pid ms sg ix S hPos hOp idx x s _
     have hS : StrictInput.Prefix n c ms sg ix pid := S.toStrict
     have hVer := h.verify_prefix safe bound hS dupErr STACK_MEM_HI c.slot S.lenLe (fwd_pure _ c.slot)
@@ -123,7 +121,7 @@ theorem exitStep_iff_nonCpi {k n : Nat} {len : UInt64} {α β : Type}
         dsimp only [StrictInput.Prefix.slots, canonical]
         exact (serializeTxWithCpi_stackSp c ms sg ix pid defaultCpiHandler).symm.trans
           (serializeTxWithCpi_default c ms sg ix pid)
-      rw [hRoute c pid ms sg ix S.bounds hPos hOp S.lenLe, hNoCpi, serializeTxWithCpi_default, hSer]
+      rw [hRoute c pid ms sg ix S.bounds hPos hOp, hNoCpi, serializeTxWithCpi_default, hSer]
     have hOut := outcome_of_validates hVer.1
     have hEnIff : (h.model x c.slot).Enabled (fun _ _ => False) s c.acctOrEmpty ↔
         (h.toUpdateN.eval x c.slot).isOk = true := by
@@ -155,9 +153,13 @@ theorem exitStep_iff_nonCpi {k n : Nat} {len : UInt64} {α β : Type}
     have hAlias := parsePrefixStrict_reject_alias n dupErr hvCpi hAl hLen
     have hErr : P.exec c pid ms sg ix =
         .err dupErr (serializeTxWithCpi c ms sg ix pid P.cpiHandler) := by
-      rw [hRoute c pid ms sg ix hB hPos hOp hLen]
+      rw [hRoute c pid ms sg ix hB hPos hOp]
       exact StrictInput.bind_error hAlias
     exact exec_err_outcome hErr
+  · have mem := serializeTxWithCpi_mem_eq c ms sg ix pid P.cpiHandler
+    obtain ⟨e, t, hErr⟩ := err_of_bind_parse (f := fun cur =>
+        h.run (pure c.slot) cur) (parsePrefixStrict_short hB short hn dupErr mem)
+    exact exec_err_outcome ((hRoute c pid ms sg ix hB hPos hOp).trans hErr)
 
 /-- **Self-Authority Classic SPL v1 Handler-Level Theorem (`exitStep_iff_spl_selfAuth`)**:
     Covers `VerifiedCpiEffectHandler` with `h.effect = .splTransfer spl` and `spl.authAcct = spl.src`,
@@ -181,19 +183,22 @@ theorem exitStep_iff_spl_selfAuth {n : Nat} {len : UInt64} {α β : Type}
           (serializeTxWithCpi c ms sg ix pid P.cpiHandler))
     (hAliasReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
       0 < ix.size → byteArrayRead ix 0 = op → DupViolates roles ms →
+      ∃ e t, P.exec c pid ms sg ix = .err e t)
+    (hShortReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
+      0 < ix.size → byteArrayRead ix 0 = op → ms.length < n →
       ∃ e t, P.exec c pid ms sg ix = .err e t) :
     ExitStepIff P op roles
-      (fun x c =>
+      (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
         (match spl.auth with
           | .signer auth => ¬ pda x.pid (x.key auth)
           | .pda _ _ _ _ => True) ∧
         (∀ v res fs₁ fs₂, h.eval x c.slot = .ok (v, res, fs₁, fs₂) →
           SplChainPreV1SelfAuth spl x v x.pid))
-      (fun x c => (h.eval x c.slot).isOk = true)
+      (fun x _ c => (h.eval x c.slot).isOk = true)
       (some (SplEffectSpec.ofCall .classic h spl pda))
       (fun x s c => (h.model x c.slot c.acctOrEmpty).commit s c) := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, fun c pid ms sg ix hB hPos hOp short => ?_⟩
   · intro c pid ms sg ix S hPos hOp idx x s ⟨hPda, hSigNoPda, hChain⟩
     let st := serializeTxWithCpi c ms sg ix pid P.cpiHandler
     have hNd : ∀ j : Fin n, S.slots.nonDup (idx j) = true := resolvedSlotIdx_nonDup hwf S
@@ -220,6 +225,8 @@ theorem exitStep_iff_spl_selfAuth {n : Nat} {len : UInt64} {α β : Type}
   · intro c pid ms sg ix hB hPos hOp hDup
     obtain ⟨e, t, hErr⟩ := hAliasReject c pid ms sg ix hB hPos hOp hDup
     exact exec_err_outcome hErr
+  · obtain ⟨e, t, hErr⟩ := hShortReject c pid ms sg ix hB hPos hOp short
+    exact exec_err_outcome hErr
 
 /-- **Self-Authority Dynamic SPL v1 / Token-2022 170B ATA Handler-Level Theorem
     (`exitStep_iff_splDyn_selfAuth`)**:
@@ -244,19 +251,22 @@ theorem exitStep_iff_splDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type}
           (serializeTxWithCpi c ms sg ix pid P.cpiHandler))
     (hAliasReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
       0 < ix.size → byteArrayRead ix 0 = op → DupViolates roles ms →
+      ∃ e t, P.exec c pid ms sg ix = .err e t)
+    (hShortReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
+      0 < ix.size → byteArrayRead ix 0 = op → ms.length < n →
       ∃ e t, P.exec c pid ms sg ix = .err e t) :
     ExitStepIff P op roles
-      (fun x c =>
+      (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
         (match spl.auth with
           | .signer auth => ¬ pda x.pid (x.key auth)
           | .pda _ _ _ _ => True) ∧
         (∀ v res fs₁ fs₂, h.eval x c.slot = .ok (v, res, fs₁, fs₂) →
           SplChainPreDynSelfAuth spl allowKyc x v x.pid))
-      (fun x c => (h.eval x c.slot).isOk = true)
+      (fun x _ c => (h.eval x c.slot).isOk = true)
       (some (SplEffectSpec.ofCall .token2022 h spl pda))
       (fun x s c => (h.model x c.slot c.acctOrEmpty).commit s c) := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, fun c pid ms sg ix hB hPos hOp short => ?_⟩
   · intro c pid ms sg ix S hPos hOp idx x s ⟨hPda, hSigNoPda, hChain⟩
     let st := serializeTxWithCpi c ms sg ix pid P.cpiHandler
     have hNd : ∀ j : Fin n, S.slots.nonDup (idx j) = true := resolvedSlotIdx_nonDup hwf S
@@ -284,6 +294,8 @@ theorem exitStep_iff_splDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type}
   · intro c pid ms sg ix hB hPos hOp hDup
     obtain ⟨e, t, hErr⟩ := hAliasReject c pid ms sg ix hB hPos hOp hDup
     exact exec_err_outcome hErr
+  · obtain ⟨e, t, hErr⟩ := hShortReject c pid ms sg ix hB hPos hOp short
+    exact exec_err_outcome hErr
 
 /-- **Clock-Guarded Self-Authority Dynamic SPL v1 / Token-2022 Handler-Level Theorem
     (`exitStep_iff_splClockDyn_selfAuth`)**:
@@ -307,19 +319,22 @@ theorem exitStep_iff_splClockDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type
           (serializeTxWithCpi c ms sg ix pid P.cpiHandler))
     (hAliasReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
       0 < ix.size → byteArrayRead ix 0 = op → DupViolates roles ms →
+      ∃ e t, P.exec c pid ms sg ix = .err e t)
+    (hShortReject : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
+      0 < ix.size → byteArrayRead ix 0 = op → ms.length < n →
       ∃ e t, P.exec c pid ms sg ix = .err e t) :
     ExitStepIff P op roles
-      (fun x c =>
+      (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
         (match spl.auth with
           | .signer auth => ¬ pda x.pid (x.key auth)
           | .pda _ _ _ _ => True) ∧
         (∀ v res fs₁ fs₂, h.base.eval x c.slot = .ok (v, res, fs₁, fs₂) →
           SplChainPreDynSelfAuth spl allowKyc x v x.pid))
-      (fun x c => (h.guard c.slot).eval x = .ok () ∧ (h.base.eval x c.slot).isOk = true)
+      (fun x _ c => (h.guard c.slot).eval x = .ok () ∧ (h.base.eval x c.slot).isOk = true)
       (some (SplEffectSpec.ofCall .token2022 h.base spl pda))
       (fun x s c => (h.model x c.slot c.acctOrEmpty).commit s c) := by
-  refine ⟨?_, ?_⟩
+  refine ⟨?_, ?_, fun c pid ms sg ix hB hPos hOp short => ?_⟩
   · intro c pid ms sg ix S hPos hOp idx x s ⟨hPda, hSigNoPda, hChain⟩
     let st := serializeTxWithCpi c ms sg ix pid P.cpiHandler
     have hNd : ∀ j : Fin n, S.slots.nonDup (idx j) = true := resolvedSlotIdx_nonDup hwf S
@@ -356,6 +371,8 @@ theorem exitStep_iff_splClockDyn_selfAuth {n : Nat} {len : UInt64} {α β : Type
       fun hN => hRoll (mt hPred.mp hN), fun hP => hCom (hPred.mpr hP)⟩
   · intro c pid ms sg ix hB hPos hOp hDup
     obtain ⟨e, t, hErr⟩ := hAliasReject c pid ms sg ix hB hPos hOp hDup
+    exact exec_err_outcome hErr
+  · obtain ⟨e, t, hErr⟩ := hShortReject c pid ms sg ix hB hPos hOp short
     exact exec_err_outcome hErr
 
 /-- Concrete 6-slot mixed-role layout (`0..4` `.distinct`, `5 := .dupOf 0`): well-formed,
@@ -481,18 +498,18 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
       | .token2022 => h.effect = .splTransfer2022 spl allowKyc)
     (safe : SafeDistinct h.toCpiUpdate2) (bound : h.toCpiUpdate2.Bounded)
     (pda : Pubkey → Pubkey → Prop)
-    (hHand : P.cpiHandler = flavor.handler)
+    (hHand : P.cpiHandler = flavor.handler) (hn : n < 2 ^ 64)
     (hNeTarget : h.first ≠ h.second)
     (hNodup4 : ([spl.tokProg, spl.src, spl.mint, spl.dst] : List (Fin n)).Nodup)
     (hCleanSrc₁ : spl.src ≠ h.first) (hCleanSrc₂ : spl.src ≠ h.second)
     (hCleanDst₁ : spl.dst ≠ h.first) (hCleanDst₂ : spl.dst ≠ h.second)
     (hCleanMint₁ : spl.mint ≠ h.first) (hCleanMint₂ : spl.mint ≠ h.second)
     (hRoute : ∀ c pid ms sg ix,
-      AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = op → n ≤ ms.length →
+      AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = op →
       P.exec c pid ms sg ix =
         h.entry (pure c.slot) dupErr ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid P.cpiHandler)) :
     ExitStepIff P op (fun _ : Fin n => .distinct)
-      (fun x c =>
+      (fun x _ c =>
         (∀ a k, spl.auth.pdaPred x a x.pid k → pda x.pid k) ∧
         (match spl.auth with
           | .signer auth => ¬ pda x.pid (x.key auth)
@@ -501,7 +518,7 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
           match flavor with
           | .classic   => SplChainPreV1SelfAuth spl x v x.pid
           | .token2022 => SplChainPreDynSelfAuth spl allowKyc x v x.pid))
-      (fun x c => (h.eval x c.slot).isOk = true)
+      (fun x _ c => (h.eval x c.slot).isOk = true)
       (some (SplEffectSpec.ofCall flavor h spl pda))
       (fun x s c => (h.model x c.slot c.acctOrEmpty).commit s c) := by
   have hDist : ∀ {c ms sg ix pid}
@@ -531,7 +548,7 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
           (Query.slotCursor S.slots (resolvedSlotIdx (fun _ : Fin n => .distinct) ms S.lenLe))
           (serializeTxWithCpi c ms sg ix pid P.cpiHandler) := by
     intro c pid ms sg ix S hPos hOp
-    rw [hRoute c pid ms sg ix S.bounds hPos hOp S.lenLe]
+    rw [hRoute c pid ms sg ix S.bounds hPos hOp]
     dsimp only [VerifiedCpiEffectHandler.entry, VerifiedCpiEffectHandler.toCpiHandler,
       VerifiedCpiEffectHandler.toCpiUpdate2, VerifiedCpiHandler2.entry]
     have hNd : ∀ j : Fin n, S.slots.nonDup (prefixIndex n S.lenLe j) = true :=
@@ -541,6 +558,13 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
       (serializeTxWithCpi_mem_eq c ms sg ix pid P.cpiHandler)
     rw [CheckedDispatch.bind_ok hParse]
     rfl
+  have hShort : ∀ c pid ms sg ix, AgaveTxBounds c ms sg ix →
+      0 < ix.size → byteArrayRead ix 0 = op → ms.length < n →
+      ∃ e t, P.exec c pid ms sg ix = .err e t := fun c pid ms sg ix hB hPos hOp short => by
+    have mem := serializeTxWithCpi_mem_eq c ms sg ix pid P.cpiHandler
+    obtain ⟨e, t, hErr⟩ := err_of_bind_parse (f := fun cur =>
+        h.toCpiUpdate2.run (pure c.slot) cur) (parsePrefixStrict_short hB short hn dupErr mem)
+    exact ⟨e, t, (hRoute c pid ms sg ix hB hPos hOp).trans hErr⟩
   cases flavor with
   | classic =>
     exact exitStep_iff_spl_selfAuth P op (fun _ => .distinct) (fun _ => trivial) h spl
@@ -548,10 +572,11 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
       hRunRoute (fun c pid ms sg ix hB hPos hOp hDup =>
         alias_reject_of_parsePrefixStrict P dupErr
           (fun cur => h.toCpiUpdate2.run (pure c.slot) cur) hB hDup
-          (fun hL => by
+          (fun _ => by
             simpa [VerifiedCpiEffectHandler.entry, VerifiedCpiEffectHandler.toCpiHandler,
               VerifiedCpiEffectHandler.toCpiUpdate2, VerifiedCpiHandler2.entry,
-              VerifiedCpiHandler2.run] using hRoute c pid ms sg ix hB hPos hOp hL))
+              VerifiedCpiHandler2.run] using hRoute c pid ms sg ix hB hPos hOp))
+      hShort
   | token2022 =>
     have hPin4 : ∀ {c ms sg ix pid}
         (S : PrefixWithDup n (fun _ : Fin n => .distinct) c ms sg ix pid),
@@ -565,234 +590,10 @@ theorem exitStep_iff {n : Nat} {len : UInt64} {α β : Type}
       hRunRoute (fun c pid ms sg ix hB hPos hOp hDup =>
         alias_reject_of_parsePrefixStrict P dupErr
           (fun cur => h.toCpiUpdate2.run (pure c.slot) cur) hB hDup
-          (fun hL => by
+          (fun _ => by
             simpa [VerifiedCpiEffectHandler.entry, VerifiedCpiEffectHandler.toCpiHandler,
               VerifiedCpiEffectHandler.toCpiUpdate2, VerifiedCpiHandler2.entry,
-              VerifiedCpiHandler2.run] using hRoute c pid ms sg ix hB hPos hOp hL))
-
-/-! ### 4. Generic Liveness (`ExitStepIff.toStage`) & Ledger (`ExitStepIff.ledgerVC`) Corollaries -/
-
-/-- **Liveness Corollary (`ExitStepIff.toStage`)**:
-    Lifts ANY `ExitStepIff P op roles Pre Enabled eff Eff` instance directly into a 1-step
-    `DslLiveness.LivenessStage` over `DslChainStep pid P.entrypoint P.cpiHandler ...`,
-    composable via `composeLiveness` and `delayedExitLiveness`. -/
-theorem ExitStepIff.toStage {n : Nat} {P : ProgramDispatch} {op : UInt8}
-    {roles : Fin n → DupRole} {Pre Enabled : Query.Inputs (Fin n) → Chain → Prop}
-    {eff : Option (SplEffectSpec n)} {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hStep : ExitStepIff P op roles Pre Enabled eff Eff)
-    {pid : Pubkey} {isOffCurve : IsOffCurvePda} {isProgPda allowedSigners : Pubkey → Prop}
-    {Start Post : Chain → Prop} {Rel : Chain → Chain → Prop}
-    (metas : Chain → List TxAccMeta) (signers : Chain → List Pubkey) (ix : Chain → ByteArray)
-    (hSign : ∀ c, Start c → ∀ k ∈ signers c, allowedSigners k ∧ ¬ isOffCurve k)
-    (hSetup : ∀ c, Start c →
-      ∃ (S : PrefixWithDup n roles c (metas c) (signers c) (ix c) pid),
-        0 < (ix c).size ∧ byteArrayRead (ix c) 0 = op ∧
-        let x := Query.inputs c (metas c) (signers c) (ix c) pid (resolvedSlotIdx roles (metas c) S.lenLe)
-        Pre x c ∧ Enabled x c ∧ SplPre eff x c)
-    (hPostRel : ∀ c (S : PrefixWithDup n roles c (metas c) (signers c) (ix c) pid) c', Start c →
-      let x := Query.inputs c (metas c) (signers c) (ix c) pid (resolvedSlotIdx roles (metas c) S.lenLe)
-      c'.accts = Eff x ⟨pid, metas c, signers c⟩ c →
-      (∃ sPost, P.exec c pid (metas c) (signers c) (ix c) = .ok () sPost ∧
-        c' = commitTx c (metas c) (signers c) sPost) → Post c' ∧ Rel c c') :
-    LivenessStage
-      (DslChainStep pid P.entrypoint P.cpiHandler isOffCurve isProgPda allowedSigners) Start Post Rel :=
-  dslStep metas signers ix fun c hStart => by
-    obtain ⟨S, hPos, hOp, hPre, hEn, hSpl⟩ := hSetup c hStart
-    have hIff := hStep.1 c pid (metas c) (signers c) (ix c) S hPos hOp hPre
-    have hOk : P.ok c pid (metas c) (signers c) (ix c) = true := hIff.1.mpr ⟨hEn, hSpl⟩
-    have hAccts := hIff.2.2.2 ⟨hEn, hSpl⟩
-    cases hEx : P.exec c pid (metas c) (signers c) (ix c) with
-    | err e t => simp [ProgramDispatch.ok, hEx, Contract.succeeded] at hOk
-    | ok u sPost =>
-      cases u
-      have hRunC : commitTx c (metas c) (signers c) sPost = P.run c pid (metas c) (signers c) (ix c) := by
-        simp [ProgramDispatch.run, hEx, commitStep]
-      have hPR := hPostRel c S (commitTx c (metas c) (signers c) sPost) hStart (hRunC ▸ hAccts) ⟨sPost, hEx, rfl⟩
-      have hExSp : P.entrypoint ACC_MEM_LO { serializeTxWithCpi c (metas c) (signers c) (ix c) pid
-          P.cpiHandler with stackSp := STACK_MEM_HI } = .ok () sPost := by
-        rwa [serializeTxWithCpi_stackSp]
-      exact ⟨hSign c hStart, sPost, hExSp, hPR.1, hPR.2⟩
-
-/-- **Ledger VC Corollary (`ExitStepIff.ledgerVC`)**:
-    Discharges `L.total (P.run ...).accts ≤ B'` directly from `ExitStepIff`
-    (via `LedgerSpec.solvency_step_of_local_delta`), covering enabled and failing/aliased txs. -/
-theorem ExitStepIff.ledgerVC {n : Nat} {P : ProgramDispatch} {op : UInt8}
-    {roles : Fin n → DupRole} {Pre Enabled : Query.Inputs (Fin n) → Chain → Prop}
-    {eff : Option (SplEffectSpec n)}
-    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hStep : ExitStepIff P op roles Pre Enabled eff Eff) (L : LedgerSpec) (fp : List Pubkey)
-    {B B' : Nat} {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (hSolv : L.total c.accts ≤ B) (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = op)
-    (hPreOrFail : (∃ (S : PrefixWithDup n roles c ms sg ix pid),
-        let x := Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)
-        Pre x c ∧ (Enabled x c → SplPre eff x c →
-          (∀ k ∈ L.keys, k ∉ fp → L.contrib k (Eff x ⟨pid, ms, sg⟩ c k) = L.contrib k (c.accts k)) ∧
-          L.localSum fp (Eff x ⟨pid, ms, sg⟩ c) + B ≤ L.localSum fp c.accts + B')) ∨
-      DupViolates roles ms) (hLeB : B ≤ B') : L.total (P.run c pid ms sg ix).accts ≤ B' := by
-  rcases hPreOrFail with ⟨S, hPre, hDelta⟩ | hDup
-  · have hIff := hStep.1 c pid ms sg ix S hPos hOp hPre
-    by_cases hCond : Enabled (Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)) c ∧
-        SplPre eff (Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)) c
-    · obtain ⟨hFr, hLoc⟩ := hDelta hCond.1 hCond.2
-      have hAccts := hIff.2.2.2 hCond
-      exact L.solvency_step_of_local_delta (fp := fp)
-        (fun k hk hNot => hAccts ▸ hFr k hk hNot) hSolv (hAccts ▸ hLoc)
-    · rw [hIff.2.2.1 hCond]
-      exact Nat.le_trans hSolv hLeB
-  · rw [(hStep.2 c pid ms sg ix hB hPos hOp hDup).2]
-    exact Nat.le_trans hSolv hLeB
-
-/-- **Exact Ledger Conservation Corollary (`ExitStepIff.ledgerEqVC`)**:
-    Discharges `L.total (P.run ...).accts = L.total c.accts` directly from `ExitStepIff`
-    (via `LedgerSpec.delta_preserves_ledger`). -/
-theorem ExitStepIff.ledgerEqVC {n : Nat} {P : ProgramDispatch} {op : UInt8}
-    {roles : Fin n → DupRole} {Pre Enabled : Query.Inputs (Fin n) → Chain → Prop}
-    {eff : Option (SplEffectSpec n)} {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hStep : ExitStepIff P op roles Pre Enabled eff Eff)
-    (L : LedgerSpec) (fp : List Pubkey)
-    {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
-    (hPreOrFail : (∃ (S : PrefixWithDup n roles c ms sg ix pid),
-        let idx := resolvedSlotIdx roles ms S.lenLe
-        let x := Query.inputs c ms sg ix pid idx
-        let s : Scope := ⟨pid, ms, sg⟩
-        Pre x c ∧
-        (Enabled x c → SplPre eff x c →
-          (∀ k ∈ L.keys, k ∉ fp → L.contrib k (Eff x s c k) = L.contrib k (c.accts k)) ∧
-          L.localSum fp (Eff x s c) = L.localSum fp c.accts)) ∨
-      DupViolates roles ms) : L.total (P.run c pid ms sg ix).accts = L.total c.accts := by
-  rcases hPreOrFail with ⟨S, hPre, hDelta⟩ | hDup
-  · have hIff := hStep.1 c pid ms sg ix S hPos hOp hPre
-    by_cases hCond : Enabled (Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)) c ∧
-        SplPre eff (Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)) c
-    · obtain ⟨hFr, hLoc⟩ := hDelta hCond.1 hCond.2
-      have hAccts := hIff.2.2.2 hCond
-      exact L.delta_preserves_ledger (fp := fp) (fun k hk hNot => hAccts ▸ hFr k hk hNot) (hAccts ▸ hLoc)
-    · rw [hIff.2.2.1 hCond]
-  · rw [(hStep.2 c pid ms sg ix hB hPos hOp hDup).2]
-
-/-- **Solvency Preservation Corollary (`ExitStepIff.solventVC`)**:
-    Discharges `L.Solvent vaultKey (P.run c pid ms sg ix).accts` directly from `ExitStepIff`
-    for `L : LedgerSpec` (covers both enabled deposits/withdrawals and rejected/aliased txs). -/
-theorem ExitStepIff.solventVC {n : Nat} {P : ProgramDispatch} {op : UInt8}
-    {roles : Fin n → DupRole} {Pre Enabled : Query.Inputs (Fin n) → Chain → Prop}
-    {eff : Option (SplEffectSpec n)}
-    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hStep : ExitStepIff P op roles Pre Enabled eff Eff) (L : LedgerSpec) (vaultKey : Pubkey)
-    (fp : List Pubkey) {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} (hSolv : L.Solvent vaultKey c.accts) (hB : AgaveTxBounds c ms sg ix)
-    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
-    (hPreOrFail : (∃ (S : PrefixWithDup n roles c ms sg ix pid),
-        let idx := resolvedSlotIdx roles ms S.lenLe
-        let x := Query.inputs c ms sg ix pid idx
-        Pre x c ∧ (Enabled x c → SplPre eff x c →
-          (∀ k ∈ L.keys, k ∉ fp → L.contrib k (Eff x ⟨pid, ms, sg⟩ c k) = L.contrib k (c.accts k)) ∧
-          L.localSum fp (Eff x ⟨pid, ms, sg⟩ c) + vaultSplBalance c.accts vaultKey ≤
-            L.localSum fp c.accts + vaultSplBalance (Eff x ⟨pid, ms, sg⟩ c) vaultKey)) ∨
-      DupViolates roles ms) : L.Solvent vaultKey (P.run c pid ms sg ix).accts := by
-  rcases hPreOrFail with ⟨S, hPre, hDelta⟩ | hDup
-  · have hIff := hStep.1 c pid ms sg ix S hPos hOp hPre
-    by_cases hCond : Enabled (Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)) c ∧
-        SplPre eff (Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)) c
-    · obtain ⟨hFr, hLoc⟩ := hDelta hCond.1 hCond.2
-      have hAccts := hIff.2.2.2 hCond
-      change L.total (P.run c pid ms sg ix).accts ≤ vaultSplBalance (P.run c pid ms sg ix).accts vaultKey
-      rw [hAccts]
-      exact L.solvency_step_of_local_delta (fun k hk hNot => hFr k hk hNot) hSolv hLoc
-    · unfold LedgerSpec.Solvent
-      rw [hIff.2.2.1 hCond]
-      exact hSolv
-  · unfold LedgerSpec.Solvent
-    rw [(hStep.2 c pid ms sg ix hB hPos hOp hDup).2]
-    exact hSolv
-
-/-- **Trace-Step Solvency Adapter (`ExitStepIff.solvent_targetStep`)**:
-    Bridges `ExitStepIff` + `ExitStepIff.solventVC` into a single `op`-routed `targetTx` step
-    compatible with `LeanSVM.Verify.World.chainTrace_preserves`: rules out `DupViolates` from
-    `P.entrypoint ... = .ok () sPost` and supplies `S`, `Enabled`, `SplPre`, and `Eff`. -/
-theorem ExitStepIff.solvent_targetStep {n : Nat} {P : ProgramDispatch} {op : UInt8}
-    {roles : Fin n → DupRole} {Pre Enabled : Query.Inputs (Fin n) → Chain → Prop}
-    {eff : Option (SplEffectSpec n)}
-    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hStep : ExitStepIff P op roles Pre Enabled eff Eff) (hwf : DupRole.WellFormed roles)
-    (hCpi : P.cpiHandler = defaultCpiHandler) (L : LedgerSpec) (vaultKey : Pubkey)
-    {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    {sPost : SvmState} (hSolv : L.Solvent vaultKey c.accts) (hB : AgaveTxBounds c ms sg ix)
-    (hLen : n ≤ ms.length) (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
-    (hOk : P.entrypoint ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost)
-    (hPreAndDelta : ∀ (S : PrefixWithDup n roles c ms sg ix pid),
-      let x := Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)
-      Pre x c ∧ (Enabled x c → SplPre eff x c → ∃ fp : List Pubkey,
-        (∀ k ∈ L.keys, k ∉ fp → L.contrib k (Eff x ⟨pid, ms, sg⟩ c k) = L.contrib k (c.accts k)) ∧
-        L.localSum fp (Eff x ⟨pid, ms, sg⟩ c) + vaultSplBalance c.accts vaultKey ≤
-          L.localSum fp c.accts + vaultSplBalance (Eff x ⟨pid, ms, sg⟩ c) vaultKey)) :
-    L.Solvent vaultKey (commitTx c ms sg sPost).accts ∧
-    (∃ (S : PrefixWithDup n roles c ms sg ix pid),
-      let x := Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)
-      Enabled x c ∧ SplPre eff x c ∧ (commitTx c ms sg sPost).accts = Eff x ⟨pid, ms, sg⟩ c) := by
-  have hExec : P.exec c pid ms sg ix = .ok () sPost := by
-    simpa [ProgramDispatch.exec, hCpi, serializeTxWithCpi_default] using hOk
-  have hPok : P.ok c pid ms sg ix = true := by simp [ProgramDispatch.ok, hExec, Contract.succeeded]
-  have hRunEq : P.run c pid ms sg ix = commitTx c ms sg sPost := by simp [ProgramDispatch.run, hExec, commitStep]
-  have hAcc : RolesAccept roles ms hLen := by
-    rcases rolesAccept_or_dupViolates hwf hLen with hA | hDup
-    · exact hA
-    · exact absurd ((hStep.2 c pid ms sg ix hB hPos hOp hDup).1 ▸ hPok) (by decide)
-  let S : PrefixWithDup n roles c ms sg ix pid := ⟨hB, hLen, hAcc⟩
-  obtain ⟨hPre, hDelta⟩ := hPreAndDelta S
-  have hIff := hStep.1 c pid ms sg ix S hPos hOp hPre
-  have hCond := hIff.1.mp hPok
-  obtain ⟨fp, hFr, hLoc⟩ := hDelta hCond.1 hCond.2
-  have hSolv' : L.Solvent vaultKey (commitTx c ms sg sPost).accts := by
-    rw [← hRunEq]
-    exact hStep.solventVC L vaultKey fp hSolv hB hPos hOp (Or.inl ⟨S, hPre, fun _ _ => ⟨hFr, hLoc⟩⟩)
-  exact ⟨hSolv', S, hCond.1, hCond.2, hRunEq ▸ hIff.2.2.2 hCond⟩
-
-/-- **Multi-Tx ChainTrace Adapter (`ExitStepIff.preserves_chainTrace_step`)**:
-    Bridges `ExitStepIff` + `ExitStepIff.solventVC` into `LeanSVM.Verify.World.chainTrace_preserves`
-    for `fun c => L.Solvent vaultKey c.accts ∧ RestInv c`. Discharges `op`-routed solvency via
-    `ExitStepIff.solvent_targetStep`, leaving remaining `op`, non-`op`, tick, and external steps. -/
-theorem ExitStepIff.preserves_chainTrace_step {n : Nat} {P : ProgramDispatch} {op : UInt8}
-    {roles : Fin n → DupRole} {Pre Enabled : Query.Inputs (Fin n) → Chain → Prop}
-    {eff : Option (SplEffectSpec n)}
-    {Eff : Query.Inputs (Fin n) → Scope → Chain → (Pubkey → Option ChainAcct)}
-    (hStep : ExitStepIff P op roles Pre Enabled eff Eff) (hwf : DupRole.WellFormed roles)
-    (hCpi : P.cpiHandler = defaultCpiHandler) {pid : Pubkey} {isOffCurve : IsOffCurvePda}
-    {isProgPda allowedSigners : Pubkey → Prop} (L : LedgerSpec) (vaultKey : Pubkey)
-    (RestInv : Chain → Prop)
-    (hOpTarget : ∀ c ms sg ix sPost, L.Solvent vaultKey c.accts → RestInv c →
-      (∀ k ∈ sg, allowedSigners k ∧ ¬ isOffCurve k) → 0 < ix.size → byteArrayRead ix 0 = op →
-      P.entrypoint ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost →
-      AgaveTxBounds c ms sg ix ∧ n ≤ ms.length ∧
-      (∀ (S : PrefixWithDup n roles c ms sg ix pid),
-        let x := Query.inputs c ms sg ix pid (resolvedSlotIdx roles ms S.lenLe)
-        Pre x c ∧ (Enabled x c → SplPre eff x c →
-          (∃ fp : List Pubkey,
-            (∀ k ∈ L.keys, k ∉ fp → L.contrib k (Eff x ⟨pid, ms, sg⟩ c k) = L.contrib k (c.accts k)) ∧
-            L.localSum fp (Eff x ⟨pid, ms, sg⟩ c) + vaultSplBalance c.accts vaultKey ≤
-              L.localSum fp c.accts + vaultSplBalance (Eff x ⟨pid, ms, sg⟩ c) vaultKey) ∧
-          RestInv (commitTx c ms sg sPost))))
-    (hOtherTarget : ∀ c ms sg ix sPost, L.Solvent vaultKey c.accts → RestInv c →
-      (∀ k ∈ sg, allowedSigners k ∧ ¬ isOffCurve k) → (ix.size = 0 ∨ byteArrayRead ix 0 ≠ op) →
-      P.entrypoint ACC_MEM_LO (serializeTx c ms sg ix pid) = .ok () sPost →
-      L.Solvent vaultKey (commitTx c ms sg sPost).accts ∧ RestInv (commitTx c ms sg sPost))
-    (hTick : ∀ c c', (L.Solvent vaultKey c.accts ∧ RestInv c) → c.slot.toNat ≤ c'.slot.toNat →
-      c'.accts = c.accts → L.Solvent vaultKey c'.accts ∧ RestInv c')
-    (hExt : ExternalChainPreserves pid isOffCurve isProgPda allowedSigners
-      (fun c => L.Solvent vaultKey c.accts ∧ RestInv c)) {c0 cN : Chain}
-    (hTr : ChainTrace pid P.entrypoint isOffCurve isProgPda allowedSigners c0 cN)
-    (hInit : L.Solvent vaultKey c0.accts ∧ RestInv c0) :
-    L.Solvent vaultKey cN.accts ∧ RestInv cN := by
-  refine chainTrace_preserves ?_ hTick hExt hTr hInit
-  intro c ms sg ix sPost ⟨hSolv, hRest⟩ hSign hOk
-  by_cases hPos : 0 < ix.size
-  · by_cases hOp : byteArrayRead ix 0 = op
-    · obtain ⟨hB, hLen, hPreAndDelta⟩ := hOpTarget c ms sg ix sPost hSolv hRest hSign hPos hOp hOk
-      obtain ⟨hSolv', S, hEn, hSpl, _⟩ := hStep.solvent_targetStep hwf hCpi L vaultKey hSolv hB hLen
-        hPos hOp hOk fun S => ⟨(hPreAndDelta S).1, fun h1 h2 => ((hPreAndDelta S).2 h1 h2).1⟩
-      exact ⟨hSolv', ((hPreAndDelta S).2 hEn hSpl).2⟩
-    · exact hOtherTarget c ms sg ix sPost hSolv hRest hSign (Or.inr hOp) hOk
-  · exact hOtherTarget c ms sg ix sPost hSolv hRest hSign (Or.inl (by omega)) hOk
+              VerifiedCpiHandler2.run] using hRoute c pid ms sg ix hB hPos hOp))
+      hShort
 
 end Percolator.Audit
