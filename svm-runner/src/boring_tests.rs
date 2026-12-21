@@ -21368,7 +21368,7 @@ mod tests {
         let me = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
         let mj = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
 
-        let lp = e.create_trader(20_000 * POS_SCALE, 20_000 * POS_SCALE);
+        let lp = e.create_trader(20_100 * POS_SCALE, 20_000 * POS_SCALE);
         let victim = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
         let victim2 = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
         let atk_win = e.create_trader(10_000 * POS_SCALE, 10_000 * POS_SCALE);
@@ -21476,5 +21476,135 @@ mod tests {
         send_ok(&mut e.svm, liq3_ix, &e.payer, &[&e.payer, &liq.kp]);
         assert_eq!(find_leg(&e, victim3.pfl, mb).1, 0, "Genuinely underwater cross-portfolio must liquidate");
         e.check("boring-101-issue265-post");
+    }
+
+    #[test]
+    fn boring_102_issue336_mode0_drains_sibling_locks_before_buffer() {
+        let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        // Exact #336 devnet vector: $25 portfolio, Long 2 MB + Short 2 ME at $100,
+        // IM 500 bps / MM 250 bps / liqFee 50 bps / tradeFee 0.
+        let mb = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+        let me = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+
+        let lp = e.create_trader(20_100 * POS_SCALE, 20_000 * POS_SCALE);
+        let victim = e.create_trader(25 * POS_SCALE, 25 * POS_SCALE);
+        let liq = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+
+        // Seed MB buffer so any bad-debt write-off is immediately observable.
+        let buf_seed = 10 * POS_SCALE;
+        send_ok(
+            &mut e.svm,
+            ix_deposit_buffer(e.prog_id, e.dex, mb, lp.kp.pubkey(), lp.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, buf_seed),
+            &e.payer,
+            &[&e.payer, &lp.kp],
+        );
+        let buf_before = read_u64(&e.svm, &mb, MKT_BUFFER);
+        assert_eq!(buf_before, buf_seed);
+
+        // Open Long 2 MB + Short 2 ME at $100.
+        e.trade(mb, &victim, &lp, 0, 2 * POS_SCALE);
+        e.trade(me, &lp, &victim, 0, 2 * POS_SCALE);
+
+        // Mark moves to $89.5 on both MB and ME (exact #336 devnet state).
+        let mark_89_5 = 89_500_000u64;
+        e.update_oracle(mb, mark_89_5, 0, 0);
+        e.update_oracle(me, mark_89_5, 0, 0);
+        e.touch_oracle(mb);
+        e.touch_oracle(me);
+        // Refresh victim's ME leg first so ME's lockedMm syncs to 4.475 and freeCap becomes 15.525.
+        e.refresh(me, &victim);
+
+        let me_mid = read_u64(&e.svm, &me, 8);
+        let read_me_lock = |svm: &litesvm::LiteSVM| -> u64 {
+            for slot in 0..8usize {
+                let base = 144 + slot * 104;
+                if read_u8(svm, &victim.pfl, base) != 0 && read_u64(svm, &victim.pfl, base + 8) == me_mid {
+                    return read_u64(svm, &victim.pfl, base + 96);
+                }
+            }
+            0
+        };
+        let me_lock_before = read_me_lock(&e.svm);
+        assert_eq!(me_lock_before, 4_475_000, "ME lockedMm before Mode 0 must be 4.475");
+
+        // Run Mode 0 bankruptcy liquidation on MB:
+        // MB loss = 21.00, freeCap = 15.525, MB lockedMm = 5.00 -> per-leg shortfall = 0.475.
+        // Mode 0 MUST drain 0.475 from ME's lockedMm (4.475 -> 4.000) and charge 0 to MB buffer!
+        let liq_ix = with_trailing_markets(
+            ix_liquidate_ext(
+                e.prog_id, e.dex, mb, victim.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                0, 0, None,
+            ),
+            &[me],
+        );
+        send_ok(&mut e.svm, liq_ix, &e.payer, &[&e.payer]);
+
+        let buf_after = read_u64(&e.svm, &mb, MKT_BUFFER);
+        assert_eq!(buf_after, buf_before, "Issue #336: MB buffer charge MUST be 0 when sibling locks cover shortfall");
+        let me_lock_after = read_me_lock(&e.svm);
+        assert_eq!(me_lock_after, 4_000_000, "Issue #336: ME lockedMm must absorb the exact 0.475 shortfall");
+        assert_eq!(find_leg(&e, victim.pfl, mb).1, 0, "MB leg must be closed by Mode 0");
+        e.check("boring-102-issue336-post");
+    }
+
+    #[test]
+    fn boring_103_issue338_rejects_healthy_hedge_takeover() {
+        use solana_instruction_error::InstructionError;
+        use solana_transaction_error::TransactionError;
+
+        let mut e = BoringEnv::new(&load_elf("percolator.so"));
+        // Exact #338 devnet vector: $20 portfolio, Long 2 MB + Short 2 ME at $100,
+        // ME moves to $106.5 (MB stays at $100).
+        let mb = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+        let me = e.create_market_with_ins_auth(100 * POS_SCALE, 50, 500, 250, 50, 0, 100, Some(5000), None);
+
+        let lp = e.create_trader(20_100 * POS_SCALE, 20_000 * POS_SCALE);
+        let victim = e.create_trader(20 * POS_SCALE, 20 * POS_SCALE);
+        let liq = e.create_trader(5_000 * POS_SCALE, 5_000 * POS_SCALE);
+
+        e.trade(mb, &victim, &lp, 0, 2 * POS_SCALE);
+        e.trade(me, &lp, &victim, 0, 2 * POS_SCALE);
+
+        // ME moves to $106.5, MB stays at $100.
+        e.update_oracle(me, 106_500_000, 0, 0);
+        e.touch_oracle(mb);
+        e.touch_oracle(me);
+        e.refresh(me, &victim);
+        e.refresh(mb, &victim);
+
+        // Attempt Mode 1 takeover on healthy MB hedge -> MUST reject with Custom(116) PErr.positionHealthy!
+        let liq_mb_ix = with_trailing_markets(
+            ix_liquidate_ext(
+                e.prog_id, e.dex, mb, victim.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                1, 0, Some((liq.pfl, liq.kp.pubkey())),
+            ),
+            &[me],
+        );
+        e.svm.expire_blockhash();
+        let tx = Transaction::new_signed_with_payer(
+            &[liq_mb_ix],
+            Some(&e.payer.pubkey()),
+            &[&e.payer, &liq.kp],
+            e.svm.latest_blockhash(),
+        );
+        let err = e.svm.send_transaction(tx).expect_err("Issue #338: healthy MB hedge MUST NOT be taken while ME is under-MM");
+        assert_eq!(
+            err.err,
+            TransactionError::InstructionError(0, InstructionError::Custom(116)),
+            "Issue #338: taking healthy hedge must fail with exact PErr.positionHealthy (116)"
+        );
+
+        // Attempt Mode 1 takeover on losing ME leg -> MUST SUCCEED!
+        let liq_me_ix = with_trailing_markets(
+            ix_liquidate_ext(
+                e.prog_id, e.dex, me, victim.pfl, liq.tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID,
+                1, 0, Some((liq.pfl, liq.kp.pubkey())),
+            ),
+            &[mb],
+        );
+        send_ok(&mut e.svm, liq_me_ix, &e.payer, &[&e.payer, &liq.kp]);
+        assert_eq!(find_leg(&e, victim.pfl, me).1, 0, "Issue #338: losing ME leg must be taken over");
+        assert!(find_leg(&e, victim.pfl, mb).1 > 0, "Issue #338: healthy MB hedge must remain intact");
+        e.check("boring-103-issue338-post");
     }
 }

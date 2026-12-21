@@ -533,6 +533,54 @@ decreasing_by
       UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
   omega
 
+/-- Check whether any active non-flat leg in `pflData` is below its own maintenance margin
+    (`freeCap + lockedMm + creditedLegPnl < cachedMm`, or `bankruptMark != 0 ∧ cachedMm > 0`).
+    Used in Op 12 Mode 1 (`#338`) so a healthy hedge cannot be taken while a losing sibling exists. -/
+def hasUnderMmLegLoop (pflData freshCtx curSlot idx acc : UInt64) : SolanaM UInt64 := do
+  if h : idx >= MAX_LEGS then
+    return acc
+  else
+    let acc' ←
+      if acc != 0 then pure acc
+      else
+        let lp := legPtrAt pflData idx
+        let act ← Leg.get_active lp
+        if act != 0 then
+          let side ← Leg.get_side lp
+          if side != SIDE_FLAT then
+            let mm ← Leg.get_cachedMm lp
+            let bk ← Leg.get_bankruptMark lp
+            if bk != 0 then
+              if mm > 0 then pure 1 else pure 0
+            else
+              let freeCap ← PortfolioHeader.get_capital pflData
+              let eq1 := satAdd64 freeCap (← Leg.get_lockedMm lp)
+              let pnl ← Leg.get_posPnl lp
+              let eq ←
+                if pnl > 0 then
+                  let mFound ← resolveLegMkt lp freshCtx
+                  let cPnl ← creditedLegPnl (AccountView.dataPtr mFound) pnl curSlot
+                  pure (satAdd64 eq1 cPnl)
+                else pure eq1
+              if eq < mm then pure 1 else pure 0
+          else pure 0
+        else pure 0
+    hasUnderMmLegLoop pflData freshCtx curSlot (idx + 1) acc'
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by
+  have hlt : idx.toNat < MAX_LEGS.toNat := by
+    have : ¬ (idx >= MAX_LEGS) := h
+    exact Nat.lt_of_not_ge (fun hge => this (UInt64.le_iff_toNat_le.mpr hge))
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hmax : MAX_LEGS.toNat = 8 := rfl
+  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
+  change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
+  omega
+
 /-- Require all open legs to be fresh in `curSlot` (post-oracle verified via `freshCtx`),
     fully locked (`lockedMm >= cachedMm`), and total portfolio capital `>= totalIm`. -/
 def requirePortfolioIm (pflData freshCtx : Ptr) (curSlot : UInt64) : SolanaM Unit := do
@@ -871,6 +919,43 @@ def creditSatGain (mktData : Ptr) (posPnl rawGain : UInt64) : SolanaM UInt64 := 
   let stored ← Market.get_premiumEwma mData
   Market.set_premiumEwma mData (fillPremium (execPrice >= markP) stored cap raw (qty * POS_SCALE / oiRef))
 
+/-- Drain `lockedMm` from active sibling legs `idx ≠ skipIdx` up to `rem`, decrementing
+    each sibling's `Leg.lockedMm` and `PortfolioHeader.totalLockedMm` in lockstep (preserving
+    C14 `pflTotalsExact`). Returns remaining uncovered shortfall `rem' ≤ rem`. -/
+def drainSiblingLocksLoop (pflData skipIdx idx rem : UInt64) : SolanaM UInt64 := do
+  if h : idx >= MAX_LEGS then
+    return rem
+  else
+    let rem' ←
+      if rem > 0 && idx != skipIdx then
+        let lp := legPtrAt pflData idx
+        let act ← Leg.get_active lp
+        if act != 0 then
+          let lk ← Leg.get_lockedMm lp
+          let take := if rem < lk then rem else lk
+          if take > 0 then
+            Leg.set_lockedMm lp (lk - take)
+            let _ ← PortfolioHeader.sub_totalLockedMm pflData take
+            pure (rem - take)
+          else pure rem
+        else pure rem
+      else pure rem
+    drainSiblingLocksLoop pflData skipIdx (idx + 1) rem'
+termination_by (MAX_LEGS - idx).toNat
+decreasing_by
+  have hlt : idx.toNat < MAX_LEGS.toNat := by
+    have : ¬ (idx >= MAX_LEGS) := h
+    exact Nat.lt_of_not_ge (fun hge => this (UInt64.le_iff_toNat_le.mpr hge))
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hmax : MAX_LEGS.toNat = 8 := rfl
+  have hadd : (idx + 1).toNat = idx.toNat + 1 := by
+    rw [UInt64.toNat_add, h1]
+    exact Nat.mod_eq_of_lt (by omega)
+  change (MAX_LEGS - (idx + 1)).toNat < (MAX_LEGS - idx).toNat
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)),
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hadd]
+  omega
+
 /-- Per-leg `lockedMm` firewall loss settlement + `writeOffShortfall`:
     1. Burns `lp.posPnl` first,
     2. Debits shared `freeCapital` (`PflOff.capital`) second,
@@ -898,6 +983,48 @@ def settleFirewallLoss (dexData mktData pflData lp : Ptr) (posPnl loss : UInt64)
     let _ ← Dex.sub_totalCapital dexData capDeb
     creditMarketFromLoser dexData mktData capDeb
   return (posPnl1, sf)
+
+/-- Mode 0 cross-portfolio waterfall (`#336`):
+    1. Burns `lp.posPnl`, debits `freeCapital`, debits target `lp.lockedMm`,
+    2. If `rem3 > 0`, drains active sibling legs' `lockedMm` (`drainSiblingLocksLoop`) BEFORE
+       calling `writeOffShortfall` so buffer/ADL is charged ONLY after all portfolio capital
+       and locks are exhausted,
+    3. Flips `STATUS_ACTIVE → STATUS_WINDDOWN` if `writeOff > 0` leaves `buffer == 0`,
+    4. Credits `freeDeb + lockDeb + sibDeb` from `dex.totalCapital` to `mktData`.
+    Returns `(posPnl', perLegShortfall)`. -/
+def settleFirewallLossMode0 (dexData mktData pflData : Ptr) (slotIdx posPnl loss : UInt64) :
+    SolanaM (UInt64 × UInt64) := do
+  let lp := legPtrAt pflData slotIdx
+  let pnlBurned := if loss < posPnl then loss else posPnl
+  let posPnl1 := posPnl - pnlBurned
+  if pnlBurned > 0 then do let _ ← Market.sub_totalPosPnl mktData pnlBurned
+  let rem1 := loss - pnlBurned
+  let freeCap ← PortfolioHeader.get_capital pflData
+  let freeDeb := if rem1 < freeCap then rem1 else freeCap
+  if freeDeb > 0 then
+    PortfolioHeader.set_capital pflData (freeCap - freeDeb)
+  let rem2 := rem1 - freeDeb
+  let legLock ← Leg.get_lockedMm lp
+  let lockDeb := if rem2 < legLock then rem2 else legLock
+  if lockDeb > 0 then
+    Leg.set_lockedMm lp (legLock - lockDeb)
+    let _ ← PortfolioHeader.sub_totalLockedMm pflData lockDeb
+  let rem3 := rem2 - lockDeb
+  let sfAfterSib ←
+    if rem3 > 0 then
+      drainSiblingLocksLoop pflData slotIdx 0 rem3
+    else pure 0
+  let sibDeb := rem3 - sfAfterSib
+  let writeOff ← writeOffShortfall dexData mktData sfAfterSib true
+  if writeOff > 0 then
+    if (← Market.get_status mktData) == STATUS_ACTIVE &&
+       (← Market.get_buffer mktData) == 0 then
+      Market.set_status mktData STATUS_WINDDOWN
+  let capDeb := freeDeb + lockDeb + sibDeb
+  if capDeb > 0 then
+    let _ ← Dex.sub_totalCapital dexData capDeb
+    creditMarketFromLoser dexData mktData capDeb
+  return (posPnl1, rem3)
 
 /-- Settle `entryK → kSide` with the per-leg `lockedMm` firewall:
     1. Burns `lp.posPnl` first,
@@ -939,6 +1066,42 @@ def settleAndRefreshLeg (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt6
   Leg.set_posPnl lp posPnl
   syncLegMargins mktData pflData slotIdx curSlot
   return shortfall
+
+/-- Op 12 Mode 0 variant of `settleAndRefreshLeg` (`#336`): uses `settleFirewallLossMode0`
+    so active sibling legs' `lockedMm` are drained before any buffer/ADL write-off. -/
+def settleAndRefreshLegMode0 (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt64) :
+    SolanaM UInt64 := do
+  let lp := legPtrAt pflData slotIdx
+  let side ← Leg.get_side lp
+  let rawB ← Leg.get_rawBasis lp
+  let mut posPnl ← Leg.get_posPnl lp
+  let mut shortfall : UInt64 := 0
+
+  if side != SIDE_FLAT && rawB > 0 then
+    let kSide ← loadU64 mktData (if side == SIDE_LONG then Market.kLongOff else Market.kShortOff)
+    let entryK ← Leg.get_entryK lp
+    if kSide > entryK then
+      let rawGain ← mulDiv64Sat rawB (kSide - entryK) (POS_SCALE * K_SCALE)
+      posPnl ← creditSatGain mktData posPnl rawGain
+    else if entryK > kSide then
+      let loss ← mulDiv64CeilSat rawB (entryK - kSide) (POS_SCALE * K_SCALE)
+      let (pp', sfLeg) ← settleFirewallLossMode0 dexData mktData pflData slotIdx posPnl loss
+      posPnl := pp'
+      shortfall := sfLeg
+    Leg.set_entryK lp kSide
+
+  posPnl ← realizeWinnerPnl dexData mktData pflData posPnl
+
+  Leg.set_posPnl lp posPnl
+  syncLegMargins mktData pflData slotIdx curSlot
+  return shortfall
+
+/-- Op 12 dispatch wrapper: Mode 0 uses `settleAndRefreshLegMode0` (draining sibling locks
+    before buffer write-off); Mode 1 uses standard `settleAndRefreshLeg ... false`. -/
+@[inline] def settleAndRefreshLegLiq (dexData mktData pflData : Ptr) (slotIdx curSlot : UInt64)
+    (isMode0 : Bool) : SolanaM UInt64 :=
+  if isMode0 then settleAndRefreshLegMode0 dexData mktData pflData slotIdx curSlot
+  else settleAndRefreshLeg dexData mktData pflData slotIdx curSlot false
 
 /-- Apply optional `execPrice` spread transfer directly between Long & Short `capital`.
     Preserves `C_tot` identically and allows external CLOB/AMM/matcher CPIs with real spreads!
