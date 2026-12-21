@@ -48,4 +48,7 @@ import Percolator.Matchers.Abi.LimitMatcher
 import Percolator.Matchers.Abi.OracleAmmMatcher
 import Percolator.Matchers.Proofs.MatchersAll
 import Percolator.Audit.CrossProgramCustody
+import Percolator.Audit.ExitStep
+import Percolator.Audit.ExitStepProofs
+import Percolator.Audit.ExitStepInstances
 import Percolator.Verify.HygieneCheck

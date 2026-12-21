@@ -126,25 +126,27 @@ private theorem validInput_of_mem_eq {c : Chain} {ms : List TxAccMeta} {sg : Lis
       simpa [ValidAccSlot, SvmState.readU8, SvmState.readU64, SvmState.readU32, readPubkey, hMem] using hA
     ixLenEq := by simpa [SvmState.readU64, SvmState.readU32, hMem] using b.validInput.ixLenEq }
 
-private theorem dispatch_route_mem {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
-    {st : SvmState} (hMem : st.mem = S.slots.sPre.mem) (hPos : 0 < ix.size) :
+theorem dispatch_route_mem {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
+    {st : SvmState} (hMem : st.mem = (canonical hB pid).sPre.mem) (hPos : 0 < ix.size) :
     Percolator.Core.dispatch ACC_MEM_LO st =
       route (byteArrayRead ix 0) ACC_MEM_LO st := by
-  have hV := validInput_of_mem_eq S.slots hMem
+  let b := canonical hB pid
+  have hV := validInput_of_mem_eq b hMem
   have hParse := hV.parseIxOnly_valid
-  have hIxLen : (UInt64.ofNat ix.size).toNat = ix.size := S.slots.ixSlice_len_toNat
+  have hIxLen : (UInt64.ofNat ix.size).toNat = ix.size := b.ixSlice_len_toNat
   have hDisp := dispatch_eq_route (s := st) (s1 := st)
-    (ix := { ptr := afterAccsPtr ACC_MEM_LO S.slots.specs + 8, len := UInt64.ofNat ix.size })
+    (ix := { ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size })
     (hParse := hParse) (by
       change 1 ≤ (UInt64.ofNat ix.size).toNat
       rw [hIxLen]
       exact hPos)
-  have hByte : st.readU8 (afterAccsPtr ACC_MEM_LO S.slots.specs + 8) = byteArrayRead ix 0 := by
-    change st.mem (afterAccsPtr ACC_MEM_LO S.slots.specs + 8) = _
+  have hByte : st.readU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) = byteArrayRead ix 0 := by
+    change st.mem (afterAccsPtr ACC_MEM_LO b.specs + 8) = _
     rw [hMem]
-    have hb := S.ixByte 0 hPos
-    rwa [u64_add_0] at hb
+    have hb := serializeTx_ix_byte c ms sg ix pid hB.2.2 hPos
+    rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0] at hb
+    exact hb
   rw [hDisp, hByte]
 
 private theorem unpack7_route_payout {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -429,6 +431,84 @@ private theorem payoutHandler_run_eq_eff_run {c : Chain} {ms : List TxAccMeta}
 
 /-! ### 4. Generic `#34` Self-Authority Forward + Backward (`iff`) Theorems Over REAL `Core.dispatch` -/
 
+private theorem payoutSlotIdx_lt7 (isReward : Bool) {n : Nat} (h : 7 ≤ n) (j : VaultSlot) :
+    (payoutSlotIdx isReward h j).val < 7 := by
+  cases isReward with
+  | false =>
+    cases j with
+    | dex => simp [payoutSlotIdx]
+    | state => simp [payoutSlotIdx]
+    | auth => simp [payoutSlotIdx]
+    | tok => simp [payoutSlotIdx]
+    | mint => simp [payoutSlotIdx]
+    | vault => simp [payoutSlotIdx]
+    | tokProg => simp [payoutSlotIdx]
+  | true =>
+    cases j with
+    | dex => simp [payoutSlotIdx]
+    | state => simp [payoutSlotIdx]
+    | auth => simp [payoutSlotIdx]
+    | tok => simp [payoutSlotIdx]
+    | mint => simp [payoutSlotIdx]
+    | vault => simp [payoutSlotIdx]
+    | tokProg => simp [payoutSlotIdx]
+
+/-- Generic `#34` self-authority SPL Token v1 `iff` over REAL `Percolator.Core.dispatch`
+    with `StrictInput.Prefix 7` (works under BOTH `defaultCpiHandler` and `token2022CpiHandler`). -/
+theorem payout_splV1_prefix_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey}
+    (op : UInt8) (authOff stateBucketOff dexBucketOff : UInt64) (allowZeroAll isReward : Bool)
+    (hAuthFit : authOff.toNat + 32 ≤ Market.size.toNat)
+    (hStFit : stateBucketOff.toNat + 8 ≤ Market.size.toNat)
+    (hDexBFit : dexBucketOff.toNat + 8 ≤ Dex.size.toNat)
+    (hRouteOp : ∀ s, route op ACC_MEM_LO s =
+      (if isReward then runReward7 else runVault7)
+        (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll) ACC_MEM_LO s)
+    (hLen : 7 ≤ ms.length) (S : StrictInput.Prefix 7 c ms sg ix pid)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
+    {hCpi : VerifyCpiHandler} (hHand : hCpi = defaultCpiHandler ∨ hCpi = token2022CpiHandler)
+    {pda : Pubkey → Pubkey → Prop}
+    (hPda : ∀ a k, payoutSplCall.auth.pdaPred
+      (Query.inputs c ms sg ix pid (payoutSlotIdx isReward hLen)) a pid k → pda pid k)
+    (hChain : ∀ v res fs₁ fs₂,
+      (payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll).eval
+        (Query.inputs c ms sg ix pid (payoutSlotIdx isReward hLen)) 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPreV1SelfAuth payoutSplCall
+        (Query.inputs c ms sg ix pid (payoutSlotIdx isReward hLen)) v pid) :
+    let idx := payoutSlotIdx isReward hLen
+    let x := Query.inputs c ms sg ix pid idx
+    let h := payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll
+    let s : Scope := ⟨pid, ms, sg⟩
+    let st := serializeTxWithCpi c ms sg ix pid hCpi
+    let r := Percolator.Core.dispatch ACC_MEM_LO st
+    let P := SplModelPred h payoutSplCall x 0 s pda
+    (Contract.succeeded r = true ↔ P) ∧
+    (Contract.succeeded r = false ↔ ¬ P) ∧
+    (¬ P → (commitStep c s r).accts = c.accts) ∧
+    (P → (commitStep c s r).accts = (h.splModel payoutSplCall x 0 c.acctOrEmpty).commit s c) := by
+  let idx := payoutSlotIdx isReward hLen
+  let h := payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll
+  let st := serializeTxWithCpi c ms sg ix pid hCpi
+  have hMem : st.mem = S.slots.sPre.mem := rfl
+  have hNd : ∀ j : VaultSlot, S.slots.nonDup (idx j) = true := fun j =>
+    S.full (idx j) (payoutSlotIdx_lt7 isReward hLen j)
+  obtain ⟨hNeTarget, hNodup4, hClS1, hClS2, hClD1, hClD2, hClM1, hClM2⟩ := payoutSlotIdx_geom isReward hLen
+  have hRoute : Percolator.Core.dispatch ACC_MEM_LO st =
+      h.toCpiUpdate2.run (pure 0) (Query.slotCursor S.slots idx) st := by
+    rw [dispatch_route_mem S.bounds hMem hPos, hOp, hRouteOp st,
+      unpack7_route_payout S.slots hLen isReward hNd hMem authOff stateBucketOff dexBucketOff allowZeroAll]
+    rfl
+  exact verifiedCpiHandler2_spl_selfAuth_iff h payoutSplCall rfl rfl
+    (payoutHandler_safeDistinct authOff stateBucketOff dexBucketOff allowZeroAll hStFit hDexBFit)
+    (payoutV1Handler_bounded authOff stateBucketOff dexBucketOff allowZeroAll hAuthFit hStFit hDexBFit)
+    S.slots idx hMem 0 (fwd_pure st 0) hRoute hHand rfl rfl rfl
+    (show (0 : Nat) ≤ MAX_TX_DATA_ALLOC.toNat by decide) rfl
+    (show pubkeyToBytes splTokenProgId ∉ ([] : List (List UInt8)) by simp)
+    (show payoutSplCall.auth.minStack + 1 ≤ STACK_MEM_HI.toNat by decide)
+    (show STACK_MEM_HI.toNat ≤ STACK_MEM_HI.toNat from Nat.le_refl _)
+    hNd hNeTarget (List.nodup_cons.mp hNodup4).2
+    hClS1 hClS2 hClD1 hClD2 hClM1 hClM2 hPda trivial hChain
+
 /-- Generic `#34` self-authority SPL Token v1 `iff` over REAL `Percolator.Core.dispatch`
     (works under BOTH `defaultCpiHandler` and `token2022CpiHandler`!). -/
 theorem payout_splV1_selfAuth_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -461,27 +541,67 @@ theorem payout_splV1_selfAuth_iff {c : Chain} {ms : List TxAccMeta} {sg : List P
     (Contract.succeeded r = true ↔ P) ∧
     (Contract.succeeded r = false ↔ ¬ P) ∧
     (¬ P → (commitStep c s r).accts = c.accts) ∧
-    (P → (commitStep c s r).accts = (h.splModel payoutSplCall x 0 c.acctOrEmpty).commit s c) := by
+    (P → (commitStep c s r).accts = (h.splModel payoutSplCall x 0 c.acctOrEmpty).commit s c) :=
+  payout_splV1_prefix_iff op authOff stateBucketOff dexBucketOff allowZeroAll isReward
+    hAuthFit hStFit hDexBFit hRouteOp hLen (StrictInput.Prefix.ofLocal 7 S) hPos hOp hHand hPda hChain
+
+/-- Generic `#34` self-authority dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA
+    `iff` over REAL `Percolator.Core.dispatch` with `StrictInput.Prefix 7` under
+    `token2022CpiHandler`! -/
+theorem payout_splDyn2022_prefix_iff {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey}
+    (op : UInt8) (authOff stateBucketOff dexBucketOff : UInt64) (allowZeroAll allowKyc isReward : Bool)
+    (hAuthFit : authOff.toNat + 32 ≤ Market.size.toNat)
+    (hStFit : stateBucketOff.toNat + 8 ≤ Market.size.toNat)
+    (hDexBFit : dexBucketOff.toNat + 8 ≤ Dex.size.toNat)
+    (hRouteOp : ∀ s, route op ACC_MEM_LO s =
+      (if isReward then runReward7 else runVault7)
+        (payoutHandler authOff stateBucketOff dexBucketOff allowZeroAll) ACC_MEM_LO s)
+    (hLen : 7 ≤ ms.length) (S : StrictInput.Prefix 7 c ms sg ix pid)
+    (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = op)
+    {pda : Pubkey → Pubkey → Prop}
+    (hPda : ∀ a k, payoutSplCall.auth.pdaPred
+      (Query.inputs c ms sg ix pid (payoutSlotIdx isReward hLen)) a pid k → pda pid k)
+    (hChain : ∀ v res fs₁ fs₂,
+      (payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll allowKyc).eval
+        (Query.inputs c ms sg ix pid (payoutSlotIdx isReward hLen)) 0 = .ok (v, res, fs₁, fs₂) →
+      SplChainPreDynSelfAuth payoutSplCall allowKyc
+        (Query.inputs c ms sg ix pid (payoutSlotIdx isReward hLen)) v pid) :
+    let idx := payoutSlotIdx isReward hLen
+    let x := Query.inputs c ms sg ix pid idx
+    let h := payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll allowKyc
+    let s : Scope := ⟨pid, ms, sg⟩
+    let st := serializeTxWithCpi c ms sg ix pid token2022CpiHandler
+    let r := Percolator.Core.dispatch ACC_MEM_LO st
+    let P := SplModelPred h.toCpiHandler payoutSplCall x 0 s pda
+    (Contract.succeeded r = true ↔ P) ∧
+    (Contract.succeeded r = false ↔ ¬ P) ∧
+    (¬ P → (commitStep c s r).accts = c.accts) ∧
+    (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) := by
   let idx := payoutSlotIdx isReward hLen
-  let h := payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll
-  let st := serializeTxWithCpi c ms sg ix pid hCpi
+  let h := payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll allowKyc
+  let st := serializeTxWithCpi c ms sg ix pid token2022CpiHandler
   have hMem : st.mem = S.slots.sPre.mem := rfl
-  have hNd : ∀ j : VaultSlot, S.slots.nonDup (idx j) = true := fun j => S.nonDup (idx j)
+  have hNd : ∀ j : VaultSlot, S.slots.nonDup (idx j) = true := fun j =>
+    S.full (idx j) (payoutSlotIdx_lt7 isReward hLen j)
   obtain ⟨hNeTarget, hNodup4, hClS1, hClS2, hClD1, hClD2, hClM1, hClM2⟩ := payoutSlotIdx_geom isReward hLen
   have hRoute : Percolator.Core.dispatch ACC_MEM_LO st =
       h.toCpiUpdate2.run (pure 0) (Query.slotCursor S.slots idx) st := by
-    rw [dispatch_route_mem S hMem hPos, hOp, hRouteOp st,
+    rw [dispatch_route_mem S.bounds hMem hPos, hOp, hRouteOp st,
       unpack7_route_payout S.slots hLen isReward hNd hMem authOff stateBucketOff dexBucketOff allowZeroAll]
-    rfl
-  exact verifiedCpiHandler2_spl_selfAuth_iff h payoutSplCall rfl rfl
+    exact payoutHandler_run_eq_eff_run authOff stateBucketOff dexBucketOff allowZeroAll allowKyc isReward
+      hAuthFit hStFit hDexBFit S.slots hLen hNd hMem hChain
+  exact verifiedCpiEffect_splDyn_selfAuth_iff h payoutSplCall allowKyc rfl rfl
     (payoutHandler_safeDistinct authOff stateBucketOff dexBucketOff allowZeroAll hStFit hDexBFit)
-    (payoutV1Handler_bounded authOff stateBucketOff dexBucketOff allowZeroAll hAuthFit hStFit hDexBFit)
-    S.slots idx hMem 0 (fwd_pure st 0) hRoute hHand rfl rfl rfl
+    (payoutEffHandler_bounded authOff stateBucketOff dexBucketOff allowZeroAll allowKyc
+      hAuthFit hStFit hDexBFit)
+    S.slots idx hMem 0 (fwd_pure st 0) hRoute rfl rfl rfl rfl
     (show (0 : Nat) ≤ MAX_TX_DATA_ALLOC.toNat by decide) rfl
     (show pubkeyToBytes splTokenProgId ∉ ([] : List (List UInt8)) by simp)
+    (show pubkeyToBytes splToken2022ProgId ∉ ([] : List (List UInt8)) by simp)
     (show payoutSplCall.auth.minStack + 1 ≤ STACK_MEM_HI.toNat by decide)
     (show STACK_MEM_HI.toNat ≤ STACK_MEM_HI.toNat from Nat.le_refl _)
-    hNd hNeTarget (List.nodup_cons.mp hNodup4).2
+    hNd hNeTarget hNodup4
     hClS1 hClS2 hClD1 hClD2 hClM1 hClM2 hPda trivial hChain
 
 /-- Generic `#34` self-authority dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA
@@ -515,32 +635,24 @@ theorem payout_splDyn2022_selfAuth_iff {c : Chain} {ms : List TxAccMeta} {sg : L
     (Contract.succeeded r = true ↔ P) ∧
     (Contract.succeeded r = false ↔ ¬ P) ∧
     (¬ P → (commitStep c s r).accts = c.accts) ∧
-    (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) := by
-  let idx := payoutSlotIdx isReward hLen
-  let h := payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll allowKyc
-  let st := serializeTxWithCpi c ms sg ix pid token2022CpiHandler
-  have hMem : st.mem = S.slots.sPre.mem := rfl
-  have hNd : ∀ j : VaultSlot, S.slots.nonDup (idx j) = true := fun j => S.nonDup (idx j)
-  obtain ⟨hNeTarget, hNodup4, hClS1, hClS2, hClD1, hClD2, hClM1, hClM2⟩ := payoutSlotIdx_geom isReward hLen
-  have hRoute : Percolator.Core.dispatch ACC_MEM_LO st =
-      h.toCpiUpdate2.run (pure 0) (Query.slotCursor S.slots idx) st := by
-    rw [dispatch_route_mem S hMem hPos, hOp, hRouteOp st,
-      unpack7_route_payout S.slots hLen isReward hNd hMem authOff stateBucketOff dexBucketOff allowZeroAll]
-    exact payoutHandler_run_eq_eff_run authOff stateBucketOff dexBucketOff allowZeroAll allowKyc isReward
-      hAuthFit hStFit hDexBFit S.slots hLen hNd hMem hChain
-  exact verifiedCpiEffect_splDyn_selfAuth_iff h payoutSplCall allowKyc rfl rfl
-    (payoutHandler_safeDistinct authOff stateBucketOff dexBucketOff allowZeroAll hStFit hDexBFit)
-    (payoutEffHandler_bounded authOff stateBucketOff dexBucketOff allowZeroAll allowKyc
-      hAuthFit hStFit hDexBFit)
-    S.slots idx hMem 0 (fwd_pure st 0) hRoute rfl rfl rfl rfl
-    (show (0 : Nat) ≤ MAX_TX_DATA_ALLOC.toNat by decide) rfl
-    (show pubkeyToBytes splTokenProgId ∉ ([] : List (List UInt8)) by simp)
-    (show pubkeyToBytes splToken2022ProgId ∉ ([] : List (List UInt8)) by simp)
-    (show payoutSplCall.auth.minStack + 1 ≤ STACK_MEM_HI.toNat by decide)
-    (show STACK_MEM_HI.toNat ≤ STACK_MEM_HI.toNat from Nat.le_refl _)
-    hNd hNeTarget hNodup4
-    hClS1 hClS2 hClD1 hClD2 hClM1 hClM2 hPda trivial hChain
+    (P → (commitStep c s r).accts = (h.model x 0 c.acctOrEmpty).commit s c) :=
+  payout_splDyn2022_prefix_iff op authOff stateBucketOff dexBucketOff allowZeroAll allowKyc isReward
+    hAuthFit hStFit hDexBFit hRouteOp hLen (StrictInput.Prefix.ofLocal 7 S) hPos hOp hPda hChain
 
+=======
+theorem payoutV1Pre_to_splChainPre {x : Query.Inputs VaultSlot} {v : PayoutRead} {pid : Pubkey}
+    (h : PayoutV1Pre x v pid) : SplChainPreV1SelfAuth payoutSplCall x v pid :=
+  { tokKey := h.tokKey, srcOwn := h.srcOwn, dstOwn := h.dstOwn, mintOwn := h.mintOwn
+    srcSz := h.srcSz, dstSz := h.dstSz, mintSz := h.mintSz
+    mintInit := h.mintInit, mintDec := h.mintDec
+    srcState := h.srcState, dstState := h.dstState
+    srcNotNative := h.srcNotNative, dstNotNative := h.dstNotNative
+    srcMint := h.srcMint, dstMint := h.dstMint
+    srcSelfAuth := h.srcSelfAuth, srcNotDelAuth := h.srcNotDelAuth
+    srcNonExec := h.srcNonExec, dstNonExec := h.dstNonExec
+    pdaOk := h.pdaOk }
+
+>>>>>>> 98e070a4 ([generic-restore B1] Add ExitStepIff generic theorem and Core Ops 9/21/25 instances (#330))
 private theorem commitStep_default_eq_runCore (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
     (sg : List Pubkey) (ix : ByteArray) :
     (commitStep c ⟨pid, ms, sg⟩
@@ -584,6 +696,7 @@ theorem claimReward_splV1_iff :
   simpa only [coreOk, serializeTxWithCpi_default, commitStep_default_eq_runCore] using
     payout_splV1_selfAuth_iff IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
       Dex.totalRewardsOff true true (by decide) (by decide) (by decide) (fun _ => rfl)
+<<<<<<< HEAD
       hLen S hPos hOp (Or.inl rfl) hPda hPre
 
 /-- Op 9 (`WithdrawInsurance`): exact dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA
