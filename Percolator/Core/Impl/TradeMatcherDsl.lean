@@ -48,20 +48,6 @@ def externalMatcherSpec (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) :
   quoteRel := fun _ _ q => matcherQuoteValid maxQty limitPrice takerIsBuying q
 
 /-- Pure `DslArith` `Scalar` validator for a single external matcher leg quote `(price, size)`. -/
-@[inline] def validateMatcherQuoteSpec (maxQty limitPrice : UInt64) (takerIsBuying : UInt8)
-    (q : MatcherQuote) : Scalar MatcherQuote := do
-  requirePos q.price PErr.invalidMatcher
-  requireLe q.price MAX_PRICE PErr.invalidMatcher
-  requirePos q.size PErr.invalidMatcher
-  requireLe q.size maxQty PErr.invalidMatcher
-  if limitPrice != 0 then
-    if takerIsBuying != 0 then
-      requireLe q.price limitPrice PErr.execPriceClamp
-    else
-      requireLe limitPrice q.price PErr.execPriceClamp
-  return q
-
-/-- Straight-line sBPF lowering of `validateMatcherQuoteSpec` (zero nested `Scalar.bind` joins). -/
 @[inline] def validateMatcherQuoteRun (maxQty limitPrice : UInt64) (takerIsBuying : UInt8)
     (q : MatcherQuote) : SolanaM MatcherQuote := do
   SolanaM.require (q.price > 0 && q.price <= MAX_PRICE && q.size > 0 && q.size <= maxQty) PErr.invalidMatcher
@@ -71,6 +57,54 @@ def externalMatcherSpec (maxQty limitPrice : UInt64) (takerIsBuying : UInt8) :
     else
       SolanaM.require (q.price >= limitPrice) PErr.execPriceClamp
   return q
+
+/-- Decode offer `j` `(mode, takerIsLong, maxQty, limitPrice)` from Op 23 instruction bytes. -/
+def matcherOfferAt (ix : ByteArray) (j : Nat) : UInt8 × UInt8 × UInt64 × UInt64 :=
+  let off := 2 + 18 * j
+  (byteArrayRead ix off, byteArrayRead ix (off + 1),
+   byteArrayReadU64 ix (off + 2), byteArrayReadU64 ix (off + 10))
+
+/-- Decode post-CPI leg `j` `MatcherQuote` `(execPrice, fillQty)` from `matcherCtx` bytes. -/
+def matcherLegQuoteAt (mcData : ByteArray) (j : Nat) : MatcherQuote :=
+  ⟨byteArrayReadU64 mcData (16 + 16 * j), byteArrayReadU64 mcData (24 + 16 * j)⟩
+
+/-- Economic buy/sell direction flag for taker on an Op 23 offer `(mode, takerIsLong)`. -/
+def takerIsBuyingOf (mode takerIsLong : UInt8) : UInt8 :=
+  if (mode != 1 && takerIsLong != 0) || (mode == 1 && takerIsLong == 0) then 1 else 0
+
+/-- Per-leg quote validity bound against the named `CounterpartySpec` (`externalMatcherSpec`). -/
+def matcherQuoteBound (ix mcData : ByteArray) (j : Nat) : Prop :=
+  let (mode, takerIsLong, maxQty, limitPrice) := matcherOfferAt ix j
+  (mode = 0 ∨ mode = 1 ∨ mode = 4) ∧ 0 < maxQty.toNat ∧
+  (externalMatcherSpec maxQty limitPrice (takerIsBuyingOf mode takerIsLong)).quoteRel
+    (fun _ => 0) (fun _ => 0) (matcherLegQuoteAt mcData j)
+
+/-- Post-trade initial-margin sufficiency (`totalIm ≤ capital + totalLockedMm`). -/
+def pflImOk (p : PortfolioHeader) : Prop :=
+  p.totalIm.toNat ≤ p.capital.toNat + p.totalLockedMm.toNat
+
+/-- Canonical account metadata list for Op 23 (`TradeWithMatcher`) over `mkts`. -/
+def tradeWithMatcherMetas (dex takerPfl takerOwner lpPfl matcherProg matcherCtx : Pubkey)
+    (mkts : List Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨takerPfl, true⟩, ⟨takerOwner, false⟩,
+   ⟨lpPfl, true⟩, ⟨matcherProg, false⟩, ⟨matcherCtx, true⟩] ++
+    mkts.map fun m => ⟨m, true⟩
+
+/-- Canonical 20-byte single-market (`k = 1`) instruction data for Op 23 (`TradeWithMatcher`). -/
+def tradeWithMatcherSingleIx (mode takerIsLong : UInt8) (maxQty limitPrice : UInt64) : ByteArray :=
+  ⟨⟨[IxOp.tradeWithMatcher, 1, mode, takerIsLong] ++
+    u64ToLeBytes maxQty ++ u64ToLeBytes limitPrice⟩⟩
+
+/-- Canonical Op 23 DEX 5-bucket ledger view (`DslLedger.LedgerSpec`) over `[dexKey]`. -/
+def dexBucketLedger (dexKey : Pubkey) : DslLedger.LedgerSpec where
+  keys := [dexKey]
+  nodup := by simp
+  contrib := fun _ o => match o with
+    | none => 0
+    | some a =>
+      let d := Dex.readBytes a.data
+      d.totalCapital.toNat + d.totalInsurance.toNat + d.totalResidual.toNat +
+        d.totalRewards.toNat + d.totalBuffer.toNat
 
 /-- Validate external matcher return header (`magic`, `status == 0`, `seq == reqSeq`). -/
 def validateMatcherHeaderDsl (mcData reqSeq : UInt64) : SolanaM Unit := do

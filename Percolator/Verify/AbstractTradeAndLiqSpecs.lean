@@ -1045,6 +1045,220 @@ theorem handleTradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {s
       a.data.size ∧ a.owner = b.key 4) ⟨hSz, (b.slot_info (nd 5)).2.2.2.2.1.symm.trans (((b.sPreCpi_readPubkey hCpi
       _).symm.trans hkey_4).trans (hKey 4))⟩ fun hc => by simp [Chain.acctOrEmpty, hc]).imp fun _ h => ⟨h.1, h.2.2⟩, _,
       _, _, afterCpi, hreq_1.1, hreq_1.2, by first | exact Or.inl ⟨_, hCall⟩ | exact Or.inr hCall⟩
+private theorem checkMatcher_auth_step (matcherProg matcherCtx : AccountView) (pid err : Ptr)
+    (s s' : SvmState) (h : DslTrailAndMatcher.checkMatcher matcherProg matcherCtx pid err s = .ok () s') :
+    SymFrame (fun _ => False) s s' ∧ StackStep s s' 0 ∧ s' = s ∧
+      s.readU8 (matcherProg + ABI.accIsExecutableOffset) ≠ 0 ∧
+      readPubkey s (AccountView.keyPtr matcherProg) ≠ readPubkey s pid ∧
+      readPubkey s (AccountView.ownerPtr matcherCtx) = readPubkey s (AccountView.keyPtr matcherProg) := by
+  obtain ⟨rfl, h1, h2, h3⟩ := (DslTrailAndMatcher.checkMatcher_ok_iff matcherProg matcherCtx pid err s s').mp h
+  exact ⟨⟨fun _ _ => rfl, Nat.le_refl _, rfl⟩, by simp [StackStep], rfl, h1, h2, h3⟩
+
+/-- **Op 23 (`TradeWithMatcher`) serialized-transaction authorization on `#128` DSL `tradeWithMatcherEntry`.** -/
+theorem tradeWithMatcherEntry_auth_spec {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
+    {txIx : ByteArray} {txProg : Pubkey}
+    (hB : AgaveTxBounds c metas signers txIx) (hCpi : VerifyCpiHandler) {post : SvmState}
+    (h : Percolator.Core.Impl.tradeWithMatcherEntry ACC_MEM_LO
+      (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
+    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
+      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat txIx.size) ∧
+      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
+      (∃ a, c.accts (b.key 1) = some a ∧ a.owner = txProg ∧ (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
+      (∃ a, c.accts (b.key 3) = some a ∧ a.owner = txProg ∧ (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
+      (∃ a, c.accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
+      (∃ a, c.accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
+      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
+        ((∃ extra : AccountView, Percolator.Core.Impl.invokeMatcher3Dsl (b.slotPtr 4) (b.slotPtr 5) extra
+            (b.slotPtr 3) request (32 + k * 48) beforeCpi = .ok () afterCpi) ∨
+          Percolator.Core.Impl.invokeMatcher1Dsl (b.slotPtr 4) (b.slotPtr 5) request (32 + k * 48) beforeCpi =
+            .ok () afterCpi) := by
+  have hv := serializeTxWithCpi_valid_input_of_bounds c metas signers txIx txProg hCpi hB
+  have hsp : (serializeTxWithCpi c metas signers txIx txProg hCpi).stackSp.toNat = STACK_MEM_HI.toNat := rfl
+  have top : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat ∧ ACC_MEM_LO.toNat < 2 ^ 64 ∧ 65536 ≤ STACK_MEM_HI.toNat := by
+    decide
+  rw [Percolator.Core.Impl.tradeWithMatcherEntry_eq] at h
+  obtain ⟨hL, accs, hSlots, _, h⟩ :=
+    DslTrailAndMatcher.withPrefixWithDup_ok (by decide) (fun _ => trivial) hv h
+  obtain ⟨a0, n0⟩ := hSlots 0
+  obtain ⟨a1, n1⟩ := hSlots 1
+  obtain ⟨a2, n2⟩ := hSlots 2
+  obtain ⟨a3, n3⟩ := hSlots 3
+  obtain ⟨a4, n4⟩ := hSlots 4
+  obtain ⟨a5, n5⟩ := hSlots 5
+  let b : TxSlotBundle c metas signers txIx txProg 6 := mkStrictBundle hB (txAccSpecs_length .. ▸ hL) fun i => by
+    rcases i with ⟨_ | _ | _ | _ | _ | _ | n, hn⟩
+    all_goals first | assumption | omega
+  have nd : ∀ i, b.nonDup i = true := fun _ => rfl
+  unfold Percolator.Core.Impl.tradeWithMatcherBody at h
+  simp only [a0, a1, a2, a3, a4, a5] at h
+  svm_symexec h using [tradePkzRule, checkMatcher_auth_step]
+  obtain ⟨_, _, hEq5, hMExec, hMNePid, hMCtxOwn⟩ := checkMatcher_auth_step _ _ _ _ _ _ hcheckMatcher
+  have hSp3 : s₃.stackSp.toNat ≤ STACK_MEM_HI.toNat := by svm_frame_arith
+  have hCtxGe : ctxBuf.toNat + 56 ≤ STACK_MEM_HI.toNat := by svm_frame_arith
+  have ag4 (x : Ptr) (lo : ACC_MEM_LO.toNat ≤ x.toNat) : s₄.mem x = (b.sPreCpi hCpi).mem x := by
+    have hF4 := SymFrame.of_eq_writeU64 hs₄
+    have hOut : ¬ WSpan (ctxBuf + 40) 8 x := fun hy => by
+      have h40 : (40 : UInt64).toNat = 40 := rfl
+      have := u64_add_toNat_noWrap (a := ctxBuf) (b := 40) (by omega)
+      have := x.toNat_lt
+      unfold WSpan at hy
+      omega
+    have h3 : s₃.mem x = (b.sPreCpi hCpi).mem x := by
+      simp only [hs₁, hs₂, hs₃, withStackSp]
+      rfl
+    exact (hF4.mem x (fun h' => h'.elim (fun hlt => absurd hlt (by omega)) hOut)).trans h3
+  have hOwnP4 : readPubkey s₄ b.progIdPtr = txProg := by
+    have pidAt := CpiCallerFrame.afterAccsPtr_toNat hv
+    have nwI := hv.noWrap
+    have : (8 : UInt64).toNat = 8 := rfl
+    have := u64_add_toNat_noWrap (a := afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers)) (b := 8) (by omega)
+    have := u64_add_toNat_noWrap (a := afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8)
+      (b := UInt64.ofNat txIx.size) (by omega)
+    have hEq := readPubkey_eq_of_memEqRange
+      (a := afterAccsPtr ACC_MEM_LO (txAccSpecs c metas signers) + 8 + UInt64.ofNat txIx.size)
+      (s1 := s₄) (s2 := b.sPreCpi hCpi) (by omega) fun x hx => ag4 x (Nat.le_trans (by omega) hx.1)
+    exact hEq.trans ((b.sPreCpi_readPubkey hCpi _).trans b.lift_progId)
+  have hKey4 (i : Fin 6) : readPubkey s₄ (AccountView.keyPtr (b.slotPtr i.val)) = b.key i := by
+    have hi := b.slot_info (nd i)
+    have : ABI.accKeyOffset.toNat = 8 := rfl
+    have := u64_add_toNat_noWrap (a := b.slotPtr i.val) (b := ABI.accKeyOffset) (by omega)
+    have hEq := readPubkey_eq_of_memEqRange (a := AccountView.keyPtr (b.slotPtr i.val)) (s1 := s₄)
+      (s2 := b.sPreCpi hCpi) (by
+        change (_ + ABI.accKeyOffset).toNat + 32 ≤ _
+        omega) fun x hx => ag4 x (by
+          have := hx.1
+          change (_ + ABI.accKeyOffset).toNat ≤ _ at this
+          omega)
+    exact hEq.trans ((b.sPreCpi_readPubkey hCpi _).trans (b.lift_read_keyPtr (nd i)))
+  have hSlotAg (i : Fin 6) : ∀ x, inSpanNat (b.slotPtr i.val) 92 x → s₄.mem x = b.sPre.mem x := fun x hx =>
+    (ag4 x (Nat.le_trans (b.slot_info (nd i)).1 hx.1)).trans rfl
+  have hPfl (i : Fin 6) (hO : accOwner s₄ (b.slotPtr i.val) = readPubkey s₄ b.progIdPtr)
+      (hLn : s₄.readU64 (b.slotPtr i.val + ABI.accDataLenOffset) = PflOff.size)
+      (hMg : s₄.readU32 (b.dataPtr i.val) = MAGIC_PORTFOLIO) : ∃ a, c.accts (b.key i) = some a ∧
+      a.owner = txProg ∧ PortfolioHeader.readBytes a.data = PortfolioHeader.read b.sPre (b.dataPtr i.val) := by
+    obtain ⟨a, ha, hao, has, -, -⟩ := b.unpack_owned_magic_slot_of_agree (s := s₄) (nd i)
+      (by decide) (hSlotAg i) (hO.trans hOwnP4) hLn hMg
+    have hAc : b.acct i = a := by rw [TxSlotBundle.acct, Chain.acctOrEmpty, ha]
+    have hPre := PortfolioHeader.readBytes_eq_read_pre b (nd i) (hAc ▸ Nat.le_trans (by decide) (Nat.le_of_eq has.symm))
+    rw [hAc] at hPre
+    exact ⟨a, ha, hao, hPre⟩
+  obtain ⟨tA, htA, htO, htR⟩ := hPfl 1 howned_3 howned_1_1 howned_2_1
+  obtain ⟨lA, hlA, hlO, hlR⟩ := hPfl 3 howned_4 howned_1_2 howned_2_2
+  have hDataPk (i : Fin 6) (off : UInt64) (hFit : off.toNat + 32 ≤ PflOff.size.toNat)
+      (hSzP : (b.acct i).data.size = PflOff.size.toNat) :
+      readPubkey s₄ (b.dataPtr i.val + off) = readPubkey b.sPre (b.dataPtr i.val + off) := by
+    have hi := b.slot_info (nd i)
+    have h88 : ABI.accDataOffset.toNat = 88 := rfl
+    have := u64_add_toNat_noWrap (a := b.slotPtr i.val) (b := ABI.accDataOffset) (by omega)
+    have hD : (b.dataPtr i.val).toNat = (b.slotPtr i.val).toNat + 88 := by
+      change (b.slotPtr i.val + ABI.accDataOffset).toNat = _
+      omega
+    have := u64_add_toNat_noWrap (a := b.dataPtr i.val) (b := off) (by omega)
+    exact readPubkey_eq_of_memEqRange (a := b.dataPtr i.val + off) (s1 := s₄) (s2 := b.sPre)
+      (by omega) fun x hx => ag4 x (by
+        have := hx.1
+        omega)
+  have hSz1 : (b.acct 1).data.size = PflOff.size.toNat := by
+    obtain ⟨_, ha, _, has, -, -⟩ := b.unpack_owned_magic_slot_of_agree (s := s₄) (nd 1)
+      (by decide) (hSlotAg 1) (howned_3.trans hOwnP4) howned_1_1 howned_2_1
+    rw [TxSlotBundle.acct, Chain.acctOrEmpty, ha]
+    exact has
+  have hSz3 : (b.acct 3).data.size = PflOff.size.toNat := by
+    obtain ⟨_, ha, _, has, -, -⟩ := b.unpack_owned_magic_slot_of_agree (s := s₄) (nd 3)
+      (by decide) (hSlotAg 3) (howned_4.trans hOwnP4) howned_1_2 howned_2_2
+    rw [TxSlotBundle.acct, Chain.acctOrEmpty, ha]
+    exact has
+  have hSig2 : (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 := by
+    have hi2 := b.slot_info (nd 2)
+    have : ABI.accIsSignerOffset.toNat = 1 := rfl
+    have h2v : (2 : Fin 6).val = 2 := rfl
+    rw [h2v] at hi2
+    have := u64_add_toNat_noWrap (a := b.slotPtr 2) (b := ABI.accIsSignerOffset) (by omega)
+    have hEq := ag4 (b.slotPtr 2 + ABI.accIsSignerOffset) (by omega)
+    change (b.sPreCpi hCpi).mem (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0
+    rw [← hEq]
+    exact hrequireSigner
+  have hExec4 : (b.sPreCpi hCpi).readU8 (b.slotPtr 4 + ABI.accIsExecutableOffset) ≠ 0 := by
+    have hi4 := b.slot_info (nd 4)
+    have : ABI.accIsExecutableOffset.toNat = 3 := rfl
+    have h4v : (4 : Fin 6).val = 4 := rfl
+    rw [h4v] at hi4
+    have := u64_add_toNat_noWrap (a := b.slotPtr 4) (b := ABI.accIsExecutableOffset) (by omega)
+    have hEq := ag4 (b.slotPtr 4 + ABI.accIsExecutableOffset) (by omega)
+    change (b.sPreCpi hCpi).mem (b.slotPtr 4 + ABI.accIsExecutableOffset) ≠ 0
+    rw [← hEq]
+    exact hMExec
+  have hOwn5 : readPubkey b.sPre (AccountView.ownerPtr (b.slotPtr 5)) = b.key 4 := by
+    have hi5 := b.slot_info (nd 5)
+    have : ABI.accOwnerOffset.toNat = 40 := rfl
+    have h5v : (5 : Fin 6).val = 5 := rfl
+    rw [h5v] at hi5
+    have := u64_add_toNat_noWrap (a := b.slotPtr 5) (b := ABI.accOwnerOffset) (by omega)
+    have hEq := readPubkey_eq_of_memEqRange (a := AccountView.ownerPtr (b.slotPtr 5)) (s1 := s₄)
+      (s2 := b.sPre) (by
+        change (_ + ABI.accOwnerOffset).toNat + 32 ≤ _
+        omega) fun x hx => ag4 x (by
+          have := hx.1
+          change (_ + ABI.accOwnerOffset).toNat ≤ _ at this
+          omega)
+    exact hEq.symm.trans (hMCtxOwn.trans (hKey4 4))
+  have hSz : 0 < (b.acct 5).data.size := Nat.pos_of_ne_zero fun h0 => by
+    have hi5 := b.slot_info (nd 5)
+    have : ABI.accDataLenOffset.toNat = 80 := rfl
+    have h5v : (5 : Fin 6).val = 5 := rfl
+    rw [h5v] at hi5
+    have := u64_add_toNat_noWrap (a := b.slotPtr 5) (b := ABI.accDataLenOffset) (by omega)
+    have hDL : s₄.readU64 (b.slotPtr 5 + ABI.accDataLenOffset) = UInt64.ofNat (b.acct 5).data.size :=
+      (readU64_eq_of_memEqRange (a := b.slotPtr 5 + ABI.accDataLenOffset) (s1 := s₄) (s2 := b.sPre)
+        (by omega) fun x hx => ag4 x (by
+          have := hx.1
+          omega)).trans hi5.2.2.2.2.2.2.1
+    change s₅.readU64 (b.slotPtr 5 + ABI.accDataLenOffset) ≥ _ at hreq_5
+    rw [hEq5, hDL, h0] at hreq_5
+    have hle := UInt64.le_iff_toNat_le.mp hreq_5
+    have hk8 : (s₄.readU64 (ctxBuf + 40)).toNat ≤ 8 := UInt64.le_iff_toNat_le.mp hreq_1.2
+    rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat'] at hle
+    simp only [UInt64.reduceToNat] at hle
+    omega
+  iterate 15 skipStep h
+  rcases ifRun h with ⟨_, h⟩ | ⟨_, h⟩
+  · iterate 2 skipStep h
+    peel h with called afterCpi hCall
+    cases called
+    have hCall' : Percolator.Core.Impl.invokeMatcher3Dsl (b.slotPtr 4) (b.slotPtr 5) _ (b.slotPtr 3) reqBuf
+        (32 + s₄.readU64 (ctxBuf + 40) * 48) _ = .ok () afterCpi := hCall
+    exact
+      ⟨b, nd, hv, hSig2, (b.slot_info (nd 2)).2.2.2.2.2.2.2.1.mp hSig2,
+        ⟨tA, htA, htO, htR ▸ (hDataPk 1 PortfolioHeader.ownerOff (by decide) hSz1).symm.trans (hkey_2.trans (hKey4 2))⟩,
+        ⟨lA, hlA, hlO,
+          hlR ▸ (hDataPk 3 PortfolioHeader.matcherCtxOff (by decide) hSz3).symm.trans (hkey_3.trans (hKey4 5)),
+          hlR ▸ fun hz => hreq_4 ((hDataPk 3 PortfolioHeader.matcherCtxOff (by decide) hSz3).trans hz)⟩,
+        tb_some (b.lift_checkExecutable (nd 4) (err := 0) (require_succeeds _ 0 _ (bne_iff_ne.mpr hExec4))).1
+          (fun hc => by simp [Chain.acctOrEmpty, hc]),
+        fun hEq => hMNePid ((hKey4 4).trans (hEq.trans hOwnP4.symm)),
+        (tb_some (P := fun a => 0 < a.data.size ∧ a.owner = b.key 4)
+          ⟨hSz, (b.slot_info (nd 5)).2.2.2.2.1.symm.trans hOwn5⟩
+          fun hc => by simp [Chain.acctOrEmpty, hc]).imp fun _ h' => ⟨h'.1, h'.2.2⟩,
+        s₄.readU64 (ctxBuf + 40), reqBuf, _, afterCpi, hreq_1.1, hreq_1.2, Or.inl ⟨_, hCall'⟩⟩
+  · peel h with called afterCpi hCall
+    cases called
+    have hCall' : Percolator.Core.Impl.invokeMatcher1Dsl (b.slotPtr 4) (b.slotPtr 5) reqBuf
+        (32 + s₄.readU64 (ctxBuf + 40) * 48) _ = .ok () afterCpi := hCall
+    exact
+      ⟨b, nd, hv, hSig2, (b.slot_info (nd 2)).2.2.2.2.2.2.2.1.mp hSig2,
+        ⟨tA, htA, htO, htR ▸ (hDataPk 1 PortfolioHeader.ownerOff (by decide) hSz1).symm.trans (hkey_2.trans (hKey4 2))⟩,
+        ⟨lA, hlA, hlO,
+          hlR ▸ (hDataPk 3 PortfolioHeader.matcherCtxOff (by decide) hSz3).symm.trans (hkey_3.trans (hKey4 5)),
+          hlR ▸ fun hz => hreq_4 ((hDataPk 3 PortfolioHeader.matcherCtxOff (by decide) hSz3).trans hz)⟩,
+        tb_some (b.lift_checkExecutable (nd 4) (err := 0) (require_succeeds _ 0 _ (bne_iff_ne.mpr hExec4))).1
+          (fun hc => by simp [Chain.acctOrEmpty, hc]),
+        fun hEq => hMNePid ((hKey4 4).trans (hEq.trans hOwnP4.symm)),
+        (tb_some (P := fun a => 0 < a.data.size ∧ a.owner = b.key 4)
+          ⟨hSz, (b.slot_info (nd 5)).2.2.2.2.1.symm.trans hOwn5⟩
+          fun hc => by simp [Chain.acctOrEmpty, hc]).imp fun _ h' => ⟨h'.1, h'.2.2⟩,
+        s₄.readU64 (ctxBuf + 40), reqBuf, _, afterCpi, hreq_1.1, hreq_1.2, Or.inr hCall'⟩
+
 /-- **`Core.dispatch` at `op = 23`.** The same authorization facts hold for the serialized-transaction run of
 `Core.dispatch` whose instruction-data opcode byte is `IxOp.tradeWithMatcher`. -/
 theorem dispatch_tradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey}
@@ -1054,8 +1268,20 @@ theorem dispatch_tradeWithMatcher_auth_spec {c : Chain} {metas : List TxAccMeta}
       .ok (n, first, ix, pid) (serializeTxWithCpi c metas signers txIx txProg hCpi))
     (hOp : (serializeTxWithCpi c metas signers txIx txProg hCpi).readU8 ix.ptr = IxOp.tradeWithMatcher)
     (h : Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers txIx txProg hCpi) = .ok () post) :
-    MatcherAuthorization(c, metas, signers, txIx, txProg, hCpi) := by
-  apply handleTradeWithMatcher_auth_spec hB hCpi (post := post)
+    ∃ b : TxSlotBundle c metas signers txIx txProg 6, (∀ i, b.nonDup i = true) ∧
+      ValidSerializedInput (b.sPreCpi hCpi) ACC_MEM_LO b.specs (UInt64.ofNat txIx.size) ∧
+      (b.sPreCpi hCpi).readU8 (b.slotPtr 2 + ABI.accIsSignerOffset) ≠ 0 ∧ b.key 2 ∈ signers ∧
+      (∃ a, c.accts (b.key 1) = some a ∧ a.owner = txProg ∧ (PortfolioHeader.readBytes a.data).owner = b.key 2) ∧
+      (∃ a, c.accts (b.key 3) = some a ∧ a.owner = txProg ∧ (PortfolioHeader.readBytes a.data).matcherCtx = b.key 5 ∧
+        (PortfolioHeader.readBytes a.data).matcherCtx ≠ Pubkey.zero) ∧
+      (∃ a, c.accts (b.key 4) = some a ∧ a.executable = true) ∧ b.key 4 ≠ txProg ∧
+      (∃ a, c.accts (b.key 5) = some a ∧ a.owner = b.key 4) ∧
+      ∃ (k : UInt64) (request : Ptr) (beforeCpi afterCpi : SvmState), 1 ≤ k ∧ k ≤ MAX_LEGS ∧
+        ((∃ extra : AccountView, Percolator.Core.Impl.invokeMatcher3Dsl (b.slotPtr 4) (b.slotPtr 5) extra
+            (b.slotPtr 3) request (32 + k * 48) beforeCpi = .ok () afterCpi) ∨
+          Percolator.Core.Impl.invokeMatcher1Dsl (b.slotPtr 4) (b.slotPtr 5) request (32 + k * 48) beforeCpi =
+            .ok () afterCpi) := by
+  apply tradeWithMatcherEntry_auth_spec hB hCpi (post := post)
   unfold Percolator.Core.dispatch at h
   svm_symexec h
   cases hParse.symm.trans hparse

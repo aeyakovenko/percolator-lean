@@ -62,21 +62,21 @@ theorem twmTail_eq_bind (d tk lp mc seq pidPtr ixPtr after trail ctxBuf mktArr k
   simp only [Bind.bind]
 
 private theorem twm_tail_staged {sC sF sL : SvmState} {pidPtr mktArr trailCur p6 ixPtr d5 : Ptr}
-    (hsF : (((((({ sC with stackSp := STACK_MEM_HI - 872 }.writeU64 (STACK_MEM_HI - 872) pidPtr).writeU64
-      (STACK_MEM_HI - 872 + 8) mktArr).writeU64 (STACK_MEM_HI - 872 + 16) 1).writeU64
-      (STACK_MEM_HI - 872 + 24) trailCur).writeU64 (STACK_MEM_HI - 872 + 32) 0)) = sF)
-    (hsL : (((((({ sF with stackSp := STACK_MEM_HI - 912 }.writeU64 (STACK_MEM_HI - 912 + 32)
-      (STACK_MEM_HI - 872)).writeU64 (STACK_MEM_HI - 576) ixPtr).writeU64
-      (STACK_MEM_HI - 576 + 8) mktArr).writeU64 (STACK_MEM_HI - 576 + 16) d5).writeU64
-      (STACK_MEM_HI - 576 + 24) 1).writeU64 (STACK_MEM_HI - 576 + 32) (STACK_MEM_HI - 912)) = sL)
+    (hsF : (((((({ sC with stackSp := STACK_MEM_HI - 728 }.writeU64 (STACK_MEM_HI - 728) pidPtr).writeU64
+      (STACK_MEM_HI - 728 + 8) mktArr).writeU64 (STACK_MEM_HI - 728 + 16) 1).writeU64
+      (STACK_MEM_HI - 728 + 24) trailCur).writeU64 (STACK_MEM_HI - 728 + 32) 0)) = sF)
+    (hsL : (((((({ sF with stackSp := STACK_MEM_HI - 768 }.writeU64 (STACK_MEM_HI - 768 + 32)
+      (STACK_MEM_HI - 728)).writeU64 (STACK_MEM_HI - 536) ixPtr).writeU64
+      (STACK_MEM_HI - 536 + 8) mktArr).writeU64 (STACK_MEM_HI - 536 + 16) d5).writeU64
+      (STACK_MEM_HI - 536 + 24) 1).writeU64 (STACK_MEM_HI - 536 + 32) (STACK_MEM_HI - 768)) = sL)
     (hMsoL : MemStackOr sC sL (fun _ => False))
-    (hLC24 : sL.readU64 (STACK_MEM_HI - 576 + 24) = 1) :
-    let argsBuf : UInt64 := STACK_MEM_HI - 912
+    (hLC24 : sL.readU64 (STACK_MEM_HI - 536 + 24) = 1) :
+    let argsBuf : UInt64 := STACK_MEM_HI - 768
     let sTrade := (((((sL.writeU64 argsBuf (AccountView.keyPtr p6)).writeU64
       (argsBuf + 8) 1).writeU8 (argsBuf + 9) 1).writeU64 (argsBuf + 16) 1).writeU64 (argsBuf + 24) 200)
     Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade argsBuf (AccountView.keyPtr p6) 1 200 ∧
-    sTrade.stackSp = argsBuf ∧ sTrade.readU64 (STACK_MEM_HI - 576 + 24) = 1 := by
-  let argsBuf : UInt64 := STACK_MEM_HI - 912
+    sTrade.stackSp = argsBuf ∧ sTrade.readU64 (STACK_MEM_HI - 536 + 24) = 1 := by
+  let argsBuf : UInt64 := STACK_MEM_HI - 768
   let sTrade := (((((sL.writeU64 argsBuf (AccountView.keyPtr p6)).writeU64
     (argsBuf + 8) 1).writeU8 (argsBuf + 9) 1).writeU64 (argsBuf + 16) 1).writeU64 (argsBuf + 24) 200)
   have hU64 {u : SvmState} {p q v : UInt64} (h : p.toNat + 8 ≤ q.toNat ∨ q.toNat + 8 ≤ p.toNat)
@@ -141,7 +141,7 @@ private theorem twm_tail_staged {sC sF sL : SvmState} {pidPtr mktArr trailCur p6
       exact SvmState.readU64_writeU64_same _ _ _
     · simp only [sTrade, TradeArgs.execPriceOff]
       exact SvmState.readU64_writeU64_same _ _ _
-  have hPreK : sTrade.readU64 (STACK_MEM_HI - 576 + 24) = 1 := by
+  have hPreK : sTrade.readU64 (STACK_MEM_HI - 536 + 24) = 1 := by
     simp only [sTrade]
     rw [hU64 (by decide) (by decide) (by decide), hU64 (by decide) (by decide) (by decide),
       twm_readU64_writeU8 (by decide) (by decide),
@@ -210,9 +210,9 @@ theorem solanaM_bind_ok {α β : Type} {m : SolanaM α} {f : α → SolanaM β}
 
 private theorem twm_tail_core_step {sC : SvmState} {d0 d1 d3 d5 d6 pidPtr ixPtr trailCur p6 : Ptr}
     (hD6 : AccountView.dataPtr p6 = d6)
-    (hSpC : sC.stackSp = STACK_MEM_HI - 832)
+    (hSpC : sC.stackSp = STACK_MEM_HI - 688)
     (hValHdr : validateMatcherHeader d5 1 sC = .ok () sC)
-    (hArr0C : sC.readU64 (STACK_MEM_HI - 104) = p6)
+    (hArr0C : sC.readU64 (STACK_MEM_HI - 64) = p6)
     (hIxRead : ∀ sL : SvmState, MemStackOr sC sL (fun _ => False) →
       sL.readU8 (ixPtr + 2) = 1 ∧ sL.readU8 (ixPtr + (2 + 1)) = 1 ∧
       sL.readU64 (ixPtr + (2 + 2)) = 1 ∧ sL.readU64 (ixPtr + (2 + 10)) = 200)
@@ -222,17 +222,17 @@ private theorem twm_tail_core_step {sC : SvmState} {d0 d1 d3 d5 d6 pidPtr ixPtr 
         sL = .ok (200, 1) sL) :
     ∃ sTrade,
       Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
-        d0 d1 d3 d5 1 pidPtr ixPtr trailCur 0 (STACK_MEM_HI - 576) (STACK_MEM_HI - 104) 1 sC =
-        ((tradeCore d0 d6 d1 d3 (STACK_MEM_HI - 912)).bind
-          fun _ => settleMatcherOffersLoop d0 d1 d3 (STACK_MEM_HI - 576) (0 + 1)) sTrade ∧
-      Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade (STACK_MEM_HI - 912)
+        d0 d1 d3 d5 1 pidPtr ixPtr trailCur 0 (STACK_MEM_HI - 536) (STACK_MEM_HI - 64) 1 sC =
+        ((tradeCore d0 d6 d1 d3 (STACK_MEM_HI - 768)).bind
+          fun _ => settleMatcherOffersLoop d0 d1 d3 (STACK_MEM_HI - 536) (0 + 1)) sTrade ∧
+      Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade (STACK_MEM_HI - 768)
         (AccountView.keyPtr p6) 1 200 ∧
-      sTrade.stackSp = STACK_MEM_HI - 912 ∧
-      sTrade.readU64 (STACK_MEM_HI - 576 + 24) = 1 := by
-  let mktArr : UInt64 := STACK_MEM_HI - 104
-  let ctxBuf : UInt64 := STACK_MEM_HI - 576
-  let freshCtx : UInt64 := STACK_MEM_HI - 872
-  let argsBuf : UInt64 := STACK_MEM_HI - 912
+      sTrade.stackSp = STACK_MEM_HI - 768 ∧
+      sTrade.readU64 (STACK_MEM_HI - 536 + 24) = 1 := by
+  let mktArr : UInt64 := STACK_MEM_HI - 64
+  let ctxBuf : UInt64 := STACK_MEM_HI - 536
+  let freshCtx : UInt64 := STACK_MEM_HI - 728
+  let argsBuf : UInt64 := STACK_MEM_HI - 768
   let sF := (((((({ sC with stackSp := freshCtx }.writeU64 freshCtx pidPtr).writeU64
     (freshCtx + 8) mktArr).writeU64 (freshCtx + 16) 1).writeU64
     (freshCtx + 24) trailCur).writeU64 (freshCtx + 32) 0))
@@ -337,7 +337,7 @@ private theorem twm_tail_core_step {sC : SvmState} {d0 d1 d3 d5 d6 pidPtr ixPtr 
   exact ⟨sTrade, hTailEq.trans hSettleEq, hStaged, hSpT, hPreK⟩
 
 private theorem twm_tail_stage {sP sC : SvmState}
-    (hSpC : sC.stackSp = STACK_MEM_HI - 832)
+    (hSpC : sC.stackSp = STACK_MEM_HI - 688)
     (hRet : ∀ a : Ptr, (twmSetup.slots.dataPtr 5).toNat ≤ a.toNat →
       a.toNat < (twmSetup.slots.dataPtr 5).toNat + 32 →
       sC.mem a = byteArrayRead twmRetBytes (a.toNat - (twmSetup.slots.dataPtr 5).toNat))
@@ -346,20 +346,20 @@ private theorem twm_tail_stage {sP sC : SvmState}
       sC.mem a = twmSetup.slots.sPre.mem a)
     (hStk : ∀ a : Ptr, (STACK_MEM_HI - 576).toNat ≤ a.toNat → a.toNat < STACK_MEM_HI.toNat →
       sC.mem a = sP.mem a)
-    (hArr0 : sP.readU64 (STACK_MEM_HI - 104) = twmSetup.slots.slotPtr 6) :
+    (hArr0 : sP.readU64 (STACK_MEM_HI - 64) = twmSetup.slots.slotPtr 6) :
     ∃ sTrade,
       Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
         (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 1) (twmSetup.slots.dataPtr 3)
         (twmSetup.slots.dataPtr 5) 1 twmSetup.slots.progIdPtr (TxBuilderAuto.ixSlice twmSetup.slots).ptr
-        (accPtr ACC_MEM_LO twmSetup.slots.specs 7) 0 (STACK_MEM_HI - 576) (STACK_MEM_HI - 104) 1 sC =
+        (accPtr ACC_MEM_LO twmSetup.slots.specs 7) 0 (STACK_MEM_HI - 536) (STACK_MEM_HI - 64) 1 sC =
         ((tradeCore (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 6)
-            (twmSetup.slots.dataPtr 1) (twmSetup.slots.dataPtr 3) (STACK_MEM_HI - 912)).bind
+            (twmSetup.slots.dataPtr 1) (twmSetup.slots.dataPtr 3) (STACK_MEM_HI - 768)).bind
           fun _ => settleMatcherOffersLoop (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 1)
-            (twmSetup.slots.dataPtr 3) (STACK_MEM_HI - 576) (0 + 1)) sTrade ∧
-      Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade (STACK_MEM_HI - 912)
+            (twmSetup.slots.dataPtr 3) (STACK_MEM_HI - 536) (0 + 1)) sTrade ∧
+      Percolator.Verify.PromiseCoreKernelFwd.Staged sC sTrade (STACK_MEM_HI - 768)
         (AccountView.keyPtr (twmSetup.slots.slotPtr 6)) 1 200 ∧
-      sTrade.stackSp = STACK_MEM_HI - 912 ∧
-      sTrade.readU64 (STACK_MEM_HI - 576 + 24) = 1 := by
+      sTrade.stackSp = STACK_MEM_HI - 768 ∧
+      sTrade.readU64 (STACK_MEM_HI - 536 + 24) = 1 := by
   let S := twmSetup
   let d5 := S.slots.dataPtr 5
   have hTop : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
@@ -427,15 +427,15 @@ private theorem twm_tail_stage {sP sC : SvmState}
     rw [show UInt64.ofNat 0 = 0 from rfl, u64_add_0] at hM
     rw [hM, hS, hQ]
     exact require_succeeds _ _ sC (by decide +kernel)
-  have hArr0C : sC.readU64 (STACK_MEM_HI - 104) = S.slots.slotPtr 6 := by
-    have hEqP : sC.readU64 (STACK_MEM_HI - 104) = sP.readU64 (STACK_MEM_HI - 104) :=
+  have hArr0C : sC.readU64 (STACK_MEM_HI - 64) = S.slots.slotPtr 6 := by
+    have hEqP : sC.readU64 (STACK_MEM_HI - 64) = sP.readU64 (STACK_MEM_HI - 64) :=
       readU64_eq_of_memEqRange (by decide) fun x hx => hStk x (by
         have := hx.1
-        have : (STACK_MEM_HI - 576).toNat ≤ (STACK_MEM_HI - 104).toNat := by decide
+        have : (STACK_MEM_HI - 576).toNat ≤ (STACK_MEM_HI - 64).toNat := by decide
         omega) (by
         have := hx.2
         have : (8 : UInt64).toNat = 8 := rfl
-        have : (STACK_MEM_HI - 104).toNat + 8 ≤ STACK_MEM_HI.toNat := by decide
+        have : (STACK_MEM_HI - 64).toNat + 8 ≤ STACK_MEM_HI.toNat := by decide
         omega)
     exact hEqP.trans hArr0
   have hIxAgree (a : Ptr) (ha : (TxBuilderAuto.ixSlice S.slots).ptr.toNat ≤ a.toNat)
@@ -547,7 +547,7 @@ private theorem twm_tail_stage {sP sC : SvmState}
   exact twm_tail_core_step rfl hSpC hValHdr hArr0C hIxRead hLegRead
 
 theorem twm_tail_step {sP sC : SvmState}
-    (hSpC : sC.stackSp = STACK_MEM_HI - 832)
+    (hSpC : sC.stackSp = STACK_MEM_HI - 688)
     (hSlotC : sC.slot = 1)
     (hRet : ∀ a : Ptr, (twmSetup.slots.dataPtr 5).toNat ≤ a.toNat →
       a.toNat < (twmSetup.slots.dataPtr 5).toNat + 32 →
@@ -557,12 +557,12 @@ theorem twm_tail_step {sP sC : SvmState}
       sC.mem a = twmSetup.slots.sPre.mem a)
     (hStk : ∀ a : Ptr, (STACK_MEM_HI - 576).toNat ≤ a.toNat → a.toNat < STACK_MEM_HI.toNat →
       sC.mem a = sP.mem a)
-    (hArr0 : sP.readU64 (STACK_MEM_HI - 104) = twmSetup.slots.slotPtr 6) :
+    (hArr0 : sP.readU64 (STACK_MEM_HI - 64) = twmSetup.slots.slotPtr 6) :
     ∃ t,
       Percolator.Verify.PromiseCoreWaveHandlersTradeMatcher.twmTail
         (twmSetup.slots.dataPtr 0) (twmSetup.slots.dataPtr 1) (twmSetup.slots.dataPtr 3)
         (twmSetup.slots.dataPtr 5) 1 twmSetup.slots.progIdPtr (TxBuilderAuto.ixSlice twmSetup.slots).ptr
-        (accPtr ACC_MEM_LO twmSetup.slots.specs 7) 0 (STACK_MEM_HI - 576) (STACK_MEM_HI - 104) 1 sC = .ok () t ∧
+        (accPtr ACC_MEM_LO twmSetup.slots.specs 7) 0 (STACK_MEM_HI - 536) (STACK_MEM_HI - 64) 1 sC = .ok () t ∧
       (Market.read t (twmSetup.slots.dataPtr 6)).oiLong = 1 ∧
       (Market.read t (twmSetup.slots.dataPtr 6)).activeLegs = 2 := by
   let S := twmSetup
@@ -571,8 +571,8 @@ theorem twm_tail_step {sP sC : SvmState}
   let d3 := S.slots.dataPtr 3
   let d5 := S.slots.dataPtr 5
   let d6 := S.slots.dataPtr 6
-  let ctxBuf : UInt64 := STACK_MEM_HI - 576
-  let argsBuf : UInt64 := STACK_MEM_HI - 912
+  let ctxBuf : UInt64 := STACK_MEM_HI - 536
+  let argsBuf : UInt64 := STACK_MEM_HI - 768
   have hTop : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
   have hInfo5 := S.slots.slot_info (i := ⟨5, by decide⟩) (twm_all_nonDup ⟨5, by decide⟩)
   have hp5Bound : (S.slots.slotPtr 5).toNat + 88 + (S.slots.acct ⟨5, by decide⟩).data.size +

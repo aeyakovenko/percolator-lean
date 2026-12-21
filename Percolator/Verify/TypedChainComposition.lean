@@ -45,7 +45,7 @@ def LiveOp.handler : LiveOp → Ptr → SolanaM Unit
   | .startWindDown => SimpleOps.handleStartWindDown | .resolveMarket => SimpleOps.handleResolveMarket
   | .claimResolved => TradeAndLiqOps.handleClaimResolved | .closeAccount => SimpleOps.handleCloseAccount
   | .claimReward => VaultOps.handleClaimReward | .setPortfolioMatcher => SimpleOps.handleSetPortfolioMatcher
-  | .tradeWithMatcher => TradeAndLiqOps.handleTradeWithMatcher
+  | .tradeWithMatcher => Impl.tradeWithMatcherEntry
   | .depositBuffer => VaultOps.handleDepositBuffer | .withdrawBuffer => VaultOps.handleWithdrawBuffer
 /-- One ordered list drives the proof of routing and the check against Core's dispatcher. -/
 def liveOps : List LiveOp :=

@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Impl.TradeMatcherDsl
 import Percolator.Core.Dispatch
 import Percolator.Layout
 
@@ -9,7 +10,7 @@ User-facing promises directly over REAL compiled `Percolator.Core.dispatch`
 (`executeChainTxn c pid Percolator.Core.dispatch ms sg ix`) for:
 - Op 10 (`IxOp.refreshLeg`, `Impl.handleRefreshLegDsl`),
 - Op 11 (`IxOp.trade`, `Impl.handleTradeDsl`),
-- Op 23 (`IxOp.tradeWithMatcher`, `TradeAndLiqOps.handleTradeWithMatcher`),
+- Op 23 (`IxOp.tradeWithMatcher`, `Impl.tradeWithMatcherEntry`),
 
 plus one strong concrete outer-existential (`∃`) non-vacuity witness per promise.
 -/
@@ -89,18 +90,6 @@ abbrev runCoreWithCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : Lis
 abbrev coreOkWithCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray) (hCpi : VerifyCpiHandler) : Bool :=
   Contract.succeeded (Percolator.Core.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi))
-
-/-- Canonical account metadata list for Op 23 (`TradeWithMatcher`) over `mkts`. -/
-def tradeWithMatcherMetas (dex takerPfl takerOwner lpPfl matcherProg matcherCtx : Pubkey)
-    (mkts : List Pubkey) : List TxAccMeta :=
-  [⟨dex, true⟩, ⟨takerPfl, true⟩, ⟨takerOwner, false⟩,
-   ⟨lpPfl, true⟩, ⟨matcherProg, false⟩, ⟨matcherCtx, true⟩] ++
-    mkts.map fun m => ⟨m, true⟩
-
-/-- Canonical 20-byte single-market (`k = 1`) instruction data for Op 23 (`TradeWithMatcher`). -/
-def tradeWithMatcherSingleIx (mode takerIsLong : UInt8) (maxQty limitPrice : UInt64) : ByteArray :=
-  ⟨⟨[IxOp.tradeWithMatcher, 1, mode, takerIsLong] ++
-    u64ToLeBytes maxQty ++ u64ToLeBytes limitPrice⟩⟩
 
 /-- Combined DEX + market accounting and rule preservation (`5`-bucket conservation,
     `dexSolvent` preservation, frozen DEX identity/vault, and frozen market rules). -/
@@ -221,16 +210,14 @@ def TradeRejectsUnsignedOrAliased : Prop :=
       (18 ≤ ix.size ∧ MAX_PRICE < byteArrayReadU64 ix 10)) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-/-! ### Op 23 (`TradeWithMatcher`): Taker Auth, Matcher Pinning, Solvency, Frozen Rules & Frame -/
+/-! ### Op 23 (`TradeWithMatcher`): DSL Auth, Matcher Quote/Header/IM, Solvency & Frame -/
 
 /-- Any passing Op 23 (`IxOp.tradeWithMatcher`) on REAL `Percolator.Core.dispatch` under ANY
-    external matcher CPI handler `hCpi : VerifyCpiHandler` enforces valid offer count `1 ≤ k ≤ 8`,
-    distinct portfolios (`takerPfl.key ≠ lpPfl.key`), taker owner signature (`takerOwner.key ∈ sg`),
-    LP-pinned non-zero `matcherCtx` owned by executable external `matcherProg ≠ pid`, DEX linkage
-    across `(takerPfl, lpPfl)` and all `k` offered markets, 5-bucket conservation (`dexSolvent`),
-    frozen DEX identity/vault balance, frozen market rules on every offered market, portfolio header
-    identity and exact margin-total synchronization (`pflTotalsExact`) on both portfolios, and exact
-    non-interference outside `{dex, takerPfl, lpPfl, matcherCtx}` and the `k` offered markets. -/
+    `hCpi : VerifyCpiHandler` enforces valid offer count `1 ≤ k ≤ 8`, non-aliased portfolios,
+    taker auth, LP-pinned external `matcherProg`/`matcherCtx`, post-CPI `matcherHeaderValid` and
+    per-leg `matcherQuoteBound` (via `externalMatcherSpec` binding `maxQty`/`limitPrice`/fill),
+    post-trade IM (`pflImOk`) on open legs, `dexBucketLedger` 5-bucket solvency, frozen DEX/market
+    rules, `pflTotalsExact`, and exact non-interference outside the touched slots. -/
 def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
   ∀ c pid ms sg ix hCpi,
     AgaveTxBounds c ms sg ix → Live c ms →
@@ -238,23 +225,28 @@ def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
     coreOkWithCpi c pid ms sg ix hCpi = true →
     ∃ dex takerPfl takerOwner lpPfl matcherProg matcherCtx rest d' pT' pL',
       ms = dex :: takerPfl :: takerOwner :: lpPfl :: matcherProg :: matcherCtx :: rest ∧
+      let c' := runCoreWithCpi c pid ms sg ix hCpi
       let k := (byteArrayRead ix 1).toNat
       let d0 := Dex.readBytes (c.acctOrEmpty dex.key).data
       let pT0 := PortfolioHeader.readBytes (c.acctOrEmpty takerPfl.key).data
       let pL0 := PortfolioHeader.readBytes (c.acctOrEmpty lpPfl.key).data
+      let preSeq := (MatcherRetHeader.readBytes (c.acctOrEmpty matcherCtx.key).data).seq
       1 ≤ k ∧ k ≤ MAX_LEGS.toNat ∧ 6 + k ≤ ms.length ∧ 2 + 18 * k ≤ ix.size ∧
-      takerPfl.key ≠ lpPfl.key ∧
-      pT0.dex = dex.key ∧ pL0.dex = dex.key ∧
+      takerPfl.key ≠ lpPfl.key ∧ pT0.dex = dex.key ∧ pL0.dex = dex.key ∧
       pT0.owner = takerOwner.key ∧ takerOwner.key ∈ sg ∧
       pL0.matcherCtx = matcherCtx.key ∧ pL0.matcherCtx ≠ Pubkey.zero ∧
       (c.acctOrEmpty matcherProg.key).executable = true ∧ matcherProg.key ≠ pid ∧
       (c.acctOrEmpty matcherCtx.key).owner = matcherProg.key ∧
       16 + 16 * k ≤ (c.acctOrEmpty matcherCtx.key).data.size ∧
-      (runCoreWithCpi c pid ms sg ix hCpi).accts dex.key = some d' ∧
-      (runCoreWithCpi c pid ms sg ix hCpi).accts takerPfl.key = some pT' ∧
-      (runCoreWithCpi c pid ms sg ix hCpi).accts lpPfl.key = some pL' ∧
+      c'.accts dex.key = some d' ∧ c'.accts takerPfl.key = some pT' ∧ c'.accts lpPfl.key = some pL' ∧
+      (∀ mc', c'.accts matcherCtx.key = some mc' → 16 + 16 * k ≤ mc'.data.size →
+        matcherHeaderValid (MatcherRetHeader.readBytes mc'.data) (preSeq + 1) ∧
+        ∀ j, j < k → matcherQuoteBound ix mc'.data j) ∧
+      ((matcherOfferAt ix (k - 1)).1 = 0 →
+        pflImOk (PortfolioHeader.readBytes pT'.data) ∧
+        pflImOk (PortfolioHeader.readBytes pL'.data)) ∧
       dexIdentFrozen d0 (Dex.readBytes d'.data) ∧
-      dexBucketSum (Dex.readBytes d'.data) = dexBucketSum d0 ∧
+      (dexBucketLedger dex.key).total c'.accts = (dexBucketLedger dex.key).total c.accts ∧
       (dexSolvent d0 → dexSolvent (Dex.readBytes d'.data)) ∧
       (PortfolioHeader.readBytes pT'.data).magic = pT0.magic ∧
       (PortfolioHeader.readBytes pT'.data).dex = pT0.dex ∧
@@ -264,31 +256,22 @@ def TradeWithMatcherAuthSolvencyAndFrame : Prop :=
       (pflTotalsExact (c.acctOrEmpty lpPfl.key).data → pflTotalsExact pL'.data) ∧
       (∀ j, j < k → ∀ mkt, rest[j]? = some mkt →
         let m0 := Market.readBytes (c.acctOrEmpty mkt.key).data
-        m0.dex = dex.key ∧
-        ∃ m', (runCoreWithCpi c pid ms sg ix hCpi).accts mkt.key = some m' ∧
-          mktRulesFrozen m0 (Market.readBytes m'.data)) ∧
+        m0.dex = dex.key ∧ ∃ m', c'.accts mkt.key = some m' ∧ mktRulesFrozen m0 (Market.readBytes m'.data)) ∧
       (∀ key, key ≠ dex.key → key ≠ takerPfl.key → key ≠ lpPfl.key → key ≠ matcherCtx.key →
-        (∀ j, j < k → ∀ mkt, rest[j]? = some mkt → key ≠ mkt.key) →
-        (runCoreWithCpi c pid ms sg ix hCpi).accts key = c.accts key)
+        (∀ j, j < k → ∀ mkt, rest[j]? = some mkt → key ≠ mkt.key) → c'.accts key = c.accts key)
 
-/-- Op 23 (`IxOp.tradeWithMatcher`) rejects calls missing the taker signature, mismatching or
-    zeroing `lpPfl.matcherCtx`, passing a non-executable/self `matcherProg` or unowned `matcherCtx`,
-    or aliasing `takerPfl.key = lpPfl.key`, without mutating any chain account under any `hCpi`. -/
+/-- Op 23 rejects unsigned takers, bad/zero/unowned `matcherCtx`, non-executable/self `matcherProg`,
+    or aliased `takerPfl = lpPfl`, leaving all accounts unchanged under any `hCpi`. -/
 def TradeWithMatcherRejectsUnsignedOrBadMatcher : Prop :=
   ∀ c pid dex takerPfl takerOwner lpPfl matcherProg matcherCtx rest sg ix hCpi,
     let ms := dex :: takerPfl :: takerOwner :: lpPfl :: matcherProg :: matcherCtx :: rest
     let pL0 := PortfolioHeader.readBytes (c.acctOrEmpty lpPfl.key).data
-    AgaveTxBounds c ms sg ix →
-    0 < ix.size → byteArrayRead ix 0 = IxOp.tradeWithMatcher →
-    (takerOwner.key ∉ sg ∨
-      pL0.matcherCtx ≠ matcherCtx.key ∨
-      pL0.matcherCtx = Pubkey.zero ∨
+    AgaveTxBounds c ms sg ix → 0 < ix.size → byteArrayRead ix 0 = IxOp.tradeWithMatcher →
+    (takerOwner.key ∉ sg ∨ pL0.matcherCtx ≠ matcherCtx.key ∨ pL0.matcherCtx = Pubkey.zero ∨
       (c.acctOrEmpty matcherCtx.key).owner ≠ matcherProg.key ∨
       (c.acctOrEmpty matcherProg.key).executable = false ∨
-      matcherProg.key = pid ∨
-      takerPfl.key = lpPfl.key) →
-    coreOkWithCpi c pid ms sg ix hCpi = false ∧
-      (runCoreWithCpi c pid ms sg ix hCpi).accts = c.accts
+      matcherProg.key = pid ∨ takerPfl.key = lpPfl.key) →
+    coreOkWithCpi c pid ms sg ix hCpi = false ∧ (runCoreWithCpi c pid ms sg ix hCpi).accts = c.accts
 
 /-! ### Concrete Outer-Existential Non-Vacuity Witnesses (1 per promise) -/
 

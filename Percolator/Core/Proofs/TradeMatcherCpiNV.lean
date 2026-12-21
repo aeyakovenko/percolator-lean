@@ -183,7 +183,7 @@ theorem twm_unpack_ok :
 private theorem twm_cpi_sys {sP sCall : SvmState}
     (hAccAgree : ∀ a : Ptr, STACK_MEM_HI.toNat ≤ a.toNat → sP.mem a = twmSetup.slots.sPre.mem a)
     (hDlen5 : sP.readU64 (twmSetup.slots.slotPtr 5 + ABI.accDataLenOffset) = 32)
-    (hCallSp : sCall.stackSp = STACK_MEM_HI - 832)
+    (hCallSp : sCall.stackSp = STACK_MEM_HI - 688)
     (hCallSlot : sCall.slot = 1)
     (hCallHdl : sCall.cpiHandler = twmStub)
     (hCallBase : sCall.cpiBaselineMem = none)
@@ -191,14 +191,14 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
     (hCallAlloc : sCall.txDataAllocated = 0)
     (hCallOrig : sCall.callerSlotOrigDataLens = twmSetup.slots.sPre.callerSlotOrigDataLens)
     (hCallOutside : ∀ a : Ptr, (STACK_MEM_HI - 576).toNat ≤ a.toNat → sCall.mem a = sP.mem a)
-    (hDecInv : decodeCpiInvocation sCall.mem (STACK_MEM_HI - 832) (STACK_MEM_HI - 832 + 88) 1 0 0
+    (hDecInv : decodeCpiInvocation sCall.mem (STACK_MEM_HI - 688) (STACK_MEM_HI - 688 + 56) 1 0 0
       sCall.callerProgramId sCall.txDataAllocated sCall.callerSlotPrivileges
       sCall.slot sCall.epochStartTimestamp sCall.epoch sCall.leaderScheduleEpoch
       sCall.unixTimestamp sCall.rent sCall.callerSlotOrigDataLens =
       { progKeyPtr := AccountView.keyPtr (twmSetup.slots.slotPtr 4),
-        metasPtr := STACK_MEM_HI - 832 + 40, metasLen := 1,
-        dataPtr := STACK_MEM_HI - 520, dataLen := 80,
-        infos := [⟨STACK_MEM_HI - 832 + 88, AccountView.keyPtr (twmSetup.slots.slotPtr 5),
+        metasPtr := STACK_MEM_HI - 688 + 40, metasLen := 1,
+        dataPtr := STACK_MEM_HI - 480, dataLen := 80,
+        infos := [⟨STACK_MEM_HI - 688 + 56, AccountView.keyPtr (twmSetup.slots.slotPtr 5),
           twmSetup.slots.slotPtr 5 + ABI.accLamportsOffset, 32,
           AccountView.dataPtr (twmSetup.slots.slotPtr 5),
           AccountView.ownerPtr (twmSetup.slots.slotPtr 5), false, true⟩],
@@ -209,15 +209,15 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
         slot := 1, epochStartTimestamp := sCall.epochStartTimestamp,
         epoch := sCall.epoch, leaderScheduleEpoch := sCall.leaderScheduleEpoch,
         unixTimestamp := sCall.unixTimestamp, rent := sCall.rent })
-    (hMetaK : memReadU64 sCall.mem (STACK_MEM_HI - 832 + 40) = AccountView.keyPtr (twmSetup.slots.slotPtr 5))
-    (hMetaW : sCall.mem (STACK_MEM_HI - 832 + 40 + 8) = 1)
-    (hMetaS : sCall.mem (STACK_MEM_HI - 832 + 40 + 9) = 0)
-    (hInfoLen : memReadU64 sCall.mem (STACK_MEM_HI - 832 + 88 + 16) = 32) :
+    (hMetaK : memReadU64 sCall.mem (STACK_MEM_HI - 688 + 40) = AccountView.keyPtr (twmSetup.slots.slotPtr 5))
+    (hMetaW : sCall.mem (STACK_MEM_HI - 688 + 40 + 8) = 1)
+    (hMetaS : sCall.mem (STACK_MEM_HI - 688 + 40 + 9) = 0)
+    (hInfoLen : memReadU64 sCall.mem (STACK_MEM_HI - 688 + 56 + 16) = 32) :
     ∃ sC,
       (do
-        let rc ← sysInvokeSignedC (STACK_MEM_HI - 832) (STACK_MEM_HI - 832 + 88) 1 0 0
+        let rc ← sysInvokeSignedC (STACK_MEM_HI - 688) (STACK_MEM_HI - 688 + 56) 1 0 0
         SolanaM.require (rc == 0) rc) sCall = .ok () sC ∧
-      sC.stackSp = STACK_MEM_HI - 832 ∧
+      sC.stackSp = STACK_MEM_HI - 688 ∧
       sC.slot = 1 ∧
       (∀ a : Ptr, (twmSetup.slots.dataPtr 5).toNat ≤ a.toNat → a.toNat < (twmSetup.slots.dataPtr 5).toNat + 32 →
         sC.mem a = byteArrayRead twmRetBytes (a.toNat - (twmSetup.slots.dataPtr 5).toNat)) ∧
@@ -230,20 +230,20 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
   let p4 := S.slots.slotPtr 4
   let p5 := S.slots.slotPtr 5
   let d5 := S.slots.dataPtr 5
-  let buf : UInt64 := STACK_MEM_HI - 832
+  let buf : UInt64 := STACK_MEM_HI - 688
   let info5 : CpiAccountInfo :=
-    ⟨buf + 88, AccountView.keyPtr p5, p5 + ABI.accLamportsOffset, 32,
+    ⟨buf + 56, AccountView.keyPtr p5, p5 + ABI.accLamportsOffset, 32,
      AccountView.dataPtr p5, AccountView.ownerPtr p5, false, true⟩
   change memReadU64 sCall.mem (buf + 40) = AccountView.keyPtr p5 at hMetaK
   change sCall.mem (buf + 40 + 8) = 1 at hMetaW
   change sCall.mem (buf + 40 + 9) = 0 at hMetaS
-  change memReadU64 sCall.mem (buf + 88 + 16) = 32 at hInfoLen
-  change decodeCpiInvocation sCall.mem buf (buf + 88) 1 0 0
+  change memReadU64 sCall.mem (buf + 56 + 16) = 32 at hInfoLen
+  change decodeCpiInvocation sCall.mem buf (buf + 56) 1 0 0
       sCall.callerProgramId sCall.txDataAllocated sCall.callerSlotPrivileges
       sCall.slot sCall.epochStartTimestamp sCall.epoch sCall.leaderScheduleEpoch
       sCall.unixTimestamp sCall.rent sCall.callerSlotOrigDataLens =
       { progKeyPtr := AccountView.keyPtr p4, metasPtr := buf + 40, metasLen := 1,
-        dataPtr := STACK_MEM_HI - 520, dataLen := 80, infos := [info5],
+        dataPtr := STACK_MEM_HI - 480, dataLen := 80, infos := [info5],
         seedsPtr := 0, seedsLen := 0,
         callerProgramId := sCall.callerProgramId, txDataAllocated := 0,
         callerSlotPrivileges := S.slots.sPre.callerSlotPrivileges,
@@ -275,7 +275,7 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
     u64_add_toNat_noWrap (by omega)
   have hP4Add (c : UInt64) (hc : c.toNat ≤ 88) : (p4 + c).toNat = p4.toNat + c.toNat :=
     u64_add_toNat_noWrap (by omega)
-  generalize hInv : decodeCpiInvocation sCall.mem buf (buf + 88) 1 0 0
+  generalize hInv : decodeCpiInvocation sCall.mem buf (buf + 56) 1 0 0
     sCall.callerProgramId sCall.txDataAllocated sCall.callerSlotPrivileges
     sCall.slot sCall.epochStartTimestamp sCall.epoch sCall.leaderScheduleEpoch
     sCall.unixTimestamp sCall.rent sCall.callerSlotOrigDataLens = inv
@@ -468,15 +468,15 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
       (h : ∀ x : Ptr, inSpan p 8 x → m1 x = m2 x) : memReadU64 m1 p = memReadU64 m2 p :=
     readU64_eq_of_memEqRange (s1 := { sCall with mem := m1 }) (s2 := { sCall with mem := m2 }) hp h
   have hPropInfoLen : memReadU64 propMem (info5.infoPtr + 16) = 32 := by
-    have hEq : memReadU64 propMem (buf + 88 + 16) = memReadU64 sCall.mem (buf + 88 + 16) := by
+    have hEq : memReadU64 propMem (buf + 56 + 16) = memReadU64 sCall.mem (buf + 56 + 16) := by
       refine hMemRead64Eq (by decide) fun x hx => ?_
       simp only [propMem]
-      have hHi : (buf + 88 + 16).toNat + 8 < STACK_MEM_HI.toNat := by decide
+      have hHi : (buf + 56 + 16).toNat + 8 < STACK_MEM_HI.toNat := by decide
       have hXHi := hx.2
       have h8N : (8 : UInt64).toNat = 8 := rfl
       have hNot : ¬ (d5.toNat ≤ x.toNat ∧ x.toNat < d5.toNat + 32) := by omega
       simp only [hNot, ↓reduceIte]
-    rw [show info5.infoPtr = buf + 88 from rfl, hEq]
+    rw [show info5.infoPtr = buf + 56 from rfl, hEq]
     exact hInfoLen
   have hLam8Eq : info5.lamportsPtr + 8 = p5 + ABI.accDataLenOffset := by
     simp only [info5, show ABI.accLamportsOffset = 72 from rfl, show ABI.accDataLenOffset = 80 from rfl]
@@ -530,7 +530,7 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
     unfold cpiModeOf
     rw [hCallLink]
     rfl
-  have hSys := ConstructiveCpiFwd.sysInvokeSignedC_succeeds buf (buf + 88) 1 0 0 sCall inv propMem
+  have hSys := ConstructiveCpiFwd.sysInvokeSignedC_succeeds buf (buf + 56) 1 0 0 sCall inv propMem
     (by decide) (.inr (by decide)) (by decide) hInv.symm hPrivOk hAccsOk
     (by simp [hCallBase]) hCallStub (by simp [hMode]) hLensOk
     (by
@@ -587,34 +587,39 @@ private theorem twm_cpi_sys {sP sCall : SvmState}
       exact hCallOutside a haLo
     · exact hCallOutside a haLo
 
-private theorem twm_cpi_readbacks {sP sM sCall : SvmState} {p4 p5 : Ptr}
+private def twmCpiInfo (s0 : SvmState) (p5 : Ptr) : SvmState :=
+  ((((((((s0.writeU64 (STACK_MEM_HI - 688 + 56) (AccountView.keyPtr p5)).writeU64
+    (STACK_MEM_HI - 688 + 56 + 8) (p5 + ABI.accLamportsOffset)).writeU64
+    (STACK_MEM_HI - 688 + 56 + 16) 32).writeU64
+    (STACK_MEM_HI - 688 + 56 + 24) (AccountView.dataPtr p5)).writeU64
+    (STACK_MEM_HI - 688 + 56 + 32) (AccountView.ownerPtr p5)).writeU64
+    (STACK_MEM_HI - 688 + 56 + 40) 0).writeU8 (STACK_MEM_HI - 688 + 56 + 48) 0).writeU8
+    (STACK_MEM_HI - 688 + 56 + 49) 1).writeU8 (STACK_MEM_HI - 688 + 56 + 50) 0
+
+private def twmCpiM (sInfo : SvmState) (p5 : Ptr) : SvmState :=
+  ((sInfo.writeU64 (STACK_MEM_HI - 688 + 40) (AccountView.keyPtr p5)).writeU8
+    (STACK_MEM_HI - 688 + 40 + 8) 1).writeU8 (STACK_MEM_HI - 688 + 40 + 9) 0
+
+private def twmCpiCall (sM : SvmState) (p4 dataPtr : Ptr) : SvmState :=
+  ((((sM.writeU64 (STACK_MEM_HI - 688) (AccountView.keyPtr p4)).writeU64
+    (STACK_MEM_HI - 688 + 8) (STACK_MEM_HI - 688 + 40)).writeU64
+    (STACK_MEM_HI - 688 + 16) 1).writeU64
+    (STACK_MEM_HI - 688 + 24) dataPtr).writeU64 (STACK_MEM_HI - 688 + 32) 80
+
+private theorem twm_cpi_readbacks {s0 : SvmState} {p4 p5 : Ptr}
     {privs : UInt64 → Option (Bool × Bool)}
-    (hSlot : sP.slot = 1) (hAlloc : sP.txDataAllocated = 0)
-    (hPrivs : sP.callerSlotPrivileges = privs)
-    (hsM : ((({ sP with stackSp := STACK_MEM_HI - 832 }.writeU64 (STACK_MEM_HI - 832 + 40)
-      (AccountView.keyPtr p5)).writeU8 (STACK_MEM_HI - 832 + 40 + 8) 1).writeU8
-      (STACK_MEM_HI - 832 + 40 + 9) 0) = sM)
-    (hsCall : ((((((((((((((sM.writeU64 (STACK_MEM_HI - 832 + 88) (AccountView.keyPtr p5)).writeU64
-      (STACK_MEM_HI - 832 + 88 + 8) (p5 + ABI.accLamportsOffset)).writeU64
-      (STACK_MEM_HI - 832 + 88 + 16) 32).writeU64
-      (STACK_MEM_HI - 832 + 88 + 24) (AccountView.dataPtr p5)).writeU64
-      (STACK_MEM_HI - 832 + 88 + 32) (AccountView.ownerPtr p5)).writeU64
-      (STACK_MEM_HI - 832 + 88 + 40) 0).writeU8 (STACK_MEM_HI - 832 + 88 + 48) 0).writeU8
-      (STACK_MEM_HI - 832 + 88 + 49) 1).writeU8 (STACK_MEM_HI - 832 + 88 + 50) 0).writeU64
-      (STACK_MEM_HI - 832) (AccountView.keyPtr p4)).writeU64
-      (STACK_MEM_HI - 832 + 8) (STACK_MEM_HI - 832 + 40)).writeU64
-      (STACK_MEM_HI - 832 + 16) 1).writeU64
-      (STACK_MEM_HI - 832 + 24) (STACK_MEM_HI - 520)).writeU64
-      (STACK_MEM_HI - 832 + 32) 80) = sCall) :
-    (∀ a : Ptr, (STACK_MEM_HI - 576).toNat ≤ a.toNat → sCall.mem a = sP.mem a) ∧
-    (decodeCpiInvocation sCall.mem (STACK_MEM_HI - 832) (STACK_MEM_HI - 832 + 88) 1 0 0
+    (hSlot : s0.slot = 1) (hAlloc : s0.txDataAllocated = 0)
+    (hPrivs : s0.callerSlotPrivileges = privs) :
+    let sCall := twmCpiCall (twmCpiM (twmCpiInfo s0 p5) p5) p4 (STACK_MEM_HI - 480)
+    (∀ a : Ptr, (STACK_MEM_HI - 576).toNat ≤ a.toNat → sCall.mem a = s0.mem a) ∧
+    (decodeCpiInvocation sCall.mem (STACK_MEM_HI - 688) (STACK_MEM_HI - 688 + 56) 1 0 0
       sCall.callerProgramId sCall.txDataAllocated sCall.callerSlotPrivileges
       sCall.slot sCall.epochStartTimestamp sCall.epoch sCall.leaderScheduleEpoch
       sCall.unixTimestamp sCall.rent sCall.callerSlotOrigDataLens =
       { progKeyPtr := AccountView.keyPtr p4,
-        metasPtr := STACK_MEM_HI - 832 + 40, metasLen := 1,
-        dataPtr := STACK_MEM_HI - 520, dataLen := 80,
-        infos := [⟨STACK_MEM_HI - 832 + 88, AccountView.keyPtr p5,
+        metasPtr := STACK_MEM_HI - 688 + 40, metasLen := 1,
+        dataPtr := STACK_MEM_HI - 480, dataLen := 80,
+        infos := [⟨STACK_MEM_HI - 688 + 56, AccountView.keyPtr p5,
           p5 + ABI.accLamportsOffset, 32,
           AccountView.dataPtr p5, AccountView.ownerPtr p5, false, true⟩],
         seedsPtr := 0, seedsLen := 0,
@@ -624,37 +629,56 @@ private theorem twm_cpi_readbacks {sP sM sCall : SvmState} {p4 p5 : Ptr}
         slot := 1, epochStartTimestamp := sCall.epochStartTimestamp,
         epoch := sCall.epoch, leaderScheduleEpoch := sCall.leaderScheduleEpoch,
         unixTimestamp := sCall.unixTimestamp, rent := sCall.rent }) ∧
-    memReadU64 sCall.mem (STACK_MEM_HI - 832 + 40) = AccountView.keyPtr p5 ∧
-    sCall.mem (STACK_MEM_HI - 832 + 40 + 8) = 1 ∧
-    sCall.mem (STACK_MEM_HI - 832 + 40 + 9) = 0 ∧
-    memReadU64 sCall.mem (STACK_MEM_HI - 832 + 88 + 16) = 32 := by
-  let buf : UInt64 := STACK_MEM_HI - 832
+    memReadU64 sCall.mem (STACK_MEM_HI - 688 + 40) = AccountView.keyPtr p5 ∧
+    sCall.mem (STACK_MEM_HI - 688 + 40 + 8) = 1 ∧
+    sCall.mem (STACK_MEM_HI - 688 + 40 + 9) = 0 ∧
+    memReadU64 sCall.mem (STACK_MEM_HI - 688 + 56 + 16) = 32 := by
+  let sInfo := twmCpiInfo s0 p5
+  let sCall := twmCpiCall (twmCpiM sInfo p5) p4 (STACK_MEM_HI - 480)
+  have hsInfo : ((((((((s0.writeU64 (STACK_MEM_HI - 688 + 56)
+      (AccountView.keyPtr p5)).writeU64 (STACK_MEM_HI - 688 + 56 + 8)
+      (p5 + ABI.accLamportsOffset)).writeU64 (STACK_MEM_HI - 688 + 56 + 16) 32).writeU64
+      (STACK_MEM_HI - 688 + 56 + 24) (AccountView.dataPtr p5)).writeU64
+      (STACK_MEM_HI - 688 + 56 + 32) (AccountView.ownerPtr p5)).writeU64
+      (STACK_MEM_HI - 688 + 56 + 40) 0).writeU8 (STACK_MEM_HI - 688 + 56 + 48) 0).writeU8
+      (STACK_MEM_HI - 688 + 56 + 49) 1).writeU8 (STACK_MEM_HI - 688 + 56 + 50) 0 = sInfo := rfl
+  have hsCall : (((((((sInfo.writeU64 (STACK_MEM_HI - 688 + 40) (AccountView.keyPtr p5)).writeU8
+      (STACK_MEM_HI - 688 + 40 + 8) 1).writeU8 (STACK_MEM_HI - 688 + 40 + 9) 0).writeU64
+      (STACK_MEM_HI - 688) (AccountView.keyPtr p4)).writeU64
+      (STACK_MEM_HI - 688 + 8) (STACK_MEM_HI - 688 + 40)).writeU64
+      (STACK_MEM_HI - 688 + 16) 1).writeU64
+      (STACK_MEM_HI - 688 + 24) (STACK_MEM_HI - 480)).writeU64
+      (STACK_MEM_HI - 688 + 32) 80 = sCall := rfl
+  let buf : UInt64 := STACK_MEM_HI - 688
   let info5 : CpiAccountInfo :=
-    ⟨buf + 88, AccountView.keyPtr p5, p5 + ABI.accLamportsOffset, 32,
+    ⟨buf + 56, AccountView.keyPtr p5, p5 + ABI.accLamportsOffset, 32,
      AccountView.dataPtr p5, AccountView.ownerPtr p5, false, true⟩
   have hCallSlot : sCall.slot = 1 := by
-    rw [← hsCall, ← hsM]
+    rw [← hsCall, ← hsInfo]
     exact hSlot
   have hCallAlloc : sCall.txDataAllocated = 0 := by
-    rw [← hsCall, ← hsM]
+    rw [← hsCall, ← hsInfo]
     exact hAlloc
   have hCallPrivs : sCall.callerSlotPrivileges = privs := by
-    rw [← hsCall, ← hsM]
+    rw [← hsCall, ← hsInfo]
     exact hPrivs
-  have hSM_acc (a : Ptr) (ha : (STACK_MEM_HI - 576).toNat ≤ a.toNat) : sM.mem a = sP.mem a := by
-    have hLt64 : ∀ (u : SvmState) (v : UInt64), (u.writeU64 (buf + 40) v).mem a = u.mem a := fun u v =>
-      LeanSVM.CPI.mem_writeU64_outside_nat u (buf + 40) a v (by decide) (Or.inr (by
-        have : (buf + 40).toNat + 8 ≤ (STACK_MEM_HI - 576).toNat := by decide
-        omega))
-    have hLt8 (q : Ptr) (hq : q.toNat < (STACK_MEM_HI - 576).toNat) :
-        ∀ (u : SvmState) (v : UInt8), (u.writeU8 q v).mem a = u.mem a := fun u v => by
-      have hNe : a ≠ q := fun e => by
+  have hInfo_acc (a : Ptr) (ha : (STACK_MEM_HI - 576).toNat ≤ a.toNat) : sInfo.mem a = s0.mem a := by
+    have hLt (p : Ptr) (hp : p.toNat + 8 ≤ (STACK_MEM_HI - 576).toNat) :
+        ∀ (u : SvmState) (v : UInt64), (u.writeU64 p v).mem a = u.mem a := fun u v =>
+      LeanSVM.CPI.mem_writeU64_outside_nat u p a v (by
+        have : (STACK_MEM_HI - 576).toNat < 2 ^ 64 := by decide
+        omega) (Or.inr (by omega))
+    have hLt8 (p : Ptr) (hp : p.toNat < (STACK_MEM_HI - 576).toNat) :
+        ∀ (u : SvmState) (v : UInt8), (u.writeU8 p v).mem a = u.mem a := fun u v => by
+      have hNe : a ≠ p := fun e => by
         subst e
         omega
       simp only [SvmState.writeU8, beq_iff_eq, hNe, ↓reduceIte]
-    rw [← hsM]
-    rw [hLt8 _ (by decide), hLt8 _ (by decide), hLt64]
-  have hCallOutside (a : Ptr) (ha : (STACK_MEM_HI - 576).toNat ≤ a.toNat) : sCall.mem a = sP.mem a := by
+    rw [← hsInfo]
+    rw [hLt8 _ (by decide), hLt8 _ (by decide), hLt8 _ (by decide),
+      hLt _ (by decide), hLt _ (by decide), hLt _ (by decide),
+      hLt _ (by decide), hLt _ (by decide), hLt _ (by decide)]
+  have hCallOutside (a : Ptr) (ha : (STACK_MEM_HI - 576).toNat ≤ a.toNat) : sCall.mem a = s0.mem a := by
     rw [← hsCall]
     have hLt (p : Ptr) (hp : p.toNat + 8 ≤ (STACK_MEM_HI - 576).toNat) :
         ∀ (u : SvmState) (v : UInt64), (u.writeU64 p v).mem a = u.mem a := fun u v =>
@@ -668,10 +692,8 @@ private theorem twm_cpi_readbacks {sP sM sCall : SvmState} {p4 p5 : Ptr}
         omega
       simp only [SvmState.writeU8, beq_iff_eq, hNe, ↓reduceIte]
     rw [hLt _ (by decide), hLt _ (by decide), hLt _ (by decide), hLt _ (by decide),
-      hLt _ (by decide), hLt8 _ (by decide), hLt8 _ (by decide), hLt8 _ (by decide),
-      hLt _ (by decide), hLt _ (by decide), hLt _ (by decide), hLt _ (by decide),
-      hLt _ (by decide), hLt _ (by decide)]
-    exact hSM_acc a ha
+      hLt _ (by decide), hLt8 _ (by decide), hLt8 _ (by decide), hLt _ (by decide)]
+    exact hInfo_acc a ha
   have hU64 {u : SvmState} {p q v : UInt64} (h : p.toNat + 8 ≤ q.toNat ∨ q.toNat + 8 ≤ p.toNat)
       (hp : p.toNat + 8 ≤ 2 ^ 64) (hq : q.toNat + 8 ≤ 2 ^ 64) :
       (u.writeU64 q v).readU64 p = u.readU64 p :=
@@ -684,19 +706,21 @@ private theorem twm_cpi_readbacks {sP sM sCall : SvmState} {p4 p5 : Ptr}
       (h : p.toNat < q.toNat ∨ q.toNat + 8 ≤ p.toNat) (hq : q.toNat + 8 < 2 ^ 64) :
       (u.writeU64 q v).readU8 p = u.readU8 p :=
     LeanSVM.CPI.mem_writeU64_outside_nat u q p v hq h
-  have hI16 : memReadU64 sCall.mem (buf + 88 + 16) = 32 := by
-    change sCall.readU64 (buf + 88 + 16) = _
+  have hI16 : memReadU64 sCall.mem (buf + 56 + 16) = 32 := by
+    change sCall.readU64 (buf + 56 + 16) = _
     rw [← hsCall]
     iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
+    iterate 2 rw [hU64_8 (by decide) (by decide)]
+    rw [hU64 (by decide) (by decide) (by decide), ← hsInfo]
     iterate 3 rw [hU64_8 (by decide) (by decide)]
     iterate 3 rw [hU64 (by decide) (by decide) (by decide)]
     exact SvmState.readU64_writeU64_same _ _ _
-  have hDecInv : decodeCpiInvocation sCall.mem buf (buf + 88) 1 0 0
+  have hDecInv : decodeCpiInvocation sCall.mem buf (buf + 56) 1 0 0
       sCall.callerProgramId sCall.txDataAllocated sCall.callerSlotPrivileges
       sCall.slot sCall.epochStartTimestamp sCall.epoch sCall.leaderScheduleEpoch
       sCall.unixTimestamp sCall.rent sCall.callerSlotOrigDataLens =
       { progKeyPtr := AccountView.keyPtr p4, metasPtr := buf + 40, metasLen := 1,
-        dataPtr := STACK_MEM_HI - 520, dataLen := 80, infos := [info5],
+        dataPtr := STACK_MEM_HI - 480, dataLen := 80, infos := [info5],
         seedsPtr := 0, seedsLen := 0,
         callerProgramId := sCall.callerProgramId, txDataAllocated := 0,
         callerSlotPrivileges := privs,
@@ -719,7 +743,7 @@ private theorem twm_cpi_readbacks {sP sM sCall : SvmState} {p4 p5 : Ptr}
       rw [← hsCall]
       iterate 2 rw [hU64 (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _
-    have hR24 : memReadU64 sCall.mem (buf + 24) = STACK_MEM_HI - 520 := by
+    have hR24 : memReadU64 sCall.mem (buf + 24) = STACK_MEM_HI - 480 := by
       change sCall.readU64 (buf + 24) = _
       rw [← hsCall]
       rw [hU64 (by decide) (by decide) (by decide)]
@@ -728,178 +752,223 @@ private theorem twm_cpi_readbacks {sP sM sCall : SvmState} {p4 p5 : Ptr}
       change sCall.readU64 (buf + 32) = _
       rw [← hsCall]
       exact SvmState.readU64_writeU64_same _ _ _
-    have hI0 : memReadU64 sCall.mem (buf + 88) = AccountView.keyPtr p5 := by
-      change sCall.readU64 (buf + 88) = _
+    have hI0 : memReadU64 sCall.mem (buf + 56) = AccountView.keyPtr p5 := by
+      change sCall.readU64 (buf + 56) = _
       rw [← hsCall]
       iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
+      iterate 2 rw [hU64_8 (by decide) (by decide)]
+      rw [hU64 (by decide) (by decide) (by decide), ← hsInfo]
       iterate 3 rw [hU64_8 (by decide) (by decide)]
       iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _
-    have hI8 : memReadU64 sCall.mem (buf + 88 + 8) = p5 + ABI.accLamportsOffset := by
-      change sCall.readU64 (buf + 88 + 8) = _
+    have hI8 : memReadU64 sCall.mem (buf + 56 + 8) = p5 + ABI.accLamportsOffset := by
+      change sCall.readU64 (buf + 56 + 8) = _
       rw [← hsCall]
       iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
+      iterate 2 rw [hU64_8 (by decide) (by decide)]
+      rw [hU64 (by decide) (by decide) (by decide), ← hsInfo]
       iterate 3 rw [hU64_8 (by decide) (by decide)]
       iterate 4 rw [hU64 (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _
-    have hI24 : memReadU64 sCall.mem (buf + 88 + 24) = AccountView.dataPtr p5 := by
-      change sCall.readU64 (buf + 88 + 24) = _
+    have hI24 : memReadU64 sCall.mem (buf + 56 + 24) = AccountView.dataPtr p5 := by
+      change sCall.readU64 (buf + 56 + 24) = _
       rw [← hsCall]
       iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
+      iterate 2 rw [hU64_8 (by decide) (by decide)]
+      rw [hU64 (by decide) (by decide) (by decide), ← hsInfo]
       iterate 3 rw [hU64_8 (by decide) (by decide)]
       iterate 2 rw [hU64 (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _
-    have hI32 : memReadU64 sCall.mem (buf + 88 + 32) = AccountView.ownerPtr p5 := by
-      change sCall.readU64 (buf + 88 + 32) = _
+    have hI32 : memReadU64 sCall.mem (buf + 56 + 32) = AccountView.ownerPtr p5 := by
+      change sCall.readU64 (buf + 56 + 32) = _
       rw [← hsCall]
       iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
+      iterate 2 rw [hU64_8 (by decide) (by decide)]
+      rw [hU64 (by decide) (by decide) (by decide), ← hsInfo]
       iterate 3 rw [hU64_8 (by decide) (by decide)]
       rw [hU64 (by decide) (by decide) (by decide)]
       exact SvmState.readU64_writeU64_same _ _ _
-    have hI48 : sCall.mem (buf + 88 + 48) = 0 := by
-      change sCall.readU8 (buf + 88 + 48) = _
+    have hI48 : sCall.mem (buf + 56 + 48) = 0 := by
+      change sCall.readU8 (buf + 56 + 48) = _
       rw [← hsCall]
       iterate 5 rw [hU8_64 (by decide) (by decide)]
+      iterate 2 rw [readU8_writeU8_ne _ _ _ _ (by decide)]
+      rw [hU8_64 (by decide) (by decide), ← hsInfo]
       rw [readU8_writeU8_ne _ _ _ _ (by decide), readU8_writeU8_ne _ _ _ _ (by decide)]
       exact readU8_writeU8_same _ _ _
-    have hI49 : sCall.mem (buf + 88 + 49) = 1 := by
-      change sCall.readU8 (buf + 88 + 49) = _
+    have hI49 : sCall.mem (buf + 56 + 49) = 1 := by
+      change sCall.readU8 (buf + 56 + 49) = _
       rw [← hsCall]
       iterate 5 rw [hU8_64 (by decide) (by decide)]
+      iterate 2 rw [readU8_writeU8_ne _ _ _ _ (by decide)]
+      rw [hU8_64 (by decide) (by decide), ← hsInfo]
       rw [readU8_writeU8_ne _ _ _ _ (by decide)]
       exact readU8_writeU8_same _ _ _
     unfold decodeCpiInvocation decodeCpiInfos
     simp only [hR0, hR8, hR16, hR24, hR32, hI0, hI8, hI16, hI24, hI32, hI48, hI49,
       hCallAlloc, hCallPrivs, hCallSlot, info5, bne_self_eq_false,
       show ((1 : UInt8) != 0) = true from rfl, show (1 : UInt64).toNat = 1 from rfl,
-      show decodeCpiInfos sCall.mem (buf + 88 + 56) 0 = [] from rfl]
+      show decodeCpiInfos sCall.mem (buf + 56 + 56) 0 = [] from rfl]
   have hMetaK : memReadU64 sCall.mem (buf + 40) = AccountView.keyPtr p5 := by
     change sCall.readU64 (buf + 40) = _
     rw [← hsCall]
     iterate 5 rw [hU64 (by decide) (by decide) (by decide)]
-    iterate 3 rw [hU64_8 (by decide) (by decide)]
-    iterate 6 rw [hU64 (by decide) (by decide) (by decide)]
-    rw [← hsM]
     iterate 2 rw [hU64_8 (by decide) (by decide)]
     exact SvmState.readU64_writeU64_same _ _ _
   have hMetaW : sCall.mem (buf + 40 + 8) = 1 := by
     change sCall.readU8 (buf + 40 + 8) = _
     rw [← hsCall]
     iterate 5 rw [hU8_64 (by decide) (by decide)]
-    iterate 3 rw [readU8_writeU8_ne _ _ _ _ (by decide)]
-    iterate 6 rw [hU8_64 (by decide) (by decide)]
-    rw [← hsM]
     rw [readU8_writeU8_ne _ _ _ _ (by decide)]
     exact readU8_writeU8_same _ _ _
   have hMetaS : sCall.mem (buf + 40 + 9) = 0 := by
     change sCall.readU8 (buf + 40 + 9) = _
     rw [← hsCall]
     iterate 5 rw [hU8_64 (by decide) (by decide)]
-    iterate 3 rw [readU8_writeU8_ne _ _ _ _ (by decide)]
-    iterate 6 rw [hU8_64 (by decide) (by decide)]
-    rw [← hsM]
     exact readU8_writeU8_same _ _ _
   exact ⟨hCallOutside, hDecInv, hMetaK, hMetaW, hMetaS, hI16⟩
 
-private def twmCpiM (sP : SvmState) (p5 : Ptr) : SvmState :=
-  (({ sP with stackSp := STACK_MEM_HI - 832 }.writeU64 (STACK_MEM_HI - 832 + 40)
-    (AccountView.keyPtr p5)).writeU8 (STACK_MEM_HI - 832 + 40 + 8) 1).writeU8
-    (STACK_MEM_HI - 832 + 40 + 9) 0
-
-private def twmCpiInfo (sM : SvmState) (p5 : Ptr) : SvmState :=
-  ((((((((sM.writeU64 (STACK_MEM_HI - 832 + 88) (AccountView.keyPtr p5)).writeU64
-    (STACK_MEM_HI - 832 + 88 + 8) (p5 + ABI.accLamportsOffset)).writeU64
-    (STACK_MEM_HI - 832 + 88 + 16) 32).writeU64
-    (STACK_MEM_HI - 832 + 88 + 24) (AccountView.dataPtr p5)).writeU64
-    (STACK_MEM_HI - 832 + 88 + 32) (AccountView.ownerPtr p5)).writeU64
-    (STACK_MEM_HI - 832 + 88 + 40) 0).writeU8 (STACK_MEM_HI - 832 + 88 + 48) 0).writeU8
-    (STACK_MEM_HI - 832 + 88 + 49) 1).writeU8 (STACK_MEM_HI - 832 + 88 + 50) 0
-
-private def twmCpiCall (sInfo : SvmState) (p4 dataPtr : Ptr) : SvmState :=
-  ((((sInfo.writeU64 (STACK_MEM_HI - 832) (AccountView.keyPtr p4)).writeU64
-    (STACK_MEM_HI - 832 + 8) (STACK_MEM_HI - 832 + 40)).writeU64
-    (STACK_MEM_HI - 832 + 16) 1).writeU64
-    (STACK_MEM_HI - 832 + 24) dataPtr).writeU64 (STACK_MEM_HI - 832 + 32) 80
-
-private theorem cpiWriteMeta_step (sP : SvmState) (p5 : Ptr) :
-    CPI.writeMeta (STACK_MEM_HI - 832 + 40) p5 1 0 { sP with stackSp := STACK_MEM_HI - 832 } =
-      .ok () (twmCpiM sP p5) := by
-  unfold CPI.writeMeta twmCpiM
-  simp only [Bind.bind, SolanaM.bind, storeU64, storeU8, rawStoreU64, rawStoreU8, u64_add_0]
-
-private theorem cpiWriteInfo_step {sM : SvmState} {p5 : Ptr}
-    (hDlen : sM.readU64 (p5 + ABI.accDataLenOffset) = 32)
-    (hSig : sM.readU8 (p5 + ABI.accIsSignerOffset) = 0)
-    (hWrt : sM.readU8 (p5 + ABI.accIsWritableOffset) = 1)
-    (hExe : sM.readU8 (p5 + ABI.accIsExecutableOffset) = 0) :
-    CPI.writeAccountInfo (STACK_MEM_HI - 832 + 88) p5 sM = .ok () (twmCpiInfo sM p5) := by
+private theorem cpiWriteInfo_step {s0 : SvmState} {p5 : Ptr}
+    (hDlen : s0.readU64 (p5 + ABI.accDataLenOffset) = 32)
+    (hSig : s0.readU8 (p5 + ABI.accIsSignerOffset) = 0)
+    (hWrt : s0.readU8 (p5 + ABI.accIsWritableOffset) = 1)
+    (hExe : s0.readU8 (p5 + ABI.accIsExecutableOffset) = 0) :
+    CPI.writeAccountInfo (STACK_MEM_HI - 688 + 56) p5 s0 = .ok () (twmCpiInfo s0 p5) := by
   unfold CPI.writeAccountInfo twmCpiInfo
   simp only [Bind.bind, SolanaM.bind, AccountView.dataLen, rawLoadU64, rawLoadU8,
     hDlen, hSig, hWrt, hExe, storeU64, storeU8, rawStoreU64, rawStoreU8, u64_add_0]
 
-private theorem cpiWriteInstr_step (sInfo : SvmState) (p4 dataPtr : Ptr) :
-    CPI.writeInstruction (STACK_MEM_HI - 832) (AccountView.keyPtr p4)
-      (STACK_MEM_HI - 832 + 40) 1 dataPtr 80 sInfo = .ok () (twmCpiCall sInfo p4 dataPtr) := by
+private theorem cpiWriteMeta_step (sInfo : SvmState) (p5 : Ptr) :
+    CPI.writeMeta (STACK_MEM_HI - 688 + 40) p5 1 0 sInfo = .ok () (twmCpiM sInfo p5) := by
+  unfold CPI.writeMeta twmCpiM
+  simp only [Bind.bind, SolanaM.bind, storeU64, storeU8, rawStoreU64, rawStoreU8, u64_add_0]
+
+private theorem cpiWriteInstr_step (sM : SvmState) (p4 dataPtr : Ptr) :
+    CPI.writeInstruction (STACK_MEM_HI - 688) (AccountView.keyPtr p4)
+      (STACK_MEM_HI - 688 + 40) 1 dataPtr 80 sM = .ok () (twmCpiCall sM p4 dataPtr) := by
   unfold CPI.writeInstruction twmCpiCall
   simp only [Bind.bind, SolanaM.bind, storeU64, rawStoreU64, u64_add_0]
 
-private theorem cpiCallMatcher_step1 {sP : SvmState} {p4 p5 dataPtr : Ptr}
-    (hSp : sP.stackSp = STACK_MEM_HI - 576)
-    (hDlen5 : sP.readU64 (p5 + ABI.accDataLenOffset) = 32)
-    (hSig5 : sP.readU8 (p5 + ABI.accIsSignerOffset) = 0)
-    (hWrt5 : sP.readU8 (p5 + ABI.accIsWritableOffset) = 1)
-    (hExe5 : sP.readU8 (p5 + ABI.accIsExecutableOffset) = 0)
-    (hp5Lo : (STACK_MEM_HI - 576).toNat ≤ p5.toNat)
-    (hP5Add : ∀ c : UInt64, c.toNat ≤ 88 → (p5 + c).toNat = p5.toNat + c.toNat)
-    (hp5Hi : p5.toNat + 120 < 2 ^ 64) :
-    cpiCallMatcher p4 p5 0 0 dataPtr (((32 + 1 * 48 : UInt64) <<< 8) ||| 1) sP =
+private theorem invokeMatcher1Dsl_step1 {sP s0 : SvmState} {p4 p5 dataPtr : Ptr}
+    (hAllocOk : stackAlloc 112 sP = .ok (STACK_MEM_HI - 688) s0)
+    (hDlen5 : s0.readU64 (p5 + ABI.accDataLenOffset) = 32)
+    (hSig5 : s0.readU8 (p5 + ABI.accIsSignerOffset) = 0)
+    (hWrt5 : s0.readU8 (p5 + ABI.accIsWritableOffset) = 1)
+    (hExe5 : s0.readU8 (p5 + ABI.accIsExecutableOffset) = 0) :
+    Impl.invokeMatcher1Dsl p4 p5 dataPtr 80 sP =
       (do
-        let rc ← sysInvokeSignedC (STACK_MEM_HI - 832) (STACK_MEM_HI - 832 + 88) 1 0 0
-        SolanaM.require (rc == 0) rc) (twmCpiCall (twmCpiInfo (twmCpiM sP p5) p5) p4 dataPtr) := by
-  let buf : UInt64 := STACK_MEM_HI - 832
-  have hSM_acc (a : Ptr) (ha : (STACK_MEM_HI - 576).toNat ≤ a.toNat) : (twmCpiM sP p5).mem a = sP.mem a := by
-    have hLt64 : ∀ (u : SvmState) (v : UInt64), (u.writeU64 (buf + 40) v).mem a = u.mem a := fun u v =>
-      LeanSVM.CPI.mem_writeU64_outside_nat u (buf + 40) a v (by decide) (Or.inr (by
-        have : (buf + 40).toNat + 8 ≤ (STACK_MEM_HI - 576).toNat := by decide
-        omega))
-    have hLt8 (q : Ptr) (hq : q.toNat < (STACK_MEM_HI - 576).toNat) :
-        ∀ (u : SvmState) (v : UInt8), (u.writeU8 q v).mem a = u.mem a := fun u v => by
-      have hNe : a ≠ q := fun e => by
-        subst e
-        omega
-      simp only [SvmState.writeU8, beq_iff_eq, hNe, ↓reduceIte]
-    unfold twmCpiM
-    rw [hLt8 _ (by decide), hLt8 _ (by decide), hLt64]
-  have hSM_dlen : (twmCpiM sP p5).readU64 (p5 + ABI.accDataLenOffset) = 32 := by
-    have h80 := hP5Add ABI.accDataLenOffset (by decide)
-    have h80N : ABI.accDataLenOffset.toNat = 80 := rfl
-    refine (readU64_eq_of_memEqRange (by omega) fun x hx => hSM_acc x ?_).trans hDlen5
-    have := hx.1
-    omega
-  have hSM_sig : (twmCpiM sP p5).readU8 (p5 + ABI.accIsSignerOffset) = 0 := by
-    have h1 := hP5Add ABI.accIsSignerOffset (by decide)
-    have h1N : ABI.accIsSignerOffset.toNat = 1 := rfl
-    exact (hSM_acc _ (by omega)).trans hSig5
-  have hSM_wrt : (twmCpiM sP p5).readU8 (p5 + ABI.accIsWritableOffset) = 1 := by
-    have h2 := hP5Add ABI.accIsWritableOffset (by decide)
-    have h2N : ABI.accIsWritableOffset.toNat = 2 := rfl
-    exact (hSM_acc _ (by omega)).trans hWrt5
-  have hSM_exe : (twmCpiM sP p5).readU8 (p5 + ABI.accIsExecutableOffset) = 0 := by
-    have h3 := hP5Add ABI.accIsExecutableOffset (by decide)
-    have h3N : ABI.accIsExecutableOffset.toNat = 3 := rfl
-    exact (hSM_acc _ (by omega)).trans hExe5
-  have hAllocOk : stackAlloc 256 sP = .ok buf { sP with stackSp := buf } :=
-    Percolator.Verify.PromiseCoreKernelFwd.allocAt buf 256 256 sP (by decide) (by
+        let rc ← sysInvokeSignedC (STACK_MEM_HI - 688) (STACK_MEM_HI - 688 + 56) 1 0 0
+        SolanaM.require (rc == 0) rc)
+        (twmCpiCall (twmCpiM (twmCpiInfo s0 p5) p5) p4 dataPtr) := by
+  have hInfoOk := cpiWriteInfo_step (s0 := s0) hDlen5 hSig5 hWrt5 hExe5
+  have hMetaOk := cpiWriteMeta_step (twmCpiInfo s0 p5) p5
+  have hInstrOk := cpiWriteInstr_step (twmCpiM (twmCpiInfo s0 p5) p5) p4 dataPtr
+  have hBind {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {u u' : SvmState} {a : α}
+      (h : m u = .ok a u') : SolanaM.bind m f u = f a u' := by
+    unfold SolanaM.bind
+    rw [h]
+  unfold Impl.invokeMatcher1Dsl
+  dsimp only [Bind.bind, pure, SolanaM.pure]
+  rw [hBind hAllocOk]
+  have h1 : (CPI.writeAccountInfo (STACK_MEM_HI - 688 + 56) p5).bind (fun _ => SolanaM.pure ()) s0 =
+      .ok () (twmCpiInfo s0 p5) := hBind hInfoOk
+  have h2 : (CPI.writeMeta (STACK_MEM_HI - 688 + 40) p5 1 0).bind (fun _ => SolanaM.pure ()) (twmCpiInfo s0 p5) =
+      .ok () (twmCpiM (twmCpiInfo s0 p5) p5) := hBind hMetaOk
+  have h3 : (((CPI.writeAccountInfo (STACK_MEM_HI - 688 + 56) p5).bind (fun _ => SolanaM.pure ())).bind fun _ =>
+      ((CPI.writeMeta (STACK_MEM_HI - 688 + 40) p5 1 0).bind (fun _ => SolanaM.pure ())).bind fun _ =>
+      CPI.writeInstruction (STACK_MEM_HI - 688) (AccountView.keyPtr p4) (STACK_MEM_HI - 688 + 40) 1 dataPtr 80) s0 =
+      .ok () (twmCpiCall (twmCpiM (twmCpiInfo s0 p5) p5) p4 dataPtr) := by
+    rw [hBind h1, hBind h2, hInstrOk]
+  exact hBind h3
+
+private theorem twmCpiInfo_meta (s0 : SvmState) (p5 : Ptr) :
+    let u := twmCpiInfo s0 p5
+    u.stackSp = s0.stackSp ∧ u.slot = s0.slot ∧ u.cpiHandler = s0.cpiHandler ∧
+    u.cpiBaselineMem = s0.cpiBaselineMem ∧ u.linkedCalleeProgs = s0.linkedCalleeProgs ∧
+    u.txDataAllocated = s0.txDataAllocated ∧ u.callerSlotOrigDataLens = s0.callerSlotOrigDataLens :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem twmCpiM_meta (s0 : SvmState) (p5 : Ptr) :
+    let u := twmCpiM s0 p5
+    u.stackSp = s0.stackSp ∧ u.slot = s0.slot ∧ u.cpiHandler = s0.cpiHandler ∧
+    u.cpiBaselineMem = s0.cpiBaselineMem ∧ u.linkedCalleeProgs = s0.linkedCalleeProgs ∧
+    u.txDataAllocated = s0.txDataAllocated ∧ u.callerSlotOrigDataLens = s0.callerSlotOrigDataLens :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem twmCpiCall_meta (s0 : SvmState) (p4 dataPtr : Ptr) :
+    let u := twmCpiCall s0 p4 dataPtr
+    u.stackSp = s0.stackSp ∧ u.slot = s0.slot ∧ u.cpiHandler = s0.cpiHandler ∧
+    u.cpiBaselineMem = s0.cpiBaselineMem ∧ u.linkedCalleeProgs = s0.linkedCalleeProgs ∧
+    u.txDataAllocated = s0.txDataAllocated ∧ u.callerSlotOrigDataLens = s0.callerSlotOrigDataLens :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem alloc_112_ex {sP : SvmState} (hSp : sP.stackSp = STACK_MEM_HI - 576) :
+    ∃ s0 : SvmState,
+      stackAlloc 112 sP = .ok (STACK_MEM_HI - 688) s0 ∧
+      s0.stackSp = STACK_MEM_HI - 688 ∧ s0.mem = sP.mem ∧
+      s0.slot = sP.slot ∧ s0.cpiHandler = sP.cpiHandler ∧
+      s0.cpiBaselineMem = sP.cpiBaselineMem ∧ s0.linkedCalleeProgs = sP.linkedCalleeProgs ∧
+      s0.txDataAllocated = sP.txDataAllocated ∧
+      s0.callerSlotPrivileges = sP.callerSlotPrivileges ∧
+      s0.callerSlotOrigDataLens = sP.callerSlotOrigDataLens :=
+  ⟨{ sP with stackSp := STACK_MEM_HI - 688 },
+    Percolator.Verify.PromiseCoreKernelFwd.allocAt (STACK_MEM_HI - 688) 112 112 sP (by decide) (by
       rw [hSp]
-      decide)
-  have hN : ((((32 + 1 * 48 : UInt64) <<< 8) ||| 1) &&& 3) = 1 := by decide
-  have hL : ((((32 + 1 * 48 : UInt64) <<< 8) ||| 1) >>> 8) = 80 := by decide
-  unfold cpiCallMatcher
-  rw [hN, hL]
-  simp only [buf, Bind.bind, SolanaM.bind, hAllocOk, cpiWriteMeta_step,
-    cpiWriteInfo_step hSM_dlen hSM_sig hSM_wrt hSM_exe, cpiWriteInstr_step,
-    show ¬ ((1 : UInt64) ≥ 2) from by decide,
-    show ((1 : UInt64) == 3) = false from rfl, Bool.false_eq_true, ↓reduceIte]
+      decide),
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+private theorem twm_cpi_step_fin {sP s0 : SvmState}
+    (hAllocOk : stackAlloc 112 sP = .ok (STACK_MEM_HI - 688) s0)
+    (hS0Sp : s0.stackSp = STACK_MEM_HI - 688)
+    (hS0Mem : s0.mem = sP.mem)
+    (hS0Slot : s0.slot = 1)
+    (hS0Hdl : s0.cpiHandler = twmStub)
+    (hS0Base : s0.cpiBaselineMem = none)
+    (hS0Link : s0.linkedCalleeProgs = [])
+    (hS0Alloc : s0.txDataAllocated = 0)
+    (hS0Privs : s0.callerSlotPrivileges = twmSetup.slots.sPre.callerSlotPrivileges)
+    (hS0Orig : s0.callerSlotOrigDataLens = twmSetup.slots.sPre.callerSlotOrigDataLens)
+    (hAccAgree : ∀ a : Ptr, STACK_MEM_HI.toNat ≤ a.toNat → sP.mem a = twmSetup.slots.sPre.mem a)
+    (hDlen5 : sP.readU64 (twmSetup.slots.slotPtr 5 + ABI.accDataLenOffset) = 32)
+    (hD0 : s0.readU64 (twmSetup.slots.slotPtr 5 + ABI.accDataLenOffset) = 32)
+    (hSig5 : s0.readU8 (twmSetup.slots.slotPtr 5 + ABI.accIsSignerOffset) = 0)
+    (hWrt5 : s0.readU8 (twmSetup.slots.slotPtr 5 + ABI.accIsWritableOffset) = 1)
+    (hExe5 : s0.readU8 (twmSetup.slots.slotPtr 5 + ABI.accIsExecutableOffset) = 0) :
+    ∃ sC,
+      Impl.invokeMatcher1Dsl (twmSetup.slots.slotPtr 4) (twmSetup.slots.slotPtr 5)
+        (STACK_MEM_HI - 480) (32 + 1 * 48) sP = .ok () sC ∧
+      sC.stackSp = STACK_MEM_HI - 688 ∧
+      sC.slot = 1 ∧
+      (∀ a : Ptr, (twmSetup.slots.dataPtr 5).toNat ≤ a.toNat → a.toNat < (twmSetup.slots.dataPtr 5).toNat + 32 →
+        sC.mem a = byteArrayRead twmRetBytes (a.toNat - (twmSetup.slots.dataPtr 5).toNat)) ∧
+      (∀ a : Ptr, STACK_MEM_HI.toNat ≤ a.toNat →
+        ¬ ((twmSetup.slots.dataPtr 5).toNat ≤ a.toNat ∧ a.toNat < (twmSetup.slots.dataPtr 5).toNat + 32) →
+        sC.mem a = twmSetup.slots.sPre.mem a) ∧
+      (∀ a : Ptr, (STACK_MEM_HI - 576).toNat ≤ a.toNat → a.toNat < STACK_MEM_HI.toNat →
+        sC.mem a = sP.mem a) := by
+  have hStep := invokeMatcher1Dsl_step1 (p4 := twmSetup.slots.slotPtr 4) (p5 := twmSetup.slots.slotPtr 5)
+    (dataPtr := STACK_MEM_HI - 480) hAllocOk hD0 hSig5 hWrt5 hExe5
+  have m1 := twmCpiInfo_meta s0 (twmSetup.slots.slotPtr 5)
+  have m2 := twmCpiM_meta (twmCpiInfo s0 (twmSetup.slots.slotPtr 5)) (twmSetup.slots.slotPtr 5)
+  have m3 := twmCpiCall_meta
+    (twmCpiM (twmCpiInfo s0 (twmSetup.slots.slotPtr 5)) (twmSetup.slots.slotPtr 5))
+    (twmSetup.slots.slotPtr 4) (STACK_MEM_HI - 480)
+  obtain ⟨hCallOutside, hDecInv, hMetaK, hMetaW, hMetaS, hInfoLen⟩ :=
+    twm_cpi_readbacks (s0 := s0) (p4 := twmSetup.slots.slotPtr 4) (p5 := twmSetup.slots.slotPtr 5)
+      hS0Slot hS0Alloc hS0Privs
+  obtain ⟨sC, hSys, hRest⟩ := twm_cpi_sys hAccAgree hDlen5
+    ((m3.1.trans (m2.1.trans m1.1)).trans hS0Sp)
+    ((m3.2.1.trans (m2.2.1.trans m1.2.1)).trans hS0Slot)
+    ((m3.2.2.1.trans (m2.2.2.1.trans m1.2.2.1)).trans hS0Hdl)
+    ((m3.2.2.2.1.trans (m2.2.2.2.1.trans m1.2.2.2.1)).trans hS0Base)
+    ((m3.2.2.2.2.1.trans (m2.2.2.2.2.1.trans m1.2.2.2.2.1)).trans hS0Link)
+    ((m3.2.2.2.2.2.1.trans (m2.2.2.2.2.2.1.trans m1.2.2.2.2.2.1)).trans hS0Alloc)
+    ((m3.2.2.2.2.2.2.trans (m2.2.2.2.2.2.2.trans m1.2.2.2.2.2.2)).trans hS0Orig)
+    (fun a ha => (hCallOutside a ha).trans (congrFun hS0Mem a))
+    hDecInv hMetaK hMetaW hMetaS hInfoLen
+  refine ⟨sC, ?_, hRest⟩
+  rw [show (32 + 1 * 48 : UInt64) = 80 from rfl, hStep]
+  exact hSys
 
 theorem twm_cpi_step {sP : SvmState}
     (hSp : sP.stackSp = STACK_MEM_HI - 576)
@@ -912,9 +981,9 @@ theorem twm_cpi_step {sP : SvmState}
     (hSlot : sP.slot = 1)
     (hMem : MemStackOr twmSetup.slots.sPre sP (fun _ => False)) :
     ∃ sC,
-      cpiCallMatcher (twmSetup.slots.slotPtr 4) (twmSetup.slots.slotPtr 5) 0 0
-        (STACK_MEM_HI - 520) (((32 + 1 * 48 : UInt64) <<< 8) ||| 1) sP = .ok () sC ∧
-      sC.stackSp = STACK_MEM_HI - 832 ∧
+      Impl.invokeMatcher1Dsl (twmSetup.slots.slotPtr 4) (twmSetup.slots.slotPtr 5)
+        (STACK_MEM_HI - 480) (32 + 1 * 48) sP = .ok () sC ∧
+      sC.stackSp = STACK_MEM_HI - 688 ∧
       sC.slot = 1 ∧
       (∀ a : Ptr, (twmSetup.slots.dataPtr 5).toNat ≤ a.toNat → a.toNat < (twmSetup.slots.dataPtr 5).toNat + 32 →
         sC.mem a = byteArrayRead twmRetBytes (a.toNat - (twmSetup.slots.dataPtr 5).toNat)) ∧
@@ -970,12 +1039,20 @@ theorem twm_cpi_step {sP : SvmState}
     have h3 := hP5Add ABI.accIsExecutableOffset (by decide)
     have h3N : ABI.accIsExecutableOffset.toNat = 3 := rfl
     exact (hAccAgree _ (by omega)).trans hPre
-  rw [cpiCallMatcher_step1 hSp hDlen5 hSig5 hWrt5 hExe5 (by omega) hP5Add hp5Hi]
-  obtain ⟨hCallOutside, hDecInv, hMetaK, hMetaW, hMetaS, hInfoLen⟩ :=
-    twm_cpi_readbacks (p4 := twmSetup.slots.slotPtr 4) (p5 := twmSetup.slots.slotPtr 5)
-      hSlot hAlloc hPrivs rfl rfl
-  exact twm_cpi_sys hAccAgree hDlen5 rfl hSlot hHdl hBase hLink hAlloc hOrig
-    hCallOutside hDecInv hMetaK hMetaW hMetaS hInfoLen
+  obtain ⟨s0, hAllocOk, hS0Sp, hS0Mem, hS0Slot, hS0Hdl, hS0Base, hS0Link, hS0Alloc, hS0Privs, hS0Orig⟩ :=
+    alloc_112_ex hSp
+  have hD0 : s0.readU64 (twmSetup.slots.slotPtr 5 + ABI.accDataLenOffset) = 32 :=
+    (readU64_eq_of_memEqRange (s1 := s0) (s2 := sP)
+      (by
+        have h80 := hP5Add ABI.accDataLenOffset (by decide)
+        have h80N : ABI.accDataLenOffset.toNat = 80 := rfl
+        change (p5 + ABI.accDataLenOffset).toNat + 8 ≤ 2 ^ 64
+        omega) (fun x _ => congrFun hS0Mem x)).trans hDlen5
+  exact twm_cpi_step_fin hAllocOk hS0Sp hS0Mem
+    (hS0Slot.trans hSlot) (hS0Hdl.trans hHdl) (hS0Base.trans hBase) (hS0Link.trans hLink)
+    (hS0Alloc.trans hAlloc) (hS0Privs.trans hPrivs) (hS0Orig.trans hOrig)
+    hAccAgree hDlen5 hD0
+    ((congrFun hS0Mem _).trans hSig5) ((congrFun hS0Mem _).trans hWrt5) ((congrFun hS0Mem _).trans hExe5)
 
 
 end Percolator.Core.Proofs.TradeMatcherWitness
