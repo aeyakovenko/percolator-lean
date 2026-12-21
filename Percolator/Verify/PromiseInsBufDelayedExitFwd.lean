@@ -360,11 +360,10 @@ theorem ins_buf_request_matures_after_delay (S : LocalTxSetup c RM sg ix pid) (s
     ∃ t c', ExitStep P pid InsuranceModule.dispatch S [⟨1, rslot!⟩] t ∧
       c' = advanceSlot (commitTx c RM sg t) (c.slot + (poolOf c pool).delay) ∧ c.slot.toNat ≤ c'.slot.toNat ∧
       recOf c' receipt = requested c pool mkt ix (recOf c receipt) ∧
-      0 < (recOf c' receipt).pending ∧ (recOf c' receipt).unlock ≤ c'.slot := by
-  obtain ⟨t, p, q⟩ := ins_buf_request_withdraw_exists (P := P) S signed auth funded R idle wr
-  have q' : recOf (advanceSlot (commitTx c RM sg t) (c.slot + (poolOf c pool).delay)) receipt =
-      requested c pool mkt ix (recOf c receipt) := q
-  exact ⟨t, _, p, rfl, wait_of_delay R.slotFit, q', q' ▸ R.pos, q' ▸ UInt64.le_refl _⟩
+      0 < (recOf c' receipt).pending ∧ (recOf c' receipt).unlock ≤ c'.slot :=
+  PromiseDelayedExitFwdKit.request_matures_of_step
+    (ins_buf_request_withdraw_exists (P := P) S signed auth funded R idle wr)
+    (fun _ _ => rfl) R.slotFit R.pos rfl
 
 variable {flags : QueueShape}
 local notation "CM" => cancelMetas receipt owner flags

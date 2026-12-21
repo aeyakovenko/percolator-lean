@@ -603,26 +603,6 @@ theorem fwd_ctx {α : Type} {W : Ptr → Prop} {Q : α → SvmState → Prop} {k
   · exact SvmState.readU64_writeU64_same _ _ _
 section QueryContracts
 
-private theorem twoAcct_safe {ι : Type} {x : Query.Inputs ι} {v r : ι} {fs₁ fs₂ : Contract.Words}
-    (ne : (!decide (x.key v = x.key r)) = true)
-    (wrV : x.writable v = true) (ownV : decide ((x.acct v).owner = x.pid) = true)
-    (szV : UInt64.ofNat (x.acct v).data.size = PvOff.size)
-    (wrR : x.writable r = true) (ownR : decide ((x.acct r).owner = x.pid) = true)
-    (szR : UInt64.ofNat (x.acct r).data.size = PvRecOff.size)
-    (fit₁ : ∀ f ∈ fs₁, f.1.toNat + 8 ≤ PvOff.size.toNat)
-    (fit₂ : ∀ f ∈ fs₂, f.1.toNat + 8 ≤ PvRecOff.size.toNat) :
-    x.key v ≠ x.key r ∧ x.writable v = true ∧ (x.acct v).owner = x.pid ∧ Contract.Fits (x.acct v).data.size fs₁ ∧
-    x.writable r = true ∧ (x.acct r).owner = x.pid ∧ Contract.Fits (x.acct r).data.size fs₂ := by
-  have vSize : PvOff.size.toNat ≤ (x.acct v).data.size := by
-    rw [← szV, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
-  have rSize : PvRecOff.size.toNat ≤ (x.acct r).data.size := by
-    rw [← szR, UInt64.toNat_ofNat']
-    exact Nat.mod_le _ _
-  simp only [Bool.not_eq_true'] at ne
-  exact ⟨of_decide_eq_false ne, wrV, of_decide_eq_true ownV, fun f hf => Nat.le_trans (fit₁ f hf) vSize,
-    wrR, of_decide_eq_true ownR, fun f hf => Nat.le_trans (fit₂ f hf) rSize⟩
-
 /-- Every read executed by `RequestWithdrawVault`'s fixed-account query (`requestQuery`) stays inside
     the serialized account data, including on every rejection branch (SIMD-0460), while the dynamic
     trailing-market `loadFreshPvNav` scan inside `requestClock` is separately guarded by runtime
@@ -637,7 +617,7 @@ theorem requestWithdrawVault_safe : PercolatorVault.requestAction.Safe := by
   obtain ⟨_, a, read, b, _, rfl, rfl⟩ := (Query.Update2.eval_ok ..).mp h
   svm_query_ok [PercolatorVault.requestAction, requestQuery] at read
   obtain ⟨ne, wrV, wrR, _, ⟨ownV, szV, _⟩, _, ownR, szR, _⟩ := read
-  refine twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
+  refine PromiseDelayedExitFwdKit.twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
   all_goals intro f hf
   all_goals simp only [PercolatorVault.requestAction, Writes.put, Writes.nil, List.mem_cons,
     List.not_mem_nil, or_false] at hf
@@ -657,7 +637,7 @@ theorem cancelWithdrawVault_safe : PercolatorVault.cancelAction.Safe := by
   obtain ⟨_, a, read, b, _, rfl, rfl⟩ := (Query.Update2.eval_ok ..).mp h
   svm_query_ok [PercolatorVault.cancelAction, cancelQuery] at read
   obtain ⟨ne, wrV, wrR, _, ⟨ownV, szV, _⟩, ownR, szR, _⟩ := read
-  refine twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
+  refine PromiseDelayedExitFwdKit.twoAcct_safe ne wrV ownV szV wrR ownR szR ?_ ?_
   all_goals intro f hf
   all_goals simp only [PercolatorVault.cancelAction, Writes.put, Writes.nil, List.mem_cons,
     List.not_mem_nil, or_false] at hf
@@ -957,10 +937,11 @@ theorem vault_request_matures_after_delay (S : LocalTxSetup c RM [owner] ix pid)
       c' = advanceSlot (commitTx c RM [owner] t) (c.slot + (vaultOf c vault).delay) ∧
       c.slot.toNat ≤ c'.slot.toNat ∧ recOf c' receipt = requested c vault pfl ix (recOf c receipt) ∧
       0 < (recOf c' receipt).pending ∧ (recOf c' receipt).unlock ≤ c'.slot :=
-  let ⟨t, p, q, _⟩ := vault_request_withdraw_exists (P := P) S signed funded
-    R N F navFit tag len pos le tot dead idle due
-    fitPend
-  ⟨t, _, p, rfl, wait_of_delay due, q, q ▸ pos, q ▸ UInt64.le_refl _⟩
+  PromiseDelayedExitFwdKit.request_matures_of_step
+    (let ⟨t, p, q, _⟩ := vault_request_withdraw_exists (P := P) S signed funded
+      R N F navFit tag len pos le tot dead idle due fitPend
+     ⟨t, p, q⟩)
+    (fun _ _ => rfl) due pos rfl
 /-- **`CancelWithdrawVault` exists** (`S99`): for the receipt owner, compiled `dispatch` commits on any chain whose
     vault pending total covers the receipt's request, whatever the portfolio holds. It clears the request, restarts
     the risk clock (`cancelled`) and subtracts the receipt's pending shares from `totalPending`. -/

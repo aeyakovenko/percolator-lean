@@ -59,6 +59,7 @@ open Percolator.Verify.PromiseCoreDebitFwd (coreCollatContract coreSplScope coll
   collat_linked_paid_exact collatStaged collatStaged_mem_other collatStaged_mem_pfl collatStaged_mem_dex)
 open Percolator.Verify.PromiseLinkedCoreCpi
 open Percolator.Verify.PromiseVaultDelayedExitFwd
+open Percolator.Verify.PromiseDelayedExitFwdKit (live_of_data_pos bind_same_first)
 open Percolator.Verify.PromiseDelayedExitFwdKit
 open Percolator.Verify.PromiseCoreKernelFwd
 open Percolator.Verify.TypedChainComposition (legOf)
@@ -3692,12 +3693,6 @@ private theorem grants_and_body_enabled
       (hMidV.symm ▸ UInt64.le_iff_toNat_le.mpr ledger.transfer.debit)
       (hMidDst.symm ▸ ledger.transfer.credit)
 
-private theorem bind_same_first {α β : Type} (m₁ m₂ : SolanaM α) (f : α → SolanaM β) (s₁ s₂ : SvmState)
-    (h : m₁ s₁ = m₂ s₂) : (m₁ >>= f) s₁ = (m₂ >>= f) s₂ := by
-  change (match m₁ s₁ with | .ok a s => f a s | .err e s => .err e s) =
-    (match m₂ s₂ with | .ok a s => f a s | .err e s => .err e s)
-  rw [h]
-
 private theorem withdrawVault_route_linked
     (S : Prefix (11 + m) c wm sg ix pid) (hLenM : 11 + m ≤ wm.length)
     (tag : byteArrayRead ix 0 = 3) (sp : UInt64)
@@ -4337,124 +4332,77 @@ private theorem withdrawVault_cpi_writeback_of
       wrCaller := fun j _ hwMeta =>
         (SplTokenSpecs.accCallerWritable_iff_metaIsWritable c wm sg ix pid bM.hB ctx.txInv.cfg.privileges
           (Nat.lt_of_lt_of_le (vaultRoute m j).1.isLt bM.hLen) (bM.hNonDup (vaultRoute m j).1 rfl)).mpr hwMeta }
-  have hDexStg := collatStaged_mem_dex hChecks.valid hChecks.len hChecks.nd hChecks.dexSize hChecks.pflSize
-  have hPflStg := collatStaged_mem_pfl hChecks.valid hChecks.len hChecks.nd hChecks.dexSize hChecks.pflSize
-  have hReg0 := record hChecks.valid (Nat.lt_of_lt_of_le (by decide : 0 < 7) hChecks.len)
-    (hChecks.nd 0 (by decide)) (UInt64.le_of_eq hChecks.dexSize.symm)
-  have hReg1 := record hChecks.valid (Nat.lt_of_lt_of_le (by decide : 1 < 7) hChecks.len)
-    (hChecks.nd 1 (by decide)) (UInt64.le_of_eq hChecks.pflSize.symm)
-  have hCsDexTot := (rb_u64_of_mem (fun r hr => hImgDex.bytes r (ledger.dexSize.symm ▸ hr)) hReg0.span
-    (off := Dex.totalCapitalOff) (by decide)).symm
-  have hCsDexBal := (rb_u64_of_mem (fun r hr => hImgDex.bytes r (ledger.dexSize.symm ▸ hr)) hReg0.span
-    (off := Dex.vaultBalanceOff) (by decide)).symm
-  have hCsPflCap := (rb_u64_of_mem (fun r hr => hImgPfl.bytes r (hPflSz.symm ▸ hr)) hReg1.span
-    (off := PortfolioHeader.capitalOff) (by decide)).symm
-  let vTot := byteArrayReadU64 (midDb (wm[4]'(by omega)).key).data Dex.totalCapitalOff.toNat - pay
-  let vBal := byteArrayReadU64 (midDb (wm[4]'(by omega)).key).data Dex.vaultBalanceOff.toNat - pay
-  let vCap := byteArrayReadU64 (midDb (wm[5]'(by omega)).key).data PortfolioHeader.capitalOff.toNat - pay
   have hRk0 : routeKey hLenM (vaultRoute m) ⟨0, by omega⟩ = (wm[4]'(by omega)).key := by simp [routeKey, r0]
   have hRk1 : routeKey hLenM (vaultRoute m) ⟨1, by omega⟩ = (wm[5]'(by omega)).key := by simp [routeKey, r1]
   have hRk3 : routeKey hLenM (vaultRoute m) ⟨3, by omega⟩ = (wm[3]'(by omega)).key := by simp [routeKey, r3]
   have hRk5 : routeKey hLenM (vaultRoute m) ⟨5, by omega⟩ = (wm[8]'(by omega)).key := by simp [routeKey, r5]
+  have hW0 := PromiseCoreDebitFwd.words2SplCallee_of_threeDebit (by omega : 7 ≤ 7 + m) hLenM (vaultRoute m) a
+    hChecks.valid hChecks.len hChecks.nd hChecks.dexSize hChecks.pflSize
+    (fun j hWr => by
+      unfold vaultRoute at hWr
+      by_cases h7 : j.val < 7
+      · simp only [h7, ↓reduceDIte] at hWr
+        rcases vaultRoute_lt7_cases j.val h7 with h | h | h | h | h | h | h
+        all_goals simp only [h] at hWr
+        · exact .inl (Fin.ext h)
+        · exact .inr (.inl (Fin.ext h))
+        · exact absurd rfl hWr
+        · exact .inr (.inr (.inr (Fin.ext h)))
+        · exact absurd rfl hWr
+        · exact .inr (.inr (.inl (Fin.ext h)))
+        · exact absurd rfl hWr
+      · simp only [h7, ↓reduceDIte] at hWr
+        exact absurd rfl hWr)
+    (by
+      rw [hRk0]
+      change (midDb _).data.size = _
+      rw [hMidDex]
+      exact ledger.dexSize)
+    (by
+      rw [hRk1]
+      change (midDb _).data.size = _
+      rw [hMidPfl]
+      exact hPflSz)
+    (by
+      rw [hRk5]
+      change (midDb _).data.size = _
+      rw [hMidV]
+      exact ledger.transfer.srcSize)
+    (by
+      rw [hRk3]
+      change (midDb _).data.size = _
+      rw [hMidDst]
+      exact ledger.transfer.dstSize)
+    (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+    (by
+      rw [hRk0]
+      change AccountImage cs _ (midDb _)
+      rw [hMidDex]
+      exact hImgDex)
+    (by
+      rw [hRk1]
+      change AccountImage cs _ (midDb _)
+      rw [hMidPfl]
+      exact hImgPfl)
+    (by
+      rw [hRk5]
+      change AccountImage cs _ (midDb _)
+      rw [hMidV]
+      exact hImgV)
+    (by
+      rw [hRk3]
+      change AccountImage cs _ (midDb _)
+      rw [hMidDst]
+      exact hImgDst)
+    hAmtCs hSplFrame (hAmtCs ▸ hDebitV) (hAmtCs ▸ hCreditD)
   have hW : Words2SplCallee c hLenM (vaultRoute m) a cs (collatStaged cs cSpecs) tCal cSpecs
       ⟨0, by omega⟩ ⟨1, by omega⟩ ⟨5, by omega⟩ ⟨3, by omega⟩ Dex.size PflOff.size 165 165
-      Dex.totalCapitalOff vTot Dex.vaultBalanceOff vBal PortfolioHeader.capitalOff vCap pay :=
-    { distinct := ⟨by simp, by simp, by simp, by simp, by simp, by simp⟩
-      wrOnly := fun j hWr => by
-        unfold vaultRoute at hWr
-        by_cases h7 : j.val < 7
-        · simp only [h7, ↓reduceDIte] at hWr
-          rcases vaultRoute_lt7_cases j.val h7 with h | h | h | h | h | h | h
-          all_goals simp only [h] at hWr
-          · exact .inl (Fin.ext h)
-          · exact .inr (.inl (Fin.ext h))
-          · exact absurd rfl hWr
-          · exact .inr (.inr (.inr (Fin.ext h)))
-          · exact absurd rfl hWr
-          · exact .inr (.inr (.inl (Fin.ext h)))
-          · exact absurd rfl hWr
-        · simp only [h7, ↓reduceDIte] at hWr
-          exact absurd rfl hWr
-      sizes := ⟨by
-          rw [hRk0]
-          change (midDb _).data.size = _
-          rw [hMidDex]
-          exact ledger.dexSize,
-        by
-          rw [hRk1]
-          change (midDb _).data.size = _
-          rw [hMidPfl]
-          exact hPflSz,
-        by
-          rw [hRk5]
-          change (midDb _).data.size = _
-          rw [hMidV]
-          exact ledger.transfer.srcSize,
-        by
-          rw [hRk3]
-          change (midDb _).data.size = _
-          rw [hMidDst]
-          exact ledger.transfer.dstSize⟩
-      bounds := ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide⟩
-      images := ⟨by
-          rw [hRk0]
-          change AccountImage cs _ (midDb _)
-          rw [hMidDex]
-          exact hImgDex,
-        by
-          rw [hRk1]
-          change AccountImage cs _ (midDb _)
-          rw [hMidPfl]
-          exact hImgPfl,
-        by
-          rw [hRk5]
-          change AccountImage cs _ (midDb _)
-          rw [hMidV]
-          exact hImgV,
-        by
-          rw [hRk3]
-          change AccountImage cs _ (midDb _)
-          rw [hMidDst]
-          exact hImgDst⟩
-      splFrame := hSplFrame
-      debit := hAmtCs ▸ hDebitV
-      credit := hAmtCs ▸ hCreditD
-      stg1 := ⟨by
-          rw [hDexStg.1, hCsDexTot, hAmtCs]
-          dsimp only [vTot]
-          rw [hMidDex],
-        by
-          rw [hDexStg.2.1, hCsDexBal, hAmtCs]
-          dsimp only [vBal]
-          rw [hMidDex],
-        fun off hoff hOut1 hOut2 => by
-          change (collatStaged cs cSpecs).mem _ =
-            byteArrayRead (midDb (routeKey hLenM (vaultRoute m) ⟨0, by omega⟩)).data off
-          rw [hRk0, hMidDex]
-          exact (hDexStg.2.2 off hoff hOut1 hOut2).trans (hImgDex.bytes off (ledger.dexSize.symm ▸ hoff)).symm⟩
-      stg2 := ⟨by
-          rw [hPflStg.1, hCsPflCap, hAmtCs]
-          dsimp only [vCap]
-          rw [hMidPfl],
-        fun off hoff hOut => by
-          change (collatStaged cs cSpecs).mem _ =
-            byteArrayRead (midDb (routeKey hLenM (vaultRoute m) ⟨1, by omega⟩)).data off
-          rw [hRk1, hMidPfl]
-          exact (hPflStg.2 off hoff hOut).trans (hImgPfl.bytes off (hPflSz.symm ▸ hoff)).symm⟩
-      stgSrc := fun off hoff => by
-        change (collatStaged cs cSpecs).mem _ =
-          byteArrayRead (midDb (routeKey hLenM (vaultRoute m) ⟨5, by omega⟩)).data off
-        rw [hRk5, hMidV]
-        exact (collatStaged_mem_other hChecks.valid hChecks.len hChecks.nd hChecks.dexSize hChecks.pflSize
-          (j := 5) (by decide) (by decide) (by decide) (hImgV.length (n := 165) ledger.transfer.srcSize) hoff).trans
-          (hImgV.bytes off (ledger.transfer.srcSize.symm ▸ hoff)).symm
-      stgDst := fun off hoff => by
-        change (collatStaged cs cSpecs).mem _ =
-          byteArrayRead (midDb (routeKey hLenM (vaultRoute m) ⟨3, by omega⟩)).data off
-        rw [hRk3, hMidDst]
-        exact (collatStaged_mem_other hChecks.valid hChecks.len hChecks.nd hChecks.dexSize hChecks.pflSize
-          (j := 3) (by decide) (by decide) (by decide) (hImgDst.length (n := 165) ledger.transfer.dstSize) hoff).trans
-          (hImgDst.bytes off (ledger.transfer.dstSize.symm ▸ hoff)).symm }
+      Dex.totalCapitalOff (byteArrayReadU64 (midDb (wm[4]'(by omega)).key).data Dex.totalCapitalOff.toNat - pay)
+      Dex.vaultBalanceOff (byteArrayReadU64 (midDb (wm[4]'(by omega)).key).data Dex.vaultBalanceOff.toNat - pay)
+      PortfolioHeader.capitalOff (byteArrayReadU64 (midDb (wm[5]'(by omega)).key).data
+        PortfolioHeader.capitalOff.toNat - pay) pay := by
+    rw [hRk0, hRk1] at hW0
+    exact hW0
   have hNdAll (j : Fin (7 + m)) : (cSpecs[j.val]'(by
       rw [cpiCalleeAccSpecs_length res, hInfoLen]
       exact j.isLt)).isDup = false :=
@@ -4937,26 +4885,18 @@ private theorem vault_cpi_tail_run
   have hWire : CpiInvokeSpec v u (vaultCallLayout S v.stackSp).call (S.slots.slotPtr 10)
       ⟨v.stackSp - 1208 + 1120, 9⟩ (routeEntries S (vaultRoute m)) (routeViews S (vaultRoute m)) := by
     simpa only [routeEntries_eq_vault S, routeViews_eq_vault S] using hWireRaw
-  have hAdmitted : Admitted v u (vaultCallLayout S v.stackSp).call := by
-    unfold Admitted
-    intro inv priv
-    obtain ⟨res, nd, hKeyInv, _, hCount, hStackOk, hSizes⟩ :=
-      vault_cpi_preamble S hLenM ledger hQ.2.2.2.2.2.2.1 ctx hWire
-    have hAllocU : u.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
-      rw [hUAllocEq, hVAlloc]
-      exact UInt64.zero_le
-    obtain ⟨prop, hLens, hRunOk, hCommit, hGrowth, hTxAlloc⟩ :=
-      collat_invoke (reg := reg) (d := d) (fb := fb) (caller := caller) (pid := (wm[10]'(by omega)).key)
+  have hAdmitted : Admitted v u (vaultCallLayout S v.stackSp).call :=
+    PromiseCoreDebitFwd.admitted_of_core_invoke hCfgSV.handler hUAllocEq fun priv => by
+      obtain ⟨res, nd, hKeyInv, _, hCount, hStackOk, hSizes⟩ :=
+        vault_cpi_preamble S hLenM ledger hQ.2.2.2.2.2.2.1 ctx hWire
+      have hAllocU : u.txDataAllocated ≤ MAX_TX_DATA_ALLOC := by
+        rw [hUAllocEq, hVAlloc]
+        exact UInt64.zero_le
+      exact collat_invoke (reg := reg) (d := d) (fb := fb) (caller := caller) (pid := (wm[10]'(by omega)).key)
         (stack := stack) (linked := linked) (vs := routeViews S (vaultRoute m))
         cfg.dispatch hKeyInv priv (stack_policy d linked cfg.covered cfg.token cfg.system cfg.policy)
         hWire.dataLen (amount_packet hBytes).1 res hWire.infos nd (ctx.geometry hWire) hStackOk hCount hSizes
         (vault_core_inputs S hLenM en posPay ledger ctx hAllocU hSlotU hWire hBytes priv)
-    refine ⟨prop, hLens, ?_, fun _ => hCommit, ?_⟩
-    · rw [hCfgSV.handler]
-      exact hRunOk
-    · change u.txDataAllocated ≤ MAX_TX_DATA_ALLOC at hTxAlloc
-      rw [hGrowth, u64_add_0, ← hUAllocEq]
-      exact ⟨UInt64.le_refl _, hTxAlloc⟩
   obtain ⟨post, hCpiOk, hSpecRaw⟩ := hRunCpi hAdmitted
   have hSpec : CpiForwardSpec v u post (vaultCallLayout S v.stackSp).call (S.slots.slotPtr 10)
       ⟨v.stackSp - 1208 + 1120, 9⟩ (routeEntries S (vaultRoute m)) (routeViews S (vaultRoute m)) 1208 := by
@@ -5336,14 +5276,6 @@ private theorem local_burns_apply
     simp only [Contract.words, Contract.apply, ↓reduceIte]
     iterate 6 rw [byteArrayReadU64_patch_disjoint (hFitR _ (by decide) _ (by simp only [hSzPatch, hSzR])) (by decide)]
     exact Contract.byteArrayReadU64_patch_u64 (hFitR _ (by decide) _ (by simp only [hSzPatch, hSzR]))
-
-private theorem live_of_data_pos {c : Chain} {k : Pubkey} (funded : LedgerFunds c)
-    (hsz : 0 < (c.acctOrEmpty k).data.size) : (c.acctOrEmpty k).lamports ≠ 0 := by
-  cases ha : c.accts k with
-  | none =>
-    simp [Chain.acctOrEmpty, ha] at hsz
-  | some a =>
-    simpa [Chain.acctOrEmpty, ha] using funded.live k a ha
 
 private theorem splOwner_patch_64 (a : ChainAcct) (v : UInt64) (hSz : a.data.size = 165) :
     ({ a with data := patch a.data 64 (u64ToLeBytes v) } : ChainAcct).splOwner = a.splOwner := by
