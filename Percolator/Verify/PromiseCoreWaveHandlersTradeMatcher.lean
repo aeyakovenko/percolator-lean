@@ -487,6 +487,227 @@ theorem invokeMatcher_not_spl {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : C
   · simp (config := { decide := true }) only [w0, w1, w2, w3, CPI.TOKEN_PROG_W0, CPI.TOKEN_PROG_W1,
       CPI.TOKEN_PROG_W2, CPI.TOKEN_PROG_W3, positive, opcode, Prod.mk.injEq, false_and, ↓reduceIte] at policy
 
+private theorem memAllZero_false_of_nonzero {mem : UInt64 → UInt8} :
+    ∀ (j n : Nat) (p : UInt64), j < n → mem (p + UInt64.ofNat j) ≠ 0 →
+      memAllZero mem p n = false
+  | 0, 0, _, h, _ => nomatch h
+  | 0, _ + 1, p, _, hne => by
+    unfold memAllZero
+    have h0 : p + UInt64.ofNat 0 = p := UInt64.add_zero p
+    rw [h0] at hne
+    simp [hne]
+  | j + 1, 0, _, h, _ => nomatch h
+  | j + 1, n + 1, p, hj, hne => by
+    unfold memAllZero
+    have hStep : p + 1 + UInt64.ofNat j = p + UInt64.ofNat (j + 1) := by
+      apply UInt64.toNat_inj.mp
+      simp [UInt64.toNat_add, UInt64.toNat_ofNat', Nat.add_assoc, Nat.add_comm]
+    rw [memAllZero_false_of_nonzero j n (p + 1) (Nat.lt_of_succ_lt_succ hj) (hStep.symm ▸ hne)]
+    simp
+
+private theorem roMetas_none_writable' (mem : Ptr → UInt8) (kp : Ptr) : ∀ (l : List AccountView),
+    (expectedCpiMetasList (l.map fun a => (a, (0 : UInt8), (0 : UInt8)))).any
+      (fun m => m.isWritable && memEq32 mem kp m.pubkeyPtr) = false
+  | [] => rfl
+  | _ :: tl => by
+    simpa [expectedCpiMetasList, expectedCpiMeta] using roMetas_none_writable' mem kp tl
+
+private theorem roMetas_none_signer' (mem : Ptr → UInt8) (kp : Ptr) : ∀ (l : List AccountView),
+    (expectedCpiMetasList (l.map fun a => (a, (0 : UInt8), (0 : UInt8)))).any
+      (fun m => m.isSigner && memEq32 mem kp m.pubkeyPtr) = false
+  | [] => rfl
+  | _ :: tl => by
+    simpa [expectedCpiMetasList, expectedCpiMeta] using roMetas_none_signer' mem kp tl
+
+private theorem infos_mem_keyPtr' (s : SvmState) (info : CpiAccountInfo) : ∀ (p : Ptr) (l : List AccountView),
+    info ∈ expectedCpiInfosList s p l → ∃ a ∈ l, info.keyPtr = AccountView.keyPtr a
+  | _, [], h => nomatch h
+  | p, hd :: tl, h => (List.mem_cons.mp h).elim (fun hEq => ⟨hd, List.mem_cons_self, hEq ▸ rfl⟩)
+      fun hTl => let ⟨a, ha, hK⟩ := infos_mem_keyPtr' s info (p + 56) tl hTl
+        ⟨a, List.mem_cons_of_mem _ ha, hK⟩
+
+private theorem memReadU32_ne_of_lowByte {mem : UInt64 → UInt8} {p : UInt64} (h : mem p = 2) :
+    memReadU32 mem p ≠ 1 ∧ memReadU32 mem p ≠ 8 := by
+  have hBit : (memReadU32 mem p).toBitVec.getLsbD 1 = true := by
+    unfold memReadU32
+    rw [h]
+    simp [UInt32.toBitVec_or]
+  exact ⟨fun e => by
+      rw [e] at hBit
+      exact absurd hBit (by decide),
+    fun e => by
+      rw [e] at hBit
+      exact absurd hBit (by decide)⟩
+
+open LeanSVM.Verify.CpiInvokeAuto in
+/-- **Matcher CPI preserves `ctx.ownerPtr`** under `CpiPolicyAgave` whenever pre-state `ctx` has
+    at least one nonzero data byte (disallowing Agave `assign`). -/
+theorem invokeMatcher_owner_kept {pid : Pubkey} {hCpi : VerifyCpiHandler} (hPol : CpiPolicyAgave pid hCpi)
+    {reserve : UInt64} {prog ctx : AccountView} {roAccs : List AccountView} {req len : UInt64} {u t : SvmState}
+    (hHdl : u.cpiHandler = hCpi) (hSetup : MatcherCpiSetup u reserve ctx roAccs)
+    (reqLo : u.stackSp.toNat ≤ req.toNat) (tag : u.mem req = 2) (hLen : 1 ≤ len.toNat)
+    (keyLo : u.stackSp.toNat ≤ prog.keyPtr.toNat) (keyNw : prog.keyPtr.toNat + 32 ≤ 2 ^ 64)
+    (hNePid : readPubkey u prog.keyPtr ≠ pid) (hCtxLt : ctx.toNat + 88 < 2 ^ 64)
+    (hDlenNw : (AccountView.dataPtr ctx).toNat + (u.readU64 (ctx + ABI.accDataLenOffset)).toNat + 10240 ≤ 2 ^ 64)
+    (hNonZero : ∃ j, j < (u.readU64 (ctx + ABI.accDataLenOffset)).toNat ∧
+      u.mem (AccountView.dataPtr ctx + UInt64.ofNat j) ≠ 0)
+    (run : invokeMatcher reserve prog ctx roAccs ⟨req, len⟩ u = .ok () t) :
+    AccMemUnchanged u t (AccountView.ownerPtr ctx) 32 := by
+  have ⟨hAl, hFit, hRoom, hHdrs, hRoDistinct⟩ := hSetup
+  obtain ⟨v, _, wire, res, _⟩ := CpiInvokeAuto.invokeSigned_spec hAl hFit hRoom hHdrs run
+  have hSuc := res.success
+  generalize hinv :
+    (callArgs (u.stackSp - reserve) (matcherMetas ctx roAccs) (matcherInfos ctx roAccs) 0 0).inv v = inv at hSuc
+  have hStackLo : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+  have hCtxH := hHdrs ctx List.mem_cons_self
+  have hSpLo := hRoom.1
+  have hSpHi := hRoom.2
+  have hSpLt := u.stackSp.toNat_lt
+  have hNotSpl : ¬ isSplTokenV1Inv v.mem inv := fun hSpl =>
+    invokeMatcher_not_spl hPol hHdl hAl hFit hRoom hHdrs reqLo tag hLen keyLo keyNw run
+      ((readPubkey_eq_of_memEqRange keyNw fun x hx => (wire.above x (Nat.le_trans keyLo hx.1)).symm).trans
+        ((congrArg (readPubkey v) (hinv ▸ wire.programPtr).symm).trans
+          ((isSplTokenV1Inv_iff_readPubkey v inv).mp hSpl)))
+  have hNotProg : ¬ isProgInv pid v.mem inv := fun hPr =>
+    hNePid ((readPubkey_eq_of_memEqRange keyNw fun x hx => (wire.above x (Nat.le_trans keyLo hx.1)).symm).trans
+      ((congrArg (readPubkey v) (hinv ▸ wire.programPtr).symm).trans
+        ((isProgInv_iff_readPubkey pid v inv).mp hPr)))
+  have hNotSys : ¬ isSystemProgInv v.mem inv := fun hSys => by
+    have hPolSys := hPol.1 v.mem inv (Or.inr hSys)
+    rw [← hHdl, ← wire.handler, hSuc] at hPolSys
+    have hOpByte : v.mem inv.dataPtr = 2 := (hinv ▸ wire.dataPtr) ▸ (wire.above req reqLo).trans tag
+    have ⟨hNe1, hNe8⟩ := memReadU32_ne_of_lowByte hOpByte
+    have hNoSign0 : ∀ info, cpiCalleeIsSigner v.mem inv 0 info = false := fun info => by
+      unfold cpiCalleeIsSigner
+      split
+      · rfl
+      · have hM := hinv ▸ wire.metas
+        simp [hM, matcherMetas, expectedCpiMetasList, expectedCpiMeta, roMetas_none_signer']
+    unfold isSystemProgInv memIsZero32 at hSys
+    unfold defaultCpiHandler at hPolSys
+    split at hPolSys
+    · cases hPolSys
+    · dsimp only at hPolSys
+      simp only [hSys, ↓reduceIte] at hPolSys
+      split at hPolSys
+      · cases hPolSys
+      · split at hPolSys
+        · split at hPolSys
+          · cases hPolSys
+          · split at hPolSys
+            · simp only [hNoSign0, Bool.not_false, Bool.true_or, ↓reduceIte] at hPolSys
+              cases hPolSys
+            · cases hPolSys
+        · simp only [beq_iff_eq, hNe8, hNe1, ↓reduceIte] at hPolSys
+          cases hPolSys
+  have hOwn40 : (AccountView.ownerPtr ctx).toNat = ctx.toNat + 40 :=
+    u64_add_ofNat_toNat_noWrap (k := 40) (by omega)
+  have hLam72 : (ctx + ABI.accLamportsOffset).toNat = ctx.toNat + 72 :=
+    u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+  have hLen80 : (ctx + ABI.accLamportsOffset + 8).toNat = ctx.toNat + 80 := by
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have := u64_add_toNat_noWrap (a := ctx + ABI.accLamportsOffset) (b := 8) (by omega)
+    omega
+  have hDat88 : (AccountView.dataPtr ctx).toNat = ctx.toNat + 88 :=
+    u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
+  have hInfoEq : ∀ info ∈ inv.infos, cpiMetaAllowsWrite v.mem inv info = true →
+      info = expectedCpiInfo u ((u.stackSp - reserve) +
+        UInt64.ofNat (40 + 16 * (matcherMetas ctx roAccs).length)) ctx := by
+    intro info hMemInfo hAllow
+    have hKeyEq : memReadPubkey v.mem info.keyPtr = memReadPubkey v.mem (AccountView.keyPtr ctx) := by
+      unfold cpiMetaAllowsWrite at hAllow
+      split at hAllow
+      · cases hAllow
+      · have hM := hinv ▸ wire.metas
+        simp only [hM, matcherMetas, expectedCpiMetasList, List.any_cons, roMetas_none_writable',
+          Bool.or_false, expectedCpiMeta, Bool.and_eq_true] at hAllow
+        exact (memEq32_iff_memReadPubkey v.mem _ _).mp hAllow.2
+    have hAboveAcc : ∀ a ∈ matcherInfos ctx roAccs,
+        readPubkey v (AccountView.keyPtr a) = readPubkey u (AccountView.keyPtr a) := fun a ha => by
+      have hA := hHdrs a ha
+      have hKp : (AccountView.keyPtr a).toNat = a.toNat + 8 := u64_add_ofNat_toNat_noWrap (k := 8) (by omega)
+      exact readPubkey_eq_of_memEqRange (by omega) fun y hy => wire.above y (Nat.le_trans (by omega) hy.1)
+    have hInf := hinv ▸ wire.infos
+    rw [hInf] at hMemInfo
+    simp only [matcherInfos, expectedCpiInfosList, List.mem_cons] at hMemInfo
+    rcases hMemInfo with rfl | hInRo
+    · rfl
+    · obtain ⟨a, ha, hK⟩ := infos_mem_keyPtr' u info _ roAccs hInRo
+      rw [hK] at hKeyEq
+      exact absurd ((hAboveAcc a (List.mem_cons_of_mem _ ha)).symm.trans
+        (hKeyEq.trans (hAboveAcc ctx List.mem_cons_self))) (hRoDistinct a ha)
+  have hCallOk : hCpi v.mem inv = (0, proposal (callArgs (u.stackSp - reserve)
+      (matcherMetas ctx roAccs) (matcherInfos ctx roAccs) 0 0) v) := by
+    rw [← hHdl, ← wire.handler]
+    exact hSuc
+  obtain ⟨j, hj, hNz⟩ := hNonZero
+  intro x hx
+  have hxLo : ctx.toNat + 40 ≤ x.toNat := by
+    have := hx.1
+    omega
+  have hxHi : x.toNat < ctx.toNat + 72 := by
+    have := hx.2
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    omega
+  have hDisj (info : CpiAccountInfo) (hMem : info ∈ inv.infos) (hAllow : cpiMetaAllowsWrite v.mem inv info = true) :
+      ¬ inSpanNat info.dataPtr (info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat) x ∧
+      ¬ inSpan info.lamportsPtr 8 x ∧
+      (¬ inSpan (info.infoPtr + 16) 8 x ∧ ¬ inSpan (info.lamportsPtr + 8) 8 x) := by
+    have hEq := hInfoEq info hMem hAllow
+    subst hEq
+    have hSub := UInt64.toNat_sub_of_le u.stackSp reserve (UInt64.le_iff_toNat_le.mpr (by omega))
+    have hInfPos : 1 ≤ (matcherInfos ctx roAccs).length := Nat.succ_le_succ (Nat.zero_le _)
+    have hA1 := u64_add_ofNat_toNat_noWrap (a := u.stackSp - reserve)
+      (k := 40 + 16 * (matcherMetas ctx roAccs).length) (by omega)
+    have hA2 := u64_add_ofNat_toNat_noWrap
+      (a := (u.stackSp - reserve) + UInt64.ofNat (40 + 16 * (matcherMetas ctx roAccs).length))
+      (k := 16) (by omega)
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · intro h
+      unfold inSpanNat expectedCpiInfo at h
+      dsimp only at h
+      omega
+    · intro h
+      unfold inSpan expectedCpiInfo at h
+      dsimp only at h
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      omega
+    · intro h
+      unfold inSpan expectedCpiInfo at h
+      dsimp only at h
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      have h16 : (16 : UInt64) = UInt64.ofNat 16 := rfl
+      rw [h16] at h
+      omega
+    · intro h
+      unfold inSpan expectedCpiInfo at h
+      dsimp only at h
+      have h8 : (8 : UInt64).toNat = 8 := rfl
+      omega
+  have hPropEq : proposal (callArgs (u.stackSp - reserve) (matcherMetas ctx roAccs)
+      (matcherInfos ctx roAccs) 0 0) v x = v.mem x := by
+    refine (hPol.2 v.mem _ inv hNotSpl hNotSys hNotProg hCallOk).1 x
+      (fun info hM hA _ => (hDisj info hM hA).1)
+      (fun info hM hA => (hDisj info hM hA).2.1)
+      (fun info hM hA _ => (hDisj info hM hA).2.2) ?_
+    intro info hM hA _ hZero
+    have hEq := hInfoEq info hM hA
+    subst hEq
+    have hDataJLo : u.stackSp.toNat ≤ (AccountView.dataPtr ctx + UInt64.ofNat j).toNat := by
+      have := u64_add_ofNat_toNat_noWrap (a := AccountView.dataPtr ctx) (k := j) (by omega)
+      omega
+    have hVnz : v.mem (AccountView.dataPtr ctx + UInt64.ofNat j) ≠ 0 := by
+      rw [wire.above _ hDataJLo]
+      exact hNz
+    have hFalse := memAllZero_false_of_nonzero j (u.readU64 (ctx + ABI.accDataLenOffset)).toNat
+      (AccountView.dataPtr ctx) hj hVnz
+    simp only [expectedCpiInfo] at hZero
+    rw [hFalse] at hZero
+    cases hZero
+  have hWb := res.writeback x
+  rw [hPropEq, ite_self] at hWb
+  exact ((wire.above x (by omega)).symm.trans hWb.symm)
+
 theorem invokeMatcher_bundle_frame {c : AccountDb} {metas : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (b : TxSlotBundle c metas sg ix pid metas.length)
     {reserve : UInt64} {prog : AccountView} {roAccs : List AccountView} {req len : UInt64} {sP sC : SvmState}
@@ -707,6 +928,11 @@ structure Mid (w : TypedWorld) (hB : AgaveTxBounds c metas sg ix) (post : SvmSta
   geo : 60000 ≤ sC.stackSp.toNat ∧ sC.stackSp.toNat ≤ ctxBuf.toNat ∧ ctxBuf.toNat + 56 ≤ mktArr.toNat ∧
     mktArr.toNat + 64 ≤ STACK_MEM_HI.toNat ∧ sP.stackSp.toNat ≤ ctxBuf.toNat
   mc : ∃ a, c.accts ((fullB hB w.progId).key ⟨5, by omega⟩) = some a ∧ a.owner ≠ w.progId
+  ctxOwnerNeSpl : ∀ a, c.accts ((fullB hB w.progId).key ⟨5, by omega⟩) = some a → a.owner ≠ splTokenProgId
+  ctxOwnerEq :
+    (∃ j, j < (c.acctOrEmpty ((fullB hB w.progId).key ⟨5, by omega⟩)).data.size ∧
+      byteArrayRead (c.acctOrEmpty ((fullB hB w.progId).key ⟨5, by omega⟩)).data j ≠ 0) →
+    AccMemUnchanged (fullB hB w.progId).sPre sC (AccountView.ownerPtr ((fullB hB w.progId).slotPtr 5)) 32
   ctxKey : (fullB hB w.progId).key ⟨5, by omega⟩ ≠ w.vaultKey
   sz5 : 4 ≤ ((fullB hB w.progId).acct ⟨5, by omega⟩).data.size
   v5 : SpanValid ((fullB hB w.progId).dataPtr 5) 4
@@ -862,13 +1088,61 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
         readPubkey sP (AccountView.keyPtr (b.slotPtr 5)) := by
     rw [hKeyP i ndi, hKeyP ⟨5, by omega⟩ (bnd n5)]
     exact b.key_ne (Fin.ne_of_val_ne hNe5) ndi (bnd n5)
-  obtain ⟨seq, pidPtr, ixPtr, after, trail, sC, stk, acc, oth, spC_lo, spC_hi, nspl, run⟩ :
+  have hNePidP : readPubkey sP (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 4)) ≠ w.progId := by
+    have hK4P : readPubkey sP (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 4)) =
+        readPubkey s₄ (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 4)) := by
+      refine readPubkey_eq_of_memEqRange kNw fun x hx => ?_
+      have hxLo : STACK_MEM_HI.toNat ≤ x.toNat := by
+        have := hx.1
+        change (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 4 + ABI.accKeyOffset).toNat ≤ _ at this
+        omega
+      exact (agP x hxLo).trans (ag4 x hxLo).symm
+    rw [hK4P]
+    exact fun e => hMNePid (e.trans (pid s₄ fun x lo => ag4 x (by omega)).symm)
+  have i5Pre := b.slot_info (i := ⟨5, by omega⟩) (bnd n5)
+  dsimp only at i5Pre
+  have hDlenEqP : sP.readU64 (b.slotPtr 5 + ABI.accDataLenOffset) = UInt64.ofNat (b.acct ⟨5, by omega⟩).data.size := by
+    have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+    have := u64_add_toNat_noWrap (a := b.slotPtr 5) (b := ABI.accDataLenOffset) (by omega)
+    exact (readU64_eq_of_memEqRange (a := b.slotPtr 5 + ABI.accDataLenOffset) (by omega) fun x hx =>
+      (agP x (by
+        have := hx.1
+        omega)).trans (bm x).symm).trans i5Pre.2.2.2.2.2.2.1
+  have hDlenNatP : (sP.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat = (b.acct ⟨5, by omega⟩).data.size := by
+    have hSzLt : (b.acct ⟨5, by omega⟩).data.size < 2 ^ 64 := by
+      have := i5Pre.2.1
+      omega
+    rw [hDlenEqP, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hSzLt]
+  have hDlenNwP : (AccountView.dataPtr (b.slotPtr 5)).toNat +
+      (sP.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat + 10240 ≤ 2 ^ 64 := by
+    have hDat88 : (AccountView.dataPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 88 :=
+      u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
+    have hEnd5 := i5Pre.2.1
+    have hPad : ABI.maxPermittedDataIncrease.toNat = 10240 := rfl
+    omega
+  have hNzLift :
+      (∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ byteArrayRead (b.acct ⟨5, by omega⟩).data j ≠ 0) →
+      ∃ j, j < (sP.readU64 (b.slotPtr 5 + ABI.accDataLenOffset)).toNat ∧
+        sP.mem (AccountView.dataPtr (b.slotPtr 5) + UInt64.ofNat j) ≠ 0 := by
+    rintro ⟨j, hj, hNz⟩
+    refine ⟨j, hDlenNatP.symm ▸ hj, ?_⟩
+    have hDat88 : (AccountView.dataPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 88 :=
+      u64_add_ofNat_toNat_noWrap (k := 88) (by omega)
+    have hEnd5 := i5Pre.2.1
+    have hJLo : STACK_MEM_HI.toNat ≤ (AccountView.dataPtr (b.slotPtr 5) + UInt64.ofNat j).toNat := by
+      have := u64_add_ofNat_toNat_noWrap (a := AccountView.dataPtr (b.slotPtr 5)) (k := j) (by omega)
+      omega
+    rw [(agP _ hJLo).trans (bm _).symm, i5Pre.2.2.2.2.2.2.2.2.2 j hj]
+    exact hNz
+  obtain ⟨seq, pidPtr, ixPtr, after, trail, sC, stk, acc, oth, spC_lo, spC_hi, nspl, ctxOwnC, run⟩ :
       ∃ seq pidPtr ixPtr after trail sC,
       (∀ x : Ptr, sP.stackSp.toNat ≤ x.toNat → x.toNat < ACC_MEM_LO.toNat → sC.mem x = sP.mem x) ∧
       MemStackOr sP sC (b.inDirtySlots [5]) ∧ (∀ i : Fin metas.length, b.nonDup i = true → i.val ≠ 5 →
         AccMemUnchanged sP sC (b.dataPtr i.val) (UInt64.ofNat (b.acct i).data.size)) ∧
       60000 ≤ sC.stackSp.toNat ∧ sC.stackSp.toNat ≤ ctxBuf.toNat ∧
       readPubkey sP (AccountView.keyPtr (accPtr ACC_MEM_LO (txAccSpecs c metas sg) 4)) ≠ splTokenProgId ∧
+      ((∃ j, j < (b.acct ⟨5, by omega⟩).data.size ∧ byteArrayRead (b.acct ⟨5, by omega⟩).data j ≠ 0) →
+        AccMemUnchanged sP sC (AccountView.ownerPtr (b.slotPtr 5)) 32) ∧
       twmTail (b.dataPtr 0) (b.dataPtr 1) (b.dataPtr 3) (b.dataPtr 5) seq pidPtr ixPtr after trail
         ctxBuf mktArr k sC = .ok () post := by
     split at run
@@ -904,9 +1178,12 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
         (hHdr (n := 5) (by omega) n5) top.1 hCall
       have nspl := invokeMatcher_not_spl hPol hdl hSetup.1 hSetup.2.1 hSetup.2.2.1 hSetup.2.2.2.1
         (by omega) tag hReqLenPos kLo kNw hCall
+      have ctxOwnC := fun hNz => invokeMatcher_owner_kept hPol hdl hSetup (by omega) tag hReqLenPos
+        kLo kNw hNePidP (Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
+          (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) i5Pre.2.1)) hDlenNwP (hNzLift hNz) hCall
       have hSpC := spC_st
       dsimp only [StackStep] at hSpC
-      exact ⟨_, _, _, _, _, sC, stk, acc, oth, by omega, by omega, nspl, run⟩
+      exact ⟨_, _, _, _, _, sC, stk, acc, oth, by omega, by omega, nspl, ctxOwnC, run⟩
     case' isFalse =>
       obtain ⟨_, sC, hCall, run⟩ := (bind_ok_iff ..).mp run
       have h112 : (112 : UInt64).toNat = 112 := rfl
@@ -921,9 +1198,12 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
         (hHdr (n := 5) (by omega) n5) top.1 hCall
       have nspl := invokeMatcher_not_spl hPol hdl hSetup.1 hSetup.2.1 hSetup.2.2.1 hSetup.2.2.2.1
         (by omega) tag hReqLenPos kLo kNw hCall
+      have ctxOwnC := fun hNz => invokeMatcher_owner_kept hPol hdl hSetup (by omega) tag hReqLenPos
+        kLo kNw hNePidP (Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
+          (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) i5Pre.2.1)) hDlenNwP (hNzLift hNz) hCall
       have hSpC := spC_st
       dsimp only [StackStep] at hSpC
-      exact ⟨_, _, _, _, _, sC, stk, acc, oth, by omega, by omega, nspl, run⟩
+      exact ⟨_, _, _, _, _, sC, stk, acc, oth, by omega, by omega, nspl, ctxOwnC, run⟩
   have rk {p : Ptr} (nw : p.toNat + 32 ≤ 2 ^ 64) : readPubkey s p = readPubkey b.sPre p :=
     readPubkey_eq_of_memEqRange nw fun x _ => (bm x).symm
   have rk4 {p : Ptr} (lo : ACC_MEM_LO.toNat ≤ p.toNat) (nw : p.toNat + 32 ≤ 2 ^ 64) :
@@ -984,8 +1264,19 @@ theorem twm_mid (w : TypedWorld) {hCpi : VerifyCpiHandler} {post : SvmState} (hB
       have := u64_add_toNat_noWrap (a := accPtr ACC_MEM_LO (txAccSpecs c metas sg) 5)
         (b := ABI.accIsWritableOffset) (by omega)
       omega)).trans ((bm _).symm.trans h)), acc,
-    oth, stk, ⟨spC_lo, spC_hi, by omega, by omega, by omega⟩, ⟨mc, hMc, notPid⟩, ctxKey, sz4, v5,
-    _, _, _, _, _, run⟩⟩
+    oth, stk, ⟨spC_lo, spC_hi, by omega, by omega, by omega⟩, ⟨mc, hMc, notPid⟩,
+    fun a ha => by
+      cases Option.some.inj (ha.symm.trans hMc)
+      exact own5 ▸ key4,
+    fun hNz x hx =>
+      have hxLo : STACK_MEM_HI.toNat ≤ x.toNat := by
+        have := hx.1
+        change (AccountView.ownerPtr (b.slotPtr 5)).toNat ≤ x.toNat at this
+        have hOwn40 : (AccountView.ownerPtr (b.slotPtr 5)).toNat = (b.slotPtr 5).toNat + 40 :=
+          u64_add_ofNat_toNat_noWrap (k := 40) (by omega)
+        omega
+      ((bm x).trans (agP x hxLo).symm).trans (ctxOwnC hNz x hx),
+    ctxKey, sz4, v5, _, _, _, _, _, run⟩⟩
 end Handler
 
 /-! ### Opcode 23 -/

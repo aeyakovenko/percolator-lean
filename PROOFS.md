@@ -102,7 +102,7 @@ The module graph is acyclic. The following cross-layer dependencies merit attent
 [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) so its certified Core step theorems
 supply `core_wave_handlers` directly with no `WaveHandlers` premise (`#219` Cut 2). The single entry point
 for an auditor is [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean), which imports every promise file and proves
-[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L60) (three of the model layers are
+[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L65) (three of the model layers are
 inhabited at once).
 
 ### 3.1 Layer 0 file list (`32` files)
@@ -349,7 +349,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L39), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L101), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L32) |
 | OracleAmmMatcher | [`quoteBody_risk_and_header`](Percolator/Verify/TypedOracleAmmSpecs.lean#L96), [`ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L84), [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L398) |
 | Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L23), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L29), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L709), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1264) |
-| Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L3075), [`handleInitDex_rejects_permanentDelegate`](Percolator/Verify/AbstractSimpleSpecs.lean#L3100), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L3120), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L983), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L997) |
+| Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L3075), [`handleInitDex_rejects_permanentDelegate`](Percolator/Verify/AbstractSimpleSpecs.lean#L3100), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L3120), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L991), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L1005) |
 
 **Scope notes on these specs** (carried over from before the reduction; the theorems are unchanged):
 
@@ -482,13 +482,13 @@ and are listed after the table.
 | [`Token2022SyscallGuards`](Percolator/Verify/TypedToken2022Guard.lean#L84) | `pinned` reads memory (`cpiAccountInfosValid s.mem inv`); `lengths`, `noWrap` and `budget` range over `cpiActiveInfos s.mem inv`. | These fields are the hypotheses of the forward syscall lemmas of §4.6 and restate the runtime's own checks, which now run on the deduplicated infos. |
 
 The Token-2022 vault theorems listed in §4.5 did not change. They are stated on a serialized `TxSlotBundle`, so
-[`mirrorExecTransferChecked_ext_frame`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L124) derives the slot
+[`mirrorExecTransferChecked_ext_frame`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L127) derives the slot
 match from the transaction itself: `CallerSlotCert` from `callerSlotCert_of_serialized`, moved to the CPI state by
 `CallerSlotCert.of_mem_eq` (`LeanSVM.Verify.CpiCallerTransport`).
 [`MirrorTransferPrep.activeOf`](https://github.com/aeyakovenko/lean-svm/blob/8e28b4671153fa4c92146e0437f15823cca3f435/LeanSVM/Verify/Token2022Transfer.lean#L362) shows that a writable
 staged slot stays in the callee's write windows when infos are deduplicated. The one fact threaded for this is that
 `callerSlotOrigDataLens` still equals its entry value.
-[`VaultSigner`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L115) carries it next to the privilege table, and
+[`VaultSigner`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L118) carries it next to the privilege table, and
 it holds by `rfl` at transaction entry.
 
 Internal signatures that changed for the threading, none of them a headline:
@@ -841,7 +841,7 @@ upper bound on the written bytes, not the exact field list; placement inside ser
 [`matcherCpi_three_stack`](Percolator/Verify/PromiseCoreMatcherFootprints.lean#L137)), and provides the shared
 post-prep slot bundle frame and header preservation lemma
 [`prep_slots`](Percolator/Verify/PromiseCoreMatcherFootprints.lean#L156) consumed by
-[`twm_mid`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L726).
+[`twm_mid`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L952).
 
 **Headlines (21 of 21 opcodes).** In [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean),
 [`core_handler_kept`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1157) combines all 21 `HandlerKept w o`
@@ -972,7 +972,7 @@ for the 21-opcode field frames (§6.4) and `HandlerRel` for `MktInsStepLaw` and 
 | `trade` | 10, 17 | [`refreshLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L751), [`claimResolved_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1256) | [`PromiseCoreWaveHandlersTrade`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean) |
 | `trade` | 13 | [`clearDeadLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1541) | same |
 | `trade` | 11 (`Trade`, modes 0 to 4) | [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L930) | [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) |
-| `trade` | 23 (`TradeWithMatcher`) | [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L994) | [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) |
+| `trade` | 23 (`TradeWithMatcher`) | [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L1285) | [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) |
 | `trade` | 12 (`Liquidate`, mode 0 with zero fee and mode 1 with zero or positive fee, SPL Token v1 or Token-2022) | [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1114) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) on [`PromiseCoreWaveHandlersLiqFee`](Percolator/Verify/PromiseCoreWaveHandlersLiqFee.lean) |
 | all | 21 of 21 | [`core_handler_kept`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1157), [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1161) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) |
 
@@ -996,7 +996,7 @@ How the pieces fit:
   `commitTx` for a dex, a market and two portfolio slots of any bundle
   ([`quadStep_of_slots`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L700), used by opcodes 11 and 12).
 - [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) runs the handler
-  through the matcher CPI ([`twm_mid`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L726), sharing
+  through the matcher CPI ([`twm_mid`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L952), sharing
   `prep_slots` of §6.4), keeps `TR` across the settle loop for every offered market
   ([`settle_rel`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L109),
   [`tail_rel`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L292)) and commits with
@@ -1887,9 +1887,55 @@ recipient cannot lose lamports. [`HandlerBoth.accounting`](Percolator/Verify/Pro
 backing from this frame and the types of the accounts rewritten by Core.
 [`vaultOps_accounting`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean#L407) derives native backing
 from the actual debit and credit, read back after commit. The excess of lamports over tokens
-is identical before and after each transfer. DEX initialization, liquidation, matcher trades,
-Token-2022 vault paths and external SPL transactions still require native balance accounting.
-External SPL steps must leave initialized records funded. These checks are separate from the Core custody invariant.
+is identical before and after each transfer. The remaining Core op classes and external SPL steps
+are discharged on non-native / classic-SPL paths (`#229`, `#247`) with zero post-state `NativeAccounting`,
+post-commit owner, or external SPL `token` premise (wrapped-SOL native SPL mints with `splIsNative ≠ 0`
+remain explicitly out of scope for the non-native trace, matching `SplTokenSpecs`):
+* **Op 0 (`InitDex`):** [`initDex_accounting_default`](Percolator/Verify/LedgerTraceInitDexAccounting.lean#L371)
+  and [`initDex_accounting_nonNative`](Percolator/Verify/LedgerTraceInitDexAccounting.lean#L531) discharge
+  `NativeAccounting` under `defaultCpiHandler` unconditionally for non-native mints (`slotKey ms 2 ≠ nativeMintPubkey`),
+  and for native mints when `0 < rentExemptMinBalance c.rent 165 < 2 ^ 64`.
+* **Op 12 (`Liquidate`), Op 23 (`TradeWithMatcher`), and Token-2022 vault ops:**
+  [`liquidate_accounting_classic`](Percolator/Verify/LedgerTraceOpAccounting.lean#L46) discharges Op 12 whenever
+  `byteArrayRead ix 1 ≠ 1 ∨ slotKey ms 6 = splTokenProgId`;
+  [`tradeWithMatcher_accounting`](Percolator/Verify/LedgerTraceOpAccounting.lean#L306) discharges Op 23 under
+  `CpiPolicyAgave` with zero post-commit assumption whenever pre-state `matcherCtx` (slot 5) has at least one
+  nonzero data byte (deriving `a'.owner = mc.owner ≠ splTokenProgId`, hence `¬ NativeAccount a'`);
+  [`token2022_vaultOps_accounting_of_nonNative`](Percolator/Verify/LedgerTraceOpAccounting.lean#L545) discharges all
+  7 Token-2022 `TokenOp`s under ledger-wide [`NonNativeSplLedger`](Percolator/Verify/LedgerTraceNonNative.lean#L43)
+  and `Token2022NoOwnerEscalation` with zero post-commit owner assumption (deriving `a'.owner = splToken2022ProgId`
+  from `PostGen.tok22OwnerEq`, preserving non-interference on a classic-SPL tracked DEX, whereas C13 itself tracks
+  a classic-SPL vault); and [`ledgerTrace_handler_extended`](Percolator/Verify/LedgerTraceOpAccounting.lean#L611)
+  lifts all 21 Core `LiveOp`s onto `LedgerTrace`.
+* **External SPL `TransferChecked` & non-native trace:**
+  [`external_nonNative_splTransfer_discharges_token`](Percolator/Verify/LedgerTraceNonNative.lean#L179) and
+  [`ledgerTrace_externalNonNativeSplTransfer`](Percolator/Verify/LedgerTraceNonNative.lean#L409) discharge
+  `AgaveExternalIxStep splTokenProgId`, `NativeAccounting`, and initialized-SPL lamport survival directly from
+  `SplTokenSpecs.tokenTransferChecked_ok` on non-native SPL accounts (`splIsNative = 0`).
+  [`NonNativeLedgerTrace.safety`](Percolator/Verify/LedgerTraceNonNative.lean#L498) packages non-native traces
+  from initial `LiveLedger start`, ledger-wide `NonNativeSplLedger start`, and `w.Inv start` with zero
+  `NativeAccounting` or `token` premises, paired with concrete witnesses
+  [`nonNativeLedgerTrace_concrete_witness`](Percolator/Verify/LedgerTraceNonNative.lean#L671) and
+  [`nonNativeLedgerTrace_splTransfer_concrete_witness`](Percolator/Verify/LedgerTraceSplTransferWitness.lean#L298)
+  (executing a real positive-amount `75`, 6-decimal `CPI.tokenTransferChecked` via `externalSplTransfer`,
+  updating committed balances `500 → 425` and `100 → 175`).
+* **Multi-step C13 Genesis-to-trace & C14 IM bridge:**
+  [`core_step_preserves_ledger_withCpi`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L90) upgrades C13 preservation
+  to `runCoreWithCpi` + `CpiPolicyAgave` + `Token2022NoOwnerEscalation` (covering Op 23 matcher trades);
+  [`CorePostGenesisTrace.coreDispatchRollback`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L284) lifts failing or
+  dead-opcode `runCoreWithCpi` rollbacks unconditionally with zero eligibility premises, while
+  [`CorePostGenesisTrace.coreDispatch`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L304) lifts succeeding
+  `runCoreWithCpi` transactions subject to the dispatched opcode's vault seed scope and accounting eligibility
+  (`hLiveOk`); [`coreGenesisTrace_safety`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L372) proves multi-step C13
+  safety from Genesis `InitDex` ([`CoreGenesisInit`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L154): one-time
+  non-native mint + `noPreMktPfl`, `noFreshWrt`, and post-Genesis `adminNotCore`) + initial `LedgerFunds c0`
+  (classic SPL scope, interleaving eligible Core ops, rollbacks, clock ticks, foreign `AgaveExternalIxStep` programs,
+  and non-native SPL `TransferChecked` with zero per-step reserve or post-commit owner re-assumption); and
+  [`pflTotalsExact_implies_sumOpenCachedIm_le_totalIm`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L397)
+  discharges `WithdrawCollateralIMAtCurrentMarks`'s antecedent from C14 `pflTotalsExact`.
+Wrapped-SOL native SPL external transfers, Op 12 Token-2022 mode-1 fee transfers, all-zero pre-state Op 23
+`matcherCtx` accounts, and arbitrary non-`TransferChecked` external SPL instructions still take the explicit
+`NativeAccounting` / `token` premises on raw `LedgerTrace`.
 [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92) proves a successful serialized Op 19 removes the source
 and adds its balance to the destination, even if the destination is the signing authority.
 Neither theorem establishes

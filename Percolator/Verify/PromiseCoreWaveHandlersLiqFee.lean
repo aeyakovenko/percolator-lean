@@ -627,8 +627,9 @@ theorem liq_fee_commit {hCpi : VerifyCpiHandler} {sF sC sPost : SvmState} {fee :
         have ho := ownerPtr_toNat_of_lt (a := b.slotPtr (Fin.castLE h7 i).val) (by omega)
         rw [(commitTx_writable_at_slot_some c metas signers sPost hw
           (Nat.lt_of_lt_of_le i.isLt b7.hLen) rfl (b7.hNonDup i (n7 i)) ha').2, readChainAcctFromSlot_owner]
-        exact fun e => hGuard h22 i hi ((hdrF i).2.1.trans hOwn) (Eq.trans (readPubkey_eq_of_memEqRange (by omega)
-          fun x hx => clean_region (nd7 (Fin.castLE h7 i) i.isLt) tail (tokClean i hi) x (Or.inl hx)).symm e)
+        exact fun e => w.hProgNe2022 (e.symm.trans ((readPubkey_eq_of_memEqRange (by omega)
+          fun x hx => clean_region (nd7 (Fin.castLE h7 i) i.isLt) tail (tokClean i hi) x (Or.inl hx)).trans
+            (hGuard h22 i hi ((hdrF i).2.1.trans hOwn))))
     have tokEq {R : Market → Market → Prop} (hR : ∀ M, R M M) : ∀ i : Fin 7, i = 5 ∨ i = 3 → ∀ a a',
         c.accts (b7.key i) = some a → (commitTx c metas signers sPost).accts (b7.key i) = some a' →
         IsMktAcct w.progId a → R (mktOf a) (mktOf a') := fun i hi a a' ha ha' isA => by

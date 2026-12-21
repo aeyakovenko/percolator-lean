@@ -360,7 +360,19 @@ movement and funding limits and authority keys while the market remains live.
 tracks the market ID and terms until the first retirement or deletion in the log. A reused address can have new terms.
 The SDK deletes drained writable accounts at commit. The [funding assumptions](https://github.com/aeyakovenko/lean-svm/blob/8e28b4671153fa4c92146e0437f15823cca3f435/LeanSVM/Verify/ExitViewAuto.lean)
 require nonzero starting lamports on existing writable accounts and a positive reserve on native SPL
-token accounts. The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
+token accounts. For ledger-wide non-native classic-SPL collateral mints (`NonNativeSplLedger`, `splIsNative = 0`; wSOL native-SPL mints
+explicitly out of scope), [`NonNativeLedgerTrace.safety`](Percolator/Verify/LedgerTraceNonNative.lean#L498)
+(from initial `LiveLedger`, `NonNativeSplLedger`, and `w.Inv`, witnessed on a positive-amount `externalSplTransfer` by
+[`nonNativeLedgerTrace_splTransfer_concrete_witness`](Percolator/Verify/LedgerTraceSplTransferWitness.lean#L298)),
+[`ledgerTrace_handler_extended`](Percolator/Verify/LedgerTraceOpAccounting.lean#L611) (zero post-commit owner or
+native-accounting premise; op-specific eligibility including nonzero pre-state Op 23 `matcherCtx` and Token-2022
+non-interference on a classic-SPL tracked DEX), and
+[`coreGenesisTrace_safety`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L372) discharge per-step
+`NativeAccounting` and external SPL `TransferChecked` survival from the initial funded ledger `LedgerFunds c0` plus
+the one-time Genesis `InitDex` certificate ([`CoreGenesisInit`](Percolator/Verify/CoreGenesisLedgerTrace.lean#L154):
+non-native mint plus `noPreMktPfl`, `noFreshWrt`, and post-Genesis `adminNotCore`, with zero *per-step* ownership or
+reserve premises across eligible Core ops, Op 23 matcher CPIs, unrestricted failing rollbacks, and interleaved
+foreign programs). The proof derives DEX and vault survival. [`close_reaped`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L92)
 shows that successful Op 19 deletes the source and credits its full balance to the recipient.
 [Frozen rules and authorities](Percolator/Verify/PromiseCoreConservation.lean#L208) ·
 [Market creation checks (Compiled)](Percolator/Verify/AbstractSimpleSpecs.lean#L985)
@@ -603,7 +615,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   buffer traces).
   [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1161) ·
   [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L930) ·
-  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L994) ·
+  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L1285) ·
   [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1114) ·
   [`core_compiled_trace_preserves_globalInv`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1258) ·
   [`core_compiled_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1277) ·

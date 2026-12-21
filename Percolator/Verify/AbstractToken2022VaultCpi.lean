@@ -39,6 +39,9 @@ structure PostGen {α : Type} (codec : TypedStructCodec α)
   tok22NoEsc : b.key 6 = splToken2022ProgId → Token2022RuntimeGuard pid hCpi →
     ∀ i : Fin 7, i = src ∨ i = dst → (b.acct i).owner = splToken2022ProgId →
       ∀ a', (commitTx c metas signers post).accts (b.key i) = some a' → a'.owner ≠ pid
+  tok22OwnerEq : b.key 6 = splToken2022ProgId → Token2022RuntimeGuard pid hCpi →
+    ∀ i : Fin 7, i = src ∨ i = dst → (b.acct i).owner = splToken2022ProgId →
+      ∀ a', (commitTx c metas signers post).accts (b.key i) = some a' → a'.owner = splToken2022ProgId
   others : ∀ k a, k ≠ b.key 0 → k ≠ b.key 1 → k ≠ b.key src → k ≠ b.key dst → c.accts k = some a →
     ∃ a', (commitTx c metas signers post).accts k = some a' ∧ a'.owner = a.owner ∧ a'.data = a.data
   othersNone : ∀ k, k ≠ b.key 0 → k ≠ b.key 1 → k ≠ b.key src → k ≠ b.key dst → c.accts k = none →
@@ -144,7 +147,7 @@ theorem mirrorExecTransferChecked_ext_frame
     ForeignFunds b sPost ∧
     (Token2022RuntimeGuard pid hCpi →
       ∀ j : Fin 7, j = src ∨ j = dst → accOwner s0 (b.slotPtr j.val) = splToken2022ProgId →
-        accOwner sPost (b.slotPtr j.val) ≠ pid) ∧
+        accOwner sPost (b.slotPtr j.val) = splToken2022ProgId) ∧
     (sA.callerSlotOrigDataLens = b.sPre.callerSlotOrigDataLens → accCallerSigner s0 (b.slotPtr auth.val) = false →
       signersPtr ≠ 0 ∧ ∃ sPrep : SvmState, (∀ x, ACC_MEM_LO.toNat ≤ x.toNat → sPrep.mem x = s0.mem x) ∧
         (∀ x, a.toNat ≤ x.toNat → sPrep.mem x = sA.mem x) ∧
@@ -163,7 +166,7 @@ theorem mirrorExecTransferChecked_ext_frame
     fun x hx hNot => p.keep nd pre hAbvA hPol hNe22 hx fun k hk _ => Or.inl fun hf =>
       hNot ⟨k, List.mem_cons.mpr (hk.imp (congrArg _) fun h => List.mem_singleton.mpr (congrArg _ h)), nd k, hf⟩,
     fun j hNot x hx => ?_, p.foreign nd pre hAbvA hPol hNe22,
-    fun hGuard j hj hOwn22 eqPid => ?_, fun hLens hNotSig => ?_⟩
+    fun hGuard j hj hOwn22 => ?_, fun hLens hNotSig => ?_⟩
   · obtain ⟨hLo, hHi, _, hOwn, hLam, _, hLenP, _, -⟩ := SlotPtrFacts.of b (nd j)
     rcases hx with ⟨hx1, hx2⟩ | ⟨hx1, hx2⟩
     all_goals refine p.keep nd pre hAbvA hPol hNe22 (by omega) fun k _ _ => ?_
@@ -187,9 +190,9 @@ theorem mirrorExecTransferChecked_ext_frame
       · exact ⟨p.buf + 104, List.Mem.head _⟩
       · exact ⟨p.buf + 216, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))⟩
     have kept := ((hGuard _ _ _ p.h22 p.hHandCall).metadata _ hMem).1
-    exact hNe22 (eqPid.symm.trans ((readPubkey_eq_of_memEqRange (by omega) fun y hy => by
+    exact (readPubkey_eq_of_memEqRange (by omega) fun y hy => by
       rw [p.hMemPost y, kept y hy, ite_self]
-      exact p.hPrepAbv y (Nat.le_trans (by omega) hy.1)).trans hOwn22))
+      exact p.hPrepAbv y (Nat.le_trans (by omega) hy.1)).trans hOwn22
   · have cert := CpiCallerTransport.callerSlotCert_of_serialized (m := false) b (nd auth) rfl
     have hSlot : AgaveAuto.CallerSlotConsistent p.sPrep (b.slotPtr auth.val) false :=
       cert.of_mem_eq (p.hPrepLens.trans hLens) fun x hx =>
@@ -265,7 +268,7 @@ theorem tokenTransferChecked_tok22_frame
     ForeignFunds b t ∧
     (Token2022RuntimeGuard pid hCpi →
       ∀ j : Fin 7, j = src ∨ j = dst → accOwner s0 (b.slotPtr j.val) = splToken2022ProgId →
-        accOwner t (b.slotPtr j.val) ≠ pid) := by
+        accOwner t (b.slotPtr j.val) = splToken2022ProgId) := by
   obtain ⟨a, sA, hASpEq, hALo, hAHi, hAH, hAC, hAPriv, hASp, hAbvA, hA0, hA1, hA2, hA3, hExec⟩ :=
     unsigned_prep_sA (token := (6 : Fin 7)) b hSpLo hSpHi run
   obtain ⟨hSp, hH, hC, hFr, hKeep, funds, hGuard, _⟩ := mirrorExecTransferChecked_ext_frame b nd
@@ -295,7 +298,7 @@ theorem tokenTransferCheckedSigned_tok22_frame
     ForeignFunds b t ∧
     (Token2022RuntimeGuard pid hCpi →
       ∀ j : Fin 7, j = src ∨ j = dst → accOwner s0 (b.slotPtr j.val) = splToken2022ProgId →
-        accOwner t (b.slotPtr j.val) ≠ pid) ∧
+        accOwner t (b.slotPtr j.val) = splToken2022ProgId) ∧
     (b.key auth ∉ signers →
       pdaDerive (pda3SeedsBytes tagU32 (readPubkey s0 keySeedPtr) bump)
         (pubkeyToBytes pid) = pubkeyToBytes (b.key auth)) := by
@@ -452,7 +455,7 @@ private theorem tok22_finalize {α : Type} {codec : TypedStructCodec α}
         inSpanNat (b.slotPtr j.val + ABI.accDataLenOffset) (8 + (b.acct j).data.size) x) → t.mem x = s.mem x)
     (funds : ForeignFunds b t)
     (hGuard : Token2022RuntimeGuard pid hCpi → ∀ j : Fin 7, j = src ∨ j = dst →
-      accOwner s (b.slotPtr j.val) = splToken2022ProgId → accOwner t (b.slotPtr j.val) ≠ pid)
+      accOwner s (b.slotPtr j.val) = splToken2022ProgId → accOwner t (b.slotPtr j.val) = splToken2022ProgId)
     (tail : MemStackOr t post (TxCommitFrame.dirtyData b d2)) (sub2 : ∀ n ∈ d2, n ∈ [0, 1])
     (frSlots : FrameSlots b src dst b.sPre post)
     (hd : Dex.read post (b.dataPtr 0) = du (Dex.read b.sPre (b.dataPtr 0)))
@@ -466,6 +469,21 @@ private theorem tok22_finalize {α : Type} {codec : TypedStructCodec α}
     ctx.acct.writable (ctx.funded _ ctx.acct.writable _ ctx.acct.present)
   have hdr : Dex.readBytes ((commitTx c metas signers post).acctOrEmpty (b.key 0)).data = Dex.read post (b.dataPtr 0) :=
     rbD.readStruct (svm_codec Dex) ctx.dex.fits
+  have hOwnerEq : Token2022RuntimeGuard pid hCpi →
+      ∀ i : Fin 7, i = src ∨ i = dst → (b.acct i).owner = splToken2022ProgId →
+        ∀ a', (commitTx c metas signers post).accts (b.key i) = some a' → a'.owner = splToken2022ProgId := by
+    intro hGuard' i hi hOwn22 a' ha'
+    rcases hw : metaIsWritable metas (b.key i) with _ | _
+    · rw [commitTx_readOnly_eq c metas signers post hw] at ha'
+      exact AgaveAuto.acctOrEmpty_eq_of_lookup ha' ▸ hOwn22
+    · rw [(commitTx_writable_at_slot_some c metas signers post hw
+        (Nat.lt_of_lt_of_le i.isLt b.hLen) rfl (b.hNonDup i (ctx.nd i)) ha').2, readChainAcctFromSlot_owner]
+      obtain ⟨_, hHi, _, hOwn, -⟩ := SlotPtrFacts.of b (ctx.nd i)
+      have : accOwner post (b.slotPtr i.val) = accOwner t (b.slotPtr i.val) := readPubkey_eq_of_memEqRange (by omega)
+        fun x hx => dirty01_preserves_tokSlot b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) tail sub2 x (Or.inl hx)
+      change accOwner post (b.slotPtr i.val) = splToken2022ProgId
+      rw [this]
+      exact hGuard hGuard' i hi (by rwa [accOwner_eq_of_dirty01 b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) pre sub1])
   refine ⟨⟨Or.inr ctx.tok22, frSlots, hd, ha,
     ⟨_, rbD.lookup, rbD.owner_eq, rbD.data_size_eq, hdr.trans (hd.trans (congrArg du dp.symm))⟩,
     fun h => ⟨_, rbD.lookup, rbD.owner_eq, rbD.data_size_eq, hdr ▸ (hd ▸ preserve) (dp ▸ h)⟩,
@@ -476,21 +494,11 @@ private theorem tok22_finalize {α : Type} {codec : TypedStructCodec α}
       (dirty01_preserves_tokSlot b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) tail sub2 x hx).trans
         ((hKeep i (by rwa [accOwner_eq_of_dirty01 b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) pre sub1]) x hx).trans
           (dirty01_preserves_tokSlot b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) pre sub1 x hx)),
-    fun _ hGuard' i hi hOwn22 a' ha' => ?_,
+    fun _ hGuard' i hi hOwn22 a' ha' eqPid => ctx.ne22 (eqPid.symm.trans (hOwnerEq hGuard' i hi hOwn22 a' ha')),
+    fun _ => hOwnerEq,
     fun k old h0 h1 hs hd hk => ⟨old, (other_slots b ctx.funded frSlots h0 h1 hs hd).1 old hk, rfl, rfl⟩,
     fun k h0 h1 hs ht => (other_slots b ctx.funded frSlots h0 h1 hs ht).2⟩,
     fun hSpl => absurd (hSpl.symm.trans ctx.tok22) (by decide)⟩
-  rcases hw : metaIsWritable metas (b.key i) with _ | _
-  · rw [commitTx_readOnly_eq c metas signers post hw] at ha'
-    exact fun eqPid => ctx.ne22 (eqPid.symm.trans (AgaveAuto.acctOrEmpty_eq_of_lookup ha' ▸ hOwn22))
-  · rw [(commitTx_writable_at_slot_some c metas signers post hw
-      (Nat.lt_of_lt_of_le i.isLt b.hLen) rfl (b.hNonDup i (ctx.nd i)) ha').2, readChainAcctFromSlot_owner]
-    obtain ⟨_, hHi, _, hOwn, -⟩ := SlotPtrFacts.of b (ctx.nd i)
-    have : accOwner post (b.slotPtr i.val) = accOwner t (b.slotPtr i.val) := readPubkey_eq_of_memEqRange (by omega)
-      fun x hx => dirty01_preserves_tokSlot b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) tail sub2 x (Or.inl hx)
-    change accOwner post (b.slotPtr i.val) ≠ pid
-    rw [this]
-    exact hGuard hGuard' i hi (by rwa [accOwner_eq_of_dirty01 b ctx.nd (hi.elim (· ▸ hsN) (· ▸ hdN)) pre sub1])
 private theorem signedWithdraw_tok22_core {α : Type} {codec : TypedStructCodec α} {sl : TransferSlots}
     {b : Slots c metas signers ix pid} (ctx : Tok22Ctx codec b) (hPol : CpiPolicyAgave pid hCpi)
     {s2 post : SvmState} {amount : UInt64} {du : Dex → Dex} {au : α → α}
