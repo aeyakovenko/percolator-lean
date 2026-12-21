@@ -639,20 +639,6 @@ theorem payout_splDyn2022_selfAuth_iff {c : Chain} {ms : List TxAccMeta} {sg : L
   payout_splDyn2022_prefix_iff op authOff stateBucketOff dexBucketOff allowZeroAll allowKyc isReward
     hAuthFit hStFit hDexBFit hRouteOp hLen (StrictInput.Prefix.ofLocal 7 S) hPos hOp hPda hChain
 
-=======
-theorem payoutV1Pre_to_splChainPre {x : Query.Inputs VaultSlot} {v : PayoutRead} {pid : Pubkey}
-    (h : PayoutV1Pre x v pid) : SplChainPreV1SelfAuth payoutSplCall x v pid :=
-  { tokKey := h.tokKey, srcOwn := h.srcOwn, dstOwn := h.dstOwn, mintOwn := h.mintOwn
-    srcSz := h.srcSz, dstSz := h.dstSz, mintSz := h.mintSz
-    mintInit := h.mintInit, mintDec := h.mintDec
-    srcState := h.srcState, dstState := h.dstState
-    srcNotNative := h.srcNotNative, dstNotNative := h.dstNotNative
-    srcMint := h.srcMint, dstMint := h.dstMint
-    srcSelfAuth := h.srcSelfAuth, srcNotDelAuth := h.srcNotDelAuth
-    srcNonExec := h.srcNonExec, dstNonExec := h.dstNonExec
-    pdaOk := h.pdaOk }
-
->>>>>>> 98e070a4 ([generic-restore B1] Add ExitStepIff generic theorem and Core Ops 9/21/25 instances (#330))
 private theorem commitStep_default_eq_runCore (c : Chain) (pid : Pubkey) (ms : List TxAccMeta)
     (sg : List Pubkey) (ix : ByteArray) :
     (commitStep c ⟨pid, ms, sg⟩
@@ -696,7 +682,6 @@ theorem claimReward_splV1_iff :
   simpa only [coreOk, serializeTxWithCpi_default, commitStep_default_eq_runCore] using
     payout_splV1_selfAuth_iff IxOp.claimReward Market.rewardRecipientOff Market.rewardAccruedOff
       Dex.totalRewardsOff true true (by decide) (by decide) (by decide) (fun _ => rfl)
-<<<<<<< HEAD
       hLen S hPos hOp (Or.inl rfl) hPda hPre
 
 /-- Op 9 (`WithdrawInsurance`): exact dynamic SPL v1 ∨ Token-2022 165B / 170B `ImmutableOwner` ATA

@@ -244,7 +244,7 @@ theorem payout_exitStep_v1 (op : UInt8) (authOff stateBucketOff dexBucketOff : U
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs isReward x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs isReward x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutV1Pre (vaultInputs isReward x) v x.pid))
+          SplChainPreV1SelfAuth payoutSplCall (vaultInputs isReward x) v x.pid))
       (fun x _ => (h.eval (vaultInputs isReward x) 0).isOk = true)
       (some (payoutEffSpec .classic authOff stateBucketOff dexBucketOff allowZeroAll isReward pda))
       (fun x s c => (h.splModel payoutSplCall (vaultInputs isReward x) 0 c.acctOrEmpty).commit s c) := by
@@ -257,7 +257,7 @@ theorem payout_exitStep_v1 (op : UInt8) (authOff stateBucketOff dexBucketOff : U
     have hIff := payout_splV1_prefix_iff op authOff stateBucketOff dexBucketOff allowZeroAll isReward
       hAuthFit hStFit hDexBFit hRouteOp S.lenLe S.toStrict hPos hOp (Or.inl rfl)
       (fun a k hk => hPda a k (hXv ▸ hk))
-      (fun v res fs₁ fs₂ hEv => payoutV1Pre_to_splChainPre (hXv.symm ▸ hPre v res fs₁ fs₂ (hXv ▸ hEv)))
+      (fun v res fs₁ fs₂ hEv => hXv.symm ▸ hPre v res fs₁ fs₂ (hXv ▸ hEv))
     have hPred := splModelPred_iff_payoutPre .classic authOff stateBucketOff dexBucketOff
       allowZeroAll isReward c pid ms sg ix S.lenLe pda
     have hPred' : SplModelPred (payoutV1Handler authOff stateBucketOff dexBucketOff allowZeroAll)
@@ -288,7 +288,7 @@ theorem payout_exitStep_dyn2022 (op : UInt8) (authOff stateBucketOff dexBucketOf
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs isReward x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs isReward x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutDynPre allowKyc (vaultInputs isReward x) v x.pid))
+          SplChainPreDynSelfAuth payoutSplCall allowKyc (vaultInputs isReward x) v x.pid))
       (fun x _ => (h.eval (vaultInputs isReward x) 0).isOk = true)
       (some (payoutEffSpec .token2022 authOff stateBucketOff dexBucketOff allowZeroAll isReward pda))
       (fun x s c => (h.model (vaultInputs isReward x) 0 c.acctOrEmpty).commit s c) := by
@@ -301,7 +301,7 @@ theorem payout_exitStep_dyn2022 (op : UInt8) (authOff stateBucketOff dexBucketOf
     have hIff := payout_splDyn2022_prefix_iff op authOff stateBucketOff dexBucketOff
       allowZeroAll allowKyc isReward hAuthFit hStFit hDexBFit hRouteOp S.lenLe S.toStrict hPos hOp
       (fun a k hk => hPda a k (hXv ▸ hk))
-      (fun v res fs₁ fs₂ hEv => payoutDynPre_to_splChainPre (hXv.symm ▸ hPre v res fs₁ fs₂ (hXv ▸ hEv)))
+      (fun v res fs₁ fs₂ hEv => hXv.symm ▸ hPre v res fs₁ fs₂ (hXv ▸ hEv))
     have hPred := splModelPred_iff_payoutPre .token2022 authOff stateBucketOff dexBucketOff
       allowZeroAll isReward c pid ms sg ix S.lenLe pda
     have hEvalEq : (payoutEffHandler authOff stateBucketOff dexBucketOff allowZeroAll allowKyc).eval
@@ -334,7 +334,7 @@ theorem withdrawInsurance_exitStep_v1 (pda : Pubkey → Pubkey → Prop) :
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutV1Pre (vaultInputs false x) v x.pid))
+          SplChainPreV1SelfAuth payoutSplCall (vaultInputs false x) v x.pid))
       (fun x _ => (h.eval (vaultInputs false x) 0).isOk = true)
       (some (payoutEffSpec .classic Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false false pda))
       (fun x s c => (h.splModel payoutSplCall (vaultInputs false x) 0 c.acctOrEmpty).commit s c) :=
@@ -348,7 +348,7 @@ theorem withdrawBuffer_exitStep_v1 (pda : Pubkey → Pubkey → Prop) :
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutV1Pre (vaultInputs false x) v x.pid))
+          SplChainPreV1SelfAuth payoutSplCall (vaultInputs false x) v x.pid))
       (fun x _ => (h.eval (vaultInputs false x) 0).isOk = true)
       (some (payoutEffSpec .classic Market.bufferAuthOff Market.bufferOff Dex.totalBufferOff false false pda))
       (fun x s c => (h.splModel payoutSplCall (vaultInputs false x) 0 c.acctOrEmpty).commit s c) :=
@@ -362,7 +362,7 @@ theorem claimReward_exitStep_v1 (pda : Pubkey → Pubkey → Prop) :
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs true x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs true x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutV1Pre (vaultInputs true x) v x.pid))
+          SplChainPreV1SelfAuth payoutSplCall (vaultInputs true x) v x.pid))
       (fun x _ => (h.eval (vaultInputs true x) 0).isOk = true)
       (some (payoutEffSpec .classic Market.rewardRecipientOff Market.rewardAccruedOff
         Dex.totalRewardsOff true true pda))
@@ -377,7 +377,7 @@ theorem withdrawInsurance_exitStep_dyn2022 (allowKyc : Bool) (pda : Pubkey → P
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutDynPre allowKyc (vaultInputs false x) v x.pid))
+          SplChainPreDynSelfAuth payoutSplCall allowKyc (vaultInputs false x) v x.pid))
       (fun x _ => (h.eval (vaultInputs false x) 0).isOk = true)
       (some (payoutEffSpec .token2022 Market.insuranceAuthOff Market.insuranceOff
         Dex.totalInsuranceOff false false pda))
@@ -392,7 +392,7 @@ theorem withdrawBuffer_exitStep_dyn2022 (allowKyc : Bool) (pda : Pubkey → Pubk
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutDynPre allowKyc (vaultInputs false x) v x.pid))
+          SplChainPreDynSelfAuth payoutSplCall allowKyc (vaultInputs false x) v x.pid))
       (fun x _ => (h.eval (vaultInputs false x) 0).isOk = true)
       (some (payoutEffSpec .token2022 Market.bufferAuthOff Market.bufferOff
         Dex.totalBufferOff false false pda))
@@ -407,7 +407,7 @@ theorem claimReward_exitStep_dyn2022 (allowKyc : Bool) (pda : Pubkey → Pubkey 
       (fun x _ =>
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs true x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, h.eval (vaultInputs true x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutDynPre allowKyc (vaultInputs true x) v x.pid))
+          SplChainPreDynSelfAuth payoutSplCall allowKyc (vaultInputs true x) v x.pid))
       (fun x _ => (h.eval (vaultInputs true x) 0).isOk = true)
       (some (payoutEffSpec .token2022 Market.rewardRecipientOff Market.rewardAccruedOff
         Dex.totalRewardsOff true true pda))
@@ -425,7 +425,7 @@ private theorem payoutSplV1Iff_of_exitStep (op : UInt8)
         (fun x _ =>
           (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs isReward x) a x.pid k → pda x.pid k) ∧
           (∀ v res fs₁ fs₂, h.eval (vaultInputs isReward x) 0 = .ok (v, res, fs₁, fs₂) →
-            PayoutV1Pre (vaultInputs isReward x) v x.pid))
+            SplChainPreV1SelfAuth payoutSplCall (vaultInputs isReward x) v x.pid))
         (fun x _ => (h.eval (vaultInputs isReward x) 0).isOk = true)
         (some (payoutEffSpec .classic authOff stateBucketOff dexBucketOff allowZeroAll isReward pda))
         (fun x s c => (h.splModel payoutSplCall (vaultInputs isReward x) 0 c.acctOrEmpty).commit s c)) :
@@ -484,7 +484,7 @@ private theorem payoutSplDyn2022Iff_of_exitStep (op : UInt8)
         (fun x _ =>
           (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs isReward x) a x.pid k → pda x.pid k) ∧
           (∀ v res fs₁ fs₂, h.eval (vaultInputs isReward x) 0 = .ok (v, res, fs₁, fs₂) →
-            PayoutDynPre allowKyc (vaultInputs isReward x) v x.pid))
+            SplChainPreDynSelfAuth payoutSplCall allowKyc (vaultInputs isReward x) v x.pid))
         (fun x _ => (h.eval (vaultInputs isReward x) 0).isOk = true)
         (some (payoutEffSpec .token2022 authOff stateBucketOff dexBucketOff allowZeroAll isReward pda))
         (fun x s c => (h.model (vaultInputs isReward x) 0 c.acctOrEmpty).commit s c)) :
@@ -541,7 +541,7 @@ theorem withdrawInsurance_exitStep_toStage
         let hv := payoutV1Handler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, hv.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutV1Pre (vaultInputs false x) v x.pid) ∧
+          SplChainPreV1SelfAuth payoutSplCall (vaultInputs false x) v x.pid) ∧
         (hv.eval (vaultInputs false x) 0).isOk = true ∧
         SplPre (some (payoutEffSpec .classic Market.insuranceAuthOff Market.insuranceOff
           Dex.totalInsuranceOff false false pda)) x c)
@@ -615,7 +615,7 @@ private theorem withdrawIns_eff_delta {c : Chain} {pid dexKey vaultKey : Pubkey}
       (payoutV1Handler Market.insuranceAuthOff Market.insuranceOff Dex.totalInsuranceOff false).eval
         (vaultInputs false (Query.inputs c ms sg ix pid (prefixIndex 7 S.lenLe))) 0 =
         .ok (v, res, fs₁, fs₂) →
-      PayoutV1Pre (vaultInputs false (Query.inputs c ms sg ix pid (prefixIndex 7 S.lenLe))) v pid)
+      SplChainPreV1SelfAuth payoutSplCall (vaultInputs false (Query.inputs c ms sg ix pid (prefixIndex 7 S.lenLe))) v pid)
     (hEn : ((payoutV1Handler Market.insuranceAuthOff Market.insuranceOff
         Dex.totalInsuranceOff false).eval (vaultInputs false
           (Query.inputs c ms sg ix pid (prefixIndex 7 S.lenLe))) 0).isOk = true)
@@ -716,7 +716,8 @@ private theorem withdrawIns_eff_delta {c : Chain} {pid dexKey vaultKey : Pubkey}
     have hDb1Tok : db1 (xv.key .tok) = c.acctOrEmpty (xv.key .tok) :=
       hDb1Of (xv.key .tok) (hInj 3 1 (by decide)) (hInj 3 0 (by decide))
     have hFitV : 72 ≤ (db1 (xv.key .vault)).data.size := by
-      rw [hKeyVault, hDb1Vault, ← hVaultAcct, hV1.srcSz]
+      have hSzV : (xv.acct .vault).data.size = 165 := hV1.srcSz
+      rw [hKeyVault, hDb1Vault, ← hVaultAcct, hSzV]
       decide
     have hFitT : 72 ≤ (db1 (xv.key .tok)).data.size := by
       have hSz : (c.acctOrEmpty (xv.key .tok)).data.size = 165 := hV1.dstSz
@@ -763,7 +764,7 @@ theorem withdrawInsurance_solventVC (pda : Pubkey → Pubkey → Prop) (dexKey v
         (c.acctOrEmpty dexKey).lamports ≠ 0 ∧ (c.acctOrEmpty vaultKey).lamports ≠ 0 ∧
         (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
         (∀ v res fs₁ fs₂, hv.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-          PayoutV1Pre (vaultInputs false x) v x.pid)) ∨
+          SplChainPreV1SelfAuth payoutSplCall (vaultInputs false x) v x.pid)) ∨
       DupViolates (fun _ : Fin 7 => .distinct) ms) :
     (dexLiabilityLedger dexKey).Solvent vaultKey ((coreDispatch .classic).run c pid ms sg ix).accts :=
   hPreOrFail.elim
@@ -788,7 +789,7 @@ theorem withdrawInsurance_solvent_targetStep (pda : Pubkey → Pubkey → Prop) 
       (c.acctOrEmpty dexKey).lamports ≠ 0 ∧ (c.acctOrEmpty vaultKey).lamports ≠ 0 ∧
       (∀ a k, payoutSplCall.auth.pdaPred (vaultInputs false x) a x.pid k → pda x.pid k) ∧
       (∀ v res fs₁ fs₂, hv.eval (vaultInputs false x) 0 = .ok (v, res, fs₁, fs₂) →
-        PayoutV1Pre (vaultInputs false x) v x.pid)) :
+        SplChainPreV1SelfAuth payoutSplCall (vaultInputs false x) v x.pid)) :
     (dexLiabilityLedger dexKey).Solvent vaultKey (commitTx c ms sg sPost).accts :=
   ((withdrawInsurance_exitStep_v1 pda).solvent_targetStep (fun _ => trivial) rfl
     (dexLiabilityLedger dexKey) vaultKey hSolv hB hLen hPos hOp hOk fun S =>
