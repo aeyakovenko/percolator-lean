@@ -1,4 +1,4 @@
-import Percolator.Incentives.Proofs.IncentivesPdaBind
+import Percolator.Incentives.Proofs.IncentivesAdmin
 import Percolator.Incentives.Abi.Incentives
 
 /-!
@@ -9,28 +9,34 @@ Live-chain universal `GlobalIssuanceCap` proof and concrete 2-target live-chain 
 -/
 namespace Percolator.Incentives.Proofs
 
-open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.IncentivesModule
 open Percolator.Incentives.Audit Percolator.Incentives.Abi
 open Percolator.Verify.AbstractIncentivesSpecs
 
-private theorem sum_map_eq_of_mem {α : Type} (xs : List α) (f g : α → Nat)
-    (h : ∀ x ∈ xs, f x = g x) : (xs.map f).sum = (xs.map g).sum := by
-  induction xs with
-  | nil => rfl
-  | cons a tl ih =>
-    simp only [List.map_cons, List.sum_cons]
-    rw [h a List.mem_cons_self, ih (fun x hx => h x (List.mem_cons_of_mem a hx))]
-
 theorem globalIssuanceCap_proved : GlobalIssuanceCap := by
-  intro c cfgKey epoch pools cfg hSum hResLe base bps hBps budget hPools
-  have hBps10 : bps.toNat ≤ 10_000 := hBps
+  intro c pid cfgKey epoch pools cfg base bps budget _ _ _ hSum hResLe hPools
   have hBaseLe : base ≤ cfg.terminalEpochMint.toNat := Nat.min_le_left _ _
-  have hBudLe : budget ≤ base := Kit.mul_bps_div_le hBps10
   have hRes10 : (pools.map fun tp => tgtBound (tgtOf c tp.1)).sum ≤ 10_000 := Nat.le_trans hSum hResLe
   let targets := pools.map fun tp => tgtOf c tp.1
   have hTgtSum : (targets.map tgtBound).sum ≤ 10_000 := by
     simpa only [targets, List.map_map, Function.comp_def] using hRes10
+  have hCapBndSum : (pools.map fun tp => base * tgtBound (tgtOf c tp.1) / 10_000).sum ≤ base := by
+    have h1 := incentives_global_epoch_cap_conserved cfg.initEpochMint.toNat cfg.rampStep.toNat
+      cfg.terminalEpochMint.toNat 10_000 epoch.toNat (targets.map tgtBound) hTgtSum (Nat.le_refl _)
+    have hBudBase : base * 10_000 / 10_000 = base := Nat.mul_div_cancel base (by decide)
+    simpa [targets, List.map_map, Function.comp_def, targetEpochCapNat, effectiveEpochMintNat,
+      baseEpochMintNat, incBaseMint, base, hBudBase] using h1.1
+  have hCapLeBase : (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ base :=
+    Nat.le_trans (Kit.sum_map_le pools fun tp htp => (hPools tp htp).2.2.2.2.2.2.2.2.2.2.1) hCapBndSum
+  have hMintLeCap : (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤
+      (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum :=
+    Kit.sum_map_le pools fun tp htp => (hPools tp htp).2.2.2.2.2.2.2.2.2.2.2
+  have hMintLeBase : (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ base :=
+    Nat.le_trans hMintLeCap hCapLeBase
+  refine ⟨hCapLeBase, hBaseLe, hMintLeBase, Nat.le_trans hMintLeBase hBaseLe, fun hBps hSnap => ?_⟩
+  have hBps10 : bps.toNat ≤ 10_000 := hBps
+  have hBudLe : budget ≤ base := Kit.mul_bps_div_le hBps10
   have hEffLe : (targets.map fun t =>
       (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat).sum ≤ 10_000 :=
     Nat.le_trans (incentives_effective_weights_le_reserve targets epoch) hTgtSum
@@ -43,20 +49,9 @@ theorem globalIssuanceCap_proved : GlobalIssuanceCap := by
       hEffLe hBps10
     simpa [targets, List.map_map, Function.comp_def, targetEpochCapNat, effectiveEpochMintNat,
       baseEpochMintNat, incBaseMint, budget, base] using h1.1
-  have hCapEq : (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum =
-      (pools.map fun tp =>
-        budget * (effValue (tgtOf c tp.1).activeWeight (tgtOf c tp.1).pendingWeight
-          (tgtOf c tp.1).pendingActivateEpoch epoch).toNat / 10_000).sum :=
-    sum_map_eq_of_mem pools _ _ fun tp htp => (hPools tp htp).2.2.2.2.1
-  have hCapSum : (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ budget :=
-    hCapEq ▸ hCapFormulaSum
-  have hMintLeCap : (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤
-      (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum :=
-    Kit.sum_map_le pools fun tp htp => (hPools tp htp).2.2.2.2.2
-  have hMintLeBud : (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ budget :=
-    Nat.le_trans hMintLeCap hCapSum
-  exact ⟨hCapSum, hBudLe, hBaseLe, hMintLeBud,
-    Nat.le_trans hMintLeBud (Nat.le_trans hBudLe hBaseLe)⟩
+  have hCapLeBud : (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ budget :=
+    Nat.le_trans (Kit.sum_map_le pools hSnap) hCapFormulaSum
+  exact ⟨hCapLeBud, hBudLe, Nat.le_trans hMintLeCap hCapLeBud⟩
 
 /-! ### Live 2-Target Chain Fixture & Non-Vacuity Witness (`GlobalIssuanceCapNV`) -/
 
@@ -125,15 +120,93 @@ theorem globalIssuanceCap_nv_proved : GlobalIssuanceCapNV := by
   rcases htp with rfl | rfl
   · have hTk : (tgtOf cLiveCap incTargetKey).targetKey = incVaultKey := by decide +kernel
     refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
       hTk ▸ isCanonicalIncPda_of_tryFind liveCap_pda_t1,
       isCanonicalIncPda_of_tryFind liveCap_pda_p1,
-      by decide +kernel, by decide +kernel⟩
+      by decide +kernel, by decide +kernel, by decide +kernel⟩
   · have hTk : (tgtOf cLiveCap incTargetKey2).targetKey = incVaultKey2 := by decide +kernel
     refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-      by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
       hTk ▸ isCanonicalIncPda_of_tryFind liveCap_pda_t2,
       isCanonicalIncPda_of_tryFind liveCap_pda_p2,
-      by decide +kernel, by decide +kernel⟩
+      by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+/-! ### Dedicated Op 4 Kind-0 (`AddTarget`) Non-Vacuity Witness -/
+
+private def cOp4Kind0 : Chain := WitnessAuto.mkChain 105
+  [ cfgStd, mkGovPropAcct 1 0 0 9 3_000 105,
+    mkFreshAcct incAppliedKey incPid AppliedProposal.size.toNat,
+    mkFreshAcct incTargetKey incPid IncentiveTarget.size.toNat ]
+
+private theorem op4_kind0_of_ok {c : Chain} {pid cfg prop applied target : Pubkey}
+    (hS : LocalTxSetup c [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩] [] ⟨#[4]⟩ pid)
+    (hLive : IncLive c [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩])
+    (hK0 : (propOf c prop).actionKind = 0)
+    (hRun : (match Percolator.IncentivesModule.dispatch ACC_MEM_LO
+        (serializeTx c [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩] [] ⟨#[4]⟩ pid) with
+      | .ok () post =>
+        ((commitTx c [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩] [] post).accts applied).isSome &&
+        ((commitTx c [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩] [] post).accts target).isSome
+      | .err _ _ => false) = true) :
+    Op4ApplyGovProposalKind0NV := by
+  let ms : List TxAccMeta := [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩]
+  have hOkPair : incOk c pid ms [] ⟨#[4]⟩ = true ∧
+      (((runInc c pid ms [] ⟨#[4]⟩).accts applied).isSome &&
+       ((runInc c pid ms [] ⟨#[4]⟩).accts target).isSome) = true := by
+    unfold incOk runInc executeChainTxn
+    dsimp only
+    cases hd : Percolator.IncentivesModule.dispatch ACC_MEM_LO (serializeTx c ms [] ⟨#[4]⟩ pid) with
+    | err _ _ => simp [ms, hd] at hRun
+    | ok u post =>
+      cases u
+      simp only [ms, hd] at hRun
+      exact ⟨rfl, hRun⟩
+  have hSpec := op4_applyGovProposal_proved.1 c pid ⟨cfg, true⟩ ⟨prop, false⟩
+    ⟨applied, true⟩ ⟨target, true⟩ [] [] ⟨#[4]⟩ hS hLive (by decide) rfl hOkPair.1
+  obtain ⟨_, _, _, _, _, hDel, _, _, _, _, hAppPda, hApp1, _, _, _, _, hK0Fn, _, _, _⟩ := hSpec
+  obtain ⟨hTgtPda, hTgtCfg, hTgtTk, hTgtRP, _, hTgtPW, hTgtAct, _⟩ := hK0Fn hK0
+  have hCheck := hOkPair.2
+  cases ha : (runInc c pid ms [] ⟨#[4]⟩).accts applied with
+  | none => simp [ha] at hCheck
+  | some a' =>
+    cases ht : (runInc c pid ms [] ⟨#[4]⟩).accts target with
+    | none => simp [ha, ht] at hCheck
+    | some t' =>
+      have hAppEq : appOf (runInc c pid ms [] ⟨#[4]⟩) applied = AppliedProposal.readBytes a'.data := by
+        simp [appOf, Chain.acctOrEmpty, ha]
+      have hTgtEq : tgtOf (runInc c pid ms [] ⟨#[4]⟩) target = IncentiveTarget.readBytes t'.data := by
+        simp [tgtOf, Chain.acctOrEmpty, ht]
+      have hActPos : 0 < (IncentiveTarget.readBytes t'.data).pendingActivateEpoch.toNat := by
+        have hA : (tgtOf (runInc c pid ms [] ⟨#[4]⟩) target).pendingActivateEpoch.toNat =
+            (c.slot.toNat - (cfgOf c cfg).genesisSlot.toNat) / (cfgOf c cfg).epochLenSlots.toNat +
+            (cfgOf c cfg).activationDelayEpochs.toNat := hTgtAct
+        have hD : 1 ≤ (cfgOf c cfg).activationDelayEpochs.toNat := hDel
+        rw [← hTgtEq, hA]
+        exact Nat.add_pos_right _ (Nat.lt_of_lt_of_le Nat.zero_lt_one hD)
+      exact ⟨c, pid, cfg, prop, applied, target, a', t', hS, hLive, hK0, hOkPair.1, ha, ht,
+        hAppEq ▸ hApp1, hAppPda, hTgtPda, hTgtEq ▸ hTgtCfg, hTgtEq ▸ hTgtTk,
+        hTgtEq ▸ hTgtRP, hTgtEq ▸ hTgtPW, hActPos⟩
+
+private theorem live_of_list (slot : UInt64) (accts : List ChainAcct) (ms : List TxAccMeta)
+    (hPos : ∀ a ∈ accts, a.lamports ≠ 0) :
+    IncLive (WitnessAuto.mkChain slot accts) ms := by
+  intro k _ a ha
+  unfold WitnessAuto.mkChain at ha
+  induction accts with
+  | nil => simp at ha
+  | cons hd tl ih =>
+    simp only [List.find?_cons] at ha
+    split at ha
+    · cases ha
+      exact hPos a List.mem_cons_self
+    · exact ih (fun x hx => hPos x (List.mem_cons_of_mem hd hx)) ha
+
+theorem op4_kind0_nv_proved : Op4ApplyGovProposalKind0NV :=
+  op4_kind0_of_ok (c := cOp4Kind0) (pid := incPid) (cfg := incCfgKey) (prop := incPropKey)
+    (applied := incAppliedKey) (target := incTargetKey)
+    ⟨by decide +kernel, by decide, by decide, by decide⟩
+    (live_of_list _ _ _ (by decide))
+    (by decide +kernel)
+    (by decide +kernel)
 
 end Percolator.Incentives.Proofs

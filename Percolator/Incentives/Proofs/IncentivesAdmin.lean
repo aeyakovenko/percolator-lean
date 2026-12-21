@@ -765,10 +765,18 @@ theorem op1_initEpochPool_proved : Op1InitEpochPool := by
     rw [runInc_of_ok hDisp, hPoolPost]
     dsimp only [PoolOpened] at hPO hPOData
     rw [hIx1, hCfgPre, hTgtPre] at hPO hPOData
+    have hCapBnd : (EpochPool.read post
+        (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2))).epochMintCap.toNat ≤
+        incBaseMint (cfgOf c cfg.key).initEpochMint.toNat (cfgOf c cfg.key).rampStep.toNat
+          (cfgOf c cfg.key).terminalEpochMint.toNat (byteArrayReadU64 ix 1).toNat *
+          tgtBound (tgtOf c target.key) / 10_000 := by
+      rw [hPOData.2.1]
+      exact Nat.div_le_div_right (Nat.mul_le_mul (Kit.mul_bps_div_le hPO.1)
+        (incentives_effective_weight_le_reservation _ _ _ _))
     refine ⟨hPO.1, hPO.2.1, hEL, hGen,
       incentives_effective_weight_le_reservation _ _ _ _, hTgtCfg, hPoolPda, hEpEq, hPost1'.2,
       hPoolCfg, hPoolEp, hPOData.1, hPoolTgt,
-      hPOData.2.1, hPOData.2.2.1,
+      hPOData.2.1, hCapBnd, hPOData.2.2.1,
       fun k hk => commitTx_frame_full (DirtyKeys := fun k => k = pool.key) S.bounds hLive hMem.1 hk⟩
   · intro c pid cfg target pool rest sg ix ms S hLen hTag c0 hBad
     apply incRejects_of_not_ok

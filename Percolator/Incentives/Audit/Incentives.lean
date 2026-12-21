@@ -98,7 +98,8 @@ def Op1InitEpochPool : Prop :=
     epoch.toNat = (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat ∧
     p'.magic = INC_POOL_MAGIC ∧ p'.cfg = cfg.key ∧ p'.epoch = epoch ∧
     p'.totalMinted = 0 ∧ p'.target = target.key ∧
-    p'.epochMintCap.toNat = base * bps.toNat / 10_000 * w.toNat / 10_000 ∧ p'.epochMintCap.toNat ≤ base ∧
+    p'.epochMintCap.toNat = base * bps.toNat / 10_000 * w.toNat / 10_000 ∧
+    p'.epochMintCap.toNat ≤ base * tgtBound t0 / 10_000 ∧ p'.epochMintCap.toNat ≤ base ∧
     (∀ k, k ≠ pool.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
   (∀ c pid cfg target pool rest sg ix,
     let ms := cfg :: target :: pool :: rest
@@ -257,32 +258,49 @@ def Op8VetoPendingActivation : Prop :=
       c0.pendingMintActivateEpoch.toNat ≤ (c.slot.toNat - c0.genesisSlot.toNat) / c0.epochLenSlots.toNat)) →
     incRejects c pid ms sg ix)
 
-/-- Global epoch issuance cap over live chain pools of one `(cfgKey, epoch)`: whenever live
-    `(targetKey, poolKey)` pairs on `c` satisfy `t.cfg = cfgKey`, `p.cfg = cfgKey`, `p.epoch = epoch`,
-    `p.target = tp.1`, Op 1's per-target cap formula, and Op 3's `p.totalMinted ≤ p.epochMintCap`,
-    with `Σ tgtBound ≤ cfg.weightReserve ≤ BPS_DEN` (established by Op 0 and conserved by Ops 4 & 8)
-    and `bps ≤ BPS_DEN`, aggregate caps and minted totals are bounded by `budget ≤ base ≤ terminalEpochMint`. -/
+/-- Global epoch issuance cap over live chain accounts of one `(cfgKey, epoch)`:
+    whenever `cfg` and distinct target/pool pairs `pools` live on `c` owned by `pid` at their
+    canonical `["inct"]`/`["incp"]` PDAs with `t.cfg = cfgKey`, `p.cfg = cfgKey`, `p.epoch = epoch`,
+    `p.target = tp.1`, lifecycle cap bound `p.epochMintCap ≤ base * tgtBound t / 10_000` (established
+    by Op 1 and preserved across subsequent Op 4 `bps` governance changes), `p.totalMinted ≤ p.epochMintCap`
+    (maintained by Op 3), and `Σ tgtBound ≤ cfg.weightReserve ≤ BPS_DEN` (established by Op 0 and
+    conserved by Ops 4 & 8), then unconditionally `Σ p.epochMintCap ≤ base ≤ cfg.terminalEpochMint`
+    and `Σ p.totalMinted ≤ base ≤ cfg.terminalEpochMint`. Moreover, whenever `bps ≤ BPS_DEN` and every
+    pool's stored cap satisfies the current-schedule opening snapshot `p.epochMintCap ≤ budget * effW / 10_000`,
+    both sums are tightly bounded by `budget := base * bps / 10_000 ≤ base`. -/
 def GlobalIssuanceCap : Prop :=
-  ∀ (c : Chain) (cfgKey : Pubkey) (epoch : UInt64) (pools : List (Pubkey × Pubkey)),
+  ∀ (c : Chain) (pid cfgKey : Pubkey) (epoch : UInt64) (pools : List (Pubkey × Pubkey)),
     let cfg := cfgOf c cfgKey
-    (pools.map fun tp => tgtBound (tgtOf c tp.1)).sum ≤ cfg.weightReserve.toNat →
-    cfg.weightReserve.toNat ≤ BPS_DEN.toNat →
     let base := incBaseMint cfg.initEpochMint.toNat cfg.rampStep.toNat
       cfg.terminalEpochMint.toNat epoch.toNat
     let bps := effValue cfg.activeMintBps cfg.pendingMintBps cfg.pendingMintActivateEpoch epoch
-    bps.toNat ≤ BPS_DEN.toNat →
     let budget := base * bps.toNat / 10_000
+    (c.accts cfgKey).isSome → (c.acctOrEmpty cfgKey).owner = pid →
+    (pools.map Prod.fst).Nodup →
+    (pools.map fun tp => tgtBound (tgtOf c tp.1)).sum ≤ cfg.weightReserve.toNat →
+    cfg.weightReserve.toNat ≤ BPS_DEN.toNat →
     (∀ tp ∈ pools,
       let t := tgtOf c tp.1
       let p := poolOf c tp.2
+      (c.accts tp.1).isSome ∧ (c.acctOrEmpty tp.1).owner = pid ∧
+      (c.accts tp.2).isSome ∧ (c.acctOrEmpty tp.2).owner = pid ∧
       t.cfg = cfgKey ∧ p.cfg = cfgKey ∧ p.epoch = epoch ∧ p.target = tp.1 ∧
-      p.epochMintCap.toNat =
-        budget * (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat / 10_000 ∧
+      isCanonicalIncPda TAG_INC_TARGET cfgKey (pubkeyToBytes t.targetKey) pid tp.1 ∧
+      isCanonicalIncPda TAG_INC_POOL tp.1 (u64ToLeBytes epoch) pid tp.2 ∧
+      p.epochMintCap.toNat ≤ base * tgtBound t / 10_000 ∧
       p.totalMinted.toNat ≤ p.epochMintCap.toNat) →
-    (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ budget ∧
-    budget ≤ base ∧ base ≤ cfg.terminalEpochMint.toNat ∧
-    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ budget ∧
-    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ cfg.terminalEpochMint.toNat
+    (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ base ∧
+    base ≤ cfg.terminalEpochMint.toNat ∧
+    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ base ∧
+    (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ cfg.terminalEpochMint.toNat ∧
+    (bps.toNat ≤ BPS_DEN.toNat →
+      (∀ tp ∈ pools,
+        let t := tgtOf c tp.1
+        (poolOf c tp.2).epochMintCap.toNat ≤
+          budget * (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat / 10_000) →
+      (pools.map fun tp => (poolOf c tp.2).epochMintCap.toNat).sum ≤ budget ∧
+      budget ≤ base ∧
+      (pools.map fun tp => (poolOf c tp.2).totalMinted.toNat).sum ≤ budget)
 
 /-- Unknown opcodes (`ix.size = 0 ∨ 9 ≤ op`) unconditionally reject under `AgaveTxBounds`. -/
 def UnknownOpcodeRejects : Prop :=
@@ -444,6 +462,22 @@ def Op4ApplyGovProposalNV : Prop :=
     (runInc cGood pid ms [] ix).accts cfg = some c' ∧ (AppliedProposal.readBytes a'.data).applied = 1 ∧
     0 < (IncentiveConfig.readBytes c'.data).pendingMintActivateEpoch.toNat ∧
     (propOf cBad prop).passed = 2 ∧ incRejects cBad pid ms [] ix
+def Op4ApplyGovProposalKind0NV : Prop :=
+  ∃ c pid cfg prop applied target a' t',
+    let ms := [⟨cfg, true⟩, ⟨prop, false⟩, ⟨applied, true⟩, ⟨target, true⟩]
+    let ix : ByteArray := ⟨#[4]⟩
+    LocalTxSetup c ms [] ix pid ∧ IncLive c ms ∧ (propOf c prop).actionKind = 0 ∧
+    incOk c pid ms [] ix = true ∧
+    (runInc c pid ms [] ix).accts applied = some a' ∧
+    (runInc c pid ms [] ix).accts target = some t' ∧
+    (AppliedProposal.readBytes a'.data).applied = 1 ∧
+    isCanonicalIncPda TAG_INC_APPLIED cfg (pubkeyToBytes prop) pid applied ∧
+    isCanonicalIncPda TAG_INC_TARGET cfg (pubkeyToBytes (propOf c prop).targetKey) pid target ∧
+    (IncentiveTarget.readBytes t'.data).cfg = cfg ∧
+    (IncentiveTarget.readBytes t'.data).targetKey = (propOf c prop).targetKey ∧
+    (IncentiveTarget.readBytes t'.data).receiptProgram = (propOf c prop).receiptProgram ∧
+    (IncentiveTarget.readBytes t'.data).pendingWeight = (propOf c prop).newValue ∧
+    0 < (IncentiveTarget.readBytes t'.data).pendingActivateEpoch.toNat
 def Op6CloseReceiptCheckpointNV : Prop :=
   ∃ c pid cfg chk owner dest k0 d0 d',
     let ms := [⟨cfg, false⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨dest, true⟩]
@@ -492,10 +526,12 @@ def GlobalIssuanceCapNV : Prop :=
     (∀ tp ∈ pools,
       let t := tgtOf c tp.1
       let p := poolOf c tp.2
-      (c.accts tp.1).isSome ∧ (c.accts tp.2).isSome ∧
+      (c.accts tp.1).isSome ∧ (c.acctOrEmpty tp.1).owner = pid ∧
+      (c.accts tp.2).isSome ∧ (c.acctOrEmpty tp.2).owner = pid ∧
       t.cfg = cfgKey ∧ p.cfg = cfgKey ∧ p.epoch = epoch ∧ p.target = tp.1 ∧
       isCanonicalIncPda TAG_INC_TARGET cfgKey (pubkeyToBytes t.targetKey) pid tp.1 ∧
       isCanonicalIncPda TAG_INC_POOL tp.1 (u64ToLeBytes epoch) pid tp.2 ∧
+      p.epochMintCap.toNat ≤ base * tgtBound t / 10_000 ∧
       p.epochMintCap.toNat =
         budget * (effValue t.activeWeight t.pendingWeight t.pendingActivateEpoch epoch).toNat / 10_000 ∧
       p.totalMinted.toNat ≤ p.epochMintCap.toNat) ∧
@@ -548,7 +584,7 @@ def Op5AllocRecordNV : Prop :=
     incRejects c pid ms [] ixGood ∧ incRejects c pid ms [payer] ixBad
 @[irreducible] def IncentivesAdminPromises : Prop :=
   Op0InitIncentives ∧ Op0InitIncentivesNV ∧ Op1InitEpochPool ∧ Op1InitEpochPoolNV ∧
-  Op4ApplyGovProposal ∧ Op4ApplyGovProposalNV ∧
+  Op4ApplyGovProposal ∧ Op4ApplyGovProposalNV ∧ Op4ApplyGovProposalKind0NV ∧
   Op6CloseReceiptCheckpoint ∧ Op6CloseReceiptCheckpointNV ∧
   Op7CloseAppliedProposal ∧ Op7CloseAppliedProposalNV ∧
   Op8VetoPendingActivation ∧ Op8VetoPendingActivationNV ∧

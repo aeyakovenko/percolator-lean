@@ -7,7 +7,7 @@ import LeanSVM.Verify.Hygiene
 # Percolator.Incentives.Proofs.Incentives
 
 Thin aggregator for all 11 `Percolator.IncentivesModule` universal audit promises and their
-11 paired non-vacuity witnesses (`IncentivesAllPromises`), plus full namespace axiom and
+12 paired non-vacuity witnesses (`IncentivesAllPromises`), plus full namespace axiom and
 hygiene audit.
 -/
 namespace Percolator.Incentives.Proofs
