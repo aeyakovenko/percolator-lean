@@ -267,7 +267,7 @@ private theorem peel_fresh_to_fee {mData fData : Ptr} {side : UInt8}
     {pidPtr mktPtr trailStart trailCnt curSlot freeCap legLock legMm posPnl shortfall rawClose : UInt64}
     {mode : UInt8} {sPre sSet s0 sPost : SvmState}
     {k : Ptr → UInt64 → UInt64 → UInt64 → SolanaM Unit}
-    (hVm : SpanValid mData Market.size)
+    (hVm : SpanValid mData Market.size) (hVp : SpanValid fData PflOff.size)
     (hMso0 : MemStackOr sSet s0 (fun _ => False))
     (hSp0 : s0.stackSp = sSet.stackSp - 8)
     (hSetRoom : StackRoom sSet 90000) (hRt0 : RtMeta sPre s0)
@@ -295,7 +295,13 @@ private theorem peel_fresh_to_fee {mData fData : Ptr} {side : UInt8}
       MemStackOr sSet sA7 (fun _ => False) ∧ StackRoom sA7 78000 ∧ RtMeta sPre sA7 ∧
       availCap.toNat = freeCap.toNat + legLock.toNat ∧
       markP = (Market.read sA7 mData).markPrice ∧
-      maxFee.toNat = liqMaxFeeNat (Market.read sA7 mData) side rawClose := by
+      maxFee.toNat = liqMaxFeeNat (Market.read sA7 mData) side rawClose ∧
+      (∀ j : UInt64, j.toNat < 8 →
+        (Leg.read sSet (legPtrAt fData j)).active ≠ 0 →
+        (Leg.read sSet (legPtrAt fData j)).side ≠ SIDE_FLAT →
+        (Leg.read sSet (legPtrAt fData j)).lastRefreshSlot = curSlot) ∧
+      (0 < shortfall ∨ availCap.toNat + posPnl.toNat < legMm.toNat) ∧
+      (mode = 0 → 0 < shortfall) := by
   have hSetLo := hSetRoom.1
   have hSetTop := hSetRoom.2
   obtain ⟨freshCtx, sFc0, hFc0, h⟩ := (bind_ok_iff ..).mp h
@@ -351,6 +357,30 @@ private theorem peel_fresh_to_fee {mData fData : Ptr} {side : UInt8}
     have h5 : MemStackOr sFc4 sFc5 (fun _ => False) := hE5 ▸ hWr sFc4 32 trailCnt (by decide)
     exact hMso0.trans_same (hFc0Mso.trans_same (h1.trans_same (h2.trans_same (h3.trans_same (h4.trans_same h5)))))
   obtain ⟨_, sFresh, hFresh, h⟩ := (bind_ok_iff ..).mp h
+  have hFreshSnap : ∀ j : UInt64, j.toNat < 8 →
+      (Leg.read sSet (legPtrAt fData j)).active ≠ 0 →
+      (Leg.read sSet (legPtrAt fData j)).side ≠ SIDE_FLAT →
+      (Leg.read sSet (legPtrAt fData j)).lastRefreshSlot = curSlot := fun j hj hAct hSd => by
+    have hFrameP : portfolioLayout.frame fData := ⟨hVp.1, by
+      have hPfl : PflOff.size.toNat = 976 := by decide
+      have hHdr : portfolioLayout.hdr.size.toNat = 144 := by decide
+      have hMul : portfolioLayout.count.toNat * portfolioLayout.stride.toNat = 832 := by decide
+      have := hVp.2
+      omega⟩
+    have hSnap := Percolator.Verify.AbstractTradeAndLiqSpecs.checkAllLegsFreshLoop_snapshot
+      (locked := false) hFrameP ⟨by
+        change 192 ≤ sFc5.stackSp.toNat
+        omega, by omega⟩ hFresh j hj
+    have hjLt : j < MAX_LEGS := UInt64.lt_iff_toNat_lt.mpr hj
+    have hLegEq : Leg.read sFc5 (legPtrAt fData j) = Leg.read sSet (legPtrAt fData j) :=
+      Leg.read_eq_of_memStackOr (legSpanValid hVp hjLt) hFcMso fun _ _ h => h
+    have hSnap' := hSnap (by
+      change (Leg.read sFc5 (legPtrAt fData j)).active ≠ 0
+      rwa [hLegEq]) (by
+      change (Leg.read sFc5 (legPtrAt fData j)).side ≠ SIDE_FLAT
+      rwa [hLegEq])
+    change (Leg.read sFc5 (legPtrAt fData j)).lastRefreshSlot = curSlot at hSnap'
+    rwa [hLegEq] at hSnap'
   have hFreshSpLo : 48 * (8 - (0 : UInt64).toNat) ≤ sFc5.stackSp.toNat := by
     have : (0 : UInt64).toNat = 0 := rfl
     omega
@@ -373,10 +403,22 @@ private theorem peel_fresh_to_fee {mData fData : Ptr} {side : UInt8}
   obtain ⟨_, _, hAvailNat, hA1Eq⟩ := (checkedAdd64_ok_iff ..).mp hA1
   subst sA1
   obtain ⟨eqV, sA2, hA2, h⟩ := (bind_ok_iff ..).mp h
-  obtain ⟨_, _, _, hA2Eq⟩ := (checkedAdd64_ok_iff ..).mp hA2
+  obtain ⟨_, _, hEqNat, hA2Eq⟩ := (checkedAdd64_ok_iff ..).mp hA2
   subst sA2
-  obtain ⟨_, h⟩ := bind_require_ok h
-  obtain ⟨_, h⟩ := bind_require_ok h
+  obtain ⟨hReqHealth, h⟩ := bind_require_ok h
+  obtain ⟨hReqMode, h⟩ := bind_require_ok h
+  have hHealthOr : 0 < shortfall ∨ availCap.toNat + posPnl.toNat < legMm.toNat := by
+    simp only [Bool.or_eq_true, decide_eq_true_eq] at hReqHealth
+    rcases hReqHealth with hSf | hLt
+    · exact Or.inl hSf
+    · exact Or.inr (by
+        have := UInt64.lt_iff_toNat_lt.mp hLt
+        omega)
+  have hMode0Sf : mode = 0 → 0 < shortfall := fun hM0 => by
+    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at hReqMode
+    rcases hReqMode with hM1 | hSf
+    · exact absurd (hM0.symm.trans hM1) (by decide)
+    · exact hSf
   obtain ⟨markP, sA3, hA3, h⟩ := (bind_ok_iff ..).mp h
   obtain ⟨hMarkEq, hA3Eq⟩ := (loadU64_ok_iff ..).mp hA3
   subst sA3
@@ -477,7 +519,8 @@ private theorem peel_fresh_to_fee {mData fData : Ptr} {side : UInt8}
         have := hA4Step.2.1.1
         omega,
      Nat.le_trans hA7St.1.2 (Nat.le_trans hA5St.1.2 hA4Step.2.1.2)⟩, hRt7,
-    hAvailNat, hMarkEq.trans (congrArg Market.markPrice hMktFrA7).symm, hMaxFeeFormula⟩
+    hAvailNat, hMarkEq.trans (congrArg Market.markPrice hMktFrA7).symm, hMaxFeeFormula,
+    hFreshSnap, hHealthOr, hMode0Sf⟩
 
 private theorem settle_summary {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {sClk sSet : SvmState}
@@ -677,11 +720,43 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
       sSet.readU8 (legPtrAt (P.b.dataPtr 2) slotIdx + Leg.sideOff) = side ∧
       MemStackOr P.b.sPre sSet (P.b.inDirtyDataSlots [0, 1, 2]) ∧
       RtMeta P.b.sPre sSet ∧
-      StackRoom sSet 90000 := by
+      StackRoom sSet 90000 ∧
+      curSlot = c.slot ∧
+      c.slot.toNat - (Market.read P.b.sPre (P.b.dataPtr 1)).lastOracleSlot.toNat ≤
+        (Market.read P.b.sPre (P.b.dataPtr 1)).maxStaleness.toNat ∧
+      (∀ k : UInt64, k.toNat < 8 → k ≠ slotIdx →
+        Leg.read sSet (legPtrAt (P.b.dataPtr 2) k) = Leg.read P.b.sPre (legPtrAt (P.b.dataPtr 2) k)) ∧
+      (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).cachedMm.toNat =
+        liqLegMmNat (Market.read P.b.sPre (P.b.dataPtr 1)) side rawB ∧
+      (let m0 := Market.read P.b.sPre (P.b.dataPtr 1)
+       let p0 := PortfolioHeader.read P.b.sPre (P.b.dataPtr 2)
+       let l0 := Leg.read P.b.sPre (legPtrAt (P.b.dataPtr 2) slotIdx)
+       let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
+       let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+         (POS_SCALE.toNat * K_SCALE.toNat)
+       let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
+         (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
+       (0 < shortfall →
+         kSide < l0.entryK ∧
+         p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat < rawLoss ∧
+         (Market.read sSet (P.b.dataPtr 1)).buffer.toNat =
+           m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
+         m0.insurance ≤ (Market.read sSet (P.b.dataPtr 1)).insurance ∧
+         (m0.insFronted = 0 → (Market.read sSet (P.b.dataPtr 1)).insurance = m0.insurance) ∧
+         (PortfolioHeader.read sSet (P.b.dataPtr 2)).capital = 0 ∧
+         (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).lockedMm = 0 ∧
+         (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl = 0) ∧
+       (l0.entryK ≤ kSide →
+         shortfall = 0 ∧
+         p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat ≤
+           (PortfolioHeader.read sSet (P.b.dataPtr 2)).capital.toNat +
+           (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).lockedMm.toNat +
+           (Leg.read sSet (legPtrAt (P.b.dataPtr 2) slotIdx)).posPnl.toNat)) := by
   let b := P.b
   let mData := b.dataPtr 1
   let fData := b.dataPtr 2
   obtain ⟨curSlot, sClk, hClk, hH⟩ := (bind_ok_iff ..).mp hH
+  have hCurSlotEq : curSlot = c.slot := (TradeOpenGuards.getClockSlot_slot_res hClk).1
   have hSp0 : b.sPre.stackSp = STACK_MEM_HI := rfl
   have hBig : 100000 ≤ STACK_MEM_HI.toNat := by decide
   obtain ⟨hClkF, hClkS⟩ := getClockSlot_foot (by rw [hSp0]
@@ -691,16 +766,14 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
     hClkF.mem.to_memStackOr (by rw [hSp0]
                                 exact Nat.le_refl _)
   obtain ⟨_, sOrac, hOrac, hH⟩ := (bind_ok_iff ..).mp hH
-  have hOracEq : sOrac = sClk := by
-    unfold checkOracleFresh at hOrac
-    obtain ⟨_, s1, h1, hOrac⟩ := (bind_ok_iff ..).mp hOrac
-    obtain ⟨_, hS1⟩ := (loadU64_ok_iff ..).mp h1
-    subst s1
-    obtain ⟨_, s2, h2, hOrac⟩ := (bind_ok_iff ..).mp hOrac
-    obtain ⟨_, hS2⟩ := (loadU64_ok_iff ..).mp h2
-    subst s2
-    exact (require_ok_iff ..).mp hOrac |>.2
+  obtain ⟨hOracEq, hOracFreshClk⟩ := checkOracleFresh_nat hOrac
   subst sOrac
+  have hMktClkPre : Market.read sClk mData = Market.read b.sPre mData :=
+    Market.read_eq_of_memStackOr pf.vm hClkMso fun _ _ h => h
+  have hOracFreshPre : c.slot.toNat - (Market.read b.sPre mData).lastOracleSlot.toNat ≤
+      (Market.read b.sPre mData).maxStaleness.toNat := by
+    rw [← hCurSlotEq, ← hMktClkPre]
+    exact hOracFreshClk
   obtain ⟨slotIdx, sFind, hFind, hH⟩ := (bind_ok_iff ..).mp hH
   have hFindSpec := findLegLoop_spec fData (b.sPre.readU64 (mData + Market.marketIdOff)) 0 slotIdx sClk sFind hFind
   have hFindEq : sFind = sClk := hFindSpec.1
@@ -741,7 +814,31 @@ private theorem peel_clk_to_settle {c : Chain} {ms : List TxAccMeta} {sg : List 
         rw [hSp0] at this
         exact this⟩
   have hSum := settle_summary P pf hi hClkMso hRtClk hClkRoom hFindSpec.2 hSideEq hRawBEq hSet
-  exact ⟨curSlot, slotIdx, side, rawB, shortfall, sSet, hH, hi, hSideNe, hRawBPos, hSum⟩
+  have hLegClkPre : ∀ k : UInt64, k.toNat < 8 →
+      Leg.read sClk (legPtrAt fData k) = Leg.read b.sPre (legPtrAt fData k) := fun k hk =>
+    Leg.read_eq_of_memStackOr (legSpanValid pf.vp (UInt64.lt_iff_toNat_lt.mpr hk)) hClkMso fun _ _ h => h
+  have hPflClkPre : PortfolioHeader.read sClk fData = PortfolioHeader.read b.sPre fData :=
+    PortfolioHeader.read_eq_of_memStackOr (legLayout.hdrSpan_valid pf.vp) hClkMso fun _ _ h => h
+  have hSideClk : (Leg.read sClk (legPtrAt fData slotIdx)).side ≠ SIDE_FLAT := by
+    rw [hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi), hSum.1.2.2.2]
+    exact hSideNe
+  have hRawClk : 0 < (Leg.read sClk (legPtrAt fData slotIdx)).rawBasis := by
+    rw [hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi), hSum.1.2.2.1]
+    exact hRawBPos
+  obtain ⟨hSetOth, hSetMm, hSetBk, hSetOk⟩ :=
+    settleAndRefreshLeg_liq_facts pf hi hSideClk hRawClk (hClkRoom.mono (by decide)) hSet
+  have hSetOthPre : ∀ k : UInt64, k.toNat < 8 → k ≠ slotIdx →
+      Leg.read sSet (legPtrAt fData k) = Leg.read b.sPre (legPtrAt fData k) := fun k hk hNe =>
+    (hSetOth k hk hNe).trans (hLegClkPre k hk)
+  have hSetMmPre : (Leg.read sSet (legPtrAt fData slotIdx)).cachedMm.toNat =
+      liqLegMmNat (Market.read b.sPre mData) side rawB := by
+    rw [hSetMm, hMktClkPre, hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi),
+      hSum.1.2.2.2, hSum.1.2.2.1]
+  rw [hMktClkPre, hPflClkPre, hLegClkPre slotIdx (UInt64.lt_iff_toNat_lt.mp hi)] at hSetBk hSetOk
+  exact ⟨curSlot, slotIdx, side, rawB, shortfall, sSet, hH, hi, hSideNe, hRawBPos,
+    hSum.1, hSum.2.1, hSum.2.2.1, hSum.2.2.2.1, hSum.2.2.2.2.1, hSum.2.2.2.2.2.1,
+    hSum.2.2.2.2.2.2.1, hSum.2.2.2.2.2.2.2.1, hSum.2.2.2.2.2.2.2.2,
+    hCurSlotEq, hOracFreshPre, hSetOthPre, hSetMmPre, hSetBk, hSetOk⟩
 
 private theorem peel_settle_to_trail {fData mktSlot : Ptr} {slotIdx : UInt64}
     {sPre sSet sPost : SvmState}
@@ -763,6 +860,7 @@ private theorem peel_settle_to_trail {fData mktSlot : Ptr} {slotIdx : UInt64}
       RtMeta sPre sArr2 ∧
       freeCap = (PortfolioHeader.read sSet fData).capital ∧
       legLock = (Leg.read sSet (legPtrAt fData slotIdx)).lockedMm ∧
+      legMm = (Leg.read sSet (legPtrAt fData slotIdx)).cachedMm ∧
       posPnl = (Leg.read sSet (legPtrAt fData slotIdx)).posPnl := by
   obtain ⟨freeCap, s1, h1, hH⟩ := (bind_ok_iff ..).mp hH
   obtain ⟨hCapEq, h1Eq⟩ := (loadU64_ok_iff ..).mp h1
@@ -771,7 +869,7 @@ private theorem peel_settle_to_trail {fData mktSlot : Ptr} {slotIdx : UInt64}
   obtain ⟨hLockEq, h2Eq⟩ := (loadU64_ok_iff ..).mp h2
   subst s2
   obtain ⟨legMm, s3, h3, hH⟩ := (bind_ok_iff ..).mp hH
-  obtain ⟨_, h3Eq⟩ := (loadU64_ok_iff ..).mp h3
+  obtain ⟨hMmEq, h3Eq⟩ := (loadU64_ok_iff ..).mp h3
   subst s3
   obtain ⟨posPnl, s4, h4, hH⟩ := (bind_ok_iff ..).mp hH
   obtain ⟨hPnlEq, h4Eq⟩ := (loadU64_ok_iff ..).mp h4
@@ -806,7 +904,7 @@ private theorem peel_settle_to_trail {fData mktSlot : Ptr} {slotIdx : UInt64}
         omega)
       (by omega)
   exact ⟨freeCap, legLock, legMm, posPnl, mktArr, sArr2, hH, hArrMso, hArrSp, hArrRt,
-    hCapEq, hLockEq, hPnlEq⟩
+    hCapEq, hLockEq, hMmEq, hPnlEq⟩
 
 theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {sPost : SvmState}
@@ -821,10 +919,11 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
   have pf : PFrame dData mData fData :=
     bundle_pframe b (by decide) (P.nd 0) (P.nd 1) (P.nd 2) P.hSz0 P.hSz1 P.hSz2
   obtain ⟨curSlot, slotIdx, side, rawB, shortfall, sSet, hH, hi, hSideNe, hRawBPos,
-    hLegPre0, hSetVb, hSetSol, hSetMkt, hSetRaw, hSetSide, hSetPre, hRtSet, hSetRoom⟩ :=
+    hLegPre0, hSetVb, hSetSol, hSetMkt, hSetRaw, hSetSide, hSetPre, hRtSet, hSetRoom,
+    hCurSlotEq, hOracFreshPre, hSetOthPre, hSetMmPre, hSetBk, hSetOk⟩ :=
     peel_clk_to_settle P pf hH
   obtain ⟨freeCap, legLock, legMm, posPnl, mktArr, sArr2, hH, hArrMso, hArrSp, hArrRt,
-    hCapSet, hLockSet, hPnlSet⟩ := peel_settle_to_trail hSetRoom hRtSet hH
+    hCapSet, hLockSet, hMmSet, hPnlSet⟩ := peel_settle_to_trail hSetRoom hRtSet hH
   let reqQty := if 10 ≤ ix.size then byteArrayReadU64 ix 2 else 0
   let rawClose :=
     if shortfall > 0 || (freeCap == 0 && legLock == 0) || reqQty == 0 || reqQty >= rawB then rawB
@@ -855,7 +954,8 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     · exact hReq
   obtain ⟨trailStart, trailCnt, hH⟩ := peel_trail_branch hH
   obtain ⟨freshCtx, availCap, markP, maxFee, sA7, hH, hA7Mso, hA7Room, hRt7,
-    hAvailNat, hMarkA7, hMaxFeeA7⟩ := peel_fresh_to_fee pf.vm hArrMso hArrSp hSetRoom hArrRt hH
+    hAvailNat, hMarkA7, hMaxFeeA7, hFreshSnap, hHealthOr, hMode0Sf⟩ :=
+    peel_fresh_to_fee pf.vm pf.vp hArrMso hArrSp hSetRoom hArrRt hH
   let liqFee := if maxFee < availCap then maxFee else availCap
   have hFeeLeAvail : liqFee.toNat ≤ availCap.toNat := by
     dsimp only [liqFee]
@@ -941,7 +1041,7 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         hRMso fun _ _ h => h).trans hPnlSet.symm
     have hFeeLeFL : liqFee.toNat ≤ freeCap.toNat + legLock.toNat := hAvailNat ▸ hFeeLeAvail
     obtain ⟨sM, hTail, hRoomM, hFrameM, hVbEqM, hVbLeM, hSolM, hMktRM, hRawRM, hSideRM,
-      hPostAvailM, hPnlM⟩ :=
+      hPostAvailM, hPnlM, hSplM, hOthRM⟩ :=
       step_fee_block P pf hi hPreR hRRt hRRoom hCapR hLockR hFeeLeFL
         (liqFee := liqFee) (freeCap := freeCap) (legLock := legLock)
         (k := fun _ =>
@@ -997,10 +1097,102 @@ theorem peel_to_mode {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     have hMarkM : (Market.read sM mData).markPrice = (Market.read b.sPre mData).markPrice := by
       rw [hMktRM.trans hMktR]
       exact hSetMkt.2.2.2.2.2.2.2.2
+    have hOthLegM : ∀ k : UInt64, k.toNat < 8 → k ≠ slotIdx →
+        Leg.read sM (legPtrAt fData k) = Leg.read b.sPre (legPtrAt fData k) := fun k hk hNe => by
+      have hRSet : Leg.read sR (legPtrAt fData k) = Leg.read sSet (legPtrAt fData k) :=
+        Leg.read_eq_of_memStackOr (legSpanValid pf.vp (UInt64.lt_iff_toNat_lt.mpr hk)) hRMso fun _ _ h => h
+      exact (hOthRM k hk hNe).trans (hRSet.trans (hSetOthPre k hk hNe))
+    have hFreshM : ∀ k : UInt64, k.toNat < 8 → k ≠ slotIdx →
+        (Leg.read sM (legPtrAt fData k)).active ≠ 0 →
+        (Leg.read sM (legPtrAt fData k)).side ≠ SIDE_FLAT →
+        (Leg.read sM (legPtrAt fData k)).lastRefreshSlot = curSlot := fun k hk hNe hA hS => by
+      have hEqSet : Leg.read sM (legPtrAt fData k) = Leg.read sSet (legPtrAt fData k) :=
+        (hOthRM k hk hNe).trans
+          (Leg.read_eq_of_memStackOr (legSpanValid pf.vp (UInt64.lt_iff_toNat_lt.mpr hk)) hRMso fun _ _ h => h)
+      rw [hEqSet] at hA hS ⊢
+      exact hFreshSnap k hk hA hS
+    have hHealthOut :
+        let m0 := Market.read b.sPre mData
+        let p0 := PortfolioHeader.read b.sPre fData
+        let l0 := Leg.read b.sPre (legPtrAt fData slotIdx)
+        let kSide := if l0.side = SIDE_LONG then m0.kLong else m0.kShort
+        let rawLoss := liqCeilDivNat (l0.rawBasis.toNat * (l0.entryK - kSide).toNat)
+          (POS_SCALE.toNat * K_SCALE.toNat)
+        let sfNat := Nat.min rawLoss (2 ^ 64 - 1) -
+          (p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat)
+        (byteArrayRead ix 1 = 0 → 0 < shortfall) ∧
+        (0 < shortfall →
+          kSide < l0.entryK ∧
+          p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat < rawLoss ∧
+          (Market.read sM mData).buffer.toNat =
+            m0.buffer.toNat - Nat.min sfNat m0.buffer.toNat ∧
+          m0.insurance ≤ (Market.read sM mData).insurance ∧
+          (m0.insFronted = 0 → (Market.read sM mData).insurance = m0.insurance) ∧
+          liqFee = 0 ∧
+          (PortfolioHeader.read sM fData).capital = 0 ∧
+          (Leg.read sM (legPtrAt fData slotIdx)).lockedMm = 0 ∧
+          (Leg.read sM (legPtrAt fData slotIdx)).posPnl = 0 ∧
+          rawClose = rawB) ∧
+        (shortfall = 0 →
+          availCap.toNat + posPnl.toNat < liqLegMmNat m0 side rawB ∧
+          (l0.entryK ≤ kSide →
+            p0.capital.toNat + l0.lockedMm.toNat + l0.posPnl.toNat <
+              liqLegMmNat m0 side rawB)) := by
+      refine ⟨hMode0Sf, fun hSfPos => ?_, fun hSf0 => ?_⟩
+      · obtain ⟨hKLt, hBkLt, hBufSet, hInsGeSet, hInsEqSet, hCapS0, hLkS0, hPnlS0⟩ := hSetBk hSfPos
+        have hFC0 : freeCap = 0 := hCapSet.trans hCapS0
+        have hLL0 : legLock = 0 := hLockSet.trans hLkS0
+        have hPP0 : posPnl = 0 := hPnlSet.trans hPnlS0
+        have hAv0 : availCap.toNat = 0 := by
+          rw [hAvailNat, hFC0, hLL0]
+          rfl
+        have hFee0 : liqFee.toNat = 0 := by omega
+        have hFee0U : liqFee = 0 := UInt64.toNat_inj.mp hFee0
+        have hMktEqM : Market.read sM mData = Market.read sSet mData := hMktRM.trans hMktR
+        have hCapLkM0 : (PortfolioHeader.read sM fData).capital.toNat +
+            (Leg.read sM (legPtrAt fData slotIdx)).lockedMm.toNat = 0 := by
+          rw [hPostAvailM, hFC0, hLL0, hFee0]
+          rfl
+        have hCapM0 : (PortfolioHeader.read sM fData).capital = 0 :=
+          UInt64.toNat_inj.mp (by
+            have h0 : (0 : UInt64).toNat = 0 := rfl
+            omega)
+        have hLkM0 : (Leg.read sM (legPtrAt fData slotIdx)).lockedMm = 0 :=
+          UInt64.toNat_inj.mp (by
+            have h0 : (0 : UInt64).toNat = 0 := rfl
+            omega)
+        have hPnlM0 : (Leg.read sM (legPtrAt fData slotIdx)).posPnl = 0 :=
+          (hPnlM.trans hPnlR).trans hPP0
+        have hRcFull : rawClose = rawB := by
+          dsimp only [rawClose]
+          have hT : (decide (shortfall > 0) || (freeCap == 0 && legLock == 0) ||
+              reqQty == 0 || decide (reqQty ≥ rawB)) = true := by
+            simp [hSfPos]
+          simp [hT]
+        refine ⟨hKLt, hBkLt, ?_, ?_,
+          fun hF0 => (congrArg Market.insurance hMktEqM).trans (hInsEqSet hF0),
+          hFee0U, hCapM0, hLkM0, hPnlM0, hRcFull⟩
+        · rw [hMktEqM]
+          exact hBufSet
+        · rw [hMktEqM]
+          exact hInsGeSet
+      · have hEqLtMm : availCap.toNat + posPnl.toNat < liqLegMmNat (Market.read b.sPre mData) side rawB := by
+          rcases hHealthOr with hPos | hLt
+          · exact absurd (hSf0 ▸ hPos) (by decide)
+          · rwa [hMmSet, hSetMmPre] at hLt
+        refine ⟨hEqLtMm, fun hLe => ?_⟩
+        have hSumLe := (hSetOk hLe).2
+        rw [← hCapSet, ← hLockSet, ← hPnlSet] at hSumLe
+        change (PortfolioHeader.read b.sPre fData).capital.toNat +
+            (Leg.read b.sPre (legPtrAt fData slotIdx)).lockedMm.toNat +
+            (Leg.read b.sPre (legPtrAt fData slotIdx)).posPnl.toNat ≤
+          freeCap.toNat + legLock.toNat + posPnl.toNat at hSumLe
+        omega
     exact ⟨⟨P, pf, slotIdx, hi, side, hSideNe, rawB, hRawBPos, shortfall, rawClose, curSlot,
       freshCtx, sM, hRoomM, hFrameM, hLegPre0, hDexM, hMktM, hMarkM,
       ⟨hRawRM.trans hRawR, hSideRM.trans hSideR⟩, hRawCloseBounds, liqFee, availCap, posPnl,
-      hFeePost, hRemG, hRawCloseEq, hTail⟩⟩
+      hFeePost, hRemG, hRawCloseEq, hCurSlotEq, hOracFreshPre, hSplM, hOthLegM, hFreshM,
+      hHealthOut, hTail⟩⟩
   by_cases hRem : (rawB - rawClose) > 0
   · simp only [rawClose, reqQty] at hRem
     simp only [hRem, ↓reduceIte] at hH
