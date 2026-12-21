@@ -235,8 +235,8 @@ kernels in source.
 
 ## 4. All 21 Live Opcodes + Dead Opcodes 1-to-1 Audit Matrix
 
-[`dispatch`](Percolator/Core/Dispatch.lean#L12) routes byte `ix[0]` to the 21 live handlers and rejects dead opcodes
-(`1, 3, 15, 18, 20, ≥26`) with `PErr.invalidInstruction` (`123`). [`entrypoint`](Percolator/Core/Dispatch.lean#L61) wraps it with
+[`dispatch`](Percolator/Core/Dispatch.lean#L14) routes byte `ix[0]` to the 21 live handlers and rejects dead opcodes
+(`1, 3, 15, 18, 20, ≥26`) with `PErr.invalidInstruction` (`123`). [`entrypoint`](Percolator/Core/Dispatch.lean#L63) wraps it with
 `SolanaM.runEntry`.
 
 - **Dispatcher structure (proved):** [`dispatch_cases`](Percolator/Verify/TypedChainComposition.lean#L137) splits a
@@ -330,7 +330,7 @@ kernels in source.
 | **23** | `handleTradeWithMatcher` | [`handleTradeWithMatcher`](Percolator/Core/TradeAndLiqOps.lean#L468) | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L937) | [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L997) |
 | **24** | `handleDepositBuffer` | [`handleDepositBuffer`](Percolator/Core/VaultOps.lean#L83) | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1404) | — |
 | **25** | `handleWithdrawBuffer` | [`handleWithdrawBuffer`](Percolator/Core/VaultOps.lean#L92) | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1413) | — |
-| **Dead** (`1,3,15,18,20,≥26`) | `SolanaM.fail PErr.invalidInstruction` | [`dispatch`](Percolator/Core/Dispatch.lean#L12) | [`dispatch_invalid_opcodes_err`](Percolator/Verify/TypedChainComposition.lean#L91) | [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L166) (conditional on the artifact) |
+| **Dead** (`1,3,15,18,20,≥26`) | `SolanaM.fail PErr.invalidInstruction` | [`dispatch`](Percolator/Core/Dispatch.lean#L14) | [`dispatch_invalid_opcodes_err`](Percolator/Verify/TypedChainComposition.lean#L91) | [`certified_core_unknown_opcode_rejects`](Percolator/Verify/TypedCertifiedCore.lean#L166) (conditional on the artifact) |
 
 **How to read two of the summaries.**
 

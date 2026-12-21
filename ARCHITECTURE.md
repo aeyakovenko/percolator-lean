@@ -176,7 +176,7 @@ Isolated per-market risk, oracle, funding, insurance-fronting, bad-debt buffer, 
 
 ## 3. Core Instruction Opcodes (`IxOp` & `Core.dispatch`)
 
-[`Percolator.Core.dispatch`](Percolator/Core/Dispatch.lean#L12) supports **21 live opcodes** (`0, 2, 4..14, 16, 17, 19, 21..25`). All dead/unassigned opcodes (including removed `Op 18`) unconditionally fail with `PErr.invalidInstruction (123)`.
+[`Percolator.Core.dispatch`](Percolator/Core/Dispatch.lean#L14) supports **21 live opcodes** (`0, 2, 4..14, 16, 17, 19, 21..25`). All dead/unassigned opcodes (including removed `Op 18`) unconditionally fail with `PErr.invalidInstruction (123)`.
 
 | Op | `IxOp` Name | Signer / Access | Summary & Key Guards |
 |---:|---|---|---|

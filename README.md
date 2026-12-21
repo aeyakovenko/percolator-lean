@@ -41,7 +41,7 @@ witnesses, executable real-entrypoint `Abi/` `#guard` tests, and a human-readabl
 
 | Program / Group | Audit Guide | `Audit/` Surface | `#128` DSL Status | Highlights & Tracked Follow-Ups |
 |---|---|---|---|---|
-| **Core (`percolator.so`)** | [`Percolator/Core/AUDIT.md`](Percolator/Core/AUDIT.md) | [`Core/Audit/`](Percolator/Core/Audit/) (`1,438L`, `Audit/Impl = 0.51x`, `44/44` promises) | **12 / 21 live ops** (Ops 6, 7, 8, 9, 10, 11, 12, 14, 21, 22, 24, 25) | All 21 live ops covered in `AllPromises` + `#core_audit_check` (`Percolator/Core/Check.lean`); Op 12 freshness/healthy-reject/SPL flow follow-up tracked in `#259` |
+| **Core (`percolator.so`)** | [`Percolator/Core/AUDIT.md`](Percolator/Core/AUDIT.md) | [`Core/Audit/`](Percolator/Core/Audit/) (`1,438L`, `Audit/Impl = 0.51x`, `46/46` promises) | **13 / 21 live ops** (Ops 6, 7, 8, 9, 10, 11, 12, 14, 21, 22, 23, 24, 25) | All 21 live ops + C13/C14 ledgers in `AllPromises` + `#core_audit_check` (`Percolator/Core/Check.lean`); Op 12 freshness/healthy-reject/SPL flow follow-up tracked in `#259` |
 | **PercolatorVault** | [`Percolator/Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | [`Vault/Audit/`](Percolator/Vault/Audit/) | Real `dispatch` + `Abi/` | Vault deposit/withdraw/exit promises & `#248` linked Core+SPL witnesses (`#253` ∀ delayed-exit settle follow-up) |
 | **InsuranceModule** | [`Percolator/Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | [`Insurance/Audit/`](Percolator/Insurance/Audit/) | Ops 3, 4, 5 on `#128` DSL | Pool deposit/withdraw/delayed-exit/cancel/close promises + Core CPI checks |
 | **RewardModule** | [`Percolator/Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | [`Reward/Audit/`](Percolator/Reward/Audit/) | Real `dispatch` + `Abi/` | All 5 ops (10 promises + 10 `*NV`, `#254` bidder exit follow-up) |
@@ -603,7 +603,7 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   buffer traces).
   [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1161) ·
   [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L930) ·
-  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L605) ·
+  [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L994) ·
   [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1114) ·
   [`core_compiled_trace_preserves_globalInv`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1258) ·
   [`core_compiled_trace_no_unauthorized_outflow`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1277) ·
@@ -825,7 +825,7 @@ strong as the Layer 0 statement it carries:
 
 | Target | ELF | Bytes | Leaf | Operation-level theorems (conditional on the artifact) |
 |---|---|---:|---|---|
-| `Core` | `percolator.so` | `118,344` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | dispatch refinement, dead-opcode and empty-ix rejection, commit, and invariant preservation (`certified_core_chain_step_preserves_globalInv`, `certified_core_trace_*`) with no `WaveHandlers` premise (`core_wave_handlers` is supplied internally) |
+| `Core` | `percolator.so` | `118,432` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | dispatch refinement, dead-opcode and empty-ix rejection, commit, and invariant preservation (`certified_core_chain_step_preserves_globalInv`, `certified_core_trace_*`) with no `WaveHandlers` premise (`core_wave_handlers` is supplied internally) |
 | `PercolatorVault` | `percolator_vault.so` | `72,992` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | `deposit_sound`, `withdraw_sound` |
 | `InsuranceModule` | `insurance_module.so` | `28,672` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | `withdraw_sound`, `requestWithdraw_sound` |
 | `RewardModule` | `reward_module.so` | `38,720` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | `init_sound`, `startEpoch_sound`, `submitBid_sound`, `claimQuote_sound` |

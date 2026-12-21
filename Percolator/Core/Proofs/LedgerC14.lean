@@ -146,7 +146,7 @@ theorem pflMarginHeaderLedger_proved : PflMarginHeaderLedger := by
   · intro c pid ms sg ix hCpi hB hLive hPos hOp hOk
     obtain ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d', pT', pL',
       hMs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hpT', hpL',
-      _, _, _, _, _, _, _, hTExact, hLExact, _, _⟩ :=
+      _, _, _, _, _, _, _, _, _, hTExact, hLExact, _, _⟩ :=
       tradeWithMatcherAuthSolvencyAndFrame_proved c pid ms sg ix hCpi hB hLive hPos hOp hOk
     exact ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, pT', pL',
       hMs, hpT', hpL', hTExact, hLExact⟩

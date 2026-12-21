@@ -285,8 +285,22 @@ theorem coreBucketVaultLedger_proved : CoreBucketVaultLedger := by
   · intro c pid vaultKey ms sg ix hCpi hB hLive hPos hOp hOk
     obtain ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d', _, _,
       hMs, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hd', _, _,
-      hIdFr, hSumEq, hSolvPres, _, _, _, _, _, _, _, hFrame⟩ :=
+      _, _, hIdFr, hSumEqL, hSolvPres, _, _, _, _, _, _, _, hFrame⟩ :=
       tradeWithMatcherAuthSolvencyAndFrame_proved c pid ms sg ix hCpi hB hLive hPos hOp hOk
+    have hSumEq : dexBucketSum (Dex.readBytes d'.data) =
+        dexBucketSum (Dex.readBytes (c.acctOrEmpty dex.key).data) := by
+      have hL := hSumEqL
+      simp only [LeanSVM.Verify.DslLedger.KeyedLedger.total,
+        LeanSVM.Verify.DslLedger.sumKeys, dexBucketLedger, Nat.add_zero, hd'] at hL
+      unfold dexBucketSum Chain.acctOrEmpty
+      cases hPre : c.accts dex.key with
+      | none =>
+        rw [hPre] at hL
+        dsimp only at hL ⊢
+        exact hL.trans (by decide)
+      | some a0 =>
+        rw [hPre] at hL
+        exact hL
     refine ⟨dex, takerPfl, takerOwner, lpPfl, matcherProg, matcherCtx, rest, d',
       hMs, hd', hIdFr, hSumEq, hSolvPres, ?_⟩
     intro hNeDex hNeT hNeL hNeCtx hNeMkts
