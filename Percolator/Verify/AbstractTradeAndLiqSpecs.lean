@@ -475,7 +475,8 @@ private theorem handleLiquidate_prefix_ok {input : Ptr} {s post : SvmState}
               if side == SIDE_LONG then
                 closeSingleLegSide mkt.dataPtr Market.oiLongOff Market.rawBasisLongOff Market.adlLongOff rawClose true
               else
-                closeSingleLegSide mkt.dataPtr Market.oiShortOff Market.rawBasisShortOff Market.adlShortOff rawClose true
+                closeSingleLegSide mkt.dataPtr Market.oiShortOff Market.rawBasisShortOff
+                  Market.adlShortOff rawClose true
             else
               let oiL' := oiL - eff
               let oiS' := oiS - eff

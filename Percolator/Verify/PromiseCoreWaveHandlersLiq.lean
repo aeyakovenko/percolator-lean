@@ -309,32 +309,94 @@ theorem mode_byte (hB : AgaveTxBounds c metas signers ix) (b : TxSlotBundle c me
       long (UInt64.lt_iff_toNat_lt.mpr (show (1 : UInt64).toNat < (UInt64.ofNat ix.size).toNat from sz.symm ▸ fit))
     unfold byteArrayRead
     rw [ite_eq_right long, dite_eq_right short]
+private theorem unpackLiq7Flat_to_unpack_wl {input : Ptr} {s parsed : SvmState}
+    {dex mkt victim liqTok mint vault tokProg : AccountView} {slice : LeanSVM.ByteSlice} {pid : Ptr}
+    (h : Percolator.Core.Impl.unpackLiq7Flat input s =
+      .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed) :
+    LiquidateBaseAccs.unpack input s =
+      .ok (dex, mkt, victim, liqTok, mint, vault, tokProg, slice, pid) parsed := by
+  unfold Percolator.Core.Impl.unpackLiq7Flat LeanSVM.Verify.DslEvent.verifiedBody at h
+  svm_symexec h
+  subst_vars
+  unfold LiquidateBaseAccs.unpack LeanSVM.Verify.unpack7 LeanSVM.Input.parseStrict7 LeanSVM.Input.parse7
+  simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, LeanSVM.Input.numAccounts,
+    LeanSVM.SolanaM.require, LeanSVM.rawLoadU64, hreq, decide_true, ↓reduceIte,
+    hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5, hcursor_6, hskipAccounts,
+    hrequireNonDup, hrequireNonDup_1, hrequireNonDup_2, hrequireNonDup_3, hrequireNonDup_4,
+    hrequireNonDup_5, hrequireNonDup_6]
+  exact congrArg (fun x => SvmStep.ok x parsed) hret.symm
+
+private theorem checkLiqStateDsl_facts_wl {dex mkt pfl pid mid : UInt64} {s t : SvmState}
+    (h : Percolator.Core.Impl.checkLiqStateDsl dex mkt pfl pid s = .ok mid t) :
+    t = s ∧
+    s.mem (dex + ABI.accIsWritableOffset) ≠ 0 ∧
+    s.mem (mkt + ABI.accIsWritableOffset) ≠ 0 ∧
+    s.mem (pfl + ABI.accIsWritableOffset) ≠ 0 ∧
+    accOwner s dex = readPubkey s pid ∧
+    s.readU64 (dex + ABI.accDataLenOffset) = Dex.size ∧
+    s.readU32 (AccountView.dataPtr dex) = MAGIC_DEX ∧
+    accOwner s mkt = readPubkey s pid ∧
+    s.readU64 (mkt + ABI.accDataLenOffset) = Market.size ∧
+    s.readU32 (AccountView.dataPtr mkt) = MAGIC_MARKET ∧
+    accOwner s pfl = readPubkey s pid ∧
+    s.readU64 (pfl + ABI.accDataLenOffset) = PflOff.size ∧
+    s.readU32 (AccountView.dataPtr pfl) = MAGIC_PORTFOLIO ∧
+    s.readU8 (AccountView.dataPtr mkt + Market.statusOff) = STATUS_ACTIVE := by
+  unfold Percolator.Core.Impl.checkLiqStateDsl LeanSVM.Verify.DslEvent.verifiedBody at h
+  simp only [Fin.val_zero, Fin.val_one, Fin.val_two] at h
+  svm_symexec h
+  subst_vars
+  have hZ : ∀ p : Ptr, p + (0 : UInt64) = p := UInt64.add_zero
+  refine ⟨rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals
+    first
+    | exact by assumption
+    | (simp only [AccountView.ownerPtr, AccountView.dataPtr, Dex.magicOff,
+        Market.magicOff, PortfolioHeader.magicOff, hZ] at *
+       assumption)
+
+private theorem checkLiqCustodyDsl_facts_wl {dex liqTok mint vault tokProg : Ptr} {s t : SvmState}
+    (h : Percolator.Core.Impl.checkLiqCustodyDsl dex liqTok mint vault tokProg s = .ok () t) :
+    t = s ∧
+    Percolator.Core.Kernels.checkTokenProg tokProg s = .ok () s ∧
+    readPubkey s (AccountView.dataPtr dex + Dex.vaultPdaOff) =
+      readPubkey s (AccountView.keyPtr vault) ∧
+    readPubkey s (AccountView.ownerPtr vault) = readPubkey s (AccountView.keyPtr tokProg) := by
+  unfold Percolator.Core.Impl.checkLiqCustodyDsl LeanSVM.Verify.DslEvent.verifiedBody at h
+  have h3 : (3 : Fin 5).val = 3 := rfl
+  simp only [Fin.val_zero, Fin.val_one, Fin.val_two, h3] at h
+  obtain ⟨_, sTok, hTok, hRest⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨rfl, _⟩ := (LeanSVM.Verify.Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mp hTok
+  svm_symexec hRest
+  subst_vars
+  exact ⟨rfl, hTok, by assumption, by assumption⟩
+
 /-- **Shared entry of opcode 12 (both modes).** After the seven accounts are parsed, a successful run of the
-    account checks yields `LiqEntry` and the run of the handler's remainder `k` on the account count
-    `metas.length`, the mode byte and the requested quantity. -/
+    account checks yields `LiqEntry`, `Market.status = STATUS_ACTIVE`, and the run of the handler's remainder `k`
+    on the account count `metas.length`, the mode byte, the requested quantity, and the market id. -/
 theorem liq_entry {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
     (funded : ExitViewAuto.ExistingFunded c metas)
     (b : TxSlotBundle c metas signers ix w.progId 7) (nd : ∀ i, b.nonDup i = true)
-    {k : UInt64 → UInt8 → UInt64 → SolanaM Unit}
+    {k : UInt64 → UInt8 → UInt64 → UInt64 → SolanaM Unit}
     (run : (do
       let n ← Input.numAccounts ACC_MEM_LO
       let mode ← loadOptU8 (afterAccsPtr ACC_MEM_LO b.specs + 8) (UInt64.ofNat ix.size) 1
       SolanaM.require (mode ≤ 1) PErr.invalidParams
       let reqQty ← loadOptU64 (afterAccsPtr ACC_MEM_LO b.specs + 8) (UInt64.ofNat ix.size) 2
-      (ta_priv% checkDexMarketPortfolio) (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2) b.progIdPtr
-      Market.require_dex (AccountView.dataPtr (b.slotPtr 1)) (AccountView.keyPtr (b.slotPtr 0)) PErr.dexMismatch
-      PortfolioHeader.require_dex (AccountView.dataPtr (b.slotPtr 2)) (AccountView.keyPtr (b.slotPtr 0))
-        PErr.dexMismatch
-      checkDexVaultAndMint (AccountView.dataPtr (b.slotPtr 0)) (b.slotPtr 4) (b.slotPtr 5) (b.slotPtr 6)
-      requireKeyNe (AccountView.keyPtr (b.slotPtr 3)) (AccountView.keyPtr (b.slotPtr 5)) PErr.aliasedAccounts
-      k n mode reqQty) (b.sPreCpi hCpi) = .ok () sPost) :
+      let mid ← Percolator.Core.Impl.checkLiqStateDsl (b.slotPtr 0) (b.slotPtr 1) (b.slotPtr 2) b.progIdPtr
+      Percolator.Core.Impl.checkLiqCustodyDsl (b.slotPtr 0) (b.slotPtr 3) (b.slotPtr 4) (b.slotPtr 5) (b.slotPtr 6)
+      k n mode reqQty mid) (b.sPreCpi hCpi) = .ok () sPost) :
     LiqEntry w hB b nd hCpi ∧
-      ∃ reqQty, k (.ofNat metas.length) (byteArrayRead ix 1) reqQty (b.sPreCpi hCpi) = .ok () sPost := by
+      (b.sPreCpi hCpi).readU8 (b.dataPtr 1 + Market.statusOff) = STATUS_ACTIVE ∧
+      ∃ reqQty mid, k (.ofNat metas.length) (byteArrayRead ix 1) reqQty mid (b.sPreCpi hCpi) = .ok () sPost := by
   iterate 2
     svm_symexec run
     replace run := conditionalRead (HandlerStepAuto.step_if_bind run) rfl rfl
-  svm_symexec run using [ta_priv% checkDexMarketPortfolio,
-    Percolator.Core.Kernels.checkDexVaultAndMint, Percolator.Core.Kernels.checkTokenProg]
+  obtain ⟨mid, sSt, hSt, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨rfl, hWr0, hWr1, hWr2, hOwn0, hLen0, hMag0, hOwn1, hLen1, hMag1, hOwn2, hLen2, hMag2, hStAct⟩ :=
+    checkLiqStateDsl_facts_wl hSt
+  obtain ⟨_, sCu, hCu, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨rfl, hTok, hVaultKey, hVaultOwn⟩ := checkLiqCustodyDsl_facts_wl hCu
   let b3 : TxSlotBundle c metas signers ix w.progId 3 := view3 hB b nd
   have nd3 : ∀ i, b3.nonDup i = true := fun _ => rfl
   have acct (i : Fin 3) {sz : UInt64} {magic : UInt32}
@@ -343,12 +405,15 @@ theorem liq_entry {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers 
       (hMg : (b3.sPreCpi hCpi).readU32 (b3.dataPtr i.val) = magic) (h4 : 4 ≤ sz.toNat := by decide) :=
     b3.unpack_owned_magic_slot_of_agree (s := b3.sPreCpi hCpi) (nd3 i) h4 (fun _ _ => rfl)
       (hO.trans ((b3.sPreCpi_readPubkey hCpi _).trans b3.lift_progId)) hLn hMg
-  obtain ⟨d, hd, od, sd, md, vd⟩ := acct 0 howned howned_1 howned_2
-  obtain ⟨m, hm, om, sm, mm, vm⟩ := acct 1 howned_3 howned_1_1 howned_2_1
-  obtain ⟨p, hp, op, sp, mp, vp⟩ := acct 2 howned_4 howned_1_2 howned_2_2
+  obtain ⟨d, hd, od, sd, md, vd⟩ := acct 0 hOwn0 hLen0 hMag0
+  obtain ⟨m, hm, om, sm, mm, vm⟩ := acct 1 hOwn1 hLen1 hMag1
+  obtain ⟨p, hp, op, sp, mp, vp⟩ := acct 2 hOwn2 hLen2 hMag2
   have wr3 (i : Fin 3) : metaIsWritable metas (b3.key i) = true := (b3.slot_info (nd3 i)).2.2.2.2.2.2.2.2.1.mp (by
     rcases i with ⟨_ | _ | _ | n, hn⟩
-    all_goals first | assumption | omega)
+    · exact hWr0
+    · exact hWr1
+    · exact hWr2
+    · omega)
   have dj (i j : Fin 3) (ne : i ≠ j) {a1 a2 : ChainAcct} {s1 s2 : UInt64}
       (h1 : c.accts (b3.key i) = some a1) (h2 : c.accts (b3.key j) = some a2)
       (e1 : a1.data.size = s1.toNat) (e2 : a2.data.size = s2.toNat) :=
@@ -371,14 +436,14 @@ theorem liq_entry {hCpi : VerifyCpiHandler} (hB : AgaveTxBounds c metas signers 
     · exact leg h
   have hn : (b.sPreCpi hCpi).readU64 ACC_MEM_LO = .ofNat metas.length :=
     (b.validInputWithCpi hCpi).numAccsEq.trans (congrArg UInt64.ofNat (txAccSpecs_length ..))
-  have ht := ((AbstractVaultSpecs.kernel_checkToken_iff ..).mp hcheckTokenOr2022ProgWithErr).1
+  have ht := ((AbstractVaultSpecs.kernel_checkToken_iff ..).mp hTok).1
   have key (i : Fin 7) := AbstractToken2022VaultCpi.keyAt (hCpi := hCpi) b i (nd i)
   exact ⟨⟨E, ⟨d, hd, od, sd, md⟩, ⟨m, hm, om, sm, mm⟩, ⟨p, hp, op, sp, mp⟩, fun i hi => wr3 ⟨i.val, by omega⟩,
     ht.imp ((key 6).symm.trans ·) ((key 6).symm.trans ·),
-    (key 5).symm.trans (hkey_3.trans (congrArg Dex.vaultPda (AbstractToken2022VaultCpi.readCpi (hCpi := hCpi) Dex.read b
-      (b.dataPtr 0)))),
+    (key 5).symm.trans (hVaultKey.symm.trans (congrArg Dex.vaultPda (AbstractToken2022VaultCpi.readCpi (hCpi := hCpi)
+      Dex.read b (b.dataPtr 0)))),
     ((b.sPreCpi_readPubkey hCpi _).trans (ConstructiveChainAuto.slotFacts b (by decide) (nd 5)).owner).symm.trans
-      (hkey_5.trans (key 6))⟩, _, by
+      (hVaultOwn.trans (key 6))⟩, hStAct, _, _, by
       rw [← hn, ← mode_byte hB b hCpi]
       exact run⟩
 end Entry
@@ -406,6 +471,13 @@ local macro "peel_sp_rt " h:ident "," r:ident "," rt:ident "," sp:term "," rtf:t
   let hk := Lean.mkIdent `hk
   `(tactic| (peel_sp $h, $r, $sp
              have $rt := ($rt).trans ($rtf $hk)))
+private theorem bind_swap_head {α β : Type} {m1 m2 : SolanaM α} {k : α → SolanaM β}
+    {s s' : SvmState} {r : β}
+    (hSwap : ∀ a s1, m1 s = .ok a s1 → m2 s = .ok a s1)
+    (h : (m1 >>= k) s = .ok r s') : (m2 >>= k) s = .ok r s' := by
+  obtain ⟨a, s1, h1, h2⟩ := (bind_ok_iff ..).mp h
+  exact (bind_ok_iff ..).mpr ⟨a, s1, hSwap a s1 h1, h2⟩
+
 /-- **Opcode 12: the one symbolic execution, both modes.** A successful `handleLiquidate` gives the seven-slot
     bundle, `LiqEntry` and `LiqOut`: the typed state at the mode fork when the capped fee is zero, or at the fee
     transfer otherwise, each with what the mode fork does afterwards (`LiqTail`). -/
@@ -414,12 +486,15 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
     (run : handleLiquidate ACC_MEM_LO (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost) :
     ∃ (b : TxSlotBundle c metas signers ix w.progId 7) (nd : ∀ i, b.nonDup i = true),
       LiqEntry w hB b nd hCpi ∧ LiqOut b (byteArrayRead ix 1 == 1) hCpi sPost := by
-  unfold handleLiquidate LiquidateBaseAccs.unpack unpack7 at run
+  unfold handleLiquidate Percolator.Core.Impl.handleLiquidateDsl at run
+  replace run := bind_swap_head (m2 := LiquidateBaseAccs.unpack ACC_MEM_LO)
+    (fun _ _ h => unpackLiq7Flat_to_unpack_wl h) run
+  unfold LiquidateBaseAccs.unpack unpack7 at run
   rw [bind_assoc] at run
   obtain ⟨b, nd, run⟩ :=
     peel_vault_prefix (ctx := .empty) (hCpi := hCpi) (pid := w.progId) hB run
   simp -zeta only [pure_bind] at run
-  obtain ⟨En, reqQty, run⟩ := liq_entry (hCpi := hCpi) hB hInv funded b nd run
+  obtain ⟨En, hStAct, reqQty, mid, run⟩ := liq_entry (hCpi := hCpi) hB hInv funded b nd run
   generalize byteArrayRead ix 1 = mode at run ⊢
   have stable : ((mode == 1) || (mode == 1)) = true → (mode == 0) = false :=
     fun h => beq_iff_eq.mp (Bool.or_self _ ▸ h) ▸ rfl
@@ -430,7 +505,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
   generalize hmP : AccountView.dataPtr (TxSlotBundle.slotPtr b 1) = mP at run
   generalize hpP : AccountView.dataPtr (TxSlotBundle.slotPtr b 2) = pP at run
   have pf' : PFrame dP mP pP := hdP ▸ hmP ▸ hpP ▸ pf
-  svm_symexec run 2
+  have hStAct' : (b.sPreCpi hCpi).readU8 (mP + Market.statusOff) = STATUS_ACTIVE := hmP ▸ hStAct
   peel run with slot clockPost hClock
   have ⟨cf, cs⟩ := getClockSlot_foot (show 40 ≤ STACK_MEM_HI.toNat by decide) hClock
   have clock := E.still.trans_same (cf.to_memStackOr (Nat.le_refl _))
@@ -620,6 +695,7 @@ theorem liq_body {hCpi : VerifyCpiHandler} {sPost : SvmState} (hB : AgaveTxBound
             peel_sp_rt h, room, rt, kSubU64At_sp, sub_vaultBalance_rt
             have vbLe := ro
             ctx_peel h
+            unfold Percolator.Core.Impl.runLiqFeeCpi at h
             obtain ⟨_, sC, hX, h⟩ := (bind_ok_iff ..).mp h
             have hm1 : (mode == 1) = true := beq_iff_eq.mpr <| hModeOrSf.resolve_right fun hPos => by
               obtain ⟨z1, z2⟩ := hSfZero fun e => Nat.ne_of_gt (u64_pos_iff.mp hPos) (congrArg UInt64.toNat e)
