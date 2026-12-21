@@ -52,4 +52,5 @@ import Percolator.Audit.ExitStep
 import Percolator.Audit.ExitStepProofs
 import Percolator.Audit.ExitStepInstances
 import Percolator.Audit.ExitStepQueueInstances
+import Percolator.Audit.ExitStepRewardInstances
 import Percolator.Verify.HygieneCheck

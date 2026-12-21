@@ -76,7 +76,7 @@ private theorem of_outcome {K : Contract} {s : Scope} {c : Chain} {ok : Bool} {a
   ⟨h.1.trans hEn, fun ht => h.2.trans (by simp only [ht, ↓reduceIte])⟩
 
 /-- Non-duplicate markers on the first `n` serialized accounts rule out a repeated prefix key. -/
-private theorem not_aliased_of_markers {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+theorem not_aliased_of_markers {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix) (hLen : n ≤ ms.length)
     (h : ∀ k < n, (serializeTx c ms sg ix pid).mem (accPtr ACC_MEM_LO (txAccSpecs c ms sg) k) =
       ABI.nonDupMarker) : ¬ StrictInput.Aliased n ms := by
@@ -94,7 +94,7 @@ private theorem not_aliased_of_markers {n : Nat} {c : Chain} {ms : List TxAccMet
     (Nat.ne_of_lt hlt) (nd i (by omega)) (nd j (by omega))
 
 /-- Peel one passed `requireNonDup` off a successful parse. -/
-private theorem take_marker {α : Type} {p : AccountView} {e : UInt64} {f : Unit → SolanaM α} {s t : SvmState} {r : α}
+theorem take_marker {α : Type} {p : AccountView} {e : UInt64} {f : Unit → SolanaM α} {s t : SvmState} {r : α}
     (h : (AccountView.requireNonDup p e >>= f) s = .ok r t) : s.mem p = ABI.nonDupMarker ∧ f () s = .ok r t := by
   obtain ⟨_, _, h0, h⟩ := (bind_ok_iff ..).mp h
   have m := (AccountView.requireNonDup_ok_iff _ e s _).mp h0
