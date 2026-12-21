@@ -109,7 +109,7 @@ theorem claim_prefix (h : Ready s i specs width) :
   have total := UInt64.lt_of_lt_of_le h.score.1 h.score.2
   have md := fwd_md (chk).epochScore (pool).epochMintCap (pool).totalScore t
     (fun e => (UInt64.not_lt.mpr (UInt64.le_refl 0)) (e ▸ total)) small (room.mono (by decide))
-  let u := LeanSVM.Compiler.SourceSimulation.stepState
+  let u := SvmStep.state
     (mulDiv64 (chk).epochScore (pool).epochMintCap (pool).totalScore t)
   have sum : (pool).totalMinted.toNat + (UInt64.ofNat quote).toNat < 2 ^ 64 := by omega
   have minted := MathAuto.toNat_add_eq sum

@@ -59,7 +59,7 @@ private theorem wd_stage_forward {s : SvmState} (n : Nat)
         t.readU64 (t.stackSp + 48) = token) ∧
       ∀ f : Ptr → SolanaM Unit, wdStage dex mkt pool dest mint vault token f s = f t.stackSp t := by
   let act := wdStage dex mkt pool dest mint vault token (pure : Ptr → SolanaM Ptr)
-  let t := LeanSVM.Compiler.SourceSimulation.stepState (act s)
+  let t := SvmStep.state (act s)
   have ready : act s = .ok t.stackSp t := rfl
   have lo := room.1
   have hi := room.2

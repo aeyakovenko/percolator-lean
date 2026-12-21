@@ -584,7 +584,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
       have hIdx1 : (idx .receipt).val = 1 := rfl
       have hMidEq :
           (withdrawAction (poolOf c pool.key).kind).midState S.slots idx
-            (Compiler.SourceSimulation.stepState (InsuranceModule.getClockSlot s0))
+            (SvmStep.state (InsuranceModule.getClockSlot s0))
             (withdrawPoolWrites (withdrawReadOf c pool.key receipt.key dex.key mkt.key dest.key
               vault.key tok.key ix wm) c.slot (withdrawPlanOf c pool.key receipt.key dex.key
               mkt.key dest.key vault.key tok.key ix wm)).words
@@ -593,7 +593,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
               mkt.key dest.key vault.key tok.key ix wm)).words =
           Contract.writeWords (S.slots.dataPtr 1)
             (Contract.writeWords (S.slots.dataPtr 0)
-              (Compiler.SourceSimulation.stepState (InsuranceModule.getClockSlot s0))
+              (SvmStep.state (InsuranceModule.getClockSlot s0))
               (withdrawPoolWrites (withdrawReadOf c pool.key receipt.key dex.key mkt.key dest.key
                 vault.key tok.key ix wm) c.slot (withdrawPlanOf c pool.key receipt.key dex.key
                 mkt.key dest.key vault.key tok.key ix wm)).words)
@@ -608,7 +608,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
             mint.key vault.key tok.key core.key sg ix w).apply c.acctOrEmpty)
           (Contract.writeWords (S.slots.dataPtr 1)
             (Contract.writeWords (S.slots.dataPtr 0)
-              (Compiler.SourceSimulation.stepState (InsuranceModule.getClockSlot s0))
+              (SvmStep.state (InsuranceModule.getClockSlot s0))
               (withdrawPoolWrites (withdrawReadOf c pool.key receipt.key dex.key mkt.key dest.key
                 vault.key tok.key ix wm) c.slot (withdrawPlanOf c pool.key receipt.key dex.key
                 mkt.key dest.key vault.key tok.key ix wm)).words)

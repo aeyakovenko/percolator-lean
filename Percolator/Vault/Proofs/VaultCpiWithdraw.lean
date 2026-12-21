@@ -749,6 +749,11 @@ private theorem withdrawQuery_run_sPreCpi {c : Chain} {ms : List TxAccMeta} {sg 
         have h := hDec0.argAt o hf
         unfold loadU64 at h ⊢
         change SvmStep.ok _ (sPreCpi S cpiH) = _
+        exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) (SvmStep.ok.inj h).1
+      argByteAt := fun o hf => by
+        have h := hDec0.argByteAt o hf
+        unfold loadU8 at h ⊢
+        change SvmStep.ok _ (sPreCpi S cpiH) = _
         exact congrArg (fun x => SvmStep.ok x (sPreCpi S cpiH)) (SvmStep.ok.inj h).1 }
   exact PercolatorVault.withdrawQuery.valid hDec
     (withdrawVault_bounded (UInt64.ofNat ms.length) _ h9)

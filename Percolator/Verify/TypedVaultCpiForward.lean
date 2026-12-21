@@ -12,7 +12,6 @@ open LeanSVM.Verify.WireAuto.CpiBufAuto
 open Percolator Percolator.PercolatorVault
 open Percolator.Verify.AbstractInsuranceSpecs.Kit (CoreAccountTable)
 open Percolator.Verify.TypedInsCpiForward (withdrawEntries withdrawRights)
-open LeanSVM.Compiler.SourceSimulation (stepState)
 
 private theorem traverse {s u : SvmState} {mp ip cur n : Ptr} {trail : List AccountView}
     (walk : Walk s cur trail) (count : trail.length = n.toNat) (limit : n ≤ MAX_LEGS)
@@ -144,7 +143,7 @@ private theorem prepare (bg : CpiScratchBudget s 1208 buf)
   obtain ⟨_, op, frame, _⟩ := bg.op_u64_seq sc 1120 IxOp.withdrawCollateral amount (by decide)
   have f2 : CpiScratchFrame buf s.stackSp s s2 := (SvmStep.ok.inj (op.symm.trans hOp)).2 ▸ frame
   have hm := stageTrail bg f2 mems walk count limit hM hI
-  let u := stepState (writePvPdaSeeds (buf + 1136) seed bump sX)
+  let u := SvmStep.state (writePvPdaSeeds (buf + 1136) seed bump sX)
   have hs : CPI.writePdaSigner3 (buf + 1136) TAG_PV_AUTH seed bump sX = .ok (buf + 1136 + 56) u := rfl
   obtain ⟨_, _, _, _, _, _, pda, frame, cfg⟩ := CpiStaging.writePdaSigner3_ok_spec _ _ _ _ _ _ _
     (Nat.le_of_lt (bg.lim (by decide))) hs

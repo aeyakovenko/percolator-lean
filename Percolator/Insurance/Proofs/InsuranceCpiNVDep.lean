@@ -117,7 +117,7 @@ private theorem depIns_dispatch_ok_gen (c : Chain) (hSlot80 : c.slot = 80)
   obtain ⟨sClk, hClkRun, hClkMem, hClkSp⟩ :
       ∃ sClk, InsuranceModule.getClockSlot s0 = .ok 80 sClk ∧
         MemStackOr s0 sClk (fun _ => False) ∧ sClk.stackSp = STACK_MEM_HI - 40 :=
-    ⟨Compiler.SourceSimulation.stepState (InsuranceModule.getClockSlot s0),
+    ⟨SvmStep.state (InsuranceModule.getClockSlot s0),
       by
         have hR := hClk.1.run
         have hS0Slot : s0.slot = 80 := hSlot80
