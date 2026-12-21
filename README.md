@@ -3,8 +3,9 @@
 **Research software. No independent production audit is claimed.** Provided under the
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
-[Architecture](ARCHITECTURE.md) · [Proof catalog](PROOFS.md) · [Invariants](INVARIANTS.md) ·
-[Core audit guide](AUDIT_CORE.md) · [Build and test](#quickstart-build-test-and-verify)
+[Architecture](ARCHITECTURE.md) · [Per-Program Audit Guides (`#247`)](#per-program-audit-surface-247-audit--128-dsl) ·
+[Core Audit](Percolator/Core/AUDIT.md) · [Proof catalog](PROOFS.md) · [Invariants](INVARIANTS.md) ·
+[Legacy Core audit guide](AUDIT_CORE.md) · [Build and test](#quickstart-build-test-and-verify)
 
 `percolator-lean` is a margin and settlement engine written in Lean 4 and compiled to sBPF v3 with
 [`lean-svm`](https://github.com/aeyakovenko/lean-svm). One portfolio supports eight positions sharing free cash.
@@ -30,6 +31,24 @@ theorems (`9,912` under `Percolator.Verify.` and `532` under `Percolator.Core.Ke
 on `[propext, Classical.choice, Quot.sound]` (measured on this tree by `lake build --wfail Percolator
 Percolator.Verify.TypedHygieneCheck`, 769/769 jobs). Start reading at
 [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean).
+
+### Per-Program Audit Surface (`#247` `Audit/` & `#128` DSL)
+
+In parallel with the `Percolator/Verify/` stack above, every production program (Core + all 7 companion groups)
+now has a standalone `Audit/` surface with 1-to-1 paired concrete outer-existential (`∃`) `*NV` non-vacuity
+witnesses, executable real-entrypoint `Abi/` `#guard` tests, and a human-readable `AUDIT.md` (strictly
+`[propext, Classical.choice, Quot.sound]`; **zero `Percolator.Core` imports** in companion `Audit/` modules):
+
+| Program / Group | Audit Guide | `Audit/` Surface | `#128` DSL Status | Highlights & Tracked Follow-Ups |
+|---|---|---|---|---|
+| **Core (`percolator.so`)** | [`Percolator/Core/AUDIT.md`](Percolator/Core/AUDIT.md) | [`Core/Audit/`](Percolator/Core/Audit/) (`1,438L`, `Audit/Impl = 0.51x`, `44/44` promises) | **12 / 21 live ops** (Ops 6, 7, 8, 9, 10, 11, 12, 14, 21, 22, 24, 25) | All 21 live ops covered in `AllPromises` + `#core_audit_check` (`Percolator/Core/Check.lean`); Op 12 freshness/healthy-reject/SPL flow follow-up tracked in `#259` |
+| **PercolatorVault** | [`Percolator/Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | [`Vault/Audit/`](Percolator/Vault/Audit/) | Real `dispatch` + `Abi/` | Vault deposit/withdraw/exit promises & `#248` linked Core+SPL witnesses (`#253` ∀ delayed-exit settle follow-up) |
+| **InsuranceModule** | [`Percolator/Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | [`Insurance/Audit/`](Percolator/Insurance/Audit/) | Ops 3, 4, 5 on `#128` DSL | Pool deposit/withdraw/delayed-exit/cancel/close promises + Core CPI checks |
+| **RewardModule** | [`Percolator/Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | [`Reward/Audit/`](Percolator/Reward/Audit/) | Real `dispatch` + `Abi/` | All 5 ops (10 promises + 10 `*NV`, `#254` bidder exit follow-up) |
+| **GovernanceModule** | [`Percolator/Governance/AUDIT.md`](Percolator/Governance/AUDIT.md) | [`Governance/Audit/`](Percolator/Governance/Audit/) (`Audit/Impl = 0.99x`) | Ops 5, 10 on `#128` DSL | Exact `↔` Finalize/Veto, `∀` forward `UnlockVoteCoins`, full-op 0–10 escrow exclusivity & Genesis solvency (`#255` closed) |
+| **IncentivesModule** | [`Percolator/Incentives/AUDIT.md`](Percolator/Incentives/AUDIT.md) | [`Incentives/Audit/`](Percolator/Incentives/Audit/) (`515L < 932L`) | Real `dispatch` + `Abi/` | Ops 0–4 + `GlobalIssuanceCap` + funded Op 5 NV (`#260` PDA/identity binding follow-up) |
+| **Oracles** (`OracleAdapter`, `EwmaOracle`) | [`Percolator/Oracles/AUDIT.md`](Percolator/Oracles/AUDIT.md) | [`Oracles/Audit/`](Percolator/Oracles/Audit/) (`926L / 1,465L = 0.63x`) | Real `dispatch` + `Abi/` | 12 universal promises + 12 `*NV` + 28 `#guard`s covering actual emitted `UpdateOracle` CPI payload, Hybrid AH, and EWMA live/AH/settle |
+| **Matchers** (`Matcher`, `LimitMatcher`, `OracleAmmMatcher`) | [`Percolator/Matchers/AUDIT.md`](Percolator/Matchers/AUDIT.md) | [`Matchers/Audit/`](Percolator/Matchers/Audit/) (`685L / 2,576L = 0.27x`) | Real `dispatch` + `Abi/` | 14 universal promises + 14 `*NV` + 31 `#guard`s across all 3 matcher binaries |
 
 **Read this before relying on any promise below.** The smaller stack is easier to audit, and it proves *less*
 about compiled code than the stack it replaced:
@@ -806,10 +825,10 @@ strong as the Layer 0 statement it carries:
 
 | Target | ELF | Bytes | Leaf | Operation-level theorems (conditional on the artifact) |
 |---|---|---:|---|---|
-| `Core` | `percolator.so` | `113,584` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | dispatch refinement, dead-opcode and empty-ix rejection, commit, and invariant preservation (`certified_core_chain_step_preserves_globalInv`, `certified_core_trace_*`) with no `WaveHandlers` premise (`core_wave_handlers` is supplied internally) |
+| `Core` | `percolator.so` | `118,344` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | dispatch refinement, dead-opcode and empty-ix rejection, commit, and invariant preservation (`certified_core_chain_step_preserves_globalInv`, `certified_core_trace_*`) with no `WaveHandlers` premise (`core_wave_handlers` is supplied internally) |
 | `PercolatorVault` | `percolator_vault.so` | `72,992` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | `deposit_sound`, `withdraw_sound` |
-| `InsuranceModule` | `insurance_module.so` | `27,944` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | `withdraw_sound`, `requestWithdraw_sound` |
-| `RewardModule` | `reward_module.so` | `38,672` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | `init_sound`, `startEpoch_sound`, `submitBid_sound`, `claimQuote_sound` |
+| `InsuranceModule` | `insurance_module.so` | `28,672` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | `withdraw_sound`, `requestWithdraw_sound` |
+| `RewardModule` | `reward_module.so` | `38,720` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | `init_sound`, `startEpoch_sound`, `submitBid_sound`, `claimQuote_sound` |
 | `GovernanceModule` | `governance_module.so` | `26,704` | [`TypedCertifiedGovernanceModule`](Percolator/Verify/TypedCertifiedGovernanceModule.lean) | `lock_sound`, `unlock_sound`, `castVote_sound` |
 | `IncentivesModule` | `incentives_module.so` | `38,680` | [`TypedCertifiedIncentivesModule`](Percolator/Verify/TypedCertifiedIncentivesModule.lean) | `claimEpoch_sound` |
 | `OracleAdapter` | `oracle_adapter.so` | `25,072` | [`TypedCertifiedOracleAdapter`](Percolator/Verify/TypedCertifiedOracleAdapter.lean) | `init_sound`, `crank_sound` |
