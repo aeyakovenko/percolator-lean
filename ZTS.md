@@ -18,3 +18,5 @@
 - [x] H1b: `OraclesPyth.lean` + `OraclesCpiFrame.lean` + `OracleAdapterCrankFrame.lean` + `OracleAdapterCrank/Post` + `OraclesPythNV.lean` + `OracleAdapterNV` green
 - [x] H2a: `Audit/EwmaOracle.lean` + `EwmaPyth.lean` + `EwmaOracleCrankPost` + `EwmaOracleSettle` green
 - [x] H2b: `EwmaPythNV.lean` + `EwmaOracleNV.lean` (`3038 theorems`) + `AUDIT.md` + all gates green
+
+- [x] **Iss-235 (`#235`):** SIMD-0460 `StrictDataReadSafe` + `GrowthReserveIndependent` (`103` thms across `Simd0460DslSafety.lean` 620L + `Simd0460Safety.lean` 646L) + short-nonzero 258-gate `boring_99` PASS, 0 ELF churn.

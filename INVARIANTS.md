@@ -379,5 +379,25 @@ unwind progress without supplied liquidity.
 close cap is zero while it still carries one effective unit. It is closed at wind-down or by a size change
 ([`dust_leg_witness`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L219)).
 
-Tests are execution evidence, not theorems. `svm-runner/src/boring_tests.rs` holds 97 `#[test]` functions
+**SIMD-0460 strict `data_len` read safety (`#235`).** [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean)
+and [`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) wire `LeanSVM.Verify.Simd0460` and `Simd0460Bridge` across
+three layers: (1) direct `VerifiedHandlerEv` SDK `simd0460_read_safe` + `strictDataReadSafe_of_strictQuery` for 7 Core
+`VerifiedHandlerEv` handlers (Ops 0/4/5/14/22) and Governance Op 5, plus specialized `StrictQuery` proofs for Core Op 2
+(`createMarketValidateHandler` under `ix.size < 2 ^ 64` and `createMarketInitHandler` under `81 ≤ ix.size` and exact
+post-validation `Dex.size`, completing all 9/9 Core `VerifiedHandlerEv` handlers); (2) direct
+`Query.Bounded` growth-reserve poisoning invariance over `serializeTx`
+([`growthReserve_poison_invariant`](Percolator/Verify/Simd0460Safety.lean#L63)) for Core Ops 6/7/8/9/16/17/19/21/24/25,
+Governance Op 10, Insurance Ops 2/3/4 (`Withdraw`, `CloseReceipt`, `RequestWithdraw`), and PercolatorVault Ops 3/5/6
+(`WithdrawVault`, `RequestWithdrawVault`, `CancelWithdrawVault`); and (3) standalone `Simd0460.StrictM` guard-pattern
+models mirroring each `#235` site's exact `dataLen` check and read offset/width
+([`core_op19_closeAccount_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L423),
+[`vault_op3_withdraw_vaultPfl_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L479),
+[`vault_op4_takeover_feeTok_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L492),
+[`vault_op9_settleMatured_dex_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L507),
+[`vault_op9_settleMatured_vaultPfl_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L521),
+[`reward_op2_submitBid_targetEscrow_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L535),
+[`insurance_pool_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L549)) plus concrete 7B distinguishing
+witness [`simd0460_unguarded_faults_guarded_safe`](Percolator/Verify/Simd0460Safety.lean#L589).
+
+Tests are execution evidence, not theorems. `svm-runner/src/boring_tests.rs` holds 100 `#[test]` functions
 (counted from source, not re-run for this document), and `scripts/build-and-test.sh` runs the LiteSVM suites.

@@ -102,7 +102,7 @@ The module graph is acyclic. The following cross-layer dependencies merit attent
 [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) so its certified Core step theorems
 supply `core_wave_handlers` directly with no `WaveHandlers` premise (`#219` Cut 2). The single entry point
 for an auditor is [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean), which imports every promise file and proves
-[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L65) (three of the model layers are
+[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L67) (three of the model layers are
 inhabited at once).
 
 ### 3.1 Layer 0 file list (`32` files)
@@ -1631,6 +1631,77 @@ instant (`delay = 0`, with [`withdraw_payout_instant`](Percolator/Verify/Insuran
 haircut or queued request) and delayed (`delay > 0`) pools, and
 [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L591) exhibits an unconditional `#235`
 negative witness showing that removing the `size .mkt >= MktOff.size` branch violates `CpiUpdate2.Bounded`.
+
+**SIMD-0460 strict `data_len` read safety and growth-reserve poisoning invariance (`#235`).** Built directly on
+`LeanSVM.Verify.Simd0460` and `LeanSVM.Verify.Simd0460Bridge` in
+[`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean) and
+[`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) (imported by
+[`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean)) across three distinct layers:
+1. **Direct `VerifiedHandlerEv` SDK bridges** (`VerifiedHandlerEv.simd0460_read_safe` proving `Bounded`,
+   `AccountRegion.load = true`, and `GrowthReserveIndependent`, plus `VerifiedHandlerEv.strictDataReadSafe_of_strictQuery`
+   proving unconditional `StrictDataReadSafe` under `Simd0460.StrictM` on every `serializeTx`, including short accounts)
+   for 7 Core `VerifiedHandlerEv` handlers (Ops 0/4/5/14/22) and Governance Op 5, plus two specialized Op 2 `StrictQuery`
+   proofs (`createMarketValidateHandler` under `ix.size < 2 ^ 64` and `createMarketInitHandler` under `81 ≤ ix.size` and
+   post-validation exact `Dex.size`, completing all 9/9 Core `VerifiedHandlerEv` handlers):
+   [`startWindDown_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L128) /
+   [`startWindDown_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L131) (Core Op 14),
+   [`clearMatcher_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L165) /
+   [`clearMatcher_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L168) (Core Op 22 clear),
+   [`bindMatcher_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L203) /
+   [`bindMatcher_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L206) (Core Op 22 bind),
+   [`updateOracle_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L263) /
+   [`updateOracle_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L266) (Core Op 4),
+   [`initPortfolio_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L300) /
+   [`initPortfolio_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L303) (Core Op 5),
+   [`initDexCheck_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L341) /
+   [`initDexCheck_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L344) (Core Op 0 check),
+   [`initDexWrite_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L362) /
+   [`initDexWrite_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L369) (Core Op 0 write),
+   [`createMarketValidateStrictRead_toQuery`](Percolator/Verify/Simd0460DslSafety.lean#L401) /
+   [`createMarketValidate_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L437) /
+   [`createMarketValidate_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L451) (Core Op 2 validate, under
+   `ix.size < 2 ^ 64` discharged by `TxSlotBundle`),
+   [`createMarketInitStrictRead_toQuery`](Percolator/Verify/Simd0460DslSafety.lean#L500) /
+   [`createMarketInit_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L515) (Core Op 2 stage-2 init, under
+   the post-validation `Dex.size` length precondition discharged by `createMarketValidateHandler`), and
+   [`finalizeProposal_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L601) /
+   [`finalizeProposal_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L605) (Governance Op 5).
+2. **Direct `Query.Bounded` growth-reserve poisoning invariance over `serializeTx`** (`poisonSlotGrowthReserve` over
+   `[dataPtr + dataLen, dataPtr + dataLen + 10240)`) via
+   [`growthReserve_poison_invariant`](Percolator/Verify/Simd0460Safety.lean#L63) for Core Ops 6/7/8/9/16/17/19/21/24/25
+   ([`resolveMarket_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L231),
+   [`claimPayout_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L240),
+   [`closeAccount_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L249),
+   [`withdrawCollateral_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L258),
+   [`depositCollateral_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L267),
+   [`depositInsurance_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L279),
+   [`depositBuffer_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L291),
+   [`withdrawInsurance_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L303),
+   [`withdrawBuffer_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L315),
+   [`claimReward_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L327)), Governance Op 10
+   ([`vetoProposal_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L339)), Insurance Ops 2, 3, 4
+   (`Withdraw`, `CloseReceipt`, `RequestWithdraw`:
+   [`insuranceWithdraw_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L348),
+   [`insuranceRequest_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L358),
+   [`insuranceClose_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L368)), and PercolatorVault Ops
+   3, 5, 6 (`WithdrawVault`, `RequestWithdrawVault`, `CancelWithdrawVault`:
+   [`vaultWithdraw_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L378),
+   [`vaultRequest_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L388),
+   [`vaultCancel_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L398)).
+3. **Standalone `Simd0460.StrictM` guard-pattern models** (mirroring each `#235` site's exact `dataLen` check and read
+   offset/width rather than proving direct `SolanaM → StrictM` compiler correspondence):
+   [`core_op19_closeAccount_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L423),
+   [`vault_op3_withdraw_vaultPfl_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L479),
+   [`vault_op4_takeover_feeTok_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L492),
+   [`vault_op9_settleMatured_dex_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L507) (32-byte
+   `Dex.quoteMintOff` at offset 8),
+   [`vault_op9_settleMatured_vaultPfl_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L521),
+   [`reward_op2_submitBid_targetEscrow_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L535), and
+   [`insurance_pool_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L549) (`dataLen ≥ InsPoolOff.size`),
+   paired with concrete distinguishing witness
+   [`simd0460_unguarded_faults_guarded_safe`](Percolator/Verify/Simd0460Safety.lean#L589) (unguarded loads past
+   `dataLen = 7` produce `.err .accessViolation`, while guarded Percolator checks return clean `.err (.programError ...)`
+   on 7B accounts and `.ok` on 165B accounts).
 In Core debit forward execution, [`linked_paid_exact`](Percolator/Verify/PromiseCoreDebitFwd.lean#L854) exposes the
 exact pre-SPL debit state [`debitStaged`](Percolator/Verify/PromiseCoreDebitFwd.lean#L496) and `(vault, dest)` SPL
 balance write footprint, while [`coreDebitContract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L1015),

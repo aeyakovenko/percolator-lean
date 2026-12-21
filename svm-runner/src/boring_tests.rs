@@ -20937,7 +20937,10 @@ mod tests {
 
     #[test]
     fn boring_99_issue235_short_account_guards() {
-        let assert_clean_guard = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair], expected_err: &str, label: &str| {
+        use solana_instruction_error::InstructionError;
+        use solana_transaction_error::TransactionError;
+
+        let assert_clean_guard = |svm: &mut LiteSVM, ix: Instruction, payer: &Keypair, signers: &[&Keypair], expected_err: InstructionError, label: &str| {
             svm.expire_blockhash();
             let tx = Transaction::new_signed_with_payer(
                 &[ix],
@@ -20946,18 +20949,11 @@ mod tests {
                 svm.latest_blockhash(),
             );
             let err = svm.send_transaction(tx).expect_err(label);
-            let dbg = format!("{:?}", err.err);
-            assert!(
-                !dbg.contains("AccountDataTooSmall")
-                    && !dbg.contains("InvalidRealloc")
-                    && !dbg.contains("AccessViolation"),
-                "{}: must fail cleanly under 258-gate SIMD-0460 (not memory/realloc fault), got: {}",
-                label, dbg
-            );
-            assert!(
-                dbg.contains(expected_err),
-                "{}: expected exact error `{}`, got: {}",
-                label, expected_err, dbg
+            assert_eq!(
+                err.err,
+                TransactionError::InstructionError(0, expected_err),
+                "{}: must fail cleanly under 258-gate SIMD-0460 with exact typed error",
+                label
             );
         };
 
@@ -20969,16 +20965,37 @@ mod tests {
         e.svm.add_program(rew_prog, &load_elf("reward_module.so")).unwrap();
         e.svm.add_program(amm_prog, &load_elf("oracle_amm_matcher.so")).unwrap();
 
-        // 1. Core Op 19 (`CloseAccount`): 0-byte Core-owned account must fail cleanly before loading magic.
-        let short_core = create_prog_acc(&mut e.svm, &e.prog_id, 0);
-        assert_clean_guard(
-            &mut e.svm,
-            ix_close_account(e.prog_id, short_core, e.admin.pubkey(), e.payer.pubkey()),
-            &e.payer,
-            &[&e.payer, &e.admin],
-            "InvalidAccountData",
-            "Core Op 19 CloseAccount with 0-byte Core-owned account",
-        );
+        // 1. Core Op 19 (`CloseAccount`): 0B + short-nonzero lengths (1B, 7B, 8B, MKT_SIZE-1, PFL_SIZE-1)
+        //    must fail cleanly before loading magic under 258-gate SIMD-0460 direct mapping.
+        for short_len in [0usize, 1, 7, 8, MKT_SIZE - 1, PFL_SIZE - 1] {
+            let short_core = create_prog_acc(&mut e.svm, &e.prog_id, short_len);
+            assert_clean_guard(
+                &mut e.svm,
+                ix_close_account(e.prog_id, short_core, e.admin.pubkey(), e.payer.pubkey()),
+                &e.payer,
+                &[&e.payer, &e.admin],
+                InstructionError::InvalidAccountData,
+                &format!("Core Op 19 CloseAccount with {short_len}B Core-owned account"),
+            );
+        }
+
+        // 1b. Core Op 6 (`DepositCollateral`): short-nonzero Core DEX lengths (1B, 7B, 8B, DEX_SIZE-1).
+        let short_dex_pfl = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
+        let short_dex_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 10 * POS_SCALE);
+        for short_len in [1usize, 7, 8, DEX_SIZE - 1] {
+            let short_dex = create_prog_acc(&mut e.svm, &e.prog_id, short_len);
+            assert_clean_guard(
+                &mut e.svm,
+                ix_deposit_collateral(
+                    e.prog_id, short_dex, short_dex_pfl, e.payer.pubkey(),
+                    short_dex_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, POS_SCALE,
+                ),
+                &e.payer,
+                &[&e.payer],
+                InstructionError::InvalidAccountData,
+                &format!("Core Op 6 DepositCollateral with {short_len}B Dex"),
+            );
+        }
 
         // Setup genuine Market + PercolatorVault + LP VaultReceipt for Vault Op 3, Op 4, and Op 9 checks.
         let mkt = e.create_market(100 * POS_SCALE, 10, 1000, 500, 50, 10, 100);
@@ -21014,54 +21031,84 @@ mod tests {
         );
         e.advance_slot(1);
 
-        // 2. Vault Op 3 (`WithdrawVault`): reaped/0-byte `vaultPfl` must fail cleanly before loading `totalIm`.
+        // 2. Vault Op 3 (`WithdrawVault`): 0B + short-nonzero `vaultPfl` (1B, 7B, 8B, PFL_SIZE-1)
+        //    and short-nonzero `pv_vault` (1B, 7B, 8B, PV_SIZE-1) must fail cleanly.
         let pv_pfl_saved = e.svm.get_account(&pv_pfl).unwrap();
-        e.svm.set_account(pv_pfl, Account {
-            lamports: 1_000_000,
-            data: vec![],
-            owner: e.prog_id,
-            executable: false,
-            rent_epoch: 0,
-        }).unwrap();
-        assert_clean_guard(
-            &mut e.svm,
-            ix_withdraw_pv(
-                pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
-                pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 10 * POS_SCALE,
-            ),
-            &e.payer,
-            &[&e.payer, &lp_kp],
-            "InvalidAccountData",
-            "Vault Op 3 WithdrawVault with 0-byte vaultPfl",
-        );
+        for short_len in [0usize, 1, 7, 8, PFL_SIZE - 1] {
+            e.svm.set_account(pv_pfl, Account {
+                lamports: 1_000_000,
+                data: vec![0xAAu8; short_len],
+                owner: e.prog_id,
+                executable: false,
+                rent_epoch: 0,
+            }).unwrap();
+            assert_clean_guard(
+                &mut e.svm,
+                ix_withdraw_pv(
+                    pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
+                    pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 10 * POS_SCALE,
+                ),
+                &e.payer,
+                &[&e.payer, &lp_kp],
+                InstructionError::InvalidAccountData,
+                &format!("Vault Op 3 WithdrawVault with {short_len}B vaultPfl"),
+            );
+        }
         e.svm.set_account(pv_pfl, pv_pfl_saved.clone()).unwrap();
 
-        // 3. Vault Op 4 (`TakeoverLiquidate`): 0-byte `vaultFeeTok` must fail cleanly before loading balance.
+        let pv_vault_saved = e.svm.get_account(&pv_vault).unwrap();
+        for short_len in [1usize, 7, 8, PV_SIZE - 1] {
+            e.svm.set_account(pv_vault, Account {
+                lamports: 1_000_000,
+                data: vec![0xAAu8; short_len],
+                owner: pv_prog,
+                executable: false,
+                rent_epoch: 0,
+            }).unwrap();
+            assert_clean_guard(
+                &mut e.svm,
+                ix_withdraw_pv(
+                    pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
+                    pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 10 * POS_SCALE,
+                ),
+                &e.payer,
+                &[&e.payer, &lp_kp],
+                InstructionError::InvalidAccountData,
+                &format!("Vault Op 3 WithdrawVault with {short_len}B pv_vault"),
+            );
+        }
+        e.svm.set_account(pv_vault, pv_vault_saved).unwrap();
+
+        // 3. Vault Op 4 (`TakeoverLiquidate`): 0B + short-nonzero `vaultFeeTok` (1B, 7B, 8B, 164B)
+        //    must fail cleanly before loading SPL amount at offset 64.
         let pv_fee_tok_saved = e.svm.get_account(&pv_fee_tok).unwrap();
-        e.svm.set_account(pv_fee_tok, Account {
-            lamports: 1_000_000,
-            data: vec![],
-            owner: TOKEN_PROGRAM_ID,
-            executable: false,
-            rent_epoch: 0,
-        }).unwrap();
         let dummy_amm_ctx = create_prog_acc(&mut e.svm, &amm_prog, ORACLE_AMM_SIZE);
         let dummy_victim = create_prog_acc(&mut e.svm, &e.prog_id, PFL_SIZE);
         let dummy_feed = create_prog_acc(&mut e.svm, &e.admin.pubkey(), 32);
-        assert_clean_guard(
-            &mut e.svm,
-            ix_pv_takeover_liquidate(
-                pv_prog, pv_vault, dummy_amm_ctx, e.dex, mkt, dummy_victim, pv_fee_tok,
-                e.mint, e.dex_vault, TOKEN_PROGRAM_ID, pv_pfl, pv_pda, e.prog_id, dummy_feed, 0,
-            ),
-            &e.payer,
-            &[&e.payer],
-            "Custom(505)",
-            "Vault Op 4 TakeoverLiquidate with 0-byte vaultFeeTok",
-        );
+        for short_len in [0usize, 1, 7, 8, 164] {
+            e.svm.set_account(pv_fee_tok, Account {
+                lamports: 1_000_000,
+                data: vec![0xBBu8; short_len],
+                owner: TOKEN_PROGRAM_ID,
+                executable: false,
+                rent_epoch: 0,
+            }).unwrap();
+            assert_clean_guard(
+                &mut e.svm,
+                ix_pv_takeover_liquidate(
+                    pv_prog, pv_vault, dummy_amm_ctx, e.dex, mkt, dummy_victim, pv_fee_tok,
+                    e.mint, e.dex_vault, TOKEN_PROGRAM_ID, pv_pfl, pv_pda, e.prog_id, dummy_feed, 0,
+                ),
+                &e.payer,
+                &[&e.payer],
+                InstructionError::Custom(505),
+                &format!("Vault Op 4 TakeoverLiquidate with {short_len}B vaultFeeTok"),
+            );
+        }
         e.svm.set_account(pv_fee_tok, pv_fee_tok_saved).unwrap();
 
-        // 4. Vault Op 9 (`SettleMaturedWithdrawVault`): 0-byte `dex` AND 0-byte `vaultPfl` must fail cleanly.
+        // 4. Vault Op 9 (`SettleMaturedWithdrawVault`): 0B + short-nonzero `dex` (1B, 7B, 8B, DEX_SIZE-1)
+        //    AND `vaultPfl` (1B, 7B, 8B, PFL_SIZE-1) must fail cleanly.
         let mut ix_settle_matured = ix_withdraw_pv(
             pv_prog, pv_vault, lp_rec, lp_kp.pubkey(), lp_tok, e.dex, pv_pfl,
             pv_pda, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, 0,
@@ -21070,38 +21117,42 @@ mod tests {
         ix_settle_matured.data = vec![9];
 
         let dex_saved = e.svm.get_account(&e.dex).unwrap();
-        e.svm.set_account(e.dex, Account {
-            lamports: 1_000_000,
-            data: vec![],
-            owner: e.prog_id,
-            executable: false,
-            rent_epoch: 0,
-        }).unwrap();
-        assert_clean_guard(
-            &mut e.svm,
-            ix_settle_matured.clone(),
-            &e.payer,
-            &[&e.payer],
-            "InvalidAccountData",
-            "Vault Op 9 SettleMatured with 0-byte dex",
-        );
+        for short_len in [0usize, 1, 7, 8, DEX_SIZE - 1] {
+            e.svm.set_account(e.dex, Account {
+                lamports: 1_000_000,
+                data: vec![0xCCu8; short_len],
+                owner: e.prog_id,
+                executable: false,
+                rent_epoch: 0,
+            }).unwrap();
+            assert_clean_guard(
+                &mut e.svm,
+                ix_settle_matured.clone(),
+                &e.payer,
+                &[&e.payer],
+                InstructionError::InvalidAccountData,
+                &format!("Vault Op 9 SettleMatured with {short_len}B dex"),
+            );
+        }
         e.svm.set_account(e.dex, dex_saved).unwrap();
 
-        e.svm.set_account(pv_pfl, Account {
-            lamports: 1_000_000,
-            data: vec![],
-            owner: e.prog_id,
-            executable: false,
-            rent_epoch: 0,
-        }).unwrap();
-        assert_clean_guard(
-            &mut e.svm,
-            ix_settle_matured,
-            &e.payer,
-            &[&e.payer],
-            "InvalidAccountData",
-            "Vault Op 9 SettleMatured with 0-byte vaultPfl",
-        );
+        for short_len in [0usize, 1, 7, 8, PFL_SIZE - 1] {
+            e.svm.set_account(pv_pfl, Account {
+                lamports: 1_000_000,
+                data: vec![0xCCu8; short_len],
+                owner: e.prog_id,
+                executable: false,
+                rent_epoch: 0,
+            }).unwrap();
+            assert_clean_guard(
+                &mut e.svm,
+                ix_settle_matured.clone(),
+                &e.payer,
+                &[&e.payer],
+                InstructionError::InvalidAccountData,
+                &format!("Vault Op 9 SettleMatured with {short_len}B vaultPfl"),
+            );
+        }
         e.svm.set_account(pv_pfl, pv_pfl_saved).unwrap();
 
         // 5. Reward Op 2 (`SubmitBid`): 0-byte `targetEscrow` must fail cleanly before loading balance.
@@ -21155,28 +21206,63 @@ mod tests {
             &e.payer,
             &[&e.payer],
         );
-        // Zero out `targetEscrow` data (0 bytes) and submit a bid -> must fail cleanly (RErr.vaultMismatch).
-        e.svm.set_account(rew_t_esc, Account {
-            lamports: 1_000_000,
-            data: vec![],
-            owner: TOKEN_PROGRAM_ID,
-            executable: false,
-            rent_epoch: 0,
-        }).unwrap();
+        // 5b. Reward Op 2 (`SubmitBid`): 0B + short-nonzero `targetEscrow` (1B, 7B, 8B, 164B)
+        //     must fail cleanly (`RErr.vaultMismatch` = Custom(413)) before loading balance.
         let bidder = Keypair::new();
         e.svm.airdrop(&bidder.pubkey(), 10_000_000_000).unwrap();
         let bidder_tok = create_tok_acc(&mut e.svm, &tgt_mint, &bidder.pubkey(), 100 * POS_SCALE);
         let bid_rec_kp = create_prog_acc_kp(&mut e.svm, &rew_prog, BID_SIZE);
-        assert_clean_guard(
-            &mut e.svm,
-            ix_submit_bid_fresh(
-                rew_prog, rew_cfg, ep_acc, bid_rec_kp.pubkey(), bidder.pubkey(),
-                bidder_tok, rew_t_esc, tgt_mint, TOKEN_PROGRAM_ID, 10 * POS_SCALE,
-            ),
-            &e.payer,
-            &[&e.payer, &bidder, &bid_rec_kp],
-            "Custom(413)",
-            "Reward Op 2 SubmitBid with 0-byte targetEscrow",
-        );
+        for short_len in [0usize, 1, 7, 8, 164] {
+            e.svm.set_account(rew_t_esc, Account {
+                lamports: 1_000_000,
+                data: vec![0xDDu8; short_len],
+                owner: TOKEN_PROGRAM_ID,
+                executable: false,
+                rent_epoch: 0,
+            }).unwrap();
+            assert_clean_guard(
+                &mut e.svm,
+                ix_submit_bid_fresh(
+                    rew_prog, rew_cfg, ep_acc, bid_rec_kp.pubkey(), bidder.pubkey(),
+                    bidder_tok, rew_t_esc, tgt_mint, TOKEN_PROGRAM_ID, 10 * POS_SCALE,
+                ),
+                &e.payer,
+                &[&e.payer, &bidder, &bid_rec_kp],
+                InstructionError::Custom(413),
+                &format!("Reward Op 2 SubmitBid with {short_len}B targetEscrow"),
+            );
+        }
+
+        // 6. Insurance Op 1 (`Deposit`) & Op 2 (`Withdraw`): short-nonzero `pool` (1B, 7B, 8B, 167B)
+        //    must fail cleanly (`InvalidAccountData`) before loading pool magic/fields.
+        let ins_prog = Keypair::new().pubkey();
+        e.svm.add_program(ins_prog, &load_elf("insurance_module.so")).unwrap();
+        let ins_rec = create_prog_acc(&mut e.svm, &ins_prog, 136);
+        let ins_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 100 * POS_SCALE);
+        for short_len in [1usize, 7, 8, 167] {
+            let short_pool = create_prog_acc(&mut e.svm, &ins_prog, short_len);
+            assert_clean_guard(
+                &mut e.svm,
+                ix_ins_deposit(
+                    ins_prog, short_pool, ins_rec, e.payer.pubkey(),
+                    e.dex, mkt, ins_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE,
+                ),
+                &e.payer,
+                &[&e.payer],
+                InstructionError::InvalidAccountData,
+                &format!("Insurance Op 1 Deposit with {short_len}B pool"),
+            );
+            assert_clean_guard(
+                &mut e.svm,
+                ix_ins_withdraw(
+                    ins_prog, short_pool, ins_rec, e.payer.pubkey(),
+                    e.dex, mkt, ins_tok, e.mint, e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE,
+                ),
+                &e.payer,
+                &[&e.payer],
+                InstructionError::InvalidAccountData,
+                &format!("Insurance Op 2 Withdraw with {short_len}B pool"),
+            );
+        }
     }
 }
