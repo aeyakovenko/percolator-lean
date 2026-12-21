@@ -112,7 +112,8 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
               (InsPoolView.readBytes (c.acctOrEmpty targetPool).data).totalShares := by
           intro hEq
           rw [hEq]
-        -- Helper: for ANY `k`, if `isInsReceipt c' pid targetPool k = true` then `c'.accts k` has same `data` as `c.accts k`
+        -- Helper: for ANY `k`, if `isInsReceipt c' pid targetPool k = true` then `c'.accts k`
+        -- keeps the exact same `data` as `c.accts k`
         have hRecPres : ∀ k, isInsReceipt (runIns c pid ms sg ix) pid targetPool k = true →
             isInsReceipt c pid targetPool k = true ∧
             receiptSharesOf (runIns c pid ms sg ix) pid targetPool k =

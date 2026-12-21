@@ -261,6 +261,205 @@ private theorem wd_withdrawPayout_eq (c : Chain) (pool receipt mkt : Pubkey) (ix
   simp only [wd_withdrawCash_eq, wd_floorMulDiv_eq', ixReq]
   rfl
 
+private theorem decodeCpiInfos_self_len (m : UInt64 → UInt8) :
+    ∀ (n : Nat) (p : Ptr) (info : CpiAccountInfo),
+      info ∈ decodeCpiInfos m p n → memReadU64 m (info.infoPtr + 16) = info.dataLen
+  | 0, _, _, hm => by cases hm
+  | n + 1, p, info, hm => by
+    unfold decodeCpiInfos at hm
+    rcases List.mem_cons.mp hm with rfl | hm'
+    · rfl
+    · exact decodeCpiInfos_self_len m n (p + 56) info hm'
+
+private theorem readU64_eq_of_bytes (s1 s2 : SvmState) (p : Ptr)
+    (hB : ∀ k : Nat, k < 8 → s1.mem (p + UInt64.ofNat k) = s2.mem (p + UInt64.ofNat k)) :
+    s1.readU64 p = s2.readU64 p := by
+  unfold SvmState.readU64 SvmState.readU32
+  have h0 : s1.mem p = s2.mem p := by
+    simpa only [show UInt64.ofNat 0 = 0 from rfl, UInt64.add_zero] using hB 0 (by decide)
+  have h1 : s1.mem (p + 1) = s2.mem (p + 1) := hB 1 (by decide)
+  have h2 : s1.mem (p + 2) = s2.mem (p + 2) := hB 2 (by decide)
+  have h3 : s1.mem (p + 3) = s2.mem (p + 3) := hB 3 (by decide)
+  have h4 : s1.mem (p + 4) = s2.mem (p + 4) := hB 4 (by decide)
+  have h41 : p + 4 + 1 = p + UInt64.ofNat 5 := by
+    rw [UInt64.add_assoc]
+    rfl
+  have h42 : p + 4 + 2 = p + UInt64.ofNat 6 := by
+    rw [UInt64.add_assoc]
+    rfl
+  have h43 : p + 4 + 3 = p + UInt64.ofNat 7 := by
+    rw [UInt64.add_assoc]
+    rfl
+  have h5 : s1.mem (p + 4 + 1) = s2.mem (p + 4 + 1) := by
+    rw [h41]
+    exact hB 5 (by decide)
+  have h6 : s1.mem (p + 4 + 2) = s2.mem (p + 4 + 2) := by
+    rw [h42]
+    exact hB 6 (by decide)
+  have h7 : s1.mem (p + 4 + 3) = s2.mem (p + 4 + 3) := by
+    rw [h43]
+    exact hB 7 (by decide)
+  rw [h0, h1, h2, h3, h4, h5, h6, h7]
+
+private theorem wd_slot_dataLen_ok {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (S : LocalTxSetup c ms sg ix pid)
+    (v u : SvmState) (hLen : 2 ≤ ms.length)
+    (hRecSz1 : (S.slots.acct ⟨1, by omega⟩).data.size = 136)
+    (hPoolSz0 : InsPoolOff.size.toNat ≤ (S.slots.acct ⟨0, by omega⟩).data.size)
+    (hVHi : v.stackSp.toNat ≤ STACK_MEM_HI.toNat)
+    (hAbove : ∀ p : Ptr, v.stackSp.toNat ≤ p.toNat → u.mem p = v.mem p)
+    (hFrameSV : memEqOutside v.mem S.slots.sPre.mem
+      (fun x => x.toNat < STACK_MEM_HI.toNat ∨
+        (inSpan (S.slots.dataPtr 1) InsRecOff.size x ∨
+          inSpan (S.slots.dataPtr 0 + InsPoolOff.totalShares) 8 x)))
+    (j : Fin ms.length) :
+    memReadU64 u.mem (S.slots.slotPtr j.val + ABI.accLamportsOffset + 8) =
+      v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) ∧
+    v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN := by
+  have hInfJ := (S.slots.slot_info (S.nonDup j)).2.1
+  have hLoJ := (S.slots.slot_info (S.nonDup j)).1
+  have hStkAcc : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+  have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
+  have h88 : ABI.accDataOffset.toNat = 88 := rfl
+  have hLam8 : S.slots.slotPtr j.val + ABI.accLamportsOffset + 8 =
+      S.slots.slotPtr j.val + ABI.accDataLenOffset := by
+    rw [UInt64.add_assoc]
+    rfl
+  have h80NW : (S.slots.slotPtr j.val + ABI.accDataLenOffset).toNat =
+      (S.slots.slotPtr j.val).toNat + 80 := by
+    rw [UInt64.toNat_add, h80, Nat.mod_eq_of_lt (by omega)]
+  have hUV : memReadU64 u.mem (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
+      v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) := by
+    rw [memReadU64_eq_readU64 (s := u)]
+    refine readU64_eq_of_bytes u v _ fun k hk => hAbove _ ?_
+    have hKN : (UInt64.ofNat k).toNat = k := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hAdd : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat =
+        (S.slots.slotPtr j.val).toNat + 80 + k := by
+      rw [UInt64.toNat_add, h80NW, hKN, Nat.mod_eq_of_lt (by omega)]
+    omega
+  have hVLen : v.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
+      S.slots.sPre.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) := by
+    refine readU64_eq_of_bytes v S.slots.sPre _ fun k hk => ?_
+    have hKN : (UInt64.ofNat k).toNat = k := by
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
+    have hAdd : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat =
+        (S.slots.slotPtr j.val).toNat + 80 + k := by
+      rw [UInt64.toNat_add, h80NW, hKN, Nat.mod_eq_of_lt (by omega)]
+    refine hFrameSV _ fun bad => ?_
+    rcases bad with low | hit
+    · omega
+    · rcases hit with rec | pl
+      · have hInf1 := (S.slots.slot_info (S.nonDup ⟨1, by omega⟩)).2.1
+        dsimp only at hInf1
+        have hD1 : (S.slots.dataPtr 1).toNat = (S.slots.slotPtr 1).toNat + 88 := by
+          change (S.slots.slotPtr 1 + ABI.accDataOffset).toNat = _
+          rw [UInt64.toNat_add, h88, Nat.mod_eq_of_lt (by omega)]
+        have hR1 : (S.slots.dataPtr 1).toNat ≤
+            (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat := rec.1
+        have hR2 : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat <
+            (S.slots.dataPtr 1).toNat + InsRecOff.size.toNat := rec.2
+        have hRec136 : InsRecOff.size.toNat = 136 := rfl
+        by_cases hj1 : j.val = 1
+        · rw [hj1] at hAdd hR1
+          omega
+        · have hDisj := TxCommitFrame.slotDisjoint (Fin.ne_of_val_ne hj1)
+            (S.nonDup j) (S.nonDup ⟨1, by omega⟩)
+          have hSz1 : (S.slots.acct ⟨1, by omega⟩).data.size = 136 := hRecSz1
+          rcases hDisj with hL | hR
+          · dsimp only at hL
+            omega
+          · dsimp only at hR
+            omega
+      · have hInf0 := (S.slots.slot_info (S.nonDup ⟨0, by omega⟩)).2.1
+        dsimp only at hInf0
+        have hSz168 : InsPoolOff.size.toNat = 168 := rfl
+        have hSz0 : 168 ≤ (S.slots.acct ⟨0, by omega⟩).data.size := by omega
+        have hD0 : (S.slots.dataPtr 0).toNat = (S.slots.slotPtr 0).toNat + 88 := by
+          change (S.slots.slotPtr 0 + ABI.accDataOffset).toNat = _
+          rw [UInt64.toNat_add, h88, Nat.mod_eq_of_lt (by omega)]
+        have hP16 : (S.slots.dataPtr 0 + InsPoolOff.totalShares).toNat =
+            (S.slots.slotPtr 0).toNat + 88 + 16 := by
+          have h16 : InsPoolOff.totalShares.toNat = 16 := rfl
+          rw [UInt64.toNat_add, hD0, h16, Nat.mod_eq_of_lt (by omega)]
+        have hP1 : (S.slots.dataPtr 0 + InsPoolOff.totalShares).toNat ≤
+            (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat := pl.1
+        have hP2 : (S.slots.slotPtr j.val + ABI.accDataLenOffset + UInt64.ofNat k).toNat <
+            (S.slots.dataPtr 0 + InsPoolOff.totalShares).toNat + (8 : UInt64).toNat := pl.2
+        have h8 : (8 : UInt64).toNat = 8 := rfl
+        by_cases hj0 : j.val = 0
+        · rw [hj0] at hAdd hP1
+          omega
+        · have hDisj := TxCommitFrame.slotDisjoint (Fin.ne_of_val_ne hj0)
+            (S.nonDup j) (S.nonDup ⟨0, by omega⟩)
+          rcases hDisj with hL | hR
+          · dsimp only at hL
+            omega
+          · dsimp only at hR
+            omega
+  have hPreLen : S.slots.sPre.readU64 (S.slots.slotPtr j.val + ABI.accDataLenOffset) =
+      UInt64.ofNat (S.slots.acct j).data.size := (S.facts j.val j.isLt).dataLen
+  have hSzLe : (S.slots.acct j).data.size ≤ MAX_PERMITTED_DATA_LENGTH :=
+    S.sizes (ms[j.val]'j.isLt) (List.getElem_mem j.isLt)
+  refine ⟨?_, ?_⟩
+  · rw [hLam8]
+    exact hUV
+  · rw [hVLen, hPreLen]
+    exact UInt64.le_iff_toNat_le.mpr (by
+      have hMax : MAX_ACCOUNT_DATA_LEN.toNat = MAX_PERMITTED_DATA_LENGTH := rfl
+      rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega), hMax]
+      exact hSzLe)
+
+private theorem expectedCpiInfosList_mem (v : SvmState) :
+    ∀ (ps : List Ptr) (infosPtr : Ptr) (info : CpiAccountInfo),
+      info ∈ expectedCpiInfosList v infosPtr ps →
+      ∃ p ∈ ps, ∃ q, info = expectedCpiInfo v q p
+  | [], _, _, h => by cases h
+  | p :: ps, infosPtr, info, h => by
+    unfold expectedCpiInfosList at h
+    rcases List.mem_cons.mp h with rfl | h'
+    · exact ⟨p, List.mem_cons_self .., infosPtr, rfl⟩
+    · obtain ⟨p', hp', q, rfl⟩ := expectedCpiInfosList_mem v ps (infosPtr + 56) info h'
+      exact ⟨p', List.mem_cons_of_mem p hp', q, rfl⟩
+
+private theorem wd_self_dataLensValid (u v : SvmState) (inv : CpiInvocation) (infosPtr : Ptr)
+    (ps : List Ptr)
+    (hInfos : inv.infos = expectedCpiInfosList v infosPtr ps)
+    (hInfoSelf : ∀ info ∈ inv.infos, memReadU64 u.mem (info.infoPtr + 16) = info.dataLen)
+    (hOk : ∀ p ∈ ps,
+      memReadU64 u.mem (p + ABI.accLamportsOffset + 8) = v.readU64 (p + ABI.accDataLenOffset) ∧
+      v.readU64 (p + ABI.accDataLenOffset) ≤ MAX_ACCOUNT_DATA_LEN) :
+    cpiDataLensValid u.mem u.mem inv (cpiActiveInfos u.mem inv) = true := by
+  refine cpiDataLensValid_active u.mem u.mem inv ?_
+  have hCheckOne : ∀ info ∈ inv.infos,
+      memReadU64 u.mem (info.lamportsPtr + 8) = info.dataLen ∧
+      info.dataLen ≤ MAX_ACCOUNT_DATA_LEN := by
+    intro info hMem
+    rw [hInfos] at hMem
+    obtain ⟨p, hp, _, rfl⟩ := expectedCpiInfosList_mem v ps infosPtr info hMem
+    exact hOk p hp
+  unfold cpiDataLensValid
+  rw [List.all_eq_true]
+  intro info hMem
+  by_cases hSkip : (!cpiMetaAllowsWrite u.mem inv info || !memEq32 u.mem info.ownerPtr inv.progKeyPtr) = true
+  · rw [ite_eq_left hSkip]
+  · rw [ite_eq_right hSkip]
+    obtain ⟨hLamLen, hLeMax⟩ := hCheckOne info hMem
+    have hInfSelf := hInfoSelf info hMem
+    have h1 : (info.dataLen == memReadU64 u.mem (info.lamportsPtr + 8)) = true :=
+      beq_iff_eq.mpr hLamLen.symm
+    have h2 : decide (info.dataLen ≤ MAX_ACCOUNT_DATA_LEN) = true := decide_eq_true hLeMax
+    have h3 : (memReadU64 u.mem (info.infoPtr + 16) == memReadU64 u.mem (info.lamportsPtr + 8)) = true :=
+      beq_iff_eq.mpr (hInfSelf.trans hLamLen.symm)
+    have h4 : decide ((memReadU64 u.mem (info.infoPtr + 16)).toNat ≤
+        info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat) = true := by
+      rw [hInfSelf]
+      exact decide_eq_true (Nat.le_add_right _ _)
+    have h5 : decide (memReadU64 u.mem (info.infoPtr + 16) ≤ MAX_ACCOUNT_DATA_LEN) = true := by
+      rw [hInfSelf]
+      exact h2
+    simp only [h1, h2, h3, h4, h5, Bool.and_self]
+
 /-! ### `WithdrawLive` (`WdLive`): Paying & Zero-Payout LP Exit Liveness Under `CoreAccepts` -/
 
 private theorem wd_after_ok_abstract
@@ -593,8 +792,26 @@ private theorem wd_after_ok_abstract
         have hExp : (expectedCpiMetasList L.entries).length = 7 := rfl
         rw [hExp] at hL
         exact UInt64.toNat_inj.mp hL
+      have hInfoSelf : ∀ info ∈ inv.infos, memReadU64 u.mem (info.infoPtr + 16) = info.dataLen :=
+        decodeCpiInfos_self_len u.mem L.call.infosLen.toNat L.call.infosPtr
+      have hSelfLens : cpiDataLensValid u.mem u.mem inv (cpiActiveInfos u.mem inv) = true := by
+        have hSlotOk := wd_slot_dataLen_ok S v u (by omega) hRecSz1 hPoolSz0 hVRoom.2 wire.above hFrameSV
+        refine wd_self_dataLensValid u v inv L.call.infosPtr
+          [S.slots.slotPtr 3, S.slots.slotPtr 4, S.slots.slotPtr 0,
+           S.slots.slotPtr 5, S.slots.slotPtr 6, S.slots.slotPtr 7, S.slots.slotPtr 8]
+          wire.infos hInfoSelf ?_
+        intro p hp
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
+        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+        · exact hSlotOk ⟨3, by omega⟩
+        · exact hSlotOk ⟨4, by omega⟩
+        · exact hSlotOk ⟨0, by omega⟩
+        · exact hSlotOk ⟨5, by omega⟩
+        · exact hSlotOk ⟨6, by omega⟩
+        · exact hSlotOk ⟨7, by omega⟩
+        · exact hSlotOk ⟨8, by omega⟩
       obtain ⟨hRc0, hLens, hComOk, hInc⟩ := hCoreAcc u.mem inv hProgKey wire.dataLen hOpByte hAmtWord
-        hInfLen hMetLen priv
+        hInfLen hMetLen priv hSelfLens hInfoSelf
       have hCpiEq : v.cpiHandler = cpi := hTxInv.cfg.handler
       have hTx0 : v.txDataAllocated = 0 := by
         have hWtx (p : Ptr) (st : SvmState) (fs : Contract.Words) :

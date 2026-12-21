@@ -103,7 +103,25 @@ theorem dispatch_rejects_unknown_opcode_nv : DispatchRejectsUnknownOpcodeNV := b
   exact ⟨c, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey, ix, defaultCpiHandler,
     hS, by decide, by decide, hRej.1, hRej.2⟩
 
-/-! ### 2. Real 2-Level Linked-CPI `Op 2 Withdraw` Witnesses (With `insFronted = 2_000 > 0`!) -/
+/-! ### 2. Real 2-Level Linked-CPI `Op 2 Withdraw` Settlement Witness (`Core Op 9 -> SPL v1`) -/
+
+/-- Private linked-callee `InsuranceModule.dispatch` runner kept strictly in `Proofs/` (never in
+    `Audit/`) to prove full 2-level `InsuranceModule -> Core Op 9 -> SPL Token v1` settlement on
+    the exact same `cpiWithdrawFrontedChain` fixture. -/
+private abbrev runInsLinked (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta)
+    (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
+  let s0 := { serializeTxWithCpi c ms sg ix pid cpi with
+    linkedCalleeProgs := [pubkeyToBytes corePid] }
+  match Percolator.InsuranceModule.dispatch ACC_MEM_LO s0 with
+  | .ok () sPost => commitTx c ms sg sPost
+  | .err _ _ => c
+
+private abbrev insLinkedOk (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta)
+    (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler) : Bool :=
+  Contract.succeeded
+    (Percolator.InsuranceModule.dispatch ACC_MEM_LO
+      { serializeTxWithCpi c ms sg ix pid cpi with
+        linkedCalleeProgs := [pubkeyToBytes corePid] })
 
 /-- Real 2-level linked CPI runtime (`InsuranceModule -> Core.dispatch -> SPL Token v1`), kept
     strictly in `Proofs/` (never imported by `Percolator/Insurance/Audit/`). -/
@@ -504,7 +522,36 @@ private theorem wd_coreLedger :
   · change ed25519IsOffCurve insVaultKey = true
     decide +kernel
 
-theorem withdraw_cash_only_and_bounds_nv : WithdrawCashOnlyAndBoundsNV := by
+/-- Full 2-level linked-CPI settlement witness (`InsuranceModule -> Core Op 9 -> SPL Token v1`)
+    while `mkt.insFronted > 0`, kept strictly in `Proofs/` (symmetric with `depCore_settled` in
+    `Proofs/InsuranceCpiNVCore.lean`). -/
+theorem withdraw_core_settled :
+    ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi
+      p' r' m' d' v' dst',
+      let ms := Audit.withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
+      let ix := withdrawIx burn
+      let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
+      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
+      let m0 := Market.readBytes (c.acctOrEmpty mkt).data
+      let d0 := Dex.readBytes (c.acctOrEmpty dex).data
+      let pay := insWithdrawPayout c pool receipt mkt burn
+      LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
+      0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧ 0 < m0.insFronted ∧
+      insLinkedOk c pid core ms [owner] ix cpi = true ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts pool = some p' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts receipt = some r' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts mkt = some m' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts dex = some d' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts vault = some v' ∧
+      (runInsLinked c pid core ms [owner] ix cpi).accts dest = some dst' ∧
+      (InsPoolView.readBytes p'.data).totalShares = p0.totalShares - burn ∧
+      (InsReceiptView.readBytes r'.data).shares = r0.shares - burn ∧
+      (Market.readBytes m'.data).insurance = m0.insurance - pay ∧
+      (Market.readBytes m'.data).insFronted = m0.insFronted ∧
+      (Dex.readBytes d'.data).totalInsurance = d0.totalInsurance - pay ∧
+      (Dex.readBytes d'.data).vaultBalance = d0.vaultBalance - pay ∧
+      v'.splAmount = (c.acctOrEmpty vault).splAmount - pay ∧
+      dst'.splAmount = (c.acctOrEmpty dest).splAmount + pay := by
   have hPayAudit : insWithdrawPayout cpiWithdrawFrontedChain insInstantPoolKey insReceiptKey insMktKey 500 = 2_500 := by
     simp only [insWithdrawPayout, insWithdrawCash, insMktMatchesPool, wd_pool_acct, wd_rec_acct, wd_mkt_acct]
     decide +kernel
@@ -553,263 +600,6 @@ theorem withdraw_cash_only_and_bounds_nv : WithdrawCashOnlyAndBoundsNV := by
     hPayAudit.symm ▸ hVS, hPayAudit.symm ▸ hDS⟩
   rw [wd_mkt_acct]
   decide +kernel
-
-private theorem valid_input_with_linked {s : SvmState} {input : Ptr} {accs : List SerializedAccSpec}
-    {ixLen : UInt64} {linked : List (List UInt8)} (hv : ValidSerializedInput s input accs ixLen) :
-    ValidSerializedInput { s with linkedCalleeProgs := linked } input accs ixLen :=
-  ⟨hv.1, hv.2, hv.3, hv.4, hv.5, hv.6⟩
-
-private theorem readU8_with_linked {s : SvmState} {linked : List (List UInt8)} {p : Ptr} :
-    ({ s with linkedCalleeProgs := linked }).readU8 p = s.readU8 p := rfl
-
-private theorem readU64_with_linked {s : SvmState} {linked : List (List UInt8)} {p : Ptr} :
-    ({ s with linkedCalleeProgs := linked }).readU64 p = s.readU64 p := rfl
-
-private theorem readU8_withCpi {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} {cpi : VerifyCpiHandler} {p : Ptr} :
-    (serializeTxWithCpi c ms sg ix pid cpi).readU8 p = (serializeTx c ms sg ix pid).readU8 p := rfl
-
-private theorem readU64_withCpi {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
-    {ix : ByteArray} {pid : Pubkey} {cpi : VerifyCpiHandler} {p : Ptr} :
-    (serializeTxWithCpi c ms sg ix pid cpi).readU64 p = (serializeTx c ms sg ix pid).readU64 p := rfl
-
-private theorem wd_unsigned_linked_err_gen
-    {c : Chain} {pid pool receipt owner dex mkt dest mint vault core : Pubkey} {burn : UInt64}
-    {ms : List TxAccMeta} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
-    (hMs : ms = Percolator.Verify.PromiseInsBufDelayedExitFwd.withdrawMetas pool receipt owner dex
-      mkt dest mint vault splTokenProgId core {})
-    (hS0 : LocalTxSetup c ms [] (withdrawIx burn) pid)
-    (hTag2 : byteArrayRead (withdrawIx burn) 0 = 2)
-    (hPoolSz : InsPoolOff.poolKind.toNat < (c.acctOrEmpty pool).data.size)
-    (hPoolSz64 : (c.acctOrEmpty pool).data.size < 2 ^ 64)
-    (hKind0 : byteArrayRead (c.acctOrEmpty pool).data InsPoolOff.poolKind.toNat = 0) :
-    let ix := withdrawIx burn
-    ∃ e s', Percolator.InsuranceModule.dispatch ACC_MEM_LO
-      { serializeTxWithCpi c ms [] ix pid cpi with linkedCalleeProgs := linked } = .err e s' := by
-  let ix := withdrawIx burn
-  let s0 : SvmState :=
-    { serializeTxWithCpi c ms [] ix pid cpi with linkedCalleeProgs := linked }
-  cases hDisp : Percolator.InsuranceModule.dispatch ACC_MEM_LO s0 with
-  | err e s' => exact ⟨e, s', hDisp⟩
-  | ok u s' =>
-    exfalso
-    cases u
-    have hValid : ValidSerializedInput s0 ACC_MEM_LO (txAccSpecs c ms []) (UInt64.ofNat ix.size) :=
-      valid_input_with_linked (hS0.bounds.valid_input_withCpi pid cpi)
-    have hParse := hValid.parseIxOnly_valid
-    have hIxSz : ix.size = 9 := by
-      simp [ix, withdrawIx, ByteArray.size, u64ToLeBytes]
-    have hIxPos0 : (0 : UInt64).toNat < ix.size := by
-      rw [hIxSz]
-      decide
-    have hIxByte : s0.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms []) + 8) = 2 := by
-      rw [readU8_with_linked, readU8_withCpi]
-      have h1 := hS0.ixByte 0 hIxPos0
-      rw [u64_add_0] at h1
-      exact h1.trans hTag2
-    have hMsLen : ms.length = 10 := by
-      rw [hMs]
-      rfl
-    have hLen10 : (txAccSpecs c ms []).length = 10 := by
-      rw [txAccSpecs_length, hMsLen]
-    have hK0 : (ms[0]'(by omega)).key = pool := by
-      simp [hMs, Percolator.Verify.PromiseInsBufDelayedExitFwd.withdrawMetas]
-    have hAcct0 : hS0.slots.acct ⟨0, by omega⟩ = c.acctOrEmpty pool := congrArg c.acctOrEmpty hK0
-    have hPeek : peekPoolKind ACC_MEM_LO s0 = .ok 0 s0 := by
-      unfold peekPoolKind
-      rw [CheckedDispatch.bind_ok hParse]
-      dsimp only
-      rw [CheckedDispatch.bind_ok (by
-        unfold AccountView.dataLen rawLoadU64
-        rfl : AccountView.dataLen (accPtr ACC_MEM_LO (txAccSpecs c ms []) 0) s0 =
-          .ok (s0.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms []) 0 + ABI.accDataLenOffset)) s0)]
-      have hLen : s0.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms []) 0 + ABI.accDataLenOffset) =
-          UInt64.ofNat (c.acctOrEmpty pool).data.size := by
-        rw [readU64_with_linked, readU64_withCpi]
-        have h1 := (hS0.facts 0 (by omega)).dataLen
-        rwa [hAcct0] at h1
-      rw [hLen, hLen10]
-      have hGt1 : decide (UInt64.ofNat (c.acctOrEmpty pool).data.size > InsPoolOff.poolKind) = true := by
-        rw [decide_eq_true_eq]
-        change InsPoolOff.poolKind < UInt64.ofNat (c.acctOrEmpty pool).data.size
-        rw [UInt64.lt_iff_toNat_lt, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hPoolSz64]
-        exact hPoolSz
-      have hGt : (UInt64.ofNat 10 ≥ 1 &&
-          UInt64.ofNat (c.acctOrEmpty pool).data.size > InsPoolOff.poolKind) = true := by
-        simp [hGt1]
-      rw [hGt]
-      simp only [↓reduceIte, loadU8, rawLoadU8]
-      have hRd : s0.readU8 (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms []) 0) +
-          InsPoolOff.poolKind) = 0 := by
-        rw [readU8_with_linked, readU8_withCpi]
-        have h1 := (hS0.facts 0 (by omega)).readU8 InsPoolOff.poolKind (by
-          rw [hAcct0]
-          omega)
-        rw [hAcct0] at h1
-        exact h1.trans hKind0
-      rw [hRd]
-    have hNC : ∀ i (hi : i < 9),
-        AccountView.nextCursor (accPtr ACC_MEM_LO (txAccSpecs c ms []) i) s0 =
-          .ok (accPtr ACC_MEM_LO (txAccSpecs c ms []) (i + 1)) s0 :=
-      fun i hi => hValid.nextCursor_at (by omega)
-    have hND : ∀ i (hi : i < 10),
-        InsuranceModule.requireNonDup (accPtr ACC_MEM_LO (txAccSpecs c ms []) i) s0 =
-          .ok () s0 := by
-      intro i hi
-      have hM : s0.mem (accPtr ACC_MEM_LO (txAccSpecs c ms []) i) = ABI.nonDupMarker :=
-        (hS0.facts i (by omega)).marker
-      exact (AccountView.requireNonDup_ok_iff ..).mpr ⟨hM, rfl⟩
-    unfold Percolator.InsuranceModule.dispatch at hDisp
-    rw [CheckedDispatch.bind_ok hParse] at hDisp
-    dsimp only at hDisp
-    have hIxPos : decide (UInt64.ofNat ix.size ≥ 1) = true := by
-      rw [hIxSz]
-      decide
-    rw [CheckedDispatch.bind_ok (by simp [SolanaM.require, hIxPos, SolanaM.pure] :
-      SolanaM.require (UInt64.ofNat ix.size >= 1) Err.invalidInstructionData s0 = .ok () s0)] at hDisp
-    have hLoad0 : loadU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms []) + 8) 0 s0 = .ok 2 s0 := by
-      simpa [loadU8, rawLoadU8, u64_add_0] using congrArg (fun v => SvmStep.ok v s0) hIxByte
-    rw [CheckedDispatch.bind_ok hLoad0] at hDisp
-    simp only [show ((2 : UInt8) == 0) = false by decide,
-      show ((2 : UInt8) == 1) = false by decide,
-      show ((2 : UInt8) == 2) = true by decide,
-      Bool.false_eq_true, ↓reduceIte] at hDisp
-    unfold handleWithdraw at hDisp
-    rw [CheckedDispatch.bind_ok hPeek] at hDisp
-    unfold handleWithdrawK at hDisp
-    rw [CheckedDispatch.bind_ok hParse] at hDisp
-    dsimp only at hDisp
-    have hN10 : decide (UInt64.ofNat (txAccSpecs c ms []).length ≥ 10) = true := by
-      rw [hLen10]
-      decide
-    rw [CheckedDispatch.bind_ok (by simp [SolanaM.require, hN10, SolanaM.pure] :
-      SolanaM.require (UInt64.ofNat (txAccSpecs c ms []).length >= 10)
-        Err.invalidInstructionData s0 = .ok () s0)] at hDisp
-    rw [CheckedDispatch.bind_ok (hNC 0 (by decide)), CheckedDispatch.bind_ok (hNC 1 (by decide)),
-      CheckedDispatch.bind_ok (hNC 2 (by decide)), CheckedDispatch.bind_ok (hNC 3 (by decide)),
-      CheckedDispatch.bind_ok (hNC 4 (by decide)), CheckedDispatch.bind_ok (hNC 5 (by decide)),
-      CheckedDispatch.bind_ok (hNC 6 (by decide)), CheckedDispatch.bind_ok (hNC 7 (by decide)),
-      CheckedDispatch.bind_ok (hNC 8 (by decide))] at hDisp
-    rw [CheckedDispatch.bind_ok (hND 0 (by decide)), CheckedDispatch.bind_ok (hND 1 (by decide)),
-      CheckedDispatch.bind_ok (hND 2 (by decide)), CheckedDispatch.bind_ok (hND 3 (by decide)),
-      CheckedDispatch.bind_ok (hND 4 (by decide)), CheckedDispatch.bind_ok (hND 5 (by decide)),
-      CheckedDispatch.bind_ok (hND 6 (by decide)), CheckedDispatch.bind_ok (hND 7 (by decide)),
-      CheckedDispatch.bind_ok (hND 8 (by decide)), CheckedDispatch.bind_ok (hND 9 (by decide))] at hDisp
-    let idx : WithdrawPos → Fin ms.length := fun q => match q with
-      | .pool => ⟨0, by omega⟩ | .receipt => ⟨1, by omega⟩ | .owner => ⟨2, by omega⟩
-      | .dex => ⟨3, by omega⟩ | .mkt => ⟨4, by omega⟩ | .dest => ⟨5, by omega⟩
-      | .mint => ⟨6, by omega⟩ | .vault => ⟨7, by omega⟩ | .token => ⟨8, by omega⟩
-      | .core => ⟨9, by omega⟩
-    have hCurEq : (⟨fun i => match i with
-        | .pool => accPtr ACC_MEM_LO (txAccSpecs c ms []) 0
-        | .receipt => accPtr ACC_MEM_LO (txAccSpecs c ms []) (0 + 1)
-        | .owner => accPtr ACC_MEM_LO (txAccSpecs c ms []) (1 + 1)
-        | .dex => accPtr ACC_MEM_LO (txAccSpecs c ms []) (2 + 1)
-        | .mkt => accPtr ACC_MEM_LO (txAccSpecs c ms []) (3 + 1)
-        | .dest => accPtr ACC_MEM_LO (txAccSpecs c ms []) (4 + 1)
-        | .mint => accPtr ACC_MEM_LO (txAccSpecs c ms []) (5 + 1)
-        | .vault => accPtr ACC_MEM_LO (txAccSpecs c ms []) (6 + 1)
-        | .token => accPtr ACC_MEM_LO (txAccSpecs c ms []) (7 + 1)
-        | .core => accPtr ACC_MEM_LO (txAccSpecs c ms []) (8 + 1),
-        ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms []) + 8, UInt64.ofNat ix.size⟩,
-        afterAccsPtr ACC_MEM_LO (txAccSpecs c ms []) + 8 + UInt64.ofNat ix.size⟩ :
-        Query.Cursor WithdrawPos) = Query.slotCursor hS0.slots idx := by
-      unfold Query.slotCursor
-      congr 1
-      funext q
-      cases q
-      all_goals rfl
-    change (withdrawAction 0).run InsuranceModule.getClockSlot
-      ⟨fun i => match i with
-        | .pool => accPtr ACC_MEM_LO (txAccSpecs c ms []) 0
-        | .receipt => accPtr ACC_MEM_LO (txAccSpecs c ms []) (0 + 1)
-        | .owner => accPtr ACC_MEM_LO (txAccSpecs c ms []) (1 + 1)
-        | .dex => accPtr ACC_MEM_LO (txAccSpecs c ms []) (2 + 1)
-        | .mkt => accPtr ACC_MEM_LO (txAccSpecs c ms []) (3 + 1)
-        | .dest => accPtr ACC_MEM_LO (txAccSpecs c ms []) (4 + 1)
-        | .mint => accPtr ACC_MEM_LO (txAccSpecs c ms []) (5 + 1)
-        | .vault => accPtr ACC_MEM_LO (txAccSpecs c ms []) (6 + 1)
-        | .token => accPtr ACC_MEM_LO (txAccSpecs c ms []) (7 + 1)
-        | .core => accPtr ACC_MEM_LO (txAccSpecs c ms []) (8 + 1),
-        ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms []) + 8, UInt64.ofNat ix.size⟩,
-        afterAccsPtr ACC_MEM_LO (txAccSpecs c ms []) + 8 + UInt64.ofNat ix.size⟩ s0 = .ok () s' at hDisp
-    rw [hCurEq] at hDisp
-    have hClk := (fwd_clock_of InsuranceModule.getClockSlot) s0
-      ⟨(by decide : 41 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩
-      (by decide : STACK_MEM_HI.toNat % 8 = 0)
-    have hTime : TxForward.TxExecState (fun _ => False) InsuranceModule.getClockSlot s0 c.slot _ :=
-      hClk.1
-    cases hEv : (withdrawAction 0).eval (Query.inputs c ms [] ix pid idx) c.slot with
-    | error e =>
-      obtain ⟨tErr, hErr⟩ := (withdrawAction 0).run_error (withdraw_bounded 0)
-        (x := Query.inputs c ms [] ix pid idx) (p := Query.slotCursor hS0.slots idx)
-        hS0.slots.ixSlice_len_toNat
-        (Query.decodeSlots (t := s0) hS0.slots idx (fun q => hS0.nonDup _)
-          (Query.Update.memStackOr_of_mem_eq rfl))
-        hTime.run hEv
-      rw [hErr] at hDisp
-      cases hDisp
-    | ok res =>
-      obtain ⟨rd, plan, fs₁, fs₂⟩ := res
-      subst hMs
-      have hS10 : StrictInput.Prefix 10 c
-          (Percolator.Verify.PromiseInsBufDelayedExitFwd.withdrawMetas pool receipt owner dex mkt
-            dest mint vault splTokenProgId core {}) [] ix pid := StrictInput.Prefix.ofLocal 10 hS0
-      have hIdxEq : idx = withdrawIndex {} := by
-        funext q
-        cases q
-        all_goals rfl
-      rw [hIdxEq] at hEv
-      have hKindPool : (poolOf c pool).kind = 0 := hKind0
-      rw [← hKindPool] at hEv
-      have hEn := ((withdraw_eval_ok_iff hS10 (rd, plan, fs₁, fs₂)).mp hEv).1
-      exact List.not_mem_nil hEn.ownerSigned
-
-theorem withdraw_rejects_invalid_call_nv : WithdrawRejectsInvalidCallNV := by
-  have hS0 : LocalTxSetup cpiWithdrawFrontedChain cpiWdMs [] (withdrawIx 500) insPid :=
-    cpiLiquidity_localSetup 10_000 2_000 20_000 10_000 cpiWdMs [] (withdrawIx 500) insPid
-      (by decide) (by decide) (by decide)
-  obtain ⟨e, s', hErr⟩ := wd_unsigned_linked_err_gen (ms := cpiWdMs)
-    (cpi := coreLinkedCpi insPid insCoreProgKey) (linked := [pubkeyToBytes insCoreProgKey])
-    rfl hS0 (by decide)
-    (by
-      rw [wd_pool_acct]
-      decide +kernel)
-    (by
-      rw [wd_pool_acct]
-      decide +kernel)
-    (by
-      rw [wd_pool_acct]
-      decide +kernel)
-  have hLinkedFail : insLinkedOk cpiWithdrawFrontedChain insPid insCoreProgKey cpiWdMs []
-      (withdrawIx 500) (coreLinkedCpi insPid insCoreProgKey) = false ∧
-      (runInsLinked cpiWithdrawFrontedChain insPid insCoreProgKey cpiWdMs []
-        (withdrawIx 500) (coreLinkedCpi insPid insCoreProgKey)).accts = cpiWithdrawFrontedChain.accts := by
-    refine ⟨?_, ?_⟩
-    · unfold insLinkedOk LeanSVM.Verify.HandlerContract.Contract.succeeded
-      rw [hErr]
-    · unfold runInsLinked
-      dsimp only
-      rw [hErr]
-  have hSignedOk : insLinkedOk cpiWithdrawFrontedChain insPid insCoreProgKey cpiWdMs
-      [insOwnerKey] (withdrawIx 500) (coreLinkedCpi insPid insCoreProgKey) = true :=
-    (instant_withdraw_cpi_settled
-      (reg := wdReg) (d := 0) (fb := wdFb) (linked := [pubkeyToBytes insCoreProgKey])
-      (caller := insPid) (stack := [])
-      (StrictInput.Prefix.ofLocal 10 wd_setup_signed) (by decide)
-      (by
-        simp only [poolOf, wd_pool_acct]
-        decide +kernel)
-      wd_enabled
-      (by
-        rw [wd_livePay_val]
-        decide)
-      wd_funds wd_coreLedger wdReg_registered (List.mem_singleton_self _) (by decide)).2.1
-  exact ⟨cpiWithdrawFrontedChain, insPid, insInstantPoolKey, insReceiptKey, insOwnerKey,
-    insDexKey, insMktKey, insUserTokKey, insMintKey, insVaultKey, insCoreProgKey, 500,
-    coreLinkedCpi insPid insCoreProgKey,
-    hS0, wd_setup_signed, by decide, by decide, by decide, hLinkedFail.1, hLinkedFail.2,
-    hSignedOk⟩
 
 end Percolator.Insurance.Proofs
 

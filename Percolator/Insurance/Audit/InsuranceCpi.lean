@@ -30,7 +30,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract
 open Percolator Percolator.InsuranceModule
 
-/-! ### Real Deployed Dispatcher & 2-Level Core-Linked CPI Runtime -/
+/-! ### Real Deployed Dispatcher & Core-Decoupled CPI Contract -/
 
 abbrev runInsCpi (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
     (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
@@ -40,32 +40,6 @@ abbrev insCpiOk (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubk
     (ix : ByteArray) (cpi : VerifyCpiHandler) : Bool :=
   Contract.succeeded
     (Percolator.InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi))
-
-/-- Linked-callee `InsuranceModule.dispatch` runner parameterized by any `cpi : VerifyCpiHandler`
-    (keeps `Percolator.Core.dispatch` out of the Insurance audit surface, while `Proofs/`
-    instantiates `cpi` with the real 2-level linked `Core.dispatch -> SPL Token v1` runtime).
-    Note on runner alignment: `runInsCpi` / `insCpiOk` execute `InsuranceModule.dispatch` with
-    `linkedCalleeProgs := []` (unlinked single-program CPI mode, used for all universal promises
-    and `Op 1 Deposit` / unknown-op witnesses), while `runInsLinked` / `insLinkedOk` execute the
-    identical `InsuranceModule.dispatch` with `linkedCalleeProgs := [pubkeyToBytes corePid]` so
-    `Op 2 Withdraw` witnesses execute the live 2-level `InsuranceModule -> Core Op 9 -> SPL v1`
-    runtime. Because `InsuranceModule.dispatch` never inspects `linkedCalleeProgs` (only
-    `sysInvokeSignedC` uses it to route linked callee writeback), every pre-CPI check and share
-    formula is identical across both runners. -/
-abbrev runInsLinked (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
-  let s0 := { serializeTxWithCpi c ms sg ix pid cpi with
-    linkedCalleeProgs := [pubkeyToBytes corePid] }
-  match Percolator.InsuranceModule.dispatch ACC_MEM_LO s0 with
-  | .ok () sPost => commitTx c ms sg sPost
-  | .err _ _ => c
-
-abbrev insLinkedOk (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey)
-    (ix : ByteArray) (cpi : VerifyCpiHandler) : Bool :=
-  Contract.succeeded
-    (Percolator.InsuranceModule.dispatch ACC_MEM_LO
-      { serializeTxWithCpi c ms sg ix pid cpi with
-        linkedCalleeProgs := [pubkeyToBytes corePid] })
 
 /-- Core-deposit CPI verifier: succeeds ONLY if `InsuranceModule` invokes `corePid` with the exact
     9-byte Core `Op 8 DepositInsurance(amount)` packet (`[8, amount:u64]`). -/
@@ -95,6 +69,8 @@ def CoreAccepts (corePid : Pubkey) (op : UInt8) (payout : UInt64) (cpi : VerifyC
     memReadPubkey mem inv.progKeyPtr = corePid →
     inv.dataLen = 9 → mem inv.dataPtr = op → memReadU64 mem (inv.dataPtr + 1) = payout →
     inv.infos.length = 7 → inv.metasLen = 7 → cpiPrivilegesValid mem inv = true →
+    cpiDataLensValid mem mem inv (cpiActiveInfos mem inv) = true →
+    (∀ info ∈ inv.infos, memReadU64 mem (info.infoPtr + 16) = info.dataLen) →
     let res := cpi mem inv
     res.1 = 0 ∧
     cpiDataLensValid mem res.2 inv (cpiActiveInfos mem inv) = true ∧
@@ -336,7 +312,7 @@ def WithdrawCashOnlyAndBounds : Prop :=
 /-- **`WdLive` (`WithdrawLive`):** Paying (and zero-payout) LP exit liveness on REAL
     `Percolator.InsuranceModule.dispatch`, covering BOTH instant (`delay = 0`) and matured delayed
     (`delay > 0`) pools, insurance (`kind = 0`) and buffer (`kind = 1`), EVEN while
-    `mkt.insFronted > 0`. Whenever `CoreAccepts` admits the exact Core Op 9 / Op 25 payout packet
+    `mkt.insFronted > 0`. Whenever `CoreAccepts` accepts the exact Core Op 9 / Op 25 payout packet
     (when `payout > 0`), Op 2 (`Withdraw`) succeeds (`insCpiOk = true`) and commits exact
     `withdrawnPool burn p0` and `withdrawnReceipt p0 burn r0`. -/
 def WithdrawLive : Prop :=
@@ -556,51 +532,110 @@ def DepositRejectsFrontedOrBadAuthNV : Prop :=
     (runInsCpi cFronted pid ms [owner] ix cpi).accts = cFronted.accts ∧
     insCpiOk cZero pid ms [owner] ix cpi = true
 
-/-- Positive `*NV` witness for `WithdrawCashOnlyAndBounds`: executes `Op 2 Withdraw` **WHILE
-    `mkt.insFronted > 0`** (proving zero lock-in!) under `insLinkedOk` / `runInsLinked` (the
-    linked-callee `InsuranceModule.dispatch -> Core.dispatch Op 9 -> SPL Token v1` runner, which
-    shares identical dispatch logic with `insCpiOk` while enabling live 2-level Core + SPL
-    settlement), mutating `pool`, `receipt`, `mkt`, `dex`, `vault`, and `dest`. Note that the
-    reincarnated-market `payout = 0` path on `insCpiOk` (zero Core CPI) is also exercised directly
-    by executable `#guard` #4 in `Abi/InsuranceCpi.lean`. -/
+/-- Positive `*NV` witness for `WithdrawCashOnlyAndBounds`: directly inhabits the exact same
+    `insCpiOk` / `runInsCpi` + `withdrawCoreCheckCpi` premise while `mkt.insFronted > 0` and
+    `payout > 0`. Full 2-level linked `InsuranceModule -> Core Op 9 -> SPL v1` settlement on the
+    exact same fixture is proved separately in `Proofs/InsuranceCpiNVWdr.lean` (keeping Core out
+    of `Audit/`). -/
 def WithdrawCashOnlyAndBoundsNV : Prop :=
-  ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi
-      p' r' m' d' v' dst',
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn p' r',
     let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
     let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
     let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
     let m0 := Market.readBytes (c.acctOrEmpty mkt).data
-    let d0 := Dex.readBytes (c.acctOrEmpty dex).data
     let pay := insWithdrawPayout c pool receipt mkt burn
+    let cpi := withdrawCoreCheckCpi core (poolWithdrawOp p0.kind) pay
     LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧
-    0 < m0.insFronted ∧
-    insLinkedOk c pid core ms [owner] ix cpi = true ∧
-    (runInsLinked c pid core ms [owner] ix cpi).accts pool = some p' ∧
-    (runInsLinked c pid core ms [owner] ix cpi).accts receipt = some r' ∧
-    (runInsLinked c pid core ms [owner] ix cpi).accts mkt = some m' ∧
-    (runInsLinked c pid core ms [owner] ix cpi).accts dex = some d' ∧
-    (runInsLinked c pid core ms [owner] ix cpi).accts vault = some v' ∧
-    (runInsLinked c pid core ms [owner] ix cpi).accts dest = some dst' ∧
-    (InsPoolView.readBytes p'.data).totalShares = p0.totalShares - burn ∧
-    (InsReceiptView.readBytes r'.data).shares = r0.shares - burn ∧
-    (Market.readBytes m'.data).insurance = m0.insurance - pay ∧
-    (Market.readBytes m'.data).insFronted = m0.insFronted ∧
-    (Dex.readBytes d'.data).totalInsurance = d0.totalInsurance - pay ∧
-    (Dex.readBytes d'.data).vaultBalance = d0.vaultBalance - pay ∧
-    v'.splAmount = (c.acctOrEmpty vault).splAmount - pay ∧
-    dst'.splAmount = (c.acctOrEmpty dest).splAmount + pay
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧ 0 < m0.insFronted ∧
+    insCpiOk c pid ms [owner] ix cpi = true ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts pool = some p' ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts receipt = some r' ∧
+    InsPoolView.readBytes p'.data = withdrawnPool burn p0 ∧
+    InsReceiptView.readBytes r'.data = withdrawnReceipt p0 burn r0
 
 def WithdrawRejectsInvalidCallNV : Prop :=
-  ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi,
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn,
     let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
     let ix := withdrawIx burn
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
+    let pay := insWithdrawPayout c pool receipt mkt burn
+    let cpi := withdrawCoreCheckCpi core (poolWithdrawOp p0.kind) pay
     LocalTxSetup c ms [] ix pid ∧ LocalTxSetup c ms [owner] ix pid ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧
-    insLinkedOk c pid core ms [] ix cpi = false ∧
-    (runInsLinked c pid core ms [] ix cpi).accts = c.accts ∧
-    insLinkedOk c pid core ms [owner] ix cpi = true
+    0 < ix.size ∧ byteArrayRead ix 0 = 2 ∧ 0 < burn ∧ 0 < pay ∧
+    insCpiOk c pid ms [] ix cpi = false ∧
+    (runInsCpi c pid ms [] ix cpi).accts = c.accts ∧
+    insCpiOk c pid ms [owner] ix cpi = true
+
+/-- Positive `*NV` witness for `WithdrawLive`: directly inhabits `CoreAccepts` + paying instant
+    exit on `insCpiOk` while `mkt.insFronted > 0`. -/
+def WithdrawLiveNV : Prop :=
+  ∃ c pid pool receipt owner dex mkt dest mint vault core burn cpi p' r',
+    let ms := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
+    let ix := withdrawIx burn
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
+    let pay := insWithdrawPayout c pool receipt mkt burn
+    LocalTxSetup c ms [owner] ix pid ∧ InsLive c ms ∧
+    PoolBound c pid pool core dex mkt mint ∧ RecBound c pid receipt pool owner ∧
+    0 < burn ∧ 0 < pay ∧ CoreAccepts core (poolWithdrawOp p0.kind) pay cpi ∧
+    insCpiOk c pid ms [owner] ix cpi = true ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts pool = some p' ∧
+    (runInsCpi c pid ms [owner] ix cpi).accts receipt = some r' ∧
+    InsPoolView.readBytes p'.data = withdrawnPool burn p0 ∧
+    InsReceiptView.readBytes r'.data = withdrawnReceipt p0 burn r0
+
+/-- Positive `*NV` witness for `DelayedExitLive`: concrete 2-tx delayed exit (`Op 4 RequestWithdraw`
+    → tick clock past `delay` → paying `Op 2 Withdraw` under `CoreAccepts` with `payout > 0`). -/
+def DelayedExitLiveNV : Prop :=
+  ∃ c pid pool receipt owner dex mkt dest mint vault core reqShares slot2 cpi p' r',
+    let reqMs := requestWithdrawMetas pool receipt owner mkt
+    let reqIx := requestWithdrawIx reqShares
+    let wdMs := withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core
+    let wdIx := withdrawIx reqShares
+    let p0 := InsPoolView.readBytes (c.acctOrEmpty pool).data
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt).data
+    let c2 := { runIns c pid reqMs [owner] reqIx with slot := slot2 }
+    let pay := insWithdrawPayout c2 pool receipt mkt reqShares
+    LocalTxSetup c reqMs [owner] reqIx pid ∧ InsLive c reqMs ∧
+    LocalTxSetup c wdMs [owner] wdIx pid ∧ InsLive c wdMs ∧
+    0 < p0.delay ∧ r0.pending = 0 ∧ 0 < reqShares ∧ c.slot + p0.delay ≤ slot2 ∧ 0 < pay ∧
+    CoreAccepts core (poolWithdrawOp p0.kind) pay cpi ∧
+    insOk c pid reqMs [owner] reqIx = true ∧ insCpiOk c2 pid wdMs [owner] wdIx cpi = true ∧
+    (runInsCpi c2 pid wdMs [owner] wdIx cpi).accts pool = some p' ∧
+    (runInsCpi c2 pid wdMs [owner] wdIx cpi).accts receipt = some r' ∧
+    InsPoolView.readBytes p'.data = withdrawnPool reqShares p0 ∧
+    InsReceiptView.readBytes r'.data =
+      withdrawnReceipt p0 reqShares (requestedReceipt c pool mkt reqShares r0)
+
+/-- Concrete `*NV` witness for `ShareLedgerGenesis`: exhibits BOTH an `Op 0 InitPool` Genesis
+    establishing `ShareLedgerInv c1 pid pool []` AND a passing `Op 1 Deposit` preserving
+    `ShareLedgerInv c2 pid pool2 keys'` under `CpiNoForgePid`. -/
+def ShareLedgerGenesisNV : Prop :=
+  (∃ c pid ms sg ix pool rest,
+    LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
+    0 < ix.size ∧ byteArrayRead ix 0 = 0 ∧ insOk c pid ms sg ix = true ∧
+    ms = pool :: rest ∧ (∀ k, isInsReceipt c pid pool.key k = false) ∧
+    ShareLedgerInv (runIns c pid ms sg ix) pid pool.key []) ∧
+  (∃ c pid targetPool keys keys' ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
+    CoreDistinctFromPid c pid ∧ CpiNoForgePid pid cpi ∧
+    insCpiOk c pid ms sg ix cpi = true ∧
+    ShareLedgerInv c pid targetPool keys ∧
+    ShareLedgerInv (runInsCpi c pid ms sg ix cpi) pid targetPool keys')
+
+/-- Concrete `*NV` witness for `OwnerOnlyReceiptFrame`: exhibits a passing transaction on a chain
+    with a live `pid`-owned `InsReceipt` whose owner did not sign, preserving `owner = pid` and
+    exact `data` bytes. -/
+def OwnerOnlyReceiptFrameNV : Prop :=
+  ∃ c pid rKey rec rec' ms sg ix cpi,
+    LocalTxSetup c ms sg ix pid ∧ InsLive c ms ∧ pid ≠ Pubkey.zero ∧
+    CoreDistinctFromPid c pid ∧ insCpiOk c pid ms sg ix cpi = true ∧
+    c.accts rKey = some rec ∧ rec.owner = pid ∧ rec.data.size = InsRecOff.size.toNat ∧
+    (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT ∧
+    rec.lamports ≠ 0 ∧ (InsReceiptView.readBytes rec.data).owner ∉ sg ∧
+    (runInsCpi c pid ms sg ix cpi).accts rKey = some rec' ∧
+    rec'.owner = pid ∧ rec'.data = rec.data
 
 def DispatchRejectsUnknownOpcodeNV : Prop :=
   ∃ c pid pool receipt owner ix cpi,
@@ -610,14 +645,16 @@ def DispatchRejectsUnknownOpcodeNV : Prop :=
     insCpiOk c pid ms [owner] ix cpi = false ∧
     (runInsCpi c pid ms [owner] ix cpi).accts = c.accts
 
-/-! ### Master Half-2 Audit Bundle (Ops 1, 2 & Unknown Opcode Dispatch) -/
+/-! ### Master Half-2 Audit Bundle (Ops 1, 2, Exit Liveness, Share Ledger, Owner Frame & Unknown Op) -/
 
 @[irreducible] def InsuranceCpiPromises : Prop :=
   DepositZeroDilutionAndBooks ∧ DepositRejectsFrontedOrBadAuth ∧
   WithdrawCashOnlyAndBounds ∧ WithdrawRejectsInvalidCall ∧
-  DispatchRejectsUnknownOpcode ∧
+  WithdrawLive ∧ DelayedExitLive ∧
+  DispatchRejectsUnknownOpcode ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧
   DepositZeroDilutionAndBooksNV ∧ DepositRejectsFrontedOrBadAuthNV ∧
   WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧
-  DispatchRejectsUnknownOpcodeNV
+  WithdrawLiveNV ∧ DelayedExitLiveNV ∧
+  DispatchRejectsUnknownOpcodeNV ∧ ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
 
 end Percolator.Insurance.Audit

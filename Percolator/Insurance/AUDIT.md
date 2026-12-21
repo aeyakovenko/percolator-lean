@@ -2,11 +2,46 @@
 
 This directory contains the standalone, human-auditable formal specification, real-entrypoint ABI checks, and kernel-checked Lean 4 proofs for **`Percolator.InsuranceModule`** (the companion insurance / buffer LP pool program for Percolator).
 
-**Scope (Complete — Half 1 + Half 2):** All 6 live handlers (`Op 0 InitPool`, `Op 1 Deposit`, `Op 2 Withdraw`, `Op 3 CloseReceipt`, `Op 4 RequestWithdraw`, `Op 5 CancelWithdraw`) plus unknown-opcode rejection (`op ≥ 6`) are fully specified, paired 1-to-1 with concrete outer-`∃` non-vacuity witnesses (`*NV`), ABI-checked against the real compiled entrypoint, and kernel-proved directly over real `Percolator.InsuranceModule.dispatch`.
+**Scope:** All 6 live handlers (`Op 0 InitPool`, `Op 1 Deposit`, `Op 2 Withdraw`, `Op 3 CloseReceipt`, `Op 4 RequestWithdraw`, `Op 5 CancelWithdraw`), unknown-opcode rejection (`op ≥ 6` / empty ix), paying LP exit liveness (`WithdrawLive` + 2-tx `DelayedExitLive`), global share-sum ledger (`ShareLedgerGenesis`), and cross-op owner-only receipt framing (`OwnerOnlyReceiptFrame`) are specified directly over real compiled `Percolator.InsuranceModule.dispatch` and paired 1-to-1 with concrete outer-`∃` non-vacuity witnesses (`*NV`).
 
 - **Certified ELF:** `build/insurance_module.so` (`28,672` B, `3,542` sBPF instructions, zero-allocation, SHA-256 `c4d66534a0303abb6754e9301a6c1e9afc644b56afa72249c32220b971fa1329`)
 - **LiteSVM Integration Suite:** `100/100` tests passing (`cargo test --manifest-path svm-runner/Cargo.toml --release`)
-- **Zero Cross-Program Core Leak:** `Percolator/Insurance/Audit/` imports **neither** `Percolator.Core.Dispatch` nor any `Verify/` / `Proofs/` / `CPI` / `QueryByte` module. Cross-program `Core.dispatch` composition witnesses live strictly under `Percolator/Insurance/Proofs/` (`InsuranceCpiNVWdr.lean`, `InsuranceCpiNVCore.lean`).
+- **Zero Cross-Program Core Leak:** `Percolator/Insurance/Audit/` imports **zero** `Percolator.Core.*` modules (and zero `Verify/` / `Proofs/` / `CPI` / `QueryByte` modules). Cross-program `Core.dispatch` settlement witnesses live strictly under `Percolator/Insurance/Proofs/` (`InsuranceCpiNVCore.lean` for Op 8 deposit, `InsuranceCpiNVWdr.lean` for 2-level linked Op 9 withdraw).
+
+---
+
+## Audit Surface vs. Implementation LOC
+
+`Audit < Impl` holds strictly (code LOC excludes blank lines and comments):
+
+| Layer | File(s) | Code LOC | Raw LOC | Imports `Percolator.Core`? | Human-Audited? |
+| --- | --- | ---: | ---: | :---: | :---: |
+| **Implementation** | [`../InsuranceModule.lean`](../InsuranceModule.lean) | **825** | 1,055 | No | Reference impl |
+| **Audit Spec (Half 1)** | [`Audit/Insurance.lean`](./Audit/Insurance.lean) | **351** | 477 | **No** | **YES** |
+| **Audit Spec (Half 2)** | [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) | **446** | 658 | **No** | **YES** |
+| **Total Audit Spec** | `Percolator/Insurance/Audit/*.lean` | **797** | 1,135 | **No (`0` imports)** | **YES (`797 < 825`)** |
+| **ABI `#guard`s** | [`Abi/Insurance.lean`](./Abi/Insurance.lean), [`Abi/InsuranceCpi.lean`](./Abi/InsuranceCpi.lean) | — | 597 | No | **YES** (29 `#guard`s) |
+| **Proofs** | `Percolator/Insurance/Proofs/*.lean` | — | — | Only `InsuranceCpiNVCore` / `InsuranceCpiNVWdr` | **No** (Lean kernel) |
+
+---
+
+## By-Hand Handler Checklist
+
+Every handler in `Percolator.InsuranceModule.dispatch` (all 6 live opcodes + unknown-opcode fallback + cross-op global invariants) is accounted for below:
+
+| Handler / Property | Safety / Liveness Promise (`∀`) | Negative / Rejection Promise (`∀`) | Paired `*NV` Witness (`∃`) | Exact Premise Alignment |
+| --- | --- | --- | --- | --- |
+| **Op 0 (`InitPool`)** | `InitPoolCreatesBoundPool` (PDA binding, `totalShares = 0`, frame outside `pool`/`payer`) | `InitPoolRejectsBadSetup` (missing payer sig, pool sig, non-zero owner/size, low rent, cooldown overflow) | `InitPoolCreatesBoundPoolNV`, `InitPoolRejectsBadSetupNV` | `insOk` / `runIns` |
+| **Op 1 (`Deposit`)** | `DepositZeroDilutionAndBooks` (`#252` `kind = 0 → insFronted = 0`, exact `pool'.totalShares` & `rec'.shares`, dead-share / no-dilution bounds) | `DepositRejectsFrontedOrBadAuth` (`kind = 0 ∧ insFronted ≠ 0`, missing owner sig, `amount = 0`) | `DepositZeroDilutionAndBooksNV`, `DepositRejectsFrontedOrBadAuthNV` (`F = 2,000` REJECT vs `F = 0` PASS) | `insCpiOk` + `depositCoreCheckCpi` |
+| **Op 2 (`Withdraw`) — Safety & Books** | `WithdrawCashOnlyAndBounds` (cash-only `payout ≤ I`, staying-LP ratio monotonicity, **unconditional** `withdrawnPool`/`withdrawnReceipt` on BOTH `payout = 0` and `payout > 0` for any `cpi`, works while `insFronted > 0`) | `WithdrawRejectsInvalidCall` (unsigned, wrong owner, `burn = 0`, `burn > shares`, `shares > totalShares`, active cooldown, missing/immature queue) | `WithdrawCashOnlyAndBoundsNV`, `WithdrawRejectsInvalidCallNV` | `insCpiOk` + `withdrawCoreCheckCpi` (matches `∀` premise directly) |
+| **Op 2 (`Withdraw`) — Paying Exit Liveness (`WdLive`)** | `WithdrawLive` (instant `delay = 0` & matured delayed `delay > 0`, `kind = 0/1`, paying `payout > 0` & `payout = 0`, even while `insFronted > 0`, under named `CoreAccepts` premise) | *(covered by `WithdrawRejectsInvalidCall`)* | `WithdrawLiveNV` | `insCpiOk` + `CoreAccepts` (inhabited by `withdrawCoreCheckCpi`) |
+| **Op 4 → Tick → Op 2 (`Exit`)** | `DelayedExitLive` (2-tx queued exit: `Op 4 RequestWithdraw` → slot tick `slot2 ≥ slot + delay` → paying `Op 2 Withdraw` under `CoreAccepts`) | *(covered by `RequestWithdrawRejectsInvalidQueue` + `WithdrawRejectsInvalidCall`)* | `DelayedExitLiveNV` | `insOk` → `insCpiOk` + `CoreAccepts` |
+| **Op 3 (`CloseReceipt`)** | `CloseReceiptReapsEmptyAndRefundsRent` (`shares = 0`, reaps receipt, refunds 100% rent to owner, preserves all other accounts) | `CloseReceiptRejectsNonEmptyOrUnsigned` (`shares ≠ 0` or missing owner sig) | `CloseReceiptReapsEmptyAndRefundsRentNV`, `CloseReceiptRejectsNonEmptyOrUnsignedNV` | `insOk` / `runIns` |
+| **Op 4 (`RequestWithdraw`)** | `RequestWithdrawLocksQueueAndExitCap` (`delay > 0`, locks `pending`, snapshots `exitCap`, `0` on closed/reincarnated markets) | `RequestWithdrawRejectsInvalidQueue` (unsigned, `delay = 0`, `pending ≠ 0`, `req = 0`, `req > shares`) | `RequestWithdrawLocksQueueAndExitCapNV`, `RequestWithdrawRejectsInvalidQueueNV` | `insOk` / `runIns` |
+| **Op 5 (`CancelWithdraw`)** | `CancelWithdrawClearsQueueAndResetsClock` (clears queue fields, resets `startSlot := c.slot` against cooldown gaming) | `CancelWithdrawRejectsUnauthorized` (unsigned or wrong owner) | `CancelWithdrawClearsQueueAndResetsClockNV`, `CancelWithdrawRejectsUnauthorizedNV` | `insOk` / `runIns` |
+| **Op ≥ 6 / Empty** | — | `DispatchRejectsUnknownOpcode` (`ix.size = 0 ∨ 6 ≤ op` rejects and rolls back for any `cpi`) | `DispatchRejectsUnknownOpcodeNV` | `insCpiOk` (any `cpi`) |
+| **Cross-Op Share Ledger (`Genesis` + All Ops)** | `ShareLedgerGenesis` (Op 0 Genesis establishes `Σ live receipts ≤ totalShares = 0`; ALL ops `0..5` + `≥ 6` preserve `∃ keys', ShareLedgerInv` under `CpiNoForgePid` + `CoreDistinctFromPid`) | — | `ShareLedgerGenesisNV` (Op 0 Genesis + passing Op 2 preservation step) | `insOk` (Op 0) / `insCpiOk` (`Op ≥ 1`) |
+| **Cross-Op Owner-Only Receipt Frame** | `OwnerOnlyReceiptFrame` (across ALL ops `0..5` + `≥ 6`, any live `pid`-owned `InsReceipt` whose owner did not sign keeps `owner = pid` and exact `data` bytes) | — | `OwnerOnlyReceiptFrameNV` | `insOk` (Op 0) / `insCpiOk` (`Op ≥ 1`, any `cpi`) |
 
 ---
 
@@ -26,126 +61,54 @@ If you read Rust (`solana-program` / Anchor / Pinocchio) and have never read Lea
 ### Two Key Audit Principles
 
 1. **You do NOT need to read `Proofs/*.lean`.**
-   Just as a Rust engineer audits function signatures and traits without reading `rustc`'s borrow-checker source code, you only audit:
-   - [`Audit/Insurance.lean`](./Audit/Insurance.lean) and [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) — the human-readable promises and concrete non-vacuity witness types (zero `Core.Dispatch` / `Verify/` / `Proofs/` / `CPI` / `QueryByte` imports, zero shadow handlers — every promise calls the real compiled `Percolator.InsuranceModule.dispatch`).
-   - [`Abi/Insurance.lean`](./Abi/Insurance.lean) and [`Abi/InsuranceCpi.lean`](./Abi/InsuranceCpi.lean) — executable `#guard` tests running the real `Percolator.InsuranceModule.entrypoint`.
-   - Lean's small trusted kernel mechanically checks that `Proofs/Insurance.lean` proves `insurance_complete : InsurancePromises` and `Proofs/InsuranceCpiNVDep.lean` proves `insurance_cpi_complete : InsuranceCpiPromises` using strictly the three standard axioms `[propext, Classical.choice, Quot.sound]` (zero `sorry`, zero `admit`, zero `native_decide`, zero `bv_decide`).
+   Audit only [`Audit/Insurance.lean`](./Audit/Insurance.lean), [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean), [`Abi/Insurance.lean`](./Abi/Insurance.lean), and [`Abi/InsuranceCpi.lean`](./Abi/InsuranceCpi.lean). Lean's kernel mechanically verifies `Proofs/Insurance.lean` (`insurance_complete : InsurancePromises`, 16 conjuncts) and `Proofs/InsuranceCpiNVDep.lean` (`insurance_cpi_complete : InsuranceCpiPromises`, 18 conjuncts) using strictly `[propext, Classical.choice, Quot.sound]` with zero `sorry`, zero `admit`, zero `native_decide`, and zero `bv_decide`.
+2. **Every universal promise (`∀`) has a paired 1-to-1 `*NV` witness (`∃`) on the exact same runner and premise.**
+   All 17 universal promises (8 in `Audit/Insurance.lean` + 9 in `Audit/InsuranceCpi.lean`) have paired outer-existential `*NV` witnesses — kernel-proved concrete integration tests exercising real serialized accounts, off-curve PDA derivation, and instruction bytes.
 
-2. **Every universal promise (`∀`) has a paired 1-to-1 non-vacuity witness (`*NV` with outer `∃`).**
-   Every promise in `Audit/Insurance.lean` (8 universal + 8 `*NV`) and `Audit/InsuranceCpi.lean` (5 universal + 5 `*NV`) is paired with an outer-existential `*NV` theorem — a **kernel-proved concrete integration test** exhibiting real accounts, signers, off-curve PDA derivation, and instruction bytes that genuinely pass (and for negative promises, genuinely fail when tampered with while passing untampered).
+### Local Verification Command
 
-### Toolchain Equivalence (`elan` / `lake` ≈ `rustup` / `cargo`)
-
-To independently verify the entire Insurance audit bundle locally:
+To verify the entire Insurance Audit + ABI + Proofs bundle without building unrelated Core/Verify targets:
 
 ```bash
 lake build --wfail \
-  Percolator.Insurance.Audit.Insurance \
   Percolator.Insurance.Abi.Insurance \
-  Percolator.Insurance.Proofs.Insurance \
-  Percolator.Insurance.Audit.InsuranceCpi \
   Percolator.Insurance.Abi.InsuranceCpi \
-  Percolator.Insurance.Proofs.InsuranceDepositCommit \
-  Percolator.Insurance.Proofs.InsuranceDeposit \
-  Percolator.Insurance.Proofs.InsuranceWithdraw \
-  Percolator.Insurance.Proofs.InsuranceCpiNVWdr \
+  Percolator.Insurance.Proofs.Insurance \
   Percolator.Insurance.Proofs.InsuranceCpiNVCore \
-  Percolator.Insurance.Proofs.InsuranceCpiNVDepBase \
   Percolator.Insurance.Proofs.InsuranceCpiNVDep
 ```
 
-A zero exit code confirms that:
-1. All 26 conjuncts (`16` in `InsurancePromises` + `10` in `InsuranceCpiPromises`) are kernel-checked with zero warnings (`--wfail`),
-2. `LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs."` reports 0 unconstrained existentials and strictly `[propext, Classical.choice, Quot.sound]`, and
-3. All real-entrypoint `#guard`s in `Abi/Insurance.lean` and `Abi/InsuranceCpi.lean` pass.
-
----
-
-## Audited Surface (`Percolator/Insurance/`)
-
-| File | Role | Human-Audited? |
-| --- | --- | --- |
-| [`Audit/Insurance.lean`](./Audit/Insurance.lean) | Half-1 promises (`InsurancePromises`: Ops 0, 3, 4, 5), typed views (`InsPoolView`, `InsReceiptView`), canonical builders, and 8 `*NV` witness types directly over real `Percolator.InsuranceModule.dispatch`. Zero `Core.Dispatch` / `Verify/` / `Proofs/` / `CPI` / `QueryByte` imports. | **YES** |
-| [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) | Half-2 promises (`InsuranceCpiPromises`: Op 1 Deposit `#252`, Op 2 Withdraw `F > 0`, unknown `op ≥ 6`), abstract Core payout/deposit CPI contract (`depositCoreCheckCpi`, `runInsLinked`), and 5 `*NV` witness types directly over real `Percolator.InsuranceModule.dispatch`. Zero `Core.Dispatch` / `Verify/` / `Proofs/` / `CPI` / `QueryByte` imports. | **YES** |
-| [`Abi/Insurance.lean`](./Abi/Insurance.lean) | 19 concrete `#guard`s executing real `Percolator.InsuranceModule.entrypoint` (Ops 0, 3, 4, 5 + `#252` `F > 0` deposit-dilution regression `#guard`s). | **YES** |
-| [`Abi/InsuranceCpi.lean`](./Abi/InsuranceCpi.lean) | 10 concrete `#guard`s executing real `Percolator.InsuranceModule.entrypoint` on off-curve bump-253 PDAs (`Op 1 Deposit`, `Op 2 Withdraw`, `#252` `F > 0` reject both with `maxFrontBps = 0` and `maxFrontBps = 5000`, unknown `op ≥ 6`). | **YES** |
-| [`Proofs/Insurance.lean`](./Proofs/Insurance.lean) | Kernel-checked Half-1 proof `insurance_complete : InsurancePromises`. | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceDepositCommit.lean`](./Proofs/InsuranceDepositCommit.lean) | Kernel-checked post-receipt memory-frame, CPI slot-preservation, and commit-slot lemmas for `Op 1 Deposit`. | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceDeposit.lean`](./Proofs/InsuranceDeposit.lean) | Kernel-checked universal proofs for `Op 1 Deposit` (`#252`) and unknown `op ≥ 6`. | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceWithdraw.lean`](./Proofs/InsuranceWithdraw.lean) | Kernel-checked universal proofs for `Op 2 Withdraw` (liquid cash-only redemption & bounds). | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceCpiNVWdr.lean`](./Proofs/InsuranceCpiNVWdr.lean) | Kernel-checked concrete `*NV` witnesses for `Op 2 Withdraw` (real 2-level linked `InsuranceModule.dispatch -> Core.dispatch Op 9 -> SPL Token v1` while `mkt.insFronted = 2,000 > 0`) + unknown-op witness. | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceCpiNVDepBase.lean`](./Proofs/InsuranceCpiNVDepBase.lean) | Shared `Op 1 Deposit` fixture accounts, `getClockSlot` frame lemma, and 7-account CPI staging lemma for `InsuranceCpiNVDep.lean`. | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceCpiNVDep.lean`](./Proofs/InsuranceCpiNVDep.lean) | Kernel-checked concrete `*NV` witnesses for `Op 1 Deposit` (including `#252` `F = 2,000 > 0` REJECT ↔ `F = 0` PASS) + master Half-2 bundle `insurance_cpi_complete : InsuranceCpiPromises`. | **No** (checked by Lean kernel) |
-| [`Proofs/InsuranceCpiNVCore.lean`](./Proofs/InsuranceCpiNVCore.lean) | Cross-program composition proof (NOT imported by `Audit/`) verifying real `Core.dispatch` Op 8 (`DepositInsurance`) + SPL Token v1 transfer on the exact `Op 1 Deposit` fixture. | **No** (checked by Lean kernel) |
-
----
-
-## User Stories from Genesis
-
-1. **Genesis Pool Creation (`Op 0 InitPool`):**
-   An operator creates a PDA-owned `InsPool` (`poolKind = 0` insurance or `poolKind = 1` buffer) bound immutably to a Core `Dex`, `Market` (`marketId`), `quoteMint`, `cooldown`, and `withdrawDelay`. Duplicate or under-funded pools and non-matching market authorities are rejected (`InitPoolCreatesBoundPool`, `InitPoolRejectsBadSetup`).
-2. **LP Deposit with Zero Fronted-Debt Dilution (`Op 1 Deposit`, Issue `#252`):**
-   An LP deposits `amount > 0` quote tokens into an active market's pool. The handler verifies pool/receipt/market ownership and bindings, blocks insurance-pool (`kind = 0`) deposits whenever `mkt.insFronted > 0` (preventing both instant dilution on fronted-insurance write-off and front-running of repayments), mints `minted = floor(amount * totalShares / nav)` on subsequent deposits (or `amount - 1_000` on first deposit, permanently locking `DEAD_INS_SHARES = 1_000` dead shares against ERC-4626 donation inflation), commits `pool.totalShares = newTotSh` and `receipt.shares = oldRecSh + minted`, and forwards the exact `[8, amount:u64]` deposit CPI to Core (`DepositZeroDilutionAndBooks`, `DepositRejectsFrontedOrBadAuth`). Full Core Op 8 + SPL Token v1 settlement on the exact same fixture is proved in `Proofs/InsuranceCpiNVCore.lean` (`depCore_settled`, kept outside `Audit/` per `#247` so `Core.dispatch` does not inflate Insurance's audit surface).
-3. **Queued / Delayed Exit (`Op 4 RequestWithdraw` & `Op 5 CancelWithdraw`):**
-   On delayed pools (`delay > 0`), an LP locks `pending` shares and snapshots `exitCap = floor(reqShares * nav / totalShares)` (automatically `0` on closed/reincarnated markets). Canceling clears the queue and resets `startSlot := c.slot`, preventing cooldown-bypass gaming (`RequestWithdrawLocksQueueAndExitCap`, `CancelWithdrawClearsQueueAndResetsClock`).
-4. **LP Withdrawal — Live Even While `insFronted > 0` (`Op 2 Withdraw`):**
-   An LP burns `shares` (subject to cooldown / unlock slot / `exitCap`) and receives `payout` strictly from **liquid** pool cash `I` (`mkt.insurance` for `kind = 0`, `mkt.buffer` for `kind = 1` — never over-drawing `mkt.insFronted`). Withdrawals remain 100% live even when `mkt.insFronted > 0` (`WithdrawCashOnlyAndBounds`, `WithdrawRejectsInvalidCall`). Universal withdrawal promises quantify over `insCpiOk` (`linkedCalleeProgs := []`), while the positive/negative withdrawal `*NV` witnesses execute the identical `InsuranceModule.dispatch` under `insLinkedOk` (`linkedCalleeProgs := [pubkeyToBytes corePid]`) so real 2-level `InsuranceModule -> Core Op 9 -> SPL v1` token settlement is mechanically verified.
-5. **Receipt Closure & Rent Reclamation (`Op 3 CloseReceipt`):**
-   Once `receipt.shares = 0`, the LP reaps the receipt account and recovers 100% of its rent lamports; non-empty or unauthorized closures fail (`CloseReceiptReapsEmptyAndRefundsRent`, `CloseReceiptRejectsNonEmptyOrUnsigned`).
-6. **Closed Dispatch Surface (`op ≥ 6`):**
-   Any unknown instruction opcode is rejected with zero state mutation (`DispatchRejectsUnknownOpcode`).
+A zero exit code confirms that all 34 conjuncts (`16` in `InsurancePromises` + `18` in `InsuranceCpiPromises`), both Core settlement witnesses (`depCore_settled`, `withdraw_core_settled`), all 29 real-entrypoint `#guard`s, and `LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs."` pass with zero warnings (`--wfail`).
 
 ---
 
 ## Issue `#252` Resolution (`insFronted` LP Deposit Dilution)
 
-- **Root Cause:** Previously, `handleDeposit` priced `kind = 0` insurance LP shares at `I + F` (`mkt.insurance + mkt.insFronted`) while `handleWithdraw` / `cashOut` redeemed strictly against liquid cash `I`. An LP depositing while `F > 0` received fewer shares and suffered immediate dilution if `F` was written off; conversely, pricing deposits at `I` while `F > 0` would let incoming LPs front-run pending `insFronted` repayments at existing LPs' expense.
-- **Proof-Driven Fix (Option b — implemented in `Percolator/InsuranceModule.lean`):**
+- **Root Cause:** Previously, `handleDeposit` priced `kind = 0` insurance LP shares at `I + F` (`mkt.insurance + mkt.insFronted`) while `handleWithdraw` / `cashOut` redeemed strictly against liquid cash `I`. An LP depositing while `F > 0` received fewer shares and risked immediate dilution on `F` write-offs; pricing deposits at `I` while `F > 0` would let incoming LPs front-run pending `insFronted` repayments at existing LPs' expense.
+- **Fix (Option b in `Percolator/InsuranceModule.lean`):**
   `depositNav` rejects `kind == 0` deposits whenever `mkt.insFronted > 0` (`PErr.nonzeroState = 119`).
-  - Protects **incoming LPs** from instant dilution on fronted-insurance write-offs.
-  - Protects **existing LPs** from front-running of fronted-insurance repayments.
-  - Keeps **`Op 2 Withdraw` 100% live** while `mkt.insFronted > 0` (existing LPs can always exit against liquid `I`).
+  - Protects incoming LPs from instant dilution on fronted-insurance write-offs and existing LPs from front-running of fronted-insurance repayments.
+  - Leaves `Op 2 Withdraw` enabled while `mkt.insFronted > 0` (existing LPs can withdraw against liquid `I` whenever cooldown, delay, and Core payout CPI preconditions hold).
 - **Proved Properties:**
-  - `DepositZeroDilutionAndBooks`: Every succeeding `kind = 0` deposit implies `mkt.insFronted = 0`, commits `pool'.totalShares = newTotSh` and `rec'.shares = oldRecSh + minted`, and on subsequent deposits (`totalShares > 0`) satisfies `cashOut ≤ amount` and (whenever `I ≤ newTotSh`) `amount ≤ cashOut + 1` (zero dilution beyond 1-atom floor rounding; the very first deposit on an empty pool locks `DEAD_INS_SHARES = 1_000` dead shares against ERC-4626 donation inflation).
-  - `DepositRejectsFrontedOrBadAuth`: Every `kind = 0` deposit with `mkt.insFronted ≠ 0` (or missing signer / `amount = 0`) is rejected with zero chain state mutation.
-  - `DepositRejectsFrontedOrBadAuthNV`: Concrete kernel-checked witness exhibiting `mkt.insFronted = 2,000 > 0` REJECT vs identical state with `mkt.insFronted = 0` PASS on real `Percolator.InsuranceModule.dispatch`.
-  - `WithdrawCashOnlyAndBoundsNV`: Concrete kernel-checked 2-level linked-CPI witness (`InsuranceModule.dispatch -> Core.dispatch Op 9 -> SPL Token v1`) proving `Op 2 Withdraw` succeeds and settles real tokens while `mkt.insFronted = 2,000 > 0`.
+  - `DepositZeroDilutionAndBooks`: Every passing `kind = 0` deposit implies `mkt.insFronted = 0`, commits `pool'.totalShares = newTotSh` and `rec'.shares = oldRecSh + minted`, and on subsequent deposits (`totalShares > 0`) satisfies `cashOut ≤ amount`, plus `amount ≤ cashOut + 1` whenever `I ≤ newTotSh` (integer floor rounding; first deposit on an empty pool locks `DEAD_INS_SHARES = 1_000` dead shares against donation inflation).
+  - `DepositRejectsFrontedOrBadAuth` & `DepositRejectsFrontedOrBadAuthNV`: Rejects `kind = 0` deposits with `mkt.insFronted ≠ 0` (and concrete `F = 2,000 > 0` REJECT vs `F = 0` PASS witness).
+  - `WithdrawCashOnlyAndBounds`, `WithdrawLive`, `DelayedExitLive`, and paired `*NV` witnesses: Withdrawals redeem strictly against liquid `I` and succeed even while `mkt.insFronted = 2,000 > 0`.
 
 ---
 
-## Proved Promises Summary (All 6 Live Opcodes + Unknown Opcodes)
+## Known Gaps & Trust Boundaries
 
-### Half 1 (`InsurancePromises` — 8 Universal + 8 `*NV`, Ops 0, 3, 4, 5)
+Auditors and integrators must explicitly note the following scope boundaries and external dependencies:
 
-| Opcode | Positive / Safety Promise | Negative / Rejection Promise | Paired NV Witnesses |
-| --- | --- | --- | --- |
-| **Op 0 (`InitPool`)** | `InitPoolCreatesBoundPool` | `InitPoolRejectsBadSetup` | `InitPoolCreatesBoundPoolNV`, `InitPoolRejectsBadSetupNV` |
-| **Op 3 (`CloseReceipt`)** | `CloseReceiptReapsEmptyAndRefundsRent` | `CloseReceiptRejectsNonEmptyOrUnsigned` | `CloseReceiptReapsEmptyAndRefundsRentNV`, `CloseReceiptRejectsNonEmptyOrUnsignedNV` |
-| **Op 4 (`RequestWithdraw`)** | `RequestWithdrawLocksQueueAndExitCap` | `RequestWithdrawRejectsInvalidQueue` | `RequestWithdrawLocksQueueAndExitCapNV`, `RequestWithdrawRejectsInvalidQueueNV` |
-| **Op 5 (`CancelWithdraw`)** | `CancelWithdrawClearsQueueAndResetsClock` | `CancelWithdrawRejectsUnauthorized` | `CancelWithdrawClearsQueueAndResetsClockNV`, `CancelWithdrawRejectsUnauthorizedNV` |
-
-### Half 2 (`InsuranceCpiPromises` — 5 Universal + 5 `*NV`, Ops 1, 2, ≥ 6)
-
-| Opcode | Positive / Safety Promise | Negative / Rejection Promise | Paired NV Witnesses |
-| --- | --- | --- | --- |
-| **Op 1 (`Deposit`)** | `DepositZeroDilutionAndBooks` (`#252` zero-dilution + exact share books) | `DepositRejectsFrontedOrBadAuth` (`F > 0` / unsigned / zero-amount) | `DepositZeroDilutionAndBooksNV`, `DepositRejectsFrontedOrBadAuthNV` (`F = 2,000` vs `F = 0`) |
-| **Op 2 (`Withdraw`)** | `WithdrawCashOnlyAndBounds` (liquid cash-only redemption, live under `F > 0`) | `WithdrawRejectsInvalidCall` (unsigned / wrong owner / zero / over-balance) | `WithdrawCashOnlyAndBoundsNV` (real 2-level Core+SPL CPI under `F = 2,000`), `WithdrawRejectsInvalidCallNV` |
-| **Op ≥ 6 (Unknown)** | — | `DispatchRejectsUnknownOpcode` | `DispatchRejectsUnknownOpcodeNV` |
-
----
-
-## External Risks & Trust Boundaries
-
-Auditors and integrators must account for **three external risks** outside single-program arithmetic safety, plus the runtime/compiler trust boundary:
-
-1. **Price Risk (Oracle / Mark-Price Volatility):**
-   Severe market price jumps can create liquidation shortfalls that draw down liquid `mkt.insurance` (`I`) or increase `mkt.insFronted` (`F`). While `InsuranceModule` guarantees exact pro-rata accounting over liquid `I` and blocks `F > 0` deposits (`#252`), it does not guarantee principal preservation against adverse mark-price moves.
-2. **Keeper Risk (Crank & Settlement Liveness):**
-   Clearing `mkt.insFronted > 0` back to `0` (so `Op 1 Deposit` reopens on `kind = 0` pools) and settling market bad debt rely on permissionless keeper/crank transactions (`RefreshLeg` / Core settlement). Delayed withdrawals also depend on Solana slot progression past `unlockSlot`.
-3. **Counterparty Risk (Core Market Solvency & Token Program Scope):**
-   Insurance LPs act as backstop counterparties to Core market traders; uncollateralized trader bad debt reduces `I` (potentially to `0`, wiping out pool NAV). Additionally, **Issue `#250` (Token-2022 Extensions):** the formal SPL Token CPI proofs cover **classic SPL Token v1** (zero transfer fee, no transfer hook / permanent delegate); Token-2022 mints with non-zero transfer fees or hooks are outside the verified token transfer model.
-
-### Runtime & Compiler Trust Boundary
-
-- Proofs hold over `LeanSVM`'s formal sBPF/Agave model (`serializeTx`, `commitTx`, `defaultCpiHandler` for SystemProgram & classic SPL Token v1, `Sysvar::Clock` via `c.slot`, and kernel SHA-256 / Ed25519 off-curve PDA derivation).
-- sBPF ELF code generation (certified by `lean-svm --certify` on `build/insurance_module.so`), Solana validator consensus, RPC/gossip transport, and off-chain transaction construction lie outside the Lean kernel proof boundary.
+1. **Core CPI Premise Boundary (`CoreAccepts` & `CpiNoForgePid`):**
+   To keep `Percolator/Insurance/Audit/` decoupled from `Percolator.Core` (`Audit < Impl`), universal exit liveness (`WithdrawLive`, `DelayedExitLive`) assumes `CoreAccepts` (that the invoked Core program accepts the exact 7-account, 9-byte Op 9 / Op 25 payout packet without violating Agave data-length/writeback checks), and `ShareLedgerGenesis` assumes `CpiNoForgePid` (that the CPI callee does not forge ownership to `pid`) and `CoreDistinctFromPid` (`pool.core ≠ pid`). Concrete real-Core settlement witnesses (`depCore_settled` in `Proofs/InsuranceCpiNVCore.lean` for Op 8 + SPL v1, `withdraw_core_settled` in `Proofs/InsuranceCpiNVWdr.lean` for 2-level linked Op 9 + SPL v1) and Core-side universal withdraw-CPI proofs (`Verify/PromiseInsBufWithdrawCpi.lean`) are verified separately outside `Audit/`.
+2. **Classic SPL Token v1 Only (`#250` Token-2022 Extensions):**
+   The formal SPL Token CPI settlement proofs cover **classic SPL Token v1** (zero transfer fee, no transfer hook, no permanent delegate). Token-2022 mints with non-zero transfer fees, hooks, or permanent delegates are outside the verified token transfer model.
+3. **Price / Market Solvency Risk:**
+   Severe oracle or mark-price moves can cause trader liquidation shortfalls that draw down liquid `mkt.insurance` (`I`) or increase `mkt.insFronted` (`F`), potentially reducing `I` to `0` (`payout = 0`). Formal proofs guarantee exact pro-rata share accounting and non-dilution of staying LPs, not principal preservation against market bad debt.
+4. **Keeper & Clock Liveness:**
+   Reopening `Op 1 Deposit` on `kind = 0` pools after `mkt.insFronted > 0` requires permissionless keeper/crank settlement (`RefreshLeg` / Core repayment) to return `insFronted` to `0`. Delayed exits (`DelayedExitLive`) rely on Solana slot progression (`c.slot` via `Sysvar::Clock`) reaching `slot + delay`.
+5. **First-Deposit Dead Shares & Floor Rounding:**
+   The initial deposit on an empty pool (`totalShares = 0`) permanently locks `DEAD_INS_SHARES = 1_000` dead shares (`minted = amount - 1_000`), so the first depositor cannot immediately withdraw those 1,000 dust units. On subsequent deposits (`totalShares > 0`), floor rounding yields `amount ≤ cashOut + 1` in the proved `I ≤ newTotSh` regime; when `I > newTotSh` (share price `> 1` quote unit per share), floor rounding dust is bounded by up to `ceil(I / newTotSh)` quote atoms.
+6. **Runtime & Compiler Trust Boundary:**
+   Proofs hold over `LeanSVM`'s formal sBPF/Agave model (`serializeTx`, `commitTx`, `defaultCpiHandler` for SystemProgram & classic SPL Token v1, `Sysvar::Clock`, and kernel SHA-256 / Ed25519 off-curve PDA checks). sBPF ELF code generation (certified by `lean-svm --certify` on `build/insurance_module.so`), Solana validator consensus, RPC transport, and off-chain transaction construction lie outside the Lean kernel proof boundary.
