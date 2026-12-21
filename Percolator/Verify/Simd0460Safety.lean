@@ -251,8 +251,8 @@ theorem closeAccount_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 3 → Fin ms.length)
     (full : ∀ j, b.nonDup (index j) = true) (hLen : 1 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant closeAccountHandler.toCloseHandler.toClose.read b index k noise :=
-  growthReserve_poison_invariant closeAccountHandler.toCloseHandler.toClose.read b index full hLen
+    TxPoisonInvariant closeAccountHandler.toCloseModel.read b index k noise :=
+  growthReserve_poison_invariant closeAccountHandler.toCloseModel.read b index full hLen
     (Percolator.Core.Proofs.closeAccount_bounded _ hLen) k hkNd noise
 
 theorem withdrawCollateral_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
