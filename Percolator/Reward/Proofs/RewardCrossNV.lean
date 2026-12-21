@@ -11,7 +11,7 @@ Concrete non-vacuity witness `feeFundedStartEpochViaCoreNV_proved : FeeFundedSta
 2. `feeFundedStartEpochViaCoreNV_proved`: master concrete witness inhabiting `FeeFundedStartEpochViaCoreNV`.
 3. `feeFundedStartEpochViaCoreNV_proved`: composes `cross_coreClaimRewardCpi`,
    `startEpoch_linked_prefix`, `startEpoch_pull_tail_linked`, `startEpoch_linked_readback`,
-   and `startEpoch_linked_ledger` on `crossChain` under real `rewardCoreLinkedCpi rewPid abiVaultPid`.
+   and `startEpoch_linked_ledger` on `crossChain` under real `coreLinkedCpiRuntime rewPid abiVaultPid`.
 -/
 namespace Percolator.Reward.Proofs
 
@@ -365,13 +365,14 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
     (hCoreOk : coreOk c abiVaultPid (claimRewardMetas abiDexKey abiWMktKey rewAuthKey abiWMintKey
       abiVaultKey rewQuoteVaultKey) [rewAuthKey]
       (claimRewardIx (Market.readBytes mkt0.data).rewardAccrued) = true)
-    (hCoreCpi : CoreClaimRewardCpi c (rewardCoreLinkedCpi rewPid abiVaultPid) rewPid abiVaultPid
+    (hCoreCpi : CoreClaimRewardCpi c (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
+      rewPid abiVaultPid
       abiDexKey abiWMktKey rewAuthKey abiWMintKey abiVaultKey rewQuoteVaultKey
       (Market.readBytes mkt0.data).rewardAccrued) :
     FeeFundedStartEpochViaCoreNV := by
   let ms := startEpochMetas rewCfgKey rewEpochKey abiDexKey abiWMktKey rewAuthKey abiWMintKey
     abiVaultKey rewQuoteVaultKey splTokenProgId abiVaultPid
-  let cpi := rewardCoreLinkedCpi rewPid abiVaultPid
+  let cpi := Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid
   let s0 := { serializeTxWithCpi c ms [] startEpochIx rewPid cpi with
     linkedCalleeProgs := [pubkeyToBytes abiVaultPid] }
   have hPref := startEpoch_linked_prefix (s0 := s0) S hPre rfl
@@ -381,11 +382,13 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hDispOk : Percolator.RewardModule.dispatch ACC_MEM_LO s0 = .ok () sFinal :=
     hPref.trans hPullRun
-  have hOkTrue : rewardLinkedOk c rewPid abiVaultPid ms [] startEpochIx cpi = true := by
-    simp [rewardLinkedOk, s0, hDispOk, Contract.succeeded]
-  have hC'Eq : runRewardLinked c rewPid abiVaultPid ms [] startEpochIx cpi =
-      commitTx c ms [] sFinal := by
-    simp [runRewardLinked, s0, hDispOk]
+  have hOkTrue :
+      rewardWithCpiOk c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid] = true := by
+    simp [rewardWithCpiOk, s0, hDispOk, Contract.succeeded]
+  have hC'Eq :
+      runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid] =
+        commitTx c ms [] sFinal := by
+    simp [runRewardWithCpi, s0, hDispOk]
   obtain ⟨cfg', ep', dex', mkt', dv', qv', rb⟩ := startEpoch_linked_readback S hLive
     hPre hTailOk hMemProp hOutProp hDexVb hDexTr hDexOut hMktRew hDvSpl hQvOut hQvSpl hRoom64 hSlotPost
   have hLed' := startEpoch_linked_ledger S hPre rb hLed0
@@ -417,7 +420,7 @@ private theorem feeFundedStartEpochViaCoreNV_of {c : Chain} {cfg0 ep0 dex0 mkt0 
     have h2 := UInt64.le_iff_toNat_le.mp hVbGe
     omega
   have hFundedStep : RewardFundedStartStep rewPid rewCfgKey c
-      (runRewardLinked c rewPid abiVaultPid ms [] startEpochIx cpi) := by
+      (runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid]) := by
     obtain ⟨_, _, _, hDexLk0, hMktLk0, hDvLk0, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
       hDexO, _, _, hMktO, _, _, _, _, _, _, _, _, _, hDvO, _⟩ := hPre
     refine ⟨ms, startEpochIx, cpi, [pubkeyToBytes abiVaultPid], by decide, S, hLive,

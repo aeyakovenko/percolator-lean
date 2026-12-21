@@ -1,5 +1,6 @@
 import Percolator.Reward.Audit.Reward
 import Percolator.Core.Audit.BufferAndIns
+import Percolator.Audit.CrossProgramCustody
 import LeanSVM.Verify.CalleeLinkDepth
 
 /-!
@@ -33,9 +34,9 @@ Kept strictly outside `Percolator/Reward/Audit/` (and NEVER imported by
 2. **`FeeFundedStartEpochViaCoreNV` (Real 2-Level Linked CPI Discharge, No Stub):** Concrete
    outer-existential (`∃`) witness over a chain with `rolloverQuote = 0`, `quoteVault.splAmount = 0`,
    and `mkt.rewardAccrued > 0`, concretely discharging `CoreClaimRewardCpi` against the real 2-level
-   linked CPI handler `rewardCoreLinkedCpi` (`Percolator.RewardModule.dispatch` Op 1 ->
+   linked CPI handler `coreLinkedCpiRuntime` (`Percolator.RewardModule.dispatch` Op 1 ->
    `Percolator.Core.dispatch` Op 21 -> `defaultCpiHandler` SPL Token v1 `TransferChecked`, no stub!),
-   witnessing BOTH standalone Core Op 21 (`coreOk = true`) AND linked Op 1 (`rewardLinkedOk = true`),
+   witnessing BOTH standalone Core Op 21 (`coreOk = true`) AND linked Op 1 (`rewardWithCpiOk = true`),
    satisfying `RewardFundedStartStep rewPid cfgKey c c'` (feeding `RewardReachable.startEpochFunded`),
    and funding `activeQuote' = ep'.quotePot = quoteVault'.splAmount > 0` purely from Core fees while
    preserving `RewardLedger` and `dexSolvent`.
@@ -43,7 +44,7 @@ Kept strictly outside `Percolator/Reward/Audit/` (and NEVER imported by
    Connected 5-step trace starting from `InitReward` genesis (`c1`, `activeQuote = 0`,
    `rolloverQuote = 0`, `quoteVault.splAmount = 0`, `mkt.rewardAccrued > 0`), executing the REAL
    2-level linked `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21 ->
-   SPL `TransferChecked` (`rewardCoreLinkedCpi`, genuinely debiting Core DEX vault and crediting
+   SPL `TransferChecked` (`coreLinkedCpiRuntime`, genuinely debiting Core DEX vault and crediting
    Reward quote vault, discharging `RewardFundedStartStep`), followed by `SubmitBid` (`bid > 0`) ->
    `advanceSlot` -> `SettleEpoch` (`totBids > 0`, `quotePaid > 0`) -> `ClaimQuote` (`pay > 0`,
    receipt reaped, 100% rent refund, instantiating `ReachableClaimQuoteForwardLiveness` on the real
@@ -55,35 +56,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.CalleeLinkDepth
 open Percolator Percolator.RewardModule Percolator.Reward.Audit
 open Percolator.Core Percolator.Core.Audit Percolator.Core.Impl
-
-/-! ### Real 2-Level Linked CPI Runtime (`RewardModule -> Core -> SPL Token v1`) -/
-
-/-- Real 2-level linked CPI handler dispatching `corePid` to compiled `Percolator.Core.dispatch`
-    and falling back to `defaultCpiHandler` (classic SPL Token v1) at depth 1. -/
-def rewardCoreLinkedCpi (callerPid corePid : Pubkey) : VerifyCpiHandler :=
-  fun mem inv =>
-    (depthCpiFullHandler
-      (fun k => if k == corePid then some Percolator.Core.dispatch else none)
-      2 (fun m i => (defaultCpiHandler m i, none))
-      [callerPid] [pubkeyToBytes corePid] mem inv).1
-
-/-- Execute REAL compiled `Percolator.RewardModule.dispatch` with `corePid` registered as a
-    linked callee program (`linkedCalleeProgs := [pubkeyToBytes corePid]`). -/
-abbrev runRewardLinked (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta)
-    (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler) : Chain :=
-  let s0 := { serializeTxWithCpi c ms sg ix pid cpi with
-    linkedCalleeProgs := [pubkeyToBytes corePid] }
-  match Percolator.RewardModule.dispatch ACC_MEM_LO s0 with
-  | .ok () sPost => commitTx c ms sg sPost
-  | .err _ _ => c
-
-/-- Success predicate for `runRewardLinked`. -/
-abbrev rewardLinkedOk (c : Chain) (pid corePid : Pubkey) (ms : List TxAccMeta)
-    (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler) : Bool :=
-  Contract.succeeded
-    (Percolator.RewardModule.dispatch ACC_MEM_LO
-      { serializeTxWithCpi c ms sg ix pid cpi with
-        linkedCalleeProgs := [pubkeyToBytes corePid] })
+open Percolator.Audit (coreLinkedCpiRuntime)
 
 /-! ### Core Audit Contract Lift for `cpiClaimReward` -/
 
@@ -300,13 +273,13 @@ def FeeFundedStartEpochViaCore : Prop :=
       cfg0 ep0 dex0 mkt0 dv0 qv0 cpi,
     let ms := startEpochMetas cfgKey epKey dex mkt rewAuth qMint dexVault qVault splTokenProgId corePid
     let avail := (Market.readBytes mkt0.data).rewardAccrued
-    let c' := runRewardLinked c rewPid corePid ms [] startEpochIx cpi
+    let c' := runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes corePid]
     LocalTxSetup c ms [] startEpochIx rewPid →
     RewardLive c ms →
     FeeFundedStartPreReady c rewPid corePid cfgKey epKey dex mkt rewAuth qMint dexVault qVault
       cfg0 ep0 dex0 mkt0 dv0 qv0 →
     CoreClaimRewardCpi c cpi rewPid corePid dex mkt rewAuth qMint dexVault qVault avail →
-    rewardLinkedOk c rewPid corePid ms [] startEpochIx cpi = true ∧
+    rewardWithCpiOk c rewPid ms [] startEpochIx cpi [pubkeyToBytes corePid] = true ∧
     (∃ cfg' ep' dex' mkt' dv' qv',
       c'.accts cfgKey = some cfg' ∧ c'.accts epKey = some ep' ∧
       c'.accts dex = some dex' ∧ c'.accts mkt = some mkt' ∧
@@ -335,7 +308,7 @@ def FeeFundedStartEpochViaCore : Prop :=
     on a concrete Core + Reward chain with `rolloverQuote = 0`, `quoteVault.splAmount = 0`, and
     `mkt.rewardAccrued > 0`, witnesses BOTH standalone real `Percolator.Core.dispatch` Op 21
     (`coreOk = true`) AND real 2-level linked CPI `RewardModule.dispatch` Op 1 (`StartEpoch`)
-    under `rewardCoreLinkedCpi rewPid corePid` (`Percolator.RewardModule.dispatch` ->
+    under `coreLinkedCpiRuntime rewPid corePid` (`Percolator.RewardModule.dispatch` ->
     `Percolator.Core.dispatch` -> `defaultCpiHandler` SPL Token v1 `TransferChecked`), funding
     `activeQuote' = ep'.quotePot = quoteVault'.splAmount > 0` purely from Core fees while
     preserving `RewardLedger` and `dexSolvent`. -/
@@ -346,8 +319,8 @@ def FeeFundedStartEpochViaCoreNV : Prop :=
       splTokenProgId corePid
     let msCore := claimRewardMetas dex mkt rewAuth qMint dexVault qVault
     let avail := (Market.readBytes mkt0.data).rewardAccrued
-    let cpi := rewardCoreLinkedCpi rewPid corePid
-    let c' := runRewardLinked c rewPid corePid msStart [] startEpochIx cpi
+    let cpi := coreLinkedCpiRuntime rewPid corePid
+    let c' := runRewardWithCpi c rewPid msStart [] startEpochIx cpi [pubkeyToBytes corePid]
     LocalTxSetup c msStart [] startEpochIx rewPid ∧
     RewardLive c msStart ∧
     LocalTxSetup c msCore [rewAuth] (claimRewardIx avail) corePid ∧
@@ -358,7 +331,7 @@ def FeeFundedStartEpochViaCoreNV : Prop :=
     dexSolvent (Dex.readBytes dex0.data) ∧
     rewRolloverQuote cfg0.data = 0 ∧ qv0.splAmount = 0 ∧ 0 < avail ∧
     coreOk c corePid msCore [rewAuth] (claimRewardIx avail) = true ∧
-    rewardLinkedOk c rewPid corePid msStart [] startEpochIx cpi = true ∧
+    rewardWithCpiOk c rewPid msStart [] startEpochIx cpi [pubkeyToBytes corePid] = true ∧
     c'.accts cfgKey = some cfg' ∧ c'.accts epKey = some ep' ∧
     c'.accts dex = some dex' ∧ c'.accts mkt = some mkt' ∧
     c'.accts dexVault = some dv' ∧ c'.accts qVault = some qv' ∧
@@ -376,7 +349,7 @@ def FeeFundedStartEpochViaCoreNV : Prop :=
 
 /-- Connected 5-step Genesis-to-Claim non-vacuity witness funded by the REAL 2-level linked
     `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21 -> SPL
-    `TransferChecked` CPI handler (`rewardCoreLinkedCpi`, zero synthetic credit stub):
+    `TransferChecked` CPI handler (`coreLinkedCpiRuntime`, zero synthetic credit stub):
     `InitReward` genesis (`c1`) -> real Core-funded `StartEpoch` (`c2`, debiting Core DEX vault and
     crediting Reward quote vault, discharging `RewardFundedStartStep`) -> `SubmitBid` (`c3`,
     `bid > 0`) -> `advanceSlot` (`c4`) -> `SettleEpoch` (`c5`, `totBids > 0`, `quotePaid > 0`) ->
@@ -391,15 +364,15 @@ def FeeFundedLifecycleViaCoreNV : Prop :=
     let msClaim := claimQuoteMetas cfgKey epKey recKey bidderKey rewAuth qVault dstTok qMint
       splTokenProgId
     let avail := (Market.readBytes mkt1.data).rewardAccrued
-    let cpi := rewardCoreLinkedCpi rewPid corePid
+    let cpi := coreLinkedCpiRuntime rewPid corePid
     let c6 := runReward c5 rewPid msClaim [bidderKey] claimQuoteIx
     RewardReachable rewPid cfgKey c1 ∧
     c1.accts cfgKey = some cfg1 ∧ c1.accts dex = some dex1 ∧ c1.accts mkt = some mkt1 ∧
     c1.accts dexVault = some dv1 ∧ c1.accts qVault = some qv1 ∧
     rewActiveQuote cfg1.data = 0 ∧ rewRolloverQuote cfg1.data = 0 ∧ qv1.splAmount = 0 ∧
     0 < avail ∧ dexSolvent (Dex.readBytes dex1.data) ∧
-    rewardLinkedOk c1 rewPid corePid msStart [] startEpochIx cpi = true ∧
-    c2 = runRewardLinked c1 rewPid corePid msStart [] startEpochIx cpi ∧
+    rewardWithCpiOk c1 rewPid msStart [] startEpochIx cpi [pubkeyToBytes corePid] = true ∧
+    c2 = runRewardWithCpi c1 rewPid msStart [] startEpochIx cpi [pubkeyToBytes corePid] ∧
     RewardFundedStartStep rewPid cfgKey c1 c2 ∧
     0 < rewActiveQuote (c2.acctOrEmpty cfgKey).data ∧
     c2.accts dex = some dex2 ∧ c2.accts mkt = some mkt2 ∧

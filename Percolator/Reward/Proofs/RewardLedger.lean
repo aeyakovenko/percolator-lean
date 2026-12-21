@@ -578,10 +578,10 @@ theorem rewardLedgerReachable_proved : RewardLedgerReachable := by
       (f := fun k => batchPayoutNat (epQuotePot ep0.data).toNat (bidAmount (c.acctOrEmpty k).data).toNat
         (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat) hRkIn
     rw [acctOrEmpty_of_some hRec0] at hPayLeSum
-    have hPayEq : (UInt64.ofNat (batchPayoutNat (epQuotePot ep0.data).toNat (bidAmount rec0.data).toNat
-        (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat)).toNat =
+    have hPayEq : (claimPayU64 ep0 rec0).toNat =
         batchPayoutNat (epQuotePot ep0.data).toNat (bidAmount rec0.data).toNat
           (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat := by
+      unfold claimPayU64
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
       have hLeQ := batchPayoutNat_le_quotePot (Q := (epQuotePot ep0.data).toNat)
         (b := (bidAmount rec0.data).toNat) (B := (epTotalBids ep0.data).toNat)
@@ -635,7 +635,7 @@ theorem reachableClaimQuoteForwardLiveness_proved : ReachableClaimQuoteForwardLi
     ⟨hCfgOwn, hCfgSz, hCfgLam, hEpOwn, hEpSz, hEpLam, hRecOwn, hRecSz, hBidLam⟩
     ⟨hMag0, hEpMag, hEpCfg, hSet1, hRMag, hRCfg, hREp, hRBid, hRId, hQV, hQM⟩
     ⟨hM0Own, hV0Own⟩
-    ⟨hSolv, hCbLe, hCqLe, hPendGe, hHeadroom.1, hHeadroom.2, hTbVb⟩
+    ⟨⟨hSolv, hCbLe, hCqLe, hPendGe, hTbVb⟩, hHeadroom.1, hHeadroom.2⟩
     hPosPre
 
 end Percolator.Reward.Proofs

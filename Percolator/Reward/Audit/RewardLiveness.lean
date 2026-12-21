@@ -151,6 +151,16 @@ abbrev claimDustU64 (ep0 rec0 : ChainAcct) : UInt64 :=
   if 0 < epTotalBids ep0.data ∧ epClaimedBids ep0.data + bidAmount rec0.data = epTotalBids ep0.data
   then epQuotePaid ep0.data - (epClaimedQuote ep0.data + pay) else 0
 
+/-- Solvency and accounting budget premises required for `ClaimQuote` (`Op 4`). -/
+abbrev ClaimBudget (cfg0 ep0 rec0 : ChainAcct) (vSpl : Nat) : Prop :=
+  let pay := claimPayU64 ep0 rec0
+  (rewActiveQuote cfg0.data).toNat + (rewRolloverQuote cfg0.data).toNat +
+    (rewPendingClaims cfg0.data).toNat ≤ vSpl ∧
+  (epClaimedBids ep0.data).toNat + (bidAmount rec0.data).toNat ≤ (epTotalBids ep0.data).toNat ∧
+  (epClaimedQuote ep0.data).toNat + pay.toNat ≤ (epQuotePaid ep0.data).toNat ∧
+  (epQuotePaid ep0.data).toNat - (epClaimedQuote ep0.data).toNat ≤ (rewPendingClaims cfg0.data).toNat ∧
+  (epTotalBids ep0.data).toNat + (epVirtBids ep0.data).toNat < 2 ^ 64
+
 /-- Common post-state guarantees of forward `ClaimQuote` (`Op 4`). -/
 abbrev ClaimQuotePostOk (c : Chain) (pid cfg ep rec bidder auth qVault dstTok qMint : Pubkey)
     (cfg0 ep0 rec0 bid0 v0 dst0 : ChainAcct) : Prop :=
@@ -195,14 +205,9 @@ def ClaimQuoteForwardLiveness : Prop :=
     bidEpochId rec0.data = epEpochId ep0.data ∧
     qVault = rewQuoteVault cfg0.data ∧ qMint = rewQuoteMint cfg0.data →
     m0.owner = splTokenProgId ∧ v0.owner = splTokenProgId →
-    (rewActiveQuote cfg0.data).toNat + (rewRolloverQuote cfg0.data).toNat +
-      (rewPendingClaims cfg0.data).toNat ≤ v0.splAmount.toNat ∧
-    (epClaimedBids ep0.data).toNat + (bidAmount rec0.data).toNat ≤ (epTotalBids ep0.data).toNat ∧
-    (epClaimedQuote ep0.data).toNat + pay.toNat ≤ (epQuotePaid ep0.data).toNat ∧
-    (epQuotePaid ep0.data).toNat - (epClaimedQuote ep0.data).toNat ≤ (rewPendingClaims cfg0.data).toNat ∧
+    ClaimBudget cfg0 ep0 rec0 v0.splAmount.toNat ∧
     (rewRolloverQuote cfg0.data).toNat + dust.toNat < 2 ^ 64 ∧
-    bid0.lamports.toNat + rec0.lamports.toNat < 2 ^ 64 ∧
-    (epTotalBids ep0.data).toNat + (epVirtBids ep0.data).toNat < 2 ^ 64 →
+    bid0.lamports.toNat + rec0.lamports.toNat < 2 ^ 64 →
     (0 < pay →
       RewPdaReady cfg auth pid (rewPdaBump cfg0.data) ∧ RewSplSrcReady v0 qMint auth ∧
       RewSplMintReady m0 (rewQuoteDecimals cfg0.data) ∧ RewSplDstReady dst0 qMint ∧
@@ -358,17 +363,7 @@ def RewardLedgerReachable : Prop :=
     RewardLedger c pid cfgKey tracked → te ∈ tracked → rk ∈ te.liveRecs →
     c.accts cfgKey = some cfg0 → c.accts te.epKey = some ep0 → c.accts rk = some rec0 →
     epSettled ep0.data = 1 →
-    let pay : UInt64 := UInt64.ofNat
-      (batchPayoutNat (epQuotePot ep0.data).toNat (bidAmount rec0.data).toNat
-        (epTotalBids ep0.data).toNat (epVirtBids ep0.data).toNat)
-    (rewActiveQuote cfg0.data).toNat + (rewRolloverQuote cfg0.data).toNat +
-      (rewPendingClaims cfg0.data).toNat ≤
-      (c.acctOrEmpty (rewQuoteVault cfg0.data)).splAmount.toNat ∧
-    (epClaimedBids ep0.data).toNat + (bidAmount rec0.data).toNat ≤ (epTotalBids ep0.data).toNat ∧
-    (epClaimedQuote ep0.data).toNat + pay.toNat ≤ (epQuotePaid ep0.data).toNat ∧
-    (epQuotePaid ep0.data).toNat - (epClaimedQuote ep0.data).toNat ≤
-      (rewPendingClaims cfg0.data).toNat ∧
-    (epTotalBids ep0.data).toNat + (epVirtBids ep0.data).toNat < 2 ^ 64)
+    ClaimBudget cfg0 ep0 rec0 (c.acctOrEmpty (rewQuoteVault cfg0.data)).splAmount.toNat)
 
 /-- Composed reachable-state bidder exit liveness (`#254`): `RewardReachable pid cfg c` supplies
     the `RewardLedger` solvency & budget invariants automatically, and given local tx/SPL/PDA setup

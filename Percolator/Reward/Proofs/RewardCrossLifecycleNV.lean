@@ -8,7 +8,7 @@ import Percolator.Reward.Proofs.RewardClaimLiveness
 
 Connected 5-step Genesis-to-Claim non-vacuity witness (`FeeFundedLifecycleViaCoreNV`) funded by the
 REAL 2-level linked `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21 ->
-`defaultCpiHandler` SPL `TransferChecked` CPI handler (`rewardCoreLinkedCpi`, zero synthetic stub):
+`defaultCpiHandler` SPL `TransferChecked` CPI handler (`coreLinkedCpiRuntime`, zero synthetic stub):
 1. `c0 -> c1`: Op 0 (`InitReward` genesis) producing `crossLifeChain1` (`RewardReachable.genesis`).
 2. `c1 -> c2`: Real 2-level linked `RewardModule` Op 1 -> `Core` Op 21 -> SPL `TransferChecked`
    (`activeQuote = 40_000`, `virtBids = 40_000`, `endSlot = 150`, `mkt.rewardAccrued = 0`,

@@ -9,7 +9,7 @@ Steps 1-2 of the connected real Core-funded Genesis-to-Claim witness (`FeeFunded
    (`RewardReachable.genesis`), agreeing with `crossChain` on all 7 Core + Reward accounts.
 2. `c1 -> c2`: REAL 2-level linked `Percolator.RewardModule.dispatch` Op 1 (`StartEpoch`) ->
    `Percolator.Core.dispatch` Op 21 (`ClaimReward`) -> `defaultCpiHandler` SPL `TransferChecked`
-   under `rewardCoreLinkedCpi rewPid abiVaultPid` (zero synthetic credit stub!), discharging
+   under `coreLinkedCpiRuntime rewPid abiVaultPid` (zero synthetic credit stub!), discharging
    `RewardFundedStartStep` and exposing all Core/Reward post-state readbacks for Steps 3-6.
 -/
 namespace Percolator.Reward.Proofs
@@ -350,7 +350,7 @@ private theorem cl_step2_preReady :
       exact cross_pda_ready⟩
 
 private theorem cl_step2_coreCpi :
-    CoreClaimRewardCpi crossLifeChain1 (rewardCoreLinkedCpi rewPid abiVaultPid)
+    CoreClaimRewardCpi crossLifeChain1 (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
       rewPid abiVaultPid abiDexKey abiWMktKey rewAuthKey abiWMintKey
       abiVaultKey rewQuoteVaultKey 40_000 := by
   obtain ⟨_, _, hDex1, hMkt1, hDv1, hQv1, _, _, _, _, _, _, hMint1, _, _⟩ := crossLife_c1_lookups
@@ -382,19 +382,21 @@ private theorem cl_step2_post_of {c : Chain}
     (hPre : FeeFundedStartPreReady c rewPid abiVaultPid rewCfgKey rewEpochKey abiDexKey
       abiWMktKey rewAuthKey abiWMintKey abiVaultKey rewQuoteVaultKey
       crossCfg0 crossEp0 crossDex0 crossMkt0 crossDv0 crossQv0)
-    (hCoreCpi : CoreClaimRewardCpi c (rewardCoreLinkedCpi rewPid abiVaultPid)
+    (hCoreCpi : CoreClaimRewardCpi c (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
       rewPid abiVaultPid abiDexKey abiWMktKey rewAuthKey abiWMintKey
       abiVaultKey rewQuoteVaultKey (Market.readBytes crossMkt0.data).rewardAccrued)
     (hSlotC : c.slot = 50) :
     ∃ c2,
-      c2 = runRewardLinked c rewPid abiVaultPid
+      c2 = runRewardWithCpi c rewPid
         (startEpochMetas rewCfgKey rewEpochKey abiDexKey abiWMktKey rewAuthKey abiWMintKey
           abiVaultKey rewQuoteVaultKey splTokenProgId abiVaultPid)
-        [] startEpochIx (rewardCoreLinkedCpi rewPid abiVaultPid) ∧
-      rewardLinkedOk c rewPid abiVaultPid
+        [] startEpochIx (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
+        [pubkeyToBytes abiVaultPid] ∧
+      rewardWithCpiOk c rewPid
         (startEpochMetas rewCfgKey rewEpochKey abiDexKey abiWMktKey rewAuthKey abiWMintKey
           abiVaultKey rewQuoteVaultKey splTokenProgId abiVaultPid)
-        [] startEpochIx (rewardCoreLinkedCpi rewPid abiVaultPid) = true ∧
+        [] startEpochIx (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
+        [pubkeyToBytes abiVaultPid] = true ∧
       RewardFundedStartStep rewPid rewCfgKey c c2 ∧
       c2.slot = 50 ∧
       ∃ cfg2 ep2 dex2 mkt2 dv2 qv2,
@@ -404,7 +406,7 @@ private theorem cl_step2_post_of {c : Chain}
         dexSolvent (Dex.readBytes dex2.data) := by
   let ms := startEpochMetas rewCfgKey rewEpochKey abiDexKey abiWMktKey rewAuthKey abiWMintKey
     abiVaultKey rewQuoteVaultKey splTokenProgId abiVaultPid
-  let cpi := rewardCoreLinkedCpi rewPid abiVaultPid
+  let cpi := Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid
   let s0 := { serializeTxWithCpi c ms [] startEpochIx rewPid cpi with
     linkedCalleeProgs := [pubkeyToBytes abiVaultPid] }
   have hP := cross_data_props
@@ -416,14 +418,14 @@ private theorem cl_step2_post_of {c : Chain}
   have hDispOk : Percolator.RewardModule.dispatch ACC_MEM_LO s0 = .ok () sFinal :=
     hPref.trans hPullRun
   have hOkTrue :
-      rewardLinkedOk c rewPid abiVaultPid ms [] startEpochIx cpi = true := by
-    simp [rewardLinkedOk, s0, hDispOk, Contract.succeeded]
+      rewardWithCpiOk c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid] = true := by
+    simp [rewardWithCpiOk, s0, hDispOk, Contract.succeeded]
   have hC2Eq :
-      runRewardLinked c rewPid abiVaultPid ms [] startEpochIx cpi =
+      runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid] =
         commitTx c ms [] sFinal := by
-    simp [runRewardLinked, s0, hDispOk]
+    simp [runRewardWithCpi, s0, hDispOk]
   have hSlot2 :
-      (runRewardLinked c rewPid abiVaultPid ms [] startEpochIx cpi).slot = 50 :=
+      (runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid]).slot = 50 :=
     (lc_runRewardWithCpi_slot_eq c rewPid ms [] startEpochIx cpi
       [pubkeyToBytes abiVaultPid]).trans hSlotC
   obtain ⟨cfg2, ep2, dex2, mkt2, dv2, qv2, rb⟩ := startEpoch_linked_readback S
@@ -446,7 +448,7 @@ private theorem cl_step2_post_of {c : Chain}
     have h2 := UInt64.le_iff_toNat_le.mp hVbGe
     omega
   have hFunded : RewardFundedStartStep rewPid rewCfgKey c
-      (runRewardLinked c rewPid abiVaultPid ms [] startEpochIx cpi) := by
+      (runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes abiVaultPid]) := by
     obtain ⟨_, _, _, hDexLk0, hMktLk0, hDvLk0, _⟩ := hPre
     refine ⟨ms, startEpochIx, cpi, [pubkeyToBytes abiVaultPid], by decide,
       S, hLive, by decide, by decide, rfl, rfl, ?_,
@@ -476,14 +478,16 @@ private theorem cl_step2_post_of {c : Chain}
 
 theorem crossLife_step2_post :
     ∃ c2,
-      c2 = runRewardLinked crossLifeChain1 rewPid abiVaultPid
+      c2 = runRewardWithCpi crossLifeChain1 rewPid
         (startEpochMetas rewCfgKey rewEpochKey abiDexKey abiWMktKey rewAuthKey abiWMintKey
           abiVaultKey rewQuoteVaultKey splTokenProgId abiVaultPid)
-        [] startEpochIx (rewardCoreLinkedCpi rewPid abiVaultPid) ∧
-      rewardLinkedOk crossLifeChain1 rewPid abiVaultPid
+        [] startEpochIx (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
+        [pubkeyToBytes abiVaultPid] ∧
+      rewardWithCpiOk crossLifeChain1 rewPid
         (startEpochMetas rewCfgKey rewEpochKey abiDexKey abiWMktKey rewAuthKey abiWMintKey
           abiVaultKey rewQuoteVaultKey splTokenProgId abiVaultPid)
-        [] startEpochIx (rewardCoreLinkedCpi rewPid abiVaultPid) = true ∧
+        [] startEpochIx (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
+        [pubkeyToBytes abiVaultPid] = true ∧
       RewardFundedStartStep rewPid rewCfgKey crossLifeChain1 c2 ∧
       c2.slot = 50 ∧
       ∃ cfg2 ep2 dex2 mkt2 dv2 qv2,

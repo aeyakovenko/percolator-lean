@@ -7,7 +7,7 @@ import LeanSVM.Verify.SplExitAuto
 # Percolator.Reward.Proofs.RewardCrossNVCore
 
 Concrete Core Op 21 (`ClaimReward`) 2-level linked CPI execution step on `crossChain`:
-under `rewardCoreLinkedCpi rewPid abiVaultPid` (`depthCpiFullHandler` -> `Percolator.Core.dispatch`
+under `coreLinkedCpiRuntime rewPid abiVaultPid` (`depthCpiFullHandler` -> `Percolator.Core.dispatch`
 -> `defaultCpiHandler`), returns the marshaled callee execution `t`, `data_commit` checks, and
 `depth_success`.
 -/
@@ -317,7 +317,8 @@ theorem cross_coreClaimRewardCpi_step {mem : UInt64 → UInt8} {inv : CpiInvocat
         splBalance (claimStaged sCallee specs) (accPtr ACC_MEM_LO specs 4) - 40_000 ∧
       splBalance t (accPtr ACC_MEM_LO specs 5) =
         splBalance (claimStaged sCallee specs) (accPtr ACC_MEM_LO specs 5) + 40_000 ∧
-      rewardCoreLinkedCpi rewPid abiVaultPid mem inv = (0, commitCpiCalleeWritable mem inv t) ∧
+      Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid mem inv =
+        (0, commitCpiCalleeWritable mem inv t) ∧
       cpiCommittedWritebackOk mem (commitCpiCalleeWritable mem inv t) inv = true ∧
       cpiDataLensValid mem (commitCpiCalleeWritable mem inv t) inv (cpiActiveInfos mem inv) = true ∧
       cpiTotalDataIncrease mem (commitCpiCalleeWritable mem inv t) inv (cpiActiveInfos mem inv) = 0 := by
@@ -612,8 +613,9 @@ theorem cross_coreClaimRewardCpi_step {mem : UInt64 → UInt8} {inv : CpiInvocat
       (pubkeyToBytes abiVaultPid) sCallee.cpiBaselineSlots = true := by
     rw [layout.slots]
     exact refreshed_valid layout.valid hDataFr hReset _
-  have hDepth : rewardCoreLinkedCpi rewPid abiVaultPid mem inv = (0, commitCpiCalleeWritable mem inv t) := by
-    unfold rewardCoreLinkedCpi
+  have hDepth : Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid mem inv =
+      (0, commitCpiCalleeWritable mem inv t) := by
+    unfold Percolator.Audit.coreLinkedCpiRuntime
     exact depth_success hProg (by simp) hReent hPriv hMar hDispOk hDiffOk
   obtain ⟨hLensOk, hCommOk, hInc0⟩ := data_commit layout.valid hDataFr hRes hInfos hNd hGeom
     (fun i hi => by

@@ -5,7 +5,7 @@ import Percolator.Reward.Proofs.RewardCrossNVCommitHelpers
 
 Lifts `cross_coreClaimRewardCpi_step` (`RewardCrossNVCore`) to the full `CoreClaimRewardCpi`
 contract (`cross_coreClaimRewardCpi`) for the real 2-level linked handler
-`rewardCoreLinkedCpi rewPid abiVaultPid` on `crossChain`, discharging all outside-data byte
+`coreLinkedCpiRuntime rewPid abiVaultPid` on `crossChain`, discharging all outside-data byte
 framing, in-slot unchanged byte framing, and exact `Dex`/`Market`/`SPL` U64 deltas.
 -/
 namespace Percolator.Reward.Proofs
@@ -20,10 +20,10 @@ open Percolator.Reward.CrossAudit Percolator.Core Percolator.Core.Audit Percolat
 open Percolator.Core.Abi Percolator.Verify.TypedChainComposition
 open Percolator.Verify.PromiseCoreDebitFwd (subtract)
 
-/-- Full concrete `CoreClaimRewardCpi` contract for `rewardCoreLinkedCpi rewPid abiVaultPid`
+/-- Full concrete `CoreClaimRewardCpi` contract for `coreLinkedCpiRuntime rewPid abiVaultPid`
     on `crossChain` (claiming `40_000` quote atoms from Core into RewardModule's quote vault). -/
 theorem cross_coreClaimRewardCpi :
-    CoreClaimRewardCpi crossChain (rewardCoreLinkedCpi rewPid abiVaultPid)
+    CoreClaimRewardCpi crossChain (Percolator.Audit.coreLinkedCpiRuntime rewPid abiVaultPid)
       rewPid abiVaultPid abiDexKey abiWMktKey rewAuthKey abiWMintKey
       abiVaultKey rewQuoteVaultKey 40_000 := by
   intro mem inv i0 i1 i2 i3 i4 i5 i6 _hCaller hReent hProg hDLen hDPtr hOp hAmt

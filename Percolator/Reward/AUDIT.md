@@ -348,11 +348,11 @@ Kept strictly outside `Percolator/Reward/Audit/` (so `Percolator/Reward/Audit/` 
     disjoint from tracked epochs and live receipts).
   - **Concrete Real 2-Level Linked CPI Discharge (`FeeFundedStartEpochViaCoreNV`, No Stub):**
     Discharges `CoreClaimRewardCpi` concretely against the real 2-level linked CPI handler
-    `rewardCoreLinkedCpi` (`Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch`
+    `coreLinkedCpiRuntime` (`Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch`
     Op 21 -> `defaultCpiHandler` SPL Token v1 `TransferChecked`, no stub!) on a chain with
     `rolloverQuote = 0`, `quoteVault.splAmount = 0`, and `mkt.rewardAccrued = 40_000 > 0`, proving
     **both** standalone real `Percolator.Core.dispatch` Op 21 (`coreOk = true`) **and** real 2-level
-    linked CPI (`rewardLinkedOk = true`), satisfying `RewardFundedStartStep rewPid cfgKey c c'`
+    linked CPI (`rewardWithCpiOk = true`), satisfying `RewardFundedStartStep rewPid cfgKey c c'`
     (directly feeding `RewardReachable.startEpochFunded`), and funding `activeQuote' = ep'.quotePot
     = quoteVault'.splAmount = 40_000` purely from Core fees while preserving `RewardLedger` and
     `dexSolvent`.
@@ -361,7 +361,7 @@ Kept strictly outside `Percolator/Reward/Audit/` (so `Percolator/Reward/Audit/` 
     from passing `InitReward` genesis (`c1`, `activeQuote = 0`, `rolloverQuote = 0`,
     `quoteVault.splAmount = 0`, `mkt.rewardAccrued = 40_000`, `dexSolvent`), stepping through the
     REAL 2-level linked `Percolator.RewardModule.dispatch` Op 1 -> `Percolator.Core.dispatch` Op 21
-    -> SPL `TransferChecked` (`rewardCoreLinkedCpi`, genuinely debiting Core DEX vault by `40_000`,
+    -> SPL `TransferChecked` (`coreLinkedCpiRuntime`, genuinely debiting Core DEX vault by `40_000`,
     zeroing `mkt.rewardAccrued`, preserving `dexSolvent`, crediting Reward quote vault to `40_000`,
     and discharging `RewardFundedStartStep` -> `RewardReachable.startEpochFunded`), followed by
     `SubmitBid` (`c3`, `bid = 500 > 0`) -> `advanceSlot 150` (`c4`) -> `SettleEpoch` (`c5`,
@@ -417,7 +417,7 @@ serialized transactions across all 5 opcodes:
   the Core-free local promises in `Percolator/Reward/Audit/`), `StartEpoch` only exercises the
   `availMkt = 0` rollover/dust path; live cross-program `Percolator.Core` `ClaimReward` CPI
   composition (`availMkt > 0`) is audited separately in `Percolator/Reward/CrossAudit.lean`
-  (under `CoreClaimRewardCpi` and real 2-level linked `rewardCoreLinkedCpi`).
+  (under `CoreClaimRewardCpi` and real 2-level linked `coreLinkedCpiRuntime`).
 - **BPF compiler lowering & Solana validator consensus:** Proofs verify the Lean 4 source
   implementation of `Percolator.RewardModule.dispatch`, not the sBPF codegen backend, LLVM
   linker, or validator runtime implementation.

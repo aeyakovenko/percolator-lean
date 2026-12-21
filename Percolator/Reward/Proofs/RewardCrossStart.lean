@@ -201,13 +201,13 @@ theorem feeFundedStartEpochViaCore_part2 :
       cfg0 ep0 dex0 mkt0 dv0 qv0 cpi,
       let ms := startEpochMetas cfgKey epKey dex mkt rewAuth qMint dexVault qVault splTokenProgId corePid
       let avail := (Market.readBytes mkt0.data).rewardAccrued
-      let c' := runRewardLinked c rewPid corePid ms [] startEpochIx cpi
+      let c' := runRewardWithCpi c rewPid ms [] startEpochIx cpi [pubkeyToBytes corePid]
       LocalTxSetup c ms [] startEpochIx rewPid →
       RewardLive c ms →
       FeeFundedStartPreReady c rewPid corePid cfgKey epKey dex mkt rewAuth qMint dexVault qVault
         cfg0 ep0 dex0 mkt0 dv0 qv0 →
       CoreClaimRewardCpi c cpi rewPid corePid dex mkt rewAuth qMint dexVault qVault avail →
-      rewardLinkedOk c rewPid corePid ms [] startEpochIx cpi = true ∧
+      rewardWithCpiOk c rewPid ms [] startEpochIx cpi [pubkeyToBytes corePid] = true ∧
       (∃ cfg' ep' dex' mkt' dv' qv',
         c'.accts cfgKey = some cfg' ∧ c'.accts epKey = some ep' ∧
         c'.accts dex = some dex' ∧ c'.accts mkt = some mkt' ∧
@@ -241,10 +241,11 @@ theorem feeFundedStartEpochViaCore_part2 :
     startEpoch_pull_tail_linked (s0 := s0) S hPre hCoreCpi rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
   have hDispOk : Percolator.RewardModule.dispatch ACC_MEM_LO s0 = .ok () sFinal :=
     hPref.trans hPullRun
-  have hOkTrue : rewardLinkedOk c rewPid corePid ms [] startEpochIx cpi = true := by
-    simp [rewardLinkedOk, s0, hDispOk, Contract.succeeded]
+  have hOkTrue :
+      rewardWithCpiOk c rewPid ms [] startEpochIx cpi [pubkeyToBytes corePid] = true := by
+    simp [rewardWithCpiOk, s0, hDispOk, Contract.succeeded]
   have hC'Eq : c' = commitTx c ms [] sFinal := by
-    simp [c', runRewardLinked, s0, hDispOk]
+    simp [c', runRewardWithCpi, s0, hDispOk]
   obtain ⟨cfg', ep', dex', mkt', dv', qv', rb⟩ := startEpoch_linked_readback S hLive hPre hTailOk
     hMemProp hOutProp hDexVb hDexTr hDexOut hMktRew hDvSpl hQvOut hQvSpl hRoom64 hSlotPost
   rw [hC'Eq]

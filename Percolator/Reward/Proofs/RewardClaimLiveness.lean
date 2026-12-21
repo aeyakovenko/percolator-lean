@@ -111,12 +111,12 @@ theorem claimQuoteForwardLiveness_proved : ClaimQuoteForwardLiveness := by
   have hPref := claim_prefix_fwd S hAc hMeta hLinks hOwnSpl
   obtain ⟨hPayRun, hPayNat⟩ := claim_payout_step qPot bidAmt totBids virtBids S.slots.sPre
     (by
-      have hCb := hBounds.2.1
+      have hCb := hBounds.1.2.1
       dsimp only [bidAmt, totBids]
-      omega) hBounds.2.2.2.2.2.2 hRoom8
+      omega) hBounds.1.2.2.2.2 hRoom8
   obtain ⟨sEff, hCeiRun, hEqEff, hMemEff, hL2E, hL3E, hCbE, hCqE, hPendE, hRollE, hCfgLoE⟩ :=
     claim_cei_fwd S hA0 hA1 hA2 hA3 hCfgSz hEpSz hRecSz (pay := pay)
-      hBounds.2.1 hBounds.2.2.1 hBounds.2.2.2.1 hBounds.2.2.2.2.1 hBounds.2.2.2.2.2.1
+      hBounds.1.2.1 hBounds.1.2.2.1 hBounds.1.2.2.2.1 hBounds.2.1 hBounds.2.2
   -- Helper: split `dispatch` RHS cleanly at payout + CEI + optional CPI + log64
   have hSplitDisp (k : UInt64 → SolanaM Unit) :
       (do
@@ -298,7 +298,7 @@ theorem claimQuoteForwardLiveness_proved : ClaimQuoteForwardLiveness := by
   have hBidLamNz : bid0.lamports + rec0.lamports ≠ 0 := by
     intro h0
     have h1 := congrArg UInt64.toNat h0
-    rw [u64_add_toNat_noWrap hBounds.2.2.2.2.2.1, UInt64.toNat_zero] at h1
+    rw [u64_add_toNat_noWrap hBounds.2.2, UInt64.toNat_zero] at h1
     have hBNz : bid0.lamports.toNat ≠ 0 := fun hz => hMeta.2.2.2.2.2.2.2.2 (UInt64.toNat_inj.mp hz)
     omega
   have hI0 := S.slots.slot_info (S.nonDup ⟨0, by omega⟩)
@@ -437,9 +437,9 @@ theorem claimQuoteForwardLiveness_proved : ClaimQuoteForwardLiveness := by
   by_cases hPos : 0 < pay
   · obtain ⟨hPda, hSrcR, hMintR, hDstR, hCredit⟩ := hPosHyp hPos
     have hDebit : pay ≤ v0.splAmount := UInt64.le_iff_toNat_le.mpr (by
-      have h1 := hBounds.1
-      have h2 := hBounds.2.2.1
-      have h3 := hBounds.2.2.2.1
+      have h1 := hBounds.1.1
+      have h2 := hBounds.1.2.2.1
+      have h3 := hBounds.1.2.2.2.1
       dsimp only [claimPayU64, pay, qPot, bidAmt, totBids, virtBids] at h2 ⊢
       omega)
     have hEffI := claim_eff_transport S hA5 hA6 hA7 hSrcR hMintR hDstR hDebit hCredit hEqEff hMemEff

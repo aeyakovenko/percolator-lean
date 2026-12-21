@@ -148,7 +148,7 @@ theorem claimQuoteForwardLivenessNV_proved : ClaimQuoteForwardLivenessNV := by
       by rw [clv_props_rec.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.1],
       clv_props_cfg.2.2.2.2.1.symm, clv_props_cfg.2.2.2.2.2.1.symm⟩
     ⟨clv_props_spl.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, clv_props_spl.2.2.1⟩
-    ⟨by
+    ⟨⟨by
         rw [clv_props_cfg.2.2.2.2.2.2.1, clv_props_cfg.2.2.2.2.2.2.2.1,
           clv_props_cfg.2.2.2.2.2.2.2.2.1, clv_props_spl.2.2.2.2.2.2.2.2.2.2.2.1]
         decide,
@@ -165,6 +165,9 @@ theorem claimQuoteForwardLivenessNV_proved : ClaimQuoteForwardLivenessNV := by
           clv_props_cfg.2.2.2.2.2.2.2.2.1]
         decide,
       by
+        rw [clv_props_ep.2.2.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.2.2.1]
+        decide⟩,
+      by
         unfold claimDustU64 claimPayU64
         rw [hPayVal, clv_props_cfg.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.2.2.2.1,
           clv_props_ep.2.2.2.2.2.2.2.2.2.2.2.2, clv_props_rec.2.2.2.2.2.2.2.2,
@@ -172,9 +175,6 @@ theorem claimQuoteForwardLivenessNV_proved : ClaimQuoteForwardLivenessNV := by
         decide,
       by
         rw [clv_props_spl.2.1, clv_props_rec.2.2.1]
-        decide,
-      by
-        rw [clv_props_ep.2.2.2.2.2.2.2.2.2.1, clv_props_ep.2.2.2.2.2.2.2.2.1]
         decide⟩
     (fun _ =>
       ⟨clv_props_cfg.2.2.2.2.2.2.2.2.2.2.symm ▸ clv_pda,
