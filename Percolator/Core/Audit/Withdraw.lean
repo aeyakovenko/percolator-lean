@@ -115,28 +115,35 @@ abbrev VaultRejectPromise (op : UInt8)
     bad auth.key (c.acctOrEmpty st.key).data ix sg →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
+/-- Shared concrete book/solvency/SPL-flow predicate for a single classic SPL v1 vault tx. -/
+abbrev VaultBookBody (op : UInt8) (isDeposit : Bool)
+    (ms : List TxAccMeta) (ix : ByteArray)
+    (dexBucket : Dex → UInt64) (stBucket : ByteArray → UInt64)
+    (c : Chain) (pid dex st auth tokA vault : Pubkey)
+    (d0 s0 a0 b0 d' s' a' b' : ChainAcct) (amt : UInt64) : Prop :=
+  let src := if isDeposit then tokA else vault
+  let dst := if isDeposit then vault else tokA
+  let delta : UInt64 → UInt64 → UInt64 := if isDeposit then (· + ·) else (· - ·)
+  LocalTxSetup c ms [auth] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
+  0 < ix.size ∧ byteArrayRead ix 0 = op ∧ 0 < amt ∧
+  c.accts dex = some d0 ∧ c.accts st = some s0 ∧ c.accts src = some a0 ∧ c.accts dst = some b0 ∧
+  dexSolvent (Dex.readBytes d0.data) ∧ coreOk c pid ms [auth] ix = true ∧
+  (runCore c pid ms [auth] ix).accts dex = some d' ∧ (runCore c pid ms [auth] ix).accts st = some s' ∧
+  (runCore c pid ms [auth] ix).accts src = some a' ∧ (runCore c pid ms [auth] ix).accts dst = some b' ∧
+  (Dex.readBytes d'.data).vaultBalance = delta (Dex.readBytes d0.data).vaultBalance amt ∧
+  dexBucket (Dex.readBytes d'.data) = delta (dexBucket (Dex.readBytes d0.data)) amt ∧
+  stBucket s'.data = delta (stBucket s0.data) amt ∧
+  a'.splAmount = a0.splAmount - amt ∧ b'.splAmount = b0.splAmount + amt ∧
+  dexSolvent (Dex.readBytes d'.data)
+
 /-- Unified concrete outer-existential NV witness schema for all 7 vault book promises. -/
 abbrev VaultBookNV (op : UInt8) (isDeposit : Bool)
     (mkMs : Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → List TxAccMeta)
     (dexBucket : Dex → UInt64) (stBucket : ByteArray → UInt64)
     (mkIx : UInt64 → ByteArray := amountIx op) : Prop :=
   ∃ c pid dex st auth tokA mint vault d0 s0 a0 b0 d' s' a' b' amt,
-    let ms := mkMs dex st auth tokA mint vault
-    let ix := mkIx amt
-    let src := if isDeposit then tokA else vault
-    let dst := if isDeposit then vault else tokA
-    let delta : UInt64 → UInt64 → UInt64 := if isDeposit then (· + ·) else (· - ·)
-    LocalTxSetup c ms [auth] ix pid ∧ VaultLive c ms ∧ pid ≠ splToken2022ProgId ∧
-    0 < ix.size ∧ byteArrayRead ix 0 = op ∧ 0 < amt ∧
-    c.accts dex = some d0 ∧ c.accts st = some s0 ∧ c.accts src = some a0 ∧ c.accts dst = some b0 ∧
-    dexSolvent (Dex.readBytes d0.data) ∧ coreOk c pid ms [auth] ix = true ∧
-    (runCore c pid ms [auth] ix).accts dex = some d' ∧ (runCore c pid ms [auth] ix).accts st = some s' ∧
-    (runCore c pid ms [auth] ix).accts src = some a' ∧ (runCore c pid ms [auth] ix).accts dst = some b' ∧
-    (Dex.readBytes d'.data).vaultBalance = delta (Dex.readBytes d0.data).vaultBalance amt ∧
-    dexBucket (Dex.readBytes d'.data) = delta (dexBucket (Dex.readBytes d0.data)) amt ∧
-    stBucket s'.data = delta (stBucket s0.data) amt ∧
-    a'.splAmount = a0.splAmount - amt ∧ b'.splAmount = b0.splAmount + amt ∧
-    dexSolvent (Dex.readBytes d'.data)
+    VaultBookBody op isDeposit (mkMs dex st auth tokA mint vault) (mkIx amt)
+      dexBucket stBucket c pid dex st auth tokA vault d0 s0 a0 b0 d' s' a' b' amt
 
 /-- Unified concrete outer-existential NV witness schema for vault rejection promises. -/
 abbrev VaultRejectNV (op : UInt8)

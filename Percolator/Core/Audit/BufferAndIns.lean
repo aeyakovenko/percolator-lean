@@ -219,9 +219,7 @@ abbrev PayoutBookAndIffNV (op : UInt8) (authOff stateBucketOff dexBucketOff : UI
     (mkMs : Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → Pubkey → List TxAccMeta)
     (dexBucket : Dex → UInt64) (stBucket : ByteArray → UInt64)
     (mkIx : UInt64 → ByteArray := amountIx op) : Prop :=
-  VaultBookNV op false (fun d m a dst mt v => mkMs d m a dst mt v splTokenProgId)
-    dexBucket stBucket mkIx ∧
-  ∃ c pid dex st auth tokA mint vault amt
+  ∃ c pid dex st auth tokA mint vault d0 s0 v0 dst0 d' s' v' dst' amt
     c22 pid22 dex22 st22 auth22 tok22 mint22 vault22 v22 dst22 amt22,
     ∃ (hLen1 : 7 ≤ (mkMs dex st auth tokA mint vault splTokenProgId).length)
       (hLen22 : 7 ≤ (mkMs dex22 st22 auth22 tok22 mint22 vault22 splToken2022ProgId).length),
@@ -237,8 +235,8 @@ abbrev PayoutBookAndIffNV (op : UInt8) (authOff stateBucketOff dexBucketOff : UI
     let s22 : Scope := ⟨pid22, ms22, [auth22]⟩
     let r22 := Percolator.Core.dispatch ACC_MEM_LO
       (serializeTxWithCpi c22 ms22 [auth22] ix22 pid22 token2022CpiHandler)
-    LocalTxSetup c ms [auth] ix pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = op ∧ 0 < amt ∧
-    coreOk c pid ms [auth] ix = true ∧
+    VaultBookBody op false ms ix dexBucket stBucket
+      c pid dex st auth tokA vault d0 s0 v0 dst0 d' s' v' dst' amt ∧
     (∀ v res fs₁ fs₂, h.eval x 0 = .ok (v, res, fs₁, fs₂) →
       SplChainPreV1SelfAuth payoutSplCall x v pid) ∧
     SplModelPred h payoutSplCall x 0 s (payoutVaultPda dex) ∧

@@ -781,9 +781,11 @@ theorem withdrawInsuranceBooksAndAuthNV_proved : WithdrawInsuranceBooksAndAuthNV
   have hAmtRead : byteArrayReadU64 (withdrawInsuranceIx 40_000) 1 = 40_000 := by decide +kernel
   have hTail := op9_iff_and_t22_nv hS hOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
     abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    hS, bufIns_vaultLive wInsMetas, by decide +kernel, by decide, by decide, by decide,
+    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
+    ⟨hS, bufIns_vaultLive wInsMetas, by decide +kernel, by decide, by decide, by decide,
     bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
     bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
     by
@@ -798,11 +800,7 @@ theorem withdrawInsuranceBooksAndAuthNV_proved : WithdrawInsuranceBooksAndAuthNV
     by rw [hvAmt, hVaultEq, hAmtRead],
     by rw [hdstAmt, hDestEq, hAmtRead],
     hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
-    ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
-    hS, by decide, by decide, by decide, hOk, hTail⟩⟩
+    hTail⟩
 
 theorem withdrawInsuranceRejectsUnauthorizedNV_proved : WithdrawInsuranceRejectsUnauthorizedNV := by
   have S := op9_localSetup []
@@ -894,9 +892,11 @@ theorem withdrawBufferBooksAndAuthNV_proved : WithdrawBufferBooksAndAuthNV := by
   have hAmtRead : byteArrayReadU64 (withdrawBufferIx 40_000) 1 = 40_000 := by decide +kernel
   have hTail := op25_iff_and_t22_nv hS hOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
     abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    hS, bufIns_vaultLive wBufMetas, by decide +kernel, by decide, by decide, by decide,
+    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
+    ⟨hS, bufIns_vaultLive wBufMetas, by decide +kernel, by decide, by decide, by decide,
     bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
     bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
     by
@@ -911,11 +911,7 @@ theorem withdrawBufferBooksAndAuthNV_proved : WithdrawBufferBooksAndAuthNV := by
     by rw [hvAmt, hVaultEq, hAmtRead],
     by rw [hdstAmt, hDestEq, hAmtRead],
     hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
-    ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
-    hS, by decide, by decide, by decide, hOk, hTail⟩⟩
+    hTail⟩
 
 theorem withdrawBufferRejectsUnauthorizedNV_proved : WithdrawBufferRejectsUnauthorizedNV := by
   have S := op25_localSetup []
@@ -954,9 +950,11 @@ theorem claimRewardBooksAndAuthNV_proved : ClaimRewardBooksAndAuthNV := by
     rfl
   have hTail := op21_iff_and_t22_nv hS hOk
   simp only [Bool.false_eq_true, ↓reduceIte] at hdRead hmRead hvAmt hdstAmt
-  exact ⟨⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+  exact ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
     abiVaultKey, bufInsDexAcct, bufInsMktAcct, openVaultAcct, openUserTokAcct, d', m', v', dst'', 40_000,
-    hS, bufIns_vaultLive cRewMetas, by decide +kernel, by decide, by decide, by decide,
+    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
+    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
+    ⟨hS, bufIns_vaultLive cRewMetas, by decide +kernel, by decide, by decide, by decide,
     bufIns_lookups.1, bufIns_lookups.2.1, bufIns_lookups.2.2.1, bufIns_lookups.2.2.2.1,
     bufIns_data_props.solvent, hOk, hdFound, hmFound, hvFound, hdstFound,
     by
@@ -971,11 +969,7 @@ theorem claimRewardBooksAndAuthNV_proved : ClaimRewardBooksAndAuthNV := by
     by rw [hvAmt, hClaimEq, hVaultEq],
     by rw [hdstAmt, hClaimEq, hDestEq],
     hSolKeep (hDexEq.symm ▸ bufIns_data_props.solvent)⟩,
-    ⟨bufInsChain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, 40_000,
-    bufIns2022Chain, abiVaultPid, abiDexKey, abiWMktKey, abiWOwnerKey, abiWDestKey, abiWMintKey,
-    abiVaultKey, openVault2022Acct, openUserAta170Acct, 40_000, Nat.le_refl 7, Nat.le_refl 7,
-    hS, by decide, by decide, by decide, hOk, hTail⟩⟩
+    hTail⟩
 
 theorem claimRewardRejectsUnauthorizedNV_proved : ClaimRewardRejectsUnauthorizedNV := by
   have S := op21_localSetup []
