@@ -67,13 +67,17 @@ def DepositCpiTransfer (post : SvmState) (percProg : Pubkey) (amount : UInt64) :
 
 /-! ### Story S03.b: `WithdrawVaultSpotEquityCap` (Ops 3 & 9) -/
 
-/-- **Story S03.b (`WithdrawVaultSpotEquityCap`):** Under ANY CPI handler `cpiH`, every passing
-    Op 3 (`WithdrawVault`) or Op 9 (`SettleMaturedWithdrawVault`) on REAL
-    `Percolator.PercolatorVault.dispatch` burns `0 < burn ≤ r0.shares ≤ v0.totalShares`
-    (committed in `v1.totalShares = v0.totalShares - burn`) and emits an observable Core
-    `WithdrawCollateral` CPI payout `pay` bounded by pro-rata pre-state spot equity:
-    `pay ≤ ⌊burn · spotEquity / v0.totalShares⌋` (and `pay ≤ spotEquity`), with
-    `spotEquity < 2 ^ 64` read directly from `vaultPfl`'s `PortfolioHeader` bytes. -/
+/-- **Story S03.b (`WithdrawVaultSpotEquityCap`):** Under `LocalTxSetup c ms sg ix pid` and ANY
+    CPI handler `cpiH : VerifyCpiHandler`, every passing Op 3 (`WithdrawVault`) or Op 9
+    (`SettleMaturedWithdrawVault`) on REAL `Percolator.PercolatorVault.dispatch` enforces
+    `0 < burn ≤ r0.shares ≤ v0.totalShares` and `spotEquity < 2 ^ 64` (read directly from
+    `vaultPfl`'s pre-state `PortfolioHeader` bytes), emits an observable Core `WithdrawCollateral`
+    CPI request (`WithdrawCpiPayout`, or zero CPI when `pay = 0`) whose **requested CPI amount**
+    `pay` satisfies `pay ≤ ⌊burn · spotEquity / v0.totalShares⌋` and `pay ≤ spotEquity`, and
+    commits `v1.totalShares = v0.totalShares - burn` whenever `(c.acctOrEmpty vault.key).lamports ≠ 0`.
+    Scope boundary: bounds the requested CPI payout against pre-state spot equity under arbitrary
+    `cpiH` (post-CPI portfolio equity updates and actual SPL token movements are proved under linked
+    `coreSplCpiHandler` in `Percolator/Vault/CrossAudit.lean`). -/
 def WithdrawVaultSpotEquityCap : Prop :=
   ∀ c pid ms sg ix cpiH post,
     LocalTxSetup c ms sg ix pid →
@@ -99,19 +103,27 @@ def WithdrawVaultSpotEquityCap : Prop :=
 
 /-! ### Story S03.a: `VaultSpotNoDilution` (`dispatch_spot_no_dilution`, Ops 2, 3, 9) -/
 
-/-- **Story S03.a (`VaultSpotNoDilution` — `dispatch_spot_no_dilution`):** Under ANY CPI handler
-    `cpiH`, REAL `Percolator.PercolatorVault.dispatch` preserves LP spot NAV per share across
-    every deposit, withdrawal, and matured-withdrawal settlement:
-    - **Op 2 (`DepositVault`, `v0.totalShares > 0`):** emits a `DepositCollateral(deposit)` CPI,
-      mints `0 < minted = v1.totalShares - v0.totalShares` with `v0.totalShares + minted < 2 ^ 64`,
+/-- **Story S03.a (`VaultSpotNoDilution` — `dispatch_spot_no_dilution`):** Under
+    `LocalTxSetup c ms sg ix pid` and ANY CPI handler `cpiH : VerifyCpiHandler`, REAL
+    `Percolator.PercolatorVault.dispatch` preserves LP spot NAV per share against pre-state
+    portfolio spot equity (`spotEquityOf`) across Op 2, Op 3, and Op 9:
+    - **Op 2 (`DepositVault`, `v0.totalShares > 0`):** emits a `DepositCollateral(deposit)` CPI
+      request (`0 < deposit`) and, whenever `(c.acctOrEmpty vault.key).lamports ≠ 0`, commits
+      `0 < minted = v1.totalShares - v0.totalShares` with `v0.totalShares + minted < 2 ^ 64`,
       `0 < spotEquity`, `spotEquity + deposit < 2 ^ 64`, `minted ≤ ⌊deposit · S / spotEquity⌋`,
       and `spotEquity · (S + minted) ≤ (spotEquity + deposit) · S`.
-    - **Ops 3 & 9 (`WithdrawVault` / `SettleMaturedWithdrawVault`):** burns `0 < burn ≤ S`
-      (`v1.totalShares = v0.totalShares - burn`), emits payout `pay ≤ ⌊burn · spotEquity / S⌋`
-      (`pay ≤ spotEquity`), and satisfies `spotEquity · (S - burn) ≤ (spotEquity - pay) · S`. -/
+    - **Ops 3 & 9 (`WithdrawVault` / `SettleMaturedWithdrawVault`):** enforces `0 < burn ≤ S`,
+      emits a Core `WithdrawCollateral` CPI request `pay ≤ ⌊burn · spotEquity / S⌋`
+      (`pay ≤ spotEquity`) satisfying `spotEquity · (S - burn) ≤ (spotEquity - pay) · S`, and
+      commits `v1.totalShares = v0.totalShares - burn` whenever
+      `(c.acctOrEmpty vault.key).lamports ≠ 0`.
+    Scope boundary: bounds the requested CPI amounts (`DepositCpiTransfer` / `WithdrawCpiPayout`)
+    against pre-state spot equity under arbitrary `cpiH` (post-CPI portfolio equity updates and
+    actual SPL token movements are proved under linked `coreSplCpiHandler` in
+    `Percolator/Vault/CrossAudit.lean`). -/
 def VaultSpotNoDilution : Prop :=
   (∀ c pid ms sg ix cpiH post,
-    LocalTxSetup c ms sg ix pid → VaultLive c ms →
+    LocalTxSetup c ms sg ix pid →
     0 < ix.size → byteArrayRead ix 0 = 2 →
     vaultDispatchWith c pid ms sg ix cpiH = .ok () post →
     ∃ vault receipt depositor depTok dex vaultPfl mint dexVault tokProg percProg rest,
@@ -124,7 +136,7 @@ def VaultSpotNoDilution : Prop :=
       let spotEquity := spotEquityOf (c.acctOrEmpty vaultPfl.key).data
       0 < deposit ∧
       DepositCpiTransfer post percProg.key deposit ∧
-      (0 < v0.totalShares →
+      (0 < v0.totalShares → (c.acctOrEmpty vault.key).lamports ≠ 0 →
         let minted := v1.totalShares - v0.totalShares
         0 < spotEquity ∧
         spotEquity + deposit.toNat < 2 ^ 64 ∧
@@ -135,7 +147,7 @@ def VaultSpotNoDilution : Prop :=
         spotEquity * (v0.totalShares.toNat + minted.toNat) ≤
           (spotEquity + deposit.toNat) * v0.totalShares.toNat)) ∧
   (∀ c pid ms sg ix cpiH post,
-    LocalTxSetup c ms sg ix pid → VaultLive c ms →
+    LocalTxSetup c ms sg ix pid →
     0 < ix.size →
     (byteArrayRead ix 0 = 3 ∨ byteArrayRead ix 0 = 9) →
     vaultDispatchWith c pid ms sg ix cpiH = .ok () post →
@@ -151,7 +163,7 @@ def VaultSpotNoDilution : Prop :=
       let spotEquity := spotEquityOf (c.acctOrEmpty vaultPfl.key).data
       WithdrawCpiPayout post percProg.key pay ∧
       0 < burn ∧ burn ≤ v0.totalShares ∧
-      v1.totalShares = v0.totalShares - burn ∧
+      ((c.acctOrEmpty vault.key).lamports ≠ 0 → v1.totalShares = v0.totalShares - burn) ∧
       pay.toNat ≤ burn.toNat * spotEquity / v0.totalShares.toNat ∧
       pay.toNat ≤ spotEquity ∧
       spotEquity * (v0.totalShares.toNat - burn.toNat) ≤
@@ -189,9 +201,10 @@ def WithdrawVaultSpotEquityCapNV : Prop :=
     pay9.toNat ≤ r9.pendingWithdrawShares.toNat * eq9 / v9.totalShares.toNat
 
 /-- Paired concrete witness for `VaultSpotNoDilution` (`S03.a`): exhibits a passing positive
-    Op 2 (`DepositVault`, `0 < v0.totalShares`, `0 < minted`) AND a passing positive Op 3 / Op 9
-    withdraw/settle (`0 < burn`, `0 < pay`) on REAL `Percolator.PercolatorVault.dispatch`
-    verifying exact spot NAV non-dilution in both directions. -/
+    Op 2 (`DepositVault`, `0 < v0.totalShares`, `0 < minted`) AND a passing positive Op 3
+    (`WithdrawVault`, `0 < burn`, `0 < pay`) on REAL `Percolator.PercolatorVault.dispatch`
+    with live vault accounts (`lamports ≠ 0`) verifying exact spot NAV non-dilution in both
+    directions. -/
 def VaultSpotNoDilutionNV : Prop :=
   ∃ cDep cW pid vault receipt owner tok dex pfl auth mint dexVault tokProg corePid
       deposit burn cpiH postDep postW pay,
@@ -208,7 +221,7 @@ def VaultSpotNoDilutionNV : Prop :=
     let cW' := runVaultWith cW pid msW [owner] ixW cpiH
     let vW1 := readVault (cW'.acctOrEmpty vault).data
     let eqW := spotEquityOf (cW.acctOrEmpty pfl).data
-    LocalTxSetup cDep msDep [owner] ixDep pid ∧ VaultLive cDep msDep ∧
+    LocalTxSetup cDep msDep [owner] ixDep pid ∧ (cDep.acctOrEmpty vault).lamports ≠ 0 ∧
     0 < ixDep.size ∧ byteArrayRead ixDep 0 = 2 ∧
     vaultDispatchWith cDep pid msDep [owner] ixDep cpiH = .ok () postDep ∧
     DepositCpiTransfer postDep corePid deposit ∧
@@ -217,7 +230,7 @@ def VaultSpotNoDilutionNV : Prop :=
     minted.toNat ≤ deposit.toNat * vDep0.totalShares.toNat / eqDep ∧
     eqDep * (vDep0.totalShares.toNat + minted.toNat) ≤
       (eqDep + deposit.toNat) * vDep0.totalShares.toNat ∧
-    LocalTxSetup cW msW [owner] ixW pid ∧ VaultLive cW msW ∧
+    LocalTxSetup cW msW [owner] ixW pid ∧ (cW.acctOrEmpty vault).lamports ≠ 0 ∧
     0 < ixW.size ∧ byteArrayRead ixW 0 = 3 ∧
     vaultDispatchWith cW pid msW [owner] ixW cpiH = .ok () postW ∧
     WithdrawCpiPayout postW corePid pay ∧

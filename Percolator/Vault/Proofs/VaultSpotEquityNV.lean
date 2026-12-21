@@ -22,23 +22,6 @@ open Percolator.Vault.Proofs.Witness248
 
 /-! ### 1. Generic Bool-Decision Helpers for Concrete Fixtures -/
 
-private theorem vaultLive_of_all (c : Chain) (ms : List TxAccMeta)
-    (h : (ms.all fun m =>
-      if m.isWritable then
-        match c.accts m.key with
-        | none => true
-        | some a => decide (a.lamports ≠ 0)
-      else true) = true) :
-    VaultLive c ms := by
-  intro k hWr a ha
-  unfold metaIsWritable at hWr
-  rw [List.any_eq_true] at hWr
-  obtain ⟨m, hm, hEq⟩ := hWr
-  simp only [Bool.and_eq_true, beq_iff_eq] at hEq
-  have hM := List.all_eq_true.mp h m hm
-  rw [hEq.2, ite_eq_left rfl, hEq.1, ha] at hM
-  exact of_decide_eq_true hM
-
 private def stepOkWithCpi (st : SvmStep Unit) : Bool :=
   match st with
   | .ok () p => !p.cpiTrace.isEmpty
@@ -96,11 +79,11 @@ private theorem witOp2_setup :
     LocalTxSetup depositHappyChain depTestMetas [pvOwnerKey] (depositVaultIx 200_000) pvPid :=
   ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
-private theorem witW_live : VaultLive (settleMaturedChain 42) flatWMetas :=
-  vaultLive_of_all _ _ (by decide +kernel)
+private theorem witW_lamNz : ((settleMaturedChain 42).acctOrEmpty pvVaultKey).lamports ≠ 0 := by
+  decide +kernel
 
-private theorem witDep_live : VaultLive depositHappyChain depTestMetas :=
-  vaultLive_of_all _ _ (by decide +kernel)
+private theorem witDep_lamNz : (depositHappyChain.acctOrEmpty pvVaultKey).lamports ≠ 0 := by
+  decide +kernel
 
 /-! ### 3. Story S03 Paired Non-Vacuity Witnesses & Master Bundle -/
 
@@ -145,12 +128,12 @@ theorem vaultSpotNoDilutionNV_proved : VaultSpotNoDilutionNV := by
   obtain ⟨postW, hOkW, hTrW⟩ := witOp3_ok
   obtain ⟨vD, rD, oD, dtD, dxD, pfD, miD, dvD, tpD, ppD, rsD, hMsD, hDepPos, hDepCpi, hDepDil⟩ :=
     vaultSpotNoDilution_proved.1 depositHappyChain pvPid depTestMetas [pvOwnerKey]
-      (depositVaultIx 200_000) acceptMatcherCpi postDep witOp2_setup witDep_live
+      (depositVaultIx 200_000) acceptMatcherCpi postDep witOp2_setup
       (by decide) (by decide) hOkDep
   obtain ⟨vW, rW, oW, dtW, dxW, pfW, auW, miW, dvW, tpW, ppW, rsW, pay, hMsW,
-    hCpiW, hBurnW, _, hV1W, hCapW, _, hDilW⟩ :=
+    hCpiW, hBurnW, _, hV1WFn, hCapW, _, hDilW⟩ :=
     vaultSpotNoDilution_proved.2 (settleMaturedChain 42) pvPid flatWMetas [pvOwnerKey]
-      (withdrawVaultIx 100_000) acceptMatcherCpi postW witOp3_setup witW_live
+      (withdrawVaultIx 100_000) acceptMatcherCpi postW witOp3_setup
       (by decide) (Or.inl (by decide)) hOkW
   simp only [depTestMetas, depositVaultMetas, List.map_nil, List.append_nil, List.cons.injEq] at hMsD
   simp only [flatWMetas, withdrawVaultMetas, List.map_nil, List.append_nil, List.cons.injEq] at hMsW
@@ -163,8 +146,9 @@ theorem vaultSpotNoDilutionNV_proved : VaultSpotNoDilutionNV := by
   have hTotPosD : 0 < (readVault (depositHappyChain.acctOrEmpty pvVaultKey).data).totalShares := by
     decide +kernel
   have hKey (k : Pubkey) (w : Bool) : (TxAccMeta.mk k w).key = k := rfl
-  simp -zeta -proj -beta -iota -decide only [hKey] at hDepPos hDepCpi hDepDil hCpiW hBurnW hV1W hCapW hDilW
-  obtain ⟨_, _, hMintPos, _, hV1D, hMintCap, hDilD⟩ := hDepDil hTotPosD
+  simp -zeta -proj -beta -iota -decide only [hKey] at hDepPos hDepCpi hDepDil hCpiW hBurnW hV1WFn hCapW hDilW
+  obtain ⟨_, _, hMintPos, _, hV1D, hMintCap, hDilD⟩ := hDepDil hTotPosD witDep_lamNz
+  have hV1W := hV1WFn witW_lamNz
   rw [hArgD] at hDepPos hDepCpi hMintCap hDilD
   rw [ite_eq_left hTagW, hArgW] at hBurnW hV1W hCapW hDilW
   have hDepMs : depTestMetas =
@@ -174,17 +158,15 @@ theorem vaultSpotNoDilutionNV_proved : VaultSpotNoDilutionNV := by
       withdrawVaultMetas pvVaultKey pvRecKey pvOwnerKey pvDestTokKey pvDexKey pvPflKey
         pvAuthKey pvMintKey pvDexVaultKey splTokenProgId pvPercKey := rfl
   have hSD := witOp2_setup
-  have hLD := witDep_live
   have hSW := witOp3_setup
-  have hLW := witW_live
-  rw [hDepMs] at hSD hLD hOkDep hMintPos hV1D hMintCap hDilD
-  rw [hWMs] at hSW hLW hOkW hV1W
+  rw [hDepMs] at hSD hOkDep hMintPos hV1D hMintCap hDilD
+  rw [hWMs] at hSW hOkW hV1W
   refine ⟨depositHappyChain, settleMaturedChain 42, pvPid, pvVaultKey, pvRecKey, pvOwnerKey,
     pvDestTokKey, pvDexKey, pvPflKey, pvAuthKey, pvMintKey, pvDexVaultKey, splTokenProgId,
     pvPercKey, 200_000, 100_000, acceptMatcherCpi, postDep, postW, pay, ?_⟩
-  refine ⟨hSD, hLD, by decide, hTagD, hOkDep, hDepCpi, hDepPos, hTotPosD,
+  refine ⟨hSD, witDep_lamNz, by decide, hTagD, hOkDep, hDepCpi, hDepPos, hTotPosD,
     hMintPos, hV1D, hMintCap, hDilD,
-    hSW, hLW, by decide, hTagW, hOkW, hCpiW, hBurnW, pay_pos_of_cpi hCpiW hTrW,
+    hSW, witW_lamNz, by decide, hTagW, hOkW, hCpiW, hBurnW, pay_pos_of_cpi hCpiW hTrW,
     hV1W, hCapW, hDilW⟩
 
 /-- Master Story S03 bundle (`WithdrawVaultSpotEquityCap`, `VaultSpotNoDilution`,

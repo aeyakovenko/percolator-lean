@@ -21,17 +21,6 @@ open Percolator.Verify Percolator.Verify.PromiseVaultWithdrawStack
 
 /-! ### 1. Op 2 (`DepositVault`) Reusable Helpers -/
 
-private theorem vaultLive_lamports_ne_zero {c : Chain} {ms : List TxAccMeta}
-    (hLive : VaultLive c ms) {k : Pubkey} (hWr : metaIsWritable ms k = true)
-    (hDataPos : 0 < (c.acctOrEmpty k).data.size) :
-    (c.acctOrEmpty k).lamports ≠ 0 := by
-  cases hA : c.accts k with
-  | none =>
-    simp [Chain.acctOrEmpty, hA] at hDataPos
-  | some a =>
-    simp only [Chain.acctOrEmpty, hA]
-    exact hLive k hWr a hA
-
 private theorem pubkeyCopy_writeBox {dst src : Ptr} {s t : SvmState}
     (hFit : dst.toNat + 32 < 2 ^ 64)
     (hRun : LeanSVM.pubkeyCopy dst src s = .ok () t) :
@@ -353,7 +342,7 @@ private theorem handleDeposit_peel_prefix {c : Chain} {pid : Pubkey} {ms : List 
 
 theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {cpiH : VerifyCpiHandler} {post : SvmState}
-    (S : LocalTxSetup c ms sg ix pid) (hLive : VaultLive c ms)
+    (S : LocalTxSetup c ms sg ix pid)
     (hIx : 0 < ix.size) (hTag : byteArrayRead ix 0 = 2)
     (hOk : vaultDispatchWith c pid ms sg ix cpiH = .ok () post) :
     ∃ vault receipt depositor depTok dex vaultPfl mint dexVault tokProg percProg rest,
@@ -366,7 +355,7 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
       let spotEquity := spotEquityOf (c.acctOrEmpty vaultPfl.key).data
       0 < deposit ∧
       DepositCpiTransfer post percProg.key deposit ∧
-      (0 < v0.totalShares →
+      (0 < v0.totalShares → (c.acctOrEmpty vault.key).lamports ≠ 0 →
         let minted := v1.totalShares - v0.totalShares
         0 < spotEquity ∧
         spotEquity + deposit.toNat < 2 ^ 64 ∧
@@ -824,13 +813,11 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
       rw [bR0.sp, hSpEq] at hSpLoClk hSpHiClk
       omega)
     hTrANil hPrAEq hHdrA hKeyA hCpi
-  -- Commit `v1.totalShares = newTotSh`
-  have hLamNz : (c.acctOrEmpty vault.key).lamports ≠ 0 :=
-    vaultLive_lamports_ne_zero hLive (by simp [metaIsWritable, hWrV]) (by
-      rw [hVSzNat]
-      decide)
-  have hV1Tot : (readVault ((runVaultWith c pid ms' sg ix cpiH).acctOrEmpty vault.key).data).totalShares =
-      newTotSh := by
+  -- Commit `v1.totalShares = newTotSh` whenever pre-state vault has nonzero lamports
+  have hV1Tot : (c.acctOrEmpty vault.key).lamports ≠ 0 →
+      (readVault ((runVaultWith c pid ms' sg ix cpiH).acctOrEmpty vault.key).data).totalShares =
+        newTotSh := by
+    intro hLamNz
     rw [hV0DL] at hB0
     have h72 : ABI.accLamportsOffset.toNat = 72 := rfl
     have h80 : ABI.accDataLenOffset.toNat = 80 := rfl
@@ -931,11 +918,12 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
     exact commit_slot0_totalShares S cpiH (by simp) hOk hWrV hLamNz
       (hLamEq.trans (sPre_lamports_eq S (by simp))) hDLEq hTotEq
   refine ⟨vault, receipt, depositor, depTok, dex, vaultPfl, mint, dexVault, tokProg, percProg,
-    rest, rfl, hDepPos, hDepCpi, fun hTotPos => ?_⟩
+    rest, rfl, hDepPos, hDepCpi, fun hTotPos hLamNz => ?_⟩
+  have hV1 := hV1Tot hLamNz
   obtain ⟨hSpotPos, hMPos, hTotFit, hNewTotEq, hMEq⟩ := hMintSpec hTotPos
   have hMintedEq : (readVault ((runVaultWith c pid ms' sg ix cpiH).acctOrEmpty vault.key).data).totalShares -
       (readVault (c.acctOrEmpty vault.key).data).totalShares = mintSh := by
-    rw [hV1Tot, hNewTotEq]
+    rw [hV1, hNewTotEq]
     apply UInt64.toNat_inj.mp
     have hAddN := u64_add_toNat_noWrap hTotFit
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hAddN]
@@ -943,7 +931,7 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
   rw [hNavEqCap, hCapEqSpot] at hNavPlusDepFit
   dsimp only
   rw [hMintedEq]
-  exact ⟨hSpotPos, hNavPlusDepFit, hMPos, hTotFit, hV1Tot.trans hNewTotEq, Nat.le_of_eq hMEq,
+  exact ⟨hSpotPos, hNavPlusDepFit, hMPos, hTotFit, hV1.trans hNewTotEq, Nat.le_of_eq hMEq,
     deposit_no_dilution_nat (Nat.le_of_eq hMEq)⟩
 
 /-! ### 3. Combined Half 2 (`S03.a`) Master Theorem (`VaultSpotNoDilution`) -/
@@ -953,46 +941,19 @@ theorem depositVault_spotNoDilution {c : Chain} {pid : Pubkey} {ms : List TxAccM
     (`DepositVault`, when `totalShares > 0`), Op 3 (`WithdrawVault`), and Op 9
     (`SettleMaturedWithdrawVault`). -/
 theorem vaultSpotNoDilution_proved : VaultSpotNoDilution := by
-  refine ⟨fun c pid ms sg ix cpiH post S hLive hIx hTag hOk =>
-    depositVault_spotNoDilution S hLive hIx hTag hOk,
-    fun c pid ms sg ix cpiH post S hLive hIx hTag hOk => ?_⟩
+  refine ⟨fun c pid ms sg ix cpiH post S hIx hTag hOk =>
+    depositVault_spotNoDilution S hIx hTag hOk,
+    fun c pid ms sg ix cpiH post S hIx hTag hOk => ?_⟩
   obtain ⟨v, r, o, dt, dx, pf, au, mi, dv, tp, pp, rs, pay, hMs, hPay, hBP, hBR, hRV,
     hFit, hCap, hLe, hCom⟩ := withdrawVaultSpotEquityCap_proved c pid ms sg ix cpiH post S hIx hTag hOk
   subst hMs
-  have hVDataPos : 0 < (c.acctOrEmpty v.key).data.size ∧ v.isWritable = true := by
-    cases hTag with
-    | inl h3 =>
-      have hS := withdrawVaultSafetyAndExitGate_proved c pid _ sg ix cpiH post S hIx h3 hOk
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hEq, _, _, hWrV, _, _, _, _, _, hMag, _⟩ := hS
-      cases hEq
-      have hN : (c.acctOrEmpty v.key).data.size ≠ 0 := fun hZ => by
-        have h0 : (c.acctOrEmpty v.key).data = ByteArray.empty :=
-          ByteArray.ext (Array.eq_empty_of_size_eq_zero hZ)
-        rw [h0] at hMag
-        exact absurd hMag (by decide)
-      exact ⟨by omega, hWrV⟩
-    | inr h9 =>
-      have hS := settleMaturedWithdrawGuard_proved c pid _ sg ix cpiH post S hIx h9 hOk
-      obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, hEq, hChk⟩ := hS
-      cases hEq
-      have hWrV := hChk.1
-      have hVSz := hChk.2.2.2.2.2.1
-      have hMax := S.sizes v (by simp)
-      have hMaxN : MAX_PERMITTED_DATA_LENGTH < 2 ^ 64 := by decide
-      have hEqN := congrArg UInt64.toNat hVSz
-      change (c.acctOrEmpty v.key).data.size % 2 ^ 64 = PvOff.size.toNat at hEqN
-      rw [Nat.mod_eq_of_lt (by omega)] at hEqN
-      have hPvN : PvOff.size.toNat = 304 := rfl
-      exact ⟨by omega, hWrV⟩
-  have hLamNz : (c.acctOrEmpty v.key).lamports ≠ 0 :=
-    vaultLive_lamports_ne_zero hLive (by simp [metaIsWritable, hVDataPos.2]) hVDataPos.1
   have hBurnLeTot : (if byteArrayRead ix 0 = 3 then byteArrayReadU64 ix 1
       else (readReceipt (c.acctOrEmpty r.key).data).pendingWithdrawShares) ≤
       (readVault (c.acctOrEmpty v.key).data).totalShares :=
     UInt64.le_iff_toNat_le.mpr
       (Nat.le_trans (UInt64.le_iff_toNat_le.mp hBR) (UInt64.le_iff_toNat_le.mp hRV))
   exact ⟨v, r, o, dt, dx, pf, au, mi, dv, tp, pp, rs, pay, rfl, hPay, hBP, hBurnLeTot,
-    hCom hLamNz, hCap, hLe, withdraw_no_dilution_nat (UInt64.le_iff_toNat_le.mp hBurnLeTot) hCap⟩
+    hCom, hCap, hLe, withdraw_no_dilution_nat (UInt64.le_iff_toNat_le.mp hBurnLeTot) hCap⟩
 
 end Percolator.Vault.Proofs.SpotNoDilution
 
