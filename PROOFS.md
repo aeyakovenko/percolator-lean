@@ -224,24 +224,24 @@ successful run of the named Lean handler and derives guards and effects.
 
 | Op | Handler | Backward spec |
 |---:|---|---|
-| 0 | `handleInitDex` | [`handleInitDex_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2711) |
-| 2 | `handleCreateMarket` | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2821) |
-| 4 | `handleUpdateOracle` | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2177), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) |
-| 5 | `handleInitPortfolio` | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L809) |
+| 0 | `handleInitDex` | [`handleInitDex_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2975) |
+| 2 | `handleCreateMarket` | [`handleCreateMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L3061) |
+| 4 | `handleUpdateOracle` | [`handleUpdateOracle_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2416), [`core_op4_oracle_auth_and_clamp`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L218) |
+| 5 | `handleInitPortfolio` | [`handleInitPortfolio_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L790) |
 | 6 | `handleDepositCollateral` | [`handleDepositCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1523) |
 | 7 | `handleWithdrawCollateral` | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1823) |
 | 8 | `handleDepositInsurance` | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1393) |
 | 9 | `handleWithdrawInsurance` | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1397) |
-| 10 | `handleRefreshLeg` | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L618) |
+| 10 | `handleRefreshLeg` | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L632) |
 | 11 | `handleTrade` | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L184) |
 | 12 | `handleLiquidate` | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L509) |
-| 13 | `handleClearDeadLeg` | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L719) |
-| 14 | `handleStartWindDown` | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L450) |
-| 16 | `handleResolveMarket` | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1997) |
+| 13 | `handleClearDeadLeg` | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L732) |
+| 14 | `handleStartWindDown` | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L431) |
+| 16 | `handleResolveMarket` | [`handleResolveMarket_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1978) |
 | 17 | `handleClaimResolved` | [`handleClaimResolved_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L569) |
-| 19 | `handleCloseAccount` | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2507) |
+| 19 | `handleCloseAccount` | [`handleCloseAccount_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L2746) |
 | 21 | `handleClaimReward` | [`handleClaimReward_complete`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1416) |
-| 22 | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1077) |
+| 22 | `handleSetPortfolioMatcher` | [`handleSetPortfolioMatcher_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L1058) |
 | 23 | `handleTradeWithMatcher` | [`handleTradeWithMatcher_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L937), [`handleTradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L997) |
 | 24 | `handleDepositBuffer` | [`handleDepositBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1404) |
 | 25 | `handleWithdrawBuffer` | [`handleWithdrawBuffer_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1413) |
@@ -343,13 +343,13 @@ under their own explicit premises. Those premises include the per-handler hypoth
 | RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L153), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L760), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L49), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L290) |
 | GovernanceModule | [`gov_lock_credits_exact_amount`](Percolator/Verify/AbstractGovernanceSpecs.lean#L869), [`gov_castVote_no_double_vote_and_locks_past_end`](Percolator/Verify/AbstractGovernanceSpecs.lean#L734), [`gov_unlock_owner_only_and_disjoint_from_voting`](Percolator/Verify/AbstractGovernanceSpecs.lean#L775), [`gov_no_mint_authority_or_treasury`](Percolator/Verify/AbstractGovernanceSpecs.lean#L1114) |
 | IncentivesModule | [`incentives_claimEpoch_strictly_bounded`](Percolator/Verify/AbstractIncentivesSpecs.lean#L157), [`incentives_only_cpi_is_capped_mint`](Percolator/Verify/AbstractIncentivesSpecs.lean#L789), [`incentives_target_indexed_global_issuance`](Percolator/Verify/AbstractIncentivesSpecs.lean#L1363), [`incentives_applyGov_rejects_vetoed`](Percolator/Verify/AbstractIncentivesSpecs.lean#L1072) |
-| OracleAdapter | [`oracleAdapter_crank_respects_pin_and_auth`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L84), [`oracleAdapter_init_pins_feed_and_market`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L164) |
+| OracleAdapter | [`oracleAdapter_crank_respects_pin_and_auth`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L361), [`oracleAdapter_init_pins_feed_and_market`](Percolator/Verify/TypedOracleAdapterSpecs.lean#L441) |
 | EwmaOracle | [`ewmaOracle_crank_price_clamp_and_horizon`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L215), [`ewmaOracle_terminal_monotonic`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L297) |
 | Matcher | [`matcher_init_pins_authorities`](Percolator/Verify/TypedMatcherSpecs.lean#L63), [`matcher_match_return_header_and_bounds`](Percolator/Verify/TypedMatcherSpecs.lean#L262) |
 | LimitMatcher | [`limitMatcher_place_requires_owner_signer`](Percolator/Verify/AbstractCompanionSuite.lean#L39), [`limitMatcher_trigger_price_sound`](Percolator/Verify/AbstractCompanionSuite.lean#L101), [`limitMatcher_oco_cancel_clears_slot`](Percolator/Verify/TypedEwmaAndOcoSpecs.lean#L32) |
 | OracleAmmMatcher | [`quoteBody_risk_and_header`](Percolator/Verify/TypedOracleAmmSpecs.lean#L96), [`ammImEntryCap`](Percolator/Verify/TypedOracleAmmSpecs.lean#L84), [`oracleAmm_nonReducing_clamp_exact`](Percolator/Verify/AbstractCompanionSuite.lean#L398) |
-| Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L23), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L29), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L695), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1264) |
-| Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L2835), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L2861), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L932), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L946) |
+| Core matcher interface | [`matcherHeader_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L23), [`matcherLeg_valid`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L29), [`matcherCpi_single_preserves`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L709), [`dispatch_tradeWithMatcher_auth_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L1264) |
+| Token-2022 | [`handleInitDex_rejects_accounting_extensions`](Percolator/Verify/AbstractSimpleSpecs.lean#L3075), [`handleInitDex_accepts_kyc_extension`](Percolator/Verify/AbstractSimpleSpecs.lean#L3101), [`tokenTransferChecked_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L932), [`tokenTransferCheckedSigned_token2022_commit`](Percolator/Verify/AbstractToken2022VaultCpi.lean#L946) |
 
 **Scope notes on these specs** (carried over from before the reduction; the theorems are unchanged):
 
@@ -927,18 +927,18 @@ instruction bytes, the meta list and the signer policy. Each conclusion is an `E
 records of the **committed** chain.
 
 **[`PromiseCoreCranksFwd`](Percolator/Verify/PromiseCoreCranksFwd.lean)**, on the shared account prefix
-[`CrankWire`](Percolator/Verify/PromiseCoreCranksFwd.lean#L84) (DEX, market and portfolio writable, owners, sizes,
+[`CrankWire`](Percolator/Verify/PromiseCoreCranksFwd.lean#L87) (DEX, market and portfolio writable, owners, sizes,
 magics, DEX links, and leg slot `i` the first active slot of the market):
 
 | Opcode | Theorem | Scope | Not proved |
 |---|---|---|---|
-| 10 `RefreshLeg` | [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L488) | A settled leg (`posPnl = 0`, `entryK` at the side index when open) of an active or wind-down market. The header margins are re-derived and a releasable flat leg is zeroed | The two-byte instruction (explicit flag `0`, bankrupt probe `2`). Only the one-byte form is proved |
-| 13 `ClearDeadLeg` | [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) | A settled open leg whose side has **zero open interest**, in an active or wind-down market. The leg's whole lock returns to capital and the slot is zeroed | The zero-`legCloseCap` branch with open interest left, a wind-down side with open interest left, an unsettled leg |
-| 17 `ClaimResolved` | [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L553) | A flat winner (`posPnl > 0`) of a resolved market under [`ClaimFits`](Percolator/Verify/PromiseCoreCranksFwd.lean#L538): the payout is funded and fits, and **strictly `posPnl < totalPosPnl`**. `capital` gains exactly `resolvedPayout` | The claim with `posPnl = totalPosPnl`, which runs the dust sweep |
+| 10 `RefreshLeg` | [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L578) | A settled leg (`posPnl = 0`, `entryK` at the side index when open) of an active or wind-down market. The header margins are re-derived and a releasable flat leg is zeroed | The two-byte instruction (explicit flag `0`, bankrupt probe `2`). Only the one-byte form is proved |
+| 13 `ClearDeadLeg` | [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L508) | A settled open leg whose side has **zero open interest**, in an active or wind-down market. The leg's whole lock returns to capital and the slot is zeroed | The zero-`legCloseCap` branch with open interest left, a wind-down side with open interest left, an unsettled leg |
+| 17 `ClaimResolved` | [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L642) | A flat winner (`posPnl > 0`) of a resolved market under [`ClaimFits`](Percolator/Verify/PromiseCoreCranksFwd.lean#L627): the payout is funded and fits, and **strictly `posPnl < totalPosPnl`**. `capital` gains exactly `resolvedPayout` | The claim with `posPnl = totalPosPnl`, which runs the dust sweep |
 
-[`refresh_witness`](Percolator/Verify/PromiseCoreCranksFwd.lean#L677),
-[`clear_witness`](Percolator/Verify/PromiseCoreCranksFwd.lean#L685) and
-[`claim_witness`](Percolator/Verify/PromiseCoreCranksFwd.lean#L694) instantiate all premises on concrete chains.
+[`refresh_witness`](Percolator/Verify/PromiseCoreCranksFwd.lean#L813),
+[`clear_witness`](Percolator/Verify/PromiseCoreCranksFwd.lean#L821) and
+[`claim_witness`](Percolator/Verify/PromiseCoreCranksFwd.lean#L830) instantiate all premises on concrete chains.
 
 **[`PromiseCoreFlatWithdrawFwd`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean).**
 [`op7_flat_withdraw_exists`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L603): under
@@ -969,8 +969,8 @@ for the 21-opcode field frames (§6.4) and `HandlerRel` for `MktInsStepLaw` and 
 |---|---|---|---|
 | `simple` | 0, 2, 4, 5, 14, 16, 19, 22 | [`nonVault_handlerBoth`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1144) | [`PromiseCoreWaveHandlersSimple`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean) |
 | `vault` | 6, 7, 8, 9, 21, 24, 25 | [`vaultOpsKept`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean#L403) | [`PromiseCoreWaveHandlersVault`](Percolator/Verify/PromiseCoreWaveHandlersVault.lean) |
-| `trade` | 10, 17 | [`refreshLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L748), [`claimResolved_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1198) | [`PromiseCoreWaveHandlersTrade`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean) |
-| `trade` | 13 | [`clearDeadLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1384) | same |
+| `trade` | 10, 17 | [`refreshLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L751), [`claimResolved_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1256) | [`PromiseCoreWaveHandlersTrade`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean) |
+| `trade` | 13 | [`clearDeadLeg_both`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L1541) | same |
 | `trade` | 11 (`Trade`, modes 0 to 4) | [`trade_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L930) | [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) |
 | `trade` | 23 (`TradeWithMatcher`) | [`tradeWithMatcher_both`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean#L994) | [`PromiseCoreWaveHandlersTradeMatcher`](Percolator/Verify/PromiseCoreWaveHandlersTradeMatcher.lean) |
 | `trade` | 12 (`Liquidate`, mode 0 with zero fee and mode 1 with zero or positive fee, SPL Token v1 or Token-2022) | [`liquidate_both`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1114) | [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) on [`PromiseCoreWaveHandlersLiqFee`](Percolator/Verify/PromiseCoreWaveHandlersLiqFee.lean) |
@@ -984,10 +984,10 @@ How the pieces fit:
   with `MktsRel` inside `StepBoth` / `HandlerBoth`) and the foreign-account frame
   [`core_dispatch_foreign_kept`](Percolator/Verify/PromiseCoreWaveHandlers.lean#L426).
 - [`PromiseCoreWaveHandlersTrade`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean) has the three-account commit
-  lift [`dmpStep`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L440), the dex and market clause
-  [`DM`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L154) (carrying `keptOf`, `InsRel`, `BufRel` and DEX
+  lift [`dmpStep`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L443), the dex and market clause
+  [`DM`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L157) (carrying `keptOf`, `InsRel`, `BufRel` and DEX
   bucket changes) and the shared ledger tail
-  [`commit_quad_tail`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L200).
+  [`commit_quad_tail`](Percolator/Verify/PromiseCoreWaveHandlersTrade.lean#L203).
 - [`PromiseCoreWaveHandlersTradeCore`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean) defines the trade
   relation [`TR`](Percolator/Verify/PromiseCoreWaveHandlersTradeCore.lean#L69) (dex and market clauses, each portfolio
   keeps its header identity and carries `totalLockedMm = Σ legLock`), proves that `tradeCore` in modes 0 to 3 and
@@ -1253,10 +1253,10 @@ Scope notes that the bundles themselves state:
   derives the exact saturating subtraction from the final quote. The theorem starts at a successful
   `tryFillOrderSlot` with a valid book, 24 bytes of stack, quote ending before the orders and a
   distinct active linked slot on the offer’s market. A covering fill clears both links.
-- **Core funding.** [`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1037)
+- **Core funding.** [`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1046)
   reads price, sign and magnitude at instruction offsets 1, 9 and 10. The nonempty-market bound is
   `distance + magnitude ≤ floor(oldPrice × effectiveBps / 10000)`. The independent
-  [`fundingLimit`](Percolator/Verify/AbstractSimpleSpecs.lean#L2045)
+  [`fundingLimit`](Percolator/Verify/AbstractSimpleSpecs.lean#L2178)
   uses the packed rate and elapsed slots capped at ten eight-hour windows. The proof permits
   a flat market to reset only with zero funding. Neither bound establishes feed accuracy.
 - Witness: [`gov_exit_witness`](Percolator/Verify/PromiseGovernanceAndIncentives.lean#L113) contains the exact hypotheses of `gov_vote_then_full_exit`

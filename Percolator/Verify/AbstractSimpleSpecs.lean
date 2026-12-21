@@ -30,26 +30,6 @@ theorem clock {s t : SvmState} {slot : UInt64} (hLo : 41 ≤ s.stackSp.toNat) (h
     slot = s.slot ∧ MemStackOr s t (fun _ => False) ∧ t.stackSp = s.stackSp - 40 :=
   have ⟨rfl, _, hSp, hOut, _⟩ := DoStep.do_getSlot_ok hLo hHi ((AbstractVaultSpecs.kernel_getClock_iff ..).mp h)
   ⟨rfl, fun x hx => hOut x (fun h => hx (Or.inl h)), hSp⟩
-theorem freshChecked (b : TxSlotBundle c m sg ix p k) {i : Fin k} (nd : b.nonDup i = true) {hCpi : VerifyCpiHandler}
-    {size : UInt64} (min4 : 4 ≤ size.toNat) {err : UInt64} {t : SvmState} (h : (AccountView.requireWritable
-    (b.slotPtr i.val) >>= fun _ => checkOwned (b.slotPtr i.val) b.progIdPtr size >>= fun _ => checkUninitErr
-    (b.slotPtr i.val) err) (b.sPreCpi hCpi) = .ok () t) : t = b.sPreCpi hCpi ∧ metaIsWritable m (b.key i) = true ∧
-    ∃ a, c.accts (b.key i) = some a ∧ a.owner = p ∧ a.data.size = size.toNat ∧ byteArrayReadU32 a.data 0 = 0 ∧
-      SpanValid (b.dataPtr i.val) size := by
-  obtain ⟨writable, h⟩ := bind_checkWritable_ok h
-  obtain ⟨⟨owner, len⟩, h⟩ := bind_checkOwned_ok h
-  obtain rfl := pureM_checkUninitErr _ _ _ _ _ h
-  obtain ⟨a, ha, ho, hs, hm, hv⟩ := b.unpack_owned_magic_slot_of_agree (s := b.sPreCpi hCpi) nd min4 (fun _ _ => rfl)
-    (owner.trans b.lift_progId) len (bind_checkUninitErr_ok (f := fun _ => pure ()) (r := ()) ((bind_ok_iff ..).mpr
-      ⟨(), _, h, rfl⟩)).1
-  exact ⟨rfl, (ConstructiveChainAuto.slotFacts b i.isLt nd).writable.mp writable, a, ha, ho, hs, hm, hv⟩
-theorem fresh (b : TxSlotBundle c m sg ix p k) {i : Fin k} (nd : b.nonDup i = true) {size : UInt64}
-    (minSize : 4 ≤ size.toNat) {t : SvmState}
-    (h : (simplePrivate% checkFreshAccount) (b.slotPtr i.val) b.progIdPtr size b.sPre = .ok () t) :
-    t = b.sPre ∧ metaIsWritable m (b.key i) = true ∧
-      ∃ a, c.accts (b.key i) = some a ∧ a.owner = p ∧ a.data.size = size.toNat ∧ SpanValid (b.dataPtr i.val) size :=
-  have ⟨same, writable, a, ha, own, sz, _, valid⟩ := freshChecked (hCpi := defaultCpiHandler) b nd minSize h
-  ⟨same, writable, a, ha, own, sz, valid⟩
 theorem via {α β : Type} {act : SolanaM α} {f : α → SolanaM β} {s t : SvmState} {r : β} {P : α → SvmState → Prop}
     (run : (act >>= f) s = .ok r t) (spec : ∀ {v u}, act s = .ok v u → P v u) : ∃ v u, P v u ∧ f v u = .ok r t :=
   let ⟨v, u, ok, next⟩ := (bind_ok_iff ..).mp run

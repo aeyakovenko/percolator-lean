@@ -41,7 +41,7 @@ witnesses, executable real-entrypoint `Abi/` `#guard` tests, and a human-readabl
 
 | Program / Group | Audit Guide | `Audit/` Surface | `#128` DSL Status | Highlights & Tracked Follow-Ups |
 |---|---|---|---|---|
-| **Core (`percolator.so`)** | [`Percolator/Core/AUDIT.md`](Percolator/Core/AUDIT.md) | [`Core/Audit/`](Percolator/Core/Audit/) (`1,438L`, `Audit/Impl = 0.51x`, `46/46` promises) | **16 / 21 live ops** (Ops 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 19, 21, 22, 23, 24, 25) | All 21 live ops + C13/C14 ledgers in `AllPromises` + `#core_audit_check` (`Percolator/Core/Check.lean`); Op 12 freshness/healthy-reject/SPL flow follow-up tracked in `#259` |
+| **Core (`percolator.so`)** | [`Percolator/Core/AUDIT.md`](Percolator/Core/AUDIT.md) | [`Core/Audit/`](Percolator/Core/Audit/) (`1,637L`, `Audit/Impl = 0.51x`, `46/46` promises) | **21 / 21 live ops** (ALL Core ops: `0, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 22, 23, 24, 25`) | All 21 live ops + C13/C14 ledgers in `AllPromises` + `#core_audit_check` (`Percolator/Core/Check.lean`); Op 12 freshness/healthy-reject/SPL flow follow-up tracked in `#259` |
 | **PercolatorVault** | [`Percolator/Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | [`Vault/Audit/`](Percolator/Vault/Audit/) | Real `dispatch` + `Abi/` | Vault deposit/withdraw/exit promises & `#248` linked Core+SPL witnesses (`#253` ∀ delayed-exit settle follow-up) |
 | **InsuranceModule** | [`Percolator/Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | [`Insurance/Audit/`](Percolator/Insurance/Audit/) | Ops 3, 4, 5 on `#128` DSL | Pool deposit/withdraw/delayed-exit/cancel/close promises + Core CPI checks |
 | **RewardModule** | [`Percolator/Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | [`Reward/Audit/`](Percolator/Reward/Audit/) | Real `dispatch` + `Abi/` | All 5 ops (10 promises + 10 `*NV`, `#254` bidder exit follow-up) |
@@ -204,7 +204,7 @@ bounded updates can still cause large cumulative trading losses.
 [Core authority and price clamp](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) ·
 [Adapter pin](Percolator/Verify/TypedOracleAdapterSpecs.lean#L84) ·
 [Frozen limits (Model)](Percolator/Verify/PromiseCoreConservation.lean#L208).
-[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1037)
+[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1046)
 bounds the funding magnitude encoded in a successful Core update using the previous market configuration.
 
 ### 6. EWMA/terminal oracle — `ewma_oracle.so`
@@ -376,7 +376,7 @@ opening-spread, fee and margin-formula theorems are not in this stack.
 newer slot, by at most `mark · eff / 10000` on a nonempty market. Consecutive slots halve the limit above one
 basis point. Price movement and funding share that budget. The absolute funding amount also obeys the
 eight-hour cap prorated over at most ten windows. Empty markets may reset the price with zero funding.
-[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1037) ·
+[`core_dispatch_funding_cap`](Percolator/Verify/PromiseCoreWaveHandlersSimple.lean#L1046) ·
 [Oracle authority and clamp](Percolator/Verify/TypedOracleAdapterSpecs.lean#L28) ·
 [Conditional funding rounding bound (Arithmetic)](Percolator/Verify/AbstractCensorshipBounds.lean#L276)
 
@@ -428,8 +428,8 @@ successful `StartWindDown` required an active market with a stale oracle and no 
 shown to succeed ([Start (forward)](Percolator/Verify/RefineWindDown.lean#L73) ·
 [Resolve (forward)](Percolator/Verify/PromiseCoreWindDownFwd.lean#L271)). `ClearDeadLeg` on a side with zero open
 interest and `ClaimResolved` with `posPnl < totalPosPnl` succeed as single transactions too
-([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) ·
-[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L553)). **No constructive compiled
+([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L508) ·
+[`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L642)). **No constructive compiled
 wind-down sequence is proved.** [Permissionless progress](Percolator/Verify/PromiseCoreOutageWindDown.lean#L159) ·
 [Bounded exit game](Percolator/Verify/PromiseCoreOutageWindDown.lean#L173) ·
 [Resolved with open legs is excluded](Percolator/Verify/PromiseCoreOutageWindDown.lean#L184) ·
@@ -649,9 +649,9 @@ Thirty-one `Promise*` files hold statements about compiled handlers that were ad
   [`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L83) ·
   [`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L458) ·
   [`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L53) ·
-  [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L488) ·
-  [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L387) ·
-  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L553)
+  [`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L578) ·
+  [`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L508) ·
+  [`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L642)
 - **Core flat withdrawal** *(Compiled, forward; `#200` G3)*. `WithdrawCollateral` from a portfolio with no active leg,
   on classic SPL Token, succeeds on compiled `Core.dispatch` over any chain: `capital`, `totalCapital` and
   `vaultBalance` drop by the amount and the vault token account pays exactly that amount. A portfolio with an active leg
@@ -825,7 +825,7 @@ strong as the Layer 0 statement it carries:
 
 | Target | ELF | Bytes | Leaf | Operation-level theorems (conditional on the artifact) |
 |---|---|---:|---|---|
-| `Core` | `percolator.so` | `122,544` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | dispatch refinement, dead-opcode and empty-ix rejection, commit, and invariant preservation (`certified_core_chain_step_preserves_globalInv`, `certified_core_trace_*`) with no `WaveHandlers` premise (`core_wave_handlers` is supplied internally) |
+| `Core` | `percolator.so` | `128,640` | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) | dispatch refinement, dead-opcode and empty-ix rejection, commit, and invariant preservation (`certified_core_chain_step_preserves_globalInv`, `certified_core_trace_*`) with no `WaveHandlers` premise (`core_wave_handlers` is supplied internally) |
 | `PercolatorVault` | `percolator_vault.so` | `72,992` | [`TypedCertifiedPercolatorVault`](Percolator/Verify/TypedCertifiedPercolatorVault.lean) | `deposit_sound`, `withdraw_sound` |
 | `InsuranceModule` | `insurance_module.so` | `28,672` | [`TypedCertifiedInsuranceModule`](Percolator/Verify/TypedCertifiedInsuranceModule.lean) | `withdraw_sound`, `requestWithdraw_sound` |
 | `RewardModule` | `reward_module.so` | `38,720` | [`TypedCertifiedRewardModule`](Percolator/Verify/TypedCertifiedRewardModule.lean) | `init_sound`, `startEpoch_sound`, `submitBid_sound`, `claimQuote_sound` |

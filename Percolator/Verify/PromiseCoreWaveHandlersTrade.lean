@@ -1053,7 +1053,7 @@ private theorem claimResolved_both_and_dex (w : TypedWorld) {ch metas signers ix
     b.lift_disj_data (by decide) (nd 0) (nd 2) (acctFit b hd sd) (acctFit b hp sp),
     b.lift_disj_data (by decide) (nd 1) (nd 2) (acctFit b hm sm) (acctFit b hp sp)⟩
   have I : DmpInfo w ch metas signers ix b hCpi :=
-    ⟨⟨d, hd, od, sd, md⟩, ⟨m, hm, om, sm, mm⟩, ⟨p, hp, op, sp, mp⟩, nd, wrAll, ⟨pf,
+    ⟨ctx.funded, ⟨d, hd, od, sd, md⟩, ⟨m, hm, om, sm, mm⟩, ⟨p, hp, op, sp, mp⟩, nd, wrAll, ⟨pf,
       fun x _ => congrFun (b.sPreCpi_mem hCpi) x, fun {i x} hi hx => by
         have leg (hL : inSpan (legPtrAt (b.dataPtr 2) i) Leg.size x) : b.inDirtyDataSlots [0, 1, 2] x :=
           slotDirty b (nd 2) (by decide) (acctFit b hp sp)

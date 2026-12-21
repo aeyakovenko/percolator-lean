@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.Cash
 import Percolator.Core.Proofs.WithdrawNV
 import Percolator.Verify.PromiseCoreFlatWithdrawFwd
 import Percolator.Verify.PromiseCoreWindDownFwd
+import Percolator.Verify.InitDexDslSpec
 
 /-!
 # Percolator.Core.Proofs.LedgerNVHelpers
@@ -229,18 +230,36 @@ theorem initDex_nv_extras {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     have hR := readPubkey_eq_of_mem_agree (s1 := t) (s2 := S.slots.sPre)
       (p := S.slots.slotPtr 1 + ABI.accOwnerOffset) (by omega) fun x hx => hMem1 x (Or.inl hx)
     exact hR.trans hInfo1.2.2.2.2.1
-  -- (B) Peel `handleInitDex` once to extract exact `ix[1..3]` + `splIsNative = 0`
+  -- (B) Peel `handleInitDex` once via `InitDexDslSpec` to extract exact `ix[1..3]` + `splIsNative = 0`
+  rw [Percolator.Verify.InitDexDslSpec.handleInitDex_eq] at hRun
   obtain ⟨⟨_, _, _, _, _, _, _, _⟩, unpack, run⟩ :=
     bind_pureM_ok (PureM.bind (PureM.parseStrict6 _ _) fun _ => PureM.pure _) hRun
   obtain ⟨_, b, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := Lifecycle.InitDexAccs.unpack_sound hB unpack
   have nd := b.allNonDup
-  obtain ⟨_, run⟩ := bind_checkSigner_ok (bind_require_ok run).2
-  obtain ⟨_, run⟩ := bind_checkWritable_ok run
-  obtain ⟨⟨⟩, _, ⟨rfl, _, old, hOld, _, size, _, hv⟩, run⟩ :=
-    via (bind_require_ok run).2 (freshChecked b.tx (nd 0) (by decide))
-  obtain ⟨⟨⟩, _, ⟨hTokId, rfl⟩, run⟩ := via run (kernel_checkToken_iff ..).mp
-  obtain ⟨⟨⟩, _, ⟨hSysId, rfl⟩, run⟩ := via run (checkSystemProgWithErr_ok_iff _ PErr.invalidSysProg _ _).mp
-  svm_peel_body run
+  obtain ⟨_, sChk, hChk, run⟩ := (bind_ok_iff ..).mp run
+  obtain ⟨hSChk, _, _, hOwnD, hSzD, hMagD, _, _, _, hTokId, hSysId, _⟩ :=
+    Percolator.Verify.InitDexDslSpec.initDexCheck_spec _ _ _ _ _ _ _ _ _ _ hChk
+  rw [hSChk] at run
+  have hOwnP0 : readPubkey b.tx.sPre b.tx.progIdPtr = pid := b.tx.lift_progId
+  have hMagD0 : b.tx.sPre.readU32 (b.tx.dataPtr 0) = 0 := by
+    change (serializeTx c ms sg ix pid).readU32 (AccountView.dataPtr (b.tx.slotPtr 0)) = 0
+    rw [u64_add_0] at hMagD
+    exact hMagD
+  obtain ⟨old, hOld, _, size, _, hv⟩ :=
+    b.tx.unpack_owned_magic_slot_of_agree (nd 0) (by decide : 4 ≤ Dex.size.toNat) (fun _ _ => rfl)
+      (hOwnD.trans hOwnP0) hSzD hMagD0
+  obtain ⟨_, sB1, hLB1, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU8, rawLoadU8, SvmStep.ok.injEq] at hLB1
+  rw [← hLB1.1, ← hLB1.2] at run
+  obtain ⟨_, sB2, hLB2, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU8, rawLoadU8, SvmStep.ok.injEq] at hLB2
+  rw [← hLB2.1, ← hLB2.2] at run
+  obtain ⟨_, sB3, hLB3, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU8, rawLoadU8, SvmStep.ok.injEq] at hLB3
+  rw [← hLB3.1, ← hLB3.2] at run
+  obtain ⟨_, sRent, hLRent, run⟩ := (bind_ok_iff ..).mp run
+  simp only [loadU64, rawLoadU64, SvmStep.ok.injEq] at hLRent
+  rw [← hLRent.1, ← hLRent.2] at run
   have hB1 : b.tx.sPre.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 1) = byteArrayRead ix 1 :=
     TxBuilderAuto.readIxByte b.tx 1 (by omega)
   have hB2 : b.tx.sPre.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 2) = byteArrayRead ix 2 :=
@@ -351,9 +370,7 @@ theorem initDex_nv_extras {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     simp only [inSpanNat, inSpan, UInt64.reduceToNat, own3, data3] at hx ⊢
     omega))
   have fit := acctFit b.tx hOld size
-  obtain ⟨readback, tail⟩ := genesisRecord hv (b.tx.keyPtr_spanValid (nd 2)) (b.tx.keyPtr_spanValid (nd 3))
-    (dataKeyDisj b.tx (by decide : (2 : Fin 6) ≠ 0) (nd 0) (nd 2) fit)
-    (dataKeyDisj b.tx (by decide : (3 : Fin 6) ≠ 0) (nd 0) (nd 3) fit) run
+  obtain ⟨readback, tail⟩ := Percolator.Verify.InitDexDslSpec.initDexWrite_spec _ _ _ _ _ _ _ _ _ _ hv run
   have hMintKey : readPubkey sGen (AccountView.keyPtr (b.tx.slotPtr 2)) = b.tx.key 2 :=
     keyAt W4 2 (by decide)
   have hKey3Sub := slot_subspan (b := b.tx) (off := ABI.accKeyOffset) (w := 32) (nd 3)
@@ -366,15 +383,67 @@ theorem initDex_nv_extras {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
         change inSpan (AccountView.keyPtr (b.tx.slotPtr 3)) 32 x at hK
         simp only [inSpan, k3, own3, UInt64.reduceToNat] at hK hv3
         omega).trans (b.tx.lift_read_keyPtr (i := 3) (nd 3))
-  have hB1' : (b.tx.sPreCpi defaultCpiHandler).readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 1) = byteArrayRead ix 1 := hB1
-  have hB2' : (b.tx.sPreCpi defaultCpiHandler).readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 2) = byteArrayRead ix 2 := hB2
-  have hB3' : (b.tx.sPreCpi defaultCpiHandler).readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 3) = byteArrayRead ix 3 := hB3
+  have hIxUnch : ∀ k : UInt64, k.toNat < ix.size →
+      sGen.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + k) =
+        b.tx.sPre.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + k) := fun k hk => by
+    have hBound : ACC_MEM_LO.toNat + 8 + totalAccsBytes b.tx.specs + 8 + ix.size + 32 < 2 ^ 64 := b.tx.hB.2.2
+    have hAfter : (afterAccsPtr ACC_MEM_LO b.tx.specs).toNat = ACC_MEM_LO.toNat + 8 + totalAccsBytes b.tx.specs :=
+      b.tx.validInput.accPtr_toNat (Nat.le_refl b.tx.specs.length)
+    have h8 : (8 : UInt64).toNat = 8 := rfl
+    have hPtr : (TxBuilderAuto.ixSlice b.tx).ptr.toNat = ACC_MEM_LO.toNat + 8 + totalAccsBytes b.tx.specs + 8 := by
+      change (afterAccsPtr ACC_MEM_LO b.tx.specs + 8).toNat = _
+      rw [u64_add_toNat_noWrap (by omega), hAfter, h8]
+    have hIxP : ((TxBuilderAuto.ixSlice b.tx).ptr + k).toNat =
+        (TxBuilderAuto.ixSlice b.tx).ptr.toNat + k.toNat := u64_add_toNat_noWrap (by omega)
+    have hL : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+    have hSlotEnd : ∀ (j : Fin 6), b.tx.nonDup j = true →
+        (b.tx.slotPtr j.val).toNat + 88 + ABI.maxPermittedDataIncrease.toNat ≤
+          ACC_MEM_LO.toNat + 8 + totalAccsBytes b.tx.specs := fun j hnd => by
+      have hj : j.val < b.tx.specs.length := Nat.lt_of_lt_of_le j.isLt (by
+        simpa [TxSlotBundle.specs, txAccSpecs_length] using b.tx.hLen)
+      have hPJ := b.tx.validInput.accPtr_toNat (Nat.le_of_lt hj)
+      have hTot := accOffsetNat_add_stride_le_total hj
+      have hSp : b.tx.slotPtr j.val = accPtr ACC_MEM_LO b.tx.specs j.val := rfl
+      have hSlot := b.tx.validInput.slotsValid j.val hj
+      unfold ValidAccSlot at hSlot
+      have hNd' : (b.tx.specs[j.val]'hj).isDup = false := by
+        cases hD : (b.tx.specs[j.val]'hj).isDup
+        · rfl
+        · simp only [hD, ↓reduceIte] at hSlot
+          have hM := (b.tx.slot_info hnd).2.2.1
+          change (b.tx.sPre.readU8 (accPtr ACC_MEM_LO b.tx.specs j.val)) = ABI.nonDupMarker at hM
+          exact absurd hM (hSlot.1 ▸ hSlot.2)
+      simp only [hNd', Bool.false_eq_true, ↓reduceIte] at hSlot
+      have hStrideB := accStride_bounds (b.tx.specs[j.val]'hj).dataLen hSlot.2.2.2.2.2.2.2.2
+      have hStrideGe : 88 + ABI.maxPermittedDataIncrease.toNat ≤ (b.tx.specs[j.val]'hj).stride.toNat := by
+        simp only [SerializedAccSpec.stride, hNd', Bool.false_eq_true, ↓reduceIte, hPad]
+        omega
+      rw [hSp, hPJ]
+      omega
+    have hEnd1 : (b.tx.slotPtr 1).toNat + 88 + 10240 ≤ ACC_MEM_LO.toNat + 8 + totalAccsBytes b.tx.specs :=
+      hPad ▸ hSlotEnd ⟨1, by decide⟩ (nd 1)
+    have hEnd3 : (b.tx.slotPtr 3).toNat + 88 + 10240 ≤ ACC_MEM_LO.toNat + 8 + totalAccsBytes b.tx.specs :=
+      hPad ▸ hSlotEnd ⟨3, by decide⟩ (nd 3)
+    exact W4 ((TxBuilderAuto.ixSlice b.tx).ptr + k) fun hHit => by
+      have hLamOff : ABI.accLamportsOffset.toNat = 72 := rfl
+      have hLam1 : (b.tx.slotPtr 1 + ABI.accLamportsOffset).toNat = (b.tx.slotPtr 1).toNat + 72 :=
+        u64_add_toNat_noWrap (by omega)
+      rcases hHit with hSt | (h1 | h3)
+      · omega
+      · simp only [inSpan, hLam1, UInt64.reduceToNat] at h1
+        omega
+      · simp only [inSpan, own3, UInt64.reduceToNat] at h3
+        omega
+  have hB1' : sGen.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 1) = byteArrayRead ix 1 :=
+    (hIxUnch 1 (by change 1 < ix.size; omega)).trans hB1
+  have hB2' : sGen.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 2) = byteArrayRead ix 2 :=
+    (hIxUnch 2 (by change 2 < ix.size; omega)).trans hB2
+  have hB3' : sGen.readU8 ((TxBuilderAuto.ixSlice b.tx).ptr + 3) = byteArrayRead ix 3 :=
+    (hIxUnch 3 (by change 3 < ix.size; omega)).trans hB3
   dsimp only [TxBuilderAuto.ixSlice] at hB1' hB2' hB3'
   change Dex.read t (S.slots.dataPtr 0) = _ at readback
   dsimp only at readback
-  have hMintKey' : readPubkey sGen (AccountView.keyPtr (b.tx.slotPtr ↑(2 : Fin 6))) = b.tx.key 2 := hMintKey
-  have hVaultKey' : readPubkey sGen (AccountView.keyPtr (b.tx.slotPtr ↑(3 : Fin 6))) = b.tx.key 3 := hVaultKey
-  rw [hMintKey', hVaultKey', hB1', hB2', hB3'] at readback
+  rw [show Dex.zero = zeroDex by decide, hMintKey, hVaultKey, hB1', hB2', hB3'] at readback
   have hDexSp := slot_data_span (b := b.tx) (i := 0) (nd 0) (Nat.le_add_right_of_le fit)
   have hVSp := slot_subspan (b := b.tx) (i := 3) (off := ABI.accOwnerOffset) (w := 213) (nd 3)
     (by simp [slotSize, ABI.accOwnerOffset, hPad])

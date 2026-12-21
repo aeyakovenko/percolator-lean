@@ -108,10 +108,6 @@ theorem clearDeadLegClose_fwd {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
     refine bind_eq hAl rfl
   let isWd := st.toUInt64 == STATUS_WINDDOWN.toUInt64
   let r' := raw0 - L.rawBasis
-  have hSubR : (checkedSub64 raw0 L.rawBasis) s = .ok r' s := by
-    unfold checkedSub64
-    simp only [SolanaM.require, decide_eq_true hRawLe', ↓reduceIte, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure]
-    rfl
   have hDivEx : ∃ divV sDiv,
       (if (if !isWd then (raw0 != 0 && (0 : UInt64) < raw0)
            else ((0 : UInt64) != 0 && raw0 != 0 && L.rawBasis != raw0)) = true
@@ -166,9 +162,9 @@ theorem clearDeadLegClose_fwd {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
         PErr.nonzeroOi sDiv = .ok () sDiv := by
       simp [SolanaM.require, SolanaM.pure]
     refine bind_eq hReqNz ?_
-    have hSubR' : checkedSub64 raw0 L.rawBasis sDiv = .ok r' sDiv := by
+    have hSubR' : (checkedSub64 raw0 L.rawBasis) sDiv = .ok r' sDiv := by
       unfold checkedSub64
-      simp only [SolanaM.require, decide_eq_true hRawLe, ↓reduceIte, Bind.bind, SolanaM.bind,
+      simp only [SolanaM.require, decide_eq_true hRawLe', ↓reduceIte, Bind.bind, SolanaM.bind,
         Pure.pure, SolanaM.pure]
       rfl
     refine bind_eq hSubR' ?_

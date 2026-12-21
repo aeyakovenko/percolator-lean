@@ -242,7 +242,7 @@ def handleClearDeadLeg (input : Ptr) : SolanaM Unit := do
 def handleClaimResolved (input : Ptr) : SolanaM Unit := do
   let (dex, mkt, pfl, ix, progId) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
   unroll_branch
-    [Impl.claimPayoutHandler, Impl.claimCompute, Impl.dexSpec, Impl.marketSpec,
+    [Impl.claimPayoutHandler, Impl.claimCompute, Impl.adminDexSpec, Impl.marketSpec,
       Impl.portfolioSpec, Impl.matchLegAt, Impl.findLegIdx3,
       LeanSVM.Verify.DslLoop.findMapList, LeanSVM.Verify.DslLoop.queryFail,
       LeanSVM.Verify.Query.branch,
