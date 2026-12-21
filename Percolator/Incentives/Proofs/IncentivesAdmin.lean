@@ -308,14 +308,24 @@ private theorem applyGov_proposalId {input : Ptr} {s s' : SvmState}
       AccountView.nextCursor applied s = .ok target s ∧
       (ApplyGeometry cfg applied target →
         (AppliedProposal.read s' (AccountView.dataPtr applied)).proposalId =
-          (GovProposal.read s (AccountView.dataPtr prop)).proposalId) := by
+          (GovProposal.read s (AccountView.dataPtr prop)).proposalId ∧
+        ((GovProposal.read s (AccountView.dataPtr prop)).actionKind = 0 ∨
+          (GovProposal.read s (AccountView.dataPtr prop)).actionKind = 1 →
+          (IncentiveTarget.read s' (AccountView.dataPtr target)).pendingPropId =
+            (GovProposal.read s (AccountView.dataPtr prop)).proposalId)) := by
   run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
     promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
-  all_goals
-    exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
-      fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ => by svm_struct_update⟩
+  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
+      fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ =>
+        ⟨by svm_struct_update, fun _ => by svm_struct_update⟩⟩
+  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
+      fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ =>
+        ⟨by svm_struct_update, fun _ => by svm_struct_update⟩⟩
+  · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
+      fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ =>
+        ⟨by svm_struct_update, fun h01 => h01.elim (fun h0 => absurd h0 hc) (fun h1 => absurd h1 hc_1)⟩⟩
 
 private theorem applyGov_target_hdr {input : Ptr} {s s' : SvmState}
     (hLo : 249 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -332,14 +342,19 @@ private theorem applyGov_target_hdr {input : Ptr} {s s' : SvmState}
             (GovProposal.read s (AccountView.dataPtr prop)).newValue.toNat ≤ BPS_DEN.toNat) ∧
         ((GovProposal.read s (AccountView.dataPtr prop)).actionKind = 1 →
           s.readU64 (target + ABI.accDataLenOffset) = IncentiveTarget.size ∧
-          s.readU8 (target + ABI.accIsWritableOffset) ≠ 0)) := by
+          s.readU8 (target + ABI.accIsWritableOffset) ≠ 0) ∧
+        ((GovProposal.read s (AccountView.dataPtr prop)).actionKind = 2 →
+          WritesOnly s s'
+            [(AccountView.dataPtr cfg, IncentiveConfig.size),
+             (AccountView.dataPtr applied, AppliedProposal.size)])) := by
   run_unfolded +split h [handleApplyGovProposal, applyAddTarget, applySetWeight, applyDeadlineSlot,
     promotable, checkRec, checkSized, checkPdaKey]
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ hTHdr hDTH =>
-        ⟨fun _ => ?_, fun h1 => absurd (hc.symm.trans h1) (by decide)⟩⟩
+        ⟨fun _ => ?_, fun h1 => absurd (hc.symm.trans h1) (by decide),
+          fun h2 => absurd (hc.symm.trans h2) (by decide)⟩⟩
     have keptR : s₈.readU64 (v.2.1.dataPtr + IncentiveConfig.weightReserveOff) =
         (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
     have hDL : s₈.readU64 (target + ABI.accDataLenOffset) = s.readU64 (target + ABI.accDataLenOffset) := by
@@ -352,14 +367,16 @@ private theorem applyGov_target_hdr {input : Ptr} {s s' : SvmState}
     exact ⟨hDL.symm.trans hreq_21, hWr ▸ hreq_19, h1⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
       fun ⟨validCfg, validApplied, validTarget, _, _, _⟩ hTHdr hDTH =>
-        ⟨fun h0 => absurd h0 hc, fun _ => ?_⟩⟩
+        ⟨fun h0 => absurd h0 hc, fun _ => ?_, fun h2 => absurd (hc_1.symm.trans h2) (by decide)⟩⟩
     have hDL : s₇.readU64 (target + ABI.accDataLenOffset) = s.readU64 (target + ABI.accDataLenOffset) := by
       svm_struct_update
     have hWr : s₇.readU8 (target + ABI.accIsWritableOffset) = s.readU8 (target + ABI.accIsWritableOffset) := by
       svm_struct_update
     exact ⟨hDL.symm.trans hreq_19, hWr ▸ hreq_21⟩
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1, hcursor_2,
-      fun _ _ _ => ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1⟩⟩
+      fun ⟨validCfg, validApplied, _, _, _, _⟩ _ _ =>
+        ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1,
+          fun _ => by close_writes_only hframe⟩⟩
 
 theorem slot_target_rw_of_mem {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {s1 post : SvmState} {j : Nat}
@@ -908,7 +925,7 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       · exact Or.inr (Or.inl (hPropPre ▸ h1))
       · exact Or.inl (hPropPre ▸ h0)
       · exact Or.inr (Or.inr (hPropPre ▸ h2))
-    have hAppId := hAppIdFn hGeom
+    obtain ⟨hAppId, hTgtPidFn⟩ := hAppIdFn hGeom
     have hTHdr : SpanValid (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3) 88 := by
       have hIT := serializeTx_slot_info c ms sg ix pid S.bounds (j := 3) (by simp [ms])
         (nonDup_of_local S (j := 3) (by simp [ms]))
@@ -928,7 +945,7 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       rcases slot_disjoint_ne S (i := 2) (j := 3) (by simp [ms]) (by simp [ms]) (by decide) with hlt | hgt
       · exact Or.inl (by omega)
       · exact Or.inr (by omega)
-    obtain ⟨hTgt0, hTgt1⟩ := hTgtHdrFn hGeom hTHdr hDTH
+    obtain ⟨hTgt0, hTgt1, hTgt2⟩ := hTgtHdrFn hGeom hTHdr hDTH
     have hActNe0 : (currentEpoch (serializeTx c ms sg ix pid) (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0) +
         (cfgOf c cfg.key).activationDelayEpochs != 0) = true := by
       simp only [bne_iff_ne, ne_eq]
@@ -983,7 +1000,9 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
         have hAddNoOv : (cfgOf c cfg.key).weightReserve.toNat + (propOf c prop.key).newValue.toNat < 2 ^ 64 := by
           omega
         rw [hTgtPost]
-        refine ⟨hAW, hPW, by rw [hPA, hActToNat], by rw [hEq], hBnd, ?_, ?_⟩
+        have hTgtPid := hTgtPidFn (Or.inl (hPropPre ▸ hk0))
+        rw [hPropPre] at hTgtPid
+        refine ⟨hAW, hPW, by rw [hPA, hActToNat], hTgtPid, by rw [hEq], hBnd, ?_, ?_⟩
         · rw [hEq, hBnd]
           exact MathAuto.toNat_add_eq hAddNoOv
         · rw [hEq, MathAuto.toNat_add_eq hAddNoOv]
@@ -1035,7 +1054,9 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
           rw [← hOld]
           exact hOldLe
         rw [hTgtPost]
-        refine ⟨by rw [hAW, hCurU64], hPW, by rw [hPA, hActToNat], hOldLe', ?_, hLe⟩
+        have hTgtPid := hTgtPidFn (Or.inr (hPropPre ▸ hk1))
+        rw [hPropPre] at hTgtPid
+        refine ⟨by rw [hAW, hCurU64], hPW, by rw [hPA, hActToNat], hTgtPid, hOldLe', ?_, hLe⟩
         rw [hResEq, hOld, hNew, hBnd]
         unfold tgtBound at hOldLe' ⊢
         omega
@@ -1046,7 +1067,33 @@ theorem op4_applyGovProposal_proved : Op4ApplyGovProposal := by
       · exact absurd ((hPropPre ▸ h1).symm.trans hk2) (by decide)
       · exact absurd ((hPropPre ▸ h0).symm.trans hk2) (by decide)
       · rw [hCfgPre, hPropPre] at hEq
-        refine ⟨by rw [hEq, hCurU64], by rw [hEq], by rw [hEq, hActToNat], by rw [hEq], by rw [hEq]⟩
+        have hWO2 := hTgt2 (hPropPre ▸ hk2)
+        have hMem2 := mem_eq_of_data_writesOnly S hWO2
+          (DirtyKeys := fun k => k = cfg.key ∨ k = applied.key)
+          (fun w hw => by
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+            rcases hw with rfl | rfl
+            · refine ⟨0, by simp [ms], Or.inl rfl, rfl, ?_⟩
+              dsimp only
+              exact le_size_add_pad (by decide)
+            · refine ⟨2, by simp [ms], Or.inr rfl, rfl, ?_⟩
+              dsimp only
+              exact le_size_add_pad (by decide))
+        have hTgtNe : ¬ (target.key = cfg.key ∨ target.key = applied.key) := by
+          have hNd := S.keys
+          dsimp only [ms] at hNd
+          simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
+          rintro (hEq0 | hEq2)
+          · exact hNd.1.2.2.1 hEq0.symm
+          · exact hNd.2.2.1.1 hEq2.symm
+        have hTgtUnch : (commitTx c ms sg post).accts target.key = c.accts target.key :=
+          commitTx_frame_full (DirtyKeys := fun k => k = cfg.key ∨ k = applied.key)
+            S.bounds hLive hMem2.1 hTgtNe
+        have hBndEq : tgtBound (tgtOf (commitTx c ms sg post) target.key) = tgtBound (tgtOf c target.key) := by
+          unfold tgtOf Chain.acctOrEmpty
+          rw [hTgtUnch]
+        refine ⟨by rw [hEq, hCurU64], by rw [hEq], by rw [hEq, hActToNat], by rw [hEq],
+          by rw [hEq], hTgtUnch, hBndEq⟩
     · intro k hk1 hk2 hk3
       exact commitTx_frame_full (DirtyKeys := fun k => k = cfg.key ∨ k = applied.key ∨ k = target.key)
         S.bounds hLive hMem.1 (fun h => by

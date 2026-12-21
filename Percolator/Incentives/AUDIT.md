@@ -90,28 +90,32 @@ lake build --wfail \
    submitting transactions within the relevant slot windows.
 3. **Counterparty Risk:** `IncentivesModule` trusts pinned `govProgram`/`govRealm` proposal flags, per-target
    `receiptProgram` account fields (`shares`, `pendingShares`, `startSlot`, `reqSlot`), and the SPL `mint`. Even if
-   external governance schedules max weights or a receipt program inflates shares, `IncentivesModule` strictly enforces
-   `Σ tgtBound ≤ weightReserve ≤ 10_000`, `Σ cap ≤ budget ≤ terminalEpochMint`, and single-claim per checkpoint.
+   external governance schedules max weights or a receipt program inflates shares, `GlobalIssuanceCap` proves the
+   conditional bound `Σ tgtBound ≤ weightReserve ≤ 10_000 → Σ epochMintCap ≤ budget ≤ terminalEpochMint` (combined
+   with `Op 0` genesis `weightReserve = 0`, `Op 4`/`Op 8` per-step `weightReserve` and `tgtBound` preservation, and
+   non-target framing on all other ops), and `Op 3` enforces single-claim per checkpoint.
 
 ---
 
 ## Formally Verified Promises (`Audit/Incentives.lean`, `incentives_all_complete`)
 
-Every live opcode `0..8`, global cap, and unknown/empty opcodes is proved (backward `incOk →` + forward reject + `*NV`):
+Every live opcode `0..8` and unknown/empty opcode has a universal promise (backward `incOk →` + forward reject) paired
+with a concrete `*NV` witness, plus the pure universal `GlobalIssuanceCap` ledger theorem (whose step premises are
+exercised across the Op 0, 1, 3, 4, 8 `*NV` witnesses):
 
-| # | Op | Promise (+`*NV`) | Proved Guarantee Over Real `IncentivesModule.dispatch` |
-|---|---|---|---|
-| 1 | Op 0 | `Op0InitIncentives` | Backward: signer `cfg`, SPL mint/freeze, `weightReserve=0`, frame. Forward reject. |
-| 2 | Op 1 | `Op1InitEpochPool` | Backward: `w ≤ tgtBound`, exact `cap ≤ base`, `totalMinted=0`, frame. Fwd reject. |
-| 3 | Op 2 | `Op2SubmitReceipt` | Backward: exact `delta` on pool+chk, strict watermark & `0` resubmit. Fwd reject. |
-| 4 | Op 3 | `Op3ClaimEpoch` | Backward: exact payout, SPL supply+dest custody, frame. Forward `∀cpiH` reject. |
-| 5 | Op 4 | `Op4ApplyGovProposal` | Backward: exact `act=cur+delay`, `pending=newValue`, `weightReserve` conserved. |
-| 6 | Op 5 | `Op5AllocRecord` | `∀cpiH` System-only CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
-| 7 | Op 6 | `Op6CloseReceiptCheckpoint` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias reject. |
-| 8 | Op 7 | `Op7CloseAppliedProposal` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias reject. |
-| 9 | Op 8 | `Op8VetoPendingActivation` | Backward: zeroes pending, conserves `weightReserve`, frame. Forward reject. |
-| 10 | All | `GlobalIssuanceCap` | Pure ledger cap: `Σ tgtBound ≤ weightReserve ≤ 10_000 → Σ minted ≤ terminal`. |
-| 11 | `≥9,∅` | `UnknownOpcodeRejects` | Forward (`AgaveTxBounds`): empty `ix` or `op ≥ 9` always rejects unchanged. |
+| # | Op | Promise | NV | Proved Guarantee Over Real `IncentivesModule.dispatch` |
+|---|---|---|---|---|
+| 1 | Op 0 | `Op0InitIncentives` | `*NV` | Bwd: signer `cfg`, SPL mint/freeze, `weightReserve=0`, frame. Fwd reject. |
+| 2 | Op 1 | `Op1InitEpochPool` | `*NV` | Bwd: `w ≤ tgtBound`, exact `cap ≤ base`, `totalMinted=0`, frame. Fwd reject. |
+| 3 | Op 2 | `Op2SubmitReceipt` | `*NV` | Bwd: exact `delta` on pool+chk, strict watermark & `0` resubmit. Fwd reject. |
+| 4 | Op 3 | `Op3ClaimEpoch` | `*NV` | Bwd: exact payout, SPL supply+dest custody, frame. Fwd `∀cpiH` reject. |
+| 5 | Op 4 | `Op4ApplyGovProposal` | `*NV` | Bwd: `act=cur+delay`, `pending=newVal`, `propId`, reserve & `tgt`. |
+| 6 | Op 5 | `Op5AllocRecord` | `*NV` | `∀cpiH` System CPI + reject. `defaultCpiHandler`: signer, lamports, frame. |
+| 7 | Op 6 | `Op6CloseReceiptCheckpoint` | `*NV` | Bwd: drain+reap+frame. Fwd: unsigned/early + `AgaveTxBounds` alias. |
+| 8 | Op 7 | `Op7CloseAppliedProposal` | `*NV` | Bwd: drain+reap+frame. Fwd: early/mismatch + `AgaveTxBounds` alias. |
+| 9 | Op 8 | `Op8VetoPendingActivation` | `*NV` | Bwd: zeroes pending, conserves reserve & `tgt`, frame. Fwd reject. |
+| 10 | All | `GlobalIssuanceCap` | — | Conditional cap: `Σ tgtBound ≤ weightReserve ≤ 10_000 → Σ minted ≤ terminal`. |
+| 11 | `≥9,∅` | `UnknownOpcodeRejects` | `*NV` | Fwd (`AgaveTxBounds`): empty `ix` or `op ≥ 9` rejects unchanged. |
 
 ---
 

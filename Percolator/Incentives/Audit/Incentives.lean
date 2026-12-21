@@ -125,18 +125,20 @@ def Op4ApplyGovProposal : Prop :=
     (p0.actionKind = 0 ∨ p0.actionKind = 1 ∨ p0.actionKind = 2) ∧
     (p0.actionKind = 0 →
       t'.activeWeight = 0 ∧ t'.pendingWeight = p0.newValue ∧ t'.pendingActivateEpoch.toNat = act ∧
-      c'.targetCount = c0.targetCount + 1 ∧ tgtBound t' = p0.newValue.toNat ∧
-      c'.weightReserve.toNat = c0.weightReserve.toNat + tgtBound t' ∧ c'.weightReserve.toNat ≤ BPS_DEN.toNat) ∧
+      t'.pendingPropId = p0.proposalId ∧ c'.targetCount = c0.targetCount + 1 ∧
+      tgtBound t' = p0.newValue.toNat ∧ c'.weightReserve.toNat = c0.weightReserve.toNat + tgtBound t' ∧
+      c'.weightReserve.toNat ≤ BPS_DEN.toNat) ∧
     (p0.actionKind = 1 →
       t'.activeWeight = effValue t0.activeWeight t0.pendingWeight t0.pendingActivateEpoch (UInt64.ofNat cur) ∧
       t'.pendingWeight = p0.newValue ∧ t'.pendingActivateEpoch.toNat = act ∧
-      tgtBound t0 ≤ c0.weightReserve.toNat ∧
+      t'.pendingPropId = p0.proposalId ∧ tgtBound t0 ≤ c0.weightReserve.toNat ∧
       c'.weightReserve.toNat + tgtBound t0 = c0.weightReserve.toNat + tgtBound t' ∧
       c'.weightReserve.toNat ≤ BPS_DEN.toNat) ∧
     (p0.actionKind = 2 →
       c'.activeMintBps = effValue c0.activeMintBps c0.pendingMintBps c0.pendingMintActivateEpoch (UInt64.ofNat cur) ∧
       c'.pendingMintBps = p0.newValue ∧ c'.pendingMintActivateEpoch.toNat = act ∧
-      c'.pendingMintPropId = p0.proposalId ∧ c'.weightReserve = c0.weightReserve) ∧
+      c'.pendingMintPropId = p0.proposalId ∧ c'.weightReserve = c0.weightReserve ∧
+      (runInc c pid ms sg ix).accts target.key = c.accts target.key ∧ tgtBound t' = tgtBound t0) ∧
     (∀ k, k ≠ cfg.key → k ≠ applied.key → k ≠ target.key → (runInc c pid ms sg ix).accts k = c.accts k)) ∧
   (∀ c pid cfg prop applied target rest sg ix,
     let ms := cfg :: prop :: applied :: target :: rest
@@ -223,7 +225,8 @@ def Op8VetoPendingActivation : Prop :=
     (p0.actionKind = 2 ∨ p0.actionKind = 0 ∨ p0.actionKind = 1) ∧
     (p0.actionKind = 2 → cur < c0.pendingMintActivateEpoch.toNat ∧ c0.pendingMintPropId = p0.proposalId ∧
       c'.pendingMintBps = 0 ∧ c'.pendingMintActivateEpoch = 0 ∧ c'.pendingMintPropId = 0 ∧
-      c'.weightReserve = c0.weightReserve) ∧
+      c'.weightReserve = c0.weightReserve ∧
+      (runInc c pid ms sg ix).accts target.key = c.accts target.key ∧ tgtBound t' = tgtBound t0) ∧
     (p0.actionKind = 0 → cur < t0.pendingActivateEpoch.toNat ∧ t0.pendingPropId = p0.proposalId ∧
       t0.activeWeight = 0 ∧ 0 < c0.targetCount.toNat ∧ c'.targetCount = c0.targetCount - 1 ∧
       t'.magic = 0 ∧ t'.pendingWeight = 0 ∧ t'.pendingActivateEpoch = 0 ∧ t'.pendingPropId = 0 ∧

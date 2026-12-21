@@ -751,6 +751,9 @@ private theorem veto_extra {input : Ptr} {s s' : SvmState}
       s.readU64 (cfg + ABI.accDataLenOffset) = IncentiveConfig.size ∧
       s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧
       s.readU64 (origProp + ABI.accDataLenOffset) = GovProposal.size ∧
+      ((GovProposal.read s (AccountView.dataPtr origProp)).actionKind = 2 →
+        SpanValid (AccountView.dataPtr cfg) IncentiveConfig.size →
+        WritesOnly s s' [(AccountView.dataPtr cfg, IncentiveConfig.size)]) ∧
       ((GovProposal.read s (AccountView.dataPtr origProp)).actionKind ≠ 2 →
         s1.readU64 (target + ABI.accDataLenOffset) = IncentiveTarget.size ∧
         s1.readU8 (target + ABI.accIsWritableOffset) ≠ 0 ∧
@@ -767,9 +770,9 @@ private theorem veto_extra {input : Ptr} {s s' : SvmState}
   rotate_left 3
   cases h
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
-      hreq_2, hreq_4, hreq_6, fun hne => absurd hc hne⟩
+      hreq_2, hreq_4, hreq_6, fun _ validCfg => by close_writes_only hframe, fun hne => absurd hc hne⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
-      hreq_2, hreq_4, hreq_6, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
+      hreq_2, hreq_4, hreq_6, fun h2 _ => absurd h2 hc, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
     have hc2 : (IncentiveConfig.read s₂ (AccountView.dataPtr v.2.1)).weightReserve =
         (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
     have ht2 : IncentiveTarget.read s₂ (AccountView.dataPtr target) =
@@ -788,7 +791,7 @@ private theorem veto_extra {input : Ptr} {s s' : SvmState}
     rw [MathAuto.toNat_sub_eq hsub_1] at hadd
     exact ⟨hsub_1, hadd⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
-      hreq_2, hreq_4, hreq_6, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
+      hreq_2, hreq_4, hreq_6, fun h2 _ => absurd h2 hc, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
     have hc1 : (IncentiveConfig.read s₁ (AccountView.dataPtr v.2.1)).weightReserve =
         (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
     have ht1 : IncentiveTarget.read s₁ (AccountView.dataPtr target) =
@@ -816,7 +819,7 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
     obtain ⟨_, _, _, _, _, _, _, hp1, hc1, hc2, hVP⟩ :=
       incentives_vetoPendingActivation_spec ACC_MEM_LO (serializeTx c ms sg ix pid) post
         (sp_ge 145 (by decide)) sp_le hRun
-    obtain ⟨_, _, _, _, _, _, s1, hp2, hc1', hc2', hFs1, hCfgLen, hCfgWr, hPropLen, hTgtInfo⟩ :=
+    obtain ⟨_, _, _, _, _, _, s1, hp2, hc1', hc2', hFs1, hCfgLen, hCfgWr, hPropLen, hWO2Fn, hTgtInfo⟩ :=
       veto_extra (sp_ge 145 (by decide)) sp_le hRun
     obtain ⟨rfl, rfl, rfl, rfl⟩ := parse_eq_of_bounds S.bounds hp1
     have hPr := nextCursor_eq_of_bounds S.bounds (j := 0) (by simp [ms]) hc1
@@ -902,7 +905,27 @@ theorem op8_vetoPendingActivation_proved : Op8VetoPendingActivation := by
     · intro hk2
       have h := hPostV.2.2.2.2.1 (hPropPre ▸ hk2)
       rw [hCfgPre, hPropPre, hCurEq] at h
-      refine ⟨h.1, h.2.1, by rw [h.2.2.1], by rw [h.2.2.1], by rw [h.2.2.1], by rw [h.2.2.1]⟩
+      have hWO2 := hWO2Fn (hPropPre ▸ hk2)
+        (slot_spanValid S (j := 0) (by simp [ms]) (le_size_add_pad (by decide)))
+      have hMem2 := mem_eq_of_data_writesOnly S hWO2 (DirtyKeys := fun k => k = cfg.key)
+        (fun w hw => by
+          simp only [List.mem_singleton] at hw
+          subst hw
+          refine ⟨0, by simp [ms], rfl, rfl, ?_⟩
+          dsimp only
+          exact le_size_add_pad (by decide))
+      have hTgtNe : target.key ≠ cfg.key := by
+        have hNd := S.keys
+        dsimp only [ms] at hNd
+        simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
+        exact fun hEq => hNd.1.2.1 hEq.symm
+      have hTgtUnch : (commitTx c ms sg post).accts target.key = c.accts target.key :=
+        commitTx_frame_full (DirtyKeys := fun k => k = cfg.key) S.bounds hLive hMem2.1 hTgtNe
+      have hBndEq : tgtBound (tgtOf (commitTx c ms sg post) target.key) = tgtBound (tgtOf c target.key) := by
+        unfold tgtOf Chain.acctOrEmpty
+        rw [hTgtUnch]
+      refine ⟨h.1, h.2.1, by rw [h.2.2.1], by rw [h.2.2.1], by rw [h.2.2.1], by rw [h.2.2.1],
+        hTgtUnch, hBndEq⟩
     · intro hk0
       have hNe2 : (GovProposal.read (serializeTx c ms sg ix pid)
           (AccountView.dataPtr (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1))).actionKind ≠ 2 := by
