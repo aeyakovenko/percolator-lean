@@ -1502,17 +1502,19 @@ each `executeChainTxnWithCpi` of a real compiled entrypoint: `Core.dispatch`, `L
 | Each matcher transaction is an `AgaveExternalIxStep`, successful or reverted, for any CPI handler | [`limitMatcher_external`](Percolator/Verify/Promise6ProgRg.lean#L117), [`oracleAmm_external`](Percolator/Verify/Promise6ProgRg.lean#L124) (from [`foot_external`](Percolator/Verify/Promise6ProgRg.lean#L96)) | `AgaveTxBounds`, and a program id that is not the System program and not SPL Token v1 |
 | The trace relation is inhabited for every schedule of the eight programs | [`witness_trace`](Percolator/Verify/Promise6ProgRg.lean#L384), [`witness_end`](Percolator/Verify/Promise6ProgRg.lean#L391) on [`witness_inv`](Percolator/Verify/Promise6ProgRg.lean#L319) | Closed |
 
-- **Unconditional on Core and on the two matchers, relative to `CoreRely` on the other five.** A Core step carries the
+- **Unconditional on Core and on the two matchers; Agave owner check (`AgaveNoCoreCpi`) on `companionNonCpi` and
+  `CoreRely` on the legacy `.companion` path.** A Core step carries the
   premises of `typed_of_exec` (`AgaveTxBounds`, the CPI policy, the Token-2022 guard, the signer policy and the vault
   seed scope). A matcher step carries `AgaveTxBounds` and a program id that is not Core's, the System program or SPL
-  Token v1. A step of a CPI-bearing companion carries the **rely**
-  [`CoreRely`](Percolator/Verify/Promise6ProgRg.lean#L162) as a per-step **premise**: lamport-only changes to Core-owned
-  accounts, no new Core-owned record with a nonzero magic, and the vault token account's init status, mint, owner,
-  delegate, close authority and balance lower bound kept. On `CompiledPercolator6Step.companion` itself it is taken as a
-  per-step premise (retained for backwards compatibility); on `MultiProgTxStep` (`Promise6ProgCompiledRefinement` below),
-  `CoreRely` is **discharged directly from compiled handler footprints** on covered non-Core-CPI ops of all five `Prog`
-  companions (`companion_nonCpi_coreRely`) and replaced by purely pre-state `LinkedInsWithdrawPre` on linked
-  `InsuranceModule` Op 2. `CoreRely` is implied by every `AgaveExternalIxStep` of another program
+  Token v1. For the five CPI-bearing companion programs, `CompiledPercolator6Step.companionNonCpi` takes the Agave
+  owner-check premise [`AgaveNoCoreCpi`](Percolator/Verify/Promise6ProgRg.lean#L182) and derives
+  [`CoreRely`](Percolator/Verify/Promise6ProgRg.lean#L162) once via
+  [`agaveOwnerCheck_implies_coreRely`](Percolator/Verify/Promise6ProgRg.lean#L187) (used by `witness_step`,
+  `queue_refines`, and `local_step`). The legacy `CompiledPercolator6Step.companion` constructor retains `CoreRely` as
+  a general compatibility path (used by `contract_step`). On `MultiProgTxStep` (`Promise6ProgCompiledRefinement`
+  below), non-Core-CPI ops of the five `Prog` companions discharge `AgaveNoCoreCpi` from compiled handler footprints,
+  while linked `InsuranceModule` Op 2 uses purely pre-state `LinkedInsWithdrawPre`. `CoreRely` is implied by every
+  `AgaveExternalIxStep` of another program
   ([`coreRely_of_external`](Percolator/Verify/Promise6ProgRg.lean#L172)) and by every step that keeps the account map
   ([`coreRely_of_accts_eq`](Percolator/Verify/Promise6ProgRg.lean#L165)).
 - **Not covered in `Promise6ProgRg` alone:** a linked companion transaction whose CPI mutates Core account data fails

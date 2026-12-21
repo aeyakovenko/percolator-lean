@@ -4,10 +4,11 @@ Compiled interleavings over Core, LimitMatcher, OracleAmmMatcher and five CPI co
 The two oracle publishers are outside this trace. Failed transactions revert.
 * Core supplies all 21 handler proofs. Both matchers supply an external step from HandlerFoot
   under transaction bounds, funded existing writable accounts and distinct program ids.
-* The companion constructor assumes CoreRely for the concrete transaction. It allows lamport
-  changes and vault credits but excludes changes to Core data, including real linked payouts.
-  See Promise6ProgCompiledRefinement.local_rely for dirty slots owned by a separate program.
-* witness_trace inhabits every schedule using empty inputs. It exercises all constructors
+* The companionNonCpi constructor takes AgaveNoCoreCpi and derives CoreRely once; the legacy
+  companion constructor retains CoreRely as a general compatibility path. Both allow lamport
+  changes and vault credits but exclude changes to Core data, including real linked payouts.
+  See Promise6ProgCompiledRefinement.local_agaveNoCoreCpi for dirty slots owned by a separate program.
+* witness_trace inhabits every schedule using empty inputs via core, matchers, and companionNonCpi
   without demonstrating a transfer. The separate compiled_6prog_refinement_witness moves collateral.
 -/
 import Percolator.Verify.PromiseCompanionFootprints
