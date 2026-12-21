@@ -263,7 +263,7 @@ def handleUpdateOracle (input : Ptr) : SolanaM Unit := do
 /-- Initialize a portfolio with all leg slots empty (op 5). -/
 def handleInitPortfolio (input : Ptr) : SolanaM Unit := do
   let (dex, pfl, owner, ix, pid) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
-  unroll_handler [Impl.initPortfolioHandler, Impl.dexSpec, Impl.freshPflSpec, Impl.signerSpec,
+  unroll_handler [Impl.initPortfolioHandler, Impl.simpleDexSpec, Impl.freshPflSpec, Impl.signerSpec,
       Impl.readKey, Impl.zeroWrites, Impl.putPubkey, Percolator.Dex.size, Percolator.PflOff.size]
     (Impl.initPortfolioHandler.run (Pure.pure 0) ⟨slot3 dex pfl owner, ix, pid⟩)
 
@@ -274,7 +274,7 @@ def handleStartWindDown (input : Ptr) : SolanaM Unit :=
 /-- Resolve a wind-down market once all open interest and active legs are cleared (op 16). -/
 def handleResolveMarket (input : Ptr) : SolanaM Unit := do
   let (dex, mkt, ix, pid) ← LeanSVM.Verify.unpack2 input PErr.aliasedAccounts
-  unroll_multi [Impl.resolveMarketHandler, Impl.dexSpec, Impl.marketSpec, Impl.readFieldKey,
+  unroll_multi [Impl.resolveMarketHandler, Impl.simpleDexSpec, Impl.marketSpec, Impl.readFieldKey,
       Percolator.Dex.size, Percolator.Market.size, LeanSVM.Verify.DslArith.pubkeyEq4]
     (Impl.resolveMarketHandler.run (Pure.pure 0) ⟨slot2 dex mkt, ix, pid⟩)
 

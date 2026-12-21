@@ -1167,7 +1167,7 @@ theorem resolveMarket_bounded : Core.Impl.resolveMarketHandler.toUpdateNEv.Bound
       rcases hp with rfl | rfl
       all_goals decide)
     (fun x _ hSat _ => by
-      have hD := hSat (0, Core.Impl.dexSpec true)
+      have hD := hSat (0, Core.Impl.simpleDexSpec true)
         (by simp [Core.Impl.resolveMarketHandler, DslMultiWrite.VerifiedHandlerNEv.mk2])
       have hM := hSat (1, Core.Impl.marketSpec)
         (by simp [Core.Impl.resolveMarketHandler, DslMultiWrite.VerifiedHandlerNEv.mk2])
@@ -1753,11 +1753,11 @@ theorem resolveMarket_effect {c metas signers ix p t} (bounds : AgaveTxBounds c 
   obtain ⟨hIx1, hSat, _, hRest⟩ := Core.Impl.resolveMarketHandler.backward_ok resolveMarket_bounded
     (x := x) (cur := Query.slotCursor tx idx) (s := tx.sPre) (w := tx.sPre) (post := t) (slot := 0)
     tx.ixSlice_len_toNat (fun hIx => Query.decodeSlots tx idx hNd (MemStackOr.refl _ _) hIx) rfl run
-  have hS0 := hSat (0, Core.Impl.dexSpec true)
+  have hS0 := hSat (0, Core.Impl.simpleDexSpec true)
     (by simp [Core.Impl.resolveMarketHandler, DslMultiWrite.VerifiedHandlerNEv.mk2])
   have hS1 := hSat (1, Core.Impl.marketSpec)
     (by simp [Core.Impl.resolveMarketHandler, DslMultiWrite.VerifiedHandlerNEv.mk2])
-  dsimp only [Core.Impl.dexSpec, Core.Impl.marketSpec] at hS0 hS1
+  dsimp only [Core.Impl.simpleDexSpec, Core.Impl.marketSpec] at hS0 hS1
   have hWr0 : metaIsWritable metas (b2.key 0) = true := hS0.writable rfl
   have hWr1 : metaIsWritable metas (b2.key 1) = true := hS1.writable rfl
   let b : Lifecycle.ResolveMarketAccs.Bundle c metas signers ix p := ⟨b2, hNd2, hWr0, hWr1⟩

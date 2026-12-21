@@ -520,11 +520,26 @@ private theorem nv_step1_run {c1 : Chain} {d1 v1 : ChainAcct} (st0 : Step0State 
   have hInv2 : coreChainLedgerInv c2 abiVaultPid abiDexKey abiVaultKey :=
     (core_step_preserves_ledger st0.hInv1 hS1 hL1 hNe22 hNoSg hSc1).1
   obtain ⟨dex1, pfl1, own1, rest1, _, p2, hMs1, _, _, _, _, hp2, hP2Own, hP2Sz,
-    hP2Mag, hP2Dex, hP2Owner, _, hP2Cap, hP2Lk, hP2Mm, hP2Im, _, hP2Legs, hFr1⟩ :=
-    initPortfolioFreshAndZeroLegs_proved c1 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1
+    hP2Hdr, hP2Legs, hFr1⟩ :=
+    initPortfolioFreshAndZeroLegs_proved.2 c1 abiVaultPid nvMs1 [abiWOwnerKey] nvIx1
       hS1 hL1.1 (by decide) (by decide) hOk1
   simp only [nvMs1, initPortfolioMetas, List.cons.injEq] at hMs1
   obtain ⟨rfl, rfl, rfl, rfl⟩ := hMs1
+  have hP2Mag : (PortfolioHeader.readBytes p2.data).magic = MAGIC_PORTFOLIO := by rw [hP2Hdr]
+  have hP2Dex : (PortfolioHeader.readBytes p2.data).dex = abiDexKey := by rw [hP2Hdr]
+  have hP2Owner : (PortfolioHeader.readBytes p2.data).owner = abiWOwnerKey := by rw [hP2Hdr]
+  have hP2Cap : (PortfolioHeader.readBytes p2.data).capital = 0 := by
+    rw [hP2Hdr]
+    decide
+  have hP2Lk : (PortfolioHeader.readBytes p2.data).totalLockedMm = 0 := by
+    rw [hP2Hdr]
+    decide
+  have hP2Mm : (PortfolioHeader.readBytes p2.data).totalMm = 0 := by
+    rw [hP2Hdr]
+    decide
+  have hP2Im : (PortfolioHeader.readBytes p2.data).totalIm = 0 := by
+    rw [hP2Hdr]
+    decide
   have hP2Lam : p2.lamports = 1 := by
     have hRun1 : handleInitPortfolio ACC_MEM_LO (serializeTx c1 nvMs1 [abiWOwnerKey] nvIx1 abiVaultPid) = .ok () t1 :=
       (Percolator.Verify.PromiseCoreWindDownCranksFwd.dispatch_route hS1 (by decide)).symm.trans hDisp1
@@ -571,7 +586,9 @@ private theorem nv_step1_run {c1 : Chain} {d1 v1 : ChainAcct} (st0 : Step0State 
         decide)).symm.trans haA
     exact (st0.hAdmFacts aA hA1).1
   exact ⟨hS1, hL1, hSc1, hOk1, p2, ⟨hp2, hP2Own, hP2Sz, hP2Lam, hP2Mag, hP2Dex, hP2Owner,
-    hP2Cap, hP2Lk, hP2Mm, hP2Im, fun j hj => (hP2Legs j hj).1,
+    hP2Cap, hP2Lk, hP2Mm, hP2Im, fun j hj => by
+      rw [hP2Legs j hj]
+      decide,
     hc2Dex, hc2Vlt, hc2Usr, hc2Mnt, hc2TokNone, hc2AdmSz, hInv2⟩⟩
 
 private theorem nv_step2_run {c1 c2 : Chain} {d1 v1 p2 : ChainAcct}

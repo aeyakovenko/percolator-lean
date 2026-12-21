@@ -136,7 +136,7 @@ theorem resolveMarket_bounded : resolveMarketHandler.toUpdateNEv.Bounded :=
       rcases hp with rfl | rfl
       all_goals decide)
     (fun x _ hSat _ => by
-      have hD := hSat (0, dexSpec true) (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
+      have hD := hSat (0, simpleDexSpec true) (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
       have hM := hSat (1, marketSpec) (by simp [resolveMarketHandler, VerifiedHandlerNEv.mk2])
       simp only [resolveMarketHandler, VerifiedHandlerNEv.mk2]
       refine ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ =>
@@ -159,7 +159,7 @@ theorem resolveMarket_bounded : resolveMarketHandler.toUpdateNEv.Bounded :=
           trivial⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩)
 
 theorem resolveMarket_safe : resolveMarketHandler.toUpdateNEv.Safe :=
-  resolveMarketHandler.safe (tSpecs := fun i => match i.val with | 0 => dexSpec true | _ => marketSpec)
+  resolveMarketHandler.safe (tSpecs := fun i => match i.val with | 0 => simpleDexSpec true | _ => marketSpec)
     (fun i j hij => by
       match i, j with
       | ⟨0, _⟩, ⟨0, _⟩ => exact absurd rfl hij

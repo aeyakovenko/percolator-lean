@@ -68,7 +68,7 @@ abbrev maxLegsNat : Nat := 8
      cases c
      · exact qF.valid h b
      · exact qT.valid h b⟩
-@[inline] def dexSpec {ι : Type} (wr : Bool) : AccountSpec ι :=
+@[inline] def simpleDexSpec {ι : Type} (wr : Bool) : AccountSpec ι :=
   { writable := wr, owner := .program, minSize := Dex.size,
     tag := some (Dex.magicOff, MAGIC_DEX), errTag := PErr.invalidMagic }
 @[inline] def freshPflSpec {ι : Type} : AccountSpec ι :=
@@ -78,7 +78,7 @@ abbrev maxLegsNat : Nat := 8
 /-- Op 5 (`IxOp.initPortfolio`): initialize a fresh portfolio account with zeroed header and legs. -/
 @[inline] def initPortfolioHandler : VerifiedHandlerEv (Fin 3) 1 (Pubkey × Pubkey) (Pubkey × Pubkey) where
   target := 1
-  specs := [(0, dexSpec false), (1, freshPflSpec), (2, signerSpec)]
+  specs := [(0, simpleDexSpec false), (1, freshPflSpec), (2, signerSpec)]
   read := do
     Query.check ((← Query.size 0) == Dex.size) Err.invalidAccountData
     Query.check ((← Query.size 1) == PflOff.size) Err.invalidAccountData
@@ -95,7 +95,7 @@ abbrev ResolveOut := UInt64 × UInt64 × Bucket4 × Bucket4
 
 /-- Op 16 (`IxOp.resolveMarket`): transition a flat wind-down market to `STATUS_RESOLVED` and sweep dust. -/
 @[inline] def resolveMarketHandler : VerifiedHandlerNEv 2 (Fin 2) 1 ResolveRead ResolveOut :=
-  VerifiedHandlerNEv.mk2 0 1 [(0, dexSpec true), (1, marketSpec)] [(0, 1)]
+  VerifiedHandlerNEv.mk2 0 1 [(0, simpleDexSpec true), (1, marketSpec)] [(0, 1)]
     (read := do
       Query.check ((← Query.size 0) == Dex.size) Err.invalidAccountData
       Query.check ((← Query.size 1) == Market.size) Err.invalidAccountData

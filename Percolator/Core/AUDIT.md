@@ -66,8 +66,8 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@66fe2cb7`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`118,432` bytes** (`14,762` sBPF v3 instructions, `85` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `530` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `8f8b9266e78515d8f6b088c93b3c5ace64d972f47fd7f5aaca013c444264fc10` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **Binary:** `build/percolator.so` — **`122,544` bytes** (`15,276` sBPF v3 instructions, `84` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `579` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `b5c0edf90719227fdc01d758502a7222eb3fbd16dc0662d45b7be25ec5e5403a` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
 - **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`349` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `100/100` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 

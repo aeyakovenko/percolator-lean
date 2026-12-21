@@ -668,7 +668,7 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
       simp only [initPortfolioHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
       rcases hSp with rfl | rfl | rfl
       · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_⟩
-        · dsimp only [dexSpec]
+        · dsimp only [simpleDexSpec]
           simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hd, hdo]
         · intro _
           rw [hDexData, hds]

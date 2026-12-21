@@ -818,7 +818,7 @@ private theorem resolveDustSweep_trace {ix : ByteArray} {d0 : Dex} {m0 : Market}
       exact .refl _
   exact hTrans (hTrans hS1 hS2) hS3
 theorem resolveMarket_both (w : TypedWorld) : HandlerBoth ResolveRel w .resolveMarket :=
-  pres_of_cpiFree (fun _ => by cpi_free) fun _ _ _ _ t ctx hRun => by
+  pres_of_cpiFree (fun _ => by cpi_free) fun _ _ _ ix t ctx hRun => by
     obtain ⟨b, d, m, hd, hm, hDl, hMkt, ⟨-, wdBase⟩, hMem, hEq, hBuckets, hIns, hBufLe, hBounds⟩ :=
       (resolveMarket_effect ctx.bounds ctx.funded hRun).2
     let base := mktOf m
